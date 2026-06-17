@@ -1,0 +1,371 @@
+import { createContext, useReducer, useEffect, type Dispatch, type ReactNode } from "react";
+
+import type { Choreography, StagePoint, StageCalibration, VideoInfo, VideoStatus, VideoError } from "../types";
+import type { RecognitionStatus, RecognitionResult } from "../types/recognition";
+import { mockRecognitionSource } from "../data/MockRecognitionSource";
+
+type EditableSnapshot = Pick<
+  ChoreographyState,
+  | "confirmedIds"
+  | "correctionPointsMap"
+  | "correctedPathsMap"
+  | "extraPoints"
+  | "calibration"
+>;
+
+type EditablePatch = Partial<EditableSnapshot>;
+
+/* ─── State ───────────────────────────────────────────── */
+
+export interface ChoreographyState {
+  choreography: Choreography;
+  confirmedIds: number[];
+  /** Per-dancer editable correction points (overrides dancer.correctionPoints). */
+  correctionPointsMap: Record<number, StagePoint[]>;
+  /** Per-dancer multi-segment corrected paths (for Split mode). */
+  correctedPathsMap: Record<number, string[]>;
+  extraPoints: StagePoint[];
+
+  /** 视频元数据 */
+  videoInfo: VideoInfo | null;
+  /** 视频加载状态 */
+  videoStatus: VideoStatus;
+  /** 错误详情 */
+  videoError: VideoError | undefined;
+
+  /** 识别结果生命周期状态 */
+  recognitionStatus: RecognitionStatus;
+  /** 识别结果数据（成功时非 null） */
+  recognitionResult: RecognitionResult | null;
+  /** 识别错误信息 */
+  recognitionError: string | undefined;
+
+  /** 舞台校准数据（视频→舞台坐标映射，T-018） */
+  calibration: StageCalibration | null;
+
+  /** Undo history for manual edit operations. */
+  editHistoryPast: EditableSnapshot[];
+  /** Redo history for manual edit operations. */
+  editHistoryFuture: EditableSnapshot[];
+}
+
+/** 初始节拍标记（非识别数据，直接硬编码） */
+const INITIAL_BEAT_MARKERS: number[] = [24, 28, 32, 36, 40];
+
+/** 初始波形数据（非识别数据，直接硬编码） */
+const INITIAL_WAVEFORM: number[] = [
+  24, 32, 18, 42, 28, 36, 22, 48, 30, 26, 44, 34, 20, 38, 46, 24, 31, 40,
+  27, 35, 50, 29, 21, 37, 45, 33, 25, 41, 30, 23, 47, 36, 28, 39, 44, 32,
+  19, 43, 26, 34, 49, 31, 22, 38, 46, 29, 24, 40, 35, 27, 42, 30, 21, 37,
+];
+
+const initialChoreography: Choreography = {
+  title: "Contemporary Piece",
+  bpm: 120,
+  timeSignature: "4/4",
+  dancers: [],
+  beatMarkers: INITIAL_BEAT_MARKERS,
+  waveform: INITIAL_WAVEFORM,
+};
+
+const initialChoreographyState: ChoreographyState = {
+  choreography: initialChoreography,
+  confirmedIds: [],
+  correctionPointsMap: {},
+  correctedPathsMap: {},
+  extraPoints: [],
+  videoInfo: null,
+  videoStatus: "none",
+  videoError: undefined,
+  recognitionStatus: "idle",
+  recognitionResult: null,
+  recognitionError: undefined,
+  calibration: null,
+  editHistoryPast: [],
+  editHistoryFuture: [],
+};
+
+/* ─── Actions ──────────────────────────────────────────── */
+
+export type ChoreographyAction =
+  | { type: "CONFIRM_DANCER"; payload: number }
+  | { type: "UNCONFIRM_DANCER"; payload: number }
+  | { type: "ADD_EXTRA_POINT"; payload: StagePoint }
+  | { type: "REMOVE_EXTRA_POINT" }
+  | { type: "SET_CORRECTION_POINTS"; payload: { dancerId: number; points: StagePoint[] } }
+  | { type: "UPDATE_CORRECTION_POINT"; payload: { dancerId: number; index: number; point: StagePoint } }
+  | { type: "ADD_CORRECTION_POINT"; payload: { dancerId: number; point: StagePoint } }
+  | { type: "DELETE_CORRECTION_POINT"; payload: { dancerId: number; index: number } }
+  | { type: "SPLIT_CORRECTION_POINTS"; payload: { dancerId: number; index: number; first: string; second: string } }
+  | { type: "SET_CORRECTED_PATHS"; payload: { dancerId: number; paths: string[] } }
+  | { type: "SET_VIDEO_INFO"; payload: VideoInfo | null }
+  | { type: "SET_VIDEO_STATUS"; payload: VideoStatus }
+  | { type: "SET_VIDEO_ERROR"; payload: VideoError | undefined }
+  | { type: "SET_RECOGNITION_STATUS"; payload: RecognitionStatus }
+  | { type: "SET_RECOGNITION_RESULT"; payload: RecognitionResult }
+  | { type: "SET_RECOGNITION_ERROR"; payload: string | undefined }
+  | { type: "SET_CALIBRATION"; payload: StageCalibration }
+  | { type: "CLEAR_CALIBRATION" }
+  | { type: "SET_CHOREOGRAPHY_DANCERS"; payload: Choreography["dancers"] }
+  | { type: "APPLY_EDIT_PATCH"; payload: EditablePatch }
+  | { type: "UNDO_EDIT" }
+  | { type: "REDO_EDIT" }
+  | {
+      type: "RESTORE_PROJECT_DATA";
+      payload: {
+        videoInfo: VideoInfo | null;
+        videoStatus: VideoStatus;
+        calibration: StageCalibration | null;
+        confirmedIds: number[];
+        correctionPointsMap: Record<number, StagePoint[]>;
+        correctedPathsMap: Record<number, string[]>;
+      };
+    };
+
+function takeEditableSnapshot(state: ChoreographyState): EditableSnapshot {
+  return {
+    confirmedIds: state.confirmedIds,
+    correctionPointsMap: state.correctionPointsMap,
+    correctedPathsMap: state.correctedPathsMap,
+    extraPoints: state.extraPoints,
+    calibration: state.calibration,
+  };
+}
+
+function applyEditableSnapshot(
+  state: ChoreographyState,
+  snapshot: EditableSnapshot,
+): ChoreographyState {
+  return {
+    ...state,
+    confirmedIds: snapshot.confirmedIds,
+    correctionPointsMap: snapshot.correctionPointsMap,
+    correctedPathsMap: snapshot.correctedPathsMap,
+    extraPoints: snapshot.extraPoints,
+    calibration: snapshot.calibration,
+  };
+}
+
+function withEditHistory(
+  state: ChoreographyState,
+  patch: EditablePatch,
+): ChoreographyState {
+  return {
+    ...state,
+    ...patch,
+    editHistoryPast: [...state.editHistoryPast, takeEditableSnapshot(state)],
+    editHistoryFuture: [],
+  };
+}
+
+/* ─── Reducer ──────────────────────────────────────────── */
+
+function choreographyReducer(
+  state: ChoreographyState,
+  action: ChoreographyAction,
+): ChoreographyState {
+  switch (action.type) {
+    case "CONFIRM_DANCER":
+      return withEditHistory(state, {
+        confirmedIds: state.confirmedIds.includes(action.payload)
+          ? state.confirmedIds
+          : [...state.confirmedIds, action.payload],
+      });
+    case "UNCONFIRM_DANCER":
+      return withEditHistory(state, {
+        confirmedIds: state.confirmedIds.filter((id) => id !== action.payload),
+      });
+    case "ADD_EXTRA_POINT":
+      return withEditHistory(state, {
+        extraPoints: [...state.extraPoints, action.payload],
+      });
+    case "REMOVE_EXTRA_POINT":
+      return withEditHistory(state, {
+        extraPoints: state.extraPoints.slice(0, -1),
+      });
+    case "SET_CORRECTION_POINTS": {
+      const { dancerId, points } = action.payload;
+      return withEditHistory(state, {
+        correctionPointsMap: { ...state.correctionPointsMap, [dancerId]: points },
+      });
+    }
+    case "UPDATE_CORRECTION_POINT": {
+      const { dancerId, index, point } = action.payload;
+      const current = state.correctionPointsMap[dancerId];
+      if (!current || index < 0 || index >= current.length) return state;
+      const updated = [...current];
+      updated[index] = point;
+      return withEditHistory(state, {
+        correctionPointsMap: { ...state.correctionPointsMap, [dancerId]: updated },
+      });
+    }
+    case "ADD_CORRECTION_POINT": {
+      const { dancerId, point } = action.payload;
+      const current = state.correctionPointsMap[dancerId] ?? [];
+      return withEditHistory(state, {
+        correctionPointsMap: {
+          ...state.correctionPointsMap,
+          [dancerId]: [...current, point],
+        },
+      });
+    }
+    case "DELETE_CORRECTION_POINT": {
+      const { dancerId, index } = action.payload;
+      const current = state.correctionPointsMap[dancerId];
+      if (!current || index < 0 || index >= current.length) return state;
+      const updated = current.filter((_, i) => i !== index);
+      // Instead of leaving an empty array, delete the key so fallback to mock data works
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const { [dancerId]: _, ...rest } = state.correctionPointsMap;
+      return withEditHistory(state, {
+        correctionPointsMap: updated.length > 0
+          ? { ...state.correctionPointsMap, [dancerId]: updated }
+          : rest,
+      });
+    }
+    case "SPLIT_CORRECTION_POINTS": {
+      const { dancerId, first, second } = action.payload;
+      const current = state.correctedPathsMap[dancerId] ?? [];
+      return withEditHistory(state, {
+        correctedPathsMap: {
+          ...state.correctedPathsMap,
+          [dancerId]: [...current, first, second],
+        },
+      });
+    }
+    case "SET_CORRECTED_PATHS": {
+      const { dancerId, paths } = action.payload;
+      return withEditHistory(state, {
+        correctedPathsMap: { ...state.correctedPathsMap, [dancerId]: paths },
+      });
+    }
+    case "SET_VIDEO_INFO":
+      return { ...state, videoInfo: action.payload };
+    case "SET_VIDEO_STATUS":
+      return { ...state, videoStatus: action.payload };
+    case "SET_VIDEO_ERROR":
+      return { ...state, videoError: action.payload };
+    case "SET_RECOGNITION_STATUS":
+      return { ...state, recognitionStatus: action.payload };
+    case "SET_RECOGNITION_RESULT":
+      return { ...state, recognitionResult: action.payload };
+    case "SET_CALIBRATION":
+      return withEditHistory(state, { calibration: action.payload });
+    case "CLEAR_CALIBRATION":
+      return withEditHistory(state, { calibration: null });
+    case "SET_RECOGNITION_ERROR":
+      return { ...state, recognitionError: action.payload };
+    case "SET_CHOREOGRAPHY_DANCERS":
+      return {
+        ...state,
+        choreography: { ...state.choreography, dancers: action.payload },
+      };
+    case "APPLY_EDIT_PATCH":
+      return withEditHistory(state, action.payload);
+    case "UNDO_EDIT": {
+      if (state.editHistoryPast.length === 0) return state;
+      const previous =
+        state.editHistoryPast[state.editHistoryPast.length - 1];
+      const base = applyEditableSnapshot(state, previous);
+      return {
+        ...base,
+        editHistoryPast: state.editHistoryPast.slice(0, -1),
+        editHistoryFuture: [
+          takeEditableSnapshot(state),
+          ...state.editHistoryFuture,
+        ],
+      };
+    }
+    case "REDO_EDIT": {
+      if (state.editHistoryFuture.length === 0) return state;
+      const next = state.editHistoryFuture[0];
+      const base = applyEditableSnapshot(state, next);
+      return {
+        ...base,
+        editHistoryPast: [
+          ...state.editHistoryPast,
+          takeEditableSnapshot(state),
+        ],
+        editHistoryFuture: state.editHistoryFuture.slice(1),
+      };
+    }
+    case "RESTORE_PROJECT_DATA":
+      return {
+        ...state,
+        videoInfo: action.payload.videoInfo,
+        videoStatus: action.payload.videoStatus,
+        calibration: action.payload.calibration,
+        confirmedIds: action.payload.confirmedIds,
+        correctionPointsMap: action.payload.correctionPointsMap,
+        correctedPathsMap: action.payload.correctedPathsMap,
+        editHistoryPast: [],
+        editHistoryFuture: [],
+      };
+    default:
+      return state;
+  }
+}
+
+/* ─── Context ──────────────────────────────────────────── */
+
+export const ChoreographyContext = createContext<{
+  state: ChoreographyState;
+  dispatch: Dispatch<ChoreographyAction>;
+} | null>(null);
+
+/* ─── Provider ─────────────────────────────────────────── */
+
+export function ChoreographyProvider({ children }: { children: ReactNode }) {
+  const [state, dispatch] = useReducer(
+    choreographyReducer,
+    initialChoreographyState,
+  );
+
+  /* ── 加载识别结果 ────────────────────────────────────── */
+
+  useEffect(() => {
+    let cancelled = false;
+
+    dispatch({ type: "SET_RECOGNITION_STATUS", payload: "loading" });
+
+    mockRecognitionSource
+      .load()
+      .then((result) => {
+        if (cancelled) return;
+
+        dispatch({ type: "SET_RECOGNITION_STATUS", payload: "success" });
+        dispatch({ type: "SET_RECOGNITION_RESULT", payload: result });
+
+        // 将识别结果中的舞者数据写入 choreography.dancers
+        const dancers = result.dancers.map((dr) => ({
+          id: dr.dancerId,
+          label: dr.label,
+          position: dr.frames.length > 0
+            ? dr.frames[0].position
+            : { x: 50, y: 50 },
+          aiPath: dr.aiPath,
+        }));
+
+        dispatch({ type: "SET_CHOREOGRAPHY_DANCERS", payload: dancers });
+      })
+      .catch((err: Error) => {
+        if (cancelled) return;
+
+        dispatch({ type: "SET_RECOGNITION_STATUS", payload: "failed" });
+        dispatch({
+          type: "SET_RECOGNITION_ERROR",
+          payload: err.message ?? "加载识别结果失败",
+        });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  return (
+    <ChoreographyContext.Provider value={{ state, dispatch }}>
+      {children}
+    </ChoreographyContext.Provider>
+  );
+}

@@ -1,0 +1,213 @@
+/**
+ * T-016 — 播放器控制 UI
+ *
+ * 纯展示组件，不依赖 Context，所有状态通过 props 传入。
+ * 包含：播放/暂停按钮、进度条、当前时间/总时长、倍速切换
+ */
+
+import { Feather } from "@expo/vector-icons";
+import { useCallback, useState } from "react";
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type LayoutChangeEvent,
+} from "react-native";
+
+const SPEED_OPTIONS = [0.5, 1, 1.5, 2] as const;
+
+/** 格式化秒数为 mm:ss */
+function formatTime(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  const s = Math.floor(seconds % 60);
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+export interface PlayerControlsProps {
+  isPlaying: boolean;
+  currentTime: number;
+  duration: number;
+  playbackSpeed: number;
+  onTogglePlay: () => void;
+  onSeek: (time: number) => void;
+  onSpeedChange: (speed: number) => void;
+}
+
+export default function PlayerControls({
+  isPlaying,
+  currentTime,
+  duration,
+  playbackSpeed,
+  onTogglePlay,
+  onSeek,
+  onSpeedChange,
+}: PlayerControlsProps) {
+  const progress = duration > 0 ? Math.min(currentTime / duration, 1) : 0;
+  const [progressWidth, setProgressWidth] = useState(1);
+
+  const handleProgressLayout = useCallback((e: LayoutChangeEvent) => {
+    setProgressWidth(Math.max(1, e.nativeEvent.layout.width));
+  }, []);
+
+  const handleProgressPress = useCallback(
+    (e: { nativeEvent: { locationX: number } }) => {
+      const ratio = Math.max(
+        0,
+        Math.min(1, e.nativeEvent.locationX / progressWidth),
+      );
+      onSeek(ratio * duration);
+    },
+    [duration, onSeek, progressWidth],
+  );
+
+  return (
+    <View style={styles.container}>
+      {/* Main controls row */}
+      <View style={styles.controlsRow}>
+        {/* Play / Pause */}
+        <Pressable style={styles.playButton} onPress={onTogglePlay}>
+          <Feather
+            name={isPlaying ? "pause" : "play"}
+            size={22}
+            color="#ffffff"
+          />
+        </Pressable>
+
+        {/* Time display */}
+        <Text style={styles.timeText}>{formatTime(currentTime)}</Text>
+        <Text style={styles.timeSeparator}>/</Text>
+        <Text style={styles.durationText}>{formatTime(duration)}</Text>
+
+        <View style={styles.spacer} />
+
+        {/* Speed selector */}
+        <View style={styles.speedGroup}>
+          {SPEED_OPTIONS.map((speed) => {
+            const isActive = Math.abs(playbackSpeed - speed) < 0.01;
+            return (
+              <Pressable
+                key={speed}
+                style={[styles.speedChip, isActive && styles.speedChipActive]}
+                onPress={() => onSpeedChange(speed)}
+              >
+                <Text
+                  style={[
+                    styles.speedText,
+                    isActive && styles.speedTextActive,
+                  ]}
+                >
+                  {speed}x
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+
+      {/* Progress bar */}
+      <Pressable
+        style={styles.progressBar}
+        onLayout={handleProgressLayout}
+        onPress={handleProgressPress}
+      >
+        <View
+          style={[styles.progressFill, { width: `${progress * 100}%` }]}
+        />
+        <View
+          style={[
+            styles.progressThumb,
+            { left: `${progress * 100}%` },
+          ]}
+        />
+      </Pressable>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    backgroundColor: "rgba(0,0,0,0.42)",
+    paddingBottom: 6,
+  },
+  controlsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  playButton: {
+    width: 36,
+    height: 36,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 8,
+  },
+  timeText: {
+    color: "#54e0d5",
+    fontSize: 15,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  timeSeparator: {
+    color: "rgba(255,255,255,0.5)",
+    fontSize: 15,
+    marginHorizontal: 4,
+  },
+  durationText: {
+    color: "#ffffff",
+    fontSize: 15,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
+  },
+  spacer: {
+    flex: 1,
+  },
+  speedGroup: {
+    flexDirection: "row",
+    gap: 4,
+  },
+  speedChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    backgroundColor: "rgba(255,255,255,0.15)",
+  },
+  speedChipActive: {
+    backgroundColor: "#54e0d5",
+  },
+  speedText: {
+    color: "rgba(255,255,255,0.7)",
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  speedTextActive: {
+    color: "#000000",
+  },
+  progressBar: {
+    position: "relative",
+    height: 6,
+    marginHorizontal: 12,
+    marginTop: 2,
+    borderRadius: 3,
+    backgroundColor: "rgba(255,255,255,0.25)",
+    overflow: "visible",
+  },
+  progressFill: {
+    position: "absolute",
+    left: 0,
+    top: 0,
+    height: "100%",
+    borderRadius: 3,
+    backgroundColor: "#54e0d5",
+  },
+  progressThumb: {
+    position: "absolute",
+    top: -4,
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: "#54e0d5",
+    marginLeft: -7,
+  },
+});

@@ -1,0 +1,34 @@
+task_id: "T-006"
+node: "quality_gate"
+role: "Quality Gate"
+status: "approved"
+summary: "全链路审查通过。O→W→T 链完整合规。4 条验收标准独立复核全部通过：坐标轴定义明确、校准原因完整、默认策略完备、后续任务输入清晰。Tester 验证充分（交叉核验 11 份文件）。与现有 StagePoint/screenToStage/StageBoard 兼容，未越界。"
+input_files_read:
+  - "agent_workspace/PROTOCOL.md"
+  - "agent_workspace/tasks/TASKS.yaml"
+  - "agent_workspace/tasks/T-006.md"
+  - "agent_workspace/handoffs/T-006_orchestrator.yaml"
+  - "agent_workspace/handoffs/T-006_worker.yaml"
+  - "agent_workspace/handoffs/T-006_tester.yaml"
+  - "agent_workspace/runs/T-006-stage-coordinate-spec.md"
+  - "src/utils/stageCoords.ts"
+  - "src/types/choreography.ts"
+  - "src/types/editor.ts"
+  - "src/components/StageBoard.tsx"
+files_changed:
+  - "agent_workspace/handoffs/T-006_quality_gate.yaml (本次审查产出)"
+evidence:
+  - "Handoff 链 3 跳均符合 workflow routes"
+  - "AC1 spec §1 坐标系 + stageCoords.ts clamp[0,100] + StageBoard viewBox 一致"
+  - "AC2 spec §3 透视投影 6 种形变 + §4 四点手动校准 + 8-DOF"
+  - "AC3 spec §5.1 线性缩放 + §5.2 6 种边界 + §5.3-5.4 UI 标记"
+  - "AC4 spec §6.1-6.3 为 T-018/T-017/T-019 提供完整输入"
+  - "Tester 11 份文件交叉核验; 兼容性 0 破坏; 未越界"
+errors: []
+risks:
+  - "透视变换 8-DOF 求解前端无现成库，T-018 需评估"
+  - "StageCalibration 类型尚未落地"
+  - "aspectRatio 1:1→16:9 切换时机"
+next_node: "committer"
+needs_human: false
+human_question: ""

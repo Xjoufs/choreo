@@ -1,0 +1,45 @@
+task_id: ""
+node: ""
+role: ""
+status: ""
+summary: ""
+input_files_read: []
+files_changed: []
+evidence: []
+errors: []
+risks: []
+next_node: ""
+needs_human: false
+human_question: ""
+
+allowed_roles:
+  - Orchestrator
+  - Worker
+  - Tester
+  - Quality Gate
+  - Committer
+  - Watchdog
+
+allowed_nodes:
+  - orchestrator
+  - worker
+  - tester
+  - quality_gate
+  - committer
+  - watchdog
+  - done
+  - human
+
+allowed_statuses:
+  - success
+  - failed
+  - blocked
+  - approved
+  - rejected
+
+rules:
+  require_evidence_for_completion: true
+  require_allowed_role: true
+  require_allowed_node: true
+  mark_blocked_on_permission_dependency_or_environment_issue: true
+  require_human_question_when_needs_human_is_true: true

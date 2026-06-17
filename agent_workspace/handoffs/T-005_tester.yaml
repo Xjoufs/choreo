@@ -1,0 +1,34 @@
+task_id: "T-005"
+node: "tester"
+role: "Tester"
+status: "success"
+summary: "对 T-005 Worker 产出执行全量验收测试。5 条验收标准全部通过：mock 策略明确、识别五要素全覆盖、UI-CV 替换边界以 RecognitionDataSource 接口隔离、与 T-012 零冲突、规格可指导后续 CV 接入任务。"
+
+evidence:
+  - "[AC1] 规格 §1 P1 明确声明「第一版全部使用 mock 识别结果」；P2/P3 层层递进；T-001 §5 将「真实 AI 人体姿态识别」列为明确不做，完全对齐"
+  - "[AC2] §2.2.1 DancerFrame 包含 dancerId(舞者)、frameIndex+timestamp(时间)、position: StagePoint(点位)；§2.2.2 DancerRecognition 包含 aiPath(轨迹)、averageConfidence+qualityMark(置信度/质量标记)。五项要素全部覆盖"
+  - "[AC3] §2.1 架构图明确定义三层隔离；§4.1 替换边界图定义替换发生在 RecognitionDataSource 接口实现层；§4.2 给出 6 步具体替换方案；§4.3 给出 5 条替换时 UI 零改动保证；§4.4 给出 CV 接入时需完成的 5 项适配逻辑"
+  - "[AC4] §1 P4 声明「已有类型不动，补充类型独立于 T-012」；§3 缺口分析确认 3 项覆盖(T-012)、2 项缺失(时间/置信度)但标为识别层补充；Appendix B 建议新建 src/types/recognition.ts，T-012 三个类型文件均未修改——0 冲突"
+  - "[AC5] Mock 边界：§4.1 替换边界图明确隔离层；UI 字段：§5.1 分离识别字段与编辑字段、§5.2 声明 EditorState 与识别数据完全无关；后续指导：§4.2 六步替换计划 + §6 Spike 输入输出要求可直接作为 T-017 任务输入"
+
+files_changed:
+  - "agent_workspace/handoffs/T-005_tester.yaml (新建，测试验收 handoff)"
+
+risks:
+  - "规格是参考性契约定义，尚未落地为 TypeScript 类型文件——需要在 T-017+ 实现时转化为实际类型定义和 RecognitionDataSource 接口实现"
+  - "附录 A 标记的 3 个耦合风险点（StageBoard.tsx:13、Timeline.tsx:7、ChoreographyContext.tsx:5 直接 import mockChoreography）在替换前需修复"
+
+next_node: "quality_gate"
+needs_human: false
+human_question: ""
+input_files_read:
+  - "agent_workspace/PROTOCOL.md"
+  - "agent_workspace/tasks/T-005.md"
+  - "agent_workspace/tasks/TASKS.yaml"
+  - "agent_workspace/handoffs/T-005_orchestrator.yaml"
+  - "agent_workspace/handoffs/T-005_worker.yaml"
+  - "agent_workspace/runs/T-005-recognition-contract-spec.md"
+  - "agent_workspace/runs/T-001-product-boundary.md"
+  - "src/types/index.ts"
+  - "src/types/choreography.ts"
+  - "src/types/editor.ts"

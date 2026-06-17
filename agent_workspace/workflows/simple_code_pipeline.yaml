@@ -1,0 +1,95 @@
+workflow: simple_code_pipeline
+
+protocol: PROTOCOL.md
+
+description: >
+  一个只围绕六个角色运转的本地文件工作流。
+  工作流不绑定任何模型、前端、个人会话或外部执行能力。
+
+roles:
+  - Orchestrator
+  - Worker
+  - Tester
+  - Quality Gate
+  - Committer
+  - Watchdog
+
+nodes:
+  orchestrator:
+    role: Orchestrator
+    description: 整理需求、选择当前任务、维护任务状态和流转
+    output: handoff_yaml
+    responsibility: 只调度和维护状态，不写业务代码
+
+  worker:
+    role: Worker
+    description: 根据当前任务卡修改代码或文件
+    after:
+      - orchestrator
+    output: handoff_yaml
+    responsibility: 只执行当前任务，不改变任务排序
+
+  tester:
+    role: Tester
+    description: 验证 Worker 产出是否满足任务验收标准
+    after:
+      - worker
+    output: handoff_yaml
+    responsibility: 只测试验证，不继续开发
+
+  quality_gate:
+    role: Quality Gate
+    description: 对照协议、任务卡、handoff 和证据做最终质量判断
+    after:
+      - tester
+    output: handoff_yaml
+    responsibility: 只审查质量，不继续开发
+
+  committer:
+    role: Committer
+    description: 整理变更摘要和建议提交说明
+    after:
+      - quality_gate
+    output: handoff_yaml
+    responsibility: 只整理提交说明，不执行 Git
+
+  watchdog:
+    role: Watchdog
+    description: 检查阻塞、重复失败和需要人工介入的问题
+    output: handoff_yaml
+    responsibility: 只诊断流程阻塞，不修代码
+
+routes:
+  orchestrator:
+    success: worker
+    blocked: watchdog
+
+  worker:
+    success: tester
+    blocked: watchdog
+
+  tester:
+    success: quality_gate
+    failed: worker
+    blocked: watchdog
+
+  quality_gate:
+    approved: committer
+    rejected: worker
+    blocked: watchdog
+
+  committer:
+    success: done
+    blocked: watchdog
+
+  watchdog:
+    success: orchestrator
+    blocked: human
+
+limits:
+  max_retry_per_task: 3
+  max_context_scope: current_task_only
+  allow_free_chat_between_roles: false
+  require_structured_handoff: true
+  git_required: false
+  cli_required: false

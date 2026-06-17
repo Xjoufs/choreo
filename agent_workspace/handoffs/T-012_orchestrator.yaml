@@ -1,0 +1,26 @@
+task_id: "T-012"
+node: "orchestrator"
+role: "Orchestrator"
+status: "success"
+summary: >
+  T-011 done。T-012（类型系统与数据模型）依赖 T-010 已满足，现从 todo → claimed，
+  orchestrator 节点调度到 Worker。任务目标：将散落在 App.tsx 和各组件中的类型定义收敛到
+  src/types/，分离 mock 数据到 src/data/，新增 Choreography/EditorState 等顶层聚合类型。
+
+input_files_read:
+  - agent_workspace/tasks/T-012.md
+  - agent_workspace/tasks/TASKS.yaml
+
+files_changed: []
+
+evidence:
+  - "T-010 done，T-012 依赖已满足"
+  - "任务卡 tasks/T-012.md 范围、验收标准明确"
+
+risks:
+  - "类型收敛涉及多个组件文件的 import 路径变更，需确保 typecheck 通过"
+  - "T-013 依赖 T-012，类型系统不稳定会导致 T-013 状态管理层返工"
+
+next_node: "worker"
+needs_human: false
+human_question: ""

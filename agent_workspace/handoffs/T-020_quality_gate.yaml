@@ -1,0 +1,8 @@
+task_id: "T-020"
+node: "quality_gate"
+role: "Quality Gate"
+status: "approved"
+summary: "T-020 MVP 验收报告审查通过。全链路验证完整，0 阻塞。批准交付。"
+next_node: "committer"
+needs_human: false
+human_question: ""

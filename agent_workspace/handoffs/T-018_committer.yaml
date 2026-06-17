@@ -1,0 +1,8 @@
+task_id: "T-018"
+node: "committer"
+role: "Committer"
+status: "success"
+summary: "T-018 完成。坐标映射工具（defaultVideoToStage/calibratedVideoToStage/8-DOF DLT）+ StageBoard 校准指示器 + StudioEditor Calib 开关。5/5 AC，typecheck exit 0。"
+next_node: "done"
+needs_human: false
+human_question: ""

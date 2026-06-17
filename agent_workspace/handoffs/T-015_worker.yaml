@@ -1,0 +1,43 @@
+task_id: "T-015"
+node: "worker"
+role: "Worker"
+status: "success"
+
+summary: >
+  引入 expo-router SDK 53 兼容版本 (5.1.11)，建立文件路由系统。
+  创建 app/ 目录含 3 个路由文件（_layout.tsx / index.tsx / editor.tsx），
+  首页骨架含 3 个 mock 作品条目 + "New Choreography" 按钮，
+  编辑器页导入 StudioEditor 并保持功能完整。
+  调整 package.json main 为 expo-router/entry，保留 App.tsx 为占位。
+  typecheck 零错误，Expo Web 输出成功。
+
+files_changed:
+  - "package.json":
+      action: "modified"
+      detail: 'main 从 "expo/AppEntry.js" → "expo-router/entry"；新增 deps: expo-router@5.1.11, expo-font, expo-linking, react-native-screens, react-native-safe-area-context'
+  - "app.json":
+      action: "modified"
+      detail: 'scheme 从 "choreostage" → "dance-choreography"'
+  - "App.tsx":
+      action: "modified"
+      detail: "简化为占位注释，入口由 expo-router 接管"
+  - "app/_layout.tsx":
+      action: "created"
+      detail: "Root layout — Stack navigator，含 index 和 editor 两个 screen"
+  - "app/index.tsx":
+      action: "created"
+      detail: "首页骨架 — 标题 + 3 个 mock 作品卡片 + New Choreography 按钮，点击均 router.push('/editor')"
+  - "app/editor.tsx":
+      action: "created"
+      detail: "编辑器页 — 导入并渲染 src/screens/StudioEditor.tsx"
+
+evidence:
+  - "tsc --noEmit: 零错误，exit code 0"
+  - "npx expo export --platform web: 成功，773 modules bundled，dist/ 输出正常（index.html 1.18 kB, JS 1.54 MB）"
+
+risks:
+  - "expo-router 安装使用了 --legacy-peer-deps（react-native-screens 要求 RN>=0.82，项目为 0.79.6），但 SDK 53 标定版本可正常运行"
+  - "首页骨架无持久化状态，作品列表为纯 mock 数据"
+  - "编辑器返回按钮依赖 expo-router 默认 Stack header back，如需自定义返回逻辑需后续调整"
+
+next_node: "tester"

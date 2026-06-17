@@ -1,0 +1,410 @@
+tasks:
+  - id: T-001
+    title: 产品目标与 MVP 边界
+    status: done
+    priority: 100
+    depends_on: []
+    assigned_to: Committer
+    current_node: done
+    retry_count: 0
+    git_required: false
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-001.md
+    acceptance:
+      - 明确这个 App 第一版解决什么问题
+      - 明确第一版必须做和暂时不做的功能边界
+      - 明确 MVP 成功标准
+      - 输出非技术用户也能看懂的产品边界说明
+
+  - id: T-002
+    title: 用户流程与核心使用场景
+    status: done
+    priority: 99
+    depends_on:
+      - T-001
+    assigned_to: Committer
+    current_node: done
+    retry_count: 0
+    git_required: false
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-002.md
+    acceptance:
+      - 写出从导入视频到完成舞台调度图的主流程
+      - 写出至少 3 个典型使用场景
+      - 明确每个场景的输入、操作和输出
+      - 标出哪些场景属于 MVP，哪些属于后续版本
+
+  - id: T-003
+    title: 信息架构与页面清单
+    status: done
+    priority: 98
+    depends_on:
+      - T-002
+    assigned_to: Committer
+    current_node: done
+    retry_count: 0
+    git_required: false
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-003.md
+    acceptance:
+      - 列出第一版需要的页面和入口
+      - 明确每个页面承担的任务
+      - 明确页面之间的跳转关系
+      - 与当前 T-015 导航结果不冲突
+
+  - id: T-004
+    title: 视频导入与播放器需求规格
+    status: done
+    priority: 97
+    depends_on:
+      - T-002
+    assigned_to: Committer
+    current_node: done
+    retry_count: 0
+    git_required: false
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-004.md
+    acceptance:
+      - 明确本地视频导入方式和权限提示
+      - 明确播放、暂停、跳转、倍速等最小播放器能力
+      - 明确没有真实视频时的 mock 行为
+      - 输出可交给 Worker 的实现边界
+
+  - id: T-005
+    title: 自动识别结果与 mock 边界规格
+    status: done
+    priority: 96
+    depends_on:
+      - T-001
+      - T-002
+    assigned_to: Committer
+    current_node: done
+    retry_count: 0
+    git_required: false
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-005.md
+    acceptance:
+      - 明确第一版用 mock 识别结果还是接真实识别
+      - 明确识别结果至少包含舞者、时间、点位、轨迹和置信度
+      - 明确 UI 与未来 CV pipeline 的替换边界
+      - 不与 T-012 已完成的类型系统冲突
+
+  - id: T-006
+    title: 二维舞台坐标体系与校准需求
+    status: done
+    priority: 95
+    depends_on:
+      - T-005
+    assigned_to: Committer
+    current_node: done
+    retry_count: 0
+    git_required: false
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-006.md
+    acceptance:
+      - 明确舞台平面坐标系、方向和默认比例
+      - 明确视频坐标到舞台坐标的校准方式
+      - 明确无视觉参考时的默认处理
+      - 输出后续舞台校准实现任务的输入条件
+
+  - id: T-007
+    title: 手动修正交互规格
+    status: done
+    priority: 94
+    depends_on:
+      - T-006
+    assigned_to: Committer
+    current_node: done
+    retry_count: 0
+    git_required: false
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-007.md
+    acceptance:
+      - 明确选择、移动、添加、删除、拆分路径点的用户行为
+      - 明确 AI 轨迹和人工修正轨迹如何区分
+      - 明确误操作回退策略
+      - 与 T-014 已完成的路径编辑引擎形成可检查规格
+
+  - id: T-008
+    title: 项目保存、导入和导出需求
+    status: done
+    priority: 93
+    depends_on:
+      - T-005
+      - T-007
+    assigned_to: Committer
+    current_node: done
+    retry_count: 0
+    git_required: false
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-008.md
+    acceptance:
+      - 明确一个舞蹈项目需要保存哪些内容
+      - 明确重新打开项目时要恢复哪些状态
+      - 明确第一版导出格式
+      - 输出后续保存导出实现任务的验收标准
+
+  - id: T-009
+    title: MVP 验收计划与任务分发规则
+    status: done
+    priority: 92
+    depends_on:
+      - T-001
+      - T-002
+      - T-003
+      - T-004
+      - T-005
+      - T-006
+      - T-007
+      - T-008
+    assigned_to: Committer
+    current_node: done
+    retry_count: 0
+    git_required: false
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-009.md
+    acceptance:
+      - 汇总第一版 MVP 验收清单
+      - 给非技术用户一份可按顺序派发的任务说明
+      - 明确哪些任务适合 Worker，哪些任务需要 Tester 或 Quality Gate
+      - 明确 T-010 到 T-015 已完成内容如何纳入后续验收
+
+  - id: T-010
+    title: 原生移动端工程骨架与技术基线
+    status: done
+    priority: 90
+    depends_on: []
+    assigned_to: null
+    current_node: done
+    retry_count: 0
+    git_required: false
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-010.md
+    acceptance:
+      - 明确 React Native / Expo 或替代原生方案
+      - 工程可安装依赖并启动移动端预览
+      - 根目录结构和脚本最小可用
+      - 暂停中的草稿文件被明确保留、迁移或清理
+
+  - id: T-011
+    title: 组件架构拆分
+    status: done
+    priority: 95
+    depends_on:
+      - T-010
+    assigned_to: null
+    current_node: done
+    retry_count: 0
+    git_required: false
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-011.md
+    acceptance:
+      - 每个组件在独立 .tsx 文件中，props 接口明确导出
+      - typecheck 通过
+      - Expo web 预览行为与拆分前一致
+      - 样式和颜色常量抽取到独立文件
+
+  - id: T-012
+    title: 类型系统与数据模型
+    status: done
+    priority: 90
+    depends_on:
+      - T-010
+    assigned_to: null
+    current_node: done
+    retry_count: 0
+    git_required: false
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-012.md
+    acceptance:
+      - 所有类型集中在 src/types/，无类型定义散落在组件文件中
+      - mock 数据与类型分离
+      - typecheck 通过
+      - 类型覆盖当前所有 UI 状态和数据结构
+
+  - id: T-013
+    title: 状态管理基础
+    status: done
+    priority: 85
+    depends_on:
+      - T-011
+      - T-012
+    assigned_to: null
+    current_node: done
+    retry_count: 0
+    git_required: false
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-013.md
+    acceptance:
+      - 组件之间不通过 prop drilling 传递跨层级状态
+      - 编辑模式切换、舞者选择、路径修正等操作通过 context/hook 完成
+      - typecheck 通过
+      - Expo web 预览行为一致
+
+  - id: T-014
+    title: 路径编辑引擎
+    status: done
+    priority: 80
+    depends_on:
+      - T-013
+    assigned_to: null
+    current_node: done
+    retry_count: 0
+    git_required: false
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-014.md
+    acceptance:
+      - 五种模式均有可验证的编辑行为（非仅 UI 标签切换）
+      - 编辑结果实时反映在 Stage SVG 上
+      - 新增/删除/移动点后路径平滑更新
+      - typecheck 通过
+
+  - id: T-015
+    title: 导航与多屏架构
+    status: done
+    priority: 75
+    depends_on:
+      - T-011
+    assigned_to: null
+    current_node: done
+    retry_count: 0
+    git_required: false
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-015.md
+    acceptance:
+      - 至少 2 个可导航页面（首页 + 编辑器）
+      - 路由跳转正常
+      - Expo web 和移动端均可导航
+      - 编辑器功能不受影响
+
+  - id: T-016
+    title: 视频导入与播放器实现
+    status: done
+    priority: 70
+    depends_on:
+      - T-004
+      - T-010
+      - T-013
+      - T-015
+    assigned_to: Committer
+    current_node: done
+    retry_count: 0
+    git_required: false
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-016.md
+    acceptance:
+      - 用户可以进入视频导入入口或 mock 导入入口
+      - 播放器显示当前视频状态、当前时间、总时长和基础播放控制
+      - 视频元数据能进入现有状态层
+      - 没有真实视频时仍可用 mock 视频状态完成后续流程
+
+  - id: T-017
+    title: 自动识别结果接入与轨迹数据适配
+    status: done
+    priority: 69
+    depends_on:
+      - T-005
+      - T-012
+      - T-016
+    assigned_to: Committer
+    current_node: committer
+    retry_count: 1
+    git_required: false
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-017.md
+    acceptance:
+      - 能从 mock adapter 加载舞者点位、AI 轨迹、时间点和置信度
+      - UI 不直接依赖未来真实识别 pipeline 的内部实现
+      - 识别加载、成功、失败和无数据状态可见
+      - 数据能被舞台图、时间轴和修正编辑器读取
+
+  - id: T-018
+    title: 舞台校准与二维坐标映射实现
+    status: done
+    priority: 68
+    depends_on:
+      - T-006
+      - T-012
+      - T-017
+    assigned_to: Tester
+    current_node: tester
+    retry_count: 0
+    git_required: false
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-018.md
+    acceptance:
+      - 支持默认舞台坐标体系和最小手动校准状态
+      - 视频或识别点位能映射到二维舞台坐标
+      - 舞台图能显示校准后的点位和轨迹
+      - 校准数据能被保存导出任务读取
+
+  - id: T-019
+    title: 项目保存、导入和导出实现
+    status: done
+    priority: 67
+    depends_on:
+      - T-008
+      - T-012
+      - T-013
+      - T-016
+      - T-017
+      - T-018
+    assigned_to: Worker
+    current_node: worker
+    retry_count: 0
+    git_required: false
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-019.md
+    acceptance:
+      - 能保存当前项目数据到版本化 JSON 结构
+      - 能重新导入项目并恢复关键编辑状态
+      - 导出内容包含视频元数据、识别结果、校准和人工修正
+      - 保存、导入、导出失败时有可验证的错误状态
+
+  - id: T-020
+    title: 端到端 MVP 验收与修正清单
+    status: todo
+    priority: 66
+    depends_on:
+      - T-009
+      - T-016
+      - T-017
+      - T-018
+      - T-019
+    assigned_to: null
+    current_node: orchestrator
+    retry_count: 0
+    git_required: false
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-020.md
+    acceptance:
+      - 首页到编辑器的主流程可跑通
+      - 视频或 mock 视频导入到二维舞台调度图的流程可跑通
+      - 至少一个舞者能完成手动修正并保存或导出
+      - 输出 MVP 验收报告和下一批修正清单
+
+allowed_statuses:
+  - todo
+  - claimed
+  - doing
+  - review
+  - done
+  - blocked
+
+allowed_nodes:
+  - orchestrator
+  - worker
+  - tester
+  - quality_gate
+  - committer
+  - watchdog
+  - done
+  - human
+
+allowed_roles:
+  - Orchestrator
+  - Worker
+  - Tester
+  - Quality Gate
+  - Committer
+  - Watchdog

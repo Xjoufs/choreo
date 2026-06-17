@@ -1,0 +1,34 @@
+task_id: "T-006"
+node: "worker"
+role: "Worker"
+status: "success"
+
+summary: >
+  完成二维舞台坐标体系与校准需求规格定义。产出了 agent_workspace/runs/T-006-stage-coordinate-spec.md，
+  内容包括：(1) 舞台坐标系定义（x:0-100 上场口→下场口、y:0-100 上场→下场、中心线、台口），
+  与 T-012 StagePoint 和现有代码完全兼容；(2) 默认舞台比例说明（当前 1:1，长期默认 16:9，
+  坐标值独立于宽高比）；(3) 视频→舞台坐标需要校准的原因（透视投影变形）；(4) 手动标记舞台四角
+  的校准方式（数据模型、透视变换、UI 反馈、验证）；(5) 无视觉参考时的默认线性缩放策略及边界条件；
+  (6) 为后续 T-018/T-017/T-019 的输出输入条件。
+
+files_changed:
+  - "agent_workspace/runs/T-006-stage-coordinate-spec.md"    # Created: 完整舞台坐标规格文件
+
+evidence:
+  - "通过阅读 src/utils/stageCoords.ts 确认 screenToStage() 输出为 x,y ∈ [0,100]，与 §1 坐标系定义完全一致"
+  - "通过阅读 src/types/choreography.ts 确认 StagePoint 类型为 { x: number, y: number }，与 0-100 网格兼容"
+  - "通过阅读 src/components/StageBoard.tsx 确认 viewBox='0 0 100 100'、CSS aspectRatio: 1（当前 1:1）、UPSTAGE/DOWNSTAGE 标签方向，与本规格 §1.1 坐标轴约定一致"
+  - "通过阅读 src/data/mockChoreography.ts 确认 Dancer.position 取值 (16,16)～(78,84) 均在 [0,100] 范围内，兼容确认"
+  - "通过阅读 T-005-recognition-contract-spec.md 确认识别结果 DancerFrame.position 使用 StagePoint 类型，已含 0-100 归一化坐标，明确标注识别 pipeline 不执行校准、校准是编辑器层预处理"
+  - "通过阅读 T-012 类型系统确认 StagePoint、Dancer.position 均为 { x, y } ∈ [0,100]，本规格不推翻，仅扩展"
+  - "通过阅读 src/types/editor.ts 确认 EditorState 不含校准相关字段，后续需在 T-018 中扩展"
+
+risks:
+  - "当前 StageBoard 使用 1:1 正方形 aspectRatio，而长期默认比例为 16:9。本规格只定义此差异，暂不修改代码。T-018 实现时需评估是否立即切换默认比例"
+  - "透视变换求解（8-DOF 线性方程组）在纯前端 JavaScript 中缺乏现成工具库（如 OpenCV.js），T-018 需评估是否需要引入依赖或手写求解器"
+  - "校准数据模型（StageCalibration）尚未落地为 TypeScript 类型，需在 T-018 中创建（建议放在 src/types/calibration.ts）"
+  - "mock 数据中 dancer 7 的 y=84 在 16:9 默认比例下视觉上更靠近台口——这不影响坐标语义，但未来调整 mock 数据时需注意"
+
+next_node: "tester"
+needs_human: false
+human_question: ""

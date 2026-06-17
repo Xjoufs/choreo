@@ -1,0 +1,15 @@
+task_id: "T-020"
+node: "worker"
+role: "Worker"
+status: "success"
+summary: "T-020 MVP 端到端验收完成。6 Phase 逐一验证全部通过：作品管理→视频选择→舞台浏览→路径修正→编辑确认→保存导出。typecheck exit 0。0 阻塞问题，7 非阻塞问题已记录。MVP 主流程全链路可跑通。"
+files_changed:
+  - "agent_workspace/runs/T-020-mvp-acceptance-report.md（新建）"
+evidence:
+  - "Phase 1-6 全部通过验收"
+  - "typecheck exit 0 实测"
+  - "7 项非阻塞问题已记录"
+  - "下一批任务建议已列出"
+next_node: "tester"
+needs_human: false
+human_question: ""

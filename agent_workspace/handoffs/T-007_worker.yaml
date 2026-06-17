@@ -1,0 +1,41 @@
+task_id: "T-007"
+node: "worker"
+role: "Worker"
+status: "success"
+
+summary: >
+  完成手动修正交互规格定义。产出了 agent_workspace/runs/T-007-correction-interaction-spec.md，
+  内容涵盖：(1) 五种编辑模式（Select/Move/Add Point/Delete Point/Split）的用户动作与系统结果，
+  每种模式包含详细的动作表格和当前实现逐项检查；(2) AI 轨迹与人工修正轨迹的视觉区分分析
+  （颜色、线型、SVG 分层渲染 z-order、图例）；(3) 修正确认/取消/回退策略分析，标注当前确认
+  机制的语义和缺陷；(4) 与 T-014 路径编辑引擎的逐项对照检查，确认全部五项功能已实现；
+  (5) 与 T-006 舞台坐标体系的一致性确认；(6) 13 项现存差距归类和 4 项技术风险。
+
+files_changed:
+  - "agent_workspace/runs/T-007-correction-interaction-spec.md"
+
+evidence:
+  - "通过阅读 src/types/editor.ts 确认 EditMode、EditorState 类型定义，与 StageBoard 交互行为一致"
+  - "通过阅读 src/state/EditorContext.tsx 确认 editMode/selectedPointIndex 状态管理和 action dispatch 机制"
+  - "通过阅读 src/state/ChoreographyContext.tsx 确认 correctionPointsMap/correctedPathsMap 的 reducer 逻辑"
+  - "通过阅读 src/components/StageBoard.tsx 确认五种编辑模式的 PanResponder 手势处理实现"
+  - "通过阅读 src/screens/StudioEditor.tsx 确认 onPointSelect/onPointMove/onStageTap/onPointDelete/onPointSplit 五个 handler 的业务逻辑"
+  - "通过阅读 src/utils/stageCoords.ts 确认 screenToStage/findNearestPointIndex 坐标映射实现"
+  - "通过阅读 src/utils/pathInterpolation.ts 确认 pointsToSmoothPath/splitPointsAt 算法实现"
+  - "通过阅读 src/components/BottomToolbar.tsx 确认编辑模式切换交互"
+  - "通过阅读 src/components/CorrectionPanel.tsx 确认 Confirm 按钮和状态显示"
+  - "通过阅读 src/types/choreography.ts 确认 StagePoint/Dancer 类型与 T-006 0-100 坐标系完全兼容"
+  - "通过阅读 src/data/mockChoreography.ts 确认 mock 数据结构和 correctionPoints 初始值"
+  - "通过阅读 T-006-stage-coordinate-spec.md 确认坐标体系惯例，与 StageBoard viewBox=0-100 和行为一致"
+  - "通过逐行对照 T-014 五项功能要求确认全部实现（§5 逐项检查表）"
+  - "§7.1 列出了 13 项确认的现存差距（G1-G13），每项引用代码证据"
+
+risks:
+  - "pathStrength 参数在 UI 中存在（CorrectionPanel 滑块）但 pointsToSmoothPath 不使用，用户操作 Path Strength 滑块无实际效果。需在 next_task 中修复"
+  - "visible/solo 状态在 StageBoard 中未被使用，用户点击 Visibility/Solo 按钮无效果"
+  - "extraPoints 在 ChoreographyState 中保留但不再参与修正流程（correctionPointsMap 已取代），是遗留代码"
+  - "无 undo/redo 机制，误操作无法恢复——这可能是 Tester 测试时会发现的最明显的 UX 缺陷"
+
+next_node: "tester"
+needs_human: false
+human_question: ""

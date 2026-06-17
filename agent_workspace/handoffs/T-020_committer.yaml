@@ -1,0 +1,8 @@
+task_id: "T-020"
+node: "committer"
+role: "Committer"
+status: "success"
+summary: "T-020 MVP 端到端验收完成。T-001~T-020 全部任务闭环。"
+next_node: "done"
+needs_human: false
+human_question: ""

@@ -1,0 +1,22 @@
+task_id: "T-018"
+node: "quality_gate"
+role: "Quality Gate"
+status: "approved"
+summary: "T-018 全链路审查通过。Handoff 链 O→W→T 完整，5 AC 全部满足。StageCalibration 类型+映射工具+Context state+StageBoard 指示器+Calib 开关均实现。typecheck exit 0。四点校准 UI 未实现属 MVP 已知限制。"
+input_files_read:
+  - "agent_workspace/PROTOCOL.md"
+  - "agent_workspace/tasks/T-018.md"
+  - "agent_workspace/handoffs/T-018_{orchestrator,worker,tester}.yaml"
+  - "src/utils/stageCoords.ts"
+  - "src/components/StageBoard.tsx"
+  - "src/screens/StudioEditor.tsx"
+  - "src/state/ChoreographyContext.tsx"
+evidence:
+  - "A. Handoff 链 O→W→T 完整合规"
+  - "B. AC1-5 全部通过，typecheck 实测 exit 0"
+  - "C. Tester 验证充分"
+  - "D. 代码质量：DLT求解器+线性回退+校准指示器+开关按钮"
+  - "已知限制：四点手动校准UI未实现（MVP范围内可接受）"
+next_node: "committer"
+needs_human: false
+human_question: ""

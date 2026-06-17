@@ -1,0 +1,50 @@
+task_id: "T-003"
+node: "worker"
+role: "Worker"
+status: "success"
+
+summary: >
+  对照 T-002 用户流程和 T-015 导航骨架，完成第一版信息架构文档。
+  产出：agent_workspace/runs/T-003-information-architecture.md
+
+  核心结论：
+  - MVP 仅需 2 个路由级页面：作品列表页 (/) 和 编辑器页 (/editor)，均已有（T-015）。
+  - 编辑器页内需 3 个内部子状态：S1 视频选择、S2 加载中、S3 编辑视图。
+    S3 编辑视图已完整实现（含 8 项 MVP 能力中的 6 项），S1+S2 待后续实现。
+  - 8 项 MVP 能力全部被 2 页面 + 编辑器内 3 状态覆盖，职责无重叠。
+  - 新建流程必须通过参数区分（router.push 传入 ?new=true 或 ?id=x）。
+  - 无需新增 expo-router 路由文件，与 T-015 已完成的导航结果 100% 兼容。
+
+input_files_read:
+  - "agent_workspace/PROTOCOL.md"
+  - "agent_workspace/tasks/T-003.md"
+  - "agent_workspace/runs/T-001-product-boundary.md"
+  - "agent_workspace/runs/T-002-user-flows.md"
+  - "agent_workspace/handoffs/T-015_worker.yaml"
+  - "agent_workspace/handoffs/T-003_orchestrator.yaml"
+  - "app/_layout.tsx"
+  - "app/index.tsx"
+  - "app/editor.tsx"
+  - "src/screens/StudioEditor.tsx"
+  - "src/state/EditorContext.tsx"
+
+files_changed:
+  - "agent_workspace/runs/T-003-information-architecture.md":
+      action: "created"
+      detail: "信息架构文档：页面清单、职责说明、跳转关系、已有/待新增标记、MVP 能力映射、T-015/T-002 兼容性检查"
+
+evidence:
+  - "页面清单覆盖全部 MVP 主流程（T-002 Phase 1-6），无遗漏"
+  - "8 项 MVP 能力全部映射到页面（4.7→作品列表，其余→编辑器）"
+  - "页面职责无重叠：作品列表管浏览/选择/新建入口，编辑器管全部编辑功能"
+  - "跳转关系仅涉及 app/index.tsx ↔ app/editor.tsx，与 T-015 路由 100% 兼容"
+  - "明确标记已有、待实现、后续版本三类页面，不与已完成基线冲突"
+  - "未修改任何代码文件、未改动 expo-router、未做视觉设计"
+
+risks:
+  - "编辑器 S1（视频选择）和 S2（加载中）尚未实现，新建流程在编辑器内断档"
+  - "当前 app/index.tsx 中已有作品和新建按钮均使用无参 router.push('/editor')，需后续增加 ?new=true / ?id=x 参数"
+  - "作品列表为纯 mock 数据，无持久化；返回保存后列表不会自动刷新"
+  - "状态管理（ChoreographyContext/EditorContext）尚无持久化逻辑，无法支撑 Phase 6 自动保存"
+
+next_node: "tester"

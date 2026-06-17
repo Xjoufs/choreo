@@ -1,0 +1,20 @@
+task_id: "T-013"
+node: "orchestrator"
+role: "Orchestrator"
+status: "success"
+summary: >
+  T-011 + T-012 done，T-013（状态管理基础）依赖已满足，从 todo → claimed。
+  任务目标：引入 React Context + useReducer 消除 StudioEditor 中的 10+ useState，
+  创建 EditorContext 和 ChoreographyContext，组件通过自定义 hook 获取状态。
+
+input_files_read:
+  - agent_workspace/tasks/T-013.md
+  - agent_workspace/tasks/TASKS.yaml
+
+evidence:
+  - "T-011 done（组件架构就绪）"
+  - "T-012 done（类型系统稳定）"
+
+next_node: "worker"
+needs_human: false
+human_question: ""

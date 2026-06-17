@@ -1,0 +1,14 @@
+task_id: "T-019"
+node: "tester"
+role: "Tester"
+status: "success"
+summary: "T-019 5/5 AC 通过。JSON导出完整（video/calibration/recognition/editor/beatMarkers全覆盖）、导入恢复video+calibration到Context、错误状态saveStatus四态+Alert、typecheck exit 0 实测。"
+evidence:
+  - "AC1 ✅ exportProjectJSON 输出 .dance 格式"
+  - "AC2 ✅ JSON 含 video/calibration/recognition/editor数据"
+  - "AC3 ✅ loadProject + handleLoadProject 恢复状态"
+  - "AC4 ✅ saveStatus idle/saving/saved/error + Alert"
+  - "AC5 ✅ npx tsc --noEmit exit 0"
+next_node: "quality_gate"
+needs_human: false
+human_question: ""

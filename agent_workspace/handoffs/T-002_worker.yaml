@@ -1,0 +1,32 @@
+task_id: "T-002"
+node: "worker"
+role: "Worker"
+status: "success"
+summary: "完成了用户流程与核心使用场景文档。主流程划分为 6 个 Phase（作品管理→视频选择→舞台浏览→路径修正→编辑确认→保存退出），编写了 3 个 MVP 典型场景（编舞者复盘、教师标注走位、排练快速修正）及 1 个后续参考场景。每个场景均写清输入、用户操作步骤、输出结果，并逐条标注 MVP/后续版本边界。与 T-001 产品边界完成了逐项一致性检查。"
+input_files_read:
+  - "agent_workspace/PROTOCOL.md"
+  - "agent_workspace/tasks/T-002.md"
+  - "agent_workspace/runs/T-001-product-boundary.md"
+  - "agent_workspace/handoffs/handoff_template.yaml"
+  - "agent_workspace/handoffs/T-002_orchestrator.yaml"
+  - "agent_workspace/workflows/simple_code_pipeline.yaml"
+files_changed:
+  - "agent_workspace/runs/T-002-user-flows.md（新建，主流程 + 3 场景 + 边界检查，10263 字节）"
+  - "agent_workspace/handoffs/T-002_worker.yaml（新建，handoff）"
+evidence:
+  - "完整主流程：6 个 Phase，每步有操作/响应/MVP 标记，含边界情况处理"
+  - "场景 A（编舞者复盘）：8 步操作，输出 5 项结果，覆盖全部 8 项 MVP 能力"
+  - "场景 B（教师标注走位）：10 步操作，输出 4 项结果，突出 Add Point 模式"
+  - "场景 C（排练快速修正）：11 步操作，输出 5 项结果，突出 Split + 增量编辑"
+  - "场景 D（研究者分析）：作为后续版本参考，明确标注非 MVP"
+  - "边界检查表：逐项比对 T-001 明确不做的 13 项能力，全部无越界"
+  - "附录：术语表、主流程决策点（用户视角决策树）"
+  - "MVP 场景覆盖检查：3 个场景覆盖全部 8 项 MVP 能力，不依赖任何明确不做能力"
+errors: []
+risks:
+  - "所有 '识别结果展示' 依赖 Mock 数据，真实 AI 后继版本接入后需更新场景描述"
+  - "节拍标记在 MVP 中仅作 UI 级展示，无真实音乐节拍分析能力"
+  - "场景 C 的快速编辑依赖 '取消确认后重新编辑' 流程，需在 Phase 5 实现中确保可用"
+next_node: "tester"
+needs_human: false
+human_question: ""

@@ -1,0 +1,203 @@
+/** T-019: Project storage service — save, load, export, import. */
+
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import type { DanceProjectFile } from "../types/project";
+import type { ChoreographyState } from "../state/ChoreographyContext";
+import type { EditorState } from "../types";
+
+/* ─── Storage backend ────────────────────────────────────── */
+
+const STORAGE_KEY = "choreostage.projects.v1";
+
+const projectStore: Map<string, string> = new Map();
+const projectList: SavedProjectEntry[] = [];
+let hydrated = false;
+let hydratePromise: Promise<void> | null = null;
+
+interface PersistedProjectStore {
+  entries: SavedProjectEntry[];
+  records: Record<string, string>;
+}
+
+async function hydrateStore() {
+  if (hydrated) return;
+  if (hydratePromise) return hydratePromise;
+
+  hydratePromise = (async () => {
+    try {
+      const raw = await AsyncStorage.getItem(STORAGE_KEY);
+      if (!raw) return;
+
+      const data = JSON.parse(raw) as PersistedProjectStore;
+      projectList.splice(0, projectList.length, ...(data.entries ?? []));
+      projectStore.clear();
+      Object.entries(data.records ?? {}).forEach(([id, json]) => {
+        projectStore.set(id, json);
+      });
+    } catch {
+      projectList.splice(0, projectList.length);
+      projectStore.clear();
+    } finally {
+      hydrated = true;
+      hydratePromise = null;
+    }
+  })();
+
+  return hydratePromise;
+}
+
+async function persistStore() {
+  const data: PersistedProjectStore = {
+    entries: projectList,
+    records: Object.fromEntries(projectStore.entries()),
+  };
+  await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+}
+
+/* ─── Serialization ─────────────────────────────────────── */
+
+export function stateToProjectFile(
+  state: ChoreographyState,
+  editor: EditorState,
+): DanceProjectFile {
+  const now = new Date().toISOString();
+  const { choreography, confirmedIds, correctionPointsMap, correctedPathsMap,
+    videoInfo, calibration, recognitionResult } = state;
+
+  return {
+    version: "0.1.0",
+    appVersion: "0.1.0",
+    createdAt: now,
+    modifiedAt: now,
+    project: {
+      title: choreography.title,
+      bpm: choreography.bpm,
+      timeSignature: choreography.timeSignature,
+      dancerCount: choreography.dancers.length,
+    },
+    video: videoInfo ? {
+      uri: videoInfo.uri,
+      duration: videoInfo.duration,
+      format: videoInfo.format,
+      fileSize: videoInfo.fileSize,
+      width: videoInfo.width,
+      height: videoInfo.height,
+      selectedAt: videoInfo.selectedAt
+        ? new Date(videoInfo.selectedAt).toISOString()
+        : undefined,
+    } : null,
+    calibration: calibration ? {
+      calibrated: calibration.calibrated,
+      corners: calibration.corners,
+      targetRect: calibration.targetRect,
+      sourceSize: calibration.sourceSize,
+    } : null,
+    recognition: recognitionResult ? {
+      status: "success",
+      modelVersion: recognitionResult.metadata?.modelVersion,
+      sourceWidth: recognitionResult.metadata?.sourceWidth,
+      sourceHeight: recognitionResult.metadata?.sourceHeight,
+      detectionRate: recognitionResult.metadata?.detectionRate,
+      processedAt: recognitionResult.metadata?.processedAt,
+      dancerCount: recognitionResult.dancers.length,
+      dancers: recognitionResult.dancers.map((d) => ({
+        dancerId: d.dancerId,
+        label: d.label,
+        averageConfidence: d.averageConfidence,
+        qualityMark: d.qualityMark,
+        frameCount: d.frames.length,
+        frames: d.frames.slice(0, 120).map((f) => ({
+          frameIndex: f.frameIndex,
+          timestamp: f.timestamp,
+          position: f.position,
+          confidence: f.confidence,
+        })),
+        aiPath: d.aiPath,
+      })),
+    } : null,
+    editor: {
+      confirmedIds,
+      correctionPointsMap,
+      correctedPathsMap,
+      beatMarkers: choreography.beatMarkers,
+      lastBeat: editor.beat,
+      lastSegment: editor.segment,
+      selectedId: editor.selectedId,
+      editMode: editor.editMode,
+      correctionTool: editor.correctionTool,
+      pathStrength: editor.pathStrength,
+      visible: editor.visible,
+      solo: editor.solo,
+      currentTime: editor.currentTime,
+      playbackSpeed: editor.playbackSpeed,
+    },
+  };
+}
+
+export function exportProjectJSON(
+  state: ChoreographyState,
+  editor: EditorState,
+): string {
+  return JSON.stringify(stateToProjectFile(state, editor), null, 2);
+}
+
+/* ─── Persistence ────────────────────────────────────────── */
+
+export interface SavedProjectEntry {
+  id: string;
+  title: string;
+  savedAt: string;
+  dancerCount: number;
+  hasVideo: boolean;
+  hasCalibration: boolean;
+}
+
+export async function saveProject(
+  state: ChoreographyState,
+  editor: EditorState,
+): Promise<string> {
+  await hydrateStore();
+
+  const projectFile = stateToProjectFile(state, editor);
+  const id = `proj_${Date.now()}`;
+  const json = JSON.stringify(projectFile);
+
+  projectStore.set(id, json);
+  projectList.unshift({
+    id,
+    title: projectFile.project.title,
+    savedAt: projectFile.modifiedAt,
+    dancerCount: projectFile.project.dancerCount,
+    hasVideo: projectFile.video !== null,
+    hasCalibration: projectFile.calibration?.calibrated ?? false,
+  });
+  await persistStore();
+
+  return id;
+}
+
+export async function loadProject(id: string): Promise<DanceProjectFile | null> {
+  await hydrateStore();
+
+  const json = projectStore.get(id);
+  if (!json) return null;
+  try {
+    return JSON.parse(json) as DanceProjectFile;
+  } catch {
+    return null;
+  }
+}
+
+export async function getProjectList(): Promise<SavedProjectEntry[]> {
+  await hydrateStore();
+  return [...projectList];
+}
+
+export async function deleteProject(id: string): Promise<void> {
+  await hydrateStore();
+
+  projectStore.delete(id);
+  const idx = projectList.findIndex((p) => p.id === id);
+  if (idx >= 0) projectList.splice(idx, 1);
+  await persistStore();
+}

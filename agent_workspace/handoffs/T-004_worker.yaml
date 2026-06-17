@@ -1,0 +1,38 @@
+task_id: T-004
+node: worker
+role: Worker
+status: success
+summary: 完成视频导入与播放器需求规格文档，覆盖视频选择入口、权限处理、播放器最小能力、mock 状态、元数据进入项目状态、完整边界状态矩阵，产出可作为 T-016 的直接输入。
+input_files_read:
+  - agent_workspace/PROTOCOL.md
+  - agent_workspace/tasks/T-004.md
+  - agent_workspace/runs/T-001-product-boundary.md
+  - agent_workspace/runs/T-002-user-flows.md
+  - src/types/index.ts
+  - src/types/choreography.ts
+  - src/types/editor.ts
+  - src/state/ChoreographyContext.tsx
+  - src/state/EditorContext.tsx
+  - src/state/useChoreography.ts
+  - src/state/useEditor.ts
+  - src/data/mockChoreography.ts
+  - agent_workspace/tasks/TASKS.yaml
+files_changed:
+  - agent_workspace/runs/T-004-video-import-spec.md (新建：完整规格文档，~14KB)
+  - agent_workspace/handoffs/T-004_worker.yaml (新建：本 handoff)
+evidence:
+  - 规格文档覆盖了任务卡要求的全部 5 个核心领域：本地视频选择入口和权限提示（§3-4）、播放暂停跳转倍速时间显示（§7）、mock 状态和行为（§8）、视频元数据进入项目状态的生命周期（§9）、正常/取消/权限失败/格式不支持等基础状态矩阵（§10）。
+  - 所有状态定义（VideoInfo, VideoStatus, VideoError, playbackSpeed, currentTime）与现有 T-012 类型系统兼容，作为可选字段扩展，不破坏已有导出。
+  - 所有 reducer action 与现有 T-013 状态管理兼容，新增独立 action 类型，不冲突现有 case。
+  - 时间轴同步规则（§7.5-7.6）明确视频 ↔ 舞台图 ↔ beat ↔ 时间的多向映射。
+  - Mock 视频状态的行为和生命周期完整定义（§8），包括模拟播放、占位图渲染、与真实视频的切换规则。
+  - 规格可拆分为 9 个明确的实现子任务（§11.1），直接作为 T-016 的输入。
+  - 不变更 TASKS.yaml，不修改现有源码，不执行 npm 或测试。
+errors: []
+risks:
+  - expo-image-picker 和 expo-av 的 API 细节可能因 Expo SDK 版本变化，实现时需确认与当前 SDK 53 的兼容性。
+  - 视频 ↔ beat 映射使用简化算法（等分），后续接入真实音乐节拍分析时可能需要调整。
+  - app.json 权限配置修改可能影响现有 Expo 构建配置，实现时需注意不破坏其他插件。
+next_node: tester
+needs_human: false
+human_question: ""

@@ -1,0 +1,17 @@
+task_id: "T-014"
+node: "quality_gate"
+role: "Quality Gate"
+status: "approved"
+summary: >
+  全 8 AC 通过。五种编辑模式完整实现，stageCoords 坐标映射 + Catmull-Rom 路径插值
+  + PanResponder 触摸集成，selectedId 限定作用域，typecheck + Expo web 双重 EXIT=0。
+
+evidence:
+  - "AC1-8 全部 PASS（Worker 实现 + Tester 双重确认）"
+  - "tsc EXIT=0 双重确认"
+  - "Expo web EXIT=0 双重确认"
+  - "零新依赖，零 mock 数据修改"
+
+next_node: "committer"
+needs_human: false
+human_question: ""

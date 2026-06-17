@@ -1,0 +1,36 @@
+task_id: "T-012"
+node: "worker"
+role: "Worker"
+status: "success"
+
+summary: >
+  Types and data successfully separated. Created src/types/choreography.ts,
+  src/types/editor.ts, src/types/index.ts with all type definitions. Moved
+  mock data to src/data/mockChoreography.ts. Removed all inline types from
+  components (EditMode, CorrectionTool, Segment) and updated imports to use
+  the new src/types/ barrel. Old src/choreography.ts replaced with deprecation
+  notice. Typecheck and Expo web export both pass with zero errors.
+
+files_changed:
+  - "src/types/choreography.ts"           # Created: Dancer, StagePoint, Choreography, BeatTimeline, WaveformData
+  - "src/types/editor.ts"                 # Created: EditMode, CorrectionTool, Segment, EditorState
+  - "src/types/index.ts"                  # Created: unified re-exports
+  - "src/data/mockChoreography.ts"        # Created: dancers, beatMarkers, waveform (moved from choreography.ts)
+  - "src/choreography.ts"                 # Replaced: deprecation notice (empty exports)
+  - "src/screens/StudioEditor.tsx"        # Modified: imports from src/types/ and src/data/
+  - "src/components/BottomToolbar.tsx"    # Modified: inline EditMode → import from src/types/
+  - "src/components/CorrectionPanel.tsx"  # Modified: inline types removed, imports from src/types/
+  - "src/components/StageBoard.tsx"       # Modified: inline Segment removed, imports from src/types/ and src/data/
+  - "src/components/SegmentedControl.tsx" # Modified: inline Segment → import from src/types/
+  - "src/components/Timeline.tsx"         # Modified: imports from src/data/mockChoreography.ts
+
+evidence:
+  - "tsc --noEmit → zero errors"
+  - "expo export --platform web → bundled 275 modules, exported to dist/"
+
+risks:
+  - "None. All existing imports updated, no behavioral changes introduced."
+
+next_node: "tester"
+needs_human: false
+human_question: ""

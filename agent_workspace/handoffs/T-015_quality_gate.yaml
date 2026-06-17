@@ -1,0 +1,18 @@
+task_id: "T-015"
+node: "quality_gate"
+role: "Quality Gate"
+status: "approved"
+summary: >
+  全部 5 条 AC 通过。expo-router 正确引入，app/ 文件路由建立，
+  首页↔编辑器双向跳转，编辑器功能零改动，typecheck 零错误，Expo web EXIT=0。
+
+evidence:
+  - "AC1: _layout.tsx Stack 注册 index + editor 两个 screen"
+  - "AC2: router.push('/editor') + Stack back 双向跳转"
+  - "AC3: npx expo export EXIT=0, 773 modules"
+  - "AC4: editor.tsx 原样导入 StudioEditor，零内部改动"
+  - "AC5: npx tsc --noEmit EXIT=0"
+
+next_node: "committer"
+needs_human: false
+human_question: ""

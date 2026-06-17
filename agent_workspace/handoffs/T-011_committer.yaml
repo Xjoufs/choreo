@@ -1,0 +1,37 @@
+task_id: "T-011"
+node: "committer"
+role: "Committer"
+status: "success"
+summary: >
+  T-011 组件架构拆分完成。App.tsx 由 ~700 行单体组件拆分为 10 个新建文件
+  （8 个组件 + 1 个 screen + 1 个 theme 常量）+ 1 个修改文件。
+  四项 AC 全部 PASS（typecheck 零错误、Expo web 301 modules 打包成功、
+  props 接口完整、theme 常量抽取正确）。Quality Gate 已批准。
+
+files_changed:
+  - created: "src/constants/theme.ts"
+  - created: "src/components/Header.tsx"
+  - created: "src/components/SegmentedControl.tsx"
+  - created: "src/components/VideoPanel.tsx"
+  - created: "src/components/StageBoard.tsx"
+  - created: "src/components/Timeline.tsx"
+  - created: "src/components/CorrectionPanel.tsx"
+  - created: "src/components/ToggleChip.tsx"
+  - created: "src/components/BottomToolbar.tsx"
+  - created: "src/screens/StudioEditor.tsx"
+  - modified: "App.tsx"
+
+evidence:
+  - "建议 commit message: refactor: 拆分 App.tsx 单体组件为独立文件结构"
+  - "AC 1 (typecheck): PASS — npx tsc --noEmit EXIT=0，零错误"
+  - "AC 2 (Expo web): PASS — npx expo export --platform web EXIT=0，301 modules"
+  - "AC 3 (props): PASS — 8 组件完整导出 props"
+  - "AC 4 (theme): PASS — 8 常量，9 处 import 全部有效"
+  - "文件变更: 10 新建 + 1 修改，零逻辑变更"
+
+risks:
+  - "类型重复（Segment/CorrectionTool/EditMode/Dancer/StagePoint）已延期至 T-012"
+
+next_node: "done"
+needs_human: false
+human_question: ""

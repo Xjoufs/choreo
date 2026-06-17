@@ -1,0 +1,27 @@
+task_id: "T-008"
+node: "committer"
+role: "Committer"
+status: "success"
+summary: "T-008 全流程闭环。10 章规格定义 .dance JSON 格式、SemVer 版本策略、19 项恢复映射表、6 种缺失降级、6 个实现模块（作为 T-019 输入）。与 T-012 类型系统兼容，4 AC 全部通过独立复核。"
+input_files_read:
+  - "agent_workspace/PROTOCOL.md"
+  - "agent_workspace/tasks/T-008.md"
+  - "agent_workspace/tasks/TASKS.yaml"
+  - "agent_workspace/STATE.md"
+  - "agent_workspace/runs/T-008-project-save-export-spec.md"
+  - "agent_workspace/handoffs/T-008_{orchestrator,worker,tester,quality_gate}.yaml"
+files_changed:
+  - "agent_workspace/runs/T-008-project-save-export-spec.md（新建，10章+2附录）"
+  - "agent_workspace/handoffs/T-008_{orchestrator,worker,tester,quality_gate,committer}.yaml"
+  - "agent_workspace/tasks/TASKS.yaml（todo→doing→review→done）"
+  - "agent_workspace/STATE.md"
+evidence:
+  - "AC1 §2 20+字段+3级必要性分级"
+  - "AC2 §3 6步流程+19项映射+14项默认值+6种降级"
+  - "AC3 §5 SemVer双版本号+宽松加载"
+  - "AC4 §9 6模块(project.ts/save/load/export/versionCheck/hooks)"
+  - "类型兼容: 只新建project.ts不改现有类型"
+suggested_commit_message: "feat(T-008): 完成项目保存/导入/导出需求规格\n\n- .dance JSON格式 SemVer 0.1.0，20+字段+3级必要性\n- 19项恢复映射+14项默认值+6种降级策略\n- 原子写入+EditorState快照等设计决策\n- 6个实现模块直接作为T-019输入"
+next_node: "done"
+needs_human: false
+human_question: ""

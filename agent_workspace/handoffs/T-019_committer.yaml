@@ -1,0 +1,8 @@
+task_id: "T-019"
+node: "committer"
+role: "Committer"
+status: "success"
+summary: "T-019 完成。DanceProjectFile + serialization + in-memory storage + Save/Export UI + 导入恢复。5/5 AC，typecheck exit 0。"
+next_node: "done"
+needs_human: false
+human_question: ""

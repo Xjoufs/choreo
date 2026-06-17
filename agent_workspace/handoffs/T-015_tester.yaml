@@ -1,0 +1,18 @@
+task_id: "T-015"
+node: "tester"
+role: "Tester"
+status: "success"
+summary: >
+  全部 5 AC 通过。app/ 路由结构正确（_layout.tsx Stack 注册 index+editor），
+  首页双向跳转正常，编辑器功能未受影响，typecheck EXIT=0，Expo web 打包 773 modules 成功。
+
+evidence:
+  - "AC1: app/_layout.tsx 注册 index + editor 两个 Stack.Screen"
+  - "AC2: app/index.tsx router.push('/editor') + Stack 默认返回按钮"
+  - "AC3: npx expo export --platform web EXIT=0，773 modules"
+  - "AC4: app/editor.tsx 原样导入 StudioEditor，所有组件完好"
+  - "AC5: npx tsc --noEmit EXIT=0，零错误"
+
+next_node: "quality_gate"
+needs_human: false
+human_question: ""

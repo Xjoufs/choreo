@@ -1,0 +1,34 @@
+task_id: "T-008"
+node: "quality_gate"
+role: "Quality Gate"
+status: "approved"
+summary: "T-008 质量审查通过。Handoff 链完整（O→W→T），4 AC 全部通过独立复核，Tester 验证充分，与 T-005/T-007/T-012 无冲突，无越界实现。"
+input_files_read:
+  - "agent_workspace/PROTOCOL.md"
+  - "agent_workspace/tasks/T-008.md"
+  - "agent_workspace/tasks/TASKS.yaml"
+  - "agent_workspace/tasks/T-005.md"
+  - "agent_workspace/tasks/T-007.md"
+  - "agent_workspace/handoffs/T-008_orchestrator.yaml"
+  - "agent_workspace/handoffs/T-008_worker.yaml"
+  - "agent_workspace/handoffs/T-008_tester.yaml"
+  - "agent_workspace/runs/T-008-project-save-export-spec.md"
+  - "src/types/choreography.ts"
+  - "src/state/ChoreographyContext.tsx"
+files_changed:
+  - "agent_workspace/handoffs/T-008_quality_gate.yaml (新建)"
+evidence:
+  - "A. Handoff 链 3 个均合规"
+  - "B. AC1 §2 20+字段+必要性分级"
+  - "B. AC2 §3 6步流程+13项映射+6种降级"
+  - "B. AC3 §5 双版本号+SemVer+宽松加载"
+  - "B. AC4 §9 6模块+§7 转换函数+附录A 示例JSON"
+  - "C. Tester 8文件逐AC验证充分"
+  - "D. T-005/T-007/T-012 全部一致无冲突"
+errors: []
+risks:
+  - "ChoreographyState 缺少 videoInfo/videoStatus/calibration（待T-016/T-018交付）"
+  - "waveform 采样策略需 T-019 确认"
+next_node: "committer"
+needs_human: false
+human_question: ""

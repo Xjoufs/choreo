@@ -1,0 +1,34 @@
+task_id: "T-012"
+node: "committer"
+role: "Committer"
+status: "success"
+summary: >
+  类型系统与数据模型分离完成。新建 4 文件（types/ + data/），修改 6 组件，
+  废弃 src/choreography.ts。全部 5 AC 通过。
+
+commit_message: >
+  refactor: extract type system and mock data into dedicated modules
+  Move all domain type definitions to src/types/ with barrel re-export.
+  Relocate mock data to src/data/mockChoreography.ts. Replace old choreography.ts
+  with deprecation stub. Zero behavioral changes, zero typecheck errors.
+
+files_changed:
+  - "src/types/choreography.ts"
+  - "src/types/editor.ts"
+  - "src/types/index.ts"
+  - "src/data/mockChoreography.ts"
+  - "src/choreography.ts"
+  - "src/screens/StudioEditor.tsx"
+  - "src/components/BottomToolbar.tsx"
+  - "src/components/CorrectionPanel.tsx"
+  - "src/components/StageBoard.tsx"
+  - "src/components/SegmentedControl.tsx"
+  - "src/components/Timeline.tsx"
+
+evidence:
+  - "AC 1-5 全部 PASS"
+  - "typecheck EXIT=0（双重确认）"
+
+next_node: "done"
+needs_human: false
+human_question: ""

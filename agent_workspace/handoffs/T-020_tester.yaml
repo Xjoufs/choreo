@@ -1,0 +1,8 @@
+task_id: "T-020"
+node: "tester"
+role: "Tester"
+status: "success"
+summary: "T-020 验收报告内容完整。6 Phase 逐项覆盖，0 阻塞、7 非阻塞。typecheck exit 0。报告可被 QG 复核。"
+next_node: "quality_gate"
+needs_human: false
+human_question: ""

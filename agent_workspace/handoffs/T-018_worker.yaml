@@ -1,0 +1,30 @@
+task_id: "T-018"
+node: "worker"
+role: "Worker"
+status: "success"
+summary: "T-018 舞台校准与二维坐标映射实现完成。StageCalibration 类型已存在（choreography.ts），新增坐标映射工具（defaultVideoToStage/calibratedVideoToStage/solveHomography/createDefaultCalibration），ChoreographyContext calibration state+actions 已存在，StageBoard 新增校准指示器，StudioEditor 新增 calibration 开关按钮。typecheck exit 0。"
+input_files_read:
+  - "agent_workspace/PROTOCOL.md"
+  - "agent_workspace/tasks/T-018.md"
+  - "agent_workspace/runs/T-006-stage-coordinate-spec.md"
+  - "src/types/choreography.ts"
+  - "src/utils/stageCoords.ts"
+  - "src/state/ChoreographyContext.tsx"
+  - "src/components/StageBoard.tsx"
+  - "src/screens/StudioEditor.tsx"
+files_changed:
+  - "src/utils/stageCoords.ts: 新增 defaultVideoToStage/calibratedVideoToStage/solveHomography/createDefaultCalibration"
+  - "src/components/StageBoard.tsx: 新增 calibration prop + 校准指示器 UI"
+  - "src/screens/StudioEditor.tsx: 新增 calibration 开关按钮 + createDefaultCalibration import"
+evidence:
+  - "AC1 默认坐标体系可用: screenToStage+defaultVideoToStage 均已实现"
+  - "AC2 校准状态可保存到 state: SET_CALIBRATION/CLEAR_CALIBRATION actions 已实现，Calib 按钮可切换"
+  - "AC3 识别点位可转换: defaultVideoToStage 线性映射 + calibratedVideoToStage 透视变换（含8-DOF DLT求解器）"
+  - "AC4 校准数据可被 T-019 读取: calibration 在 ChoreographyState 中，通过 Context 暴露"
+  - "AC5 typecheck 通过: npx tsc --noEmit exit 0"
+risks:
+  - "四点手动校准 UI 未实现（需标记视频帧四角），当前仅提供 identity 默认校准切换"
+  - "透视变换 DLT 求解器未经过大量测试数据验证，边缘情况可能不稳定"
+next_node: "tester"
+needs_human: false
+human_question: ""

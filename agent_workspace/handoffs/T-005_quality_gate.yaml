@@ -1,0 +1,36 @@
+task_id: "T-005"
+node: "quality_gate"
+role: "Quality Gate"
+status: "approved"
+summary: "全量审查通过。Handoff 链 O→W→T 完整合规；四项验收标准独立复核全部通过；Tester 验证充分且独立；产出质量满足 T-001/T-012 一致性、数据契约完整性、替换方案可行性。批准交付 Committer。"
+input_files_read:
+  - "agent_workspace/PROTOCOL.md"
+  - "agent_workspace/tasks/T-005.md"
+  - "agent_workspace/tasks/TASKS.yaml"
+  - "agent_workspace/handoffs/T-005_orchestrator.yaml"
+  - "agent_workspace/handoffs/T-005_worker.yaml"
+  - "agent_workspace/handoffs/T-005_tester.yaml"
+  - "agent_workspace/runs/T-005-recognition-contract-spec.md"
+  - "agent_workspace/runs/T-001-product-boundary.md"
+  - "src/types/index.ts"
+  - "src/types/choreography.ts"
+  - "src/types/editor.ts"
+evidence:
+  - "[A. Handoff 链] O→W→T 三道 handoff 齐全，role/node/status/next_node 均落在 PROTOCOL 允许列表中，路由匹配正确"
+  - "[B. AC1 Mock 边界] 规格 §1 P1 明确「第一版全部使用 mock 识别结果」；P2/P3 定义 UI→契约→数据源三层隔离；对齐 T-001 §5"
+  - "[B. AC2 五要素] DancerFrame 含 dancerId/帧index+timestamp/position/confidence；DancerRecognition 含 aiPath/averageConfidence+qualityMark。五项 100% 覆盖"
+  - "[B. AC3 UI-CV 替换边界] §2.1 三层架构图；§4.1 替换点=RecognitionDataSource 接口层；§4.2 六步替换方案含文件名；§4.3 五条 UI 零改动保证；§4.4 五条 CV 适配逻辑"
+  - "[B. AC4 T-012 冲突] 直接验证 src/types/ 三文件均未修改。规格 §1 P4 声明「已有类型不动」；§3 缺口分析 3 覆盖 2 缺失在独立契约层"
+  - "[B. 隐含 AC] §6 定义 Spike 输入输出要求；§4.2 步骤表可直接作为 T-017 Worker 输入"
+  - "[C. Tester 验证] 独立读取全部引用文件含 src/types/；按 AC 逐条验证标注位置；风险如实标记。独立、充分"
+  - "[D. 产出质量] T-001/T-012 对齐、数据契约 5 接口完备、替换方案六步骤可执行、无越界"
+files_changed:
+  - "agent_workspace/handoffs/T-005_quality_gate.yaml (新建)"
+errors: []
+risks:
+  - "规格类型尚未落地为 src/types/recognition.ts"
+  - "附录 A 三处直接 import mock 的耦合风险在替换前必须修复"
+  - "Dancer.aiPath 为 SVG 渲染格式，真实 CV 接入需帧序列→SVG 插值逻辑"
+next_node: "committer"
+needs_human: false
+human_question: ""

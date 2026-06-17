@@ -1,0 +1,32 @@
+task_id: "T-006"
+node: "committer"
+role: "Committer"
+status: "success"
+summary: "T-006 全链路通过（O→W→T→QG→Committer）。最终产出为 stage-coordinate-spec.md（7 章 3 附录），定义 0-100 舞台坐标系、四点手动校准（透视变换 8-DOF）、无视觉参考默认线性缩放。与 T-012 100% 兼容。"
+input_files_read:
+  - "agent_workspace/PROTOCOL.md"
+  - "agent_workspace/tasks/TASKS.yaml"
+  - "agent_workspace/tasks/T-006.md"
+  - "agent_workspace/STATE.md"
+  - "agent_workspace/runs/T-006-stage-coordinate-spec.md"
+  - "agent_workspace/handoffs/T-006_{orchestrator,worker,tester,quality_gate}.yaml"
+  - "src/utils/stageCoords.ts"
+  - "src/types/choreography.ts"
+  - "src/components/StageBoard.tsx"
+files_changed:
+  - "agent_workspace/runs/T-006-stage-coordinate-spec.md (新建)"
+  - "agent_workspace/handoffs/T-006_{orchestrator,worker,tester,quality_gate,committer}.yaml"
+  - "agent_workspace/tasks/TASKS.yaml (review→done)"
+  - "agent_workspace/STATE.md (done)"
+evidence:
+  - "O→W→T→QG 四跳 handoff 均合规"
+  - "Tester 交叉核验 11 份文件，4 AC 全通过"
+  - "QG 独立复核 approved，0 破坏"
+  - "坐标与 StageBoard viewBox/clamp[0,100] 完全一致"
+risks:
+  - "透视变换 8-DOF 前端无现成库"
+  - "StageCalibration 类型尚未落地"
+  - "aspectRatio 1:1→16:9 切换时机待定"
+next_node: "done"
+needs_human: false
+human_question: ""

@@ -1,0 +1,45 @@
+task_id: "T-017"
+node: "worker"
+role: "Worker"
+status: "success"
+summary: |
+  Tester 打回后修复：AC2 原缺失 UI 渲染 recognitionStatus。新增 RecognitionBanner
+  组件，在 StudioEditor 中根据 5 态显示对应视觉反馈：
+    - loading  → 绿色 spinner + "Analyzing video..."
+    - failed   → 红色错误横幅 + recognitionError 文本
+    - no_data  → 黄色警告 + "No dancers detected"
+    - idle     → 灰色静默提示 "Waiting for recognition..."
+    - success  → 不渲染（正常行为）
+  ChoreographyContext 已含 recognitionError 字段（string | undefined），无需改动。
+input_files_read:
+  - agent_workspace/PROTOCOL.md
+  - agent_workspace/tasks/T-017.md
+  - agent_workspace/handoffs/T-017_worker.yaml
+  - agent_workspace/handoffs/T-017_tester.yaml
+  - src/screens/StudioEditor.tsx
+  - src/state/ChoreographyContext.tsx
+  - src/types/recognition.ts
+  - src/constants/theme.ts
+files_changed:
+  - "【修改】src/screens/StudioEditor.tsx":
+      desc: |
+        - 新增 RecognitionBanner 组件，接收 recognitionStatus 和 recognitionError prop
+        - 在 tabRow 下方、VideoPanel 上方插入 <RecognitionBanner> 渲染
+        - loading 态：ActivityIndicator + teal 色提示 "Analyzing video..."
+        - failed 态：alert-circle icon + red 色 error 文本
+        - no_data 态：user-x icon + amber 色 "No dancers detected"
+        - idle 态：muted 灰色 "Waiting for recognition..."
+        - success 态：返回 null 不渲染
+        - 新增对应样式：banner bannerLoading/bannerError/bannerWarning/bannerIdle
+        - 新增 import: ActivityIndicator, MUTED, RED, TEAL
+evidence:
+  - "npm.cmd run typecheck 通过（exit code 0），无类型错误"
+  - "RecognitionBanner 覆盖全部 5 种 RecognitionStatus 分支（含 default fallback）"
+  - "failed 状态渲染 recognitionError 文本（fallback 为 'Recognition failed'）"
+  - "AC2 ✅ 用户可通过 UI 感知识别加载、失败、无数据等状态"
+errors: []
+risks:
+  - "banner 位置在 tabRow 下方、VideoPanel 上方，垂直空间变化可能影响布局紧凑度。不影响核心编辑功能（StageBoard/Timeline/CorrectionPanel）"
+  - "idle 状态显示 'Waiting for recognition...' 可能在用户关闭自动识别后仍显示；当前实现中 idle 是初始值，mount 后立即转为 loading，实际上用户很少看到 idle 态"
+next_node: "tester"
+needs_human: false

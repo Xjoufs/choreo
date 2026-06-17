@@ -1,0 +1,32 @@
+task_id: "T-005"
+node: "worker"
+role: "Worker"
+status: "success"
+
+summary: >
+  完成自动识别结果与 mock 边界规格定义。产出了 agent_workspace/runs/T-005-recognition-contract-spec.md，
+  内容包括：(1) 明确第一版全部使用 mock 识别结果（T-001 §5 约束）；(2) 定义完整的数据契约层
+  （RecognitionDataSource 接口、DancerFrame、DancerRecognition、RecognitionResult、
+  RecognitionMetadata）；(3) 对照 T-012 类型系统做缺口分析，确认 3 项覆盖、2 项缺失
+  （时间维度、置信度/质量标记）；(4) 给出 mock → CV pipeline 的替换边界和 6 步替换方案；
+  (5) 后续 CV Spike 的输入输出要求；(6) 附录列出当前 3 个文件中直接 import mock 的耦合风险点
+  及建议修复方式。所有定义均不修改已有的 T-012 类型定义。
+
+files_changed:
+  - "agent_workspace/runs/T-005-recognition-contract-spec.md"    # Created: 完整识别契约规格文件
+
+evidence:
+  - "通过阅读 T-012 类型系统确认：Dancer.id（舞者 ID ✅）、StagePoint/Dancer.position（舞台点位 ✅）、Dancer.aiPath（AI 轨迹 ⚠️ 部分覆盖，其为 SVG 渲染格式非结构化数据）均已存在"
+  - "通过阅读 T-012 类型系统确认：Dancer 无时间维度属性 ❌、无置信度/质量标记字段 ❌——缺口已记录于 §3 缺口分析表"
+  - "通过阅读 T-001-product-boundary.md 确认 §5 明确列出「真实 AI 人体姿态识别（CV pipeline）」在第一版不做的约束，本规格与之对齐"
+  - "通过阅读 src/components/StageBoard.tsx:13、src/components/Timeline.tsx:7、src/state/ChoreographyContext.tsx:5 确认对 mockChoreography.ts 的直接 import——已在附录 A 中标记为耦合风险点"
+  - "通过阅读 src/utils/stageCoords.ts、src/screens/StudioEditor.tsx 确认 UI 层数据消费模式，确保契约定义与现有消费端兼容"
+
+risks:
+  - "当前规格是参考性契约定义，尚未落地为 TypeScript 类型文件（src/types/recognition.ts）。建议在后续任务（如 T-020+）中将其转化为实际类型定义和数据源接口实现"
+  - "StageBoard.tsx 和 Timeline.tsx 直接 import mock 数据，替换时需修改这两个文件——已标记为耦合风险需后续修复"
+  - "Dancer.aiPath 作为 SVG 路径字符串是渲染格式，未来 CV pipeline 需添加帧序列到 SVG 的插值逻辑"
+
+next_node: "tester"
+needs_human: false
+human_question: ""
