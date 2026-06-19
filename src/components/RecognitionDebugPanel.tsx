@@ -85,9 +85,6 @@ function getDancerColor(dancerId: number): string {
 const THUMB_W = 130;
 const THUMB_H = 73;
 
-/** T-047I: Expected people for under_detected comparison (mirrors CVPipelineSource) */
-const EXPECTED_PEOPLE_DISPLAY = 4;
-
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -383,8 +380,9 @@ function StatsBar({
   const maxD = quality.maxDetectionsPerFrame;
   const avgD = quality.avgDetectionsPerFrame;
   const zeroF = quality.framesWithZeroDetections;
+  const expectedPeople = quality.expectedPeople;
   const isUnderDetected =
-    maxD < EXPECTED_PEOPLE_DISPLAY && maxD > 0;
+    expectedPeople !== undefined && maxD < expectedPeople && maxD > 0;
 
   return (
     <View style={styles.statsBar}>
@@ -402,7 +400,7 @@ function StatsBar({
             isUnderDetected && styles.statsTextWarning,
           ]}
         >
-          expected={EXPECTED_PEOPLE_DISPLAY}  detected_max={maxD}
+          expected={expectedPeople ?? "n/a"}  detected_max={maxD}
           {isUnderDetected ? " ⚠ under_detected" : ""}
         </Text>
       </View>

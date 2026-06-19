@@ -44,6 +44,8 @@ export interface QualityReport {
   avgDetectionsPerFrame: number;
   /** T-047I: 零检测帧数 */
   framesWithZeroDetections: number;
+  /** Expected people count used for under_detected checks, when provided. */
+  expectedPeople?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -100,6 +102,7 @@ export function assessQuality(
       maxDetectionsPerFrame: options?.maxDetectionsPerFrame ?? 0,
       avgDetectionsPerFrame: options?.avgDetectionsPerFrame ?? 0,
       framesWithZeroDetections: options?.framesWithZeroDetections ?? 0,
+      expectedPeople: options?.expectedPeople,
     };
   }
 
@@ -186,5 +189,6 @@ export function assessQuality(
     maxDetectionsPerFrame,
     avgDetectionsPerFrame: Math.round(avgDetectionsPerFrame * 100) / 100,
     framesWithZeroDetections,
+    expectedPeople,
   };
 }

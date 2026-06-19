@@ -2,6 +2,7 @@ node_modules/
 .expo/
 .expo-web-check/
 dist/
+.tmp-tests/
 .npm-cache/
 .expo-web.log
 .expo-web.err

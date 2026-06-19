@@ -304,7 +304,15 @@ export default function FormationEditor() {
               setCandidates((prev) =>
                 prev.map((c) =>
                   c.id === dragCandidateRef.current!.candidateId
-                    ? { ...c, x: pt.x, y: pt.y }
+                    ? {
+                        ...c,
+                        x: pt.x,
+                        y: pt.y,
+                        stagePoint: {
+                          x: Math.round(pt.x * 100 * 100) / 100,
+                          y: Math.round(pt.y * 100 * 100) / 100,
+                        },
+                      }
                     : c,
                 ),
               );

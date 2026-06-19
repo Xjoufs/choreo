@@ -14,13 +14,21 @@
  */
 
 import { Feather } from "@expo/vector-icons";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent } from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+  type GestureResponderEvent,
+  type LayoutChangeEvent,
+} from "react-native";
 
 import { useChoreography } from "../state/useChoreography";
 import { useEditor } from "../state/useEditor";
 import { useTranslation } from "../i18n/LanguageContext";
-import type { VideoInfo } from "../types";
+import type { StagePoint, VideoInfo } from "../types";
 import { MOCK_VIDEO_INFO } from "../types";
 
 import PlayerControls from "./video/PlayerControls";
@@ -29,9 +37,17 @@ import VideoPlayer from "./video/VideoPlayer";
 interface VideoPanelProps {
   /** T-047H: Controlled debug overlay visibility from StudioEditor */
   debugVisible?: boolean;
+  calibrationMode?: boolean;
+  calibrationPoints?: StagePoint[];
+  onCalibrationPoint?: (point: StagePoint) => void;
 }
 
-export default function VideoPanel({ debugVisible = false }: VideoPanelProps) {
+export default function VideoPanel({
+  debugVisible = false,
+  calibrationMode = false,
+  calibrationPoints = [],
+  onCalibrationPoint,
+}: VideoPanelProps) {
   const { t } = useTranslation();
   const { state: editor, dispatch: editorDispatch } = useEditor();
   const { state: choreo, dispatch: choreoDispatch } = useChoreography();
@@ -39,6 +55,7 @@ export default function VideoPanel({ debugVisible = false }: VideoPanelProps) {
   // T-047F: Audio state
   const [isMuted, setIsMuted] = useState(false);
   const [volume] = useState(1);
+  const videoAreaRef = useRef<View | null>(null);
 
   const videoInfo: VideoInfo | null = choreo.videoInfo;
   const videoStatus = choreo.videoStatus;
@@ -128,10 +145,70 @@ export default function VideoPanel({ debugVisible = false }: VideoPanelProps) {
     return { renderedW, renderedH, offsetX, offsetY };
   }, [containerSize, videoInfo?.width, videoInfo?.height]);
 
+  const handleCalibrationPress = useCallback(
+    (event: GestureResponderEvent) => {
+      if (
+        !calibrationMode ||
+        !videoRect ||
+        !videoInfo?.width ||
+        !videoInfo.height ||
+        !onCalibrationPoint
+      ) {
+        return;
+      }
+
+      const nativeEvent = event.nativeEvent as GestureResponderEvent["nativeEvent"] & {
+        clientX?: number;
+        clientY?: number;
+        locationX?: number;
+        locationY?: number;
+      };
+      let localX = nativeEvent.locationX;
+      let localY = nativeEvent.locationY;
+      const node = videoAreaRef.current as unknown as {
+        getBoundingClientRect?: () => { left: number; top: number };
+      };
+
+      if (
+        typeof nativeEvent.clientX === "number" &&
+        typeof nativeEvent.clientY === "number" &&
+        node?.getBoundingClientRect
+      ) {
+        const rect = node.getBoundingClientRect();
+        localX = nativeEvent.clientX - rect.left;
+        localY = nativeEvent.clientY - rect.top;
+      }
+
+      if (typeof localX !== "number" || typeof localY !== "number") return;
+
+      const videoXInView = localX - videoRect.offsetX;
+      const videoYInView = localY - videoRect.offsetY;
+      if (
+        videoXInView < 0 ||
+        videoYInView < 0 ||
+        videoXInView > videoRect.renderedW ||
+        videoYInView > videoRect.renderedH
+      ) {
+        return;
+      }
+
+      onCalibrationPoint({
+        x: Math.round((videoXInView / videoRect.renderedW) * videoInfo.width * 100) / 100,
+        y: Math.round((videoYInView / videoRect.renderedH) * videoInfo.height * 100) / 100,
+      });
+    },
+    [calibrationMode, onCalibrationPoint, videoInfo?.height, videoInfo?.width, videoRect],
+  );
+
   /* ── Expose videoRect to context for AIAssistPanel coordinate mapping ── */
   useEffect(() => {
     choreoDispatch({ type: "SET_VIDEO_RECT", payload: videoRect });
   }, [videoRect, choreoDispatch]);
+
+  const calibrationSourceSize =
+    videoInfo?.width && videoInfo.height
+      ? { width: videoInfo.width, height: videoInfo.height }
+      : null;
 
   /* ── Video status banner ─────────────────────────────── */
 
@@ -159,6 +236,7 @@ export default function VideoPanel({ debugVisible = false }: VideoPanelProps) {
     <View style={styles.container}>
       {/* Video display area */}
       <View
+        ref={videoAreaRef}
         nativeID="video-container-area"
         style={[styles.videoArea, { height: videoHeight }]}
         onLayout={handleVideoLayout}
@@ -201,6 +279,49 @@ export default function VideoPanel({ debugVisible = false }: VideoPanelProps) {
               </View>
             )}
           </View>
+        )}
+
+        {calibrationMode && (
+          <Pressable
+            style={styles.calibrationHitArea}
+            onPress={handleCalibrationPress}
+          >
+            {!videoRect || !calibrationSourceSize ? (
+              <View style={styles.calibrationPrompt}>
+                <Text style={styles.calibrationPromptText}>
+                  等待视频尺寸，重新上传视频后可校准
+                </Text>
+              </View>
+            ) : (
+              <>
+                <View style={styles.calibrationPrompt}>
+                  <Text style={styles.calibrationPromptText}>
+                    点击视频舞台四角 {calibrationPoints.length}/4
+                  </Text>
+                </View>
+                {calibrationPoints.map((point, index) => (
+                  <View
+                    key={`${point.x}-${point.y}-${index}`}
+                    style={[
+                      styles.calibrationPoint,
+                      {
+                        left:
+                          videoRect.offsetX +
+                          (point.x / calibrationSourceSize.width) * videoRect.renderedW -
+                          10,
+                        top:
+                          videoRect.offsetY +
+                          (point.y / calibrationSourceSize.height) * videoRect.renderedH -
+                          10,
+                      },
+                    ]}
+                  >
+                    <Text style={styles.calibrationPointText}>{index + 1}</Text>
+                  </View>
+                ))}
+              </>
+            )}
+          </Pressable>
         )}
 
         {/* Video info chip */}
@@ -275,6 +396,40 @@ const styles = StyleSheet.create({
     color: "#f0c36b",
     fontSize: 11,
     fontWeight: "600",
+  },
+  calibrationHitArea: {
+    ...StyleSheet.absoluteFillObject,
+    zIndex: 20,
+  },
+  calibrationPrompt: {
+    position: "absolute",
+    top: 8,
+    left: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 6,
+    backgroundColor: "rgba(0,0,0,0.72)",
+  },
+  calibrationPromptText: {
+    color: "#f0c36b",
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  calibrationPoint: {
+    position: "absolute",
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 2,
+    borderColor: "#ffffff",
+    backgroundColor: "#f0c36b",
+  },
+  calibrationPointText: {
+    color: "#121516",
+    fontSize: 11,
+    fontWeight: "800",
   },
   videoChip: {
     position: "absolute",

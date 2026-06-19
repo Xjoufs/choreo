@@ -33,7 +33,11 @@ import { Feather } from "@expo/vector-icons";
 
 import { useChoreography } from "../state/useChoreography";
 import { useEditor } from "../state/useEditor";
-import { useAICandidates, type AICandidate } from "../state/AICandidateContext";
+import {
+  useAICandidates,
+  type AICandidate,
+  type AICandidateSource,
+} from "../state/AICandidateContext";
 
 import { extractFrame } from "../cv/frameExtraction";
 import {
@@ -42,6 +46,7 @@ import {
 } from "../cv/demo/MediaPipeWebDirect";
 
 import { INK, LINE, MUTED, RED, TEAL } from "../constants/theme";
+import { videoToStagePoint } from "../utils/stageCoords";
 
 /** 紫色（AI 候选点主题色） */
 const PURPLE = "#a855f7";
@@ -104,6 +109,7 @@ export default function AIAssistPanel() {
     }
 
     setIsRunning(true);
+    await yieldToBrowser();
 
     try {
       const videoUri = choreo.videoInfo!.uri;
@@ -125,6 +131,7 @@ export default function AIAssistPanel() {
       }
 
       // 4. MediaPipe 姿态检测
+      await yieldToBrowser();
       const detectionResult = detectPose(image);
 
       if (detectionResult.persons.length === 0) {
@@ -135,7 +142,7 @@ export default function AIAssistPanel() {
         return;
       }
 
-      // 5. 对每人的 bottom center 计算归一化坐标
+      // 5. 对每人的 bottom center 计算归一化坐标，并映射到舞台坐标
       const rawCandidates: AICandidate[] = detectionResult.persons
         .map((person, idx) => {
           const bottomCenter = computeBottomCenter(person.keypoints);
@@ -153,11 +160,34 @@ export default function AIAssistPanel() {
             return null;
           }
 
+          const stagePoint = videoToStagePoint(
+            x * image.naturalWidth,
+            y * image.naturalHeight,
+            image.naturalWidth,
+            image.naturalHeight,
+            choreo.calibration,
+          );
+          if (
+            !Number.isFinite(stagePoint.x) ||
+            !Number.isFinite(stagePoint.y)
+          ) {
+            console.log(
+              `[handleCurrentFrameAI] person idx=${idx} reason=invalid_stage_coords x=${stagePoint.x} y=${stagePoint.y}`,
+            );
+            return null;
+          }
+
           return {
             id: idx + 1,
-            x,
-            y,
+            x: Math.round((stagePoint.x / 100) * 1000) / 1000,
+            y: Math.round((stagePoint.y / 100) * 1000) / 1000,
             confidence: person.score,
+            source: bottomCenter.source,
+            rawImagePoint: { x, y },
+            stagePoint,
+            reason: choreo.calibration?.calibrated
+              ? "calibrated_homography"
+              : "uncalibrated_linear",
           };
         })
         .filter((c): c is AICandidate => c !== null);
@@ -217,12 +247,12 @@ export default function AIAssistPanel() {
       return;
     }
 
-    // 将候选点 (0-1) 转换为 FormationDancer (0-100)
+    // 将候选点转换为 FormationDancer (0-100)
     const newDancers = candidates.map((c, i) => ({
       id: i + 1,
       name: String(i + 1),
-      x: Math.round(c.x * 100 * 100) / 100,
-      y: Math.round(c.y * 100 * 100) / 100,
+      x: Math.round(c.stagePoint.x * 100) / 100,
+      y: Math.round(c.stagePoint.y * 100) / 100,
     }));
 
     choreoDispatch({
@@ -364,7 +394,9 @@ export default function AIAssistPanel() {
                 <View key={c.id} style={styles.candidateRow}>
                   <Text style={styles.candidateIndex}>#{idx + 1}</Text>
                   <Text style={styles.candidateCoord}>
-                    ({c.x.toFixed(3)}, {c.y.toFixed(3)})
+                    stage ({c.stagePoint.x.toFixed(1)}, {c.stagePoint.y.toFixed(1)}) · {formatCandidateSource(c.source)}
+                    {" · "}
+                    {c.reason === "calibrated_homography" ? "已校准" : "近似"}
                   </Text>
                   <Text style={styles.candidateConf}>
                     置信度 {Math.round(c.confidence * 100)}%
@@ -378,7 +410,7 @@ export default function AIAssistPanel() {
           <Text style={styles.footnote}>
             分析当前帧画面，使用 MediaPipe 姿态检测建议舞者站位。
             紫色虚线点位可在舞台上拖动和删除。
-            确认应用后写入当前队形。
+            未完成视频四点校准时，AI 候选点为近似映射。
           </Text>
         </View>
       )}
@@ -398,7 +430,7 @@ export default function AIAssistPanel() {
  */
 function computeBottomCenter(
   keypoints: ReadonlyArray<{ x: number; y: number; visibility: number }>,
-): { x: number; y: number } {
+): { x: number; y: number; source: AICandidateSource } {
   // Priority 1: 两脚踝中点
   const leftAnkle = keypoints[KP_LEFT_ANKLE];
   const rightAnkle = keypoints[KP_RIGHT_ANKLE];
@@ -412,6 +444,7 @@ function computeBottomCenter(
     return {
       x: (leftAnkle.x + rightAnkle.x) / 2,
       y: (leftAnkle.y + rightAnkle.y) / 2,
+      source: "ankle_midpoint",
     };
   }
 
@@ -436,11 +469,32 @@ function computeBottomCenter(
     return {
       x: (minX + maxX) / 2,
       y: maxY,
+      source: "bbox_bottom_center",
     };
   }
 
   // Priority 3: 图像中心
-  return { x: 0.5, y: 0.5 };
+  return { x: 0.5, y: 0.5, source: "fallback_center" };
+}
+
+function formatCandidateSource(source: AICandidateSource): string {
+  switch (source) {
+    case "ankle_midpoint":
+      return "脚踝";
+    case "bbox_bottom_center":
+      return "bbox";
+    case "fallback_center":
+      return "fallback";
+  }
+}
+
+function yieldToBrowser(): Promise<void> {
+  if (typeof requestAnimationFrame === "function") {
+    return new Promise((resolve) => {
+      requestAnimationFrame(() => setTimeout(resolve, 0));
+    });
+  }
+  return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 /**

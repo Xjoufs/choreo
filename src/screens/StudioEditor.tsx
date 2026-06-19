@@ -263,6 +263,66 @@ function StudioEditorInner() {
     });
     setCalibrationMode(false);
     setCalibrationPoints([]);
+    Alert.alert("校准完成", "AI 候选点将使用视频到舞台的透视映射。");
+  };
+
+  const handleToggleCalibration = () => {
+    if (calibrationMode) {
+      setCalibrationMode(false);
+      setCalibrationPoints([]);
+      return;
+    }
+    setCalibrationMode(true);
+    setCalibrationPoints([]);
+  };
+
+  const handleClearCalibration = () => {
+    choreoDispatch({ type: "CLEAR_CALIBRATION" });
+    setCalibrationMode(false);
+    setCalibrationPoints([]);
+  };
+
+  const calibrationText = calibrationMode
+    ? `按左上、右上、右下、左下点击视频舞台四角 (${calibrationPoints.length}/4)`
+    : choreo.calibration?.calibrated
+      ? "视频坐标已校准：AI 候选点使用透视映射"
+      : "未校准：AI 候选点使用近似线性映射";
+
+  const renderCalibrationControls = () => {
+    if (!choreo.videoInfo) return null;
+    return (
+      <>
+        <View style={styles.calibrationRow}>
+          <View style={styles.calibrationBanner}>
+            <Text style={styles.calibrationBannerText}>{calibrationText}</Text>
+          </View>
+          <Pressable
+            style={[
+              styles.calibButton,
+              calibrationMode && styles.calibButtonActive,
+            ]}
+            onPress={handleToggleCalibration}
+          >
+            <Text style={styles.calibButtonText}>
+              {calibrationMode ? "取消校准" : "视频校准"}
+            </Text>
+          </Pressable>
+          {choreo.calibration?.calibrated && (
+            <Pressable
+              style={styles.clearCalibButton}
+              onPress={handleClearCalibration}
+            >
+              <Text style={styles.clearCalibButtonText}>清除</Text>
+            </Pressable>
+          )}
+        </View>
+        {calibrationMode && (
+          <Text style={styles.calibSteps}>
+            点选顺序必须是左上、右上、右下、左下；点击黑边不会记录。
+          </Text>
+        )}
+      </>
+    );
   };
 
   /* ── T-053: 从当前帧创建队形 ─────────────────────────── */
@@ -413,7 +473,13 @@ function StudioEditorInner() {
               </View>
             ) : (
               <>
-                <VideoPanel debugVisible={debugVisible} />
+                <VideoPanel
+                  debugVisible={debugVisible}
+                  calibrationMode={calibrationMode}
+                  calibrationPoints={calibrationPoints}
+                  onCalibrationPoint={handleCalibrationPoint}
+                />
+                {renderCalibrationControls()}
 
                 {/* RecognitionBanner — only show loading indicator */}
                 {choreo.recognitionStatus === "loading" && (
@@ -489,7 +555,13 @@ function StudioEditorInner() {
         </View>
       ) : (
         <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-          <VideoPanel debugVisible={debugVisible} />
+          <VideoPanel
+            debugVisible={debugVisible}
+            calibrationMode={calibrationMode}
+            calibrationPoints={calibrationPoints}
+            onCalibrationPoint={handleCalibrationPoint}
+          />
+          {renderCalibrationControls()}
 
           {/* RecognitionBanner — only show loading indicator */}
           {choreo.recognitionStatus === "loading" && (
@@ -530,7 +602,8 @@ function StudioEditorInner() {
 
           <View style={styles.formationWrapper}>
             <AICandidateProvider>
-            <FormationEditor />
+              {aiVisible && <AIAssistPanel />}
+              <FormationEditor />
             </AICandidateProvider>
             {transitionPair && showTransition && (
               <TransitionPreview
@@ -715,8 +788,24 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     backgroundColor: TEAL,
   },
+  calibButtonActive: {
+    backgroundColor: AMBER,
+  },
   calibButtonText: {
     color: "#ffffff",
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  clearCalibButton: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: LINE,
+    backgroundColor: "#ffffff",
+  },
+  clearCalibButtonText: {
+    color: RED,
     fontSize: 13,
     fontWeight: "700",
   },

@@ -65,9 +65,6 @@ const KP_RIGHT_SHOULDER = 12;
 /** 可见性阈值：高于此值视为关键点可见 */
 const VISIBILITY_THRESHOLD = 0.5;
 
-/** T-047I: 场景预期人数，用于 under_detected 诊断 */
-const EXPECTED_PEOPLE = 4;
-
 /**
  * 多帧采样数量（均匀分布在整个视频中）。
  * 数量越少速度越快，但跟踪精度越低。
@@ -88,6 +85,8 @@ export interface CVPipelineOptions {
   videoFps?: number;
   /** 舞台校准数据（可选），用于视频→舞台坐标映射 */
   calibration?: StageCalibration | null;
+  /** Optional expected people count used for quality under-detection checks. */
+  expectedPeople?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -107,6 +106,7 @@ export class CVPipelineSource implements RecognitionDataSource {
   private readonly videoDuration: number;
   private readonly videoFps: number;
   private readonly calibration: StageCalibration | null;
+  private readonly expectedPeople: number | undefined;
 
   /** 静态初始化状态（跨实例共享，只需加载一次 WASM 模型） */
   private static initPromise: Promise<void> | null = null;
@@ -117,6 +117,7 @@ export class CVPipelineSource implements RecognitionDataSource {
     this.videoDuration = options.videoDuration;
     this.videoFps = options.videoFps ?? 30;
     this.calibration = options.calibration ?? null;
+    this.expectedPeople = options.expectedPeople;
   }
 
   // -----------------------------------------------------------------------
@@ -317,7 +318,7 @@ export class CVPipelineSource implements RecognitionDataSource {
       maxDetectionsPerFrame: maxRawDetectionsPerFrame,
       avgDetectionsPerFrame,
       framesWithZeroDetections,
-      expectedPeople: EXPECTED_PEOPLE,
+      expectedPeople: this.expectedPeople,
     });
 
     // T-047H: 附加 debug snapshots

@@ -8,6 +8,7 @@
     "web": "expo start --web",
     "android": "expo start --android",
     "ios": "expo start --ios",
+    "test:recognition-evaluation": "tsc --outDir .tmp-tests --module commonjs --moduleResolution node --target es2020 --noEmit false --skipLibCheck tests/recognitionEvaluation.test.ts src/utils/recognitionEvaluation.ts && node .tmp-tests/tests/recognitionEvaluation.test.js",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

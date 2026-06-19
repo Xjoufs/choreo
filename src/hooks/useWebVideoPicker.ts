@@ -30,13 +30,14 @@ export function useWebVideoPicker() {
         setIsLoading(true);
         try {
           const url = URL.createObjectURL(file);
-          // Get duration via a temporary video element
-          const dur = await getVideoDuration(url);
+          const metadata = await getVideoMetadata(url);
           resolve({
             status: "success",
             videoInfo: {
               uri: url,
-              duration: dur,
+              duration: metadata.duration,
+              width: metadata.width,
+              height: metadata.height,
               format: file.name.split(".").pop() ?? "mp4",
               fileSize: file.size,
               selectedAt: Date.now(),
@@ -57,11 +58,19 @@ export function useWebVideoPicker() {
   return { pickVideo, isLoading, isRealPickerAvailable: true };
 }
 
-function getVideoDuration(url: string): Promise<number> {
+function getVideoMetadata(url: string): Promise<{
+  duration: number;
+  width?: number;
+  height?: number;
+}> {
   return new Promise((resolve) => {
     const video = document.createElement("video");
-    video.onloadedmetadata = () => resolve(Math.round(video.duration || 120));
-    video.onerror = () => resolve(120);
+    video.onloadedmetadata = () => resolve({
+      duration: Math.round(video.duration || 120),
+      width: video.videoWidth || undefined,
+      height: video.videoHeight || undefined,
+    });
+    video.onerror = () => resolve({ duration: 120 });
     video.src = url;
   });
 }

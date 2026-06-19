@@ -9,6 +9,21 @@ import { createContext, useContext, useState, type ReactNode } from "react";
 
 /* ─── 类型 ────────────────────────────────────────────── */
 
+export type AICandidateSource =
+  | "ankle_midpoint"
+  | "bbox_bottom_center"
+  | "fallback_center";
+
+export type AICandidateReason =
+  | "calibrated_homography"
+  | "uncalibrated_linear"
+  | "invalid_coords";
+
+export interface AICandidatePoint {
+  x: number;
+  y: number;
+}
+
 export interface AICandidate {
   /** 临时本地 ID（在 candidates 数组内唯一） */
   id: number;
@@ -18,6 +33,14 @@ export interface AICandidate {
   y: number;
   /** MediaPipe 检测置信度 (0-1) */
   confidence: number;
+  /** Foot-point source used for the raw image point. */
+  source: AICandidateSource;
+  /** Normalized image-space point (0-1) before video/stage projection. */
+  rawImagePoint: AICandidatePoint;
+  /** Stage-space point (0-100) after videoToStagePoint projection. */
+  stagePoint: AICandidatePoint;
+  /** Projection mode used to create stagePoint. */
+  reason: AICandidateReason;
 }
 
 interface AICandidateContextValue {
