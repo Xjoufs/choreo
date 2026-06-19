@@ -1,0 +1,58 @@
+# T-066: 重写 StageBoard 坐标层 — Worker Handoff
+
+## Summary
+
+Rewrote the `screenToViewBox` coordinate pipeline to handle `clientX/Y` being
+`undefined` on react-native-web, added input validation at every boundary, and
+sanitized imported project data.
+
+## Files Changed
+
+### 1. `src/hooks/useFormationEditor.ts`
+- **`screenToViewBox`** — signature changed to
+  `(evtPageX, evtPageY, evtClientX, evtClientY) => {x,y} | null`
+  - Falls back to `pageX - scrollX` when `clientX` is undefined/NaN
+  - Both undefined → returns `null`
+  - Rejects when `rect.width <= 0`, result out of `[0, 1]`, or non-finite
+  - Returns normalized (0–1) instead of viewBox (0–100)
+- **`addDancer(nx, ny)`** — accepts normalized (0–1), validates
+  `Number.isFinite` + `0 ≤ n ≤ 1`, converts to viewBox (0–100) internally
+- **`moveDancer(id, nx, ny)`** — same validation + conversion pattern
+
+### 2. `src/components/FormationEditor.tsx`
+- **Three PanResponder handlers** (grant/move/release):
+  - Call `screenToViewBox(pageX, pageY, clientX, clientY)` with null guard
+  - `clientX/clientY` fallback with `??` operator
+  - Distance/threshold comparisons use viewBox (0–100) space (convert normalized)
+  - `moveDancer` receives normalized coords directly
+- **`findNearestDancer`** callers multiply normalized → viewBox (`×100`)
+- **`updateDebugInfo`** stores normalized values directly (was dividing by 100)
+- **Debug overlay**: all `.toFixed()` wrapped in `safeFixed(v, d)` helper
+  that returns `'—'` for non-number/non-finite values
+
+### 3. `src/services/projectStorage.ts`
+- **`importProjectJSON`**: invalid dancers (x/y not number or outside 0–100)
+  are **filtered out** instead of defaulting to (50, 50)
+
+## Evidence
+- `npx tsc --noEmit` — exit code 0, no type errors
+- All edits are localized to the 3 files specified in the task card
+
+## Risks
+- `findNearestDancer` internally still uses viewBox (0–100); callers must
+  multiply by 100 before passing normalized coords — done for all known callers
+- `startX/startY` in `dragRef` are stored in normalized (0–1) space; any
+  future code reading `dragRef.current.startX/Y` must account for this
+- Native fallback (`screenToStage`) returns viewBox (0–100) — normalized by
+  dividing by 100 in the new `screenToViewBox` implementation
+- The `contextmenu` handler (Web only) is unchanged — it computes viewBox
+  coords directly without `screenToViewBox`, which is correct
+
+## Next Node
+`next_node: quality_gate` — Tester should verify:
+- Stage center click → dancer at center
+- Four corner clicks → dancers at corresponding positions
+- Drag follows cursor without jump
+- Refresh: no `toFixed` crash
+- localStorage contains no `NaN` values
+- `npx tsc --noEmit` passes

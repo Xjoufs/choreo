@@ -40,6 +40,18 @@ export interface VideoError {
   message: string;
 }
 
+/** 视频渲染区域（object-fit: contain 换算结果） */
+export interface VideoRect {
+  /** 渲染宽度（像素） */
+  renderedW: number;
+  /** 渲染高度（像素） */
+  renderedH: number;
+  /** 横向偏移（像素，黑边宽度） */
+  offsetX: number;
+  /** 纵向偏移（像素，黑边高度） */
+  offsetY: number;
+}
+
 /** 无真实视频时的模拟数据 */
 export const MOCK_VIDEO_INFO: VideoInfo = {
   uri: "mock://placeholder",

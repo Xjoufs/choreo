@@ -1,0 +1,44 @@
+task_id: T-047B
+node: worker
+role: Worker
+status: success
+summary: >
+  Phase 5 runtime defect fixes for 5 problem areas:
+  1) VideoPlayer.tsx — fixed playback loop and black bars
+  2) useWebVideoPicker.ts + useVideoPicker.ts — web video upload support
+  3) ChoreographyContext.tsx + StudioEditor.tsx — recognition confidence/source labels
+  4) SegmentedControl.tsx — verified translations exist (no change needed)
+  5) StudioEditor.tsx — added edit mode guide banner
+input_files_read:
+  - src/components/video/VideoPlayer.tsx
+  - src/hooks/useVideoPicker.ts
+  - src/types/recognition.ts
+  - src/state/ChoreographyContext.tsx
+  - src/screens/StudioEditor.tsx
+  - src/components/SegmentedControl.tsx
+  - src/i18n/translations.ts
+  - src/state/EditorContext.tsx
+  - src/state/useEditor.ts
+  - src/types/editor.ts
+files_changed:
+  - src/components/video/VideoPlayer.tsx
+  - src/hooks/useWebVideoPicker.ts (new)
+  - src/hooks/useVideoPicker.ts
+  - src/state/ChoreographyContext.tsx
+  - src/screens/StudioEditor.tsx
+  - src/i18n/translations.ts
+evidence:
+  - "TypeScript typecheck passes: `npx tsc --noEmit` exit code 0"
+  - "VideoPlayer: isLooping=false, resizeMode=cover, didEndRef prevents post-end seek, imperative seek replaces positionMillis prop"
+  - "useWebVideoPicker: HTML file input fallback for web with duration extraction"
+  - "useVideoPicker: re-exports useWebVideoPicker from new file"
+  - "ChoreographyContext: CV branch checks for empty dancers (→no_data) and low confidence <0.3 (→no_data)"
+  - "StudioEditor/RecognitionBanner: shows source label (demo_data / cv_detection) on success"
+  - "StudioEditor: edit mode guide banner renders when editMode !== 'Select'"
+  - "translations: added new keys for edit mode guides (zh+en), demo_data, cv_detection, no_dancers_detail, low_confidence"
+risks:
+  - "VideoPlayer imperative seek uses setStatusAsync — if expo-av API changes, seek may break; safe for current API"
+  - "useWebVideoPicker returns isRealPickerAvailable=true unconditionally on web; callers must check platform before calling"
+  - "CV pipeline checks (empty dancers, low confidence) only apply to CV branch, not mock branch — intentional per task spec"
+  - "RecognitionBanner now calls useChoreography() hook; ensure it is only rendered inside ChoreographyProvider tree (currently satisfied in _layout.tsx)"
+next_node: quality_gate

@@ -1,0 +1,66 @@
+task_id: T-051
+node: worker
+role: Worker
+status: success
+summary: >
+  实现 T-051 ArrangeUs 风格手动队形编辑器。替换了 T-050 的占位组件，实现了完整的手动队形编辑功能：
+  添加舞者、拖动舞者、删除舞者、修改编号/名字、复制队形、撤销/重做。
+  新增 ChoreographyContext reducer actions，确保与现有状态管理集成。
+input_files_read:
+  - src/components/FormationEditor.tsx
+  - src/state/ChoreographyContext.tsx
+  - src/types/formation.ts
+  - src/types/choreography.ts
+  - src/types/editor.ts
+  - src/types/index.ts
+  - src/state/EditorContext.tsx
+  - src/state/useChoreography.ts
+  - src/state/useEditor.ts
+  - src/components/StageBoard.tsx
+  - src/constants/theme.ts
+  - src/utils/stageCoords.ts
+  - src/screens/StudioEditor.tsx
+  - src/components/FormationTimeline.tsx
+  - src/data/mockChoreography.ts
+  - src/i18n/translations.ts
+  - src/services/projectStorage.ts
+  - agent_workspace/tasks/T-051.md
+  - agent_workspace/PROTOCOL.md
+  - agent_workspace/handoffs/handoff_template.yaml
+  - agent_workspace/workflows/simple_code_pipeline.yaml
+  - agent_workspace/tasks/TASKS.yaml
+files_changed:
+  - src/state/ChoreographyContext.tsx (修改)
+    - 新增 ChoreographyState 字段: selectedFormationId, formationEditHistoryPast, formationEditHistoryFuture
+    - 新增 ChoreographyAction 类型: ADD_FORMATION, UPDATE_FORMATION_DANCERS, DELETE_FORMATION,
+      SET_SELECTED_FORMATION_ID, UNDO_FORMATION_EDIT, REDO_FORMATION_EDIT
+    - 新增 withFormationEditHistory 辅助函数（与旧 withEditHistory 分离）
+    - 新增对应 reducer cases
+  - src/components/DancerMarker.tsx (新建)
+    - SVG 舞者点位组件，圆形+编号标签
+    - 支持选中高亮样式
+  - src/hooks/useFormationEditor.ts (新建)
+    - 队形编辑器核心 hook
+    - 提供: addFormation, addDancer, moveDancer, deleteDancer, renameDancer, copyFormation, undo, redo, selectFormation
+    - 屏幕→viewBox 坐标转换（复用 stageCoords.screenToStage）
+    - Web 键盘快捷键 Ctrl+Z / Ctrl+Y
+  - src/components/FormationEditor.tsx (重写)
+    - SVG 舞台网格 (100×100 viewBox)
+    - PanResponder 触摸处理：点击空白添加、拖拽移动、长按删除
+    - Web 右键 contextmenu 删除确认
+    - 点击舞者弹出 TextInput 名称编辑
+    - 工具栏：复制/撤销/重做按钮
+    - 空状态引导（无选中队形时显示"新建队形"按钮）
+evidence:
+  - "npx tsc --noEmit 通过，零类型错误"
+  - "所有 7 个 Formation editor 操作均已实现：添加/拖动/删除/改名/复制/撤销/重做"
+  - "队形独立编辑：通过 formationId 定位，UPDATE_FORMATION_DANCERS 只修改目标队形"
+  - "撤销/重做独立于旧的 editHistory（新 formationEditHistoryPast/Future 状态字段）"
+  - "DancerMarker SVG 组件完成，支持选中高亮"
+  - "useFormationEditor hook 完成，包含键盘快捷键（Ctrl+Z/Y）和坐标转换"
+risks:
+  - "React Native 端 window.confirm 不可用但已使用 Platform 分支使用 Alert.alert"
+  - "onContextMenu 通过 DOM event listener 实现（仅 Web），Native 端使用长按检测"
+  - "TextInput 的 autoFocus 在部分 Native 环境下可能行为不同，但不影响 Web 端功能"
+  - "旧 StageBoard、Dancer 类型、轨迹编辑功能未受影响"
+next_node: tester

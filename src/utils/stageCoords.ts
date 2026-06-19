@@ -1,4 +1,23 @@
+/**
+ * stageCoords.ts — Stage coordinate system utilities.
+ *
+ * Purpose:
+ *   All interactive choreography editing works in a SINGLE coordinate space:
+ *   the stage viewBox (0–100). Screen touches are mapped to viewBox via
+ *   screenToStage(). Hit detection, drag updates, and SVG rendering all
+ *   use the same viewBox coordinates — no secondary mapping.
+ *
+ * Calibration scope:
+ *   Calibration (T-018) is for converting video-pixel coordinates to
+ *   stage viewBox space. It is NOT applied to coordinates already in
+ *   viewBox space. Correction points, paths, and dancer positions are
+ *   always stored and rendered in viewBox (0–100).
+ */
+
 import type { StagePoint, StageCalibration } from "../types";
+
+/** Hit threshold for tapping correction points (in viewBox units). */
+export const HIT_THRESHOLD = 4;
 
 /** Layout info captured via onLayout for screen-to-viewBox mapping. */
 export interface StageLayout {
@@ -175,11 +194,15 @@ export function stageDistance(a: StagePoint, b: StagePoint): number {
 /**
  * Find the index of the nearest correction point within the given threshold.
  * Returns -1 when no point is close enough.
+ *
+ * @param target  Touch position in viewBox (0–100) space
+ * @param points  Array of StagePoint to test against (must be in same space as target)
+ * @param threshold  Max distance in viewBox units (default HIT_THRESHOLD)
  */
 export function findNearestPointIndex(
   target: StagePoint,
   points: StagePoint[],
-  threshold = 5,
+  threshold = HIT_THRESHOLD,
 ): number {
   let nearest = -1;
   let minDist = threshold;
@@ -191,4 +214,28 @@ export function findNearestPointIndex(
     }
   }
   return nearest;
+}
+
+/**
+ * 将视频像素坐标转换为舞台 0-100 坐标。
+ * 统一入口：校准完成时使用四点透视变换，否则使用线性缩放降级。
+ *
+ * @param videoX      视频像素 x
+ * @param videoY      视频像素 y
+ * @param videoWidth  视频宽度（像素）
+ * @param videoHeight 视频高度（像素）
+ * @param calibration 校准数据（可为 null）
+ * @returns StagePoint 0-100 坐标
+ */
+export function videoToStagePoint(
+  videoX: number,
+  videoY: number,
+  videoWidth: number,
+  videoHeight: number,
+  calibration: StageCalibration | null,
+): StagePoint {
+  if (videoWidth <= 0 || videoHeight <= 0) {
+    return { x: 50, y: 50 }; // 无效尺寸时返回舞台中心
+  }
+  return calibratedVideoToStage(videoX, videoY, videoWidth, videoHeight, calibration);
 }

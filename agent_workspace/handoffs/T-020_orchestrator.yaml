@@ -1,0 +1,27 @@
+task_id: "T-020"
+node: "orchestrator"
+role: "Orchestrator"
+status: "success"
+summary: "T-020 依赖全部满足（T-009/T-016/T-017/T-018/T-019 done），调度给 Worker 执行端到端 MVP 验收。Worker 需跑通首页→编辑器→mock视频导入→舞台图→手动修正→保存/导出的主流程，产出验收报告和修正清单。"
+input_files_read:
+  - "agent_workspace/STATE.md"
+  - "agent_workspace/PROJECT.md"
+  - "agent_workspace/PROTOCOL.md"
+  - "agent_workspace/tasks/TASKS.yaml"
+  - "agent_workspace/tasks/T-020.md"
+  - "agent_workspace/workflows/simple_code_pipeline.yaml"
+  - "agent_workspace/handoffs/handoff_template.yaml"
+files_changed:
+  - "agent_workspace/tasks/TASKS.yaml — T-020 status: todo→claimed, assigned_to→Worker"
+  - "agent_workspace/handoffs/T-020_orchestrator.yaml — 新建"
+evidence:
+  - "T-020 全部 5 个依赖任务均为 done"
+  - "TASKS.yaml 中 T-020 已从 todo 置为 claimed"
+  - "handoff 文件已按协议格式创建"
+errors: []
+risks:
+  - "项目使用 Expo，Worker 需通过 typecheck 和 Expo web 预览验证流程可用性"
+  - "mock 数据路径和导入逻辑需 Worker 在代码中定位确认"
+next_node: "worker"
+needs_human: false
+human_question: ""

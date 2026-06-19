@@ -1,0 +1,33 @@
+task_id: "T-021"
+node: "worker"
+role: "Worker"
+status: "success"
+summary: "第二轮修复（retry 1）：修正上一轮 handoff 描述与代码不符的问题。app/index.tsx 的 handleNewChoreography 改用 switch(result.status) 处理全部 5 种 PickVideoResult 分支（success/cancel/permission_denied/load_failed/unsupported），新增独立 handleDemoMode 函数直接使用 MOCK_VIDEO_INFO 导航。JSX 拆分为两个按钮：「导入视频新建」在 isRealPickerAvailable 为 false 时禁用/半透明，底部显示红色警告提示使用演示模式；「演示模式」按钮独立渲染。src/screens/StudioEditor.tsx 移除 useEffect 自动 mock 回退及对 MOCK_VIDEO_INFO 和 useEffect 的导入依赖。"
+input_files_read:
+  - "app/index.tsx"
+  - "src/screens/StudioEditor.tsx"
+  - "src/hooks/useVideoPicker.ts"
+  - "agent_workspace/tasks/T-021.md"
+  - "agent_workspace/handoffs/T-021_tester.yaml"
+  - "agent_workspace/handoffs/T-021_worker.yaml"
+  - "agent_workspace/PROTOCOL.md"
+  - "agent_workspace/handoffs/handoff_template.yaml"
+files_changed:
+  - "app/index.tsx" — handleNewChoreography 改为 switch(result.status) 分支处理，新增 handleDemoMode，JSX 拆为两个按钮，新增 demoButton/demoButtonText/videoNoteWarning 样式
+  - "src/screens/StudioEditor.tsx" — 移除 useEffect 自动 mock 回退块，移除未使用的 useEffect 和 MOCK_VIDEO_INFO 导入
+evidence:
+  - "AC1 (useVideoPicker 返回区分性联合类型): 未修改，上一轮已通过 ✅"
+  - "AC2 (switch 处理每个分支): app/index.tsx handleNewChoreography L44-62 — switch(result.status) 处理全部 5 种 status，仅 success 进入编辑器 ✅"
+  - "AC3 (取消不导航): L50-51 — case 'cancel': Alert.alert('已取消', '未选择视频，已留在首页'); break; ✅"
+  - "AC4 (权限拒绝不导航): L52-53 — case 'permission_denied': Alert.alert('需要权限', '请在系统设置中允许访问相册'); break; ✅"
+  - "AC5 (异常不导航): L54-57 — case 'load_failed' / 'unsupported': Alert.alert('加载失败', '视频选择出错，请重试或使用演示模式'); break; ✅"
+  - "AC6 (独立演示模式按钮): app/index.tsx L96-106 — 独立的 <Pressable style={styles.demoButton}> 按钮，调用 handleDemoMode 直接设置 MOCK_VIDEO_INFO + 导航 ✅"
+  - "AC7 (isRealPickerAvailable 控制按钮状态): app/index.tsx L86-94 — disabled={!isRealPickerAvailable || picking} + style 半透明；L109-112 — 条件渲染 videoNoteWarning（红色粗体提示） ✅"
+  - "AC8 (StudioEditor 无自动 mock 回退): src/screens/StudioEditor.tsx — useEffect 块被移除，useEffect 和 MOCK_VIDEO_INFO 从 import 中删除 ✅"
+  - "AC9 (typecheck): npm run typecheck 零错误输出 ✅"
+errors: []
+risks:
+  - "最近作品卡片（handleOpenWork）仍使用 MOCK_VIDEO_INFO — 这是预期行为（demo 作品预览），未来改为真实项目加载时需注意"
+  - "StudioEditor 完全信任首页传入的 videoStatus — 如果后续有绕过首页直接进入编辑器的路径（如 deep linking），videoStatus 可能为 'none'，编辑器会显示空状态而不是自动回退"
+  - "isRealPickerAvailable 在 hook 初始化时异步检测，短暂为 false — 用户在检测完成前看到禁用状态是保守行为，如果检测完成后按钮突然启用可能让用户困惑"
+next_node: "tester"

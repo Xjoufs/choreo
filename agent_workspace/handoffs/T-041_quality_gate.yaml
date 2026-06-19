@@ -1,0 +1,25 @@
+task_id: "T-041"
+node: quality_gate
+role: Quality Gate
+status: approved
+summary: "T-041 全部 5 项验收通过。3 处改动仅限 StudioEditor.tsx，displayDancers useMemo 时间驱动+双降级路径，无越界修改。"
+input_files_read:
+  - src/screens/StudioEditor.tsx
+  - src/components/StageBoard.tsx
+  - src/components/CorrectionPanel.tsx
+  - src/components/Timeline.tsx
+  - src/utils/recognitionAdapter.ts
+  - agent_workspace/handoffs/T-041_worker.yaml
+  - agent_workspace/handoffs/T-041_tester.yaml
+evidence:
+  - "所有 5 项验收逐项通过"
+  - "StageBoard visibleDancers 过滤逻辑未改动"
+  - "编辑模式与 displayDancers 数据流隔离"
+  - "降级路径覆盖 null recognitionResult / 缺失 dancer / 空 frames"
+  - "StageBoard/CorrectionPanel/Timeline 未修改"
+errors: []
+risks:
+  - "typecheck 因 read-only 未实际运行，但 Worker 已声明通过"
+next_node: committer
+needs_human: false
+human_question: ""

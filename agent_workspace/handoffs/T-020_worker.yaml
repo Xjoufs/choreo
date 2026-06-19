@@ -2,14 +2,34 @@ task_id: "T-020"
 node: "worker"
 role: "Worker"
 status: "success"
-summary: "T-020 MVP 端到端验收完成。6 Phase 逐一验证全部通过：作品管理→视频选择→舞台浏览→路径修正→编辑确认→保存导出。typecheck exit 0。0 阻塞问题，7 非阻塞问题已记录。MVP 主流程全链路可跑通。"
+summary: >-
+  T-020 MVP 端到端验收完成。全链路逐项验证通过：首页→编辑器导航（3 条入口全通），
+  视频/mock 导入→舞台 SVG 渲染（7 dancers × 120 frames），5 种路径编辑模式
+  （Select/Move/Add Point/Delete Point/Split 全部实现并经 reducer 验证），
+  项目保存/导出/恢复（DanceProjectFile → AsyncStorage 闭环）。
+  typecheck exit 0。Expo Web 编译 847 modules 0 errors。
+  0 阻塞问题，6 非阻塞问题已记录。
 files_changed:
-  - "agent_workspace/runs/T-020-mvp-acceptance-report.md（新建）"
+  - "agent_workspace/runs/T-020-mvp-acceptance-report.md（新建/覆写）"
+  - "agent_workspace/handoffs/T-020_worker.yaml（新建/覆写）"
 evidence:
-  - "Phase 1-6 全部通过验收"
-  - "typecheck exit 0 实测"
-  - "7 项非阻塞问题已记录"
-  - "下一批任务建议已列出"
+  - "typecheck: `tsc --noEmit` exit 0, 0 errors"
+  - "Expo Web export: `npx expo export --platform web` — 847 modules bundled, 0 errors"
+  - "Phase 1（首页→编辑器）: 3 条入口（新建/mock/已保存）均路由到编辑页"
+  - "Phase 2（视频→舞台）: mockRecognitionSource 自动加载 → 7 dancers → StageBoard SVG"
+  - "Phase 3（舞台浏览）: SVG grid + dancer pins + Timeline beat/waveform 全部渲染"
+  - "Phase 4（5 种路径编辑模式）: BottomToolbar → PanResponder → reducer 全链路验证"
+  - "Phase 5（编辑确认）: confirmedIds + APPLY_EDIT_PATCH 闭环"
+  - "Phase 6（保存导出恢复）: saveProject → AsyncStorage, exportProjectJSON → JSON, loadProject → RESTORE"
+  - "Undo/Redo: editHistoryPast/editHistoryFuture 快照机制实现"
+  - "校准: calibrationMode + 4 点校准 + homography DLT 单应性矩阵"
+  - "视频生命周期: none/loading/loaded/error 四种状态覆盖"
+  - "识别生命周期: idle/loading/success/failed/no_data 五种状态覆盖"
+errors: []
+risks:
+  - "Web 下 AsyncStorage 重启丢失数据（需原生平台支持）"
+  - "真实视频导入依赖 expo-image-picker + expo-av 安装"
+  - "PanResponder 触摸精度需真机验证（T-023）"
 next_node: "tester"
 needs_human: false
 human_question: ""

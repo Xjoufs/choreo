@@ -34,6 +34,21 @@
 
 不要创建、映射或分配任何第七个执行者。任务流转只写角色名，不写模型名、前端名、个人会话名或工具名。
 
+## Agent ID Mapping
+
+调用 subagent 时，`agent` 参数必须使用以下 id（不是角色名或显示名）：
+
+| Role | agent id |
+|------|----------|
+| Orchestrator | `researcher`（重启后改为 `orchestrator`） |
+| Worker | `worker` |
+| Tester | `tester` |
+| Quality Gate | `quality-gate` |
+| Committer | `committer` |
+| Watchdog | `watchdog` |
+
+如果运行时 agent id 发生变化，以 `subagent(agent="?")` 返回的实际列表为准，并更新本表。
+
 ## Task Status
 
 `tasks/TASKS.yaml` 中任务状态只允许：

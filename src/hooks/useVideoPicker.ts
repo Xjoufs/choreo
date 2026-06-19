@@ -1,24 +1,33 @@
 /**
- * T-016 — 视频选择 Hook
+ * T-021 — 视频选择 Hook（强化版）
  *
  * 封装 expo-image-picker 的视频选择流程。
- * 当运行环境不支持真实选择器时，自动回退为 mock 选择。
+ * 不再自动回退 mock — mock 由调用方通过独立 Demo 入口触发。
+ * 返回显式错误状态：success / cancel / permission_denied / unsupported / load_failed。
+ *
+ * T-047B: 新增 useWebVideoPicker 导出供 Web 平台使用。
  */
 
 import { useState, useCallback } from "react";
+import { Platform } from "react-native";
+import * as ImagePicker from "expo-image-picker";
 
 import type { VideoInfo } from "../types";
-import { MOCK_VIDEO_INFO } from "../types";
+
+/** 视频选择结果 — 区分性联合类型 */
+export type PickVideoResult =
+  | { status: "success"; videoInfo: VideoInfo }
+  | { status: "cancel"; videoInfo: null }
+  | { status: "permission_denied"; videoInfo: null }
+  | { status: "unsupported"; videoInfo: null }
+  | { status: "load_failed"; videoInfo: null };
 
 export interface UseVideoPickerResult {
   /** 是否可使用真实视频选择器 */
   isRealPickerAvailable: boolean;
-  /** 触发视频选择 */
-  pickVideo: () => Promise<{
-    cancelled: boolean;
-    videoInfo: VideoInfo | null;
-  }>;
-  /** 是否正在请求权限 */
+  /** 触发视频选择（只在真实 picker 可用时有效；不可用时返回 unsupported） */
+  pickVideo: () => Promise<PickVideoResult>;
+  /** 是否正在请求权限或选择中 */
   isLoading: boolean;
 }
 
@@ -27,9 +36,11 @@ let _pickerAvailable: boolean | null = null;
 
 async function checkPickerAvailability(): Promise<boolean> {
   if (_pickerAvailable !== null) return _pickerAvailable;
+  if (Platform.OS === "web") {
+    _pickerAvailable = false;
+    return false;
+  }
   try {
-    // Dynamic import — fails gracefully when package is not installed
-    const ImagePicker = await import("expo-image-picker");
     _pickerAvailable =
       typeof ImagePicker.launchImageLibraryAsync === "function";
     return _pickerAvailable;
@@ -43,34 +54,23 @@ export function useVideoPicker(): UseVideoPickerResult {
   const [isLoading, setIsLoading] = useState(false);
   const [pickerAvailable, setPickerAvailable] = useState<boolean | null>(null);
 
-  // Eager check on mount (non-blocking)
   checkPickerAvailability().then(setPickerAvailable);
 
-  const pickVideo = useCallback(async () => {
+  const pickVideo = useCallback(async (): Promise<PickVideoResult> => {
     setIsLoading(true);
     try {
       const available = await checkPickerAvailability();
 
       if (!available) {
-        // Mock path: return mock video info immediately
         setIsLoading(false);
-        return {
-          cancelled: false,
-          videoInfo: { ...MOCK_VIDEO_INFO, selectedAt: Date.now() },
-        };
+        return { status: "unsupported", videoInfo: null };
       }
-
-      // Real path: use expo-image-picker
-      const ImagePicker = await import("expo-image-picker");
 
       const permissionResult =
         await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permissionResult.granted) {
         setIsLoading(false);
-        return {
-          cancelled: true,
-          videoInfo: null,
-        };
+        return { status: "permission_denied", videoInfo: null };
       }
 
       const result = await ImagePicker.launchImageLibraryAsync({
@@ -81,12 +81,12 @@ export function useVideoPicker(): UseVideoPickerResult {
       setIsLoading(false);
 
       if (result.canceled) {
-        return { cancelled: true, videoInfo: null };
+        return { status: "cancel", videoInfo: null };
       }
 
       const asset = result.assets?.[0];
       if (!asset || !asset.uri) {
-        return { cancelled: true, videoInfo: null };
+        return { status: "load_failed", videoInfo: null };
       }
 
       const videoInfo: VideoInfo = {
@@ -99,10 +99,11 @@ export function useVideoPicker(): UseVideoPickerResult {
         selectedAt: Date.now(),
       };
 
-      return { cancelled: false, videoInfo };
-    } catch {
+      return { status: "success", videoInfo };
+    } catch (err) {
       setIsLoading(false);
-      return { cancelled: true, videoInfo: null };
+      console.error("useVideoPicker error:", err);
+      return { status: "load_failed", videoInfo: null };
     }
   }, []);
 
@@ -112,3 +113,7 @@ export function useVideoPicker(): UseVideoPickerResult {
     isLoading,
   };
 }
+
+// T-047B: Re-export web video picker for platforms without expo-image-picker
+// Usage: import { useWebVideoPicker } from "./useVideoPicker";
+export { useWebVideoPicker } from "./useWebVideoPicker";

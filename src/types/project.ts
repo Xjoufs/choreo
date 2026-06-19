@@ -1,9 +1,10 @@
 /** T-019: Project file structure and serialization for save/import/export. */
 
 import type { StagePoint, StageCalibration, Choreography } from "./choreography";
+import type { Formation } from "./formation";
 import type { VideoInfo } from "./video";
 import type { RecognitionResult } from "./recognition";
-import type { CorrectionTool, EditMode, Segment } from "./editor";
+import type { EditMode, Segment } from "./editor";
 
 /** Top-level project file (versioned JSON, .dance). */
 export interface DanceProjectFile {
@@ -25,6 +26,9 @@ export interface DanceProjectFile {
   recognition: RecognitionMeta | null;
   /** Editor state (optional snapshot). */
   editor: EditorMeta;
+
+  /** 队形序列（新模型核心，v2 数据） */
+  formations: Formation[];
 }
 
 export interface ProjectMeta {
@@ -60,7 +64,7 @@ export interface RecognitionMeta {
   detectionRate?: number;
   processedAt?: string;
   dancerCount: number;
-  /** Per-dancer frames snapshot (truncated to 120 frames/dancer). */
+  /** Per-dancer frames snapshot (完整帧数据). */
   dancers: DancerRecognitionSnapshot[];
 }
 
@@ -70,7 +74,7 @@ export interface DancerRecognitionSnapshot {
   averageConfidence: number;
   qualityMark: string;
   frameCount: number;
-  /** Sampled frames (max 120 per dancer). */
+  /** 完整帧数据 */
   frames: FrameSnapshot[];
   /** AI path as SVG path string. */
   aiPath: string;
@@ -94,7 +98,6 @@ export interface EditorMeta {
   lastSegment: Segment;
   selectedId: number;
   editMode: EditMode;
-  correctionTool: CorrectionTool;
   pathStrength: number;
   visible: boolean;
   solo: boolean;

@@ -1,0 +1,19 @@
+task_id: "T-058"
+node: "quality_gate"
+role: "Quality Gate"
+status: "approved"
+summary: "16 文件已添加 @deprecated 注释。typecheck exitCode=0。无文件删除，无代码逻辑修改。文案搜索无目标术语。"
+input_files_read:
+  - "agent_workspace/handoffs/T-058_committer.yaml"
+files_changed:
+  - "agent_workspace/handoffs/T-058_quality_gate.yaml"
+evidence:
+  - "16 CV/component 文件 @deprecated 标记完成"
+  - "npx tsc --noEmit exitCode=0"
+  - "无文件误删"
+  - "文案搜索无目标术语"
+errors: []
+risks: []
+next_node: "committer"
+needs_human: false
+human_question: ""

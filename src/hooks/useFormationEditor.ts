@@ -1,0 +1,306 @@
+import { useCallback, useEffect, useRef, type RefObject } from "react";
+import { Platform, View } from "react-native";
+
+import type { Formation, FormationDancer } from "../types/formation";
+import type { StageLayout } from "../utils/stageCoords";
+import { screenToStage } from "../utils/stageCoords";
+import { useChoreography } from "../state/useChoreography";
+
+/* ─── Hook ────────────────────────────────────────────── */
+
+/**
+ * useFormationEditor — 队形编辑器核心逻辑
+ *
+ * 提供：
+ * - 当前选中队形
+ * - 增删改舞者
+ * - 复制队形
+ * - 撤销 / 重做
+ * - 键盘快捷键（Ctrl+Z / Ctrl+Y，仅 Web）
+ * - 屏幕坐标 → viewBox 坐标转换
+ */
+export function useFormationEditor(
+  stageRef: RefObject<View | HTMLDivElement | null>,
+) {
+  const { state, dispatch } = useChoreography();
+
+  const { selectedFormationId, choreography } = state;
+  const { formations } = choreography;
+
+  const selectedFormation =
+    formations.find((f) => f.formationId === selectedFormationId) ?? null;
+
+  const canUndo = state.formationEditHistoryPast.length > 0;
+  const canRedo = state.formationEditHistoryFuture.length > 0;
+
+  /* ── 布局引用（Native fallback） ──────────────────────── */
+
+  const stageLayoutRef = useRef<StageLayout>({ x: 0, y: 0, width: 0, height: 0 });
+
+  /* ── ID 生成 ────────────────────────────────────────── */
+
+  const generateFormationId = useCallback(
+    () => "f-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+    [],
+  );
+
+  /* ── 新增空队形 ─────────────────────────────────────── */
+
+  const addFormation = useCallback(
+    (name?: string) => {
+      const formation: Formation = {
+        formationId: generateFormationId(),
+        name: (typeof name === 'string' && name.trim()) ? name.trim() : `队形 ${formations.length + 1}`,
+        videoTime: 0,
+        dancers: [],
+        isAIGenerated: false,
+        isManuallyEdited: true,
+      };
+      dispatch({ type: "ADD_FORMATION", payload: formation });
+      dispatch({
+        type: "SET_SELECTED_FORMATION_ID",
+        payload: formation.formationId,
+      });
+      return formation;
+    },
+    [dispatch, generateFormationId, formations.length],
+  );
+
+  /* ── 在舞台空白处添加舞者 ────────────────────────────── */
+
+  const addDancer = useCallback(
+    (nx: number, ny: number) => {
+      if (!selectedFormationId) return;
+      if (!Number.isFinite(nx) || !Number.isFinite(ny)) return;
+      if (nx < 0 || nx > 1 || ny < 0 || ny > 1) return;
+
+      // 计算全局唯一舞者 ID
+      const maxId = formations.reduce(
+        (max, f) => Math.max(max, ...f.dancers.map((d) => d.id)),
+        0,
+      );
+      const newId = maxId + 1;
+
+      // 归一化 (0–1) → viewBox (0–100)
+      const newDancer: FormationDancer = {
+        id: newId,
+        name: String(newId),
+        x: Math.round(nx * 100 * 100) / 100,
+        y: Math.round(ny * 100 * 100) / 100,
+      };
+
+      const updatedDancers = [...(selectedFormation?.dancers ?? []), newDancer];
+      dispatch({
+        type: "UPDATE_FORMATION_DANCERS",
+        payload: { formationId: selectedFormationId, dancers: updatedDancers },
+      });
+    },
+    [selectedFormationId, selectedFormation, formations, dispatch],
+  );
+
+  /* ── 拖动舞者 ────────────────────────────────────────── */
+
+  const moveDancer = useCallback(
+    (dancerId: number, nx: number, ny: number) => {
+      if (!selectedFormationId || !selectedFormation) return;
+      if (!Number.isFinite(nx) || !Number.isFinite(ny)) return;
+      if (nx < 0 || nx > 1 || ny < 0 || ny > 1) return;
+
+      // 归一化 (0–1) → viewBox (0–100)
+      const x = Math.round(nx * 100 * 100) / 100;
+      const y = Math.round(ny * 100 * 100) / 100;
+
+      const updatedDancers = selectedFormation.dancers.map((d) =>
+        d.id === dancerId
+          ? { ...d, x, y }
+          : d,
+      );
+      dispatch({
+        type: "UPDATE_FORMATION_DANCERS",
+        payload: { formationId: selectedFormationId, dancers: updatedDancers },
+      });
+    },
+    [selectedFormationId, selectedFormation, dispatch],
+  );
+
+  /* ── 删除舞者 ────────────────────────────────────────── */
+
+  const deleteDancer = useCallback(
+    (dancerId: number) => {
+      if (!selectedFormationId || !selectedFormation) return;
+
+      const updatedDancers = selectedFormation.dancers.filter(
+        (d) => d.id !== dancerId,
+      );
+      dispatch({
+        type: "UPDATE_FORMATION_DANCERS",
+        payload: { formationId: selectedFormationId, dancers: updatedDancers },
+      });
+    },
+    [selectedFormationId, selectedFormation, dispatch],
+  );
+
+  /* ── 修改舞者名称 ────────────────────────────────────── */
+
+  const renameDancer = useCallback(
+    (dancerId: number, name: string) => {
+      if (!selectedFormationId || !selectedFormation) return;
+
+      const trimmed = name.trim();
+      const updatedDancers = selectedFormation.dancers.map((d) =>
+        d.id === dancerId ? { ...d, name: trimmed || String(d.id) } : d,
+      );
+      dispatch({
+        type: "UPDATE_FORMATION_DANCERS",
+        payload: { formationId: selectedFormationId, dancers: updatedDancers },
+      });
+    },
+    [selectedFormationId, selectedFormation, dispatch],
+  );
+
+  /* ── 复制当前队形 ────────────────────────────────────── */
+
+  const copyFormation = useCallback(() => {
+    if (!selectedFormation) return;
+
+    const newFormation: Formation = {
+      ...selectedFormation,
+      formationId: generateFormationId(),
+      name: `${selectedFormation.name} (副本)`,
+      isManuallyEdited: true,
+    };
+    dispatch({ type: "ADD_FORMATION", payload: newFormation });
+    dispatch({
+      type: "SET_SELECTED_FORMATION_ID",
+      payload: newFormation.formationId,
+    });
+  }, [selectedFormation, dispatch, generateFormationId]);
+
+  /* ── 撤销 / 重做 ────────────────────────────────────── */
+
+  const undo = useCallback(() => {
+    dispatch({ type: "UNDO_FORMATION_EDIT" });
+  }, [dispatch]);
+
+  const redo = useCallback(() => {
+    dispatch({ type: "REDO_FORMATION_EDIT" });
+  }, [dispatch]);
+
+  /* ── 选中队形 ────────────────────────────────────────── */
+
+  const selectFormation = useCallback(
+    (id: string | null) => {
+      dispatch({ type: "SET_SELECTED_FORMATION_ID", payload: id });
+    },
+    [dispatch],
+  );
+
+  /* ── 屏幕 → ViewBox 坐标转换（T-065） ─────────────────── */
+
+  /**
+   * 将客户端视口坐标（clientX/clientY）映射到 viewBox (0–100) 空间。
+   *
+   * Web：使用 getBoundingClientRect（document-relative → viewport-relative 一致）。
+   * Native：降级使用 measureInWindow + screenToStage。
+   */
+  const screenToViewBox = useCallback(
+    (
+      evtPageX: number,
+      evtPageY: number,
+      evtClientX: number,
+      evtClientY: number,
+    ): { x: number; y: number } | null => {
+      const el = stageRef.current;
+
+      // Web: getBoundingClientRect
+      if (el && typeof (el as any).getBoundingClientRect === 'function') {
+        const rect = (el as any).getBoundingClientRect() as DOMRect;
+        if (rect.width <= 0 || rect.height <= 0) return null;
+
+        let clientX = evtClientX;
+        if (typeof clientX !== 'number' || !Number.isFinite(clientX)) {
+          clientX = evtPageX - window.scrollX;
+        }
+        let clientY = evtClientY;
+        if (typeof clientY !== 'number' || !Number.isFinite(clientY)) {
+          clientY = evtPageY - window.scrollY;
+        }
+        if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) return null;
+
+        const nx = (clientX - rect.left) / rect.width;
+        const ny = (clientY - rect.top) / rect.height;
+        if (!Number.isFinite(nx) || !Number.isFinite(ny)) return null;
+        if (nx < 0 || nx > 1 || ny < 0 || ny > 1) return null;
+
+        return { x: nx, y: ny };
+      }
+
+      // Native fallback: screenToStage returns viewBox (0–100) → normalize
+      const vb = screenToStage(evtClientX, evtClientY, stageLayoutRef.current);
+      if (!Number.isFinite(vb.x) || !Number.isFinite(vb.y)) return null;
+      return { x: vb.x / 100, y: vb.y / 100 };
+    },
+    [stageRef],
+  );
+
+  /* ── 键盘快捷键（仅 Web） ─────────────────────────────── */
+
+  useEffect(() => {
+    if (Platform.OS !== "web") return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const isCtrl = e.ctrlKey || e.metaKey;
+      if (!isCtrl) return;
+
+      if (e.key === "z" && !e.shiftKey) {
+        e.preventDefault();
+        dispatch({ type: "UNDO_FORMATION_EDIT" });
+      }
+      if (e.key === "y" || (e.key === "z" && e.shiftKey)) {
+        e.preventDefault();
+        dispatch({ type: "REDO_FORMATION_EDIT" });
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [dispatch]);
+
+  /* ── API ──────────────────────────────────────────────── */
+
+  return {
+    /** 当前选中的 Formation 对象，无选中时 null */
+    selectedFormation,
+    /** 当前选中的 formationId */
+    selectedFormationId,
+    /** 所有队形列表 */
+    formations,
+    /** 是否有可撤销的历史 */
+    canUndo,
+    /** 是否有可重做的历史 */
+    canRedo,
+    /** stageLayout ref（仅 Native fallback，Web 使用 getBoundingClientRect） */
+    stageLayoutRef,
+    /** 屏幕坐标 → viewBox 坐标转换 */
+    screenToViewBox,
+
+    /** 创建新空队形 */
+    addFormation,
+    /** 在舞台空白处添加舞者 */
+    addDancer,
+    /** 拖动舞者到新位置 */
+    moveDancer,
+    /** 删除指定舞者 */
+    deleteDancer,
+    /** 修改舞者名称 */
+    renameDancer,
+    /** 复制当前队形 */
+    copyFormation,
+    /** 撤销 */
+    undo,
+    /** 重做 */
+    redo,
+    /** 选中指定队形 */
+    selectFormation,
+  };
+}

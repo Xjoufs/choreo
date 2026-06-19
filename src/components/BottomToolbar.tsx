@@ -3,6 +3,15 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { EditMode } from "../types";
 import { INK, TEAL, TEAL_DARK } from "../constants/theme";
+import { useTranslation } from "../i18n/LanguageContext";
+
+const MODE_T_KEY: Record<EditMode, string> = {
+  Select: "edit_mode_select",
+  Move: "edit_mode_move",
+  "Add Point": "edit_mode_add_point",
+  "Delete Point": "edit_mode_delete_point",
+  Split: "edit_mode_split",
+};
 
 export default function BottomToolbar({
   value,
@@ -11,22 +20,26 @@ export default function BottomToolbar({
   value: EditMode;
   onChange: (mode: EditMode) => void;
 }) {
-  const modes: Array<{ label: EditMode; icon: keyof typeof Feather.glyphMap }> = [
-    { label: "Select", icon: "maximize" },
-    { label: "Move", icon: "move" },
-    { label: "Add Point", icon: "plus-circle" },
-    { label: "Delete Point", icon: "minus-circle" },
-    { label: "Split", icon: "scissors" }
+  const { t } = useTranslation();
+
+  const modes: Array<{ mode: EditMode; icon: keyof typeof Feather.glyphMap }> = [
+    { mode: "Select", icon: "maximize" },
+    { mode: "Move", icon: "move" },
+    { mode: "Add Point", icon: "plus-circle" },
+    { mode: "Delete Point", icon: "minus-circle" },
+    { mode: "Split", icon: "scissors" }
   ];
 
   return (
     <View style={styles.bottomToolbar}>
-      {modes.map((mode) => {
-        const active = value === mode.label;
+      {modes.map(({ mode, icon }) => {
+        const active = value === mode;
         return (
-          <Pressable key={mode.label} style={styles.bottomTool} onPress={() => onChange(mode.label)}>
-            <Feather name={mode.icon} size={28} color={active ? TEAL : INK} />
-            <Text style={[styles.bottomToolText, active && styles.bottomToolTextActive]}>{mode.label}</Text>
+          <Pressable key={mode} style={styles.bottomTool} onPress={() => onChange(mode)}>
+            <Feather name={icon} size={28} color={active ? TEAL : INK} />
+            <Text style={[styles.bottomToolText, active && styles.bottomToolTextActive]}>
+              {t("editor", MODE_T_KEY[mode])}
+            </Text>
           </Pressable>
         );
       })}

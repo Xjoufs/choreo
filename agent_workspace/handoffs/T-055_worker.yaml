@@ -1,0 +1,50 @@
+role: Worker
+task_id: T-055
+status: success
+node: worker
+next_node: tester
+
+summary: >-
+  实现队形间过渡动画预览。新增 `src/components/TransitionPreview.tsx`，
+  修改 `src/screens/StudioEditor.tsx` 添加预览入口。
+
+files_changed:
+  - src/components/TransitionPreview.tsx (新建)
+  - src/screens/StudioEditor.tsx (修改)
+
+implementation_details:
+  TransitionPreview.tsx:
+    - 使用 requestAnimationFrame 实现 1.5s 线性动画
+    - lerp 函数对 matched dancers 做 (x,y) 线性插值
+    - 按 id 匹配规则：matched / fadeout / fadein 三种类型
+    - matched: 从 Formation A 位置线性移动到 B 位置
+    - fadeout: A 有 B 没有，600ms 内 opacity 1→0
+    - fadein: B 有 A 没有，600ms 内 opacity 0→1
+    - id 缺失/不匹配 → 被以上规则覆盖（找不到 match 就淡入/淡出）
+    - SVG 舞台 100x100 viewBox，显示轨迹参考线、舞者圆圈和编号
+    - 控制栏：播放/停止按钮，进度条，进度百分比
+    - 组件卸载和 visible 变化时清理动画
+
+  StudioEditor.tsx 修改:
+    - 新增 transitionPair 状态（{a: Formation, b: Formation} | null）
+    - 新增 showTransition 布尔状态
+    - 新增 prevSelectedFormationRef 追踪上次选中队形
+    - useEffect 检测相邻选择：当用户依次选中两个 index 相差 1 的队形时设置 pair
+    - tabRow 中添加"预览过渡"按钮（transitionPair 非空时显示，indigo 配色 #6366f1）
+    - 右侧 FormationEditor 区域包裹 position:relative View，内嵌 TransitionPreview overlay
+    - 移除非相邻选择时自动清除 pair，且关闭打开的预览
+
+evidence:
+  - tsc --noEmit: EXIT 0, zero errors
+  - TransitionPreview 组件完整实现了任务卡要求的全部过渡逻辑
+  - 匹配规则完全对齐：id 匹配 → 平滑移动，A有B无 → 淡出，B有A无 → 淡入
+  - 只做线性插值（lerp），不做复杂路线图/Bezier 曲线
+
+risks:
+  - TransitionPreview overlay 使用 position:absolute，在非 Web 平台（iOS/Android）
+    需要确认 react-native-svg 和 absolute 定位在 native 端的表现一致。
+  - 如果 formations 数组在动画播放时发生变化（被其他操作修改），pair 中的引用
+    不会自动更新（组件会使用旧快照）。当前通过 useEffect 关闭预览来缓解。
+  - 不支持两个不相邻队形的过渡（需求只要求相邻）。
+
+next_node: tester

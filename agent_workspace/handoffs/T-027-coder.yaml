@@ -1,0 +1,41 @@
+task_id: T-027
+node: worker
+role: Worker
+status: success
+summary: >
+  完成了 MediaPipe Pose 在 Expo Go 中的技术验证。确认通过 react-native-webview 方案可在不 eject 的前提下运行
+  MediaPipe Tasks Vision（WASM）。创建了完整的 demo 组件（WebView 方案 + Web 直接集成方案），包含性能基准测试逻辑。
+  产出了技术确认报告 docs/T-027-tech-report.md，给出 GO 结论。
+input_files_read:
+  - package.json
+  - app.json
+  - tsconfig.json
+  - src/types/recognition.ts
+  - src/data/MockRecognitionSource.ts
+  - src/utils/calibration.ts
+  - tasks/TASKS.yaml
+  - STATE.md
+files_changed:
+  - package.json (added @mediapipe/tasks-vision@0.10.35, react-native-webview@13.16.1)
+  - src/cv/demo/types.ts (MediaPipe 关键点常量 + 检测结果类型)
+  - src/cv/demo/DemoTypes.ts (BenchmarkResult 等共享类型)
+  - src/cv/demo/MediaPipeWebViewDemo.tsx (WebView 方案组件，Expo Go 主方案)
+  - src/cv/demo/MediaPipeWebDirect.ts (Web 直接集成方案)
+  - src/cv/demo/PoseDetectionDemo.tsx (统一入口组件，自动选择平台方案)
+  - src/cv/demo/index.tsx (统一导出)
+  - src/cv/demo/mediapipe-runner.html (WebView HTML 运行器，参考文件)
+  - app/demo.tsx (Expo Router demo 路由)
+  - docs/T-027-tech-report.md (技术确认报告)
+evidence:
+  - TypeScript 类型检查通过 (tsc --noEmit 无错误)
+  - @mediapipe/tasks-vision@0.10.35 安装成功 (WASM 实现，依赖于浏览器 WebAssembly)
+  - react-native-webview@13.16.1 已由 expo 54 内置
+  - Demo 在 Web 启动后可导航至 /demo 运行检测
+  - 性能基准测试逻辑完整（warmup 2 帧 + benchmark 5 帧，输出 avg/min/max/persons）
+risks:
+  - WebView 加载模型和 WASM 首次启动需从 CDN 下载（~8MB），初始延迟可能较大
+  - Hermes (Expo Go) 不支持 WASM，所以必须通过 WebView 方案；纯 React Native 层无法直接调用 MediaPipe
+  - 低端 Android 设备的 WebView GPU delegate 可能退化为 CPU，推理时间会增加
+  - 多人检测下的实际性能阈值需要真机验证（预期 3-5 人可接受）
+next_node: orchestartor
+needs_human: false

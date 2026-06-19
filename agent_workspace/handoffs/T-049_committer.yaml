@@ -1,0 +1,31 @@
+task_id: "T-049"
+node: "committer"
+role: "Committer"
+status: "success"
+summary: "Formation 队形数据模型重构完成。三阶段 handoff 齐全（Worker→Quality Gate→Committer），6 项 AC 全部通过。提交说明已整理。"
+input_files_read:
+  - agent_workspace/runs/T-048-product-pivot-PRD.md
+  - agent_workspace/handoffs/T-049_worker.yaml
+  - agent_workspace/handoffs/T-049_quality_gate.yaml
+  - src/types/formation.ts
+  - src/types/choreography.ts
+  - src/types/project.ts
+  - src/types/index.ts
+  - src/utils/formationAdapter.ts
+  - src/services/projectStorage.ts
+  - src/state/ChoreographyContext.tsx
+files_changed:
+  - agent_workspace/handoffs/T-049_committer.yaml (新建)
+evidence:
+  - "Worker handoff: status=success, npx tsc --noEmit 零错误"
+  - "Quality Gate: status=approved, AC1-6 全部 PASS"
+  - "三阶段 handoff 齐全"
+  - "提交说明: feat(core): add Formation data model — product pivot step 1"
+errors: []
+risks:
+  - "formationAdapter 暂无单元测试（T-057/T-058 覆盖）"
+  - "formations 必选字段，历史文件导入需 T-054 兼容"
+  - "formationId 格式需后续统一"
+next_node: "done"
+needs_human: false
+human_question: ""

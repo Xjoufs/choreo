@@ -1,0 +1,88 @@
+# =============================================================================
+# Handoff: Committer → Done
+# =============================================================================
+role: Committer
+node: committer
+task_id: T-022
+status: success
+next_node: done
+
+summary: >
+  新增完整中文界面与语言设置功能。
+  - 建立最小化 i18n 体系：集中翻译字典（translations.ts，中英文各 4 个 namespace）、
+    LanguageContext provider + useTranslation hook、独立设置页面。
+  - 3 个语言选项：跟随系统（通过 expo-localization getLocales 检测）/ 简体中文 / English。
+  - AsyncStorage 持久化语言偏好（key: choreostage.language.v1）。
+  - 首页、编辑器、Alert 核心文案全部通过 t() 翻译，支持 {variable} 插值。
+  - 两处设置入口：首页右上角齿轮按钮、Header 右侧齿轮按钮。
+
+  全节点验证通过：
+  - Worker：零 typecheck 错误，功能交付完整。
+  - Tester：7 条验收标准独立验证全部 pass。
+  - Quality Gate：审查 approved，逐条确认范围边界。
+  - 不涉及 Git 操作（non-git desktop mode）。
+
+files_changed:
+  created:
+    - src/i18n/translations.ts
+    - src/i18n/LanguageContext.tsx
+    - app/settings.tsx
+  modified:
+    - app/_layout.tsx
+    - app/index.tsx
+    - src/components/Header.tsx
+    - src/screens/StudioEditor.tsx
+    - package.json
+  handoffs:
+    - agent_workspace/handoffs/T-022_worker.yaml
+    - agent_workspace/handoffs/T-022_tester.yaml
+    - agent_workspace/handoffs/T-022_quality_gate.yaml
+    - agent_workspace/handoffs/T-022_committer.yaml
+
+acceptance_criteria_results:
+  total: 7
+  passed: 7
+  failed: 0
+  details:
+    - "进入设置并切换语言: ✅ 首页 + Header 两处齿轮入口 → /settings，Radio 组 3 选项"
+    - "简体中文核心文案: ✅ home/editor/settings/common 4 namespace 全部翻译"
+    - "English 恢复: ✅ 所有 namespace 均有 en 值，切换后正常恢复"
+    - "AsyncStorage 持久化: ✅ key=choreostage.language.v1，setItem/getItem"
+    - "跟随系统检测: ✅ expo-localization getLocales()，fallback 'zh'"
+    - "默认简体中文: ✅ detectSystemLocale() 异常兜底 'zh'"
+    - "typecheck 通过: ✅ tsc --noEmit exit code 0，零错误"
+
+evidence:
+  - "Worker handoff：3 新建 + 4 修改 + 1 依赖变更，typecheck 通过"
+  - "Tester handoff：7/7 验收标准独立验证通过，input_files_read 覆盖所有源文件"
+  - "Quality Gate handoff：approved，7 条 checklist 全满足，scope 边界合规"
+  - "translations.ts：中英文各 4 个 namespace（home/editor/settings/common）"
+  - "LanguageContext.tsx：LanguageProvider + useLanguage + useTranslation，AsyncStorage 读写"
+  - "settings.tsx：Radio 组 — system/zh/en，setPreference 持久化"
+  - "layout.tsx：LanguageProvider 位于最外层"
+  - "index.tsx + Header.tsx：两处齿轮入口 → /settings"
+  - "StudioEditor.tsx：Beat/Calib/Save/Export/RecognitionBanner 全部 t() 翻译"
+  - "package.json：新增 expo-localization ^56.0.6"
+  - "所有 handoff 的 role/node/status/next_node 符合 PROTOCOL 允许列表"
+
+risks:
+  - level: low
+    description: >
+      expo-localization getLocales() 在 Web 端可能返回空数组，
+      当前兜底为 'zh'。此风险已在 Worker → Tester → Quality Gate
+      三个阶段持续记录并 accepted。后续可按需增加 navigator.language 回退。
+    status: accepted
+
+future_commit_message: >
+  feat(i18n): 新增中文界面与语言设置
+
+  建立最小 i18n 体系（translations.ts + LanguageContext + 4 个 namespace），
+  expo-localization 系统语言检测，AsyncStorage 持久化，Radio 组 3 选项
+  （跟随系统/简体中文/English）。首页及编辑器核心文案全部翻译。
+
+design_decisions:
+  - "翻译字典用嵌套 Record<string, TranslationMap>，避免扁平 key 难以维护"
+  - "lookup() 支持 {variable} 插值，用于 Calibration {count}/4 等动态文案"
+  - "LanguageProvider 独立于 ChoreographyProvider/EditorProvider，可复用"
+  - "设置入口同时放在首页右上角齿轮和 Header 右侧齿轮"
+  - "未使用 react-i18next 等重型框架，保持最小依赖"

@@ -1,0 +1,75 @@
+role: Worker
+task_id: T-057
+status: success
+node: worker
+next_node: quality_gate
+
+summary: >-
+  AI 识别辅助队形生成功能接入。新建 AIAssistPanel 组件（折叠面板），
+  提供舞者人数输入、初始位置设置、AI 识别启动按钮。复用 CVPipelineSource
+  进行 MediaPipe 多帧识别 + tracking，通过 formationAdapter.recognitionResultToFormations()
+  转换为 Formation 列表。修改 ChoreographyContext 增加 BULK_ADD_FORMATIONS 批量添加动作。
+  修改 StudioEditor 集成入口面板。
+
+files_changed:
+  - src/components/AIAssistPanel.tsx (新建 — AI 辅助队形生成面板)
+  - src/state/ChoreographyContext.tsx (修改 — 新增 BULK_ADD_FORMATIONS action)
+  - src/screens/StudioEditor.tsx (修改 — 集成 AIAssistPanel 入口)
+
+implementation_details:
+  src/components/AIAssistPanel.tsx:
+    - 折叠面板设计：默认收起，展开后显示完整 UI
+    - 舞者人数输入：TextInput, keyboardType="number-pad", 默认 4 人，上限 50
+    - 初始位置设置（可选）：180×180 迷你舞台，点击设置各舞者初始圆点位置，支持清除
+    - "AI 识别生成队形"按钮：触发完整 CV pipeline
+    - 工作流：
+      1. 创建 CVPipelineSource(videoUri, videoDuration, calibration)
+      2. 调用 pipeline.load() → RecognitionResult
+      3. 通过 quality gate（no_data 时告警不阻塞）
+      4. recognitionResultToFormations(result, 2) → Formation[]
+      5. 强制标记 isAIGenerated: true, isManuallyEdited: false
+      6. dispatch BULK_ADD_FORMATIONS → 批量加入 choreography state
+      7. 选中第一个新生成队形
+      8. 低置信度时 Alert 提示但不阻断
+    - 平台检测：非 Web 端显示禁用提示
+    - AI 失败不影响手动模式：所有错误通过 Alert 展示，不进入阻塞状态
+    - 无视频加载时组件自动隐藏（返回 null）
+
+  src/state/ChoreographyContext.tsx 修改:
+    - 新增 Action 类型：BULK_ADD_FORMATIONS
+      payload: Formation[]
+    - reducer 行为：withFormationEditHistory 合并当前 formations + payload，
+      作为单个 undoable 操作（后续 Ctrl+Z 可一次撤销全部 AI 生成队形）
+    - 已有 UPDATE_FORMATION_DANCERS action 在手动编辑时自动设置
+      isManuallyEdited: true（T-049 已实现）
+
+  src/screens/StudioEditor.tsx 修改:
+    - 新增 import: AIAssistPanel from "../components/AIAssistPanel"
+    - 在 debug toggle 下方、headerSection 末尾渲染 <AIAssistPanel />
+    - 使用 React Native 条件渲染（videoReady 判断由 AIAssistPanel 内部处理）
+
+  QA 确认:
+    - AI 失败不影响手动模式：CVPipelineSource.load() 异常时 catch 捕获，
+      通过 Alert 显示错误信息，不改变 recognitionSource/recognitionStatus 等全局状态
+    - AI 结果总可覆盖：生成的 Formation 标记 isAIGenerated: true, isManuallyEdited: false；
+      用户在 FormationEditor 中拖动舞者或修改后，UPDATE_FORMATION_DANCERS
+      reducer 自动设 isManuallyEdited: true 覆盖 AI 标记
+
+evidence:
+  - npx tsc --noEmit: exit code 0, zero type errors
+  - CVPipelineSource 完整复用（未修改任何 CV 模块代码）
+  - formationAdapter.recognitionResultToFormations() 完整复用
+  - BULK_ADD_FORMATIONS 使用 withFormationEditHistory 包装，支持撤销
+  - AIAssistPanel 在无视频时自动隐藏（videoReady 判定）
+  - 非 Web 端显示禁用提示并阻止识别启动
+
+risks:
+  - CVPipelineSource.load() 是异步耗时操作（约 2-10 秒），界面在识别期间显示
+    ActivityIndicator 但无详细进度条，用户可能误以为卡死
+  - MediaPipe WASM 模型下载仅在首次加载时执行，无网环境首次使用会失败
+  - BULK_ADD_FORMATIONS 可能一次添加大量队形（~8 个），FormationTimeline 水平滚动
+    列表在大量队形下需关注性能
+  - 迷你舞台初始位置仅用于 UI 预览，暂未映射到 CV pipeline 输入
+    （CVPipelineSource 当前不使用初始位置参数）
+
+next_node: quality_gate

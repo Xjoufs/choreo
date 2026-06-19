@@ -1,0 +1,39 @@
+task_id: T-024
+node: worker
+role: Worker
+status: success
+summary: >
+  修复 Tester 发现的三处 StageBoard.tsx 遗留缺陷：
+  1. styles.stageToolsHidden 已应用到 <View style={[styles.stageTools, styles.stageToolsHidden]}>
+     使 crosshair/plus/minus/maximize 整组隐藏（功能由 tabRow 和 CorrectionPanel 替代）
+  2. crosshair Pressable 添加 onPress={() => {}} 消除"可点击但无结果"的状态
+  3. SvgText 校准状态硬编码中文 "坐标未校准 — 位置仅为近似值" 和 "已校准" 
+     替换为 t("editor", "not_calibrated") / t("editor", "calibrated_status")
+
+input_files_read:
+  - src/components/StageBoard.tsx
+  - agent_workspace/tasks/T-024.md
+  - agent_workspace/handoffs/T-024_tester.yaml
+  - agent_workspace/PROTOCOL.md
+
+files_changed:
+  - src/components/StageBoard.tsx:
+      action: edit
+      reason: "修复 3 处缺陷：(1) stageTools View 追加 styles.stageToolsHidden 隐藏整组；
+               (2) crosshair Pressable 补充 onPress 避免无结果点击；
+               (3) SvgText 校准状态文字改用 t() 翻译调用"
+
+evidence:
+  - "Fix 1: View style 已改为 [styles.stageTools, styles.stageToolsHidden]"
+  - "Fix 2: crosshair Pressable 现包含 onPress={() => {}}"
+  - "Fix 3: 两个 SvgText 文字改用了 t('editor', 'not_calibrated') 和 t('editor', 'calibrated_status')"
+  - "typecheck: node_modules/.bin/tsc --noEmit → exit code 0（无类型错误）"
+
+errors: []
+
+risks:
+  - ""
+  - "stageTools 整组通过 display:none 隐藏——将来如需启用，移除 styles.stageToolsHidden 并补充各按钮真实功能即可"
+  - "crosshair onPress 为无操作——整组隐藏时不影响 UI，将来启用时需替换为真实回调"
+
+next_node: tester

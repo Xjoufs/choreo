@@ -1,29 +1,10 @@
 # STATE
 
-当前状态：已补回 T-001 ~ T-009 产品基础任务卡；T-010 ~ T-015 保持 done。
+✅ **Phase 6: Product Pivot — 全部完成** (2026-06-19)
 
-当前模式：non-git desktop mode。
+AI 团舞扒谱编辑器 MVP 已交付。
+T-048 到 T-059 全部 done。
 
-当前任务队列：
-- T-001 done ✅
-- T-002 done ✅
-- T-003 done ✅
-- T-004 done ✅
-- T-005 done ✅
-- T-006 done ✅
-- T-007 done ✅
-- T-008 done ✅
-- T-009 done ✅
-- T-010 done ✅
-- T-011 done ✅
-- T-012 done ✅
-- T-013 done ✅
-- T-014 done ✅
-- T-015 done ✅
-- T-016 done ✅
-- T-017 done ✅
-- T-018 done ✅
-- T-019 done ✅
-- T-020 done ✅
+远程仓库：`https://github.com/Xjoufs/choreo`
 
-下一步：从 T-001 开始补齐产品边界和分发依据；T-016 ~ T-020 是后续产品功能实现与 MVP 验收任务，必须等待依赖任务满足后再执行。
+最终 typecheck: `npx tsc --noEmit` exitCode=0

@@ -1,0 +1,52 @@
+task_id: T-024
+node: quality_gate
+role: Quality Gate
+status: approved
+summary: >
+  最终审查通过。Worker 修复了 Tester 二轮验证发现的三处缺陷，
+  代码变更范围精确，typecheck 通过，无越界开发。
+
+checks:
+  - id: protocol_compliance
+    result: pass
+    detail: "PROTOCOL.md 已读取，所有路径/状态/角色均符合规范"
+  - id: handoff_completeness
+    result: pass
+    detail: "Worker 和 Tester handoff 均含完整 summary、evidence、files_changed、next_node"
+  - id: evidence_sufficiency
+    result: pass
+    detail: >
+      Fix 1: Line 413 确认 <View style={[styles.stageTools, styles.stageToolsHidden]}>，
+             Line 510-512 确认 styles.stageToolsHidden 定义为 display:none
+      Fix 2: Line 414 确认 crosshair Pressable 含 onPress={() => {}}
+      Fix 3: Line 357 确认 t("editor", "not_calibrated")，
+             Line 214/362 确认 t("editor", "calibrated_status")，
+             grep 确认无遗留硬编码中文"坐标未校准"或"已校准"
+      Typecheck: npm run typecheck → exit 0
+  - id: acceptance_met
+    result: pass
+    detail: |
+      - 首页和编辑器无"可点击但无结果"主要按钮 ✓
+      - 返回按钮功能不受影响（Tester 未再报） ✓
+      - mock 示例分区（此前 Tester 已验证） ✓
+      - 未实现功能已隐藏（stageTools display:none） ✓
+      - 保存/导出/Undo/Redo 不受影响 ✓
+      - typecheck 通过 ✓
+  - id: scope_containment
+    result: pass
+    detail: "Worker 仅修复了 Tester 指定的 3 处缺陷，未越界实现其他功能"
+
+evidence:
+  - "Fix 1: View style=[styles.stageTools, styles.stageToolsHidden], stageToolsHidden=display:none"
+  - "Fix 2: crosshair Pressable 已补充 onPress={() => {}}"
+  - "Fix 3: 所有 SvgText 校准状态文字均已使用 t() 引用，无硬编码中文残留"
+  - "npm run typecheck → exit 0，无类型错误"
+  - "Tester 二轮 3/3 全部 pass"
+
+errors: []
+
+risks:
+  - "stageToolsHidden 以 display:none 隐藏整组工具，将来如需启用需移除该样式并补充真实回调"
+  - "crosshair onPress 为无操作占位，仅在 display:none 隐藏时才不影响 UI"
+
+next_node: committer

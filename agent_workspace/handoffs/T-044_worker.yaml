@@ -1,0 +1,43 @@
+task_id: "T-044"
+node: worker
+role: Worker
+status: success
+summary: "实现 CVPipelineSource 单帧 MediaPipe 多人识别数据源，串联 extractFrame() + MediaPipeWebDirect.detectPose() + videoToStagePoint()，并在 ChoreographyContext 的 CV 分支中接入真实 pipeline。"
+input_files_read:
+  - src/types/recognition.ts
+  - src/types/choreography.ts
+  - src/types/video.ts
+  - src/utils/stageCoords.ts
+  - src/utils/recognitionAdapter.ts
+  - src/cv/frameExtraction.ts
+  - src/cv/demo/MediaPipeWebDirect.ts
+  - src/cv/demo/DemoTypes.ts
+  - src/cv/demo/types.ts
+  - src/cv/CVPipelineSource.ts (原)
+  - src/cv/VideoFrameExtractor.ts
+  - src/cv/PoseDetector.ts
+  - src/cv/MultiPersonTracker.ts
+  - src/cv/ResultAssembler.ts
+  - src/cv/types.ts
+  - src/cv/index.ts
+  - src/state/ChoreographyContext.tsx
+  - src/components/RecognitionProgress.tsx
+  - src/utils/calibration.ts
+files_changed:
+  - src/cv/CVPipelineSource.ts (重写)
+  - src/state/ChoreographyContext.tsx (修改)
+evidence:
+  - "CVPipelineSource 实现 RecognitionDataSource 接口：load() → extractFrame → MediaPipe detectPose → videoToStagePoint → RecognitionResult"
+  - "髋部中心坐标降级策略：hipCenter → shoulderCenter → visibleKeypointsAverage → imageCenter"
+  - "MediaPipe 初始化静态化：跨实例共享 WASM 模型，仅首次加载"
+  - "ChoreographyContext CV 分支：创建 CVPipelineSource 实例 → load() → dispatch recognitionStatus/recognitionResult/dancers"
+  - "isAvailable() 委托 isWebDirectSupported()，仅 Web 平台返回 true"
+  - "typecheck (tsc --noEmit) exit 0，无类型错误"
+errors: []
+risks:
+  - "仅 Web 平台可用（MediaPipe WASM React Native 中不可用），Native 平台的 CV pipeline 会抛初始化错误"
+  - "单帧检测 → RecognitionResult 中每名舞者只有 1 帧数据；recognitionResultToDancers() 取第一帧位置作为 dancer.position"
+  - "在视频 30% 位置采样，可能错过舞者出场时段；未来如需多帧可改为 T-028 的多帧提取"
+next_node: tester
+needs_human: false
+human_question: ""

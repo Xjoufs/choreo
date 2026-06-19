@@ -14,20 +14,31 @@
  */
 
 import { Feather } from "@expo/vector-icons";
-import { useCallback } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent } from "react-native";
 
 import { useChoreography } from "../state/useChoreography";
 import { useEditor } from "../state/useEditor";
+import { useTranslation } from "../i18n/LanguageContext";
 import type { VideoInfo } from "../types";
 import { MOCK_VIDEO_INFO } from "../types";
 
 import PlayerControls from "./video/PlayerControls";
 import VideoPlayer from "./video/VideoPlayer";
 
-export default function VideoPanel() {
+interface VideoPanelProps {
+  /** T-047H: Controlled debug overlay visibility from StudioEditor */
+  debugVisible?: boolean;
+}
+
+export default function VideoPanel({ debugVisible = false }: VideoPanelProps) {
+  const { t } = useTranslation();
   const { state: editor, dispatch: editorDispatch } = useEditor();
   const { state: choreo, dispatch: choreoDispatch } = useChoreography();
+
+  // T-047F: Audio state
+  const [isMuted, setIsMuted] = useState(false);
+  const [volume] = useState(1);
 
   const videoInfo: VideoInfo | null = choreo.videoInfo;
   const videoStatus = choreo.videoStatus;
@@ -37,9 +48,17 @@ export default function VideoPanel() {
 
   /* ── Handlers ─────────────────────────────────────────── */
 
+  // T-047C: Replace TOGGLE_PLAYING with explicit play/pause logic.
+  // If at end (currentTime >= duration - 0.2), restart from 0 first.
   const handleTogglePlay = useCallback(() => {
-    editorDispatch({ type: "TOGGLE_PLAYING" });
-  }, [editorDispatch]);
+    const { currentTime, isPlaying } = editor;
+    if (currentTime >= duration - 0.2) {
+      editorDispatch({ type: "SET_CURRENT_TIME", payload: 0 });
+      editorDispatch({ type: "SET_PLAYING", payload: true });
+    } else {
+      editorDispatch({ type: "SET_PLAYING", payload: !isPlaying });
+    }
+  }, [editor.currentTime, editor.isPlaying, editorDispatch, duration]);
 
   const handleSeek = useCallback(
     (time: number) => {
@@ -55,18 +74,64 @@ export default function VideoPanel() {
     [editorDispatch],
   );
 
+  // T-047F: Mute toggle
+  const handleToggleMute = useCallback(() => {
+    setIsMuted((v) => !v);
+  }, []);
+
   const handleTimeUpdate = useCallback(
     (time: number) => {
-      editorDispatch({ type: "SET_CURRENT_TIME", payload: time });
+      const clamped = Math.min(time, duration);
+      editorDispatch({ type: "SET_CURRENT_TIME", payload: clamped });
     },
-    [editorDispatch],
+    [editorDispatch, duration],
   );
 
+  // T-047C: On video end → stop playing + clamp currentTime to duration
   const handleEnd = useCallback(() => {
-    editorDispatch({ type: "TOGGLE_PLAYING" });
-  }, [editorDispatch]);
+    editorDispatch({ type: "SET_CURRENT_TIME", payload: duration });
+    editorDispatch({ type: "SET_PLAYING", payload: false });
+  }, [editorDispatch, duration]);
 
   const hasVideo = videoStatus === "loaded" && videoInfo && !videoInfo.uri.startsWith("mock://");
+
+  // T-047B R4: Compute videoAspectRatio from videoInfo dimensions, fallback 16:9
+  const videoAspectRatio = videoInfo?.width && videoInfo?.height
+    ? videoInfo.width / videoInfo.height
+    : 16 / 9;
+  // T-047D: Web player layout — maxWidth 960, centered, adaptive height
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const containerWidth = Math.min(windowWidth - 36, 960); // 左右 padding, 上限 960
+  const maxVideoHeight = Math.min(480, windowHeight * 0.45);
+  const naturalHeight = containerWidth / videoAspectRatio;
+  const videoHeight = Math.min(naturalHeight, maxVideoHeight);
+
+  // T-047D: Contain-mode video rect for overlay coordinate mapping
+  const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
+
+  const handleVideoLayout = useCallback((e: LayoutChangeEvent) => {
+    const { width, height } = e.nativeEvent.layout;
+    if (width > 0 && height > 0) {
+      setContainerSize({ width, height });
+    }
+  }, []);
+
+  const videoRect = useMemo(() => {
+    const vw = videoInfo?.width;
+    const vh = videoInfo?.height;
+    if (!vw || !vh || containerSize.width === 0 || containerSize.height === 0) return null;
+    const scale = Math.min(containerSize.width / vw, containerSize.height / vh);
+    const renderedW = vw * scale;
+    const renderedH = vh * scale;
+    const offsetX = (containerSize.width - renderedW) / 2;
+    const offsetY = (containerSize.height - renderedH) / 2;
+    return { renderedW, renderedH, offsetX, offsetY };
+  }, [containerSize, videoInfo?.width, videoInfo?.height]);
+
+  /* ── Expose videoRect to context for AIAssistPanel coordinate mapping ── */
+  useEffect(() => {
+    choreoDispatch({ type: "SET_VIDEO_RECT", payload: videoRect });
+  }, [videoRect, choreoDispatch]);
 
   /* ── Video status banner ─────────────────────────────── */
 
@@ -83,7 +148,7 @@ export default function VideoPanel() {
       return (
         <View style={styles.loadingBanner}>
           <Feather name="loader" size={14} color="#54e0d5" />
-          <Text style={styles.loadingText}>Loading video...</Text>
+          <Text style={styles.loadingText}>{t("editor", "loading_video")}</Text>
         </View>
       );
     }
@@ -93,7 +158,11 @@ export default function VideoPanel() {
   return (
     <View style={styles.container}>
       {/* Video display area */}
-      <View style={styles.videoArea}>
+      <View
+        nativeID="video-container-area"
+        style={[styles.videoArea, { height: videoHeight }]}
+        onLayout={handleVideoLayout}
+      >
         <VideoPlayer
           uri={videoInfo?.uri ?? null}
           isPlaying={editor.isPlaying}
@@ -102,22 +171,37 @@ export default function VideoPanel() {
           onTimeUpdate={handleTimeUpdate}
           onEnd={handleEnd}
           onSeek={handleSeek}
+          volume={volume}
+          isMuted={isMuted}
         />
 
-        {/* Overlay dancer badges (existing behavior) */}
-        <View style={styles.dancerOverlay}>
-          {choreo.choreography.dancers.map((d, i) => (
-            <View
-              key={d.id}
-              style={[
-                styles.dancerBadge,
-                { left: `${8 + (i % 7) * 12}%`, top: 34 + (Math.floor(i / 7) * 34) },
-              ]}
-            >
-              <Text style={styles.dancerText}>{d.id}</Text>
-            </View>
-          ))}
-        </View>
+        {/* T-047D: Dancer detection overlay — positions based on video rect */}
+        {videoRect && choreo.choreography.dancers.length > 0 && (
+          <View style={StyleSheet.absoluteFill}>
+            {choreo.choreography.dancers.map((d) => (
+              <View
+                key={d.id}
+                style={[
+                  styles.dancerBadge,
+                  {
+                    left: videoRect.offsetX + (d.position.x / 100) * videoRect.renderedW - 12,
+                    top: videoRect.offsetY + (d.position.y / 100) * videoRect.renderedH - 12,
+                  },
+                ]}
+              >
+                <Text style={styles.dancerText}>{d.id}</Text>
+              </View>
+            ))}
+            {/* Uncalibrated warning */}
+            {!choreo.calibration?.calibrated && (
+              <View style={styles.calibOverlayWarning}>
+                <Text style={styles.calibOverlayWarningText}>
+                  {t("editor", "not_calibrated")}
+                </Text>
+              </View>
+            )}
+          </View>
+        )}
 
         {/* Video info chip */}
         {videoInfo && (
@@ -126,7 +210,7 @@ export default function VideoPanel() {
             <Text style={styles.videoChipText} numberOfLines={1}>
               {hasVideo
                 ? videoInfo.uri.split("/").pop() ?? "video.mp4"
-                : "Mock video"}
+                : t("editor", "mock_video")}
             </Text>
           </View>
         )}
@@ -140,9 +224,11 @@ export default function VideoPanel() {
         currentTime={editor.currentTime}
         duration={duration}
         playbackSpeed={editor.playbackSpeed}
+        isMuted={isMuted}
         onTogglePlay={handleTogglePlay}
         onSeek={handleSeek}
         onSpeedChange={handleSpeedChange}
+        onToggleMute={handleToggleMute}
       />
     </View>
   );
@@ -150,11 +236,14 @@ export default function VideoPanel() {
 
 const styles = StyleSheet.create({
   container: {
+    maxWidth: 960,
+    alignSelf: "center",
     backgroundColor: "#121516",
   },
   videoArea: {
     position: "relative",
-    height: 200,
+    width: "100%",
+    backgroundColor: "#121516",
   },
   dancerOverlay: {
     ...StyleSheet.absoluteFillObject,
@@ -172,6 +261,20 @@ const styles = StyleSheet.create({
     color: "#ffffff",
     fontSize: 12,
     fontWeight: "700",
+  },
+  calibOverlayWarning: {
+    position: "absolute",
+    bottom: 4,
+    alignSelf: "center",
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 6,
+    backgroundColor: "rgba(0,0,0,0.55)",
+  },
+  calibOverlayWarningText: {
+    color: "#f0c36b",
+    fontSize: 11,
+    fontWeight: "600",
   },
   videoChip: {
     position: "absolute",

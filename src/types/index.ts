@@ -9,7 +9,6 @@ export type {
 
 export type {
   Segment,
-  CorrectionTool,
   EditMode,
   EditorState,
 } from "./editor";
@@ -18,11 +17,17 @@ export type {
   VideoInfo,
   VideoStatus,
   VideoError,
+  VideoRect,
 } from "./video";
 
 export {
   MOCK_VIDEO_INFO,
 } from "./video";
+
+export type {
+  Formation,
+  FormationDancer,
+} from "./formation";
 
 export type {
   RecognitionStatus,

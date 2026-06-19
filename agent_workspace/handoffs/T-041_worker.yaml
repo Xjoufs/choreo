@@ -1,0 +1,28 @@
+task_id: "T-041"
+node: worker
+role: Worker
+status: success
+summary: "Timeline 驱动 StageBoard 动态渲染：在 StudioEditor.tsx 中新增 displayDancers useMemo，基于 choreo.recognitionResult 和 editor.currentTime 计算实时位置传入 StageBoard。"
+input_files_read:
+  - src/screens/StudioEditor.tsx
+  - src/utils/recognitionAdapter.ts
+  - src/types/choreography.ts
+  - src/types/recognition.ts
+  - src/components/StageBoard.tsx
+  - agent_workspace/handoffs/handoff_template.yaml
+  - agent_workspace/handoffs/T-040_worker.yaml
+files_changed:
+  - src/screens/StudioEditor.tsx (三处修改)
+evidence:
+  - "新增导入: import { getDancerPositionAtTime } from \"../utils/recognitionAdapter\""
+  - "新增 displayDancers useMemo: 遍历 choreo.choreography.dancers，对每个 dancer 在 recognitionResult.dancers 中查找对应 DancerRecognition，调用 getDancerPositionAtTime 插值 position；recognitionResult 为 null 时降级为原始 dancers"
+  - "StageBoard dancers prop 由 {choreo.choreography.dancers} 改为 {displayDancers}"
+  - "CorrectionPanel 的 selectedDancer 保持不变（仅使用 dancer 元数据）"
+  - "typecheck (tsc --noEmit) 通过，exit code 0"
+errors: []
+risks:
+  - "displayDancers 依赖 [choreo.choreography.dancers, choreo.recognitionResult, editor.currentTime]；当拖拽 Timeline 时 editor.currentTime 变化会触发重渲染，性能取决于 dancers 数量和 recognitionResult 规模——对于 MVP 场景（≤5 舞者、≤120 帧）无压力"
+  - "getDancerPositionAtTime 对空 frames 返回 { x: 50, y: 50 }，该位置可能落在舞台边缘；当前语义是 'fallback 位置'，必要时可改为 null 由消费方决定"
+next_node: tester
+needs_human: false
+human_question: ""

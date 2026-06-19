@@ -1,6 +1,6 @@
 import { createContext, useReducer, type Dispatch, type ReactNode } from "react";
 
-import type { CorrectionTool, EditMode, Segment } from "../types";
+import type { EditMode, Segment } from "../types";
 
 /* ─── State ───────────────────────────────────────────── */
 
@@ -10,7 +10,6 @@ export interface EditorState {
   beat: number;
   isPlaying: boolean;
   editMode: EditMode;
-  correctionTool: CorrectionTool;
   pathStrength: number;
   visible: boolean;
   solo: boolean;
@@ -25,7 +24,6 @@ const initialEditorState: EditorState = {
   beat: 32,
   isPlaying: false,
   editMode: "Select",
-  correctionTool: "Correct",
   pathStrength: 80,
   visible: true,
   solo: false,
@@ -41,8 +39,8 @@ export type EditorAction =
   | { type: "SET_SELECTED_ID"; payload: number }
   | { type: "SET_BEAT"; payload: number }
   | { type: "TOGGLE_PLAYING" }
+  | { type: "SET_PLAYING"; payload: boolean }
   | { type: "SET_EDIT_MODE"; payload: EditMode }
-  | { type: "SET_TOOL"; payload: CorrectionTool }
   | { type: "SET_STRENGTH"; payload: number }
   | { type: "TOGGLE_VISIBLE" }
   | { type: "TOGGLE_SOLO" }
@@ -64,10 +62,10 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
       return { ...state, beat: action.payload };
     case "TOGGLE_PLAYING":
       return { ...state, isPlaying: !state.isPlaying };
+    case "SET_PLAYING":
+      return { ...state, isPlaying: action.payload };
     case "SET_EDIT_MODE":
       return { ...state, editMode: action.payload, selectedPointIndex: null };
-    case "SET_TOOL":
-      return { ...state, correctionTool: action.payload };
     case "SET_STRENGTH":
       return { ...state, pathStrength: action.payload };
     case "TOGGLE_VISIBLE":

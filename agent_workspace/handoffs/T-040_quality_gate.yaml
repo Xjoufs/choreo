@@ -1,0 +1,24 @@
+task_id: "T-040"
+node: quality_gate
+role: Quality Gate
+status: approved
+summary: "T-040 全部 6 项验收通过。无超出范围修改，无任务编号冲突，无遗留阻塞风险。"
+input_files_read:
+  - agent_workspace/handoffs/T-040_worker.yaml
+  - agent_workspace/handoffs/T-040_tester.yaml
+  - src/utils/recognitionAdapter.ts
+  - src/state/ChoreographyContext.tsx
+  - src/services/projectStorage.ts
+  - src/types/project.ts
+evidence:
+  - "全部 6 项验收逐项检查通过"
+  - "无误删文件"
+  - "无超出范围修改"
+  - "无任务编号注释冲突"
+errors: []
+risks:
+  - "MockRecognitionSource 生成 120 帧，移除 slice 后行为不变。正式 CV pipeline 产出更多帧时 projectStorage 将完整保留"
+  - "getDancerPositionAtTime 依赖 frames 按 timestamp 排序，CV pipeline 接入时需确保有序"
+next_node: committer
+needs_human: false
+human_question: ""

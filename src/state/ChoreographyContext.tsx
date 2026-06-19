@@ -1,8 +1,12 @@
 import { createContext, useReducer, useEffect, type Dispatch, type ReactNode } from "react";
+import { Platform } from "react-native";
 
-import type { Choreography, StagePoint, StageCalibration, VideoInfo, VideoStatus, VideoError } from "../types";
+import type { Choreography, StagePoint, StageCalibration, VideoInfo, VideoRect, VideoStatus, VideoError } from "../types";
+import type { Formation, FormationDancer } from "../types/formation";
 import type { RecognitionStatus, RecognitionResult } from "../types/recognition";
 import { mockRecognitionSource } from "../data/MockRecognitionSource";
+import { CVPipelineSource } from "../cv/CVPipelineSource";
+import { recognitionResultToDancers } from "../utils/recognitionAdapter";
 
 type EditableSnapshot = Pick<
   ChoreographyState,
@@ -26,6 +30,9 @@ export interface ChoreographyState {
   correctedPathsMap: Record<number, string[]>;
   extraPoints: StagePoint[];
 
+  /** object-fit: contain 渲染区域（视频点击坐标映射用） */
+  videoRect: VideoRect | null;
+
   /** 视频元数据 */
   videoInfo: VideoInfo | null;
   /** 视频加载状态 */
@@ -47,6 +54,16 @@ export interface ChoreographyState {
   editHistoryPast: EditableSnapshot[];
   /** Redo history for manual edit operations. */
   editHistoryFuture: EditableSnapshot[];
+
+  /** 数据源切换：mock（默认）或真实 CV pipeline */
+  recognitionSource: "mock" | "cv";
+
+  /** 当前选中的队形 ID（T-051） */
+  selectedFormationId: string | null;
+  /** Undo history for formation edits (snapshots of formations array). */
+  formationEditHistoryPast: Formation[][];
+  /** Redo history for formation edits. */
+  formationEditHistoryFuture: Formation[][];
 }
 
 /** 初始节拍标记（非识别数据，直接硬编码） */
@@ -66,6 +83,7 @@ const initialChoreography: Choreography = {
   dancers: [],
   beatMarkers: INITIAL_BEAT_MARKERS,
   waveform: INITIAL_WAVEFORM,
+  formations: [],
 };
 
 const initialChoreographyState: ChoreographyState = {
@@ -74,6 +92,7 @@ const initialChoreographyState: ChoreographyState = {
   correctionPointsMap: {},
   correctedPathsMap: {},
   extraPoints: [],
+  videoRect: null,
   videoInfo: null,
   videoStatus: "none",
   videoError: undefined,
@@ -83,6 +102,10 @@ const initialChoreographyState: ChoreographyState = {
   calibration: null,
   editHistoryPast: [],
   editHistoryFuture: [],
+  recognitionSource: "mock" as "mock" | "cv",
+  selectedFormationId: null,
+  formationEditHistoryPast: [],
+  formationEditHistoryFuture: [],
 };
 
 /* ─── Actions ──────────────────────────────────────────── */
@@ -98,6 +121,7 @@ export type ChoreographyAction =
   | { type: "DELETE_CORRECTION_POINT"; payload: { dancerId: number; index: number } }
   | { type: "SPLIT_CORRECTION_POINTS"; payload: { dancerId: number; index: number; first: string; second: string } }
   | { type: "SET_CORRECTED_PATHS"; payload: { dancerId: number; paths: string[] } }
+  | { type: "SET_VIDEO_RECT"; payload: VideoRect | null }
   | { type: "SET_VIDEO_INFO"; payload: VideoInfo | null }
   | { type: "SET_VIDEO_STATUS"; payload: VideoStatus }
   | { type: "SET_VIDEO_ERROR"; payload: VideoError | undefined }
@@ -107,9 +131,17 @@ export type ChoreographyAction =
   | { type: "SET_CALIBRATION"; payload: StageCalibration }
   | { type: "CLEAR_CALIBRATION" }
   | { type: "SET_CHOREOGRAPHY_DANCERS"; payload: Choreography["dancers"] }
+  | { type: "SET_RECOGNITION_SOURCE"; payload: "mock" | "cv" }
   | { type: "APPLY_EDIT_PATCH"; payload: EditablePatch }
   | { type: "UNDO_EDIT" }
   | { type: "REDO_EDIT" }
+  | { type: "BULK_ADD_FORMATIONS"; payload: Formation[] }
+  | { type: "ADD_FORMATION"; payload: Formation }
+  | { type: "UPDATE_FORMATION_DANCERS"; payload: { formationId: string; dancers: FormationDancer[] } }
+  | { type: "DELETE_FORMATION"; payload: string }
+  | { type: "SET_SELECTED_FORMATION_ID"; payload: string | null }
+  | { type: "UNDO_FORMATION_EDIT" }
+  | { type: "REDO_FORMATION_EDIT" }
   | {
       type: "RESTORE_PROJECT_DATA";
       payload: {
@@ -119,6 +151,8 @@ export type ChoreographyAction =
         confirmedIds: number[];
         correctionPointsMap: Record<number, StagePoint[]>;
         correctedPathsMap: Record<number, string[]>;
+        formations: Formation[];
+        selectedFormationId: string | null;
       };
     };
 
@@ -143,6 +177,21 @@ function applyEditableSnapshot(
     correctedPathsMap: snapshot.correctedPathsMap,
     extraPoints: snapshot.extraPoints,
     calibration: snapshot.calibration,
+  };
+}
+
+function withFormationEditHistory(
+  state: ChoreographyState,
+  patch: Partial<ChoreographyState>,
+): ChoreographyState {
+  return {
+    ...state,
+    ...patch,
+    formationEditHistoryPast: [
+      ...state.formationEditHistoryPast,
+      state.choreography.formations,
+    ],
+    formationEditHistoryFuture: [],
   };
 }
 
@@ -239,6 +288,8 @@ function choreographyReducer(
         correctedPathsMap: { ...state.correctedPathsMap, [dancerId]: paths },
       });
     }
+    case "SET_VIDEO_RECT":
+      return { ...state, videoRect: action.payload };
     case "SET_VIDEO_INFO":
       return { ...state, videoInfo: action.payload };
     case "SET_VIDEO_STATUS":
@@ -289,6 +340,83 @@ function choreographyReducer(
         editHistoryFuture: state.editHistoryFuture.slice(1),
       };
     }
+    case "BULK_ADD_FORMATIONS":
+      return withFormationEditHistory(state, {
+        choreography: {
+          ...state.choreography,
+          formations: [...state.choreography.formations, ...action.payload],
+        },
+      });
+    case "ADD_FORMATION":
+      return withFormationEditHistory(state, {
+        choreography: {
+          ...state.choreography,
+          formations: [...state.choreography.formations, action.payload],
+        },
+      });
+    case "UPDATE_FORMATION_DANCERS": {
+      const { formationId, dancers } = action.payload;
+      return withFormationEditHistory(state, {
+        choreography: {
+          ...state.choreography,
+          formations: state.choreography.formations.map((f) =>
+            f.formationId === formationId
+              ? { ...f, dancers, isManuallyEdited: true }
+              : f,
+          ),
+        },
+      });
+    }
+    case "DELETE_FORMATION": {
+      const filtered = state.choreography.formations.filter(
+        (f) => f.formationId !== action.payload,
+      );
+      const nextSelected =
+        state.selectedFormationId === action.payload
+          ? filtered.length > 0
+            ? filtered[filtered.length - 1].formationId
+            : null
+          : state.selectedFormationId;
+      return withFormationEditHistory(state, {
+        choreography: { ...state.choreography, formations: filtered },
+        selectedFormationId: nextSelected,
+      });
+    }
+    case "SET_SELECTED_FORMATION_ID":
+      return { ...state, selectedFormationId: action.payload };
+    case "UNDO_FORMATION_EDIT": {
+      if (state.formationEditHistoryPast.length === 0) return state;
+      const previous =
+        state.formationEditHistoryPast[
+          state.formationEditHistoryPast.length - 1
+        ];
+      return {
+        ...state,
+        choreography: { ...state.choreography, formations: previous },
+        formationEditHistoryPast:
+          state.formationEditHistoryPast.slice(0, -1),
+        formationEditHistoryFuture: [
+          state.choreography.formations,
+          ...state.formationEditHistoryFuture,
+        ],
+      };
+    }
+    case "REDO_FORMATION_EDIT": {
+      if (state.formationEditHistoryFuture.length === 0) return state;
+      const next = state.formationEditHistoryFuture[0];
+      return {
+        ...state,
+        choreography: { ...state.choreography, formations: next },
+        formationEditHistoryPast: [
+          ...state.formationEditHistoryPast,
+          state.choreography.formations,
+        ],
+        formationEditHistoryFuture:
+          state.formationEditHistoryFuture.slice(1),
+      };
+    }
+    case "SET_RECOGNITION_SOURCE":
+      return { ...state, recognitionSource: action.payload };
     case "RESTORE_PROJECT_DATA":
       return {
         ...state,
@@ -300,6 +428,13 @@ function choreographyReducer(
         correctedPathsMap: action.payload.correctedPathsMap,
         editHistoryPast: [],
         editHistoryFuture: [],
+        choreography: {
+          ...state.choreography,
+          formations: action.payload.formations,
+        },
+        selectedFormationId: action.payload.selectedFormationId,
+        formationEditHistoryPast: [],
+        formationEditHistoryFuture: [],
       };
     default:
       return state;
@@ -326,42 +461,153 @@ export function ChoreographyProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false;
 
-    dispatch({ type: "SET_RECOGNITION_STATUS", payload: "loading" });
+    if (state.recognitionSource === "mock") {
+      dispatch({ type: "SET_RECOGNITION_STATUS", payload: "loading" });
 
-    mockRecognitionSource
-      .load()
-      .then((result) => {
-        if (cancelled) return;
+      mockRecognitionSource
+        .load()
+        .then((result) => {
+          if (cancelled) return;
 
-        dispatch({ type: "SET_RECOGNITION_STATUS", payload: "success" });
-        dispatch({ type: "SET_RECOGNITION_RESULT", payload: result });
+          dispatch({ type: "SET_RECOGNITION_STATUS", payload: "success" });
+          dispatch({ type: "SET_RECOGNITION_RESULT", payload: result });
 
-        // 将识别结果中的舞者数据写入 choreography.dancers
-        const dancers = result.dancers.map((dr) => ({
-          id: dr.dancerId,
-          label: dr.label,
-          position: dr.frames.length > 0
-            ? dr.frames[0].position
-            : { x: 50, y: 50 },
-          aiPath: dr.aiPath,
-        }));
+          // 将识别结果中的舞者数据写入 choreography.dancers
+          const dancers = recognitionResultToDancers(result);
 
-        dispatch({ type: "SET_CHOREOGRAPHY_DANCERS", payload: dancers });
-      })
-      .catch((err: Error) => {
-        if (cancelled) return;
+          dispatch({ type: "SET_CHOREOGRAPHY_DANCERS", payload: dancers });
+        })
+        .catch((err: Error) => {
+          if (cancelled) return;
 
-        dispatch({ type: "SET_RECOGNITION_STATUS", payload: "failed" });
-        dispatch({
-          type: "SET_RECOGNITION_ERROR",
-          payload: err.message ?? "加载识别结果失败",
+          dispatch({ type: "SET_RECOGNITION_STATUS", payload: "failed" });
+          dispatch({
+            type: "SET_RECOGNITION_ERROR",
+            payload: err.message ?? "加载识别结果失败",
+          });
         });
-      });
+    } else {
+      // CV pipeline: 使用 CVPipelineSource 进行单帧 MediaPipe 检测
+
+      // T-047E: CV pipeline only supported on Web
+      if (Platform.OS !== "web") {
+        if (!cancelled) {
+          dispatch({ type: "SET_RECOGNITION_STATUS", payload: "failed" });
+          dispatch({ type: "SET_RECOGNITION_ERROR", payload: "真实识别当前仅支持 Web 端，请在电脑浏览器中使用。" });
+        }
+        return;
+      }
+
+      dispatch({ type: "SET_RECOGNITION_STATUS", payload: "loading" });
+
+      // T-047B: CV 启动时清空 mock 舞者，防止失败时 fallback 到假数据
+      dispatch({ type: "SET_CHOREOGRAPHY_DANCERS", payload: [] });
+
+      const runCVPipeline = async () => {
+        const videoInfo = state.videoInfo;
+        if (!videoInfo) {
+          if (!cancelled) {
+            dispatch({ type: "SET_RECOGNITION_STATUS", payload: "failed" });
+            dispatch({
+              type: "SET_RECOGNITION_ERROR",
+              payload: "无法启动 CV Pipeline：无视频信息。请先导入视频。",
+            });
+          }
+          return;
+        }
+
+        const source = new CVPipelineSource({
+          videoUri: videoInfo.uri,
+          videoDuration: videoInfo.duration,
+          calibration: state.calibration,
+        });
+
+        try {
+          const result = await source.load();
+          if (cancelled) return;
+
+          // T-047G: 使用质量报告进行门控
+          if (!cancelled && result.quality) {
+            const q = result.quality;
+
+            if (q.status === "no_data") {
+              dispatch({ type: "SET_RECOGNITION_STATUS", payload: "no_data" });
+              dispatch({
+                type: "SET_RECOGNITION_ERROR",
+                payload: "未检测到舞者：" + q.warnings.join("; "),
+              });
+              return;
+            }
+
+            // 仍然将结果写入 state（低质量时用户可看到但 UI 会提示）
+            dispatch({ type: "SET_RECOGNITION_RESULT", payload: result });
+            const dancers = recognitionResultToDancers(result);
+            dispatch({ type: "SET_CHOREOGRAPHY_DANCERS", payload: dancers });
+
+            if (q.status === "low_confidence") {
+              dispatch({
+                type: "SET_RECOGNITION_STATUS",
+                payload: "low_confidence",
+              });
+              dispatch({
+                type: "SET_RECOGNITION_ERROR",
+                payload: "检测置信度偏低：" + q.warnings.join("; "),
+              });
+            } else {
+              dispatch({ type: "SET_RECOGNITION_STATUS", payload: "success" });
+            }
+          } else if (!cancelled) {
+            // Fallback: 无 quality 字段（例如 mock 数据），使用原有逻辑
+            if (!result || result.dancers.length === 0) {
+              dispatch({ type: "SET_RECOGNITION_STATUS", payload: "no_data" });
+              dispatch({
+                type: "SET_RECOGNITION_ERROR",
+                payload: "未检测到舞者",
+              });
+              return;
+            }
+
+            const hasLowConf = result.dancers.every(
+              (d) => d.averageConfidence < 0.3,
+            );
+            if (hasLowConf) {
+              dispatch({
+                type: "SET_RECOGNITION_STATUS",
+                payload: "low_confidence",
+              });
+              dispatch({
+                type: "SET_RECOGNITION_ERROR",
+                payload: "检测置信度过低，请重新识别",
+              });
+              return;
+            }
+
+            dispatch({ type: "SET_RECOGNITION_STATUS", payload: "success" });
+            dispatch({ type: "SET_RECOGNITION_RESULT", payload: result });
+            const dancers = recognitionResultToDancers(result);
+            dispatch({ type: "SET_CHOREOGRAPHY_DANCERS", payload: dancers });
+          }
+        } catch (err) {
+          if (!cancelled) {
+            dispatch({ type: "SET_RECOGNITION_STATUS", payload: "failed" });
+            dispatch({
+              type: "SET_RECOGNITION_ERROR",
+              payload:
+                err instanceof Error
+                  ? err.message
+                  : "CV Pipeline 加载识别结果失败",
+            });
+          }
+        }
+      };
+
+      runCVPipeline();
+    }
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [state.recognitionSource]);
 
   return (
     <ChoreographyContext.Provider value={{ state, dispatch }}>

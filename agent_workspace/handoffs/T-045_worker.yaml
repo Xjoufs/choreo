@@ -1,0 +1,47 @@
+task_id: T-045
+node: worker
+role: Worker
+status: success
+summary: 实现简单跨帧 ID 跟踪 MVP。创建 src/cv/tracking.ts 提供贪心最近邻跨帧 dancerId 匹配；修改 src/cv/CVPipelineSource.ts 从单帧检测升级为多帧采样+跟踪+多帧装配。
+
+input_files_read:
+  - src/cv/CVPipelineSource.ts
+  - src/cv/types.ts
+  - src/cv/demo/DemoTypes.ts
+  - src/cv/demo/types.ts
+  - src/cv/demo/MediaPipeWebDirect.ts
+  - src/cv/frameExtraction.ts
+  - src/types/recognition.ts
+  - src/utils/stageCoords.ts
+  - agent_workspace/PROTOCOL.md
+
+files_changed:
+  - path: src/cv/tracking.ts
+    action: created
+    summary: 新增 trackPersonsAcrossFrames 函数，实现贪心最近邻跨帧 dancerId 匹配
+  - path: src/cv/CVPipelineSource.ts
+    action: modified
+    summary: 单帧检测 → 多帧均匀采样(8帧) + 跟踪 + 多帧 RecognitionResult 装配
+
+evidence:
+  type_check: "tsc --noEmit 退出码 0，无任何编译错误"
+  tracking_algorithm:
+    - body_center: 像素空间髋部中心(优先) → 肩部中心 → 可见关键点平均 → 图像中心
+    - matching: 贪心最近邻，每人对上一帧所有未匹配的 active track 计算欧氏距离
+    - distance_threshold: 默认 150 像素，超出则新 dancerId
+    - missing_frame_handling: 未匹配到的 track 填充全零 PersonPose(visibility=0, score=0)；中途新增的 dancer 补齐前面缺失帧
+    - fallback: 单帧输入退化为纯分配(无匹配逻辑)
+  multi_frame_pipeline:
+    - sample_count: min(8, floor(videoDuration))
+    - sampling: (i+1) * duration / (count+1) 均匀分布
+    - assembly: 每个 TrackedPerson 逐帧做 hipCenter → videoToStagePoint → DancerFrame
+    - quality_mark: 全帧平均置信度决定
+    - ai_path: 仅含 confidence > 0 的有效帧的 SVG path（M → L 连线）
+
+risks:
+  - 贪心最近邻在两人交叉/近距离遮挡时可能发生 ID 错误切换（相比匈牙利算法或 IoU 匹配更简单但也更脆弱）
+  - 采样帧数固定为 8，非常短的视频(<8s)实际采样帧数更少，跟踪精度降低
+  - 像素空间距离阈值 150 为硬编码默认值，视频分辨率差异大时可能需调整
+  - 丢失帧使用上次已知位置做 confidence=0 占位，不进行插值预测
+
+next_node: tester

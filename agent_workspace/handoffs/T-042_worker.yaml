@@ -1,0 +1,24 @@
+task_id: "T-042"
+node: "worker"
+role: "Worker"
+status: "success"
+summary: "修复 StudioEditor handleCalibrationPoint 中 sourceSize 写死为 100×100 的问题，改为从 choreo.videoInfo 读取真实视频尺寸；在 stageCoords.ts 新增 videoToStagePoint 统一入口函数。"
+input_files_read:
+  - "src/screens/StudioEditor.tsx"
+  - "src/utils/stageCoords.ts"
+  - "src/types/video.ts"
+  - "agent_workspace/handoffs/handoff_template.yaml"
+files_changed:
+  - "src/screens/StudioEditor.tsx"
+  - "src/utils/stageCoords.ts"
+evidence:
+  - "src/screens/StudioEditor.tsx L194: sourceSize 从写死 { width: 100, height: 100 } 改为读取 choreo.videoInfo.width/height，无视频时 fallback 1080p 默认尺寸"
+  - "src/utils/stageCoords.ts: 新增 videoToStagePoint(videoX, videoY, videoWidth, videoHeight, calibration) 统一坐标转换入口，封装 calibratedVideoToStage 调用，无效尺寸时返回舞台中心"
+  - "npm.cmd run typecheck 通过（exit 0，无报错）"
+errors: []
+risks:
+  - "choreo.videoInfo.width 和 height 为可选字段（VideoInfo 定义），使用 ?? 1920/1080 降级，确保即使元数据缺失也不崩溃"
+  - "videoToStagePoint 被标记为导出函数但当前无调用者 —— 这是为后续 CV pipeline 预留的接口，当前不会产生 dead-code 警告因为 tsc 通过"
+next_node: "tester"
+needs_human: false
+human_question: ""

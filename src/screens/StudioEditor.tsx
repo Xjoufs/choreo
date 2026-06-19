@@ -1,18 +1,23 @@
 import { Feather } from "@expo/vector-icons";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Platform,
   Pressable,
   SafeAreaView,
   ScrollView,
+  useWindowDimensions,
   StyleSheet,
   Text,
   View,
 } from "react-native";
 
-import type { EditMode, CorrectionTool, StagePoint } from "../types";
+import type { Formation } from "../types/formation";
+
+import type { EditMode, StagePoint } from "../types";
+import { MOCK_VIDEO_INFO } from "../types";
 import BottomToolbar from "../components/BottomToolbar";
 import CorrectionPanel from "../components/CorrectionPanel";
 import Header from "../components/Header";
@@ -20,44 +25,76 @@ import SegmentedControl from "../components/SegmentedControl";
 import StageBoard from "../components/StageBoard";
 import Timeline from "../components/Timeline";
 import VideoPanel from "../components/VideoPanel";
+import FormationEditor from "../components/FormationEditor";
+import FormationTimeline from "../components/FormationTimeline";
+import TransitionPreview from "../components/TransitionPreview";
+import RecognitionDebugPanel from "../components/RecognitionDebugPanel";
+import AIAssistPanel from "../components/AIAssistPanel";
+import { AICandidateProvider } from "../state/AICandidateContext";
 import { AMBER, INK, LINE, MUTED, RED, TEAL } from "../constants/theme";
 
 import { useEditor } from "../state/useEditor";
 import { useChoreography } from "../state/useChoreography";
 import { saveProject, exportProjectJSON } from "../services/projectStorage";
 
+import { useTranslation } from "../i18n/LanguageContext";
+
+import { getDancerPositionAtTime } from "../utils/recognitionAdapter";
+import { beatToTime, timeToBeat } from "../utils/timeMapper";
 import { pointsToSmoothPath, splitPointsAt } from "../utils/pathInterpolation";
-import { MOCK_VIDEO_INFO } from "../types";
+
 
 /* ─── Inner component — reads state from context ─────── */
 
 function StudioEditorInner() {
   const { state: editor, dispatch: editorDispatch } = useEditor();
   const { state: choreo, dispatch: choreoDispatch } = useChoreography();
+  const { t } = useTranslation();
+
+  /* ── T-047B: Edit mode guide key mapping ──────────────── */
+  const EDIT_MODE_T_KEY: Record<EditMode, string> = {
+    Select: "edit_mode_guide_Select",
+    Move: "edit_mode_guide_Move",
+    "Add Point": "edit_mode_guide_Add_Point",
+    "Delete Point": "edit_mode_guide_Delete_Point",
+    Split: "edit_mode_guide_Split",
+  };
+
+  /* ── Duration (fallback to mock when no video loaded) ──── */
+  const duration = choreo.videoInfo?.duration ?? MOCK_VIDEO_INFO.duration;
   const [calibrationMode, setCalibrationMode] = useState(false);
   const [calibrationPoints, setCalibrationPoints] = useState<StagePoint[]>([]);
 
-  // If no video is loaded, auto-set mock video on first mount
-  useEffect(() => {
-    if (choreo.videoStatus === "none") {
-      choreoDispatch({ type: "SET_VIDEO_INFO", payload: MOCK_VIDEO_INFO });
-      choreoDispatch({ type: "SET_VIDEO_STATUS", payload: "loaded" });
-    }
-  }, []); // Only on mount
-
   /* ── Save / Export handlers (T-019) ────────────────────── */
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
+
+  /* ── T-047H: Debug panel visibility ──────────────────────── */
+  const [debugVisible, setDebugVisible] = useState(false);
+
+  /* ── T-062: AI 辅助面板折叠状态 ──────────────────────────── */
+  const [aiVisible, setAIVisible] = useState(false);
+
+  /* ── T-055: 队形过渡动画预览 ────────────────────────────── */
+  const [transitionPair, setTransitionPair] = useState<{ a: Formation; b: Formation } | null>(null);
+  const [showTransition, setShowTransition] = useState(false);
+  const prevSelectedFormationRef = useRef<string | null>(null);
+
+  const { width: windowWidth } = useWindowDimensions();
+  const isWideScreen = Platform.OS === "web" && windowWidth >= 1024;
 
   const handleSave = async () => {
     setSaveStatus("saving");
     try {
       const id = await saveProject(choreo, editor);
       setSaveStatus("saved");
-      Alert.alert("Saved", `Project saved (${id.slice(-8)})`);
+      Alert.alert(
+        t("settings", "save_success"),
+        t("settings", "project_saved", { id: id.slice(-8) }),
+      );
       setTimeout(() => setSaveStatus("idle"), 2000);
     } catch {
       setSaveStatus("error");
-      Alert.alert("Error", "Failed to save project");
+      Alert.alert(t("settings", "save_error"), t("settings", "save_failed"));
     }
   };
 
@@ -66,9 +103,12 @@ function StudioEditorInner() {
       const json = exportProjectJSON(choreo, editor);
       // In a real app, this would use expo-sharing or expo-file-system
       // For MVP, show the JSON in an alert (truncated)
-      Alert.alert("Exported (.dance)", json.slice(0, 500) + "\n\n... (truncated)");
+      Alert.alert(
+        t("settings", "exported"),
+        json.slice(0, 500) + "\n\n... (truncated)",
+      );
     } catch {
-      Alert.alert("Error", "Failed to export");
+      Alert.alert(t("settings", "error"), t("settings", "export_failed"));
     }
   };
 
@@ -100,6 +140,51 @@ function StudioEditorInner() {
   const correctedPaths: string[] = useMemo(() => {
     return choreo.correctedPathsMap[editor.selectedId] ?? [];
   }, [choreo.correctedPathsMap, editor.selectedId]);
+
+  /* ── Timeline-driven dancer positions (T-041) ──────────── */
+  /* ── T-055: 检测相邻队形选择，设置 transition pair ─────── */
+  const formations = choreo.choreography.formations;
+
+  useEffect(() => {
+    const currentId = choreo.selectedFormationId;
+    const prevId = prevSelectedFormationRef.current;
+
+    if (currentId && prevId && currentId !== prevId) {
+      const currentIndex = formations.findIndex((f) => f.formationId === currentId);
+      const prevIndex = formations.findIndex((f) => f.formationId === prevId);
+
+      if (currentIndex >= 0 && prevIndex >= 0 && Math.abs(currentIndex - prevIndex) === 1) {
+        setTransitionPair({
+          a: formations[Math.min(currentIndex, prevIndex)],
+          b: formations[Math.max(currentIndex, prevIndex)],
+        });
+      } else {
+        // 不再保持相邻，清除 pair
+        setTransitionPair(null);
+      }
+    } else if (!currentId) {
+      setTransitionPair(null);
+    }
+
+    prevSelectedFormationRef.current = currentId;
+    // 如果显示中且 pair 变了，关闭预览
+    if (showTransition) {
+      setShowTransition(false);
+    }
+  }, [choreo.selectedFormationId, formations, showTransition]);
+
+  const displayDancers = useMemo(() => {
+    const { recognitionResult } = choreo;
+    if (!recognitionResult) {
+      return choreo.choreography.dancers; // 无识别结果时降级为原始 dancers
+    }
+    return choreo.choreography.dancers.map((dancer) => {
+      const dr = recognitionResult.dancers.find((d) => d.dancerId === dancer.id);
+      if (!dr || dr.frames.length === 0) return dancer;
+      const livePosition = getDancerPositionAtTime(dr, editor.currentTime);
+      return { ...dancer, position: livePosition };
+    });
+  }, [choreo.choreography.dancers, choreo.recognitionResult, editor.currentTime]);
 
   /* ── Edit mode handler (switching modes) ─────────────── */
 
@@ -170,12 +255,31 @@ function StudioEditorInner() {
             { x: 100, y: 100 },
             { x: 0, y: 100 },
           ],
-          sourceSize: { width: 100, height: 100 },
+          sourceSize: choreo.videoInfo
+            ? { width: choreo.videoInfo.width ?? 1920, height: choreo.videoInfo.height ?? 1080 }
+            : { width: 1920, height: 1080 }, // fallback: 无视频时使用 1080p 默认尺寸
         },
       },
     });
     setCalibrationMode(false);
     setCalibrationPoints([]);
+  };
+
+  /* ── T-053: 从当前帧创建队形 ─────────────────────────── */
+
+  const handleCreateFormation = () => {
+    const formations = choreo.choreography.formations;
+    const formationId = `form-${Date.now()}`;
+    const newFormation: import("../types/formation").Formation = {
+      formationId,
+      name: `队形 ${formations.length + 1}`,
+      videoTime: editor.currentTime,
+      dancers: [],
+      isAIGenerated: false,
+      isManuallyEdited: false,
+    };
+    choreoDispatch({ type: "ADD_FORMATION", payload: newFormation });
+    choreoDispatch({ type: "SET_SELECTED_FORMATION_ID", payload: formationId });
   };
 
   /* ── Confirm handler ──────────────────────────────────── */
@@ -227,140 +331,221 @@ function StudioEditorInner() {
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar style="dark" />
-      <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-        <Header
-          canUndo={choreo.editHistoryPast.length > 0}
-          canRedo={choreo.editHistoryFuture.length > 0}
-          onUndo={() => choreoDispatch({ type: "UNDO_EDIT" })}
-          onRedo={() => choreoDispatch({ type: "REDO_EDIT" })}
-        />
 
-        <View style={styles.tabRow}>
-          <SegmentedControl
-            value={editor.segment}
-            onChange={(v) =>
-              editorDispatch({ type: "SET_SEGMENT", payload: v })
-            }
+      {/* ── Header section: title bar + controls ── */}
+      <View style={styles.headerSection}>
+        <View style={styles.headerBar}>
+          <Header
+            canUndo={choreo.editHistoryPast.length > 0}
+            canRedo={choreo.editHistoryFuture.length > 0}
+            onUndo={() => choreoDispatch({ type: "UNDO_EDIT" })}
+            onRedo={() => choreoDispatch({ type: "REDO_EDIT" })}
           />
-          <Pressable
-            style={styles.beatPill}
-            onPress={() =>
-              editorDispatch({
-                type: "SET_BEAT",
-                payload: editor.beat === 32 ? 36 : 32,
-              })
-            }
-          >
+
+          <View style={styles.beatPill}>
             <View style={styles.beatDot} />
-            <Text style={styles.beatText}>Beat {editor.beat}</Text>
+            <Text style={styles.beatText}>{choreo.choreography.bpm} BPM · {choreo.choreography.timeSignature}</Text>
             <Feather name="bookmark" size={20} color={INK} />
-          </Pressable>
-          {/* Calibration toggle (T-018) */}
-          <Pressable
-            style={[styles.beatPill, choreo.calibration?.calibrated && styles.beatPillActive]}
-            onPress={() => {
-              setCalibrationMode((active) => !active);
-              setCalibrationPoints([]);
-            }}
-          >
-            <Feather name="crosshair" size={18} color={calibrationMode || choreo.calibration?.calibrated ? TEAL : MUTED} />
-            <Text style={[styles.beatText, choreo.calibration?.calibrated && { color: TEAL }]}>
-              Calib
-            </Text>
-          </Pressable>
+          </View>
+
           {/* Save & Export buttons (T-019) */}
           <Pressable style={styles.saveBtn} onPress={handleSave}>
             <Feather name="save" size={16} color={saveStatus === "saved" ? TEAL : INK} />
-            <Text style={styles.saveText}>{saveStatus === "saving" ? "..." : saveStatus === "saved" ? "✓" : "Save"}</Text>
+            <Text style={styles.saveText}>
+              {saveStatus === "saving"
+                ? t("editor", "saving")
+                : saveStatus === "saved"
+                  ? t("editor", "saved_check")
+                  : t("editor", "save")}
+            </Text>
           </Pressable>
           <Pressable style={styles.saveBtn} onPress={handleExport}>
             <Feather name="share" size={16} color={INK} />
-            <Text style={styles.saveText}>Export</Text>
+            <Text style={styles.saveText}>{t("editor", "export")}</Text>
+          </Pressable>
+
+          {/* AI toggle — collapsible */}
+          <Pressable
+            style={styles.aiToggleBtn}
+            onPress={() => setAIVisible((v) => !v)}
+          >
+            <Feather name={aiVisible ? "chevron-down" : "cpu"} size={16} color={aiVisible ? TEAL : INK} />
+            <Text style={[styles.aiToggleText, aiVisible && { color: TEAL }]}>
+              {aiVisible ? "收起 AI" : "AI 辅助"}
+            </Text>
+          </Pressable>
+
+          {/* Debug toggle — tiny text button at far right */}
+          <Pressable
+            onPress={() => setDebugVisible((v) => !v)}
+            style={styles.debugToggleSmall}
+          >
+            <Text style={styles.debugToggleSmallText}>
+              {debugVisible ? "关闭调试" : "调试"}
+            </Text>
           </Pressable>
         </View>
 
-        {calibrationMode && (
-          <View style={styles.calibrationBanner}>
-            <Text style={styles.calibrationBannerText}>
-              Calibration {calibrationPoints.length}/4
+        {/* T-055: 预览过渡按钮 — transitionPair 有效时显示（wide screen 放入右侧列，此处仅 mobile fallback） */}
+        {!isWideScreen && transitionPair && (
+          <Pressable
+            style={styles.transitionPreviewBtn}
+            onPress={() => setShowTransition(true)}
+          >
+            <Text style={styles.transitionPreviewBtnText}>预览过渡</Text>
+          </Pressable>
+        )}
+      </View>
+
+      {/* ── Middle section: responsive two-column layout ── */}
+      {isWideScreen ? (
+        <View style={styles.middleRow}>
+          <View style={styles.leftColumn}>
+            {/* 无视频时显示上传占位 */}
+            {!choreo.videoInfo ? (
+              <View style={styles.noVideoPlaceholder}>
+                <Feather name="video-off" size={48} color={MUTED} />
+                <Text style={styles.noVideoText}>请上传视频</Text>
+                <Pressable style={styles.uploadBtn}>
+                  <Feather name="upload" size={16} color="#ffffff" />
+                  <Text style={styles.uploadBtnText}>选择视频文件</Text>
+                </Pressable>
+              </View>
+            ) : (
+              <>
+                <VideoPanel debugVisible={debugVisible} />
+
+                {/* RecognitionBanner — only show loading indicator */}
+                {choreo.recognitionStatus === "loading" && (
+                  <RecognitionBanner status="loading" error={choreo.recognitionError} t={t} />
+                )}
+
+                {/* T-053: 从当前帧创建队形按钮 */}
+                <Pressable
+                  style={[styles.createFormationBtn, !choreo.videoInfo && styles.createFormationBtnDisabled]}
+                  onPress={handleCreateFormation}
+                  disabled={!choreo.videoInfo}
+                >
+                  <Feather name="plus-square" size={16} color={choreo.videoInfo ? "#ffffff" : "#888888"} />
+                  <Text style={[styles.createFormationBtnText, !choreo.videoInfo && styles.createFormationBtnTextDisabled]}>
+                    从当前帧创建队形
+                  </Text>
+                </Pressable>
+
+                {/* T-047H: Debug Panel — rendered below video */}
+                {debugVisible && (
+                  <View style={styles.debugPanelContainer}>
+                    <Text style={styles.debugPanelTitle}>MediaPipe 输入帧诊断</Text>
+                    {choreo.recognitionResult?.debugSnapshots?.length ? (
+                      <>
+                        <Text style={styles.debugCount}>debugFrames: {choreo.recognitionResult.debugSnapshots.length}</Text>
+                        <RecognitionDebugPanel
+                          recognitionResult={choreo.recognitionResult}
+                          videoRect={null}
+                          currentTime={editor.currentTime}
+                          visible={true}
+                        />
+                      </>
+                    ) : (
+                      <Text style={styles.debugEmpty}>debugFrames: 0 — 抽帧诊断数据未写入状态。请重新点击"开始识别"。</Text>
+                    )}
+                  </View>
+                )}
+              </>
+            )}
+          </View>
+
+          <View style={styles.columnDivider} />
+
+          <View style={styles.rightColumn}>
+            <AICandidateProvider>
+            {/* AIAssistPanel — expand when aiVisible */}
+            {aiVisible && <AIAssistPanel />}
+
+            <View style={styles.formationWrapper}>
+              {/* 过渡预览入口 — right column */}
+              {transitionPair && (
+                <Pressable
+                  style={styles.transitionPreviewBtn}
+                  onPress={() => setShowTransition(true)}
+                >
+                  <Text style={styles.transitionPreviewBtnText}>预览过渡</Text>
+                </Pressable>
+              )}
+
+              <FormationEditor />
+
+              {transitionPair && showTransition && (
+                <TransitionPreview
+                  formationA={transitionPair.a}
+                  formationB={transitionPair.b}
+                  visible={showTransition}
+                  onClose={() => setShowTransition(false)}
+                />
+              )}
+            </View>
+            </AICandidateProvider>
+          </View>
+        </View>
+      ) : (
+        <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+          <VideoPanel debugVisible={debugVisible} />
+
+          {/* RecognitionBanner — only show loading indicator */}
+          {choreo.recognitionStatus === "loading" && (
+            <RecognitionBanner status="loading" error={choreo.recognitionError} t={t} />
+          )}
+
+          {/* T-053: 从当前帧创建队形按钮 */}
+          <Pressable
+            style={[styles.createFormationBtn, !choreo.videoInfo && styles.createFormationBtnDisabled]}
+            onPress={handleCreateFormation}
+            disabled={!choreo.videoInfo}
+          >
+            <Feather name="plus-square" size={16} color={choreo.videoInfo ? "#ffffff" : "#888888"} />
+            <Text style={[styles.createFormationBtnText, !choreo.videoInfo && styles.createFormationBtnTextDisabled]}>
+              从当前帧创建队形
             </Text>
+          </Pressable>
+
+          {/* T-047H: Debug Panel — rendered below video */}
+          {debugVisible && (
+            <View style={styles.debugPanelContainer}>
+              <Text style={styles.debugPanelTitle}>MediaPipe 输入帧诊断</Text>
+              {choreo.recognitionResult?.debugSnapshots?.length ? (
+                <>
+                  <Text style={styles.debugCount}>debugFrames: {choreo.recognitionResult.debugSnapshots.length}</Text>
+                  <RecognitionDebugPanel
+                    recognitionResult={choreo.recognitionResult}
+                    videoRect={null}
+                    currentTime={editor.currentTime}
+                    visible={true}
+                  />
+                </>
+              ) : (
+                <Text style={styles.debugEmpty}>debugFrames: 0 — 抽帧诊断数据未写入状态。请重新点击"开始识别"。</Text>
+              )}
+            </View>
+          )}
+
+          <View style={styles.formationWrapper}>
+            <AICandidateProvider>
+            <FormationEditor />
+            </AICandidateProvider>
+            {transitionPair && showTransition && (
+              <TransitionPreview
+                formationA={transitionPair.a}
+                formationB={transitionPair.b}
+                visible={showTransition}
+                onClose={() => setShowTransition(false)}
+              />
+            )}
           </View>
-        )}
+        </ScrollView>
+      )}
 
-        {/* Recognition status banner — renders based on recognitionStatus */}
-        <RecognitionBanner status={choreo.recognitionStatus} error={choreo.recognitionError} />
-
-        {/* VideoPanel now self-contained — reads its own state from Context */}
-        <VideoPanel />
-
-        {selectedDancer ? (
-          <>
-            <StageBoard
-              dancers={choreo.choreography.dancers}
-              segment={editor.segment}
-              selectedId={editor.selectedId}
-              correctionPoints={activePoints}
-              correctedPath={correctedPath}
-              correctedPaths={correctedPaths}
-              editMode={editor.editMode}
-              selectedPointIndex={editor.selectedPointIndex}
-              calibration={choreo.calibration}
-              visible={editor.visible}
-              solo={editor.solo}
-              pathStrength={editor.pathStrength}
-              calibrationMode={calibrationMode}
-              calibrationPoints={calibrationPoints}
-              onCalibrationPoint={handleCalibrationPoint}
-              onSelect={(id) =>
-                editorDispatch({ type: "SET_SELECTED_ID", payload: id })
-              }
-              onStrengthChange={(s) =>
-                editorDispatch({ type: "SET_STRENGTH", payload: s })
-              }
-              onPointSelect={handlePointSelect}
-              onPointMove={handlePointMove}
-              onStageTap={handleStageTap}
-              onPointDelete={handlePointDelete}
-              onPointSplit={handlePointSplit}
-            />
-
-            <Timeline
-              beatMarkers={choreo.choreography.beatMarkers}
-              waveform={choreo.choreography.waveform}
-              beat={editor.beat}
-              onBeatChange={(v) =>
-                editorDispatch({ type: "SET_BEAT", payload: v })
-              }
-            />
-
-            <CorrectionPanel
-              dancer={selectedDancer}
-              isConfirmed={choreo.confirmedIds.includes(editor.selectedId)}
-              visible={editor.visible}
-              solo={editor.solo}
-              correctionTool={editor.correctionTool}
-              pathStrength={editor.pathStrength}
-              editMode={editor.editMode}
-              onVisibleChange={() => editorDispatch({ type: "TOGGLE_VISIBLE" })}
-              onSoloChange={() => editorDispatch({ type: "TOGGLE_SOLO" })}
-              onToolChange={(t: CorrectionTool) =>
-                editorDispatch({ type: "SET_TOOL", payload: t })
-              }
-              onStrengthChange={(s: number) =>
-                editorDispatch({ type: "SET_STRENGTH", payload: s })
-              }
-              onConfirm={handleConfirm}
-            />
-
-            <BottomToolbar value={editor.editMode} onChange={handleMode} />
-          </>
-        ) : (
-          <View style={styles.emptyState}>
-            <ActivityIndicator size="small" color={TEAL} />
-            <Text style={styles.emptyStateText}>Loading dancers...</Text>
-          </View>
-        )}
-      </ScrollView>
+      {/* ── Bottom section: timeline ── */}
+      <FormationTimeline />
     </SafeAreaView>
   );
 }
@@ -368,13 +553,26 @@ function StudioEditorInner() {
 /* ─── RecognitionBanner — renders recognition lifecycle states ── */
 
 interface RecognitionBannerProps {
-  status: "idle" | "loading" | "success" | "failed" | "no_data";
+  status: "idle" | "loading" | "success" | "failed" | "no_data" | "low_confidence";
   error: string | undefined;
+  t: (ns: "editor", key: string, vars?: Record<string, string | number>) => string;
 }
 
-function RecognitionBanner({ status, error }: RecognitionBannerProps) {
+function RecognitionBanner({ status, error, t }: RecognitionBannerProps) {
+  // T-047B: Consume choreo context for source label
+  const { state: choreo } = useChoreography();
+
   if (status === "success") {
-    return null;
+    return (
+      <View style={[styles.banner, styles.bannerSuccess]}>
+        <Feather name="check-circle" size={18} color={TEAL} />
+        <Text style={styles.bannerSuccessText}>
+          {choreo.recognitionSource === "mock"
+            ? t("editor", "demo_data")
+            : t("editor", "cv_detection")}
+        </Text>
+      </View>
+    );
   }
 
   switch (status) {
@@ -382,7 +580,7 @@ function RecognitionBanner({ status, error }: RecognitionBannerProps) {
       return (
         <View style={[styles.banner, styles.bannerLoading]}>
           <ActivityIndicator size="small" color={TEAL} />
-          <Text style={styles.bannerText}>Analyzing video...</Text>
+          <Text style={styles.bannerText}>{t("editor", "analyzing_video")}</Text>
         </View>
       );
     case "failed":
@@ -390,7 +588,16 @@ function RecognitionBanner({ status, error }: RecognitionBannerProps) {
         <View style={[styles.banner, styles.bannerError]}>
           <Feather name="alert-circle" size={18} color={RED} />
           <Text style={styles.bannerErrorText}>
-            {error ?? "Recognition failed"}
+            {error ?? t("editor", "recognition_failed")}
+          </Text>
+        </View>
+      );
+    case "low_confidence":
+      return (
+        <View style={[styles.banner, styles.bannerWarning]}>
+          <Feather name="alert-triangle" size={18} color={AMBER} />
+          <Text style={styles.bannerWarnText}>
+            {error ?? t("editor", "low_confidence")}
           </Text>
         </View>
       );
@@ -398,14 +605,14 @@ function RecognitionBanner({ status, error }: RecognitionBannerProps) {
       return (
         <View style={[styles.banner, styles.bannerWarning]}>
           <Feather name="user-x" size={18} color={AMBER} />
-          <Text style={styles.bannerWarnText}>No dancers detected</Text>
+          <Text style={styles.bannerWarnText}>{t("editor", "no_dancers")}</Text>
         </View>
       );
     case "idle":
     default:
       return (
         <View style={[styles.banner, styles.bannerIdle]}>
-          <Text style={styles.bannerIdleText}>Waiting for recognition...</Text>
+          <Text style={styles.bannerIdleText}>{t("editor", "waiting_recognition")}</Text>
         </View>
       );
   }
@@ -481,9 +688,15 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: "600",
   },
-  calibrationBanner: {
+  calibrationRow: {
+    flexDirection: "row",
+    alignItems: "center",
     marginHorizontal: 18,
     marginTop: 10,
+    gap: 8,
+  },
+  calibrationBanner: {
+    flex: 1,
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 8,
@@ -496,6 +709,71 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: "700",
   },
+  calibButton: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 8,
+    backgroundColor: TEAL,
+  },
+  calibButtonText: {
+    color: "#ffffff",
+    fontSize: 13,
+    fontWeight: "700",
+  },
+
+  /* ── T-053: 从当前帧创建队形按钮 ──────────────────────── */
+  createFormationBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 8,
+    backgroundColor: TEAL,
+  },
+  createFormationBtnDisabled: {
+    backgroundColor: "#d4d4d8",
+  },
+  createFormationBtnText: {
+    color: "#ffffff",
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  createFormationBtnTextDisabled: {
+    color: "#888888",
+  },
+  calibSteps: {
+    marginHorizontal: 18,
+    marginTop: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 8,
+    backgroundColor: "#e8f5f4",
+    color: TEAL,
+    fontSize: 13,
+    fontWeight: "600",
+    textAlign: "center",
+  },
+
+  /* ── T-047B: Edit mode guide ──────────────────────────── */
+  editGuide: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginHorizontal: 18,
+    marginTop: 10,
+    marginBottom: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 8,
+    backgroundColor: "#e8f5f4",
+  },
+  editGuideText: {
+    color: TEAL,
+    fontSize: 13,
+    fontWeight: "600",
+    flex: 1,
+  },
   emptyState: {
     alignItems: "center",
     justifyContent: "center",
@@ -507,6 +785,40 @@ const styles = StyleSheet.create({
     color: MUTED,
     fontSize: 14,
     fontWeight: "600",
+  },
+
+  /* ── CV mode trigger button ──────────────────────────────── */
+  cvButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    marginHorizontal: 18,
+    marginTop: 12,
+    paddingVertical: 14,
+    borderRadius: 10,
+    backgroundColor: "#6366f1",
+  },
+  cvButtonText: {
+    fontSize: 16,
+    fontWeight: "700",
+    color: "#ffffff",
+  },
+  cvButtonDisabled: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    marginHorizontal: 18,
+    marginTop: 12,
+    paddingVertical: 14,
+    borderRadius: 10,
+    backgroundColor: "#d4d4d8",
+  },
+  cvButtonDisabledText: {
+    fontSize: 16,
+    fontWeight: "700",
+    color: "#888888",
   },
 
   /* ── Recognition banner ───────────────────────────────── */
@@ -551,5 +863,195 @@ const styles = StyleSheet.create({
   bannerIdleText: {
     fontSize: 14,
     color: MUTED,
+  },
+  bannerSuccess: {
+    backgroundColor: "#e8f5f4",
+  },
+  bannerSuccessText: {
+    fontSize: 14,
+    color: TEAL,
+    fontWeight: "600",
+  },
+
+  /* ── T-047H: Debug panel container (below video) ──────── */
+  debugPanelContainer: {
+    marginHorizontal: 18,
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 10,
+    backgroundColor: "#0d1117",
+    borderWidth: 1,
+    borderColor: "#30363d",
+  },
+  debugPanelTitle: {
+    color: "#8ab4f8",
+    fontSize: 14,
+    fontWeight: "700",
+    marginBottom: 6,
+  },
+  debugCount: {
+    color: "#58a6ff",
+    fontSize: 12,
+    fontWeight: "600",
+    marginBottom: 8,
+    fontFamily: "monospace",
+  },
+  debugEmpty: {
+    color: "#8b949e",
+    fontSize: 13,
+    fontWeight: "500",
+    fontStyle: "italic",
+  },
+
+  /* ── T-047H: Debug toggle row ──────────────────────────── */
+  debugToggleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 18,
+    marginTop: 8,
+  },
+  debugToggleBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: LINE,
+    backgroundColor: "#ffffff",
+  },
+  debugToggleText: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: INK,
+  },
+  debugToggleBtnActive: {
+    backgroundColor: TEAL,
+    borderColor: TEAL,
+  },
+  debugToggleActive: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#ffffff",
+  },
+
+  /* ── T-050/T-062: Header bar / 三栏编辑器布局 ─────────── */
+  headerSection: {
+    backgroundColor: "#ffffff",
+    borderBottomWidth: 1,
+    borderBottomColor: LINE,
+  },
+  headerBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 18,
+    height: 64,
+  },
+  middleRow: {
+    flex: 1,
+    flexDirection: "row",
+    overflow: "hidden",
+  },
+  leftColumn: {
+    flex: 2,
+    minWidth: 0,
+    padding: 12,
+  },
+  columnDivider: {
+    width: 1,
+    backgroundColor: LINE,
+  },
+  rightColumn: {
+    flex: 3,
+    minWidth: 0,
+    padding: 12,
+  },
+
+  /* ── T-062: AI toggle button ──────────────────────────── */
+  aiToggleBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderWidth: 1,
+    borderColor: LINE,
+    borderRadius: 6,
+    backgroundColor: "#ffffff",
+  },
+  aiToggleText: {
+    color: INK,
+    fontSize: 13,
+    fontWeight: "600",
+  },
+
+  /* ── T-062: Debug toggle tiny text button ────────────── */
+  debugToggleSmall: {
+    marginLeft: "auto",
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  debugToggleSmallText: {
+    color: MUTED,
+    fontSize: 12,
+    fontWeight: "500",
+    textDecorationLine: "underline",
+  },
+
+  /* ── T-062: No-video placeholder ─────────────────────── */
+  noVideoPlaceholder: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 12,
+    minHeight: 260,
+    backgroundColor: "#f2f3f4",
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: LINE,
+    borderStyle: "dashed",
+  },
+  noVideoText: {
+    color: MUTED,
+    fontSize: 16,
+    fontWeight: "600",
+  },
+  uploadBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderRadius: 8,
+    backgroundColor: TEAL,
+  },
+  uploadBtnText: {
+    color: "#ffffff",
+    fontSize: 14,
+    fontWeight: "700",
+  },
+
+  /* ── T-055: 过渡预览按钮 ────────────────────────────── */
+  transitionPreviewBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 8,
+    backgroundColor: "#6366f1",
+  },
+  transitionPreviewBtnText: {
+    color: "#ffffff",
+    fontSize: 13,
+    fontWeight: "700",
+  },
+
+  /* ── T-055: Formation 编辑器包装器（用于过渡预览 overlay） */
+  formationWrapper: {
+    flex: 1,
+    position: "relative",
   },
 });

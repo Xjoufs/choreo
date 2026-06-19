@@ -1,0 +1,15 @@
+task_id: "T-047A"
+node: tester
+role: Tester
+status: success
+summary: "T-047A 全部 6 项验证通过。createElement 包装 + lazy initializer 修复正确，mock 路径未改动，禁止文件未触及，tsc exit 0。"
+evidence:
+  - "createElement 导入: VideoPlayer.tsx L8"
+  - "createElement(expoAv.Video, props) 包装: L25"
+  - "setVideoComp(() => _VideoComponent): L99"
+  - "mock:// 分支保留: L60"
+  - "tsc --noEmit exit 0"
+  - "CV pipeline / StageBoard / Timeline 无 T-047A 引用"
+next_node: quality_gate
+needs_human: false
+human_question: ""

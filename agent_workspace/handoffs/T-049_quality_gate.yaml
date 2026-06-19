@@ -1,0 +1,27 @@
+task_id: "T-049"
+node: "quality_gate"
+role: "Quality Gate"
+status: "approved"
+summary: "全部 6 项验收标准通过。旧 Dancer aiPath/correctedPath/correctionPoints 完整保留。formationAdapter 接口边界清晰。typecheck 0 error。无文件误删，无 task 冲突。批准进入 Committer 节点。"
+input_files_read:
+  - "agent_workspace/tasks/T-049.md"
+  - "agent_workspace/handoffs/T-049_worker.yaml"
+  - "src/types/formation.ts"
+  - "src/types/choreography.ts"
+  - "src/types/project.ts"
+  - "src/types/index.ts"
+  - "src/utils/formationAdapter.ts"
+  - "src/services/projectStorage.ts"
+  - "src/state/ChoreographyContext.tsx"
+files_changed: []
+evidence:
+  - "AC1-6 全部 PASS"
+  - "旧 Dancer 字段完整体检通过"
+  - "Tester typecheck exitCode=0"
+errors: []
+risks:
+  - "formationAdapter 无单元测试（T-057/T-058 覆盖）"
+  - "formations 必选字段，历史文件导入需 T-054 兼容"
+next_node: "committer"
+needs_human: false
+human_question: ""

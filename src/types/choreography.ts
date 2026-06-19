@@ -43,6 +43,7 @@ export interface BeatTimeline {
 export type WaveformData = number[];
 
 import type { VideoInfo, VideoStatus, VideoError } from "./video";
+import type { Formation } from "./formation";
 
 /** Top-level choreography descriptor that matches the current mock data structure. */
 export interface Choreography {
@@ -59,4 +60,7 @@ export interface Choreography {
   videoStatus?: VideoStatus;
   /** 错误详情（可选） */
   videoError?: VideoError;
+
+  /** 队形序列（新模型核心） */
+  formations: Formation[];
 }

@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<!--
+  T-027 — MediaPipe Pose 检测 WebView 内嵌运行器
+  运行在 Expo Go 的 WebView 中，通过 postMessage 与 RN 通信。
+-->
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #1a1a2e;
+      color: #e0e0e0;
+      padding: 12px;
+    }
+    #status { 
+      padding: 8px 12px;
+      border-radius: 6px;
+      margin-bottom: 10px;
+      font-size: 13px;
+      background: #16213e;
+    }
+    #log {
+      background: #0f0f23;
+      border-radius: 6px;
+      padding: 8px;
+      font-family: "SF Mono", "Fira Code", monospace;
+      font-size: 11px;
+      max-height: 250px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-all;
+      line-height: 1.5;
+    }
+    #canvas-container {
+      display: none; /* hidden by default, shown when detection runs */
+      margin-top: 8px;
+      border-radius: 8px;
+      overflow: hidden;
+      background: #000;
+    }
+    #output-canvas {
+      width: 100%;
+      display: block;
+    }
+    .badge {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 11px;
+      margin-left: 4px;
+    }
+    .badge-ok { background: #00b894; color: #fff; }
+    .badge-warn { background: #fdcb6e; color: #333; }
+    .badge-err { background: #e17055; color: #fff; }
+    .stats-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin: 8px 0;
+    }
+    .stat-card {
+      background: #16213e;
+      border-radius: 6px;
+      padding: 8px 10px;
+      text-align: center;
+    }
+    .stat-value {
+      font-size: 18px;
+      font-weight: bold;
+      color: #00cec9;
+    }
+    .stat-label {
+      font-size: 10px;
+      color: #636e72;
+      margin-top: 2px;
+    }
+  </style>
+</head>
+<body>
+  <div id="status">⏳ Loading MediaPipe...</div>
+  <div class="stats-grid">
+    <div class="stat-card">
+      <div class="stat-value" id="inference-time">--</div>
+      <div class="stat-label">推理时间 (ms)</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-value" id="persons-detected">--</div>
+      <div class="stat-label">检测人数</div>
+    </div>
+  </div>
+  <div id="log">[system] initializing...\n</div>
+  <div id="canvas-container">
+    <canvas id="output-canvas"></canvas>
+  </div>
+
+  <script type="module">
+    // ================== Configuration ==================
+    const MODEL_ASSET_PATH = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
+    const WASM_CDN = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision/wasm";
+    const TEST_IMAGE_URL = "https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?w=800&h=600&fit=crop"; // dancers
+
+    // DOM refs
+    const statusEl = document.getElementById("status");
+    const logEl = document.getElementById("log");
+    const infTimeEl = document.getElementById("inference-time");
+    const personsEl = document.getElementById("persons-detected");
+    const canvasContainer = document.getElementById("canvas-container");
+    const canvas = document.getElementById("output-canvas");
+    const ctx = canvas.getContext("2d");
+
+    let poseLandmarker = null;
+    let isReady = false;
+
+    // ================== Utilities ==================
+    function log(msg) {
+      logEl.textContent += msg + "\n";
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    function setStatus(text, type) {
+      statusEl.textContent = text;
+      statusEl.className = type ? `badge badge-${type}` : "";
+    }
+
+    function sendToRN(message) {
+      try {
+        if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
+          window.ReactNativeWebView.postMessage(JSON.stringify(message));
+        }
+      } catch (e) {
+        // silently fail — may not be in WebView
+      }
+    }
+
+    // ================== MediaPipe Initialization ==================
+    async function initMediaPipe() {
+      log("[init] Loading @mediapipe/tasks-vision...");
+      setStatus("⏳ Loading MediaPipe WASM...", "warn");
+      sendToRN({ type: "status", status: "loading-model", message: "Loading WASM runtime" });
+
+      try {
+        const { FilesetResolver, PoseLandmarker } = await import(
+          "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/vision_bundle.mjs"
+        );
+
+        log("[init] Creating WASM fileset...");
+        const vision = await FilesetResolver.forVisionTasks(WASM_CDN);
+        
+        log("[init] Creating PoseLandmarker...");
+        poseLandmarker = await PoseLandmarker.createFromOptions(vision, {
+          baseOptions: {
+            modelAssetPath: MODEL_ASSET_PATH,
+            delegate: "GPU",
+          },
+          runningMode: "image",
+          numPoses: 5, // 支持多人检测
+          minPoseDetectionConfidence: 0.5,
+          minPosePresenceConfidence: 0.5,
+          minTrackingConfidence: 0.5,
+        });
+
+        isReady = true;
+        log("[init] ✅ Model loaded successfully");
+        setStatus("✅ Model Ready", "ok");
+        sendToRN({ type: "status", status: "model-ready", message: "Model loaded" });
+        sendToRN({ type: "performance", data: { wasmLoaded: true, simdSupported: FilesetResolver.isSimdSupported() } });
+        
+        // 加载测试图片
+        await loadAndDetectImage();
+      } catch (err) {
+        log("[init] ❌ Error: " + err.message);
+        setStatus("❌ Error: " + err.message, "err");
+        sendToRN({ type: "error", message: err.message, stack: err.stack });
+      }
+    }
+
+    // ================== Image Loading & Detection ==================
+    async function loadAndDetectImage() {
+      if (!isReady || !poseLandmarker) return;
+
+      log("[detect] Loading test image...");
+      setStatus("🔍 Loading test image...");
+      sendToRN({ type: "status", status: "detecting", message: "Loading test image" });
+
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      
+      await new Promise((resolve, reject) => {
+        img.onload = resolve;
+        img.onerror = reject;
+        img.src = TEST_IMAGE_URL;
+      });
+
+      log(`[detect] Image loaded: ${img.width}x${img.height}`);
+
+      // 渲染到 canvas 用于检测和显示
+      canvas.width = img.width;
+      canvas.height = img.height;
+      canvasContainer.style.display = "block";
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+      // ---------- 单帧推理性能测试 ----------
+      const WARMUP_RUNS = 2;
+      const BENCHMARK_RUNS = 5;
+
+      // Warmup
+      log("[bench] Warmup...");
+      for (let i = 0; i < WARMUP_RUNS; i++) {
+        poseLandmarker.detect(img);
+      }
+
+      // Benchmark
+      let totalTime = 0;
+      let lastResult = null;
+      log("[bench] Running " + BENCHMARK_RUNS + " iterations...");
+      
+      for (let i = 0; i < BENCHMARK_RUNS; i++) {
+        const start = performance.now();
+        lastResult = poseLandmarker.detect(img);
+        const elapsed = performance.now() - start;
+        totalTime += elapsed;
+        
+        const personCount = lastResult.landmarks ? lastResult.landmarks.length : 0;
+        log(`[bench]  Run ${i + 1}: ${elapsed.toFixed(1)}ms, persons: ${personCount}`);
+        sendToRN({ 
+          type: "benchmark", 
+          data: { 
+            run: i + 1, 
+            inferenceTimeMs: Math.round(elapsed * 10) / 10,
+            personsDetected: personCount 
+          } 
+        });
+      }
+
+      const avgTime = totalTime / BENCHMARK_RUNS;
+      log(`[bench]  ⏱ Average: ${avgTime.toFixed(1)}ms`);
+      infTimeEl.textContent = avgTime.toFixed(1) + "ms";
+
+      // ---------- 显示结果 ----------
+      if (lastResult && lastResult.landmarks) {
+        const personCount = lastResult.landmarks.length;
+        personsEl.textContent = personCount;
+        log(`[result] ✅ Detected ${personCount} person(s)`);
+        
+        // 绘制关键点和骨骼
+        drawPoseOverlay(lastResult.landmarks, lastResult.worldLandmarks, img.width, img.height);
+        
+        // 发送详细结果
+        sendToRN({
+          type: "result",
+          data: {
+            persons: lastResult.landmarks.map((landmarks) => ({
+              keypoints: landmarks.map((lm) => ({
+                x: lm.x,
+                y: lm.y,
+                z: lm.z,
+                visibility: lm.visibility,
+              })),
+              score: landmarks.reduce((s, lm) => s + lm.visibility, 0) / landmarks.length,
+            })),
+            inferenceTimeMs: Math.round(avgTime * 10) / 10,
+            imageWidth: img.width,
+            imageHeight: img.height,
+          },
+        });
+        
+        setStatus(`✅ Done — ${personCount} person(s)`, "ok");
+        sendToRN({ type: "status", status: "done", message: `Detected ${personCount} persons` });
+      } else {
+        log("[result] ⚠️ No landmarks detected");
+        personsEl.textContent = "0";
+        setStatus("⚠️ No persons detected", "warn");
+      }
+    }
+
+    // ================== 绘制 ==================
+    // MediaPipe Pose 33个关键点连接关系
+    const POSE_CONNECTIONS = [
+      [0, 1], [1, 2], [2, 3], [3, 7], [0, 4], [4, 5], [5, 6], [6, 8],
+      [9, 10], [11, 12], [11, 23], [12, 24], [23, 24],
+      [11, 13], [13, 15], [15, 17], [15, 19], [15, 21], [17, 19],
+      [12, 14], [14, 16], [16, 18], [16, 20], [16, 22], [18, 20],
+      [23, 25], [25, 27], [27, 29], [27, 31], [29, 31],
+      [24, 26], [26, 28], [28, 30], [28, 32], [30, 32],
+      [23, 24], [11, 24], [12, 23],
+    ];
+
+    const COLORS = [
+      "#FF6B6B", "#4ECDC4", "#45B7D1", "#96CEB4", "#FFEAA7",
+      "#DDA0DD", "#98D8C8", "#F7DC6F", "#BB8FCE", "#85C1E9",
+    ];
+
+    function drawPoseOverlay(landmarksList, worldLandmarksList, imgWidth, imgHeight) {
+      landmarksList.forEach((landmarks, personIdx) => {
+        const color = COLORS[personIdx % COLORS.length];
+        
+        // 画骨骼线
+        POSE_CONNECTIONS.forEach(([i, j]) => {
+          const pt1 = landmarks[i];
+          const pt2 = landmarks[j];
+          if (!pt1 || !pt2) return;
+          if (pt1.visibility < 0.3 || pt2.visibility < 0.3) return;
+          
+          ctx.beginPath();
+          ctx.moveTo(pt1.x * imgWidth, pt1.y * imgHeight);
+          ctx.lineTo(pt2.x * imgWidth, pt2.y * imgHeight);
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 3;
+          ctx.stroke();
+        });
+
+        // 画关键点
+        landmarks.forEach((lm) => {
+          if (lm.visibility < 0.3) return;
+          ctx.beginPath();
+          ctx.arc(lm.x * imgWidth, lm.y * imgHeight, 4, 0, 2 * Math.PI);
+          ctx.fillStyle = color;
+          ctx.fill();
+          ctx.strokeStyle = "#fff";
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        });
+      });
+    }
+
+    // ================== Start ==================
+    initMediaPipe().catch((err) => {
+      log("[fatal] " + err.message);
+      setStatus("❌ Fatal: " + err.message, "err");
+      sendToRN({ type: "error", message: err.message, stack: err.stack });
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,39 @@
+role: Worker
+node: worker
+task_id: T-052
+status: success
+
+summary: >
+  替换 FormationTimeline 占位组件为可交互队形卡片时间轴。
+  新建 FormationCard 单张卡片组件，重写 FormationTimeline 实现水平滚动卡片列表。
+
+files_changed:
+  - src/components/FormationCard.tsx (新建)
+    - 单张队形卡片组件
+    - 显示：队形编号 F1/F2…、视频时间点、迷你 SVG 舞台缩略图（舞者点位渲染）、AI/手动状态标签
+    - 操作：复制按钮 → dispatch ADD_FORMATION、删除按钮 → dispatch DELETE_FORMATION
+    - 支持 isSelected / isMultiSelected 两种高亮样式
+  - src/components/FormationTimeline.tsx (重写，替换占位)
+    - 底部固定高度水平 ScrollView，渲染 FormationCard 列表
+    - 数据源：ChoreographyContext.state.choreography.formations + selectedFormationId
+    - 点击卡片 → dispatch SET_SELECTED_FORMATION_ID（支持 toggle）
+    - 长按进入多选模式 → multiSelectIds Set<string> 管理
+    - 多选模式下 2+ 选中时显示"合并"按钮（入口 UI 仅渲染，无逻辑）
+    - 取消多选按钮退出模式
+    - 空状态提示
+    - 底部使用提示文字
+
+evidence:
+  - "npx tsc --noEmit 通过，零类型错误"
+  - FormationCard 使用 react-native-svg Rect/Circle 在卡片内渲染迷你舞台缩略图
+  - FormationTimeline 消费 useChoreography() 读取 formations 和 selectedFormationId
+  - 所有交互操作均 dispatch 正确的 action type（SET_SELECTED_FORMATION_ID、DELETE_FORMATION、ADD_FORMATION）
+  - 复制队形时生成新 formationId 并设置 isManuallyEdited=true
+  - 多选模式使用本地 useState 管理，不影响 context state
+  - 旧 Timeline 组件（src/components/Timeline.tsx）未修改，仍需后续步进一步降级
+
+risks:
+  - FormationCard 内部 SVG 缩略图宽高固定（84×56），可能在极端小屏幕被压缩，但卡片本身 100px 宽在手机端仍可用
+  - 多选模式下的"合并"按钮目前无操作（未来版本实现），需注意用户预期管理
+
+next_node: tester

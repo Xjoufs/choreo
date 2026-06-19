@@ -1,0 +1,25 @@
+/**
+ * T-049 — Formation 队形数据模型
+ *
+ * 将旧模型（以舞者轨迹为核心）重构为新模型（以离散队形快照为核心）。
+ * 每个 Formation 是一个时间点上的舞者站位快照。
+ */
+
+/** 一个队形：时间点上的舞者站位快照 */
+export interface Formation {
+  formationId: string;
+  name: string;              // 如 "开场队形"、"副歌 V 字"
+  videoTime: number;         // 视频时间点（秒）
+  dancers: FormationDancer[];
+  isAIGenerated: boolean;    // AI 是否生成
+  isManuallyEdited: boolean; // 是否被手动修正过
+  thumbnail?: string;        // 队形缩略图 dataURL（可选）
+}
+
+/** 队形中的单个舞者 */
+export interface FormationDancer {
+  id: number;
+  name: string;              // 舞者名称/编号
+  x: number;                 // 舞台坐标 0–100
+  y: number;
+}

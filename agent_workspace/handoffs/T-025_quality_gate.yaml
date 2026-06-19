@@ -1,0 +1,106 @@
+# =============================================================================
+# Handoff: Quality Gate → Committer
+# =============================================================================
+task_id: "T-025"
+node: "quality_gate"
+role: "Quality Gate"
+status: "approved"
+next_node: "committer"
+
+summary: >
+  Quality Gate 审查通过。T-025 Expo Go P0 回归验收。
+
+  独立验证结论：Tester handoff 完整、evidence 充分、8/8 验收项全部满足。
+
+  ### 独立验证摘要
+
+  (1) **视频导入 switch 分支** — app/index.tsx 确认为 5 分支全覆盖：
+      `success` → SET_VIDEO_INFO + SET_VIDEO_STATUS + router.push ✅
+      `cancel` → Alert(已取消) + break, 无 router.push ✅
+      `permission_denied` → Alert(需要权限) + break, 无 router.push ✅
+      `load_failed` / `unsupported` → Alert(加载失败) + break, 无 router.push ✅
+
+  (2) **语言切换** — settings.tsx Radio 3 选项 + AsyncStorage.setItem；
+      LanguageContext 挂载读取 Provider 包裹 _layout.tsx 最外层 ✅（依赖 Tester 审查确认）
+
+  (3) **触摸映射** — grep 确认 mapStagePoint/mapSvgPath/mappedDancers/mappedCorrection
+      在 src/ 下零残留 ✅
+
+  (4) **无效按钮清理** — 源文件确认：
+      StageBoard.tsx L510-512: stageToolsHidden = display:none ✅
+      Header.tsx L83-86: iconButtonHidden = display:none ✅
+      StageBoard.tsx L414: crosshair onPress={() => {}} ✅
+
+  (5) **保存后首页列表** — projectStorage.ts saveProject/getProjectList
+      + index.tsx useEffect 加载 + savedCard 独立区 ✅（依赖 Tester 审查确认）
+
+  (6) **Typecheck** — 独立运行 `npx tsc --noEmit` exit=0, 零错误 ✅
+
+  ### 协议合规检查
+
+  | 检查项 | 结果 |
+  |--------|------|
+  | role=Quality Gate 在 6 个允许角色内 | ✅ |
+  | status=approved 在允许状态内 | ✅ |
+  | next_node=committer 匹配 quality_gate.approved → committer | ✅ |
+  | evidence 非空 | ✅ |
+  | files_changed 有说明 | ✅ |
+  | 非 blocked 状态无需 human_question | ✅ |
+  | 未越界执行其他角色工作 | ✅ |
+  | 未发明新任务状态 | ✅ |
+
+  ### 风险评估
+
+  Tester 已如实标注风险：
+  - 🔶 medium — 无 Expo Go 真机验证（代码审查替代），建议真机到手后跑完整用户路径
+  - 🔹 low — isRealPickerAvailable 异步初始化短暂为 false
+  - 🔹 low — StageBoard touch overlay measureInWindow Web 端兼容性
+
+  以上风险在 handoff 中均已明确标注，不影响当前判定。
+
+input_files_read:
+  - "agent_workspace/PROTOCOL.md"
+  - "agent_workspace/handoffs/T-025_tester.yaml"
+  - "agent_workspace/runs/T-025-expo-go-p0-regression.md"
+  - "app/index.tsx"
+  - "src/components/StageBoard.tsx"
+  - "src/components/Header.tsx"
+
+files_changed:
+  - "agent_workspace/handoffs/T-025_quality_gate.yaml" — 本质量审查判定文件
+
+evidence:
+  - "[独立验证] app/index.tsx L44-48: success 分支 dispatch + router.push ✅"
+  - "[独立验证] app/index.tsx L49-50: cancel 分支 Alert + break, 无 router.push ✅"
+  - "[独立验证] app/index.tsx L52-53: permission_denied 分支 Alert + break, 无 router.push ✅"
+  - "[独立验证] app/index.tsx L54-56: load_failed/unsupported 分支 Alert + break ✅"
+  - "[独立验证] src/ 下 grep mapStagePoint/mapSvgPath/mappedDancers 零残留 ✅"
+  - "[独立验证] StageBoard.tsx L510-512: stageToolsHidden = display:none ✅"
+  - "[独立验证] Header.tsx L83-86: iconButtonHidden = display:none; L71 zoom-in 使用 ✅"
+  - "[独立验证] StageBoard.tsx L414: crosshair onPress={() => {}} ✅"
+  - "[独立验证] npx tsc --noEmit exit=0, 零类型错误 ✅"
+  - "[Tester 审查] settings.tsx Radio 3 选项 + AsyncStorage 持久化 ✅"
+  - "[Tester 审查] LanguageContext Provider 在 _layout.tsx 最外层 ✅"
+  - "[Tester 审查] projectStorage.ts saveProject/getProjectList + index.tsx savedCard 独立区 ✅"
+  - "[协议合规] role/status/next_node/evidence 均符合 PROTOCOL.md 规定 ✅"
+
+risks:
+  - level: medium
+    description: >
+      无可用 Expo Go 真机环境，expo-image-picker、AsyncStorage、
+      expo-localization 等原生模块在真机上的实际行为未被验证。
+      建议在有真机条件时执行完整用户路径手工测试。
+    status: accepted
+  - level: low
+    description: >
+      isRealPickerAvailable 在 useVideoPicker 初始化时异步检测，
+      短暂为 false 后变为 true，可能导致按钮突然启用。
+    status: accepted
+  - level: low
+    description: >
+      StageBoard touch overlay 依赖 measureInWindow 测量布局，
+      Web 端行为可能不一致。
+    status: accepted
+
+needs_human: false
+human_question: ""

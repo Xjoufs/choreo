@@ -106,7 +106,7 @@ export function stateToProjectFile(
         averageConfidence: d.averageConfidence,
         qualityMark: d.qualityMark,
         frameCount: d.frames.length,
-        frames: d.frames.slice(0, 120).map((f) => ({
+        frames: d.frames.map((f) => ({
           frameIndex: f.frameIndex,
           timestamp: f.timestamp,
           position: f.position,
@@ -115,6 +115,10 @@ export function stateToProjectFile(
         aiPath: d.aiPath,
       })),
     } : null,
+    formations: choreography.formations.map((f) => ({
+      ...f,
+      name: typeof f.name === 'string' ? f.name : `队形 (已修复)`,
+    })),
     editor: {
       confirmedIds,
       correctionPointsMap,
@@ -124,7 +128,6 @@ export function stateToProjectFile(
       lastSegment: editor.segment,
       selectedId: editor.selectedId,
       editMode: editor.editMode,
-      correctionTool: editor.correctionTool,
       pathStrength: editor.pathStrength,
       visible: editor.visible,
       solo: editor.solo,
@@ -139,6 +142,33 @@ export function exportProjectJSON(
   editor: EditorState,
 ): string {
   return JSON.stringify(stateToProjectFile(state, editor), null, 2);
+}
+
+/* ─── Deserialization ───────────────────────────────────── */
+
+export function importProjectJSON(
+  json: string,
+): DanceProjectFile | null {
+  try {
+    const parsed = JSON.parse(json) as DanceProjectFile;
+    if (!parsed || !parsed.version || !parsed.project) {
+      return null;
+    }
+    // 清洗 formations：确保每个 name 是 string
+    if (Array.isArray(parsed.formations)) {
+      parsed.formations = parsed.formations.map((f) => ({
+        ...f,
+        name: typeof f.name === 'string' ? f.name : `队形 (已修复)`,
+        dancers: (f.dancers || []).filter((d) =>
+          typeof d.x === 'number' && d.x >= 0 && d.x <= 100 &&
+          typeof d.y === 'number' && d.y >= 0 && d.y <= 100
+        ),
+      }));
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
 }
 
 /* ─── Persistence ────────────────────────────────────────── */

@@ -1,7 +1,9 @@
 import { Feather } from "@expo/vector-icons";
+import { router } from "expo-router";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { INK } from "../constants/theme";
+import { useTranslation } from "../i18n/LanguageContext";
 
 interface HeaderProps {
   canUndo?: boolean;
@@ -16,14 +18,20 @@ export default function Header({
   onUndo,
   onRedo,
 }: HeaderProps) {
+  const { t } = useTranslation();
+
+  const handleBack = () => {
+    router.back();
+  };
+
   return (
     <View style={styles.header}>
-      <Pressable style={styles.iconButton}>
+      <Pressable style={styles.iconButton} onPress={handleBack}>
         <Feather name="chevron-left" size={34} color={INK} />
       </Pressable>
       <View style={styles.titleBlock}>
-        <Text style={styles.title}>Studio Editor</Text>
-        <Text style={styles.subtitle}>Contemporary Piece • 120 BPM • 4/4</Text>
+        <Text style={styles.title}>{t("editor", "studio_title")}</Text>
+        <Text style={styles.subtitle}>{t("editor", "subtitle")}</Text>
       </View>
       <View style={styles.headerActions}>
         <Pressable
@@ -40,11 +48,14 @@ export default function Header({
         >
           <Feather name="rotate-cw" size={25} color={INK} />
         </Pressable>
-        <Pressable style={styles.iconButton}>
+        <Pressable style={[styles.iconButton, styles.iconButtonHidden]}>
           <Feather name="zoom-in" size={25} color={INK} />
         </Pressable>
-        <Pressable style={styles.iconButton}>
-          <Feather name="more-vertical" size={25} color={INK} />
+        <Pressable
+          style={styles.iconButton}
+          onPress={() => router.push("/settings")}
+        >
+          <Feather name="settings" size={22} color={INK} />
         </Pressable>
       </View>
     </View>
@@ -68,6 +79,10 @@ const styles = StyleSheet.create({
   },
   iconButtonDisabled: {
     opacity: 0.35
+  },
+  iconButtonHidden: {
+    opacity: 0.15,
+    display: "none",
   },
   titleBlock: {
     flex: 1,

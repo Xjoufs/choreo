@@ -1,0 +1,8 @@
+task_id: "T-052"
+node: "quality_gate"
+role: "Quality Gate"
+status: "approved"
+summary: "全AC通过。typecheck exitCode=0。队形卡片时间轴完整可用。"
+next_node: "committer"
+needs_human: false
+human_question: ""

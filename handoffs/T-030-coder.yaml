@@ -1,0 +1,33 @@
+task_id: T-030-coder
+task_description: 实现 MultiPersonTracker 模块 — 跨帧追踪舞者并分配稳定 dancerId
+status: completed
+
+files_changed:
+  - path: src/cv/types.ts
+    action: extended
+    summary: 添加 TrackedFrame、TrackedPerson、TrackerConfig、TrackingStats 四个接口
+  - path: src/cv/MultiPersonTracker.ts
+    action: created
+    summary: MultiPersonTracker 类实现，含贪心 IoU+距离匹配、缺席超时、边界情况处理
+  - path: src/cv/index.ts
+    action: updated
+    summary: 导出 MultiPersonTracker 类及所有新增类型
+
+evidence:
+  type_check: "npx tsc --noEmit 退出码 0，无任何编译错误"
+  algorithm:
+    - 像素坐标转换：normalized * videoWidth/Height 映射 MediaPipe 归一化坐标
+    - 髋部中心：MediaPipe index 23 (left_hip) 与 24 (right_hip) 取均值
+    - 边界框：所有 visibility > 0.5 的关键点取 min/max；无可见点时退化为髋部中心
+    - IoU 匹配：像素空间矩形交并比 >= iouThreshold (default 0.3)
+    - 距离匹配：归一化空间髋部中心欧氏距离 < distanceThreshold (default 0.15)
+    - 贪心分配：按 IoU 降序排列后逐一分配，保证一 detection 最多配一 tracker
+    - 缺席超时：disappearanceTimeout (default 30 帧) 后标记为 inactive
+    - 确定性：无 Math.random、无外部状态依赖
+
+risks:
+  - 两人近距离遮挡时 IoU 可能误匹配；距离匹配作为 fallback 缓解此问题
+  - 退化框（无可见关键点时退化为髋部中心点）的 IoU 接近 0，此时完全依赖距离匹配，若距离匹配也失败则产生新 dancerId
+  - idSwitches 当前恒为 0，后续版本可添加显式 ID 切换检测逻辑
+
+next_node: Tester

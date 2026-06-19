@@ -1,0 +1,40 @@
+task_id: T-049
+node: worker
+role: Worker
+status: success
+summary: >-
+  Formation 队形数据模型重构完成。新建 formation.ts（Formation/FormationDancer）
+  和 formationAdapter.ts（RecognitionResult → Formation 桥接），修改 choreography.ts、
+  project.ts、index.ts 追加 Formations 字段与导出。修复了 projectStorage.ts 和
+  ChoreographyContext.tsx 因缺少 formations 属性导致的类型错误。npx tsc --noEmit 通过。
+input_files_read:
+  - src/types/choreography.ts
+  - src/types/project.ts
+  - src/types/index.ts
+  - src/types/recognition.ts
+  - src/state/ChoreographyContext.tsx
+  - src/services/projectStorage.ts
+  - agent_workspace/runs/T-048-product-pivot-PRD.md
+files_changed:
+  - src/types/formation.ts (新建) — Formation 与 FormationDancer 接口定义
+  - src/types/choreography.ts (修改) — Choreography 接口新增 formations: Formation[]；新增 import
+  - src/types/project.ts (修改) — DanceProjectFile 接口新增 formations: Formation[]；新增 import
+  - src/types/index.ts (修改) — 新增 Formation、FormationDancer 类型导出
+  - src/utils/formationAdapter.ts (新建) — recognitionResultToFormations() 适配器函数
+  - src/services/projectStorage.ts (修改) — stateToProjectFile 返回值补全 formations 字段
+  - src/state/ChoreographyContext.tsx (修改) — initialChoreography 默认值补全 formations: []
+evidence:
+  - npx tsc --noEmit 零错误输出
+  - Formation/FormationDancer 类型定义与 PRD 2.2 节新模型一致
+  - FormationDancer 使用 name（非 label）字段，与 PRD 同步
+  - 旧 Dancer 接口中的 aiPath、correctedPath、correctionPoints 全部保留
+  - formationAdapter 按 recognitionFps 分组、取窗口中间帧、标记 isAIGenerated=true 等逻辑完整
+  - 导出路径已通过 index.ts 对齐（Formation / FormationDancer 在 index.ts 中重新导出）
+errors: []
+risks:
+  - formationAdapter 暂未编入单元测试（依赖后期 T-057/T-058 任务覆盖）
+  - formations: Formation[] 为必选字段，ChoreographyContext 初始为空数组，历史保存文件导入时若缺少 formations 需兼容处理（T-054 已规划）
+  - formationId 命名格式为 "ai-N"，手动创建的队形 ID 格式需后续任务统一规范
+next_node: tester
+needs_human: false
+human_question: ""

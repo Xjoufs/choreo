@@ -1,7 +1,5 @@
 export type Segment = "Video" | "Stage" | "Sync";
 
-export type CorrectionTool = "Correct" | "Erase" | "Smooth";
-
 export type EditMode = "Select" | "Move" | "Add Point" | "Delete Point" | "Split";
 
 /** Snapshot of all interactive UI state in the StudioEditor. */
@@ -11,7 +9,6 @@ export interface EditorState {
   beat: number;
   isPlaying: boolean;
   editMode: EditMode;
-  correctionTool: CorrectionTool;
   pathStrength: number;
   visible: boolean;
   solo: boolean;

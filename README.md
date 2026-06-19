@@ -2,6 +2,8 @@
 
 T-010 technical baseline: the root directory is the Expo / React Native mobile app workspace.
 
+> 📖 **协作与发布指南**：[docs/COLLABORATION.md](docs/COLLABORATION.md) — GitHub Desktop 操作、分支与 PR 工作流、Expo Go 测试、EAS 打包、Web 发布及账号说明。
+
 ## Stack
 
 - Expo SDK 53

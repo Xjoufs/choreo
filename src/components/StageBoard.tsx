@@ -1,3 +1,7 @@
+/**
+ * @deprecated 降级为 AI 辅助内部工具，非主线能力。参见 T-058。
+ */
+
 import { Feather } from "@expo/vector-icons";
 import { useRef, useMemo } from "react";
 import {
@@ -21,35 +25,8 @@ import Svg, {
 
 import type { EditMode, StagePoint, StageCalibration, Segment, Dancer } from "../types";
 import { INK, LINE, MUTED, RED, TEAL, TEAL_SOFT, AMBER } from "../constants/theme";
-import { calibratedVideoToStage, findNearestPointIndex } from "../utils/stageCoords";
-
-/** Hit-threshold for tapping correction points (in viewBox units). */
-const HIT_THRESHOLD = 4;
-
-function mapStagePoint(
-  point: StagePoint,
-  calibration: StageCalibration | null,
-): StagePoint {
-  if (!calibration?.calibrated) return point;
-  return calibratedVideoToStage(point.x, point.y, 100, 100, calibration);
-}
-
-function mapSvgPath(
-  pathD: string,
-  calibration: StageCalibration | null,
-): string {
-  if (!calibration?.calibrated) return pathD;
-  return pathD.replace(
-    /(-?\d+(?:\.\d+)?)[,\s]+(-?\d+(?:\.\d+)?)/g,
-    (_match, rawX: string, rawY: string) => {
-      const point = mapStagePoint(
-        { x: Number(rawX), y: Number(rawY) },
-        calibration,
-      );
-      return `${point.x} ${point.y}`;
-    },
-  );
-}
+import { useTranslation } from "../i18n/LanguageContext";
+import { screenToStage, findNearestPointIndex, HIT_THRESHOLD } from "../utils/stageCoords";
 
 /* ─── Props ────────────────────────────────────────────── */
 
@@ -121,40 +98,24 @@ export default function StageBoard({
   calibrationPoints,
   onCalibrationPoint,
 }: StageBoardProps) {
-  const mappedDancers = useMemo(
-    () =>
-      dancers.map((dancer) => ({
-        ...dancer,
-        position: mapStagePoint(dancer.position, calibration),
-        aiPath: mapSvgPath(dancer.aiPath, calibration),
-      })),
-    [dancers, calibration],
-  );
+  const { t } = useTranslation();
+
+  // All dancers render in viewBox (0–100) space — no calibration transform
+  // applied, because dancer positions and paths are already in viewBox coords.
+  // Calibration is only for converting video pixels → viewBox (T-018).
   const selected =
-    mappedDancers.find((dancer) => dancer.id === selectedId) ??
-    mappedDancers[0];
+    dancers.find((dancer) => dancer.id === selectedId) ??
+    dancers[0];
   const visibleDancers = useMemo(
     () =>
-      mappedDancers.filter((dancer) => {
+      dancers.filter((dancer) => {
         if (solo) return visible && dancer.id === selectedId;
         if (!visible && dancer.id === selectedId) return false;
         return true;
       }),
-    [mappedDancers, selectedId, solo, visible],
+    [dancers, selectedId, solo, visible],
   );
   const showSelectedLayer = visible && !!selected;
-  const mappedCorrectionPoints = useMemo(
-    () => correctionPoints.map((point) => mapStagePoint(point, calibration)),
-    [correctionPoints, calibration],
-  );
-  const mappedCorrectedPath = useMemo(
-    () => mapSvgPath(correctedPath, calibration),
-    [correctedPath, calibration],
-  );
-  const mappedCorrectedPaths = useMemo(
-    () => correctedPaths.map((pathD) => mapSvgPath(pathD, calibration)),
-    [correctedPaths, calibration],
-  );
   const correctionStrokeWidth = 0.4 + (pathStrength / 100) * 0.5;
   const correctionOpacity = Math.max(0.35, pathStrength / 100);
 
@@ -176,29 +137,34 @@ export default function StageBoard({
     }
   };
 
-  /* ── Coordinate helper ───────────────────────────────── */
-  const screenToStage = (pageX: number, pageY: number): StagePoint => {
-    const { x, y, width, height } = stageLayout.current;
-    const sx = ((pageX - x) / width) * 100;
-    const sy = ((pageY - y) / height) * 100;
-    return {
-      x: Math.round(Math.max(0, Math.min(100, sx)) * 100) / 100,
-      y: Math.round(Math.max(0, Math.min(100, sy)) * 100) / 100,
-    };
+  /* ── Coordinate helper (uses the shared util from stageCoords.ts) ── */
+  const screenToViewBox = (pageX: number, pageY: number): StagePoint => {
+    return screenToStage(pageX, pageY, stageLayout.current);
   };
 
-  /* ── PanResponder for edit modes ─────────────────────── */
-  const isEditing =
-    calibrationMode || editMode !== "Select" || correctionPoints.length > 0;
+  /* ── PanResponder for edit modes ───────────────────────
+   *
+   * Rules:
+   *   - calibrationMode: always capture (calibration point placement)
+   *   - Move / Add / Delete / Split: capture all touches
+   *     (dancer pin interaction not needed while editing)
+   *   - Select mode: do NOT capture — let dancer pin Pressables receive events
+   *
+   * The transparent overlay has no explicit zIndex, so dancer pins (rendered later
+   * in the component tree) naturally stack above it.  Pin selection works normally
+   * in Select mode.  In edit modes the overlay captures first.
+   */
+  const shouldCapture = calibrationMode || editMode !== "Select";
 
   const panResponder = useMemo(
     () =>
       PanResponder.create({
-        onStartShouldSetPanResponder: () => isEditing,
-        onMoveShouldSetPanResponder: () => editMode === "Move" && selectedPointIndex !== null,
+        onStartShouldSetPanResponder: () => shouldCapture,
+        onMoveShouldSetPanResponder: () =>
+          editMode === "Move" && selectedPointIndex !== null,
 
         onPanResponderGrant: (evt: GestureResponderEvent, _gs: PanResponderGestureState) => {
-          const pt = screenToStage(evt.nativeEvent.pageX, evt.nativeEvent.pageY);
+          const pt = screenToViewBox(evt.nativeEvent.pageX, evt.nativeEvent.pageY);
 
           if (calibrationMode) {
             onCalibrationPoint(pt);
@@ -208,9 +174,6 @@ export default function StageBoard({
           const nearest = findNearestPointIndex(pt, correctionPoints, HIT_THRESHOLD);
 
           switch (editMode) {
-            case "Select":
-              if (nearest >= 0) onPointSelect(nearest);
-              break;
             case "Move":
               if (nearest >= 0) {
                 onPointSelect(nearest);
@@ -230,7 +193,7 @@ export default function StageBoard({
 
         onPanResponderMove: (evt: GestureResponderEvent, _gs: PanResponderGestureState) => {
           if (editMode !== "Move" || selectedPointIndex === null) return;
-          const pt = screenToStage(evt.nativeEvent.pageX, evt.nativeEvent.pageY);
+          const pt = screenToViewBox(evt.nativeEvent.pageX, evt.nativeEvent.pageY);
           onPointMove(selectedPointIndex, pt);
         },
 
@@ -239,20 +202,20 @@ export default function StageBoard({
         },
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [isEditing, editMode, selectedPointIndex, correctionPoints, calibrationMode],
+    [shouldCapture, editMode, selectedPointIndex, correctionPoints, calibrationMode],
   );
 
   /* ── SVG path rendering ──────────────────────────────── */
-  const showCorrected = showSelectedLayer && mappedCorrectedPath.length > 0;
-  const showSplitPaths = showSelectedLayer && mappedCorrectedPaths.length >= 2;
+  const showCorrected = showSelectedLayer && correctedPath.length > 0;
+  const showSplitPaths = showSelectedLayer && correctedPaths.length >= 2;
 
   return (
     <View style={styles.stageWrap}>
-      <Text style={styles.stageLabelTop}>UPSTAGE</Text>
+      <Text style={styles.stageLabelTop}>{t("editor", "upstage")}</Text>
       {/* Calibration indicator (T-018) */}
       {calibration?.calibrated && (
         <View style={styles.calibrationBadge}>
-          <Text style={styles.calibrationText}>📐 Calibrated</Text>
+          <Text style={styles.calibrationText}>📐 {t("editor", "calibrated_status")}</Text>
         </View>
       )}
       <View style={styles.stageBoard} onLayout={handleLayout}>
@@ -300,7 +263,7 @@ export default function StageBoard({
 
           {/* Split corrected paths (Split mode) */}
           {showSplitPaths &&
-            mappedCorrectedPaths.map((pathD, i) => (
+            correctedPaths.map((pathD, i) => (
               <Path
                 key={`split-${i}`}
                 d={pathD}
@@ -315,7 +278,7 @@ export default function StageBoard({
           {/* Single corrected path */}
           {!showSplitPaths && showCorrected && (
             <Path
-              d={mappedCorrectedPath}
+              d={correctedPath}
               fill="none"
               stroke={RED}
               strokeWidth={correctionStrokeWidth}
@@ -336,8 +299,8 @@ export default function StageBoard({
             />
           )}
 
-          {/* Correction points */}
-          {showSelectedLayer && mappedCorrectionPoints.map((point, index) => {
+          {/* Correction points — rendered in viewBox space directly */}
+          {showSelectedLayer && correctionPoints.map((point, index) => {
             const isSelected = index === selectedPointIndex;
             return (
               <Circle
@@ -395,12 +358,12 @@ export default function StageBoard({
           {/* 校准状态指示器 */}
           {!calibration?.calibrated && (
             <SvgText x="4" y="6" fontSize="2.8" fill={AMBER} fontWeight="600">
-              坐标未校准 — 位置仅为近似值
+              {t("editor", "not_calibrated")}
             </SvgText>
           )}
           {calibration?.calibrated && (
             <SvgText x="4" y="6" fontSize="2.5" fill={TEAL}>
-              已校准
+              {t("editor", "calibrated_status")}
             </SvgText>
           )}
 
@@ -415,10 +378,10 @@ export default function StageBoard({
               stroke={RED} strokeWidth="0.5"
             />
             <SvgText x="86" y="90" fontSize="2.5" fill={INK}>
-              AI Detected
+              {t("editor", "ai_detected")}
             </SvgText>
             <SvgText x="86" y="94" fontSize="2.5" fill={INK}>
-              Corrected
+              {t("editor", "corrected_svg")}
             </SvgText>
           </G>
         </Svg>
@@ -450,9 +413,9 @@ export default function StageBoard({
           );
         })}
 
-        {/* ── Stage tools ── */}
-        <View style={styles.stageTools}>
-          <Pressable style={styles.stageTool}>
+        {/* ── Stage tools (hidden — functionality replaced by tabRow and CorrectionPanel) ── */}
+        <View style={[styles.stageTools, styles.stageToolsHidden]}>
+          <Pressable style={styles.stageTool} onPress={() => {}}>
             <Feather name="crosshair" size={20} color={INK} />
           </Pressable>
           <Pressable
@@ -478,8 +441,8 @@ export default function StageBoard({
         </View>
       </View>
       <View style={styles.stageFooter}>
-        <Text style={styles.stageLabelBottom}>DOWNSTAGE</Text>
-        <Text style={styles.proscenium}>PROSCENIUM</Text>
+        <Text style={styles.stageLabelBottom}>{t("editor", "downstage")}</Text>
+        <Text style={styles.proscenium}>{t("editor", "proscenium")}</Text>
       </View>
     </View>
   );
@@ -509,7 +472,6 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   touchOverlay: {
-    zIndex: 1,
     backgroundColor: "transparent",
   },
   dancerPin: {
@@ -548,6 +510,9 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     overflow: "hidden",
     backgroundColor: "#ffffff",
+  },
+  stageToolsHidden: {
+    display: "none",
   },
   stageTool: {
     width: 48,

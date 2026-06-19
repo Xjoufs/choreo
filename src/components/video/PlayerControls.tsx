@@ -6,12 +6,14 @@
  */
 
 import { Feather } from "@expo/vector-icons";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
+  PanResponder,
   Pressable,
   StyleSheet,
   Text,
   View,
+  type GestureResponderEvent,
   type LayoutChangeEvent,
 } from "react-native";
 
@@ -29,9 +31,11 @@ export interface PlayerControlsProps {
   currentTime: number;
   duration: number;
   playbackSpeed: number;
+  isMuted: boolean;
   onTogglePlay: () => void;
   onSeek: (time: number) => void;
   onSpeedChange: (speed: number) => void;
+  onToggleMute: () => void;
 }
 
 export default function PlayerControls({
@@ -39,9 +43,11 @@ export default function PlayerControls({
   currentTime,
   duration,
   playbackSpeed,
+  isMuted,
   onTogglePlay,
   onSeek,
   onSpeedChange,
+  onToggleMute,
 }: PlayerControlsProps) {
   const progress = duration > 0 ? Math.min(currentTime / duration, 1) : 0;
   const [progressWidth, setProgressWidth] = useState(1);
@@ -59,6 +65,36 @@ export default function PlayerControls({
       onSeek(ratio * duration);
     },
     [duration, onSeek, progressWidth],
+  );
+
+  /** Seek to a position calculated from touch locationX. */
+  const seekFromLocationX = useCallback(
+    (locationX: number) => {
+      const ratio = Math.max(0, Math.min(1, locationX / progressWidth));
+      onSeek(ratio * duration);
+    },
+    [duration, onSeek, progressWidth],
+  );
+
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: () => true,
+        onPanResponderGrant: (evt: GestureResponderEvent) => {
+          seekFromLocationX(evt.nativeEvent.locationX);
+        },
+        onPanResponderMove: (evt: GestureResponderEvent) => {
+          seekFromLocationX(evt.nativeEvent.locationX);
+        },
+        onPanResponderRelease: () => {
+          // Final position already confirmed by grant/move calls
+        },
+        onPanResponderTerminate: () => {
+          // Gesture interrupted — position is already set
+        },
+      }),
+    [seekFromLocationX],
   );
 
   return (
@@ -103,13 +139,22 @@ export default function PlayerControls({
             );
           })}
         </View>
+
+        {/* Mute toggle */}
+        <Pressable style={styles.muteButton} onPress={onToggleMute}>
+          <Feather
+            name={isMuted ? "volume-x" : "volume-2"}
+            size={20}
+            color="#ffffff"
+          />
+        </Pressable>
       </View>
 
-      {/* Progress bar */}
-      <Pressable
+      {/* Progress bar — PanResponder handles both tap and drag */}
+      <View
         style={styles.progressBar}
         onLayout={handleProgressLayout}
-        onPress={handleProgressPress}
+        {...panResponder.panHandlers}
       >
         <View
           style={[styles.progressFill, { width: `${progress * 100}%` }]}
@@ -120,7 +165,7 @@ export default function PlayerControls({
             { left: `${progress * 100}%` },
           ]}
         />
-      </Pressable>
+      </View>
     </View>
   );
 }
@@ -183,6 +228,13 @@ const styles = StyleSheet.create({
   },
   speedTextActive: {
     color: "#000000",
+  },
+  muteButton: {
+    width: 36,
+    height: 36,
+    alignItems: "center",
+    justifyContent: "center",
+    marginLeft: 4,
   },
   progressBar: {
     position: "relative",
