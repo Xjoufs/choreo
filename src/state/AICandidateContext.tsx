@@ -7,22 +7,21 @@
 
 import { createContext, useContext, useState, type ReactNode } from "react";
 
+import type {
+  AICandidatePoint,
+  AICandidateReason,
+  AICandidateRunSummary,
+  AICandidateSource,
+} from "../cv/aiCandidateFiltering";
+
 /* ─── 类型 ────────────────────────────────────────────── */
 
-export type AICandidateSource =
-  | "ankle_midpoint"
-  | "bbox_bottom_center"
-  | "fallback_center";
-
-export type AICandidateReason =
-  | "calibrated_homography"
-  | "uncalibrated_linear"
-  | "invalid_coords";
-
-export interface AICandidatePoint {
-  x: number;
-  y: number;
-}
+export type {
+  AICandidatePoint,
+  AICandidateReason,
+  AICandidateRunSummary,
+  AICandidateSource,
+};
 
 export interface AICandidate {
   /** 临时本地 ID（在 candidates 数组内唯一） */
@@ -48,6 +47,8 @@ export interface AICandidate {
 interface AICandidateContextValue {
   candidates: AICandidate[];
   setCandidates: React.Dispatch<React.SetStateAction<AICandidate[]>>;
+  runSummary: AICandidateRunSummary | null;
+  setRunSummary: React.Dispatch<React.SetStateAction<AICandidateRunSummary | null>>;
   expectedPeople: number;
   setExpectedPeople: (n: number) => void;
 }
@@ -60,11 +61,19 @@ const AICandidateContext = createContext<AICandidateContextValue | null>(null);
 
 export function AICandidateProvider({ children }: { children: ReactNode }) {
   const [candidates, setCandidates] = useState<AICandidate[]>([]);
+  const [runSummary, setRunSummary] = useState<AICandidateRunSummary | null>(null);
   const [expectedPeople, setExpectedPeople] = useState(4);
 
   return (
     <AICandidateContext.Provider
-      value={{ candidates, setCandidates, expectedPeople, setExpectedPeople }}
+      value={{
+        candidates,
+        setCandidates,
+        runSummary,
+        setRunSummary,
+        expectedPeople,
+        setExpectedPeople,
+      }}
     >
       {children}
     </AICandidateContext.Provider>

@@ -38,6 +38,7 @@ import {
   type AICandidate,
   type AICandidateSource,
 } from "../state/AICandidateContext";
+import { filterProjectedAICandidates } from "../cv/aiCandidateFiltering";
 
 import { extractFrame } from "../cv/frameExtraction";
 import {
@@ -62,7 +63,14 @@ const VISIBILITY_THRESHOLD = 0.5;
 export default function AIAssistPanel() {
   const { state: choreo, dispatch: choreoDispatch } = useChoreography();
   const { state: editor } = useEditor();
-  const { candidates, setCandidates, expectedPeople, setExpectedPeople } = useAICandidates();
+  const {
+    candidates,
+    setCandidates,
+    runSummary,
+    setRunSummary,
+    expectedPeople,
+    setExpectedPeople,
+  } = useAICandidates();
 
   /* ── 本地状态 ────────────────────────────────────────── */
   const [dancerCountText, setDancerCountText] = useState(String(expectedPeople));
@@ -205,29 +213,42 @@ const LOW_CONF_THRESHOLD = 0.3;
         return;
       }
 
-      // 7. 按置信度降序排序
-      rawCandidates.sort((a, b) => b.confidence - a.confidence);
+      const filtered = filterProjectedAICandidates(rawCandidates, {
+        rawDetected: detectionResult.persons.length,
+        expectedPeople: parsedCount,
+        calibrated: choreo.calibration?.calibrated === true,
+      });
+      const finalCandidates = filtered.candidates;
 
-      // 8. 只保留 expectedPeople 个
-      const finalCandidates = rawCandidates.slice(0, parsedCount);
+      if (finalCandidates.length === 0) {
+        setRunSummary(filtered.summary);
+        Alert.alert(
+          "坐标无效",
+          "检测到人物，但候选点全部被过滤。请打开 Debug 查看 rejected reason，或调整视频帧后重试。",
+        );
+        return;
+      }
 
-      // 9. 存储到 context
       setCandidates(finalCandidates);
+      setRunSummary(filtered.summary);
 
       // 10. 提示
       const matchedCount = finalCandidates.length;
       const totalNeeded = parsedCount;
+      const filteredCount = filtered.summary.rejected.length;
+      const filterMessage =
+        filteredCount > 0
+          ? `\n\n原始检测 ${filtered.summary.rawDetected} 个，已过滤 ${filteredCount} 个疑似误检。`
+          : "";
       if (matchedCount < totalNeeded) {
         Alert.alert(
           "点位建议完成",
-          `AI 匹配 ${matchedCount}/${totalNeeded}，请手动补齐缺失点位。` +
-          "\n\n不满足预期人数不影响手动编辑，可在舞台上自由添加。",
+          `AI 匹配 ${matchedCount}/${totalNeeded}，请手动补齐缺失点位。${filterMessage}`,
         );
       } else {
         Alert.alert(
           "点位建议完成",
-          `AI 匹配 ${matchedCount}/${totalNeeded}，请调整后点击确认应用。` +
-          "\n\n不满足预期人数不影响手动编辑，可在舞台上自由添加。",
+          `AI 匹配 ${matchedCount}/${totalNeeded}，请调整后点击确认应用。${filterMessage}`,
         );
       }
     } catch (err) {
@@ -283,11 +304,13 @@ const LOW_CONF_THRESHOLD = 0.3;
 
     // 清空候选点
     setCandidates([]);
+    setRunSummary(null);
   };
 
   /* ── 清除候选点 ──────────────────────────────────────── */
   const handleClearCandidates = () => {
     setCandidates([]);
+    setRunSummary(null);
   };
 
   /* ── 渲染 ────────────────────────────────────────────── */
@@ -386,6 +409,23 @@ const LOW_CONF_THRESHOLD = 0.3;
                 /{expectedPeople}
                 {matched < expectedPeople && "，请手动补齐"}
               </Text>
+              {runSummary && (
+                <View style={styles.runSummary}>
+                  <Text style={styles.runSummaryText}>
+                    raw {runSummary.rawDetected} → accepted {runSummary.acceptedCount}/{runSummary.expectedPeople}
+                    {runSummary.rejected.length > 0 &&
+                      ` · filtered ${runSummary.rejected.length}`}
+                  </Text>
+                  {runSummary.rejected.length > 0 && (
+                    <Text style={styles.runSummaryReasons}>
+                      {runSummary.rejected
+                        .slice(0, 3)
+                        .map((r) => `#${r.id} ${r.reason}`)
+                        .join(" · ")}
+                    </Text>
+                  )}
+                </View>
+              )}
               <View style={styles.candidatesActions}>
                 <Pressable
                   style={styles.confirmBtn}
@@ -684,6 +724,20 @@ const styles = StyleSheet.create({
   candidatesCount: {
     fontWeight: "700",
     color: PURPLE,
+  },
+  runSummary: {
+    flexBasis: "100%",
+    gap: 2,
+  },
+  runSummaryText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: MUTED,
+  },
+  runSummaryReasons: {
+    fontSize: 10,
+    color: RED,
+    fontFamily: Platform.OS === "web" ? "monospace" : undefined,
   },
   candidatesActions: {
     flexDirection: "row",

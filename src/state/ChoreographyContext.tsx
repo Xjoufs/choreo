@@ -56,7 +56,7 @@ export interface ChoreographyState {
   editHistoryFuture: EditableSnapshot[];
 
   /** 数据源切换：mock（默认）或真实 CV pipeline */
-  recognitionSource: "mock" | "cv";
+  recognitionSource: "none" | "mock" | "cv";
 
   /** 当前选中的队形 ID（T-051） */
   selectedFormationId: string | null;
@@ -102,7 +102,7 @@ const initialChoreographyState: ChoreographyState = {
   calibration: null,
   editHistoryPast: [],
   editHistoryFuture: [],
-  recognitionSource: "mock" as "mock" | "cv",
+  recognitionSource: "none" as "none" | "mock" | "cv",
   selectedFormationId: null,
   formationEditHistoryPast: [],
   formationEditHistoryFuture: [],
@@ -126,12 +126,12 @@ export type ChoreographyAction =
   | { type: "SET_VIDEO_STATUS"; payload: VideoStatus }
   | { type: "SET_VIDEO_ERROR"; payload: VideoError | undefined }
   | { type: "SET_RECOGNITION_STATUS"; payload: RecognitionStatus }
-  | { type: "SET_RECOGNITION_RESULT"; payload: RecognitionResult }
+  | { type: "SET_RECOGNITION_RESULT"; payload: RecognitionResult | null }
   | { type: "SET_RECOGNITION_ERROR"; payload: string | undefined }
   | { type: "SET_CALIBRATION"; payload: StageCalibration }
   | { type: "CLEAR_CALIBRATION" }
   | { type: "SET_CHOREOGRAPHY_DANCERS"; payload: Choreography["dancers"] }
-  | { type: "SET_RECOGNITION_SOURCE"; payload: "mock" | "cv" }
+  | { type: "SET_RECOGNITION_SOURCE"; payload: "none" | "mock" | "cv" }
   | { type: "APPLY_EDIT_PATCH"; payload: EditablePatch }
   | { type: "UNDO_EDIT" }
   | { type: "REDO_EDIT" }
@@ -461,7 +461,12 @@ export function ChoreographyProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false;
 
-    if (state.recognitionSource === "mock") {
+    if (state.recognitionSource === "none") {
+      dispatch({ type: "SET_RECOGNITION_STATUS", payload: "idle" });
+      dispatch({ type: "SET_RECOGNITION_RESULT", payload: null });
+      dispatch({ type: "SET_RECOGNITION_ERROR", payload: undefined });
+      dispatch({ type: "SET_CHOREOGRAPHY_DANCERS", payload: [] });
+    } else if (state.recognitionSource === "mock") {
       dispatch({ type: "SET_RECOGNITION_STATUS", payload: "loading" });
 
       mockRecognitionSource

@@ -253,34 +253,6 @@ export default function VideoPanel({
           isMuted={isMuted}
         />
 
-        {/* T-047D: Dancer detection overlay — positions based on video rect */}
-        {videoRect && choreo.choreography.dancers.length > 0 && (
-          <View style={StyleSheet.absoluteFill}>
-            {choreo.choreography.dancers.map((d) => (
-              <View
-                key={d.id}
-                style={[
-                  styles.dancerBadge,
-                  {
-                    left: videoRect.offsetX + (d.position.x / 100) * videoRect.renderedW - 12,
-                    top: videoRect.offsetY + (d.position.y / 100) * videoRect.renderedH - 12,
-                  },
-                ]}
-              >
-                <Text style={styles.dancerText}>{d.id}</Text>
-              </View>
-            ))}
-            {/* Uncalibrated warning */}
-            {!choreo.calibration?.calibrated && (
-              <View style={styles.calibOverlayWarning}>
-                <Text style={styles.calibOverlayWarningText}>
-                  {t("editor", "not_calibrated")}
-                </Text>
-              </View>
-            )}
-          </View>
-        )}
-
         {calibrationMode && (
           <Pressable
             style={styles.calibrationHitArea}
@@ -365,37 +337,6 @@ const styles = StyleSheet.create({
     position: "relative",
     width: "100%",
     backgroundColor: "#121516",
-  },
-  dancerOverlay: {
-    ...StyleSheet.absoluteFillObject,
-  },
-  dancerBadge: {
-    position: "absolute",
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "rgba(0, 135, 126, 0.8)",
-  },
-  dancerText: {
-    color: "#ffffff",
-    fontSize: 12,
-    fontWeight: "700",
-  },
-  calibOverlayWarning: {
-    position: "absolute",
-    bottom: 4,
-    alignSelf: "center",
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-    borderRadius: 6,
-    backgroundColor: "rgba(0,0,0,0.55)",
-  },
-  calibOverlayWarningText: {
-    color: "#f0c36b",
-    fontSize: 11,
-    fontWeight: "600",
   },
   calibrationHitArea: {
     ...StyleSheet.absoluteFillObject,

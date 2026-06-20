@@ -39,7 +39,7 @@ with real labeled frames before treating metrics as an acceptance result.
 - `name` — 视频标识
 - `path` — 视频文件路径
 - `frames[].time` — 时间戳（秒）
-- `frames[].expectedPeople` — 该帧期望人数（装饰字段，暂不纳入指标计算）
+- `frames[].expectedPeople` — 该帧期望人数，用于人工验收时对照人数误差
 - `frames[].annotations` — 人工标注点，`x`/`y` 为 0–1 归一化坐标
 
 ## 评估脚本
@@ -67,6 +67,9 @@ with real labeled frames before treating metrics as an acceptance result.
 | `expectedCount` | `number` | 人工标注总点数 |
 | `predictedCount` | `number` | AI 输出候选点数 |
 | `matchedCount` | `number` | 成功匹配的 AI 点数 |
+| `falsePositiveCount` | `number` | 未匹配到人工标注的 AI 点数 |
+| `countError` | `number` | predictedCount - expectedCount，正数表示过检 |
+| `precision` | `number` | 精确率 = matchedCount / predictedCount |
 | `recall` | `number` | 召回率 = matchedCount / expectedCount |
 | `averagePixelError` | `number \| null` | AI 到人工标注的平均像素误差 |
 | `averageConfirmedPixelError` | `number \| null` | 人工修正到标注的平均像素误差 |
@@ -76,7 +79,7 @@ with real labeled frames before treating metrics as an acceptance result.
 
 从验收配置 JSON 运行完整评估。将归一化坐标转为像素坐标后逐帧调用 `evaluateSingleFrame`。
 
-**返回值**：`VideoEvalResult[]`，每视频包含 `totalExpected`、`totalMatched`、`recall`、`averagePixelError`、`averageConfirmedPixelError` 和逐帧结果 `frameResults`。
+**返回值**：`VideoEvalResult[]`，每视频包含 `totalExpected`、`totalPredicted`、`totalMatched`、`totalFalsePositiveCount`、`totalCountError`、`recall`、`precision`、`averagePixelError`、`averageConfirmedPixelError` 和逐帧结果 `frameResults`。
 
 ### 兼容 API（`evaluateRecognitionSample` / `evaluateRecognitionSet`）
 
@@ -97,6 +100,9 @@ with real labeled frames before treating metrics as an acceptance result.
 ## 指标说明
 
 - **recall**：成功匹配的 AI 候选点数 / 人工标注总点数。衡量 AI 对人数的覆盖程度。
+- **precision**：成功匹配的 AI 候选点数 / AI 输出候选点数。衡量 AI 是否过检。
+- **falsePositiveCount**：没有匹配到人工标注的 AI 候选点数量。用于捕捉"5 人识别成 7 人"这类问题。
+- **countError**：AI 输出人数减去人工标注人数。正数表示多识别，负数表示少识别。
 - **averagePixelError**：所有成功匹配的 AI 点到其对应标注点的平均欧几里得距离。衡量 AI 的定位精度。
 - **averageConfirmedPixelError**：人工修正点到最近标注点的平均欧几里得距离。衡量"修完之后有多准"——如果这项显著低于 averagePixelError，说明"虽然 AI 不准但容易修"。
 

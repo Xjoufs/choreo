@@ -59,7 +59,7 @@ export default function FormationEditor() {
   } = editor;
 
   /* ── AI 候选点 ─────────────────────────────────────── */
-  const { candidates, setCandidates, expectedPeople } = useAICandidates();
+  const { candidates, setCandidates, runSummary, expectedPeople } = useAICandidates();
 
   /* ── 本地状态 ────────────────────────────────────────── */
 
@@ -698,6 +698,25 @@ export default function FormationEditor() {
             <DebugSectionHeader
               label={`AI Candidates (${candidates.length}/${expectedPeople} expected)`}
             />
+            {runSummary && (
+              <>
+                <DebugRow
+                  label="raw -> accepted"
+                  value={`${runSummary.rawDetected} -> ${runSummary.acceptedCount}/${runSummary.expectedPeople}`}
+                />
+                <DebugRow
+                  label="filtered"
+                  value={`${runSummary.rejected.length}`}
+                />
+                {runSummary.rejected.slice(0, 5).map((r) => (
+                  <DebugRow
+                    key={`rejected-${r.id}-${r.reason}`}
+                    label={`reject #${r.id}`}
+                    value={r.reason}
+                  />
+                ))}
+              </>
+            )}
             {candidates.length === 0 ? (
               <DebugRow label="(empty)" value="无候选点" />
             ) : (

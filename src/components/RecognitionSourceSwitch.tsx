@@ -19,7 +19,8 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { ChoreographyContext } from "../state/ChoreographyContext";
 import { LINE, MUTED, TEAL, TEAL_DARK } from "../constants/theme";
 
-const SOURCES: { key: "mock" | "cv"; label: string }[] = [
+const SOURCES: { key: "none" | "mock" | "cv"; label: string }[] = [
+  { key: "none", label: "None" },
   { key: "mock", label: "Mock" },
   { key: "cv", label: "CV Pipeline" },
 ];

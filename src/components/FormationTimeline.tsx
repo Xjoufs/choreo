@@ -42,6 +42,7 @@ export default function FormationTimeline() {
   /* 多选状态 */
   const [multiSelectIds, setMultiSelectIds] = useState<Set<string>>(new Set());
   const [isMultiSelectMode, setIsMultiSelectMode] = useState(false);
+  const [isCollapsed, setIsCollapsed] = useState(false);
 
   const scrollRef = useRef<ScrollView>(null);
 
@@ -135,6 +136,7 @@ export default function FormationTimeline() {
     () => formations.findIndex((f) => f.formationId === selectedId),
     [formations, selectedId],
   );
+  const selectedFormation = selectedIndex >= 0 ? formations[selectedIndex] : null;
 
   /* ── 空状态 ──────────────────────────────────────────── */
 
@@ -152,8 +154,39 @@ export default function FormationTimeline() {
 
   /* ── 渲染 ────────────────────────────────────────────── */
 
+  if (isCollapsed) {
+    return (
+      <View style={[styles.container, styles.collapsedContainer]}>
+        <Pressable
+          style={styles.collapsedBar}
+          onPress={() => setIsCollapsed(false)}
+        >
+          <Feather name="chevron-up" size={16} color={TEAL_DARK} />
+          <Text style={styles.collapsedText}>
+            队形 {formations.length}
+            {selectedFormation ? ` · 当前 ${selectedFormation.name}` : " · 未选择"}
+          </Text>
+        </Pressable>
+      </View>
+    );
+  }
+
   return (
     <View style={styles.container}>
+      <View style={styles.timelineHeader}>
+        <Text style={styles.timelineTitle}>
+          队形 {formations.length}
+          {selectedFormation ? ` · 当前 ${selectedFormation.name}` : ""}
+        </Text>
+        <Pressable
+          style={styles.collapseBtn}
+          onPress={() => setIsCollapsed(true)}
+        >
+          <Feather name="chevron-down" size={14} color={MUTED} />
+          <Text style={styles.collapseText}>收起</Text>
+        </Pressable>
+      </View>
+
       {/* 多选模式工具栏 */}
       {isMultiSelectMode && (
         <View style={styles.multiSelectBar}>
@@ -227,6 +260,50 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: LINE,
     paddingBottom: 4,
+  },
+  collapsedContainer: {
+    paddingBottom: 0,
+  },
+  collapsedBar: {
+    minHeight: 36,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 14,
+    backgroundColor: "#ffffff",
+  },
+  collapsedText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: TEAL_DARK,
+  },
+  timelineHeader: {
+    minHeight: 34,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: LINE,
+    backgroundColor: "#ffffff",
+  },
+  timelineTitle: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: INK,
+  },
+  collapseBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 6,
+  },
+  collapseText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: MUTED,
   },
   inner: {
     height: 100,

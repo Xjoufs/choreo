@@ -44,9 +44,42 @@ const sample = evaluateRecognitionSample({
 assertEqual(sample.expectedCount, 3, "expectedCount");
 assertEqual(sample.predictedCount, 2, "predictedCount");
 assertEqual(sample.matchedCount, 2, "matchedCount");
+assertEqual(sample.falsePositiveCount, 0, "falsePositiveCount");
+assertEqual(sample.countError, -1, "countError");
+assertClose(sample.precision, 1, "precision");
 assertClose(sample.recall, 2 / 3, "recall");
 assertClose(sample.averagePixelError, 7.5, "averagePixelError");
 assertClose(sample.averageConfirmedPixelError, 2.01, "averageConfirmedPixelError", 0.01);
+
+const overDetected = evaluateRecognitionSample({
+  sampleId: "video-a@30",
+  videoId: "video-a",
+  timestampSec: 30,
+  maxMatchDistancePx: 30,
+  expectedImagePoints: [
+    { x: 100, y: 500 },
+    { x: 250, y: 500 },
+    { x: 400, y: 500 },
+    { x: 550, y: 500 },
+    { x: 700, y: 500 },
+  ],
+  aiImagePoints: [
+    { x: 100, y: 500 },
+    { x: 250, y: 500 },
+    { x: 400, y: 500 },
+    { x: 550, y: 500 },
+    { x: 700, y: 500 },
+    { x: 100, y: 100 },
+    { x: 750, y: 80 },
+  ],
+});
+
+assertEqual(overDetected.expectedCount, 5, "overDetected expectedCount");
+assertEqual(overDetected.predictedCount, 7, "overDetected predictedCount");
+assertEqual(overDetected.matchedCount, 5, "overDetected matchedCount");
+assertEqual(overDetected.falsePositiveCount, 2, "overDetected falsePositiveCount");
+assertEqual(overDetected.countError, 2, "overDetected countError");
+assertClose(overDetected.precision, 5 / 7, "overDetected precision");
 
 const set = evaluateRecognitionSet([
   {

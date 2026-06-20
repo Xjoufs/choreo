@@ -36,6 +36,12 @@ export interface SingleFrameResult {
   predictedCount: number;
   /** 成功匹配到人工标注的 AI 候选点数 */
   matchedCount: number;
+  /** AI points that did not match any expected annotation. */
+  falsePositiveCount: number;
+  /** predictedCount - expectedCount; positive means over-detected. */
+  countError: number;
+  /** matchedCount / predictedCount; 0 when there are no AI points. */
+  precision: number;
   /** 召回率 = matchedCount / expectedCount */
   recall: number;
   /** AI 候选点到最近人工标注点的平均像素误差（仅 matched 点） */
@@ -62,6 +68,12 @@ export interface EvaluationSetResult {
   sampleCount: number;
   /** 平均召回率 */
   averageRecall: number;
+  /** Average precision across samples. */
+  averagePrecision: number;
+  /** Sum of unmatched AI points across samples. */
+  totalFalsePositiveCount: number;
+  /** Sum of predictedCount - expectedCount across samples. */
+  totalCountError: number;
   /** 平均像素误差（AI 到标注） */
   averagePixelError: number | null;
   /** 平均确认后像素误差 */
@@ -90,6 +102,9 @@ export interface LegacySampleResult {
   expectedCount: number;
   predictedCount: number;
   matchedCount: number;
+  falsePositiveCount: number;
+  countError: number;
+  precision: number;
   recall: number;
   averagePixelError: number | null;
   averageConfirmedPixelError: number | null;
@@ -190,6 +205,9 @@ export function evaluateSingleFrame(input: SingleFrameInput): SingleFrameResult 
       expectedCount: 0,
       predictedCount,
       matchedCount: 0,
+      falsePositiveCount: predictedCount,
+      countError: predictedCount,
+      precision: 0,
       recall: 0,
       averagePixelError: null,
       averageConfirmedPixelError: null,
@@ -202,6 +220,9 @@ export function evaluateSingleFrame(input: SingleFrameInput): SingleFrameResult 
       expectedCount,
       predictedCount: 0,
       matchedCount: 0,
+      falsePositiveCount: 0,
+      countError: -expectedCount,
+      precision: 0,
       recall: 0,
       averagePixelError: null,
       averageConfirmedPixelError: null,
@@ -211,6 +232,9 @@ export function evaluateSingleFrame(input: SingleFrameInput): SingleFrameResult 
   // 贪心匹配
   const matches = greedyMatch(ai, expected, maxMatchDistancePx);
   const matchedCount = matches.length;
+  const falsePositiveCount = predictedCount - matchedCount;
+  const countError = predictedCount - expectedCount;
+  const precision = predictedCount > 0 ? matchedCount / predictedCount : 0;
 
   // 计算平均像素误差（匹配到的 AI 点到其对应标注点的平均距离）
   let averagePixelError: number | null = null;
@@ -254,6 +278,9 @@ export function evaluateSingleFrame(input: SingleFrameInput): SingleFrameResult 
     expectedCount,
     predictedCount,
     matchedCount,
+    falsePositiveCount,
+    countError,
+    precision,
     recall: matchedCount / expectedCount,
     averagePixelError,
     averageConfirmedPixelError,
@@ -281,6 +308,9 @@ export function evaluateRecognitionSample(
     expectedCount: result.expectedCount,
     predictedCount: result.predictedCount,
     matchedCount: result.matchedCount,
+    falsePositiveCount: result.falsePositiveCount,
+    countError: result.countError,
+    precision: result.precision,
     recall: result.recall,
     averagePixelError: result.averagePixelError,
     averageConfirmedPixelError: result.averageConfirmedPixelError,
@@ -298,6 +328,13 @@ export function evaluateRecognitionSet(
   const sampleCount = results.length;
   const totalRecall = results.reduce((sum, r) => sum + r.recall, 0);
   const averageRecall = sampleCount > 0 ? totalRecall / sampleCount : 0;
+  const totalPrecision = results.reduce((sum, r) => sum + r.precision, 0);
+  const averagePrecision = sampleCount > 0 ? totalPrecision / sampleCount : 0;
+  const totalFalsePositiveCount = results.reduce(
+    (sum, r) => sum + r.falsePositiveCount,
+    0,
+  );
+  const totalCountError = results.reduce((sum, r) => sum + r.countError, 0);
 
   // 平均像素误差（有值的样本取平均）
   const pixelErrors = results
@@ -316,7 +353,15 @@ export function evaluateRecognitionSet(
       ? confirmedErrors.reduce((s, v) => s + v, 0) / confirmedErrors.length
       : null;
 
-  return { sampleCount, averageRecall, averagePixelError, averageConfirmedPixelError };
+  return {
+    sampleCount,
+    averageRecall,
+    averagePrecision,
+    totalFalsePositiveCount,
+    totalCountError,
+    averagePixelError,
+    averageConfirmedPixelError,
+  };
 }
 
 // -------------------------------------------------------------------------
@@ -362,8 +407,12 @@ export interface EvalConfig {
 export interface VideoEvalResult {
   name: string;
   totalExpected: number;
+  totalPredicted: number;
   totalMatched: number;
+  totalFalsePositiveCount: number;
+  totalCountError: number;
   recall: number;
+  precision: number;
   averagePixelError: number | null;
   averageConfirmedPixelError: number | null;
   frameResults: SingleFrameResult[];
@@ -403,8 +452,15 @@ export function evaluateFromConfig(
     });
 
     const totalExpected = frameResults.reduce((s, r) => s + r.expectedCount, 0);
+    const totalPredicted = frameResults.reduce((s, r) => s + r.predictedCount, 0);
     const totalMatched = frameResults.reduce((s, r) => s + r.matchedCount, 0);
+    const totalFalsePositiveCount = frameResults.reduce(
+      (s, r) => s + r.falsePositiveCount,
+      0,
+    );
+    const totalCountError = frameResults.reduce((s, r) => s + r.countError, 0);
     const recall = totalExpected > 0 ? totalMatched / totalExpected : 0;
+    const precision = totalPredicted > 0 ? totalMatched / totalPredicted : 0;
 
     const pixelErrors = frameResults
       .filter((r) => r.averagePixelError !== null)
@@ -425,8 +481,12 @@ export function evaluateFromConfig(
     return {
       name: video.name,
       totalExpected,
+      totalPredicted,
       totalMatched,
+      totalFalsePositiveCount,
+      totalCountError,
       recall,
+      precision,
       averagePixelError,
       averageConfirmedPixelError,
       frameResults,
