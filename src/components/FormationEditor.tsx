@@ -16,13 +16,15 @@ import {
 import Svg, { Circle, G, Line, Path, Rect, Text as SvgText } from "react-native-svg";
 
 import type { FormationDancer } from "../types/formation";
-import { INK, LINE, MUTED, TEAL } from "../constants/theme";
+import { INK, LINE, MUTED, RED, TEAL } from "../constants/theme";
 import DancerMarker from "./DancerMarker";
 import { useFormationEditor } from "../hooks/useFormationEditor";
 import { useAICandidates, type AICandidate } from "../state/AICandidateContext";
 
 /** 紫色（AI 候选点主题色） */
 const PURPLE = "#a855f7";
+/** 低置信度阈值 */
+const LOW_CONF_THRESHOLD = 0.3;
 
 /* ─── 常量 ──────────────────────────────────────────────── */
 
@@ -57,7 +59,7 @@ export default function FormationEditor() {
   } = editor;
 
   /* ── AI 候选点 ─────────────────────────────────────── */
-  const { candidates, setCandidates } = useAICandidates();
+  const { candidates, setCandidates, expectedPeople } = useAICandidates();
 
   /* ── 本地状态 ────────────────────────────────────────── */
 
@@ -673,17 +675,56 @@ export default function FormationEditor() {
           />
           <Text style={styles.debugToggleText}>
             Debug {debugInfo ? `(${debugInfo.source})` : '(无数据)'}
+            {candidates.length > 0 && ` · AI ${candidates.length}/${expectedPeople}`}
           </Text>
         </Pressable>
-        {showDebug && debugInfo && (
+        {showDebug && (
           <View style={styles.debugPanel}>
-            <DebugRow label="clientX/Y" value={`${safeFixed(debugInfo.clientX, 1)}, ${safeFixed(debugInfo.clientY, 1)}`} />
-            <DebugRow label="normalized" value={`${safeFixed(debugInfo.normalizedX, 4)}, ${safeFixed(debugInfo.normalizedY, 4)}`} />
-            <DebugRow label="source" value={debugInfo.source} />
-            <DebugRow label="rect left" value={safeFixed(debugInfo.rectLeft, 1)} />
-            <DebugRow label="rect top" value={safeFixed(debugInfo.rectTop, 1)} />
-            <DebugRow label="rect width" value={safeFixed(debugInfo.rectWidth, 1)} />
-            <DebugRow label="rect height" value={safeFixed(debugInfo.rectHeight, 1)} />
+            {/* ── Touch/rect info ── */}
+            {debugInfo && (
+              <>
+                <DebugSectionHeader label="Touch" />
+                <DebugRow label="clientX/Y" value={`${safeFixed(debugInfo.clientX, 1)}, ${safeFixed(debugInfo.clientY, 1)}`} />
+                <DebugRow label="normalized" value={`${safeFixed(debugInfo.normalizedX, 4)}, ${safeFixed(debugInfo.normalizedY, 4)}`} />
+                <DebugRow label="source" value={debugInfo.source} />
+                <DebugRow label="rect left" value={safeFixed(debugInfo.rectLeft, 1)} />
+                <DebugRow label="rect top" value={safeFixed(debugInfo.rectTop, 1)} />
+                <DebugRow label="rect width" value={safeFixed(debugInfo.rectWidth, 1)} />
+                <DebugRow label="rect height" value={safeFixed(debugInfo.rectHeight, 1)} />
+              </>
+            )}
+
+            {/* ── AI Candidate info ── */}
+            <DebugSectionHeader
+              label={`AI Candidates (${candidates.length}/${expectedPeople} expected)`}
+            />
+            {candidates.length === 0 ? (
+              <DebugRow label="(empty)" value="无候选点" />
+            ) : (
+              candidates.map((c) => {
+                const isLowConf = c.confidence < LOW_CONF_THRESHOLD;
+                return (
+                <View key={c.id} style={styles.debugCandidateBlock}>
+                  <Text style={styles.debugCandidateHead}>
+                    <Text style={isLowConf ? { color: RED, fontWeight: "700" } : undefined}>
+                      #{c.id}  {Math.round(c.confidence * 100)}%{isLowConf ? ' ⚠️低置信' : ''}
+                    </Text>
+                    {'  '}{c.source}  {c.reason}  {c.calibrated ? '✅' : '⚠️'}
+                  </Text>
+                  <View style={styles.debugCandidateRow}>
+                    <DebugRow
+                      label="rawImg"
+                      value={`(${safeFixed(c.rawImagePoint.x, 4)}, ${safeFixed(c.rawImagePoint.y, 4)})`}
+                    />
+                    <DebugRow
+                      label="stage"
+                      value={`(${safeFixed(c.stagePoint.x, 2)}, ${safeFixed(c.stagePoint.y, 2)})`}
+                    />
+                  </View>
+                </View>
+              );
+              })
+            )}
           </View>
         )}
       </View>
@@ -752,6 +793,12 @@ function DebugRow({ label, value }: { label: string; value: string }) {
       <Text style={styles.debugLabel}>{label}</Text>
       <Text style={styles.debugValue} selectable>{value}</Text>
     </View>
+  );
+}
+
+function DebugSectionHeader({ label }: { label: string }) {
+  return (
+    <Text style={styles.debugSectionHeader}>{label}</Text>
   );
 }
 
@@ -922,6 +969,30 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingBottom: 8,
     gap: 2,
+  },
+  debugSectionHeader: {
+    fontSize: 10,
+    fontWeight: "700",
+    color: PURPLE,
+    marginTop: 4,
+    marginBottom: 2,
+    letterSpacing: 0.3,
+  },
+  debugCandidateBlock: {
+    marginBottom: 4,
+    paddingLeft: 4,
+    borderLeftWidth: 2,
+    borderLeftColor: PURPLE + "40",
+  },
+  debugCandidateHead: {
+    fontSize: 9,
+    fontWeight: "600",
+    color: INK,
+    fontFamily: Platform.OS === "web" ? "monospace" : undefined,
+    marginBottom: 1,
+  },
+  debugCandidateRow: {
+    gap: 1,
   },
   debugRow: {
     flexDirection: "row",

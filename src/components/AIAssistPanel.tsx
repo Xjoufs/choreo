@@ -99,7 +99,10 @@ export default function AIAssistPanel() {
   const matched = candidates.length;
   const hasCandidates = candidates.length > 0;
 
-  /* ── 核心：当前帧 AI 点位建议 ────────────────────────── */
+/** 低置信度阈值：confidence < 0.3 时标记为低置信度 */
+const LOW_CONF_THRESHOLD = 0.3;
+
+/* ── 核心：当前帧 AI 点位建议 ────────────────────────── */
 
   const handleCurrentFrameAI = async () => {
     if (!videoReady || isRunning) return;
@@ -177,6 +180,7 @@ export default function AIAssistPanel() {
             return null;
           }
 
+          const isCalibrated = choreo.calibration?.calibrated === true;
           return {
             id: idx + 1,
             x: Math.round((stagePoint.x / 100) * 1000) / 1000,
@@ -185,9 +189,10 @@ export default function AIAssistPanel() {
             source: bottomCenter.source,
             rawImagePoint: { x, y },
             stagePoint,
-            reason: choreo.calibration?.calibrated
+            reason: isCalibrated
               ? "calibrated_homography"
               : "uncalibrated_linear",
+            calibrated: isCalibrated,
           };
         })
         .filter((c): c is AICandidate => c !== null);
@@ -215,12 +220,14 @@ export default function AIAssistPanel() {
       if (matchedCount < totalNeeded) {
         Alert.alert(
           "点位建议完成",
-          `AI 匹配 ${matchedCount}/${totalNeeded}，请手动补齐缺失点位。`,
+          `AI 匹配 ${matchedCount}/${totalNeeded}，请手动补齐缺失点位。` +
+          "\n\n不满足预期人数不影响手动编辑，可在舞台上自由添加。",
         );
       } else {
         Alert.alert(
           "点位建议完成",
-          `AI 匹配 ${matchedCount}/${totalNeeded}，请调整后点击确认应用。`,
+          `AI 匹配 ${matchedCount}/${totalNeeded}，请调整后点击确认应用。` +
+          "\n\n不满足预期人数不影响手动编辑，可在舞台上自由添加。",
         );
       }
     } catch (err) {
@@ -245,6 +252,17 @@ export default function AIAssistPanel() {
     if (!formation) {
       Alert.alert("提示", "选中的队形不存在");
       return;
+    }
+
+    // T-074: 确认应用前检查未校准警告
+    const uncalibrated = candidates.filter((c) => !c.calibrated);
+    if (uncalibrated.length > 0) {
+      Alert.alert(
+        "未校准警告",
+        `有 ${uncalibrated.length}/${candidates.length} 个候选点未完成视频四点校准，站位仅为近似映射。` +
+        "\n\n确认后仍可应用，且可在舞台上手动拖动调整。不影响手动添加舞者。",
+      );
+      // 仅警告，不阻止写入
     }
 
     // 将候选点转换为 FormationDancer (0-100)
@@ -390,19 +408,34 @@ export default function AIAssistPanel() {
           {/* ── 候选点列表 ─────────────────────────────────── */}
           {hasCandidates && (
             <View style={styles.candidateList}>
-              {candidates.map((c, idx) => (
-                <View key={c.id} style={styles.candidateRow}>
-                  <Text style={styles.candidateIndex}>#{idx + 1}</Text>
-                  <Text style={styles.candidateCoord}>
-                    stage ({c.stagePoint.x.toFixed(1)}, {c.stagePoint.y.toFixed(1)}) · {formatCandidateSource(c.source)}
-                    {" · "}
-                    {c.reason === "calibrated_homography" ? "已校准" : "近似"}
-                  </Text>
-                  <Text style={styles.candidateConf}>
-                    置信度 {Math.round(c.confidence * 100)}%
-                  </Text>
-                </View>
-              ))}
+              {candidates.map((c, idx) => {
+                const isLowConf = c.confidence < LOW_CONF_THRESHOLD;
+                return (
+                  <View
+                    key={c.id}
+                    style={[
+                      styles.candidateRow,
+                      isLowConf && styles.candidateRowLowConf,
+                    ]}
+                  >
+                    <Text style={styles.candidateIndex}>#{idx + 1}</Text>
+                    <Text style={styles.candidateCoord}>
+                      stage ({c.stagePoint.x.toFixed(1)}, {c.stagePoint.y.toFixed(1)}) · {formatCandidateSource(c.source)}
+                      {" · "}
+                      {c.reason === "calibrated_homography" ? "已校准" : "近似"}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.candidateConf,
+                        isLowConf && styles.candidateConfLow,
+                      ]}
+                    >
+                      置信度 {Math.round(c.confidence * 100)}%
+                      {isLowConf ? " ⚠️低" : ""}
+                    </Text>
+                  </View>
+                );
+              })}
             </View>
           )}
 
@@ -700,6 +733,11 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     backgroundColor: "#fafafa",
   },
+  candidateRowLowConf: {
+    backgroundColor: "#fff5f5",
+    borderLeftWidth: 2,
+    borderLeftColor: RED,
+  },
   candidateIndex: {
     fontSize: 12,
     fontWeight: "700",
@@ -716,6 +754,10 @@ const styles = StyleSheet.create({
   candidateConf: {
     fontSize: 11,
     color: MUTED,
+  },
+  candidateConfLow: {
+    color: RED,
+    fontWeight: "700",
   },
 
   footnote: {

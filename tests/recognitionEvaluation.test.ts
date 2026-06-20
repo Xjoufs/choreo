@@ -1,7 +1,7 @@
 import {
   evaluateRecognitionSample,
   evaluateRecognitionSet,
-} from "../src/utils/recognitionEvaluation";
+} from "../src/cv/recognitionEvaluation";
 
 function assertEqual<T>(actual: T, expected: T, message: string): void {
   if (actual !== expected) {

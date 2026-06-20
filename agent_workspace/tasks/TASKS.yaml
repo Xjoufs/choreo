@@ -1563,6 +1563,112 @@ tasks:
       - 无 useAICandidates must be used inside Provider 错误
       - npx tsc --noEmit 通过
 
+  - id: T-071
+    title: 四点视频校准 + AI 候选点舞台映射
+    status: done
+    priority: 109
+    depends_on:
+      - T-069
+      - T-070
+    assigned_to: Worker
+    current_node: worker
+    retry_count: 0
+    git_required: true
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-071.md
+    acceptance:
+      - 校准入口在主流程可见
+      - 四点校准后 AI 候选点位置合理
+      - 未校准显示提示
+      - calibration 保存后不丢失
+      - npx tsc --noEmit 通过
+
+  - id: T-072
+    title: AI 候选点数据结构与 Debug 面板
+    status: done
+    priority: 108
+    depends_on:
+      - T-071
+    assigned_to: Worker
+    current_node: worker
+    retry_count: 0
+    git_required: true
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-072.md
+    acceptance:
+      - 候选点字段完整
+      - Debug 面板显示 rawImagePoint/stagePoint/confidence/reason/calibrated
+      - npx tsc --noEmit 通过
+
+  - id: T-073
+    title: expectedPeople 接入质量评估，清理硬编码
+    status: done
+    priority: 107
+    depends_on:
+      - T-072
+    assigned_to: Worker
+    current_node: worker
+    retry_count: 0
+    git_required: true
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-073.md
+    acceptance:
+      - expectedPeople 控制候选点数
+      - UI 显示 matched/expectedPeople
+      - 少识别不自动当可靠队形
+      - npx tsc --noEmit 通过
+
+  - id: T-074
+    title: AI 候选质量门控与用户提示
+    status: done
+    priority: 106
+    depends_on:
+      - T-073
+    assigned_to: Worker
+    current_node: worker
+    retry_count: 0
+    git_required: true
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-074.md
+    acceptance:
+      - 低置信度/未校准时明确提示
+      - 确认前不污染 formation
+      - npx tsc --noEmit 通过
+
+  - id: T-075
+    title: 小型验收集
+    status: done
+    priority: 105
+    depends_on:
+      - T-074
+    assigned_to: Worker
+    current_node: worker
+    retry_count: 0
+    git_required: true
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-075.md
+    acceptance:
+      - 3 视频 5 时间点验收配置
+      - 运行评估输出 metrics
+      - typecheck 通过
+
+  - id: T-076
+    title: MediaPipe 推理性能优化
+    status: done
+    priority: 104
+    depends_on:
+      - T-075
+    assigned_to: Worker
+    current_node: worker
+    retry_count: 0
+    git_required: true
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-076.md
+    acceptance:
+      - AI 建议期间 UI 不卡顿
+      - 不改变识别算法主逻辑
+      - npx tsc --noEmit 通过
+
 allowed_statuses:
   - todo
   - claimed

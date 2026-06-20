@@ -1,0 +1,68 @@
+task_id: "T-074"
+node: "worker"
+role: "Worker"
+status: "success"
+
+summary: >
+  AI 候选质量门控与用户提示：补充低置信度视觉标记、确认应用前未校准检查、
+  Alert 文案增加"不影响手动模式" reassurance。6 项 quality gates 全部就绪。
+
+input_files_read:
+  - src/components/AIAssistPanel.tsx
+  - src/components/FormationEditor.tsx
+  - src/state/AICandidateContext.tsx
+  - src/types/formation.ts
+  - src/constants/theme.ts
+
+files_changed:
+  - src/components/AIAssistPanel.tsx
+  - src/components/FormationEditor.tsx
+
+evidence:
+  - typecheck: "npx tsc --noEmit 通过，零错误"
+
+  - gate_coords_invalid: >
+      AIAssistPanel.tsx L191-195：归一化坐标 <0 或 >1 时 Alert "检测到人物但坐标不合法"
+      并 return，不写入候选点。
+
+  - gate_candidates_empty: >
+      AIAssistPanel.tsx L196-199：rawCandidates 全被过滤后 length === 0，
+      Alert + return，不写入 formation。
+
+  - gate_uncalibrated_marking: >
+      AIAssistPanel.tsx L193-195：候选点 reason 设为 "uncalibrated_linear"，
+      candidateCoord 显示"近似"而非"已校准"。
+
+  - gate_low_confidence_visual: >
+      AIAssistPanel.tsx L411-437：confidence < 0.3 时 candidateRow 获得
+      candidateRowLowConf 样式（红色左边框、浅红背景），candidateConfLow 样式
+      （红色加粗），文本附加 " ⚠️低"。
+      FormationEditor.tsx L704-709：debug 面板中低置信度候选点头部用
+      RED 加粗显示 + " ⚠️低置信" 标记。
+
+  - gate_people_mismatch: >
+      AIAssistPanel.tsx header badge 显示 matched/expectedPeople；
+      candidatesBar 显示 "AI 匹配 X/Y"；Alert 中显示 "AI 匹配 X/Y"。
+
+  - gate_confirm_before_write: >
+      AIAssistPanel.tsx L248-278：handleConfirmApply 才执行
+      choreoDispatch(UPDATE_FORMATION_DANCERS)；之前仅在 AICandidateContext
+      中维护候选人，不污染 ChoreographyContext。
+
+  - gate_uncalibrated_check_before_apply: >
+      AIAssistPanel.tsx L257-265：handleConfirmApply 中检查 candidates 中有无
+      !c.calibrated 的条目，有则显示 "未校准警告" Alert，
+      文案含 "不影响手动添加舞者"。
+
+  - alert_wording_reassurance: >
+      所有 AI 相关 Alert（点位建议完成、未校准警告）均追加
+      "不影响手动编辑" / "不影响手动添加舞者" 说明。
+
+risks:
+  - >
+    handleConfirmApply 中未校准警告仅 Alert 不阻塞。
+    若后续需要严格阻止写入，需改为 confirm dialog。
+  - >
+    低置信度阈值 0.3 为硬编码。如需可配置需提取到设置面板。
+
+next_node: "quality_gate"

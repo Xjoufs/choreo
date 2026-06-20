@@ -704,12 +704,18 @@ function CropComparisonTable({
   const detectionRatio =
     ffMax > 0 ? (mergedPersons / ffMax).toFixed(2) : "N/A";
 
+  // T-073: 用 expectedPeople 代替硬编码 4
+  const expected = fullFrameQuality.expectedPeople;
   const verdict =
-    mergedPersons >= 4
-      ? "✅ ROI 有效 — crop 后检测到 ≥4 人"
-      : mergedPersons <= 2
-        ? "⚠️ 建议转人工标点 — crop 后仍 ≤2 人"
-        : "➖ 中等提升 — crop 后 3 人";
+    expected !== undefined
+      ? mergedPersons >= expected
+        ? `✅ ROI 有效 — crop 后检测到 ≥${expected} 人`
+        : `⚠️ 检测不足 — crop 后 ${mergedPersons} 人，预期 ${expected} 人`
+      : mergedPersons >= 4
+        ? "✅ ROI 有效 — crop 后检测到 ≥4 人"
+        : mergedPersons <= 2
+          ? "⚠️ 建议转人工标点 — crop 后仍 ≤2 人"
+          : "➖ 中等提升 — crop 后 3 人";
 
   return (
     <View style={styles.comparisonTable}>

@@ -53,13 +53,8 @@ interface StageBoardProps {
   solo: boolean;
   /** Path strength, used for correction path geometry and rendering weight. */
   pathStrength: number;
-  /** Four-point calibration capture mode. */
-  calibrationMode: boolean;
-  /** Points already captured for the current manual calibration. */
-  calibrationPoints: StagePoint[];
   onSelect: (id: number) => void;
   onStrengthChange: (strength: number) => void;
-  onCalibrationPoint: (point: StagePoint) => void;
   /** Called when a correction point is selected via tap. */
   onPointSelect: (index: number) => void;
   /** Called when a point's coordinates change during drag. */
@@ -94,9 +89,7 @@ export default function StageBoard({
   visible,
   solo,
   pathStrength,
-  calibrationMode,
-  calibrationPoints,
-  onCalibrationPoint,
+
 }: StageBoardProps) {
   const { t } = useTranslation();
 
@@ -145,16 +138,15 @@ export default function StageBoard({
   /* ── PanResponder for edit modes ───────────────────────
    *
    * Rules:
-   *   - calibrationMode: always capture (calibration point placement)
    *   - Move / Add / Delete / Split: capture all touches
    *     (dancer pin interaction not needed while editing)
    *   - Select mode: do NOT capture — let dancer pin Pressables receive events
    *
-   * The transparent overlay has no explicit zIndex, so dancer pins (rendered later
-   * in the component tree) naturally stack above it.  Pin selection works normally
-   * in Select mode.  In edit modes the overlay captures first.
+   * Calibration is NOT handled in StageBoard — it's done via VideoPanel
+   * with video pixel coordinates. StageBoard uses viewBox (0-100) space
+   * which is incompatible.
    */
-  const shouldCapture = calibrationMode || editMode !== "Select";
+  const shouldCapture = editMode !== "Select";
 
   const panResponder = useMemo(
     () =>
@@ -165,11 +157,6 @@ export default function StageBoard({
 
         onPanResponderGrant: (evt: GestureResponderEvent, _gs: PanResponderGestureState) => {
           const pt = screenToViewBox(evt.nativeEvent.pageX, evt.nativeEvent.pageY);
-
-          if (calibrationMode) {
-            onCalibrationPoint(pt);
-            return;
-          }
 
           const nearest = findNearestPointIndex(pt, correctionPoints, HIT_THRESHOLD);
 
@@ -202,7 +189,7 @@ export default function StageBoard({
         },
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [shouldCapture, editMode, selectedPointIndex, correctionPoints, calibrationMode],
+    [shouldCapture, editMode, selectedPointIndex, correctionPoints],
   );
 
   /* ── SVG path rendering ──────────────────────────────── */
@@ -315,45 +302,8 @@ export default function StageBoard({
             );
           })}
 
-          {/* Manual calibration capture points */}
-          {calibrationPoints.map((point, index) => (
-            <Circle
-              key={`calib-${index}`}
-              cx={point.x}
-              cy={point.y}
-              r="1.7"
-              fill={AMBER}
-              stroke="#ffffff"
-              strokeWidth="0.55"
-            />
-          ))}
-          {calibrationPoints.map((point, index) => {
-            const next = calibrationPoints[index + 1];
-            if (!next) return null;
-            return (
-              <Line
-                key={`calib-line-${index}`}
-                x1={point.x}
-                y1={point.y}
-                x2={next.x}
-                y2={next.y}
-                stroke={AMBER}
-                strokeWidth="0.45"
-                strokeDasharray="1.4 1"
-              />
-            );
-          })}
-          {calibrationPoints.length === 4 && (
-            <Line
-              x1={calibrationPoints[3].x}
-              y1={calibrationPoints[3].y}
-              x2={calibrationPoints[0].x}
-              y2={calibrationPoints[0].y}
-              stroke={AMBER}
-              strokeWidth="0.45"
-              strokeDasharray="1.4 1"
-            />
-          )}
+          {/* 校准点视图：在 StageBoard 上不渲染视频像素坐标，
+              校准点在 VideoPanel 上以视频叠加层方式显示 */}
 
           {/* 校准状态指示器 */}
           {!calibration?.calibrated && (

@@ -1,0 +1,74 @@
+# Handoff: T-071 — 四点视频校准 + AI 候选点舞台映射 — 验证与补齐
+
+## Summary
+
+Completed full-link verification of the 4-point video calibration and AI candidate stage mapping pipeline. All 5 verification items pass. One design issue fixed (StageBoard coordinate space conflict).
+
+## Files Changed
+
+| File | Change |
+|------|--------|
+| `src/components/StageBoard.tsx` | Removed `calibrationMode`/`calibrationPoints`/`onCalibrationPoint` props and PanResponder capture logic. Calibration points were being captured in viewBox (0-100) space but calibration.corners expects video pixel coordinates — incompatible with VideoPanel's pixel-coordinate capture. Removed calibration point SVG rendering (incompatible space). Kept calibration status indicator text. |
+
+## Verification Results
+
+### 1. StudioEditor.tsx 校准入口 ✅
+- `renderCalibrationControls()` renders in main layout (both wide-screen `leftColumn` and narrow-screen `ScrollView`)
+- "视频校准" button exists and toggles `calibrationMode`
+- `handleCalibrationPoint` correctly sets `choreo.calibration` via `APPLY_EDIT_PATCH` with proper field shapes:
+  - `calibrated: true`
+  - `corners: [P0..P3]` in video pixel coordinates
+  - `targetRect: [0,0], [100,0], [100,100], [0,100]`
+  - `sourceSize` from videoInfo (fallback 1920x1080)
+- Clear calibration via `CLEAR_CALIBRATION` action
+
+### 2. VideoPanel.tsx 校准点击 ✅
+- `handleCalibrationPress` correctly extracts video pixel coordinates:
+  - Uses `videoRect` offsetX/Y to subtract contain-mode black border
+  - Checks if click is within rendered video bounds (black bars ignored)
+  - Maps rendered pixel → original video pixel via `(clickOffset / renderedWH) * videoInfo.wh`
+- `calibrationSourceSize` used to render existing calibration points in correct position
+
+### 3. AIAssistPanel.tsx 映射 ✅
+- `handleCurrentFrameAI` calls `videoToStagePoint(..., choreo.calibration)` with all 5 required parameters
+- Uncalibrated → `reason: "uncalibrated_linear"` (falls back to linear scaling)
+- Calibrated → `reason: "calibrated_homography"` (uses `calibratedVideoToStage` → homography transform)
+- `stagePoint` stored in 0-100 coordinate space for `handleConfirmApply` output
+
+### 4. 数据隔离 ✅
+- AI candidates stored in `AICandidateContext` (separate React context)
+- Not written into `ChoreographyContext` or `formations` array until `handleConfirmApply` dispatches `UPDATE_FORMATION_DANCERS`
+- `handleClearCandidates` clears local state only
+
+### 5. 持久化 ✅
+- `stateToProjectFile` serializes calibration: `calibration.corners`, `.targetRect`, `.sourceSize`, `.calibrated`
+- `DanceProjectFile` type definition includes `CalibrationMeta` with matching shape
+- `app/index.tsx` → `handleLoadProject` dispatches `RESTORE_PROJECT_DATA` with `projectFile.calibration`
+- Reducer `RESTORE_PROJECT_DATA` restores `calibration` field to state
+- Full round-trip verified: save → load → restore
+
+## Evidence
+
+- `npx tsc --noEmit` — passes with zero errors
+- All code paths traced end-to-end:
+  - **Save**: StudioEditor → handleSave → saveProject → stateToProjectFile (calibration included) → AsyncStorage
+  - **Load**: app/index.tsx → handleLoadProject → loadProject → RESTORE_PROJECT_DATA (calibration restored)
+  - **Calibrate**: VideoPanel click (contain-aware) → handleCalibrationPoint → APPLY_EDIT_PATCH → state.calibration
+  - **Map**: AIAssistPanel → videoToStagePoint (reads state.calibration) → homography if calibrated, linear if not
+  - **Confirm**: handleConfirmApply → UPDATE_FORMATION_DANCERS (uses candidates.stagePoint, 0-100)
+
+## Fix Applied
+
+**Bug**: StageBoard.tsx captured calibration clicks via PanResponder in `screenToViewBox()` (viewBox 0-100 space). The `calibration.corners` type specifies video pixel coordinates. Both flowed to the same `handleCalibrationPoint` in StudioEditor, creating a mixed-coordinate-space hazard.
+
+**Fix**: Removed `calibrationMode` PanResponder capture from StageBoard. Calibration is handled exclusively by VideoPanel (which uses proper video pixel coordinates). StageBoard's `shouldCapture` now only depends on `editMode !== "Select"`. StageBoard is currently imported but not rendered in StudioEditor (absorbed by FormationEditor), but the fix prevents future regressions.
+
+## Risks
+
+- **StageBoard unused import**: StageBoard is imported at line 25 of `StudioEditor.tsx` but never rendered. Should be removed in a future cleanup task.
+- **StageBoard is @deprecated**: File header already marks it as deprecated. Consider removing entirely.
+- **Manual calibration sourceSize**: Uses `videoInfo.width/height ?? 1920/1080` — if videoInfo is null (no video loaded), calibration mode is not accessible (renderCalibrationControls returns null), so the fallback won't be hit in practice.
+
+## next_node
+
+Quality Gate — the pipeline is complete; recommend review of the StageBoard cleanup and handoff documentation.

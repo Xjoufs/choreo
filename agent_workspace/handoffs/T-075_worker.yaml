@@ -1,0 +1,75 @@
+task_id: "T-075"
+node: "worker"
+role: "Worker"
+status: "success"
+
+summary: >
+  创建 src/cv/recognitionEvaluation.ts（评估脚本）、
+  docs/recognition-evaluation-config.json（验收配置模板）、
+  更新 docs/recognition-evaluation.md（文档说明）。
+  修复测试 import 路径及 package.json 脚本引用。
+  完整 typecheck 通过，legacy 回归测试通过。
+
+input_files_read:
+  - src/cv/types.ts
+  - src/cv/index.ts
+  - tests/recognitionEvaluation.test.ts
+  - docs/recognition-evaluation.md
+  - package.json
+  - tsconfig.json
+  - agent_workspace/tasks/T-075.md
+
+files_changed:
+  - src/cv/recognitionEvaluation.ts (new)
+  - docs/recognition-evaluation-config.json (new)
+  - docs/recognition-evaluation.md (updated)
+  - tests/recognitionEvaluation.test.ts (updated import path)
+  - package.json (updated test script path)
+
+evidence:
+  - typecheck: "npx tsc --noEmit 通过，零错误"
+
+  - evaluateSingleFrame_exists: >
+      src/cv/recognitionEvaluation.ts 导出 evaluateSingleFrame()，
+      接收 SingleFrameInput，返回 SingleFrameResult，包含 expectedCount、
+      predictedCount、matchedCount、recall、averagePixelError、
+      averageConfirmedPixelError、matchDetails。
+
+  - core_matching_algorithm: >
+      贪心匹配（Greedy Assignment）：计算所有 AI 点到所有标注点的欧几里得
+      距离 → 按距离升序排列 → 逐对匹配，跳过已匹配方。距离超过
+      maxMatchDistancePx（默认 80）的对无效。
+
+  - confirmed_pixel_error_logic: >
+      averageConfirmedPixelError：每个确认点找最近的人工标注点
+      （不限已匹配/未匹配），取平均距离。反映"修完之后有多准"。
+
+  - config_driven_support: >
+      evaluateFromConfig(config, videoWidth, videoHeight) 接受
+      EvalConfig，将归一化坐标（0–1）转为像素坐标后逐帧调用
+      evaluateSingleFrame，返回 VideoEvalResult[]。
+
+  - config_template: >
+      docs/recognition-evaluation-config.json 包含 3 个视频模板
+      （dance_sample_1、2、3），覆盖 2–6 人场景，每个视频含
+      time / expectedPeople / annotations 结构。
+
+  - legacy_compat: >
+      evaluateRecognitionSample() 和 evaluateRecognitionSet() 重导出，
+      测试 tests/recognitionEvaluation.test.ts 全部 assert 通过
+      （npm run test:recognition-evaluation 零错误）。
+
+  - docs_updated: >
+      docs/recognition-evaluation.md 新增：evaluateSingleFrame API
+      文档、evaluateFromConfig 说明、匹配算法描述、指标语义解释、
+      新版验收配置格式（归一化坐标）、运行方式说明。
+
+risks:
+  - >
+    低。所有新建/修改文件均为独立评估工具，不涉及主线 CV pipeline。
+    index.ts 暂不导出新模块（评估工具非主线能力），如需公开需手动添加。
+  - >
+    贪心匹配是近似最优，非 Hungarian 算法。对于每帧 ≤ 20 点的场景
+    差异可忽略。如需精确最优匹配可后续替换。
+
+next_node: "quality_gate"

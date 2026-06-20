@@ -1,18 +1,48 @@
-export interface RecognitionEvalPoint {
-  x: number;
-  y: number;
-}
+import {
+  evaluateFromConfig,
+  evaluateSingleFrame,
+  type EvalConfig,
+  type EvalFrameConfig,
+  type EvalVideoConfig,
+  type EvaluationSetResult,
+  type FrameAnnotation,
+  type MatchDetail,
+  type Point2D,
+  type SingleFrameInput,
+  type SingleFrameResult,
+  type VideoEvalResult,
+} from "../cv/recognitionEvaluation";
 
+export {
+  evaluateFromConfig,
+  evaluateSingleFrame,
+  type EvalConfig,
+  type EvalFrameConfig,
+  type EvalVideoConfig,
+  type EvaluationSetResult,
+  type FrameAnnotation,
+  type MatchDetail,
+  type Point2D,
+  type SingleFrameInput,
+  type SingleFrameResult,
+  type VideoEvalResult,
+};
+
+/** @deprecated Use `Point2D` from `src/cv/recognitionEvaluation`. */
+export type RecognitionEvalPoint = Point2D;
+
+/** @deprecated Use `SingleFrameInput` from `src/cv/recognitionEvaluation`. */
 export interface RecognitionEvalSampleInput {
   sampleId: string;
   videoId: string;
   timestampSec: number;
-  expectedImagePoints: RecognitionEvalPoint[];
-  aiImagePoints: RecognitionEvalPoint[];
-  confirmedImagePoints?: RecognitionEvalPoint[];
+  expectedImagePoints: Point2D[];
+  aiImagePoints: Point2D[];
+  confirmedImagePoints?: Point2D[];
   maxMatchDistancePx?: number;
 }
 
+/** @deprecated Use `SingleFrameResult` from `src/cv/recognitionEvaluation`. */
 export interface RecognitionEvalSampleMetrics {
   sampleId: string;
   videoId: string;
@@ -25,6 +55,7 @@ export interface RecognitionEvalSampleMetrics {
   averageConfirmedPixelError: number | null;
 }
 
+/** @deprecated Use `EvaluationSetResult` from `src/cv/recognitionEvaluation`. */
 export interface RecognitionEvalSetMetrics {
   sampleCount: number;
   averageRecall: number;
@@ -33,39 +64,25 @@ export interface RecognitionEvalSetMetrics {
   samples: RecognitionEvalSampleMetrics[];
 }
 
-const DEFAULT_MAX_MATCH_DISTANCE_PX = 80;
-
+/** @deprecated Use `evaluateSingleFrame` from `src/cv/recognitionEvaluation`. */
 export function evaluateRecognitionSample(
   input: RecognitionEvalSampleInput,
 ): RecognitionEvalSampleMetrics {
-  const maxDistance = input.maxMatchDistancePx ?? DEFAULT_MAX_MATCH_DISTANCE_PX;
-  const aiMatches = greedyMatchPoints(
-    input.expectedImagePoints,
-    input.aiImagePoints,
-    maxDistance,
-  );
-  const confirmedMatches = input.confirmedImagePoints
-    ? greedyMatchPoints(input.expectedImagePoints, input.confirmedImagePoints, maxDistance)
-    : [];
-
+  const result = evaluateSingleFrame(input);
   return {
     sampleId: input.sampleId,
     videoId: input.videoId,
     timestampSec: input.timestampSec,
-    expectedCount: input.expectedImagePoints.length,
-    predictedCount: input.aiImagePoints.length,
-    matchedCount: aiMatches.length,
-    recall:
-      input.expectedImagePoints.length > 0
-        ? aiMatches.length / input.expectedImagePoints.length
-        : 0,
-    averagePixelError: averageDistance(aiMatches),
-    averageConfirmedPixelError: input.confirmedImagePoints
-      ? averageDistance(confirmedMatches)
-      : null,
+    expectedCount: result.expectedCount,
+    predictedCount: result.predictedCount,
+    matchedCount: result.matchedCount,
+    recall: result.recall,
+    averagePixelError: result.averagePixelError,
+    averageConfirmedPixelError: result.averageConfirmedPixelError,
   };
 }
 
+/** @deprecated Use `evaluateFromConfig` or `evaluateSingleFrame`. */
 export function evaluateRecognitionSet(
   samples: RecognitionEvalSampleInput[],
 ): RecognitionEvalSetMetrics {
@@ -81,60 +98,8 @@ export function evaluateRecognitionSet(
   };
 }
 
-interface PointMatch {
-  expectedIndex: number;
-  predictedIndex: number;
-  distance: number;
-}
-
-function greedyMatchPoints(
-  expected: RecognitionEvalPoint[],
-  predicted: RecognitionEvalPoint[],
-  maxDistance: number,
-): PointMatch[] {
-  const pairs: PointMatch[] = [];
-  for (let e = 0; e < expected.length; e++) {
-    for (let p = 0; p < predicted.length; p++) {
-      const distance = pointDistance(expected[e], predicted[p]);
-      if (distance <= maxDistance) {
-        pairs.push({ expectedIndex: e, predictedIndex: p, distance });
-      }
-    }
-  }
-
-  pairs.sort((a, b) => a.distance - b.distance);
-
-  const usedExpected = new Set<number>();
-  const usedPredicted = new Set<number>();
-  const matches: PointMatch[] = [];
-
-  for (const pair of pairs) {
-    if (
-      usedExpected.has(pair.expectedIndex) ||
-      usedPredicted.has(pair.predictedIndex)
-    ) {
-      continue;
-    }
-    usedExpected.add(pair.expectedIndex);
-    usedPredicted.add(pair.predictedIndex);
-    matches.push(pair);
-  }
-
-  return matches;
-}
-
-function pointDistance(a: RecognitionEvalPoint, b: RecognitionEvalPoint): number {
-  const dx = a.x - b.x;
-  const dy = a.y - b.y;
-  return Math.sqrt(dx * dx + dy * dy);
-}
-
-function averageDistance(matches: PointMatch[]): number | null {
-  return averageNumber(matches.map((m) => m.distance));
-}
-
 function averageNullable(values: Array<number | null>): number | null {
-  return averageNumber(values.filter((v): v is number => v !== null));
+  return averageNumber(values.filter((value): value is number => value !== null));
 }
 
 function averageNumber(values: number[]): number | null {

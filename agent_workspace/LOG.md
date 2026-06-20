@@ -1,5 +1,13 @@
 # LOG
 
+## 2026-06-20 T-071 ~ T-076 recognition convergence
+- Added/accepted task cards and worker handoffs for T-071 through T-076.
+- Quality Gate scope: four-point video calibration, AI candidate debug metadata, expectedPeople quality display, candidate guardrails, recognition evaluation scaffold, and current UI-yield performance handling.
+- Resolved duplicate evaluation logic by keeping `src/cv/recognitionEvaluation.ts` canonical and making `src/utils/recognitionEvaluation.ts` a deprecated re-export.
+- Normalized `docs/recognition-evaluation-config.json` to a 3-video x 5-frame template; real video paths and manual labels still need to be filled during T-079.
+- Verification: `npm.cmd run test:recognition-evaluation` exit 0, `npm.cmd run typecheck` exit 0, `git diff --check` no whitespace errors, localhost web HTTP check returned 200.
+- Manual video regression was not completed in this pass because the repo has no local dance video assets; keep it as T-078/T-079 work with real sample media.
+
 ## 2026-06-15 T-010 工程骨架
 - 选择根目录 Expo / React Native 作为移动端工程技术基线。
 

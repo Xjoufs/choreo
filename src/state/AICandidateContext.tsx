@@ -41,6 +41,8 @@ export interface AICandidate {
   stagePoint: AICandidatePoint;
   /** Projection mode used to create stagePoint. */
   reason: AICandidateReason;
+  /** Whether the stagePoint was produced via calibrated homography. */
+  calibrated: boolean;
 }
 
 interface AICandidateContextValue {

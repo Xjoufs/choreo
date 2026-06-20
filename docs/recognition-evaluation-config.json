@@ -1,0 +1,187 @@
+{
+  "videos": [
+    {
+      "name": "template_front_full_stage",
+      "path": "assets/test-videos/replace-with-front-full-stage.mp4",
+      "frames": [
+        {
+          "time": 0,
+          "expectedPeople": 4,
+          "annotations": [
+            { "id": 1, "x": 0.2, "y": 0.76 },
+            { "id": 2, "x": 0.4, "y": 0.72 },
+            { "id": 3, "x": 0.6, "y": 0.72 },
+            { "id": 4, "x": 0.8, "y": 0.76 }
+          ]
+        },
+        {
+          "time": 12,
+          "expectedPeople": 4,
+          "annotations": [
+            { "id": 1, "x": 0.18, "y": 0.68 },
+            { "id": 2, "x": 0.38, "y": 0.62 },
+            { "id": 3, "x": 0.62, "y": 0.62 },
+            { "id": 4, "x": 0.82, "y": 0.68 }
+          ]
+        },
+        {
+          "time": 24,
+          "expectedPeople": 4,
+          "annotations": [
+            { "id": 1, "x": 0.25, "y": 0.58 },
+            { "id": 2, "x": 0.43, "y": 0.54 },
+            { "id": 3, "x": 0.57, "y": 0.54 },
+            { "id": 4, "x": 0.75, "y": 0.58 }
+          ]
+        },
+        {
+          "time": 36,
+          "expectedPeople": 4,
+          "annotations": [
+            { "id": 1, "x": 0.16, "y": 0.8 },
+            { "id": 2, "x": 0.45, "y": 0.66 },
+            { "id": 3, "x": 0.55, "y": 0.66 },
+            { "id": 4, "x": 0.84, "y": 0.8 }
+          ]
+        },
+        {
+          "time": 48,
+          "expectedPeople": 4,
+          "annotations": [
+            { "id": 1, "x": 0.28, "y": 0.7 },
+            { "id": 2, "x": 0.42, "y": 0.64 },
+            { "id": 3, "x": 0.58, "y": 0.64 },
+            { "id": 4, "x": 0.72, "y": 0.7 }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "template_oblique_stage",
+      "path": "assets/test-videos/replace-with-oblique-stage.mp4",
+      "frames": [
+        {
+          "time": 0,
+          "expectedPeople": 5,
+          "annotations": [
+            { "id": 1, "x": 0.18, "y": 0.78 },
+            { "id": 2, "x": 0.34, "y": 0.68 },
+            { "id": 3, "x": 0.5, "y": 0.58 },
+            { "id": 4, "x": 0.66, "y": 0.68 },
+            { "id": 5, "x": 0.82, "y": 0.78 }
+          ]
+        },
+        {
+          "time": 10,
+          "expectedPeople": 5,
+          "annotations": [
+            { "id": 1, "x": 0.2, "y": 0.74 },
+            { "id": 2, "x": 0.36, "y": 0.64 },
+            { "id": 3, "x": 0.52, "y": 0.54 },
+            { "id": 4, "x": 0.68, "y": 0.64 },
+            { "id": 5, "x": 0.84, "y": 0.74 }
+          ]
+        },
+        {
+          "time": 20,
+          "expectedPeople": 5,
+          "annotations": [
+            { "id": 1, "x": 0.24, "y": 0.7 },
+            { "id": 2, "x": 0.38, "y": 0.62 },
+            { "id": 3, "x": 0.5, "y": 0.5 },
+            { "id": 4, "x": 0.62, "y": 0.62 },
+            { "id": 5, "x": 0.76, "y": 0.7 }
+          ]
+        },
+        {
+          "time": 30,
+          "expectedPeople": 5,
+          "annotations": [
+            { "id": 1, "x": 0.16, "y": 0.82 },
+            { "id": 2, "x": 0.32, "y": 0.72 },
+            { "id": 3, "x": 0.48, "y": 0.62 },
+            { "id": 4, "x": 0.64, "y": 0.72 },
+            { "id": 5, "x": 0.8, "y": 0.82 }
+          ]
+        },
+        {
+          "time": 40,
+          "expectedPeople": 5,
+          "annotations": [
+            { "id": 1, "x": 0.22, "y": 0.76 },
+            { "id": 2, "x": 0.4, "y": 0.66 },
+            { "id": 3, "x": 0.58, "y": 0.56 },
+            { "id": 4, "x": 0.72, "y": 0.66 },
+            { "id": 5, "x": 0.86, "y": 0.76 }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "template_far_occlusion",
+      "path": "assets/test-videos/replace-with-far-occlusion.mp4",
+      "frames": [
+        {
+          "time": 0,
+          "expectedPeople": 6,
+          "annotations": [
+            { "id": 1, "x": 0.12, "y": 0.76 },
+            { "id": 2, "x": 0.28, "y": 0.7 },
+            { "id": 3, "x": 0.44, "y": 0.66 },
+            { "id": 4, "x": 0.56, "y": 0.66 },
+            { "id": 5, "x": 0.72, "y": 0.7 },
+            { "id": 6, "x": 0.88, "y": 0.76 }
+          ]
+        },
+        {
+          "time": 8,
+          "expectedPeople": 6,
+          "annotations": [
+            { "id": 1, "x": 0.14, "y": 0.72 },
+            { "id": 2, "x": 0.3, "y": 0.68 },
+            { "id": 3, "x": 0.46, "y": 0.64 },
+            { "id": 4, "x": 0.54, "y": 0.64 },
+            { "id": 5, "x": 0.7, "y": 0.68 },
+            { "id": 6, "x": 0.86, "y": 0.72 }
+          ]
+        },
+        {
+          "time": 16,
+          "expectedPeople": 6,
+          "annotations": [
+            { "id": 1, "x": 0.18, "y": 0.78 },
+            { "id": 2, "x": 0.32, "y": 0.7 },
+            { "id": 3, "x": 0.48, "y": 0.62 },
+            { "id": 4, "x": 0.52, "y": 0.62 },
+            { "id": 5, "x": 0.68, "y": 0.7 },
+            { "id": 6, "x": 0.82, "y": 0.78 }
+          ]
+        },
+        {
+          "time": 24,
+          "expectedPeople": 6,
+          "annotations": [
+            { "id": 1, "x": 0.1, "y": 0.82 },
+            { "id": 2, "x": 0.24, "y": 0.74 },
+            { "id": 3, "x": 0.4, "y": 0.66 },
+            { "id": 4, "x": 0.6, "y": 0.66 },
+            { "id": 5, "x": 0.76, "y": 0.74 },
+            { "id": 6, "x": 0.9, "y": 0.82 }
+          ]
+        },
+        {
+          "time": 32,
+          "expectedPeople": 6,
+          "annotations": [
+            { "id": 1, "x": 0.16, "y": 0.74 },
+            { "id": 2, "x": 0.34, "y": 0.68 },
+            { "id": 3, "x": 0.42, "y": 0.62 },
+            { "id": 4, "x": 0.58, "y": 0.62 },
+            { "id": 5, "x": 0.66, "y": 0.68 },
+            { "id": 6, "x": 0.84, "y": 0.74 }
+          ]
+        }
+      ]
+    }
+  ]
+}
