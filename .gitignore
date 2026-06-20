@@ -17,3 +17,5 @@ tsc-*.txt
 npm_*.txt
 $null
 $o
+assets/test-videos/
+docs/recognition-frames/
