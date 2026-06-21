@@ -40,6 +40,11 @@ import {
   type AICandidateSource,
 } from "../state/AICandidateContext";
 import { filterProjectedAICandidates } from "../cv/aiCandidateFiltering";
+import {
+  createDockerRecognitionFailureSummary,
+  dockerPoseResponseToCandidates,
+  recognizeFrameWithDocker,
+} from "../cv/dockerRecognitionAdapter";
 
 import { extractFrame } from "../cv/frameExtraction";
 import {
@@ -77,6 +82,7 @@ export default function AIAssistPanel() {
   const [dancerCountText, setDancerCountText] = useState(String(expectedPeople));
   const [isRunning, setIsRunning] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [dockerError, setDockerError] = useState<string | null>(null);
 
   /* ── 解析舞者人数 ────────────────────────────────────── */
   const parsedCount = useMemo(() => {
@@ -113,6 +119,81 @@ const LOW_CONF_THRESHOLD = 0.3;
 
 /* ── 核心：当前帧 AI 点位建议 ────────────────────────── */
 
+  const handleDockerFrameAI = async () => {
+    if (!videoReady || isRunning) return;
+    if (parsedCount < 1) {
+      Alert.alert("提示", "请输入有效的舞者人数（至少 1 人）");
+      return;
+    }
+
+    setCandidates([]);
+    setRunSummary(null);
+    setDockerError(null);
+    setIsRunning(true);
+    await yieldToBrowser();
+
+    try {
+      const videoUri = choreo.videoInfo!.uri;
+      const currentTime = editor.currentTime;
+      const frame = await extractFrame(videoUri, currentTime, 0);
+      const response = await recognizeFrameWithDocker({
+        imageBase64: frame.imageBase64,
+        expectedPeople: parsedCount,
+        timestamp: currentTime,
+      });
+      const isCalibrated = choreo.calibration?.calibrated === true;
+      const result = dockerPoseResponseToCandidates(response, {
+        expectedPeople: parsedCount,
+        imageWidth: frame.width,
+        imageHeight: frame.height,
+        projectPoint: ({ x, y }) => ({
+          stagePoint: videoToStagePoint(
+            x,
+            y,
+            frame.width,
+            frame.height,
+            choreo.calibration,
+          ),
+          calibrated: isCalibrated,
+          reason: isCalibrated
+            ? "calibrated_homography"
+            : "uncalibrated_linear",
+        }),
+      });
+
+      setCandidates(result.candidates);
+      setRunSummary(result.summary);
+
+      if (result.candidates.length === 0) {
+        Alert.alert(
+          "Docker AI 未生成候选",
+          "本地模型已返回结果，但没有可用站位候选。请打开 Debug 查看 raw/rejected，或切换 MediaPipe fallback。",
+        );
+        return;
+      }
+
+      Alert.alert(
+        "Docker AI 建议完成",
+        `AI 匹配 ${result.candidates.length}/${parsedCount}，模型 ${result.summary.model ?? "unknown"}。请拖动修正后确认应用。`,
+      );
+    } catch (err) {
+      const message = (err as Error).message ?? String(err);
+      setDockerError(message);
+      setRunSummary(
+        createDockerRecognitionFailureSummary({
+          expectedPeople: parsedCount,
+          error: message,
+        }),
+      );
+      Alert.alert(
+        "Docker AI 服务不可用",
+        `无法连接本地识别服务：${message}\n\n可以启动 Docker 服务后重试，或点击 MediaPipe fallback 使用浏览器本地识别。`,
+      );
+    } finally {
+      setIsRunning(false);
+    }
+  };
+
   const handleCurrentFrameAI = async () => {
     if (!videoReady || isRunning) return;
     if (parsedCount < 1) {
@@ -122,6 +203,7 @@ const LOW_CONF_THRESHOLD = 0.3;
 
     setCandidates([]);
     setRunSummary(null);
+    setDockerError(null);
     setIsRunning(true);
     await yieldToBrowser();
 
@@ -150,6 +232,9 @@ const LOW_CONF_THRESHOLD = 0.3;
 
       if (detectionResult.persons.length === 0) {
         setRunSummary({
+          engine: "mediapipe-web",
+          model: "pose_landmarker_lite",
+          fallbackUsed: dockerError !== null,
           rawDetected: 0,
           acceptedCount: 0,
           expectedPeople: parsedCount,
@@ -218,6 +303,9 @@ const LOW_CONF_THRESHOLD = 0.3;
 
       if (rawCandidates.length === 0) {
         setRunSummary({
+          engine: "mediapipe-web",
+          model: "pose_landmarker_lite",
+          fallbackUsed: dockerError !== null,
           rawDetected: detectionResult.persons.length,
           acceptedCount: 0,
           expectedPeople: parsedCount,
@@ -236,6 +324,9 @@ const LOW_CONF_THRESHOLD = 0.3;
         rawDetected: detectionResult.persons.length,
         expectedPeople: parsedCount,
         calibrated: choreo.calibration?.calibrated === true,
+        engine: "mediapipe-web",
+        model: "pose_landmarker_lite",
+        fallbackUsed: dockerError !== null,
       });
       const finalCandidates = filtered.candidates;
 
@@ -406,7 +497,7 @@ const LOW_CONF_THRESHOLD = 0.3;
               styles.suggestBtn,
               (!isWeb || isRunning || parsedCount < 1) && styles.suggestBtnDisabled,
             ]}
-            onPress={handleCurrentFrameAI}
+            onPress={handleDockerFrameAI}
             disabled={!isWeb || isRunning || parsedCount < 1}
           >
             {isRunning ? (
@@ -417,10 +508,26 @@ const LOW_CONF_THRESHOLD = 0.3;
             ) : (
               <>
                 <Feather name="zap" size={18} color="#ffffff" />
-                <Text style={styles.suggestBtnText}>AI 建议点位</Text>
+                <Text style={styles.suggestBtnText}>Docker AI 建议点位</Text>
               </>
             )}
           </Pressable>
+
+          {dockerError && (
+            <View style={styles.serviceError}>
+              <Text style={styles.serviceErrorText}>
+                Docker 服务不可用：{dockerError}
+              </Text>
+              <Pressable
+                style={styles.fallbackBtn}
+                onPress={handleCurrentFrameAI}
+                disabled={isRunning}
+              >
+                <Feather name="cpu" size={14} color={PURPLE} />
+                <Text style={styles.fallbackBtnText}>使用 MediaPipe fallback</Text>
+              </Pressable>
+            </View>
+          )}
 
           {runSummary && !hasCandidates && (
             <View style={[styles.runSummary, styles.emptyRunSummary]}>
@@ -595,6 +702,8 @@ function formatCandidateSource(source: AICandidateSource): string {
       return "bbox";
     case "fallback_center":
       return "fallback";
+    case "head_assisted_floor_estimate":
+      return "头部辅助";
   }
 }
 
@@ -612,12 +721,19 @@ function formatCandidateReason(candidate: AICandidate): string {
 }
 
 function formatRunSummary(summary: AICandidateRunSummary): string {
-  return [
+  const parts = [
+    summary.engine,
+    summary.model,
     `raw ${summary.rawDetected}`,
     `accepted ${summary.acceptedCount}/${summary.expectedPeople}`,
     `degraded ${summary.degradedCount}`,
     `rejected ${summary.rejected.length}`,
-  ].join(" -> ");
+    summary.serviceLatencyMs !== undefined
+      ? `${Math.round(summary.serviceLatencyMs)}ms`
+      : undefined,
+    summary.fallbackUsed ? "fallback" : undefined,
+  ].filter(Boolean);
+  return parts.join(" -> ");
 }
 
 function formatRejectedReasons(summary: AICandidateRunSummary): string {
@@ -766,6 +882,37 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: "700",
     color: "#ffffff",
+  },
+  serviceError: {
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: "#fecaca",
+    backgroundColor: "#fff5f5",
+  },
+  serviceErrorText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: RED,
+  },
+  fallbackBtn: {
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: "#e9d5ff",
+    backgroundColor: "#ffffff",
+  },
+  fallbackBtnText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: PURPLE,
   },
 
   /* ── 候选点操作栏 ── */

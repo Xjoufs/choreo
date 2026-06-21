@@ -1,7 +1,10 @@
 export type AICandidateSource =
   | "ankle_midpoint"
   | "bbox_bottom_center"
-  | "fallback_center";
+  | "fallback_center"
+  | "head_assisted_floor_estimate";
+
+export type AIRecognitionEngine = "mediapipe-web" | "docker-yolo-pose";
 
 export type AICandidateReason =
   | "calibrated_homography"
@@ -56,6 +59,11 @@ export interface RejectedAICandidate {
 }
 
 export interface AICandidateRunSummary {
+  engine: AIRecognitionEngine;
+  model?: string;
+  serviceLatencyMs?: number;
+  fallbackUsed?: boolean;
+  error?: string;
   rawDetected: number;
   acceptedCount: number;
   expectedPeople: number;
@@ -78,6 +86,10 @@ export interface BuildAICandidatesOptions {
   projectPoint: (point: AICandidatePoint) => StageProjection;
   minStageDistance?: number;
   stageBoundsTolerance?: number;
+  engine?: AIRecognitionEngine;
+  model?: string;
+  serviceLatencyMs?: number;
+  fallbackUsed?: boolean;
 }
 
 interface ScoredCandidate extends AICandidate {
@@ -104,6 +116,10 @@ export function buildFilteredAICandidates(
     projectPoint,
     minStageDistance = DEFAULT_MIN_STAGE_DISTANCE,
     stageBoundsTolerance = DEFAULT_STAGE_BOUNDS_TOLERANCE,
+    engine = "mediapipe-web",
+    model,
+    serviceLatencyMs,
+    fallbackUsed = false,
   } = options;
 
   const rejected: RejectedAICandidate[] = [];
@@ -224,6 +240,10 @@ export function buildFilteredAICandidates(
   return {
     candidates,
     summary: {
+      engine,
+      model,
+      serviceLatencyMs,
+      fallbackUsed,
       rawDetected: persons.length,
       acceptedCount: candidates.length,
       expectedPeople,
@@ -242,6 +262,10 @@ export function filterProjectedAICandidates(
     calibrated: boolean;
     minStageDistance?: number;
     stageBoundsTolerance?: number;
+    engine?: AIRecognitionEngine;
+    model?: string;
+    serviceLatencyMs?: number;
+    fallbackUsed?: boolean;
   },
 ): { candidates: AICandidate[]; summary: AICandidateRunSummary } {
   const {
@@ -250,6 +274,10 @@ export function filterProjectedAICandidates(
     calibrated,
     minStageDistance = DEFAULT_MIN_STAGE_DISTANCE,
     stageBoundsTolerance = DEFAULT_STAGE_BOUNDS_TOLERANCE,
+    engine = "mediapipe-web",
+    model,
+    serviceLatencyMs,
+    fallbackUsed = false,
   } = options;
   const rejected: RejectedAICandidate[] = [];
 
@@ -307,6 +335,10 @@ export function filterProjectedAICandidates(
   return {
     candidates,
     summary: {
+      engine,
+      model,
+      serviceLatencyMs,
+      fallbackUsed,
       rawDetected,
       acceptedCount: candidates.length,
       expectedPeople,
@@ -470,6 +502,8 @@ function scoreProjectedCandidate(candidate: AICandidate): number {
       ? 1
       : candidate.source === "bbox_bottom_center"
         ? 0.75
-        : 0.25;
+        : candidate.source === "head_assisted_floor_estimate"
+          ? 0.45
+          : 0.25;
   return candidate.confidence * sourceWeight;
 }

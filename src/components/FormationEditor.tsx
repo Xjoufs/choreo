@@ -701,6 +701,16 @@ export default function FormationEditor() {
             {runSummary && (
               <>
                 <DebugRow
+                  label="engine"
+                  value={`${runSummary.engine}${runSummary.model ? ` / ${runSummary.model}` : ""}`}
+                />
+                {runSummary.serviceLatencyMs !== undefined && (
+                  <DebugRow
+                    label="latency"
+                    value={`${Math.round(runSummary.serviceLatencyMs)}ms`}
+                  />
+                )}
+                <DebugRow
                   label="raw -> accepted"
                   value={`${runSummary.rawDetected} -> ${runSummary.acceptedCount}/${runSummary.expectedPeople}`}
                 />
@@ -719,6 +729,12 @@ export default function FormationEditor() {
                     value={r.reason}
                   />
                 ))}
+                {runSummary.error && (
+                  <DebugRow
+                    label="error"
+                    value={runSummary.error}
+                  />
+                )}
               </>
             )}
             {candidates.length === 0 ? (

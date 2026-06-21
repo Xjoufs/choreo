@@ -1,0 +1,485 @@
+import { useState } from "react";
+import { Alert } from "react-native";
+import { Feather } from "@expo/vector-icons";
+
+import AIAssistPanel from "../components/AIAssistPanel";
+import FormationEditor from "../components/FormationEditor";
+import FormationTimeline from "../components/FormationTimeline";
+import VideoPanel from "../components/VideoPanel";
+import { AICandidateProvider } from "../state/AICandidateContext";
+import { useChoreography } from "../state/useChoreography";
+import { useEditor } from "../state/useEditor";
+import { useWebVideoPicker } from "../hooks/useWebVideoPicker";
+import { exportProjectJSON, saveProject } from "../services/projectStorage";
+import type { StagePoint } from "../types";
+import type { Formation } from "../types/formation";
+
+const CALIBRATION_LABELS = "1 左后 / 2 右后 / 3 右前 / 4 左前";
+
+export default function StudioEditorWeb() {
+  const { state: choreo, dispatch: choreoDispatch } = useChoreography();
+  const { state: editor } = useEditor();
+  const { pickVideo, isLoading } = useWebVideoPicker();
+  const [calibrationMode, setCalibrationMode] = useState(false);
+  const [calibrationPoints, setCalibrationPoints] = useState<StagePoint[]>([]);
+  const [timelineCollapsed, setTimelineCollapsed] = useState(false);
+
+  const selectedFormation = choreo.choreography.formations.find(
+    (formation) => formation.formationId === choreo.selectedFormationId,
+  );
+  const dancerCount = selectedFormation?.dancers.length ?? 0;
+
+  const handlePickVideo = async () => {
+    choreoDispatch({ type: "SET_VIDEO_STATUS", payload: "loading" });
+    const result = await pickVideo();
+    if (result.status === "success" && result.videoInfo) {
+      choreoDispatch({ type: "SET_VIDEO_INFO", payload: result.videoInfo });
+      choreoDispatch({ type: "SET_VIDEO_STATUS", payload: "loaded" });
+      return;
+    }
+    choreoDispatch({ type: "SET_VIDEO_STATUS", payload: "none" });
+  };
+
+  const handleCreateFormation = () => {
+    const formationId = `form-${Date.now()}`;
+    const formation: Formation = {
+      formationId,
+      name: `队形 ${choreo.choreography.formations.length + 1}`,
+      videoTime: editor.currentTime,
+      dancers: [],
+      isAIGenerated: false,
+      isManuallyEdited: false,
+    };
+    choreoDispatch({ type: "ADD_FORMATION", payload: formation });
+    choreoDispatch({ type: "SET_SELECTED_FORMATION_ID", payload: formationId });
+  };
+
+  const handleCalibrationPoint = (point: StagePoint) => {
+    const next = [...calibrationPoints, point];
+    if (next.length < 4) {
+      setCalibrationPoints(next);
+      return;
+    }
+
+    choreoDispatch({
+      type: "SET_CALIBRATION",
+      payload: {
+        calibrated: true,
+        corners: [next[0], next[1], next[2], next[3]],
+        targetRect: [
+          { x: 0, y: 0 },
+          { x: 100, y: 0 },
+          { x: 100, y: 100 },
+          { x: 0, y: 100 },
+        ],
+        sourceSize: choreo.videoInfo
+          ? {
+              width: choreo.videoInfo.width ?? 1920,
+              height: choreo.videoInfo.height ?? 1080,
+            }
+          : { width: 1920, height: 1080 },
+      },
+    });
+    setCalibrationMode(false);
+    setCalibrationPoints([]);
+    Alert.alert("校准完成", "AI 候选点会使用视频到舞台的透视映射。");
+  };
+
+  const handleToggleCalibration = () => {
+    setCalibrationMode((value) => !value);
+    setCalibrationPoints([]);
+  };
+
+  const handleClearCalibration = () => {
+    choreoDispatch({ type: "CLEAR_CALIBRATION" });
+    setCalibrationMode(false);
+    setCalibrationPoints([]);
+  };
+
+  const handleSave = async () => {
+    await saveProject(choreo, editor);
+    Alert.alert("已保存", "当前项目已保存到本地。");
+  };
+
+  const handleExport = () => {
+    const json = exportProjectJSON(choreo, editor);
+    const blob = new Blob([json], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "choreo-project.dance";
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <>
+      <style>{STUDIO_WEB_CSS}</style>
+      <div className="studio-shell">
+        <header className="studio-topbar">
+          <div className="studio-titleRow">
+            <button className="icon-button" onClick={() => history.back()} aria-label="返回">
+              <Feather name="arrow-left" size={18} color="#1f2428" />
+            </button>
+            <div>
+              <h1>编排编辑器</h1>
+              <p>当前舞 · 120 BPM · 4/4</p>
+            </div>
+          </div>
+
+          <div className="studio-toolbar">
+            <div className="tempo-chip">
+              <span className="status-dot" />
+              <strong>120 BPM</strong>
+              <span>4/4</span>
+            </div>
+            <button className="toolbar-button" onClick={handleSave}>
+              <Feather name="save" size={15} color="#1f2428" />
+              保存
+            </button>
+            <button className="toolbar-button" onClick={handleExport}>
+              <Feather name="upload" size={15} color="#1f2428" />
+              导出
+            </button>
+          </div>
+        </header>
+
+        <main className="studio-grid">
+          <section className="studio-panel video-panel">
+            <div className="panel-header">
+              <div>
+                <h2>视频</h2>
+                <p>
+                  {choreo.videoInfo
+                    ? `${formatTime(editor.currentTime)} / ${formatTime(choreo.videoInfo.duration)}`
+                    : "选择一个视频开始编排"}
+                </p>
+              </div>
+              <button className="toolbar-button primary" onClick={handlePickVideo}>
+                <Feather name="upload" size={15} color="#ffffff" />
+                {isLoading ? "加载中" : "选择视频"}
+              </button>
+            </div>
+
+            {choreo.videoInfo ? (
+              <>
+                <VideoPanel
+                  calibrationMode={calibrationMode}
+                  calibrationPoints={calibrationPoints}
+                  onCalibrationPoint={handleCalibrationPoint}
+                />
+                <div className="calibration-strip">
+                  <span>
+                    {calibrationMode
+                      ? `按顺序点选：${CALIBRATION_LABELS} (${calibrationPoints.length}/4)`
+                      : choreo.calibration?.calibrated
+                        ? "视频坐标已校准：AI 使用透视映射"
+                        : "未校准：AI 候选点使用近似映射"}
+                  </span>
+                  <div className="strip-actions">
+                    <button className="toolbar-button" onClick={handleToggleCalibration}>
+                      {calibrationMode ? "取消校准" : "视频校准"}
+                    </button>
+                    {choreo.calibration?.calibrated && (
+                      <button className="toolbar-button danger" onClick={handleClearCalibration}>
+                        清除
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <button className="wide-action" onClick={handleCreateFormation}>
+                  <Feather name="plus-square" size={16} color="#ffffff" />
+                  从当前帧创建队形
+                </button>
+              </>
+            ) : (
+              <div className="empty-upload">
+                <Feather name="film" size={34} color="#657077" />
+                <h3>还没有视频</h3>
+                <p>上传舞蹈视频后，可以校准舞台并生成 AI 候选点。</p>
+              </div>
+            )}
+          </section>
+
+          <AICandidateProvider>
+            <section className="studio-panel stage-panel">
+              <div className="panel-header">
+                <div>
+                  <h2>{selectedFormation?.name ?? "队形"}</h2>
+                  <p>{dancerCount} 人 · 点击空白添加，拖动调整站位</p>
+                </div>
+                <button className="toolbar-button primary" onClick={handleCreateFormation}>
+                  <Feather name="plus" size={15} color="#ffffff" />
+                  新队形
+                </button>
+              </div>
+              <FormationEditor />
+            </section>
+
+            <aside className="studio-panel ai-panel">
+              <div className="panel-header">
+                <div>
+                  <h2>AI Inspector</h2>
+                  <p>Docker YOLO Pose 优先，MediaPipe 显式 fallback</p>
+                </div>
+              </div>
+              <AIAssistPanel />
+            </aside>
+          </AICandidateProvider>
+        </main>
+
+        <footer className={timelineCollapsed ? "studio-timeline collapsed" : "studio-timeline"}>
+          <button
+            className="timeline-toggle"
+            onClick={() => setTimelineCollapsed((value) => !value)}
+          >
+            <Feather
+              name={timelineCollapsed ? "chevron-up" : "chevron-down"}
+              size={15}
+              color="#1f2428"
+            />
+            队形时间线
+          </button>
+          {!timelineCollapsed && <FormationTimeline />}
+        </footer>
+      </div>
+    </>
+  );
+}
+
+function formatTime(seconds: number): string {
+  const safe = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
+  const m = Math.floor(safe / 60);
+  const s = Math.floor(safe % 60);
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+const STUDIO_WEB_CSS = `
+  :root {
+    --studio-bg: #f6f7f5;
+    --studio-panel: #ffffff;
+    --studio-border: #d7dbdd;
+    --studio-ink: #1f2428;
+    --studio-muted: #657077;
+    --studio-teal: #00877e;
+    --studio-teal-dark: #006b68;
+    --studio-purple: #8b5cf6;
+    --studio-red: #df302c;
+  }
+
+  .studio-shell {
+    min-height: 100vh;
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    background: var(--studio-bg);
+    color: var(--studio-ink);
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+
+  .studio-topbar {
+    height: 72px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 10px 18px;
+    border-bottom: 1px solid var(--studio-border);
+    background: var(--studio-panel);
+  }
+
+  .studio-titleRow,
+  .studio-toolbar,
+  .panel-header,
+  .strip-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .studio-titleRow h1,
+  .panel-header h2,
+  .empty-upload h3 {
+    margin: 0;
+    font-size: 18px;
+    line-height: 1.2;
+    font-weight: 800;
+  }
+
+  .studio-titleRow p,
+  .panel-header p,
+  .empty-upload p {
+    margin: 3px 0 0;
+    color: var(--studio-muted);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .studio-grid {
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(380px, 0.9fr) minmax(420px, 1.15fr) minmax(300px, 0.65fr);
+    gap: 12px;
+    padding: 12px;
+  }
+
+  .studio-panel {
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--studio-border);
+    border-radius: 8px;
+    background: var(--studio-panel);
+    overflow: hidden;
+  }
+
+  .panel-header {
+    justify-content: space-between;
+    min-height: 58px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--studio-border);
+    background: #fbfcfc;
+  }
+
+  .stage-panel {
+    align-self: stretch;
+  }
+
+  .stage-panel > div:last-child {
+    min-height: 0;
+  }
+
+  .ai-panel {
+    overflow-y: auto;
+  }
+
+  .ai-panel > div:last-child {
+    margin: 0;
+    border-width: 0;
+    border-radius: 0;
+  }
+
+  .video-panel {
+    gap: 0;
+  }
+
+  .calibration-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    border-top: 1px solid var(--studio-border);
+    background: #fff8e8;
+    color: #8a5a00;
+    font-size: 12px;
+    font-weight: 800;
+  }
+
+  .wide-action {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    margin: 10px 12px 12px;
+    min-height: 42px;
+    border: 0;
+    border-radius: 7px;
+    background: var(--studio-teal);
+    color: #ffffff;
+    font-size: 14px;
+    font-weight: 800;
+    cursor: pointer;
+  }
+
+  .toolbar-button,
+  .icon-button,
+  .timeline-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 34px;
+    border: 1px solid var(--studio-border);
+    border-radius: 7px;
+    background: #ffffff;
+    color: var(--studio-ink);
+    font-size: 13px;
+    font-weight: 800;
+    cursor: pointer;
+  }
+
+  .toolbar-button {
+    padding: 0 12px;
+  }
+
+  .icon-button {
+    width: 36px;
+    padding: 0;
+  }
+
+  .toolbar-button.primary {
+    border-color: var(--studio-teal);
+    background: var(--studio-teal);
+    color: #ffffff;
+  }
+
+  .toolbar-button.danger {
+    color: var(--studio-red);
+  }
+
+  .tempo-chip {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 38px;
+    padding: 0 12px;
+    border: 1px solid var(--studio-border);
+    border-radius: 8px;
+    background: #ffffff;
+    font-size: 13px;
+  }
+
+  .status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: #f2a122;
+  }
+
+  .empty-upload {
+    min-height: 360px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 28px;
+    text-align: center;
+  }
+
+  .studio-timeline {
+    border-top: 1px solid var(--studio-border);
+    background: var(--studio-panel);
+  }
+
+  .studio-timeline.collapsed {
+    min-height: 42px;
+  }
+
+  .timeline-toggle {
+    margin: 6px 12px;
+    padding: 0 12px;
+  }
+
+  @media (max-width: 1180px) {
+    .studio-grid {
+      grid-template-columns: 1fr;
+      overflow-y: auto;
+    }
+
+    .ai-panel {
+      max-height: none;
+    }
+  }
+`;
