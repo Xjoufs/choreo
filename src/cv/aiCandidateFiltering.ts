@@ -6,6 +6,7 @@ export type AICandidateSource =
 export type AICandidateReason =
   | "calibrated_homography"
   | "uncalibrated_linear"
+  | "calibrated_out_of_bounds_clamped"
   | "invalid_coords";
 
 export interface AICandidatePoint {
@@ -21,6 +22,7 @@ export interface AICandidate {
   source: AICandidateSource;
   rawImagePoint: AICandidatePoint;
   stagePoint: AICandidatePoint;
+  originalStagePoint?: AICandidatePoint;
   reason: AICandidateReason;
   calibrated: boolean;
 }
@@ -58,6 +60,7 @@ export interface AICandidateRunSummary {
   acceptedCount: number;
   expectedPeople: number;
   calibrated: boolean;
+  degradedCount: number;
   rejected: RejectedAICandidate[];
 }
 
@@ -90,6 +93,7 @@ const KP_RIGHT_ANKLE = 28;
 const VISIBILITY_THRESHOLD = 0.5;
 const DEFAULT_MIN_STAGE_DISTANCE = 4;
 const DEFAULT_STAGE_BOUNDS_TOLERANCE = 3;
+const OUT_OF_BOUNDS_CONFIDENCE_FACTOR = 0.65;
 
 export function buildFilteredAICandidates(
   options: BuildAICandidatesOptions,
@@ -146,29 +150,31 @@ export function buildFilteredAICandidates(
       return;
     }
 
-    if (!isStagePointInBounds(projection.stagePoint, stageBoundsTolerance)) {
-      rejected.push({
-        id,
-        reason: "stage_out_of_bounds",
-        confidence: person.score,
-        source: bottomCenter.source,
-        rawImagePoint: { x: bottomCenter.x, y: bottomCenter.y },
-        stagePoint: projection.stagePoint,
-      });
-      return;
-    }
+    const outOfBounds = !isStagePointInBounds(
+      projection.stagePoint,
+      stageBoundsTolerance,
+    );
+    const stagePoint = outOfBounds
+      ? clampStagePoint(projection.stagePoint)
+      : projection.stagePoint;
+    const confidence = outOfBounds
+      ? round3(person.score * OUT_OF_BOUNDS_CONFIDENCE_FACTOR)
+      : person.score;
 
     scored.push({
       id,
-      x: round3(projection.stagePoint.x / 100),
-      y: round3(projection.stagePoint.y / 100),
-      confidence: person.score,
+      x: round3(stagePoint.x / 100),
+      y: round3(stagePoint.y / 100),
+      confidence,
       source: bottomCenter.source,
       rawImagePoint: { x: bottomCenter.x, y: bottomCenter.y },
-      stagePoint: projection.stagePoint,
-      reason: projection.reason,
+      stagePoint,
+      originalStagePoint: outOfBounds ? projection.stagePoint : undefined,
+      reason: outOfBounds
+        ? "calibrated_out_of_bounds_clamped"
+        : projection.reason,
       calibrated: projection.calibrated,
-      qualityScore: scorePose(person),
+      qualityScore: scorePose(person) * (outOfBounds ? OUT_OF_BOUNDS_CONFIDENCE_FACTOR : 1),
     });
   });
 
@@ -222,6 +228,7 @@ export function buildFilteredAICandidates(
       acceptedCount: candidates.length,
       expectedPeople,
       calibrated,
+      degradedCount: countDegradedCandidates(candidates),
       rejected,
     },
   };
@@ -246,19 +253,30 @@ export function filterProjectedAICandidates(
   } = options;
   const rejected: RejectedAICandidate[] = [];
 
-  const eligible = inputCandidates.filter((candidate) => {
+  const eligible: AICandidate[] = [];
+  for (const candidate of inputCandidates) {
     if (candidate.source === "fallback_center") {
       rejected.push(toRejected(candidate, "fallback_center"));
-      return false;
+      continue;
+    }
+
+    if (!isFinitePoint(candidate.rawImagePoint)) {
+      rejected.push(toRejected(candidate, "invalid_raw_point"));
+      continue;
+    }
+
+    if (!isFinitePoint(candidate.stagePoint)) {
+      rejected.push(toRejected(candidate, "invalid_stage_point"));
+      continue;
     }
 
     if (!isStagePointInBounds(candidate.stagePoint, stageBoundsTolerance)) {
-      rejected.push(toRejected(candidate, "stage_out_of_bounds"));
-      return false;
+      eligible.push(degradeOutOfBoundsCandidate(candidate));
+      continue;
     }
 
-    return true;
-  });
+    eligible.push(candidate);
+  }
 
   eligible.sort((a, b) => scoreProjectedCandidate(b) - scoreProjectedCandidate(a));
 
@@ -293,6 +311,7 @@ export function filterProjectedAICandidates(
       acceptedCount: candidates.length,
       expectedPeople,
       calibrated,
+      degradedCount: countDegradedCandidates(candidates),
       rejected,
     },
   };
@@ -391,6 +410,17 @@ function isStagePointInBounds(
   );
 }
 
+function clampStagePoint(point: AICandidatePoint): AICandidatePoint {
+  return {
+    x: clamp(point.x, 0, 100),
+    y: clamp(point.y, 0, 100),
+  };
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
 function distance(a: AICandidatePoint, b: AICandidatePoint): number {
   const dx = a.x - b.x;
   const dy = a.y - b.y;
@@ -413,6 +443,25 @@ function toRejected(
     rawImagePoint: candidate.rawImagePoint,
     stagePoint: candidate.stagePoint,
   };
+}
+
+function degradeOutOfBoundsCandidate(candidate: AICandidate): AICandidate {
+  const stagePoint = clampStagePoint(candidate.stagePoint);
+  return {
+    ...candidate,
+    x: round3(stagePoint.x / 100),
+    y: round3(stagePoint.y / 100),
+    confidence: round3(candidate.confidence * OUT_OF_BOUNDS_CONFIDENCE_FACTOR),
+    stagePoint,
+    originalStagePoint: candidate.originalStagePoint ?? candidate.stagePoint,
+    reason: "calibrated_out_of_bounds_clamped",
+  };
+}
+
+function countDegradedCandidates(candidates: ReadonlyArray<AICandidate>): number {
+  return candidates.filter(
+    (candidate) => candidate.reason === "calibrated_out_of_bounds_clamped",
+  ).length;
 }
 
 function scoreProjectedCandidate(candidate: AICandidate): number {

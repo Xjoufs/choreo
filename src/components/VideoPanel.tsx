@@ -42,6 +42,9 @@ interface VideoPanelProps {
   onCalibrationPoint?: (point: StagePoint) => void;
 }
 
+const CALIBRATION_POINT_LABELS = ["左后", "右后", "右前", "左前"] as const;
+const CALIBRATION_ORDER_HINT = "1 左后 / 2 右后 / 3 右前 / 4 左前";
+
 export default function VideoPanel({
   debugVisible = false,
   calibrationMode = false,
@@ -209,6 +212,15 @@ export default function VideoPanel({
     videoInfo?.width && videoInfo.height
       ? { width: videoInfo.width, height: videoInfo.height }
       : null;
+  const calibrationStepIndex = Math.min(
+    calibrationPoints.length,
+    CALIBRATION_POINT_LABELS.length - 1,
+  );
+  const calibrationStepLabel = CALIBRATION_POINT_LABELS[calibrationStepIndex];
+  const calibrationPromptText =
+    calibrationPoints.length < CALIBRATION_POINT_LABELS.length
+      ? `点击第 ${calibrationPoints.length + 1} 点：${calibrationStepLabel}（${CALIBRATION_ORDER_HINT}）`
+      : `四点已完成（${CALIBRATION_ORDER_HINT}）`;
 
   /* ── Video status banner ─────────────────────────────── */
 
@@ -268,7 +280,7 @@ export default function VideoPanel({
               <>
                 <View style={styles.calibrationPrompt}>
                   <Text style={styles.calibrationPromptText}>
-                    点击视频舞台四角 {calibrationPoints.length}/4
+                    {calibrationPromptText}
                   </Text>
                 </View>
                 {calibrationPoints.map((point, index) => (
@@ -289,6 +301,9 @@ export default function VideoPanel({
                     ]}
                   >
                     <Text style={styles.calibrationPointText}>{index + 1}</Text>
+                    <Text style={styles.calibrationPointLabel}>
+                      {CALIBRATION_POINT_LABELS[index]}
+                    </Text>
                   </View>
                 ))}
               </>
@@ -371,6 +386,19 @@ const styles = StyleSheet.create({
     color: "#121516",
     fontSize: 11,
     fontWeight: "800",
+  },
+  calibrationPointLabel: {
+    position: "absolute",
+    left: 22,
+    minWidth: 34,
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+    borderRadius: 4,
+    overflow: "hidden",
+    color: "#ffffff",
+    fontSize: 10,
+    fontWeight: "800",
+    backgroundColor: "rgba(0,0,0,0.72)",
   },
   videoChip: {
     position: "absolute",

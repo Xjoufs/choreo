@@ -38,6 +38,8 @@ export interface AICandidate {
   rawImagePoint: AICandidatePoint;
   /** Stage-space point (0-100) after videoToStagePoint projection. */
   stagePoint: AICandidatePoint;
+  /** Stage-space point before clamping when calibrated projection lands out of bounds. */
+  originalStagePoint?: AICandidatePoint;
   /** Projection mode used to create stagePoint. */
   reason: AICandidateReason;
   /** Whether the stagePoint was produced via calibrated homography. */

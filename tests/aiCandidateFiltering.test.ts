@@ -17,6 +17,18 @@ function assertIncludes<T>(values: T[], expected: T, message: string): void {
   }
 }
 
+function assertTruthy(value: unknown, message: string): void {
+  if (!value) {
+    throw new Error(message);
+  }
+}
+
+function assertInStageBounds(value: number, message: string): void {
+  if (value < 0 || value > 100) {
+    throw new Error(`${message}: expected 0..100, got ${value}`);
+  }
+}
+
 function poseAt(x: number, y: number, score = 0.9): CandidatePoseInput {
   const keypoints = Array.from({ length: 33 }, () => ({
     x,
@@ -111,6 +123,35 @@ assertIncludes<RejectedAICandidateReason>(
   "fallback_center",
   "projected fallback rejection",
 );
+
+const projectedOutOfBounds = filterProjectedAICandidates(
+  [
+    projectedCandidate(1, -20, 80, "ankle_midpoint"),
+    projectedCandidate(2, 40, 130, "ankle_midpoint"),
+    projectedCandidate(3, 140, -10, "bbox_bottom_center"),
+  ],
+  {
+    rawDetected: 3,
+    expectedPeople: 5,
+    calibrated: true,
+  },
+);
+
+assertEqual(projectedOutOfBounds.summary.rawDetected, 3, "out-of-bounds rawDetected");
+assertEqual(projectedOutOfBounds.summary.acceptedCount, 3, "out-of-bounds acceptedCount");
+assertEqual(projectedOutOfBounds.summary.degradedCount, 3, "out-of-bounds degradedCount");
+assertEqual(projectedOutOfBounds.summary.rejected.length, 0, "out-of-bounds rejected count");
+assertEqual(projectedOutOfBounds.candidates.length, 3, "out-of-bounds candidate count");
+for (const candidate of projectedOutOfBounds.candidates) {
+  assertEqual(
+    candidate.reason,
+    "calibrated_out_of_bounds_clamped",
+    "out-of-bounds candidate reason",
+  );
+  assertTruthy(candidate.originalStagePoint, "out-of-bounds originalStagePoint");
+  assertInStageBounds(candidate.stagePoint.x, "out-of-bounds clamped x");
+  assertInStageBounds(candidate.stagePoint.y, "out-of-bounds clamped y");
+}
 
 function projectedCandidate(
   id: number,

@@ -283,7 +283,7 @@ function StudioEditorInner() {
   };
 
   const calibrationText = calibrationMode
-    ? `按左上、右上、右下、左下点击视频舞台四角 (${calibrationPoints.length}/4)`
+    ? `按 1 左后 / 2 右后 / 3 右前 / 4 左前 点击视频舞台四角 (${calibrationPoints.length}/4)`
     : choreo.calibration?.calibrated
       ? "视频坐标已校准：AI 候选点使用透视映射"
       : "未校准：AI 候选点使用近似线性映射";
@@ -318,7 +318,7 @@ function StudioEditorInner() {
         </View>
         {calibrationMode && (
           <Text style={styles.calibSteps}>
-            点选顺序必须是左上、右上、右下、左下；点击黑边不会记录。
+            点选顺序必须是 1 左后 / 2 右后 / 3 右前 / 4 左前；点击黑边不会记录。
           </Text>
         )}
       </>

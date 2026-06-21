@@ -708,6 +708,10 @@ export default function FormationEditor() {
                   label="filtered"
                   value={`${runSummary.rejected.length}`}
                 />
+                <DebugRow
+                  label="degraded"
+                  value={`${runSummary.degradedCount}`}
+                />
                 {runSummary.rejected.slice(0, 5).map((r) => (
                   <DebugRow
                     key={`rejected-${r.id}-${r.reason}`}
@@ -739,6 +743,12 @@ export default function FormationEditor() {
                       label="stage"
                       value={`(${safeFixed(c.stagePoint.x, 2)}, ${safeFixed(c.stagePoint.y, 2)})`}
                     />
+                    {c.originalStagePoint && (
+                      <DebugRow
+                        label="original"
+                        value={`(${safeFixed(c.originalStagePoint.x, 2)}, ${safeFixed(c.originalStagePoint.y, 2)}) -> (${safeFixed(c.stagePoint.x, 2)}, ${safeFixed(c.stagePoint.y, 2)})`}
+                      />
+                    )}
                   </View>
                 </View>
               );

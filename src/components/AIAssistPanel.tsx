@@ -36,6 +36,7 @@ import { useEditor } from "../state/useEditor";
 import {
   useAICandidates,
   type AICandidate,
+  type AICandidateRunSummary,
   type AICandidateSource,
 } from "../state/AICandidateContext";
 import { filterProjectedAICandidates } from "../cv/aiCandidateFiltering";
@@ -119,6 +120,8 @@ const LOW_CONF_THRESHOLD = 0.3;
       return;
     }
 
+    setCandidates([]);
+    setRunSummary(null);
     setIsRunning(true);
     await yieldToBrowser();
 
@@ -146,6 +149,14 @@ const LOW_CONF_THRESHOLD = 0.3;
       const detectionResult = detectPose(image);
 
       if (detectionResult.persons.length === 0) {
+        setRunSummary({
+          rawDetected: 0,
+          acceptedCount: 0,
+          expectedPeople: parsedCount,
+          calibrated: choreo.calibration?.calibrated === true,
+          degradedCount: 0,
+          rejected: [],
+        });
         Alert.alert(
           "未检测到人物",
           "MediaPipe 在当前帧未检测到人物，请确认视频画面中有人物。",
@@ -206,6 +217,14 @@ const LOW_CONF_THRESHOLD = 0.3;
         .filter((c): c is AICandidate => c !== null);
 
       if (rawCandidates.length === 0) {
+        setRunSummary({
+          rawDetected: detectionResult.persons.length,
+          acceptedCount: 0,
+          expectedPeople: parsedCount,
+          calibrated: choreo.calibration?.calibrated === true,
+          degradedCount: 0,
+          rejected: [],
+        });
         Alert.alert(
           "坐标无效",
           "检测到人物但坐标不合法，请调整视频画面后重试。",
@@ -221,6 +240,7 @@ const LOW_CONF_THRESHOLD = 0.3;
       const finalCandidates = filtered.candidates;
 
       if (finalCandidates.length === 0) {
+        setCandidates([]);
         setRunSummary(filtered.summary);
         Alert.alert(
           "坐标无效",
@@ -236,9 +256,10 @@ const LOW_CONF_THRESHOLD = 0.3;
       const matchedCount = finalCandidates.length;
       const totalNeeded = parsedCount;
       const filteredCount = filtered.summary.rejected.length;
+      const degradedCount = filtered.summary.degradedCount;
       const filterMessage =
-        filteredCount > 0
-          ? `\n\n原始检测 ${filtered.summary.rawDetected} 个，已过滤 ${filteredCount} 个疑似误检。`
+        filteredCount > 0 || degradedCount > 0
+          ? `\n\n原始检测 ${filtered.summary.rawDetected} 个，降级夹边 ${degradedCount} 个，过滤 ${filteredCount} 个疑似误检。`
           : "";
       if (matchedCount < totalNeeded) {
         Alert.alert(
@@ -401,6 +422,24 @@ const LOW_CONF_THRESHOLD = 0.3;
             )}
           </Pressable>
 
+          {runSummary && !hasCandidates && (
+            <View style={[styles.runSummary, styles.emptyRunSummary]}>
+              <Text style={styles.runSummaryText}>
+                {formatRunSummary(runSummary)}
+              </Text>
+              {runSummary.rawDetected > 0 && runSummary.acceptedCount === 0 && (
+                <Text style={styles.runSummaryReasons}>
+                  已运行 AI，但本轮没有可编辑候选点；请查看 rejected reason 或重新按顺序校准。
+                </Text>
+              )}
+              {runSummary.rejected.length > 0 && (
+                <Text style={styles.runSummaryReasons}>
+                  {formatRejectedReasons(runSummary)}
+                </Text>
+              )}
+            </View>
+          )}
+
           {/* ── 候选点操作栏 ─────────────────────────────── */}
           {hasCandidates && (
             <View style={styles.candidatesBar}>
@@ -412,16 +451,11 @@ const LOW_CONF_THRESHOLD = 0.3;
               {runSummary && (
                 <View style={styles.runSummary}>
                   <Text style={styles.runSummaryText}>
-                    raw {runSummary.rawDetected} → accepted {runSummary.acceptedCount}/{runSummary.expectedPeople}
-                    {runSummary.rejected.length > 0 &&
-                      ` · filtered ${runSummary.rejected.length}`}
+                    {formatRunSummary(runSummary)}
                   </Text>
                   {runSummary.rejected.length > 0 && (
                     <Text style={styles.runSummaryReasons}>
-                      {runSummary.rejected
-                        .slice(0, 3)
-                        .map((r) => `#${r.id} ${r.reason}`)
-                        .join(" · ")}
+                      {formatRejectedReasons(runSummary)}
                     </Text>
                   )}
                 </View>
@@ -462,7 +496,10 @@ const LOW_CONF_THRESHOLD = 0.3;
                     <Text style={styles.candidateCoord}>
                       stage ({c.stagePoint.x.toFixed(1)}, {c.stagePoint.y.toFixed(1)}) · {formatCandidateSource(c.source)}
                       {" · "}
-                      {c.reason === "calibrated_homography" ? "已校准" : "近似"}
+                      {formatCandidateReason(c)}
+                      {c.originalStagePoint
+                        ? ` · original (${c.originalStagePoint.x.toFixed(1)}, ${c.originalStagePoint.y.toFixed(1)})`
+                        : ""}
                     </Text>
                     <Text
                       style={[
@@ -559,6 +596,35 @@ function formatCandidateSource(source: AICandidateSource): string {
     case "fallback_center":
       return "fallback";
   }
+}
+
+function formatCandidateReason(candidate: AICandidate): string {
+  switch (candidate.reason) {
+    case "calibrated_homography":
+      return "已校准";
+    case "calibrated_out_of_bounds_clamped":
+      return "夹边降级";
+    case "uncalibrated_linear":
+      return "近似";
+    case "invalid_coords":
+      return "坐标无效";
+  }
+}
+
+function formatRunSummary(summary: AICandidateRunSummary): string {
+  return [
+    `raw ${summary.rawDetected}`,
+    `accepted ${summary.acceptedCount}/${summary.expectedPeople}`,
+    `degraded ${summary.degradedCount}`,
+    `rejected ${summary.rejected.length}`,
+  ].join(" -> ");
+}
+
+function formatRejectedReasons(summary: AICandidateRunSummary): string {
+  return summary.rejected
+    .slice(0, 3)
+    .map((r) => `#${r.id} ${r.reason}`)
+    .join(" · ");
 }
 
 function yieldToBrowser(): Promise<void> {
@@ -728,6 +794,14 @@ const styles = StyleSheet.create({
   runSummary: {
     flexBasis: "100%",
     gap: 2,
+  },
+  emptyRunSummary: {
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: "#e9d5ff",
+    backgroundColor: "#f5f3ff",
   },
   runSummaryText: {
     fontSize: 11,
