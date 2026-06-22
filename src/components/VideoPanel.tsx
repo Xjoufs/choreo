@@ -29,6 +29,7 @@ import { useChoreography } from "../state/useChoreography";
 import { useEditor } from "../state/useEditor";
 import { useTranslation } from "../i18n/LanguageContext";
 import type { StagePoint, VideoInfo } from "../types";
+import type { FormationMarker } from "../types/formationMarker";
 import { MOCK_VIDEO_INFO } from "../types";
 
 import PlayerControls from "./video/PlayerControls";
@@ -40,6 +41,10 @@ interface VideoPanelProps {
   calibrationMode?: boolean;
   calibrationPoints?: StagePoint[];
   onCalibrationPoint?: (point: StagePoint) => void;
+  formationMarkers?: FormationMarker[];
+  onAddFormationMarker?: (time: number) => void;
+  onFormationMarkerPress?: (marker: FormationMarker) => void;
+  onDeleteFormationMarker?: (markerId: string) => void;
 }
 
 const CALIBRATION_POINT_LABELS = ["左后", "右后", "右前", "左前"] as const;
@@ -50,6 +55,10 @@ export default function VideoPanel({
   calibrationMode = false,
   calibrationPoints = [],
   onCalibrationPoint,
+  formationMarkers = [],
+  onAddFormationMarker,
+  onFormationMarkerPress,
+  onDeleteFormationMarker,
 }: VideoPanelProps) {
   const { t } = useTranslation();
   const { state: editor, dispatch: editorDispatch } = useEditor();
@@ -337,6 +346,10 @@ export default function VideoPanel({
         onSeek={handleSeek}
         onSpeedChange={handleSpeedChange}
         onToggleMute={handleToggleMute}
+        markers={formationMarkers}
+        onAddMarker={onAddFormationMarker}
+        onMarkerPress={onFormationMarkerPress}
+        onDeleteMarker={onDeleteFormationMarker}
       />
     </View>
   );

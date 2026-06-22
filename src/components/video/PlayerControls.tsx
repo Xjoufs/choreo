@@ -9,13 +9,17 @@ import { Feather } from "@expo/vector-icons";
 import { useCallback, useMemo, useState } from "react";
 import {
   PanResponder,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
   View,
   type GestureResponderEvent,
   type LayoutChangeEvent,
+  type ViewProps,
 } from "react-native";
+
+import type { FormationMarker } from "../../types/formationMarker";
 
 const SPEED_OPTIONS = [0.5, 1, 1.5, 2] as const;
 
@@ -36,6 +40,10 @@ export interface PlayerControlsProps {
   onSeek: (time: number) => void;
   onSpeedChange: (speed: number) => void;
   onToggleMute: () => void;
+  markers?: FormationMarker[];
+  onAddMarker?: (time: number) => void;
+  onMarkerPress?: (marker: FormationMarker) => void;
+  onDeleteMarker?: (markerId: string) => void;
 }
 
 export default function PlayerControls({
@@ -48,6 +56,10 @@ export default function PlayerControls({
   onSeek,
   onSpeedChange,
   onToggleMute,
+  markers = [],
+  onAddMarker,
+  onMarkerPress,
+  onDeleteMarker,
 }: PlayerControlsProps) {
   const progress = duration > 0 ? Math.min(currentTime / duration, 1) : 0;
   const [progressWidth, setProgressWidth] = useState(1);
@@ -96,6 +108,25 @@ export default function PlayerControls({
       }),
     [seekFromLocationX],
   );
+
+  const handleProgressContextMenu = useCallback(
+    (event: unknown) => {
+      const webEvent = event as {
+        preventDefault?: () => void;
+        nativeEvent?: { locationX?: number };
+      };
+      webEvent.preventDefault?.();
+      const locationX = webEvent.nativeEvent?.locationX;
+      if (typeof locationX !== "number" || !onAddMarker) return;
+      const ratio = Math.max(0, Math.min(1, locationX / progressWidth));
+      onAddMarker(ratio * duration);
+    },
+    [duration, onAddMarker, progressWidth],
+  );
+  const progressContextMenuProps =
+    Platform.OS === "web"
+      ? ({ onContextMenu: handleProgressContextMenu } as unknown as Partial<ViewProps>)
+      : {};
 
   return (
     <View style={styles.container}>
@@ -154,6 +185,7 @@ export default function PlayerControls({
       <View
         style={styles.progressBar}
         onLayout={handleProgressLayout}
+        {...progressContextMenuProps}
         {...panResponder.panHandlers}
       >
         <View
@@ -165,6 +197,21 @@ export default function PlayerControls({
             { left: `${progress * 100}%` },
           ]}
         />
+        {markers.map((marker) => {
+          const left = duration > 0
+            ? Math.max(0, Math.min(100, (marker.time / duration) * 100))
+            : 0;
+          return (
+            <Pressable
+              key={marker.markerId}
+              style={[styles.markerTick, { left: `${left}%` }]}
+              onPress={() => onMarkerPress?.(marker)}
+              onLongPress={() => onDeleteMarker?.(marker.markerId)}
+            >
+              <Text style={styles.markerTickText}>{marker.label}</Text>
+            </Pressable>
+          );
+        })}
       </View>
     </View>
   );
@@ -261,5 +308,21 @@ const styles = StyleSheet.create({
     borderRadius: 7,
     backgroundColor: "#54e0d5",
     marginLeft: -7,
+  },
+  markerTick: {
+    position: "absolute",
+    top: -10,
+    width: 28,
+    height: 24,
+    marginLeft: -14,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 6,
+    backgroundColor: "#a855f7",
+  },
+  markerTickText: {
+    color: "#ffffff",
+    fontSize: 10,
+    fontWeight: "800",
   },
 });

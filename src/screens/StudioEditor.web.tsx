@@ -17,15 +17,20 @@ import {
   validateVideoCalibrationCorners,
   type CalibrationQualityResult,
 } from "../utils/calibrationQuality";
+import {
+  createFormationMarker,
+  hasNearbyMarker,
+} from "../utils/formationMarkers";
 import type { StagePoint } from "../types";
 import type { Formation } from "../types/formation";
+import type { FormationMarker } from "../types/formationMarker";
 
 const CALIBRATION_LABELS = "1 左后 / 2 右后 / 3 右前 / 4 左前";
 type SaveStatus = "idle" | "changed" | "saving" | "saved" | "error";
 
 export default function StudioEditorWeb() {
   const { state: choreo, dispatch: choreoDispatch } = useChoreography();
-  const { state: editor } = useEditor();
+  const { state: editor, dispatch: editorDispatch } = useEditor();
   const { pickVideo, isLoading } = useWebVideoPicker();
   const [calibrationMode, setCalibrationMode] = useState(false);
   const [calibrationPoints, setCalibrationPoints] = useState<StagePoint[]>([]);
@@ -129,6 +134,36 @@ export default function StudioEditorWeb() {
     setSaveStatus("changed");
   };
 
+  const handleAddMarker = (time: number) => {
+    const markers = choreo.choreography.formationMarkers;
+    if (hasNearbyMarker(markers, time)) {
+      Alert.alert("标记太接近", "附近已经有一个队形标记，可以拖动或删除原标记。");
+      return;
+    }
+    const marker = createFormationMarker({
+      time,
+      expectedPeople: dancerCount > 0 ? dancerCount : 4,
+      index: markers.length + 1,
+    });
+    choreoDispatch({ type: "ADD_FORMATION_MARKER", payload: marker });
+    setSaveStatus("changed");
+  };
+
+  const handleMarkerPress = (marker: FormationMarker) => {
+    editorDispatch({ type: "SET_CURRENT_TIME", payload: marker.time });
+    if (marker.linkedFormationId) {
+      choreoDispatch({
+        type: "SET_SELECTED_FORMATION_ID",
+        payload: marker.linkedFormationId,
+      });
+    }
+  };
+
+  const handleDeleteMarker = (markerId: string) => {
+    choreoDispatch({ type: "DELETE_FORMATION_MARKER", payload: markerId });
+    setSaveStatus("changed");
+  };
+
   const handleSave = async () => {
     setSaveStatus("saving");
     try {
@@ -208,6 +243,10 @@ export default function StudioEditorWeb() {
                   calibrationMode={calibrationMode}
                   calibrationPoints={calibrationPoints}
                   onCalibrationPoint={handleCalibrationPoint}
+                  formationMarkers={choreo.choreography.formationMarkers}
+                  onAddFormationMarker={handleAddMarker}
+                  onFormationMarkerPress={handleMarkerPress}
+                  onDeleteFormationMarker={handleDeleteMarker}
                 />
                 <div className="calibration-strip">
                   <span>
