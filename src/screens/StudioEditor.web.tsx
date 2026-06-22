@@ -259,6 +259,26 @@ export default function StudioEditorWeb() {
     }
   };
 
+  const handleConfirmSelectedMarkerDraft = () => {
+    const selectedId = choreo.selectedFormationId;
+    if (!selectedId) {
+      Alert.alert("请选择队形", "先选择一个 AI 草稿队形，再确认。");
+      return;
+    }
+    const marker = choreo.choreography.formationMarkers.find(
+      (item) => item.linkedFormationId === selectedId,
+    );
+    if (!marker) {
+      Alert.alert("不是标记草稿", "当前队形不是由进度条标记生成的草稿。");
+      return;
+    }
+    choreoDispatch({
+      type: "UPDATE_FORMATION_MARKER",
+      payload: { markerId: marker.markerId, patch: { status: "done" } },
+    });
+    setSaveStatus("changed");
+  };
+
   const handleSave = async () => {
     setSaveStatus("saving");
     try {
@@ -399,10 +419,16 @@ export default function StudioEditorWeb() {
                   <h2>{selectedFormation?.name ?? "队形"}</h2>
                   <p>{dancerCount} 人 · 点击空白添加，拖动调整站位</p>
                 </div>
-                <button className="toolbar-button primary" onClick={handleCreateFormation}>
-                  <Feather name="plus" size={15} color="#ffffff" />
-                  新队形
-                </button>
+                <div className="panel-actions">
+                  <button className="toolbar-button" onClick={handleConfirmSelectedMarkerDraft}>
+                    <Feather name="check" size={15} color="#1f2428" />
+                    确认草稿
+                  </button>
+                  <button className="toolbar-button primary" onClick={handleCreateFormation}>
+                    <Feather name="plus" size={15} color="#ffffff" />
+                    新队形
+                  </button>
+                </div>
               </div>
               <StudioWorkflowStatus
                 hasVideo={Boolean(choreo.videoInfo)}
@@ -561,6 +587,7 @@ const STUDIO_WEB_CSS = `
   .studio-titleRow,
   .studio-toolbar,
   .panel-header,
+  .panel-actions,
   .strip-actions {
     display: flex;
     align-items: center;

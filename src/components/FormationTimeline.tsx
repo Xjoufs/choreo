@@ -21,6 +21,7 @@ import {
 } from "react-native";
 
 import type { Formation } from "../types/formation";
+import type { FormationMarker } from "../types/formationMarker";
 import { INK, LINE, MUTED, TEAL, TEAL_DARK } from "../constants/theme";
 import { useChoreography } from "../state/useChoreography";
 import FormationCard from "./FormationCard";
@@ -137,6 +138,15 @@ export default function FormationTimeline() {
     [formations, selectedId],
   );
   const selectedFormation = selectedIndex >= 0 ? formations[selectedIndex] : null;
+  const markersByFormationId = useMemo(() => {
+    const map = new Map<string, FormationMarker>();
+    for (const marker of state.choreography.formationMarkers) {
+      if (marker.linkedFormationId) {
+        map.set(marker.linkedFormationId, marker);
+      }
+    }
+    return map;
+  }, [state.choreography.formationMarkers]);
 
   /* ── 空状态 ──────────────────────────────────────────── */
 
@@ -216,25 +226,40 @@ export default function FormationTimeline() {
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
       >
-        {formations.map((formation, index) => (
-          <FormationCard
-            key={formation.formationId}
-            formation={formation}
-            index={index}
-            isSelected={
-              isMultiSelectMode
-                ? false
-                : formation.formationId === selectedId
-            }
-            isMultiSelected={
-              isMultiSelectMode && multiSelectIds.has(formation.formationId)
-            }
-            onPress={() => handleCardPress(formation.formationId)}
-            onDelete={() => handleDelete(formation.formationId)}
-            onCopy={() => handleCopy(formation)}
-            onLongPress={() => handleLongPress(formation.formationId)}
-          />
-        ))}
+        {formations.map((formation, index) => {
+          const marker = markersByFormationId.get(formation.formationId);
+          return (
+            <View key={formation.formationId} style={styles.cardWrap}>
+              {marker && (
+                <Text
+                  style={[
+                    styles.markerStatus,
+                    marker.status === "done" && styles.markerStatusDone,
+                    marker.status === "error" && styles.markerStatusError,
+                  ]}
+                >
+                  {marker.label} · {formatMarkerStatus(marker.status)}
+                </Text>
+              )}
+              <FormationCard
+                formation={formation}
+                index={index}
+                isSelected={
+                  isMultiSelectMode
+                    ? false
+                    : formation.formationId === selectedId
+                }
+                isMultiSelected={
+                  isMultiSelectMode && multiSelectIds.has(formation.formationId)
+                }
+                onPress={() => handleCardPress(formation.formationId)}
+                onDelete={() => handleDelete(formation.formationId)}
+                onCopy={() => handleCopy(formation)}
+                onLongPress={() => handleLongPress(formation.formationId)}
+              />
+            </View>
+          );
+        })}
 
         {/* 末尾间距 */}
         <View style={styles.scrollEndPadding} />
@@ -250,6 +275,23 @@ export default function FormationTimeline() {
       )}
     </View>
   );
+}
+
+function formatMarkerStatus(status: FormationMarker["status"]): string {
+  switch (status) {
+    case "draft":
+      return "待确认";
+    case "done":
+      return "已确认";
+    case "error":
+      return "失败";
+    case "running":
+      return "生成中";
+    case "queued":
+      return "排队";
+    default:
+      return "未生成";
+  }
 }
 
 /* ─── 样式 ──────────────────────────────────────────────── */
@@ -380,6 +422,21 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     paddingHorizontal: 14,
     paddingVertical: 8,
+  },
+  cardWrap: {
+    marginRight: 8,
+  },
+  markerStatus: {
+    marginBottom: 4,
+    color: "#a855f7",
+    fontSize: 11,
+    fontWeight: "800",
+  },
+  markerStatusDone: {
+    color: TEAL_DARK,
+  },
+  markerStatusError: {
+    color: "#df302c",
   },
   scrollEndPadding: {
     width: 6,
