@@ -1762,6 +1762,78 @@ tasks:
       - Native 不运行 Docker AI
       - 本任务不写 Native 代码
 
+  - id: T-086
+    title: 进度条队形标记层
+    status: done
+    priority: 115
+    depends_on:
+      - T-085
+    assigned_to: Worker
+    current_node: done
+    retry_count: 0
+    git_required: true
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-086.md
+    acceptance:
+      - 左键和拖动仍负责视频 seek
+      - 右键进度条创建队形 marker
+      - marker 可点击 seek、长按删除
+      - npm.cmd run typecheck 通过
+
+  - id: T-087
+    title: Marker 批量 AI 生成队形
+    status: done
+    priority: 116
+    depends_on:
+      - T-086
+    assigned_to: Worker
+    current_node: done
+    retry_count: 0
+    git_required: true
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-087.md
+    acceptance:
+      - 批量按 marker 顺序逐帧调用 Docker AI
+      - 每个 marker 都有 running draft error 状态
+      - 不静默跳过失败 marker
+      - npm.cmd run test:recognition-evaluation 通过
+
+  - id: T-088
+    title: Marker 草稿确认工作流
+    status: done
+    priority: 117
+    depends_on:
+      - T-087
+    assigned_to: Worker
+    current_node: done
+    retry_count: 0
+    git_required: true
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-088.md
+    acceptance:
+      - AI 草稿进入待确认状态
+      - 用户确认后 marker 变为 done
+      - 手动队形不受草稿确认影响
+      - npm.cmd run typecheck 通过
+
+  - id: T-089
+    title: Marker 验收与回归
+    status: done
+    priority: 118
+    depends_on:
+      - T-088
+    assigned_to: Tester
+    current_node: done
+    retry_count: 0
+    git_required: true
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-089.md
+    acceptance:
+      - 上传视频 -> 右键 3 个 marker -> 批量生成 -> 确认 -> 保存/导出可跑通
+      - Docker 不可用路径有明确错误
+      - 未校准路径标记为近似映射
+      - rtk proxy git diff --check 通过
+
 allowed_statuses:
   - todo
   - claimed

@@ -1,0 +1,31 @@
+task_id: "T-089"
+node: "tester"
+role: "Tester"
+status: "success"
+
+summary: >
+  Completed automated validation for the marker batch AI workflow. Manual
+  browser regression remains recommended with real videos and Docker running.
+
+files_changed:
+  - agent_workspace/tasks/TASKS.yaml
+  - agent_workspace/STATE.md
+  - agent_workspace/LOG.md
+  - agent_workspace/tasks/T-086.md
+  - agent_workspace/tasks/T-087.md
+  - agent_workspace/tasks/T-088.md
+  - agent_workspace/tasks/T-089.md
+  - agent_workspace/handoffs/T-086_worker.yaml
+  - agent_workspace/handoffs/T-087_worker.yaml
+  - agent_workspace/handoffs/T-088_worker.yaml
+  - agent_workspace/handoffs/T-089_worker.yaml
+
+evidence:
+  - "npm.cmd run test:recognition-evaluation passed"
+  - "npm.cmd run typecheck passed"
+  - "rtk proxy git diff --check passed"
+
+next_node: "done"
+needs_human: false
+human_question: ""
+

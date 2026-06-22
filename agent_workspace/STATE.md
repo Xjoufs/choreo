@@ -1,5 +1,13 @@
 # STATE
 
+## 2026-06-22 T-086~T-089 Timeline Marker Batch AI
+
+- T-086 through T-089 are registered in `agent_workspace/tasks/TASKS.yaml` with task cards and handoffs.
+- Web progress bar now supports right-click formation markers while preserving left-click/drag seek.
+- Markers persist with the project and can be batch-processed through Docker YOLO Pose.
+- Batch AI creates reviewable draft formations per marker; marker-generated drafts require user confirmation before the marker moves to `done`.
+- Native remains unchanged; this is Web-first and Docker-first.
+
 ## 2026-06-22 T-082~T-085 Web Productization Batch
 
 - T-082 through T-085 are registered in `agent_workspace/tasks/TASKS.yaml` and have task cards plus worker handoffs.

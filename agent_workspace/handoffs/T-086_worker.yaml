@@ -1,0 +1,28 @@
+task_id: "T-086"
+node: "worker"
+role: "Worker"
+status: "success"
+
+summary: >
+  Implemented persisted formation marker state and progress-bar marker UI.
+  Users can right-click the Web video progress bar to add markers while normal
+  left-click seek remains intact.
+
+files_changed:
+  - src/types/formationMarker.ts
+  - src/state/ChoreographyContext.tsx
+  - src/services/projectStorage.ts
+  - src/utils/formationMarkers.ts
+  - src/components/video/PlayerControls.tsx
+  - src/components/VideoPanel.tsx
+  - src/screens/StudioEditor.web.tsx
+  - tests/formationMarkers.test.ts
+
+evidence:
+  - "npm.cmd run test:recognition-evaluation passed"
+  - "npm.cmd run typecheck passed"
+
+next_node: "done"
+needs_human: false
+human_question: ""
+

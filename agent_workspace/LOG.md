@@ -1,5 +1,13 @@
 # LOG
 
+## 2026-06-22 T-086 ~ T-089 timeline marker batch AI
+- Registered T-086 through T-089 in `agent_workspace/tasks/TASKS.yaml`.
+- Added persisted formation marker state, project serialization, and helper tests.
+- Added Web progress-bar marker rendering and right-click creation.
+- Added sequential Docker AI batch generation for markers.
+- Added marker draft review status in the formation workflow.
+- Verification: `npm.cmd run test:recognition-evaluation` exit 0, `npm.cmd run typecheck` exit 0, `rtk proxy git diff --check` exit 0.
+
 ## 2026-06-22 T-082 ~ T-085 Web productization
 - Registered T-082 through T-085 in `agent_workspace/tasks/TASKS.yaml`.
 - Added task cards and worker handoffs for Web operation flow, calibration UX, recognition evaluation scoring, and Native direction evaluation.
