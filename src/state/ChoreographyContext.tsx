@@ -3,6 +3,7 @@ import { Platform } from "react-native";
 
 import type { Choreography, StagePoint, StageCalibration, VideoInfo, VideoRect, VideoStatus, VideoError } from "../types";
 import type { Formation, FormationDancer } from "../types/formation";
+import type { FormationMarker } from "../types/formationMarker";
 import type { RecognitionStatus, RecognitionResult } from "../types/recognition";
 import { mockRecognitionSource } from "../data/MockRecognitionSource";
 import { CVPipelineSource } from "../cv/CVPipelineSource";
@@ -84,6 +85,7 @@ const initialChoreography: Choreography = {
   beatMarkers: INITIAL_BEAT_MARKERS,
   waveform: INITIAL_WAVEFORM,
   formations: [],
+  formationMarkers: [],
 };
 
 const initialChoreographyState: ChoreographyState = {
@@ -139,6 +141,10 @@ export type ChoreographyAction =
   | { type: "ADD_FORMATION"; payload: Formation }
   | { type: "UPDATE_FORMATION_DANCERS"; payload: { formationId: string; dancers: FormationDancer[] } }
   | { type: "DELETE_FORMATION"; payload: string }
+  | { type: "ADD_FORMATION_MARKER"; payload: FormationMarker }
+  | { type: "UPDATE_FORMATION_MARKER"; payload: { markerId: string; patch: Partial<FormationMarker> } }
+  | { type: "DELETE_FORMATION_MARKER"; payload: string }
+  | { type: "SET_FORMATION_MARKERS"; payload: FormationMarker[] }
   | { type: "SET_SELECTED_FORMATION_ID"; payload: string | null }
   | { type: "UNDO_FORMATION_EDIT" }
   | { type: "REDO_FORMATION_EDIT" }
@@ -152,6 +158,7 @@ export type ChoreographyAction =
         correctionPointsMap: Record<number, StagePoint[]>;
         correctedPathsMap: Record<number, string[]>;
         formations: Formation[];
+        formationMarkers: FormationMarker[];
         selectedFormationId: string | null;
       };
     };
@@ -382,6 +389,49 @@ function choreographyReducer(
         selectedFormationId: nextSelected,
       });
     }
+    case "ADD_FORMATION_MARKER":
+      return {
+        ...state,
+        choreography: {
+          ...state.choreography,
+          formationMarkers: [
+            ...state.choreography.formationMarkers,
+            action.payload,
+          ].sort((a, b) => a.time - b.time),
+        },
+      };
+    case "UPDATE_FORMATION_MARKER":
+      return {
+        ...state,
+        choreography: {
+          ...state.choreography,
+          formationMarkers: state.choreography.formationMarkers
+            .map((marker) =>
+              marker.markerId === action.payload.markerId
+                ? { ...marker, ...action.payload.patch }
+                : marker,
+            )
+            .sort((a, b) => a.time - b.time),
+        },
+      };
+    case "DELETE_FORMATION_MARKER":
+      return {
+        ...state,
+        choreography: {
+          ...state.choreography,
+          formationMarkers: state.choreography.formationMarkers.filter(
+            (marker) => marker.markerId !== action.payload,
+          ),
+        },
+      };
+    case "SET_FORMATION_MARKERS":
+      return {
+        ...state,
+        choreography: {
+          ...state.choreography,
+          formationMarkers: action.payload.sort((a, b) => a.time - b.time),
+        },
+      };
     case "SET_SELECTED_FORMATION_ID":
       return { ...state, selectedFormationId: action.payload };
     case "UNDO_FORMATION_EDIT": {
@@ -431,6 +481,7 @@ function choreographyReducer(
         choreography: {
           ...state.choreography,
           formations: action.payload.formations,
+          formationMarkers: action.payload.formationMarkers,
         },
         selectedFormationId: action.payload.selectedFormationId,
         formationEditHistoryPast: [],

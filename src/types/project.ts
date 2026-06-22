@@ -2,6 +2,7 @@
 
 import type { StagePoint, StageCalibration, Choreography } from "./choreography";
 import type { Formation } from "./formation";
+import type { FormationMarker } from "./formationMarker";
 import type { VideoInfo } from "./video";
 import type { RecognitionResult } from "./recognition";
 import type { EditMode, Segment } from "./editor";
@@ -29,6 +30,8 @@ export interface DanceProjectFile {
 
   /** 队形序列（新模型核心，v2 数据） */
   formations: Formation[];
+  /** Timeline markers used to batch-generate formation drafts. */
+  formationMarkers?: FormationMarker[];
 }
 
 export interface ProjectMeta {

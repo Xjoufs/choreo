@@ -131,6 +131,7 @@ export default function HomeScreen() {
         correctionPointsMap: projectFile.editor.correctionPointsMap,
         correctedPathsMap: projectFile.editor.correctedPathsMap,
         formations,
+        formationMarkers: projectFile.formationMarkers ?? [],
         selectedFormationId: formations.length > 0 ? formations[formations.length - 1].formationId : null,
       },
     });

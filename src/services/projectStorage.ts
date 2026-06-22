@@ -119,6 +119,7 @@ export function stateToProjectFile(
       ...f,
       name: typeof f.name === 'string' ? f.name : `队形 (已修复)`,
     })),
+    formationMarkers: choreography.formationMarkers,
     editor: {
       confirmedIds,
       correctionPointsMap,
@@ -165,6 +166,25 @@ export function importProjectJSON(
         ),
       }));
     }
+    if (!Array.isArray(parsed.formationMarkers)) {
+      parsed.formationMarkers = [];
+    }
+    parsed.formationMarkers = parsed.formationMarkers
+      .filter((marker) =>
+        marker &&
+        typeof marker.markerId === "string" &&
+        typeof marker.time === "number" &&
+        Number.isFinite(marker.time),
+      )
+      .map((marker) => ({
+        ...marker,
+        label: typeof marker.label === "string" ? marker.label : "Marker",
+        status: marker.status ?? "new",
+        expectedPeople:
+          typeof marker.expectedPeople === "number" && marker.expectedPeople > 0
+            ? marker.expectedPeople
+            : 4,
+      }));
     return parsed;
   } catch {
     return null;

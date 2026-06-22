@@ -1,0 +1,28 @@
+export type FormationMarkerStatus =
+  | "new"
+  | "queued"
+  | "running"
+  | "draft"
+  | "done"
+  | "error";
+
+export interface MarkerAIRunSummary {
+  engine: "docker-yolo-pose" | "mediapipe-web";
+  model?: string;
+  rawDetected: number;
+  accepted: number;
+  degraded: number;
+  rejected: number;
+  calibrated: boolean;
+  error?: string;
+}
+
+export interface FormationMarker {
+  markerId: string;
+  time: number;
+  label: string;
+  status: FormationMarkerStatus;
+  expectedPeople: number;
+  linkedFormationId?: string;
+  lastRun?: MarkerAIRunSummary;
+}

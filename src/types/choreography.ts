@@ -44,6 +44,7 @@ export type WaveformData = number[];
 
 import type { VideoInfo, VideoStatus, VideoError } from "./video";
 import type { Formation } from "./formation";
+import type { FormationMarker } from "./formationMarker";
 
 /** Top-level choreography descriptor that matches the current mock data structure. */
 export interface Choreography {
@@ -63,4 +64,6 @@ export interface Choreography {
 
   /** 队形序列（新模型核心） */
   formations: Formation[];
+  /** Video timeline keyframes for batch AI formation drafting. */
+  formationMarkers: FormationMarker[];
 }
