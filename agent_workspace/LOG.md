@@ -1,5 +1,14 @@
 # LOG
 
+## 2026-06-22 T-081 Docker AI recognition convergence
+- Registered T-081 in `agent_workspace/tasks/TASKS.yaml` and added `agent_workspace/tasks/T-081.md`.
+- Kept Docker YOLO Pose as the Web AI priority engine and MediaPipe as explicit fallback.
+- Fixed calibrated out-of-bounds candidate handling so multiple raw detections are not collapsed into the same stage corner and rejected as duplicates.
+- Added AI Inspector copy for Docker-first recognition and calibration-projection instability guidance.
+- Added Docker build fallback docs for Docker Hub `python:3.12-slim` pull/auth timeout cases.
+- Verification: `npm.cmd run test:recognition-evaluation` exit 0, `npm.cmd run typecheck` exit 0, `rtk proxy git diff --check` exit 0.
+- Local service checks for `localhost:8082` and `localhost:8787` were unreachable at final pass; restart Expo Web and Docker service before the next manual browser regression.
+
 ## 2026-06-20 T-071 ~ T-076 recognition convergence
 - Added/accepted task cards and worker handoffs for T-071 through T-076.
 - Quality Gate scope: four-point video calibration, AI candidate debug metadata, expectedPeople quality display, candidate guardrails, recognition evaluation scaffold, and current UI-yield performance handling.

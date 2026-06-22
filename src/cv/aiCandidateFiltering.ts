@@ -171,7 +171,7 @@ export function buildFilteredAICandidates(
       stageBoundsTolerance,
     );
     const stagePoint = outOfBounds
-      ? clampStagePoint(projection.stagePoint)
+      ? resolveOutOfBoundsStagePoint(projection.stagePoint, bottomCenter)
       : projection.stagePoint;
     const confidence = outOfBounds
       ? round3(person.score * OUT_OF_BOUNDS_CONFIDENCE_FACTOR)
@@ -349,6 +349,16 @@ export function filterProjectedAICandidates(
   };
 }
 
+export function shouldWarnCalibrationProjection(
+  summary: AICandidateRunSummary | null,
+): boolean {
+  return Boolean(
+    summary?.calibrated &&
+    summary.acceptedCount > 0 &&
+    summary.degradedCount > 0,
+  );
+}
+
 function computeBottomCenter(
   keypoints: ReadonlyArray<CandidateKeypoint>,
 ): AICandidatePoint & { source: AICandidateSource } {
@@ -478,7 +488,10 @@ function toRejected(
 }
 
 function degradeOutOfBoundsCandidate(candidate: AICandidate): AICandidate {
-  const stagePoint = clampStagePoint(candidate.stagePoint);
+  const stagePoint = resolveOutOfBoundsStagePoint(
+    candidate.stagePoint,
+    candidate.rawImagePoint,
+  );
   return {
     ...candidate,
     x: round3(stagePoint.x / 100),
@@ -488,6 +501,20 @@ function degradeOutOfBoundsCandidate(candidate: AICandidate): AICandidate {
     originalStagePoint: candidate.originalStagePoint ?? candidate.stagePoint,
     reason: "calibrated_out_of_bounds_clamped",
   };
+}
+
+function resolveOutOfBoundsStagePoint(
+  stagePoint: AICandidatePoint,
+  rawImagePoint: AICandidatePoint,
+): AICandidatePoint {
+  if (isNormalizedFinitePoint(rawImagePoint)) {
+    return {
+      x: round3(rawImagePoint.x * 100),
+      y: round3(rawImagePoint.y * 100),
+    };
+  }
+
+  return clampStagePoint(stagePoint);
 }
 
 function countDegradedCandidates(candidates: ReadonlyArray<AICandidate>): number {

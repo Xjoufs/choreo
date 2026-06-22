@@ -1669,6 +1669,27 @@ tasks:
       - 不改变识别算法主逻辑
       - npx tsc --noEmit 通过
 
+  - id: T-081
+    title: Docker AI 识别收敛与校准降级提示
+    status: done
+    priority: 110
+    depends_on:
+      - T-076
+    assigned_to: Worker
+    current_node: done
+    retry_count: 0
+    git_required: true
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-081.md
+    acceptance:
+      - Docker YOLO Pose 识别服务可作为 Web AI 优先引擎
+      - Docker Hub 拉取失败时有可切换基础镜像的构建路径
+      - 校准投影越界时不把多个候选点压到同一边角
+      - AI Inspector 文案准确说明 Docker 优先与 MediaPipe fallback
+      - 校准质量不稳定时给出重新校准提示
+      - npm.cmd run test:recognition-evaluation 通过
+      - npm.cmd run typecheck 通过
+
 allowed_statuses:
   - todo
   - claimed

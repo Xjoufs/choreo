@@ -39,7 +39,10 @@ import {
   type AICandidateRunSummary,
   type AICandidateSource,
 } from "../state/AICandidateContext";
-import { filterProjectedAICandidates } from "../cv/aiCandidateFiltering";
+import {
+  filterProjectedAICandidates,
+  shouldWarnCalibrationProjection,
+} from "../cv/aiCandidateFiltering";
 import {
   createDockerRecognitionFailureSummary,
   dockerPoseResponseToCandidates,
@@ -113,6 +116,8 @@ export default function AIAssistPanel() {
   /* ── 当前候选点状态 ──────────────────────────────────── */
   const matched = candidates.length;
   const hasCandidates = candidates.length > 0;
+  const showCalibrationProjectionWarning =
+    shouldWarnCalibrationProjection(runSummary);
 
 /** 低置信度阈值：confidence < 0.3 时标记为低置信度 */
 const LOW_CONF_THRESHOLD = 0.3;
@@ -350,7 +355,7 @@ const LOW_CONF_THRESHOLD = 0.3;
       const degradedCount = filtered.summary.degradedCount;
       const filterMessage =
         filteredCount > 0 || degradedCount > 0
-          ? `\n\n原始检测 ${filtered.summary.rawDetected} 个，降级夹边 ${degradedCount} 个，过滤 ${filteredCount} 个疑似误检。`
+          ? `\n\n原始检测 ${filtered.summary.rawDetected} 个，越界降级 ${degradedCount} 个，过滤 ${filteredCount} 个疑似误检。`
           : "";
       if (matchedCount < totalNeeded) {
         Alert.alert(
@@ -544,6 +549,11 @@ const LOW_CONF_THRESHOLD = 0.3;
                   {formatRejectedReasons(runSummary)}
                 </Text>
               )}
+              {showCalibrationProjectionWarning && (
+                <Text style={styles.calibrationWarningText}>
+                  当前四点校准投影不稳定，已退回近似映射生成可拖动候选；建议重新按 1 左后 / 2 右后 / 3 右前 / 4 左前 校准。
+                </Text>
+              )}
             </View>
           )}
 
@@ -563,6 +573,11 @@ const LOW_CONF_THRESHOLD = 0.3;
                   {runSummary.rejected.length > 0 && (
                     <Text style={styles.runSummaryReasons}>
                       {formatRejectedReasons(runSummary)}
+                    </Text>
+                  )}
+                  {showCalibrationProjectionWarning && (
+                    <Text style={styles.calibrationWarningText}>
+                      当前四点校准投影不稳定，已退回近似映射生成可拖动候选；建议重新按 1 左后 / 2 右后 / 3 右前 / 4 左前 校准。
                     </Text>
                   )}
                 </View>
@@ -625,9 +640,10 @@ const LOW_CONF_THRESHOLD = 0.3;
 
           {/* 说明文字 */}
           <Text style={styles.footnote}>
-            分析当前帧画面，使用 MediaPipe 姿态检测建议舞者站位。
+            分析当前帧画面，优先调用 Docker YOLO Pose 建议舞者站位。
             紫色虚线点位可在舞台上拖动和删除。
-            未完成视频四点校准时，AI 候选点为近似映射。
+            Docker 服务不可用时可手动使用 MediaPipe fallback。
+            未完成视频四点校准或校准投影不稳定时，AI 候选点为近似映射。
           </Text>
         </View>
       )}
@@ -712,7 +728,7 @@ function formatCandidateReason(candidate: AICandidate): string {
     case "calibrated_homography":
       return "已校准";
     case "calibrated_out_of_bounds_clamped":
-      return "夹边降级";
+      return "越界降级";
     case "uncalibrated_linear":
       return "近似";
     case "invalid_coords":
@@ -959,6 +975,12 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: RED,
     fontFamily: Platform.OS === "web" ? "monospace" : undefined,
+  },
+  calibrationWarningText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#9a6700",
+    lineHeight: 16,
   },
   candidatesActions: {
     flexDirection: "row",

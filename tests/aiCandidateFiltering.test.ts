@@ -1,6 +1,7 @@
 import {
   buildFilteredAICandidates,
   filterProjectedAICandidates,
+  shouldWarnCalibrationProjection,
   type CandidatePoseInput,
   type RejectedAICandidateReason,
 } from "../src/cv/aiCandidateFiltering";
@@ -153,6 +154,60 @@ for (const candidate of projectedOutOfBounds.candidates) {
   assertInStageBounds(candidate.stagePoint.y, "out-of-bounds clamped y");
 }
 
+const sameCornerOutOfBounds = filterProjectedAICandidates(
+  [
+    projectedCandidateWithRaw(1, 0.12, 0.82, -12, -46, "ankle_midpoint"),
+    projectedCandidateWithRaw(2, 0.34, 0.86, -11, -45, "ankle_midpoint"),
+    projectedCandidateWithRaw(3, 0.58, 0.79, -10, -44, "ankle_midpoint"),
+    projectedCandidateWithRaw(4, 0.82, 0.84, -9, -43, "ankle_midpoint"),
+  ],
+  {
+    rawDetected: 4,
+    expectedPeople: 4,
+    calibrated: true,
+  },
+);
+
+assertEqual(
+  sameCornerOutOfBounds.summary.acceptedCount,
+  4,
+  "same-corner out-of-bounds acceptedCount",
+);
+assertEqual(
+  sameCornerOutOfBounds.summary.degradedCount,
+  4,
+  "same-corner out-of-bounds degradedCount",
+);
+assertEqual(
+  sameCornerOutOfBounds.summary.rejected.length,
+  0,
+  "same-corner out-of-bounds rejected count",
+);
+assertEqual(sameCornerOutOfBounds.candidates[0].stagePoint.x, 12, "linear fallback x #1");
+assertEqual(sameCornerOutOfBounds.candidates[3].stagePoint.x, 82, "linear fallback x #4");
+
+assertEqual(
+  shouldWarnCalibrationProjection(sameCornerOutOfBounds.summary),
+  true,
+  "warns when calibrated candidates degrade out of bounds",
+);
+assertEqual(
+  shouldWarnCalibrationProjection({
+    ...sameCornerOutOfBounds.summary,
+    calibrated: false,
+  }),
+  false,
+  "does not warn for uncalibrated linear fallback",
+);
+assertEqual(
+  shouldWarnCalibrationProjection({
+    ...sameCornerOutOfBounds.summary,
+    degradedCount: 0,
+  }),
+  false,
+  "does not warn when no candidates degrade",
+);
+
 function projectedCandidate(
   id: number,
   stageX: number,
@@ -166,6 +221,27 @@ function projectedCandidate(
     confidence: 0.9,
     source,
     rawImagePoint: { x: stageX / 100, y: stageY / 100 },
+    stagePoint: { x: stageX, y: stageY },
+    reason: "calibrated_homography" as const,
+    calibrated: true,
+  };
+}
+
+function projectedCandidateWithRaw(
+  id: number,
+  rawX: number,
+  rawY: number,
+  stageX: number,
+  stageY: number,
+  source: "ankle_midpoint" | "bbox_bottom_center" | "fallback_center",
+) {
+  return {
+    id,
+    x: stageX / 100,
+    y: stageY / 100,
+    confidence: 0.9,
+    source,
+    rawImagePoint: { x: rawX, y: rawY },
     stagePoint: { x: stageX, y: stageY },
     reason: "calibrated_homography" as const,
     calibrated: true,

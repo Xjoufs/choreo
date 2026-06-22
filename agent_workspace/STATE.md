@@ -1,5 +1,14 @@
 # STATE
 
+## 2026-06-22 T-081 Docker AI Recognition Convergence
+
+- T-081 is complete and registered in `agent_workspace/tasks/TASKS.yaml`.
+- Docker YOLO Pose remains the Web AI priority engine; MediaPipe is an explicit fallback.
+- The `raw 4 -> accepted 1` regression was fixed by degrading calibrated out-of-bounds candidates to approximate raw-image placement instead of collapsing them into the same stage corner.
+- AI Inspector now warns when calibrated projection is unstable and suggests recalibrating in the documented four-point order.
+- Verification completed: `npm.cmd run test:recognition-evaluation` exit 0, `npm.cmd run typecheck` exit 0, `rtk proxy git diff --check` exit 0.
+- Local Expo Web and Docker service endpoints were not reachable at final check; restart them before the next browser/manual regression.
+
 ## 2026-06-20 T-071~T-076 Recognition Convergence
 
 - Local batch T-071~T-076 is in Quality Gate and PR update flow.
