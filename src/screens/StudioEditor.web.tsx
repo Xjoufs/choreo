@@ -11,10 +11,17 @@ import { useChoreography } from "../state/useChoreography";
 import { useEditor } from "../state/useEditor";
 import { useWebVideoPicker } from "../hooks/useWebVideoPicker";
 import { exportProjectJSON, saveProject } from "../services/projectStorage";
+import { useAICandidates } from "../state/AICandidateContext";
+import {
+  formatCalibrationWarnings,
+  validateVideoCalibrationCorners,
+  type CalibrationQualityResult,
+} from "../utils/calibrationQuality";
 import type { StagePoint } from "../types";
 import type { Formation } from "../types/formation";
 
 const CALIBRATION_LABELS = "1 左后 / 2 右后 / 3 右前 / 4 左前";
+type SaveStatus = "idle" | "changed" | "saving" | "saved" | "error";
 
 export default function StudioEditorWeb() {
   const { state: choreo, dispatch: choreoDispatch } = useChoreography();
@@ -22,7 +29,10 @@ export default function StudioEditorWeb() {
   const { pickVideo, isLoading } = useWebVideoPicker();
   const [calibrationMode, setCalibrationMode] = useState(false);
   const [calibrationPoints, setCalibrationPoints] = useState<StagePoint[]>([]);
+  const [calibrationQuality, setCalibrationQuality] =
+    useState<CalibrationQualityResult | null>(null);
   const [timelineCollapsed, setTimelineCollapsed] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
 
   const selectedFormation = choreo.choreography.formations.find(
     (formation) => formation.formationId === choreo.selectedFormationId,
@@ -35,6 +45,7 @@ export default function StudioEditorWeb() {
     if (result.status === "success" && result.videoInfo) {
       choreoDispatch({ type: "SET_VIDEO_INFO", payload: result.videoInfo });
       choreoDispatch({ type: "SET_VIDEO_STATUS", payload: "loaded" });
+      setSaveStatus("changed");
       return;
     }
     choreoDispatch({ type: "SET_VIDEO_STATUS", payload: "none" });
@@ -52,12 +63,30 @@ export default function StudioEditorWeb() {
     };
     choreoDispatch({ type: "ADD_FORMATION", payload: formation });
     choreoDispatch({ type: "SET_SELECTED_FORMATION_ID", payload: formationId });
+    setSaveStatus("changed");
   };
 
   const handleCalibrationPoint = (point: StagePoint) => {
     const next = [...calibrationPoints, point];
     if (next.length < 4) {
       setCalibrationPoints(next);
+      return;
+    }
+
+    const sourceSize = choreo.videoInfo
+      ? {
+          width: choreo.videoInfo.width ?? 1920,
+          height: choreo.videoInfo.height ?? 1080,
+        }
+      : { width: 1920, height: 1080 };
+    const quality = validateVideoCalibrationCorners(next, sourceSize);
+    if (!quality.valid) {
+      setCalibrationPoints([]);
+      setCalibrationQuality(quality);
+      Alert.alert(
+        "校准需要重做",
+        `${formatCalibrationWarnings(quality)}\n\n请按 ${CALIBRATION_LABELS} 重新点选。`,
+      );
       return;
     }
 
@@ -72,17 +101,19 @@ export default function StudioEditorWeb() {
           { x: 100, y: 100 },
           { x: 0, y: 100 },
         ],
-        sourceSize: choreo.videoInfo
-          ? {
-              width: choreo.videoInfo.width ?? 1920,
-              height: choreo.videoInfo.height ?? 1080,
-            }
-          : { width: 1920, height: 1080 },
+        sourceSize,
       },
     });
     setCalibrationMode(false);
     setCalibrationPoints([]);
-    Alert.alert("校准完成", "AI 候选点会使用视频到舞台的透视映射。");
+    setCalibrationQuality(quality);
+    setSaveStatus("changed");
+    Alert.alert(
+      quality.severity === "warning" ? "校准已保存，建议复核" : "校准完成",
+      quality.severity === "warning"
+        ? `${formatCalibrationWarnings(quality)}\n\nAI 会使用透视映射；如果候选点仍偏移，请重新校准。`
+        : "AI 候选点会使用视频到舞台的透视映射。",
+    );
   };
 
   const handleToggleCalibration = () => {
@@ -94,11 +125,20 @@ export default function StudioEditorWeb() {
     choreoDispatch({ type: "CLEAR_CALIBRATION" });
     setCalibrationMode(false);
     setCalibrationPoints([]);
+    setCalibrationQuality(null);
+    setSaveStatus("changed");
   };
 
   const handleSave = async () => {
-    await saveProject(choreo, editor);
-    Alert.alert("已保存", "当前项目已保存到本地。");
+    setSaveStatus("saving");
+    try {
+      await saveProject(choreo, editor);
+      setSaveStatus("saved");
+      Alert.alert("已保存", "当前项目已保存到本地。");
+    } catch (err) {
+      setSaveStatus("error");
+      Alert.alert("保存失败", (err as Error).message ?? String(err));
+    }
   };
 
   const handleExport = () => {
@@ -137,6 +177,7 @@ export default function StudioEditorWeb() {
               <Feather name="save" size={15} color="#1f2428" />
               保存
             </button>
+            <div className={`save-chip ${saveStatus}`}>{formatSaveStatus(saveStatus)}</div>
             <button className="toolbar-button" onClick={handleExport}>
               <Feather name="upload" size={15} color="#1f2428" />
               导出
@@ -173,7 +214,9 @@ export default function StudioEditorWeb() {
                     {calibrationMode
                       ? `按顺序点选：${CALIBRATION_LABELS} (${calibrationPoints.length}/4)`
                       : choreo.calibration?.calibrated
-                        ? "视频坐标已校准：AI 使用透视映射"
+                        ? calibrationQuality?.severity === "warning"
+                          ? "视频坐标已校准：AI 使用透视映射，建议复核点序"
+                          : "视频坐标已校准：AI 使用透视映射"
                         : "未校准：AI 候选点使用近似映射"}
                   </span>
                   <div className="strip-actions">
@@ -213,6 +256,15 @@ export default function StudioEditorWeb() {
                   新队形
                 </button>
               </div>
+              <StudioWorkflowStatus
+                hasVideo={Boolean(choreo.videoInfo)}
+                calibrated={choreo.calibration?.calibrated === true}
+                calibrationQuality={calibrationQuality}
+                selectedFormation={selectedFormation}
+                dancerCount={dancerCount}
+                currentTime={editor.currentTime}
+                saveStatus={saveStatus}
+              />
               <FormationEditor />
             </section>
 
@@ -238,7 +290,12 @@ export default function StudioEditorWeb() {
               size={15}
               color="#1f2428"
             />
-            队形时间线
+            <span>队形时间线</span>
+            <span className="timeline-summary">
+              {choreo.choreography.formations.length} 个 · 当前{" "}
+              {selectedFormation?.name ?? "未选择"} · {formatTime(editor.currentTime)} ·{" "}
+              {formatSaveStatus(saveStatus)}
+            </span>
           </button>
           {!timelineCollapsed && <FormationTimeline />}
         </footer>
@@ -247,11 +304,77 @@ export default function StudioEditorWeb() {
   );
 }
 
+function StudioWorkflowStatus({
+  hasVideo,
+  calibrated,
+  calibrationQuality,
+  selectedFormation,
+  dancerCount,
+  currentTime,
+  saveStatus,
+}: {
+  hasVideo: boolean;
+  calibrated: boolean;
+  calibrationQuality: CalibrationQualityResult | null;
+  selectedFormation?: Formation;
+  dancerCount: number;
+  currentTime: number;
+  saveStatus: SaveStatus;
+}) {
+  const { candidates, expectedPeople, runSummary } = useAICandidates();
+  const calibrationLabel = calibrated
+    ? calibrationQuality?.severity === "warning"
+      ? "校准需复核"
+      : "透视映射"
+    : "近似映射";
+  const aiLabel =
+    candidates.length > 0
+      ? `候选 ${candidates.length}/${expectedPeople}`
+      : runSummary
+        ? `上次 ${runSummary.rawDetected}->${runSummary.acceptedCount}`
+        : "待建议";
+
+  return (
+    <div className="workflow-strip">
+      <span className={hasVideo ? "workflow-pill done" : "workflow-pill muted"}>
+        视频 {hasVideo ? "已加载" : "待上传"}
+      </span>
+      <span className={calibrated ? "workflow-pill done" : "workflow-pill warn"}>
+        校准 {calibrationLabel}
+      </span>
+      <span className={candidates.length > 0 ? "workflow-pill active" : "workflow-pill muted"}>
+        AI {aiLabel}
+      </span>
+      <span className="workflow-pill muted">
+        {selectedFormation?.name ?? "未选队形"} · {dancerCount} 人 · {formatTime(currentTime)}
+      </span>
+      <span className={`workflow-pill save ${saveStatus}`}>
+        {formatSaveStatus(saveStatus)}
+      </span>
+    </div>
+  );
+}
+
 function formatTime(seconds: number): string {
   const safe = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
   const m = Math.floor(safe / 60);
   const s = Math.floor(safe % 60);
   return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+function formatSaveStatus(status: SaveStatus): string {
+  switch (status) {
+    case "changed":
+      return "有未保存更改";
+    case "saving":
+      return "保存中";
+    case "saved":
+      return "已保存";
+    case "error":
+      return "保存失败";
+    default:
+      return "未保存";
+  }
 }
 
 const STUDIO_WEB_CSS = `
@@ -317,7 +440,7 @@ const STUDIO_WEB_CSS = `
   .studio-grid {
     min-height: 0;
     display: grid;
-    grid-template-columns: minmax(380px, 0.9fr) minmax(420px, 1.15fr) minmax(300px, 0.65fr);
+    grid-template-columns: minmax(380px, 0.88fr) minmax(520px, 1.38fr) minmax(260px, 0.5fr);
     gap: 12px;
     padding: 12px;
   }
@@ -353,6 +476,15 @@ const STUDIO_WEB_CSS = `
     overflow-y: auto;
   }
 
+  .ai-panel .panel-header {
+    min-height: 50px;
+    padding: 9px 12px;
+  }
+
+  .ai-panel .panel-header h2 {
+    font-size: 16px;
+  }
+
   .ai-panel > div:last-child {
     margin: 0;
     border-width: 0;
@@ -374,6 +506,77 @@ const STUDIO_WEB_CSS = `
     color: #8a5a00;
     font-size: 12px;
     font-weight: 800;
+  }
+
+  .workflow-strip {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--studio-border);
+    background: #f7fbfa;
+  }
+
+  .workflow-pill,
+  .save-chip {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    padding: 0 8px;
+    border: 1px solid var(--studio-border);
+    border-radius: 999px;
+    background: #ffffff;
+    color: var(--studio-muted);
+    font-size: 11px;
+    font-weight: 800;
+    white-space: nowrap;
+  }
+
+  .workflow-pill.done {
+    border-color: rgba(0, 135, 126, 0.26);
+    background: #e9f7f4;
+    color: var(--studio-teal-dark);
+  }
+
+  .workflow-pill.warn {
+    border-color: rgba(242, 161, 34, 0.32);
+    background: #fff8e8;
+    color: #8a5a00;
+  }
+
+  .workflow-pill.active {
+    border-color: rgba(139, 92, 246, 0.28);
+    background: #f2ebff;
+    color: var(--studio-purple);
+  }
+
+  .save-chip.changed,
+  .workflow-pill.save.changed {
+    border-color: rgba(242, 161, 34, 0.32);
+    background: #fff8e8;
+    color: #8a5a00;
+  }
+
+  .save-chip.saving,
+  .workflow-pill.save.saving {
+    border-color: rgba(139, 92, 246, 0.28);
+    background: #f2ebff;
+    color: var(--studio-purple);
+  }
+
+  .save-chip.saved,
+  .workflow-pill.save.saved {
+    border-color: rgba(0, 135, 126, 0.26);
+    background: #e9f7f4;
+    color: var(--studio-teal-dark);
+  }
+
+  .save-chip.error,
+  .workflow-pill.save.error {
+    border-color: rgba(223, 48, 44, 0.24);
+    background: #fff0ef;
+    color: var(--studio-red);
   }
 
   .wide-action {
@@ -470,6 +673,12 @@ const STUDIO_WEB_CSS = `
   .timeline-toggle {
     margin: 6px 12px;
     padding: 0 12px;
+  }
+
+  .timeline-summary {
+    color: var(--studio-muted);
+    font-size: 12px;
+    font-weight: 700;
   }
 
   @media (max-width: 1180px) {

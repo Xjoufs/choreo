@@ -8,7 +8,7 @@
     "web": "expo start --web",
     "android": "expo start --android",
     "ios": "expo start --ios",
-    "test:recognition-evaluation": "tsc --outDir .tmp-tests --module commonjs --moduleResolution node --target es2020 --noEmit false --skipLibCheck tests/recognitionEvaluation.test.ts tests/aiCandidateFiltering.test.ts tests/dockerRecognitionAdapter.test.ts src/cv/recognitionEvaluation.ts src/cv/aiCandidateFiltering.ts src/cv/dockerRecognitionAdapter.ts && node .tmp-tests/tests/recognitionEvaluation.test.js && node .tmp-tests/tests/aiCandidateFiltering.test.js && node .tmp-tests/tests/dockerRecognitionAdapter.test.js",
+    "test:recognition-evaluation": "tsc --outDir .tmp-tests --module commonjs --moduleResolution node --target es2020 --noEmit false --skipLibCheck tests/recognitionEvaluation.test.ts tests/recognitionEvaluationRun.test.ts tests/aiCandidateFiltering.test.ts tests/dockerRecognitionAdapter.test.ts tests/calibrationQuality.test.ts src/cv/recognitionEvaluation.ts src/cv/aiCandidateFiltering.ts src/cv/dockerRecognitionAdapter.ts src/utils/calibrationQuality.ts && node .tmp-tests/tests/recognitionEvaluation.test.js && node .tmp-tests/tests/recognitionEvaluationRun.test.js && node .tmp-tests/tests/aiCandidateFiltering.test.js && node .tmp-tests/tests/dockerRecognitionAdapter.test.js && node .tmp-tests/tests/calibrationQuality.test.js",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

@@ -1,5 +1,14 @@
 # STATE
 
+## 2026-06-22 T-082~T-085 Web Productization Batch
+
+- T-082 through T-085 are registered in `agent_workspace/tasks/TASKS.yaml` and have task cards plus worker handoffs.
+- Web Studio now emphasizes the stage as the main workspace, adds workflow/save status, and keeps AI Inspector as a right-side operation/status area.
+- Confirming AI candidates clears temporary AI state and returns the user to manual formation editing.
+- Four-point calibration now has a quality gate for crossed, too-small, too-close, invalid, and out-of-bounds point sets.
+- Recognition evaluation now supports run records for the existing 3-video / 15-frame acceptance set.
+- Native direction is documented as viewer-first; Native should depend on Web exports and should not run Docker AI in the next phase.
+
 ## 2026-06-22 T-081 Docker AI Recognition Convergence
 
 - T-081 is complete and registered in `agent_workspace/tasks/TASKS.yaml`.

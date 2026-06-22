@@ -1,0 +1,24 @@
+task_id: "T-083"
+node: "worker"
+role: "Worker"
+status: "success"
+
+summary: >
+  增加四点校准质量门，Web 完成第 4 点时检查点序、交叉、
+  面积和点距。严重错误不会写入可靠校准状态。
+
+files_changed:
+  - src/utils/calibrationQuality.ts
+  - tests/calibrationQuality.test.ts
+  - src/screens/StudioEditor.web.tsx
+  - agent_workspace/tasks/T-083.md
+  - agent_workspace/handoffs/T-083_worker.yaml
+
+evidence:
+  - "tests/calibrationQuality.test.ts 覆盖正确四点、交叉、过小、过近。"
+  - "Web 校准提示继续使用 1 左后 / 2 右后 / 3 右前 / 4 左前。"
+
+next_node: "done"
+needs_human: false
+human_question: ""
+

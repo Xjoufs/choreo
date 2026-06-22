@@ -422,6 +422,7 @@ const LOW_CONF_THRESHOLD = 0.3;
     // 清空候选点
     setCandidates([]);
     setRunSummary(null);
+    setExpanded(false);
   };
 
   /* ── 清除候选点 ──────────────────────────────────────── */

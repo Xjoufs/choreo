@@ -493,3 +493,207 @@ export function evaluateFromConfig(
     };
   });
 }
+
+// -------------------------------------------------------------------------
+// 真实验收运行记录评估
+// -------------------------------------------------------------------------
+
+export interface RecognitionRunRejectedItem {
+  reason: string;
+  count?: number;
+}
+
+export interface RecognitionRunRecord {
+  videoName: string;
+  time: number;
+  rawDetected: number;
+  accepted: number;
+  degraded: number;
+  rejected?: RecognitionRunRejectedItem[];
+  manualAdjusted?: boolean;
+  aiImagePoints?: Point2D[];
+  confirmedImagePoints?: Point2D[];
+  failureReason?: string;
+}
+
+export interface RecognitionRunEvaluationOptions {
+  videoWidth: number;
+  videoHeight: number;
+  maxMatchDistancePx?: number;
+  pointsAreNormalized?: boolean;
+}
+
+export type RecognitionRunFrameStatus = "evaluated" | "missing_run" | "failed";
+
+export interface RecognitionRunFrameResult {
+  videoName: string;
+  time: number;
+  expectedPeople: number;
+  status: RecognitionRunFrameStatus;
+  failureReason?: string;
+  rawDetected: number;
+  accepted: number;
+  degraded: number;
+  rejected: number;
+  manualAdjusted: boolean;
+  metrics: SingleFrameResult | null;
+}
+
+export interface RecognitionRunEvaluationSummary {
+  totalFrames: number;
+  evaluatedFrames: number;
+  missingFrames: number;
+  failedFrames: number;
+  rawDetected: number;
+  accepted: number;
+  degraded: number;
+  rejected: number;
+  manualAdjusted: number;
+  averageRecall: number;
+  averagePrecision: number;
+  averagePixelError: number | null;
+  averageConfirmedPixelError: number | null;
+}
+
+export interface RecognitionRunEvaluationReport {
+  frames: RecognitionRunFrameResult[];
+  summary: RecognitionRunEvaluationSummary;
+}
+
+export function evaluateRecognitionRunRecords(
+  config: EvalConfig,
+  records: ReadonlyArray<RecognitionRunRecord>,
+  options: RecognitionRunEvaluationOptions,
+): RecognitionRunEvaluationReport {
+  const pointsAreNormalized = options.pointsAreNormalized ?? true;
+  const maxMatchDistancePx = options.maxMatchDistancePx ?? 80;
+
+  const frames: RecognitionRunFrameResult[] = [];
+
+  for (const video of config.videos) {
+    for (const frame of video.frames) {
+      const record = records.find(
+        (item) =>
+          item.videoName === video.name && Math.abs(item.time - frame.time) < 0.01,
+      );
+
+      if (!record) {
+        frames.push({
+          videoName: video.name,
+          time: frame.time,
+          expectedPeople: frame.expectedPeople,
+          status: "missing_run",
+          failureReason: "missing_run",
+          rawDetected: 0,
+          accepted: 0,
+          degraded: 0,
+          rejected: 0,
+          manualAdjusted: false,
+          metrics: null,
+        });
+        continue;
+      }
+
+      const expectedPoints = frame.annotations.map((annotation) =>
+        scalePoint(annotation, options.videoWidth, options.videoHeight),
+      );
+      const aiPoints = (record.aiImagePoints ?? []).map((point) =>
+        pointsAreNormalized
+          ? scalePoint(point, options.videoWidth, options.videoHeight)
+          : point,
+      );
+      const confirmedPoints = record.confirmedImagePoints?.map((point) =>
+        pointsAreNormalized
+          ? scalePoint(point, options.videoWidth, options.videoHeight)
+          : point,
+      );
+
+      const failed = Boolean(record.failureReason);
+      const metrics = failed
+        ? null
+        : evaluateSingleFrame({
+            frameId: `${video.name}@${frame.time}s`,
+            expectedImagePoints: expectedPoints,
+            aiImagePoints: aiPoints,
+            confirmedImagePoints: confirmedPoints,
+            maxMatchDistancePx,
+          });
+
+      frames.push({
+        videoName: video.name,
+        time: frame.time,
+        expectedPeople: frame.expectedPeople,
+        status: failed ? "failed" : "evaluated",
+        failureReason: record.failureReason,
+        rawDetected: record.rawDetected,
+        accepted: record.accepted,
+        degraded: record.degraded,
+        rejected: sumRejected(record.rejected),
+        manualAdjusted: record.manualAdjusted === true,
+        metrics,
+      });
+    }
+  }
+
+  return {
+    frames,
+    summary: summarizeRecognitionRunFrames(frames),
+  };
+}
+
+function summarizeRecognitionRunFrames(
+  frames: ReadonlyArray<RecognitionRunFrameResult>,
+): RecognitionRunEvaluationSummary {
+  const evaluated = frames.filter((frame) => frame.status === "evaluated");
+  const pixelErrors = evaluated
+    .map((frame) => frame.metrics?.averagePixelError)
+    .filter((value): value is number => value !== null && value !== undefined);
+  const confirmedErrors = evaluated
+    .map((frame) => frame.metrics?.averageConfirmedPixelError)
+    .filter((value): value is number => value !== null && value !== undefined);
+
+  return {
+    totalFrames: frames.length,
+    evaluatedFrames: evaluated.length,
+    missingFrames: frames.filter((frame) => frame.status === "missing_run").length,
+    failedFrames: frames.filter((frame) => frame.status === "failed").length,
+    rawDetected: frames.reduce((sum, frame) => sum + frame.rawDetected, 0),
+    accepted: frames.reduce((sum, frame) => sum + frame.accepted, 0),
+    degraded: frames.reduce((sum, frame) => sum + frame.degraded, 0),
+    rejected: frames.reduce((sum, frame) => sum + frame.rejected, 0),
+    manualAdjusted: frames.filter((frame) => frame.manualAdjusted).length,
+    averageRecall: average(evaluated.map((frame) => frame.metrics?.recall ?? 0)),
+    averagePrecision: average(
+      evaluated.map((frame) => frame.metrics?.precision ?? 0),
+    ),
+    averagePixelError: averageNullable(pixelErrors),
+    averageConfirmedPixelError: averageNullable(confirmedErrors),
+  };
+}
+
+function scalePoint(
+  point: Point2D,
+  videoWidth: number,
+  videoHeight: number,
+): Point2D {
+  return {
+    x: point.x * videoWidth,
+    y: point.y * videoHeight,
+  };
+}
+
+function sumRejected(
+  rejected: ReadonlyArray<RecognitionRunRejectedItem> | undefined,
+): number {
+  return (rejected ?? []).reduce((sum, item) => sum + (item.count ?? 1), 0);
+}
+
+function average(values: ReadonlyArray<number>): number {
+  if (values.length === 0) return 0;
+  return values.reduce((sum, value) => sum + value, 0) / values.length;
+}
+
+function averageNullable(values: ReadonlyArray<number>): number | null {
+  if (values.length === 0) return null;
+  return average(values);
+}

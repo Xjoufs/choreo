@@ -1,0 +1,21 @@
+task_id: "T-085"
+node: "worker"
+role: "Worker"
+status: "success"
+
+summary: >
+  Native 方向评估完成。建议 Native 下一阶段先做只读/排练查看端，
+  依赖 Web 导出的队形和时间点，不承载 Docker AI 或完整 AI 编排。
+
+files_changed:
+  - docs/native-direction-evaluation.md
+  - agent_workspace/tasks/T-085.md
+  - agent_workspace/handoffs/T-085_worker.yaml
+
+evidence:
+  - "Native 路线文档明确了做什么、依赖 Web 什么、不做什么。"
+
+next_node: "done"
+needs_human: false
+human_question: ""
+

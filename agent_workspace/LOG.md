@@ -1,5 +1,14 @@
 # LOG
 
+## 2026-06-22 T-082 ~ T-085 Web productization
+- Registered T-082 through T-085 in `agent_workspace/tasks/TASKS.yaml`.
+- Added task cards and worker handoffs for Web operation flow, calibration UX, recognition evaluation scoring, and Native direction evaluation.
+- Updated `src/screens/StudioEditor.web.tsx` with workflow status, save status, clearer timeline summary, improved layout balance, and calibration quality handling.
+- Updated `src/components/AIAssistPanel.tsx` so confirming AI candidates clears pending state and collapses the AI panel.
+- Added `src/utils/calibrationQuality.ts` plus `tests/calibrationQuality.test.ts`.
+- Extended `src/cv/recognitionEvaluation.ts` with run-record evaluation and added `tests/recognitionEvaluationRun.test.ts`.
+- Added `docs/recognition-evaluation-runs.example.json`, `docs/recognition-evaluation-runbook.md`, and `docs/native-direction-evaluation.md`.
+
 ## 2026-06-22 T-081 Docker AI recognition convergence
 - Registered T-081 in `agent_workspace/tasks/TASKS.yaml` and added `agent_workspace/tasks/T-081.md`.
 - Kept Docker YOLO Pose as the Web AI priority engine and MediaPipe as explicit fallback.

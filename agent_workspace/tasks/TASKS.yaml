@@ -1690,6 +1690,78 @@ tasks:
       - npm.cmd run test:recognition-evaluation 通过
       - npm.cmd run typecheck 通过
 
+  - id: T-082
+    title: Web Studio 操作流产品化
+    status: done
+    priority: 111
+    depends_on:
+      - T-081
+    assigned_to: Worker
+    current_node: done
+    retry_count: 0
+    git_required: true
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-082.md
+    acceptance:
+      - Web 首屏展示视频、校准、AI、队形和保存状态
+      - AI 候选确认后自动清空并回到可手动编辑状态
+      - 时间线折叠入口显示队形数量、当前队形、时间点和保存状态
+      - npm.cmd run typecheck 通过
+
+  - id: T-083
+    title: 校准体验强化
+    status: done
+    priority: 112
+    depends_on:
+      - T-082
+    assigned_to: Worker
+    current_node: done
+    retry_count: 0
+    git_required: true
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-083.md
+    acceptance:
+      - 四点校准提示固定为 1 左后 / 2 右后 / 3 右前 / 4 左前
+      - 交叉、过小、过近校准提示重做
+      - 校准完成后明确显示透视映射或近似映射状态
+      - npm.cmd run test:recognition-evaluation 通过
+
+  - id: T-084
+    title: 识别验收跑分
+    status: done
+    priority: 113
+    depends_on:
+      - T-083
+    assigned_to: Worker
+    current_node: done
+    retry_count: 0
+    git_required: true
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-084.md
+    acceptance:
+      - 15 帧验收配置有可填写运行记录模板
+      - 输出 rawDetected accepted degraded rejected manualAdjusted
+      - 缺失帧记录 missing_run 原因
+      - npm.cmd run test:recognition-evaluation 通过
+
+  - id: T-085
+    title: Native 方向评估
+    status: done
+    priority: 114
+    depends_on:
+      - T-084
+    assigned_to: Worker
+    current_node: done
+    retry_count: 0
+    git_required: true
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-085.md
+    acceptance:
+      - 输出 Native 做什么、依赖 Web 什么、不做什么
+      - 默认 Native 先做只读/排练查看端
+      - Native 不运行 Docker AI
+      - 本任务不写 Native 代码
+
 allowed_statuses:
   - todo
   - claimed
