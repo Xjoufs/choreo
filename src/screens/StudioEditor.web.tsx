@@ -6,6 +6,7 @@ import AIAssistPanel from "../components/AIAssistPanel";
 import FormationEditor from "../components/FormationEditor";
 import FormationTimeline from "../components/FormationTimeline";
 import VideoPanel from "../components/VideoPanel";
+import { runDockerRecognitionForMarkerFrame } from "../cv/markerFrameRecognition";
 import { AICandidateProvider } from "../state/AICandidateContext";
 import { useChoreography } from "../state/useChoreography";
 import { useEditor } from "../state/useEditor";
@@ -18,8 +19,10 @@ import {
   type CalibrationQualityResult,
 } from "../utils/calibrationQuality";
 import {
+  createDraftFormationFromMarker,
   createFormationMarker,
   hasNearbyMarker,
+  markerCandidatesToFormationDancers,
 } from "../utils/formationMarkers";
 import type { StagePoint } from "../types";
 import type { Formation } from "../types/formation";
@@ -38,6 +41,7 @@ export default function StudioEditorWeb() {
     useState<CalibrationQualityResult | null>(null);
   const [timelineCollapsed, setTimelineCollapsed] = useState(false);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
+  const [isBatchRunning, setIsBatchRunning] = useState(false);
 
   const selectedFormation = choreo.choreography.formations.find(
     (formation) => formation.formationId === choreo.selectedFormationId,
@@ -164,6 +168,97 @@ export default function StudioEditorWeb() {
     setSaveStatus("changed");
   };
 
+  const handleBatchGenerateMarkers = async () => {
+    if (!choreo.videoInfo?.uri || isBatchRunning) return;
+    const pendingMarkers = choreo.choreography.formationMarkers.filter(
+      (marker) => marker.status === "new" || marker.status === "error",
+    );
+    if (pendingMarkers.length === 0) {
+      Alert.alert("没有待生成标记", "请先在进度条右键添加队形标记。");
+      return;
+    }
+
+    setIsBatchRunning(true);
+    try {
+      for (const marker of pendingMarkers) {
+        choreoDispatch({
+          type: "UPDATE_FORMATION_MARKER",
+          payload: { markerId: marker.markerId, patch: { status: "running" } },
+        });
+
+        const result = await runDockerRecognitionForMarkerFrame({
+          videoUri: choreo.videoInfo.uri,
+          time: marker.time,
+          expectedPeople: marker.expectedPeople,
+          calibration: choreo.calibration,
+        });
+
+        if (result.status === "error" || result.candidates.length === 0) {
+          choreoDispatch({
+            type: "UPDATE_FORMATION_MARKER",
+            payload: {
+              markerId: marker.markerId,
+              patch: {
+                status: "error",
+                lastRun: {
+                  engine: "docker-yolo-pose",
+                  model: result.summary.model,
+                  rawDetected: result.summary.rawDetected,
+                  accepted: result.summary.acceptedCount,
+                  degraded: result.summary.degradedCount,
+                  rejected: result.summary.rejected.length,
+                  calibrated: result.summary.calibrated,
+                  error:
+                    result.status === "error"
+                      ? result.error
+                      : "No usable candidates",
+                },
+              },
+            },
+          });
+          continue;
+        }
+
+        const dancers = markerCandidatesToFormationDancers(result.candidates);
+        const formation = createDraftFormationFromMarker({
+          markerId: marker.markerId,
+          label: marker.label,
+          time: marker.time,
+          dancers,
+        });
+
+        choreoDispatch({ type: "ADD_FORMATION", payload: formation });
+        choreoDispatch({
+          type: "SET_SELECTED_FORMATION_ID",
+          payload: formation.formationId,
+        });
+        choreoDispatch({
+          type: "UPDATE_FORMATION_MARKER",
+          payload: {
+            markerId: marker.markerId,
+            patch: {
+              status: "draft",
+              linkedFormationId: formation.formationId,
+              lastRun: {
+                engine: result.summary.engine,
+                model: result.summary.model,
+                rawDetected: result.summary.rawDetected,
+                accepted: result.summary.acceptedCount,
+                degraded: result.summary.degradedCount,
+                rejected: result.summary.rejected.length,
+                calibrated: result.summary.calibrated,
+                error: result.summary.error,
+              },
+            },
+          },
+        });
+      }
+      setSaveStatus("changed");
+    } finally {
+      setIsBatchRunning(false);
+    }
+  };
+
   const handleSave = async () => {
     setSaveStatus("saving");
     try {
@@ -268,6 +363,20 @@ export default function StudioEditorWeb() {
                       </button>
                     )}
                   </div>
+                </div>
+                <div className="marker-summary">
+                  <span>
+                    {choreo.choreography.formationMarkers.length} 个标记 ·{" "}
+                    {choreo.choreography.formationMarkers.filter((m) => m.status === "draft").length} 个待确认
+                  </span>
+                  <button
+                    className="toolbar-button primary"
+                    onClick={handleBatchGenerateMarkers}
+                    disabled={isBatchRunning}
+                  >
+                    <Feather name="zap" size={15} color="#ffffff" />
+                    {isBatchRunning ? "批量生成中" : "批量 AI 生成"}
+                  </button>
                 </div>
                 <button className="wide-action" onClick={handleCreateFormation}>
                   <Feather name="plus-square" size={16} color="#ffffff" />
@@ -634,6 +743,18 @@ const STUDIO_WEB_CSS = `
     cursor: pointer;
   }
 
+  .marker-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 12px;
+    border-top: 1px solid var(--studio-border);
+    color: var(--studio-muted);
+    font-size: 12px;
+    font-weight: 800;
+  }
+
   .toolbar-button,
   .icon-button,
   .timeline-toggle {
@@ -668,6 +789,11 @@ const STUDIO_WEB_CSS = `
 
   .toolbar-button.danger {
     color: var(--studio-red);
+  }
+
+  button:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
   }
 
   .tempo-chip {
