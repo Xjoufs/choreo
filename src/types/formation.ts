@@ -16,10 +16,14 @@ export interface Formation {
   thumbnail?: string;        // 队形缩略图 dataURL（可选）
 }
 
+export type DancerDepthLayer = "back" | "middle" | "front";
+
 /** 队形中的单个舞者 */
 export interface FormationDancer {
   id: number;
   name: string;              // 舞者名称/编号
   x: number;                 // 舞台坐标 0–100
   y: number;
+  depthLayer?: DancerDepthLayer;
+  depthUncertain?: boolean;
 }

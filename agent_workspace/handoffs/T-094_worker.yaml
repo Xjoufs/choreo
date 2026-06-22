@@ -1,0 +1,15 @@
+task_id: T-094
+from: Worker
+to: Quality Gate
+status: done
+summary: >
+  Documented product acceptance for the marker-first Web Studio flow and
+  captured the expected non-debug user path.
+files_changed:
+  - agent_workspace/tasks/TASKS.yaml
+  - agent_workspace/tasks/T-094.md
+evidence:
+  - rtk proxy git diff --check
+notes:
+  - Existing agent_workspace/STATE.md and LOG.md had unrelated Reasonix edits and were intentionally not updated in this commit.
+

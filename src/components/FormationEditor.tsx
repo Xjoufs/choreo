@@ -53,6 +53,7 @@ export default function FormationEditor() {
     moveDancer,
     deleteDancer,
     renameDancer,
+    setDancerDepthLayer,
     copyFormation,
     undo,
     redo,
@@ -108,6 +109,7 @@ export default function FormationEditor() {
   );
 
   const dancers = selectedFormation?.dancers ?? [];
+  const selectedDancer = dancers.find((d) => d.id === selectedDancerId) ?? null;
 
   /* ── 查找附近舞者 ────────────────────────────────────── */
 
@@ -551,6 +553,18 @@ export default function FormationEditor() {
             strokeWidth="0.7"
           />
           {/* 网格线 */}
+          <Rect x="2" y="2" width="96" height="38" fill="#eaf3ff" opacity="0.22" />
+          <Rect x="2" y="40" width="96" height="30" fill="#fff8e8" opacity="0.26" />
+          <Rect x="2" y="70" width="96" height="28" fill="#f2ebff" opacity="0.22" />
+          <SvgText x="5" y="10" fontSize="2.7" fill={MUTED} fontWeight="700">
+            后
+          </SvgText>
+          <SvgText x="5" y="55" fontSize="2.7" fill={MUTED} fontWeight="700">
+            中
+          </SvgText>
+          <SvgText x="5" y="88" fontSize="2.7" fill={MUTED} fontWeight="700">
+            前
+          </SvgText>
           <Line
             x1="50" y1="2" x2="50" y2="98"
             stroke="#d7dcde" strokeWidth="0.35" strokeDasharray="1.5 1.5"
@@ -630,6 +644,34 @@ export default function FormationEditor() {
         {/* ── 触摸层（PanResponder） ── */}
         <View style={StyleSheet.absoluteFill} {...panResponder.panHandlers} />
       </View>
+
+      {selectedDancer && (
+        <View style={styles.depthControls}>
+          <Text style={styles.depthLabel}>
+            {selectedDancer.name || selectedDancer.id}
+            {selectedDancer.depthUncertain ? " · 深度待定" : ""}
+          </Text>
+          {(["back", "middle", "front"] as const).map((layer) => (
+            <Pressable
+              key={layer}
+              style={[
+                styles.depthBtn,
+                selectedDancer.depthLayer === layer && styles.depthBtnActive,
+              ]}
+              onPress={() => setDancerDepthLayer(selectedDancer.id, layer)}
+            >
+              <Text
+                style={[
+                  styles.depthBtnText,
+                  selectedDancer.depthLayer === layer && styles.depthBtnTextActive,
+                ]}
+              >
+                {layer === "back" ? "后" : layer === "middle" ? "中" : "前"}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
 
       {/* ── 底部操作提示 ── */}
       <View style={styles.footer}>
@@ -938,6 +980,48 @@ const styles = StyleSheet.create({
     color: MUTED,
     textAlign: "center",
     fontWeight: "500",
+  },
+  depthControls: {
+    marginHorizontal: 12,
+    marginBottom: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderWidth: 1,
+    borderColor: LINE,
+    borderRadius: 8,
+    backgroundColor: "#ffffff",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+  depthLabel: {
+    fontSize: 12,
+    fontWeight: "800",
+    color: INK,
+    marginRight: 4,
+  },
+  depthBtn: {
+    minWidth: 34,
+    minHeight: 30,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: LINE,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#fbfcfc",
+  },
+  depthBtnActive: {
+    borderColor: TEAL,
+    backgroundColor: "#e9f7f4",
+  },
+  depthBtnText: {
+    fontSize: 12,
+    fontWeight: "800",
+    color: MUTED,
+  },
+  depthBtnTextActive: {
+    color: TEAL,
   },
 
   /* ── 空状态 ── */

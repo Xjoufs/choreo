@@ -25,6 +25,17 @@ export default function DancerMarker({ dancer, isSelected }: DancerMarkerProps) 
 
   return (
     <G>
+      {dancer.depthUncertain && (
+        <Circle
+          cx={dancer.x}
+          cy={dancer.y}
+          r={7}
+          fill="none"
+          stroke="#f2a122"
+          strokeWidth={0.9}
+          strokeDasharray="2 1.5"
+        />
+      )}
       <Circle
         cx={dancer.x}
         cy={dancer.y}

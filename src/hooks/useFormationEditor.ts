@@ -4,6 +4,7 @@ import { Platform, View } from "react-native";
 import type { Formation, FormationDancer } from "../types/formation";
 import type { StageLayout } from "../utils/stageCoords";
 import { screenToStage } from "../utils/stageCoords";
+import { applyDancerDepthLayer, type DancerDepthLayer } from "../utils/depthUncertainty";
 import { useChoreography } from "../state/useChoreography";
 
 /* ─── Hook ────────────────────────────────────────────── */
@@ -158,6 +159,20 @@ export function useFormationEditor(
     [selectedFormationId, selectedFormation, dispatch],
   );
 
+  const setDancerDepthLayer = useCallback(
+    (dancerId: number, layer: DancerDepthLayer) => {
+      if (!selectedFormationId || !selectedFormation) return;
+      dispatch({
+        type: "UPDATE_FORMATION_DANCERS",
+        payload: {
+          formationId: selectedFormationId,
+          dancers: applyDancerDepthLayer(selectedFormation.dancers, dancerId, layer),
+        },
+      });
+    },
+    [selectedFormationId, selectedFormation, dispatch],
+  );
+
   /* ── 复制当前队形 ────────────────────────────────────── */
 
   const copyFormation = useCallback(() => {
@@ -294,6 +309,8 @@ export function useFormationEditor(
     deleteDancer,
     /** 修改舞者名称 */
     renameDancer,
+    /** 手动设置前/中/后层级 */
+    setDancerDepthLayer,
     /** 复制当前队形 */
     copyFormation,
     /** 撤销 */

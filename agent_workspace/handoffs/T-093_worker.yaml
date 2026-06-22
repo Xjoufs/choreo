@@ -1,0 +1,23 @@
+task_id: T-093
+from: Worker
+to: Quality Gate
+status: done
+summary: >
+  Added depth uncertainty detection and front/middle/back correction controls
+  for occlusion and single-camera projection failures.
+files_changed:
+  - src/utils/depthUncertainty.ts
+  - src/types/formation.ts
+  - src/types/formationMarker.ts
+  - src/components/FormationEditor.tsx
+  - src/components/DancerMarker.tsx
+  - src/hooks/useFormationEditor.ts
+  - tests/depthUncertainty.test.ts
+  - agent_workspace/tasks/TASKS.yaml
+  - agent_workspace/tasks/T-093.md
+evidence:
+  - npm.cmd run test:recognition-evaluation
+  - npm.cmd run typecheck
+notes:
+  - This is a V1 repair aid, not monocular depth estimation.
+

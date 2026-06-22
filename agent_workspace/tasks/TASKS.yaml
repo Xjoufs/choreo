@@ -1854,6 +1854,81 @@ tasks:
       - npm.cmd run test:recognition-evaluation passes
       - npm.cmd run typecheck passes
 
+  - id: T-091
+    title: Web timeline collapse single-source fix
+    status: done
+    priority: 120
+    depends_on:
+      - T-090
+    assigned_to: Worker
+    current_node: done
+    retry_count: 0
+    git_required: true
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-091.md
+    acceptance:
+      - FormationTimeline no longer owns an internal collapse state on Web
+      - StudioEditor.web.tsx is the single collapse source for the bottom timeline dock
+      - Collapsed timeline leaves a fixed 44px visible expand bar
+      - Expand bar shows formation count, current formation, current time, pending review count, and save status
+      - npm.cmd run typecheck passes
+
+  - id: T-092
+    title: Timeline-first marker generation workflow
+    status: done
+    priority: 121
+    depends_on:
+      - T-091
+    assigned_to: Worker
+    current_node: done
+    retry_count: 0
+    git_required: true
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-092.md
+    acceptance:
+      - Video panel main action summarizes marker count, pending generation, and pending review
+      - Primary action is Generate formations rather than AI debug wording
+      - Batch generation automatically selects the first review draft
+      - Review actions support accept current, accept all, rerun current, and manual editing
+      - AI Inspector is collapsed into Debug by default
+
+  - id: T-093
+    title: Depth and occlusion correction controls
+    status: done
+    priority: 122
+    depends_on:
+      - T-092
+    assigned_to: Worker
+    current_node: done
+    retry_count: 0
+    git_required: true
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-093.md
+    acceptance:
+      - YOLO candidates with missing feet, projection degradation, overlap, or vertical compression are marked depth uncertain
+      - Generated dancers store front/middle/back layer metadata
+      - Stage canvas shows front/middle/back reference bands
+      - Selected dancers can be assigned to a layer and depth uncertainty is cleared
+      - npm.cmd run test:recognition-evaluation passes
+
+  - id: T-094
+    title: Product acceptance for marker-first Web Studio
+    status: done
+    priority: 123
+    depends_on:
+      - T-093
+    assigned_to: Quality Gate
+    current_node: done
+    retry_count: 0
+    git_required: true
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-094.md
+    acceptance:
+      - Main flow is upload video, right-click markers, generate, review, accept or adjust, save/export
+      - User can complete the main flow without opening Debug
+      - Occlusion and depth failures are visible as repair states, not hidden model promises
+      - rtk proxy git diff --check passes
+
 allowed_statuses:
   - todo
   - claimed

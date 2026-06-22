@@ -21,9 +21,12 @@ import {
 import {
   createDraftFormationFromMarker,
   createFormationMarker,
+  getFormationMarkerStats,
+  getNextReviewMarker,
   hasNearbyMarker,
   markerCandidatesToFormationDancers,
 } from "../utils/formationMarkers";
+import { analyzeDepthUncertainty } from "../utils/depthUncertainty";
 import type { StagePoint } from "../types";
 import type { Formation } from "../types/formation";
 import type { FormationMarker } from "../types/formationMarker";
@@ -42,11 +45,17 @@ export default function StudioEditorWeb() {
   const [timelineCollapsed, setTimelineCollapsed] = useState(false);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
   const [isBatchRunning, setIsBatchRunning] = useState(false);
+  const [debugPanelOpen, setDebugPanelOpen] = useState(false);
 
   const selectedFormation = choreo.choreography.formations.find(
     (formation) => formation.formationId === choreo.selectedFormationId,
   );
   const dancerCount = selectedFormation?.dancers.length ?? 0;
+  const markers = choreo.choreography.formationMarkers;
+  const markerStats = getFormationMarkerStats(markers);
+  const selectedMarker = markers.find(
+    (marker) => marker.linkedFormationId === choreo.selectedFormationId,
+  );
 
   const handlePickVideo = async () => {
     choreoDispatch({ type: "SET_VIDEO_STATUS", payload: "loading" });
@@ -168,9 +177,94 @@ export default function StudioEditorWeb() {
     setSaveStatus("changed");
   };
 
+  const generateMarkerDraft = async (
+    marker: FormationMarker,
+    replaceExisting = false,
+  ): Promise<string | null> => {
+    if (!choreo.videoInfo?.uri) return null;
+
+    if (replaceExisting && marker.linkedFormationId) {
+      choreoDispatch({ type: "DELETE_FORMATION", payload: marker.linkedFormationId });
+    }
+
+    choreoDispatch({
+      type: "UPDATE_FORMATION_MARKER",
+      payload: { markerId: marker.markerId, patch: { status: "running" } },
+    });
+
+    const result = await runDockerRecognitionForMarkerFrame({
+      videoUri: choreo.videoInfo.uri,
+      time: marker.time,
+      expectedPeople: marker.expectedPeople,
+      calibration: choreo.calibration,
+    });
+    const depth = result.status === "success"
+      ? analyzeDepthUncertainty(result.candidates)
+      : { uncertain: false, reasons: [] };
+
+    if (result.status === "error" || result.candidates.length === 0) {
+      choreoDispatch({
+        type: "UPDATE_FORMATION_MARKER",
+        payload: {
+          markerId: marker.markerId,
+          patch: {
+            status: "error",
+            linkedFormationId: undefined,
+            lastRun: {
+              engine: "docker-yolo-pose",
+              model: result.summary.model,
+              rawDetected: result.summary.rawDetected,
+              accepted: result.summary.acceptedCount,
+              degraded: result.summary.degradedCount,
+              rejected: result.summary.rejected.length,
+              calibrated: result.summary.calibrated,
+              error: result.status === "error" ? result.error : "No usable candidates",
+              depthUncertain: depth.uncertain,
+              depthReasons: depth.reasons,
+            },
+          },
+        },
+      });
+      return null;
+    }
+
+    const dancers = markerCandidatesToFormationDancers(result.candidates);
+    const formation = createDraftFormationFromMarker({
+      markerId: marker.markerId,
+      label: marker.label,
+      time: marker.time,
+      dancers,
+    });
+
+    choreoDispatch({ type: "ADD_FORMATION", payload: formation });
+    choreoDispatch({
+      type: "UPDATE_FORMATION_MARKER",
+      payload: {
+        markerId: marker.markerId,
+        patch: {
+          status: "draft",
+          linkedFormationId: formation.formationId,
+          lastRun: {
+            engine: result.summary.engine,
+            model: result.summary.model,
+            rawDetected: result.summary.rawDetected,
+            accepted: result.summary.acceptedCount,
+            degraded: result.summary.degradedCount,
+            rejected: result.summary.rejected.length,
+            calibrated: result.summary.calibrated,
+            error: result.summary.error,
+            depthUncertain: depth.uncertain,
+            depthReasons: depth.reasons,
+          },
+        },
+      },
+    });
+    return formation.formationId;
+  };
+
   const handleBatchGenerateMarkers = async () => {
     if (!choreo.videoInfo?.uri || isBatchRunning) return;
-    const pendingMarkers = choreo.choreography.formationMarkers.filter(
+    const pendingMarkers = markers.filter(
       (marker) => marker.status === "new" || marker.status === "error",
     );
     if (pendingMarkers.length === 0) {
@@ -180,77 +274,17 @@ export default function StudioEditorWeb() {
 
     setIsBatchRunning(true);
     try {
+      let firstDraftFormationId: string | null = null;
       for (const marker of pendingMarkers) {
-        choreoDispatch({
-          type: "UPDATE_FORMATION_MARKER",
-          payload: { markerId: marker.markerId, patch: { status: "running" } },
-        });
-
-        const result = await runDockerRecognitionForMarkerFrame({
-          videoUri: choreo.videoInfo.uri,
-          time: marker.time,
-          expectedPeople: marker.expectedPeople,
-          calibration: choreo.calibration,
-        });
-
-        if (result.status === "error" || result.candidates.length === 0) {
-          choreoDispatch({
-            type: "UPDATE_FORMATION_MARKER",
-            payload: {
-              markerId: marker.markerId,
-              patch: {
-                status: "error",
-                lastRun: {
-                  engine: "docker-yolo-pose",
-                  model: result.summary.model,
-                  rawDetected: result.summary.rawDetected,
-                  accepted: result.summary.acceptedCount,
-                  degraded: result.summary.degradedCount,
-                  rejected: result.summary.rejected.length,
-                  calibrated: result.summary.calibrated,
-                  error:
-                    result.status === "error"
-                      ? result.error
-                      : "No usable candidates",
-                },
-              },
-            },
-          });
-          continue;
+        const formationId = await generateMarkerDraft(marker);
+        if (!firstDraftFormationId && formationId) {
+          firstDraftFormationId = formationId;
         }
-
-        const dancers = markerCandidatesToFormationDancers(result.candidates);
-        const formation = createDraftFormationFromMarker({
-          markerId: marker.markerId,
-          label: marker.label,
-          time: marker.time,
-          dancers,
-        });
-
-        choreoDispatch({ type: "ADD_FORMATION", payload: formation });
+      }
+      if (firstDraftFormationId) {
         choreoDispatch({
           type: "SET_SELECTED_FORMATION_ID",
-          payload: formation.formationId,
-        });
-        choreoDispatch({
-          type: "UPDATE_FORMATION_MARKER",
-          payload: {
-            markerId: marker.markerId,
-            patch: {
-              status: "draft",
-              linkedFormationId: formation.formationId,
-              lastRun: {
-                engine: result.summary.engine,
-                model: result.summary.model,
-                rawDetected: result.summary.rawDetected,
-                accepted: result.summary.acceptedCount,
-                degraded: result.summary.degradedCount,
-                rejected: result.summary.rejected.length,
-                calibrated: result.summary.calibrated,
-                error: result.summary.error,
-              },
-            },
-          },
+          payload: firstDraftFormationId,
         });
       }
       setSaveStatus("changed");
@@ -259,7 +293,7 @@ export default function StudioEditorWeb() {
     }
   };
 
-  const handleConfirmSelectedMarkerDraft = () => {
+  const handleAcceptSelectedMarkerDraft = () => {
     const selectedId = choreo.selectedFormationId;
     if (!selectedId) {
       Alert.alert("请选择队形", "先选择一个 AI 草稿队形，再确认。");
@@ -276,7 +310,48 @@ export default function StudioEditorWeb() {
       type: "UPDATE_FORMATION_MARKER",
       payload: { markerId: marker.markerId, patch: { status: "done" } },
     });
+    const nextMarker = getNextReviewMarker(
+      markers.map((item) =>
+        item.markerId === marker.markerId ? { ...item, status: "done" } : item,
+      ),
+    );
+    if (nextMarker?.linkedFormationId) {
+      choreoDispatch({
+        type: "SET_SELECTED_FORMATION_ID",
+        payload: nextMarker.linkedFormationId,
+      });
+    }
     setSaveStatus("changed");
+  };
+
+  const handleAcceptAllMarkerDrafts = () => {
+    for (const marker of markers) {
+      if (marker.status === "draft") {
+        choreoDispatch({
+          type: "UPDATE_FORMATION_MARKER",
+          payload: { markerId: marker.markerId, patch: { status: "done" } },
+        });
+      }
+    }
+    setSaveStatus("changed");
+  };
+
+  const handleRegenerateSelectedMarker = async () => {
+    if (!selectedMarker || isBatchRunning) {
+      Alert.alert("请选择标记草稿", "先选择一个由进度条标记生成的队形。");
+      return;
+    }
+
+    setIsBatchRunning(true);
+    try {
+      const formationId = await generateMarkerDraft(selectedMarker, true);
+      if (formationId) {
+        choreoDispatch({ type: "SET_SELECTED_FORMATION_ID", payload: formationId });
+      }
+      setSaveStatus("changed");
+    } finally {
+      setIsBatchRunning(false);
+    }
   };
 
   const handleSave = async () => {
@@ -335,7 +410,7 @@ export default function StudioEditorWeb() {
           </div>
         </header>
 
-        <main className="studio-grid">
+        <main className={debugPanelOpen ? "studio-grid debug-open" : "studio-grid debug-compact"}>
           <section className="studio-panel video-panel">
             <div className="panel-header">
               <div>
@@ -385,17 +460,20 @@ export default function StudioEditorWeb() {
                   </div>
                 </div>
                 <div className="marker-summary">
-                  <span>
-                    {choreo.choreography.formationMarkers.length} 个标记 ·{" "}
-                    {choreo.choreography.formationMarkers.filter((m) => m.status === "draft").length} 个待确认
-                  </span>
+                  <div>
+                    <strong>{markerStats.total} 个标记</strong>
+                    <span>
+                      {" "}· {markerStats.pendingGeneration} 待生成 ·{" "}
+                      {markerStats.pendingReview} 待确认
+                    </span>
+                  </div>
                   <button
                     className="toolbar-button primary"
                     onClick={handleBatchGenerateMarkers}
-                    disabled={isBatchRunning}
+                    disabled={isBatchRunning || markerStats.pendingGeneration === 0}
                   >
                     <Feather name="zap" size={15} color="#ffffff" />
-                    {isBatchRunning ? "批量生成中" : "批量 AI 生成"}
+                    {isBatchRunning ? "生成中" : "生成队形"}
                   </button>
                 </div>
                 <button className="wide-action" onClick={handleCreateFormation}>
@@ -420,10 +498,28 @@ export default function StudioEditorWeb() {
                   <p>{dancerCount} 人 · 点击空白添加，拖动调整站位</p>
                 </div>
                 <div className="panel-actions">
-                  <button className="toolbar-button" onClick={handleConfirmSelectedMarkerDraft}>
-                    <Feather name="check" size={15} color="#1f2428" />
-                    确认草稿
-                  </button>
+                  {selectedMarker?.status === "draft" && (
+                    <>
+                      <button className="toolbar-button primary" onClick={handleAcceptSelectedMarkerDraft}>
+                        <Feather name="check" size={15} color="#ffffff" />
+                        接受当前
+                      </button>
+                      <button
+                        className="toolbar-button"
+                        onClick={handleRegenerateSelectedMarker}
+                        disabled={isBatchRunning}
+                      >
+                        <Feather name="refresh-ccw" size={15} color="#1f2428" />
+                        重跑当前
+                      </button>
+                    </>
+                  )}
+                  {markerStats.pendingReview > 1 && (
+                    <button className="toolbar-button" onClick={handleAcceptAllMarkerDrafts}>
+                      <Feather name="check-circle" size={15} color="#1f2428" />
+                      接受全部
+                    </button>
+                  )}
                   <button className="toolbar-button primary" onClick={handleCreateFormation}>
                     <Feather name="plus" size={15} color="#ffffff" />
                     新队形
@@ -438,18 +534,31 @@ export default function StudioEditorWeb() {
                 dancerCount={dancerCount}
                 currentTime={editor.currentTime}
                 saveStatus={saveStatus}
+                markerStats={markerStats}
+                selectedMarker={selectedMarker}
               />
               <FormationEditor />
             </section>
 
-            <aside className="studio-panel ai-panel">
-              <div className="panel-header">
+            <aside className={`studio-panel ai-panel ${debugPanelOpen ? "open" : "compact"}`}>
+              <div className="panel-header debug-header">
                 <div>
-                  <h2>AI Inspector</h2>
-                  <p>Docker YOLO Pose 优先，MediaPipe 显式 fallback</p>
+                  <h2>Debug</h2>
+                  <p>Docker YOLO Pose / MediaPipe fallback</p>
                 </div>
+                <button
+                  className="icon-button"
+                  onClick={() => setDebugPanelOpen((value) => !value)}
+                  aria-label={debugPanelOpen ? "收起 Debug" : "展开 Debug"}
+                >
+                  <Feather
+                    name={debugPanelOpen ? "chevron-right" : "chevron-left"}
+                    size={16}
+                    color="#1f2428"
+                  />
+                </button>
               </div>
-              <AIAssistPanel />
+              {debugPanelOpen && <AIAssistPanel />}
             </aside>
           </AICandidateProvider>
         </main>
@@ -468,7 +577,7 @@ export default function StudioEditorWeb() {
             <span className="timeline-summary">
               {choreo.choreography.formations.length} 个 · 当前{" "}
               {selectedFormation?.name ?? "未选择"} · {formatTime(editor.currentTime)} ·{" "}
-              {formatSaveStatus(saveStatus)}
+              {markerStats.pendingReview} 待确认 · {formatSaveStatus(saveStatus)}
             </span>
           </button>
           {!timelineCollapsed && <FormationTimeline />}
@@ -486,6 +595,8 @@ function StudioWorkflowStatus({
   dancerCount,
   currentTime,
   saveStatus,
+  markerStats,
+  selectedMarker,
 }: {
   hasVideo: boolean;
   calibrated: boolean;
@@ -494,6 +605,8 @@ function StudioWorkflowStatus({
   dancerCount: number;
   currentTime: number;
   saveStatus: SaveStatus;
+  markerStats: ReturnType<typeof getFormationMarkerStats>;
+  selectedMarker?: FormationMarker;
 }) {
   const { candidates, expectedPeople, runSummary } = useAICandidates();
   const calibrationLabel = calibrated
@@ -525,6 +638,14 @@ function StudioWorkflowStatus({
       <span className={`workflow-pill save ${saveStatus}`}>
         {formatSaveStatus(saveStatus)}
       </span>
+      {markerStats.total > 0 && (
+        <span className="workflow-pill active">
+          标记 {markerStats.pendingGeneration} 待生成 · {markerStats.pendingReview} 待确认
+        </span>
+      )}
+      {selectedMarker?.lastRun?.depthUncertain && (
+        <span className="workflow-pill warn">深度待定</span>
+      )}
     </div>
   );
 }
@@ -594,6 +715,11 @@ const STUDIO_WEB_CSS = `
     gap: 10px;
   }
 
+  .panel-actions {
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+
   .studio-titleRow h1,
   .panel-header h2,
   .empty-upload h3 {
@@ -615,9 +741,16 @@ const STUDIO_WEB_CSS = `
   .studio-grid {
     min-height: 0;
     display: grid;
-    grid-template-columns: minmax(380px, 0.88fr) minmax(520px, 1.38fr) minmax(260px, 0.5fr);
     gap: 12px;
     padding: 12px;
+  }
+
+  .studio-grid.debug-compact {
+    grid-template-columns: minmax(380px, 0.86fr) minmax(560px, 1.5fr) 96px;
+  }
+
+  .studio-grid.debug-open {
+    grid-template-columns: minmax(380px, 0.88fr) minmax(520px, 1.28fr) minmax(300px, 0.58fr);
   }
 
   .studio-panel {
@@ -649,6 +782,23 @@ const STUDIO_WEB_CSS = `
 
   .ai-panel {
     overflow-y: auto;
+  }
+
+  .ai-panel.compact {
+    overflow: hidden;
+  }
+
+  .ai-panel.compact .debug-header {
+    min-height: 100%;
+    flex-direction: column;
+    justify-content: flex-start;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 8px;
+  }
+
+  .ai-panel.compact .debug-header p {
+    display: none;
   }
 
   .ai-panel .panel-header {
@@ -854,17 +1004,23 @@ const STUDIO_WEB_CSS = `
   }
 
   .studio-timeline {
+    position: sticky;
+    bottom: 0;
+    z-index: 20;
     border-top: 1px solid var(--studio-border);
     background: var(--studio-panel);
   }
 
   .studio-timeline.collapsed {
-    min-height: 42px;
+    min-height: 44px;
   }
 
   .timeline-toggle {
-    margin: 6px 12px;
+    width: calc(100% - 24px);
+    min-height: 36px;
+    margin: 4px 12px;
     padding: 0 12px;
+    justify-content: flex-start;
   }
 
   .timeline-summary {

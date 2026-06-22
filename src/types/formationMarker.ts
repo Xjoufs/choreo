@@ -14,6 +14,8 @@ export interface MarkerAIRunSummary {
   degraded: number;
   rejected: number;
   calibrated: boolean;
+  depthUncertain?: boolean;
+  depthReasons?: string[];
   error?: string;
 }
 

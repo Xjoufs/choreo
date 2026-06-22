@@ -43,7 +43,6 @@ export default function FormationTimeline() {
   /* 多选状态 */
   const [multiSelectIds, setMultiSelectIds] = useState<Set<string>>(new Set());
   const [isMultiSelectMode, setIsMultiSelectMode] = useState(false);
-  const [isCollapsed, setIsCollapsed] = useState(false);
 
   const scrollRef = useRef<ScrollView>(null);
 
@@ -164,23 +163,6 @@ export default function FormationTimeline() {
 
   /* ── 渲染 ────────────────────────────────────────────── */
 
-  if (isCollapsed) {
-    return (
-      <View style={[styles.container, styles.collapsedContainer]}>
-        <Pressable
-          style={styles.collapsedBar}
-          onPress={() => setIsCollapsed(false)}
-        >
-          <Feather name="chevron-up" size={16} color={TEAL_DARK} />
-          <Text style={styles.collapsedText}>
-            队形 {formations.length}
-            {selectedFormation ? ` · 当前 ${selectedFormation.name}` : " · 未选择"}
-          </Text>
-        </Pressable>
-      </View>
-    );
-  }
-
   return (
     <View style={styles.container}>
       <View style={styles.timelineHeader}>
@@ -188,13 +170,6 @@ export default function FormationTimeline() {
           队形 {formations.length}
           {selectedFormation ? ` · 当前 ${selectedFormation.name}` : ""}
         </Text>
-        <Pressable
-          style={styles.collapseBtn}
-          onPress={() => setIsCollapsed(true)}
-        >
-          <Feather name="chevron-down" size={14} color={MUTED} />
-          <Text style={styles.collapseText}>收起</Text>
-        </Pressable>
       </View>
 
       {/* 多选模式工具栏 */}
