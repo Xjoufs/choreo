@@ -1,6 +1,7 @@
 import {
   createDraftFormationFromMarker,
   createFormationMarker,
+  getMarkerTimeFromClientX,
   getMarkerTimeFromLocation,
   hasNearbyMarker,
   markerCandidatesToFormationDancers,
@@ -26,6 +27,11 @@ assertEqual(marker.expectedPeople, 5, "expected people");
 assertEqual(getMarkerTimeFromLocation(50, 200, 120), 30, "time from location");
 assertEqual(getMarkerTimeFromLocation(-5, 200, 120), 0, "clamped left");
 assertEqual(getMarkerTimeFromLocation(300, 200, 120), 120, "clamped right");
+assertEqual(
+  getMarkerTimeFromClientX(180, { left: 80, width: 200 }, 120),
+  60,
+  "time from client x",
+);
 
 assertEqual(
   hasNearbyMarker([{ ...marker, time: 10 }], 10.2, 0.5),

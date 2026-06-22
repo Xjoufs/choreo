@@ -1,5 +1,6 @@
 import {
   dockerPoseResponseToCandidates,
+  formatDockerRecognitionError,
   recognizeFrameWithDocker,
   type DockerPoseResponse,
 } from "./dockerRecognitionAdapter";
@@ -81,7 +82,7 @@ export async function runDockerRecognitionForMarkerFrame(
       summary: result.summary,
     };
   } catch (err) {
-    const error = (err as Error).message ?? String(err);
+    const error = formatDockerRecognitionError(err);
     return {
       status: "error",
       error,

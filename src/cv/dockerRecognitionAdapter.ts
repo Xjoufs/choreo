@@ -143,6 +143,18 @@ export function createDockerRecognitionFailureSummary(options: {
   };
 }
 
+export function formatDockerRecognitionError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  if (
+    message === "Failed to fetch" ||
+    message.includes("fetch failed") ||
+    message.includes("NetworkError")
+  ) {
+    return "本地 Docker 识别服务未响应（http://localhost:8787）。请确认 Docker Desktop 已启动，并运行：docker run --rm -p 8787:8787 choreo-recognition";
+  }
+  return message;
+}
+
 function selectFootPoint(
   person: DockerPosePerson,
   imageHeight: number,

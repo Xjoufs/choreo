@@ -1,5 +1,13 @@
 # LOG
 
+## 2026-06-22 T-090 Web marker right-click hotfix
+- Registered T-090 in `agent_workspace/tasks/TASKS.yaml`.
+- Fixed Web progress-bar marker creation by binding a native `contextmenu` listener to the progress hit area.
+- Added clientX-to-track marker time mapping and tests.
+- Enlarged the progress hit area without changing the visual track thickness.
+- Replaced raw Docker `Failed to fetch` display with a local service startup hint.
+- Verification: `npm.cmd run test:recognition-evaluation` exit 0, `npm.cmd run typecheck` exit 0, `rtk proxy git diff --check` exit 0.
+
 ## 2026-06-22 T-086 ~ T-089 timeline marker batch AI
 - Registered T-086 through T-089 in `agent_workspace/tasks/TASKS.yaml`.
 - Added persisted formation marker state, project serialization, and helper tests.

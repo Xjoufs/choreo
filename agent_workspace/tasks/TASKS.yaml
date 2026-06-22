@@ -1834,6 +1834,26 @@ tasks:
       - 未校准路径标记为近似映射
       - rtk proxy git diff --check 通过
 
+  - id: T-090
+    title: Web marker right-click hotfix
+    status: done
+    priority: 119
+    depends_on:
+      - T-086
+      - T-087
+    assigned_to: Worker
+    current_node: done
+    retry_count: 0
+    git_required: true
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-090.md
+    acceptance:
+      - Web progress bar right-click creates a formation marker
+      - Progress bar hit area is large enough for practical right-click use
+      - Docker service fetch failure shows a local service startup hint
+      - npm.cmd run test:recognition-evaluation passes
+      - npm.cmd run typecheck passes
+
 allowed_statuses:
   - todo
   - claimed

@@ -1,5 +1,13 @@
 # STATE
 
+## 2026-06-22 T-090 Web Marker Right-Click Hotfix
+
+- T-090 is registered in `agent_workspace/tasks/TASKS.yaml` with a task card and handoff.
+- Web progress-bar marker creation now uses a native `contextmenu` listener and `clientX` to track-rect mapping instead of relying on React Native Web `locationX`.
+- The progress bar has a larger hit area while keeping the visual track compact.
+- Docker recognition fetch failures now explain that the local service at `localhost:8787` is not responding and show the run command.
+- Host Docker Desktop is currently not running; `docker ps` reports a missing `dockerDesktopLinuxEngine` pipe.
+
 ## 2026-06-22 T-086~T-089 Timeline Marker Batch AI
 
 - T-086 through T-089 are registered in `agent_workspace/tasks/TASKS.yaml` with task cards and handoffs.

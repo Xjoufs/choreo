@@ -46,6 +46,7 @@ import {
 import {
   createDockerRecognitionFailureSummary,
   dockerPoseResponseToCandidates,
+  formatDockerRecognitionError,
   recognizeFrameWithDocker,
 } from "../cv/dockerRecognitionAdapter";
 
@@ -182,7 +183,7 @@ const LOW_CONF_THRESHOLD = 0.3;
         `AI 匹配 ${result.candidates.length}/${parsedCount}，模型 ${result.summary.model ?? "unknown"}。请拖动修正后确认应用。`,
       );
     } catch (err) {
-      const message = (err as Error).message ?? String(err);
+      const message = formatDockerRecognitionError(err);
       setDockerError(message);
       setRunSummary(
         createDockerRecognitionFailureSummary({

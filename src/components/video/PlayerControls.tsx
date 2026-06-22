@@ -6,7 +6,7 @@
  */
 
 import { Feather } from "@expo/vector-icons";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   PanResponder,
   Platform,
@@ -16,10 +16,10 @@ import {
   View,
   type GestureResponderEvent,
   type LayoutChangeEvent,
-  type ViewProps,
 } from "react-native";
 
 import type { FormationMarker } from "../../types/formationMarker";
+import { getMarkerTimeFromClientX } from "../../utils/formationMarkers";
 
 const SPEED_OPTIONS = [0.5, 1, 1.5, 2] as const;
 
@@ -63,6 +63,7 @@ export default function PlayerControls({
 }: PlayerControlsProps) {
   const progress = duration > 0 ? Math.min(currentTime / duration, 1) : 0;
   const [progressWidth, setProgressWidth] = useState(1);
+  const progressRef = useRef<View | null>(null);
 
   const handleProgressLayout = useCallback((e: LayoutChangeEvent) => {
     setProgressWidth(Math.max(1, e.nativeEvent.layout.width));
@@ -109,24 +110,26 @@ export default function PlayerControls({
     [seekFromLocationX],
   );
 
-  const handleProgressContextMenu = useCallback(
-    (event: unknown) => {
-      const webEvent = event as {
-        preventDefault?: () => void;
-        nativeEvent?: { locationX?: number };
-      };
-      webEvent.preventDefault?.();
-      const locationX = webEvent.nativeEvent?.locationX;
-      if (typeof locationX !== "number" || !onAddMarker) return;
-      const ratio = Math.max(0, Math.min(1, locationX / progressWidth));
-      onAddMarker(ratio * duration);
-    },
-    [duration, onAddMarker, progressWidth],
-  );
-  const progressContextMenuProps =
-    Platform.OS === "web"
-      ? ({ onContextMenu: handleProgressContextMenu } as unknown as Partial<ViewProps>)
-      : {};
+  useEffect(() => {
+    if (Platform.OS !== "web" || !onAddMarker) return;
+    const el = progressRef.current as unknown as HTMLElement | null;
+    if (!el?.addEventListener || !el.getBoundingClientRect) return;
+
+    const onContextMenu = (event: MouseEvent) => {
+      event.preventDefault();
+      const rect = el.getBoundingClientRect();
+      onAddMarker(
+        getMarkerTimeFromClientX(
+          event.clientX,
+          { left: rect.left, width: rect.width },
+          duration,
+        ),
+      );
+    };
+
+    el.addEventListener("contextmenu", onContextMenu);
+    return () => el.removeEventListener("contextmenu", onContextMenu);
+  }, [duration, onAddMarker]);
 
   return (
     <View style={styles.container}>
@@ -183,14 +186,16 @@ export default function PlayerControls({
 
       {/* Progress bar — PanResponder handles both tap and drag */}
       <View
-        style={styles.progressBar}
+        ref={progressRef}
+        style={styles.progressHitArea}
         onLayout={handleProgressLayout}
-        {...progressContextMenuProps}
         {...panResponder.panHandlers}
       >
-        <View
-          style={[styles.progressFill, { width: `${progress * 100}%` }]}
-        />
+        <View style={styles.progressBar}>
+          <View
+            style={[styles.progressFill, { width: `${progress * 100}%` }]}
+          />
+        </View>
         <View
           style={[
             styles.progressThumb,
@@ -283,11 +288,19 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     marginLeft: 4,
   },
-  progressBar: {
+  progressHitArea: {
     position: "relative",
-    height: 6,
+    height: 24,
     marginHorizontal: 12,
     marginTop: 2,
+    justifyContent: "center",
+  },
+  progressBar: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    top: 9,
+    height: 6,
     borderRadius: 3,
     backgroundColor: "rgba(255,255,255,0.25)",
     overflow: "visible",
@@ -302,7 +315,7 @@ const styles = StyleSheet.create({
   },
   progressThumb: {
     position: "absolute",
-    top: -4,
+    top: 5,
     width: 14,
     height: 14,
     borderRadius: 7,
@@ -311,7 +324,7 @@ const styles = StyleSheet.create({
   },
   markerTick: {
     position: "absolute",
-    top: -10,
+    top: 0,
     width: 28,
     height: 24,
     marginLeft: -14,

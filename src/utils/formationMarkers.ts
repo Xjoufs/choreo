@@ -25,6 +25,14 @@ export function getMarkerTimeFromLocation(
   return round2(ratio * duration);
 }
 
+export function getMarkerTimeFromClientX(
+  clientX: number,
+  rect: { left: number; width: number },
+  duration: number,
+): number {
+  return getMarkerTimeFromLocation(clientX - rect.left, rect.width, duration);
+}
+
 export function hasNearbyMarker(
   markers: ReadonlyArray<Pick<FormationMarker, "time">>,
   time: number,

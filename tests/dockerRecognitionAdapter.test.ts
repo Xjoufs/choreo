@@ -1,6 +1,7 @@
 import {
   createDockerRecognitionFailureSummary,
   dockerPoseResponseToCandidates,
+  formatDockerRecognitionError,
   type DockerPoseResponse,
 } from "../src/cv/dockerRecognitionAdapter";
 
@@ -101,3 +102,9 @@ assertEqual(failure.engine, "docker-yolo-pose", "failure engine");
 assertEqual(failure.acceptedCount, 0, "failure acceptedCount");
 assertEqual(failure.rawDetected, 0, "failure rawDetected");
 assertEqual(failure.error, "fetch failed", "failure error");
+
+assertEqual(
+  formatDockerRecognitionError(new TypeError("Failed to fetch")),
+  "本地 Docker 识别服务未响应（http://localhost:8787）。请确认 Docker Desktop 已启动，并运行：docker run --rm -p 8787:8787 choreo-recognition",
+  "fetch failure should explain local service startup",
+);
