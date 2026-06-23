@@ -18,7 +18,7 @@
  *   - 不持久化到 localStorage
  */
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -58,6 +58,15 @@ import {
 
 import { INK, LINE, MUTED, RED, TEAL } from "../constants/theme";
 import { videoToStagePoint } from "../utils/stageCoords";
+import {
+  createDraftFormationFromMarker,
+  markerCandidatesToFormationDancers,
+} from "../utils/formationMarkers";
+import {
+  analyzeDepthUncertainty,
+  type DepthUncertaintyAnalysis,
+} from "../utils/depthUncertainty";
+import type { MarkerAIRunSummary } from "../types/formationMarker";
 
 /** 紫色（AI 候选点主题色） */
 const PURPLE = "#a855f7";
@@ -70,7 +79,11 @@ const VISIBILITY_THRESHOLD = 0.5;
 
 /* ─── 组件 ────────────────────────────────────────────── */
 
-export default function AIAssistPanel() {
+interface AIAssistPanelProps {
+  onApplied?: () => void;
+}
+
+export default function AIAssistPanel({ onApplied }: AIAssistPanelProps = {}) {
   const { state: choreo, dispatch: choreoDispatch } = useChoreography();
   const { state: editor } = useEditor();
   const {
@@ -80,13 +93,29 @@ export default function AIAssistPanel() {
     setRunSummary,
     expectedPeople,
     setExpectedPeople,
+    activeMarkerId,
   } = useAICandidates();
 
   /* ── 本地状态 ────────────────────────────────────────── */
   const [dancerCountText, setDancerCountText] = useState(String(expectedPeople));
   const [isRunning, setIsRunning] = useState(false);
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(true);
   const [dockerError, setDockerError] = useState<string | null>(null);
+
+  const activeMarker = useMemo(
+    () =>
+      activeMarkerId
+        ? choreo.choreography.formationMarkers.find(
+            (marker) => marker.markerId === activeMarkerId,
+          ) ?? null
+        : null,
+    [activeMarkerId, choreo.choreography.formationMarkers],
+  );
+  const analysisTime = activeMarker?.time ?? editor.currentTime;
+
+  useEffect(() => {
+    setDancerCountText(String(expectedPeople));
+  }, [expectedPeople]);
 
   /* ── 解析舞者人数 ────────────────────────────────────── */
   const parsedCount = useMemo(() => {
@@ -102,6 +131,15 @@ export default function AIAssistPanel() {
     const n = parseInt(text, 10);
     if (!isNaN(n) && n >= 1 && n <= 50) {
       setExpectedPeople(n);
+      if (activeMarker) {
+        choreoDispatch({
+          type: "UPDATE_FORMATION_MARKER",
+          payload: {
+            markerId: activeMarker.markerId,
+            patch: { expectedPeople: n },
+          },
+        });
+      }
     }
   };
 
@@ -136,11 +174,20 @@ const LOW_CONF_THRESHOLD = 0.3;
     setRunSummary(null);
     setDockerError(null);
     setIsRunning(true);
+    if (activeMarker) {
+      choreoDispatch({
+        type: "UPDATE_FORMATION_MARKER",
+        payload: {
+          markerId: activeMarker.markerId,
+          patch: { status: "running", expectedPeople: parsedCount },
+        },
+      });
+    }
     await yieldToBrowser();
 
     try {
       const videoUri = choreo.videoInfo!.uri;
-      const currentTime = editor.currentTime;
+      const currentTime = analysisTime;
       const frame = await extractFrame(videoUri, currentTime, 0);
       const response = await recognizeFrameWithDocker({
         imageBase64: frame.imageBase64,
@@ -169,6 +216,22 @@ const LOW_CONF_THRESHOLD = 0.3;
 
       setCandidates(result.candidates);
       setRunSummary(result.summary);
+      if (activeMarker) {
+        choreoDispatch({
+          type: "UPDATE_FORMATION_MARKER",
+          payload: {
+            markerId: activeMarker.markerId,
+            patch: {
+              status: result.candidates.length > 0 ? "draft" : "error",
+              expectedPeople: parsedCount,
+              lastRun: markerRunSummaryFromAISummary(
+                result.summary,
+                analyzeDepthUncertainty(result.candidates),
+              ),
+            },
+          },
+        });
+      }
 
       if (result.candidates.length === 0) {
         Alert.alert(
@@ -185,12 +248,24 @@ const LOW_CONF_THRESHOLD = 0.3;
     } catch (err) {
       const message = formatDockerRecognitionError(err);
       setDockerError(message);
-      setRunSummary(
-        createDockerRecognitionFailureSummary({
-          expectedPeople: parsedCount,
-          error: message,
-        }),
-      );
+      const failureSummary = createDockerRecognitionFailureSummary({
+        expectedPeople: parsedCount,
+        error: message,
+      });
+      setRunSummary(failureSummary);
+      if (activeMarker) {
+        choreoDispatch({
+          type: "UPDATE_FORMATION_MARKER",
+          payload: {
+            markerId: activeMarker.markerId,
+            patch: {
+              status: "error",
+              expectedPeople: parsedCount,
+              lastRun: markerRunSummaryFromAISummary(failureSummary),
+            },
+          },
+        });
+      }
       Alert.alert(
         "Docker AI 服务不可用",
         `无法连接本地识别服务：${message}\n\n可以启动 Docker 服务后重试，或点击 MediaPipe fallback 使用浏览器本地识别。`,
@@ -211,11 +286,20 @@ const LOW_CONF_THRESHOLD = 0.3;
     setRunSummary(null);
     setDockerError(null);
     setIsRunning(true);
+    if (activeMarker) {
+      choreoDispatch({
+        type: "UPDATE_FORMATION_MARKER",
+        payload: {
+          markerId: activeMarker.markerId,
+          patch: { status: "running", expectedPeople: parsedCount },
+        },
+      });
+    }
     await yieldToBrowser();
 
     try {
       const videoUri = choreo.videoInfo!.uri;
-      const currentTime = editor.currentTime;
+      const currentTime = analysisTime;
 
       // 1. 抽当前帧
       const frame = await extractFrame(videoUri, currentTime, 0);
@@ -348,6 +432,22 @@ const LOW_CONF_THRESHOLD = 0.3;
 
       setCandidates(finalCandidates);
       setRunSummary(filtered.summary);
+      if (activeMarker) {
+        choreoDispatch({
+          type: "UPDATE_FORMATION_MARKER",
+          payload: {
+            markerId: activeMarker.markerId,
+            patch: {
+              status: finalCandidates.length > 0 ? "draft" : "error",
+              expectedPeople: parsedCount,
+              lastRun: markerRunSummaryFromAISummary(
+                filtered.summary,
+                analyzeDepthUncertainty(finalCandidates),
+              ),
+            },
+          },
+        });
+      }
 
       // 10. 提示
       const matchedCount = finalCandidates.length;
@@ -379,21 +479,25 @@ const LOW_CONF_THRESHOLD = 0.3;
 
   /* ── 确认应用：将候选点写入当前 Formation.dancers ────── */
   const handleConfirmApply = () => {
-    const selectedFormationId = choreo.selectedFormationId;
-    if (!selectedFormationId) {
+    const selectedFormationId =
+      activeMarker?.linkedFormationId ?? choreo.selectedFormationId;
+    if (!selectedFormationId && !activeMarker) {
       Alert.alert("提示", "请先选中一个队形");
       return;
     }
 
-    const formation = choreo.choreography.formations.find(
-      (f) => f.formationId === selectedFormationId,
-    );
-    if (!formation) {
+    const formation = selectedFormationId
+      ? choreo.choreography.formations.find(
+          (f) => f.formationId === selectedFormationId,
+        )
+      : null;
+    if (!formation && !activeMarker) {
       Alert.alert("提示", "选中的队形不存在");
       return;
     }
 
     // T-074: 确认应用前检查未校准警告
+    /*
     const uncalibrated = candidates.filter((c) => !c.calibrated);
     if (uncalibrated.length > 0) {
       Alert.alert(
@@ -405,25 +509,80 @@ const LOW_CONF_THRESHOLD = 0.3;
     }
 
     // 将候选点转换为 FormationDancer (0-100)
-    const newDancers = candidates.map((c, i) => ({
-      id: i + 1,
-      name: String(i + 1),
-      x: Math.round(c.stagePoint.x * 100) / 100,
-      y: Math.round(c.stagePoint.y * 100) / 100,
-    }));
+    }
 
-    choreoDispatch({
-      type: "UPDATE_FORMATION_DANCERS",
-      payload: {
-        formationId: selectedFormationId,
-        dancers: newDancers,
-      },
-    });
+    */
+    const uncalibrated = candidates.filter((candidate) => !candidate.calibrated);
+    if (uncalibrated.length > 0) {
+      Alert.alert(
+        "未校准提示",
+        `有 ${uncalibrated.length}/${candidates.length} 个候选点未完成四点校准，站位仅为近似映射。\n\n确认后仍可应用，并且可以在舞台上手动拖动调整。`,
+      );
+    }
+
+    const newDancers = markerCandidatesToFormationDancers(candidates);
+    let appliedFormationId = selectedFormationId;
+
+    if (activeMarker) {
+      if (formation) {
+        choreoDispatch({
+          type: "UPDATE_FORMATION_DANCERS",
+          payload: {
+            formationId: formation.formationId,
+            dancers: newDancers,
+          },
+        });
+        appliedFormationId = formation.formationId;
+      } else {
+        const draftFormation = createDraftFormationFromMarker({
+          markerId: activeMarker.markerId,
+          label: activeMarker.label,
+          time: activeMarker.time,
+          dancers: newDancers,
+        });
+        choreoDispatch({ type: "ADD_FORMATION", payload: draftFormation });
+        appliedFormationId = draftFormation.formationId;
+      }
+      choreoDispatch({
+        type: "UPDATE_FORMATION_MARKER",
+        payload: {
+          markerId: activeMarker.markerId,
+          patch: {
+            status: "done",
+            expectedPeople: parsedCount,
+            linkedFormationId: appliedFormationId ?? undefined,
+            lastRun: runSummary
+              ? markerRunSummaryFromAISummary(
+                  runSummary,
+                  analyzeDepthUncertainty(candidates),
+                )
+              : activeMarker.lastRun,
+          },
+        },
+      });
+    } else if (formation) {
+      choreoDispatch({
+        type: "UPDATE_FORMATION_DANCERS",
+        payload: {
+          formationId: formation.formationId,
+          dancers: newDancers,
+        },
+      });
+      appliedFormationId = formation.formationId;
+    }
+
+    if (appliedFormationId) {
+      choreoDispatch({
+        type: "SET_SELECTED_FORMATION_ID",
+        payload: appliedFormationId,
+      });
+    }
 
     // 清空候选点
     setCandidates([]);
     setRunSummary(null);
     setExpanded(false);
+    onApplied?.();
   };
 
   /* ── 清除候选点 ──────────────────────────────────────── */
@@ -469,6 +628,13 @@ const LOW_CONF_THRESHOLD = 0.3;
       {/* ── 展开内容 ─────────────────────────────────────── */}
       {expanded && (
         <View style={styles.body}>
+          <View style={styles.targetRow}>
+            <Text style={styles.targetText}>
+              {activeMarker
+                ? `当前 ${activeMarker.label} · ${formatPanelTime(activeMarker.time)}`
+                : `当前播放时间 · ${formatPanelTime(editor.currentTime)}`}
+            </Text>
+          </View>
           {/* 舞者人数输入 */}
           <View style={styles.row}>
             <Text style={styles.label}>预计人数</Text>
@@ -663,6 +829,24 @@ const LOW_CONF_THRESHOLD = 0.3;
  *   2. 所有可见关键点的 bbox 底部中心
  *   3. 图像中心
  */
+function markerRunSummaryFromAISummary(
+  summary: AICandidateRunSummary,
+  depth?: DepthUncertaintyAnalysis,
+): MarkerAIRunSummary {
+  return {
+    engine: summary.engine,
+    model: summary.model,
+    rawDetected: summary.rawDetected,
+    accepted: summary.acceptedCount,
+    degraded: summary.degradedCount,
+    rejected: summary.rejected.length,
+    calibrated: summary.calibrated,
+    error: summary.error,
+    depthUncertain: depth?.uncertain,
+    depthReasons: depth?.reasons,
+  };
+}
+
 function computeBottomCenter(
   keypoints: ReadonlyArray<{ x: number; y: number; visibility: number }>,
 ): { x: number; y: number; source: AICandidateSource } {
@@ -754,6 +938,13 @@ function formatRunSummary(summary: AICandidateRunSummary): string {
   return parts.join(" -> ");
 }
 
+function formatPanelTime(seconds: number): string {
+  const safe = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
+  const m = Math.floor(safe / 60);
+  const s = Math.floor(safe % 60);
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
 function formatRejectedReasons(summary: AICandidateRunSummary): string {
   return summary.rejected
     .slice(0, 3)
@@ -835,6 +1026,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 12,
     gap: 10,
+  },
+  targetRow: {
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 6,
+    backgroundColor: "#f7fbfa",
+    borderWidth: 1,
+    borderColor: "#d7dbdd",
+  },
+  targetText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: TEAL,
   },
   row: {
     flexDirection: "row",

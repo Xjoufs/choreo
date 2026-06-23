@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState, type ChangeEvent } from "react";
 import { Alert } from "react-native";
 import { Feather } from "@expo/vector-icons";
 
@@ -11,7 +11,11 @@ import { AICandidateProvider } from "../state/AICandidateContext";
 import { useChoreography } from "../state/useChoreography";
 import { useEditor } from "../state/useEditor";
 import { useWebVideoPicker } from "../hooks/useWebVideoPicker";
-import { exportProjectJSON, saveProject } from "../services/projectStorage";
+import {
+  exportProjectJSON,
+  importProjectJSON,
+  saveProject,
+} from "../services/projectStorage";
 import { useAICandidates } from "../state/AICandidateContext";
 import {
   formatCalibrationWarnings,
@@ -27,17 +31,37 @@ import {
   markerCandidatesToFormationDancers,
 } from "../utils/formationMarkers";
 import { analyzeDepthUncertainty } from "../utils/depthUncertainty";
+import {
+  analyzeFormationLayout,
+  centerFormationDancers,
+} from "../utils/formationLayout";
 import type { StagePoint } from "../types";
 import type { Formation } from "../types/formation";
 import type { FormationMarker } from "../types/formationMarker";
+import type { VideoInfo } from "../types/video";
 
 const CALIBRATION_LABELS = "1 左后 / 2 右后 / 3 右前 / 4 左前";
 type SaveStatus = "idle" | "changed" | "saving" | "saved" | "error";
 
 export default function StudioEditorWeb() {
+  return (
+    <AICandidateProvider>
+      <StudioEditorWebInner />
+    </AICandidateProvider>
+  );
+}
+
+function StudioEditorWebInner() {
   const { state: choreo, dispatch: choreoDispatch } = useChoreography();
   const { state: editor, dispatch: editorDispatch } = useEditor();
+  const {
+    activeMarkerId,
+    expectedPeople,
+    setActiveMarkerId,
+    setExpectedPeople,
+  } = useAICandidates();
   const { pickVideo, isLoading } = useWebVideoPicker();
+  const importInputRef = useRef<HTMLInputElement | null>(null);
   const [calibrationMode, setCalibrationMode] = useState(false);
   const [calibrationPoints, setCalibrationPoints] = useState<StagePoint[]>([]);
   const [calibrationQuality, setCalibrationQuality] =
@@ -45,7 +69,7 @@ export default function StudioEditorWeb() {
   const [timelineCollapsed, setTimelineCollapsed] = useState(false);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
   const [isBatchRunning, setIsBatchRunning] = useState(false);
-  const [debugPanelOpen, setDebugPanelOpen] = useState(false);
+  const [debugPanelOpen, setDebugPanelOpen] = useState(true);
 
   const selectedFormation = choreo.choreography.formations.find(
     (formation) => formation.formationId === choreo.selectedFormationId,
@@ -53,9 +77,16 @@ export default function StudioEditorWeb() {
   const dancerCount = selectedFormation?.dancers.length ?? 0;
   const markers = choreo.choreography.formationMarkers;
   const markerStats = getFormationMarkerStats(markers);
-  const selectedMarker = markers.find(
-    (marker) => marker.linkedFormationId === choreo.selectedFormationId,
-  );
+  const activeMarker =
+    markers.find((marker) => marker.markerId === activeMarkerId) ?? null;
+  const selectedMarker =
+    activeMarker ??
+    markers.find(
+      (marker) => marker.linkedFormationId === choreo.selectedFormationId,
+    );
+  const selectedLayout = selectedFormation
+    ? analyzeFormationLayout(selectedFormation.dancers)
+    : null;
 
   const handlePickVideo = async () => {
     choreoDispatch({ type: "SET_VIDEO_STATUS", payload: "loading" });
@@ -155,14 +186,17 @@ export default function StudioEditorWeb() {
     }
     const marker = createFormationMarker({
       time,
-      expectedPeople: dancerCount > 0 ? dancerCount : 4,
+      expectedPeople,
       index: markers.length + 1,
     });
     choreoDispatch({ type: "ADD_FORMATION_MARKER", payload: marker });
+    setActiveMarkerId(marker.markerId);
     setSaveStatus("changed");
   };
 
   const handleMarkerPress = (marker: FormationMarker) => {
+    setActiveMarkerId(marker.markerId);
+    setExpectedPeople(marker.expectedPeople);
     editorDispatch({ type: "SET_CURRENT_TIME", payload: marker.time });
     if (marker.linkedFormationId) {
       choreoDispatch({
@@ -174,6 +208,9 @@ export default function StudioEditorWeb() {
 
   const handleDeleteMarker = (markerId: string) => {
     choreoDispatch({ type: "DELETE_FORMATION_MARKER", payload: markerId });
+    if (activeMarkerId === markerId) {
+      setActiveMarkerId(null);
+    }
     setSaveStatus("changed");
   };
 
@@ -375,6 +412,102 @@ export default function StudioEditorWeb() {
     link.download = "choreo-project.dance";
     link.click();
     URL.revokeObjectURL(url);
+    Alert.alert("已导出 .dance", ".dance 保存编排、标记、校准和元数据，不包含视频文件。");
+  };
+
+  const handleImportClick = () => {
+    importInputRef.current?.click();
+  };
+
+  const handleImportFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+
+    const projectFile = importProjectJSON(await file.text());
+    if (!projectFile) {
+      Alert.alert("导入失败", "无法读取这个 .dance 文件。");
+      return;
+    }
+
+    const importedVideo = projectFile.video;
+    const canReuseVideo =
+      importedVideo &&
+      importedVideo.uri &&
+      !importedVideo.uri.startsWith("blob:http://") &&
+      !importedVideo.uri.startsWith("blob:https://");
+    const videoInfo: VideoInfo | null = canReuseVideo
+      ? {
+          uri: importedVideo.uri,
+          duration: importedVideo.duration,
+          format: importedVideo.format,
+          fileSize: importedVideo.fileSize,
+          width: importedVideo.width,
+          height: importedVideo.height,
+          selectedAt: importedVideo.selectedAt
+            ? new Date(importedVideo.selectedAt).getTime()
+            : Date.now(),
+        }
+      : null;
+    const selectedFormationId =
+      projectFile.formations[0]?.formationId ?? null;
+
+    choreoDispatch({
+      type: "RESTORE_PROJECT_DATA",
+      payload: {
+        videoInfo,
+        videoStatus: videoInfo ? "loaded" : "none",
+        calibration: projectFile.calibration,
+        confirmedIds: projectFile.editor.confirmedIds ?? [],
+        correctionPointsMap: projectFile.editor.correctionPointsMap ?? {},
+        correctedPathsMap: projectFile.editor.correctedPathsMap ?? {},
+        formations: projectFile.formations,
+        formationMarkers: projectFile.formationMarkers ?? [],
+        selectedFormationId,
+      },
+    });
+    editorDispatch({
+      type: "RESTORE_EDITOR",
+      payload: {
+        beat: projectFile.editor.lastBeat,
+        segment: projectFile.editor.lastSegment,
+        selectedId: projectFile.editor.selectedId,
+        editMode: projectFile.editor.editMode,
+        pathStrength: projectFile.editor.pathStrength,
+        visible: projectFile.editor.visible,
+        solo: projectFile.editor.solo,
+        currentTime: projectFile.editor.currentTime,
+        playbackSpeed: projectFile.editor.playbackSpeed,
+      },
+    });
+    const firstMarker = projectFile.formationMarkers?.[0] ?? null;
+    setActiveMarkerId(firstMarker?.markerId ?? null);
+    if (firstMarker) {
+      setExpectedPeople(firstMarker.expectedPeople);
+    }
+    setSaveStatus("saved");
+    Alert.alert(
+      "已导入 .dance",
+      videoInfo
+        ? "编排数据已恢复。"
+        : "编排数据已恢复，但 .dance 不包含视频文件，请重新选择原视频后继续编辑。",
+    );
+  };
+
+  const handleCenterFormation = () => {
+    if (!selectedFormation || selectedFormation.dancers.length === 0) return;
+    choreoDispatch({
+      type: "UPDATE_FORMATION_DANCERS",
+      payload: {
+        formationId: selectedFormation.formationId,
+        dancers: centerFormationDancers(selectedFormation.dancers),
+      },
+    });
+    setSaveStatus("changed");
+  };
+
+  const handleAIApplied = () => {
+    setSaveStatus("changed");
   };
 
   return (
@@ -403,6 +536,17 @@ export default function StudioEditorWeb() {
               保存
             </button>
             <div className={`save-chip ${saveStatus}`}>{formatSaveStatus(saveStatus)}</div>
+            <input
+              ref={importInputRef}
+              type="file"
+              accept=".dance,application/json"
+              style={{ display: "none" }}
+              onChange={handleImportFile}
+            />
+            <button className="toolbar-button" onClick={handleImportClick}>
+              <Feather name="download" size={15} color="#1f2428" />
+              导入
+            </button>
             <button className="toolbar-button" onClick={handleExport}>
               <Feather name="upload" size={15} color="#1f2428" />
               导出
@@ -468,6 +612,7 @@ export default function StudioEditorWeb() {
                     </span>
                   </div>
                   <button
+                    style={{ display: "none" }}
                     className="toolbar-button primary"
                     onClick={handleBatchGenerateMarkers}
                     disabled={isBatchRunning || markerStats.pendingGeneration === 0}
@@ -476,7 +621,11 @@ export default function StudioEditorWeb() {
                     {isBatchRunning ? "生成中" : "生成队形"}
                   </button>
                 </div>
-                <button className="wide-action" onClick={handleCreateFormation}>
+                <button
+                  className="wide-action"
+                  style={{ display: "none" }}
+                  onClick={handleCreateFormation}
+                >
                   <Feather name="plus-square" size={16} color="#ffffff" />
                   从当前帧创建队形
                 </button>
@@ -490,7 +639,7 @@ export default function StudioEditorWeb() {
             )}
           </section>
 
-          <AICandidateProvider>
+          <>
             <section className="studio-panel stage-panel">
               <div className="panel-header">
                 <div>
@@ -498,7 +647,7 @@ export default function StudioEditorWeb() {
                   <p>{dancerCount} 人 · 点击空白添加，拖动调整站位</p>
                 </div>
                 <div className="panel-actions">
-                  {selectedMarker?.status === "draft" && (
+                  {false && selectedMarker?.status === "draft" && (
                     <>
                       <button className="toolbar-button primary" onClick={handleAcceptSelectedMarkerDraft}>
                         <Feather name="check" size={15} color="#ffffff" />
@@ -514,10 +663,19 @@ export default function StudioEditorWeb() {
                       </button>
                     </>
                   )}
-                  {markerStats.pendingReview > 1 && (
+                  {false && markerStats.pendingReview > 1 && (
                     <button className="toolbar-button" onClick={handleAcceptAllMarkerDrafts}>
                       <Feather name="check-circle" size={15} color="#1f2428" />
                       接受全部
+                    </button>
+                  )}
+                  {selectedLayout?.shouldWarn && (
+                    <span className="layout-warning">队形偏前</span>
+                  )}
+                  {selectedFormation && selectedFormation.dancers.length > 0 && (
+                    <button className="toolbar-button" onClick={handleCenterFormation}>
+                      <Feather name="move" size={15} color="#1f2428" />
+                      居中队形
                     </button>
                   )}
                   <button className="toolbar-button primary" onClick={handleCreateFormation}>
@@ -558,9 +716,9 @@ export default function StudioEditorWeb() {
                   />
                 </button>
               </div>
-              {debugPanelOpen && <AIAssistPanel />}
+              {debugPanelOpen && <AIAssistPanel onApplied={handleAIApplied} />}
             </aside>
-          </AICandidateProvider>
+          </>
         </main>
 
         <footer className={timelineCollapsed ? "studio-timeline collapsed" : "studio-timeline"}>
@@ -874,6 +1032,28 @@ const STUDIO_WEB_CSS = `
     border-color: rgba(139, 92, 246, 0.28);
     background: #f2ebff;
     color: var(--studio-purple);
+  }
+
+  .layout-warning,
+  .marker-help {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    padding: 0 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    white-space: nowrap;
+  }
+
+  .layout-warning {
+    border: 1px solid rgba(242, 161, 34, 0.32);
+    background: #fff8e8;
+    color: #8a5a00;
+  }
+
+  .marker-help {
+    color: var(--studio-muted);
   }
 
   .save-chip.changed,

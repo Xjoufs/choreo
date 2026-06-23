@@ -1,0 +1,18 @@
+task_id: T-096
+from: Worker
+to: Quality Gate
+status: done
+summary: >
+  Linked formation markers to the right-side AI panel so marker time and
+  expected people drive generation and Confirm Apply creates or updates the
+  marker-linked formation.
+files_changed:
+  - src/components/AIAssistPanel.tsx
+  - src/screens/StudioEditor.web.tsx
+  - src/state/AICandidateContext.tsx
+  - agent_workspace/tasks/T-096.md
+evidence:
+  - npm.cmd run typecheck
+  - npm.cmd run test:recognition-evaluation
+notes:
+  - Docker service still needs to be running for YOLO recognition.

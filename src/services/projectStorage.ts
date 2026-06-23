@@ -4,6 +4,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { DanceProjectFile } from "../types/project";
 import type { ChoreographyState } from "../state/ChoreographyContext";
 import type { EditorState } from "../types";
+import { getProjectDancerCount } from "../utils/formationLayout";
 
 /* ─── Storage backend ────────────────────────────────────── */
 
@@ -73,7 +74,11 @@ export function stateToProjectFile(
       title: choreography.title,
       bpm: choreography.bpm,
       timeSignature: choreography.timeSignature,
-      dancerCount: choreography.dancers.length,
+      dancerCount: getProjectDancerCount({
+        formations: choreography.formations,
+        formationMarkers: choreography.formationMarkers,
+        choreographyDancerCount: choreography.dancers.length,
+      }),
     },
     video: videoInfo ? {
       uri: videoInfo.uri,

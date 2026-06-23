@@ -1929,6 +1929,78 @@ tasks:
       - Occlusion and depth failures are visible as repair states, not hidden model promises
       - rtk proxy git diff --check passes
 
+  - id: T-095
+    title: Unify Web AI entry
+    status: done
+    priority: 124
+    depends_on:
+      - T-094
+    assigned_to: Worker
+    current_node: done
+    retry_count: 0
+    git_required: true
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-095.md
+    acceptance:
+      - AICandidateProvider wraps the Web Studio workspace so video, stage, and AI share expectedPeople
+      - Left video panel no longer exposes an independent visible formation generation action
+      - Middle stage no longer exposes independent rerun or accept-all AI actions
+      - Right AI Assist panel is the primary visible AI entry
+
+  - id: T-096
+    title: Link markers with right-side AI
+    status: done
+    priority: 125
+    depends_on:
+      - T-095
+    assigned_to: Worker
+    current_node: done
+    retry_count: 0
+    git_required: true
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-096.md
+    acceptance:
+      - New markers use the right-side expectedPeople value
+      - Clicking a marker makes it the active AI target and syncs its expectedPeople to the panel
+      - Docker AI uses the active marker time when one is selected
+      - Confirm Apply creates or updates the active marker's linked formation
+
+  - id: T-097
+    title: Explicit forward-position correction
+    status: done
+    priority: 126
+    depends_on:
+      - T-096
+    assigned_to: Worker
+    current_node: done
+    retry_count: 0
+    git_required: true
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-097.md
+    acceptance:
+      - Forward or compressed-front formations show a visible warning
+      - AI output is not silently recentered
+      - Center Formation only shifts the currently selected formation after explicit user action
+      - Centering preserves relative spacing and marks the formation manually edited through the existing reducer
+
+  - id: T-098
+    title: Improve dance project import and export
+    status: done
+    priority: 127
+    depends_on:
+      - T-097
+    assigned_to: Worker
+    current_node: done
+    retry_count: 0
+    git_required: true
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-098.md
+    acceptance:
+      - Exported project.dancerCount is derived from formations and markers
+      - Export success explains that .dance does not include video files
+      - Import restores formations, markers, calibration, and editor time
+      - Imported blob video URIs are not reused and prompt the user to reselect the source video
+
 allowed_statuses:
   - todo
   - claimed

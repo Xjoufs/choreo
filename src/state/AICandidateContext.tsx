@@ -53,6 +53,8 @@ interface AICandidateContextValue {
   setRunSummary: React.Dispatch<React.SetStateAction<AICandidateRunSummary | null>>;
   expectedPeople: number;
   setExpectedPeople: (n: number) => void;
+  activeMarkerId: string | null;
+  setActiveMarkerId: (markerId: string | null) => void;
 }
 
 /* ─── Context ─────────────────────────────────────────── */
@@ -65,6 +67,7 @@ export function AICandidateProvider({ children }: { children: ReactNode }) {
   const [candidates, setCandidates] = useState<AICandidate[]>([]);
   const [runSummary, setRunSummary] = useState<AICandidateRunSummary | null>(null);
   const [expectedPeople, setExpectedPeople] = useState(4);
+  const [activeMarkerId, setActiveMarkerId] = useState<string | null>(null);
 
   return (
     <AICandidateContext.Provider
@@ -75,6 +78,8 @@ export function AICandidateProvider({ children }: { children: ReactNode }) {
         setRunSummary,
         expectedPeople,
         setExpectedPeople,
+        activeMarkerId,
+        setActiveMarkerId,
       }}
     >
       {children}
