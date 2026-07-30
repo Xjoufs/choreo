@@ -118,6 +118,107 @@ function maskSwiftStringLiterals(source) {
   return result;
 }
 
+const TASK7_SWIFT_STRING_TOKENS = new Map(
+  [
+    "source",
+    "9:16",
+    "mosaic",
+    "exportVideo",
+    "deleteJob",
+    "onProgress",
+    "CIPixellate",
+    ".partial.mp4",
+    "\\(jobId).partial.mp4",
+  ].map((value) => [value, `\u0000TASK7_SWIFT_STRING_${value}\u0000`]),
+);
+const TASK7_GENERIC_SWIFT_STRING_TOKEN = "\u0000TASK7_SWIFT_STRING_OTHER\u0000";
+
+function task7SwiftStringToken(value) {
+  return TASK7_SWIFT_STRING_TOKENS.get(value) ?? TASK7_GENERIC_SWIFT_STRING_TOKEN;
+}
+
+function task7SwiftStringPattern(value) {
+  return task7SwiftStringToken(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function canonicalizeTask7SwiftSource(source) {
+  let result = "";
+
+  for (let index = 0; index < source.length; index += 1) {
+    if (source.startsWith("//", index)) {
+      while (index < source.length && source[index] !== "\n") {
+        result += " ";
+        index += 1;
+      }
+      result += source[index] ?? "";
+      continue;
+    }
+
+    if (source.startsWith("/*", index)) {
+      let depth = 1;
+      result += "  ";
+      index += 2;
+      while (index < source.length && depth > 0) {
+        if (source.startsWith("/*", index)) {
+          depth += 1;
+          result += "  ";
+          index += 2;
+        } else if (source.startsWith("*/", index)) {
+          depth -= 1;
+          result += "  ";
+          index += 2;
+        } else {
+          result += source[index] === "\n" ? "\n" : " ";
+          index += 1;
+        }
+      }
+      index -= 1;
+      continue;
+    }
+
+    let hashCount = 0;
+    while (source[index + hashCount] === "#") hashCount += 1;
+    const quoteIndex = index + hashCount;
+    if (source[quoteIndex] !== '"') {
+      result += source[index];
+      continue;
+    }
+
+    const multiline = source.startsWith('"""', quoteIndex);
+    const openingLength = hashCount + (multiline ? 3 : 1);
+    const closingDelimiter = `${multiline ? '"""' : '"'}${"#".repeat(hashCount)}`;
+    const contentStart = index + openingLength;
+    let cursor = contentStart;
+    let closed = false;
+
+    while (cursor < source.length) {
+      if (source.startsWith(closingDelimiter, cursor)) {
+        closed = true;
+        break;
+      }
+      if (!multiline && hashCount === 0 && source[cursor] === "\\") {
+        cursor += Math.min(2, source.length - cursor);
+        continue;
+      }
+      if (!multiline && source[cursor] === "\n") break;
+      cursor += 1;
+    }
+
+    const tokenEnd = closed ? cursor + closingDelimiter.length : cursor;
+    const token = source.slice(index, tokenEnd);
+    if (multiline) {
+      result += token.replace(/[^\n]/g, " ");
+    } else if (closed && hashCount === 0) {
+      result += task7SwiftStringToken(source.slice(contentStart, cursor));
+    } else {
+      result += TASK7_GENERIC_SWIFT_STRING_TOKEN;
+    }
+    index = Math.max(index, tokenEnd - 1);
+  }
+
+  return result;
+}
+
 function maskNestedSwiftBlocks(source) {
   let result = "";
   let depth = 0;
@@ -1045,116 +1146,41 @@ function hasWrapperOperation(wrapperSource, operationName) {
 }
 
 function hasTask7NativeExport(focusRenderer, focusManifestStore, focusJobRegistry, swiftModule, focusFrameCompositor) {
-  const renderer = stripSwiftComments(focusRenderer);
-  const rendererCode = maskSwiftStringLiterals(renderer);
-  const manifestStore = stripSwiftComments(focusManifestStore);
-  const registry = stripSwiftComments(focusJobRegistry);
-  const module = stripSwiftComments(swiftModule);
-  const requirements = [
-    "AVAssetReader",
-    "AVAssetReaderVideoCompositionOutput",
-    "AVAssetWriter",
-    "AVAssetWriterInputPixelBufferAdaptor",
-    "AVAssetReaderTrackOutput",
-    "preserveAudio",
-    "VNDetectFaceRectanglesRequest",
-    "CIPixellate",
-    "2560",
-    ".partial.mp4",
-    "finishWriting",
-    "deleteJob",
-  ];
-  if (!requirements.every((requirement) => renderer.includes(requirement) || module.includes(requirement) || manifestStore.includes(requirement) || focusFrameCompositor.includes(requirement))) {
-    return false;
-  }
-
-  const hasRequestGuards =
-    /FocusExportRequest/.test(renderer) &&
-    /isValidJobId/.test(renderer) &&
-    /aspectRatio\s*==\s*"source"/.test(renderer) &&
-    /aspectRatio\s*==\s*"9:16"/.test(renderer) &&
-    /maxLongEdge\s*==\s*2560/.test(renderer) &&
-    /anonymization\s*==\s*"mosaic"/.test(renderer) &&
-    /preserveAudio\s*==\s*true/.test(renderer) &&
-    /reviewIntervals\.contains\s*\{\s*!\$0\.resolved\s*&&\s*\$0\.mandatory\s*\}/.test(renderer);
-  const hasEvenSizing =
-    /static\s+func\s+outputSize/.test(renderer) &&
-    /sourceWidth/.test(renderer) &&
-    /sourceHeight/.test(renderer) &&
-    /maxLongEdge/.test(renderer) &&
-    /2560/.test(renderer) &&
-    /1440/.test(renderer) &&
-    /rounded\(\.down\)/.test(renderer) &&
-    /width\s*>\s*0/.test(renderer) &&
-    /height\s*>\s*0/.test(renderer) &&
-    /%\s*2/.test(renderer);
-  const hasVideoPipeline =
-    /AVAssetReaderVideoCompositionOutput/.test(renderer) &&
-    /AVAssetWriterInputPixelBufferAdaptor/.test(renderer) &&
-    /AVVideoCodecType\.h264/.test(renderer) &&
-    /FocusFrameCompositor/.test(renderer) &&
-    /preferredTransform/.test(renderer);
-  const hasAudioPipeline =
-    /asset\.tracks\(withMediaType:\s*\.audio\)/.test(renderer) &&
-    /AVAssetReaderTrackOutput/.test(renderer) &&
-    /audioWriterInput\.append/.test(renderer);
-  const hasPerFrameFaceSafety =
-    /VNDetectFaceRectanglesRequest/.test(renderer) &&
-    /maximumFaceSafetyDimension\s*=\s*720/.test(renderer) &&
-    /faceRequest/.test(renderer) &&
-    /targetSafe/.test(renderer) &&
-    /faceMaskRects/.test(renderer);
-  const hasProgressCancellationAndPartialCleanup =
-    /processedMs\s*-\s*lastProgressMs\s*>=\s*250/.test(renderer) &&
-    /jobRegistry\.isCancelled\(jobId:\s*request\.jobId\)/.test(renderer) &&
-    /removeItem\(at:\s*partialURL\)/.test(renderer);
-  const hasAtomicFinalization =
-    /partialExportURL/.test(renderer) &&
-    /finishWriting/.test(renderer) &&
-    /writer\.status\s*==\s*\.completed/.test(renderer) &&
-    /moveItem\(at:\s*partialURL,\s*to:\s*finalURL\)/.test(renderer);
-  const hasContainmentSafeDeletion =
-    /func\s+validateOwnedURL/.test(manifestStore) &&
-    /resolvingSymlinksInPath/.test(manifestStore) &&
-    /func\s+deleteJobArtifacts/.test(manifestStore) &&
-    /manifest\.sourceUri/.test(manifestStore) &&
-    /deleteJobArtifacts/.test(renderer) &&
-    /func\s+deleteJob/.test(renderer) &&
-    /withJobIOLock/.test(registry);
-  const hasExpoBridge =
-    /AsyncFunction\("exportVideo"\)/.test(module) &&
-    /self\.renderer\.export/.test(module) &&
-    /AsyncFunction\("deleteJob"\)/.test(module) &&
-    /self\.renderer\.deleteJob/.test(module) &&
-    /sendEvent\("onProgress"/.test(module);
-
-  return hasRequestGuards &&
-    hasEvenSizing &&
-    hasVideoPipeline &&
-    hasAudioPipeline &&
-    hasPerFrameFaceSafety &&
-    hasProgressCancellationAndPartialCleanup &&
-    hasAtomicFinalization &&
-    hasContainmentSafeDeletion &&
-    hasExpoBridge;
+  const rendererCode = canonicalizeTask7SwiftSource(focusRenderer);
+  const manifestStoreCode = canonicalizeTask7SwiftSource(focusManifestStore);
+  const compositorCode = canonicalizeTask7SwiftSource(focusFrameCompositor);
+  return (
+    evaluateTask7NativeExport(focusRenderer, focusManifestStore, focusJobRegistry, swiftModule)
+      .every((check) => check.ok) &&
+    /rounded\(\.down\)/.test(rendererCode) &&
+    /func\s+validateOwnedURL/.test(manifestStoreCode) &&
+    compositorCode.includes(task7SwiftStringToken("CIPixellate")) &&
+    manifestStoreCode.includes(task7SwiftStringToken("\\(jobId).partial.mp4"))
+  );
 }
 
 function evaluateTask7NativeExport(focusRenderer, focusManifestStore, focusJobRegistry, swiftModule) {
-  const renderer = stripSwiftComments(focusRenderer);
-  const rendererCode = maskSwiftStringLiterals(renderer);
-  const store = stripSwiftComments(focusManifestStore);
-  const storeCode = maskSwiftStringLiterals(store);
-  const registry = stripSwiftComments(focusJobRegistry);
-  const module = stripSwiftComments(swiftModule);
-  const moduleCode = maskSwiftStringLiterals(module);
-  const requestType = extractSwiftType(renderer, "FocusExportRequest", "struct", rendererCode);
+  const rendererCode = canonicalizeTask7SwiftSource(focusRenderer);
+  const storeCode = canonicalizeTask7SwiftSource(focusManifestStore);
+  const registryCode = canonicalizeTask7SwiftSource(focusJobRegistry);
+  const moduleCode = canonicalizeTask7SwiftSource(swiftModule);
+  const requestType = extractSwiftType(rendererCode, "FocusExportRequest", "struct");
   const requestInitializer = extractSwiftInitializer(requestType);
   const requestInitSource = requestInitializer?.source ?? "";
-  const moduleType = extractSwiftType(module, "ChoreoVideoFocusModule", "class", moduleCode);
-  const definition = extractSwiftFunction(moduleType, "definition", moduleCode);
+  const rendererType = extractSwiftType(rendererCode, "FocusRenderer", "class");
+  const faceSafetyMasks = extractSwiftFunction(rendererType, "faceSafetyMasks");
+  const faceSafetyMasksSource = faceSafetyMasks?.source ?? "";
+  const moduleType = extractSwiftType(moduleCode, "ChoreoVideoFocusModule", "class");
+  const definition = extractSwiftFunction(moduleType, "definition");
   const definitionSource = definition?.source ?? "";
   const checks = {
-    "task7-request-guards": /isValidJobId[\s\S]*aspectRatio\s*==\s*"source"[\s\S]*aspectRatio\s*==\s*"9:16"[\s\S]*maxLongEdge\s*==\s*2560[\s\S]*anonymization\s*==\s*"mosaic"[\s\S]*preserveAudio\s*==\s*true/.test(requestInitSource),
+    "task7-request-guards": new RegExp(
+      `isValidJobId[\\s\\S]*aspectRatio\\s*==\\s*${task7SwiftStringPattern("source")}` +
+      `[\\s\\S]*aspectRatio\\s*==\\s*${task7SwiftStringPattern("9:16")}` +
+      `[\\s\\S]*maxLongEdge\\s*==\\s*2560` +
+      `[\\s\\S]*anonymization\\s*==\\s*${task7SwiftStringPattern("mosaic")}` +
+      `[\\s\\S]*preserveAudio\\s*==\\s*true`,
+    ).test(requestInitSource),
     "task7-output-sizing": /let\s+portraitUnit\s*=\s*maximumUnit\s*-\s*maximumUnit\s*%\s*2/.test(rendererCode) && /width\s*=\s*portraitUnit\s*\*\s*9/.test(rendererCode) && /height\s*=\s*portraitUnit\s*\*\s*16/.test(rendererCode) && /let\s+rendered\s*=\s*try\s+renderFrame\([^\n]*aspectRatio:\s*request\.aspectRatio\)/.test(rendererCode),
     "task7-media-integrity": /let\s+actualWidth\s*=/.test(rendererCode) && /let\s+actualHeight\s*=/.test(rendererCode) && /durationMs\s*==\s*manifest\.durationMs/.test(rendererCode) && /actualWidth\s*==\s*manifest\.sourceWidth/.test(rendererCode) && /actualHeight\s*==\s*manifest\.sourceHeight/.test(rendererCode) && /max\(actualWidth,\s*actualHeight\)\s*<=\s*4096/.test(rendererCode) && /guard\s+normalizedRequest\s*==\s*normalizedManifest\s+else/.test(rendererCode),
     "task7-video-pipeline": /AVAssetReaderVideoCompositionOutput/.test(rendererCode) && /AVAssetWriterInputPixelBufferAdaptor/.test(rendererCode) && /AVVideoCodecType\.h264/.test(rendererCode) && /setTransform\(track\.preferredTransform/.test(rendererCode) && /CMSampleBufferGetPresentationTimeStamp\(sampleBuffer\)/.test(rendererCode) && /withPresentationTime:\s*timestamp/.test(rendererCode),
@@ -1162,8 +1188,8 @@ function evaluateTask7NativeExport(focusRenderer, focusManifestStore, focusJobRe
     "task7-frame-privacy": /let\s+rendered\s*=\s*try\s+renderFrame/.test(rendererCode) && /return\s+try\s+compositor\.render/.test(rendererCode) && /let\s+faceMaskRects\s*=\s*try\s+faceSafetyMasks/.test(rendererCode) && /VNDetectFaceRectanglesRequest/.test(rendererCode) && /maximumFaceSafetyDimension\s*=\s*720/.test(rendererCode) && /\*\s*0\.45/.test(rendererCode),
     "task7-cancellation": /jobRegistry\.withJobIOLock\(jobId:\s*request\.jobId\)/.test(rendererCode) && /func\s+waitUntilReady\([\s\S]*jobRegistry\.isCancelled[\s\S]*reader\.status[\s\S]*writer\.status/.test(rendererCode) && /guard\s+!jobRegistry\.isCancelled\(jobId:\s*request\.jobId\)\s+else[\s\S]*audioWriterInput\.append/.test(rendererCode) && /removeItem\(at:\s*partialURL\)/.test(rendererCode),
     "task7-finalization": /finishWriting/.test(rendererCode) && /writer\.status\s*==\s*\.completed/.test(rendererCode) && /replaceItemAt\(finalURL,\s*withItemAt:\s*partialURL\)/.test(rendererCode) && /moveItem\(at:\s*partialURL,\s*to:\s*finalURL\)/.test(rendererCode),
-    "task7-owned-deletion": /resolvedJobDirectory/.test(storeCode) && /resolvedFinalURL/.test(storeCode) && /guard\s+isContained\(resolvedJobDirectory,\s*in:\s*resolvedRoot\)\s+else/.test(storeCode) && /guard\s+isContained\(resolvedFinalURL,\s*in:\s*resolvedRoot\)\s+else/.test(storeCode) && /guard\s+validatedOutput\s*==\s*finalURL\s+else/.test(storeCode) && /withJobIOLock/.test(registry),
-    "task7-export-bridge": /AsyncFunction\("exportVideo"\)[\s\S]*self\.renderer\.export/.test(definitionSource) && /AsyncFunction\("deleteJob"\)[\s\S]*self\.renderer\.deleteJob/.test(definitionSource),
+    "task7-owned-deletion": /resolvedJobDirectory/.test(storeCode) && /resolvedFinalURL/.test(storeCode) && /guard\s+isContained\(resolvedJobDirectory,\s*in:\s*resolvedRoot\)\s+else/.test(storeCode) && /guard\s+isContained\(resolvedFinalURL,\s*in:\s*resolvedRoot\)\s+else/.test(storeCode) && /guard\s+validatedOutput\s*==\s*finalURL\s+else/.test(storeCode) && /withJobIOLock/.test(registryCode),
+    "task7-export-bridge": new RegExp(`AsyncFunction\\s*\\(\\s*${task7SwiftStringPattern("exportVideo")}\\s*\\)[\\s\\S]*self\\.renderer\\.export`).test(definitionSource) && new RegExp(`AsyncFunction\\s*\\(\\s*${task7SwiftStringPattern("deleteJob")}\\s*\\)[\\s\\S]*self\\.renderer\\.deleteJob`).test(definitionSource),
     "task7-output-no-upscale": /let\s+scale\s*=\s*min\(1\.0,\s*Double\(maxLongEdge\)\s*\/\s*Double\(sourceLongEdge\)\)/.test(rendererCode) && /maximumUnit\s*=\s*min\(sourceWidth\s*\/\s*9,\s*sourceHeight\s*\/\s*16/.test(rendererCode),
     "task7-audio-pts-order": /nextVideoSample/.test(rendererCode) && /nextAudioSample/.test(rendererCode) && /CMSampleBufferGetPresentationTimeStamp\(videoSample\)\s*<=\s*CMSampleBufferGetPresentationTimeStamp\(\$0\)/.test(rendererCode) && /audioWriterInput\.append\(audioSampleBuffer\)/.test(rendererCode),
     "task7-media-progress": /let\s+processedMs\s*=\s*min\(timestampMs,\s*durationMs\)/.test(rendererCode) && /processedMs\s*-\s*lastProgressMs\s*>=\s*250/.test(rendererCode),
@@ -1173,7 +1199,7 @@ function evaluateTask7NativeExport(focusRenderer, focusManifestStore, focusJobRe
     "task7-delete-manifest-source": /guard\s+let\s+manifest\s*=\s*try\s+loadCheckpoint\(jobId:\s*jobId\)\s+else/.test(storeCode) && /guard\s+let\s+sourceURL/.test(storeCode) && /!isContained\(sourceURL,\s*in:\s*jobDirectoryURL\),\s*sourceURL\s*!=\s*finalURL/.test(storeCode),
     "task7-final-replace": /if\s+fileManager\.fileExists\(atPath:\s*finalURL\.path\)\s*\{\s*_\s*=\s*try\s+fileManager\.replaceItemAt\(finalURL,\s*withItemAt:\s*partialURL\)/.test(rendererCode),
     "task7-target-face-uniqueness": /let\s+targetCandidateIndexes\s*=/.test(rendererCode) && /let\s+unambiguousTargetFace\s*=\s*!mandatoryReviewOverlaps\s*&&\s*targetCandidateIndexes\.count\s*==\s*1/.test(rendererCode) && /targetCandidateIndexes\.contains\(index\)/.test(rendererCode) && /upperTargetBoundary/.test(rendererCode) && /\*\s*0\.45/.test(rendererCode),
-    "task7-target-mask-provenance": /targetAssociated:\s*sample\.targetAssociation,\s*targetSafe:\s*false/.test(rendererCode) && /matchingTargetAssociatedMask/.test(rendererCode) && /\$0\.targetAssociated\s*&&\s*matchingTargetAssociatedMask/.test(rendererCode) && /return\s+masks\.map/.test(rendererCode),
+    "task7-target-mask-provenance": /targetAssociated:\s*sample\.targetAssociation,\s*targetSafe:\s*false/.test(rendererCode) && /if\s+targetSafe\s*\{\s*masks\.append\(\([^,]+,\s*rect,\s*targetAssociated:\s*false,\s*targetSafe:\s*targetSafe\)\)\s*continue\s*\}/.test(faceSafetyMasksSource) && !/masks\s*\[[^\]]+\]\s*=/.test(faceSafetyMasksSource) && !/masks\.(?:remove|removeAll|replaceSubrange)\s*\(/.test(faceSafetyMasksSource) && !/matchingTargetAssociatedMask/.test(faceSafetyMasksSource) && /return\s+masks\.map/.test(faceSafetyMasksSource),
   };
   return Object.entries(checks).map(([id, ok]) => ({ id, ok }));
 }

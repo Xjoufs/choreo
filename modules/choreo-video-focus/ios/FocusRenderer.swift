@@ -446,13 +446,8 @@ final class FocusRenderer {
         height: visionRect.height
       ))
       let targetSafe = unambiguousTargetFace && targetCandidateIndexes.contains(index)
-      if targetSafe, let existingIndex = masks.firstIndex(where: { $0.targetAssociated && matchingTargetAssociatedMask($0.normalizedRect, face: rect) }) {
-        masks[existingIndex] = (
-          masks[existingIndex].trackId,
-          masks[existingIndex].normalizedRect,
-          masks[existingIndex].targetAssociated,
-          true
-        )
+      if targetSafe {
+        masks.append(("export-face-\(index)", rect, targetAssociated: false, targetSafe: targetSafe))
         continue
       }
       let alreadyCovered = masks.contains { !$0.targetSafe && $0.normalizedRect.contains(CGPoint(x: rect.midX, y: rect.midY)) }
@@ -461,13 +456,6 @@ final class FocusRenderer {
       }
     }
     return masks.map { (trackId: $0.trackId, normalizedRect: $0.normalizedRect, targetSafe: $0.targetSafe) }
-  }
-
-  private func matchingTargetAssociatedMask(_ mask: CGRect, face: CGRect) -> Bool {
-    let intersection = mask.intersection(face)
-    let overlap = intersection.width * intersection.height
-    let faceArea = face.width * face.height
-    return faceArea > 0.0 && overlap / faceArea >= 0.5
   }
 
   private func expandedFaceRect(_ rect: CGRect) -> CGRect {

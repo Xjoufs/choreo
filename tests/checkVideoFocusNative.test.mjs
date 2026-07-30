@@ -80,7 +80,7 @@ for (const id of [
 assert.equal(
   report.checks.find((check) => check.id === "task7-target-mask-provenance")?.ok,
   true,
-  "Only a matching manifest target-associated mask may become clear; existing non-target masks remain fail-closed.",
+  "Historical masks must remain mosaic while only the exact unambiguous Vision target rectangle may be safe.",
 );
 
 assert.equal(
@@ -544,8 +544,24 @@ assertTask7FixtureFails(
 
 for (const [key, needle, replacement, checkId, message] of [
   ["focusRenderer", "targetAssociated: sample.targetAssociation, targetSafe: false", "targetAssociated: true, targetSafe: false", "task7-target-mask-provenance", "Existing masks must preserve manifest targetAssociation provenance."],
-  ["focusRenderer", "$0.targetAssociated && matchingTargetAssociatedMask", "matchingTargetAssociatedMask", "task7-target-mask-provenance", "Clear-face promotion must not select the first geometry-containing mask without target provenance."],
   ["focusRenderer", "targetAssociated: sample.targetAssociation, targetSafe: false", "targetAssociated: sample.targetAssociation, targetSafe: true", "task7-target-mask-provenance", "Existing non-target masks must begin fail-closed."],
+  [
+    "focusRenderer",
+    "      let targetSafe = unambiguousTargetFace && targetCandidateIndexes.contains(index)",
+    `      let targetSafe = unambiguousTargetFace && targetCandidateIndexes.contains(index)
+      if targetSafe, !masks.isEmpty {
+        masks[0] = (masks[0].trackId, masks[0].normalizedRect, masks[0].targetAssociated, true)
+      }`,
+    "task7-target-mask-provenance",
+    "An existing non-target mask must never be promoted to target-safe.",
+  ],
+  [
+    "focusRenderer",
+    'masks.append(("export-face-\\(index)", rect, targetAssociated: false, targetSafe: targetSafe))',
+    'masks.append(("export-face-\\(index)", masks.first?.normalizedRect ?? rect, targetAssociated: false, targetSafe: targetSafe))',
+    "task7-target-mask-provenance",
+    "A safe target candidate must use the exact expanded Vision rectangle.",
+  ],
 ]) {
   assertTask7FixtureFails(
     { [key]: replaceRequired(input[key], needle, replacement) },
@@ -553,6 +569,45 @@ for (const [key, needle, replacement, checkId, message] of [
     message,
   );
 }
+
+assertTask7FixtureFails(
+  {
+    focusRenderer: replaceRequired(
+      input.focusRenderer,
+      "      let targetSafe = unambiguousTargetFace && targetCandidateIndexes.contains(index)",
+      `      let targetSafe = unambiguousTargetFace && targetCandidateIndexes.contains(index)
+      if targetSafe, let overwideIndex = masks.firstIndex(where: {
+        $0.targetAssociated && $0.normalizedRect.contains(CGPoint(x: rect.midX, y: rect.midY))
+      }) {
+        masks[overwideIndex] = (
+          masks[overwideIndex].trackId,
+          masks[overwideIndex].normalizedRect,
+          masks[overwideIndex].targetAssociated,
+          true
+        )
+      }`,
+    ),
+  },
+  "task7-target-mask-provenance",
+  "An overwide historical target-associated rectangle must remain mosaic-masked.",
+);
+
+assertTask7FixtureFails(
+  {
+    focusRenderer: replaceRequired(
+      input.focusRenderer,
+      "      let targetSafe = unambiguousTargetFace && targetCandidateIndexes.contains(index)",
+      `      let targetSafe = unambiguousTargetFace && targetCandidateIndexes.contains(index)
+      if targetSafe, let overlapIndex = masks.firstIndex(where: {
+        $0.targetAssociated && $0.normalizedRect.intersects(rect)
+      }) {
+        masks.remove(at: overlapIndex)
+      }`,
+    ),
+  },
+  "task7-target-mask-provenance",
+  "An overlapping historical target-associated rectangle must not be removed wholesale.",
+);
 
 for (const [key, needle, replacement, checkId, message] of [
   ["focusRenderer", "let scale = min(1.0, Double(maxLongEdge) / Double(sourceLongEdge))", "let scale = 1.0", "task7-output-no-upscale", "No-upscale checks must ignore multiline-string decoys."],
@@ -581,10 +636,59 @@ assertTask7FixtureFails(
 
 assertTask7FixtureFails(
   {
+    focusRenderer: replaceRequired(
+      replaceRequired(
+        input.focusRenderer,
+        'aspectRatio == "source"',
+        'aspectRatio == "wrong-source"',
+      ),
+      "    self.preserveAudio = preserveAudio",
+      `    let requestInitDecoy = """
+    aspectRatio == "source"
+    aspectRatio == "9:16"
+    maxLongEdge == 2560
+    anonymization == "mosaic"
+    preserveAudio == true
+    """
+    _ = requestInitDecoy
+    self.preserveAudio = preserveAudio`,
+    ),
+  },
+  "task7-request-guards",
+  "A multiline string inside FocusExportRequest.init must not replace a broken real request guard.",
+);
+
+assertTask7FixtureFails(
+  {
     swiftModule: `${replaceRequired(input.swiftModule, 'AsyncFunction("exportVideo")', 'AsyncFunction("wrongExport")')}\nlet bridgeDecoy = \"AsyncFunction(\\\"exportVideo\\\") self.renderer.export\"`,
   },
   "task7-export-bridge",
   "Bridge checks must be scoped to ChoreoVideoFocusModule.definition.",
+);
+
+assertTask7FixtureFails(
+  {
+    swiftModule: replaceRequired(
+      replaceRequired(
+        input.swiftModule,
+        'AsyncFunction("exportVideo")',
+        'AsyncFunction("wrongExport")',
+      ),
+      "  public func definition() -> ModuleDefinition {",
+      `  public func definition() -> ModuleDefinition {
+    let definitionDecoy = """
+    AsyncFunction("exportVideo") {
+      self.renderer.export
+    }
+    AsyncFunction("deleteJob") {
+      self.renderer.deleteJob
+    }
+    """
+    _ = definitionDecoy`,
+    ),
+  },
+  "task7-export-bridge",
+  "A multiline string inside ChoreoVideoFocusModule.definition must not replace a broken real Expo API.",
 );
 
 assertTask7FixtureFails(
