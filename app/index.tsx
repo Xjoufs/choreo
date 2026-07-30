@@ -222,6 +222,25 @@ export default function HomeScreen() {
           ))}
         </View>
 
+        <Text style={styles.sectionTitle}>单人跟拍</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="开始单人跟拍视频处理"
+          onPress={() => router.push("/focus-video")}
+          style={styles.focusVideoCard}
+        >
+          <View style={styles.focusVideoCopy}>
+            <Text style={styles.focusVideoTitle}>单人跟拍</Text>
+            <Text style={styles.focusVideoSubtitle}>
+              自动跟随本人，并给其他人的脸打码
+            </Text>
+          </View>
+          <View style={styles.focusVideoAction}>
+            <Text style={styles.focusVideoActionText}>开始处理</Text>
+            <Feather name="chevron-right" size={18} color="#ffffff" />
+          </View>
+        </Pressable>
+
         {/* New choreography buttons */}
         <Text style={styles.sectionTitle}>{t("home", "section_create")}</Text>
 
@@ -343,6 +362,42 @@ const styles = StyleSheet.create({
   cardBeat: {
     fontSize: 12,
     color: "#6b7280",
+  },
+  focusVideoCard: {
+    minHeight: 86,
+    marginBottom: 24,
+    borderRadius: 12,
+    padding: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#1f2937",
+  },
+  focusVideoCopy: {
+    flex: 1,
+    minWidth: 0,
+    marginRight: 12,
+  },
+  focusVideoTitle: {
+    color: "#ffffff",
+    fontSize: 16,
+    fontWeight: "700",
+  },
+  focusVideoSubtitle: {
+    color: "#d1d5db",
+    fontSize: 12,
+    lineHeight: 18,
+    marginTop: 4,
+  },
+  focusVideoAction: {
+    maxWidth: 82,
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  focusVideoActionText: {
+    flexShrink: 1,
+    color: "#ffffff",
+    fontSize: 11,
+    fontWeight: "700",
   },
   newButton: {
     flexDirection: "row",

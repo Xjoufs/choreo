@@ -20,7 +20,8 @@
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
-        "NSPhotoLibraryUsageDescription": "ChoreoStage needs access to your photo library to select dance videos"
+        "NSPhotoLibraryUsageDescription": "ChoreoStage needs access to your photo library to select dance videos",
+        "NSPhotoLibraryAddUsageDescription": "ChoreoStage saves your processed video to the photo library"
       }
     },
     "android": {
@@ -28,7 +29,8 @@
     },
     "plugins": [
       "expo-asset",
-      "expo-image-picker"
+      "expo-image-picker",
+      "expo-media-library"
     ]
   }
 }

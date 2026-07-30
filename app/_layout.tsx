@@ -20,6 +20,10 @@ export default function RootLayout() {
               options={{ title: "Studio Editor", headerBackTitle: "Back" }}
             />
             <Stack.Screen
+              name="focus-video"
+              options={{ title: "单人跟拍", headerBackTitle: "返回" }}
+            />
+            <Stack.Screen
               name="formation-viewer"
               options={{ title: "队形查看", headerBackTitle: "Back" }}
             />
