@@ -29,6 +29,16 @@ const requiredCheckIds = [
   "task6-preview-bridge",
   "task6-preview-wrapper",
   "task7-native-export",
+  "task7-request-guards",
+  "task7-output-sizing",
+  "task7-media-integrity",
+  "task7-video-pipeline",
+  "task7-audio-coordination",
+  "task7-frame-privacy",
+  "task7-cancellation",
+  "task7-finalization",
+  "task7-owned-deletion",
+  "task7-export-bridge",
   "podspec",
   "js-bridge",
   "package-dependency",
@@ -56,6 +66,12 @@ for (const id of [
     `Approved Task 4/6 readiness check ${id} must remain green while adding export readiness.`,
   );
 }
+
+assert.equal(
+  report.checks.find((check) => check.id === "task7-output-sizing")?.ok,
+  true,
+  "Task 7 output sizing must produce exact even 9:16 dimensions and pass the requested aspect directly to frame rendering.",
+);
 
 assert.equal(
   report.checks.find((check) => check.id === "task7-native-export")?.ok,
@@ -420,8 +436,8 @@ for (const [key, needle, replacement, message] of [
   );
 }
 
-function assertTask7FixtureFails(overrides, message) {
-  assertFixtureCheckFails(overrides, "task7-native-export", message);
+function assertTask7FixtureFails(overrides, checkId, message) {
+  assertFixtureCheckFails(overrides, checkId, message);
 }
 
 for (const [key, needle, replacement, message, replaceAll] of [
@@ -438,6 +454,55 @@ for (const [key, needle, replacement, message, replaceAll] of [
 ]) {
   assertTask7FixtureFails(
     { [key]: replaceAll ? replaceAllRequired(input[key], needle, replacement) : replaceRequired(input[key], needle, replacement) },
+    "task7-native-export",
+    message,
+  );
+}
+
+for (const [key, needle, replacement, checkId, message, replaceAll] of [
+  ["focusRenderer", "let portraitUnit = maximumUnit - maximumUnit % 2", "let portraitUnit = maximumUnit", "task7-output-sizing", "9:16 dimensions must be built from an even shared unit."],
+  ["focusRenderer", "aspectRatio: request.aspectRatio)", "aspectRatio: \"source\")", "task7-output-sizing", "The renderer must use the request aspect instead of inferring it from rounded dimensions."],
+  ["focusRenderer", "guard normalizedRequest == normalizedManifest else", "guard true else", "task7-media-integrity", "Export must reject a request source that differs from the manifest source."],
+  ["focusRenderer", "max(actualWidth, actualHeight) <= 4096", "true", "task7-media-integrity", "Export must reject actual sources above the 4096 long-edge limit."],
+  ["focusRenderer", "layerInstruction.setTransform(track.preferredTransform, at: .zero)", "layerInstruction.setTransform(.identity, at: .zero)", "task7-video-pipeline", "The reader composition must apply the preferred track transform."],
+  ["focusRenderer", "withPresentationTime: timestamp", "withPresentationTime: .zero", "task7-video-pipeline", "Video frames must preserve source presentation timestamps."],
+  ["focusRenderer", "let rendered = try renderFrame", "let rendered = try skippedRenderFrame", "task7-frame-privacy", "Each exported video frame must render through the shared compositor."],
+  ["focusRenderer", "let faceMaskRects = try faceSafetyMasks", "let faceMaskRects = existingMasks", "task7-frame-privacy", "Each exported frame must execute the Vision face safety pass."],
+  ["focusRenderer", "jobRegistry.isCancelled(jobId: jobId)", "false", "task7-cancellation", "Backpressure waiting must observe cancellation.", true],
+  ["focusManifestStore", "guard isContained(resolvedJobDirectory, in: resolvedRoot) else", "guard true else", "task7-owned-deletion", "A resolved job-directory symlink must remain contained by the resolved feature root."],
+  ["focusManifestStore", "guard isContained(resolvedFinalURL, in: resolvedRoot) else", "guard true else", "task7-owned-deletion", "A resolved final-output symlink must remain contained by the resolved feature root."],
+  ["swiftModule", 'AsyncFunction("exportVideo")', 'AsyncFunction("wrongExport")', "task7-export-bridge", "The native bridge must expose exportVideo."],
+]) {
+  assertTask7FixtureFails(
+    { [key]: replaceAll ? replaceAllRequired(input[key], needle, replacement) : replaceRequired(input[key], needle, replacement) },
+    checkId,
+    message,
+  );
+}
+
+assertTask7FixtureFails(
+  {
+    focusRenderer: `${replaceRequired(
+      input.focusRenderer,
+      "layerInstruction.setTransform(track.preferredTransform, at: .zero)",
+      "layerInstruction.setTransform(.identity, at: .zero)",
+    )}\n// layerInstruction.setTransform(track.preferredTransform, at: .zero)\nlet task7Decoy = \"withPresentationTime: timestamp\"`,
+  },
+  "task7-video-pipeline",
+  "Task 7 video checks must ignore preferred-transform and PTS decoys in comments or strings.",
+);
+
+for (const [key, needle, replacement, message] of [
+  ["focusRenderer", "maxLongEdge == 2560", "maxLongEdge <= 2560", "Export must require the exact 2560 long-edge contract."],
+  ["focusRenderer", "AVAssetWriterInputPixelBufferAdaptor", "WrongPixelBufferAdaptor", "H.264 export must use the pixel-buffer adaptor."],
+  ["focusRenderer", "AVVideoCodecType.h264", "AVVideoCodecType.hevc", "Export must encode H.264."],
+  ["focusRenderer", "processedMs - lastProgressMs >= 250", "processedMs - lastProgressMs >= 0", "Export progress must advance by at least 250ms."],
+  ["focusRenderer", "writer.status == .completed", "writer.status == .writing", "finishWriting must verify writer completion."],
+  ["focusRenderer", "jobRegistry.withJobIOLock(jobId: request.jobId)", "jobRegistry.withoutJobIOLock(jobId: request.jobId)", "Export must remain single-flight under the job I/O lock."],
+]) {
+  assertTask7FixtureFails(
+    { [key]: replaceRequired(input[key], needle, replacement) },
+    "task7-native-export",
     message,
   );
 }

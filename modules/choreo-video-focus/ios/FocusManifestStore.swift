@@ -48,8 +48,15 @@ final class FocusManifestStore {
 
   func validateOwnedURL(_ url: URL, jobId: String) throws -> URL {
     let resolvedURL = url.resolvingSymlinksInPath().standardizedFileURL
+    let resolvedRoot = try resolvedVideoFocusRoot()
     let resolvedJobDirectory = try jobDirectory(jobId: jobId).resolvingSymlinksInPath().standardizedFileURL
     let resolvedFinalURL = try finalExportURL(jobId: jobId).resolvingSymlinksInPath().standardizedFileURL
+    guard isContained(resolvedJobDirectory, in: resolvedRoot) else {
+      throw FocusAnalyzerError.invalidRequest
+    }
+    guard isContained(resolvedFinalURL, in: resolvedRoot) else {
+      throw FocusAnalyzerError.invalidRequest
+    }
     guard isContained(resolvedURL, in: resolvedJobDirectory) || resolvedURL == resolvedFinalURL else {
       throw FocusAnalyzerError.invalidRequest
     }
@@ -57,23 +64,27 @@ final class FocusManifestStore {
   }
 
   func deleteJobArtifacts(jobId: String, outputURL: URL?) throws {
-    let manifest = try loadCheckpoint(jobId: jobId)
-    let sourceURL: URL?
-    if let manifest {
-      sourceURL = localURL(manifest.sourceUri)?.resolvingSymlinksInPath().standardizedFileURL
-    } else {
-      sourceURL = nil
+    guard let manifest = try loadCheckpoint(jobId: jobId) else {
+      throw FocusAnalyzerError.invalidRequest
     }
+    guard let sourceURL = localURL(manifest.sourceUri)?.resolvingSymlinksInPath().standardizedFileURL else {
+      throw FocusAnalyzerError.invalidRequest
+    }
+    let resolvedRoot = try resolvedVideoFocusRoot()
     let jobDirectoryURL = try jobDirectory(jobId: jobId).resolvingSymlinksInPath().standardizedFileURL
     let finalURL = try finalExportURL(jobId: jobId).resolvingSymlinksInPath().standardizedFileURL
+    guard isContained(jobDirectoryURL, in: resolvedRoot) else {
+      throw FocusAnalyzerError.invalidRequest
+    }
+    guard isContained(finalURL, in: resolvedRoot) else {
+      throw FocusAnalyzerError.invalidRequest
+    }
     if let outputURL {
       let validatedOutput = try validateOwnedURL(outputURL, jobId: jobId)
       guard validatedOutput == finalURL else { throw FocusAnalyzerError.invalidRequest }
     }
-    if let sourceURL {
-      guard !isContained(sourceURL, in: jobDirectoryURL), sourceURL != finalURL else {
-        throw FocusAnalyzerError.invalidRequest
-      }
+    guard !isContained(sourceURL, in: jobDirectoryURL), sourceURL != finalURL else {
+      throw FocusAnalyzerError.invalidRequest
     }
     if fileManager.fileExists(atPath: jobDirectoryURL.path) {
       try fileManager.removeItem(at: jobDirectoryURL)
@@ -123,6 +134,21 @@ final class FocusManifestStore {
       throw FocusAnalyzerError.invalidRequest
     }
     return applicationSupport.appendingPathComponent("video-focus", isDirectory: true)
+  }
+
+  private func resolvedVideoFocusRoot() throws -> URL {
+    guard let applicationSupport = fileManager.urls(
+      for: .applicationSupportDirectory,
+      in: .userDomainMask
+    ).first else {
+      throw FocusAnalyzerError.invalidRequest
+    }
+    let resolvedApplicationSupport = applicationSupport.resolvingSymlinksInPath().standardizedFileURL
+    let resolvedRoot = try videoFocusRoot().resolvingSymlinksInPath().standardizedFileURL
+    guard isContained(resolvedRoot, in: resolvedApplicationSupport) else {
+      throw FocusAnalyzerError.invalidRequest
+    }
+    return resolvedRoot
   }
 
   private func isContained(_ child: URL, in parent: URL) -> Bool {

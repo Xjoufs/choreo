@@ -114,6 +114,8 @@ final class FocusRenderer {
     }
 
     let sourceSize = orientedSize(videoTrack)
+    let actualWidth = Int(sourceSize.width.rounded(.toNearestOrAwayFromZero))
+    let actualHeight = Int(sourceSize.height.rounded(.toNearestOrAwayFromZero))
     let outputSize = try Self.outputSize(
       sourceWidth: Int(sourceSize.width.rounded()),
       sourceHeight: Int(sourceSize.height.rounded()),
@@ -125,6 +127,14 @@ final class FocusRenderer {
       throw FocusRendererError.invalidMedia
     }
     let durationMs = Int((durationSeconds * 1_000.0).rounded(.toNearestOrAwayFromZero))
+    guard
+      durationMs == manifest.durationMs,
+      actualWidth == manifest.sourceWidth,
+      actualHeight == manifest.sourceHeight,
+      max(actualWidth, actualHeight) <= 4096
+    else {
+      throw FocusRendererError.mediaChanged
+    }
 
     let partialURL = try manifestStore.partialExportURL(jobId: request.jobId)
     let finalURL = try manifestStore.finalExportURL(jobId: request.jobId)
@@ -192,61 +202,40 @@ final class FocusRenderer {
     writer.startSession(atSourceTime: .zero)
 
     var lastProgressMs = -250
-    while let sampleBuffer = videoOutput.copyNextSampleBuffer() {
-      guard !jobRegistry.isCancelled(jobId: request.jobId) else {
-        throw FocusRendererError.cancelled
-      }
-      guard let imageBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else {
-        throw FocusRendererError.invalidMedia
-      }
-      let timestamp = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
-      let timestampMs = max(0, Int((CMTimeGetSeconds(timestamp) * 1_000.0).rounded(.toNearestOrAwayFromZero)))
-      let rendered = try renderFrame(
-        imageBuffer: imageBuffer,
-        timestampMs: timestampMs,
-        manifest: manifest,
-        outputSize: outputSize
-      )
-      guard let outputBuffer = pixelBufferAdaptor.pixelBufferPool.flatMap({
-        var buffer: CVPixelBuffer?
-        let status = CVPixelBufferPoolCreatePixelBuffer(nil, $0, &buffer)
-        return status == kCVReturnSuccess ? buffer : nil
-      }) else {
-        throw FocusRendererError.pixelBufferUnavailable
-      }
-      ciContext.render(
-        rendered.image,
-        to: outputBuffer,
-        bounds: CGRect(x: 0, y: 0, width: outputSize.width, height: outputSize.height),
-        colorSpace: CGColorSpaceCreateDeviceRGB()
-      )
-      waitUntilReady(videoWriterInput)
-      guard !jobRegistry.isCancelled(jobId: request.jobId) else {
-        throw FocusRendererError.cancelled
-      }
-      guard pixelBufferAdaptor.append(outputBuffer, withPresentationTime: timestamp) else {
-        throw FocusRendererError.videoAppendFailed
-      }
-      let processedMs = min(timestampMs, durationMs)
-      if processedMs - lastProgressMs >= 250 {
-        progress(FocusExportProgressEvent(jobId: request.jobId, processedMs: processedMs, durationMs: durationMs))
-        lastProgressMs = processedMs
+    var nextVideoSample = videoOutput.copyNextSampleBuffer()
+    var nextAudioSample = audioOutput?.copyNextSampleBuffer()
+    while nextVideoSample != nil || nextAudioSample != nil {
+      let writeVideo = nextVideoSample.map { videoSample in
+        nextAudioSample.map { CMSampleBufferGetPresentationTimeStamp(videoSample) <= CMSampleBufferGetPresentationTimeStamp($0) } ?? true
+      } ?? false
+      if writeVideo, let sampleBuffer = nextVideoSample {
+        guard let imageBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { throw FocusRendererError.invalidMedia }
+        let timestamp = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+        let timestampMs = max(0, Int((CMTimeGetSeconds(timestamp) * 1_000.0).rounded(.toNearestOrAwayFromZero)))
+        let rendered = try renderFrame(imageBuffer: imageBuffer, timestampMs: timestampMs, manifest: manifest, outputSize: outputSize, aspectRatio: request.aspectRatio)
+        guard let outputBuffer = pixelBufferAdaptor.pixelBufferPool.flatMap({
+          var buffer: CVPixelBuffer?
+          return CVPixelBufferPoolCreatePixelBuffer(nil, $0, &buffer) == kCVReturnSuccess ? buffer : nil
+        }) else { throw FocusRendererError.pixelBufferUnavailable }
+        ciContext.render(rendered.image, to: outputBuffer, bounds: CGRect(x: 0, y: 0, width: outputSize.width, height: outputSize.height), colorSpace: CGColorSpaceCreateDeviceRGB())
+        try waitUntilReady(videoWriterInput, reader: reader, writer: writer, jobId: request.jobId)
+        guard !jobRegistry.isCancelled(jobId: request.jobId) else { throw FocusRendererError.cancelled }
+        guard pixelBufferAdaptor.append(outputBuffer, withPresentationTime: timestamp) else { throw FocusRendererError.videoAppendFailed }
+        let processedMs = min(timestampMs, durationMs)
+        if processedMs - lastProgressMs >= 250 {
+          progress(FocusExportProgressEvent(jobId: request.jobId, processedMs: processedMs, durationMs: durationMs))
+          lastProgressMs = processedMs
+        }
+        nextVideoSample = videoOutput.copyNextSampleBuffer()
+      } else if let audioSampleBuffer = nextAudioSample, let audioWriterInput {
+        try waitUntilReady(audioWriterInput, reader: reader, writer: writer, jobId: request.jobId)
+        guard !jobRegistry.isCancelled(jobId: request.jobId) else { throw FocusRendererError.cancelled }
+        guard audioWriterInput.append(audioSampleBuffer) else { throw FocusRendererError.audioAppendFailed }
+        nextAudioSample = audioOutput?.copyNextSampleBuffer()
       }
     }
     videoWriterInput.markAsFinished()
-
-    if let audioOutput, let audioWriterInput {
-      while let audioSampleBuffer = audioOutput.copyNextSampleBuffer() {
-        guard !jobRegistry.isCancelled(jobId: request.jobId) else {
-          throw FocusRendererError.cancelled
-        }
-        waitUntilReady(audioWriterInput)
-        guard audioWriterInput.append(audioSampleBuffer) else {
-          throw FocusRendererError.audioAppendFailed
-        }
-      }
-      audioWriterInput.markAsFinished()
-    }
+    audioWriterInput?.markAsFinished()
     guard reader.status == .completed else { throw FocusRendererError.readFailed }
 
     guard !jobRegistry.isCancelled(jobId: request.jobId) else {
@@ -309,9 +298,15 @@ final class FocusRenderer {
       rawWidth = Double(sourceWidth) * scale
       rawHeight = Double(sourceHeight) * scale
     } else if aspectRatio == "9:16" {
-      let outputHeight = min(Double(maxLongEdge), Double(sourceHeight), Double(sourceWidth) * 16.0 / 9.0)
-      rawWidth = outputHeight * 9.0 / 16.0
-      rawHeight = outputHeight
+      let maximumUnit = min(sourceWidth / 9, sourceHeight / 16, maxLongEdge / 16, 1440 / 9)
+      let portraitUnit = maximumUnit - maximumUnit % 2
+      guard portraitUnit >= 2 else { throw FocusRendererError.invalidOutputSize }
+      let width = portraitUnit * 9
+      let height = portraitUnit * 16
+      guard width > 0, height > 0, width % 2 == 0, height % 2 == 0 else {
+        throw FocusRendererError.invalidOutputSize
+      }
+      return CGSize(width: width, height: height)
     } else {
       throw FocusRendererError.invalidRequest
     }
@@ -375,7 +370,8 @@ final class FocusRenderer {
     imageBuffer: CVPixelBuffer,
     timestampMs: Int,
     manifest: FocusManifest,
-    outputSize: CGSize
+    outputSize: CGSize,
+    aspectRatio: String
   ) throws -> FocusFrameCompositor.Output {
     let orientedImage = CIImage(cvPixelBuffer: imageBuffer)
     guard let targetSample = manifest.targetSamples.filter({ $0.timeMs <= timestampMs }).max(by: { $0.timeMs < $1.timeMs }) else {
@@ -385,7 +381,7 @@ final class FocusRenderer {
       targetSamples: manifest.targetSamples.filter { $0.timeMs <= timestampMs },
       sourceWidth: Double(manifest.sourceWidth),
       sourceHeight: Double(manifest.sourceHeight),
-      aspectRatio: outputSize.width * 16 == outputSize.height * 9 ? "9:16" : "source"
+      aspectRatio: aspectRatio
     )
     guard let crop = crops.last else { throw FocusRendererError.invalidRequest }
     let mandatoryReviewOverlaps = manifest.reviewIntervals.contains {
@@ -458,16 +454,28 @@ final class FocusRenderer {
     return face.midX >= target.x1 && face.midX <= target.x2 && face.midY >= target.y1 && face.midY <= upperTargetBoundary
   }
 
-  private func waitUntilReady(_ input: AVAssetWriterInput) {
+  private func waitUntilReady(
+    _ input: AVAssetWriterInput,
+    reader: AVAssetReader,
+    writer: AVAssetWriter,
+    jobId: String
+  ) throws {
     while !input.isReadyForMoreMediaData {
+      guard !jobRegistry.isCancelled(jobId: jobId) else { throw FocusRendererError.cancelled }
+      guard reader.status != .failed, reader.status != .cancelled else { throw FocusRendererError.readFailed }
+      guard writer.status != .failed, writer.status != .cancelled else { throw FocusRendererError.writeFailed }
       Thread.sleep(forTimeInterval: 0.002)
     }
+    guard !jobRegistry.isCancelled(jobId: jobId) else { throw FocusRendererError.cancelled }
+    guard reader.status != .failed, reader.status != .cancelled else { throw FocusRendererError.readFailed }
+    guard writer.status != .failed, writer.status != .cancelled else { throw FocusRendererError.writeFailed }
   }
 }
 
 enum FocusRendererError: Error, LocalizedError {
   case invalidRequest
   case invalidMedia
+  case mediaChanged
   case invalidOutputSize
   case pipelineStartFailed
   case pixelBufferUnavailable
@@ -483,6 +491,7 @@ enum FocusRendererError: Error, LocalizedError {
     switch self {
     case .invalidRequest: return "invalid_export_request"
     case .invalidMedia: return "invalid_export_media"
+    case .mediaChanged: return "export_media_changed"
     case .invalidOutputSize: return "invalid_export_size"
     case .pipelineStartFailed: return "export_pipeline_start_failed"
     case .pixelBufferUnavailable: return "export_pixel_buffer_unavailable"

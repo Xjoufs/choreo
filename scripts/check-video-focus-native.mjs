@@ -1046,6 +1046,7 @@ function hasWrapperOperation(wrapperSource, operationName) {
 
 function hasTask7NativeExport(focusRenderer, focusManifestStore, focusJobRegistry, swiftModule, focusFrameCompositor) {
   const renderer = stripSwiftComments(focusRenderer);
+  const rendererCode = maskSwiftStringLiterals(renderer);
   const manifestStore = stripSwiftComments(focusManifestStore);
   const registry = stripSwiftComments(focusJobRegistry);
   const module = stripSwiftComments(swiftModule);
@@ -1136,6 +1137,27 @@ function hasTask7NativeExport(focusRenderer, focusManifestStore, focusJobRegistr
     hasAtomicFinalization &&
     hasContainmentSafeDeletion &&
     hasExpoBridge;
+}
+
+function evaluateTask7NativeExport(focusRenderer, focusManifestStore, focusJobRegistry, swiftModule) {
+  const renderer = stripSwiftComments(focusRenderer);
+  const rendererCode = maskSwiftStringLiterals(renderer);
+  const store = stripSwiftComments(focusManifestStore);
+  const registry = stripSwiftComments(focusJobRegistry);
+  const module = stripSwiftComments(swiftModule);
+  const checks = {
+    "task7-request-guards": /FocusExportRequest[\s\S]*isValidJobId[\s\S]*aspectRatio\s*==\s*"source"[\s\S]*aspectRatio\s*==\s*"9:16"[\s\S]*maxLongEdge\s*==\s*2560[\s\S]*anonymization\s*==\s*"mosaic"[\s\S]*preserveAudio\s*==\s*true/.test(renderer),
+    "task7-output-sizing": /let\s+portraitUnit\s*=\s*maximumUnit\s*-\s*maximumUnit\s*%\s*2/.test(renderer) && /width\s*=\s*portraitUnit\s*\*\s*9/.test(renderer) && /height\s*=\s*portraitUnit\s*\*\s*16/.test(renderer) && /let\s+rendered\s*=\s*try\s+renderFrame\([^\n]*aspectRatio:\s*request\.aspectRatio\)/.test(renderer),
+    "task7-media-integrity": /let\s+actualWidth\s*=/.test(renderer) && /let\s+actualHeight\s*=/.test(renderer) && /durationMs\s*==\s*manifest\.durationMs/.test(renderer) && /actualWidth\s*==\s*manifest\.sourceWidth/.test(renderer) && /actualHeight\s*==\s*manifest\.sourceHeight/.test(renderer) && /max\(actualWidth,\s*actualHeight\)\s*<=\s*4096/.test(renderer) && /guard\s+normalizedRequest\s*==\s*normalizedManifest\s+else/.test(renderer),
+    "task7-video-pipeline": /AVAssetReaderVideoCompositionOutput/.test(rendererCode) && /AVAssetWriterInputPixelBufferAdaptor/.test(rendererCode) && /AVVideoCodecType\.h264/.test(rendererCode) && /setTransform\(track\.preferredTransform/.test(rendererCode) && /CMSampleBufferGetPresentationTimeStamp\(sampleBuffer\)/.test(rendererCode) && /withPresentationTime:\s*timestamp/.test(rendererCode),
+    "task7-audio-coordination": /AVAssetReaderTrackOutput/.test(renderer) && /audioWriterInput\.append\(audioSampleBuffer\)/.test(renderer) && /nextVideoSample/.test(renderer) && /nextAudioSample/.test(renderer),
+    "task7-frame-privacy": /let\s+rendered\s*=\s*try\s+renderFrame/.test(renderer) && /return\s+try\s+compositor\.render/.test(renderer) && /let\s+faceMaskRects\s*=\s*try\s+faceSafetyMasks/.test(renderer) && /VNDetectFaceRectanglesRequest/.test(renderer) && /maximumFaceSafetyDimension\s*=\s*720/.test(renderer) && /\*\s*0\.45/.test(renderer),
+    "task7-cancellation": /jobRegistry\.withJobIOLock\(jobId:\s*request\.jobId\)/.test(renderer) && /func\s+waitUntilReady\([\s\S]*jobRegistry\.isCancelled[\s\S]*reader\.status[\s\S]*writer\.status/.test(renderer) && /guard\s+!jobRegistry\.isCancelled\(jobId:\s*request\.jobId\)\s+else[\s\S]*audioWriterInput\.append/.test(renderer) && /removeItem\(at:\s*partialURL\)/.test(renderer),
+    "task7-finalization": /finishWriting/.test(renderer) && /writer\.status\s*==\s*\.completed/.test(renderer) && /replaceItemAt\(finalURL,\s*withItemAt:\s*partialURL\)/.test(renderer) && /moveItem\(at:\s*partialURL,\s*to:\s*finalURL\)/.test(renderer),
+    "task7-owned-deletion": /resolvedJobDirectory/.test(store) && /resolvedFinalURL/.test(store) && /guard\s+isContained\(resolvedJobDirectory,\s*in:\s*resolvedRoot\)\s+else/.test(store) && /guard\s+isContained\(resolvedFinalURL,\s*in:\s*resolvedRoot\)\s+else/.test(store) && /guard\s+validatedOutput\s*==\s*finalURL\s+else/.test(store) && /withJobIOLock/.test(registry),
+    "task7-export-bridge": /AsyncFunction\("exportVideo"\)[\s\S]*self\.renderer\.export/.test(module) && /AsyncFunction\("deleteJob"\)[\s\S]*self\.renderer\.deleteJob/.test(module),
+  };
+  return Object.entries(checks).map(([id, ok]) => ({ id, ok }));
 }
 
 function getMissingWrapperOperations(wrapperSource) {
@@ -1321,8 +1343,17 @@ export function evaluateVideoFocusNativeReadiness({
       : fail("task6-preview-wrapper", "Task 6 preview wrapper", "TypeScript wrapper is missing job ID regex, URI validation, time/aspect guards, response validation, or renderPreviewFrame exposure.", "Add JOB_ID_PATTERN, URI/time/aspect validation, response guards, and renderPreviewFrame in ChoreoVideoFocus.ts."),
   );
 
+  const task7Checks = evaluateTask7NativeExport(focusRenderer, focusManifestStore, focusJobRegistry, swiftModule);
+  for (const check of task7Checks) {
+    checks.push(
+      check.ok
+        ? pass(check.id, check.id.replaceAll("-", " "), "Task 7 semantic export guarantee is present.")
+        : fail(check.id, check.id.replaceAll("-", " "), "A required Task 7 semantic export guarantee is missing.", "Restore the corresponding renderer, containment, or Expo bridge guard."),
+    );
+  }
+
   checks.push(
-    hasTask7NativeExport(focusRenderer, focusManifestStore, focusJobRegistry, swiftModule, focusFrameCompositor)
+    hasTask7NativeExport(focusRenderer, focusManifestStore, focusJobRegistry, swiftModule, focusFrameCompositor) && task7Checks.every((check) => check.ok)
       ? pass("task7-native-export", "Task 7 native export", "The native renderer validates requests, renders every frame through the shared compositor with Vision face safety, preserves audio, reports progress, cancels safely, finalizes atomically, and deletes only owned artifacts.")
       : fail("task7-native-export", "Task 7 native export", "FocusRenderer or its bridge is missing a required export, audio, privacy, cleanup, or containment guarantee.", "Implement FocusRenderer.swift plus the manifest-store, registry, and Expo bridge contracts for Task 7 export."),
   );
