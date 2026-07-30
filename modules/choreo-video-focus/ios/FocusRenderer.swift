@@ -389,9 +389,9 @@ final class FocusRenderer {
     }
     let existingMasks = manifest.faceSamples
       .filter { $0.timeMs == timestampMs }
-      .map { sample -> (trackId: String, normalizedRect: CGRect, targetSafe: Bool) in
+      .map { sample -> (trackId: String, normalizedRect: CGRect, targetAssociated: Bool, targetSafe: Bool) in
         let rect = CGRect(x: sample.bbox.x1, y: sample.bbox.y1, width: sample.bbox.x2 - sample.bbox.x1, height: sample.bbox.y2 - sample.bbox.y1)
-        return (sample.trackId, rect, false)
+        return (sample.trackId, rect, targetAssociated: sample.targetAssociation, targetSafe: false)
       }
     let faceMaskRects = try faceSafetyMasks(
       orientedImage: orientedImage,
@@ -411,7 +411,7 @@ final class FocusRenderer {
 
   private func faceSafetyMasks(
     orientedImage: CIImage,
-    existingMasks: [(trackId: String, normalizedRect: CGRect, targetSafe: Bool)],
+    existingMasks: [(trackId: String, normalizedRect: CGRect, targetAssociated: Bool, targetSafe: Bool)],
     target: FocusBBox,
     mandatoryReviewOverlaps: Bool
   ) throws -> [(trackId: String, normalizedRect: CGRect, targetSafe: Bool)] {
@@ -446,16 +446,28 @@ final class FocusRenderer {
         height: visionRect.height
       ))
       let targetSafe = unambiguousTargetFace && targetCandidateIndexes.contains(index)
-      if targetSafe, let existingIndex = masks.firstIndex(where: { $0.normalizedRect.contains(CGPoint(x: rect.midX, y: rect.midY)) }) {
-        masks[existingIndex] = (masks[existingIndex].trackId, masks[existingIndex].normalizedRect, true)
+      if targetSafe, let existingIndex = masks.firstIndex(where: { $0.targetAssociated && matchingTargetAssociatedMask($0.normalizedRect, face: rect) }) {
+        masks[existingIndex] = (
+          masks[existingIndex].trackId,
+          masks[existingIndex].normalizedRect,
+          masks[existingIndex].targetAssociated,
+          true
+        )
         continue
       }
       let alreadyCovered = masks.contains { !$0.targetSafe && $0.normalizedRect.contains(CGPoint(x: rect.midX, y: rect.midY)) }
       if !alreadyCovered {
-        masks.append(("export-face-\(index)", rect, targetSafe))
+        masks.append(("export-face-\(index)", rect, targetAssociated: false, targetSafe: targetSafe))
       }
     }
-    return masks
+    return masks.map { (trackId: $0.trackId, normalizedRect: $0.normalizedRect, targetSafe: $0.targetSafe) }
+  }
+
+  private func matchingTargetAssociatedMask(_ mask: CGRect, face: CGRect) -> Bool {
+    let intersection = mask.intersection(face)
+    let overlap = intersection.width * intersection.height
+    let faceArea = face.width * face.height
+    return faceArea > 0.0 && overlap / faceArea >= 0.5
   }
 
   private func expandedFaceRect(_ rect: CGRect) -> CGRect {

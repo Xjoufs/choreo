@@ -48,6 +48,7 @@ const requiredCheckIds = [
   "task7-delete-manifest-source",
   "task7-final-replace",
   "task7-target-face-uniqueness",
+  "task7-target-mask-provenance",
   "podspec",
   "js-bridge",
   "package-dependency",
@@ -75,6 +76,12 @@ for (const id of [
     `Approved Task 4/6 readiness check ${id} must remain green while adding export readiness.`,
   );
 }
+
+assert.equal(
+  report.checks.find((check) => check.id === "task7-target-mask-provenance")?.ok,
+  true,
+  "Only a matching manifest target-associated mask may become clear; existing non-target masks remain fail-closed.",
+);
 
 assert.equal(
   report.checks.find((check) => check.id === "task7-target-face-uniqueness")?.ok,
@@ -533,6 +540,51 @@ assertTask7FixtureFails(
   },
   "task7-video-pipeline",
   "Task 7 video checks must ignore preferred-transform and PTS decoys in comments or strings.",
+);
+
+for (const [key, needle, replacement, checkId, message] of [
+  ["focusRenderer", "targetAssociated: sample.targetAssociation, targetSafe: false", "targetAssociated: true, targetSafe: false", "task7-target-mask-provenance", "Existing masks must preserve manifest targetAssociation provenance."],
+  ["focusRenderer", "$0.targetAssociated && matchingTargetAssociatedMask", "matchingTargetAssociatedMask", "task7-target-mask-provenance", "Clear-face promotion must not select the first geometry-containing mask without target provenance."],
+  ["focusRenderer", "targetAssociated: sample.targetAssociation, targetSafe: false", "targetAssociated: sample.targetAssociation, targetSafe: true", "task7-target-mask-provenance", "Existing non-target masks must begin fail-closed."],
+]) {
+  assertTask7FixtureFails(
+    { [key]: replaceRequired(input[key], needle, replacement) },
+    checkId,
+    message,
+  );
+}
+
+for (const [key, needle, replacement, checkId, message] of [
+  ["focusRenderer", "let scale = min(1.0, Double(maxLongEdge) / Double(sourceLongEdge))", "let scale = 1.0", "task7-output-no-upscale", "No-upscale checks must ignore multiline-string decoys."],
+  ["focusRenderer", "nextVideoSample", "wrongVideoSample", "task7-audio-pts-order", "Audio PTS ordering checks must ignore multiline-string decoys."],
+  ["focusRenderer", "processedMs - lastProgressMs >= 250", "processedMs - lastProgressMs >= 1", "task7-media-progress", "Progress checks must ignore multiline-string decoys."],
+  ["focusRenderer", "reader.status != .failed, reader.status != .cancelled", "true", "task7-wait-terminal-states", "Wait-state checks must ignore multiline-string decoys."],
+  ["focusRenderer", "if !completed, fileManager.fileExists(atPath: partialURL.path)", "if completed, fileManager.fileExists(atPath: partialURL.path)", "task7-partial-defer", "Partial cleanup checks must ignore multiline-string decoys."],
+  ["focusRenderer", "durationMs == manifest.durationMs", "true", "task7-manifest-media-match", "Manifest checks must ignore multiline-string decoys."],
+  ["focusRenderer", "replaceItemAt(finalURL, withItemAt: partialURL)", "moveItem(at: partialURL, to: finalURL)", "task7-final-replace", "Finalization checks must ignore multiline-string decoys."],
+  ["focusManifestStore", "guard isContained(resolvedJobDirectory, in: resolvedRoot) else", "guard true else", "task7-owned-deletion", "Containment checks must ignore multiline-string decoys."],
+]) {
+  assertTask7FixtureFails(
+    { [key]: `${replaceAllRequired(input[key], needle, replacement)}\nlet multilineDecoy = \"\"\"${needle}\"\"\"` },
+    checkId,
+    message,
+  );
+}
+
+assertTask7FixtureFails(
+  {
+    focusRenderer: `${replaceRequired(input.focusRenderer, "preserveAudio == true", "preserveAudio == false")}\nlet requestDecoy = \"preserveAudio == true aspectRatio == 9:16\"`,
+  },
+  "task7-request-guards",
+  "Request guard checks must be scoped to FocusExportRequest.init.",
+);
+
+assertTask7FixtureFails(
+  {
+    swiftModule: `${replaceRequired(input.swiftModule, 'AsyncFunction("exportVideo")', 'AsyncFunction("wrongExport")')}\nlet bridgeDecoy = \"AsyncFunction(\\\"exportVideo\\\") self.renderer.export\"`,
+  },
+  "task7-export-bridge",
+  "Bridge checks must be scoped to ChoreoVideoFocusModule.definition.",
 );
 
 assertTask7FixtureFails(
