@@ -49,6 +49,16 @@ const requiredCheckIds = [
   "task7-final-replace",
   "task7-target-face-uniqueness",
   "task7-target-mask-provenance",
+  "task7-result-dimension-types",
+  "task7-export-path-ownership",
+  "task7-source-frame-timing",
+  "task7-historical-mask-timeline",
+  "task7-render-timeline",
+  "task7-unresolved-review-guard",
+  "task7-manifest-job-guard",
+  "task7-analysis-uri-guard",
+  "task7-positive-even-output",
+  "task7-preferred-transform-scope",
   "podspec",
   "js-bridge",
   "package-dependency",
@@ -490,6 +500,221 @@ function assertTask7FixtureFails(overrides, checkId, message) {
   assertFixtureCheckFails(overrides, checkId, message);
 }
 
+assertTask7FixtureFails(
+  {
+    focusRenderer: replaceRequired(
+      input.focusRenderer,
+      "width: Int(outputSize.width),\n      height: Int(outputSize.height)",
+      "width: outputSize.width,\n      height: outputSize.height",
+    ),
+  },
+  "task7-result-dimension-types",
+  "FocusExportResult must receive explicit Int dimensions instead of CGFloat values.",
+);
+
+for (const [needle, replacement, message] of [
+  [
+    "let partialURL = try manifestStore.validateOwnedURL(partialCandidateURL, jobId: request.jobId)",
+    "let partialURL = partialCandidateURL",
+    "Export must validate the actual partial URL before file operations.",
+  ],
+  [
+    "let finalURL = try manifestStore.validateOwnedURL(finalCandidateURL, jobId: request.jobId)",
+    "let finalURL = finalCandidateURL",
+    "Export must validate the actual final URL before file operations.",
+  ],
+  [
+    "partialURL != resolvedSourceURL, finalURL != resolvedSourceURL",
+    "true",
+    "Resolved export outputs must never alias the source URL.",
+  ],
+  [
+    'partialURL.lastPathComponent == "\\(request.jobId).partial.mp4"',
+    "true",
+    "The partial output must retain the exact job-scoped partial filename.",
+  ],
+  [
+    'finalURL.lastPathComponent == "\\(request.jobId).mp4"',
+    "true",
+    "The final output must retain the exact job-scoped filename.",
+  ],
+]) {
+  assertTask7FixtureFails(
+    { focusRenderer: replaceRequired(input.focusRenderer, needle, replacement) },
+    "task7-export-path-ownership",
+    message,
+  );
+}
+
+assertTask7FixtureFails(
+  {
+    focusManifestStore: replaceRequired(
+      input.focusManifestStore,
+      '.appendingPathComponent("\\(jobId).partial.mp4", isDirectory: false)',
+      '.appendingPathComponent("\\(jobId).mp4", isDirectory: false)',
+    ),
+  },
+  "task7-export-path-ownership",
+  "The manifest store must derive the exact partial filename.",
+);
+
+assertTask7FixtureFails(
+  {
+    focusRenderer: `${replaceRequired(
+      input.focusRenderer,
+      "let partialURL = try manifestStore.validateOwnedURL(partialCandidateURL, jobId: request.jobId)",
+      "let partialURL = partialCandidateURL",
+    )}
+private func exportOwnershipDecoy() {
+  _ = try? manifestStore.validateOwnedURL(partialCandidateURL, jobId: request.jobId)
+}`,
+  },
+  "task7-export-path-ownership",
+  "A validateOwnedURL call outside exportOwned must not satisfy export path ownership.",
+);
+
+for (const [needle, replacement, checkId, message] of [
+  [
+    "composition.sourceTrackIDForFrameTiming = track.trackID",
+    "composition.frameDuration = CMTime(value: 1, timescale: 1)",
+    "task7-source-frame-timing",
+    "Video composition timing must derive from the source track, not a fixed 1fps frame duration.",
+  ],
+  [
+    "composition.sourceTrackIDForFrameTiming = track.trackID",
+    `composition.sourceTrackIDForFrameTiming = track.trackID
+    composition.frameDuration = CMTime(value: 1, timescale: max(Int32(track.nominalFrameRate.rounded()), 1))`,
+    "task7-source-frame-timing",
+    "Rounded nominal frame rate must not resample VFR or 29.97fps input.",
+  ],
+  [
+    "layerInstruction.setTransform(track.preferredTransform, at: .zero)",
+    "layerInstruction.setTransform(.identity, at: .zero)",
+    "task7-preferred-transform-scope",
+    "Preferred transform must be applied inside makeVideoComposition.",
+  ],
+]) {
+  const mutation = replaceRequired(input.focusRenderer, needle, replacement);
+  assertTask7FixtureFails(
+    {
+      focusRenderer: checkId === "task7-preferred-transform-scope"
+        ? `${mutation}
+private func preferredTransformDecoy(track: AVAssetTrack, layerInstruction: AVMutableVideoCompositionLayerInstruction) {
+  layerInstruction.setTransform(track.preferredTransform, at: .zero)
+}`
+        : mutation,
+    },
+    checkId,
+    message,
+  );
+}
+
+for (const [needle, replacement, message] of [
+  [
+    "guard let group = nearestFaceGroup(at: timestampMs) else { return [] }",
+    "guard let group = faceGroups.first(where: { $0.timeMs == timestampMs }) else { return [] }",
+    "Historical masks must use a bounded nearest time group instead of exact millisecond equality.",
+  ],
+  [
+    "guard abs(timestampMs - group.timeMs) <= maxFaceSampleDistanceMs else { return [] }",
+    "guard true else { return [] }",
+    "Nearest historical masks must stay within the two-sampling-interval bound.",
+  ],
+  [
+    ".filter { !$0.targetAssociation }",
+    ".filter { _ in true }",
+    "Historical target-associated masks must not be sent to the compositor.",
+  ],
+  [
+    ".filter { !$0.targetAssociation }",
+    ".filter { _ in false }",
+    "Historical non-target and uncertain masks must not be discarded.",
+  ],
+]) {
+  assertTask7FixtureFails(
+    { focusRenderer: replaceRequired(input.focusRenderer, needle, replacement) },
+    "task7-historical-mask-timeline",
+    message,
+  );
+}
+
+for (const [needle, replacement, message] of [
+  [
+    "let plannedCrops = try FocusCropPlanner.plan(",
+    "let plannedCrops = try skippedCropPlanner(",
+    "All target crops must be planned once before export begins.",
+  ],
+  [
+    "let normalizedCrop = timeline.interpolatedCrop(at: timestampMs)",
+    "let normalizedCrop = timeline.crop(at: timestampMs)",
+    "Per-frame crop lookup must interpolate adjacent planned crops.",
+  ],
+  [
+    "if targetSamples[lowerIndex].state == .lost {",
+    "if false {",
+    "Lost target intervals must hold the last safe crop.",
+  ],
+]) {
+  assertTask7FixtureFails(
+    { focusRenderer: replaceRequired(input.focusRenderer, needle, replacement) },
+    "task7-render-timeline",
+    message,
+  );
+}
+
+assertTask7FixtureFails(
+  {
+    focusRenderer: replaceRequired(
+      input.focusRenderer,
+      "    let orientedImage = CIImage(cvPixelBuffer: imageBuffer)",
+      `    let orientedImage = CIImage(cvPixelBuffer: imageBuffer)
+    _ = timeline.targetSamples.filter { $0.timeMs <= timestampMs }.sorted { $0.timeMs < $1.timeMs }
+    _ = try FocusCropPlanner.plan(targetSamples: timeline.targetSamples, sourceWidth: 1, sourceHeight: 1, aspectRatio: "source")`,
+    ),
+  },
+  "task7-render-timeline",
+  "renderFrame must not filter, sort, or re-plan the full manifest timeline per frame.",
+);
+
+for (const [needle, replacement, checkId, message] of [
+  [
+    "guard !manifest.reviewIntervals.contains { !$0.resolved && $0.mandatory } else",
+    "guard true else",
+    "task7-unresolved-review-guard",
+    "Unresolved mandatory review must block export.",
+  ],
+  [
+    "guard manifest.jobId == request.jobId else",
+    "guard true else",
+    "task7-manifest-job-guard",
+    "The loaded manifest must belong to the requested job.",
+  ],
+  [
+    "analysisURL.resolvingSymlinksInPath().standardizedFileURL == expectedURL.resolvingSymlinksInPath().standardizedFileURL",
+    "analysisURL.standardizedFileURL == expectedURL.standardizedFileURL",
+    "task7-analysis-uri-guard",
+    "Analysis URI equality must compare resolved canonical file URLs.",
+  ],
+  [
+    "guard width > 0, height > 0, width % 2 == 0, height % 2 == 0 else",
+    "guard width > 0, height > 0 else",
+    "task7-positive-even-output",
+    "Every returned output branch must require positive even dimensions.",
+  ],
+]) {
+  const mutation = replaceRequired(input.focusRenderer, needle, replacement);
+  assertTask7FixtureFails(
+    {
+      focusRenderer: `${mutation}
+private let task7GuardDecoy = """
+${needle}
+"""`,
+    },
+    checkId,
+    message,
+  );
+}
+
 for (const [key, needle, replacement, message, replaceAll] of [
   ["focusRenderer", "preserveAudio == true", "preserveAudio == false", "Export must require original audio preservation."],
   ["focusRenderer", "rounded(.down)", "rounded()", "Output sizing must round dimensions down before enforcing even values.", true],
@@ -511,10 +736,10 @@ for (const [key, needle, replacement, message, replaceAll] of [
 
 for (const [key, needle, replacement, checkId, message, replaceAll] of [
   ["focusRenderer", "let portraitUnit = maximumUnit - maximumUnit % 2", "let portraitUnit = maximumUnit", "task7-output-sizing", "9:16 dimensions must be built from an even shared unit."],
-  ["focusRenderer", "aspectRatio: request.aspectRatio)", "aspectRatio: \"source\")", "task7-output-sizing", "The renderer must use the request aspect instead of inferring it from rounded dimensions."],
+  ["focusRenderer", "      aspectRatio: request.aspectRatio\n    )", "      aspectRatio: \"source\"\n    )", "task7-output-sizing", "The renderer must use the request aspect instead of inferring it from rounded dimensions."],
   ["focusRenderer", "guard normalizedRequest == normalizedManifest else", "guard true else", "task7-media-integrity", "Export must reject a request source that differs from the manifest source."],
   ["focusRenderer", "max(actualWidth, actualHeight) <= 4096", "true", "task7-media-integrity", "Export must reject actual sources above the 4096 long-edge limit."],
-  ["focusRenderer", "layerInstruction.setTransform(track.preferredTransform, at: .zero)", "layerInstruction.setTransform(.identity, at: .zero)", "task7-video-pipeline", "The reader composition must apply the preferred track transform."],
+  ["focusRenderer", "layerInstruction.setTransform(track.preferredTransform, at: .zero)", "layerInstruction.setTransform(.identity, at: .zero)", "task7-preferred-transform-scope", "The reader composition must apply the preferred track transform."],
   ["focusRenderer", "withPresentationTime: timestamp", "withPresentationTime: .zero", "task7-video-pipeline", "Video frames must preserve source presentation timestamps."],
   ["focusRenderer", "let rendered = try renderFrame", "let rendered = try skippedRenderFrame", "task7-frame-privacy", "Each exported video frame must render through the shared compositor."],
   ["focusRenderer", "let faceMaskRects = try faceSafetyMasks", "let faceMaskRects = existingMasks", "task7-frame-privacy", "Each exported frame must execute the Vision face safety pass."],
@@ -538,27 +763,25 @@ assertTask7FixtureFails(
       "layerInstruction.setTransform(.identity, at: .zero)",
     )}\n// layerInstruction.setTransform(track.preferredTransform, at: .zero)\nlet task7Decoy = \"withPresentationTime: timestamp\"`,
   },
-  "task7-video-pipeline",
+  "task7-preferred-transform-scope",
   "Task 7 video checks must ignore preferred-transform and PTS decoys in comments or strings.",
 );
 
 for (const [key, needle, replacement, checkId, message] of [
-  ["focusRenderer", "targetAssociated: sample.targetAssociation, targetSafe: false", "targetAssociated: true, targetSafe: false", "task7-target-mask-provenance", "Existing masks must preserve manifest targetAssociation provenance."],
-  ["focusRenderer", "targetAssociated: sample.targetAssociation, targetSafe: false", "targetAssociated: sample.targetAssociation, targetSafe: true", "task7-target-mask-provenance", "Existing non-target masks must begin fail-closed."],
   [
     "focusRenderer",
     "      let targetSafe = unambiguousTargetFace && targetCandidateIndexes.contains(index)",
     `      let targetSafe = unambiguousTargetFace && targetCandidateIndexes.contains(index)
       if targetSafe, !masks.isEmpty {
-        masks[0] = (masks[0].trackId, masks[0].normalizedRect, masks[0].targetAssociated, true)
+        masks[0] = (masks[0].trackId, masks[0].normalizedRect, true)
       }`,
     "task7-target-mask-provenance",
     "An existing non-target mask must never be promoted to target-safe.",
   ],
   [
     "focusRenderer",
-    'masks.append(("export-face-\\(index)", rect, targetAssociated: false, targetSafe: targetSafe))',
-    'masks.append(("export-face-\\(index)", masks.first?.normalizedRect ?? rect, targetAssociated: false, targetSafe: targetSafe))',
+    'masks.append(("export-face-\\(index)", rect, targetSafe: targetSafe))',
+    'masks.append(("export-face-\\(index)", masks.first?.normalizedRect ?? rect, targetSafe: targetSafe))',
     "task7-target-mask-provenance",
     "A safe target candidate must use the exact expanded Vision rectangle.",
   ],
@@ -577,12 +800,11 @@ assertTask7FixtureFails(
       "      let targetSafe = unambiguousTargetFace && targetCandidateIndexes.contains(index)",
       `      let targetSafe = unambiguousTargetFace && targetCandidateIndexes.contains(index)
       if targetSafe, let overwideIndex = masks.firstIndex(where: {
-        $0.targetAssociated && $0.normalizedRect.contains(CGPoint(x: rect.midX, y: rect.midY))
+        $0.normalizedRect.contains(CGPoint(x: rect.midX, y: rect.midY))
       }) {
         masks[overwideIndex] = (
           masks[overwideIndex].trackId,
           masks[overwideIndex].normalizedRect,
-          masks[overwideIndex].targetAssociated,
           true
         )
       }`,
@@ -599,7 +821,7 @@ assertTask7FixtureFails(
       "      let targetSafe = unambiguousTargetFace && targetCandidateIndexes.contains(index)",
       `      let targetSafe = unambiguousTargetFace && targetCandidateIndexes.contains(index)
       if targetSafe, let overlapIndex = masks.firstIndex(where: {
-        $0.targetAssociated && $0.normalizedRect.intersects(rect)
+        $0.normalizedRect.intersects(rect)
       }) {
         masks.remove(at: overlapIndex)
       }`,

@@ -71,6 +71,167 @@ struct FocusExportProgressEvent {
   }
 }
 
+private struct FocusFaceSampleGroup {
+  let timeMs: Int
+  let samples: [FocusFaceMaskSample]
+}
+
+private struct FocusTimeRange {
+  let startMs: Int
+  let endMs: Int
+}
+
+private struct FocusRenderTimeline {
+  let targetSamples: [FocusTargetSample]
+  let crops: [FocusCropPlanner.Crop]
+  let faceGroups: [FocusFaceSampleGroup]
+  let mandatoryReviewRanges: [FocusTimeRange]
+  let maxFaceSampleDistanceMs: Int
+
+  init(manifest: FocusManifest, crops: [FocusCropPlanner.Crop]) throws {
+    targetSamples = manifest.targetSamples.sorted { $0.timeMs < $1.timeMs }
+    guard
+      !targetSamples.isEmpty,
+      targetSamples.count == crops.count,
+      zip(targetSamples, crops).allSatisfy({ pair in pair.0.timeMs == pair.1.timeMs })
+    else {
+      throw FocusRendererError.invalidRequest
+    }
+    self.crops = crops
+
+    faceGroups = Dictionary(grouping: manifest.faceSamples, by: \.timeMs)
+      .map { FocusFaceSampleGroup(timeMs: $0.key, samples: $0.value) }
+      .sorted { $0.timeMs < $1.timeMs }
+
+    let unresolvedMandatory = manifest.reviewIntervals
+      .filter { $0.mandatory && !$0.resolved }
+      .sorted { $0.startMs < $1.startMs }
+    var mergedRanges: [FocusTimeRange] = []
+    for interval in unresolvedMandatory {
+      if let previous = mergedRanges.last, interval.startMs <= previous.endMs + 1 {
+        mergedRanges[mergedRanges.count - 1] = FocusTimeRange(
+          startMs: previous.startMs,
+          endMs: max(previous.endMs, interval.endMs)
+        )
+      } else {
+        mergedRanges.append(FocusTimeRange(startMs: interval.startMs, endMs: interval.endMs))
+      }
+    }
+    mandatoryReviewRanges = mergedRanges
+
+    if manifest.sampleFps.isFinite, manifest.sampleFps > 0 {
+      maxFaceSampleDistanceMs = max(1, Int(((1.0 / manifest.sampleFps) * 2_000.0).rounded(.up)))
+    } else if !manifest.processedTimesMs.isEmpty {
+      let sortedTimes = manifest.processedTimesMs.sorted()
+      let gaps = zip(sortedTimes, sortedTimes.dropFirst()).map { pair in pair.1 - pair.0 }
+      maxFaceSampleDistanceMs = gaps.isEmpty ? 200 : max(gaps.max() ?? 200, 200)
+    } else {
+      maxFaceSampleDistanceMs = 200
+    }
+  }
+
+  func targetSample(at timestampMs: Int) -> FocusTargetSample? {
+    guard let index = targetIndex(atOrBefore: timestampMs) else { return nil }
+    return targetSamples[index]
+  }
+
+  func interpolatedCrop(at timestampMs: Int) -> CGRect? {
+    guard let lowerIndex = targetIndex(atOrBefore: timestampMs) else { return nil }
+    let lowerCrop = crops[lowerIndex]
+    guard lowerIndex + 1 < crops.count, timestampMs > lowerCrop.timeMs else {
+      return lowerCrop.normalizedCrop
+    }
+    if targetSamples[lowerIndex].state == .lost {
+      return lowerCrop.normalizedCrop
+    }
+
+    let upperCrop = crops[lowerIndex + 1]
+    let intervalMs = upperCrop.timeMs - lowerCrop.timeMs
+    guard intervalMs > 0 else { return lowerCrop.normalizedCrop }
+    let interpolationRatio = min(
+      1.0,
+      max(0.0, CGFloat(timestampMs - lowerCrop.timeMs) / CGFloat(intervalMs))
+    )
+    let lowerRect = lowerCrop.normalizedCrop
+    let upperRect = upperCrop.normalizedCrop
+    return CGRect(
+      x: lowerRect.origin.x + (upperRect.origin.x - lowerRect.origin.x) * interpolationRatio,
+      y: lowerRect.origin.y + (upperRect.origin.y - lowerRect.origin.y) * interpolationRatio,
+      width: lowerRect.width + (upperRect.width - lowerRect.width) * interpolationRatio,
+      height: lowerRect.height + (upperRect.height - lowerRect.height) * interpolationRatio
+    )
+  }
+
+  func nonTargetFaceMasks(
+    at timestampMs: Int
+  ) -> [(trackId: String, normalizedRect: CGRect, targetSafe: Bool)] {
+    guard let group = nearestFaceGroup(at: timestampMs) else { return [] }
+    guard abs(timestampMs - group.timeMs) <= maxFaceSampleDistanceMs else { return [] }
+    return group.samples
+      .filter { !$0.targetAssociation }
+      .map { sample in
+        (
+          trackId: sample.trackId,
+          normalizedRect: CGRect(
+            x: sample.bbox.x1,
+            y: sample.bbox.y1,
+            width: sample.bbox.x2 - sample.bbox.x1,
+            height: sample.bbox.y2 - sample.bbox.y1
+          ),
+          targetSafe: false
+        )
+      }
+  }
+
+  func mandatoryReviewOverlaps(at timestampMs: Int) -> Bool {
+    var lowerBound = 0
+    var upperBound = mandatoryReviewRanges.count
+    while lowerBound < upperBound {
+      let middle = lowerBound + (upperBound - lowerBound) / 2
+      if mandatoryReviewRanges[middle].startMs <= timestampMs {
+        lowerBound = middle + 1
+      } else {
+        upperBound = middle
+      }
+    }
+    guard lowerBound > 0 else { return false }
+    return timestampMs <= mandatoryReviewRanges[lowerBound - 1].endMs
+  }
+
+  private func targetIndex(atOrBefore timestampMs: Int) -> Int? {
+    var lowerBound = 0
+    var upperBound = targetSamples.count
+    while lowerBound < upperBound {
+      let middle = lowerBound + (upperBound - lowerBound) / 2
+      if targetSamples[middle].timeMs <= timestampMs {
+        lowerBound = middle + 1
+      } else {
+        upperBound = middle
+      }
+    }
+    return lowerBound > 0 ? lowerBound - 1 : nil
+  }
+
+  private func nearestFaceGroup(at timestampMs: Int) -> FocusFaceSampleGroup? {
+    guard !faceGroups.isEmpty else { return nil }
+    var lowerBound = 0
+    var upperBound = faceGroups.count
+    while lowerBound < upperBound {
+      let middle = lowerBound + (upperBound - lowerBound) / 2
+      if faceGroups[middle].timeMs < timestampMs {
+        lowerBound = middle + 1
+      } else {
+        upperBound = middle
+      }
+    }
+    if lowerBound == 0 { return faceGroups[0] }
+    if lowerBound == faceGroups.count { return faceGroups[faceGroups.count - 1] }
+    let before = faceGroups[lowerBound - 1]
+    let after = faceGroups[lowerBound]
+    return timestampMs - before.timeMs <= after.timeMs - timestampMs ? before : after
+  }
+}
+
 final class FocusRenderer {
   private let manifestStore: FocusManifestStore
   private let jobRegistry: FocusJobRegistry
@@ -136,8 +297,26 @@ final class FocusRenderer {
       throw FocusRendererError.mediaChanged
     }
 
-    let partialURL = try manifestStore.partialExportURL(jobId: request.jobId)
-    let finalURL = try manifestStore.finalExportURL(jobId: request.jobId)
+    let plannedCrops = try FocusCropPlanner.plan(
+      targetSamples: manifest.targetSamples,
+      sourceWidth: Double(manifest.sourceWidth),
+      sourceHeight: Double(manifest.sourceHeight),
+      aspectRatio: request.aspectRatio
+    )
+    let timeline = try FocusRenderTimeline(manifest: manifest, crops: plannedCrops)
+
+    let partialCandidateURL = try manifestStore.partialExportURL(jobId: request.jobId)
+    let finalCandidateURL = try manifestStore.finalExportURL(jobId: request.jobId)
+    let partialURL = try manifestStore.validateOwnedURL(partialCandidateURL, jobId: request.jobId)
+    let finalURL = try manifestStore.validateOwnedURL(finalCandidateURL, jobId: request.jobId)
+    let resolvedSourceURL = sourceURL.resolvingSymlinksInPath().standardizedFileURL
+    guard
+      partialURL.lastPathComponent == "\(request.jobId).partial.mp4",
+      finalURL.lastPathComponent == "\(request.jobId).mp4",
+      partialURL != resolvedSourceURL, finalURL != resolvedSourceURL
+    else {
+      throw FocusRendererError.invalidRequest
+    }
     try fileManager.createDirectory(at: partialURL.deletingLastPathComponent(), withIntermediateDirectories: true)
     try fileManager.createDirectory(at: finalURL.deletingLastPathComponent(), withIntermediateDirectories: true)
     if fileManager.fileExists(atPath: partialURL.path) {
@@ -212,7 +391,12 @@ final class FocusRenderer {
         guard let imageBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { throw FocusRendererError.invalidMedia }
         let timestamp = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
         let timestampMs = max(0, Int((CMTimeGetSeconds(timestamp) * 1_000.0).rounded(.toNearestOrAwayFromZero)))
-        let rendered = try renderFrame(imageBuffer: imageBuffer, timestampMs: timestampMs, manifest: manifest, outputSize: outputSize, aspectRatio: request.aspectRatio)
+        let rendered = try renderFrame(
+          imageBuffer: imageBuffer,
+          timestampMs: timestampMs,
+          timeline: timeline,
+          outputSize: outputSize
+        )
         guard let outputBuffer = pixelBufferAdaptor.pixelBufferPool.flatMap({
           var buffer: CVPixelBuffer?
           return CVPixelBufferPoolCreatePixelBuffer(nil, $0, &buffer) == kCVReturnSuccess ? buffer : nil
@@ -255,7 +439,12 @@ final class FocusRenderer {
     }
     completed = true
     progress(FocusExportProgressEvent(jobId: request.jobId, processedMs: durationMs, durationMs: durationMs))
-    return FocusExportResult(uri: finalURL.absoluteString, width: outputSize.width, height: outputSize.height, durationMs: durationMs)
+    return FocusExportResult(
+      uri: finalURL.absoluteString,
+      width: Int(outputSize.width),
+      height: Int(outputSize.height),
+      durationMs: durationMs
+    )
   }
 
   func deleteJob(dictionary: [String: Any]) throws {
@@ -357,7 +546,13 @@ final class FocusRenderer {
     let composition = AVMutableVideoComposition()
     composition.instructions = [instruction]
     composition.renderSize = renderSize
-    composition.frameDuration = CMTime(value: 1, timescale: max(track.nominalFrameRate > 0 ? Int32(track.nominalFrameRate.rounded()) : 30, 1))
+    composition.sourceTrackIDForFrameTiming = track.trackID
+    let minimumFrameDuration = track.minFrameDuration
+    if minimumFrameDuration.isValid, minimumFrameDuration.value > 0, minimumFrameDuration.timescale > 0 {
+      composition.frameDuration = minimumFrameDuration
+    } else {
+      composition.frameDuration = CMTime(value: 1, timescale: 30)
+    }
     return composition
   }
 
@@ -369,30 +564,18 @@ final class FocusRenderer {
   private func renderFrame(
     imageBuffer: CVPixelBuffer,
     timestampMs: Int,
-    manifest: FocusManifest,
-    outputSize: CGSize,
-    aspectRatio: String
+    timeline: FocusRenderTimeline,
+    outputSize: CGSize
   ) throws -> FocusFrameCompositor.Output {
     let orientedImage = CIImage(cvPixelBuffer: imageBuffer)
-    guard let targetSample = manifest.targetSamples.filter({ $0.timeMs <= timestampMs }).max(by: { $0.timeMs < $1.timeMs }) else {
+    guard
+      let targetSample = timeline.targetSample(at: timestampMs),
+      let normalizedCrop = timeline.interpolatedCrop(at: timestampMs)
+    else {
       throw FocusRendererError.invalidRequest
     }
-    let crops = try FocusCropPlanner.plan(
-      targetSamples: manifest.targetSamples.filter { $0.timeMs <= timestampMs },
-      sourceWidth: Double(manifest.sourceWidth),
-      sourceHeight: Double(manifest.sourceHeight),
-      aspectRatio: aspectRatio
-    )
-    guard let crop = crops.last else { throw FocusRendererError.invalidRequest }
-    let mandatoryReviewOverlaps = manifest.reviewIntervals.contains {
-      $0.mandatory && !$0.resolved && timestampMs >= $0.startMs && timestampMs <= $0.endMs
-    }
-    let existingMasks = manifest.faceSamples
-      .filter { $0.timeMs == timestampMs }
-      .map { sample -> (trackId: String, normalizedRect: CGRect, targetAssociated: Bool, targetSafe: Bool) in
-        let rect = CGRect(x: sample.bbox.x1, y: sample.bbox.y1, width: sample.bbox.x2 - sample.bbox.x1, height: sample.bbox.y2 - sample.bbox.y1)
-        return (sample.trackId, rect, targetAssociated: sample.targetAssociation, targetSafe: false)
-      }
+    let mandatoryReviewOverlaps = timeline.mandatoryReviewOverlaps(at: timestampMs)
+    let existingMasks = timeline.nonTargetFaceMasks(at: timestampMs)
     let faceMaskRects = try faceSafetyMasks(
       orientedImage: orientedImage,
       existingMasks: existingMasks,
@@ -402,7 +585,7 @@ final class FocusRenderer {
     return try compositor.render(FocusFrameCompositor.Input(
       orientedImage: orientedImage,
       sourceExtent: orientedImage.extent,
-      normalizedCropRect: crop.normalizedCrop,
+      normalizedCropRect: normalizedCrop,
       faceMaskRects: faceMaskRects,
       outputWidth: Int(outputSize.width),
       outputHeight: Int(outputSize.height)
@@ -411,7 +594,7 @@ final class FocusRenderer {
 
   private func faceSafetyMasks(
     orientedImage: CIImage,
-    existingMasks: [(trackId: String, normalizedRect: CGRect, targetAssociated: Bool, targetSafe: Bool)],
+    existingMasks: [(trackId: String, normalizedRect: CGRect, targetSafe: Bool)],
     target: FocusBBox,
     mandatoryReviewOverlaps: Bool
   ) throws -> [(trackId: String, normalizedRect: CGRect, targetSafe: Bool)] {
@@ -447,15 +630,15 @@ final class FocusRenderer {
       ))
       let targetSafe = unambiguousTargetFace && targetCandidateIndexes.contains(index)
       if targetSafe {
-        masks.append(("export-face-\(index)", rect, targetAssociated: false, targetSafe: targetSafe))
+        masks.append(("export-face-\(index)", rect, targetSafe: targetSafe))
         continue
       }
       let alreadyCovered = masks.contains { !$0.targetSafe && $0.normalizedRect.contains(CGPoint(x: rect.midX, y: rect.midY)) }
       if !alreadyCovered {
-        masks.append(("export-face-\(index)", rect, targetAssociated: false, targetSafe: targetSafe))
+        masks.append(("export-face-\(index)", rect, targetSafe: targetSafe))
       }
     }
-    return masks.map { (trackId: $0.trackId, normalizedRect: $0.normalizedRect, targetSafe: $0.targetSafe) }
+    return masks
   }
 
   private func expandedFaceRect(_ rect: CGRect) -> CGRect {

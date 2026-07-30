@@ -129,6 +129,9 @@ const TASK7_SWIFT_STRING_TOKENS = new Map(
     "CIPixellate",
     ".partial.mp4",
     "\\(jobId).partial.mp4",
+    "\\(jobId).mp4",
+    "\\(request.jobId).partial.mp4",
+    "\\(request.jobId).mp4",
   ].map((value) => [value, `\u0000TASK7_SWIFT_STRING_${value}\u0000`]),
 );
 const TASK7_GENERIC_SWIFT_STRING_TOKEN = "\u0000TASK7_SWIFT_STRING_OTHER\u0000";
@@ -1168,11 +1171,42 @@ function evaluateTask7NativeExport(focusRenderer, focusManifestStore, focusJobRe
   const requestInitializer = extractSwiftInitializer(requestType);
   const requestInitSource = requestInitializer?.source ?? "";
   const rendererType = extractSwiftType(rendererCode, "FocusRenderer", "class");
+  const exportOwned = extractSwiftFunction(rendererType, "exportOwned");
+  const exportOwnedSource = exportOwned?.source ?? "";
+  const makeVideoComposition = extractSwiftFunction(rendererType, "makeVideoComposition");
+  const makeVideoCompositionSource = makeVideoComposition?.source ?? "";
+  const renderFrame = extractSwiftFunction(rendererType, "renderFrame");
+  const renderFrameSource = renderFrame?.source ?? "";
   const faceSafetyMasks = extractSwiftFunction(rendererType, "faceSafetyMasks");
   const faceSafetyMasksSource = faceSafetyMasks?.source ?? "";
+  const isInsideTargetUpperRegion = extractSwiftFunction(rendererType, "isInsideTargetUpperRegion");
+  const isInsideTargetUpperRegionSource = isInsideTargetUpperRegion?.source ?? "";
+  const validatedManifest = extractSwiftFunction(rendererType, "validatedManifest");
+  const validatedManifestSource = validatedManifest?.source ?? "";
+  const outputSize = extractSwiftFunction(rendererType, "outputSize");
+  const outputSizeSource = outputSize?.source ?? "";
+  const timelineType = extractSwiftType(rendererCode, "FocusRenderTimeline", "struct");
+  const nonTargetFaceMasks = extractSwiftFunction(timelineType, "nonTargetFaceMasks");
+  const nonTargetFaceMasksSource = nonTargetFaceMasks?.source ?? "";
+  const interpolatedCrop = extractSwiftFunction(timelineType, "interpolatedCrop");
+  const interpolatedCropSource = interpolatedCrop?.source ?? "";
+  const storeType = extractSwiftType(storeCode, "FocusManifestStore", "class");
+  const partialExportURL = extractSwiftFunction(storeType, "partialExportURL");
+  const partialExportURLSource = partialExportURL?.source ?? "";
+  const validateOwnedURL = extractSwiftFunction(storeType, "validateOwnedURL");
+  const validateOwnedURLSource = validateOwnedURL?.source ?? "";
   const moduleType = extractSwiftType(moduleCode, "ChoreoVideoFocusModule", "class");
   const definition = extractSwiftFunction(moduleType, "definition");
   const definitionSource = definition?.source ?? "";
+  const partialValidation = exportOwnedSource.indexOf("let partialURL = try manifestStore.validateOwnedURL");
+  const finalValidation = exportOwnedSource.indexOf("let finalURL = try manifestStore.validateOwnedURL");
+  const firstExportFileOperation = exportOwnedSource.search(/fileManager\.(?:createDirectory|removeItem|replaceItemAt|moveItem)/);
+  const cropPlannerCalls = rendererCode.match(/FocusCropPlanner\.plan\s*\(/g) ?? [];
+  const plannedCrops = exportOwnedSource.indexOf("let plannedCrops = try FocusCropPlanner.plan");
+  const videoLoop = exportOwnedSource.indexOf("while nextVideoSample");
+  const positiveEvenGuards = outputSizeSource.match(
+    /guard\s+width\s*>\s*0,\s*height\s*>\s*0,\s*width\s*%\s*2\s*==\s*0,\s*height\s*%\s*2\s*==\s*0\s+else/g,
+  ) ?? [];
   const checks = {
     "task7-request-guards": new RegExp(
       `isValidJobId[\\s\\S]*aspectRatio\\s*==\\s*${task7SwiftStringPattern("source")}` +
@@ -1181,11 +1215,11 @@ function evaluateTask7NativeExport(focusRenderer, focusManifestStore, focusJobRe
       `[\\s\\S]*anonymization\\s*==\\s*${task7SwiftStringPattern("mosaic")}` +
       `[\\s\\S]*preserveAudio\\s*==\\s*true`,
     ).test(requestInitSource),
-    "task7-output-sizing": /let\s+portraitUnit\s*=\s*maximumUnit\s*-\s*maximumUnit\s*%\s*2/.test(rendererCode) && /width\s*=\s*portraitUnit\s*\*\s*9/.test(rendererCode) && /height\s*=\s*portraitUnit\s*\*\s*16/.test(rendererCode) && /let\s+rendered\s*=\s*try\s+renderFrame\([^\n]*aspectRatio:\s*request\.aspectRatio\)/.test(rendererCode),
+    "task7-output-sizing": /let\s+portraitUnit\s*=\s*maximumUnit\s*-\s*maximumUnit\s*%\s*2/.test(outputSizeSource) && /width\s*=\s*portraitUnit\s*\*\s*9/.test(outputSizeSource) && /height\s*=\s*portraitUnit\s*\*\s*16/.test(outputSizeSource) && /FocusCropPlanner\.plan\([\s\S]*aspectRatio:\s*request\.aspectRatio/.test(exportOwnedSource),
     "task7-media-integrity": /let\s+actualWidth\s*=/.test(rendererCode) && /let\s+actualHeight\s*=/.test(rendererCode) && /durationMs\s*==\s*manifest\.durationMs/.test(rendererCode) && /actualWidth\s*==\s*manifest\.sourceWidth/.test(rendererCode) && /actualHeight\s*==\s*manifest\.sourceHeight/.test(rendererCode) && /max\(actualWidth,\s*actualHeight\)\s*<=\s*4096/.test(rendererCode) && /guard\s+normalizedRequest\s*==\s*normalizedManifest\s+else/.test(rendererCode),
-    "task7-video-pipeline": /AVAssetReaderVideoCompositionOutput/.test(rendererCode) && /AVAssetWriterInputPixelBufferAdaptor/.test(rendererCode) && /AVVideoCodecType\.h264/.test(rendererCode) && /setTransform\(track\.preferredTransform/.test(rendererCode) && /CMSampleBufferGetPresentationTimeStamp\(sampleBuffer\)/.test(rendererCode) && /withPresentationTime:\s*timestamp/.test(rendererCode),
+    "task7-video-pipeline": /AVAssetReaderVideoCompositionOutput/.test(exportOwnedSource) && /AVAssetWriterInputPixelBufferAdaptor/.test(exportOwnedSource) && /AVVideoCodecType\.h264/.test(exportOwnedSource) && /CMSampleBufferGetPresentationTimeStamp\(sampleBuffer\)/.test(exportOwnedSource) && /withPresentationTime:\s*timestamp/.test(exportOwnedSource),
     "task7-audio-coordination": /AVAssetReaderTrackOutput/.test(rendererCode) && /audioWriterInput\.append\(audioSampleBuffer\)/.test(rendererCode) && /nextVideoSample/.test(rendererCode) && /nextAudioSample/.test(rendererCode),
-    "task7-frame-privacy": /let\s+rendered\s*=\s*try\s+renderFrame/.test(rendererCode) && /return\s+try\s+compositor\.render/.test(rendererCode) && /let\s+faceMaskRects\s*=\s*try\s+faceSafetyMasks/.test(rendererCode) && /VNDetectFaceRectanglesRequest/.test(rendererCode) && /maximumFaceSafetyDimension\s*=\s*720/.test(rendererCode) && /\*\s*0\.45/.test(rendererCode),
+    "task7-frame-privacy": /let\s+rendered\s*=\s*try\s+renderFrame/.test(exportOwnedSource) && /return\s+try\s+compositor\.render/.test(renderFrameSource) && /let\s+faceMaskRects\s*=\s*try\s+faceSafetyMasks/.test(renderFrameSource) && /VNDetectFaceRectanglesRequest/.test(faceSafetyMasksSource) && /isInsideTargetUpperRegion\(rect,\s*target:\s*target\)/.test(faceSafetyMasksSource) && /maximumFaceSafetyDimension\s*=\s*720/.test(rendererCode) && /\*\s*0\.45/.test(isInsideTargetUpperRegionSource),
     "task7-cancellation": /jobRegistry\.withJobIOLock\(jobId:\s*request\.jobId\)/.test(rendererCode) && /func\s+waitUntilReady\([\s\S]*jobRegistry\.isCancelled[\s\S]*reader\.status[\s\S]*writer\.status/.test(rendererCode) && /guard\s+!jobRegistry\.isCancelled\(jobId:\s*request\.jobId\)\s+else[\s\S]*audioWriterInput\.append/.test(rendererCode) && /removeItem\(at:\s*partialURL\)/.test(rendererCode),
     "task7-finalization": /finishWriting/.test(rendererCode) && /writer\.status\s*==\s*\.completed/.test(rendererCode) && /replaceItemAt\(finalURL,\s*withItemAt:\s*partialURL\)/.test(rendererCode) && /moveItem\(at:\s*partialURL,\s*to:\s*finalURL\)/.test(rendererCode),
     "task7-owned-deletion": /resolvedJobDirectory/.test(storeCode) && /resolvedFinalURL/.test(storeCode) && /guard\s+isContained\(resolvedJobDirectory,\s*in:\s*resolvedRoot\)\s+else/.test(storeCode) && /guard\s+isContained\(resolvedFinalURL,\s*in:\s*resolvedRoot\)\s+else/.test(storeCode) && /guard\s+validatedOutput\s*==\s*finalURL\s+else/.test(storeCode) && /withJobIOLock/.test(registryCode),
@@ -1199,7 +1233,17 @@ function evaluateTask7NativeExport(focusRenderer, focusManifestStore, focusJobRe
     "task7-delete-manifest-source": /guard\s+let\s+manifest\s*=\s*try\s+loadCheckpoint\(jobId:\s*jobId\)\s+else/.test(storeCode) && /guard\s+let\s+sourceURL/.test(storeCode) && /!isContained\(sourceURL,\s*in:\s*jobDirectoryURL\),\s*sourceURL\s*!=\s*finalURL/.test(storeCode),
     "task7-final-replace": /if\s+fileManager\.fileExists\(atPath:\s*finalURL\.path\)\s*\{\s*_\s*=\s*try\s+fileManager\.replaceItemAt\(finalURL,\s*withItemAt:\s*partialURL\)/.test(rendererCode),
     "task7-target-face-uniqueness": /let\s+targetCandidateIndexes\s*=/.test(rendererCode) && /let\s+unambiguousTargetFace\s*=\s*!mandatoryReviewOverlaps\s*&&\s*targetCandidateIndexes\.count\s*==\s*1/.test(rendererCode) && /targetCandidateIndexes\.contains\(index\)/.test(rendererCode) && /upperTargetBoundary/.test(rendererCode) && /\*\s*0\.45/.test(rendererCode),
-    "task7-target-mask-provenance": /targetAssociated:\s*sample\.targetAssociation,\s*targetSafe:\s*false/.test(rendererCode) && /if\s+targetSafe\s*\{\s*masks\.append\(\([^,]+,\s*rect,\s*targetAssociated:\s*false,\s*targetSafe:\s*targetSafe\)\)\s*continue\s*\}/.test(faceSafetyMasksSource) && !/masks\s*\[[^\]]+\]\s*=/.test(faceSafetyMasksSource) && !/masks\.(?:remove|removeAll|replaceSubrange)\s*\(/.test(faceSafetyMasksSource) && !/matchingTargetAssociatedMask/.test(faceSafetyMasksSource) && /return\s+masks\.map/.test(faceSafetyMasksSource),
+    "task7-target-mask-provenance": /if\s+targetSafe\s*\{\s*masks\.append\(\([^,]+,\s*rect,\s*targetSafe:\s*targetSafe\)\)\s*continue\s*\}/.test(faceSafetyMasksSource) && !/masks\s*\[[^\]]+\]\s*=/.test(faceSafetyMasksSource) && !/masks\.(?:remove|removeAll|replaceSubrange)\s*\(/.test(faceSafetyMasksSource) && !/matchingTargetAssociatedMask/.test(faceSafetyMasksSource) && /return\s+masks/.test(faceSafetyMasksSource),
+    "task7-result-dimension-types": /return\s+FocusExportResult\([\s\S]*width:\s*Int\(outputSize\.width\),\s*height:\s*Int\(outputSize\.height\)/.test(exportOwnedSource),
+    "task7-export-path-ownership": partialValidation >= 0 && finalValidation > partialValidation && firstExportFileOperation > finalValidation && /let\s+partialCandidateURL\s*=\s*try\s+manifestStore\.partialExportURL/.test(exportOwnedSource) && /let\s+finalCandidateURL\s*=\s*try\s+manifestStore\.finalExportURL/.test(exportOwnedSource) && /let\s+resolvedSourceURL\s*=\s*sourceURL\.resolvingSymlinksInPath\(\)\.standardizedFileURL/.test(exportOwnedSource) && new RegExp(`partialURL\\.lastPathComponent\\s*==\\s*${task7SwiftStringPattern("\\(request.jobId).partial.mp4")}`).test(exportOwnedSource) && new RegExp(`finalURL\\.lastPathComponent\\s*==\\s*${task7SwiftStringPattern("\\(request.jobId).mp4")}`).test(exportOwnedSource) && /partialURL\s*!=\s*resolvedSourceURL,\s*finalURL\s*!=\s*resolvedSourceURL/.test(exportOwnedSource) && partialExportURLSource.includes(task7SwiftStringToken("\\(jobId).partial.mp4")) && /guard\s+isContained\(resolvedJobDirectory,\s*in:\s*resolvedRoot\)\s+else/.test(validateOwnedURLSource) && /guard\s+isContained\(resolvedFinalURL,\s*in:\s*resolvedRoot\)\s+else/.test(validateOwnedURLSource),
+    "task7-source-frame-timing": /composition\.sourceTrackIDForFrameTiming\s*=\s*track\.trackID/.test(makeVideoCompositionSource) && /let\s+minimumFrameDuration\s*=\s*track\.minFrameDuration/.test(makeVideoCompositionSource) && !/nominalFrameRate\s*\.rounded/.test(makeVideoCompositionSource) && !/CMTime\(\s*value:\s*1,\s*timescale:\s*1\s*\)/.test(makeVideoCompositionSource),
+    "task7-historical-mask-timeline": /let\s+faceGroups\s*:/.test(timelineType?.source ?? "") && /nearestFaceGroup\(at:\s*timestampMs\)/.test(nonTargetFaceMasksSource) && /abs\(timestampMs\s*-\s*group\.timeMs\)\s*<=\s*maxFaceSampleDistanceMs/.test(nonTargetFaceMasksSource) && /\.filter\s*\{\s*!\$0\.targetAssociation\s*\}/.test(nonTargetFaceMasksSource) && /targetSafe:\s*false/.test(nonTargetFaceMasksSource) && /timeline\.nonTargetFaceMasks\(at:\s*timestampMs\)/.test(renderFrameSource),
+    "task7-render-timeline": cropPlannerCalls.length === 1 && plannedCrops >= 0 && videoLoop > plannedCrops && /let\s+timeline\s*=\s*try\s+FocusRenderTimeline/.test(exportOwnedSource) && /timeline\.targetSample\(at:\s*timestampMs\)/.test(renderFrameSource) && /timeline\.interpolatedCrop\(at:\s*timestampMs\)/.test(renderFrameSource) && !/FocusCropPlanner\.plan|\.filter\s*\{|\.sorted\s*\{/.test(renderFrameSource) && /if\s+targetSamples\[lowerIndex\]\.state\s*==\s*\.lost\s*\{[\s\S]*return\s+lowerCrop\.normalizedCrop/.test(interpolatedCropSource) && /interpolationRatio/.test(interpolatedCropSource),
+    "task7-unresolved-review-guard": /guard\s+!manifest\.reviewIntervals\.contains\s*\{\s*!\$0\.resolved\s*&&\s*\$0\.mandatory\s*\}\s+else/.test(validatedManifestSource),
+    "task7-manifest-job-guard": /guard\s+manifest\.jobId\s*==\s*request\.jobId\s+else/.test(validatedManifestSource),
+    "task7-analysis-uri-guard": /analysisURL\.resolvingSymlinksInPath\(\)\.standardizedFileURL\s*==\s*expectedURL\.resolvingSymlinksInPath\(\)\.standardizedFileURL/.test(validatedManifestSource),
+    "task7-positive-even-output": positiveEvenGuards.length >= 2,
+    "task7-preferred-transform-scope": /layerInstruction\.setTransform\(track\.preferredTransform,\s*at:\s*\.zero\)/.test(makeVideoCompositionSource),
   };
   return Object.entries(checks).map(([id, ok]) => ({ id, ok }));
 }
