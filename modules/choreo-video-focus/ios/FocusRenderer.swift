@@ -391,7 +391,7 @@ final class FocusRenderer {
       .filter { $0.timeMs == timestampMs }
       .map { sample -> (trackId: String, normalizedRect: CGRect, targetSafe: Bool) in
         let rect = CGRect(x: sample.bbox.x1, y: sample.bbox.y1, width: sample.bbox.x2 - sample.bbox.x1, height: sample.bbox.y2 - sample.bbox.y1)
-        return (sample.trackId, rect, sample.targetAssociation && isTargetSafe(rect, target: targetSample.bbox, mandatoryReviewOverlaps: mandatoryReviewOverlaps))
+        return (sample.trackId, rect, false)
       }
     let faceMaskRects = try faceSafetyMasks(
       orientedImage: orientedImage,
@@ -424,8 +424,20 @@ final class FocusRenderer {
     let faceRequest = VNDetectFaceRectanglesRequest()
     let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
     try handler.perform([faceRequest])
+    let observations = faceRequest.results ?? []
+    let targetCandidateIndexes = observations.enumerated().compactMap { index, observation in
+      let visionRect = observation.boundingBox
+      let rect = CGRect(
+        x: visionRect.origin.x,
+        y: 1.0 - visionRect.origin.y - visionRect.height,
+        width: visionRect.width,
+        height: visionRect.height
+      )
+      return isInsideTargetUpperRegion(rect, target: target) ? index : nil
+    }
+    let unambiguousTargetFace = !mandatoryReviewOverlaps && targetCandidateIndexes.count == 1
     var masks = existingMasks
-    for (index, observation) in (faceRequest.results ?? []).enumerated() {
+    for (index, observation) in observations.enumerated() {
       let visionRect = observation.boundingBox
       let rect = expandedFaceRect(CGRect(
         x: visionRect.origin.x,
@@ -433,9 +445,14 @@ final class FocusRenderer {
         width: visionRect.width,
         height: visionRect.height
       ))
+      let targetSafe = unambiguousTargetFace && targetCandidateIndexes.contains(index)
+      if targetSafe, let existingIndex = masks.firstIndex(where: { $0.normalizedRect.contains(CGPoint(x: rect.midX, y: rect.midY)) }) {
+        masks[existingIndex] = (masks[existingIndex].trackId, masks[existingIndex].normalizedRect, true)
+        continue
+      }
       let alreadyCovered = masks.contains { !$0.targetSafe && $0.normalizedRect.contains(CGPoint(x: rect.midX, y: rect.midY)) }
       if !alreadyCovered {
-        masks.append(("export-face-\(index)", rect, isTargetSafe(rect, target: target, mandatoryReviewOverlaps: mandatoryReviewOverlaps)))
+        masks.append(("export-face-\(index)", rect, targetSafe))
       }
     }
     return masks
@@ -448,8 +465,7 @@ final class FocusRenderer {
     return expanded.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
   }
 
-  private func isTargetSafe(_ face: CGRect, target: FocusBBox, mandatoryReviewOverlaps: Bool) -> Bool {
-    guard !mandatoryReviewOverlaps else { return false }
+  private func isInsideTargetUpperRegion(_ face: CGRect, target: FocusBBox) -> Bool {
     let upperTargetBoundary = target.y1 + (target.y2 - target.y1) * 0.45
     return face.midX >= target.x1 && face.midX <= target.x2 && face.midY >= target.y1 && face.midY <= upperTargetBoundary
   }

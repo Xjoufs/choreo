@@ -1143,6 +1143,7 @@ function evaluateTask7NativeExport(focusRenderer, focusManifestStore, focusJobRe
   const renderer = stripSwiftComments(focusRenderer);
   const rendererCode = maskSwiftStringLiterals(renderer);
   const store = stripSwiftComments(focusManifestStore);
+  const storeCode = maskSwiftStringLiterals(store);
   const registry = stripSwiftComments(focusJobRegistry);
   const module = stripSwiftComments(swiftModule);
   const checks = {
@@ -1156,6 +1157,15 @@ function evaluateTask7NativeExport(focusRenderer, focusManifestStore, focusJobRe
     "task7-finalization": /finishWriting/.test(renderer) && /writer\.status\s*==\s*\.completed/.test(renderer) && /replaceItemAt\(finalURL,\s*withItemAt:\s*partialURL\)/.test(renderer) && /moveItem\(at:\s*partialURL,\s*to:\s*finalURL\)/.test(renderer),
     "task7-owned-deletion": /resolvedJobDirectory/.test(store) && /resolvedFinalURL/.test(store) && /guard\s+isContained\(resolvedJobDirectory,\s*in:\s*resolvedRoot\)\s+else/.test(store) && /guard\s+isContained\(resolvedFinalURL,\s*in:\s*resolvedRoot\)\s+else/.test(store) && /guard\s+validatedOutput\s*==\s*finalURL\s+else/.test(store) && /withJobIOLock/.test(registry),
     "task7-export-bridge": /AsyncFunction\("exportVideo"\)[\s\S]*self\.renderer\.export/.test(module) && /AsyncFunction\("deleteJob"\)[\s\S]*self\.renderer\.deleteJob/.test(module),
+    "task7-output-no-upscale": /let\s+scale\s*=\s*min\(1\.0,\s*Double\(maxLongEdge\)\s*\/\s*Double\(sourceLongEdge\)\)/.test(renderer) && /maximumUnit\s*=\s*min\(sourceWidth\s*\/\s*9,\s*sourceHeight\s*\/\s*16/.test(renderer),
+    "task7-audio-pts-order": /nextVideoSample/.test(renderer) && /nextAudioSample/.test(renderer) && /CMSampleBufferGetPresentationTimeStamp\(videoSample\)\s*<=\s*CMSampleBufferGetPresentationTimeStamp\(\$0\)/.test(renderer) && /audioWriterInput\.append\(audioSampleBuffer\)/.test(renderer),
+    "task7-media-progress": /let\s+processedMs\s*=\s*min\(timestampMs,\s*durationMs\)/.test(renderer) && /processedMs\s*-\s*lastProgressMs\s*>=\s*250/.test(renderer),
+    "task7-wait-terminal-states": /reader\.status\s*!=\s*\.failed,\s*reader\.status\s*!=\s*\.cancelled/.test(renderer) && /writer\.status\s*!=\s*\.failed,\s*writer\.status\s*!=\s*\.cancelled/.test(renderer),
+    "task7-partial-defer": /defer\s*\{\s*if\s*!completed,\s*fileManager\.fileExists\(atPath:\s*partialURL\.path\)\s*\{\s*try\?\s*fileManager\.removeItem\(at:\s*partialURL\)/.test(renderer),
+    "task7-manifest-media-match": /durationMs\s*==\s*manifest\.durationMs/.test(renderer) && /actualWidth\s*==\s*manifest\.sourceWidth/.test(renderer) && /actualHeight\s*==\s*manifest\.sourceHeight/.test(renderer),
+    "task7-delete-manifest-source": /guard\s+let\s+manifest\s*=\s*try\s+loadCheckpoint\(jobId:\s*jobId\)\s+else/.test(storeCode) && /guard\s+let\s+sourceURL/.test(storeCode) && /!isContained\(sourceURL,\s*in:\s*jobDirectoryURL\),\s*sourceURL\s*!=\s*finalURL/.test(storeCode),
+    "task7-final-replace": /if\s+fileManager\.fileExists\(atPath:\s*finalURL\.path\)\s*\{\s*_\s*=\s*try\s+fileManager\.replaceItemAt\(finalURL,\s*withItemAt:\s*partialURL\)/.test(renderer),
+    "task7-target-face-uniqueness": /let\s+targetCandidateIndexes\s*=/.test(rendererCode) && /let\s+unambiguousTargetFace\s*=\s*!mandatoryReviewOverlaps\s*&&\s*targetCandidateIndexes\.count\s*==\s*1/.test(rendererCode) && /targetCandidateIndexes\.contains\(index\)/.test(rendererCode) && /upperTargetBoundary/.test(rendererCode) && /\*\s*0\.45/.test(rendererCode),
   };
   return Object.entries(checks).map(([id, ok]) => ({ id, ok }));
 }

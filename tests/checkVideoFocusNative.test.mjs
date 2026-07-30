@@ -39,6 +39,15 @@ const requiredCheckIds = [
   "task7-finalization",
   "task7-owned-deletion",
   "task7-export-bridge",
+  "task7-output-no-upscale",
+  "task7-audio-pts-order",
+  "task7-media-progress",
+  "task7-wait-terminal-states",
+  "task7-partial-defer",
+  "task7-manifest-media-match",
+  "task7-delete-manifest-source",
+  "task7-final-replace",
+  "task7-target-face-uniqueness",
   "podspec",
   "js-bridge",
   "package-dependency",
@@ -66,6 +75,12 @@ for (const id of [
     `Approved Task 4/6 readiness check ${id} must remain green while adding export readiness.`,
   );
 }
+
+assert.equal(
+  report.checks.find((check) => check.id === "task7-target-face-uniqueness")?.ok,
+  true,
+  "Only one detected face unambiguously inside the target upper 45 percent may remain clear.",
+);
 
 assert.equal(
   report.checks.find((check) => check.id === "task7-output-sizing")?.ok,
@@ -436,6 +451,34 @@ for (const [key, needle, replacement, message] of [
   );
 }
 
+for (const [key, needle, replacement, checkId, message, replaceAll] of [
+  ["focusRenderer", "let scale = min(1.0, Double(maxLongEdge) / Double(sourceLongEdge))", "let scale = 1.0", "task7-output-no-upscale", "Source-ratio output must never upscale."],
+  ["focusRenderer", "maximumUnit = min(sourceWidth / 9, sourceHeight / 16", "maximumUnit = max(sourceWidth / 9, sourceHeight / 16", "task7-output-no-upscale", "9:16 output must stay within source bounds."],
+  ["focusRenderer", "CMSampleBufferGetPresentationTimeStamp(videoSample) <= CMSampleBufferGetPresentationTimeStamp($0)", "true", "task7-audio-pts-order", "Audio and video samples must be selected in presentation-time order."],
+  ["focusRenderer", "audioWriterInput.append(audioSampleBuffer)", "audioWriterInput.append(CMSampleBuffer())", "task7-audio-pts-order", "Audio append must preserve the original sample buffer timestamps."],
+  ["focusRenderer", "processedMs - lastProgressMs >= 250", "processedMs - lastProgressMs >= 1", "task7-media-progress", "Progress cadence must use a 250ms media-time delta."],
+  ["focusRenderer", "let processedMs = min(timestampMs, durationMs)", "let processedMs = processedFrameCount", "task7-media-progress", "Progress must derive from media time, not a frame count."],
+  ["focusRenderer", "reader.status != .failed, reader.status != .cancelled", "true", "task7-wait-terminal-states", "Backpressure waiting must reject reader failed and cancelled states.", true],
+  ["focusRenderer", "writer.status != .failed, writer.status != .cancelled", "true", "task7-wait-terminal-states", "Backpressure waiting must reject writer failed and cancelled states.", true],
+  ["focusRenderer", "if !completed, fileManager.fileExists(atPath: partialURL.path)", "if completed, fileManager.fileExists(atPath: partialURL.path)", "task7-partial-defer", "Failure defer must clean the partial URL only when completion did not occur."],
+  ["focusRenderer", "try? fileManager.removeItem(at: partialURL)", "try? fileManager.removeItem(at: finalURL)", "task7-partial-defer", "Failure defer must remove the exact partial output."],
+  ["focusRenderer", "durationMs == manifest.durationMs", "true", "task7-manifest-media-match", "Actual duration must match the manifest."],
+  ["focusRenderer", "actualWidth == manifest.sourceWidth", "true", "task7-manifest-media-match", "Actual oriented width must match the manifest."],
+  ["focusRenderer", "actualHeight == manifest.sourceHeight", "true", "task7-manifest-media-match", "Actual oriented height must match the manifest."],
+  ["focusManifestStore", "guard let manifest = try loadCheckpoint(jobId: jobId) else", "if let manifest = try loadCheckpoint(jobId: jobId)", "task7-delete-manifest-source", "Deletion must reject a missing manifest."],
+  ["focusManifestStore", "!isContained(sourceURL, in: jobDirectoryURL), sourceURL != finalURL", "true", "task7-delete-manifest-source", "Deletion must reject a source contained by the job tree or equal to final output."],
+  ["focusRenderer", "replaceItemAt(finalURL, withItemAt: partialURL)", "moveItem(at: partialURL, to: finalURL)", "task7-final-replace", "Existing final output must use the atomic replacement branch."],
+  ["focusRenderer", "* 0.45", "* 1.0", "task7-target-face-uniqueness", "Only the upper 45 percent of the target body may qualify."],
+  ["focusRenderer", "!mandatoryReviewOverlaps", "true", "task7-target-face-uniqueness", "Mandatory review overlap must prevent clear-face output."],
+  ["focusRenderer", "targetCandidateIndexes.count == 1", "targetCandidateIndexes.count >= 1", "task7-target-face-uniqueness", "Multiple qualifying faces must remain mosaic-masked."],
+]) {
+  assertTask7FixtureFails(
+    { [key]: replaceAll ? replaceAllRequired(input[key], needle, replacement) : replaceRequired(input[key], needle, replacement) },
+    checkId,
+    message,
+  );
+}
+
 function assertTask7FixtureFails(overrides, checkId, message) {
   assertFixtureCheckFails(overrides, checkId, message);
 }
@@ -490,6 +533,30 @@ assertTask7FixtureFails(
   },
   "task7-video-pipeline",
   "Task 7 video checks must ignore preferred-transform and PTS decoys in comments or strings.",
+);
+
+assertTask7FixtureFails(
+  {
+    focusRenderer: `${replaceRequired(
+      input.focusRenderer,
+      "targetCandidateIndexes.count == 1",
+      "targetCandidateIndexes.count >= 1",
+    )}\n// targetCandidateIndexes.count == 1\nlet privacyDecoy = \"* 0.45\"`,
+  },
+  "task7-target-face-uniqueness",
+  "Target-face privacy checks must ignore comments and string decoys.",
+);
+
+assertTask7FixtureFails(
+  {
+    focusManifestStore: `${replaceRequired(
+      input.focusManifestStore,
+      "guard isContained(resolvedJobDirectory, in: resolvedRoot) else",
+      "guard true else",
+    )}\n// guard isContained(resolvedJobDirectory, in: resolvedRoot) else\nlet containmentDecoy = \"sourceURL != finalURL\"`,
+  },
+  "task7-owned-deletion",
+  "Containment checks must ignore comments and string decoys.",
 );
 
 for (const [key, needle, replacement, message] of [
