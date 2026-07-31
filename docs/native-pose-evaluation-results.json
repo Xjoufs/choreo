@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": null,
+  "device": null,
+  "runs": [],
+  "aggregates": [],
+  "decision": {
+    "status": "insufficient-evidence",
+    "selectedEngine": null,
+    "reason": "Both engines require complete paired results for all ten external videos and a physical iOS device run."
+  }
+}

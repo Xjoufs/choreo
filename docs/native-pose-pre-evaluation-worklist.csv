@@ -1,0 +1,9 @@
+asset_id,file_name,classification,expected_people,duration_seconds,key_timestamps_seconds,identity_tracks,foot_points,occlusion_outside,formation_intervals,transition_intervals,visual_review,annotation_status,notes
+provided-01,case1.mp4,stress-only,4,6.27,0|3|6,pending,pending,pending,pending,pending,contact-sheet-reviewed,pending,固定远景但两侧存在局部非目标人物
+provided-02,case2.mp4,stress-only,10,14.42,0|2|7|14,pending,pending,pending,pending,pending,contact-sheet-reviewed,pending,超出八人上限且持续重叠
+provided-03,case3.mp4,core-candidate,5,11.38,0|5.5|6|7|11,pending,pending,pending,pending,pending,contact-sheet-reviewed,pending,开场弯身自遮挡且第七秒明显变阵
+provided-04,case4.mp4,core-candidate,5,8.92,0|4|8.5,pending,pending,pending,pending,pending,contact-sheet-reviewed,pending,固定中景且全身脚部清晰
+provided-05,case5.mp4,core-candidate,5,5.02,0|2.5|4.8,pending,pending,pending,pending,pending,contact-sheet-reviewed,pending,紧凑队形持续重叠且两人背对镜头
+provided-06,case6.mp4,stress-only,5,10.08,0|5|9.8,pending,pending,pending,pending,pending,contact-sheet-reviewed,pending,镜头晃动且边缘存在路人
+provided-07,case7.mp4,core-candidate,4,10.7,0|2|6|10.5,pending,pending,pending,pending,pending,contact-sheet-reviewed,pending,固定远景且存在明确队形变化
+provided-08,case8.mp4,core-candidate,4,10.59,0|5|10.3,pending,pending,pending,pending,pending,contact-sheet-reviewed,pending,固定近景且包含多人背身和转身

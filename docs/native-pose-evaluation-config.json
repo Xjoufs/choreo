@@ -1,0 +1,142 @@
+{
+  "schemaVersion": 1,
+  "mediaPolicy": "Raw videos and frame annotations remain external to Git. Only this manifest and aggregate results are committed.",
+  "annotationWorkflow": "CVAT video tracks with stable dancer identities and foot-point labels",
+  "coordinateSpace": "normalized-image",
+  "engines": ["vision-2d", "mediapipe"],
+  "cases": [
+    {
+      "caseId": "case-01",
+      "label": "Four-person stable wide formation",
+      "coverage": ["stable-formation"],
+      "expectedPeople": 4,
+      "fixedCamera": true,
+      "fullStageVisible": true,
+      "mediaLocation": "external",
+      "externalVideoKey": "fixed-camera/stable-4-wide",
+      "externalAnnotationKey": "cvat/stable-4-wide",
+      "status": "awaiting-external-assets"
+    },
+    {
+      "caseId": "case-02",
+      "label": "Eight-person stable deep formation",
+      "coverage": ["stable-formation", "count-variation"],
+      "expectedPeople": 8,
+      "fixedCamera": true,
+      "fullStageVisible": true,
+      "mediaLocation": "external",
+      "externalVideoKey": "fixed-camera/stable-8-deep",
+      "externalAnnotationKey": "cvat/stable-8-deep",
+      "status": "awaiting-external-assets"
+    },
+    {
+      "caseId": "case-03",
+      "label": "Four-person lateral travel",
+      "coverage": ["lateral-motion"],
+      "expectedPeople": 4,
+      "fixedCamera": true,
+      "fullStageVisible": true,
+      "mediaLocation": "external",
+      "externalVideoKey": "fixed-camera/lateral-4",
+      "externalAnnotationKey": "cvat/lateral-4",
+      "status": "awaiting-external-assets"
+    },
+    {
+      "caseId": "case-04",
+      "label": "Four-person center crossing",
+      "coverage": ["dancer-crossing"],
+      "expectedPeople": 4,
+      "fixedCamera": true,
+      "fullStageVisible": true,
+      "mediaLocation": "external",
+      "externalVideoKey": "fixed-camera/crossing-4",
+      "externalAnnotationKey": "cvat/crossing-4",
+      "status": "awaiting-external-assets"
+    },
+    {
+      "caseId": "case-05",
+      "label": "Six-person short occlusion",
+      "coverage": ["short-occlusion", "count-variation"],
+      "expectedPeople": 6,
+      "fixedCamera": true,
+      "fullStageVisible": true,
+      "mediaLocation": "external",
+      "externalVideoKey": "fixed-camera/occlusion-6",
+      "externalAnnotationKey": "cvat/occlusion-6",
+      "status": "awaiting-external-assets"
+    },
+    {
+      "caseId": "case-06",
+      "label": "Five-person temporary exit and return",
+      "coverage": ["out-of-frame"],
+      "expectedPeople": 5,
+      "fixedCamera": true,
+      "fullStageVisible": true,
+      "mediaLocation": "external",
+      "externalVideoKey": "fixed-camera/out-return-5",
+      "externalAnnotationKey": "cvat/out-return-5",
+      "status": "awaiting-external-assets"
+    },
+    {
+      "caseId": "case-07",
+      "label": "Eight-person distant full-stage scale",
+      "coverage": ["scale-variation", "count-variation"],
+      "expectedPeople": 8,
+      "fixedCamera": true,
+      "fullStageVisible": true,
+      "mediaLocation": "external",
+      "externalVideoKey": "fixed-camera/distant-8",
+      "externalAnnotationKey": "cvat/distant-8",
+      "status": "awaiting-external-assets"
+    },
+    {
+      "caseId": "case-08",
+      "label": "Three-person closer camera scale",
+      "coverage": ["scale-variation", "count-variation"],
+      "expectedPeople": 3,
+      "fixedCamera": true,
+      "fullStageVisible": true,
+      "mediaLocation": "external",
+      "externalVideoKey": "fixed-camera/close-3",
+      "externalAnnotationKey": "cvat/close-3",
+      "status": "awaiting-external-assets"
+    },
+    {
+      "caseId": "case-09",
+      "label": "Eight-person lateral crossing",
+      "coverage": ["lateral-motion", "dancer-crossing", "count-variation"],
+      "expectedPeople": 8,
+      "fixedCamera": true,
+      "fullStageVisible": true,
+      "mediaLocation": "external",
+      "externalVideoKey": "fixed-camera/lateral-crossing-8",
+      "externalAnnotationKey": "cvat/lateral-crossing-8",
+      "status": "awaiting-external-assets"
+    },
+    {
+      "caseId": "case-10",
+      "label": "Six-person mixed occlusion and stage exit",
+      "coverage": ["short-occlusion", "out-of-frame", "dancer-crossing"],
+      "expectedPeople": 6,
+      "fixedCamera": true,
+      "fullStageVisible": true,
+      "mediaLocation": "external",
+      "externalVideoKey": "fixed-camera/mixed-6",
+      "externalAnnotationKey": "cvat/mixed-6",
+      "status": "awaiting-external-assets"
+    }
+  ],
+  "acceptanceThresholds": {
+    "maxIdentitySwitchesPerCase": 1,
+    "maxMissedPeopleRate": 0.2,
+    "maxMeanFootPointError": 0.1,
+    "maxNeedsReviewRate": 0.3
+  },
+  "decisionOrder": [
+    "identity-continuity",
+    "people-recall",
+    "foot-point-error",
+    "needs-review-rate",
+    "performance"
+  ]
+}
