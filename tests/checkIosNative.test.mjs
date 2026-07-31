@@ -1,0 +1,139 @@
+import assert from "node:assert/strict";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { mkdtempSync } from "node:fs";
+
+import { createIosNativeReadinessReport } from "../scripts/check-ios-native.mjs";
+
+async function writeJson(path, value) {
+  await writeFile(path, `${JSON.stringify(value, null, 2)}\n`, "utf8");
+}
+
+async function createProject(options = {}) {
+  const root = mkdtempSync(join(tmpdir(), "choreo-ios-check-"));
+  await mkdir(join(root, "modules/choreo-pose/ios/Resources"), { recursive: true });
+  await mkdir(join(root, "modules/choreo-pose/src"), { recursive: true });
+  await mkdir(join(root, "src/native"), { recursive: true });
+
+  await writeJson(join(root, "package.json"), {
+    scripts: {
+      "check:ios-native": "node scripts/check-ios-native.mjs",
+    },
+    dependencies: {
+      "choreo-pose": "file:modules/choreo-pose",
+    },
+  });
+  await writeJson(join(root, "package-lock.json"), {
+    packages: {
+      "": {
+        dependencies: {
+          "choreo-pose": "file:modules/choreo-pose",
+        },
+      },
+      "modules/choreo-pose": {
+        version: "0.1.0",
+      },
+      "node_modules/choreo-pose": {
+        resolved: "modules/choreo-pose",
+        link: true,
+      },
+    },
+  });
+  await writeJson(join(root, "app.json"), {
+    expo: {
+      ios: {
+        bundleIdentifier: "com.choreostage.app",
+        infoPlist: {
+          ITSAppUsesNonExemptEncryption: false,
+        },
+      },
+      extra: {
+        eas: {
+          projectId: "00000000-0000-4000-8000-000000000000",
+        },
+      },
+    },
+  });
+  await writeJson(join(root, "eas.json"), {
+    build: {
+      development: {
+        distribution: "internal",
+        ios: {
+          simulator: false,
+        },
+      },
+    },
+  });
+
+  await writeFile(
+    join(root, "modules/choreo-pose/expo-module.config.json"),
+    JSON.stringify({ platforms: ["ios"], ios: { modules: ["ChoreoPoseModule"] } }),
+    "utf8",
+  );
+  await writeFile(
+    join(root, "modules/choreo-pose/ios/ChoreoPoseModule.swift"),
+    "Name(\"ChoreoPose\")\nAsyncFunction(\"analyzeVideo\")\nrequest[\"engine\"]\ncase .vision2D\ncase .mediaPipe\nInt(ceil(durationSeconds / frameStep))\ncgImage = try generator.copyCGImage\ncatch {\n",
+    "utf8",
+  );
+  await writeFile(
+    join(root, "modules/choreo-pose/ios/NativePoseModels.swift"),
+    "\"trackId\" \"trackingState\" \"identityConfidence\" \"x1\" \"y2\" \"score\" \"needsReview\"\n",
+    "utf8",
+  );
+  await writeFile(
+    join(root, "modules/choreo-pose/ios/NativePoseIdentityTracker.swift"),
+    "VNTrackObjectRequest VNSequenceRequestHandler maximumWeightAssignment ambiguityMargin reason: \"reacquired\" reason: \"lost\"\n",
+    "utf8",
+  );
+  await writeFile(
+    join(root, "modules/choreo-pose/ios/VisionPoseDetector.swift"),
+    "VNDetectHumanBodyPoseRequest\n",
+    "utf8",
+  );
+  await writeFile(
+    join(root, "modules/choreo-pose/ios/MediaPipePoseDetector.swift"),
+    "PoseLandmarker options.baseOptions.modelAssetPath\n",
+    "utf8",
+  );
+  await writeFile(
+    join(root, "modules/choreo-pose/ios/ChoreoPose.podspec"),
+    "s.dependency 'ExpoModulesCore'\ns.dependency 'MediaPipeTasksVision', '0.10.14'\n",
+    "utf8",
+  );
+  await writeFile(join(root, "modules/choreo-pose/src/index.ts"), "requireNativeModule(\"ChoreoPose\")\n", "utf8");
+  await writeFile(join(root, "src/native/ChoreoPose.ts"), "requireNativeModule?.(\"ChoreoPose\")\n", "utf8");
+
+  if (!options.missingModel) {
+    await writeFile(
+      join(root, "modules/choreo-pose/ios/Resources/pose_landmarker_lite.task"),
+      "model",
+      "utf8",
+    );
+  }
+
+  return root;
+}
+
+const readyRoot = await createProject();
+const ready = await createIosNativeReadinessReport(readyRoot);
+assert.equal(ready.ok, true, "complete fixture should be ready");
+assert.equal(
+  ready.checks.every((check) => check.ok),
+  true,
+  "complete fixture should pass every readiness check",
+);
+
+const missingModelRoot = await createProject({ missingModel: true });
+const missingModel = await createIosNativeReadinessReport(missingModelRoot);
+assert.equal(missingModel.ok, false, "missing model should fail readiness");
+assert.equal(
+  missingModel.checks.some(
+    (check) =>
+      !check.ok &&
+      check.id === "pose-model" &&
+      check.fix.includes("modules/choreo-pose/ios/Resources/pose_landmarker_lite.task"),
+  ),
+  true,
+  "missing model failure should include the target model path",
+);

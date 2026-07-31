@@ -1,0 +1,300 @@
+import { access, readFile, stat } from "node:fs/promises";
+import { constants } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+const MODEL_PATH = "modules/choreo-pose/ios/Resources/pose_landmarker_lite.task";
+
+function pass(id, label, detail) {
+  return { id, label, ok: true, detail };
+}
+
+function fail(id, label, detail, fix) {
+  return { id, label, ok: false, detail, fix };
+}
+
+async function exists(path) {
+  try {
+    await access(path, constants.F_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function readText(path) {
+  try {
+    return await readFile(path, "utf8");
+  } catch {
+    return "";
+  }
+}
+
+async function readJson(path) {
+  try {
+    return JSON.parse(await readFile(path, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+async function hasNonEmptyFile(path) {
+  try {
+    const info = await stat(path);
+    return info.isFile() && info.size > 0;
+  } catch {
+    return false;
+  }
+}
+
+export async function createIosNativeReadinessReport(rootDir = ROOT) {
+  const packageJson = await readJson(join(rootDir, "package.json"));
+  const packageLock = await readJson(join(rootDir, "package-lock.json"));
+  const appJson = await readJson(join(rootDir, "app.json"));
+  const easJson = await readJson(join(rootDir, "eas.json"));
+  const moduleConfig = await readJson(join(rootDir, "modules/choreo-pose/expo-module.config.json"));
+  const swiftModule = await readText(join(rootDir, "modules/choreo-pose/ios/ChoreoPoseModule.swift"));
+  const poseModels = await readText(join(rootDir, "modules/choreo-pose/ios/NativePoseModels.swift"));
+  const identityTracker = await readText(join(rootDir, "modules/choreo-pose/ios/NativePoseIdentityTracker.swift"));
+  const visionDetector = await readText(join(rootDir, "modules/choreo-pose/ios/VisionPoseDetector.swift"));
+  const mediaPipeDetector = await readText(join(rootDir, "modules/choreo-pose/ios/MediaPipePoseDetector.swift"));
+  const podspec = await readText(join(rootDir, "modules/choreo-pose/ios/ChoreoPose.podspec"));
+  const moduleIndex = await readText(join(rootDir, "modules/choreo-pose/src/index.ts"));
+  const jsWrapper = await readText(join(rootDir, "src/native/ChoreoPose.ts"));
+
+  const checks = [];
+
+  checks.push(
+    packageJson?.scripts?.["check:ios-native"] === "node scripts/check-ios-native.mjs"
+      ? pass("npm-script", "npm script", "`check:ios-native` is wired to the local readiness checker.")
+      : fail(
+          "npm-script",
+          "npm script",
+          "`check:ios-native` is missing or points to another command.",
+          'Add `"check:ios-native": "node scripts/check-ios-native.mjs"` to package.json scripts.',
+        ),
+  );
+
+  checks.push(
+    packageJson?.dependencies?.["choreo-pose"] === "file:modules/choreo-pose"
+      ? pass("package-dependency", "local package dependency", "`choreo-pose` is linked from modules/choreo-pose.")
+      : fail(
+          "package-dependency",
+          "local package dependency",
+          "`choreo-pose` is not listed as a local package dependency.",
+          'Add `"choreo-pose": "file:modules/choreo-pose"` to package.json dependencies and run `npm.cmd install`.',
+        ),
+  );
+
+  const lockPackages = packageLock?.packages ?? {};
+  checks.push(
+    lockPackages["node_modules/choreo-pose"]?.link === true &&
+      lockPackages["modules/choreo-pose"] &&
+      lockPackages[""]?.dependencies?.["choreo-pose"] === "file:modules/choreo-pose"
+      ? pass("package-lock", "package lock link", "package-lock.json contains the local choreo-pose link.")
+      : fail(
+          "package-lock",
+          "package lock link",
+          "package-lock.json does not contain the local choreo-pose link.",
+          "Run `npm.cmd install` from the project root.",
+        ),
+  );
+
+  checks.push(
+    (await hasNonEmptyFile(join(rootDir, MODEL_PATH)))
+      ? pass("pose-model", "MediaPipe model", `${MODEL_PATH} exists and is non-empty.`)
+      : fail(
+          "pose-model",
+          "MediaPipe model",
+          `${MODEL_PATH} is missing or empty.`,
+          `Place pose_landmarker_lite.task at ${MODEL_PATH}.`,
+        ),
+  );
+
+  checks.push(
+    moduleConfig?.platforms?.includes("ios") &&
+      moduleConfig?.ios?.modules?.includes("ChoreoPoseModule")
+      ? pass("expo-module-config", "Expo module config", "choreo-pose is configured for iOS autolinking.")
+      : fail(
+          "expo-module-config",
+          "Expo module config",
+          "expo-module.config.json does not expose ChoreoPoseModule for iOS.",
+          'Set `platforms` to include `"ios"` and `ios.modules` to include `"ChoreoPoseModule"`.',
+        ),
+  );
+
+  checks.push(
+    swiftModule.includes('Name("ChoreoPose")') && swiftModule.includes('AsyncFunction("analyzeVideo")')
+      ? pass("swift-module", "Swift native module", "ChoreoPoseModule exposes ChoreoPose.analyzeVideo.")
+      : fail(
+          "swift-module",
+          "Swift native module",
+          "ChoreoPoseModule.swift does not expose ChoreoPose.analyzeVideo.",
+          'Ensure modules/choreo-pose/ios/ChoreoPoseModule.swift defines `Name("ChoreoPose")` and `AsyncFunction("analyzeVideo")`.',
+        ),
+  );
+
+  checks.push(
+    swiftModule.includes('request["engine"]') &&
+      swiftModule.includes("case .vision2D") &&
+      swiftModule.includes("case .mediaPipe") &&
+      visionDetector.includes("VNDetectHumanBodyPoseRequest") &&
+      mediaPipeDetector.includes("PoseLandmarker")
+      ? pass("dual-engine", "native pose engines", "Apple Vision 2D and MediaPipe share one engine-dispatched module.")
+      : fail(
+          "dual-engine",
+          "native pose engines",
+          "The native module does not expose both vision-2d and mediapipe detector paths.",
+          "Keep both detector adapters and dispatch from request.engine in ChoreoPoseModule.swift.",
+        ),
+  );
+
+  checks.push(
+    swiftModule.includes("Int(ceil(durationSeconds / frameStep))") &&
+      !swiftModule.includes("maxFormations *") &&
+      swiftModule.includes("cgImage = try generator.copyCGImage") &&
+      swiftModule.includes("catch {")
+      ? pass("full-video-sampling", "native frame sampling", "The native module samples the full duration without requesting the duration endpoint and skips isolated decode failures.")
+      : fail(
+          "full-video-sampling",
+          "native frame sampling",
+          "Native frame sampling is capped, can request the duration endpoint, or aborts on one failed frame.",
+          "Use ceil(duration/frameStep) samples and continue after isolated AVAssetImageGenerator failures.",
+        ),
+  );
+
+  checks.push(
+    identityTracker.includes("VNTrackObjectRequest") &&
+      identityTracker.includes("VNSequenceRequestHandler") &&
+      identityTracker.includes("maximumWeightAssignment") &&
+      identityTracker.includes("ambiguityMargin") &&
+      identityTracker.includes('reason: "reacquired"') &&
+      identityTracker.includes('reason: "lost"')
+      ? pass("native-tracking", "native identity tracking", "Vision object tracking uses ambiguity-gated global assignment with explicit loss/reacquisition events.")
+      : fail(
+          "native-tracking",
+          "native identity tracking",
+          "Shared native identity tracking is missing required Vision tracking or break states.",
+          "Use ambiguity-gated maximum-weight assignment with VNTrackObjectRequest and explicit lost/reacquired events.",
+        ),
+  );
+
+  checks.push(
+    poseModels.includes('"trackId"') &&
+      poseModels.includes('"trackingState"') &&
+      poseModels.includes('"identityConfidence"') &&
+      poseModels.includes('"x1"') &&
+      poseModels.includes('"y2"') &&
+      poseModels.includes('"score"') &&
+      poseModels.includes('"needsReview"')
+      ? pass("native-contract", "native output contract", "Swift output uses the unified identity, bbox, keypoint score, and review fields.")
+      : fail(
+          "native-contract",
+          "native output contract",
+          "Swift output does not contain every required unified contract field.",
+          "Update NativePoseModels.swift to emit trackId, trackingState, identityConfidence, x1/y1/x2/y2, score, and needsReview.",
+        ),
+  );
+
+  checks.push(
+    podspec.includes("MediaPipeTasksVision', '0.10.14'") &&
+      podspec.includes("ExpoModulesCore") &&
+      mediaPipeDetector.includes("options.baseOptions.modelAssetPath")
+      ? pass("podspec", "iOS podspec", "ChoreoPose.podspec pins the official sample MediaPipe version and uses its BaseOptions API.")
+      : fail(
+          "podspec",
+          "iOS podspec",
+          "ChoreoPose.podspec is missing required iOS dependencies.",
+          "Pin MediaPipeTasksVision 0.10.14 and set options.baseOptions.modelAssetPath as in the official iOS sample.",
+        ),
+  );
+
+  checks.push(
+    moduleIndex.includes('requireNativeModule("ChoreoPose")') &&
+      jsWrapper.includes('requireNativeModule?.("ChoreoPose")')
+      ? pass("js-bridge", "JS bridge", "Native module export and app wrapper both reference ChoreoPose.")
+      : fail(
+          "js-bridge",
+          "JS bridge",
+          "The JS bridge is not wired to ChoreoPose.",
+          "Check modules/choreo-pose/src/index.ts and src/native/ChoreoPose.ts.",
+        ),
+  );
+
+  checks.push(
+    typeof appJson?.expo?.ios?.bundleIdentifier === "string" &&
+      appJson.expo.ios.bundleIdentifier.length > 0
+      ? pass("ios-bundle-id", "iOS bundle identifier", `bundleIdentifier is ${appJson.expo.ios.bundleIdentifier}.`)
+      : fail(
+          "ios-bundle-id",
+          "iOS bundle identifier",
+          "app.json is missing expo.ios.bundleIdentifier.",
+          'Set `expo.ios.bundleIdentifier`, for example `"com.choreostage.app"`.',
+        ),
+  );
+
+  checks.push(
+    appJson?.expo?.ios?.infoPlist?.ITSAppUsesNonExemptEncryption === false
+      ? pass("encryption", "encryption export setting", "ITSAppUsesNonExemptEncryption is set to false.")
+      : fail(
+          "encryption",
+          "encryption export setting",
+          "The standard/exempt encryption flag is not set.",
+          "Set `expo.ios.infoPlist.ITSAppUsesNonExemptEncryption` to false in app.json.",
+        ),
+  );
+
+  checks.push(
+    typeof appJson?.expo?.extra?.eas?.projectId === "string" &&
+      appJson.expo.extra.eas.projectId.length > 0
+      ? pass("eas-project", "EAS project id", "app.json contains expo.extra.eas.projectId.")
+      : fail(
+          "eas-project",
+          "EAS project id",
+          "app.json is not linked to an EAS project.",
+          "Run `eas build --platform ios --profile development` and allow EAS to create/link the project.",
+        ),
+  );
+
+  checks.push(
+    easJson?.build?.development?.distribution === "internal" &&
+      easJson?.build?.development?.ios?.simulator === false
+      ? pass("eas-profile", "EAS development profile", "development profile targets internal iOS device builds.")
+      : fail(
+          "eas-profile",
+          "EAS development profile",
+          "eas.json is missing the expected iOS development build profile.",
+          'Set `build.development.distribution` to `"internal"` and `build.development.ios.simulator` to false.',
+        ),
+  );
+
+  return {
+    ok: checks.every((check) => check.ok),
+    checks,
+  };
+}
+
+export function formatIosNativeReadinessReport(report) {
+  const lines = ["iOS native readiness check"];
+  for (const check of report.checks) {
+    lines.push(`${check.ok ? "OK" : "FAIL"} ${check.label}: ${check.detail}`);
+    if (!check.ok && check.fix) {
+      lines.push(`  fix: ${check.fix}`);
+    }
+  }
+  lines.push(report.ok ? "Result: ready for EAS iOS build inputs." : "Result: fix the failed checks above before EAS iOS build.");
+  return lines.join("\n");
+}
+
+async function main() {
+  const report = await createIosNativeReadinessReport(ROOT);
+  console.log(formatIosNativeReadinessReport(report));
+  if (!report.ok) {
+    process.exitCode = 1;
+  }
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  await main();
+}

@@ -1,0 +1,165 @@
+import { exportProjectJSON, importProjectJSON } from "../src/services/projectStorage";
+import type { AutoFormationAnalysisRun } from "../src/types/nativePose";
+
+function assertEqual<T>(actual: T, expected: T, message: string): void {
+  if (actual !== expected) {
+    throw new Error(`${message}: expected ${expected}, got ${actual}`);
+  }
+}
+
+const autoAnalysis: AutoFormationAnalysisRun = {
+  engine: "mediapipe",
+  platform: "ios",
+  model: "mock-native-pose",
+  sampleFps: 1,
+  expectedPeople: 2,
+  processedAt: "2026-06-24T00:00:00.000Z",
+  applicationStatus: "applied",
+  frames: [],
+  segments: [
+    {
+      segmentId: "auto-segment-1",
+      startTime: 0,
+      endTime: 1,
+      representativeTime: 1,
+      confidence: 0.9,
+      lowConfidence: false,
+      needsReview: true,
+      identityBreaks: [{ trackId: "track-1", timestamp: 1, reason: "reacquired" }],
+      expectedPeople: 2,
+      detectedPeople: 2,
+      sourceFrameTimestamps: [0, 1],
+      linkedFormationId: "auto-form-1",
+      unassignedTracks: [{
+        trackId: "track-new",
+        x: 40,
+        y: 80,
+        confidence: 0.8,
+        trackingState: "new",
+        identityConfidence: 0.4,
+      }],
+      dancers: [
+        { id: 1, name: "1", x: 25, y: 80, trackId: "track-1", trackingState: "reacquired", identityConfidence: 0.45 },
+        { id: 2, name: "2", x: 75, y: 80 },
+      ],
+    },
+  ],
+  formations: [
+    {
+      formationId: "auto-form-1",
+      name: "Formation 1",
+      videoTime: 1,
+      dancers: [
+        { id: 1, name: "1", x: 25, y: 80, trackId: "track-1", trackingState: "reacquired", identityConfidence: 0.45 },
+        { id: 2, name: "2", x: 75, y: 80 },
+      ],
+      isAIGenerated: true,
+      isManuallyEdited: false,
+      needsReview: true,
+      identityBreaks: [{ trackId: "track-1", timestamp: 1, reason: "reacquired" }],
+      unassignedTracks: [{
+        trackId: "track-new",
+        x: 40,
+        y: 80,
+        confidence: 0.8,
+        trackingState: "new",
+        identityConfidence: 0.4,
+      }],
+    },
+  ],
+  formationMarkers: [
+    {
+      markerId: "auto-marker-1",
+      time: 1,
+      label: "F1",
+      status: "draft",
+      expectedPeople: 2,
+      linkedFormationId: "auto-form-1",
+    },
+  ],
+  formationTransitions: [
+    {
+      transitionId: "transition-auto-form-1-auto-form-2",
+      fromFormationId: "auto-form-1",
+      toFormationId: "auto-form-2",
+      startTime: 1,
+      endTime: 4,
+      duration: 3,
+      confidence: 0.8,
+    },
+  ],
+};
+
+const state = {
+  choreography: {
+    title: "Test",
+    bpm: 120,
+    timeSignature: "4/4",
+    dancers: [],
+    beatMarkers: [],
+    waveform: [],
+    formations: autoAnalysis.formations,
+    formationMarkers: autoAnalysis.formationMarkers,
+  },
+  confirmedIds: [],
+  correctionPointsMap: {},
+  correctedPathsMap: {},
+  videoInfo: null,
+  calibration: null,
+  recognitionResult: null,
+  autoAnalysis,
+  formationTransitions: autoAnalysis.formationTransitions,
+} as never;
+
+const editor = {
+  beat: 0,
+  segment: "Video",
+  selectedId: 1,
+  editMode: "Select",
+  pathStrength: 50,
+  visible: true,
+  solo: false,
+  currentTime: 0,
+  playbackSpeed: 1,
+} as never;
+
+const parsed = importProjectJSON(exportProjectJSON(state, editor));
+
+assertEqual(parsed?.autoAnalysis?.expectedPeople, 2, "auto analysis expected people persists");
+assertEqual(parsed?.autoAnalysis?.segments.length, 1, "auto analysis segments persist");
+assertEqual(parsed?.formationTransitions?.length, 1, "formation transitions persist");
+assertEqual(parsed?.formations[0].dancers[0].trackId, "track-1", "formation track identity persists");
+assertEqual(parsed?.formations[0].needsReview, true, "formation review state persists");
+assertEqual(parsed?.formations[0].unassignedTracks?.[0].trackId, "track-new", "unassigned track candidates persist for manual binding");
+
+const legacy = importProjectJSON(JSON.stringify({
+  version: "0.1.0",
+  project: { title: "Legacy", bpm: 120, timeSignature: "4/4", dancerCount: 1 },
+  formations: [],
+  autoAnalysis: {
+    platform: "ios",
+    model: "mediapipe-pose-landmarker",
+    sampleFps: 1,
+    expectedPeople: 1,
+    frames: [{
+      timestamp: 0,
+      imageSize: { width: 100, height: 100 },
+      persons: [{
+        id: "pose-0",
+        confidence: 0.8,
+        bbox: { x: 10, y: 20, width: 30, height: 60 },
+        footPoint: { x: 25, y: 80 },
+        keypoints: [{ x: 25, y: 80, confidence: 0.7 }],
+      }],
+    }],
+    segments: [],
+    formations: [],
+    formationMarkers: [],
+    formationTransitions: [],
+  },
+}));
+
+assertEqual(legacy?.autoAnalysis?.engine, "mediapipe", "legacy native run receives an engine label");
+assertEqual(legacy?.autoAnalysis?.frames[0].persons[0].trackId, "pose-0", "legacy string pose id remains a string track id");
+assertEqual(legacy?.autoAnalysis?.frames[0].persons[0].bbox.x2, 40, "legacy project bbox migrates to x2");
+assertEqual(legacy?.autoAnalysis?.frames[0].needsReview, true, "legacy identity migration requires review");

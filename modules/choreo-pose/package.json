@@ -1,0 +1,14 @@
+{
+  "name": "choreo-pose",
+  "version": "0.1.0",
+  "description": "Offline iOS pose analysis Expo module for ChoreoStage.",
+  "main": "src/index.ts",
+  "private": true,
+  "license": "MIT",
+  "peerDependencies": {
+    "expo": "*"
+  },
+  "dependencies": {
+    "expo-modules-core": "*"
+  }
+}

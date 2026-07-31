@@ -3,6 +3,7 @@
 import type { StagePoint, StageCalibration, Choreography } from "./choreography";
 import type { Formation } from "./formation";
 import type { FormationMarker } from "./formationMarker";
+import type { AutoFormationAnalysisRun, FormationTransition } from "./nativePose";
 import type { VideoInfo } from "./video";
 import type { RecognitionResult } from "./recognition";
 import type { EditMode, Segment } from "./editor";
@@ -32,6 +33,10 @@ export interface DanceProjectFile {
   formations: Formation[];
   /** Timeline markers used to batch-generate formation drafts. */
   formationMarkers?: FormationMarker[];
+  /** Offline native auto-analysis metadata for generated formations. */
+  autoAnalysis?: AutoFormationAnalysisRun | null;
+  /** Transition intervals between adjacent generated formations. */
+  formationTransitions?: FormationTransition[];
 }
 
 export interface ProjectMeta {

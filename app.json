@@ -19,18 +19,28 @@
     },
     "ios": {
       "supportsTablet": true,
+      "bundleIdentifier": "com.choreostage.app",
       "infoPlist": {
         "NSPhotoLibraryUsageDescription": "ChoreoStage needs access to your photo library to select dance videos",
-        "NSPhotoLibraryAddUsageDescription": "ChoreoStage saves your processed video to the photo library"
+        "NSPhotoLibraryAddUsageDescription": "ChoreoStage saves your processed video to the photo library",
+        "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
-      "package": "com.choreostage.app"
+      "package": "com.choreostage.app",
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "plugins": [
       "expo-asset",
       "expo-image-picker",
       "expo-media-library"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "4bcaf17e-00c7-46b9-9418-84c6b6c2df59"
+      }
+    }
   }
 }

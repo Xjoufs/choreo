@@ -26,4 +26,26 @@ export interface FormationDancer {
   y: number;
   depthLayer?: DancerDepthLayer;
   depthUncertain?: boolean;
+  trackId?: string;
+  trackingState?: "new" | "tracked" | "reacquired" | "lost";
+  identityConfidence?: number;
+}
+
+export interface FormationTrackCandidate {
+  trackId: string;
+  x: number;
+  y: number;
+  confidence: number;
+  trackingState: "new" | "tracked" | "reacquired";
+  identityConfidence: number;
+}
+
+export interface Formation {
+  needsReview?: boolean;
+  unassignedTracks?: FormationTrackCandidate[];
+  identityBreaks?: Array<{
+    trackId: string;
+    timestamp: number;
+    reason: "lost" | "reacquired" | "identity-switch" | "low-confidence" | "legacy-track-id";
+  }>;
 }

@@ -1,0 +1,443 @@
+import { buildAutoFormationAnalysisRun } from "../cv/autoFormationAnalysis";
+import type { StageCalibration } from "../types";
+import type {
+  AutoFormationAnalysisRun,
+  NativePoseAnalysisRequest,
+  NativePoseAnalysisResponse,
+  NativePoseBBox,
+  NativePoseEngine,
+  NativePoseFrameDetection,
+  NativePoseIdentityBreak,
+  NativePoseKeypoint,
+  NativePosePerson,
+  NativePosePoint,
+  NativePoseTrackingState,
+} from "../types/nativePose";
+
+declare const require: (name: string) => unknown;
+
+export interface ChoreoPoseNativeModule {
+  analyzeVideo(request: NativePoseAnalysisRequest): Promise<unknown>;
+}
+
+export interface RunNativeAutoFormationAnalysisOptions {
+  calibration: StageCalibration | null;
+  nativeModule?: ChoreoPoseNativeModule | null;
+}
+
+export interface RunNativePoseEngineComparisonOptions {
+  nativeModule?: ChoreoPoseNativeModule | null;
+}
+
+export async function runNativeAutoFormationAnalysis(
+  request: NativePoseAnalysisRequest,
+  options: RunNativeAutoFormationAnalysisOptions,
+): Promise<AutoFormationAnalysisRun> {
+  assertSupportedNativePoseExpectedPeople(request.expectedPeople);
+  const nativeModule =
+    options.nativeModule === undefined
+      ? tryLoadChoreoPoseNativeModule()
+      : options.nativeModule;
+
+  if (!nativeModule) {
+    if (isMockNativePoseEnabled()) {
+      const response = createMockPoseAnalysisResponse(request);
+      return buildAutoFormationAnalysisRun({
+        frames: response.frames,
+        expectedPeople: request.expectedPeople,
+        sampleFps: request.sampleFps,
+        maxFormations: request.maxFormations,
+        minStableSeconds: request.minStableSeconds,
+        calibration: options.calibration,
+        platform: response.platform,
+        model: response.model,
+        engine: response.engine,
+        processingTimeSeconds: response.processingTimeSeconds,
+      });
+    }
+    throw createChoreoPoseUnavailableError();
+  }
+
+  const rawResponse = await nativeModule.analyzeVideo(request);
+  const response = normalizeNativePoseAnalysisResponse(rawResponse, request.engine);
+  return buildAutoFormationAnalysisRun({
+    frames: response.frames,
+    expectedPeople: request.expectedPeople,
+    sampleFps: response.sampleFps || request.sampleFps,
+    maxFormations: request.maxFormations,
+    minStableSeconds: request.minStableSeconds,
+    calibration: options.calibration,
+    platform: response.platform || "ios",
+    model: response.model || `ios-${request.engine}`,
+    engine: response.engine,
+    processingTimeSeconds: response.processingTimeSeconds,
+  });
+}
+
+export async function runNativePoseEngineComparison(
+  request: Omit<NativePoseAnalysisRequest, "engine">,
+  options: RunNativePoseEngineComparisonOptions = {},
+): Promise<[NativePoseAnalysisResponse, NativePoseAnalysisResponse]> {
+  assertSupportedNativePoseExpectedPeople(request.expectedPeople);
+  const nativeModule =
+    options.nativeModule === undefined
+      ? tryLoadChoreoPoseNativeModule()
+      : options.nativeModule;
+  if (!nativeModule) {
+    throw createChoreoPoseUnavailableError();
+  }
+
+  const responses: NativePoseAnalysisResponse[] = [];
+  for (const engine of ["vision-2d", "mediapipe"] as const) {
+    const rawResponse = await nativeModule.analyzeVideo({ ...request, engine });
+    responses.push(normalizeNativePoseAnalysisResponse(rawResponse, engine));
+  }
+  return responses as [NativePoseAnalysisResponse, NativePoseAnalysisResponse];
+}
+
+export function normalizeNativePoseAnalysisResponse(
+  value: unknown,
+  requestedEngine: NativePoseEngine,
+): NativePoseAnalysisResponse {
+  const response = asRecord(value);
+  const engine = isNativePoseEngine(response.engine)
+    ? response.engine
+    : requestedEngine;
+  const rawFrames = Array.isArray(response.frames) ? response.frames : [];
+
+  return {
+    engine,
+    platform: typeof response.platform === "string" ? response.platform : "ios",
+    model:
+      typeof response.model === "string"
+        ? response.model
+        : engine === "vision-2d"
+          ? "apple-vision-2d"
+          : "mediapipe-pose-landmarker",
+    sampleFps: finiteNumber(response.sampleFps, 1),
+    ...(typeof response.processingTimeSeconds === "number" &&
+    Number.isFinite(response.processingTimeSeconds)
+      ? { processingTimeSeconds: response.processingTimeSeconds }
+      : {}),
+    frames: rawFrames.map((frame, frameIndex) =>
+      normalizeFrame(frame, frameIndex),
+    ),
+  };
+}
+
+export function getConfiguredNativePoseEngine(): NativePoseEngine {
+  const configured = process.env.EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE;
+  if (configured === "vision-2d" || configured === "mediapipe") {
+    return configured;
+  }
+  if (isMockNativePoseEnabled()) {
+    return "mediapipe";
+  }
+  throw new Error(
+    "Set EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE to vision-2d or mediapipe for this experimental build. No production default has been selected.",
+  );
+}
+
+export function assertSupportedNativePoseExpectedPeople(value: number): number {
+  if (!Number.isInteger(value) || value < 1 || value > 8) {
+    throw new Error("Native pose analysis supports an integer dancer count from 1 to 8.");
+  }
+  return value;
+}
+
+export function createChoreoPoseUnavailableError(): Error {
+  return new Error(
+    "ChoreoPose native module is unavailable. Install an iOS development build with the local ChoreoPose Expo module; Expo Go, web, and Docker cannot run offline native recognition.",
+  );
+}
+
+function loadChoreoPoseNativeModule(): ChoreoPoseNativeModule {
+  try {
+    const expoModulesCore = require("expo-modules-core") as {
+      requireNativeModule?: (moduleName: string) => ChoreoPoseNativeModule;
+    };
+    const module = expoModulesCore.requireNativeModule?.("ChoreoPose");
+    if (!module) {
+      throw createChoreoPoseUnavailableError();
+    }
+    return module;
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      error.message.includes("iOS development build")
+    ) {
+      throw error;
+    }
+    throw createChoreoPoseUnavailableError();
+  }
+}
+
+function tryLoadChoreoPoseNativeModule(): ChoreoPoseNativeModule | null {
+  try {
+    return loadChoreoPoseNativeModule();
+  } catch {
+    return null;
+  }
+}
+
+export function isMockNativePoseEnabled(): boolean {
+  const value = process.env.EXPO_PUBLIC_CHOREO_MOCK_NATIVE_POSE;
+  return value === "1" || value?.toLowerCase() === "true";
+}
+
+function normalizeFrame(value: unknown, frameIndex: number): NativePoseFrameDetection {
+  const frame = asRecord(value);
+  const imageSize = asRecord(frame.imageSize);
+  const timestamp = finiteNumber(frame.timestamp, frameIndex);
+  const rawPersons = Array.isArray(frame.persons) ? frame.persons : [];
+  const normalizedPersons = rawPersons.map((person, personIndex) =>
+    normalizePerson(person, frameIndex, personIndex),
+  );
+  const identityBreaks = normalizeIdentityBreaks(frame.identityBreaks, timestamp);
+
+  for (const person of normalizedPersons) {
+    if (person.needsReview && !identityBreaks.some((item) => item.trackId === person.trackId)) {
+      identityBreaks.push({
+        trackId: person.trackId,
+        timestamp,
+        reason: person.trackingState === "reacquired" ? "reacquired" : "legacy-track-id",
+      });
+    }
+  }
+
+  return {
+    timestamp,
+    imageSize: {
+      width: finiteNumber(imageSize.width, 0),
+      height: finiteNumber(imageSize.height, 0),
+    },
+    persons: normalizedPersons,
+    identityBreaks,
+    needsReview:
+      frame.needsReview === true ||
+      identityBreaks.length > 0 ||
+      normalizedPersons.some((person) => person.needsReview),
+  };
+}
+
+function normalizePerson(
+  value: unknown,
+  frameIndex: number,
+  personIndex: number,
+): NativePosePerson {
+  const person = asRecord(value);
+  const hasNativeTrackId = typeof person.trackId === "string" && person.trackId.length > 0;
+  const trackId = hasNativeTrackId
+    ? person.trackId as string
+    : typeof person.id === "string" || typeof person.id === "number"
+      ? String(person.id)
+      : `untracked-${frameIndex}-${personIndex}`;
+  const trackingState = isTrackingState(person.trackingState)
+    ? person.trackingState
+    : "new";
+  const confidence = clamp01(finiteNumber(person.confidence, 0));
+  const identityConfidence = clamp01(
+    finiteNumber(person.identityConfidence, hasNativeTrackId ? confidence : 0),
+  );
+  const keypoints = normalizeKeypoints(person.keypoints);
+  const bbox = normalizeBBox(person.bbox, keypoints);
+  const footPoint = normalizeFootPoint(person.footPoint, bbox, keypoints);
+  const needsReview =
+    person.needsReview === true ||
+    !hasNativeTrackId ||
+    identityConfidence < 0.55 ||
+    trackingState === "reacquired" ||
+    trackingState === "lost";
+
+  return {
+    trackId,
+    trackingState,
+    identityConfidence,
+    confidence,
+    keypoints,
+    footPoint,
+    bbox,
+    needsReview,
+  };
+}
+
+function normalizeKeypoints(value: unknown): NativePoseKeypoint[] {
+  if (!Array.isArray(value)) return [];
+  return value.map((item, index) => {
+    const keypoint = asRecord(item);
+    return {
+      ...(typeof keypoint.name === "string" ? { name: keypoint.name } : {}),
+      index: typeof keypoint.index === "number" ? keypoint.index : index,
+      x: finiteNumber(keypoint.x, 0),
+      y: finiteNumber(keypoint.y, 0),
+      score: clamp01(
+        finiteNumber(keypoint.score, finiteNumber(keypoint.confidence, 0)),
+      ),
+    };
+  });
+}
+
+function normalizeBBox(value: unknown, keypoints: NativePoseKeypoint[]): NativePoseBBox {
+  const bbox = asRecord(value);
+  if ([bbox.x1, bbox.y1, bbox.x2, bbox.y2].every(Number.isFinite)) {
+    return {
+      x1: Number(bbox.x1),
+      y1: Number(bbox.y1),
+      x2: Number(bbox.x2),
+      y2: Number(bbox.y2),
+    };
+  }
+  if ([bbox.x, bbox.y, bbox.width, bbox.height].every(Number.isFinite)) {
+    const x = Number(bbox.x);
+    const y = Number(bbox.y);
+    return {
+      x1: x,
+      y1: y,
+      x2: x + Number(bbox.width),
+      y2: y + Number(bbox.height),
+    };
+  }
+  if (keypoints.length > 0) {
+    return {
+      x1: Math.min(...keypoints.map((point) => point.x)),
+      y1: Math.min(...keypoints.map((point) => point.y)),
+      x2: Math.max(...keypoints.map((point) => point.x)),
+      y2: Math.max(...keypoints.map((point) => point.y)),
+    };
+  }
+  return { x1: 0, y1: 0, x2: 0, y2: 0 };
+}
+
+function normalizeFootPoint(
+  value: unknown,
+  bbox: NativePoseBBox,
+  keypoints: NativePoseKeypoint[],
+): NativePosePoint {
+  const point = asRecord(value);
+  if (Number.isFinite(point.x) && Number.isFinite(point.y)) {
+    return { x: Number(point.x), y: Number(point.y) };
+  }
+  const feet = keypoints.filter((item) =>
+    item.name?.toLowerCase().includes("ankle") ||
+    item.name?.toLowerCase().includes("heel") ||
+    item.name?.toLowerCase().includes("foot"),
+  );
+  if (feet.length > 0) {
+    return {
+      x: feet.reduce((sum, item) => sum + item.x, 0) / feet.length,
+      y: feet.reduce((sum, item) => sum + item.y, 0) / feet.length,
+    };
+  }
+  return { x: (bbox.x1 + bbox.x2) / 2, y: bbox.y2 };
+}
+
+function normalizeIdentityBreaks(
+  value: unknown,
+  fallbackTimestamp: number,
+): NativePoseIdentityBreak[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    const identityBreak = asRecord(item);
+    if (typeof identityBreak.trackId !== "string") return [];
+    const reason = isIdentityBreakReason(identityBreak.reason)
+      ? identityBreak.reason
+      : "low-confidence";
+    return [{
+      trackId: identityBreak.trackId,
+      timestamp: finiteNumber(identityBreak.timestamp, fallbackTimestamp),
+      reason,
+    }];
+  });
+}
+
+function createMockPoseAnalysisResponse(
+  request: NativePoseAnalysisRequest,
+): NativePoseAnalysisResponse {
+  const expectedPeople = Math.max(1, Math.min(8, Math.floor(request.expectedPeople)));
+  return {
+    engine: request.engine,
+    platform: "ios",
+    model: `mock-ios-${request.engine}`,
+    sampleFps: request.sampleFps,
+    frames: [
+      createMockFrame(0, expectedPeople, "line"),
+      createMockFrame(1, expectedPeople, "line"),
+      createMockFrame(4, expectedPeople, "arc"),
+      createMockFrame(5, expectedPeople, "arc"),
+    ],
+  };
+}
+
+function createMockFrame(
+  timestamp: number,
+  expectedPeople: number,
+  layout: "line" | "arc",
+): NativePoseFrameDetection {
+  return {
+    timestamp,
+    imageSize: { width: 1000, height: 1000 },
+    persons: Array.from({ length: expectedPeople }, (_, index) => {
+      const point = mockFootPoint(index, expectedPeople, layout);
+      const x = point.x * 1000;
+      const y = point.y * 1000;
+      return {
+        trackId: `mock-track-${index + 1}`,
+        trackingState: timestamp === 0 ? "new" : "tracked",
+        identityConfidence: 0.92,
+        confidence: 0.92,
+        footPoint: { x, y },
+        bbox: { x1: x - 24, y1: y - 160, x2: x + 24, y2: y },
+        keypoints: [],
+        needsReview: false,
+      };
+    }),
+    identityBreaks: [],
+    needsReview: false,
+  };
+}
+
+function mockFootPoint(
+  index: number,
+  expectedPeople: number,
+  layout: "line" | "arc",
+): NativePosePoint {
+  if (expectedPeople === 1) {
+    return layout === "line" ? { x: 0.5, y: 0.78 } : { x: 0.5, y: 0.48 };
+  }
+  const t = index / (expectedPeople - 1);
+  return layout === "line"
+    ? { x: 0.2 + t * 0.6, y: 0.78 }
+    : { x: 0.32 + t * 0.36, y: 0.38 + Math.abs(t - 0.5) * 0.62 };
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === "object"
+    ? value as Record<string, unknown>
+    : {};
+}
+
+function finiteNumber(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+function clamp01(value: number): number {
+  return Math.max(0, Math.min(1, value));
+}
+
+function isNativePoseEngine(value: unknown): value is NativePoseEngine {
+  return value === "vision-2d" || value === "mediapipe";
+}
+
+function isTrackingState(value: unknown): value is NativePoseTrackingState {
+  return value === "new" || value === "tracked" || value === "reacquired" || value === "lost";
+}
+
+function isIdentityBreakReason(
+  value: unknown,
+): value is NativePoseIdentityBreak["reason"] {
+  return value === "lost" ||
+    value === "reacquired" ||
+    value === "identity-switch" ||
+    value === "low-confidence" ||
+    value === "legacy-track-id";
+}

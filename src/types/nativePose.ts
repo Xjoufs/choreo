@@ -1,0 +1,178 @@
+import type {
+  Formation,
+  FormationDancer,
+  FormationTrackCandidate,
+} from "./formation";
+import type { FormationMarker } from "./formationMarker";
+
+export type NativePoseEngine = "vision-2d" | "mediapipe";
+
+export type NativePoseTrackingState =
+  | "new"
+  | "tracked"
+  | "reacquired"
+  | "lost";
+
+export type NativePoseIdentityBreakReason =
+  | "lost"
+  | "reacquired"
+  | "identity-switch"
+  | "low-confidence"
+  | "legacy-track-id";
+
+export interface NativePoseIdentityBreak {
+  trackId: string;
+  timestamp: number;
+  reason: NativePoseIdentityBreakReason;
+}
+
+export interface NativePoseAnalysisRequest {
+  uri: string;
+  engine: NativePoseEngine;
+  expectedPeople: number;
+  sampleFps: number;
+  maxFormations: number;
+  minStableSeconds: number;
+}
+
+export interface NativePosePoint {
+  x: number;
+  y: number;
+}
+
+export interface NativePoseBBox {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+export interface NativePoseKeypoint extends NativePosePoint {
+  name?: string;
+  index?: number;
+  score: number;
+}
+
+export interface NativePosePerson {
+  trackId: string;
+  trackingState: NativePoseTrackingState;
+  identityConfidence: number;
+  confidence: number;
+  keypoints: NativePoseKeypoint[];
+  footPoint: NativePosePoint;
+  bbox: NativePoseBBox;
+  needsReview: boolean;
+}
+
+export interface NativePoseFrameDetection {
+  timestamp: number;
+  imageSize: {
+    width: number;
+    height: number;
+  };
+  persons: NativePosePerson[];
+  identityBreaks: NativePoseIdentityBreak[];
+  needsReview: boolean;
+}
+
+export interface NativePoseAnalysisResponse {
+  engine: NativePoseEngine;
+  platform: string;
+  model: string;
+  sampleFps: number;
+  processingTimeSeconds?: number;
+  frames: NativePoseFrameDetection[];
+}
+
+export interface AutoFormationSegment {
+  segmentId: string;
+  startTime: number;
+  endTime: number;
+  representativeTime: number;
+  confidence: number;
+  lowConfidence: boolean;
+  needsReview: boolean;
+  identityBreaks: NativePoseIdentityBreak[];
+  expectedPeople: number;
+  detectedPeople: number;
+  sourceFrameTimestamps: number[];
+  dancers: FormationDancer[];
+  unassignedTracks?: FormationTrackCandidate[];
+  linkedFormationId: string;
+}
+
+export interface FormationTransition {
+  transitionId: string;
+  fromFormationId: string;
+  toFormationId: string;
+  startTime: number;
+  endTime: number;
+  duration: number;
+  confidence: number;
+  needsReview?: boolean;
+  identityBreaks?: NativePoseIdentityBreak[];
+}
+
+export interface AutoFormationAnalysisRun {
+  engine: NativePoseEngine;
+  platform: string;
+  model: string;
+  sampleFps: number;
+  expectedPeople: number;
+  processedAt: string;
+  applicationStatus: "preview" | "applied";
+  processingTimeSeconds?: number;
+  frames: NativePoseFrameDetection[];
+  segments: AutoFormationSegment[];
+  formations: Formation[];
+  formationMarkers: FormationMarker[];
+  formationTransitions: FormationTransition[];
+}
+
+export type NativePoseEnergyImpact = "low" | "medium" | "high" | "unknown";
+
+export interface NativePoseCaseEvaluation {
+  caseId: string;
+  engine: NativePoseEngine;
+  complete: boolean;
+  identitySwitches: number;
+  trackFragments: number;
+  missedPeopleRate: number;
+  meanFootPointError: number | null;
+  formationSegmentAccuracy: number | null;
+  transitionIntervalAccuracy: number | null;
+  needsReviewRate: number;
+  processingSecondsPerVideoMinute: number | null;
+  peakMemoryMB: number | null;
+  energyImpact: NativePoseEnergyImpact;
+}
+
+export interface NativePoseEngineAggregate {
+  engine: NativePoseEngine;
+  caseIds: string[];
+  completeCaseIds: string[];
+  identitySwitches: number;
+  trackFragments: number;
+  meanMissedPeopleRate: number;
+  meanFootPointError: number | null;
+  meanFormationSegmentAccuracy: number | null;
+  meanTransitionIntervalAccuracy: number | null;
+  meanNeedsReviewRate: number;
+  meanProcessingSecondsPerVideoMinute: number | null;
+  peakMemoryMB: number | null;
+  energyImpact: NativePoseEnergyImpact;
+}
+
+export interface NativePoseAcceptanceThresholds {
+  requiredCaseIds: string[];
+  maxIdentitySwitchesPerCase: number;
+  maxMissedPeopleRate: number;
+  maxMeanFootPointError: number;
+  maxNeedsReviewRate: number;
+}
+
+export interface NativePoseEngineDecision {
+  status: "insufficient-evidence" | "no-qualified-engine" | "selected";
+  selectedEngine?: NativePoseEngine;
+  reason: string;
+}

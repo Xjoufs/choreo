@@ -5,6 +5,8 @@ import type { DanceProjectFile } from "../types/project";
 import type { ChoreographyState } from "../state/ChoreographyContext";
 import type { EditorState } from "../types";
 import { getProjectDancerCount } from "../utils/formationLayout";
+import { normalizeNativePoseAnalysisResponse } from "../native/ChoreoPose";
+import type { AutoFormationAnalysisRun, NativePoseEngine } from "../types/nativePose";
 
 /* ─── Storage backend ────────────────────────────────────── */
 
@@ -63,7 +65,7 @@ export function stateToProjectFile(
 ): DanceProjectFile {
   const now = new Date().toISOString();
   const { choreography, confirmedIds, correctionPointsMap, correctedPathsMap,
-    videoInfo, calibration, recognitionResult } = state;
+    videoInfo, calibration, recognitionResult, autoAnalysis, formationTransitions } = state;
 
   return {
     version: "0.1.0",
@@ -125,6 +127,8 @@ export function stateToProjectFile(
       name: typeof f.name === 'string' ? f.name : `队形 (已修复)`,
     })),
     formationMarkers: choreography.formationMarkers,
+    autoAnalysis: autoAnalysis ?? null,
+    formationTransitions: formationTransitions ?? [],
     editor: {
       confirmedIds,
       correctionPointsMap,
@@ -190,10 +194,66 @@ export function importProjectJSON(
             ? marker.expectedPeople
             : 4,
       }));
+    if (!parsed.autoAnalysis || typeof parsed.autoAnalysis !== "object") {
+      parsed.autoAnalysis = null;
+    } else {
+      parsed.autoAnalysis = normalizePersistedAutoAnalysis(parsed.autoAnalysis);
+    }
+    if (!Array.isArray(parsed.formationTransitions)) {
+      parsed.formationTransitions = [];
+    }
+    parsed.formationTransitions = parsed.formationTransitions.filter(
+      (transition) =>
+        transition &&
+        typeof transition.transitionId === "string" &&
+        typeof transition.fromFormationId === "string" &&
+        typeof transition.toFormationId === "string" &&
+        typeof transition.startTime === "number" &&
+        typeof transition.endTime === "number" &&
+        Number.isFinite(transition.startTime) &&
+        Number.isFinite(transition.endTime),
+    );
     return parsed;
   } catch {
     return null;
   }
+}
+
+function normalizePersistedAutoAnalysis(
+  analysis: AutoFormationAnalysisRun,
+): AutoFormationAnalysisRun {
+  const engine: NativePoseEngine = analysis.engine === "vision-2d" ||
+    analysis.model?.toLowerCase().includes("vision")
+    ? "vision-2d"
+    : "mediapipe";
+  const normalizedResponse = normalizeNativePoseAnalysisResponse(analysis, engine);
+  const segments = Array.isArray(analysis.segments)
+    ? analysis.segments.map((segment) => ({
+        ...segment,
+        needsReview: segment.needsReview ?? segment.lowConfidence ?? false,
+        identityBreaks: Array.isArray(segment.identityBreaks)
+          ? segment.identityBreaks
+          : [],
+        unassignedTracks: Array.isArray(segment.unassignedTracks)
+          ? segment.unassignedTracks
+          : [],
+      }))
+    : [];
+
+  return {
+    ...analysis,
+    engine,
+    applicationStatus: analysis.applicationStatus ?? "applied",
+    frames: normalizedResponse.frames,
+    segments,
+    formations: Array.isArray(analysis.formations) ? analysis.formations : [],
+    formationMarkers: Array.isArray(analysis.formationMarkers)
+      ? analysis.formationMarkers
+      : [],
+    formationTransitions: Array.isArray(analysis.formationTransitions)
+      ? analysis.formationTransitions
+      : [],
+  };
 }
 
 /* ─── Persistence ────────────────────────────────────────── */
@@ -236,11 +296,7 @@ export async function loadProject(id: string): Promise<DanceProjectFile | null> 
 
   const json = projectStore.get(id);
   if (!json) return null;
-  try {
-    return JSON.parse(json) as DanceProjectFile;
-  } catch {
-    return null;
-  }
+  return importProjectJSON(json);
 }
 
 export async function getProjectList(): Promise<SavedProjectEntry[]> {
