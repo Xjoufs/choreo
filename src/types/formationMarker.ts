@@ -7,7 +7,12 @@ export type FormationMarkerStatus =
   | "error";
 
 export interface MarkerAIRunSummary {
-  engine: "docker-yolo-pose" | "mediapipe-web";
+  engine:
+    | "docker-yolo-pose"
+    | "mediapipe-web"
+    | "ios-native-pose"
+    | "ios-vision-2d"
+    | "ios-mediapipe";
   model?: string;
   rawDetected: number;
   accepted: number;
@@ -16,6 +21,8 @@ export interface MarkerAIRunSummary {
   calibrated: boolean;
   depthUncertain?: boolean;
   depthReasons?: string[];
+  needsReview?: boolean;
+  identityBreaks?: number;
   error?: string;
 }
 

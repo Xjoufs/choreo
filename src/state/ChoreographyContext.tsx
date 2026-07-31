@@ -4,10 +4,16 @@ import { Platform } from "react-native";
 import type { Choreography, StagePoint, StageCalibration, VideoInfo, VideoRect, VideoStatus, VideoError } from "../types";
 import type { Formation, FormationDancer } from "../types/formation";
 import type { FormationMarker } from "../types/formationMarker";
+import type { AutoFormationAnalysisRun, FormationTransition } from "../types/nativePose";
 import type { RecognitionStatus, RecognitionResult } from "../types/recognition";
 import { mockRecognitionSource } from "../data/MockRecognitionSource";
 import { CVPipelineSource } from "../cv/CVPipelineSource";
 import { recognitionResultToDancers } from "../utils/recognitionAdapter";
+import {
+  applyFormationEditSnapshot,
+  takeFormationEditSnapshot,
+  type FormationEditSnapshot,
+} from "./formationEditHistory";
 
 type EditableSnapshot = Pick<
   ChoreographyState,
@@ -61,10 +67,14 @@ export interface ChoreographyState {
 
   /** 当前选中的队形 ID（T-051） */
   selectedFormationId: string | null;
+  /** Last offline native auto-analysis run used to create formations. */
+  autoAnalysis: AutoFormationAnalysisRun | null;
+  /** Transition intervals between adjacent generated formations. */
+  formationTransitions: FormationTransition[];
   /** Undo history for formation edits (snapshots of formations array). */
-  formationEditHistoryPast: Formation[][];
+  formationEditHistoryPast: FormationEditSnapshot[];
   /** Redo history for formation edits. */
-  formationEditHistoryFuture: Formation[][];
+  formationEditHistoryFuture: FormationEditSnapshot[];
 }
 
 /** 初始节拍标记（非识别数据，直接硬编码） */
@@ -106,6 +116,8 @@ const initialChoreographyState: ChoreographyState = {
   editHistoryFuture: [],
   recognitionSource: "none" as "none" | "mock" | "cv",
   selectedFormationId: null,
+  autoAnalysis: null,
+  formationTransitions: [],
   formationEditHistoryPast: [],
   formationEditHistoryFuture: [],
 };
@@ -145,6 +157,19 @@ export type ChoreographyAction =
   | { type: "UPDATE_FORMATION_MARKER"; payload: { markerId: string; patch: Partial<FormationMarker> } }
   | { type: "DELETE_FORMATION_MARKER"; payload: string }
   | { type: "SET_FORMATION_MARKERS"; payload: FormationMarker[] }
+  | { type: "SET_AUTO_FORMATION_ANALYSIS"; payload: AutoFormationAnalysisRun | null }
+  | { type: "SET_FORMATION_TRANSITIONS"; payload: FormationTransition[] }
+  | {
+      type: "APPLY_AUTO_FORMATION_ANALYSIS";
+      payload: AutoFormationAnalysisRun;
+      replaceExisting?: boolean;
+    }
+  | { type: "CONFIRM_FORMATION_REVIEW"; payload: string }
+  | { type: "CONFIRM_TRANSITION_REVIEW"; payload: string }
+  | {
+      type: "REBIND_FORMATION_TRACK";
+      payload: { formationId: string; trackId: string; dancerId: number };
+    }
   | { type: "SET_SELECTED_FORMATION_ID"; payload: string | null }
   | { type: "UNDO_FORMATION_EDIT" }
   | { type: "REDO_FORMATION_EDIT" }
@@ -159,6 +184,8 @@ export type ChoreographyAction =
         correctedPathsMap: Record<number, string[]>;
         formations: Formation[];
         formationMarkers: FormationMarker[];
+        autoAnalysis?: AutoFormationAnalysisRun | null;
+        formationTransitions?: FormationTransition[];
         selectedFormationId: string | null;
       };
     };
@@ -196,7 +223,7 @@ function withFormationEditHistory(
     ...patch,
     formationEditHistoryPast: [
       ...state.formationEditHistoryPast,
-      state.choreography.formations,
+      takeFormationEditSnapshot(state),
     ],
     formationEditHistoryFuture: [],
   };
@@ -432,6 +459,172 @@ function choreographyReducer(
           formationMarkers: action.payload.sort((a, b) => a.time - b.time),
         },
       };
+    case "SET_AUTO_FORMATION_ANALYSIS":
+      return { ...state, autoAnalysis: action.payload };
+    case "SET_FORMATION_TRANSITIONS":
+      return { ...state, formationTransitions: action.payload };
+    case "APPLY_AUTO_FORMATION_ANALYSIS": {
+      if (
+        state.choreography.formations.length > 0 &&
+        action.replaceExisting !== true
+      ) {
+        return {
+          ...state,
+          autoAnalysis: {
+            ...action.payload,
+            applicationStatus: "preview",
+          },
+        };
+      }
+      const appliedAnalysis: AutoFormationAnalysisRun = {
+        ...action.payload,
+        applicationStatus: "applied",
+      };
+      return withFormationEditHistory(state, {
+        choreography: {
+          ...state.choreography,
+          formations: appliedAnalysis.formations,
+          formationMarkers: appliedAnalysis.formationMarkers,
+        },
+        selectedFormationId:
+          appliedAnalysis.formations[0]?.formationId ?? null,
+        autoAnalysis: appliedAnalysis,
+        formationTransitions: appliedAnalysis.formationTransitions,
+      });
+    }
+    case "CONFIRM_FORMATION_REVIEW": {
+      const formationId = action.payload;
+      const resolveFormation = (formation: Formation): Formation =>
+        formation.formationId === formationId
+          ? { ...formation, needsReview: false }
+          : formation;
+      const formations = state.choreography.formations.map(resolveFormation);
+      const formationMarkers = state.choreography.formationMarkers.map((marker) =>
+        marker.linkedFormationId === formationId
+          ? {
+              ...marker,
+              status: "done" as const,
+              lastRun: marker.lastRun
+                ? { ...marker.lastRun, needsReview: false }
+                : marker.lastRun,
+            }
+          : marker,
+      );
+      const autoAnalysis = state.autoAnalysis
+        ? {
+            ...state.autoAnalysis,
+            formations: state.autoAnalysis.formations.map(resolveFormation),
+            segments: state.autoAnalysis.segments.map((segment) =>
+              segment.linkedFormationId === formationId
+                ? { ...segment, needsReview: false }
+                : segment,
+            ),
+            formationMarkers,
+          }
+        : null;
+      return withFormationEditHistory(state, {
+        choreography: {
+          ...state.choreography,
+          formations,
+          formationMarkers,
+        },
+        autoAnalysis,
+      });
+    }
+    case "CONFIRM_TRANSITION_REVIEW": {
+      const transitionId = action.payload;
+      const resolveTransition = (transition: FormationTransition): FormationTransition =>
+        transition.transitionId === transitionId
+          ? { ...transition, needsReview: false }
+          : transition;
+      const formationTransitions = state.formationTransitions.map(resolveTransition);
+      return withFormationEditHistory(state, {
+        formationTransitions,
+        autoAnalysis: state.autoAnalysis
+          ? {
+              ...state.autoAnalysis,
+              formationTransitions: state.autoAnalysis.formationTransitions.map(
+                resolveTransition,
+              ),
+            }
+          : null,
+      });
+    }
+    case "REBIND_FORMATION_TRACK": {
+      const { formationId, trackId, dancerId } = action.payload;
+      const startIndex = state.autoAnalysis?.formations.findIndex(
+        (formation) => formation.formationId === formationId,
+      ) ?? -1;
+      const rebindFormation = (formation: Formation, index: number): Formation => {
+        if (startIndex >= 0 && index < startIndex) return formation;
+        const candidate = formation.unassignedTracks?.find(
+          (item) => item.trackId === trackId,
+        );
+        if (!candidate) return formation;
+        return {
+          ...formation,
+          dancers: formation.dancers.map((dancer) =>
+            dancer.id === dancerId
+              ? {
+                  ...dancer,
+                  x: candidate.x,
+                  y: candidate.y,
+                  trackId: candidate.trackId,
+                  trackingState: candidate.trackingState,
+                  identityConfidence: candidate.identityConfidence,
+                  depthUncertain: candidate.confidence < 0.5,
+                }
+              : dancer,
+          ),
+          unassignedTracks: formation.unassignedTracks?.filter(
+            (item) => item.trackId !== trackId,
+          ),
+          needsReview: true,
+          isManuallyEdited: true,
+        };
+      };
+      const analysisFormations = state.autoAnalysis?.formations.map(rebindFormation);
+      const analysisSegments = state.autoAnalysis?.segments.map((segment, index) => {
+        if (startIndex >= 0 && index < startIndex) return segment;
+        const candidate = segment.unassignedTracks?.find(
+          (item) => item.trackId === trackId,
+        );
+        if (!candidate) return segment;
+        return {
+          ...segment,
+          dancers: segment.dancers.map((dancer) =>
+            dancer.id === dancerId
+              ? {
+                  ...dancer,
+                  x: candidate.x,
+                  y: candidate.y,
+                  trackId: candidate.trackId,
+                  trackingState: candidate.trackingState,
+                  identityConfidence: candidate.identityConfidence,
+                  depthUncertain: candidate.confidence < 0.5,
+                }
+              : dancer,
+          ),
+          unassignedTracks: segment.unassignedTracks?.filter(
+            (item) => item.trackId !== trackId,
+          ),
+          needsReview: true,
+        };
+      });
+      return withFormationEditHistory(state, {
+        choreography: {
+          ...state.choreography,
+          formations: state.choreography.formations.map(rebindFormation),
+        },
+        autoAnalysis: state.autoAnalysis && analysisFormations && analysisSegments
+          ? {
+              ...state.autoAnalysis,
+              formations: analysisFormations,
+              segments: analysisSegments,
+            }
+          : state.autoAnalysis,
+      });
+    }
     case "SET_SELECTED_FORMATION_ID":
       return { ...state, selectedFormationId: action.payload };
     case "UNDO_FORMATION_EDIT": {
@@ -440,13 +633,13 @@ function choreographyReducer(
         state.formationEditHistoryPast[
           state.formationEditHistoryPast.length - 1
         ];
+      const restored = applyFormationEditSnapshot(state, previous);
       return {
-        ...state,
-        choreography: { ...state.choreography, formations: previous },
+        ...restored,
         formationEditHistoryPast:
           state.formationEditHistoryPast.slice(0, -1),
         formationEditHistoryFuture: [
-          state.choreography.formations,
+          takeFormationEditSnapshot(state),
           ...state.formationEditHistoryFuture,
         ],
       };
@@ -454,12 +647,12 @@ function choreographyReducer(
     case "REDO_FORMATION_EDIT": {
       if (state.formationEditHistoryFuture.length === 0) return state;
       const next = state.formationEditHistoryFuture[0];
+      const restored = applyFormationEditSnapshot(state, next);
       return {
-        ...state,
-        choreography: { ...state.choreography, formations: next },
+        ...restored,
         formationEditHistoryPast: [
           ...state.formationEditHistoryPast,
-          state.choreography.formations,
+          takeFormationEditSnapshot(state),
         ],
         formationEditHistoryFuture:
           state.formationEditHistoryFuture.slice(1),
@@ -484,6 +677,8 @@ function choreographyReducer(
           formationMarkers: action.payload.formationMarkers,
         },
         selectedFormationId: action.payload.selectedFormationId,
+        autoAnalysis: action.payload.autoAnalysis ?? null,
+        formationTransitions: action.payload.formationTransitions ?? [],
         formationEditHistoryPast: [],
         formationEditHistoryFuture: [],
       };

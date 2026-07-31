@@ -27,6 +27,7 @@ export {
 export type {
   Formation,
   FormationDancer,
+  FormationTrackCandidate,
 } from "./formation";
 
 export type {
@@ -34,6 +35,22 @@ export type {
   FormationMarkerStatus,
   MarkerAIRunSummary,
 } from "./formationMarker";
+
+export type {
+  NativePoseEngine,
+  NativePoseTrackingState,
+  NativePoseIdentityBreak,
+  NativePoseAnalysisRequest,
+  NativePosePoint,
+  NativePoseBBox,
+  NativePoseKeypoint,
+  NativePosePerson,
+  NativePoseFrameDetection,
+  NativePoseAnalysisResponse,
+  AutoFormationAnalysisRun,
+  AutoFormationSegment,
+  FormationTransition,
+} from "./nativePose";
 
 export type {
   RecognitionStatus,
