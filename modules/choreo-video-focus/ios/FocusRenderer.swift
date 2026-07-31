@@ -1,7 +1,6 @@
 import AVFoundation
 import CoreImage
 import Foundation
-import Vision
 
 struct FocusExportRequest {
   let jobId: String
@@ -238,7 +237,7 @@ final class FocusRenderer {
   private let fileManager: FileManager
   private let compositor = FocusFrameCompositor()
   private let ciContext = CIContext()
-  private let maximumFaceSafetyDimension = 720
+  private lazy var privacyGuard = FocusFramePrivacyGuard(ciContext: ciContext)
 
   init(
     manifestStore: FocusManifestStore,
@@ -576,9 +575,9 @@ final class FocusRenderer {
     }
     let mandatoryReviewOverlaps = timeline.mandatoryReviewOverlaps(at: timestampMs)
     let existingMasks = timeline.nonTargetFaceMasks(at: timestampMs)
-    let faceMaskRects = try faceSafetyMasks(
+    let faceMaskRects = try privacyGuard.masks(
       orientedImage: orientedImage,
-      existingMasks: existingMasks,
+      historicalMasks: existingMasks,
       target: targetSample.bbox,
       mandatoryReviewOverlaps: mandatoryReviewOverlaps
     )
@@ -590,67 +589,6 @@ final class FocusRenderer {
       outputWidth: Int(outputSize.width),
       outputHeight: Int(outputSize.height)
     ))
-  }
-
-  private func faceSafetyMasks(
-    orientedImage: CIImage,
-    existingMasks: [(trackId: String, normalizedRect: CGRect, targetSafe: Bool)],
-    target: FocusBBox,
-    mandatoryReviewOverlaps: Bool
-  ) throws -> [(trackId: String, normalizedRect: CGRect, targetSafe: Bool)] {
-    let longestEdge = max(orientedImage.extent.width, orientedImage.extent.height)
-    let scale = min(1.0, CGFloat(maximumFaceSafetyDimension) / max(longestEdge, 1.0))
-    let derivative = scale < 1.0 ? orientedImage.transformed(by: CGAffineTransform(scaleX: scale, y: scale)) : orientedImage
-    guard let cgImage = ciContext.createCGImage(derivative, from: derivative.extent) else {
-      throw FocusRendererError.faceSafetyFailed
-    }
-    let faceRequest = VNDetectFaceRectanglesRequest()
-    let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
-    try handler.perform([faceRequest])
-    let observations = faceRequest.results ?? []
-    let targetCandidateIndexes = observations.enumerated().compactMap { index, observation in
-      let visionRect = observation.boundingBox
-      let rect = CGRect(
-        x: visionRect.origin.x,
-        y: 1.0 - visionRect.origin.y - visionRect.height,
-        width: visionRect.width,
-        height: visionRect.height
-      )
-      return isInsideTargetUpperRegion(rect, target: target) ? index : nil
-    }
-    let unambiguousTargetFace = !mandatoryReviewOverlaps && targetCandidateIndexes.count == 1
-    var masks = existingMasks
-    for (index, observation) in observations.enumerated() {
-      let visionRect = observation.boundingBox
-      let rect = expandedFaceRect(CGRect(
-        x: visionRect.origin.x,
-        y: 1.0 - visionRect.origin.y - visionRect.height,
-        width: visionRect.width,
-        height: visionRect.height
-      ))
-      let targetSafe = unambiguousTargetFace && targetCandidateIndexes.contains(index)
-      if targetSafe {
-        masks.append(("export-face-\(index)", rect, targetSafe: targetSafe))
-        continue
-      }
-      let alreadyCovered = masks.contains { !$0.targetSafe && $0.normalizedRect.contains(CGPoint(x: rect.midX, y: rect.midY)) }
-      if !alreadyCovered {
-        masks.append(("export-face-\(index)", rect, targetSafe: targetSafe))
-      }
-    }
-    return masks
-  }
-
-  private func expandedFaceRect(_ rect: CGRect) -> CGRect {
-    let horizontalExpansion = rect.width * 0.30
-    let verticalExpansion = rect.height * 0.30
-    let expanded = rect.insetBy(dx: -horizontalExpansion, dy: -verticalExpansion)
-    return expanded.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
-  }
-
-  private func isInsideTargetUpperRegion(_ face: CGRect, target: FocusBBox) -> Bool {
-    let upperTargetBoundary = target.y1 + (target.y2 - target.y1) * 0.45
-    return face.midX >= target.x1 && face.midX <= target.x2 && face.midY >= target.y1 && face.midY <= upperTargetBoundary
   }
 
   private func waitUntilReady(
@@ -682,7 +620,6 @@ enum FocusRendererError: Error, LocalizedError {
   case audioAppendFailed
   case readFailed
   case writeFailed
-  case faceSafetyFailed
   case mandatoryReviewUnresolved
   case cancelled
 
@@ -698,7 +635,6 @@ enum FocusRendererError: Error, LocalizedError {
     case .audioAppendFailed: return "export_audio_append_failed"
     case .readFailed: return "export_read_failed"
     case .writeFailed: return "export_write_failed"
-    case .faceSafetyFailed: return "export_face_safety_failed"
     case .mandatoryReviewUnresolved: return "mandatory_review_unresolved"
     case .cancelled: return "cancelled"
     }

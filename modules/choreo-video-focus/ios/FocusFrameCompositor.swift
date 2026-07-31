@@ -1,5 +1,93 @@
 import CoreImage
 import Foundation
+import Vision
+
+final class FocusFramePrivacyGuard {
+  private let ciContext: CIContext
+  private let maximumDetectionDimension = 720
+
+  init(ciContext: CIContext = CIContext()) {
+    self.ciContext = ciContext
+  }
+
+  func masks(
+    orientedImage: CIImage,
+    historicalMasks: [(trackId: String, normalizedRect: CGRect, targetSafe: Bool)],
+    target: FocusBBox,
+    mandatoryReviewOverlaps: Bool
+  ) throws -> [(trackId: String, normalizedRect: CGRect, targetSafe: Bool)] {
+    let longestEdge = max(orientedImage.extent.width, orientedImage.extent.height)
+    let scale = min(1.0, CGFloat(maximumDetectionDimension) / max(longestEdge, 1.0))
+    let detectionImage = scale < 1.0
+      ? orientedImage.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+      : orientedImage
+    guard let cgImage = ciContext.createCGImage(detectionImage, from: detectionImage.extent) else {
+      throw FocusFramePrivacyGuardError.detectionFailed
+    }
+
+    let faceRequest = VNDetectFaceRectanglesRequest()
+    let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+    try handler.perform([faceRequest])
+    let observations = faceRequest.results ?? []
+    guard !historicalMasks.isEmpty || !observations.isEmpty else {
+      throw FocusFramePrivacyGuardError.insufficientEvidence
+    }
+
+    let targetCandidateIndexes = observations.enumerated().compactMap { index, observation in
+      let rect = topLeftRect(observation.boundingBox)
+      return isInsideTargetUpperRegion(rect, target: target) ? index : nil
+    }
+    let unambiguousTargetFace = !mandatoryReviewOverlaps && targetCandidateIndexes.count == 1
+    var masks = historicalMasks.map { mask in
+      (
+        trackId: mask.trackId,
+        normalizedRect: mask.normalizedRect,
+        targetSafe: false
+      )
+    }
+
+    for (index, observation) in observations.enumerated() {
+      let rect = expandedFaceRect(topLeftRect(observation.boundingBox))
+      let targetSafe = unambiguousTargetFace && targetCandidateIndexes.contains(index)
+      masks.append(("frame-face-\(index)", rect, targetSafe: targetSafe))
+    }
+    return masks
+  }
+
+  private func topLeftRect(_ visionRect: CGRect) -> CGRect {
+    CGRect(
+      x: visionRect.origin.x,
+      y: 1.0 - visionRect.origin.y - visionRect.height,
+      width: visionRect.width,
+      height: visionRect.height
+    )
+  }
+
+  private func expandedFaceRect(_ rect: CGRect) -> CGRect {
+    let horizontalExpansion = rect.width * 0.30
+    let verticalExpansion = rect.height * 0.30
+    return rect
+      .insetBy(dx: -horizontalExpansion, dy: -verticalExpansion)
+      .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+  }
+
+  private func isInsideTargetUpperRegion(_ face: CGRect, target: FocusBBox) -> Bool {
+    let upperTargetBoundary = target.y1 + (target.y2 - target.y1) * 0.45
+    return face.midX >= target.x1 && face.midX <= target.x2 && face.midY >= target.y1 && face.midY <= upperTargetBoundary
+  }
+}
+
+enum FocusFramePrivacyGuardError: Error, LocalizedError {
+  case detectionFailed
+  case insufficientEvidence
+
+  var errorDescription: String? {
+    switch self {
+    case .detectionFailed: return "frame_privacy_detection_failed"
+    case .insufficientEvidence: return "frame_privacy_insufficient_evidence"
+    }
+  }
+}
 
 final class FocusFrameCompositor {
   struct Input {

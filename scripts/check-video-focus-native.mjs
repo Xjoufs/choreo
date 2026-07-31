@@ -132,6 +132,7 @@ const TASK7_SWIFT_STRING_TOKENS = new Map(
     "\\(jobId).mp4",
     "\\(request.jobId).partial.mp4",
     "\\(request.jobId).mp4",
+    "frame-face-\\(index)",
   ].map((value) => [value, `\u0000TASK7_SWIFT_STRING_${value}\u0000`]),
 );
 const TASK7_GENERIC_SWIFT_STRING_TOKEN = "\u0000TASK7_SWIFT_STRING_OTHER\u0000";
@@ -902,6 +903,48 @@ function hasTask6FrameCompositor(focusFrameCompositor) {
 
 // ── Task 6: Preview Bridge ────────────────────────────────────
 
+function hasSharedFramePrivacyGuard(focusFrameCompositor, focusRenderer, swiftModule) {
+  const guardType = extractSwiftType(focusFrameCompositor, "FocusFramePrivacyGuard", "class");
+  const masks = extractSwiftFunction(guardType, "masks");
+  const expandedFaceRect = extractSwiftFunction(guardType, "expandedFaceRect");
+  const isInsideTargetUpperRegion = extractSwiftFunction(guardType, "isInsideTargetUpperRegion");
+  const rendererType = extractSwiftType(focusRenderer, "FocusRenderer", "class");
+  const renderFrame = extractSwiftFunction(rendererType, "renderFrame");
+  const moduleType = extractSwiftType(swiftModule, "ChoreoVideoFocusModule", "class");
+  const definition = extractSwiftFunction(moduleType, "definition");
+  if (!guardType || !masks || !expandedFaceRect || !isInsideTargetUpperRegion || !renderFrame || !definition) {
+    return false;
+  }
+
+  const previewCall = findNamedCall(definition.source, definition.masked, "AsyncFunction", "renderPreviewFrame");
+  const previewClosure = trailingClosure(definition.source, definition.masked, previewCall);
+  if (!previewClosure) return false;
+
+  return hasPatterns(masks.source, [
+    /VNDetectFaceRectanglesRequest\s*\(\s*\)/,
+    /try\s+handler\.perform\s*\(\s*\[\s*faceRequest\s*\]\s*\)/,
+    /let\s+observations\s*=\s*faceRequest\.results\s*\?\?\s*\[\s*\]/,
+    /guard\s+!historicalMasks\.isEmpty\s*\|\|\s*!observations\.isEmpty\s+else\s*\{\s*throw\s+FocusFramePrivacyGuardError\.insufficientEvidence/,
+    /let\s+targetCandidateIndexes\s*=/,
+    /let\s+unambiguousTargetFace\s*=\s*!mandatoryReviewOverlaps\s*&&\s*targetCandidateIndexes\.count\s*==\s*1/,
+    /var\s+masks\s*=\s*historicalMasks\.map\s*\{[\s\S]*targetSafe:\s*false/,
+    /for\s*\(index,\s*observation\)\s+in\s+observations\.enumerated\s*\(\s*\)/,
+    /let\s+rect\s*=\s*expandedFaceRect\s*\(/,
+    /let\s+targetSafe\s*=\s*unambiguousTargetFace\s*&&\s*targetCandidateIndexes\.contains\s*\(\s*index\s*\)/,
+    /masks\.append\s*\(\s*\(\s*"frame-face-\\\(index\)"\s*,\s*rect\s*,\s*targetSafe:\s*targetSafe\s*\)\s*\)/,
+    /return\s+masks/,
+  ]) &&
+    /\*\s*0\.30\b/.test(expandedFaceRect.source) &&
+    /\*\s*0\.45\b/.test(isInsideTargetUpperRegion.source) &&
+    /let\s+faceMaskRects\s*=\s*try\s+privacyGuard\.masks\s*\([\s\S]*historicalMasks:\s*existingMasks[\s\S]*mandatoryReviewOverlaps:\s*mandatoryReviewOverlaps/.test(renderFrame.source) &&
+    /let\s+faceMaskInputs\s*=\s*try\s+self\.privacyGuard\.masks\s*\([\s\S]*historicalMasks:\s*historicalMasks[\s\S]*mandatoryReviewOverlaps:\s*mandatoryReviewOverlaps/.test(previewClosure) &&
+    /let\s+historicalMasks\s*=\s*boundedFaceSamples\.filter\s*\{\s*!\$0\.targetAssociation\s*\}[\s\S]*targetSafe:\s*false/.test(previewClosure) &&
+    /let\s+mandatoryReviewOverlaps\s*=\s*manifest\.reviewIntervals\.contains/.test(previewClosure) &&
+    !/VNDetectFaceRectanglesRequest/.test(renderFrame.source) &&
+    !/VNDetectFaceRectanglesRequest/.test(previewClosure) &&
+    !/targetSafe:\s*fs\.targetAssociation/.test(previewClosure);
+}
+
 function hasTask6PreviewBridge(swiftModule) {
   if (!swiftModule) return false;
   const source = stripSwiftComments(swiftModule);
@@ -988,12 +1031,17 @@ function hasTask6PreviewBridge(swiftModule) {
     /abs\s*\(\s*actualTimeMs\s*-\s*nearestTime\s*\)/.test(closureSource);
   if (!hasMaskDistance) return false;
 
-  // Throw when no mask set exists or nearest set is stale
-  const hasFailClosed =
-    /else\s+if\s+let\s+a\s*=\s*after\s*\{\s*nearestTime\s*=\s*a\s*\}\s*else\s*\{\s*throw\s+FocusAnalyzerError\.invalidRequest\s*\}/.test(closureSource) &&
+  // Missing or stale history must fall through to the shared per-frame Vision guard.
+  const hasPerFramePrivacyFallback =
+    /let\s+boundedFaceSamples\s*:\s*\[FocusFaceMaskSample\]/.test(closureSource) &&
+    /if\s+let\s+nearestTime[\s\S]*abs\s*\(\s*actualTimeMs\s*-\s*nearestTime\s*\)\s*<=\s*maxMaskDistanceMs/.test(closureSource) &&
+    /else\s*\{\s*boundedFaceSamples\s*=\s*\[\s*\]\s*\}/.test(closureSource) &&
+    /privacyGuard\.masks\s*\(/.test(closureSource) &&
+    !/guard\s+!nearestFaceSamples\.isEmpty/.test(closureSource);
+  const hasLegacyHistoricalFailClosed =
     /guard\s+!nearestFaceSamples\.isEmpty\s+else\s*\{\s*throw\s+FocusAnalyzerError\.invalidRequest\s*\}/.test(closureSource) &&
     /guard\s+abs\s*\(\s*actualTimeMs\s*-\s*nearestTime\s*\)\s*<=\s*maxMaskDistanceMs\s+else\s*\{\s*throw\s+FocusAnalyzerError\.invalidRequest\s*\}/.test(closureSource);
-  if (!hasFailClosed) return false;
+  if (!hasPerFramePrivacyFallback && !hasLegacyHistoricalFailClosed) return false;
 
   // Preview dimensions derived in pixel space with long edge 720
   const has720Limit =
@@ -1153,7 +1201,7 @@ function hasTask7NativeExport(focusRenderer, focusManifestStore, focusJobRegistr
   const manifestStoreCode = canonicalizeTask7SwiftSource(focusManifestStore);
   const compositorCode = canonicalizeTask7SwiftSource(focusFrameCompositor);
   return (
-    evaluateTask7NativeExport(focusRenderer, focusManifestStore, focusJobRegistry, swiftModule)
+    evaluateTask7NativeExport(focusRenderer, focusManifestStore, focusJobRegistry, swiftModule, focusFrameCompositor)
       .every((check) => check.ok) &&
     /rounded\(\.down\)/.test(rendererCode) &&
     /func\s+validateOwnedURL/.test(manifestStoreCode) &&
@@ -1162,11 +1210,12 @@ function hasTask7NativeExport(focusRenderer, focusManifestStore, focusJobRegistr
   );
 }
 
-function evaluateTask7NativeExport(focusRenderer, focusManifestStore, focusJobRegistry, swiftModule) {
+function evaluateTask7NativeExport(focusRenderer, focusManifestStore, focusJobRegistry, swiftModule, focusFrameCompositor) {
   const rendererCode = canonicalizeTask7SwiftSource(focusRenderer);
   const storeCode = canonicalizeTask7SwiftSource(focusManifestStore);
   const registryCode = canonicalizeTask7SwiftSource(focusJobRegistry);
   const moduleCode = canonicalizeTask7SwiftSource(swiftModule);
+  const privacyGuardCode = canonicalizeTask7SwiftSource(focusFrameCompositor);
   const requestType = extractSwiftType(rendererCode, "FocusExportRequest", "struct");
   const requestInitializer = extractSwiftInitializer(requestType);
   const requestInitSource = requestInitializer?.source ?? "";
@@ -1177,9 +1226,10 @@ function evaluateTask7NativeExport(focusRenderer, focusManifestStore, focusJobRe
   const makeVideoCompositionSource = makeVideoComposition?.source ?? "";
   const renderFrame = extractSwiftFunction(rendererType, "renderFrame");
   const renderFrameSource = renderFrame?.source ?? "";
-  const faceSafetyMasks = extractSwiftFunction(rendererType, "faceSafetyMasks");
+  const privacyGuardType = extractSwiftType(privacyGuardCode, "FocusFramePrivacyGuard", "class");
+  const faceSafetyMasks = extractSwiftFunction(privacyGuardType, "masks");
   const faceSafetyMasksSource = faceSafetyMasks?.source ?? "";
-  const isInsideTargetUpperRegion = extractSwiftFunction(rendererType, "isInsideTargetUpperRegion");
+  const isInsideTargetUpperRegion = extractSwiftFunction(privacyGuardType, "isInsideTargetUpperRegion");
   const isInsideTargetUpperRegionSource = isInsideTargetUpperRegion?.source ?? "";
   const validatedManifest = extractSwiftFunction(rendererType, "validatedManifest");
   const validatedManifestSource = validatedManifest?.source ?? "";
@@ -1219,7 +1269,7 @@ function evaluateTask7NativeExport(focusRenderer, focusManifestStore, focusJobRe
     "task7-media-integrity": /let\s+actualWidth\s*=/.test(rendererCode) && /let\s+actualHeight\s*=/.test(rendererCode) && /durationMs\s*==\s*manifest\.durationMs/.test(rendererCode) && /actualWidth\s*==\s*manifest\.sourceWidth/.test(rendererCode) && /actualHeight\s*==\s*manifest\.sourceHeight/.test(rendererCode) && /max\(actualWidth,\s*actualHeight\)\s*<=\s*4096/.test(rendererCode) && /guard\s+normalizedRequest\s*==\s*normalizedManifest\s+else/.test(rendererCode),
     "task7-video-pipeline": /AVAssetReaderVideoCompositionOutput/.test(exportOwnedSource) && /AVAssetWriterInputPixelBufferAdaptor/.test(exportOwnedSource) && /AVVideoCodecType\.h264/.test(exportOwnedSource) && /CMSampleBufferGetPresentationTimeStamp\(sampleBuffer\)/.test(exportOwnedSource) && /withPresentationTime:\s*timestamp/.test(exportOwnedSource),
     "task7-audio-coordination": /AVAssetReaderTrackOutput/.test(rendererCode) && /audioWriterInput\.append\(audioSampleBuffer\)/.test(rendererCode) && /nextVideoSample/.test(rendererCode) && /nextAudioSample/.test(rendererCode),
-    "task7-frame-privacy": /let\s+rendered\s*=\s*try\s+renderFrame/.test(exportOwnedSource) && /return\s+try\s+compositor\.render/.test(renderFrameSource) && /let\s+faceMaskRects\s*=\s*try\s+faceSafetyMasks/.test(renderFrameSource) && /VNDetectFaceRectanglesRequest/.test(faceSafetyMasksSource) && /isInsideTargetUpperRegion\(rect,\s*target:\s*target\)/.test(faceSafetyMasksSource) && /maximumFaceSafetyDimension\s*=\s*720/.test(rendererCode) && /\*\s*0\.45/.test(isInsideTargetUpperRegionSource),
+    "task7-frame-privacy": /let\s+rendered\s*=\s*try\s+renderFrame/.test(exportOwnedSource) && /return\s+try\s+compositor\.render/.test(renderFrameSource) && /let\s+faceMaskRects\s*=\s*try\s+privacyGuard\.masks/.test(renderFrameSource) && /VNDetectFaceRectanglesRequest/.test(faceSafetyMasksSource) && /isInsideTargetUpperRegion\(rect,\s*target:\s*target\)/.test(faceSafetyMasksSource) && /maximumDetectionDimension\s*=\s*720/.test(privacyGuardCode) && /\*\s*0\.45/.test(isInsideTargetUpperRegionSource),
     "task7-cancellation": /jobRegistry\.withJobIOLock\(jobId:\s*request\.jobId\)/.test(rendererCode) && /func\s+waitUntilReady\([\s\S]*jobRegistry\.isCancelled[\s\S]*reader\.status[\s\S]*writer\.status/.test(rendererCode) && /guard\s+!jobRegistry\.isCancelled\(jobId:\s*request\.jobId\)\s+else[\s\S]*audioWriterInput\.append/.test(rendererCode) && /removeItem\(at:\s*partialURL\)/.test(rendererCode),
     "task7-finalization": /finishWriting/.test(rendererCode) && /writer\.status\s*==\s*\.completed/.test(rendererCode) && /replaceItemAt\(finalURL,\s*withItemAt:\s*partialURL\)/.test(rendererCode) && /moveItem\(at:\s*partialURL,\s*to:\s*finalURL\)/.test(rendererCode),
     "task7-owned-deletion": /resolvedJobDirectory/.test(storeCode) && /resolvedFinalURL/.test(storeCode) && /guard\s+isContained\(resolvedJobDirectory,\s*in:\s*resolvedRoot\)\s+else/.test(storeCode) && /guard\s+isContained\(resolvedFinalURL,\s*in:\s*resolvedRoot\)\s+else/.test(storeCode) && /guard\s+validatedOutput\s*==\s*finalURL\s+else/.test(storeCode) && /withJobIOLock/.test(registryCode),
@@ -1232,8 +1282,8 @@ function evaluateTask7NativeExport(focusRenderer, focusManifestStore, focusJobRe
     "task7-manifest-media-match": /durationMs\s*==\s*manifest\.durationMs/.test(rendererCode) && /actualWidth\s*==\s*manifest\.sourceWidth/.test(rendererCode) && /actualHeight\s*==\s*manifest\.sourceHeight/.test(rendererCode),
     "task7-delete-manifest-source": /guard\s+let\s+manifest\s*=\s*try\s+loadCheckpoint\(jobId:\s*jobId\)\s+else/.test(storeCode) && /guard\s+let\s+sourceURL/.test(storeCode) && /!isContained\(sourceURL,\s*in:\s*jobDirectoryURL\),\s*sourceURL\s*!=\s*finalURL/.test(storeCode),
     "task7-final-replace": /if\s+fileManager\.fileExists\(atPath:\s*finalURL\.path\)\s*\{\s*_\s*=\s*try\s+fileManager\.replaceItemAt\(finalURL,\s*withItemAt:\s*partialURL\)/.test(rendererCode),
-    "task7-target-face-uniqueness": /let\s+targetCandidateIndexes\s*=/.test(rendererCode) && /let\s+unambiguousTargetFace\s*=\s*!mandatoryReviewOverlaps\s*&&\s*targetCandidateIndexes\.count\s*==\s*1/.test(rendererCode) && /targetCandidateIndexes\.contains\(index\)/.test(rendererCode) && /upperTargetBoundary/.test(rendererCode) && /\*\s*0\.45/.test(rendererCode),
-    "task7-target-mask-provenance": /if\s+targetSafe\s*\{\s*masks\.append\(\([^,]+,\s*rect,\s*targetSafe:\s*targetSafe\)\)\s*continue\s*\}/.test(faceSafetyMasksSource) && !/masks\s*\[[^\]]+\]\s*=/.test(faceSafetyMasksSource) && !/masks\.(?:remove|removeAll|replaceSubrange)\s*\(/.test(faceSafetyMasksSource) && !/matchingTargetAssociatedMask/.test(faceSafetyMasksSource) && /return\s+masks/.test(faceSafetyMasksSource),
+    "task7-target-face-uniqueness": /let\s+targetCandidateIndexes\s*=/.test(privacyGuardCode) && /let\s+unambiguousTargetFace\s*=\s*!mandatoryReviewOverlaps\s*&&\s*targetCandidateIndexes\.count\s*==\s*1/.test(privacyGuardCode) && /targetCandidateIndexes\.contains\(index\)/.test(privacyGuardCode) && /upperTargetBoundary/.test(privacyGuardCode) && /\*\s*0\.45/.test(privacyGuardCode),
+    "task7-target-mask-provenance": /var\s+masks\s*=\s*historicalMasks\.map\s*\{[\s\S]*targetSafe:\s*false/.test(faceSafetyMasksSource) && new RegExp("masks\\.append\\(\\(" + task7SwiftStringPattern("frame-face-\\(index)") + ",\\s*rect,\\s*targetSafe:\\s*targetSafe\\)\\)").test(faceSafetyMasksSource) && !/masks\s*\[[^\]]+\]\s*=/.test(faceSafetyMasksSource) && !/masks\.(?:remove|removeAll|replaceSubrange)\s*\(/.test(faceSafetyMasksSource) && /return\s+masks/.test(faceSafetyMasksSource),
     "task7-result-dimension-types": /return\s+FocusExportResult\([\s\S]*width:\s*Int\(outputSize\.width\),\s*height:\s*Int\(outputSize\.height\)/.test(exportOwnedSource),
     "task7-export-path-ownership": partialValidation >= 0 && finalValidation > partialValidation && firstExportFileOperation > finalValidation && /let\s+partialCandidateURL\s*=\s*try\s+manifestStore\.partialExportURL/.test(exportOwnedSource) && /let\s+finalCandidateURL\s*=\s*try\s+manifestStore\.finalExportURL/.test(exportOwnedSource) && /let\s+resolvedSourceURL\s*=\s*sourceURL\.resolvingSymlinksInPath\(\)\.standardizedFileURL/.test(exportOwnedSource) && new RegExp(`partialURL\\.lastPathComponent\\s*==\\s*${task7SwiftStringPattern("\\(request.jobId).partial.mp4")}`).test(exportOwnedSource) && new RegExp(`finalURL\\.lastPathComponent\\s*==\\s*${task7SwiftStringPattern("\\(request.jobId).mp4")}`).test(exportOwnedSource) && /partialURL\s*!=\s*resolvedSourceURL,\s*finalURL\s*!=\s*resolvedSourceURL/.test(exportOwnedSource) && partialExportURLSource.includes(task7SwiftStringToken("\\(jobId).partial.mp4")) && /guard\s+isContained\(resolvedJobDirectory,\s*in:\s*resolvedRoot\)\s+else/.test(validateOwnedURLSource) && /guard\s+isContained\(resolvedFinalURL,\s*in:\s*resolvedRoot\)\s+else/.test(validateOwnedURLSource),
     "task7-source-frame-timing": /composition\.sourceTrackIDForFrameTiming\s*=\s*track\.trackID/.test(makeVideoCompositionSource) && /let\s+minimumFrameDuration\s*=\s*track\.minFrameDuration/.test(makeVideoCompositionSource) && !/nominalFrameRate\s*\.rounded/.test(makeVideoCompositionSource) && !/CMTime\(\s*value:\s*1,\s*timescale:\s*1\s*\)/.test(makeVideoCompositionSource),
@@ -1420,6 +1470,12 @@ export function evaluateVideoFocusNativeReadiness({
   );
 
   checks.push(
+    hasSharedFramePrivacyGuard(focusFrameCompositor, focusRenderer, swiftModule)
+      ? pass("shared-frame-privacy-guard", "shared per-frame privacy guard", "Preview and export share Vision face classification, conservative historical masks, expanded mosaics, and an empty-evidence rejection.")
+      : fail("shared-frame-privacy-guard", "shared per-frame privacy guard", "Preview or export can bypass the shared per-frame Vision privacy decision or accept a frame without fresh historical or detected-face evidence.", "Route both preview and export through FocusFramePrivacyGuard; reject empty historical plus empty Vision evidence and only clear one unambiguous target-upper face outside mandatory review."),
+  );
+
+  checks.push(
     hasTask6PreviewBridge(swiftModule)
       ? pass("task6-preview-bridge", "Task 6 preview bridge", "ChoreoVideoFocusModule validates job/manifest/source, uses actual decoded time, bounded mask selection, 720 limit, and atomic replacement.")
       : fail("task6-preview-bridge", "Task 6 preview bridge", "ChoreoVideoFocusModule is missing job/manifest/source validation, actual decoded time, bounded mask selection, 720 limit, or atomic replacement.", "Add job/manifest/source validation, actualTimeSeconds guards, mask distance bound, 720 limit, and atomic replacement in ChoreoVideoFocusModule."),
@@ -1431,7 +1487,13 @@ export function evaluateVideoFocusNativeReadiness({
       : fail("task6-preview-wrapper", "Task 6 preview wrapper", "TypeScript wrapper is missing job ID regex, URI validation, time/aspect guards, response validation, or renderPreviewFrame exposure.", "Add JOB_ID_PATTERN, URI/time/aspect validation, response guards, and renderPreviewFrame in ChoreoVideoFocus.ts."),
   );
 
-  const task7Checks = evaluateTask7NativeExport(focusRenderer, focusManifestStore, focusJobRegistry, swiftModule);
+  const task7Checks = evaluateTask7NativeExport(
+    focusRenderer,
+    focusManifestStore,
+    focusJobRegistry,
+    swiftModule,
+    focusFrameCompositor,
+  );
   for (const check of task7Checks) {
     checks.push(
       check.ok

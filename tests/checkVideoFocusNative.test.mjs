@@ -26,6 +26,7 @@ const requiredCheckIds = [
   "scope-boundary",
   "task6-crop-planner",
   "task6-frame-compositor",
+  "shared-frame-privacy-guard",
   "task6-preview-bridge",
   "task6-preview-wrapper",
   "task7-native-export",
@@ -86,6 +87,12 @@ for (const id of [
     `Approved Task 4/6 readiness check ${id} must remain green while adding export readiness.`,
   );
 }
+
+assert.equal(
+  report.checks.find((check) => check.id === "shared-frame-privacy-guard")?.ok,
+  true,
+  "Preview and export must share one per-frame Vision privacy guard that rejects empty historical and detection evidence.",
+);
 
 assert.equal(
   report.checks.find((check) => check.id === "task7-target-mask-provenance")?.ok,
@@ -485,9 +492,9 @@ for (const [key, needle, replacement, checkId, message, replaceAll] of [
   ["focusManifestStore", "guard let manifest = try loadCheckpoint(jobId: jobId) else", "if let manifest = try loadCheckpoint(jobId: jobId)", "task7-delete-manifest-source", "Deletion must reject a missing manifest."],
   ["focusManifestStore", "!isContained(sourceURL, in: jobDirectoryURL), sourceURL != finalURL", "true", "task7-delete-manifest-source", "Deletion must reject a source contained by the job tree or equal to final output."],
   ["focusRenderer", "replaceItemAt(finalURL, withItemAt: partialURL)", "moveItem(at: partialURL, to: finalURL)", "task7-final-replace", "Existing final output must use the atomic replacement branch."],
-  ["focusRenderer", "* 0.45", "* 1.0", "task7-target-face-uniqueness", "Only the upper 45 percent of the target body may qualify."],
-  ["focusRenderer", "!mandatoryReviewOverlaps", "true", "task7-target-face-uniqueness", "Mandatory review overlap must prevent clear-face output."],
-  ["focusRenderer", "targetCandidateIndexes.count == 1", "targetCandidateIndexes.count >= 1", "task7-target-face-uniqueness", "Multiple qualifying faces must remain mosaic-masked."],
+  ["focusFrameCompositor", "* 0.45", "* 1.0", "task7-target-face-uniqueness", "Only the upper 45 percent of the target body may qualify."],
+  ["focusFrameCompositor", "!mandatoryReviewOverlaps", "true", "task7-target-face-uniqueness", "Mandatory review overlap must prevent clear-face output."],
+  ["focusFrameCompositor", "targetCandidateIndexes.count == 1", "targetCandidateIndexes.count >= 1", "task7-target-face-uniqueness", "Multiple qualifying faces must remain mosaic-masked."],
 ]) {
   assertTask7FixtureFails(
     { [key]: replaceAll ? replaceAllRequired(input[key], needle, replacement) : replaceRequired(input[key], needle, replacement) },
@@ -498,6 +505,51 @@ for (const [key, needle, replacement, checkId, message, replaceAll] of [
 
 function assertTask7FixtureFails(overrides, checkId, message) {
   assertFixtureCheckFails(overrides, checkId, message);
+}
+
+for (const [key, needle, replacement, message] of [
+  [
+    "focusFrameCompositor",
+    "guard !historicalMasks.isEmpty || !observations.isEmpty else",
+    "guard true else",
+    "A frame without fresh historical masks or Vision detections must fail closed.",
+  ],
+  [
+    "focusFrameCompositor",
+    "targetCandidateIndexes.count == 1",
+    "targetCandidateIndexes.count >= 1",
+    "More than one face in the target upper region must keep every face masked.",
+  ],
+  [
+    "focusFrameCompositor",
+    "!mandatoryReviewOverlaps",
+    "true",
+    "Mandatory-review overlap must prevent a detected target face from remaining clear.",
+  ],
+  [
+    "focusFrameCompositor",
+    "targetSafe: false\n      )",
+    "targetSafe: mask.targetSafe\n      )",
+    "Historical masks must always remain conservative and never carry target-safe provenance.",
+  ],
+  [
+    "focusRenderer",
+    "let faceMaskRects = try privacyGuard.masks(",
+    "let faceMaskRects = existingMasks\n    _ = try privacyGuard.masks(",
+    "Export must consume the shared per-frame privacy decision.",
+  ],
+  [
+    "swiftModule",
+    "let faceMaskInputs = try self.privacyGuard.masks(",
+    "let faceMaskInputs = historicalMasks\n      _ = try self.privacyGuard.masks(",
+    "Preview must consume the same per-frame privacy decision as export.",
+  ],
+]) {
+  assertFixtureCheckFails(
+    { [key]: replaceRequired(input[key], needle, replacement) },
+    "shared-frame-privacy-guard",
+    message,
+  );
 }
 
 assertTask7FixtureFails(
@@ -720,7 +772,7 @@ for (const [key, needle, replacement, message, replaceAll] of [
   ["focusRenderer", "rounded(.down)", "rounded()", "Output sizing must round dimensions down before enforcing even values.", true],
   ["focusRenderer", "AVAssetReaderVideoCompositionOutput", "WrongVideoOutput", "Export must use an oriented video composition reader output."],
   ["focusRenderer", "AVAssetReaderTrackOutput", "WrongAudioOutput", "Export must preserve the source audio timeline with a reader track output.", true],
-  ["focusRenderer", "VNDetectFaceRectanglesRequest", "WrongFaceRequest", "Every export frame needs a Vision face safety pass."],
+  ["focusFrameCompositor", "VNDetectFaceRectanglesRequest", "WrongFaceRequest", "Every export frame needs a Vision face safety pass."],
   ["focusRenderer", "jobRegistry.isCancelled(jobId: request.jobId)", "false", "Cancellation must be checked before export appends and final rename.", true],
   ["focusRenderer", "moveItem(at: partialURL, to: finalURL)", "moveItem(at: finalURL, to: partialURL)", "Completed export must atomically move partial output to the final path."],
   ["focusManifestStore", "func validateOwnedURL", "func wrongOwnedURL", "Deletion must validate standardized owned URLs."],
@@ -742,7 +794,7 @@ for (const [key, needle, replacement, checkId, message, replaceAll] of [
   ["focusRenderer", "layerInstruction.setTransform(track.preferredTransform, at: .zero)", "layerInstruction.setTransform(.identity, at: .zero)", "task7-preferred-transform-scope", "The reader composition must apply the preferred track transform."],
   ["focusRenderer", "withPresentationTime: timestamp", "withPresentationTime: .zero", "task7-video-pipeline", "Video frames must preserve source presentation timestamps."],
   ["focusRenderer", "let rendered = try renderFrame", "let rendered = try skippedRenderFrame", "task7-frame-privacy", "Each exported video frame must render through the shared compositor."],
-  ["focusRenderer", "let faceMaskRects = try faceSafetyMasks", "let faceMaskRects = existingMasks", "task7-frame-privacy", "Each exported frame must execute the Vision face safety pass."],
+  ["focusRenderer", "let faceMaskRects = try privacyGuard.masks", "let faceMaskRects = existingMasks", "task7-frame-privacy", "Each exported frame must execute the Vision face safety pass."],
   ["focusRenderer", "jobRegistry.isCancelled(jobId: jobId)", "false", "task7-cancellation", "Backpressure waiting must observe cancellation.", true],
   ["focusManifestStore", "guard isContained(resolvedJobDirectory, in: resolvedRoot) else", "guard true else", "task7-owned-deletion", "A resolved job-directory symlink must remain contained by the resolved feature root."],
   ["focusManifestStore", "guard isContained(resolvedFinalURL, in: resolvedRoot) else", "guard true else", "task7-owned-deletion", "A resolved final-output symlink must remain contained by the resolved feature root."],
@@ -769,7 +821,7 @@ assertTask7FixtureFails(
 
 for (const [key, needle, replacement, checkId, message] of [
   [
-    "focusRenderer",
+    "focusFrameCompositor",
     "      let targetSafe = unambiguousTargetFace && targetCandidateIndexes.contains(index)",
     `      let targetSafe = unambiguousTargetFace && targetCandidateIndexes.contains(index)
       if targetSafe, !masks.isEmpty {
@@ -779,9 +831,9 @@ for (const [key, needle, replacement, checkId, message] of [
     "An existing non-target mask must never be promoted to target-safe.",
   ],
   [
-    "focusRenderer",
-    'masks.append(("export-face-\\(index)", rect, targetSafe: targetSafe))',
-    'masks.append(("export-face-\\(index)", masks.first?.normalizedRect ?? rect, targetSafe: targetSafe))',
+    "focusFrameCompositor",
+    'masks.append(("frame-face-\\(index)", rect, targetSafe: targetSafe))',
+    'masks.append(("frame-face-\\(index)", masks.first?.normalizedRect ?? rect, targetSafe: targetSafe))',
     "task7-target-mask-provenance",
     "A safe target candidate must use the exact expanded Vision rectangle.",
   ],
@@ -795,8 +847,8 @@ for (const [key, needle, replacement, checkId, message] of [
 
 assertTask7FixtureFails(
   {
-    focusRenderer: replaceRequired(
-      input.focusRenderer,
+    focusFrameCompositor: replaceRequired(
+      input.focusFrameCompositor,
       "      let targetSafe = unambiguousTargetFace && targetCandidateIndexes.contains(index)",
       `      let targetSafe = unambiguousTargetFace && targetCandidateIndexes.contains(index)
       if targetSafe, let overwideIndex = masks.firstIndex(where: {
@@ -816,8 +868,8 @@ assertTask7FixtureFails(
 
 assertTask7FixtureFails(
   {
-    focusRenderer: replaceRequired(
-      input.focusRenderer,
+    focusFrameCompositor: replaceRequired(
+      input.focusFrameCompositor,
       "      let targetSafe = unambiguousTargetFace && targetCandidateIndexes.contains(index)",
       `      let targetSafe = unambiguousTargetFace && targetCandidateIndexes.contains(index)
       if targetSafe, let overlapIndex = masks.firstIndex(where: {
@@ -915,8 +967,8 @@ assertTask7FixtureFails(
 
 assertTask7FixtureFails(
   {
-    focusRenderer: `${replaceRequired(
-      input.focusRenderer,
+    focusFrameCompositor: `${replaceRequired(
+      input.focusFrameCompositor,
       "targetCandidateIndexes.count == 1",
       "targetCandidateIndexes.count >= 1",
     )}\n// targetCandidateIndexes.count == 1\nlet privacyDecoy = \"* 0.45\"`,
@@ -1091,15 +1143,9 @@ for (const [needle, replacement, message] of [
   ["return URL(fileURLWithPath: manifest.sourceUri).resolvingSymlinksInPath().standardizedFileURL", "return URL(fileURLWithPath: manifest.sourceUri).standardizedFileURL", "Native preview must normalize a path manifest source."],
   ["actualTimeSeconds >= 0.0", "actualTimeSeconds >= -1.0", "Native preview must reject negative decoded time."],
   ["actualTimeSeconds <= 600.0", "actualTimeSeconds <= 601.0", "Native preview must reject decoded time above 600 seconds."],
-  ["guard !nearestFaceSamples.isEmpty else", "guard true else", "Native preview must fail closed when the chosen mask set is empty."],
-  ["guard abs(actualTimeMs - nearestTime) <= maxMaskDistanceMs else", "guard abs(timeMs - nearestTime) <= maxMaskDistanceMs else", "Mask staleness must be calculated from actual decoded time."],
-  ["guard abs(actualTimeMs - nearestTime) <= maxMaskDistanceMs else", "guard abs(actualTimeMs - nearestTime) >= maxMaskDistanceMs else", "Mask staleness must retain the maximum-distance comparison."],
-  [
-    "guard abs(actualTimeMs - nearestTime) <= maxMaskDistanceMs else {\r\n        throw FocusAnalyzerError.invalidRequest\r\n      }",
-    "guard abs(actualTimeMs - nearestTime) <= maxMaskDistanceMs else {\r\n        return [:]\r\n      }",
-    "A stale mask set must fail closed instead of returning a preview result.",
-  ],
-  ["throw FocusAnalyzerError.invalidRequest\r\n        }\r\n      }\r\n\r\n      let nearestFaceSamples", "return [:]\r\n        }\r\n      }\r\n\r\n      let nearestFaceSamples", "Native preview must fail closed when there are no face sample times."],
+  ["if let nearestTime, abs(actualTimeMs - nearestTime) <= maxMaskDistanceMs {", "if let nearestTime, abs(timeMs - nearestTime) <= maxMaskDistanceMs {", "Mask staleness must be calculated from actual decoded time."],
+  ["if let nearestTime, abs(actualTimeMs - nearestTime) <= maxMaskDistanceMs {", "if let nearestTime, abs(actualTimeMs - nearestTime) >= maxMaskDistanceMs {", "Mask staleness must retain the maximum-distance comparison."],
+  ["boundedFaceSamples = []", "throw FocusAnalyzerError.invalidRequest", "Missing or stale historical masks must fall through to per-frame Vision instead of bypassing the shared guard."],
   ["let pixelCropW = crop.normalizedCrop.width * sourceWidth", "let pixelCropW = crop.normalizedCrop.width", "Preview width must be derived in source pixel space."],
   ["let pixelCropH = crop.normalizedCrop.height * sourceHeight", "let pixelCropH = crop.normalizedCrop.height", "Preview height must be derived in source pixel space."],
   [

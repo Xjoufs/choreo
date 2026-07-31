@@ -8,6 +8,7 @@ import ImageIO
 public class ChoreoVideoFocusModule: Module {
   private let jobRegistry = FocusJobRegistry()
   private let manifestStore = FocusManifestStore()
+  private let privacyGuard = FocusFramePrivacyGuard()
   private lazy var analyzer = FocusAnalyzer(
     detector: FocusVisionDetector(),
     manifestStore: manifestStore,
@@ -171,11 +172,14 @@ public class ChoreoVideoFocusModule: Module {
       guard let crop = crops.last else {
         throw FocusAnalyzerError.invalidRequest
       }
+      guard let targetSample = samplesThroughTime.last else {
+        throw FocusAnalyzerError.invalidRequest
+      }
 
       // ── Select nearest safe face-mask sample set using actual decoded frame time ──
       // Find the closest face sample time to actualTimeMs
       let faceSampleTimes = Set(manifest.faceSamples.map(\.timeMs)).sorted()
-      let nearestTime: Int
+      let nearestTime: Int?
       if let exact = faceSampleTimes.first(where: { $0 == actualTimeMs }) {
         nearestTime = exact
       } else {
@@ -190,17 +194,15 @@ public class ChoreoVideoFocusModule: Module {
           nearestTime = a
         } else {
           // No face samples at all — privacy fail-closed: no mask → reject
-          throw FocusAnalyzerError.invalidRequest
+          nearestTime = nil
         }
       }
 
-      let nearestFaceSamples = manifest.faceSamples.filter { $0.timeMs == nearestTime }
+      let nearestFaceSamples = nearestTime.map { selectedTime in
+        manifest.faceSamples.filter { $0.timeMs == selectedTime }
+      } ?? []
 
       // If no face samples at all, fail closed — never render without masks
-      guard !nearestFaceSamples.isEmpty else {
-        throw FocusAnalyzerError.invalidRequest
-      }
-
       // ── Bound nearest mask-sample distance ──
       // Allow at most two sampling intervals; fail closed for stale masks
       let maxMaskDistanceMs: Int
@@ -213,19 +215,31 @@ public class ChoreoVideoFocusModule: Module {
       } else {
         maxMaskDistanceMs = 200
       }
-      guard abs(actualTimeMs - nearestTime) <= maxMaskDistanceMs else {
-        throw FocusAnalyzerError.invalidRequest
+      let boundedFaceSamples: [FocusFaceMaskSample]
+      if let nearestTime, abs(actualTimeMs - nearestTime) <= maxMaskDistanceMs {
+        boundedFaceSamples = nearestFaceSamples
+      } else {
+        boundedFaceSamples = []
       }
 
-      let faceMaskInputs: [(trackId: String, normalizedRect: CGRect, targetSafe: Bool)] = nearestFaceSamples.map { fs in
+      let historicalMasks = boundedFaceSamples.filter { !$0.targetAssociation }.map { fs in
         let rect = CGRect(
           x: fs.bbox.x1,
           y: fs.bbox.y1,
           width: fs.bbox.x2 - fs.bbox.x1,
           height: fs.bbox.y2 - fs.bbox.y1
         )
-        return (trackId: fs.trackId, normalizedRect: rect, targetSafe: fs.targetAssociation)
+        return (trackId: fs.trackId, normalizedRect: rect, targetSafe: false)
       }
+      let mandatoryReviewOverlaps = manifest.reviewIntervals.contains {
+        $0.mandatory && !$0.resolved && actualTimeMs >= $0.startMs && actualTimeMs <= $0.endMs
+      }
+      let faceMaskInputs = try self.privacyGuard.masks(
+        orientedImage: orientedImage,
+        historicalMasks: historicalMasks,
+        target: targetSample.bbox,
+        mandatoryReviewOverlaps: mandatoryReviewOverlaps
+      )
 
       // ── Compute preview dimensions (long edge ≤ 720) ──
       let maxLongEdge = 720
