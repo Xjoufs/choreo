@@ -19,3 +19,5 @@ $null
 $o
 assets/test-videos/
 docs/recognition-frames/
+local-evaluation-assets/
+.worktrees/
