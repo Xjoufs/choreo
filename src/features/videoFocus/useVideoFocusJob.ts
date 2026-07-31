@@ -50,6 +50,8 @@ export function useVideoFocusJob(): UseVideoFocusJobResult {
     initialVideoFocusState,
   );
   const stateRef = useRef(state);
+  const operationGenerationRef = useRef(0);
+  const nativeOperationJobIdRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     stateRef.current = state;
@@ -87,7 +89,12 @@ export function useVideoFocusJob(): UseVideoFocusJobResult {
         current.status === "analyzing" &&
         current.jobId
       ) {
-        void cancelJob(current.jobId).then(
+        operationGenerationRef.current += 1;
+        const nativeJobId = nativeOperationJobIdRef.current;
+        const stopNative = nativeJobId
+          ? cancelJob(nativeJobId)
+          : Promise.resolve();
+        void stopNative.then(
           () => dispatch({
             type: "FAILED",
             error: "Analysis paused after its latest checkpoint.",
@@ -103,6 +110,7 @@ export function useVideoFocusJob(): UseVideoFocusJobResult {
   }, []);
 
   const selectVideo = useCallback((video: Readonly<VideoInfo>) => {
+    operationGenerationRef.current += 1;
     dispatch({ type: "VIDEO_SELECTED", video, jobId: createJobId() });
   }, []);
 
@@ -114,6 +122,7 @@ export function useVideoFocusJob(): UseVideoFocusJobResult {
     if (!current.video || !current.jobId) {
       throw new Error("Select a video before selecting the focus target.");
     }
+    const operationGeneration = ++operationGenerationRef.current;
     dispatch({
       type: "TARGET_SELECTED",
       timestampMs: input.timeMs,
@@ -130,6 +139,10 @@ export function useVideoFocusJob(): UseVideoFocusJobResult {
         aspectRatio: "source",
         updatedAt: Date.now(),
       });
+      if (operationGeneration !== operationGenerationRef.current) {
+        return;
+      }
+      nativeOperationJobIdRef.current = current.jobId;
       const analysis = await analyzeVideo({
         jobId: current.jobId,
         uri: current.video.uri,
@@ -138,6 +151,9 @@ export function useVideoFocusJob(): UseVideoFocusJobResult {
         targetPoint: input.point,
         sampleFps: 5,
       });
+      if (operationGeneration !== operationGenerationRef.current) {
+        return;
+      }
       dispatch({ type: "ANALYSIS_COMPLETED", analysis });
       await saveFocusJob({
         version: 1,
@@ -151,8 +167,15 @@ export function useVideoFocusJob(): UseVideoFocusJobResult {
         updatedAt: Date.now(),
       });
     } catch (error) {
+      if (operationGeneration !== operationGenerationRef.current) {
+        return;
+      }
       dispatch({ type: "FAILED", error: errorMessage(error) });
       throw error;
+    } finally {
+      if (nativeOperationJobIdRef.current === current.jobId) {
+        nativeOperationJobIdRef.current = undefined;
+      }
     }
   }, []);
 
@@ -202,8 +225,10 @@ export function useVideoFocusJob(): UseVideoFocusJobResult {
     aspectRatio: FocusAspectRatio,
   ): Promise<FocusExportResult> => {
     const current = requireResumableState(stateRef.current);
+    const operationGeneration = ++operationGenerationRef.current;
     dispatch({ type: "EXPORT_STARTED", aspectRatio });
     try {
+      nativeOperationJobIdRef.current = current.jobId;
       const result = await exportNativeVideo({
         jobId: current.jobId,
         uri: current.video.uri,
@@ -213,6 +238,9 @@ export function useVideoFocusJob(): UseVideoFocusJobResult {
         anonymization: "mosaic",
         preserveAudio: true,
       }, current.reviewIntervals);
+      if (operationGeneration !== operationGenerationRef.current) {
+        throw new Error("Video focus export was cancelled.");
+      }
       dispatch({ type: "EXPORT_COMPLETED", result });
       await saveFocusJob(toStoredJob(current, {
         aspectRatio,
@@ -220,8 +248,15 @@ export function useVideoFocusJob(): UseVideoFocusJobResult {
       }));
       return result;
     } catch (error) {
+      if (operationGeneration !== operationGenerationRef.current) {
+        throw error;
+      }
       dispatch({ type: "FAILED", error: errorMessage(error) });
       throw error;
+    } finally {
+      if (nativeOperationJobIdRef.current === current.jobId) {
+        nativeOperationJobIdRef.current = undefined;
+      }
     }
   }, []);
 
@@ -233,9 +268,10 @@ export function useVideoFocusJob(): UseVideoFocusJobResult {
   }, [runExport]);
 
   const cancel = useCallback(async () => {
-    const current = stateRef.current;
-    if (current.jobId) {
-      await cancelJob(current.jobId);
+    operationGenerationRef.current += 1;
+    const nativeJobId = nativeOperationJobIdRef.current;
+    if (nativeJobId) {
+      await cancelJob(nativeJobId);
     }
     dispatch({ type: "CANCELLED" });
   }, []);
@@ -261,9 +297,11 @@ export function useVideoFocusJob(): UseVideoFocusJobResult {
 
   const reset = useCallback(async () => {
     const current = stateRef.current;
-    if (current.jobId) {
+    operationGenerationRef.current += 1;
+    const nativeJobId = nativeOperationJobIdRef.current;
+    if (nativeJobId) {
       try {
-        await cancelJob(current.jobId);
+        await cancelJob(nativeJobId);
       } catch {
         // Artifact deletion below remains the authoritative cleanup step.
       }

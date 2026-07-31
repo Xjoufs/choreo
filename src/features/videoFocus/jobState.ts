@@ -119,7 +119,9 @@ export function videoFocusReducer(
   }
 
   if (action.type === "CANCELLED") {
-    return isTerminal(state.status) ? illegalTransition(state) : { ...state, status: "cancelled", lastError: undefined };
+    return state.status === "completed"
+      ? illegalTransition(state)
+      : { ...state, status: "cancelled", lastError: undefined };
   }
 
   if (action.type === "FAILED") {

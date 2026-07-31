@@ -9,10 +9,13 @@ final class FocusJobRegistry {
   func begin(jobId: String) throws {
     lock.lock()
     defer { lock.unlock() }
-    guard activeJobIds.insert(jobId).inserted else {
+    guard !activeJobIds.contains(jobId) else {
       throw FocusAnalyzerError.jobAlreadyRunning
     }
-    cancelledJobIds.remove(jobId)
+    guard cancelledJobIds.remove(jobId) == nil else {
+      throw FocusAnalyzerError.cancelled
+    }
+    activeJobIds.insert(jobId)
   }
 
   func finish(jobId: String) {

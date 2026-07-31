@@ -123,6 +123,21 @@ if (completed.status !== "completed") {
   throw new Error("export completion must complete the job");
 }
 
+const failedDuringCancellation = videoFocusReducer(exporting, {
+  type: "FAILED",
+  error: "cancelled",
+});
+const cancelledAfterNativeRejection = videoFocusReducer(
+  failedDuringCancellation,
+  { type: "CANCELLED" },
+);
+if (
+  cancelledAfterNativeRejection.status !== "cancelled" ||
+  cancelledAfterNativeRejection.lastError !== undefined
+) {
+  throw new Error("cancel must win over a concurrent native rejection");
+}
+
 const illegal = videoFocusReducer(initialVideoFocusState, { type: "EXPORT_STARTED" });
 if (illegal.status !== "selectingVideo" || illegal.lastError !== "Illegal video focus transition") {
   throw new Error("illegal actions must preserve state data with a stable error");

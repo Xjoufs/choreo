@@ -2037,6 +2037,8 @@ for (const [needle, replacement, message] of [
 for (const [key, needle, replacement, message] of [
   ["focusJobRegistry", "private var activeJobIds = Set<String>()", "private var activeJobIds = [String]()", "Active jobs must be lock-protected as a set."],
   ["focusJobRegistry", "FocusAnalyzerError.jobAlreadyRunning", "FocusAnalyzerError.invalidRequest", "A duplicate begin must fail with job_already_running."],
+  ["focusJobRegistry", "guard !activeJobIds.contains(jobId) else", "if !activeJobIds.contains(jobId)", "A duplicate begin must not consume the active operation's cancellation marker."],
+  ["focusJobRegistry", "guard cancelledJobIds.remove(jobId) == nil else", "if cancelledJobIds.remove(jobId) == nil", "A cancellation that arrives before native begin must prevent the operation from starting."],
   ["focusAnalyzer", "defer { jobRegistry.finish(jobId: requestedRequest.jobId) }", "jobRegistry.finish(jobId: requestedRequest.jobId)", "Active state must be released with defer on every analysis exit."],
   ["focusJobRegistry", "func withJobIOLock<T>", "func withoutJobIOLock<T>", "The registry must provide a per-job I/O critical section."],
   ["focusAnalyzer", "jobRegistry.withJobIOLock(jobId: jobId)", "operation()", "Checkpoint writes must use the per-job I/O lock."],

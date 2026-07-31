@@ -626,9 +626,11 @@ function hasSingleFlightIO(focusModels, focusManifestStore, focusJobRegistry, fo
   const cancelClosure = trailingClosure(definition.source, definition.masked, cancelCall);
   if (!cancelClosure) return false;
 
-  const activeInsert = begin.source.indexOf("activeJobIds.insert(jobId).inserted");
+  const activeGuard = begin.source.indexOf("guard !activeJobIds.contains(jobId) else");
   const duplicateError = begin.source.indexOf("FocusAnalyzerError.jobAlreadyRunning");
-  const clearCancellation = begin.source.indexOf("cancelledJobIds.remove(jobId)");
+  const cancellationGuard = begin.source.indexOf("guard cancelledJobIds.remove(jobId) == nil else");
+  const cancellationError = begin.source.indexOf("FocusAnalyzerError.cancelled");
+  const activeInsert = begin.source.indexOf("activeJobIds.insert(jobId)");
   const globalUnlock = withJobIOLock.source.indexOf("lock.unlock()");
   const ioLock = withJobIOLock.source.indexOf("jobIOLock.lock()");
   const operation = withJobIOLock.source.indexOf("return try operation()");
@@ -641,7 +643,9 @@ function hasSingleFlightIO(focusModels, focusManifestStore, focusJobRegistry, fo
 
   return /private\s+var\s+activeJobIds\s*=\s*Set<String>\s*\(\s*\)/.test(registry.source) &&
     /private\s+var\s+jobIOLocks\s*:\s*\[String\s*:\s*NSLock\]\s*=\s*\[:\]/.test(registry.source) &&
-    activeInsert >= 0 && duplicateError > activeInsert && clearCancellation > duplicateError &&
+    activeGuard >= 0 && duplicateError > activeGuard &&
+    cancellationGuard > duplicateError && cancellationError > cancellationGuard &&
+    activeInsert > cancellationError &&
     /activeJobIds\.remove\s*\(\s*jobId\s*\)/.test(finish.source) &&
     /func\s+withJobIOLock<T>/.test(focusJobRegistry) &&
     globalUnlock >= 0 && ioLock > globalUnlock && operation > ioLock &&

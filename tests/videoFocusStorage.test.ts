@@ -272,7 +272,7 @@ const stored: VideoFocusStoredJob = {
     "reset",
     "try {\n      return onProgress",
     "outputUri: state.outputUri",
-    "try {\n        await cancelJob(current.jobId);",
+    "try {\n        await cancelJob(nativeJobId);",
   ]) {
     assert(hookSource.includes(required), `controller must contain ${required}`);
   }
@@ -280,6 +280,21 @@ const stored: VideoFocusStoredJob = {
     hookSource.indexOf("await saveFocusJob({") <
       hookSource.indexOf("const analysis = await analyzeVideo"),
     "controller must persist the resumable request before native analysis begins",
+  );
+  for (const required of [
+    "operationGenerationRef.current",
+    "nativeOperationJobIdRef.current",
+    "operationGeneration !== operationGenerationRef.current",
+  ]) {
+    assert(
+      hookSource.includes(required),
+      `controller cancellation race guard must contain ${required}`,
+    );
+  }
+  assert(
+    hookSource.indexOf("operationGeneration !== operationGenerationRef.current") <
+      hookSource.indexOf("const analysis = await analyzeVideo"),
+    "controller must recheck cancellation after persistence and before native begin",
   );
 
   const screenSource = require("fs").readFileSync(
