@@ -1,5 +1,23 @@
 # LOG
 
+## 2026-07-31 T-108 Session 4 A1 final gate
+
+- Confirmed the three prerequisite Codex tasks returned `DONE` and the required
+  commit messages are in `git log`.
+- Wrote the five-fixture, two-aspect physical-iPhone acceptance table and the
+  T-109 privacy, identity, media, performance, heat, persistence, and
+  interruption procedure.
+- Ran the complete Windows regression set; all eight code/test commands exited
+  0.
+- Resolved Expo public config and confirmed the Media Library plugin, both iOS
+  permission strings, bundle identifier, and EAS project ID.
+- Resolved iOS module autolinking and confirmed `choreo-video-focus`,
+  `ChoreoVideoFocus`, and `ChoreoVideoFocusModule`.
+- Confirmed EAS CLI availability and the non-simulator development profile.
+- Recorded only Windows/EAS-input readiness. Did not run a signed build or
+  claim Swift compilation, iPhone runtime, privacy, media quality, audio sync,
+  memory, heat, Photos, Files, reopen, or interruption acceptance.
+
 ## 2026-06-22 T-090 Web marker right-click hotfix
 - Registered T-090 in `agent_workspace/tasks/TASKS.yaml`.
 - Fixed Web progress-bar marker creation by binding a native `contextmenu` listener to the progress hit area.

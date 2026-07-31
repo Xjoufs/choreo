@@ -1,5 +1,22 @@
 # STATE
 
+## 2026-07-31 T-108 A1 Windows and EAS-input gate complete
+
+- Sessions 1, 2, and 3 each returned `DONE`; the required commits
+  `878ab25`, `657cc33`, and `f2086a9` are present.
+- All eight required Windows code/test commands exited 0.
+- Expo public config resolved the Media Library plugin, photo-library
+  permission strings, `com.choreostage.app`, and the EAS project ID.
+- iOS autolinking resolved `choreo-video-focus` to pod
+  `ChoreoVideoFocus` and module `ChoreoVideoFocusModule`.
+- EAS CLI `20.3.0` is available, and the `development` profile is an internal
+  development-client build with `ios.simulator: false`.
+- T-108 is `done` at the A1 boundary. No signed build was started, and no Swift
+  compilation or iPhone runtime/media-quality result was produced.
+- T-109 remains `todo` / `human`; its real-iPhone fixtures, privacy, identity,
+  media, performance, heat, persistence, and interruption checks are recorded
+  in `docs/ios-focused-person-video-runbook.md`.
+
 ## 2026-06-22 T-090 Web Marker Right-Click Hotfix
 
 - T-090 is registered in `agent_workspace/tasks/TASKS.yaml` with a task card and handoff.
