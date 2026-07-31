@@ -261,7 +261,7 @@ const stored: VideoFocusStoredJob = {
   const hookSource = require("fs").readFileSync(
     require("path").join(process.cwd(), "src/features/videoFocus/useVideoFocusJob.ts"),
     "utf8",
-  ) as string;
+  ).replaceAll("\r\n", "\n") as string;
   for (const required of [
     "useVideoFocusJob",
     "AppState",
@@ -285,7 +285,7 @@ const stored: VideoFocusStoredJob = {
   const screenSource = require("fs").readFileSync(
     require("path").join(process.cwd(), "src/features/videoFocus/FocusVideoScreen.tsx"),
     "utf8",
-  ) as string;
+  ).replaceAll("\r\n", "\n") as string;
   assert(
     screenSource.includes("await job.cancel()") &&
       screenSource.includes("onPress={() => void cancel()}"),

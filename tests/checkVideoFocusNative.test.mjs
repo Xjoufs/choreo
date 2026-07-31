@@ -202,13 +202,19 @@ function assertTask4FixtureFails(overrides, checkId, message) {
 }
 
 function replaceRequired(source, needle, replacement) {
-  assert.equal(source.includes(needle), true, `fixture must replace existing source: ${needle}`);
-  return source.replace(needle, replacement);
+  const normalizedSource = source.replaceAll("\r\n", "\n");
+  const normalizedNeedle = needle.replaceAll("\r\n", "\n");
+  const normalizedReplacement = replacement.replaceAll("\r\n", "\n");
+  assert.equal(normalizedSource.includes(normalizedNeedle), true, `fixture must replace existing source: ${needle}`);
+  return normalizedSource.replace(normalizedNeedle, normalizedReplacement);
 }
 
 function replaceAllRequired(source, needle, replacement) {
-  assert.equal(source.includes(needle), true, `fixture must replace existing source: ${needle}`);
-  return source.replaceAll(needle, replacement);
+  const normalizedSource = source.replaceAll("\r\n", "\n");
+  const normalizedNeedle = needle.replaceAll("\r\n", "\n");
+  const normalizedReplacement = replacement.replaceAll("\r\n", "\n");
+  assert.equal(normalizedSource.includes(normalizedNeedle), true, `fixture must replace existing source: ${needle}`);
+  return normalizedSource.replaceAll(normalizedNeedle, normalizedReplacement);
 }
 
 const currentSwiftModule = input.swiftModule;
