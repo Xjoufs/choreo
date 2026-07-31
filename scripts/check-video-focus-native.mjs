@@ -1245,6 +1245,8 @@ function evaluateTask7NativeExport(focusRenderer, focusManifestStore, focusJobRe
   const partialExportURLSource = partialExportURL?.source ?? "";
   const validateOwnedURL = extractSwiftFunction(storeType, "validateOwnedURL");
   const validateOwnedURLSource = validateOwnedURL?.source ?? "";
+  const deletePendingJobArtifacts = extractSwiftFunction(storeType, "deletePendingJobArtifacts");
+  const deletePendingJobArtifactsSource = deletePendingJobArtifacts?.source ?? "";
   const moduleType = extractSwiftType(moduleCode, "ChoreoVideoFocusModule", "class");
   const definition = extractSwiftFunction(moduleType, "definition");
   const definitionSource = definition?.source ?? "";
@@ -1275,6 +1277,7 @@ function evaluateTask7NativeExport(focusRenderer, focusManifestStore, focusJobRe
     "task7-finalization": /finishWriting/.test(rendererCode) && /writer\.status\s*==\s*\.completed/.test(rendererCode) && /replaceItemAt\(finalURL,\s*withItemAt:\s*partialURL\)/.test(rendererCode) && /moveItem\(at:\s*partialURL,\s*to:\s*finalURL\)/.test(rendererCode),
     "task7-cancellable-finalization": /finishSemaphore\.wait\(timeout:/.test(exportOwnedSource) && /writer\.cancelWriting\(\)/.test(exportOwnedSource) && /jobRegistry\.isCancelled\(jobId:\s*request\.jobId\)/.test(exportOwnedSource) && !/finishSemaphore\.wait\(\)/.test(exportOwnedSource),
     "task7-owned-deletion": /resolvedJobDirectory/.test(storeCode) && /resolvedFinalURL/.test(storeCode) && /guard\s+isContained\(resolvedJobDirectory,\s*in:\s*resolvedRoot\)\s+else/.test(storeCode) && /guard\s+isContained\(resolvedFinalURL,\s*in:\s*resolvedRoot\)\s+else/.test(storeCode) && /guard\s+validatedOutput\s*==\s*finalURL\s+else/.test(storeCode) && /withJobIOLock/.test(registryCode),
+    "task7-pending-deletion": /if\s+try\s+loadCheckpoint\(jobId:\s*jobId\)\s*!=\s*nil\s*\{[\s\S]*deleteJobArtifacts\(jobId:\s*jobId,\s*outputURL:\s*nil\)/.test(deletePendingJobArtifactsSource) && /guard\s+isContained\(jobDirectoryURL,\s*in:\s*resolvedRoot\),\s*isContained\(finalURL,\s*in:\s*resolvedRoot\)\s+else/.test(deletePendingJobArtifactsSource) && /if\s+analysisURL\s*!=\s*nil\s*\{[\s\S]*deleteJobArtifacts[\s\S]*else\s*\{[\s\S]*outputURL\s*==\s*nil[\s\S]*deletePendingJobArtifacts/.test(rendererCode),
     "task7-export-bridge": new RegExp(`AsyncFunction\\s*\\(\\s*${task7SwiftStringPattern("exportVideo")}\\s*\\)[\\s\\S]*self\\.renderer\\.export`).test(definitionSource) && new RegExp(`AsyncFunction\\s*\\(\\s*${task7SwiftStringPattern("deleteJob")}\\s*\\)[\\s\\S]*self\\.renderer\\.deleteJob`).test(definitionSource),
     "task7-output-no-upscale": /let\s+scale\s*=\s*min\(1\.0,\s*Double\(maxLongEdge\)\s*\/\s*Double\(sourceLongEdge\)\)/.test(rendererCode) && /maximumUnit\s*=\s*min\(sourceWidth\s*\/\s*9,\s*sourceHeight\s*\/\s*16/.test(rendererCode),
     "task7-audio-pts-order": /nextVideoSample/.test(exportOwnedSource) && /nextAudioSample/.test(exportOwnedSource) && /videoWriterInput\.isReadyForMoreMediaData/.test(exportOwnedSource) && /audioWriterInput\.isReadyForMoreMediaData/.test(exportOwnedSource) && /audioWriterInput\.append\(audioSampleBuffer\)/.test(exportOwnedSource),

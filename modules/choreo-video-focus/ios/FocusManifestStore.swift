@@ -94,6 +94,25 @@ final class FocusManifestStore {
     }
   }
 
+  func deletePendingJobArtifacts(jobId: String) throws {
+    if try loadCheckpoint(jobId: jobId) != nil {
+      try deleteJobArtifacts(jobId: jobId, outputURL: nil)
+      return
+    }
+    let resolvedRoot = try resolvedVideoFocusRoot()
+    let jobDirectoryURL = try jobDirectory(jobId: jobId).resolvingSymlinksInPath().standardizedFileURL
+    let finalURL = try finalExportURL(jobId: jobId).resolvingSymlinksInPath().standardizedFileURL
+    guard isContained(jobDirectoryURL, in: resolvedRoot), isContained(finalURL, in: resolvedRoot) else {
+      throw FocusAnalyzerError.invalidRequest
+    }
+    if fileManager.fileExists(atPath: jobDirectoryURL.path) {
+      try fileManager.removeItem(at: jobDirectoryURL)
+    }
+    if fileManager.fileExists(atPath: finalURL.path) {
+      try fileManager.removeItem(at: finalURL)
+    }
+  }
+
   func removeTransientOutputs(jobId: String) throws {
     let directory = try jobDirectory(jobId: jobId)
     let transientNames = [

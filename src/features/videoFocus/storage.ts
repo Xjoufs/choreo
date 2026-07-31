@@ -17,7 +17,7 @@ export interface VideoFocusStoredJob {
     timestampMs: number;
     point: { x: number; y: number };
   };
-  analysisUri: string;
+  analysisUri?: string;
   reviewIntervals: FocusReviewInterval[];
   corrections: FocusTargetCorrection[];
   aspectRatio: FocusAspectRatio;
@@ -83,7 +83,7 @@ export async function deleteFocusJob(job: VideoFocusStoredJob): Promise<void> {
   }
   await deleteJob({
     jobId: job.jobId,
-    analysisUri: job.analysisUri,
+    ...(job.analysisUri ? { analysisUri: job.analysisUri } : {}),
     outputUri: job.outputUri,
   });
   const jobs = await loadFocusJobs();
@@ -134,8 +134,9 @@ function normalizeStoredJob(value: unknown): VideoFocusStoredJob | null {
     point !== undefined &&
     isUnitNumber(point.x) &&
     isUnitNumber(point.y) &&
-    typeof job.analysisUri === "string" &&
-    job.analysisUri.startsWith("file://") &&
+    (job.analysisUri === undefined ||
+      (typeof job.analysisUri === "string" &&
+        job.analysisUri.startsWith("file://"))) &&
     Array.isArray(job.reviewIntervals) &&
     job.reviewIntervals.every(isReviewInterval) &&
     Array.isArray(job.corrections) &&
@@ -168,7 +169,9 @@ function normalizeStoredJob(value: unknown): VideoFocusStoredJob | null {
         timestampMs: target.timestampMs,
         point: { x: point.x, y: point.y },
       },
-      analysisUri: job.analysisUri,
+      ...(typeof job.analysisUri === "string"
+        ? { analysisUri: job.analysisUri }
+        : {}),
       reviewIntervals: job.reviewIntervals.map((item) => {
         const interval = item as FocusReviewInterval;
         return {

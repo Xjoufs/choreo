@@ -71,6 +71,19 @@ export function videoFocusReducer(
 
   if (action.type === "RESTORED" && state.status === "selectingVideo") {
     const job = action.job;
+    if (!job.analysisUri) {
+      return {
+        status: "failed",
+        retryStatus: "analyzing",
+        jobId: job.jobId,
+        video: job.video,
+        target: job.target,
+        reviewIntervals: [],
+        corrections: [],
+        aspectRatio: job.aspectRatio,
+        lastError: "Analysis was interrupted and can be resumed.",
+      };
+    }
     return {
       status: job.outputUri
         ? "completed"

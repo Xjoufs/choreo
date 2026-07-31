@@ -44,7 +44,7 @@ export interface ChoreoVideoFocusNativeModule {
   exportVideo(request: FocusExportRequest): Promise<unknown>;
   deleteJob(request: {
     jobId: string;
-    analysisUri: string;
+    analysisUri?: string;
     outputUri?: string;
   }): Promise<unknown>;
   addListener?(eventName: string, listener: (event: unknown) => void): Subscription;
@@ -71,7 +71,11 @@ export async function analyzeVideo(
 ): Promise<FocusAnalysisResult> {
   const mod = loadChoreoVideoFocus();
   const raw = await mod.analyzeVideo(request);
-  return normalizeAnalysisResult(raw);
+  return normalizeAnalysisResult(raw, {
+    jobId: request.jobId,
+    durationMs: request.durationMs,
+    sampleFps: request.sampleFps,
+  });
 }
 
 export async function applyTargetCorrection(
@@ -84,7 +88,7 @@ export async function applyTargetCorrection(
     timeMs: correction.timeMs,
     point: correction.point,
   });
-  return normalizeAnalysisResult(raw);
+  return normalizeAnalysisResult(raw, { jobId });
 }
 
 export async function cancelJob(jobId: string): Promise<void> {
@@ -132,7 +136,7 @@ export async function exportVideo(
 
 export async function deleteJob(input: {
   jobId: string;
-  analysisUri: string;
+  analysisUri?: string;
   outputUri?: string;
 }): Promise<void> {
   validateDeleteRequest(input);
@@ -185,7 +189,7 @@ function validateExportRequest(request: FocusExportRequest): void {
 
 function validateDeleteRequest(input: {
   jobId: string;
-  analysisUri: string;
+  analysisUri?: string;
   outputUri?: string;
 }): void {
   if (input === null || typeof input !== "object") {
@@ -197,8 +201,9 @@ function validateDeleteRequest(input: {
   if (
     typeof input.jobId !== "string" ||
     !isValidJobId(input.jobId) ||
-    typeof input.analysisUri !== "string" ||
-    !isFileUri(input.analysisUri) ||
+    (input.analysisUri !== undefined &&
+      (typeof input.analysisUri !== "string" ||
+        !isFileUri(input.analysisUri))) ||
     (outputUri !== undefined &&
       (typeof outputUri !== "string" ||
         !outputUri.startsWith("file://") ||
@@ -440,32 +445,63 @@ function normalizeCapabilities(
   };
 }
 
-function normalizeAnalysisResult(value: unknown): FocusAnalysisResult {
+function normalizeAnalysisResult(
+  value: unknown,
+  expected: { jobId: string; durationMs?: number; sampleFps?: number },
+): FocusAnalysisResult {
   const result = asRecord(value);
   if (!Array.isArray(result.reviewIntervals)) {
     throw new Error(
       "ChoreoVideoFocus: native result has invalid reviewIntervals field (expected an array).",
     );
   }
-  return {
-    jobId: requiredString(result.jobId, "result.jobId"),
-    analysisUri: requiredString(
+  const jobId = requiredString(result.jobId, "result.jobId");
+  const analysisUri = requiredString(
       result.analysisUri,
       "result.analysisUri",
-    ),
-    durationMs: requiredFiniteNumber(
+    );
+  const durationMs = requiredFiniteNumber(
       result.durationMs,
       "result.durationMs",
-    ),
-    sampleFps: requiredFiniteNumber(
+    );
+  const sampleFps = requiredFiniteNumber(
       result.sampleFps,
       "result.sampleFps",
-    ),
+    );
+  const reviewIntervals = result.reviewIntervals.map(normalizeReviewInterval);
+  if (jobId !== expected.jobId) {
+    throw new Error("ChoreoVideoFocus: native analysis jobId does not match request.");
+  }
+  if (!isFileUri(analysisUri)) {
+    throw new Error("ChoreoVideoFocus: native analysis URI must be a local file.");
+  }
+  if (durationMs <= 0 || durationMs > 600_000) {
+    throw new Error("ChoreoVideoFocus: native analysis durationMs is outside the supported range.");
+  }
+  if (expected.durationMs !== undefined && expected.durationMs > 600_000) {
+    throw new Error("ChoreoVideoFocus: analysis request durationMs is outside the supported range.");
+  }
+  if (sampleFps <= 0 || sampleFps > 10 ||
+      (expected.sampleFps !== undefined && sampleFps !== expected.sampleFps)) {
+    throw new Error("ChoreoVideoFocus: native analysis sampleFps does not match request.");
+  }
+  if (reviewIntervals.some((interval) =>
+    interval.startMs < 0 ||
+    interval.endMs < interval.startMs ||
+    interval.endMs > durationMs
+  )) {
+    throw new Error("ChoreoVideoFocus: native analysis has an invalid review interval.");
+  }
+  return {
+    jobId,
+    analysisUri,
+    durationMs,
+    sampleFps,
     targetTrackId: requiredString(
       result.targetTrackId,
       "result.targetTrackId",
     ),
-    reviewIntervals: result.reviewIntervals.map(normalizeReviewInterval),
+    reviewIntervals,
   };
 }
 

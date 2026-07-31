@@ -465,23 +465,34 @@ final class FocusRenderer {
   func deleteJob(dictionary: [String: Any]) throws {
     guard
       let jobId = dictionary["jobId"] as? String,
-      FocusAnalysisRequest.isValidJobId(jobId),
-      let analysisUri = dictionary["analysisUri"] as? String,
-      let analysisURL = URL(string: analysisUri),
-      analysisURL.isFileURL
+      FocusAnalysisRequest.isValidJobId(jobId)
     else {
       throw FocusRendererError.invalidRequest
     }
-    let expectedAnalysisURL = try manifestStore.manifestURL(jobId: jobId)
-    guard analysisURL.resolvingSymlinksInPath().standardizedFileURL == expectedAnalysisURL.resolvingSymlinksInPath().standardizedFileURL else {
-      throw FocusRendererError.invalidRequest
+    let analysisURL: URL?
+    if let analysisUri = dictionary["analysisUri"] as? String {
+      guard let suppliedURL = URL(string: analysisUri), suppliedURL.isFileURL else {
+        throw FocusRendererError.invalidRequest
+      }
+      let expectedAnalysisURL = try manifestStore.manifestURL(jobId: jobId)
+      guard suppliedURL.resolvingSymlinksInPath().standardizedFileURL == expectedAnalysisURL.resolvingSymlinksInPath().standardizedFileURL else {
+        throw FocusRendererError.invalidRequest
+      }
+      analysisURL = suppliedURL
+    } else {
+      analysisURL = nil
     }
     let outputURL = try (dictionary["outputUri"] as? String).map { outputUri -> URL in
       guard let url = URL(string: outputUri), url.isFileURL else { throw FocusRendererError.invalidRequest }
       return url
     }
     try jobRegistry.withJobIOLock(jobId: jobId) {
-      try manifestStore.deleteJobArtifacts(jobId: jobId, outputURL: outputURL)
+      if analysisURL != nil {
+        try manifestStore.deleteJobArtifacts(jobId: jobId, outputURL: outputURL)
+      } else {
+        guard outputURL == nil else { throw FocusRendererError.invalidRequest }
+        try manifestStore.deletePendingJobArtifacts(jobId: jobId)
+      }
     }
   }
 

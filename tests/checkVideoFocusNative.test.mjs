@@ -41,6 +41,7 @@ const requiredCheckIds = [
   "task7-finalization",
   "task7-cancellable-finalization",
   "task7-owned-deletion",
+  "task7-pending-deletion",
   "task7-export-bridge",
   "task7-output-no-upscale",
   "task7-audio-pts-order",
@@ -802,6 +803,8 @@ for (const [key, needle, replacement, checkId, message, replaceAll] of [
   ["focusRenderer", "writer.cancelWriting()", "writer.finishWriting {}", "task7-cancellable-finalization", "Cancellation or timeout must stop writer finalization."],
   ["focusManifestStore", "guard isContained(resolvedJobDirectory, in: resolvedRoot) else", "guard true else", "task7-owned-deletion", "A resolved job-directory symlink must remain contained by the resolved feature root."],
   ["focusManifestStore", "guard isContained(resolvedFinalURL, in: resolvedRoot) else", "guard true else", "task7-owned-deletion", "A resolved final-output symlink must remain contained by the resolved feature root."],
+  ["focusManifestStore", "if try loadCheckpoint(jobId: jobId) != nil", "if false", "task7-pending-deletion", "Pending cleanup must delegate to manifest-aware deletion when a checkpoint already exists."],
+  ["focusRenderer", "try manifestStore.deletePendingJobArtifacts(jobId: jobId)", "try manifestStore.removeTransientOutputs(jobId: jobId)", "task7-pending-deletion", "A missing analysis URI must use the job-scoped pending cleanup path."],
   ["swiftModule", 'AsyncFunction("exportVideo")', 'AsyncFunction("wrongExport")', "task7-export-bridge", "The native bridge must expose exportVideo."],
 ]) {
   assertTask7FixtureFails(

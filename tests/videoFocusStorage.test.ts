@@ -160,7 +160,7 @@ const stored: VideoFocusStoredJob = {
       correction: { timeMs: 1200, point: { x: 0.5, y: 0.4 } },
       analysis: {
         jobId: "focus-1",
-        analysisUri: stored.analysisUri,
+        analysisUri: stored.analysisUri!,
         durationMs: 10_000,
         sampleFps: 5,
         targetTrackId: "target-1",
@@ -217,6 +217,37 @@ const stored: VideoFocusStoredJob = {
   assert(nativeDeleted, "native artifacts must be deleted before metadata");
   assert((await loadFocusJobs()).length === 0, "deleted job metadata must be removed");
 
+  const pending: VideoFocusStoredJob = {
+    ...stored,
+    analysisUri: undefined,
+    outputUri: undefined,
+    updatedAt: 3,
+  };
+  let pendingDeleteRequest: unknown;
+  __setTestModule({
+    getCapabilities: async () => ({}),
+    analyzeVideo: async () => ({}),
+    applyTargetCorrection: async () => ({}),
+    cancelJob: async () => {},
+    renderPreviewFrame: async () => ({}),
+    exportVideo: async () => ({}),
+    deleteJob: async (request: unknown) => {
+      pendingDeleteRequest = request;
+    },
+  } as any);
+  await saveFocusJob(pending);
+  const restoredPending = videoFocusReducer(initialVideoFocusState, {
+    type: "RESTORED",
+    job: (await loadFocusJobs())[0],
+  });
+  assert(restoredPending.status === "failed", "pending analysis must restore as retryable");
+  assert(restoredPending.retryStatus === "analyzing", "pending analysis retry must restart analysis");
+  await deleteFocusJob(pending);
+  assert(
+    JSON.stringify(pendingDeleteRequest) === JSON.stringify({ jobId: pending.jobId }),
+    "pending cleanup must be scoped by jobId without inventing an analysis URI",
+  );
+
   values.set(
     VIDEO_FOCUS_STORAGE_KEY,
     JSON.stringify([{ ...stored, reviewIntervals: ["corrupt"] }]),
@@ -245,6 +276,21 @@ const stored: VideoFocusStoredJob = {
   ]) {
     assert(hookSource.includes(required), `controller must contain ${required}`);
   }
+  assert(
+    hookSource.indexOf("await saveFocusJob({") <
+      hookSource.indexOf("const analysis = await analyzeVideo"),
+    "controller must persist the resumable request before native analysis begins",
+  );
+
+  const screenSource = require("fs").readFileSync(
+    require("path").join(process.cwd(), "src/features/videoFocus/FocusVideoScreen.tsx"),
+    "utf8",
+  ) as string;
+  assert(
+    screenSource.includes("await job.cancel()") &&
+      screenSource.includes("onPress={() => void cancel()}"),
+    "busy analysis/export UI must expose active cancellation",
+  );
 
   __setTestModule(null);
   __setFocusJobStorage(null);

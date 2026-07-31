@@ -120,6 +120,16 @@ export function useVideoFocusJob(): UseVideoFocusJobResult {
       point: input.point,
     });
     try {
+      await saveFocusJob({
+        version: 1,
+        jobId: current.jobId,
+        video: current.video,
+        target: { timestampMs: input.timeMs, point: input.point },
+        reviewIntervals: [],
+        corrections: [],
+        aspectRatio: "source",
+        updatedAt: Date.now(),
+      });
       const analysis = await analyzeVideo({
         jobId: current.jobId,
         uri: current.video.uri,
@@ -258,13 +268,19 @@ export function useVideoFocusJob(): UseVideoFocusJobResult {
         // Artifact deletion below remains the authoritative cleanup step.
       }
     }
-    if (
-      current.jobId &&
-      current.video &&
-      current.target &&
-      current.analysisUri
-    ) {
-      await deleteFocusJob(toStoredJob(requireResumableState(current)));
+    if (current.jobId && current.video && current.target) {
+      await deleteFocusJob({
+        version: 1,
+        jobId: current.jobId,
+        video: current.video,
+        target: current.target,
+        ...(current.analysisUri ? { analysisUri: current.analysisUri } : {}),
+        reviewIntervals: current.reviewIntervals,
+        corrections: current.corrections ?? [],
+        aspectRatio: current.aspectRatio ?? "source",
+        ...(current.outputUri ? { outputUri: current.outputUri } : {}),
+        updatedAt: Date.now(),
+      });
     }
     dispatch({ type: "RESET" });
   }, []);

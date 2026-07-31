@@ -214,6 +214,15 @@ export default function FocusVideoScreen() {
     }
   };
 
+  const cancel = async () => {
+    setMessage(undefined);
+    try {
+      await job.cancel();
+    } catch (error) {
+      setMessage(errorMessage(error));
+    }
+  };
+
   const retry = async () => {
     setMessage(undefined);
     try {
@@ -374,12 +383,22 @@ export default function FocusVideoScreen() {
           </View>
         )}
 
-        {job.state.status !== "selectingVideo" && (
+        {(job.state.status === "analyzing" ||
+          job.state.status === "exporting") && (
           <Pressable
             accessibilityRole="button"
-            disabled={busy}
+            onPress={() => void cancel()}
+            style={styles.resetButton}
+          >
+            <Text style={styles.resetText}>取消当前处理</Text>
+          </Pressable>
+        )}
+
+        {job.state.status !== "selectingVideo" && !busy && (
+          <Pressable
+            accessibilityRole="button"
             onPress={() => void reset()}
-            style={[styles.resetButton, busy && styles.disabled]}
+            style={styles.resetButton}
           >
             <Text style={styles.resetText}>结束并清理此任务</Text>
           </Pressable>
