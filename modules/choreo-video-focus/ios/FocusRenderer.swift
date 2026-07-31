@@ -383,10 +383,12 @@ final class FocusRenderer {
     var nextVideoSample = videoOutput.copyNextSampleBuffer()
     var nextAudioSample = audioOutput?.copyNextSampleBuffer()
     while nextVideoSample != nil || nextAudioSample != nil {
-      let writeVideo = nextVideoSample.map { videoSample in
-        nextAudioSample.map { CMSampleBufferGetPresentationTimeStamp(videoSample) <= CMSampleBufferGetPresentationTimeStamp($0) } ?? true
-      } ?? false
-      if writeVideo, let sampleBuffer = nextVideoSample {
+      guard !jobRegistry.isCancelled(jobId: request.jobId) else { throw FocusRendererError.cancelled }
+      guard reader.status != .failed, reader.status != .cancelled else { throw FocusRendererError.readFailed }
+      guard writer.status != .failed, writer.status != .cancelled else { throw FocusRendererError.writeFailed }
+
+      var madeProgress = false
+      if let sampleBuffer = nextVideoSample, videoWriterInput.isReadyForMoreMediaData {
         guard let imageBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { throw FocusRendererError.invalidMedia }
         let timestamp = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
         let timestampMs = max(0, Int((CMTimeGetSeconds(timestamp) * 1_000.0).rounded(.toNearestOrAwayFromZero)))
@@ -401,7 +403,6 @@ final class FocusRenderer {
           return CVPixelBufferPoolCreatePixelBuffer(nil, $0, &buffer) == kCVReturnSuccess ? buffer : nil
         }) else { throw FocusRendererError.pixelBufferUnavailable }
         ciContext.render(rendered.image, to: outputBuffer, bounds: CGRect(x: 0, y: 0, width: outputSize.width, height: outputSize.height), colorSpace: CGColorSpaceCreateDeviceRGB())
-        try waitUntilReady(videoWriterInput, reader: reader, writer: writer, jobId: request.jobId)
         guard !jobRegistry.isCancelled(jobId: request.jobId) else { throw FocusRendererError.cancelled }
         guard pixelBufferAdaptor.append(outputBuffer, withPresentationTime: timestamp) else { throw FocusRendererError.videoAppendFailed }
         let processedMs = min(timestampMs, durationMs)
@@ -410,11 +411,16 @@ final class FocusRenderer {
           lastProgressMs = processedMs
         }
         nextVideoSample = videoOutput.copyNextSampleBuffer()
-      } else if let audioSampleBuffer = nextAudioSample, let audioWriterInput {
-        try waitUntilReady(audioWriterInput, reader: reader, writer: writer, jobId: request.jobId)
+        madeProgress = true
+      }
+      if let audioSampleBuffer = nextAudioSample, let audioWriterInput, audioWriterInput.isReadyForMoreMediaData {
         guard !jobRegistry.isCancelled(jobId: request.jobId) else { throw FocusRendererError.cancelled }
         guard audioWriterInput.append(audioSampleBuffer) else { throw FocusRendererError.audioAppendFailed }
         nextAudioSample = audioOutput?.copyNextSampleBuffer()
+        madeProgress = true
+      }
+      if !madeProgress {
+        Thread.sleep(forTimeInterval: 0.002)
       }
     }
     videoWriterInput.markAsFinished()
@@ -426,7 +432,17 @@ final class FocusRenderer {
     }
     let finishSemaphore = DispatchSemaphore(value: 0)
     writer.finishWriting { finishSemaphore.signal() }
-    finishSemaphore.wait()
+    let finishDeadline = Date().addingTimeInterval(30)
+    while finishSemaphore.wait(timeout: .now() + .milliseconds(50)) == .timedOut {
+      if jobRegistry.isCancelled(jobId: request.jobId) || Date() >= finishDeadline {
+        writer.cancelWriting()
+        if jobRegistry.isCancelled(jobId: request.jobId) {
+          throw FocusRendererError.cancelled
+        }
+        throw FocusRendererError.writeFailed
+      }
+      guard writer.status != .failed, writer.status != .cancelled else { throw FocusRendererError.writeFailed }
+    }
     guard writer.status == .completed else { throw FocusRendererError.writeFailed }
     guard !jobRegistry.isCancelled(jobId: request.jobId) else {
       throw FocusRendererError.cancelled
@@ -591,22 +607,6 @@ final class FocusRenderer {
     ))
   }
 
-  private func waitUntilReady(
-    _ input: AVAssetWriterInput,
-    reader: AVAssetReader,
-    writer: AVAssetWriter,
-    jobId: String
-  ) throws {
-    while !input.isReadyForMoreMediaData {
-      guard !jobRegistry.isCancelled(jobId: jobId) else { throw FocusRendererError.cancelled }
-      guard reader.status != .failed, reader.status != .cancelled else { throw FocusRendererError.readFailed }
-      guard writer.status != .failed, writer.status != .cancelled else { throw FocusRendererError.writeFailed }
-      Thread.sleep(forTimeInterval: 0.002)
-    }
-    guard !jobRegistry.isCancelled(jobId: jobId) else { throw FocusRendererError.cancelled }
-    guard reader.status != .failed, reader.status != .cancelled else { throw FocusRendererError.readFailed }
-    guard writer.status != .failed, writer.status != .cancelled else { throw FocusRendererError.writeFailed }
-  }
 }
 
 enum FocusRendererError: Error, LocalizedError {
