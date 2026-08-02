@@ -1,0 +1,47 @@
+task_id: T-105
+node: worker
+role: Worker
+status: success
+summary: >
+  Built the customer-facing iPhone project journey from native video import to
+  automatic analysis, review/editing, and save/export while removing internal
+  scoring and iOS debug surfaces from the product UI.
+input_files_read:
+  - agent_workspace/PROTOCOL.md
+  - agent_workspace/tasks/TASKS.yaml
+  - agent_workspace/tasks/T-105.md
+  - app/index.tsx
+  - app/_layout.tsx
+  - src/screens/StudioEditor.tsx
+  - src/components/FormationEditor.tsx
+  - src/components/FormationTimeline.tsx
+files_changed:
+  - app/index.tsx
+  - app/_layout.tsx
+  - src/screens/StudioEditor.tsx
+  - src/components/FormationEditor.tsx
+  - src/components/FormationTimeline.tsx
+  - src/hooks/useVideoPicker.ts
+  - README.md
+  - PROJECTS.md
+  - agent_workspace/tasks/TASKS.yaml
+  - agent_workspace/tasks/T-105.md
+  - agent_workspace/STATE.md
+  - agent_workspace/INBOX.md
+  - agent_workspace/LOG.md
+  - agent_workspace/handoffs/T-105_worker.yaml
+evidence:
+  - npm.cmd run typecheck
+  - npm.cmd run test:recognition-evaluation
+  - npm.cmd run test:native-evaluation-config
+  - npm.cmd run test:ios-native-check
+  - npm.cmd run check:ios-native
+  - git diff --check
+  - 390 x 844 shared-layout render with document width equal to viewport width
+errors: []
+risks:
+  - Native editor rendering and Apple pose execution cannot be verified on Windows.
+  - Physical-device upload, analysis, review, save, and reopen evidence remains in T-104.
+next_node: tester
+needs_human: false
+human_question: ""

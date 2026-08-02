@@ -1,61 +1,99 @@
 import { Feather } from "@expo/vector-icons";
 import { router } from "expo-router";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 
-import { INK } from "../constants/theme";
+import { STUDIO_COLORS } from "../constants/theme";
 import { useTranslation } from "../i18n/LanguageContext";
 
 interface HeaderProps {
+  title?: string;
   canUndo?: boolean;
   canRedo?: boolean;
   onUndo?: () => void;
   onRedo?: () => void;
+  onSave?: () => void;
+  saveStatus?: "idle" | "saving" | "saved" | "error";
 }
 
 export default function Header({
+  title,
   canUndo = false,
   canRedo = false,
   onUndo,
   onRedo,
+  onSave,
+  saveStatus = "idle",
 }: HeaderProps) {
   const { t } = useTranslation();
-
-  const handleBack = () => {
-    router.back();
-  };
+  const isSaving = saveStatus === "saving";
 
   return (
     <View style={styles.header}>
-      <Pressable style={styles.iconButton} onPress={handleBack}>
-        <Feather name="chevron-left" size={34} color={INK} />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="返回"
+        style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+        onPress={() => router.back()}
+      >
+        <Feather name="chevron-left" size={25} color={STUDIO_COLORS.text} />
       </Pressable>
-      <View style={styles.titleBlock}>
-        <Text style={styles.title}>{t("editor", "studio_title")}</Text>
-        <Text style={styles.subtitle}>{t("editor", "subtitle")}</Text>
-      </View>
+
+      <Text style={styles.title} numberOfLines={1}>
+        {title || t("editor", "studio_title")}
+      </Text>
+
       <View style={styles.headerActions}>
         <Pressable
-          style={[styles.iconButton, !canUndo && styles.iconButtonDisabled]}
+          accessibilityRole="button"
+          accessibilityLabel="撤销"
+          style={({ pressed }) => [
+            styles.iconButton,
+            !canUndo && styles.iconButtonDisabled,
+            pressed && styles.pressed,
+          ]}
           onPress={onUndo}
           disabled={!canUndo}
         >
-          <Feather name="rotate-ccw" size={25} color={INK} />
+          <Feather name="rotate-ccw" size={18} color={STUDIO_COLORS.text} />
         </Pressable>
         <Pressable
-          style={[styles.iconButton, !canRedo && styles.iconButtonDisabled]}
+          accessibilityRole="button"
+          accessibilityLabel="重做"
+          style={({ pressed }) => [
+            styles.iconButton,
+            !canRedo && styles.iconButtonDisabled,
+            pressed && styles.pressed,
+          ]}
           onPress={onRedo}
           disabled={!canRedo}
         >
-          <Feather name="rotate-cw" size={25} color={INK} />
-        </Pressable>
-        <Pressable style={[styles.iconButton, styles.iconButtonHidden]}>
-          <Feather name="zoom-in" size={25} color={INK} />
+          <Feather name="rotate-cw" size={18} color={STUDIO_COLORS.text} />
         </Pressable>
         <Pressable
-          style={styles.iconButton}
-          onPress={() => router.push("/settings")}
+          accessibilityRole="button"
+          accessibilityLabel={saveStatus === "saved" ? "项目已保存" : "保存项目"}
+          style={({ pressed }) => [styles.saveButton, pressed && styles.pressed]}
+          onPress={onSave}
+          disabled={!onSave || isSaving}
         >
-          <Feather name="settings" size={22} color={INK} />
+          {isSaving ? (
+            <ActivityIndicator size="small" color={STUDIO_COLORS.text} />
+          ) : (
+            <Feather
+              name={saveStatus === "saved" ? "check" : "save"}
+              size={16}
+              color={STUDIO_COLORS.text}
+            />
+          )}
+          <Text style={styles.saveText}>
+            {isSaving ? "保存中" : saveStatus === "saved" ? "已保存" : "保存"}
+          </Text>
         </Pressable>
       </View>
     </View>
@@ -64,45 +102,55 @@ export default function Header({
 
 const styles = StyleSheet.create({
   header: {
-    minHeight: 82,
+    minHeight: 64,
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 18,
-    paddingTop: 10,
-    backgroundColor: "#ffffff"
-  },
-  iconButton: {
-    width: 42,
-    height: 42,
-    alignItems: "center",
-    justifyContent: "center"
-  },
-  iconButtonDisabled: {
-    opacity: 0.35
-  },
-  iconButtonHidden: {
-    opacity: 0.15,
-    display: "none",
-  },
-  titleBlock: {
-    flex: 1,
-    paddingLeft: 8
+    paddingHorizontal: 10,
+    backgroundColor: STUDIO_COLORS.background,
   },
   title: {
-    color: INK,
-    fontSize: 23,
-    fontWeight: "700",
-    lineHeight: 28
-  },
-  subtitle: {
-    color: "#454b50",
+    flex: 1,
+    minWidth: 0,
+    paddingHorizontal: 7,
+    color: STUDIO_COLORS.text,
     fontSize: 16,
-    lineHeight: 22,
-    marginTop: 2
+    fontWeight: "800",
+    letterSpacing: -0.25,
   },
   headerActions: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8
-  }
+    gap: 2,
+  },
+  iconButton: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 14,
+  },
+  iconButtonDisabled: {
+    opacity: 0.28,
+  },
+  saveButton: {
+    minWidth: 66,
+    height: 42,
+    marginLeft: 3,
+    paddingHorizontal: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 5,
+    borderRadius: 14,
+    backgroundColor: STUDIO_COLORS.accent,
+  },
+  saveText: {
+    color: STUDIO_COLORS.text,
+    fontSize: 11,
+    fontWeight: "800",
+  },
+  pressed: {
+    opacity: 0.8,
+    transform: [{ scale: 0.98 }],
+  },
 });

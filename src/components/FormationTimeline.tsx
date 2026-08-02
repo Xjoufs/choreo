@@ -22,7 +22,7 @@ import {
 
 import type { Formation } from "../types/formation";
 import type { FormationMarker } from "../types/formationMarker";
-import { INK, LINE, MUTED, TEAL, TEAL_DARK } from "../constants/theme";
+import { STUDIO_COLORS } from "../constants/theme";
 import { useChoreography } from "../state/useChoreography";
 import FormationCard from "./FormationCard";
 
@@ -153,7 +153,7 @@ export default function FormationTimeline() {
     return (
       <View style={styles.container}>
         <View style={styles.inner}>
-          <Text style={styles.emptyIcon}>📋</Text>
+          <Feather name="film" size={18} color={STUDIO_COLORS.muted} />
           <Text style={styles.emptyText}>暂无队形</Text>
           <Text style={styles.emptyHint}>在右侧编辑器中创建</Text>
         </View>
@@ -176,7 +176,7 @@ export default function FormationTimeline() {
       {isMultiSelectMode && (
         <View style={styles.multiSelectBar}>
           <Pressable style={styles.cancelBtn} onPress={exitMultiSelect}>
-            <Feather name="x" size={14} color={INK} />
+            <Feather name="x" size={14} color={STUDIO_COLORS.text} />
             <Text style={styles.cancelText}>取消</Text>
           </Pressable>
 
@@ -205,6 +205,11 @@ export default function FormationTimeline() {
           const marker = markersByFormationId.get(formation.formationId);
           return (
             <View key={formation.formationId} style={styles.cardWrap}>
+              {formation.needsReview && (
+                <Text style={styles.identityReviewStatus}>
+                  身份待复核 · {formation.identityBreaks?.length ?? 0} 条异常
+                </Text>
+              )}
               {marker && (
                 <Text
                   style={[
@@ -273,10 +278,10 @@ function formatMarkerStatus(status: FormationMarker["status"]): string {
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: "#f7f8f7",
+    backgroundColor: STUDIO_COLORS.background,
     borderTopWidth: 1,
-    borderTopColor: LINE,
-    paddingBottom: 4,
+    borderTopColor: STUDIO_COLORS.hairline,
+    paddingBottom: 5,
   },
   collapsedContainer: {
     paddingBottom: 0,
@@ -287,27 +292,27 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
     paddingHorizontal: 14,
-    backgroundColor: "#ffffff",
+    backgroundColor: STUDIO_COLORS.surface,
   },
   collapsedText: {
     fontSize: 12,
     fontWeight: "700",
-    color: TEAL_DARK,
+    color: STUDIO_COLORS.accent,
   },
   timelineHeader: {
-    minHeight: 34,
+    minHeight: 38,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: 14,
     borderBottomWidth: 1,
-    borderBottomColor: LINE,
-    backgroundColor: "#ffffff",
+    borderBottomColor: STUDIO_COLORS.hairline,
+    backgroundColor: STUDIO_COLORS.surface,
   },
   timelineTitle: {
     fontSize: 12,
     fontWeight: "700",
-    color: INK,
+    color: STUDIO_COLORS.text,
   },
   collapseBtn: {
     flexDirection: "row",
@@ -320,7 +325,7 @@ const styles = StyleSheet.create({
   collapseText: {
     fontSize: 11,
     fontWeight: "700",
-    color: MUTED,
+    color: STUDIO_COLORS.muted,
   },
   inner: {
     height: 100,
@@ -331,17 +336,14 @@ const styles = StyleSheet.create({
   },
 
   /* ── 空状态 ── */
-  emptyIcon: {
-    fontSize: 18,
-  },
   emptyText: {
     fontSize: 13,
     fontWeight: "700",
-    color: MUTED,
+    color: STUDIO_COLORS.muted,
   },
   emptyHint: {
     fontSize: 11,
-    color: MUTED,
+    color: STUDIO_COLORS.muted,
     fontWeight: "500",
   },
 
@@ -353,8 +355,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderBottomWidth: 1,
-    borderBottomColor: LINE,
-    backgroundColor: "#ffffff",
+    borderBottomColor: STUDIO_COLORS.hairline,
+    backgroundColor: STUDIO_COLORS.surface,
   },
   cancelBtn: {
     flexDirection: "row",
@@ -364,18 +366,18 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 6,
     borderWidth: 1,
-    borderColor: LINE,
-    backgroundColor: "#ffffff",
+    borderColor: STUDIO_COLORS.hairline,
+    backgroundColor: STUDIO_COLORS.raised,
   },
   cancelText: {
     fontSize: 12,
     fontWeight: "600",
-    color: INK,
+    color: STUDIO_COLORS.text,
   },
   selectCount: {
     fontSize: 13,
     fontWeight: "700",
-    color: TEAL_DARK,
+    color: STUDIO_COLORS.accent,
   },
   mergeBtn: {
     flexDirection: "row",
@@ -384,7 +386,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 6,
     borderRadius: 6,
-    backgroundColor: TEAL,
+    backgroundColor: STUDIO_COLORS.accent,
   },
   mergeText: {
     fontSize: 12,
@@ -395,23 +397,29 @@ const styles = StyleSheet.create({
   /* ── 水平滚动 ── */
   scrollContent: {
     flexDirection: "row",
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
   },
   cardWrap: {
     marginRight: 8,
   },
   markerStatus: {
     marginBottom: 4,
-    color: "#a855f7",
+    color: "#B8AEFF",
+    fontSize: 11,
+    fontWeight: "800",
+  },
+  identityReviewStatus: {
+    marginBottom: 4,
+    color: STUDIO_COLORS.warning,
     fontSize: 11,
     fontWeight: "800",
   },
   markerStatusDone: {
-    color: TEAL_DARK,
+    color: STUDIO_COLORS.success,
   },
   markerStatusError: {
-    color: "#df302c",
+    color: STUDIO_COLORS.error,
   },
   scrollEndPadding: {
     width: 6,
@@ -424,7 +432,7 @@ const styles = StyleSheet.create({
   },
   footerHintText: {
     fontSize: 10,
-    color: MUTED,
+    color: STUDIO_COLORS.muted,
     fontWeight: "500",
   },
 });

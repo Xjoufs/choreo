@@ -1,0 +1,43 @@
+task_id: T-107
+node: quality_gate
+role: Quality Gate
+status: approved
+summary: >-
+  Revision 03 completes the continuity-gate regression suite and corrects the
+  Worker handoff. Multi-candidate best/second-best comparison, loss hold,
+  privacy review, correction boundaries, static checks, and typecheck pass
+  independent Windows verification.
+input_files_read:
+  - agent_workspace/tasks/T-107.md
+  - agent_workspace/dispatches/T-107-01.md
+  - agent_workspace/dispatches/T-107-revision-01.md
+  - agent_workspace/dispatches/T-107-revision-02.md
+  - agent_workspace/dispatches/T-107-revision-03.md
+  - agent_workspace/audits/T-107-01-audit.md
+  - agent_workspace/audits/T-107-revision-01-audit.md
+  - agent_workspace/audits/T-107-revision-02-audit.md
+  - agent_workspace/handoffs/T-107-worker.yaml
+  - modules/choreo-video-focus/ios/FocusTargetTracker.swift
+  - tests/checkVideoFocusNative.test.mjs
+  - scripts/check-video-focus-native.mjs
+files_changed:
+  - agent_workspace/audits/T-107-revision-03-audit.md
+  - agent_workspace/handoffs/T-107-quality_gate.yaml
+  - agent_workspace/tasks/TASKS.yaml
+  - agent_workspace/tasks/T-107.md
+  - agent_workspace/STATE.md
+  - agent_workspace/LOG.md
+evidence:
+  - "T-107 revision-03 Worker handoff validation: exit 0"
+  - "npm.cmd run test:video-focus: exit 0"
+  - "npm.cmd run test:video-focus-native-check: exit 0"
+  - "npm.cmd run check:video-focus-native: exit 0"
+  - "npm.cmd run typecheck: exit 0"
+  - "scoped git diff --check: exit 0"
+errors: []
+risks:
+  - Windows cannot execute Swift tracking
+  - real crossing behavior remains unverified
+next_node: committer
+needs_human: false
+human_question: ""

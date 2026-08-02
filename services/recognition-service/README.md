@@ -1,10 +1,13 @@
 # Recognition Service
 
-Local Docker proof-of-concept for stronger multi-person pose recognition.
+Legacy Web/dev Docker proof-of-concept for stronger multi-person pose recognition.
+The iOS native mobile path uses `modules/choreo-pose` instead and does not require this service.
 
-The Studio Editor calls `POST http://localhost:8787/recognize/frame` first. If
-the service is unavailable, the app shows an explicit error and lets the user
-run the existing MediaPipe web fallback.
+This path is hidden from the default Studio UI. Set
+`EXPO_PUBLIC_CHOREO_EXPERIMENTAL_WEB_CV=1` to expose the Web Debug panel. In
+that explicit regression mode, the editor calls
+`POST http://localhost:8787/recognize/frame` and can use the browser MediaPipe
+fallback when the service is unavailable.
 
 ## Run
 

@@ -1,0 +1,43 @@
+task_id: T-106
+node: worker
+role: Worker
+status: success
+summary: >-
+  T-106 Revision 02 fixes all P1/P2 findings from Revision 01 audit. cancelJob
+  now sends { jobId } matching Swift. onProgress typed subscription exposed.
+  __setTestModule test seam added for Windows testing. normalizeReviewInterval
+  replaced Boolean() with requiredBoolean(). Checker now verifies all five
+  required wrapper operations with five mutation tests. All four validation
+  commands pass (typecheck, test:video-focus, test:video-focus-native-check,
+  check:video-focus-native).
+input_files_read:
+  - agent_workspace/PROTOCOL.md
+  - agent_workspace/EXTERNAL_AI_WORKFLOW.md
+  - agent_workspace/dispatches/T-106-revision-02.md
+  - agent_workspace/audits/T-106-revision-01-audit.md
+  - src/native/ChoreoVideoFocus.ts
+  - tests/nativeChoreoVideoFocus.test.ts
+  - scripts/check-video-focus-native.mjs
+  - tests/checkVideoFocusNative.test.mjs
+  - modules/choreo-video-focus/ios/ChoreoVideoFocusModule.swift
+  - src/features/videoFocus/types.ts
+  - package.json
+files_changed:
+  - src/native/ChoreoVideoFocus.ts
+  - tests/nativeChoreoVideoFocus.test.ts
+  - scripts/check-video-focus-native.mjs
+  - tests/checkVideoFocusNative.test.mjs
+  - agent_workspace/handoffs/T-106-worker.yaml
+evidence:
+  - "npm.cmd run typecheck: exit 0"
+  - "npm.cmd run test:video-focus: exit 0"
+  - "npm.cmd run test:video-focus-native-check: exit 0"
+  - "npm.cmd run check:video-focus-native: exit 0 (18/18 checks OK)"
+  - "scoped git diff --check: exit 0"
+errors: []
+risks:
+  - Windows does not compile Swift or execute Vision runtime; iPhone behavior not verified.
+  - __setTestModule is test-only and does not affect production code paths.
+next_node: tester
+needs_human: false
+human_question: ""

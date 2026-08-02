@@ -326,8 +326,8 @@ tasks:
       - T-006
       - T-012
       - T-017
-    assigned_to: Tester
-    current_node: tester
+    assigned_to: Quality Gate
+    current_node: quality_gate
     retry_count: 0
     git_required: false
     target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
@@ -349,8 +349,8 @@ tasks:
       - T-016
       - T-017
       - T-018
-    assigned_to: Worker
-    current_node: worker
+    assigned_to: Tester
+    current_node: tester
     retry_count: 0
     git_required: false
     target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
@@ -393,7 +393,6 @@ tasks:
     assigned_to: Committer
     current_node: done
     retry_count: 1
-    retry_count: 0
     git_required: false
     target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
     task_card: tasks/T-021.md
@@ -456,7 +455,6 @@ tasks:
     assigned_to: Committer
     current_node: done
     retry_count: 1
-    retry_count: 0
     git_required: false
     target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
     task_card: tasks/T-024.md
@@ -2000,6 +1998,218 @@ tasks:
       - Export success explains that .dance does not include video files
       - Import restores formations, markers, calibration, and editor time
       - Imported blob video URIs are not reused and prompt the user to reselect the source video
+
+  - id: T-099
+    title: Establish unified Native Pose contract
+    status: done
+    priority: 128
+    depends_on:
+      - T-098
+    assigned_to: Worker
+    current_node: done
+    retry_count: 0
+    git_required: true
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-099.md
+    acceptance:
+      - Existing uncommitted native work is recorded as the implementation baseline
+      - NativePoseEngine supports vision-2d and mediapipe
+      - Native output uses trackId, trackingState, identityConfidence, x1/y1/x2/y2 bbox, footPoint, keypoint score, identityBreaks, and needsReview
+      - Contract compatibility tests pass
+
+  - id: T-100
+    title: Implement iOS Vision and MediaPipe pose engines
+    status: done
+    priority: 129
+    depends_on:
+      - T-099
+    assigned_to: Worker
+    current_node: done
+    retry_count: 0
+    git_required: true
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-100.md
+    acceptance:
+      - ChoreoPose dispatches vision-2d and mediapipe through one request contract
+      - Both detectors normalize into the same native observation shape
+      - Native tracking owns stable track IDs and explicit identity breaks
+      - iOS readiness checks cover both engines and VNTrackObjectRequest
+
+  - id: T-101
+    title: Integrate track-aware formation review states
+    status: done
+    priority: 130
+    depends_on:
+      - T-100
+    assigned_to: Worker
+    current_node: done
+    retry_count: 0
+    git_required: true
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-101.md
+    acceptance:
+      - TypeScript consumes native track IDs without distance-based identity guessing
+      - FormationDancer optionally persists trackId and identity metadata
+      - Identity breaks, occlusion, missing detections, and low confidence remain explicit review states
+      - .dance import and export remain backward compatible
+
+  - id: T-102
+    title: Build dual-engine benchmark harness
+    status: done
+    priority: 131
+    depends_on:
+      - T-101
+    assigned_to: Tester
+    current_node: done
+    retry_count: 0
+    git_required: true
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-102.md
+    acceptance:
+      - Repository contains a ten-case external-video manifest without raw videos
+      - Aggregation reports identity, recall, foot-point, segmentation, review, and performance metrics
+      - Engine selection is lexicographic and quality-first, without an unvalidated composite score
+      - Missing external evidence does not produce a winner
+
+  - id: T-103
+    title: Downgrade legacy Web and Docker recognition path
+    status: done
+    priority: 132
+    depends_on:
+      - T-102
+    assigned_to: Worker
+    current_node: done
+    retry_count: 0
+    git_required: true
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-103.md
+    acceptance:
+      - README and project docs describe Native dual-engine evaluation as the active direction
+      - Web Docker CV remains available only as an experimental regression adapter
+      - Existing adapters and historical tests are retained
+      - No unverified production engine promise is introduced
+
+  - id: T-104
+    title: Run ten-video and iOS device acceptance
+    status: todo
+    priority: 133
+    depends_on:
+      - T-103
+    assigned_to: Quality Gate
+    current_node: human
+    retry_count: 0
+    git_required: true
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-104.md
+    evidence:
+      supplied_external_clips: 8
+      controlled_core_candidates: 5
+      stress_only_clips: 3
+      visual_review_status: contact-sheet-reviewed
+      annotation_status: pending
+      ios_device_status: apple-enrollment-under-review
+    blockers:
+      - Five additional controlled clips are required and four acceptance coverage categories are still missing
+      - Human annotations and paired engine runs are not recorded
+      - Physical-device signing waits for an active Apple Developer Team
+    acceptance:
+      - Ten external fixed-camera videos have complete Vision and MediaPipe result records
+      - Quality-first engine decision is backed by aggregate evidence
+      - A real iOS device completes upload, analysis, review, save, and reopen
+      - Automatic analysis remains experimental when either evidence set is incomplete
+
+  - id: T-105
+    title: Build iPhone product frontend
+    status: review
+    priority: 134
+    depends_on:
+      - T-103
+    assigned_to: Tester
+    current_node: tester
+    retry_count: 1
+    git_required: true
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-105.md
+    acceptance:
+      - Home screen presents the end-user iPhone project and video-import flow
+      - Video import enters the existing native analysis and editor path without internal scoring UI
+      - Analysis, review, formation editing, and save/export actions form one clear journey
+      - Product documentation defines iPhone as the target and keeps iPad for a later phase
+      - Home and editor use the approved Midnight Theatre visual system without marketing cards or internal scoring controls
+      - The primary import action is visible at iPhone portrait width without page-level horizontal overflow
+      - T-104 remains todo at human until real iOS evidence is complete
+
+  - id: T-106
+    title: Add isolated video-focus contracts and native module shell
+    status: done
+    priority: 135
+    depends_on:
+      - T-103
+    assigned_to: Committer
+    current_node: done
+    retry_count: 3
+    git_required: true
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-106.md
+    acceptance:
+      - Video-focus types, state, storage key, route, and native module are independent from formation analysis
+      - Duration, coordinate, review, aspect-ratio, and 2K constraints have executable TypeScript tests
+      - The local ChoreoVideoFocus Expo module autolinks on iOS without changing ChoreoPose
+
+  - id: T-107
+    title: Implement local Vision target and face analysis with review
+    status: done
+    priority: 136
+    depends_on:
+      - T-106
+    assigned_to: Committer
+    current_node: done
+    retry_count: 3
+    git_required: true
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-107.md
+    acceptance:
+      - A tap selects one Vision 2D body and analysis tracks both forward and backward from that frame
+      - Target loss holds the last crop and creates review instead of switching identity or zooming out
+      - Every non-target or uncertain face produces an expanded mosaic track
+      - Corrections reanalyze only the affected interval and persist to the local manifest
+
+  - id: T-108
+    title: Implement 2K local render and iPhone video-focus flow
+    status: doing
+    priority: 137
+    depends_on:
+      - T-107
+    assigned_to: Orchestrator
+    current_node: orchestrator
+    retry_count: 8
+    git_required: true
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-108.md
+    acceptance:
+      - Source-ratio and 9:16 exports cap the long edge at 2560 and preserve audio, duration, and orientation
+      - The home and dedicated route clearly separate video focus from formation analysis
+      - Unresolved mandatory review blocks export
+      - Completed output can be saved to Photos or shared to Files
+    blockers: []
+
+  - id: T-109
+    title: Run focused-video iOS device acceptance
+    status: todo
+    priority: 138
+    depends_on:
+      - T-108
+    assigned_to: Quality Gate
+    current_node: human
+    retry_count: 0
+    git_required: true
+    target_repo: 'C:\Users\zhou_\Documents\Visualizing Dance Choreography'
+    task_card: tasks/T-109.md
+    acceptance:
+      - A real iPhone completes import, target selection, analysis, review, preview, 2K export, save, and reopen
+      - Crossing, occlusion, and out-of-frame clips do not silently switch the target
+      - All non-target visible faces remain mosaicked in the exported video
+      - Runtime, peak memory, heat, output size, and audio sync evidence are recorded
 
 allowed_statuses:
   - todo

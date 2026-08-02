@@ -1,43 +1,82 @@
-# Recognition Evaluation Runbook
+# Native Pose Dual-Engine Evaluation Runbook
 
-## Purpose
+## Evidence files
 
-The acceptance set is the existing `docs/recognition-evaluation-config.json`: 3 videos, 15 timestamped frames, and manual foot-point annotations.
+- Case manifest: `docs/native-pose-evaluation-config.json`
+- Aggregate result record: `docs/native-pose-evaluation-results.json`
+- Evaluation code: `src/cv/nativePoseEvaluation.ts`
+- Historical Web regression set: `docs/recognition-evaluation-config.json`
 
-T-084 adds a run-record layer so each manual browser test can be compared instead of judged by feel.
+Raw videos and detailed frame annotations stay outside Git. Use the stable external keys in the manifest to pair local media, CVAT exports, and result records.
 
-## Record Each Frame
+## Prepare the ten videos
 
-For every frame, record:
+Use fixed-camera footage with the full stage basically visible and at most eight dancers. The manifest covers stable formations, lateral movement, crossings, short occlusion, temporary exits, count variation, and scale variation.
 
-- `rawDetected`: model persons returned before filtering.
-- `accepted`: AI candidates shown on the stage.
-- `degraded`: accepted candidates marked as degraded.
-- `rejected`: rejection reason counts from AI Inspector.
-- `manualAdjusted`: whether the user moved or added points before confirming.
-- `aiImagePoints`: normalized image-space candidate points before manual correction.
-- `confirmedImagePoints`: normalized image-space points after manual correction when available.
+For each video in CVAT:
 
-Start from `docs/recognition-evaluation-runs.example.json`. For evaluated frames, remove `failureReason`.
+1. Assign a stable identity label to every dancer track.
+2. Mark both foot/ankle ground-contact positions at sampled timestamps.
+3. Mark occluded and outside states explicitly.
+4. Label stable formation intervals and transition intervals.
+5. Export the annotation and retain it under the manifest's external annotation key.
 
-## Scoring
+## Preliminary eight-clip batch
 
-Use `evaluateRecognitionRunRecords(config, records, options)` from `src/cv/recognitionEvaluation.ts`.
+The externally supplied batch is inventoried in `docs/native-pose-pre-evaluation-config.json`; its annotation queue is `docs/native-pose-pre-evaluation-worklist.csv`. Raw MP4 files remain outside Git and the local absolute path is stored only in the ignored `local-evaluation-assets` mapping.
 
-The report returns one row per configured frame:
+- Five clips are controlled core candidates after local contact-sheet review.
+- `case1.mp4` is stress-only because partial non-target people remain visible at the frame edges.
+- `case2.mp4` is stress-only because ten dancers exceed the current eight-person limit.
+- `case6.mp4` is stress-only because camera motion and a bystander violate the fixed-camera acceptance assumption.
+- All eight clips have completed preliminary contact-sheet review; this is not a substitute for frame-level annotation.
+- Human identity, foot-point, occlusion/outside, formation, and transition labels are still pending.
+- At least five additional controlled clips are required. Fixed-camera eight-person, clear crossing, short occlusion, and exit/re-entry coverage are still missing.
 
-- `evaluated`: run record exists and can be scored.
-- `missing_run`: no matching run record exists.
-- `failed`: run record exists but has a `failureReason`.
+Use this batch for annotation rehearsal, native smoke tests, and paired preliminary comparisons. Do not merge it into the official ten-case decision as complete evidence, and do not select a production engine from it.
 
-Summary metrics include recall, precision, AI average pixel error, confirmed average pixel error, and total raw/accepted/degraded/rejected/manualAdjusted counts.
+## Run both engines
 
-## Decision Rule
+Use the same physical device, development build, video, expected-person count, sampling rate, and thermal starting condition for both runs. Set `request.engine` explicitly to `vision-2d` and then `mediapipe`; do not rely on a hidden default.
 
-Use the 15-frame baseline to decide the next optimization:
+Record for every case and engine:
 
-- High raw recall but high confirmed error: improve calibration and mapping UX.
-- Good accepted count but high manual adjustment: improve candidate foot-point selection.
-- Low raw recall across several frames: evaluate RTMPose/MMPose or a stronger server-side model.
-- Good metrics on Web: keep Native as viewer-first instead of rebuilding AI editing on mobile.
+- identity switches and track fragments;
+- missed-person rate;
+- normalized foot-point error;
+- formation-segment and transition-interval accuracy;
+- frame/formation review rate;
+- total processing time and seconds per source-video minute;
+- peak memory and Xcode Energy Log impact.
 
+`evaluateNativePoseCase`, `aggregateNativePoseEvaluation`, and `selectNativePoseEngine` implement the common calculations and decision order. Unsupported measurements remain `null`; they are not replaced with optimistic zeroes.
+
+## Decision rule
+
+The evaluator first requires complete paired results for all ten case IDs. Each engine must then pass the configured thresholds. Qualifying engines are compared in this order:
+
+1. identity continuity;
+2. people recall;
+3. foot-point error;
+4. review rate;
+5. runtime, peak memory, and energy impact.
+
+Do not average these dimensions into a composite score. If evidence is incomplete, the decision is `insufficient-evidence`. If neither engine passes, the decision is `no-qualified-engine` and automatic analysis remains experimental.
+
+## Physical-device product acceptance
+
+After an engine is selected, complete one clean development-build workflow on a real iOS device:
+
+1. upload a fixed-camera video;
+2. run analysis;
+3. inspect every pending identity/review state;
+4. manually correct and confirm formations;
+5. save/export the `.dance` project;
+6. close and reopen the app;
+7. reopen the project and verify track metadata, review state, formations, and transitions.
+
+Static readiness checks on Windows do not satisfy this step.
+
+## Legacy Web regression
+
+The previous three-video/fifteen-frame Web evaluation remains available for adapter regression only. Docker YOLO Pose and browser MediaPipe are not candidates in the native production-engine decision.

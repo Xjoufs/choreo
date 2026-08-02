@@ -1,0 +1,52 @@
+task_id: T-105
+node: tester
+role: Tester
+status: success
+summary: >
+  T-105 meets its Windows-verifiable acceptance boundary: the shared home is an
+  end-user iPhone project entry, successful video selection routes directly to
+  the existing native editor with automatic analysis requested, and analysis,
+  review, formation editing, save, and export are presented as one journey.
+  No internal scoring route or iOS scoring UI was found. Physical iOS execution
+  remains explicitly outside T-105 and is not claimed.
+input_files_read:
+  - agent_workspace/PROTOCOL.md
+  - agent_workspace/prompts/tester.md
+  - agent_workspace/tasks/T-105.md
+  - agent_workspace/handoffs/T-105_worker.yaml
+  - agent_workspace/handoffs/handoff_template.yaml
+  - agent_workspace/workflows/simple_code_pipeline.yaml
+  - agent_workspace/tasks/TASKS.yaml
+  - app/index.tsx
+  - app/_layout.tsx
+  - app/editor.tsx
+  - src/screens/StudioEditor.tsx
+  - src/components/Header.tsx
+  - src/components/FormationEditor.tsx
+  - src/components/FormationTimeline.tsx
+  - README.md
+  - PROJECTS.md
+  - package.json
+files_changed:
+  - agent_workspace/handoffs/T-105_tester.yaml
+evidence:
+  - "Fresh: npm.cmd run typecheck exited 0."
+  - "Fresh: npm.cmd run test:recognition-evaluation exited 0."
+  - "Fresh: npm.cmd run test:native-evaluation-config exited 0."
+  - "Fresh: npm.cmd run test:ios-native-check exited 0."
+  - "Fresh: npm.cmd run check:ios-native exited 0 and reported ready for EAS iOS build inputs."
+  - "app/index.tsx:102-107 opens the native video picker, resets project state, and routes only to /editor with autoAnalyze=1; lines 174-352 expose purpose, create/import, saved projects, and demo entry."
+  - "app/_layout.tsx:12-25 contains no evaluation/scoring route and suppresses duplicate headers for index and editor; rg --files app found only index, editor, settings, formation-viewer, and demo product routes."
+  - "src/screens/StudioEditor.tsx:245-323 invokes the existing native auto-formation analysis from imported video; lines 687-742 expose save/export/import; lines 870-988 and 1065-1301 organize video, analysis, review, editing, and export states in the mobile journey."
+  - "src/components/FormationEditor.tsx:500-681 provides formation editing controls and stage manipulation; lines 707-817 gate the diagnostic overlay to Platform.OS === web."
+  - "src/components/FormationTimeline.tsx:166-255 provides the intentional horizontal formation-card timeline and visible identity-review state; this controlled inner scroll is not page-level overflow."
+  - "Existing bounded layout evidence from T-105 task/Worker handoff records a 390 x 844 Windows shared-layout render with document width equal to viewport width; static styles use viewport padding, flex/shrink, wrapping, maxWidth, and an intentional horizontal timeline rather than fixed page width. This is accepted only as portrait layout evidence, not native iOS rendering."
+  - "README.md:5-17 and PROJECTS.md:3-19 define iPhone as the product target, defer iPad, and keep Web as Windows inspection/regression only."
+  - "agent_workspace/tasks/TASKS.yaml keeps T-104 at status todo and current_node human, with paired-video annotations and physical-device acceptance still incomplete."
+errors: []
+risks:
+  - "No macOS/Xcode or physical iPhone run was performed; native screen rendering, Apple pose execution, performance, and save/reopen remain T-104 evidence."
+  - "The 390 x 844 result covers the shared Windows-renderable layout. Native StudioEditor portrait behavior is supported by static constraints and type checks only."
+next_node: quality_gate
+needs_human: false
+human_question: ""

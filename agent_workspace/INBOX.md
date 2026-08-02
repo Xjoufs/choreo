@@ -1,5 +1,60 @@
 # INBOX
 
+## 2026-07-27 External AI execution workflow
+
+- Codex is responsible for publishing bounded task packets, maintaining
+  governance state, independently rerunning checks, and issuing audit verdicts.
+- External AI performs product implementation and writes Worker handoffs.
+- Codex does not repair product code during audit; rejected work returns to an
+  external Worker through a revision packet.
+- T-108 Revision 04 was directly completed by Codex after explicit user
+  authorization and is routed to Tester. Native Swift/iPhone evidence remains
+  deferred to T-109.
+
+## 2026-07-19 Independent iOS focused-person video feature
+
+- Add a separate iOS tool: import a multi-person video, tap the customer, follow that person, mosaic every other face, and export locally.
+- This feature is not part of formation analysis and must not use Formation, FormationMarker, ChoreographyContext, projectStorage, or .dance persistence.
+- Use Apple Vision 2D, AVFoundation, and Core Image entirely on-device.
+- Input is limited to 10 minutes and 4K; output offers source ratio or 9:16 with a 2560-pixel maximum long edge.
+- Target loss holds the last crop without zooming out or guessing another person; unresolved identity/privacy intervals require manual reselection before export.
+
+## 2026-07-18 iPhone visual redesign approval
+
+- The user rejected the first cream/blue pass as unattractive and approved a dark iOS media-studio direction inspired by mature open-source interaction projects.
+- Use the Midnight Theatre palette, make the stage canvas the product identity, keep one primary import action, and turn the editor into a compact media/stage/timeline flow.
+- Remove marketing-style explainer cards, English eyebrow labels, duplicate examples, stacked warning banners, and any scoring/debug product controls.
+- No new visual dependency, no recognition changes, no iPad-specific work, and no App Store/EAS action in this pass.
+- The Worker revision is implemented and routed to Tester; T-104 remains the physical-device and paired-engine evidence gate.
+
+## 2026-07-18 iPhone end-user frontend clarification
+
+- The user chose to stop treating Web as a product and prioritize the actual iPhone application; iPad remains a possible later extension.
+- Build the customer flow: project home, video import, automatic analysis, formation review/editing, and save/export.
+- Do not add an internal engine scoring page to the product UI.
+- Windows rendering is only for layout inspection and cannot supply T-104 native evidence.
+- T-105 received successful Tester evidence, but that first visual pass has been superseded by the approved visual redesign; native device acceptance remains outside this inbox item.
+
+## 2026-07-17 T-104 partial external assets received
+
+- Received eight external clips and a user description file; raw media remains outside Git.
+- Five clips qualify for controlled preliminary evaluation; the edge-bystander, ten-person, and moving-camera/bystander clips are stress-only after contact-sheet review.
+- Annotation preparation can proceed, but five additional controlled clips, four required coverage categories, and all detailed human labels remain outstanding.
+- Apple Developer enrollment is under review; resume `device:create` only after Apple exposes an active Team ID.
+- Do not mark T-104 done or select a default engine from this partial batch.
+
+## 2026-07-17 Native Pose dual-engine integration (local work complete)
+
+- T-099 through T-103 have completed local implementation and verification.
+- Remaining evidence request is T-104 only: provide ten external fixed-camera videos plus CVAT-compatible annotations and access to a physical iOS development build/device.
+- Do not select a default engine or change production-facing claims until T-104 produces complete paired quality, runtime, memory, and energy evidence.
+
+## 2026-07-17 Native Pose dual-engine integration (registered)
+
+- Request: preserve the existing editor and integrate Apple Vision 2D plus MediaPipe behind one native pose contract.
+- Required behavior: native-owned track identity, explicit review states, quality-first ten-video evaluation, and `.dance` compatibility.
+- Routing: T-099 through T-104 are now registered; external videos are not committed and physical-device evidence is tracked separately in T-104.
+
 这里用于记录用户的新想法。
 
 所有新想法先进入 INBOX，不要直接打乱 `tasks/TASKS.yaml`。

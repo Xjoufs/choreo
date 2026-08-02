@@ -16,7 +16,14 @@ import {
 import Svg, { Circle, G, Line, Path, Rect, Text as SvgText } from "react-native-svg";
 
 import type { FormationDancer } from "../types/formation";
-import { INK, LINE, MUTED, RED, TEAL } from "../constants/theme";
+import {
+  INK,
+  LINE,
+  MUTED,
+  RED,
+  STUDIO_COLORS,
+  TEAL,
+} from "../constants/theme";
 import DancerMarker from "./DancerMarker";
 import { useFormationEditor } from "../hooks/useFormationEditor";
 import { useAICandidates, type AICandidate } from "../state/AICandidateContext";
@@ -541,37 +548,37 @@ export default function FormationEditor() {
             y="2"
             width="96"
             height="96"
-            fill="#fbfcfc"
-            stroke="#9fa6aa"
+            fill="#0D0E15"
+            stroke="rgba(255,255,255,0.16)"
             strokeWidth="0.45"
           />
           {/* 台口线 */}
           <Path
             d="M18 98 L18 95 L82 95 L82 98"
             fill="none"
-            stroke="#42494e"
+            stroke="rgba(247,245,240,0.54)"
             strokeWidth="0.7"
           />
           {/* 网格线 */}
-          <Rect x="2" y="2" width="96" height="38" fill="#eaf3ff" opacity="0.22" />
-          <Rect x="2" y="40" width="96" height="30" fill="#fff8e8" opacity="0.26" />
-          <Rect x="2" y="70" width="96" height="28" fill="#f2ebff" opacity="0.22" />
-          <SvgText x="5" y="10" fontSize="2.7" fill={MUTED} fontWeight="700">
+          <Rect x="2" y="2" width="96" height="38" fill="#8878ff" opacity="0.035" />
+          <Rect x="2" y="40" width="96" height="30" fill="#ffffff" opacity="0.018" />
+          <Rect x="2" y="70" width="96" height="28" fill="#8878ff" opacity="0.025" />
+          <SvgText x="5" y="10" fontSize="2.7" fill="#9699A8" fontWeight="700">
             后
           </SvgText>
-          <SvgText x="5" y="55" fontSize="2.7" fill={MUTED} fontWeight="700">
+          <SvgText x="5" y="55" fontSize="2.7" fill="#9699A8" fontWeight="700">
             中
           </SvgText>
-          <SvgText x="5" y="88" fontSize="2.7" fill={MUTED} fontWeight="700">
+          <SvgText x="5" y="88" fontSize="2.7" fill="#9699A8" fontWeight="700">
             前
           </SvgText>
           <Line
             x1="50" y1="2" x2="50" y2="98"
-            stroke="#d7dcde" strokeWidth="0.35" strokeDasharray="1.5 1.5"
+            stroke="rgba(255,255,255,0.09)" strokeWidth="0.35" strokeDasharray="1.5 1.5"
           />
           <Line
             x1="2" y1="50" x2="98" y2="50"
-            stroke="#d7dcde" strokeWidth="0.35" strokeDasharray="1.5 1.5"
+            stroke="rgba(255,255,255,0.09)" strokeWidth="0.35" strokeDasharray="1.5 1.5"
           />
 
           {/* 舞者点位 */}
@@ -619,11 +626,11 @@ export default function FormationEditor() {
           ))}
 
           {/* 舞台方向标签 */}
-          <SvgText x="50" y="1" fontSize="2.5" fill={MUTED} textAnchor="middle" fontWeight="700">
-            UPSTAGE
+          <SvgText x="50" y="1" fontSize="2.5" fill="#9699A8" textAnchor="middle" fontWeight="700">
+            舞台后方
           </SvgText>
-          <SvgText x="50" y="99.5" fontSize="2.5" fill={MUTED} textAnchor="middle" fontWeight="700">
-            DOWNSTAGE
+          <SvgText x="50" y="99.5" fontSize="2.5" fill="#9699A8" textAnchor="middle" fontWeight="700">
+            舞台前方
           </SvgText>
 
           {/* 操作提示 */}
@@ -632,7 +639,7 @@ export default function FormationEditor() {
               x="50"
               y="45"
               fontSize="4"
-              fill={MUTED}
+              fill="#9699A8"
               textAnchor="middle"
               fontWeight="600"
             >
@@ -704,8 +711,8 @@ export default function FormationEditor() {
         </View>
       )}
 
-      {/* ── Debug overlay（默认折叠） ── */}
-      <View style={styles.debugSection}>
+      {/* ── Debug overlay（仅保留给 Web 回归检查） ── */}
+      {Platform.OS === "web" && <View style={styles.debugSection}>
         <Pressable
           style={styles.debugToggle}
           onPress={() => setShowDebug((v) => !v)}
@@ -814,7 +821,7 @@ export default function FormationEditor() {
             )}
           </View>
         )}
-      </View>
+      </View>}
     </View>
   );
 }
@@ -842,7 +849,7 @@ function ToolButton({ icon, label, disabled, onPress }: ToolButtonProps) {
       <Feather
         name={icon as any}
         size={16}
-        color={disabled ? "#ccc" : INK}
+        color={disabled ? "rgba(247,245,240,0.28)" : STUDIO_COLORS.text}
       />
       <Text
         style={[styles.toolBtnLabel, disabled && styles.toolBtnLabelDisabled]}
@@ -894,7 +901,7 @@ function DebugSectionHeader({ label }: { label: string }) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#ffffff",
+    backgroundColor: STUDIO_COLORS.background,
     minHeight: 300,
   },
 
@@ -905,20 +912,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
     borderBottomWidth: 1,
-    borderBottomColor: LINE,
-    backgroundColor: "#fafbfb",
+    borderBottomColor: STUDIO_COLORS.hairline,
+    backgroundColor: STUDIO_COLORS.surface,
     gap: 8,
   },
   formationName: {
     fontSize: 15,
     fontWeight: "700",
-    color: INK,
+    color: STUDIO_COLORS.text,
     flex: 1,
   },
   dancerCount: {
     fontSize: 13,
     fontWeight: "600",
-    color: MUTED,
+    color: STUDIO_COLORS.muted,
     marginRight: 4,
   },
   toolbarActions: {
@@ -929,28 +936,28 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 6,
+    minHeight: 36,
+    paddingHorizontal: 9,
+    borderRadius: 11,
     borderWidth: 1,
-    borderColor: LINE,
-    backgroundColor: "#ffffff",
+    borderColor: STUDIO_COLORS.hairline,
+    backgroundColor: STUDIO_COLORS.raised,
   },
   toolBtnPressed: {
-    backgroundColor: "#e8f5f4",
-    borderColor: TEAL,
+    backgroundColor: "rgba(136,120,255,0.18)",
+    borderColor: "rgba(136,120,255,0.46)",
   },
   toolBtnDisabled: {
     opacity: 0.5,
-    backgroundColor: "#f5f5f5",
+    backgroundColor: STUDIO_COLORS.surface,
   },
   toolBtnLabel: {
     fontSize: 12,
     fontWeight: "600",
-    color: INK,
+    color: STUDIO_COLORS.text,
   },
   toolBtnLabelDisabled: {
-    color: "#ccc",
+    color: "rgba(247,245,240,0.28)",
   },
 
   /* ── 舞台 ── */
@@ -961,8 +968,9 @@ const styles = StyleSheet.create({
     alignSelf: "center",
     maxWidth: 400,
     borderWidth: 1,
-    borderColor: LINE,
-    backgroundColor: "#fbfcfc",
+    borderColor: STUDIO_COLORS.hairline,
+    borderRadius: 24,
+    backgroundColor: "#0D0E15",
     position: "relative",
     overflow: "hidden",
     maxHeight: 400,
@@ -973,11 +981,11 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 12,
     borderTopWidth: 1,
-    borderTopColor: LINE,
+    borderTopColor: STUDIO_COLORS.hairline,
   },
   footerText: {
     fontSize: 11,
-    color: MUTED,
+    color: STUDIO_COLORS.muted,
     textAlign: "center",
     fontWeight: "500",
   },
@@ -987,9 +995,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 8,
     borderWidth: 1,
-    borderColor: LINE,
-    borderRadius: 8,
-    backgroundColor: "#ffffff",
+    borderColor: STUDIO_COLORS.hairline,
+    borderRadius: 14,
+    backgroundColor: STUDIO_COLORS.surface,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
@@ -998,30 +1006,30 @@ const styles = StyleSheet.create({
   depthLabel: {
     fontSize: 12,
     fontWeight: "800",
-    color: INK,
+    color: STUDIO_COLORS.text,
     marginRight: 4,
   },
   depthBtn: {
     minWidth: 34,
     minHeight: 30,
-    borderRadius: 6,
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: LINE,
+    borderColor: STUDIO_COLORS.hairline,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#fbfcfc",
+    backgroundColor: STUDIO_COLORS.raised,
   },
   depthBtnActive: {
-    borderColor: TEAL,
-    backgroundColor: "#e9f7f4",
+    borderColor: STUDIO_COLORS.accent,
+    backgroundColor: "rgba(136,120,255,0.16)",
   },
   depthBtnText: {
     fontSize: 12,
     fontWeight: "800",
-    color: MUTED,
+    color: STUDIO_COLORS.muted,
   },
   depthBtnTextActive: {
-    color: TEAL,
+    color: STUDIO_COLORS.accent,
   },
 
   /* ── 空状态 ── */
@@ -1034,7 +1042,7 @@ const styles = StyleSheet.create({
   },
   emptyText: {
     fontSize: 15,
-    color: MUTED,
+    color: STUDIO_COLORS.muted,
     fontWeight: "500",
     textAlign: "center",
   },
@@ -1044,8 +1052,8 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingHorizontal: 20,
     paddingVertical: 10,
-    borderRadius: 8,
-    backgroundColor: TEAL,
+    borderRadius: 13,
+    backgroundColor: STUDIO_COLORS.accent,
   },
   createBtnText: {
     color: "#ffffff",
@@ -1060,15 +1068,15 @@ const styles = StyleSheet.create({
     zIndex: 100,
   },
   nameInput: {
-    backgroundColor: "#ffffff",
+    backgroundColor: STUDIO_COLORS.raised,
     borderWidth: 2,
-    borderColor: TEAL,
-    borderRadius: 6,
+    borderColor: STUDIO_COLORS.accent,
+    borderRadius: 10,
     paddingHorizontal: 8,
     paddingVertical: 4,
     fontSize: 14,
     fontWeight: "600",
-    color: INK,
+    color: STUDIO_COLORS.text,
     textAlign: "center",
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 2 },

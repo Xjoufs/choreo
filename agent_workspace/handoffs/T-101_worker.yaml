@@ -1,0 +1,20 @@
+task_id: T-101
+from: Worker
+to: Quality Gate
+status: done
+summary: >
+  Made native track IDs authoritative in formation analysis, surfaced unassigned
+  replacement tracks for manual binding, added explicit formation and transition
+  review confirmation, and preserved project metadata through atomic history.
+files_changed:
+  - src/cv/autoFormationAnalysis.ts
+  - src/state/ChoreographyContext.tsx
+  - src/state/formationEditHistory.ts
+  - src/screens/StudioEditor.tsx
+  - src/services/projectStorage.ts
+  - src/types/formation.ts
+evidence:
+  - npm.cmd run typecheck
+  - npm.cmd run test:recognition-evaluation
+notes:
+  - Generated results remain preview-only until the user explicitly applies them.

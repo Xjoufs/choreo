@@ -1,0 +1,18 @@
+task_id: T-100
+from: Worker
+to: Quality Gate
+status: done
+summary: >
+  Added Apple Vision 2D and MediaPipe 0.10.14 detector adapters behind one Expo
+  native module and shared ambiguity-gated VNTrackObjectRequest identity tracking.
+files_changed:
+  - modules/choreo-pose/ios/ChoreoPoseModule.swift
+  - modules/choreo-pose/ios/VisionPoseDetector.swift
+  - modules/choreo-pose/ios/MediaPipePoseDetector.swift
+  - modules/choreo-pose/ios/NativePoseIdentityTracker.swift
+  - modules/choreo-pose/ios/ChoreoPose.podspec
+evidence:
+  - npm.cmd run test:ios-native-check
+  - npm.cmd run check:ios-native
+notes:
+  - Windows checks validate source and build inputs; Xcode compilation and device behavior remain in T-104.

@@ -1,6 +1,7 @@
 import { Feather } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -13,27 +14,19 @@ import {
   View,
 } from "react-native";
 
-import { useChoreography } from "../src/state/useChoreography";
-import { useEditor } from "../src/state/useEditor";
-import { useVideoPicker, useWebVideoPicker } from "../src/hooks/useVideoPicker";
+import StageArtwork from "../src/components/StageArtwork";
+import {
+  STUDIO_COLORS,
+  STUDIO_RADIUS,
+  STUDIO_SPACE,
+} from "../src/constants/theme";
+import { useVideoPicker } from "../src/hooks/useVideoPicker";
 import { useTranslation } from "../src/i18n/LanguageContext";
-import { INK, MUTED } from "../src/constants/theme";
-import { MOCK_VIDEO_INFO } from "../src/types";
 import { getProjectList, loadProject } from "../src/services/projectStorage";
 import type { SavedProjectEntry } from "../src/services/projectStorage";
-
-interface WorkItem {
-  id: number;
-  title: string;
-  subtitle: string;
-  beatCount: number;
-}
-
-const MOCK_WORKS: WorkItem[] = [
-  { id: 1, title: "Spring Rehearsal", subtitle: "Contemporary · 4 dancers", beatCount: 32 },
-  { id: 2, title: "Duet Study", subtitle: "Partner work · 2 dancers", beatCount: 48 },
-  { id: 3, title: "Group Formation", subtitle: "Ensemble · 6 dancers", beatCount: 64 },
-];
+import { useChoreography } from "../src/state/useChoreography";
+import { useEditor } from "../src/state/useEditor";
+import { MOCK_VIDEO_INFO } from "../src/types";
 
 function parseSavedTimestamp(value: string | undefined): number {
   if (!value) return Date.now();
@@ -43,70 +36,91 @@ function parseSavedTimestamp(value: string | undefined): number {
   return Number.isFinite(parsedNumber) ? parsedNumber : Date.now();
 }
 
+function formatSavedDate(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "最近编辑";
+  return date.toLocaleDateString("zh-CN", {
+    month: "numeric",
+    day: "numeric",
+  });
+}
+
 export default function HomeScreen() {
-  const works = useMemo(() => MOCK_WORKS, []);
   const { dispatch } = useChoreography();
   const { dispatch: editorDispatch } = useEditor();
-  // T-047B: Web 端使用 useWebVideoPicker（DOM-based file input），原生使用 expo-image-picker
-  const nativePicker = useVideoPicker();
-  const webPicker = useWebVideoPicker();
-  const isWeb = Platform.OS === "web";
-  const { pickVideo, isRealPickerAvailable, isLoading } = isWeb
-    ? ({
-        pickVideo: webPicker.pickVideo,
-        isRealPickerAvailable: webPicker.isRealPickerAvailable,
-        isLoading: webPicker.isLoading,
-      })
-    : nativePicker;
+  const { pickVideo, isRealPickerAvailable, isLoading } = useVideoPicker();
   const { t } = useTranslation();
-  const [picking, setPicking] = useState(false);
   const [savedProjects, setSavedProjects] = useState<SavedProjectEntry[]>([]);
 
-  /* ── Load saved projects on mount ── */
   useEffect(() => {
-    getProjectList().then(setSavedProjects).catch(() => {});
+    getProjectList().then(setSavedProjects).catch(() => setSavedProjects([]));
   }, []);
 
-  const handleNewChoreography = async () => {
-    setPicking(true);
-    const result = await pickVideo();
-    setPicking(false);
+  const resetProjectForVideo = (videoInfo: typeof MOCK_VIDEO_INFO) => {
+    dispatch({
+      type: "RESTORE_PROJECT_DATA",
+      payload: {
+        videoInfo,
+        videoStatus: "loaded",
+        calibration: null,
+        confirmedIds: [],
+        correctionPointsMap: {},
+        correctedPathsMap: {},
+        formations: [],
+        formationMarkers: [],
+        autoAnalysis: null,
+        formationTransitions: [],
+        selectedFormationId: null,
+      },
+    });
+    dispatch({ type: "SET_RECOGNITION_RESULT", payload: null });
+    dispatch({ type: "SET_RECOGNITION_STATUS", payload: "idle" });
+    dispatch({ type: "SET_RECOGNITION_ERROR", payload: undefined });
+    dispatch({ type: "SET_CHOREOGRAPHY_DANCERS", payload: [] });
+    editorDispatch({
+      type: "RESTORE_EDITOR",
+      payload: {
+        beat: 32,
+        segment: "Stage",
+        selectedId: 1,
+        editMode: "Select",
+        pathStrength: 80,
+        visible: true,
+        solo: false,
+        currentTime: 0,
+        playbackSpeed: 1,
+        isPlaying: false,
+        selectedPointIndex: null,
+      },
+    });
+  };
 
-    // T-047B: useWebVideoPicker 只返回 success/cancel/load_failed，兼容两种形状
+  const handleNewProject = async () => {
+    const result = await pickVideo();
     if (result.status === "success") {
-      dispatch({ type: "SET_VIDEO_INFO", payload: result.videoInfo });
-      dispatch({ type: "SET_VIDEO_STATUS", payload: "loaded" });
-      router.push("/editor");
-    } else if (result.status === "cancel") {
-      Alert.alert("已取消", "未选择视频，已留在首页");
-    } else if (result.status === "permission_denied") {
-      Alert.alert("需要权限", "请在系统设置中允许访问相册");
-    } else {
-      // load_failed / unsupported
-      Alert.alert("加载失败", "视频选择出错，请重试或使用演示模式");
+      resetProjectForVideo(result.videoInfo);
+      router.push({ pathname: "/editor", params: { autoAnalyze: "1" } });
+      return;
+    }
+    if (result.status === "permission_denied") {
+      Alert.alert("需要相册权限", "请在 iPhone 设置中允许 ChoreoStage 读取视频。");
+    } else if (result.status === "load_failed") {
+      Alert.alert("视频读取失败", "请重新选择一个本地视频。");
     }
   };
 
   const handleDemoMode = () => {
-    dispatch({ type: "SET_VIDEO_INFO", payload: MOCK_VIDEO_INFO });
-    dispatch({ type: "SET_VIDEO_STATUS", payload: "loaded" });
+    resetProjectForVideo(MOCK_VIDEO_INFO);
     router.push("/editor");
   };
 
-  const handleOpenWork = () => {
-    // Open existing work — auto-set mock video if none loaded
-    dispatch({ type: "SET_VIDEO_INFO", payload: MOCK_VIDEO_INFO });
-    dispatch({ type: "SET_VIDEO_STATUS", payload: "loaded" });
-    router.push("/editor");
-  };
-
-  /** Load a saved project from persistent project storage (T-019). */
   const handleLoadProject = async (id: string) => {
     const projectFile = await loadProject(id);
     if (!projectFile) {
       Alert.alert(t("settings", "error"), t("settings", "project_not_found"));
       return;
     }
+
     const videoInfo = projectFile.video
       ? {
           uri: projectFile.video.uri,
@@ -118,7 +132,6 @@ export default function HomeScreen() {
           selectedAt: parseSavedTimestamp(projectFile.video.selectedAt),
         }
       : MOCK_VIDEO_INFO;
-
     const formations = projectFile.formations ?? [];
 
     dispatch({
@@ -132,7 +145,9 @@ export default function HomeScreen() {
         correctedPathsMap: projectFile.editor.correctedPathsMap,
         formations,
         formationMarkers: projectFile.formationMarkers ?? [],
-        selectedFormationId: formations.length > 0 ? formations[formations.length - 1].formationId : null,
+        autoAnalysis: projectFile.autoAnalysis ?? null,
+        formationTransitions: projectFile.formationTransitions ?? [],
+        selectedFormationId: formations[0]?.formationId ?? null,
       },
     });
     editorDispatch({
@@ -152,83 +167,89 @@ export default function HomeScreen() {
     router.push("/editor");
   };
 
+  const featuredProject = savedProjects[0];
+  const remainingProjects = savedProjects.slice(1);
+  const importDisabled = !isRealPickerAvailable || isLoading;
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <ScrollView
         style={styles.screen}
         contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
       >
-        {/* Settings gear button */}
-        <View style={styles.headerRow}>
-          <Text style={styles.heading}>{t("home", "heading")}</Text>
+        <View style={styles.topBar}>
+          <View>
+            <Text style={styles.brand}>ChoreoStage</Text>
+            <Text style={styles.brandHint}>iPhone 编舞工作室</Text>
+          </View>
           <Pressable
-            style={styles.settingsBtn}
+            accessibilityRole="button"
+            accessibilityLabel="打开设置"
             onPress={() => router.push("/settings")}
+            style={({ pressed }) => [
+              styles.iconButton,
+              pressed && styles.pressed,
+            ]}
           >
-            <Feather name="settings" size={22} color={INK} />
+            <Feather name="settings" size={19} color={STUDIO_COLORS.text} />
           </Pressable>
         </View>
 
-        {/* Saved projects (T-019) — visually distinct: bordered card with date */}
-        {savedProjects.length > 0 && (
-          <>
-            <Text style={styles.sectionTitle}>{t("home", "section_saved")}</Text>
-            <View style={styles.list}>
-              {savedProjects.map((proj) => (
-                <Pressable
-                  key={proj.id}
-                  style={styles.savedCard}
-                  onPress={() => handleLoadProject(proj.id)}
-                >
-                  <View style={styles.savedCardBody}>
-                    <Text style={styles.savedCardTitle}>{proj.title}</Text>
-                    <Text style={styles.savedCardSubtitle}>
-                      {proj.dancerCount} {t("home", "dancers")} · {proj.hasVideo ? "📹" : "🎭"} {proj.hasCalibration ? "📐" : ""}
-                    </Text>
-                  </View>
-                  <View style={styles.savedCardMeta}>
-                    <Feather name="clock" size={14} color={MUTED} />
-                    <Text style={styles.savedCardDate}>{new Date(proj.savedAt).toLocaleDateString()}</Text>
-                  </View>
-                </Pressable>
-              ))}
-            </View>
-          </>
-        )}
+        <LinearGradient
+          colors={["#1B1C29", "#0C0D13"]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.hero}
+        >
+          <View style={styles.heroGlow} />
+          <StageArtwork />
+          <View style={styles.heroCopy}>
+            <Text style={styles.heroTitle}>把视频变成队形</Text>
+            <Text style={styles.heroSubtitle}>
+              自动拆解关键队形与过渡，再由你确认和调整。
+            </Text>
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="导入舞蹈视频并创建项目"
+            disabled={importDisabled}
+            onPress={handleNewProject}
+            style={({ pressed }) => [
+              styles.primaryButton,
+              importDisabled && styles.primaryButtonDisabled,
+              pressed && styles.pressed,
+            ]}
+          >
+            {isLoading ? (
+              <ActivityIndicator size="small" color={STUDIO_COLORS.text} />
+            ) : (
+              <Feather name="plus" size={19} color={STUDIO_COLORS.text} />
+            )}
+            <Text style={styles.primaryButtonText}>
+              {isLoading ? "正在打开相册…" : "导入舞蹈视频"}
+            </Text>
+            {!isLoading && (
+              <Feather name="arrow-up-right" size={18} color={STUDIO_COLORS.text} />
+            )}
+          </Pressable>
+        </LinearGradient>
 
-        {/* Demo projects — visually distinct: dashed border + badge */}
-        <Text style={styles.sectionTitle}>{t("home", "section_demo")}</Text>
-        <View style={styles.list}>
-          {works.map((work) => (
-            <Pressable
-              key={work.id}
-              style={styles.demoCard}
-              onPress={handleOpenWork}
-            >
-              <View style={styles.demoCardBody}>
-                <View style={styles.demoCardTitleRow}>
-                  <Text style={styles.demoCardTitle}>{work.title}</Text>
-                  <View style={styles.demoBadge}>
-                    <Text style={styles.demoBadgeText}>{t("home", "demo_badge")}</Text>
-                  </View>
-                </View>
-                <Text style={styles.demoCardSubtitle}>{work.subtitle}</Text>
-              </View>
-              <View style={styles.demoCardMeta}>
-                <Feather name="music" size={14} color={MUTED} />
-                <Text style={styles.demoCardBeat}>{work.beatCount} {t("home", "beats")}</Text>
-              </View>
-            </Pressable>
-          ))}
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle}>视频工具</Text>
         </View>
-
-        <Text style={styles.sectionTitle}>单人跟拍</Text>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="开始单人跟拍视频处理"
           onPress={() => router.push("/focus-video")}
-          style={styles.focusVideoCard}
+          style={({ pressed }) => [
+            styles.focusVideoCard,
+            pressed && styles.pressed,
+          ]}
         >
+          <View style={styles.focusVideoIcon}>
+            <Feather name="crosshair" size={20} color={STUDIO_COLORS.text} />
+          </View>
           <View style={styles.focusVideoCopy}>
             <Text style={styles.focusVideoTitle}>单人跟拍</Text>
             <Text style={styles.focusVideoSubtitle}>
@@ -237,304 +258,461 @@ export default function HomeScreen() {
           </View>
           <View style={styles.focusVideoAction}>
             <Text style={styles.focusVideoActionText}>开始处理</Text>
-            <Feather name="chevron-right" size={18} color="#ffffff" />
+            <Feather
+              name="chevron-right"
+              size={17}
+              color={STUDIO_COLORS.text}
+            />
           </View>
         </Pressable>
 
-        {/* New choreography buttons */}
-        <Text style={styles.sectionTitle}>{t("home", "section_create")}</Text>
-
-        {/* Import video button */}
-        <Pressable
-          style={[styles.newButton, (!isRealPickerAvailable || picking) && styles.newButtonDisabled]}
-          onPress={handleNewChoreography}
-          disabled={!isRealPickerAvailable || picking}
-        >
-          {picking ? (
-            <ActivityIndicator size="small" color="#ffffff" />
-          ) : (
-            <Feather name="plus" size={20} color="#ffffff" />
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle}>最近项目</Text>
+          {savedProjects.length > 0 && (
+            <Text style={styles.sectionCount}>{savedProjects.length} 个</Text>
           )}
-          <Text style={styles.newButtonText}>
-            {picking ? t("home", "preparing") : t("home", "new_choreography")}
-          </Text>
-        </Pressable>
+        </View>
 
-        {/* Demo mode button */}
-        <Pressable
-          style={styles.demoButton}
-          onPress={handleDemoMode}
-        >
-          <Feather name="play-circle" size={20} color="#6366f1" />
-          <Text style={styles.demoButtonText}>
-            {t("home", "demo_mode")}
-          </Text>
-        </Pressable>
+        {featuredProject ? (
+          <>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`打开项目 ${featuredProject.title}`}
+              onPress={() => handleLoadProject(featuredProject.id)}
+              style={({ pressed }) => [
+                styles.featuredProject,
+                pressed && styles.pressed,
+              ]}
+            >
+              <StageArtwork compact active={false} />
+              <LinearGradient
+                pointerEvents="none"
+                colors={["transparent", "rgba(9,10,15,0.94)"]}
+                style={styles.projectCoverShade}
+              />
+              <View style={styles.featuredProjectCopy}>
+                <View style={styles.projectStatusBadge}>
+                  <View
+                    style={[
+                      styles.projectStatusDot,
+                      featuredProject.hasCalibration && styles.projectStatusDotReady,
+                    ]}
+                  />
+                  <Text style={styles.projectStatusText}>
+                    {featuredProject.hasCalibration ? "可以继续编辑" : "等待校正"}
+                  </Text>
+                </View>
+                <Text style={styles.featuredProjectTitle} numberOfLines={1}>
+                  {featuredProject.title}
+                </Text>
+                <View style={styles.featuredMetaRow}>
+                  <Text style={styles.featuredMeta}>
+                    {featuredProject.dancerCount} 人 · {formatSavedDate(featuredProject.savedAt)}
+                  </Text>
+                  <Feather name="arrow-up-right" size={17} color={STUDIO_COLORS.text} />
+                </View>
+              </View>
+            </Pressable>
 
-        {/* Availability note */}
-        {isRealPickerAvailable ? (
-          <Text style={styles.videoNote}>{t("home", "video_note_picker")}</Text>
+            {remainingProjects.length > 0 && (
+              <View style={styles.projectList}>
+                {remainingProjects.map((project) => (
+                  <Pressable
+                    key={project.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={`打开项目 ${project.title}`}
+                    onPress={() => handleLoadProject(project.id)}
+                    style={({ pressed }) => [
+                      styles.projectRow,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <View style={styles.projectThumbnail}>
+                      <StageArtwork compact active={false} />
+                    </View>
+                    <View style={styles.projectCopy}>
+                      <Text style={styles.projectTitle} numberOfLines={1}>
+                        {project.title}
+                      </Text>
+                      <Text style={styles.projectMeta}>
+                        {project.dancerCount} 人 · {formatSavedDate(project.savedAt)}
+                      </Text>
+                    </View>
+                    <Feather name="chevron-right" size={19} color={STUDIO_COLORS.muted} />
+                  </Pressable>
+                ))}
+              </View>
+            )}
+          </>
         ) : (
-          <Text style={styles.videoNoteWarning}>
-            {t("home", "video_note_fallback")}
-          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="导入第一段舞蹈视频"
+            disabled={importDisabled}
+            onPress={handleNewProject}
+            style={({ pressed }) => [
+              styles.emptyProjects,
+              importDisabled && styles.emptyProjectsDisabled,
+              pressed && styles.pressed,
+            ]}
+          >
+            <View style={styles.emptyIcon}>
+              <Feather name="film" size={20} color={STUDIO_COLORS.accent} />
+            </View>
+            <View style={styles.emptyCopy}>
+              <Text style={styles.emptyTitle}>还没有保存的项目</Text>
+              <Text style={styles.emptyText}>导入第一段视频，开始标记队形。</Text>
+            </View>
+            <Feather name="plus" size={20} color={STUDIO_COLORS.muted} />
+          </Pressable>
         )}
+
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle}>先看看怎么用</Text>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="打开群舞队形示例项目"
+          onPress={handleDemoMode}
+          style={({ pressed }) => [styles.demoCard, pressed && styles.pressed]}
+        >
+          <View style={styles.demoNumber}>
+            <Feather name="play" size={16} color={STUDIO_COLORS.text} />
+          </View>
+          <View style={styles.projectCopy}>
+            <View style={styles.demoTitleRow}>
+              <Text style={styles.projectTitle}>群舞队形练习</Text>
+              <View style={styles.demoBadge}>
+                <Text style={styles.demoBadgeText}>示例</Text>
+              </View>
+            </View>
+            <Text style={styles.projectMeta}>6 人 · 可直接拖动和编辑</Text>
+          </View>
+          <Feather name="arrow-up-right" size={19} color={STUDIO_COLORS.muted} />
+        </Pressable>
+
+        <Text style={styles.footerText}>
+          {Platform.OS === "web"
+            ? "Windows 仅用于检查共享界面布局"
+            : "适合固定机位、全舞台基本可见的视频"}
+        </Text>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: "#f7f8f7",
-  },
-  screen: {
-    flex: 1,
-  },
+  safeArea: { flex: 1, backgroundColor: STUDIO_COLORS.background },
+  screen: { flex: 1, backgroundColor: STUDIO_COLORS.background },
   content: {
-    paddingHorizontal: 18,
-    paddingTop: 24,
-    paddingBottom: 40,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 44,
   },
-  headerRow: {
+  topBar: {
+    minHeight: 52,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 24,
+    marginBottom: 12,
   },
-  heading: {
+  brand: {
+    color: STUDIO_COLORS.text,
     fontSize: 22,
-    fontWeight: "700",
-    color: "#1f2937",
+    fontWeight: "900",
+    letterSpacing: -0.6,
   },
-  settingsBtn: {
-    width: 40,
-    height: 40,
+  brandHint: {
+    color: STUDIO_COLORS.muted,
+    fontSize: 11,
+    marginTop: 2,
+  },
+  iconButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 15,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 20,
-    backgroundColor: "#ffffff",
+    backgroundColor: STUDIO_COLORS.surface,
     borderWidth: 1,
-    borderColor: "#e5e7eb",
+    borderColor: STUDIO_COLORS.hairline,
+  },
+  hero: {
+    overflow: "hidden",
+    borderRadius: 28,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: STUDIO_COLORS.hairline,
+  },
+  heroGlow: {
+    position: "absolute",
+    width: 240,
+    height: 240,
+    top: -125,
+    right: -90,
+    borderRadius: 120,
+    backgroundColor: "rgba(136,120,255,0.12)",
+  },
+  heroCopy: {
+    paddingHorizontal: 6,
+    paddingTop: 16,
+  },
+  heroTitle: {
+    color: STUDIO_COLORS.text,
+    fontSize: 28,
+    lineHeight: 34,
+    fontWeight: "900",
+    letterSpacing: -0.9,
+  },
+  heroSubtitle: {
+    maxWidth: 280,
+    color: STUDIO_COLORS.muted,
+    fontSize: 12,
+    lineHeight: 18,
+    marginTop: 6,
+  },
+  primaryButton: {
+    minHeight: 54,
+    marginTop: 16,
+    borderRadius: 17,
+    paddingHorizontal: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 9,
+    backgroundColor: STUDIO_COLORS.accent,
+    shadowColor: STUDIO_COLORS.accent,
+    shadowOpacity: 0.32,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 7 },
+    elevation: 6,
+  },
+  primaryButtonDisabled: { opacity: 0.42 },
+  primaryButtonText: {
+    flex: 1,
+    color: STUDIO_COLORS.text,
+    fontSize: 14,
+    fontWeight: "900",
+    textAlign: "center",
+  },
+  sectionHeader: {
+    minHeight: 32,
+    flexDirection: "row",
+    alignItems: "flex-end",
+    justifyContent: "space-between",
+    marginTop: 26,
+    marginBottom: 10,
   },
   sectionTitle: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: "#6b7280",
-    marginBottom: 10,
-    textTransform: "uppercase",
-    letterSpacing: 0.5,
+    color: STUDIO_COLORS.text,
+    fontSize: 18,
+    fontWeight: "800",
+    letterSpacing: -0.35,
   },
-  list: {
-    gap: 12,
-    marginBottom: 24,
-  },
-  card: {
-    backgroundColor: "#ffffff",
-    borderRadius: 10,
-    padding: 16,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    borderWidth: 1,
-    borderColor: "#e5e7eb",
-  },
-  cardBody: {
-    flex: 1,
-  },
-  cardTitle: {
-    fontSize: 16,
-    fontWeight: "600",
-    color: "#1f2937",
-    marginBottom: 4,
-  },
-  cardSubtitle: {
-    fontSize: 13,
-    color: "#6b7280",
-  },
-  cardMeta: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    marginLeft: 12,
-  },
-  cardBeat: {
-    fontSize: 12,
-    color: "#6b7280",
+  sectionCount: {
+    color: STUDIO_COLORS.muted,
+    fontSize: 11,
   },
   focusVideoCard: {
-    minHeight: 86,
-    marginBottom: 24,
-    borderRadius: 12,
-    padding: 16,
+    minHeight: 92,
+    borderRadius: 20,
+    padding: 13,
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#1f2937",
+    backgroundColor: STUDIO_COLORS.surface,
+    borderWidth: 1,
+    borderColor: STUDIO_COLORS.hairline,
+  },
+  focusVideoIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: STUDIO_COLORS.accent,
   },
   focusVideoCopy: {
     flex: 1,
     minWidth: 0,
-    marginRight: 12,
+    marginHorizontal: 12,
   },
   focusVideoTitle: {
-    color: "#ffffff",
-    fontSize: 16,
-    fontWeight: "700",
+    color: STUDIO_COLORS.text,
+    fontSize: 15,
+    fontWeight: "900",
   },
   focusVideoSubtitle: {
-    color: "#d1d5db",
-    fontSize: 12,
-    lineHeight: 18,
+    color: STUDIO_COLORS.muted,
+    fontSize: 10.5,
+    lineHeight: 16,
     marginTop: 4,
   },
   focusVideoAction: {
-    maxWidth: 82,
+    maxWidth: 74,
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "flex-end",
   },
   focusVideoActionText: {
     flexShrink: 1,
-    color: "#ffffff",
-    fontSize: 11,
-    fontWeight: "700",
+    color: STUDIO_COLORS.text,
+    fontSize: 10,
+    fontWeight: "800",
   },
-  newButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    backgroundColor: "#6366f1",
-    borderRadius: 10,
-    paddingVertical: 14,
-  },
-  newButtonDisabled: {
-    opacity: 0.6,
-  },
-  newButtonText: {
-    fontSize: 16,
-    fontWeight: "600",
-    color: "#ffffff",
-  },
-  demoButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    backgroundColor: "#ffffff",
-    borderRadius: 10,
-    paddingVertical: 14,
-    marginTop: 10,
-    borderWidth: 1.5,
-    borderColor: "#6366f1",
-  },
-  demoButtonText: {
-    fontSize: 16,
-    fontWeight: "600",
-    color: "#6366f1",
-  },
-  videoNote: {
-    marginTop: 12,
-    fontSize: 12,
-    color: "#9ca3af",
-    textAlign: "center",
-    lineHeight: 18,
-  },
-  videoNoteWarning: {
-    marginTop: 12,
-    fontSize: 12,
-    color: "#dc2626",
-    textAlign: "center",
-    fontWeight: "600",
-    lineHeight: 18,
-  },
-
-  /* ── Saved project card (solid, premium) ── */
-  savedCard: {
-    backgroundColor: "#ffffff",
-    borderRadius: 10,
-    padding: 16,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    borderWidth: 1.5,
-    borderColor: "#00877e",
-    borderLeftWidth: 4,
-    borderLeftColor: "#00877e",
-  },
-  savedCardBody: {
-    flex: 1,
-  },
-  savedCardTitle: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: "#1f2937",
-    marginBottom: 4,
-  },
-  savedCardSubtitle: {
-    fontSize: 13,
-    color: MUTED,
-  },
-  savedCardMeta: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    marginLeft: 12,
-  },
-  savedCardDate: {
-    fontSize: 12,
-    color: MUTED,
-  },
-
-  /* ── Demo project card (dashed border + badge) ── */
-  demoCard: {
-    backgroundColor: "#fafafc",
-    borderRadius: 10,
-    padding: 16,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
+  featuredProject: {
+    height: 190,
+    overflow: "hidden",
+    borderRadius: STUDIO_RADIUS.card,
+    backgroundColor: STUDIO_COLORS.surface,
     borderWidth: 1,
-    borderColor: "#d1d5db",
-    borderStyle: "dashed",
+    borderColor: STUDIO_COLORS.hairline,
   },
-  demoCardBody: {
-    flex: 1,
+  projectCoverShade: {
+    ...StyleSheet.absoluteFillObject,
   },
-  demoCardTitleRow: {
+  featuredProjectCopy: {
+    position: "absolute",
+    left: 16,
+    right: 16,
+    bottom: 14,
+  },
+  projectStatusBadge: {
+    alignSelf: "flex-start",
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    marginBottom: 4,
+    gap: 6,
+    borderRadius: 20,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    backgroundColor: "rgba(20,21,28,0.78)",
   },
-  demoCardTitle: {
-    fontSize: 16,
-    fontWeight: "600",
-    color: "#6b7280",
+  projectStatusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: STUDIO_COLORS.warning,
+  },
+  projectStatusDotReady: {
+    backgroundColor: STUDIO_COLORS.success,
+  },
+  projectStatusText: {
+    color: STUDIO_COLORS.text,
+    fontSize: 9,
+    fontWeight: "800",
+  },
+  featuredProjectTitle: {
+    color: STUDIO_COLORS.text,
+    fontSize: 19,
+    fontWeight: "900",
+    marginTop: 9,
+  },
+  featuredMetaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: 5,
+  },
+  featuredMeta: {
+    color: STUDIO_COLORS.muted,
+    fontSize: 11,
+  },
+  projectList: { gap: 9, marginTop: 9 },
+  projectRow: {
+    minHeight: 72,
+    borderRadius: 18,
+    padding: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: STUDIO_COLORS.surface,
+    borderWidth: 1,
+    borderColor: STUDIO_COLORS.hairline,
+  },
+  projectThumbnail: {
+    width: 58,
+    height: 50,
+    overflow: "hidden",
+    borderRadius: 13,
+  },
+  projectCopy: { flex: 1, marginHorizontal: 11 },
+  projectTitle: {
+    color: STUDIO_COLORS.text,
+    fontSize: 14,
+    fontWeight: "800",
+  },
+  projectMeta: {
+    color: STUDIO_COLORS.muted,
+    fontSize: 10.5,
+    marginTop: 4,
+  },
+  emptyProjects: {
+    minHeight: 78,
+    borderRadius: 19,
+    padding: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: STUDIO_COLORS.surface,
+    borderWidth: 1,
+    borderColor: STUDIO_COLORS.hairline,
+  },
+  emptyProjectsDisabled: { opacity: 0.72 },
+  emptyIcon: {
+    width: 46,
+    height: 46,
+    borderRadius: 15,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: STUDIO_COLORS.raised,
+  },
+  emptyCopy: { flex: 1, marginLeft: 12 },
+  emptyTitle: {
+    color: STUDIO_COLORS.text,
+    fontSize: 13,
+    fontWeight: "800",
+  },
+  emptyText: {
+    color: STUDIO_COLORS.muted,
+    fontSize: 10.5,
+    marginTop: 4,
+  },
+  demoCard: {
+    minHeight: 72,
+    borderRadius: 18,
+    padding: 11,
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: STUDIO_COLORS.surface,
+    borderWidth: 1,
+    borderColor: STUDIO_COLORS.hairline,
+  },
+  demoNumber: {
+    width: 46,
+    height: 46,
+    borderRadius: 15,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: STUDIO_COLORS.accent,
+  },
+  demoTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
   },
   demoBadge: {
-    paddingHorizontal: 8,
+    borderRadius: 7,
+    paddingHorizontal: 6,
     paddingVertical: 2,
-    borderRadius: 6,
-    backgroundColor: "#f3f4f6",
+    backgroundColor: "rgba(104,221,187,0.13)",
   },
   demoBadgeText: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: MUTED,
+    color: STUDIO_COLORS.success,
+    fontSize: 8.5,
+    fontWeight: "900",
   },
-  demoCardSubtitle: {
-    fontSize: 13,
-    color: MUTED,
+  footerText: {
+    color: STUDIO_COLORS.muted,
+    fontSize: 9.5,
+    textAlign: "center",
+    marginTop: STUDIO_SPACE.lg,
   },
-  demoCardMeta: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    marginLeft: 12,
-  },
-  demoCardBeat: {
-    fontSize: 12,
-    color: MUTED,
-  },
+  pressed: { opacity: 0.82, transform: [{ scale: 0.98 }] },
 });

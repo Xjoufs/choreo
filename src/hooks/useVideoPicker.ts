@@ -8,7 +8,7 @@
  * T-047B: 新增 useWebVideoPicker 导出供 Web 平台使用。
  */
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { Platform } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 
@@ -54,7 +54,15 @@ export function useVideoPicker(): UseVideoPickerResult {
   const [isLoading, setIsLoading] = useState(false);
   const [pickerAvailable, setPickerAvailable] = useState<boolean | null>(null);
 
-  checkPickerAvailability().then(setPickerAvailable);
+  useEffect(() => {
+    let mounted = true;
+    checkPickerAvailability().then((available) => {
+      if (mounted) setPickerAvailable(available);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   const pickVideo = useCallback(async (): Promise<PickVideoResult> => {
     setIsLoading(true);

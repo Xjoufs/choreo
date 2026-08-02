@@ -18,6 +18,9 @@
 - handoff 模板：`handoffs/handoff_template.yaml`
 - 角色 prompts：`prompts/*.md`
 - 运行记录目录：`runs/`
+- 外部 AI 执行规则：`EXTERNAL_AI_WORKFLOW.md`
+- 外部 AI 任务包：`dispatches/`
+- 审计报告：`audits/`
 
 不要创建根目录 `TASKS.yaml`。任务队列只能是 `tasks/TASKS.yaml`。
 
@@ -145,17 +148,25 @@ handoff 的 `status` 只允许：
 - Committer：只整理提交说明，不执行 Git。
 - Watchdog：只诊断卡住原因，不修代码。
 
-## Non-Git Desktop Mode
+## External AI Execution Mode
 
-当前模式是 `non-git desktop mode`。
+当前产品实现采用外部 AI 执行、Codex 发布和审计的模式。
 
-- 不执行 Git 命令。
-- 不要求 `.git` 存在。
-- 不因为没有 Git 仓库而停止。
-- 不要求 CLI runner。
-- 不要求真实 API runner。
+- Codex 以 Orchestrator 和 Quality Gate 职责发布任务、维护状态并独立复测。
+- 外部 AI 只映射为 Worker，不创建第七个角色。
+- Codex 审计时不修改、修复或重构产品代码。
+- Worker 不修改治理文件、任务状态、依赖关系或优先级。
+- 任务必须先有 `dispatches/` 任务包，再进入 `doing` / `worker`。
+- 审计必须写入 `audits/`，并基于实际 diff、handoff 和独立验证证据。
+- 详细流程以 `EXTERNAL_AI_WORKFLOW.md` 为准。
 
-如果以后升级到 Git 或自动化 runner，必须先更新 `PROJECT.md`、`STATE.md` 和本协议。
+## Git Boundary
+
+当前仓库存在 Git，但治理模式不自动执行提交操作。
+
+- 允许用只读 Git 命令检查状态、diff 和历史。
+- 未经用户单独要求，不执行 commit、amend、push、reset、checkout 或历史改写。
+- 工作区有未提交改动时，必须保留并避免覆盖无关内容。
 
 ## Quick Protocol Check
 
@@ -169,3 +180,5 @@ handoff 的 `status` 只允许：
 6. 我的 evidence 是否非空？
 7. 我的 next_node 是否能在 workflow routes 中匹配？
 8. 如果 blocked，是否写清楚 human_question 或阻塞原因？
+9. 当前任务是否有完整的 dispatch，审计是否有对应 audit 报告？
+10. Codex 是否在审计期间保持了产品代码只读？

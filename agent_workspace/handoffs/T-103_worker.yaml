@@ -1,0 +1,20 @@
+task_id: T-103
+from: Worker
+to: Quality Gate
+status: done
+summary: >
+  Documented Native dual-engine evaluation as the active experimental direction
+  and moved Web, Docker YOLO Pose, and browser MediaPipe behind an explicit
+  regression-only flag without deleting their adapters or tests.
+files_changed:
+  - README.md
+  - PROJECTS.md
+  - docs/native-direction-evaluation.md
+  - docs/recognition-evaluation-runbook.md
+  - services/recognition-service/README.md
+  - src/screens/StudioEditor.web.tsx
+evidence:
+  - npm.cmd run typecheck
+  - npm.cmd run test:recognition-evaluation
+notes:
+  - No default production engine is declared; T-104 remains the external evidence gate.

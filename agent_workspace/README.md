@@ -40,19 +40,23 @@
 
 后续任务需要用户重新确认后，由 Orchestrator 写入 `tasks/TASKS.yaml` 和对应任务卡。
 
-## 当前版本为什么不依赖 Git
+## Git 边界
 
-这是 `non-git desktop mode`。当前目标是先让六个角色能稳定协作，不要求项目本身是 Git 仓库。没有 `.git`、不能运行 `git status`、项目还没初始化 Git，都不是错误。
+当前仓库存在 Git。Codex 可以用只读 Git 命令检查状态、diff 和历史，但不会
+自动 commit、amend、push、reset、checkout 或改写历史。任何 Git 写操作都需要
+用户单独授权。
 
 ## 使用方式
 
-1. Orchestrator 读取 `PROTOCOL.md`、`PROJECT.md`、`STATE.md`、`INBOX.md`、`tasks/TASKS.yaml` 和 `workflows/simple_code_pipeline.yaml`。
-2. Orchestrator 选择当前任务，或把新需求整理成任务卡。
-3. Worker 读取当前任务卡和相关项目文件，只执行当前任务。
-4. Tester 读取 Worker handoff 和任务卡，只验证结果。
-5. Quality Gate 对照协议、任务卡、handoff 和证据做质量判断。
-6. Committer 整理变更摘要和建议提交说明，不执行 Git。
-7. Watchdog 只在阻塞、重复失败或需要人工介入时诊断原因。
+当前采用外部 AI 执行模式，完整规则见 `EXTERNAL_AI_WORKFLOW.md`：
+
+1. Codex 读取协议、状态、任务队列和依赖，选择一个无阻塞任务。
+2. Codex 在 `dispatches/` 发布完整任务包，再把任务设为 `doing` / `worker`。
+3. 用户把任务包交给外部 AI；外部 AI 以 Worker 身份实现并写 handoff。
+4. 用户发送 `审计 <TASK_ID>`；Codex 检查实际 diff 并独立运行验证。
+5. Codex 在 `audits/` 写 `approved`、`rejected` 或 `blocked` 报告。
+6. 通过后 Codex 更新状态并发布下一任务；不通过则发布范围明确的返工包。
+7. Codex 在审计中不修改产品代码，也不未经授权执行 Git 提交操作。
 
 ## 每个角色应该读哪些文件
 

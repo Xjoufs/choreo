@@ -10,7 +10,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Circle, Rect } from "react-native-svg";
 
 import type { Formation } from "../types/formation";
-import { INK, LINE, MUTED, TEAL, TEAL_DARK, RED } from "../constants/theme";
+import { RED, STUDIO_COLORS } from "../constants/theme";
 
 /* ─── Props ────────────────────────────────────────────── */
 
@@ -81,7 +81,7 @@ export default function FormationCard({
                 : styles.badgeTextManual,
             ]}
           >
-            {formation.isAIGenerated ? "🤖 AI" : "✋ 手动"}
+            {formation.isAIGenerated ? "自动" : "手动"}
           </Text>
         </View>
       </View>
@@ -95,8 +95,8 @@ export default function FormationCard({
             y="5"
             width="90"
             height="90"
-            fill="#f5f7f7"
-            stroke="#d7dbdd"
+            fill="#0D0E15"
+            stroke="rgba(255,255,255,0.12)"
             strokeWidth="1.2"
           />
           {/* 台口线 */}
@@ -105,7 +105,7 @@ export default function FormationCard({
             y="94"
             width="50"
             height="3"
-            fill="#42494e"
+            fill="rgba(247,245,240,0.48)"
             rx="1"
           />
           {/* 网格交叉线 */}
@@ -114,14 +114,14 @@ export default function FormationCard({
             y="5"
             width="0.8"
             height="90"
-            fill="#d7dbdd"
+            fill="rgba(255,255,255,0.08)"
           />
           <Rect
             x="5"
             y="50"
             width="90"
             height="0.8"
-            fill="#d7dbdd"
+            fill="rgba(255,255,255,0.08)"
           />
           {/* 舞者点位 */}
           {dancers.map((d) => (
@@ -130,7 +130,7 @@ export default function FormationCard({
               cx={d.x}
               cy={d.y}
               r="3"
-              fill={TEAL}
+              fill={STUDIO_COLORS.accent}
               stroke="#ffffff"
               strokeWidth="0.8"
             />
@@ -145,7 +145,7 @@ export default function FormationCard({
                 width="30"
                 height="10"
                 rx="2"
-                fill="#e0e4e5"
+                fill="rgba(255,255,255,0.08)"
               />
             </>
           )}
@@ -161,7 +161,7 @@ export default function FormationCard({
             onPress={onCopy}
             hitSlop={8}
           >
-            <Feather name="copy" size={11} color={MUTED} />
+            <Feather name="copy" size={11} color={STUDIO_COLORS.muted} />
           </Pressable>
           <Pressable
             style={styles.actionBtn}
@@ -180,22 +180,22 @@ export default function FormationCard({
 
 const styles = StyleSheet.create({
   card: {
-    width: 100,
-    paddingVertical: 6,
+    width: 106,
+    paddingVertical: 7,
     paddingHorizontal: 8,
     marginRight: 8,
-    borderRadius: 8,
-    borderWidth: 1.5,
-    borderColor: LINE,
-    backgroundColor: "#ffffff",
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: STUDIO_COLORS.hairline,
+    backgroundColor: STUDIO_COLORS.surface,
   },
   cardSelected: {
-    borderColor: TEAL,
-    backgroundColor: "#eef9f8",
+    borderColor: STUDIO_COLORS.accent,
+    backgroundColor: "rgba(136,120,255,0.13)",
   },
   cardMultiSelected: {
-    borderColor: TEAL_DARK,
-    backgroundColor: "#dff0ef",
+    borderColor: STUDIO_COLORS.accent,
+    backgroundColor: "rgba(136,120,255,0.09)",
     borderStyle: "dashed",
   },
 
@@ -209,10 +209,10 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 11,
     fontWeight: "700",
-    color: INK,
+    color: STUDIO_COLORS.text,
   },
   labelHighlight: {
-    color: TEAL_DARK,
+    color: STUDIO_COLORS.accent,
   },
 
   /* ── 状态标签 ── */
@@ -222,31 +222,31 @@ const styles = StyleSheet.create({
     borderRadius: 3,
   },
   badgeAI: {
-    backgroundColor: "#e8f5f4",
+    backgroundColor: "rgba(136,120,255,0.16)",
   },
   badgeManual: {
-    backgroundColor: "#fff3e0",
+    backgroundColor: "rgba(247,245,240,0.08)",
   },
   badgeText: {
     fontSize: 8,
     fontWeight: "700",
   },
   badgeTextAI: {
-    color: TEAL_DARK,
+    color: "#B8AEFF",
   },
   badgeTextManual: {
-    color: "#e65100",
+    color: STUDIO_COLORS.muted,
   },
 
   /* ── 迷你舞台 ── */
   miniStage: {
-    width: 84,
+    width: 90,
     height: 56,
     alignSelf: "center",
     overflow: "hidden",
     borderRadius: 4,
     borderWidth: 0.5,
-    borderColor: "#e4e7e8",
+    borderColor: STUDIO_COLORS.hairline,
   },
 
   /* ── 底部行 ── */
@@ -259,7 +259,7 @@ const styles = StyleSheet.create({
   time: {
     fontSize: 10,
     fontWeight: "600",
-    color: MUTED,
+    color: STUDIO_COLORS.muted,
     fontVariant: ["tabular-nums"],
   },
   actions: {
@@ -267,11 +267,11 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   actionBtn: {
-    width: 20,
-    height: 20,
-    borderRadius: 4,
+    width: 24,
+    height: 24,
+    borderRadius: 7,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#f2f3f4",
+    backgroundColor: STUDIO_COLORS.raised,
   },
 });

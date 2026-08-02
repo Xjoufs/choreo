@@ -35,6 +35,11 @@ import {
   analyzeFormationLayout,
   centerFormationDancers,
 } from "../utils/formationLayout";
+import {
+  getConfiguredNativePoseEngine,
+  isMockNativePoseEnabled,
+  runNativeAutoFormationAnalysis,
+} from "../native/ChoreoPose";
 import type { StagePoint } from "../types";
 import type { Formation } from "../types/formation";
 import type { FormationMarker } from "../types/formationMarker";
@@ -42,6 +47,8 @@ import type { VideoInfo } from "../types/video";
 
 const CALIBRATION_LABELS = "1 左后 / 2 右后 / 3 右前 / 4 左前";
 type SaveStatus = "idle" | "changed" | "saving" | "saved" | "error";
+const EXPERIMENTAL_WEB_CV_ENABLED =
+  process.env.EXPO_PUBLIC_CHOREO_EXPERIMENTAL_WEB_CV === "1";
 
 export default function StudioEditorWeb() {
   return (
@@ -69,7 +76,11 @@ function StudioEditorWebInner() {
   const [timelineCollapsed, setTimelineCollapsed] = useState(false);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
   const [isBatchRunning, setIsBatchRunning] = useState(false);
-  const [debugPanelOpen, setDebugPanelOpen] = useState(true);
+  const [debugPanelOpen, setDebugPanelOpen] = useState(false);
+  const [mockAnalysisStatus, setMockAnalysisStatus] = useState<
+    "idle" | "running" | "success" | "failed"
+  >("idle");
+  const [mockAnalysisError, setMockAnalysisError] = useState<string | null>(null);
 
   const selectedFormation = choreo.choreography.formations.find(
     (formation) => formation.formationId === choreo.selectedFormationId,
@@ -95,9 +106,47 @@ function StudioEditorWebInner() {
       choreoDispatch({ type: "SET_VIDEO_INFO", payload: result.videoInfo });
       choreoDispatch({ type: "SET_VIDEO_STATUS", payload: "loaded" });
       setSaveStatus("changed");
+      await runWebMockAutoAnalysis(result.videoInfo);
       return;
     }
     choreoDispatch({ type: "SET_VIDEO_STATUS", payload: "none" });
+  };
+
+  const runWebMockAutoAnalysis = async (videoInfo: VideoInfo) => {
+    if (!isMockNativePoseEnabled()) return;
+
+    setMockAnalysisStatus("running");
+    setMockAnalysisError(null);
+    try {
+      const analysis = await runNativeAutoFormationAnalysis(
+        {
+          uri: videoInfo.uri,
+          engine: getConfiguredNativePoseEngine(),
+          expectedPeople,
+          sampleFps: 1,
+          maxFormations: 16,
+          minStableSeconds: 1,
+        },
+        {
+          nativeModule: null,
+          calibration: choreo.calibration,
+        },
+      );
+      const hasExistingFormations = choreo.choreography.formations.length > 0;
+      choreoDispatch(
+        hasExistingFormations
+          ? { type: "SET_AUTO_FORMATION_ANALYSIS", payload: analysis }
+          : { type: "APPLY_AUTO_FORMATION_ANALYSIS", payload: analysis },
+      );
+      if (!hasExistingFormations) {
+        setActiveMarkerId(analysis.formationMarkers[0]?.markerId ?? null);
+      }
+      setMockAnalysisStatus("success");
+      setSaveStatus("changed");
+    } catch (error) {
+      setMockAnalysisStatus("failed");
+      setMockAnalysisError(error instanceof Error ? error.message : String(error));
+    }
   };
 
   const handleCreateFormation = () => {
@@ -463,6 +512,8 @@ function StudioEditorWebInner() {
         correctedPathsMap: projectFile.editor.correctedPathsMap ?? {},
         formations: projectFile.formations,
         formationMarkers: projectFile.formationMarkers ?? [],
+        autoAnalysis: projectFile.autoAnalysis ?? null,
+        formationTransitions: projectFile.formationTransitions ?? [],
         selectedFormationId,
       },
     });
@@ -554,7 +605,13 @@ function StudioEditorWebInner() {
           </div>
         </header>
 
-        <main className={debugPanelOpen ? "studio-grid debug-open" : "studio-grid debug-compact"}>
+        <main className={
+          !EXPERIMENTAL_WEB_CV_ENABLED
+            ? "studio-grid legacy-off"
+            : debugPanelOpen
+              ? "studio-grid debug-open"
+              : "studio-grid debug-compact"
+        }>
           <section className="studio-panel video-panel">
             <div className="panel-header">
               <div>
@@ -694,11 +751,15 @@ function StudioEditorWebInner() {
                 saveStatus={saveStatus}
                 markerStats={markerStats}
                 selectedMarker={selectedMarker}
+                mockAnalysisStatus={mockAnalysisStatus}
+                mockAnalysisError={mockAnalysisError}
+                experimentalWebRecognitionEnabled={EXPERIMENTAL_WEB_CV_ENABLED}
               />
               <FormationEditor />
             </section>
 
-            <aside className={`studio-panel ai-panel ${debugPanelOpen ? "open" : "compact"}`}>
+            {EXPERIMENTAL_WEB_CV_ENABLED && (
+              <aside className={`studio-panel ai-panel ${debugPanelOpen ? "open" : "compact"}`}>
               <div className="panel-header debug-header">
                 <div>
                   <h2>Debug</h2>
@@ -717,7 +778,8 @@ function StudioEditorWebInner() {
                 </button>
               </div>
               {debugPanelOpen && <AIAssistPanel onApplied={handleAIApplied} />}
-            </aside>
+              </aside>
+            )}
           </>
         </main>
 
@@ -755,6 +817,9 @@ function StudioWorkflowStatus({
   saveStatus,
   markerStats,
   selectedMarker,
+  mockAnalysisStatus,
+  mockAnalysisError,
+  experimentalWebRecognitionEnabled,
 }: {
   hasVideo: boolean;
   calibrated: boolean;
@@ -765,6 +830,9 @@ function StudioWorkflowStatus({
   saveStatus: SaveStatus;
   markerStats: ReturnType<typeof getFormationMarkerStats>;
   selectedMarker?: FormationMarker;
+  mockAnalysisStatus: "idle" | "running" | "success" | "failed";
+  mockAnalysisError: string | null;
+  experimentalWebRecognitionEnabled: boolean;
 }) {
   const { candidates, expectedPeople, runSummary } = useAICandidates();
   const calibrationLabel = calibrated
@@ -787,9 +855,11 @@ function StudioWorkflowStatus({
       <span className={calibrated ? "workflow-pill done" : "workflow-pill warn"}>
         校准 {calibrationLabel}
       </span>
-      <span className={candidates.length > 0 ? "workflow-pill active" : "workflow-pill muted"}>
-        AI {aiLabel}
-      </span>
+      {experimentalWebRecognitionEnabled && (
+        <span className={candidates.length > 0 ? "workflow-pill active" : "workflow-pill muted"}>
+          AI {aiLabel}
+        </span>
+      )}
       <span className="workflow-pill muted">
         {selectedFormation?.name ?? "未选队形"} · {dancerCount} 人 · {formatTime(currentTime)}
       </span>
@@ -803,6 +873,17 @@ function StudioWorkflowStatus({
       )}
       {selectedMarker?.lastRun?.depthUncertain && (
         <span className="workflow-pill warn">深度待定</span>
+      )}
+      {mockAnalysisStatus === "running" && (
+        <span className="workflow-pill active">Mock native analyzing</span>
+      )}
+      {mockAnalysisStatus === "success" && (
+        <span className="workflow-pill done">Mock native generated</span>
+      )}
+      {mockAnalysisStatus === "failed" && (
+        <span className="workflow-pill warn">
+          Mock native failed{mockAnalysisError ? `: ${mockAnalysisError}` : ""}
+        </span>
       )}
     </div>
   );
@@ -909,6 +990,10 @@ const STUDIO_WEB_CSS = `
 
   .studio-grid.debug-open {
     grid-template-columns: minmax(380px, 0.88fr) minmax(520px, 1.28fr) minmax(300px, 0.58fr);
+  }
+
+  .studio-grid.legacy-off {
+    grid-template-columns: minmax(380px, 0.86fr) minmax(560px, 1.5fr);
   }
 
   .studio-panel {
