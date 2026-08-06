@@ -63,6 +63,40 @@ async function run() {
   } finally {
     await rm(dependencyRoot, { recursive: true, force: true });
   }
+
+  const webRouteRoot = await createFixture();
+  try {
+    await writeFile(join(webRouteRoot, "app", "demo.tsx"), "export default function Demo() { return null; }\n");
+    assert.ok(
+      (await checkProductBoundary(webRouteRoot)).includes("Unexpected app route exists: app/demo.tsx"),
+      "a restored Web recognition route must fail the product boundary",
+    );
+  } finally {
+    await rm(webRouteRoot, { recursive: true, force: true });
+  }
+
+  const webDependencyRoot = await createFixture();
+  try {
+    await writeFile(
+      join(webDependencyRoot, "package.json"),
+      JSON.stringify({
+        dependencies: {
+          "choreo-pose": "file:modules/choreo-pose",
+          "@mediapipe/tasks-vision": "0.10.35",
+          "react-native-webview": "13.15.0",
+        },
+      }),
+    );
+    assert.deepEqual(
+      (await checkProductBoundary(webDependencyRoot)).filter((issue) => issue.startsWith("Retired Web dependency exists:")),
+      [
+        "Retired Web dependency exists: @mediapipe/tasks-vision",
+        "Retired Web dependency exists: react-native-webview",
+      ],
+    );
+  } finally {
+    await rm(webDependencyRoot, { recursive: true, force: true });
+  }
 }
 
 await run();

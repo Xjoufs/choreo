@@ -53,15 +53,6 @@ export type {
 } from "./nativePose";
 
 export type {
-  RecognitionStatus,
-  DancerFrame,
-  DancerRecognition,
-  RecognitionResult,
-  RecognitionMetadata,
-  RecognitionDataSource,
-} from "./recognition";
-
-export type {
   DanceProjectFile,
   ProjectMeta,
   VideoMeta,

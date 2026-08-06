@@ -106,7 +106,6 @@ const state = {
   correctedPathsMap: {},
   videoInfo: null,
   calibration: null,
-  recognitionResult: null,
   autoAnalysis,
   formationTransitions: autoAnalysis.formationTransitions,
 } as never;

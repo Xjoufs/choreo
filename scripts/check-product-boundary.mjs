@@ -14,6 +14,23 @@ const RETIRED_PATHS = [
   [".reasonix/skills", "Retired workflow root exists"],
   ["STATE.md", "Retired status file exists"],
   ["PROJECTS.md", "Retired status file exists"],
+  ["src/screens/StudioEditor.web.tsx", "Retired Web runtime file exists"],
+  ["services/recognition-service", "Retired Web runtime root exists"],
+  ["src/components/AIAssistPanel.tsx", "Retired Web runtime file exists"],
+  ["src/components/RecognitionDebugPanel.tsx", "Retired Web runtime file exists"],
+  ["src/components/RecognitionProgress.tsx", "Retired Web runtime file exists"],
+  ["src/components/RecognitionSourceSwitch.tsx", "Retired Web runtime file exists"],
+  ["src/state/AICandidateContext.tsx", "Retired Web runtime file exists"],
+  ["src/cv/CVPipelineSource.ts", "Retired Web runtime file exists"],
+  ["src/cv/dockerRecognitionAdapter.ts", "Retired Web runtime file exists"],
+  ["src/cv/markerFrameRecognition.ts", "Retired Web runtime file exists"],
+  ["src/cv/frameExtraction.ts", "Retired Web runtime file exists"],
+  ["src/cv/PoseDetector.ts", "Retired Web runtime file exists"],
+  ["src/cv/VideoFrameExtractor.ts", "Retired Web runtime file exists"],
+  ["src/cv/MultiPersonTracker.ts", "Retired Web runtime file exists"],
+  ["src/cv/ResultAssembler.ts", "Retired Web runtime file exists"],
+  ["src/cv/tracking.ts", "Retired Web runtime file exists"],
+  ["src/cv/demo", "Retired Web runtime root exists"],
 ];
 
 const FOCUSED_VIDEO_REFERENCES = [
@@ -21,6 +38,29 @@ const FOCUSED_VIDEO_REFERENCES = [
   "choreo-video-focus",
   "ChoreoVideoFocus",
   "features/videoFocus",
+];
+
+const ALLOWED_APP_ROUTES = new Set([
+  "_layout.tsx",
+  "editor.tsx",
+  "formation-viewer.tsx",
+  "index.tsx",
+  "settings.tsx",
+]);
+
+const RETIRED_WEB_DEPENDENCIES = [
+  "@mediapipe/tasks-vision",
+  "react-native-webview",
+];
+
+const RETIRED_WEB_REFERENCES = [
+  "AICandidateContext",
+  "CVPipelineSource",
+  "MediaPipeWebDirect",
+  "dockerRecognitionAdapter",
+  "markerFrameRecognition",
+  "@mediapipe/tasks-vision",
+  "react-native-webview",
 ];
 
 export async function checkProductBoundary(root) {
@@ -34,6 +74,17 @@ export async function checkProductBoundary(root) {
   }
   if ("choreo-video-focus" in dependencies) {
     issues.push("Retired dependency exists: choreo-video-focus");
+  }
+  for (const dependency of RETIRED_WEB_DEPENDENCIES) {
+    if (dependency in dependencies) {
+      issues.push(`Retired Web dependency exists: ${dependency}`);
+    }
+  }
+
+  for (const route of await readdir(join(root, "app"))) {
+    if (extname(route) === ".tsx" && !ALLOWED_APP_ROUTES.has(route)) {
+      issues.push(`Unexpected app route exists: app/${route}`);
+    }
   }
 
   for (const [path, label] of RETIRED_PATHS) {
@@ -49,6 +100,9 @@ export async function checkProductBoundary(root) {
       const contents = await readFile(path, "utf8");
       if (FOCUSED_VIDEO_REFERENCES.some((reference) => contents.includes(reference))) {
         issues.push(`Retired focused-video reference exists: ${slash(relative(root, path))}`);
+      }
+      if (RETIRED_WEB_REFERENCES.some((reference) => contents.includes(reference))) {
+        issues.push(`Retired Web recognition reference exists: ${slash(relative(root, path))}`);
       }
     }
   }

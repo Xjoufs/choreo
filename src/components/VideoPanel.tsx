@@ -36,8 +36,6 @@ import PlayerControls from "./video/PlayerControls";
 import VideoPlayer from "./video/VideoPlayer";
 
 interface VideoPanelProps {
-  /** T-047H: Controlled debug overlay visibility from StudioEditor */
-  debugVisible?: boolean;
   calibrationMode?: boolean;
   calibrationPoints?: StagePoint[];
   onCalibrationPoint?: (point: StagePoint) => void;
@@ -51,7 +49,6 @@ const CALIBRATION_POINT_LABELS = ["左后", "右后", "右前", "左前"] as con
 const CALIBRATION_ORDER_HINT = "1 左后 / 2 右后 / 3 右前 / 4 左前";
 
 export default function VideoPanel({
-  debugVisible = false,
   calibrationMode = false,
   calibrationPoints = [],
   onCalibrationPoint,

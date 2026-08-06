@@ -73,10 +73,6 @@ export default function HomeScreen() {
         selectedFormationId: null,
       },
     });
-    dispatch({ type: "SET_RECOGNITION_RESULT", payload: null });
-    dispatch({ type: "SET_RECOGNITION_STATUS", payload: "idle" });
-    dispatch({ type: "SET_RECOGNITION_ERROR", payload: undefined });
-    dispatch({ type: "SET_CHOREOGRAPHY_DANCERS", payload: [] });
     editorDispatch({
       type: "RESTORE_EDITOR",
       payload: {

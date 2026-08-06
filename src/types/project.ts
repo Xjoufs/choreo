@@ -5,7 +5,6 @@ import type { Formation } from "./formation";
 import type { FormationMarker } from "./formationMarker";
 import type { AutoFormationAnalysisRun, FormationTransition } from "./nativePose";
 import type { VideoInfo } from "./video";
-import type { RecognitionResult } from "./recognition";
 import type { EditMode, Segment } from "./editor";
 
 /** Top-level project file (versioned JSON, .dance). */

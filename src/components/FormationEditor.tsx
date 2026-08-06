@@ -13,25 +13,12 @@ import {
   type LayoutChangeEvent,
   type PanResponderGestureState,
 } from "react-native";
-import Svg, { Circle, G, Line, Path, Rect, Text as SvgText } from "react-native-svg";
+import Svg, { Line, Path, Rect, Text as SvgText } from "react-native-svg";
 
 import type { FormationDancer } from "../types/formation";
-import {
-  INK,
-  LINE,
-  MUTED,
-  RED,
-  STUDIO_COLORS,
-  TEAL,
-} from "../constants/theme";
+import { MUTED, STUDIO_COLORS, TEAL } from "../constants/theme";
 import DancerMarker from "./DancerMarker";
 import { useFormationEditor } from "../hooks/useFormationEditor";
-import { useAICandidates, type AICandidate } from "../state/AICandidateContext";
-
-/** 紫色（AI 候选点主题色） */
-const PURPLE = "#a855f7";
-/** 低置信度阈值 */
-const LOW_CONF_THRESHOLD = 0.3;
 
 /* ─── 常量 ──────────────────────────────────────────────── */
 
@@ -66,54 +53,12 @@ export default function FormationEditor() {
     redo,
   } = editor;
 
-  /* ── AI 候选点 ─────────────────────────────────────── */
-  const { candidates, setCandidates, runSummary, expectedPeople } = useAICandidates();
-
   /* ── 本地状态 ────────────────────────────────────────── */
 
   const [selectedDancerId, setSelectedDancerId] = useState<number | null>(null);
   const [editingDancerId, setEditingDancerId] = useState<number | null>(null);
   const [editName, setEditName] = useState("");
   const [nameInputPos, setNameInputPos] = useState({ x: 0, y: 0 });
-
-  /* ── Debug overlay ──────────────────────────────────── */
-
-  interface DebugInfo {
-    clientX: number;
-    clientY: number;
-    normalizedX: number;
-    normalizedY: number;
-    rectLeft: number;
-    rectTop: number;
-    rectWidth: number;
-    rectHeight: number;
-    source: string;
-  }
-
-  const [debugInfo, setDebugInfo] = useState<DebugInfo | null>(null);
-  const [showDebug, setShowDebug] = useState(false);
-
-  const updateDebugInfo = useCallback(
-    (clientX: number, clientY: number, vx: number, vy: number, source: string) => {
-      const el = stageRef.current;
-      let rect = { left: 0, top: 0, width: 0, height: 0 };
-      if (el && typeof (el as any).getBoundingClientRect === 'function') {
-        rect = (el as any).getBoundingClientRect() as DOMRect;
-      }
-      setDebugInfo({
-        clientX,
-        clientY,
-        normalizedX: vx,
-        normalizedY: vy,
-        rectLeft: rect.left,
-        rectTop: rect.top,
-        rectWidth: rect.width,
-        rectHeight: rect.height,
-        source,
-      });
-    },
-    [],
-  );
 
   const dancers = selectedFormation?.dancers ?? [];
   const selectedDancer = dancers.find((d) => d.id === selectedDancerId) ?? null;
@@ -165,21 +110,9 @@ export default function FormationEditor() {
     hasMoved: boolean;
   }
 
-  interface CandidateDragState {
-    candidateId: number;
-    startX: number;
-    startY: number;
-    hasMoved: boolean;
-  }
-
   const dragRef = useRef<DragState | null>(null);
-  const dragCandidateRef = useRef<CandidateDragState | null>(null);
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [draggingId, setDraggingId] = useState<number | null>(null);
-  const [draggingCandidateId, setDraggingCandidateId] = useState<number | null>(null);
-
-  const safeFixed = (v: unknown, d: number) =>
-    typeof v === 'number' && Number.isFinite(v) ? v.toFixed(d) : '—';
 
   const clearLongPress = () => {
     if (longPressTimerRef.current) {
@@ -187,28 +120,6 @@ export default function FormationEditor() {
       longPressTimerRef.current = null;
     }
   };
-
-  /* ── 查找附近候选点 ──────────────────────────────────── */
-
-  const findNearestCandidate = useCallback(
-    (vx: number, vy: number): AICandidate | null => {
-      let nearest: AICandidate | null = null;
-      let minDist = HIT_THRESHOLD;
-      for (const c of candidates) {
-        const cx = c.x * 100;
-        const cy = c.y * 100;
-        const dx = cx - vx;
-        const dy = cy - vy;
-        const dist = Math.sqrt(dx * dx + dy * dy);
-        if (dist < minDist) {
-          minDist = dist;
-          nearest = c;
-        }
-      }
-      return nearest;
-    },
-    [candidates],
-  );
 
   /* ── PanResponder ────────────────────────────────────── */
 
@@ -219,8 +130,6 @@ export default function FormationEditor() {
         onMoveShouldSetPanResponder: () => true,
 
         onPanResponderGrant: (evt: GestureResponderEvent) => {
-          const clientX = (evt.nativeEvent as any).clientX ?? evt.nativeEvent.pageX;
-          const clientY = (evt.nativeEvent as any).clientY ?? evt.nativeEvent.pageY;
           const pt = screenToViewBox(
             evt.nativeEvent.pageX, evt.nativeEvent.pageY,
             (evt.nativeEvent as any).clientX, (evt.nativeEvent as any).clientY,
@@ -230,36 +139,9 @@ export default function FormationEditor() {
           const vx = pt.x * 100;
           const vy = pt.y * 100;
 
-          // 优先检查 AI 候选点
-          const nearestCandidate = findNearestCandidate(vx, vy);
-          if (nearestCandidate) {
-            updateDebugInfo(clientX, clientY, pt.x, pt.y, 'ai-candidate');
-            dragCandidateRef.current = {
-              candidateId: nearestCandidate.id,
-              startX: pt.x,
-              startY: pt.y,
-              hasMoved: false,
-            };
-            setDraggingCandidateId(nearestCandidate.id);
-
-            // 长按删除
-            clearLongPress();
-            longPressTimerRef.current = setTimeout(() => {
-              if (dragCandidateRef.current && !dragCandidateRef.current.hasMoved) {
-                setCandidates((prev) =>
-                  prev.filter((c) => c.id !== dragCandidateRef.current!.candidateId),
-                );
-                dragCandidateRef.current = null;
-              }
-            }, LONG_PRESS_DELAY);
-            return;
-          }
-
-          // 然后检查正式舞者
           const nearest = findNearestDancer(vx, vy);
 
           if (nearest) {
-            updateDebugInfo(clientX, clientY, pt.x, pt.y, 'dancer');
             dragRef.current = {
               dancerId: nearest.id,
               startX: pt.x,
@@ -276,63 +158,22 @@ export default function FormationEditor() {
               }
             }, LONG_PRESS_DELAY);
           } else {
-            updateDebugInfo(clientX, clientY, pt.x, pt.y, 'blank');
             dragRef.current = null;
-            dragCandidateRef.current = null;
             setSelectedDancerId(null);
-            setDraggingCandidateId(null);
             clearLongPress();
           }
         },
 
         onPanResponderMove: (evt: GestureResponderEvent, _gs: PanResponderGestureState) => {
-          const clientX = (evt.nativeEvent as any).clientX ?? evt.nativeEvent.pageX;
-          const clientY = (evt.nativeEvent as any).clientY ?? evt.nativeEvent.pageY;
           const pt = screenToViewBox(
             evt.nativeEvent.pageX, evt.nativeEvent.pageY,
             (evt.nativeEvent as any).clientX, (evt.nativeEvent as any).clientY,
           );
           if (!pt) return;
 
-          updateDebugInfo(clientX, clientY, pt.x, pt.y, 'drag');
-
           const vx = pt.x * 100;
           const vy = pt.y * 100;
 
-          // 处理 AI 候选点拖拽
-          if (dragCandidateRef.current) {
-            const sx = dragCandidateRef.current.startX * 100;
-            const sy = dragCandidateRef.current.startY * 100;
-            const dx = vx - sx;
-            const dy = vy - sy;
-            const dist = Math.sqrt(dx * dx + dy * dy);
-            if (dist > DRAG_THRESHOLD) {
-              dragCandidateRef.current.hasMoved = true;
-              clearLongPress();
-            }
-
-            if (dragCandidateRef.current.hasMoved) {
-              setCandidates((prev) =>
-                prev.map((c) =>
-                  c.id === dragCandidateRef.current!.candidateId
-                    ? {
-                        ...c,
-                        x: pt.x,
-                        y: pt.y,
-                        stagePoint: {
-                          x: Math.round(pt.x * 100 * 100) / 100,
-                          y: Math.round(pt.y * 100 * 100) / 100,
-                        },
-                      }
-                    : c,
-                ),
-              );
-              setDraggingCandidateId(dragCandidateRef.current.candidateId);
-            }
-            return;
-          }
-
-          // 处理正式舞者拖拽
           if (dragRef.current) {
             const sx = dragRef.current.startX * 100;
             const sy = dragRef.current.startY * 100;
@@ -361,19 +202,6 @@ export default function FormationEditor() {
             (evt.nativeEvent as any).clientX, (evt.nativeEvent as any).clientY,
           );
 
-          // 处理 AI 候选点释放
-          if (dragCandidateRef.current) {
-            if (!dragCandidateRef.current.hasMoved && pt) {
-              // 点击（未移动）在候选点上 → 删除该候选点
-              setCandidates((prev) =>
-                prev.filter((c) => c.id !== dragCandidateRef.current!.candidateId),
-              );
-            }
-            dragCandidateRef.current = null;
-            setDraggingCandidateId(null);
-            return;
-          }
-
           if (dragRef.current) {
             if (!dragRef.current.hasMoved && pt) {
               const nearest = findNearestDancer(
@@ -381,7 +209,6 @@ export default function FormationEditor() {
                 dragRef.current.startY * 100,
               );
               if (nearest && nearest.id === dragRef.current.dancerId) {
-                updateDebugInfo(clientX, clientY, nearest.x / 100, nearest.y / 100, 'dancer');
                 setEditingDancerId(nearest.id);
                 setEditName(nearest.name);
                 setNameInputPos({ x: clientX, y: clientY });
@@ -390,7 +217,6 @@ export default function FormationEditor() {
             dragRef.current = null;
             setDraggingId(null);
           } else if (pt) {
-            updateDebugInfo(clientX, clientY, pt.x, pt.y, 'blank');
             const nearest = findNearestDancer(pt.x * 100, pt.y * 100);
             if (!nearest && selectedFormationId) {
               addDancer(pt.x, pt.y);
@@ -401,12 +227,10 @@ export default function FormationEditor() {
         onPanResponderTerminate: () => {
           clearLongPress();
           dragRef.current = null;
-          dragCandidateRef.current = null;
           setDraggingId(null);
-          setDraggingCandidateId(null);
         },
       }),
-    [screenToViewBox, findNearestDancer, findNearestCandidate, selectedFormationId, updateDebugInfo, setCandidates],
+    [screenToViewBox, findNearestDancer, selectedFormationId],
   );
 
   /* ── 删除确认 ────────────────────────────────────────── */
@@ -456,17 +280,6 @@ export default function FormationEditor() {
       const vx = ((e.clientX - rect.left) / rect.width) * 100;
       const vy = ((e.clientY - rect.top) / rect.height) * 100;
 
-      // 先检查 AI 候选点
-      const nearestCandidate = findNearestCandidate(vx, vy);
-      if (nearestCandidate) {
-        e.preventDefault();
-        setCandidates((prev) =>
-          prev.filter((c) => c.id !== nearestCandidate.id),
-        );
-        return;
-      }
-
-      // 再检查正式舞者
       const nearest = findNearestDancer(vx, vy);
       if (nearest) {
         e.preventDefault();
@@ -477,7 +290,7 @@ export default function FormationEditor() {
     (el as HTMLElement).addEventListener("contextmenu", onContextMenu);
     return () =>
       (el as HTMLElement).removeEventListener("contextmenu", onContextMenu);
-  }, [findNearestDancer, findNearestCandidate, handleDeleteConfirm, setCandidates]);
+  }, [findNearestDancer, handleDeleteConfirm]);
 
   /* ── 名称编辑提交 ────────────────────────────────────── */
 
@@ -590,41 +403,6 @@ export default function FormationEditor() {
             />
           ))}
 
-          {/* AI 候选点（紫色虚线圆） */}
-          {candidates.map((c) => (
-            <G key={`ai-${c.id}`}>
-              <Circle
-                cx={c.x * 100}
-                cy={c.y * 100}
-                r={4}
-                fill={draggingCandidateId === c.id ? "#f3e8ff" : "none"}
-                stroke={PURPLE}
-                strokeWidth={1.5}
-                strokeDasharray="3 2"
-              />
-              <SvgText
-                x={c.x * 100}
-                y={c.y * 100 - 6}
-                fontSize={4}
-                fill={PURPLE}
-                textAnchor="middle"
-                fontWeight="bold"
-              >
-                AI
-              </SvgText>
-              <SvgText
-                x={c.x * 100}
-                y={c.y * 100 + 7}
-                fontSize={3}
-                fill={PURPLE}
-                textAnchor="middle"
-                fontWeight="600"
-              >
-                {Math.round(c.confidence * 100)}%
-              </SvgText>
-            </G>
-          ))}
-
           {/* 舞台方向标签 */}
           <SvgText x="50" y="1" fontSize="2.5" fill="#9699A8" textAnchor="middle" fontWeight="700">
             舞台后方
@@ -711,117 +489,6 @@ export default function FormationEditor() {
         </View>
       )}
 
-      {/* ── Debug overlay（仅保留给 Web 回归检查） ── */}
-      {Platform.OS === "web" && <View style={styles.debugSection}>
-        <Pressable
-          style={styles.debugToggle}
-          onPress={() => setShowDebug((v) => !v)}
-        >
-          <Feather
-            name={showDebug ? "chevron-down" : "chevron-right"}
-            size={14}
-            color={MUTED}
-          />
-          <Text style={styles.debugToggleText}>
-            Debug {debugInfo ? `(${debugInfo.source})` : '(无数据)'}
-            {candidates.length > 0 && ` · AI ${candidates.length}/${expectedPeople}`}
-          </Text>
-        </Pressable>
-        {showDebug && (
-          <View style={styles.debugPanel}>
-            {/* ── Touch/rect info ── */}
-            {debugInfo && (
-              <>
-                <DebugSectionHeader label="Touch" />
-                <DebugRow label="clientX/Y" value={`${safeFixed(debugInfo.clientX, 1)}, ${safeFixed(debugInfo.clientY, 1)}`} />
-                <DebugRow label="normalized" value={`${safeFixed(debugInfo.normalizedX, 4)}, ${safeFixed(debugInfo.normalizedY, 4)}`} />
-                <DebugRow label="source" value={debugInfo.source} />
-                <DebugRow label="rect left" value={safeFixed(debugInfo.rectLeft, 1)} />
-                <DebugRow label="rect top" value={safeFixed(debugInfo.rectTop, 1)} />
-                <DebugRow label="rect width" value={safeFixed(debugInfo.rectWidth, 1)} />
-                <DebugRow label="rect height" value={safeFixed(debugInfo.rectHeight, 1)} />
-              </>
-            )}
-
-            {/* ── AI Candidate info ── */}
-            <DebugSectionHeader
-              label={`AI Candidates (${candidates.length}/${expectedPeople} expected)`}
-            />
-            {runSummary && (
-              <>
-                <DebugRow
-                  label="engine"
-                  value={`${runSummary.engine}${runSummary.model ? ` / ${runSummary.model}` : ""}`}
-                />
-                {runSummary.serviceLatencyMs !== undefined && (
-                  <DebugRow
-                    label="latency"
-                    value={`${Math.round(runSummary.serviceLatencyMs)}ms`}
-                  />
-                )}
-                <DebugRow
-                  label="raw -> accepted"
-                  value={`${runSummary.rawDetected} -> ${runSummary.acceptedCount}/${runSummary.expectedPeople}`}
-                />
-                <DebugRow
-                  label="filtered"
-                  value={`${runSummary.rejected.length}`}
-                />
-                <DebugRow
-                  label="degraded"
-                  value={`${runSummary.degradedCount}`}
-                />
-                {runSummary.rejected.slice(0, 5).map((r) => (
-                  <DebugRow
-                    key={`rejected-${r.id}-${r.reason}`}
-                    label={`reject #${r.id}`}
-                    value={r.reason}
-                  />
-                ))}
-                {runSummary.error && (
-                  <DebugRow
-                    label="error"
-                    value={runSummary.error}
-                  />
-                )}
-              </>
-            )}
-            {candidates.length === 0 ? (
-              <DebugRow label="(empty)" value="无候选点" />
-            ) : (
-              candidates.map((c) => {
-                const isLowConf = c.confidence < LOW_CONF_THRESHOLD;
-                return (
-                <View key={c.id} style={styles.debugCandidateBlock}>
-                  <Text style={styles.debugCandidateHead}>
-                    <Text style={isLowConf ? { color: RED, fontWeight: "700" } : undefined}>
-                      #{c.id}  {Math.round(c.confidence * 100)}%{isLowConf ? ' ⚠️低置信' : ''}
-                    </Text>
-                    {'  '}{c.source}  {c.reason}  {c.calibrated ? '✅' : '⚠️'}
-                  </Text>
-                  <View style={styles.debugCandidateRow}>
-                    <DebugRow
-                      label="rawImg"
-                      value={`(${safeFixed(c.rawImagePoint.x, 4)}, ${safeFixed(c.rawImagePoint.y, 4)})`}
-                    />
-                    <DebugRow
-                      label="stage"
-                      value={`(${safeFixed(c.stagePoint.x, 2)}, ${safeFixed(c.stagePoint.y, 2)})`}
-                    />
-                    {c.originalStagePoint && (
-                      <DebugRow
-                        label="original"
-                        value={`(${safeFixed(c.originalStagePoint.x, 2)}, ${safeFixed(c.originalStagePoint.y, 2)}) -> (${safeFixed(c.stagePoint.x, 2)}, ${safeFixed(c.stagePoint.y, 2)})`}
-                      />
-                    )}
-                  </View>
-                </View>
-              );
-              })
-            )}
-          </View>
-        )}
-      </View>}
     </View>
   );
 }
@@ -876,23 +543,6 @@ function EmptyState({ message, onAction, actionLabel }: EmptyStateProps) {
         <Text style={styles.createBtnText}>{actionLabel}</Text>
       </Pressable>
     </View>
-  );
-}
-
-/* ─── Debug 子组件 ──────────────────────────────────────── */
-
-function DebugRow({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={styles.debugRow}>
-      <Text style={styles.debugLabel}>{label}</Text>
-      <Text style={styles.debugValue} selectable>{value}</Text>
-    </View>
-  );
-}
-
-function DebugSectionHeader({ label }: { label: string }) {
-  return (
-    <Text style={styles.debugSectionHeader}>{label}</Text>
   );
 }
 
@@ -1085,66 +735,4 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
 
-  /* ── Debug ── */
-  debugSection: {
-    borderTopWidth: 1,
-    borderTopColor: LINE,
-  },
-  debugToggle: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    gap: 4,
-  },
-  debugToggleText: {
-    fontSize: 11,
-    color: MUTED,
-    fontWeight: "500",
-  },
-  debugPanel: {
-    paddingHorizontal: 12,
-    paddingBottom: 8,
-    gap: 2,
-  },
-  debugSectionHeader: {
-    fontSize: 10,
-    fontWeight: "700",
-    color: PURPLE,
-    marginTop: 4,
-    marginBottom: 2,
-    letterSpacing: 0.3,
-  },
-  debugCandidateBlock: {
-    marginBottom: 4,
-    paddingLeft: 4,
-    borderLeftWidth: 2,
-    borderLeftColor: PURPLE + "40",
-  },
-  debugCandidateHead: {
-    fontSize: 9,
-    fontWeight: "600",
-    color: INK,
-    fontFamily: Platform.OS === "web" ? "monospace" : undefined,
-    marginBottom: 1,
-  },
-  debugCandidateRow: {
-    gap: 1,
-  },
-  debugRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    paddingVertical: 1,
-  },
-  debugLabel: {
-    fontSize: 10,
-    color: MUTED,
-    fontWeight: "600",
-    fontFamily: Platform.OS === "web" ? "monospace" : undefined,
-  },
-  debugValue: {
-    fontSize: 10,
-    color: INK,
-    fontFamily: Platform.OS === "web" ? "monospace" : undefined,
-  },
 });

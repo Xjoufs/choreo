@@ -65,7 +65,7 @@ export function stateToProjectFile(
 ): DanceProjectFile {
   const now = new Date().toISOString();
   const { choreography, confirmedIds, correctionPointsMap, correctedPathsMap,
-    videoInfo, calibration, recognitionResult, autoAnalysis, formationTransitions } = state;
+    videoInfo, calibration, autoAnalysis, formationTransitions } = state;
 
   return {
     version: "0.1.0",
@@ -99,29 +99,7 @@ export function stateToProjectFile(
       targetRect: calibration.targetRect,
       sourceSize: calibration.sourceSize,
     } : null,
-    recognition: recognitionResult ? {
-      status: "success",
-      modelVersion: recognitionResult.metadata?.modelVersion,
-      sourceWidth: recognitionResult.metadata?.sourceWidth,
-      sourceHeight: recognitionResult.metadata?.sourceHeight,
-      detectionRate: recognitionResult.metadata?.detectionRate,
-      processedAt: recognitionResult.metadata?.processedAt,
-      dancerCount: recognitionResult.dancers.length,
-      dancers: recognitionResult.dancers.map((d) => ({
-        dancerId: d.dancerId,
-        label: d.label,
-        averageConfidence: d.averageConfidence,
-        qualityMark: d.qualityMark,
-        frameCount: d.frames.length,
-        frames: d.frames.map((f) => ({
-          frameIndex: f.frameIndex,
-          timestamp: f.timestamp,
-          position: f.position,
-          confidence: f.confidence,
-        })),
-        aiPath: d.aiPath,
-      })),
-    } : null,
+    recognition: null,
     formations: choreography.formations.map((f) => ({
       ...f,
       name: typeof f.name === 'string' ? f.name : `队形 (已修复)`,

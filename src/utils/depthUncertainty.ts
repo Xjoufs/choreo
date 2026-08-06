@@ -1,7 +1,3 @@
-import type {
-  AICandidateReason,
-  AICandidateSource,
-} from "../cv/aiCandidateFiltering";
 import type { FormationDancer } from "../types/formation";
 
 export type DancerDepthLayer = "back" | "middle" | "front";
@@ -13,8 +9,16 @@ export type DepthUncertaintyReason =
   | "vertical_compression";
 
 export interface DepthCandidateLike {
-  source?: AICandidateSource;
-  reason?: AICandidateReason;
+  source?:
+    | "ankle_midpoint"
+    | "bbox_bottom_center"
+    | "fallback_center"
+    | "head_assisted_floor_estimate";
+  reason?:
+    | "calibrated_homography"
+    | "uncalibrated_linear"
+    | "calibrated_out_of_bounds_clamped"
+    | "invalid_coords";
   stagePoint?: { x: number; y: number };
 }
 
