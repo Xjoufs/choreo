@@ -10,7 +10,7 @@
  * - 状态连接：EditorContext 的 isPlaying / currentTime / playbackSpeed
  *             ChoreographyContext 的 videoInfo / videoStatus
  *
- * 当前由于 expo-av 和 expo-image-picker 未安装，默认运行在 mock 模式。
+ * 没有导入视频时运行在 mock 模式。
  */
 
 import { Feather } from "@expo/vector-icons";

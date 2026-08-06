@@ -1,17 +1,9 @@
-/**
- * T-047F — 视频播放器平台分发器
- *
- * 根据 Platform.OS 分发到对应的播放器实现：
- * - Web → WebVideoPlayer（原生 HTMLVideoElement，修复裁切问题）
- * - Native → NativeVideoPlayer（expo-av Video）
- *
- * mock:// URI 和非真实 URI 统一由 NativeVideoPlayer 的 MockVideoPlayer 回退处理。
- */
+import { useEventListener } from "expo";
+import { useEffect, useMemo, useRef } from "react";
+import { StyleSheet, View } from "react-native";
+import { useVideoPlayer, VideoView } from "expo-video";
 
-import { Platform } from "react-native";
-
-import NativeVideoPlayer from "./NativeVideoPlayer";
-import WebVideoPlayer from "./WebVideoPlayer";
+import MockVideoPlayer from "./MockVideoPlayer";
 
 interface VideoPlayerProps {
   uri?: string | null;
@@ -25,12 +17,92 @@ interface VideoPlayerProps {
   isMuted?: boolean;
 }
 
-export default function VideoPlayer(props: VideoPlayerProps) {
-  // Web platform with a real (non-mock) URI → use WebVideoPlayer
-  if (Platform.OS === "web" && props.uri && !props.uri.startsWith("mock://")) {
-    return <WebVideoPlayer {...props} />;
+export default function VideoPlayer({
+  uri,
+  isPlaying,
+  playbackSpeed,
+  currentTime,
+  onTimeUpdate,
+  onEnd,
+  volume,
+  isMuted,
+}: VideoPlayerProps) {
+  const hasVideo = Boolean(uri && !uri.startsWith("mock://"));
+  const source = useMemo(() => (hasVideo ? { uri: uri! } : null), [hasVideo, uri]);
+  const player = useVideoPlayer(source, (instance) => {
+    instance.loop = false;
+    instance.timeUpdateEventInterval = 0.1;
+  });
+  const didEndRef = useRef(false);
+  const internalTimeRef = useRef(0);
+
+  useEventListener(player, "timeUpdate", ({ currentTime: nextTime }) => {
+    internalTimeRef.current = nextTime;
+    onTimeUpdate(nextTime);
+  });
+
+  useEventListener(player, "playToEnd", () => {
+    didEndRef.current = true;
+    onEnd();
+  });
+
+  useEffect(() => {
+    internalTimeRef.current = 0;
+    didEndRef.current = false;
+  }, [uri]);
+
+  useEffect(() => {
+    if (!hasVideo) return;
+    if (isPlaying) {
+      didEndRef.current = false;
+      player.play();
+    } else {
+      player.pause();
+    }
+  }, [hasVideo, isPlaying, player]);
+
+  useEffect(() => {
+    player.playbackRate = Math.max(0, Math.min(16, playbackSpeed));
+  }, [playbackSpeed, player]);
+
+  useEffect(() => {
+    player.muted = isMuted ?? false;
+    player.volume = Math.max(0, Math.min(1, volume ?? 1));
+  }, [isMuted, player, volume]);
+
+  useEffect(() => {
+    if (!hasVideo || didEndRef.current || !Number.isFinite(currentTime)) return;
+    if (Math.abs(currentTime - internalTimeRef.current) > 0.8) {
+      player.currentTime = Math.max(0, currentTime);
+    }
+  }, [currentTime, hasVideo, player]);
+
+  if (!hasVideo) {
+    return (
+      <View style={styles.container}>
+        <MockVideoPlayer />
+      </View>
+    );
   }
 
-  // All other cases (native, mock, no URI) → use NativeVideoPlayer
-  return <NativeVideoPlayer {...props} />;
+  return (
+    <VideoView
+      player={player}
+      style={styles.video}
+      contentFit="contain"
+      nativeControls={false}
+      playsInline
+    />
+  );
 }
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: "#121516",
+  },
+  video: {
+    flex: 1,
+    backgroundColor: "#000000",
+  },
+});
