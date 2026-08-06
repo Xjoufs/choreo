@@ -1,0 +1,69 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { checkProductBoundary } from "../scripts/check-product-boundary.mjs";
+
+async function createFixture() {
+  const root = await mkdtemp(join(tmpdir(), "choreostage-boundary-"));
+  await mkdir(join(root, "app"), { recursive: true });
+  await mkdir(join(root, "src", "native"), { recursive: true });
+  await writeFile(
+    join(root, "package.json"),
+    JSON.stringify({ dependencies: { "choreo-pose": "file:modules/choreo-pose" } }),
+  );
+  for (const route of ["_layout.tsx", "index.tsx", "editor.tsx", "formation-viewer.tsx", "settings.tsx"]) {
+    await writeFile(join(root, "app", route), "export default function Route() { return null; }\n");
+  }
+  await writeFile(join(root, "src", "native", "ChoreoPose.ts"), "export const moduleName = 'ChoreoPose';\n");
+  return root;
+}
+
+async function run() {
+  const cleanRoot = await createFixture();
+  try {
+    assert.deepEqual(await checkProductBoundary(cleanRoot), []);
+
+    await writeFile(join(cleanRoot, "app", "focus-video.tsx"), "export default function FocusVideo() { return null; }\n");
+    assert.ok(
+      (await checkProductBoundary(cleanRoot)).includes("Retired route exists: app/focus-video.tsx"),
+      "a restored focused-video route must fail the product boundary",
+    );
+  } finally {
+    await rm(cleanRoot, { recursive: true, force: true });
+  }
+
+  const workflowRoot = await createFixture();
+  try {
+    await mkdir(join(workflowRoot, "agent_workspace"));
+    assert.ok(
+      (await checkProductBoundary(workflowRoot)).includes("Retired workflow root exists: agent_workspace"),
+      "a restored workflow ledger must fail the product boundary",
+    );
+  } finally {
+    await rm(workflowRoot, { recursive: true, force: true });
+  }
+
+  const dependencyRoot = await createFixture();
+  try {
+    await writeFile(
+      join(dependencyRoot, "package.json"),
+      JSON.stringify({
+        dependencies: {
+          "choreo-pose": "file:modules/choreo-pose",
+          "choreo-video-focus": "file:modules/choreo-video-focus",
+        },
+      }),
+    );
+    assert.ok(
+      (await checkProductBoundary(dependencyRoot)).includes("Retired dependency exists: choreo-video-focus"),
+      "a restored focused-video package must fail the product boundary",
+    );
+  } finally {
+    await rm(dependencyRoot, { recursive: true, force: true });
+  }
+}
+
+await run();
+console.log("activeProductBoundary.test.mjs: all tests passed");

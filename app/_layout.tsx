@@ -27,10 +27,6 @@ export default function RootLayout() {
               options={{ headerShown: false }}
             />
             <Stack.Screen
-              name="focus-video"
-              options={{ title: "单人跟拍", headerBackTitle: "返回" }}
-            />
-            <Stack.Screen
               name="formation-viewer"
               options={{ title: "队形查看", headerBackTitle: "返回" }}
             />

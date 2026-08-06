@@ -8,13 +8,12 @@
     "web": "expo start --web",
     "android": "expo start --android",
     "ios": "expo start --ios",
+    "check:product-boundary": "node scripts/check-product-boundary.mjs",
+    "test:product-boundary": "node tests/activeProductBoundary.test.mjs && node scripts/check-product-boundary.mjs",
     "check:ios-native": "node scripts/check-ios-native.mjs",
-    "check:video-focus-native": "node scripts/check-video-focus-native.mjs",
     "test:ios-native-check": "node tests/checkIosNative.test.mjs",
-    "test:video-focus-native-check": "node tests/checkVideoFocusNative.test.mjs",
     "test:native-evaluation-config": "node tests/nativePoseEvaluationConfig.test.mjs && node tests/nativePosePreEvaluationConfig.test.mjs",
     "test:recognition-evaluation": "tsc --outDir .tmp-tests --module commonjs --moduleResolution node --target es2020 --jsx react-jsx --noEmit false --skipLibCheck tests/recognitionEvaluation.test.ts tests/recognitionEvaluationRun.test.ts tests/aiCandidateFiltering.test.ts tests/dockerRecognitionAdapter.test.ts tests/calibrationQuality.test.ts tests/formationMarkers.test.ts tests/formationLayout.test.ts tests/formationHistory.test.ts tests/depthUncertainty.test.ts tests/markerFrameRecognition.test.ts tests/autoFormationAnalysis.test.ts tests/nativeChoreoPose.test.ts tests/nativePoseContract.test.ts tests/nativePoseEvaluation.test.ts tests/projectAutoAnalysis.test.ts src/cv/recognitionEvaluation.ts src/cv/aiCandidateFiltering.ts src/cv/dockerRecognitionAdapter.ts src/cv/markerFrameRecognition.ts src/cv/autoFormationAnalysis.ts src/cv/nativePoseEvaluation.ts src/native/ChoreoPose.ts src/types/nativePose.ts src/services/projectStorage.ts src/state/formationEditHistory.ts src/utils/calibrationQuality.ts src/utils/formationMarkers.ts src/utils/formationLayout.ts src/utils/depthUncertainty.ts && node .tmp-tests/tests/recognitionEvaluation.test.js && node .tmp-tests/tests/recognitionEvaluationRun.test.js && node .tmp-tests/tests/aiCandidateFiltering.test.js && node .tmp-tests/tests/dockerRecognitionAdapter.test.js && node .tmp-tests/tests/calibrationQuality.test.js && node .tmp-tests/tests/formationMarkers.test.js && node .tmp-tests/tests/formationLayout.test.js && node .tmp-tests/tests/formationHistory.test.js && node .tmp-tests/tests/depthUncertainty.test.js && node .tmp-tests/tests/markerFrameRecognition.test.js && node .tmp-tests/tests/autoFormationAnalysis.test.js && node .tmp-tests/tests/nativeChoreoPose.test.js && node .tmp-tests/tests/nativePoseContract.test.js && node .tmp-tests/tests/nativePoseEvaluation.test.js && node .tmp-tests/tests/projectAutoAnalysis.test.js",
-    "test:video-focus": "tsc --outDir .tmp-video-focus-tests --module commonjs --moduleResolution node --target es2020 --jsx react-jsx --noEmit false --skipLibCheck tests/videoFocusContract.test.ts tests/videoFocusGeometry.test.ts tests/videoFocusJobState.test.ts tests/videoFocusReview.test.ts tests/videoFocusCrop.test.ts tests/nativeChoreoVideoFocus.test.ts tests/videoFocusNativeBridge.test.ts tests/videoFocusStorage.test.ts src/features/videoFocus/types.ts src/features/videoFocus/contract.ts src/features/videoFocus/geometry.ts src/features/videoFocus/jobState.ts src/features/videoFocus/review.ts src/features/videoFocus/crop.ts src/features/videoFocus/storage.ts src/features/videoFocus/useVideoFocusJob.ts src/types/video.ts src/native/ChoreoVideoFocus.ts && node .tmp-video-focus-tests/tests/videoFocusContract.test.js && node .tmp-video-focus-tests/tests/videoFocusGeometry.test.js && node .tmp-video-focus-tests/tests/videoFocusJobState.test.js && node .tmp-video-focus-tests/tests/videoFocusReview.test.js && node .tmp-video-focus-tests/tests/videoFocusCrop.test.js && node .tmp-video-focus-tests/tests/nativeChoreoVideoFocus.test.js && node .tmp-video-focus-tests/tests/videoFocusNativeBridge.test.js && node .tmp-video-focus-tests/tests/videoFocusStorage.test.js",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -23,7 +22,6 @@
     "@mediapipe/tasks-vision": "^0.10.35",
     "@react-native-async-storage/async-storage": "^2.1.2",
     "choreo-pose": "file:modules/choreo-pose",
-    "choreo-video-focus": "file:modules/choreo-video-focus",
     "expo": "~54.0.36",
     "expo-asset": "~12.0.13",
     "expo-av": "~16.0.8",

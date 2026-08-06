@@ -236,37 +236,6 @@ export default function HomeScreen() {
         </LinearGradient>
 
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>视频工具</Text>
-        </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="开始单人跟拍视频处理"
-          onPress={() => router.push("/focus-video")}
-          style={({ pressed }) => [
-            styles.focusVideoCard,
-            pressed && styles.pressed,
-          ]}
-        >
-          <View style={styles.focusVideoIcon}>
-            <Feather name="crosshair" size={20} color={STUDIO_COLORS.text} />
-          </View>
-          <View style={styles.focusVideoCopy}>
-            <Text style={styles.focusVideoTitle}>单人跟拍</Text>
-            <Text style={styles.focusVideoSubtitle}>
-              自动跟随本人，并给其他人的脸打码
-            </Text>
-          </View>
-          <View style={styles.focusVideoAction}>
-            <Text style={styles.focusVideoActionText}>开始处理</Text>
-            <Feather
-              name="chevron-right"
-              size={17}
-              color={STUDIO_COLORS.text}
-            />
-          </View>
-        </Pressable>
-
-        <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>最近项目</Text>
           {savedProjects.length > 0 && (
             <Text style={styles.sectionCount}>{savedProjects.length} 个</Text>
@@ -512,52 +481,6 @@ const styles = StyleSheet.create({
   sectionCount: {
     color: STUDIO_COLORS.muted,
     fontSize: 11,
-  },
-  focusVideoCard: {
-    minHeight: 92,
-    borderRadius: 20,
-    padding: 13,
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: STUDIO_COLORS.surface,
-    borderWidth: 1,
-    borderColor: STUDIO_COLORS.hairline,
-  },
-  focusVideoIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: STUDIO_COLORS.accent,
-  },
-  focusVideoCopy: {
-    flex: 1,
-    minWidth: 0,
-    marginHorizontal: 12,
-  },
-  focusVideoTitle: {
-    color: STUDIO_COLORS.text,
-    fontSize: 15,
-    fontWeight: "900",
-  },
-  focusVideoSubtitle: {
-    color: STUDIO_COLORS.muted,
-    fontSize: 10.5,
-    lineHeight: 16,
-    marginTop: 4,
-  },
-  focusVideoAction: {
-    maxWidth: 74,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "flex-end",
-  },
-  focusVideoActionText: {
-    flexShrink: 1,
-    color: STUDIO_COLORS.text,
-    fontSize: 10,
-    fontWeight: "800",
   },
   featuredProject: {
     height: 190,
