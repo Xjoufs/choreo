@@ -15,18 +15,18 @@ The complete repository state before consolidation is recoverable from checkpoin
 - `5cbdd6d`: replaced split playback implementations with one Expo Video adapter.
 - Product-boundary, playback-boundary, TypeScript, native-recognition, and iOS-readiness checks pass on Windows.
 - EAS configuration resolves the iOS bundle identifier `com.choreostage.app`, internal non-simulator Vision/MediaPipe development profiles, and the existing EAS project ID.
+- EAS build `7e89b6de-5ff5-447c-850c-c3a6d89505de` finished successfully from commit `1d7ee85` with the Vision profile, remote Apple signing, and the registered iPhone in its provisioning profile.
 
-These facts establish repository readiness only. They do not prove Swift compilation, Apple signing, installation, real-media playback, recognition quality, memory, heat, energy, interruptions, or physical-device persistence.
+The successful EAS build proves Swift compilation, archive creation, and remote signing for that commit. It does not prove installation, real-media playback, recognition quality, memory, heat, energy, interruptions, or physical-device persistence.
 
 ## Single next milestone: T-104
 
 Do not start another feature. Complete this evidence package instead:
 
-1. Confirm an Apple Developer signing path and register the target iPhone UDID.
-2. Build and install the `development` EAS profile on that physical iPhone.
-3. Run the paired Vision 2D and MediaPipe evaluation cases and record results in `docs/native-pose-evaluation-results.json`.
-4. On the same signed build, complete import, analysis, review, formation edit, save/share, import, video reselection, and project reopen.
-5. Record failures honestly; keep analysis experimental if neither engine clears the configured thresholds.
+1. Install successful build `7e89b6de-5ff5-447c-850c-c3a6d89505de` on the registered physical iPhone and enable Developer Mode if requested.
+2. Complete import, Vision analysis, review, formation edit, save/share, import, video reselection, and project reopen.
+3. Build the `development-mediapipe` profile, then run the paired real-video evaluation cases and record results in `docs/native-pose-evaluation-results.json`.
+4. Record failures honestly; keep analysis experimental if neither engine clears the configured thresholds.
 
 T-104 remains incomplete until those device results exist. Additional Windows checks are not a substitute.
 
