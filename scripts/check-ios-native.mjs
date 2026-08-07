@@ -317,6 +317,30 @@ export async function createIosNativeReadinessReport(rootDir = ROOT) {
           "EAS development profile",
           "eas.json is missing the expected iOS development build profile.",
           'Set `build.development.distribution` to `"internal"` and `build.development.ios.simulator` to false.',
+      ),
+  );
+
+  checks.push(
+    easJson?.build?.preview?.distribution === "internal" &&
+      easJson?.build?.preview?.developmentClient !== true &&
+      easJson?.build?.preview?.ios?.simulator === false
+      ? pass("eas-preview-profile", "EAS preview profile", "preview is a standalone internal physical-iPhone build.")
+      : fail(
+          "eas-preview-profile",
+          "EAS preview profile",
+          "preview is missing, targets a simulator, or enables the development client.",
+          "Set build.preview.distribution to internal, omit developmentClient true, and set build.preview.ios.simulator to false.",
+        ),
+  );
+
+  checks.push(
+    easJson?.build?.preview?.env?.EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE === "vision-2d"
+      ? pass("eas-preview-vision", "EAS preview Vision engine", "preview embeds the explicit vision-2d engine selection.")
+      : fail(
+          "eas-preview-vision",
+          "EAS preview Vision engine",
+          "preview does not select vision-2d on the remote builder.",
+          "Set build.preview.env.EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE to vision-2d.",
         ),
   );
 

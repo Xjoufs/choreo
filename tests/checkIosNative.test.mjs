@@ -68,6 +68,16 @@ async function createProject(options = {}) {
           simulator: false,
         },
       },
+      preview: {
+        distribution: "internal",
+        developmentClient: options.previewDevelopmentClient,
+        env: {
+          EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE: options.previewEngine ?? "vision-2d",
+        },
+        ios: {
+          simulator: false,
+        },
+      },
       "development-mediapipe": {
         extends: "development",
         env: {
@@ -155,6 +165,32 @@ assert.equal(
   ready.checks.some((check) => check.id === "eas-mediapipe-engine" && check.ok),
   true,
   "the paired MediaPipe device build must select MediaPipe explicitly",
+);
+assert.equal(
+  ready.checks.some((check) => check.id === "eas-preview-profile" && check.ok),
+  true,
+  "preview must be an internal standalone physical-iPhone build",
+);
+assert.equal(
+  ready.checks.some((check) => check.id === "eas-preview-vision" && check.ok),
+  true,
+  "preview must embed the Vision engine explicitly",
+);
+
+const devClientPreviewRoot = await createProject({ previewDevelopmentClient: true });
+const devClientPreview = await createIosNativeReadinessReport(devClientPreviewRoot);
+assert.equal(
+  devClientPreview.checks.some((check) => check.id === "eas-preview-profile" && !check.ok),
+  true,
+  "preview must reject developmentClient true",
+);
+
+const wrongPreviewEngineRoot = await createProject({ previewEngine: "mediapipe" });
+const wrongPreviewEngine = await createIosNativeReadinessReport(wrongPreviewEngineRoot);
+assert.equal(
+  wrongPreviewEngine.checks.some((check) => check.id === "eas-preview-vision" && !check.ok),
+  true,
+  "preview must reject a non-Vision engine",
 );
 assert.equal(
   ready.checks.some((check) => check.id === "pod-swift-module" && check.ok),
