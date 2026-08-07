@@ -15,6 +15,8 @@
 - Set `preview.ios.simulator` to `false`.
 - Set `preview.env.EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE` to `vision-2d`.
 - Keep `production`, application behavior, routes, persistence formats, and native recognition behavior unchanged.
+- Declare `expo-constants` as a direct runtime dependency at `~18.0.13`.
+- Declare `babel-preset-expo` as a direct development dependency at `~54.0.12`; the project-local resolved preset must be Expo SDK 54 compatible.
 - Do not add TestFlight, App Store submission, MediaPipe preview, or EAS Update work.
 
 ---
@@ -196,13 +198,114 @@ git commit -m "docs: document standalone iPhone preview"
 ### Task 3: Build, verify, and record the signed preview IPA
 
 **Files:**
+- Create: `tests/metroHermesCompatibility.test.mjs`
+- Modify: `tests/checkIosNative.test.mjs`
+- Modify: `scripts/check-ios-native.mjs`
+- Modify: `package.json`
+- Modify: `package-lock.json`
 - Modify after successful build: `docs/product-status.md`
 
 **Interfaces:**
 - Consumes: committed `build.preview`, registered iPhone provisioning, and EAS project `@wwwwwinter/choreo-stage`.
-- Produces: one EAS build with `buildProfile=preview`, `status=FINISHED`, `isForIosSimulator=false`, a non-empty IPA URL, and a source commit equal to the pre-build `HEAD`.
+- Produces: readiness check `preview-runtime-dependencies`, npm script `test:metro-hermes`, and one EAS build with `buildProfile=preview`, `status=FINISHED`, `isForIosSimulator=false`, a non-empty IPA URL, and a source commit equal to the pre-build `HEAD`.
 
-- [ ] **Step 1: Start the preview build from a clean committed tree**
+- [ ] **Step 1: Add failing readiness and Hermes regression tests**
+
+Extend the valid `package.json` and `package-lock.json` fixtures in `tests/checkIosNative.test.mjs` with the exact direct dependency declarations from the Global Constraints. Add negative fixtures that omit each direct declaration and assert that `preview-runtime-dependencies` fails.
+
+Create `tests/metroHermesCompatibility.test.mjs` using the previously proven project-local regression pattern:
+
+```js
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const babel = require("@babel/core");
+const presetPath = require.resolve("babel-preset-expo");
+const presetPackage = require("babel-preset-expo/package.json");
+
+const source = `
+class RuntimeProbe {
+  #value = "ready";
+  read() {
+    return this.#value;
+  }
+}
+`;
+
+const transformed = babel.transformSync(source, {
+  filename: "RuntimeProbe.js",
+  babelrc: false,
+  configFile: false,
+  presets: [[presetPath, { unstable_transformProfile: "hermes-stable" }]],
+})?.code;
+
+assert.equal(
+  presetPackage.version.startsWith("54."),
+  true,
+  `Metro must resolve the Expo SDK 54 Babel preset, resolved ${presetPackage.version} from ${presetPath}`,
+);
+assert.equal(
+  transformed?.includes("#value"),
+  false,
+  "The iOS Hermes bundle must not retain unsupported class private fields",
+);
+```
+
+Add `"test:metro-hermes": "node tests/metroHermesCompatibility.test.mjs"` to `package.json` before changing dependencies.
+
+- [ ] **Step 2: Run the new tests and verify both fail for the diagnosed reasons**
+
+Run:
+
+```powershell
+npm.cmd run test:ios-native-check
+npm.cmd run test:metro-hermes
+```
+
+Expected: the readiness test fails because `preview-runtime-dependencies` is not implemented; the Hermes test fails because Node resolves the parent Expo 56 preset instead of a project-local Expo 54 preset.
+
+- [ ] **Step 3: Implement the dependency gate and install only the required compatible packages**
+
+Add `preview-runtime-dependencies` to `scripts/check-ios-native.mjs`. It must pass only when all four root declarations are present with the exact ranges below:
+
+```js
+packageJson?.dependencies?.["expo-constants"] === "~18.0.13"
+packageJson?.devDependencies?.["babel-preset-expo"] === "~54.0.12"
+packageLock?.packages?.[""]?.dependencies?.["expo-constants"] === "~18.0.13"
+packageLock?.packages?.[""]?.devDependencies?.["babel-preset-expo"] === "~54.0.12"
+```
+
+Use one failed check with a fix message that names both install commands. Then install the exact packages:
+
+```powershell
+$env:npm_config_cache=(Join-Path (Get-Location) '.npm-cache')
+npm.cmd install expo-constants@~18.0.13 --save
+npm.cmd install babel-preset-expo@~54.0.12 --save-dev
+```
+
+- [ ] **Step 4: Verify local resolution and reproduce the remote bundle boundary locally**
+
+Run:
+
+```powershell
+npm.cmd run test:ios-native-check
+npm.cmd run test:metro-hermes
+npm.cmd run check:ios-native
+npx.cmd --yes expo-doctor
+npx.cmd expo export:embed --eager --platform ios --dev false
+```
+
+Expected: every command exits 0; the Hermes test reports no assertion failure; `expo-doctor` reports all checks passed; `export:embed` completes without `Cannot find module 'babel-preset-expo'` or private-field syntax failures.
+
+- [ ] **Step 5: Commit the tested dependency repair**
+
+```powershell
+git add -- package.json package-lock.json scripts/check-ios-native.mjs tests/checkIosNative.test.mjs tests/metroHermesCompatibility.test.mjs
+git commit -m "fix: make Expo preview bundling self-contained"
+```
+
+- [ ] **Step 6: Start the preview build from the clean dependency-repair commit**
 
 Run:
 
@@ -214,7 +317,7 @@ npx.cmd --yes eas-cli build --platform ios --profile preview --non-interactive
 
 Expected: Git shows only the user's pre-existing untracked files; EAS uploads the project, waits, and finishes successfully with an installation URL.
 
-- [ ] **Step 2: Query and validate the exact remote build**
+- [ ] **Step 7: Query and validate the exact remote build**
 
 Run this immediately after the build command:
 
@@ -231,16 +334,17 @@ $build | Select-Object id,status,buildProfile,gitCommitHash,isForIosSimulator,@{
 
 Expected: all guards pass and the output identifies the finished preview build and IPA.
 
-- [ ] **Step 3: Record only the verified build evidence**
+- [ ] **Step 8: Record only the verified build evidence**
 
 Update `docs/product-status.md` with the actual `$build.id`, `$sourceCommit`, preview profile, remote Apple signing, registered-device provisioning, and installation link. Retain the explicit statement that physical installation and real-media behavior are not yet verified.
 
-- [ ] **Step 4: Commit the build record and verify final state**
+- [ ] **Step 9: Commit the build record and verify final state**
 
 ```powershell
 git add -- docs/product-status.md
 git commit -m "docs: record standalone iOS preview build"
 npm.cmd run test:ios-native-check
+npm.cmd run test:metro-hermes
 npm.cmd run check:ios-native
 git diff 89d70f9..HEAD --check
 git status --short --branch
