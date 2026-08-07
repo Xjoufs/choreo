@@ -15,7 +15,7 @@ The complete repository state before consolidation is recoverable from checkpoin
 - `5cbdd6d`: replaced split playback implementations with one Expo Video adapter.
 - Product-boundary, playback-boundary, TypeScript, native-recognition, and iOS-readiness checks pass on Windows.
 - EAS configuration resolves the iOS bundle identifier `com.choreostage.app`, internal non-simulator Vision/MediaPipe development profiles, and the existing EAS project ID.
-- EAS build `7e89b6de-5ff5-447c-850c-c3a6d89505de` finished successfully from commit `1d7ee85` with the Vision profile, remote Apple signing, and the registered iPhone in its provisioning profile.
+- EAS build `832e725a-8aa1-4675-8cff-1c819765214b` finished successfully from commit `47d3d70` with the Vision profile, remote Apple signing, and the registered iPhone in its provisioning profile.
 
 The successful EAS build proves Swift compilation, archive creation, and remote signing for that commit. It does not prove installation, real-media playback, recognition quality, memory, heat, energy, interruptions, or physical-device persistence.
 
@@ -23,7 +23,7 @@ The successful EAS build proves Swift compilation, archive creation, and remote 
 
 Do not start another feature. Complete this evidence package instead:
 
-1. Install successful build `7e89b6de-5ff5-447c-850c-c3a6d89505de` on the registered physical iPhone and enable Developer Mode if requested.
+1. Install successful build `832e725a-8aa1-4675-8cff-1c819765214b` on the registered physical iPhone and enable Developer Mode if requested.
 2. Complete import, Vision analysis, review, formation edit, save/share, import, video reselection, and project reopen.
 3. Build the `development-mediapipe` profile, then run the paired real-video evaluation cases and record results in `docs/native-pose-evaluation-results.json`.
 4. Record failures honestly; keep analysis experimental if neither engine clears the configured thresholds.
