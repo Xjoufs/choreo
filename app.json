@@ -21,14 +21,12 @@
       "bundleIdentifier": "com.choreostage.app",
       "infoPlist": {
         "NSPhotoLibraryUsageDescription": "ChoreoStage needs access to your photo library to select dance videos",
-        "NSPhotoLibraryAddUsageDescription": "ChoreoStage saves your processed video to the photo library",
         "ITSAppUsesNonExemptEncryption": false
       }
     },
     "plugins": [
       "expo-asset",
       "expo-image-picker",
-      "expo-media-library",
       "expo-video"
     ],
     "extra": {

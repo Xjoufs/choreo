@@ -68,12 +68,25 @@ export async function checkProductBoundary(root) {
   const packagePath = join(root, "package.json");
   const packageJson = JSON.parse(await readFile(packagePath, "utf8"));
   const dependencies = packageJson.dependencies ?? {};
+  const lockPath = join(root, "package-lock.json");
 
   if (!("choreo-pose" in dependencies)) {
     issues.push("Required dependency is missing: choreo-pose");
   }
   if ("choreo-video-focus" in dependencies) {
     issues.push("Retired dependency exists: choreo-video-focus");
+  }
+  if (existsSync(lockPath)) {
+    const packageLock = JSON.parse(await readFile(lockPath, "utf8"));
+    const lockedPackages = packageLock.packages ?? {};
+    const lockedDependencies = packageLock.dependencies ?? {};
+    if (
+      "modules/choreo-video-focus" in lockedPackages ||
+      "node_modules/choreo-video-focus" in lockedPackages ||
+      "choreo-video-focus" in lockedDependencies
+    ) {
+      issues.push("Retired lockfile dependency exists: choreo-video-focus");
+    }
   }
   for (const dependency of RETIRED_WEB_DEPENDENCIES) {
     if (dependency in dependencies) {

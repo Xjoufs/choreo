@@ -143,6 +143,24 @@ export function importProjectJSON(
       return null;
     }
     // 清洗 formations：确保每个 name 是 string
+    const importedEditor: Partial<DanceProjectFile["editor"]> = parsed.editor && typeof parsed.editor === "object"
+      ? parsed.editor
+      : {};
+    parsed.editor = {
+      confirmedIds: Array.isArray(importedEditor.confirmedIds) ? importedEditor.confirmedIds : [],
+      correctionPointsMap: importedEditor.correctionPointsMap ?? {},
+      correctedPathsMap: importedEditor.correctedPathsMap ?? {},
+      beatMarkers: Array.isArray(importedEditor.beatMarkers) ? importedEditor.beatMarkers : [],
+      lastBeat: importedEditor.lastBeat ?? 32,
+      lastSegment: importedEditor.lastSegment ?? "Stage",
+      selectedId: importedEditor.selectedId ?? 4,
+      editMode: importedEditor.editMode ?? "Select",
+      pathStrength: importedEditor.pathStrength ?? 80,
+      visible: importedEditor.visible ?? true,
+      solo: importedEditor.solo ?? false,
+      currentTime: importedEditor.currentTime ?? 0,
+      playbackSpeed: importedEditor.playbackSpeed ?? 1,
+    };
     if (Array.isArray(parsed.formations)) {
       parsed.formations = parsed.formations.map((f) => ({
         ...f,
@@ -152,6 +170,8 @@ export function importProjectJSON(
           typeof d.y === 'number' && d.y >= 0 && d.y <= 100
         ),
       }));
+    } else {
+      parsed.formations = [];
     }
     if (!Array.isArray(parsed.formationMarkers)) {
       parsed.formationMarkers = [];

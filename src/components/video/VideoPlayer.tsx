@@ -4,6 +4,7 @@ import { StyleSheet, View } from "react-native";
 import { useVideoPlayer, VideoView } from "expo-video";
 
 import MockVideoPlayer from "./MockVideoPlayer";
+import { getExternalSeekTarget } from "./playbackSync";
 
 interface VideoPlayerProps {
   uri?: string | null;
@@ -33,7 +34,6 @@ export default function VideoPlayer({
     instance.loop = false;
     instance.timeUpdateEventInterval = 0.1;
   });
-  const didEndRef = useRef(false);
   const internalTimeRef = useRef(0);
 
   useEventListener(player, "timeUpdate", ({ currentTime: nextTime }) => {
@@ -42,19 +42,24 @@ export default function VideoPlayer({
   });
 
   useEventListener(player, "playToEnd", () => {
-    didEndRef.current = true;
     onEnd();
   });
 
   useEffect(() => {
     internalTimeRef.current = 0;
-    didEndRef.current = false;
   }, [uri]);
 
   useEffect(() => {
     if (!hasVideo) return;
+    const target = getExternalSeekTarget(currentTime, internalTimeRef.current);
+    if (target !== null) {
+      player.currentTime = target;
+    }
+  }, [currentTime, hasVideo, player, uri]);
+
+  useEffect(() => {
+    if (!hasVideo) return;
     if (isPlaying) {
-      didEndRef.current = false;
       player.play();
     } else {
       player.pause();
@@ -69,13 +74,6 @@ export default function VideoPlayer({
     player.muted = isMuted ?? false;
     player.volume = Math.max(0, Math.min(1, volume ?? 1));
   }, [isMuted, player, volume]);
-
-  useEffect(() => {
-    if (!hasVideo || didEndRef.current || !Number.isFinite(currentTime)) return;
-    if (Math.abs(currentTime - internalTimeRef.current) > 0.8) {
-      player.currentTime = Math.max(0, currentTime);
-    }
-  }, [currentTime, hasVideo, player]);
 
   if (!hasVideo) {
     return (

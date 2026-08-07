@@ -3,6 +3,7 @@ node_modules/
 .expo-web-check/
 dist/
 .tmp-tests/
+.tmp-video-tests/
 .tmp-video-focus-tests/
 .tmp-web-export/
 .npm-cache/

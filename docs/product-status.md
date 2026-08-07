@@ -41,4 +41,5 @@ npm.cmd run test:native-evaluation-config
 npm.cmd run test:ios-native-check
 npm.cmd run check:ios-native
 npx.cmd expo config --type public
+npx.cmd expo export --platform web --output-dir .tmp-web-export
 ```

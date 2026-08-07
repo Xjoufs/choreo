@@ -162,3 +162,14 @@ assertEqual(legacy?.autoAnalysis?.engine, "mediapipe", "legacy native run receiv
 assertEqual(legacy?.autoAnalysis?.frames[0].persons[0].trackId, "pose-0", "legacy string pose id remains a string track id");
 assertEqual(legacy?.autoAnalysis?.frames[0].persons[0].bbox.x2, 40, "legacy project bbox migrates to x2");
 assertEqual(legacy?.autoAnalysis?.frames[0].needsReview, true, "legacy identity migration requires review");
+
+const incompleteLegacy = importProjectJSON(JSON.stringify({
+  version: "0.1.0",
+  project: { title: "Incomplete legacy", bpm: 120, timeSignature: "4/4", dancerCount: 1 },
+}));
+
+assertEqual(incompleteLegacy?.formations.length, 0, "missing legacy formations normalize to an empty list");
+assertEqual(incompleteLegacy?.formationMarkers?.length, 0, "missing legacy markers normalize to an empty list");
+assertEqual(incompleteLegacy?.formationTransitions?.length, 0, "missing legacy transitions normalize to an empty list");
+assertEqual(incompleteLegacy?.editor.lastSegment, "Stage", "missing legacy editor receives a safe segment");
+assertEqual(incompleteLegacy?.editor.currentTime, 0, "missing legacy editor receives a safe playback position");

@@ -32,6 +32,12 @@ $env:EXPO_PUBLIC_CHOREO_MOCK_NATIVE_POSE="1"
 npm.cmd run web
 ```
 
+To verify the production Web bundle used for this preview:
+
+```powershell
+npx.cmd expo export --platform web --output-dir .tmp-web-export
+```
+
 This preview exercises the shared editor, formation generation, timeline, persistence, and `.dance` flow. It does not execute Swift, Apple Vision, MediaPipe iOS, code signing, or real-device media behavior.
 
 ## iOS development build
@@ -69,6 +75,7 @@ npm.cmd run test:native-evaluation-config
 npm.cmd run test:ios-native-check
 npm.cmd run check:ios-native
 npx.cmd expo config --type public
+npx.cmd expo export --platform web --output-dir .tmp-web-export
 ```
 
 Passing these commands proves repository and Windows-verifiable build inputs only. It does not complete T-104.

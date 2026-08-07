@@ -13,6 +13,10 @@ async function createFixture() {
     join(root, "package.json"),
     JSON.stringify({ dependencies: { "choreo-pose": "file:modules/choreo-pose" } }),
   );
+  await writeFile(
+    join(root, "package-lock.json"),
+    JSON.stringify({ lockfileVersion: 3, packages: { "": { dependencies: { "choreo-pose": "file:modules/choreo-pose" } } } }),
+  );
   for (const route of ["_layout.tsx", "index.tsx", "editor.tsx", "formation-viewer.tsx", "settings.tsx"]) {
     await writeFile(join(root, "app", route), "export default function Route() { return null; }\n");
   }
@@ -62,6 +66,26 @@ async function run() {
     );
   } finally {
     await rm(dependencyRoot, { recursive: true, force: true });
+  }
+
+  const lockDependencyRoot = await createFixture();
+  try {
+    await writeFile(
+      join(lockDependencyRoot, "package-lock.json"),
+      JSON.stringify({
+        lockfileVersion: 3,
+        packages: {
+          "": { dependencies: { "choreo-pose": "file:modules/choreo-pose" } },
+          "modules/choreo-video-focus": { version: "0.1.0" },
+        },
+      }),
+    );
+    assert.ok(
+      (await checkProductBoundary(lockDependencyRoot)).includes("Retired lockfile dependency exists: choreo-video-focus"),
+      "a restored focused-video lockfile entry must fail the product boundary",
+    );
+  } finally {
+    await rm(lockDependencyRoot, { recursive: true, force: true });
   }
 
   const webRouteRoot = await createFixture();
