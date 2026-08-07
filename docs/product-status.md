@@ -16,6 +16,7 @@ The complete repository state before consolidation is recoverable from checkpoin
 - Product-boundary, playback-boundary, TypeScript, native-recognition, and iOS-readiness checks pass on Windows.
 - EAS configuration resolves the iOS bundle identifier `com.choreostage.app`, internal non-simulator Vision/MediaPipe development profiles, and the existing EAS project ID.
 - EAS build `832e725a-8aa1-4675-8cff-1c819765214b` finished successfully from commit `47d3d70` with the Vision profile, remote Apple signing, and the registered iPhone in its provisioning profile.
+- EAS build `42e30efa-a527-448e-b8b8-9ed8b0b8fb55` finished successfully from commit `8ada1da0b205c0af5ff8f3b54676378c2dffb2d4` with the standalone internal `preview` profile, remote Apple signing, registered-iPhone provisioning, and [IPA installation link](https://expo.dev/artifacts/eas/2s2Rt2tU2-3l2m1_Bb8tmBKJsrMAGhdE4zEC0yA2_Iw.ipa).
 
 The successful EAS build proves Swift compilation, archive creation, and remote signing for that commit. It does not prove installation, real-media playback, recognition quality, memory, heat, energy, interruptions, or physical-device persistence.
 
