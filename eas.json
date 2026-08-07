@@ -6,8 +6,17 @@
     "development": {
       "developmentClient": true,
       "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE": "vision-2d"
+      },
       "ios": {
         "simulator": false
+      }
+    },
+    "development-mediapipe": {
+      "extends": "development",
+      "env": {
+        "EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE": "mediapipe"
       }
     },
     "development-simulator": {

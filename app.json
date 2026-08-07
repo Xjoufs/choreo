@@ -8,7 +8,6 @@
     "scheme": "dance-choreography",
     "platforms": [
       "ios",
-      "android",
       "web"
     ],
     "assetBundlePatterns": [
@@ -18,19 +17,13 @@
       "backgroundColor": "#f7f8f7"
     },
     "ios": {
-      "supportsTablet": true,
+      "supportsTablet": false,
       "bundleIdentifier": "com.choreostage.app",
       "infoPlist": {
         "NSPhotoLibraryUsageDescription": "ChoreoStage needs access to your photo library to select dance videos",
         "NSPhotoLibraryAddUsageDescription": "ChoreoStage saves your processed video to the photo library",
         "ITSAppUsesNonExemptEncryption": false
       }
-    },
-    "android": {
-      "package": "com.choreostage.app",
-      "permissions": [
-        "android.permission.RECORD_AUDIO"
-      ]
     },
     "plugins": [
       "expo-asset",

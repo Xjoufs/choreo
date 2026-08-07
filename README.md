@@ -14,7 +14,7 @@ The browser build is a Windows layout and state-flow preview, not a product targ
 
 The JavaScript/TypeScript app, native-module source, native resources, EAS inputs, and retained regression suites are verifiable on Windows. The remaining delivery milestone is the signed physical-iPhone T-104 evidence gate described in [docs/product-status.md](docs/product-status.md).
 
-Automatic formation analysis is experimental. Apple Vision 2D and MediaPipe remain explicit build choices until paired real-video device evidence selects a production default.
+Automatic formation analysis is experimental. Apple Vision 2D and MediaPipe remain explicit build profiles until paired real-video device evidence selects a production default.
 
 The complete pre-consolidation repository is recoverable from checkpoint commit `89d70f9`.
 
@@ -36,11 +36,16 @@ This preview exercises the shared editor, formation generation, timeline, persis
 
 ## iOS development build
 
-The local `choreo-pose` Expo module requires a development build; Expo Go cannot load it. Before building, choose one experimental engine:
+The local `choreo-pose` Expo module requires a development build; Expo Go cannot load it. The default development profile embeds Apple Vision 2D explicitly:
 
 ```powershell
-$env:EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE="vision-2d" # or mediapipe
 npx.cmd eas-cli build --platform ios --profile development
+```
+
+Use the paired profile for a separate MediaPipe evidence build:
+
+```powershell
+npx.cmd eas-cli build --platform ios --profile development-mediapipe
 ```
 
 An internal iOS device build requires Apple signing and a registered device. After installation, enable Developer Mode when iOS requests it.

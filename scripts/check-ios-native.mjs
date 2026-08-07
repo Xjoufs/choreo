@@ -235,6 +235,32 @@ export async function createIosNativeReadinessReport(rootDir = ROOT) {
   );
 
   checks.push(
+    appJson?.expo?.ios?.supportsTablet === false
+      ? pass("iphone-only", "iPhone device target", "supportsTablet is false for the iPhone-only milestone.")
+      : fail(
+          "iphone-only",
+          "iPhone device target",
+          "app.json still enables the tablet target.",
+          "Set expo.ios.supportsTablet to false in app.json.",
+        ),
+  );
+
+  const productPlatforms = appJson?.expo?.platforms;
+  checks.push(
+    Array.isArray(productPlatforms) &&
+      productPlatforms.includes("ios") &&
+      productPlatforms.includes("web") &&
+      !productPlatforms.includes("android")
+      ? pass("product-platforms", "Expo product platforms", "Expo targets iOS plus the Web layout preview, with Android excluded.")
+      : fail(
+          "product-platforms",
+          "Expo product platforms",
+          "app.json does not match the iOS product plus Web preview boundary.",
+          'Set expo.platforms to ["ios", "web"].',
+        ),
+  );
+
+  checks.push(
     appJson?.expo?.ios?.infoPlist?.ITSAppUsesNonExemptEncryption === false
       ? pass("encryption", "encryption export setting", "ITSAppUsesNonExemptEncryption is set to false.")
       : fail(
@@ -266,6 +292,29 @@ export async function createIosNativeReadinessReport(rootDir = ROOT) {
           "EAS development profile",
           "eas.json is missing the expected iOS development build profile.",
           'Set `build.development.distribution` to `"internal"` and `build.development.ios.simulator` to false.',
+        ),
+  );
+
+  checks.push(
+    easJson?.build?.development?.env?.EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE === "vision-2d"
+      ? pass("eas-vision-engine", "EAS Vision engine", "development builds embed the explicit vision-2d engine selection.")
+      : fail(
+          "eas-vision-engine",
+          "EAS Vision engine",
+          "The default device build does not select vision-2d on the remote builder.",
+          "Set build.development.env.EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE to vision-2d in eas.json.",
+        ),
+  );
+
+  checks.push(
+    easJson?.build?.["development-mediapipe"]?.extends === "development" &&
+      easJson.build["development-mediapipe"].env?.EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE === "mediapipe"
+      ? pass("eas-mediapipe-engine", "EAS MediaPipe engine", "development-mediapipe builds embed the explicit mediapipe engine selection.")
+      : fail(
+          "eas-mediapipe-engine",
+          "EAS MediaPipe engine",
+          "The paired device build does not select mediapipe on the remote builder.",
+          "Add a development-mediapipe profile extending development with the mediapipe engine in eas.json.",
         ),
   );
 

@@ -42,7 +42,9 @@ async function createProject(options = {}) {
   });
   await writeJson(join(root, "app.json"), {
     expo: {
+      platforms: ["ios", "web"],
       ios: {
+        supportsTablet: false,
         bundleIdentifier: "com.choreostage.app",
         infoPlist: {
           ITSAppUsesNonExemptEncryption: false,
@@ -59,8 +61,17 @@ async function createProject(options = {}) {
     build: {
       development: {
         distribution: "internal",
+        env: {
+          EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE: "vision-2d",
+        },
         ios: {
           simulator: false,
+        },
+      },
+      "development-mediapipe": {
+        extends: "development",
+        env: {
+          EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE: "mediapipe",
         },
       },
     },
@@ -122,6 +133,26 @@ assert.equal(
   ready.checks.every((check) => check.ok),
   true,
   "complete fixture should pass every readiness check",
+);
+assert.equal(
+  ready.checks.some((check) => check.id === "iphone-only" && check.ok),
+  true,
+  "readiness must enforce the iPhone-only device target",
+);
+assert.equal(
+  ready.checks.some((check) => check.id === "product-platforms" && check.ok),
+  true,
+  "readiness must exclude Android while retaining the Web layout preview",
+);
+assert.equal(
+  ready.checks.some((check) => check.id === "eas-vision-engine" && check.ok),
+  true,
+  "the default device build must select Vision explicitly",
+);
+assert.equal(
+  ready.checks.some((check) => check.id === "eas-mediapipe-engine" && check.ok),
+  true,
+  "the paired MediaPipe device build must select MediaPipe explicitly",
 );
 
 const missingModelRoot = await createProject({ missingModel: true });

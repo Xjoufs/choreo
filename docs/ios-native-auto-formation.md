@@ -15,11 +15,11 @@ The native module owns detection and cross-frame identity tracking. TypeScript c
 
 `ChoreoPose` is a local Expo native module in `modules/choreo-pose`. It is unavailable in Expo Go and in the Windows browser preview.
 
-Choose an engine before creating a development build:
+The two development profiles embed their engine choice on the remote builder:
 
 ```powershell
-$env:EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE="vision-2d" # or mediapipe
-npx.cmd eas-cli build --platform ios --profile development
+npx.cmd eas-cli build --platform ios --profile development           # vision-2d
+npx.cmd eas-cli build --platform ios --profile development-mediapipe # mediapipe
 ```
 
 The MediaPipe engine also requires this bundled model:

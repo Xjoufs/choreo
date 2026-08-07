@@ -14,7 +14,7 @@ The complete repository state before consolidation is recoverable from checkpoin
 - `d202c25`: removed inactive browser recognition and kept native formation analysis.
 - `5cbdd6d`: replaced split playback implementations with one Expo Video adapter.
 - Product-boundary, playback-boundary, TypeScript, native-recognition, and iOS-readiness checks pass on Windows.
-- EAS configuration resolves the iOS bundle identifier `com.choreostage.app`, an internal non-simulator development profile, and the existing EAS project ID.
+- EAS configuration resolves the iOS bundle identifier `com.choreostage.app`, internal non-simulator Vision/MediaPipe development profiles, and the existing EAS project ID.
 
 These facts establish repository readiness only. They do not prove Swift compilation, Apple signing, installation, real-media playback, recognition quality, memory, heat, energy, interruptions, or physical-device persistence.
 
