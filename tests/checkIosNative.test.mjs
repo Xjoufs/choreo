@@ -99,7 +99,9 @@ async function createProject(options = {}) {
   );
   await writeFile(
     join(root, "modules/choreo-pose/ios/VisionPoseDetector.swift"),
-    "VNDetectHumanBodyPoseRequest\n",
+    options.legacyVisionJointName
+      ? "VNDetectHumanBodyPoseRequest\nname: name.rawValue\n"
+      : "VNDetectHumanBodyPoseRequest\nname: name.rawValue.rawValue\n",
     "utf8",
   );
   await writeFile(
@@ -158,6 +160,20 @@ assert.equal(
   ready.checks.some((check) => check.id === "pod-swift-module" && check.ok),
   true,
   "the local Pod must expose the Swift module imported by ExpoModulesProvider",
+);
+assert.equal(
+  ready.checks.some((check) => check.id === "vision-joint-key" && check.ok),
+  true,
+  "readiness must verify the Xcode 26 Vision joint key is converted to String",
+);
+
+const legacyVisionKeyRoot = await createProject({ legacyVisionJointName: true });
+const legacyVisionKey = await createIosNativeReadinessReport(legacyVisionKeyRoot);
+assert.equal(legacyVisionKey.ok, false, "legacy Vision joint key conversion should fail readiness");
+assert.equal(
+  legacyVisionKey.checks.some((check) => check.id === "vision-joint-key" && !check.ok),
+  true,
+  "readiness must reject passing VNRecognizedPointKey where NativePoseKeypoint expects String",
 );
 
 const missingModelRoot = await createProject({ missingModel: true });

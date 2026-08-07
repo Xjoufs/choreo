@@ -235,6 +235,17 @@ export async function createIosNativeReadinessReport(rootDir = ROOT) {
   );
 
   checks.push(
+    /name:\s*name\.rawValue\.rawValue\b/.test(visionDetector)
+      ? pass("vision-joint-key", "Vision joint key conversion", "Vision joint keys are unwrapped to String for Xcode 26 SDK compatibility.")
+      : fail(
+          "vision-joint-key",
+          "Vision joint key conversion",
+          "VisionPoseDetector passes VNRecognizedPointKey where NativePoseKeypoint expects String.",
+          "Use name.rawValue.rawValue when constructing NativePoseKeypoint.",
+        ),
+  );
+
+  checks.push(
     podspec.includes("s.static_framework = true") &&
       podspec.includes("'DEFINES_MODULE' => 'YES'") &&
       podspec.includes("'**/*.{h,m,mm,swift}'") &&

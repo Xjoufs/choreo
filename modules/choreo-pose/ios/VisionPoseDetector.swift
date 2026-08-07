@@ -18,7 +18,7 @@ final class VisionPoseDetector: NativePoseDetector {
 
       let keypoints = visible.map { name, point in
         NativePoseKeypoint(
-          name: name.rawValue,
+          name: name.rawValue.rawValue,
           x: Double(point.location.x) * width,
           y: (1.0 - Double(point.location.y)) * height,
           score: Double(point.confidence)
