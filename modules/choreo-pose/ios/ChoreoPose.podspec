@@ -13,9 +13,13 @@ Pod::Spec.new do |s|
   s.platforms      = { :ios => '15.1' }
   s.swift_version  = '5.9'
   s.source         = { :git => 'https://example.invalid/choreo-pose.git', :tag => s.version.to_s }
-  s.source_files   = 'ios/**/*.{h,m,mm,swift}'
+  s.static_framework = true
+  s.pod_target_xcconfig = {
+    'DEFINES_MODULE' => 'YES'
+  }
+  s.source_files   = '**/*.{h,m,mm,swift}'
   s.resource_bundles = {
-    'ChoreoPose' => ['ios/Resources/*']
+    'ChoreoPose' => ['Resources/*']
   }
 
   s.dependency 'ExpoModulesCore'

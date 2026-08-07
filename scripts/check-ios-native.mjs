@@ -235,6 +235,20 @@ export async function createIosNativeReadinessReport(rootDir = ROOT) {
   );
 
   checks.push(
+    podspec.includes("s.static_framework = true") &&
+      podspec.includes("'DEFINES_MODULE' => 'YES'") &&
+      podspec.includes("'**/*.{h,m,mm,swift}'") &&
+      podspec.includes("['Resources/*']")
+      ? pass("pod-swift-module", "Pod Swift module", "ChoreoPose exposes a Swift module and packages sources/resources from its pod root.")
+      : fail(
+          "pod-swift-module",
+          "Pod Swift module",
+          "ChoreoPose can be autolinked without producing the Swift module imported by ExpoModulesProvider.",
+          "Keep ChoreoPose as a module-defining static framework with pod-root source and resource globs.",
+        ),
+  );
+
+  checks.push(
     appJson?.expo?.ios?.supportsTablet === false
       ? pass("iphone-only", "iPhone device target", "supportsTablet is false for the iPhone-only milestone.")
       : fail(

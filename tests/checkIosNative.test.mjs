@@ -109,7 +109,7 @@ async function createProject(options = {}) {
   );
   await writeFile(
     join(root, "modules/choreo-pose/ios/ChoreoPose.podspec"),
-    "s.dependency 'ExpoModulesCore'\ns.dependency 'MediaPipeTasksVision', '0.10.14'\n",
+    "s.static_framework = true\ns.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES' }\ns.source_files = '**/*.{h,m,mm,swift}'\ns.resource_bundles = { 'ChoreoPose' => ['Resources/*'] }\ns.dependency 'ExpoModulesCore'\ns.dependency 'MediaPipeTasksVision', '0.10.14'\n",
     "utf8",
   );
   await writeFile(join(root, "modules/choreo-pose/src/index.ts"), "requireNativeModule(\"ChoreoPose\")\n", "utf8");
@@ -153,6 +153,11 @@ assert.equal(
   ready.checks.some((check) => check.id === "eas-mediapipe-engine" && check.ok),
   true,
   "the paired MediaPipe device build must select MediaPipe explicitly",
+);
+assert.equal(
+  ready.checks.some((check) => check.id === "pod-swift-module" && check.ok),
+  true,
+  "the local Pod must expose the Swift module imported by ExpoModulesProvider",
 );
 
 const missingModelRoot = await createProject({ missingModel: true });
