@@ -42,7 +42,7 @@ This preview exercises the shared editor, formation generation, timeline, persis
 
 ## iOS development build
 
-The local `choreo-pose` Expo module requires a development build; Expo Go cannot load it. The default development profile embeds Apple Vision 2D explicitly:
+The local `choreo-pose` Expo module requires a development build; Expo Go cannot load it. The `development` profile is a development client for Metro-driven development sessions, while the `preview` profile embeds the app bundle for standalone installation. The default development profile embeds Apple Vision 2D explicitly:
 
 ```powershell
 npx.cmd eas-cli build --platform ios --profile development
