@@ -22,6 +22,10 @@ async function createProject(options = {}) {
     },
     dependencies: {
       "choreo-pose": "file:modules/choreo-pose",
+      ...(options.omitExpoConstants ? {} : { "expo-constants": "~18.0.13" }),
+    },
+    devDependencies: {
+      ...(options.omitBabelPreset ? {} : { "babel-preset-expo": "~54.0.12" }),
     },
   });
   await writeJson(join(root, "package-lock.json"), {
@@ -29,6 +33,10 @@ async function createProject(options = {}) {
       "": {
         dependencies: {
           "choreo-pose": "file:modules/choreo-pose",
+          ...(options.omitExpoConstants ? {} : { "expo-constants": "~18.0.13" }),
+        },
+        devDependencies: {
+          ...(options.omitBabelPreset ? {} : { "babel-preset-expo": "~54.0.12" }),
         },
       },
       "modules/choreo-pose": {
@@ -175,6 +183,27 @@ assert.equal(
   ready.checks.some((check) => check.id === "eas-preview-vision" && check.ok),
   true,
   "preview must embed the Vision engine explicitly",
+);
+assert.equal(
+  ready.checks.some((check) => check.id === "preview-runtime-dependencies" && check.ok),
+  true,
+  "preview must declare its Expo runtime dependencies at the project root",
+);
+
+const missingExpoConstantsRoot = await createProject({ omitExpoConstants: true });
+const missingExpoConstants = await createIosNativeReadinessReport(missingExpoConstantsRoot);
+assert.equal(
+  missingExpoConstants.checks.some((check) => check.id === "preview-runtime-dependencies" && !check.ok),
+  true,
+  "preview readiness must reject a missing expo-constants declaration",
+);
+
+const missingBabelPresetRoot = await createProject({ omitBabelPreset: true });
+const missingBabelPreset = await createIosNativeReadinessReport(missingBabelPresetRoot);
+assert.equal(
+  missingBabelPreset.checks.some((check) => check.id === "preview-runtime-dependencies" && !check.ok),
+  true,
+  "preview readiness must reject a missing babel-preset-expo declaration",
 );
 
 const devClientPreviewRoot = await createProject({ previewDevelopmentClient: true });

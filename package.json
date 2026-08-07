@@ -14,6 +14,7 @@
     "test:video-playback": "node tests/videoPlaybackBoundary.test.mjs && tsc --outDir .tmp-video-tests --module commonjs --moduleResolution node --target es2020 --noEmit false --skipLibCheck tests/videoPlaybackSync.test.ts src/components/video/playbackSync.ts && node .tmp-video-tests/tests/videoPlaybackSync.test.js && node scripts/check-video-playback.mjs",
     "check:ios-native": "node scripts/check-ios-native.mjs",
     "test:ios-native-check": "node tests/checkIosNative.test.mjs",
+    "test:metro-hermes": "node tests/metroHermesCompatibility.test.mjs",
     "test:native-evaluation-config": "node tests/nativePoseEvaluationConfig.test.mjs && node tests/nativePosePreEvaluationConfig.test.mjs",
     "test:recognition-evaluation": "tsc --outDir .tmp-tests --module commonjs --moduleResolution node --target es2020 --jsx react-jsx --noEmit false --skipLibCheck tests/formationMarkers.test.ts tests/formationLayout.test.ts tests/formationHistory.test.ts tests/depthUncertainty.test.ts tests/autoFormationAnalysis.test.ts tests/nativeChoreoPose.test.ts tests/nativePoseContract.test.ts tests/nativePoseEvaluation.test.ts tests/projectAutoAnalysis.test.ts src/cv/autoFormationAnalysis.ts src/cv/nativePoseEvaluation.ts src/native/ChoreoPose.ts src/types/nativePose.ts src/services/projectStorage.ts src/state/formationEditHistory.ts src/utils/formationMarkers.ts src/utils/formationLayout.ts src/utils/depthUncertainty.ts && node .tmp-tests/tests/formationMarkers.test.js && node .tmp-tests/tests/formationLayout.test.js && node .tmp-tests/tests/formationHistory.test.js && node .tmp-tests/tests/depthUncertainty.test.js && node .tmp-tests/tests/autoFormationAnalysis.test.js && node .tmp-tests/tests/nativeChoreoPose.test.js && node .tmp-tests/tests/nativePoseContract.test.js && node .tmp-tests/tests/nativePoseEvaluation.test.js && node .tmp-tests/tests/projectAutoAnalysis.test.js",
     "typecheck": "tsc --noEmit"
@@ -25,6 +26,7 @@
     "choreo-pose": "file:modules/choreo-pose",
     "expo": "~54.0.36",
     "expo-asset": "~12.0.13",
+    "expo-constants": "~18.0.13",
     "expo-dev-client": "~6.0.21",
     "expo-document-picker": "~14.0.8",
     "expo-file-system": "~19.0.23",
@@ -47,6 +49,7 @@
   },
   "devDependencies": {
     "@types/react": "~19.1.10",
+    "babel-preset-expo": "~54.0.12",
     "typescript": "~5.9.2"
   }
 }

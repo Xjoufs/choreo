@@ -101,6 +101,26 @@ export async function createIosNativeReadinessReport(rootDir = ROOT) {
         ),
   );
 
+  const previewRuntimeDependenciesReady =
+    packageJson?.dependencies?.["expo-constants"] === "~18.0.13" &&
+    packageJson?.devDependencies?.["babel-preset-expo"] === "~54.0.12" &&
+    packageLock?.packages?.[""]?.dependencies?.["expo-constants"] === "~18.0.13" &&
+    packageLock?.packages?.[""]?.devDependencies?.["babel-preset-expo"] === "~54.0.12";
+  checks.push(
+    previewRuntimeDependenciesReady
+      ? pass(
+          "preview-runtime-dependencies",
+          "preview runtime dependencies",
+          "expo-constants and the Expo SDK 54 Babel preset are declared in package.json and package-lock.json.",
+        )
+      : fail(
+          "preview-runtime-dependencies",
+          "preview runtime dependencies",
+          "The preview runtime dependencies are missing or use incompatible root declarations.",
+          "Run `npm.cmd install expo-constants@~18.0.13 --save` and `npm.cmd install babel-preset-expo@~54.0.12 --save-dev`.",
+        ),
+  );
+
   checks.push(
     (await hasNonEmptyFile(join(rootDir, MODEL_PATH)))
       ? pass("pose-model", "MediaPipe model", `${MODEL_PATH} exists and is non-empty.`)
