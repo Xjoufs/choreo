@@ -23,7 +23,7 @@ The successful EAS build proves Swift compilation, archive creation, and remote 
 
 Do not start another feature. Complete this evidence package instead:
 
-1. Install successful build `832e725a-8aa1-4675-8cff-1c819765214b` on the registered physical iPhone and enable Developer Mode if requested.
+1. Request the signed Vision `preview` profile build with `npx.cmd eas-cli build --platform ios --profile preview`; after it is available, install it on the registered physical iPhone and enable Developer Mode if requested.
 2. Complete import, Vision analysis, review, formation edit, save/share, import, video reselection, and project reopen.
 3. Build the `development-mediapipe` profile, then run the paired real-video evaluation cases and record results in `docs/native-pose-evaluation-results.json`.
 4. Record failures honestly; keep analysis experimental if neither engine clears the configured thresholds.

@@ -62,6 +62,16 @@ The MediaPipe model must remain present and non-empty at:
 modules/choreo-pose/ios/Resources/pose_landmarker_lite.task
 ```
 
+## iPhone preview build
+
+Use the Vision preview profile for a signed internal build that runs without Metro or a connected development computer:
+
+```powershell
+npx.cmd eas-cli build --platform ios --profile preview
+```
+
+The preview IPA installs only on iPhones included in its ad hoc provisioning profile. It is not a TestFlight or App Store release.
+
 ## Verification
 
 Run the local evidence suite from the repository root:
