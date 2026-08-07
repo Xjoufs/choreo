@@ -16,15 +16,15 @@ The complete repository state before consolidation is recoverable from checkpoin
 - Product-boundary, playback-boundary, TypeScript, native-recognition, and iOS-readiness checks pass on Windows.
 - EAS configuration resolves the iOS bundle identifier `com.choreostage.app`, internal non-simulator Vision/MediaPipe development profiles, and the existing EAS project ID.
 - EAS build `832e725a-8aa1-4675-8cff-1c819765214b` finished successfully from commit `47d3d70` with the Vision profile, remote Apple signing, and the registered iPhone in its provisioning profile.
-- EAS build `42e30efa-a527-448e-b8b8-9ed8b0b8fb55` finished successfully from commit `8ada1da0b205c0af5ff8f3b54676378c2dffb2d4` with the standalone internal `preview` profile, remote Apple signing, registered-iPhone provisioning, and [IPA installation link](https://expo.dev/artifacts/eas/2s2Rt2tU2-3l2m1_Bb8tmBKJsrMAGhdE4zEC0yA2_Iw.ipa).
+- EAS build `42e30efa-a527-448e-b8b8-9ed8b0b8fb55` finished successfully from commit `8ada1da0b205c0af5ff8f3b54676378c2dffb2d4` with the standalone internal `preview` profile, remote Apple signing, registered-iPhone provisioning, and its [EAS build/Install page](https://expo.dev/accounts/wwwwwinter/projects/choreo-stage/builds/42e30efa-a527-448e-b8b8-9ed8b0b8fb55).
 
-The successful EAS build proves Swift compilation, archive creation, and remote signing for that commit. It does not prove installation, real-media playback, recognition quality, memory, heat, energy, interruptions, or physical-device persistence.
+The successful EAS build proves Swift compilation, archive creation, and remote signing for that commit. The signed IPA has been generated, but physical-iPhone installation and real-media behavior remain unverified; neither installation, recognition quality, memory, heat, energy, interruptions, nor physical-device persistence is proven.
 
 ## Single next milestone: T-104
 
 Do not start another feature. Complete this evidence package instead:
 
-1. Request the signed Vision `preview` profile build with `npx.cmd eas-cli build --platform ios --profile preview`; after it is available, install it on the registered physical iPhone and enable Developer Mode if requested.
+1. On the registered physical iPhone, open the existing [EAS build/Install page](https://expo.dev/accounts/wwwwwinter/projects/choreo-stage/builds/42e30efa-a527-448e-b8b8-9ed8b0b8fb55) in Safari and click **Install**; do not rebuild this preview artifact. Enable Developer Mode if requested.
 2. Complete import, Vision analysis, review, formation edit, save/share, import, video reselection, and project reopen.
 3. Build the `development-mediapipe` profile, then run the paired real-video evaluation cases and record results in `docs/native-pose-evaluation-results.json`.
 4. Record failures honestly; keep analysis experimental if neither engine clears the configured thresholds.

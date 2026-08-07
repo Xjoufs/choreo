@@ -22,10 +22,10 @@ async function createProject(options = {}) {
     },
     dependencies: {
       "choreo-pose": "file:modules/choreo-pose",
-      ...(options.omitExpoConstants ? {} : { "expo-constants": "~18.0.13" }),
+      ...(options.omitPackageExpoConstants ? {} : { "expo-constants": "~18.0.13" }),
     },
     devDependencies: {
-      ...(options.omitBabelPreset ? {} : { "babel-preset-expo": "~54.0.12" }),
+      ...(options.omitPackageBabelPreset ? {} : { "babel-preset-expo": "~54.0.12" }),
     },
   });
   await writeJson(join(root, "package-lock.json"), {
@@ -33,10 +33,10 @@ async function createProject(options = {}) {
       "": {
         dependencies: {
           "choreo-pose": "file:modules/choreo-pose",
-          ...(options.omitExpoConstants ? {} : { "expo-constants": "~18.0.13" }),
+          ...(options.omitLockExpoConstants ? {} : { "expo-constants": "~18.0.13" }),
         },
         devDependencies: {
-          ...(options.omitBabelPreset ? {} : { "babel-preset-expo": "~54.0.12" }),
+          ...(options.omitLockBabelPreset ? {} : { "babel-preset-expo": "~54.0.12" }),
         },
       },
       "modules/choreo-pose": {
@@ -68,6 +68,7 @@ async function createProject(options = {}) {
   await writeJson(join(root, "eas.json"), {
     build: {
       development: {
+        developmentClient: Object.hasOwn(options, "developmentClient") ? options.developmentClient : true,
         distribution: "internal",
         env: {
           EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE: "vision-2d",
@@ -77,13 +78,13 @@ async function createProject(options = {}) {
         },
       },
       preview: {
-        distribution: "internal",
+        distribution: options.previewDistribution ?? "internal",
         developmentClient: options.previewDevelopmentClient,
         env: {
           EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE: options.previewEngine ?? "vision-2d",
         },
         ios: {
-          simulator: false,
+          simulator: options.previewSimulator ?? false,
         },
       },
       "development-mediapipe": {
@@ -190,21 +191,33 @@ assert.equal(
   "preview must declare its Expo runtime dependencies at the project root",
 );
 
-const missingExpoConstantsRoot = await createProject({ omitExpoConstants: true });
-const missingExpoConstants = await createIosNativeReadinessReport(missingExpoConstantsRoot);
-assert.equal(
-  missingExpoConstants.checks.some((check) => check.id === "preview-runtime-dependencies" && !check.ok),
-  true,
-  "preview readiness must reject a missing expo-constants declaration",
-);
+for (const dependencyCase of [
+  { options: { omitPackageExpoConstants: true }, name: "package.json expo-constants" },
+  { options: { omitLockExpoConstants: true }, name: "package-lock.json expo-constants" },
+  { options: { omitPackageBabelPreset: true }, name: "package.json babel-preset-expo" },
+  { options: { omitLockBabelPreset: true }, name: "package-lock.json babel-preset-expo" },
+]) {
+  const root = await createProject(dependencyCase.options);
+  const report = await createIosNativeReadinessReport(root);
+  assert.equal(
+    report.checks.some((check) => check.id === "preview-runtime-dependencies" && !check.ok),
+    true,
+    `preview readiness must reject a missing ${dependencyCase.name} declaration`,
+  );
+}
 
-const missingBabelPresetRoot = await createProject({ omitBabelPreset: true });
-const missingBabelPreset = await createIosNativeReadinessReport(missingBabelPresetRoot);
-assert.equal(
-  missingBabelPreset.checks.some((check) => check.id === "preview-runtime-dependencies" && !check.ok),
-  true,
-  "preview readiness must reject a missing babel-preset-expo declaration",
-);
+for (const developmentClientCase of [
+  { options: { developmentClient: false }, name: "developmentClient false" },
+  { options: { developmentClient: undefined }, name: "developmentClient missing" },
+]) {
+  const root = await createProject(developmentClientCase.options);
+  const report = await createIosNativeReadinessReport(root);
+  assert.equal(
+    report.checks.some((check) => check.id === "eas-profile" && !check.ok),
+    true,
+    `development profile must reject ${developmentClientCase.name}`,
+  );
+}
 
 const devClientPreviewRoot = await createProject({ previewDevelopmentClient: true });
 const devClientPreview = await createIosNativeReadinessReport(devClientPreviewRoot);
@@ -213,6 +226,19 @@ assert.equal(
   true,
   "preview must reject developmentClient true",
 );
+
+for (const previewProfileCase of [
+  { options: { previewDistribution: "store" }, name: "a non-internal distribution" },
+  { options: { previewSimulator: true }, name: "a simulator target" },
+]) {
+  const root = await createProject(previewProfileCase.options);
+  const report = await createIosNativeReadinessReport(root);
+  assert.equal(
+    report.checks.some((check) => check.id === "eas-preview-profile" && !check.ok),
+    true,
+    `preview must reject ${previewProfileCase.name}`,
+  );
+}
 
 const wrongPreviewEngineRoot = await createProject({ previewEngine: "mediapipe" });
 const wrongPreviewEngine = await createIosNativeReadinessReport(wrongPreviewEngineRoot);

@@ -329,14 +329,15 @@ export async function createIosNativeReadinessReport(rootDir = ROOT) {
   );
 
   checks.push(
-    easJson?.build?.development?.distribution === "internal" &&
+    easJson?.build?.development?.developmentClient === true &&
+      easJson?.build?.development?.distribution === "internal" &&
       easJson?.build?.development?.ios?.simulator === false
-      ? pass("eas-profile", "EAS development profile", "development profile targets internal iOS device builds.")
+      ? pass("eas-profile", "EAS development profile", "development profile is a Metro development client for internal iOS device builds.")
       : fail(
           "eas-profile",
           "EAS development profile",
           "eas.json is missing the expected iOS development build profile.",
-          'Set `build.development.distribution` to `"internal"` and `build.development.ios.simulator` to false.',
+          'Set `build.development.developmentClient` to true, `build.development.distribution` to `"internal"`, and `build.development.ios.simulator` to false.',
       ),
   );
 
