@@ -1,34 +1,34 @@
-# iOS Native Auto-Formation Evaluation
+# iOS Native Auto-Formation
 
-## Product path
+## Operator flow
 
-Native Studio keeps the existing post-upload flow:
+1. Import a fixed-camera dance video on iPhone.
+2. Enter an expected dancer count from 1 through 8.
+3. Run `ChoreoPose.analyzeVideo` with `vision-2d` or `mediapipe`.
+4. Review identity breaks, low-confidence tracks, generated formations, and transitions.
+5. Edit and confirm the timeline.
+6. Save or share a `.dance` project, then reselect the external source video when reopening it on another device.
 
-1. User selects a local fixed-camera video and dancer count.
-2. `ChoreoPose.analyzeVideo` runs an explicitly selected `vision-2d` or `mediapipe` detector.
-3. Both detectors normalize into one observation contract.
-4. `VNTrackObjectRequest` owns stable identities and emits loss/reacquisition events.
-5. TypeScript creates fixed formations and transition intervals without re-guessing identity.
-6. Review states remain visible while users edit, confirm, save, and reopen `.dance` projects.
+The native module owns detection and cross-frame identity tracking. TypeScript consumes stable `trackId` values and converts them into editable formation and transition records.
 
-No Docker service is required for this mobile path. Automatic analysis remains experimental until the ten-video and physical-device evidence gates pass.
+## Development build
 
-## Native build requirement
+`ChoreoPose` is a local Expo native module in `modules/choreo-pose`. It is unavailable in Expo Go and in the Windows browser preview.
 
-`ChoreoPose` is a local Expo native module at `modules/choreo-pose`, so Expo Go cannot run it. Build iOS with EAS:
+Choose an engine before creating a development build:
 
 ```powershell
-npm.cmd install
-npx eas build --platform ios --profile development
+$env:EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE="vision-2d" # or mediapipe
+npx.cmd eas-cli build --platform ios --profile development
 ```
 
-MediaPipe additionally requires:
+The MediaPipe engine also requires this bundled model:
 
 ```text
 modules/choreo-pose/ios/Resources/pose_landmarker_lite.task
 ```
 
-## Request contract
+## Request and response boundary
 
 ```ts
 ChoreoPose.analyzeVideo({
@@ -43,17 +43,19 @@ ChoreoPose.analyzeVideo({
 
 Every returned person includes `trackId`, `trackingState`, `identityConfidence`, bbox corners, `footPoint`, keypoint `score`, and `needsReview`. Frames include `identityBreaks` and `needsReview`.
 
-## Local mock analysis
+Generated analysis is a preview. Applying it replaces the active formation set only after an explicit user action; undo and redo restore formations, markers, transitions, and analysis metadata together.
 
-Use the mock only to validate UI and persistence plumbing without Apple signing:
+## Windows preview
+
+Use mock native output only to inspect shared UI and data plumbing:
 
 ```powershell
 $env:EXPO_PUBLIC_CHOREO_MOCK_NATIVE_POSE="1"
 npm.cmd run web
 ```
 
-The mock still passes through the real TypeScript formation, reducer, timeline, and `.dance` path. It is not recognition-quality evidence.
+Mock output is not recognition-quality, Swift-runtime, signing, or physical-device evidence.
 
-## Legacy Web path
+## Device acceptance
 
-`services/recognition-service` remains an experimental regression adapter. Expose it only with `EXPO_PUBLIC_CHOREO_EXPERIMENTAL_WEB_CV=1`.
+T-104 remains open until both engines have paired real-video results and the signed app completes the full import-to-reopen workflow on a physical iPhone. Record engine results in `docs/native-pose-evaluation-results.json` and follow the thresholds in `docs/native-pose-evaluation-config.json`.
