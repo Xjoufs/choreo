@@ -5,11 +5,14 @@ import { useVideoPlayer, VideoView } from "expo-video";
 
 import MockVideoPlayer from "./MockVideoPlayer";
 import { getExternalSeekTarget } from "./playbackSync";
+import {
+  consumeRetryRequest,
+  getSourceLoadPlaybackState,
+  type RetryRequest,
+  type VideoPlaybackState,
+} from "./videoPlaybackState";
 
-export type VideoPlaybackState =
-  | { status: "loading" }
-  | { status: "ready"; hasVideoTrack: boolean }
-  | { status: "error"; message: string };
+export type { VideoPlaybackState } from "./videoPlaybackState";
 
 interface VideoPlayerProps {
   uri?: string | null;
@@ -21,7 +24,7 @@ interface VideoPlayerProps {
   onSeek: (time: number) => void;
   volume?: number;
   isMuted?: boolean;
-  reloadToken?: number;
+  reloadRequest?: RetryRequest | null;
   onPlaybackStateChange?: (state: VideoPlaybackState) => void;
 }
 
@@ -34,7 +37,7 @@ export default function VideoPlayer({
   onEnd,
   volume,
   isMuted,
-  reloadToken = 0,
+  reloadRequest,
   onPlaybackStateChange,
 }: VideoPlayerProps) {
   const hasVideo = Boolean(uri && !uri.startsWith("mock://"));
@@ -44,6 +47,8 @@ export default function VideoPlayer({
     instance.timeUpdateEventInterval = 0.1;
   });
   const internalTimeRef = useRef(0);
+  const acceptedSourceUriRef = useRef<string | null>(null);
+  const handledRetryRequestIdRef = useRef(0);
 
   useEventListener(player, "timeUpdate", ({ currentTime: nextTime }) => {
     internalTimeRef.current = nextTime;
@@ -58,10 +63,10 @@ export default function VideoPlayer({
     if (status === "loading") {
       onPlaybackStateChange?.({ status: "loading" });
     } else if (status === "readyToPlay") {
-      if (player.videoTrack === null) {
-        onPlaybackStateChange?.({ status: "error", message: "视频文件没有可播放的画面轨道。" });
-      } else {
+      if (acceptedSourceUriRef.current === uri) {
         onPlaybackStateChange?.({ status: "ready", hasVideoTrack: true });
+      } else {
+        onPlaybackStateChange?.({ status: "loading" });
       }
     } else if (status === "error") {
       onPlaybackStateChange?.({
@@ -71,26 +76,36 @@ export default function VideoPlayer({
     }
   });
 
-  useEventListener(player, "sourceLoad", () => {
-    if (player.videoTrack === null) {
-      onPlaybackStateChange?.({ status: "error", message: "视频文件没有可播放的画面轨道。" });
-    } else {
-      onPlaybackStateChange?.({ status: "ready", hasVideoTrack: true });
+  useEventListener(player, "sourceLoad", ({ videoSource, availableVideoTracks }) => {
+    if (!uri) return;
+    const playbackState = getSourceLoadPlaybackState(uri, videoSource, availableVideoTracks);
+    if (playbackState) {
+      acceptedSourceUriRef.current = uri;
+      onPlaybackStateChange?.(playbackState);
     }
   });
 
   useEventListener(player, "videoTrackChange", ({ videoTrack }) => {
-    if (videoTrack === null) {
-      onPlaybackStateChange?.({ status: "error", message: "视频文件没有可播放的画面轨道。" });
+    if (videoTrack !== null && acceptedSourceUriRef.current === uri) {
+      onPlaybackStateChange?.({ status: "ready", hasVideoTrack: true });
     }
   });
 
   useEffect(() => {
     internalTimeRef.current = 0;
+    acceptedSourceUriRef.current = null;
   }, [uri]);
 
   useEffect(() => {
-    if (!hasVideo || !uri || reloadToken === 0) return;
+    if (
+      !hasVideo ||
+      !uri ||
+      !consumeRetryRequest(reloadRequest, uri, handledRetryRequestIdRef.current)
+    ) {
+      return;
+    }
+
+    handledRetryRequestIdRef.current = reloadRequest!.id;
 
     void player.replaceAsync({ uri }).catch((error: unknown) => {
       onPlaybackStateChange?.({
@@ -98,7 +113,7 @@ export default function VideoPlayer({
         message: error instanceof Error ? error.message : "视频重新加载失败，请重新关联视频。",
       });
     });
-  }, [hasVideo, onPlaybackStateChange, player, reloadToken, uri]);
+  }, [hasVideo, onPlaybackStateChange, player, reloadRequest, uri]);
 
   useEffect(() => {
     if (!hasVideo) return;

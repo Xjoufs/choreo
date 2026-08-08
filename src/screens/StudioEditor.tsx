@@ -160,7 +160,7 @@ function StudioEditorInner() {
         type: "RESTORE_PROJECT_DATA",
         payload: {
           videoInfo: null,
-          videoStatus: "none",
+          videoStatus: projectFile.video?.requiresRelink ? "error" : "none",
           calibration: projectFile.calibration,
           confirmedIds: projectFile.editor.confirmedIds ?? [],
           correctionPointsMap: projectFile.editor.correctionPointsMap ?? {},
@@ -285,7 +285,7 @@ function StudioEditorInner() {
     }
   };
 
-  const handlePickVideo = async () => {
+  const handleInitialPickVideo = async () => {
     choreoDispatch({ type: "SET_VIDEO_STATUS", payload: "loading" });
     choreoDispatch({ type: "SET_VIDEO_ERROR", payload: undefined });
 
@@ -316,6 +316,23 @@ function StudioEditorInner() {
       },
     });
   };
+
+  const handleRelinkVideo = async () => {
+    const result = await pickVideo();
+    if (result.status === "success") {
+      choreoDispatch({ type: "SET_VIDEO_INFO", payload: result.videoInfo });
+      choreoDispatch({ type: "SET_VIDEO_STATUS", payload: "loaded" });
+      choreoDispatch({ type: "SET_VIDEO_ERROR", payload: undefined });
+      return;
+    }
+
+    if (result.status !== "cancel") {
+      Alert.alert("重新关联失败", "未能准备所选视频，请重试。");
+    }
+  };
+
+  const hasMissingVideo =
+    choreo.videoStatus === "error" && choreo.videoError?.code === "VIDEO_MISSING";
 
   useEffect(() => {
     if (
@@ -805,18 +822,25 @@ function StudioEditorInner() {
               <View style={styles.noVideoPlaceholder}>
                 <Feather name="video-off" size={48} color={MUTED} />
                 <Text style={styles.noVideoText}>请上传视频</Text>
+                {hasMissingVideo ? (
+                  <Text style={styles.noVideoText}>项目视频不可用，请重新关联视频。</Text>
+                ) : null}
                 <Pressable
                   style={[
                     styles.uploadBtn,
                     (isPickingVideo || autoAnalysisStatus === "running") &&
                       styles.uploadBtnDisabled,
                   ]}
-                  onPress={handlePickVideo}
+                  onPress={hasMissingVideo ? handleRelinkVideo : handleInitialPickVideo}
                   disabled={isPickingVideo || autoAnalysisStatus === "running"}
                 >
                   <Feather name="upload" size={16} color="#ffffff" />
                   <Text style={styles.uploadBtnText}>
-                    {isPickingVideo ? "正在选择..." : "选择视频文件"}
+                    {isPickingVideo
+                      ? "正在选择..."
+                      : hasMissingVideo
+                        ? "重新关联视频"
+                        : "选择视频文件"}
                   </Text>
                 </Pressable>
               </View>
@@ -826,7 +850,7 @@ function StudioEditorInner() {
                   calibrationMode={calibrationMode}
                   calibrationPoints={calibrationPoints}
                   onCalibrationPoint={handleCalibrationPoint}
-                  onRelinkVideo={handlePickVideo}
+                  onRelinkVideo={handleRelinkVideo}
                 />
                 {renderCalibrationControls()}
                 <AutoAnalysisBanner
@@ -914,18 +938,25 @@ function StudioEditorInner() {
                 <Text style={styles.noVideoHint}>
                   固定机位、全舞台基本可见的视频，识别效果最好。
                 </Text>
+                {hasMissingVideo ? (
+                  <Text style={styles.noVideoHint}>项目视频不可用，请重新关联视频。</Text>
+                ) : null}
                 <Pressable
                   style={[
                     styles.uploadBtn,
                     (isPickingVideo || autoAnalysisStatus === "running") &&
                       styles.uploadBtnDisabled,
                   ]}
-                  onPress={handlePickVideo}
+                  onPress={hasMissingVideo ? handleRelinkVideo : handleInitialPickVideo}
                   disabled={isPickingVideo || autoAnalysisStatus === "running"}
                 >
                   <Feather name="upload" size={16} color="#ffffff" />
                   <Text style={styles.uploadBtnText}>
-                    {isPickingVideo ? "正在打开相册…" : "从相册导入"}
+                    {isPickingVideo
+                      ? "正在打开相册…"
+                      : hasMissingVideo
+                        ? "重新关联视频"
+                        : "从相册导入"}
                   </Text>
                 </Pressable>
               </View>
@@ -936,7 +967,7 @@ function StudioEditorInner() {
                 calibrationMode={calibrationMode}
                 calibrationPoints={calibrationPoints}
                 onCalibrationPoint={handleCalibrationPoint}
-                onRelinkVideo={handlePickVideo}
+                onRelinkVideo={handleRelinkVideo}
               />
               {renderCalibrationControls()}
             </>

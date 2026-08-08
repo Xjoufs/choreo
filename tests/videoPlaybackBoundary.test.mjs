@@ -9,6 +9,9 @@ import { checkVideoPlaybackBoundary } from "../scripts/check-video-playback.mjs"
 
 const playerSource = readFileSync("src/components/video/VideoPlayer.tsx", "utf8");
 const panelSource = readFileSync("src/components/VideoPanel.tsx", "utf8");
+const studioSource = readFileSync("src/screens/StudioEditor.tsx", "utf8");
+const storageSource = readFileSync("src/services/projectVideoStorage.ts", "utf8");
+const homeSource = readFileSync("app/index.tsx", "utf8");
 
 async function createFixture() {
   const root = await mkdtemp(join(tmpdir(), "choreostage-playback-"));
@@ -63,21 +66,51 @@ async function run() {
 
 await run();
 
-test("video player observes status and track events", () => {
+test("video player accepts only matching source metadata", () => {
   assert.match(playerSource, /useEventListener\(player,\s*["']statusChange["']/);
-  assert.match(playerSource, /useEventListener\(player,\s*["']sourceLoad["']/);
+  assert.match(playerSource, /useEventListener\(player,\s*["']sourceLoad["'],\s*\(\{ videoSource, availableVideoTracks \}\)/);
   assert.match(playerSource, /useEventListener\(player,\s*["']videoTrackChange["']/);
   assert.match(playerSource, /readyToPlay/);
   assert.match(playerSource, /error\?\.message/);
-  assert.match(playerSource, /player\.videoTrack/);
-  assert.match(playerSource, /player\.videoTrack === null/);
+  assert.match(playerSource, /getSourceLoadPlaybackState/);
+  assert.match(playerSource, /availableVideoTracks/);
+  assert.doesNotMatch(playerSource, /readyToPlay[\s\S]{0,180}player\.videoTrack === null/);
+});
+
+test("video player handles each URI-bound retry once", () => {
+  assert.match(playerSource, /consumeRetryRequest/);
+  assert.match(panelSource, /createRetryRequest/);
+  assert.match(playerSource, /reloadRequest/);
 });
 
 test("video panel renders playback recovery that reloads the source", () => {
   assert.match(panelSource, /PLAYBACK_FAILED/);
   assert.match(panelSource, /重新关联视频/);
-  assert.match(panelSource, /reloadToken/);
+  assert.match(panelSource, /reloadRequest/);
   assert.match(playerSource, /replaceAsync\(\{ uri \}\)/);
+});
+
+test("missing video recovery is reachable in both editor layouts", () => {
+  const missingMessage = "项目视频不可用，请重新关联视频。";
+  assert.equal((studioSource.match(new RegExp(missingMessage, "g")) ?? []).length, 2);
+  assert.match(studioSource, /const handleInitialPickVideo/);
+  assert.match(studioSource, /const handleRelinkVideo/);
+  const relinkHandler = studioSource.match(/const handleRelinkVideo = async \(\) => \{([\s\S]*?)\n  \};/);
+  assert.ok(relinkHandler);
+  assert.doesNotMatch(relinkHandler[1], /runAutoAnalysisForVideo/);
+  const beforeRelinkSuccess = relinkHandler[1].split('if (result.status === "success")')[0];
+  assert.doesNotMatch(beforeRelinkSuccess, /choreoDispatch/);
+  assert.equal((studioSource.match(/onRelinkVideo=\{handleRelinkVideo\}/g) ?? []).length, 2);
+  assert.match(studioSource, /videoStatus: projectFile\.video\?\.requiresRelink \? "error" : "none"/);
+});
+
+test("legacy MP4 is copied before it is restored and its media path persists", () => {
+  assert.match(storageSource, /legacyFormat\?: string/);
+  assert.match(storageSource, /isLegacyMp4Compatible/);
+  assert.match(storageSource, /source\.copy\(destination\)/);
+  assert.match(storageSource, /mediaPath/);
+  assert.match(homeSource, /resolveProjectVideo\(\s*projectFile\.video\?\.mediaPath,\s*projectFile\.video\?\.uri,\s*projectFile\.video\?\.format,\s*\)/);
+  assert.match(homeSource, /mediaPath: resolved\.mediaPath/);
 });
 
 console.log("videoPlaybackBoundary.test.mjs: all tests passed");

@@ -119,11 +119,15 @@ export default function HomeScreen() {
       return;
     }
 
-    const resolved = resolveProjectVideo(projectFile.video?.mediaPath, projectFile.video?.uri);
+    const resolved = resolveProjectVideo(
+      projectFile.video?.mediaPath,
+      projectFile.video?.uri,
+      projectFile.video?.format,
+    );
     const videoInfo = resolved.status === "ready" && projectFile.video
       ? {
           uri: resolved.uri,
-          mediaPath: projectFile.video.mediaPath,
+          mediaPath: resolved.mediaPath,
           duration: projectFile.video.duration,
           format: projectFile.video.format,
           fileSize: projectFile.video.fileSize,

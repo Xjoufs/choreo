@@ -34,6 +34,7 @@ import { MOCK_VIDEO_INFO } from "../types";
 
 import PlayerControls from "./video/PlayerControls";
 import VideoPlayer, { type VideoPlaybackState } from "./video/VideoPlayer";
+import { createRetryRequest, type RetryRequest } from "./video/videoPlaybackState";
 
 interface VideoPanelProps {
   calibrationMode?: boolean;
@@ -67,7 +68,8 @@ export default function VideoPanel({
   const [isMuted, setIsMuted] = useState(false);
   const [volume] = useState(1);
   const [playbackError, setPlaybackError] = useState<{ message: string } | null>(null);
-  const [reloadToken, setReloadToken] = useState(0);
+  const [reloadRequest, setReloadRequest] = useState<RetryRequest | null>(null);
+  const retryRequestIdRef = useRef(0);
   const videoAreaRef = useRef<View | null>(null);
 
   const videoInfo: VideoInfo | null = choreo.videoInfo;
@@ -150,8 +152,11 @@ export default function VideoPanel({
     setPlaybackError(null);
     choreoDispatch({ type: "SET_VIDEO_ERROR", payload: undefined });
     choreoDispatch({ type: "SET_VIDEO_STATUS", payload: "loading" });
-    setReloadToken((token) => token + 1);
-  }, [choreoDispatch]);
+    if (videoInfo?.uri) {
+      retryRequestIdRef.current += 1;
+      setReloadRequest(createRetryRequest(retryRequestIdRef.current, videoInfo.uri));
+    }
+  }, [choreoDispatch, videoInfo?.uri]);
 
   const hasVideo = videoStatus === "loaded" && videoInfo && !videoInfo.uri.startsWith("mock://");
 
@@ -303,7 +308,7 @@ export default function VideoPanel({
           onSeek={handleSeek}
           volume={volume}
           isMuted={isMuted}
-          reloadToken={reloadToken}
+          reloadRequest={reloadRequest}
           onPlaybackStateChange={handlePlaybackStateChange}
         />
 
