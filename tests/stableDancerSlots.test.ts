@@ -32,6 +32,84 @@ test("one-frame extra detection stays diagnostic", () => {
   assert.equal(frames.flatMap((frame) => frame.reviewObservations).length, 0);
 });
 
+test("global assignment cost avoids false local ambiguity", () => {
+  const frames = buildStableDancerFrames([
+    stableFrame(0, [detection("a", 0, 80), detection("b", 40, 80)]),
+    stableFrame(1, [detection("c", 20, 80), detection("d", -20, 80)]),
+  ], 2, 1);
+
+  assert.equal(frames[1].slots[0].detection?.trackId, "d");
+  assert.equal(frames[1].slots[1].detection?.trackId, "c");
+  assert.deepEqual(
+    frames[1].reviewObservations.filter((item) => item.reason === "identity-ambiguous"),
+    [],
+  );
+});
+
+test("global alternative reports actionable ambiguity candidates", () => {
+  const frames = buildStableDancerFrames([
+    stableFrame(0, [detection("a", 30, 80), detection("b", 70, 80)]),
+    stableFrame(1, [detection("c", 49, 80), detection("d", 51, 80)]),
+  ], 2, 1);
+  const observations = frames[1].reviewObservations.filter(
+    (item) => item.reason === "identity-ambiguous",
+  );
+
+  assert.equal(observations.length, 2);
+  assert.deepEqual(observations.map((item) => item.candidateDancerIds), [
+    [1, 2],
+    [1, 2],
+  ]);
+});
+
+test("velocity prediction spans consecutive missing samples", () => {
+  const frames = buildStableDancerFrames([
+    stableFrame(0, [detection("old", 10, 80)]),
+    stableFrame(1, [detection("old", 30, 80)]),
+    stableFrame(2, []),
+    stableFrame(3, []),
+    stableFrame(4, [detection("new", 90, 80)]),
+  ], 1, 1);
+
+  assert.equal(frames[4].slots[0].detection?.trackId, "new");
+  assert.equal(frames[4].unassignedDetections.length, 0);
+});
+
+test("an empty pre-initialization frame emits missing dancer", () => {
+  const frames = buildStableDancerFrames([
+    stableFrame(0, []),
+  ], 1, 1);
+
+  assert.equal(frames[0].slots[0].trackingState, "lost");
+  assert.deepEqual(frames[0].reviewObservations.map((item) => ({
+    dancerId: item.dancerId,
+    reason: item.reason,
+  })), [{ dancerId: 1, reason: "missing-dancer" }]);
+});
+
+test("equal-score candidate cap keeps known track independent of input order", () => {
+  const firstOrder = buildStableDancerFrames([
+    stableFrame(0, [detection("old", 50, 80)]),
+    stableFrame(1, [
+      detection("extra-left", 0, 80),
+      detection("extra-right", 100, 80),
+      detection("old", 50, 80),
+    ]),
+  ], 1, 1);
+  const secondOrder = buildStableDancerFrames([
+    stableFrame(0, [detection("old", 50, 80)]),
+    stableFrame(1, [
+      detection("old", 50, 80),
+      detection("extra-right", 100, 80),
+      detection("extra-left", 0, 80),
+    ]),
+  ], 1, 1);
+
+  assert.equal(firstOrder[1].slots[0].detection?.trackId, "old");
+  assert.equal(secondOrder[1].slots[0].detection?.trackId, "old");
+  assert.deepEqual(firstOrder[1], secondOrder[1]);
+});
+
 function stableFrame(timestamp: number, detections: ReturnType<typeof detection>[]) {
   return { timestamp, detections };
 }

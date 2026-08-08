@@ -39,9 +39,13 @@ interface StagePosition {
   y: number;
 }
 
+interface TimedStagePosition extends StagePosition {
+  timestamp: number;
+}
+
 interface SlotState {
   dancerId: number;
-  positions: StagePosition[];
+  positions: TimedStagePosition[];
   bbox?: NativePoseBBox;
   trackId?: string;
 }
@@ -49,6 +53,11 @@ interface SlotState {
 interface AssignmentResult {
   cost: number;
   detectionIndexes: Array<number | undefined>;
+}
+
+interface AssignmentConstraint {
+  slotIndex: number;
+  forbiddenDetectionIndex: number;
 }
 
 interface ProvisionalExtra {
@@ -106,7 +115,12 @@ function assignFrames(
         detection.trackingState !== "lost"
         && detection.confidence >= MIN_DETECTION_CONFIDENCE
       ))
-      .sort((first, second) => detectionScore(second) - detectionScore(first))
+      .sort((first, second) => compareCandidates(
+        first,
+        second,
+        slots,
+        frame.timestamp,
+      ))
       .slice(0, expectedPeople + 1);
     const assignedDetectionIndexes = new Set<number>();
     const slotDetections = new Map<number, StableDancerDetection>();
@@ -125,18 +139,30 @@ function assignFrames(
         }
         assignedDetectionIndexes.add(initial.candidateIndex);
         slotDetections.set(slotIndex, initial.detection);
-        updateSlot(slots[slotIndex], initial.detection);
+        updateSlot(slots[slotIndex], initial.detection, frame.timestamp);
         addDetectionObservations(
           reviewObservations,
           frame.timestamp,
           slots[slotIndex],
           initial.detection,
-          false,
+          undefined,
         );
       }
       initialized = true;
     } else if (initialized) {
-      const assignment = solveSlotAssignment(slots, candidates);
+      const assignment = solveSlotAssignment(slots, candidates, frame.timestamp);
+      const ambiguousCandidates = assignment.detectionIndexes.map(
+        (detectionIndex, slotIndex) => detectionIndex === undefined
+          ? undefined
+          : findAmbiguousCandidateDancerIds(
+              slots,
+              candidates,
+              assignment,
+              slotIndex,
+              detectionIndex,
+              frame.timestamp,
+            ),
+      );
       for (let slotIndex = 0; slotIndex < slots.length; slotIndex += 1) {
         const detectionIndex = assignment.detectionIndexes[slotIndex];
         if (detectionIndex === undefined) {
@@ -145,18 +171,21 @@ function assignFrames(
         }
 
         const detection = candidates[detectionIndex];
-        const ambiguous = isAmbiguousAssignment(slots[slotIndex], candidates);
         assignedDetectionIndexes.add(detectionIndex);
         slotDetections.set(slotIndex, detection);
-        updateSlot(slots[slotIndex], detection);
+        updateSlot(slots[slotIndex], detection, frame.timestamp);
         addDetectionObservations(
           reviewObservations,
           frame.timestamp,
           slots[slotIndex],
           detection,
-          ambiguous,
+          ambiguousCandidates[slotIndex],
         );
       }
+    } else {
+      reviewObservations.push(
+        ...slots.map((slot) => missingObservation(frame.timestamp, slot)),
+      );
     }
 
     const unassignedDetections = candidates.filter(
@@ -191,6 +220,8 @@ function assignFrames(
 function solveSlotAssignment(
   slots: SlotState[],
   detections: StableDancerDetection[],
+  targetTimestamp: number,
+  constraint?: AssignmentConstraint,
 ): AssignmentResult {
   const memo = new Map<string, AssignmentResult>();
 
@@ -212,8 +243,16 @@ function solveSlotAssignment(
     for (let detectionIndex = 0; detectionIndex < detections.length; detectionIndex += 1) {
       const detectionBit = 1 << detectionIndex;
       if ((usedMask & detectionBit) !== 0) continue;
+      if (
+        constraint?.slotIndex === slotIndex
+        && constraint.forbiddenDetectionIndex === detectionIndex
+      ) continue;
 
-      const pairCost = assignmentCost(slots[slotIndex], detections[detectionIndex]);
+      const pairCost = assignmentCost(
+        slots[slotIndex],
+        detections[detectionIndex],
+        targetTimestamp,
+      );
       if (!Number.isFinite(pairCost)) continue;
 
       const tail = visit(slotIndex + 1, usedMask | detectionBit);
@@ -233,12 +272,16 @@ function solveSlotAssignment(
   return visit(0, 0);
 }
 
-function assignmentCost(slot: SlotState, detection: StableDancerDetection): number {
+function assignmentCost(
+  slot: SlotState,
+  detection: StableDancerDetection,
+  targetTimestamp: number,
+): number {
   if (slot.positions.length === 0) {
     return 0.2 + (1 - detection.identityConfidence) * 0.15;
   }
 
-  const predicted = predictPosition(slot);
+  const predicted = predictPosition(slot, targetTimestamp);
   const stageDistance = distance(predicted, detection) / 100;
   if (slot.trackId !== detection.trackId && stageDistance > MAX_STAGE_DISTANCE / 100) {
     return Number.POSITIVE_INFINITY;
@@ -250,15 +293,28 @@ function assignmentCost(slot: SlotState, detection: StableDancerDetection): numb
   return stageDistance * 0.65 + bboxCost * 0.2 + confidenceCost + sameTrackBonus;
 }
 
-function isAmbiguousAssignment(
-  slot: SlotState,
+function findAmbiguousCandidateDancerIds(
+  slots: SlotState[],
   detections: StableDancerDetection[],
-): boolean {
-  const finiteCosts = detections
-    .map((detection) => assignmentCost(slot, detection))
-    .filter(Number.isFinite)
+  assignment: AssignmentResult,
+  slotIndex: number,
+  detectionIndex: number,
+  targetTimestamp: number,
+): number[] | undefined {
+  const alternative = solveSlotAssignment(slots, detections, targetTimestamp, {
+    slotIndex,
+    forbiddenDetectionIndex: detectionIndex,
+  });
+  if (!Number.isFinite(alternative.cost) || alternative.cost - assignment.cost >= AMBIGUITY_MARGIN) {
+    return undefined;
+  }
+
+  return slots
+    .filter((_, index) => (
+      assignment.detectionIndexes[index] !== alternative.detectionIndexes[index]
+    ))
+    .map((slot) => slot.dancerId)
     .sort((first, second) => first - second);
-  return finiteCosts.length > 1 && finiteCosts[1] - finiteCosts[0] < AMBIGUITY_MARGIN;
 }
 
 function updateProvisionalExtras(
@@ -349,14 +405,15 @@ function addDetectionObservations(
   timestamp: number,
   slot: SlotState,
   detection: StableDancerDetection,
-  ambiguous: boolean,
+  ambiguousCandidateDancerIds: number[] | undefined,
 ): void {
-  if (ambiguous) {
+  if (ambiguousCandidateDancerIds) {
     observations.push({
       timestamp,
       dancerId: slot.dancerId,
       reason: "identity-ambiguous",
       confidence: detection.identityConfidence,
+      candidateDancerIds: ambiguousCandidateDancerIds,
       sourceTrackId: detection.trackId,
     });
   }
@@ -384,20 +441,27 @@ function missingObservation(
   };
 }
 
-function updateSlot(slot: SlotState, detection: StableDancerDetection): void {
-  slot.positions.push({ x: detection.x, y: detection.y });
+function updateSlot(
+  slot: SlotState,
+  detection: StableDancerDetection,
+  timestamp: number,
+): void {
+  slot.positions.push({ x: detection.x, y: detection.y, timestamp });
   if (slot.positions.length > 2) slot.positions.shift();
   slot.bbox = { ...detection.bbox };
   slot.trackId = detection.trackId;
 }
 
-function predictPosition(slot: SlotState): StagePosition {
+function predictPosition(slot: SlotState, targetTimestamp: number): StagePosition {
   const latest = slot.positions[slot.positions.length - 1];
   if (slot.positions.length < 2) return latest;
   const previous = slot.positions[slot.positions.length - 2];
+  const sampleSeconds = latest.timestamp - previous.timestamp;
+  if (sampleSeconds <= 0) return latest;
+  const targetSeconds = targetTimestamp - latest.timestamp;
   return {
-    x: latest.x + (latest.x - previous.x),
-    y: latest.y + (latest.y - previous.y),
+    x: latest.x + ((latest.x - previous.x) / sampleSeconds) * targetSeconds,
+    y: latest.y + ((latest.y - previous.y) / sampleSeconds) * targetSeconds,
   };
 }
 
@@ -417,6 +481,43 @@ function distance(first: StagePosition, second: StagePosition): number {
 
 function detectionScore(detection: StableDancerDetection): number {
   return detection.confidence * detection.identityConfidence;
+}
+
+function compareCandidates(
+  first: StableDancerDetection,
+  second: StableDancerDetection,
+  slots: SlotState[],
+  targetTimestamp: number,
+): number {
+  const scoreDifference = detectionScore(second) - detectionScore(first);
+  if (scoreDifference !== 0) return scoreDifference;
+
+  const firstKnown = slots.some((slot) => slot.trackId === first.trackId);
+  const secondKnown = slots.some((slot) => slot.trackId === second.trackId);
+  if (firstKnown !== secondKnown) return firstKnown ? -1 : 1;
+
+  const firstDistance = nearestPredictedDistance(slots, first, targetTimestamp);
+  const secondDistance = nearestPredictedDistance(slots, second, targetTimestamp);
+  if (firstDistance !== secondDistance) return firstDistance - secondDistance;
+
+  return compareStrings(first.trackId, second.trackId) || first.x - second.x || first.y - second.y;
+}
+
+function nearestPredictedDistance(
+  slots: SlotState[],
+  detection: StableDancerDetection,
+  targetTimestamp: number,
+): number {
+  const distances = slots
+    .filter((slot) => slot.positions.length > 0)
+    .map((slot) => distance(predictPosition(slot, targetTimestamp), detection));
+  return distances.length > 0 ? Math.min(...distances) : Number.POSITIVE_INFINITY;
+}
+
+function compareStrings(first: string, second: string): number {
+  if (first < second) return -1;
+  if (first > second) return 1;
+  return 0;
 }
 
 function cloneDetection(detection: StableDancerDetection): StableDancerDetection {
