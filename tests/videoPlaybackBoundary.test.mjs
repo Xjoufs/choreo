@@ -70,6 +70,7 @@ test("video player observes status and track events", () => {
   assert.match(playerSource, /readyToPlay/);
   assert.match(playerSource, /error\?\.message/);
   assert.match(playerSource, /player\.videoTrack/);
+  assert.match(playerSource, /player\.videoTrack === null/);
 });
 
 test("video panel renders playback recovery that reloads the source", () => {

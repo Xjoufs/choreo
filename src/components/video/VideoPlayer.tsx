@@ -58,7 +58,11 @@ export default function VideoPlayer({
     if (status === "loading") {
       onPlaybackStateChange?.({ status: "loading" });
     } else if (status === "readyToPlay") {
-      onPlaybackStateChange?.({ status: "ready", hasVideoTrack: player.videoTrack !== null });
+      if (player.videoTrack === null) {
+        onPlaybackStateChange?.({ status: "error", message: "视频文件没有可播放的画面轨道。" });
+      } else {
+        onPlaybackStateChange?.({ status: "ready", hasVideoTrack: true });
+      }
     } else if (status === "error") {
       onPlaybackStateChange?.({
         status: "error",
@@ -68,7 +72,11 @@ export default function VideoPlayer({
   });
 
   useEventListener(player, "sourceLoad", () => {
-    onPlaybackStateChange?.({ status: "ready", hasVideoTrack: player.videoTrack !== null });
+    if (player.videoTrack === null) {
+      onPlaybackStateChange?.({ status: "error", message: "视频文件没有可播放的画面轨道。" });
+    } else {
+      onPlaybackStateChange?.({ status: "ready", hasVideoTrack: true });
+    }
   });
 
   useEventListener(player, "videoTrackChange", ({ videoTrack }) => {
