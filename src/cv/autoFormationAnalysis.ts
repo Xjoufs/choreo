@@ -68,6 +68,15 @@ interface StableCandidate extends StableDancerDetection {
   source: Candidate["source"];
 }
 
+interface ReviewIssueTiming {
+  dancerId?: number;
+  reason: FormationReviewIssue["reason"];
+  startTime: number;
+  endTime: number;
+}
+
+const reviewIssueTimings = new WeakMap<FormationReviewIssue, ReviewIssueTiming>();
+
 export function buildAutoFormationAnalysisRun(
   options: BuildAutoFormationAnalysisOptions,
 ): AutoFormationAnalysisRun {
@@ -91,6 +100,7 @@ export function buildAutoFormationAnalysisRun(
         Math.ceil(options.minStableSeconds * options.sampleFps),
       ),
     }),
+    options.sampleFps,
   ).slice(0, Math.max(1, options.maxFormations));
 
   const formations = segments.map((segment, index): Formation => ({
@@ -255,6 +265,7 @@ function buildStableSegments(options: {
 
 function mergeSimilarSegments(
   segments: AutoFormationSegment[],
+  sampleFps: number,
 ): AutoFormationSegment[] {
   const merged: AutoFormationSegment[] = [];
 
@@ -264,7 +275,7 @@ function mergeSimilarSegments(
       previous &&
       layoutDistance(previous.dancers, segment.dancers) <= MERGE_LAYOUT_DISTANCE
     ) {
-      merged[merged.length - 1] = mergeSegments(previous, segment);
+      merged[merged.length - 1] = mergeSegments(previous, segment, sampleFps);
     } else {
       merged.push(segment);
     }
@@ -291,6 +302,11 @@ function groupToSegment(
     group.flatMap((frame) => frame.identityBreaks),
   );
   const reviewIssues = groupFormationReviewObservations(
+    group.flatMap((frame) => frame.reviewObservations),
+    sampleFps,
+  );
+  recordReviewIssueTimings(
+    reviewIssues,
     group.flatMap((frame) => frame.reviewObservations),
     sampleFps,
   );
@@ -324,6 +340,7 @@ function groupToSegment(
 function mergeSegments(
   a: AutoFormationSegment,
   b: AutoFormationSegment,
+  sampleFps: number,
 ): AutoFormationSegment {
   const sourceFrameTimestamps = [
     ...a.sourceFrameTimestamps,
@@ -339,7 +356,7 @@ function mergeSegments(
     lowConfidence: a.lowConfidence || b.lowConfidence,
     needsReview: a.needsReview || b.needsReview,
     identityBreaks: uniqueIdentityBreaks([...a.identityBreaks, ...b.identityBreaks]),
-    reviewIssues: mergeReviewIssues(a.reviewIssues, b.reviewIssues),
+    reviewIssues: mergeReviewIssues(a.reviewIssues, b.reviewIssues, sampleFps),
     detectedPeople: Math.max(a.detectedPeople, b.detectedPeople),
     sourceFrameTimestamps,
     dancers: averageDancers([a.dancers, b.dancers], a.expectedPeople),
@@ -350,45 +367,162 @@ function mergeSegments(
 function mergeReviewIssues(
   first: FormationReviewIssue[],
   second: FormationReviewIssue[],
+  sampleFps: number,
 ): FormationReviewIssue[] {
-  const byIssueId = new Map<string, FormationReviewIssue>();
-  for (const issue of [...first, ...second]) {
-    const existing = byIssueId.get(issue.issueId);
-    if (!existing) {
-      byIssueId.set(issue.issueId, {
-        ...issue,
-        sourceTrackIds: [...issue.sourceTrackIds],
-        ...(issue.candidateDancerIds
-          ? { candidateDancerIds: [...issue.candidateDancerIds] }
-          : {}),
+  const maxGap = 1.5 / Math.max(sampleFps, 0.1);
+  const merged: FormationReviewIssue[] = [];
+  const issues = [...first, ...second]
+    .map(cloneReviewIssue)
+    .sort(compareReviewIssues);
+
+  for (const issue of issues) {
+    const previous = [...merged].reverse().find((candidate) => {
+      const issueTiming = getReviewIssueTiming(issue);
+      const candidateTiming = getReviewIssueTiming(candidate);
+      const gap = issueTiming.startTime - candidateTiming.endTime;
+      return (
+        candidate.dancerId === issue.dancerId &&
+        candidate.reason === issue.reason &&
+        gap <= maxGap
+      );
+    });
+    if (previous) {
+      const previousTiming = getReviewIssueTiming(previous);
+      const issueTiming = getReviewIssueTiming(issue);
+      previous.startTime = Math.min(previous.startTime, issue.startTime);
+      previous.endTime = Math.max(previous.endTime, issue.endTime);
+      previous.confidence = Math.min(previous.confidence, issue.confidence);
+      previous.sourceTrackIds = uniqueStrings([
+        ...previous.sourceTrackIds,
+        ...issue.sourceTrackIds,
+      ]);
+      previous.status =
+        previous.status === "open" || issue.status === "open"
+          ? "open"
+          : "resolved";
+      if (previous.candidateDancerIds || issue.candidateDancerIds) {
+        previous.candidateDancerIds = uniqueNumbers([
+          ...(previous.candidateDancerIds ?? []),
+          ...(issue.candidateDancerIds ?? []),
+        ]);
+      }
+      reviewIssueTimings.set(previous, {
+        dancerId: previous.dancerId,
+        reason: previous.reason,
+        startTime: Math.min(previousTiming.startTime, issueTiming.startTime),
+        endTime: Math.max(previousTiming.endTime, issueTiming.endTime),
       });
       continue;
     }
-    byIssueId.set(issue.issueId, {
-      ...existing,
-      startTime: Math.min(existing.startTime, issue.startTime),
-      endTime: Math.max(existing.endTime, issue.endTime),
-      sourceTrackIds: uniqueStrings([
-        ...existing.sourceTrackIds,
-        ...issue.sourceTrackIds,
-      ]),
-      status:
-        existing.status === "open" || issue.status === "open"
-          ? "open"
-          : "resolved",
-      ...(
-        existing.candidateDancerIds || issue.candidateDancerIds
-          ? {
-              candidateDancerIds: uniqueNumbers([
-                ...(existing.candidateDancerIds ?? []),
-                ...(issue.candidateDancerIds ?? []),
-              ]),
-            }
-          : {}
-      ),
+
+    issue.issueId = uniqueReviewIssueId(issue.issueId, merged);
+    merged.push(issue);
+  }
+  return merged;
+}
+
+function cloneReviewIssue(issue: FormationReviewIssue): FormationReviewIssue {
+  const clone: FormationReviewIssue = {
+    ...issue,
+    sourceTrackIds: [...issue.sourceTrackIds],
+    ...(issue.candidateDancerIds
+      ? { candidateDancerIds: [...issue.candidateDancerIds] }
+      : {}),
+  };
+  const timing = reviewIssueTimings.get(issue);
+  if (timing) reviewIssueTimings.set(clone, { ...timing });
+  return clone;
+}
+
+function compareReviewIssues(
+  first: FormationReviewIssue,
+  second: FormationReviewIssue,
+): number {
+  const firstTiming = getReviewIssueTiming(first);
+  const secondTiming = getReviewIssueTiming(second);
+  return (
+    firstTiming.startTime - secondTiming.startTime ||
+    firstTiming.endTime - secondTiming.endTime ||
+    (first.dancerId ?? -1) - (second.dancerId ?? -1) ||
+    compareStrings(first.reason, second.reason) ||
+    compareStrings(first.issueId, second.issueId)
+  );
+}
+
+function uniqueReviewIssueId(
+  issueId: string,
+  existing: FormationReviewIssue[],
+): string {
+  const used = new Set(existing.map((issue) => issue.issueId));
+  if (!used.has(issueId)) return issueId;
+  let suffix = 2;
+  while (used.has(`${issueId}-${suffix}`)) suffix += 1;
+  return `${issueId}-${suffix}`;
+}
+
+function recordReviewIssueTimings(
+  issues: FormationReviewIssue[],
+  observations: FormationReviewObservation[],
+  sampleFps: number,
+): void {
+  const maxGap = 1.5 / Math.max(sampleFps, 0.1);
+  const windows: Array<ReviewIssueTiming & { lastTimestamp: number }> = [];
+  const sortedObservations = [...observations].sort(compareReviewObservations);
+
+  for (const observation of sortedObservations) {
+    const current = [...windows].reverse().find((window) => (
+      window.dancerId === observation.dancerId &&
+      window.reason === observation.reason &&
+      observation.timestamp - window.lastTimestamp <= maxGap
+    ));
+    if (current) {
+      current.endTime = observation.timestamp;
+      current.lastTimestamp = observation.timestamp;
+    } else {
+      windows.push({
+        dancerId: observation.dancerId,
+        reason: observation.reason,
+        startTime: observation.timestamp,
+        endTime: observation.timestamp,
+        lastTimestamp: observation.timestamp,
+      });
+    }
+  }
+
+  for (const issue of issues) {
+    const matchingIndex = windows.findIndex((window) => (
+      window.dancerId === issue.dancerId && window.reason === issue.reason
+    ));
+    if (matchingIndex < 0) continue;
+    const [window] = windows.splice(matchingIndex, 1);
+    reviewIssueTimings.set(issue, {
+      dancerId: issue.dancerId,
+      reason: issue.reason,
+      startTime: window.startTime,
+      endTime: window.endTime,
     });
   }
-  return [...byIssueId.values()];
+}
+
+function getReviewIssueTiming(issue: FormationReviewIssue): ReviewIssueTiming {
+  return reviewIssueTimings.get(issue) ?? {
+    dancerId: issue.dancerId,
+    reason: issue.reason,
+    startTime: issue.startTime,
+    endTime: issue.endTime,
+  };
+}
+
+function compareReviewObservations(
+  first: FormationReviewObservation,
+  second: FormationReviewObservation,
+): number {
+  return (
+    first.timestamp - second.timestamp ||
+    (first.dancerId ?? -1) - (second.dancerId ?? -1) ||
+    compareStrings(first.reason, second.reason) ||
+    compareStrings(first.sourceTrackId, second.sourceTrackId)
+  );
 }
 
 function averageDancers(
@@ -614,6 +748,12 @@ function uniqueNumbers(values: number[]): number[] {
 
 function uniqueStrings(values: string[]): string[] {
   return [...new Set(values)].sort();
+}
+
+function compareStrings(first: string, second: string): number {
+  if (first < second) return -1;
+  if (first > second) return 1;
+  return 0;
 }
 
 function worstTrackingState(

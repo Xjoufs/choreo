@@ -244,6 +244,89 @@ assertEqual(
   "the repeated low-confidence interval remains actionable",
 );
 
+const mergedLowConfidence = buildAutoFormationAnalysisRun({
+  frames: [
+    trackedFrame(0, [{ trackId: "track-low", x: 0.09, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
+    trackedFrame(1, [{ trackId: "track-low", x: 0.09, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
+    trackedFrame(2, [{ trackId: "track-low", x: 0.19, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
+    trackedFrame(3, [{ trackId: "track-low", x: 0.1, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
+    trackedFrame(4, [{ trackId: "track-low", x: 0.1, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
+  ],
+  expectedPeople: 1,
+  sampleFps: 1,
+  maxFormations: 16,
+  minStableSeconds: 1,
+  calibration: null,
+  platform: "ios",
+  model: "test-pose",
+  engine: "mediapipe",
+});
+const mergedLowConfidenceIssues = mergedLowConfidence.formations[0].reviewIssues ?? [];
+assertEqual(mergedLowConfidence.formations.length, 1, "similar pre-merge segments create one formation");
+assertEqual(
+  mergedLowConfidenceIssues.length,
+  1,
+  "one continuous low-confidence period stays one issue after segment merge",
+);
+assertEqual(mergedLowConfidenceIssues[0]?.reason, "low-confidence", "merged issue keeps its reason");
+assertEqual(mergedLowConfidenceIssues[0]?.status, "open", "merged issue stays open");
+assertEqual(mergedLowConfidenceIssues[0]?.startTime, 0, "merged issue starts at the first sample");
+assertEqual(mergedLowConfidenceIssues[0]?.endTime, 4, "merged issue ends at the last sample");
+
+const overlappingIssueDuplicate = buildAutoFormationAnalysisRun({
+  frames: [
+    trackedFrame(1, [{ trackId: "track-overlap", x: 0.09, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
+    trackedFrame(1, [{ trackId: "track-overlap", x: 0.09, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
+    trackedFrame(1, [{ trackId: "track-overlap", x: 0.19, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
+    trackedFrame(1, [{ trackId: "track-overlap", x: 0.1, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
+    trackedFrame(1, [{ trackId: "track-overlap", x: 0.1, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
+  ],
+  expectedPeople: 1,
+  sampleFps: 1000,
+  maxFormations: 16,
+  minStableSeconds: 0,
+  calibration: null,
+  platform: "ios",
+  model: "test-pose",
+  engine: "mediapipe",
+});
+assertEqual(overlappingIssueDuplicate.formations.length, 1, "overlapping similar segments merge");
+assertEqual(
+  overlappingIssueDuplicate.formations[0].reviewIssues?.length ?? 0,
+  1,
+  "overlapping duplicate review issues deduplicate after segment merge",
+);
+
+const highFpsIssueIdCollision = buildAutoFormationAnalysisRun({
+  frames: [
+    trackedFrame(1, [{ trackId: "track-fast", x: 0.09, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
+    trackedFrame(1.001, [{ trackId: "track-fast", x: 0.09, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
+    trackedFrame(1.004, [{ trackId: "track-fast", x: 0.19, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
+    trackedFrame(1.005, [{ trackId: "track-fast", x: 0.1, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
+    trackedFrame(1.006, [{ trackId: "track-fast", x: 0.1, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
+  ],
+  expectedPeople: 1,
+  sampleFps: 1000,
+  maxFormations: 16,
+  minStableSeconds: 0,
+  calibration: null,
+  platform: "ios",
+  model: "test-pose",
+  engine: "mediapipe",
+});
+const highFpsCollisionIssues = highFpsIssueIdCollision.formations[0].reviewIssues ?? [];
+assertEqual(highFpsIssueIdCollision.formations.length, 1, "high-FPS similar segments still merge");
+assertEqual(
+  highFpsCollisionIssues.length,
+  2,
+  "rounded issue ID collisions do not merge discontinuous periods",
+);
+assertEqual(
+  new Set(highFpsCollisionIssues.map((issue) => issue.issueId)).size,
+  2,
+  "colliding review issue IDs are disambiguated deterministically",
+);
+
 const fragmented = buildAutoFormationAnalysisRun({
   frames: Array.from({ length: 36 }, (_, frameIndex) => trackedFrame(
     frameIndex / 2,
@@ -266,16 +349,40 @@ const fragmented = buildAutoFormationAnalysisRun({
   engine: "mediapipe",
 });
 assertEqual(
-  fragmented.formations.every(
-    (formation) => (formation.unassignedTracks?.length ?? 0) <= 1,
-  ),
-  true,
-  "four-person fragment churn does not create an unbounded unassigned list",
+  fragmented.formations[0].unassignedTracks?.length ?? 0,
+  1,
+  "the representative frame exposes exactly one current persistent extra",
+);
+assertEqual(
+  fragmented.formations[0].unassignedTracks?.[0].trackId,
+  "extra-18",
+  "the unassigned track carries representative-frame evidence",
 );
 assertEqual(
   fragmented.formations.flatMap((formation) => formation.reviewIssues ?? []).length < 12,
   true,
   "review intervals remain bounded by actionable periods",
+);
+const fragmentedExtraIssues = fragmented.formations.flatMap(
+  (formation) => formation.reviewIssues ?? [],
+).filter((issue) => issue.reason === "extra-detection");
+assertEqual(fragmentedExtraIssues.length, 1, "persistent extras create one continuous review issue");
+assertEqual(fragmentedExtraIssues[0]?.startTime, 0.5, "extra review begins after persistence is proven");
+assertEqual(fragmentedExtraIssues[0]?.endTime, 17.5, "extra review continues through the final sample");
+assertEqual(
+  fragmented.formations[0].dancers.every((dancer) => dancer.trackingState !== "lost"),
+  true,
+  "all four stable dancer slots remain assigned",
+);
+assertEqual(
+  fragmented.formations[0].dancers.map((dancer) => dancer.x).join(","),
+  "20,40,60,80",
+  "stable slots keep the four stage positions",
+);
+assertEqual(
+  fragmented.formations[0].dancers.map((dancer) => dancer.trackId).join(","),
+  "fragment-35-1,fragment-35-2,fragment-35-3,fragment-35-4",
+  "stable slots retain the latest native track evidence",
 );
 
 const continuousMotion = buildAutoFormationAnalysisRun({
