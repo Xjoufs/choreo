@@ -117,7 +117,7 @@ export default function HomeScreen() {
       return;
     }
 
-    const videoInfo = projectFile.video
+    const videoInfo = projectFile.video?.uri
       ? {
           uri: projectFile.video.uri,
           duration: projectFile.video.duration,

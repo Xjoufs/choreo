@@ -47,7 +47,9 @@ export interface ProjectMeta {
 }
 
 export interface VideoMeta {
-  uri: string;
+  uri?: string;
+  mediaPath?: string;
+  requiresRelink?: boolean;
   duration: number;
   format: string;
   fileSize?: number;

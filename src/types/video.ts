@@ -12,6 +12,9 @@ export interface VideoInfo {
   /** 本地文件 URI（由 expo-image-picker 返回） */
   uri: string;
 
+  /** App-owned relative media path for durable project reopening. */
+  mediaPath?: string;
+
   /** 视频时长（秒），由 picker 返回或后端计算 */
   duration: number;
 
@@ -36,7 +39,7 @@ export type VideoStatus = "none" | "loading" | "loaded" | "error";
 
 /** 视频错误信息 */
 export interface VideoError {
-  code: "PERMISSION_DENIED" | "CANCELLED" | "UNSUPPORTED_FORMAT" | "LOAD_FAILED";
+  code: "PERMISSION_DENIED" | "CANCELLED" | "UNSUPPORTED_FORMAT" | "LOAD_FAILED" | "VIDEO_MISSING" | "PLAYBACK_FAILED";
   message: string;
 }
 

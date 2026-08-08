@@ -12,6 +12,7 @@
     "test:product-boundary": "node tests/activeProductBoundary.test.mjs && node scripts/check-product-boundary.mjs",
     "check:video-playback": "node scripts/check-video-playback.mjs",
     "test:video-playback": "node tests/videoPlaybackBoundary.test.mjs && tsc --outDir .tmp-video-tests --module commonjs --moduleResolution node --target es2020 --noEmit false --skipLibCheck tests/videoPlaybackSync.test.ts src/components/video/playbackSync.ts && node .tmp-video-tests/tests/videoPlaybackSync.test.js && node scripts/check-video-playback.mjs",
+    "test:video-reference": "tsc tests/projectVideoReference.test.ts src/services/projectVideoReference.ts --outDir .tmp-tests/video-reference --module commonjs --target es2022 --esModuleInterop --skipLibCheck && node --test .tmp-tests/video-reference/tests/projectVideoReference.test.js",
     "check:ios-native": "node scripts/check-ios-native.mjs",
     "test:ios-native-check": "node tests/checkIosNative.test.mjs",
     "test:metro-hermes": "node tests/metroHermesCompatibility.test.mjs",
