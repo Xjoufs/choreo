@@ -326,7 +326,7 @@ const REVIEW_REASONS = new Set<FormationReviewIssue["reason"]>([
 function normalizePersistedReviewIssues(value: unknown): FormationReviewIssue[] {
   if (!Array.isArray(value)) return [];
 
-  return value.flatMap((candidate) => {
+  const validated = value.flatMap((candidate) => {
     if (!candidate || typeof candidate !== "object") return [];
     const issue = candidate as Record<string, unknown>;
     if (
@@ -368,6 +368,47 @@ function normalizePersistedReviewIssues(value: unknown): FormationReviewIssue[] 
       status: issue.status,
     } satisfies FormationReviewIssue];
   });
+
+  const merged = new Map<string, FormationReviewIssue>();
+  for (const issue of validated) {
+    const existing = merged.get(issue.issueId);
+    if (!existing) {
+      merged.set(issue.issueId, issue);
+      continue;
+    }
+
+    const semanticSource = existing.status === "open"
+      ? existing
+      : issue.status === "open"
+        ? issue
+        : existing;
+    const candidateDancerIds = existing.candidateDancerIds || issue.candidateDancerIds
+      ? Array.from(new Set([
+          ...(existing.candidateDancerIds ?? []),
+          ...(issue.candidateDancerIds ?? []),
+        ])).sort((a, b) => a - b)
+      : undefined;
+    merged.set(issue.issueId, {
+      issueId: existing.issueId,
+      ...(semanticSource.dancerId === undefined
+        ? {}
+        : { dancerId: semanticSource.dancerId }),
+      startTime: Math.min(existing.startTime, issue.startTime),
+      endTime: Math.max(existing.endTime, issue.endTime),
+      reason: semanticSource.reason,
+      confidence: Math.min(existing.confidence, issue.confidence),
+      ...(candidateDancerIds === undefined ? {} : { candidateDancerIds }),
+      sourceTrackIds: Array.from(new Set([
+        ...existing.sourceTrackIds,
+        ...issue.sourceTrackIds,
+      ])).sort(),
+      status: existing.status === "open" || issue.status === "open"
+        ? "open"
+        : "resolved",
+    });
+  }
+
+  return Array.from(merged.values());
 }
 
 function persistedReviewIssuesForSegment(

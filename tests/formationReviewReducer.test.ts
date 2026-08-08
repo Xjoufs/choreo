@@ -481,6 +481,129 @@ test("imported legacy formation and segment resolve together before marker compl
   assert.equal(resolved.choreography.formationMarkers[0].status, "done");
 });
 
+test("duplicate persisted issue ids merge deterministically and remain resolvable", () => {
+  const duplicateIssues = [
+    {
+      issueId: "duplicate-review",
+      dancerId: 1,
+      startTime: 2,
+      endTime: 3,
+      reason: "low-confidence",
+      confidence: 0.7,
+      candidateDancerIds: [1],
+      sourceTrackIds: ["track-z", "track-a"],
+      status: "resolved",
+    },
+    {
+      issueId: "duplicate-review",
+      dancerId: 2,
+      startTime: 1,
+      endTime: 4,
+      reason: "identity-ambiguous",
+      confidence: 0.4,
+      candidateDancerIds: [2, 1, 2],
+      sourceTrackIds: ["track-b", "track-a"],
+      status: "open",
+    },
+  ];
+  const formation = {
+    formationId: "duplicate-form",
+    name: "Formation 1",
+    videoTime: 2,
+    dancers: [
+      { id: 1, name: "1", x: 30, y: 80 },
+      { id: 2, name: "2", x: 70, y: 80 },
+    ],
+    isAIGenerated: true,
+    isManuallyEdited: false,
+    needsReview: true,
+    reviewIssues: duplicateIssues,
+  };
+  const imported = importProjectJSON(JSON.stringify({
+    version: "0.1.0",
+    project: { title: "Duplicate issues", bpm: 120, timeSignature: "4/4", dancerCount: 2 },
+    formations: [formation],
+    formationMarkers: [{
+      markerId: "duplicate-marker",
+      time: 2,
+      label: "F1",
+      status: "draft",
+      expectedPeople: 2,
+      linkedFormationId: "duplicate-form",
+    }],
+    autoAnalysis: {
+      engine: "mediapipe",
+      platform: "ios",
+      model: "test",
+      sampleFps: 1,
+      expectedPeople: 2,
+      applicationStatus: "applied",
+      frames: [],
+      segments: [{
+        segmentId: "duplicate-segment",
+        startTime: 1,
+        endTime: 4,
+        representativeTime: 2,
+        confidence: 0.7,
+        lowConfidence: false,
+        needsReview: true,
+        identityBreaks: [],
+        reviewIssues: duplicateIssues,
+        expectedPeople: 2,
+        detectedPeople: 2,
+        sourceFrameTimestamps: [1, 2, 3, 4],
+        dancers: formation.dancers,
+        linkedFormationId: "duplicate-form",
+      }],
+      formations: [formation],
+      formationMarkers: [],
+      formationTransitions: [],
+    },
+  }));
+  assert.ok(imported);
+
+  const importedIssue = imported.formations[0].reviewIssues;
+  assert.equal(importedIssue?.length, 1);
+  assert.equal(importedIssue?.[0].status, "open");
+  assert.equal(importedIssue?.[0].dancerId, 2);
+  assert.equal(importedIssue?.[0].reason, "identity-ambiguous");
+  assert.equal(importedIssue?.[0].startTime, 1);
+  assert.equal(importedIssue?.[0].endTime, 4);
+  assert.equal(importedIssue?.[0].confidence, 0.4);
+  assert.deepEqual(importedIssue?.[0].sourceTrackIds, ["track-a", "track-b", "track-z"]);
+  assert.deepEqual(importedIssue?.[0].candidateDancerIds, [1, 2]);
+  assert.equal(imported.autoAnalysis?.segments[0].reviewIssues.length, 1);
+
+  const base = createState();
+  const restored = choreographyReducer(base, {
+    type: "RESTORE_PROJECT_DATA",
+    payload: {
+      videoInfo: null,
+      videoStatus: "none",
+      calibration: null,
+      confirmedIds: [],
+      correctionPointsMap: {},
+      correctedPathsMap: {},
+      formations: imported.formations,
+      formationMarkers: imported.formationMarkers ?? [],
+      autoAnalysis: imported.autoAnalysis,
+      formationTransitions: [],
+      selectedFormationId: "duplicate-form",
+    },
+  });
+  const resolved = choreographyReducer(restored, {
+    type: "RESOLVE_FORMATION_REVIEW_ISSUE",
+    payload: {
+      formationId: "duplicate-form",
+      issueId: "duplicate-review",
+      dancerId: 2,
+    },
+  });
+  assert.equal(resolved.choreography.formations[0].needsReview, false);
+  assert.equal(resolved.autoAnalysis?.formations[0].needsReview, false);
+  assert.equal(resolved.autoAnalysis?.segments[0].needsReview, false);
+});
+
 test("formation review banner remounts collapsed for each formation", () => {
   const source = readFileSync(
     path.resolve(process.cwd(), "src/screens/StudioEditor.tsx"),
