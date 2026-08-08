@@ -9,6 +9,12 @@ import {
   takeFormationEditSnapshot,
   type FormationEditSnapshot,
 } from "./formationEditHistory";
+import {
+  resolveAllReviewIssues,
+  resolveFormationReviewIssue,
+  resolveReviewIssue,
+  type ResolveFormationReviewIssuePayload,
+} from "./formationReview";
 
 type EditableSnapshot = Pick<
   ChoreographyState,
@@ -141,6 +147,10 @@ export type ChoreographyAction =
       replaceExisting?: boolean;
     }
   | { type: "CONFIRM_FORMATION_REVIEW"; payload: string }
+  | {
+      type: "RESOLVE_FORMATION_REVIEW_ISSUE";
+      payload: ResolveFormationReviewIssuePayload;
+    }
   | { type: "CONFIRM_TRANSITION_REVIEW"; payload: string }
   | {
       type: "REBIND_FORMATION_TRACK";
@@ -219,7 +229,7 @@ function withEditHistory(
 
 /* ─── Reducer ──────────────────────────────────────────── */
 
-function choreographyReducer(
+export function choreographyReducer(
   state: ChoreographyState,
   action: ChoreographyAction,
 ): ChoreographyState {
@@ -457,11 +467,61 @@ function choreographyReducer(
         formationTransitions: appliedAnalysis.formationTransitions,
       });
     }
+    case "RESOLVE_FORMATION_REVIEW_ISSUE": {
+      const { formationId } = action.payload;
+      const formations = resolveFormationReviewIssue(
+        state.choreography.formations,
+        action.payload,
+      );
+      const analysisFormations = state.autoAnalysis
+        ? resolveFormationReviewIssue(state.autoAnalysis.formations, action.payload)
+        : [];
+      const analysisSegments = state.autoAnalysis?.segments.map((segment) =>
+        segment.linkedFormationId === formationId
+          ? resolveReviewIssue(segment, action.payload)
+          : segment,
+      ) ?? [];
+      const resolvedFormation = formations.find(
+        (formation) => formation.formationId === formationId,
+      ) ?? analysisFormations.find(
+        (formation) => formation.formationId === formationId,
+      );
+      const hasOpenReview = resolvedFormation?.needsReview ?? false;
+      const formationMarkers = state.choreography.formationMarkers.map((marker) =>
+        marker.linkedFormationId === formationId
+          ? {
+              ...marker,
+              status: hasOpenReview
+                ? marker.status === "done" ? "draft" as const : marker.status
+                : "done" as const,
+              lastRun: marker.lastRun
+                ? { ...marker.lastRun, needsReview: hasOpenReview }
+                : marker.lastRun,
+            }
+          : marker,
+      );
+
+      return withFormationEditHistory(state, {
+        choreography: {
+          ...state.choreography,
+          formations,
+          formationMarkers,
+        },
+        autoAnalysis: state.autoAnalysis
+          ? {
+              ...state.autoAnalysis,
+              formations: analysisFormations,
+              segments: analysisSegments,
+              formationMarkers,
+            }
+          : null,
+      });
+    }
     case "CONFIRM_FORMATION_REVIEW": {
       const formationId = action.payload;
       const resolveFormation = (formation: Formation): Formation =>
         formation.formationId === formationId
-          ? { ...formation, needsReview: false }
+          ? resolveAllReviewIssues(formation)
           : formation;
       const formations = state.choreography.formations.map(resolveFormation);
       const formationMarkers = state.choreography.formationMarkers.map((marker) =>
@@ -481,7 +541,7 @@ function choreographyReducer(
             formations: state.autoAnalysis.formations.map(resolveFormation),
             segments: state.autoAnalysis.segments.map((segment) =>
               segment.linkedFormationId === formationId
-                ? { ...segment, needsReview: false }
+                ? resolveAllReviewIssues(segment)
                 : segment,
             ),
             formationMarkers,

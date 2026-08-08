@@ -131,6 +131,8 @@ assertEqual(parsed?.formationTransitions?.length, 1, "formation transitions pers
 assertEqual(parsed?.formations[0].dancers[0].trackId, "track-1", "formation track identity persists");
 assertEqual(parsed?.formations[0].needsReview, true, "formation review state persists");
 assertEqual(parsed?.formations[0].unassignedTracks?.[0].trackId, "track-new", "unassigned track candidates persist for manual binding");
+assertEqual(parsed?.autoAnalysis?.segments[0].reviewIssues.length, 0, "persisted review issue arrays remain authoritative");
+assertEqual(parsed?.autoAnalysis?.formations[0].reviewIssues?.length, 1, "legacy auto-analysis formations receive a bounded issue");
 
 const legacy = importProjectJSON(JSON.stringify({
   version: "0.1.0",
@@ -163,6 +165,101 @@ assertEqual(legacy?.autoAnalysis?.engine, "mediapipe", "legacy native run receiv
 assertEqual(legacy?.autoAnalysis?.frames[0].persons[0].trackId, "pose-0", "legacy string pose id remains a string track id");
 assertEqual(legacy?.autoAnalysis?.frames[0].persons[0].bbox.x2, 40, "legacy project bbox migrates to x2");
 assertEqual(legacy?.autoAnalysis?.frames[0].needsReview, true, "legacy identity migration requires review");
+
+const repeatedLegacyBreaks = Array.from({ length: 10 }, (_, index) => ({
+  trackId: index % 2 === 0 ? "track-old" : "track-new",
+  timestamp: index / 10,
+  reason: index % 2 === 0 ? "low-confidence" : "reacquired",
+}));
+const legacyDiagnostics = importProjectJSON(JSON.stringify({
+  version: "0.1.0",
+  project: { title: "Legacy diagnostics", bpm: 120, timeSignature: "4/4", dancerCount: 1 },
+  formations: [{
+    formationId: "legacy-form-1",
+    name: "Formation 1",
+    videoTime: 2,
+    dancers: [{ id: 1, name: "1", x: 50, y: 80 }],
+    isAIGenerated: true,
+    isManuallyEdited: false,
+    needsReview: true,
+    identityBreaks: repeatedLegacyBreaks,
+    unassignedTracks: [{
+      trackId: "track-new",
+      x: 50,
+      y: 80,
+      confidence: 0.62,
+      trackingState: "reacquired",
+      identityConfidence: 0.52,
+    }],
+  }],
+  formationMarkers: [],
+  autoAnalysis: {
+    engine: "mediapipe",
+    platform: "ios",
+    model: "mediapipe-pose-landmarker",
+    sampleFps: 10,
+    expectedPeople: 1,
+    applicationStatus: "applied",
+    frames: [],
+    segments: [{
+      segmentId: "legacy-segment-1",
+      startTime: 1,
+      endTime: 3,
+      representativeTime: 2,
+      confidence: 0.62,
+      lowConfidence: true,
+      needsReview: true,
+      identityBreaks: repeatedLegacyBreaks,
+      expectedPeople: 1,
+      detectedPeople: 1,
+      sourceFrameTimestamps: [1, 2, 3],
+      dancers: [{ id: 1, name: "1", x: 50, y: 80 }],
+      unassignedTracks: [{
+        trackId: "track-new",
+        x: 50,
+        y: 80,
+        confidence: 0.62,
+        trackingState: "reacquired",
+        identityConfidence: 0.52,
+      }],
+      linkedFormationId: "legacy-form-1",
+    }],
+    formations: [],
+    formationMarkers: [],
+    formationTransitions: [],
+  },
+}));
+
+assertEqual(
+  legacyDiagnostics?.autoAnalysis?.segments[0]?.reviewIssues.length ?? 0,
+  1,
+  "legacy diagnostics normalize into one segment review issue",
+);
+assertEqual(
+  legacyDiagnostics?.autoAnalysis?.segments[0]?.identityBreaks.length ?? 0,
+  10,
+  "legacy raw segment identity diagnostics remain available",
+);
+assertEqual(
+  legacyDiagnostics?.autoAnalysis?.segments[0]?.unassignedTracks?.length ?? 0,
+  1,
+  "legacy raw unassigned track diagnostics remain available",
+);
+assertEqual(
+  legacyDiagnostics?.formations[0]?.reviewIssues?.length ?? 0,
+  1,
+  "legacy diagnostics normalize into one formation review issue",
+);
+assertEqual(
+  legacyDiagnostics?.formations[0]?.identityBreaks?.length ?? 0,
+  10,
+  "legacy raw formation identity diagnostics remain available",
+);
+assertEqual(
+  legacyDiagnostics?.autoAnalysis?.segments[0]?.reviewIssues[0]?.sourceTrackIds.length ?? 0,
+  2,
+  "legacy review issue deduplicates source track fragments",
+);
 
 const incompleteLegacy = importProjectJSON(JSON.stringify({
   version: "0.1.0",

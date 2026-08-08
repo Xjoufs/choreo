@@ -18,7 +18,7 @@ import {
   View,
 } from "react-native";
 
-import type { Formation } from "../types/formation";
+import type { Formation, FormationReviewIssue } from "../types/formation";
 import type { FormationTransition } from "../types/nativePose";
 
 import type { EditMode, StagePoint, VideoInfo } from "../types";
@@ -433,51 +433,16 @@ function StudioEditorInner() {
     });
   };
 
-  const bindSelectedFormationTrack = (trackId: string) => {
+  const resolveSelectedFormationIssue = (issueId: string, dancerId?: number) => {
     if (!selectedFormation) return;
-    const prompt = (Alert as typeof Alert & {
-      prompt?: (
-        title: string,
-        message?: string,
-        callbackOrButtons?: unknown,
-        type?: string,
-        defaultValue?: string,
-        keyboardType?: string,
-      ) => void;
-    }).prompt;
-    if (!prompt) {
-      Alert.alert("轨迹绑定", "手动轨迹绑定需要在 iOS development build 中使用。");
-      return;
-    }
-    prompt(
-      "绑定检测轨迹",
-      `将 ${trackId} 绑定到 1–${choreo.autoAnalysis?.expectedPeople ?? selectedFormation.dancers.length} 号舞者。`,
-      [
-        { text: "取消", style: "cancel" },
-        {
-          text: "绑定",
-          onPress: (value?: string) => {
-            const dancerId = Number.parseInt(value ?? "", 10);
-            const maxDancers = choreo.autoAnalysis?.expectedPeople ?? selectedFormation.dancers.length;
-            if (!Number.isInteger(dancerId) || dancerId < 1 || dancerId > maxDancers) {
-              Alert.alert("舞者编号无效", `请输入 1 到 ${maxDancers} 之间的编号。`);
-              return;
-            }
-            choreoDispatch({
-              type: "REBIND_FORMATION_TRACK",
-              payload: {
-                formationId: selectedFormation.formationId,
-                trackId,
-                dancerId,
-              },
-            });
-          },
-        },
-      ],
-      "plain-text",
-      "1",
-      "number-pad",
-    );
+    choreoDispatch({
+      type: "RESOLVE_FORMATION_REVIEW_ISSUE",
+      payload: {
+        formationId: selectedFormation.formationId,
+        issueId,
+        dancerId,
+      },
+    });
   };
 
   useEffect(() => {
@@ -896,7 +861,7 @@ function StudioEditorInner() {
               <FormationReviewBanner
                 formation={selectedFormation}
                 onConfirm={confirmSelectedFormationReview}
-                onBindTrack={bindSelectedFormationTrack}
+                onResolveIssue={resolveSelectedFormationIssue}
               />
               <TransitionReviewBanner
                 transition={selectedReviewTransition}
@@ -998,7 +963,7 @@ function StudioEditorInner() {
             <FormationReviewBanner
               formation={selectedFormation}
               onConfirm={confirmSelectedFormationReview}
-              onBindTrack={bindSelectedFormationTrack}
+              onResolveIssue={resolveSelectedFormationIssue}
             />
             <TransitionReviewBanner
               transition={selectedReviewTransition}
@@ -1147,16 +1112,21 @@ function AutoAnalysisBanner({
 interface FormationReviewBannerProps {
   formation: Formation | null;
   onConfirm: () => void;
-  onBindTrack: (trackId: string) => void;
+  onResolveIssue: (issueId: string, dancerId?: number) => void;
 }
 
 function FormationReviewBanner({
   formation,
   onConfirm,
-  onBindTrack,
+  onResolveIssue,
 }: FormationReviewBannerProps) {
+  const [showTechnicalDiagnostics, setShowTechnicalDiagnostics] = useState(false);
   if (!formation?.needsReview) return null;
-  const identityBreaks = formation.identityBreaks ?? [];
+  const openIssues = formation.reviewIssues?.filter(
+    (issue) => issue.status === "open",
+  ) ?? [];
+  const rawIdentityEvents = formation.identityBreaks ?? [];
+  const rawUnassignedCandidates = formation.unassignedTracks ?? [];
 
   return (
     <View style={styles.formationReviewPanel}>
@@ -1167,43 +1137,98 @@ function FormationReviewBanner({
       <Text style={styles.formationReviewDetail}>
         检测到舞者身份或位置可能不连续，请对照视频确认后再保存。
       </Text>
-      {identityBreaks.length > 0 ? (
-        identityBreaks.slice(0, 6).map((identityBreak, index) => (
-          <Text
-            key={`${identityBreak.trackId}-${identityBreak.timestamp}-${index}`}
-            style={styles.formationReviewTechnical}
-          >
-            轨迹 {identityBreak.trackId} · {identityBreak.reason} · {identityBreak.timestamp.toFixed(2)}s
-          </Text>
-        ))
-      ) : (
+      {openIssues.length === 0 && (
         <Text style={styles.formationReviewDetail}>
           检测置信度较低或身份不稳定。
         </Text>
       )}
-      {identityBreaks.length > 6 && (
-        <Text style={styles.formationReviewDetail}>
-          另有 {identityBreaks.length - 6} 条身份事件
-        </Text>
-      )}
-      {(formation.unassignedTracks ?? []).map((candidate) => (
-        <View key={candidate.trackId} style={styles.unassignedTrackRow}>
-          <Text style={styles.formationReviewDetail}>
-            未绑定轨迹 {candidate.trackId} · 置信度 {candidate.identityConfidence.toFixed(2)}
+      {openIssues.map((issue) => (
+        <View key={issue.issueId} style={styles.reviewIssueRow}>
+          <Text style={styles.reviewIssueTitle}>
+            {issue.dancerId ? `舞者 ${issue.dancerId}` : "待确认舞者"} · {formatReviewReason(issue.reason)}
           </Text>
-          <Pressable
-            style={styles.formationReviewConfirm}
-            onPress={() => onBindTrack(candidate.trackId)}
-          >
-            <Text style={styles.formationReviewConfirmText}>绑定到舞者</Text>
-          </Pressable>
+          <Text style={styles.formationReviewDetail}>
+            {formatReviewTimeRange(issue)} · 置信度 {issue.confidence.toFixed(2)}
+          </Text>
+          <View style={styles.reviewIssueActions}>
+            {issue.reason === "identity-ambiguous" && issue.candidateDancerIds?.length
+              ? issue.candidateDancerIds.map((candidateId) => (
+                  <Pressable
+                    key={candidateId}
+                    style={styles.reviewIssueAction}
+                    onPress={() => onResolveIssue(issue.issueId, candidateId)}
+                  >
+                    <Text style={styles.reviewIssueActionText}>选择舞者 {candidateId}</Text>
+                  </Pressable>
+                ))
+              : (
+                  <Pressable
+                    style={styles.reviewIssueAction}
+                    onPress={() => onResolveIssue(issue.issueId)}
+                  >
+                    <Text style={styles.reviewIssueActionText}>已核对</Text>
+                  </Pressable>
+                )}
+          </View>
         </View>
       ))}
+      <Pressable
+        style={styles.technicalDisclosure}
+        onPress={() => setShowTechnicalDiagnostics((visible) => !visible)}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: showTechnicalDiagnostics }}
+      >
+        <Text style={styles.technicalDisclosureText}>技术诊断</Text>
+        <Feather
+          name={showTechnicalDiagnostics ? "chevron-up" : "chevron-down"}
+          size={14}
+          color={STUDIO_COLORS.muted}
+        />
+      </Pressable>
+      {showTechnicalDiagnostics && (
+        <View style={styles.technicalDiagnosticsList}>
+          {rawIdentityEvents.map((event, index) => (
+            <Text
+              key={`${event.trackId}-${event.timestamp}-${index}`}
+              style={styles.formationReviewTechnical}
+            >
+              轨迹 {event.trackId} · {event.reason} · {event.timestamp.toFixed(2)}s
+            </Text>
+          ))}
+          {rawUnassignedCandidates.map((candidate) => (
+            <Text key={candidate.trackId} style={styles.formationReviewTechnical}>
+              未绑定轨迹 {candidate.trackId} · 置信度 {candidate.identityConfidence.toFixed(2)}
+            </Text>
+          ))}
+          {rawIdentityEvents.length === 0 && rawUnassignedCandidates.length === 0 && (
+            <Text style={styles.formationReviewTechnical}>没有原始轨迹诊断。</Text>
+          )}
+        </View>
+      )}
       <Pressable style={styles.formationReviewConfirm} onPress={onConfirm}>
-        <Text style={styles.formationReviewConfirmText}>确认这个队形</Text>
+        <Text style={styles.formationReviewConfirmText}>全部确认</Text>
       </Pressable>
     </View>
   );
+}
+
+function formatReviewReason(reason: FormationReviewIssue["reason"]): string {
+  switch (reason) {
+    case "missing-dancer":
+      return "舞者暂时丢失";
+    case "identity-ambiguous":
+      return "身份需要确认";
+    case "low-confidence":
+      return "识别置信度较低";
+    case "extra-detection":
+      return "检测到额外人物";
+    default:
+      return "旧版识别结果";
+  }
+}
+
+function formatReviewTimeRange(issue: FormationReviewIssue): string {
+  return `${issue.startTime.toFixed(2)}s–${issue.endTime.toFixed(2)}s`;
 }
 
 /* ─── Public component — relies on contexts from _layout.tsx ── */
@@ -1603,11 +1628,55 @@ const styles = StyleSheet.create({
     fontSize: 10,
     lineHeight: 15,
   },
-  unassignedTrackRow: {
-    gap: 4,
-    paddingTop: 4,
+  reviewIssueRow: {
+    gap: 5,
+    padding: 10,
+    borderRadius: 13,
     borderTopWidth: 1,
     borderTopColor: STUDIO_COLORS.hairline,
+    backgroundColor: STUDIO_COLORS.surface,
+  },
+  reviewIssueTitle: {
+    color: STUDIO_COLORS.text,
+    fontSize: 12,
+    fontWeight: "800",
+  },
+  reviewIssueActions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+  },
+  reviewIssueAction: {
+    minHeight: 36,
+    paddingHorizontal: 11,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 11,
+    backgroundColor: STUDIO_COLORS.accent,
+  },
+  reviewIssueActionText: {
+    color: STUDIO_COLORS.text,
+    fontSize: 11,
+    fontWeight: "800",
+  },
+  technicalDisclosure: {
+    minHeight: 38,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 10,
+    borderRadius: 12,
+    backgroundColor: STUDIO_COLORS.surface,
+  },
+  technicalDisclosureText: {
+    color: STUDIO_COLORS.muted,
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  technicalDiagnosticsList: {
+    gap: 3,
+    paddingHorizontal: 10,
+    paddingBottom: 4,
   },
   formationReviewConfirm: {
     alignSelf: "flex-start",

@@ -4,6 +4,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { DanceProjectFile } from "../types/project";
 import type { ChoreographyState } from "../state/ChoreographyContext";
 import type { EditorState } from "../types";
+import type { Formation, FormationReviewIssue } from "../types/formation";
 import { getProjectDancerCount } from "../utils/formationLayout";
 import { normalizeNativePoseAnalysisResponse } from "../native/ChoreoPose";
 import type { AutoFormationAnalysisRun, NativePoseEngine } from "../types/nativePose";
@@ -177,14 +178,27 @@ export function importProjectJSON(
       playbackSpeed: importedEditor.playbackSpeed ?? 1,
     };
     if (Array.isArray(parsed.formations)) {
-      parsed.formations = parsed.formations.map((f) => ({
-        ...f,
-        name: typeof f.name === 'string' ? f.name : `队形 (已修复)`,
-        dancers: (f.dancers || []).filter((d) =>
-          typeof d.x === 'number' && d.x >= 0 && d.x <= 100 &&
-          typeof d.y === 'number' && d.y >= 0 && d.y <= 100
-        ),
-      }));
+      parsed.formations = parsed.formations.map((formation) => {
+        const reviewIssues = Array.isArray(formation.reviewIssues)
+          ? formation.reviewIssues
+          : legacyReviewIssuesForFormation(formation);
+        return {
+          ...formation,
+          name: typeof formation.name === "string" ? formation.name : "队形 (已修复)",
+          dancers: (formation.dancers || []).filter((dancer) =>
+            typeof dancer.x === "number" && dancer.x >= 0 && dancer.x <= 100 &&
+            typeof dancer.y === "number" && dancer.y >= 0 && dancer.y <= 100
+          ),
+          identityBreaks: Array.isArray(formation.identityBreaks)
+            ? formation.identityBreaks
+            : [],
+          unassignedTracks: Array.isArray(formation.unassignedTracks)
+            ? formation.unassignedTracks
+            : [],
+          reviewIssues,
+          needsReview: reviewIssues.some((issue) => issue.status === "open"),
+        };
+      });
     } else {
       parsed.formations = [];
     }
@@ -241,16 +255,40 @@ function normalizePersistedAutoAnalysis(
     : "mediapipe";
   const normalizedResponse = normalizeNativePoseAnalysisResponse(analysis, engine);
   const segments = Array.isArray(analysis.segments)
-    ? analysis.segments.map((segment) => ({
-        ...segment,
-        needsReview: segment.needsReview ?? segment.lowConfidence ?? false,
-        identityBreaks: Array.isArray(segment.identityBreaks)
-          ? segment.identityBreaks
-          : [],
-        unassignedTracks: Array.isArray(segment.unassignedTracks)
-          ? segment.unassignedTracks
-          : [],
-      }))
+    ? analysis.segments.map((segment) => {
+        const reviewIssues = Array.isArray(segment.reviewIssues)
+          ? segment.reviewIssues
+          : legacyReviewIssuesForSegment(segment);
+        return {
+          ...segment,
+          needsReview: reviewIssues.some((issue) => issue.status === "open"),
+          identityBreaks: Array.isArray(segment.identityBreaks)
+            ? segment.identityBreaks
+            : [],
+          unassignedTracks: Array.isArray(segment.unassignedTracks)
+            ? segment.unassignedTracks
+            : [],
+          reviewIssues,
+        };
+      })
+    : [];
+  const formations = Array.isArray(analysis.formations)
+    ? analysis.formations.map((formation) => {
+        const reviewIssues = Array.isArray(formation.reviewIssues)
+          ? formation.reviewIssues
+          : legacyReviewIssuesForFormation(formation);
+        return {
+          ...formation,
+          identityBreaks: Array.isArray(formation.identityBreaks)
+            ? formation.identityBreaks
+            : [],
+          unassignedTracks: Array.isArray(formation.unassignedTracks)
+            ? formation.unassignedTracks
+            : [],
+          reviewIssues,
+          needsReview: reviewIssues.some((issue) => issue.status === "open"),
+        };
+      })
     : [];
 
   return {
@@ -259,7 +297,7 @@ function normalizePersistedAutoAnalysis(
     applicationStatus: analysis.applicationStatus ?? "applied",
     frames: normalizedResponse.frames,
     segments,
-    formations: Array.isArray(analysis.formations) ? analysis.formations : [],
+    formations,
     formationMarkers: Array.isArray(analysis.formationMarkers)
       ? analysis.formationMarkers
       : [],
@@ -267,6 +305,70 @@ function normalizePersistedAutoAnalysis(
       ? analysis.formationTransitions
       : [],
   };
+}
+
+function uniqueLegacyTrackIds(item: {
+  identityBreaks?: Array<{ trackId: string }>;
+  unassignedTracks?: Array<{ trackId: string }>;
+}): string[] {
+  return Array.from(new Set([
+    ...(Array.isArray(item.identityBreaks)
+      ? item.identityBreaks.map((event) => event.trackId)
+      : []),
+    ...(Array.isArray(item.unassignedTracks)
+      ? item.unassignedTracks.map((candidate) => candidate.trackId)
+      : []),
+  ].filter((trackId) => typeof trackId === "string" && trackId.length > 0))).sort();
+}
+
+function legacyReviewIssuesForSegment(
+  segment: AutoFormationAnalysisRun["segments"][number],
+): FormationReviewIssue[] {
+  const hasLegacyReview =
+    segment.needsReview === true ||
+    segment.lowConfidence === true ||
+    (Array.isArray(segment.identityBreaks) && segment.identityBreaks.length > 0) ||
+    (Array.isArray(segment.unassignedTracks) && segment.unassignedTracks.length > 0);
+  if (!hasLegacyReview) return [];
+
+  return [{
+    issueId: `legacy-segment-${segment.segmentId}`,
+    startTime: segment.startTime,
+    endTime: segment.endTime,
+    reason: "legacy",
+    confidence: Number.isFinite(segment.confidence) ? segment.confidence : 0,
+    sourceTrackIds: uniqueLegacyTrackIds(segment),
+    status: "open",
+  }];
+}
+
+function legacyReviewIssuesForFormation(formation: Formation): FormationReviewIssue[] {
+  const identityBreaks = Array.isArray(formation.identityBreaks)
+    ? formation.identityBreaks
+    : [];
+  const unassignedTracks = Array.isArray(formation.unassignedTracks)
+    ? formation.unassignedTracks
+    : [];
+  if (!formation.needsReview && identityBreaks.length === 0 && unassignedTracks.length === 0) {
+    return [];
+  }
+
+  const timestamps = identityBreaks
+    .map((event) => event.timestamp)
+    .filter((timestamp) => Number.isFinite(timestamp));
+  const confidence = unassignedTracks.reduce(
+    (lowest, candidate) => Math.min(lowest, candidate.identityConfidence),
+    1,
+  );
+  return [{
+    issueId: `legacy-formation-${formation.formationId}`,
+    startTime: timestamps.length > 0 ? Math.min(...timestamps) : formation.videoTime,
+    endTime: timestamps.length > 0 ? Math.max(...timestamps) : formation.videoTime,
+    reason: "legacy",
+    confidence: unassignedTracks.length > 0 ? confidence : 0,
+    sourceTrackIds: uniqueLegacyTrackIds(formation),
+    status: "open",
+  }];
 }
 
 /* ─── Persistence ────────────────────────────────────────── */

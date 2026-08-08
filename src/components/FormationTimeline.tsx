@@ -203,11 +203,14 @@ export default function FormationTimeline() {
       >
         {formations.map((formation, index) => {
           const marker = markersByFormationId.get(formation.formationId);
+          const unresolvedCount = formation.reviewIssues?.filter(
+            (issue) => issue.status === "open",
+          ).length ?? 0;
           return (
             <View key={formation.formationId} style={styles.cardWrap}>
-              {formation.needsReview && (
+              {unresolvedCount > 0 && (
                 <Text style={styles.identityReviewStatus}>
-                  身份待复核 · {formation.identityBreaks?.length ?? 0} 条异常
+                  身份待复核 · {unresolvedCount} 个区间
                 </Text>
               )}
               {marker && (
