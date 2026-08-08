@@ -103,7 +103,18 @@ async function createProject(options = {}) {
   );
   await writeFile(
     join(root, "modules/choreo-pose/ios/ChoreoPoseModule.swift"),
-    "Name(\"ChoreoPose\")\nAsyncFunction(\"analyzeVideo\")\nrequest[\"engine\"]\ncase .vision2D\ncase .mediaPipe\nInt(ceil(durationSeconds / frameStep))\ncgImage = try generator.copyCGImage\ncatch {\n",
+    `Name("ChoreoPose")
+AsyncFunction("analyzeVideo")
+request["engine"]
+case .vision2D
+case .mediaPipe
+Int(ceil(durationSeconds / frameStep))
+cgImage = try generator.copyCGImage
+catch {
+${options.unsortedObservationPrefix
+  ? "let acceptedObservations = observations.prefix(8)"
+  : "let acceptedObservations = observations.sorted { $0.confidence > $1.confidence }.prefix(min(expectedPeople + 1, 8))"}
+`,
     "utf8",
   );
   await writeFile(
@@ -125,7 +136,7 @@ async function createProject(options = {}) {
   );
   await writeFile(
     join(root, "modules/choreo-pose/ios/MediaPipePoseDetector.swift"),
-    "PoseLandmarker options.baseOptions.modelAssetPath\n",
+    `PoseLandmarker options.baseOptions.modelAssetPath\noptions.numPoses = max(1, min(expectedPeople + ${options.tooManyRequestedPoses ? 2 : 1}, 8))\n`,
     "utf8",
   );
   await writeFile(
@@ -257,6 +268,24 @@ assert.equal(
   true,
   "readiness must verify the Xcode 26 Vision joint key is converted to String",
 );
+assert.equal(
+  ready.checks.some((check) => check.id === "native-surplus-bound" && check.ok),
+  true,
+  "readiness must require a sorted expectedPeople + 1 native surplus bound",
+);
+
+for (const surplusCase of [
+  { options: { tooManyRequestedPoses: true }, name: "an expectedPeople + 2 detector request" },
+  { options: { unsortedObservationPrefix: true }, name: "an unsorted prefix(8) observation cap" },
+]) {
+  const root = await createProject(surplusCase.options);
+  const report = await createIosNativeReadinessReport(root);
+  assert.equal(
+    report.checks.some((check) => check.id === "native-surplus-bound" && !check.ok),
+    true,
+    `readiness must reject ${surplusCase.name}`,
+  );
+}
 
 const legacyVisionKeyRoot = await createProject({ legacyVisionJointName: true });
 const legacyVisionKey = await createIosNativeReadinessReport(legacyVisionKeyRoot);

@@ -201,6 +201,23 @@ export async function createIosNativeReadinessReport(rootDir = ROOT) {
   );
 
   checks.push(
+    /expectedPeople\s*\+\s*1/.test(mediaPipeDetector) &&
+      /sorted\s*\{[^}]*confidence/.test(swiftModule) &&
+      /prefix\(min\(expectedPeople\s*\+\s*1,\s*8\)\)/.test(swiftModule)
+      ? pass(
+          "native-surplus-bound",
+          "native surplus bound",
+          "MediaPipe requests one bounded surplus pose and the module keeps only the most confident expectedPeople + 1 observations.",
+        )
+      : fail(
+          "native-surplus-bound",
+          "native surplus bound",
+          "Native pose collection requests too many surplus poses or caps observations before sorting by confidence.",
+          "Request and retain at most expectedPeople + 1 observations, capped at 8, after sorting by confidence.",
+        ),
+  );
+
+  checks.push(
     poseModels.includes('"trackId"') &&
       poseModels.includes('"trackingState"') &&
       poseModels.includes('"identityConfidence"') &&

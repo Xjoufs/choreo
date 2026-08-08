@@ -12,7 +12,7 @@ final class MediaPipePoseDetector: NativePoseDetector {
     let options = PoseLandmarkerOptions()
     options.baseOptions.modelAssetPath = modelURL.path
     options.runningMode = .video
-    options.numPoses = min(max(expectedPeople + 2, 1), 8)
+    options.numPoses = max(1, min(expectedPeople + 1, 8))
     options.minPoseDetectionConfidence = 0.35
     options.minPosePresenceConfidence = 0.35
     options.minTrackingConfidence = 0.35

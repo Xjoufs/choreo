@@ -58,7 +58,9 @@ public class ChoreoPoseModule: Module {
         try detector.detect(
           cgImage: cgImage,
           timestampMilliseconds: Int(timestamp * 1000.0)
-        ).prefix(8)
+        )
+        .sorted { $0.confidence > $1.confidence }
+        .prefix(min(expectedPeople + 1, 8))
       )
       let tracked = tracker.update(
         cgImage: cgImage,
