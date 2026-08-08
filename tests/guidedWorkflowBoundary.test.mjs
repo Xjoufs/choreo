@@ -237,3 +237,103 @@ test("formation timeline navigates only from normal card press", () => {
   assert.match(handler, /else \{[\s\S]*?SET_SELECTED_FORMATION_ID[\s\S]*?onFormationPress\?\.\(formationId\)/);
   assert.doesNotMatch(source, /handleLongPress[\s\S]{0,350}onFormationPress/);
 });
+
+test("dedicated formation route is thin and registered without a native header", () => {
+  assert.equal(existsSync("app/formation/[formationId].tsx"), true);
+  const route = read("app/formation/[formationId].tsx");
+  const layout = read("app/_layout.tsx");
+
+  assert.match(route, /import FormationEditorScreen from/);
+  assert.match(route, /return <FormationEditorScreen\s*\/>/);
+  assert.doesNotMatch(
+    route,
+    /useChoreography|components\/FormationEditor|VideoPanel|ProjectOverflowMenu/,
+  );
+  assert.match(
+    layout,
+    /<Stack\.Screen\s+name="formation\/\[formationId\]"\s+options=\{\{ headerShown: false \}\}\s*\/>/,
+  );
+});
+
+test("formation screen validates an array route param before selecting in an effect", () => {
+  const source = read("src/screens/FormationEditorScreen.tsx");
+  const effectStart = source.indexOf("useEffect(");
+  const invalidStart = source.indexOf("if (!currentFormation)");
+  const invalidContent = source.indexOf("队形不存在", invalidStart);
+  const validStart = source.indexOf("\n\n  return (", invalidContent);
+  const effect = source.slice(effectStart, invalidStart);
+  const invalidState = source.slice(invalidStart, validStart);
+
+  assert.match(source, /Array\.isArray\(params\.formationId\)/);
+  assert.match(source, /formations\.find\(\s*\(item\) => item\.formationId === formationId/);
+  assert.ok(effectStart >= 0 && invalidStart > effectStart);
+  assert.match(effect, /if\s*\(\s*!currentFormation/);
+  assert.match(effect, /selectedFormationId === currentFormation\.formationId/);
+  assert.match(effect, /SET_SELECTED_FORMATION_ID/);
+  assert.doesNotMatch(source.slice(0, effectStart), /SET_SELECTED_FORMATION_ID/);
+  assert.match(invalidState, /队形不存在/);
+  assert.match(invalidState, /router\.replace\("\/editor"\)/);
+  assert.doesNotMatch(invalidState, /<FormationEditor|<VideoPanel/);
+});
+
+test("dedicated formation screen keeps the stage primary and navigates adjacent formations", () => {
+  const source = read("src/screens/FormationEditorScreen.tsx");
+
+  assert.match(source, /useState\(false\)/);
+  assert.match(source, /<Header[\s\S]*?canUndo=[\s\S]*?canRedo=[\s\S]*?onUndo=[\s\S]*?onRedo=[\s\S]*?onSave=[\s\S]*?saveStatus=/);
+  assert.match(source, /accessibilityState=\{\{ expanded: videoExpanded \}\}/);
+  assert.match(source, /videoExpanded\s*\?\s*\(\s*<VideoPanel variant="compact"\s*\/>\s*\)\s*:\s*null/);
+  assert.match(source, /<FormationEditor showToolbar=\{false\} showFooter=\{false\}\s*\/>/);
+  assert.match(source, /const previousFormation/);
+  assert.match(source, /const nextFormation/);
+  assert.match(source, /router\.replace\(\{\s*pathname:\s*"\/formation\/\[formationId\]"/);
+  assert.doesNotMatch(
+    source,
+    /ProjectOverflowMenu|AnalysisStep|ReviewStep|identityBreaks|unassignedTracks|FormationTimeline/,
+  );
+});
+
+test("formation editor defaults preserve existing chrome and guard only its wrappers", () => {
+  const source = read("src/components/FormationEditor.tsx");
+
+  assert.match(source, /showToolbar\?: boolean/);
+  assert.match(source, /showFooter\?: boolean/);
+  assert.match(source, /showToolbar = true/);
+  assert.match(source, /showFooter = true/);
+  assert.equal(source.match(/showToolbar\s*&&/g)?.length, 1);
+  assert.equal(source.match(/showFooter\s*&&/g)?.length, 1);
+  assert.match(source, /showToolbar\s*&&\s*\(\s*<View style=\{styles\.toolbar\}>/);
+  assert.match(source, /showFooter\s*&&\s*\(\s*<View style=\{styles\.footer\}>/);
+  assert.match(source, /style=\{styles\.stageWrapper\}/);
+  assert.match(source, /style=\{styles\.depthControls\}/);
+});
+
+test("compact video reuses one player and replaces the full control surface", () => {
+  const source = read("src/components/VideoPanel.tsx");
+  const controlsStart = source.indexOf("{/* Controls */}");
+  const controlsEnd = source.indexOf("</View>\n  );", controlsStart);
+  const controls = source.slice(controlsStart, controlsEnd);
+
+  assert.match(source, /variant\?: "full" \| "compact"/);
+  assert.match(source, /variant = "full"/);
+  assert.equal(source.match(/<VideoPlayer\b/g)?.length, 1);
+  assert.match(source, /const videoDisplayHeight = variant === "compact" \? Math\.min\(videoHeight, 96\) : videoHeight/);
+  assert.match(source, /height: videoDisplayHeight/);
+  assert.match(controls, /variant === "compact"/);
+  assert.match(controls, /accessibilityLabel=\{editor\.isPlaying \? "暂停视频" : "播放视频"\}/);
+  assert.match(controls, /styles\.compactPlayButton/);
+  assert.match(controls, /<PlayerControls/);
+  assert.match(source, /compactPlayButton:\s*\{[\s\S]*?width:\s*44[\s\S]*?height:\s*44/);
+});
+
+test("invalid recovery and adjacent navigation controls expose 44 point accessibility boundaries", () => {
+  const source = read("src/screens/FormationEditorScreen.tsx");
+
+  assert.match(source, /accessibilityLabel="返回复核"/);
+  assert.match(source, /accessibilityLabel="上一个队形"/);
+  assert.match(source, /accessibilityLabel="下一个队形"/);
+  assert.match(source, /accessibilityState=\{\{ disabled: !previousFormation \}\}/);
+  assert.match(source, /accessibilityState=\{\{ disabled: !nextFormation \}\}/);
+  assert.match(source, /navigationButton:\s*\{[\s\S]*?minWidth:\s*44[\s\S]*?minHeight:\s*44/);
+  assert.match(source, /returnButton:\s*\{[\s\S]*?minHeight:\s*44/);
+});

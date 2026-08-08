@@ -31,7 +31,15 @@ const DRAG_THRESHOLD = 1.5;
 
 /* ─── 组件 ──────────────────────────────────────────────── */
 
-export default function FormationEditor() {
+interface FormationEditorProps {
+  showToolbar?: boolean;
+  showFooter?: boolean;
+}
+
+export default function FormationEditor({
+  showToolbar = true,
+  showFooter = true,
+}: FormationEditorProps) {
   const stageRef = useRef<View | HTMLDivElement | null>(null);
 
   const editor = useFormationEditor(stageRef);
@@ -320,33 +328,35 @@ export default function FormationEditor() {
   return (
     <View style={styles.container}>
       {/* ── 工具栏 ── */}
-      <View style={styles.toolbar}>
-        <Text style={styles.formationName} numberOfLines={1}>
-          {String(selectedFormation.name ?? '')}
-        </Text>
-        <Text style={styles.dancerCount}>
-          {dancers.length} 人
-        </Text>
-        <View style={styles.toolbarActions}>
-          <ToolButton
-            icon="copy"
-            label="复制"
-            onPress={copyFormation}
-          />
-          <ToolButton
-            icon="rotate-ccw"
-            label="撤销"
-            disabled={!canUndo}
-            onPress={undo}
-          />
-          <ToolButton
-            icon="rotate-cw"
-            label="重做"
-            disabled={!canRedo}
-            onPress={redo}
-          />
+      {showToolbar && (
+        <View style={styles.toolbar}>
+          <Text style={styles.formationName} numberOfLines={1}>
+            {String(selectedFormation.name ?? '')}
+          </Text>
+          <Text style={styles.dancerCount}>
+            {dancers.length} 人
+          </Text>
+          <View style={styles.toolbarActions}>
+            <ToolButton
+              icon="copy"
+              label="复制"
+              onPress={copyFormation}
+            />
+            <ToolButton
+              icon="rotate-ccw"
+              label="撤销"
+              disabled={!canUndo}
+              onPress={undo}
+            />
+            <ToolButton
+              icon="rotate-cw"
+              label="重做"
+              disabled={!canRedo}
+              onPress={redo}
+            />
+          </View>
         </View>
-      </View>
+      )}
 
       {/* ── SVG 舞台 ── */}
       <View
@@ -459,11 +469,13 @@ export default function FormationEditor() {
       )}
 
       {/* ── 底部操作提示 ── */}
-      <View style={styles.footer}>
-        <Text style={styles.footerText}>
-          点击空白添加 · 拖拽移动 · {Platform.OS === "web" ? "右键" : "长按"}删除 · 点击编号改名
-        </Text>
-      </View>
+      {showFooter && (
+        <View style={styles.footer}>
+          <Text style={styles.footerText}>
+            点击空白添加 · 拖拽移动 · {Platform.OS === "web" ? "右键" : "长按"}删除 · 点击编号改名
+          </Text>
+        </View>
+      )}
 
       {/* ── 名称编辑输入框 ── */}
       {editingDancerId !== null && (

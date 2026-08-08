@@ -37,6 +37,7 @@ import VideoPlayer, { type VideoPlaybackState } from "./video/VideoPlayer";
 import { createRetryRequest, type RetryRequest } from "./video/videoPlaybackState";
 
 interface VideoPanelProps {
+  variant?: "full" | "compact";
   calibrationMode?: boolean;
   calibrationPoints?: StagePoint[];
   onCalibrationPoint?: (point: StagePoint) => void;
@@ -51,6 +52,7 @@ const CALIBRATION_POINT_LABELS = ["左后", "右后", "右前", "左前"] as con
 const CALIBRATION_ORDER_HINT = "1 左后 / 2 右后 / 3 右前 / 4 左前";
 
 export default function VideoPanel({
+  variant = "full",
   calibrationMode = false,
   calibrationPoints = [],
   onCalibrationPoint,
@@ -171,6 +173,7 @@ export default function VideoPanel({
   const maxVideoHeight = Math.min(480, windowHeight * 0.45);
   const naturalHeight = containerWidth / videoAspectRatio;
   const videoHeight = Math.min(naturalHeight, maxVideoHeight);
+  const videoDisplayHeight = variant === "compact" ? Math.min(videoHeight, 96) : videoHeight;
 
   // T-047D: Contain-mode video rect for overlay coordinate mapping
   const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
@@ -296,7 +299,7 @@ export default function VideoPanel({
       <View
         ref={videoAreaRef}
         nativeID="video-container-area"
-        style={[styles.videoArea, { height: videoHeight }]}
+        style={[styles.videoArea, { height: videoDisplayHeight }]}
         onLayout={handleVideoLayout}
       >
         <VideoPlayer
@@ -391,21 +394,48 @@ export default function VideoPanel({
       </View>
 
       {/* Controls */}
-      <PlayerControls
-        isPlaying={editor.isPlaying}
-        currentTime={editor.currentTime}
-        duration={duration}
-        playbackSpeed={editor.playbackSpeed}
-        isMuted={isMuted}
-        onTogglePlay={handleTogglePlay}
-        onSeek={handleSeek}
-        onSpeedChange={handleSpeedChange}
-        onToggleMute={handleToggleMute}
-        markers={formationMarkers}
-        onAddMarker={onAddFormationMarker}
-        onMarkerPress={onFormationMarkerPress}
-        onDeleteMarker={onDeleteFormationMarker}
-      />
+      {variant === "compact" ? (
+        <View style={styles.compactControls}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={editor.isPlaying ? "暂停视频" : "播放视频"}
+            style={({ pressed }) => [
+              styles.compactPlayButton,
+              pressed && styles.compactPlayButtonPressed,
+            ]}
+            onPress={handleTogglePlay}
+          >
+            <Feather
+              name={editor.isPlaying ? "pause" : "play"}
+              size={18}
+              color="#ffffff"
+            />
+          </Pressable>
+          <Text style={styles.compactTime}>
+            {Math.floor(editor.currentTime / 60)}:
+            {Math.floor(editor.currentTime % 60).toString().padStart(2, "0")}
+            {" / "}
+            {Math.floor(duration / 60)}:
+            {Math.floor(duration % 60).toString().padStart(2, "0")}
+          </Text>
+        </View>
+      ) : (
+        <PlayerControls
+          isPlaying={editor.isPlaying}
+          currentTime={editor.currentTime}
+          duration={duration}
+          playbackSpeed={editor.playbackSpeed}
+          isMuted={isMuted}
+          onTogglePlay={handleTogglePlay}
+          onSeek={handleSeek}
+          onSpeedChange={handleSpeedChange}
+          onToggleMute={handleToggleMute}
+          markers={formationMarkers}
+          onAddMarker={onAddFormationMarker}
+          onMarkerPress={onFormationMarkerPress}
+          onDeleteMarker={onDeleteFormationMarker}
+        />
+      )}
     </View>
   );
 }
@@ -420,6 +450,30 @@ const styles = StyleSheet.create({
     position: "relative",
     width: "100%",
     backgroundColor: "#121516",
+  },
+  compactControls: {
+    minHeight: 44,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 8,
+    backgroundColor: "#121516",
+  },
+  compactPlayButton: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 12,
+  },
+  compactPlayButtonPressed: {
+    backgroundColor: "rgba(255,255,255,0.12)",
+  },
+  compactTime: {
+    color: "#ffffff",
+    fontSize: 13,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
   },
   calibrationHitArea: {
     ...StyleSheet.absoluteFillObject,

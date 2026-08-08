@@ -26,6 +26,7 @@ export default function RootLayout() {
               name="editor"
               options={{ headerShown: false }}
             />
+            <Stack.Screen name="formation/[formationId]" options={{ headerShown: false }} />
             <Stack.Screen
               name="formation-viewer"
               options={{ title: "队形查看", headerBackTitle: "返回" }}

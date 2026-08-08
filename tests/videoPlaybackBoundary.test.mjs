@@ -10,6 +10,7 @@ import { checkVideoPlaybackBoundary } from "../scripts/check-video-playback.mjs"
 const playerSource = readFileSync("src/components/video/VideoPlayer.tsx", "utf8");
 const panelSource = readFileSync("src/components/VideoPanel.tsx", "utf8");
 const studioSource = readFileSync("src/screens/StudioEditor.tsx", "utf8");
+const projectActionsSource = readFileSync("src/hooks/useProjectFileActions.ts", "utf8");
 const storageSource = readFileSync("src/services/projectVideoStorage.ts", "utf8");
 const homeSource = readFileSync("app/index.tsx", "utf8");
 
@@ -111,7 +112,7 @@ test("missing video recovery is reachable in both editor layouts", () => {
   const beforeRelinkSuccess = relinkHandler[1].split('if (result.status === "success")')[0];
   assert.doesNotMatch(beforeRelinkSuccess, /choreoDispatch/);
   assert.equal((studioSource.match(/onRelinkVideo=\{handleRelinkVideo\}/g) ?? []).length, 2);
-  assert.match(studioSource, /videoStatus: projectFile\.video\?\.requiresRelink \? "error" : "none"/);
+  assert.match(projectActionsSource, /videoStatus: projectFile\.video\?\.requiresRelink \? "error" : "none"/);
 });
 
 test("legacy MP4 is copied before it is restored and its media path persists", () => {
