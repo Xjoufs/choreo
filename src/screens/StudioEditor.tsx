@@ -59,18 +59,19 @@ function StudioEditorInner() {
   const { state: editor, dispatch: editorDispatch } = useEditor();
   const { state: choreo, dispatch: choreoDispatch } = useChoreography();
   const { pickVideo, isLoading: isPickingVideo } = useVideoPicker();
-  const {
-    saveStatus,
-    save: handleSave,
-    exportProject: handleExport,
-    importProject: handleImport,
-  } = useProjectFileActions();
+  const analysis = useAutoFormationAnalysis();
   const {
     status: autoAnalysisStatus,
     error: autoAnalysisError,
     run: runAutoAnalysisForVideo,
     apply: applyPendingAutoAnalysis,
-  } = useAutoFormationAnalysis();
+  } = analysis;
+  const {
+    saveStatus,
+    save: handleSave,
+    exportProject: handleExport,
+    importProject: handleImport,
+  } = useProjectFileActions({ beforeProjectRestore: analysis.cancel });
   const { autoAnalyze } = useLocalSearchParams<{ autoAnalyze?: string }>();
   const didStartHomeAnalysisRef = useRef(false);
 

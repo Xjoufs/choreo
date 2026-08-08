@@ -21,6 +21,35 @@ export interface AutoFormationAnalysisController {
   cancel: () => void;
 }
 
+export interface AutoAnalysisLifecycleReset {
+  status: "idle";
+  error: null;
+  runToken: number;
+}
+
+export function resetAutoAnalysisLifecycle(
+  runToken: number,
+): AutoAnalysisLifecycleReset {
+  return { status: "idle", error: null, runToken: runToken + 1 };
+}
+
+export function shouldSyncStoredAnalysis(
+  localStatus: AutoAnalysisStatus,
+  previousAnalysis: unknown,
+  nextAnalysis: unknown,
+): boolean {
+  return localStatus === "idle" && previousAnalysis !== nextAnalysis;
+}
+
+export function deriveEffectiveAutoAnalysisStatus(
+  localStatus: AutoAnalysisStatus,
+  hasStoredAnalysis: boolean,
+): AutoAnalysisStatus {
+  return localStatus === "idle" && hasStoredAnalysis
+    ? "success"
+    : localStatus;
+}
+
 async function requestExpectedPeople(): Promise<number | null> {
   if (Platform.OS === "ios") {
     const prompt = (Alert as typeof Alert & {
@@ -83,9 +112,12 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   const previousAnalysisRef = useRef(choreo.autoAnalysis);
 
   useEffect(() => {
-    if (previousAnalysisRef.current === choreo.autoAnalysis) return;
+    if (!shouldSyncStoredAnalysis(
+      localStatus,
+      previousAnalysisRef.current,
+      choreo.autoAnalysis,
+    )) return;
     previousAnalysisRef.current = choreo.autoAnalysis;
-    if (localStatus === "running") return;
     setLocalStatus(choreo.autoAnalysis ? "success" : "idle");
     setError(null);
   }, [choreo.autoAnalysis, localStatus]);
@@ -168,14 +200,16 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   }, [choreo.videoInfo, run]);
 
   const cancel = useCallback(() => {
-    ++runTokenRef.current;
-    setLocalStatus("idle");
-    setError(null);
+    const reset = resetAutoAnalysisLifecycle(runTokenRef.current);
+    runTokenRef.current = reset.runToken;
+    setLocalStatus(reset.status);
+    setError(reset.error);
   }, []);
 
-  const status = localStatus === "idle" && choreo.autoAnalysis
-    ? "success"
-    : localStatus;
+  const status = deriveEffectiveAutoAnalysisStatus(
+    localStatus,
+    choreo.autoAnalysis !== null,
+  );
   const engineLabel = configuredEngineLabel();
 
   return { status, error, engineLabel, run, apply, retry, cancel };

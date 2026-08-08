@@ -20,7 +20,13 @@ export interface ProjectFileActions {
   importProject: () => Promise<void>;
 }
 
-export function useProjectFileActions(): ProjectFileActions {
+export interface UseProjectFileActionsOptions {
+  beforeProjectRestore?: () => void;
+}
+
+export function useProjectFileActions({
+  beforeProjectRestore,
+}: UseProjectFileActionsOptions = {}): ProjectFileActions {
   const { state: choreography, dispatch } = useChoreography();
   const { state: editor, dispatch: editorDispatch } = useEditor();
   const { t } = useTranslation();
@@ -79,6 +85,7 @@ export function useProjectFileActions(): ProjectFileActions {
         return;
       }
 
+      beforeProjectRestore?.();
       const selectedFormationId = projectFile.formations[0]?.formationId ?? null;
       dispatch({
         type: "RESTORE_PROJECT_DATA",
@@ -126,7 +133,7 @@ export function useProjectFileActions(): ProjectFileActions {
     } catch {
       Alert.alert("导入失败", "无法读取所选的 .dance 文件。");
     }
-  }, [dispatch, editorDispatch]);
+  }, [beforeProjectRestore, dispatch, editorDispatch]);
 
   return { saveStatus, save, exportProject, importProject };
 }
