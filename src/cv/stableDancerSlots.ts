@@ -77,6 +77,7 @@ const MAX_STAGE_DISTANCE = 35;
 const AMBIGUITY_MARGIN = 0.08;
 const PERSISTENT_EXTRA_SAMPLES = 2;
 const UNMATCHED_SLOT_COST = 0.6;
+const MIN_VELOCITY_SAMPLE_SECONDS = 1 / 240;
 
 export function buildStableDancerFrames(
   frames: StableDancerInputFrame[],
@@ -457,12 +458,21 @@ function predictPosition(slot: SlotState, targetTimestamp: number): StagePositio
   if (slot.positions.length < 2) return latest;
   const previous = slot.positions[slot.positions.length - 2];
   const sampleSeconds = latest.timestamp - previous.timestamp;
-  if (sampleSeconds <= 0) return latest;
   const targetSeconds = targetTimestamp - latest.timestamp;
-  return {
+  if (
+    !Number.isFinite(sampleSeconds)
+    || !Number.isFinite(targetSeconds)
+    || sampleSeconds <= 0
+    || sampleSeconds < MIN_VELOCITY_SAMPLE_SECONDS
+  ) return latest;
+
+  const predicted = {
     x: latest.x + ((latest.x - previous.x) / sampleSeconds) * targetSeconds,
     y: latest.y + ((latest.y - previous.y) / sampleSeconds) * targetSeconds,
   };
+  return Number.isFinite(predicted.x) && Number.isFinite(predicted.y)
+    ? predicted
+    : latest;
 }
 
 function intersectionOverUnion(first: NativePoseBBox, second: NativePoseBBox): number {

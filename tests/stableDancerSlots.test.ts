@@ -75,6 +75,21 @@ test("velocity prediction spans consecutive missing samples", () => {
   assert.equal(frames[4].unassignedDetections.length, 0);
 });
 
+test("near-duplicate positive timestamps do not explode velocity", () => {
+  const frames = buildStableDancerFrames([
+    stableFrame(0, [detection("old", 10, 80)]),
+    stableFrame(1e-12, [detection("old", 30, 80)]),
+    stableFrame(1, [detection("old", 50, 80)]),
+  ], 1, 1);
+
+  assert.equal(frames[2].slots[0].detection?.trackId, "old");
+  assert.equal(frames[2].unassignedDetections.length, 0);
+  assert.equal(
+    frames[2].reviewObservations.some((item) => item.reason === "missing-dancer"),
+    false,
+  );
+});
+
 test("an empty pre-initialization frame emits missing dancer", () => {
   const frames = buildStableDancerFrames([
     stableFrame(0, []),
