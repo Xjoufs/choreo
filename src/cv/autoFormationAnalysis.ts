@@ -2,6 +2,7 @@ import type { StageCalibration } from "../types";
 import type {
   Formation,
   FormationDancer,
+  FormationReviewIssue,
   FormationTrackCandidate,
 } from "../types/formation";
 import type { FormationMarker } from "../types/formationMarker";
@@ -16,6 +17,15 @@ import type {
 } from "../types/nativePose";
 import { getDepthLayerForStageY } from "../utils/depthUncertainty";
 import { videoToStagePoint } from "../utils/stageCoords";
+import {
+  groupFormationReviewObservations,
+  type FormationReviewObservation,
+} from "./formationReviewIssues";
+import {
+  buildStableDancerFrames,
+  type StableDancerDetection,
+  type StableDancerInputFrame,
+} from "./stableDancerSlots";
 
 const STABLE_LAYOUT_DISTANCE = 9;
 const MERGE_LAYOUT_DISTANCE = 5;
@@ -41,6 +51,7 @@ interface TrackedFrame {
   needsReview: boolean;
   identityBreaks: NativePoseIdentityBreak[];
   unassignedTracks: FormationTrackCandidate[];
+  reviewObservations: FormationReviewObservation[];
 }
 
 interface Candidate {
@@ -53,6 +64,10 @@ interface Candidate {
   needsReview: boolean;
 }
 
+interface StableCandidate extends StableDancerDetection {
+  source: Candidate["source"];
+}
+
 export function buildAutoFormationAnalysisRun(
   options: BuildAutoFormationAnalysisOptions,
 ): AutoFormationAnalysisRun {
@@ -63,12 +78,14 @@ export function buildAutoFormationAnalysisRun(
   const trackedFrames = buildTrackedFrames({
     frames: options.frames,
     expectedPeople,
+    sampleFps: options.sampleFps,
     calibration: options.calibration,
   });
   const segments = mergeSimilarSegments(
     buildStableSegments({
       trackedFrames,
       expectedPeople,
+      sampleFps: options.sampleFps,
       minFrames: Math.max(
         1,
         Math.ceil(options.minStableSeconds * options.sampleFps),
@@ -86,6 +103,7 @@ export function buildAutoFormationAnalysisRun(
     needsReview: segment.needsReview,
     identityBreaks: segment.identityBreaks,
     unassignedTracks: segment.unassignedTracks,
+    reviewIssues: segment.reviewIssues,
   }));
 
   const formationMarkers = segments.map((segment, index): FormationMarker => ({
@@ -130,62 +148,55 @@ export function buildAutoFormationAnalysisRun(
 function buildTrackedFrames(options: {
   frames: NativePoseFrameDetection[];
   expectedPeople: number;
+  sampleFps: number;
   calibration: StageCalibration | null;
 }): TrackedFrame[] {
-  const trackedFrames: TrackedFrame[] = [];
+  const sortedFrames = [...options.frames].sort((a, b) => a.timestamp - b.timestamp);
+  const stableInputFrames: StableDancerInputFrame[] = sortedFrames.map((frame) => ({
+    timestamp: frame.timestamp,
+    detections: frame.persons
+      .map((person) => nativePersonToStableDetection(person, frame, options.calibration))
+      .filter((item): item is StableCandidate => item !== null),
+  }));
+  const stableFrames = buildStableDancerFrames(
+    stableInputFrames,
+    options.expectedPeople,
+    options.sampleFps,
+  );
   let previous: FormationDancer[] = [];
-  const dancerIdByTrackId = new Map<string, number>();
-
-  for (const frame of [...options.frames].sort((a, b) => a.timestamp - b.timestamp)) {
-    const candidates = frame.persons
-      .map((person) => nativePersonToCandidate(person))
-      .filter((candidate): candidate is Candidate => candidate !== null)
-      .map((candidate) => ({
-        ...candidate,
-        stagePoint: videoToStagePoint(
-          candidate.point.x,
-          candidate.point.y,
-          frame.imageSize.width,
-          frame.imageSize.height,
-          options.calibration,
-        ),
-      }))
-      .filter((candidate) => candidate.trackingState !== "lost");
-
-    const assigned = new Map<number, FormationDancer>();
-    const unassignedTracks: FormationTrackCandidate[] = [];
-    for (const candidate of candidates) {
-      let dancerId = dancerIdByTrackId.get(candidate.trackId);
-      if (dancerId === undefined) {
-        dancerId = firstOpenTrackDancerId(dancerIdByTrackId, options.expectedPeople);
-        if (dancerId === undefined) {
-          unassignedTracks.push(candidateToUnassignedTrack(candidate));
-          continue;
-        }
-        dancerIdByTrackId.set(candidate.trackId, dancerId);
+  return stableFrames.map((stableFrame, frameIndex) => {
+    const frame = sortedFrames[frameIndex];
+    const dancers = stableFrame.slots.map((slot) => {
+      if (slot.detection) {
+        return stableDetectionToDancer(slot.dancerId, slot.detection);
       }
-      assigned.set(dancerId, candidateToDancer(dancerId, candidate));
-    }
-
-    const dancers: FormationDancer[] = [];
-    for (let dancerId = 1; dancerId <= options.expectedPeople; dancerId += 1) {
-      const prior = previous.find((dancer) => dancer.id === dancerId);
-      dancers.push(
-        assigned.get(dancerId) ??
-          (prior
-            ? {
-                ...prior,
-                trackingState: "lost",
-                identityConfidence: 0,
-                depthUncertain: true,
-              }
-            : createPlaceholderDancer(dancerId, options.expectedPeople)),
-      );
-    }
+      const prior = previous.find((dancer) => dancer.id === slot.dancerId);
+      return prior
+        ? {
+            ...prior,
+            trackingState: "lost" as const,
+            identityConfidence: 0,
+            depthUncertain: true,
+          }
+        : createPlaceholderDancer(slot.dancerId, options.expectedPeople);
+    });
     previous = dancers;
 
-    trackedFrames.push({
-      timestamp: frame.timestamp,
+    const assignedDetections = stableFrame.slots.flatMap(
+      (slot) => slot.detection ? [slot.detection] : [],
+    );
+    const candidates = [...assignedDetections, ...stableFrame.unassignedDetections];
+    const persistentExtraTrackIds = new Set(
+      stableFrame.reviewObservations
+        .filter((observation) => observation.reason === "extra-detection")
+        .map((observation) => observation.sourceTrackId),
+    );
+    const unassignedTracks = stableFrame.unassignedDetections
+      .filter((detection) => persistentExtraTrackIds.has(detection.trackId))
+      .map(candidateToUnassignedTrack);
+
+    return {
+      timestamp: stableFrame.timestamp,
       dancers,
       detectedPeople: candidates.length,
       meanConfidence:
@@ -194,24 +205,18 @@ function buildTrackedFrames(options: {
             candidates.length
           : 0,
       needsReview:
-        frame.needsReview ||
-        frame.identityBreaks.length > 0 ||
-        candidates.length < options.expectedPeople ||
-        assigned.size < Math.min(candidates.length, options.expectedPeople) ||
-        unassignedTracks.length > 0 ||
-        dancers.some((dancer) => dancer.trackingState === "lost") ||
-        candidates.some((candidate) => candidate.needsReview),
+        assignedDetections.length < options.expectedPeople,
       identityBreaks: frame.identityBreaks,
       unassignedTracks,
-    });
-  }
-
-  return trackedFrames;
+      reviewObservations: stableFrame.reviewObservations,
+    };
+  });
 }
 
 function buildStableSegments(options: {
   trackedFrames: TrackedFrame[];
   expectedPeople: number;
+  sampleFps: number;
   minFrames: number;
 }): AutoFormationSegment[] {
   if (options.trackedFrames.length === 0) return [];
@@ -236,7 +241,12 @@ function buildStableSegments(options: {
   const selectedGroups = usesUnstableFallback ? groups : eligibleGroups;
 
   return selectedGroups.map((group, index) => {
-    const segment = groupToSegment(group, index + 1, options.expectedPeople);
+    const segment = groupToSegment(
+      group,
+      index + 1,
+      options.expectedPeople,
+      options.sampleFps,
+    );
     return usesUnstableFallback
       ? { ...segment, lowConfidence: true, needsReview: true }
       : segment;
@@ -271,6 +281,7 @@ function groupToSegment(
   group: TrackedFrame[],
   index: number,
   expectedPeople: number,
+  sampleFps: number,
 ): AutoFormationSegment {
   const dancers = averageDancers(group.map((frame) => frame.dancers), expectedPeople);
   const confidence =
@@ -279,16 +290,20 @@ function groupToSegment(
   const identityBreaks = uniqueIdentityBreaks(
     group.flatMap((frame) => frame.identityBreaks),
   );
-  const needsReview = group.some((frame) => frame.needsReview);
-  const unassignedTracks = averageUnassignedTracks(
-    group.map((frame) => frame.unassignedTracks),
+  const reviewIssues = groupFormationReviewObservations(
+    group.flatMap((frame) => frame.reviewObservations),
+    sampleFps,
   );
+  const needsReview =
+    reviewIssues.some((issue) => issue.status === "open") ||
+    group.some((frame) => frame.needsReview);
+  const representativeFrame = group[Math.floor(group.length / 2)];
 
   return {
     segmentId: `auto-segment-${index}`,
     startTime: round2(group[0].timestamp),
     endTime: round2(group[group.length - 1].timestamp),
-    representativeTime: round2(group[Math.floor(group.length / 2)].timestamp),
+    representativeTime: round2(representativeFrame.timestamp),
     confidence: round3(confidence),
     lowConfidence:
       confidence < 0.55 ||
@@ -296,12 +311,12 @@ function groupToSegment(
       needsReview,
     needsReview,
     identityBreaks,
-    reviewIssues: [],
+    reviewIssues,
     expectedPeople,
     detectedPeople,
     sourceFrameTimestamps: group.map((frame) => round2(frame.timestamp)),
     dancers,
-    unassignedTracks,
+    unassignedTracks: representativeFrame.unassignedTracks,
     linkedFormationId: `auto-form-${index}`,
   };
 }
@@ -324,42 +339,56 @@ function mergeSegments(
     lowConfidence: a.lowConfidence || b.lowConfidence,
     needsReview: a.needsReview || b.needsReview,
     identityBreaks: uniqueIdentityBreaks([...a.identityBreaks, ...b.identityBreaks]),
+    reviewIssues: mergeReviewIssues(a.reviewIssues, b.reviewIssues),
     detectedPeople: Math.max(a.detectedPeople, b.detectedPeople),
     sourceFrameTimestamps,
     dancers: averageDancers([a.dancers, b.dancers], a.expectedPeople),
-    unassignedTracks: averageUnassignedTracks([
-      a.unassignedTracks ?? [],
-      b.unassignedTracks ?? [],
-    ]),
+    unassignedTracks: b.unassignedTracks,
   };
 }
 
-function averageUnassignedTracks(
-  frames: FormationTrackCandidate[][],
-): FormationTrackCandidate[] {
-  const byTrackId = new Map<string, FormationTrackCandidate[]>();
-  for (const candidate of frames.flat()) {
-    const samples = byTrackId.get(candidate.trackId) ?? [];
-    samples.push(candidate);
-    byTrackId.set(candidate.trackId, samples);
+function mergeReviewIssues(
+  first: FormationReviewIssue[],
+  second: FormationReviewIssue[],
+): FormationReviewIssue[] {
+  const byIssueId = new Map<string, FormationReviewIssue>();
+  for (const issue of [...first, ...second]) {
+    const existing = byIssueId.get(issue.issueId);
+    if (!existing) {
+      byIssueId.set(issue.issueId, {
+        ...issue,
+        sourceTrackIds: [...issue.sourceTrackIds],
+        ...(issue.candidateDancerIds
+          ? { candidateDancerIds: [...issue.candidateDancerIds] }
+          : {}),
+      });
+      continue;
+    }
+    byIssueId.set(issue.issueId, {
+      ...existing,
+      startTime: Math.min(existing.startTime, issue.startTime),
+      endTime: Math.max(existing.endTime, issue.endTime),
+      sourceTrackIds: uniqueStrings([
+        ...existing.sourceTrackIds,
+        ...issue.sourceTrackIds,
+      ]),
+      status:
+        existing.status === "open" || issue.status === "open"
+          ? "open"
+          : "resolved",
+      ...(
+        existing.candidateDancerIds || issue.candidateDancerIds
+          ? {
+              candidateDancerIds: uniqueNumbers([
+                ...(existing.candidateDancerIds ?? []),
+                ...(issue.candidateDancerIds ?? []),
+              ]),
+            }
+          : {}
+      ),
+    });
   }
-  return [...byTrackId.entries()].map(([trackId, samples]) => ({
-    trackId,
-    x: round2(samples.reduce((sum, sample) => sum + sample.x, 0) / samples.length),
-    y: round2(samples.reduce((sum, sample) => sum + sample.y, 0) / samples.length),
-    confidence: round3(
-      samples.reduce((sum, sample) => sum + sample.confidence, 0) / samples.length,
-    ),
-    trackingState: samples.some((sample) => sample.trackingState === "reacquired")
-      ? "reacquired"
-      : samples.some((sample) => sample.trackingState === "new")
-        ? "new"
-        : "tracked",
-    identityConfidence: round3(
-      samples.reduce((sum, sample) => sum + sample.identityConfidence, 0) /
-        samples.length,
-    ),
-  }));
+  return [...byIssueId.values()];
 }
 
 function averageDancers(
@@ -385,7 +414,7 @@ function averageDancers(
       y: round2(y),
       depthLayer: getDepthLayerForStageY(y),
       depthUncertain: samples.some((sample) => sample.depthUncertain),
-      trackId: samples.find((sample) => sample.trackId)?.trackId,
+      trackId: [...samples].reverse().find((sample) => sample.trackId)?.trackId,
       trackingState: worstTrackingState(samples.map((sample) => sample.trackingState)),
       identityConfidence: round3(
         samples.reduce((sum, sample) => sum + (sample.identityConfidence ?? 0), 0) /
@@ -475,34 +504,74 @@ function nativePersonToCandidate(person: NativePosePerson): Candidate | null {
   return null;
 }
 
-function candidateToDancer(
+function nativePersonToStableDetection(
+  person: NativePosePerson,
+  frame: NativePoseFrameDetection,
+  calibration: StageCalibration | null,
+): StableCandidate | null {
+  const candidate = nativePersonToCandidate(person);
+  if (
+    !candidate ||
+    frame.imageSize.width <= 0 ||
+    frame.imageSize.height <= 0 ||
+    !isFiniteBBox(person.bbox)
+  ) {
+    return null;
+  }
+  const stagePoint = videoToStagePoint(
+    candidate.point.x,
+    candidate.point.y,
+    frame.imageSize.width,
+    frame.imageSize.height,
+    calibration,
+  );
+  return {
+    trackId: candidate.trackId,
+    x: stagePoint.x,
+    y: stagePoint.y,
+    bbox: {
+      x1: person.bbox.x1 / frame.imageSize.width,
+      y1: person.bbox.y1 / frame.imageSize.height,
+      x2: person.bbox.x2 / frame.imageSize.width,
+      y2: person.bbox.y2 / frame.imageSize.height,
+    },
+    confidence: candidate.confidence,
+    identityConfidence: candidate.identityConfidence,
+    trackingState: candidate.trackingState,
+    needsReview: candidate.needsReview,
+    source: candidate.source,
+  };
+}
+
+function stableDetectionToDancer(
   dancerId: number,
-  candidate: Candidate & { stagePoint: NativePosePoint },
+  detection: StableDancerDetection,
 ): FormationDancer {
+  const source = (detection as StableCandidate).source;
   return {
     id: dancerId,
     name: String(dancerId),
-    x: round2(candidate.stagePoint.x),
-    y: round2(candidate.stagePoint.y),
-    depthLayer: getDepthLayerForStageY(candidate.stagePoint.y),
+    x: round2(detection.x),
+    y: round2(detection.y),
+    depthLayer: getDepthLayerForStageY(detection.y),
     depthUncertain:
-      candidate.source !== "foot" ||
-      candidate.confidence < 0.5 ||
-      candidate.identityConfidence < 0.55 ||
-      candidate.needsReview,
-    trackId: candidate.trackId,
-    trackingState: candidate.trackingState,
-    identityConfidence: candidate.identityConfidence,
+      source !== "foot" ||
+      detection.confidence < 0.5 ||
+      detection.identityConfidence < 0.55 ||
+      detection.needsReview,
+    trackId: detection.trackId,
+    trackingState: detection.trackingState,
+    identityConfidence: detection.identityConfidence,
   };
 }
 
 function candidateToUnassignedTrack(
-  candidate: Candidate & { stagePoint: NativePosePoint },
+  candidate: StableDancerDetection,
 ): FormationTrackCandidate {
   return {
     trackId: candidate.trackId,
-    x: round2(candidate.stagePoint.x),
-    y: round2(candidate.stagePoint.y),
+    x: round2(candidate.x),
+    y: round2(candidate.y),
     confidence: round3(candidate.confidence),
     trackingState: candidate.trackingState === "lost"
       ? "tracked"
@@ -527,16 +596,6 @@ function createPlaceholderDancer(
   };
 }
 
-function firstOpenTrackDancerId(
-  assigned: Map<string, number>,
-  expectedPeople: number,
-): number | undefined {
-  for (let dancerId = 1; dancerId <= expectedPeople; dancerId += 1) {
-    if (![...assigned.values()].includes(dancerId)) return dancerId;
-  }
-  return undefined;
-}
-
 function uniqueIdentityBreaks(
   identityBreaks: NativePoseIdentityBreak[],
 ): NativePoseIdentityBreak[] {
@@ -547,6 +606,14 @@ function uniqueIdentityBreaks(
     seen.add(key);
     return true;
   });
+}
+
+function uniqueNumbers(values: number[]): number[] {
+  return [...new Set(values)].sort((a, b) => a - b);
+}
+
+function uniqueStrings(values: string[]): string[] {
+  return [...new Set(values)].sort();
 }
 
 function worstTrackingState(

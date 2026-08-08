@@ -44,7 +44,14 @@ function frame(
 
 function trackedFrame(
   timestamp: number,
-  people: Array<{ trackId: string; x: number; y: number; state?: "tracked" | "reacquired" }>,
+  people: Array<{
+    trackId: string;
+    x: number;
+    y: number;
+    state?: "tracked" | "reacquired";
+    identityConfidence?: number;
+    needsReview?: boolean;
+  }>,
 ): NativePoseFrameDetection {
   const identityBreaks = people
     .filter((person) => person.state === "reacquired")
@@ -59,7 +66,8 @@ function trackedFrame(
     persons: people.map((person) => ({
       trackId: person.trackId,
       trackingState: person.state ?? "tracked",
-      identityConfidence: person.state === "reacquired" ? 0.45 : 0.95,
+      identityConfidence:
+        person.identityConfidence ?? (person.state === "reacquired" ? 0.45 : 0.95),
       confidence: 0.95,
       bbox: {
         x1: person.x * 1000 - 20,
@@ -69,7 +77,7 @@ function trackedFrame(
       },
       footPoint: { x: person.x * 1000, y: person.y * 1000 },
       keypoints: [],
-      needsReview: person.state === "reacquired",
+      needsReview: person.needsReview ?? person.state === "reacquired",
     })),
     identityBreaks,
     needsReview: identityBreaks.length > 0,
@@ -195,11 +203,80 @@ const replacementTrack = buildAutoFormationAnalysisRun({
   engine: "mediapipe",
 });
 assertEqual(
-  replacementTrack.formations[0].unassignedTracks?.[0].trackId,
+  replacementTrack.formations[0].dancers[0].trackId,
   "track-new",
-  "a replacement native track remains available for explicit manual binding",
+  "a replacement fragment continues the stable dancer slot",
 );
-assertEqual(replacementTrack.formations[0].needsReview, true, "unassigned tracks require review");
+assertEqual(
+  replacementTrack.formations[0].unassignedTracks?.length ?? 0,
+  0,
+  "a clear replacement fragment is not exposed for manual binding",
+);
+
+const repeatedLowConfidence = buildAutoFormationAnalysisRun({
+  frames: Array.from({ length: 10 }, (_, index) => trackedFrame(index / 2, [{
+    trackId: "track-low",
+    x: 0.4,
+    y: 0.8,
+    identityConfidence: 0.4,
+    needsReview: true,
+  }])),
+  expectedPeople: 1,
+  sampleFps: 2,
+  maxFormations: 16,
+  minStableSeconds: 1,
+  calibration: null,
+  platform: "ios",
+  model: "test-pose",
+  engine: "mediapipe",
+});
+const repeatedLowConfidenceIssues = repeatedLowConfidence.formations.flatMap(
+  (formation) => formation.reviewIssues ?? [],
+);
+assertEqual(
+  repeatedLowConfidenceIssues.length,
+  1,
+  "ten repeated low-confidence samples create one review interval",
+);
+assertEqual(
+  repeatedLowConfidenceIssues[0]?.status,
+  "open",
+  "the repeated low-confidence interval remains actionable",
+);
+
+const fragmented = buildAutoFormationAnalysisRun({
+  frames: Array.from({ length: 36 }, (_, frameIndex) => trackedFrame(
+    frameIndex / 2,
+    [
+      ...[0.2, 0.4, 0.6, 0.8].map((x, dancerIndex) => ({
+        trackId: `fragment-${frameIndex}-${dancerIndex + 1}`,
+        x,
+        y: 0.8,
+      })),
+      { trackId: `extra-${frameIndex}`, x: 0.95, y: 0.5 },
+    ],
+  )),
+  expectedPeople: 4,
+  sampleFps: 2,
+  maxFormations: 16,
+  minStableSeconds: 1,
+  calibration: null,
+  platform: "ios",
+  model: "test-pose",
+  engine: "mediapipe",
+});
+assertEqual(
+  fragmented.formations.every(
+    (formation) => (formation.unassignedTracks?.length ?? 0) <= 1,
+  ),
+  true,
+  "four-person fragment churn does not create an unbounded unassigned list",
+);
+assertEqual(
+  fragmented.formations.flatMap((formation) => formation.reviewIssues ?? []).length < 12,
+  true,
+  "review intervals remain bounded by actionable periods",
+);
 
 const continuousMotion = buildAutoFormationAnalysisRun({
   frames: [
