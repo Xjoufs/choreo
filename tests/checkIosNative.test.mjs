@@ -111,9 +111,7 @@ case .mediaPipe
 Int(ceil(durationSeconds / frameStep))
 cgImage = try generator.copyCGImage
 catch {
-${options.unsortedObservationPrefix
-  ? "let acceptedObservations = observations.prefix(8)"
-  : "let acceptedObservations = observations.sorted { $0.confidence > $1.confidence }.prefix(min(expectedPeople + 1, 8))"}
+${options.observationCap ?? "let acceptedObservations = observations.sorted { $0.confidence > $1.confidence }.prefix(min(expectedPeople + 1, 8))"}
 `,
     "utf8",
   );
@@ -136,7 +134,7 @@ ${options.unsortedObservationPrefix
   );
   await writeFile(
     join(root, "modules/choreo-pose/ios/MediaPipePoseDetector.swift"),
-    `PoseLandmarker options.baseOptions.modelAssetPath\noptions.numPoses = max(1, min(expectedPeople + ${options.tooManyRequestedPoses ? 2 : 1}, 8))\n`,
+    `PoseLandmarker options.baseOptions.modelAssetPath\n${options.numPoses ?? "options.numPoses = max(1, min(expectedPeople + 1, 8))"}\n`,
     "utf8",
   );
   await writeFile(
@@ -275,8 +273,30 @@ assert.equal(
 );
 
 for (const surplusCase of [
-  { options: { tooManyRequestedPoses: true }, name: "an expectedPeople + 2 detector request" },
-  { options: { unsortedObservationPrefix: true }, name: "an unsorted prefix(8) observation cap" },
+  {
+    options: {
+      observationCap: "let acceptedObservations = observations.prefix(min(expectedPeople + 1, 8)).sorted { $0.confidence > $1.confidence }",
+    },
+    name: "a prefix that occurs before confidence sorting",
+  },
+  {
+    options: {
+      numPoses: "// expectedPeople + 1\noptions.numPoses = max(1, min(expectedPeople + 2, 8))",
+    },
+    name: "an expectedPeople + 2 detector request with a compliant comment",
+  },
+  {
+    options: {
+      observationCap: "let acceptedObservations = observations.sorted { $0.confidence < $1.confidence }.prefix(min(expectedPeople + 1, 8))",
+    },
+    name: "an ascending confidence sort",
+  },
+  {
+    options: {
+      observationCap: "// observations.sorted { $0.confidence > $1.confidence }.prefix(min(expectedPeople + 1, 8))\nlet acceptedObservations = observations.prefix(8)",
+    },
+    name: "an unsorted prefix(8) observation cap with a compliant comment",
+  },
 ]) {
   const root = await createProject(surplusCase.options);
   const report = await createIosNativeReadinessReport(root);

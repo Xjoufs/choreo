@@ -48,6 +48,10 @@ async function hasNonEmptyFile(path) {
   }
 }
 
+function stripSwiftComments(source) {
+  return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+}
+
 export async function createIosNativeReadinessReport(rootDir = ROOT) {
   const packageJson = await readJson(join(rootDir, "package.json"));
   const packageLock = await readJson(join(rootDir, "package-lock.json"));
@@ -62,6 +66,8 @@ export async function createIosNativeReadinessReport(rootDir = ROOT) {
   const podspec = await readText(join(rootDir, "modules/choreo-pose/ios/ChoreoPose.podspec"));
   const moduleIndex = await readText(join(rootDir, "modules/choreo-pose/src/index.ts"));
   const jsWrapper = await readText(join(rootDir, "src/native/ChoreoPose.ts"));
+  const uncommentedSwiftModule = stripSwiftComments(swiftModule);
+  const uncommentedMediaPipeDetector = stripSwiftComments(mediaPipeDetector);
 
   const checks = [];
 
@@ -201,9 +207,8 @@ export async function createIosNativeReadinessReport(rootDir = ROOT) {
   );
 
   checks.push(
-    /expectedPeople\s*\+\s*1/.test(mediaPipeDetector) &&
-      /sorted\s*\{[^}]*confidence/.test(swiftModule) &&
-      /prefix\(min\(expectedPeople\s*\+\s*1,\s*8\)\)/.test(swiftModule)
+    /options\s*\.\s*numPoses\s*=\s*max\s*\(\s*1\s*,\s*min\s*\(\s*expectedPeople\s*\+\s*1\s*,\s*8\s*\)\s*\)/.test(uncommentedMediaPipeDetector) &&
+      /\.sorted\s*\{\s*\$0\s*\.\s*confidence\s*>\s*\$1\s*\.\s*confidence\s*\}\s*\.prefix\s*\(\s*min\s*\(\s*expectedPeople\s*\+\s*1\s*,\s*8\s*\)\s*\)/.test(uncommentedSwiftModule)
       ? pass(
           "native-surplus-bound",
           "native surplus bound",
