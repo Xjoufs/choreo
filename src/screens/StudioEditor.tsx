@@ -1,8 +1,5 @@
 import { Feather } from "@expo/vector-icons";
-import * as DocumentPicker from "expo-document-picker";
-import { File, Paths } from "expo-file-system";
 import { useLocalSearchParams } from "expo-router";
-import * as Sharing from "expo-sharing";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -21,7 +18,7 @@ import {
 import type { Formation, FormationReviewIssue } from "../types/formation";
 import type { FormationTransition } from "../types/nativePose";
 
-import type { EditMode, StagePoint, VideoInfo } from "../types";
+import type { EditMode, StagePoint } from "../types";
 import { MOCK_VIDEO_INFO } from "../types";
 import BottomToolbar from "../components/BottomToolbar";
 import CorrectionPanel from "../components/CorrectionPanel";
@@ -46,17 +43,11 @@ import {
 import { useEditor } from "../state/useEditor";
 import { useChoreography } from "../state/useChoreography";
 import {
-  saveProject,
-  exportProjectJSON,
-  importProjectJSON,
-} from "../services/projectStorage";
+  useAutoFormationAnalysis,
+  type AutoAnalysisStatus,
+} from "../hooks/useAutoFormationAnalysis";
+import { useProjectFileActions } from "../hooks/useProjectFileActions";
 import { useVideoPicker } from "../hooks/useVideoPicker";
-import {
-  getConfiguredNativePoseEngine,
-  runNativeAutoFormationAnalysis,
-} from "../native/ChoreoPose";
-
-import { useTranslation } from "../i18n/LanguageContext";
 
 import { beatToTime, timeToBeat } from "../utils/timeMapper";
 import { pointsToSmoothPath, splitPointsAt } from "../utils/pathInterpolation";
@@ -64,13 +55,22 @@ import { pointsToSmoothPath, splitPointsAt } from "../utils/pathInterpolation";
 
 /* ─── Inner component — reads state from context ─────── */
 
-type AutoAnalysisStatus = "idle" | "running" | "success" | "failed";
-
 function StudioEditorInner() {
   const { state: editor, dispatch: editorDispatch } = useEditor();
   const { state: choreo, dispatch: choreoDispatch } = useChoreography();
-  const { t } = useTranslation();
   const { pickVideo, isLoading: isPickingVideo } = useVideoPicker();
+  const {
+    saveStatus,
+    save: handleSave,
+    exportProject: handleExport,
+    importProject: handleImport,
+  } = useProjectFileActions();
+  const {
+    status: autoAnalysisStatus,
+    error: autoAnalysisError,
+    run: runAutoAnalysisForVideo,
+    apply: applyPendingAutoAnalysis,
+  } = useAutoFormationAnalysis();
   const { autoAnalyze } = useLocalSearchParams<{ autoAnalyze?: string }>();
   const didStartHomeAnalysisRef = useRef(false);
 
@@ -88,10 +88,6 @@ function StudioEditorInner() {
   const [calibrationMode, setCalibrationMode] = useState(false);
   const [calibrationPoints, setCalibrationPoints] = useState<StagePoint[]>([]);
 
-  /* ── Save / Export handlers (T-019) ────────────────────── */
-  const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
-  const [autoAnalysisStatus, setAutoAnalysisStatus] = useState<AutoAnalysisStatus>("idle");
-  const [autoAnalysisError, setAutoAnalysisError] = useState<string | null>(null);
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
 
   /* ── T-055: 队形过渡动画预览 ────────────────────────────── */
@@ -101,189 +97,6 @@ function StudioEditorInner() {
 
   const { width: windowWidth } = useWindowDimensions();
   const isWideScreen = Platform.OS === "web" && windowWidth >= 1024;
-
-  const handleSave = async () => {
-    setSaveStatus("saving");
-    try {
-      const id = await saveProject(choreo, editor);
-      setSaveStatus("saved");
-      Alert.alert(
-        t("settings", "save_success"),
-        t("settings", "project_saved", { id: id.slice(-8) }),
-      );
-      setTimeout(() => setSaveStatus("idle"), 2000);
-    } catch {
-      setSaveStatus("error");
-      Alert.alert(t("settings", "save_error"), t("settings", "save_failed"));
-    }
-  };
-
-  const handleExport = async () => {
-    try {
-      const json = exportProjectJSON(choreo, editor);
-      const file = new File(Paths.cache, `choreostage-${Date.now()}.dance`);
-      file.create({ overwrite: true });
-      file.write(json);
-      if (!(await Sharing.isAvailableAsync())) {
-        Alert.alert(t("settings", "exported"), `项目文件已保存到 ${file.uri}`);
-        return;
-      }
-      await Sharing.shareAsync(file.uri, {
-        dialogTitle: "导出 ChoreoStage 项目",
-        mimeType: "application/json",
-        UTI: "public.json",
-      });
-    } catch {
-      Alert.alert(t("settings", "error"), t("settings", "export_failed"));
-    }
-  };
-
-  const handleImport = async () => {
-    try {
-      const result = await DocumentPicker.getDocumentAsync({
-        type: ["application/json", "application/octet-stream", "*/*"],
-        copyToCacheDirectory: true,
-        multiple: false,
-      });
-      if (result.canceled) return;
-
-      const projectFile = importProjectJSON(
-        await new File(result.assets[0].uri).text(),
-      );
-      if (!projectFile?.editor) {
-        Alert.alert("导入失败", "这个文件不是有效的 .dance 项目。");
-        return;
-      }
-
-      const selectedFormationId = projectFile.formations[0]?.formationId ?? null;
-      choreoDispatch({
-        type: "RESTORE_PROJECT_DATA",
-        payload: {
-          videoInfo: null,
-          videoStatus: projectFile.video?.requiresRelink ? "error" : "none",
-          calibration: projectFile.calibration,
-          confirmedIds: projectFile.editor.confirmedIds ?? [],
-          correctionPointsMap: projectFile.editor.correctionPointsMap ?? {},
-          correctedPathsMap: projectFile.editor.correctedPathsMap ?? {},
-          formations: projectFile.formations,
-          formationMarkers: projectFile.formationMarkers ?? [],
-          autoAnalysis: projectFile.autoAnalysis ?? null,
-          formationTransitions: projectFile.formationTransitions ?? [],
-          selectedFormationId,
-        },
-      });
-      if (projectFile.video?.requiresRelink) {
-        choreoDispatch({
-          type: "SET_VIDEO_ERROR",
-          payload: {
-            code: "VIDEO_MISSING",
-            message: "项目视频需要重新关联。",
-          },
-        });
-      }
-      editorDispatch({
-        type: "RESTORE_EDITOR",
-        payload: {
-          beat: projectFile.editor.lastBeat,
-          segment: projectFile.editor.lastSegment,
-          selectedId: projectFile.editor.selectedId,
-          editMode: projectFile.editor.editMode,
-          pathStrength: projectFile.editor.pathStrength,
-          visible: projectFile.editor.visible,
-          solo: projectFile.editor.solo,
-          currentTime: projectFile.editor.currentTime,
-          playbackSpeed: projectFile.editor.playbackSpeed,
-        },
-      });
-      setAutoAnalysisStatus(projectFile.autoAnalysis ? "success" : "idle");
-      Alert.alert(
-        "项目已导入",
-        ".dance 项目已恢复。视频文件不会嵌入项目，请重新选择原视频。",
-      );
-    } catch {
-      Alert.alert("导入失败", "无法读取所选的 .dance 文件。");
-    }
-  };
-
-  const requestExpectedPeople = async (): Promise<number | null> => {
-    if (Platform.OS === "ios") {
-      const prompt = (Alert as typeof Alert & {
-        prompt?: (
-          title: string,
-          message?: string,
-          callbackOrButtons?: unknown,
-          type?: string,
-          defaultValue?: string,
-          keyboardType?: string,
-        ) => void;
-      }).prompt;
-
-      if (prompt) {
-        return new Promise((resolve) => {
-          prompt(
-            "舞者人数",
-            "请输入视频中需要持续跟踪的舞者总数（1–8 人）。",
-            [
-              { text: "取消", style: "cancel", onPress: () => resolve(null) },
-              {
-                text: "开始分析",
-                onPress: (value?: string) => {
-                  const parsed = parseInt(value ?? "", 10);
-                  if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 8) {
-                    resolve(parsed);
-                    return;
-                  }
-                  Alert.alert("人数无效", "请输入 1 到 8 之间的整数。");
-                  resolve(null);
-                },
-              },
-            ],
-            "plain-text",
-            "4",
-            "number-pad",
-          );
-        });
-      }
-    }
-
-    return 4;
-  };
-
-  const runAutoAnalysisForVideo = async (videoInfo: VideoInfo) => {
-    const expectedPeople = await requestExpectedPeople();
-    if (!expectedPeople) return;
-
-    setAutoAnalysisStatus("running");
-    setAutoAnalysisError(null);
-
-    try {
-      const analysis = await runNativeAutoFormationAnalysis(
-        {
-          uri: videoInfo.uri,
-          engine: getConfiguredNativePoseEngine(),
-          expectedPeople,
-          sampleFps: 1,
-          maxFormations: 16,
-          minStableSeconds: 1.5,
-        },
-        { calibration: choreo.calibration },
-      );
-      choreoDispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: analysis });
-      setAutoAnalysisStatus("success");
-      const reviewCount = analysis.formations.filter(
-        (formation) => formation.needsReview,
-      ).length;
-      Alert.alert(
-        "自动队形已生成",
-        `识别到 ${analysis.formations.length} 个队形和 ${analysis.formationTransitions.length} 段过渡，其中 ${reviewCount} 个队形需要复核。原队形尚未替换，请先检查预览。`,
-      );
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      setAutoAnalysisStatus("failed");
-      setAutoAnalysisError(message);
-      Alert.alert("自动分析暂不可用", message);
-    }
-  };
 
   const handleInitialPickVideo = async () => {
     choreoDispatch({ type: "SET_VIDEO_STATUS", payload: "loading" });
@@ -407,15 +220,6 @@ function StudioEditorInner() {
           : choreo.autoAnalysis
             ? { label: "已完成", tone: "success" as const }
             : { label: "等待分析", tone: "idle" as const };
-
-  const applyPendingAutoAnalysis = () => {
-    if (!choreo.autoAnalysis || choreo.autoAnalysis.applicationStatus !== "preview") return;
-    choreoDispatch({
-      type: "APPLY_AUTO_FORMATION_ANALYSIS",
-      payload: choreo.autoAnalysis,
-      replaceExisting: true,
-    });
-  };
 
   const confirmSelectedFormationReview = () => {
     if (!selectedFormation) return;
