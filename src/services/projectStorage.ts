@@ -179,9 +179,7 @@ export function importProjectJSON(
     };
     if (Array.isArray(parsed.formations)) {
       parsed.formations = parsed.formations.map((formation) => {
-        const reviewIssues = Array.isArray(formation.reviewIssues)
-          ? formation.reviewIssues
-          : legacyReviewIssuesForFormation(formation);
+        const reviewIssues = persistedReviewIssuesForFormation(formation);
         return {
           ...formation,
           name: typeof formation.name === "string" ? formation.name : "队形 (已修复)",
@@ -256,9 +254,7 @@ function normalizePersistedAutoAnalysis(
   const normalizedResponse = normalizeNativePoseAnalysisResponse(analysis, engine);
   const segments = Array.isArray(analysis.segments)
     ? analysis.segments.map((segment) => {
-        const reviewIssues = Array.isArray(segment.reviewIssues)
-          ? segment.reviewIssues
-          : legacyReviewIssuesForSegment(segment);
+        const reviewIssues = persistedReviewIssuesForSegment(segment);
         return {
           ...segment,
           needsReview: reviewIssues.some((issue) => issue.status === "open"),
@@ -274,9 +270,7 @@ function normalizePersistedAutoAnalysis(
     : [];
   const formations = Array.isArray(analysis.formations)
     ? analysis.formations.map((formation) => {
-        const reviewIssues = Array.isArray(formation.reviewIssues)
-          ? formation.reviewIssues
-          : legacyReviewIssuesForFormation(formation);
+        const reviewIssues = persistedReviewIssuesForFormation(formation);
         return {
           ...formation,
           identityBreaks: Array.isArray(formation.identityBreaks)
@@ -321,6 +315,95 @@ function uniqueLegacyTrackIds(item: {
   ].filter((trackId) => typeof trackId === "string" && trackId.length > 0))).sort();
 }
 
+const REVIEW_REASONS = new Set<FormationReviewIssue["reason"]>([
+  "missing-dancer",
+  "identity-ambiguous",
+  "low-confidence",
+  "extra-detection",
+  "legacy",
+]);
+
+function normalizePersistedReviewIssues(value: unknown): FormationReviewIssue[] {
+  if (!Array.isArray(value)) return [];
+
+  return value.flatMap((candidate) => {
+    if (!candidate || typeof candidate !== "object") return [];
+    const issue = candidate as Record<string, unknown>;
+    if (
+      typeof issue.issueId !== "string" || issue.issueId.length === 0 ||
+      typeof issue.startTime !== "number" || !Number.isFinite(issue.startTime) ||
+      typeof issue.endTime !== "number" || !Number.isFinite(issue.endTime) ||
+      typeof issue.confidence !== "number" || !Number.isFinite(issue.confidence) ||
+      typeof issue.reason !== "string" ||
+      !REVIEW_REASONS.has(issue.reason as FormationReviewIssue["reason"]) ||
+      (issue.status !== "open" && issue.status !== "resolved") ||
+      !Array.isArray(issue.sourceTrackIds)
+    ) {
+      return [];
+    }
+
+    const dancerId = Number.isInteger(issue.dancerId) &&
+      (issue.dancerId as number) >= 1 &&
+      (issue.dancerId as number) <= 8
+      ? issue.dancerId as number
+      : undefined;
+    const candidateDancerIds = Array.isArray(issue.candidateDancerIds)
+      ? Array.from(new Set(issue.candidateDancerIds.filter(
+          (id): id is number => Number.isInteger(id) && id >= 1 && id <= 8,
+        ))).sort((a, b) => a - b)
+      : undefined;
+    const sourceTrackIds = Array.from(new Set(issue.sourceTrackIds.filter(
+      (trackId): trackId is string => typeof trackId === "string" && trackId.length > 0,
+    ))).sort();
+
+    return [{
+      issueId: issue.issueId,
+      ...(dancerId === undefined ? {} : { dancerId }),
+      startTime: Math.min(issue.startTime, issue.endTime),
+      endTime: Math.max(issue.startTime, issue.endTime),
+      reason: issue.reason as FormationReviewIssue["reason"],
+      confidence: Math.max(0, Math.min(1, issue.confidence)),
+      ...(candidateDancerIds === undefined ? {} : { candidateDancerIds }),
+      sourceTrackIds,
+      status: issue.status,
+    } satisfies FormationReviewIssue];
+  });
+}
+
+function persistedReviewIssuesForSegment(
+  segment: AutoFormationAnalysisRun["segments"][number],
+): FormationReviewIssue[] {
+  const normalized = normalizePersistedReviewIssues(segment.reviewIssues);
+  const hasOpenIssue = normalized.some((issue) => issue.status === "open");
+  const hasRawDiagnostics =
+    (Array.isArray(segment.identityBreaks) && segment.identityBreaks.length > 0) ||
+    (Array.isArray(segment.unassignedTracks) && segment.unassignedTracks.length > 0);
+  const needsFallback = !hasOpenIssue && (
+    segment.needsReview === true ||
+    (normalized.length === 0 && (segment.lowConfidence === true || hasRawDiagnostics))
+  );
+  return needsFallback
+    ? [...normalized, ...legacyReviewIssuesForSegment(segment)]
+    : normalized;
+}
+
+function persistedReviewIssuesForFormation(
+  formation: Formation,
+): FormationReviewIssue[] {
+  const normalized = normalizePersistedReviewIssues(formation.reviewIssues);
+  const hasOpenIssue = normalized.some((issue) => issue.status === "open");
+  const hasRawDiagnostics =
+    (Array.isArray(formation.identityBreaks) && formation.identityBreaks.length > 0) ||
+    (Array.isArray(formation.unassignedTracks) && formation.unassignedTracks.length > 0);
+  const needsFallback = !hasOpenIssue && (
+    formation.needsReview === true ||
+    (normalized.length === 0 && hasRawDiagnostics)
+  );
+  return needsFallback
+    ? [...normalized, ...legacyReviewIssuesForFormation(formation)]
+    : normalized;
+}
+
 function legacyReviewIssuesForSegment(
   segment: AutoFormationAnalysisRun["segments"][number],
 ): FormationReviewIssue[] {
@@ -332,7 +415,9 @@ function legacyReviewIssuesForSegment(
   if (!hasLegacyReview) return [];
 
   return [{
-    issueId: `legacy-segment-${segment.segmentId}`,
+    issueId: segment.linkedFormationId
+      ? `legacy-review-${segment.linkedFormationId}`
+      : `legacy-segment-${segment.segmentId}`,
     startTime: segment.startTime,
     endTime: segment.endTime,
     reason: "legacy",
@@ -361,7 +446,7 @@ function legacyReviewIssuesForFormation(formation: Formation): FormationReviewIs
     1,
   );
   return [{
-    issueId: `legacy-formation-${formation.formationId}`,
+    issueId: `legacy-review-${formation.formationId}`,
     startTime: timestamps.length > 0 ? Math.min(...timestamps) : formation.videoTime,
     endTime: timestamps.length > 0 ? Math.max(...timestamps) : formation.videoTime,
     reason: "legacy",

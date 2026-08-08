@@ -859,6 +859,7 @@ function StudioEditorInner() {
               )}
 
               <FormationReviewBanner
+                key={selectedFormation?.formationId ?? "no-formation"}
                 formation={selectedFormation}
                 onConfirm={confirmSelectedFormationReview}
                 onResolveIssue={resolveSelectedFormationIssue}
@@ -961,6 +962,7 @@ function StudioEditorInner() {
 
           <View style={styles.formationWrapper}>
             <FormationReviewBanner
+              key={selectedFormation?.formationId ?? "no-formation"}
               formation={selectedFormation}
               onConfirm={confirmSelectedFormationReview}
               onResolveIssue={resolveSelectedFormationIssue}

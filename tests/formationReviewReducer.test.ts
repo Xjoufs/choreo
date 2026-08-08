@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import test from "node:test";
 
+import { importProjectJSON } from "../src/services/projectStorage";
 import { choreographyReducer, type ChoreographyState } from "../src/state/ChoreographyContext";
 import { resolveFormationReviewIssue } from "../src/state/formationReview";
 import type { Formation } from "../src/types/formation";
@@ -111,6 +114,38 @@ test("no-swap resolution leaves dancers and unrelated formations unchanged", () 
   assert.equal(resolved[1], unrelated);
 });
 
+test("invalid dancer choices do not resolve or mutate an issue", () => {
+  const formations = [formationWithTwoOpenIssues];
+  const nonCandidate = resolveFormationReviewIssue(formations, {
+    formationId: "f-1",
+    issueId: "review-1",
+    dancerId: 99,
+  });
+  assert.equal(nonCandidate, formations);
+
+  const missingTargetFormation: Formation = {
+    ...formationWithTwoOpenIssues,
+    reviewIssues: formationWithTwoOpenIssues.reviewIssues?.map((issue) =>
+      issue.issueId === "review-1"
+        ? { ...issue, candidateDancerIds: [1, 3] }
+        : issue,
+    ),
+  };
+  const missingTarget = [missingTargetFormation];
+  assert.equal(resolveFormationReviewIssue(missingTarget, {
+    formationId: "f-1",
+    issueId: "review-1",
+    dancerId: 3,
+  }), missingTarget);
+
+  const wrongReason = [formationWithTwoOpenIssues];
+  assert.equal(resolveFormationReviewIssue(wrongReason, {
+    formationId: "f-1",
+    issueId: "review-2",
+    dancerId: 1,
+  }), wrongReason);
+});
+
 function createState(): ChoreographyState {
   const marker = {
     markerId: "marker-1",
@@ -215,6 +250,51 @@ test("reducer keeps linked formation, segment, marker, and history consistent", 
   assert.equal(twice.formationEditHistoryPast.length, 2);
 });
 
+test("marker waits for every linked segment review issue", () => {
+  const state = createState();
+  const primaryIssue = formationWithTwoOpenIssues.reviewIssues![0];
+  const formationWithPrimaryIssue: Formation = {
+    ...formationWithTwoOpenIssues,
+    reviewIssues: [primaryIssue],
+  };
+  state.choreography = {
+    ...state.choreography,
+    formations: [formationWithPrimaryIssue],
+  };
+  state.autoAnalysis = state.autoAnalysis
+    ? {
+        ...state.autoAnalysis,
+        formations: [formationWithPrimaryIssue],
+        segments: state.autoAnalysis.segments.map((segment) => ({
+          ...segment,
+          reviewIssues: [
+            primaryIssue,
+            {
+              issueId: "segment-only-review",
+              dancerId: 2,
+              startTime: 2,
+              endTime: 3,
+              reason: "missing-dancer" as const,
+              confidence: 0,
+              sourceTrackIds: [],
+              status: "open" as const,
+            },
+          ],
+        })),
+      }
+    : null;
+
+  const resolved = choreographyReducer(state, {
+    type: "RESOLVE_FORMATION_REVIEW_ISSUE",
+    payload: { formationId: "f-1", issueId: "review-1", dancerId: 1 },
+  });
+
+  assert.equal(resolved.choreography.formations[0].needsReview, false);
+  assert.equal(resolved.autoAnalysis?.segments[0].needsReview, true);
+  assert.equal(resolved.choreography.formationMarkers[0].status, "draft");
+  assert.equal(resolved.choreography.formationMarkers[0].lastRun?.needsReview, true);
+});
+
 test("confirm-all cannot leave open review issues", () => {
   const confirmed = choreographyReducer(createState(), {
     type: "CONFIRM_FORMATION_REVIEW",
@@ -230,4 +310,149 @@ test("confirm-all cannot leave open review issues", () => {
     false,
   );
   assert.equal(confirmed.choreography.formationMarkers[0].status, "done");
+});
+
+test("missing or already-resolved reducer issues are reference-preserving no-ops", () => {
+  const state = createState();
+  const missing = choreographyReducer(state, {
+    type: "RESOLVE_FORMATION_REVIEW_ISSUE",
+    payload: { formationId: "f-1", issueId: "does-not-exist" },
+  });
+  assert.equal(missing, state);
+  assert.equal(missing.formationEditHistoryPast.length, 0);
+
+  const resolvedFormation: Formation = {
+    ...formationWithTwoOpenIssues,
+    reviewIssues: formationWithTwoOpenIssues.reviewIssues?.map((issue) =>
+      issue.issueId === "review-1" ? { ...issue, status: "resolved" } : issue,
+    ),
+  };
+  const resolvedState = createState();
+  resolvedState.choreography = {
+    ...resolvedState.choreography,
+    formations: [resolvedFormation],
+  };
+  resolvedState.autoAnalysis = resolvedState.autoAnalysis
+    ? {
+        ...resolvedState.autoAnalysis,
+        formations: [resolvedFormation],
+        segments: resolvedState.autoAnalysis.segments.map((segment) => ({
+          ...segment,
+          reviewIssues: segment.reviewIssues.map((issue) =>
+            issue.issueId === "review-1"
+              ? { ...issue, status: "resolved" as const }
+              : issue,
+          ),
+        })),
+      }
+    : null;
+  const alreadyResolved = choreographyReducer(resolvedState, {
+    type: "RESOLVE_FORMATION_REVIEW_ISSUE",
+    payload: { formationId: "f-1", issueId: "review-1" },
+  });
+  assert.equal(alreadyResolved, resolvedState);
+  assert.equal(alreadyResolved.formationEditHistoryPast.length, 0);
+});
+
+test("imported legacy formation and segment resolve together before marker completes", () => {
+  const imported = importProjectJSON(JSON.stringify({
+    version: "0.1.0",
+    project: { title: "Legacy chain", bpm: 120, timeSignature: "4/4", dancerCount: 1 },
+    formations: [{
+      formationId: "legacy-chain-form",
+      name: "Formation 1",
+      videoTime: 2,
+      dancers: [{ id: 1, name: "1", x: 50, y: 80 }],
+      isAIGenerated: true,
+      isManuallyEdited: false,
+      needsReview: true,
+      identityBreaks: [{ trackId: "track-old", timestamp: 2, reason: "low-confidence" }],
+    }],
+    formationMarkers: [{
+      markerId: "legacy-chain-marker",
+      time: 2,
+      label: "F1",
+      status: "draft",
+      expectedPeople: 1,
+      linkedFormationId: "legacy-chain-form",
+    }],
+    autoAnalysis: {
+      engine: "mediapipe",
+      platform: "ios",
+      model: "legacy",
+      sampleFps: 1,
+      expectedPeople: 1,
+      applicationStatus: "applied",
+      frames: [],
+      segments: [{
+        segmentId: "legacy-chain-segment",
+        startTime: 1,
+        endTime: 3,
+        representativeTime: 2,
+        confidence: 0.5,
+        lowConfidence: true,
+        needsReview: true,
+        identityBreaks: [{ trackId: "track-old", timestamp: 2, reason: "low-confidence" }],
+        expectedPeople: 1,
+        detectedPeople: 1,
+        sourceFrameTimestamps: [1, 2, 3],
+        dancers: [{ id: 1, name: "1", x: 50, y: 80 }],
+        linkedFormationId: "legacy-chain-form",
+      }],
+      formations: [{
+        formationId: "legacy-chain-form",
+        name: "Formation 1",
+        videoTime: 2,
+        dancers: [{ id: 1, name: "1", x: 50, y: 80 }],
+        isAIGenerated: true,
+        isManuallyEdited: false,
+        needsReview: true,
+        identityBreaks: [{ trackId: "track-old", timestamp: 2, reason: "low-confidence" }],
+      }],
+      formationMarkers: [],
+      formationTransitions: [],
+    },
+  }));
+  assert.ok(imported);
+
+  const base = createState();
+  const restored = choreographyReducer(base, {
+    type: "RESTORE_PROJECT_DATA",
+    payload: {
+      videoInfo: null,
+      videoStatus: "none",
+      calibration: null,
+      confirmedIds: [],
+      correctionPointsMap: {},
+      correctedPathsMap: {},
+      formations: imported.formations,
+      formationMarkers: imported.formationMarkers ?? [],
+      autoAnalysis: imported.autoAnalysis,
+      formationTransitions: imported.formationTransitions ?? [],
+      selectedFormationId: "legacy-chain-form",
+    },
+  });
+  const issueId = restored.choreography.formations[0].reviewIssues?.[0]?.issueId;
+  assert.ok(issueId);
+  assert.equal(restored.autoAnalysis?.segments[0].reviewIssues[0].issueId, issueId);
+
+  const resolved = choreographyReducer(restored, {
+    type: "RESOLVE_FORMATION_REVIEW_ISSUE",
+    payload: { formationId: "legacy-chain-form", issueId },
+  });
+  assert.equal(resolved.choreography.formations[0].needsReview, false);
+  assert.equal(resolved.autoAnalysis?.formations[0].needsReview, false);
+  assert.equal(resolved.autoAnalysis?.segments[0].needsReview, false);
+  assert.equal(resolved.choreography.formationMarkers[0].status, "done");
+});
+
+test("formation review banner remounts collapsed for each formation", () => {
+  const source = readFileSync(
+    path.resolve(process.cwd(), "src/screens/StudioEditor.tsx"),
+    "utf8",
+  );
+  const remountKeys = source.match(
+    /<FormationReviewBanner\s+key=\{selectedFormation\?\.formationId \?\? "no-formation"\}/g,
+  );
+  assert.equal(remountKeys?.length, 2);
 });

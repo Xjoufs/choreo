@@ -57,6 +57,7 @@ const autoAnalysis: AutoFormationAnalysisRun = {
       isAIGenerated: true,
       isManuallyEdited: false,
       needsReview: true,
+      reviewIssues: [],
       identityBreaks: [{ trackId: "track-1", timestamp: 1, reason: "reacquired" }],
       unassignedTracks: [{
         trackId: "track-new",
@@ -131,8 +132,10 @@ assertEqual(parsed?.formationTransitions?.length, 1, "formation transitions pers
 assertEqual(parsed?.formations[0].dancers[0].trackId, "track-1", "formation track identity persists");
 assertEqual(parsed?.formations[0].needsReview, true, "formation review state persists");
 assertEqual(parsed?.formations[0].unassignedTracks?.[0].trackId, "track-new", "unassigned track candidates persist for manual binding");
-assertEqual(parsed?.autoAnalysis?.segments[0].reviewIssues.length, 0, "persisted review issue arrays remain authoritative");
+assertEqual(parsed?.autoAnalysis?.segments[0].reviewIssues.length, 1, "empty segment review issues preserve fallback review state");
 assertEqual(parsed?.autoAnalysis?.formations[0].reviewIssues?.length, 1, "legacy auto-analysis formations receive a bounded issue");
+assertEqual(parsed?.autoAnalysis?.segments[0].needsReview, true, "empty segment review issues do not clear needsReview");
+assertEqual(parsed?.formations[0].needsReview, true, "empty formation review issues do not clear needsReview");
 
 const legacy = importProjectJSON(JSON.stringify({
   version: "0.1.0",
@@ -259,6 +262,100 @@ assertEqual(
   legacyDiagnostics?.autoAnalysis?.segments[0]?.reviewIssues[0]?.sourceTrackIds.length ?? 0,
   2,
   "legacy review issue deduplicates source track fragments",
+);
+assertEqual(
+  legacyDiagnostics?.autoAnalysis?.segments[0]?.reviewIssues[0]?.issueId,
+  legacyDiagnostics?.formations[0]?.reviewIssues?.[0]?.issueId,
+  "linked legacy segment and formation share a stable issue id",
+);
+
+const malformedReviewIssues = importProjectJSON(JSON.stringify({
+  version: "0.1.0",
+  project: { title: "Malformed issues", bpm: 120, timeSignature: "4/4", dancerCount: 1 },
+  formations: [{
+    formationId: "malformed-form-1",
+    name: "Formation 1",
+    videoTime: 2,
+    dancers: [{ id: 1, name: "1", x: 50, y: 80 }],
+    isAIGenerated: true,
+    isManuallyEdited: false,
+    needsReview: true,
+    identityBreaks: [{ trackId: "track-fallback", timestamp: 2, reason: "low-confidence" }],
+    reviewIssues: [{
+      issueId: "bad-formation-issue",
+      startTime: null,
+      endTime: "later",
+      reason: "low-confidence",
+      confidence: null,
+      sourceTrackIds: "track-fallback",
+      status: "open",
+    }],
+  }],
+  formationMarkers: [],
+  autoAnalysis: {
+    engine: "mediapipe",
+    platform: "ios",
+    model: "mediapipe-pose-landmarker",
+    sampleFps: 1,
+    expectedPeople: 1,
+    applicationStatus: "applied",
+    frames: [],
+    segments: [{
+      segmentId: "malformed-segment-1",
+      startTime: 1,
+      endTime: 3,
+      representativeTime: 2,
+      confidence: 0.7,
+      lowConfidence: false,
+      needsReview: true,
+      identityBreaks: [],
+      expectedPeople: 1,
+      detectedPeople: 1,
+      sourceFrameTimestamps: [1, 2, 3],
+      dancers: [{ id: 1, name: "1", x: 50, y: 80 }],
+      linkedFormationId: "malformed-form-1",
+      reviewIssues: [
+        {
+          issueId: "valid-issue",
+          dancerId: 1,
+          startTime: 1,
+          endTime: 2,
+          reason: "low-confidence",
+          confidence: 0.6,
+          sourceTrackIds: ["track-a", "track-a", 3],
+          status: "open",
+        },
+        {
+          issueId: "bad-segment-issue",
+          startTime: null,
+          endTime: 3,
+          reason: "low-confidence",
+          confidence: "low",
+          sourceTrackIds: [],
+          status: "open",
+        },
+      ],
+    }],
+    formations: [],
+    formationMarkers: [],
+    formationTransitions: [],
+  },
+}));
+
+assertEqual(
+  malformedReviewIssues?.autoAnalysis?.segments[0]?.reviewIssues.length,
+  1,
+  "malformed persisted issues are filtered",
+);
+assertEqual(
+  malformedReviewIssues?.autoAnalysis?.segments[0]?.reviewIssues[0]?.sourceTrackIds.length,
+  1,
+  "valid persisted issue track ids are normalized",
+);
+assertEqual(
+  malformedReviewIssues?.formations[0]?.reviewIssues?.[0]?.reason,
+  "legacy",
+  "invalid formation issue falls back to a bounded legacy issue",
 );
 
 const incompleteLegacy = importProjectJSON(JSON.stringify({

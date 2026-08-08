@@ -56,16 +56,22 @@ export function resolveReviewIssue<T extends ReviewableItem>(
   if (!issues || !issue || issue.status !== "open") return item;
 
   const selectedDancerId = payload.dancerId;
-  const canChooseCandidate =
-    issue.reason === "identity-ambiguous" &&
-    selectedDancerId !== undefined &&
-    (issue.candidateDancerIds?.includes(selectedDancerId) ?? false);
+  if (selectedDancerId !== undefined) {
+    const validChoice =
+      issue.reason === "identity-ambiguous" &&
+      issue.dancerId !== undefined &&
+      (issue.candidateDancerIds?.includes(selectedDancerId) ?? false) &&
+      item.dancers.some((dancer) => dancer.id === issue.dancerId) &&
+      item.dancers.some((dancer) => dancer.id === selectedDancerId);
+    if (!validChoice) return item;
+  }
+
+  const canChooseCandidate = selectedDancerId !== undefined;
   const shouldSwap =
     canChooseCandidate &&
-    issue.dancerId !== undefined &&
     issue.dancerId !== selectedDancerId;
   const dancers = shouldSwap
-    ? swapDancerSlotAssignments(item.dancers, issue.dancerId!, selectedDancerId!)
+    ? swapDancerSlotAssignments(item.dancers, issue.dancerId!, selectedDancerId)
     : item.dancers;
   const reviewIssues = issues.map((candidate) =>
     candidate.issueId === payload.issueId
@@ -94,11 +100,14 @@ export function resolveFormationReviewIssue(
   formations: Formation[],
   payload: ResolveFormationReviewIssuePayload,
 ): Formation[] {
-  return formations.map((formation) =>
-    formation.formationId === payload.formationId
-      ? resolveReviewIssue(formation, payload)
-      : formation,
-  );
+  let changed = false;
+  const resolved = formations.map((formation) => {
+    if (formation.formationId !== payload.formationId) return formation;
+    const next = resolveReviewIssue(formation, payload);
+    changed ||= next !== formation;
+    return next;
+  });
+  return changed ? resolved : formations;
 }
 
 export function resolveAllReviewIssues<T extends ReviewableItem>(item: T): T {

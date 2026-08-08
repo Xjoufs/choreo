@@ -475,18 +475,35 @@ export function choreographyReducer(
       );
       const analysisFormations = state.autoAnalysis
         ? resolveFormationReviewIssue(state.autoAnalysis.formations, action.payload)
-        : [];
-      const analysisSegments = state.autoAnalysis?.segments.map((segment) =>
-        segment.linkedFormationId === formationId
-          ? resolveReviewIssue(segment, action.payload)
-          : segment,
-      ) ?? [];
-      const resolvedFormation = formations.find(
-        (formation) => formation.formationId === formationId,
-      ) ?? analysisFormations.find(
-        (formation) => formation.formationId === formationId,
+        : null;
+      let segmentChanged = false;
+      const mappedSegments = state.autoAnalysis?.segments.map((segment) => {
+        if (segment.linkedFormationId !== formationId) return segment;
+        const next = resolveReviewIssue(segment, action.payload);
+        segmentChanged ||= next !== segment;
+        return next;
+      }) ?? null;
+      const analysisSegments = segmentChanged
+        ? mappedSegments
+        : state.autoAnalysis?.segments ?? null;
+      const changed =
+        formations !== state.choreography.formations ||
+        (state.autoAnalysis !== null &&
+          (analysisFormations !== state.autoAnalysis.formations || segmentChanged));
+      if (!changed) return state;
+
+      const reviewables = [
+        formations.find((formation) => formation.formationId === formationId),
+        analysisFormations?.find((formation) => formation.formationId === formationId),
+        ...(analysisSegments?.filter(
+          (segment) => segment.linkedFormationId === formationId,
+        ) ?? []),
+      ].filter((item) => item !== undefined);
+      const hasOpenReview = reviewables.some(
+        (item) =>
+          item.needsReview === true ||
+          item.reviewIssues?.some((issue) => issue.status === "open") === true,
       );
-      const hasOpenReview = resolvedFormation?.needsReview ?? false;
       const formationMarkers = state.choreography.formationMarkers.map((marker) =>
         marker.linkedFormationId === formationId
           ? {
@@ -510,8 +527,8 @@ export function choreographyReducer(
         autoAnalysis: state.autoAnalysis
           ? {
               ...state.autoAnalysis,
-              formations: analysisFormations,
-              segments: analysisSegments,
+              formations: analysisFormations!,
+              segments: analysisSegments!,
               formationMarkers,
             }
           : null,
