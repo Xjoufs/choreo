@@ -1,0 +1,313 @@
+import { Feather } from "@expo/vector-icons";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+
+import {
+  STUDIO_COLORS,
+  STUDIO_RADIUS,
+  STUDIO_SPACE,
+} from "../../constants/theme";
+import { useChoreography } from "../../state/useChoreography";
+import type { Formation, FormationReviewIssue } from "../../types/formation";
+import FormationTimeline from "../FormationTimeline";
+
+export interface ReviewStepProps {
+  pendingApplication: boolean;
+  onApplyAnalysis: () => void;
+  onOpenFormation: (formationId: string) => void;
+  onCreateFormation: () => void;
+  onResolveIssue: (formationId: string, issueId: string, dancerId?: number) => void;
+}
+
+export default function ReviewStep({
+  pendingApplication,
+  onApplyAnalysis,
+  onOpenFormation,
+  onCreateFormation,
+  onResolveIssue,
+}: ReviewStepProps) {
+  const { state } = useChoreography();
+  const formations = state.autoAnalysis?.applicationStatus === "preview"
+    ? state.autoAnalysis.formations
+    : state.choreography.formations;
+  const unresolvedIssues = formations.flatMap((formation) =>
+    (formation.reviewIssues ?? []).filter((issue) => issue.status === "open"),
+  );
+  const summary = `${formations.length} 个队形，${unresolvedIssues.length} 处需要复核`;
+
+  return (
+    <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
+      <View style={styles.heading}>
+        <Text style={styles.eyebrow}>复核</Text>
+        <Text style={styles.title}>{summary}</Text>
+        <Text style={styles.subtitle}>
+          {pendingApplication
+            ? "先确认识别结果，再进入每个队形的独立编辑页面。"
+            : "点击队形进入全屏编辑；长按可多选管理。"}
+        </Text>
+      </View>
+
+      {pendingApplication ? (
+        <>
+          <View style={styles.previewList}>
+            {formations.map((formation, index) => (
+              <PreviewFormation key={formation.formationId} formation={formation} index={index} />
+            ))}
+          </View>
+          <IssueGroups formations={formations} onResolveIssue={onResolveIssue} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="使用这些队形"
+            style={({ pressed }) => [styles.applyButton, pressed && styles.pressed]}
+            onPress={onApplyAnalysis}
+          >
+            <Feather name="check" size={18} color={STUDIO_COLORS.text} />
+            <Text style={styles.applyText}>使用这些队形</Text>
+          </Pressable>
+        </>
+      ) : (
+        <>
+          <IssueGroups formations={formations} onResolveIssue={onResolveIssue} />
+          <View style={styles.timelineCard}>
+            <FormationTimeline onFormationPress={onOpenFormation} />
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="手动创建队形"
+            style={({ pressed }) => [styles.createButton, pressed && styles.pressed]}
+            onPress={onCreateFormation}
+          >
+            <Feather name="plus" size={18} color={STUDIO_COLORS.accent} />
+            <Text style={styles.createText}>手动创建队形</Text>
+          </Pressable>
+        </>
+      )}
+    </ScrollView>
+  );
+}
+
+function PreviewFormation({ formation, index }: { formation: Formation; index: number }) {
+  return (
+    <View accessibilityLabel={`队形 ${index + 1}，只读预览`} style={styles.previewCard}>
+      <View style={styles.previewIcon}>
+        <Feather name="users" size={18} color={STUDIO_COLORS.accent} />
+      </View>
+      <View style={styles.previewCopy}>
+        <Text style={styles.previewTitle}>{formation.name}</Text>
+        <Text style={styles.previewMeta}>
+          {formatTime(formation.videoTime)} · {formation.dancers.length} 人
+        </Text>
+      </View>
+      <Text style={styles.readOnlyLabel}>预览</Text>
+    </View>
+  );
+}
+
+function IssueGroups({
+  formations,
+  onResolveIssue,
+}: {
+  formations: Formation[];
+  onResolveIssue: ReviewStepProps["onResolveIssue"];
+}) {
+  const groups = formations
+    .map((formation) => ({
+      formation,
+      issues: (formation.reviewIssues ?? []).filter((issue) => issue.status === "open"),
+    }))
+    .filter((group) => group.issues.length > 0);
+
+  if (groups.length === 0) {
+    return (
+      <View style={styles.clearCard}>
+        <Feather name="check-circle" size={20} color={STUDIO_COLORS.success} />
+        <Text style={styles.clearText}>当前没有待处理的身份区间</Text>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.issueGroups}>
+      {groups.map(({ formation, issues }) => (
+        <View key={formation.formationId} style={styles.issueGroup}>
+          <Text style={styles.issueGroupTitle}>{formation.name}</Text>
+          {issues.map((issue) => (
+            <IssueCard
+              key={issue.issueId}
+              issue={issue}
+              onResolve={(dancerId) =>
+                onResolveIssue(formation.formationId, issue.issueId, dancerId)
+              }
+            />
+          ))}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function IssueCard({
+  issue,
+  onResolve,
+}: {
+  issue: FormationReviewIssue;
+  onResolve: (dancerId?: number) => void;
+}) {
+  const candidates = issue.candidateDancerIds ?? [];
+
+  return (
+    <View style={styles.issueCard}>
+      <View style={styles.issueHeader}>
+        <Text style={styles.issueTitle}>
+          {issue.dancerId ? `舞者 ${issue.dancerId}` : "身份需要确认"}
+        </Text>
+        <Text style={styles.issueTime}>{formatRange(issue.startTime, issue.endTime)}</Text>
+      </View>
+      <Text style={styles.issueReason}>{reasonText(issue.reason)}</Text>
+      <View style={styles.issueActions}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="接受当前判断"
+          style={({ pressed }) => [styles.issueButton, pressed && styles.pressed]}
+          onPress={() => onResolve(issue.dancerId)}
+        >
+          <Text style={styles.issueButtonText}>接受</Text>
+        </Pressable>
+        {candidates
+          .filter((candidate) => candidate !== issue.dancerId)
+          .map((candidate) => (
+            <Pressable
+              key={candidate}
+              accessibilityRole="button"
+              accessibilityLabel={`更正为舞者 ${candidate}`}
+              style={({ pressed }) => [styles.issueButton, styles.correctButton, pressed && styles.pressed]}
+              onPress={() => onResolve(candidate)}
+            >
+              <Text style={styles.correctButtonText}>更正为舞者 {candidate}</Text>
+            </Pressable>
+          ))}
+      </View>
+    </View>
+  );
+}
+
+function reasonText(reason: FormationReviewIssue["reason"]): string {
+  switch (reason) {
+    case "missing-dancer": return "这一时段未稳定识别到舞者";
+    case "identity-ambiguous": return "这一时段的舞者身份不够确定";
+    case "low-confidence": return "这一时段的位置置信度较低";
+    case "extra-detection": return "这一时段出现额外检测结果";
+    default: return "旧项目身份信息需要确认";
+  }
+}
+
+function formatTime(seconds: number): string {
+  const minutes = Math.floor(seconds / 60);
+  const remainder = Math.floor(seconds % 60);
+  return `${minutes}:${String(remainder).padStart(2, "0")}`;
+}
+
+function formatRange(startTime: number, endTime: number): string {
+  return `${formatTime(startTime)}–${formatTime(endTime)}`;
+}
+
+const styles = StyleSheet.create({
+  scroll: { flex: 1 },
+  content: { gap: STUDIO_SPACE.md, padding: STUDIO_SPACE.md, paddingBottom: STUDIO_SPACE.xl },
+  heading: { gap: STUDIO_SPACE.xxs },
+  eyebrow: { color: STUDIO_COLORS.accent, fontSize: 12, fontWeight: "800" },
+  title: { color: STUDIO_COLORS.text, fontSize: 22, fontWeight: "800" },
+  subtitle: { color: STUDIO_COLORS.muted, fontSize: 13, lineHeight: 19 },
+  previewList: { gap: STUDIO_SPACE.xs },
+  previewCard: {
+    minHeight: 68,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: STUDIO_SPACE.sm,
+    padding: STUDIO_SPACE.sm,
+    borderWidth: 1,
+    borderColor: STUDIO_COLORS.hairline,
+    borderRadius: STUDIO_RADIUS.compact,
+    backgroundColor: STUDIO_COLORS.surface,
+  },
+  previewIcon: {
+    width: 40,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: STUDIO_RADIUS.control,
+    backgroundColor: STUDIO_COLORS.raised,
+  },
+  previewCopy: { flex: 1, gap: STUDIO_SPACE.xxs },
+  previewTitle: { color: STUDIO_COLORS.text, fontSize: 14, fontWeight: "800" },
+  previewMeta: { color: STUDIO_COLORS.muted, fontSize: 11 },
+  readOnlyLabel: { color: STUDIO_COLORS.accent, fontSize: 11, fontWeight: "800" },
+  issueGroups: { gap: STUDIO_SPACE.sm },
+  issueGroup: {
+    gap: STUDIO_SPACE.xs,
+    padding: STUDIO_SPACE.sm,
+    borderWidth: 1,
+    borderColor: STUDIO_COLORS.warning,
+    borderRadius: STUDIO_RADIUS.compact,
+    backgroundColor: STUDIO_COLORS.surface,
+  },
+  issueGroupTitle: { color: STUDIO_COLORS.warning, fontSize: 13, fontWeight: "800" },
+  issueCard: {
+    gap: STUDIO_SPACE.xs,
+    paddingTop: STUDIO_SPACE.xs,
+    borderTopWidth: 1,
+    borderTopColor: STUDIO_COLORS.hairline,
+  },
+  issueHeader: { flexDirection: "row", justifyContent: "space-between", gap: STUDIO_SPACE.sm },
+  issueTitle: { color: STUDIO_COLORS.text, fontSize: 13, fontWeight: "800" },
+  issueTime: { color: STUDIO_COLORS.muted, fontSize: 11, fontWeight: "700" },
+  issueReason: { color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 18 },
+  issueActions: { flexDirection: "row", flexWrap: "wrap", gap: STUDIO_SPACE.xs },
+  issueButton: {
+    minHeight: 44,
+    justifyContent: "center",
+    paddingHorizontal: STUDIO_SPACE.sm,
+    borderRadius: STUDIO_RADIUS.control,
+    backgroundColor: STUDIO_COLORS.accent,
+  },
+  issueButtonText: { color: STUDIO_COLORS.text, fontSize: 12, fontWeight: "800" },
+  correctButton: { borderWidth: 1, borderColor: STUDIO_COLORS.accent, backgroundColor: "transparent" },
+  correctButtonText: { color: STUDIO_COLORS.accent, fontSize: 12, fontWeight: "800" },
+  clearCard: {
+    minHeight: 56,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: STUDIO_SPACE.sm,
+    padding: STUDIO_SPACE.sm,
+    borderRadius: STUDIO_RADIUS.compact,
+    backgroundColor: STUDIO_COLORS.surface,
+  },
+  clearText: { color: STUDIO_COLORS.text, fontSize: 13, fontWeight: "700" },
+  timelineCard: {
+    overflow: "hidden",
+    borderWidth: 1,
+    borderColor: STUDIO_COLORS.hairline,
+    borderRadius: STUDIO_RADIUS.compact,
+  },
+  applyButton: {
+    minHeight: 52,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: STUDIO_SPACE.xs,
+    borderRadius: STUDIO_RADIUS.control,
+    backgroundColor: STUDIO_COLORS.accent,
+  },
+  applyText: { color: STUDIO_COLORS.text, fontSize: 15, fontWeight: "800" },
+  createButton: {
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: STUDIO_SPACE.xs,
+    borderWidth: 1,
+    borderColor: STUDIO_COLORS.accent,
+    borderRadius: STUDIO_RADIUS.control,
+  },
+  createText: { color: STUDIO_COLORS.accent, fontSize: 14, fontWeight: "800" },
+  pressed: { opacity: 0.74 },
+});

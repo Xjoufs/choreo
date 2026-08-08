@@ -34,7 +34,13 @@ function generateFormationId(): string {
 
 /* ─── 组件 ──────────────────────────────────────────────── */
 
-export default function FormationTimeline() {
+interface FormationTimelineProps {
+  onFormationPress?: (formationId: string) => void;
+}
+
+export default function FormationTimeline({
+  onFormationPress,
+}: FormationTimelineProps = {}) {
   const { state, dispatch } = useChoreography();
 
   const { formations } = state.choreography;
@@ -62,14 +68,17 @@ export default function FormationTimeline() {
           return next;
         });
       } else {
-        // 普通模式：切换选中队形
+        // 普通模式：切换选中队形；引导流程同时进入独立编辑页。
         dispatch({
           type: "SET_SELECTED_FORMATION_ID",
-          payload: formationId === selectedId ? null : formationId,
+          payload: onFormationPress
+            ? formationId
+            : formationId === selectedId ? null : formationId,
         });
+        onFormationPress?.(formationId);
       }
     },
-    [isMultiSelectMode, dispatch, selectedId],
+    [isMultiSelectMode, dispatch, onFormationPress, selectedId],
   );
 
   const handleLongPress = useCallback(

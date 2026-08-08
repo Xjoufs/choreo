@@ -1,0 +1,124 @@
+import { StyleSheet, Text, View } from "react-native";
+
+import {
+  STUDIO_COLORS,
+  STUDIO_RADIUS,
+  STUDIO_SPACE,
+} from "../../constants/theme";
+import type { GuidedProjectPhase } from "../../workflow/guidedProjectFlow";
+
+interface WorkflowProgressProps {
+  phase: GuidedProjectPhase;
+}
+
+const STEPS: Array<{ phase: GuidedProjectPhase; label: string }> = [
+  { phase: "video", label: "视频" },
+  { phase: "analysis", label: "分析" },
+  { phase: "review", label: "复核" },
+];
+
+export default function WorkflowProgress({ phase }: WorkflowProgressProps) {
+  const currentIndex = STEPS.findIndex((step) => step.phase === phase);
+
+  return (
+    <View
+      accessibilityRole="progressbar"
+      accessibilityLabel="项目进度"
+      accessibilityValue={{
+        min: 1,
+        max: 3,
+        now: currentIndex + 1,
+        text: `第 ${currentIndex + 1} 步，共 3 步：${STEPS[currentIndex].label}`,
+      }}
+      style={styles.container}
+    >
+      {STEPS.map((step, index) => {
+        const isCurrent = index === currentIndex;
+        const isComplete = index < currentIndex;
+        return (
+          <View key={step.phase} style={styles.step}>
+            <View
+              style={[
+                styles.marker,
+                (isCurrent || isComplete) && styles.markerActive,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.markerText,
+                  (isCurrent || isComplete) && styles.markerTextActive,
+                ]}
+              >
+                {index + 1}
+              </Text>
+            </View>
+            <Text style={[styles.label, isCurrent && styles.labelActive]}>
+              {step.label}
+            </Text>
+            {index < STEPS.length - 1 ? (
+              <View style={[styles.line, isComplete && styles.lineActive]} />
+            ) : null}
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: STUDIO_SPACE.md,
+    paddingVertical: STUDIO_SPACE.sm,
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: STUDIO_COLORS.hairline,
+    backgroundColor: STUDIO_COLORS.surface,
+  },
+  step: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: STUDIO_SPACE.xs,
+  },
+  marker: {
+    width: 24,
+    height: 24,
+    borderRadius: STUDIO_RADIUS.control,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: STUDIO_COLORS.hairline,
+    backgroundColor: STUDIO_COLORS.raised,
+  },
+  markerActive: {
+    borderColor: STUDIO_COLORS.accent,
+    backgroundColor: STUDIO_COLORS.accent,
+  },
+  markerText: {
+    color: STUDIO_COLORS.muted,
+    fontSize: 11,
+    fontWeight: "800",
+  },
+  markerTextActive: {
+    color: STUDIO_COLORS.text,
+  },
+  label: {
+    color: STUDIO_COLORS.muted,
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  labelActive: {
+    color: STUDIO_COLORS.text,
+  },
+  line: {
+    flex: 1,
+    height: 1,
+    marginRight: STUDIO_SPACE.xs,
+    backgroundColor: STUDIO_COLORS.hairline,
+  },
+  lineActive: {
+    backgroundColor: STUDIO_COLORS.accent,
+  },
+});
