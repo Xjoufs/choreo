@@ -133,19 +133,37 @@ test("every asynchronous analysis outcome checks the active token", () => {
 });
 
 test("only the destructive apply choice invokes replacement", () => {
+  const applyStart = analysisHook.indexOf("const apply = useCallback");
+  const applyEnd = analysisHook.indexOf("const retry = useCallback", applyStart);
+  assert.ok(applyStart >= 0 && applyEnd > applyStart);
+  const applySource = analysisHook.slice(applyStart, applyEnd);
+
   assert.equal(
-    analysisHook.match(/type: "APPLY_AUTO_FORMATION_ANALYSIS"/g)?.length,
+    applySource.match(/type: "APPLY_AUTO_FORMATION_ANALYSIS"/g)?.length,
     1,
   );
   assert.match(
-    analysisHook,
+    applySource,
     /const replace = \(\) => dispatch\(\{[\s\S]*type: "APPLY_AUTO_FORMATION_ANALYSIS"/,
   );
   assert.match(
-    analysisHook,
+    applySource,
     /\{ text: "保留现有队形", style: "cancel" \},\s*\{ text: "替换为分析结果", style: "destructive", onPress: replace \}/,
   );
-  assert.equal(analysisHook.match(/onPress: replace/g)?.length, 1);
+  assert.equal(applySource.match(/onPress:\s*replace/g)?.length, 1);
+
+  const directReplaceCalls = [...applySource.matchAll(/\breplace\s*\(\s*\)\s*;/g)];
+  assert.equal(directReplaceCalls.length, 1);
+  const zeroFormationBranch = /if\s*\(\s*choreo\.choreography\.formations\.length\s*===\s*0\s*\)\s*\{([\s\S]*?)\}/.exec(
+    applySource,
+  );
+  assert.ok(zeroFormationBranch);
+  assert.match(
+    zeroFormationBranch[1],
+    /replace\s*\(\s*\)\s*;\s*return\s*;/,
+  );
+  const branchEnd = zeroFormationBranch.index + zeroFormationBranch[0].length;
+  assert.ok(applySource.indexOf("Alert.alert", branchEnd) > branchEnd);
 });
 
 test("StudioEditor consumes the extracted controllers", () => {
