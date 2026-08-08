@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import test from "node:test";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { checkVideoPlaybackBoundary } from "../scripts/check-video-playback.mjs";
+
+const playerSource = readFileSync("src/components/video/VideoPlayer.tsx", "utf8");
+const panelSource = readFileSync("src/components/VideoPanel.tsx", "utf8");
 
 async function createFixture() {
   const root = await mkdtemp(join(tmpdir(), "choreostage-playback-"));
@@ -57,4 +62,21 @@ async function run() {
 }
 
 await run();
+
+test("video player observes status and track events", () => {
+  assert.match(playerSource, /useEventListener\(player,\s*["']statusChange["']/);
+  assert.match(playerSource, /useEventListener\(player,\s*["']sourceLoad["']/);
+  assert.match(playerSource, /useEventListener\(player,\s*["']videoTrackChange["']/);
+  assert.match(playerSource, /readyToPlay/);
+  assert.match(playerSource, /error\?\.message/);
+  assert.match(playerSource, /player\.videoTrack/);
+});
+
+test("video panel renders playback recovery that reloads the source", () => {
+  assert.match(panelSource, /PLAYBACK_FAILED/);
+  assert.match(panelSource, /重新关联视频/);
+  assert.match(panelSource, /reloadToken/);
+  assert.match(playerSource, /replaceAsync\(\{ uri \}\)/);
+});
+
 console.log("videoPlaybackBoundary.test.mjs: all tests passed");

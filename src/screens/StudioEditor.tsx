@@ -826,6 +826,7 @@ function StudioEditorInner() {
                   calibrationMode={calibrationMode}
                   calibrationPoints={calibrationPoints}
                   onCalibrationPoint={handleCalibrationPoint}
+                  onRelinkVideo={handlePickVideo}
                 />
                 {renderCalibrationControls()}
                 <AutoAnalysisBanner
@@ -935,6 +936,7 @@ function StudioEditorInner() {
                 calibrationMode={calibrationMode}
                 calibrationPoints={calibrationPoints}
                 onCalibrationPoint={handleCalibrationPoint}
+                onRelinkVideo={handlePickVideo}
               />
               {renderCalibrationControls()}
             </>

@@ -33,7 +33,7 @@ import type { FormationMarker } from "../types/formationMarker";
 import { MOCK_VIDEO_INFO } from "../types";
 
 import PlayerControls from "./video/PlayerControls";
-import VideoPlayer from "./video/VideoPlayer";
+import VideoPlayer, { type VideoPlaybackState } from "./video/VideoPlayer";
 
 interface VideoPanelProps {
   calibrationMode?: boolean;
@@ -43,6 +43,7 @@ interface VideoPanelProps {
   onAddFormationMarker?: (time: number) => void;
   onFormationMarkerPress?: (marker: FormationMarker) => void;
   onDeleteFormationMarker?: (markerId: string) => void;
+  onRelinkVideo?: () => void;
 }
 
 const CALIBRATION_POINT_LABELS = ["左后", "右后", "右前", "左前"] as const;
@@ -56,6 +57,7 @@ export default function VideoPanel({
   onAddFormationMarker,
   onFormationMarkerPress,
   onDeleteFormationMarker,
+  onRelinkVideo,
 }: VideoPanelProps) {
   const { t } = useTranslation();
   const { state: editor, dispatch: editorDispatch } = useEditor();
@@ -64,6 +66,8 @@ export default function VideoPanel({
   // T-047F: Audio state
   const [isMuted, setIsMuted] = useState(false);
   const [volume] = useState(1);
+  const [playbackError, setPlaybackError] = useState<{ message: string } | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
   const videoAreaRef = useRef<View | null>(null);
 
   const videoInfo: VideoInfo | null = choreo.videoInfo;
@@ -118,6 +122,36 @@ export default function VideoPanel({
     editorDispatch({ type: "SET_CURRENT_TIME", payload: duration });
     editorDispatch({ type: "SET_PLAYING", payload: false });
   }, [editorDispatch, duration]);
+
+  const handlePlaybackStateChange = useCallback(
+    (playbackState: VideoPlaybackState) => {
+      if (playbackState.status === "loading") {
+        choreoDispatch({ type: "SET_VIDEO_STATUS", payload: "loading" });
+        return;
+      }
+
+      if (playbackState.status === "ready") {
+        setPlaybackError(null);
+        choreoDispatch({ type: "SET_VIDEO_STATUS", payload: "loaded" });
+        choreoDispatch({ type: "SET_VIDEO_ERROR", payload: undefined });
+        return;
+      }
+
+      const error = { code: "PLAYBACK_FAILED" as const, message: playbackState.message };
+      setPlaybackError(error);
+      editorDispatch({ type: "SET_PLAYING", payload: false });
+      choreoDispatch({ type: "SET_VIDEO_STATUS", payload: "error" });
+      choreoDispatch({ type: "SET_VIDEO_ERROR", payload: error });
+    },
+    [choreoDispatch, editorDispatch],
+  );
+
+  const handleRetryPlayback = useCallback(() => {
+    setPlaybackError(null);
+    choreoDispatch({ type: "SET_VIDEO_ERROR", payload: undefined });
+    choreoDispatch({ type: "SET_VIDEO_STATUS", payload: "loading" });
+    setReloadToken((token) => token + 1);
+  }, [choreoDispatch]);
 
   const hasVideo = videoStatus === "loaded" && videoInfo && !videoInfo.uri.startsWith("mock://");
 
@@ -231,7 +265,7 @@ export default function VideoPanel({
   /* ── Video status banner ─────────────────────────────── */
 
   const statusBanner = (() => {
-    if (videoStatus === "error" && choreo.videoError) {
+    if (!playbackError && videoStatus === "error" && choreo.videoError) {
       return (
         <View style={styles.errorBanner}>
           <Feather name="alert-triangle" size={14} color="#ff6b6b" />
@@ -269,7 +303,24 @@ export default function VideoPanel({
           onSeek={handleSeek}
           volume={volume}
           isMuted={isMuted}
+          reloadToken={reloadToken}
+          onPlaybackStateChange={handlePlaybackStateChange}
         />
+
+        {playbackError ? (
+          <View accessibilityRole="alert" style={styles.playbackError}>
+            <Text style={styles.playbackErrorTitle}>视频无法播放</Text>
+            <Text style={styles.playbackErrorMessage}>{playbackError.message}</Text>
+            <View style={styles.playbackErrorActions}>
+              <Pressable accessibilityRole="button" style={styles.playbackRetryButton} onPress={handleRetryPlayback}>
+                <Text style={styles.playbackRetryText}>重试</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" style={styles.playbackRelinkButton} onPress={onRelinkVideo}>
+                <Text style={styles.playbackRelinkText}>重新关联视频</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
 
         {calibrationMode && (
           <Pressable
@@ -461,5 +512,55 @@ const styles = StyleSheet.create({
     color: "#54e0d5",
     fontSize: 12,
     fontWeight: "500",
+  },
+  playbackError: {
+    position: "absolute",
+    left: 12,
+    right: 12,
+    bottom: 12,
+    zIndex: 30,
+    gap: 8,
+    borderWidth: 1,
+    borderColor: "#ff6b6b",
+    borderRadius: 8,
+    backgroundColor: "rgba(18,21,22,0.94)",
+    padding: 12,
+  },
+  playbackErrorTitle: {
+    color: "#ff6b6b",
+    fontSize: 14,
+    fontWeight: "700",
+  },
+  playbackErrorMessage: {
+    color: "#ffffff",
+    fontSize: 12,
+    lineHeight: 18,
+  },
+  playbackErrorActions: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  playbackRetryButton: {
+    borderRadius: 6,
+    backgroundColor: "#54e0d5",
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  playbackRetryText: {
+    color: "#121516",
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  playbackRelinkButton: {
+    borderWidth: 1,
+    borderColor: "#54e0d5",
+    borderRadius: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  playbackRelinkText: {
+    color: "#54e0d5",
+    fontSize: 12,
+    fontWeight: "700",
   },
 });

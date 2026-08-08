@@ -6,6 +6,11 @@ import { useVideoPlayer, VideoView } from "expo-video";
 import MockVideoPlayer from "./MockVideoPlayer";
 import { getExternalSeekTarget } from "./playbackSync";
 
+export type VideoPlaybackState =
+  | { status: "loading" }
+  | { status: "ready"; hasVideoTrack: boolean }
+  | { status: "error"; message: string };
+
 interface VideoPlayerProps {
   uri?: string | null;
   isPlaying: boolean;
@@ -16,6 +21,8 @@ interface VideoPlayerProps {
   onSeek: (time: number) => void;
   volume?: number;
   isMuted?: boolean;
+  reloadToken?: number;
+  onPlaybackStateChange?: (state: VideoPlaybackState) => void;
 }
 
 export default function VideoPlayer({
@@ -27,6 +34,8 @@ export default function VideoPlayer({
   onEnd,
   volume,
   isMuted,
+  reloadToken = 0,
+  onPlaybackStateChange,
 }: VideoPlayerProps) {
   const hasVideo = Boolean(uri && !uri.startsWith("mock://"));
   const source = useMemo(() => (hasVideo ? { uri: uri! } : null), [hasVideo, uri]);
@@ -45,9 +54,43 @@ export default function VideoPlayer({
     onEnd();
   });
 
+  useEventListener(player, "statusChange", ({ status, error }) => {
+    if (status === "loading") {
+      onPlaybackStateChange?.({ status: "loading" });
+    } else if (status === "readyToPlay") {
+      onPlaybackStateChange?.({ status: "ready", hasVideoTrack: player.videoTrack !== null });
+    } else if (status === "error") {
+      onPlaybackStateChange?.({
+        status: "error",
+        message: error?.message ?? "视频无法解码，请重新关联或转换视频。",
+      });
+    }
+  });
+
+  useEventListener(player, "sourceLoad", () => {
+    onPlaybackStateChange?.({ status: "ready", hasVideoTrack: player.videoTrack !== null });
+  });
+
+  useEventListener(player, "videoTrackChange", ({ videoTrack }) => {
+    if (videoTrack === null) {
+      onPlaybackStateChange?.({ status: "error", message: "视频文件没有可播放的画面轨道。" });
+    }
+  });
+
   useEffect(() => {
     internalTimeRef.current = 0;
   }, [uri]);
+
+  useEffect(() => {
+    if (!hasVideo || !uri || reloadToken === 0) return;
+
+    void player.replaceAsync({ uri }).catch((error: unknown) => {
+      onPlaybackStateChange?.({
+        status: "error",
+        message: error instanceof Error ? error.message : "视频重新加载失败，请重新关联视频。",
+      });
+    });
+  }, [hasVideo, onPlaybackStateChange, player, reloadToken, uri]);
 
   useEffect(() => {
     if (!hasVideo) return;
