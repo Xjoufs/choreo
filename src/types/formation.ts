@@ -18,6 +18,25 @@ export interface Formation {
 
 export type DancerDepthLayer = "back" | "middle" | "front";
 
+export type FormationReviewReason =
+  | "missing-dancer"
+  | "identity-ambiguous"
+  | "low-confidence"
+  | "extra-detection"
+  | "legacy";
+
+export interface FormationReviewIssue {
+  issueId: string;
+  dancerId?: number;
+  startTime: number;
+  endTime: number;
+  reason: FormationReviewReason;
+  confidence: number;
+  candidateDancerIds?: number[];
+  sourceTrackIds: string[];
+  status: "open" | "resolved";
+}
+
 /** 队形中的单个舞者 */
 export interface FormationDancer {
   id: number;
@@ -43,6 +62,7 @@ export interface FormationTrackCandidate {
 export interface Formation {
   needsReview?: boolean;
   unassignedTracks?: FormationTrackCandidate[];
+  reviewIssues?: FormationReviewIssue[];
   identityBreaks?: Array<{
     trackId: string;
     timestamp: number;

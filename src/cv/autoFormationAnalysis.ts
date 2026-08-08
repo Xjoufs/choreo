@@ -296,6 +296,7 @@ function groupToSegment(
       needsReview,
     needsReview,
     identityBreaks,
+    reviewIssues: [],
     expectedPeople,
     detectedPeople,
     sourceFrameTimestamps: group.map((frame) => round2(frame.timestamp)),

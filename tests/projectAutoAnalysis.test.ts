@@ -26,6 +26,7 @@ const autoAnalysis: AutoFormationAnalysisRun = {
       lowConfidence: false,
       needsReview: true,
       identityBreaks: [{ trackId: "track-1", timestamp: 1, reason: "reacquired" }],
+      reviewIssues: [],
       expectedPeople: 2,
       detectedPeople: 2,
       sourceFrameTimestamps: [0, 1],

@@ -1,6 +1,7 @@
 import type {
   Formation,
   FormationDancer,
+  FormationReviewIssue,
   FormationTrackCandidate,
 } from "./formation";
 import type { FormationMarker } from "./formationMarker";
@@ -93,6 +94,7 @@ export interface AutoFormationSegment {
   lowConfidence: boolean;
   needsReview: boolean;
   identityBreaks: NativePoseIdentityBreak[];
+  reviewIssues: FormationReviewIssue[];
   expectedPeople: number;
   detectedPeople: number;
   sourceFrameTimestamps: number[];
