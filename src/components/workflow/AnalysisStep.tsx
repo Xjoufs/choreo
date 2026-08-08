@@ -10,19 +10,30 @@ import { useChoreography } from "../../state/useChoreography";
 
 export interface AnalysisStepProps {
   engineLabel: string;
-  sampledFrames: number;
-  detectedSlots: number;
   onCancel: () => void;
+}
+
+interface StoredAnalysisMetrics {
+  sampledFrames: number;
+  expectedPeople: number;
+}
+
+export function deriveRunningAnalysisMetrics(
+  _storedAnalysis?: StoredAnalysisMetrics,
+) {
+  return {
+    sampledFrames: "分析完成后显示",
+    detectedSlots: "分析完成后显示",
+  } as const;
 }
 
 export default function AnalysisStep({
   engineLabel,
-  sampledFrames,
-  detectedSlots,
   onCancel,
 }: AnalysisStepProps) {
   const { state } = useChoreography();
   const filename = state.videoInfo?.uri.split("/").pop() ?? "当前视频";
+  const metrics = deriveRunningAnalysisMetrics();
 
   return (
     <View style={styles.container}>
@@ -42,8 +53,8 @@ export default function AnalysisStep({
 
         <View style={styles.metrics}>
           <Metric label="识别引擎" value={engineLabel} />
-          <Metric label="已采样画面" value={`${sampledFrames} 帧`} />
-          <Metric label="舞者位置" value={`${detectedSlots} 个`} />
+          <Metric label="已采样画面" value={metrics.sampledFrames} />
+          <Metric label="检测到的位置" value={metrics.detectedSlots} />
         </View>
 
         <View accessibilityRole="progressbar" accessibilityLabel="队形分析进行中" style={styles.progressRow}>

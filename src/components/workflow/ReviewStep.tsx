@@ -168,7 +168,7 @@ function IssueCard({
           accessibilityRole="button"
           accessibilityLabel="接受当前判断"
           style={({ pressed }) => [styles.issueButton, pressed && styles.pressed]}
-          onPress={() => onResolve(issue.dancerId)}
+          onPress={() => onResolve()}
         >
           <Text style={styles.issueButtonText}>接受</Text>
         </Pressable>

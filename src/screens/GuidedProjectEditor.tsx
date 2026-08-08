@@ -53,7 +53,6 @@ export default function GuidedProjectEditor() {
       isManuallyEdited: true,
     };
     choreoDispatch({ type: "ADD_FORMATION", payload: formation });
-    choreoDispatch({ type: "SET_SELECTED_FORMATION_ID", payload: formationId });
     openFormation(formationId);
   };
 
@@ -134,8 +133,6 @@ export default function GuidedProjectEditor() {
       {phase === "analysis" ? (
         <AnalysisStep
           engineLabel={analysis.engineLabel}
-          sampledFrames={choreo.autoAnalysis?.frames.length ?? 0}
-          detectedSlots={choreo.autoAnalysis?.expectedPeople ?? 0}
           onCancel={analysis.cancel}
         />
       ) : null}
