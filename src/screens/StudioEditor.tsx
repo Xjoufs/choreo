@@ -172,6 +172,15 @@ function StudioEditorInner() {
           selectedFormationId,
         },
       });
+      if (projectFile.video?.requiresRelink) {
+        choreoDispatch({
+          type: "SET_VIDEO_ERROR",
+          payload: {
+            code: "VIDEO_MISSING",
+            message: "项目视频需要重新关联。",
+          },
+        });
+      }
       editorDispatch({
         type: "RESTORE_EDITOR",
         payload: {

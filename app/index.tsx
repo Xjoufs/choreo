@@ -24,9 +24,11 @@ import { useVideoPicker } from "../src/hooks/useVideoPicker";
 import { useTranslation } from "../src/i18n/LanguageContext";
 import { getProjectList, loadProject } from "../src/services/projectStorage";
 import type { SavedProjectEntry } from "../src/services/projectStorage";
+import { resolveProjectVideo } from "../src/services/projectVideoStorage";
 import { useChoreography } from "../src/state/useChoreography";
 import { useEditor } from "../src/state/useEditor";
 import { MOCK_VIDEO_INFO } from "../src/types";
+import type { VideoInfo } from "../src/types/video";
 
 function parseSavedTimestamp(value: string | undefined): number {
   if (!value) return Date.now();
@@ -56,7 +58,7 @@ export default function HomeScreen() {
     getProjectList().then(setSavedProjects).catch(() => setSavedProjects([]));
   }, []);
 
-  const resetProjectForVideo = (videoInfo: typeof MOCK_VIDEO_INFO) => {
+  const resetProjectForVideo = (videoInfo: VideoInfo) => {
     dispatch({
       type: "RESTORE_PROJECT_DATA",
       payload: {
@@ -117,9 +119,11 @@ export default function HomeScreen() {
       return;
     }
 
-    const videoInfo = projectFile.video?.uri
+    const resolved = resolveProjectVideo(projectFile.video?.mediaPath, projectFile.video?.uri);
+    const videoInfo = resolved.status === "ready" && projectFile.video
       ? {
-          uri: projectFile.video.uri,
+          uri: resolved.uri,
+          mediaPath: projectFile.video.mediaPath,
           duration: projectFile.video.duration,
           format: projectFile.video.format,
           fileSize: projectFile.video.fileSize,
@@ -127,14 +131,14 @@ export default function HomeScreen() {
           height: projectFile.video.height,
           selectedAt: parseSavedTimestamp(projectFile.video.selectedAt),
         }
-      : MOCK_VIDEO_INFO;
+      : null;
     const formations = projectFile.formations ?? [];
 
     dispatch({
       type: "RESTORE_PROJECT_DATA",
       payload: {
         videoInfo,
-        videoStatus: "loaded",
+        videoStatus: resolved.status === "ready" ? "loaded" : "error",
         calibration: projectFile.calibration,
         confirmedIds: projectFile.editor.confirmedIds,
         correctionPointsMap: projectFile.editor.correctionPointsMap,
@@ -145,6 +149,12 @@ export default function HomeScreen() {
         formationTransitions: projectFile.formationTransitions ?? [],
         selectedFormationId: formations[0]?.formationId ?? null,
       },
+    });
+    dispatch({
+      type: "SET_VIDEO_ERROR",
+      payload: resolved.status === "relink"
+        ? { code: "VIDEO_MISSING", message: resolved.message }
+        : undefined,
     });
     editorDispatch({
       type: "RESTORE_EDITOR",

@@ -7,6 +7,7 @@ import type { EditorState } from "../types";
 import { getProjectDancerCount } from "../utils/formationLayout";
 import { normalizeNativePoseAnalysisResponse } from "../native/ChoreoPose";
 import type { AutoFormationAnalysisRun, NativePoseEngine } from "../types/nativePose";
+import { isSafeProjectVideoMediaPath } from "./projectVideoReference";
 
 /* ─── Storage backend ────────────────────────────────────── */
 
@@ -59,9 +60,14 @@ async function persistStore() {
 
 /* ─── Serialization ─────────────────────────────────────── */
 
+export interface ProjectSerializationOptions {
+  portable?: boolean;
+}
+
 export function stateToProjectFile(
   state: ChoreographyState,
   editor: EditorState,
+  options: ProjectSerializationOptions = {},
 ): DanceProjectFile {
   const now = new Date().toISOString();
   const { choreography, confirmedIds, correctionPointsMap, correctedPathsMap,
@@ -82,17 +88,26 @@ export function stateToProjectFile(
         choreographyDancerCount: choreography.dancers.length,
       }),
     },
-    video: videoInfo ? {
-      uri: videoInfo.uri,
-      duration: videoInfo.duration,
-      format: videoInfo.format,
-      fileSize: videoInfo.fileSize,
-      width: videoInfo.width,
-      height: videoInfo.height,
-      selectedAt: videoInfo.selectedAt
-        ? new Date(videoInfo.selectedAt).toISOString()
-        : undefined,
-    } : null,
+    video: videoInfo ? (() => {
+      const mediaPath = !options.portable &&
+        videoInfo.mediaPath &&
+        isSafeProjectVideoMediaPath(videoInfo.mediaPath)
+        ? videoInfo.mediaPath
+        : undefined;
+
+      return {
+        duration: videoInfo.duration,
+        format: videoInfo.format,
+        fileSize: videoInfo.fileSize,
+        width: videoInfo.width,
+        height: videoInfo.height,
+        selectedAt: videoInfo.selectedAt
+          ? new Date(videoInfo.selectedAt).toISOString()
+          : undefined,
+        mediaPath,
+        requiresRelink: options.portable || !mediaPath,
+      };
+    })() : null,
     calibration: calibration ? {
       calibrated: calibration.calibrated,
       corners: calibration.corners,
@@ -129,7 +144,7 @@ export function exportProjectJSON(
   state: ChoreographyState,
   editor: EditorState,
 ): string {
-  return JSON.stringify(stateToProjectFile(state, editor), null, 2);
+  return JSON.stringify(stateToProjectFile(state, editor, { portable: true }), null, 2);
 }
 
 /* ─── Deserialization ───────────────────────────────────── */
