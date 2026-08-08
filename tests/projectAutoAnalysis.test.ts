@@ -358,6 +358,81 @@ assertEqual(
   "invalid formation issue falls back to a bounded legacy issue",
 );
 
+const resolvedLegacyIssue = {
+  issueId: "legacy-review-resolved-form",
+  startTime: 1,
+  endTime: 2,
+  reason: "legacy",
+  confidence: 0.5,
+  sourceTrackIds: ["track-old"],
+  status: "resolved",
+};
+const resolvedLegacy = importProjectJSON(JSON.stringify({
+  version: "0.1.0",
+  project: { title: "Resolved legacy", bpm: 120, timeSignature: "4/4", dancerCount: 1 },
+  formations: [{
+    formationId: "resolved-form",
+    name: "Formation 1",
+    videoTime: 2,
+    dancers: [{ id: 1, name: "1", x: 50, y: 80 }],
+    isAIGenerated: true,
+    isManuallyEdited: false,
+    needsReview: true,
+    identityBreaks: [{ trackId: "track-old", timestamp: 2, reason: "low-confidence" }],
+    reviewIssues: [resolvedLegacyIssue],
+  }],
+  formationMarkers: [],
+  autoAnalysis: {
+    engine: "mediapipe",
+    platform: "ios",
+    model: "legacy",
+    sampleFps: 1,
+    expectedPeople: 1,
+    applicationStatus: "applied",
+    frames: [],
+    segments: [{
+      segmentId: "resolved-segment",
+      startTime: 1,
+      endTime: 3,
+      representativeTime: 2,
+      confidence: 0.5,
+      lowConfidence: true,
+      needsReview: true,
+      identityBreaks: [{ trackId: "track-old", timestamp: 2, reason: "low-confidence" }],
+      reviewIssues: [resolvedLegacyIssue],
+      expectedPeople: 1,
+      detectedPeople: 1,
+      sourceFrameTimestamps: [1, 2, 3],
+      dancers: [{ id: 1, name: "1", x: 50, y: 80 }],
+      linkedFormationId: "resolved-form",
+    }],
+    formations: [],
+    formationMarkers: [],
+    formationTransitions: [],
+  },
+}));
+
+assertEqual(
+  resolvedLegacy?.formations[0]?.reviewIssues?.length,
+  1,
+  "resolved legacy formation issue remains unique",
+);
+assertEqual(
+  resolvedLegacy?.autoAnalysis?.segments[0]?.reviewIssues.length,
+  1,
+  "resolved legacy segment issue remains unique",
+);
+assertEqual(
+  resolvedLegacy?.formations[0]?.reviewIssues?.[0]?.status,
+  "resolved",
+  "resolved legacy formation issue stays resolved",
+);
+assertEqual(
+  resolvedLegacy?.autoAnalysis?.segments[0]?.reviewIssues[0]?.status,
+  "resolved",
+  "resolved legacy segment issue stays resolved",
+);
+
 const incompleteLegacy = importProjectJSON(JSON.stringify({
   version: "0.1.0",
   project: { title: "Incomplete legacy", bpm: 120, timeSignature: "4/4", dancerCount: 1 },

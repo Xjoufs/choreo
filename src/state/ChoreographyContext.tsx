@@ -504,7 +504,7 @@ export function choreographyReducer(
           item.needsReview === true ||
           item.reviewIssues?.some((issue) => issue.status === "open") === true,
       );
-      const formationMarkers = state.choreography.formationMarkers.map((marker) =>
+      const updateMarker = (marker: FormationMarker): FormationMarker =>
         marker.linkedFormationId === formationId
           ? {
               ...marker,
@@ -515,8 +515,11 @@ export function choreographyReducer(
                 ? { ...marker.lastRun, needsReview: hasOpenReview }
                 : marker.lastRun,
             }
-          : marker,
-      );
+          : marker;
+      const formationMarkers = state.choreography.formationMarkers.map(updateMarker);
+      const analysisFormationMarkers = state.autoAnalysis?.formationMarkers.map(
+        updateMarker,
+      ) ?? null;
 
       return withFormationEditHistory(state, {
         choreography: {
@@ -529,7 +532,7 @@ export function choreographyReducer(
               ...state.autoAnalysis,
               formations: analysisFormations!,
               segments: analysisSegments!,
-              formationMarkers,
+              formationMarkers: analysisFormationMarkers!,
             }
           : null,
       });
@@ -541,7 +544,7 @@ export function choreographyReducer(
           ? resolveAllReviewIssues(formation)
           : formation;
       const formations = state.choreography.formations.map(resolveFormation);
-      const formationMarkers = state.choreography.formationMarkers.map((marker) =>
+      const resolveMarker = (marker: FormationMarker): FormationMarker =>
         marker.linkedFormationId === formationId
           ? {
               ...marker,
@@ -550,8 +553,11 @@ export function choreographyReducer(
                 ? { ...marker.lastRun, needsReview: false }
                 : marker.lastRun,
             }
-          : marker,
-      );
+          : marker;
+      const formationMarkers = state.choreography.formationMarkers.map(resolveMarker);
+      const analysisFormationMarkers = state.autoAnalysis?.formationMarkers.map(
+        resolveMarker,
+      ) ?? null;
       const autoAnalysis = state.autoAnalysis
         ? {
             ...state.autoAnalysis,
@@ -561,7 +567,7 @@ export function choreographyReducer(
                 ? resolveAllReviewIssues(segment)
                 : segment,
             ),
-            formationMarkers,
+            formationMarkers: analysisFormationMarkers!,
           }
         : null;
       return withFormationEditHistory(state, {

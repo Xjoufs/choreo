@@ -374,13 +374,13 @@ function persistedReviewIssuesForSegment(
   segment: AutoFormationAnalysisRun["segments"][number],
 ): FormationReviewIssue[] {
   const normalized = normalizePersistedReviewIssues(segment.reviewIssues);
-  const hasOpenIssue = normalized.some((issue) => issue.status === "open");
   const hasRawDiagnostics =
     (Array.isArray(segment.identityBreaks) && segment.identityBreaks.length > 0) ||
     (Array.isArray(segment.unassignedTracks) && segment.unassignedTracks.length > 0);
-  const needsFallback = !hasOpenIssue && (
+  const needsFallback = normalized.length === 0 && (
     segment.needsReview === true ||
-    (normalized.length === 0 && (segment.lowConfidence === true || hasRawDiagnostics))
+    segment.lowConfidence === true ||
+    hasRawDiagnostics
   );
   return needsFallback
     ? [...normalized, ...legacyReviewIssuesForSegment(segment)]
@@ -391,13 +391,12 @@ function persistedReviewIssuesForFormation(
   formation: Formation,
 ): FormationReviewIssue[] {
   const normalized = normalizePersistedReviewIssues(formation.reviewIssues);
-  const hasOpenIssue = normalized.some((issue) => issue.status === "open");
   const hasRawDiagnostics =
     (Array.isArray(formation.identityBreaks) && formation.identityBreaks.length > 0) ||
     (Array.isArray(formation.unassignedTracks) && formation.unassignedTracks.length > 0);
-  const needsFallback = !hasOpenIssue && (
+  const needsFallback = normalized.length === 0 && (
     formation.needsReview === true ||
-    (normalized.length === 0 && hasRawDiagnostics)
+    hasRawDiagnostics
   );
   return needsFallback
     ? [...normalized, ...legacyReviewIssuesForFormation(formation)]

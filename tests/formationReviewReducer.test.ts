@@ -295,6 +295,41 @@ test("marker waits for every linked segment review issue", () => {
   assert.equal(resolved.choreography.formationMarkers[0].lastRun?.needsReview, true);
 });
 
+test("auto-analysis-only marker survives resolution and completes", () => {
+  const state = createState();
+  const primaryIssue = formationWithTwoOpenIssues.reviewIssues![0];
+  const formationWithPrimaryIssue: Formation = {
+    ...formationWithTwoOpenIssues,
+    reviewIssues: [primaryIssue],
+  };
+  state.choreography = {
+    ...state.choreography,
+    formations: [],
+    formationMarkers: [],
+  };
+  state.autoAnalysis = state.autoAnalysis
+    ? {
+        ...state.autoAnalysis,
+        formations: [formationWithPrimaryIssue],
+        segments: state.autoAnalysis.segments.map((segment) => ({
+          ...segment,
+          reviewIssues: [primaryIssue],
+        })),
+      }
+    : null;
+
+  const resolved = choreographyReducer(state, {
+    type: "RESOLVE_FORMATION_REVIEW_ISSUE",
+    payload: { formationId: "f-1", issueId: "review-1", dancerId: 1 },
+  });
+
+  assert.equal(resolved.choreography.formationMarkers.length, 0);
+  assert.equal(resolved.autoAnalysis?.formationMarkers.length, 1);
+  assert.equal(resolved.autoAnalysis?.formationMarkers[0].markerId, "marker-1");
+  assert.equal(resolved.autoAnalysis?.formationMarkers[0].status, "done");
+  assert.equal(resolved.autoAnalysis?.formationMarkers[0].lastRun?.needsReview, false);
+});
+
 test("confirm-all cannot leave open review issues", () => {
   const confirmed = choreographyReducer(createState(), {
     type: "CONFIRM_FORMATION_REVIEW",
