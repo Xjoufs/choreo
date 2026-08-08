@@ -1,19 +1,20 @@
 import { useEventListener } from "expo";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { StyleSheet, View } from "react-native";
 import { useVideoPlayer, VideoView } from "expo-video";
 
 import MockVideoPlayer from "./MockVideoPlayer";
 import { getExternalSeekTarget } from "./playbackSync";
 import {
+  beginRetryAttempt,
   consumeRetryRequest,
-  createRetryAttempt,
-  getReadyToPlayState,
-  getSourceLoadDecision,
-  getVideoTrackChangeState,
-  isRetryAttemptCurrent,
+  createPlaybackEventState,
+  createRetryLifecycle,
+  markRetryLifecycleUnmounted,
+  shouldReportRetryFailure,
+  transitionPlaybackEvent,
   type RetryRequest,
-  type SourceMetadata,
+  type VideoPlaybackEvent,
   type VideoPlaybackState,
 } from "./videoPlaybackState";
 
@@ -52,11 +53,22 @@ export default function VideoPlayer({
     instance.timeUpdateEventInterval = 0.1;
   });
   const internalTimeRef = useRef(0);
-  const sourceMetadataRef = useRef<SourceMetadata | null>(null);
+  const playbackEventStateRef = useRef(createPlaybackEventState(uri ?? null));
+  const retryLifecycleRef = useRef(createRetryLifecycle(uri ?? null));
   const handledRetryRequestIdRef = useRef(0);
-  const activePlayerRef = useRef(player);
-  const activeUriRef = useRef<string | null>(uri ?? null);
-  const playerGenerationRef = useRef(0);
+  const retryLifecycle = retryLifecycleRef.current;
+
+  useLayoutEffect(() => {
+    return () => {
+      markRetryLifecycleUnmounted(retryLifecycle);
+    };
+  }, [retryLifecycle]);
+
+  const applyPlaybackEvent = (event: VideoPlaybackEvent) => {
+    const transition = transitionPlaybackEvent(playbackEventStateRef.current, event);
+    playbackEventStateRef.current = transition.state;
+    if (transition.playbackState) onPlaybackStateChange?.(transition.playbackState);
+  };
 
   useEventListener(player, "timeUpdate", ({ currentTime: nextTime }) => {
     internalTimeRef.current = nextTime;
@@ -69,42 +81,24 @@ export default function VideoPlayer({
 
   useEventListener(player, "statusChange", ({ status, error }) => {
     if (status === "loading") {
-      onPlaybackStateChange?.({ status: "loading" });
+      applyPlaybackEvent({ type: "loading" });
     } else if (status === "readyToPlay") {
-      if (uri) onPlaybackStateChange?.(getReadyToPlayState(uri, sourceMetadataRef.current));
+      applyPlaybackEvent({ type: "readyToPlay" });
     } else if (status === "error") {
-      onPlaybackStateChange?.({
-        status: "error",
+      applyPlaybackEvent({
+        type: "error",
         message: error?.message ?? "视频无法解码，请重新关联或转换视频。",
       });
     }
   });
 
   useEventListener(player, "sourceLoad", ({ videoSource, availableVideoTracks }) => {
-    if (!uri) return;
-    const decision = getSourceLoadDecision(uri, videoSource, availableVideoTracks);
-    if (decision) {
-      sourceMetadataRef.current = decision.metadata;
-      onPlaybackStateChange?.(decision.playbackState);
-    }
+    applyPlaybackEvent({ type: "sourceLoad", videoSource, availableVideoTracks });
   });
 
   useEventListener(player, "videoTrackChange", ({ videoTrack }) => {
-    if (!uri) return;
-    const playbackState = getVideoTrackChangeState(uri, sourceMetadataRef.current, videoTrack);
-    if (playbackState) onPlaybackStateChange?.(playbackState);
+    applyPlaybackEvent({ type: "videoTrackChange", videoTrack });
   });
-
-  useEffect(() => {
-    activePlayerRef.current = player;
-    activeUriRef.current = uri ?? null;
-    playerGenerationRef.current += 1;
-  }, [player, uri]);
-
-  useEffect(() => {
-    internalTimeRef.current = 0;
-    sourceMetadataRef.current = null;
-  }, [player, uri]);
 
   useEffect(() => {
     if (
@@ -116,29 +110,16 @@ export default function VideoPlayer({
     }
 
     handledRetryRequestIdRef.current = reloadRequest!.id;
-    const retryAttempt = createRetryAttempt(
-      reloadRequest!,
-      player,
-      playerGenerationRef.current,
-    );
+    const retryAttempt = beginRetryAttempt(retryLifecycle, reloadRequest!);
 
     void player.replaceAsync({ uri }).catch((error: unknown) => {
-      if (
-        !isRetryAttemptCurrent(
-          retryAttempt,
-          activeUriRef.current,
-          activePlayerRef.current,
-          playerGenerationRef.current,
-        )
-      ) {
-        return;
-      }
+      if (!shouldReportRetryFailure(retryLifecycle, retryAttempt)) return;
       onPlaybackStateChange?.({
         status: "error",
         message: error instanceof Error ? error.message : "视频重新加载失败，请重新关联视频。",
       });
     });
-  }, [hasVideo, onPlaybackStateChange, player, reloadRequest, uri]);
+  }, [hasVideo, onPlaybackStateChange, player, reloadRequest, retryLifecycle, uri]);
 
   useEffect(() => {
     if (!hasVideo) return;

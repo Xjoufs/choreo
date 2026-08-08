@@ -2,47 +2,82 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  createRetryAttempt,
+  beginRetryAttempt,
+  createPlaybackEventState,
+  createRetryLifecycle,
   createRetryRequest,
-  getReadyToPlayState,
-  getSourceLoadDecision,
-  getVideoTrackChangeState,
-  isRetryAttemptCurrent,
+  markRetryLifecycleUnmounted,
+  shouldReportRetryFailure,
+  transitionPlaybackEvent,
 } from "../src/components/video/videoPlaybackState";
 
-test("keeps a matching empty source load in error through readyToPlay", () => {
-  assert.equal(getSourceLoadDecision("file:///current.mp4", "file:///stale.mp4", []), null);
+test("sourceLoad(current, []) -> error -> readyToPlay -> error", () => {
+  const uri = "file:///current.mp4";
+  let state = createPlaybackEventState(uri);
 
-  const emptyLoad = getSourceLoadDecision("file:///current.mp4", "file:///current.mp4", []);
-  assert.deepEqual(emptyLoad, {
-    metadata: { uri: "file:///current.mp4", hasVideoTracks: false },
-    playbackState: { status: "error", message: "视频文件没有可播放的画面轨道。" },
+  let transition = transitionPlaybackEvent(state, {
+    type: "sourceLoad",
+    videoSource: uri,
+    availableVideoTracks: [],
   });
-  assert.deepEqual(
-    getReadyToPlayState("file:///current.mp4", emptyLoad?.metadata ?? null),
-    { status: "error", message: "视频文件没有可播放的画面轨道。" },
-  );
+  state = transition.state;
+  assert.equal(state.trackState, "missing");
+  assert.equal(transition.playbackState?.status, "error");
+
+  transition = transitionPlaybackEvent(state, { type: "readyToPlay" });
+  assert.equal(transition.state.trackState, "missing");
+  assert.equal(transition.playbackState?.status, "error");
 });
 
-test("becomes ready only after matching metadata proves tracks or a later non-null track arrives", () => {
-  const metadataOnly = getSourceLoadDecision("file:///current.mp4", "file:///current.mp4", []);
-  assert.deepEqual(
-    getVideoTrackChangeState("file:///current.mp4", metadataOnly?.metadata ?? null, {}),
-    { status: "ready", hasVideoTrack: true },
-  );
+test("sourceLoad(current, []) -> error -> videoTrackChange(non-null) -> ready -> readyToPlay -> ready", () => {
+  const uri = "file:///current.mp4";
+  let state = createPlaybackEventState(uri);
 
-  const trackLoad = getSourceLoadDecision("file:///current.mp4", "file:///current.mp4", [{}]);
-  assert.deepEqual(
-    getReadyToPlayState("file:///current.mp4", trackLoad?.metadata ?? null),
-    { status: "ready", hasVideoTrack: true },
-  );
+  let transition = transitionPlaybackEvent(state, {
+    type: "sourceLoad",
+    videoSource: uri,
+    availableVideoTracks: [],
+  });
+  state = transition.state;
+  assert.equal(transition.playbackState?.status, "error");
+
+  transition = transitionPlaybackEvent(state, { type: "videoTrackChange", videoTrack: {} });
+  state = transition.state;
+  assert.equal(state.trackState, "present");
+  assert.deepEqual(transition.playbackState, { status: "ready", hasVideoTrack: true });
+
+  transition = transitionPlaybackEvent(state, { type: "readyToPlay" });
+  assert.equal(transition.state.trackState, "present");
+  assert.deepEqual(transition.playbackState, { status: "ready", hasVideoTrack: true });
 });
 
-test("ignores an old retry rejection after a replacement source changes player generation", () => {
-  const request = createRetryRequest(4, "file:///failed.mp4");
-  const oldPlayer = {};
-  const attempt = createRetryAttempt(request, oldPlayer, 7);
+test("sourceLoad(stale, tracks) -> ignored", () => {
+  const state = createPlaybackEventState("file:///current.mp4");
+  const transition = transitionPlaybackEvent(state, {
+    type: "sourceLoad",
+    videoSource: "file:///stale.mp4",
+    availableVideoTracks: [{}],
+  });
 
-  assert.equal(isRetryAttemptCurrent(attempt, "file:///failed.mp4", oldPlayer, 7), true);
-  assert.equal(isRetryAttemptCurrent(attempt, "file:///replacement.mp4", {}, 8), false);
+  assert.equal(transition.state, state);
+  assert.equal(transition.playbackState, null);
+});
+
+test("retry A is silent after its keyed lifecycle unmounts and URI B starts", () => {
+  const lifecycleA = createRetryLifecycle("file:///a.mp4");
+  const attemptA = beginRetryAttempt(lifecycleA, createRetryRequest(1, "file:///a.mp4"));
+  markRetryLifecycleUnmounted(lifecycleA);
+  const lifecycleB = createRetryLifecycle("file:///b.mp4");
+  beginRetryAttempt(lifecycleB, createRetryRequest(1, "file:///b.mp4"));
+
+  assert.equal(shouldReportRetryFailure(lifecycleA, attemptA), false);
+});
+
+test("only the latest same-URI retry rejection may report an error", () => {
+  const lifecycle = createRetryLifecycle("file:///current.mp4");
+  const firstAttempt = beginRetryAttempt(lifecycle, createRetryRequest(1, "file:///current.mp4"));
+  const secondAttempt = beginRetryAttempt(lifecycle, createRetryRequest(2, "file:///current.mp4"));
+
+  assert.equal(shouldReportRetryFailure(lifecycle, firstAttempt), false);
+  assert.equal(shouldReportRetryFailure(lifecycle, secondAttempt), true);
 });

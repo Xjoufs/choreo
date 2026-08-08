@@ -74,6 +74,7 @@ export default function VideoPanel({
 
   const videoInfo: VideoInfo | null = choreo.videoInfo;
   const videoStatus = choreo.videoStatus;
+  const videoPlayerKey = videoInfo?.uri ?? "no-video";
 
   // Derive duration from videoInfo or mock default
   const duration = videoInfo?.duration ?? MOCK_VIDEO_INFO.duration;
@@ -299,6 +300,7 @@ export default function VideoPanel({
         onLayout={handleVideoLayout}
       >
         <VideoPlayer
+          key={videoPlayerKey}
           uri={videoInfo?.uri ?? null}
           isPlaying={editor.isPlaying}
           playbackSpeed={editor.playbackSpeed}

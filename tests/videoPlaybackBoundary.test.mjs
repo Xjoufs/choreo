@@ -72,8 +72,7 @@ test("video player accepts only matching source metadata", () => {
   assert.match(playerSource, /useEventListener\(player,\s*["']videoTrackChange["']/);
   assert.match(playerSource, /readyToPlay/);
   assert.match(playerSource, /error\?\.message/);
-  assert.match(playerSource, /getSourceLoadDecision/);
-  assert.match(playerSource, /getReadyToPlayState/);
+  assert.match(playerSource, /transitionPlaybackEvent/);
   assert.match(playerSource, /availableVideoTracks/);
   assert.doesNotMatch(playerSource, /readyToPlay[\s\S]{0,180}player\.videoTrack === null/);
 });
@@ -82,6 +81,16 @@ test("video player handles each URI-bound retry once", () => {
   assert.match(playerSource, /consumeRetryRequest/);
   assert.match(panelSource, /createRetryRequest/);
   assert.match(playerSource, /reloadRequest/);
+});
+
+test("video panel keys the player by URI and retry cleanup runs in a layout effect", () => {
+  assert.match(panelSource, /const videoPlayerKey = videoInfo\?\.uri \?\? "no-video";/);
+  assert.match(panelSource, /<VideoPlayer\s+key=\{videoPlayerKey\}/);
+  assert.match(playerSource, /import \{ useEffect, useLayoutEffect, useMemo, useRef \} from "react";/);
+  assert.match(
+    playerSource,
+    /useLayoutEffect\(\(\) => \{[\s\S]*?return \(\) => \{[\s\S]*?markRetryLifecycleUnmounted/,
+  );
 });
 
 test("video panel renders playback recovery that reloads the source", () => {

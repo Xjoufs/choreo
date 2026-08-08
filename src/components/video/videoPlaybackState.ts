@@ -8,57 +8,71 @@ export interface RetryRequest {
   uri: string;
 }
 
-export interface RetryAttempt extends RetryRequest {
-  player: unknown;
-  generation: number;
+export interface RetryAttempt extends RetryRequest {}
+
+export interface RetryLifecycle {
+  uri: string | null;
+  mounted: boolean;
+  latestRequestId: number;
 }
 
-export interface SourceMetadata {
-  uri: string;
-  hasVideoTracks: boolean;
+export type TrackState = "pending" | "missing" | "present";
+
+export interface PlaybackEventState {
+  uri: string | null;
+  trackState: TrackState;
 }
 
-export interface SourceLoadDecision {
-  metadata: SourceMetadata;
-  playbackState: VideoPlaybackState;
+export type VideoPlaybackEvent =
+  | { type: "loading" }
+  | { type: "error"; message: string }
+  | { type: "readyToPlay" }
+  | {
+      type: "sourceLoad";
+      videoSource: { uri?: string } | string | number | null;
+      availableVideoTracks: readonly unknown[];
+    }
+  | { type: "videoTrackChange"; videoTrack: unknown | null };
+
+export interface PlaybackTransition {
+  state: PlaybackEventState;
+  playbackState: VideoPlaybackState | null;
 }
 
 const NO_VIDEO_TRACK_MESSAGE = "视频文件没有可播放的画面轨道。";
 
-export function getSourceLoadDecision(
-  currentUri: string,
-  videoSource: { uri?: string } | string | number | null,
-  availableVideoTracks: readonly unknown[],
-): SourceLoadDecision | null {
-  if (getVideoSourceUri(videoSource) !== currentUri) return null;
-
-  const metadata = { uri: currentUri, hasVideoTracks: availableVideoTracks.length > 0 };
-  return {
-    metadata,
-    playbackState: metadata.hasVideoTracks
-      ? { status: "ready", hasVideoTrack: true }
-      : { status: "error", message: NO_VIDEO_TRACK_MESSAGE },
-  };
+export function createPlaybackEventState(uri: string | null): PlaybackEventState {
+  return { uri, trackState: "pending" };
 }
 
-export function getReadyToPlayState(
-  currentUri: string,
-  metadata: SourceMetadata | null,
-): VideoPlaybackState {
-  if (!metadata || metadata.uri !== currentUri) return { status: "loading" };
-  return metadata.hasVideoTracks
-    ? { status: "ready", hasVideoTrack: true }
-    : { status: "error", message: NO_VIDEO_TRACK_MESSAGE };
-}
-
-export function getVideoTrackChangeState(
-  currentUri: string,
-  metadata: SourceMetadata | null,
-  videoTrack: unknown | null,
-): VideoPlaybackState | null {
-  return metadata?.uri === currentUri && videoTrack !== null
-    ? { status: "ready", hasVideoTrack: true }
-    : null;
+export function transitionPlaybackEvent(
+  state: PlaybackEventState,
+  event: VideoPlaybackEvent,
+): PlaybackTransition {
+  switch (event.type) {
+    case "loading":
+      return { state, playbackState: { status: "loading" } };
+    case "error":
+      return { state, playbackState: { status: "error", message: event.message } };
+    case "readyToPlay":
+      return { state, playbackState: playbackStateForTrackState(state.trackState) };
+    case "sourceLoad": {
+      if (getVideoSourceUri(event.videoSource) !== state.uri) {
+        return { state, playbackState: null };
+      }
+      const trackState: TrackState = event.availableVideoTracks.length > 0 ? "present" : "missing";
+      const nextState = { ...state, trackState };
+      return { state: nextState, playbackState: playbackStateForTrackState(trackState) };
+    }
+    case "videoTrackChange":
+      if (event.videoTrack === null || state.trackState === "pending") {
+        return { state, playbackState: null };
+      }
+      return {
+        state: { ...state, trackState: "present" },
+        playbackState: { status: "ready", hasVideoTrack: true },
+      };
+  }
 }
 
 export function createRetryRequest(id: number, uri: string): RetryRequest {
@@ -73,25 +87,37 @@ export function consumeRetryRequest(
   return Boolean(request && request.uri === currentUri && request.id > handledRequestId);
 }
 
-export function createRetryAttempt(
-  request: RetryRequest,
-  player: unknown,
-  generation: number,
-): RetryAttempt {
-  return { ...request, player, generation };
+export function createRetryLifecycle(uri: string | null): RetryLifecycle {
+  return { uri, mounted: true, latestRequestId: 0 };
 }
 
-export function isRetryAttemptCurrent(
+export function markRetryLifecycleUnmounted(lifecycle: RetryLifecycle): void {
+  lifecycle.mounted = false;
+}
+
+export function beginRetryAttempt(
+  lifecycle: RetryLifecycle,
+  request: RetryRequest,
+): RetryAttempt {
+  lifecycle.latestRequestId = request.id;
+  return request;
+}
+
+export function shouldReportRetryFailure(
+  lifecycle: RetryLifecycle,
   attempt: RetryAttempt,
-  currentUri: string | null,
-  currentPlayer: unknown,
-  currentGeneration: number,
 ): boolean {
   return (
-    attempt.uri === currentUri &&
-    attempt.player === currentPlayer &&
-    attempt.generation === currentGeneration
+    lifecycle.mounted &&
+    lifecycle.uri === attempt.uri &&
+    lifecycle.latestRequestId === attempt.id
   );
+}
+
+function playbackStateForTrackState(trackState: TrackState): VideoPlaybackState {
+  if (trackState === "pending") return { status: "loading" };
+  if (trackState === "missing") return { status: "error", message: NO_VIDEO_TRACK_MESSAGE };
+  return { status: "ready", hasVideoTrack: true };
 }
 
 function getVideoSourceUri(source: { uri?: string } | string | number | null): string | null {
