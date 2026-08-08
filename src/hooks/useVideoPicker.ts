@@ -13,6 +13,7 @@ import { Platform } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 
 import type { VideoInfo } from "../types";
+import { preparePickedVideo } from "../services/projectVideoStorage";
 
 /** 视频选择结果 — 区分性联合类型 */
 export type PickVideoResult =
@@ -84,6 +85,9 @@ export function useVideoPicker(): UseVideoPickerResult {
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ["videos"],
         allowsEditing: false,
+        ...(Platform.OS === "ios"
+          ? { videoExportPreset: ImagePicker.VideoExportPreset.HighestQuality }
+          : { videoExportPreset: ImagePicker.VideoExportPreset.Passthrough }),
       });
 
       setIsLoading(false);
@@ -93,19 +97,11 @@ export function useVideoPicker(): UseVideoPickerResult {
       }
 
       const asset = result.assets?.[0];
-      if (!asset || !asset.uri) {
+      if (!asset) {
         return { status: "load_failed", videoInfo: null };
       }
 
-      const videoInfo: VideoInfo = {
-        uri: asset.uri,
-        duration: asset.duration ? Math.round(asset.duration / 1000) : 120,
-        format: (asset.uri.split(".").pop() ?? "mp4").toLowerCase(),
-        fileSize: asset.fileSize,
-        width: asset.width,
-        height: asset.height,
-        selectedAt: Date.now(),
-      };
+      const videoInfo = preparePickedVideo(asset, Date.now());
 
       return { status: "success", videoInfo };
     } catch (err) {
