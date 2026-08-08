@@ -19,6 +19,7 @@ import {
 } from "../constants/theme";
 import { useProjectFileActions } from "../hooks/useProjectFileActions";
 import { useChoreography } from "../state/useChoreography";
+import { useEditor } from "../state/useEditor";
 import type { Formation } from "../types/formation";
 
 export default function FormationEditorScreen() {
@@ -27,6 +28,7 @@ export default function FormationEditorScreen() {
     ? params.formationId[0]
     : params.formationId;
   const { state: choreo, dispatch } = useChoreography();
+  const { dispatch: editorDispatch } = useEditor();
   const projectActions = useProjectFileActions();
   const [videoExpanded, setVideoExpanded] = useState(false);
 
@@ -56,17 +58,11 @@ export default function FormationEditorScreen() {
     });
   }, [choreo.selectedFormationId, currentFormation, dispatch]);
 
-  const navigateToFormation = (formation: Formation | null) => {
-    if (!formation) return;
-    dispatch({
-      type: "SET_SELECTED_FORMATION_ID",
-      payload: formation.formationId,
-    });
-    router.replace({
-      pathname: "/formation/[formationId]",
-      params: { formationId: formation.formationId },
-    });
-  };
+  useEffect(() => {
+    return () => {
+      editorDispatch({ type: "SET_PLAYING", payload: false });
+    };
+  }, [editorDispatch]);
 
   if (!currentFormation) {
     return (
@@ -93,14 +89,57 @@ export default function FormationEditorScreen() {
     );
   }
 
+  const canUndo =
+    choreo.formationEditHistoryPast.at(-1)?.selectedFormationId ===
+    currentFormation.formationId;
+  const canRedo =
+    choreo.formationEditHistoryFuture[0]?.selectedFormationId ===
+    currentFormation.formationId;
+
+  const handleVideoDisclosure = () => {
+    if (videoExpanded) {
+      editorDispatch({ type: "SET_PLAYING", payload: false });
+      setVideoExpanded(false);
+      return;
+    }
+    setVideoExpanded(true);
+  };
+
+  const returnToVideoRelink = () => {
+    editorDispatch({ type: "SET_PLAYING", payload: false });
+    router.replace("/editor");
+  };
+
+  const handleUndo = () => {
+    if (!canUndo) return;
+    dispatch({ type: "UNDO_FORMATION_EDIT" });
+  };
+
+  const handleRedo = () => {
+    if (!canRedo) return;
+    dispatch({ type: "REDO_FORMATION_EDIT" });
+  };
+
+  const navigateToFormation = (formation: Formation | null) => {
+    if (!formation) return;
+    dispatch({
+      type: "SET_SELECTED_FORMATION_ID",
+      payload: formation.formationId,
+    });
+    router.replace({
+      pathname: "/formation/[formationId]",
+      params: { formationId: formation.formationId },
+    });
+  };
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <Header
         title={String(currentFormation.name ?? "")}
-        canUndo={choreo.formationEditHistoryPast.length > 0}
-        canRedo={choreo.formationEditHistoryFuture.length > 0}
-        onUndo={() => dispatch({ type: "UNDO_FORMATION_EDIT" })}
-        onRedo={() => dispatch({ type: "REDO_FORMATION_EDIT" })}
+        canUndo={canUndo}
+        canRedo={canRedo}
+        onUndo={handleUndo}
+        onRedo={handleRedo}
         onSave={() => void projectActions.save()}
         saveStatus={projectActions.saveStatus}
       />
@@ -113,7 +152,7 @@ export default function FormationEditorScreen() {
           styles.videoDisclosure,
           pressed && styles.videoDisclosurePressed,
         ]}
-        onPress={() => setVideoExpanded((expanded) => !expanded)}
+        onPress={handleVideoDisclosure}
       >
         <View style={styles.videoDisclosureLabel}>
           <Feather name="video" size={17} color={STUDIO_COLORS.accent} />
@@ -127,7 +166,7 @@ export default function FormationEditorScreen() {
       </Pressable>
 
       {videoExpanded ? (
-        <VideoPanel variant="compact" />
+        <VideoPanel variant="compact" onRelinkVideo={returnToVideoRelink} />
       ) : null}
 
       <View style={styles.editorArea}>

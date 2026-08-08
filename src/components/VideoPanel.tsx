@@ -292,6 +292,11 @@ export default function VideoPanel({
     }
     return null;
   })();
+  const compactRecoveryMessage =
+    playbackError?.message ??
+    (videoStatus === "error"
+      ? choreo.videoError?.message ?? "视频需要重新关联。"
+      : null);
 
   return (
     <View style={styles.container}>
@@ -317,7 +322,7 @@ export default function VideoPanel({
           onPlaybackStateChange={handlePlaybackStateChange}
         />
 
-        {playbackError ? (
+        {variant === "full" && playbackError ? (
           <View accessibilityRole="alert" style={styles.playbackError}>
             <Text style={styles.playbackErrorTitle}>视频无法播放</Text>
             <Text style={styles.playbackErrorMessage}>{playbackError.message}</Text>
@@ -325,9 +330,11 @@ export default function VideoPanel({
               <Pressable accessibilityRole="button" style={styles.playbackRetryButton} onPress={handleRetryPlayback}>
                 <Text style={styles.playbackRetryText}>重试</Text>
               </Pressable>
-              <Pressable accessibilityRole="button" style={styles.playbackRelinkButton} onPress={onRelinkVideo}>
-                <Text style={styles.playbackRelinkText}>重新关联视频</Text>
-              </Pressable>
+              {onRelinkVideo ? (
+                <Pressable accessibilityRole="button" style={styles.playbackRelinkButton} onPress={onRelinkVideo}>
+                  <Text style={styles.playbackRelinkText}>重新关联视频</Text>
+                </Pressable>
+              ) : null}
             </View>
           </View>
         ) : null}
@@ -390,8 +397,52 @@ export default function VideoPanel({
           </View>
         )}
 
-        {statusBanner}
+        {variant === "full" || videoStatus === "loading" ? statusBanner : null}
       </View>
+
+      {variant === "compact" && compactRecoveryMessage ? (
+        <View accessibilityRole="alert" style={styles.compactRecovery}>
+          <Feather name="alert-triangle" size={16} color="#ff6b6b" />
+          <View style={styles.compactRecoveryContent}>
+            <Text style={styles.compactRecoveryTitle}>
+              {playbackError ? "视频无法播放" : "视频需要重新关联"}
+            </Text>
+            <Text style={styles.compactRecoveryMessage} numberOfLines={2}>
+              {compactRecoveryMessage}
+            </Text>
+          </View>
+          <View style={styles.compactRecoveryActions}>
+            {playbackError && videoInfo?.uri ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="重试播放视频"
+                style={({ pressed }) => [
+                  styles.compactRecoveryButton,
+                  styles.compactRetryButton,
+                  pressed && styles.compactRecoveryButtonPressed,
+                ]}
+                onPress={handleRetryPlayback}
+              >
+                <Text style={styles.compactRetryText}>重试</Text>
+              </Pressable>
+            ) : null}
+            {onRelinkVideo ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="返回项目重新关联视频"
+                style={({ pressed }) => [
+                  styles.compactRecoveryButton,
+                  styles.compactRelinkButton,
+                  pressed && styles.compactRecoveryButtonPressed,
+                ]}
+                onPress={onRelinkVideo}
+              >
+                <Text style={styles.compactRelinkText}>返回项目重新关联</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
+      ) : null}
 
       {/* Controls */}
       {variant === "compact" ? (
@@ -474,6 +525,62 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
+  },
+  compactRecovery: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    padding: 8,
+    borderTopWidth: 1,
+    borderTopColor: "rgba(255,107,107,0.45)",
+    backgroundColor: "#1C171A",
+  },
+  compactRecoveryContent: {
+    flex: 1,
+    minWidth: 0,
+  },
+  compactRecoveryTitle: {
+    color: "#ff6b6b",
+    fontSize: 13,
+    fontWeight: "800",
+  },
+  compactRecoveryMessage: {
+    marginTop: 2,
+    color: "#ffffff",
+    fontSize: 11,
+    lineHeight: 15,
+  },
+  compactRecoveryActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  compactRecoveryButton: {
+    minHeight: 44,
+    paddingHorizontal: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 10,
+  },
+  compactRetryButton: {
+    backgroundColor: "#54e0d5",
+  },
+  compactRelinkButton: {
+    borderWidth: 1,
+    borderColor: "#54e0d5",
+  },
+  compactRecoveryButtonPressed: {
+    opacity: 0.78,
+  },
+  compactRetryText: {
+    color: "#121516",
+    fontSize: 12,
+    fontWeight: "800",
+  },
+  compactRelinkText: {
+    color: "#54e0d5",
+    fontSize: 11,
+    fontWeight: "800",
   },
   calibrationHitArea: {
     ...StyleSheet.absoluteFillObject,

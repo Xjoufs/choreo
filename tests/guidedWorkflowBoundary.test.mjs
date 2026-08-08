@@ -43,6 +43,26 @@ function loadAnalysisStepExports() {
   return module.exports;
 }
 
+function loadFormationEditHistoryExports() {
+  const ts = require("typescript");
+  const filename = "src/state/formationEditHistory.ts";
+  const output = ts.transpileModule(read(filename), {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2020,
+    },
+  }).outputText;
+  const module = { exports: {} };
+  vm.runInNewContext(output, {
+    exports: module.exports,
+    module,
+    require: (specifier) => {
+      throw new Error(`Unexpected formation history dependency: ${specifier}`);
+    },
+  }, { filename });
+  return module.exports;
+}
+
 test("guided project screen composes exactly one phase-specific surface", () => {
   const source = read("src/screens/GuidedProjectEditor.tsx");
 
@@ -282,7 +302,7 @@ test("dedicated formation screen keeps the stage primary and navigates adjacent 
   assert.match(source, /useState\(false\)/);
   assert.match(source, /<Header[\s\S]*?canUndo=[\s\S]*?canRedo=[\s\S]*?onUndo=[\s\S]*?onRedo=[\s\S]*?onSave=[\s\S]*?saveStatus=/);
   assert.match(source, /accessibilityState=\{\{ expanded: videoExpanded \}\}/);
-  assert.match(source, /videoExpanded\s*\?\s*\(\s*<VideoPanel variant="compact"\s*\/>\s*\)\s*:\s*null/);
+  assert.match(source, /videoExpanded\s*\?\s*\(\s*<VideoPanel variant="compact" onRelinkVideo=\{returnToVideoRelink\}\s*\/>\s*\)\s*:\s*null/);
   assert.match(source, /<FormationEditor showToolbar=\{false\} showFooter=\{false\}\s*\/>/);
   assert.match(source, /const previousFormation/);
   assert.match(source, /const nextFormation/);
@@ -336,4 +356,90 @@ test("invalid recovery and adjacent navigation controls expose 44 point accessib
   assert.match(source, /accessibilityState=\{\{ disabled: !nextFormation \}\}/);
   assert.match(source, /navigationButton:\s*\{[\s\S]*?minWidth:\s*44[\s\S]*?minHeight:\s*44/);
   assert.match(source, /returnButton:\s*\{[\s\S]*?minHeight:\s*44/);
+});
+
+test("formation history snapshots retain the owner used by route-local undo and redo", () => {
+  const { takeFormationEditSnapshot, applyFormationEditSnapshot } =
+    loadFormationEditHistoryExports();
+  const stateFor = (selectedFormationId) => ({
+    choreography: { formations: [], formationMarkers: [] },
+    selectedFormationId,
+    autoAnalysis: null,
+    formationTransitions: [],
+  });
+  const snapshotA = takeFormationEditSnapshot(stateFor("A"));
+  const snapshotB = takeFormationEditSnapshot(stateFor("B"));
+
+  assert.equal(snapshotA.selectedFormationId === "B", false);
+  assert.equal(snapshotB.selectedFormationId === "B", true);
+  assert.equal(
+    applyFormationEditSnapshot(stateFor("B"), snapshotA).selectedFormationId,
+    "A",
+  );
+});
+
+test("formation screen gates both history availability and dispatch by route ownership", () => {
+  const source = read("src/screens/FormationEditorScreen.tsx");
+  const undoStart = source.indexOf("const handleUndo");
+  const redoStart = source.indexOf("const handleRedo", undoStart);
+  const navigationStart = source.indexOf("const navigateToFormation", redoStart);
+  const undo = source.slice(undoStart, redoStart);
+  const redo = source.slice(redoStart, navigationStart);
+
+  assert.match(
+    source,
+    /const canUndo =\s*choreo\.formationEditHistoryPast\.at\(-1\)\?\.selectedFormationId ===\s*currentFormation\.formationId/,
+  );
+  assert.match(
+    source,
+    /const canRedo =\s*choreo\.formationEditHistoryFuture\[0\]\?\.selectedFormationId ===\s*currentFormation\.formationId/,
+  );
+  assert.ok(undoStart >= 0 && redoStart > undoStart && navigationStart > redoStart);
+  assert.ok(undo.indexOf("if (!canUndo) return") < undo.indexOf("UNDO_FORMATION_EDIT"));
+  assert.ok(redo.indexOf("if (!canRedo) return") < redo.indexOf("REDO_FORMATION_EDIT"));
+  assert.match(source, /canUndo=\{canUndo\}/);
+  assert.match(source, /canRedo=\{canRedo\}/);
+  assert.match(source, /onUndo=\{handleUndo\}/);
+  assert.match(source, /onRedo=\{handleRedo\}/);
+});
+
+test("collapsing or leaving the formation route stops shared playback first", () => {
+  const source = read("src/screens/FormationEditorScreen.tsx");
+  const disclosureStart = source.indexOf("const handleVideoDisclosure");
+  const relinkStart = source.indexOf("const returnToVideoRelink", disclosureStart);
+  const undoStart = source.indexOf("const handleUndo", relinkStart);
+  const disclosure = source.slice(disclosureStart, relinkStart);
+  const relink = source.slice(relinkStart, undoStart);
+  const cleanup = source.match(
+    /useEffect\(\(\) => \{\s*return \(\) => \{([\s\S]*?)\};\s*\}, \[editorDispatch\]\);/,
+  );
+
+  assert.match(source, /useEditor\(\)/);
+  assert.ok(disclosureStart >= 0 && relinkStart > disclosureStart && undoStart > relinkStart);
+  assert.match(disclosure, /if \(videoExpanded\)/);
+  assert.ok(disclosure.indexOf('type: "SET_PLAYING", payload: false') < disclosure.indexOf("setVideoExpanded(false)"));
+  assert.doesNotMatch(disclosure.slice(disclosure.indexOf("setVideoExpanded(true)")), /SET_PLAYING/);
+  assert.ok(relink.indexOf('type: "SET_PLAYING", payload: false') < relink.indexOf('router.replace("/editor")'));
+  assert.ok(cleanup);
+  assert.match(cleanup[1], /editorDispatch\(\{ type: "SET_PLAYING", payload: false \}\)/);
+});
+
+test("compact video moves both playback and missing-video recovery outside the capped area", () => {
+  const panel = read("src/components/VideoPanel.tsx");
+  const screen = read("src/screens/FormationEditorScreen.tsx");
+  const compactRecovery = panel.indexOf("style={styles.compactRecovery}");
+  const cappedAreaEnd = panel.indexOf(
+    '{variant === "full" || videoStatus === "loading" ? statusBanner : null}',
+  );
+  const controlsStart = panel.indexOf("{/* Controls */}");
+
+  assert.match(panel, /const compactRecoveryMessage =\s*playbackError\?\.message \?\?/);
+  assert.match(panel, /videoStatus === "error"\s*\? choreo\.videoError\?\.message/);
+  assert.match(panel, /variant === "full" && playbackError \?/);
+  assert.match(panel, /onRelinkVideo \? \([\s\S]*?onPress=\{onRelinkVideo\}/);
+  assert.ok(cappedAreaEnd >= 0 && compactRecovery > cappedAreaEnd && controlsStart > compactRecovery);
+  assert.match(panel, /variant === "compact" && compactRecoveryMessage \?/);
+  assert.match(panel, /onPress=\{handleRetryPlayback\}/);
+  assert.match(panel, /返回项目重新关联/);
+  assert.match(screen, /<VideoPanel variant="compact" onRelinkVideo=\{returnToVideoRelink\}\s*\/>/);
 });
