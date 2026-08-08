@@ -69,7 +69,8 @@ export function resolveReviewIssue<T extends ReviewableItem>(
   const canChooseCandidate = selectedDancerId !== undefined;
   const shouldSwap =
     canChooseCandidate &&
-    issue.dancerId !== selectedDancerId;
+    issue.dancerId !== selectedDancerId &&
+    item.isManuallyEdited !== true;
   const dancers = shouldSwap
     ? swapDancerSlotAssignments(item.dancers, issue.dancerId!, selectedDancerId)
     : item.dancers;

@@ -146,6 +146,29 @@ test("invalid dancer choices do not resolve or mutate an issue", () => {
   }), wrongReason);
 });
 
+test("manual formation resolves metadata without swapping assignments", () => {
+  const manualFormation: Formation = {
+    ...formationWithTwoOpenIssues,
+    isManuallyEdited: true,
+    dancers: formationWithTwoOpenIssues.dancers.map((dancer, index) => ({
+      ...dancer,
+      x: index === 0 ? 12 : 88,
+      y: index === 0 ? 34 : 76,
+      trackId: index === 0 ? "manual-track-a" : "manual-track-b",
+    })),
+  };
+  const resolved = resolveFormationReviewIssue([manualFormation], {
+    formationId: "f-1",
+    issueId: "review-1",
+    dancerId: 2,
+  });
+
+  assert.deepEqual(resolved[0].dancers, manualFormation.dancers);
+  assert.equal(resolved[0].isManuallyEdited, true);
+  assert.equal(resolved[0].reviewIssues?.[0].status, "resolved");
+  assert.deepEqual(resolved[0].reviewIssues?.[0].candidateDancerIds, [2]);
+});
+
 function createState(): ChoreographyState {
   const marker = {
     markerId: "marker-1",
@@ -248,6 +271,47 @@ test("reducer keeps linked formation, segment, marker, and history consistent", 
   assert.equal(twice.choreography.formationMarkers[0].status, "done");
   assert.equal(twice.choreography.formationMarkers[0].lastRun?.needsReview, false);
   assert.equal(twice.formationEditHistoryPast.length, 2);
+});
+
+test("reducer preserves manual choreography assignments while analysis swaps and undo restores review", () => {
+  const state = createState();
+  const manualFormation: Formation = {
+    ...formationWithTwoOpenIssues,
+    isManuallyEdited: true,
+    dancers: formationWithTwoOpenIssues.dancers.map((dancer, index) => ({
+      ...dancer,
+      x: index === 0 ? 12 : 88,
+      y: index === 0 ? 34 : 76,
+      trackId: index === 0 ? "manual-track-a" : "manual-track-b",
+    })),
+  };
+  state.choreography = {
+    ...state.choreography,
+    formations: [manualFormation],
+  };
+
+  const resolved = choreographyReducer(state, {
+    type: "RESOLVE_FORMATION_REVIEW_ISSUE",
+    payload: { formationId: "f-1", issueId: "review-1", dancerId: 2 },
+  });
+
+  assert.deepEqual(resolved.choreography.formations[0].dancers, manualFormation.dancers);
+  assert.equal(resolved.choreography.formations[0].reviewIssues?.[0].status, "resolved");
+  assert.deepEqual(
+    resolved.choreography.formations[0].reviewIssues?.[0].candidateDancerIds,
+    [2],
+  );
+  assert.equal(resolved.choreography.formations[0].isManuallyEdited, true);
+  assert.equal(resolved.autoAnalysis?.formations[0].dancers[0].x, 70);
+  assert.equal(resolved.autoAnalysis?.formations[0].dancers[1].x, 30);
+  assert.equal(resolved.autoAnalysis?.segments[0].dancers[0].x, 70);
+  assert.equal(resolved.autoAnalysis?.segments[0].dancers[1].x, 30);
+
+  const undone = choreographyReducer(resolved, { type: "UNDO_FORMATION_EDIT" });
+  assert.deepEqual(undone.choreography.formations[0].dancers, manualFormation.dancers);
+  assert.equal(undone.choreography.formations[0].reviewIssues?.[0].status, "open");
+  assert.equal(undone.autoAnalysis?.formations[0].reviewIssues?.[0].status, "open");
+  assert.equal(undone.autoAnalysis?.segments[0].reviewIssues[0].status, "open");
 });
 
 test("marker waits for every linked segment review issue", () => {
@@ -613,4 +677,20 @@ test("formation review banner remounts collapsed for each formation", () => {
     /<FormationReviewBanner\s+key=\{selectedFormation\?\.formationId \?\? "no-formation"\}/g,
   );
   assert.equal(remountKeys?.length, 2);
+});
+
+test("timeline keeps fallback review state visible without inventing zero intervals", () => {
+  const source = readFileSync(
+    path.resolve(process.cwd(), "src/components/FormationTimeline.tsx"),
+    "utf8",
+  );
+  assert.match(
+    source,
+    /const requiresReview = formation\.needsReview \|\| unresolvedCount > 0;/,
+  );
+  assert.match(
+    source,
+    /unresolvedCount > 0\s*\? `身份待复核 · \$\{unresolvedCount\} 个区间`\s*:\s*"队形待复核"/,
+  );
+  assert.doesNotMatch(source, /身份待复核 · \{unresolvedCount\} 个区间/);
 });

@@ -206,11 +206,14 @@ export default function FormationTimeline() {
           const unresolvedCount = formation.reviewIssues?.filter(
             (issue) => issue.status === "open",
           ).length ?? 0;
+          const requiresReview = formation.needsReview || unresolvedCount > 0;
           return (
             <View key={formation.formationId} style={styles.cardWrap}>
-              {unresolvedCount > 0 && (
+              {requiresReview && (
                 <Text style={styles.identityReviewStatus}>
-                  身份待复核 · {unresolvedCount} 个区间
+                  {unresolvedCount > 0
+                    ? `身份待复核 · ${unresolvedCount} 个区间`
+                    : "队形待复核"}
                 </Text>
               )}
               {marker && (
