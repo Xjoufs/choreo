@@ -75,8 +75,12 @@ export function resolveProjectVideo(
   return { status: "relink", message: "此项目未包含视频文件，请重新关联视频。" };
 }
 
-function isLegacyMp4Compatible(uri: string, legacyFormat?: string): boolean {
-  return legacyFormat?.toLowerCase() === "mp4" || /\.mp4(?:$|[?#])/i.test(uri);
+function isLegacyMp4Compatible(uri: unknown, legacyFormat?: unknown): boolean {
+  if (typeof uri !== "string") return false;
+  return (
+    (typeof legacyFormat === "string" && legacyFormat.toLowerCase() === "mp4") ||
+    /\.mp4(?:$|[?#])/i.test(uri)
+  );
 }
 
 function toVideoInfo(asset: ImagePickerAsset, selectedAt: number, uri: string): VideoInfo {

@@ -72,7 +72,8 @@ test("video player accepts only matching source metadata", () => {
   assert.match(playerSource, /useEventListener\(player,\s*["']videoTrackChange["']/);
   assert.match(playerSource, /readyToPlay/);
   assert.match(playerSource, /error\?\.message/);
-  assert.match(playerSource, /getSourceLoadPlaybackState/);
+  assert.match(playerSource, /getSourceLoadDecision/);
+  assert.match(playerSource, /getReadyToPlayState/);
   assert.match(playerSource, /availableVideoTracks/);
   assert.doesNotMatch(playerSource, /readyToPlay[\s\S]{0,180}player\.videoTrack === null/);
 });

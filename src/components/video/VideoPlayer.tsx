@@ -7,8 +7,13 @@ import MockVideoPlayer from "./MockVideoPlayer";
 import { getExternalSeekTarget } from "./playbackSync";
 import {
   consumeRetryRequest,
-  getSourceLoadPlaybackState,
+  createRetryAttempt,
+  getReadyToPlayState,
+  getSourceLoadDecision,
+  getVideoTrackChangeState,
+  isRetryAttemptCurrent,
   type RetryRequest,
+  type SourceMetadata,
   type VideoPlaybackState,
 } from "./videoPlaybackState";
 
@@ -47,8 +52,11 @@ export default function VideoPlayer({
     instance.timeUpdateEventInterval = 0.1;
   });
   const internalTimeRef = useRef(0);
-  const acceptedSourceUriRef = useRef<string | null>(null);
+  const sourceMetadataRef = useRef<SourceMetadata | null>(null);
   const handledRetryRequestIdRef = useRef(0);
+  const activePlayerRef = useRef(player);
+  const activeUriRef = useRef<string | null>(uri ?? null);
+  const playerGenerationRef = useRef(0);
 
   useEventListener(player, "timeUpdate", ({ currentTime: nextTime }) => {
     internalTimeRef.current = nextTime;
@@ -63,11 +71,7 @@ export default function VideoPlayer({
     if (status === "loading") {
       onPlaybackStateChange?.({ status: "loading" });
     } else if (status === "readyToPlay") {
-      if (acceptedSourceUriRef.current === uri) {
-        onPlaybackStateChange?.({ status: "ready", hasVideoTrack: true });
-      } else {
-        onPlaybackStateChange?.({ status: "loading" });
-      }
+      if (uri) onPlaybackStateChange?.(getReadyToPlayState(uri, sourceMetadataRef.current));
     } else if (status === "error") {
       onPlaybackStateChange?.({
         status: "error",
@@ -78,23 +82,29 @@ export default function VideoPlayer({
 
   useEventListener(player, "sourceLoad", ({ videoSource, availableVideoTracks }) => {
     if (!uri) return;
-    const playbackState = getSourceLoadPlaybackState(uri, videoSource, availableVideoTracks);
-    if (playbackState) {
-      acceptedSourceUriRef.current = uri;
-      onPlaybackStateChange?.(playbackState);
+    const decision = getSourceLoadDecision(uri, videoSource, availableVideoTracks);
+    if (decision) {
+      sourceMetadataRef.current = decision.metadata;
+      onPlaybackStateChange?.(decision.playbackState);
     }
   });
 
   useEventListener(player, "videoTrackChange", ({ videoTrack }) => {
-    if (videoTrack !== null && acceptedSourceUriRef.current === uri) {
-      onPlaybackStateChange?.({ status: "ready", hasVideoTrack: true });
-    }
+    if (!uri) return;
+    const playbackState = getVideoTrackChangeState(uri, sourceMetadataRef.current, videoTrack);
+    if (playbackState) onPlaybackStateChange?.(playbackState);
   });
 
   useEffect(() => {
+    activePlayerRef.current = player;
+    activeUriRef.current = uri ?? null;
+    playerGenerationRef.current += 1;
+  }, [player, uri]);
+
+  useEffect(() => {
     internalTimeRef.current = 0;
-    acceptedSourceUriRef.current = null;
-  }, [uri]);
+    sourceMetadataRef.current = null;
+  }, [player, uri]);
 
   useEffect(() => {
     if (
@@ -106,8 +116,23 @@ export default function VideoPlayer({
     }
 
     handledRetryRequestIdRef.current = reloadRequest!.id;
+    const retryAttempt = createRetryAttempt(
+      reloadRequest!,
+      player,
+      playerGenerationRef.current,
+    );
 
     void player.replaceAsync({ uri }).catch((error: unknown) => {
+      if (
+        !isRetryAttemptCurrent(
+          retryAttempt,
+          activeUriRef.current,
+          activePlayerRef.current,
+          playerGenerationRef.current,
+        )
+      ) {
+        return;
+      }
       onPlaybackStateChange?.({
         status: "error",
         message: error instanceof Error ? error.message : "视频重新加载失败，请重新关联视频。",
