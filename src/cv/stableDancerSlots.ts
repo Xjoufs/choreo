@@ -78,6 +78,7 @@ const AMBIGUITY_MARGIN = 0.08;
 const PERSISTENT_EXTRA_SAMPLES = 2;
 const UNMATCHED_SLOT_COST = 0.6;
 const MIN_VELOCITY_SAMPLE_SECONDS = 1 / 240;
+const VELOCITY_INTERVAL_EPSILON_SECONDS = 1e-9;
 
 export function buildStableDancerFrames(
   frames: StableDancerInputFrame[],
@@ -463,7 +464,7 @@ function predictPosition(slot: SlotState, targetTimestamp: number): StagePositio
     !Number.isFinite(sampleSeconds)
     || !Number.isFinite(targetSeconds)
     || sampleSeconds <= 0
-    || sampleSeconds < MIN_VELOCITY_SAMPLE_SECONDS
+    || sampleSeconds + VELOCITY_INTERVAL_EPSILON_SECONDS < MIN_VELOCITY_SAMPLE_SECONDS
   ) return latest;
 
   const predicted = {

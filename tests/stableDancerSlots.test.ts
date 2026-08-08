@@ -90,6 +90,21 @@ test("near-duplicate positive timestamps do not explode velocity", () => {
   );
 });
 
+test("240fps timestamp rounding preserves velocity prediction", () => {
+  const frames = buildStableDancerFrames([
+    stableFrame(10 / 240, [detection("old", 0, 80)]),
+    stableFrame(11 / 240, [detection("old", 40, 80)]),
+    stableFrame(12 / 240, [detection("replacement", 80, 80)]),
+  ], 1, 240);
+
+  assert.equal(frames[2].slots[0].detection?.trackId, "replacement");
+  assert.equal(frames[2].unassignedDetections.length, 0);
+  assert.equal(
+    frames[2].reviewObservations.some((item) => item.reason === "missing-dancer"),
+    false,
+  );
+});
+
 test("an empty pre-initialization frame emits missing dancer", () => {
   const frames = buildStableDancerFrames([
     stableFrame(0, []),
