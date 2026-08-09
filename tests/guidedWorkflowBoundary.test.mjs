@@ -344,7 +344,7 @@ test("formation editor defaults preserve existing chrome and guard only its wrap
   assert.equal(source.match(/showFooter\s*&&/g)?.length, 1);
   assert.match(source, /showToolbar\s*&&\s*\(\s*<View style=\{styles\.toolbar\}>/);
   assert.match(source, /showFooter\s*&&\s*\(\s*<View style=\{styles\.footer\}>/);
-  assert.match(source, /style=\{styles\.stageWrapper\}/);
+  assert.match(source, /style=\{\[\s*styles\.stageWrapper/);
   assert.match(source, /style=\{styles\.depthControls\}/);
 });
 
@@ -364,6 +364,14 @@ test("compact video reuses one player and replaces the full control surface", ()
   assert.match(controls, /styles\.compactPlayButton/);
   assert.match(controls, /<PlayerControls/);
   assert.match(source, /compactPlayButton:\s*\{[\s\S]*?width:\s*44[\s\S]*?height:\s*44/);
+});
+
+test("formation stage stays inside a narrow phone viewport including its margins", () => {
+  const source = read("src/components/FormationEditor.tsx");
+
+  assert.match(source, /useWindowDimensions/);
+  assert.match(source, /const \{ width: windowWidth \} = useWindowDimensions\(\)/);
+  assert.match(source, /maxWidth:\s*Math\.max\(0, Math\.min\(400, windowWidth - 24\)\)/);
 });
 
 test("invalid recovery and adjacent navigation controls expose 44 point accessibility boundaries", () => {

@@ -8,6 +8,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
   type GestureResponderEvent,
   type LayoutChangeEvent,
@@ -41,6 +42,7 @@ export default function FormationEditor({
   showFooter = true,
 }: FormationEditorProps) {
   const stageRef = useRef<View | HTMLDivElement | null>(null);
+  const { width: windowWidth } = useWindowDimensions();
 
   const editor = useFormationEditor(stageRef);
 
@@ -361,7 +363,10 @@ export default function FormationEditor({
       {/* ── SVG 舞台 ── */}
       <View
         ref={stageRef as any}
-        style={styles.stageWrapper}
+        style={[
+          styles.stageWrapper,
+          { maxWidth: Math.max(0, Math.min(400, windowWidth - 24)) },
+        ]}
         onLayout={handleLayout}
       >
         <Svg viewBox="0 0 100 100" style={StyleSheet.absoluteFill}>
