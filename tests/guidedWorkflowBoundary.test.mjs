@@ -510,9 +510,9 @@ test("formation screen validates an array route param before selecting in an eff
   const effectStart = source.indexOf("useEffect(");
   const invalidStart = source.indexOf("if (!currentFormation)");
   const invalidContent = source.indexOf("队形不存在", invalidStart);
-  const validStart = source.indexOf("\n\n  return (", invalidContent);
+  const invalidEnd = source.indexOf("\n  const canUndo", invalidContent);
   const effect = source.slice(effectStart, invalidStart);
-  const invalidState = source.slice(invalidStart, validStart);
+  const invalidState = source.slice(invalidStart, invalidEnd);
 
   assert.match(source, /Array\.isArray\(params\.formationId\)/);
   assert.match(source, /formations\.find\(\s*\(item\) => item\.formationId === formationId/);
