@@ -96,6 +96,116 @@ function findByAccessibilityLabel(node, label) {
   return matches.concat(children.flatMap((child) => findByAccessibilityLabel(child, label)));
 }
 
+function renderVideoPanel(videoInfo, videoStatus) {
+  const ts = require("typescript");
+  const filename = "src/components/VideoPanel.tsx";
+  const output = ts.transpileModule(read(filename), {
+    compilerOptions: {
+      esModuleInterop: true,
+      jsx: ts.JsxEmit.ReactJSX,
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2020,
+    },
+  }).outputText;
+  const module = { exports: {} };
+  const element = (type, props) => {
+    if (typeof type === "function") return type(props ?? {});
+    return { type, props: props ?? {} };
+  };
+  const VideoPlayer = ({ uri }) => element("VideoPlayer", {
+    children: uri?.startsWith("mock://")
+      ? element("Text", { children: "请导入视频" })
+      : null,
+  });
+  const stubs = {
+    "@expo/vector-icons": { Feather: "Feather" },
+    react: {
+      useCallback: (callback) => callback,
+      useEffect: () => {},
+      useMemo: (factory) => factory(),
+      useRef: (value) => ({ current: value }),
+      useState: (value) => [typeof value === "function" ? value() : value, () => {}],
+    },
+    "react/jsx-runtime": { jsx: element, jsxs: element },
+    "react-native": {
+      Pressable: "Pressable",
+      StyleSheet: { absoluteFill: {}, create: (styles) => styles },
+      Text: "Text",
+      View: "View",
+      useWindowDimensions: () => ({ height: 844, width: 390 }),
+    },
+    "../state/useChoreography": {
+      useChoreography: () => ({
+        dispatch: () => {},
+        state: { videoError: { message: "video error" }, videoInfo, videoStatus },
+      }),
+    },
+    "../state/useEditor": {
+      useEditor: () => ({
+        dispatch: () => {},
+        state: { currentTime: 0, isPlaying: false, playbackSpeed: 1 },
+      }),
+    },
+    "../i18n/LanguageContext": {
+      useTranslation: () => ({ t: (_section, key) => key === "mock_video" ? "示例视频" : key }),
+    },
+    "../types": { MOCK_VIDEO_INFO: { duration: 120 } },
+    "./video/PlayerControls": { __esModule: true, default: "PlayerControls" },
+    "./video/VideoPlayer": { __esModule: true, default: VideoPlayer },
+    "./video/videoPlaybackState": { createRetryRequest: (id, uri) => ({ id, uri }) },
+  };
+  vm.runInNewContext(output, {
+    exports: module.exports,
+    module,
+    require: (specifier) => {
+      if (specifier in stubs) return stubs[specifier];
+      throw new Error(`Unexpected VideoPanel dependency: ${specifier}`);
+    },
+  }, { filename });
+  return module.exports.default({});
+}
+
+function flattenRenderedTree(node) {
+  if (!node || typeof node !== "object") return [];
+  const children = Array.isArray(node.props?.children)
+    ? node.props.children
+    : [node.props?.children];
+  return [node].concat(children.flatMap(flattenRenderedTree));
+}
+
+function renderedText(node) {
+  return flattenRenderedTree(node)
+    .filter((item) => item.type === "Text")
+    .map((item) => item.props.children)
+    .filter((value) => typeof value === "string");
+}
+
+test("mock VideoPanel renders only the approved import prompt", () => {
+  const tree = renderVideoPanel(
+    { duration: 120, height: 1080, uri: "mock://demo", width: 1920 },
+    "loaded",
+  );
+
+  assert.deepEqual(renderedText(tree), ["请导入视频"]);
+  assert.equal(flattenRenderedTree(tree).some((item) => item.type === "PlayerControls"), false);
+});
+
+test("real VideoPanel sources retain the chip and controls in every playback state", () => {
+  for (const videoStatus of ["loaded", "loading", "error"]) {
+    const tree = renderVideoPanel(
+      { duration: 120, height: 1080, uri: "file:///clip.mp4", width: 1920 },
+      videoStatus,
+    );
+    const text = renderedText(tree);
+
+    assert.equal(
+      text.includes(videoStatus === "loaded" ? "clip.mp4" : "示例视频"),
+      true,
+    );
+    assert.equal(flattenRenderedTree(tree).some((item) => item.type === "PlayerControls"), true);
+  }
+});
+
 test("mock video keeps real-video recovery actions reachable", () => {
   const tree = renderVideoStep(
     { duration: 120, height: 1080, uri: "mock://demo", width: 1920 },

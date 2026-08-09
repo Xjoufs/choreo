@@ -389,7 +389,7 @@ export default function VideoPanel({
         )}
 
         {/* Video info chip */}
-        {videoInfo && (
+        {hasRealVideoSource && videoInfo && (
           <View style={styles.videoChip}>
             <Feather name="video" size={12} color="#54e0d5" />
             <Text style={styles.videoChipText} numberOfLines={1}>
