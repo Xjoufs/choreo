@@ -4,6 +4,27 @@ import { createRequire } from "node:module";
 import test from "node:test";
 import vm from "node:vm";
 
+test("empty video state shows only the approved import prompt", () => {
+  const source = read("src/components/video/MockVideoPlayer.tsx");
+
+  assert.match(source, />请导入视频<\/Text>/);
+  assert.doesNotMatch(source, /No Video Loaded|Tap "New"|Mock playback active/);
+  assert.doesNotMatch(source, /Feather|placeholderIcon|playingIndicator/);
+});
+
+test("video controls render whenever a real video source exists", () => {
+  const source = read("src/components/VideoPanel.tsx");
+
+  assert.match(
+    source,
+    /const hasRealVideoSource = Boolean\([\s\S]*?videoInfo\?\.uri[\s\S]*?!videoInfo\.uri\.startsWith\("mock:\/\/"\)[\s\S]*?\)/,
+  );
+  assert.match(
+    source,
+    /\{hasRealVideoSource \? \(\s*variant === "compact" \? \([\s\S]*?<PlayerControls[\s\S]*?\) : null\}/,
+  );
+});
+
 const require = createRequire(import.meta.url);
 
 function read(path) {

@@ -162,6 +162,9 @@ export default function VideoPanel({
   }, [choreoDispatch, videoInfo?.uri]);
 
   const hasVideo = videoStatus === "loaded" && videoInfo && !videoInfo.uri.startsWith("mock://");
+  const hasRealVideoSource = Boolean(
+    videoInfo?.uri && !videoInfo.uri.startsWith("mock://"),
+  );
 
   // T-047B R4: Compute videoAspectRatio from videoInfo dimensions, fallback 16:9
   const videoAspectRatio = videoInfo?.width && videoInfo?.height
@@ -445,7 +448,8 @@ export default function VideoPanel({
       ) : null}
 
       {/* Controls */}
-      {variant === "compact" ? (
+      {hasRealVideoSource ? (
+        variant === "compact" ? (
         <View style={styles.compactControls}>
           <Pressable
             accessibilityRole="button"
@@ -470,7 +474,7 @@ export default function VideoPanel({
             {Math.floor(duration % 60).toString().padStart(2, "0")}
           </Text>
         </View>
-      ) : (
+        ) : (
         <PlayerControls
           isPlaying={editor.isPlaying}
           currentTime={editor.currentTime}
@@ -486,7 +490,8 @@ export default function VideoPanel({
           onMarkerPress={onFormationMarkerPress}
           onDeleteMarker={onDeleteFormationMarker}
         />
-      )}
+        )
+      ) : null}
     </View>
   );
 }
