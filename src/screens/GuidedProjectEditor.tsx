@@ -148,6 +148,18 @@ export default function GuidedProjectEditor() {
               payload: { formationId, issueId, dancerId },
             });
           }}
+          onConfirmFormationReview={(formationId) => {
+            choreoDispatch({
+              type: "CONFIRM_FORMATION_REVIEW",
+              payload: formationId,
+            });
+          }}
+          onConfirmTransitionReview={(transitionId) => {
+            choreoDispatch({
+              type: "CONFIRM_TRANSITION_REVIEW",
+              payload: transitionId,
+            });
+          }}
         />
       ) : null}
     </SafeAreaView>

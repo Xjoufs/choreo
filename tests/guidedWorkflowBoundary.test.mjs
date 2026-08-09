@@ -120,6 +120,26 @@ test("preview review remains read-only until explicit application", () => {
   assert.match(source, /:\s*\([\s\S]*?<FormationTimeline/);
 });
 
+test("review exposes generic formation and transition confirmation without raw tracks", () => {
+  const review = read("src/components/workflow/ReviewStep.tsx");
+  const guided = read("src/screens/GuidedProjectEditor.tsx");
+
+  assert.match(review, /onConfirmFormationReview:\s*\(formationId: string\) => void/);
+  assert.match(review, /onConfirmTransitionReview:\s*\(transitionId: string\) => void/);
+  assert.match(review, /state\.autoAnalysis\?\.applicationStatus === "preview"/);
+  assert.match(review, /previewAnalysis\.formations[\s\S]*?state\.choreography\.formations/);
+  assert.match(review, /previewAnalysis\.formationTransitions[\s\S]*?state\.formationTransitions/);
+  assert.match(review, /formation\.needsReview/);
+  assert.match(review, /onConfirmFormationReview\(formation\.formationId\)/);
+  assert.match(review, /transition\.needsReview/);
+  assert.match(review, /onConfirmTransitionReview\(transition\.transitionId\)/);
+  assert.match(review, /确认此队形|全部接受/);
+  assert.match(review, /确认过渡/);
+  assert.doesNotMatch(review, /identityBreaks|unassignedTracks|trackId/);
+  assert.match(guided, /type: "CONFIRM_FORMATION_REVIEW"/);
+  assert.match(guided, /type: "CONFIRM_TRANSITION_REVIEW"/);
+});
+
 test("review acceptance resolves non-identity issues without a dancer payload", () => {
   const { resolveReviewIssue } = require(
     "../.tmp-tests/guided-workflow/src/state/formationReview.js",
@@ -442,4 +462,17 @@ test("compact video moves both playback and missing-video recovery outside the c
   assert.match(panel, /onPress=\{handleRetryPlayback\}/);
   assert.match(panel, /返回项目重新关联/);
   assert.match(screen, /<VideoPanel variant="compact" onRelinkVideo=\{returnToVideoRelink\}\s*\/>/);
+});
+
+test("editor route uses the guided controller and retires the vertical monolith", () => {
+  const route = read("app/editor.tsx");
+  const guided = read("src/screens/GuidedProjectEditor.tsx");
+
+  assert.match(route, /GuidedProjectEditor/);
+  assert.doesNotMatch(route, /StudioEditor/);
+  assert.equal(existsSync("src/screens/StudioEditor.tsx"), false);
+  assert.doesNotMatch(
+    guided,
+    /ProjectJourney|FormationReviewBanner|<FormationEditor|CorrectionPanel|<Timeline|BottomToolbar|StageBoard/,
+  );
 });

@@ -8,6 +8,7 @@ import {
 } from "../../constants/theme";
 import { useChoreography } from "../../state/useChoreography";
 import type { Formation, FormationReviewIssue } from "../../types/formation";
+import type { FormationTransition } from "../../types/nativePose";
 import FormationTimeline from "../FormationTimeline";
 
 export interface ReviewStepProps {
@@ -16,6 +17,8 @@ export interface ReviewStepProps {
   onOpenFormation: (formationId: string) => void;
   onCreateFormation: () => void;
   onResolveIssue: (formationId: string, issueId: string, dancerId?: number) => void;
+  onConfirmFormationReview: (formationId: string) => void;
+  onConfirmTransitionReview: (transitionId: string) => void;
 }
 
 export default function ReviewStep({
@@ -24,11 +27,19 @@ export default function ReviewStep({
   onOpenFormation,
   onCreateFormation,
   onResolveIssue,
+  onConfirmFormationReview,
+  onConfirmTransitionReview,
 }: ReviewStepProps) {
   const { state } = useChoreography();
-  const formations = state.autoAnalysis?.applicationStatus === "preview"
-    ? state.autoAnalysis.formations
+  const previewAnalysis = state.autoAnalysis?.applicationStatus === "preview"
+    ? state.autoAnalysis
+    : null;
+  const formations = previewAnalysis
+    ? previewAnalysis.formations
     : state.choreography.formations;
+  const transitions = previewAnalysis
+    ? previewAnalysis.formationTransitions
+    : state.formationTransitions;
   const unresolvedIssues = formations.flatMap((formation) =>
     (formation.reviewIssues ?? []).filter((issue) => issue.status === "open"),
   );
@@ -53,7 +64,16 @@ export default function ReviewStep({
               <PreviewFormation key={formation.formationId} formation={formation} index={index} />
             ))}
           </View>
-          <IssueGroups formations={formations} onResolveIssue={onResolveIssue} />
+          <IssueGroups
+            formations={formations}
+            onResolveIssue={onResolveIssue}
+            onConfirmFormationReview={onConfirmFormationReview}
+          />
+          <TransitionGroups
+            formations={formations}
+            transitions={transitions}
+            onConfirmTransitionReview={onConfirmTransitionReview}
+          />
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="使用这些队形"
@@ -66,7 +86,16 @@ export default function ReviewStep({
         </>
       ) : (
         <>
-          <IssueGroups formations={formations} onResolveIssue={onResolveIssue} />
+          <IssueGroups
+            formations={formations}
+            onResolveIssue={onResolveIssue}
+            onConfirmFormationReview={onConfirmFormationReview}
+          />
+          <TransitionGroups
+            formations={formations}
+            transitions={transitions}
+            onConfirmTransitionReview={onConfirmTransitionReview}
+          />
           <View style={styles.timelineCard}>
             <FormationTimeline onFormationPress={onOpenFormation} />
           </View>
@@ -105,16 +134,18 @@ function PreviewFormation({ formation, index }: { formation: Formation; index: n
 function IssueGroups({
   formations,
   onResolveIssue,
+  onConfirmFormationReview,
 }: {
   formations: Formation[];
   onResolveIssue: ReviewStepProps["onResolveIssue"];
+  onConfirmFormationReview: ReviewStepProps["onConfirmFormationReview"];
 }) {
   const groups = formations
     .map((formation) => ({
       formation,
       issues: (formation.reviewIssues ?? []).filter((issue) => issue.status === "open"),
     }))
-    .filter((group) => group.issues.length > 0);
+    .filter((group) => group.formation.needsReview || group.issues.length > 0);
 
   if (groups.length === 0) {
     return (
@@ -139,6 +170,64 @@ function IssueGroups({
               }
             />
           ))}
+          {formation.needsReview ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${issues.length > 0 ? "全部接受" : "确认此队形"}：${formation.name}`}
+              style={({ pressed }) => [styles.confirmButton, pressed && styles.pressed]}
+              onPress={() => onConfirmFormationReview(formation.formationId)}
+            >
+              <Feather name="check" size={16} color={STUDIO_COLORS.text} />
+              <Text style={styles.confirmButtonText}>
+                {issues.length > 0 ? "全部接受" : "确认此队形"}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function TransitionGroups({
+  formations,
+  transitions,
+  onConfirmTransitionReview,
+}: {
+  formations: Formation[];
+  transitions: FormationTransition[];
+  onConfirmTransitionReview: ReviewStepProps["onConfirmTransitionReview"];
+}) {
+  const pendingTransitions = transitions.filter((transition) => transition.needsReview);
+  if (pendingTransitions.length === 0) return null;
+
+  const names = new Map(
+    formations.map((formation) => [formation.formationId, formation.name]),
+  );
+
+  return (
+    <View style={styles.transitionGroups}>
+      <Text style={styles.transitionHeading}>过渡待确认</Text>
+      {pendingTransitions.map((transition) => (
+        <View key={transition.transitionId} style={styles.transitionCard}>
+          <View style={styles.transitionCopy}>
+            <Text style={styles.transitionTitle}>
+              {names.get(transition.fromFormationId) ?? "上一队形"}
+              {" → "}
+              {names.get(transition.toFormationId) ?? "下一队形"}
+            </Text>
+            <Text style={styles.transitionTime}>
+              {formatRange(transition.startTime, transition.endTime)}
+            </Text>
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="确认过渡"
+            style={({ pressed }) => [styles.confirmButton, pressed && styles.pressed]}
+            onPress={() => onConfirmTransitionReview(transition.transitionId)}
+          >
+            <Text style={styles.confirmButtonText}>确认过渡</Text>
+          </Pressable>
         </View>
       ))}
     </View>
@@ -272,6 +361,34 @@ const styles = StyleSheet.create({
   issueButtonText: { color: STUDIO_COLORS.text, fontSize: 12, fontWeight: "800" },
   correctButton: { borderWidth: 1, borderColor: STUDIO_COLORS.accent, backgroundColor: "transparent" },
   correctButtonText: { color: STUDIO_COLORS.accent, fontSize: 12, fontWeight: "800" },
+  confirmButton: {
+    minHeight: 44,
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: STUDIO_SPACE.xxs,
+    paddingHorizontal: STUDIO_SPACE.sm,
+    borderRadius: STUDIO_RADIUS.control,
+    backgroundColor: STUDIO_COLORS.accent,
+  },
+  confirmButtonText: { color: STUDIO_COLORS.text, fontSize: 12, fontWeight: "800" },
+  transitionGroups: { gap: STUDIO_SPACE.xs },
+  transitionHeading: { color: STUDIO_COLORS.warning, fontSize: 13, fontWeight: "800" },
+  transitionCard: {
+    minHeight: 68,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: STUDIO_SPACE.sm,
+    padding: STUDIO_SPACE.sm,
+    borderWidth: 1,
+    borderColor: STUDIO_COLORS.warning,
+    borderRadius: STUDIO_RADIUS.compact,
+    backgroundColor: STUDIO_COLORS.surface,
+  },
+  transitionCopy: { flex: 1, gap: STUDIO_SPACE.xxs },
+  transitionTitle: { color: STUDIO_COLORS.text, fontSize: 13, fontWeight: "800" },
+  transitionTime: { color: STUDIO_COLORS.muted, fontSize: 11, fontWeight: "700" },
   clearCard: {
     minHeight: 56,
     flexDirection: "row",

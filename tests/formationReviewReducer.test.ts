@@ -668,15 +668,41 @@ test("duplicate persisted issue ids merge deterministically and remain resolvabl
   assert.equal(resolved.autoAnalysis?.segments[0].needsReview, false);
 });
 
-test("formation review banner remounts collapsed for each formation", () => {
-  const source = readFileSync(
-    path.resolve(process.cwd(), "src/screens/StudioEditor.tsx"),
+test("guided confirmation clears an empty-issue formation and a pending transition", () => {
+  const state = createState();
+  state.choreography.formations = [{
+    ...state.choreography.formations[0],
+    needsReview: true,
+    reviewIssues: [],
+  }];
+  state.formationTransitions = [{
+    transitionId: "transition-1",
+    fromFormationId: "f-1",
+    toFormationId: "f-2",
+    startTime: 2,
+    endTime: 4,
+    duration: 2,
+    confidence: 0.5,
+    needsReview: true,
+  }];
+
+  const formationConfirmed = choreographyReducer(state, {
+    type: "CONFIRM_FORMATION_REVIEW",
+    payload: "f-1",
+  });
+  const transitionConfirmed = choreographyReducer(formationConfirmed, {
+    type: "CONFIRM_TRANSITION_REVIEW",
+    payload: "transition-1",
+  });
+
+  assert.equal(formationConfirmed.choreography.formations[0].needsReview, false);
+  assert.equal(transitionConfirmed.formationTransitions[0].needsReview, false);
+  const guided = readFileSync(
+    path.resolve(process.cwd(), "src/screens/GuidedProjectEditor.tsx"),
     "utf8",
   );
-  const remountKeys = source.match(
-    /<FormationReviewBanner\s+key=\{selectedFormation\?\.formationId \?\? "no-formation"\}/g,
-  );
-  assert.equal(remountKeys?.length, 2);
+  assert.match(guided, /type: "CONFIRM_FORMATION_REVIEW"/);
+  assert.match(guided, /type: "CONFIRM_TRANSITION_REVIEW"/);
 });
 
 test("timeline keeps fallback review state visible without inventing zero intervals", () => {

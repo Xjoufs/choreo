@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import test from "node:test";
 import { tmpdir } from "node:os";
@@ -9,7 +9,9 @@ import { checkVideoPlaybackBoundary } from "../scripts/check-video-playback.mjs"
 
 const playerSource = readFileSync("src/components/video/VideoPlayer.tsx", "utf8");
 const panelSource = readFileSync("src/components/VideoPanel.tsx", "utf8");
-const studioSource = readFileSync("src/screens/StudioEditor.tsx", "utf8");
+const guidedSource = readFileSync("src/screens/GuidedProjectEditor.tsx", "utf8");
+const videoStepSource = readFileSync("src/components/workflow/VideoStep.tsx", "utf8");
+const formationScreenSource = readFileSync("src/screens/FormationEditorScreen.tsx", "utf8");
 const projectActionsSource = readFileSync("src/hooks/useProjectFileActions.ts", "utf8");
 const storageSource = readFileSync("src/services/projectVideoStorage.ts", "utf8");
 const homeSource = readFileSync("app/index.tsx", "utf8");
@@ -102,16 +104,17 @@ test("video panel renders playback recovery that reloads the source", () => {
 });
 
 test("missing video recovery is reachable in both editor layouts", () => {
-  const missingMessage = "项目视频不可用，请重新关联视频。";
-  assert.equal((studioSource.match(new RegExp(missingMessage, "g")) ?? []).length, 2);
-  assert.match(studioSource, /const handleInitialPickVideo/);
-  assert.match(studioSource, /const handleRelinkVideo/);
-  const relinkHandler = studioSource.match(/const handleRelinkVideo = async \(\) => \{([\s\S]*?)\n  \};/);
-  assert.ok(relinkHandler);
-  assert.doesNotMatch(relinkHandler[1], /runAutoAnalysisForVideo/);
-  const beforeRelinkSuccess = relinkHandler[1].split('if (result.status === "success")')[0];
-  assert.doesNotMatch(beforeRelinkSuccess, /choreoDispatch/);
-  assert.equal((studioSource.match(/onRelinkVideo=\{handleRelinkVideo\}/g) ?? []).length, 2);
+  assert.equal(existsSync("src/screens/StudioEditor.tsx"), false);
+  const relinkStart = guidedSource.indexOf("const relinkVideo");
+  const relinkEnd = guidedSource.indexOf("const handleCalibrationPoint", relinkStart);
+  const relink = guidedSource.slice(relinkStart, relinkEnd);
+  assert.ok(relinkStart >= 0 && relinkEnd > relinkStart);
+  assert.match(relink, /const result = await pickVideo\(\);\s*if \(result\.status !== "success"\) return;/);
+  assert.doesNotMatch(relink.slice(0, relink.indexOf("if (result.status")), /choreoDispatch/);
+  assert.match(videoStepSource, /hasVideoError \? "重新关联视频" : "选择视频"/);
+  assert.match(videoStepSource, /onPress=\{onRelinkVideo\}/);
+  assert.match(formationScreenSource, /<VideoPanel variant="compact" onRelinkVideo=\{returnToVideoRelink\}\s*\/>/);
+  assert.match(formationScreenSource, /router\.replace\("\/editor"\)/);
   assert.match(projectActionsSource, /videoStatus: projectFile\.video\?\.requiresRelink \? "error" : "none"/);
 });
 

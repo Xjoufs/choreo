@@ -29,7 +29,7 @@ const lifecycle = require(
 
 const projectHook = readFileSync("src/hooks/useProjectFileActions.ts", "utf8");
 const analysisHook = readFileSync("src/hooks/useAutoFormationAnalysis.ts", "utf8");
-const studio = readFileSync("src/screens/StudioEditor.tsx", "utf8");
+const guided = readFileSync("src/screens/GuidedProjectEditor.tsx", "utf8");
 
 test("project file actions preserve the existing storage and restore boundaries", () => {
   assert.match(projectHook, /saveProject/);
@@ -85,7 +85,7 @@ test("failed import reset and stored-analysis synchronization are explicit", () 
   );
 });
 
-test("valid import invalidates before restore and Studio wires cancellation", () => {
+test("valid import invalidates before restore and the guided controller wires cancellation", () => {
   const picker = projectHook.indexOf("DocumentPicker.getDocumentAsync");
   const canceled = projectHook.indexOf("if (result.canceled) return", picker);
   const parsed = projectHook.indexOf("if (!projectFile?.editor)");
@@ -96,7 +96,7 @@ test("valid import invalidates before restore and Studio wires cancellation", ()
       invalidate > parsed && restore > invalidate,
   );
   assert.match(projectHook, /beforeProjectRestore\?: \(\) => void/);
-  assert.match(studio, /useProjectFileActions\(\{\s*beforeProjectRestore: analysis\.cancel/);
+  assert.match(guided, /useProjectFileActions\(\{\s*beforeProjectRestore: analysis\.cancel/);
   assert.match(
     analysisHook,
     /const cancel = useCallback\(\(\) => \{[\s\S]*resetAutoAnalysisLifecycle\(runTokenRef\.current\)/,
@@ -166,9 +166,9 @@ test("only the destructive apply choice invokes replacement", () => {
   assert.ok(applySource.indexOf("Alert.alert", branchEnd) > branchEnd);
 });
 
-test("StudioEditor consumes the extracted controllers", () => {
-  assert.match(studio, /useProjectFileActions\(\{\s*beforeProjectRestore:/);
-  assert.match(studio, /useAutoFormationAnalysis\(\)/);
-  assert.doesNotMatch(studio, /function requestExpectedPeople/);
-  assert.doesNotMatch(studio, /runNativeAutoFormationAnalysis/);
+test("GuidedProjectEditor consumes the extracted controllers", () => {
+  assert.match(guided, /useProjectFileActions\(\{\s*beforeProjectRestore:/);
+  assert.match(guided, /useAutoFormationAnalysis\(\)/);
+  assert.doesNotMatch(guided, /function requestExpectedPeople/);
+  assert.doesNotMatch(guided, /runNativeAutoFormationAnalysis/);
 });

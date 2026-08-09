@@ -48,6 +48,10 @@ const ALLOWED_APP_ROUTES = new Set([
   "settings.tsx",
 ]);
 
+const ALLOWED_NESTED_APP_ROUTES = new Set([
+  "formation/[formationId].tsx",
+]);
+
 const RETIRED_WEB_DEPENDENCIES = [
   "@mediapipe/tasks-vision",
   "react-native-webview",
@@ -94,9 +98,40 @@ export async function checkProductBoundary(root) {
     }
   }
 
-  for (const route of await readdir(join(root, "app"))) {
-    if (extname(route) === ".tsx" && !ALLOWED_APP_ROUTES.has(route)) {
-      issues.push(`Unexpected app route exists: app/${route}`);
+  const appRoot = join(root, "app");
+  for (const entry of await listAppEntries(appRoot)) {
+    if (entry.isDirectory) {
+      if (entry.relativePath !== "formation") {
+        issues.push(`Unexpected app route directory exists: app/${entry.relativePath}`);
+      }
+      continue;
+    }
+
+    if (entry.relativePath.includes("/")) {
+      if (!ALLOWED_NESTED_APP_ROUTES.has(entry.relativePath)) {
+        issues.push(`Unexpected app route exists: app/${entry.relativePath}`);
+      }
+    } else if (extname(entry.relativePath) === ".tsx" && !ALLOWED_APP_ROUTES.has(entry.relativePath)) {
+      issues.push(`Unexpected app route exists: app/${entry.relativePath}`);
+    }
+  }
+
+  const formationRoutePath = join(appRoot, "formation", "[formationId].tsx");
+  if (!existsSync(formationRoutePath)) {
+    issues.push("Required app route is missing: app/formation/[formationId].tsx");
+  } else {
+    const formationRoute = await readFile(formationRoutePath, "utf8");
+    const normalizedFormationRoute = formationRoute.replace(/\s+/g, " ").trim();
+    const expectedFormationRoute = [
+      'import FormationEditorScreen from "../../src/screens/FormationEditorScreen";',
+      "export default function FormationRoute() {",
+      "return <FormationEditorScreen />;",
+      "}",
+    ].join(" ");
+    if (normalizedFormationRoute !== expectedFormationRoute) {
+      issues.push(
+        "Nested formation route must render FormationEditorScreen only: app/formation/[formationId].tsx",
+      );
     }
   }
 
@@ -134,6 +169,18 @@ async function listSourceFiles(root) {
     }
   }
   return files;
+}
+
+async function listAppEntries(root, relativeRoot = "") {
+  const entries = [];
+  for (const entry of await readdir(join(root, relativeRoot), { withFileTypes: true })) {
+    const relativePath = slash(join(relativeRoot, entry.name));
+    entries.push({ relativePath, isDirectory: entry.isDirectory() });
+    if (entry.isDirectory()) {
+      entries.push(...await listAppEntries(root, relativePath));
+    }
+  }
+  return entries;
 }
 
 function slash(path) {

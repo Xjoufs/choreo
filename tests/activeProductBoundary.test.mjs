@@ -20,6 +20,11 @@ async function createFixture() {
   for (const route of ["_layout.tsx", "index.tsx", "editor.tsx", "formation-viewer.tsx", "settings.tsx"]) {
     await writeFile(join(root, "app", route), "export default function Route() { return null; }\n");
   }
+  await mkdir(join(root, "app", "formation"), { recursive: true });
+  await writeFile(
+    join(root, "app", "formation", "[formationId].tsx"),
+    'import FormationEditorScreen from "../../src/screens/FormationEditorScreen";\nexport default function FormationRoute() { return <FormationEditorScreen />; }\n',
+  );
   await writeFile(join(root, "src", "native", "ChoreoPose.ts"), "export const moduleName = 'ChoreoPose';\n");
   return root;
 }
@@ -97,6 +102,55 @@ async function run() {
     );
   } finally {
     await rm(webRouteRoot, { recursive: true, force: true });
+  }
+
+  const siblingFormationRouteRoot = await createFixture();
+  try {
+    await writeFile(
+      join(siblingFormationRouteRoot, "app", "formation", "new.tsx"),
+      "export default function NewFormation() { return null; }\n",
+    );
+    assert.ok(
+      (await checkProductBoundary(siblingFormationRouteRoot)).includes(
+        "Unexpected app route exists: app/formation/new.tsx",
+      ),
+      "a sibling formation route must fail the product boundary",
+    );
+  } finally {
+    await rm(siblingFormationRouteRoot, { recursive: true, force: true });
+  }
+
+  const deeperFormationRouteRoot = await createFixture();
+  try {
+    await mkdir(join(deeperFormationRouteRoot, "app", "formation", "history"));
+    await writeFile(
+      join(deeperFormationRouteRoot, "app", "formation", "history", "index.tsx"),
+      "export default function FormationHistory() { return null; }\n",
+    );
+    assert.ok(
+      (await checkProductBoundary(deeperFormationRouteRoot)).includes(
+        "Unexpected app route exists: app/formation/history/index.tsx",
+      ),
+      "a deeper formation route must fail the product boundary",
+    );
+  } finally {
+    await rm(deeperFormationRouteRoot, { recursive: true, force: true });
+  }
+
+  const thickFormationRouteRoot = await createFixture();
+  try {
+    await writeFile(
+      join(thickFormationRouteRoot, "app", "formation", "[formationId].tsx"),
+      'import FormationEditorScreen from "../../src/screens/FormationEditorScreen";\nconst extra = 1;\nconsole.log(extra);\nexport default function FormationRoute() { return <FormationEditorScreen />; }\n',
+    );
+    assert.ok(
+      (await checkProductBoundary(thickFormationRouteRoot)).includes(
+        "Nested formation route must render FormationEditorScreen only: app/formation/[formationId].tsx",
+      ),
+      "the allowed nested route must remain a thin FormationEditorScreen route",
+    );
+  } finally {
+    await rm(thickFormationRouteRoot, { recursive: true, force: true });
   }
 
   const webDependencyRoot = await createFixture();

@@ -1,11 +1,11 @@
 import { StyleSheet, View } from "react-native";
 
-import StudioEditor from "../src/screens/StudioEditor";
+import GuidedProjectEditor from "../src/screens/GuidedProjectEditor";
 
 export default function EditorScreen() {
   return (
     <View style={styles.container}>
-      <StudioEditor />
+      <GuidedProjectEditor />
     </View>
   );
 }
