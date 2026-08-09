@@ -28,7 +28,7 @@
 - Create `tests/formationStageSizing.test.ts`: executable phone, laptop, desktop, and undersized-viewport cases.
 - Modify `src/components/FormationEditor.tsx`: consume the pure size and apply explicit square dimensions.
 - Modify `src/components/video/MockVideoPlayer.tsx`: render only the approved empty-state copy.
-- Modify `src/components/VideoPanel.tsx`: omit both full and compact controls without a real video.
+- Modify `src/components/VideoPanel.tsx`: omit both full and compact controls only when no real video URI exists.
 - Modify `tests/guidedWorkflowBoundary.test.mjs`: lock the approved empty-state structure and control gating.
 - Modify `package.json`: include the pure stage-size test in `test:guided-workflow`.
 
@@ -153,8 +153,8 @@ git commit -m "fix: scale formation stage to the viewport"
 - Modify: `tests/guidedWorkflowBoundary.test.mjs`
 
 **Interfaces:**
-- Consumes: existing `hasVideo` predicate in `VideoPanel`.
-- Produces: no-video placeholder text `请导入视频`; controls render only when `hasVideo` is truthy.
+- Produces: `hasRealVideoSource: boolean`, derived only from a non-mock `videoInfo.uri` and independent of loaded/loading/error status.
+- Produces: no-video placeholder text `请导入视频`; controls render only when `hasRealVideoSource` is true.
 
 - [ ] **Step 1: Write failing empty-state boundary tests**
 
@@ -169,12 +169,16 @@ test("empty video state shows only the approved import prompt", () => {
   assert.doesNotMatch(source, /Feather|placeholderIcon|playingIndicator/);
 });
 
-test("video controls render only for a real video", () => {
+test("video controls render whenever a real video source exists", () => {
   const source = read("src/components/VideoPanel.tsx");
 
   assert.match(
     source,
-    /\{hasVideo \? \(\s*variant === "compact" \? \(/[\s\S]*?<PlayerControls/[\s\S]*?\) : null\}/,
+    /const hasRealVideoSource = Boolean\([\s\S]*?videoInfo\?\.uri[\s\S]*?!videoInfo\.uri\.startsWith\("mock:\/\/"\)[\s\S]*?\)/,
+  );
+  assert.match(
+    source,
+    /\{hasRealVideoSource \? \(\s*variant === "compact" \? \(/[\s\S]*?<PlayerControls/[\s\S]*?\) : null\}/,
   );
 });
 ```
@@ -223,20 +227,22 @@ Do not keep the timer, editor dispatch, icon, English text, subtitle, or mock-pl
 
 - [ ] **Step 4: Gate full and compact controls on a real video**
 
-In `VideoPanel`, make `hasVideo` a boolean:
+In `VideoPanel`, preserve the existing loaded-state `hasVideo` behavior for the
+video info chip and add a separate source-presence predicate:
 
 ```ts
-const hasVideo = Boolean(
-  videoStatus === "loaded" &&
-    videoInfo &&
-    !videoInfo.uri.startsWith("mock://"),
+const hasRealVideoSource = Boolean(
+  videoInfo?.uri && !videoInfo.uri.startsWith("mock://"),
 );
 ```
+
+This predicate intentionally remains true while a real URI is loading or in an
+error/relink state, preserving those existing controls and recovery paths.
 
 Wrap the existing compact/full control branch without changing its contents:
 
 ```tsx
-{hasVideo ? (
+{hasRealVideoSource ? (
   variant === "compact" ? (
     <View style={styles.compactControls}>
       <Pressable
