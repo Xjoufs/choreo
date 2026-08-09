@@ -366,12 +366,15 @@ test("compact video reuses one player and replaces the full control surface", ()
   assert.match(source, /compactPlayButton:\s*\{[\s\S]*?width:\s*44[\s\S]*?height:\s*44/);
 });
 
-test("formation stage stays inside a narrow phone viewport including its margins", () => {
+test("formation stage scales to the viewport within its margins", () => {
   const source = read("src/components/FormationEditor.tsx");
 
-  assert.match(source, /useWindowDimensions/);
-  assert.match(source, /const \{ width: windowWidth \} = useWindowDimensions\(\)/);
-  assert.match(source, /maxWidth:\s*Math\.max\(0, Math\.min\(400, windowWidth - 24\)\)/);
+  assert.match(source, /import \{ getFormationStageSize \} from "\.\/formationStageSizing";/);
+  assert.match(source, /const \{ width: windowWidth, height: windowHeight \} = useWindowDimensions\(\)/);
+  assert.match(source, /const stageSize = getFormationStageSize\(windowWidth, windowHeight\);/);
+  assert.match(source, /style=\{\[\s*styles\.stageWrapper,\s*\{ width: stageSize, height: stageSize \}\s*\]\}/);
+  assert.doesNotMatch(source, /maxWidth:\s*400/);
+  assert.doesNotMatch(source, /maxHeight:\s*400/);
 });
 
 test("invalid recovery and adjacent navigation controls expose 44 point accessibility boundaries", () => {

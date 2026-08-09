@@ -14,6 +14,7 @@ import {
   type LayoutChangeEvent,
   type PanResponderGestureState,
 } from "react-native";
+import { getFormationStageSize } from "./formationStageSizing";
 import Svg, { Line, Path, Rect, Text as SvgText } from "react-native-svg";
 
 import type { FormationDancer } from "../types/formation";
@@ -42,7 +43,8 @@ export default function FormationEditor({
   showFooter = true,
 }: FormationEditorProps) {
   const stageRef = useRef<View | HTMLDivElement | null>(null);
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const stageSize = getFormationStageSize(windowWidth, windowHeight);
 
   const editor = useFormationEditor(stageRef);
 
@@ -363,10 +365,7 @@ export default function FormationEditor({
       {/* ── SVG 舞台 ── */}
       <View
         ref={stageRef as any}
-        style={[
-          styles.stageWrapper,
-          { maxWidth: Math.max(0, Math.min(400, windowWidth - 24)) },
-        ]}
+        style={[styles.stageWrapper, { width: stageSize, height: stageSize }]}
         onLayout={handleLayout}
       >
         <Svg viewBox="0 0 100 100" style={StyleSheet.absoluteFill}>
@@ -629,18 +628,15 @@ const styles = StyleSheet.create({
 
   /* ── 舞台 ── */
   stageWrapper: {
-    flex: 1,
     margin: 12,
     aspectRatio: 1,
     alignSelf: "center",
-    maxWidth: 400,
     borderWidth: 1,
     borderColor: STUDIO_COLORS.hairline,
     borderRadius: 24,
     backgroundColor: "#0D0E15",
     position: "relative",
     overflow: "hidden",
-    maxHeight: 400,
   },
 
   /* ── 底部提示 ── */
