@@ -34,7 +34,11 @@ export default function VideoStep({
   onCalibrationPoint,
 }: VideoStepProps) {
   const { state } = useChoreography();
-  const hasPlayableVideo = state.videoStatus === "loaded" && state.videoInfo !== null;
+  const hasPlayableVideo = Boolean(
+    state.videoStatus === "loaded" &&
+      state.videoInfo?.uri &&
+      !state.videoInfo.uri.startsWith("mock://"),
+  );
   const hasCalibration = state.calibration?.calibrated === true;
   const hasVideoError = state.videoStatus === "error";
 

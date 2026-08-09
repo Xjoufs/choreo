@@ -31,6 +31,85 @@ function read(path) {
   return readFileSync(path, "utf8");
 }
 
+function renderVideoStep(videoInfo, videoStatus) {
+  const ts = require("typescript");
+  const filename = "src/components/workflow/VideoStep.tsx";
+  const output = ts.transpileModule(read(filename), {
+    compilerOptions: {
+      esModuleInterop: true,
+      jsx: ts.JsxEmit.ReactJSX,
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2020,
+    },
+  }).outputText;
+  const module = { exports: {} };
+  const element = (type, props) => ({ type, props: props ?? {} });
+  const stubs = {
+    "@expo/vector-icons": { Feather: "Feather" },
+    "react/jsx-runtime": { jsx: element, jsxs: element },
+    "react-native": {
+      Pressable: "Pressable",
+      ScrollView: "ScrollView",
+      StyleSheet: { create: (styles) => styles },
+      Text: "Text",
+      View: "View",
+    },
+    "../../constants/theme": {
+      STUDIO_COLORS: {},
+      STUDIO_RADIUS: {},
+      STUDIO_SPACE: {},
+    },
+    "../../state/useChoreography": {
+      useChoreography: () => ({
+        state: { calibration: null, videoError: null, videoInfo, videoStatus },
+      }),
+    },
+    "../VideoPanel": { __esModule: true, default: "VideoPanel" },
+  };
+  vm.runInNewContext(output, {
+    exports: module.exports,
+    module,
+    require: (specifier) => {
+      if (specifier in stubs) return stubs[specifier];
+      throw new Error(`Unexpected VideoStep dependency: ${specifier}`);
+    },
+  }, { filename });
+  return module.exports.default({
+    analysisError: null,
+    calibrationMode: false,
+    calibrationPoints: [],
+    onCalibrationPoint: () => {},
+    onClearCalibration: () => {},
+    onCreateManually: () => {},
+    onRelinkVideo: () => {},
+    onStartAnalysis: () => {},
+    onToggleCalibration: () => {},
+  });
+}
+
+function findByAccessibilityLabel(node, label) {
+  if (!node || typeof node !== "object") return [];
+  const matches = node.props?.accessibilityLabel === label ? [node] : [];
+  const children = Array.isArray(node.props?.children)
+    ? node.props.children
+    : [node.props?.children];
+  return matches.concat(children.flatMap((child) => findByAccessibilityLabel(child, label)));
+}
+
+test("mock video keeps real-video recovery actions reachable", () => {
+  const tree = renderVideoStep(
+    { duration: 120, height: 1080, uri: "mock://demo", width: 1920 },
+    "loaded",
+  );
+
+  assert.equal(findByAccessibilityLabel(tree, "选择视频").length, 1);
+  assert.equal(findByAccessibilityLabel(tree, "手动创建队形").length, 1);
+  assert.equal(
+    findByAccessibilityLabel(tree, "开始分析")[0]?.props.accessibilityState.disabled,
+    true,
+  );
+});
+
 function loadAnalysisStepExports() {
   const filename = ".tmp-tests/guided-workflow/src/components/workflow/AnalysisStep.js";
   const module = { exports: {} };
