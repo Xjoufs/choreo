@@ -635,6 +635,18 @@ test("dancer tap selects before optional name or color editing", () => {
   assert.match(source, /onPress=\{\(\) => beginRename\(selectedDancer\)\}/);
 });
 
+test("formation review is one horizontal sequence without accordion state", () => {
+  const source = read("src/components/workflow/FormationReviewSequence.tsx");
+
+  assert.match(source, /horizontal/);
+  assert.match(source, /snapToInterval/);
+  assert.match(source, /accessibilityLabel="上一个队形或过渡"/);
+  assert.match(source, /accessibilityLabel="下一个队形或过渡"/);
+  assert.match(source, /<FormationViewerStage\s+dancers=\{item\.formation\.dancers\}/);
+  assert.match(source, /onMomentumScrollEnd/);
+  assert.doesNotMatch(source, /expanded|chevron-down|chevron-up|Disclosure/);
+});
+
 test("native formation taps use page coordinates and the measured stage ref", () => {
   const editor = read("src/components/FormationEditor.tsx");
   const hook = read("src/hooks/useFormationEditor.ts");
