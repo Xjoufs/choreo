@@ -1,6 +1,150 @@
+import type { Formation, FormationReviewIssue } from "../../types/formation";
+
 export function toggleExpandedPreviewFormation(
   currentFormationId: string | null,
   nextFormationId: string,
 ): string | null {
   return currentFormationId === nextFormationId ? null : nextFormationId;
+}
+
+export interface IdentityReviewDecision {
+  dancerId: number;
+  issueIds: string[];
+  candidateDancerIds: number[];
+  startTime: number;
+  endTime: number;
+  confidence: number;
+}
+
+export interface FormationDiagnosticSummary {
+  issueCount: number;
+  reasons: FormationReviewIssue["reason"][];
+  startTime: number;
+  endTime: number;
+}
+
+export interface FormationReviewGroup {
+  formation: Formation;
+  identityDecisions: IdentityReviewDecision[];
+  diagnosticSummary: FormationDiagnosticSummary | null;
+}
+
+export interface FormationReviewPresentation {
+  affectedFormationCount: number;
+  groups: FormationReviewGroup[];
+}
+
+export function buildIdentityResolutionSteps(
+  issueIds: string[],
+  dancerId?: number,
+): Array<{ issueId: string; dancerId: number | undefined }> {
+  return issueIds.map((issueId, index) => ({
+    issueId,
+    dancerId: index === 0 ? dancerId : undefined,
+  }));
+}
+
+export function buildFormationReviewPresentation(
+  formations: Formation[],
+  videoDuration?: number,
+): FormationReviewPresentation {
+  const groups = formations.flatMap((formation): FormationReviewGroup[] => {
+    const openIssues = (formation.reviewIssues ?? []).filter(
+      (issue) => issue.status === "open",
+    );
+    if (!formation.needsReview && openIssues.length === 0) return [];
+
+    const identityByDancer = new Map<number, IdentityReviewDecision>();
+    const diagnosticIssues: FormationReviewIssue[] = [];
+    const dancerIds = new Set(formation.dancers.map((dancer) => dancer.id));
+
+    for (const issue of openIssues) {
+      const candidateDancerIds = uniqueSorted(issue.candidateDancerIds ?? []).filter(
+        (candidateId) => candidateId !== issue.dancerId && dancerIds.has(candidateId),
+      );
+      if (
+        issue.reason !== "identity-ambiguous" ||
+        issue.dancerId === undefined ||
+        !dancerIds.has(issue.dancerId) ||
+        candidateDancerIds.length === 0
+      ) {
+        diagnosticIssues.push(issue);
+        continue;
+      }
+
+      const range = visibleRange(issue.startTime, issue.endTime, videoDuration);
+      const existing = identityByDancer.get(issue.dancerId);
+      if (!existing) {
+        identityByDancer.set(issue.dancerId, {
+          dancerId: issue.dancerId,
+          issueIds: [issue.issueId],
+          candidateDancerIds,
+          startTime: range.startTime,
+          endTime: range.endTime,
+          confidence: issue.confidence,
+        });
+        continue;
+      }
+
+      existing.issueIds.push(issue.issueId);
+      existing.candidateDancerIds = uniqueSorted([
+        ...existing.candidateDancerIds,
+        ...candidateDancerIds,
+      ]);
+      existing.startTime = Math.min(existing.startTime, range.startTime);
+      existing.endTime = Math.max(existing.endTime, range.endTime);
+      existing.confidence = Math.min(existing.confidence, issue.confidence);
+    }
+
+    const diagnosticSummary = diagnosticIssues.length > 0
+      ? summarizeDiagnostics(diagnosticIssues, videoDuration)
+      : null;
+
+    return [{
+      formation,
+      identityDecisions: [...identityByDancer.values()].sort(
+        (left, right) => left.dancerId - right.dancerId,
+      ),
+      diagnosticSummary,
+    }];
+  });
+
+  return { affectedFormationCount: groups.length, groups };
+}
+
+function summarizeDiagnostics(
+  issues: FormationReviewIssue[],
+  videoDuration?: number,
+): FormationDiagnosticSummary {
+  const ranges = issues.map((issue) =>
+    visibleRange(issue.startTime, issue.endTime, videoDuration),
+  );
+  return {
+    issueCount: issues.length,
+    reasons: [...new Set(issues.map((issue) => issue.reason))].sort(),
+    startTime: Math.min(...ranges.map((range) => range.startTime)),
+    endTime: Math.max(...ranges.map((range) => range.endTime)),
+  };
+}
+
+function visibleRange(
+  rawStartTime: number,
+  rawEndTime: number,
+  videoDuration?: number,
+): { startTime: number; endTime: number } {
+  const maximum = Number.isFinite(videoDuration) && (videoDuration ?? 0) > 0
+    ? videoDuration!
+    : Number.POSITIVE_INFINITY;
+  const startTime = clampTime(rawStartTime, maximum);
+  const endTime = Math.max(startTime, clampTime(rawEndTime, maximum));
+  return { startTime, endTime };
+}
+
+function clampTime(value: number, maximum: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.min(maximum, Math.max(0, value));
+}
+
+function uniqueSorted(values: number[]): number[] {
+  return [...new Set(values.filter(Number.isFinite))].sort((left, right) => left - right);
 }

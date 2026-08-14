@@ -312,13 +312,20 @@ test("workflow progress and project menu expose accessible compact controls", ()
 
 test("review primary UI is bounded to review issues rather than raw tracks", () => {
   const source = read("src/components/workflow/ReviewStep.tsx");
+  const presentation = read("src/components/workflow/reviewPresentation.ts");
 
   assert.doesNotMatch(source, /identityBreaks\.map/);
   assert.doesNotMatch(source, /unassignedTracks\.map/);
   assert.doesNotMatch(source, /trackId/);
   assert.doesNotMatch(source, /未绑定轨迹/);
-  assert.match(source, /reviewIssues/);
-  assert.match(source, /issue\.status === "open"/);
+  assert.match(source, /buildFormationReviewPresentation/);
+  assert.match(source, /affectedFormationCount/);
+  assert.match(source, /diagnosticSummary/);
+  assert.match(source, /identityDecisions\.map/);
+  assert.match(source, /buildIdentityResolutionSteps/);
+  assert.doesNotMatch(source, /issues\.map\(\(issue\)/);
+  assert.match(presentation, /reviewIssues/);
+  assert.match(presentation, /issue\.status === "open"/);
 });
 
 test("preview review remains read-only until explicit application", () => {
@@ -340,6 +347,7 @@ test("preview review remains read-only until explicit application", () => {
 
 test("review exposes generic formation and transition confirmation without raw tracks", () => {
   const review = read("src/components/workflow/ReviewStep.tsx");
+  const presentation = read("src/components/workflow/reviewPresentation.ts");
   const guided = read("src/screens/GuidedProjectEditor.tsx");
 
   assert.match(review, /onConfirmFormationReview:\s*\(formationId: string\) => void/);
@@ -347,11 +355,11 @@ test("review exposes generic formation and transition confirmation without raw t
   assert.match(review, /state\.autoAnalysis\?\.applicationStatus === "preview"/);
   assert.match(review, /previewAnalysis\.formations[\s\S]*?state\.choreography\.formations/);
   assert.match(review, /previewAnalysis\.formationTransitions[\s\S]*?state\.formationTransitions/);
-  assert.match(review, /formation\.needsReview/);
+  assert.match(presentation, /formation\.needsReview/);
   assert.match(review, /onConfirmFormationReview\(formation\.formationId\)/);
   assert.match(review, /transition\.needsReview/);
   assert.match(review, /onConfirmTransitionReview\(transition\.transitionId\)/);
-  assert.match(review, /确认此队形|全部接受/);
+  assert.match(review, /接受此队形/);
   assert.match(review, /确认过渡/);
   assert.doesNotMatch(review, /identityBreaks|unassignedTracks|trackId/);
   assert.match(guided, /type: "CONFIRM_FORMATION_REVIEW"/);

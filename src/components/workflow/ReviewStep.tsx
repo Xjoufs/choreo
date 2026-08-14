@@ -8,11 +8,17 @@ import {
   STUDIO_SPACE,
 } from "../../constants/theme";
 import { useChoreography } from "../../state/useChoreography";
-import type { Formation, FormationReviewIssue } from "../../types/formation";
+import type { Formation } from "../../types/formation";
 import type { FormationTransition } from "../../types/nativePose";
 import FormationTimeline from "../FormationTimeline";
 import FormationViewerStage from "../FormationViewerStage";
-import { toggleExpandedPreviewFormation } from "./reviewPresentation";
+import {
+  buildFormationReviewPresentation,
+  buildIdentityResolutionSteps,
+  toggleExpandedPreviewFormation,
+  type FormationReviewGroup,
+  type IdentityReviewDecision,
+} from "./reviewPresentation";
 
 export interface ReviewStepProps {
   pendingApplication: boolean;
@@ -44,10 +50,12 @@ export default function ReviewStep({
   const transitions = previewAnalysis
     ? previewAnalysis.formationTransitions
     : state.formationTransitions;
-  const unresolvedIssues = formations.flatMap((formation) =>
-    (formation.reviewIssues ?? []).filter((issue) => issue.status === "open"),
+  const videoDuration = state.videoInfo?.duration;
+  const reviewPresentation = buildFormationReviewPresentation(
+    formations,
+    videoDuration,
   );
-  const summary = `${formations.length} 个队形，${unresolvedIssues.length} 处需要复核`;
+  const summary = `${formations.length} 个队形，${reviewPresentation.affectedFormationCount} 个需要复核`;
 
   return (
     <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
@@ -79,13 +87,14 @@ export default function ReviewStep({
             ))}
           </View>
           <IssueGroups
-            formations={formations}
+            groups={reviewPresentation.groups}
             onResolveIssue={onResolveIssue}
             onConfirmFormationReview={onConfirmFormationReview}
           />
           <TransitionGroups
             formations={formations}
             transitions={transitions}
+            videoDuration={videoDuration}
             onConfirmTransitionReview={onConfirmTransitionReview}
           />
           <Pressable
@@ -101,13 +110,14 @@ export default function ReviewStep({
       ) : (
         <>
           <IssueGroups
-            formations={formations}
+            groups={reviewPresentation.groups}
             onResolveIssue={onResolveIssue}
             onConfirmFormationReview={onConfirmFormationReview}
           />
           <TransitionGroups
             formations={formations}
             transitions={transitions}
+            videoDuration={videoDuration}
             onConfirmTransitionReview={onConfirmTransitionReview}
           />
           <View style={styles.timelineCard}>
@@ -174,57 +184,68 @@ function PreviewFormation({
 }
 
 function IssueGroups({
-  formations,
+  groups,
   onResolveIssue,
   onConfirmFormationReview,
 }: {
-  formations: Formation[];
+  groups: FormationReviewGroup[];
   onResolveIssue: ReviewStepProps["onResolveIssue"];
   onConfirmFormationReview: ReviewStepProps["onConfirmFormationReview"];
 }) {
-  const groups = formations
-    .map((formation) => ({
-      formation,
-      issues: (formation.reviewIssues ?? []).filter((issue) => issue.status === "open"),
-    }))
-    .filter((group) => group.formation.needsReview || group.issues.length > 0);
-
   if (groups.length === 0) {
     return (
       <View style={styles.clearCard}>
         <Feather name="check-circle" size={20} color={STUDIO_COLORS.success} />
-        <Text style={styles.clearText}>当前没有待处理的身份区间</Text>
+        <Text style={styles.clearText}>当前没有需要确认的队形</Text>
       </View>
     );
   }
 
   return (
     <View style={styles.issueGroups}>
-      {groups.map(({ formation, issues }) => (
+      {groups.map(({ formation, diagnosticSummary, identityDecisions }) => (
         <View key={formation.formationId} style={styles.issueGroup}>
           <Text style={styles.issueGroupTitle}>{formation.name}</Text>
-          {issues.map((issue) => (
-            <IssueCard
-              key={issue.issueId}
-              issue={issue}
-              onResolve={(dancerId) =>
-                onResolveIssue(formation.formationId, issue.issueId, dancerId)
-              }
+          {diagnosticSummary ? (
+            <View style={styles.diagnosticSummary}>
+              <View style={styles.issueHeader}>
+                <Text style={styles.issueTitle}>识别质量需要确认</Text>
+                <Text style={styles.issueTime}>
+                  {formatRange(diagnosticSummary.startTime, diagnosticSummary.endTime)}
+                </Text>
+              </View>
+              <Text style={styles.issueReason}>
+                低置信度和暂时漏检已合并为队形级提示。请查看预览后确认，不需要逐条处理。
+              </Text>
+            </View>
+          ) : null}
+          {identityDecisions.map((decision) => (
+            <IdentityDecisionCard
+              key={`${formation.formationId}-${decision.dancerId}`}
+              decision={decision}
+              onResolve={(dancerId) => {
+                for (const step of buildIdentityResolutionSteps(
+                  decision.issueIds,
+                  dancerId,
+                )) {
+                  onResolveIssue(
+                    formation.formationId,
+                    step.issueId,
+                    step.dancerId,
+                  );
+                }
+              }}
             />
           ))}
-          {formation.needsReview ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`${issues.length > 0 ? "全部接受" : "确认此队形"}：${formation.name}`}
-              style={({ pressed }) => [styles.confirmButton, pressed && styles.pressed]}
-              onPress={() => onConfirmFormationReview(formation.formationId)}
-            >
-              <Feather name="check" size={16} color={STUDIO_COLORS.text} />
-              <Text style={styles.confirmButtonText}>
-                {issues.length > 0 ? "全部接受" : "确认此队形"}
-              </Text>
-            </Pressable>
-          ) : null}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`接受此队形：${formation.name}`}
+            style={({ pressed }) => [styles.confirmButton, pressed && styles.pressed]}
+            onPress={() => onConfirmFormationReview(formation.formationId)}
+          >
+            <Feather name="check" size={16} color={STUDIO_COLORS.text} />
+            <Text style={styles.confirmButtonText}>接受此队形</Text>
+          </Pressable>
         </View>
       ))}
     </View>
@@ -234,10 +255,12 @@ function IssueGroups({
 function TransitionGroups({
   formations,
   transitions,
+  videoDuration,
   onConfirmTransitionReview,
 }: {
   formations: Formation[];
   transitions: FormationTransition[];
+  videoDuration?: number;
   onConfirmTransitionReview: ReviewStepProps["onConfirmTransitionReview"];
 }) {
   const pendingTransitions = transitions.filter((transition) => transition.needsReview);
@@ -259,7 +282,7 @@ function TransitionGroups({
               {names.get(transition.toFormationId) ?? "下一队形"}
             </Text>
             <Text style={styles.transitionTime}>
-              {formatRange(transition.startTime, transition.endTime)}
+              {formatRange(transition.startTime, transition.endTime, videoDuration)}
             </Text>
           </View>
           <Pressable
@@ -276,24 +299,22 @@ function TransitionGroups({
   );
 }
 
-function IssueCard({
-  issue,
+function IdentityDecisionCard({
+  decision,
   onResolve,
 }: {
-  issue: FormationReviewIssue;
+  decision: IdentityReviewDecision;
   onResolve: (dancerId?: number) => void;
 }) {
-  const candidates = issue.candidateDancerIds ?? [];
-
   return (
     <View style={styles.issueCard}>
       <View style={styles.issueHeader}>
-        <Text style={styles.issueTitle}>
-          {issue.dancerId ? `舞者 ${issue.dancerId}` : "身份需要确认"}
+        <Text style={styles.issueTitle}>舞者 {decision.dancerId} 的身份</Text>
+        <Text style={styles.issueTime}>
+          {formatRange(decision.startTime, decision.endTime)}
         </Text>
-        <Text style={styles.issueTime}>{formatRange(issue.startTime, issue.endTime)}</Text>
       </View>
-      <Text style={styles.issueReason}>{reasonText(issue.reason)}</Text>
+      <Text style={styles.issueReason}>选择正确的舞者，重复时段会一起处理。</Text>
       <View style={styles.issueActions}>
         <Pressable
           accessibilityRole="button"
@@ -303,8 +324,8 @@ function IssueCard({
         >
           <Text style={styles.issueButtonText}>接受</Text>
         </Pressable>
-        {candidates
-          .filter((candidate) => candidate !== issue.dancerId)
+        {decision.candidateDancerIds
+          .filter((candidate) => candidate !== decision.dancerId)
           .map((candidate) => (
             <Pressable
               key={candidate}
@@ -321,23 +342,25 @@ function IssueCard({
   );
 }
 
-function reasonText(reason: FormationReviewIssue["reason"]): string {
-  switch (reason) {
-    case "missing-dancer": return "这一时段未稳定识别到舞者";
-    case "identity-ambiguous": return "这一时段的舞者身份不够确定";
-    case "low-confidence": return "这一时段的位置置信度较低";
-    case "extra-detection": return "这一时段出现额外检测结果";
-    default: return "旧项目身份信息需要确认";
-  }
-}
-
 function formatTime(seconds: number): string {
   const minutes = Math.floor(seconds / 60);
   const remainder = Math.floor(seconds % 60);
   return `${minutes}:${String(remainder).padStart(2, "0")}`;
 }
 
-function formatRange(startTime: number, endTime: number): string {
+function formatRange(
+  rawStartTime: number,
+  rawEndTime: number,
+  videoDuration?: number,
+): string {
+  const maximum = Number.isFinite(videoDuration) && (videoDuration ?? 0) > 0
+    ? videoDuration!
+    : Number.POSITIVE_INFINITY;
+  const safeStartTime = Number.isFinite(rawStartTime) ? rawStartTime : 0;
+  const safeEndTime = Number.isFinite(rawEndTime) ? rawEndTime : safeStartTime;
+  const startTime = Math.min(maximum, Math.max(0, safeStartTime));
+  const endTime = Math.max(startTime, Math.min(maximum, Math.max(0, safeEndTime)));
+  if (startTime === endTime) return formatTime(startTime);
   return `${formatTime(startTime)}–${formatTime(endTime)}`;
 }
 
@@ -386,6 +409,12 @@ const styles = StyleSheet.create({
     backgroundColor: STUDIO_COLORS.surface,
   },
   issueGroupTitle: { color: STUDIO_COLORS.warning, fontSize: 13, fontWeight: "800" },
+  diagnosticSummary: {
+    gap: STUDIO_SPACE.xs,
+    paddingTop: STUDIO_SPACE.xs,
+    borderTopWidth: 1,
+    borderTopColor: STUDIO_COLORS.hairline,
+  },
   issueCard: {
     gap: STUDIO_SPACE.xs,
     paddingTop: STUDIO_SPACE.xs,
