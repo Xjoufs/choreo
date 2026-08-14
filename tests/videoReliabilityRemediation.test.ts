@@ -29,7 +29,31 @@ test("sourceLoad(current, []) -> error -> readyToPlay -> error", () => {
   assert.equal(transition.playbackState?.status, "error");
 });
 
-test("sourceLoad(current, []) -> error -> videoTrackChange(non-null) -> ready -> readyToPlay -> ready", () => {
+test("metadata and readyToPlay stay loading until a real first frame renders", () => {
+  const uri = "file:///current.mp4";
+  let state = createPlaybackEventState(uri);
+
+  let transition = transitionPlaybackEvent(state, {
+    type: "sourceLoad",
+    videoSource: uri,
+    availableVideoTracks: [{}],
+    duration: 36,
+  });
+  state = transition.state;
+  assert.equal(transition.playbackState?.status, "loading");
+  assert.equal(transition.duration, 36);
+
+  transition = transitionPlaybackEvent(state, { type: "readyToPlay" });
+  state = transition.state;
+  assert.equal(state.trackState, "present");
+  assert.equal(transition.playbackState?.status, "loading");
+
+  transition = transitionPlaybackEvent(state, { type: "firstFrameRender" });
+  assert.equal(transition.state.firstFrameRendered, true);
+  assert.deepEqual(transition.playbackState, { status: "ready", hasVideoTrack: true });
+});
+
+test("a recovered video track still waits for a rendered frame", () => {
   const uri = "file:///current.mp4";
   let state = createPlaybackEventState(uri);
 
@@ -37,17 +61,16 @@ test("sourceLoad(current, []) -> error -> videoTrackChange(non-null) -> ready ->
     type: "sourceLoad",
     videoSource: uri,
     availableVideoTracks: [],
+    duration: 36,
   });
   state = transition.state;
   assert.equal(transition.playbackState?.status, "error");
 
   transition = transitionPlaybackEvent(state, { type: "videoTrackChange", videoTrack: {} });
   state = transition.state;
-  assert.equal(state.trackState, "present");
-  assert.deepEqual(transition.playbackState, { status: "ready", hasVideoTrack: true });
+  assert.equal(transition.playbackState?.status, "loading");
 
-  transition = transitionPlaybackEvent(state, { type: "readyToPlay" });
-  assert.equal(transition.state.trackState, "present");
+  transition = transitionPlaybackEvent(state, { type: "firstFrameRender" });
   assert.deepEqual(transition.playbackState, { status: "ready", hasVideoTrack: true });
 });
 
@@ -57,10 +80,12 @@ test("sourceLoad(stale, tracks) -> ignored", () => {
     type: "sourceLoad",
     videoSource: "file:///stale.mp4",
     availableVideoTracks: [{}],
+    duration: 99,
   });
 
   assert.equal(transition.state, state);
   assert.equal(transition.playbackState, null);
+  assert.equal(transition.duration, undefined);
 });
 
 test("retry A is silent after its keyed lifecycle unmounts and URI B starts", () => {

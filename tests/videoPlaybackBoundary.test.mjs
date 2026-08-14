@@ -71,12 +71,13 @@ await run();
 
 test("video player accepts only matching source metadata", () => {
   assert.match(playerSource, /useEventListener\(player,\s*["']statusChange["']/);
-  assert.match(playerSource, /useEventListener\(player,\s*["']sourceLoad["'],\s*\(\{ videoSource, availableVideoTracks \}\)/);
+  assert.match(playerSource, /useEventListener\(player,\s*["']sourceLoad["'],\s*\(\{ videoSource, availableVideoTracks, duration \}\)/);
   assert.match(playerSource, /useEventListener\(player,\s*["']videoTrackChange["']/);
   assert.match(playerSource, /readyToPlay/);
   assert.match(playerSource, /error\?\.message/);
   assert.match(playerSource, /transitionPlaybackEvent/);
   assert.match(playerSource, /availableVideoTracks/);
+  assert.match(playerSource, /onFirstFrameRender/);
   assert.doesNotMatch(playerSource, /readyToPlay[\s\S]{0,180}player\.videoTrack === null/);
 });
 
@@ -118,9 +119,9 @@ test("missing video recovery is reachable in both editor layouts", () => {
   assert.match(projectActionsSource, /videoStatus: projectFile\.video\?\.requiresRelink \? "error" : "none"/);
 });
 
-test("legacy MP4 is copied before it is restored and its media path persists", () => {
+test("legacy supported video is copied before it is restored and its media path persists", () => {
   assert.match(storageSource, /legacyFormat\?: string/);
-  assert.match(storageSource, /isLegacyMp4Compatible/);
+  assert.match(storageSource, /getLegacyVideoExtension/);
   assert.match(storageSource, /source\.copy\(destination\)/);
   assert.match(storageSource, /mediaPath/);
   assert.match(homeSource, /resolveProjectVideo\(\s*projectFile\.video\?\.mediaPath,\s*projectFile\.video\?\.uri,\s*projectFile\.video\?\.format,\s*\)/);

@@ -13,6 +13,8 @@ test("prepared videos are copied below the document directory", () => {
   assert.match(storage, /new Directory\(Paths\.document, PROJECT_MEDIA_DIRECTORY\)/);
   assert.match(storage, /source\.copy\(destination\)/);
   assert.match(storage, /isSafeProjectVideoMediaPath/);
+  assert.match(storage, /getSupportedProjectVideoExtension/);
+  assert.doesNotMatch(storage, /format:\s*"mp4"/);
 });
 
 test("legacy compatibility rejects non-string runtime values before migration", () => {

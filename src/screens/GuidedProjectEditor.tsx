@@ -22,7 +22,7 @@ import type { StagePoint } from "../types";
 import { deriveGuidedProjectPhase } from "../workflow/guidedProjectFlow";
 
 export default function GuidedProjectEditor() {
-  const { state: editor } = useEditor();
+  const { state: editor, dispatch: editorDispatch } = useEditor();
   const { state: choreo, dispatch: choreoDispatch } = useChoreography();
   const { pickVideo } = useVideoPicker();
   const analysis = useAutoFormationAnalysis();
@@ -59,9 +59,10 @@ export default function GuidedProjectEditor() {
   const relinkVideo = async () => {
     const result = await pickVideo();
     if (result.status !== "success") return;
-    choreoDispatch({ type: "SET_VIDEO_INFO", payload: result.videoInfo });
-    choreoDispatch({ type: "SET_VIDEO_STATUS", payload: "loaded" });
-    choreoDispatch({ type: "SET_VIDEO_ERROR", payload: undefined });
+    analysis.cancel();
+    editorDispatch({ type: "SET_PLAYING", payload: false });
+    editorDispatch({ type: "SET_CURRENT_TIME", payload: 0 });
+    choreoDispatch({ type: "REPLACE_VIDEO", payload: result.videoInfo });
   };
 
   const handleCalibrationPoint = (point: StagePoint) => {

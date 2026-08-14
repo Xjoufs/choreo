@@ -5,6 +5,7 @@ import { Platform } from "react-native";
 import type { VideoInfo } from "../types/video";
 import {
   createProjectVideoMediaPath,
+  getSupportedProjectVideoExtension,
   isSafeProjectVideoMediaPath,
   PROJECT_MEDIA_DIRECTORY,
 } from "./projectVideoReference";
@@ -14,11 +15,17 @@ export type ResolvedProjectVideo =
   | { status: "relink"; message: string };
 
 export function preparePickedVideo(asset: ImagePickerAsset, selectedAt: number): VideoInfo {
-  if (Platform.OS === "web") {
-    return toVideoInfo(asset, selectedAt, asset.uri);
+  const extension = getSupportedProjectVideoExtension(asset.fileName) ??
+    getSupportedProjectVideoExtension(asset.uri);
+  if (!extension) {
+    throw new Error("Unsupported video container. Choose an MP4, MOV, or M4V file.");
   }
 
-  const mediaPath = createProjectVideoMediaPath(selectedAt);
+  if (Platform.OS === "web") {
+    return { ...toVideoInfo(asset, selectedAt, asset.uri), format: extension };
+  }
+
+  const mediaPath = createProjectVideoMediaPath(selectedAt, extension);
   const directory = new Directory(Paths.document, PROJECT_MEDIA_DIRECTORY);
   directory.create({ idempotent: true, intermediates: true });
 
@@ -29,7 +36,7 @@ export function preparePickedVideo(asset: ImagePickerAsset, selectedAt: number):
   return {
     ...toVideoInfo(asset, selectedAt, destination.uri),
     mediaPath,
-    format: "mp4",
+    format: extension,
   };
 }
 
@@ -53,14 +60,15 @@ export function resolveProjectVideo(
     }
   }
 
-  if (legacyUri && isLegacyMp4Compatible(legacyUri, legacyFormat)) {
+  const legacyExtension = getLegacyVideoExtension(legacyUri, legacyFormat);
+  if (legacyUri && legacyExtension) {
     try {
       const source = new File(legacyUri);
       if (!source.exists) {
         return { status: "relink", message: "旧项目的视频已失效，请重新关联视频。" };
       }
 
-      const migratedMediaPath = createProjectVideoMediaPath(Date.now());
+      const migratedMediaPath = createProjectVideoMediaPath(Date.now(), legacyExtension);
       const directory = new Directory(Paths.document, PROJECT_MEDIA_DIRECTORY);
       directory.create({ idempotent: true, intermediates: true });
       const destination = new File(Paths.document, migratedMediaPath);
@@ -75,12 +83,14 @@ export function resolveProjectVideo(
   return { status: "relink", message: "此项目未包含视频文件，请重新关联视频。" };
 }
 
-function isLegacyMp4Compatible(uri: unknown, legacyFormat?: unknown): boolean {
-  if (typeof uri !== "string") return false;
-  return (
-    (typeof legacyFormat === "string" && legacyFormat.toLowerCase() === "mp4") ||
-    /\.mp4(?:$|[?#])/i.test(uri)
-  );
+function getLegacyVideoExtension(
+  uri: unknown,
+  legacyFormat?: unknown,
+) {
+  if (typeof uri !== "string") return null;
+  return getSupportedProjectVideoExtension(
+    typeof legacyFormat === "string" ? `video.${legacyFormat}` : uri,
+  ) ?? getSupportedProjectVideoExtension(uri);
 }
 
 function toVideoInfo(asset: ImagePickerAsset, selectedAt: number, uri: string): VideoInfo {

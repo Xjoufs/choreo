@@ -455,9 +455,10 @@ test("video relink commits only a successful picker result", () => {
   assert.match(relink, /const result = await pickVideo\(\);\s*if \(result\.status !== "success"\) return;/);
   const beforeSuccessGuard = relink.slice(0, relink.indexOf("if (result.status"));
   assert.doesNotMatch(beforeSuccessGuard, /choreoDispatch/);
-  assert.ok(relink.indexOf("result.status") < relink.indexOf("SET_VIDEO_INFO"));
-  assert.ok(relink.indexOf("SET_VIDEO_INFO") < relink.indexOf("SET_VIDEO_STATUS"));
-  assert.ok(relink.indexOf("SET_VIDEO_STATUS") < relink.indexOf("SET_VIDEO_ERROR"));
+  assert.ok(relink.indexOf("result.status") < relink.indexOf("REPLACE_VIDEO"));
+  assert.ok(relink.indexOf("analysis.cancel") < relink.indexOf("REPLACE_VIDEO"));
+  assert.ok(relink.indexOf("SET_PLAYING") < relink.indexOf("REPLACE_VIDEO"));
+  assert.ok(relink.indexOf("SET_CURRENT_TIME") < relink.indexOf("REPLACE_VIDEO"));
 });
 
 test("manual creation delegates the single selection and navigation sequence", () => {

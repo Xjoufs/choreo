@@ -1,4 +1,5 @@
 import {
+  filterFramesToVideoDuration,
   getConfiguredNativePoseEngine,
   isMockNativePoseEnabled,
   runNativeAutoFormationAnalysis,
@@ -86,6 +87,41 @@ function frame(
   assertEqual(success.model, "mock-native-pose", "native run model");
   assertEqual(success.formations.length, 1, "native run creates formation");
   assertEqual(success.formationMarkers.length, 1, "native run creates marker");
+
+  const boundedFrames = filterFramesToVideoDuration(
+    [frame(0, [[0.5, 0.8]]), frame(36, [[0.5, 0.8]]), frame(38, [[0.5, 0.8]])],
+    36,
+    1,
+  );
+  assertEqual(boundedFrames.length, 2, "frames later than one sample interval are removed");
+
+  const boundedRun = await runNativeAutoFormationAnalysis(
+    {
+      uri: "file:///video.mov",
+      engine: "mediapipe",
+      expectedPeople: 1,
+      sampleFps: 1,
+      maxFormations: 16,
+      minStableSeconds: 1,
+    },
+    {
+      nativeModule: {
+        analyzeVideo: async () => ({
+          platform: "ios",
+          model: "bounded-native-pose",
+          sampleFps: 1,
+          frames: [frame(0, [[0.5, 0.8]]), frame(36, [[0.5, 0.8]]), frame(42, [[0.5, 0.8]])],
+        }),
+      },
+      calibration: null,
+      videoDuration: 36,
+    },
+  );
+  assertEqual(
+    boundedRun.frames.every((item) => item.timestamp <= 37),
+    true,
+    "analysis cannot retain frames beyond the video boundary",
+  );
 
   let unsupportedCountMessage = "";
   try {

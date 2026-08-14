@@ -21,28 +21,32 @@ export type TrackState = "pending" | "missing" | "present";
 export interface PlaybackEventState {
   uri: string | null;
   trackState: TrackState;
+  firstFrameRendered: boolean;
 }
 
 export type VideoPlaybackEvent =
   | { type: "loading" }
   | { type: "error"; message: string }
   | { type: "readyToPlay" }
+  | { type: "firstFrameRender" }
   | {
       type: "sourceLoad";
       videoSource: { uri?: string } | string | number | null;
       availableVideoTracks: readonly unknown[];
+      duration?: number;
     }
   | { type: "videoTrackChange"; videoTrack: unknown | null };
 
 export interface PlaybackTransition {
   state: PlaybackEventState;
   playbackState: VideoPlaybackState | null;
+  duration?: number;
 }
 
 const NO_VIDEO_TRACK_MESSAGE = "视频文件没有可播放的画面轨道。";
 
 export function createPlaybackEventState(uri: string | null): PlaybackEventState {
-  return { uri, trackState: "pending" };
+  return { uri, trackState: "pending", firstFrameRendered: false };
 }
 
 export function transitionPlaybackEvent(
@@ -51,18 +55,31 @@ export function transitionPlaybackEvent(
 ): PlaybackTransition {
   switch (event.type) {
     case "loading":
-      return { state, playbackState: { status: "loading" } };
+      return {
+        state: { ...state, trackState: "pending", firstFrameRendered: false },
+        playbackState: { status: "loading" },
+      };
     case "error":
       return { state, playbackState: { status: "error", message: event.message } };
     case "readyToPlay":
-      return { state, playbackState: playbackStateForTrackState(state.trackState) };
+      return { state, playbackState: playbackStateForEventState(state) };
+    case "firstFrameRender": {
+      const nextState = { ...state, firstFrameRendered: true };
+      return { state: nextState, playbackState: playbackStateForEventState(nextState) };
+    }
     case "sourceLoad": {
       if (getVideoSourceUri(event.videoSource) !== state.uri) {
         return { state, playbackState: null };
       }
       const trackState: TrackState = event.availableVideoTracks.length > 0 ? "present" : "missing";
       const nextState = { ...state, trackState };
-      return { state: nextState, playbackState: playbackStateForTrackState(trackState) };
+      return {
+        state: nextState,
+        playbackState: playbackStateForEventState(nextState),
+        ...(typeof event.duration === "number" && Number.isFinite(event.duration) && event.duration > 0
+          ? { duration: event.duration }
+          : {}),
+      };
     }
     case "videoTrackChange":
       if (event.videoTrack === null || state.trackState === "pending") {
@@ -70,7 +87,7 @@ export function transitionPlaybackEvent(
       }
       return {
         state: { ...state, trackState: "present" },
-        playbackState: { status: "ready", hasVideoTrack: true },
+        playbackState: playbackStateForEventState({ ...state, trackState: "present" }),
       };
   }
 }
@@ -114,9 +131,13 @@ export function shouldReportRetryFailure(
   );
 }
 
-function playbackStateForTrackState(trackState: TrackState): VideoPlaybackState {
-  if (trackState === "pending") return { status: "loading" };
-  if (trackState === "missing") return { status: "error", message: NO_VIDEO_TRACK_MESSAGE };
+function playbackStateForEventState(state: PlaybackEventState): VideoPlaybackState {
+  if (state.trackState === "missing") {
+    return { status: "error", message: NO_VIDEO_TRACK_MESSAGE };
+  }
+  if (state.trackState === "pending" || !state.firstFrameRendered) {
+    return { status: "loading" };
+  }
   return { status: "ready", hasVideoTrack: true };
 }
 

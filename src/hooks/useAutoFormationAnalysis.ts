@@ -140,7 +140,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
           maxFormations: 16,
           minStableSeconds: 1.5,
         },
-        { calibration: choreo.calibration },
+        { calibration: choreo.calibration, videoDuration: videoInfo.duration },
       );
       if (runToken !== runTokenRef.current) return;
 

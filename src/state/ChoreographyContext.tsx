@@ -89,7 +89,7 @@ const initialChoreography: Choreography = {
   formationMarkers: [],
 };
 
-const initialChoreographyState: ChoreographyState = {
+export const initialChoreographyState: ChoreographyState = {
   choreography: initialChoreography,
   confirmedIds: [],
   correctionPointsMap: {},
@@ -124,6 +124,8 @@ export type ChoreographyAction =
   | { type: "SET_CORRECTED_PATHS"; payload: { dancerId: number; paths: string[] } }
   | { type: "SET_VIDEO_RECT"; payload: VideoRect | null }
   | { type: "SET_VIDEO_INFO"; payload: VideoInfo | null }
+  | { type: "REPLACE_VIDEO"; payload: VideoInfo }
+  | { type: "SET_VIDEO_DURATION"; payload: { uri: string; duration: number } }
   | { type: "SET_VIDEO_STATUS"; payload: VideoStatus }
   | { type: "SET_VIDEO_ERROR"; payload: VideoError | undefined }
   | { type: "SET_CALIBRATION"; payload: StageCalibration }
@@ -312,6 +314,31 @@ export function choreographyReducer(
       return { ...state, videoRect: action.payload };
     case "SET_VIDEO_INFO":
       return { ...state, videoInfo: action.payload };
+    case "REPLACE_VIDEO":
+      return {
+        ...state,
+        videoInfo: action.payload,
+        videoStatus: "loading",
+        videoError: undefined,
+        videoRect: null,
+        calibration: null,
+        selectedFormationId: null,
+        autoAnalysis: null,
+        formationTransitions: [],
+      };
+    case "SET_VIDEO_DURATION":
+      if (
+        state.videoInfo?.uri !== action.payload.uri ||
+        !Number.isFinite(action.payload.duration) ||
+        action.payload.duration <= 0 ||
+        state.videoInfo.duration === action.payload.duration
+      ) {
+        return state;
+      }
+      return {
+        ...state,
+        videoInfo: { ...state.videoInfo, duration: action.payload.duration },
+      };
     case "SET_VIDEO_STATUS":
       return { ...state, videoStatus: action.payload };
     case "SET_VIDEO_ERROR":

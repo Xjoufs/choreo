@@ -32,6 +32,7 @@ interface VideoPlayerProps {
   isMuted?: boolean;
   reloadRequest?: RetryRequest | null;
   onPlaybackStateChange?: (state: VideoPlaybackState) => void;
+  onDurationChange?: (duration: number) => void;
 }
 
 export default function VideoPlayer({
@@ -45,6 +46,7 @@ export default function VideoPlayer({
   isMuted,
   reloadRequest,
   onPlaybackStateChange,
+  onDurationChange,
 }: VideoPlayerProps) {
   const hasVideo = Boolean(uri && !uri.startsWith("mock://"));
   const source = useMemo(() => (hasVideo ? { uri: uri! } : null), [hasVideo, uri]);
@@ -67,6 +69,7 @@ export default function VideoPlayer({
   const applyPlaybackEvent = (event: VideoPlaybackEvent) => {
     const transition = transitionPlaybackEvent(playbackEventStateRef.current, event);
     playbackEventStateRef.current = transition.state;
+    if (transition.duration !== undefined) onDurationChange?.(transition.duration);
     if (transition.playbackState) onPlaybackStateChange?.(transition.playbackState);
   };
 
@@ -92,8 +95,8 @@ export default function VideoPlayer({
     }
   });
 
-  useEventListener(player, "sourceLoad", ({ videoSource, availableVideoTracks }) => {
-    applyPlaybackEvent({ type: "sourceLoad", videoSource, availableVideoTracks });
+  useEventListener(player, "sourceLoad", ({ videoSource, availableVideoTracks, duration }) => {
+    applyPlaybackEvent({ type: "sourceLoad", videoSource, availableVideoTracks, duration });
   });
 
   useEventListener(player, "videoTrackChange", ({ videoTrack }) => {
@@ -162,6 +165,7 @@ export default function VideoPlayer({
       contentFit="contain"
       nativeControls={false}
       playsInline
+      onFirstFrameRender={() => applyPlaybackEvent({ type: "firstFrameRender" })}
     />
   );
 }

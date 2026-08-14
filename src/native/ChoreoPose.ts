@@ -23,6 +23,7 @@ export interface ChoreoPoseNativeModule {
 export interface RunNativeAutoFormationAnalysisOptions {
   calibration: StageCalibration | null;
   nativeModule?: ChoreoPoseNativeModule | null;
+  videoDuration?: number;
 }
 
 export interface RunNativePoseEngineComparisonOptions {
@@ -43,7 +44,11 @@ export async function runNativeAutoFormationAnalysis(
     if (isMockNativePoseEnabled()) {
       const response = createMockPoseAnalysisResponse(request);
       return buildAutoFormationAnalysisRun({
-        frames: response.frames,
+        frames: filterFramesToVideoDuration(
+          response.frames,
+          options.videoDuration,
+          response.sampleFps || request.sampleFps,
+        ),
         expectedPeople: request.expectedPeople,
         sampleFps: request.sampleFps,
         maxFormations: request.maxFormations,
@@ -61,7 +66,11 @@ export async function runNativeAutoFormationAnalysis(
   const rawResponse = await nativeModule.analyzeVideo(request);
   const response = normalizeNativePoseAnalysisResponse(rawResponse, request.engine);
   return buildAutoFormationAnalysisRun({
-    frames: response.frames,
+    frames: filterFramesToVideoDuration(
+      response.frames,
+      options.videoDuration,
+      response.sampleFps || request.sampleFps,
+    ),
     expectedPeople: request.expectedPeople,
     sampleFps: response.sampleFps || request.sampleFps,
     maxFormations: request.maxFormations,
@@ -119,10 +128,32 @@ export function normalizeNativePoseAnalysisResponse(
     Number.isFinite(response.processingTimeSeconds)
       ? { processingTimeSeconds: response.processingTimeSeconds }
       : {}),
-    frames: rawFrames.map((frame, frameIndex) =>
-      normalizeFrame(frame, frameIndex),
-    ),
+    frames: rawFrames.flatMap((frame, frameIndex) => {
+      const timestamp = asRecord(frame).timestamp;
+      return typeof timestamp === "number" && Number.isFinite(timestamp) && timestamp >= 0
+        ? [normalizeFrame(frame, frameIndex)]
+        : [];
+    }),
   };
+}
+
+export function filterFramesToVideoDuration(
+  frames: NativePoseFrameDetection[],
+  videoDuration: number | undefined,
+  sampleFps: number,
+): NativePoseFrameDetection[] {
+  const finiteFrames = frames.filter(
+    (frame) => Number.isFinite(frame.timestamp) && frame.timestamp >= 0,
+  );
+  if (!Number.isFinite(videoDuration) || !videoDuration || videoDuration <= 0) {
+    return finiteFrames;
+  }
+  const sampleInterval = Number.isFinite(sampleFps) && sampleFps > 0
+    ? 1 / sampleFps
+    : 1;
+  return finiteFrames.filter(
+    (frame) => frame.timestamp <= videoDuration + sampleInterval,
+  );
 }
 
 export function getConfiguredNativePoseEngine(): NativePoseEngine {

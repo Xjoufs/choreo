@@ -151,6 +151,17 @@ export default function VideoPanel({
     [choreoDispatch, editorDispatch],
   );
 
+  const handleDurationChange = useCallback(
+    (nextDuration: number) => {
+      if (!videoInfo?.uri) return;
+      choreoDispatch({
+        type: "SET_VIDEO_DURATION",
+        payload: { uri: videoInfo.uri, duration: nextDuration },
+      });
+    },
+    [choreoDispatch, videoInfo?.uri],
+  );
+
   const handleRetryPlayback = useCallback(() => {
     setPlaybackError(null);
     choreoDispatch({ type: "SET_VIDEO_ERROR", payload: undefined });
@@ -323,6 +334,7 @@ export default function VideoPanel({
           isMuted={isMuted}
           reloadRequest={reloadRequest}
           onPlaybackStateChange={handlePlaybackStateChange}
+          onDurationChange={handleDurationChange}
         />
 
         {variant === "full" && playbackError ? (
