@@ -1,4 +1,5 @@
 import { Feather } from "@expo/vector-icons";
+import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import {
@@ -10,6 +11,8 @@ import { useChoreography } from "../../state/useChoreography";
 import type { Formation, FormationReviewIssue } from "../../types/formation";
 import type { FormationTransition } from "../../types/nativePose";
 import FormationTimeline from "../FormationTimeline";
+import FormationViewerStage from "../FormationViewerStage";
+import { toggleExpandedPreviewFormation } from "./reviewPresentation";
 
 export interface ReviewStepProps {
   pendingApplication: boolean;
@@ -31,6 +34,7 @@ export default function ReviewStep({
   onConfirmTransitionReview,
 }: ReviewStepProps) {
   const { state } = useChoreography();
+  const [expandedPreviewId, setExpandedPreviewId] = useState<string | null>(null);
   const previewAnalysis = state.autoAnalysis?.applicationStatus === "preview"
     ? state.autoAnalysis
     : null;
@@ -61,7 +65,17 @@ export default function ReviewStep({
         <>
           <View style={styles.previewList}>
             {formations.map((formation, index) => (
-              <PreviewFormation key={formation.formationId} formation={formation} index={index} />
+              <PreviewFormation
+                key={formation.formationId}
+                formation={formation}
+                index={index}
+                expanded={expandedPreviewId === formation.formationId}
+                onToggle={() => {
+                  setExpandedPreviewId((current) =>
+                    toggleExpandedPreviewFormation(current, formation.formationId),
+                  );
+                }}
+              />
             ))}
           </View>
           <IssueGroups
@@ -114,19 +128,47 @@ export default function ReviewStep({
   );
 }
 
-function PreviewFormation({ formation, index }: { formation: Formation; index: number }) {
+function PreviewFormation({
+  formation,
+  index,
+  expanded,
+  onToggle,
+}: {
+  formation: Formation;
+  index: number;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
   return (
-    <View accessibilityLabel={`队形 ${index + 1}，只读预览`} style={styles.previewCard}>
-      <View style={styles.previewIcon}>
-        <Feather name="users" size={18} color={STUDIO_COLORS.accent} />
-      </View>
-      <View style={styles.previewCopy}>
-        <Text style={styles.previewTitle}>{formation.name}</Text>
-        <Text style={styles.previewMeta}>
-          {formatTime(formation.videoTime)} · {formation.dancers.length} 人
-        </Text>
-      </View>
-      <Text style={styles.readOnlyLabel}>预览</Text>
+    <View style={styles.previewDisclosure}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`队形 ${index + 1}，只读预览`}
+        accessibilityState={{ expanded }}
+        style={({ pressed }) => [styles.previewCard, pressed && styles.pressed]}
+        onPress={onToggle}
+      >
+        <View style={styles.previewIcon}>
+          <Feather name="users" size={18} color={STUDIO_COLORS.accent} />
+        </View>
+        <View style={styles.previewCopy}>
+          <Text style={styles.previewTitle}>{formation.name}</Text>
+          <Text style={styles.previewMeta}>
+            {formatTime(formation.videoTime)} · {formation.dancers.length} 人
+          </Text>
+        </View>
+        <Text style={styles.readOnlyLabel}>预览</Text>
+        <Feather
+          name={expanded ? "chevron-up" : "chevron-down"}
+          size={18}
+          color={STUDIO_COLORS.accent}
+        />
+      </Pressable>
+      {expanded ? (
+        <View style={styles.previewStage}>
+          <FormationViewerStage dancers={formation.dancers} />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -307,17 +349,21 @@ const styles = StyleSheet.create({
   title: { color: STUDIO_COLORS.text, fontSize: 22, fontWeight: "800" },
   subtitle: { color: STUDIO_COLORS.muted, fontSize: 13, lineHeight: 19 },
   previewList: { gap: STUDIO_SPACE.xs },
+  previewDisclosure: {
+    overflow: "hidden",
+    borderWidth: 1,
+    borderColor: STUDIO_COLORS.hairline,
+    borderRadius: STUDIO_RADIUS.compact,
+    backgroundColor: STUDIO_COLORS.surface,
+  },
   previewCard: {
     minHeight: 68,
     flexDirection: "row",
     alignItems: "center",
     gap: STUDIO_SPACE.sm,
     padding: STUDIO_SPACE.sm,
-    borderWidth: 1,
-    borderColor: STUDIO_COLORS.hairline,
-    borderRadius: STUDIO_RADIUS.compact,
-    backgroundColor: STUDIO_COLORS.surface,
   },
+  previewStage: { padding: STUDIO_SPACE.sm, paddingTop: 0 },
   previewIcon: {
     width: 40,
     height: 40,

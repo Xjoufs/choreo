@@ -323,11 +323,19 @@ test("review primary UI is bounded to review issues rather than raw tracks", () 
 
 test("preview review remains read-only until explicit application", () => {
   const source = read("src/components/workflow/ReviewStep.tsx");
+  const previewStart = source.indexOf("function PreviewFormation");
+  const previewEnd = source.indexOf("function IssueGroups", previewStart);
+  const preview = source.slice(previewStart, previewEnd);
 
   assert.match(source, /pendingApplication\s*\?\s*\(/);
   assert.match(source, /使用这些队形/);
   assert.match(source, /onPress=\{onApplyAnalysis\}/);
   assert.match(source, /:\s*\([\s\S]*?<FormationTimeline/);
+  assert.match(source, /<Pressable[\s\S]*?accessibilityState=\{\{ expanded/);
+  assert.match(source, /toggleExpandedPreviewFormation/);
+  assert.match(source, /<FormationViewerStage\s+dancers=\{formation\.dancers\}/);
+  assert.ok(previewStart >= 0 && previewEnd > previewStart);
+  assert.doesNotMatch(preview, /onOpenFormation|onApplyAnalysis|onResolveIssue/);
 });
 
 test("review exposes generic formation and transition confirmation without raw tracks", () => {
