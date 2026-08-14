@@ -2,6 +2,7 @@ import { Feather } from "@expo/vector-icons";
 import { useEffect, useMemo, useRef } from "react";
 import {
   FlatList,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -48,6 +49,7 @@ export default function FormationReviewSequence({
   );
   const listRef = useRef<FlatList<ReviewSequenceItem>>(null);
   const railRef = useRef<FlatList<ReviewSequenceItem>>(null);
+  const webScrollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cardWidth = Math.min(Math.max(260, width - 48), 720);
   const interval = cardWidth + STUDIO_SPACE.sm;
   const selectedIndex = Math.max(0, sequence.findIndex((item) => item.id === selectedItemId));
@@ -57,6 +59,10 @@ export default function FormationReviewSequence({
     listRef.current?.scrollToIndex({ index: selectedIndex, animated: true });
     railRef.current?.scrollToIndex({ index: selectedIndex, animated: true, viewPosition: 0.5 });
   }, [selectedIndex, sequence.length]);
+
+  useEffect(() => () => {
+    if (webScrollTimeoutRef.current) clearTimeout(webScrollTimeoutRef.current);
+  }, []);
 
   if (sequence.length === 0) return null;
 
@@ -70,6 +76,18 @@ export default function FormationReviewSequence({
       Math.round(event.nativeEvent.contentOffset.x / interval),
     ));
     selectIndex(index);
+  };
+  const handleWebScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (Platform.OS !== "web") return;
+    const offset = event.nativeEvent.contentOffset.x;
+    if (webScrollTimeoutRef.current) clearTimeout(webScrollTimeoutRef.current);
+    webScrollTimeoutRef.current = setTimeout(() => {
+      const index = Math.max(0, Math.min(
+        sequence.length - 1,
+        Math.round(offset / interval),
+      ));
+      selectIndex(index);
+    }, 160);
   };
 
   return (
@@ -86,6 +104,8 @@ export default function FormationReviewSequence({
         contentContainerStyle={styles.pages}
         ItemSeparatorComponent={() => <View style={styles.pageGap} />}
         getItemLayout={(_data, index) => ({ length: interval, offset: interval * index, index })}
+        onScroll={handleWebScroll}
+        scrollEventThrottle={16}
         onMomentumScrollEnd={handleMomentumScrollEnd}
         renderItem={({ item }) => (
           <View style={[styles.page, { width: cardWidth }]}>
@@ -219,7 +239,7 @@ const styles = StyleSheet.create({
   rail: { gap: STUDIO_SPACE.xs, paddingHorizontal: STUDIO_SPACE.md },
   railItem: {
     width: 64,
-    minHeight: 36,
+    minHeight: 44,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: STUDIO_SPACE.xs,

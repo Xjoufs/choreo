@@ -128,6 +128,7 @@ export default function ReviewStep({
 
   return (
     <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
+      <View style={styles.column}>
       <View style={styles.heading}>
         <Text style={styles.eyebrow}>复核</Text>
         <Text style={styles.title}>
@@ -187,6 +188,7 @@ export default function ReviewStep({
           <Text style={styles.createText}>手动创建队形</Text>
         </Pressable>
       )}
+      </View>
     </ScrollView>
   );
 }
@@ -352,7 +354,8 @@ function formatTime(seconds: number): string {
 
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
-  content: { gap: STUDIO_SPACE.md, paddingVertical: STUDIO_SPACE.md, paddingBottom: STUDIO_SPACE.xl },
+  content: { paddingVertical: STUDIO_SPACE.md, paddingBottom: STUDIO_SPACE.xl },
+  column: { width: "100%", maxWidth: 960, alignSelf: "center", gap: STUDIO_SPACE.md },
   heading: { gap: STUDIO_SPACE.xxs, paddingHorizontal: STUDIO_SPACE.md },
   eyebrow: { color: STUDIO_COLORS.accent, fontSize: 12, fontWeight: "800" },
   title: { color: STUDIO_COLORS.text, fontSize: 22, fontWeight: "800" },

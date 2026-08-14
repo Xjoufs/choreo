@@ -53,6 +53,16 @@ test("metadata and readyToPlay stay loading until a real first frame renders", (
   assert.deepEqual(transition.playbackState, { status: "ready", hasVideoTrack: true });
 });
 
+test("a rendered frame proves a video track even when web metadata stays pending", () => {
+  const state = createPlaybackEventState("http://127.0.0.1/review.mp4");
+
+  const transition = transitionPlaybackEvent(state, { type: "firstFrameRender" });
+
+  assert.equal(transition.state.trackState, "present");
+  assert.equal(transition.state.firstFrameRendered, true);
+  assert.deepEqual(transition.playbackState, { status: "ready", hasVideoTrack: true });
+});
+
 test("a recovered video track still waits for a rendered frame", () => {
   const uri = "file:///current.mp4";
   let state = createPlaybackEventState(uri);

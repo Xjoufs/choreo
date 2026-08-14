@@ -64,7 +64,11 @@ export function transitionPlaybackEvent(
     case "readyToPlay":
       return { state, playbackState: playbackStateForEventState(state) };
     case "firstFrameRender": {
-      const nextState = { ...state, firstFrameRendered: true };
+      const nextState = {
+        ...state,
+        trackState: "present" as const,
+        firstFrameRendered: true,
+      };
       return { state: nextState, playbackState: playbackStateForEventState(nextState) };
     }
     case "sourceLoad": {

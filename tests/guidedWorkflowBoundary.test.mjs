@@ -334,6 +334,8 @@ test("review is video first and keeps one continuous read-only sequence", () => 
   const sequence = source.indexOf("<FormationReviewSequence");
 
   assert.ok(video >= 0 && question > video && sequence > question);
+  assert.match(source, /<View style=\{styles\.column\}>/);
+  assert.match(source, /column:\s*\{[\s\S]*?maxWidth:\s*960/);
   assert.match(source, /<VideoPanel\s+reviewLabels=\{reviewLabels\}\s+onRelinkVideo=\{onRelinkVideo\}/);
   assert.match(source, /这里有一段没看清/);
   assert.match(source, /播放视频看看这个队形是否正确。/);
@@ -671,6 +673,9 @@ test("formation review is one horizontal sequence without accordion state", () =
   assert.match(source, /accessibilityLabel="下一个队形或过渡"/);
   assert.match(source, /<FormationViewerStage\s+dancers=\{item\.formation\.dancers\}/);
   assert.match(source, /onMomentumScrollEnd/);
+  assert.match(source, /Platform\.OS !== "web"/);
+  assert.match(source, /onScroll=\{handleWebScroll\}/);
+  assert.match(source, /railItem:\s*\{[\s\S]*?minHeight:\s*44/);
   assert.doesNotMatch(source, /expanded|chevron-down|chevron-up|Disclosure/);
 });
 
