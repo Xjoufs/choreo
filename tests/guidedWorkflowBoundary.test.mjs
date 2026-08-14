@@ -317,36 +317,35 @@ test("review primary UI is bounded to review issues rather than raw tracks", () 
 
   assert.doesNotMatch(source, /identityBreaks\.map/);
   assert.doesNotMatch(source, /unassignedTracks\.map/);
-  assert.doesNotMatch(source, /trackId/);
   assert.doesNotMatch(source, /未绑定轨迹/);
   assert.match(source, /buildFormationReviewPresentation/);
   assert.match(source, /affectedFormationCount/);
   assert.match(source, /diagnosticSummary/);
-  assert.match(source, /identityDecisions\.map/);
   assert.match(source, /buildIdentityResolutionSteps/);
   assert.doesNotMatch(source, /issues\.map\(\(issue\)/);
   assert.match(presentation, /reviewIssues/);
   assert.match(presentation, /issue\.status === "open"/);
 });
 
-test("preview review remains read-only until explicit application", () => {
+test("review is video first and keeps one continuous read-only sequence", () => {
   const source = read("src/components/workflow/ReviewStep.tsx");
-  const previewStart = source.indexOf("function PreviewFormation");
-  const previewEnd = source.indexOf("function IssueGroups", previewStart);
-  const preview = source.slice(previewStart, previewEnd);
+  const video = source.indexOf("<VideoPanel");
+  const question = source.indexOf("<CurrentReviewQuestion");
+  const sequence = source.indexOf("<FormationReviewSequence");
 
-  assert.match(source, /pendingApplication\s*\?\s*\(/);
+  assert.ok(video >= 0 && question > video && sequence > question);
+  assert.match(source, /<VideoPanel\s+reviewLabels=\{reviewLabels\}\s+onRelinkVideo=\{onRelinkVideo\}/);
+  assert.match(source, /这里有一段没看清/);
+  assert.match(source, /播放视频看看这个队形是否正确。/);
+  assert.match(source, /画面中标记为/);
   assert.match(source, /使用这些队形/);
   assert.match(source, /onPress=\{onApplyAnalysis\}/);
-  assert.match(source, /:\s*\([\s\S]*?<FormationTimeline/);
-  assert.match(source, /<Pressable[\s\S]*?accessibilityState=\{\{ expanded/);
-  assert.match(source, /toggleExpandedPreviewFormation/);
-  assert.match(source, /<FormationViewerStage\s+dancers=\{formation\.dancers\}/);
-  assert.ok(previewStart >= 0 && previewEnd > previewStart);
-  assert.doesNotMatch(preview, /onOpenFormation|onApplyAnalysis|onResolveIssue/);
+  assert.match(source, /accessibilityLabel="识别详情"[\s\S]*?accessibilityState=\{\{ expanded: detailsExpanded \}\}/);
+  assert.doesNotMatch(source, /PreviewFormation|previewDisclosure|toggleExpandedPreviewFormation/);
+  assert.doesNotMatch(source, /低置信度|漏检|issueCount|FormationTimeline/);
 });
 
-test("review exposes generic formation and transition confirmation without raw tracks", () => {
+test("formation confirmation also accepts its inbound transition", () => {
   const review = read("src/components/workflow/ReviewStep.tsx");
   const presentation = read("src/components/workflow/reviewPresentation.ts");
   const guided = read("src/screens/GuidedProjectEditor.tsx");
@@ -357,14 +356,27 @@ test("review exposes generic formation and transition confirmation without raw t
   assert.match(review, /previewAnalysis\.formations[\s\S]*?state\.choreography\.formations/);
   assert.match(review, /previewAnalysis\.formationTransitions[\s\S]*?state\.formationTransitions/);
   assert.match(presentation, /formation\.needsReview/);
-  assert.match(review, /onConfirmFormationReview\(formation\.formationId\)/);
-  assert.match(review, /transition\.needsReview/);
-  assert.match(review, /onConfirmTransitionReview\(transition\.transitionId\)/);
-  assert.match(review, /接受此队形/);
-  assert.match(review, /确认过渡/);
-  assert.doesNotMatch(review, /identityBreaks|unassignedTracks|trackId/);
+  assert.match(review, /const confirmCurrentFormation/);
+  assert.match(review, /onConfirmFormationReview\(selectedFormation\.formationId\)/);
+  assert.match(review, /inboundTransition\?\.transition\.needsReview/);
+  assert.match(review, /onConfirmTransitionReview\(inboundTransition\.transition\.transitionId\)/);
+  assert.match(review, /队形正确/);
+  assert.match(review, /打开编辑/);
+  assert.doesNotMatch(review, /TransitionGroups|确认过渡/);
   assert.match(guided, /type: "CONFIRM_FORMATION_REVIEW"/);
   assert.match(guided, /type: "CONFIRM_TRANSITION_REVIEW"/);
+  assert.match(guided, /onRelinkVideo=\{\(\) => void relinkVideo\(\)\}/);
+});
+
+test("selecting a transition keeps the video on the transition time", () => {
+  const review = read("src/components/workflow/ReviewStep.tsx");
+  const helperStart = review.indexOf("function formationForItem");
+  const helperEnd = review.indexOf("function formatRange", helperStart);
+  const helper = review.slice(helperStart, helperEnd);
+
+  assert.match(helper, /if \(item\.type === "transition"\) return null;/);
+  assert.match(review, /正在查看两个队形之间的移动/);
+  assert.match(review, /item=\{selectedItem\}/);
 });
 
 test("review acceptance resolves non-identity issues without a dancer payload", () => {
@@ -432,8 +444,23 @@ test("identity correction passes only a valid candidate dancer payload", () => {
 test("review buttons keep acceptance payload-free and candidates explicit", () => {
   const source = read("src/components/workflow/ReviewStep.tsx");
 
-  assert.match(source, /accessibilityLabel="接受当前判断"[\s\S]*?onPress=\{\(\) => onResolve\(\)\}/);
-  assert.match(source, /accessibilityLabel=\{`更正为舞者 \$\{candidate\}`\}[\s\S]*?onPress=\{\(\) => onResolve\(candidate\)\}/);
+  assert.match(source, /accessibilityLabel=\{`就是舞者 \$\{decision\.dancerId\}`\}[\s\S]*?onPress=\{\(\) => onResolve\(\)\}/);
+  assert.match(source, /accessibilityLabel=\{`改为舞者 \$\{candidate\}`\}[\s\S]*?onPress=\{\(\) => onResolve\(candidate\)\}/);
+});
+
+test("using preview analysis confirms unresolved identities once", () => {
+  const guided = read("src/screens/GuidedProjectEditor.tsx");
+  const handlerStart = guided.indexOf("const applyReviewedAnalysis");
+  const handlerEnd = guided.indexOf("const handleCalibrationPoint", handlerStart);
+  const handler = guided.slice(handlerStart, handlerEnd);
+
+  assert.ok(handlerStart >= 0 && handlerEnd > handlerStart);
+  assert.match(handler, /还有 \$\{unresolvedIdentityCount\} 个人没有确认/);
+  assert.match(handler, /仍使用当前编号吗？/);
+  assert.match(handler, /返回检查/);
+  assert.match(handler, /仍然使用/);
+  assert.equal((handler.match(/analysis\.apply/g) ?? []).length, 2);
+  assert.match(handler, /onPress: analysis\.apply/);
 });
 
 test("analysis progress does not present a fabricated completion percentage", () => {

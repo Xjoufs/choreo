@@ -4,18 +4,9 @@ import test from "node:test";
 import {
   buildIdentityResolutionSteps,
   buildFormationReviewPresentation,
-  toggleExpandedPreviewFormation,
+  countIdentityReviewDecisions,
 } from "../src/components/workflow/reviewPresentation";
 import type { Formation, FormationReviewIssue } from "../src/types/formation";
-
-test("preview disclosure expands, collapses, and moves between formations", () => {
-  assert.equal(toggleExpandedPreviewFormation(null, "formation-1"), "formation-1");
-  assert.equal(toggleExpandedPreviewFormation("formation-1", "formation-1"), null);
-  assert.equal(
-    toggleExpandedPreviewFormation("formation-1", "formation-2"),
-    "formation-2",
-  );
-});
 
 test("a grouped identity correction swaps once and resolves duplicate evidence without re-swapping", () => {
   assert.deepEqual(
@@ -101,6 +92,7 @@ test("46 raw observations become formation-level summaries and bounded identity 
   assert.equal(presentation.groups.length, 2);
   assert.equal(presentation.groups[0].diagnosticSummary?.issueCount, 38);
   assert.equal(presentation.groups[0].identityDecisions.length, 4);
+  assert.equal(countIdentityReviewDecisions(formations, 36), 4);
   assert.equal(presentation.groups[0].identityDecisions[0].issueIds.length, 2);
   assert.equal(
     presentation.groups[0].identityDecisions.every((decision) => decision.endTime <= 36),

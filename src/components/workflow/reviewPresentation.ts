@@ -1,12 +1,5 @@
 import type { Formation, FormationReviewIssue } from "../../types/formation";
 
-export function toggleExpandedPreviewFormation(
-  currentFormationId: string | null,
-  nextFormationId: string,
-): string | null {
-  return currentFormationId === nextFormationId ? null : nextFormationId;
-}
-
 export interface IdentityReviewDecision {
   dancerId: number;
   issueIds: string[];
@@ -116,6 +109,16 @@ export function buildFormationReviewPresentation(
   });
 
   return { affectedFormationCount: groups.length, groups };
+}
+
+export function countIdentityReviewDecisions(
+  formations: Formation[],
+  videoDuration?: number,
+): number {
+  return buildFormationReviewPresentation(formations, videoDuration).groups.reduce(
+    (total, group) => total + group.identityDecisions.length,
+    0,
+  );
 }
 
 function summarizeDiagnostics(

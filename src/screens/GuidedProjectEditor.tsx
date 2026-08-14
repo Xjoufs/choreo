@@ -1,13 +1,14 @@
 import { Feather } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { useState } from "react";
-import { SafeAreaView, StyleSheet, Text, View } from "react-native";
+import { Alert, SafeAreaView, StyleSheet, Text, View } from "react-native";
 
 import AnalysisStep from "../components/workflow/AnalysisStep";
 import ProjectOverflowMenu from "../components/workflow/ProjectOverflowMenu";
 import ReviewStep from "../components/workflow/ReviewStep";
 import VideoStep from "../components/workflow/VideoStep";
 import WorkflowProgress from "../components/workflow/WorkflowProgress";
+import { countIdentityReviewDecisions } from "../components/workflow/reviewPresentation";
 import {
   STUDIO_COLORS,
   STUDIO_SPACE,
@@ -63,6 +64,28 @@ export default function GuidedProjectEditor() {
     editorDispatch({ type: "SET_PLAYING", payload: false });
     editorDispatch({ type: "SET_CURRENT_TIME", payload: 0 });
     choreoDispatch({ type: "REPLACE_VIDEO", payload: result.videoInfo });
+  };
+
+  const applyReviewedAnalysis = () => {
+    const previewFormations = choreo.autoAnalysis?.applicationStatus === "preview"
+      ? choreo.autoAnalysis.formations
+      : choreo.choreography.formations;
+    const unresolvedIdentityCount = countIdentityReviewDecisions(
+      previewFormations,
+      choreo.videoInfo?.duration,
+    );
+    if (unresolvedIdentityCount === 0) {
+      analysis.apply();
+      return;
+    }
+    Alert.alert(
+      `还有 ${unresolvedIdentityCount} 个人没有确认`,
+      "仍使用当前编号吗？",
+      [
+        { text: "返回检查", style: "cancel" },
+        { text: "仍然使用", onPress: analysis.apply },
+      ],
+    );
   };
 
   const handleCalibrationPoint = (point: StagePoint) => {
@@ -140,7 +163,7 @@ export default function GuidedProjectEditor() {
       {phase === "review" ? (
         <ReviewStep
           pendingApplication={choreo.autoAnalysis?.applicationStatus === "preview"}
-          onApplyAnalysis={analysis.apply}
+          onApplyAnalysis={applyReviewedAnalysis}
           onOpenFormation={openFormation}
           onCreateFormation={createManualFormation}
           onResolveIssue={(formationId, issueId, dancerId) => {
@@ -161,6 +184,7 @@ export default function GuidedProjectEditor() {
               payload: transitionId,
             });
           }}
+          onRelinkVideo={() => void relinkVideo()}
         />
       ) : null}
     </SafeAreaView>
