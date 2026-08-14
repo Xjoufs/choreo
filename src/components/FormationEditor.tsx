@@ -99,7 +99,8 @@ export default function FormationEditor({
 
   const handleLayout = useCallback(
     (e: LayoutChangeEvent) => {
-      e.target?.measureInWindow?.(
+      const stage = stageRef.current as View | null;
+      stage?.measureInWindow?.(
         (x: number, y: number, width: number, height: number) => {
           stageLayoutRef.current = { x, y, width, height };
         },

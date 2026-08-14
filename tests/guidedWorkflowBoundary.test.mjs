@@ -588,6 +588,19 @@ test("formation stage scales to the viewport within its margins", () => {
   assert.doesNotMatch(source, /maxHeight:\s*400/);
 });
 
+test("native formation taps use page coordinates and the measured stage ref", () => {
+  const editor = read("src/components/FormationEditor.tsx");
+  const hook = read("src/hooks/useFormationEditor.ts");
+
+  assert.match(editor, /stageRef\.current[\s\S]{0,180}measureInWindow/);
+  assert.match(hook, /nativePagePointToNormalizedStage\(\s*evtPageX,\s*evtPageY/);
+  assert.doesNotMatch(hook, /screenToStage\(evtClientX, evtClientY/);
+  assert.match(
+    editor,
+    /else if \(pt\)[\s\S]{0,220}!nearest && selectedFormationId[\s\S]{0,100}addDancer\(pt\.x, pt\.y\)/,
+  );
+});
+
 test("invalid recovery and adjacent navigation controls expose 44 point accessibility boundaries", () => {
   const source = read("src/screens/FormationEditorScreen.tsx");
 

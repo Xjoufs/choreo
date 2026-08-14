@@ -27,6 +27,30 @@ export interface StageLayout {
   height: number;
 }
 
+export function nativePagePointToNormalizedStage(
+  pageX: number,
+  pageY: number,
+  layout: StageLayout,
+): StagePoint | null {
+  if (
+    !Number.isFinite(pageX) ||
+    !Number.isFinite(pageY) ||
+    !Number.isFinite(layout.x) ||
+    !Number.isFinite(layout.y) ||
+    !Number.isFinite(layout.width) ||
+    !Number.isFinite(layout.height) ||
+    layout.width <= 0 ||
+    layout.height <= 0
+  ) {
+    return null;
+  }
+
+  const x = (pageX - layout.x) / layout.width;
+  const y = (pageY - layout.y) / layout.height;
+  if (x < 0 || x > 1 || y < 0 || y > 1) return null;
+  return { x, y };
+}
+
 /**
  * Map absolute screen coordinates to the Stage SVG viewBox (0–100) coordinate space.
  * Clamps values to [0, 100].

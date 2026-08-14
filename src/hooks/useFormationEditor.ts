@@ -3,7 +3,7 @@ import { Platform, View } from "react-native";
 
 import type { Formation, FormationDancer } from "../types/formation";
 import type { StageLayout } from "../utils/stageCoords";
-import { screenToStage } from "../utils/stageCoords";
+import { nativePagePointToNormalizedStage } from "../utils/stageCoords";
 import { applyDancerDepthLayer, type DancerDepthLayer } from "../utils/depthUncertainty";
 import { useChoreography } from "../state/useChoreography";
 
@@ -250,10 +250,12 @@ export function useFormationEditor(
         return { x: nx, y: ny };
       }
 
-      // Native fallback: screenToStage returns viewBox (0–100) → normalize
-      const vb = screenToStage(evtClientX, evtClientY, stageLayoutRef.current);
-      if (!Number.isFinite(vb.x) || !Number.isFinite(vb.y)) return null;
-      return { x: vb.x / 100, y: vb.y / 100 };
+      // Native fallback: page coordinates are relative to measureInWindow.
+      return nativePagePointToNormalizedStage(
+        evtPageX,
+        evtPageY,
+        stageLayoutRef.current,
+      );
     },
     [stageRef],
   );
