@@ -35,6 +35,8 @@ import { MOCK_VIDEO_INFO } from "../types";
 import PlayerControls from "./video/PlayerControls";
 import VideoPlayer, { type VideoPlaybackState } from "./video/VideoPlayer";
 import { createRetryRequest, type RetryRequest } from "./video/videoPlaybackState";
+import ReviewPersonOverlay from "./workflow/ReviewPersonOverlay";
+import type { ReviewVideoLabel } from "./workflow/reviewVideoOverlay";
 
 interface VideoPanelProps {
   variant?: "full" | "compact";
@@ -46,6 +48,7 @@ interface VideoPanelProps {
   onFormationMarkerPress?: (marker: FormationMarker) => void;
   onDeleteFormationMarker?: (markerId: string) => void;
   onRelinkVideo?: () => void;
+  reviewLabels?: ReviewVideoLabel[];
 }
 
 const CALIBRATION_POINT_LABELS = ["左后", "右后", "右前", "左前"] as const;
@@ -61,6 +64,7 @@ export default function VideoPanel({
   onFormationMarkerPress,
   onDeleteFormationMarker,
   onRelinkVideo,
+  reviewLabels = [],
 }: VideoPanelProps) {
   const { t } = useTranslation();
   const { state: editor, dispatch: editorDispatch } = useEditor();
@@ -336,6 +340,8 @@ export default function VideoPanel({
           onPlaybackStateChange={handlePlaybackStateChange}
           onDurationChange={handleDurationChange}
         />
+
+        <ReviewPersonOverlay labels={reviewLabels} videoRect={videoRect} />
 
         {variant === "full" && playbackError ? (
           <View accessibilityRole="alert" style={styles.playbackError}>

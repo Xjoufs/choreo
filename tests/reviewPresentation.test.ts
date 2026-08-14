@@ -110,16 +110,21 @@ test("46 raw observations become formation-level summaries and bounded identity 
 });
 
 test("identity candidates deduplicate and visible ranges clamp deterministically", () => {
+  const first = issue("late-a", "identity-ambiguous", 1, 35, 42, [3, 2, 2]);
+  first.sourceTrackIds = ["track-b", "track-a"];
+  const second = issue("late-b", "identity-ambiguous", 1, 36, 44, [2, 4]);
+  second.sourceTrackIds = ["track-a", "track-c"];
   const presentation = buildFormationReviewPresentation([
     formation("formation-1", [
-      issue("late-a", "identity-ambiguous", 1, 35, 42, [3, 2, 2]),
-      issue("late-b", "identity-ambiguous", 1, 36, 44, [2, 4]),
+      first,
+      second,
     ]),
   ], 36);
   const decision = presentation.groups[0].identityDecisions[0];
 
   assert.deepEqual(decision.issueIds, ["late-a", "late-b"]);
   assert.deepEqual(decision.candidateDancerIds, [2, 3, 4]);
+  assert.deepEqual(decision.sourceTrackIds, ["track-a", "track-b", "track-c"]);
   assert.equal(decision.startTime, 35);
   assert.equal(decision.endTime, 36);
 });

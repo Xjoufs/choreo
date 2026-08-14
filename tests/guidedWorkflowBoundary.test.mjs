@@ -153,6 +153,7 @@ function renderVideoPanel(videoInfo, videoStatus) {
     "./video/PlayerControls": { __esModule: true, default: "PlayerControls" },
     "./video/VideoPlayer": { __esModule: true, default: VideoPlayer },
     "./video/videoPlaybackState": { createRetryRequest: (id, uri) => ({ id, uri }) },
+    "./workflow/ReviewPersonOverlay": { __esModule: true, default: () => null },
   };
   vm.runInNewContext(output, {
     exports: module.exports,

@@ -10,6 +10,7 @@ export function toggleExpandedPreviewFormation(
 export interface IdentityReviewDecision {
   dancerId: number;
   issueIds: string[];
+  sourceTrackIds: string[];
   candidateDancerIds: number[];
   startTime: number;
   endTime: number;
@@ -78,6 +79,7 @@ export function buildFormationReviewPresentation(
         identityByDancer.set(issue.dancerId, {
           dancerId: issue.dancerId,
           issueIds: [issue.issueId],
+          sourceTrackIds: uniqueSortedStrings(issue.sourceTrackIds),
           candidateDancerIds,
           startTime: range.startTime,
           endTime: range.endTime,
@@ -87,6 +89,10 @@ export function buildFormationReviewPresentation(
       }
 
       existing.issueIds.push(issue.issueId);
+      existing.sourceTrackIds = uniqueSortedStrings([
+        ...existing.sourceTrackIds,
+        ...issue.sourceTrackIds,
+      ]);
       existing.candidateDancerIds = uniqueSorted([
         ...existing.candidateDancerIds,
         ...candidateDancerIds,
@@ -147,4 +153,8 @@ function clampTime(value: number, maximum: number): number {
 
 function uniqueSorted(values: number[]): number[] {
   return [...new Set(values.filter(Number.isFinite))].sort((left, right) => left - right);
+}
+
+function uniqueSortedStrings(values: string[]): string[] {
+  return [...new Set(values.filter((value) => value.length > 0))].sort();
 }
