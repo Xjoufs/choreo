@@ -15,12 +15,14 @@ import {
   type PanResponderGestureState,
 } from "react-native";
 import { getFormationStageSize } from "./formationStageSizing";
-import Svg, { Line, Path, Rect, Text as SvgText } from "react-native-svg";
+import Svg, { Text as SvgText } from "react-native-svg";
 
 import type { FormationDancer } from "../types/formation";
 import { MUTED, STUDIO_COLORS, TEAL } from "../constants/theme";
 import DancerMarker from "./DancerMarker";
+import FormationStageBackdrop from "./FormationStageBackdrop";
 import { useFormationEditor } from "../hooks/useFormationEditor";
+import { dancerDisplayColor } from "../utils/dancerAppearance";
 
 /* ─── 常量 ──────────────────────────────────────────────── */
 
@@ -30,6 +32,14 @@ const HIT_THRESHOLD = 6;
 const LONG_PRESS_DELAY = 600;
 /** 判定为拖拽的最小移动距离（viewBox 坐标单位） */
 const DRAG_THRESHOLD = 1.5;
+const DANCER_COLOR_PALETTE = [
+  "#2F80ED",
+  "#00A6A6",
+  "#7B61FF",
+  "#F2994A",
+  "#EB5757",
+  "#F2C94C",
+] as const;
 
 /* ─── 组件 ──────────────────────────────────────────────── */
 
@@ -60,6 +70,7 @@ export default function FormationEditor({
     deleteDancer,
     renameDancer,
     setDancerDepthLayer,
+    setDancerColor,
     copyFormation,
     undo,
     redo,
@@ -208,25 +219,12 @@ export default function FormationEditor({
         onPanResponderRelease: (evt: GestureResponderEvent) => {
           clearLongPress();
 
-          const clientX = (evt.nativeEvent as any).clientX ?? evt.nativeEvent.pageX;
-          const clientY = (evt.nativeEvent as any).clientY ?? evt.nativeEvent.pageY;
           const pt = screenToViewBox(
             evt.nativeEvent.pageX, evt.nativeEvent.pageY,
             (evt.nativeEvent as any).clientX, (evt.nativeEvent as any).clientY,
           );
 
           if (dragRef.current) {
-            if (!dragRef.current.hasMoved && pt) {
-              const nearest = findNearestDancer(
-                dragRef.current.startX * 100,
-                dragRef.current.startY * 100,
-              );
-              if (nearest && nearest.id === dragRef.current.dancerId) {
-                setEditingDancerId(nearest.id);
-                setEditName(nearest.name);
-                setNameInputPos({ x: clientX, y: clientY });
-              }
-            }
             dragRef.current = null;
             setDraggingId(null);
           } else if (pt) {
@@ -314,6 +312,15 @@ export default function FormationEditor({
     setEditingDancerId(null);
   }, [editingDancerId, editName, renameDancer]);
 
+  const beginRename = useCallback((dancer: FormationDancer) => {
+    setEditingDancerId(dancer.id);
+    setEditName(dancer.name);
+    setNameInputPos({
+      x: 12 + (dancer.x / 100) * stageSize,
+      y: 12 + (dancer.y / 100) * stageSize,
+    });
+  }, [stageSize]);
+
   /* ── 空状态 ──────────────────────────────────────────── */
 
   if (!selectedFormation) {
@@ -370,44 +377,7 @@ export default function FormationEditor({
         onLayout={handleLayout}
       >
         <Svg viewBox="0 0 100 100" style={StyleSheet.absoluteFill}>
-          {/* 舞台边框 */}
-          <Rect
-            x="2"
-            y="2"
-            width="96"
-            height="96"
-            fill="#0D0E15"
-            stroke="rgba(255,255,255,0.16)"
-            strokeWidth="0.45"
-          />
-          {/* 台口线 */}
-          <Path
-            d="M18 98 L18 95 L82 95 L82 98"
-            fill="none"
-            stroke="rgba(247,245,240,0.54)"
-            strokeWidth="0.7"
-          />
-          {/* 网格线 */}
-          <Rect x="2" y="2" width="96" height="38" fill="#8878ff" opacity="0.035" />
-          <Rect x="2" y="40" width="96" height="30" fill="#ffffff" opacity="0.018" />
-          <Rect x="2" y="70" width="96" height="28" fill="#8878ff" opacity="0.025" />
-          <SvgText x="5" y="10" fontSize="2.7" fill="#9699A8" fontWeight="700">
-            后
-          </SvgText>
-          <SvgText x="5" y="55" fontSize="2.7" fill="#9699A8" fontWeight="700">
-            中
-          </SvgText>
-          <SvgText x="5" y="88" fontSize="2.7" fill="#9699A8" fontWeight="700">
-            前
-          </SvgText>
-          <Line
-            x1="50" y1="2" x2="50" y2="98"
-            stroke="rgba(255,255,255,0.09)" strokeWidth="0.35" strokeDasharray="1.5 1.5"
-          />
-          <Line
-            x1="2" y1="50" x2="98" y2="50"
-            stroke="rgba(255,255,255,0.09)" strokeWidth="0.35" strokeDasharray="1.5 1.5"
-          />
+          <FormationStageBackdrop />
 
           {/* 舞者点位 */}
           {dancers.map((dancer) => (
@@ -417,14 +387,6 @@ export default function FormationEditor({
               isSelected={selectedDancerId === dancer.id || draggingId === dancer.id}
             />
           ))}
-
-          {/* 舞台方向标签 */}
-          <SvgText x="50" y="1" fontSize="2.5" fill="#9699A8" textAnchor="middle" fontWeight="700">
-            舞台后方
-          </SvgText>
-          <SvgText x="50" y="99.5" fontSize="2.5" fill="#9699A8" textAnchor="middle" fontWeight="700">
-            舞台前方
-          </SvgText>
 
           {/* 操作提示 */}
           {dancers.length === 0 && (
@@ -447,10 +409,30 @@ export default function FormationEditor({
 
       {selectedDancer && (
         <View style={styles.depthControls}>
-          <Text style={styles.depthLabel}>
-            {selectedDancer.name || selectedDancer.id}
-            {selectedDancer.depthUncertain ? " · 深度待定" : ""}
-          </Text>
+          <Pressable
+            accessibilityRole="button"
+            style={styles.nameButton}
+            onPress={() => beginRename(selectedDancer)}
+          >
+            <Text style={styles.depthLabel}>
+              {selectedDancer.name || selectedDancer.id}
+              {selectedDancer.depthUncertain ? " · 深度待定" : ""}
+            </Text>
+          </Pressable>
+          <View style={styles.colorChoices}>
+            {DANCER_COLOR_PALETTE.map((color) => (
+              <Pressable
+                key={color}
+                accessibilityRole="button"
+                accessibilityLabel={`设置舞者颜色 ${color}`}
+                accessibilityState={{ selected: dancerDisplayColor(selectedDancer) === color }}
+                style={styles.colorButton}
+                onPress={() => setDancerColor(selectedDancer.id, color)}
+              >
+                <View style={[styles.colorSwatch, { backgroundColor: color }]} />
+              </Pressable>
+            ))}
+          </View>
           {(["back", "middle", "front"] as const).map((layer) => (
             <Pressable
               key={layer}
@@ -666,6 +648,34 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
+    flexWrap: "wrap",
+  },
+  nameButton: {
+    minHeight: 44,
+    minWidth: 56,
+    paddingHorizontal: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  colorChoices: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+  },
+  colorButton: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  colorSwatch: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: "rgba(255,255,255,0.82)",
   },
   depthLabel: {
     fontSize: 12,
@@ -675,7 +685,7 @@ const styles = StyleSheet.create({
   },
   depthBtn: {
     minWidth: 34,
-    minHeight: 30,
+    minHeight: 44,
     borderRadius: 10,
     borderWidth: 1,
     borderColor: STUDIO_COLORS.hairline,

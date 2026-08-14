@@ -605,6 +605,36 @@ test("formation stage scales to the viewport within its margins", () => {
   assert.doesNotMatch(source, /maxHeight:\s*400/);
 });
 
+test("viewer and editor share a dark stage with one explicit dancer palette", () => {
+  const viewer = read("src/components/FormationViewerStage.tsx");
+  const editor = read("src/components/FormationEditor.tsx");
+  const marker = read("src/components/DancerMarker.tsx");
+  const backdrop = read("src/components/FormationStageBackdrop.tsx");
+
+  assert.match(viewer, /<FormationStageBackdrop\s*\/>/);
+  assert.match(editor, /<FormationStageBackdrop\s*\/>/);
+  assert.doesNotMatch(viewer, /DANCER_COLORS|getDancerColor|#fbfcfc/i);
+  assert.match(marker, /dancerDisplayColor\(dancer\)/);
+  assert.match(backdrop, /舞台后方/);
+  assert.match(backdrop, /舞台前方/);
+  assert.match(backdrop, /fill="#0D0E15"/);
+});
+
+test("dancer tap selects before optional name or color editing", () => {
+  const source = read("src/components/FormationEditor.tsx");
+  const releaseStart = source.indexOf("onPanResponderRelease");
+  const terminateStart = source.indexOf("onPanResponderTerminate", releaseStart);
+  const release = source.slice(releaseStart, terminateStart);
+
+  assert.ok(releaseStart >= 0 && terminateStart > releaseStart);
+  assert.doesNotMatch(release, /setEditingDancerId/);
+  assert.match(source, /const DANCER_COLOR_PALETTE = \[/);
+  assert.match(source, /accessibilityLabel=\{`设置舞者颜色/);
+  assert.match(source, /onPress=\{\(\) => setDancerColor\(selectedDancer\.id, color\)\}/);
+  assert.match(source, /minHeight:\s*44/);
+  assert.match(source, /onPress=\{\(\) => beginRename\(selectedDancer\)\}/);
+});
+
 test("native formation taps use page coordinates and the measured stage ref", () => {
   const editor = read("src/components/FormationEditor.tsx");
   const hook = read("src/hooks/useFormationEditor.ts");

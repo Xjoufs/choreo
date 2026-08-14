@@ -5,6 +5,10 @@ import type { Formation, FormationDancer } from "../types/formation";
 import type { FormationMarker } from "../types/formationMarker";
 import type { AutoFormationAnalysisRun, FormationTransition } from "../types/nativePose";
 import {
+  applyDancerColor,
+  normalizeDancerColor,
+} from "../utils/dancerAppearance";
+import {
   applyFormationEditSnapshot,
   takeFormationEditSnapshot,
   type FormationEditSnapshot,
@@ -136,6 +140,7 @@ export type ChoreographyAction =
   | { type: "BULK_ADD_FORMATIONS"; payload: Formation[] }
   | { type: "ADD_FORMATION"; payload: Formation }
   | { type: "UPDATE_FORMATION_DANCERS"; payload: { formationId: string; dancers: FormationDancer[] } }
+  | { type: "SET_DANCER_COLOR"; payload: { dancerId: number; color: string } }
   | { type: "DELETE_FORMATION"; payload: string }
   | { type: "ADD_FORMATION_MARKER"; payload: FormationMarker }
   | { type: "UPDATE_FORMATION_MARKER"; payload: { markerId: string; patch: Partial<FormationMarker> } }
@@ -401,6 +406,52 @@ export function choreographyReducer(
               : f,
           ),
         },
+      });
+    }
+    case "SET_DANCER_COLOR": {
+      const { dancerId, color } = action.payload;
+      const normalizedColor = normalizeDancerColor(color);
+      if (!normalizedColor) return state;
+
+      const formations = applyDancerColor(
+        state.choreography.formations,
+        dancerId,
+        normalizedColor,
+      );
+      const analysisFormations = state.autoAnalysis
+        ? applyDancerColor(state.autoAnalysis.formations, dancerId, normalizedColor)
+        : null;
+      let segmentChanged = false;
+      const analysisSegments = state.autoAnalysis?.segments.map((segment) => {
+        let dancerChanged = false;
+        const dancers = segment.dancers.map((dancer) => {
+          if (dancer.id !== dancerId || dancer.color === normalizedColor) return dancer;
+          dancerChanged = true;
+          segmentChanged = true;
+          return { ...dancer, color: normalizedColor };
+        });
+        return dancerChanged ? { ...segment, dancers } : segment;
+      });
+      if (
+        formations === state.choreography.formations &&
+        (!state.autoAnalysis || analysisFormations === state.autoAnalysis.formations) &&
+        !segmentChanged
+      ) {
+        return state;
+      }
+
+      return withFormationEditHistory(state, {
+        choreography: {
+          ...state.choreography,
+          formations,
+        },
+        autoAnalysis: state.autoAnalysis && analysisFormations && analysisSegments
+          ? {
+              ...state.autoAnalysis,
+              formations: analysisFormations,
+              segments: analysisSegments,
+            }
+          : state.autoAnalysis,
       });
     }
     case "DELETE_FORMATION": {

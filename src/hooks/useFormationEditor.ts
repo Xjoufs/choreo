@@ -173,6 +173,13 @@ export function useFormationEditor(
     [selectedFormationId, selectedFormation, dispatch],
   );
 
+  const setDancerColor = useCallback(
+    (dancerId: number, color: string) => {
+      dispatch({ type: "SET_DANCER_COLOR", payload: { dancerId, color } });
+    },
+    [dispatch],
+  );
+
   /* ── 复制当前队形 ────────────────────────────────────── */
 
   const copyFormation = useCallback(() => {
@@ -313,6 +320,8 @@ export function useFormationEditor(
     renameDancer,
     /** 手动设置前/中/后层级 */
     setDancerDepthLayer,
+    /** 设置同一舞者在整支舞中的显示颜色 */
+    setDancerColor,
     /** 复制当前队形 */
     copyFormation,
     /** 撤销 */

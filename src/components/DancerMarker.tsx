@@ -2,7 +2,7 @@ import React from "react";
 import { Circle, G, Text as SvgText } from "react-native-svg";
 
 import type { FormationDancer } from "../types/formation";
-import { STUDIO_COLORS } from "../constants/theme";
+import { dancerDisplayColor } from "../utils/dancerAppearance";
 
 /* ─── Props ────────────────────────────────────────────── */
 
@@ -18,10 +18,10 @@ interface DancerMarkerProps {
  * ViewBox 坐标直接使用 dancer.x / dancer.y（0–100）。
  */
 export default function DancerMarker({ dancer, isSelected }: DancerMarkerProps) {
-  const fill = isSelected ? STUDIO_COLORS.accent : STUDIO_COLORS.text;
-  const stroke = isSelected ? "rgba(255,255,255,0.76)" : "rgba(9,10,15,0.84)";
+  const fill = dancerDisplayColor(dancer);
+  const stroke = isSelected ? "#FFFFFF" : "rgba(255,255,255,0.76)";
   const r = isSelected ? 5 : 4;
-  const fontSize = isSelected ? 5.5 : 5;
+  const fontSize = isSelected ? 4.5 : 4;
 
   return (
     <G>
@@ -30,7 +30,8 @@ export default function DancerMarker({ dancer, isSelected }: DancerMarkerProps) 
           cx={dancer.x}
           cy={dancer.y}
           r={8}
-          fill={STUDIO_COLORS.accentGlow}
+          fill={fill}
+          opacity={0.22}
         />
       )}
       {dancer.depthUncertain && (
@@ -54,9 +55,9 @@ export default function DancerMarker({ dancer, isSelected }: DancerMarkerProps) 
       />
       <SvgText
         x={dancer.x}
-        y={dancer.y + 7}
+        y={dancer.y + 1.5}
         fontSize={fontSize}
-        fill={STUDIO_COLORS.text}
+        fill="#FFFFFF"
         textAnchor="middle"
         fontWeight="bold"
       >

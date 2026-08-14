@@ -41,6 +41,7 @@ export interface FormationReviewIssue {
 export interface FormationDancer {
   id: number;
   name: string;              // 舞者名称/编号
+  color?: string;            // 全曲统一显示颜色（#RRGGBB）
   x: number;                 // 舞台坐标 0–100
   y: number;
   depthLayer?: DancerDepthLayer;

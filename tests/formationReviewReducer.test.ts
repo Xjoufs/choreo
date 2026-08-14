@@ -247,6 +247,38 @@ function createState(): ChoreographyState {
   };
 }
 
+test("dancer color updates every linked surface in one undoable edit", () => {
+  const state = createState();
+
+  const updated = choreographyReducer(state, {
+    type: "SET_DANCER_COLOR",
+    payload: { dancerId: 1, color: "#00a6a6" },
+  });
+
+  assert.equal(updated.choreography.formations[0].dancers[0].color, "#00A6A6");
+  assert.equal(updated.autoAnalysis?.formations[0].dancers[0].color, "#00A6A6");
+  assert.equal(updated.autoAnalysis?.segments[0].dancers[0].color, "#00A6A6");
+  assert.equal(updated.formationEditHistoryPast.length, 1);
+
+  const undone = choreographyReducer(updated, { type: "UNDO_FORMATION_EDIT" });
+  assert.equal(undone.choreography.formations[0].dancers[0].color, undefined);
+  assert.equal(undone.autoAnalysis?.formations[0].dancers[0].color, undefined);
+  assert.equal(undone.autoAnalysis?.segments[0].dancers[0].color, undefined);
+
+  const invalid = choreographyReducer(state, {
+    type: "SET_DANCER_COLOR",
+    payload: { dancerId: 1, color: "blue" },
+  });
+  assert.equal(invalid, state);
+
+  const missing = choreographyReducer({ ...state, autoAnalysis: null }, {
+    type: "SET_DANCER_COLOR",
+    payload: { dancerId: 99, color: "#00A6A6" },
+  });
+  assert.equal(missing.formationEditHistoryPast.length, 0);
+  assert.equal(missing.choreography.formations, state.choreography.formations);
+});
+
 test("reducer keeps linked formation, segment, marker, and history consistent", () => {
   const once = choreographyReducer(createState(), {
     type: "RESOLVE_FORMATION_REVIEW_ISSUE",
