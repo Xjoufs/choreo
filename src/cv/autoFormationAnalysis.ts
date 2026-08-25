@@ -11,6 +11,7 @@ import type {
   AutoFormationSegment,
   FormationTransition,
   NativePoseFrameDetection,
+  NativePoseAnalysisDiagnostics,
   NativePoseIdentityBreak,
   NativePosePerson,
   NativePosePoint,
@@ -41,6 +42,7 @@ export interface BuildAutoFormationAnalysisOptions {
   model: string;
   engine: AutoFormationAnalysisRun["engine"];
   processingTimeSeconds?: number;
+  nativeDiagnostics?: NativePoseAnalysisDiagnostics;
 }
 
 interface TrackedFrame {
@@ -146,6 +148,9 @@ export function buildAutoFormationAnalysisRun(
     applicationStatus: "preview",
     ...(options.processingTimeSeconds !== undefined
       ? { processingTimeSeconds: options.processingTimeSeconds }
+      : {}),
+    ...(options.nativeDiagnostics
+      ? { nativeDiagnostics: options.nativeDiagnostics }
       : {}),
     frames: [...options.frames].sort((a, b) => a.timestamp - b.timestamp),
     segments,

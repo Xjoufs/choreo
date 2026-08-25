@@ -71,9 +71,30 @@ export interface NativePoseFrameDetection {
     width: number;
     height: number;
   };
+  /** Raw detector hits before identity tracking adds lost-track predictions. */
+  detectionCount?: number;
   persons: NativePosePerson[];
   identityBreaks: NativePoseIdentityBreak[];
   needsReview: boolean;
+}
+
+export interface NativePoseFrameExtractionFailure {
+  requestedTimestamp: number;
+  message: string;
+}
+
+export interface NativePoseAnalysisDiagnostics {
+  source: "native" | "mock" | "unknown";
+  inputUri: string;
+  durationSeconds: number;
+  attemptedFrameCount: number;
+  decodedFrameCount: number;
+  frameExtractionFailureCount: number;
+  imageSize: {
+    width: number;
+    height: number;
+  };
+  frameExtractionFailures: NativePoseFrameExtractionFailure[];
 }
 
 export interface NativePoseAnalysisResponse {
@@ -82,6 +103,7 @@ export interface NativePoseAnalysisResponse {
   model: string;
   sampleFps: number;
   processingTimeSeconds?: number;
+  diagnostics?: NativePoseAnalysisDiagnostics;
   frames: NativePoseFrameDetection[];
 }
 
@@ -124,6 +146,7 @@ export interface AutoFormationAnalysisRun {
   processedAt: string;
   applicationStatus: "preview" | "applied";
   processingTimeSeconds?: number;
+  nativeDiagnostics?: NativePoseAnalysisDiagnostics;
   frames: NativePoseFrameDetection[];
   segments: AutoFormationSegment[];
   formations: Formation[];

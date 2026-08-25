@@ -73,9 +73,19 @@ function frame(
           platform: "ios",
           model: "mock-native-pose",
           sampleFps: 1,
+          diagnostics: {
+            source: "native",
+            inputUri: "file:///video.mov",
+            durationSeconds: 2,
+            attemptedFrameCount: 2,
+            decodedFrameCount: 2,
+            frameExtractionFailureCount: 0,
+            imageSize: { width: 1000, height: 1000 },
+            frameExtractionFailures: [],
+          },
           frames: [
-            frame(0, [[0.25, 0.8], [0.75, 0.8]]),
-            frame(1, [[0.25, 0.8], [0.75, 0.8]]),
+            { ...frame(0, [[0.25, 0.8], [0.75, 0.8]]), detectionCount: 2 },
+            { ...frame(1, [[0.25, 0.8], [0.75, 0.8]]), detectionCount: 2 },
           ],
         }),
       },
@@ -87,6 +97,27 @@ function frame(
   assertEqual(success.model, "mock-native-pose", "native run model");
   assertEqual(success.formations.length, 1, "native run creates formation");
   assertEqual(success.formationMarkers.length, 1, "native run creates marker");
+  const diagnosticRun = success as typeof success & {
+    nativeDiagnostics?: { source?: string; decodedFrameCount?: number };
+  };
+  assertEqual(
+    diagnosticRun.nativeDiagnostics?.source,
+    "native",
+    "native diagnostics survive the analysis boundary",
+  );
+  assertEqual(
+    diagnosticRun.nativeDiagnostics?.decodedFrameCount,
+    2,
+    "native decoded frame count survives the analysis boundary",
+  );
+  const diagnosticFrame = success.frames[0] as NativePoseFrameDetection & {
+    detectionCount?: number;
+  };
+  assertEqual(
+    diagnosticFrame.detectionCount,
+    2,
+    "raw detector count survives separately from tracked persons",
+  );
 
   const boundedFrames = filterFramesToVideoDuration(
     [frame(0, [[0.5, 0.8]]), frame(36, [[0.5, 0.8]]), frame(38, [[0.5, 0.8]])],

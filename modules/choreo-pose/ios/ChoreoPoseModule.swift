@@ -41,6 +41,9 @@ public class ChoreoPoseModule: Module {
     let frameStep = 1.0 / sampleFps
     let maxFrames = max(Int(ceil(durationSeconds / frameStep)), 1)
     var frames: [[String: Any]] = []
+    var frameExtractionFailures: [[String: Any]] = []
+    var frameExtractionFailureCount = 0
+    var decodedImageSize: [String: Any] = ["width": 0.0, "height": 0.0]
     let processingStart = CFAbsoluteTimeGetCurrent()
 
     for index in 0..<maxFrames {
@@ -51,7 +54,20 @@ public class ChoreoPoseModule: Module {
       do {
         cgImage = try generator.copyCGImage(at: time, actualTime: &actualTime)
       } catch {
+        frameExtractionFailureCount += 1
+        if frameExtractionFailures.count < 20 {
+          frameExtractionFailures.append([
+            "requestedTimestamp": requestedSeconds,
+            "message": error.localizedDescription
+          ])
+        }
         continue
+      }
+      if frames.isEmpty {
+        decodedImageSize = [
+          "width": Double(cgImage.width),
+          "height": Double(cgImage.height)
+        ]
       }
       let timestamp = CMTimeGetSeconds(actualTime)
       let observations = Array(
@@ -74,6 +90,7 @@ public class ChoreoPoseModule: Module {
           "width": Double(cgImage.width),
           "height": Double(cgImage.height)
         ],
+        "detectionCount": observations.count,
         "persons": tracked.persons.map(\.dictionary),
         "identityBreaks": tracked.identityBreaks.map(\.dictionary),
         "needsReview": tracked.needsReview
@@ -87,6 +104,16 @@ public class ChoreoPoseModule: Module {
       "sampleFps": sampleFps,
       "expectedPeople": expectedPeople,
       "processingTimeSeconds": CFAbsoluteTimeGetCurrent() - processingStart,
+      "diagnostics": [
+        "source": "native",
+        "inputUri": uri,
+        "durationSeconds": durationSeconds,
+        "attemptedFrameCount": maxFrames,
+        "decodedFrameCount": frames.count,
+        "frameExtractionFailureCount": frameExtractionFailureCount,
+        "imageSize": decodedImageSize,
+        "frameExtractionFailures": frameExtractionFailures
+      ],
       "frames": frames
     ]
   }

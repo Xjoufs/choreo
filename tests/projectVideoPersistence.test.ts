@@ -56,3 +56,27 @@ test("portable export requests relinking and removes device paths", () => {
   assert.equal(file.video.uri, undefined);
   assert.equal(file.video.requiresRelink, true);
 });
+
+test("portable diagnostics redact the device directory but keep the video clue", () => {
+  const stateWithDiagnostics = {
+    ...(state as unknown as Record<string, unknown>),
+    autoAnalysis: {
+      nativeDiagnostics: {
+        source: "native",
+        inputUri: "file:///private/app-container/choreostage-media/video-1.mp4",
+      },
+    },
+  } as never;
+
+  const localFile = stateToProjectFile(stateWithDiagnostics, editor);
+  assert.equal(
+    localFile.autoAnalysis?.nativeDiagnostics?.inputUri,
+    "file:///private/app-container/choreostage-media/video-1.mp4",
+  );
+
+  const portableFile = JSON.parse(exportProjectJSON(stateWithDiagnostics, editor));
+  assert.equal(
+    portableFile.autoAnalysis.nativeDiagnostics.inputUri,
+    "file://[device-path-redacted]/video-1.mp4",
+  );
+});

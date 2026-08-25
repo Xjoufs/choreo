@@ -121,7 +121,7 @@ export function stateToProjectFile(
       name: typeof f.name === 'string' ? f.name : `队形 (已修复)`,
     })),
     formationMarkers: choreography.formationMarkers,
-    autoAnalysis: autoAnalysis ?? null,
+    autoAnalysis: serializeAutoAnalysis(autoAnalysis, options.portable === true),
     formationTransitions: formationTransitions ?? [],
     editor: {
       confirmedIds,
@@ -146,6 +146,32 @@ export function exportProjectJSON(
   editor: EditorState,
 ): string {
   return JSON.stringify(stateToProjectFile(state, editor, { portable: true }), null, 2);
+}
+
+function serializeAutoAnalysis(
+  analysis: AutoFormationAnalysisRun | null,
+  portable: boolean,
+): AutoFormationAnalysisRun | null {
+  if (!analysis || !portable || !analysis.nativeDiagnostics) {
+    return analysis ?? null;
+  }
+
+  return {
+    ...analysis,
+    nativeDiagnostics: {
+      ...analysis.nativeDiagnostics,
+      inputUri: redactNativeDiagnosticsUri(analysis.nativeDiagnostics.inputUri),
+    },
+  };
+}
+
+function redactNativeDiagnosticsUri(inputUri: string): string {
+  const scheme = inputUri.match(/^([a-z][a-z0-9+.-]*):\/\//i)?.[1]?.toLowerCase();
+  const pathWithoutQuery = inputUri.split(/[?#]/, 1)[0];
+  const pathParts = pathWithoutQuery.split(/[\\/]/).filter(Boolean);
+  const fileName = pathParts[pathParts.length - 1];
+  const prefix = scheme ? `${scheme}://` : "";
+  return `${prefix}[device-path-redacted]${fileName ? `/${fileName}` : ""}`;
 }
 
 /* ─── Deserialization ───────────────────────────────────── */

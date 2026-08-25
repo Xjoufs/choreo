@@ -4,6 +4,7 @@ import type {
   AutoFormationAnalysisRun,
   NativePoseAnalysisRequest,
   NativePoseAnalysisResponse,
+  NativePoseAnalysisDiagnostics,
   NativePoseBBox,
   NativePoseEngine,
   NativePoseFrameDetection,
@@ -58,6 +59,7 @@ export async function runNativeAutoFormationAnalysis(
         model: response.model,
         engine: response.engine,
         processingTimeSeconds: response.processingTimeSeconds,
+        nativeDiagnostics: response.diagnostics,
       });
     }
     throw createChoreoPoseUnavailableError();
@@ -80,6 +82,7 @@ export async function runNativeAutoFormationAnalysis(
     model: response.model || `ios-${request.engine}`,
     engine: response.engine,
     processingTimeSeconds: response.processingTimeSeconds,
+    nativeDiagnostics: response.diagnostics,
   });
 }
 
@@ -113,6 +116,7 @@ export function normalizeNativePoseAnalysisResponse(
     ? response.engine
     : requestedEngine;
   const rawFrames = Array.isArray(response.frames) ? response.frames : [];
+  const diagnostics = normalizeNativePoseAnalysisDiagnostics(response.diagnostics);
 
   return {
     engine,
@@ -128,11 +132,54 @@ export function normalizeNativePoseAnalysisResponse(
     Number.isFinite(response.processingTimeSeconds)
       ? { processingTimeSeconds: response.processingTimeSeconds }
       : {}),
+    ...(diagnostics ? { diagnostics } : {}),
     frames: rawFrames.flatMap((frame, frameIndex) => {
       const timestamp = asRecord(frame).timestamp;
       return typeof timestamp === "number" && Number.isFinite(timestamp) && timestamp >= 0
         ? [normalizeFrame(frame, frameIndex)]
         : [];
+    }),
+  };
+}
+
+function normalizeNativePoseAnalysisDiagnostics(
+  value: unknown,
+): NativePoseAnalysisDiagnostics | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const diagnostics = asRecord(value);
+  const imageSize = asRecord(diagnostics.imageSize);
+  const rawFailures = Array.isArray(diagnostics.frameExtractionFailures)
+    ? diagnostics.frameExtractionFailures
+    : [];
+  const source = diagnostics.source === "native" || diagnostics.source === "mock"
+    ? diagnostics.source
+    : "unknown";
+
+  return {
+    source,
+    inputUri: typeof diagnostics.inputUri === "string" ? diagnostics.inputUri : "",
+    durationSeconds: Math.max(0, finiteNumber(diagnostics.durationSeconds, 0)),
+    attemptedFrameCount: nonNegativeInteger(diagnostics.attemptedFrameCount),
+    decodedFrameCount: nonNegativeInteger(diagnostics.decodedFrameCount),
+    frameExtractionFailureCount: nonNegativeInteger(
+      diagnostics.frameExtractionFailureCount,
+    ),
+    imageSize: {
+      width: Math.max(0, finiteNumber(imageSize.width, 0)),
+      height: Math.max(0, finiteNumber(imageSize.height, 0)),
+    },
+    frameExtractionFailures: rawFailures.flatMap((item) => {
+      const failure = asRecord(item);
+      if (
+        typeof failure.requestedTimestamp !== "number" ||
+        !Number.isFinite(failure.requestedTimestamp)
+      ) return [];
+      return [{
+        requestedTimestamp: Math.max(0, failure.requestedTimestamp),
+        message: typeof failure.message === "string" ? failure.message : "",
+      }];
     }),
   };
 }
@@ -242,6 +289,9 @@ function normalizeFrame(value: unknown, frameIndex: number): NativePoseFrameDete
       width: finiteNumber(imageSize.width, 0),
       height: finiteNumber(imageSize.height, 0),
     },
+    ...(Number.isFinite(frame.detectionCount)
+      ? { detectionCount: nonNegativeInteger(frame.detectionCount) }
+      : {}),
     persons: normalizedPersons,
     identityBreaks,
     needsReview:
@@ -390,6 +440,16 @@ function createMockPoseAnalysisResponse(
     platform: "ios",
     model: `mock-ios-${request.engine}`,
     sampleFps: request.sampleFps,
+    diagnostics: {
+      source: "mock",
+      inputUri: request.uri,
+      durationSeconds: 6,
+      attemptedFrameCount: 4,
+      decodedFrameCount: 4,
+      frameExtractionFailureCount: 0,
+      imageSize: { width: 1000, height: 1000 },
+      frameExtractionFailures: [],
+    },
     frames: [
       createMockFrame(0, expectedPeople, "line"),
       createMockFrame(1, expectedPeople, "line"),
@@ -407,6 +467,7 @@ function createMockFrame(
   return {
     timestamp,
     imageSize: { width: 1000, height: 1000 },
+    detectionCount: expectedPeople,
     persons: Array.from({ length: expectedPeople }, (_, index) => {
       const point = mockFootPoint(index, expectedPeople, layout);
       const x = point.x * 1000;
@@ -449,6 +510,10 @@ function asRecord(value: unknown): Record<string, unknown> {
 
 function finiteNumber(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+function nonNegativeInteger(value: unknown): number {
+  return Math.max(0, Math.floor(finiteNumber(value, 0)));
 }
 
 function clamp01(value: number): number {
