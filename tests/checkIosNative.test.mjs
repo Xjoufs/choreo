@@ -66,6 +66,9 @@ async function createProject(options = {}) {
     },
   });
   await writeJson(join(root, "eas.json"), {
+    cli: {
+      appVersionSource: options.appVersionSource ?? "remote",
+    },
     build: {
       development: {
         developmentClient: Object.hasOwn(options, "developmentClient") ? options.developmentClient : true,
@@ -91,6 +94,12 @@ async function createProject(options = {}) {
         extends: "development",
         env: {
           EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE: "mediapipe",
+        },
+      },
+      production: {
+        autoIncrement: options.productionAutoIncrement ?? true,
+        env: {
+          EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE: options.productionEngine ?? "vision-2d",
         },
       },
     },
@@ -195,6 +204,16 @@ assert.equal(
   "preview must embed the Vision engine explicitly",
 );
 assert.equal(
+  ready.checks.some((check) => check.id === "eas-production-vision" && check.ok),
+  true,
+  "TestFlight production must embed the Vision engine explicitly",
+);
+assert.equal(
+  ready.checks.some((check) => check.id === "eas-production-versioning" && check.ok),
+  true,
+  "TestFlight production must auto-increment the remote iOS build number",
+);
+assert.equal(
   ready.checks.some((check) => check.id === "preview-runtime-dependencies" && check.ok),
   true,
   "preview must declare its Expo runtime dependencies at the project root",
@@ -256,6 +275,31 @@ assert.equal(
   true,
   "preview must reject a non-Vision engine",
 );
+
+const wrongProductionEngineRoot = await createProject({ productionEngine: "mediapipe" });
+const wrongProductionEngine = await createIosNativeReadinessReport(wrongProductionEngineRoot);
+assert.equal(
+  wrongProductionEngine.checks.some(
+    (check) => check.id === "eas-production-vision" && !check.ok,
+  ),
+  true,
+  "TestFlight production must reject a non-Vision engine",
+);
+
+for (const productionVersionCase of [
+  { options: { appVersionSource: "local" }, name: "a local app version source" },
+  { options: { productionAutoIncrement: false }, name: "disabled build number incrementing" },
+]) {
+  const root = await createProject(productionVersionCase.options);
+  const report = await createIosNativeReadinessReport(root);
+  assert.equal(
+    report.checks.some(
+      (check) => check.id === "eas-production-versioning" && !check.ok,
+    ),
+    true,
+    `TestFlight production must reject ${productionVersionCase.name}`,
+  );
+}
 assert.equal(
   ready.checks.some((check) => check.id === "pod-swift-module" && check.ok),
   true,

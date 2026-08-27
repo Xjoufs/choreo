@@ -388,6 +388,29 @@ export async function createIosNativeReadinessReport(rootDir = ROOT) {
   );
 
   checks.push(
+    easJson?.build?.production?.env?.EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE === "vision-2d"
+      ? pass("eas-production-vision", "EAS production Vision engine", "production embeds the explicit vision-2d engine selection for TestFlight.")
+      : fail(
+          "eas-production-vision",
+          "EAS production Vision engine",
+          "production does not select vision-2d on the remote builder.",
+          "Set build.production.env.EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE to vision-2d.",
+        ),
+  );
+
+  checks.push(
+    easJson?.cli?.appVersionSource === "remote" &&
+      easJson?.build?.production?.autoIncrement === true
+      ? pass("eas-production-versioning", "EAS production versioning", "production auto-increments the remote iOS build number for TestFlight.")
+      : fail(
+          "eas-production-versioning",
+          "EAS production versioning",
+          "production can reuse an iOS build number and be rejected by TestFlight.",
+          "Set cli.appVersionSource to remote and build.production.autoIncrement to true.",
+        ),
+  );
+
+  checks.push(
     easJson?.build?.development?.env?.EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE === "vision-2d"
       ? pass("eas-vision-engine", "EAS Vision engine", "development builds embed the explicit vision-2d engine selection.")
       : fail(
