@@ -17,6 +17,18 @@ type ReviewableItem = {
   isManuallyEdited?: boolean;
 };
 
+export function reviewIssueDancerId(
+  dancers: FormationDancer[],
+  issue: FormationReviewIssue,
+): number | undefined {
+  const sourceTracks = [...new Set(issue.sourceTrackIds)];
+  if (sourceTracks.length === 1) {
+    const sourceDancer = dancers.find((dancer) => dancer.trackId === sourceTracks[0]);
+    if (sourceDancer) return sourceDancer.id;
+  }
+  return issue.dancerId;
+}
+
 function assignment(dancer: FormationDancer) {
   return {
     x: dancer.x,
@@ -56,12 +68,13 @@ export function resolveReviewIssue<T extends ReviewableItem>(
   if (!issues || !issue || issue.status !== "open") return item;
 
   const selectedDancerId = payload.dancerId;
+  const sourceDancerId = reviewIssueDancerId(item.dancers, issue);
   if (selectedDancerId !== undefined) {
     const validChoice =
       issue.reason === "identity-ambiguous" &&
-      issue.dancerId !== undefined &&
+      sourceDancerId !== undefined &&
       (issue.candidateDancerIds?.includes(selectedDancerId) ?? false) &&
-      item.dancers.some((dancer) => dancer.id === issue.dancerId) &&
+      item.dancers.some((dancer) => dancer.id === sourceDancerId) &&
       item.dancers.some((dancer) => dancer.id === selectedDancerId);
     if (!validChoice) return item;
   }
@@ -69,22 +82,28 @@ export function resolveReviewIssue<T extends ReviewableItem>(
   const canChooseCandidate = selectedDancerId !== undefined;
   const shouldSwap =
     canChooseCandidate &&
-    issue.dancerId !== selectedDancerId &&
-    item.isManuallyEdited !== true;
+    sourceDancerId !== selectedDancerId;
   const dancers = shouldSwap
-    ? swapDancerSlotAssignments(item.dancers, issue.dancerId!, selectedDancerId)
+    ? swapDancerSlotAssignments(item.dancers, sourceDancerId!, selectedDancerId)
     : item.dancers;
-  const reviewIssues = issues.map((candidate) =>
-    candidate.issueId === payload.issueId
+  const reviewIssues = issues.map((candidate) => {
+    const previousId = reviewIssueDancerId(item.dancers, candidate);
+    // Evidence follows the physical assignment, not the numbered slot it left.
+    const dancerId = shouldSwap
+      ? previousId === sourceDancerId ? selectedDancerId
+        : previousId === selectedDancerId ? sourceDancerId : previousId
+      : previousId;
+    const rebound = dancerId === candidate.dancerId ? candidate : { ...candidate, dancerId };
+    return candidate.issueId === payload.issueId
       ? {
-          ...candidate,
+          ...rebound,
           status: "resolved" as const,
           candidateDancerIds: canChooseCandidate
             ? [selectedDancerId!]
             : candidate.candidateDancerIds,
         }
-      : candidate,
-  );
+      : rebound;
+  });
 
   return {
     ...item,

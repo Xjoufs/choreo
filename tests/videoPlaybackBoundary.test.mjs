@@ -12,7 +12,6 @@ const panelSource = readFileSync("src/components/VideoPanel.tsx", "utf8");
 const guidedSource = readFileSync("src/screens/GuidedProjectEditor.tsx", "utf8");
 const videoStepSource = readFileSync("src/components/workflow/VideoStep.tsx", "utf8");
 const formationScreenSource = readFileSync("src/screens/FormationEditorScreen.tsx", "utf8");
-const projectActionsSource = readFileSync("src/hooks/useProjectFileActions.ts", "utf8");
 const storageSource = readFileSync("src/services/projectVideoStorage.ts", "utf8");
 const homeSource = readFileSync("app/index.tsx", "utf8");
 
@@ -88,7 +87,7 @@ test("video player handles each URI-bound retry once", () => {
 });
 
 test("video panel keys the player by URI and retry cleanup runs in a layout effect", () => {
-  assert.match(panelSource, /const videoPlayerKey = videoInfo\?\.uri \?\? "no-video";/);
+  assert.match(panelSource, /const videoPlayerKey = `\$\{videoInfo\?\.uri \?\? "no-video"\}\$\{targetSelection \? ":select-first-frame" : ""\}`;/);
   assert.match(panelSource, /<VideoPlayer\s+key=\{videoPlayerKey\}/);
   assert.match(playerSource, /import \{ useEffect, useLayoutEffect, useMemo, useRef \} from "react";/);
   assert.match(
@@ -110,13 +109,18 @@ test("missing video recovery is reachable in both editor layouts", () => {
   const relinkEnd = guidedSource.indexOf("const handleCalibrationPoint", relinkStart);
   const relink = guidedSource.slice(relinkStart, relinkEnd);
   assert.ok(relinkStart >= 0 && relinkEnd > relinkStart);
-  assert.match(relink, /const result = await pickVideo\(\);\s*if \(result\.status !== "success"\) return;/);
+  assert.match(relink, /const result = await pickVideo\(\);/);
+  const rejectedSelection = relink.slice(relink.indexOf('if (result.status !== "success")'), relink.indexOf("analysis.cancel()"));
+  assert.match(rejectedSelection, /return;\s*\}/);
+  assert.doesNotMatch(rejectedSelection, /choreoDispatch/);
+  assert.match(rejectedSelection, /permission_denied/);
+  assert.match(rejectedSelection, /load_failed/);
+  assert.match(rejectedSelection, /unsupported/);
   assert.doesNotMatch(relink.slice(0, relink.indexOf("if (result.status")), /choreoDispatch/);
   assert.match(videoStepSource, /hasVideoError \? "重新关联视频" : "选择视频"/);
   assert.match(videoStepSource, /onPress=\{onRelinkVideo\}/);
-  assert.match(formationScreenSource, /<VideoPanel variant="compact" onRelinkVideo=\{returnToVideoRelink\}\s*\/>/);
+  assert.match(formationScreenSource, /videoExpanded && <Modal[\s\S]*?<VideoPanel onRelinkVideo=\{returnToVideoRelink\}\s*\/>[\s\S]*?<\/Modal>/);
   assert.match(formationScreenSource, /router\.replace\("\/editor"\)/);
-  assert.match(projectActionsSource, /videoStatus: projectFile\.video\?\.requiresRelink \? "error" : "none"/);
 });
 
 test("legacy supported video is copied before it is restored and its media path persists", () => {

@@ -22,6 +22,7 @@ import { useChoreography } from "../state/useChoreography";
  */
 export function useFormationEditor(
   stageRef: RefObject<View | HTMLDivElement | null>,
+  shortcuts?: { onUndo?: () => void; onRedo?: () => void },
 ) {
   const { state, dispatch } = useChoreography();
 
@@ -110,6 +111,8 @@ export function useFormationEditor(
       // 归一化 (0–1) → viewBox (0–100)
       const x = Math.round(nx * 100 * 100) / 100;
       const y = Math.round(ny * 100 * 100) / 100;
+      const dancer = selectedFormation.dancers.find((d) => d.id === dancerId);
+      if (!dancer || (dancer.x === x && dancer.y === y)) return;
 
       const updatedDancers = selectedFormation.dancers.map((d) =>
         d.id === dancerId
@@ -180,6 +183,28 @@ export function useFormationEditor(
     [dispatch],
   );
 
+  const setDancerColors = useCallback(
+    (dancerIds: number[], color: string) => {
+      dispatch({ type: "SET_DANCER_COLORS", payload: { dancerIds, color } });
+    },
+    [dispatch],
+  );
+
+  const updateDancers = useCallback((updates: FormationDancer[]) => {
+    if (!selectedFormationId || !selectedFormation) return;
+    const byId = new Map(updates.map(d => [d.id, d]));
+    const dancers = selectedFormation.dancers.map(d => byId.has(d.id) ? { ...d, ...byId.get(d.id) } : d);
+    if (JSON.stringify(dancers) === JSON.stringify(selectedFormation.dancers)) return;
+    dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: selectedFormationId, dancers } });
+  }, [dispatch, selectedFormationId, selectedFormation]);
+
+  const removeDancers = useCallback((ids: number[]) => {
+    if (!selectedFormationId || !selectedFormation || !ids.length) return;
+    dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: {
+      formationId: selectedFormationId, dancers: selectedFormation.dancers.filter(d => !ids.includes(d.id)),
+    } });
+  }, [dispatch, selectedFormationId, selectedFormation]);
+
   /* ── 复制当前队形 ────────────────────────────────────── */
 
   const copyFormation = useCallback(() => {
@@ -231,6 +256,7 @@ export function useFormationEditor(
       evtPageY: number,
       evtClientX: number,
       evtClientY: number,
+      options?: { locationX?: number; locationY?: number; allowOutside?: boolean },
     ): { x: number; y: number } | null => {
       const el = stageRef.current;
 
@@ -252,12 +278,30 @@ export function useFormationEditor(
         const nx = (clientX - rect.left) / rect.width;
         const ny = (clientY - rect.top) / rect.height;
         if (!Number.isFinite(nx) || !Number.isFinite(ny)) return null;
-        if (nx < 0 || nx > 1 || ny < 0 || ny > 1) return null;
+        if (!options?.allowOutside && (nx < 0 || nx > 1 || ny < 0 || ny > 1)) return null;
 
         return { x: nx, y: ny };
       }
 
-      // Native fallback: page coordinates are relative to measureInWindow.
+      const layout = stageLayoutRef.current;
+      // The empty touch overlay receives stage-relative coordinates even when
+      // an ancestor moves (e.g. video collapse) without a new stage onLayout.
+      if (Number.isFinite(options?.locationX) && Number.isFinite(options?.locationY)) {
+        if (layout.width <= 0 || layout.height <= 0) return null;
+        const x = options!.locationX! / layout.width;
+        const y = options!.locationY! / layout.height;
+        if (!options?.allowOutside && (x < 0 || x > 1 || y < 0 || y > 1)) return null;
+        return { x, y };
+      }
+
+      if (options?.allowOutside) {
+        if (layout.width <= 0 || layout.height <= 0) return null;
+        const x = (evtPageX - layout.x) / layout.width;
+        const y = (evtPageY - layout.y) / layout.height;
+        return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+      }
+
+      // Native fallback for events without local coordinates.
       return nativePagePointToNormalizedStage(
         evtPageX,
         evtPageY,
@@ -275,20 +319,23 @@ export function useFormationEditor(
     const handleKeyDown = (e: KeyboardEvent) => {
       const isCtrl = e.ctrlKey || e.metaKey;
       if (!isCtrl) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target?.tagName ?? "")) return;
+      const key = e.key.toLowerCase();
 
-      if (e.key === "z" && !e.shiftKey) {
+      if (key === "z" && !e.shiftKey) {
         e.preventDefault();
-        dispatch({ type: "UNDO_FORMATION_EDIT" });
+        (shortcuts?.onUndo ?? undo)();
       }
-      if (e.key === "y" || (e.key === "z" && e.shiftKey)) {
+      if (key === "y" || (key === "z" && e.shiftKey)) {
         e.preventDefault();
-        dispatch({ type: "REDO_FORMATION_EDIT" });
+        (shortcuts?.onRedo ?? redo)();
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [dispatch]);
+  }, [undo, redo, shortcuts?.onUndo, shortcuts?.onRedo]);
 
   /* ── API ──────────────────────────────────────────────── */
 
@@ -303,6 +350,8 @@ export function useFormationEditor(
     canUndo,
     /** 是否有可重做的历史 */
     canRedo,
+    canUndoHere: state.formationEditHistoryPast.at(-1)?.selectedFormationId === selectedFormationId,
+    canRedoHere: state.formationEditHistoryFuture[0]?.selectedFormationId === selectedFormationId,
     /** stageLayout ref（仅 Native fallback，Web 使用 getBoundingClientRect） */
     stageLayoutRef,
     /** 屏幕坐标 → viewBox 坐标转换 */
@@ -314,6 +363,8 @@ export function useFormationEditor(
     addDancer,
     /** 拖动舞者到新位置 */
     moveDancer,
+    updateDancers,
+    removeDancers,
     /** 删除指定舞者 */
     deleteDancer,
     /** 修改舞者名称 */
@@ -322,6 +373,7 @@ export function useFormationEditor(
     setDancerDepthLayer,
     /** 设置同一舞者在整支舞中的显示颜色 */
     setDancerColor,
+    setDancerColors,
     /** 复制当前队形 */
     copyFormation,
     /** 撤销 */

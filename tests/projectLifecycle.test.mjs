@@ -1,0 +1,546 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import test from "node:test";
+
+const require = createRequire(import.meta.url);
+const ts = require("typescript");
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+const deferred = () => {
+  let resolve;
+  let reject;
+  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+};
+
+function harness(initialDisk = null) {
+  let disk = initialDisk;
+  let readError = null;
+  let writeGate = null;
+  let state = projectState();
+  let cursor = 0;
+  let effects = [];
+  let focus;
+  let blur;
+  const slots = [];
+  const actions = [];
+  const editorActions = [];
+  const alerts = [];
+  const routes = [];
+  const element = (type, props) => typeof type === "function"
+    ? type(props ?? {}) : { type, props: props ?? {} };
+  const memo = (factory, deps) => {
+    const index = cursor++;
+    const prior = slots[index];
+    if (!prior || !deps || deps.some((dep, i) => !Object.is(dep, prior.deps?.[i]))) {
+      slots[index] = { value: factory(), deps };
+    }
+    return slots[index].value;
+  };
+  const react = {
+    ...require("react"),
+    useState(initial) {
+      const index = cursor++;
+      if (!(index in slots)) slots[index] = typeof initial === "function" ? initial() : initial;
+      return [slots[index], (value) => { slots[index] = typeof value === "function" ? value(slots[index]) : value; }];
+    },
+    useRef: (value) => memo(() => ({ current: value }), []),
+    useMemo: memo,
+    useCallback: (callback, deps) => memo(() => callback, deps),
+    useEffect(callback, deps) {
+      const index = cursor++;
+      const prior = slots[index];
+      if (!prior || !deps || deps.some((dep, i) => !Object.is(dep, prior.deps?.[i]))) {
+        effects.push(() => {
+          prior?.cleanup?.();
+          slots[index] = { deps, cleanup: callback() };
+        });
+      }
+    },
+  };
+  const stubs = {
+    react,
+    "react/jsx-runtime": { jsx: element, jsxs: element, Fragment: "Fragment" },
+    "@react-native-async-storage/async-storage": {
+      async getItem() {
+        if (readError) {
+          const error = readError;
+          readError = null;
+          throw error;
+        }
+        return disk;
+      },
+      async setItem(_key, value) {
+        const gate = writeGate;
+        writeGate = null;
+        if (gate) await gate.promise;
+        disk = value;
+      },
+    },
+    "react-native": {
+      ...Object.fromEntries(["ActivityIndicator", "Pressable", "SafeAreaView", "ScrollView", "Text", "View"].map((name) => [name, name])),
+      Alert: { alert: (...args) => alerts.push(args) },
+      StyleSheet: { create: (styles) => styles }, Platform: { OS: "web" },
+    },
+    "@expo/vector-icons": { Feather: "Feather" },
+    "expo-linear-gradient": { LinearGradient: "LinearGradient" },
+    "expo-router": { router: { push: (route) => routes.push(route) }, useFocusEffect: (callback) => { focus = callback; } },
+    StageArtwork: { __esModule: true, default: "StageArtwork" },
+    FormationViewerStage: { __esModule: true, default: "FormationViewerStage" },
+    "expo-document-picker": { getDocumentAsync: async () => ({ canceled: false, assets: [{ uri: "import.dance" }] }) },
+    "expo-file-system": { File: class { async text() { return h.importJSON; } }, Paths: {} },
+    "expo-sharing": {},
+    LanguageContext: { useTranslation: () => ({ t: (_group, key) => key }) },
+    useChoreography: { useChoreography: () => ({ state, dispatch: (action) => actions.push(action) }) },
+    useEditor: { useEditor: () => ({ state: editorState(), dispatch: (action) => editorActions.push(action) }) },
+    useVideoPicker: { useVideoPicker: () => ({ isRealPickerAvailable: false, isLoading: false }) },
+  };
+  const cache = new Map();
+  function load(file) {
+    const filename = path.resolve(file);
+    if (cache.has(filename)) return cache.get(filename).exports;
+    const module = { exports: {} };
+    cache.set(filename, module);
+    const output = ts.transpileModule(readFileSync(filename, "utf8"), {
+      compilerOptions: { esModuleInterop: true, jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+    }).outputText;
+    const localRequire = (specifier) => {
+      if (specifier in stubs) return stubs[specifier];
+      if (path.basename(specifier) in stubs) return stubs[path.basename(specifier)];
+      if (!specifier.startsWith(".")) return require(specifier);
+      const base = path.resolve(path.dirname(filename), specifier);
+      const target = [base + ".ts", base + ".tsx", path.join(base, "index.ts")].find(existsSync);
+      assert.ok(target, `Missing production dependency ${base}`);
+      return load(target);
+    };
+    new Function("require", "module", "exports", output)(localRequire, module, module.exports);
+    return module.exports;
+  }
+  const h = {
+    load, actions, editorActions, alerts, routes, importJSON: "",
+    get disk() { return disk; },
+    set disk(value) { disk = value; },
+    set state(value) { state = value; },
+    failNextRead(error) { readError = error; },
+    gateNextWrite() { writeGate = deferred(); return writeGate; },
+    focus() { blur?.(); blur = focus(); },
+    blur() { blur?.(); blur = null; },
+    unmount() { slots.forEach((slot) => slot?.cleanup?.()); },
+    render(hook) {
+      cursor = 0;
+      effects = [];
+      const result = hook();
+      effects.forEach((effect) => effect());
+      return result;
+    },
+  };
+  h.storage = load("src/services/projectStorage.ts");
+  return h;
+}
+
+function find(node, predicate) {
+  if (!node || typeof node !== "object") return null;
+  if (predicate(node)) return node;
+  return [node.props?.children].flat(Infinity).map((child) => find(child, predicate)).find(Boolean) ?? null;
+}
+
+function visibleText(node) {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (!node || typeof node !== "object") return "";
+  return [node.props?.children].flat(Infinity).map(visibleText).join(" ");
+}
+
+function formation(id, time, count = 2) {
+  return { formationId: id, name: id, videoTime: time, isAIGenerated: false, isManuallyEdited: true,
+    dancers: Array.from({ length: count }, (_, i) => ({ id: i + 1, name: String(i + 1), x: 20 + i * 20, y: 40 })) };
+}
+
+test("list summaries use actual earliest current formations and preserve old records without writing", async () => {
+  const h = harness();
+  const state = projectState();
+  state.choreography.formations = [formation("late", 9), formation("first", 1)];
+  state.analysisPreview = { ...analysis("preview"), formations: [formation("preview", 0, 6)] };
+  await h.storage.saveProject(state, editorState());
+  const disk = JSON.parse(h.disk);
+  disk.entries[0].dancerCount = 99;
+  const reopened = harness(JSON.stringify(disk));
+  const before = reopened.disk;
+  const [entry] = await reopened.storage.getProjectList();
+  assert.equal(entry.summary?.formation?.formationId, "first");
+  assert.equal(entry.summary.hasFormations, true);
+  assert.equal(entry.summary.hasPreview, true);
+  assert.equal(entry.dancerCount, 2);
+  assert.equal(reopened.disk, before);
+  assert.equal(JSON.parse(disk.records[entry.id]).summary, undefined);
+});
+
+test("preview-only, empty and corrupt projects retain honest list summaries", async () => {
+  const h = harness();
+  const state = projectState();
+  state.analysisPreview = { ...analysis("preview"), formations: [formation("preview", 2, 3)] };
+  await h.storage.saveProject(state, editorState());
+  await h.storage.saveProject(projectState("empty"), editorState());
+  const disk = JSON.parse(h.disk);
+  disk.entries.push({ id: "bad", title: "Broken", savedAt: "2026-01-01", dancerCount: 6, hasVideo: false, hasCalibration: false });
+  disk.records.bad = "not JSON";
+  const reopened = harness(JSON.stringify(disk));
+  const entries = await reopened.storage.getProjectList();
+  assert.equal(entries.length, 3);
+  assert.equal(entries[0].summary?.formation, null);
+  assert.equal(entries[0].summary.hasFormations, false);
+  assert.equal(entries[1].summary.hasFormations, false);
+  assert.equal(entries[1].summary.hasPreview, true);
+  assert.equal(entries[1].summary.formation.formationId, "preview");
+  assert.equal(entries[1].dancerCount, 3);
+  assert.equal(entries[2].summary.unreadable, true);
+  assert.equal(entries[2].summary.formation, null);
+});
+
+test("home renders actual dancers and editable state without calibration", async () => {
+  const h = harness();
+  const state = projectState();
+  state.choreography.formations = [formation("manual", 0)];
+  await h.storage.saveProject(state, editorState());
+  const screen = h.load("app/index.tsx").default;
+  h.render(screen); h.focus(); await tick();
+  const card = find(h.render(screen), (node) => node.props?.accessibilityLabel === "打开项目 First project");
+  assert.match(visibleText(card), /可继续编辑/);
+  assert.doesNotMatch(visibleText(card), /等待校正/);
+  assert.deepEqual(find(card, (node) => node.type === "FormationViewerStage")?.props.dancers, state.choreography.formations[0].dancers);
+});
+
+test("home distinguishes read failure from empty and retry restores saved cards", async () => {
+  const source = harness();
+  await source.storage.saveProject(projectState(), editorState());
+  const h = harness(source.disk);
+  h.failNextRead(new Error("read failed"));
+  const screen = h.load("app/index.tsx").default;
+  h.render(screen); h.focus(); await tick();
+  const failed = h.render(screen);
+  assert.match(visibleText(failed), /项目列表读取失败/);
+  assert.doesNotMatch(visibleText(failed), /还没有保存的项目/);
+  const retry = find(failed, (node) => node.props?.accessibilityLabel === "重试加载项目");
+  assert.ok(retry);
+  await retry.props.onPress(); await tick();
+  assert.ok(find(h.render(screen), (node) => node.props?.accessibilityLabel === "打开项目 First project"));
+});
+
+test("demo and manual entries restore independent editable projects without mock video or autosave", async () => {
+  const h = harness();
+  const screen = h.load("app/index.tsx").default;
+  const tree = h.render(screen);
+  const demo = find(tree, (node) => node.props?.accessibilityLabel === "打开群舞队形示例项目");
+  demo.props.onPress();
+  const first = h.actions.find((action) => action.type === "RESTORE_PROJECT_DATA").payload;
+  assert.equal(first.formations[0]?.dancers.length, 6);
+  assert.equal(first.videoInfo, null);
+  assert.equal(first.autoAnalysis, null);
+  assert.equal(first.analysisPreview, null);
+  assert.equal(first.formations[0].isAIGenerated, false);
+  assert.equal(first.project.title, "群舞队形练习");
+  assert.deepEqual(h.routes.slice(-2), ["/editor", { pathname: "/formation/[formationId]", params: { formationId: first.formations[0].formationId } }]);
+  const { choreographyReducer, initialChoreographyState } = h.load("src/state/ChoreographyContext.tsx");
+  const restored = choreographyReducer(initialChoreographyState, { type: "RESTORE_PROJECT_DATA", payload: first });
+  assert.equal(restored.choreography.formations[0].dancers.length, 6);
+  assert.equal(restored.selectedFormationId, first.formations[0].formationId);
+  first.formations[0].dancers[0].x = 99;
+  demo.props.onPress();
+  const second = h.actions.filter((action) => action.type === "RESTORE_PROJECT_DATA").at(-1).payload;
+  assert.notEqual(second.projectId, first.projectId);
+  assert.notEqual(second.formations[0].dancers[0].x, 99);
+  const manual = find(tree, (node) => node.props?.accessibilityLabel === "手工创建项目");
+  assert.ok(manual);
+  manual.props.onPress();
+  const third = h.actions.filter((action) => action.type === "RESTORE_PROJECT_DATA").at(-1).payload;
+  assert.equal(third.formations.length, 1);
+  assert.deepEqual(third.formations[0].dancers, []);
+  assert.equal(third.videoInfo, null);
+  assert.equal(h.editorActions.at(-1).payload.isPlaying, false);
+  assert.equal(h.disk, null);
+});
+
+function projectState(id = "project-a", title = "First project") {
+  return {
+    projectId: id,
+    projectCreatedAt: "2026-01-02T03:04:05.000Z",
+    choreography: { title, bpm: 98, timeSignature: "3/4", dancers: [], formations: [], formationMarkers: [], beatMarkers: [1, 2.5], waveform: [] },
+    confirmedIds: [2], correctionPointsMap: {}, correctedPathsMap: {},
+    videoInfo: null, calibration: null, autoAnalysis: null, analysisPreview: null,
+    reviewSource: "current", formationTransitions: [],
+  };
+}
+
+function editorState() {
+  return { beat: 6, segment: "Video", selectedId: 2, editMode: "Move", pathStrength: 60, visible: false, solo: true, currentTime: 3, playbackSpeed: 0.5, isPlaying: true, selectedPointIndex: 3 };
+}
+
+function analysis(applicationStatus) {
+  return {
+    engine: "mediapipe", platform: "ios", model: "mediapipe-pose-landmarker", sampleFps: 1, expectedPeople: 1,
+    processedAt: "2026-01-03T00:00:00.000Z", applicationStatus,
+    frames: [], segments: [], formations: [], formationMarkers: [], formationTransitions: [],
+    nativeDiagnostics: { source: "native", inputUri: "file:///private/container/video.mov" },
+  };
+}
+
+test("repeated and reopened saves update the same local record and retain its creation date", async () => {
+  const h = harness();
+  const state = projectState();
+  assert.equal(await h.storage.saveProject(state, editorState()), "project-a");
+  await h.storage.saveProject(projectState("project-b", "Other"), editorState());
+  state.choreography.title = "Edited";
+  state.projectCreatedAt = "2026-09-08T00:00:00.000Z";
+  await h.storage.saveProject(state, editorState());
+  assert.deepEqual((await h.storage.getProjectList()).map((entry) => entry.id), ["project-a", "project-b"]);
+  const reopened = harness(h.disk);
+  const file = await reopened.storage.loadProject("project-a");
+  assert.equal(file.createdAt, "2026-01-02T03:04:05.000Z");
+  assert.equal(file.project.title, "Edited");
+  await reopened.storage.saveProject(state, editorState());
+  assert.equal((await reopened.storage.getProjectList()).length, 2);
+});
+
+test("overlapping saves serialize immutable call-time snapshots and newest save wins", async () => {
+  const h = harness();
+  const firstState = projectState();
+  const gate = h.gateNextWrite();
+  const first = h.storage.saveProject(firstState, editorState());
+  await tick();
+  const secondState = projectState("project-a", "Newest requested");
+  const second = h.storage.saveProject(secondState, editorState());
+  secondState.choreography.title = "Mutation after save call";
+  secondState.choreography.beatMarkers.push(99);
+  await tick();
+  gate.resolve();
+  await Promise.all([first, second]);
+  const reopened = harness(h.disk);
+  const file = await reopened.storage.loadProject("project-a");
+  assert.ok(file, "The stable local ID must address the saved project");
+  assert.equal(file.project.title, "Newest requested");
+  assert.deepEqual(file.editor.beatMarkers, [1, 2.5]);
+  assert.equal((await reopened.storage.getProjectList()).length, 1);
+});
+
+test("failed save rolls back cached data and the queue accepts a later successful save", async () => {
+  const h = harness();
+  await h.storage.saveProject(projectState(), editorState());
+  const originalDisk = h.disk;
+  const gate = h.gateNextWrite();
+  const failed = h.storage.saveProject(projectState("project-a", "Failed edit"), editorState());
+  const rejection = assert.rejects(failed, /disk full/);
+  await tick();
+  gate.reject(new Error("disk full"));
+  await rejection;
+  assert.equal(h.disk, originalDisk);
+  assert.equal((await h.storage.loadProject("project-a")).project.title, "First project");
+  assert.equal((await h.storage.getProjectList())[0].title, "First project");
+  await h.storage.saveProject(projectState("project-a", "Recovered"), editorState());
+  assert.equal((await h.storage.loadProject("project-a")).project.title, "Recovered");
+});
+
+test("failed initial read rejects the save and a retry preserves existing projects", async () => {
+  const initialDisk = JSON.stringify({
+    entries: [{ id: "existing-project", title: "Saved work" }],
+    records: { "existing-project": JSON.stringify({ version: "0.1.0", project: { title: "Saved work" } }) },
+  });
+  const h = harness(initialDisk);
+  h.failNextRead(new Error("transient read failed"));
+  await assert.rejects(h.storage.saveProject(projectState(), editorState()), /transient read failed/);
+  assert.equal(h.disk, initialDisk);
+
+  assert.equal(await h.storage.saveProject(projectState(), editorState()), "project-a");
+  assert.deepEqual((await h.storage.getProjectList()).map((entry) => entry.id), ["project-a", "existing-project"]);
+  assert.equal((await h.storage.loadProject("existing-project")).project.title, "Saved work");
+  assert.deepEqual(Object.keys(JSON.parse(h.disk).records).sort(), ["existing-project", "project-a"]);
+});
+
+test("invalid persisted stores reject reads and writes without replacing disk or caching partial data", async () => {
+  for (const invalidDisk of [
+    "{broken", "", "null", "[]", "{}",
+    JSON.stringify({ entries: {}, records: {} }),
+    JSON.stringify({ entries: [null], records: {} }),
+    JSON.stringify({ entries: [{ id: "partial-project", title: "Partial" }], records: null }),
+    JSON.stringify({ entries: [], records: [] }),
+    JSON.stringify({ entries: [], records: { "partial-project": 42 } }),
+  ]) {
+    const h = harness(invalidDisk);
+    await assert.rejects(h.storage.getProjectList(), undefined, invalidDisk);
+    await assert.rejects(h.storage.saveProject(projectState(), editorState()), undefined, invalidDisk);
+    assert.equal(h.disk, invalidDisk);
+
+    h.disk = JSON.stringify({ entries: [], records: {} });
+    await h.storage.saveProject(projectState(), editorState());
+    assert.deepEqual((await h.storage.getProjectList()).map((entry) => entry.id), ["project-a"]);
+    assert.deepEqual(Object.keys(JSON.parse(h.disk).records), ["project-a"]);
+  }
+});
+
+test("failed insertion and deletion leave the saved project list unchanged", async () => {
+  const h = harness();
+  await h.storage.saveProject(projectState(), editorState());
+  for (const operation of [
+    () => h.storage.saveProject(projectState("project-b"), editorState()),
+    () => h.storage.deleteProject("project-a"),
+  ]) {
+    const gate = h.gateNextWrite();
+    const rejection = assert.rejects(operation(), /storage unavailable/);
+    await tick();
+    gate.reject(new Error("storage unavailable"));
+    await rejection;
+    assert.deepEqual((await h.storage.getProjectList()).map((entry) => entry.id), ["project-a"]);
+    assert.deepEqual(Object.keys(JSON.parse(h.disk).records), ["project-a"]);
+  }
+  await h.storage.deleteProject("project-a");
+  assert.deepEqual(await h.storage.getProjectList(), []);
+});
+
+test("existing saved snapshots survive updates to a different project", async () => {
+  const legacyJSON = JSON.stringify({ version: "0.1.0", project: { title: "Old snapshot" } });
+  const h = harness(JSON.stringify({ entries: [{ id: "proj_123", title: "Old snapshot" }], records: { proj_123: legacyJSON } }));
+  await h.storage.saveProject(projectState(), editorState());
+  assert.equal(JSON.parse(h.disk).records.proj_123, legacyJSON);
+  assert.deepEqual((await h.storage.getProjectList()).map((entry) => entry.id), ["project-a", "proj_123"]);
+});
+
+test("legacy preview moves to the pending slot and both runs redact portable diagnostics", () => {
+  const h = harness();
+  const state = { ...projectState(), autoAnalysis: analysis("preview"), reviewSource: undefined };
+  const file = h.storage.importProjectJSON(h.storage.exportProjectJSON(state, editorState()));
+  assert.equal(file.autoAnalysis, null);
+  assert.equal(file.analysisPreview.applicationStatus, "preview");
+  assert.equal(file.reviewSource, "preview");
+  assert.equal(file.analysisPreview.nativeDiagnostics.inputUri, "file://[device-path-redacted]/video.mov");
+  state.autoAnalysis = analysis("applied");
+  state.analysisPreview = analysis("preview");
+  state.reviewSource = "current";
+  const exported = JSON.parse(h.storage.exportProjectJSON(state, editorState()));
+  assert.equal(exported.projectId, undefined);
+  assert.equal(exported.projectCreatedAt, undefined);
+  assert.equal(exported.autoAnalysis.nativeDiagnostics.inputUri, "file://[device-path-redacted]/video.mov");
+  assert.equal(exported.analysisPreview.nativeDiagnostics.inputUri, "file://[device-path-redacted]/video.mov");
+  assert.equal(exported.reviewSource, "current");
+});
+
+test("old-format previews normalize native frames when imported into the pending slot", () => {
+  const h = harness();
+  const legacy = analysis("preview");
+  delete legacy.engine;
+  legacy.frames = [{
+    timestamp: 0, imageSize: { width: 100, height: 100 },
+    persons: [{ id: "legacy-track", confidence: 0.8, bbox: { x: 10, y: 20, width: 30, height: 60 }, footPoint: { x: 25, y: 80 }, keypoints: [] }],
+  }];
+  const file = h.storage.importProjectJSON(JSON.stringify({
+    version: "0.1.0", project: { title: "Legacy" }, formations: [], autoAnalysis: legacy,
+  }));
+  assert.equal(file.autoAnalysis, null);
+  assert.equal(file.reviewSource, "preview");
+  assert.equal(file.analysisPreview.engine, "mediapipe");
+  assert.equal(file.analysisPreview.frames[0].persons[0].trackId, "legacy-track");
+  assert.equal(file.analysisPreview.frames[0].persons[0].bbox.x2, 40);
+  assert.equal(file.analysisPreview.frames[0].needsReview, true);
+});
+
+test("import restores project metadata and editor state with a fresh local identity", async () => {
+  const h = harness();
+  h.importJSON = h.storage.exportProjectJSON(projectState(), editorState());
+  const hook = h.load("src/hooks/useProjectFileActions.ts").useProjectFileActions;
+  await h.render(hook).importProject();
+  const restored = h.actions.find((action) => action.type === "RESTORE_PROJECT_DATA").payload;
+  assert.deepEqual(restored.project, { title: "First project", bpm: 98, timeSignature: "3/4" });
+  assert.deepEqual(restored.beatMarkers, [1, 2.5]);
+  assert.ok(restored.projectId);
+  assert.notEqual(restored.projectId, "project-a");
+  assert.equal(h.editorActions[0].payload.isPlaying, false);
+  assert.equal(h.editorActions[0].payload.selectedPointIndex, null);
+  assert.equal(h.editorActions[0].payload.currentTime, 3);
+  await h.render(hook).importProject();
+  assert.notEqual(h.actions.filter((action) => action.type === "RESTORE_PROJECT_DATA")[1].payload.projectId, restored.projectId);
+});
+
+test("save completion after switching projects does not change status or announce success", async () => {
+  const h = harness();
+  const hook = h.load("src/hooks/useProjectFileActions.ts").useProjectFileActions;
+  const gate = h.gateNextWrite();
+  const saving = h.render(hook).save();
+  await tick();
+  h.state = projectState("project-b");
+  h.render(hook);
+  gate.resolve();
+  await saving;
+  assert.equal(h.render(hook).saveStatus, "idle");
+  assert.deepEqual(h.alerts, []);
+  assert.equal((await h.storage.getProjectList())[0].id, "project-a");
+});
+
+test("save failure after switching projects does not show an unrelated error", async () => {
+  const h = harness();
+  const hook = h.load("src/hooks/useProjectFileActions.ts").useProjectFileActions;
+  const gate = h.gateNextWrite();
+  const saving = h.render(hook).save();
+  await tick();
+  h.state = projectState("project-b");
+  h.render(hook);
+  gate.reject(new Error("disk full"));
+  await saving;
+  assert.equal(h.render(hook).saveStatus, "idle");
+  assert.deepEqual(h.alerts, []);
+});
+
+test("saving the current project reports success and unmounted saves stay quiet", async () => {
+  const h = harness();
+  const hook = h.load("src/hooks/useProjectFileActions.ts").useProjectFileActions;
+  await h.render(hook).save();
+  assert.equal(h.render(hook).saveStatus, "saved");
+  assert.equal(h.alerts.length, 1);
+  h.unmount();
+
+  const late = harness();
+  const gate = late.gateNextWrite();
+  const saving = late.render(late.load("src/hooks/useProjectFileActions.ts").useProjectFileActions).save();
+  await tick();
+  late.unmount();
+  gate.resolve();
+  await saving;
+  assert.deepEqual(late.alerts, []);
+  assert.equal((await late.storage.getProjectList())[0].id, "project-a");
+});
+
+test("home focus refreshes saved cards and reopening retains identity and metadata", async () => {
+  const h = harness();
+  const screen = h.load("app/index.tsx").default;
+  h.render(screen);
+  h.focus();
+  await tick();
+  assert.equal(find(h.render(screen), (node) => node.props?.accessibilityLabel === "打开项目 First project"), null);
+  h.blur();
+  await h.storage.saveProject(projectState(), editorState());
+  h.focus();
+  await tick();
+  const card = find(h.render(screen), (node) => node.props?.accessibilityLabel === "打开项目 First project");
+  assert.ok(card, "Returning home must show projects saved while the screen was unfocused");
+  await card.props.onPress();
+  const restored = h.actions.find((action) => action.type === "RESTORE_PROJECT_DATA").payload;
+  assert.equal(restored.projectId, "project-a");
+  assert.equal(restored.projectCreatedAt, "2026-01-02T03:04:05.000Z");
+  assert.deepEqual(restored.project, { title: "First project", bpm: 98, timeSignature: "3/4" });
+  assert.deepEqual(restored.beatMarkers, [1, 2.5]);
+  assert.equal(restored.videoStatus, "none");
+  assert.equal(h.editorActions[0].payload.isPlaying, false);
+  assert.equal(h.editorActions[0].payload.selectedPointIndex, null);
+  assert.deepEqual(h.routes, ["/editor"]);
+});
+
+test("legacy imports use fixed project and editor defaults instead of the previous editor", async () => {
+  const h = harness();
+  h.importJSON = JSON.stringify({ version: "0.1.0", project: {}, formations: [] });
+  await h.render(h.load("src/hooks/useProjectFileActions.ts").useProjectFileActions).importProject();
+  const restored = h.actions.find((action) => action.type === "RESTORE_PROJECT_DATA").payload;
+  assert.deepEqual(restored.project, { title: "Contemporary Piece", bpm: 120, timeSignature: "4/4" });
+  assert.deepEqual(restored.beatMarkers, []);
+  assert.deepEqual(h.editorActions[0].payload, {
+    beat: 32, segment: "Stage", selectedId: 4, editMode: "Select", pathStrength: 80,
+    visible: true, solo: false, currentTime: 0, playbackSpeed: 1,
+    isPlaying: false, selectedPointIndex: null,
+  });
+});

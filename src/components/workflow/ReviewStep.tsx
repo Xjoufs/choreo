@@ -20,6 +20,10 @@ import { buildReviewVideoLabels } from "./reviewVideoOverlay";
 
 export interface ReviewStepProps {
   pendingApplication: boolean;
+  onSelectReviewSource?: (source: "current" | "preview") => void;
+  analysisError?: string | null;
+  onRetryAnalysis?: () => void;
+  onPrepareVideo?: () => void;
   onApplyAnalysis: () => void;
   onOpenFormation: (formationId: string) => void;
   onCreateFormation: () => void;
@@ -31,6 +35,10 @@ export interface ReviewStepProps {
 
 export default function ReviewStep({
   pendingApplication,
+  onSelectReviewSource,
+  analysisError,
+  onRetryAnalysis,
+  onPrepareVideo,
   onApplyAnalysis,
   onOpenFormation,
   onCreateFormation,
@@ -43,9 +51,15 @@ export default function ReviewStep({
   const { state: editor, dispatch: editorDispatch } = useEditor();
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [detailsExpanded, setDetailsExpanded] = useState(false);
-  const previewAnalysis = state.autoAnalysis?.applicationStatus === "preview"
-    ? state.autoAnalysis
+  const emptyPreview = state.analysisPreview != null && state.analysisPreview.formations.length === 0;
+  const previewAnalysis = state.reviewSource === "preview" && !emptyPreview
+    ? state.analysisPreview
     : null;
+  const canApplyAnalysis = pendingApplication && previewAnalysis !== null;
+  const displayedAnalysis = previewAnalysis ?? state.autoAnalysis;
+  const coverage = (state.reviewSource === "preview" ? state.analysisPreview : state.autoAnalysis)?.targetCoverage;
+  const hasPlayableVideo = state.videoStatus === "loaded" &&
+    Boolean(state.videoInfo?.uri && !state.videoInfo.uri.startsWith("mock://"));
   const formations = previewAnalysis
     ? previewAnalysis.formations
     : state.choreography.formations;
@@ -58,6 +72,9 @@ export default function ReviewStep({
     () => buildReviewSequence(formations, transitions, videoDuration),
     [formations, transitions, videoDuration],
   );
+  const pendingTransitionCount = sequence.filter(
+    (item) => item.type === "transition" && item.transition.needsReview,
+  ).length;
   const preferredItemId = reviewPresentation.groups[0]?.formation.formationId ??
     sequence[0]?.id ?? null;
   const selectedItem = sequence.find((item) => item.id === selectedItemId) ?? null;
@@ -100,25 +117,30 @@ export default function ReviewStep({
       currentDecision!.dancerId,
     ]),
   ), [currentDecision]);
-  const reviewLabels = state.videoStatus === "loaded" && selectedFormation && state.autoAnalysis
+  const reviewLabels = state.videoStatus === "loaded" && selectedFormation && displayedAnalysis
     ? buildReviewVideoLabels({
-        frames: state.autoAnalysis.frames,
+        frames: displayedAnalysis.frames,
         dancers: selectedFormation.dancers,
         currentTime: editor.currentTime,
-        sampleFps: state.autoAnalysis.sampleFps,
+        sampleFps: displayedAnalysis.sampleFps,
         highlightedTrackIds: currentDecision?.sourceTrackIds,
         reviewTrackLabels,
       })
     : [];
 
   const resolveCurrentDecision = (dancerId?: number) => {
-    if (!selectedFormation || !currentDecision) return;
-    for (const step of buildIdentityResolutionSteps(currentDecision.issueIds, dancerId)) {
+    if (!hasPlayableVideo || !selectedFormation || !currentDecision) return;
+    for (const step of buildIdentityResolutionSteps(currentDecision.issueIds, dancerId, selectedFormation.reviewIssues)) {
       onResolveIssue(selectedFormation.formationId, step.issueId, step.dancerId);
     }
   };
 
   const confirmCurrentFormation = () => {
+    if (!hasPlayableVideo) return;
+    if (selectedItem?.type === "transition") {
+      if (selectedItem.transition.needsReview) onConfirmTransitionReview(selectedItem.transition.transitionId);
+      return;
+    }
     if (!selectedFormation) return;
     onConfirmFormationReview(selectedFormation.formationId);
     if (inboundTransition?.transition.needsReview) {
@@ -132,17 +154,92 @@ export default function ReviewStep({
       <View style={styles.heading}>
         <Text style={styles.eyebrow}>复核</Text>
         <Text style={styles.title}>
-          {reviewPresentation.affectedFormationCount > 0
+          {state.reviewSource === "preview" && emptyPreview ? "未生成可用队形"
+            : formations.length === 0 ? "还没有队形"
+            : previewAnalysis ? "分析预览 · 尚未采用" : reviewPresentation.affectedFormationCount > 0
             ? `${reviewPresentation.affectedFormationCount} 个队形需要你确认`
+            : pendingTransitionCount > 0 ? `${pendingTransitionCount} 段过渡需要你确认`
             : "队形已经准备好"}
         </Text>
-        <Text style={styles.subtitle}>先看视频里的真人，再核对下方队形。</Text>
+        <Text style={styles.subtitle}>{state.reviewSource === "preview" && emptyPreview
+          ? "本次分析没有生成可用队形，原始记录和现有作品均已保留。"
+          : previewAnalysis
+          ? state.choreography.formations.length > 0
+            ? "当前作品保持不变。采用预览后才会替换当前队形。"
+            : "预览采用后才能编辑，可先核对下方队形。"
+          : hasPlayableVideo ? "先看视频里的真人，再核对下方队形。" : "可以浏览和编辑队形；人物身份复核需要原视频。"}</Text>
+        {pendingTransitionCount > 0 && (previewAnalysis || reviewPresentation.affectedFormationCount > 0) ? (
+          <Text style={styles.subtitle}>{pendingTransitionCount} 段过渡需要你确认，请选择过渡卡对照视频。</Text>
+        ) : null}
+        {state.analysisPreview && onSelectReviewSource ? (
+          <View accessibilityRole="tablist" style={styles.actions}>
+            {(["current", "preview"] as const).map((source) => (
+              <Pressable key={source} accessibilityRole="tab"
+                accessibilityLabel={source === "current" ? "当前队形" : "分析预览"}
+                accessibilityState={{ selected: state.reviewSource === source }}
+                aria-selected={state.reviewSource === source}
+                style={state.reviewSource === source ? styles.primaryButton : styles.secondaryButton}
+                onPress={() => { setSelectedItemId(null); onSelectReviewSource(source); }}>
+                <Text style={state.reviewSource === source ? styles.selectedSourceText : styles.secondaryButtonText}>{source === "current" ? "当前队形" : "分析预览"}</Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
+        {previewAnalysis && state.choreography.formations.length > 0 && onSelectReviewSource ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="返回当前队形"
+            style={styles.secondaryButton}
+            onPress={() => { setSelectedItemId(null); onSelectReviewSource("current"); }}>
+            <Text style={styles.secondaryButtonText}>返回当前队形</Text>
+          </Pressable>
+        ) : null}
+        {onPrepareVideo ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="视频与分析"
+            style={styles.secondaryButton} onPress={onPrepareVideo}>
+            <Text style={styles.secondaryButtonText}>视频与分析</Text>
+          </Pressable>
+        ) : null}
       </View>
 
       <View style={styles.videoCard}>
+        {coverage ? (
+          <View accessibilityRole="alert" style={styles.questionCard}>
+            <Text style={styles.questionTitle}>跟踪覆盖：{coverage.usableFrameCount}/{coverage.totalFrameCount} 帧</Text>
+            <Text style={styles.questionText}>
+              {coverage.firstRejectedTime !== undefined
+                ? `从 ${coverage.firstRejectedTime.toFixed(1)} 秒起存在未跟住的片段；这些片段没有生成队形，跟丢的人不会自动接回。原始记录已保留，可导出项目排查。`
+                : "所选舞者在抽样帧中都有跟踪结果，仍需对照视频检查是否串人。"}
+              {state.calibration?.calibrated ? "" : " 尚未校准舞台，当前只是画面投影，不是准确俯视位置。"}
+            </Text>
+          </View>
+        ) : null}
+        {analysisError || emptyPreview ? (
+          <View accessibilityRole="alert" style={styles.questionCard}>
+            <Text style={styles.questionTitle}>上次分析未完成</Text>
+            <Text style={styles.questionText}>
+              {analysisError ?? "没有可用的分析队形，现有队形已保留。"}
+            </Text>
+            {onRetryAnalysis && hasPlayableVideo ? (
+              <Pressable accessibilityRole="button" accessibilityLabel="重新分析"
+                style={styles.secondaryButton} onPress={onRetryAnalysis}>
+                <Text style={styles.secondaryButtonText}>重新分析</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
         <VideoPanel reviewLabels={reviewLabels} onRelinkVideo={onRelinkVideo} />
       </View>
-      {currentDecision && reviewLabels.length === 0 ? (
+      {!hasPlayableVideo && state.videoStatus !== "loading" ? (
+        <View style={styles.questionCard}>
+          <Text style={styles.questionText}>
+            {state.videoError?.message ?? "重新关联原视频后即可继续复核人物身份。"}
+          </Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="重新关联视频"
+            style={styles.secondaryButton} onPress={onRelinkVideo}>
+            <Text style={styles.secondaryButtonText}>重新关联视频</Text>
+          </Pressable>
+        </View>
+      ) : null}
+      {hasPlayableVideo && currentDecision && reviewLabels.length === 0 ? (
         <Text style={styles.videoHint}>这个时刻没有看清人物，请前后拖动视频再确认。</Text>
       ) : null}
 
@@ -152,7 +249,9 @@ export default function ReviewStep({
         decision={currentDecision}
         formation={selectedFormation}
         detailsExpanded={detailsExpanded}
-        canOpenFormation={!pendingApplication}
+        canOpenFormation={previewAnalysis === null}
+        canReviewVideo={hasPlayableVideo}
+        confirmIncludesTransition={inboundTransition?.transition.needsReview === true}
         onToggleDetails={() => setDetailsExpanded((value) => !value)}
         onResolve={resolveCurrentDecision}
         onConfirm={confirmCurrentFormation}
@@ -167,7 +266,7 @@ export default function ReviewStep({
         onSelect={selectItem}
       />
 
-      {pendingApplication ? (
+      {canApplyAnalysis ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="使用这些队形"
@@ -200,6 +299,8 @@ function CurrentReviewQuestion({
   formation,
   detailsExpanded,
   canOpenFormation,
+  canReviewVideo,
+  confirmIncludesTransition,
   onToggleDetails,
   onResolve,
   onConfirm,
@@ -211,6 +312,8 @@ function CurrentReviewQuestion({
   formation: Formation | null;
   detailsExpanded: boolean;
   canOpenFormation: boolean;
+  canReviewVideo: boolean;
+  confirmIncludesTransition: boolean;
   onToggleDetails: () => void;
   onResolve: (dancerId?: number) => void;
   onConfirm: () => void;
@@ -219,18 +322,44 @@ function CurrentReviewQuestion({
   if (item?.type === "transition") {
     return (
       <View style={styles.questionCard}>
-        <Text style={styles.questionTitle}>正在查看两个队形之间的移动</Text>
-        <Text style={styles.questionText}>播放视频，观察舞者怎样从上一个队形走到下一个队形。</Text>
+        <Text style={styles.questionTitle}>{item.transition.needsReview ? "这个过渡需要你确认" : "这个过渡已经确认"}</Text>
+        <Text style={styles.questionText}>{canReviewVideo
+          ? "正在查看两个队形之间的移动。播放视频，观察舞者怎样从上一个队形走到下一个队形。"
+          : "重新关联原视频后，才能确认这段过渡。"}</Text>
+        {canReviewVideo && item.transition.needsReview ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="过渡正确"
+            style={styles.primaryButton} onPress={onConfirm}>
+            <Text style={styles.primaryButtonText}>过渡正确</Text>
+          </Pressable>
+        ) : null}
       </View>
     );
   }
   if (!formation) {
     return <View style={styles.clearCard}><Text style={styles.clearText}>还没有可预览的队形</Text></View>;
   }
+  const editButton = canOpenFormation ? (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="打开编辑"
+      accessibilityState={{ disabled: false }}
+      disabled={false}
+      style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
+      onPress={() => onOpenFormation(formation.formationId)}
+    >
+      <Text style={styles.secondaryButtonText}>打开编辑</Text>
+    </Pressable>
+  ) : null;
 
   return (
     <View style={styles.questionCard}>
-      {decision ? (
+      {!canReviewVideo ? (
+        <>
+          <Text style={styles.questionTitle}>{canOpenFormation ? "可以继续编辑队形" : "正在查看待采用队形"}</Text>
+          <Text style={styles.questionText}>视频可播放后才能确认人物身份和识别结果。</Text>
+          {editButton}
+        </>
+      ) : decision ? (
         <>
           <Text style={styles.questionTitle}>画面中标记为 {decision.dancerId} 的人是谁？</Text>
           <Text style={styles.questionText}>播放视频，确认编号是否贴在正确的人身上。</Text>
@@ -256,45 +385,29 @@ function CurrentReviewQuestion({
             ))}
           </View>
         </>
-      ) : group?.diagnosticSummary ? (
+      ) : group?.diagnosticSummary || formation.needsReview ? (
         <>
-          <Text style={styles.questionTitle}>这里有一段没看清</Text>
-          <Text style={styles.questionText}>播放视频看看这个队形是否正确。</Text>
+          <Text style={styles.questionTitle}>{group?.diagnosticSummary ? "这里有一段没看清" : "这个队形需要你确认"}</Text>
+          <Text style={styles.questionText}>{confirmIncludesTransition
+            ? "播放视频检查这个队形，以及从上一队形移动到这里的过渡。"
+            : "播放视频看看这个队形是否正确。"}</Text>
           <View style={styles.actions}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="队形正确"
+              accessibilityLabel={confirmIncludesTransition ? "队形与过渡正确" : "队形正确"}
               style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
               onPress={onConfirm}
             >
-              <Text style={styles.primaryButtonText}>队形正确</Text>
+              <Text style={styles.primaryButtonText}>{confirmIncludesTransition ? "队形与过渡正确" : "队形正确"}</Text>
             </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="打开编辑"
-              accessibilityState={{ disabled: !canOpenFormation }}
-              disabled={!canOpenFormation}
-              style={({ pressed }) => [styles.secondaryButton, !canOpenFormation && styles.disabled, pressed && styles.pressed]}
-              onPress={() => onOpenFormation(formation.formationId)}
-            >
-              <Text style={styles.secondaryButtonText}>打开编辑</Text>
-            </Pressable>
+            {editButton}
           </View>
         </>
       ) : (
         <>
           <Text style={styles.questionTitle}>这个队形已经确认</Text>
-          <Text style={styles.questionText}>可以继续查看下一个队形，或进入编辑页微调。</Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="打开编辑"
-            accessibilityState={{ disabled: !canOpenFormation }}
-            disabled={!canOpenFormation}
-            style={({ pressed }) => [styles.secondaryButton, !canOpenFormation && styles.disabled, pressed && styles.pressed]}
-            onPress={() => onOpenFormation(formation.formationId)}
-          >
-            <Text style={styles.secondaryButtonText}>打开编辑</Text>
-          </Pressable>
+          <Text style={styles.questionText}>{canOpenFormation ? "可以继续查看下一个队形，或进入编辑页微调。" : "可以继续查看下一个队形，确认后采用预览。"}</Text>
+          {editButton}
         </>
       )}
 
@@ -388,7 +501,7 @@ const styles = StyleSheet.create({
     borderRadius: STUDIO_RADIUS.control,
     backgroundColor: STUDIO_COLORS.accent,
   },
-  primaryButtonText: { color: STUDIO_COLORS.text, fontSize: 13, fontWeight: "800" },
+  primaryButtonText: { color: STUDIO_COLORS.background, fontSize: 13, fontWeight: "800" },
   secondaryButton: {
     minHeight: 44,
     justifyContent: "center",
@@ -398,6 +511,7 @@ const styles = StyleSheet.create({
     borderRadius: STUDIO_RADIUS.control,
   },
   secondaryButtonText: { color: STUDIO_COLORS.accent, fontSize: 13, fontWeight: "800" },
+  selectedSourceText: { color: STUDIO_COLORS.background, fontSize: 13, fontWeight: "800" },
   details: { borderTopWidth: 1, borderTopColor: STUDIO_COLORS.hairline, paddingTop: STUDIO_SPACE.xs },
   detailsButton: { minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   detailsButtonText: { color: STUDIO_COLORS.muted, fontSize: 12, fontWeight: "700" },
@@ -429,5 +543,4 @@ const styles = StyleSheet.create({
   },
   createText: { color: STUDIO_COLORS.accent, fontSize: 14, fontWeight: "800" },
   pressed: { opacity: 0.74 },
-  disabled: { opacity: 0.35 },
 });

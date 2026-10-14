@@ -1,0 +1,138 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import test from 'node:test';
+
+const require = createRequire(import.meta.url);
+const ts = require('typescript');
+const sourceRoot = path.resolve(process.env.CHOREO_SOURCE_ROOT ?? '.');
+const fixtureSource = readFileSync(path.join(sourceRoot, 'tests/guidedWorkflowInteractions.test.mjs'), 'utf8');
+const body = fixtureSource.slice(fixtureSource.indexOf('function harness('), fixtureSource.indexOf('\ntest("effect harness'));
+const harness = new Function('require', 'ts', 'sourceRoot', 'path', 'existsSync', 'readFileSync', 'assert', `${body}\nreturn harness;`)(require, ts, sourceRoot, path, existsSync, readFileSync, assert);
+const find = (node, predicate) => !node || typeof node !== 'object' ? null : predicate(node) ? node : [node.props?.children].flat(Infinity).map(child => find(child, predicate)).find(Boolean) ?? null;
+const text = node => typeof node === 'string' || typeof node === 'number' ? String(node) : [node?.props?.children].flat(Infinity).filter(child => child != null).map(text).join(' ');
+const tick = () => new Promise(resolve => setImmediate(resolve));
+
+function project() {
+  const base = harness().state;
+  const formations = [0, 5].map((videoTime, index) => ({
+    formationId: `f${index}`, name: `Formation ${index}`, videoTime,
+    dancers: [{ id: 1, x: 50, y: 50, name: 'One' }],
+    isAIGenerated: true, needsReview: false,
+  }));
+  const transition = { transitionId: 't01', fromFormationId: 'f0', toFormationId: 'f1', startTime: 0, endTime: 5, duration: 5, needsReview: true };
+  return { ...base, videoStatus: 'loaded', videoInfo: { uri: 'file:///stage.mov', duration: 20 },
+    choreography: { ...base.choreography, formations }, formationTransitions: [transition] };
+}
+
+function reviewHarness(state = project()) {
+  const h = harness(state);
+  const component = h.load('src/components/workflow/ReviewStep.tsx').default;
+  const displayed = state.reviewSource === 'preview' ? state.analysisPreview : state;
+  const target = { source: state.reviewSource, processedAt: state.analysisPreview?.processedAt };
+  const props = { pendingApplication: state.reviewSource === 'preview',
+    onConfirmFormationReview: formationId => h.dispatch({ type: 'CONFIRM_FORMATION_REVIEW', payload: formationId, target }),
+    onConfirmTransitionReview: transitionId => h.dispatch({ type: 'CONFIRM_TRANSITION_REVIEW', payload: transitionId, target }),
+  };
+  const render = () => h.render(component, props);
+  render();
+  const sequence = h.load('src/components/workflow/reviewSequenceModel.ts').buildReviewSequence(displayed.formations ?? displayed.choreography.formations, displayed.formationTransitions, 20);
+  const select = id => find(render(), node => node.type === 'FormationReviewSequence').props.onSelect(sequence.find(item => item.id === id));
+  return { h, render, select };
+}
+
+test('a transition-only review requirement remains visible and can be confirmed on its own card', () => {
+  const { h, render, select } = reviewHarness();
+  assert.doesNotMatch(text(render()), /队形已经准备好/, 'Pending transition must not be announced as fully ready');
+  select('t01');
+  const button = find(render(), node => node.props?.accessibilityLabel === '过渡正确');
+  assert.ok(button, 'The selected pending transition needs an explicit confirmation action');
+  button.props.onPress();
+  assert.equal(h.state.formationTransitions[0].needsReview, false);
+  assert.deepEqual(h.actions.map(action => action.type), ['CONFIRM_TRANSITION_REVIEW']);
+  assert.equal(find(render(), node => node.props?.accessibilityLabel === '过渡正确'), null);
+  h.dispatch({ type: 'UNDO_FORMATION_EDIT' });
+  assert.equal(h.state.formationTransitions[0].needsReview, true);
+});
+
+test('the rendered transition confirmation label has readable contrast on its button', () => {
+  const { render, select } = reviewHarness();
+  select('t01');
+  const button = find(render(), node => node.props?.accessibilityLabel === '过渡正确');
+  assert.ok(button);
+  const luminance = hex => {
+    const values = hex.slice(1).match(/../g).map(channel => parseInt(channel, 16) / 255)
+      .map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4);
+    return values[0] * .2126 + values[1] * .7152 + values[2] * .0722;
+  };
+  const foreground = luminance(button.props.children.props.style.color);
+  const background = luminance(button.props.style.backgroundColor);
+  const contrast = (Math.max(foreground, background) + .05) / (Math.min(foreground, background) + .05);
+  assert.ok(contrast >= 4.5, `Observed label contrast: ${contrast.toFixed(2)}:1`);
+});
+
+test('confirming a preview transition never confirms the matching current-work transition', () => {
+  const state = project();
+  state.analysisPreview = { applicationStatus: 'preview', processedAt: 'preview-1',
+    formations: state.choreography.formations, formationTransitions: state.formationTransitions,
+    formationMarkers: [], segments: [], frames: [], sampleFps: 1 };
+  state.reviewSource = 'preview';
+  const { h, render, select } = reviewHarness(state);
+  select('t01');
+  const button = find(render(), node => node.props?.accessibilityLabel === '过渡正确');
+  assert.ok(button, 'Preview transitions need the same direct confirmation action');
+  button.props.onPress();
+  assert.equal(h.state.analysisPreview.formationTransitions[0].needsReview, false);
+  assert.equal(h.state.formationTransitions[0].needsReview, true);
+});
+
+test('a missing video prevents transition approval without hiding the pending requirement', () => {
+  const state = project();
+  state.videoStatus = 'error';
+  state.videoInfo = null;
+  const { h, render, select } = reviewHarness(state);
+  select('t01');
+  assert.equal(find(render(), node => node.props?.accessibilityLabel === '过渡正确'), null);
+  assert.match(text(render()), /过渡.*确认|过渡.*复核/);
+  assert.equal(h.state.formationTransitions[0].needsReview, true);
+});
+
+test('combined formation and inbound-transition approval explicitly names both before approving both', () => {
+  const state = project();
+  state.choreography.formations[1].needsReview = true;
+  const { h, render, select } = reviewHarness(state);
+  select('f1');
+  const button = find(render(), node => node.props?.accessibilityLabel === '队形与过渡正确');
+  assert.ok(button, 'The combined action must disclose that it also approves the inbound transition');
+  button.props.onPress();
+  assert.equal(h.state.choreography.formations[1].needsReview, false);
+  assert.equal(h.state.formationTransitions[0].needsReview, false);
+});
+
+for (const input of ['2.5', '2people', '1e2']) {
+  test(`iOS dancer count rejects non-integer text ${JSON.stringify(input)} rather than truncating it`, async () => {
+    const h = harness(project(), { platform: 'ios' });
+    const hook = h.load('src/hooks/useAutoFormationAnalysis.ts').useAutoFormationAnalysis;
+    const pending = h.render(hook).run(h.state.videoInfo);
+    h.prompts[0][2].find(button => button.text === '开始分析').onPress(input);
+    await tick();
+    const selection = h.render(hook).targetSelection;
+    h.render(hook).cancel();
+    await pending;
+    assert.equal(selection, null, 'Invalid count must not open selection with silently changed person count');
+    assert.equal(h.alerts[0]?.[0], '人数无效');
+  });
+}
+
+test('a valid iOS dancer count keeps the intended target count', async () => {
+  const h = harness(project(), { platform: 'ios' });
+  const hook = h.load('src/hooks/useAutoFormationAnalysis.ts').useAutoFormationAnalysis;
+  const pending = h.render(hook).run(h.state.videoInfo);
+  h.prompts[0][2].find(button => button.text === '开始分析').onPress('3');
+  await tick();
+  assert.equal(h.render(hook).targetSelection.expectedPeople, 3);
+  h.render(hook).cancel();
+  await pending;
+  assert.deepEqual(h.alerts, []);
+});

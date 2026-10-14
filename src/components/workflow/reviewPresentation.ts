@@ -1,4 +1,5 @@
 import type { Formation, FormationReviewIssue } from "../../types/formation";
+import { reviewIssueDancerId } from "../../state/formationReview";
 
 export interface IdentityReviewDecision {
   dancerId: number;
@@ -31,8 +32,18 @@ export interface FormationReviewPresentation {
 export function buildIdentityResolutionSteps(
   issueIds: string[],
   dancerId?: number,
+  issues?: FormationReviewIssue[],
 ): Array<{ issueId: string; dancerId: number | undefined }> {
-  return issueIds.map((issueId, index) => ({
+  let orderedIds = issueIds;
+  if (dancerId !== undefined && issues) {
+    const applicableId = issueIds.find((issueId) => issues.some((issue) =>
+      issue.issueId === issueId && issue.status === "open" &&
+      issue.reason === "identity-ambiguous" && issue.candidateDancerIds?.includes(dancerId),
+    ));
+    if (!applicableId) return [];
+    orderedIds = [applicableId, ...issueIds.filter((issueId) => issueId !== applicableId)];
+  }
+  return orderedIds.map((issueId, index) => ({
     issueId,
     dancerId: index === 0 ? dancerId : undefined,
   }));
@@ -53,13 +64,14 @@ export function buildFormationReviewPresentation(
     const dancerIds = new Set(formation.dancers.map((dancer) => dancer.id));
 
     for (const issue of openIssues) {
+      const dancerId = reviewIssueDancerId(formation.dancers, issue);
       const candidateDancerIds = uniqueSorted(issue.candidateDancerIds ?? []).filter(
-        (candidateId) => candidateId !== issue.dancerId && dancerIds.has(candidateId),
+        (candidateId) => candidateId !== dancerId && dancerIds.has(candidateId),
       );
       if (
         issue.reason !== "identity-ambiguous" ||
-        issue.dancerId === undefined ||
-        !dancerIds.has(issue.dancerId) ||
+        dancerId === undefined ||
+        !dancerIds.has(dancerId) ||
         candidateDancerIds.length === 0
       ) {
         diagnosticIssues.push(issue);
@@ -67,10 +79,10 @@ export function buildFormationReviewPresentation(
       }
 
       const range = visibleRange(issue.startTime, issue.endTime, videoDuration);
-      const existing = identityByDancer.get(issue.dancerId);
+      const existing = identityByDancer.get(dancerId);
       if (!existing) {
-        identityByDancer.set(issue.dancerId, {
-          dancerId: issue.dancerId,
+        identityByDancer.set(dancerId, {
+          dancerId,
           issueIds: [issue.issueId],
           sourceTrackIds: uniqueSortedStrings(issue.sourceTrackIds),
           candidateDancerIds,

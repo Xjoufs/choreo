@@ -18,6 +18,7 @@ const projectStore: Map<string, string> = new Map();
 const projectList: SavedProjectEntry[] = [];
 let hydrated = false;
 let hydratePromise: Promise<void> | null = null;
+let writeQueue: Promise<void> = Promise.resolve();
 
 interface PersistedProjectStore {
   entries: SavedProjectEntry[];
@@ -31,19 +32,25 @@ async function hydrateStore() {
   hydratePromise = (async () => {
     try {
       const raw = await AsyncStorage.getItem(STORAGE_KEY);
-      if (!raw) return;
+      const data = (raw === null ? { entries: [], records: {} } : JSON.parse(raw)) as PersistedProjectStore;
+      if (
+        !data || typeof data !== "object" ||
+        !Array.isArray(data.entries) ||
+        !data.entries.every((entry) => entry && typeof entry === "object" &&
+          typeof entry.id === "string" && typeof entry.title === "string") ||
+        !data.records || typeof data.records !== "object" || Array.isArray(data.records) ||
+        !Object.values(data.records).every((json) => typeof json === "string")
+      ) {
+        throw new Error("Saved project storage is invalid; existing data has been preserved.");
+      }
 
-      const data = JSON.parse(raw) as PersistedProjectStore;
-      projectList.splice(0, projectList.length, ...(data.entries ?? []));
+      projectList.splice(0, projectList.length, ...data.entries);
       projectStore.clear();
-      Object.entries(data.records ?? {}).forEach(([id, json]) => {
+      Object.entries(data.records).forEach(([id, json]) => {
         projectStore.set(id, json);
       });
-    } catch {
-      projectList.splice(0, projectList.length);
-      projectStore.clear();
-    } finally {
       hydrated = true;
+    } finally {
       hydratePromise = null;
     }
   })();
@@ -51,12 +58,17 @@ async function hydrateStore() {
   return hydratePromise;
 }
 
-async function persistStore() {
-  const data: PersistedProjectStore = {
-    entries: projectList,
-    records: Object.fromEntries(projectStore.entries()),
-  };
+async function persistStore(data: PersistedProjectStore) {
   await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  projectList.splice(0, projectList.length, ...data.entries);
+  projectStore.clear();
+  Object.entries(data.records).forEach(([id, json]) => projectStore.set(id, json));
+}
+
+function enqueueWrite<T>(write: () => Promise<T>): Promise<T> {
+  const result = writeQueue.then(write);
+  writeQueue = result.then(() => undefined, () => undefined);
+  return result;
 }
 
 /* ─── Serialization ─────────────────────────────────────── */
@@ -73,11 +85,13 @@ export function stateToProjectFile(
   const now = new Date().toISOString();
   const { choreography, confirmedIds, correctionPointsMap, correctedPathsMap,
     videoInfo, calibration, autoAnalysis, formationTransitions } = state;
+  const analysisPreview = state.analysisPreview ??
+    (autoAnalysis?.applicationStatus === "preview" ? autoAnalysis : null);
 
   return {
     version: "0.1.0",
     appVersion: "0.1.0",
-    createdAt: now,
+    createdAt: state.projectCreatedAt ?? now,
     modifiedAt: now,
     project: {
       title: choreography.title,
@@ -108,7 +122,14 @@ export function stateToProjectFile(
         mediaPath,
         requiresRelink: options.portable || !mediaPath,
       };
-    })() : null,
+    })() : state.videoMetadata ? {
+      ...state.videoMetadata,
+      uri: options.portable ? undefined : state.videoMetadata.uri,
+      mediaPath: !options.portable && state.videoMetadata.mediaPath &&
+        isSafeProjectVideoMediaPath(state.videoMetadata.mediaPath)
+        ? state.videoMetadata.mediaPath : undefined,
+      requiresRelink: true,
+    } : null,
     calibration: calibration ? {
       calibrated: calibration.calibrated,
       corners: calibration.corners,
@@ -121,7 +142,12 @@ export function stateToProjectFile(
       name: typeof f.name === 'string' ? f.name : `队形 (已修复)`,
     })),
     formationMarkers: choreography.formationMarkers,
-    autoAnalysis: serializeAutoAnalysis(autoAnalysis, options.portable === true),
+    autoAnalysis: serializeAutoAnalysis(
+      autoAnalysis?.applicationStatus === "preview" ? null : autoAnalysis,
+      options.portable === true,
+    ),
+    analysisPreview: serializeAutoAnalysis(analysisPreview, options.portable === true),
+    reviewSource: state.reviewSource === "current" || !analysisPreview ? "current" : "preview",
     formationTransitions: formationTransitions ?? [],
     editor: {
       confirmedIds,
@@ -181,7 +207,9 @@ export function importProjectJSON(
 ): DanceProjectFile | null {
   try {
     const parsed = JSON.parse(json) as DanceProjectFile;
-    if (!parsed || !parsed.version || !parsed.project) {
+    if (!parsed || !parsed.version || !parsed.project ||
+      typeof parsed.project !== "object" || Array.isArray(parsed.project) ||
+      (parsed.project.title != null && typeof parsed.project.title !== "string")) {
       return null;
     }
     // 清洗 formations：确保每个 name 是 string
@@ -245,11 +273,17 @@ export function importProjectJSON(
             ? marker.expectedPeople
             : 4,
       }));
-    if (!parsed.autoAnalysis || typeof parsed.autoAnalysis !== "object") {
-      parsed.autoAnalysis = null;
-    } else {
-      parsed.autoAnalysis = normalizePersistedAutoAnalysis(parsed.autoAnalysis);
-    }
+    const autoAnalysis = parsed.autoAnalysis && typeof parsed.autoAnalysis === "object"
+      ? normalizePersistedAutoAnalysis(parsed.autoAnalysis)
+      : null;
+    const analysisPreview = parsed.analysisPreview && typeof parsed.analysisPreview === "object"
+      ? normalizePersistedAutoAnalysis(parsed.analysisPreview)
+      : autoAnalysis?.applicationStatus === "preview" ? autoAnalysis : null;
+    parsed.autoAnalysis = autoAnalysis?.applicationStatus === "preview" ? null : autoAnalysis;
+    parsed.analysisPreview = analysisPreview
+      ? { ...analysisPreview, applicationStatus: "preview" }
+      : null;
+    parsed.reviewSource = parsed.reviewSource === "current" || !analysisPreview ? "current" : "preview";
     if (!Array.isArray(parsed.formationTransitions)) {
       parsed.formationTransitions = [];
     }
@@ -533,28 +567,44 @@ export interface SavedProjectEntry {
   hasCalibration: boolean;
 }
 
+export interface SavedProjectListEntry extends SavedProjectEntry {
+  summary: {
+    formation: Formation | null;
+    hasFormations: boolean;
+    hasPreview: boolean;
+    unreadable: boolean;
+  };
+}
+
 export async function saveProject(
   state: ChoreographyState,
   editor: EditorState,
 ): Promise<string> {
-  await hydrateStore();
-
-  const projectFile = stateToProjectFile(state, editor);
-  const id = `proj_${Date.now()}`;
-  const json = JSON.stringify(projectFile);
-
-  projectStore.set(id, json);
-  projectList.unshift({
-    id,
-    title: projectFile.project.title,
-    savedAt: projectFile.modifiedAt,
-    dancerCount: projectFile.project.dancerCount,
-    hasVideo: projectFile.video !== null,
-    hasCalibration: projectFile.calibration?.calibrated ?? false,
+  const id = state.projectId;
+  // Freeze nested editor/formation data before hydration or another write can yield.
+  const snapshot = JSON.stringify(stateToProjectFile(state, editor));
+  return enqueueWrite(async () => {
+    await hydrateStore();
+    const projectFile = JSON.parse(snapshot) as DanceProjectFile;
+    const existing = projectStore.get(id);
+    if (existing) {
+      const previous = JSON.parse(existing) as DanceProjectFile;
+      projectFile.createdAt = previous.createdAt ?? projectFile.createdAt;
+    }
+    const entry: SavedProjectEntry = {
+      id,
+      title: projectFile.project.title,
+      savedAt: projectFile.modifiedAt,
+      dancerCount: projectFile.project.dancerCount,
+      hasVideo: projectFile.video !== null,
+      hasCalibration: projectFile.calibration?.calibrated ?? false,
+    };
+    await persistStore({
+      entries: [entry, ...projectList.filter((project) => project.id !== id)],
+      records: { ...Object.fromEntries(projectStore), [id]: JSON.stringify(projectFile) },
+    });
+    return id;
   });
-  await persistStore();
-
-  return id;
 }
 
 export async function loadProject(id: string): Promise<DanceProjectFile | null> {
@@ -565,16 +615,36 @@ export async function loadProject(id: string): Promise<DanceProjectFile | null> 
   return importProjectJSON(json);
 }
 
-export async function getProjectList(): Promise<SavedProjectEntry[]> {
+export async function getProjectList(): Promise<SavedProjectListEntry[]> {
   await hydrateStore();
-  return [...projectList];
+  return projectList.map((entry) => {
+    const json = projectStore.get(entry.id);
+    const file = json ? importProjectJSON(json) : null;
+    const current = file?.formations ?? [];
+    const preview = file?.analysisPreview?.formations ?? [];
+    const formations = current.length > 0 ? current : preview;
+    const formation = [...formations].sort((a, b) => a.videoTime - b.videoTime)[0] ?? null;
+    return {
+      ...entry,
+      dancerCount: file ? getProjectDancerCount({ formations }) : entry.dancerCount,
+      summary: {
+        formation,
+        hasFormations: current.length > 0,
+        hasPreview: preview.length > 0,
+        unreadable: file === null,
+      },
+    };
+  });
 }
 
 export async function deleteProject(id: string): Promise<void> {
-  await hydrateStore();
-
-  projectStore.delete(id);
-  const idx = projectList.findIndex((p) => p.id === id);
-  if (idx >= 0) projectList.splice(idx, 1);
-  await persistStore();
+  return enqueueWrite(async () => {
+    await hydrateStore();
+    const records = Object.fromEntries(projectStore);
+    delete records[id];
+    await persistStore({
+      entries: projectList.filter((project) => project.id !== id),
+      records,
+    });
+  });
 }

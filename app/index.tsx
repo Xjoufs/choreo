@@ -1,7 +1,7 @@
 import { Feather } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
-import { router } from "expo-router";
-import { useEffect, useState } from "react";
+import { router, useFocusEffect } from "expo-router";
+import { useCallback, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -15,19 +15,23 @@ import {
 } from "react-native";
 
 import StageArtwork from "../src/components/StageArtwork";
+import FormationViewerStage from "../src/components/FormationViewerStage";
+import ProjectChangeDialog from "../src/components/workflow/ProjectChangeDialog";
 import {
   STUDIO_COLORS,
   STUDIO_RADIUS,
   STUDIO_SPACE,
 } from "../src/constants/theme";
 import { useVideoPicker } from "../src/hooks/useVideoPicker";
+import { useProjectFileActions } from "../src/hooks/useProjectFileActions";
 import { useTranslation } from "../src/i18n/LanguageContext";
 import { getProjectList, loadProject } from "../src/services/projectStorage";
-import type { SavedProjectEntry } from "../src/services/projectStorage";
+import type { SavedProjectListEntry } from "../src/services/projectStorage";
+import { createEditableProject, projectFileToRestoreData } from "../src/services/projectRestore";
 import { resolveProjectVideo } from "../src/services/projectVideoStorage";
 import { useChoreography } from "../src/state/useChoreography";
 import { useEditor } from "../src/state/useEditor";
-import { MOCK_VIDEO_INFO } from "../src/types";
+import { projectDraftFingerprint } from "../src/state/projectDraft";
 import type { VideoInfo } from "../src/types/video";
 
 function parseSavedTimestamp(value: string | undefined): number {
@@ -47,16 +51,61 @@ function formatSavedDate(value: string): string {
   });
 }
 
+function projectStatus(project: SavedProjectListEntry): string {
+  if (project.summary.unreadable) return "无法读取项目";
+  if (project.summary.hasFormations) {
+    return project.summary.hasPreview ? "可继续编辑 · 有待采用预览" : "可继续编辑";
+  }
+  return project.summary.hasPreview ? "待采用预览" : "尚未创建队形";
+}
+
+function ProjectThumbnail({ project }: { project: SavedProjectListEntry }) {
+  return project.summary.formation ? (
+    <FormationViewerStage dancers={project.summary.formation.dancers} />
+  ) : (
+    <View style={styles.emptyThumbnail}>
+      <Text style={styles.emptyText}>{project.summary.unreadable ? "无法读取" : "暂无队形"}</Text>
+    </View>
+  );
+}
+
 export default function HomeScreen() {
-  const { dispatch } = useChoreography();
+  const { state, dispatch } = useChoreography();
+  const projectActions = useProjectFileActions();
+  const { cancelPendingProjectChange } = projectActions;
   const { dispatch: editorDispatch } = useEditor();
   const { pickVideo, isRealPickerAvailable, isLoading } = useVideoPicker();
   const { t } = useTranslation();
-  const [savedProjects, setSavedProjects] = useState<SavedProjectEntry[]>([]);
+  const [savedProjects, setSavedProjects] = useState<SavedProjectListEntry[]>([]);
+  const [projectsLoading, setProjectsLoading] = useState(true);
+  const [projectsError, setProjectsError] = useState(false);
+  const listRequest = useRef(0);
+  const projectRequest = useRef(0);
+  const currentState = useRef(state);
+  currentState.current = state;
 
-  useEffect(() => {
-    getProjectList().then(setSavedProjects).catch(() => setSavedProjects([]));
+  const refreshProjects = useCallback(async () => {
+    const request = ++listRequest.current;
+    setProjectsLoading(true);
+    setProjectsError(false);
+    try {
+      const projects = await getProjectList();
+      if (request === listRequest.current) setSavedProjects(projects);
+    } catch {
+      if (request === listRequest.current) setProjectsError(true);
+    } finally {
+      if (request === listRequest.current) setProjectsLoading(false);
+    }
   }, []);
+
+  useFocusEffect(useCallback(() => {
+    void refreshProjects();
+    return () => {
+      listRequest.current += 1;
+      projectRequest.current += 1;
+      cancelPendingProjectChange();
+    };
+  }, [refreshProjects, cancelPendingProjectChange]));
 
   const resetProjectForVideo = (videoInfo: VideoInfo) => {
     dispatch({
@@ -94,7 +143,13 @@ export default function HomeScreen() {
   };
 
   const handleNewProject = async () => {
+    const request = ++projectRequest.current;
+    const fingerprint = projectDraftFingerprint(state);
+    if (!(await projectActions.confirmProjectChange()) || request !== projectRequest.current) return;
     const result = await pickVideo();
+    if (request !== projectRequest.current || currentState.current.projectId !== state.projectId ||
+      currentState.current.sourceRevision !== state.sourceRevision ||
+      projectDraftFingerprint(currentState.current) !== fingerprint) return;
     if (result.status === "success") {
       resetProjectForVideo(result.videoInfo);
       router.push({ pathname: "/editor", params: { autoAnalyze: "1" } });
@@ -107,13 +162,33 @@ export default function HomeScreen() {
     }
   };
 
-  const handleDemoMode = () => {
-    resetProjectForVideo(MOCK_VIDEO_INFO);
-    router.push("/editor");
+  const handleCreateEditableProject = (kind: "demo" | "manual") => {
+    const request = ++projectRequest.current;
+    const create = () => {
+      if (request !== projectRequest.current) return;
+      const restored = createEditableProject(kind);
+      dispatch({ type: "RESTORE_PROJECT_DATA", payload: restored.choreography });
+      editorDispatch({ type: "RESTORE_EDITOR", payload: restored.editor });
+      router.push("/editor");
+      router.push({
+        pathname: "/formation/[formationId]",
+        params: { formationId: restored.choreography.formations[0].formationId },
+      });
+    };
+    if (!projectActions.hasUnsavedChanges) return create();
+    return projectActions.confirmProjectChange().then((allowed) => { if (allowed) create(); });
   };
 
   const handleLoadProject = async (id: string) => {
+    const request = ++projectRequest.current;
+    if (!(await projectActions.confirmProjectChange()) || request !== projectRequest.current) return;
+    const acceptedState = currentState.current;
+    const fingerprint = projectDraftFingerprint(acceptedState);
+    try {
     const projectFile = await loadProject(id);
+    if (request !== projectRequest.current || currentState.current.projectId !== acceptedState.projectId ||
+      currentState.current.sourceRevision !== acceptedState.sourceRevision ||
+      projectDraftFingerprint(currentState.current) !== fingerprint) return;
     if (!projectFile) {
       Alert.alert(t("settings", "error"), t("settings", "project_not_found"));
       return;
@@ -136,45 +211,31 @@ export default function HomeScreen() {
           selectedAt: parseSavedTimestamp(projectFile.video.selectedAt),
         }
       : null;
-    const formations = projectFile.formations ?? [];
+    const restored = projectFileToRestoreData(projectFile, {
+      projectId: id,
+      videoInfo,
+      videoStatus: resolved.status === "ready" ? "loaded" : projectFile.video ? "error" : "none",
+    });
 
     dispatch({
       type: "RESTORE_PROJECT_DATA",
-      payload: {
-        videoInfo,
-        videoStatus: resolved.status === "ready" ? "loaded" : "error",
-        calibration: projectFile.calibration,
-        confirmedIds: projectFile.editor.confirmedIds,
-        correctionPointsMap: projectFile.editor.correctionPointsMap,
-        correctedPathsMap: projectFile.editor.correctedPathsMap,
-        formations,
-        formationMarkers: projectFile.formationMarkers ?? [],
-        autoAnalysis: projectFile.autoAnalysis ?? null,
-        formationTransitions: projectFile.formationTransitions ?? [],
-        selectedFormationId: formations[0]?.formationId ?? null,
-      },
+      payload: restored.choreography,
     });
     dispatch({
       type: "SET_VIDEO_ERROR",
-      payload: resolved.status === "relink"
+      payload: projectFile.video && resolved.status === "relink"
         ? { code: "VIDEO_MISSING", message: resolved.message }
         : undefined,
     });
     editorDispatch({
       type: "RESTORE_EDITOR",
-      payload: {
-        beat: projectFile.editor.lastBeat,
-        segment: projectFile.editor.lastSegment,
-        selectedId: projectFile.editor.selectedId,
-        editMode: projectFile.editor.editMode,
-        pathStrength: projectFile.editor.pathStrength,
-        visible: projectFile.editor.visible,
-        solo: projectFile.editor.solo,
-        currentTime: projectFile.editor.currentTime,
-        playbackSpeed: projectFile.editor.playbackSpeed,
-      },
+      payload: restored.editor,
     });
     router.push("/editor");
+    } catch {
+      if (request !== projectRequest.current) return;
+      Alert.alert("项目读取失败", "项目内容未更改，请返回首页重试。");
+    }
   };
 
   const featuredProject = savedProjects[0];
@@ -183,6 +244,7 @@ export default function HomeScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
+      <ProjectChangeDialog actions={projectActions} />
       <ScrollView
         style={styles.screen}
         contentContainerStyle={styles.content}
@@ -243,6 +305,15 @@ export default function HomeScreen() {
               <Feather name="arrow-up-right" size={18} color={STUDIO_COLORS.text} />
             )}
           </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="手工创建项目"
+            onPress={() => handleCreateEditableProject("manual")}
+            style={({ pressed }) => [styles.manualButton, pressed && styles.pressed]}
+          >
+            <Feather name="edit-3" size={17} color={STUDIO_COLORS.text} />
+            <Text style={styles.manualButtonText}>手工创建</Text>
+          </Pressable>
         </LinearGradient>
 
         <View style={styles.sectionHeader}>
@@ -252,6 +323,18 @@ export default function HomeScreen() {
           )}
         </View>
 
+        {projectsLoading && <ActivityIndicator accessibilityLabel="正在加载项目" color={STUDIO_COLORS.accent} />}
+        {projectsError && (
+          <View style={styles.emptyProjects}>
+            <View style={styles.emptyCopy}>
+              <Text style={styles.emptyTitle}>项目列表读取失败</Text>
+              <Text style={styles.emptyText}>已保存的项目没有被更改。</Text>
+            </View>
+            <Pressable accessibilityRole="button" accessibilityLabel="重试加载项目" onPress={refreshProjects} style={styles.manualButton}>
+              <Text style={styles.manualButtonText}>重试</Text>
+            </Pressable>
+          </View>
+        )}
         {featuredProject ? (
           <>
             <Pressable
@@ -263,22 +346,17 @@ export default function HomeScreen() {
                 pressed && styles.pressed,
               ]}
             >
-              <StageArtwork compact active={false} />
-              <LinearGradient
-                pointerEvents="none"
-                colors={["transparent", "rgba(9,10,15,0.94)"]}
-                style={styles.projectCoverShade}
-              />
+              <View style={styles.featuredThumbnail}><ProjectThumbnail project={featuredProject} /></View>
               <View style={styles.featuredProjectCopy}>
                 <View style={styles.projectStatusBadge}>
                   <View
                     style={[
                       styles.projectStatusDot,
-                      featuredProject.hasCalibration && styles.projectStatusDotReady,
+                      featuredProject.summary.hasFormations && styles.projectStatusDotReady,
                     ]}
                   />
                   <Text style={styles.projectStatusText}>
-                    {featuredProject.hasCalibration ? "可以继续编辑" : "等待校正"}
+                    {projectStatus(featuredProject)}
                   </Text>
                 </View>
                 <Text style={styles.featuredProjectTitle} numberOfLines={1}>
@@ -307,7 +385,7 @@ export default function HomeScreen() {
                     ]}
                   >
                     <View style={styles.projectThumbnail}>
-                      <StageArtwork compact active={false} />
+                      <ProjectThumbnail project={project} />
                     </View>
                     <View style={styles.projectCopy}>
                       <Text style={styles.projectTitle} numberOfLines={1}>
@@ -316,6 +394,7 @@ export default function HomeScreen() {
                       <Text style={styles.projectMeta}>
                         {project.dancerCount} 人 · {formatSavedDate(project.savedAt)}
                       </Text>
+                      <Text style={styles.projectMeta}>{projectStatus(project)}</Text>
                     </View>
                     <Feather name="chevron-right" size={19} color={STUDIO_COLORS.muted} />
                   </Pressable>
@@ -323,7 +402,7 @@ export default function HomeScreen() {
               </View>
             )}
           </>
-        ) : (
+        ) : !projectsLoading && !projectsError ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="导入第一段舞蹈视频"
@@ -344,7 +423,7 @@ export default function HomeScreen() {
             </View>
             <Feather name="plus" size={20} color={STUDIO_COLORS.muted} />
           </Pressable>
-        )}
+        ) : null}
 
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>先看看怎么用</Text>
@@ -352,7 +431,7 @@ export default function HomeScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="打开群舞队形示例项目"
-          onPress={handleDemoMode}
+          onPress={() => handleCreateEditableProject("demo")}
           style={({ pressed }) => [styles.demoCard, pressed && styles.pressed]}
         >
           <View style={styles.demoNumber}>
@@ -467,6 +546,8 @@ const styles = StyleSheet.create({
     elevation: 6,
   },
   primaryButtonDisabled: { opacity: 0.42 },
+  manualButton: { minHeight: 44, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
+  manualButtonText: { color: STUDIO_COLORS.text, fontSize: 13, fontWeight: "700" },
   primaryButtonText: {
     flex: 1,
     color: STUDIO_COLORS.text,
@@ -493,21 +574,20 @@ const styles = StyleSheet.create({
     fontSize: 11,
   },
   featuredProject: {
-    height: 190,
+    minHeight: 164,
+    padding: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
     overflow: "hidden",
     borderRadius: STUDIO_RADIUS.card,
     backgroundColor: STUDIO_COLORS.surface,
     borderWidth: 1,
     borderColor: STUDIO_COLORS.hairline,
   },
-  projectCoverShade: {
-    ...StyleSheet.absoluteFillObject,
-  },
+  featuredThumbnail: { width: 120, aspectRatio: 1 },
   featuredProjectCopy: {
-    position: "absolute",
-    left: 16,
-    right: 16,
-    bottom: 14,
+    flex: 1,
   },
   projectStatusBadge: {
     alignSelf: "flex-start",
@@ -529,6 +609,7 @@ const styles = StyleSheet.create({
     backgroundColor: STUDIO_COLORS.success,
   },
   projectStatusText: {
+    flexShrink: 1,
     color: STUDIO_COLORS.text,
     fontSize: 9,
     fontWeight: "800",
@@ -562,10 +643,11 @@ const styles = StyleSheet.create({
   },
   projectThumbnail: {
     width: 58,
-    height: 50,
+    aspectRatio: 1,
     overflow: "hidden",
     borderRadius: 13,
   },
+  emptyThumbnail: { width: "100%", aspectRatio: 1, alignItems: "center", justifyContent: "center", backgroundColor: STUDIO_COLORS.raised, borderRadius: 13 },
   projectCopy: { flex: 1, marginHorizontal: 11 },
   projectTitle: {
     color: STUDIO_COLORS.text,

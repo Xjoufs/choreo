@@ -3,6 +3,13 @@
     "version": ">= 13.0.0",
     "appVersionSource": "remote"
   },
+  "submit": {
+    "production": {
+      "ios": {
+        "ascAppId": "6807805506"
+      }
+    }
+  },
   "build": {
     "development": {
       "developmentClient": true,

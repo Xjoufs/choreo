@@ -1,4 +1,5 @@
 import { useEventListener } from "expo";
+import { useIsFocused } from "@react-navigation/native";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { StyleSheet, View } from "react-native";
 import { useVideoPlayer, VideoView } from "expo-video";
@@ -25,6 +26,7 @@ interface VideoPlayerProps {
   isPlaying: boolean;
   playbackSpeed: number;
   currentTime: number;
+  seekRequestId?: number;
   onTimeUpdate: (time: number) => void;
   onEnd: () => void;
   onSeek: (time: number) => void;
@@ -40,6 +42,7 @@ export default function VideoPlayer({
   isPlaying,
   playbackSpeed,
   currentTime,
+  seekRequestId,
   onTimeUpdate,
   onEnd,
   volume,
@@ -48,6 +51,9 @@ export default function VideoPlayer({
   onPlaybackStateChange,
   onDurationChange,
 }: VideoPlayerProps) {
+  const isFocused = useIsFocused();
+  const focusedRef = useRef(isFocused);
+  focusedRef.current = isFocused;
   const hasVideo = Boolean(uri && !uri.startsWith("mock://"));
   const source = useMemo(() => (hasVideo ? { uri: uri! } : null), [hasVideo, uri]);
   const player = useVideoPlayer(source, (instance) => {
@@ -55,18 +61,25 @@ export default function VideoPlayer({
     instance.timeUpdateEventInterval = 0.1;
   });
   const internalTimeRef = useRef(0);
+  const appliedSeekRef = useRef<{ player: typeof player; requestId?: number } | null>(null);
   const playbackEventStateRef = useRef(createPlaybackEventState(uri ?? null));
   const retryLifecycleRef = useRef(createRetryLifecycle(uri ?? null));
   const handledRetryRequestIdRef = useRef(0);
   const retryLifecycle = retryLifecycleRef.current;
+  const playerRef = useRef(player);
+  playerRef.current = player;
 
   useLayoutEffect(() => {
+    retryLifecycle.mounted = true;
     return () => {
       markRetryLifecycleUnmounted(retryLifecycle);
+      // Stop before useVideoPlayer releases its native object in passive cleanup.
+      playerRef.current.pause();
     };
   }, [retryLifecycle]);
 
   const applyPlaybackEvent = (event: VideoPlaybackEvent) => {
+    if (!retryLifecycle.mounted) return;
     const transition = transitionPlaybackEvent(playbackEventStateRef.current, event);
     playbackEventStateRef.current = transition.state;
     if (transition.duration !== undefined) onDurationChange?.(transition.duration);
@@ -74,11 +87,13 @@ export default function VideoPlayer({
   };
 
   useEventListener(player, "timeUpdate", ({ currentTime: nextTime }) => {
+    if (!retryLifecycle.mounted || !focusedRef.current) return;
     internalTimeRef.current = nextTime;
     onTimeUpdate(nextTime);
   });
 
   useEventListener(player, "playToEnd", () => {
+    if (!retryLifecycle.mounted || !focusedRef.current) return;
     onEnd();
   });
 
@@ -125,25 +140,31 @@ export default function VideoPlayer({
   }, [hasVideo, onPlaybackStateChange, player, reloadRequest, retryLifecycle, uri]);
 
   useEffect(() => {
-    if (!hasVideo) return;
-    const target = getExternalSeekTarget(currentTime, internalTimeRef.current);
+    if (!hasVideo || !isFocused) return;
+    const explicitSeek = seekRequestId !== undefined && (
+      appliedSeekRef.current?.player !== player || appliedSeekRef.current?.requestId !== seekRequestId
+    );
+    // Versioned callers distinguish user commands from delayed native feedback.
+    // Keep the drift threshold only for legacy callers without command versions.
+    const target = seekRequestId === undefined || explicitSeek
+      ? getExternalSeekTarget(currentTime, internalTimeRef.current, explicitSeek)
+      : null;
+    appliedSeekRef.current = { player, requestId: seekRequestId };
     if (target !== null) {
       player.currentTime = target;
     }
-  }, [currentTime, hasVideo, player, uri]);
+  }, [currentTime, hasVideo, isFocused, player, seekRequestId, uri]);
 
   useEffect(() => {
     if (!hasVideo) return;
-    if (isPlaying) {
+    if (isPlaying && isFocused) {
+      // On iOS assigning playbackRate also starts AVPlayer. Never write it while paused.
+      player.playbackRate = Math.max(0, Math.min(16, playbackSpeed));
       player.play();
     } else {
       player.pause();
     }
-  }, [hasVideo, isPlaying, player]);
-
-  useEffect(() => {
-    player.playbackRate = Math.max(0, Math.min(16, playbackSpeed));
-  }, [playbackSpeed, player]);
+  }, [hasVideo, isFocused, isPlaying, playbackSpeed, player]);
 
   useEffect(() => {
     player.muted = isMuted ?? false;

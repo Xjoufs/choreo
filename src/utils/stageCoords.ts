@@ -87,6 +87,17 @@ export function defaultVideoToStage(
   };
 }
 
+/** Corners must describe one non-degenerate convex perimeter in tap order. */
+export function areValidCalibrationCorners(points: StagePoint[]): boolean {
+  if (points.length !== 4 || points.some(({ x, y }) => !Number.isFinite(x) || !Number.isFinite(y))) return false;
+  const turns = points.map((a, i) => {
+    const b = points[(i + 1) % 4];
+    const c = points[(i + 2) % 4];
+    return (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+  });
+  return turns.every(turn => turn > 1e-6) || turns.every(turn => turn < -1e-6);
+}
+
 /**
  * Solve a 4-point perspective transform (8-DOF homography).
  * Uses the Direct Linear Transform (DLT) method.
@@ -100,8 +111,8 @@ function solveHomography(
   for (let i = 0; i < 4; i++) {
     const x = src[i].x, y = src[i].y;
     const u = dst[i].x, v = dst[i].y;
-    A.push([x, y, 1, 0, 0, 0, -u * x, -u * y, -u]);
-    A.push([0, 0, 0, x, y, 1, -v * x, -v * y, -v]);
+    A.push([x, y, 1, 0, 0, 0, -u * x, -u * y, u]);
+    A.push([0, 0, 0, x, y, 1, -v * x, -v * y, v]);
   }
 
   // Gaussian elimination with partial pivoting (8×9 augmented matrix)
@@ -163,7 +174,7 @@ export function calibratedVideoToStage(
   videoHeight: number,
   calibration: StageCalibration | null,
 ): StagePoint {
-  if (!calibration || !calibration.calibrated) {
+  if (!calibration || !calibration.calibrated || !areValidCalibrationCorners(calibration.corners)) {
     return defaultVideoToStage(videoX, videoY, videoWidth, videoHeight);
   }
 

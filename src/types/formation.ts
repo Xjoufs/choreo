@@ -67,6 +67,6 @@ export interface Formation {
   identityBreaks?: Array<{
     trackId: string;
     timestamp: number;
-    reason: "lost" | "reacquired" | "identity-switch" | "low-confidence" | "legacy-track-id";
+    reason: "lost" | "reacquired" | "identity-switch" | "low-confidence" | "legacy-track-id" | "ambiguous-match" | "no-confident-match";
   }>;
 }

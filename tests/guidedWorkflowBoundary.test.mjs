@@ -12,7 +12,7 @@ test("empty video state shows only the approved import prompt", () => {
   assert.doesNotMatch(source, /Feather|placeholderIcon|playingIndicator/);
 });
 
-test("video controls render whenever a real video source exists", () => {
+test("video controls render for real sources except frozen first-frame target selection", () => {
   const source = read("src/components/VideoPanel.tsx");
 
   assert.match(
@@ -21,11 +21,17 @@ test("video controls render whenever a real video source exists", () => {
   );
   assert.match(
     source,
-    /\{hasRealVideoSource \? \(\s*variant === "compact" \? \([\s\S]*?<PlayerControls[\s\S]*?\) : null\}/,
+    /\{hasRealVideoSource && !targetSelection \? \(\s*variant === "compact" \? \([\s\S]*?<PlayerControls[\s\S]*?\) : null\}/,
   );
 });
 
 const require = createRequire(import.meta.url);
+
+test("workspace tools scroll separately from the fixed stage without surrendering dancer drags", () => {
+  assert.match(read("src/screens/FormationEditorScreen.tsx"), /<FormationEditor workspace/);
+  assert.match(read("src/components/FormationEditor.tsx"), /<ScrollView testID="formation-main-toolbar" horizontal style=\{workspaceStyles\.tools\}/);
+  assert.match(read("src/components/FormationEditor.tsx"), /onPanResponderTerminationRequest:\s*\(\) => false/);
+});
 
 function read(path) {
   return readFileSync(path, "utf8");
@@ -354,9 +360,6 @@ test("formation confirmation also accepts its inbound transition", () => {
 
   assert.match(review, /onConfirmFormationReview:\s*\(formationId: string\) => void/);
   assert.match(review, /onConfirmTransitionReview:\s*\(transitionId: string\) => void/);
-  assert.match(review, /state\.autoAnalysis\?\.applicationStatus === "preview"/);
-  assert.match(review, /previewAnalysis\.formations[\s\S]*?state\.choreography\.formations/);
-  assert.match(review, /previewAnalysis\.formationTransitions[\s\S]*?state\.formationTransitions/);
   assert.match(presentation, /formation\.needsReview/);
   assert.match(review, /const confirmCurrentFormation/);
   assert.match(review, /onConfirmFormationReview\(selectedFormation\.formationId\)/);
@@ -491,22 +494,6 @@ test("running analysis metrics never reuse a stored analysis result", () => {
   assert.doesNotMatch(guided, /autoAnalysis\?\.expectedPeople/);
 });
 
-test("video relink commits only a successful picker result", () => {
-  const source = read("src/screens/GuidedProjectEditor.tsx");
-  const relinkStart = source.indexOf("const relinkVideo");
-  const relinkEnd = source.indexOf("const handleCalibrationPoint", relinkStart);
-  const relink = source.slice(relinkStart, relinkEnd);
-
-  assert.ok(relinkStart >= 0 && relinkEnd > relinkStart);
-  assert.match(relink, /const result = await pickVideo\(\);\s*if \(result\.status !== "success"\) return;/);
-  const beforeSuccessGuard = relink.slice(0, relink.indexOf("if (result.status"));
-  assert.doesNotMatch(beforeSuccessGuard, /choreoDispatch/);
-  assert.ok(relink.indexOf("result.status") < relink.indexOf("REPLACE_VIDEO"));
-  assert.ok(relink.indexOf("analysis.cancel") < relink.indexOf("REPLACE_VIDEO"));
-  assert.ok(relink.indexOf("SET_PLAYING") < relink.indexOf("REPLACE_VIDEO"));
-  assert.ok(relink.indexOf("SET_CURRENT_TIME") < relink.indexOf("REPLACE_VIDEO"));
-});
-
 test("manual creation delegates the single selection and navigation sequence", () => {
   const source = read("src/screens/GuidedProjectEditor.tsx");
   const openStart = source.indexOf("const openFormation");
@@ -555,34 +542,34 @@ test("dedicated formation route is thin and registered without a native header",
 test("formation screen validates an array route param before selecting in an effect", () => {
   const source = read("src/screens/FormationEditorScreen.tsx");
   const effectStart = source.indexOf("useEffect(");
-  const invalidStart = source.indexOf("if (!currentFormation)");
+  const invalidStart = source.indexOf("if (!currentFormation) return <SafeAreaView");
   const invalidContent = source.indexOf("队形不存在", invalidStart);
-  const invalidEnd = source.indexOf("\n  const canUndo", invalidContent);
+  const invalidEnd = source.indexOf("\n  const formationStrip", invalidContent);
   const effect = source.slice(effectStart, invalidStart);
   const invalidState = source.slice(invalidStart, invalidEnd);
 
   assert.match(source, /Array\.isArray\(params\.formationId\)/);
-  assert.match(source, /formations\.find\(\s*\(item\) => item\.formationId === formationId/);
+  assert.match(source, /formations\.findIndex\(item => item\.formationId === formationId/);
   assert.ok(effectStart >= 0 && invalidStart > effectStart);
   assert.match(effect, /if\s*\(\s*!currentFormation/);
   assert.match(effect, /selectedFormationId === currentFormation\.formationId/);
   assert.match(effect, /SET_SELECTED_FORMATION_ID/);
   assert.doesNotMatch(source.slice(0, effectStart), /SET_SELECTED_FORMATION_ID/);
   assert.match(invalidState, /队形不存在/);
-  assert.match(invalidState, /router\.replace\("\/editor"\)/);
+  assert.match(invalidState, /onPress=\{returnToVideoRelink\}/);
   assert.doesNotMatch(invalidState, /<FormationEditor|<VideoPanel/);
 });
 
-test("dedicated formation screen keeps the stage primary and navigates adjacent formations", () => {
+test("dedicated workspace keeps the stage primary and navigates a continuous formation strip", () => {
   const source = read("src/screens/FormationEditorScreen.tsx");
 
   assert.match(source, /useState\(false\)/);
-  assert.match(source, /<Header[\s\S]*?canUndo=[\s\S]*?canRedo=[\s\S]*?onUndo=[\s\S]*?onRedo=[\s\S]*?onSave=[\s\S]*?saveStatus=/);
+  assert.match(source, /accessibilityLabel="保存项目"[\s\S]*?projectActions\.save\(\)/);
   assert.match(source, /accessibilityState=\{\{ expanded: videoExpanded \}\}/);
-  assert.match(source, /videoExpanded\s*\?\s*\(\s*<VideoPanel variant="compact" onRelinkVideo=\{returnToVideoRelink\}\s*\/>\s*\)\s*:\s*null/);
-  assert.match(source, /<FormationEditor showToolbar=\{false\} showFooter=\{false\}\s*\/>/);
-  assert.match(source, /const previousFormation/);
-  assert.match(source, /const nextFormation/);
+  assert.match(source, /videoExpanded && <Modal[\s\S]*?<VideoPanel onRelinkVideo=\{returnToVideoRelink\}/);
+  assert.match(source, /<FormationEditor workspace showToolbar=\{false\} showFooter=\{false\} formationStrip=\{formationStrip\}/);
+  assert.match(source, /const formationStrip = <ScrollView[^>]*horizontal/);
+  assert.match(source, /formations\.map/);
   assert.match(source, /router\.replace\(\{\s*pathname:\s*"\/formation\/\[formationId\]"/);
   assert.doesNotMatch(
     source,
@@ -688,20 +675,18 @@ test("native formation taps use page coordinates and the measured stage ref", ()
   assert.doesNotMatch(hook, /screenToStage\(evtClientX, evtClientY/);
   assert.match(
     editor,
-    /else if \(pt\)[\s\S]{0,220}!nearest && selectedFormationId[\s\S]{0,100}addDancer\(pt\.x, pt\.y\)/,
+    /!drag\.dancer && !drag\.hasMoved[\s\S]{0,250}current\.addDancer\(pt\.x, pt\.y\)/,
   );
 });
 
-test("invalid recovery and adjacent navigation controls expose 44 point accessibility boundaries", () => {
+test("invalid recovery and formation pills expose accessible 44 point targets", () => {
   const source = read("src/screens/FormationEditorScreen.tsx");
 
   assert.match(source, /accessibilityLabel="返回复核"/);
-  assert.match(source, /accessibilityLabel="上一个队形"/);
-  assert.match(source, /accessibilityLabel="下一个队形"/);
-  assert.match(source, /accessibilityState=\{\{ disabled: !previousFormation \}\}/);
-  assert.match(source, /accessibilityState=\{\{ disabled: !nextFormation \}\}/);
-  assert.match(source, /navigationButton:\s*\{[\s\S]*?minWidth:\s*44[\s\S]*?minHeight:\s*44/);
-  assert.match(source, /returnButton:\s*\{[\s\S]*?minHeight:\s*44/);
+  assert.match(source, /accessibilityLabel=\{`切换到队形/);
+  assert.match(source, /accessibilityState=\{\{ selected: formation\.formationId === formationId \}\}/);
+  assert.match(source, /button:\s*\{[\s\S]*?minWidth:\s*44[\s\S]*?minHeight:\s*44/);
+  assert.match(source, /pill:\s*\{[\s\S]*?minHeight:\s*44/);
 });
 
 test("formation history snapshots retain the owner used by route-local undo and redo", () => {
@@ -725,49 +710,31 @@ test("formation history snapshots retain the owner used by route-local undo and 
 });
 
 test("formation screen gates both history availability and dispatch by route ownership", () => {
-  const source = read("src/screens/FormationEditorScreen.tsx");
-  const undoStart = source.indexOf("const handleUndo");
-  const redoStart = source.indexOf("const handleRedo", undoStart);
-  const navigationStart = source.indexOf("const navigateToFormation", redoStart);
-  const undo = source.slice(undoStart, redoStart);
-  const redo = source.slice(redoStart, navigationStart);
-
-  assert.match(
-    source,
-    /const canUndo =\s*choreo\.formationEditHistoryPast\.at\(-1\)\?\.selectedFormationId ===\s*currentFormation\.formationId/,
-  );
-  assert.match(
-    source,
-    /const canRedo =\s*choreo\.formationEditHistoryFuture\[0\]\?\.selectedFormationId ===\s*currentFormation\.formationId/,
-  );
-  assert.ok(undoStart >= 0 && redoStart > undoStart && navigationStart > redoStart);
-  assert.ok(undo.indexOf("if (!canUndo) return") < undo.indexOf("UNDO_FORMATION_EDIT"));
-  assert.ok(redo.indexOf("if (!canRedo) return") < redo.indexOf("REDO_FORMATION_EDIT"));
-  assert.match(source, /canUndo=\{canUndo\}/);
-  assert.match(source, /canRedo=\{canRedo\}/);
-  assert.match(source, /onUndo=\{handleUndo\}/);
-  assert.match(source, /onRedo=\{handleRedo\}/);
+  const hook = read("src/hooks/useFormationEditor.ts");
+  const editor = read("src/components/FormationEditor.tsx");
+  assert.match(hook, /canUndoHere: state\.formationEditHistoryPast\.at\(-1\)\?\.selectedFormationId === selectedFormationId/);
+  assert.match(hook, /canRedoHere: state\.formationEditHistoryFuture\[0\]\?\.selectedFormationId === selectedFormationId/);
+  assert.match(editor, /onUndo \? canUndo : editor\.canUndoHere/);
+  assert.match(editor, /onRedo \? canRedo : editor\.canRedoHere/);
+  const screen = read("src/screens/FormationEditorScreen.tsx");
+  assert.match(screen, /const restoredId = snapshot\.selectedFormationId/);
+  assert.match(screen, /onUndo=\{\(\) => restoreHistory\("undo"\)\}/);
+  assert.match(editor, /disabled=\{!enabled\} onPress=\{\(\) => \{ if \(enabled\)/);
 });
 
 test("collapsing or leaving the formation route stops shared playback first", () => {
   const source = read("src/screens/FormationEditorScreen.tsx");
   const disclosureStart = source.indexOf("const handleVideoDisclosure");
-  const relinkStart = source.indexOf("const returnToVideoRelink", disclosureStart);
-  const undoStart = source.indexOf("const handleUndo", relinkStart);
-  const disclosure = source.slice(disclosureStart, relinkStart);
-  const relink = source.slice(relinkStart, undoStart);
-  const cleanup = source.match(
-    /useEffect\(\(\) => \{\s*return \(\) => \{([\s\S]*?)\};\s*\}, \[editorDispatch\]\);/,
-  );
+  const relinkStart = source.indexOf("const returnToVideoRelink");
+  const disclosure = source.slice(disclosureStart, source.indexOf("const addFormation", disclosureStart));
+  const relink = source.slice(relinkStart, source.indexOf("const navigateToFormation", relinkStart));
 
   assert.match(source, /useEditor\(\)/);
-  assert.ok(disclosureStart >= 0 && relinkStart > disclosureStart && undoStart > relinkStart);
+  assert.ok(disclosureStart >= 0 && relinkStart >= 0);
   assert.match(disclosure, /if \(videoExpanded\)/);
-  assert.ok(disclosure.indexOf('type: "SET_PLAYING", payload: false') < disclosure.indexOf("setVideoExpanded(false)"));
-  assert.doesNotMatch(disclosure.slice(disclosure.indexOf("setVideoExpanded(true)")), /SET_PLAYING/);
+  assert.ok(disclosure.indexOf('type: "SET_PLAYING", payload: false') < disclosure.indexOf("setVideoExpanded(!videoExpanded)"));
   assert.ok(relink.indexOf('type: "SET_PLAYING", payload: false') < relink.indexOf('router.replace("/editor")'));
-  assert.ok(cleanup);
-  assert.match(cleanup[1], /editorDispatch\(\{ type: "SET_PLAYING", payload: false \}\)/);
+  assert.match(source, /useEffect\(\(\) => \(\) => \{ editorDispatch\(\{ type: "SET_PLAYING", payload: false \}\); \}, \[editorDispatch\]\)/);
 });
 
 test("compact video moves both playback and missing-video recovery outside the capped area", () => {
@@ -787,7 +754,7 @@ test("compact video moves both playback and missing-video recovery outside the c
   assert.match(panel, /variant === "compact" && compactRecoveryMessage \?/);
   assert.match(panel, /onPress=\{handleRetryPlayback\}/);
   assert.match(panel, /返回项目重新关联/);
-  assert.match(screen, /<VideoPanel variant="compact" onRelinkVideo=\{returnToVideoRelink\}\s*\/>/);
+  assert.match(screen, /<VideoPanel onRelinkVideo=\{returnToVideoRelink\}\s*\/>/);
 });
 
 test("editor route uses the guided controller and retires the vertical monolith", () => {

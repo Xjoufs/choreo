@@ -18,7 +18,7 @@ export default function ProjectOverflowMenu({
 }: ProjectOverflowMenuProps) {
   const [expanded, setExpanded] = useState(false);
 
-  const runAction = async (action: () => Promise<void>) => {
+  const runAction = async (action: () => Promise<unknown>) => {
     setExpanded(false);
     await action();
   };

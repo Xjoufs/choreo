@@ -19,6 +19,19 @@ import {
   resolveReviewIssue,
   type ResolveFormationReviewIssuePayload,
 } from "./formationReview";
+import { createLocalProjectIdentity } from "./projectIdentity";
+import type { VideoMeta } from "../types/project";
+import { projectDraftFingerprint } from "./projectDraft";
+
+export type ReviewSource = "current" | "preview";
+export interface AnalysisTicket {
+  sourceRevision: number;
+  requestId: string;
+}
+export interface ReviewTarget {
+  source: ReviewSource;
+  processedAt?: string;
+}
 
 type EditableSnapshot = Pick<
   ChoreographyState,
@@ -34,6 +47,13 @@ type EditablePatch = Partial<EditableSnapshot>;
 /* ─── State ───────────────────────────────────────────── */
 
 export interface ChoreographyState {
+  projectId: string;
+  projectCreatedAt: string;
+  savedDraftFingerprint?: string | null;
+  sourceRevision: number;
+  activeAnalysisRequestId: string | null;
+  analysisPreview: AutoFormationAnalysisRun | null;
+  reviewSource: ReviewSource;
   choreography: Choreography;
   confirmedIds: number[];
   /** Per-dancer editable correction points (overrides dancer.correctionPoints). */
@@ -47,6 +67,8 @@ export interface ChoreographyState {
 
   /** 视频元数据 */
   videoInfo: VideoInfo | null;
+  /** Persistent description retained when the playable video is unavailable. */
+  videoMetadata?: VideoMeta | null;
   /** 视频加载状态 */
   videoStatus: VideoStatus;
   /** 错误详情 */
@@ -94,6 +116,11 @@ const initialChoreography: Choreography = {
 };
 
 export const initialChoreographyState: ChoreographyState = {
+  ...createLocalProjectIdentity(),
+  sourceRevision: 0,
+  activeAnalysisRequestId: null,
+  analysisPreview: null,
+  reviewSource: "current",
   choreography: initialChoreography,
   confirmedIds: [],
   correctionPointsMap: {},
@@ -101,6 +128,8 @@ export const initialChoreographyState: ChoreographyState = {
   extraPoints: [],
   videoRect: null,
   videoInfo: null,
+  videoMetadata: null,
+  savedDraftFingerprint: null,
   videoStatus: "none",
   videoError: undefined,
   calibration: null,
@@ -112,10 +141,12 @@ export const initialChoreographyState: ChoreographyState = {
   formationEditHistoryPast: [],
   formationEditHistoryFuture: [],
 };
+initialChoreographyState.savedDraftFingerprint = projectDraftFingerprint(initialChoreographyState);
 
 /* ─── Actions ──────────────────────────────────────────── */
 
 export type ChoreographyAction =
+  | { type: "MARK_PROJECT_SAVED"; payload: { projectId: string; fingerprint: string } }
   | { type: "CONFIRM_DANCER"; payload: number }
   | { type: "UNCONFIRM_DANCER"; payload: number }
   | { type: "ADD_EXTRA_POINT"; payload: StagePoint }
@@ -129,6 +160,7 @@ export type ChoreographyAction =
   | { type: "SET_VIDEO_RECT"; payload: VideoRect | null }
   | { type: "SET_VIDEO_INFO"; payload: VideoInfo | null }
   | { type: "REPLACE_VIDEO"; payload: VideoInfo }
+  | { type: "RELINK_VIDEO"; payload: VideoInfo }
   | { type: "SET_VIDEO_DURATION"; payload: { uri: string; duration: number } }
   | { type: "SET_VIDEO_STATUS"; payload: VideoStatus }
   | { type: "SET_VIDEO_ERROR"; payload: VideoError | undefined }
@@ -140,28 +172,37 @@ export type ChoreographyAction =
   | { type: "BULK_ADD_FORMATIONS"; payload: Formation[] }
   | { type: "ADD_FORMATION"; payload: Formation }
   | { type: "UPDATE_FORMATION_DANCERS"; payload: { formationId: string; dancers: FormationDancer[] } }
+  | { type: "SET_FORMATION_TIME"; payload: { formationId: string; videoTime: number } }
   | { type: "SET_DANCER_COLOR"; payload: { dancerId: number; color: string } }
+  | { type: "SET_DANCER_COLORS"; payload: { dancerIds: number[]; color: string } }
   | { type: "DELETE_FORMATION"; payload: string }
   | { type: "ADD_FORMATION_MARKER"; payload: FormationMarker }
   | { type: "UPDATE_FORMATION_MARKER"; payload: { markerId: string; patch: Partial<FormationMarker> } }
   | { type: "DELETE_FORMATION_MARKER"; payload: string }
   | { type: "SET_FORMATION_MARKERS"; payload: FormationMarker[] }
-  | { type: "SET_AUTO_FORMATION_ANALYSIS"; payload: AutoFormationAnalysisRun | null }
+  | { type: "BEGIN_AUTO_FORMATION_ANALYSIS"; payload: AnalysisTicket }
+  | { type: "CANCEL_AUTO_FORMATION_ANALYSIS"; payload: string }
+  | { type: "SET_AUTO_FORMATION_ANALYSIS"; payload: AutoFormationAnalysisRun | null; ticket?: AnalysisTicket }
+  | { type: "SET_REVIEW_SOURCE"; payload: ReviewSource }
   | { type: "SET_FORMATION_TRANSITIONS"; payload: FormationTransition[] }
   | {
       type: "APPLY_AUTO_FORMATION_ANALYSIS";
       payload: AutoFormationAnalysisRun;
       replaceExisting?: boolean;
+      sourceRevision?: number;
+      expectedPreview?: AutoFormationAnalysisRun;
     }
-  | { type: "CONFIRM_FORMATION_REVIEW"; payload: string }
+  | { type: "CONFIRM_FORMATION_REVIEW"; payload: string; target?: ReviewTarget }
   | {
       type: "RESOLVE_FORMATION_REVIEW_ISSUE";
       payload: ResolveFormationReviewIssuePayload;
+      target?: ReviewTarget;
     }
-  | { type: "CONFIRM_TRANSITION_REVIEW"; payload: string }
+  | { type: "CONFIRM_TRANSITION_REVIEW"; payload: string; target?: ReviewTarget }
   | {
       type: "REBIND_FORMATION_TRACK";
       payload: { formationId: string; trackId: string; dancerId: number };
+      target?: ReviewTarget;
     }
   | { type: "SET_SELECTED_FORMATION_ID"; payload: string | null }
   | { type: "UNDO_FORMATION_EDIT" }
@@ -169,7 +210,15 @@ export type ChoreographyAction =
   | {
       type: "RESTORE_PROJECT_DATA";
       payload: {
+        projectId?: string;
+        projectCreatedAt?: string;
+        isSaved?: boolean;
+        project?: Pick<Choreography, "title" | "bpm" | "timeSignature">;
+        beatMarkers?: number[];
+        analysisPreview?: AutoFormationAnalysisRun | null;
+        reviewSource?: ReviewSource;
         videoInfo: VideoInfo | null;
+        videoMetadata?: VideoMeta | null;
         videoStatus: VideoStatus;
         calibration: StageCalibration | null;
         confirmedIds: number[];
@@ -216,7 +265,7 @@ function withFormationEditHistory(
     ...patch,
     formationEditHistoryPast: [
       ...state.formationEditHistoryPast,
-      takeFormationEditSnapshot(state),
+      { ...takeFormationEditSnapshot(state), previewOnly: Object.keys(patch).every((key) => key === "analysisPreview") },
     ],
     formationEditHistoryFuture: [],
   };
@@ -240,6 +289,24 @@ export function choreographyReducer(
   state: ChoreographyState,
   action: ChoreographyAction,
 ): ChoreographyState {
+  // Reuse the linked-analysis edits against exactly one selected data set.
+  if ("target" in action && action.target) {
+    const analysis = action.target.source === "preview" ? state.analysisPreview : state.autoAnalysis;
+    if (action.target.processedAt !== undefined && analysis?.processedAt !== action.target.processedAt) return state;
+    if (action.target.source === "preview") {
+      if (!analysis) return state;
+      const previewState = {
+        ...state,
+        choreography: { ...state.choreography, formations: analysis.formations, formationMarkers: analysis.formationMarkers },
+        autoAnalysis: analysis,
+        analysisPreview: null,
+        formationTransitions: analysis.formationTransitions,
+      };
+      const updated = choreographyReducer(previewState, { ...action, target: undefined });
+      if (updated === previewState) return state;
+      return withFormationEditHistory(state, { analysisPreview: updated.autoAnalysis });
+    }
+  }
   switch (action.type) {
     case "CONFIRM_DANCER":
       return withEditHistory(state, {
@@ -318,18 +385,35 @@ export function choreographyReducer(
     case "SET_VIDEO_RECT":
       return { ...state, videoRect: action.payload };
     case "SET_VIDEO_INFO":
-      return { ...state, videoInfo: action.payload };
+      return { ...state, videoInfo: action.payload,
+        videoMetadata: action.payload ? null : state.videoMetadata };
     case "REPLACE_VIDEO":
       return {
         ...state,
         videoInfo: action.payload,
+        videoMetadata: null,
         videoStatus: "loading",
         videoError: undefined,
         videoRect: null,
+        sourceRevision: state.sourceRevision + 1,
+        activeAnalysisRequestId: null,
+        analysisPreview: null,
+        reviewSource: "current",
         calibration: null,
         selectedFormationId: null,
         autoAnalysis: null,
         formationTransitions: [],
+      };
+    case "RELINK_VIDEO":
+      return {
+        ...state,
+        videoInfo: action.payload,
+        videoMetadata: null,
+        videoStatus: "loading",
+        videoError: undefined,
+        videoRect: null,
+        sourceRevision: state.sourceRevision + 1,
+        activeAnalysisRequestId: null,
       };
     case "SET_VIDEO_DURATION":
       if (
@@ -395,6 +479,38 @@ export function choreographyReducer(
           formations: [...state.choreography.formations, action.payload],
         },
       });
+    case "SET_FORMATION_TIME": {
+      const { formationId, videoTime } = action.payload;
+      const ordered = [...state.choreography.formations].sort((a, b) => a.videoTime - b.videoTime);
+      const index = ordered.findIndex((formation) => formation.formationId === formationId);
+      const duration = state.videoInfo?.duration ?? state.videoMetadata?.duration;
+      if (index < 0 || !Number.isFinite(videoTime) || videoTime < 0 ||
+        ordered[index].videoTime === videoTime ||
+        (index > 0 && videoTime <= ordered[index - 1].videoTime) ||
+        (index < ordered.length - 1 && videoTime >= ordered[index + 1].videoTime) ||
+        (duration != null && duration > 0 && videoTime > duration)) return state;
+      const formations = ordered.map((formation) => formation.formationId === formationId
+        ? { ...formation, videoTime, isManuallyEdited: true } : formation);
+      const retimeTransition = (transition: FormationTransition): FormationTransition => {
+        if (transition.fromFormationId !== formationId && transition.toFormationId !== formationId) return transition;
+        const from = formations.find((formation) => formation.formationId === transition.fromFormationId);
+        const to = formations.find((formation) => formation.formationId === transition.toFormationId);
+        if (!from || !to) return transition;
+        return { ...transition, startTime: from.videoTime, endTime: to.videoTime,
+          duration: to.videoTime - from.videoTime, needsReview: true };
+      };
+      return withFormationEditHistory(state, {
+        choreography: {
+          ...state.choreography,
+          formations,
+        },
+        formationTransitions: state.formationTransitions.map(retimeTransition),
+        autoAnalysis: state.autoAnalysis ? {
+          ...state.autoAnalysis,
+          formationTransitions: state.autoAnalysis.formationTransitions.map(retimeTransition),
+        } : null,
+      });
+    }
     case "UPDATE_FORMATION_DANCERS": {
       const { formationId, dancers } = action.payload;
       return withFormationEditHistory(state, {
@@ -408,24 +524,26 @@ export function choreographyReducer(
         },
       });
     }
-    case "SET_DANCER_COLOR": {
-      const { dancerId, color } = action.payload;
+    case "SET_DANCER_COLOR":
+    case "SET_DANCER_COLORS": {
+      const { color } = action.payload;
+      const dancerIds = action.type === "SET_DANCER_COLOR"
+        ? [action.payload.dancerId] : action.payload.dancerIds;
       const normalizedColor = normalizeDancerColor(color);
       if (!normalizedColor) return state;
 
-      const formations = applyDancerColor(
-        state.choreography.formations,
-        dancerId,
-        normalizedColor,
+      const colorFormations = (formations: Formation[]) => dancerIds.reduce(
+        (current, dancerId) => applyDancerColor(current, dancerId, normalizedColor), formations,
       );
+      const formations = colorFormations(state.choreography.formations);
       const analysisFormations = state.autoAnalysis
-        ? applyDancerColor(state.autoAnalysis.formations, dancerId, normalizedColor)
+        ? colorFormations(state.autoAnalysis.formations)
         : null;
       let segmentChanged = false;
       const analysisSegments = state.autoAnalysis?.segments.map((segment) => {
         let dancerChanged = false;
         const dancers = segment.dancers.map((dancer) => {
-          if (dancer.id !== dancerId || dancer.color === normalizedColor) return dancer;
+          if (!dancerIds.includes(dancer.id) || dancer.color === normalizedColor) return dancer;
           dancerChanged = true;
           segmentChanged = true;
           return { ...dancer, color: normalizedColor };
@@ -512,18 +630,50 @@ export function choreographyReducer(
           formationMarkers: action.payload.sort((a, b) => a.time - b.time),
         },
       };
+    case "BEGIN_AUTO_FORMATION_ANALYSIS":
+      return action.payload.sourceRevision === state.sourceRevision
+        ? { ...state, activeAnalysisRequestId: action.payload.requestId }
+        : state;
+    case "CANCEL_AUTO_FORMATION_ANALYSIS":
+      return action.payload === state.activeAnalysisRequestId
+        ? { ...state, activeAnalysisRequestId: null }
+        : state;
     case "SET_AUTO_FORMATION_ANALYSIS":
-      return { ...state, autoAnalysis: action.payload };
+      if (action.ticket && (
+        action.ticket.sourceRevision !== state.sourceRevision ||
+        action.ticket.requestId !== state.activeAnalysisRequestId
+      )) return state;
+      if (action.payload && action.payload.formations.length === 0 && !action.payload.targetCoverage) return state;
+      if (action.payload?.applicationStatus === "applied") {
+        return { ...state, autoAnalysis: action.payload };
+      }
+      // New candidates supersede previous preview edits, while current-work undo stays usable.
+      const rebaseHistory = (history: FormationEditSnapshot[]) => history
+        .filter((snapshot) => !snapshot.previewOnly)
+        .map((snapshot) => ({ ...snapshot, analysisPreview: action.payload }));
+      return {
+        ...state, analysisPreview: action.payload, reviewSource: action.payload ? "preview" : "current",
+        activeAnalysisRequestId: null,
+        formationEditHistoryPast: rebaseHistory(state.formationEditHistoryPast),
+        formationEditHistoryFuture: rebaseHistory(state.formationEditHistoryFuture),
+      };
+    case "SET_REVIEW_SOURCE":
+      return action.payload === "preview" && !state.analysisPreview
+        ? state : { ...state, reviewSource: action.payload };
     case "SET_FORMATION_TRANSITIONS":
       return { ...state, formationTransitions: action.payload };
     case "APPLY_AUTO_FORMATION_ANALYSIS": {
+      if (action.sourceRevision !== undefined && action.sourceRevision !== state.sourceRevision) return state;
+      if (action.expectedPreview && action.expectedPreview !== state.analysisPreview) return state;
+      if (action.payload.formations.length === 0) return state;
       if (
         state.choreography.formations.length > 0 &&
         action.replaceExisting !== true
       ) {
         return {
           ...state,
-          autoAnalysis: {
+          reviewSource: "preview",
+          analysisPreview: {
             ...action.payload,
             applicationStatus: "preview",
           },
@@ -542,6 +692,8 @@ export function choreographyReducer(
         selectedFormationId:
           appliedAnalysis.formations[0]?.formationId ?? null,
         autoAnalysis: appliedAnalysis,
+        analysisPreview: null,
+        reviewSource: "current",
         formationTransitions: appliedAnalysis.formationTransitions,
       });
     }
@@ -765,7 +917,7 @@ export function choreographyReducer(
         formationEditHistoryPast:
           state.formationEditHistoryPast.slice(0, -1),
         formationEditHistoryFuture: [
-          takeFormationEditSnapshot(state),
+          { ...takeFormationEditSnapshot(state), previewOnly: previous.previewOnly },
           ...state.formationEditHistoryFuture,
         ],
       };
@@ -778,16 +930,30 @@ export function choreographyReducer(
         ...restored,
         formationEditHistoryPast: [
           ...state.formationEditHistoryPast,
-          takeFormationEditSnapshot(state),
+          { ...takeFormationEditSnapshot(state), previewOnly: next.previewOnly },
         ],
         formationEditHistoryFuture:
           state.formationEditHistoryFuture.slice(1),
       };
     }
-    case "RESTORE_PROJECT_DATA":
-      return {
+    case "MARK_PROJECT_SAVED":
+      return action.payload.projectId === state.projectId
+        ? { ...state, savedDraftFingerprint: action.payload.fingerprint }
+        : state;
+    case "RESTORE_PROJECT_DATA": {
+      const restored: ChoreographyState = {
         ...state,
+        ...createLocalProjectIdentity(),
+        ...(action.payload.projectId ? { projectId: action.payload.projectId } : {}),
+        ...(action.payload.projectCreatedAt ? { projectCreatedAt: action.payload.projectCreatedAt } : {}),
+        sourceRevision: state.sourceRevision + 1,
+        activeAnalysisRequestId: null,
+        videoError: undefined,
+        videoRect: null,
+        extraPoints: [],
         videoInfo: action.payload.videoInfo,
+        videoMetadata: action.payload.videoMetadata ?? null,
+        savedDraftFingerprint: null,
         videoStatus: action.payload.videoStatus,
         calibration: action.payload.calibration,
         confirmedIds: action.payload.confirmedIds,
@@ -796,17 +962,26 @@ export function choreographyReducer(
         editHistoryPast: [],
         editHistoryFuture: [],
         choreography: {
-          ...state.choreography,
+          ...initialChoreography,
+          ...action.payload.project,
+          beatMarkers: action.payload.beatMarkers ?? [],
+          waveform: [],
           dancers: [],
           formations: action.payload.formations,
           formationMarkers: action.payload.formationMarkers,
         },
         selectedFormationId: action.payload.selectedFormationId,
-        autoAnalysis: action.payload.autoAnalysis ?? null,
+        autoAnalysis: action.payload.autoAnalysis?.applicationStatus === "preview" ? null : action.payload.autoAnalysis ?? null,
+        analysisPreview: action.payload.analysisPreview ?? (action.payload.autoAnalysis?.applicationStatus === "preview" ? action.payload.autoAnalysis : null),
+        reviewSource: action.payload.reviewSource ?? (action.payload.analysisPreview || action.payload.autoAnalysis?.applicationStatus === "preview" ? "preview" : "current"),
         formationTransitions: action.payload.formationTransitions ?? [],
         formationEditHistoryPast: [],
         formationEditHistoryFuture: [],
       };
+      return action.payload.isSaved
+        ? { ...restored, savedDraftFingerprint: projectDraftFingerprint(restored) }
+        : restored;
+    }
     default:
       return state;
   }

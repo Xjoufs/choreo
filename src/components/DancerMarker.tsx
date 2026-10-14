@@ -9,6 +9,7 @@ import { dancerDisplayColor } from "../utils/dancerAppearance";
 interface DancerMarkerProps {
   dancer: FormationDancer;
   isSelected: boolean;
+  workspace?: boolean;
 }
 
 /**
@@ -17,19 +18,19 @@ interface DancerMarkerProps {
  * 在 100×100 viewBox 中渲染一个圆形舞者标记和编号标签。
  * ViewBox 坐标直接使用 dancer.x / dancer.y（0–100）。
  */
-export default function DancerMarker({ dancer, isSelected }: DancerMarkerProps) {
+export default function DancerMarker({ dancer, isSelected, workspace = false }: DancerMarkerProps) {
   const fill = dancerDisplayColor(dancer);
-  const stroke = isSelected ? "#FFFFFF" : "rgba(255,255,255,0.76)";
-  const r = isSelected ? 5 : 4;
-  const fontSize = isSelected ? 4.5 : 4;
+  const stroke = isSelected ? "#FFFFFF" : workspace ? fill : "rgba(255,255,255,0.76)";
+  const r = workspace ? 1.8 : isSelected ? 5 : 4;
+  const fontSize = workspace ? 1.8 : isSelected ? 4.5 : 4;
 
   return (
-    <G>
-      {isSelected && (
+    <G transform={workspace ? `translate(${dancer.x} ${dancer.y}) scale(1 1.75) translate(${-dancer.x} ${-dancer.y})` : undefined}>
+      {(isSelected || workspace) && (
         <Circle
           cx={dancer.x}
           cy={dancer.y}
-          r={8}
+          r={workspace ? 2.5 : 8}
           fill={fill}
           opacity={0.22}
         />
@@ -51,11 +52,11 @@ export default function DancerMarker({ dancer, isSelected }: DancerMarkerProps) 
         r={r}
         fill={fill}
         stroke={stroke}
-        strokeWidth={1.2}
+        strokeWidth={workspace ? 0.6 : 1.2}
       />
       <SvgText
         x={dancer.x}
-        y={dancer.y + 1.5}
+        y={dancer.y + (workspace ? 0.65 : 1.5)}
         fontSize={fontSize}
         fill="#FFFFFF"
         textAnchor="middle"

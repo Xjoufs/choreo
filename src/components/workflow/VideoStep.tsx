@@ -11,11 +11,17 @@ import type { StagePoint } from "../../types";
 import VideoPanel from "../VideoPanel";
 
 export interface VideoStepProps {
+  targetSelection?: { expectedPeople: number; points: StagePoint[] } | null;
+  onSelectTarget?: (point: StagePoint) => void;
+  onUndoTarget?: () => void;
+  onConfirmTargets?: () => void;
+  onCancelTargets?: () => void;
   analysisError: string | null;
   calibrationMode: boolean;
   calibrationPoints: StagePoint[];
   onStartAnalysis: () => void;
   onCreateManually: () => void;
+  onReviewFormations?: () => void;
   onRelinkVideo: () => void;
   onToggleCalibration: () => void;
   onClearCalibration: () => void;
@@ -23,11 +29,13 @@ export interface VideoStepProps {
 }
 
 export default function VideoStep({
+  targetSelection, onSelectTarget, onUndoTarget, onConfirmTargets, onCancelTargets,
   analysisError,
   calibrationMode,
   calibrationPoints,
   onStartAnalysis,
   onCreateManually,
+  onReviewFormations,
   onRelinkVideo,
   onToggleCalibration,
   onClearCalibration,
@@ -56,6 +64,7 @@ export default function VideoStep({
 
       <View style={styles.videoCard}>
         <VideoPanel
+          targetSelection={targetSelection && onSelectTarget ? { points: targetSelection.points, onPoint: onSelectTarget } : undefined}
           calibrationMode={calibrationMode}
           calibrationPoints={calibrationPoints}
           onCalibrationPoint={onCalibrationPoint}
@@ -93,7 +102,24 @@ export default function VideoStep({
         </View>
       ) : null}
 
-      {hasPlayableVideo ? (
+      {targetSelection ? (
+        <View style={styles.actions}>
+          <Text style={styles.mediaTitle}>首帧选人：{targetSelection.points.length}/{targetSelection.expectedPeople}</Text>
+          <Text style={styles.mediaText}>点身体中间，每人只点一次。数字就是之后的舞者编号。跟丢的片段不会拿旁观者补位，也不会自动恢复跟踪。</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="撤销上一位舞者" onPress={onUndoTarget} style={styles.secondaryButton}>
+            <Text style={styles.secondaryButtonText}>撤销上一人</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="确认舞者并分析"
+            disabled={!hasPlayableVideo || targetSelection.points.length !== targetSelection.expectedPeople}
+            style={[styles.primaryButton, (!hasPlayableVideo || targetSelection.points.length !== targetSelection.expectedPeople) && styles.disabled]}
+            onPress={onConfirmTargets}><Text style={styles.primaryButtonText}>确认舞者并分析</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="取消选人" onPress={onCancelTargets} style={styles.secondaryButton}>
+            <Text style={styles.secondaryButtonText}>取消选人</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      {hasPlayableVideo && !targetSelection ? (
         <View style={styles.calibrationRow}>
           <Pressable
             accessibilityRole="button"
@@ -134,7 +160,13 @@ export default function VideoStep({
         </View>
       ) : null}
 
-      <View style={styles.actions}>
+      {!targetSelection && <View style={styles.actions}>
+        {onReviewFormations ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="返回队形"
+            style={styles.secondaryButton} onPress={onReviewFormations}>
+            <Text style={styles.secondaryButtonText}>返回队形</Text>
+          </Pressable>
+        ) : null}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="开始分析"
@@ -159,7 +191,7 @@ export default function VideoStep({
           <Feather name="plus" size={18} color={STUDIO_COLORS.accent} />
           <Text style={styles.manualButtonText}>手动创建队形</Text>
         </Pressable>
-      </View>
+      </View>}
     </ScrollView>
   );
 }

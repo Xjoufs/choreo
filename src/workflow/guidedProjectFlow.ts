@@ -6,13 +6,18 @@ export interface GuidedProjectPhaseInput {
   hasVideo: boolean;
   analysisStatus: AutoAnalysisStatus;
   hasAnalysis: boolean;
+  hasFormations?: boolean;
+  isPreparingVideo?: boolean;
 }
 
 export function deriveGuidedProjectPhase(
   input: GuidedProjectPhaseInput,
 ): GuidedProjectPhase {
-  if (!input.hasVideo) return "video";
   if (input.analysisStatus === "running") return "analysis";
-  if (input.hasAnalysis || input.analysisStatus === "success") return "review";
+  if (input.isPreparingVideo) return "video";
+  if (
+    input.hasAnalysis || input.hasFormations ||
+    (input.hasVideo && input.analysisStatus === "success")
+  ) return "review";
   return "video";
 }

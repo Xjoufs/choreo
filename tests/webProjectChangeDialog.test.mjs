@@ -1,0 +1,362 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import test from "node:test";
+
+const require = createRequire(import.meta.url);
+const ts = require("typescript");
+const sourceRoot = path.resolve(process.env.CHOREO_SOURCE_ROOT || process.cwd());
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+const deferred = () => {
+  let resolve;
+  let reject;
+  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+};
+
+// Run the production hook, reducer, persistence and dialog; stub only platform APIs.
+function harness(t, platform = "web") {
+  let state;
+  let disk = null;
+  let gate = null;
+  let writes = 0;
+  let cursor = 0;
+  let effects = [];
+  let focus;
+  let blur;
+  const slots = [];
+  const alerts = [];
+  const confirms = [];
+  const routes = [];
+  const oldWindow = globalThis.window;
+  globalThis.window = { confirm: (message) => { confirms.push(message); return false; } };
+  const memo = (factory, deps) => {
+    const index = cursor++;
+    const prior = slots[index];
+    if (!prior || !deps || deps.some((dep, i) => !Object.is(dep, prior.deps?.[i]))) {
+      slots[index] = { value: factory(), deps };
+    }
+    return slots[index].value;
+  };
+  const react = {
+    ...require("react"),
+    useState(initial) {
+      const index = cursor++;
+      if (!(index in slots)) slots[index] = typeof initial === "function" ? initial() : initial;
+      return [slots[index], (value) => { slots[index] = typeof value === "function" ? value(slots[index]) : value; }];
+    },
+    useRef: (value) => memo(() => ({ current: value }), []),
+    useMemo: memo,
+    useCallback: (callback, deps) => memo(() => callback, deps),
+    useEffect(callback, deps) {
+      const index = cursor++;
+      const prior = slots[index];
+      if (!prior || !deps || deps.some((dep, i) => !Object.is(dep, prior.deps?.[i]))) {
+        effects.push(() => {
+          prior?.cleanup?.();
+          slots[index] = { deps, cleanup: callback() };
+        });
+      }
+    },
+  };
+  const element = (type, props) => typeof type === "function"
+    ? type(props ?? {}) : { type, props: props ?? {} };
+  const stubs = {
+    react,
+    "react/jsx-runtime": { jsx: element, jsxs: element, Fragment: "Fragment" },
+    "react-native": {
+      ...Object.fromEntries(["ActivityIndicator", "Modal", "Pressable", "SafeAreaView", "ScrollView", "Text", "View"].map((name) => [name, name])),
+      Alert: { alert: (...args) => alerts.push(args) },
+      StyleSheet: { create: (styles) => styles }, Platform: { OS: platform },
+    },
+    "@react-native-async-storage/async-storage": {
+      async getItem() { return disk; },
+      async setItem(_key, value) {
+        writes += 1;
+        const pending = gate;
+        gate = null;
+        if (pending) await pending.promise;
+        disk = value;
+      },
+    },
+    "expo-document-picker": {},
+    "expo-file-system": { File: class {}, Paths: {} },
+    "expo-sharing": {},
+    "@expo/vector-icons": { Feather: "Feather" },
+    "expo-linear-gradient": { LinearGradient: "LinearGradient" },
+    "expo-router": { router: { push: (route) => routes.push(route), dismissTo: (route) => routes.push(route) },
+      useFocusEffect: (callback) => { focus = callback; } },
+    ...Object.fromEntries(["StageArtwork", "FormationViewerStage", "AnalysisStep", "ProjectOverflowMenu", "ReviewStep", "VideoStep", "WorkflowProgress"]
+      .map((name) => [name, { __esModule: true, default: name }])),
+    useVideoPicker: { useVideoPicker: () => ({ pickVideo: async () => ({ status: "cancelled" }), isRealPickerAvailable: false, isLoading: false }) },
+    useAutoFormationAnalysis: { useAutoFormationAnalysis: () => ({ status: "idle", targetSelection: null, cancel: () => {} }) },
+    LanguageContext: { useTranslation: () => ({ t: (_group, key) => key }) },
+    useChoreography: { useChoreography: () => ({ state, dispatch: (action) => { state = reducer(state, action); } }) },
+    useEditor: { useEditor: () => ({ state: editor, dispatch: () => {} }) },
+  };
+  const cache = new Map();
+  function load(file) {
+    const filename = path.resolve(sourceRoot, file);
+    if (cache.has(filename)) return cache.get(filename).exports;
+    const module = { exports: {} };
+    cache.set(filename, module);
+    const output = ts.transpileModule(readFileSync(filename, "utf8"), {
+      compilerOptions: { esModuleInterop: true, jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+    }).outputText;
+    const localRequire = (specifier) => {
+      if (specifier in stubs) return stubs[specifier];
+      if (path.basename(specifier) in stubs) return stubs[path.basename(specifier)];
+      if (!specifier.startsWith(".")) return require(specifier);
+      const base = path.resolve(path.dirname(filename), specifier);
+      const target = [base + ".ts", base + ".tsx", path.join(base, "index.ts")].find(existsSync);
+      assert.ok(target, `Missing production dependency ${base}`);
+      return load(target);
+    };
+    new Function("require", "module", "exports", output)(localRequire, module, module.exports);
+    return module.exports;
+  }
+  const { choreographyReducer: reducer, initialChoreographyState } = load("src/state/ChoreographyContext.tsx");
+  state = structuredClone(initialChoreographyState);
+  state.choreography.title = "Unsaved project";
+  state.savedDraftFingerprint = null;
+  const editor = { beat: 6, segment: "Video", selectedId: 2, editMode: "Move", pathStrength: 60, visible: true,
+    solo: false, currentTime: 3, playbackSpeed: 1, isPlaying: false, selectedPointIndex: null };
+  const hook = load("src/hooks/useProjectFileActions.ts").useProjectFileActions;
+  let rendered = hook;
+  function render(component = rendered) {
+    rendered = component;
+    cursor = 0;
+    effects = [];
+    const result = rendered();
+    effects.forEach((effect) => effect());
+    return result;
+  }
+  const h = {
+    render, load, alerts, confirms, routes,
+    get state() { return state; },
+    set state(value) { state = value; },
+    get writes() { return writes; },
+    get disk() { return disk; },
+    focus() { blur?.(); blur = focus?.(); },
+    blur() { blur?.(); blur = null; },
+    gateWrite() { gate = deferred(); return gate; },
+    dialog() {
+      const actions = render();
+      assert.equal(typeof actions.pendingProjectChange, "boolean", "hook must expose the actual pending confirmation state");
+      const Dialog = load("src/components/workflow/ProjectChangeDialog.tsx").default;
+      return Dialog({ actions });
+    },
+    unmount() { blur?.(); blur = null; slots.forEach((slot) => slot?.cleanup?.()); },
+  };
+  t.after(() => { h.unmount(); if (oldWindow === undefined) delete globalThis.window; else globalThis.window = oldWindow; });
+  return h;
+}
+
+function all(node, predicate) {
+  if (!node || typeof node !== "object") return [];
+  return [...(predicate(node) ? [node] : []), ...[node.props?.children].flat(Infinity).flatMap((child) => all(child, predicate))];
+}
+function text(node) {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  return node && typeof node === "object" ? [node.props?.children].flat(Infinity).map(text).join(" ") : "";
+}
+function button(h, label) {
+  const found = all(h.dialog(), (node) => node.type === "Pressable" && node.props.accessibilityLabel === label)[0];
+  assert.ok(found, `Missing real dialog button: ${label}`);
+  return found;
+}
+async function settled(promise) {
+  return Promise.race([promise, tick().then(() => "pending")]);
+}
+
+test("web dirty request stays pending without invoking either browser confirm", async (t) => {
+  const h = harness(t);
+  const request = h.render().confirmProjectChange();
+  assert.deepEqual(h.confirms, [], "One three-choice dialog must replace both browser confirms");
+  assert.equal(await settled(request), "pending");
+  const tree = h.dialog();
+  assert.equal(all(tree, (node) => node.type === "Modal" && node.props.visible).length, 1);
+  assert.equal(all(tree, (node) => node.type === "Modal")[0].props.accessibilityLabel, "未保存的修改");
+  assert.deepEqual(all(tree, (node) => node.type === "Pressable").map((node) => node.props.accessibilityLabel),
+    ["取消", "不保存继续", "保存并继续"]);
+  button(h, "取消").props.onPress();
+  assert.equal(await request, false);
+  assert.equal(h.render().pendingProjectChange, false);
+  assert.equal(h.disk, null);
+});
+
+test("discard callback allows the project action without writing storage", async (t) => {
+  const h = harness(t);
+  const before = structuredClone(h.state);
+  const request = h.render().confirmProjectChange();
+  button(h, "不保存继续").props.onPress();
+  assert.equal(await request, true);
+  assert.deepEqual(h.state, before);
+  assert.equal(h.writes, 0);
+  assert.equal(h.render().pendingProjectChange, false);
+});
+
+test("the save choice has at least 4.5:1 text contrast against its actual button background", (t) => {
+  const h = harness(t);
+  void h.render().confirmProjectChange();
+  const save = button(h, "保存并继续");
+  const label = all(save, (node) => node.type === "Text")[0];
+  const flatten = (style) => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
+  const luminance = (hex) => hex.slice(1).match(/../g).map((channel) => {
+    const value = Number.parseInt(channel, 16) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  }).reduce((sum, value, i) => sum + value * [0.2126, 0.7152, 0.0722][i], 0);
+  const foreground = luminance(flatten(label.props.style).color);
+  const background = luminance(flatten(save.props.style).backgroundColor);
+  const ratio = (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
+  assert.ok(ratio >= 4.5, `Save label contrast ${ratio.toFixed(2)}:1 must reach 4.5:1`);
+});
+
+test("save callback waits for persistence, disables all choices and ignores duplicate save", async (t) => {
+  const h = harness(t);
+  const gate = h.gateWrite();
+  const request = h.render().confirmProjectChange();
+  const save = button(h, "保存并继续");
+  save.props.onPress();
+  save.props.onPress();
+  await tick();
+  assert.equal(await settled(request), "pending");
+  assert.equal(h.writes, 1);
+  assert.ok(all(h.dialog(), (node) => node.type === "Pressable").every((node) => node.props.disabled));
+  gate.resolve();
+  assert.equal(await request, true);
+  assert.equal(h.render().hasUnsavedChanges, false);
+  assert.equal(h.render().pendingProjectChange, false);
+  assert.ok(h.disk.includes("Unsaved project"));
+});
+
+test("failed save resolves false and leaves visible feedback on the unchanged project", async (t) => {
+  const h = harness(t);
+  const before = structuredClone(h.state);
+  const gate = h.gateWrite();
+  const request = h.render().confirmProjectChange();
+  button(h, "保存并继续").props.onPress();
+  await tick(); gate.reject(new Error("disk full"));
+  assert.equal(await request, false);
+  assert.deepEqual(h.state, before);
+  assert.equal(h.disk, null);
+  assert.equal(h.render().pendingProjectChange, false);
+  const error = all(h.dialog(), (node) => node.props.accessibilityRole === "alert")[0];
+  assert.match(text(error), /保存失败/);
+});
+
+test("Modal close request (Escape) cancels without editing or saving", async (t) => {
+  const h = harness(t);
+  const request = h.render().confirmProjectChange();
+  all(h.dialog(), (node) => node.type === "Modal")[0].props.onRequestClose();
+  assert.equal(await request, false);
+  assert.equal(h.writes, 0);
+});
+
+for (const kind of ["project", "sourceRevision", "fingerprint"]) {
+  test(`pending request is rejected when ${kind} changes`, async (t) => {
+    const h = harness(t);
+    const request = h.render().confirmProjectChange();
+    const discard = button(h, "不保存继续");
+    h.state = { ...h.state,
+      ...(kind === "project" ? { projectId: "different-project" } : {}),
+      ...(kind === "sourceRevision" ? { sourceRevision: h.state.sourceRevision + 1 } : {}),
+      ...(kind === "fingerprint" ? { choreography: { ...h.state.choreography, title: "Newer edit" } } : {}),
+    };
+    h.render();
+    discard.props.onPress();
+    assert.equal(await request, false);
+    assert.equal(h.render().pendingProjectChange, false);
+    assert.equal(h.writes, 0);
+  });
+}
+
+test("unmount immediately settles an open request false", async (t) => {
+  const h = harness(t);
+  const request = h.render().confirmProjectChange();
+  h.unmount();
+  assert.equal(await settled(request), false);
+  assert.equal(h.writes, 0);
+});
+
+test("a new request cancels the previous request and owns its own decision", async (t) => {
+  const h = harness(t);
+  const first = h.render().confirmProjectChange();
+  const second = h.render().confirmProjectChange();
+  assert.equal(await settled(first), false);
+  assert.equal(await settled(second), "pending");
+  button(h, "不保存继续").props.onPress();
+  assert.equal(await second, true);
+});
+
+test("switching projects while saving cannot authorize leaving the new project", async (t) => {
+  const h = harness(t);
+  const gate = h.gateWrite();
+  const request = h.render().confirmProjectChange();
+  button(h, "保存并继续").props.onPress();
+  await tick();
+  h.state = { ...h.state, projectId: "different-project" };
+  h.render();
+  assert.equal(await settled(request), false);
+  gate.resolve(); await tick();
+  assert.equal(h.render().pendingProjectChange, false);
+  assert.equal(h.render().saveStatus, "idle");
+  assert.deepEqual(h.alerts, []);
+});
+
+test("iPhone retains the original three Alert choices and does not open the web dialog", async (t) => {
+  const h = harness(t, "ios");
+  const request = h.render().confirmProjectChange();
+  assert.deepEqual(h.confirms, []);
+  assert.deepEqual(h.alerts[0][2].map(({ text, style }) => ({ text, style })), [
+    { text: "取消", style: "cancel" }, { text: "不保存继续", style: "destructive" }, { text: "保存并继续", style: undefined },
+  ]);
+  assert.notEqual(h.render().pendingProjectChange, true);
+  h.alerts[0][2][0].onPress();
+  assert.equal(await request, false);
+});
+
+for (const [file, label] of [["app/index.tsx", "手工创建项目"], ["src/screens/GuidedProjectEditor.tsx", "返回首页"]]) {
+  test(`${file} renders the real dialog and cancels it on blur without navigating`, async (t) => {
+    const h = harness(t);
+    const screen = h.load(file).default;
+    const tree = h.render(screen);
+    h.focus(); await tick();
+    const action = all(tree, (node) => node.type === "Pressable" && node.props.accessibilityLabel === label)[0];
+    assert.ok(action);
+    const navigation = action.props.onPress();
+    assert.equal(all(h.render(), (node) => node.type === "Modal" && node.props.visible).length, 1);
+    h.blur();
+    assert.notEqual(await settled(navigation), "pending");
+    assert.equal(all(h.render(), (node) => node.type === "Modal" && node.props.visible).length, 0);
+    assert.deepEqual(h.routes, []);
+    assert.deepEqual(h.confirms, []);
+  });
+}
+
+test("an unchanged draft continues immediately without rendering a dialog", async (t) => {
+  const h = harness(t);
+  h.state.savedDraftFingerprint = h.load("src/state/projectDraft.ts").projectDraftFingerprint(h.state);
+  assert.equal(await h.render().confirmProjectChange(), true);
+  assert.equal(h.render().pendingProjectChange, false);
+  assert.equal(h.dialog(), null);
+  assert.equal(h.writes, 0);
+});
+
+for (const close of ["unmount", "Escape"]) {
+  test(`${close} during save cancels leaving, not the already authorized storage write`, async (t) => {
+    const h = harness(t);
+    const gate = h.gateWrite();
+    const request = h.render().confirmProjectChange();
+    button(h, "保存并继续").props.onPress();
+    await tick();
+    if (close === "unmount") h.unmount();
+    else all(h.dialog(), (node) => node.type === "Modal")[0].props.onRequestClose();
+    assert.equal(await settled(request), false);
+    gate.resolve(); await tick();
+    assert.equal(await request, false);
+    assert.ok(h.disk.includes("Unsaved project"));
+    if (close === "unmount") assert.deepEqual(h.alerts, []);
+  });
+}

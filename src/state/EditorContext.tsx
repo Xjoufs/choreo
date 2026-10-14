@@ -16,6 +16,7 @@ export interface EditorState {
   selectedPointIndex: number | null;
   playbackSpeed: number;
   currentTime: number;
+  seekRequestId?: number;
 }
 
 const initialEditorState: EditorState = {
@@ -30,6 +31,7 @@ const initialEditorState: EditorState = {
   selectedPointIndex: null,
   playbackSpeed: 1,
   currentTime: 0,
+  seekRequestId: 0,
 };
 
 /* ─── Actions ──────────────────────────────────────────── */
@@ -47,6 +49,7 @@ export type EditorAction =
   | { type: "SET_SELECTED_POINT_INDEX"; payload: number | null }
   | { type: "SET_PLAYBACK_SPEED"; payload: number }
   | { type: "SET_CURRENT_TIME"; payload: number }
+  | { type: "SET_PLAYBACK_TIME"; payload: number }
   | { type: "SET_TIME_AND_BEAT"; payload: { currentTime: number; beat: number } }
   | { type: "RESTORE_EDITOR"; payload: Partial<EditorState> };
 
@@ -77,11 +80,14 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
     case "SET_PLAYBACK_SPEED":
       return { ...state, playbackSpeed: action.payload };
     case "SET_CURRENT_TIME":
+      return { ...state, currentTime: action.payload, seekRequestId: (state.seekRequestId ?? 0) + 1 };
+    case "SET_PLAYBACK_TIME":
       return { ...state, currentTime: action.payload };
     case "SET_TIME_AND_BEAT":
-      return { ...state, currentTime: action.payload.currentTime, beat: action.payload.beat };
+      return { ...state, currentTime: action.payload.currentTime, beat: action.payload.beat, seekRequestId: (state.seekRequestId ?? 0) + 1 };
     case "RESTORE_EDITOR":
-      return { ...state, ...action.payload };
+      return { ...state, ...action.payload, seekRequestId: action.payload.currentTime === undefined
+        ? state.seekRequestId : (state.seekRequestId ?? 0) + 1 };
     default:
       return state;
   }

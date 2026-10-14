@@ -146,12 +146,13 @@ test("invalid dancer choices do not resolve or mutate an issue", () => {
   }), wrongReason);
 });
 
-test("manual formation resolves metadata without swapping assignments", () => {
+test("explicit identity choice swaps a manually edited formation", () => {
   const manualFormation: Formation = {
     ...formationWithTwoOpenIssues,
     isManuallyEdited: true,
     dancers: formationWithTwoOpenIssues.dancers.map((dancer, index) => ({
       ...dancer,
+      color: index === 0 ? "#AA0000" : "#00AA00",
       x: index === 0 ? 12 : 88,
       y: index === 0 ? 34 : 76,
       trackId: index === 0 ? "manual-track-a" : "manual-track-b",
@@ -163,7 +164,28 @@ test("manual formation resolves metadata without swapping assignments", () => {
     dancerId: 2,
   });
 
-  assert.deepEqual(resolved[0].dancers, manualFormation.dancers);
+  assert.deepEqual(
+    resolved[0].dancers.map(({ id, name, color }) => ({ id, name, color })),
+    [
+      { id: 1, name: "Alice", color: "#AA0000" },
+      { id: 2, name: "Bob", color: "#00AA00" },
+    ],
+  );
+  assert.deepEqual(
+    resolved[0].dancers.map(({ x, y, depthLayer, depthUncertain, trackId, trackingState, identityConfidence }) => ({
+      x,
+      y,
+      depthLayer,
+      depthUncertain,
+      trackId,
+      trackingState,
+      identityConfidence,
+    })),
+    [
+      { x: 88, y: 76, depthLayer: "back", depthUncertain: true, trackId: "manual-track-b", trackingState: "reacquired", identityConfidence: 0.48 },
+      { x: 12, y: 34, depthLayer: "front", depthUncertain: false, trackId: "manual-track-a", trackingState: "tracked", identityConfidence: 0.8 },
+    ],
+  );
   assert.equal(resolved[0].isManuallyEdited, true);
   assert.equal(resolved[0].reviewIssues?.[0].status, "resolved");
   assert.deepEqual(resolved[0].reviewIssues?.[0].candidateDancerIds, [2]);
@@ -205,6 +227,12 @@ function createState(): ChoreographyState {
   };
 
   return {
+    projectId: "test-project",
+    projectCreatedAt: "2026-09-08T00:00:00Z",
+    sourceRevision: 0,
+    activeAnalysisRequestId: null,
+    analysisPreview: null,
+    reviewSource: "current",
     choreography: {
       title: "Test",
       bpm: 120,
@@ -305,45 +333,144 @@ test("reducer keeps linked formation, segment, marker, and history consistent", 
   assert.equal(twice.formationEditHistoryPast.length, 2);
 });
 
-test("reducer preserves manual choreography assignments while analysis swaps and undo restores review", () => {
+test("reducer applies consecutive explicit identity swaps across linked surfaces with undo and redo", () => {
   const state = createState();
+  const extraDancers = [
+    {
+      id: 3,
+      name: "Cara",
+      color: "#0000AA",
+      x: 20,
+      y: 30,
+      depthLayer: "middle" as const,
+      depthUncertain: false,
+      trackId: "manual-track-c",
+      trackingState: "new" as const,
+      identityConfidence: 0.7,
+    },
+    {
+      id: 4,
+      name: "Drew",
+      color: "#AAAA00",
+      x: 80,
+      y: 40,
+      depthLayer: "front" as const,
+      depthUncertain: true,
+      trackId: "manual-track-d",
+      trackingState: "lost" as const,
+      identityConfidence: 0.3,
+    },
+  ];
+  const secondIssue = {
+    issueId: "review-3",
+    dancerId: 3,
+    startTime: 3,
+    endTime: 4,
+    reason: "identity-ambiguous" as const,
+    confidence: 0.3,
+    candidateDancerIds: [3, 4],
+    sourceTrackIds: ["manual-track-c", "manual-track-d"],
+    status: "open" as const,
+  };
   const manualFormation: Formation = {
     ...formationWithTwoOpenIssues,
     isManuallyEdited: true,
     dancers: formationWithTwoOpenIssues.dancers.map((dancer, index) => ({
       ...dancer,
+      color: index === 0 ? "#AA0000" : "#00AA00",
       x: index === 0 ? 12 : 88,
       y: index === 0 ? 34 : 76,
       trackId: index === 0 ? "manual-track-a" : "manual-track-b",
-    })),
+    })).concat(extraDancers),
+    reviewIssues: [formationWithTwoOpenIssues.reviewIssues![0], secondIssue],
   };
   state.choreography = {
     ...state.choreography,
     formations: [manualFormation],
   };
+  state.autoAnalysis = state.autoAnalysis
+    ? {
+        ...state.autoAnalysis,
+        formations: [manualFormation],
+        segments: state.autoAnalysis.segments.map((segment) => ({
+          ...segment,
+          dancers: manualFormation.dancers,
+          reviewIssues: manualFormation.reviewIssues!,
+        })),
+      }
+    : null;
 
-  const resolved = choreographyReducer(state, {
+  const first = choreographyReducer(state, {
     type: "RESOLVE_FORMATION_REVIEW_ISSUE",
     payload: { formationId: "f-1", issueId: "review-1", dancerId: 2 },
   });
+  const resolved = choreographyReducer(first, {
+    type: "RESOLVE_FORMATION_REVIEW_ISSUE",
+    payload: { formationId: "f-1", issueId: "review-3", dancerId: 4 },
+  });
 
-  assert.deepEqual(resolved.choreography.formations[0].dancers, manualFormation.dancers);
-  assert.equal(resolved.choreography.formations[0].reviewIssues?.[0].status, "resolved");
-  assert.deepEqual(
-    resolved.choreography.formations[0].reviewIssues?.[0].candidateDancerIds,
-    [2],
-  );
+  for (const reviewable of [
+    resolved.choreography.formations[0],
+    resolved.autoAnalysis!.formations[0],
+    resolved.autoAnalysis!.segments[0],
+  ]) {
+    assert.deepEqual(
+      reviewable.dancers.map(({ id, name, color }) => ({ id, name, color })),
+      [
+        { id: 1, name: "Alice", color: "#AA0000" },
+        { id: 2, name: "Bob", color: "#00AA00" },
+        { id: 3, name: "Cara", color: "#0000AA" },
+        { id: 4, name: "Drew", color: "#AAAA00" },
+      ],
+    );
+    assert.deepEqual(
+      reviewable.dancers.map(({ x, y, trackId }) => ({ x, y, trackId })),
+      [
+        { x: 88, y: 76, trackId: "manual-track-b" },
+        { x: 12, y: 34, trackId: "manual-track-a" },
+        { x: 80, y: 40, trackId: "manual-track-d" },
+        { x: 20, y: 30, trackId: "manual-track-c" },
+      ],
+    );
+    assert.equal(reviewable.reviewIssues?.[0].status, "resolved");
+    assert.equal(reviewable.reviewIssues?.[1].status, "resolved");
+  }
+  assert.equal(first.choreography.formations[0].isManuallyEdited, true);
   assert.equal(resolved.choreography.formations[0].isManuallyEdited, true);
-  assert.equal(resolved.autoAnalysis?.formations[0].dancers[0].x, 70);
-  assert.equal(resolved.autoAnalysis?.formations[0].dancers[1].x, 30);
-  assert.equal(resolved.autoAnalysis?.segments[0].dancers[0].x, 70);
-  assert.equal(resolved.autoAnalysis?.segments[0].dancers[1].x, 30);
+  assert.equal(resolved.choreography.formationMarkers[0].status, "done");
+  assert.equal(resolved.autoAnalysis?.formationMarkers[0].status, "done");
+  assert.equal(resolved.formationEditHistoryPast.length, 2);
 
   const undone = choreographyReducer(resolved, { type: "UNDO_FORMATION_EDIT" });
-  assert.deepEqual(undone.choreography.formations[0].dancers, manualFormation.dancers);
-  assert.equal(undone.choreography.formations[0].reviewIssues?.[0].status, "open");
-  assert.equal(undone.autoAnalysis?.formations[0].reviewIssues?.[0].status, "open");
-  assert.equal(undone.autoAnalysis?.segments[0].reviewIssues[0].status, "open");
+  assert.equal(undone.choreography.formations[0].dancers[2].trackId, "manual-track-c");
+  assert.equal(undone.choreography.formations[0].reviewIssues?.[1].status, "open");
+
+  const redone = choreographyReducer(undone, { type: "REDO_FORMATION_EDIT" });
+  assert.equal(redone.choreography.formations[0].dancers[2].trackId, "manual-track-d");
+  assert.equal(redone.autoAnalysis?.formations[0].dancers[2].trackId, "manual-track-d");
+  assert.equal(redone.autoAnalysis?.segments[0].dancers[2].trackId, "manual-track-d");
+  assert.equal(redone.choreography.formations[0].reviewIssues?.[1].status, "resolved");
+});
+
+test("empty auto analysis is a reference-preserving no-op", () => {
+  const state = createState();
+  const emptyAnalysis = {
+    ...state.autoAnalysis!,
+    applicationStatus: "preview" as const,
+    formations: [],
+    formationMarkers: [],
+    formationTransitions: [],
+  };
+
+  assert.equal(choreographyReducer(state, {
+    type: "APPLY_AUTO_FORMATION_ANALYSIS",
+    payload: emptyAnalysis,
+  }), state);
+  assert.equal(choreographyReducer(state, {
+    type: "APPLY_AUTO_FORMATION_ANALYSIS",
+    payload: emptyAnalysis,
+    replaceExisting: true,
+  }), state);
 });
 
 test("marker waits for every linked segment review issue", () => {

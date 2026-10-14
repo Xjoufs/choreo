@@ -49,6 +49,7 @@ interface VideoPanelProps {
   onDeleteFormationMarker?: (markerId: string) => void;
   onRelinkVideo?: () => void;
   reviewLabels?: ReviewVideoLabel[];
+  targetSelection?: { points: StagePoint[]; onPoint: (point: StagePoint) => void };
 }
 
 const CALIBRATION_POINT_LABELS = ["左后", "右后", "右前", "左前"] as const;
@@ -65,6 +66,7 @@ export default function VideoPanel({
   onDeleteFormationMarker,
   onRelinkVideo,
   reviewLabels = [],
+  targetSelection,
 }: VideoPanelProps) {
   const { t } = useTranslation();
   const { state: editor, dispatch: editorDispatch } = useEditor();
@@ -80,7 +82,9 @@ export default function VideoPanel({
 
   const videoInfo: VideoInfo | null = choreo.videoInfo;
   const videoStatus = choreo.videoStatus;
-  const videoPlayerKey = videoInfo?.uri ?? "no-video";
+  const videoPlayerKey = `${videoInfo?.uri ?? "no-video"}${targetSelection ? ":select-first-frame" : ""}`;
+  const [selectionFrameReady, setSelectionFrameReady] = useState(false);
+  useEffect(() => { setSelectionFrameReady(false); }, [videoPlayerKey]);
 
   // Derive duration from videoInfo or mock default
   const duration = videoInfo?.duration ?? MOCK_VIDEO_INFO.duration;
@@ -88,10 +92,10 @@ export default function VideoPanel({
   /* ── Handlers ─────────────────────────────────────────── */
 
   // T-047C: Replace TOGGLE_PLAYING with explicit play/pause logic.
-  // If at end (currentTime >= duration - 0.2), restart from 0 first.
+  // Replay from zero only when paused near the end; a pause must never rewind.
   const handleTogglePlay = useCallback(() => {
     const { currentTime, isPlaying } = editor;
-    if (currentTime >= duration - 0.2) {
+    if (!isPlaying && currentTime >= duration - 0.2) {
       editorDispatch({ type: "SET_CURRENT_TIME", payload: 0 });
       editorDispatch({ type: "SET_PLAYING", payload: true });
     } else {
@@ -120,26 +124,29 @@ export default function VideoPanel({
 
   const handleTimeUpdate = useCallback(
     (time: number) => {
+      if (targetSelection) return;
       const clamped = Math.min(time, duration);
-      editorDispatch({ type: "SET_CURRENT_TIME", payload: clamped });
+      editorDispatch({ type: "SET_PLAYBACK_TIME", payload: clamped });
     },
-    [editorDispatch, duration],
+    [editorDispatch, duration, Boolean(targetSelection)],
   );
 
   // T-047C: On video end → stop playing + clamp currentTime to duration
   const handleEnd = useCallback(() => {
-    editorDispatch({ type: "SET_CURRENT_TIME", payload: duration });
+    editorDispatch({ type: "SET_PLAYBACK_TIME", payload: duration });
     editorDispatch({ type: "SET_PLAYING", payload: false });
   }, [editorDispatch, duration]);
 
   const handlePlaybackStateChange = useCallback(
     (playbackState: VideoPlaybackState) => {
       if (playbackState.status === "loading") {
+        setSelectionFrameReady(false);
         choreoDispatch({ type: "SET_VIDEO_STATUS", payload: "loading" });
         return;
       }
 
       if (playbackState.status === "ready") {
+        setSelectionFrameReady(true);
         setPlaybackError(null);
         choreoDispatch({ type: "SET_VIDEO_STATUS", payload: "loaded" });
         choreoDispatch({ type: "SET_VIDEO_ERROR", payload: undefined });
@@ -147,6 +154,7 @@ export default function VideoPanel({
       }
 
       const error = { code: "PLAYBACK_FAILED" as const, message: playbackState.message };
+      setSelectionFrameReady(false);
       setPlaybackError(error);
       editorDispatch({ type: "SET_PLAYING", payload: false });
       choreoDispatch({ type: "SET_VIDEO_STATUS", payload: "error" });
@@ -218,11 +226,12 @@ export default function VideoPanel({
   const handleCalibrationPress = useCallback(
     (event: GestureResponderEvent) => {
       if (
-        !calibrationMode ||
+        (!calibrationMode && !targetSelection) ||
         !videoRect ||
         !videoInfo?.width ||
         !videoInfo.height ||
-        !onCalibrationPoint
+        (!onCalibrationPoint && !targetSelection) ||
+        (targetSelection && !selectionFrameReady)
       ) {
         return;
       }
@@ -262,12 +271,16 @@ export default function VideoPanel({
         return;
       }
 
-      onCalibrationPoint({
+      if (targetSelection) {
+        targetSelection.onPoint({ x: videoXInView / videoRect.renderedW, y: videoYInView / videoRect.renderedH });
+        return;
+      }
+      onCalibrationPoint?.({
         x: Math.round((videoXInView / videoRect.renderedW) * videoInfo.width * 100) / 100,
         y: Math.round((videoYInView / videoRect.renderedH) * videoInfo.height * 100) / 100,
       });
     },
-    [calibrationMode, onCalibrationPoint, videoInfo?.height, videoInfo?.width, videoRect],
+    [calibrationMode, onCalibrationPoint, videoInfo?.height, videoInfo?.width, videoRect, targetSelection, selectionFrameReady],
   );
 
   /* ── Expose videoRect to context for AIAssistPanel coordinate mapping ── */
@@ -328,9 +341,10 @@ export default function VideoPanel({
         <VideoPlayer
           key={videoPlayerKey}
           uri={videoInfo?.uri ?? null}
-          isPlaying={editor.isPlaying}
+          isPlaying={targetSelection ? false : editor.isPlaying}
           playbackSpeed={editor.playbackSpeed}
-          currentTime={editor.currentTime}
+          currentTime={targetSelection ? 0 : editor.currentTime}
+          seekRequestId={targetSelection ? undefined : editor.seekRequestId}
           onTimeUpdate={handleTimeUpdate}
           onEnd={handleEnd}
           onSeek={handleSeek}
@@ -360,7 +374,23 @@ export default function VideoPanel({
           </View>
         ) : null}
 
-        {calibrationMode && (
+        {targetSelection && (
+          <Pressable accessibilityLabel="在首帧选择舞者" style={styles.calibrationHitArea} onPress={handleCalibrationPress}>
+            <View pointerEvents="none" style={styles.calibrationPrompt}>
+              <Text style={styles.calibrationPromptText}>{selectionFrameReady
+                ? "按编号依次点每个人的身体，不要选旁观者"
+                : "正在准备首帧，请等待画面出现"}</Text>
+            </View>
+            {videoRect && targetSelection.points.map((point, index) => (
+              <View pointerEvents="none" key={index} style={[styles.calibrationPoint, {
+                left: videoRect.offsetX + point.x * videoRect.renderedW - 10,
+                top: videoRect.offsetY + point.y * videoRect.renderedH - 10,
+              }]}><Text style={styles.calibrationPointText}>{index + 1}</Text></View>
+            ))}
+          </Pressable>
+        )}
+
+        {calibrationMode && !targetSelection && (
           <Pressable
             style={styles.calibrationHitArea}
             onPress={handleCalibrationPress}
@@ -408,7 +438,7 @@ export default function VideoPanel({
 
         {/* Video info chip */}
         {hasRealVideoSource && videoInfo && (
-          <View style={styles.videoChip}>
+          <View pointerEvents="none" style={styles.videoChip}>
             <Feather name="video" size={12} color="#54e0d5" />
             <Text style={styles.videoChipText} numberOfLines={1}>
               {hasVideo
@@ -466,7 +496,7 @@ export default function VideoPanel({
       ) : null}
 
       {/* Controls */}
-      {hasRealVideoSource ? (
+      {hasRealVideoSource && !targetSelection ? (
         variant === "compact" ? (
         <View style={styles.compactControls}>
           <Pressable
@@ -516,6 +546,7 @@ export default function VideoPanel({
 
 const styles = StyleSheet.create({
   container: {
+    width: "100%",
     maxWidth: 960,
     alignSelf: "center",
     backgroundColor: "#121516",

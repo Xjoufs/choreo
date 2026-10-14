@@ -6,10 +6,13 @@ import type {
 } from "../types/nativePose";
 
 export interface FormationEditSnapshot {
+  previewOnly?: boolean;
   formations: Formation[];
   formationMarkers: FormationMarker[];
   selectedFormationId: string | null;
   autoAnalysis: AutoFormationAnalysisRun | null;
+  analysisPreview?: AutoFormationAnalysisRun | null;
+  reviewSource?: "current" | "preview";
   formationTransitions: FormationTransition[];
 }
 
@@ -20,6 +23,8 @@ export interface FormationEditStateSlice {
   };
   selectedFormationId: string | null;
   autoAnalysis: AutoFormationAnalysisRun | null;
+  analysisPreview?: AutoFormationAnalysisRun | null;
+  reviewSource?: "current" | "preview";
   formationTransitions: FormationTransition[];
 }
 
@@ -31,6 +36,8 @@ export function takeFormationEditSnapshot(
     formationMarkers: state.choreography.formationMarkers,
     selectedFormationId: state.selectedFormationId,
     autoAnalysis: state.autoAnalysis,
+    analysisPreview: state.analysisPreview,
+    reviewSource: state.reviewSource,
     formationTransitions: state.formationTransitions,
   };
 }
@@ -48,6 +55,8 @@ export function applyFormationEditSnapshot<T extends FormationEditStateSlice>(
     },
     selectedFormationId: snapshot.selectedFormationId,
     autoAnalysis: snapshot.autoAnalysis,
+    analysisPreview: snapshot.analysisPreview ?? null,
+    reviewSource: snapshot.reviewSource ?? "current",
     formationTransitions: snapshot.formationTransitions,
   };
 }

@@ -34,6 +34,10 @@ export interface DanceProjectFile {
   formationMarkers?: FormationMarker[];
   /** Offline native auto-analysis metadata for generated formations. */
   autoAnalysis?: AutoFormationAnalysisRun | null;
+  /** Pending analysis that has not replaced the applied formation sequence. */
+  analysisPreview?: AutoFormationAnalysisRun | null;
+  /** Sequence selected for review when reopening the project. */
+  reviewSource?: "current" | "preview";
   /** Transition intervals between adjacent generated formations. */
   formationTransitions?: FormationTransition[];
 }

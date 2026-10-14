@@ -40,8 +40,11 @@ export function buildReviewVideoLabels(input: {
   );
   const highlightedTracks = new Set(input.highlightedTrackIds ?? []);
   const labels = frame.persons.flatMap((person): ReviewVideoLabel[] => {
-    const dancerId = input.reviewTrackLabels?.get(person.trackId) ??
-      dancerByTrack.get(person.trackId);
+    if (person.trackingState === "lost" ||
+        !Number.isFinite(person.confidence) || person.confidence <= 0 ||
+        !Number.isFinite(person.identityConfidence) || person.identityConfidence <= 0) return [];
+    const dancerId = dancerByTrack.get(person.trackId) ??
+      input.reviewTrackLabels?.get(person.trackId);
     if (dancerId === undefined) return [];
 
     const { x1, y1, x2, y2 } = person.bbox;
