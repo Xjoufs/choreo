@@ -1,0 +1,5 @@
+# Shared packages are read-only imports from the existing CPU YOLO environment.
+torch==2.7.1+cpu
+torchvision==0.22.1+cpu
+numpy==2.3.5
+boxmot==25.0.0
