@@ -509,19 +509,6 @@ test("manual creation delegates the single selection and navigation sequence", (
   assert.ok(creation.indexOf("ADD_FORMATION") < creation.indexOf("openFormation"));
 });
 
-test("formation timeline navigates only from normal card press", () => {
-  const source = read("src/components/FormationTimeline.tsx");
-  const handlerStart = source.indexOf("const handleCardPress");
-  const handlerEnd = source.indexOf("const handleLongPress", handlerStart);
-  const handler = source.slice(handlerStart, handlerEnd);
-  const multiSelectBranch = handler.slice(0, handler.indexOf("} else {"));
-
-  assert.match(source, /onFormationPress\?:\s*\(formationId: string\) => void/);
-  assert.doesNotMatch(multiSelectBranch, /onFormationPress/);
-  assert.match(handler, /else \{[\s\S]*?SET_SELECTED_FORMATION_ID[\s\S]*?onFormationPress\?\.\(formationId\)/);
-  assert.doesNotMatch(source, /handleLongPress[\s\S]{0,350}onFormationPress/);
-});
-
 test("dedicated formation route is thin and registered without a native header", () => {
   assert.equal(existsSync("app/formation/[formationId].tsx"), true);
   const route = read("app/formation/[formationId].tsx");

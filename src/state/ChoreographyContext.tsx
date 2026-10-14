@@ -1,6 +1,6 @@
 import { createContext, useReducer, type Dispatch, type ReactNode } from "react";
 
-import type { Choreography, StagePoint, StageCalibration, VideoInfo, VideoRect, VideoStatus, VideoError } from "../types";
+import type { Choreography, StagePoint, StageCalibration, VideoInfo, VideoStatus, VideoError } from "../types";
 import type { Formation, FormationDancer } from "../types/formation";
 import type { FormationMarker } from "../types/formationMarker";
 import type { AutoFormationAnalysisRun, FormationTransition } from "../types/nativePose";
@@ -33,16 +33,9 @@ export interface ReviewTarget {
   processedAt?: string;
 }
 
-type EditableSnapshot = Pick<
-  ChoreographyState,
-  | "confirmedIds"
-  | "correctionPointsMap"
-  | "correctedPathsMap"
-  | "extraPoints"
-  | "calibration"
+type EditablePatch = Partial<
+  Pick<ChoreographyState, "confirmedIds" | "correctionPointsMap" | "correctedPathsMap" | "calibration">
 >;
-
-type EditablePatch = Partial<EditableSnapshot>;
 
 /* ─── State ───────────────────────────────────────────── */
 
@@ -60,10 +53,6 @@ export interface ChoreographyState {
   correctionPointsMap: Record<number, StagePoint[]>;
   /** Per-dancer multi-segment corrected paths (for Split mode). */
   correctedPathsMap: Record<number, string[]>;
-  extraPoints: StagePoint[];
-
-  /** object-fit: contain 渲染区域（视频点击坐标映射用） */
-  videoRect: VideoRect | null;
 
   /** 视频元数据 */
   videoInfo: VideoInfo | null;
@@ -76,11 +65,6 @@ export interface ChoreographyState {
 
   /** 舞台校准数据（视频→舞台坐标映射，T-018） */
   calibration: StageCalibration | null;
-
-  /** Undo history for manual edit operations. */
-  editHistoryPast: EditableSnapshot[];
-  /** Redo history for manual edit operations. */
-  editHistoryFuture: EditableSnapshot[];
 
   /** 当前选中的队形 ID（T-051） */
   selectedFormationId: string | null;
@@ -125,16 +109,12 @@ export const initialChoreographyState: ChoreographyState = {
   confirmedIds: [],
   correctionPointsMap: {},
   correctedPathsMap: {},
-  extraPoints: [],
-  videoRect: null,
   videoInfo: null,
   videoMetadata: null,
   savedDraftFingerprint: null,
   videoStatus: "none",
   videoError: undefined,
   calibration: null,
-  editHistoryPast: [],
-  editHistoryFuture: [],
   selectedFormationId: null,
   autoAnalysis: null,
   formationTransitions: [],
@@ -147,18 +127,6 @@ initialChoreographyState.savedDraftFingerprint = projectDraftFingerprint(initial
 
 export type ChoreographyAction =
   | { type: "MARK_PROJECT_SAVED"; payload: { projectId: string; fingerprint: string } }
-  | { type: "CONFIRM_DANCER"; payload: number }
-  | { type: "UNCONFIRM_DANCER"; payload: number }
-  | { type: "ADD_EXTRA_POINT"; payload: StagePoint }
-  | { type: "REMOVE_EXTRA_POINT" }
-  | { type: "SET_CORRECTION_POINTS"; payload: { dancerId: number; points: StagePoint[] } }
-  | { type: "UPDATE_CORRECTION_POINT"; payload: { dancerId: number; index: number; point: StagePoint } }
-  | { type: "ADD_CORRECTION_POINT"; payload: { dancerId: number; point: StagePoint } }
-  | { type: "DELETE_CORRECTION_POINT"; payload: { dancerId: number; index: number } }
-  | { type: "SPLIT_CORRECTION_POINTS"; payload: { dancerId: number; index: number; first: string; second: string } }
-  | { type: "SET_CORRECTED_PATHS"; payload: { dancerId: number; paths: string[] } }
-  | { type: "SET_VIDEO_RECT"; payload: VideoRect | null }
-  | { type: "SET_VIDEO_INFO"; payload: VideoInfo | null }
   | { type: "REPLACE_VIDEO"; payload: VideoInfo }
   | { type: "RELINK_VIDEO"; payload: VideoInfo }
   | { type: "SET_VIDEO_DURATION"; payload: { uri: string; duration: number } }
@@ -167,19 +135,12 @@ export type ChoreographyAction =
   | { type: "SET_CALIBRATION"; payload: StageCalibration }
   | { type: "CLEAR_CALIBRATION" }
   | { type: "APPLY_EDIT_PATCH"; payload: EditablePatch }
-  | { type: "UNDO_EDIT" }
-  | { type: "REDO_EDIT" }
-  | { type: "BULK_ADD_FORMATIONS"; payload: Formation[] }
   | { type: "ADD_FORMATION"; payload: Formation }
   | { type: "UPDATE_FORMATION_DANCERS"; payload: { formationId: string; dancers: FormationDancer[] } }
   | { type: "SET_FORMATION_TIME"; payload: { formationId: string; videoTime: number } }
   | { type: "SET_DANCER_COLOR"; payload: { dancerId: number; color: string } }
   | { type: "SET_DANCER_COLORS"; payload: { dancerIds: number[]; color: string } }
   | { type: "DELETE_FORMATION"; payload: string }
-  | { type: "ADD_FORMATION_MARKER"; payload: FormationMarker }
-  | { type: "UPDATE_FORMATION_MARKER"; payload: { markerId: string; patch: Partial<FormationMarker> } }
-  | { type: "DELETE_FORMATION_MARKER"; payload: string }
-  | { type: "SET_FORMATION_MARKERS"; payload: FormationMarker[] }
   | { type: "BEGIN_AUTO_FORMATION_ANALYSIS"; payload: AnalysisTicket }
   | { type: "CANCEL_AUTO_FORMATION_ANALYSIS"; payload: string }
   | { type: "SET_AUTO_FORMATION_ANALYSIS"; payload: AutoFormationAnalysisRun | null; ticket?: AnalysisTicket }
@@ -199,11 +160,6 @@ export type ChoreographyAction =
       target?: ReviewTarget;
     }
   | { type: "CONFIRM_TRANSITION_REVIEW"; payload: string; target?: ReviewTarget }
-  | {
-      type: "REBIND_FORMATION_TRACK";
-      payload: { formationId: string; trackId: string; dancerId: number };
-      target?: ReviewTarget;
-    }
   | { type: "SET_SELECTED_FORMATION_ID"; payload: string | null }
   | { type: "UNDO_FORMATION_EDIT" }
   | { type: "REDO_FORMATION_EDIT" }
@@ -232,30 +188,6 @@ export type ChoreographyAction =
       };
     };
 
-function takeEditableSnapshot(state: ChoreographyState): EditableSnapshot {
-  return {
-    confirmedIds: state.confirmedIds,
-    correctionPointsMap: state.correctionPointsMap,
-    correctedPathsMap: state.correctedPathsMap,
-    extraPoints: state.extraPoints,
-    calibration: state.calibration,
-  };
-}
-
-function applyEditableSnapshot(
-  state: ChoreographyState,
-  snapshot: EditableSnapshot,
-): ChoreographyState {
-  return {
-    ...state,
-    confirmedIds: snapshot.confirmedIds,
-    correctionPointsMap: snapshot.correctionPointsMap,
-    correctedPathsMap: snapshot.correctedPathsMap,
-    extraPoints: snapshot.extraPoints,
-    calibration: snapshot.calibration,
-  };
-}
-
 function withFormationEditHistory(
   state: ChoreographyState,
   patch: Partial<ChoreographyState>,
@@ -268,18 +200,6 @@ function withFormationEditHistory(
       { ...takeFormationEditSnapshot(state), previewOnly: Object.keys(patch).every((key) => key === "analysisPreview") },
     ],
     formationEditHistoryFuture: [],
-  };
-}
-
-function withEditHistory(
-  state: ChoreographyState,
-  patch: EditablePatch,
-): ChoreographyState {
-  return {
-    ...state,
-    ...patch,
-    editHistoryPast: [...state.editHistoryPast, takeEditableSnapshot(state)],
-    editHistoryFuture: [],
   };
 }
 
@@ -308,85 +228,6 @@ export function choreographyReducer(
     }
   }
   switch (action.type) {
-    case "CONFIRM_DANCER":
-      return withEditHistory(state, {
-        confirmedIds: state.confirmedIds.includes(action.payload)
-          ? state.confirmedIds
-          : [...state.confirmedIds, action.payload],
-      });
-    case "UNCONFIRM_DANCER":
-      return withEditHistory(state, {
-        confirmedIds: state.confirmedIds.filter((id) => id !== action.payload),
-      });
-    case "ADD_EXTRA_POINT":
-      return withEditHistory(state, {
-        extraPoints: [...state.extraPoints, action.payload],
-      });
-    case "REMOVE_EXTRA_POINT":
-      return withEditHistory(state, {
-        extraPoints: state.extraPoints.slice(0, -1),
-      });
-    case "SET_CORRECTION_POINTS": {
-      const { dancerId, points } = action.payload;
-      return withEditHistory(state, {
-        correctionPointsMap: { ...state.correctionPointsMap, [dancerId]: points },
-      });
-    }
-    case "UPDATE_CORRECTION_POINT": {
-      const { dancerId, index, point } = action.payload;
-      const current = state.correctionPointsMap[dancerId];
-      if (!current || index < 0 || index >= current.length) return state;
-      const updated = [...current];
-      updated[index] = point;
-      return withEditHistory(state, {
-        correctionPointsMap: { ...state.correctionPointsMap, [dancerId]: updated },
-      });
-    }
-    case "ADD_CORRECTION_POINT": {
-      const { dancerId, point } = action.payload;
-      const current = state.correctionPointsMap[dancerId] ?? [];
-      return withEditHistory(state, {
-        correctionPointsMap: {
-          ...state.correctionPointsMap,
-          [dancerId]: [...current, point],
-        },
-      });
-    }
-    case "DELETE_CORRECTION_POINT": {
-      const { dancerId, index } = action.payload;
-      const current = state.correctionPointsMap[dancerId];
-      if (!current || index < 0 || index >= current.length) return state;
-      const updated = current.filter((_, i) => i !== index);
-      // Instead of leaving an empty array, delete the key so fallback to mock data works
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      const { [dancerId]: _, ...rest } = state.correctionPointsMap;
-      return withEditHistory(state, {
-        correctionPointsMap: updated.length > 0
-          ? { ...state.correctionPointsMap, [dancerId]: updated }
-          : rest,
-      });
-    }
-    case "SPLIT_CORRECTION_POINTS": {
-      const { dancerId, first, second } = action.payload;
-      const current = state.correctedPathsMap[dancerId] ?? [];
-      return withEditHistory(state, {
-        correctedPathsMap: {
-          ...state.correctedPathsMap,
-          [dancerId]: [...current, first, second],
-        },
-      });
-    }
-    case "SET_CORRECTED_PATHS": {
-      const { dancerId, paths } = action.payload;
-      return withEditHistory(state, {
-        correctedPathsMap: { ...state.correctedPathsMap, [dancerId]: paths },
-      });
-    }
-    case "SET_VIDEO_RECT":
-      return { ...state, videoRect: action.payload };
-    case "SET_VIDEO_INFO":
-      return { ...state, videoInfo: action.payload,
-        videoMetadata: action.payload ? null : state.videoMetadata };
     case "REPLACE_VIDEO":
       return {
         ...state,
@@ -394,7 +235,6 @@ export function choreographyReducer(
         videoMetadata: null,
         videoStatus: "loading",
         videoError: undefined,
-        videoRect: null,
         sourceRevision: state.sourceRevision + 1,
         activeAnalysisRequestId: null,
         analysisPreview: null,
@@ -411,7 +251,6 @@ export function choreographyReducer(
         videoMetadata: null,
         videoStatus: "loading",
         videoError: undefined,
-        videoRect: null,
         sourceRevision: state.sourceRevision + 1,
         activeAnalysisRequestId: null,
       };
@@ -433,45 +272,11 @@ export function choreographyReducer(
     case "SET_VIDEO_ERROR":
       return { ...state, videoError: action.payload };
     case "SET_CALIBRATION":
-      return withEditHistory(state, { calibration: action.payload });
+      return { ...state, calibration: action.payload };
     case "CLEAR_CALIBRATION":
-      return withEditHistory(state, { calibration: null });
+      return { ...state, calibration: null };
     case "APPLY_EDIT_PATCH":
-      return withEditHistory(state, action.payload);
-    case "UNDO_EDIT": {
-      if (state.editHistoryPast.length === 0) return state;
-      const previous =
-        state.editHistoryPast[state.editHistoryPast.length - 1];
-      const base = applyEditableSnapshot(state, previous);
-      return {
-        ...base,
-        editHistoryPast: state.editHistoryPast.slice(0, -1),
-        editHistoryFuture: [
-          takeEditableSnapshot(state),
-          ...state.editHistoryFuture,
-        ],
-      };
-    }
-    case "REDO_EDIT": {
-      if (state.editHistoryFuture.length === 0) return state;
-      const next = state.editHistoryFuture[0];
-      const base = applyEditableSnapshot(state, next);
-      return {
-        ...base,
-        editHistoryPast: [
-          ...state.editHistoryPast,
-          takeEditableSnapshot(state),
-        ],
-        editHistoryFuture: state.editHistoryFuture.slice(1),
-      };
-    }
-    case "BULK_ADD_FORMATIONS":
-      return withFormationEditHistory(state, {
-        choreography: {
-          ...state.choreography,
-          formations: [...state.choreography.formations, ...action.payload],
-        },
-      });
+      return { ...state, ...action.payload };
     case "ADD_FORMATION":
       return withFormationEditHistory(state, {
         choreography: {
@@ -587,49 +392,6 @@ export function choreographyReducer(
         selectedFormationId: nextSelected,
       });
     }
-    case "ADD_FORMATION_MARKER":
-      return {
-        ...state,
-        choreography: {
-          ...state.choreography,
-          formationMarkers: [
-            ...state.choreography.formationMarkers,
-            action.payload,
-          ].sort((a, b) => a.time - b.time),
-        },
-      };
-    case "UPDATE_FORMATION_MARKER":
-      return {
-        ...state,
-        choreography: {
-          ...state.choreography,
-          formationMarkers: state.choreography.formationMarkers
-            .map((marker) =>
-              marker.markerId === action.payload.markerId
-                ? { ...marker, ...action.payload.patch }
-                : marker,
-            )
-            .sort((a, b) => a.time - b.time),
-        },
-      };
-    case "DELETE_FORMATION_MARKER":
-      return {
-        ...state,
-        choreography: {
-          ...state.choreography,
-          formationMarkers: state.choreography.formationMarkers.filter(
-            (marker) => marker.markerId !== action.payload,
-          ),
-        },
-      };
-    case "SET_FORMATION_MARKERS":
-      return {
-        ...state,
-        choreography: {
-          ...state.choreography,
-          formationMarkers: action.payload.sort((a, b) => a.time - b.time),
-        },
-      };
     case "BEGIN_AUTO_FORMATION_ANALYSIS":
       return action.payload.sourceRevision === state.sourceRevision
         ? { ...state, activeAnalysisRequestId: action.payload.requestId }
@@ -828,81 +590,6 @@ export function choreographyReducer(
           : null,
       });
     }
-    case "REBIND_FORMATION_TRACK": {
-      const { formationId, trackId, dancerId } = action.payload;
-      const startIndex = state.autoAnalysis?.formations.findIndex(
-        (formation) => formation.formationId === formationId,
-      ) ?? -1;
-      const rebindFormation = (formation: Formation, index: number): Formation => {
-        if (startIndex >= 0 && index < startIndex) return formation;
-        const candidate = formation.unassignedTracks?.find(
-          (item) => item.trackId === trackId,
-        );
-        if (!candidate) return formation;
-        return {
-          ...formation,
-          dancers: formation.dancers.map((dancer) =>
-            dancer.id === dancerId
-              ? {
-                  ...dancer,
-                  x: candidate.x,
-                  y: candidate.y,
-                  trackId: candidate.trackId,
-                  trackingState: candidate.trackingState,
-                  identityConfidence: candidate.identityConfidence,
-                  depthUncertain: candidate.confidence < 0.5,
-                }
-              : dancer,
-          ),
-          unassignedTracks: formation.unassignedTracks?.filter(
-            (item) => item.trackId !== trackId,
-          ),
-          needsReview: true,
-          isManuallyEdited: true,
-        };
-      };
-      const analysisFormations = state.autoAnalysis?.formations.map(rebindFormation);
-      const analysisSegments = state.autoAnalysis?.segments.map((segment, index) => {
-        if (startIndex >= 0 && index < startIndex) return segment;
-        const candidate = segment.unassignedTracks?.find(
-          (item) => item.trackId === trackId,
-        );
-        if (!candidate) return segment;
-        return {
-          ...segment,
-          dancers: segment.dancers.map((dancer) =>
-            dancer.id === dancerId
-              ? {
-                  ...dancer,
-                  x: candidate.x,
-                  y: candidate.y,
-                  trackId: candidate.trackId,
-                  trackingState: candidate.trackingState,
-                  identityConfidence: candidate.identityConfidence,
-                  depthUncertain: candidate.confidence < 0.5,
-                }
-              : dancer,
-          ),
-          unassignedTracks: segment.unassignedTracks?.filter(
-            (item) => item.trackId !== trackId,
-          ),
-          needsReview: true,
-        };
-      });
-      return withFormationEditHistory(state, {
-        choreography: {
-          ...state.choreography,
-          formations: state.choreography.formations.map(rebindFormation),
-        },
-        autoAnalysis: state.autoAnalysis && analysisFormations && analysisSegments
-          ? {
-              ...state.autoAnalysis,
-              formations: analysisFormations,
-              segments: analysisSegments,
-            }
-          : state.autoAnalysis,
-      });
-    }
     case "SET_SELECTED_FORMATION_ID":
       return { ...state, selectedFormationId: action.payload };
     case "UNDO_FORMATION_EDIT": {
@@ -949,8 +636,6 @@ export function choreographyReducer(
         sourceRevision: state.sourceRevision + 1,
         activeAnalysisRequestId: null,
         videoError: undefined,
-        videoRect: null,
-        extraPoints: [],
         videoInfo: action.payload.videoInfo,
         videoMetadata: action.payload.videoMetadata ?? null,
         savedDraftFingerprint: null,
@@ -959,8 +644,6 @@ export function choreographyReducer(
         confirmedIds: action.payload.confirmedIds,
         correctionPointsMap: action.payload.correctionPointsMap,
         correctedPathsMap: action.payload.correctedPathsMap,
-        editHistoryPast: [],
-        editHistoryFuture: [],
         choreography: {
           ...initialChoreography,
           ...action.payload.project,

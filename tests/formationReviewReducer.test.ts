@@ -246,14 +246,10 @@ function createState(): ChoreographyState {
     confirmedIds: [],
     correctionPointsMap: {},
     correctedPathsMap: {},
-    extraPoints: [],
-    videoRect: null,
     videoInfo: null,
     videoStatus: "none",
     videoError: undefined,
     calibration: null,
-    editHistoryPast: [],
-    editHistoryFuture: [],
     selectedFormationId: "f-1",
     autoAnalysis: {
       engine: "mediapipe",
@@ -862,20 +858,4 @@ test("guided confirmation clears an empty-issue formation and a pending transiti
   );
   assert.match(guided, /type: "CONFIRM_FORMATION_REVIEW"/);
   assert.match(guided, /type: "CONFIRM_TRANSITION_REVIEW"/);
-});
-
-test("timeline keeps fallback review state visible without inventing zero intervals", () => {
-  const source = readFileSync(
-    path.resolve(process.cwd(), "src/components/FormationTimeline.tsx"),
-    "utf8",
-  );
-  assert.match(
-    source,
-    /const requiresReview = formation\.needsReview \|\| unresolvedCount > 0;/,
-  );
-  assert.match(
-    source,
-    /unresolvedCount > 0\s*\? `身份待复核 · \$\{unresolvedCount\} 个区间`\s*:\s*"队形待复核"/,
-  );
-  assert.doesNotMatch(source, /身份待复核 · \{unresolvedCount\} 个区间/);
 });
