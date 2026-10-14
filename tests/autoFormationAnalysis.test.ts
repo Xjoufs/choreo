@@ -127,6 +127,67 @@ assertEqual(moving.formationTransitions.length, 1, "large movement creates trans
 assertEqual(moving.formationTransitions[0].startTime, 1, "transition starts after first segment");
 assertEqual(moving.formationTransitions[0].endTime, 4, "transition ends before next segment");
 
+const slowMovement = buildAutoFormationAnalysisRun({
+  frames: [20, 20, 20, 26, 32, 38, 44, 50, 56, 62, 68, 74, 80, 80, 80]
+    .map((x, timestamp) => trackedFrame(timestamp, [{
+      trackId: "track-slow",
+      x: x / 100,
+      y: 0.8,
+    }])),
+  expectedPeople: 1,
+  sampleFps: 1,
+  maxFormations: 16,
+  minStableSeconds: 2,
+  calibration: null,
+  platform: "ios",
+  model: "test-pose",
+  engine: "vision-2d",
+});
+
+assertEqual(slowMovement.formations.length, 2, "slow movement keeps both stable endpoints");
+assert(slowMovement.formations[0].dancers[0].x < 30, "first formation remains near the starting endpoint");
+assert(slowMovement.formations[1].dancers[0].x > 70, "second formation remains near the ending endpoint");
+assertEqual(slowMovement.formationTransitions.length, 1, "slow movement creates a transition");
+assertEqual(slowMovement.formationTransitions[0].startTime, 3, "slow transition starts after the first stable endpoint");
+assertEqual(slowMovement.formationTransitions[0].endTime, 12, "slow transition ends before the second stable endpoint");
+
+const sparseStableSamples = buildAutoFormationAnalysisRun({
+  frames: [
+    trackedFrame(0, [{ trackId: "track-gap", x: 0.4, y: 0.8 }]),
+    trackedFrame(3, [{ trackId: "track-gap", x: 0.4, y: 0.8 }]),
+  ],
+  expectedPeople: 1,
+  sampleFps: 30,
+  maxFormations: 16,
+  minStableSeconds: 2,
+  calibration: null,
+  platform: "ios",
+  model: "test-pose",
+  engine: "mediapipe",
+});
+
+assertEqual(sparseStableSamples.formations.length, 1, "elapsed time accepts sparse stable samples");
+assertEqual(sparseStableSamples.formations[0].needsReview, false, "sparse stable samples do not use the unstable fallback");
+
+const wholeSegmentBound = buildAutoFormationAnalysisRun({
+  frames: [0, 9, 9, 10, 1, 1].map((x, timestamp) => trackedFrame(timestamp, [{
+    trackId: "track-bound",
+    x: x / 100,
+    y: 0.8,
+  }])),
+  expectedPeople: 1,
+  sampleFps: 1,
+  maxFormations: 16,
+  minStableSeconds: 2,
+  calibration: null,
+  platform: "ios",
+  model: "test-pose",
+  engine: "mediapipe",
+});
+
+assertEqual(wholeSegmentBound.formations.length, 2, "a merged segment retains the stable layout bound");
+assertEqual(wholeSegmentBound.formationTransitions.length, 1, "a bound-breaking change remains a transition");
+
 const underDetected = buildAutoFormationAnalysisRun({
   frames: [
     trackedFrame(0, [{ trackId: "track-a", x: 0.2, y: 0.8 }, { trackId: "track-c", x: 0.8, y: 0.8 }]),
@@ -248,38 +309,44 @@ const mergedLowConfidence = buildAutoFormationAnalysisRun({
   frames: [
     trackedFrame(0, [{ trackId: "track-low", x: 0.09, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
     trackedFrame(1, [{ trackId: "track-low", x: 0.09, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
-    trackedFrame(2, [{ trackId: "track-low", x: 0.19, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
-    trackedFrame(3, [{ trackId: "track-low", x: 0.1, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
+    trackedFrame(2, [{ trackId: "track-low", x: 0.09, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
+    trackedFrame(3, [{ trackId: "track-low", x: 0.2, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
     trackedFrame(4, [{ trackId: "track-low", x: 0.1, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
+    trackedFrame(5, [{ trackId: "track-low", x: 0.1, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
+    trackedFrame(6, [{ trackId: "track-low", x: 0.1, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
   ],
   expectedPeople: 1,
   sampleFps: 1,
   maxFormations: 16,
-  minStableSeconds: 1,
+  minStableSeconds: 2,
   calibration: null,
   platform: "ios",
   model: "test-pose",
   engine: "mediapipe",
 });
-const mergedLowConfidenceIssues = mergedLowConfidence.formations[0].reviewIssues ?? [];
-assertEqual(mergedLowConfidence.formations.length, 1, "similar pre-merge segments create one formation");
+const mergedLowConfidenceIssues = mergedLowConfidence.formations.flatMap(
+  (formation) => formation.reviewIssues ?? [],
+);
+assertEqual(mergedLowConfidence.formations.length, 2, "stable endpoints do not merge across discarded movement");
 assertEqual(
   mergedLowConfidenceIssues.length,
-  1,
-  "one continuous low-confidence period stays one issue after segment merge",
+  2,
+  "review issues remain attached to both retained endpoints",
 );
 assertEqual(mergedLowConfidenceIssues[0]?.reason, "low-confidence", "merged issue keeps its reason");
 assertEqual(mergedLowConfidenceIssues[0]?.status, "open", "merged issue stays open");
 assertEqual(mergedLowConfidenceIssues[0]?.startTime, 0, "merged issue starts at the first sample");
-assertEqual(mergedLowConfidenceIssues[0]?.endTime, 4, "merged issue ends at the last sample");
+assertEqual(mergedLowConfidenceIssues[0]?.endTime, 2, "first endpoint issue ends before movement");
+assertEqual(mergedLowConfidenceIssues[1]?.startTime, 4, "second endpoint issue starts after movement");
+assertEqual(mergedLowConfidenceIssues[1]?.endTime, 6, "second endpoint issue ends at the last sample");
 
 const overlappingIssueDuplicate = buildAutoFormationAnalysisRun({
   frames: [
     trackedFrame(1, [{ trackId: "track-overlap", x: 0.09, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
     trackedFrame(1, [{ trackId: "track-overlap", x: 0.09, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
-    trackedFrame(1, [{ trackId: "track-overlap", x: 0.19, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
-    trackedFrame(1, [{ trackId: "track-overlap", x: 0.1, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
-    trackedFrame(1, [{ trackId: "track-overlap", x: 0.1, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
+    trackedFrame(1, [{ trackId: "track-overlap", x: 0.09, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
+    trackedFrame(1, [{ trackId: "track-overlap", x: 0.09, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
+    trackedFrame(1, [{ trackId: "track-overlap", x: 0.09, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
   ],
   expectedPeople: 1,
   sampleFps: 1000,
@@ -301,9 +368,9 @@ const highFpsIssueIdCollision = buildAutoFormationAnalysisRun({
   frames: [
     trackedFrame(1, [{ trackId: "track-fast", x: 0.09, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
     trackedFrame(1.001, [{ trackId: "track-fast", x: 0.09, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
-    trackedFrame(1.004, [{ trackId: "track-fast", x: 0.19, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
-    trackedFrame(1.005, [{ trackId: "track-fast", x: 0.1, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
-    trackedFrame(1.006, [{ trackId: "track-fast", x: 0.1, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
+    trackedFrame(1.004, [{ trackId: "track-fast", x: 0.09, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
+    trackedFrame(1.005, [{ trackId: "track-fast", x: 0.09, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
+    trackedFrame(1.006, [{ trackId: "track-fast", x: 0.09, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
   ],
   expectedPeople: 1,
   sampleFps: 1000,

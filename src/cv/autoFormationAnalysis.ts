@@ -43,6 +43,7 @@ export interface BuildAutoFormationAnalysisOptions {
   engine: AutoFormationAnalysisRun["engine"];
   processingTimeSeconds?: number;
   nativeDiagnostics?: NativePoseAnalysisDiagnostics;
+  targetPoints?: NativePosePoint[];
 }
 
 interface TrackedFrame {
@@ -54,6 +55,13 @@ interface TrackedFrame {
   identityBreaks: NativePoseIdentityBreak[];
   unassignedTracks: FormationTrackCandidate[];
   reviewObservations: FormationReviewObservation[];
+}
+
+interface StableSegmentCandidate {
+  segment: AutoFormationSegment;
+  trackedFrames: TrackedFrame[];
+  firstGroupIndex: number;
+  lastGroupIndex: number;
 }
 
 interface Candidate {
@@ -86,24 +94,33 @@ export function buildAutoFormationAnalysisRun(
     throw new Error("Native auto-formation analysis supports an integer dancer count from 1 to 8.");
   }
   const expectedPeople = options.expectedPeople;
+  const useNativeTargets = options.targetPoints !== undefined;
   const trackedFrames = buildTrackedFrames({
     frames: options.frames,
     expectedPeople,
     sampleFps: options.sampleFps,
     calibration: options.calibration,
+    useNativeTargets,
   });
   const segments = mergeSimilarSegments(
     buildStableSegments({
       trackedFrames,
       expectedPeople,
       sampleFps: options.sampleFps,
-      minFrames: Math.max(
-        1,
-        Math.ceil(options.minStableSeconds * options.sampleFps),
-      ),
+      minStableSeconds: options.minStableSeconds,
+      useNativeTargets,
     }),
     options.sampleFps,
+    useNativeTargets,
   ).slice(0, Math.max(1, options.maxFormations));
+  const rejectedTimes = trackedFrames.flatMap((frame, index) => [
+    ...(frame.needsReview ? [frame.timestamp] : []),
+    ...(index > 0 && frame.timestamp - trackedFrames[index - 1].timestamp > 1.5 / options.sampleFps
+      ? [trackedFrames[index - 1].timestamp + 1 / options.sampleFps] : []),
+  ]);
+  rejectedTimes.push(...(options.nativeDiagnostics?.frameExtractionFailures.map((failure) => failure.requestedTimestamp) ?? []));
+  const missingSampleCount = trackedFrames.reduce((count, frame, index) => count + (index === 0 ? 0 :
+    Math.max(0, Math.round((frame.timestamp - trackedFrames[index - 1].timestamp) * options.sampleFps) - 1)), 0);
 
   const formations = segments.map((segment, index): Formation => ({
     formationId: segment.linkedFormationId,
@@ -146,6 +163,16 @@ export function buildAutoFormationAnalysisRun(
     expectedPeople,
     processedAt: new Date().toISOString(),
     applicationStatus: "preview",
+    ...(options.targetPoints ? {
+      targetPoints: options.targetPoints.map((point) => ({ ...point })),
+      targetCoverage: {
+        totalFrameCount: Math.max(trackedFrames.length + missingSampleCount, options.nativeDiagnostics?.attemptedFrameCount ?? 0),
+        usableFrameCount: trackedFrames.filter((frame) => !frame.needsReview).length,
+        ...(rejectedTimes.length > 0 ? {
+          firstRejectedTime: Math.min(...rejectedTimes),
+        } : {}),
+      },
+    } : {}),
     ...(options.processingTimeSeconds !== undefined
       ? { processingTimeSeconds: options.processingTimeSeconds }
       : {}),
@@ -156,7 +183,10 @@ export function buildAutoFormationAnalysisRun(
     segments,
     formations,
     formationMarkers,
-    formationTransitions: buildFormationTransitions(segments),
+    formationTransitions: buildFormationTransitions(segments).filter((transition) => !useNativeTargets ||
+      trackedFrames.filter((frame) => frame.timestamp >= transition.startTime && frame.timestamp <= transition.endTime)
+        .every((frame, index, frames) => !frame.needsReview &&
+          (index === 0 || frame.timestamp - frames[index - 1].timestamp <= 1.5 / options.sampleFps))),
   };
 }
 
@@ -165,6 +195,7 @@ function buildTrackedFrames(options: {
   expectedPeople: number;
   sampleFps: number;
   calibration: StageCalibration | null;
+  useNativeTargets: boolean;
 }): TrackedFrame[] {
   const sortedFrames = [...options.frames].sort((a, b) => a.timestamp - b.timestamp);
   const stableInputFrames: StableDancerInputFrame[] = sortedFrames.map((frame) => ({
@@ -177,6 +208,7 @@ function buildTrackedFrames(options: {
     stableInputFrames,
     options.expectedPeople,
     options.sampleFps,
+    options.useNativeTargets,
   );
   let previous: FormationDancer[] = [];
   return stableFrames.map((stableFrame, frameIndex) => {
@@ -232,17 +264,23 @@ function buildStableSegments(options: {
   trackedFrames: TrackedFrame[];
   expectedPeople: number;
   sampleFps: number;
-  minFrames: number;
-}): AutoFormationSegment[] {
+  minStableSeconds: number;
+  useNativeTargets: boolean;
+}): StableSegmentCandidate[] {
   if (options.trackedFrames.length === 0) return [];
 
   const groups: TrackedFrame[][] = [];
   let currentGroup: TrackedFrame[] = [options.trackedFrames[0]];
 
   for (let i = 1; i < options.trackedFrames.length; i += 1) {
-    const previous = options.trackedFrames[i - 1];
     const current = options.trackedFrames[i];
-    if (layoutDistance(previous.dancers, current.dancers) <= STABLE_LAYOUT_DISTANCE) {
+    if (
+      (!options.useNativeTargets || (!current.needsReview && !currentGroup.some((frame) => frame.needsReview) &&
+        current.timestamp - options.trackedFrames[i - 1].timestamp <= 1.5 / options.sampleFps)) &&
+      currentGroup.every(
+        (frame) => layoutDistance(frame.dancers, current.dancers) <= STABLE_LAYOUT_DISTANCE,
+      )
+    ) {
       currentGroup.push(current);
     } else {
       groups.push(currentGroup);
@@ -251,46 +289,86 @@ function buildStableSegments(options: {
   }
   groups.push(currentGroup);
 
-  const eligibleGroups = groups.filter((group) => group.length >= options.minFrames);
-  const usesUnstableFallback = eligibleGroups.length === 0;
-  const selectedGroups = usesUnstableFallback ? groups : eligibleGroups;
+  const indexedGroups = groups.map((trackedFrames, groupIndex) => ({
+    trackedFrames,
+    groupIndex,
+  }));
+  const eligibleGroups = indexedGroups.filter(({ trackedFrames }) => (
+    (!options.useNativeTargets || trackedFrames.every((frame) => !frame.needsReview)) &&
+    trackedFrames[trackedFrames.length - 1].timestamp - trackedFrames[0].timestamp + 1e-9 >=
+    Math.max(0, options.minStableSeconds)
+  ));
+  const usesUnstableFallback = !options.useNativeTargets && eligibleGroups.length === 0;
+  const selectedGroups = usesUnstableFallback ? indexedGroups : eligibleGroups;
 
-  return selectedGroups.map((group, index) => {
+  return selectedGroups.map(({ trackedFrames, groupIndex }, index) => {
     const segment = groupToSegment(
-      group,
+      trackedFrames,
       index + 1,
       options.expectedPeople,
       options.sampleFps,
     );
-    return usesUnstableFallback
-      ? { ...segment, lowConfidence: true, needsReview: true }
-      : segment;
+    return {
+      segment: usesUnstableFallback
+        ? { ...segment, lowConfidence: true, needsReview: true }
+        : segment,
+      trackedFrames,
+      firstGroupIndex: groupIndex,
+      lastGroupIndex: groupIndex,
+    };
   });
 }
 
 function mergeSimilarSegments(
-  segments: AutoFormationSegment[],
+  segments: StableSegmentCandidate[],
   sampleFps: number,
+  useNativeTargets: boolean,
 ): AutoFormationSegment[] {
-  const merged: AutoFormationSegment[] = [];
+  const merged: StableSegmentCandidate[] = [];
 
-  for (const segment of segments) {
+  for (const candidate of segments) {
     const previous = merged[merged.length - 1];
     if (
       previous &&
-      layoutDistance(previous.dancers, segment.dancers) <= MERGE_LAYOUT_DISTANCE
+      (!useNativeTargets || candidate.trackedFrames[0].timestamp -
+        previous.trackedFrames[previous.trackedFrames.length - 1].timestamp <= 1.5 / sampleFps) &&
+      previous.lastGroupIndex + 1 === candidate.firstGroupIndex &&
+      layoutDistance(previous.segment.dancers, candidate.segment.dancers) <=
+        MERGE_LAYOUT_DISTANCE &&
+      groupsWithinLayoutDistance(
+        previous.trackedFrames,
+        candidate.trackedFrames,
+        STABLE_LAYOUT_DISTANCE,
+      )
     ) {
-      merged[merged.length - 1] = mergeSegments(previous, segment, sampleFps);
+      merged[merged.length - 1] = {
+        segment: mergeSegments(previous.segment, candidate.segment, sampleFps),
+        trackedFrames: [...previous.trackedFrames, ...candidate.trackedFrames],
+        firstGroupIndex: previous.firstGroupIndex,
+        lastGroupIndex: candidate.lastGroupIndex,
+      };
     } else {
-      merged.push(segment);
+      merged.push(candidate);
     }
   }
 
-  return merged.map((segment, index) => ({
+  return merged.map(({ segment }, index) => ({
     ...segment,
     segmentId: `auto-segment-${index + 1}`,
     linkedFormationId: `auto-form-${index + 1}`,
   }));
+}
+
+function groupsWithinLayoutDistance(
+  first: TrackedFrame[],
+  second: TrackedFrame[],
+  maxDistance: number,
+): boolean {
+  return first.every((firstFrame) => second.every(
+    (secondFrame) => (
+      layoutDistance(firstFrame.dancers, secondFrame.dancers) <= maxDistance
+    ),
+  ));
 }
 
 function groupToSegment(
@@ -666,6 +744,7 @@ function nativePersonToStableDetection(
   );
   return {
     trackId: candidate.trackId,
+    targetDancerId: person.targetDancerId,
     x: stagePoint.x,
     y: stagePoint.y,
     bbox: {

@@ -8,11 +8,11 @@ final class MediaPipePoseDetector: NativePoseDetector {
   let modelName = "mediapipe-pose-landmarker"
   private let landmarker: PoseLandmarker
 
-  init(modelURL: URL, expectedPeople: Int) throws {
+  init(modelURL: URL, expectedPeople: Int, selectsTargets: Bool = false) throws {
     let options = PoseLandmarkerOptions()
     options.baseOptions.modelAssetPath = modelURL.path
     options.runningMode = .video
-    options.numPoses = max(1, min(expectedPeople + 1, 8))
+    options.numPoses = selectsTargets ? 8 : max(1, min(expectedPeople + 1, 8))
     options.minPoseDetectionConfidence = 0.35
     options.minPosePresenceConfidence = 0.35
     options.minTrackingConfidence = 0.35

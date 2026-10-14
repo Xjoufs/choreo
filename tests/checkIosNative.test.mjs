@@ -120,7 +120,7 @@ case .mediaPipe
 Int(ceil(durationSeconds / frameStep))
 cgImage = try generator.copyCGImage
 catch {
-${options.observationCap ?? "let acceptedObservations = observations.sorted { $0.confidence > $1.confidence }.prefix(min(expectedPeople + 1, 8))"}
+${options.observationCap ?? "let observations = targetPoints == nil ? Array(detectionCandidates.sorted { $0.confidence > $1.confidence }.prefix(min(expectedPeople + 1, 8))) : detectionCandidates"}
 `,
     "utf8",
   );
@@ -143,7 +143,7 @@ ${options.observationCap ?? "let acceptedObservations = observations.sorted { $0
   );
   await writeFile(
     join(root, "modules/choreo-pose/ios/MediaPipePoseDetector.swift"),
-    `PoseLandmarker options.baseOptions.modelAssetPath\n${options.numPoses ?? "options.numPoses = max(1, min(expectedPeople + 1, 8))"}\n`,
+    `PoseLandmarker options.baseOptions.modelAssetPath\n${options.numPoses ?? "options.numPoses = selectsTargets ? 8 : max(1, min(expectedPeople + 1, 8))"}\n`,
     "utf8",
   );
   await writeFile(
@@ -313,10 +313,14 @@ assert.equal(
 assert.equal(
   ready.checks.some((check) => check.id === "native-surplus-bound" && check.ok),
   true,
-  "readiness must require a sorted expectedPeople + 1 native surplus bound",
+  "readiness must preserve all selected candidates and the sorted legacy bound",
 );
 
 for (const surplusCase of [
+  {
+    options: { observationCap: "let observations = targetPoints == nil ? Array(detectionCandidates.sorted { $0.confidence > $1.confidence }.prefix(min(expectedPeople + 1, 8))) : detectionCandidates.prefix(3)" },
+    name: "selected targets truncated before matching",
+  },
   {
     options: {
       observationCap: "let acceptedObservations = observations.prefix(min(expectedPeople + 1, 8)).sorted { $0.confidence > $1.confidence }",

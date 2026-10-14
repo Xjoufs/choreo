@@ -154,6 +154,182 @@ function frame(
     "analysis cannot retain frames beyond the video boundary",
   );
 
+  let allDecodeFailuresMessage = "";
+  try {
+    await runNativeAutoFormationAnalysis(
+      {
+        uri: "file:///video.mov",
+        engine: "mediapipe",
+        expectedPeople: 1,
+        sampleFps: 1,
+        maxFormations: 16,
+        minStableSeconds: 1,
+      },
+      {
+        nativeModule: {
+          analyzeVideo: async () => ({
+            diagnostics: {
+              source: "native",
+              inputUri: "file:///video.mov",
+              durationSeconds: 30,
+              attemptedFrameCount: 30,
+              decodedFrameCount: 0,
+              frameExtractionFailureCount: 30,
+              imageSize: { width: 0, height: 0 },
+              frameExtractionFailures: [],
+            },
+            frames: [],
+          }),
+        },
+        calibration: null,
+      },
+    );
+  } catch (error) {
+    allDecodeFailuresMessage = error instanceof Error ? error.message : String(error);
+  }
+  assertEqual(
+    allDecodeFailuresMessage.includes("no valid frames"),
+    true,
+    "all decode failures reject the native response",
+  );
+  assertEqual(
+    allDecodeFailuresMessage.includes("attempted=30, decoded=0, failures=30"),
+    true,
+    "all decode failures report extraction counts",
+  );
+
+  let durationFilteredMessage = "";
+  try {
+    await runNativeAutoFormationAnalysis(
+      {
+        uri: "file:///video.mov",
+        engine: "mediapipe",
+        expectedPeople: 1,
+        sampleFps: 1,
+        maxFormations: 16,
+        minStableSeconds: 1,
+      },
+      {
+        nativeModule: {
+          analyzeVideo: async () => ({
+            sampleFps: 1,
+            frames: [frame(3, [[0.5, 0.8]])],
+          }),
+        },
+        calibration: null,
+        videoDuration: 1,
+      },
+    );
+  } catch (error) {
+    durationFilteredMessage = error instanceof Error ? error.message : String(error);
+  }
+  assertEqual(
+    durationFilteredMessage.includes("no valid frames"),
+    true,
+    "duration filtering cannot leave an empty analysis run",
+  );
+
+  let invalidTimestampMessage = "";
+  try {
+    await runNativeAutoFormationAnalysis(
+      {
+        uri: "file:///video.mov",
+        engine: "mediapipe",
+        expectedPeople: 1,
+        sampleFps: 1,
+        maxFormations: 16,
+        minStableSeconds: 1,
+      },
+      {
+        nativeModule: {
+          analyzeVideo: async () => ({
+            diagnostics: {
+              source: "native",
+              inputUri: "file:///video.mov",
+              durationSeconds: 1,
+              attemptedFrameCount: 2,
+              decodedFrameCount: 2,
+              frameExtractionFailureCount: 0,
+              imageSize: { width: 1000, height: 1000 },
+              frameExtractionFailures: [],
+            },
+            frames: [frame(Number.NaN, [[0.5, 0.8]]), frame(-1, [[0.5, 0.8]])],
+          }),
+        },
+        calibration: null,
+      },
+    );
+  } catch (error) {
+    invalidTimestampMessage = error instanceof Error ? error.message : String(error);
+  }
+  assertEqual(
+    invalidTimestampMessage.includes("attempted=2, decoded=2, failures=0"),
+    true,
+    "invalid timestamps report available extraction counts",
+  );
+
+  const zeroPersonRun = await runNativeAutoFormationAnalysis(
+    {
+      uri: "file:///video.mov",
+      engine: "mediapipe",
+      expectedPeople: 1,
+      sampleFps: 1,
+      maxFormations: 16,
+      minStableSeconds: 1,
+    },
+    {
+      nativeModule: {
+        analyzeVideo: async () => ({ frames: [frame(0, [])] }),
+      },
+      calibration: null,
+    },
+  );
+  assertEqual(zeroPersonRun.frames.length, 1, "valid frames with zero persons continue");
+
+  const partialExtractionRun = await runNativeAutoFormationAnalysis(
+    {
+      uri: "file:///video.mov",
+      engine: "mediapipe",
+      expectedPeople: 1,
+      sampleFps: 1,
+      maxFormations: 16,
+      minStableSeconds: 1,
+    },
+    {
+      nativeModule: {
+        analyzeVideo: async () => ({
+          diagnostics: {
+            source: "native",
+            inputUri: "file:///video.mov",
+            durationSeconds: 30,
+            attemptedFrameCount: 30,
+            decodedFrameCount: 1,
+            frameExtractionFailureCount: 29,
+            imageSize: { width: 1000, height: 1000 },
+            frameExtractionFailures: [{ requestedTimestamp: 1, message: "decode failed" }],
+          },
+          frames: [frame(0, [[0.5, 0.8]])],
+        }),
+      },
+      calibration: null,
+    },
+  );
+  assertEqual(
+    partialExtractionRun.nativeDiagnostics?.frameExtractionFailureCount,
+    29,
+    "partial extraction success retains diagnostics",
+  );
+  assertEqual(
+    partialExtractionRun.nativeDiagnostics?.attemptedFrameCount,
+    30,
+    "partial extraction success retains attempted frame count",
+  );
+  assertEqual(
+    partialExtractionRun.nativeDiagnostics?.decodedFrameCount,
+    1,
+    "partial extraction success retains decoded frame count",
+  );
+
   let unsupportedCountMessage = "";
   try {
     await runNativeAutoFormationAnalysis(

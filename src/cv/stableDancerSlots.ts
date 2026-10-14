@@ -5,6 +5,7 @@ import type {
 } from "../types/nativePose";
 
 export interface StableDancerDetection {
+  targetDancerId?: number;
   trackId: string;
   x: number;
   y: number;
@@ -84,6 +85,7 @@ export function buildStableDancerFrames(
   frames: StableDancerInputFrame[],
   expectedPeople: number,
   sampleFps: number,
+  useNativeTargets = false,
 ): StableDancerOutputFrame[] {
   if (!Number.isInteger(expectedPeople) || expectedPeople < 1 || expectedPeople > 8) {
     throw new Error("Stable dancer assignment supports 1 through 8 dancers.");
@@ -96,6 +98,23 @@ export function buildStableDancerFrames(
     }))
     .sort((first, second) => first.timestamp - second.timestamp);
 
+  if (useNativeTargets) {
+    return sortedFrames.map((frame) => ({
+      timestamp: frame.timestamp,
+      slots: Array.from({ length: expectedPeople }, (_, index) => {
+        const dancerId = index + 1;
+        const matches = frame.detections.filter((detection) => detection.targetDancerId === dancerId);
+        const candidate = matches.length === 1 ? matches[0] : undefined;
+        const detection = candidate && candidate.trackingState !== "lost" &&
+          candidate.confidence >= 0.5 && candidate.identityConfidence >= 0.55 &&
+          !candidate.needsReview ? candidate : undefined;
+        return { dancerId, detection, trackingState: detection?.trackingState ?? "lost",
+          identityConfidence: detection?.identityConfidence ?? 0 };
+      }),
+      unassignedDetections: [],
+      reviewObservations: [],
+    }));
+  }
   return assignFrames(sortedFrames, expectedPeople, sampleFps);
 }
 

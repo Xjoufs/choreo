@@ -207,18 +207,18 @@ export async function createIosNativeReadinessReport(rootDir = ROOT) {
   );
 
   checks.push(
-    /options\s*\.\s*numPoses\s*=\s*max\s*\(\s*1\s*,\s*min\s*\(\s*expectedPeople\s*\+\s*1\s*,\s*8\s*\)\s*\)/.test(uncommentedMediaPipeDetector) &&
-      /\.sorted\s*\{\s*\$0\s*\.\s*confidence\s*>\s*\$1\s*\.\s*confidence\s*\}\s*\.prefix\s*\(\s*min\s*\(\s*expectedPeople\s*\+\s*1\s*,\s*8\s*\)\s*\)/.test(uncommentedSwiftModule)
+    /options\s*\.\s*numPoses\s*=\s*selectsTargets\s*\?\s*8\s*:\s*max\s*\(\s*1\s*,\s*min\s*\(\s*expectedPeople\s*\+\s*1\s*,\s*8\s*\)\s*\)/.test(uncommentedMediaPipeDetector) &&
+      /targetPoints\s*==\s*nil\s*\?\s*Array\(detectionCandidates\.sorted\s*\{\s*\$0\.confidence\s*>\s*\$1\.confidence\s*\}\.prefix\(min\(expectedPeople\s*\+\s*1,\s*8\)\)\)\s*:\s*detectionCandidates[ \t]*(?:\r?\n|$)/.test(uncommentedSwiftModule)
       ? pass(
           "native-surplus-bound",
           "native surplus bound",
-          "MediaPipe requests one bounded surplus pose and the module keeps only the most confident expectedPeople + 1 observations.",
+          "Selected mode requests up to 8 MediaPipe poses and retains all returned candidates; legacy mode keeps the sorted expectedPeople + 1 bound.",
         )
       : fail(
           "native-surplus-bound",
           "native surplus bound",
-          "Native pose collection requests too many surplus poses or caps observations before sorting by confidence.",
-          "Request and retain at most expectedPeople + 1 observations, capped at 8, after sorting by confidence.",
+          "Native candidate collection does not preserve the selected/legacy mode boundary.",
+          "Do not truncate selected targets by confidence; retain the bounded sorted legacy path.",
         ),
   );
 

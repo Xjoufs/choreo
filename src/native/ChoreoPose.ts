@@ -36,20 +36,23 @@ export async function runNativeAutoFormationAnalysis(
   options: RunNativeAutoFormationAnalysisOptions,
 ): Promise<AutoFormationAnalysisRun> {
   assertSupportedNativePoseExpectedPeople(request.expectedPeople);
+  assertTargetSelection(request);
   const nativeModule =
     options.nativeModule === undefined
       ? tryLoadChoreoPoseNativeModule()
       : options.nativeModule;
 
   if (!nativeModule) {
-    if (isMockNativePoseEnabled()) {
+    if (isMockNativePoseEnabled() && !request.targetPoints) {
       const response = createMockPoseAnalysisResponse(request);
+      const frames = filterFramesToVideoDuration(
+        response.frames,
+        options.videoDuration,
+        response.sampleFps || request.sampleFps,
+      );
+      assertNativePoseFramesAvailable(frames, response.diagnostics);
       return buildAutoFormationAnalysisRun({
-        frames: filterFramesToVideoDuration(
-          response.frames,
-          options.videoDuration,
-          response.sampleFps || request.sampleFps,
-        ),
+        frames,
         expectedPeople: request.expectedPeople,
         sampleFps: request.sampleFps,
         maxFormations: request.maxFormations,
@@ -67,12 +70,23 @@ export async function runNativeAutoFormationAnalysis(
 
   const rawResponse = await nativeModule.analyzeVideo(request);
   const response = normalizeNativePoseAnalysisResponse(rawResponse, request.engine);
+  const frames = filterFramesToVideoDuration(
+    response.frames,
+    options.videoDuration,
+    response.sampleFps || request.sampleFps,
+  );
+  assertNativePoseFramesAvailable(frames, response.diagnostics);
+  if (request.targetPoints) {
+    for (const frame of frames) {
+      const ids = frame.persons.map((person) => person.targetDancerId);
+      if (ids.length !== request.expectedPeople || new Set(ids).size !== request.expectedPeople ||
+        ids.some((id) => !Number.isInteger(id) || id! < 1 || id! > request.expectedPeople)) {
+        throw new Error("原生模块未返回完整的选人编号（targetDancerId），请安装支持选人的新版后重试。");
+      }
+    }
+  }
   return buildAutoFormationAnalysisRun({
-    frames: filterFramesToVideoDuration(
-      response.frames,
-      options.videoDuration,
-      response.sampleFps || request.sampleFps,
-    ),
+    frames,
     expectedPeople: request.expectedPeople,
     sampleFps: response.sampleFps || request.sampleFps,
     maxFormations: request.maxFormations,
@@ -83,7 +97,18 @@ export async function runNativeAutoFormationAnalysis(
     engine: response.engine,
     processingTimeSeconds: response.processingTimeSeconds,
     nativeDiagnostics: response.diagnostics,
+    targetPoints: request.targetPoints,
   });
+}
+
+function assertTargetSelection(request: NativePoseAnalysisRequest): void {
+  const points = request.targetPoints;
+  if (points === undefined) return;
+  if (!Array.isArray(points) || points.length !== request.expectedPeople || points.some((point) =>
+    !point || ![point.x, point.y].every((value) => Number.isFinite(value) && value >= 0 && value <= 1)) ||
+    new Set(points.map((point) => `${point.x},${point.y}`)).size !== points.length) {
+    throw new Error("选人无效：请在首帧为每名舞者选择一个不同的身体位置（targetPoints）。");
+  }
 }
 
 export async function runNativePoseEngineComparison(
@@ -149,6 +174,7 @@ function normalizeNativePoseAnalysisDiagnostics(
     return undefined;
   }
   const diagnostics = asRecord(value);
+  const tracking = asRecord(diagnostics.tracking);
   const imageSize = asRecord(diagnostics.imageSize);
   const rawFailures = Array.isArray(diagnostics.frameExtractionFailures)
     ? diagnostics.frameExtractionFailures
@@ -159,6 +185,26 @@ function normalizeNativePoseAnalysisDiagnostics(
 
   return {
     source,
+    ...(tracking.mode === "continuous-video-frames" ? {
+      tracking: {
+        mode: "continuous-video-frames" as const,
+        decodedFrameCount: nonNegativeInteger(tracking.decodedFrameCount),
+        processedFrameCount: nonNegativeInteger(tracking.processedFrameCount),
+        visionRequestFrameCount: nonNegativeInteger(tracking.visionRequestFrameCount),
+        skippedTimestampCount: nonNegativeInteger(tracking.skippedTimestampCount),
+        maximumFrameGapSeconds: Math.max(0, finiteNumber(tracking.maximumFrameGapSeconds, 0)),
+        firstLosses: (Array.isArray(tracking.firstLosses) ? tracking.firstLosses : []).flatMap((item) => {
+          const loss = asRecord(item);
+          return typeof loss.trackId === "string" && typeof loss.reason === "string" &&
+            typeof loss.timestamp === "number" && Number.isFinite(loss.timestamp) && loss.timestamp >= 0
+            ? [{ trackId: loss.trackId, timestamp: loss.timestamp, reason: loss.reason }] : [];
+        }),
+      },
+    } : {}),
+    ...(diagnostics.targetSelectionMode === "legacy" || diagnostics.targetSelectionMode === "explicit-first-frame"
+      ? { targetSelectionMode: diagnostics.targetSelectionMode } : {}),
+    ...(diagnostics.targetRecoveryPolicy === "legacy" || diagnostics.targetRecoveryPolicy === "hold-lost-until-restart"
+      ? { targetRecoveryPolicy: diagnostics.targetRecoveryPolicy } : {}),
     inputUri: typeof diagnostics.inputUri === "string" ? diagnostics.inputUri : "",
     durationSeconds: Math.max(0, finiteNumber(diagnostics.durationSeconds, 0)),
     attemptedFrameCount: nonNegativeInteger(diagnostics.attemptedFrameCount),
@@ -200,6 +246,19 @@ export function filterFramesToVideoDuration(
     : 1;
   return finiteFrames.filter(
     (frame) => frame.timestamp <= videoDuration + sampleInterval,
+  );
+}
+
+function assertNativePoseFramesAvailable(
+  frames: NativePoseFrameDetection[],
+  diagnostics: NativePoseAnalysisDiagnostics | undefined,
+): void {
+  if (frames.length > 0) return;
+  const attempted = diagnostics?.attemptedFrameCount ?? "unavailable";
+  const decoded = diagnostics?.decodedFrameCount ?? "unavailable";
+  const failures = diagnostics?.frameExtractionFailureCount ?? "unavailable";
+  throw new Error(
+    `Native pose analysis produced no valid frames after normalization and video-duration filtering (attempted=${attempted}, decoded=${decoded}, failures=${failures}).`,
   );
 }
 
@@ -292,6 +351,35 @@ function normalizeFrame(value: unknown, frameIndex: number): NativePoseFrameDete
     ...(Number.isFinite(frame.detectionCount)
       ? { detectionCount: nonNegativeInteger(frame.detectionCount) }
       : {}),
+    ...(Number.isFinite(frame.rawDetectionCount)
+      ? { rawDetectionCount: nonNegativeInteger(frame.rawDetectionCount) } : {}),
+    ...(Array.isArray(frame.detectionCandidates) ? {
+      detectionCandidates: frame.detectionCandidates.map((item) => {
+        const candidate = asRecord(item);
+        const keypoints = normalizeKeypoints(candidate.keypoints);
+        const bbox = normalizeBBox(candidate.bbox, keypoints);
+        return { confidence: clamp01(finiteNumber(candidate.confidence, 0)), keypoints, bbox,
+          footPoint: normalizeFootPoint(candidate.footPoint, bbox, keypoints) };
+      }),
+    } : {}),
+    ...(Array.isArray(frame.matchingDiagnostics) ? {
+      matchingDiagnostics: frame.matchingDiagnostics.map((item) => {
+        const diagnostic = asRecord(item);
+        return {
+          trackId: String(diagnostic.trackId ?? ""),
+          targetDancerId: nonNegativeInteger(diagnostic.targetDancerId),
+          predictionConfidence: finiteNumber(diagnostic.predictionConfidence, 0),
+          predictionBBox: normalizeBBox(diagnostic.predictionBBox, []),
+          acceptedDetectionIndex: finiteNumber(diagnostic.acceptedDetectionIndex, -1),
+          reason: String(diagnostic.reason ?? ""),
+          candidates: (Array.isArray(diagnostic.candidates) ? diagnostic.candidates : []).map((raw) => {
+            const candidate = asRecord(raw);
+            return { detectionIndex: finiteNumber(candidate.detectionIndex, -1),
+              score: finiteNumber(candidate.score, 0), reason: String(candidate.reason ?? "") };
+          }),
+        };
+      }),
+    } : {}),
     persons: normalizedPersons,
     identityBreaks,
     needsReview:
@@ -332,6 +420,8 @@ function normalizePerson(
 
   return {
     trackId,
+    ...(Number.isInteger(person.targetDancerId) && Number(person.targetDancerId) >= 1 && Number(person.targetDancerId) <= 8
+      ? { targetDancerId: Number(person.targetDancerId) } : {}),
     trackingState,
     identityConfidence,
     confidence,
@@ -535,5 +625,7 @@ function isIdentityBreakReason(
     value === "reacquired" ||
     value === "identity-switch" ||
     value === "low-confidence" ||
+    value === "ambiguous-match" ||
+    value === "no-confident-match" ||
     value === "legacy-track-id";
 }

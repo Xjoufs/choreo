@@ -1,5 +1,7 @@
 import AVFoundation
 import CoreGraphics
+import CoreImage
+import CoreVideo
 import ExpoModulesCore
 
 public class ChoreoPoseModule: Module {
@@ -25,6 +27,20 @@ public class ChoreoPoseModule: Module {
       throw ChoreoPoseError.invalidRequest("expectedPeople must be an integer from 1 to 8.")
     }
     let sampleFps = max(0.2, request["sampleFps"] as? Double ?? 1.0)
+    let targetPoints: [CGPoint]?
+    if let rawTargetPoints = request["targetPoints"] {
+      guard let points = rawTargetPoints as? [[String: Double]],
+            points.count == expectedPeople,
+            points.allSatisfy({ point in
+              guard let x = point["x"], let y = point["y"] else { return false }
+              return x.isFinite && y.isFinite && (0...1).contains(x) && (0...1).contains(y)
+            }) else {
+        throw ChoreoPoseError.invalidRequest("targetPoints must contain one normalized x/y point per dancer.")
+      }
+      targetPoints = points.map { CGPoint(x: $0["x"]!, y: $0["y"]!) }
+    } else {
+      targetPoints = nil
+    }
     let videoURL = videoURLFromURI(uri)
     let asset = AVURLAsset(url: videoURL)
     let durationSeconds = CMTimeGetSeconds(asset.duration)
@@ -32,8 +48,16 @@ public class ChoreoPoseModule: Module {
       throw ChoreoPoseError.invalidVideo
     }
 
-    let detector = try makeDetector(engine: engine, expectedPeople: expectedPeople)
-    let tracker = NativePoseIdentityTracker()
+    let detector = try makeDetector(
+      engine: engine, expectedPeople: expectedPeople, selectsTargets: targetPoints != nil
+    )
+    let tracker = NativePoseIdentityTracker(targetPoints: targetPoints)
+    if targetPoints != nil {
+      return try analyzeSelectedVideo(
+        asset: asset, uri: uri, durationSeconds: durationSeconds, sampleFps: sampleFps,
+        expectedPeople: expectedPeople, engine: engine, detector: detector, tracker: tracker
+      )
+    }
     let generator = AVAssetImageGenerator(asset: asset)
     generator.appliesPreferredTrackTransform = true
     generator.requestedTimeToleranceBefore = .zero
@@ -54,6 +78,9 @@ public class ChoreoPoseModule: Module {
       do {
         cgImage = try generator.copyCGImage(at: time, actualTime: &actualTime)
       } catch {
+        if index == 0 && targetPoints != nil {
+          throw ChoreoPoseError.invalidRequest("The first video frame could not be decoded. Target selection was not applied; retry with a readable first frame.")
+        }
         frameExtractionFailureCount += 1
         if frameExtractionFailures.count < 20 {
           frameExtractionFailures.append([
@@ -70,15 +97,14 @@ public class ChoreoPoseModule: Module {
         ]
       }
       let timestamp = CMTimeGetSeconds(actualTime)
-      let observations = Array(
-        try detector.detect(
-          cgImage: cgImage,
-          timestampMilliseconds: Int(timestamp * 1000.0)
-        )
-        .sorted { $0.confidence > $1.confidence }
-        .prefix(min(expectedPeople + 1, 8))
+      let detectionCandidates = try detector.detect(
+        cgImage: cgImage,
+        timestampMilliseconds: Int(timestamp * 1000.0)
       )
-      let tracked = tracker.update(
+      let observations = targetPoints == nil
+        ? Array(detectionCandidates.sorted { $0.confidence > $1.confidence }.prefix(min(expectedPeople + 1, 8)))
+        : detectionCandidates
+      let tracked = try tracker.update(
         cgImage: cgImage,
         detections: observations,
         timestamp: timestamp,
@@ -91,8 +117,11 @@ public class ChoreoPoseModule: Module {
           "height": Double(cgImage.height)
         ],
         "detectionCount": observations.count,
+        "rawDetectionCount": detectionCandidates.count,
+        "detectionCandidates": detectionCandidates.map(\.dictionary),
         "persons": tracked.persons.map(\.dictionary),
         "identityBreaks": tracked.identityBreaks.map(\.dictionary),
+        "matchingDiagnostics": tracked.matchingDiagnostics,
         "needsReview": tracked.needsReview
       ])
     }
@@ -106,6 +135,8 @@ public class ChoreoPoseModule: Module {
       "processingTimeSeconds": CFAbsoluteTimeGetCurrent() - processingStart,
       "diagnostics": [
         "source": "native",
+        "targetSelectionMode": targetPoints == nil ? "legacy" : "explicit-first-frame",
+        "targetRecoveryPolicy": targetPoints == nil ? "legacy" : "hold-lost-until-restart",
         "inputUri": uri,
         "durationSeconds": durationSeconds,
         "attemptedFrameCount": maxFrames,
@@ -118,9 +149,113 @@ public class ChoreoPoseModule: Module {
     ]
   }
 
+  private static func analyzeSelectedVideo(
+    asset: AVAsset, uri: String, durationSeconds: Double, sampleFps: Double,
+    expectedPeople: Int, engine: NativePoseEngine,
+    detector: NativePoseDetector, tracker: NativePoseIdentityTracker
+  ) throws -> [String: Any] {
+    let reader = try NativePoseFrameReader(asset: asset)
+    defer { reader.cancel() }
+    let processingStart = CFAbsoluteTimeGetCurrent()
+    var frames: [[String: Any]] = []
+    var nextSampleTime = 0.0
+    var lastTimestamp: Double?
+    var maximumFrameGapSeconds = 0.0
+    var processedFrameCount = 0
+    var skippedTimestampCount = 0
+    var pendingBreaks: [NativePoseIdentityBreak] = []
+    var firstLosses: [NativePoseIdentityBreak] = []
+    var lostTrackIds = Set<String>()
+    var imageSize: [String: Any] = ["width": 0.0, "height": 0.0]
+    func recordLosses(_ losses: [NativePoseIdentityBreak]) {
+      for loss in losses where lostTrackIds.insert(loss.trackId).inserted {
+        firstLosses.append(loss)
+      }
+    }
+
+    var hasMoreFrames = true
+    while hasMoreFrames {
+      hasMoreFrames = try autoreleasepool {
+        guard let frame = try reader.nextFrame() else { return false }
+        let timestamp = frame.timestamp
+        guard timestamp.isFinite, timestamp >= 0 else {
+          skippedTimestampCount += 1
+          return true
+        }
+        if timestamp >= durationSeconds { return false }
+        if let previous = lastTimestamp {
+          guard timestamp > previous else {
+            skippedTimestampCount += 1
+            return true
+          }
+          maximumFrameGapSeconds = max(maximumFrameGapSeconds, timestamp - previous)
+        }
+        lastTimestamp = timestamp
+        processedFrameCount += 1
+        let cgImage = frame.image
+        let shouldSample = frames.isEmpty || timestamp + 0.000001 >= nextSampleTime
+        if !shouldSample {
+          let losses = tracker.advance(cgImage: cgImage, timestamp: timestamp)
+          pendingBreaks.append(contentsOf: losses)
+          recordLosses(losses)
+          return true
+        }
+
+        let detectionCandidates = try detector.detect(
+          cgImage: cgImage, timestampMilliseconds: Int(timestamp * 1000.0)
+        )
+        let tracked = try tracker.update(
+          cgImage: cgImage, detections: detectionCandidates,
+          timestamp: timestamp, expectedPeople: expectedPeople
+        )
+        imageSize = ["width": Double(cgImage.width), "height": Double(cgImage.height)]
+        recordLosses(tracked.identityBreaks)
+        frames.append([
+          "timestamp": timestamp, "imageSize": imageSize,
+          "detectionCount": detectionCandidates.count,
+          "rawDetectionCount": detectionCandidates.count,
+          "detectionCandidates": detectionCandidates.map(\.dictionary),
+          "persons": tracked.persons.map(\.dictionary),
+          "identityBreaks": (pendingBreaks + tracked.identityBreaks).map(\.dictionary),
+          "matchingDiagnostics": tracked.matchingDiagnostics,
+          "needsReview": tracked.needsReview || !pendingBreaks.isEmpty
+        ])
+        pendingBreaks.removeAll()
+        // Output cadence is independent of the frames consumed by Vision tracking.
+        nextSampleTime = (floor(timestamp * sampleFps + 0.000001) + 1) / sampleFps
+        return true
+      }
+    }
+    guard !frames.isEmpty else { throw ChoreoPoseError.invalidVideo }
+    return [
+      "engine": engine.rawValue, "platform": "ios", "model": detector.modelName,
+      "sampleFps": sampleFps, "expectedPeople": expectedPeople,
+      "processingTimeSeconds": CFAbsoluteTimeGetCurrent() - processingStart,
+      "diagnostics": [
+        "source": "native", "targetSelectionMode": "explicit-first-frame",
+        "targetRecoveryPolicy": "hold-lost-until-restart",
+        "inputUri": uri, "durationSeconds": durationSeconds,
+        "attemptedFrameCount": max(Int(ceil(durationSeconds * sampleFps)), 1),
+        "decodedFrameCount": frames.count, "frameExtractionFailureCount": 0,
+        "imageSize": imageSize, "frameExtractionFailures": [] as [[String: Any]],
+        "tracking": [
+          "mode": "continuous-video-frames",
+          "decodedFrameCount": reader.decodedFrameCount,
+          "processedFrameCount": processedFrameCount,
+          "visionRequestFrameCount": tracker.visionRequestFrameCount,
+          "skippedTimestampCount": skippedTimestampCount,
+          "maximumFrameGapSeconds": maximumFrameGapSeconds,
+          "firstLosses": firstLosses.map(\.dictionary)
+        ]
+      ],
+      "frames": frames
+    ]
+  }
+
   private static func makeDetector(
     engine: NativePoseEngine,
-    expectedPeople: Int
+    expectedPeople: Int,
+    selectsTargets: Bool
   ) throws -> NativePoseDetector {
     switch engine {
     case .vision2D:
@@ -129,7 +264,8 @@ public class ChoreoPoseModule: Module {
       #if canImport(MediaPipeTasksVision)
       return try MediaPipePoseDetector(
         modelURL: poseModelURL(),
-        expectedPeople: expectedPeople
+        expectedPeople: expectedPeople,
+        selectsTargets: selectsTargets
       )
       #else
       throw ChoreoPoseError.mediaPipeUnavailable
@@ -157,6 +293,49 @@ public class ChoreoPoseModule: Module {
     }
     throw ChoreoPoseError.modelMissing
   }
+}
+
+private final class NativePoseFrameReader {
+  private let reader: AVAssetReader
+  private let output: AVAssetReaderTrackOutput
+  private let transform: CGAffineTransform
+  private let context = CIContext(options: [.cacheIntermediates: false])
+  private(set) var decodedFrameCount = 0
+
+  init(asset: AVAsset) throws {
+    guard let track = asset.tracks(withMediaType: .video).first else {
+      throw ChoreoPoseError.invalidVideo
+    }
+    transform = track.preferredTransform
+    reader = try AVAssetReader(asset: asset)
+    output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+      kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
+    ])
+    output.alwaysCopiesSampleData = false
+    guard reader.canAdd(output) else { throw ChoreoPoseError.invalidVideo }
+    reader.add(output)
+    guard reader.startReading() else { throw reader.error ?? ChoreoPoseError.invalidVideo }
+  }
+
+  func nextFrame() throws -> (image: CGImage, timestamp: Double)? {
+    guard let sample = output.copyNextSampleBuffer() else {
+      if reader.status != .completed {
+        throw reader.error ?? ChoreoPoseError.invalidRequest("Continuous video decoding stopped before completion.")
+      }
+      return nil
+    }
+    guard let buffer = CMSampleBufferGetImageBuffer(sample) else {
+      throw ChoreoPoseError.invalidRequest("A decoded video frame has no image buffer.")
+    }
+    let image = CIImage(cvPixelBuffer: buffer).transformed(by: transform)
+    guard let cgImage = context.createCGImage(image, from: image.extent) else {
+      throw ChoreoPoseError.invalidRequest("A decoded video frame could not be oriented for tracking.")
+    }
+    decodedFrameCount += 1
+    return (cgImage, CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sample)))
+  }
+
+  func cancel() { reader.cancelReading() }
 }
 
 private enum ChoreoPoseError: Error {

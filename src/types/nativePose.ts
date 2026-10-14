@@ -19,6 +19,8 @@ export type NativePoseIdentityBreakReason =
   | "reacquired"
   | "identity-switch"
   | "low-confidence"
+  | "ambiguous-match"
+  | "no-confident-match"
   | "legacy-track-id";
 
 export interface NativePoseIdentityBreak {
@@ -34,6 +36,8 @@ export interface NativePoseAnalysisRequest {
   sampleFps: number;
   maxFormations: number;
   minStableSeconds: number;
+  /** First-frame torso points in normalized, top-left video coordinates. */
+  targetPoints?: NativePosePoint[];
 }
 
 export interface NativePosePoint {
@@ -55,6 +59,7 @@ export interface NativePoseKeypoint extends NativePosePoint {
 }
 
 export interface NativePosePerson {
+  targetDancerId?: number;
   trackId: string;
   trackingState: NativePoseTrackingState;
   identityConfidence: number;
@@ -71,11 +76,31 @@ export interface NativePoseFrameDetection {
     width: number;
     height: number;
   };
-  /** Raw detector hits before identity tracking adds lost-track predictions. */
+  /** Observations sent to tracking; legacy mode may truncate by confidence. */
   detectionCount?: number;
+  rawDetectionCount?: number;
+  detectionCandidates?: NativePoseDetectionCandidate[];
+  matchingDiagnostics?: NativePoseMatchingDiagnostic[];
   persons: NativePosePerson[];
   identityBreaks: NativePoseIdentityBreak[];
   needsReview: boolean;
+}
+
+export interface NativePoseDetectionCandidate {
+  confidence: number;
+  keypoints: NativePoseKeypoint[];
+  bbox: NativePoseBBox;
+  footPoint: NativePosePoint;
+}
+
+export interface NativePoseMatchingDiagnostic {
+  trackId: string;
+  targetDancerId: number;
+  predictionConfidence: number;
+  predictionBBox: NativePoseBBox;
+  acceptedDetectionIndex: number;
+  reason: string;
+  candidates: Array<{ detectionIndex: number; score: number; reason: string }>;
 }
 
 export interface NativePoseFrameExtractionFailure {
@@ -84,6 +109,17 @@ export interface NativePoseFrameExtractionFailure {
 }
 
 export interface NativePoseAnalysisDiagnostics {
+  tracking?: {
+    mode: "continuous-video-frames";
+    decodedFrameCount: number;
+    processedFrameCount: number;
+    visionRequestFrameCount: number;
+    skippedTimestampCount: number;
+    maximumFrameGapSeconds: number;
+    firstLosses: Array<{ trackId: string; timestamp: number; reason: string }>;
+  };
+  targetSelectionMode?: "legacy" | "explicit-first-frame";
+  targetRecoveryPolicy?: "legacy" | "hold-lost-until-restart";
   source: "native" | "mock" | "unknown";
   inputUri: string;
   durationSeconds: number;
@@ -138,6 +174,8 @@ export interface FormationTransition {
 }
 
 export interface AutoFormationAnalysisRun {
+  targetPoints?: NativePosePoint[];
+  targetCoverage?: { usableFrameCount: number; totalFrameCount: number; firstRejectedTime?: number };
   engine: NativePoseEngine;
   platform: string;
   model: string;

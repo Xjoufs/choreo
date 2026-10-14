@@ -27,7 +27,10 @@ final class VisionPoseDetector: NativePoseDetector {
       let bbox = boundingBox(for: keypoints)
       let footPoint = averageFootPoint(
         keypoints: keypoints,
-        preferredNames: ["left_ankle", "right_ankle", "leftAnkle", "rightAnkle"],
+        preferredNames: [
+          VNHumanBodyPoseObservation.JointName.leftAnkle.rawValue.rawValue,
+          VNHumanBodyPoseObservation.JointName.rightAnkle.rawValue.rawValue
+        ],
         fallback: CGPoint(x: bbox.midX, y: bbox.maxY)
       )
       let confidence = keypoints.reduce(0.0) { $0 + $1.score } / Double(keypoints.count)
@@ -57,7 +60,7 @@ final class VisionPoseDetector: NativePoseDetector {
     fallback: CGPoint
   ) -> CGPoint {
     let feet = keypoints.filter { point in
-      preferredNames.contains { point.name.localizedCaseInsensitiveContains($0) }
+      preferredNames.contains(point.name)
     }
     guard !feet.isEmpty else { return fallback }
     return CGPoint(

@@ -28,6 +28,18 @@ struct DetectionObservation {
   let keypoints: [NativePoseKeypoint]
   let bbox: CGRect
   let footPoint: CGPoint
+
+  var dictionary: [String: Any] {
+    [
+      "confidence": confidence,
+      "keypoints": keypoints.map(\.dictionary),
+      "bbox": [
+        "x1": Double(bbox.minX), "y1": Double(bbox.minY),
+        "x2": Double(bbox.maxX), "y2": Double(bbox.maxY)
+      ],
+      "footPoint": ["x": Double(footPoint.x), "y": Double(footPoint.y)]
+    ]
+  }
 }
 
 struct NativePoseTrackedPerson {
@@ -36,9 +48,10 @@ struct NativePoseTrackedPerson {
   let identityConfidence: Double
   let observation: DetectionObservation
   let needsReview: Bool
+  var targetDancerId: Int? = nil
 
   var dictionary: [String: Any] {
-    [
+    var result: [String: Any] = [
       "trackId": trackId,
       "trackingState": trackingState.rawValue,
       "identityConfidence": identityConfidence,
@@ -56,6 +69,10 @@ struct NativePoseTrackedPerson {
       "keypoints": observation.keypoints.map(\.dictionary),
       "needsReview": needsReview
     ]
+    if let targetDancerId {
+      result["targetDancerId"] = targetDancerId
+    }
+    return result
   }
 }
 
@@ -73,6 +90,7 @@ struct NativePoseTrackingResult {
   let persons: [NativePoseTrackedPerson]
   let identityBreaks: [NativePoseIdentityBreak]
   let needsReview: Bool
+  var matchingDiagnostics: [[String: Any]] = []
 }
 
 protocol NativePoseDetector {
