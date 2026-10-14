@@ -65,6 +65,13 @@ Oct 14, 2026 · @Winter
 3. 通过后在执行记录里记三个值：原件 sha256、副本 sha256、`git rev-parse :<路径>` 的 blob id，并注明是否发生了换行归一化。然后提交第 6 组，重做第 4 步总检，继续第 5 步。
 4. **新增回传渠道，解决「停了但日志推不上来」的问题：** 以后任何一步停止时，只要本地有未推送的提交，就执行 `git push --force-with-lease origin HEAD:refs/heads/codex/wip`。`codex/wip` 是镜像分支，只为让决策者看到提交和 `docs/github-migration-log.md`；它是**唯一允许 force 的分支**，禁止事项里的「不 force push」对它不适用。这不替代第 6 步对 `codex/stop-loss-consolidation` 的正式推送，正式推送的条件不变。本次停止也立即按此推一次。
 
+**2026-10-15 02:00 追加决策（看到 `codex/wip` 已有 6 组提交）：** 继续，但镜像推送前先把日志提交进去。
+
+1. `codex/wip` 上 6 个提交（`de1ca72b`…`e9e376f6`）已核：184 个文件，禁入路径过滤无命中（唯一的 .png 是第 5 组明确允许的审计截图），第 6 组 3 个文件（REPORT.md、VERIFICATION.json、studio-05.truth-10hz.frozen.json）符合规则。可以进入第 4 步总检和第 5、6 步。
+2. 镜像里没有 `docs/github-migration-log.md`，因为它还没被提交，镜像推送只带已提交内容。**以后每次镜像推送前，先把日志提交一次**：`git add docs/github-migration-log.md && git commit -m "docs: 迁移执行记录（<JST 时间>）"`。日志提交可以有多个，不计入「8 个新提交」的预期；验收表那一行改为「≥ 8：6 组 + ≥ 1 个日志提交 + 1 个推送核验」。
+3. 第 6 组的 `VERIFICATION.json` 若已按 00:10 条判定通过，在日志里记三个值后不必再动它。
+4. 决策者侧进度：代码清理 A 批已在 `e9e376f6` 之上做完并推到 `claude/cleanup-A`（`f62f06bd`，-3,703 行 / +42 行）。等 `codex/stop-loss-consolidation` 快进到包含 `e9e376f6` 后再开 PR。执行者不需要对此做任何事，也不要合并它。
+
 ## 执行步骤
 
 按顺序执行，每步的「预期」不满足就停止，把实际输出写进「执行记录」。所有命令在仓库根目录运行。
@@ -118,7 +125,7 @@ Oct 14, 2026 · @Winter
 | --- | --- | --- |
 | 远程 `isPrivate` | `true` |  |
 | 远程分支顶端 SHA | 等于本地 `git rev-parse HEAD` |  |
-| 本地 HEAD 是否 `a2d18ba6` 的后代 | 是，8 个新提交（6 组 + 执行记录 + 推送核验） |  |
+| 本地 HEAD 是否 `a2d18ba6` 的后代 | 是，≥ 8 个新提交（6 组 + ≥ 1 个日志提交 + 1 个推送核验） |  |
 | 5 个提交的 SHA 与标题 | 与「分组提交清单」一致 |  |
 | `git diff --name-only a2d18ba6..HEAD` 行数 | 178 或 179 + 第 6 组文件数（含 docs/github-migration-log.md） |  |
 | 禁入路径过滤（第 4 步 grep） | 无输出 |  |
@@ -188,7 +195,7 @@ Oct 14, 2026 · @Winter
 
 ## 决策者巡检记录
 
-决策者每 3 小时（JST 整点后 22 分） 巡检一次，只追加不改写。无进展时只写一行。
+决策者每 3 小时（JST 整点后 22 分）巡检一次，只追加不改写。无进展时只写一行。
 
 | 时间（JST） | 远程顶端 SHA | 结论 | 本次写入 |
 | --- | --- | --- | --- |
@@ -197,3 +204,5 @@ Oct 14, 2026 · @Winter
 | 2026-10-14 20:05 | a2d18ba6（远程未动；本地已有 5 组提交） | 执行者在第 4 步停止，等待对固定机位真值/报告入库的决策 | 新增第 6 组（真值与报告入库规则）；记录/核验提交改为第 7、8 个；验收表数字同步；要求补写第 4 步停止原因 |
 | 2026-10-14 21:24 | `a2d18ba6` | 无进展：仓库仍私有，分支顶端未变（相对基线 identical），远程仍无 docs/github-migration-log.md，执行记录为空；PLAN.md 20:10 版已于 20:14 JST 在 claude/coordination 发布（8b95e83e），其后 1 小时 10 分无执行者推送。另见仓库原有分支 codex/recognition-calibration-candidates 与 PR #1（2026-06，用户自建，与本次迁移无关，文件无不合规项，不处置） | 仅追加本行 |
 | 2026-10-15 00:10 | a2d18ba6（远程未动；本地 5 组提交 + 第 6 组已暂存） | 执行者已改为从 GitHub 读 PLAN.md；第 6 组 VERIFICATION.json 暂存 blob 与原件哈希不一致而停止，判断为 CRLF 归一化 | 哈希核对改为文件对文件（忽略 CR）；新增 codex/wip 镜像分支作为停止时的回传渠道（唯一允许 force） |
+| 2026-10-15 00:23 | `a2d18ba6` | 无进展：仓库仍私有，分支顶端未变（相对基线 identical），镜像分支 codex/wip 不存在，远程仍无 docs/github-migration-log.md；PLAN.md 00:15 版已于 00:13 JST 在 claude/coordination 发布（980b5e04），距本次巡检仅 10 分钟，执行者尚未按新决策推送 | 仅追加本行 |
+| 2026-10-15 02:00 | 主分支 a2d18ba6；codex/wip e9e376f6（6 组提交） | 镜像分支已出现，6 组提交合规；日志未入镜像（未提交） | 决策：镜像推送前先提交日志；验收提交数改为 ≥ 8；记录 cleanup-A 已推送待开 PR |
