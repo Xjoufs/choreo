@@ -58,6 +58,13 @@ Oct 14, 2026 · @Winter
 5. 第 6 组提交后，第 4 步总检重做一遍（grep 过滤、Gitleaks、`ff-ok`），再进入第 5 步。
 6. 执行者在执行记录里补一行：第 4 步最初为什么停——是文件计数不符、grep 有输出，还是只因收到计划外请求而暂停。
 
+**2026-10-15 00:10 追加决策（回应第 6 组 `VERIFICATION.json` 暂存哈希不一致）：** 这不是失败，继续。
+
+1. 20:05 条第 3 点的哈希核对，比的是**工作区副本与原件两个文件**的 sha256，不是暂存区 blob。暂存区 blob 与文件不一致，几乎必然是 Git 在 Windows 上做了 CRLF→LF 归一化（`core.autocrlf`），属预期行为。判定命令：`git diff --no-index --ignore-cr-at-eol <原件路径> <副本路径>` 无输出即通过。
+2. 若上述命令有输出（字节级确有差异）：用二进制安全的方式重新复制（PowerShell `Copy-Item`，或 cmd `copy /b`），不要用编辑器打开再保存；重复判定。
+3. 通过后在执行记录里记三个值：原件 sha256、副本 sha256、`git rev-parse :<路径>` 的 blob id，并注明是否发生了换行归一化。然后提交第 6 组，重做第 4 步总检，继续第 5 步。
+4. **新增回传渠道，解决「停了但日志推不上来」的问题：** 以后任何一步停止时，只要本地有未推送的提交，就执行 `git push --force-with-lease origin HEAD:refs/heads/codex/wip`。`codex/wip` 是镜像分支，只为让决策者看到提交和 `docs/github-migration-log.md`；它是**唯一允许 force 的分支**，禁止事项里的「不 force push」对它不适用。这不替代第 6 步对 `codex/stop-loss-consolidation` 的正式推送，正式推送的条件不变。本次停止也立即按此推一次。
+
 ## 执行步骤
 
 按顺序执行，每步的「预期」不满足就停止，把实际输出写进「执行记录」。所有命令在仓库根目录运行。
@@ -65,7 +72,7 @@ Oct 14, 2026 · @Winter
 1. **核对起点。** `git rev-parse --abbrev-ref HEAD` → 预期 `codex/stop-loss-consolidation`。 `git rev-parse HEAD` → 预期 `a2d18ba6055ab7cab1423d3c819a02c8d4fe72bc`。 `git fetch origin && git rev-parse origin/codex/stop-loss-consolidation` → 预期同上。 `git diff --quiet HEAD -- .gitignore && echo clean` → 预期 `clean`（本地 `.gitignore` 与已推送版本一致）。 `gh auth status` → 预期已登录；未登录则停止，请用户在本机执行 `gh auth login`。
 2. **人工检查不入库文件。** 打开 `.codex/config.toml`，确认是否含 key；读 `design-qa.md`，按「已定决策」第 7 条判定去向。两项结论写入执行记录。
 3. **逐组提交，共 6 组。** 对每一组： a. 按「分组提交清单」用 `git add <路径...>` 显式添加；禁止 `-A`、`.`、`-u`。 b. `git status --short` → 预期暂存区只有本组文件，且无 `.codex/`、`.reasonix/`、`cmd_`、`__pycache__`、`.tmp-`、`_debug_check` 字样。 c. `gitleaks git --pre-commit --staged --redact` → 预期 exit 0、0 命中；非 0 则停止。 d. `git commit -F <本组提交信息文件>`，提交信息见清单。 e. 记录提交 SHA。
-4. **提交后总检。** `git status --short` → 预期只剩「已定决策」第 5 条列出的不入库文件（以及 `design-qa.md`，若判定不入库）。 `git diff --name-only a2d18ba6..HEAD | grep -iE '(^|/)(\.codex|\.reasonix|\.superpowers|cmd_|__pycache__)|\.tmp-|_debug_check|\.(mp4|mov|m4v|webm|pt|pth|onnx|mlmodel|mlpackage|tflite|pyc|env)$'` → 预期无输出。 `gitleaks git --log-opts="a2d18ba6..HEAD" --redact` → 预期 exit 0、0 命中。 `git merge-base --is-ancestor a2d18ba6 HEAD && echo ff-ok` → 预期 `ff-ok`。
+4. **提交后总检。** `git status --short` → 预期只剩䀌已定决策」第 5 条列出的不入库文件（以及 `design-qa.md`，若判定不入库）。 `git diff --name-only a2d18ba6..HEAD | grep -iE '(^|/)(\.codex|\.reasonix|\.superpowers|cmd_|__pycache__)|\.tmp-|_debug_check|\.(mp4|mov|m4v|webm|pt|pth|onnx|mlmodel|mlpackage|tflite|pyc|env)$'` → 预期无输出。 `gitleaks git --log-opts="a2d18ba6..HEAD" --redact` → 预期 exit 0、0 命中。 `git merge-base --is-ancestor a2d18ba6 HEAD && echo ff-ok` → 预期 `ff-ok`。
 5. **推送前再核远程。** `git ls-remote origin refs/heads/codex/stop-loss-consolidation` → 预期仍是 `a2d18ba6…`；不是则停止（有人在远程动过分支，需用户决定）。
 6. **推送。** `git push origin codex/stop-loss-consolidation` → 不加任何 `--force` 变体。预期输出含 `a2d18ba6..<新HEAD>`。
 7. **推送后核验并回填「验收与回报格式」表。** `gh repo view Xjoufs/choreo --json isPrivate,visibility` → 预期 `isPrivate: true`。 `gh api repos/Xjoufs/choreo/branches/codex/stop-loss-consolidation --jq .commit.sha` → 预期等于本地 HEAD。 `gh api repos/Xjoufs/choreo --jq .size` → 记录（KB）。 `gh api "repos/Xjoufs/choreo/git/trees/$(git rev-parse HEAD)?recursive=1" --jq '[.tree[]|select(.type=="blob")]|length'` → 记录文件数，预期约 300。 `gh api "repos/Xjoufs/choreo/git/trees/$(git rev-parse HEAD)?recursive=1" --jq '[.tree[]|select(.type=="blob")]|sort_by(-.size)|.[0:10]|.[]|"\(.size) \(.path)"'` → 记录最大 10 个文件，预期第 1 名是模型 5,777,746 字节，第 2 名 `package-lock.json`。
@@ -100,6 +107,8 @@ Oct 14, 2026 · @Winter
 - 不改应用代码来让测试通过；测试结果只记录。
 - 不删除 `.tmp-tests/github-migration-preflight-20261014/`。
 - 不执行本文档之外的任何「顺手」操作（整理目录、删临时文件、升级依赖）。
+
+唯一例外（2026-10-15 00:10 追加）：停止时允许 `git push --force-with-lease origin HEAD:refs/heads/codex/wip`，仅此一个分支，仅此一种用途。
 
 ## 验收与回报格式
 
@@ -166,23 +175,25 @@ Oct 14, 2026 · @Winter
 硬性规则：
 - 文档没写的操作一律不做，包括任何「顺手」整理。
 - 任何一步的实际结果与「预期」不符：立即停止，不变通、不猜测、不重试。
-- 不用 git add -A / . / -u；不 force push；不 rebase / amend / reset --hard；不改 .gitignore；不动 a2d18ba6 及之前的提交；不新建仓库、不改 origin。
-- 只有 /modules/choreo-pose/ios/Resources/pose_landmarker_lite.task 这一个模型可以在库里；其他模型、视频、.env、证书、key 一丩都不能进暂存区。
+- 不用 git add -A / . / -u；不 force push（唯一例外：停止时把 HEAD 镜像到 codex/wip，见「已定决策」2026-10-15 00:10 条）；不 rebase / amend / reset --hard；不改 .gitignore；不动 a2d18ba6 及之前的提交；不新建仓库、不改 origin。
+- 只有 /modules/choreo-pose/ios/Resources/pose_landmarker_lite.task 这一个模型可以在库里；其他模型、视频、.env、证书、key 一个都不能进暂存区。
 - 不在任何输出、提交信息、记录文件里抄写 token / key / .codex/config.toml 的内容。
 
 回传：在仓库维护 docs/github-migration-log.md，结构照抄 PLAN.md 的「执行记录」节（勾选清单、带时间的记录表、填好的「验收与回报格式」表）。每完成一步就更新它。第 1–5 步完成后（含第 6 组数据提交），把它作为第 7 个提交「docs: 迁移执行记录」一起推送；第 7 步核验结果追加后作为第 8 个提交「docs: 迁移推送核验」再推送一次。两次推送都必须是快进。
 
-停止时：在 docs/github-migration-log.md 末尾写明步骤号、运行的命令、原样输出（脱敏）、你认为的原因，然后结束本轮并告诉用户「已停止，等待决策者」。不要自行决定下一步。决策者每 3 小时从 origin/codex/stop-loss-consolidation 读这个文件，并把新决策推到 origin/claude/coordination 的 PLAN.md；收到「继续」时先 fetch 重读 PLAN.md，从「已定决策」末尾的最新日期条目开始看。
+停止时：在 docs/github-migration-log.md 末尾写明步骤号、运行的命令、原样输出（脱敏）、你认为的原因，再执行 git push --force-with-lease origin HEAD:refs/heads/codex/wip 让决策者看到提交和日志，然后结束本轮并告诉用户「已停止，等待决策者」。不要自行决定下一步。决策者每 3 小时从 origin/codex/stop-loss-consolidation 读这个文件，并把新决策推到 origin/claude/coordination 的 PLAN.md；收到「继续」时先 fetch 重读 PLAN.md，从「已定决策」末尾的最新日期条目开始看。
 
 完成的定义：PLAN.md「验收与回报格式」表全部填满且每行预期成立。未满足就不说完成。
 ```
 
 ## 决策者巡检记录
 
-决策者每 3 小时（JST 整点后 22 分）巡检一次，只追加不改写。无进展时只写一行。
+决策者每 3 小时（JST 整点后 22 分） 巡检一次，只追加不改写。无进展时只写一行。
 
 | 时间（JST） | 远程顶端 SHA | 结论 | 本次写入 |
 | --- | --- | --- | --- |
 | 2026-10-14 15:20 | `a2d18ba6` | 迁移准备提交已在远程，仓库私有，无分组提交 | 建立本文档；定时巡检已创建 |
 | 2026-10-14 18:23 | `a2d18ba6` | 无进展：仓库仍私有，分支顶端未变（相对基线 ahead 0 / behind 0），远程无 docs/github-migration-log.md，执行记录与勾选项均为空 | 仅追加本行 |
 | 2026-10-14 20:05 | a2d18ba6（远程未动；本地已有 5 组提交） | 执行者在第 4 步停止，等待对固定机位真值/报告入库的决策 | 新增第 6 组（真值与报告入库规则）；记录/核验提交改为第 7、8 个；验收表数字同步；要求补写第 4 步停止原因 |
+| 2026-10-14 21:24 | `a2d18ba6` | 无进展：仓库仍私有，分支顶端未变（相对基线 identical），远程仍无 docs/github-migration-log.md，执行记录为空；PLAN.md 20:10 版已于 20:14 JST 在 claude/coordination 发布（8b95e83e），其后 1 小时 10 分无执行者推送。另见仓库原有分支 codex/recognition-calibration-candidates 与 PR #1（2026-06，用户自建，与本次迁移无关，文件无不合规项，不处置） | 仅追加本行 |
+| 2026-10-15 00:10 | a2d18ba6（远程未动；本地 5 组提交 + 第 6 组已暂存） | 执行者已改为从 GitHub 读 PLAN.md；第 6 组 VERIFICATION.json 暂存 blob 与原件哈希不一致而停止，判断为 CRLF 归一化 | 哈希核对改为文件对文件（忽略 CR）；新增 codex/wip 镜像分支作为停止时的回传渠道（唯一允许 force） |
