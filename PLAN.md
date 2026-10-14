@@ -1,0 +1,188 @@
+# ChoreoStage GitHub 迁移：决策与执行计划
+
+Oct 14, 2026 · @Winter
+
+## 角色与读法
+
+本文档是唯一的行动依据：决策者写，执行者做，用户只在标注的审批点介入。
+
+| 角色 | 谁 | 职责 |
+| --- | --- | --- |
+| 决策者 | Claude（本文档作者） | 定范围、定顺序、定停止条件；只写文档，不碰仓库 |
+| 执行者 | 另一代理（Codex 或同类，在用户本机运行） | 严格按「执行步骤」逐条执行，每步把实际输出写进「执行记录」 |
+| 用户 | 仓库所有者 | 完成 `gh auth login`；回答文档里标注「审批点」的问题 |
+
+执行者的读法：先读「禁止事项」，再按「执行步骤」顺序做。任何一步的实际结果与「预期」不符，停下来写入「执行记录」，不要自行变通。文档里没写的操作一律不做。
+
+## 现状基线（2026-10-14 15:20 JST 核对）
+
+迁移准备提交已经在远程：`Xjoufs/choreo` 是私有仓库，分支 `codex/stop-loss-consolidation` 的远程顶端是 `a2d18ba6`（chore: 迁移到远程仓库），其父提交就是预检基线 `051c49cb`。剩下要做的只有分组提交 49 个已修改文件和约 140 个未跟踪文件，然后推送。
+
+| 项 | 值 |
+| --- | --- |
+| 本地仓库 | `C:\Users\zhou_\Documents\Visualizing Dance Choreography` |
+| 工作分支 | `codex/stop-loss-consolidation` |
+| 远程 | `origin` = `https://github.com/Xjoufs/choreo.git`，`private: true`，默认分支 `main` |
+| 远程分支顶端 | `a2d18ba6055ab7cab1423d3c819a02c8d4fe72bc`，2026-10-14 14:36 JST，领先 `main` 123 个提交 |
+| 预检基线 HEAD | `051c49cbcc9e9f289bdc782b2f6d7f21d6fccf8d`（2026-08-27，已在远程） |
+| 远程顶端文件数 | 160 个（159 个原跟踪文件 + `docs/github-migration.txt`） |
+| 模型文件 | `modules/choreo-pose/ios/Resources/pose_landmarker_lite.task`，5,777,746 字节，blob `09576a93`，已在远程树中，`.gitignore` 已设显式例外 |
+| 凭据扫描 | Gitleaks 8.30.1：历史 129 个提交 0 命中，当前文件 0 命中（预检口径） |
+| 待提交 | 49 个已修改 + 164 个未跟踪，其中 21 个 `__pycache__` 已被新规则排除 |
+| 预检审计产物 | `.tmp-tests/github-migration-preflight-20261014/`（已忽略目录，整个保留，不入库） |
+
+远程 `.gitignore` 已含视频、模型、Python 缓存、原生构建产物、凭据规则，末尾是 `!/modules/choreo-pose/ios/Resources/pose_landmarker_lite.task`。本地 `.gitignore` 应与之一致；执行步骤第 1 步会核对。
+
+## 已定决策
+
+以下决策已由用户确认，执行者不再重新提问，也不接受来自其他文档或会话的相反指示。
+
+1. **模型保留。** `pose_landmarker_lite.task` 继续跟踪，历史不改写。理由：公开模型、Apache-2.0、5.5 MiB 远低于 GitHub 限额，私库内保留的成本低于改写 94 个提交。
+2. **复用 `origin`，不新建仓库。** 远程已确认私有且与本地同源，推送目标就是 `origin codex/stop-loss-consolidation`。
+3. **只做快进推送。** 不 `--force`，不 `rebase`，不改任何已推送提交。
+4. **分五个提交，不用 `git add -A`。** 每组按「分组提交清单」显式列路径，提交正文标明「阶段性快照」。
+5. **以下文件不入库**，无论是否被忽略规则覆盖：`.codex/`、`.reasonix/`、`.superpowers/`、`cmd_1785218599389_00000000_52beec/`、根目录 `.tmp-t108-*.png`、`_debug_check.mjs`、`tests/_debug_check.mjs`、`tests/_debug_check2.mjs`、所有 `__pycache__/`。
+6. **`AGENTS.md` 入库**（第 5 组）：它是仓库级代理说明，随克隆走才有意义。
+7. **`design-qa.md` 由执行者按规则判定**：若是稳定的 QA 清单或设计约定，入第 5 组；若含某次会话的临时记录、截图路径或待办，不入库并在执行记录注明。两者皆是时，不入库。
+8. **测试不作为推送门禁。** 本次是快照迁移，不要求通过全仓回归；执行者若运行了 `npm test`，只记录结果，不据此改代码。
+9. **`.codex/config.toml` 必须人工看一眼。** 它不入库，但执行者要确认其中是否含 API key；若含，在执行记录里只写「含凭据」，不抄内容。
+
+**2026-10-14 20:00 追加决策（用户确认）：** 代码精简与效率改动（见《ChoreoStage 代码审核：精简与效率》）由 Claude 本人执行，不交给执行者。等快照推送到 `origin/codex/stop-loss-consolidation` 后，Claude 从新顶端开 `claude/cleanup-*` 分支，每批一个 PR，不碰快照分支。执行者的任务范围不变，仍只做分组提交与推送；决策者巡检看到 `claude/cleanup-*` 分支属正常，不算不合规。
+
+**2026-10-14 20:05 追加决策（回应执行者第 4 步停止）：** 固定机位试点的正式真值与验证报告**入库**，作为第 6 组提交，规则如下。
+
+1. 入库的只有文本型数据：`.json`、`.md`、`.txt`、`.csv`，单文件 ≤ 1 MB。来源是执行者本机 `.tmp-tests/` 下该 Codex 线程（`01a13127-bf86-73d3-bbe8-e1f3e44c61db`）产出的真值 JSON（106 帧 × 4 人，424 条）和验证报告。
+2. 不入库：任何 `.png/.jpg/.mp4` 叠加帧、裁剪片段、缓存、视频本体。它们留在 `.tmp-tests/`。
+3. 位置：真值 JSON 放 `tools/research/fixed-camera/ground-truth/`，文件名保留原名；验证报告放 `docs/research/fixed-camera/2026-10-14-pilot/`。用 `git mv` 不可行（源在忽略目录），用复制，复制后 `sha256sum` 与原件一致才 `git add`。
+4. 真值里若含绝对路径（`C:\Users\zhou_\...`）或视频文件名之外的本机信息，保持原样不改——改了哈希就对不上；在执行记录里注明即可。
+5. 第 6 组提交后，第 4 步总检重做一遍（grep 过滤、Gitleaks、`ff-ok`），再进入第 5 步。
+6. 执行者在执行记录里补一行：第 4 步最初为什么停——是文件计数不符、grep 有输出，还是只因收到计划外请求而暂停。
+
+## 执行步骤
+
+按顺序执行，每步的「预期」不满足就停止，把实际输出写进「执行记录」。所有命令在仓库根目录运行。
+
+1. **核对起点。** `git rev-parse --abbrev-ref HEAD` → 预期 `codex/stop-loss-consolidation`。 `git rev-parse HEAD` → 预期 `a2d18ba6055ab7cab1423d3c819a02c8d4fe72bc`。 `git fetch origin && git rev-parse origin/codex/stop-loss-consolidation` → 预期同上。 `git diff --quiet HEAD -- .gitignore && echo clean` → 预期 `clean`（本地 `.gitignore` 与已推送版本一致）。 `gh auth status` → 预期已登录；未登录则停止，请用户在本机执行 `gh auth login`。
+2. **人工检查不入库文件。** 打开 `.codex/config.toml`，确认是否含 key；读 `design-qa.md`，按「已定决策」第 7 条判定去向。两项结论写入执行记录。
+3. **逐组提交，共 6 组。** 对每一组： a. 按「分组提交清单」用 `git add <路径...>` 显式添加；禁止 `-A`、`.`、`-u`。 b. `git status --short` → 预期暂存区只有本组文件，且无 `.codex/`、`.reasonix/`、`cmd_`、`__pycache__`、`.tmp-`、`_debug_check` 字样。 c. `gitleaks git --pre-commit --staged --redact` → 预期 exit 0、0 命中；非 0 则停止。 d. `git commit -F <本组提交信息文件>`，提交信息见清单。 e. 记录提交 SHA。
+4. **提交后总检。** `git status --short` → 预期只剩「已定决策」第 5 条列出的不入库文件（以及 `design-qa.md`，若判定不入库）。 `git diff --name-only a2d18ba6..HEAD | grep -iE '(^|/)(\.codex|\.reasonix|\.superpowers|cmd_|__pycache__)|\.tmp-|_debug_check|\.(mp4|mov|m4v|webm|pt|pth|onnx|mlmodel|mlpackage|tflite|pyc|env)$'` → 预期无输出。 `gitleaks git --log-opts="a2d18ba6..HEAD" --redact` → 预期 exit 0、0 命中。 `git merge-base --is-ancestor a2d18ba6 HEAD && echo ff-ok` → 预期 `ff-ok`。
+5. **推送前再核远程。** `git ls-remote origin refs/heads/codex/stop-loss-consolidation` → 预期仍是 `a2d18ba6…`；不是则停止（有人在远程动过分支，需用户决定）。
+6. **推送。** `git push origin codex/stop-loss-consolidation` → 不加任何 `--force` 变体。预期输出含 `a2d18ba6..<新HEAD>`。
+7. **推送后核验并回填「验收与回报格式」表。** `gh repo view Xjoufs/choreo --json isPrivate,visibility` → 预期 `isPrivate: true`。 `gh api repos/Xjoufs/choreo/branches/codex/stop-loss-consolidation --jq .commit.sha` → 预期等于本地 HEAD。 `gh api repos/Xjoufs/choreo --jq .size` → 记录（KB）。 `gh api "repos/Xjoufs/choreo/git/trees/$(git rev-parse HEAD)?recursive=1" --jq '[.tree[]|select(.type=="blob")]|length'` → 记录文件数，预期约 300。 `gh api "repos/Xjoufs/choreo/git/trees/$(git rev-parse HEAD)?recursive=1" --jq '[.tree[]|select(.type=="blob")]|sort_by(-.size)|.[0:10]|.[]|"\(.size) \(.path)"'` → 记录最大 10 个文件，预期第 1 名是模型 5,777,746 字节，第 2 名 `package-lock.json`。
+8. **写执行记录并回传，结束。** 不删除 `.tmp-tests/github-migration-preflight-20261014/`，不清理工作区。回传方式见「执行记录」节：第 1–5 步的记录在第 6 步推送之前作为第 7 个提交（docs/github-migration-log.md）一起推送；第 7 步的核验结果追加到同一文件，作为第 8 个提交再推送一次，两次都必须是快进。
+
+## 分组提交清单
+
+五组按下表顺序提交。路径相对仓库根目录；`**` 表示该目录下全部未被忽略的文件。每组提交信息的正文统一追加一行：`阶段性快照：未运行全仓回归、浏览器及 iPhone 验收。`
+
+| 组 | 提交标题 | 范围 |
+| --- | --- | --- |
+| 1 | `feat(native): 原生姿态分析快照` | `modules/choreo-pose/ios/*.swift`（5 个）、`src/native/ChoreoPose.ts`、`src/types/nativePose.ts`、`src/cv/autoFormationAnalysis.ts`、`src/cv/stableDancerSlots.ts`、`src/hooks/useAutoFormationAnalysis.ts`、`scripts/check-ios-native.mjs`、`tests/nativeChoreoPose.test.ts`、`tests/checkIosNative.test.mjs`、`tests/autoFormationAnalysis.test.ts`、`tests/targetedPoseAnalysis.test.mjs` |
+| 2 | `feat(workflow): 引导流程、持久化与编辑器快照` | `app/index.tsx`、`package.json`、`package-lock.json`、`eas.json`、`src/components/**`、`src/hooks/useFormationEditor.ts`、`src/hooks/useProjectFileActions.ts`、`src/screens/**`、`src/services/**`、`src/state/**`、`src/types/formation.ts`、`src/types/project.ts`、`src/utils/stageCoords.ts`、`src/workflow/guidedProjectFlow.ts`、`scripts/verify-workflow.mjs`、`tests/` 下除第 1 组、`_debug_check*.mjs` 之外的全部 `*.test.*` |
+| 3 | `feat(research): 匿名站位分析 v2 与研究工具` | `src/analysis/v2/**`、`tools/research/*`（仅该目录第一层文件，不含 `fixed-camera/`）、`docs/superpowers/specs/2026-10-02-yolo-local-engine-design.md`、`docs/superpowers/plans/2026-09-23-arrangeus-editor.md`、`docs/superpowers/plans/2026-10-02-yolo-local-engine.md` |
+| 4 | `feat(research): 固定机位标注工具` | `tools/research/fixed-camera/**`、`docs/superpowers/plans/2026-10-13-fixed-camera-pilot.md`、`docs/superpowers/specs/2026-10-13-fixed-camera-tracking-design.md` |
+| 5 | `docs: 工作流文档、审计记录与代理说明` | `README.md`、`AGENTS.md`、`docs/development-workflow.html`、`docs/superpowers/audits/**`、`design-qa.md`（仅当第 2 步判定入库） |
+| 6 | data(research): 固定机位试点真值与验证报告 | tools/research/fixed-camera/ground-truth/\*.json、docs/research/fixed-camera/2026-10-14-pilot/\*（仅 .json/.md/.txt/.csv，单文件 ≤ 1 MB）。文件清单与 sha256 写入执行记录。规则见「已定决策」20:05 条 |
+
+文件总数核对：第 1 至 5 组应覆盖预检清单的 49 个已修改文件和 164 个未跟踪文件中除「已定决策」第 5 条、`__pycache__` 之外的全部文件，即 128 或 129 个新增文件（164 − 21 个缓存 − 14 个不入库，\`design-qa.md\` 视判定）。执行者在第 4 步用 `git diff --name-only a2d18ba6..HEAD | wc -l` 记录实际数，预期 177 或 178（49 + 128/129）。差异超过 5 个要在执行记录里逐个列出。
+
+## 禁止事项
+
+以下任何一条都没有例外；需要做的话停下来，由用户在文档里改决策。
+
+- 不用 `git add -A`、`git add .`、`git add -u`。
+- 不 `push --force`、`--force-with-lease`，不 `rebase`、`amend`、`reset --hard`、`filter-repo`。
+- 不改写、不删除 `a2d18ba6` 及其之前的任何提交。
+- 不修改 `.gitignore`；发现它与远程不一致时停止。
+- 不新建仓库，不改 `origin`，不改仓库可见性（它已是私有）。
+- 不把 `.task` 之外的任何模型、任何视频、`.env`、证书或 key 加入暂存区。
+- 不在聊天、提交信息或执行记录里抄写任何 token、key 或 `.codex/config.toml` 内容。
+- 不改应用代码来让测试通过；测试结果只记录。
+- 不删除 `.tmp-tests/github-migration-preflight-20261014/`。
+- 不执行本文档之外的任何「顺手」操作（整理目录、删临时文件、升级依赖）。
+
+## 验收与回报格式
+
+推送完成的定义是下表全部填满且每行「预期」成立；缺一行就不算完成。执行者直接在表里填「实际」列。
+
+| 核对项 | 预期 | 实际 |
+| --- | --- | --- |
+| 远程 `isPrivate` | `true` |  |
+| 远程分支顶端 SHA | 等于本地 `git rev-parse HEAD` |  |
+| 本地 HEAD 是否 `a2d18ba6` 的后代 | 是，8 个新提交（6 组 + 执行记录 + 推送核验） |  |
+| 5 个提交的 SHA 与标题 | 与「分组提交清单」一致 |  |
+| `git diff --name-only a2d18ba6..HEAD` 行数 | 178 或 179 + 第 6 组文件数（含 docs/github-migration-log.md） |  |
+| 禁入路径过滤（第 4 步 grep） | 无输出 |  |
+| Gitleaks 新提交范围 | exit 0，0 命中 |  |
+| 远程树文件数 | 289 或 290 + 第 6 组文件数 |  |
+| 远程最大文件 | `pose_landmarker_lite.task` 5,777,746 字节 |  |
+| 远程仓库大小（`size`，KB） | 记录即可 |  |
+| `.codex/config.toml` 是否含凭据 | 只写「含」或「不含」 |  |
+| `design-qa.md` 去向 | 入库 / 不入库 + 一句理由 |  |
+| `npm test`（若运行） | 记录通过/失败数，不作为门禁 |  |
+
+## 执行记录（执行者填写）
+
+每完成一步勾一项；停止时在下方表里写清在哪一步、实际输出是什么。决策者只看这一节来判断是否继续。
+
+回传只走 GitHub：执行者在仓库里维护 `docs/github-migration-log.md`，内容与本节结构相同（勾选清单、记录表、填好的验收表），按执行步骤第 8 步提交并推送。决策者每 3 小时从 GitHub 读这个文件；执行者不需要也无法打开本文档。
+
+- [ ] 第 1 步 核对起点
+- [ ] 第 2 步 人工检查 `.codex/config.toml` 与 `design-qa.md`
+- [ ] 第 3 步 第 1 组提交（原生分析）
+- [ ] 第 3 步 第 2 组提交（工作流 / 持久化 / 编辑器）
+- [ ] 第 3 步 第 3 组提交（匿名站位研究）
+- [ ] 第 3 步 第 4 组提交（固定机位工具）
+- [ ] 第 3 步 第 5 组提交（文档）
+- [ ] 第 4 步 提交后总检
+- [ ] 第 5 步 推送前核远程
+- [ ] 第 6 步 推送
+- [ ] 第 7 步 推送后核验，回填「验收与回报格式」
+
+| 时间（JST） | 步骤 | 结果 | 备注 / 实际输出摘要 |
+| --- | --- | --- | --- |
+|  |  |  |  |
+
+停止或异常时，在此处写：步骤号、运行的命令、原样输出（脱敏）、你认为的原因。不要自行决定下一步。
+
+## 执行者提示词
+
+决策者与执行者通过 GitHub 交流，用户不做中间人。渠道如下：
+
+| 方向 | 位置 | 谁写 | 谁读 |
+| --- | --- | --- | --- |
+| 决策 → 执行者 | `origin/claude/coordination` 分支的 `PLAN.md`（本文档的 Markdown 导出，决策者每次改完文档就推一次） | 只有决策者 | 执行者每轮开始 `git fetch origin claude/coordination && git show origin/claude/coordination:PLAN.md` |
+| 执行者 → 决策者 | `origin/codex/stop-loss-consolidation` 分支的 `docs/github-migration-log.md` | 只有执行者 | 决策者每 3 小时巡检时读 |
+
+两边各写各的分支，不会冲突。本文档（claude.ai）是决策的编辑稿，`PLAN.md` 是它的发布版；两者不一致时以 `PLAN.md` 为准，因为执行者只看得到它。
+
+把下面这段整段交给执行代理一次即可；以后每轮只需对它说「继续」，它会自己 fetch 重读。
+
+```markdown
+你是 ChoreoStage 仓库 GitHub 迁移的执行者，在本机仓库 C:\Users\zhou_\Documents\Visualizing Dance Choreography 中工作，分支 codex/stop-loss-consolidation。
+
+唯一行动依据是远程分支 claude/coordination 上的 PLAN.md。每轮开始先执行 `git fetch origin claude/coordination` 和 `git show origin/claude/coordination:PLAN.md` 读取全文（不要 checkout 那个分支，不要把它合并进工作分支）。先完整读它，按「禁止事项」→「已定决策」→「执行步骤」的顺序理解，然后严格按「执行步骤」逐条执行，每步核对「预期」。
+
+硬性规则：
+- 文档没写的操作一律不做，包括任何「顺手」整理。
+- 任何一步的实际结果与「预期」不符：立即停止，不变通、不猜测、不重试。
+- 不用 git add -A / . / -u；不 force push；不 rebase / amend / reset --hard；不改 .gitignore；不动 a2d18ba6 及之前的提交；不新建仓库、不改 origin。
+- 只有 /modules/choreo-pose/ios/Resources/pose_landmarker_lite.task 这一个模型可以在库里；其他模型、视频、.env、证书、key 一丩都不能进暂存区。
+- 不在任何输出、提交信息、记录文件里抄写 token / key / .codex/config.toml 的内容。
+
+回传：在仓库维护 docs/github-migration-log.md，结构照抄 PLAN.md 的「执行记录」节（勾选清单、带时间的记录表、填好的「验收与回报格式」表）。每完成一步就更新它。第 1–5 步完成后（含第 6 组数据提交），把它作为第 7 个提交「docs: 迁移执行记录」一起推送；第 7 步核验结果追加后作为第 8 个提交「docs: 迁移推送核验」再推送一次。两次推送都必须是快进。
+
+停止时：在 docs/github-migration-log.md 末尾写明步骤号、运行的命令、原样输出（脱敏）、你认为的原因，然后结束本轮并告诉用户「已停止，等待决策者」。不要自行决定下一步。决策者每 3 小时从 origin/codex/stop-loss-consolidation 读这个文件，并把新决策推到 origin/claude/coordination 的 PLAN.md；收到「继续」时先 fetch 重读 PLAN.md，从「已定决策」末尾的最新日期条目开始看。
+
+完成的定义：PLAN.md「验收与回报格式」表全部填满且每行预期成立。未满足就不说完成。
+```
+
+## 决策者巡检记录
+
+决策者每 3 小时（JST 整点后 22 分）巡检一次，只追加不改写。无进展时只写一行。
+
+| 时间（JST） | 远程顶端 SHA | 结论 | 本次写入 |
+| --- | --- | --- | --- |
+| 2026-10-14 15:20 | `a2d18ba6` | 迁移准备提交已在远程，仓库私有，无分组提交 | 建立本文档；定时巡检已创建 |
+| 2026-10-14 18:23 | `a2d18ba6` | 无进展：仓库仍私有，分支顶端未变（相对基线 ahead 0 / behind 0），远程无 docs/github-migration-log.md，执行记录与勾选项均为空 | 仅追加本行 |
+| 2026-10-14 20:05 | a2d18ba6（远程未动；本地已有 5 组提交） | 执行者在第 4 步停止，等待对固定机位真值/报告入库的决策 | 新增第 6 组（真值与报告入库规则）；记录/核验提交改为第 7、8 个；验收表数字同步；要求补写第 4 步停止原因 |
