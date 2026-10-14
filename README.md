@@ -1,5 +1,7 @@
 # ChoreoStage
 
+Development and verification follow [the fixed workflow](docs/development-workflow.html), the single offline reference for required steps, acceptance criteria, commands, and the latest evidence. Read it before making changes.
+
 ChoreoStage is an iPhone-first formation-analysis app for fixed-camera dance videos. The retained product loop is intentionally small:
 
 1. Import a local video and enter the dancer count.
@@ -76,21 +78,14 @@ The preview IPA installs only on iPhones included in its ad hoc provisioning pro
 
 ## Verification
 
-Run the local evidence suite from the repository root:
+Run the required verification entry from the repository root. See [the workflow command matrix](docs/development-workflow.html#commands) for scope and [the latest verification record](docs/development-workflow.html#latest) for actual results:
 
 ```powershell
-npm.cmd run test:product-boundary
-npm.cmd run test:video-playback
-npm.cmd run typecheck
-npm.cmd run test:recognition-evaluation
-npm.cmd run test:native-evaluation-config
-npm.cmd run test:ios-native-check
-npm.cmd run check:ios-native
-npx.cmd expo config --type public
-npx.cmd expo export --platform web --output-dir .tmp-web-export
+npm.cmd run verify:workflow
+npm.cmd run verify:ios-input
 ```
 
-Passing these commands proves repository and Windows-verifiable build inputs only. It does not complete T-104.
+`verify:ios-input` includes `verify:workflow`. Timestamped logs and JSON reports are written under `.tmp-tests/verification/`. Passing these commands proves repository and Windows-verifiable build inputs only. It does not complete T-104.
 
 ## Reference
 

@@ -1,0 +1,507 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="ChoreoStage 固定开发流程、验收标准、验证命令与最新证据。单文件离线可读。">
+  <title>ChoreoStage · 固定开发与验证流程</title>
+  <style>
+    :root { color-scheme: light; --ink: #1c2c3d; --muted: #526476; --blue: #1d4d80; --line: #d8e1e8; --paper: #fff; --soft: #edf3f8; --amber: #754300; --amber-bg: #fff3dd; }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; scroll-padding-top: 24px; }
+    body { margin: 0; color: var(--ink); background: #f3f5f7; font: 16px/1.7 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
+    a { color: var(--blue); text-underline-offset: 3px; overflow-wrap: anywhere; }
+    a:hover { text-decoration-thickness: 2px; }
+    a:focus-visible { outline: 3px solid #b06200; outline-offset: 4px; border-radius: 2px; }
+    .skip { position: absolute; left: 16px; top: -100px; padding: 10px; background: white; z-index: 2; }
+    .skip:focus { top: 10px; }
+    main { max-width: 1080px; margin: 36px auto; padding: 0 24px; }
+    header { padding: 30px 34px; border-top: 5px solid var(--blue); background: var(--paper); border-radius: 6px; }
+    .eyebrow { margin: 0 0 10px; color: var(--blue); font-size: 12px; font-weight: 750; letter-spacing: .12em; }
+    h1 { margin: 0 0 12px; font-size: clamp(27px, 4vw, 38px); line-height: 1.3; letter-spacing: -.03em; }
+    .lead { margin: 0; max-width: 820px; color: var(--muted); }
+    .meta { margin: 18px 0 0; font-size: 13px; color: var(--muted); }
+    nav { margin: 20px 0; padding: 16px 24px; background: var(--soft); border-radius: 6px; }
+    nav strong { font-size: 13px; color: var(--muted); }
+    nav ol { margin: 7px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(4, 1fr); column-gap: 18px; }
+    nav a { display: flex; align-items: center; min-height: 44px; font-size: 14px; }
+    section { margin: 20px 0; padding: 28px 34px; background: var(--paper); border: 1px solid var(--line); border-radius: 6px; }
+    h2 { margin: 0 0 16px; font-size: 23px; line-height: 1.4; }
+    h2 span { display: inline-block; width: 32px; color: var(--blue); font-size: 13px; vertical-align: middle; }
+    h3 { margin: 24px 0 10px; font-size: 17px; }
+    p { margin: 10px 0; }
+    ul, ol { padding-left: 24px; margin: 10px 0; }
+    li + li { margin-top: 6px; }
+    .note { padding: 14px 18px; border-left: 3px solid var(--blue); background: var(--soft); }
+    .pending { color: var(--amber); background: var(--amber-bg); padding: 2px 8px; border-radius: 4px; font-size: 13px; font-weight: 650; white-space: nowrap; }
+    .small { font-size: 13px; color: var(--muted); }
+    code, pre { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: .9em; }
+    code { overflow-wrap: anywhere; background: #edf1f5; padding: 1px 4px; border-radius: 3px; }
+    pre { margin: 14px 0; padding: 16px 18px; color: #eaf1f7; background: #23394e; border-radius: 4px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; }
+    pre code { padding: 0; background: none; color: inherit; }
+    table { border-collapse: collapse; width: 100%; margin: 16px 0; font-size: 14px; table-layout: fixed; }
+    th, td { padding: 12px 13px; text-align: left; vertical-align: top; border: 1px solid var(--line); overflow-wrap: anywhere; }
+    thead th { background: var(--soft); font-size: 13px; }
+    tbody th { font-weight: 650; }
+    .steps thead th:first-child { width: 18%; }
+    .steps thead th:nth-child(2) { width: 45%; }
+    .status-table thead th:first-child { width: 23%; }
+    .status-table thead th:nth-child(2) { width: 20%; }
+    .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .checks article { padding: 16px 18px; border: 1px solid var(--line); border-radius: 4px; }
+    .checks h3 { margin: 0 0 8px; }
+    .checks p { margin: 0; }
+    footer { padding: 0 8px 20px; color: var(--muted); font-size: 13px; }
+    @media (max-width: 680px) {
+      main { margin: 16px auto; padding: 0 12px; }
+      header, section { padding: 22px 18px; }
+      nav { padding: 14px 18px; }
+      nav ol { grid-template-columns: 1fr 1fr; }
+      .checks { grid-template-columns: 1fr; }
+      table, tbody, tr, th, td { display: block; width: 100%; }
+      thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+      tbody tr { margin-bottom: 12px; border: 1px solid var(--line); border-radius: 4px; }
+      tbody th, tbody td { border: 0; padding: 10px 12px; }
+      tbody th { background: var(--soft); }
+      tbody td + td { border-top: 1px solid var(--line); }
+      tbody td::before { content: attr(data-label); display: block; margin-bottom: 3px; font-size: 12px; font-weight: 650; color: var(--muted); }
+    }
+    @media print {
+      @page { size: A4; margin: 15mm; }
+      html { scroll-behavior: auto; }
+      body { background: white; font-size: 10pt; color: #111; }
+      main { max-width: none; margin: 0; padding: 0; }
+      header { padding: 0 0 12pt; border: 0; }
+      h1 { font-size: 24pt; }
+      h2 { font-size: 16pt; break-after: avoid; }
+      h3 { break-after: avoid; }
+      nav, .skip, .back-top { display: none; }
+      section { padding: 14pt 0; margin: 0; border: 0; border-top: 1px solid #aaa; border-radius: 0; }
+      table { display: table; font-size: 9pt; }
+      thead { display: table-header-group; position: static; width: auto; height: auto; clip-path: none; overflow: visible; }
+      tbody { display: table-row-group; }
+      tr { display: table-row; break-inside: avoid; }
+      th, td, tbody th, tbody td { display: table-cell; width: auto; border: 1px solid #aaa; padding: 7pt; }
+      tbody td::before { display: none; }
+      .checks { display: block; }
+      .checks article { margin-bottom: 8pt; break-inside: avoid; }
+      pre, .note { border: 1px solid #aaa; color: #111; background: white; break-inside: avoid; }
+      .pending { color: #111; border: 1px solid #aaa; background: white; }
+      a { color: #111; }
+      p, li { orphans: 3; widows: 3; }
+      footer { padding: 12pt 0 0; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#fixed-steps">跳到固定步骤</a>
+  <main id="top">
+    <header>
+      <p class="eyebrow">CHOREOSTAGE / DEVELOPMENT WORKFLOW</p>
+      <h1>固定开发与验证流程</h1>
+      <p class="lead">每次改动都从可复现的问题开始，以行为回归和对应平台的真实证据结束。本页是项目开发与验证流程的唯一规则来源；根目录 <code>AGENTS.md</code> 与 <code>README.md</code> 只提供入口。</p>
+      <p class="meta">规则版本：2026-09-08 · 简体中文 · 单文件离线可读 · 浏览器打印可直接保存为 PDF</p>
+    </header>
+
+    <nav aria-label="页面目录">
+      <strong>目录</strong>
+      <ol>
+        <li><a href="#boundary">01 · 交付边界</a></li>
+        <li><a href="#fixed-steps">02 · 六个固定步骤</a></li>
+        <li><a href="#acceptance">03 · 行为验收表</a></li>
+        <li><a href="#commands">04 · 自动验证入口</a></li>
+        <li><a href="#manual">05 · 浏览器与真机</a></li>
+        <li><a href="#evidence">06 · 记录与评审</a></li>
+        <li><a href="#latest">07 · 最新验证记录</a></li>
+      </ol>
+    </nav>
+
+    <section id="boundary">
+      <h2><span>01</span>交付边界</h2>
+      <p>当前产品主线：导入固定机位视频 → 原生队形分析 → 复核 → 编辑队形与时间轴 → 保存、分享、导入并重新打开项目。iPhone 是产品验收平台，Windows 浏览器用于共享界面与状态流程验证。</p>
+      <div class="checks">
+        <article><h3>每次开始前</h3><p>先读本页，再检查工作树、受影响调用链与现有测试。明确触发条件、预期结果、允许修改的文件和验收平台。保留他人的未提交改动。</p></article>
+        <article><h3>每次结束前</h3><p>修复原始复现、完成对应回归、操作真实界面，并记录源码版本、执行命令、结果和未关闭边界。没有证据的项目保持待验证。</p></article>
+      </div>
+      <p class="note"><strong>证据不得跨级替代。</strong> 源码字符串或正则检查只证明结构；mock / fixture 只证明受控输入下的行为；Web 导出和 iOS 输入检查只证明本地构建输入。它们都不能证明 Swift 编译、原生识别质量或真实 iPhone 使用成功。</p>
+    </section>
+
+    <section id="fixed-steps">
+      <h2><span>02</span>六个固定步骤</h2>
+      <table class="steps">
+        <thead><tr><th scope="col">步骤</th><th scope="col">必须完成的动作</th><th scope="col">离开这一步的条件</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">1. 检查范围</th><td data-label="必须完成的动作">读取工作树与入口调用链，定位状态归属、异步任务、持久化和导航影响。写明问题、最小复现和修改边界。</td><td data-label="离开这一步的条件">能解释输入如何到达异常行为；范围与验收目标明确，未把无关脏树纳入修复。</td></tr>
+          <tr><th scope="row">2. 行为红灯复现</th><td data-label="必须完成的动作">修复先写能触发原始问题的行为测试并运行，确认它因目标缺陷失败；新增功能先定义输入、连续操作、预期状态和必须保留的数据。使用真实 reducer、状态流或存储实现；只在平台边界使用必要替身。</td><td data-label="离开这一步的条件">保留失败命令及关键输出。仅缺少文件、源码文本变化或 mock 自己返回预设结果，不算原始缺陷的行为复现。</td></tr>
+          <tr><th scope="row">3. 最小根因修复</th><td data-label="必须完成的动作">只改最早出错的边界。避免用 UI 补丁掩盖状态或存储问题，避免为单一问题新增框架、服务或配置层。</td><td data-label="离开这一步的条件">原始失败测试转绿；每行改动都能对应问题或必要的回归保护。</td></tr>
+          <tr><th scope="row">4. 自动化回归</th><td data-label="必须完成的动作">按下方命令矩阵运行。失败时停在第一个失败点，读完整日志，修复后重跑相应入口。</td><td data-label="离开这一步的条件">规定命令全部退出 0；保存 JSON 与日志；验证期间源码指纹未变化。</td></tr>
+          <tr><th scope="row">5. 实际界面 / 真机</th><td data-label="必须完成的动作">在真实渲染的界面操作修改涉及的路径。原生分析、视频、文件权限、签名和设备恢复行为必须使用真实 iPhone。</td><td data-label="离开这一步的条件">逐项写明平台、素材、动作与结果；未执行的设备项保留待验证，不能因自动化通过而关闭。</td></tr>
+          <tr><th scope="row">6. 评审与证据</th><td data-label="必须完成的动作">审查最终 diff 与原需求、确认回归没有弱化断言，更新本页最新记录并附证据位置。</td><td data-label="离开这一步的条件">结论能够被另一个人重现；清楚分开已验证、失败、阻塞和未执行；提交、推送或发布仍遵守本次授权范围。</td></tr>
+        </tbody>
+      </table>
+      <p class="small">仅改说明文案且不改代码、脚本、依赖或配置时，不制造无意义的红灯测试：检查内容准确性、链接、桌面 / 窄屏显示和打印布局，记录为文档验收。</p>
+    </section>
+
+    <section id="acceptance">
+      <h2><span>03</span>行为验收表</h2>
+      <p>测试应断言使用者可观察的状态或结果，至少覆盖受影响的正常路径、取消 / 失败路径，以及会让旧结果覆盖新状态的异步路径。</p>
+      <table>
+        <thead><tr><th scope="col">边界</th><th scope="col">需要观察的行为</th><th scope="col">最低验收标准</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">入口与项目切换</th><td data-label="需要观察的行为">新建、恢复、打开和切换项目；切换时仍有异步工作。</td><td data-label="最低验收标准">新建不带入旧数据；目标项目状态一致；旧任务迟到结果不能写进另一个项目。</td></tr>
+          <tr><th scope="row">视频与分析</th><td data-label="需要观察的行为">选视频、取消选择、替换视频、失败后重试；分析运行中更换输入。</td><td data-label="最低验收标准">取消不破坏原项目；确认替换后旧分析失效；仅当前视频、当前运行的结果可被接收。</td></tr>
+          <tr><th scope="row">复核与队形编辑</th><td data-label="需要观察的行为">打开队形、处理不确定区间、编辑舞者位置与时间点，再返回复核。</td><td data-label="最低验收标准">导航指向当前队形；更新落到同一个项目状态；复核结果、身份与编辑保持一致。</td></tr>
+          <tr><th scope="row">保存与生命周期</th><td data-label="需要观察的行为">新建、连续保存、本地重开、切换和导入 <code>.dance</code>；保存 / 读取失败。</td><td data-label="最低验收标准">连续保存更新原记录；导入创建独立项目；写入与重载后语义相同；坏文件和失败不静默丢数据或生成假成功。</td></tr>
+          <tr><th scope="row">视频引用与播放</th><td data-label="需要观察的行为">视频缺失、重新关联、播放 / 暂停 / 拖动、视图切换与前后台恢复。</td><td data-label="最低验收标准">来源与引用一致；缺失媒体明确提示；时间轴同步，不把短期 URI 当作可移植媒体。</td></tr>
+          <tr><th scope="row">真实原生识别</th><td data-label="需要观察的行为">真实素材进入原生模块，返回帧、人物检测、身份轨迹、队形与复核问题。</td><td data-label="最低验收标准">逐层保留设备证据；人物数量与素材相符，<code>trackId</code> 稳定，队形可对照视频，复核项可理解，保存重开后结果保留。</td></tr>
+        </tbody>
+      </table>
+      <p class="note">原生链路按顺序定位：读视频 / 模块 → 提取帧 → Vision / MediaPipe 检测 → 身份跟踪 → 队形分段 → 复核问题合并。停止在最早失败或缺证据的边界，只修当前根因。</p>
+    </section>
+
+    <section id="commands">
+      <h2><span>04</span>自动验证入口</h2>
+      <p>从仓库根目录执行，使用已有依赖。执行器依次运行检查，首个失败后停止，后续标记为 <code>skipped</code>，最终返回非零退出码。</p>
+      <pre><code># 应用逻辑、项目状态、存储、播放或工作流改动
+npm.cmd run verify:workflow
+
+# 涉及原生模块、Expo / EAS 配置、依赖或交付输入
+npm.cmd run verify:ios-input
+
+# 修改验证执行器时，先运行它自身的行为测试
+npm.cmd run test:verification-runner</code></pre>
+      <table>
+        <thead><tr><th scope="col">改动类型</th><th scope="col">必跑自动化</th><th scope="col">仍需手动验收</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">纯文档</th><td data-label="必跑自动化">无应用回归要求；核对链接与内容。</td><td data-label="仍需手动验收">桌面、窄屏和打印显示。</td></tr>
+          <tr><th scope="row">应用行为 / 状态 / 存储 / 视频</th><td data-label="必跑自动化"><code>verify:workflow</code></td><td data-label="仍需手动验收">实际界面上的原始复现与对应完整路径；平台特有行为增加 iPhone 验收。</td></tr>
+          <tr><th scope="row">原生 / 配置 / 依赖 / iOS 输入</th><td data-label="必跑自动化"><code>verify:ios-input</code>，已包含整个 <code>verify:workflow</code>。</td><td data-label="仍需手动验收">对应签名构建、实际安装与 iPhone 运行证据。</td></tr>
+          <tr><th scope="row">验证执行器</th><td data-label="必跑自动化"><code>test:verification-runner</code>，再实际运行被修改的验证入口。</td><td data-label="仍需手动验收">读取生成日志和 JSON，核对命令、失败码、跳过项与证据范围。</td></tr>
+        </tbody>
+      </table>
+      <h3><code>verify:workflow</code> 的固定顺序</h3>
+      <ol>
+        <li><code>typecheck</code> — TypeScript 类型检查。</li>
+        <li><code>test:product-boundary</code> — 保留产品入口与边界。</li>
+        <li><code>test:recognition-evaluation</code> — 识别转换、身份与复核逻辑回归。</li>
+        <li><code>test:guided-workflow</code> — 引导流程状态、交互与组件边界。</li>
+        <li><code>test:video-reference</code> — 视频引用与持久化。</li>
+        <li><code>test:video-playback</code> — 播放同步、替换与可靠性。</li>
+        <li><code>test:project-lifecycle</code> — 项目保存、恢复、导入与重开。</li>
+      </ol>
+      <h3><code>verify:ios-input</code> 追加的固定顺序</h3>
+      <ol start="8">
+        <li><code>test:native-evaluation-config</code></li>
+        <li><code>test:ios-native-check</code></li>
+        <li><code>check:ios-native</code></li>
+        <li><code>test:metro-hermes</code></li>
+        <li><code>expo config --type public</code></li>
+        <li><code>expo export --platform web --output-dir .tmp-tests/verification/web-export</code></li>
+      </ol>
+      <p class="small">执行器通过本地 Expo CLI 执行最后两步，不安装新依赖。现有结构检查仍保留为补充门禁；它们不能代替第 2 步的行为复现。自动化通过的含义仅限每个检查实际执行的层级。</p>
+    </section>
+
+    <section id="manual">
+      <h2><span>05</span>浏览器与真实 iPhone</h2>
+      <table>
+        <thead><tr><th scope="col">证据层级</th><th scope="col">操作与记录</th><th scope="col">能得出的结论</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">实际浏览器</th><td data-label="操作与记录">记录浏览器、视口、源码快照、是否启用 mock。实际点击受影响路径，检查控制台、导航、状态和重载恢复；保留截图与操作结果。</td><td data-label="能得出的结论">共享 UI 与 Web 状态流程已验证。mock 分析必须显式标记；不能证明 iOS 引擎或设备视频行为。</td></tr>
+          <tr><th scope="row">iOS 构建输入</th><td data-label="操作与记录">保留配置解析、资源 / 链接检查、Hermes 与 Web 导出日志，记录引擎配置。</td><td data-label="能得出的结论">本地可验证的输入通过。不能声称已完成 Swift 编译或签名构建。</td></tr>
+          <tr><th scope="row">EAS / TestFlight</th><td data-label="操作与记录">分别记录 EAS Build、EAS Submission、Apple 处理与测试员分配、TestFlight 实际安装；注明构建号和对应提交。</td><td data-label="能得出的结论">仅关闭有独立证据的阶段。<code>Submission FINISHED</code> 不能替代可安装或已安装。</td></tr>
+          <tr><th scope="row">真实 iPhone</th><td data-label="操作与记录">记录机型、iOS、构建号、素材标识与引擎。先验首帧、播放和拖动，再跑真实分析、复核、编辑、保存、退出、重开及重新关联视频。</td><td data-label="能得出的结论">只对该设备、构建与素材下实际完成的项目写“真机已验证”。识别质量需可对照的真实视频与分析输出。</td></tr>
+        </tbody>
+      </table>
+      <p>原生分析验收细节继续参照 <a href="ios-native-auto-formation.md">iOS 原生操作指南</a> 与 <a href="native-direction-evaluation.md">引擎评价边界</a>。这些文件提供专项背景；固定开发步骤、必跑检查和本轮结论以本页为准。</p>
+    </section>
+
+    <section id="evidence">
+      <h2><span>06</span>记录与评审</h2>
+      <p>执行器把每次结果写入 <code>.tmp-tests/verification/&lt;UTC时间&gt;-&lt;模式&gt;-&lt;运行ID&gt;/</code>。目录中保留逐步 <code>.log</code> 和 <code>report.json</code>；<code>latest-workflow.json</code> / <code>latest-ios-input.json</code> 指向各模式最近一次结果。Web 导出位于 <code>.tmp-tests/verification/web-export/</code>。</p>
+      <ul>
+        <li>JSON 记录开始 / 结束时间、实际可执行命令与参数、逐步退出码、日志路径及跳过项。</li>
+        <li>记录运行前后 Git HEAD、dirty 状态、工作树状态、已跟踪差异 SHA-256，以及未跟踪的应用 / 测试 / 配置 / 文档文件指纹。验证期间快照变化会使整次运行失败。</li>
+        <li>每次自动报告中的浏览器和真实 iPhone 项固定为 <code>not-run</code>。人工结果在下方单独记录，不能由脚本改成自动通过。</li>
+        <li>报告不输出环境变量全集。分享前核对日志里用户素材路径与诊断信息；保留本地证据引用即可。</li>
+      </ul>
+      <h3>每次更新最新记录时填写</h3>
+      <pre><code>时间（含时区）：
+源码：Git HEAD + dirty 状态 + report.json 中的差异指纹
+改动范围 / 原始复现：
+红灯证据 → 最小修复 → 绿灯证据：
+自动化入口 / 退出码 / 报告路径：
+实际浏览器：平台、视口、是否 mock、动作、结果、截图路径
+真实 iPhone：设备、系统、构建、素材、引擎、动作、结果
+失败 / 未执行 / 阻塞及下一步：</code></pre>
+      <p>评审时核对最终改动是否解决原始行为，断言是否覆盖真实后果，日志是否属于同一源码快照。没有跑完的检查写“未执行”，失败写“失败”；需外部设备或账号的项目写明具体阻塞条件。新增代码后重新运行受影响入口。</p>
+    </section>
+
+    <section id="latest" aria-labelledby="latest-heading">
+      <h2 id="latest-heading"><span>07</span>最新验证记录</h2>
+      <h3>2026-10-14 · studio-05 真值粒度、无上限补空档与独立检测审计（Asia/Tokyo）</h3>
+      <ul>
+        <li>沿用 BUNDLE 记录的 106 个 10 Hz 采样索引，不按每 6 帧猜测。评分仅接受 user_detection、人工确认的 tracklet_proposal、manual_box、occluded；interpolated/interpolated_proposal 不参与评分。左右键走检测采样帧，Shift+左右走一个原始帧。</li>
+        <li>同一编号两端确认框之间取消 0.5 秒上限，可跨轨迹；优先附近实际检测（含低分），其余仅线性插值建议。黄色时间轴在中点暂停；Y/改框/闭合遮挡后继续，不能以一次抽查批准整段插值。删除中点或更改端点会使抽查失效。</li>
+        <li>原人工文件 SHA-256 未变；新导出 106 帧、421 个人物帧，仍缺 2 号的源帧 6/13/18（0.100178/0.215967/0.300078 秒），状态 PENDING_HUMAN_CONFIRMATION。这三帧存在置信度 0.935/0.943/0.944 的检测且 ByteTrack 已采用，旧文件只留插值，属于标注覆盖缺口，不是这三帧的检测/跟踪缺输出。</li>
+        <li>独立审查问题均先红后绿；Python 119 项回归通过。真实 Windows Tk + studio-05 独立 DEMO 窗口观察到 0→6 采样步进、6→7 原帧步进、中点暂停、Y 确认、补框继续及导出。DEMO 不计入人工真值。证据见<a href="../.tmp-tests/research/2026-10-13-fixed-camera-tracking/truth-granularity-20261014/REPORT.md">本次报告</a>与沿用的<a href="../.tmp-tests/research/2026-10-13-fixed-camera-tracking/policy-transaction/VERIFICATION.txt">四角色事务日志</a>。</li>
+        <li>全仓 verify:workflow 退出 2，停在修改前已有的 TypeScript 错误，后续检查未执行；不是全仓通过。正式评分、后续素材标注、用户接受和 iPhone 验收均未通过；封存/排除视频未读，政策 v3 不变。现有最多 12 人、约 3.6 分钟，不能证明 15 人/5 分钟。</li>
+      </ul>
+      <h3>2026-10-13 · 固定机位 studio-05 独立真值试点（Asia/Tokyo）</h3>
+      <ul>
+        <li>新增 <a href="../tools/research/fixed-camera/SUITE_POLICY.json">SUITE_POLICY v2</a>：studio-01/03/05 开发，studio-02/04 封存；旧 case 分组完整保留，本方向排除 1341_raw/case6。studio-01 的 K 保留 null，K/备注不是真值；studio-01/03 标注仍等待用户确认 studio-05 工具可用。</li>
+        <li>仅 studio-05 实际解码与推理：634 源帧、3,117 个候选（独立标注保留阈值 0.001），ByteTrack 按源 PTS 10 Hz 更新 106 次，产生 24 条短轨迹。所有源帧候选，包括低分和未采用框，独立于跟踪轨迹保留；这些数量不是检测召回或身份准确率。</li>
+        <li><a href="../tools/research/fixed-camera/Launch-Studio05.vbs">原生桌面启动器</a>支持 setup 选人、轨迹分配/切分、non_target/mirror/bystander 分开标记、直接候选标注、任意帧补框、遮挡状态、撤销、草稿保存重开和受保护的正式导出。短空档补齐仅为未复核建议；人工真值为空，未生成代替用户的标注。</li>
+        <li>Python 20/20 回归通过，含真实 Tk 控件；新策略 11 项测试及原件→修改→回滚/补丁重放通过。独立审查发现同检测重标冲突和保存后撤销未置脏，均先复现后修复。<a href="../.tmp-tests/research/2026-10-13-fixed-camera-tracking/studio-05-pilot/qa-final/GUI_EVIDENCE.json">真实窗口/播放证据</a>、<a href="../.tmp-tests/research/2026-10-13-fixed-camera-tracking/policy-transaction/VERIFICATION.txt">四角色事务证据</a>保留字面命令和输出。</li>
+        <li>本批仅作 4–5 人、最长 34.167756 秒流程验证，不能证明 15 人/5 分钟。正式每视频 48 组实验、指标、其他跟踪器/OSNet 推理、非固定机位检测和用户试用接受均未通过。本轮不修改应用链，不运行 iPhone 构建或真机验收。</li>
+        <li><a href="superpowers/specs/2026-10-13-fixed-camera-tracking-design.md">设计文档</a>已补充正式开场、不完整开场、地板动作及正式开场/首次可见两个未来真值字段；按用户要求只登记设计，不在本轮实现。开场定义和验收阈值仍待用户最终确认。</li>
+      </ul>
+      <h3>2026-10-13 · 方向调整：半自动标记点匿名站位提取（Asia/Tokyo）</h3>
+      <ul>
+        <li>按用户要求暂停镜头补偿，不再等待固定物理地标；spread / drift / 全局分段冻结，仅保留为未来建议标记点候选。旧 R2/R3/R4 产物及沿用四角色不改写，74 项冻结文件逐一核对未变。当前接续入口为<a href="../.tmp-tests/research/2026-10-13-marker-layout/CURRENT.json">半自动站位状态</a>，覆盖旧 R4 等待动作。</li>
+        <li>新增纯 TypeScript <code>src/analysis/v2/markerLayout.ts</code>：支撑踝 score≥0.3 / bbox 底中点回退，R2 槽位中位数 ROI 与 0.5 框高扩展；最大点数帧保留全部候选，Hungarian + 两次中位数更新后按支持帧数取 K，其余完整列为可能旁观者。输出图像坐标、支持率、框高归一化 p80 离散度与来源构成；缺人不造点。不接入身份、路线、舞台映射或产品时间轴 UI。</li>
+        <li>用户确认保留 case6 两个静止区间，共 14 帧 / 53 个位置。按中点最近的真实源 PTS 解码，14 张 PNG 无损重开校验；中点与显示 PTS 分列。提供<a href="../.tmp-tests/research/2026-10-13-marker-layout/annotation/Launch-Annotation.vbs">本地标注工具</a>与<a href="../.tmp-tests/research/2026-10-13-marker-layout/annotation/README.txt">说明</a>，不展示算法点、不预填真值，支持不可见、撤销、确认、另存及模拟标记点导出。</li>
+        <li>0.5 / 1.0 / 1.5 秒总窗口 × -1 / -0.5 / 0 / +0.5 / +1 秒偏移，共 210 组提取。默认窗口下各标记均返回 K 个候选，但不能据此认定选对舞者。case6 尾段后移有 4 组无 RAW 帧，保留为空。10,596 个样本与 1,349 个槽位独立比对 R2 地面点 / ROI 一致；人工位置真值仍为 0/14，平均 / 最大误差与 GT 漏人 / 多人数待标注，未伪报精度。</li>
+        <li>定向 Node 测试 23/23、标注工具 Python 测试 4/4、新模块独立 strict 类型检查通过。原生 Tk 窗口程序化加载 14 帧、点击撤销和 JSON 重开通过；实际窗口被枚举到，但 Computer Use app approval timed out，目视界面验收未完成。全仓 <code>verify:workflow</code> exit2，停在原有 61 条类型错误，后续检查 skipped；本轮两条新增 TS 导入错误已修复并重跑，未修改全仓配置或旧基线。</li>
+        <li><a href="../.tmp-tests/research/2026-10-13-marker-layout/report.pdf">一页阶段报告</a>与<a href="../.tmp-tests/research/2026-10-13-marker-layout/ATTACHMENT.json">完整附件</a>记录逐视频 / 逐标记 / 逐窗口偏移、命令、SHA、错误与待验收边界。修改副本、补丁及实际回滚证据见<a href="../.tmp-tests/research/2026-10-13-marker-layout/transaction/VERIFICATION.txt">追加事务记录</a>。未运行 Swift / iPhone，未提交、推送、构建或发布。</li>
+      </ul>
+      <h3>2026-10-12 · R4 人工角点续检：编号修订，物理对应关系未成立（Asia/Tokyo）</h3>
+      <ul>
+        <li>复用已冻结的 scene-only 配准，先执行原误差计算器读取最新人工文件；18 帧均已确认，case6 的 3 秒与 1341 的 50 秒包含不可见角，保留 N/A。未重新配准、未改门限、未分段或计分类分数。</li>
+        <li>用户确认仅交换 case6 的 4、8、9 秒第 3、4 点；已另存<a href="../.tmp-tests/research/2026-10-12-camera-r4/annotation/order-correction-052058/manual-corners-052058.order-r1.json">编号修订 JSON</a>，只含三处 corners[2] 与 corners[3] 字面交换。原人工文件 SHA-256 为 e864d35cb0e35cfbec97b6901cd38d10d0e6a09c40e2d73fa29c96959d22ff91，修订版为 7248c269d4c945cb6f0cba68adcaa0d7bd2875dc146883bf49d91b68c188e778，原件保留且哈希不变。</li>
+        <li><strong>真值限制：</strong>用户说明点位尽量靠近可见地板边界，未建立跨帧相同物理地面点的对应关系。因此现有结果只作点位差异诊断，不是相机补偿精度真值；不能用这些数值判断方法优劣。无需完整地板入镜，但有效验收必须使用可跨帧重认的固定地面特征，出画/遮挡标不可见。</li>
+        <li><a href="../.tmp-tests/research/2026-10-12-camera-r4/manual-review-order-r1/report.pdf">更新的一页报告</a>复用镜头曲线及四视频诊断，列明可计算点位差异与覆盖率；<a href="../.tmp-tests/research/2026-10-12-camera-r4/manual-review-order-r1/ATTACHMENT.json">续检附件</a>保留逐秒原始数值、同帧对照、用户授权、原/新哈希及所有四角色路径。case6 三模型仍为 0/10 个非首帧标注时刻有有效投影；8.07–9.63 秒真实走位仍未验收。</li>
+        <li>BASELINE/ROLLBACK 检出三处角点顺序交叉（exit1），MODIFIED/补丁重放为零处（exit0）；还原字节 SHA 等于原件，补丁 SHA 重建等于修订版。Git Bash 沙箱错误及 Git autocrlf 导致的首轮字节差异已保留，重试仅按命令关闭 autocrlf，不改全局配置。独立重算 120 项角点距离，最大差异小于 7e-13 px。一页报告已解析、渲染并目视检查；原四角色及冻结输入/配准均重开核验。此为离线研究续检，不是产品或 iPhone 验收。</li>
+      </ul>
+      <h3>2026-10-12 · 第3步第4轮：镜头补偿与四角点击工具（Asia/Tokyo）</h3>
+      <ul>
+        <li>只执行 Python/OpenCV 镜头补偿，未分段、未计分类或边界分数。复用四视频全部 882 个 RAW 帧、R2 支撑脚与槽位 ROI；人物框四边各外扩 20%。case6 全帧只直接匹配首帧，其他视频尝试首帧、已确认关键帧及最多 2 秒链式回退；实际最长链 1.8018 秒。</li>
+        <li>独立审计发现初版 SIFT 描述子支持域可能读取人物排除像素，且源帧带播放器叠加。初版 candidate/config/run 全部保留；另存 scene-only 修正版，先在原分辨率隔离人物及已知叠加像素，再缩放和提取特征。质量门限、匹配规则、ROI 和槽位均未改变，不以提高通过率调参。原始视频、RAW、setup 和输入哈希重验未变。</li>
+        <li>修正版非首帧背景质量门通过（平移/相似/单应）：1341 为 5/351/505，共 654 帧；case1 为 0/0/0，共 51 帧；case3 为 0/0/0，共 92 帧；case6 为 0/0/0，共 81 帧。所有通过记录仍缺乏地板内点支持，<strong>尚未证明地板补偿有效</strong>。失败帧保留 null 投影并在诊断标红，不插值、不使用上次矩阵。case6 的 8.07–9.63 秒内 12 帧均不确定，不能验证横移消失或保留，未改真值。</li>
+        <li>已提供<a href="../.tmp-tests/research/2026-10-12-camera-r4/annotation/Launch-Annotation.vbs">本地无黑窗四角点击工具</a>及<a href="../.tmp-tests/research/2026-10-12-camera-r4/annotation/README.md">说明</a>。18 张原始帧副本均经 SHA 核对，使用最近 RAW 实际时刻并记录偏移，不冒充整数秒原帧；尚无人工点击。不可见角标 null，确认和保存独立，旧 setup 不预填为新真值。</li>
+        <li>一页<a href="../.tmp-tests/research/2026-10-12-camera-r4/report.pdf">待标注报告</a>含镜头曲线、四视频 x/y/尺度框高诊断、质量门表及四角误差待填表；<a href="../.tmp-tests/research/2026-10-12-camera-r4/ATTACHMENT.json">附件 JSON</a>包含逐帧质量/模糊/矩阵、命令和 SHA，并明确引用完整点云及图片文件。1341 0.8008 秒右后方坐姿人员检测 4 的回退点在补偿前后均保留；这仅是一帧目视核验。</li>
+        <li>原 6 几何测试、4 背景纯净性测试、11 点击工具测试和 10 四角误差测试通过；独立核验全部帧的组合矩阵、点投影、框高尺度与来源。补充事务实测 BASELINE/ROLLBACK 保留 14.422205 px 合成背景平移误差（exit1），MODIFIED 消除平移且保留真实 [3,4] 移动（exit0）；另版遮罩回归测试 BASELINE/ROLLBACK 失败、MODIFIED 通过，补丁重建和回滚 SHA 相等。原四角色重读且未改写。</li>
+        <li><strong>未关闭门禁：</strong>18 帧独立人工四角与 GUI 实际操作待用户完成，四角误差均 null；地板视差、未知屏幕叠加及框高物理解释仍有限。连续模糊指标已记录，预登记相对首帧模糊风险组为零，不等于没有运动模糊。PDF 已重开、解析为一页并渲染目视；本轮未重跑全仓验证（上轮已记录的 typecheck 失败不宣称修复），未作浏览器产品、Swift 或 iPhone 验收，未提交、推送或发布。</li>
+      </ul>
+      <h3>2026-10-12 · 第3步第3轮：诊断与全局分段（Asia/Tokyo）</h3>
+      <ul>
+        <li>先交付四视频 x/y 像素散点诊断，沿用 R2 支撑脚及槽位级 ROI，保留所有被放行点，不限 top-K、不平滑、不连线。冻结 R2 局部候选，新增纯 TypeScript <code>globalSegmentation.ts</code> 与 <code>researchFrameAccuracy.ts</code>，未改 R2 候选或其边界评分器。</li>
+        <li>参数配置及 SHA 先于预测和评分固定，完成 72 组全局分段与四折留一。全局候选为 cap=0.5、c_trans=0.2K、beta=K、T_min=0.5s、c_miss=1；三个含过渡视频的候选准确率均低于全片静止，留一亦未达到双指标改善判据，case1 仅与 100% 平凡上限持平。结论为<strong>尚未证明有效</strong>，没有扩大网格或追加调参。</li>
+        <li><a href="../.tmp-tests/research/2026-10-11-global-r3/report.pdf">一页正文 PDF</a>包含四张诊断、同规则四方法对照、留一结果和一组候选；<a href="../.tmp-tests/research/2026-10-11-global-r3/ATTACHMENT.json">附件 JSON</a>记录全部组合、敏感度、命令、SHA、真值范围及限制。1341 仅沿用 0.6–2.4 秒口头修订，其余边界未重审。</li>
+        <li>119 项研究测试通过（含本轮新增 10 项）；新模块定向类型检查通过；独立复核 288 个 DP 最优值、300 组边界及逐帧指标、1066 次分配、22 段代价和四次留一选参。源码复核未发现评分阻断问题。一页 PDF 已重新打开、解析并渲染目视，无溢出。</li>
+        <li>同一异常点夹在静止队形的 21 帧输入：BASELINE/ROLLBACK 产生两段（exit1），MODIFIED/补丁重放产生完整 [0,4] 秒一段（exit0）。独立副本恢复哈希等于 R2 原件，补丁完整重建 candidate，原四角色重读且未改写；<a href="../.tmp-tests/research/2026-10-11-global-r3/R3_VERIFICATION.json">补充事务验证</a>保留逐字输出及失败后重试记录。</li>
+        <li><strong>未关闭门禁：</strong>全仓 verify:workflow 仍在 typecheck 退出2；最终 61 条 TypeScript 诊断与 R2 逐条相同，后续检查跳过。本轮新测试已改为原生 Node 的 .mjs，未遗留新增 TS5097。Git Bash 首次沙箱执行失败，经审批在独立副本完成回滚验证；PDF 首次布局超高已修复。未执行浏览器产品交互、Swift 构建或 iPhone 验收；未读封存集，未提交、推送、构建或上传。</li>
+      </ul>
+      <h3>2026-10-11 · ATTACHMENT 上传交付副本（Asia/Tokyo）</h3>
+      <ul>
+        <li>用户反馈无法上传原始 ATTACHMENT.json，不是报告页面问题。原件 75,331,724 字节，JSON 解析正常，SHA-256 保持 c5a57efd7154ceb8ab4857bda071e1af43396559718fb4f916161d8ff72c5000；原件未修改。</li>
+        <li><a href="../.tmp-tests/research/2026-10-11-ground-roi-r2/upload-fix/ATTACHMENT.full.zip">完整无损 ZIP</a>为 4,083,654 字节，解压流 SHA 与原件一致。<a href="../.tmp-tests/research/2026-10-11-ground-roi-r2/upload-fix/ATTACHMENT.upload.json">精简 JSON</a>和<a href="../.tmp-tests/research/2026-10-11-ground-roi-r2/upload-fix/ATTACHMENT.upload.txt">同内容 TXT</a>各 2,305,926 字节；schema 改为 choreo-r2-upload-summary-v1，uploadDelivery 明确六个省略路径及完整归档，不冒充完整数据。</li>
+        <li>同一解析命令依次实测 BASELINE 75,331,724 字节、MODIFIED 2,305,926 字节、ROLLBACK 75,331,724 字节，均退出 0；回滚哈希等于原件，JSON Patch 重建哈希等于精简版。原四角色重读且未改写；补充角色、逐字输出及两次回滚环境失败与最终成功保存在<a href="../.tmp-tests/research/2026-10-11-ground-roi-r2/upload-fix/VERIFICATION.txt">上传副本验证记录</a>。</li>
+        <li>仅新增交付副本和本条记录，未改应用行为、研究参数或结果，未重跑应用回归。目的平台仅知为“其他平台”，未提供报错或具体限制；实际上传成功尚未验证。此前 file URL 的浏览器安全拒绝不属于本次上传故障根因，不修改安全设置。</li>
+      </ul>
+      <h3>2026-10-11 · 第3步第2轮：支撑脚与槽位 ROI（Asia/Tokyo）</h3>
+      <ul>
+        <li>在隔离 candidate 副本运行：可信踝点 score≥0.3 取更大 y，双踝不可信标注 bbox-bottom 推断；槽位窗口中位点按中位框高0.5倍外扩 ROI 保留整槽；保留 RAW 踝均值和中间对照。门限网格未变，drift 两侧先取 top-K，D 增加1.5秒。配置及输入 SHA 在评分前登记。</li>
+        <li>1341 真值仅按用户口头修订新增[0.6,2.4]秒，旧文件保留，其他边界未重新检查。四例共8,856组合，同时报告 RAW 首尾规则与旧源帧规则。同口径逐例最高F1：1341 0.313→0.389，case3 0.667→0.533，case6 0.667→0.667；case1无有效真值边界，F1不适用。留出case3/case6仍为0，候选不冻结。</li>
+        <li>217个旧错误逐项程序复查：101消失、116仍在，另有207新事件；消失归因按固定顺序分开为真值1、RAW边缘13、top-K顺序11、表示76。不是217项全量人工物理归因。<a href="../.tmp-tests/research/2026-10-11-ground-roi-r2/report.html">精简报告：两表、候选、残余统计、4张截图</a>；<a href="../.tmp-tests/research/2026-10-11-ground-roi-r2/ATTACHMENT.json">命令、SHA、逐组合及全部事件附件</a>。</li>
+        <li>109项既有研究测试及8项新测试、专项类型检查通过；独立复算17,712份双规则指标、63,504个top-K匹配窗口、209,116对距离、474,849次ROI中位点判断和75次选参一致。独立副本BASELINE/ROLLBACK均复现0点保留及2个边缘FP（exit1），MODIFIED/重新应用补丁为3点保留、0个边缘FP（exit0）；恢复哈希等于原始，旧四角色不变。</li>
+        <li><strong>未通过的总门禁：</strong>verify:workflow在未改动原源码的typecheck退出2（TS5097、TS2345、TS18047等），后续跳过；不扩大范围修复。首次Git Bash回滚被沙箱命名对象权限阻止，经审批在同一项目独立副本重跑通过，保留失败日志。4张帧叠加图已检查；报告localhost预览超时，file URL被浏览器策略拒绝，桌面/窄屏/打印及曲线交互仍未验收。未改产品源码、原视频、原RAW或原GT；未读封存集、未构建、上传、提交或推送，真机及位置/身份验收未执行。</li>
+      </ul>
+      <h3>2026-10-10 · 第3步 ROI / spread / drift 研究评估（Asia/Tokyo）</h3>
+      <ul>
+        <li>仅新增纯 TypeScript 研究模块及脚本。按本轮确认取消第3步选人点门禁，四角仅作 ROI；现有 RAW 重放四例有/无 ROI、spread/drift 两族，每例648组合。评分前登记配置 SHA-256：<code>95c337791f33188ca4cf0737f0487b7f48cb4514ba713d2fdc4fbd7092267e49</code>。</li>
+        <li>147/147 Node 行为测试、定向 TypeScript 检查、真实重放和评分退出0。初次脚本类型检查语法失败退出2，补齐括号后重跑通过；评分器浮点边界测试失败已修复，不降低门槛。<a href="../.tmp-tests/research/2026-10-10-roi-drift-evaluation/report.md">逐例研究报告、实际命令及输入哈希</a>。</li>
+        <li>2592份评分及20个留一折经独立复算一致；四组留一参数均不一致，留出case6时F1均0，未达验收。候选未冻结。case6纯平移按普通边界处理，末尾截断段通用排除。保留产品脏树；未读取封存数据、重跑模型、构建、提交或上传；真实iPhone、浏览器交互及第二层位置M1均未执行。</li>
+        <li>2026-10-11收尾：48张10秒分页时间轴、48张未校正位置图、12张半秒缩略图条及853张去重边界帧已输出；截断GT灰色斜线单独标注。1341首个静止区间包含6012个窗口、26502条所选槽位/侧窗口诊断记录。所有组合有边界截图引用，候选217条错误事件有邻近窗口技术线索；未逐一人工确认物理原因，不将旁观者/遮挡推断冒充位置或身份真值。</li>
+      </ul>
+      <h3>2026-10-10 · 第3步确认参数后的 RAW 重放（GT 仍待标注）</h3>
+      <p>按用户确认的三档连接上限、七档 spread、三个 W 与三个 T_min，四开发视频各完成189组合，共756组合；只复用 RAW_OBSERVATIONS，不重跑模型、不读取 GT/身份/旧 barrier。K−1 个槽位、至少2样本、覆盖率≥50%可计段；缺人或覆盖不完整标 weak，保留逐槽位覆盖率及原 top K spread 对照。未知 stageDepthToWidth 时只做 ROI＋框高，不用正方形近似。</p>
+      <p>真实重放与时间轴渲染退出0，生成33张时间轴图、187个真实最近抽样帧时刻及4份覆盖率 JSON；补充未校正窗口脚点布局。四例均无 setup，因此不是物理俯视验收。基准gate=.5、W=.75时，spread p95按1341/case1/case3/case6为.3254/.1323/.1504/.3691；不据此选择参数。78项Node行为测试通过，定向类型检查退出0。<a href="../.tmp-tests/research/2026-10-10-slot-spread/confirmed-run1/report.md">逐case报告、命令、SHA、失败与风险</a>；<a href="../.tmp-tests/research/2026-10-10-slot-spread/confirmed-run1/plots/gallery.html">全部曲线与参数扫描</a>。</p>
+      <p>未触碰用户正在标注的GT页面。后台file:页面验证被浏览器URL策略拒绝后停止，没有绕过；setup浏览器下载验收未执行。真实F1、数量误差、留一case、M1、真实校准、iPhone/EAS/TestFlight及提交/推送未执行。原产品路径及他人dirty改动保留，不重算全仓完整性。辅助命令失败均记录并修正，不与真实视频质量验收混同。</p>
+      <h3>2026-10-10 · 第3步局部槽位修正与第2步静止区间工具（重放待参数确认）</h3>
+      <p>新增独立Hungarian局部运动槽位、窗口中位数距离p80、多余槽位分离和边界F1/数量误差评估入口；旧Hausdorff保留作对照。57项定向行为测试通过、类型检查退出0。四例新spread重放在待确认配置门禁退出2，<strong>尚无新视频分位数、稳定段或图</strong>，不把合成测试当真实视频成功。</p>
+      <p>离线GT工具实际验证case1白名单加载、0.033333/0.066667源PTS逐帧及画面回调、0.25倍速播放、起止快捷键和删除测试区间；未导出人工GT。四视频4761个源帧PTS已提取；真实GT后才评估，位置M1等第二层。按用户要求只保存命令/退出码/输入与配置SHA/逐case状态，不重算全仓完整性。<a href="../.tmp-tests/research/2026-10-10-slot-spread/report.md">本轮报告、工具与未完成项</a>；封存集和产品路径未动。</p>
+      <h3>2026-10-10 · 第0步结案，第1A与无身份第3步研究预览</h3>
+      <ul>
+        <li>按用户指令，不再补跑case3/case6旧身份链c–g，不修改旧首帧种子逻辑。新增独立纯TypeScript模块位于<code>src/analysis/v2/</code>，研究工具位于<code>tools/research/</code>，未接入现有产品路径。</li>
+        <li>四开发视频以相同YOLO权重保留confidence≥0.1输出，882帧、4913条检测均有512维embedding；4571个特征复用、342个新增。<a href="../.tmp-tests/research/2026-10-10-observations-formations/report.md">按case报告、全部输入SHA-256与命令</a>。首帧case3角色5及case6角色2在≥0.1输出中没有独立检测，0.1秒出现可靠候选；图中点为未确认代理点，不冒充用户实际点击。</li>
+        <li>4例无身份位置扫描均执行，每例W/T_min取0.5、0.75、1秒共9组合；不读身份字段或旧barrier。不裁短已有素材，生成spread时间轴及透视未校正布局图；ROI、稳定门限、GT与M1待确认，候选不是正式正确队形。</li>
+        <li>最新定向Node测试25/25、Python测试7/7、类型检查与四例重放退出0；完整性检查89份既有产品源码、13份第0步源码及4原视频哈希均不变。实际浏览器已验证四角工具0/4禁用、4/4启用、撤销3/4禁用及清空切换；未导出测试标定。<a href="../.tmp-tests/research/2026-10-10-observations-formations/final-verification.md">收尾验证与风险</a>。</li>
+        <li>已知缺口：单有效帧加空帧可形成零spread候选、坏关键点契约未充分校验、1341原导出PTS单位缺失；当前数据无前两类坏输入，不以此掩盖后续修复要求。第5步只记录跨时间正样本校准及setup±2秒短轨迹种子，不实施。封存集、完整产品回归、Core ML等价性、iPhone、EAS、TestFlight及提交/推送均未执行。</li>
+      </ul>
+      <h3>2026-10-09 · 第 0 步开发集漏斗诊断（研究，不改产品路径）</h3>
+      <p>只读使用十小时评估冻结候选和明确开发集；新增脚本位于 <code>tools/research/</code>。主工作树及隔离候选的 <code>src/</code>、<code>modules/</code> 前后逐文件 SHA-256 相同，原视频哈希未变。封存集未加载，没有 EAS、TestFlight、Git 提交或推送。</p>
+      <ul>
+        <li><code>node tools/research/funnel.ts --manifest .tmp-tests/research/2026-10-09-funnel/inputs.json --out .tmp-tests/research/2026-10-09-funnel</code> 退出 0；<a href="../.tmp-tests/research/2026-10-09-funnel/report.md">逐 case 报告</a>、<a href="../.tmp-tests/research/2026-10-09-funnel/funnel.json">逐帧漏斗、SHA-256 与字面命令账本</a>。脚本退出 0 只说明诊断产物已生成，不等于全开发集验收通过。</li>
+        <li>1341_raw：3278 节点中 726 不可用，244 个身份槽 unknown，冲突分量 0；既有严格 2 秒队形门槛得到 0 段。仅去脚踝条件的姿态边模拟减少 138 个无入边节点；20% 缺人加中位数的复合敏感性仍为 0 段，未宣称身份恢复或正确队形。</li>
+        <li>case1：实际新增 YOLO/OSNet 提取与未改源码的 Foundation Swift 身份/原生适配器执行，52 帧全员 admitted，1 队形。case3、case6 已确认选 5 人，但首帧各仅检出 4 人；已提取完整匿名检测与特征，下游身份/队形未执行，没有补造检测或减少人数。<strong>全开发集完整漏斗条件未达到。</strong></li>
+        <li>研究 Node 行为测试 23/23、Python 提取辅助测试 7/7；定向 TypeScript 检查通过。人工输入测试只证明统计/分集门禁，不冒充视频结果。WSL 权限失败、FFmpeg shell 参数错误及初次模块模式错误已保留并用改变后的命令修正。</li>
+        <li>未执行：完整产品工作流、浏览器、Core ML 等价性、真实 iPhone 与物理地面标定验收。下一步首先处理首帧选人输入不完整，以及 1341 的可用性/根路径损失；不能通过调低门槛宣布修复。</li>
+      </ul>
+      <h3>2026-09-27 · 已覆盖主项目，Build 8 已上传 Apple</h3>
+      <ul>
+        <li>按“覆盖然后上传，我要真机测试”将同一候选应用到主项目：覆盖前核对原始 178 文件和候选 189 文件；仅更新 24 个文件、新增 11 个文件，其余 dirty 工作树保留。应用后 189 文件逐一匹配候选。<a href="../.tmp-tests/interaction-repair-20260927/deployment-20260927/application.json">应用及备份清单</a>。</li>
+        <li>主项目重新执行 <code>npm.cmd run verify:ios-input</code>：13/13，exit 0，sourceChanged=false；其中交互修复回归 103/103、0 失败。<a href="../.tmp-tests/verification/2026-09-27T14-13-21-523Z-ios-input-9e3762fb/report.json">本次完整报告</a>。随后仅补本页交付记录，生产源码不变。</li>
+        <li>实际 EAS production iOS archive 共 111 文件，与主项目逐文件 SHA-256 一致；新运行时文件已包含，测试、docs、临时目录和原始视频均排除。<a href="../.tmp-tests/interaction-repair-20260927/deployment-20260927/archive-evidence.json">归档清单</a>。只启动一次构建与自动提交，未 Git 提交或推送。</li>
+        <li id="delivery-build8-status">ChoreoStage 0.1.0 (8)：Build <code>4335820c-3831-40e6-abb3-4d5b936c25b3</code> 和 Submission <code>568e3773-b14f-43a3-bf5a-3b850517bf97</code> 均 FINISHED、error=null（22:23:55 北京时间查询）。Swift arm64 编译含 ChoreoPoseModule 与 NativePoseIdentityTracker，日志出现 ARCHIVE SUCCEEDED；22:22:59 上传日志明确 Successfully uploaded the new binary to App Store Connect。<a href="../.tmp-tests/interaction-repair-20260927/deployment-20260927/delivery-status.json">同一交付状态</a>、<a href="../.tmp-tests/interaction-repair-20260927/deployment-20260927/submission-2.log">Apple 上传日志</a>。处理等待被 skip_waiting_for_build_processing 跳过；Apple 处理、TestFlight 可安装和真实 iPhone 运行仍未确认。</li>
+        <li>保留同一四角色及原始字节：BASELINE 9 通过/94 失败（exit 1），MODIFIED 103 通过/0 失败（exit 0），ROLLBACK 9 通过/94 失败（exit 1）且恢复哈希相同；前后失败数量是定向测试场景，不是当前版本仍有 94 个缺陷。<a href="../.tmp-tests/interaction-repair-20260927/VERIFICATION.txt">字面输出与四角色证据</a>。下方历史候选记录保留当时状态；其候选相对链接从<a href="../.tmp-tests/interaction-repair-20260927/candidate/docs/development-workflow.html">原候选文档</a>打开。</li>
+        <li>真机验收：在 iPhone TestFlight 更新至 0.1.0 (8)，先验证真实视频选片、播放和拖动，再检查人数输入、识别/复核、多人改色一次撤销、队形时间修改、保存退出重开。导出同一真实视频的原始分析 JSON，记录 iPhone/iOS、人数、trackId、队形和过渡；未执行前不声称识别效果已通过。</li>
+      </ul>
+      <h3>2026-09-27 · 后续交互查漏合并修复（同一候选）</h3>
+      <ul>
+        <li>按“还有什么需要更改的？一起改了”继续核查原候选，不扩展功能或改 Swift 算法。六类问题：损坏导入元数据污染项目索引；多人改色不能一次撤销；Web 大写 Shift+Z 不重做；视频接近结尾点暂停反而重播；过渡待复核误报完成且无独立入口；人数输入被 parseInt 静默截断。</li>
+        <li><code>importProjectJSON</code> 拒绝非对象 project 与错误标题类型，保留缺省/null 旧文件兼容；<code>SET_DANCER_COLORS</code> 与单人改色共用实现，一次操作一个历史快照；快捷键统一大小写且保留输入框优先；<code>handleTogglePlay</code> 仅在暂停状态下重播。</li>
+        <li><code>ReviewStep</code> 纳入待复核过渡计数，提供“过渡正确”；保留已有联合确认但明确写为“队形与过渡正确”，不再暗示只确认队形。缺视频不能确认，预览与当前作品隔离，确认可撤销，确认按钮文字对比度修正。<code>requestExpectedPeople</code> 只接受去空格后的 1–8，不接收小数、混入文字或科学计数法。</li>
+        <li>同一新增 27 例对本轮前快照执行为 7 通过/20 失败、退出 1；修复后 27/27、退出 0。<a href="../../continuation-remaining-20260927/increment-evidence.json">相同命令、输入哈希与字面日志</a>。这些是六类缺陷的测试场景，不是 20 个独立缺陷。最初“取消联合确认”的探针是未采用的设计假设，不计入缺陷；保留原语义与对应既有测试。</li>
+        <li>完整 iOS 输入检查 13/13、退出 0、sourceChanged=false，交互回归合计 103/103。<a href="../../continuation-remaining-20260927/verification/2026-09-27T13-51-17-137Z-ios-input-c3b91523/report.json">最终报告</a>。此前过渡文案结构断言失败已保留并恢复既有说明；随后旧新相关 82/82。最终报告后仅更新本页，归档时核对生产源码未变。</li>
+        <li>真实浏览器：Windows 内置浏览器 1280×720、localhost:8098，新建六人手工示例→全选→一次改红→一次撤销六人全蓝且撤销禁用→实际 Ctrl+Shift+Z 六人全红且重做禁用。未注入识别数据，结束时丢弃草稿，最近项目仍为原来的 1 个。<a href="../../continuation-remaining-20260927/ui/results.json">操作记录</a>、<a href="../../continuation-remaining-20260927/ui/one-undo-six-blue.jpg">一次撤销</a>、<a href="../../continuation-remaining-20260927/ui/keyboard-redo-six-red.jpg">键盘重做</a>。</li>
+        <li>沿用 <a href="../../VERIFICATION.txt">四角色验证与回滚</a>，本轮开始前的 185 文件和四角色已保留在 <code>continuation-remaining-20260927/before</code> 与 <code>prior-role-set</code>。原工作树 178 文件不覆盖。未提交、推送、EAS 构建或上传。原生导入、人数提示、视频末尾暂停和真实视频过渡复核属于受控边界回归；<strong>真实 iPhone / Swift 运行仍待验收。</strong></li>
+      </ul>
+      <h3>2026-09-27 · Web 未保存确认闭环（20:29，北京时间）</h3>
+      <ul>
+        <li>沿用 F01–F14 同一隔离副本与四角色事务。<code>confirmProjectChange</code> 的 Web 双原生确认改为单个 <code>ProjectChangeDialog</code>，明确“取消 / 不保存继续 / 保存并继续”；原生 iPhone Alert 分支未改。<code>pendingProjectChange</code>、<code>resolveProjectChange</code> 与稳定的 <code>cancelPendingProjectChange</code> 处理保存失败、重复点击、过期请求、失焦和卸载；Escape 取消离开，不撤销已经授权的保存写入。</li>
+        <li>红灯→绿灯：Web 首次 2/12→12/12；失焦测试 15/17→17/17；按钮对比度 17/18→18/18；实际浏览器发现弹窗无名称后补 Modal 标签，同一断言 17/18→18/18。旧导航测试桩缺少新取消方法导致 74/76，补齐接口后 76/76。全部失败记录保留在 <a href="../../continuation-2026-09-27T11-56-50-544Z/web-dialog-logs/">本轮日志</a>；不削弱原有断言。</li>
+        <li>最终 <code>runVerification({ mode: 'ios-input' })</code>：13/13、退出 0、sourceChanged=false，含 TypeScript、76/76 交互回归、原生输入结构检查及真实 Metro Web 导出。<a href="../../continuation-2026-09-27T11-56-50-544Z/verification/2026-09-27T12-21-36-418Z-ios-input-c9cb2287/report.json">最终源码报告</a>。此后仅更新本页；归档时逐文件核对生产源码与该报告一致。</li>
+        <li>实际浏览器：Windows 内置浏览器、1280×720、localhost:8098，使用本地存储的手工示例，不模拟原生识别。取消保留 6.25 秒草稿；Escape 关闭弹窗仍留在复核；不保存继续→首页→整页重载→重开仍为原保存值 4.25 秒；保存并继续→首页→整页重载→重开为 6.75 秒。真实 DOM 具有命名 dialog 与 aria-modal。<a href="../../continuation-2026-09-27T11-56-50-544Z/ui/results.json">动作证据</a>、<a href="../../continuation-2026-09-27T11-56-50-544Z/ui/final-three-choices.jpg">三按钮</a>、<a href="../../continuation-2026-09-27T11-56-50-544Z/ui/final-save-reopen-6.75.jpg">保存重开</a>。</li>
+        <li>首次开发服务器在新文件创建前启动，CI 缓存导致模块解析失败；重启同一候选服务器后实际打包成功。已关闭本轮测试标签页和服务器。保存失败与迟到写入是生产 hook/存储边界回归，不冒充真实浏览器故障注入。</li>
+        <li>同一 <a href="../../VERIFICATION.txt">VERIFICATION.txt</a> 记录最新 BASELINE / MODIFIED / ROLLBACK 字面输出与哈希；旧四角色快照保留于本轮 <code>prior-role-set</code>。原工作树未覆盖，无提交、推送、EAS 构建或 TestFlight 上传。<strong>真实 iPhone、Swift 运行、原生弹窗触控及识别效果仍未验证。</strong></li>
+      </ul>
+      <h3>2026-09-27 · 交互审计修复候选（保留原工作树）</h3>
+      <p>按“开始修”执行 F01–F14 有界修复，当前文件属于隔离候选副本。原始 178 文件快照保持不变；未提交、推送、构建或上传。本轮不改 Swift 识别算法。</p>
+      <ul>
+        <li>项目生命周期：新增 <code>savedDraftFingerprint</code>，保存失败不离开，切换/卸载/期间编辑使迟到导入失效；<code>videoMetadata</code> 保留缺失视频描述。初始空白 clean，未保存的元数据-only 导入 dirty。</li>
+        <li>复核：稳定 track 重绑编号，合并候选先执行兼容问题；丢失/零置信度位置不显示正常标签；无明细待复核提供确认入口，缺视频仍不能确认。</li>
+        <li>编辑：<code>seekRequestId</code> 区分显式跳转与播放反馈，<code>RESTORE_EDITOR</code> 推进请求；新增队形使用独立末尾时间且不复制复核证据；<code>SET_FORMATION_TIME</code> 同步相邻过渡并重置复核，支持撤销；颜色按舞者全局更新，文本输入保留自身撤销。</li>
+        <li>选片与校准：错误可见，取消不修改项目，失焦/迟到返回不写入；无效四点不覆盖原校准；合法四点映射的 DLT 方程右端修正，中心及透视四角回归通过。</li>
+        <li>运行 <code>node ../run-workflow.mjs</code> 调用原 <code>runVerification</code>，以候选逐文件 SHA-256 替代外层仓库 Git 身份。7/7、退出 0、sourceChanged=false；新增交互回归 58/58。<a href="../../logs/workflow/2026-09-27T11-09-32-764Z-workflow-4d4b5bd9/report.json">最终工作流报告</a>。此前菜单保存返回类型错误及旧源码匹配断言失败均保留，未伪称一次通过。</li>
+        <li>Windows 浏览器：最终候选重开示例、新增队形 2 秒、改为 3.5 秒、撤销恢复 2 秒、复核显示 0/1/2 秒已观察。<a href="../../logs/ui/results.json">具体范围与限制</a>、<a href="../../logs/ui/final-time-undo.jpg">最终截图</a>。Web 原生确认弹窗阻塞自动化，对话框后的完整取消/保存链未完成浏览器验收；组件回归已覆盖，不将两者混同。</li>
+        <li>四角色事务与独立回滚的实际结果以 <a href="../../VERIFICATION.txt">VERIFICATION.txt</a> 和 <a href="../../finalization-evidence.json">机器证据</a> 为准；归档包含本页。真实 iPhone、TestFlight 交付及原生取消计算仍未验证。</li>
+      </ul>
+      <h3>2026-09-27 · 用户交互代码复核（仅审计，未修复）</h3>
+      <ul>
+        <li>沿首页、视频准备、分析、复核、编辑、保存与重开调用链复核；保留全部原有 dirty 改动。17 个定向场景复现 14 项问题，其中 3 项主要影响旧版 / 导入分析、1 项仅影响 Web 键盘。详见<a href="superpowers/audits/2026-09-27-code-interaction-audit.md">本轮报告、代码行号与复现步骤</a>。</li>
+        <li><code>npm.cmd run verify:workflow</code>：7/7、退出 0、sourceChanged=false。<a href="../.tmp-tests/verification/2026-09-27T09-15-19-892Z-workflow-ea21a3aa/report.json">本次原始报告</a>。随后独立重跑生命周期 / 编辑 / 分析 / 导航四组探针，子退出码分别为 0 / 0 / 1 / 1；前两组断言缺陷行为确实出现，后两组共 8 条用户预期断言失败，均不代表产品验收通过。<a href="../.tmp-tests/audit-20260927/recheck/command-executions.json">真实命令、退出码与字面日志</a>。</li>
+        <li>重点问题：未保存工作被静默覆盖、迟到导入串项目、缺失视频再次保存丢媒体描述、队形 / 视频时间不同步、复核标记与真实身份状态不一致。重跑源码与 workflow 快照一致；tracked diff SHA-256 为 <code>ac3d5276e6d5d456cd6a4178f2dd339cee92ba4635593ce4c2ec79e8abb86d1d</code>。之后仅补本报告、本页和忽略目录里的证据。</li>
+        <li>实际浏览器：Windows 内置浏览器 579×737，新示例六人 → 添加第七人 → 返回复核 → 视频准备 → 选择视频 → 首页；确认内部选片不支持时无反馈、首页无草稿恢复入口。没有模拟识别或保存 / 覆盖现有项目；截图见报告。原生取消等待仅为代码链风险，未计入 14 项行为复现。</li>
+        <li><strong>未执行：</strong>业务修复、Swift 编译、EAS / TestFlight 上传、真实 iPhone 分析与交互验收。源码探针不等于真机识别成功。</li>
+      </ul>
+      <h3>2026-09-27 · 已按确认方案改为连续帧跟踪（原生运行待验收）</h3>
+      <ul>
+        <li>用户确认后，仅修改显式选人分支：<code>analyzeSelectedVideo</code> 用 AVAssetReader 顺序解码真实帧，<code>NativePoseIdentityTracker.advance</code> 消费中间帧并把预测框传给下一帧；仍按原 <code>sampleFps</code> 做姿态检测与队形输出。旧的非选人路径不变，没有修改 UI。</li>
+        <li>保留跟踪置信度 0.6、匹配分数 0.5、歧义间隔 0.08 及丢失后不自动接人的保护。解码错误直接失败；对图像应用视频轨道方向变换，每帧释放临时对象。新增 <code>diagnostics.tracking</code>，分别记录解码 / 有效处理 / 实际请求 Vision 的帧数、最大时间间隔及每人首次丢失时间与原因，并保留到项目导出。</li>
+        <li>先运行新增回归：12 通过 / 4 失败、退出 1；修复后 16/16、无跳过、退出 0。其中两项是明确标注的 Swift 源码边界检查，不是原生执行；其余含 TypeScript 诊断保存、旧格式兼容及真实失败数据回放。<a href="../.tmp-tests/verification/real-dance-1790095606714/repair/tracking-continuation-20260927-132837/native-red.stdout.log">红灯</a>、<a href="../.tmp-tests/verification/real-dance-1790095606714/repair/tracking-continuation-20260927-132837/native-green.stdout.log">绿灯</a>。旧真实输出仍是 1/66 帧可靠、0 队形，没有把它重写成成功。</li>
+        <li><code>npm.cmd run verify:ios-input</code> 完整检查 13/13、退出 0、sourceChanged=false，含 TypeScript、workflow、原生输入静态检查和 Metro 导出。<a href="../.tmp-tests/verification/2026-09-27T06-25-09-275Z-ios-input-9443f7f2/report.json">当前源码报告</a>。之后仅更新本页与忽略目录内事务证据；BASELINE / MODIFIED / ROLLBACK 字面结果和四角色哈希见<a href="../.tmp-tests/verification/real-dance-1790095606714/repair/VERIFICATION.txt">同一事务记录</a>。</li>
+        <li><strong>尚未验证：</strong>Windows 没有执行 Swift 编译或 Apple Vision；未验证真机耗时 / 内存、旋转视频或识别改善程度。本轮没有 EAS 构建或 TestFlight 上传，手机版本未变。下一道门是原生编译及同一素材的 iPhone 新导出，先检查 tracking 帧数 / 间隔 / 首次丢失，再评估身份与队形；不得跳过这道门宣布修复成功。</li>
+      </ul>
+      <h3>2026-09-27 · 前置诊断：定位第二帧跟踪丢失</h3>
+      <ul>
+        <li>原子续跑读取上一轮 <code>transaction.json</code> 的成功 MODIFIED 命令数组，以相同真实导出输入执行生产回归：86/86、无跳过、退出 0。<a href="../.tmp-tests/verification/real-dance-1790095606714/repair/tracking-continuation-20260927-132837/command_execution.json">执行事件</a>。分支 / HEAD 未变，原有未提交改动保留。</li>
+        <li>执行真实评分复算探针，退出 0，输入哈希未变：舞者 1 与 3 各只有一个有效候选，匹配分数分别 0.4989781628、0.3833053327，低于 0.5；候选间分差均大于 0.08，实际并不是“多人匹配歧义”。舞者 2 跟踪置信度 0.164，低于 0.6。三个目标因不同门槛失败，不能靠统一降低一个阈值修复。<a href="../.tmp-tests/verification/real-dance-1790095606714/repair/tracking-continuation-20260927-132837/first-loss.json">第一失败层的评分证据</a>。</li>
+        <li>修改前原生循环把抽样、检测和跟踪绑定在 <code>frameStep = 1.0 / sampleFps</code>，记录时间间隔为 0.9843–1.001 秒。优先待验证假设：跟踪缺少中间视频帧，导致预测与姿态检测框不能持续对应。<a href="https://developer.apple.com/documentation/vision/vntrackingrequest">Apple 跟踪 API</a> 面向连续的图像 / 视频帧；这不等于已经证明增加中间帧必然解决本素材。</li>
+        <li>诊断阶段提出有界改法：连续视频帧跟踪、保持原低频队形输出；保留置信阈值及丢失保护；新增跟踪帧数、最大间隔和首次丢失原因。用户随后确认“按此修改”，实现与验证记录见上方；仍没有新原生推理或提高识别成功率的实测证据。</li>
+      </ul>
+      <h3>2026-09-27 · 真机失败后的第一批定点修复（尚未交付手机）</h3>
+      <ul>
+        <li>重新核实分支 <code>codex/stop-loss-consolidation</code>、HEAD <code>051c49cb</code>，保留原有未提交修改。用户批准的范围是暂停、选人 / 切页播放控制、空结果假成功，以及真实失败数据回归；本轮不修改 Swift 跟踪阈值或匹配策略，不扩展编辑器动效。</li>
+        <li>真实输入 <code>choreostage-1790480467603.dance</code> 的 SHA-256 为 <code>08eebaccb5476c3d4697a7713255f9fc6e10ad4b559aba9ca87bf3b4fc0b8edb</code>。Vision 解码 66 帧、抽帧失败 0；首帧三人绑定成功，0.9843 秒三人全部丢失，后续 192 次目标匹配被 <code>target-already-lost</code> 拒绝。最终 1/66 帧可靠、0 队形 / 0 过渡。<a href="../.tmp-tests/verification/real-dance-1790095606714/repair/device-20260927/audit.json">原始证据审计</a>。这关闭了“模块是否返回帧”的疑问，没有关闭稳定跟踪与队形识别验收。</li>
+        <li>定位到 Expo Video 3.0.16 的 iOS <code>playbackRate</code> setter 直接赋值 <code>AVPlayer.rate</code>。旧效果先 pause 再设速度会重新启动；现仅在 <code>isPlaying &amp;&amp; isFocused</code> 分支写速度并播放，暂停时不写速度。失焦播放器不能播放或回写前台时间；卸载在 SDK 释放前暂停最新实例，并忽略迟到事件。</li>
+        <li><code>openFormation</code> 和返回首页先暂停，再导航；重新分析先暂停、定位 0 秒，再请求选人。空预览明确显示“未生成可用队形”，不显示“队形已经准备好”，原始诊断与原队形保留。</li>
+        <li>行为红灯：25 通过 / 7 失败，退出 1；同一生产组件测试修复后 32/32、退出 0。加入真实导出回放与选人坐标边界后 46/46、无跳过、退出 0。<a href="../.tmp-tests/verification/real-dance-1790095606714/repair/device-20260927/red.stdout.log">红灯</a>、<a href="../.tmp-tests/verification/real-dance-1790095606714/repair/device-20260927/replay-green.stdout.log">回归与真实失败回放</a>。回放仍保留 0 队形，绝非新一轮原生识别成功。</li>
+        <li>完整 <code>npm.cmd run verify:ios-input</code>（含整个 workflow）13/13、退出 0、sourceChanged=false。<a href="../.tmp-tests/verification/2026-09-27T04-32-26-339Z-ios-input-f3c9e47d/report.json">完整报告</a>。此后仅更新本页及忽略目录内证据。</li>
+        <li>实际浏览器 localhost:8094 的手工创建 / 返回可执行；通过文件选择器选取真实 .dance 后项目未改变，控制台出现 <code>expo-file-system is not supported on web</code>。本轮未修 Web 导入，不将零结果标题或 iOS 播放标记为浏览器验收通过。</li>
+        <li>沿用同一<a href="../.tmp-tests/verification/real-dance-1790095606714/repair/VERIFICATION.txt">四角色事务证据</a>，旧角色保存在 <code>device-20260927/prior-*</code>。重新运行原始 BASELINE / MODIFIED / 独立副本 ROLLBACK，并验证原始 141 个文件哈希与补丁重建；最新字面输出见事务日志。</li>
+        <li><strong>尚未验证：</strong>没有新 EAS 构建 / 上传，手机已安装版未变；首帧静止、切页无声、点击 OK 后退出、编辑器手感均需真机复测。没有崩溃日志，不能声称闪退已修。原生跟踪仍是阻断项，下一步检查跟踪采样连续性，不靠降置信阈值制造成功。</li>
+      </ul>
+      <!-- LATEST_VERIFICATION_START: update only from actual command and UI/device evidence. -->
+      <h3>2026-09-24 · Build 7 已上传 Apple，可下载状态仍待确认</h3>
+      <p>北京时间 00:24 实查同一构建与提交：均为 <code>FINISHED</code>、error=null。提交日志确认于 2026-09-23 23:27:19 上传 App Store Connect 成功，同时明确使用 <code>skip_waiting_for_build_processing</code>，不能据此确认 Apple 处理或测试组分配完成。<a href="../.tmp-tests/verification/real-dance-1790095606714/repair/testflight-20260923/submission-1.log">Apple 提交日志</a>。尝试读取 App Store Connect 页面时浏览器工具超时，恢复库存查询亦失败，未取得 Apple 后台状态。本轮没有重复构建或提交；用户可在 iPhone 的 TestFlight 中核对 ChoreoStage <code>0.1.0（7）</code> 是否出现更新。</p>
+      <h3>2026-09-23 · 当前修复版 TestFlight 交付：0.1.0（7）</h3>
+      <p>用户要求上传当前版本验收，本轮未追加产品修改。沿用 <code>codex/stop-loss-consolidation</code>、HEAD <code>051c49cbcc9e9f289bdc782b2f6d7f21d6fccf8d</code> 的 dirty 工作区；没有提交、重置或清理用户文件。当前状态：<strong>EAS 构建 FINISHED；自动提交 IN_QUEUE，Apple 处理、测试分配和手机安装未确认。</strong></p>
+      <ul>
+        <li>重新执行 <code>npm.cmd run verify:ios-input</code>，13/13 通过、退出 0、sourceChanged=false。<a href="../.tmp-tests/verification/2026-09-23T14-04-13-446Z-ios-input-a931aca5/report.json">本轮完整报告</a>。</li>
+        <li>EAS archive 109 个文件逐一与工作区 SHA-256 一致，含当前工具栏、expo-haptics 与原生 targetPoints；临时 review-fixture 和视频服务器不存在，测试视频、tests、docs、代理元数据未上传。<a href="../.tmp-tests/verification/real-dance-1790095606714/repair/testflight-20260923/archive-manifest.json">上传清单</a> SHA-256：<code>393f2509e71b311ea0471389a7123c5eb0fc88ab9f5b76859fff03543d43dce4</code>。Git HEAD 本身不能代表此未提交版本。</li>
+        <li>执行一次 <code>eas build --platform ios --profile production --auto-submit-with-profile production --non-interactive --no-wait</code>，退出 0，构建号从 6 增至 7。<a href="https://expo.dev/accounts/wwwwwinter/projects/choreo-stage/builds/a897f9b4-0a91-4c8e-8873-21319fdb6eb0">构建 a897f9b4</a> 于北京时间 22:12:25 完成；<a href="../.tmp-tests/verification/real-dance-1790095606714/repair/testflight-20260923/xcode-build.log">Xcode 日志</a>包含 ChoreoPose 五个 Swift 文件、HapticsModule.swift 的 arm64 编译以及 ARCHIVE SUCCEEDED。</li>
+        <li><a href="https://expo.dev/accounts/wwwwwinter/projects/choreo-stage/submissions/4f530deb-fec0-4e53-86a4-3f509d95da64">自动提交 4f530deb</a> 发往 App Store Connect <code>6807805506</code>。<a href="../.tmp-tests/verification/real-dance-1790095606714/repair/testflight-20260923/delivery-status.json">最新交付状态</a>、<a href="../.tmp-tests/verification/real-dance-1790095606714/repair/testflight-20260923/status-history.jsonl">状态历史</a>。约 20 分钟的有界状态检查结束时仍为 IN_QUEUE、error=null，尚无上传 Apple 完成证据。仅停止本地等待，没有取消自动提交；后续只查询同一提交，不重复打包。</li>
+        <li>本版仍使用 <code>vision-2d</code>，不宣称识别精度提高或优于 YOLO。真机先验视频首帧/播放/拖动，再验首帧三人选择、真实帧/身份/队形/复核；独立验收手工编辑底栏、拖动/缩放/撤销、选中震动、保存退出重开。评论、3D、道具尚未实现。</li>
+        <li>沿用四角色源码修复证据；其 BASELINE 4/50、MODIFIED 50/50、ROLLBACK 4/50 是相同输入的行为回归，不是识别准确率。构建和提交记录为补充证据，不覆盖历史失败及原始素材。</li>
+      </ul>
+      <h3>2026-09-23 · 补齐底部十二项横向工具栏</h3>
+      <p>用户明确要求参考截图的完整底栏。将 <code>FormationEditor.workspace</code> 的五项简化栏改为十二项常驻横向工具栏，圆形图标、中文标签、选中高亮；工具面板悬浮在底栏上方，开关不改变舞台布局。保留用户要求的蓝色。</p>
+      <ul>
+        <li>九项可用入口：舞者、位置、预设、编队动作、幽灵舞者、导航、设置、舞者设置、舞台设置。接入选中组镜像、上一队形半透明参考、上一/下一队形路由、震动开关及已有编辑操作。评论、3D视图、道具保留位置但置灰且明确显示“未实现”。幽灵和震动开关仅属于当前编辑页，不声称跨重开保存。</li>
+        <li>本轮修改前 35/35；新行为测试先 33 通过/7 失败，修改后 40/40。<a href="../.tmp-tests/verification/real-dance-1790095606714/repair/toolbar/red.log">红灯</a>、<a href="../.tmp-tests/verification/real-dance-1790095606714/repair/toolbar/green-attempt.log">绿灯</a>。完整 <code>verify:ios-input</code> 13/13、退出 0、sourceChanged=false，<a href="../.tmp-tests/verification/2026-09-23T05-06-34-305Z-ios-input-f42df006/report.json">报告</a>。此前一次旧 ScrollView 源码断言失败；改为要求完整栏 testID 后全量重跑。</li>
+        <li>浏览器 440×956 横向滑动访问前后全部项目；375×667 面板开关前后舞台保持 x12/y160.21875/351×200.5625。舞者3左右镜像 x35.71→64.28999999999999，一次撤销恢复35.71；导航进入第二队形；幽灵层为上一队形12人、opacity0.24，可关闭。控制台错误为空。<a href="../.tmp-tests/verification/real-dance-1790095606714/repair/toolbar/comparison.png">同图对照</a>及<a href="../design-qa.md">范围与限制</a>。</li>
+        <li>复用四角色证据；前一版归档保存在 toolbar/prior-*。没有新增依赖、上传 EAS 或更换手机安装版；iPhone 横滑、多指、震感和软键盘仍待验收。</li>
+      </ul>
+      <h3>2026-09-23 · 按用户截图/录屏实现主编辑工作区，真机未验收</h3>
+      <p>收到八张截图和 20.22 秒 ArrangeUs 录屏后，在现有 <code>FormationEditor.workspace</code> 分支实现居中矩形舞台、选中白边/人数、连续队形条与情境工具栏。保留用户要求的默认蓝色；不是新建模拟 App，也未修改本轮之外的识别逻辑。</p>
+      <ul>
+        <li>点选/多选、整组拖动、长按空白框选、显式添加、松手吸附、越界返回、双指缩放/平移、0.5 微调、颜色/名称、排列与队形复制接入生产状态。多选操作一次撤销；新队形撤销/重做同步路由；Web 快捷键走同一入口。</li>
+        <li>先红后绿的生产处理器测试最终 35/35，退出 0。复查修复未选中舞者被预览隐藏、矩形命中距离、SVG/触摸层尺寸不同、双指锚点缓存和小屏工具叠高。<a href="../.tmp-tests/verification/real-dance-1790095606714/repair/arrangeus/green.log">行为日志</a>。</li>
+        <li><code>npm.cmd run verify:ios-input</code> 最终 13/13 通过，退出 0，sourceChanged=false。<a href="../.tmp-tests/verification/2026-09-23T04-28-42-666Z-ios-input-2b3ae966/report.json">完整报告</a>。此前运行在旧 compact 视频断言退出 1，保留失败报告；改为核对真实 Modal 重关联入口后重跑，而非跳过视频检查。此后只更新文档和证据。</li>
+        <li>真实浏览器 440×956 / 375×667：手工放置 12 人、选中 8 人，整组移动与一次撤销；队形复制/撤销/重做；保存并从首页重开后两套队形及 12 人仍在。浏览器错误日志为空。这不是识别输出，也不是 iPhone 持久化证明。</li>
+        <li><a href="../design-qa.md">视觉与交互对照</a>包含参考/实现同图比较及明确范围。主工作区检查通过；设置向导、团队、音乐波形、曲线路径、道具、幽灵舞者、评论、3D 等完整 ArrangeUs 功能尚未实现，不声称整款复刻完成。</li>
+        <li>沿用四角色归档/补丁/验证/回滚路径，同输入实跑：BASELINE 4 通过/41 失败（退出 1），MODIFIED 45/45（退出 0），ROLLBACK 恢复 4 通过/41 失败（退出 1）；回滚命令本身退出 0，141 个原始文件哈希一致，再应用补丁成功。原始视频和 .dance 未变。未运行 Swift、EAS、TestFlight 安装及 iPhone 多指、震感、软键盘/播放验收；当前手机安装包没有改变。</li>
+      </ul>
+      <h3>2026-09-23 · 舞者选中轻震；ArrangeUs 整页对照尚待录屏</h3>
+      <p>沿用原分支和 HEAD，保留已有 dirty 工作。仅新增 <code>expo-haptics ~15.0.8</code> 及 <code>FormationEditor.onPanResponderGrant</code> 的 iOS 有效舞者分支：选中/抓住时触发一次 <code>selectionAsync()</code>，移动与松手不重复触发；触觉请求失败不阻断拖动或撤销。</p>
+      <ul>
+        <li>行为测试先红后绿：实际生产处理器 + 原生反馈 stub，22 项从 20 通过 / 2 失败变为 22 通过，退出 1 → 0。<a href="../.tmp-tests/verification/real-dance-1790095606714/repair/haptics/red.log">红灯</a>、<a href="../.tmp-tests/verification/real-dance-1790095606714/repair/haptics/green.log">绿灯</a>。覆盖空白、多指、Web 不调用，移动不连续调用，异步拒绝后仍可编辑。不是 iPhone 实际震动证据。</li>
+        <li>北京时间 11:48 起执行 <code>npm.cmd run verify:ios-input</code>：13/13 通过，退出 0，源码快照未变。<a href="../.tmp-tests/verification/2026-09-23T03-48-45-355Z-ios-input-5ce5d783/report.json">本轮报告</a>。运行后仅更新本页和忽略目录内证据。</li>
+        <li>依赖首次安装因 Expo 缓存 EPERM 退出 1，经权限申请重跑退出 0。相对上一候选锁文件只增加 haptics 包，未执行 npm audit fix；npm 报告 34 项审计问题，未在此触觉任务中展开修复。</li>
+        <li>参考 ArrangeUs 官方教程整理<a href="../.tmp-tests/verification/real-dance-1790095606714/repair/ARRANGEUS-SCOPE.md">整页交互对照与验收顺序</a>。浏览器参考页两次工具调用超时，未获得截图，已请求用户录屏；未声称整页复刻或视觉对照已完成。</li>
+        <li>本轮未运行实际浏览器产品验收、Swift 编译、新 EAS 构建、TestFlight 安装及真机震感检查。新增原生依赖须纳入下一次原生构建，当前手机安装包未更新。</li>
+      </ul>
+      <h3>2026-09-23 · 三人真实素材：目标筛选与手工编辑修复，尚未真机验收</h3>
+      <p>沿用 <code>codex/stop-loss-consolidation</code>，HEAD <code>051c49cbcc9e9f289bdc782b2f6d7f21d6fccf8d</code>。保留既有 dirty 内容；原始视频与 .dance 未改动。真实素材 <code>1341_raw.MP4</code> 为 65.5655 秒、1920×1080；三名表演者旁有两位旁观者。已导出的 66 帧中存在旁观者替代舞者、220 个活动 trackId 和 lost 旧坐标进入队形，不是单纯复核数量问题。原视频与导入视频字节不同，不声称为同一文件。</p>
+      <ul>
+        <li>识别修复：首帧点选舞者，传递 <code>targetPoints</code>；原生固定 <code>targetDancerId</code>，选人模式保留全部引擎返回候选。跟丢后保持 lost，不自动接管陌生人；JS 不再二次重分配、不用缺人旧位置生成队形、不跨解码缺口合并或生成可信过渡。修正 Vision 脚踝枚举名；导出候选、匹配拒绝原因与覆盖范围。零队形也保留诊断，旧作品不替换。</li>
+        <li>编辑修复：空白滑动不新增；保留抓取偏移、本地拖动反馈、最终松手位置、边缘夹紧、一次拖动一次撤销、取消不提交；冻结手势开始时的坐标系避免选中后布局变化误移动；提供坐标读数和 0.5 单位微调；小屏控件可滚动到达。</li>
+        <li>自动检查：<code>npm.cmd run verify:ios-input</code>，13/13 通过，退出 0，验证期间源码未变。<a href="../.tmp-tests/verification/2026-09-22T18-10-00-448Z-ios-input-22b1d5c6/report.json">本轮完整报告</a>。专项编辑 19 项、目标数据处理 10 项、首帧坐标映射 3 项通过，均不是原生识别效果验收。其后仅补充本页及隔离证据。</li>
+        <li>浏览器：实际当前应用、未注入识别 fixture，390×844 和 375×667。验证滑动不新增、拖动、一次撤销、微调、保存后从首页重开；发现并复验小屏控件遮挡及选中产生滚动条导致误移。最终点击保持 X49.68/Y49.45 且无撤销项；右微调变 X50.18，撤销还原 X49.68；浏览器 error 日志为空。直接刷新深链接仍需从首页打开已存项目，未当作原生持久化验收。</li>
+        <li>证据与回滚：<a href="../.tmp-tests/verification/real-dance-1790095606714/repair/VERIFICATION.txt">事务证据</a>、<a href="../.tmp-tests/verification/real-dance-1790095606714/repair/DIFF_FILE.patch">补丁</a>、<a href="../.tmp-tests/verification/real-dance-1790095606714/repair/MODIFIED_FILE.tar.gz">修改副本</a>、<a href="../.tmp-tests/verification/real-dance-1790095606714/repair/ROLLBACK.sh">独立回滚脚本</a>。</li>
+        <li><strong>仍未验证：</strong>Swift 编译、真实 iPhone 新版播放/选人、Vision/MediaPipe 跟踪、队形与原视频对应、原生拖动手感。丢失不重连策略偏保守，可能只保留部分队形；未校准舞台的位置只是图像投影。未启动新 EAS 构建或上传，未消耗新构建额度；下一步是一次候选包的真实素材验收，不以 Windows 测试替代。</li>
+      </ul>
+      <h3>2026-09-16 · 视频黑屏：零宽画面已复现并修复，Build 6 已上传 Apple，真机待验收</h3>
+      <p>用户提供真实 iPhone 黑屏截图，并确认重新选视频和重开项目都会黑屏；截图显示 9 / 36 秒及播放控件，但没有视频画面。机型、iOS 和已安装构建号未确认。当前分支 <code>codex/stop-loss-consolidation</code>，HEAD <code>051c49cbcc9e9f289bdc782b2f6d7f21d6fccf8d</code>，保留已有 dirty 改动，未提交或推送 Git。</p>
+      <table class="status-table">
+        <thead><tr><th scope="col">检查层级</th><th scope="col">本次状态</th><th scope="col">证据 / 未关闭条件</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">根因与最小修复</th><td data-label="本次状态">布局失败已复现</td><td data-label="证据 / 未关闭条件">检查选择器 → 文档目录视频副本 → VideoInfo → VideoPanel → expo-video VideoView。VideoPanel 居中但没有确定宽度，其子视频区域依赖百分比宽度；Yoga 计算出控制栏宽 345、视频宽 0。仅在 <code>src/components/VideoPanel.tsx</code> 外框增加 <code>width: "100%"</code>，保持 960 最大宽度。</td></tr>
+          <tr><th scope="row">行为红灯 → 绿灯</th><td data-label="本次状态">5 失败 → 5 通过</td><td data-label="证据 / 未关闭条件"><code>node --test tests/videoNativeLayout.test.mjs</code> 使用实际生产样式声明及 Yoga 3.2.1 WASM 计算；平台文字 / 控件测量采用给定尺寸。覆盖全尺寸、紧凑、无控件、横屏、宽屏。修复前画面均为零宽，修复后分别为 390 / 354 / 354 / 780 / 960。<a href="../.tmp-tests/verification/video-native-layout-red.log">失败日志</a>、<a href="../.tmp-tests/verification/video-native-layout-green.log">通过日志</a>。已加入 <code>test:video-playback</code>；这是 Windows 布局行为证据，不是 AVPlayer / 真机解码证据。</td></tr>
+          <tr><th scope="row">自动化回归 / iOS 输入</th><td data-label="本次状态">13 / 13 通过，退出 0</td><td data-label="证据 / 未关闭条件">北京时间 12:49:57–12:50:46 执行 <code>npm.cmd run verify:ios-input</code>，含完整工作流。<a href="../.tmp-tests/verification/2026-09-16T04-49-57-777Z-ios-input-0e0158f5/report.json">本次报告与逐项日志</a>。tracked diff SHA-256：<code>bea2a8d22e26b0d23c2934cfc4348463ebc9906a61e87333807f1d7cc00f018c</code>；untracked source SHA-256：<code>507535d8330b52801830575a079c801d49ecc26b6874766b1870ef52d98b6710</code>。运行期间源码未变，其后仅补充本页记录和忽略目录内证据。</td></tr>
+          <tr><th scope="row">实际浏览器</th><td data-label="本次状态">仅空播放器布局</td><td data-label="证据 / 未关闭条件">Windows 内置浏览器 1280×720，手工新建 → 展开视频参考；可见区域尺寸 960×96，控制台无 error。未保存测试项目。<a href="../.tmp-tests/verification/video-layout-web-empty.png">空播放器截图</a>。Web 导入入口禁用，未注入视频或分析 fixture；真实视频首帧、播放、暂停、拖动未在此验收。</td></tr>
+          <tr><th scope="row">上传源码</th><td data-label="本次状态">108 文件一致</td><td data-label="证据 / 未关闭条件">EAS archive 与工作区逐文件 SHA-256 一致，无临时 fixture、测试依赖目录或本地 agent 文件。对照 Build 5 清单，仅 <code>VideoPanel.tsx</code>、<code>package.json</code>、<code>package-lock.json</code> 改变；新增 Yoga 仅为开发测试依赖。<a href="../.tmp-tests/verification/video-fix-source-manifest.json">Build 6 源码清单</a>。dirty 构建需结合此清单追溯，不能只依赖 EAS 的 Git HEAD。</td></tr>
+          <tr><th scope="row">EAS / Apple 交付</th><td data-label="本次状态">均 FINISHED，无错误</td><td data-label="证据 / 未关闭条件"><a href="https://expo.dev/accounts/wwwwwinter/projects/choreo-stage/builds/0603e743-3129-4a13-a363-d43acc647af2">0.1.0（6）</a>，production / Vision 2D，于北京时间 12:59:04 构建完成；<a href="https://expo.dev/accounts/wwwwwinter/projects/choreo-stage/submissions/81722c01-3df0-499b-8917-fa363232ebbb">自动提交</a> 日志于 13:01:31 确认上传成功，13:49 状态查询均为 FINISHED、error 为 null。<a href="../.tmp-tests/verification/video-fix-eas-build.log">上传日志</a>、<a href="../.tmp-tests/verification/video-fix-submission-1.log">Apple 提交日志</a>、<a href="../.tmp-tests/verification/video-fix-build6-status.json">交付状态</a>。提交器跳过等待 Apple 处理；测试组分配、TestFlight 可见和实际安装仍未确认。</td></tr>
+          <tr><th scope="row">格式 / 比例范围</th><td data-label="本次状态">源码边界已核对</td><td data-label="证据 / 未关闭条件"><code>projectVideoReference.ts</code> 仅允许 MP4 / MOV / M4V；<code>VideoPanel</code> 根据素材宽高计算区域，<code>VideoView</code> 使用 <code>contentFit="contain"</code> 等比例显示。此次未扩展格式或转换编码，不能承诺所有编码、旋转信息、HDR、高分辨率与长视频均能播放。先完成固定素材真机验收，再依据真实失败扩展兼容范围。</td></tr>
+          <tr><th scope="row">真实 iPhone / 下一步</th><td data-label="本次状态"><span class="pending">修复后待验收</span></td><td data-label="证据 / 未关闭条件">用户此前实际运行失败。待安装 Build 6 后，在同一段 36 秒视频上检查首帧、播放 / 暂停 / 拖动及重开；记录构建号、机型和 iOS。只有画面恢复后才继续原生帧、四人检测、稳定身份和队形验收。本轮未改变识别算法，未宣称真机已修复。</td></tr>
+        </tbody>
+      </table>
+      <h3>此前记录：2026-09-10</h3>
+      <p><strong>2026-09-10 · Windows 与 iOS 构建输入验证通过，Build 5 已上传，真机待验收。</strong> 完成真实项目缩略图与状态、可编辑示例及独立手工入口、预览提示与标签对比度，并补齐列表返回首页和 Web 无障碍选中状态。用户后续授权打包上传，本次已提交 <strong>ChoreoStage 0.1.0（5）</strong> 到 App Store Connect；未提交或推送 Git。Apple 处理、测试分配和 iPhone 安装状态未确认。</p>
+      <p class="small">最终核心检查：北京时间 21:55:02–21:55:21（UTC+08:00）。源码 HEAD：<code>051c49cbcc9e9f289bdc782b2f6d7f21d6fccf8d</code>，dirty 工作区，保留此前修改。tracked diff SHA-256：<code>aa2ff7ff64bc13ff26a67c3feb023757a20d7f4c96237b432b967218772b9c18</code>；untracked source SHA-256：<code>039a3e472f5017ca0847fe17b259e67368de492ee2d01d6ec8f6e42a14b2f495</code>。运行期间源码未变；其后只更新本页验收记录。</p>
+      <table class="status-table">
+        <thead><tr><th scope="col">检查层级</th><th scope="col">本次状态</th><th scope="col">证据 / 未关闭条件</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">行为回归</th><td data-label="本次状态">40 条通过</td><td data-label="证据 / 未关闭条件">20 条页面 / Hook 交互、20 条项目生命周期回归。新增真实代表队形、旧记录无写入恢复、损坏卡片、读取失败重试、独立示例及手工恢复、预览与当前作品往返、标签对比度与选中属性、返回首页。执行生产组件回调、恢复转换和 reducer；既有慢速走位、身份交换、关联、空分析保护仍在核心检查内。</td></tr>
+          <tr><th scope="row">失败复现</th><td data-label="本次状态">先复现，再修复</td><td data-label="证据 / 未关闭条件"><a href="../.tmp-tests/verification/ux-home-red.log">首页 / 示例失败日志</a>、<a href="../.tmp-tests/verification/ux-preview-red.log">预览失败日志</a>、<a href="../.tmp-tests/verification/ux-home-navigation-red.log">返回首页失败日志</a>、<a href="../.tmp-tests/verification/ux-selection-red.log">Web 选中属性失败日志</a>。最终通过证据见下方统一报告内第 4、7 项日志。</td></tr>
+          <tr><th scope="row">自动化工作流</th><td data-label="本次状态">7 / 7 通过，退出 0</td><td data-label="证据 / 未关闭条件"><code>npm.cmd run verify:workflow</code>：<a href="../.tmp-tests/verification/2026-09-10T13-55-02-657Z-workflow-5bd9a468/report.json">最终 JSON 与逐项日志入口</a>。类型、产品边界、识别、引导流程、视频引用、播放及项目生命周期均通过。报告中的人工与真机项仍是 <code>not-run</code>，实际浏览器证据单列。</td></tr>
+          <tr><th scope="row">桌面浏览器</th><td data-label="本次状态">指定流程通过</td><td data-label="证据 / 未关闭条件">Windows Codex 内置浏览器，1280×720。示例直接进入六人编辑→拖动 1 号→主动保存→队形列表→首页→重载重开；原站位修改保留。新示例副本仍为两排三人。当前作品 / 预览往返，缺视频仍可打开当前编辑。<a href="../.tmp-tests/verification/ux-fixes/demo-edited-desktop.png">编辑保存</a>、<a href="../.tmp-tests/verification/ux-fixes/demo-reopened-desktop.png">重开结果</a>、<a href="../.tmp-tests/verification/ux-fixes/preview-desktop.png">预览提示</a>。</td></tr>
+          <tr><th scope="row">390×844 窄屏</th><td data-label="本次状态">指定流程通过</td><td data-label="证据 / 未关闭条件">重复示例拖动→保存→首页刷新→重开；手工入口直接打开空队形，未保存不增加最近项目。首页代表舞台实际尺寸 118×118，其他卡片 56×56，没有拉伸。预览→返回当前→重新打开预览，当前作品编辑可用，预览中不再出现禁用编辑按钮。<a href="../.tmp-tests/verification/ux-fixes/home-390.png">首页</a>、<a href="../.tmp-tests/verification/ux-fixes/demo-fresh-390.png">独立示例</a>、<a href="../.tmp-tests/verification/ux-fixes/demo-reopened-390.png">保存重开</a>、<a href="../.tmp-tests/verification/ux-fixes/manual-empty-390.png">空队形入口</a>、<a href="../.tmp-tests/verification/ux-fixes/preview-390.png">待采用预览</a>、<a href="../.tmp-tests/verification/ux-fixes/current-390.png">当前作品</a>。</td></tr>
+          <tr><th scope="row">可读性与选中状态</th><td data-label="本次状态">通过</td><td data-label="证据 / 未关闭条件">选中标签使用背景 <code>#8878FF</code>、文字 <code>#090A0F</code>，实际颜色对比度约 5.82:1，高于 4.5:1。Web 输出 tab / tablist 及 <code>aria-selected</code>，切换后无障碍树正确标记选中项；原生保留 <code>accessibilityState.selected</code>。<a href="../.tmp-tests/verification/ux-fixes/preview-colors.json">浏览器读取的颜色及属性</a>。本轮最后检查的浏览器控制台无 error。</td></tr>
+          <tr><th scope="row">浏览器证据边界</th><td data-label="本次状态">界面 / 逻辑</td><td data-label="证据 / 未关闭条件">示例与手工入口没有模拟视频或伪造分析。预览往返使用此前明确创建的测试项目“流程验收项目”，当前为两人、预览为一人；只用于证明状态隔离和交互，不作为真实识别结果。列表损坏 / 读取失败由存储及组件回调回归验证，未在浏览器破坏现有存储。</td></tr>
+          <tr><th scope="row">iOS 构建输入</th><td data-label="本次状态">13 / 13 通过，退出 0</td><td data-label="证据 / 未关闭条件">按后续上传授权，于北京时间 22:29 运行 <code>npm.cmd run verify:ios-input</code>。<a href="../.tmp-tests/verification/2026-09-10T14-29-13-600Z-ios-input-2a49c8c1/report.json">最终 iOS 输入报告</a>。包含核心回归、原生配置 / 结构、Hermes、Expo 配置及 Web 导出；运行期间源码未变。</td></tr>
+          <tr><th scope="row">上传源码</th><td data-label="本次状态">核对通过</td><td data-label="证据 / 未关闭条件">EAS archive 检查共 108 个文件，与工作区逐文件 SHA-256 一致；新增恢复与项目身份文件存在，测试 / 文档 / 本地辅助内容排除。<a href="../.tmp-tests/verification/testflight-source-manifest.json">源码文件清单与指纹</a>。本次基于未提交修复构建，EAS 显示的 Git HEAD 本身不能唯一代表二进制；需连同本地源码清单与验证报告追溯。</td></tr>
+          <tr><th scope="row">EAS 签名构建</th><td data-label="本次状态">FINISHED</td><td data-label="证据 / 未关闭条件"><a href="https://expo.dev/accounts/wwwwwinter/projects/choreo-stage/builds/e71d4bbd-297c-41d8-b80f-e21c211b51ae">Build 5</a> 于北京时间 22:37 完成，版本 <code>0.1.0（5）</code>，包标识 <code>com.choreostage.app</code>，production / Vision 2D，生成 IPA，无构建错误。</td></tr>
+          <tr><th scope="row">App Store Connect 提交</th><td data-label="本次状态">FINISHED</td><td data-label="证据 / 未关闭条件"><a href="https://expo.dev/accounts/wwwwwinter/projects/choreo-stage/submissions/370055d5-673c-4c1f-b965-7c93d9773262">提交记录</a>，Apple App ID <code>6807805506</code>。日志于北京时间 23:07 明确确认新二进制上传成功；23:19 查询状态为 FINISHED、error 为 null。<a href="../.tmp-tests/verification/testflight-build5-status.json">构建及提交状态</a>、<a href="../.tmp-tests/verification/testflight-build5-submission-1.log">上传日志</a>。可选测试说明字段因 EAS 套餐限制被拒后，已移除该字段并提交同一构建，未重复打包。</td></tr>
+          <tr><th scope="row">Apple 处理 / 测试分配</th><td data-label="本次状态"><span class="pending">未确认</span></td><td data-label="证据 / 未关闭条件">提交日志使用 <code>skip_waiting_for_build_processing</code>，不证明 Apple 已处理或已分配测试组。iPhone 打开 TestFlight → ChoreoStage，核对 <code>0.1.0（5）</code> 是否可更新；实际安装和使用成功后才关闭真机项。若仍只有 Build 4，需继续核对 Apple 处理及测试组，而不是重复构建。</td></tr>
+          <tr><th scope="row">真实 iPhone</th><td data-label="本次状态"><span class="pending">未执行</span></td><td data-label="证据 / 未关闭条件">无可操作设备证据。分别使用固定站位、缓慢走位、人物交叉三类真实视频，记录机型 / iOS / 构建号 / 引擎 / 素材标识、分析耗时、人工纠正次数、最终完成耗时，并与同素材手工操作比较。还需检查原生抽帧、首帧 / 播放 / 拖动、分析时离开页面、身份连续性和真实分段效果。任何一项没有证据均不能标为通过。</td></tr>
+          <tr><th scope="row">HTML 与打印</th><td data-label="本次状态">更新验收记录</td><td data-label="证据 / 未关闭条件">本轮只更新此固定页面的最新记录，检查本地链接和显示。此前 A4 实际分页仍未验收；本轮不以截图或 CSS 模拟宣称打印通过。</td></tr>
+        </tbody>
+      </table>
+      <p class="small">自动化日志与截图保存在被 Git 忽略的本地目录；分享本页时一并保留 <code>.tmp-tests/verification/</code>。正文离线可读，缺少附件时不能据此声称能够重新审计本轮证据。后续改动继续更新本区，不另建重复流程正文。</p>
+      <!-- LATEST_VERIFICATION_END -->
+    </section>
+    <footer><p>维护入口：<a href="../AGENTS.md">AGENTS.md</a> · <a href="../README.md">README.md</a> · <a class="back-top" href="#top">返回顶部</a></p></footer>
+  </main>
+</body>
+</html>
