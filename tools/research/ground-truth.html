@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob:; connect-src 'none'; img-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>ChoreoStage · 静止队形区间标注</title>
+  <style>
+    :root{color-scheme:light;font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif;color:#192d3e;background:#eef2f5}
+    *{box-sizing:border-box}body{margin:0}main{max-width:1120px;margin:28px auto;padding:0 20px}
+    header,section{background:white;border:1px solid #d0dae2;border-radius:10px;padding:22px;margin-bottom:16px}
+    h1{font-size:26px;line-height:1.3;margin:6px 0 12px}h2{font-size:18px;margin:0 0 12px}p{margin:8px 0}
+    .eyebrow{font-size:12px;letter-spacing:.1em;color:#40667e;font-weight:700}.muted{color:#4d6475;font-size:13px}
+    .bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.bar+ .bar{margin-top:12px}
+    button,input{font:inherit}button{min-height:42px;border:1px solid #a0b4c3;border-radius:6px;background:#f5f8fa;padding:8px 14px;color:#17384e;cursor:pointer}
+    button.primary{background:#165d82;color:white;border-color:#165d82}button:disabled{opacity:.45;cursor:not-allowed}
+    :focus-visible{outline:3px solid #e39123;outline-offset:3px}input[type=file]{max-width:100%;padding:10px 0}
+    input[type=range]{width:100%}input[type=checkbox]{width:18px;height:18px;vertical-align:middle}
+    video{display:block;width:100%;max-height:570px;background:#0b141c;border-radius:6px;margin-bottom:14px}
+    #status{min-height:28px;font-weight:600;overflow-wrap:anywhere}.error{color:#ad2828}.ok{color:#236044}
+    #metadata{overflow-wrap:anywhere}#clock{font-variant-numeric:tabular-nums;font-family:ui-monospace,Consolas,monospace}
+    kbd{border:1px solid #c3cdd5;background:#f4f6f8;border-radius:3px;padding:0 5px;font-size:12px}
+    table{border-collapse:collapse;width:100%;margin:14px 0}th,td{text-align:left;padding:10px;border-bottom:1px solid #dce3e9;font-variant-numeric:tabular-nums}th{font-size:13px;color:#4d6475}
+    #output{width:100%;height:160px;font:12px/1.5 ui-monospace,Consolas,monospace;background:#f7f9fb;border:1px solid #c2ced7;padding:12px;resize:vertical}
+    .warning{background:#fff6e6;border-left:3px solid #c68529;padding:10px 14px}.empty{color:#637989;text-align:center}
+    @media(max-width:600px){main{margin:12px auto;padding:0 10px}header,section{padding:16px}h1{font-size:23px}th,td{padding:8px 4px}.bar button{flex:1}}
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="eyebrow">CHOREOSTAGE / DEVELOPMENT ONLY / OFFLINE</p>
+    <h1>静止队形区间标注</h1>
+    <p>只看原视频，记录静止队形的起点和终点。此工具不读取检测结果，不标注身份或脚点，不自动生成“真值”。</p>
+    <p id="case-list" class="muted"></p>
+    <label for="file"><strong>选择一个开发集原视频</strong></label><br>
+    <input id="file" type="file" accept="video/mp4,video/quicktime,.MP4,.mp4,.mov,.MOV,.m4v" disabled>
+    <p id="status" role="status" aria-live="polite">等待构建后的开发集目录。</p>
+    <p id="metadata" class="muted"></p>
+  </header>
+  <section aria-labelledby="video-title">
+    <h2 id="video-title">1 · 逐帧复核</h2>
+    <video id="video" preload="none" playsinline muted aria-label="开发视频画面"></video>
+    <label for="frame" class="muted">源视频帧索引（真实 PTS，不假定固定帧率）</label>
+    <input id="frame" type="range" min="0" max="0" step="1" value="0" disabled>
+    <div class="bar">
+      <button id="prev" disabled>上一帧 ←</button><button id="play" disabled>0.25× 播放</button><button id="next" disabled>下一帧 →</button>
+      <span id="clock" aria-live="off">未加载视频</span>
+    </div>
+    <p id="frame-status" class="muted">文件名与字节数先过门禁，SHA-256 匹配后才交给浏览器解码；未知或封存视频拒绝加载。</p>
+    <p class="warning muted">逐帧按钮请求目录中的真实帧 PTS。HTML video 的 seek、解码器与浏览器时间精度不能保证逐帧精确画面；画面未稳定或报告时间不符时请勿标记。此工具记录源 PTS 边界，不把 currentTime 当作已验证的解码帧。</p>
+  </section>
+  <section aria-labelledby="annotation-title">
+    <h2 id="annotation-title">2 · 标记静止区间</h2>
+    <div class="bar">
+      <button id="start" disabled>标记起点 [</button><button id="end" disabled>标记终点 ]</button>
+      <button id="clear-start" disabled>取消待定起点</button><span id="pending">待定起点：无</span>
+    </div>
+    <p class="muted">先暂停再标记。<kbd>Space</kbd> 播放 / 暂停 · <kbd>←</kbd> <kbd>→</kbd> 逐帧 · <kbd>[</kbd> 起点 · <kbd>]</kbd> 终点。输入控件内不拦截快捷键。区间使用 [start, end)，终点是首个不再静止的源帧；若静止持续到末帧，终点取末帧 PTS（不外推文件时长）。</p>
+    <table aria-label="已标注静止区间"><thead><tr><th>编号</th><th>起点 / 秒</th><th>终点 / 秒</th><th>时长 / 秒</th><th>操作</th></tr></thead><tbody id="intervals"></tbody></table>
+    <label><input id="complete" type="checkbox" disabled> 我已看完整段视频，确认静止队形区间已全部标完（允许确认为 0 段）。</label>
+    <p class="muted">新增、删除区间或设置待定起点会取消完整性确认。更换视频会清空当前标注，请先导出；关闭页面不会自动保存。</p>
+    <div class="bar"><button id="export" class="primary" disabled>导出 Ground Truth JSON</button><span id="count" class="muted">0 段</span></div>
+    <details><summary>最近导出内容</summary><textarea id="output" readonly aria-label="最近导出的 JSON"></textarea></details>
+  </section>
+</main>
+<script>
+/*__GROUND_TRUTH_CORE__*/
+const catalog = /*__GROUND_TRUTH_CATALOG__*/ null;
+const $ = (id) => document.getElementById(id);
+const video = $('video');
+let entry = null, intervals = [], pendingStart = null, selectedIndex = 0;
+let objectURL = null, ready = false, busy = false, loadingId = 0, seeking = false, presentedTime = null;
+const seconds = (time) => Number(time).toFixed(6);
+function status(message, error = false) { $('status').textContent = message; $('status').className = error ? 'error' : 'ok'; }
+function invalidateReview() { $('complete').checked = false; $('output').value = ''; }
+function render() {
+  const active = ready && !busy;
+  const canMark = active && video.paused && !seeking;
+  for (const id of ['prev', 'play', 'next', 'frame']) $(id).disabled = !active;
+  $('start').disabled = !canMark;
+  $('end').disabled = !canMark || pendingStart === null;
+  $('clear-start').disabled = !active || pendingStart === null;
+  $('complete').disabled = !active || pendingStart !== null;
+  $('export').disabled = !active || pendingStart !== null || !$('complete').checked;
+  $('play').textContent = video.paused ? '0.25× 播放' : '暂停';
+  $('pending').textContent = `待定起点：${pendingStart === null ? '无' : seconds(pendingStart) + ' 秒'}`;
+  $('count').textContent = `${intervals.length} 段`;
+  if (entry) {
+    $('frame').value = String(selectedIndex);
+    $('clock').textContent = `帧 ${selectedIndex + 1}/${entry.frameTimes.length} · 源 PTS ${seconds(entry.frameTimes[selectedIndex])} s`;
+    $('frame-status').textContent = `浏览器 currentTime ${seconds(video.currentTime)} s；${presentedTime === null ? '尚无本次画面帧回调' : '最近画面回调 mediaTime ' + seconds(presentedTime) + ' s'}${seeking ? '；正在 seek，标记禁用' : ''}。`;
+  }
+}
+function renderIntervals() {
+  $('intervals').replaceChildren();
+  intervals.forEach((interval, index) => {
+    const row = document.createElement('tr');
+    for (const text of [index + 1, seconds(interval.start), seconds(interval.end), seconds(interval.end - interval.start)]) {
+      const cell = document.createElement('td'); cell.textContent = String(text); row.append(cell);
+    }
+    const cell = document.createElement('td'), remove = document.createElement('button');
+    remove.textContent = '删除'; remove.setAttribute('aria-label', `删除区间 ${index + 1}`);
+    remove.onclick = () => { intervals.splice(index, 1); invalidateReview(); renderIntervals(); render(); };
+    cell.append(remove); row.append(cell); $('intervals').append(row);
+  });
+  if (!intervals.length) {
+    const row = document.createElement('tr'), cell = document.createElement('td');
+    cell.colSpan = 5; cell.className = 'empty'; cell.textContent = '尚无区间；需要人工完整复核，不会自动推断。';
+    row.append(cell); $('intervals').append(row);
+  }
+}
+function seekIndex(index) {
+  if (!ready || busy) return;
+  video.pause();
+  selectedIndex = Math.max(0, Math.min(entry.frameTimes.length - 1, index));
+  const target = entry.frameTimes[selectedIndex];
+  seeking = Math.abs(video.currentTime - target) > 0.000001;
+  presentedTime = null;
+  video.currentTime = target;
+  render();
+}
+async function togglePlayback() {
+  if (!ready || busy) return;
+  if (!video.paused) {
+    video.pause(); seekIndex(nearestFrameIndex(entry.frameTimes, presentedTime ?? video.currentTime));
+  } else {
+    try { video.playbackRate = 0.25; await video.play(); }
+    catch (error) { status(`无法播放：${error.message}`, true); }
+  }
+  render();
+}
+function markStart() {
+  if ($('start').disabled) return;
+  pendingStart = entry.frameTimes[selectedIndex]; invalidateReview(); render();
+}
+function markEnd() {
+  if ($('end').disabled) return;
+  try {
+    intervals = addInterval(intervals, pendingStart, entry.frameTimes[selectedIndex], entry);
+    pendingStart = null; invalidateReview(); renderIntervals(); render(); status('已添加区间；请继续完整复核。');
+  } catch (error) { status(`区间未添加：${error.message}`, true); }
+}
+$('file').onchange = async () => {
+  const file = $('file').files[0];
+  if (!file) return;
+  const request = ++loadingId;
+  busy = true; video.pause(); render(); status('正在检查文件名、字节数与 SHA-256；尚未解码新文件。');
+  try {
+    const authorized = await authorizeVideo(file, catalog);
+    if (request !== loadingId) return;
+    if ((intervals.length || pendingStart !== null) && !confirm('更换视频将清空当前标注。确定已导出或放弃这些标注？')) {
+      status('已取消更换，当前标注保留。'); return;
+    }
+    ready = false; entry = authorized; intervals = []; pendingStart = null; selectedIndex = 0; presentedTime = null;
+    invalidateReview(); renderIntervals();
+    if (objectURL) URL.revokeObjectURL(objectURL);
+    objectURL = URL.createObjectURL(file);
+    // Authorization must finish before a source URL is assigned to the decoder.
+    video.src = objectURL; video.load();
+    $('frame').max = String(entry.frameTimes.length - 1);
+    $('metadata').textContent = `${entry.id} · ${entry.fileName} · ${entry.byteSize} bytes · SHA-256 ${entry.sourceSHA256}`;
+    status('SHA-256 已匹配，正在加载开发视频。');
+  } catch (error) {
+    if (request === loadingId) status(`已拒绝新文件：${error.message}`, true);
+  } finally {
+    if (request === loadingId) { busy = false; $('file').value = ''; render(); }
+  }
+};
+video.addEventListener('loadeddata', () => {
+  ready = true; video.playbackRate = 0.25; seekIndex(0); status('开发视频已加载；暂停后用真实帧 PTS 标记区间。');
+});
+video.addEventListener('seeked', () => { seeking = false; render(); });
+video.addEventListener('seeking', () => { seeking = true; render(); });
+video.addEventListener('timeupdate', () => {
+  if (ready && !video.paused) selectedIndex = nearestFrameIndex(entry.frameTimes, presentedTime ?? video.currentTime);
+  render();
+});
+for (const event of ['play', 'pause', 'ended']) video.addEventListener(event, render);
+video.addEventListener('error', () => { ready = false; render(); status(`浏览器无法解码该视频（code ${video.error?.code ?? 'unknown'}）；未验证此浏览器的编解码兼容性。`, true); });
+if ('requestVideoFrameCallback' in video) {
+  const onFrame = (_, metadata) => {
+    presentedTime = metadata.mediaTime;
+    if (ready && !video.paused) selectedIndex = nearestFrameIndex(entry.frameTimes, metadata.mediaTime);
+    render(); video.requestVideoFrameCallback(onFrame);
+  };
+  video.requestVideoFrameCallback(onFrame);
+}
+$('frame').oninput = () => seekIndex(Number($('frame').value));
+$('prev').onclick = () => seekIndex(selectedIndex - 1);
+$('next').onclick = () => seekIndex(selectedIndex + 1);
+$('play').onclick = togglePlayback;
+$('start').onclick = markStart; $('end').onclick = markEnd;
+$('clear-start').onclick = () => { pendingStart = null; invalidateReview(); render(); };
+$('complete').onchange = render;
+$('export').onclick = () => {
+  try {
+    const result = exportGroundTruth(entry, intervals, $('complete').checked);
+    const json = JSON.stringify(result, null, 2) + '\n'; $('output').value = json;
+    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    const link = document.createElement('a'); link.href = url; link.download = `${entry.id}.ground-truth.json`;
+    document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000);
+    status(`已请求导出 ${entry.id} 的 ${intervals.length} 段区间；请检查浏览器下载结果。`);
+  } catch (error) { status(`导出失败：${error.message}`, true); }
+};
+document.addEventListener('keydown', (event) => {
+  if (event.target.closest('input,textarea,select,button,[contenteditable="true"]') || event.ctrlKey || event.altKey || event.metaKey) return;
+  const actions = { ' ': togglePlayback, ArrowLeft: () => seekIndex(selectedIndex - 1), ArrowRight: () => seekIndex(selectedIndex + 1), '[': markStart, ']': markEnd };
+  if (actions[event.key] && ready && !busy) { event.preventDefault(); if (!event.repeat) actions[event.key](); }
+});
+try {
+  validateCatalog(catalog); $('file').disabled = false;
+  $('case-list').textContent = '仅限开发集：' + catalog.cases.map((item) => `${item.id} (${item.fileName})`).join(' · ');
+  status('请选择开发集原视频；不访问网络或封存集。');
+} catch (error) { status(`目录不可用：${error.message} 请使用 build-ground-truth-tool.mjs 生成完整离线 HTML。`, true); }
+renderIntervals(); render();
+</script>
+</body>
+</html>

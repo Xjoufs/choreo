@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ChoreoStage 研究设置 · 首帧四角 / ROI</title>
+<style>
+:root{color-scheme:light;font-family:system-ui,"Microsoft YaHei",sans-serif;color:#182a36;background:#edf2f5}*{box-sizing:border-box}body{margin:0}main{max-width:1240px;margin:24px auto;padding:0 20px}h1{font-size:25px;margin:0 0 8px}p{line-height:1.6}section{background:white;padding:18px;border-radius:10px;margin:14px 0;border:1px solid #d9e2e8}.controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center}button,select{padding:10px 14px;border:1px solid #b6c5cf;border-radius:6px;font:inherit;background:#fff;min-height:44px}button{cursor:pointer}button:disabled{opacity:.45;cursor:default}button.primary{background:#174e6b;color:white}canvas{width:100%;display:block;background:#19232c;cursor:crosshair;border-radius:6px;touch-action:manipulation}#status{font-weight:650;color:#714500}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f6f8;padding:12px;font-size:12px}.hint{color:#536978;font-size:14px}.badge{background:#fff0d0;padding:4px 9px;border-radius:4px}a{color:#175f86}
+</style></head><body><main>
+<h1>首帧设置：舞台四角与舞台 ROI</h1>
+<p><span class="badge">研究输入，不连接产品分析路径</span> 请点地面上的舞台边界，不要点墙角。纵深 / 宽度未知时，四角只作为 ROI，继续使用框高单位；不假设正方形。</p>
+<section class="controls"><label>开发视频 <select id="case"></select></label><label>点选模式 <select id="mode"><option value="corners">舞台四角</option><option value="roi">独立舞台 ROI（凸多边形）</option><option value="selection">选人点（仅诊断）</option></select></label><button id="undo">撤销一点</button><button id="reset">清空本例</button><button id="save" class="primary" disabled>保存 setup JSON</button></section>
+<section><label>舞台纵深 / 宽度（可选） <input id="stage-depth-to-width" type="text" inputmode="decimal" placeholder="未知请留空，例如 0.65" aria-describedby="aspect-hint" style="font:inherit;padding:10px;min-height:44px"></label><p id="aspect-hint" class="hint">仅填实际已知的正数。纵深是左后到左前的舞台地面长度，宽度是左后到右后的长度。只有四角与该比例同时提供时才使用舞台宽度单位。</p></section>
+<p id="instruction">四角顺序：左后 → 右后 → 右前 → 左前。默认把四角围成的区域作为 ROI；可另画 ROI 排除旁观者。</p>
+<section><canvas id="canvas" aria-label="首帧点选画布"></canvas><p id="status">请选择视频</p><p class="hint">洋红圈为未确认诊断代理点，不会自动成为你的选人点。切换视频保留本页未导出的点；关闭前请保存 JSON。</p></section>
+<section><h2>保存后如何使用</h2><p>浏览器下载原生可解析的 <code>视频名.setup.json</code>。把它放到本研究目录的 <code>setup/</code>，或通过 <code>--setup-dir</code> 指定下载目录。没有实际点选时不会保存虚构的标定。</p><pre id="command"></pre><pre id="preview"></pre></section>
+<script id="setup-data" type="application/json">__STAGE_DATA__</script>
+<script>
+const data=JSON.parse(document.getElementById('setup-data').textContent),states=new Map();
+const select=document.getElementById('case'),mode=document.getElementById('mode'),aspect=document.getElementById('stage-depth-to-width'),canvas=document.getElementById('canvas'),ctx=canvas.getContext('2d');
+const names=['左后','右后','右前','左前'];let current,image;
+for(const c of data.cases){const option=document.createElement('option');option.value=c.id;option.textContent=c.id+' · K='+c.expectedPeople;select.append(option);states.set(c.id,{corners:[],roi:[],selection:[],aspect:''});}
+const state=()=>states.get(current.id);
+const convex=p=>p.length>=3&&p.every((a,i)=>{const b=p[(i+1)%p.length],c=p[(i+2)%p.length];return Number.isFinite(a.x)&&Number.isFinite(a.y)&&Math.abs((b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x))>1e-9;})&&new Set(p.map((a,i)=>{const b=p[(i+1)%p.length],c=p[(i+2)%p.length];return Math.sign((b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x));})).size===1;
+function stageDepthToWidth(){const value=state().aspect.trim();if(value==='')return undefined;const ratio=Number(value);if(!Number.isFinite(ratio)||ratio<=0)throw Error('stageDepthToWidth 必须为有限正数；未知请留空。');return ratio;}
+function payload(){const s=state(),ratio=stageDepthToWidth();return {schema:'choreo-stage-setup-v1',caseId:current.id,source:'review-confirmed',sourcePath:current.sourcePath,sourceSHA256:current.sourceSHA256,frameSHA256:current.frameSHA256,setupFrameIndex:current.frameIndex,setupTimestamp:current.timestamp,imageSize:current.imageSize,cornerOrder:names,stageCorners:s.corners.length?s.corners:undefined,roiPolygon:s.roi.length?s.roi:s.corners.length?s.corners:undefined,stageDepthToWidth:ratio,selectedPoints:s.selection.map((p,i)=>({roleLabel:current.missingRoleLabels[i]??null,point:p,source:'review-confirmed'})),floorCoordinates:s.corners.length===4&&ratio!==undefined?'rectified-stage-width':'roi-only-image-pixels-bbox-height',physicalScaleMeasured:false};}
+function draw(){if(!image||!current)return;ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(image,0,0);const s=state();
+for(const [list,color] of [[s.corners,'#39e5ca'],[s.roi,'#ffd26b'],[s.selection,'#f977cb']]){ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=5;if(list.length){ctx.beginPath();list.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));if(list.length>=3)ctx.closePath();ctx.stroke();}list.forEach((p,i)=>{ctx.beginPath();ctx.arc(p.x,p.y,10,0,Math.PI*2);ctx.fill();ctx.font='24px sans-serif';ctx.fillText(String(i+1),p.x+15,p.y-10);});}
+for(const p of current.proxyPoints){ctx.strokeStyle='#ee5ba8';ctx.lineWidth=3;ctx.beginPath();ctx.arc(p.x,p.y,17,0,Math.PI*2);ctx.stroke();}
+const validCorners=s.corners.length===0||s.corners.length===4&&convex(s.corners),validROI=s.roi.length===0||convex(s.roi),hasData=s.corners.length||s.roi.length||s.selection.length;
+let ratioError='',result;try{result=payload();}catch(error){ratioError=error.message;}
+document.getElementById('save').disabled=!(hasData&&validCorners&&validROI&&!ratioError);
+document.getElementById('status').textContent=current.id+'：四角 '+s.corners.length+'/4，ROI '+s.roi.length+' 点，实际选人点 '+s.selection.length+'。'+(ratioError||(!validCorners||!validROI?'点序/凸多边形不合法，不能保存。':hasData?(result.floorCoordinates==='rectified-stage-width'?'可保存：使用舞台宽度单位，仍不等于物理标定验收。':'可保存：ROI + 框高单位，透视未校正。'):'尚未标注，未生成 setup。'));
+document.getElementById('preview').textContent=ratioError||JSON.stringify(result,null,2);
+document.getElementById('command').textContent=data.replayCommand??'请使用 run-slot-spread.ts 的 --setup-dir 指定保存目录；未知纵深时仅用 ROI + 框高单位。';
+}
+function load(){current=data.cases.find(c=>c.id===select.value);aspect.value=state().aspect;image=null;const next=new Image();next.onload=()=>{image=next;canvas.width=next.width;canvas.height=next.height;draw();};next.src=current.imageData;}
+select.addEventListener('change',load);mode.addEventListener('change',()=>{document.getElementById('instruction').textContent=mode.value==='corners'?'四角顺序：左后 → 右后 → 右前 → 左前。':mode.value==='roi'?'沿舞台 ROI 边缘依次点击至少三点，形成凸多边形。':'点击指定缺失人物的躯干位置；这仅更新诊断选人点，不会实现第5步种子规则。';});
+aspect.addEventListener('input',()=>{state().aspect=aspect.value;draw();});
+canvas.addEventListener('click',event=>{const r=canvas.getBoundingClientRect(),p={x:(event.clientX-r.left)*canvas.width/r.width,y:(event.clientY-r.top)*canvas.height/r.height},s=state(),list=mode.value==='corners'?s.corners:mode.value==='roi'?s.roi:s.selection;if(mode.value==='corners'&&list.length===4)return;list.push(p);draw();});
+document.getElementById('undo').addEventListener('click',()=>{const s=state();(mode.value==='corners'?s.corners:mode.value==='roi'?s.roi:s.selection).pop();draw();});
+document.getElementById('reset').addEventListener('click',()=>{states.set(current.id,{corners:[],roi:[],selection:[],aspect:''});aspect.value='';draw();});
+document.getElementById('save').addEventListener('click',()=>{const blob=new Blob([JSON.stringify(payload(),null,2)+'\n'],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=current.id+'.setup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});load();
+</script></main></body></html>

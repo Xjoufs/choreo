@@ -1,0 +1,53 @@
+{
+  "schema": "choreostage-funnel-step0-v1",
+  "researchStep": 0,
+  "thresholdOrigin": "Read-only mirror of the ten-hour frozen source; no threshold fitting in this audit",
+  "graph": {
+    "detectionConfidence": 0.35,
+    "keypointConfidence": 0.5,
+    "torsoPoints": 3,
+    "embeddingDimensions": 512,
+    "poseConfidence": 0.7,
+    "maxGapSeconds": 0.15,
+    "maxAnchorMotion": 0.2,
+    "maxLogHeight": 0.15,
+    "dedupeIoU": 0.9,
+    "dedupeAnchorMotion": 0.025,
+    "epsilon": 1e-10
+  },
+  "calibration": { "minimumSeparationSeconds": 1 },
+  "neighbourhood": { "definition": "seed point inside detection bbox; static image-space screening, not identity truth" },
+  "extraction": {
+    "sampling": {
+      "sampleFps": 10,
+      "ffmpegFilter": "select=isnan(prev_selected_t)+gte(t-prev_selected_t\\,0.1)",
+      "scope": "Source-PTS sampling at >=0.1s, retaining actual timestamps; not every source frame"
+    },
+    "detector": {
+      "imgsz": 640, "rect": false, "confidence": 0.25, "end2end": true,
+      "maxDet": 300, "ultralytics": "8.4.104",
+      "scriptSHA256": "e260488b2da4ada6f44386d7ae8b2050b7314f6671d4c44bc78f57a6b3f7fca8",
+      "modelSHA256": "a083adb42303728ae14c4bd6bd56d80da46f82fb2564dbd6f31dcc92ea321646"
+    },
+    "crop": {
+      "minimumWidthPixels": 16, "minimumHeightPixels": 32, "pngCompressLevel": 2,
+      "sourceSHA256": "4453bbd492e115b23ce5050423f6e2e64d63c22dec9248cd17742392048e66d7"
+    },
+    "calibration": { "sourceSHA256": "7e3e677e3ee6fb93f4cb9d3287dc7864de839ee2d4f5a624413bacc6b8673e6e" },
+    "osnet": {
+      "threads": 2, "randomSeed": 0, "batchSize": 32, "dimensions": 512,
+      "modelSHA256": "cf55163d78fc44c62c82f85ab62d39f10438679b5abe8c698ae08cfa84aa6e18",
+      "loaderSHA256": "32b6bdf036abb39280a508cbb204af404ef6f2be28440c5e4d59816d8063d4e9"
+    },
+    "jitters": [[-0.02,0,1,1],[0.02,0,1,1],[0,-0.02,1,1],[0,0.02,1,1],
+      [0,0,0.98,1],[0,0,1.02,1],[0,0,1,0.98],[0,0,1,1.02]]
+  },
+  "replay": { "minStableSeconds": 2, "maxFormations": 16, "origin": "Existing production/default 2-second gate; not the historical relaxed 0.5-second export" },
+  "formation": {
+    "missingFraction": 0.2,
+    "identityConfidence": 0.55,
+    "footConfidence": 0.5,
+    "minDetectionConfidence": 0.5,
+    "layoutDistance": 9
+  }
+}

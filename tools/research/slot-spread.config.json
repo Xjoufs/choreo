@@ -1,0 +1,17 @@
+{
+  "schema": "choreo-local-slot-spread-config-v1",
+  "decisionStatus": "confirmed-exploration",
+  "windowsSeconds": [0.5, 0.75, 1],
+  "minimumDurationsSeconds": [0.5, 0.75, 1],
+  "linkMaxDistance": {"bbox-height": 0.5, "stage-width": 0.1},
+  "linkSensitivity": {"bbox-height": [0.3, 0.5, 0.8], "stage-width": [0.06, 0.1, 0.16]},
+  "candidateThresholds": {"bbox-height": [0.02, 0.03, 0.05, 0.07, 0.1, 0.15, 0.2], "stage-width": [0.005, 0.0075, 0.01, 0.015, 0.02, 0.03, 0.04]},
+  "minimumSlotSamples": 2,
+  "minimumSlotCoverage": 0.5,
+  "allowedMissingSlots": 1,
+  "stageAspectPolicy": "require-depth-width-ratio",
+  "boundaryToleranceSeconds": 0.5,
+  "thumbnailSpacingSeconds": 0.5,
+  "plotPageSeconds": 10,
+  "scope": "User-confirmed exploration grid. Base link gate is for display only; sensitivity gates and spread thresholds are reported without selection. Slots are motion supports, not identities. No ground truth consumed."
+}
