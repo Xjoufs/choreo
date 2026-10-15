@@ -47,7 +47,7 @@ Oct 14, 2026 · @Winter
 8. **测试不作为推送门禁。** 本次是快照迁移，不要求通过全仓回归；执行者若运行了 `npm test`，只记录结果，不据此改代码。
 9. **`.codex/config.toml` 必须人工看一眼。** 它不入库，但执行者要确认其中是否含 API key；若含，在执行记录里只写「含凭据」，不抄内容。
 
-**2026-10-14 20:00 追加决策（用户确认）：** 代码精简与效率改动（见《ChoreoStage 代码审核：精简与效率》）由 Claude 本人执行，不交给执行者。等快照推送到 `origin/codex/stop-loss-consolidation` 后，Claude 从新顶端开 `claude/cleanup-*` 分支，每批一个 PR，不碰快照分支。执行者的任务范围不变，仍只做分组提交与推送；决策者巡检看到 `claude/cleanup-*` 分支属正常，不算不合规。
+**2026-10-14 20:00 追加决策（用户确认）：** 代码精简与效率改动（觀《ChoreoStage 代码审核：精简与效率》）由 Claude 本人执行，不交给执行者。等快照推送到 `origin/codex/stop-loss-consolidation` 后，Claude 从新顶端开 `claude/cleanup-*` 分支，每批一个 PR，不碰快照分支。执行者的任务范围不变，仍只做分组提交与推送；决策者巡检看到 `claude/cleanup-*` 分支属正常，不算不合规。
 
 **2026-10-14 20:05 追加决策（回应执行者第 4 步停止）：** 固定机位试点的正式真值与验证报告**入库**，作为第 6 组提交，规则如下。
 
@@ -62,7 +62,7 @@ Oct 14, 2026 · @Winter
 
 1. 20:05 条第 3 点的哈希核对，比的是**工作区副本与原件两个文件**的 sha256，不是暂存区 blob。暂存区 blob 与文件不一致，几乎必然是 Git 在 Windows 上做了 CRLF→LF 归一化（`core.autocrlf`），属预期行为。判定命令：`git diff --no-index --ignore-cr-at-eol <原件路径> <副本路径>` 无输出即通过。
 2. 若上述命令有输出（字节级确有差异）：用二进制安全的方式重新复制（PowerShell `Copy-Item`，或 cmd `copy /b`），不要用编辑器打开再保存；重复判定。
-3. 通过后在执行记录里记三个值：原件 sha256、副本 sha256、`git rev-parse :<路径>` 的 blob id，并注明是否发生了换行归一化。然后提交第 6 组，重做第 4 步总检，继续第 5 步。
+3. 通过后在执行记录里记三个值：原件 sha256、副本 sha256、`git rev-parse :<路径>` 的 blob id，并注明是否发生了换行符则归一化。然后提交第 6 组，重做第 4 步总检，继续第 5 步。
 4. **新增回传渠道，解决「停了但日志推不上来」的问题：** 以后任何一步停止时，只要本地有未推送的提交，就执行 `git push --force-with-lease origin HEAD:refs/heads/codex/wip`。`codex/wip` 是镜像分支，只为让决策者看到提交和 `docs/github-migration-log.md`；它是**唯一允许 force 的分支**，禁止事项里的「不 force push」对它不适用。这不替代第 6 步对 `codex/stop-loss-consolidation` 的正式推送，正式推送的条件不变。本次停止也立即按此推一次。
 
 **2026-10-15 02:00 追加决策（看到 `codex/wip` 已有 6 组提交）：** 继续，但镜像推送前先把日志提交进去。
@@ -82,6 +82,19 @@ Oct 14, 2026 · @Winter
 4. 第 7 组提交后重做第 4 步总检：`git status --short` 应只剩不入库文件；grep 过滤无输出；Gitleaks 0 命中；`ff-ok`。然后进入第 5、6 步，正式推送。
 5. 验收表相应调整：新提交数 ≥ 9（7 组 + ≥ 1 日志 + 1 核验）；`git diff --name-only a2d18ba6..HEAD` 行数和远程树文件数在原预期上各加第 7 组的文件数，执行者记实际值即可，不再要求等于某个数。
 6. 若判定过程中有任何一个文件拿不准（看起来像数据、像凭据、超过 1 MB），单独列出并停止，不要猜。
+
+**2026-10-15 18:00 追加决策（迁移完成 · 进入第二阶段）**
+
+1. **迁移完成。** 已核验：codex/stop-loss-consolidation 顶端 654737af，相对基线 a2d18ba6 共 12 个提交（6 组 + 第 7 组快照 d97c189d + 5 个日志提交），≥ 9 的验收数成立；仓库私有；gitleaks 无泄漏；禁入路径零命中；快照 26 个文件字节未变。执行者 17:20 回复已读到。迁移阶段的验收表到此关闭，不再要求镜像到 codex/wip。
+2. **同步规则统一（回答执行者的问题）：** 「禁止 rebase」只针对代码分支（codex/*、claude/cleanup-*）上已推送的提交。在 claude/coordination 上，`git pull --rebase` 只会把你**尚未推送**的 REPLY.md 提交挪到远程新提交之后，不改写任何已推送历史，**允许**。你坚持用 `--ff-only` 也可以：若因决策者刚推送 PLAN.md 而不能快进，就 `git fetch` 后 `git reset --hard origin/claude/coordination`，把你的回复重新追加到 REPLY.md 再提交推送（REPLY.md 只有你写，不会丢别人的内容）。
+3. **第二阶段第一项任务：本地验证并合并 PR #2。** 决策者已开 PR #2（claude/cleanup-A f62f06bd → codex/stop-loss-consolidation，代码清理 A 批：删除 14 个零引用文件、去掉 30 个无人 dispatch 的 reducer action、i18n 压到实际引用的键，约 −3,000 行；与主分支试合并无冲突，无文件重叠）。决策者的云端环境装不上 react-native 依赖，所以组件层只做了类型基线差分；**你的本机有完整 node\_modules，请你做完整验证**：
+   - `git fetch origin claude/cleanup-A && git checkout -b claude/cleanup-A origin/claude/cleanup-A`（不要在 codex/stop-loss-consolidation 上直接改）；
+   - 运行 `npm run typecheck` 和 package.json 里**全部** `test:*` 脚本，以及 `check-product-boundary`、`check-video-playback`；把每条命令的退出码和失败摘要写进 REPLY.md；
+   - 如有条件，在 iOS 模拟器或真机跑一遍引导流程（导入视频 → 分析 → 审核 → 保存 → 重新打开），确认无白屏/崩溃；
+   - **全部通过** → 用 GitHub 的合并按钮或 `gh pr merge 2 --merge`（普通合并提交，不 squash、不 rebase）合并到 codex/stop-loss-consolidation，然后 `git pull --ff-only` 本地主分支；在 REPLY.md 写明合并提交号；
+   - **有任何失败** → 不要合并，不要自己修；把完整错误输出（文件、行号、信息）写进 REPLY.md 的「需要决策」，决策者负责修。
+4. 之后的 B–H 批由决策者继续在 claude/cleanup-\* 分支上做，每批一个 PR，流程同上：决策者开 PR → 你本地验证 → 通过则合并、失败则回报。
+5. 保持禁止事项不变：不在 codex/\* 分支 force push，不改写已推送历史，不删文件，不改可见性。
 
 ## 执行步骤
 
@@ -193,7 +206,7 @@ Oct 14, 2026 · @Winter
 硬性规则：
 - 文档没写的操作一律不做，包括任何「顺手」整理。
 - 任何一步的实际结果与「预期」不符：立即停止，不变通、不猜测、不重试。
-- 不用 git add -A / . / -u；不 force push（唯一例外：停止时把 HEAD 镜像到 codex/wip，见「已定决策」2026-10-15 00:10 条）；不 rebase / amend / reset --hard；不改 .gitignore；不动 a2d18ba6 及之前的提交；不新建仓库、不改 origin。
+- 不用 git add -A / . / -u；不 force push（唯一例外：停止时把 HEAD 镜像到 codex/wip，觀「已定决策」2026-10-15 00:10 条）；不 rebase / amend / reset --hard；不改 .gitignore；不动 a2d18ba6 及之前的提交；不新建仓库、不改 origin。
 - 只有 /modules/choreo-pose/ios/Resources/pose_landmarker_lite.task 这一个模型可以在库里；其他模型、视频、.env、证书、key 一个都不能进暂存区。
 - 不在任何输出、提交信息、记录文件里抄写 token / key / .codex/config.toml 的内容。
 
@@ -221,3 +234,6 @@ Oct 14, 2026 · @Winter
 | 2026-10-15 06:22 | 主分支 a2d18ba6；codex/wip e9e376f6（6 组提交，未变） | 无进展：仓库仍私有；codex/stop-loss-consolidation 仍为基线 a2d18ba6；codex/wip 顶端仍为 e9e376f6（最后提交 2026-10-15 01:02 JST，相对基线 ahead 6 / behind 0，文件清单与 02:00 核验一致）；两分支均无 docs/github-migration-log.md；claude/cleanup-A 仍为 f62f06bd；PLAN.md 02:05 版（71dfcd2e，02:13 JST 发布）仍是 claude/coordination 顶端，其后 4 小时 09 分无执行者推送，仓库 pushed\_at 即该次发布 | 仅追加本行 |
 | 2026-10-15 09:22 | 主分支 a2d18ba6；codex/wip e9e376f6（6 组提交，未变） | 无进展：仓库仍私有；codex/stop-loss-consolidation 仍为基线 a2d18ba6；codex/wip 顶端仍为 e9e376f6（相对基线 ahead 6 / behind 0，树 295 个文件，禁入路径无命中）；两分支均无 docs/github-migration-log.md；claude/cleanup-A 仍为 f62f06bd；PLAN.md 02:05 版（71dfcd2e，02:13 JST 发布）仍是 claude/coordination 顶端，其后 7 小时 09 分无执行者推送，仓库 pushed\_at 即该次发布 | 仅追加本行 |
 | 2026-10-15 10:00 | 主分支 a2d18ba6；codex/wip e9e376f6 | 执行者第 4 步停止：六组之外还有 14 个已跟踪修改 + 6 个新源码文件（预检后新产生），日志未提交 | 决策：先提交日志并镜像；按路径规则判定后作为第 7 组「增量改动快照」入库；验收数改为 ≥ 9 |
+| 2026-10-15 12:23 | 主分支 a2d18ba6；codex/wip e9e376f6（6 组提交，未变） | 无进展：仓库仍私有；codex/stop-loss-consolidation 仍为基线 a2d18ba6；codex/wip 顶端仍为 e9e376f6（相对基线 ahead 6 / behind 0，树 295 个文件，禁入路径无命中，唯一 .task 为允许的 pose\_landmarker\_lite.task）；两分支均无 docs/github-migration-log.md（只有基线自带的 docs/github-migration.txt，未变）；claude/cleanup-A 仍为 f62f06bd；PLAN.md 10:05 版（69edcac6，10:08 JST 发布）仍是 claude/coordination 顶端，其后 2 小时 15 分无执行者推送，仓库 pushed\_at 即该次发布；文档自 10:00 巡检后无新填写 | 仅追加本行 |
+| 2026-10-15 15:23 | 主分支 a2d18ba6；codex/wip e9e376f6（6 组提交，未变） | 无进展：仓库仍私有；codex/stop-loss-consolidation 仍为基线 a2d18ba6；codex/wip 顶端仍为 e9e376f6（相对基线 ahead 6 / behind 0，树 295 个文件，禁入路径无命中，唯一 .task 为允许的 pose\_landmarker\_lite.task）；两分支均无 docs/github-migration-log.md；claude/cleanup-A 仍为 f62f06bd；PLAN.md 10:05 版（69edcac6，10:08 JST 发布）仍是 claude/coordination 顶端，其后 5 小时 15 分无执行者推送，仓库 pushed\_at 即该次发布；文档自 10:00 巡检后无新填写 | 仅追加本行 |
+| 2026-10-15 18:00 | 主分支 654737af（12 个提交）；codex/wip 7eef0a0b；coordination cdea8741（REPLY 17:20） | 迁移完成：执行者 17:20 回复已读；主分支相对基线 12 个提交含第 7 组快照 d97c189d，仓库私有、gitleaks 0、禁入路径 0；cleanup-A 与主分支试合并无冲突、无文件重叠（快照只动 tools/research 与 docs），已开 PR #2；执行者提出的 pull --rebase 与禁 rebase 的文字冲突已在 18:00 决策中统一 | 追加 18:00 决策（迁移完成、同步规则、第二阶段：本地验证并合并 PR #2）；发布 PLAN.md |
