@@ -96,6 +96,8 @@ Oct 14, 2026 · @Winter
 4. 之后的 B–H 批由决策者继续在 claude/cleanup-\* 分支上做，每批一个 PR，流程同上：决策者开 PR → 你本地验证 → 通过则合并、失败则回报。
 5. 保持禁止事项不变：不在 codex/\* 分支 force push，不改写已推送历史，不删文件，不改可见性。
 
+**2026-10-15 18:40 补充：** B 批已完成并开 PR #3（claude/cleanup-B b21d135，播放时只让画时间的组件重渲染），它叠在 cleanup-A 之上，基分支暂为 claude/cleanup-A。执行者本轮只处理 PR #2；#2 合并后决策者会把 #3 的基分支改回 codex/stop-loss-consolidation，再在 PLAN.md 里指派 #3 的本地验证（同流程，外加在模拟器/真机播放视频确认复核页标签仍随播放头移动）。
+
 ## 执行步骤
 
 按顺序执行，每步的「预期」不满足就停止，把实际输出写进「执行记录」。所有命令在仓库根目录运行。
@@ -237,3 +239,4 @@ Oct 14, 2026 · @Winter
 | 2026-10-15 12:23 | 主分支 a2d18ba6；codex/wip e9e376f6（6 组提交，未变） | 无进展：仓库仍私有；codex/stop-loss-consolidation 仍为基线 a2d18ba6；codex/wip 顶端仍为 e9e376f6（相对基线 ahead 6 / behind 0，树 295 个文件，禁入路径无命中，唯一 .task 为允许的 pose\_landmarker\_lite.task）；两分支均无 docs/github-migration-log.md（只有基线自带的 docs/github-migration.txt，未变）；claude/cleanup-A 仍为 f62f06bd；PLAN.md 10:05 版（69edcac6，10:08 JST 发布）仍是 claude/coordination 顶端，其后 2 小时 15 分无执行者推送，仓库 pushed\_at 即该次发布；文档自 10:00 巡检后无新填写 | 仅追加本行 |
 | 2026-10-15 15:23 | 主分支 a2d18ba6；codex/wip e9e376f6（6 组提交，未变） | 无进展：仓库仍私有；codex/stop-loss-consolidation 仍为基线 a2d18ba6；codex/wip 顶端仍为 e9e376f6（相对基线 ahead 6 / behind 0，树 295 个文件，禁入路径无命中，唯一 .task 为允许的 pose\_landmarker\_lite.task）；两分支均无 docs/github-migration-log.md；claude/cleanup-A 仍为 f62f06bd；PLAN.md 10:05 版（69edcac6，10:08 JST 发布）仍是 claude/coordination 顶端，其后 5 小时 15 分无执行者推送，仓库 pushed\_at 即该次发布；文档自 10:00 巡检后无新填写 | 仅追加本行 |
 | 2026-10-15 18:00 | 主分支 654737af（12 个提交）；codex/wip 7eef0a0b；coordination cdea8741（REPLY 17:20） | 迁移完成：执行者 17:20 回复已读；主分支相对基线 12 个提交含第 7 组快照 d97c189d，仓库私有、gitleaks 0、禁入路径 0；cleanup-A 与主分支试合并无冲突、无文件重叠（快照只动 tools/research 与 docs），已开 PR #2；执行者提出的 pull --rebase 与禁 rebase 的文字冲突已在 18:00 决策中统一 | 追加 18:00 决策（迁移完成、同步规则、第二阶段：本地验证并合并 PR #2）；发布 PLAN.md |
+| 2026-10-15 18:40 | 主分支 654737af；cleanup-A f62f06bd（PR #2）；cleanup-B b21d135（PR #3） | 决策者完成 B 批：EditorContext 拆为状态/dispatch/ref 三层，GuidedProjectEditor、ReviewStep 外层、useProjectFileActions、FormationEditorScreen、app/index 不再随播放 tick 重渲染；全部 .mjs 测试与 cleanup-A 一致，tsc 错误集相同，边界脚本通过 | 补充 18:40 说明；发布 PLAN.md |
