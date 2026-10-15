@@ -1,6 +1,6 @@
 # GitHub 迁移执行记录
 
-状态：已纠正首轮旧缓存误读，按最新计划 `2a1a284b` 继续执行。首次未核实 fetch 成功便读取旧 `origin/claude/coordination`，导致依据 `980b5e04` 写了过时的待决策项；这是本轮执行错误，不是决策者没有发决策。重新在获准权限下执行 fetch，exit 0，完整读取并保存最新 PLAN.md，确认 02:00 和 10:00 两条追加决策已允许多次日志提交和第 7 组增量快照。下方 16:55 记录保留为过程证据，其中第 1、2 项需要决策已失效。现先提交更正日志并镜像，再逐文件判定增量快照；尚未宣称正式迁移完成。
+状态：已按最新 PLAN.md `2a1a284b` 完成第 7 组增量快照 `d97c189d50cd80485855b8b2e8bc9df67a5f38a8`，26 个路径只保存已有内容，未修改原始工作区字节。当前先提交本组日志，然后执行第 4 步总检；尚未正式推送。首轮旧远程缓存误读已纠正，原因与历史记录保留如下，16:55 的第 1、2 项需要决策已被最新计划覆盖，不再等待这些裁决。
 
 ## 2026-10-15 本轮纠正：最新远程计划优先
 
@@ -10,6 +10,41 @@
 - 随后 `git fetch origin claude/coordination` exit 0；`git show origin/claude/coordination:PLAN.md` exit 0，保存并重读 `C:\Users\zhou_\AppData\Local\Temp\PLAN.md`。后续只按该版本行动，不再使用 980b5e04 作为当前计划。
 - 按最新 10:00 决策先提交本日志更正并镜像。保留前六组与其原始哈希；不合并 claude/cleanup-A，不修改应用代码来让测试通过。
 - 最新 10:00 决策的判定规则将用于当前实际的 26 个路径（19 个已跟踪修改、7 个未跟踪源码）；计划提到的 20 个是此前状态，不把旧计数当作文件许可白名单。逐个记录路径、大小、判定、理由；任何数据/凭据/大小疑点仍停止。
+
+## 第 7 组逐文件判定（PLAN.md 2a1a284b，2026-10-15）
+
+当前为 19 个已跟踪修改和 7 个新增源码，共 26 个路径。逐个读取文件头、类型、用途和大小；最大文件 106,893 字节，全部小于 1 MB，未见待裁决的数据或凭据文件。仅快照保存已有字节，不改代码、不运行研究素材或测试。既有绝对路径及素材元数据不自行改写。
+
+| 路径 | 字节 | 判定 | 理由 |
+| --- | ---: | --- | --- |
+| `docs/development-workflow.html` | 106893 | 入库 | docs 下的既有工作流与验证说明；允许目录内且不匹配禁入路径。 |
+| `tools/research/fixed-camera/annotate.py` | 55635 | 入库 | 标注界面源码；允许目录内且不匹配禁入路径。 |
+| `tools/research/fixed-camera/bundle_io.py` | 10618 | 入库 | 标注包与草稿读写源码；允许目录内且不匹配禁入路径。 |
+| `tools/research/fixed-camera/ground_truth.py` | 29118 | 入库 | 真值状态操作源码，不是真值数据文件；允许目录内且不匹配禁入路径。 |
+| `tools/research/fixed-camera/Launch-Annotation.vbs` | 1178 | 入库 | 本地标注程序启动脚本；允许目录内且不匹配禁入路径。 |
+| `tools/research/fixed-camera/Launch-Studio05.vbs` | 288 | 入库 | 既有启动入口转发脚本；允许目录内且不匹配禁入路径。 |
+| `tools/research/fixed-camera/launcher.py` | 9032 | 入库 | 开发视频库界面源码；允许目录内且不匹配禁入路径。 |
+| `tools/research/fixed-camera/library.py` | 7405 | 入库 | 开发视频库管理源码；允许目录内且不匹配禁入路径。 |
+| `tools/research/fixed-camera/metrics.py` | 7344 | 入库 | 评分函数源码，不是评分结果；允许目录内且不匹配禁入路径。 |
+| `tools/research/fixed-camera/policy.py` | 4327 | 入库 | 输入授权策略源码；允许目录内且不匹配禁入路径。 |
+| `tools/research/fixed-camera/prepare_appearance.py` | 7149 | 入库 | 外观特征准备源码，不含特征产物；允许目录内且不匹配禁入路径。 |
+| `tools/research/fixed-camera/prepare_pilot.py` | 10343 | 入库 | 试点准备源码，不含视频或模型；允许目录内且不匹配禁入路径。 |
+| `tools/research/fixed-camera/README.md` | 10432 | 入库 | 既有研究工具说明；不是协调分支 README.md；允许目录内且不匹配禁入路径。 |
+| `tools/research/fixed-camera/SUITE_POLICY.json` | 21738 | 入库 | 既有 suite-policy-v4 策略配置及素材元数据，不是新增真值/媒体/模型；允许目录内且不匹配禁入路径。 |
+| `tools/research/fixed-camera/test_core.py` | 9299 | 入库 | 核心行为测试源码；允许目录内且不匹配禁入路径。 |
+| `tools/research/fixed-camera/test_granularity.py` | 4868 | 入库 | 采样粒度测试源码；允许目录内且不匹配禁入路径。 |
+| `tools/research/fixed-camera/test_guided_ui.py` | 12161 | 入库 | 引导界面测试源码；允许目录内且不匹配禁入路径。 |
+| `tools/research/fixed-camera/test_library.py` | 9850 | 入库 | 视频库测试源码；允许目录内且不匹配禁入路径。 |
+| `tools/research/fixed-camera/test_occlusion_review.py` | 11238 | 入库 | 遮挡复核与评分掩码测试源码；允许目录内且不匹配禁入路径。 |
+| `tools/research/fixed-camera/test_on_demand.py` | 4302 | 入库 | 按需准备测试源码；允许目录内且不匹配禁入路径。 |
+| `tools/research/fixed-camera/test_partial_confirmation.py` | 6354 | 入库 | 分段确认容错测试源码；允许目录内且不匹配禁入路径。 |
+| `tools/research/fixed-camera/test_policy_v3.py` | 8172 | 入库 | 策略权限测试源码；允许目录内且不匹配禁入路径。 |
+| `tools/research/fixed-camera/test_sampling_ui.py` | 6169 | 入库 | 采样界面测试源码；允许目录内且不匹配禁入路径。 |
+| `tools/research/fixed-camera/test_shortcuts.py` | 17109 | 入库 | 快捷键与叠加层测试源码；允许目录内且不匹配禁入路径。 |
+| `tools/research/fixed-camera/test_truth_migration.py` | 5527 | 入库 | 真值格式迁移测试源码，不是真值数据文件；允许目录内且不匹配禁入路径。 |
+| `tools/research/fixed-camera/ui_messages.py` | 3764 | 入库 | 界面错误信息源码；允许目录内且不匹配禁入路径。 |
+
+根目录会话目录、临时截图、调试脚本和 design-qa.md 按已有排除决策继续不入库，留在原处。新增源码中没有媒体、模型、证书、key 或 .env；凭据结论仍以提交前 Gitleaks 为准。提交标题/正文按第 7 组要求，计划的现行提交数下限为 9，文件数仅记录实际值。
 
 ## 执行记录（执行者填写）
 
@@ -21,7 +56,7 @@
 - [x] 第 3 步 第 4 组提交（固定机位工具）
 - [x] 第 3 步 第 5 组提交（文档）
 - [x] 第 3 步 第 6 组提交（固定机位试点真值与验证报告）
-- [ ] 10:00 追加决策：第 7 组增量快照
+- [x] 10:00 追加决策：第 7 组增量快照已完成（d97c189d）
 - [ ] 第 4 步 提交后总检
 - [ ] 第 5 步 推送前核远程
 - [ ] 第 6 步 推送
@@ -49,6 +84,9 @@
 | 2026-10-15 01:04:59 +09:00 | 停止回传：codex/wip 镜像 | 推送成功 | git push --force-with-lease origin HEAD:refs/heads/codex/wip exit 0，输出 [new branch] HEAD -> codex/wip。镜像含六组提交，顶端 e9e376f6；日志未提交，因此不在镜像内。正式分支未推送。 |
 | 2026-10-15 10:00:51 +09:00 | 第 4 步：提交后状态总检 | 停止 | 完整读取指定的本地 PLAN.md，沿用六组已完成记录，只执行一次 git status --short。Git exit 0、stderr 为空；19 个已跟踪修改、7 个新源码文件及执行日志不在允许剩余项内，核对执行器 exit 20。立即停止，只更新本日志；未运行后续总检或任何提交、推送。 |
 | 2026-10-15 16:55:49 +09:00 | 远程协调续接与停止回传 | 迁移停止，执行回传 | 已读 PLAN.md 版本 980b5e04；远程 REPLY.md 尚不存在，无上次已读版本可比较。六组提交已完成，不重复提交；19 个已跟踪修改和 7 个新源码文件仍未获处理决策。按本轮用户指令先提交本日志、镜像 codex/wip，再创建 REPLY.md 回传。实际提交与推送结果以 REPLY.md 为准。 |
+| 2026-10-15 17:07 +09:00 | 纠正旧缓存，执行 10:00 决策第 1 项 | 已提交并镜像 | fetch exit 0、完整读取 PLAN.md 2a1a284b；更正日志提交 7eef0a0b5a9a0cecad6e433c8cea1accb083e454，暂存 Gitleaks exit 0、no leaks found，镜像 push exit 0：6fb82938..7eef0a0b。 |
+| 2026-10-15 17:09 +09:00 | 第 7 组逐文件判定、暂存与扫描 | 通过 | 26 个路径逐个记录，全部小于 1 MB、不匹配禁入路径；26 份工作区 SHA256 与本轮开始快照一致；显式暂存恰好 26 项，Gitleaks exit 0、no leaks found，扫描约 101973 bytes。没有改应用代码，没有运行测试。 |
+| 2026-10-15 17:09 +09:00 | 第 7 组提交 | 通过 | git commit -F .tmp-tests/github-migration-preflight-20261014/GROUP-7-COMMIT-MESSAGE.txt exit 0；提交 d97c189d50cd80485855b8b2e8bc9df67a5f38a8，26 files changed, 1623 insertions(+), 138 deletions(-)。正文含全部路径与阶段性快照声明。 |
 
 ## 2026-10-15 16:55:49 JST：远程协调接续与需要决策
 
