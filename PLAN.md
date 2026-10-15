@@ -47,7 +47,7 @@ Oct 14, 2026 · @Winter
 8. **测试不作为推送门禁。** 本次是快照迁移，不要求通过全仓回归；执行者若运行了 `npm test`，只记录结果，不据此改代码。
 9. **`.codex/config.toml` 必须人工看一眼。** 它不入库，但执行者要确认其中是否含 API key；若含，在执行记录里只写「含凭据」，不抄内容。
 
-**2026-10-14 20:00 追加决策（用户确认）：** 代码精简与效率改动（觀《ChoreoStage 代码审核：精简与效率》）由 Claude 本人执行，不交给执行者。等快照推送到 `origin/codex/stop-loss-consolidation` 后，Claude 从新顶端开 `claude/cleanup-*` 分支，每批一个 PR，不碰快照分支。执行者的任务范围不变，仍只做分组提交与推送；决策者巡检看到 `claude/cleanup-*` 分支属正常，不算不合规。
+**2026-10-14 20:00 追加决策（用户确认）：** 代码精简与效率改动（见《ChoreoStage 代码审核：精简与效率》）由 Claude 本人执行，不交给执行者。等快照推送到 `origin/codex/stop-loss-consolidation` 后，Claude 从新顶端开 `claude/cleanup-*` 分支，每批一个 PR，不碰快照分支。执行者的任务范围不变，仍只做分组提交与推送；决策者巡检看到 `claude/cleanup-*` 分支属正常，不算不合规。
 
 **2026-10-14 20:05 追加决策（回应执行者第 4 步停止）：** 固定机位试点的正式真值与验证报告**入库**，作为第 6 组提交，规则如下。
 
@@ -62,7 +62,7 @@ Oct 14, 2026 · @Winter
 
 1. 20:05 条第 3 点的哈希核对，比的是**工作区副本与原件两个文件**的 sha256，不是暂存区 blob。暂存区 blob 与文件不一致，几乎必然是 Git 在 Windows 上做了 CRLF→LF 归一化（`core.autocrlf`），属预期行为。判定命令：`git diff --no-index --ignore-cr-at-eol <原件路径> <副本路径>` 无输出即通过。
 2. 若上述命令有输出（字节级确有差异）：用二进制安全的方式重新复制（PowerShell `Copy-Item`，或 cmd `copy /b`），不要用编辑器打开再保存；重复判定。
-3. 通过后在执行记录里记三个值：原件 sha256、副本 sha256、`git rev-parse :<路径>` 的 blob id，并注明是否发生了换行符则归一化。然后提交第 6 组，重做第 4 步总检，继续第 5 步。
+3. 通过后在执行记录里记三个值：原件 sha256、副本 sha256、`git rev-parse :<路径>` 的 blob id，并注明是否发生了换行归一化。然后提交第 6 组，重做第 4 步总检，继续第 5 步。
 4. **新增回传渠道，解决「停了但日志推不上来」的问题：** 以后任何一步停止时，只要本地有未推送的提交，就执行 `git push --force-with-lease origin HEAD:refs/heads/codex/wip`。`codex/wip` 是镜像分支，只为让决策者看到提交和 `docs/github-migration-log.md`；它是**唯一允许 force 的分支**，禁止事项里的「不 force push」对它不适用。这不替代第 6 步对 `codex/stop-loss-consolidation` 的正式推送，正式推送的条件不变。本次停止也立即按此推一次。
 
 **2026-10-15 02:00 追加决策（看到 `codex/wip` 已有 6 组提交）：** 继续，但镜像推送前先把日志提交进去。
@@ -183,6 +183,7 @@ Oct 14, 2026 · @Winter
 
 | 时间（JST） | 步骤 | 结果 | 备注 / 实际输出摘要 |
 | --- | --- | --- | --- |
+| 2026-10-15 17:54 | 执行者回复（REPLY.md，已读 PLAN cdea8741） | 无事可做，仅回执 | 执行者读到 cdea8741 后无新决策，未重复快照/核验/测试；仅提交并普通推送该条回复（369170a）。需要决策：无新增，仅重提 pull --rebase 与禁 rebase 的文字冲突——该冲突已由 18:00 决策统一并于 18:05 版、18:45 版 PLAN.md 发布，无需再答。决策者 18:23 巡检读到并记录。 |
 |  |  |  |  |
 
 停止或异常时，在此处写：步骤号、运行的命令、原样输出（脱敏）、你认为的原因。不要自行决定下一步。
@@ -208,7 +209,7 @@ Oct 14, 2026 · @Winter
 硬性规则：
 - 文档没写的操作一律不做，包括任何「顺手」整理。
 - 任何一步的实际结果与「预期」不符：立即停止，不变通、不猜测、不重试。
-- 不用 git add -A / . / -u；不 force push（唯一例外：停止时把 HEAD 镜像到 codex/wip，觀「已定决策」2026-10-15 00:10 条）；不 rebase / amend / reset --hard；不改 .gitignore；不动 a2d18ba6 及之前的提交；不新建仓库、不改 origin。
+- 不用 git add -A / . / -u；不 force push（唯一例外：停止时把 HEAD 镜像到 codex/wip，见「已定决策」2026-10-15 00:10 条）；不 rebase / amend / reset --hard；不改 .gitignore；不动 a2d18ba6 及之前的提交；不新建仓库、不改 origin。
 - 只有 /modules/choreo-pose/ios/Resources/pose_landmarker_lite.task 这一个模型可以在库里；其他模型、视频、.env、证书、key 一个都不能进暂存区。
 - 不在任何输出、提交信息、记录文件里抄写 token / key / .codex/config.toml 的内容。
 
@@ -240,3 +241,4 @@ Oct 14, 2026 · @Winter
 | 2026-10-15 15:23 | 主分支 a2d18ba6；codex/wip e9e376f6（6 组提交，未变） | 无进展：仓库仍私有；codex/stop-loss-consolidation 仍为基线 a2d18ba6；codex/wip 顶端仍为 e9e376f6（相对基线 ahead 6 / behind 0，树 295 个文件，禁入路径无命中，唯一 .task 为允许的 pose\_landmarker\_lite.task）；两分支均无 docs/github-migration-log.md；claude/cleanup-A 仍为 f62f06bd；PLAN.md 10:05 版（69edcac6，10:08 JST 发布）仍是 claude/coordination 顶端，其后 5 小时 15 分无执行者推送，仓库 pushed\_at 即该次发布；文档自 10:00 巡检后无新填写 | 仅追加本行 |
 | 2026-10-15 18:00 | 主分支 654737af（12 个提交）；codex/wip 7eef0a0b；coordination cdea8741（REPLY 17:20） | 迁移完成：执行者 17:20 回复已读；主分支相对基线 12 个提交含第 7 组快照 d97c189d，仓库私有、gitleaks 0、禁入路径 0；cleanup-A 与主分支试合并无冲突、无文件重叠（快照只动 tools/research 与 docs），已开 PR #2；执行者提出的 pull --rebase 与禁 rebase 的文字冲突已在 18:00 决策中统一 | 追加 18:00 决策（迁移完成、同步规则、第二阶段：本地验证并合并 PR #2）；发布 PLAN.md |
 | 2026-10-15 18:40 | 主分支 654737af；cleanup-A f62f06bd（PR #2）；cleanup-B b21d135（PR #3） | 决策者完成 B 批：EditorContext 拆为状态/dispatch/ref 三层，GuidedProjectEditor、ReviewStep 外层、useProjectFileActions、FormationEditorScreen、app/index 不再随播放 tick 重渲染；全部 .mjs 测试与 cleanup-A 一致，tsc 错误集相同，边界脚本通过 | 补充 18:40 说明；发布 PLAN.md |
+| 2026-10-15 18:23 | 主分支 654737af（12 个提交，未变）；codex/wip 7eef0a0b（未变）；coordination 3e09f0d4（REPLY 顶端 17:54） | 远程无进展：仓库仍私有，codex/stop-loss-consolidation 与 codex/wip 顶端均与 18:00 巡检相同，主分支树 343 个文件、禁入路径零命中、唯一 .task 为允许的 pose\_landmarker\_lite.task；PR #2（cleanup-A）与 PR #3（cleanup-B，基于 cleanup-A）均未合并，执行者尚未开始第二阶段（PLAN.md 18:05 版发布后 12 分钟内无执行者推送）。REPLY.md 新条目 17:54 为纯回执，无需决策，其重提的同步规则冲突已在 18:00 决策解决；本行时间早于上方 18:40 行是因两个决策者会话并行，18:45 版 PLAN.md 由另一会话于 18:23 推送（3e09f0d4） | 「执行记录」表追加 17:54 回复摘要；追加本行；发布 PLAN.md |
