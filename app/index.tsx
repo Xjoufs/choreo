@@ -30,7 +30,7 @@ import type { SavedProjectListEntry } from "../src/services/projectStorage";
 import { createEditableProject, projectFileToRestoreData } from "../src/services/projectRestore";
 import { resolveProjectVideo } from "../src/services/projectVideoStorage";
 import { useChoreography } from "../src/state/useChoreography";
-import { useEditor } from "../src/state/useEditor";
+import { useEditorDispatch } from "../src/state/useEditor";
 import { projectDraftFingerprint } from "../src/state/projectDraft";
 import type { VideoInfo } from "../src/types/video";
 
@@ -73,7 +73,7 @@ export default function HomeScreen() {
   const { state, dispatch } = useChoreography();
   const projectActions = useProjectFileActions();
   const { cancelPendingProjectChange } = projectActions;
-  const { dispatch: editorDispatch } = useEditor();
+  const editorDispatch = useEditorDispatch();
   const { pickVideo, isRealPickerAvailable, isLoading } = useVideoPicker();
   const { t } = useTranslation();
   const [savedProjects, setSavedProjects] = useState<SavedProjectListEntry[]>([]);

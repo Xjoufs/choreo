@@ -4,7 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE } from "../../constants/theme";
 import { useChoreography } from "../../state/useChoreography";
-import { useEditor } from "../../state/useEditor";
+import { useEditor, useEditorDispatch } from "../../state/useEditor";
 import type { Formation } from "../../types/formation";
 import type { FormationTransition } from "../../types/nativePose";
 import VideoPanel from "../VideoPanel";
@@ -14,9 +14,10 @@ import {
   buildFormationReviewPresentation,
   buildIdentityResolutionSteps,
   type FormationReviewGroup,
+  type FormationReviewPresentation,
   type IdentityReviewDecision,
 } from "./reviewPresentation";
-import { buildReviewVideoLabels } from "./reviewVideoOverlay";
+import { buildReviewVideoLabels, type ReviewVideoLabel } from "./reviewVideoOverlay";
 
 export interface ReviewStepProps {
   pendingApplication: boolean;
@@ -31,6 +32,38 @@ export interface ReviewStepProps {
   onConfirmFormationReview: (formationId: string) => void;
   onConfirmTransitionReview: (transitionId: string) => void;
   onRelinkVideo: () => void;
+}
+
+type ReviewLabelSource = Omit<Parameters<typeof buildReviewVideoLabels>[0], "currentTime">;
+
+/**
+ * The only part of the review step that follows the playhead. It subscribes to
+ * the full editor state so the labels track the video at ~10 Hz while the rest
+ * of ReviewStep (sequence, decisions, cards) only re-renders on real changes.
+ */
+function ReviewVideo({
+  labelSource,
+  showEmptyHint,
+  onRelinkVideo,
+}: {
+  labelSource: ReviewLabelSource | null;
+  showEmptyHint: boolean;
+  onRelinkVideo: () => void;
+}) {
+  const { state: editor } = useEditor();
+  const currentTime = editor.currentTime;
+  const reviewLabels: ReviewVideoLabel[] = useMemo(
+    () => labelSource ? buildReviewVideoLabels({ ...labelSource, currentTime }) : [],
+    [labelSource, currentTime],
+  );
+  return (
+    <>
+      <VideoPanel reviewLabels={reviewLabels} onRelinkVideo={onRelinkVideo} />
+      {showEmptyHint && reviewLabels.length === 0 ? (
+        <Text style={styles.videoHint}>这个时刻没有看清人物，请前后拖动视频再确认。</Text>
+      ) : null}
+    </>
+  );
 }
 
 export default function ReviewStep({
@@ -48,7 +81,7 @@ export default function ReviewStep({
   onRelinkVideo,
 }: ReviewStepProps) {
   const { state } = useChoreography();
-  const { state: editor, dispatch: editorDispatch } = useEditor();
+  const editorDispatch = useEditorDispatch();
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [detailsExpanded, setDetailsExpanded] = useState(false);
   const emptyPreview = state.analysisPreview != null && state.analysisPreview.formations.length === 0;
@@ -67,7 +100,10 @@ export default function ReviewStep({
     ? previewAnalysis.formationTransitions
     : state.formationTransitions;
   const videoDuration = state.videoInfo?.duration;
-  const reviewPresentation = buildFormationReviewPresentation(formations, videoDuration);
+  const reviewPresentation: FormationReviewPresentation = useMemo(
+    () => buildFormationReviewPresentation(formations, videoDuration),
+    [formations, videoDuration],
+  );
   const sequence = useMemo(
     () => buildReviewSequence(formations, transitions, videoDuration),
     [formations, transitions, videoDuration],
@@ -117,16 +153,18 @@ export default function ReviewStep({
       currentDecision!.dancerId,
     ]),
   ), [currentDecision]);
-  const reviewLabels = state.videoStatus === "loaded" && selectedFormation && displayedAnalysis
-    ? buildReviewVideoLabels({
-        frames: displayedAnalysis.frames,
-        dancers: selectedFormation.dancers,
-        currentTime: editor.currentTime,
-        sampleFps: displayedAnalysis.sampleFps,
-        highlightedTrackIds: currentDecision?.sourceTrackIds,
-        reviewTrackLabels,
-      })
-    : [];
+  const reviewLabelSource: ReviewLabelSource | null = useMemo(
+    () => state.videoStatus === "loaded" && selectedFormation && displayedAnalysis
+      ? {
+          frames: displayedAnalysis.frames,
+          dancers: selectedFormation.dancers,
+          sampleFps: displayedAnalysis.sampleFps,
+          highlightedTrackIds: currentDecision?.sourceTrackIds,
+          reviewTrackLabels,
+        }
+      : null,
+    [state.videoStatus, selectedFormation, displayedAnalysis, currentDecision?.sourceTrackIds, reviewTrackLabels],
+  );
 
   const resolveCurrentDecision = (dancerId?: number) => {
     if (!hasPlayableVideo || !selectedFormation || !currentDecision) return;
@@ -226,7 +264,11 @@ export default function ReviewStep({
             ) : null}
           </View>
         ) : null}
-        <VideoPanel reviewLabels={reviewLabels} onRelinkVideo={onRelinkVideo} />
+        <ReviewVideo
+          labelSource={reviewLabelSource}
+          showEmptyHint={hasPlayableVideo && currentDecision !== null}
+          onRelinkVideo={onRelinkVideo}
+        />
       </View>
       {!hasPlayableVideo && state.videoStatus !== "loading" ? (
         <View style={styles.questionCard}>
@@ -238,9 +280,6 @@ export default function ReviewStep({
             <Text style={styles.secondaryButtonText}>重新关联视频</Text>
           </Pressable>
         </View>
-      ) : null}
-      {hasPlayableVideo && currentDecision && reviewLabels.length === 0 ? (
-        <Text style={styles.videoHint}>这个时刻没有看清人物，请前后拖动视频再确认。</Text>
       ) : null}
 
       <CurrentReviewQuestion

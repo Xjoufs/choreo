@@ -12,7 +12,7 @@ import {
   saveProject,
 } from "../services/projectStorage";
 import { useChoreography } from "../state/useChoreography";
-import { useEditor } from "../state/useEditor";
+import { useEditorDispatch, useEditorStateRef } from "../state/useEditor";
 import { hasUnsavedProjectChanges, projectDraftFingerprint } from "../state/projectDraft";
 
 export type ProjectChangeDecision = "cancel" | "discard" | "save";
@@ -44,7 +44,8 @@ export function useProjectFileActions({
   beforeProjectRestore,
 }: UseProjectFileActionsOptions = {}): ProjectFileActions {
   const { state: choreography, dispatch } = useChoreography();
-  const { state: editor, dispatch: editorDispatch } = useEditor();
+  const editorDispatch = useEditorDispatch();
+  const editorState = useEditorStateRef();
   const { t } = useTranslation();
   const hasUnsavedChanges = useMemo(() => hasUnsavedProjectChanges(choreography), [choreography]);
   const [saveStatus, setSaveStatus] = useState<ProjectFileActions["saveStatus"]>("idle");
@@ -54,8 +55,8 @@ export function useProjectFileActions({
   const saveRequest = useRef(0);
   const importRequest = useRef(0);
   const mounted = useRef(true);
-  const latest = useRef({ choreography, editor });
-  latest.current = { choreography, editor };
+  const latest = useRef({ choreography });
+  latest.current = { choreography };
   const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const finishProjectChange = useCallback((request: PendingProjectChange, allowed: boolean) => {
     if (pendingChange.current !== request) return;
@@ -99,7 +100,8 @@ export function useProjectFileActions({
   const cancelPendingImport = useCallback(() => { importRequest.current += 1; }, []);
 
   const save = useCallback(async () => {
-    const { choreography, editor } = latest.current;
+    const { choreography } = latest.current;
+    const editor = editorState.current;
     const request = ++saveRequest.current;
     const projectId = choreography.projectId;
     const fingerprint = projectDraftFingerprint(choreography);
@@ -174,7 +176,7 @@ export function useProjectFileActions({
 
   const exportProject = useCallback(async () => {
     try {
-      const json = exportProjectJSON(choreography, editor);
+      const json = exportProjectJSON(choreography, editorState.current);
       const file = new File(Paths.cache, `choreostage-${Date.now()}.dance`);
       file.create({ overwrite: true });
       file.write(json);
@@ -190,7 +192,7 @@ export function useProjectFileActions({
     } catch {
       Alert.alert(t("settings", "error"), t("settings", "export_failed"));
     }
-  }, [choreography, editor, t]);
+  }, [choreography, editorState, t]);
 
   const importProject = useCallback(async () => {
     const request = ++importRequest.current;

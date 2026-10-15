@@ -162,7 +162,9 @@ test("F01 saved draft baseline survives hook remount and playback does not dirty
   const saved = h.actions.reduce(choreographyReducer, dirtyState());
   h.unmount();
   const next = harness(); next.state = saved;
-  next.stubs.useEditor.useEditor = () => ({ state: { ...editorState(), currentTime: 117, isPlaying: false }, dispatch() {} });
+  const playedEditor = { ...editorState(), currentTime: 117, isPlaying: false };
+  next.stubs.useEditor.useEditor = () => ({ state: playedEditor, dispatch() {} });
+  next.stubs.useEditor.useEditorStateRef = () => ({ current: playedEditor });
   const actions = next.render(next.load("src/hooks/useProjectFileActions.ts").useProjectFileActions);
   assert.equal(actions.hasUnsavedChanges, false);
   assert.equal(await actions.confirmProjectChange(), true);

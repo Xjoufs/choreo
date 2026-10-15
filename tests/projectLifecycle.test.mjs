@@ -93,7 +93,11 @@ function harness(initialDisk = null) {
     "expo-sharing": {},
     LanguageContext: { useTranslation: () => ({ t: (_group, key) => key }) },
     useChoreography: { useChoreography: () => ({ state, dispatch: (action) => actions.push(action) }) },
-    useEditor: { useEditor: () => ({ state: editorState(), dispatch: (action) => editorActions.push(action) }) },
+    useEditor: {
+      useEditor: () => ({ state: editorState(), dispatch: (action) => editorActions.push(action) }),
+      useEditorDispatch: () => (action) => editorActions.push(action),
+      useEditorStateRef: () => ({ get current() { return editorState(); } }),
+    },
     useVideoPicker: { useVideoPicker: () => ({ isRealPickerAvailable: false, isLoading: false }) },
   };
   const cache = new Map();
