@@ -72,6 +72,17 @@ Oct 14, 2026 · @Winter
 3. 第 6 组的 `VERIFICATION.json` 若已按 00:10 条判定通过，在日志里记三个值后不必再动它。
 4. 决策者侧进度：代码清理 A 批已在 `e9e376f6` 之上做完并推到 `claude/cleanup-A`（`f62f06bd`，-3,703 行 / +42 行）。等 `codex/stop-loss-consolidation` 快进到包含 `e9e376f6` 后再开 PR。执行者不需要对此做任何事，也不要合并它。
 
+**2026-10-15 10:00 追加决策（回应第 4 步「仍有 14 个已跟踪修改、6 个新源码文件」）：** 这些是预检（10-14 14:22）之后本机继续产生的改动，不在六组清单里是正常的。不要丢，也不要混进前六组，按下面处理。
+
+1. 先把执行记录提交并镜像：`git add docs/github-migration-log.md && git commit -m "docs: 迁移执行记录（<JST 时间>）"`，然后 `git push --force-with-lease origin HEAD:refs/heads/codex/wip`。这一步不等任何判断，先做。
+2. 对这 20 个文件逐个判定，结果写进执行记录（路径 + 判定 + 理由一句）：
+   - 路径在 `src/`、`tests/`、`tools/`、`modules/`、`scripts/`、`docs/`、`app/` 之下，且不是「已定决策」第 5 条列出的不入库文件、不匹配第 4 步的禁入 grep → **入库**。
+   - 其余（根目录临时文件、会话产物、调试脚本）→ 不入库，留在工作区。
+3. 入库的文件作为**第 7 组**提交，标题 `chore: 迁移期间的增量改动快照`，正文列出全部文件路径，并写一句「预检基线之后本机产生，未经过分组审阅」。提交前照常 `gitleaks git --pre-commit --staged --redact`。
+4. 第 7 组提交后重做第 4 步总检：`git status --short` 应只剩不入库文件；grep 过滤无输出；Gitleaks 0 命中；`ff-ok`。然后进入第 5、6 步，正式推送。
+5. 验收表相应调整：新提交数 ≥ 9（7 组 + ≥ 1 日志 + 1 核验）；`git diff --name-only a2d18ba6..HEAD` 行数和远程树文件数在原预期上各加第 7 组的文件数，执行者记实际值即可，不再要求等于某个数。
+6. 若判定过程中有任何一个文件拿不准（看起来像数据、像凭据、超过 1 MB），单独列出并停止，不要猜。
+
 ## 执行步骤
 
 按顺序执行，每步的「预期」不满足就停止，把实际输出写进「执行记录」。所有命令在仓库根目录运行。
@@ -79,7 +90,7 @@ Oct 14, 2026 · @Winter
 1. **核对起点。** `git rev-parse --abbrev-ref HEAD` → 预期 `codex/stop-loss-consolidation`。 `git rev-parse HEAD` → 预期 `a2d18ba6055ab7cab1423d3c819a02c8d4fe72bc`。 `git fetch origin && git rev-parse origin/codex/stop-loss-consolidation` → 预期同上。 `git diff --quiet HEAD -- .gitignore && echo clean` → 预期 `clean`（本地 `.gitignore` 与已推送版本一致）。 `gh auth status` → 预期已登录；未登录则停止，请用户在本机执行 `gh auth login`。
 2. **人工检查不入库文件。** 打开 `.codex/config.toml`，确认是否含 key；读 `design-qa.md`，按「已定决策」第 7 条判定去向。两项结论写入执行记录。
 3. **逐组提交，共 6 组。** 对每一组： a. 按「分组提交清单」用 `git add <路径...>` 显式添加；禁止 `-A`、`.`、`-u`。 b. `git status --short` → 预期暂存区只有本组文件，且无 `.codex/`、`.reasonix/`、`cmd_`、`__pycache__`、`.tmp-`、`_debug_check` 字样。 c. `gitleaks git --pre-commit --staged --redact` → 预期 exit 0、0 命中；非 0 则停止。 d. `git commit -F <本组提交信息文件>`，提交信息见清单。 e. 记录提交 SHA。
-4. **提交后总检。** `git status --short` → 预期只剩䀌已定决策」第 5 条列出的不入库文件（以及 `design-qa.md`，若判定不入库）。 `git diff --name-only a2d18ba6..HEAD | grep -iE '(^|/)(\.codex|\.reasonix|\.superpowers|cmd_|__pycache__)|\.tmp-|_debug_check|\.(mp4|mov|m4v|webm|pt|pth|onnx|mlmodel|mlpackage|tflite|pyc|env)$'` → 预期无输出。 `gitleaks git --log-opts="a2d18ba6..HEAD" --redact` → 预期 exit 0、0 命中。 `git merge-base --is-ancestor a2d18ba6 HEAD && echo ff-ok` → 预期 `ff-ok`。
+4. **提交后总检。** `git status --short` → 预期只剩「已定决策」第 5 条列出的不入库文件（以及 `design-qa.md`，若判定不入库）。 `git diff --name-only a2d18ba6..HEAD | grep -iE '(^|/)(\.codex|\.reasonix|\.superpowers|cmd_|__pycache__)|\.tmp-|_debug_check|\.(mp4|mov|m4v|webm|pt|pth|onnx|mlmodel|mlpackage|tflite|pyc|env)$'` → 预期无输出。 `gitleaks git --log-opts="a2d18ba6..HEAD" --redact` → 预期 exit 0、0 命中。 `git merge-base --is-ancestor a2d18ba6 HEAD && echo ff-ok` → 预期 `ff-ok`。
 5. **推送前再核远程。** `git ls-remote origin refs/heads/codex/stop-loss-consolidation` → 预期仍是 `a2d18ba6…`；不是则停止（有人在远程动过分支，需用户决定）。
 6. **推送。** `git push origin codex/stop-loss-consolidation` → 不加任何 `--force` 变体。预期输出含 `a2d18ba6..<新HEAD>`。
 7. **推送后核验并回填「验收与回报格式」表。** `gh repo view Xjoufs/choreo --json isPrivate,visibility` → 预期 `isPrivate: true`。 `gh api repos/Xjoufs/choreo/branches/codex/stop-loss-consolidation --jq .commit.sha` → 预期等于本地 HEAD。 `gh api repos/Xjoufs/choreo --jq .size` → 记录（KB）。 `gh api "repos/Xjoufs/choreo/git/trees/$(git rev-parse HEAD)?recursive=1" --jq '[.tree[]|select(.type=="blob")]|length'` → 记录文件数，预期约 300。 `gh api "repos/Xjoufs/choreo/git/trees/$(git rev-parse HEAD)?recursive=1" --jq '[.tree[]|select(.type=="blob")]|sort_by(-.size)|.[0:10]|.[]|"\(.size) \(.path)"'` → 记录最大 10 个文件，预期第 1 名是模型 5,777,746 字节，第 2 名 `package-lock.json`。
@@ -125,7 +136,7 @@ Oct 14, 2026 · @Winter
 | --- | --- | --- |
 | 远程 `isPrivate` | `true` |  |
 | 远程分支顶端 SHA | 等于本地 `git rev-parse HEAD` |  |
-| 本地 HEAD 是否 `a2d18ba6` 的后代 | 是，≥ 8 个新提交（6 组 + ≥ 1 个日志提交 + 1 个推送核验） |  |
+| 本地 HEAD 是否 `a2d18ba6` 的后代 | 是，≥ 9 个新提交（7 组 + ≥ 1 个日志提交 + 1 个推送核验） |  |
 | 5 个提交的 SHA 与标题 | 与「分组提交清单」一致 |  |
 | `git diff --name-only a2d18ba6..HEAD` 行数 | 178 或 179 + 第 6 组文件数（含 docs/github-migration-log.md） |  |
 | 禁入路径过滤（第 4 步 grep） | 无输出 |  |
@@ -206,3 +217,7 @@ Oct 14, 2026 · @Winter
 | 2026-10-15 00:10 | a2d18ba6（远程未动；本地 5 组提交 + 第 6 组已暂存） | 执行者已改为从 GitHub 读 PLAN.md；第 6 组 VERIFICATION.json 暂存 blob 与原件哈希不一致而停止，判断为 CRLF 归一化 | 哈希核对改为文件对文件（忽略 CR）；新增 codex/wip 镜像分支作为停止时的回传渠道（唯一允许 force） |
 | 2026-10-15 00:23 | `a2d18ba6` | 无进展：仓库仍私有，分支顶端未变（相对基线 identical），镜像分支 codex/wip 不存在，远程仍无 docs/github-migration-log.md；PLAN.md 00:15 版已于 00:13 JST 在 claude/coordination 发布（980b5e04），距本次巡检仅 10 分钟，执行者尚未按新决策推送 | 仅追加本行 |
 | 2026-10-15 02:00 | 主分支 a2d18ba6；codex/wip e9e376f6（6 组提交） | 镜像分支已出现，6 组提交合规；日志未入镜像（未提交） | 决策：镜像推送前先提交日志；验收提交数改为 ≥ 8；记录 cleanup-A 已推送待开 PR |
+| 2026-10-15 03:23 | 主分支 a2d18ba6；codex/wip e9e376f6（6 组提交，未变） | 无进展：仓库仍私有；codex/stop-loss-consolidation 仍为基线 a2d18ba6；codex/wip 顶端仍为 e9e376f6（最后提交 2026-10-15 01:02 JST），树 295 个文件、禁入路径无命中、唯一 .task 为允许的 pose\_landmarker\_lite.task；两分支均无 docs/github-migration-log.md；claude/cleanup-A 仍为 f62f06bd；PLAN.md 02:05 版已于 02:13 JST 在 claude/coordination 发布（71dfcd2e），其后 1 小时 10 分无执行者推送 | 仅追加本行 |
+| 2026-10-15 06:22 | 主分支 a2d18ba6；codex/wip e9e376f6（6 组提交，未变） | 无进展：仓库仍私有；codex/stop-loss-consolidation 仍为基线 a2d18ba6；codex/wip 顶端仍为 e9e376f6（最后提交 2026-10-15 01:02 JST，相对基线 ahead 6 / behind 0，文件清单与 02:00 核验一致）；两分支均无 docs/github-migration-log.md；claude/cleanup-A 仍为 f62f06bd；PLAN.md 02:05 版（71dfcd2e，02:13 JST 发布）仍是 claude/coordination 顶端，其后 4 小时 09 分无执行者推送，仓库 pushed\_at 即该次发布 | 仅追加本行 |
+| 2026-10-15 09:22 | 主分支 a2d18ba6；codex/wip e9e376f6（6 组提交，未变） | 无进展：仓库仍私有；codex/stop-loss-consolidation 仍为基线 a2d18ba6；codex/wip 顶端仍为 e9e376f6（相对基线 ahead 6 / behind 0，树 295 个文件，禁入路径无命中）；两分支均无 docs/github-migration-log.md；claude/cleanup-A 仍为 f62f06bd；PLAN.md 02:05 版（71dfcd2e，02:13 JST 发布）仍是 claude/coordination 顶端，其后 7 小时 09 分无执行者推送，仓库 pushed\_at 即该次发布 | 仅追加本行 |
+| 2026-10-15 10:00 | 主分支 a2d18ba6；codex/wip e9e376f6 | 执行者第 4 步停止：六组之外还有 14 个已跟踪修改 + 6 个新源码文件（预检后新产生），日志未提交 | 决策：先提交日志并镜像；按路径规则判定后作为第 7 组「增量改动快照」入库；验收数改为 ≥ 9 |
