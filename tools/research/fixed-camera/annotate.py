@@ -9,7 +9,7 @@ from tkinter import filedialog, messagebox, ttk
 from PIL import Image, ImageTk
 
 import ground_truth as gt
-from bundle_io import EDITABLE, load_bundle, open_draft, save_draft, save_json_new
+from bundle_io import EDITABLE, FrameReader, open_draft, save_draft, save_json_new
 from continuation import load_appearance, assign_with_continuation
 from policy import authorize_asset, digest, read_json
 from ui_messages import explain_error
@@ -22,7 +22,8 @@ TEXT_INPUT_WIDGETS = (ttk.Entry,ttk.Spinbox,ttk.Combobox,tk.Entry,tk.Spinbox,tk.
 class AnnotationApp:
     def __init__(self, root, bundle_path, policy_path):
         self.root, self.bundle_path = root, Path(bundle_path).resolve()
-        self.bundle = load_bundle(self.bundle_path, policy_path)
+        self.frame_reader = FrameReader(self.bundle_path, policy_path)
+        self.bundle = self.frame_reader.bundle
         self.bundle_hash = digest(self.bundle_path)
         self.session = gt.new_session(self.bundle,self.bundle_hash)
         record = authorize_asset(read_json(policy_path),self.bundle['asset_id'],'annotation')
@@ -37,6 +38,9 @@ class AnnotationApp:
         self.image_index, self.playing, self.dirty = None, False, False
         self.play_timer = None
         self.paused_gap = None
+        self.pending_confirmation = []
+        self.occlusion_suggestions, self.active_occlusion = [], None
+        self.review_summary = tk.StringVar()
         self.dancer_id = tk.StringVar(value='1')
         self.expected_k = tk.StringVar(value=str(count))
         self.k_note = tk.StringVar(value=f'资料参考 K={self.reference_k if self.reference_k is not None else "未提供"}，未核实；请按画面修改。')
@@ -50,7 +54,7 @@ class AnnotationApp:
         self.speed = tk.StringVar(value='0.5')
         self.start_frame, self.end_frame = tk.StringVar(value='0'), tk.StringVar(value=str(len(self.bundle['frames'])-1))
         self.status, self.hint = tk.StringVar(), tk.StringVar()
-        root.title(f'固定机位 · 独立轨迹真值试用 — {self.bundle["asset_id"]}')
+        root.title(f'固定机位 · 独立轨迹真值标注 — {self.bundle["asset_id"]}')
         root.geometry(f'{min(1540,root.winfo_screenwidth()-60)}x{min(960,root.winfo_screenheight()-90)}')
         root.minsize(1120,720)
         style = ttk.Style(root)
@@ -88,10 +92,12 @@ class AnnotationApp:
         toggles.pack(fill='x',pady=6)
         for label,var in [('全部候选',self.all_boxes),('低分 <0.1',self.low_boxes),('轨迹 ID',self.show_tracks),('已删候选',self.show_ignored)]:
             ttk.Checkbutton(toggles,text=label,variable=var,command=self.render).pack(side='left')
-        ttk.Label(left,textvariable=self.status,wraplength=900).pack(anchor='w')
-        ttk.Label(left,textvariable=self.hint,foreground='#164b84',wraplength=900).pack(anchor='w',pady=(4,0))
-        self.shortcut_hint = ttk.Label(main,text='1–9选人/拖框 | A续接 | S切开 | B补框 | O遮挡 | D删除 | Z撤销 | 空格播放 | ←→检测帧 | Shift+←→原始帧 | Y确认中点 | F1–4阶段 | Ctrl+S保存/E导出',font=('Microsoft YaHei UI',9),foreground='#485565')
-        self.shortcut_hint.pack(fill='x',side='bottom',pady=(5,0))
+        self.status_label = ttk.Label(left,textvariable=self.status,wraplength=680)
+        self.status_label.pack(anchor='w')
+        self.hint_label = ttk.Label(left,textvariable=self.hint,foreground='#164b84',wraplength=680)
+        self.hint_label.pack(anchor='w',pady=(4,0))
+        self.shortcut_hint = ttk.Label(main,text='1–9选人 A续接 S切开 B补框 | O遮挡起止 Shift+O范围 Shift+U分不清 | D删除 Z撤销 空格播放 ←→检测帧 Shift+←→原帧 | J建议 Enter确认 Y中点 N待分配 | Ctrl+Enter复核 Ctrl+S保存/E导出',font=('Microsoft YaHei UI',9),foreground='#485565')
+        self.shortcut_hint.pack(fill='x',side='bottom',pady=(5,0),before=panes)
         controls = ttk.Frame(right,padding=(10,0,0,0))
         controls.pack(fill='both',expand=True)
         identity = ttk.Frame(controls)
@@ -141,30 +147,46 @@ class AnnotationApp:
         self.button(row,'拖框手动补 / 改框',lambda:self.draw_mode('manual'),side='left')
         self.button(assign,'下一步：逐段确认',lambda:self.set_stage('review'))
         ttk.Label(review,text='当帧独立真值草稿（虚线为未复核建议）',wraplength=340).pack(anchor='w')
-        self.truth_list = tk.Listbox(review,height=4,exportselection=False,font=('Microsoft YaHei UI',9))
+        self.truth_list = tk.Listbox(review,height=1,exportselection=False,font=('Microsoft YaHei UI',9))
         self.truth_list.pack(fill='x')
         self.truth_list.bind('<<ListboxSelect>>',self.pick_truth)
         row = ttk.Frame(review)
         row.pack(fill='x')
-        self.button(row,'删除所选真值框',self.delete_truth,side='left')
-        self.button(row,'拖框手动补 / 改框',lambda:self.draw_mode('manual'),side='left')
-        self.button(review,'仅此帧分配所选候选',self.assign_detection)
+        self.button(row,'删除所选框',self.delete_truth,side='left')
+        self.button(row,'手动补 / 改框',lambda:self.draw_mode('manual'),side='left')
+        self.button(row,'仅此帧分配',self.assign_detection,side='left')
         gap_row = ttk.Frame(review)
         gap_row.pack(fill='x')
         self.button(gap_row,'补齐空档（G）',self.gaps,side='left')
         self.button(gap_row,'确认中点继续（Y）',self.confirm_gap,side='left')
         range_row = ttk.Frame(review)
-        range_row.pack(fill='x',pady=(8,2))
+        range_row.pack(fill='x',pady=(2,2))
         ttk.Label(range_row,text='帧范围').pack(side='left')
         ttk.Entry(range_row,textvariable=self.start_frame,width=6).pack(side='left',padx=4)
         ttk.Label(range_row,text='至').pack(side='left')
         ttk.Entry(range_row,textvariable=self.end_frame,width=6).pack(side='left',padx=4)
         row = ttk.Frame(review)
         row.pack(fill='x')
-        for text,visibility in [('遮挡','occluded'),('出画','out_of_view'),('不可判定','unverifiable')]:
+        for text,visibility in [('遮挡','occluded'),('出画','out_of_view'),('分不清','uncertain')]:
             self.button(row,'范围'+text,lambda v=visibility:self.visibility(v),side='left')
         self.button(review,'已观看检测帧：确认范围（不采信插值）',self.confirm)
-        self.button(review,'下一步：导出',lambda:self.set_stage('export'))
+        suggestion_row = ttk.Frame(review)
+        suggestion_row.pack(fill='x')
+        self.button(suggestion_row,'下一遮挡建议（J）',self.next_occlusion,side='left')
+        self.button(suggestion_row,'确认建议（Enter）',self.confirm_occlusion,side='left')
+        ttk.Label(review,textvariable=self.review_summary,wraplength=340).pack(anchor='w')
+        pending_row = ttk.Frame(review)
+        pending_row.pack(fill='x')
+        self.pending_list = tk.Listbox(pending_row,height=1,exportselection=False,font=('Microsoft YaHei UI',9))
+        self.pending_list.pack(side='left',fill='x',expand=True)
+        scrollbar = ttk.Scrollbar(pending_row,command=self.pending_list.yview)
+        scrollbar.pack(side='right',fill='y')
+        self.pending_list.configure(yscrollcommand=scrollbar.set)
+        self.pending_list.bind('<<ListboxSelect>>',lambda e:self.safe(lambda:self.pick_pending(e)))
+        pending_actions = ttk.Frame(review)
+        pending_actions.pack(fill='x')
+        self.button(pending_actions,'下一待分配（N）',self.next_pending,side='left')
+        self.button(pending_actions,'下一步：导出',lambda:self.set_stage('export'),side='left')
         ttk.Label(export,text='仅导出检测采样帧。插值不参与评分；缺少确认时导出待补版本及帧清单，不作为完整真值。',wraplength=340).pack(anchor='w')
         self.button(export,'导出检测帧真值 / 待补版本',self.export)
         row = ttk.Frame(controls)
@@ -198,7 +220,9 @@ class AnnotationApp:
         self._ime_associate(self._ime_hwnd,context)
 
     def button(self,parent,text,command,side=None):
-        button = ttk.Button(parent,text=text,command=lambda:self.safe(command))
+        sections = getattr(self,'sections',{})
+        compact = any(parent is sections.get(stage) or parent.master is sections.get(stage) for stage in ('assign','review'))
+        button = ttk.Button(parent,text=text,command=lambda:self.safe(command),padding=(6,2) if compact else (6,5))
         button.pack(side=side or 'top',fill=None if side else 'x',pady=2,padx=1)
         return button
 
@@ -241,7 +265,7 @@ class AnnotationApp:
         self.expected_k.set(str(self.session['expected_k']))
         pending = self.next_dancer()
         self.dancer_id.set(str(pending or 1))
-        self.set_stage('setup' if pending is not None else 'export' if set(self.session['annotation_frame_indices']) <= set(self.session['reviewed_frames']) else 'assign')
+        self.set_stage('setup' if pending is not None else 'export' if set(self.session['annotation_frame_indices']) <= set(self.session['reviewed_frames']) else 'review' if self.session['reviewed_frames'] else 'assign')
 
     def apply_k(self):
         try:
@@ -286,8 +310,10 @@ class AnnotationApp:
         if self.history:
             self.session.update(self.history.pop())
             self.paused_gap = None
+            self.active_occlusion = None
             self.dirty = True
             self.resume_guidance()
+            self.refresh_pending()
             self.render()
 
     def require_closed_occlusion(self):
@@ -310,7 +336,9 @@ class AnnotationApp:
             for index in range(start,end+1):
                 gt.mark_visibility(self.session,index,dancer,'occluded')
             self.occlusion_start = None
-            self.hint.set(f'已标记 {dancer} 号主舞第 {start}–{end} 帧遮挡，尚未人工确认；Z 可一次撤销整个区间。')
+            gt.update_reviewed_frames(self.session,start,end)
+            self.refresh_pending()
+            self.hint.set(f'已确认 {dancer} 号主舞第 {start}–{end} 帧遮挡，无需画框；Z 可一次撤销整个区间。Ctrl+S 保存。')
         self.render()
         if self.occlusion_start is None:
             self.finish_gap_edit()
@@ -354,7 +382,8 @@ class AnnotationApp:
             'left':lambda:self.step(-1,raw=shift),
             'right':lambda:self.step(1,raw=shift),
             'home':lambda:self.go(0),'end':lambda:self.go(len(self.bundle['frames'])-1),
-            'return':self.select_setup,'c':self.assign_detection,'g':self.gaps,'t':self.seed,'y':self.confirm_gap,
+            'return':self.confirm_occlusion if self.stage == 'review' else self.select_setup,
+            'j':self.next_occlusion,'c':self.assign_detection,'g':self.gaps,'t':self.seed,'y':self.confirm_gap,'n':self.next_pending,
             'r':lambda:self.role.set(list(LABELS)[(list(LABELS).index(self.role.get())+1)%len(LABELS)]),
             'k':lambda:(self.set_stage('setup'),self.k_input.focus_set(),self.k_input.selection_range(0,'end')),
             'f1':lambda:self.set_stage('setup'),'f2':lambda:self.set_stage('assign'),
@@ -367,7 +396,7 @@ class AnnotationApp:
             for number,var in zip('1234',[self.all_boxes,self.low_boxes,self.show_tracks,self.show_ignored]):
                 commands[number] = lambda v=var:(v.set(not v.get()),self.render())
         elif shift and key in ('o','v','u'):
-            commands[key] = lambda:self.visibility({'o':'occluded','v':'out_of_view','u':'unverifiable'}[key])
+            commands[key] = lambda:self.visibility({'o':'occluded','v':'out_of_view','u':'uncertain'}[key])
         if key in commands:
             self.safe(commands[key])
             return 'break'
@@ -458,6 +487,9 @@ class AnnotationApp:
         gt.tracklet(self.session,self.selected_tracklet)
         self.remember()
         result = assign_with_continuation(self.session,self.selected_tracklet,role,dancer,self.appearance,enabled=self.auto_continue.get())
+        if self.next_dancer() is None:
+            gt.propose_occlusions(self.session)
+            self.refresh_pending()
         self.hint.set(f'已分配当前轨迹，自动续接 {max(0,len(result["assigned"])-1)} 条。{result["reason"]} 续接和插值均为未复核草稿；请到③逐段确认。')
         self.render()
 
@@ -467,6 +499,9 @@ class AnnotationApp:
         self.remember()
         self.session['ignored_detections'] = [r for r in self.session['ignored_detections'] if (r['frame_index'],r['detection_id']) != (self.index,self.selected_detection)]
         gt.label_detection(self.session,self.index,self.selected_detection,*self.selected_role())
+        if self.next_dancer() is None:
+            gt.update_reviewed_frames(self.session,self.index,self.index)
+            self.refresh_pending()
         self.render()
         self.finish_gap_edit()
 
@@ -474,6 +509,9 @@ class AnnotationApp:
         self.remember()
         role,dancer = self.selected_role()
         gt.add_manual_box(self.session,self.index,box,dancer,role)
+        if self.next_dancer() is None:
+            gt.update_reviewed_frames(self.session,self.index,self.index)
+            self.refresh_pending()
         self.render()
         self.finish_gap_edit()
 
@@ -505,7 +543,9 @@ class AnnotationApp:
     def gaps(self):
         self.remember()
         gt.propose_gaps(self.session,int(self.dancer_id.get()))
-        self.hint.set('已在两端确认框之间补空档，无时长上限，优先使用附近检测（含低分）。黄色段播放到中点暂停；Y 确认或补/改框后继续。插值不评分。')
+        gt.propose_occlusions(self.session)
+        self.refresh_pending()
+        self.hint.set('重叠时段不插值；连续缺框预填遮挡建议，J 跳转、Enter 确认。不重叠空档优先接检测，黄色插值段中点暂停；插值不评分。')
         self.render()
 
     def confirm_gap(self):
@@ -528,7 +568,7 @@ class AnnotationApp:
             return
         row = next((r for r in self.session['truth'] if r['frame_index'] == gap['midpoint_frame'] and
                     r['dancer_id'] == gap['dancer_id'] and r['role'] == 'target'),None)
-        if row is None or not gt.scoring_row(row):
+        if row is None or not gt.reviewed_row(row):
             return
         gap['checked'] = True
         self.paused_gap = None
@@ -546,22 +586,100 @@ class AnnotationApp:
         self.remember()
         for index in range(start,end+1):
             gt.mark_visibility(self.session,index,int(self.dancer_id.get()),value)
+        gt.update_reviewed_frames(self.session,start,end)
+        self.refresh_pending()
+        self.hint.set('已记录范围状态并更新复核帧数；遮挡无需画框，分不清的整帧对所有方法不计分。Ctrl+S 保存，Z 撤销。')
         self.render()
         self.finish_gap_edit()
 
+    def next_occlusion(self):
+        self.refresh_pending()
+        if not self.occlusion_suggestions:
+            self.hint.set('没有待确认的遮挡建议；可用 O 标记一段遮挡，或检查待分配检测。')
+            return
+        item = next((r for r in self.occlusion_suggestions if r['start_frame'] > self.index),self.occlusion_suggestions[0])
+        self.active_occlusion = dict(item)
+        self.set_stage('review')
+        self.start_frame.set(str(item['start_frame']))
+        self.end_frame.set(str(item['end_frame']))
+        self.dancer_id.set(str(item['dancer_id']))
+        self.go(item['start_frame'])
+        self.hint.set(f'建议：{item["dancer_id"]} 号第 {item["start_frame"]}–{item["end_frame"]} 帧遮挡（{len(item["frame_indices"])} 个检测帧）。请观看该段；Enter 确认整段；看得见时选框按 C，分不清按 Shift+U。建议不是真值。')
+
+    def confirm_occlusion(self):
+        if self.active_occlusion is None:
+            raise ValueError('请先按 J 查看一段遮挡建议，观看后再按 Enter 确认；或用 O 自选起止帧。')
+        start,end = int(self.start_frame.get()),int(self.end_frame.get())
+        self.remember()
+        gt.confirm_occlusion_suggestion(self.session,int(self.dancer_id.get()),start,end)
+        self.active_occlusion = None
+        self.refresh_pending()
+        self.render()
+        self.hint.set('本段遮挡建议已确认，已复核帧数即时更新；无需画框。Ctrl+S 保存，J 下一段，Z 撤销。')
+
     def confirm(self):
-        self.require_closed_occlusion()
-        if self.next_dancer() is not None:
-            raise ValueError('尚未选满 K 位主舞；请回到①完成选人，或修改 K，再人工确认。')
-        if messagebox.askyesno('人工复核确认','确认已观看该范围检测采样帧的每位主舞，并检查漏检与伴舞等角色？\n仅确认检测/人工框；纯插值仍被剔除，不因范围确认变成真值。',parent=self.root):
+        try:
+            self.require_closed_occlusion()
+            if self.next_dancer() is not None:
+                raise ValueError('尚未选满 K 位主舞；请回到①完成选人，或修改 K，再人工确认。')
+            start,end = int(self.start_frame.get()),int(self.end_frame.get())
+            gt.review_indices(self.session,start,end)
+            if not messagebox.askyesno('人工复核确认','确认已观看该范围每位主舞，并核对可见、遮挡或分不清状态？\n本操作会确认范围内的遮挡建议；拿不准请取消并改为“分不清”。\n未解决状态/冲突单列，其余帧正常确认保存；纯插值不变成真值。',parent=self.root):
+                return
             self.remember()
-            gt.confirm_range(self.session,int(self.start_frame.get()),int(self.end_frame.get()))
+            result = gt.confirm_available_range(self.session,start,end)
+            self.refresh_pending()
             remaining = len(set(self.session['annotation_frame_indices'])-set(self.session['reviewed_frames']))
-            if remaining == 0:
-                self.set_stage('export')
-            else:
-                self.hint.set(f'已人工确认第 {self.start_frame.get()}–{self.end_frame.get()} 帧；还剩 {remaining} 帧，请继续观看、修正并确认。')
+            self.set_stage('export' if remaining == 0 else 'review')
+            summary = f'本次新增确认 {result["newly_confirmed_frame_count"]} 帧；已复核 {result["reviewed_frame_count"]} 帧，当前范围待分配检测 {len(result["pending"])} 帧，未解决状态 {len(result["unresolved"])} 帧。'
+            self.hint.set(summary)
             self.render()
+            self.root.update_idletasks()
+            path = self.output_path('draft')
+            save_draft(self.session,path)
+            self.dirty = False
+            self.hint.set(summary+' 新草稿已保存：'+str(path))
+            if result['unresolved']:
+                first = result['unresolved'][0]
+                messagebox.showwarning('部分确认完成，仍有未解决状态',summary+f'\n首个未解决：第 {first["frame_index"]} 帧（{first["pts"]:.3f} 秒）。\n请选择检测框，或明确标遮挡/分不清；冲突需先修正。有效帧已保存，无需重做。',parent=self.root)
+        except (ValueError,KeyError,OSError,tk.TclError) as error:
+            message = explain_error(error)
+            if self.dirty:
+                message += '\n当前改动尚未保存；请保持窗口开启，排除问题后按 Ctrl+S 重试。'
+            self.hint.set(message)
+            messagebox.showerror('确认未完成',message,parent=self.root)
+
+    def refresh_pending(self):
+        self.pending_confirmation = gt.review_range(self.session,0,len(self.bundle['frames'])-1)['pending'] if self.next_dancer() is None else []
+        self.occlusion_suggestions = gt.occlusion_ranges(self.session)
+        self.review_summary.set(f'待分配检测 {len(self.pending_confirmation)} 帧 · 遮挡建议 {len(self.occlusion_suggestions)} 段')
+        self.pending_list.delete(0,'end')
+        for item in self.pending_confirmation:
+            reasons = '；'.join((f'{p["dancer_id"]}号：' if p['dancer_id'] is not None else '')+explain_error(ValueError(p['reason'])) for p in item['issues'])
+            self.pending_list.insert('end',f'{item["frame_index"]}帧 / {item["pts"]:.3f}s  {reasons}')
+
+    def pick_pending(self,event):
+        selected = self.pending_list.curselection()
+        if not selected:
+            return
+        item = self.pending_confirmation[selected[0]]
+        self.set_stage('review')
+        self.go(item['frame_index'])
+        dancer = next((p['dancer_id'] for p in item['issues'] if p['dancer_id'] is not None),None)
+        if dancer is not None:
+            self.dancer_id.set(str(dancer))
+            self.role.set('主舞')
+        self.hint.set(self.pending_list.get(selected[0])+'；请选择未分配检测按 C，或明确遮挡/分不清；不要求为被挡者画框。')
+
+    def next_pending(self):
+        if not self.pending_confirmation:
+            self.hint.set('当前没有待补清单；请先确认已观看的范围。')
+            return
+        row = next((i for i,p in enumerate(self.pending_confirmation) if p['frame_index'] > self.index),0)
+        self.pending_list.selection_clear(0,'end')
+        self.pending_list.selection_set(row)
+        self.pending_list.see(row)
+        self.pick_pending(None)
 
     def output_path(self,prefix):
         directory = self.bundle_path.parent/'user-annotations'
@@ -581,13 +699,22 @@ class AnnotationApp:
             return
         path = filedialog.askopenfilename(parent=self.root,initialdir=self.bundle_path.parent/'user-annotations',filetypes=[('人工草稿或真值','*.json')])
         if path:
-            self.session = open_draft(self.bundle,self.bundle_hash,path)
-            self.session.setdefault('expected_k',max(int(self.reference_k or 1),max((s['dancer_id'] for s in self.session['setup']),default=1)))
-            self.session.setdefault('ignored_detections',[])
-            self.history,self.dirty = [],False
-            self.paused_gap = None
-            self.resume_guidance()
-            self.render()
+            self.restore(path)
+
+    def restore(self,path):
+        self.session = open_draft(self.bundle,self.bundle_hash,path)
+        self.session.setdefault('expected_k',max(int(self.reference_k or 1),max((s['dancer_id'] for s in self.session['setup']),default=1)))
+        self.session.setdefault('ignored_detections',[])
+        self.history,self.dirty = [],False
+        self.paused_gap = None
+        self.active_occlusion = None
+        before = copy.deepcopy(self.session['truth'])
+        if self.next_dancer() is None:
+            gt.propose_occlusions(self.session)
+        self.dirty = before != self.session['truth']
+        self.resume_guidance()
+        self.refresh_pending()
+        self.render()
 
     def export(self):
         self.require_closed_occlusion()
@@ -596,7 +723,7 @@ class AnnotationApp:
         value = gt.export_truth(self.session,allow_partial=True)
         path = self.output_path('sampled-truth')
         save_json_new(path,value)
-        self.hint.set(f'已导出检测帧真值；待补 {len(value["pending"]["frame_indices"])} 帧 / {value["pending"]["identity_frame_count"]} 个人物帧，未复核 {len(value["pending"]["unreviewed_frame_indices"])} 帧：'+str(path))
+        self.hint.set(f'已导出检测帧；待分配检测 {len(value["pending"]["frame_indices"])} 帧，缺确认状态 {value["pending"]["identity_frame_count"]} 个人物帧，未复核 {len(value["pending"]["unreviewed_frame_indices"])} 帧：'+str(path))
 
     def close(self):
         if not self.dirty or messagebox.askyesno('未保存','关闭并放弃未保存改动？',parent=self.root):
@@ -605,6 +732,7 @@ class AnnotationApp:
                 self.root.after_cancel(self.play_timer)
                 self.play_timer = None
             self.root.destroy()
+            self.frame_reader.close()
 
     def draw_mode(self,mode):
         self.mode = mode
@@ -678,10 +806,12 @@ class AnnotationApp:
             return
         source = self.bundle['frames'][self.index]
         if self.image_index != self.index:
-            with Image.open(self.bundle_path.parent/source['image']) as image:
+            with self.frame_reader.get(self.index) as image:
                 self.source_image = image.convert('RGB')
             self.image_index = self.index
         width,height = max(1,self.canvas.winfo_width()),max(1,self.canvas.winfo_height())
+        for label in (self.status_label,self.hint_label):
+            label.configure(wraplength=max(200,width-10))
         scale = min(width/self.bundle['width'],height/self.bundle['height'])
         dw,dh = max(1,round(self.bundle['width']*scale)),max(1,round(self.bundle['height']*scale))
         self.geometry = ((width-dw)/2,(height-dh)/2,scale)
@@ -694,6 +824,10 @@ class AnnotationApp:
             self.gap_timeline.create_rectangle(gap['start_frame']*unit,0,gap['end_frame']*unit,7,
                                               fill='#dfcd79' if gap['checked'] else '#f2c94c',outline='',
                                               tags='checked-gap' if gap['checked'] else 'pending-gap')
+        for proposal in self.occlusion_suggestions:
+            unit = max(1,self.gap_timeline.winfo_width())/max(1,len(self.bundle['frames'])-1)
+            self.gap_timeline.create_rectangle(proposal['start_frame']*unit,0,proposal['end_frame']*unit+2,7,
+                                              fill='#b09ade',outline='',tags='occlusion-suggestion')
         self.number_labels = []
         adopted = {p['detection_id']:t['id'] for t in self.session['tracklets'] for p in t['points'] if p['frame_index'] == self.index}
         truth_by_detection = {r['detection_id']:r for r in self.current_truth() if r['detection_id'] is not None}
@@ -737,7 +871,8 @@ class AnnotationApp:
                 self.tracklet_list.see(j)
         self.truth_list.delete(0,'end')
         for j,r in enumerate(self.current_truth()):
-            self.truth_list.insert('end',f'{r["role"]} {r["dancer_id"] or ""} | {r["visibility"]} | {r["provenance"]}')
+            state = {'visible':'可见','occluded':'遮挡','uncertain':'分不清','unverifiable':'分不清','out_of_view':'出画'}[r['visibility']]
+            self.truth_list.insert('end',f'{r["dancer_id"] or r["role"]} | {state} | {"建议（未确认）" if r["provenance"] == "occluded_proposal" else r["provenance"]}')
             if r['bbox'] is not None and r['object_id'] not in drawn_truth:
                 self.person_box(r['bbox'],r['dancer_id'] if r['role'] == 'target' else None,
                                 r['object_id'] == self.selected_truth,'proposal' in r['provenance'])

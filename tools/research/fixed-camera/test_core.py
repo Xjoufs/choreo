@@ -31,6 +31,10 @@ class PolicyTests(unittest.TestCase):
                     verify_asset(self.policy, name, 'annotation')
 
     def test_pilot_gates_only_other_studio_annotation(self):
+        # This test describes the old pilot gate; v4 general access is tested separately.
+        self.policy['annotation'].update(currentStudioId='studio-05', userPilotConfirmed=False,
+                                         allowedIds=['case1', 'case3', 'studio-05'])
+        self.policy['annotation'].pop('accessMode', None)
         self.assertEqual(authorize_asset(self.policy, 'studio-05', 'annotation')['id'], 'studio-05')
         authorize_asset(self.policy, 'case1', 'annotation')
         for name in ['studio-01', 'studio-03']:

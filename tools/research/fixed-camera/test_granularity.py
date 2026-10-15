@@ -58,7 +58,8 @@ class GranularityTests(unittest.TestCase):
         gt.propose_gaps(s, 1)
         row = next(r for r in s['truth'] if r['frame_index'] == 2 and r['dancer_id'] == 1)
         self.assertIsNone(row['detection_id'])
-        self.assertEqual(row['provenance'], 'interpolated_proposal')
+        self.assertEqual(row['provenance'], 'occluded_proposal')
+        self.assertIsNone(row['bbox'], 'Overlap must not fabricate an interpolation box')
         self.assertEqual(len([r for r in s['truth'] if r['frame_index'] == 2]), 2)
 
     def test_partial_export_reports_missing_frames_and_identity_slots(self):

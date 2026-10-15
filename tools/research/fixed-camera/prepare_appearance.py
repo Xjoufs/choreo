@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 import ground_truth as gt
-from bundle_io import load_bundle, save_json_new
+from bundle_io import FrameReader, load_bundle, save_json_new
 from continuation import (MODEL_CONTRACT, PARAMETERS, PREPROCESSING, PURPOSE, SCHEMA,
                           SIDECAR, detection_key, load_appearance)
 from policy import digest, host_path, read_json
@@ -84,14 +84,11 @@ def prepare(bundle_path, policy_path, bundle_hash, loader_path=DEFAULT_LOADER, b
         pending.clear()
         keys.clear()
 
-    with torch.inference_mode():
+    with torch.inference_mode(), FrameReader(bundle_path, policy_path) as reader:
         for frame in bundle['frames']:
             if not frame['detections']:
                 continue
-            image_path = (bundle_path.parent/frame['image']).resolve()
-            if not image_path.is_relative_to(bundle_path.parent) or digest(image_path) != frame['image_sha256']:
-                raise ValueError('Authorized preview identity changed')
-            with Image.open(image_path) as image:
+            with reader.get(frame['index']) as image:
                 if image.size != (bundle['width'], bundle['height']):
                     raise ValueError('Preview dimensions differ from bundle coordinates')
                 for detection in frame['detections']:
@@ -115,7 +112,7 @@ def prepare(bundle_path, policy_path, bundle_hash, loader_path=DEFAULT_LOADER, b
                               numpy=np.__version__, pillow=pillow_version, provider='PyTorch CPU', threads=2, seed=0),
                  scope=dict(annotation_only=True, formal_tracker_input=False, human_truth_used=False,
                             local_media_uploaded=False, new_images_saved=False, source_video_copied=False,
-                            crop_note='Detection BBOX crops from authorized preview JPEGs; not the formal body-crop baseline'),
+                            crop_note='Detection BBOX crops from authorized in-memory frames; not the formal body-crop baseline'),
                  embeddings=embeddings)
     save_json_new(output, value)
     checked = load_appearance(bundle_path, bundle_hash)

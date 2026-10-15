@@ -43,7 +43,8 @@ def make_tracklets(rows):
 
 def detect(args):
     policy = read_json(args.policy)
-    source = verify_asset(policy, args.asset, 'annotation', persist_frames=True)
+    cached = not getattr(args, 'no_frame_cache', False)
+    source = verify_asset(policy, args.asset, 'annotation', persist_frames=cached)
     config = read_json(Path(__file__).parent.parent/'observations.config.json')['detector']
     weights = host_path(args.weights)
     if digest(weights) != config['modelSHA256']:
@@ -61,51 +62,64 @@ def detect(args):
         raise ValueError('Expected the existing end-to-end pose checkpoint')
     output = host_path(args.output)
     output.mkdir(parents=True, exist_ok=False)
-    (output/'frames').mkdir()
+    if cached:
+        (output/'frames').mkdir()
     policy_hash, producer_hash = digest(args.policy), digest(__file__)
     command = ['ffprobe','-v','error','-select_streams','v:0','-show_frames',
                '-show_entries','frame=best_effort_timestamp_time','-of','json',str(host_path(source['sourcePath']))]
     probe = subprocess.run(command, capture_output=True, text=True)
-    write_new(output/'PTS.command.json', dict(command=command, stdout=probe.stdout, stderr=probe.stderr, exitCode=probe.returncode))
+    recorded_command = command if cached else command[:-1]+['SHA256:'+source['sourceSHA256']]
+    write_new(output/'PTS.command.json', dict(command=recorded_command, stdout=probe.stdout,
+                                             stderr=probe.stderr.replace(str(host_path(source['sourcePath'])), 'SHA256:'+source['sourceSHA256']), exitCode=probe.returncode))
     probe.check_returncode()
     pts = [float(row['best_effort_timestamp_time']) for row in json.loads(probe.stdout)['frames']]
     if not pts or any(b <= a for a,b in zip(pts, pts[1:])):
         raise ValueError('Source PTS must be strictly increasing')
     capture = cv2.VideoCapture(str(host_path(source['sourcePath'])))
     frames, started = [], time.perf_counter()
+    sampled = set(sample_indices([dict(index=i, pts=p) for i,p in enumerate(pts)], 10))
     candidate_confidence, max_det = .001, config['maxDet']
     try:
         for index, timestamp in enumerate(pts):
             ok, pixels = capture.read()
             if not ok or pixels.shape[:2] != (source['height'], source['width']):
                 raise ValueError(f'Decode/metadata mismatch at frame {index}')
-            result = model.predict(pixels, imgsz=640, rect=False, conf=candidate_confidence,
-                                   max_det=max_det, device='cpu', end2end=True, augment=False, save=False, verbose=False)[0]
-            boxes, poses = result.boxes.data.cpu().tolist(), result.keypoints.data.cpu().tolist()
-            detections = [dict(id=f'f{index:06d}-d{j:03d}', bbox=box[:4], score=box[4],
-                               class_id=int(box[5]), keypoints=pose) for j,(box,pose) in enumerate(zip(boxes,poses))]
-            image = output/'frames'/f'{index:06d}.jpg'
-            if not cv2.imwrite(str(image), pixels, [cv2.IMWRITE_JPEG_QUALITY,95]):
-                raise ValueError('Failed to save source-frame preview')
-            frames.append(dict(index=index, pts=timestamp, image='frames/'+image.name, image_sha256=digest(image),
-                               detector_ran=True, detection_cap_reached=len(detections) >= max_det, detections=detections))
+            ran, detections = cached or index in sampled, []
+            if ran:
+                result = model.predict(pixels, imgsz=640, rect=False, conf=candidate_confidence,
+                                       max_det=max_det, device='cpu', end2end=True, augment=False, save=False, verbose=False)[0]
+                boxes, poses = result.boxes.data.cpu().tolist(), result.keypoints.data.cpu().tolist()
+                detections = [dict(id=f'f{index:06d}-d{j:03d}', bbox=box[:4], score=box[4],
+                                   class_id=int(box[5]), keypoints=pose) for j,(box,pose) in enumerate(zip(boxes,poses))]
+            frame = dict(index=index, pts=timestamp, detector_ran=ran,
+                         detection_cap_reached=len(detections) >= max_det, detections=detections)
+            if cached:
+                image = output/'frames'/f'{index:06d}.jpg'
+                if not cv2.imwrite(str(image), pixels, [cv2.IMWRITE_JPEG_QUALITY,95]):
+                    raise ValueError('Failed to save source-frame preview')
+                frame.update(image='frames/'+image.name, image_sha256=digest(image))
+            frames.append(frame)
             if index % 60 == 0:
                 print(json.dumps(dict(event='candidate_frame', frame=index, total=len(pts), detections=len(detections))), flush=True)
         if capture.read()[0]:
             raise ValueError('Decoded frame count exceeds source PTS manifest')
     finally:
         capture.release()
-    verify_asset(policy, args.asset, 'annotation', persist_frames=True)
+    verify_asset(policy, args.asset, 'annotation', persist_frames=cached)
     if digest(args.policy) != policy_hash or digest(__file__) != producer_hash:
         raise ValueError('Policy/producer changed during candidate extraction')
-    data = dict(schema='fixed-camera-pilot-v1', asset_id=args.asset, source_path=source['sourcePath'],
+    data = dict(schema='fixed-camera-pilot-v1', asset_id=args.asset,
                 source_sha256=source['sourceSHA256'], policy_sha256=policy_hash, producer_sha256=producer_hash,
                 width=source['width'], height=source['height'], frames=frames, tracklets=[],
-                candidate_config=dict(imgsz=640, confidence_floor=candidate_confidence, max_det=max_det, all_source_frames=True,
+                candidate_config=dict(imgsz=640, confidence_floor=candidate_confidence, max_det=max_det, all_source_frames=cached,
                                       purpose='ANNOTATION_CANDIDATES_NOT_FORMAL_BASELINE', model_sha256=config['modelSHA256'],
                                       ultralytics=ultralytics.__version__, torch=torch.__version__, end2end=True,
-                                      preview='Source-resolution JPEG quality 95; coordinate basis is original source dimensions'),
+                                      preview='Source-resolution JPEG quality 95' if cached else 'Original on demand; no persisted media; 10 Hz detection frames only'),
                 detection_seconds=time.perf_counter()-started, human_truth=None)
+    if cached:
+        data['source_path'] = source['sourcePath']
+    else:
+        data['media_mode'] = 'original_on_demand'
     write_new(output/'FRAME_CANDIDATES.json', data)
     print(json.dumps(dict(event='candidates_complete', frames=len(frames), detections=sum(len(f['detections']) for f in frames),
                          seconds=data['detection_seconds'], sha256=digest(output/'FRAME_CANDIDATES.json'))), flush=True)
@@ -113,10 +127,14 @@ def detect(args):
 
 def track(args):
     policy, output = read_json(args.policy), host_path(args.output)
-    source = verify_asset(policy, args.asset, 'annotation', persist_frames=True)
+    cached = not getattr(args, 'no_frame_cache', False)
+    source = verify_asset(policy, args.asset, 'annotation', persist_frames=cached)
     data = read_json(output/'FRAME_CANDIDATES.json')
     if data['asset_id'] != args.asset or data['source_sha256'] != source['sourceSHA256'] or data['policy_sha256'] != digest(args.policy):
         raise ValueError('Candidates are not bound to this source/policy')
+    if not cached and (data.get('media_mode') != 'original_on_demand' or 'source_path' in data
+                       or any('image' in f for f in data['frames'])):
+        raise ValueError('Hash-only candidates required')
     import boxmot
     import numpy as np
     from boxmot import ByteTrack
@@ -154,5 +172,6 @@ if __name__ == '__main__':
     parser.add_argument('--asset', required=True)
     parser.add_argument('--output', required=True)
     parser.add_argument('--weights')
+    parser.add_argument('--no-frame-cache', action='store_true')
     args = parser.parse_args()
     (detect if args.mode == 'detect' else track)(args)

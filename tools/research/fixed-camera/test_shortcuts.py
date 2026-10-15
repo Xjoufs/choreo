@@ -96,6 +96,8 @@ class ShortcutTests(unittest.TestCase):
         self.assertNotIn('\n',text)
         self.assertIs(hint.master,self.app.canvas.master.master.master)
         self.assertGreater(hint.winfo_width(),self.root.winfo_width()-30)
+        self.assertTrue(hint.winfo_viewable())
+        self.assertGreaterEqual(hint.winfo_height(),hint.winfo_reqheight())
         self.assertLessEqual(font.Font(font=hint.cget('font')).measure(text),hint.winfo_width())
         self.assertLessEqual(hint.winfo_rooty()+hint.winfo_height(),self.root.winfo_rooty()+self.root.winfo_height())
         for key in ['1–9','A','S','B','O','D','Z','空格','←→','Shift']:
@@ -240,9 +242,10 @@ class ShortcutTests(unittest.TestCase):
         self.key('1')
         self.key('a')
         self.key('g')
-        with patch('annotate.messagebox.askyesno',return_value=True) as dialog:
+        with patch('annotate.messagebox.askyesno',return_value=True) as dialog, patch('annotate.messagebox.showerror') as error:
             self.key('Return',state=4)
             self.assertFalse(dialog.called)
+            error.assert_called_once()
         self.assertEqual(self.app.session['reviewed_frames'],[])
         self.key('e',state=4)
         self.assertIn('K',self.app.hint.get())
@@ -290,13 +293,21 @@ class ShortcutTests(unittest.TestCase):
         self.app.go(5)
         self.app.selected_detection = 'd5'
         self.app.assign_detection()
+        with patch('annotate.messagebox.askyesno',return_value=True), patch('annotate.messagebox.showwarning') as warning:
+            self.key('Return',state=4)
+        self.assertEqual(self.app.session['reviewed_frames'],[0,2,4,5])
+        warning.assert_called_once()
+        for index in (1,3):
+            self.app.go(index)
+            self.app.selected_detection = f'd{index}'
+            self.key('c')
         with patch('annotate.messagebox.askyesno',return_value=True):
             self.key('Return',state=4)
         self.assertEqual(self.app.session['reviewed_frames'],[0,1,2,3,4,5])
         self.key('e',state=4)
         self.assertEqual(len(list((self.case.bundle.parent/'user-annotations').glob('sampled-truth-*.json'))),1)
         self.key('s',state=4)
-        self.assertEqual(len(list((self.case.bundle.parent/'user-annotations').glob('draft-*.json'))),1)
+        self.assertEqual(len(list((self.case.bundle.parent/'user-annotations').glob('draft-*.json'))),3)
 
     def test_soft_deletion_survives_draft_and_manual_truth_box_is_clickable(self):
         self.one_dancer()
@@ -319,11 +330,12 @@ class ShortcutTests(unittest.TestCase):
         before=copy.deepcopy(self.app.session)
         self.key('o')
         self.assertEqual(self.app.current_truth()[0]['visibility'],'occluded')
-        with patch('annotate.messagebox.askyesno') as dialog:
+        with patch('annotate.messagebox.askyesno') as dialog, patch('annotate.messagebox.showerror') as error:
             for action in [self.app.confirm,self.app.export,self.app.save]:
                 self.app.safe(action)
                 self.assertIn('再次按 O',self.app.hint.get())
             self.assertFalse(dialog.called)
+            error.assert_called_once()
         self.app.go(2)
         self.key('o')
         self.assertEqual([(r['frame_index'],r['visibility']) for r in self.app.session['truth']],[(0,'occluded'),(1,'occluded'),(2,'occluded')])

@@ -4,7 +4,7 @@ import math
 import uuid
 
 ROLES = ('target', 'non_target', 'mirror', 'bystander')
-VISIBILITY = ('visible', 'occluded', 'out_of_view', 'unverifiable')
+VISIBILITY = ('visible', 'occluded', 'uncertain', 'out_of_view', 'unverifiable')
 SCORING_PROVENANCE = ('user_detection', 'tracklet_proposal', 'manual_box', 'occluded')
 
 
@@ -111,12 +111,21 @@ def validate_role(session, role, dancer_id):
 
 
 def put_truth(session, row, proposal=False):
+    if 'interpolated' in row['provenance'] and interpolation_blocked(session, row):
+        if row['frame_index'] not in session['annotation_frame_indices'] or row['role'] != 'target':
+            return
+        if any(r['frame_index'] == row['frame_index'] and r['role'] == 'target' and
+               r['dancer_id'] == row['dancer_id'] and r['visibility'] != 'visible' for r in session['truth']):
+            return
+        original = row
+        row = make_row(row['frame_index'], 'target', row['dancer_id'], None, 'occluded_proposal')
+        row.update(visibility='occluded', suggestion_reasons=['overlap_iou_gt_0.3'], suggested_from=original)
     if proposal and dict(frame_index=row['frame_index'], detection_id=row['detection_id']) in session.get('ignored_detections', []):
         return
     rows = session['truth']
     old = [r for r in rows if r['frame_index'] == row['frame_index'] and
            (r['object_id'] == row['object_id'] or (row['detection_id'] is not None and r['detection_id'] == row['detection_id']))]
-    if proposal and any(scoring_row(r) or r['provenance'] == 'user_visibility' for r in old):
+    if proposal and any(reviewed_row(r) for r in old):
         return
     for previous in old:
         rows.remove(previous)
@@ -154,7 +163,122 @@ def mark_visibility(session, index, dancer_id, visibility):
         raise ValueError('Use a visible box for visible truth')
     row = make_row(index, 'target', dancer_id, None, 'occluded' if visibility == 'occluded' else 'user_visibility')
     row['visibility'] = visibility
+    row['user_confirmed'] = True
     put_truth(session, row)
+
+
+def interpolation_blocked(session, candidate):
+    rows = [r for r in session['truth'] if r['frame_index'] == candidate['frame_index'] and
+            r['role'] == 'target' and r['bbox'] is not None and
+            (r['dancer_id'] != candidate['dancer_id'] or r['object_id'] != candidate['object_id'])]
+    if candidate['role'] == 'target' and candidate['bbox'] is not None:
+        rows.append(candidate)
+    if any(r['frame_index'] == candidate['frame_index'] and r['dancer_id'] == candidate['dancer_id'] and
+           r['role'] == 'target' and r['visibility'] != 'visible' for r in session['truth']):
+        return True
+    return any(a['dancer_id'] != b['dancer_id'] and iou(a['bbox'], b['bbox']) > .3
+               for j, a in enumerate(rows) for b in rows[j+1:])
+
+
+def occlusion_ranges(session):
+    grouped = {}
+    for row in session['truth']:
+        if row['provenance'] == 'occluded_proposal':
+            grouped.setdefault(row['dancer_id'], {})[row['frame_index']] = row
+    ranges = []
+    for dancer, rows in sorted(grouped.items()):
+        current = None
+        for index in session['annotation_frame_indices']:
+            if index not in rows:
+                current = None
+                continue
+            if current is None:
+                current = dict(dancer_id=dancer, start_frame=index, end_frame=index, frame_indices=[], reasons=[])
+                ranges.append(current)
+            current['end_frame'] = index
+            current['frame_indices'].append(index)
+            current['reasons'] = sorted(set(current['reasons']) | set(rows[index]['suggestion_reasons']))
+    return sorted(ranges, key=lambda r: (r['start_frame'], r['dancer_id']))
+
+
+def propose_occlusions(session):
+    """Missing/overlapping proposals are suggestions, never human observations."""
+    grid = session['annotation_frame_indices']
+    grouped = {}
+    for row in session['truth']:
+        if row['role'] == 'target':
+            grouped.setdefault(row['frame_index'], []).append(row)
+    suggestions, overlaps = {}, set()
+    for index, rows in grouped.items():
+        boxes = [r for r in rows if r['bbox'] is not None]
+        for j, a in enumerate(boxes):
+            for b in boxes[j+1:]:
+                if a['dancer_id'] != b['dancer_id'] and iou(a['bbox'], b['bbox']) > .3:
+                    overlaps.add(index)
+                    for r in (a, b):
+                        suggestions.setdefault((index, r['dancer_id']), set()).add('overlap_iou_gt_0.3')
+    for selected in session['setup']:
+        dancer, run = selected['dancer_id'], []
+        for index in [*grid, None]:
+            rows = [r for r in grouped.get(index, []) if r['dancer_id'] == dancer]
+            has_state = any(reviewed_row(r) or (r.get('suggested_from', r)['bbox'] is not None and
+                            'interpolated' not in r.get('suggested_from', r)['provenance']) for r in rows)
+            if index is not None and not has_state:
+                run.append(index)
+                continue
+            if len(run) >= 2:
+                for missing in run:
+                    suggestions.setdefault((missing, dancer), set()).add('consecutive_missing_sampled_boxes')
+            run = []
+    # Remove only synthetic display boxes; confirmed human geometry is immutable.
+    session['truth'] = [r for r in session['truth'] if not
+                        (r['frame_index'] in overlaps and 'interpolated' in r['provenance'] and
+                         r['frame_index'] not in grid)]
+    for (index, dancer), reasons in sorted(suggestions.items()):
+        if index not in grid:
+            continue
+        old = [r for r in grouped.get(index, []) if r['dancer_id'] == dancer]
+        if any(reviewed_row(r) for r in old) or len(old) > 1:
+            continue
+        if old and old[0]['provenance'] == 'occluded_proposal':
+            continue
+        row = make_row(index, 'target', dancer, None, 'occluded_proposal')
+        row.update(visibility='occluded', suggestion_reasons=sorted(reasons))
+        if old:
+            row['suggested_from'] = copy.deepcopy(old[0])
+        put_truth(session, row, proposal=True)
+    midpoints = {(r['frame_index'], r['dancer_id']) for r in session['truth'] if r['bbox'] is not None}
+    session['gap_reviews'] = [g for g in session.get('gap_reviews', []) if g['checked'] or
+                              (g['midpoint_frame'], g['dancer_id']) in midpoints]
+    return occlusion_ranges(session)
+
+
+def update_reviewed_frames(session, start, end):
+    indices = set(review_indices(session, start, end))
+    grouped = {i: [] for i in indices}
+    for row in session['truth']:
+        if row['frame_index'] in grouped:
+            grouped[row['frame_index']].append(row)
+    reviewed = set(session['reviewed_frames'])-indices
+    for index, rows in grouped.items():
+        try:
+            validate_review_frame(session, index, rows)
+        except ValueError:
+            continue
+        if all(reviewed_row(r) for r in rows):
+            reviewed.add(index)
+    session['reviewed_frames'] = sorted(reviewed)
+
+
+def confirm_occlusion_suggestion(session, dancer_id, start, end):
+    indices = set(review_indices(session, start, end))
+    rows = [r for r in session['truth'] if r['frame_index'] in indices and r['dancer_id'] == dancer_id and
+            r['provenance'] == 'occluded_proposal']
+    if not rows:
+        raise ValueError('此范围没有该编号的遮挡建议；请按 J 跳到下一段建议，再确认或改为可见/分不清。')
+    for row in rows:
+        confirm_row(row)
+    update_reviewed_frames(session, start, end)
 
 
 def assign_tracklet(session, tracklet_id, role, dancer_id):
@@ -239,21 +363,29 @@ def nearby_detection(session, index, dancer_id, box):
 
 
 def scoring_row(row):
+    return reviewed_row(row) and row.get('visibility', 'occluded' if row.get('provenance') == 'occluded' else 'visible') == 'visible'
+
+
+def reviewed_row(row):
+    if row.get('provenance') == 'user_visibility':
+        return row.get('visibility') in VISIBILITY[1:] and row.get('user_confirmed') is True
     return row.get('provenance') in SCORING_PROVENANCE and (
         row['provenance'] != 'tracklet_proposal' or row.get('user_confirmed') is True)
 
 
 def confirm_row(row):
+    if row['provenance'] == 'occluded_proposal':
+        row['original_provenance'], row['provenance'] = 'occluded_proposal', 'occluded'
     if row['provenance'] in ('auto_continuation_proposal', 'detection_proposal'):
         row['original_provenance'] = row['provenance']
         row['provenance'] = 'tracklet_proposal' if row['source_tracklet'] else 'user_detection'
     if row['provenance'] == 'user_visibility' and row['visibility'] == 'occluded':
         row['original_provenance'], row['provenance'] = 'user_visibility', 'occluded'
-    if row['provenance'] in SCORING_PROVENANCE:
+    if row['provenance'] in (*SCORING_PROVENANCE, 'user_visibility'):
         row['user_confirmed'] = True
 
 
-def confirm_range(session, start, end):
+def review_indices(session, start, end):
     expected = session.get('expected_k')
     if expected is not None and (type(expected) is not int or not 1 <= expected <= 15 or
             len(session['setup']) != expected or {s['dancer_id'] for s in session['setup']} != set(range(1, expected+1))):
@@ -262,28 +394,105 @@ def confirm_range(session, start, end):
     frame(session, end)
     if start > end or not session['setup']:
         raise ValueError('Select main dancers and a valid review range first')
-    indices = [i for i in session['annotation_frame_indices'] if start <= i <= end]
+    return [i for i in session['annotation_frame_indices'] if start <= i <= end]
+
+
+def validate_review_frame(session, index, rows):
+    assigned_detections = [r['detection_id'] for r in rows if r['detection_id'] is not None]
+    if len(assigned_detections) != len(set(assigned_detections)):
+        raise ValueError(f'Frame {index}: one detection has conflicting truth assignments')
+    for detection_id in assigned_detections:
+        detection(session,index,detection_id)
+    for selected in session['setup']:
+        matches = [r for r in rows if r['role'] == 'target' and r['dancer_id'] == selected['dancer_id']]
+        if len(matches) != 1:
+            raise ValueError(f'Frame {index}: main dancer {selected["dancer_id"]} needs one box or explicit visibility state')
+    for row in rows:
+        validate_role(session, row['role'], row['dancer_id'])
+        if row['visibility'] == 'visible':
+            validate_box(session, row['bbox'])
+        elif row['visibility'] not in VISIBILITY or row['bbox'] is not None:
+            raise ValueError('Invalid visibility truth')
+
+
+def confirm_range(session, start, end):
+    indices = review_indices(session, start, end)
     for index in indices:
         rows = [r for r in session['truth'] if r['frame_index'] == index]
-        assigned_detections = [r['detection_id'] for r in rows if r['detection_id'] is not None]
-        if len(assigned_detections) != len(set(assigned_detections)):
-            raise ValueError(f'Frame {index}: one detection has conflicting truth assignments')
-        for detection_id in assigned_detections:
-            detection(session,index,detection_id)
-        for selected in session['setup']:
-            matches = [r for r in rows if r['role'] == 'target' and r['dancer_id'] == selected['dancer_id']]
-            if len(matches) != 1:
-                raise ValueError(f'Frame {index}: main dancer {selected["dancer_id"]} needs one box or explicit visibility state')
-        for row in rows:
-            validate_role(session, row['role'], row['dancer_id'])
-            if row['visibility'] == 'visible':
-                validate_box(session, row['bbox'])
-            elif row['visibility'] not in VISIBILITY or row['bbox'] is not None:
-                raise ValueError('Invalid visibility truth')
+        validate_review_frame(session, index, rows)
     for row in session['truth']:
         if row['frame_index'] in indices:
             confirm_row(row)
     session['reviewed_frames'] = sorted((set(session['reviewed_frames']) | set(indices)) & set(session['annotation_frame_indices']))
+
+
+def review_range(session, start, end):
+    indices = review_indices(session, start, end)
+    if not indices:
+        raise ValueError('此范围没有检测采样帧；请用左右方向键跳到检测帧后重新选择范围。')
+    grouped = {i: [] for i in indices}
+    for row in session['truth']:
+        if row['frame_index'] in grouped:
+            grouped[row['frame_index']].append(row)
+    accepted, unresolved = [], []
+    for index, rows in grouped.items():
+        issues = []
+        for selected in session['setup']:
+            dancer = selected['dancer_id']
+            matches = [r for r in rows if r['role'] == 'target' and r['dancer_id'] == dancer]
+            if len(matches) != 1:
+                issues.append(dict(dancer_id=dancer, kind='missing_box' if not matches else 'duplicate_identity',
+                                   reason='缺框' if not matches else '编号重复'))
+            else:
+                candidate = copy.deepcopy(matches[0])
+                confirm_row(candidate)
+                if not reviewed_row(candidate):
+                    issues.append(dict(dancer_id=dancer, kind='interpolated' if 'interpolated' in candidate['provenance'] else 'not_scorable',
+                                       reason='仅插值，请选检测框或明确遮挡/分不清' if 'interpolated' in candidate['provenance'] else '尚无确认状态'))
+        try:
+            validate_review_frame(session, index, rows)
+        except ValueError as error:
+            # Keep every missing identity, not just the first validation exception.
+            if not issues or 'needs one box or explicit visibility state' not in str(error):
+                issues.append(dict(dancer_id=None, kind='invalid_frame', reason=str(error)))
+        if issues:
+            unresolved.append(dict(frame_index=index, pts=frame(session,index)['pts'], issues=issues))
+        else:
+            accepted.append(index)
+    pending = []
+    for item in unresolved:
+        index = item['frame_index']
+        if not any(p['kind'] in ('missing_box', 'interpolated', 'not_scorable') for p in item['issues']):
+            continue
+        assigned = [r for r in grouped[index] if r['bbox'] is not None and 'interpolated' not in r['provenance']]
+        ignored = {r['detection_id'] for r in session.get('ignored_detections', []) if r['frame_index'] == index}
+        used = {r['detection_id'] for r in assigned if r['detection_id'] is not None} | ignored
+        manual = [r for r in assigned if r['detection_id'] is None]
+        pairs = sorted((iou(d['bbox'], r['bbox']), d['id'], j) for d in frame_candidates(session, index)
+                       for j, r in enumerate(manual) if d['id'] not in used)
+        matched = set()
+        for overlap, detection_id, j in reversed(pairs):
+            if overlap >= .5 and detection_id not in used and j not in matched:
+                used.add(detection_id)
+                matched.add(j)
+        unused = [d['id'] for d in frame_candidates(session, index) if d['id'] not in used]
+        if unused:
+            pending.append(dict(item, detection_ids=unused))
+    return dict(scheduled_frame_count=len(indices), confirmed_frame_indices=accepted, pending=pending, unresolved=unresolved)
+
+
+def confirm_available_range(session, start, end):
+    result = review_range(session, start, end)
+    accepted = set(result['confirmed_frame_indices'])
+    before = set(session['reviewed_frames'])
+    for row in session['truth']:
+        if row['frame_index'] in accepted:
+            confirm_row(row)
+    pending = {p['frame_index'] for p in result['unresolved']}
+    session['reviewed_frames'] = sorted(((before | accepted)-pending) & set(session['annotation_frame_indices']))
+    result['newly_confirmed_frame_count'] = len(accepted-before)
+    result['reviewed_frame_count'] = len(session['reviewed_frames'])
+    return result
 
 
 def export_truth(session, allow_partial=False):
@@ -294,12 +503,14 @@ def export_truth(session, allow_partial=False):
     if not allow_partial:
         if not set(indices) <= set(session['reviewed_frames']):
             raise ValueError('检测采样帧尚未全部确认；请到③逐段确认，或导出待补确认版本。')
+        if occlusion_ranges(session):
+            raise ValueError('仍有未确认的遮挡建议；请观看对应范围后确认，不能直接导出为人工真值。')
         confirm_range(session, 0, len(session['frames'])-1)
     frames = []
     missing = []
     for index in indices:
         source = frame(session, index)
-        rows = [r for r in session['truth'] if r['frame_index'] == index and scoring_row(r)]
+        rows = [r for r in session['truth'] if r['frame_index'] == index and reviewed_row(r)]
         for dancer in ids:
             matches = [r for r in rows if r['role'] == 'target' and r['dancer_id'] == dancer]
             if len(matches) != 1:
@@ -319,12 +530,15 @@ def export_truth(session, allow_partial=False):
     unreviewed = sorted(set(indices)-set(session['reviewed_frames']))
     if missing and not allow_partial:
         raise ValueError(f'仍有 {len(missing)} 个人物帧仅有插值或缺少确认；请选检测框、手动补框或标遮挡。')
+    pending = review_range(session, 0, len(session['frames'])-1)['pending']
     return dict(schema='fixed-camera-human-truth-v2', truth_authority='human_image_review',
                 status='PENDING_HUMAN_CONFIRMATION' if missing or unreviewed else 'COMPLETE',
                 annotation_frame_indices=list(indices), expected_k=len(ids),
                 setup=copy.deepcopy(session['setup']),
-                pending=dict(frame_indices=sorted({r['frame_index'] for r in missing}), identity_frame_count=len(missing),
-                             rows=missing, unreviewed_frame_indices=unreviewed),
+                pending=dict(frame_indices=[r['frame_index'] for r in pending], detection_frames=pending,
+                             identity_frame_count=len(missing), rows=missing, unreviewed_frame_indices=unreviewed,
+                             occlusion_suggestions=occlusion_ranges(session)),
+                evaluation_policy='visible-only; occluded identity excluded; any uncertain makes entire sampled frame unscored',
                 asset_id=session['asset_id'], source_sha256=session['source_sha256'], bundle_sha256=session['bundle_sha256'],
                 matching='greedy descending IoU>=0.5, one-to-one; independent truth boxes retained for other detectors',
                 frames=frames)

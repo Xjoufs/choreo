@@ -46,7 +46,8 @@ class MigrationTests(unittest.TestCase):
             metrics.scoring_frames(value)
         frames = metrics.scoring_frames(value, require_complete=False)
         self.assertEqual(len(frames), 1)
-        self.assertEqual([r['provenance'] for r in frames[0]['truth']], ['manual_box', 'occluded'])
+        self.assertEqual([r['provenance'] for r in frames[0]['truth']], ['manual_box'])
+        self.assertEqual([r['provenance'] for r in frames[0]['review_states']], ['manual_box', 'occluded'])
 
     def test_audit_separates_missing_low_rejected_and_adopted_but_unlabelled(self):
         from truth_migration import audit_identity

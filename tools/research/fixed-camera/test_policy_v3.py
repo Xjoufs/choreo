@@ -15,6 +15,11 @@ from test_core import fixture
 class PolicyV3Tests(unittest.TestCase):
     def setUp(self):
         self.policy = json.loads(Path(__file__).with_name('SUITE_POLICY.json').read_text('utf-8'))
+        # Retain the historical v3 pilot gate as a regression fixture.
+        self.policy.update(schema='choreostage-fixed-camera-suite-policy-v3', version=3)
+        self.policy['annotation'].update(currentStudioId='studio-05', userPilotConfirmed=False,
+                                         allowedIds=['case1', 'case3', 'studio-05'])
+        self.policy['annotation'].pop('accessMode', None)
 
     def unlocked(self):
         result = copy.deepcopy(self.policy)
