@@ -1,6 +1,6 @@
 # GitHub 迁移执行记录
 
-状态：PLAN.md `2a1a284b` 的七组快照已提交，第 4、5 步已在 2026-10-15 17:12:58 JST 通过；准备正式快进推送。当前 192 个变更路径、10 个新提交，工作区仅剩已排除文件；范围 Gitleaks 零命中，ff-ok，远程正式分支仍是 a2d18ba6。提交本记录后会再次核对最终提交范围与远程，再推送。不把尚未发生的推送或真机验收写成完成。
+状态：PLAN.md `2a1a284b` 的七组快照已正式快进推送，第 7 步远程 API 核验已于 2026-10-15 17:15:31 JST 通过。验收点 `66bd17cd1f2fc3ded032ff11438251776e5f0502`：私有仓库、远程与本地 SHA 相同、303 个文件、192 个变更路径、11 个新提交，最大文件及第二大文件符合预期。这里记录已观察的验收点；本核验记录的再次快进推送和最终 SHA 通过协调分支 REPLY.md 回报，避免在提交内容中伪造自身 SHA。迁移快照验收不等于全仓回归、浏览器或 iPhone 验收。
 
 ## 2026-10-15 本轮纠正：最新远程计划优先
 
@@ -59,8 +59,8 @@
 - [x] 10:00 追加决策：第 7 组增量快照已完成（d97c189d）
 - [x] 第 4 步 提交后总检
 - [x] 第 5 步 推送前核远程
-- [ ] 第 6 步 推送
-- [ ] 第 7 步 推送后核验，回填「验收与回报格式」
+- [x] 第 6 步 推送
+- [x] 第 7 步 推送后核验，回填「验收与回报格式」
 
 | 时间（JST） | 步骤 | 结果 | 备注 / 实际输出摘要 |
 | --- | --- | --- | --- |
@@ -89,6 +89,40 @@
 | 2026-10-15 17:09 +09:00 | 第 7 组提交 | 通过 | git commit -F .tmp-tests/github-migration-preflight-20261014/GROUP-7-COMMIT-MESSAGE.txt exit 0；提交 d97c189d50cd80485855b8b2e8bc9df67a5f38a8，26 files changed, 1623 insertions(+), 138 deletions(-)。正文含全部路径与阶段性快照声明。 |
 | 2026-10-15 17:11 +09:00 | 第 7 组日志提交 | 通过 | 仅日志提交 2b36a90ca3137f043e5a9328fc60cab5d0507ae5；暂存 Gitleaks exit 0、no leaks found。 |
 | 2026-10-15 17:12:58 +09:00 | 第 4 步总检与第 5 步远程核对 | 通过 | 状态只剩 10 条排除项；grep 无输出（exit 1，正常无匹配）；范围 Gitleaks 扫描 10 commits、1790717 bytes，exit 0、no leaks found；ff-ok，.gitignore clean；192 个变更路径。ls-remote 返回基线 a2d18ba6055ab7cab1423d3c819a02c8d4fe72bc，exit 0。 |
+| 2026-10-15 17:14 +09:00 | 第 6 步正式快进推送 | 通过 | 总检日志提交 66bd17cd1f2fc3ded032ff11438251776e5f0502；最终 11 commits 范围扫描 exit 0、no leaks found。git push origin codex/stop-loss-consolidation exit 0，输出 a2d18ba6..66bd17cd。未使用 force。 |
+| 2026-10-15 17:15:31 +09:00 | 第 7 步 GitHub API 核验 | 通过 | isPrivate=true、visibility=PRIVATE；远程 HEAD 等于本地 66bd17cd；size=7483 KB；303 个 blob；最大文件 5777746 字节，第二大 package-lock.json 370197 字节；ff-ok，11 个新提交。各命令 exit 0。 |
+
+### 第 6、7 步原样输出（2026-10-15 17:14–17:15 JST）
+
+```text
+5:14PM INF 11 commits scanned.
+5:14PM INF scanned ~1793350 bytes (1.79 MB) in 240ms
+5:14PM INF no leaks found
+To https://github.com/Xjoufs/choreo.git
+   a2d18ba6..66bd17cd  codex/stop-loss-consolidation -> codex/stop-loss-consolidation
+LOCAL_HEAD=66bd17cd1f2fc3ded032ff11438251776e5f0502
+{"isPrivate":true,"visibility":"PRIVATE"}
+REMOTE_HEAD=66bd17cd1f2fc3ded032ff11438251776e5f0502
+REPO_SIZE_KB=7483
+REMOTE_BLOB_COUNT=303
+5777746 modules/choreo-pose/ios/Resources/pose_landmarker_lite.task
+370197 package-lock.json
+184791 tools/research/fixed-camera/ground-truth/studio-05.truth-10hz.frozen.json
+106893 docs/development-workflow.html
+73478 docs/github-migration-log.md
+58367 docs/research/fixed-camera/2026-10-14-pilot/VERIFICATION.json
+55635 tools/research/fixed-camera/annotate.py
+51778 docs/superpowers/audits/2026-08-14-review-flow/01-current-review.png
+49470 src/components/FormationEditor.tsx
+43098 tools/research/render-roi-comparison.py
+ff-ok
+11
+2026-10-15 17:15:31 +09:00
+```
+
+API 命令按 PLAN.md 第 7 步执行：`gh repo view Xjoufs/choreo --json isPrivate,visibility`；`gh api repos/Xjoufs/choreo/branches/codex/stop-loss-consolidation --jq .commit.sha`；`gh api repos/Xjoufs/choreo --jq .size`；`gh api repos/Xjoufs/choreo/git/trees/66bd17cd1f2fc3ded032ff11438251776e5f0502?recursive=1` 分别筛选 blob 数量和按 size 降序前 10 项。推送和全部 API 命令 exit 0。
+
+第 8 步按计划把这些已观察核验结果单独提交并再次快进推送；最终 SHA、完整范围复核及 REPLY.md 推送结果在协调回复记录。不会为将 SHA 写回自身而循环添加提交。前六组、第 6 组真值原始哈希和 26 个本轮快照文件不改字节；没有合并 cleanup 分支，没有删除或清理任何文件。
 
 ### 第 4、5 步原样结果与环境失败（2026-10-15 17:12 JST）
 
@@ -175,16 +209,16 @@ STEP5_REMOTE_EXPECTATION=PASS
 
 | 核对项 | 预期 | 实际 |
 | --- | --- | --- |
-| 远程 `isPrivate` | `true` | 未执行第 7 步；2026-10-15 10:00:51 +09:00 第 4 步状态核对再次不满足预期 |
-| 远程分支顶端 SHA | 等于本地 `git rev-parse HEAD` | 历史第 1 步远程为 a2d18ba6055ab7cab1423d3c819a02c8d4fe72bc；01:02:58 的本地 HEAD 记录为 e9e376f6d22220549b5360863c4e484e61ddb236。本轮未重新查询 HEAD 或远程，未正式推送或最终核验目标分支 |
-| 本地 HEAD 是否 `a2d18ba6` 的后代 | 是，8 个新提交（6 组 + 执行记录 + 推送核验） | 历史记录已有六组提交，第 6 组 e9e376f6d22220549b5360863c4e484e61ddb236；2 个记录提交未执行，最终计数与祖先核验尚未执行；本轮未创建提交 |
+| 远程 `isPrivate` | `true` | true；visibility=PRIVATE，2026-10-15 17:15:31 JST API 核验，exit 0 |
+| 远程分支顶端 SHA | 等于本地 `git rev-parse HEAD` | 验收点远程与本地均为 66bd17cd1f2fc3ded032ff11438251776e5f0502；核验记录再次推送后的最终 SHA 在 REPLY.md 记录 |
+| 本地 HEAD 是否 `a2d18ba6` 的后代 | 是，≥ 9 个新提交（最新 10:00 决策） | ff-ok；本次 API 验收点 11 个新提交，已满足下限，尚不计本核验记录提交 |
 | 5 个提交的 SHA 与标题 | 与「分组提交清单」一致 | 第 1 组 de1ca72bfd14a45a13aacc7e791305da0db96f35 — feat(native): 原生姿态分析快照；第 2 组 f233e8a9cf0111ad8c84524975d4c08eaab15af4 — feat(workflow): 引导流程、持久化与编辑器快照；第 3 组 a30b9bd58aecb2b18f3f18ed52d858959b14cc89 — feat(research): 匿名站位分析 v2 与研究工具；第 4 组 1b53ce00764dad206f2e6cbef8b39638f2dc77ac — feat(research): 固定机位标注工具；第 5 组 0b2f77bde18e59f279c9b43f7daea20a0fbd7f7e — docs: 工作流文档、审计记录与代理说明 |
-| `git diff --name-only a2d18ba6..HEAD` 行数 | 178 或 179 + 第 6 组文件数（含 docs/github-migration-log.md） | 未运行；第 4 步状态核对未通过，不以分组文件数代替本项 |
-| 禁入路径过滤（第 4 步 grep） | 无输出 | 未运行；第 4 步首条命令核对即停止 |
-| Gitleaks 新提交范围 | exit 0，0 命中 | 新提交范围扫描未运行；6 组暂存区扫描均 exit 0、no leaks found，不代替范围扫描 |
-| 远程树文件数 | 289 或 290 + 第 6 组文件数 | 未执行第 7 步；第 4 步状态核对未通过 |
-| 远程最大文件 | `pose_landmarker_lite.task` 5,777,746 字节 | 未执行第 7 步；第 4 步已停止 |
-| 远程仓库大小（`size`，KB） | 记录即可 | 未执行第 7 步；第 4 步已停止 |
+| `git diff --name-only a2d18ba6..HEAD` 行数 | 按最新 10:00 决策记录实际数 | 192；184 个原六组路径 + 日志 1 + 第 7 组新增路径 7，19 个修改不重复计数 |
+| 禁入路径过滤（第 4 步 grep） | 无输出 | stdout 为空，grep exit 1（无匹配）；沙箱 MSYS 错误及获准环境复核结果均已记录 |
+| Gitleaks 新提交范围 | exit 0，0 命中 | a2d18ba6..66bd17cd 共 11 commits，exit 0、no leaks found；本核验提交还会纳入最终扫描 |
+| 远程树文件数 | 按最新 10:00 决策记录实际数 | 303 个 blob；GitHub 树 API exit 0 |
+| 远程最大文件 | `pose_landmarker_lite.task` 5,777,746 字节 | modules/choreo-pose/ios/Resources/pose_landmarker_lite.task，5777746 字节；第二大 package-lock.json，370197 字节 |
+| 远程仓库大小（`size`，KB） | 记录即可 | 7483 KB（2026-10-15 17:15:31 JST 的 API 返回值） |
 | `.codex/config.toml` 是否含凭据 | 只写「含」或「不含」 | 不含 |
 | `design-qa.md` 去向 | 入库 / 不入库 + 一句理由 | 不入库；包含特定会话验收、临时截图路径和未完成事项。 |
 | `npm test`（若运行） | 记录通过/失败数，不作为门禁 | 未运行；不作为本次快照迁移门禁 |
