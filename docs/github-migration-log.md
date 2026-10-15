@@ -1,6 +1,6 @@
 # GitHub 迁移执行记录
 
-状态：已按最新 PLAN.md `2a1a284b` 完成第 7 组增量快照 `d97c189d50cd80485855b8b2e8bc9df67a5f38a8`，26 个路径只保存已有内容，未修改原始工作区字节。当前先提交本组日志，然后执行第 4 步总检；尚未正式推送。首轮旧远程缓存误读已纠正，原因与历史记录保留如下，16:55 的第 1、2 项需要决策已被最新计划覆盖，不再等待这些裁决。
+状态：PLAN.md `2a1a284b` 的七组快照已提交，第 4、5 步已在 2026-10-15 17:12:58 JST 通过；准备正式快进推送。当前 192 个变更路径、10 个新提交，工作区仅剩已排除文件；范围 Gitleaks 零命中，ff-ok，远程正式分支仍是 a2d18ba6。提交本记录后会再次核对最终提交范围与远程，再推送。不把尚未发生的推送或真机验收写成完成。
 
 ## 2026-10-15 本轮纠正：最新远程计划优先
 
@@ -57,8 +57,8 @@
 - [x] 第 3 步 第 5 组提交（文档）
 - [x] 第 3 步 第 6 组提交（固定机位试点真值与验证报告）
 - [x] 10:00 追加决策：第 7 组增量快照已完成（d97c189d）
-- [ ] 第 4 步 提交后总检
-- [ ] 第 5 步 推送前核远程
+- [x] 第 4 步 提交后总检
+- [x] 第 5 步 推送前核远程
 - [ ] 第 6 步 推送
 - [ ] 第 7 步 推送后核验，回填「验收与回报格式」
 
@@ -87,6 +87,37 @@
 | 2026-10-15 17:07 +09:00 | 纠正旧缓存，执行 10:00 决策第 1 项 | 已提交并镜像 | fetch exit 0、完整读取 PLAN.md 2a1a284b；更正日志提交 7eef0a0b5a9a0cecad6e433c8cea1accb083e454，暂存 Gitleaks exit 0、no leaks found，镜像 push exit 0：6fb82938..7eef0a0b。 |
 | 2026-10-15 17:09 +09:00 | 第 7 组逐文件判定、暂存与扫描 | 通过 | 26 个路径逐个记录，全部小于 1 MB、不匹配禁入路径；26 份工作区 SHA256 与本轮开始快照一致；显式暂存恰好 26 项，Gitleaks exit 0、no leaks found，扫描约 101973 bytes。没有改应用代码，没有运行测试。 |
 | 2026-10-15 17:09 +09:00 | 第 7 组提交 | 通过 | git commit -F .tmp-tests/github-migration-preflight-20261014/GROUP-7-COMMIT-MESSAGE.txt exit 0；提交 d97c189d50cd80485855b8b2e8bc9df67a5f38a8，26 files changed, 1623 insertions(+), 138 deletions(-)。正文含全部路径与阶段性快照声明。 |
+| 2026-10-15 17:11 +09:00 | 第 7 组日志提交 | 通过 | 仅日志提交 2b36a90ca3137f043e5a9328fc60cab5d0507ae5；暂存 Gitleaks exit 0、no leaks found。 |
+| 2026-10-15 17:12:58 +09:00 | 第 4 步总检与第 5 步远程核对 | 通过 | 状态只剩 10 条排除项；grep 无输出（exit 1，正常无匹配）；范围 Gitleaks 扫描 10 commits、1790717 bytes，exit 0、no leaks found；ff-ok，.gitignore clean；192 个变更路径。ls-remote 返回基线 a2d18ba6055ab7cab1423d3c819a02c8d4fe72bc，exit 0。 |
+
+### 第 4、5 步原样结果与环境失败（2026-10-15 17:12 JST）
+
+第 7 组包含 26 个文件，其中 19 个早已在六组变更集合中；新增路径是 7 个。因此原六组的 184 条变更路径 + 执行日志 1 条 + 新路径 7 条 = 192；不是把所有 26 条重复累计。按最新 10:00 决策记录实际数，不再强制旧计数相等。
+
+首次 grep 的沙箱环境错误（没有当作「无命中」通过）：
+
+```text
+0 [main] grep (10608) C:\Program Files\Git\usr\bin\grep.exe: *** fatal error - NtCreateDirectoryObject(\BaseNamedObjects\msys-2.0S5-1888ae32e00d56aa): 0xC0000022
+GREP_EXIT=-1073741502; HITS=0
+```
+
+组合核对器 exit 21；后续范围扫描和远程检查当时未执行。经权限审批在非沙箱环境执行同一过滤表达式及后续命令，未改过滤规则，实际输出：
+
+```text
+GREP_EXIT=1; HITS=0
+5:12PM INF 10 commits scanned.
+5:12PM INF scanned ~1790717 bytes (1.79 MB) in 242ms
+5:12PM INF no leaks found
+ff-ok
+.gitignore clean
+CHANGED_PATH_COUNT=192
+10
+a2d18ba6055ab7cab1423d3c819a02c8d4fe72bc refs/heads/codex/stop-loss-consolidation
+STEP5_REMOTE_EXPECTATION=PASS
+2026-10-15 17:12:58 +09:00
+```
+
+命令：`git diff --name-only a2d18ba6..HEAD` 经 PLAN.md 原样 grep 表达式过滤；`gitleaks git --log-opts="a2d18ba6..HEAD" --redact`；`git merge-base --is-ancestor a2d18ba6 HEAD`；`git diff --quiet a2d18ba6 -- .gitignore`；`git rev-list --count a2d18ba6..HEAD`；`git ls-remote origin refs/heads/codex/stop-loss-consolidation`。grep 无匹配退出 1，其余实际命令 exit 0。当前尚未运行第 7 步远程 API 核验。
 
 ## 2026-10-15 16:55:49 JST：远程协调接续与需要决策
 
