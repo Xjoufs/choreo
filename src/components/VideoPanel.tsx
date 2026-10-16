@@ -91,7 +91,7 @@ export default function VideoPanel({
 
   /* ── Handlers ─────────────────────────────────────────── */
 
-  // T-047C: Replace TOGGLE_PLAYING with explicit play/pause logic.
+  // Explicit play/pause logic (no toggle action).
   // Replay from zero only when paused near the end; a pause must never rewind.
   const handleTogglePlay = useCallback(() => {
     const { currentTime, isPlaying } = editor;
@@ -282,11 +282,6 @@ export default function VideoPanel({
     },
     [calibrationMode, onCalibrationPoint, videoInfo?.height, videoInfo?.width, videoRect, targetSelection, selectionFrameReady],
   );
-
-  /* ── Expose videoRect to context for AIAssistPanel coordinate mapping ── */
-  useEffect(() => {
-    choreoDispatch({ type: "SET_VIDEO_RECT", payload: videoRect });
-  }, [videoRect, choreoDispatch]);
 
   const calibrationSourceSize =
     videoInfo?.width && videoInfo.height

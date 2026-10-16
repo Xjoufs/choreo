@@ -5,7 +5,7 @@
  * 不再自动回退 mock — mock 由调用方通过独立 Demo 入口触发。
  * 返回显式错误状态：success / cancel / permission_denied / unsupported / load_failed。
  *
- * T-047B: 新增 useWebVideoPicker 导出供 Web 平台使用。
+ * Web 平台无 expo-image-picker 时直接返回 unsupported。
  */
 
 import { useState, useCallback, useEffect } from "react";
@@ -117,7 +117,3 @@ export function useVideoPicker(): UseVideoPickerResult {
     isLoading,
   };
 }
-
-// T-047B: Re-export web video picker for platforms without expo-image-picker
-// Usage: import { useWebVideoPicker } from "./useVideoPicker";
-export { useWebVideoPicker } from "./useWebVideoPicker";

@@ -20,7 +20,7 @@ import {
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getLocales } from "expo-localization";
 
-import translations, { lookup, type LocaleCode, type TranslationNamespace } from "./translations";
+import { lookup, type LocaleCode, type TranslationNamespace } from "./translations";
 
 /* ─── Constants ─────────────────────────────────────────── */
 
@@ -65,7 +65,6 @@ interface LanguageProviderProps {
 
 export function LanguageProvider({ children }: LanguageProviderProps) {
   const [preference, setPreferenceState] = useState<LanguagePreference>("system");
-  const [hydrated, setHydrated] = useState(false);
   const hydratedRef = useRef(false);
 
   // Hydrate from AsyncStorage on mount
@@ -81,9 +80,6 @@ export function LanguageProvider({ children }: LanguageProviderProps) {
       })
       .catch(() => {
         // ignore, use default
-      })
-      .finally(() => {
-        setHydrated(true);
       });
   }, []);
 

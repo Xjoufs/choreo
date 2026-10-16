@@ -146,18 +146,10 @@ test("relinking updates the video binding while preserving applied and preview a
       },
       videoStatus: "error",
       videoError: { code: "VIDEO_MISSING", message: "Relink required" },
-      videoRect: { renderedW: 320, renderedH: 180, offsetX: 0, offsetY: 12 },
       calibration,
       selectedFormationId: formation.formationId,
       autoAnalysis,
       formationTransitions: autoAnalysis.formationTransitions,
-      editHistoryPast: [{
-        confirmedIds: [],
-        correctionPointsMap: {},
-        correctedPathsMap: {},
-        extraPoints: [],
-        calibration,
-      }],
       formationEditHistoryPast: [{
         formations: [formation],
         formationMarkers: autoAnalysis.formationMarkers,
@@ -175,15 +167,12 @@ test("relinking updates the video binding while preserving applied and preview a
     assert.equal(next.videoInfo, replacement);
     assert.equal(next.videoStatus, "loading");
     assert.equal(next.videoError, undefined);
-    assert.equal(next.videoRect, null);
     assert.equal(next.choreography, state.choreography);
     assert.equal(next.calibration, calibration);
     assert.equal(next.selectedFormationId, formation.formationId);
     assert.equal(next.autoAnalysis, autoAnalysis);
     assert.equal(next.autoAnalysis?.applicationStatus, applicationStatus);
     assert.equal(next.formationTransitions, state.formationTransitions);
-    assert.equal(next.editHistoryPast, state.editHistoryPast);
-    assert.equal(next.editHistoryFuture, state.editHistoryFuture);
     assert.equal(next.formationEditHistoryPast, state.formationEditHistoryPast);
     assert.equal(next.formationEditHistoryFuture, state.formationEditHistoryFuture);
   }
@@ -254,7 +243,6 @@ test("portable applied and preview projects retain analysis through import and r
     assert.equal(relinked.videoInfo, replacement);
     assert.equal(relinked.videoStatus, "loading");
     assert.equal(relinked.videoError, undefined);
-    assert.equal(relinked.videoRect, null);
     assert.equal(relinked.autoAnalysis, restored.autoAnalysis);
     assert.equal(relinked.analysisPreview, restored.analysisPreview);
     assert.equal((applicationStatus === "preview" ? relinked.analysisPreview : relinked.autoAnalysis)?.applicationStatus, applicationStatus);
