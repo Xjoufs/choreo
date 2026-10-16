@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { URL, fileURLToPath } from 'node:url';
 import { authorizeCase, authorizePath } from './funnel-policy.ts';
 import { analyzeGraph } from './funnel-graph.ts';
 import { summarizeFormation } from './funnel-formation-summary.ts';
@@ -180,8 +180,8 @@ export async function runFunnel(manifestPath: string, out: string) {
       }
       const directory=path.join(out,item.id);fs.mkdirSync(directory,{recursive:true});
       const files=['NATIVE_OUTPUT.json','NATIVE_ROOTS.json','NATIVE_RESPONSE_10HZ.json','NATIVE_RESPONSE_1HZ.json'].map(file=>path.join(directory,file));
-      nativeEvent=commandEvent(out,item.id+'-native',[...wsl,posix(binary),posix(path.resolve(base,item.inputPath)),...files.map(posix)]);events.push(nativeEvent);
-      if(nativeEvent.exitCode===0) {
+      const native:Json=commandEvent(out,item.id+'-native',[...wsl,posix(binary),posix(path.resolve(base,item.inputPath)),...files.map(posix)]);nativeEvent=native;events.push(native);
+      if(native.exitCode===0) {
         [item.graphPath,item.rootsPath,item.responsePath]=files;
         graphOutput=loadInput(item,'graphPath',['fresh Swift graph']);roots=loadInput(item,'rootsPath',['fresh Swift roots']);
         response=loadInput(item,'responsePath',['fresh unmodified native output adapter']);

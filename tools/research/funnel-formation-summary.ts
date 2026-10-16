@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { URL } from "node:url";
 import { analyzeFormation, type FormationResearchOptions } from "./funnel-formation.ts";
 
 type Json = Record<string, any>;
