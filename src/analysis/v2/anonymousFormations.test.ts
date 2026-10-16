@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {analyzeAnonymous} from './anonymousFormations.ts';
-const point=(x:number,y:number,index=0)=>({x,y,source:'observed',confidence:1,frameDetectionIndex:index});
+const point=(x:number,y:number,index=0)=>({x,y,source:'observed' as const,confidence:1,frameDetectionIndex:index});
 const frames=(count=11)=>Array.from({length:count},(_,i)=>({frameIndex:i,timestamp:i/10,coordinates:'image-normalized-perspective-uncorrected',excludedByROI:0,
   positions:i%2?[point(.2,.3,1),point(.7,.8,0)]:[point(.7,.8,1),point(.2,.3,0)]}));
 const options={expectedPeople:2,windowsSeconds:[.5,.75,1],minimumDurationsSeconds:[.5,.75,1],spreadThreshold:null,candidateDisplayLimit:3};
