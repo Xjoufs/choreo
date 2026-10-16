@@ -11,6 +11,77 @@
 
 ---
 
+## 2026-10-16 18:04（JST）
+- 已读 PLAN.md 版本：`dfc35918`
+- 做了什么：成功 fetch（exit 0）后读取新增 17:40/18:10 决策，按顺序完成 PR #2、PR #4。PR #2 在基线 `654737af` 与候选 `f62f06bd` 各运行一次 typecheck，均 exit 2、61 条诊断；按指定规则去掉行列号并排序后完全相同，新增诊断 0，满足 pr ⊆ base。沿用并重新核验 15:09 已通过的 13 项日志及哈希，不重复运行；随后普通合并为 `df42766b4c037e66f1ed83c1ec9a8f86dfee3807`。PR #4 候选 `7a0f70e2398969e8a2bdfc36ac47a04110e02159` 的 typecheck、全部 11 个 test:* 和两个边界检查共 14 项均 exit 0，普通合并为 `a8296e8790aa4fa114897d48bbdf4ac872ebec6a`。两次合并均进入 `codex/stop-loss-consolidation`，两次本地 pull --ff-only 均 exit 0；最终本地/远端主分支均为 `a8296e8790aa4fa114897d48bbdf4ac872ebec6a`，合并后的主分支另跑 typecheck 也 exit 0。本轮仅回传本条 REPLY.md 到 `claude/coordination`，没有额外源码修补或 codex/wip 推送。
+- 卡在哪：无。本轮指定的软件验证及两次合并均已完成。iOS 模拟器、真实 iPhone 引导流程和浏览器手动验收未执行；按本轮决策不作为合并前置，不把脚本通过或源码合并称为真机验收。
+- 下一步：本轮已授权事项全部完成，回传后结束；等待决策者调整 PR #3 的基分支并在 PLAN.md 正式指派下一轮。本轮未操作 PR #3；下次没有实际新决策时仅回执，不重复验证或合并 #2/#4。
+- 需要决策：无阻塞项。PR #2 的 61 条基线错误已按新增差分门槛完成复核；PR #4 合并后主分支 typecheck 已归零，原 15:09 的待决策项已解决。
+
+### PR #2：基线差分门槛
+
+| 对象 | HEAD | 命令 | 退出码 | error TS 行数 |
+| --- | --- | --- | --- | --- |
+| 主分支基线 | `654737affaef737317950e44dda3cf11f35e7db4` | `npm.cmd run typecheck` | 2 | 61 |
+| PR #2 候选 | `f62f06bd634f37f1ea0631ac1d7aca58858567e5` | `npm.cmd run typecheck` | 2 | 61 |
+
+实际按 PLAN 的 `error TS` 过滤、`\(\d+,\d+\)` 去除、排序规则比较：新增行 0，不仅集合包含成立，保留重复项的排序输出也完全相同。两份完整 stdout 的 SHA256 均为 `00799ea14362294165abed07ac91ac1a8ae05bcad9ee4fb3fc5eadacd008d6ac`，与 15:09 已回传的完整错误输出一致；不是把 exit 2 改写成 exit 0。其余 13 项沿用同一候选的既有通过证据，全部重新打开并核对哈希。
+
+- 基线完整输出：`C:\Users\zhou_\Documents\Visualizing Dance Choreography\.tmp-tests\github-coordination-20261016T1753\base.txt`
+- PR #2 完整输出：`C:\Users\zhou_\Documents\Visualizing Dance Choreography\.tmp-tests\github-coordination-20261016T1753\pr.txt`
+- 比较结果与输出哈希：`C:\Users\zhou_\Documents\Visualizing Dance Choreography\.tmp-tests\github-coordination-20261016T1753\pr2-gate.json`
+- 新增诊断文件：`C:\Users\zhou_\Documents\Visualizing Dance Choreography\.tmp-tests\github-coordination-20261016T1753\pr2-added-diagnostics.txt`（空）
+
+`gh pr merge 2 --merge --match-head-commit f62f06bd634f37f1ea0631ac1d7aca58858567e5` exit 0；GitHub 返回 MERGED，合并时间 `2026-10-16T08:56:49Z`。
+合并提交 `df42766b4c037e66f1ed83c1ec9a8f86dfee3807` 的两个父提交是原主分支 `654737af` 和 PR 候选 `f62f06bd`，未 squash 或 rebase。
+
+### PR #4：本机完整验证
+
+所有命令均在 `claude/cleanup-C0` 的 `7a0f70e2398969e8a2bdfc36ac47a04110e02159` 上实际执行，使用现有 node_modules，无依赖安装、源码修补或配置豁免。
+
+| 命令 | 退出码 | 结果 |
+| --- | --- | --- |
+| `npm.cmd run typecheck` | 0 | 通过 |
+| `npm.cmd run test:product-boundary` | 0 | 通过 |
+| `npm.cmd run test:video-playback` | 0 | 通过 |
+| `npm.cmd run test:video-reference` | 0 | 通过 |
+| `npm.cmd run test:ios-native-check` | 0 | 通过 |
+| `npm.cmd run test:metro-hermes` | 0 | 通过 |
+| `npm.cmd run test:native-evaluation-config` | 0 | 通过 |
+| `npm.cmd run test:guided-workflow` | 0 | 通过 |
+| `npm.cmd run test:recognition-evaluation` | 0 | 通过 |
+| `npm.cmd run test:project-lifecycle` | 0 | 通过 |
+| `npm.cmd run test:interaction-repairs` | 0 | 通过 |
+| `npm.cmd run test:verification-runner` | 0 | 通过 |
+| `npm.cmd run check:product-boundary` | 0 | 通过 |
+| `npm.cmd run check:video-playback` | 0 | 通过 |
+
+全部 28 份 stdout/stderr 已重新打开并核对哈希，stderr 均为空。完整命令、时间、候选 SHA、输出路径与哈希：
+`C:\Users\zhou_\Documents\Visualizing Dance Choreography\.tmp-tests\github-coordination-20261016T1753\pr4\results.json`。
+
+`gh pr merge 4 --merge --match-head-commit 7a0f70e2398969e8a2bdfc36ac47a04110e02159` exit 0；GitHub 返回 MERGED，合并时间 `2026-10-16T09:02:09Z`。
+合并提交 `a8296e8790aa4fa114897d48bbdf4ac872ebec6a` 的两个父提交是 PR #2 合并后的主分支 `df42766b` 和 PR #4 候选 `7a0f70e`。
+
+### 合并后的主分支复核
+
+`git pull --ff-only origin codex/stop-loss-consolidation` exit 0；`git ls-remote` 与本地 HEAD 均确认 `a8296e8790aa4fa114897d48bbdf4ac872ebec6a`。在该 HEAD 上额外实际运行 `npm.cmd run typecheck`，exit 0，stdout 原文：
+
+```text
+
+> visualizing-dance-choreography@0.1.0 typecheck
+> tsc --noEmit
+
+```
+
+stderr 为空。记录：`C:\Users\zhou_\Documents\Visualizing Dance Choreography\.tmp-tests\github-coordination-20261016T1753\merged-main-result.json`。未重跑合并后全套测试；上方 14 项属于 PR #4 候选验证，不能将两者混为同一轮结果。已跟踪工作区干净，原有未跟踪项仍保留；迁移已关闭，没有重新编辑迁移日志、清理文件或改写历史。
+
+### 已纠正的执行工具问题
+
+1. 首个调度脚本多了一个右括号，PowerShell `Unexpected token ')' in expression or statement.`、exit 1；任何 Git 命令尚未运行。修正语法后实际 fetch exit 0，未用旧缓存假装最新决策。
+2. 沙箱身份下两次 `gh pr view` 返回 `HTTP 401: Requires authentication`，命令 exit 1。改用经授权的仓库所有者执行上下文后，PR 身份查询成功；没有登录新账号、写入凭据或修改认证配置。
+3. PR #4 合并前，我附加的检查把 `baseRefOid` 当作实时目标分支，因其仍为 `654737af` 而退出 1，尚未发起合并。随后只读查询同时返回 `baseRefOid=654737af`、`baseRef.target.oid=df42766b`，并用 `git ls-remote` 独立确认实时主分支是 `df42766b`、候选仍为 `7a0f70e`。据此纠正检查字段为实时引用后再合并，未改变测试门槛或候选源码。证据：`C:\Users\zhou_\Documents\Visualizing Dance Choreography\.tmp-tests\github-coordination-20261016T1753\pr4-live-base-verification.json`。
+
+
 ## 2026-10-16 15:09（JST）
 - 已读 PLAN.md 版本：`d83b4f66`
 - 做了什么：本轮首次 `git fetch origin claude/coordination` exit 0，确认新增 18:00/18:40 决策；迁移阶段已关闭，不重复迁移提交或镜像。按指派验证 PR #2：拉取并切到 `claude/cleanup-A`，测试 HEAD 为 `f62f06bd634f37f1ea0631ac1d7aca58858567e5`；本机实际运行 typecheck、package.json 全部 11 个 test:* 脚本和两个边界检查，13 项 exit 0、typecheck exit 2。未修代码、未合并、未处理 PR #3；代码提交及代码分支推送均为无，仅向 `claude/coordination` 回传本条 REPLY.md。测试前后已跟踪文件均无改动，已切回 `codex/stop-loss-consolidation`，HEAD 仍为 `654737affaef737317950e44dda3cf11f35e7db4`，原有未跟踪文件保留。
