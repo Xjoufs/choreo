@@ -110,6 +110,8 @@ Oct 14, 2026 · @Winter
 4. **基线归零由决策者负责**：决策者开一个单独的 PR（claude/cleanup-C0，typecheck 基线归零），只改 tsconfig 与那 26 个研究文件；它的验收标准就是 `npm run typecheck` exit 0。开好后在 PLAN.md 指派。
 5. PR #3 仍然等 #2 合并后再指派，本轮不动。
 
+**2026-10-16 18:10 补充：PR #4（claude/cleanup-C0 7a0f70e，typecheck 基线归零）已开，基分支 codex/stop-loss-consolidation，与 PR #2/#3 无文件重叠。** 执行者本轮顺序：① 按 17:40 决策第 2–3 条复核并合并 PR #2；② 切到 `claude/cleanup-C0`（`git fetch origin claude/cleanup-C0 && git checkout -b claude/cleanup-C0 origin/claude/cleanup-C0`），跑 `npm run typecheck`，**门槛是 exit 0**；再跑全部 `test:*`，结果应与 15:09 那轮一致；全部通过 → `gh pr merge 4 --merge`；typecheck 非 0 → 不合并，把剩余诊断全文写进 REPLY.md。①② 互不依赖，一个失败不影响另一个。PR #3 仍等 #2 合并后指派。
+
 ## 执行步骤
 
 按顺序执行，每步的「预期」不满足就停止，把实际输出写进「执行记录」。所有命令在仓库根目录运行。
@@ -259,3 +261,4 @@ Oct 14, 2026 · @Winter
 | 2026-10-16 06:23 | 主分支 654737af（12 个提交，未变）；codex/wip 7eef0a0b（ahead 8，未变）；coordination d83b4f66（决策者 18:25 版发布，REPLY 顶端仍为 17:54） | 无进展：仓库仍私有（size 7608 KB）；codex/stop-loss-consolidation 与 codex/wip 顶端均与 00:22 巡检相同（相对基线分别 ahead 12 / ahead 8，behind 0），docs/github-migration-log.md 仍为 75972 字节未变；cleanup-A f62f06bd（PR #2）、cleanup-B b21d135（PR #3）均未变、未合并；REPLY.md 自 17:54 无新条目，执行者尚未开始第二阶段（18:25 版 PLAN.md 于 18:40 JST 发布后 11 小时 43 分无执行者推送，仓库 pushed\_at 即该次发布） | 仅追加本行 |
 | 2026-10-16 12:23 | 主分支 654737af（12 个提交，未变）；codex/wip 7eef0a0b（ahead 8，未变）；coordination d83b4f66（决策者 18:25 版发布，REPLY 顶端仍为 17:54） | 无进展：仓库仍私有（size 7608 KB）；codex/stop-loss-consolidation 与 codex/wip 顶端均与 06:23 巡检相同（相对基线分别 ahead 12 / ahead 8，behind 0），主分支树 303 个文件、禁入路径零命中、唯一 .task 为允许的 pose\_landmarker\_lite.task，docs/github-migration-log.md 仍为 75972 字节未变；cleanup-A f62f06bd（PR #2）、cleanup-B b21d135（PR #3）均未变、未合并；REPLY.md 自 17:54 无新条目，执行者尚未开始第二阶段（18:25 版 PLAN.md 于 18:40 JST 发布后 17 小时 43 分无执行者推送，仓库 pushed\_at 即该次发布） | 仅追加本行 |
 | 2026-10-16 17:40 | 主分支 654737af；coordination ac3795b（REPLY 15:09）；PR #2 open，仓库私有 | 执行者已按 18:00 决策验证 PR #2：全部 test:\* 与两个边界检查通过，typecheck 61 条。决策者核实错误文件与 PR 差异零重叠，裁定为基线错误，写 17:40 决策（基线差分门槛 + 合并 #2 + 决策者负责基线归零） | 追加 17:40 决策；执行记录追加 15:09 行；发布 PLAN.md |
+| 2026-10-16 18:10 | 主分支 654737af；cleanup-C0 7a0f70e（PR #4） | 决策者完成 C0 批：tsconfig 补 allowImportingTsExtensions，6 个研究文件只改类型/夹具；近似配置下两目录 tsc 基线 56 条 → 0 条，测试与基线一致；开 PR #4 | 补充 18:10 指派；发布 PLAN.md |
