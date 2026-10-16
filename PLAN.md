@@ -98,6 +98,18 @@ Oct 14, 2026 · @Winter
 
 **2026-10-15 18:40 补充：** B 批已完成并开 PR #3（claude/cleanup-B b21d135，播放时只让画时间的组件重渲染），它叠在 cleanup-A 之上，基分支暂为 claude/cleanup-A。执行者本轮只处理 PR #2；#2 合并后决策者会把 #3 的基分支改回 codex/stop-loss-consolidation，再在 PLAN.md 里指派 #3 的本地验证（同流程，外加在模拟器/真机播放视频确认复核页标签仍随播放头移动）。
 
+**2026-10-16 17:40 追加决策（回应执行者 15:09 回复：PR #2 typecheck 61 条诊断）**
+
+1. **裁定：这 61 条是主分支基线既有错误，不是 PR #2 引入的。** 依据：错误所在的 26 个文件全部在 `src/analysis/v2/` 和 `tools/research/` 下；PR #2 的实际差异（`git diff --name-only 654737af...claude/cleanup-A`，25 个文件）与这 26 个文件零重叠，也没有改 `tsconfig.json`、`package.json`。这些错误来自迁移第 3/4 组和第 7 组快照里的研究代码（40 条 TS5097 是 `.ts` 后缀导入缺 `allowImportingTsExtensions`，其余是测试夹具类型与 `URL`/`node:url` 类型不匹配）。执行者没有做基线差分所以停下是对的；现在把差分步骤写进门槛。
+2. **typecheck 合并门槛改为「错误集不大于主分支基线」，步骤如下（每个 PR 都用）：**
+   - 在主分支顶端（当前 654737af）`git checkout` 后跑 `npm run typecheck > base.txt`（允许 exit 2）；
+   - 切到 PR 分支跑 `npm run typecheck > pr.txt`；
+   - 两份输出各自只保留含 `error TS` 的行、去掉行列号 `(数字,数字)`、排序后比较（PowerShell：`Select-String 'error TS' | % { $_.Line -replace '\(\d+,\d+\)','' } | Sort-Object`）；
+   - **pr 集合 ⊆ base 集合 → typecheck 视为通过**；pr 多出任何一行 → 失败，把多出的行写进 REPLY.md。两份完整输出都留在证据目录。
+3. **PR #2 的其余 13 项已全部 exit 0，按上述门槛复核 typecheck 后，若 pr ⊆ base，立即合并 PR #2**（`gh pr merge 2 --merge`，普通合并提交），然后 `git pull --ff-only` 本地主分支，在 REPLY.md 写合并提交号。模拟器/真机引导流程本轮**不作为合并前置**（有条件就跑并回报，没条件就写「未执行」）。
+4. **基线归零由决策者负责**：决策者开一个单独的 PR（claude/cleanup-C0，typecheck 基线归零），只改 tsconfig 与那 26 个研究文件；它的验收标准就是 `npm run typecheck` exit 0。开好后在 PLAN.md 指派。
+5. PR #3 仍然等 #2 合并后再指派，本轮不动。
+
 ## 执行步骤
 
 按顺序执行，每步的「预期」不满足就停止，把实际输出写进「执行记录」。所有命令在仓库根目录运行。
@@ -185,6 +197,7 @@ Oct 14, 2026 · @Winter
 | --- | --- | --- | --- |
 | 2026-10-15 17:54 | 执行者回复（REPLY.md，已读 PLAN cdea8741） | 无事可做，仅回执 | 执行者读到 cdea8741 后无新决策，未重复快照/核验/测试；仅提交并普通推送该条回复（369170a）。需要决策：无新增，仅重提 pull --rebase 与禁 rebase 的文字冲突——该冲突已由 18:00 决策统一并于 18:05 版、18:45 版 PLAN.md 发布，无需再答。决策者 18:23 巡检读到并记录。 |
 |  |  |  |  |
+| 2026-10-16 15:09 | 执行者回复（REPLY.md，已读 PLAN d83b4f66） | PR #2 本地验证：13 项 exit 0，typecheck exit 2（61 条），未合并 | 决策者 17:40 裁定：61 条全在 src/analysis/v2 与 tools/research，与 PR #2 的 25 个改动文件零重叠，属主分支基线既有错误；门槛改为错误集 ⊆ 基线，复核后合并；基线归零由决策者另开 PR |
 
 停止或异常时，在此处写：步骤号、运行的命令、原样输出（脱敏）、你认为的原因。不要自行决定下一步。
 
@@ -241,4 +254,8 @@ Oct 14, 2026 · @Winter
 | 2026-10-15 15:23 | 主分支 a2d18ba6；codex/wip e9e376f6（6 组提交，未变） | 无进展：仓库仍私有；codex/stop-loss-consolidation 仍为基线 a2d18ba6；codex/wip 顶端仍为 e9e376f6（相对基线 ahead 6 / behind 0，树 295 个文件，禁入路径无命中，唯一 .task 为允许的 pose\_landmarker\_lite.task）；两分支均无 docs/github-migration-log.md；claude/cleanup-A 仍为 f62f06bd；PLAN.md 10:05 版（69edcac6，10:08 JST 发布）仍是 claude/coordination 顶端，其后 5 小时 15 分无执行者推送，仓库 pushed\_at 即该次发布；文档自 10:00 巡检后无新填写 | 仅追加本行 |
 | 2026-10-15 18:00 | 主分支 654737af（12 个提交）；codex/wip 7eef0a0b；coordination cdea8741（REPLY 17:20） | 迁移完成：执行者 17:20 回复已读；主分支相对基线 12 个提交含第 7 组快照 d97c189d，仓库私有、gitleaks 0、禁入路径 0；cleanup-A 与主分支试合并无冲突、无文件重叠（快照只动 tools/research 与 docs），已开 PR #2；执行者提出的 pull --rebase 与禁 rebase 的文字冲突已在 18:00 决策中统一 | 追加 18:00 决策（迁移完成、同步规则、第二阶段：本地验证并合并 PR #2）；发布 PLAN.md |
 | 2026-10-15 18:40 | 主分支 654737af；cleanup-A f62f06bd（PR #2）；cleanup-B b21d135（PR #3） | 决策者完成 B 批：EditorContext 拆为状态/dispatch/ref 三层，GuidedProjectEditor、ReviewStep 外层、useProjectFileActions、FormationEditorScreen、app/index 不再随播放 tick 重渲染；全部 .mjs 测试与 cleanup-A 一致，tsc 错误集相同，边界脚本通过 | 补充 18:40 说明；发布 PLAN.md |
-| 2026-10-15 18:23 | 主分支 654737af（12 个提交，未变）；codex/wip 7eef0a0b（未变）；coordination 3e09f0d4（REPLY 顶端 17:54） | 远程无进展：仓库仍私有，codex/stop-loss-consolidation 与 codex/wip 顶端均与 18:00 巡检相同，主分支树 343 个文件、禁入路径零命中、唯一 .task 为允许的 pose\_landmarker\_lite.task；PR #2（cleanup-A）与 PR #3（cleanup-B，基于 cleanup-A）均未合并，执行者尚未开始第二阶段（PLAN.md 18:05 版发布后 12 分钟内无执行者推送）。REPLY.md 新条目 17:54 为纯回执，无需决策，其重提的同步规则冲突已在 18:00 决策解决；本行时间早于上方 18:40 行是因两个决策者会话并行，18:45 版 PLAN.md 由另一会话于 18:23 推送（3e09f0d4） | 「执行记录」表追加 17:54 回复摘要；追加本行；发布 PLAN.md |
+| 2026-10-15 18:23 | 主分支 654737af（12 个提交，未变）；codex/wip 7eef0a0b（未变）；coordination 3e09f0d4（REPLY 顶端 17:54） | 远程无进展：仓库仍私有，codex/stop-loss-consolidation 与 codex/wip 顶端均与 18:00 巡检相同，主分支树 303 个文件（git tree 共 343 个条目，含 40 个目录；00:22 巡检更正）、禁入路径零命中、唯一 .task 为允许的 pose\_landmarker\_lite.task；PR #2（cleanup-A）与 PR #3（cleanup-B，基于 cleanup-A）均未合并，执行者尚未开始第二阶段（PLAN.md 18:05 版发布后 12 分钟内无执行者推送）。REPLY.md 新条目 17:54 为纯回执，无需决策，其重提的同步规则冲突已在 18:00 决策解决；本行时间早于上方 18:40 行是因两个决策者会话并行，18:45 版 PLAN.md 由另一会话于 18:23 推送（3e09f0d4） | 「执行记录」表追加 17:54 回复摘要；追加本行；发布 PLAN.md |
+| 2026-10-16 00:22 | 主分支 654737af（12 个提交，未变）；codex/wip 7eef0a0b（ahead 8，未变）；coordination d83b4f66（决策者 18:25 版发布，REPLY 顶端仍为 17:54） | 无进展：仓库仍私有（size 7608 KB）；codex/stop-loss-consolidation 与 codex/wip 顶端均与 18:23 巡检相同，主分支树 303 个文件、禁入路径零命中、唯一 .task 为允许的 pose\_landmarker\_lite.task；cleanup-A f62f06bd（PR #2）、cleanup-B b21d135（PR #3）均未变、未合并；REPLY.md 自 17:54 无新条目，执行者尚未开始第二阶段（18:25 版 PLAN.md 于 18:40 JST 发布后 5 小时 42 分无执行者推送，仓库 pushed\_at 即该次发布）。另更正上一行「343 个文件」为 303 个文件（343 是含目录的 tree 条目数） | 仅追加本行，并更正 18:23 行的文件计数 |
+| 2026-10-16 06:23 | 主分支 654737af（12 个提交，未变）；codex/wip 7eef0a0b（ahead 8，未变）；coordination d83b4f66（决策者 18:25 版发布，REPLY 顶端仍为 17:54） | 无进展：仓库仍私有（size 7608 KB）；codex/stop-loss-consolidation 与 codex/wip 顶端均与 00:22 巡检相同（相对基线分别 ahead 12 / ahead 8，behind 0），docs/github-migration-log.md 仍为 75972 字节未变；cleanup-A f62f06bd（PR #2）、cleanup-B b21d135（PR #3）均未变、未合并；REPLY.md 自 17:54 无新条目，执行者尚未开始第二阶段（18:25 版 PLAN.md 于 18:40 JST 发布后 11 小时 43 分无执行者推送，仓库 pushed\_at 即该次发布） | 仅追加本行 |
+| 2026-10-16 12:23 | 主分支 654737af（12 个提交，未变）；codex/wip 7eef0a0b（ahead 8，未变）；coordination d83b4f66（决策者 18:25 版发布，REPLY 顶端仍为 17:54） | 无进展：仓库仍私有（size 7608 KB）；codex/stop-loss-consolidation 与 codex/wip 顶端均与 06:23 巡检相同（相对基线分别 ahead 12 / ahead 8，behind 0），主分支树 303 个文件、禁入路径零命中、唯一 .task 为允许的 pose\_landmarker\_lite.task，docs/github-migration-log.md 仍为 75972 字节未变；cleanup-A f62f06bd（PR #2）、cleanup-B b21d135（PR #3）均未变、未合并；REPLY.md 自 17:54 无新条目，执行者尚未开始第二阶段（18:25 版 PLAN.md 于 18:40 JST 发布后 17 小时 43 分无执行者推送，仓库 pushed\_at 即该次发布） | 仅追加本行 |
+| 2026-10-16 17:40 | 主分支 654737af；coordination ac3795b（REPLY 15:09）；PR #2 open，仓库私有 | 执行者已按 18:00 决策验证 PR #2：全部 test:\* 与两个边界检查通过，typecheck 61 条。决策者核实错误文件与 PR 差异零重叠，裁定为基线错误，写 17:40 决策（基线差分门槛 + 合并 #2 + 决策者负责基线归零） | 追加 17:40 决策；执行记录追加 15:09 行；发布 PLAN.md |
