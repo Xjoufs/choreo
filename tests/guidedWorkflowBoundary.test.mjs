@@ -228,7 +228,7 @@ test("mock video keeps real-video recovery actions reachable", () => {
 });
 
 function loadAnalysisStepExports() {
-  const filename = ".tmp-tests/guided-workflow/src/components/workflow/AnalysisStep.js";
+  const filename = ".tmp-tests/build/src/components/workflow/AnalysisStep.js";
   const module = { exports: {} };
   const stubs = {
     "@expo/vector-icons": { Feather: () => null },
@@ -386,7 +386,7 @@ test("selecting a transition keeps the video on the transition time", () => {
 
 test("review acceptance resolves non-identity issues without a dancer payload", () => {
   const { resolveReviewIssue } = require(
-    "../.tmp-tests/guided-workflow/src/state/formationReview.js",
+    "../.tmp-tests/build/src/state/formationReview.js",
   );
 
   for (const reason of ["low-confidence", "missing-dancer"]) {
@@ -413,7 +413,7 @@ test("review acceptance resolves non-identity issues without a dancer payload", 
 
 test("identity correction passes only a valid candidate dancer payload", () => {
   const { resolveReviewIssue } = require(
-    "../.tmp-tests/guided-workflow/src/state/formationReview.js",
+    "../.tmp-tests/build/src/state/formationReview.js",
   );
   const item = {
     dancers: [
