@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Platform } from "react-native";
 import { useFocusEffect } from "expo-router";
 
@@ -290,7 +290,8 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     localStatus,
     choreo.autoAnalysis !== null || choreo.analysisPreview != null,
   );
-  const engineLabel = configuredEngineLabel();
+  // Reads native module config; the answer cannot change while the app runs.
+  const engineLabel = useMemo(configuredEngineLabel, []);
 
   const selectTarget = useCallback((point: NativePosePoint) => {
     const selection = selectionRef.current;

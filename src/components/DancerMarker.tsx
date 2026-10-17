@@ -1,4 +1,4 @@
-import React from "react";
+import { memo } from "react";
 import { Circle, G, Text as SvgText } from "react-native-svg";
 
 import type { FormationDancer } from "../types/formation";
@@ -17,8 +17,11 @@ interface DancerMarkerProps {
  *
  * 在 100×100 viewBox 中渲染一个圆形舞者标记和编号标签。
  * ViewBox 坐标直接使用 dancer.x / dancer.y（0–100）。
+ *
+ * memo：拖动时 FormationEditor 每帧重渲染，只有被拖动的舞者拿到新的 dancer
+ * 对象，其余舞者的 props 引用不变，整段 SVG 子树可以跳过。
  */
-export default function DancerMarker({ dancer, isSelected, workspace = false }: DancerMarkerProps) {
+function DancerMarker({ dancer, isSelected, workspace = false }: DancerMarkerProps) {
   const fill = dancerDisplayColor(dancer);
   const stroke = isSelected ? "#FFFFFF" : workspace ? fill : "rgba(255,255,255,0.76)";
   const r = workspace ? 1.8 : isSelected ? 5 : 4;
@@ -67,3 +70,5 @@ export default function DancerMarker({ dancer, isSelected, workspace = false }: 
     </G>
   );
 }
+
+export default memo(DancerMarker);
