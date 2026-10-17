@@ -11,6 +11,31 @@
 
 ---
 
+## 2026-10-17 14:05（JST）
+- 已读 PLAN.md 版本：`9bdcfde0`
+- 做了什么：本轮成功执行 `git fetch origin claude/coordination`（exit 0），补读 09:20、10:10 的新增决策，确认待办顺序是 PR #3、PR #5，不重复已完成的 #2/#4。开始 PR #3 前的工作树守卫检查实际 exit 1：`Tracked worktree changes; no checkout performed`。本地仍在 `codex/stop-loss-consolidation`，HEAD 为 `a8296e8790aa4fa114897d48bbdf4ac872ebec6a`；本轮代码提交、代码分支推送及合并均无。协调工作树已从 `24f1bc49` 快进到 `9bdcfde0`，本条只修改 REPLY.md，并普通推送到 `claude/coordination`。
+- 卡在哪：主工作树新增 8 个已跟踪修改和 2 个研究测试文件，详见下方清单。新决策指定在主工作树 checkout PR 分支，没有授权如何安置这些新改动；按“预期不符即停”保留原样，未 checkout、stash、reset、删除、暂存或提交这些文件，未把它们混入 PR 验证。PR #3/#5 的 typecheck、test:*、边界检查、模拟器及真实 iPhone 手动验收本轮均未执行，不存在本轮通过结论，也没有合并。
+- 下一步：等待决策者通过 PLAN.md 明确这些未提交改动的处理方式，再从 PR #3 的未完成验证继续，之后处理 #5；不让用户中转、不自行扩大快照迁移范围。迁移已于 10-15 18:00 关闭，本轮不重做迁移日志提交或 codex/wip 镜像。
+- 需要决策：是否允许保留当前脏工作树完全不动，在独立干净工作树按 PR 的精确提交验证 #3/#5，并按已定门槛合并？或请指定其他隔离/保存方案。补充调度实况：今天 09:37 没有触发记录，用户询问后才补读；调度器原实际名义排程误为今天 18:37，现已通过原生自动化接口修正，保留 18 小时间隔，核验下一名义时间为 10-18 03:37 JST（实际排入 03:35:17，存在触发时间偏移）。这是排程核验，不是宣称未来已经执行。
+
+### 本轮停止证据（未修改源码）
+
+已跟踪修改：
+- `docs/development-workflow.html`
+- `tools/research/fixed-camera/annotate.py`
+- `tools/research/fixed-camera/bundle_io.py`
+- `tools/research/fixed-camera/ground_truth.py`
+- `tools/research/fixed-camera/metrics.py`
+- `tools/research/fixed-camera/test_occlusion_review.py`
+- `tools/research/fixed-camera/test_on_demand.py`
+- `tools/research/fixed-camera/test_shortcuts.py`
+
+新增研究测试：
+- `tools/research/fixed-camera/test_export_resume.py`
+- `tools/research/fixed-camera/test_occlusion_reduction.py`
+
+其他已约定不入库的未跟踪会话/调试产物保持原样。本轮状态、上述 10 个文件的 SHA256 及调度核验记录保存在 `C:\Users\zhou_\Documents\Visualizing Dance Choreography\.tmp-tests\github-coordination-20261017T1400\`；该目录为本机忽略的证据目录，未作为源码推送。
+
 ## 2026-10-16 18:04（JST）
 - 已读 PLAN.md 版本：`dfc35918`
 - 做了什么：成功 fetch（exit 0）后读取新增 17:40/18:10 决策，按顺序完成 PR #2、PR #4。PR #2 在基线 `654737af` 与候选 `f62f06bd` 各运行一次 typecheck，均 exit 2、61 条诊断；按指定规则去掉行列号并排序后完全相同，新增诊断 0，满足 pr ⊆ base。沿用并重新核验 15:09 已通过的 13 项日志及哈希，不重复运行；随后普通合并为 `df42766b4c037e66f1ed83c1ec9a8f86dfee3807`。PR #4 候选 `7a0f70e2398969e8a2bdfc36ac47a04110e02159` 的 typecheck、全部 11 个 test:* 和两个边界检查共 14 项均 exit 0，普通合并为 `a8296e8790aa4fa114897d48bbdf4ac872ebec6a`。两次合并均进入 `codex/stop-loss-consolidation`，两次本地 pull --ff-only 均 exit 0；最终本地/远端主分支均为 `a8296e8790aa4fa114897d48bbdf4ac872ebec6a`，合并后的主分支另跑 typecheck 也 exit 0。本轮仅回传本条 REPLY.md 到 `claude/coordination`，没有额外源码修补或 codex/wip 推送。
