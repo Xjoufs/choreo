@@ -11,6 +11,217 @@
 
 ---
 
+## 2026-10-18 03:43（JST）
+- 已读 PLAN.md 版本：`3e189f6b`
+- 做了什么：本轮定时心跳已实际执行，先 fetch 协调分支 exit 0，再按新增 03:30/04:30 决策采用独立验证工作树，顺序处理 #3 → #5 → #6。PR #3 的 typecheck exit 2，停止该 PR，未合并；#5 与 #3 按此前决策互不依赖，继续 #5 的 14 项检查全部 exit 0，普通合并为 `eb7c0c2bcdcd75be15dbead076446f4a98e7ed6e`；随后 #6 的 15 项检查（含新增 npm test）全部 exit 0，普通合并为 `33cfa1bd4218e9c4e35b3f7abbcce3bdfd2d475d`，均进入 codex/stop-loss-consolidation。两次主工作树 pull --ff-only 均 exit 0，最终本地与远端主分支同为 33cfa1bd。本条只提交 REPLY.md 并普通推送 claude/coordination，没有自行修补源码或重做迁移。
+- 卡在哪：PR #3 的精确候选 b21d1354 仍有 61 条 TypeScript 诊断；当前门槛明确要求 exit 0，不能沿用此前 PR #2 的差分豁免。PR #3 后续 test:*、两个边界检查和手动验收均因本 PR 首门禁失败未执行。#5/#6 软件门禁通过，但本轮未执行浏览器交互、iOS 模拟器或真实 iPhone 验收，脚本通过不等于真机通过。
+- 下一步：保留独立验证工作树供下轮复用，回传后结束；等待 Claude 在 PLAN.md 处理 #3 候选与已归零主分支不同步的问题，不重复已完成的 #2/#4/#5/#6。后续 PR 按新决策可用 typecheck + npm test，但不据此跳过仍有特别要求的门禁。
+- 需要决策：PR #3 的候选不包含 C0 修复提交 7a0f70e2（merge-base --is-ancestor exit 1），#5 候选包含它（exit 0）；#3 本次完整 typecheck stdout 与 10-16 已记录的旧 61 条诊断输出 SHA256 完全相同。请 Claude 决定更新 #3 候选至包含主分支/C0 后重新指派，或明确另一验证对象/门槛；执行者不自行合入 C0、重写 PR 分支或恢复旧差分门槛。
+
+主工作树尚有 29 个未提交状态条目（含既有不入库目录/文件），未动其内容。
+
+### 独立验证对象与边界
+
+- 工作树：`C:\Users\zhou_\Documents\choreo-verify`；新建为 detached HEAD，依赖使用 PLAN 明确允许的 node_modules 目录联接，未 npm install、未改依赖。
+- #3 验证 HEAD：`b21d1354dc472297f74514c0837d74579f842d15`。
+- #5 验证 HEAD：`3004981008066d3bc6679e8bf0e4b461afc3dde9`。
+- #6 验证 HEAD / 保留工作树最终 HEAD：`7f1aeead61c6f93bf1ae456e9a1eae510683a39b`；最终 git status --porcelain 为空。
+- #5 合并时间：2026-10-18 03:39:19 JST；#6 合并时间：2026-10-18 03:41:08 JST。两次均使用 gh pr merge --merge --match-head-commit，未 squash/rebase/force，未删除分支。
+- #6 的 npm test：进程墙钟耗时 **6.968 秒**；输出 **357 tests / 356 pass / 0 fail / 1 skipped**，之后两个边界检查通过。此项在本轮各 test:* 之后运行，已有增量编译缓存；没有单独测量冷启动或量化提速比例。
+- #5/#6 的结果属于上述精确 PR 提交的软件检查；未对最终合并态再重跑整套，不把这一点与已测试的候选混同。
+- #3 的四项 iOS 播放/标签/新建队形/恢复状态验收，以及 #5 的拖动/落定/撤销验收：**未执行**；本轮未使用 iOS 模拟器，未接入真机验收。
+
+### 实际检查记录
+
+| 命令 | PR #5：exit / 耗时 | PR #6：exit / 耗时 |
+| --- | --- | --- |
+| `npm.cmd run typecheck` | 0 / 2.400 s | 0 / 2.373 s |
+| `npm.cmd run test:product-boundary` | 0 / 0.548 s | 0 / 0.545 s |
+| `npm.cmd run test:video-playback` | 0 / 1.844 s | 0 / 2.330 s |
+| `npm.cmd run test:video-reference` | 0 / 1.212 s | 0 / 1.468 s |
+| `npm.cmd run test:ios-native-check` | 0 / 0.627 s | 0 / 0.694 s |
+| `npm.cmd run test:metro-hermes` | 0 / 1.001 s | 0 / 0.767 s |
+| `npm.cmd run test:native-evaluation-config` | 0 / 0.409 s | 0 / 0.422 s |
+| `npm.cmd run test:guided-workflow` | 0 / 6.423 s | 0 / 3.652 s |
+| `npm.cmd run test:recognition-evaluation` | 0 / 1.902 s | 0 / 1.647 s |
+| `npm.cmd run test:project-lifecycle` | 0 / 6.338 s | 0 / 6.482 s |
+| `npm.cmd run test:interaction-repairs` | 0 / 4.300 s | 0 / 4.523 s |
+| `npm.cmd run test:verification-runner` | 0 / 0.761 s | 0 / 0.767 s |
+| `npm.cmd run check:product-boundary` | 0 / 0.391 s | 0 / 0.371 s |
+| `npm.cmd run check:video-playback` | 0 / 0.387 s | 0 / 0.365 s |
+| `npm.cmd test` | 本 PR 未要求 | 0 / 6.968 s |
+
+### PR #3：失败原始输出
+
+命令：npm.cmd run typecheck；工作目录为上述独立验证工作树；耗时 2.636 秒；exit 2；stderr 为空。61 条诊断按代码计数：TS5097 × 40、TS2345 × 16、TS7006 × 2、TS2769 × 2、TS18047 × 1。完整 stdout SHA256：`00799ea14362294165abed07ac91ac1a8ae05bcad9ee4fb3fc5eadacd008d6ac`。
+
+<details>
+<summary>typecheck 完整 stdout（不是新基线豁免）</summary>
+
+```text
+
+> visualizing-dance-choreography@0.1.0 typecheck
+> tsc --noEmit
+
+src/analysis/v2/anonymousDrift.test.ts(3,39): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+src/analysis/v2/anonymousDrift.test.ts(5,40): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+src/analysis/v2/anonymousFormations.test.ts(3,32): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+src/analysis/v2/anonymousFormations.test.ts(9,28): error TS2345: Argument of type '{ frameIndex: number; timestamp: number; coordinates: string; excludedByROI: number; positions: { x: number; y: number; source: string; confidence: number; frameDetectionIndex: number; }[]; }[]' is not assignable to parameter of type 'PositionFrame[]'.
+  Type '{ frameIndex: number; timestamp: number; coordinates: string; excludedByROI: number; positions: { x: number; y: number; source: string; confidence: number; frameDetectionIndex: number; }[]; }' is not assignable to type 'PositionFrame'.
+    Types of property 'positions' are incompatible.
+      Type '{ x: number; y: number; source: string; confidence: number; frameDetectionIndex: number; }[]' is not assignable to type 'AnonymousPosition[]'.
+        Type '{ x: number; y: number; source: string; confidence: number; frameDetectionIndex: number; }' is not assignable to type 'AnonymousPosition'.
+          Type '{ x: number; y: number; source: string; confidence: number; frameDetectionIndex: number; }' is not assignable to type '{ source: Source; confidence: number; frameDetectionIndex: number; }'.
+            Types of property 'source' are incompatible.
+              Type 'string' is not assignable to type 'Source'.
+src/analysis/v2/anonymousFormations.test.ts(17,28): error TS2345: Argument of type '{ frameIndex: number; timestamp: number; coordinates: string; excludedByROI: number; positions: { x: number; y: number; source: string; confidence: number; frameDetectionIndex: number; }[]; }[]' is not assignable to parameter of type 'PositionFrame[]'.
+  Type '{ frameIndex: number; timestamp: number; coordinates: string; excludedByROI: number; positions: { x: number; y: number; source: string; confidence: number; frameDetectionIndex: number; }[]; }' is not assignable to type 'PositionFrame'.
+    Types of property 'positions' are incompatible.
+      Type '{ x: number; y: number; source: string; confidence: number; frameDetectionIndex: number; }[]' is not assignable to type 'AnonymousPosition[]'.
+        Type '{ x: number; y: number; source: string; confidence: number; frameDetectionIndex: number; }' is not assignable to type 'AnonymousPosition'.
+          Type '{ x: number; y: number; source: string; confidence: number; frameDetectionIndex: number; }' is not assignable to type '{ source: Source; confidence: number; frameDetectionIndex: number; }'.
+            Types of property 'source' are incompatible.
+              Type 'string' is not assignable to type 'Source'.
+src/analysis/v2/anonymousFormations.test.ts(23,33): error TS2345: Argument of type '{ frameIndex: number; timestamp: number; coordinates: string; excludedByROI: number; positions: { x: number; y: number; source: string; confidence: number; frameDetectionIndex: number; }[]; }[]' is not assignable to parameter of type 'PositionFrame[]'.
+  Type '{ frameIndex: number; timestamp: number; coordinates: string; excludedByROI: number; positions: { x: number; y: number; source: string; confidence: number; frameDetectionIndex: number; }[]; }' is not assignable to type 'PositionFrame'.
+    Types of property 'positions' are incompatible.
+      Type '{ x: number; y: number; source: string; confidence: number; frameDetectionIndex: number; }[]' is not assignable to type 'AnonymousPosition[]'.
+        Type '{ x: number; y: number; source: string; confidence: number; frameDetectionIndex: number; }' is not assignable to type 'AnonymousPosition'.
+          Type '{ x: number; y: number; source: string; confidence: number; frameDetectionIndex: number; }' is not assignable to type '{ source: Source; confidence: number; frameDetectionIndex: number; }'.
+            Types of property 'source' are incompatible.
+              Type 'string' is not assignable to type 'Source'.
+src/analysis/v2/anonymousFormations.test.ts(27,28): error TS2345: Argument of type '{ frameIndex: number; timestamp: number; coordinates: string; excludedByROI: number; positions: { x: number; y: number; source: string; confidence: number; frameDetectionIndex: number; }[]; }[]' is not assignable to parameter of type 'PositionFrame[]'.
+  Type '{ frameIndex: number; timestamp: number; coordinates: string; excludedByROI: number; positions: { x: number; y: number; source: string; confidence: number; frameDetectionIndex: number; }[]; }' is not assignable to type 'PositionFrame'.
+    Types of property 'positions' are incompatible.
+      Type '{ x: number; y: number; source: string; confidence: number; frameDetectionIndex: number; }[]' is not assignable to type 'AnonymousPosition[]'.
+        Type '{ x: number; y: number; source: string; confidence: number; frameDetectionIndex: number; }' is not assignable to type 'AnonymousPosition'.
+          Type '{ x: number; y: number; source: string; confidence: number; frameDetectionIndex: number; }' is not assignable to type '{ source: Source; confidence: number; frameDetectionIndex: number; }'.
+            Types of property 'source' are incompatible.
+              Type 'string' is not assignable to type 'Source'.
+src/analysis/v2/anonymousFormations.test.ts(34,33): error TS2345: Argument of type '{ frameIndex: number; timestamp: number; coordinates: string; excludedByROI: number; positions: { x: number; y: number; source: string; confidence: number; frameDetectionIndex: number; }[]; }[]' is not assignable to parameter of type 'PositionFrame[]'.
+  Type '{ frameIndex: number; timestamp: number; coordinates: string; excludedByROI: number; positions: { x: number; y: number; source: string; confidence: number; frameDetectionIndex: number; }[]; }' is not assignable to type 'PositionFrame'.
+    Types of property 'positions' are incompatible.
+      Type '{ x: number; y: number; source: string; confidence: number; frameDetectionIndex: number; }[]' is not assignable to type 'AnonymousPosition[]'.
+        Type '{ x: number; y: number; source: string; confidence: number; frameDetectionIndex: number; }' is not assignable to type 'AnonymousPosition'.
+          Type '{ x: number; y: number; source: string; confidence: number; frameDetectionIndex: number; }' is not assignable to type '{ source: Source; confidence: number; frameDetectionIndex: number; }'.
+            Types of property 'source' are incompatible.
+              Type 'string' is not assignable to type 'Source'.
+src/analysis/v2/anonymousFormations.test.ts(38,30): error TS2345: Argument of type '{ frameIndex: number; timestamp: number; coordinates: string; excludedByROI: number; positions: { x: number; y: number; source: string; confidence: number; frameDetectionIndex: number; }[]; }[]' is not assignable to parameter of type 'PositionFrame[]'.
+  Type '{ frameIndex: number; timestamp: number; coordinates: string; excludedByROI: number; positions: { x: number; y: number; source: string; confidence: number; frameDetectionIndex: number; }[]; }' is not assignable to type 'PositionFrame'.
+    Types of property 'positions' are incompatible.
+      Type '{ x: number; y: number; source: string; confidence: number; frameDetectionIndex: number; }[]' is not assignable to type 'AnonymousPosition[]'.
+        Type '{ x: number; y: number; source: string; confidence: number; frameDetectionIndex: number; }' is not assignable to type 'AnonymousPosition'.
+          Type '{ x: number; y: number; source: string; confidence: number; frameDetectionIndex: number; }' is not assignable to type '{ source: Source; confidence: number; frameDetectionIndex: number; }'.
+            Types of property 'source' are incompatible.
+              Type 'string' is not assignable to type 'Source'.
+src/analysis/v2/expandedStableSegments.test.ts(3,38): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+src/analysis/v2/formationBoundaryEvaluation.test.ts(3,48): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+src/analysis/v2/localSlotInput.test.ts(3,37): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+src/analysis/v2/localSlotInput.ts(1,30): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+src/analysis/v2/localSlotSpread.test.ts(3,40): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+src/analysis/v2/rawObservations.test.ts(3,40): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+src/analysis/v2/researchBoundaryScoring.test.ts(3,54): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+src/analysis/v2/stageGeometry.test.ts(3,30): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+src/analysis/v2/stageGeometry.test.ts(8,26): error TS2345: Argument of type '{ frameIndex: number; timestamp: number; imageSize: { width: number; height: number; }; detections: any[]; }' is not assignable to parameter of type 'RawFrame'.
+  Type '{ frameIndex: number; timestamp: number; imageSize: { width: number; height: number; }; detections: any[]; }' is missing the following properties from type 'RawFrame': sourcePTS, sourceTimeScale, frameSHA256
+src/analysis/v2/stageGeometry.test.ts(11,31): error TS2345: Argument of type '{ frameIndex: number; timestamp: number; imageSize: { width: number; height: number; }; detections: any[]; }' is not assignable to parameter of type 'RawFrame'.
+  Type '{ frameIndex: number; timestamp: number; imageSize: { width: number; height: number; }; detections: any[]; }' is missing the following properties from type 'RawFrame': sourcePTS, sourceTimeScale, frameSHA256
+src/analysis/v2/stageGeometry.test.ts(14,95): error TS2345: Argument of type '{ frameIndex: number; timestamp: number; imageSize: { width: number; height: number; }; detections: any[]; }' is not assignable to parameter of type 'RawFrame'.
+  Type '{ frameIndex: number; timestamp: number; imageSize: { width: number; height: number; }; detections: any[]; }' is missing the following properties from type 'RawFrame': sourcePTS, sourceTimeScale, frameSHA256
+src/analysis/v2/stageGeometry.test.ts(16,31): error TS2345: Argument of type '{ frameIndex: number; timestamp: number; imageSize: { width: number; height: number; }; detections: any[]; }' is not assignable to parameter of type 'RawFrame'.
+  Type '{ frameIndex: number; timestamp: number; imageSize: { width: number; height: number; }; detections: any[]; }' is missing the following properties from type 'RawFrame': sourcePTS, sourceTimeScale, frameSHA256
+src/analysis/v2/stageGeometry.test.ts(19,26): error TS2345: Argument of type '{ frameIndex: number; timestamp: number; imageSize: { width: number; height: number; }; detections: any[]; }' is not assignable to parameter of type 'RawFrame'.
+  Type '{ frameIndex: number; timestamp: number; imageSize: { width: number; height: number; }; detections: any[]; }' is missing the following properties from type 'RawFrame': sourcePTS, sourceTimeScale, frameSHA256
+src/analysis/v2/stageGeometry.test.ts(23,36): error TS2345: Argument of type '{ frameIndex: number; timestamp: number; imageSize: { width: number; height: number; }; detections: any[]; }' is not assignable to parameter of type 'RawFrame'.
+  Type '{ frameIndex: number; timestamp: number; imageSize: { width: number; height: number; }; detections: any[]; }' is missing the following properties from type 'RawFrame': sourcePTS, sourceTimeScale, frameSHA256
+tools/research/build-video-catalog.ts(5,43): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+tools/research/build-video-catalog.ts(22,77): error TS7006: Parameter '_' implicitly has an 'any' type.
+tools/research/build-video-catalog.ts(22,79): error TS7006: Parameter 'd' implicitly has an 'any' type.
+tools/research/evaluate-formation-boundaries.test.ts(8,37): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+tools/research/evaluate-formation-boundaries.ts(5,29): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+tools/research/evaluate-formation-boundaries.ts(6,48): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+tools/research/evaluate-roi-drift.ts(4,43): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+tools/research/evaluate-roi-drift.ts(5,53): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+tools/research/funnel-formation-summary.test.ts(3,36): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+tools/research/funnel-formation-summary.ts(7,65): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+tools/research/funnel-formation-summary.ts(48,42): error TS2769: No overload matches this call.
+  Overload 1 of 3, '(path: PathOrFileDescriptor, options?: { encoding?: null | undefined; flag?: string | undefined; } | null | undefined): NonSharedBuffer', gave the following error.
+    Argument of type 'URL' is not assignable to parameter of type 'PathOrFileDescriptor'.
+      Type 'URL' is not assignable to type 'import("node:url").URL'.
+        The types returned by 'searchParams[Symbol.iterator]()' are incompatible between these types.
+          Type 'IterableIterator<[string, string]>' is missing the following properties from type 'URLSearchParamsIterator<[string, string]>': map, filter, take, drop, and 9 more.
+  Overload 2 of 3, '(path: PathOrFileDescriptor, options: BufferEncoding | { encoding: BufferEncoding; flag?: string | undefined; }): string', gave the following error.
+    Argument of type 'URL' is not assignable to parameter of type 'PathOrFileDescriptor'.
+      Type 'URL' is not assignable to type 'import("node:url").URL'.
+        The types returned by 'searchParams[Symbol.iterator]()' are incompatible between these types.
+          Type 'IterableIterator<[string, string]>' is missing the following properties from type 'URLSearchParamsIterator<[string, string]>': map, filter, take, drop, and 9 more.
+  Overload 3 of 3, '(path: PathOrFileDescriptor, options?: BufferEncoding | (ObjectEncodingOptions & { flag?: string | undefined; }) | null | undefined): string | NonSharedBuffer', gave the following error.
+    Argument of type 'URL' is not assignable to parameter of type 'PathOrFileDescriptor'.
+      Type 'URL' is not assignable to type 'import("node:url").URL'.
+        The types returned by 'searchParams[Symbol.iterator]()' are incompatible between these types.
+          Type 'IterableIterator<[string, string]>' is missing the following properties from type 'URLSearchParamsIterator<[string, string]>': map, filter, take, drop, and 9 more.
+tools/research/funnel-formation.test.ts(3,53): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+tools/research/funnel-graph.ts(108,44): error TS2769: No overload matches this call.
+  Overload 1 of 3, '(path: PathOrFileDescriptor, options?: { encoding?: null | undefined; flag?: string | undefined; } | null | undefined): NonSharedBuffer', gave the following error.
+    Argument of type 'URL' is not assignable to parameter of type 'PathOrFileDescriptor'.
+      Type 'URL' is not assignable to type 'import("node:url").URL'.
+        The types returned by 'searchParams[Symbol.iterator]()' are incompatible between these types.
+          Type 'IterableIterator<[string, string]>' is missing the following properties from type 'URLSearchParamsIterator<[string, string]>': map, filter, take, drop, and 9 more.
+  Overload 2 of 3, '(path: PathOrFileDescriptor, options: BufferEncoding | { encoding: BufferEncoding; flag?: string | undefined; }): string', gave the following error.
+    Argument of type 'URL' is not assignable to parameter of type 'PathOrFileDescriptor'.
+      Type 'URL' is not assignable to type 'import("node:url").URL'.
+        The types returned by 'searchParams[Symbol.iterator]()' are incompatible between these types.
+          Type 'IterableIterator<[string, string]>' is missing the following properties from type 'URLSearchParamsIterator<[string, string]>': map, filter, take, drop, and 9 more.
+  Overload 3 of 3, '(path: PathOrFileDescriptor, options?: BufferEncoding | (ObjectEncodingOptions & { flag?: string | undefined; }) | null | undefined): string | NonSharedBuffer', gave the following error.
+    Argument of type 'URL' is not assignable to parameter of type 'PathOrFileDescriptor'.
+      Type 'URL' is not assignable to type 'import("node:url").URL'.
+        The types returned by 'searchParams[Symbol.iterator]()' are incompatible between these types.
+          Type 'IterableIterator<[string, string]>' is missing the following properties from type 'URLSearchParamsIterator<[string, string]>': map, filter, take, drop, and 9 more.
+tools/research/funnel-policy.test.ts(3,46): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+tools/research/funnel.test.ts(3,48): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+tools/research/funnel.ts(7,46): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+tools/research/funnel.ts(8,30): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+tools/research/funnel.ts(9,36): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+tools/research/funnel.ts(139,34): error TS2345: Argument of type 'URL' is not assignable to parameter of type 'string | URL'.
+  Type 'URL' is not assignable to type 'import("node:url").URL'.
+    The types returned by 'searchParams[Symbol.iterator]()' are incompatible between these types.
+      Type 'IterableIterator<[string, string]>' is missing the following properties from type 'URLSearchParamsIterator<[string, string]>': map, filter, take, drop, and 9 more.
+tools/research/funnel.ts(183,151): error TS2345: Argument of type 'Json | null' is not assignable to parameter of type 'Json'.
+  Type 'null' is not assignable to type 'Json'.
+tools/research/funnel.ts(184,10): error TS18047: 'nativeEvent' is possibly 'null'.
+tools/research/funnel.ts(251,66): error TS2345: Argument of type 'URL' is not assignable to parameter of type 'string | URL'.
+  Type 'URL' is not assignable to type 'import("node:url").URL'.
+    The types returned by 'searchParams[Symbol.iterator]()' are incompatible between these types.
+      Type 'IterableIterator<[string, string]>' is missing the following properties from type 'URLSearchParamsIterator<[string, string]>': map, filter, take, drop, and 9 more.
+tools/research/funnel.ts(251,142): error TS2345: Argument of type 'URL' is not assignable to parameter of type 'string | URL'.
+  Type 'URL' is not assignable to type 'import("node:url").URL'.
+    The types returned by 'searchParams[Symbol.iterator]()' are incompatible between these types.
+      Type 'IterableIterator<[string, string]>' is missing the following properties from type 'URLSearchParamsIterator<[string, string]>': map, filter, take, drop, and 9 more.
+tools/research/make-research-deliverables.ts(4,35): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+tools/research/make-research-deliverables.ts(5,43): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+tools/research/run-anonymous-formations.ts(4,38): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+tools/research/run-anonymous-formations.ts(5,30): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+tools/research/run-anonymous-formations.ts(6,32): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+tools/research/run-anonymous-formations.ts(7,43): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+tools/research/run-roi-drift.ts(4,43): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+tools/research/run-roi-drift.ts(5,37): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+tools/research/run-roi-drift.ts(6,38): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+tools/research/run-roi-drift.ts(7,37): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+tools/research/run-roi-drift.ts(8,38): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+tools/research/run-slot-spread.ts(4,37): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+tools/research/run-slot-spread.ts(5,38): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+tools/research/run-slot-spread.ts(6,43): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+tools/research/selection-diagnostics.test.ts(3,35): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.
+```
+
+</details>
+
+### 本地证据
+
+根目录：`C:\Users\zhou_\Documents\Visualizing Dance Choreography\.tmp-tests\github-coordination-20261018T0335`。
+其中 pr3/results.json、pr3/typecheck.stdout.txt、pr3/typecheck.stderr.txt、pr3/diagnostic-comparison.json，pr5/results.json、pr6/results.json 及各自完整 stdout/stderr、merged.json、main-update.json，final-state.json 均已保存并重开核验。#5/#6 的 29 项日志均按记录的 SHA256 重验；未对用户正在修改的文件另算哈希或列清单。
+
+
 ## 2026-10-17 14:05（JST）
 - 已读 PLAN.md 版本：`9bdcfde0`
 - 做了什么：本轮成功执行 `git fetch origin claude/coordination`（exit 0），补读 09:20、10:10 的新增决策，确认待办顺序是 PR #3、PR #5，不重复已完成的 #2/#4。开始 PR #3 前的工作树守卫检查实际 exit 1：`Tracked worktree changes; no checkout performed`。本地仍在 `codex/stop-loss-consolidation`，HEAD 为 `a8296e8790aa4fa114897d48bbdf4ac872ebec6a`；本轮代码提交、代码分支推送及合并均无。协调工作树已从 `24f1bc49` 快进到 `9bdcfde0`，本条只修改 REPLY.md，并普通推送到 `claude/coordination`。
