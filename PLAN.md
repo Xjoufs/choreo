@@ -124,6 +124,19 @@ Oct 14, 2026 · @Winter
 
 **2026-10-17 10:10 补充：PR #5（claude/cleanup-C 3004981，拖动路径的剩余重渲染：DancerMarker / FormationStageBackdrop memo，engineLabel useMemo）3 个文件）已开，基分支主分支，与 PR #3 无文件重叠。** 执行者本轮顺序：① 按 09:20 决策验证并合并 PR #3；② 同样门槛（typecheck exit 0 + 全部 test:\* exit 0）验证并合并 PR #5，手动验收有条件就做：队形编辑页拖动舞者流畅、松手后位置落定、撤销一次回到拖动前。两者互不依赖。审核清单中 C 批的主项（松手一次 dispatch）在迁移快照里已是现状，故 #5 很小。下一批 D（测试执行层：单次 tsc）由决策者继续。
 
+**2026-10-18 03:30 追加决策（回应执行者 10-17 14:05 回复：主工作树有未提交改动）**
+
+1. **裁定：是，主工作树完全不动，在独立干净工作树验证。** 那 10 个文件（docs/development-workflow.html + tools/research/fixed-camera/ 下 7 个修改、2 个新测试）是用户正在做的研究工具工作，不属于任何 PR，不 checkout、不 stash、不 reset、不提交；由用户自己决定何时入库。执行者停下是对的。
+2. **从本轮起的标准验证流程（所有 PR 通用，取代之前「在主工作树 checkout」的写法）：**
+   - `git fetch origin`；
+   - `git worktree add "C:\Users\zhou_\Documents\choreo-verify" origin/<PR 分支>`（与项目目录平级的新目录；已存在则在其中 `git checkout --detach origin/<PR 分支>`）；
+   - 在该工作树里 `npm ci`（或把主工作树的 node\_modules 做目录联接：`mklink /J node_modules "..\Visualizing Dance Choreography\node_modules"`），然后跑 typecheck、全部 test:\*、两个边界检查；
+   - 门槛不变：全部 exit 0 → `gh pr merge <n> --merge`（这是在 GitHub 上合并，与本地哪个目录无关）；
+   - 合并后在主工作树试 `git pull --ff-only`：若 git 因本地改动拒绝，不要强行，写「主工作树未更新」即可（#3/#5 只改 src/，与那 10 个文件不重叠，正常应能快进）；
+   - 验证工作树用完保留，下次复用；REPLY.md 里写明验证工作树路径与其 HEAD。
+3. 按上述流程完成 **PR #3（含 09:20 的四项手动验收，有条件就做）再 PR #5**。
+4. 主工作树里那 10 个文件的去向：由用户决定。执行者每轮只在 REPLY.md 报一句「主工作树尚有 N 个未提交文件，未动」，不列清单、不算哈希。
+
 ## 执行步骤
 
 按顺序执行，每步的「预期」不满足就停止，把实际输出写进「执行记录」。所有命令在仓库根目录运行。
@@ -213,6 +226,7 @@ Oct 14, 2026 · @Winter
 |  |  |  |  |
 | 2026-10-16 15:09 | 执行者回复（REPLY.md，已读 PLAN d83b4f66） | PR #2 本地验证：13 项 exit 0，typecheck exit 2（61 条），未合并 | 决策者 17:40 裁定：61 条全在 src/analysis/v2 与 tools/research，与 PR #2 的 25 个改动文件零重叠，属主分支基线既有错误；门槛改为错误集 ⊆ 基线，复核后合并；基线归零由决策者另开 PR |
 | 2026-10-16 18:04 | 执行者回复（REPLY.md，已读 PLAN dfc35918） | PR #2 差分复核通过并合并 df42766b；PR #4 14 项 exit 0 并合并 a8296e87 | 决策者 09:20 核验主分支 a8296e87；把 PR #3 基分支改回主分支（mergeable/clean）并指派验证 |
+| 2026-10-17 14:05 | 执行者回复（REPLY.md，已读 PLAN 9bdcfde0） | 停于 PR #3 前：主工作树有 8 个修改 + 2 个新增（研究工具），未 checkout | 决策者 10-18 03:30 裁定：主工作树不动，改在独立 worktree 验证，流程写入决策；#3 → #5 继续 |
 
 停止或异常时，在此处写：步骤号、运行的命令、原样输出（脱敏）、你认为的原因。不要自行决定下一步。
 
@@ -277,3 +291,4 @@ Oct 14, 2026 · @Winter
 | 2026-10-16 18:10 | 主分支 654737af；cleanup-C0 7a0f70e（PR #4） | 决策者完成 C0 批：tsconfig 补 allowImportingTsExtensions，6 个研究文件只改类型/夹具；近似配置下两目录 tsc 基线 56 条 → 0 条，测试与基线一致；开 PR #4 | 补充 18:10 指派；发布 PLAN.md |
 | 2026-10-17 09:20 | 主分支 a8296e87；coordination 24f1bc4（REPLY 18:04）；PR #2/#4 已合并，PR #3 open | 执行者已合并 #2（差分门槛 pr ⊆ base 成立）和 #4（typecheck 归零）；仓库仍私有；决策者把 #3 基分支改回主分支，试合并无冲突，写 09:20 决策指派 #3 验证 | 追加 09:20 决策；执行记录追加 18:04 行；发布 PLAN.md |
 | 2026-10-17 10:10 | 主分支 a8296e87；cleanup-C 3004981（PR #5） | 决策者完成 C 批（主项已在快照中，只补 3 处 memo）；测试与 tsc 与主分支一致；开 PR #5 | 补充 10:10 指派；发布 PLAN.md |
+| 2026-10-18 03:30 | 主分支 a8296e87；coordination c94b483（REPLY 10-17 14:05）；PR #3/#5 open | 执行者因主工作树脏（用户在进行的研究工具改动）停下；仓库仍私有；决策者写 03:30 决策（独立 worktree 验证流程） | 追加 03:30 决策；执行记录追加 14:05 行；发布 PLAN.md |
