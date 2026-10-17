@@ -1,7 +1,7 @@
-import React from "react";
+import { memo } from "react";
 import { Line, Path, Rect, Text as SvgText } from "react-native-svg";
 
-export default function FormationStageBackdrop({ workspace = false, grid = true }: { workspace?: boolean; grid?: boolean }) {
+function FormationStageBackdrop({ workspace = false, grid = true }: { workspace?: boolean; grid?: boolean }) {
   if (workspace) return <>
     <Rect width="100" height="100" fill="#262626" />
     <Rect width="14.2857" height="100" fill="#333333" />
@@ -27,3 +27,5 @@ export default function FormationStageBackdrop({ workspace = false, grid = true 
     </>
   );
 }
+
+export default memo(FormationStageBackdrop);
