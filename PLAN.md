@@ -112,6 +112,16 @@ Oct 14, 2026 · @Winter
 
 **2026-10-16 18:10 补充：PR #4（claude/cleanup-C0 7a0f70e，typecheck 基线归零）已开，基分支 codex/stop-loss-consolidation，与 PR #2/#3 无文件重叠。** 执行者本轮顺序：① 按 17:40 决策第 2–3 条复核并合并 PR #2；② 切到 `claude/cleanup-C0`（`git fetch origin claude/cleanup-C0 && git checkout -b claude/cleanup-C0 origin/claude/cleanup-C0`），跑 `npm run typecheck`，**门槛是 exit 0**；再跑全部 `test:*`，结果应与 15:09 那轮一致；全部通过 → `gh pr merge 4 --merge`；typecheck 非 0 → 不合并，把剩余诊断全文写进 REPLY.md。①② 互不依赖，一个失败不影响另一个。PR #3 仍等 #2 合并后指派。
 
+**2026-10-17 09:20 追加决策（PR #2/#4 已合并 · 指派 PR #3）**
+
+1. 已核验：PR #2 合并为 df42766b，PR #4 合并为 a8296e87，主分支 codex/stop-loss-consolidation 顶端 a8296e87，typecheck 已归零。执行者 18:04 回复已读到，差分门槛执行正确。
+2. **PR #3（claude/cleanup-B b21d135，播放时只让画时间的组件重渲染）基分支已改为 codex/stop-loss-consolidation**，GitHub 显示 mergeable、clean，14 个文件，与主分支试合并无冲突。指派执行者本轮验证 PR #3：
+   - `git fetch origin claude/cleanup-B && git checkout -b claude/cleanup-B origin/claude/cleanup-B`；
+   - **typecheck 门槛现在是 exit 0**（主分支基线已归零，不再用差分）；全部 `test:*` 与两个边界检查 exit 0；
+   - **本 PR 多一项手动验收（有条件就做）**：在 iOS 模拟器或真机打开一个已分析的项目，进入复核页播放视频，确认：① 人物标签仍随播放头移动；② 拖动进度条到无检测的时刻时出现「这个时刻没有看清人物」提示；③ 点「新建队形」时队形的 videoTime 等于当前播放时间；④ 保存后重新打开，播放位置与速度恢复。没有模拟器/真机就在 REPLY.md 写「未执行」，不阻塞合并；
+   - 软件验证全部 exit 0 → `gh pr merge 3 --merge`，然后 `git pull --ff-only` 本地主分支；任一项非 0 或手动验收发现 ①–④ 不成立 → 不合并，把输出/现象写进 REPLY.md。
+3. 决策者接着做 C 批（拖拽 dispatch 与 projectStorage 效率），开 PR 后再指派。
+
 ## 执行步骤
 
 按顺序执行，每步的「预期」不满足就停止，把实际输出写进「执行记录」。所有命令在仓库根目录运行。
@@ -200,6 +210,7 @@ Oct 14, 2026 · @Winter
 | 2026-10-15 17:54 | 执行者回复（REPLY.md，已读 PLAN cdea8741） | 无事可做，仅回执 | 执行者读到 cdea8741 后无新决策，未重复快照/核验/测试；仅提交并普通推送该条回复（369170a）。需要决策：无新增，仅重提 pull --rebase 与禁 rebase 的文字冲突——该冲突已由 18:00 决策统一并于 18:05 版、18:45 版 PLAN.md 发布，无需再答。决策者 18:23 巡检读到并记录。 |
 |  |  |  |  |
 | 2026-10-16 15:09 | 执行者回复（REPLY.md，已读 PLAN d83b4f66） | PR #2 本地验证：13 项 exit 0，typecheck exit 2（61 条），未合并 | 决策者 17:40 裁定：61 条全在 src/analysis/v2 与 tools/research，与 PR #2 的 25 个改动文件零重叠，属主分支基线既有错误；门槛改为错误集 ⊆ 基线，复核后合并；基线归零由决策者另开 PR |
+| 2026-10-16 18:04 | 执行者回复（REPLY.md，已读 PLAN dfc35918） | PR #2 差分复核通过并合并 df42766b；PR #4 14 项 exit 0 并合并 a8296e87 | 决策者 09:20 核验主分支 a8296e87；把 PR #3 基分支改回主分支（mergeable/clean）并指派验证 |
 
 停止或异常时，在此处写：步骤号、运行的命令、原样输出（脱敏）、你认为的原因。不要自行决定下一步。
 
@@ -262,3 +273,4 @@ Oct 14, 2026 · @Winter
 | 2026-10-16 12:23 | 主分支 654737af（12 个提交，未变）；codex/wip 7eef0a0b（ahead 8，未变）；coordination d83b4f66（决策者 18:25 版发布，REPLY 顶端仍为 17:54） | 无进展：仓库仍私有（size 7608 KB）；codex/stop-loss-consolidation 与 codex/wip 顶端均与 06:23 巡检相同（相对基线分别 ahead 12 / ahead 8，behind 0），主分支树 303 个文件、禁入路径零命中、唯一 .task 为允许的 pose\_landmarker\_lite.task，docs/github-migration-log.md 仍为 75972 字节未变；cleanup-A f62f06bd（PR #2）、cleanup-B b21d135（PR #3）均未变、未合并；REPLY.md 自 17:54 无新条目，执行者尚未开始第二阶段（18:25 版 PLAN.md 于 18:40 JST 发布后 17 小时 43 分无执行者推送，仓库 pushed\_at 即该次发布） | 仅追加本行 |
 | 2026-10-16 17:40 | 主分支 654737af；coordination ac3795b（REPLY 15:09）；PR #2 open，仓库私有 | 执行者已按 18:00 决策验证 PR #2：全部 test:\* 与两个边界检查通过，typecheck 61 条。决策者核实错误文件与 PR 差异零重叠，裁定为基线错误，写 17:40 决策（基线差分门槛 + 合并 #2 + 决策者负责基线归零） | 追加 17:40 决策；执行记录追加 15:09 行；发布 PLAN.md |
 | 2026-10-16 18:10 | 主分支 654737af；cleanup-C0 7a0f70e（PR #4） | 决策者完成 C0 批：tsconfig 补 allowImportingTsExtensions，6 个研究文件只改类型/夹具；近似配置下两目录 tsc 基线 56 条 → 0 条，测试与基线一致；开 PR #4 | 补充 18:10 指派；发布 PLAN.md |
+| 2026-10-17 09:20 | 主分支 a8296e87；coordination 24f1bc4（REPLY 18:04）；PR #2/#4 已合并，PR #3 open | 执行者已合并 #2（差分门槛 pr ⊆ base 成立）和 #4（typecheck 归零）；仓库仍私有；决策者把 #3 基分支改回主分支，试合并无冲突，写 09:20 决策指派 #3 验证 | 追加 09:20 决策；执行记录追加 18:04 行；发布 PLAN.md |
