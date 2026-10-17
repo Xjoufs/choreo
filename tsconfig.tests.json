@@ -1,0 +1,29 @@
+{
+  // Test build: compiles every tests/*.test.ts (and whatever src they import) once,
+  // into .tmp-tests/build, mirroring the repo layout. Options match what the old
+  // per-script `tsc …` invocations passed on the command line, so this is not a
+  // stricter check than before — `npm run typecheck` is the strict one.
+  "compilerOptions": {
+    // commonjs + node: exactly the flags the old `tsc …` command lines used (TS 5.9).
+    // TypeScript 6 will need `"ignoreDeprecations": "6.0"` here or a move to node18.
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "strict": false,
+    "target": "es2020",
+    "jsx": "react-jsx",
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "noEmit": false,
+    "rootDir": ".",
+    "outDir": ".tmp-tests/build",
+    "incremental": true,
+    "tsBuildInfoFile": ".tmp-tests/build/.tsbuildinfo"
+  },
+  "include": [
+    "tests/**/*.test.ts",
+    // Not imported by any .ts test, but the guided-workflow boundary tests load
+    // their compiled output directly.
+    "src/components/workflow/AnalysisStep.tsx",
+    "src/hooks/useAutoFormationAnalysis.ts"
+  ]
+}
