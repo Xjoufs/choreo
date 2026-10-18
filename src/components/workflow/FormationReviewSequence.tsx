@@ -20,6 +20,7 @@ import {
   buildReviewSequence,
   type ReviewSequenceItem,
 } from "./reviewSequenceModel";
+import { formatTime, formatTimeRange } from "../../utils/formatTime";
 
 export { buildReviewSequence, type ReviewSequenceItem } from "./reviewSequenceModel";
 
@@ -126,7 +127,7 @@ export default function FormationReviewSequence({
                   {names.get(item.transition.toFormationId) ?? "下一队形"}
                 </Text>
                 <Text style={styles.transitionTime}>
-                  {formatRange(item.transition.startTime, item.transition.endTime)}
+                  {formatTimeRange(item.transition.startTime, item.transition.endTime)}
                 </Text>
               </View>
             )}
@@ -181,20 +182,6 @@ export default function FormationReviewSequence({
       />
     </View>
   );
-}
-
-function safeFinite(value: number): number {
-  return Number.isFinite(value) ? value : 0;
-}
-
-function formatTime(seconds: number): string {
-  const minutes = Math.floor(Math.max(0, seconds) / 60);
-  const remainder = Math.floor(Math.max(0, seconds) % 60);
-  return `${minutes}:${String(remainder).padStart(2, "0")}`;
-}
-
-function formatRange(startTime: number, endTime: number): string {
-  return `${formatTime(safeFinite(startTime))}–${formatTime(safeFinite(endTime))}`;
 }
 
 const styles = StyleSheet.create({

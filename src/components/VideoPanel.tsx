@@ -37,6 +37,7 @@ import VideoPlayer, { type VideoPlaybackState } from "./video/VideoPlayer";
 import { createRetryRequest, type RetryRequest } from "./video/videoPlaybackState";
 import ReviewPersonOverlay from "./workflow/ReviewPersonOverlay";
 import type { ReviewVideoLabel } from "./workflow/reviewVideoOverlay";
+import { formatTime } from "../utils/formatTime";
 
 interface VideoPanelProps {
   variant?: "full" | "compact";
@@ -510,11 +511,9 @@ export default function VideoPanel({
             />
           </Pressable>
           <Text style={styles.compactTime}>
-            {Math.floor(editor.currentTime / 60)}:
-            {Math.floor(editor.currentTime % 60).toString().padStart(2, "0")}
+            {formatTime(editor.currentTime)}
             {" / "}
-            {Math.floor(duration / 60)}:
-            {Math.floor(duration % 60).toString().padStart(2, "0")}
+            {formatTime(duration)}
           </Text>
         </View>
         ) : (

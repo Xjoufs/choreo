@@ -2,7 +2,7 @@ import {
   aggregateNativePoseEvaluation,
   evaluateNativePoseCase,
   selectNativePoseEngine,
-} from "../src/cv/nativePoseEvaluation";
+} from "../tools/evaluation/nativePoseEvaluation";
 import type {
   NativePoseAnalysisResponse,
   NativePoseCaseEvaluation,

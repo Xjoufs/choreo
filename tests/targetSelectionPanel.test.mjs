@@ -33,6 +33,7 @@ function harness(width, height) {
     "../state/useEditor": { useEditor: () => ({ state: { isPlaying: true, currentTime: 29, playbackSpeed: 1 }, dispatch: (action) => actions.push(action) }) },
     "../i18n/LanguageContext": { useTranslation: () => ({ t: (_, key) => key }) },
     "../types": { MOCK_VIDEO_INFO: { duration: 65 } },
+    "../utils/formatTime": { formatTime: (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}` },
     "./video/VideoPlayer": { __esModule: true, default: "VideoPlayer" },
     "./video/PlayerControls": { __esModule: true, default: "PlayerControls" },
     "./video/videoPlaybackState": {},

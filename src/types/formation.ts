@@ -14,6 +14,17 @@ export interface Formation {
   isAIGenerated: boolean;    // AI 是否生成
   isManuallyEdited: boolean; // 是否被手动修正过
   thumbnail?: string;        // 队形缩略图 dataURL（可选）
+  /* ── 自动分析的复核信息（人工建的队形没有） ── */
+  needsReview?: boolean;
+  unassignedTracks?: FormationTrackCandidate[];
+  reviewIssues?: FormationReviewIssue[];
+  identityBreaks?: FormationIdentityBreak[];
+}
+
+export interface FormationIdentityBreak {
+  trackId: string;
+  timestamp: number;
+  reason: "lost" | "reacquired" | "identity-switch" | "low-confidence" | "legacy-track-id" | "ambiguous-match" | "no-confident-match";
 }
 
 export type DancerDepthLayer = "back" | "middle" | "front";
@@ -58,15 +69,4 @@ export interface FormationTrackCandidate {
   confidence: number;
   trackingState: "new" | "tracked" | "reacquired";
   identityConfidence: number;
-}
-
-export interface Formation {
-  needsReview?: boolean;
-  unassignedTracks?: FormationTrackCandidate[];
-  reviewIssues?: FormationReviewIssue[];
-  identityBreaks?: Array<{
-    trackId: string;
-    timestamp: number;
-    reason: "lost" | "reacquired" | "identity-switch" | "low-confidence" | "legacy-track-id" | "ambiguous-match" | "no-confident-match";
-  }>;
 }

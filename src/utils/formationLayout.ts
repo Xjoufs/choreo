@@ -1,5 +1,6 @@
 import type { FormationDancer } from "../types/formation";
 import type { FormationMarker } from "../types/formationMarker";
+import { round2 } from "./collections";
 
 export interface FormationLayoutAnalysis {
   avgX: number;
@@ -126,6 +127,3 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
-function round2(value: number): number {
-  return Math.round(value * 100) / 100;
-}

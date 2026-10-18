@@ -2,6 +2,7 @@ import type {
   FormationReviewIssue,
   FormationReviewReason,
 } from "../types/formation";
+import { compareStrings, round2, round3, uniqueNumbers, uniqueStrings } from "../utils/collections";
 
 export interface FormationReviewObservation {
   timestamp: number;
@@ -79,28 +80,7 @@ function compareNumbers(first: number | undefined, second: number | undefined): 
   return (first ?? -1) - (second ?? -1);
 }
 
-function compareStrings(first: string, second: string): number {
-  if (first < second) return -1;
-  if (first > second) return 1;
-  return 0;
-}
-
 function candidateDancerKey(observation: FormationReviewObservation): string {
   return uniqueNumbers(observation.candidateDancerIds ?? []).join(",");
 }
 
-function round2(value: number): number {
-  return Math.round(value * 100) / 100;
-}
-
-function round3(value: number): number {
-  return Math.round(value * 1000) / 1000;
-}
-
-function uniqueNumbers(values: number[]): number[] {
-  return [...new Set(values)].sort((a, b) => a - b);
-}
-
-function uniqueStrings(values: string[]): string[] {
-  return [...new Set(values)].sort(compareStrings);
-}

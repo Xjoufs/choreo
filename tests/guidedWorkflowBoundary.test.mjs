@@ -156,6 +156,7 @@ function renderVideoPanel(videoInfo, videoStatus) {
       useTranslation: () => ({ t: (_section, key) => key === "mock_video" ? "示例视频" : key }),
     },
     "../types": { MOCK_VIDEO_INFO: { duration: 120 } },
+    "../utils/formatTime": { formatTime: (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}` },
     "./video/PlayerControls": { __esModule: true, default: "PlayerControls" },
     "./video/VideoPlayer": { __esModule: true, default: VideoPlayer },
     "./video/videoPlaybackState": { createRetryRequest: (id, uri) => ({ id, uri }) },
@@ -376,7 +377,7 @@ test("formation confirmation also accepts its inbound transition", () => {
 test("selecting a transition keeps the video on the transition time", () => {
   const review = read("src/components/workflow/ReviewStep.tsx");
   const helperStart = review.indexOf("function formationForItem");
-  const helperEnd = review.indexOf("function formatRange", helperStart);
+  const helperEnd = review.indexOf("const styles = StyleSheet.create", helperStart);
   const helper = review.slice(helperStart, helperEnd);
 
   assert.match(helper, /if \(item\.type === "transition"\) return null;/);

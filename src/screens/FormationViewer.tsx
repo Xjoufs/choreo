@@ -18,6 +18,7 @@ import {
 } from "react-native";
 
 import type { Formation } from "../types/formation";
+import { formatTime } from "../utils/formatTime";
 import FormationViewerStage from "../components/FormationViewerStage";
 import { INK, LINE, MUTED, TEAL } from "../constants/theme";
 import { useChoreography } from "../state/useChoreography";
@@ -27,12 +28,6 @@ import { useChoreography } from "../state/useChoreography";
 const STAGE_MAX_WIDTH = 360;
 
 /* ─── 时间格式化 ────────────────────────────────────────── */
-
-function formatTime(seconds: number): string {
-  const m = Math.floor(seconds / 60);
-  const s = Math.floor(seconds % 60);
-  return `${m}:${String(s).padStart(2, "0")}`;
-}
 
 /* ─── 组件 ──────────────────────────────────────────────── */
 

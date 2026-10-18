@@ -20,16 +20,11 @@ import {
 
 import type { FormationMarker } from "../../types/formationMarker";
 import { getMarkerTimeFromClientX } from "../../utils/formationMarkers";
+import { formatTime } from "../../utils/formatTime";
 
 const SPEED_OPTIONS = [0.5, 1, 1.5, 2] as const;
 
 /** 格式化秒数为 mm:ss */
-function formatTime(seconds: number): string {
-  const m = Math.floor(seconds / 60);
-  const s = Math.floor(seconds % 60);
-  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-}
-
 export interface PlayerControlsProps {
   isPlaying: boolean;
   currentTime: number;
@@ -145,9 +140,9 @@ export default function PlayerControls({
         </Pressable>
 
         {/* Time display */}
-        <Text style={styles.timeText}>{formatTime(currentTime)}</Text>
+        <Text style={styles.timeText}>{formatTime(currentTime, { padMinutes: true })}</Text>
         <Text style={styles.timeSeparator}>/</Text>
-        <Text style={styles.durationText}>{formatTime(duration)}</Text>
+        <Text style={styles.durationText}>{formatTime(duration, { padMinutes: true })}</Text>
 
         <View style={styles.spacer} />
 
