@@ -1,4 +1,12 @@
-import { createContext, useReducer, type Dispatch, type ReactNode } from "react";
+import {
+  createContext,
+  useMemo,
+  useReducer,
+  useRef,
+  type Dispatch,
+  type MutableRefObject,
+  type ReactNode,
+} from "react";
 
 import type { EditorState } from "../types/editor";
 
@@ -52,19 +60,40 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
 
 /* ─── Context ──────────────────────────────────────────── */
 
+/**
+ * Full-state context. Anything that reads from it re-renders on every playback
+ * tick (SET_PLAYBACK_TIME fires ~10×/s while the video plays), so only the
+ * components that paint the current time should subscribe — see useEditor.ts.
+ */
 export const EditorContext = createContext<{
   state: EditorState;
   dispatch: Dispatch<EditorAction>;
 } | null>(null);
 
+/** Stable dispatch only — never causes a re-render. */
+export const EditorDispatchContext = createContext<Dispatch<EditorAction> | null>(null);
+
+/**
+ * Always-current snapshot for event handlers that need the latest editor state
+ * (e.g. "create a formation at the current time") without subscribing to it.
+ */
+export const EditorStateRefContext = createContext<MutableRefObject<EditorState> | null>(null);
+
 /* ─── Provider ─────────────────────────────────────────── */
 
 export function EditorProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(editorReducer, initialEditorState);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const value = useMemo(() => ({ state, dispatch }), [state]);
 
   return (
-    <EditorContext.Provider value={{ state, dispatch }}>
-      {children}
-    </EditorContext.Provider>
+    <EditorDispatchContext.Provider value={dispatch}>
+      <EditorStateRefContext.Provider value={stateRef}>
+        <EditorContext.Provider value={value}>
+          {children}
+        </EditorContext.Provider>
+      </EditorStateRefContext.Provider>
+    </EditorDispatchContext.Provider>
   );
 }

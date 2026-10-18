@@ -13,7 +13,7 @@ const sourceRoot = path.resolve(process.env.CHOREO_SOURCE_ROOT ?? process.cwd())
 const editorSource = readFileSync(path.join(sourceRoot, "tests/formationEditorGestures.test.mjs"), "utf8");
 const editorHarnessSource = editorSource.slice(editorSource.indexOf("function harness("), editorSource.indexOf('test("'))
   .replace("const routes = [];", "const routes = []; const editorActions = [];")
-  .replace("useEditor: () => ({ dispatch: () => {} })", "useEditor: () => ({ dispatch: action => editorActions.push(action) })")
+  .replace("useEditor: () => ({ dispatch: () => {} }), useEditorDispatch: () => () => {}", "useEditor: () => ({ dispatch: action => editorActions.push(action) }), useEditorDispatch: () => action => editorActions.push(action)")
   .replace("render, nodes, dispatch, actions, alerts, haptics, routes, geometry, window, listeners,", "render, nodes, dispatch, actions, alerts, haptics, routes, editorActions, geometry, window, listeners,");
 const { harness, press, tap } = new Function("require", "assert", "ts", "sourceRoot", "path", "existsSync", "readFileSync",
   `${editorHarnessSource}; return { harness, press, tap };`)(require, assert, ts, sourceRoot, path, existsSync, readFileSync);

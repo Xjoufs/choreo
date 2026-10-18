@@ -93,7 +93,11 @@ function harness(t, platform = "web") {
     useAutoFormationAnalysis: { useAutoFormationAnalysis: () => ({ status: "idle", targetSelection: null, cancel: () => {} }) },
     LanguageContext: { useTranslation: () => ({ t: (_group, key) => key }) },
     useChoreography: { useChoreography: () => ({ state, dispatch: (action) => { state = reducer(state, action); } }) },
-    useEditor: { useEditor: () => ({ state: editor, dispatch: () => {} }) },
+    useEditor: {
+      useEditor: () => ({ state: editor, dispatch: () => {} }),
+      useEditorDispatch: () => () => {},
+      useEditorStateRef: () => ({ get current() { return editor; } }),
+    },
   };
   const cache = new Map();
   function load(file) {

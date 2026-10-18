@@ -716,7 +716,7 @@ test("collapsing or leaving the formation route stops shared playback first", ()
   const disclosure = source.slice(disclosureStart, source.indexOf("const addFormation", disclosureStart));
   const relink = source.slice(relinkStart, source.indexOf("const navigateToFormation", relinkStart));
 
-  assert.match(source, /useEditor\(\)/);
+  assert.match(source, /useEditorDispatch\(\)/);
   assert.ok(disclosureStart >= 0 && relinkStart >= 0);
   assert.match(disclosure, /if \(videoExpanded\)/);
   assert.ok(disclosure.indexOf('type: "SET_PLAYING", payload: false') < disclosure.indexOf("setVideoExpanded(!videoExpanded)"));
