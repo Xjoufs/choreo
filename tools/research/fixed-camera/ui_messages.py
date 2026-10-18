@@ -27,7 +27,7 @@ def explain_error(error):
     missing = re.fullmatch(r'Frame (\d+): main dancer (\d+) needs one box or explicit visibility state',text)
     if missing:
         frame,dancer = missing.groups()
-        return f'第 {frame} 帧的 {dancer} 号主舞尚缺唯一人物框或可见性状态；请跳到该帧补框，或标记遮挡、出画、不可判定。'
+        return f'第 {frame} 帧的 {dancer} 号主舞尚缺唯一确认状态；请选可见检测框，或标记遮挡、分不清（无需画框）。'
     conflict = re.fullmatch(r'Frame (\d+): one detection has conflicting truth assignments',text)
     if conflict:
         return f'第 {conflict.group(1)} 帧同一检测被重复分配；请删除冲突草稿并重新分配。'

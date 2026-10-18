@@ -238,6 +238,23 @@ npm.cmd run test:verification-runner</code></pre>
 
     <section id="latest" aria-labelledby="latest-heading">
       <h2 id="latest-heading"><span>07</span>最新验证记录</h2>
+      <h3>2026-10-15 · 整段确认容错与 studio-10 待补清单（Asia/Tokyo）</h3>
+      <ul>
+        <li>修复 ground_truth.confirm_available_range / review_range 与 AnnotationApp.confirm：缺框、冲突及纯插值帧单列待补，其他帧正常确认并自动另存新草稿。界面立即刷新已复核计数，确认失败和部分完成有中文弹窗；新增 N 跳待补帧，1120×720 下操作按钮可见。原严格导出门禁未放宽。</li>
+        <li>使用用户已有 studio-10 草稿重新确认：已复核 1081/1789 个 10 Hz 采样帧；658 帧缺框、107 帧纯插值，重叠 57 帧，合计 708 帧待补。缺框人物帧 993、纯插值人物帧 114；不推定为检测器漏检。新草稿和待补导出均另存，旧文件 SHA-256 不变，未宣称完整人工真值。</li>
+        <li>studio-05 冻结真值重检为 106×4 条完整覆盖；2 号源帧 6、13、18 都是 user_detection。冻结 SHA-256 仍为 b37e194fed434e7b5c473151c2855128a3a178de2343b2d64661653fd96a3617，不重复标注、不覆盖。</li>
+        <li>8 项新增确认行为测试红灯转绿；Python 全套 137 项通过。真实 Windows 合成窗口观察已复核 0→2、缺框第 2 帧单列、N 跳转、自动保存和错误弹窗。本轮没有读取用户视频画面，不作代理目视判断。BASELINE/MODIFIED/ROLLBACK 同输入退出 2/0/2，已复核 0/1081/0；补丁重建和回滚哈希一致。详见<a href="../.tmp-tests/research/2026-10-13-fixed-camera-tracking/confirmation-repair-20261014/REPORT.md">一页报告</a>及<a href="../.tmp-tests/research/2026-10-13-fixed-camera-tracking/confirmation-repair-20261014/modified-result/PENDING.html">逐帧待补清单</a>。</li>
+        <li><a href="../.tmp-tests/verification/2026-10-14T15-21-47-466Z-workflow-14c403fa/report.json">verify:workflow</a>退出 2，停在未改动 TypeScript 文件的类型错误，后续 6 项 skipped，执行期间源码未变化。代理一致率、1280/正反向/三级审核和 iPhone 验收尚未运行；补完整人工参考后再做一致率校验。</li>
+      </ul>
+      <h3>2026-10-14 · 通用开发视频库与 studio-10 接续（Asia/Tokyo）</h3>
+      <ul>
+        <li>单段试用入口改为原生 Tk 视频库；SUITE_POLICY v4 的 annotation.accessMode 为 ALL_REGISTERED_DEVELOPMENT，9 段开发素材可选，默认仍按 05→10→06→11→08→01→03 推荐。旧分组不变，封存、排除、camera-check 和未登记素材拒绝标注。原始代码副本保留，未重置他人改动。</li>
+        <li>studio-10 已真实完成 640 / 10 Hz / ByteTrack + OSNet 标注候选制备：5366 个源帧、1789 个检测帧、20743 个候选、437 条短轨迹。低分与未采用框保留；原片按需在内存解码，无新视频、帧图或缩略图落盘。候选不是人工真值，其他开发素材尚未逐片运行。</li>
+        <li>真实 Windows Tk 视频库打开 studio-10，K=5、选人 0/5、复核 0；观察右键 0→3（0.1000 秒）、Shift+右键 3→4（0.1330 秒）、Home 回 0。21 次真实首/中/尾随机读帧与顺序解码像素哈希一致。没有代替用户选人或确认；旧 05 用户窗口未操作。</li>
+        <li>部署目录 Python 129/129 通过；候选目录另含既有真值继承的 3 项补充测试，合计 132/132。评审发现的“正式文件覆盖更新草稿续作”已行为红灯复现后修复；小窗口底部操作栏布局红灯转绿。BASELINE/MODIFIED/ROLLBACK 同输入退出 1/0/1，回滚哈希和字面输出恢复，补丁重建一致。证据见<a href="../.tmp-tests/research/2026-10-13-fixed-camera-tracking/studio10-handoff-20261014/REPORT.md">本轮报告</a>和<a href="../.tmp-tests/research/2026-10-13-fixed-camera-tracking/policy-transaction/VERIFICATION.txt">沿用四角色记录</a>。</li>
+        <li>studio-05 正式真值已冻结为 106×4 条，待确认 0、插值评分 0，SHA-256 b37e194fed434e7b5c473151c2855128a3a178de2343b2d64661653fd96a3617，本轮未变。下方“缺 3 帧”的记录为冻结前历史，不是当前状态。</li>
+        <li>本轮<a href="../.tmp-tests/verification/2026-10-14T09-48-36-016Z-workflow-7d220943/report.json">全仓 verify:workflow</a>退出 2，停在未改动 TS 文件的类型错误，后续 skipped；运行中源码指纹未变。正式评分、任意 VFR 编码兼容和 iPhone 验收未执行；开场设计仍未实现，最多 12 人/约 3.6 分钟仍不足 15 人/5 分钟。</li>
+      </ul>
       <h3>2026-10-14 · studio-05 真值粒度、无上限补空档与独立检测审计（Asia/Tokyo）</h3>
       <ul>
         <li>沿用 BUNDLE 记录的 106 个 10 Hz 采样索引，不按每 6 帧猜测。评分仅接受 user_detection、人工确认的 tracklet_proposal、manual_box、occluded；interpolated/interpolated_proposal 不参与评分。左右键走检测采样帧，Shift+左右走一个原始帧。</li>
@@ -499,6 +516,10 @@ npm.cmd run test:verification-runner</code></pre>
         </tbody>
       </table>
       <p class="small">自动化日志与截图保存在被 Git 忽略的本地目录；分享本页时一并保留 <code>.tmp-tests/verification/</code>。正文离线可读，缺少附件时不能据此声称能够重新审计本轮证据。后续改动继续更新本区，不另建重复流程正文。</p>
+      <h3>2026-10-15 · 固定机位真值三态复核</h3>
+      <p>修改 <code>ground_truth.review_range / propose_occlusions / export_truth</code>、<code>AnnotationApp</code> 范围状态操作、<code>metrics.scoring_frames / classify_predictions</code>。visible、occluded、uncertain 均可完成复核；自动遮挡仍是建议。重叠不插值；遮挡不计该身份分母，uncertain 整帧对所有方法不计分。重开/导出不能自动认可遮挡建议。</p>
+      <p>同一 studio-10 草稿：原规则待补 708 帧 → 新规则待分配检测 34 帧，另有 205 段遮挡建议（1348 个人物采样帧，覆盖 690 个视频采样帧）；已复核仍为 1081/1789，没有增加人工确认。原草稿和已确认框保持不变，不将草稿缺框直接判定为真实遮挡。</p>
+      <p>4 项原始行为红灯已复现；修改后的 152 项 Python/Tk 回归通过。Windows 合成画面实际操作 J/Enter、Shift+U、O 起止和导出，观察复核数变化。非用户视频目视验收；封存画面、正式基线、代理一致率及 iPhone 均未运行。全仓工作流检查、部署复验、差异重建和回滚结果详见本轮 <code>.tmp-tests/research/2026-10-13-fixed-camera-tracking/occlusion-review-20261015/VERIFICATION.json</code>，不得将局部回归替代全仓通过。</p>
       <!-- LATEST_VERIFICATION_END -->
     </section>
     <footer><p>维护入口：<a href="../AGENTS.md">AGENTS.md</a> · <a href="../README.md">README.md</a> · <a class="back-top" href="#top">返回顶部</a></p></footer>

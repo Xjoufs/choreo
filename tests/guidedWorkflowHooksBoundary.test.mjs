@@ -19,7 +19,7 @@ registerHooks({
 });
 
 const require = createRequire(import.meta.url);
-const lifecycle = require("../.tmp-tests/guided-workflow/src/hooks/useAutoFormationAnalysis.js");
+const lifecycle = require("../.tmp-tests/build/src/hooks/useAutoFormationAnalysis.js");
 
 // Async, apply and import callbacks are exercised in the interaction/lifecycle suites.
 test("cancel invalidates a run token and resets local error state", () => {

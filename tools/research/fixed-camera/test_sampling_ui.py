@@ -68,7 +68,7 @@ class SamplingWidgetTests(unittest.TestCase):
             a.tick()
         self.assertEqual(a.index, 5, 'An accepted gap does not repeatedly interrupt playback')
 
-    def test_interpolation_midpoint_confirmation_does_not_confirm_entire_gap(self):
+    def test_continuous_missing_boxes_use_range_suggestion_not_interpolation_midpoint(self):
         a = self.app
         a.session['annotation_frame_indices'] = [0, 1, 2, 3, 4]
         for i in [1, 2, 3]:
@@ -78,13 +78,18 @@ class SamplingWidgetTests(unittest.TestCase):
         a.playing, a.play_started, a.play_pts = True, 0, 0
         with patch('annotate.time.perf_counter', return_value=5):
             a.tick()
-        a.confirm_gap()
+        self.assertIsNone(a.paused_gap)
+        self.assertFalse(any(r['provenance'] == 'interpolated_proposal' for r in a.session['truth']))
+        self.assertEqual(a.session['reviewed_frames'], [])
+        a.next_occlusion()
+        a.confirm_occlusion()
         value = gt.export_truth(a.session, allow_partial=True)
-        self.assertEqual(value['pending']['frame_indices'], [1, 3])
+        self.assertEqual(value['pending']['frame_indices'], [])
+        self.assertEqual(a.session['reviewed_frames'], [1, 2, 3])
         draft = a.bundle_path.parent/'gap-draft.json'
         save_draft(a.session, draft)
         restored = open_draft(a.bundle, a.bundle_hash, draft)
-        self.assertTrue(restored['gap_reviews'][0]['checked'])
+        self.assertTrue(all(r['visibility'] == 'occluded' for r in restored['truth'] if r['frame_index'] in (1, 2, 3)))
 
     def test_closed_occlusion_at_midpoint_resumes_without_requiring_a_box(self):
         a = self.app

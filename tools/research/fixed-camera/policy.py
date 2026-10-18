@@ -25,7 +25,7 @@ def read_json(path):
 
 
 def authorize_asset(policy, asset_id, purpose, *, persist_frames=False):
-    if policy.get('schema') not in ('choreostage-fixed-camera-suite-policy-v2', 'choreostage-fixed-camera-suite-policy-v3'):
+    if policy.get('schema') not in ('choreostage-fixed-camera-suite-policy-v2', 'choreostage-fixed-camera-suite-policy-v3', 'choreostage-fixed-camera-suite-policy-v4'):
         raise ValueError('Fixed-camera policy required; legacy runners are not authorized')
     scope = policy['fixedCameraScope']
     if purpose not in ('annotation', 'tracking', 'scoring', 'camera-check'):
@@ -49,12 +49,15 @@ def authorize_asset(policy, asset_id, purpose, *, persist_frames=False):
         annotation = policy['annotation']
         if asset_id not in annotation['allowedIds']:
             raise ValueError('HOLD_PILOT_CONFIRMATION')
-        if asset_id in annotation.get('studioOrder', []) and asset_id != annotation['currentStudioId']:
+        general = annotation.get('accessMode') == 'ALL_REGISTERED_DEVELOPMENT' and annotation.get('userPilotConfirmed') is True
+        if not general and asset_id in annotation.get('studioOrder', []) and asset_id != annotation['currentStudioId']:
             raise ValueError('HOLD_ANNOTATION_ORDER')
     if persist_frames and asset_id in policy.get('mediaHandling', {}).get('hashReferenceOnlyIds', []):
         raise ValueError('DENY_MEDIA_CONTENT_COPY')
     if 'sourcePath' not in row and 'file' in row:
         row['sourcePath'] = policy['legacyPolicy']['authorizedCaseDirectory'] + '/' + row['file']
+    metadata = policy.get('developmentSourceMetadata', {}).get(asset_id, {})
+    row.update({key: metadata[key] for key in ('sourceSHA256', 'byteSize', 'width', 'height', 'declaredK') if key in metadata})
     return row
 
 

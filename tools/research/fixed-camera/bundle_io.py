@@ -26,7 +26,13 @@ def validate_bundle_policy(bundle, bundle_hash, policy, policy_hash):
 def load_bundle(bundle_path, policy_path):
     bundle_path = Path(bundle_path).resolve()
     bundle, policy = read_json(bundle_path), read_json(policy_path)
-    record = verify_asset(policy, bundle['asset_id'], 'annotation', bundle['source_path'], persist_frames=True)
+    mode = bundle.get('media_mode', 'cached_previews')
+    if mode not in ('cached_previews', 'original_on_demand'):
+        raise ValueError('Unknown bundle media mode')
+    cached = mode == 'cached_previews'
+    record = verify_asset(policy, bundle['asset_id'], 'annotation', bundle.get('source_path'), persist_frames=cached)
+    if not cached and ('source_path' in bundle or any('image' in f or 'image_sha256' in f for f in bundle['frames'])):
+        raise ValueError('Hash-only bundle must not contain source paths or copied preview references')
     validate_bundle_policy(bundle, digest(bundle_path), policy, digest(policy_path))
     if bundle['source_sha256'] != record['sourceSHA256']:
         raise ValueError('Bundle source hash mismatch')
@@ -37,13 +43,63 @@ def load_bundle(bundle_path, policy_path):
         if frame['index'] != index or not math.isfinite(frame['pts']) or frame['pts'] <= previous:
             raise ValueError('Invalid source frame timeline')
         previous = frame['pts']
+        if not cached:
+            continue
         image = (bundle_path.parent/frame['image']).resolve()
         if not image.is_relative_to(bundle_path.parent):
             raise ValueError('Preview escapes the authorized bundle directory')
-    for frame in bundle['frames']:
+    for frame in bundle['frames'] if cached else []:
         if digest(bundle_path.parent/frame['image']) != frame['image_sha256']:
             raise ValueError('Preview hash mismatch')
     return bundle
+
+
+class FrameReader:
+    """Authorized source pixels in memory; no frame/crop/video files are written."""
+    def __init__(self, bundle_path, policy_path):
+        self.path = Path(bundle_path).resolve()
+        self.bundle = load_bundle(self.path, policy_path)
+        self.capture, self.next_index = None, 0
+        if self.bundle.get('media_mode') == 'original_on_demand':
+            source = verify_asset(read_json(policy_path), self.bundle['asset_id'], 'annotation')
+            import cv2
+            self.capture = cv2.VideoCapture(str(host_path(source['sourcePath'])))
+            if not self.capture.isOpened():
+                self.close()
+                raise ValueError('原视频无法解码；请确认已登记的原片仍可正常播放。')
+
+    def get(self, index):
+        from PIL import Image
+        if type(index) is not int or not 0 <= index < len(self.bundle['frames']):
+            raise ValueError('Unknown source frame')
+        if self.capture is None:
+            with Image.open(self.path.parent/self.bundle['frames'][index]['image']) as image:
+                return image.convert('RGB')
+        import cv2
+        if self.next_index <= index <= self.next_index + 12:
+            while self.next_index < index:
+                if not self.capture.grab():
+                    raise ValueError('原视频逐帧读取失败；请重新打开当前视频。')
+                self.next_index += 1
+        else:
+            if not self.capture.set(cv2.CAP_PROP_POS_FRAMES, index):
+                raise ValueError('原视频跳帧失败；请重新打开当前视频。')
+        ok, pixels = self.capture.read()
+        self.next_index = index + 1
+        if not ok or pixels.shape[:2] != (self.bundle['height'], self.bundle['width']):
+            raise ValueError('原视频画面与登记尺寸不一致；请勿替换原片。')
+        return Image.fromarray(cv2.cvtColor(pixels, cv2.COLOR_BGR2RGB))
+
+    def close(self):
+        if self.capture is not None:
+            self.capture.release()
+            self.capture = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *unused):
+        self.close()
 
 
 def save_json_new(path, value):
@@ -94,6 +150,8 @@ def open_draft(bundle, bundle_hash, path):
             gt.validate_box(session,row['bbox'])
     session['reviewed_frames'] = sorted(set(session['reviewed_frames']) & set(session['annotation_frame_indices']))
     for index in list(session['reviewed_frames']):
+        if any(r['frame_index'] == index and r['provenance'] == 'occluded_proposal' for r in session['truth']):
+            raise ValueError('草稿将未确认的遮挡建议标为已复核；请重开未损坏的草稿并明确确认建议。')
         gt.confirm_range(session,index,index)
     return session
 

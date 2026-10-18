@@ -1,5 +1,6 @@
 """Guided desktop interactions use synthetic frames only."""
 import copy
+import ground_truth as gt
 import json
 import tempfile
 import tkinter as tk
@@ -165,12 +166,21 @@ class GuidedWidgetTests(unittest.TestCase):
         self.app.assign_detection()
         with patch('annotate.messagebox.askyesno', return_value=False):
             self.app.confirm()
-        self.assertEqual(self.app.session['reviewed_frames'], [])
+        self.assertEqual(self.app.session['reviewed_frames'], [5], 'Explicit frame assignment is reviewed, other track proposals are not')
         self.assertEqual(self.app.stage, 'review')
+        with patch('annotate.messagebox.askyesno', return_value=True), patch('annotate.messagebox.showwarning') as warning:
+            self.app.confirm()
+        self.assertEqual(self.app.session['reviewed_frames'], [0,2,4,5])
+        self.assertEqual(self.app.stage, 'review')
+        warning.assert_called_once()
+        self.assertEqual(gt.export_truth(self.app.session, allow_partial=True)['pending']['frame_indices'], [1,3])
+        for index in (1,3):
+            gt.label_detection(self.app.session,index,f'd{index}','target',1)
         with patch('annotate.messagebox.askyesno', return_value=True):
             self.app.confirm()
         self.assertEqual(self.app.session['reviewed_frames'], [0,1,2,3,4,5])
         self.assertEqual(self.app.stage, 'export')
+        self.assertEqual(gt.export_truth(self.app.session)['status'], 'COMPLETE')
 
     def test_invalid_k_and_incomplete_stage_do_not_mutate_truth(self):
         before = copy.deepcopy(self.app.session)
@@ -230,7 +240,7 @@ class ErrorMessageTests(unittest.TestCase):
         message = explain_error(ValueError('Frame 12: main dancer 3 needs one box or explicit visibility state'))
         self.assertIn('第 12 帧',message)
         self.assertIn('3 号主舞',message)
-        self.assertIn('补框',message)
+        self.assertIn('遮挡、分不清（无需画框）',message)
         self.assertIn('请',message)
 
     def test_guard_failure_does_not_expose_raw_backend_error(self):

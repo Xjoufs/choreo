@@ -1,6 +1,6 @@
 {
-  "schema": "choreostage-fixed-camera-suite-policy-v3",
-  "version": 3,
+  "schema": "choreostage-fixed-camera-suite-policy-v4",
+  "version": 4,
   "date": "2026-10-13",
   "timezone": "Asia/Tokyo",
   "legacyPolicyPath": "C:/Users/zhou_/.codex/worktrees/2842/Visualizing Dance Choreography/.tmp-tests/ten-hour-evaluation-20261007/generalization-runtime/SUITE_POLICY.json",
@@ -175,10 +175,16 @@
       "annotationStatus": "DENY_EXCLUDED"
     }
   ],
+  "developmentSourceMetadata": {
+    "case1": {"sourceSHA256":"bac59af3758ebd89c5be36a08d50365b88cd877d486e29ae722674e72641a687","byteSize":5584226,"width":1920,"height":1080,"declaredK":4},
+    "case3": {"sourceSHA256":"aef6129c11e33d8fa65b86b81b54634ba20a29b668254e59e53ab0aeed1df398","byteSize":9951350,"width":1920,"height":1080,"declaredK":5}
+  },
   "annotation": {
     "pilotId": "studio-05",
     "studioOrder": ["studio-05", "studio-10", "studio-06", "studio-11", "studio-08", "studio-01", "studio-03"],
-    "currentStudioId": "studio-05",
+    "currentStudioId": "studio-10",
+    "accessMode": "ALL_REGISTERED_DEVELOPMENT",
+    "orderMode": "RECOMMEND_FIRST_UNFINISHED_NO_AUTOMATIC_ANNOTATION",
     "advanceRequires": "EXPLICIT_USER_CONFIRMATION_NO_AUTOMATIC_QUEUE_ADVANCE",
     "acceptedExistingBundles": [{
       "assetId": "studio-05",
@@ -186,9 +192,9 @@
       "policySHA256": "8a52de4187b6e0e57ed568b3cbc41a4fc404194aaff78082a81a749445cf6355",
       "sourceSHA256": "78b4d4f978d579a2a6153b59a81af6950a11cf30a4d0b7734850a28285c22cf5"
     }],
-    "allowedIds": ["case1", "case3", "studio-05"],
+    "allowedIds": ["case1", "case3", "studio-01", "studio-03", "studio-05", "studio-06", "studio-08", "studio-10", "studio-11"],
     "unlockOtherStudioRequires": "EXPLICIT_USER_PILOT_CONFIRMATION",
-    "userPilotConfirmed": false,
+    "userPilotConfirmed": true,
     "roles": ["target", "non_target", "mirror", "bystander"],
     "roleLabels": {"target":"主舞","non_target":"非跟踪对象（伴舞）","mirror":"镜像","bystander":"旁观者"},
     "operations": ["assign_dancer_id", "split_tracklet", "set_role", "add_manual_box"],

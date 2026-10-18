@@ -19,7 +19,7 @@ for(const c of inputs.cases){
   authorizeCase(policy,c.id);authorizePath(policy,c.id,c.sourcePath);
   const sourceSHA256=hash(c.sourcePath);
   if(sourceSHA256!==c.sourceSHA256)throw Error('Video hash differs from confirmed source');
-  const linuxPath=c.sourcePath.replaceAll('\\','/').replace(/^([A-Za-z]):/,(_,d)=>'/mnt/'+d.toLowerCase());
+  const linuxPath=c.sourcePath.replaceAll('\\','/').replace(/^([A-Za-z]):/,(_:string,d:string)=>'/mnt/'+d.toLowerCase());
   const command=['wsl.exe','-d','Ubuntu-24.04','--exec','/usr/bin/ffprobe','-v','error',
     '-select_streams','v:0','-show_frames','-show_entries',
     'frame=best_effort_timestamp_time:format=duration','-of','json',linuxPath];
