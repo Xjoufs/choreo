@@ -18,14 +18,15 @@ import { useProjectFileActions } from "../hooks/useProjectFileActions";
 import ProjectChangeDialog from "../components/workflow/ProjectChangeDialog";
 import { useVideoPicker } from "../hooks/useVideoPicker";
 import { useChoreography } from "../state/useChoreography";
-import { useEditor } from "../state/useEditor";
+import { useEditorDispatch, useEditorStateRef } from "../state/useEditor";
 import type { Formation } from "../types/formation";
 import type { StagePoint } from "../types";
 import { deriveGuidedProjectPhase } from "../workflow/guidedProjectFlow";
 import { areValidCalibrationCorners } from "../utils/stageCoords";
 
 export default function GuidedProjectEditor() {
-  const { state: editor, dispatch: editorDispatch } = useEditor();
+  const editorDispatch = useEditorDispatch();
+  const editorState = useEditorStateRef();
   const { state: choreo, dispatch: choreoDispatch } = useChoreography();
   const { pickVideo } = useVideoPicker();
   const analysis = useAutoFormationAnalysis();
@@ -75,7 +76,7 @@ export default function GuidedProjectEditor() {
     const formation: Formation = {
       formationId,
       name: `队形 ${existingCount + 1}`,
-      videoTime: editor.currentTime,
+      videoTime: editorState.current.currentTime,
       dancers: [],
       isAIGenerated: false,
       isManuallyEdited: true,

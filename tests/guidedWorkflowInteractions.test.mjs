@@ -50,6 +50,10 @@ function harness(initialState, overrides = {}) {
     },
   };
   const editor = { currentTime: 0, isPlaying: false, playbackSpeed: 1, ...overrides.editor };
+  const editorDispatch = (action) => {
+    if (action.type === "SET_CURRENT_TIME") editor.currentTime = action.payload;
+    if (action.type === "SET_PLAYING") editor.isPlaying = action.payload;
+  };
   const navigationPlayback = [];
   let reducer;
   const dispatch = (action) => {
@@ -86,10 +90,11 @@ function harness(initialState, overrides = {}) {
       }, [callback]),
     },
     useChoreography: { useChoreography: () => ({ state, dispatch }) },
-    useEditor: { useEditor: () => ({ state: editor, dispatch(action) {
-      if (action.type === "SET_CURRENT_TIME") editor.currentTime = action.payload;
-      if (action.type === "SET_PLAYING") editor.isPlaying = action.payload;
-    } }) },
+    useEditor: {
+      useEditor: () => ({ state: editor, dispatch: editorDispatch }),
+      useEditorDispatch: () => editorDispatch,
+      useEditorStateRef: () => ({ get current() { return editor; } }),
+    },
     useVideoPicker: { useVideoPicker: () => ({ pickVideo: overrides.pickVideo ?? (async () => ({ status: "cancel" })) }) },
     useProjectFileActions: { useProjectFileActions: () => ({ confirmProjectChange: async () => true, cancelPendingImport() {}, cancelPendingProjectChange() {} }) },
     useAutoFormationAnalysis: { useAutoFormationAnalysis: () => controllers },

@@ -6,14 +6,14 @@ import FormationEditor from "../components/FormationEditor";
 import VideoPanel from "../components/VideoPanel";
 import { useProjectFileActions } from "../hooks/useProjectFileActions";
 import { useChoreography } from "../state/useChoreography";
-import { useEditor } from "../state/useEditor";
+import { useEditorDispatch } from "../state/useEditor";
 import type { Formation } from "../types/formation";
 
 export default function FormationEditorScreen() {
   const params = useLocalSearchParams<{ formationId?: string | string[] }>();
   const formationId = Array.isArray(params.formationId) ? params.formationId[0] : params.formationId;
   const { state: choreo, dispatch } = useChoreography();
-  const { dispatch: editorDispatch } = useEditor();
+  const editorDispatch = useEditorDispatch();
   const projectActions = useProjectFileActions();
   const [videoExpanded, setVideoExpanded] = useState(false);
   const stripRef = useRef<ScrollView>(null);
