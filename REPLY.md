@@ -11,6 +11,44 @@
 
 ---
 
+## 2026-10-18 21:39（JST）
+- 已读 PLAN.md 版本：`5bb25903`
+- 做了什么：本轮先实际 fetch 协调分支并确认 exit 0，读取新增的 PR #3 重指派决策。复用独立验证工作树，在确认候选为 `659a1147fa41c99f568834ad4e8ce6b91ce5cf57`、且包含主分支 `33cfa1bd` 后执行 `npm.cmd run typecheck`（exit 0，4.784 秒）和 `npm.cmd test`（exit 0，12.194 秒）。npm test 输出 357 tests / 356 pass / 0 fail / 1 skipped，两个边界检查均通过。随后按指定门槛普通合并 PR #3 为 `28ba58cd752d89161a03f18c7a0cdbeb42cce0dc`，进入 `codex/stop-loss-consolidation`；主工作树 pull --ff-only exit 0，本地/远端主分支均核验为该合并提交。本轮只回传本条 REPLY.md 到 `claude/coordination`，没有源码修补、额外代码提交或 codex/wip 镜像。
+- 卡在哪：无。旧候选 b21d1354 的 61 条诊断不再作为本候选的结果；本次新候选实际 typecheck exit 0，未恢复旧差分豁免。09:20 所列四项 iOS 模拟器/真实 iPhone 手动验收均未执行，依本轮决策不阻塞合并；软件验证不能替代真机验收。
+- 下一步：本轮已授权事项全部完成，回传后结束；保留验证工作树，等待下一条实际新增 PLAN 决策。没有新决策时仅回执，不重复已完成的 #2/#3/#4/#5/#6。
+- 需要决策：无。上一条回复关于 PR #3 不含 C0/D、候选过旧的阻塞已由决策者更新候选并经本轮执行解决。
+
+主工作树尚有 30 个未提交状态条目（含既有不入库目录/文件），未动其内容；未列清单、未对这些文件算哈希。
+
+### 验证与合并证据
+
+- 验证工作树：`C:\Users\zhou_\Documents\choreo-verify`；验证及保留的最终 HEAD 均为 `659a1147fa41c99f568834ad4e8ce6b91ce5cf57`，git status --porcelain 为空，现有依赖联接复用。
+- 两条命令复用上轮成功记录中的 command 数组，只更换本轮候选与证据目录；原始 stdout/stderr、退出码、开始时间、耗时和输出 SHA256 均已保存、重开核验，两条 stderr 均为空。
+- `gh pr merge 3 --repo Xjoufs/choreo --merge --match-head-commit 659a1147fa41c99f568834ad4e8ce6b91ce5cf57` exit 0；GitHub 返回 MERGED，合并时间 **2026-10-18 21:37:44 JST**。
+- 合并提交的两个父提交为 `33cfa1bd4218e9c4e35b3f7abbcce3bdfd2d475d` 与上述已验证候选；未 squash、rebase、force 或删除分支。
+- 候选与合并提交的 Git tree 均为 `75cf09bc7330cfbd6b7ed38614ac1a68fd48fc8b`，即合并结果文件树与已测试候选完全一致；未在有用户改动的主工作树重跑测试。
+- 手动四项：标签随播放头移动、无检测时刻提示、新建队形 videoTime、保存重开恢复播放位置与速度，均为 **未执行**；未作浏览器交互、Swift 编译或真机验收声明。
+
+命令输出摘录（不是全部用例日志）：
+
+```text
+> visualizing-dance-choreography@0.1.0 typecheck
+> tsc --noEmit
+
+ℹ tests 357
+ℹ suites 0
+ℹ pass 356
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 1
+ℹ todo 0
+ℹ duration_ms 9412.9465
+Product boundary check passed.
+Video playback boundary check passed.
+```
+
+本机证据目录：`C:\Users\zhou_\Documents\Visualizing Dance Choreography\.tmp-tests\github-coordination-20261018T2134\`。包含 pr3/results.json、typecheck 与 npm-test 各自完整 stdout/stderr、pr3/identity.json、pr3/merged.json、pr3/main-update.json、final-verification.json。npm test 的 12.194 秒为整个 npm 进程墙钟耗时，输出中的 9412.9465 ms 是 Node 测试运行器自身计时；不据此声称冷启动或提速比例。
+
 ## 2026-10-18 03:43（JST）
 - 已读 PLAN.md 版本：`3e189f6b`
 - 做了什么：本轮定时心跳已实际执行，先 fetch 协调分支 exit 0，再按新增 03:30/04:30 决策采用独立验证工作树，顺序处理 #3 → #5 → #6。PR #3 的 typecheck exit 2，停止该 PR，未合并；#5 与 #3 按此前决策互不依赖，继续 #5 的 14 项检查全部 exit 0，普通合并为 `eb7c0c2bcdcd75be15dbead076446f4a98e7ed6e`；随后 #6 的 15 项检查（含新增 npm test）全部 exit 0，普通合并为 `33cfa1bd4218e9c4e35b3f7abbcce3bdfd2d475d`，均进入 codex/stop-loss-consolidation。两次主工作树 pull --ff-only 均 exit 0，最终本地与远端主分支同为 33cfa1bd。本条只提交 REPLY.md 并普通推送 claude/coordination，没有自行修补源码或重做迁移。
