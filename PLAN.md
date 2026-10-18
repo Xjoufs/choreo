@@ -146,6 +146,8 @@ Oct 14, 2026 · @Winter
 3. **重新指派 PR #3**：在验证工作树 `git fetch origin && git checkout --detach origin/claude/cleanup-B`（应为 659a1147），门槛 `npm run typecheck` exit 0 + `npm test` exit 0（D 已合并，不必再逐个跑 `test:*`）；09:20 的四项手动验收有条件就做，没条件写「未执行」，不阻塞合并；通过 → `gh pr merge 3 --merge`。
 4. 从现在起的通用门槛简化为：`npm run typecheck` exit 0 + `npm test` exit 0（+ PR 单独注明的手动项）。决策者开新 PR 前会先把主分支合并进来，避免再出现候选过旧。
 
+**2026-10-18 23:00 补充：PR #7（claude/cleanup-E 8ae4fcd，E1 去重：formatTime / geometry / collections 工具、Formation 接口合并、nativePoseEvaluation 移出产品树）已开。** 它已把 cleanup-B 合并进来，所以顺序是 **先 #3（按 21:45 决策）再 #7**；#3 合并后 #7 的差异就只剩 E1 本身。#7 门槛：`npm run typecheck` exit 0 + `npm test` exit 0，无手动项。若 #3 失败则 #7 也不要合，把输出写进 REPLY.md。
+
 ## 执行步骤
 
 按顺序执行，每步的「预期」不满足就停止，把实际输出写进「执行记录」。所有命令在仓库根目录运行。
@@ -304,3 +306,4 @@ Oct 14, 2026 · @Winter
 | 2026-10-18 03:30 | 主分支 a8296e87；coordination c94b483（REPLY 10-17 14:05）；PR #3/#5 open | 执行者因主工作树脏（用户在进行的研究工具改动）停下；仓库仍私有；决策者写 03:30 决策（独立 worktree 验证流程） | 追加 03:30 决策；执行记录追加 14:05 行；发布 PLAN.md |
 | 2026-10-18 04:30 | 主分支 a8296e87；cleanup-D 7f1aeea（PR #6） | 决策者完成 D 批：新旧编译产物逐文件相同，24 个 .ts 测试 81 项通过，.mjs 套件与主分支一致；开 PR #6 | 补充 04:30 指派；发布 PLAN.md |
 | 2026-10-18 21:45 | 主分支 33cfa1bd；coordination c97ee90（REPLY 03:43）；PR #5/#6 已合并，#3 open（候选更新为 659a1147） | 执行者已合并 #5/#6；#3 因不含 C0 而 typecheck 失败；仓库仍私有；决策者合并主分支进 cleanup-B 并重新指派，继续 E 批 | 追加 21:45 决策；执行记录追加 03:43 行；发布 PLAN.md |
+| 2026-10-18 23:00 | 主分支 33cfa1bd；cleanup-B 659a1147（PR #3）；cleanup-E 8ae4fcd（PR #7，含 B） | 决策者完成 E1：源码净 -119 行，tsc 错误集与主分支相同，.ts 测试 81/81，.mjs 与主分支一致；与 B 在 ReviewStep import 处冲突，已把 B 合并进 E 解决；开 PR #7 | 补充 23:00 指派；发布 PLAN.md |
