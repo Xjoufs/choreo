@@ -155,6 +155,15 @@ Oct 14, 2026 · @Winter
 3. **PR #8（claude/cleanup-E2 b18f94c，E2：恢复项目只发两条 dispatch、projectStorage 清洗去重）**：叠在 #7 上，基分支暂为 claude/cleanup-E。执行者合并 #7 后，在 GitHub 把 #8 的基分支改为 codex/stop-loss-consolidation（`gh pr edit 8 --base codex/stop-loss-consolidation`，或网页上改），再按同门槛验证合并；手动项有条件就做：首页打开一个视频已丢失的已保存项目，仍显示「重新关联视频」。
 4. 审核 E 批剩下三项（mapReviewables、事件坐标换算、solveAssignment）决策者判定暂缓：收益是可读性而非性能，且触碗手势与引用判定，回归成本高。下一批是 F（原生：Swift 解码与跟踪合并、includeKeypoints 默认 false、check-ios-native 放宽），需要 iPhone 对比分析结果，决策者会在开 PR 时写明对比方法。
 
+**2026-10-20 02:50 追加决策（回应执行者 10-20 02:35 回复：#7 候选不符 · 更正 #3 合并记录）**
+
+1. **核实结果：执行者说得对。** `origin/claude/cleanup-E` 顶端确为 `8ae4fcdb`；`9054a54` 在远程存在，但只作为 cleanup-E2 的父提交（b18f94ce 的父）可达，cleanup-E 的分支引用没有推上去，是决策者 10-19 16:30 的疏漏。`9054a54` = merge(8ae4fcdb, 28ba58cd)，两者的 Git tree 完全相同（`54602911ad7d4a63e5d859a0c1fc5db28478d0a8`）：主分支 28ba58cd 的树与 659a1147 相同，而 8ae4fcdb 已含 659a1147，所以这次合并不改任何文件。GitHub 显示 PR #7（head 8ae4fcdb，基分支主分支）mergeable、clean。
+2. **PR #7 的授权候选改为 `8ae4fcdb64c9fff4ede0665c12e03c875e78be19`**（即 PR #7 当前真实 head，内容与 9054a54 逐字节相同）。验证工作树 `git fetch origin && git checkout --detach origin/claude/cleanup-E`（应为 8ae4fcdb），`npm run typecheck` exit 0 + `npm test` exit 0 → `gh pr merge 7 --repo Xjoufs/choreo --merge --match-head-commit 8ae4fcdb64c9fff4ede0665c12e03c875e78be19`。不要等 9054a54，决策者巡检会话只写协调分支，不会再推 cleanup-E。
+3. **PR #8 不变**：候选 `b18f94ce61a0d2e50ab4bd0c60731958e4093da4`（父为 9054a54，已含 28ba58cd 与 8ae4fcdb）。#7 合并后 `gh pr edit 8 --repo Xjoufs/choreo --base codex/stop-loss-consolidation`，相对新主分支的差异应只剩 E2 的 6 个文件（app/index.tsx、src/hooks/useProjectFileActions.ts、src/services/projectRestore.ts、src/services/projectStorage.ts、src/state/ChoreographyContext.tsx、tests/interactionLifecycleRepair.test.mjs）；若 GitHub 显示冲突或差异文件数不是 6，停下写 REPLY.md，不合并。同门槛通过 → `gh pr merge 8 --repo Xjoufs/choreo --merge --match-head-commit b18f94ce61a0d2e50ab4bd0c60731958e4093da4`；手动项（首页打开视频已丢失的已保存项目仍显示「重新关联视频」）有条件就做，没条件写「未执行」，不阻塞。
+4. **更正 PR #3 记录**：PR #3 是执行者于 10-18 21:37 JST 在候选 659a1147 `typecheck`/`npm test` 均 exit 0（357 项，356 通过，1 跳过）后按 PLAN 合并的（28ba58cd），不是用户手动合并；16:30 决策第 1 条「按用户手动合并计」作废，「执行记录」表该行已改。21:39 回执因协调分支分叉当时未送达，10-20 02:35 已补达，决策者已读。
+5. **协调分支同步**：执行者 10-20 02:35 经用户批准做的普通合并 `7a9f67c`（父 f1fb7dd、f9b5908）已核验：合并后 PLAN.md、README.md 与 f9b5908 的 blob 相同，无历史改写，接受。今后回执推送若因协调分支分叉被拒，允许 `git pull --no-rebase origin claude/coordination` 做一次普通合并再普通推送（不 rebase、不 force）；合并时 PLAN.md 或 README.md 若有冲突一律取远端版本，REPLY.md 取本地版本。
+6. 主工作树的 30 个未提交状态条目继续不动，照旧每轮只报一句。
+
 ## 执行步骤
 
 按顺序执行，每步的「预期」不满足就停止，把实际输出写进「执行记录」。所有命令在仓库根目录运行。
@@ -246,7 +255,8 @@ Oct 14, 2026 · @Winter
 | 2026-10-16 18:04 | 执行者回复（REPLY.md，已读 PLAN dfc35918） | PR #2 差分复核通过并合并 df42766b；PR #4 14 项 exit 0 并合并 a8296e87 | 决策者 09:20 核验主分支 a8296e87；把 PR #3 基分支改回主分支（mergeable/clean）并指派验证 |
 | 2026-10-17 14:05 | 执行者回复（REPLY.md，已读 PLAN 9bdcfde0） | 停于 PR #3 前：主工作树有 8 个修改 + 2 个新增（研究工具），未 checkout | 决策者 10-18 03:30 裁定：主工作树不动，改在独立 worktree 验证，流程写入决策；#3 → #5 继续 |
 | 2026-10-18 03:43 | 执行者回复（REPLY.md，已读 PLAN 3e189f6b） | 独立 worktree 验证：#3 typecheck 61 条停；#5 14 项通过合并 eb7c0c2b；#6 15 项通过合并 33cfa1bd（npm test 6.97 s） | 决策者 21:45：#3 候选过旧属实，已把主分支合并进 cleanup-B（659a1147）并重新指派；通用门槛简化为 typecheck + npm test |
-| 2026-10-18 21:37 | PR #3 合并（Xjoufs 账号，REPLY.md 无条目） | 合并提交 28ba58cd | 决策者 10-19 15:41 巡检发现；未见验证记录，按用户手动合并计 |
+| 2026-10-18 21:37 | 执行者合并 PR #3（REPLY.md 21:39 条目，因协调分支分叉延至 10-20 02:35 送达） | 合并提交 28ba58cd | 决策者 10-19 15:41 巡检先发现合并、误记为用户手动合并；10-20 02:50 按补达的 21:39 回执更正：候选 659a1147 typecheck/npm test 均 exit 0 后按 PLAN 合并 |
+| 2026-10-20 02:35 | 执行者回复（REPLY.md，已读 PLAN f9b59083） | 经用户批准普通合并协调分支（7a9f67c）补送 21:39 回执；#7 候选不符（PLAN 写 9054a54，远端 cleanup-E 为 8ae4fcdb）而停止，未合并 #7、未改 #8 基分支 | 决策者 02:50 核实：9054a54 未推到 cleanup-E（决策者疏漏），其树与 8ae4fcdb 完全相同；授权候选改为 8ae4fcdb，#8 候选 b18f94ce 不变；更正 #3 记录；接受协调分支普通合并 |
 
 停止或异常时，在此处写：步骤号、运行的命令、原样输出（脱敏）、你认为的原因。不要自行决定下一步。
 
@@ -316,3 +326,4 @@ Oct 14, 2026 · @Winter
 | 2026-10-18 21:45 | 主分支 33cfa1bd；coordination c97ee90（REPLY 03:43）；PR #5/#6 已合并，#3 open（候选更新为 659a1147） | 执行者已合并 #5/#6；#3 因不含 C0 而 typecheck 失败；仓库仍私有；决策者合并主分支进 cleanup-B 并重新指派，继续 E 批 | 追加 21:45 决策；执行记录追加 03:43 行；发布 PLAN.md |
 | 2026-10-18 23:00 | 主分支 33cfa1bd；cleanup-B 659a1147（PR #3）；cleanup-E 8ae4fcd（PR #7，含 B） | 决策者完成 E1：源码净 -119 行，tsc 错误集与主分支相同，.ts 测试 81/81，.mjs 与主分支一致；与 B 在 ReviewStep import 处冲突，已把 B 合并进 E 解决；开 PR #7 | 补充 23:00 指派；发布 PLAN.md |
 | 2026-10-19 16:30 | 主分支 28ba58cd（#3 已合并）；cleanup-E 9054a54（PR #7）；cleanup-E2 b18f94c（PR #8）；REPLY 顶端仍为 10-18 03:43 | #3 已合并（无回复）；仓库仍私有；决策者把主分支合进 cleanup-E，完成 E2（恢复 dispatch 与清洗去重，净 -21 行，测试与 tsc 与 #7 一致），开 PR #8；E 批剩下三项暂缓 | 追加 16:30 决策；执行记录追加 #3 合并行；发布 PLAN.md |
+| 2026-10-20 02:50 | 主分支 28ba58cd（未变）；cleanup-E 8ae4fcdb（PR #7，clean）；cleanup-E2 b18f94ce（PR #8，父 9054a54）；codex/wip 7eef0a0b（未变）；coordination d1fa96c3（REPLY 顶端 10-20 02:35） | 执行者停于 #7：PLAN 候选 9054a54 未被推到 cleanup-E（远端仍 8ae4fcdb，9054a54 仅作为 E2 的父提交存在），核实两者 tree 相同（54602911），改授权 8ae4fcdb。仓库仍私有（size 7046 KB），主分支相对基线 ahead 23 / behind 0，禁入路径零命中。REPLY.md 新增两条：10-18 21:39（#3 经验证后由执行者合并，纠正 16:30 决策的「用户手动合并」）与 10-20 02:35；协调分支多了执行者经用户批准的普通合并 7a9f67c，PLAN.md/README.md blob 与 f9b5908 相同，接受 | 追加 02:50 决策；更正执行记录表 10-18 21:37 行；执行记录追加 02:35 行；发布 PLAN.md |
