@@ -232,25 +232,14 @@ export function importProjectJSON(
       playbackSpeed: importedEditor.playbackSpeed ?? 1,
     };
     if (Array.isArray(parsed.formations)) {
-      parsed.formations = parsed.formations.map((formation) => {
-        const reviewIssues = persistedReviewIssuesForFormation(formation);
-        return {
-          ...formation,
-          name: typeof formation.name === "string" ? formation.name : "队形 (已修复)",
-          dancers: (formation.dancers || []).filter((dancer) =>
-            typeof dancer.x === "number" && dancer.x >= 0 && dancer.x <= 100 &&
-            typeof dancer.y === "number" && dancer.y >= 0 && dancer.y <= 100
-          ),
-          identityBreaks: Array.isArray(formation.identityBreaks)
-            ? formation.identityBreaks
-            : [],
-          unassignedTracks: Array.isArray(formation.unassignedTracks)
-            ? formation.unassignedTracks
-            : [],
-          reviewIssues,
-          needsReview: reviewIssues.some((issue) => issue.status === "open"),
-        };
-      });
+      parsed.formations = parsed.formations.map((formation) => normalizeReviewable({
+        ...formation,
+        name: typeof formation.name === "string" ? formation.name : "队形 (已修复)",
+        dancers: (formation.dancers || []).filter((dancer) =>
+          typeof dancer.x === "number" && dancer.x >= 0 && dancer.x <= 100 &&
+          typeof dancer.y === "number" && dancer.y >= 0 && dancer.y <= 100
+        ),
+      }, persistedReviewIssuesForFormation(formation)));
     } else {
       parsed.formations = [];
     }
@@ -313,36 +302,10 @@ function normalizePersistedAutoAnalysis(
     : "mediapipe";
   const normalizedResponse = normalizeNativePoseAnalysisResponse(analysis, engine);
   const segments = Array.isArray(analysis.segments)
-    ? analysis.segments.map((segment) => {
-        const reviewIssues = persistedReviewIssuesForSegment(segment);
-        return {
-          ...segment,
-          needsReview: reviewIssues.some((issue) => issue.status === "open"),
-          identityBreaks: Array.isArray(segment.identityBreaks)
-            ? segment.identityBreaks
-            : [],
-          unassignedTracks: Array.isArray(segment.unassignedTracks)
-            ? segment.unassignedTracks
-            : [],
-          reviewIssues,
-        };
-      })
+    ? analysis.segments.map((segment) => normalizeReviewable(segment, persistedReviewIssuesForSegment(segment)))
     : [];
   const formations = Array.isArray(analysis.formations)
-    ? analysis.formations.map((formation) => {
-        const reviewIssues = persistedReviewIssuesForFormation(formation);
-        return {
-          ...formation,
-          identityBreaks: Array.isArray(formation.identityBreaks)
-            ? formation.identityBreaks
-            : [],
-          unassignedTracks: Array.isArray(formation.unassignedTracks)
-            ? formation.unassignedTracks
-            : [],
-          reviewIssues,
-          needsReview: reviewIssues.some((issue) => issue.status === "open"),
-        };
-      })
+    ? analysis.formations.map((formation) => normalizeReviewable(formation, persistedReviewIssuesForFormation(formation)))
     : [];
 
   return {
@@ -471,37 +434,69 @@ function normalizePersistedReviewIssues(value: unknown): FormationReviewIssue[] 
   return Array.from(merged.values());
 }
 
+/** Fields a persisted formation or analysis segment may carry for review. */
+interface PersistedReviewable {
+  identityBreaks?: unknown;
+  unassignedTracks?: unknown;
+  reviewIssues?: unknown;
+  needsReview?: boolean;
+}
+
+function hasRawDiagnostics(item: PersistedReviewable): boolean {
+  return (Array.isArray(item.identityBreaks) && item.identityBreaks.length > 0) ||
+    (Array.isArray(item.unassignedTracks) && item.unassignedTracks.length > 0);
+}
+
+/**
+ * Coerce the review fields of a stored formation/segment to the in-memory shape:
+ * arrays are always arrays, and needsReview is derived from the open issues.
+ */
+function normalizeReviewable<T extends PersistedReviewable>(
+  item: T,
+  reviewIssues: FormationReviewIssue[],
+): T & {
+  identityBreaks: NonNullable<Formation["identityBreaks"]>;
+  unassignedTracks: NonNullable<Formation["unassignedTracks"]>;
+  reviewIssues: FormationReviewIssue[];
+  needsReview: boolean;
+} {
+  return {
+    ...item,
+    identityBreaks: Array.isArray(item.identityBreaks)
+      ? (item.identityBreaks as NonNullable<Formation["identityBreaks"]>)
+      : [],
+    unassignedTracks: Array.isArray(item.unassignedTracks)
+      ? (item.unassignedTracks as NonNullable<Formation["unassignedTracks"]>)
+      : [],
+    reviewIssues,
+    needsReview: reviewIssues.some((issue) => issue.status === "open"),
+  };
+}
+
+/**
+ * Stored review issues, falling back to one synthesized "legacy" issue when the
+ * file predates reviewIssues but still carries review flags or raw diagnostics.
+ */
+function persistedReviewIssues<T extends PersistedReviewable>(
+  item: T,
+  legacyFlag: boolean,
+  legacyIssues: (item: T) => FormationReviewIssue[],
+): FormationReviewIssue[] {
+  const normalized = normalizePersistedReviewIssues(item.reviewIssues);
+  const needsFallback = normalized.length === 0 && (
+    item.needsReview === true || legacyFlag || hasRawDiagnostics(item)
+  );
+  return needsFallback ? [...normalized, ...legacyIssues(item)] : normalized;
+}
+
 function persistedReviewIssuesForSegment(
   segment: AutoFormationAnalysisRun["segments"][number],
 ): FormationReviewIssue[] {
-  const normalized = normalizePersistedReviewIssues(segment.reviewIssues);
-  const hasRawDiagnostics =
-    (Array.isArray(segment.identityBreaks) && segment.identityBreaks.length > 0) ||
-    (Array.isArray(segment.unassignedTracks) && segment.unassignedTracks.length > 0);
-  const needsFallback = normalized.length === 0 && (
-    segment.needsReview === true ||
-    segment.lowConfidence === true ||
-    hasRawDiagnostics
-  );
-  return needsFallback
-    ? [...normalized, ...legacyReviewIssuesForSegment(segment)]
-    : normalized;
+  return persistedReviewIssues(segment, segment.lowConfidence === true, legacyReviewIssuesForSegment);
 }
 
-function persistedReviewIssuesForFormation(
-  formation: Formation,
-): FormationReviewIssue[] {
-  const normalized = normalizePersistedReviewIssues(formation.reviewIssues);
-  const hasRawDiagnostics =
-    (Array.isArray(formation.identityBreaks) && formation.identityBreaks.length > 0) ||
-    (Array.isArray(formation.unassignedTracks) && formation.unassignedTracks.length > 0);
-  const needsFallback = normalized.length === 0 && (
-    formation.needsReview === true ||
-    hasRawDiagnostics
-  );
-  return needsFallback
-    ? [...normalized, ...legacyReviewIssuesForFormation(formation)]
-    : normalized;
+function persistedReviewIssuesForFormation(formation: Formation): FormationReviewIssue[] {
+  return persistedReviewIssues(formation, false, legacyReviewIssuesForFormation);
 }
 
 function legacyReviewIssuesForSegment(

@@ -225,24 +225,12 @@ export function useProjectFileActions({
       const restored = projectFileToRestoreData(projectFile, {
         videoInfo: null,
         videoStatus: projectFile.video ? "error" : "none",
+        videoError: projectFile.video
+          ? { code: "VIDEO_MISSING", message: "项目视频需要重新关联。" }
+          : undefined,
       });
-      dispatch({
-        type: "RESTORE_PROJECT_DATA",
-        payload: restored.choreography,
-      });
-      if (projectFile.video) {
-        dispatch({
-          type: "SET_VIDEO_ERROR",
-          payload: {
-            code: "VIDEO_MISSING",
-            message: "项目视频需要重新关联。",
-          },
-        });
-      }
-      editorDispatch({
-        type: "RESTORE_EDITOR",
-        payload: restored.editor,
-      });
+      dispatch({ type: "RESTORE_PROJECT_DATA", payload: restored.choreography });
+      editorDispatch({ type: "RESTORE_EDITOR", payload: restored.editor });
       Alert.alert(
         "项目已导入",
         ".dance 项目已恢复。视频文件不会嵌入项目，请重新选择原视频。",

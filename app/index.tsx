@@ -215,22 +215,13 @@ export default function HomeScreen() {
       projectId: id,
       videoInfo,
       videoStatus: resolved.status === "ready" ? "loaded" : projectFile.video ? "error" : "none",
-    });
-
-    dispatch({
-      type: "RESTORE_PROJECT_DATA",
-      payload: restored.choreography,
-    });
-    dispatch({
-      type: "SET_VIDEO_ERROR",
-      payload: projectFile.video && resolved.status === "relink"
+      videoError: projectFile.video && resolved.status === "relink"
         ? { code: "VIDEO_MISSING", message: resolved.message }
         : undefined,
     });
-    editorDispatch({
-      type: "RESTORE_EDITOR",
-      payload: restored.editor,
-    });
+
+    dispatch({ type: "RESTORE_PROJECT_DATA", payload: restored.choreography });
+    editorDispatch({ type: "RESTORE_EDITOR", payload: restored.editor });
     router.push("/editor");
     } catch {
       if (request !== projectRequest.current) return;

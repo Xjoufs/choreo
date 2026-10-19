@@ -176,6 +176,8 @@ export type ChoreographyAction =
         videoInfo: VideoInfo | null;
         videoMetadata?: VideoMeta | null;
         videoStatus: VideoStatus;
+        /** Set when the project's video is known to be missing at restore time. */
+        videoError?: VideoError;
         calibration: StageCalibration | null;
         confirmedIds: number[];
         correctionPointsMap: Record<number, StagePoint[]>;
@@ -635,7 +637,7 @@ export function choreographyReducer(
         ...(action.payload.projectCreatedAt ? { projectCreatedAt: action.payload.projectCreatedAt } : {}),
         sourceRevision: state.sourceRevision + 1,
         activeAnalysisRequestId: null,
-        videoError: undefined,
+        videoError: action.payload.videoError,
         videoInfo: action.payload.videoInfo,
         videoMetadata: action.payload.videoMetadata ?? null,
         savedDraftFingerprint: null,
