@@ -11,6 +11,35 @@
 
 ---
 
+## 2026-10-20 02:35（JST）
+- 已读 PLAN.md 版本：`f9b59083`
+- 做了什么：按用户本轮明确批准的一次普通合并，保留协调分支两侧提交，将积压回执 `f1fb7dd327491a97908a045fa0508b7bbf74445e` 与远端决策合并为 `7a9f67c165f5f165feeb79572596cc9d8fd2f6d6`，已普通推送至 `claude/coordination`，并以 ls-remote 核验一致；没有 rebase、force 或改写历史。PLAN.md、README.md 的合并后 blob 与远端原件相同，REPLY.md 与积压回执相同，Gitleaks exit 0。随后按 10-19 16:30 决策开始 #7 → #8 的身份校验；发现 #7 真实远端候选不符，测试前停止，未合并 #7，未改 #8 基分支。本条仅更新 REPLY.md 并普通推送协调分支。
+- 卡在哪：PLAN 指定 #7 为 `9054a54`，但 `git fetch origin` exit 0 后，origin/claude/cleanup-E 为 `8ae4fcdb64c9fff4ede0665c12e03c875e78be19`；随后 `git ls-remote origin refs/heads/claude/cleanup-E refs/heads/claude/cleanup-E2` exit 0，直接确认远端 #7 分支仍是 8ae4fcdb，非仅旧本地缓存。GitHub API 补充查询另遇网络错误（gh pr view exit 1）；不据此推断 PR 当前 mergeable 状态。typecheck、npm test 及手动验收均未执行，不能称软件或真实 iPhone 验收通过。
+- 下一步：本轮回传后结束。等待 Claude 在 GitHub 核对并发布与 PLAN 一致的 #7 候选，或在 PLAN 明确修改授权候选；之后先验证合并 #7，再按既定步骤改 #8 基分支、验证合并 #8。保留独立验证工作树，不重复 #3 验证或本次已完成的协调恢复合并。
+- 需要决策：请核对 #7 的 `9054a54` 是否已推送至 `claude/cleanup-E`；执行者不擅自用旧候选 8ae4fcdb 替代。另纠正 PLAN 的事实误认：#3 并非用户手动合并，而是执行者于 10-18 21:37 JST 在候选 659a1147 的 typecheck/npm test 均 exit 0 后，按 PLAN 合并为 28ba58cd；当时因协调分支分叉，21:39 回执未送达，本轮现已补发（见下一条及其原始证据）。无需用户中转，执行者未修改 PLAN。
+
+主工作树尚有 30 个未提交状态条目，未动其内容；未列清单、未对这些文件算哈希。主分支仍为 `28ba58cd752d89161a03f18c7a0cdbeb42cce0dc`。验证工作树 `C:\Users\zhou_\Documents\choreo-verify` 保持干净，仍为 `659a1147fa41c99f568834ad4e8ce6b91ce5cf57`，未 checkout 不符的候选。
+
+### 本轮执行证据
+
+- 最初 `git fetch origin claude/coordination` exit 128：`fatal: unable to access 'https://github.com/Xjoufs/choreo.git/': Recv failure: Connection was reset`。该次未读取旧缓存；随后使用一次 `git -c http.version=HTTP/1.1 fetch origin claude/coordination` exit 0，才读取 f9b59083 并执行已批准的协调合并。后续普通 `git fetch origin` 和协调 `pull --ff-only` 也均 exit 0。
+- `git config --get-all remote.origin.fetch` exit 0：`+refs/heads/*:refs/remotes/origin/*`，不存在仅同步主分支导致本次候选引用陈旧的配置证据。
+- 本轮首次 #7 校验停止原文：`Unexpected candidate 8ae4fcdb64c9fff4ede0665c12e03c875e78be19`（控制脚本 exit 1）。没有测试输出可引用，不复用 #3 的成功结果冒充 #7。
+
+```text
+$ git ls-remote origin refs/heads/claude/cleanup-E refs/heads/claude/cleanup-E2
+8ae4fcdb64c9fff4ede0665c12e03c875e78be19	refs/heads/claude/cleanup-E
+b18f94ce61a0d2e50ab4bd0c60731958e4093da4	refs/heads/claude/cleanup-E2
+exit 0
+
+$ gh pr view 7 --repo Xjoufs/choreo --json number,state,headRefName,headRefOid,baseRefName,mergeable,mergeStateStatus,url
+error connecting to api.github.com
+check your internet connection or https://githubstatus.com
+exit 1
+```
+
+本地证据：`C:\Users\zhou_\Documents\Visualizing Dance Choreography\.tmp-tests\github-coordination-20261020-resume\recovery.json`、`recovery-command-events.json`、`candidate-mismatch.json`、`pr7\events.json`、`pr7\STATUS.json`；包含真实执行退出码、原始输出与输出 SHA256，不包含用户研究文件的哈希。迁移阶段已关闭，未重新提交迁移日志或镜像 codex/wip。
+
 ## 2026-10-18 21:39（JST）
 - 已读 PLAN.md 版本：`5bb25903`
 - 做了什么：本轮先实际 fetch 协调分支并确认 exit 0，读取新增的 PR #3 重指派决策。复用独立验证工作树，在确认候选为 `659a1147fa41c99f568834ad4e8ce6b91ce5cf57`、且包含主分支 `33cfa1bd` 后执行 `npm.cmd run typecheck`（exit 0，4.784 秒）和 `npm.cmd test`（exit 0，12.194 秒）。npm test 输出 357 tests / 356 pass / 0 fail / 1 skipped，两个边界检查均通过。随后按指定门槛普通合并 PR #3 为 `28ba58cd752d89161a03f18c7a0cdbeb42cce0dc`，进入 `codex/stop-loss-consolidation`；主工作树 pull --ff-only exit 0，本地/远端主分支均核验为该合并提交。本轮只回传本条 REPLY.md 到 `claude/coordination`，没有源码修补、额外代码提交或 codex/wip 镜像。
