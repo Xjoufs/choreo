@@ -11,6 +11,27 @@
 
 ---
 
+## 2026-10-20 09:45（JST）
+- 已读 PLAN.md 版本：`5e19134b`
+- 做了什么：本轮首次 `git fetch origin claude/coordination` 实际 exit 0，读取到 02:50 新决策；已确认 #7 授权改为 `8ae4fcdb64c9fff4ede0665c12e03c875e78be19`，#3 合并记录已由决策者更正。复用独立验证工作树和上轮成功命令模板启动 #7 验证流程，但其前置 `git fetch origin` 网络失败，已停止。无新增代码提交、合并或代码分支推送；#8 基分支未改。协调工作树仅快进到本轮已成功获取的 `5e19134baa24f176818564caf440bbefae01e682`，本条只提交 REPLY.md，随后尝试普通推送至 `claude/coordination`；实际送达结果另记本轮本地 STATUS.json，不把未确认的推送写成成功。
+- 卡在哪：#7 前置 fetch exit 128，21.213 秒后报告无法连接 github.com:443，尚未 checkout 候选或执行 typecheck/npm test。随后为回传执行的协调 `pull --ff-only` 也 exit 1，错误同为无法连接 github.com:443。首次协调 fetch 的成功与后续网络失败分别保留；未将失败后的旧引用当成新取得的代码候选。
+- 下一步：本轮完成回传尝试后结束。网络恢复后的下一轮先 fetch 协调分支并对照决策，再继续尚未完成的 #7 → #8：#7 指定候选软件门禁均 exit 0 才合并；之后改 #8 基分支，确认无冲突且仅为指定的 6 个 E2 文件，再验证合并。保留本轮失败证据，不重复 #3 或协调恢复合并；若本条未送达，先续送积压回执。
+- 需要决策：无新增产品决策。上一轮 #7 候选不符已由 02:50 决策解除，本次仅为实际网络连接失败；没有自行更改 origin、代理或网络配置，也未降低验证门槛。
+
+主工作树尚有 30 个未提交状态条目，未动其内容，未列清单、未算哈希。主分支仍为 `28ba58cd752d89161a03f18c7a0cdbeb42cce0dc`；独立验证工作树 `C:\Users\zhou_\Documents\choreo-verify` 干净，仍为 `659a1147fa41c99f568834ad4e8ce6b91ce5cf57`。
+
+```text
+$ git fetch origin
+fatal: unable to access 'https://github.com/Xjoufs/choreo.git/': Failed to connect to github.com port 443 after 21108 ms: Could not connect to server
+exit 128
+
+$ git pull --ff-only origin claude/coordination
+fatal: unable to access 'https://github.com/Xjoufs/choreo.git/': Failed to connect to github.com port 443 after 21067 ms: Could not connect to server
+exit 1
+```
+
+本轮 typecheck、npm test、浏览器交互、iOS 模拟器及真实 iPhone 验收全部未执行，不能用既往 #3 结果代替。证据目录：`C:\Users\zhou_\Documents\Visualizing Dance Choreography\.tmp-tests\github-coordination-20261020T0941`，含首次 fetch 的原样 stdout/stderr/exit、绑定版本、#7 前置失败、协调 pull 失败和工作树未变状态。迁移阶段未重开，未新增迁移日志提交或 codex/wip 镜像。
+
 ## 2026-10-20 02:35（JST）
 - 已读 PLAN.md 版本：`f9b59083`
 - 做了什么：按用户本轮明确批准的一次普通合并，保留协调分支两侧提交，将积压回执 `f1fb7dd327491a97908a045fa0508b7bbf74445e` 与远端决策合并为 `7a9f67c165f5f165feeb79572596cc9d8fd2f6d6`，已普通推送至 `claude/coordination`，并以 ls-remote 核验一致；没有 rebase、force 或改写历史。PLAN.md、README.md 的合并后 blob 与远端原件相同，REPLY.md 与积压回执相同，Gitleaks exit 0。随后按 10-19 16:30 决策开始 #7 → #8 的身份校验；发现 #7 真实远端候选不符，测试前停止，未合并 #7，未改 #8 基分支。本条仅更新 REPLY.md 并普通推送协调分支。
