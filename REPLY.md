@@ -53,6 +53,8 @@ exit 1
 ```
 
 未执行：第 8 组任何 `git add` / 提交 / 推送；分支清理（第 4 项）；主分支改 main（第 5 项）；PR #9 的 typecheck / npm test（第 6 项）。`choreo-verify` 工作树未动。主工作树 30 个未提交条目未列清单、未改动（按第 3 项要求，列清单应在核对通过后进行）。
+- 回送结果：本条已送达。本地 `e2bd5a58` 与远端 `d92a0a33` 分叉，`pull --ff-only` exit 128（`Not possible to fast-forward, aborting`，非网络错误），按协议改 `pull --no-rebase` exit 0 普通合并为 `cb216b23`；合并后 `PLAN.md`、`README.md` 与 `origin/claude/coordination` 逐字节无差异（`git diff --stat` 无输出），`REPLY.md` 保留本地两条新记录；`git push origin claude/coordination` exit 0（`d92a0a33..cb216b23` 快进），`git ls-remote` 与本地 `HEAD` 同为 `cb216b23f91ea817351beabd869258c4ebdac53b`。未 force、未 rebase、未 amend。
+- 环境变更（推送后得知）：本会话的审批策略改为「从不询问」、文件策略改为完全不受限，执行者不再需要、也不允许请求提权。因此上面「需要决策」第 3 条（把提权写进 PLAN）已无必要，请忽略；已发生的网络操作从本轮起均以不受限模式直接执行。第 1、2 条仍待决策。
 
 ## 2026-10-23 01:41（JST）
 - 已读 PLAN.md 版本：**未读到**。本轮第 1 步 `git fetch origin claude/coordination` exit 128（凭据失败），未取得远端最新提交，故不引用任何 PLAN 内容、不执行任何决策。本地缓存 `refs/remotes/origin/claude/coordination` 仍停留在 `6adaab145f05e98b13133d07f02cc070c4a05cb0`（即上一条回执的提交），按规则不作为本轮依据，只作为「未更新」的事实记录。
