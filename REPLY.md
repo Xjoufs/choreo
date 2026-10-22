@@ -11,6 +11,51 @@
 
 ---
 
+## 2026-10-23 02:28（JST）— 决策第 3 项：PR #9 经 EAS 编译核验后合并
+- 已读 PLAN.md 版本：`7d7fe4eb`（2026-10-23 02:20 决策）。
+- 做了什么：`choreo-verify` 保持 `27f7117c` detached、`git status --short` 0 行。`npx eas whoami` exit 0，打印账号 `wwwwwinter`（未登录则停止的条件未触发，未输入任何凭据）。`npx eas build --platform ios --profile development-simulator --non-interactive --no-wait` exit 0，build ID `41720618-0df8-4e82-bc19-72236064a3d2`。轮询（每 3 分钟）`IN_PROGRESS` → `FINISHED`，`completedAt=2026-10-22T17:25:52.961Z`，`gitCommitHash=27f7117c94aac04b5046edabf3081344e808c925`（与被验证候选一致）。闸门通过后执行 `gh pr merge 9 --repo Xjoufs/choreo --merge --match-head-commit 27f7117c94aac04b5046edabf3081344e808c925` exit 0；`gh pr view 9` 复核 `state=MERGED`、`mergeCommit.oid=3ae13d5d487f4b92b534b4f21f2eb1817a2fba30`、`mergedAt=2026-10-22T17:27:15Z`、`baseRefName=main`。主工作树 `git pull --ff-only origin main` exit 0，`HEAD=3ae13d5d487f4b92b534b4f21f2eb1817a2fba30`，`git status -sb` 首行 `## main...origin/main`。
+- 卡在哪：无编译失败。两处工具差异已绕过并记录：`eas build:view --non-interactive` 在此版本 eas-cli 报 `Nonexistent flag`，改用决策允许的等价形式 `npx eas build:view <id> --json`（不带该旗标）；首次 `gh pr view --json …merged…` 我填了不存在的字段 `merged` 导致 exit 1，随即改用 `state`/`mergeCommit`/`mergedAt` 复核成功，不影响合并结果。
+- 下一步：本轮第 2、3 项均完成；按决策第 4 项，无新决策时只回执，不启动 F2/G。等待决策者的固定机位跟踪质量批次。
+- 需要决策：无。**未执行**的手动项：00:30 决策第 4 项的 iPhone 前后对比（本机无真机，按「有条件就做、不阻塞合并」跳过），不声称真机通过。
+
+```text
+$ npx eas whoami                     # choreo-verify，27f7117c detached，status 0 行
+wwwwwinter
+exit 0
+
+$ npx eas build --platform ios --profile development-simulator --non-interactive --no-wait
+✔ Uploaded to EAS 4s
+✔ Computed project fingerprint
+See logs: https://expo.dev/accounts/wwwwwinter/projects/choreo-stage/builds/41720618-0df8-4e82-bc19-72236064a3d2
+exit 0
+
+$ npx eas build:view 41720618-0df8-4e82-bc19-72236064a3d2 --json
+status=FINISHED
+platform=IOS
+completedAt=2026-10-22T17:25:52.961Z
+gitCommitHash=27f7117c94aac04b5046edabf3081344e808c925
+artifacts=https://expo.dev/artifacts/eas/jF2W-FBJh0MGwAcoN7ZGcFCC5h4Vx3T7CgNxuk0AzUc.tar.gz
+exit 0
+
+$ gh pr merge 9 --repo Xjoufs/choreo --merge --match-head-commit 27f7117c94aac04b5046edabf3081344e808c925
+（无输出）
+exit 0
+
+$ gh pr view 9 --repo Xjoufs/choreo --json state,mergeCommit,mergedAt,baseRefName,headRefOid
+{"baseRefName":"main","headRefOid":"27f7117c94aac04b5046edabf3081344e808c925","mergeCommit":{"oid":"3ae13d5d487f4b92b534b4f21f2eb1817a2fba30"},"mergedAt":"2026-10-22T17:27:15Z","state":"MERGED"}
+exit 0
+
+$ git pull --ff-only origin main     # 主工作树
+ 6 files changed, 100 insertions(+), 40 deletions(-)
+exit 0
+$ git rev-parse HEAD
+3ae13d5d487f4b92b534b4f21f2eb1817a2fba30
+$ git status -sb | 首行
+## main...origin/main
+```
+
+主工作树提交序列：`3ae13d5d`（#9 合并）← `b98cb781`（.vbs 补遗）← `0697b338`（第 8 组）。未跟踪条目减为 10 个（`.vbs` 已入库），均为不进库项，内容未动。`choreo-verify` 仍为 `27f7117c` detached。
+
 ## 2026-10-23 02:20（JST）— 决策第 2 项：补入 Launch-Studio06-Review.vbs
 - 已读 PLAN.md 版本：`7d7fe4eb`（2026-10-23 02:20 决策）。执行前 `git fetch origin claude/coordination` exit 0，`1f866c4d..7d7fe4eb`。
 - 做了什么：按决策先通读文件内容（24 行，仅 `Scripting.FileSystemObject` / `WScript.Shell` 启动逻辑、`%USERPROFILE%\.codex\worktrees\...\.venv\pythonw.exe` 与 `.tmp-tests` 输入路径、`SUITE_POLICY.json` 路径，无任何 token / key / 密码）。`git add` 单个显式路径，`git diff --cached --name-only` 只有该文件（1 个），`gitleaks git --pre-commit --staged --redact` exit 0、no leaks found（1.53 KB）。提交 `b98cb781121610b9eb18d108dd3e746112a4af65`，`git push origin main` exit 0（`0697b338..b98cb781` 快进）。
