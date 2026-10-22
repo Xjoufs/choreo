@@ -27,6 +27,7 @@ public class ChoreoPoseModule: Module {
       throw ChoreoPoseError.invalidRequest("expectedPeople must be an integer from 1 to 8.")
     }
     let sampleFps = max(0.2, request["sampleFps"] as? Double ?? 1.0)
+    let includeKeypoints = request["includeKeypoints"] as? Bool ?? false
     let targetPoints: [CGPoint]?
     if let rawTargetPoints = request["targetPoints"] {
       guard let points = rawTargetPoints as? [[String: Double]],
@@ -55,7 +56,8 @@ public class ChoreoPoseModule: Module {
     if targetPoints != nil {
       return try analyzeSelectedVideo(
         asset: asset, uri: uri, durationSeconds: durationSeconds, sampleFps: sampleFps,
-        expectedPeople: expectedPeople, engine: engine, detector: detector, tracker: tracker
+        expectedPeople: expectedPeople, engine: engine, detector: detector, tracker: tracker,
+        includeKeypoints: includeKeypoints
       )
     }
     let generator = AVAssetImageGenerator(asset: asset)
@@ -118,8 +120,8 @@ public class ChoreoPoseModule: Module {
         ],
         "detectionCount": observations.count,
         "rawDetectionCount": detectionCandidates.count,
-        "detectionCandidates": detectionCandidates.map(\.dictionary),
-        "persons": tracked.persons.map(\.dictionary),
+        "detectionCandidates": detectionCandidates.map { $0.dictionary(includeKeypoints: includeKeypoints) },
+        "persons": tracked.persons.map { $0.dictionary(includeKeypoints: includeKeypoints) },
         "identityBreaks": tracked.identityBreaks.map(\.dictionary),
         "matchingDiagnostics": tracked.matchingDiagnostics,
         "needsReview": tracked.needsReview
@@ -152,7 +154,8 @@ public class ChoreoPoseModule: Module {
   private static func analyzeSelectedVideo(
     asset: AVAsset, uri: String, durationSeconds: Double, sampleFps: Double,
     expectedPeople: Int, engine: NativePoseEngine,
-    detector: NativePoseDetector, tracker: NativePoseIdentityTracker
+    detector: NativePoseDetector, tracker: NativePoseIdentityTracker,
+    includeKeypoints: Bool
   ) throws -> [String: Any] {
     let reader = try NativePoseFrameReader(asset: asset)
     defer { reader.cancel() }
@@ -214,8 +217,8 @@ public class ChoreoPoseModule: Module {
           "timestamp": timestamp, "imageSize": imageSize,
           "detectionCount": detectionCandidates.count,
           "rawDetectionCount": detectionCandidates.count,
-          "detectionCandidates": detectionCandidates.map(\.dictionary),
-          "persons": tracked.persons.map(\.dictionary),
+          "detectionCandidates": detectionCandidates.map { $0.dictionary(includeKeypoints: includeKeypoints) },
+          "persons": tracked.persons.map { $0.dictionary(includeKeypoints: includeKeypoints) },
           "identityBreaks": (pendingBreaks + tracked.identityBreaks).map(\.dictionary),
           "matchingDiagnostics": tracked.matchingDiagnostics,
           "needsReview": tracked.needsReview || !pendingBreaks.isEmpty

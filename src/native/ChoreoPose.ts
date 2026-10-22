@@ -17,6 +17,9 @@ import type {
 
 declare const require: (name: string) => unknown;
 
+/** Identity confidence below which a person is flagged for review (mirrors NativePoseIdentityTracker.swift). */
+const IDENTITY_REVIEW_THRESHOLD = 0.55;
+
 export interface ChoreoPoseNativeModule {
   analyzeVideo(request: NativePoseAnalysisRequest): Promise<unknown>;
 }
@@ -411,10 +414,13 @@ function normalizePerson(
   const keypoints = normalizeKeypoints(person.keypoints);
   const bbox = normalizeBBox(person.bbox, keypoints);
   const footPoint = normalizeFootPoint(person.footPoint, bbox, keypoints);
+  // Untracked (legacy) payloads are always reviewable. Native tracks already carry
+  // needsReview from NativePoseIdentityTracker; the same rule is re-applied here as a
+  // floor so older persisted runs and partial payloads normalize identically.
   const needsReview =
-    person.needsReview === true ||
     !hasNativeTrackId ||
-    identityConfidence < 0.55 ||
+    person.needsReview === true ||
+    identityConfidence < IDENTITY_REVIEW_THRESHOLD ||
     trackingState === "reacquired" ||
     trackingState === "lost";
 

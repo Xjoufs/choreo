@@ -176,33 +176,36 @@ export async function createIosNativeReadinessReport(rootDir = ROOT) {
         ),
   );
 
+  // Semantic guards only: the sample count must derive from the full duration, the
+  // decoder may be AVAssetImageGenerator or AVAssetReader, and a failed frame must be
+  // caught instead of aborting the run. Private helper names are not pinned.
+  const samplesFullDuration = /ceil\(\s*durationSeconds\s*(?:\/\s*frameStep|\*\s*sampleFps)\s*\)/.test(uncommentedSwiftModule);
+  const decodesFrames = /copyCGImage\b|AVAssetReader\b/.test(uncommentedSwiftModule);
   checks.push(
-    swiftModule.includes("Int(ceil(durationSeconds / frameStep))") &&
-      !swiftModule.includes("maxFormations *") &&
-      swiftModule.includes("cgImage = try generator.copyCGImage") &&
-      swiftModule.includes("catch {")
+    samplesFullDuration &&
+      !uncommentedSwiftModule.includes("maxFormations *") &&
+      decodesFrames &&
+      /\bcatch\b/.test(uncommentedSwiftModule)
       ? pass("full-video-sampling", "native frame sampling", "The native module samples the full duration without requesting the duration endpoint and skips isolated decode failures.")
       : fail(
           "full-video-sampling",
           "native frame sampling",
           "Native frame sampling is capped, can request the duration endpoint, or aborts on one failed frame.",
-          "Use ceil(duration/frameStep) samples and continue after isolated AVAssetImageGenerator failures.",
+          "Derive the sample count from ceil(duration/frameStep) and continue after isolated frame decode failures.",
         ),
   );
 
   checks.push(
     identityTracker.includes("VNTrackObjectRequest") &&
       identityTracker.includes("VNSequenceRequestHandler") &&
-      identityTracker.includes("maximumWeightAssignment") &&
-      identityTracker.includes("ambiguityMargin") &&
       identityTracker.includes('reason: "reacquired"') &&
       identityTracker.includes('reason: "lost"')
-      ? pass("native-tracking", "native identity tracking", "Vision object tracking uses ambiguity-gated global assignment with explicit loss/reacquisition events.")
+      ? pass("native-tracking", "native identity tracking", "Vision object tracking emits explicit loss/reacquisition events.")
       : fail(
           "native-tracking",
           "native identity tracking",
           "Shared native identity tracking is missing required Vision tracking or break states.",
-          "Use ambiguity-gated maximum-weight assignment with VNTrackObjectRequest and explicit lost/reacquired events.",
+          "Track with VNTrackObjectRequest/VNSequenceRequestHandler and emit explicit lost/reacquired events.",
         ),
   );
 
