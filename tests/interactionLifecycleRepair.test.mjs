@@ -150,7 +150,7 @@ test("F04 missing video metadata survives import save and local reopen with reli
   const reopened = next.actions.find((action) => action.type === "RESTORE_PROJECT_DATA");
   assert.equal(reopened.payload.videoStatus, "error");
   assert.equal(reopened.payload.videoMetadata.duration, 120);
-  assert.equal(next.actions.find((action) => action.type === "SET_VIDEO_ERROR").payload.code, "VIDEO_MISSING");
+  assert.equal(reopened.payload.videoError.code, "VIDEO_MISSING");
   assert.equal(file.formations[0].videoTime, 50);
 });
 

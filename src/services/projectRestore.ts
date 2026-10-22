@@ -1,6 +1,6 @@
 import type { ChoreographyAction } from "../state/ChoreographyContext";
 import { createLocalProjectIdentity } from "../state/projectIdentity";
-import type { EditorState, VideoInfo, VideoStatus } from "../types";
+import type { EditorState, VideoError, VideoInfo, VideoStatus } from "../types";
 import type { DanceProjectFile } from "../types/project";
 import type { Formation } from "../types/formation";
 
@@ -8,6 +8,8 @@ interface ProjectRestoreOptions {
   projectId?: string;
   videoInfo: VideoInfo | null;
   videoStatus: VideoStatus;
+  /** Carried into RESTORE_PROJECT_DATA so callers do not need a second SET_VIDEO_ERROR dispatch. */
+  videoError?: VideoError;
 }
 
 export function projectFileToRestoreData(
@@ -34,6 +36,7 @@ export function projectFileToRestoreData(
       videoInfo: options.videoInfo,
       videoMetadata: file.video ?? null,
       videoStatus: options.videoStatus,
+      videoError: options.videoError,
       calibration: file.calibration ?? null,
       confirmedIds: saved?.confirmedIds ?? [],
       correctionPointsMap: saved?.correctionPointsMap ?? {},
