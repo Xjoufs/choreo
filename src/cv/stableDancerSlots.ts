@@ -3,6 +3,8 @@ import type {
   NativePoseBBox,
   NativePoseTrackingState,
 } from "../types/nativePose";
+import { compareStrings } from "../utils/collections";
+import { distance } from "../utils/geometry";
 
 export interface StableDancerDetection {
   targetDancerId?: number;
@@ -505,10 +507,6 @@ function intersectionOverUnion(first: NativePoseBBox, second: NativePoseBBox): n
   return unionArea > 0 ? intersectionArea / unionArea : 0;
 }
 
-function distance(first: StagePosition, second: StagePosition): number {
-  return Math.hypot(first.x - second.x, first.y - second.y);
-}
-
 function detectionScore(detection: StableDancerDetection): number {
   return detection.confidence * detection.identityConfidence;
 }
@@ -542,12 +540,6 @@ function nearestPredictedDistance(
     .filter((slot) => slot.positions.length > 0)
     .map((slot) => distance(predictPosition(slot, targetTimestamp), detection));
   return distances.length > 0 ? Math.min(...distances) : Number.POSITIVE_INFINITY;
-}
-
-function compareStrings(first: string, second: string): number {
-  if (first < second) return -1;
-  if (first > second) return 1;
-  return 0;
 }
 
 function cloneDetection(detection: StableDancerDetection): StableDancerDetection {

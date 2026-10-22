@@ -27,6 +27,8 @@ import {
   type StableDancerDetection,
   type StableDancerInputFrame,
 } from "./stableDancerSlots";
+import { compareStrings, round2, round3, uniqueNumbers, uniqueStrings } from "../utils/collections";
+import { distance } from "../utils/geometry";
 
 const STABLE_LAYOUT_DISTANCE = 9;
 const MERGE_LAYOUT_DISTANCE = 5;
@@ -826,20 +828,6 @@ function uniqueIdentityBreaks(
   });
 }
 
-function uniqueNumbers(values: number[]): number[] {
-  return [...new Set(values)].sort((a, b) => a - b);
-}
-
-function uniqueStrings(values: string[]): string[] {
-  return [...new Set(values)].sort();
-}
-
-function compareStrings(first: string, second: string): number {
-  if (first < second) return -1;
-  if (first > second) return 1;
-  return 0;
-}
-
 function worstTrackingState(
   states: Array<FormationDancer["trackingState"]>,
 ): FormationDancer["trackingState"] {
@@ -857,12 +845,6 @@ function layoutDistance(a: FormationDancer[], b: FormationDancer[]): number {
     total += distance(a[i], b[i]);
   }
   return total / count;
-}
-
-function distance(a: NativePosePoint, b: NativePosePoint): number {
-  const dx = a.x - b.x;
-  const dy = a.y - b.y;
-  return Math.sqrt(dx * dx + dy * dy);
 }
 
 function isFinitePoint(point: NativePosePoint): boolean {
@@ -883,10 +865,3 @@ function isFiniteBBox(bbox: {
   );
 }
 
-function round2(value: number): number {
-  return Math.round(value * 100) / 100;
-}
-
-function round3(value: number): number {
-  return Math.round(value * 1000) / 1000;
-}

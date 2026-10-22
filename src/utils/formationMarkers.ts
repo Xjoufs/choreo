@@ -5,6 +5,7 @@ import {
   isCandidateDepthUncertain,
   type DepthCandidateLike,
 } from "./depthUncertainty";
+import { round2 } from "./collections";
 
 export function createFormationMarker(options: {
   time: number;
@@ -106,6 +107,3 @@ export function getNextReviewMarker(
   );
 }
 
-function round2(value: number): number {
-  return Math.round(value * 100) / 100;
-}

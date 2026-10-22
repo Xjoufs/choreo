@@ -40,6 +40,7 @@ function harness(variant, currentTime, isPlaying) {
     '../state/useEditor': { useEditor: () => ({ state: editor, dispatch: action => { editor = editorReducer(editor, action); } }) },
     '../i18n/LanguageContext': { useTranslation: () => ({ t: (_, key) => key }) },
     '../types': { MOCK_VIDEO_INFO: { duration: 65 } },
+    '../utils/formatTime': load('src/utils/formatTime.ts', {}),
     './video/VideoPlayer': { __esModule: true, default: 'VideoPlayer' },
     './video/PlayerControls': { __esModule: true, default: 'PlayerControls' },
     './video/videoPlaybackState': {},

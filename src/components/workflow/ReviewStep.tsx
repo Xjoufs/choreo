@@ -18,6 +18,7 @@ import {
   type IdentityReviewDecision,
 } from "./reviewPresentation";
 import { buildReviewVideoLabels, type ReviewVideoLabel } from "./reviewVideoOverlay";
+import { formatTimeRange } from "../../utils/formatTime";
 
 export interface ReviewStepProps {
   pendingApplication: boolean;
@@ -466,14 +467,14 @@ function CurrentReviewQuestion({
             <View style={styles.detailsBody}>
               {decision ? (
                 <>
-                  <Text style={styles.detailText}>时间：{formatRange(decision.startTime, decision.endTime)}</Text>
+                  <Text style={styles.detailText}>时间：{formatTimeRange(decision.startTime, decision.endTime)}</Text>
                   <Text style={styles.detailText}>参考来源：{decision.sourceTrackIds.join("、") || "无"}</Text>
                   <Text style={styles.detailText}>识别值：{decision.confidence.toFixed(2)}</Text>
                 </>
               ) : null}
               {group.diagnosticSummary ? (
                 <>
-                  <Text style={styles.detailText}>时间：{formatRange(group.diagnosticSummary.startTime, group.diagnosticSummary.endTime)}</Text>
+                  <Text style={styles.detailText}>时间：{formatTimeRange(group.diagnosticSummary.startTime, group.diagnosticSummary.endTime)}</Text>
                   <Text style={styles.detailText}>标记：{group.diagnosticSummary.reasons.join("、")}</Text>
                 </>
               ) : null}
@@ -491,17 +492,6 @@ function formationForItem(
   if (!item) return null;
   if (item.type === "transition") return null;
   return item.formation;
-}
-
-function formatRange(startTime: number, endTime: number): string {
-  return `${formatTime(startTime)}–${formatTime(endTime)}`;
-}
-
-function formatTime(seconds: number): string {
-  const safe = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
-  const minutes = Math.floor(safe / 60);
-  const remainder = Math.floor(safe % 60);
-  return `${minutes}:${String(remainder).padStart(2, "0")}`;
 }
 
 const styles = StyleSheet.create({

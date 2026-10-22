@@ -7,7 +7,9 @@ import type {
   NativePoseEngineDecision,
   NativePoseEnergyImpact,
   NativePosePoint,
-} from "../types/nativePose";
+} from "../../src/types/nativePose";
+import { unique } from "../../src/utils/collections";
+import { distance } from "../../src/utils/geometry";
 
 export interface NativePoseGroundTruthPerson {
   identity: string;
@@ -314,10 +316,6 @@ function isMeasuredEnergyImpact(value: unknown): value is Exclude<NativePoseEner
   return value === "low" || value === "medium" || value === "high";
 }
 
-function distance(a: NativePosePoint, b: NativePosePoint): number {
-  return Math.hypot(a.x - b.x, a.y - b.y);
-}
-
 interface DistanceMatch {
   truthIndex: number;
   predictionIndex: number;
@@ -369,10 +367,6 @@ function isBetterDistanceAssignment(
 ): boolean {
   return candidate.matched > current.matched ||
     (candidate.matched === current.matched && candidate.distance < current.distance);
-}
-
-function unique<T>(values: T[]): T[] {
-  return [...new Set(values)];
 }
 
 function sum(values: number[]): number {
