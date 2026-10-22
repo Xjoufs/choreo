@@ -11,6 +11,43 @@
 
 ---
 
+## 2026-10-23 01:58（JST）— 决策第 5 项：主分支改为 main
+- 已读 PLAN.md 版本：`d92a0a33`（01:40 决策）。
+- 做了什么：主工作树执行 `git branch -M codex/stop-loss-consolidation main`（覆盖了 6 月的陈旧本地 main `0913872`，符合决策预期）与 `git branch -u origin/main main`，`git status -sb` 首行为 `## main...origin/main`。删除前核对 `git rev-parse origin/main` 与 `git rev-parse origin/codex/stop-loss-consolidation` 均为 `0697b338`，随后 `git push origin --delete codex/stop-loss-consolidation` exit 0。远端现剩 3 个分支。
+- 卡在哪：无。
+- 下一步：第 6 项 PR #9 只验证不合并（`choreo-verify` 里 typecheck + npm test）。
+- 需要决策：无。
+
+```text
+$ git rev-parse main                    # 重命名前，6 月旧指针
+0913872931b943e47d32f2344a71da48ed4749e6
+
+$ git branch -M codex/stop-loss-consolidation main
+exit 0
+
+$ git branch -u origin/main main
+branch 'main' set up to track 'origin/main'.
+exit 0
+
+$ git status -sb | 首行
+## main...origin/main
+
+$ git rev-parse origin/main ; git rev-parse origin/codex/stop-loss-consolidation
+0697b3385845e1232fc5c028377bcfd63f02f9ea
+0697b3385845e1232fc5c028377bcfd63f02f9ea
+
+$ git push origin --delete codex/stop-loss-consolidation
+ - [deleted]           codex/stop-loss-consolidation
+exit 0
+
+$ git ls-remote --heads origin
+27f7117c94aac04b5046edabf3081344e808c925  refs/heads/claude/cleanup-F
+11561edc6f9dbccd5207b6dc0c0b09d49d98ca36  refs/heads/claude/coordination
+0697b3385845e1232fc5c028377bcfd63f02f9ea  refs/heads/main
+```
+
+主工作树 `git status --short` 仍有 11 个不进库的未跟踪条目，内容未动。`choreo-verify` 未改（仍是 detached）。
+
 ## 2026-10-23 01:56（JST）— 决策第 4 项：分支清理
 - 已读 PLAN.md 版本：`d92a0a33`（01:40 决策）。
 - 做了什么：`git fetch origin` exit 0 后对 9 个分支逐个 `git merge-base --is-ancestor origin/<分支> origin/main`，**9 个全部 exit 0 并打印 `ok-<分支>`**，才执行删除。`git push origin --delete` 一次删掉 9 个远端分支（exit 0，9 行 `- [deleted]`）。本地同名分支用 `git branch -d`：3 个存在并删除成功，6 个本地本就不存在（记 `ABSENT-LOCAL`），**没有用 `-D`**。删除后 `git ls-remote --heads origin` 恰好剩 4 个分支。
