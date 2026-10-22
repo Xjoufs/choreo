@@ -11,6 +11,54 @@
 
 ---
 
+## 2026-10-23 02:02（JST）— 决策第 6 项：PR #9 只验证、不合并
+- 已读 PLAN.md 版本：`d92a0a33`（01:40 决策）。
+- 做了什么：在独立工作树 `C:\Users\zhou_\Documents\choreo-verify`（进入前 `git status --short` 0 行、`ed0e551a` detached）执行 `git fetch origin` exit 0、`git checkout --detach origin/claude/cleanup-F` exit 0，`HEAD` 为 `27f7117c94aac04b5046edabf3081344e808c925`（与决策候选一致）。`npm.cmd run typecheck` exit 0；`npm.cmd test` exit 0（tests 357 / pass 356 / fail 0 / skipped 1 / duration 6320.88ms）。**未合并、未改基分支、未动任何 PR 状态**。
+- 卡在哪：无软件门禁失败。按决策止于验证——Swift 编译在 Windows 上无法执行（无 Xcode），属决策第 6 项列出的审批点，等待用户在 (a) Mac 上 Xcode Build、(b) EAS 云构建、(c) F1 暂挂 中选一条。浏览器手动 UI 与真实 iPhone 验收**未执行**，不据此声称真机通过。
+- 下一步：本轮四项已按 01:40 决策顺序全部做完（第 8 组快照 → 分支清理 → 主分支改 main → PR #9 验证）。F2/G 批按决策第 7 项暂不开，等决策者读完第 8 组代码后给新决策。
+- 需要决策：（1）PR #9 的 Swift 编译走哪条路（a/b/c）；（2）`gh` 仍未登录（`gh auth status` exit 1，不受限模式下同样），后续 `gh pr merge` 会被挡，需用户 `gh auth login`；（3）`tools/research/fixed-camera/Launch-Studio06-Review.vbs` 是否入库（见第 3 项条目）。
+
+```text
+$ git -C choreo-verify status --short         # 进入前
+（空，0 行）
+$ git -C choreo-verify rev-parse HEAD
+ed0e551af57c83279333d71fcf0254900b3b0376
+
+$ git -C choreo-verify fetch origin
+exit 0
+$ git -C choreo-verify checkout --detach origin/claude/cleanup-F
+HEAD is now at 27f7117c cleanup-F1: opt-in keypoint bridging, semantic iOS readiness checks
+exit 0
+$ git -C choreo-verify rev-parse HEAD
+27f7117c94aac04b5046edabf3081344e808c925
+
+$ npm.cmd run typecheck
+> tsc --noEmit
+exit 0
+
+$ npm.cmd test
+ℹ tests 357
+ℹ suites 0
+ℹ pass 356
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 1
+ℹ todo 0
+ℹ duration_ms 6320.8789
+Product boundary check passed.
+Video playback boundary check passed.
+exit 0
+```
+
+**本轮完成度对照（01:40 决策第 8 项顺序）**：
+
+| 项 | 内容 | 结果 |
+| --- | --- | --- |
+| 3 | 第 8 组快照 | 完成，提交 `0697b338`，两分支快进推送 |
+| 4 | 分支清理（9 个） | 完成，远端剩 4 个（删 `codex/stop-loss-consolidation` 后剩 3 个） |
+| 5 | 主分支改 main | 完成，`## main...origin/main`，远端 `codex/stop-loss-consolidation` 已删 |
+| 6 | PR #9 只验证 | 完成，typecheck/npm test 均 exit 0，未合并 |
+
 ## 2026-10-23 01:58（JST）— 决策第 5 项：主分支改为 main
 - 已读 PLAN.md 版本：`d92a0a33`（01:40 决策）。
 - 做了什么：主工作树执行 `git branch -M codex/stop-loss-consolidation main`（覆盖了 6 月的陈旧本地 main `0913872`，符合决策预期）与 `git branch -u origin/main main`，`git status -sb` 首行为 `## main...origin/main`。删除前核对 `git rev-parse origin/main` 与 `git rev-parse origin/codex/stop-loss-consolidation` 均为 `0697b338`，随后 `git push origin --delete codex/stop-loss-consolidation` exit 0。远端现剩 3 个分支。
