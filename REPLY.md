@@ -11,6 +11,34 @@
 
 ---
 
+## 2026-10-23 02:20（JST）— 决策第 2 项：补入 Launch-Studio06-Review.vbs
+- 已读 PLAN.md 版本：`7d7fe4eb`（2026-10-23 02:20 决策）。执行前 `git fetch origin claude/coordination` exit 0，`1f866c4d..7d7fe4eb`。
+- 做了什么：按决策先通读文件内容（24 行，仅 `Scripting.FileSystemObject` / `WScript.Shell` 启动逻辑、`%USERPROFILE%\.codex\worktrees\...\.venv\pythonw.exe` 与 `.tmp-tests` 输入路径、`SUITE_POLICY.json` 路径，无任何 token / key / 密码）。`git add` 单个显式路径，`git diff --cached --name-only` 只有该文件（1 个），`gitleaks git --pre-commit --staged --redact` exit 0、no leaks found（1.53 KB）。提交 `b98cb781121610b9eb18d108dd3e746112a4af65`，`git push origin main` exit 0（`0697b338..b98cb781` 快进）。
+- 卡在哪：无。
+- 下一步：决策第 3 项 EAS 编译核验（已启动构建 `41720618`，等结果）。
+- 需要决策：无。
+
+```text
+$ git diff --cached --name-only
+tools/research/fixed-camera/Launch-Studio06-Review.vbs
+（COUNT=1）
+
+$ gitleaks git --pre-commit --staged --redact
+INF 0 commits scanned.
+INF scanned ~1533 bytes (1.53 KB) in 251ms
+INF no leaks found
+exit 0
+
+$ git commit -F <提交信息文件>
+[main b98cb781] feat(research): 补入 Launch-Studio06-Review.vbs（第 8 组补遗）
+ 1 file changed, 24 insertions(+)
+exit 0
+
+$ git push origin main
+   0697b338..b98cb781  main -> main
+exit 0
+```
+
 ## 2026-10-23 02:12（JST）— 环境修复：gh 登录（非 PLAN 决策项）
 - 已读 PLAN.md 版本：`d92a0a33`（`git fetch origin claude/coordination` exit 0，远端仍为 `5d3a8928`，PLAN 无新版本，故无新决策可执行）。
 - 做了什么：按用户要求完成 `gh` 的设备码登录（`gh auth login --hostname github.com --git-protocol https --web --scopes "repo,read:org"`，用户在浏览器输入一次性代码授权）。`gh auth status` 现为 exit 0、账号 `Xjoufs`、作用域 `gist`/`read:org`/`repo`。核对 `git config --get-all credential.helper` 仍为 `manager`，**gh 没有改写 git 的凭据配置**，仓库 push/fetch 路径不变。只读验证 `gh pr view 9` exit 0：`state=OPEN`、`baseRefName=main`、`headRefOid=27f7117c…`、`mergeable=MERGEABLE`。本条**没有**合并或修改任何 PR。
