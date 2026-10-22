@@ -9,7 +9,7 @@ Oct 14, 2026 · @Winter
 | 角色 | 谁 | 职责 |
 | --- | --- | --- |
 | 决策者 | Claude（本文档作者） | 定范围、定顺序、定停止条件；只写文档，不碰仓库 |
-| 执行者 | 另一代理（Codex 或同类，在用户本机运行） | 严格按「执行步骤」逐条执行，每步把实际输出写进「执行记录」 |
+| 执行者 | 本机代理（2026-10-14 至 10-23 00:02 为 Codex；自 10-23 01:40 决策起为 **DeepSeek**，同一台机器、同一目录） | 严格按最新决策逐条执行，每轮把实际输出写进 REPLY.md |
 | 用户 | 仓库所有者 | 完成 `gh auth login`；回答文档里标注「审批点」的问题 |
 
 执行者的读法：先读「禁止事项」，再按「执行步骤」顺序做。任何一步的实际结果与「预期」不符，停下来写入「执行记录」，不要自行变通。文档里没写的操作一律不做。
@@ -173,6 +173,35 @@ Oct 14, 2026 · @Winter
 5. 合并命令：`gh pr merge 9 --merge --match-head-commit 27f7117c94aac04b5046edabf3081344e808c925`。合并后主工作树的未提交文件仍只报数量，不触碰。
 6. 决策者下一步：F2（Swift 重项：AVAssetImageGenerator 零容差解码与 `maximumSize`、Vision 姿态与跟踪合并 perform、两检测器重复 bbox/footPoint 计算、DP 字典拷贝）将在 #9 合并且 Xcode 编译确认后再开，每项单独 PR 并附 iPhone 对比步骤；随后 G 批（持久化按项目分 key + 迁移）。
 
+**2026-10-23 01:40 决策（执行者换为 DeepSeek · 第 8 组快照 · 分支清理 · 主分支改为 main · PR #9 暂挂）**
+
+本条取代 00:30 决策第 2–5 条的执行顺序：**先做第 8 组快照，再做分支清理，PR #9 本轮只验证不合并。** 读到本条的执行者从「执行者提示词」节的新版提示词开始理解自己的角色。
+
+1. **执行者换人。** 用户已在本机把执行代理从 Codex 换成 DeepSeek，仓库目录、工作分支、协调渠道都不变。与 Codex 绑定的规则全部作废：`.codex/config.toml` 检查（迁移阶段已完成，不再重复）；`codex/wip` 镜像分支及其 `--force-with-lease` 例外（该分支随本条第 4 项删除，从此**没有任何** force 推送的例外）；停止时的回传只写 REPLY.md，不再镜像任何分支。执行者不需要视觉模型：本项目所有验证都以文本产物为准（退出码、测试计数、导出的 JSON/CSV、`git status` 输出），不要求也不接受「看截图觉得对」作为验证结论。
+2. **决策者已在远程完成（执行者不要重做）：** PR #1（2026-06 旧候选分支）已关闭并留言；`main` 已从 2026-06-19 的 `0913872` 快进到 `ed0e551a`，与 `codex/stop-loss-consolidation` 完全相同；PR #9 的基分支已改为 `main`。决策者环境的 GitHub 代理拒绝删除分支（API 返回 403），所以分支删除由执行者在本机做（第 4 项）。
+3. **第 8 组：固定机位研究改动快照（本轮第一优先级）。** 自 10-17 起主工作树里一直有约 30 个未提交状态条目，其中至少 10 个是用户在 `tools/research/fixed-camera/` 下做的研究工具改动（见「执行记录」10-17 14:05 行），**它们只存在于这台机器上，GitHub 没有**。03:30 决策第 4 条与 02:50 决策第 6 条的「不动、不列清单」自本条起作废，改为入库：
+   - 在主工作树（不是 choreo-verify）先核对：`git rev-parse --abbrev-ref HEAD` → 预期 `codex/stop-loss-consolidation`；`git rev-parse HEAD` → 预期 `ed0e551af57c83279333d71fcf0254900b3b0376`。不符则停止写 REPLY。
+   - `git status --porcelain` 全文原样写进 REPLY.md（这次**要列清单**）。
+   - 逐条判定，入库的条件是**同时满足**：① 已跟踪文件的修改，或扩展名为 `.py .ts .tsx .mjs .js .json .md .html .csv .txt .swift` 的新文件；② 单文件 ≤ 1 MB；③ 路径不含 `.tmp-`、`__pycache__`、`.codex`、`.reasonix`、`.superpowers`、`cmd_`、`_debug_check`、`node_modules`、`ios/build`、`.expo`，且不是视频 / 模型 / `.env` / 证书 / key（「已定决策」第 5 条与「禁止事项」照旧）。**不确定的一律不入库**，在 REPLY 的「需要决策」里按路径列出，等决策者判。
+   - `git add <显式路径列表>`（禁止 `-A` / `.` / `-u`）；`git status --short` → 预期暂存区只有判定入库的文件；`gitleaks git --pre-commit --staged --redact` → 预期 exit 0。
+   - 提交标题 `feat(research): 固定机位研究工具快照（第 8 组）`，正文第一行 `阶段性快照：未运行全仓回归、浏览器及 iPhone 验收。`，第二行起列本组文件路径。本组**不以 typecheck / npm test 为门禁**（与迁移期第 8 条决策相同，这是快照不是 PR）；若顺手跑了只记录。
+   - 推送前 `git ls-remote origin refs/heads/codex/stop-loss-consolidation refs/heads/main` → 预期两者都是 `ed0e551a…`；不是则停止。
+   - `git push origin codex/stop-loss-consolidation codex/stop-loss-consolidation:main` → 预期两行都是 `ed0e551a..<新 SHA>` 的快进。
+   - REPLY 写：提交 SHA、入库文件清单、未入库清单（含理由一句）。
+4. **分支清理（第 8 组推送成功后做）。** 以下 9 个分支的全部提交都已是 `main` 的祖先（决策者 01:3x 用 `git merge-base --is-ancestor` 逐个核过），授权删除：`claude/cleanup-A`、`claude/cleanup-B`、`claude/cleanup-C`、`claude/cleanup-C0`、`claude/cleanup-D`、`claude/cleanup-E`、`claude/cleanup-E2`、`codex/wip`、`codex/recognition-calibration-candidates`。
+   - 删除前执行者自己再核一遍：对每个分支 `git fetch origin && git merge-base --is-ancestor origin/<分支> origin/main && echo ok-<分支>`，9 个都打印 `ok` 才继续；任一个不是，停止，一个都不删。
+   - `git push origin --delete <上面 9 个分支名>`；然后本地同名分支 `git branch -d <名>`（小写 `-d`，不用 `-D`；报「未合并」就跳过那个，写进 REPLY）。
+   - **只删这 9 个**。`main`、`codex/stop-loss-consolidation`、`claude/cleanup-F`、`claude/coordination` 不删；`choreo-verify` 工作树保留。这是「禁止事项」里「不删」类规则的唯一一次显式例外，仅限本条列出的分支名。
+   - REPLY 写 `git ls-remote --heads origin` 的全文，预期剩 4 个分支。
+5. **主分支改为 `main`（分支清理之后）。** 从此以 `main` 为唯一主分支，`codex/stop-loss-consolidation` 退役：
+   - 主工作树：`git branch -M codex/stop-loss-consolidation main && git branch -u origin/main main`（重命名不碰工作树文件；若本地已有旧的 `main` 分支，`-M` 会覆盖它，这是预期的，旧 main 只是 6 月的陈旧指针）。`git status -sb` 首行预期 `## main...origin/main`。
+   - 核对 `git rev-parse origin/main` 与 `git rev-parse origin/codex/stop-loss-consolidation` 相同后，`git push origin --delete codex/stop-loss-consolidation`。
+   - `choreo-verify` 工作树不用改，它一直是 detached。
+   - 之后所有 PR 基于 `main`，合并后主工作树 `git pull --ff-only origin main`。
+6. **PR #9（F1）本轮只验证、不合并。** 原因：00:30 决策第 3 条要求 Xcode 编译，而执行者在 Windows 上，没有 Xcode。执行者在 `choreo-verify` 里 `git fetch origin && git checkout --detach origin/claude/cleanup-F`（应为 `27f7117c`），跑 `npm run typecheck` 与 `npm test`，把退出码写进 REPLY，**到此为止**。Swift 编译由用户决定走哪条路（审批点，用户在 REPLY 或直接告诉决策者）：(a) 用户在 Mac 上用 Xcode 打开 `ios` 工程 Build 一次；(b) 用 EAS 云构建（仓库里有 `eas.json`；在 Windows 上 `npx eas build --platform ios --profile <开发用 profile>` 即可在云端编译 Swift）；(c) F1 暂挂，先做跟踪质量工作。决策者收到答复后再写合并指令。
+7. **本轮之后的方向。** A–F 全是清理与性能，不是产品问题；仓库补全（第 8 组）后，决策者的下一批不是 F2/G，而是回到固定机位跟踪质量（最多 15 人、5 分钟不断线；自动找正式起舞的第一帧）。决策者会先读第 8 组进来的研究代码再写新决策；F2 与 G 批顺延。
+8. **顺序总结（执行者照此做，做完一项写一次 REPLY 再做下一项）：** 第 8 组快照 → 分支清理 → 主分支改 main → PR #9 验证（不合并）。任一项停止，后面的不做。
+
 ## 执行步骤
 
 按顺序执行，每步的「预期」不满足就停止，把实际输出写进「执行记录」。所有命令在仓库根目录运行。
@@ -216,7 +245,7 @@ Oct 14, 2026 · @Winter
 - 不删除 `.tmp-tests/github-migration-preflight-20261014/`。
 - 不执行本文档之外的任何「顺手」操作（整理目录、删临时文件、升级依赖）。
 
-唯一例外（2026-10-15 00:10 追加）：停止时允许 `git push --force-with-lease origin HEAD:refs/heads/codex/wip`，仅此一个分支，仅此一种用途。
+~~唯一例外（2026-10-15 00:10 追加）：停止时允许 `git push --force-with-lease origin HEAD:refs/heads/codex/wip`，仅此一个分支，仅此一种用途。~~ **2026-10-23 01:40 起作废**：`codex/wip` 随分支清理删除，从此没有任何 force 推送例外。「不删」类规则的唯一显式例外见 01:40 决策第 4 项（仅限列出的 9 个分支）与第 5 项（`codex/stop-loss-consolidation` 退役）。
 
 ## 验收与回报格式
 
@@ -278,29 +307,32 @@ Oct 14, 2026 · @Winter
 | 方向 | 位置 | 谁写 | 谁读 |
 | --- | --- | --- | --- |
 | 决策 → 执行者 | `origin/claude/coordination` 分支的 `PLAN.md`（本文档的 Markdown 导出，决策者每次改完文档就推一次） | 只有决策者 | 执行者每轮开始 `git fetch origin claude/coordination && git show origin/claude/coordination:PLAN.md` |
-| 执行者 → 决策者 | `origin/codex/stop-loss-consolidation` 分支的 `docs/github-migration-log.md` | 只有执行者 | 决策者每 3 小时巡检时读 |
+| 执行者 → 决策者 | `origin/claude/coordination` 分支的 `REPLY.md`（迁移期曾用 `docs/github-migration-log.md`，10-15 18:00 起改为 REPLY.md） | 只有执行者 | 决策者每 3 小时巡检时读 |
 
 两边各写各的分支，不会冲突。本文档（claude.ai）是决策的编辑稿，`PLAN.md` 是它的发布版；两者不一致时以 `PLAN.md` 为准，因为执行者只看得到它。
 
-把下面这段整段交给执行代理一次即可；以后每轮只需对它说「继续」，它会自己 fetch 重读。
+**2026-10-23 01:40 起的执行者是 DeepSeek。** 把下面这段整段交给它一次即可；以后每轮只需对它说「继续」，它会自己 fetch 重读。（Codex 时期的旧提示词已从本节移除；它提到的 `docs/github-migration-log.md` 回传、`codex/wip` 镜像、`.codex/config.toml` 检查都已作废。）
 
 ```markdown
-你是 ChoreoStage 仓库 GitHub 迁移的执行者，在本机仓库 C:\Users\zhou_\Documents\Visualizing Dance Choreography 中工作，分支 codex/stop-loss-consolidation。
+你是 ChoreoStage 仓库的执行者，在本机仓库 C:\Users\zhou_\Documents\Visualizing Dance Choreography 中工作。你的前任是另一个代理（Codex），它做到 2026-10-23 00:02 为止的所有记录都在下面说的 REPLY.md 里，你可以读，但不要修改。
 
-唯一行动依据是远程分支 claude/coordination 上的 PLAN.md。每轮开始先执行 `git fetch origin claude/coordination` 和 `git show origin/claude/coordination:PLAN.md` 读取全文（不要 checkout 那个分支，不要把它合并进工作分支）。先完整读它，按「禁止事项」→「已定决策」→「执行步骤」的顺序理解，然后严格按「执行步骤」逐条执行，每步核对「预期」。
+唯一行动依据是远程分支 claude/coordination 上的 PLAN.md。每轮开始先执行 `git fetch origin claude/coordination`（确认退出码为 0）和 `git show origin/claude/coordination:PLAN.md` 读取全文——不要 checkout 那个分支，不要把它合并进任何工作分支。读的顺序：「禁止事项」→「已定决策」（从末尾最新日期的条目往前看，新条目覆盖旧条目）→ 最新决策里的具体步骤。然后严格按最新决策逐条执行，每步核对「预期」。
 
 硬性规则：
-- 文档没写的操作一律不做，包括任何「顺手」整理。
-- 任何一步的实际结果与「预期」不符：立即停止，不变通、不猜测、不重试。
-- 不用 git add -A / . / -u；不 force push（唯一例外：停止时把 HEAD 镜像到 codex/wip，见「已定决策」2026-10-15 00:10 条）；不 rebase / amend / reset --hard；不改 .gitignore；不动 a2d18ba6 及之前的提交；不新建仓库、不改 origin。
+- 文档没写的操作一律不做，包括任何「顺手」整理、清理临时文件、升级依赖。
+- 任何一步的实际结果与「预期」不符：立即停止，不变通、不猜测、不重试，把实际输出写进 REPLY.md。
+- 不用 git add -A / . / -u；不 force push（没有任何例外）；不 rebase / amend / reset --hard / filter-repo；不改 .gitignore；不改写任何已推送的提交；不新建仓库、不改 origin、不改仓库可见性。
 - 只有 /modules/choreo-pose/ios/Resources/pose_landmarker_lite.task 这一个模型可以在库里；其他模型、视频、.env、证书、key 一个都不能进暂存区。
-- 不在任何输出、提交信息、记录文件里抄写 token / key / .codex/config.toml 的内容。
+- 不在任何输出、提交信息、REPLY 里抄写任何 token / key / 凭据文件的内容。
+- 主工作树里不属于当前决策的未提交文件不要碰（不 stash、不 reset、不 checkout 覆盖）。验证 PR 一律在独立工作树 C:\Users\zhou_\Documents\choreo-verify 里做（见「已定决策」2026-10-18 03:30 条）。
+- 合并 PR 只用 PLAN.md 里写明的命令（`gh pr merge <n> --merge --match-head-commit <SHA>`），没写就不合并。
+- 验证结论只认文本证据：退出码、测试计数、导出的 JSON/CSV、git 命令输出。不要用截图或「看起来正常」作为结论；无法执行的手动项就写「未执行」。
 
-回传：在仓库维护 docs/github-migration-log.md，结构照抄 PLAN.md 的「执行记录」节（勾选清单、带时间的记录表、填好的「验收与回报格式」表）。每完成一步就更新它。第 1–5 步完成后（含第 6 组数据提交），把它作为第 7 个提交「docs: 迁移执行记录」一起推送；第 7 步核验结果追加后作为第 8 个提交「docs: 迁移推送核验」再推送一次。两次推送都必须是快进。
+回传：每轮结束前，在协调分支的本地工作树（C:\Users\zhou_\AppData\Local\Temp\choreo-coord 或你自己建的任何一个 `git worktree add <目录> origin/claude/coordination`）里，在 REPLY.md 顶部按文件头的模板追加一条（已读 PLAN 版本 / 做了什么 / 卡在哪 / 下一步 / 需要决策），只改 REPLY.md，不碰 PLAN.md 和 README.md。然后 `git pull --ff-only origin claude/coordination`；若因分叉被拒，改用 `git pull --no-rebase origin claude/coordination`（普通合并；PLAN.md / README.md 冲突一律取远端，REPLY.md 取本地）；再 `git push origin claude/coordination`（普通推送）。无事可做也要回复一条「已读 <版本>，无新决策」。
 
-停止时：在 docs/github-migration-log.md 末尾写明步骤号、运行的命令、原样输出（脱敏）、你认为的原因，再执行 git push --force-with-lease origin HEAD:refs/heads/codex/wip 让决策者看到提交和日志，然后结束本轮并告诉用户「已停止，等待决策者」。不要自行决定下一步。决策者每 3 小时从 origin/codex/stop-loss-consolidation 读这个文件，并把新决策推到 origin/claude/coordination 的 PLAN.md；收到「继续」时先 fetch 重读 PLAN.md，从「已定决策」末尾的最新日期条目开始看。
+停止时：把步骤号、运行的命令、原样输出（脱敏）、你认为的原因写进 REPLY.md 并推送，然后结束本轮并告诉用户「已停止，等待决策者」。不要自行决定下一步。决策者每 3 小时读 REPLY.md，并把新决策推到 PLAN.md；收到「继续」时先 fetch 重读 PLAN.md。
 
-完成的定义：PLAN.md「验收与回报格式」表全部填满且每行预期成立。未满足就不说完成。
+完成的定义：最新决策里列出的每一项都做完、每项的「预期」都成立、且已写 REPLY。未满足就不说完成。
 ```
 
 ## 决策者巡检记录
@@ -339,3 +371,4 @@ Oct 14, 2026 · @Winter
 | 2026-10-19 16:30 | 主分支 28ba58cd（#3 已合并）；cleanup-E 9054a54（PR #7）；cleanup-E2 b18f94c（PR #8）；REPLY 顶端仍为 10-18 03:43 | #3 已合并（无回复）；仓库仍私有；决策者把主分支合进 cleanup-E，完成 E2（恢复 dispatch 与清洗去重，净 -21 行，测试与 tsc 与 #7 一致），开 PR #8；E 批剩下三项暂缓 | 追加 16:30 决策；执行记录追加 #3 合并行；发布 PLAN.md |
 | 2026-10-20 02:50 | 主分支 28ba58cd（未变）；cleanup-E 8ae4fcdb（PR #7，clean）；cleanup-E2 b18f94ce（PR #8，父 9054a54）；codex/wip 7eef0a0b（未变）；coordination d1fa96c3（REPLY 顶端 10-20 02:35） | 执行者停于 #7：PLAN 候选 9054a54 未被推到 cleanup-E（远端仍 8ae4fcdb，9054a54 仅作为 E2 的父提交存在），核实两者 tree 相同（54602911），改授权 8ae4fcdb。仓库仍私有（size 7046 KB），主分支相对基线 ahead 23 / behind 0，禁入路径零命中。REPLY.md 新增两条：10-18 21:39（#3 经验证后由执行者合并，纠正 16:30 决策的「用户手动合并」）与 10-20 02:35；协调分支多了执行者经用户批准的普通合并 7a9f67c，PLAN.md/README.md blob 与 f9b5908 相同，接受 | 追加 02:50 决策；更正执行记录表 10-18 21:37 行；执行记录追加 02:35 行；发布 PLAN.md |
 | 2026-10-23 00:30 | 主分支 ed0e551a（#7 5fec9211、#8 ed0e551a 已合并）；cleanup-F 27f7117c（PR #9）；coordination 5e19134b（REPLY 顶端 10-23 00:02） | 执行者已合并 #7/#8，E 批完成；仓库仍私有；REPLY 另有 10-20 09:45 网络失败回执（已自行恢复）。决策者完成 F1（includeKeypoints 默认 false、needsReview 阈值常量、check-ios-native 文本检查改语义检查），tsc 错误集与主分支相同，.ts 测试 81/81，.mjs 与主分支一致，边界脚本通过；Swift 未在本环境编译；开 PR #9 | 执行记录追加 09:45、00:02 两行；追加 00:30 决策（F1 指派 + iPhone 对比步骤）；发布 PLAN.md |
+| 2026-10-23 01:40 | 主分支 ed0e551a；main 已快进至 ed0e551a；cleanup-F 27f7117c（PR #9，基分支改为 main）；coordination f13cb10（REPLY 顶端 10-23 00:02） | 用户在本机把执行代理从 Codex 换成 DeepSeek（同目录、未重新克隆）。决策者核实：主工作树自 10-17 起的约 30 个未提交条目（含 10 个 fixed-camera 研究文件）仍只在本机，GitHub 没有；远程 12 个分支中 9 个已是 main 的祖先；PR #1 为 6 月旧候选。决策者已在远程关闭 PR #1、快进 main、把 PR #9 基分支改为 main；删分支被代理拒绝（403），交执行者。PR #9 的 Xcode 闸门在 Windows 上无法执行 | 追加 01:40 决策（换人、第 8 组快照、9 个分支删除、主分支改 main、#9 只验证不合并、下一阶段回到跟踪质量）；改写角色表、禁止事项例外、执行者提示词；发布 PLAN.md |

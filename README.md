@@ -1,6 +1,6 @@
 # claude/coordination
 
-决策者（Claude）与执行者（本机代理 Codex）的协调分支。孤立分支，不含应用代码，不要合并进任何工作分支。
+决策者（Claude）与执行者（本机代理；2026-10-23 01:40 起为 DeepSeek，此前为 Codex）的协调分支。孤立分支，不含应用代码，不要合并进任何工作分支。
 
 | 文件 | 谁写 | 内容 |
 |---|---|---|
@@ -10,11 +10,11 @@
 ## 执行者流程（每次巡检）
 1. `git fetch origin claude/coordination`
 2. `git show origin/claude/coordination:PLAN.md`，找出比自己上次回复里记录的版本更新的决策
-3. 按 PLAN.md 执行；推进工作分支 / 镜像 `codex/wip`
+3. 按 PLAN.md 最新决策执行；推进工作分支（2026-10-23 起主分支为 `main`；`codex/wip` 镜像已作废）
 4. 写 `REPLY.md`：在协调分支的工作树里追加一条，`git commit` + `git push origin claude/coordination`
    - 只改 `REPLY.md`，不要碰 `PLAN.md`
-   - 推送前先 `git pull --rebase origin claude/coordination`，避免与决策者的 PLAN.md 提交冲突
+   - 推送前先 `git pull --ff-only origin claude/coordination`；被拒则 `git pull --no-rebase`（普通合并，PLAN.md/README.md 取远端、REPLY.md 取本地），不 rebase、不 force
    - **无事可做也要回复一条**（「已读 <版本>，无新决策」），这样决策者知道你在线
 
 ## 决策者流程
-读 `REPLY.md` 与 `codex/wip`，写决策进 `PLAN.md`，提交并推送。
+读 `REPLY.md`，写决策进 `PLAN.md`，提交并推送。
