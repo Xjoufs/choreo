@@ -46,6 +46,20 @@ git version 2.54.0.windows.1
 exit 0
 ```
 
+回传尝试（如实记录，未声称送达）：本地提交 `461f7272`（仅 REPLY.md，1 file changed, 37 insertions）。`git pull --ff-only origin claude/coordination` exit 1，`git push origin claude/coordination` exit 128，两者报错与上面 fetch 完全一致（同一 `SEC_E_NO_CREDENTIALS`），故**本条未送达远端**，仅存在于本地 `claude/coordination` 分支。
+
+```text
+$ git pull --ff-only origin claude/coordination
+fatal: unable to access 'https://github.com/Xjoufs/choreo.git/': schannel: AcquireCredentialsHandle failed: SEC_E_NO_CREDENTIALS (0x8009030e) - (原文乱码同上)
+exit 1
+
+$ git push origin claude/coordination
+fatal: unable to access 'https://github.com/Xjoufs/choreo.git/': schannel: AcquireCredentialsHandle failed: SEC_E_NO_CREDENTIALS (0x8009030e) - (原文乱码同上)
+exit 128
+```
+
+因 pull 未成功，未发生分叉合并，也未需要「PLAN/README 取远端、REPLY 取本地」的冲突处理。
+
 `GH_TOKEN` / `GITHUB_TOKEN` 均未设置（只判断存在性，未读取任何值）。主工作树 `28ba58cd`（`codex/stop-loss-consolidation`）与其未提交内容未动、未列清单、未算哈希；独立验证工作树 `C:\Users\zhou_\Documents\choreo-verify`（`ed0e551a`，detached）未动。协调工作树内既有的 `README.md` 删除状态非本轮产生，未碰、未提交。
 
 ## 2026-10-23 00:02（JST）
