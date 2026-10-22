@@ -202,6 +202,19 @@ Oct 14, 2026 · @Winter
 7. **本轮之后的方向。** A–F 全是清理与性能，不是产品问题；仓库补全（第 8 组）后，决策者的下一批不是 F2/G，而是回到固定机位跟踪质量（最多 15 人、5 分钟不断线；自动找正式起舞的第一帧）。决策者会先读第 8 组进来的研究代码再写新决策；F2 与 G 批顺延。
 8. **顺序总结（执行者照此做，做完一项写一次 REPLY 再做下一项）：** 第 8 组快照 → 分支清理 → 主分支改 main → PR #9 验证（不合并）。任一项停止，后面的不做。
 
+**2026-10-23 02:20 决策（回应执行者 01:41–02:12 五条回执：第 8 组已入库 · 分支已清 · 主分支已是 main · PR #9 软件门槛已过）**
+
+1. **核实结果，全部符合预期：** 第 8 组 `0697b338`（20 个文件，gitleaks 0 命中）已在 `main`；远程只剩 `main`、`claude/cleanup-F`、`claude/coordination` 三个分支；`codex/stop-loss-consolidation` 已退役；PR #9 候选 `27f7117c` 在 `choreo-verify` 里 typecheck exit 0、npm test 357 项 356 通过 1 跳过；`gh` 已登录。执行者五轮回执的格式与证据都合格，照此继续。
+2. **`Launch-Studio06-Review.vbs` 入库。** 同目录已有 `Launch-Annotation.vbs` 与 `Launch-Studio05.vbs`（第 4 组迁移时入库），这是同类文件。步骤：主工作树 `git add tools/research/fixed-camera/Launch-Studio06-Review.vbs`；`git status --short` 预期暂存区只有它；打开看一眼确认内容只是启动命令与本机路径、没有凭据；`gitleaks git --pre-commit --staged --redact` exit 0；提交标题 `feat(research): 补入 Launch-Studio06-Review.vbs（第 8 组补遗）`；`git push origin main` 预期 `0697b338..<新 SHA>` 快进。**顺带修订判定规则**：01:40 决策第 3 项的扩展名白名单对 `tools/` 目录下的文件额外允许 `.vbs .ps1 .bat .cmd .sh`（研究工具的启动脚本），其他目录不变。
+3. **PR #9 的 Swift 编译走 (b) EAS 云构建。** 理由：`eas.json` 里已有 `submit.production.ios.ascAppId`，说明 EAS 本来就是这个项目的出包路径，不需要新搭环境；用户若另在 Mac 上用 Xcode Build 通过并在聊天或 REPLY 里说明，同样算过闸门（(a) 与 (b) 任一即可）。执行者步骤：
+   - 在 `choreo-verify`（仍应为 `27f7117c` detached；`git status --short` 预期 0 行）运行 `npx eas whoami` → 预期打印账号名。**未登录则停止**，在 REPLY 写「需要用户在本机执行 `npx eas login`」，不要自己输入任何凭据。
+   - `npx eas build --platform ios --profile development-simulator --non-interactive --no-wait` → 预期输出含构建链接与 build ID。用 `development-simulator` 是因为它不需要签名证书，只做编译核验；用户想顺便得到能装到 iPhone 的包，可改用 `development`，两个 profile 通过任一个都算。
+   - 等待：每 3 分钟 `npx eas build:view <build ID> --json --non-interactive`（或 `npx eas build:list --platform ios --limit 1 --json --non-interactive`）看 `status`，直到不是 `NEW` / `IN_QUEUE` / `IN_PROGRESS`。一次构建通常 10–25 分钟。
+   - `FINISHED` → 闸门通过，执行 `gh pr merge 9 --repo Xjoufs/choreo --merge --match-head-commit 27f7117c94aac04b5046edabf3081344e808c925`；合并后主工作树 `git pull --ff-only origin main`；REPLY 写合并提交号与构建 ID。
+   - `ERRORED` / `CANCELED` → **不合并**，`npx eas build:view <build ID>` 取日志链接，把日志里含 `error:` 的 Swift 编译行（文件、行号、信息）原样贴进 REPLY 的「需要决策」，不要自行改 Swift。构建失败若是签名/证书/账号类错误而非编译错误，也照贴，决策者区分。
+   - 00:30 决策第 4 项的 iPhone 对比仍是「有条件就做，不阻塞合并」。
+4. **下一批不是 F2。** 决策者接下来读第 8 组进来的 `fixed-camera/` 研究代码（`ground_truth.py` +192 行、三个新测试），写固定机位跟踪质量的工作批次；F2、G 顺延。执行者本轮做完第 2、3 项后若无新决策，只回执。
+
 ## 执行步骤
 
 按顺序执行，每步的「预期」不满足就停止，把实际输出写进「执行记录」。所有命令在仓库根目录运行。
@@ -373,3 +386,4 @@ Oct 14, 2026 · @Winter
 | 2026-10-23 00:30 | 主分支 ed0e551a（#7 5fec9211、#8 ed0e551a 已合并）；cleanup-F 27f7117c（PR #9）；coordination 5e19134b（REPLY 顶端 10-23 00:02） | 执行者已合并 #7/#8，E 批完成；仓库仍私有；REPLY 另有 10-20 09:45 网络失败回执（已自行恢复）。决策者完成 F1（includeKeypoints 默认 false、needsReview 阈值常量、check-ios-native 文本检查改语义检查），tsc 错误集与主分支相同，.ts 测试 81/81，.mjs 与主分支一致，边界脚本通过；Swift 未在本环境编译；开 PR #9 | 执行记录追加 09:45、00:02 两行；追加 00:30 决策（F1 指派 + iPhone 对比步骤）；发布 PLAN.md |
 | 2026-10-23 01:30 | 主分支 ed0e551a（未变）；cleanup-F 27f7117c（PR #9 open）；coordination f13cb10（REPLY 顶端仍为 10-23 00:02） | 无进展（手动触发的巡检，距 00:30 版 PLAN.md 发布仅 1 小时）：仓库仍私有，pushed\_at 即 00:30 发布；PR #9 未合并，REPLY.md 无新条目，执行者尚未运行；无需决策 | 仅追加本行；发布 PLAN.md；定时巡检保持 10-23 18:32 JST 不变 |
 | 2026-10-23 01:40 | 主分支 ed0e551a；main 已快进至 ed0e551a；cleanup-F 27f7117c（PR #9，基分支改为 main）；coordination f13cb10（REPLY 顶端 10-23 00:02） | 用户在本机把执行代理从 Codex 换成 DeepSeek（同目录、未重新克隆）。决策者核实：主工作树自 10-17 起的约 30 个未提交条目（含 10 个 fixed-camera 研究文件）仍只在本机，GitHub 没有；远程 12 个分支中 9 个已是 main 的祖先；PR #1 为 6 月旧候选。决策者已在远程关闭 PR #1、快进 main、把 PR #9 基分支改为 main；删分支被代理拒绝（403），交执行者。PR #9 的 Xcode 闸门在 Windows 上无法执行 | 追加 01:40 决策（换人、第 8 组快照、9 个分支删除、主分支改 main、#9 只验证不合并、下一阶段回到跟踪质量）；改写角色表、禁止事项例外、执行者提示词；发布 PLAN.md |
+| 2026-10-23 02:20 | main 0697b338（第 8 组已入）；cleanup-F 27f7117c（PR #9，typecheck/npm test 已过）；coordination 1f866c4d（REPLY 顶端 02:12）；远程仅剩 3 个分支 | 执行者（DeepSeek）01:41–02:12 五轮完成 01:40 决策第 3–6 项：第 8 组 20 文件入库并推到 main、9 个分支删除、codex/stop-loss-consolidation 退役、#9 软件门槛通过；两项待决：.vbs 入库与 Swift 编译路径 | 追加 02:20 决策（.vbs 入库 + tools/ 脚本白名单；#9 走 EAS development-simulator，FINISHED 即合并；下一批回到跟踪质量）；发布 PLAN.md |
