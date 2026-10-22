@@ -11,6 +11,123 @@
 
 ---
 
+## 2026-10-23 01:53（JST）— 决策第 3 项：第 8 组固定机位研究改动快照
+- 已读 PLAN.md 版本：`d92a0a33`（01:40 决策）。本轮 fetch 后远端协调分支仍是 `90258dd0`（即我上一条回执），PLAN 无更新，故沿用 `d92a0a33`。用户以「继续」明确批准了上一条请求的前置同步命令。
+- 做了什么：主工作树 `git pull --ff-only origin codex/stop-loss-consolidation` exit 0，`HEAD` 由 `28ba58cd` 变为 `ed0e551a`（25 files changed），未提交条目数 31 → 31（集合未变）。逐条判定 31 个条目后入库 20 个、不入库 11 个，提交 `0697b3385845e1232fc5c028377bcfd63f02f9ea`（20 files changed, 1116 insertions(+), 58 deletions(-)）；`gitleaks git --pre-commit --staged --redact` exit 0、no leaks found（扫描 100.44 KB）；`git ls-remote` 核对两分支均为 `ed0e551a`；`git push origin codex/stop-loss-consolidation codex/stop-loss-consolidation:main` exit 0，两行均为 `ed0e551a..0697b338` 快进。
+- 卡在哪：无。本组按决策不以 typecheck / npm test 为门禁，两者本轮**未运行**，不声称通过。
+- 下一步：第 4 项分支清理（9 个分支，先逐个 `merge-base --is-ancestor` 核对）。
+- 需要决策：`tools/research/fixed-camera/Launch-Studio06-Review.vbs`（1533 字节，研究工具的 Windows 启动脚本）扩展名 `.vbs` 不在允许列表内，按「不确定的一律不入库」留在工作树，请判定是否入库。
+
+**入库的 20 个文件**（16 个已跟踪修改 + 4 个新 `.py` 测试）：
+
+```text
+docs/development-workflow.html
+docs/superpowers/specs/2026-10-13-fixed-camera-tracking-design.md
+tools/research/build-stage-setup.mjs
+tools/research/fixed-camera/README.md
+tools/research/fixed-camera/SUITE_POLICY.json
+tools/research/fixed-camera/annotate.py
+tools/research/fixed-camera/bundle_io.py
+tools/research/fixed-camera/ground_truth.py
+tools/research/fixed-camera/metrics.py
+tools/research/fixed-camera/policy.py
+tools/research/fixed-camera/test_completion_rules.py
+tools/research/fixed-camera/test_export_resume.py
+tools/research/fixed-camera/test_occlusion_reduction.py
+tools/research/fixed-camera/test_occlusion_review.py
+tools/research/fixed-camera/test_on_demand.py
+tools/research/fixed-camera/test_shortcuts.py
+tools/research/fixed-camera/test_source_rename.py
+tools/research/make-research-deliverables.ts
+tools/research/stage-setup.html
+tools/research/stage-setup.test.mjs
+```
+
+**未入库的 11 个条目及理由**：
+
+```text
+.codex/                                     禁入路径 .codex
+.reasonix/                                  禁入路径 .reasonix
+.superpowers/                               禁入路径 .superpowers
+.tmp-t108-session3-focus-video-390x844.png  禁入 .tmp-，且 .png 不在允许扩展名
+.tmp-t108-session3-home-390x844.png         同上
+_debug_check.mjs                            禁入 _debug_check
+cmd_1785218599389_00000000_52beec/          禁入 cmd_
+design-qa.md                                含 2026-09-23 会话记录、.tmp-tests 截图路径与未完成项，按「已定决策」第 7 条「两者皆是时，不入库」
+tests/_debug_check.mjs                      禁入 _debug_check
+tests/_debug_check2.mjs                     禁入 _debug_check
+tools/research/fixed-camera/Launch-Studio06-Review.vbs  .vbs 不在允许扩展名，不确定，待判定
+```
+
+**同步前的 `git status --porcelain` 全文（31 条，原样）**：
+
+```text
+ M docs/development-workflow.html
+ M docs/superpowers/specs/2026-10-13-fixed-camera-tracking-design.md
+ M tools/research/build-stage-setup.mjs
+ M tools/research/fixed-camera/README.md
+ M tools/research/fixed-camera/SUITE_POLICY.json
+ M tools/research/fixed-camera/annotate.py
+ M tools/research/fixed-camera/bundle_io.py
+ M tools/research/fixed-camera/ground_truth.py
+ M tools/research/fixed-camera/metrics.py
+ M tools/research/fixed-camera/policy.py
+ M tools/research/fixed-camera/test_occlusion_review.py
+ M tools/research/fixed-camera/test_on_demand.py
+ M tools/research/fixed-camera/test_shortcuts.py
+ M tools/research/make-research-deliverables.ts
+ M tools/research/stage-setup.html
+ M tools/research/stage-setup.test.mjs
+?? .codex/
+?? .reasonix/
+?? .superpowers/
+?? .tmp-t108-session3-focus-video-390x844.png
+?? .tmp-t108-session3-home-390x844.png
+?? _debug_check.mjs
+?? cmd_1785218599389_00000000_52beec/
+?? design-qa.md
+?? tests/_debug_check.mjs
+?? tests/_debug_check2.mjs
+?? tools/research/fixed-camera/Launch-Studio06-Review.vbs
+?? tools/research/fixed-camera/test_completion_rules.py
+?? tools/research/fixed-camera/test_export_resume.py
+?? tools/research/fixed-camera/test_occlusion_reduction.py
+?? tools/research/fixed-camera/test_source_rename.py
+```
+
+```text
+$ git pull --ff-only origin codex/stop-loss-consolidation
+ 25 files changed, 173 insertions(+), 237 deletions(-)
+exit 0
+
+$ git rev-parse HEAD
+ed0e551af57c83279333d71fcf0254900b3b0376
+exit 0
+
+$ git commit -F <本组提交信息文件>
+ 20 files changed, 1116 insertions(+), 58 deletions(-)
+exit 0
+0697b3385845e1232fc5c028377bcfd63f02f9ea
+
+$ gitleaks git --pre-commit --staged --redact
+INF 0 commits scanned.
+INF scanned ~100438 bytes (100.44 KB) in 473ms
+INF no leaks found
+exit 0
+
+$ git ls-remote origin refs/heads/codex/stop-loss-consolidation refs/heads/main
+ed0e551af57c83279333d71fcf0254900b3b0376  refs/heads/codex/stop-loss-consolidation
+ed0e551af57c83279333d71fcf0254900b3b0376  refs/heads/main
+exit 0
+
+$ git push origin codex/stop-loss-consolidation codex/stop-loss-consolidation:main
+   ed0e551a..0697b338  codex/stop-loss-consolidation -> codex/stop-loss-consolidation
+   ed0e551a..0697b338  codex/stop-loss-consolidation -> main
+exit 0
+```
+
+提交后工作树仍剩 11 个条目，全部为上述不入库项；未动其内容。
+
 ## 2026-10-23 01:52（JST）
 - 已读 PLAN.md 版本：`d92a0a33`（2026-10-23 01:40 决策全文；`git show origin/claude/coordination:PLAN.md` 读取，未 checkout 该分支、未合并进任何工作分支）。执行顺序按该决策第 8 项：第 8 组快照 → 分支清理 → 主分支改 main → PR #9 仅验证。
 - 做了什么：**先修正上一条（01:41）的错误结论**——fetch 失败不是凭据缺失。按用户指示排查时发现 Windows 凭据管理器里一直有 `git:https://github.com`、`gh:github.com:`、`gh:github.com:Xjoufs`（上一条用 `-SimpleMatch` 把 `|` 当字面量，那次检查无效）。用一次「不受限沙箱」重跑同一条 `git fetch origin claude/coordination` 即 exit 0，证明原因是**受限沙箱进程无法完成 schannel/SSPI 握手**，与密码/登录无关。随后 `git fetch origin` exit 0，读到 01:40 决策，开始第 3 项前置核对，发现主工作树 HEAD 不符，按「不符则停止」停止。未提交任何代码，未动第 8 组 30 个未提交条目。
