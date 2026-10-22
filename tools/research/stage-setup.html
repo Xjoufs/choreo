@@ -7,16 +7,18 @@
 <h1>首帧设置：舞台四角与舞台 ROI</h1>
 <p><span class="badge">研究输入，不连接产品分析路径</span> 请点地面上的舞台边界，不要点墙角。纵深 / 宽度未知时，四角只作为 ROI，继续使用框高单位；不假设正方形。</p>
 <section class="controls"><label>开发视频 <select id="case"></select></label><label>点选模式 <select id="mode"><option value="corners">舞台四角</option><option value="roi">独立舞台 ROI（凸多边形）</option><option value="selection">选人点（仅诊断）</option></select></label><button id="undo">撤销一点</button><button id="reset">清空本例</button><button id="save" class="primary" disabled>保存 setup JSON</button></section>
+<section id="local-video"><label>studio 原视频 <input id="video-file" type="file" accept="video/*"></label><p class="hint">先在上方选择 studio-ID，再选择对应原文件。只允许开发集：核对文件名、大小和 SHA-256 后才解码；原片与画面不上传、不写入 HTML。封存、排除和仅机位检测的视频不开放。</p></section>
 <section><label>舞台纵深 / 宽度（可选） <input id="stage-depth-to-width" type="text" inputmode="decimal" placeholder="未知请留空，例如 0.65" aria-describedby="aspect-hint" style="font:inherit;padding:10px;min-height:44px"></label><p id="aspect-hint" class="hint">仅填实际已知的正数。纵深是左后到左前的舞台地面长度，宽度是左后到右后的长度。只有四角与该比例同时提供时才使用舞台宽度单位。</p></section>
 <p id="instruction">四角顺序：左后 → 右后 → 右前 → 左前。默认把四角围成的区域作为 ROI；可另画 ROI 排除旁观者。</p>
 <section><canvas id="canvas" aria-label="首帧点选画布"></canvas><p id="status">请选择视频</p><p class="hint">洋红圈为未确认诊断代理点，不会自动成为你的选人点。切换视频保留本页未导出的点；关闭前请保存 JSON。</p></section>
 <section><h2>保存后如何使用</h2><p>浏览器下载原生可解析的 <code>视频名.setup.json</code>。把它放到本研究目录的 <code>setup/</code>，或通过 <code>--setup-dir</code> 指定下载目录。没有实际点选时不会保存虚构的标定。</p><pre id="command"></pre><pre id="preview"></pre></section>
-<script id="setup-data" type="application/json">__STAGE_DATA__</script>
+<script id="setup-data" type="application/json">{"cases":[{"id":"studio-01","expectedPeople":null,"fileName":"studio-01.mp4","sourceSHA256":"a0c51a2e41ef3f1e7cbbfc4321f5cb2b0489aae2cd3c644fe75ac9381a09c207","byteSize":93885880,"frameIndex":0,"timestamp":0,"imageSize":{"width":2560,"height":1440},"proxyPoints":[],"missingRoleLabels":[],"mediaMode":"local-file-sha256"},{"id":"studio-03","expectedPeople":5,"fileName":"studio-03.mp4","sourceSHA256":"d625d329b5ac53010e1f1937ba4941c821dc0cc402c32b060a6f9298de08a99e","byteSize":78306456,"frameIndex":0,"timestamp":0,"imageSize":{"width":2560,"height":1440},"proxyPoints":[],"missingRoleLabels":[],"mediaMode":"local-file-sha256"},{"id":"studio-05","expectedPeople":4,"fileName":"studio-05.mp4","sourceSHA256":"78b4d4f978d579a2a6153b59a81af6950a11cf30a4d0b7734850a28285c22cf5","byteSize":16523517,"frameIndex":0,"timestamp":0,"imageSize":{"width":2560,"height":1440},"proxyPoints":[],"missingRoleLabels":[],"mediaMode":"local-file-sha256"},{"id":"studio-06","expectedPeople":12,"fileName":"studio-06.mp4","sourceSHA256":"fc7f661cab1a6d43092321c960518db1b0e4963d7c9691a02f4165ea29911308","byteSize":70167422,"frameIndex":0,"timestamp":0,"imageSize":{"width":1920,"height":1080},"proxyPoints":[],"missingRoleLabels":[],"mediaMode":"local-file-sha256"},{"id":"studio-08","expectedPeople":4,"fileName":"studio-08.mp4","sourceSHA256":"6df74a779dbd8328a72e6c6dee7a709f642997514d67f5e9033fe1a888e8ef4b","byteSize":11614896,"frameIndex":0,"timestamp":0,"imageSize":{"width":640,"height":360},"proxyPoints":[],"missingRoleLabels":[],"mediaMode":"local-file-sha256"},{"id":"studio-10","expectedPeople":5,"fileName":"studio-10.mp4","sourceSHA256":"bb12049d388657dc87f17a2e1066dc8ace8bb3916c2cec601a37ca1a80cdcfdb","byteSize":62549021,"frameIndex":0,"timestamp":0,"imageSize":{"width":1920,"height":1080},"proxyPoints":[],"missingRoleLabels":[],"mediaMode":"local-file-sha256"},{"id":"studio-11","expectedPeople":6,"fileName":"studio-11.mp4","sourceSHA256":"93f689464ffa8268a6f9570fca6c26f75c536b49caea1292655628a8b3f1cfd9","byteSize":50005887,"frameIndex":0,"timestamp":0,"imageSize":{"width":1920,"height":1080},"proxyPoints":[],"missingRoleLabels":[],"mediaMode":"local-file-sha256"}],"defaultCaseId":"studio-05","replayCommand":"Fixed-camera stage ROI; no legacy case runner."}</script>
 <script>
 const data=JSON.parse(document.getElementById('setup-data').textContent),states=new Map();
 const select=document.getElementById('case'),mode=document.getElementById('mode'),aspect=document.getElementById('stage-depth-to-width'),canvas=document.getElementById('canvas'),ctx=canvas.getContext('2d');
-const names=['左后','右后','右前','左前'];let current,image;
-for(const c of data.cases){const option=document.createElement('option');option.value=c.id;option.textContent=c.id+' · K='+c.expectedPeople;select.append(option);states.set(c.id,{corners:[],roi:[],selection:[],aspect:''});}
+const names=['左后','右后','右前','左前'];let current,image,activeVideo,activeURL,loadToken=0;
+for(const c of data.cases){const option=document.createElement('option');option.value=c.id;option.textContent=c.id+' · K='+(c.expectedPeople??'未核实');select.append(option);states.set(c.id,{corners:[],roi:[],selection:[],aspect:''});}
+if(data.defaultCaseId&&states.has(data.defaultCaseId))select.value=data.defaultCaseId;
 const state=()=>states.get(current.id);
 const convex=p=>p.length>=3&&p.every((a,i)=>{const b=p[(i+1)%p.length],c=p[(i+2)%p.length];return Number.isFinite(a.x)&&Number.isFinite(a.y)&&Math.abs((b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x))>1e-9;})&&new Set(p.map((a,i)=>{const b=p[(i+1)%p.length],c=p[(i+2)%p.length];return Math.sign((b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x));})).size===1;
 function stageDepthToWidth(){const value=state().aspect.trim();if(value==='')return undefined;const ratio=Number(value);if(!Number.isFinite(ratio)||ratio<=0)throw Error('stageDepthToWidth 必须为有限正数；未知请留空。');return ratio;}
@@ -29,13 +31,36 @@ let ratioError='',result;try{result=payload();}catch(error){ratioError=error.mes
 document.getElementById('save').disabled=!(hasData&&validCorners&&validROI&&!ratioError);
 document.getElementById('status').textContent=current.id+'：四角 '+s.corners.length+'/4，ROI '+s.roi.length+' 点，实际选人点 '+s.selection.length+'。'+(ratioError||(!validCorners||!validROI?'点序/凸多边形不合法，不能保存。':hasData?(result.floorCoordinates==='rectified-stage-width'?'可保存：使用舞台宽度单位，仍不等于物理标定验收。':'可保存：ROI + 框高单位，透视未校正。'):'尚未标注，未生成 setup。'));
 document.getElementById('preview').textContent=ratioError||JSON.stringify(result,null,2);
-document.getElementById('command').textContent=data.replayCommand??'请使用 run-slot-spread.ts 的 --setup-dir 指定保存目录；未知纵深时仅用 ROI + 框高单位。';
+document.getElementById('command').textContent=current.id.startsWith('studio-')?'保存 '+setupFileName(current)+' 后交给代理接入固定机位 ROI 实验；不要送入旧 case 的 slot-spread 链路。':data.replayCommand??'请使用 run-slot-spread.ts 的 --setup-dir 指定保存目录；未知纵深时仅用 ROI + 框高单位。';
 }
-function load(){current=data.cases.find(c=>c.id===select.value);aspect.value=state().aspect;image=null;const next=new Image();next.onload=()=>{image=next;canvas.width=next.width;canvas.height=next.height;draw();};next.src=current.imageData;}
+function setupFileName(entry){return entry.id+'.setup.json';}
+async function validateVideoFile(file,entry){
+if(!entry.id.startsWith('studio-')||!entry.fileName)throw Error('此入口只加载已登记的 studio 开发视频，请先选择 studio-ID。');
+if(file.name!==entry.fileName)throw Error('文件名不符：请为 '+entry.id+' 选择「'+entry.fileName+'」。封存或未登记视频不能加载。');
+if(file.size!==entry.byteSize)throw Error('文件大小不符，请选择盘点时的原视频，不要使用压缩、改剪或替代文件。');
+if(!globalThis.crypto?.subtle)throw Error('浏览器无法核对 SHA-256，请用新版 Edge 或 Chrome 打开本文件。');
+const sha=[...new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()))].map(v=>v.toString(16).padStart(2,'0')).join('');
+if(sha!==entry.sourceSHA256)throw Error('SHA-256 不符，未读取画面。请重新选择登记的原视频。');
+return sha;
+}
+function clearMedia(){loadToken++;image=null;if(activeVideo){activeVideo.pause();activeVideo.removeAttribute('src');activeVideo.load();activeVideo=null;}if(activeURL){URL.revokeObjectURL(activeURL);activeURL=null;}ctx.clearRect(0,0,canvas.width,canvas.height);document.getElementById('save').disabled=true;document.getElementById('preview').textContent='';}
+function load(){clearMedia();current=data.cases.find(c=>c.id===select.value);if(!current)return;aspect.value=state().aspect;document.getElementById('video-file').value='';document.getElementById('local-video').hidden=!!current.imageData;
+if(!current.imageData){canvas.width=current.imageSize.width;canvas.height=current.imageSize.height;document.getElementById('status').textContent=current.id+'：请选择「'+current.fileName+'」，核对 SHA-256 后显示首帧。';return;}
+const token=loadToken,next=new Image();next.onload=()=>{if(token!==loadToken)return;image=next;canvas.width=next.width;canvas.height=next.height;draw();};next.src=current.imageData;}
+async function loadVideoFile(file){
+clearMedia();const token=loadToken,entry=current;document.getElementById('status').textContent=entry.id+'：正在核对文件 SHA-256，尚未解码画面…';
+try{await validateVideoFile(file,entry);if(token!==loadToken)return;
+const video=document.createElement('video');activeVideo=video;video.muted=true;video.playsInline=true;video.preload='auto';activeURL=URL.createObjectURL(file);
+await new Promise((resolve,reject)=>{video.onerror=()=>reject(Error('原视频无法解码，请用新版 Edge/Chrome 并确认原片可以播放。'));video.onloadeddata=()=>{video.onloadeddata=null;if(entry.timestamp>0){video.onseeked=resolve;video.currentTime=entry.timestamp;}else resolve();};video.src=activeURL;video.load();});
+if(token!==loadToken)return;if(video.videoWidth!==entry.imageSize.width||video.videoHeight!==entry.imageSize.height)throw Error('视频尺寸与盘点记录不符，请重新选择登记原片。');
+image=video;canvas.width=video.videoWidth;canvas.height=video.videoHeight;draw();
+}catch(error){if(token===loadToken){clearMedia();document.getElementById('status').textContent=error.message;}}
+}
+document.getElementById('video-file').addEventListener('change',event=>{const file=event.target.files?.[0];if(file)return loadVideoFile(file);});
 select.addEventListener('change',load);mode.addEventListener('change',()=>{document.getElementById('instruction').textContent=mode.value==='corners'?'四角顺序：左后 → 右后 → 右前 → 左前。':mode.value==='roi'?'沿舞台 ROI 边缘依次点击至少三点，形成凸多边形。':'点击指定缺失人物的躯干位置；这仅更新诊断选人点，不会实现第5步种子规则。';});
 aspect.addEventListener('input',()=>{state().aspect=aspect.value;draw();});
-canvas.addEventListener('click',event=>{const r=canvas.getBoundingClientRect(),p={x:(event.clientX-r.left)*canvas.width/r.width,y:(event.clientY-r.top)*canvas.height/r.height},s=state(),list=mode.value==='corners'?s.corners:mode.value==='roi'?s.roi:s.selection;if(mode.value==='corners'&&list.length===4)return;list.push(p);draw();});
+canvas.addEventListener('click',event=>{if(!image)return;const r=canvas.getBoundingClientRect(),p={x:(event.clientX-r.left)*canvas.width/r.width,y:(event.clientY-r.top)*canvas.height/r.height},s=state(),list=mode.value==='corners'?s.corners:mode.value==='roi'?s.roi:s.selection;if(mode.value==='corners'&&list.length===4)return;list.push(p);draw();});
 document.getElementById('undo').addEventListener('click',()=>{const s=state();(mode.value==='corners'?s.corners:mode.value==='roi'?s.roi:s.selection).pop();draw();});
 document.getElementById('reset').addEventListener('click',()=>{states.set(current.id,{corners:[],roi:[],selection:[],aspect:''});aspect.value='';draw();});
-document.getElementById('save').addEventListener('click',()=>{const blob=new Blob([JSON.stringify(payload(),null,2)+'\n'],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=current.id+'.setup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});load();
+document.getElementById('save').addEventListener('click',()=>{if(document.getElementById('save').disabled)return;const blob=new Blob([JSON.stringify(payload(),null,2)+'\n'],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=setupFileName(current);a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});load();
 </script></main></body></html>

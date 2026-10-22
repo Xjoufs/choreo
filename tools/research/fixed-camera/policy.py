@@ -74,7 +74,20 @@ def verify_asset(policy, asset_id, purpose, source_override=None, *, persist_fra
         row['sourcePath'] = matches[0]['sourcePath']
     expected = host_path(row['sourcePath']).resolve()
     if source_override is not None and host_path(source_override).resolve() != expected:
-        raise ValueError('Source path differs from authorized recording')
+        if policy.get('version', 0) < 5 or host_path(source_override).resolve().parent != expected.parent:
+            raise ValueError('Source path differs from authorized recording')
+        inventory_path = policy.get('studioInventoryPath')
+        if not inventory_path:
+            raise ValueError('Source path differs from authorized recording')
+        if digest(inventory_path) != policy['studioInventorySHA256']:
+            raise ValueError('Inventory hash mismatch')
+        aliases = [item for item in read_json(inventory_path)['files']
+                   if item['id'] == asset_id and item['sha256'] == row.get('sourceSHA256')
+                   and item.get('renamedFromPath') and item.get('sourcePath')
+                   and host_path(item['sourcePath']).resolve() == expected
+                   and host_path(item['renamedFromPath']).resolve() == host_path(source_override).resolve()]
+        if len(aliases) != 1:
+            raise ValueError('Source path differs from authorized recording')
     if not row.get('sourceSHA256'):
         raise ValueError('Asset requires a pinned source hash before media access')
     if expected.stat().st_size != row['byteSize'] or digest(expected) != row['sourceSHA256']:

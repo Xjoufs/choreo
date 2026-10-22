@@ -1,13 +1,13 @@
 {
   "schema": "choreostage-fixed-camera-suite-policy-v4",
-  "version": 4,
-  "date": "2026-10-13",
+  "version": 5,
+  "date": "2026-10-18",
   "timezone": "Asia/Tokyo",
   "legacyPolicyPath": "C:/Users/zhou_/.codex/worktrees/2842/Visualizing Dance Choreography/.tmp-tests/ten-hour-evaluation-20261007/generalization-runtime/SUITE_POLICY.json",
   "legacyPolicySHA256": "54eb5423ac81275ee13326aac8df4108fe569bd15d9b1adf4e27045a9c375f33",
-  "studioInventoryPath": "C:/Users/zhou_/Documents/Visualizing Dance Choreography/.tmp-tests/research/2026-10-13-fixed-camera-tracking/inventory-refresh-02/STUDIO_INVENTORY.json",
-  "studioInventorySHA256": "ee49bceb8ad8e4502eb82fad2d75a873964a095ef7fb49923d252423ca8fcf5d",
-  "previousPolicySHA256": "8a52de4187b6e0e57ed568b3cbc41a4fc404194aaff78082a81a749445cf6355",
+  "studioInventoryPath": "C:/Users/zhou_/Documents/Visualizing Dance Choreography/.tmp-tests/research/2026-10-13-fixed-camera-tracking/source-renames-20261018/STUDIO_INVENTORY.json",
+  "studioInventorySHA256": "9d74b87edc2aec9f957c9b62ff8f24453deaace5093efc96e136c40b910cb274",
+  "previousPolicySHA256": "3855ccfc86e86dd7126cf254cf5bd9160f6b9391c5f3f1c469857d249a3ae2b9",
   "legacyPolicyUsage": "Historical metadata only. Do not pass this policy to legacy runners. Legacy partitions remain unchanged; fixedCameraScope is authoritative for this direction.",
   "fixedCameraScope": {
     "developmentIds": ["case1", "case3", "studio-01", "studio-03", "studio-05", "studio-06", "studio-08", "studio-10", "studio-11"],
@@ -28,8 +28,8 @@
   "studioCases": [
     {
       "id": "studio-01", "namespace": "studio", "partition": "development",
-      "fileName": "case1，4人（多人伴舞）.mp4",
-      "sourcePath": "C:\\Users\\zhou_\\Desktop\\case2.0\\case1，4人（多人伴舞）.mp4",
+      "fileName": "studio-01.mp4",
+      "sourcePath": "C:\\Users\\zhou_\\Desktop\\case2.0\\studio-01.mp4",
       "sourceSHA256": "a0c51a2e41ef3f1e7cbbfc4321f5cb2b0489aae2cd3c644fe75ac9381a09c207",
       "byteSize": 93885880, "durationSeconds": 34.167756,
       "width": 2560, "height": 1440, "nominalFrameRate": "60/1",
@@ -41,8 +41,8 @@
     },
     {
       "id": "studio-02", "namespace": "studio", "partition": "sealed",
-      "fileName": "case2，5人.mp4",
-      "sourcePath": "C:\\Users\\zhou_\\Desktop\\case2.0\\case2，5人.mp4",
+      "fileName": "studio-02.mp4",
+      "sourcePath": "C:\\Users\\zhou_\\Desktop\\case2.0\\studio-02.mp4",
       "sourceSHA256": "d15e769991401d157978357637bc3c81adc9df45f9f66cc1661f4ea3f69ada8a",
       "byteSize": 48819538, "durationSeconds": 15.251267,
       "width": 2560, "height": 1440, "nominalFrameRate": "60/1",
@@ -52,8 +52,8 @@
     },
     {
       "id": "studio-03", "namespace": "studio", "partition": "development",
-      "fileName": "case3，5人.mp4",
-      "sourcePath": "C:\\Users\\zhou_\\Desktop\\case2.0\\case3，5人.mp4",
+      "fileName": "studio-03.mp4",
+      "sourcePath": "C:\\Users\\zhou_\\Desktop\\case2.0\\studio-03.mp4",
       "sourceSHA256": "d625d329b5ac53010e1f1937ba4941c821dc0cc402c32b060a6f9298de08a99e",
       "byteSize": 78306456, "durationSeconds": 30.367478,
       "width": 2560, "height": 1440, "nominalFrameRate": "60/1",
@@ -63,8 +63,8 @@
     },
     {
       "id": "studio-04", "namespace": "studio", "partition": "sealed",
-      "fileName": "case4，4人.mp4",
-      "sourcePath": "C:\\Users\\zhou_\\Desktop\\case2.0\\case4，4人.mp4",
+      "fileName": "studio-04.mp4",
+      "sourcePath": "C:\\Users\\zhou_\\Desktop\\case2.0\\studio-04.mp4",
       "sourceSHA256": "767e8e3f3c147bb241ecea4c51dd26276447444ee483805eb3700adf0da21fda",
       "byteSize": 16638609, "durationSeconds": 12.398333,
       "width": 2560, "height": 1440, "nominalFrameRate": "60/1",
@@ -74,8 +74,8 @@
     },
     {
       "id": "studio-05", "namespace": "studio", "partition": "development",
-      "fileName": "case5，4人.mp4",
-      "sourcePath": "C:\\Users\\zhou_\\Desktop\\case2.0\\case5，4人.mp4",
+      "fileName": "studio-05.mp4",
+      "sourcePath": "C:\\Users\\zhou_\\Desktop\\case2.0\\studio-05.mp4",
       "sourceSHA256": "78b4d4f978d579a2a6153b59a81af6950a11cf30a4d0b7734850a28285c22cf5",
       "byteSize": 16523517, "durationSeconds": 10.566344,
       "width": 2560, "height": 1440, "nominalFrameRate": "60/1",
@@ -186,12 +186,32 @@
     "accessMode": "ALL_REGISTERED_DEVELOPMENT",
     "orderMode": "RECOMMEND_FIRST_UNFINISHED_NO_AUTOMATIC_ANNOTATION",
     "advanceRequires": "EXPLICIT_USER_CONFIRMATION_NO_AUTOMATIC_QUEUE_ADVANCE",
-    "acceptedExistingBundles": [{
-      "assetId": "studio-05",
-      "bundleSHA256": "094d2b4baaba63e0f85032a4bb0708fad6c3b0204c9d2561940404d67c13d83b",
-      "policySHA256": "8a52de4187b6e0e57ed568b3cbc41a4fc404194aaff78082a81a749445cf6355",
-      "sourceSHA256": "78b4d4f978d579a2a6153b59a81af6950a11cf30a4d0b7734850a28285c22cf5"
-    }],
+    "acceptedExistingBundles": [
+      {
+        "assetId": "studio-05",
+        "bundleSHA256": "094d2b4baaba63e0f85032a4bb0708fad6c3b0204c9d2561940404d67c13d83b",
+        "policySHA256": "8a52de4187b6e0e57ed568b3cbc41a4fc404194aaff78082a81a749445cf6355",
+        "sourceSHA256": "78b4d4f978d579a2a6153b59a81af6950a11cf30a4d0b7734850a28285c22cf5"
+      },
+      {
+        "assetId": "studio-01",
+        "bundleSHA256": "48a236e854bd084fdd85dfcb786490d04795d14cd1c5d996c23302d36da0585a",
+        "policySHA256": "cc74acb8132ecffafd0289dc5a0eb0f6bf54273f091429289e82c478956d67e1",
+        "sourceSHA256": "a0c51a2e41ef3f1e7cbbfc4321f5cb2b0489aae2cd3c644fe75ac9381a09c207"
+      },
+      {
+        "assetId": "studio-06",
+        "bundleSHA256": "c2dcc9fcd80beef461c104b0a12b47c053077fd7cee837e8df520df82a70c7e1",
+        "policySHA256": "3855ccfc86e86dd7126cf254cf5bd9160f6b9391c5f3f1c469857d249a3ae2b9",
+        "sourceSHA256": "fc7f661cab1a6d43092321c960518db1b0e4963d7c9691a02f4165ea29911308"
+      },
+      {
+        "assetId": "studio-10",
+        "bundleSHA256": "03a27e6d161d70aa3cdadc53a39ee5ab8a05042041049e079a6337e7ce029f91",
+        "policySHA256": "cc74acb8132ecffafd0289dc5a0eb0f6bf54273f091429289e82c478956d67e1",
+        "sourceSHA256": "bb12049d388657dc87f17a2e1066dc8ace8bb3916c2cec601a37ca1a80cdcfdb"
+      }
+    ],
     "allowedIds": ["case1", "case3", "studio-01", "studio-03", "studio-05", "studio-06", "studio-08", "studio-10", "studio-11"],
     "unlockOtherStudioRequires": "EXPLICIT_USER_PILOT_CONFIRMATION",
     "userPilotConfirmed": true,

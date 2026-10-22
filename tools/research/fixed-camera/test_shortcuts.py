@@ -307,7 +307,7 @@ class ShortcutTests(unittest.TestCase):
         self.key('e',state=4)
         self.assertEqual(len(list((self.case.bundle.parent/'user-annotations').glob('sampled-truth-*.json'))),1)
         self.key('s',state=4)
-        self.assertEqual(len(list((self.case.bundle.parent/'user-annotations').glob('draft-*.json'))),3)
+        self.assertEqual(len(list((self.case.bundle.parent/'user-annotations').glob('draft-*.json'))),4)
 
     def test_soft_deletion_survives_draft_and_manual_truth_box_is_clickable(self):
         self.one_dancer()

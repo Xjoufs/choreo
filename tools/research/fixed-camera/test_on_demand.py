@@ -42,7 +42,7 @@ class OnDemandTests(unittest.TestCase):
             inventory.write_text(json.dumps({'files':[dict(id='studio-10', sha256=digest(source), sourcePath=str(source))]}))
             policy.update(studioInventoryPath=str(inventory), studioInventorySHA256=digest(inventory))
             p = root/'policy.json'
-            p.write_text(json.dumps(policy))
+            p.write_bytes(json.dumps(policy, indent=2).encode('utf-8'))
             bundle = dict(schema='fixed-camera-pilot-v1', asset_id='studio-10', source_sha256=digest(source),
                           policy_sha256=digest(p), width=32, height=24, media_mode='original_on_demand',
                           frames=[dict(index=i, pts=i/30, detector_ran=i%3==0, detections=[]) for i in range(9)], tracklets=[])
@@ -60,6 +60,16 @@ class OnDemandTests(unittest.TestCase):
             finally:
                 reader.close()
             self.assertEqual({str(f.relative_to(root)):digest(f) for f in root.rglob('*') if f.is_file()}, before)
+            pinned_policy = p.read_bytes()
+            p.write_bytes(pinned_policy.replace(b'\n', b'\r\n'))
+            self.assertNotEqual(digest(p), bundle['policy_sha256'])
+            self.assertEqual(bundle_io.load_bundle(b, p), bundle)
+            changed = json.loads(p.read_text('utf-8'))
+            changed['annotation']['currentStudioId'] = 'studio-05'
+            p.write_text(json.dumps(changed, indent=2))
+            with self.assertRaisesRegex(ValueError, 'Bundle policy/schema mismatch'):
+                bundle_io.load_bundle(b, p)
+            p.write_bytes(pinned_policy)
             for key, value in [('source_path', str(source)), ('image', 'copy.jpg')]:
                 bad = copy.deepcopy(bundle)
                 if key == 'image':

@@ -190,6 +190,39 @@ class ScoringMaskTests(unittest.TestCase):
 
 
 class VisibilityUITests(unittest.TestCase):
+    def test_restore_visual_review_does_not_expand_the_reviewed_queue(self):
+        with app_fixture() as app:
+            app.session['truth'] = [r for r in app.session['truth'] if r['frame_index'] == 0]
+            row = gt.make_row(2, 'target', 1, None, 'occluded_proposal')
+            row.update(visibility='occluded', suggestion_reasons=['consecutive_missing_sampled_boxes'],
+                       review_id='R001', review_state='needs_human', review_basis='Needs a human.')
+            gt.put_truth(app.session, row)
+            before = copy.deepcopy(app.session['truth'])
+            draft = app.bundle_path.parent/'agent-review.json'
+            save_draft(app.session, draft)
+            app.restore(draft)
+            self.assertEqual(app.session['truth'], before)
+            self.assertEqual(len(app.occlusion_suggestions), 1)
+            self.assertEqual(app.occlusion_suggestions[0]['frame_indices'], [2])
+            self.assertFalse(app.dirty)
+
+    def test_agent_doubt_is_shown_and_not_silently_confirmed_as_occlusion(self):
+        with app_fixture() as app:
+            app.session['truth'] = [r for r in app.session['truth'] if r['frame_index'] == 0]
+            gt.propose_occlusions(app.session)
+            for row in app.session['truth']:
+                if row['provenance'] == 'occluded_proposal':
+                    row.update(review_id='R001', review_state='needs_human', review_tendency='visible',
+                               review_basis='人物可见，但候选框与原编号冲突。')
+            app.next_occlusion()
+            self.assertIn('R001', app.hint.get())
+            self.assertIn('人物可见', app.hint.get())
+            before = copy.deepcopy(app.session['truth'])
+            with patch('annotate.messagebox.askyesno', return_value=False):
+                app.confirm_occlusion()
+            self.assertEqual(app.session['truth'], before)
+            self.assertIn('取消', app.hint.get())
+
     def test_range_uncertain_immediately_updates_review_count_and_exports(self):
         with app_fixture() as app:
             gt.confirm_available_range(app.session, 0, 5)

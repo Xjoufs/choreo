@@ -527,6 +527,8 @@ class AnnotationApp:
             raise ValueError('尚未选择人物框；请点击画面中的候选或人工框，再按 D 删除。')
         self.remember()
         self.session['truth'] = [r for r in self.session['truth'] if not (r['frame_index'] == self.index and r['object_id'] == self.selected_truth)]
+        if row is not None:
+            gt.invalidate_rule_anchors(self.session, self.index, row['dancer_id'])
         if detection_id is not None:
             ignored = dict(frame_index=self.index,detection_id=detection_id)
             if ignored not in self.session['ignored_detections']:
@@ -605,11 +607,19 @@ class AnnotationApp:
         self.dancer_id.set(str(item['dancer_id']))
         self.go(item['start_frame'])
         self.hint.set(f'建议：{item["dancer_id"]} 号第 {item["start_frame"]}–{item["end_frame"]} 帧遮挡（{len(item["frame_indices"])} 个检测帧）。请观看该段；Enter 确认整段；看得见时选框按 C，分不清按 Shift+U。建议不是真值。')
+        if item.get('review_state') == 'needs_human':
+            tendency = {'visible':'人物可见', 'mixed':'可见与遮挡混合', 'occluded':'可能遮挡'}.get(item.get('review_tendency'), '拿不准')
+            self.hint.set(f'待你判断 {item["review_id"]}：{item["dancer_id"]} 号 {item["start_frame"]}–{item["end_frame"]} 帧，剩余 {len(item["frame_indices"])} 个采样帧。代理倾向：{tendency}。{item.get("review_basis", "")} 看得见时选框按 C；确实遮挡才按 Enter；分不清按 Shift+U。J 下一段。')
 
     def confirm_occlusion(self):
         if self.active_occlusion is None:
             raise ValueError('请先按 J 查看一段遮挡建议，观看后再按 Enter 确认；或用 O 自选起止帧。')
         start,end = int(self.start_frame.get()),int(self.end_frame.get())
+        if self.active_occlusion.get('review_state') == 'needs_human':
+            if not messagebox.askyesno('确认剩余帧确实遮挡',
+                    '此段代理拿不准，可能有人物可见或编号冲突。\n只有亲自看过、确定剩余建议帧都被遮挡才确认。\n看得见请取消后选框按 C；分不清可用 Shift+U。', parent=self.root):
+                self.hint.set('已取消确认，原标注未改变。请选框按 C 修正，或标为分不清；J 可查看下一段。')
+                return
         self.remember()
         gt.confirm_occlusion_suggestion(self.session,int(self.dancer_id.get()),start,end)
         self.active_occlusion = None
@@ -702,6 +712,7 @@ class AnnotationApp:
             self.restore(path)
 
     def restore(self,path):
+        saved = read_json(path)
         self.session = open_draft(self.bundle,self.bundle_hash,path)
         self.session.setdefault('expected_k',max(int(self.reference_k or 1),max((s['dancer_id'] for s in self.session['setup']),default=1)))
         self.session.setdefault('ignored_detections',[])
@@ -709,7 +720,10 @@ class AnnotationApp:
         self.paused_gap = None
         self.active_occlusion = None
         before = copy.deepcopy(self.session['truth'])
-        if self.next_dancer() is None:
+        visual_review = any(r.get('provenance') == 'agent_reviewed' or r.get('review_state') == 'needs_human'
+                            for r in self.session['truth'])
+        complete_snapshot = saved.get('proposal_state_complete') is True or bool(saved.get('editable_draft'))
+        if self.next_dancer() is None and not visual_review and not complete_snapshot:
             gt.propose_occlusions(self.session)
         self.dirty = before != self.session['truth']
         self.resume_guidance()
@@ -721,9 +735,13 @@ class AnnotationApp:
         if self.next_dancer() is not None:
             raise ValueError('尚未选满 K 位主舞，不能正式导出；请回到①完成选人或修改 K。')
         value = gt.export_truth(self.session,allow_partial=True)
+        draft_path = self.output_path('draft')
+        save_draft(self.session,draft_path)
+        value['editable_draft'] = dict(file=draft_path.name,sha256=digest(draft_path))
         path = self.output_path('sampled-truth')
         save_json_new(path,value)
-        self.hint.set(f'已导出检测帧；待分配检测 {len(value["pending"]["frame_indices"])} 帧，缺确认状态 {value["pending"]["identity_frame_count"]} 个人物帧，未复核 {len(value["pending"]["unreviewed_frame_indices"])} 帧：'+str(path))
+        self.dirty = False
+        self.hint.set(f'已导出检测帧并同步保存完整草稿（未自动确认候选）；待分配检测 {len(value["pending"]["frame_indices"])} 帧，缺确认状态 {value["pending"]["identity_frame_count"]} 个人物帧，未复核 {len(value["pending"]["unreviewed_frame_indices"])} 帧：'+str(path))
 
     def close(self):
         if not self.dirty or messagebox.askyesno('未保存','关闭并放弃未保存改动？',parent=self.root):
@@ -871,7 +889,7 @@ class AnnotationApp:
                 self.tracklet_list.see(j)
         self.truth_list.delete(0,'end')
         for j,r in enumerate(self.current_truth()):
-            state = {'visible':'可见','occluded':'遮挡','uncertain':'分不清','unverifiable':'分不清','out_of_view':'出画'}[r['visibility']]
+            state = {'visible':'可见','occluded':'遮挡','uncertain':'分不清','unverifiable':'分不清','out_of_view':'出画','interpolated':'插值（不计分）'}[r['visibility']]
             self.truth_list.insert('end',f'{r["dancer_id"] or r["role"]} | {state} | {"建议（未确认）" if r["provenance"] == "occluded_proposal" else r["provenance"]}')
             if r['bbox'] is not None and r['object_id'] not in drawn_truth:
                 self.person_box(r['bbox'],r['dancer_id'] if r['role'] == 'target' else None,

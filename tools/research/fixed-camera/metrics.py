@@ -5,7 +5,7 @@ from ground_truth import iou, reviewed_row, scoring_row
 
 def scoring_frames(value, require_complete=True):
     if (value.get('schema') != 'fixed-camera-human-truth-v2' or
-            value.get('truth_authority') != 'human_image_review' or
+            value.get('truth_authority') not in ('human_image_review', 'human_and_agent_image_review', 'mixed_review_with_rule_completion') or
             value.get('status') not in ('COMPLETE', 'PENDING_HUMAN_CONFIRMATION')):
         raise ValueError('评分只接受检测采样帧的 v2 人工真值；请先重新导出，不能读取演示或旧插值真值。')
     if require_complete and value['status'] != 'COMPLETE':
@@ -51,6 +51,11 @@ def classify_predictions(value, predictions, require_complete=True):
         if frame['score_exclusion']:
             row.update(evaluation='excluded', exclusion_reason=frame['score_exclusion'])
         elif row['dancer_id'] in frame['excluded_dancer_ids']:
+            state = next(r for r in frame['review_states'] if r.get('role') == 'target' and r['dancer_id'] == row['dancer_id'])
+            if state.get('visibility') == 'interpolated':
+                row.update(evaluation='excluded', exclusion_reason='interpolated_identity')
+                result.append(row)
+                continue
             overlaps = sorted(r['dancer_id'] for r in frame['truth'] if r.get('role') == 'target' and
                               r['dancer_id'] != row['dancer_id'] and r.get('bbox') is not None and
                               row.get('bbox') is not None and iou(row['bbox'], r['bbox']) > .3)

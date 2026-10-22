@@ -3,6 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {selectionDiagnostic} from './selection-diagnostics.ts';
 import {authorizeCase,authorizePath} from './funnel-policy.ts';
+import {injectStageData} from './build-stage-setup.mjs';
 
 const out=path.resolve(process.argv[2]??'.tmp-tests/research/2026-10-10-observations-formations');
 const read=(p:string)=>JSON.parse(fs.readFileSync(p,'utf8').replace(/^\uFEFF/,''));
@@ -32,7 +33,7 @@ const catalog=inputs.cases.map((c:any)=>{
 const relativeOut=path.relative(process.cwd(),out).replaceAll('\\','/');
 const stageData={cases:catalog,relativeInputs:relativeOut+'/inputs.json',relativeSetup:relativeOut+'/setup',relativeOutputAfterSetup:relativeOut+'/after-setup'};
 const template=fs.readFileSync('tools/research/stage-setup.html','utf8');
-fs.writeFileSync(path.join(out,'stage-setup.html'),template.replace('__STAGE_DATA__',JSON.stringify(stageData).replaceAll('<','\\u003c')));
+fs.writeFileSync(path.join(out,'stage-setup.html'),injectStageData(template,stageData));
 write(path.join(out,'stage-catalog.json'),{...stageData,cases:catalog.map(({imageData,...c}:any)=>c)});
 const step5=`# 第5步预备记录（本次不实施）\n\n- 外观门限使用跨时间的同人正样本，不使用同帧 jitter。1341角色1已有31/31跨时间seed分量样本低于tau=0.8855199651，中位数0.8013252931。已有分量有幸存者偏差：不能据此证明全部真实样本必然更低，应在开发集补跨时间、遮挡前后和背身样本，并独立确认身份后校准/冻结SHA-256。\n- 种子取setup帧前后2秒内与选人点匹配的保守短轨迹；用户可自选所有目标可见的setup帧；不要求第0帧检测完整。\n- 本次未实施身份短轨迹、全局K分配、外观门限校准、前后2秒种子或setup帧选择器；现有四角工具仅使用已解码首帧。\n`;
 fs.writeFileSync(path.join(out,'step5-notes.md'),step5);

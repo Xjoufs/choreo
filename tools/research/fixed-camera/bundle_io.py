@@ -1,5 +1,6 @@
 """Guarded bundle and independent annotation persistence."""
 import copy
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -33,7 +34,12 @@ def load_bundle(bundle_path, policy_path):
     record = verify_asset(policy, bundle['asset_id'], 'annotation', bundle.get('source_path'), persist_frames=cached)
     if not cached and ('source_path' in bundle or any('image' in f or 'image_sha256' in f for f in bundle['frames'])):
         raise ValueError('Hash-only bundle must not contain source paths or copied preview references')
-    validate_bundle_policy(bundle, digest(bundle_path), policy, digest(policy_path))
+    policy_hash = digest(policy_path)
+    # Git may convert LF to CRLF; accept only an exact pinned LF byte hash.
+    lf_hash = hashlib.sha256(Path(policy_path).read_bytes().replace(b'\r\n', b'\n')).hexdigest()
+    if lf_hash == bundle['policy_sha256']:
+        policy_hash = lf_hash
+    validate_bundle_policy(bundle, digest(bundle_path), policy, policy_hash)
     if bundle['source_sha256'] != record['sourceSHA256']:
         raise ValueError('Bundle source hash mismatch')
     if not bundle['frames']:
@@ -113,6 +119,7 @@ def save_draft(session, path):
     if 'ignored_detections' in session:
         value['ignored_detections'] = copy.deepcopy(session['ignored_detections'])
     value['status'] = 'DRAFT_NOT_GROUND_TRUTH'
+    value['proposal_state_complete'] = True
     if 'expected_k' in session:
         value['expected_k'] = session['expected_k']
     save_json_new(path, value)
@@ -121,7 +128,20 @@ def save_draft(session, path):
 def open_draft(bundle, bundle_hash, path):
     data = read_json(path)
     if data.get('schema') in ('fixed-camera-human-truth-v1', 'fixed-camera-human-truth-v2'):
-        return session_from_truth(bundle, bundle_hash, data)
+        if 'editable_draft' not in data:
+            return session_from_truth(bundle, bundle_hash, data)
+        if (data.get('bundle_sha256') != bundle_hash or data.get('asset_id') != bundle['asset_id'] or
+                data.get('source_sha256') != bundle['source_sha256']):
+            raise ValueError('导出与草稿不属于当前视频；请重新选择对应的标注文件。')
+        reference = data['editable_draft']
+        name = reference.get('file') if isinstance(reference, dict) else None
+        if not isinstance(name, str) or not name or '/' in name or '\\' in name or ':' in name or name in ('.', '..'):
+            raise ValueError('导出关联的草稿路径无效；请从同一保存目录打开完整草稿。')
+        parent = Path(path).resolve().parent
+        companion = (parent/name).resolve()
+        if companion.parent != parent or not companion.is_file() or digest(companion) != reference.get('sha256'):
+            raise ValueError('导出关联的完整草稿缺失或 SHA-256 不符；请找回原草稿，保留两份文件在同一目录，不要重新标注。')
+        data = read_json(companion)
     if data.get('schema') != 'fixed-camera-human-session-v1' or data.get('bundle_sha256') != bundle_hash:
         raise ValueError('Draft belongs to a different bundle')
     if data['asset_id'] != bundle['asset_id'] or data['source_sha256'] != bundle['source_sha256']:
@@ -158,7 +178,7 @@ def open_draft(bundle, bundle_hash, path):
 
 def session_from_truth(bundle, bundle_hash, data):
     if (data.get('schema') not in ('fixed-camera-human-truth-v1', 'fixed-camera-human-truth-v2') or
-            data.get('truth_authority') != 'human_image_review' or
+            data.get('truth_authority') not in ('human_image_review', 'human_and_agent_image_review', 'mixed_review_with_rule_completion') or
             data.get('status') not in (None, 'COMPLETE', 'PENDING_HUMAN_CONFIRMATION') or
             data.get('bundle_sha256') != bundle_hash or data.get('asset_id') != bundle['asset_id'] or
             data.get('source_sha256') != bundle['source_sha256']):
@@ -178,7 +198,7 @@ def session_from_truth(bundle, bundle_hash, data):
                 gt.validate_box(session, row['bbox'])
             if row['detection_id'] is not None:
                 gt.detection(session, index, row['detection_id'])
-            if 'interpolated' in row['provenance']:
+            if 'interpolated' in row['provenance'] and not gt.rule_completed(row):
                 row['original_provenance'] = row['provenance']
                 row['provenance'] = 'interpolated_proposal' if index in session['annotation_frame_indices'] else 'interpolated'
                 row['user_confirmed'] = False
