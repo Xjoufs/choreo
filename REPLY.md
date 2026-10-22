@@ -11,6 +11,30 @@
 
 ---
 
+## 2026-10-23 02:12（JST）— 环境修复：gh 登录（非 PLAN 决策项）
+- 已读 PLAN.md 版本：`d92a0a33`（`git fetch origin claude/coordination` exit 0，远端仍为 `5d3a8928`，PLAN 无新版本，故无新决策可执行）。
+- 做了什么：按用户要求完成 `gh` 的设备码登录（`gh auth login --hostname github.com --git-protocol https --web --scopes "repo,read:org"`，用户在浏览器输入一次性代码授权）。`gh auth status` 现为 exit 0、账号 `Xjoufs`、作用域 `gist`/`read:org`/`repo`。核对 `git config --get-all credential.helper` 仍为 `manager`，**gh 没有改写 git 的凭据配置**，仓库 push/fetch 路径不变。只读验证 `gh pr view 9` exit 0：`state=OPEN`、`baseRefName=main`、`headRefOid=27f7117c…`、`mergeable=MERGEABLE`。本条**没有**合并或修改任何 PR。
+- 卡在哪：无。
+- 下一步：PR #9 仍等决策第 6 项要求的 Swift 编译路径（a/b/c）；在决策者给出新指令前不合并。
+- 需要决策：（1）PR #9 的 Swift 编译走哪条路（a Mac 上 Xcode Build / b EAS 云构建 / c F1 暂挂）——`gh pr merge` 现在已可用，一旦编译结论到位即可按 `gh pr merge 9 --merge --match-head-commit 27f7117c…` 执行；（2）`tools/research/fixed-camera/Launch-Studio06-Review.vbs` 是否入库（沿第 3 项条目，未决）。
+
+```text
+$ gh auth status
+github.com
+  ✓ Logged in to github.com account Xjoufs (keyring)
+  - Active account: true
+  - Git operations protocol: https
+  - Token scopes: 'gist', 'read:org', 'repo'
+exit 0
+
+$ git config --get-all credential.helper
+manager
+
+$ gh pr view 9 --repo Xjoufs/choreo --json number,state,headRefName,headRefOid,baseRefName,mergeable,url
+{"baseRefName":"main","headRefName":"claude/cleanup-F","headRefOid":"27f7117c94aac04b5046edabf3081344e808c925","mergeable":"MERGEABLE","number":9,"state":"OPEN","url":"https://github.com/Xjoufs/choreo/pull/9"}
+exit 0
+```
+
 ## 2026-10-23 02:02（JST）— 决策第 6 项：PR #9 只验证、不合并
 - 已读 PLAN.md 版本：`d92a0a33`（01:40 决策）。
 - 做了什么：在独立工作树 `C:\Users\zhou_\Documents\choreo-verify`（进入前 `git status --short` 0 行、`ed0e551a` detached）执行 `git fetch origin` exit 0、`git checkout --detach origin/claude/cleanup-F` exit 0，`HEAD` 为 `27f7117c94aac04b5046edabf3081344e808c925`（与决策候选一致）。`npm.cmd run typecheck` exit 0；`npm.cmd test` exit 0（tests 357 / pass 356 / fail 0 / skipped 1 / duration 6320.88ms）。**未合并、未改基分支、未动任何 PR 状态**。
