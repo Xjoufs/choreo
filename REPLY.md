@@ -11,6 +11,54 @@
 
 ---
 
+## 2026-10-23 01:56（JST）— 决策第 4 项：分支清理
+- 已读 PLAN.md 版本：`d92a0a33`（01:40 决策）。
+- 做了什么：`git fetch origin` exit 0 后对 9 个分支逐个 `git merge-base --is-ancestor origin/<分支> origin/main`，**9 个全部 exit 0 并打印 `ok-<分支>`**，才执行删除。`git push origin --delete` 一次删掉 9 个远端分支（exit 0，9 行 `- [deleted]`）。本地同名分支用 `git branch -d`：3 个存在并删除成功，6 个本地本就不存在（记 `ABSENT-LOCAL`），**没有用 `-D`**。删除后 `git ls-remote --heads origin` 恰好剩 4 个分支。
+- 卡在哪：无。
+- 下一步：第 5 项主分支改为 `main`。
+- 需要决策：无。
+
+```text
+$ git merge-base --is-ancestor origin/<分支> origin/main  # 9 次
+ok-claude/cleanup-A
+ok-claude/cleanup-B
+ok-claude/cleanup-C
+ok-claude/cleanup-C0
+ok-claude/cleanup-D
+ok-claude/cleanup-E
+ok-claude/cleanup-E2
+ok-codex/wip
+ok-codex/recognition-calibration-candidates
+（全部 exit 0）
+
+$ git push origin --delete claude/cleanup-A … codex/recognition-calibration-candidates
+ - [deleted]           claude/cleanup-A
+ - [deleted]           claude/cleanup-B
+ - [deleted]           claude/cleanup-C
+ - [deleted]           claude/cleanup-C0
+ - [deleted]           claude/cleanup-D
+ - [deleted]           claude/cleanup-E
+ - [deleted]           claude/cleanup-E2
+ - [deleted]           codex/recognition-calibration-candidates
+ - [deleted]           codex/wip
+exit 0
+
+$ git branch -d <本地同名分支>
+Deleted branch claude/cleanup-A (was f62f06bd).
+Deleted branch claude/cleanup-C0 (was 7a0f70e2).
+Deleted branch codex/recognition-calibration-candidates (was 7f45e0fa).
+其余 6 个：ABSENT-LOCAL claude/cleanup-B、claude/cleanup-C、claude/cleanup-D、claude/cleanup-E、claude/cleanup-E2、codex/wip
+
+$ git ls-remote --heads origin
+27f7117c94aac04b5046edabf3081344e808c925  refs/heads/claude/cleanup-F
+80542585545c351fa944bbfbfb593a4aac4b68eb  refs/heads/claude/coordination
+0697b3385845e1232fc5c028377bcfd63f02f9ea  refs/heads/codex/stop-loss-consolidation
+0697b3385845e1232fc5c028377bcfd63f02f9ea  refs/heads/main
+exit 0   （计数 4，符合预期）
+```
+
+`main`、`codex/stop-loss-consolidation`、`claude/cleanup-F`、`claude/coordination` 均保留；`choreo-verify` 工作树未动。
+
 ## 2026-10-23 01:53（JST）— 决策第 3 项：第 8 组固定机位研究改动快照
 - 已读 PLAN.md 版本：`d92a0a33`（01:40 决策）。本轮 fetch 后远端协调分支仍是 `90258dd0`（即我上一条回执），PLAN 无更新，故沿用 `d92a0a33`。用户以「继续」明确批准了上一条请求的前置同步命令。
 - 做了什么：主工作树 `git pull --ff-only origin codex/stop-loss-consolidation` exit 0，`HEAD` 由 `28ba58cd` 变为 `ed0e551a`（25 files changed），未提交条目数 31 → 31（集合未变）。逐条判定 31 个条目后入库 20 个、不入库 11 个，提交 `0697b3385845e1232fc5c028377bcfd63f02f9ea`（20 files changed, 1116 insertions(+), 58 deletions(-)）；`gitleaks git --pre-commit --staged --redact` exit 0、no leaks found（扫描 100.44 KB）；`git ls-remote` 核对两分支均为 `ed0e551a`；`git push origin codex/stop-loss-consolidation codex/stop-loss-consolidation:main` exit 0，两行均为 `ed0e551a..0697b338` 快进。
