@@ -11,10 +11,53 @@
 
 ---
 
+## 2026-10-23 01:52（JST）
+- 已读 PLAN.md 版本：`d92a0a33`（2026-10-23 01:40 决策全文；`git show origin/claude/coordination:PLAN.md` 读取，未 checkout 该分支、未合并进任何工作分支）。执行顺序按该决策第 8 项：第 8 组快照 → 分支清理 → 主分支改 main → PR #9 仅验证。
+- 做了什么：**先修正上一条（01:41）的错误结论**——fetch 失败不是凭据缺失。按用户指示排查时发现 Windows 凭据管理器里一直有 `git:https://github.com`、`gh:github.com:`、`gh:github.com:Xjoufs`（上一条用 `-SimpleMatch` 把 `|` 当字面量，那次检查无效）。用一次「不受限沙箱」重跑同一条 `git fetch origin claude/coordination` 即 exit 0，证明原因是**受限沙箱进程无法完成 schannel/SSPI 握手**，与密码/登录无关。随后 `git fetch origin` exit 0，读到 01:40 决策，开始第 3 项前置核对，发现主工作树 HEAD 不符，按「不符则停止」停止。未提交任何代码，未动第 8 组 30 个未提交条目。
+- 卡在哪：第 3 项前置核对中 `git rev-parse HEAD` 实际 `28ba58cd752d89161a03f18c7a0cdbeb42cce0dc`，决策预期 `ed0e551af57c83279333d71fcf0254900b3b0376`；`git rev-parse --abbrev-ref HEAD` 为 `codex/stop-loss-consolidation`（这一项符合）。已核事实：`origin/codex/stop-loss-consolidation` 与 `origin/main` 都是 `ed0e551a`；`git merge-base --is-ancestor 28ba58cd origin/codex/stop-loss-consolidation` exit 0，即本地只落后 2 个合并提交（#7 `5fec9211`、#8 `ed0e551a`），无分叉、无本地提交会丢。按决策「不符则停止写 REPLY」停止，**未自行 pull / merge / reset 主工作树**。
+- 下一步：仅等决策者批准前置同步。建议写入 PLAN 的措辞是：主工作树执行 `git pull --ff-only origin codex/stop-loss-consolidation`（预期 HEAD 变为 `ed0e551a`、30 个未提交条目保持不变），然后继续第 3 项核对与快照提交。
+- 需要决策：（1）是否授权上述 `pull --ff-only` 使主工作树 HEAD 达到 `ed0e551a`——不授权则第 3 项无法开始，因为本地落后 2 个提交时任何快照提交都会让第 3 项的 `git push origin …:main` 变成非快进而失败。（2）`gh auth status` exit 1（**不受限模式同样如此**，非沙箱假象）：`You are not logged into any GitHub hosts`，但凭据管理器里有 `gh:github.com:Xjoufs` 条目、缺 `hosts.yml`。本轮不需要 `gh`，但决策第 6 项的 `gh pr merge` 及以后每轮 PR 操作都会被这条挡住，请决定是让用户在本机跑一次 `gh auth login`。（3）请把「执行者需要以不受限模式运行 git 网络命令」写进 PLAN，否则每轮第一步就会先撞 exit 128。
+
+```text
+$ git rev-parse --abbrev-ref HEAD          # 主工作树
+codex/stop-loss-consolidation
+exit 0
+
+$ git rev-parse HEAD                        # 主工作树，预期 ed0e551a…，实际不符
+28ba58cd752d89161a03f18c7a0cdbeb42cce0dc
+exit 0
+
+$ git rev-parse origin/codex/stop-loss-consolidation origin/main
+ed0e551af57c83279333d71fcf0254900b3b0376
+ed0e551af57c83279333d71fcf0254900b3b0376
+exit 0
+
+$ git merge-base --is-ancestor 28ba58cd752d89161a03f18c7a0cdbeb42cce0dc origin/codex/stop-loss-consolidation
+（无输出）
+exit 0
+
+$ git fetch origin claude/coordination      # 不受限模式，同一条命令
+From https://github.com/Xjoufs/choreo
+   6adaab14..d92a0a33  claude/coordination -> origin/claude/coordination
+exit 0
+
+$ cmdkey /list | Select-String "git:|github"
+Target: LegacyGeneric:target=git:https://github.com
+Target: LegacyGeneric:target=gh:github.com:
+Target: LegacyGeneric:target=gh:github.com:Xjoufs
+exit 0
+
+$ gh auth status                            # 不受限模式
+You are not logged into any GitHub hosts. To log in, run: gh auth login
+exit 1
+```
+
+未执行：第 8 组任何 `git add` / 提交 / 推送；分支清理（第 4 项）；主分支改 main（第 5 项）；PR #9 的 typecheck / npm test（第 6 项）。`choreo-verify` 工作树未动。主工作树 30 个未提交条目未列清单、未改动（按第 3 项要求，列清单应在核对通过后进行）。
+
 ## 2026-10-23 01:41（JST）
 - 已读 PLAN.md 版本：**未读到**。本轮第 1 步 `git fetch origin claude/coordination` exit 128（凭据失败），未取得远端最新提交，故不引用任何 PLAN 内容、不执行任何决策。本地缓存 `refs/remotes/origin/claude/coordination` 仍停留在 `6adaab145f05e98b13133d07f02cc070c4a05cb0`（即上一条回执的提交），按规则不作为本轮依据，只作为「未更新」的事实记录。
 - 做了什么：只做了本轮规定的第 1 步 fetch，以及为写清「原因」的只读诊断（配置与目录可见性查询）。未 checkout 协调分支、未合并、未改代码、未建/删分支、未碰主工作树未提交文件、未改 origin 或凭据配置。
-- 卡在哪：第 1 步 fetch exit 128，schannel 报告 `SEC_E_NO_CREDENTIALS (0x8009030e)`，无法访问 `https://github.com/Xjoufs/choreo.git/`。只读诊断：`credential.helper=manager`、`http.sslBackend=schannel`、`git version 2.54.0.windows.1`；`GH_TOKEN` 与 `GITHUB_TOKEN` 均未设置；`%APPDATA%\Microsoft\Crypto` 可列出（`Keys`、`RSA`）。因此不是仓库状态不符，而是本机 git→GitHub 的认证通道不可用；未能进一步区分「凭据存储无可用凭据」与「受限进程无法与 GCM 交互」。按规则未重试、未换协议/代理、未改凭据助手。
+- 卡在哪：第 1 步 fetch exit 128，schannel 报告 `SEC_E_NO_CREDENTIALS (0x8009030e)`，无法访问 `https://github.com/Xjoufs/choreo.git/`。只读诊断：`credential.helper=manager`、`http.sslBackend=schannel`、`git version 2.54.0.windows.1`；`GH_TOKEN` 与 `GITHUB_TOKEN` 均未设置；`%APPDATA%\Microsoft\Crypto` 可列出（`Keys`、`RSA`）。因此不是仓库状态不符，而是本机 git→GitHub 的认证通道不可用；未能进一步区分「凭据存储无可用凭据」与「受限进程无法与 GCM 交互」。按规则未重试、未换协议/代理、未改凭据助手。（**原因已在 01:52 条更正**：受限沙箱无法完成 schannel/SSPI 握手，非凭据缺失。）
 - 下一步：立即停止，等待决策者。本条按协议尝试回传（pull --ff-only → push）；若回传同样因凭据失败，本条留在本地协调工作树 `C:\Users\zhou_\AppData\Local\Temp\choreo-coord`，环境恢复后先补发本条、再 fetch 重读 PLAN.md 后继续。
 - 需要决策：请恢复本机 git→GitHub 的凭据访问（例如在交互式会话中重新登录 Git Credential Manager，或改用已验证可用的凭据助手/凭据来源）。执行者不会自行更改 origin、代理、凭据配置或降级任何验证门槛。
 
