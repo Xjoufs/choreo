@@ -117,9 +117,7 @@ AsyncFunction("analyzeVideo")
 request["engine"]
 case .vision2D
 case .mediaPipe
-Int(ceil(durationSeconds / frameStep))
-cgImage = try generator.copyCGImage
-catch {
+${options.frameSampling ?? "Int(ceil(durationSeconds / frameStep))\ncgImage = try generator.copyCGImage\ncatch {"}
 ${options.observationCap ?? "let observations = targetPoints == nil ? Array(detectionCandidates.sorted { $0.confidence > $1.confidence }.prefix(min(expectedPeople + 1, 8))) : detectionCandidates"}
 `,
     "utf8",
@@ -131,7 +129,7 @@ ${options.observationCap ?? "let observations = targetPoints == nil ? Array(dete
   );
   await writeFile(
     join(root, "modules/choreo-pose/ios/NativePoseIdentityTracker.swift"),
-    "VNTrackObjectRequest VNSequenceRequestHandler maximumWeightAssignment ambiguityMargin reason: \"reacquired\" reason: \"lost\"\n",
+    "VNTrackObjectRequest VNSequenceRequestHandler reason: \"reacquired\" reason: \"lost\"\n",
     "utf8",
   );
   await writeFile(
@@ -310,6 +308,43 @@ assert.equal(
   true,
   "readiness must verify the Xcode 26 Vision joint key is converted to String",
 );
+assert.equal(
+  ready.checks.some((check) => check.id === "full-video-sampling" && check.ok),
+  true,
+  "readiness accepts AVAssetImageGenerator full-duration sampling",
+);
+
+for (const samplingCase of [
+  {
+    options: { frameSampling: "let maxFrames = max(Int(ceil(durationSeconds / frameStep)), 1)\nlet reader = try AVAssetReader(asset: asset)\n} catch {" },
+    name: "AVAssetReader-based full-duration sampling",
+    ok: true,
+  },
+  {
+    options: { frameSampling: "Int(ceil(durationSeconds / frameStep))\ncgImage = try generator.copyCGImage" },
+    name: "frame decoding without a catch clause",
+    ok: false,
+  },
+  {
+    options: { frameSampling: "min(maxFormations * 4, Int(ceil(durationSeconds / frameStep)))\ncgImage = try generator.copyCGImage\ncatch {" },
+    name: "a maxFormations-capped sample count",
+    ok: false,
+  },
+  {
+    options: { frameSampling: "// Int(ceil(durationSeconds / frameStep))\nlet maxFrames = 64\ncgImage = try generator.copyCGImage\ncatch {" },
+    name: "a fixed sample count with a compliant comment",
+    ok: false,
+  },
+]) {
+  const root = await createProject(samplingCase.options);
+  const report = await createIosNativeReadinessReport(root);
+  assert.equal(
+    report.checks.some((check) => check.id === "full-video-sampling" && check.ok),
+    samplingCase.ok,
+    `readiness must ${samplingCase.ok ? "accept" : "reject"} ${samplingCase.name}`,
+  );
+}
+
 assert.equal(
   ready.checks.some((check) => check.id === "native-surplus-bound" && check.ok),
   true,

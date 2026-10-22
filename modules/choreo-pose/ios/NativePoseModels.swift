@@ -29,16 +29,29 @@ struct DetectionObservation {
   let bbox: CGRect
   let footPoint: CGPoint
 
-  var dictionary: [String: Any] {
+  var bboxDictionary: [String: Any] {
     [
-      "confidence": confidence,
-      "keypoints": keypoints.map(\.dictionary),
-      "bbox": [
-        "x1": Double(bbox.minX), "y1": Double(bbox.minY),
-        "x2": Double(bbox.maxX), "y2": Double(bbox.maxY)
-      ],
-      "footPoint": ["x": Double(footPoint.x), "y": Double(footPoint.y)]
+      "x1": Double(bbox.minX), "y1": Double(bbox.minY),
+      "x2": Double(bbox.maxX), "y2": Double(bbox.maxY)
     ]
+  }
+
+  var footPointDictionary: [String: Any] {
+    ["x": Double(footPoint.x), "y": Double(footPoint.y)]
+  }
+
+  /// Keypoints are only bridged on request: the JS pipeline uses footPoint/bbox and
+  /// the full keypoint arrays dominate the bridged and persisted payload size.
+  func dictionary(includeKeypoints: Bool) -> [String: Any] {
+    var result: [String: Any] = [
+      "confidence": confidence,
+      "bbox": bboxDictionary,
+      "footPoint": footPointDictionary
+    ]
+    if includeKeypoints {
+      result["keypoints"] = keypoints.map(\.dictionary)
+    }
+    return result
   }
 }
 
@@ -50,25 +63,19 @@ struct NativePoseTrackedPerson {
   let needsReview: Bool
   var targetDancerId: Int? = nil
 
-  var dictionary: [String: Any] {
+  func dictionary(includeKeypoints: Bool) -> [String: Any] {
     var result: [String: Any] = [
       "trackId": trackId,
       "trackingState": trackingState.rawValue,
       "identityConfidence": identityConfidence,
       "confidence": observation.confidence,
-      "bbox": [
-        "x1": Double(observation.bbox.minX),
-        "y1": Double(observation.bbox.minY),
-        "x2": Double(observation.bbox.maxX),
-        "y2": Double(observation.bbox.maxY)
-      ],
-      "footPoint": [
-        "x": Double(observation.footPoint.x),
-        "y": Double(observation.footPoint.y)
-      ],
-      "keypoints": observation.keypoints.map(\.dictionary),
+      "bbox": observation.bboxDictionary,
+      "footPoint": observation.footPointDictionary,
       "needsReview": needsReview
     ]
+    if includeKeypoints {
+      result["keypoints"] = observation.keypoints.map(\.dictionary)
+    }
     if let targetDancerId {
       result["targetDancerId"] = targetDancerId
     }

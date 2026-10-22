@@ -38,6 +38,12 @@ export interface NativePoseAnalysisRequest {
   minStableSeconds: number;
   /** First-frame torso points in normalized, top-left video coordinates. */
   targetPoints?: NativePosePoint[];
+  /**
+   * Bridge per-person keypoint arrays from the native module. Defaults to false:
+   * the formation pipeline only consumes footPoint/bbox, and keypoints dominate
+   * the bridged and persisted payload size.
+   */
+  includeKeypoints?: boolean;
 }
 
 export interface NativePosePoint {
