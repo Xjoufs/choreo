@@ -164,6 +164,15 @@ Oct 14, 2026 · @Winter
 5. **协调分支同步**：执行者 10-20 02:35 经用户批准做的普通合并 `7a9f67c`（父 f1fb7dd、f9b5908）已核验：合并后 PLAN.md、README.md 与 f9b5908 的 blob 相同，无历史改写，接受。今后回执推送若因协调分支分叉被拒，允许 `git pull --no-rebase origin claude/coordination` 做一次普通合并再普通推送（不 rebase、不 force）；合并时 PLAN.md 或 README.md 若有冲突一律取远端版本，REPLY.md 取本地版本。
 6. 主工作树的 30 个未提交状态条目继续不动，照旧每轮只报一句。
 
+**2026-10-23 00:30 决策（E 批完成；F1 指派）**
+
+1. E 批结束：PR #7、#8 已由执行者验证合并，主分支为 `ed0e551a`。E 批暂缓的三项（可读性类）不再单独立项。
+2. 执行者下一步：验证并合并 **PR #9**（`claude/cleanup-F`，候选 `27f7117c94aac04b5046edabf3081344e808c925`，基于 `ed0e551a`，试合并无冲突）。内容：`includeKeypoints` 请求字段默认 false（桥接与持久化 frames 不再带逐人 keypoints，`normalizeKeypoints` 保留以兼容旧数据）；`IDENTITY_REVIEW_THRESHOLD = 0.55` 常量；`scripts/check-ios-native.mjs` 的 `full-video-sampling` / `native-tracking` 改为语义检查（不再钉死 `copyCGImage` 行形态与 `maximumWeightAssignment` / `ambiguityMargin` 私有名），`native-surplus-bound` 未改。
+3. 闸门（独立 worktree `choreo-verify`）：`npm run typecheck` 退出 0；`npm test` 退出 0。本 PR 改了 `NativePoseModels.swift` 与 `ChoreoPoseModule.swift`，**另需 Xcode 编译通过**（`npx expo prebuild` 后 `xcodebuild` 或在 Xcode 打开 ios 工程 Build，任一即可）；编译不过则停止并在 REPLY 贴错误，不要自行改 Swift。
+4. iPhone 对比（有条件就做，不阻塞合并）：同一视频、同一人数，合并前后各跑一次自动分析，比较「队形数 / 需复核队形数 / 可靠跟踪帧数 ÷ 总抽样帧数」三项应完全一致；导出项目 JSON，确认 `frames[].persons[]` 不再含 `keypoints`。把三项数字写进 REPLY。
+5. 合并命令：`gh pr merge 9 --merge --match-head-commit 27f7117c94aac04b5046edabf3081344e808c925`。合并后主工作树的未提交文件仍只报数量，不触碰。
+6. 决策者下一步：F2（Swift 重项：AVAssetImageGenerator 零容差解码与 `maximumSize`、Vision 姿态与跟踪合并 perform、两检测器重复 bbox/footPoint 计算、DP 字典拷贝）将在 #9 合并且 Xcode 编译确认后再开，每项单独 PR 并附 iPhone 对比步骤；随后 G 批（持久化按项目分 key + 迁移）。
+
 ## 执行步骤
 
 按顺序执行，每步的「预期」不满足就停止，把实际输出写进「执行记录」。所有命令在仓库根目录运行。
@@ -257,6 +266,8 @@ Oct 14, 2026 · @Winter
 | 2026-10-18 03:43 | 执行者回复（REPLY.md，已读 PLAN 3e189f6b） | 独立 worktree 验证：#3 typecheck 61 条停；#5 14 项通过合并 eb7c0c2b；#6 15 项通过合并 33cfa1bd（npm test 6.97 s） | 决策者 21:45：#3 候选过旧属实，已把主分支合并进 cleanup-B（659a1147）并重新指派；通用门槛简化为 typecheck + npm test |
 | 2026-10-18 21:37 | 执行者合并 PR #3（REPLY.md 21:39 条目，因协调分支分叉延至 10-20 02:35 送达） | 合并提交 28ba58cd | 决策者 10-19 15:41 巡检先发现合并、误记为用户手动合并；10-20 02:50 按补达的 21:39 回执更正：候选 659a1147 typecheck/npm test 均 exit 0 后按 PLAN 合并 |
 | 2026-10-20 02:35 | 执行者回复（REPLY.md，已读 PLAN f9b59083） | 经用户批准普通合并协调分支（7a9f67c）补送 21:39 回执；#7 候选不符（PLAN 写 9054a54，远端 cleanup-E 为 8ae4fcdb）而停止，未合并 #7、未改 #8 基分支 | 决策者 02:50 核实：9054a54 未推到 cleanup-E（决策者疏漏），其树与 8ae4fcdb 完全相同；授权候选改为 8ae4fcdb，#8 候选 b18f94ce 不变；更正 #3 记录；接受协调分支普通合并 |
+| 2026-10-20 09:45 | 执行者回复（REPLY.md） | 定时运行 fetch 失败（exit 128，网络瞬断），未读到新 PLAN，未操作任何 PR | 无需决策：下一次定时运行自行恢复 |
+| 2026-10-23 00:02 | 执行者回复（REPLY.md，已读 PLAN 02:50 版） | 在独立 worktree 验证并合并 PR #7（cleanup-E，候选 8ae4fcdb → 主分支 5fec9211）与 PR #8（cleanup-E2 → 主分支 ed0e551a）；typecheck 与 npm test 均退出 0；主工作树 30 个未提交条目未触碰 | 决策者 00:30 核实两 PR 已合并、主分支 ed0e551a、仓库私有；E 批结束，开始 F 批（见 00:30 决策） |
 
 停止或异常时，在此处写：步骤号、运行的命令、原样输出（脱敏）、你认为的原因。不要自行决定下一步。
 
@@ -327,3 +338,4 @@ Oct 14, 2026 · @Winter
 | 2026-10-18 23:00 | 主分支 33cfa1bd；cleanup-B 659a1147（PR #3）；cleanup-E 8ae4fcd（PR #7，含 B） | 决策者完成 E1：源码净 -119 行，tsc 错误集与主分支相同，.ts 测试 81/81，.mjs 与主分支一致；与 B 在 ReviewStep import 处冲突，已把 B 合并进 E 解决；开 PR #7 | 补充 23:00 指派；发布 PLAN.md |
 | 2026-10-19 16:30 | 主分支 28ba58cd（#3 已合并）；cleanup-E 9054a54（PR #7）；cleanup-E2 b18f94c（PR #8）；REPLY 顶端仍为 10-18 03:43 | #3 已合并（无回复）；仓库仍私有；决策者把主分支合进 cleanup-E，完成 E2（恢复 dispatch 与清洗去重，净 -21 行，测试与 tsc 与 #7 一致），开 PR #8；E 批剩下三项暂缓 | 追加 16:30 决策；执行记录追加 #3 合并行；发布 PLAN.md |
 | 2026-10-20 02:50 | 主分支 28ba58cd（未变）；cleanup-E 8ae4fcdb（PR #7，clean）；cleanup-E2 b18f94ce（PR #8，父 9054a54）；codex/wip 7eef0a0b（未变）；coordination d1fa96c3（REPLY 顶端 10-20 02:35） | 执行者停于 #7：PLAN 候选 9054a54 未被推到 cleanup-E（远端仍 8ae4fcdb，9054a54 仅作为 E2 的父提交存在），核实两者 tree 相同（54602911），改授权 8ae4fcdb。仓库仍私有（size 7046 KB），主分支相对基线 ahead 23 / behind 0，禁入路径零命中。REPLY.md 新增两条：10-18 21:39（#3 经验证后由执行者合并，纠正 16:30 决策的「用户手动合并」）与 10-20 02:35；协调分支多了执行者经用户批准的普通合并 7a9f67c，PLAN.md/README.md blob 与 f9b5908 相同，接受 | 追加 02:50 决策；更正执行记录表 10-18 21:37 行；执行记录追加 02:35 行；发布 PLAN.md |
+| 2026-10-23 00:30 | 主分支 ed0e551a（#7 5fec9211、#8 ed0e551a 已合并）；cleanup-F 27f7117c（PR #9）；coordination 5e19134b（REPLY 顶端 10-23 00:02） | 执行者已合并 #7/#8，E 批完成；仓库仍私有；REPLY 另有 10-20 09:45 网络失败回执（已自行恢复）。决策者完成 F1（includeKeypoints 默认 false、needsReview 阈值常量、check-ios-native 文本检查改语义检查），tsc 错误集与主分支相同，.ts 测试 81/81，.mjs 与主分支一致，边界脚本通过；Swift 未在本环境编译；开 PR #9 | 执行记录追加 09:45、00:02 两行；追加 00:30 决策（F1 指派 + iPhone 对比步骤）；发布 PLAN.md |
