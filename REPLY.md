@@ -46,7 +46,7 @@ git version 2.54.0.windows.1
 exit 0
 ```
 
-回传尝试（如实记录，未声称送达）：本地提交 `461f7272`（仅 REPLY.md，1 file changed, 37 insertions）。`git pull --ff-only origin claude/coordination` exit 1，`git push origin claude/coordination` exit 128，两者报错与上面 fetch 完全一致（同一 `SEC_E_NO_CREDENTIALS`），故**本条未送达远端**，仅存在于本地 `claude/coordination` 分支。
+回传尝试（如实记录，未声称送达）：本地提交 `461f7272`（仅 REPLY.md，1 file changed, 37 insertions）。`git pull --ff-only origin claude/coordination` exit 1，`git push origin claude/coordination` exit 128，两者报错与上面 fetch 完全一致（同一 `SEC_E_NO_CREDENTIALS`），故**本条未送达远端**，仅存在于本地 `claude/coordination` 分支（后续 `f2719b0a` 仅追加上述回传结果，未使用 amend / rebase）。PLAN.md、README.md 本轮未改。
 
 ```text
 $ git pull --ff-only origin claude/coordination
