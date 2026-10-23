@@ -15,6 +15,7 @@
 """
 import argparse
 import copy
+import hashlib
 import json
 import math
 from datetime import datetime, timezone
@@ -240,6 +241,19 @@ def bundle_grid_args(bundle, declared_k=None, declared_setup_pts=None):
     return int(k), setup_pts, float(duration)
 
 
+def bundle_provenance(bundle_path):
+    """真值 provenance 里要记的 bundle 路径与 sha256（决策 2026-10-24 03:30 第 3 项）。"""
+    path = Path(bundle_path).resolve()
+    return {'bundle_path': str(path), 'bundle_sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
+
+
+def anchor_source_for(suggestion, index):
+    """编号锚点来自建议（用户采纳）还是用户自己另选（决策 03:30 第 2 项）。"""
+    if suggestion and int(index) == int(suggestion['index']):
+        return 'suggested'
+    return 'user'
+
+
 def crop_box(point_px, image_size, half=48):
     """以点击点为中心的正方形裁剪框，贴边时夹紧到画面内。"""
     x, y = float(point_px[0]), float(point_px[1])
@@ -432,6 +446,8 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
         self.truth = load(truth_path) if truth_path else new_truth(
             meta['asset_id'], meta['source_sha256'], self.image_size, k,
             setup_pts, duration_pts, detection_hz=float(meta.get('hz') or 10))
+        for provenance_key, provenance_value in bundle_provenance(bundle_path).items():
+            self.truth.setdefault('provenance', {}).setdefault(provenance_key, provenance_value)
         self.boxes_by_frame = detections_by_frame(meta)
         self.suggestion = suggest_anchor(self.truth['checkpoints'], self.boxes_by_frame, k)
         self.anchor_index = self.suggestion['index'] if self.suggestion else 0
@@ -670,7 +686,9 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
             if len(visible) == int(self.truth['K']):
                 self.strip = build_reference_strip(self.current_image, row)
                 self.anchor_pts = row['pts']
-                self.truth.setdefault('provenance', {})['anchor_pts'] = row['pts']
+                provenance = self.truth.setdefault('provenance', {})
+                provenance['anchor_pts'] = row['pts']
+                provenance['anchor_source'] = anchor_source_for(self.suggestion, self.index)
                 self.say('第 %d 号…%d 号已定稿（pts=%.2fs）；右侧小图就是后续每个检查点的编号依据' % (1, int(self.truth['K']), row['pts']))
         self.advance()
 

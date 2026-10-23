@@ -1,4 +1,5 @@
 """稀疏真值工具的合成夹具测试：不读真实视频、不需要 cv2。"""
+import hashlib
 import json
 import tempfile
 import unittest
@@ -370,6 +371,23 @@ class AnchorSuggestionTests(unittest.TestCase):
         table = sa.detections_by_frame(bundle)
         self.assertEqual(table[7][0]['score'], 0.5)
         self.assertEqual(len(table[7]), 1)
+
+
+class ProvenanceTests(unittest.TestCase):
+    def test_bundle_provenance_records_resolved_path_and_sha256(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'BUNDLE.json'
+            payload = b'{"schema":"fixture","asset_id":"studio-06"}'
+            path.write_bytes(payload)
+            provenance = sa.bundle_provenance(path)
+            self.assertEqual(provenance['bundle_path'], str(path.resolve()))
+            self.assertEqual(provenance['bundle_sha256'], hashlib.sha256(payload).hexdigest())
+
+    def test_anchor_source_marks_suggested_only_for_suggestion_index(self):
+        suggestion = {'index': 3}
+        self.assertEqual(sa.anchor_source_for(suggestion, 3), 'suggested')
+        self.assertEqual(sa.anchor_source_for(suggestion, 2), 'user')
+        self.assertEqual(sa.anchor_source_for(None, 0), 'user')
 
 
 if __name__ == '__main__':
