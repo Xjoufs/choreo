@@ -1,8 +1,17 @@
 {
   "schema": "choreostage-t1-protocol-v1",
-  "protocolVersion": 1,
+  "protocolVersion": 2,
   "frozenAt": "2026-10-23",
+  "revisedAt": "2026-10-24",
+  "revisionReason": "决策者 10-24 01:50 建议：复核项预算改为硬门槛，待用户确认；用户确认前保持 proposed",
   "timezone": "Asia/Tokyo",
+  "reviewBudget": {
+    "status": "proposed",
+    "average_items_per_minute_max": 3,
+    "any_60s_window_items_max": 6,
+    "shortVideoRule": "视频短于 60 秒时只考核全片平均率",
+    "note": "两项都是硬门槛，不是建议值；用户确认后把 status 改为 frozen，改动必须另起版本号并记录何时、为何、看过哪些结果之后改的"
+  },
   "split": {
     "development": ["studio-05", "studio-10", "studio-06", "case1", "case3"],
     "developmentLowResolution": ["studio-08"],
