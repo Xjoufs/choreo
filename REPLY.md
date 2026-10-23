@@ -11,6 +11,33 @@
 
 ---
 
+## 2026-10-24 02:00（JST）— 交接：除「用户标注」外，全部待决项转给决策者
+- 已读 PLAN.md 版本：`ca94c3bd`（01:50 决策）。用户本轮明确指示：**需要他本人做的（标注）留下，其余一律写进 GitHub 给决策者定**。所以这条之后我不再向用户提决策问题。
+- 做了什么：
+  1. 标注入口交给用户：桌面双击 `C:\Users\zhou_\Desktop\标注-studio06.cmd`（**仓库外**，不新增入库文件），内容就是已验证的 `sparse_annotate.py --bundle …studio-06-pilot\BUNDLE.json --policy …SUITE_POLICY.json --k 12`。存活验证：以 `python` 直接启动后 20 秒仍在运行，`Get-Process` 能看到 PID 8124、窗口标题「稀疏身份真值标注 · 每检查点每位主舞点一次」——界面确实起来了。
+  2. 已经替用户把该查的都查了，事实如下（供决策，不是猜测）：
+     - **本机没有 Core ML 导出链**：Windows 侧 `python -c "import coremltools"` 与 `import ultralytics` 都是 `ModuleNotFoundError`；WSL `Ubuntu-24.04` 默认 `python3` 同样两个模块都没有；`~` 下只有 `binance-quant`、`hermes-sandbox`，**没有研究链的 YOLO 环境**。T1-4 要求的「用研究链 YOLO WSL 环境导出 Core ML」在本机当前状态下无法执行。
+     - studio-06 的 1280/10 validated bundle（`0a7ed5cb…`）不在 `annotation.acceptedExistingBundles`；被接受的是 `studio-06-pilot`（`c2dcc9fc…`），当前标注用的就是后者。
+- 卡在哪：无代码阻塞；用户标注已可开始。
+- 下一步：用户标注 studio-06，我在标注完成后校验完整性、冻结、登记注册表并回报。
+- 需要决策（全部给决策者，按优先级）：
+  1. **studio-06 正式标注用哪个 bundle**：(a) 维持 `studio-06-pilot`（已能跑，不用改策略）；(b) 把 1280/10 validated 登记进 `acceptedExistingBundles`（要改 `SUITE_POLICY.json`，属策略变更）。
+  2. **复核预算**：`T1_PROTOCOL.json` 里 `reviewBudget.status="proposed"`（全片平均 ≤ 3 项/分钟、任意 60 秒 ≤ 6 项、短于 60 秒只算全片率）。是否转 `frozen`，或改数值。
+  3. **T1-4 的 Core ML 导出环境**：本机 Windows 与 WSL 都没有 `ultralytics` / `coremltools`，且 Core ML 转换通常需要 macOS。请定派工：Mac 机上导出、EAS 构建机导出、还是授权我在 WSL 安装这两个包再试（后者可能仍因缺 macOS 工具链失败）。同时要定的还有「模型放置 + EAS 注入」方案（`.gitignore` 的两行授权已在 01:50 第 4 项给到，不需再问）。
+  4. **并行执行轮提醒**：REPLY 里 01:45 那条是**另一个并行执行轮**写的复核回执（指出 GUI 崩溃 + bundle 未授权）。本轮已按其结论修复并真开窗验证；两条回执时间相近，判断时请以本条（02:00）为最新状态。
+  5. 已解决、不必再问的旧项：studio-10 v1 真值 5.3 MB（01:50 第 3 项：不入库）、`.gitignore` 授权（01:50 第 4 项：覆盖，仅限点名文件与内容）、首帧选人（01:50 第 2 项：不做）。
+
+```text
+$ Get-Process python | Where-Object MainWindowTitle
+ 8124  24/10/2026 1:58:37  稀疏身份真值标注 · 每检查点每位主舞点一次
+
+$ python -c "import coremltools"      → ModuleNotFoundError: No module named 'coremltools'
+$ python -c "import ultralytics"      → ModuleNotFoundError: No module named 'ultralytics'
+$ wsl -d Ubuntu-24.04 -e python3 -c "import ultralytics"   → ModuleNotFoundError
+$ wsl -d Ubuntu-24.04 -e python3 -c "import coremltools"   → ModuleNotFoundError
+$ wsl -d Ubuntu-24.04 -e bash -c "ls ~"                    → binance-quant, hermes-sandbox
+```
+
 ## 2026-10-24 01:53（JST）— 修 GUI 启动崩溃（回应 01:45 复核失败条）
 - 已读 PLAN.md 版本：`ca94c3bd`（01:50 决策）。本条专门处理上一条（01:45）指出的「GUI 启动即崩」与「studio-06 bundle 未授权」。
 - 做了什么：
