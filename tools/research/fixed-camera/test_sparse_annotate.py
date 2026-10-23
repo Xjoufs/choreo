@@ -268,5 +268,20 @@ class DisplaySizeTests(unittest.TestCase):
         self.assertEqual(sa.display_size(900, 1200, 1920, 1080), (900, 506))
 
 
+class UndoTests(unittest.TestCase):
+    def test_clear_dancer_removes_only_that_entry(self):
+        truth = make_truth(k=2, duration=5.0)
+        sa.set_dancer(truth, 0.0, 1, 'visible', [0.5, 0.5], [50, 100])
+        sa.set_dancer(truth, 0.0, 2, 'occluded')
+        removed = sa.clear_dancer(truth, 0.0, '1')
+        self.assertEqual(removed['state'], 'visible')
+        self.assertIn('2', truth['checkpoints'][0]['dancers'])
+        self.assertNotIn('1', truth['checkpoints'][0]['dancers'])
+
+    def test_clear_dancer_on_missing_entry_returns_none(self):
+        truth = make_truth(k=2, duration=5.0)
+        self.assertIsNone(sa.clear_dancer(truth, 0.0, '1'))
+
+
 if __name__ == '__main__':
     unittest.main()

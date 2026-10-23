@@ -26,6 +26,12 @@ STATES = ('visible', 'occluded', 'out_of_view', 'uncertain')
 POINT_STATES = ('visible',)
 EVENT_TYPES = ('crossing', 'exit', 'enter', 'heavy_occlusion', 'floor_move', 'other')
 
+try:  # 无显示环境仍可导入纯逻辑（测试只测纯函数）
+    import tkinter as tk
+    from tkinter import messagebox, ttk
+except Exception:  # pragma: no cover
+    tk = messagebox = ttk = None
+
 
 def grid_pts(setup_pts, duration_pts, interval=CHECKPOINT_INTERVAL_SECONDS):
     """固定网格：setup_pts 起算，每 interval 秒一个点，含末点（不早于 duration_pts）。"""
@@ -290,12 +296,23 @@ def display_size(canvas_width, configured_width, image_width, image_height, max_
     return width, max(1, int(int(image_height) * (width / float(image_width))))
 
 
+VALUE_LABELS = {'visible': '可见', 'occluded': '遮挡', 'out_of_view': '出画', 'uncertain': '不确定'}
+
+
+def clear_dancer(truth, pts, dancer):
+    """撤销：删掉某位主舞在某检查点的状态（只删这一条，不动其他编号）。"""
+    row = truth['checkpoints'][_checkpoint_index(truth, pts)]
+    return row['dancers'].pop(str(dancer), None)
+
+
 class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
-    """一屏一个检查点的标注界面。键盘：O/X/U 三态，E 事件，N 非跟踪对象，Ctrl+S 草稿，Ctrl+E 导出。"""
+    """一屏一个检查点的标注界面（与 annotate.py 同一套视觉：雅黑 11pt、clam、按钮带快捷键、底部按键说明）。"""
+
+    FONT = ('Microsoft YaHei UI', 11)
+    FONT_BIG = ('Microsoft YaHei UI', 15, 'bold')
+    FONT_TITLE = ('Microsoft YaHei UI', 20, 'bold')
 
     def __init__(self, root, bundle_path, policy_path, truth_path=None, declared_k=None):
-        import tkinter as tk
-        from tkinter import messagebox, ttk
         from PIL import Image, ImageTk
         from bundle_io import FrameReader
 
@@ -305,48 +322,126 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
         self.reader = FrameReader(bundle_path, policy_path)
         meta = self.reader.bundle
         self.image_size = [int(meta['width']), int(meta['height'])]
-        self.fps = float(meta.get('fps') or meta.get('source_fps') or 30.0)
         k, setup_pts, duration_pts = bundle_grid_args(meta, declared_k)
         self.truth = load(truth_path) if truth_path else new_truth(
             meta['asset_id'], meta['source_sha256'], self.image_size, k,
             setup_pts, duration_pts, detection_hz=float(meta.get('hz') or 10))
         self.index, self.dancer = 0, 1
         self.pending_event = None
-        self.scale = 1.0
-        self.strip = {}
-        self.current_image = None
+        self.display = (1200, 675)
+        self.strip, self.current_image, self.history = {}, None, []
+        self.strip_photos = []
+
         self.root = root
         root.title('稀疏身份真值标注 · 每检查点每位主舞点一次')
-        self.prompt = tk.StringVar()
-        ttk.Label(root, textvariable=self.prompt, font=('Segoe UI', 12)).pack(anchor='w')
-        self.canvas = tk.Canvas(root, width=min(self.image_size[0], 1200), height=560, bg='#111')
-        self.canvas.pack()
-        bar = ttk.Frame(root)
-        bar.pack(fill='x')
-        for text, command in (('保存草稿 Ctrl+S', self.save), ('导出 Ctrl+E', self.export),
-                              ('上一个', lambda: self.move(-1)), ('下一个', lambda: self.move(1))):
-            ttk.Button(bar, text=text, command=command).pack(side='left')
+        root.geometry('1280x900')
+        root.minsize(1020, 720)
+        style = ttk.Style(root)
+        style.theme_use('clam')
+        style.configure('.', font=self.FONT)
+
+        header = ttk.Frame(root, padding=(20, 14, 20, 4))
+        header.pack(fill='x')
+        ttk.Label(header, text='稀疏身份真值标注', font=self.FONT_TITLE).pack(anchor='w')
+        ttk.Label(header, foreground='#35536b',
+                  text='每个检查点按提示依次点每位主舞的躯干中心一次；遮挡 / 出画 / 不确定按快捷键，不点位置。'
+                       '稀疏真值只用于身份正确性，不需要画框。').pack(anchor='w', pady=(4, 0))
+
+        info = ttk.Frame(root, padding=(20, 6))
+        info.pack(fill='x')
+        self.counter = tk.StringVar(root)
+        self.marked = tk.StringVar(root)
+        self.message = tk.StringVar(root, value='就绪')
+        ttk.Label(info, textvariable=self.counter, font=('Microsoft YaHei UI', 12, 'bold')).pack(anchor='w')
+        self.prompt = tk.Label(info, textvariable=self.marked, font=self.FONT_BIG, fg='#0b4f8a', anchor='w')
+        self.prompt.pack(fill='x', pady=(6, 4))
+        self.note = tk.Label(info, textvariable=self.message, font=self.FONT, fg='#166534', anchor='w')
+        self.note.pack(fill='x')
+        self.progressbar = ttk.Progressbar(info, mode='determinate', maximum=100)
+        self.progressbar.pack(fill='x', pady=(6, 0))
+
+        body = ttk.Frame(root, padding=(20, 6))
+        body.pack(fill='both', expand=True)
+        self.strip_frame = ttk.Frame(body)
+        self.strip_frame.pack(fill='x')
+        self.canvas = tk.Canvas(body, bg='#111111', height=520, highlightthickness=0, cursor='crosshair')
+        self.canvas.pack(fill='both', expand=True, pady=(6, 0))
         self.canvas.bind('<Button-1>', self.click)
+
+        actions = ttk.Frame(root, padding=(20, 8, 20, 2))
+        actions.pack(fill='x')
+        row1 = ttk.Frame(actions)
+        row1.pack(fill='x')
+        ttk.Label(row1, text='这个点：').pack(side='left', padx=(0, 8))
+        for text, command in (('可见（点击画面）', None), ('遮挡 O', lambda: self.mark('occluded')),
+                              ('出画 X', lambda: self.mark('out_of_view')), ('不确定 U', lambda: self.mark('uncertain'))):
+            button = ttk.Button(row1, text=text, command=command)
+            button.pack(side='left', padx=4)
+            if command is None:
+                button.state(['disabled'])
+        ttk.Button(row1, text='撤销上一步 Ctrl+Z', command=self.undo).pack(side='left', padx=(16, 4))
+        ttk.Button(row1, text='非跟踪对象 N', command=self.non_target_key).pack(side='left', padx=4)
+        ttk.Button(row1, text='事件开始/结束 E', command=self.event_key).pack(side='left', padx=4)
+
+        row2 = ttk.Frame(actions)
+        row2.pack(fill='x', pady=(8, 0))
+        ttk.Label(row2, text='翻检查点：').pack(side='left', padx=(0, 8))
+        ttk.Button(row2, text='← 上一个', command=lambda: self.move(-1)).pack(side='left', padx=4)
+        ttk.Button(row2, text='下一个 →', command=lambda: self.move(1)).pack(side='left', padx=4)
+        ttk.Button(row2, text='回到本点第 1 人', command=self.restart_point).pack(side='left', padx=(16, 4))
+        ttk.Button(row2, text='保存草稿 Ctrl+S', command=self.save).pack(side='right', padx=4)
+        ttk.Button(row2, text='导出 Ctrl+E', command=self.export).pack(side='right', padx=4)
+
+        footer = ttk.Frame(root, padding=(20, 6, 20, 12))
+        footer.pack(fill='x')
+        ttk.Label(footer, foreground='#526476', wraplength=1180, justify='left',
+                  text='点击 = 可见（躯干中心）  ·  O 遮挡  ·  X 出画  ·  U 不确定  ·  E 事件开始/结束  ·  N 非跟踪对象  ·  '
+                       'Ctrl+Z 撤销  ·  Ctrl+S 保存草稿  ·  Ctrl+E 导出  ·  ←/→ 切换检查点  ·  数字键 1..9 直接跳到该编号').pack(anchor='w')
+        ttk.Label(footer, foreground='#526476', wraplength=1180, justify='left',
+                  text='顶部参考条是第 1 个检查点各编号的裁剪图，当前编号亮黄框；画面上的淡色数字是上一个检查点的点位，只作提示，不会自动填。').pack(anchor='w')
+
         for key, handler in (('o', lambda e: self.mark('occluded')), ('x', lambda e: self.mark('out_of_view')),
-                             ('u', lambda e: self.mark('uncertain')), ('e', self.event_key), ('n', self.non_target_key)):
+                             ('u', lambda e: self.mark('uncertain')), ('e', self.event_key),
+                             ('n', self.non_target_key)):
             root.bind(key, handler)
+        root.bind('<Control-z>', lambda e: self.undo())
         root.bind('<Control-s>', lambda e: self.save())
         root.bind('<Control-e>', lambda e: self.export())
         root.bind('<Right>', lambda e: self.move(1))
         root.bind('<Left>', lambda e: self.move(-1))
+        for digit in range(1, 10):
+            root.bind(str(digit), lambda e, value=digit: self.jump(value))
+        try:
+            root.update()
+        except Exception:
+            pass
         self.render()
 
+    # ── 状态 ──────────────────────────────────────────────────────────────
     def current(self):
         return self.truth['checkpoints'][self.index]
 
-    def label(self):
-        return f"检查点 {self.index + 1}/{len(self.truth['checkpoints'])}  pts={self.current()['pts']:.2f}s"
+    def say(self, text, colour='#166534'):
+        self.message.set(text)
+        self.note.configure(fg=colour)
+
+    def progress_value(self):
+        total = len(self.truth['checkpoints']) * int(self.truth['K'])
+        done = sum(len(row['dancers']) for row in self.truth['checkpoints'])
+        return (100.0 * done / total) if total else 0.0
 
     def render(self):
         row = self.current()
-        done = row['dancers'].get(str(self.dancer))
-        self.prompt.set(f"{self.label()}  请点 {self.dancer} 号（已标：{len(row['dancers'])}/{self.truth['K']}）"
-                        + (f"  当前={done['state']}" if done else ''))
+        done = row['dancers']
+        self.counter.set('检查点 %d/%d   pts=%.2fs   本点 K=%d   已标 %d/%d' % (
+            self.index + 1, len(self.truth['checkpoints']), row['pts'], int(self.truth['K']),
+            len(done), int(self.truth['K'])))
+        self.marked.set('请点 %d 号 —— 点他的躯干中心' % self.dancer)
+        summary = '  '.join('%s=%s' % (key, VALUE_LABELS.get(entry['state'], entry['state']))
+                            for key, entry in sorted(done.items(), key=lambda kv: int(kv[0])))
+        self.progressbar.configure(value=self.progress_value())
+        if summary:
+            self.say('本点已标：' + summary)
         image = self.reader.get(row['source_frame_index']).convert('RGB')
         self.current_image = image
         width = self.canvas.winfo_width()
@@ -354,61 +449,86 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
             configured = int(self.canvas['width'])
         except (TypeError, ValueError):
             configured = 0
-        width, height = display_size(width, configured, image.width, image.height)
+        width, height = display_size(width, configured, image.width, image.height, max_width=1240)
         self.display = (width, height)
-        self.scale = image.width / width
         self.photo = self.ImageTk.PhotoImage(image.resize((width, height)))
         self.canvas.delete('all')
         self.canvas.create_image(0, 0, anchor='nw', image=self.photo)
-        for dancer, entry in sorted(row['dancers'].items(), key=lambda kv: int(kv[0])):
+        for dancer, entry in sorted(done.items(), key=lambda kv: int(kv[0])):
             point = entry['point_xy_norm']
             if point:
                 x, y = point[0] * width, point[1] * height
-                self.canvas.create_oval(x - 6, y - 6, x + 6, y + 6, outline='#3cf', width=2)
-                self.canvas.create_text(x + 9, y, text=dancer, fill='#3cf', anchor='w')
+                self.canvas.create_oval(x - 7, y - 7, x + 7, y + 7, outline='#3cc7ff', width=2)
+                self.canvas.create_text(x + 10, y, text=dancer, fill='#3cc7ff', font=('Microsoft YaHei UI', 12, 'bold'), anchor='w')
         previous = self.truth['checkpoints'][self.index - 1] if self.index > 0 else None
         for dancer, point in ghost_points(previous):
             gx, gy = point[0] * width, point[1] * height
-            self.canvas.create_text(gx + 12, gy - 12, text=str(dancer),
-                                    fill=ghost_fill(dancer, self.dancer), font=('Segoe UI', 14))
+            self.canvas.create_text(gx + 12, gy - 14, text='%s号(上一点)' % dancer,
+                                    fill=ghost_fill(dancer, self.dancer), font=('Microsoft YaHei UI', 11))
         self.draw_strip()
 
     def draw_strip(self):
-        """参考条：第 0 个检查点的裁剪图按编号排在顶部，当前编号加亮边框。"""
+        for child in self.strip_frame.winfo_children():
+            child.destroy()
+        self.strip_photos = []
         if not self.strip:
             return
-        x = 6
         highlight = strip_highlight(self.dancer, self.strip)
-        self.strip_photos = []
         for dancer in sorted(self.strip):
-            crop = self.strip[dancer].resize((72, 72))
-            photo = self.ImageTk.PhotoImage(crop)
+            cell = ttk.Frame(self.strip_frame, padding=2)
+            cell.pack(side='left', padx=2)
+            photo = self.ImageTk.PhotoImage(self.strip[dancer].resize((80, 80)))
             self.strip_photos.append(photo)
-            self.canvas.create_image(x, 4, anchor='nw', image=photo)
-            self.canvas.create_rectangle(x, 4, x + 72, 76,
-                                         outline='#ffe14d' if dancer == highlight else '#333', width=2)
-            self.canvas.create_text(x + 36, 82, text=str(dancer), fill='#fff')
-            x += 78
+            label = tk.Label(cell, image=photo, bd=3,
+                             relief='solid', bg='#ffe14d' if dancer == highlight else '#333333')
+            label.pack()
+            ttk.Label(cell, text='%d 号' % dancer, anchor='center').pack(fill='x')
 
+    # ── 交互 ──────────────────────────────────────────────────────────────
     def click(self, event):
         row = self.current()
-        width, height = getattr(self, 'display', (self.image_size[0], self.image_size[1]))
+        width, height = self.display
         norm = [min(1.0, max(0.0, event.x / width)), min(1.0, max(0.0, event.y / height))]
         px = [norm[0] * self.image_size[0], norm[1] * self.image_size[1]]
         set_dancer(self.truth, row['pts'], self.dancer, 'visible', norm, px)
+        self.history.append((row['pts'], self.dancer))
         if self.index == 0 and self.current_image is not None:
-            if len([e for e in row['dancers'].values() if e['state'] == 'visible']) == int(self.truth['K']):
+            visible = [e for e in row['dancers'].values() if e['state'] == 'visible']
+            if len(visible) == int(self.truth['K']):
                 self.strip = build_reference_strip(self.current_image, row)
+                self.say('参考条已生成：%d 块，之后每个检查点都会显示' % len(self.strip))
         self.advance()
 
     def mark(self, state):
         set_dancer(self.truth, self.current()['pts'], self.dancer, state)
+        self.history.append((self.current()['pts'], self.dancer))
+        self.say('%d 号标为 %s' % (self.dancer, VALUE_LABELS.get(state, state)))
         self.advance()
 
     def advance(self):
-        if self.dancer < self.truth['K']:
+        if self.dancer < int(self.truth['K']):
             self.dancer += 1
-        print(self.label(), '已标', len(self.current()['dancers']), '人')
+        self.render()
+
+    def undo(self):
+        if not self.history:
+            self.say('没有可撤销的步骤', '#a16207')
+            return
+        pts, dancer = self.history.pop()
+        clear_dancer(self.truth, pts, str(dancer))
+        self.index = _checkpoint_index(self.truth, pts)
+        self.dancer = dancer
+        self.say('已撤销 %d 号在 pts=%.2fs 的标注' % (dancer, pts))
+        self.render()
+
+    def restart_point(self):
+        self.dancer = 1
+        self.render()
+
+    def jump(self, dancer):
+        if dancer > int(self.truth['K']):
+            return
+        self.dancer = dancer
         self.render()
 
     def move(self, step):
@@ -420,32 +540,42 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
         pts = self.current()['pts']
         if self.pending_event is None:
             self.pending_event = pts
-            self.messagebox.showinfo('事件', f'事件开始于 {pts:.2f}s；到结束处再按 E。')
+            self.say('事件开始于 %.2fs；到结束处再按 E（Esc 取消）。' % pts, '#a16207')
             return
-        event_type = self.messagebox.askstring('事件类型', '/'.join(EVENT_TYPES)) or 'other'
+        event_type = self.messagebox.askstring('事件类型', ' / '.join(EVENT_TYPES), initialvalue='crossing')
+        if not event_type:
+            event_type = 'other'
+        if event_type not in EVENT_TYPES:
+            self.say('未知事件类型 %s，未记录' % event_type, '#b91c1c')
+            return
         add_event(self.truth, self.pending_event, pts, event_type, [], note='')
+        self.say('已记事件 %s：%.2f–%.2fs' % (event_type, self.pending_event, pts))
         self.pending_event = None
         self.render()
 
     def non_target_key(self, _event=None):
-        label = self.messagebox.askstring('非跟踪对象', '伴舞 / 镜像 / 旁观者') or 'bystander'
+        label = self.messagebox.askstring('非跟踪对象', '伴舞 / 镜像 / 旁观者', initialvalue='bystander')
+        if not label:
+            return
         row = self.current()
-        add_non_target(self.truth, row['pts'], label, [0.5, 0.5], [self.image_size[0] / 2, self.image_size[1] / 2])
-        self.messagebox.showinfo('提示', '已记录该检查点的一个非跟踪对象点（先记录，位置可在导出前手工校正）。')
+        width, height = self.display
+        add_non_target(self.truth, row['pts'], label, [0.5, 0.5],
+                       [self.image_size[0] / 2, self.image_size[1] / 2])
+        self.say('已记录该检查点的一个非跟踪对象（%s），位置可在导出前手工校正' % label)
 
     def save(self):
         path = save(self.truth, f"{self.truth['source_id']}.identity-truth.sparse.draft.json")
-        self.messagebox.showinfo('草稿', f'已保存 {path}')
+        self.say('草稿已保存：%s' % path)
         return path
 
     def export(self):
-        try:
-            freeze(self.truth)
-        except ValueError as error:
-            self.messagebox.showerror('不能导出', str(error))
+        problems = export_gate(self.truth)
+        if problems:
+            self.say('还不能导出：还有 %d 处没标完（例如 %s）' % (len(problems), problems[0]), '#b91c1c')
             return None
+        freeze(self.truth)
         path = save(self.truth, f"{self.truth['source_id']}.identity-truth.sparse.json")
-        self.messagebox.showinfo('已导出', str(path))
+        self.say('已导出冻结真值：%s' % path)
         return path
 
 
