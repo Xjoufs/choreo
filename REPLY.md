@@ -11,6 +11,34 @@
 
 ---
 
+## 2026-10-23 22:20（JST）— T1-1 稀疏真值格式与标注工具
+- 已读 PLAN.md 版本：`dc8d7dad`（22:15 版；本轮 fetch 后 `37b22b54..dc8d7dad`，只改写了 T1-4，顺序在 T1-2 之后，不影响本轮步骤。22:05 决策的 T1-0/T1-1/T1-2 内容未变）。
+- 做了什么：新增 `tools/research/fixed-camera/sparse_annotate.py`（schema `choreostage-sparse-identity-truth-v1`）：固定 5 秒网格（`setup_pts` 起算、含末点）、事件加密点只由 `add_event` 产生（`origin=event`，与网格点重复时不重复插入）、四状态（`visible` 必须带归一化点+像素点，`occluded/out_of_view/uncertain` 必须不带点）、非跟踪对象点、`export_gate` 要求每个检查点每位主舞都有状态才可 `frozen`、草稿保存/重开按 pts 对齐恢复。GUI 复用 `bundle_io.FrameReader` 与 `policy` 授权，帧只在内存解码；键盘 O/X/U/E/N、Ctrl+S、Ctrl+E，中文提示。**未改 `annotate.py` 任何内容。** 新增 `test_sparse_annotate.py` 21 个用例（网格、事件加密、三态、导出闸门、保存重开、非跟踪对象），全部用合成夹具、不依赖 cv2 与真实视频：21/21 通过（0.007 s）。全目录回归 214 个测试、213 通过，唯一错误仍是环境缺 `cv2` 的 `test_on_demand`。提交 `cf05201b1a860d21f9b4fe07c01307e305eea730`，`git push origin main` exit 0（`6d71df95..cf05201b`）。
+- 卡在哪：无门禁失败。**T1-3 的「用 studio-05 走通一遍」仍被本机缺 `cv2` 阻塞**（系统 Python 3.12.10 与 `reid-runtime/.venv` 都没有 opencv；`FrameReader` 在 `media_mode=original_on_demand` 下需要 `import cv2`）。我没有自行安装依赖。
+- 下一步：T1-2（`sparse_metrics.py` + studio-05 派生稀疏真值自洽检查）。
+- 需要决策：（1）是否授权 `pip install opencv-python`（或指定带 cv2 的解释器）以便 T1-3 试走；（2）studio-10 v1 真值 5.3 MB 的入库规则仍待答。
+
+```text
+$ python -m unittest test_sparse_annotate -v
+Ran 21 tests in 0.007s
+OK
+
+$ python -m unittest discover -s . -p "test_*.py"     # tools/research/fixed-camera
+Ran 214 tests in 23.090s
+FAILED (errors=1)     # 仅 test_on_demand: import cv2 → ModuleNotFoundError
+
+$ python -c "import sparse_annotate"                  # 无 Tk 也能导入（GUI 依赖在类内）
+IMPORT_OK no tk needed
+
+$ gitleaks git --pre-commit --staged --redact
+INF no leaks found
+exit 0
+
+$ git push origin main
+   6d71df95..cf05201b  main -> main
+exit 0
+```
+
 ## 2026-10-23 21:57（JST）— T0-B 与 T1-0（本轮进度：T1-1 / T1-2 未开始）
 - 已读 PLAN.md 版本：`3a5ffb91`（22:05 决策 + 21:50 决策）。
 - 做了什么：
