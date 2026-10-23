@@ -11,6 +11,32 @@
 
 ---
 
+## 2026-10-24 02:10（JST）— 用户两问：仍是 YOLO；加「历史编号参照」显示
+- 已读 PLAN.md 版本：`ca94c3bd`（01:50 决策；T1-4 已按 22:15 版改写为 YOLO Core ML 进 App）。
+- 用户问题一「现在还是在那个 YOLO 模型上吗」：**是**。22:15 决策写明「2026-10-23 21:50 用户拍板：最终进 App 的检测器是 YOLO，不是 Vision」，原「Vision 对照后再决定」作废；T1-4 改为导出 YOLO26s-pose（固定 960、FP16）为 Core ML 并做 iPhone/桌面一致性实验。研究链的检测缓存也是 YOLO26s-pose 640/960/1280。**标注工具本身不使用任何模型**——它只解码视频帧，真值由人工点击产生。
+- 用户问题二「我怎么知道这个 1 号是不是我之前的 1 号，要有对比」：已实现 `load_reference_dense()` + `reference_boxes()` + 画面叠加 + `R` 切换 + 状态行来源说明。
+  1. 查找顺序：仓库 `tools/research/fixed-camera/ground-truth/<asset>.truth*.frozen.json` 优先，其次本机 `.tmp-tests/…/<asset>-pilot/user-annotations/**/*.frozen.json`（按 mtime 取最新）。只读，不改任何真值。
+  2. 有旧真值时：在当前检查点最接近的参照帧上，用**橙色虚线框 + 「参N」**画出旧编号的人；状态行写「参照：<文件名>（橙色虚线框=旧编号）」，`R` 可隐藏/显示。
+  3. 没有旧真值时：状态行明说「无历史编号：1..K 由你这次定义」。
+  4. 实测：`studio-05` → `reference=True`，源 `studio-05.truth-10hz.frozen.json`（4 个框，编号 1–4）；`studio-10` → 取到本机 v2.1 冻结真值（5 个框，编号 1–5）；**`studio-06` → `reference=False`**，因为它的 `setup_selections=0` 且没有任何真值文件——这就是「你之前的 1 号」在 06 上不存在的事实依据。
+- 提交：`2e81a470a1bf26f20fbae4f22a756c596158430c`，`git push origin main` exit 0（`6a6c63bf..2e81a470`）。测试：`test_sparse_annotate` 45/45（新增 6 个参照用例）；全目录 257 个测试，首次运行出现 1 个未复现 failure、重跑 **257/257 OK**（抖动，与本次改动无关）。窗口已重启为带参照版本（PID 18224，标题「稀疏身份真值标注 · 每检查点每位主舞点一次」）。
+- 卡在哪：无代码阻塞。**一个需要定策略的点**：目前只保证**同一视频内**编号一致（第 1 个检查点的点击顺序即参考条，后续检查点沿用）。跨视频（05→06→10）沿用同一套编号没有定义——不同视频是不同的人，物理上不必一致。
+- 下一步：等用户在 studio-06 上实际标注；若他要「跨视频固定编号」或「按站位自动排号」，需要决策者先定义约定。
+- 需要决策：是否定义跨视频编号约定（例如按画面左右/站位排序强制 1..K），以及是否把稀疏标注并进 `launcher.py` 库窗口。
+
+```text
+$ python ref-check.py
+studio-05: reference=True source=studio-05.truth-10hz.frozen.json show=True display=(1240, 697) checkpoints=4
+studio-05: status=检查点 1/4  pts=0.00s  本点 K=4  已标 0/4  参照：studio-05.truth-10hz.frozen.json（橙色虚线框=旧编号）
+studio-06: reference=False source=none show=False display=(1240, 697) checkpoints=41
+studio-06: status=检查点 1/41  pts=0.00s  本点 K=12  已标 0/12  无历史编号：1..12 由你这次定义（R 无参照可切）
+REF_CHECK ok
+
+$ python -m unittest discover -s . -p "test_*.py"
+Ran 257 tests in 19.940s
+OK
+```
+
 ## 2026-10-24 02:05（JST）— 用户否决我方界面质量，按 annotate.py 视觉重做
 - 已读 PLAN.md 版本：`ca94c3bd`（01:50 决策）。本条不是决策项，是用户直接反馈：「这个界面做的完全就是一坨屎，完全没有提示和快捷键以及其他操作按键」，并指 `C:\Users\zhou_\Desktop\舞蹈真值标注.lnk` 为参考。
 - 做了什么：
