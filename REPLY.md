@@ -11,6 +11,51 @@
 
 ---
 
+## 2026-10-23 22:05（JST）— T1-3 前置：装 opencv 并用 studio-05 走通工具
+- 已读 PLAN.md 版本：`dc8d7dad`（22:15 版）。
+- 做了什么：用户本轮明确授权「装 opencv」后，`python -m pip install opencv-python` exit 0，装上 **opencv-python 5.0.0**（`cv2.__version__ = 5.0.0`）。随后：
+  1. 之前唯一报错的 `test_on_demand`（`import cv2`）现在 2/2 通过；`tools/research/fixed-camera` 全目录 **237 个测试全部通过**（改动前是 233 个、含 1 个 cv2 错误）。
+  2. **studio-05 试走**（脚本化，用真 `FrameReader` + 真 `SUITE_POLICY.json` + 真 bundle）：`studio-05` 2560×1440、634 帧、`media_mode=None`（走图片帧路径）；解码首帧/中帧/末帧均 2560×1440 RGB，0.10–0.14 s；按 5 秒网格生成 4 个检查点；模拟 16 次点击（4 点 × 4 人，位置取自冻结逐帧真值框中心，仅作走通、不是真值）；`export_gate` 为空 → `freeze` 成功并导出到**临时目录** `C:\Users\zhou_\AppData\Local\Temp\t1-3-walkthrough\`（草稿 4,906 B、导出 4,961 B，重开逐字节一致）；bundle 目录跑前跑后文件列表完全相同（帧未落盘）。
+  3. 顺手修了工具在 studio-06 上的启动缺口：`bundle_grid_args()` 新增「K 必须显式给出」与「时长取帧序列末点兜底」，CLI 增 `--k`。核对 studio-06 bundle：1920×1080、`media_mode=original_on_demand`、5965 帧、末点 198.999 s、**无 declaredDancers/K 字段**；`--k 12` 推出 **41 个检查点 × 12 人 = 492 次点击**，与决策里「约 40 个网格点 × 12 ≈ 480 次」一致。测试从 21 增至 25 个（新增 4 个参数推导用例）。
+- 提交：`7382e25329bb032901be798bf7beebe7c19bab6f`，`git push origin main` exit 0（`b122c54a..7382e253`）。
+- 卡在哪：无门禁失败。**一处必须说清**：试走是脚本驱动核心函数（同一套 `new_truth`/`set_dancer`/`export_gate`/`freeze`/`save`/`load` + 真 `FrameReader` 解码），**GUI 的鼠标点击本身没有执行**（本机无显示自动化），不声称「我把界面点了一遍」。另：工具**未实现首帧选人**（决策 T1-1 提到的「选人（复用 setup 流程）」），K 现在由 `--k` 给出；若你需要先点一圈人再开始，我可以补这个 setup 阶段。
+- 下一步：**工具就绪，等待用户标注**。启动方式（在仓库根目录）：
+  ```text
+  python tools\research\fixed-camera\sparse_annotate.py ^
+    --bundle ".tmp-tests\research\2026-10-13-fixed-camera-tracking\studio-06-pilot-1280-10-20261018-validated\BUNDLE.json" ^
+    --policy tools\research\fixed-camera\SUITE_POLICY.json --k 12
+  ```
+  操作：单击该检查点上「当前提示的人」的躯干中心；`O` 遮挡 / `X` 出画 / `U` 不确定；`E` 开始或结束事件（结束时会问类型）；`N` 补一个非跟踪对象；`Ctrl+S` 存草稿、`Ctrl+E` 导出（所有检查点所有主舞都有状态才允许导出）。studio-06 完成后同样方式跑 studio-10（`--k 5`，bundle 路径为 `studio-10-pilot` 下对应 `BUNDLE.json`，请注意稀疏版是另建文件、不覆盖 v1）。标完告诉我，我校验完整性、按 `review_status=frozen` 冻结、登记 `GROUND_TRUTH_REGISTRY.json` 并把 SHA-256 写 REPLY。
+- 需要决策：（1）是否需要「首帧选人」setup 阶段（现在 K 靠 `--k`）；（2）studio-10 v1 真值 5.3 MB 的入库规则；（3）T1-4 要改 `.gitignore` 的授权是否覆盖旧禁令。
+
+```text
+$ python -m pip install opencv-python
+Successfully installed opencv-python-5.0.0.93
+exit 0
+$ python -c "import cv2;print(cv2.__version__)"
+5.0.0
+
+$ python -m unittest discover -s . -p "test_*.py"      # tools/research/fixed-camera
+Ran 237 tests in 43.382s
+OK
+
+$ python t1-3-walkthrough.py
+BUNDLE asset=studio-05 media_mode=None 2560x1440 frames=634
+DECODE ok first=(2560, 1440) mode=RGB three_frames_sizes=[(2560, 1440), (2560, 1440), (2560, 1440)] seconds=0.10
+CHECKPOINTS n=4 pts=[0.0, 5.0, 10.0, 10.516244]
+CLICKS simulated=16
+GATE before events: []
+DRAFT save+reload identical=True bytes=4906
+EXPORT frozen ok -> studio-05.identity-truth.sparse.json bytes=4961
+BUNDLE_DIR unchanged=True
+SUMMARY checkpoints=4 dancers=4 states_visible=16
+exit 0
+
+$ git push origin main
+   b122c54a..7382e253  main -> main
+exit 0
+```
+
 ## 2026-10-23 22:32（JST）— T1-2 稀疏评分器；T1-3 前置受阻
 - 已读 PLAN.md 版本：`dc8d7dad`（22:15 版；T1-1/T1-2 内容与 22:05 版一致）。
 - 做了什么：新增 `tools/research/fixed-camera/sparse_metrics.py`：统一预测格式、iPhone 导出与 BoxMOT 扁平行两个转换函数（只改字段名与坐标归一化）、逐检查点判定（`correct` / `identity_error` / `missing` / `phantom` / `non_target_substitution`，任一主舞 `uncertain` 的检查点整体不计分）、主指标 `unflagged_identity_errors`、`review_items_per_minute`（合并区间 + 任意 60 秒峰值）、`identity_switches`、`failure_cases`，以及 `aggregate`（强制含 `worst_video` 与 `failure_cases`，缺栏报错）。新增 `test_sparse_metrics.py` 19 个用例；全目录 233 个测试、232 通过，唯一错误仍是环境缺 `cv2` 的 `test_on_demand`（另有一次运行出现 1 个未复现的 failure，重跑消失，按抖动记录）。提交 `b122c54a17631e90abe80862065193e4058f9652`，`git push origin main` exit 0（`cf05201b..b122c54a`）。
