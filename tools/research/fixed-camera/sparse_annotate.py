@@ -285,6 +285,44 @@ def ghost_fill(dancer, current_dancer):
     return '#8fd7ff' if int(dancer) == int(current_dancer) else '#5a6b78'
 
 
+def load_reference_dense(repo_root, asset_id):
+    """找该视频的历史逐帧真值（只读）：仓库 ground-truth 优先，其次本机 user-annotations 里最新的 formal-*。"""
+    repo_root = Path(repo_root)
+    pattern = f'{asset_id}.truth'
+    candidates = []
+    bundled = repo_root / 'tools' / 'research' / 'fixed-camera' / 'ground-truth'
+    if bundled.is_dir():
+        candidates += [p for p in bundled.glob('*.json') if p.name.startswith(pattern) and p.name.endswith('.frozen.json')]
+    local = repo_root / '.tmp-tests' / 'research' / '2026-10-13-fixed-camera-tracking' / f'{asset_id}-pilot' / 'user-annotations'
+    if local.is_dir():
+        candidates += sorted([p for p in local.rglob('*.frozen.json') if p.name.startswith(pattern)],
+                             key=lambda p: p.stat().st_mtime, reverse=True)
+    for candidate in candidates:
+        try:
+            data = json.loads(Path(candidate).read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            continue
+        if data.get('frames'):
+            return {'path': str(candidate), 'data': data}
+    return None
+
+
+def reference_boxes(dense, pts):
+    """参照帧上各主舞的可见框：[(编号, [x1,y1,x2,y2])]，按编号排序。"""
+    frames = dense.get('frames') or []
+    if not frames:
+        return []
+    frame = min(frames, key=lambda row: abs(float(row.get('pts', 0.0)) - float(pts)))
+    boxes = []
+    for row in frame.get('truth') or []:
+        if row.get('role') != 'target' or row.get('dancer_id') is None:
+            continue
+        if row.get('visibility') != 'visible' or not row.get('bbox'):
+            continue
+        boxes.append((int(row['dancer_id']), list(row['bbox'])))
+    return sorted(boxes, key=lambda pair: pair[0])
+
+
 def display_size(canvas_width, configured_width, image_width, image_height, max_width=1200):
     """画布映射前的兜底尺寸：winfo_width() 返回 1 时不能拿它算高度（会得 0 让 PIL 报错）。"""
     if canvas_width and canvas_width > 1:
@@ -330,6 +368,8 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
         self.pending_event = None
         self.display = (1200, 675)
         self.strip, self.current_image, self.history = {}, None, []
+        self.reference = load_reference_dense(Path(__file__).resolve().parents[3], meta['asset_id'])
+        self.show_reference = bool(self.reference)
         self.strip_photos = []
 
         self.root = root
@@ -389,6 +429,7 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
         ttk.Button(row2, text='← 上一个', command=lambda: self.move(-1)).pack(side='left', padx=4)
         ttk.Button(row2, text='下一个 →', command=lambda: self.move(1)).pack(side='left', padx=4)
         ttk.Button(row2, text='回到本点第 1 人', command=self.restart_point).pack(side='left', padx=(16, 4))
+        ttk.Button(row2, text='参照 R', command=self.toggle_reference).pack(side='right', padx=4)
         ttk.Button(row2, text='保存草稿 Ctrl+S', command=self.save).pack(side='right', padx=4)
         ttk.Button(row2, text='导出 Ctrl+E', command=self.export).pack(side='right', padx=4)
 
@@ -396,7 +437,7 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
         footer.pack(fill='x')
         ttk.Label(footer, foreground='#526476', wraplength=1180, justify='left',
                   text='点击 = 可见（躯干中心）  ·  O 遮挡  ·  X 出画  ·  U 不确定  ·  E 事件开始/结束  ·  N 非跟踪对象  ·  '
-                       'Ctrl+Z 撤销  ·  Ctrl+S 保存草稿  ·  Ctrl+E 导出  ·  ←/→ 切换检查点  ·  数字键 1..9 直接跳到该编号').pack(anchor='w')
+                       'Ctrl+Z 撤销  ·  Ctrl+S 保存草稿  ·  Ctrl+E 导出  ·  ←/→ 切换检查点  ·  数字键 1..9 直接跳到该编号  ·  R 显示/隐藏旧编号参照').pack(anchor='w')
         ttk.Label(footer, foreground='#526476', wraplength=1180, justify='left',
                   text='顶部参考条是第 1 个检查点各编号的裁剪图，当前编号亮黄框；画面上的淡色数字是上一个检查点的点位，只作提示，不会自动填。').pack(anchor='w')
 
@@ -405,6 +446,7 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
                              ('n', self.non_target_key)):
             root.bind(key, handler)
         root.bind('<Control-z>', lambda e: self.undo())
+        root.bind('<r>', lambda e: self.toggle_reference())
         root.bind('<Control-s>', lambda e: self.save())
         root.bind('<Control-e>', lambda e: self.export())
         root.bind('<Right>', lambda e: self.move(1))
@@ -440,6 +482,11 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
         summary = '  '.join('%s=%s' % (key, VALUE_LABELS.get(entry['state'], entry['state']))
                             for key, entry in sorted(done.items(), key=lambda kv: int(kv[0])))
         self.progressbar.configure(value=self.progress_value())
+        if self.reference:
+            source = Path(self.reference['path']).name
+            self.counter.set(self.counter.get() + ('   参照：%s（橙色虚线框=旧编号）' % source if self.show_reference else '   参照已隐藏（R 切换）'))
+        else:
+            self.counter.set(self.counter.get() + '   无历史编号：1..%d 由你这次定义（R 无参照可切）' % int(self.truth['K']))
         if summary:
             self.say('本点已标：' + summary)
         image = self.reader.get(row['source_frame_index']).convert('RGB')
@@ -460,6 +507,15 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
                 x, y = point[0] * width, point[1] * height
                 self.canvas.create_oval(x - 7, y - 7, x + 7, y + 7, outline='#3cc7ff', width=2)
                 self.canvas.create_text(x + 10, y, text=dancer, fill='#3cc7ff', font=('Microsoft YaHei UI', 12, 'bold'), anchor='w')
+        if self.show_reference and self.reference:
+            scale_x = width / float(self.image_size[0])
+            scale_y = height / float(self.image_size[1])
+            for dancer, bbox in reference_boxes(self.reference['data'], row['pts']):
+                x1, y1 = bbox[0] * scale_x, bbox[1] * scale_y
+                x2, y2 = bbox[2] * scale_x, bbox[3] * scale_y
+                self.canvas.create_rectangle(x1, y1, x2, y2, outline='#f59e0b', width=2, dash=(6, 3))
+                self.canvas.create_text(x1 + 4, y1 + 10, text='参%d' % dancer, fill='#f59e0b',
+                                        font=('Microsoft YaHei UI', 11, 'bold'), anchor='w')
         previous = self.truth['checkpoints'][self.index - 1] if self.index > 0 else None
         for dancer, point in ghost_points(previous):
             gx, gy = point[0] * width, point[1] * height
@@ -508,6 +564,14 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
     def advance(self):
         if self.dancer < int(self.truth['K']):
             self.dancer += 1
+        self.render()
+
+    def toggle_reference(self):
+        if not self.reference:
+            self.say('本视频没有历史真值可作参照；第 1 个检查点的参考条就是编号依据', '#a16207')
+            return
+        self.show_reference = not self.show_reference
+        self.say('参照%s' % ('已显示' if self.show_reference else '已隐藏'))
         self.render()
 
     def undo(self):

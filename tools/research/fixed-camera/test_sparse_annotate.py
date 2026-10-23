@@ -283,5 +283,53 @@ class UndoTests(unittest.TestCase):
         self.assertIsNone(sa.clear_dancer(truth, 0.0, '1'))
 
 
+class ReferenceTests(unittest.TestCase):
+    def dense(self):
+        return {'frames': [
+            {'pts': 0.0, 'truth': [
+                {'role': 'target', 'dancer_id': 2, 'bbox': [20, 20, 40, 40], 'visibility': 'visible'},
+                {'role': 'target', 'dancer_id': 1, 'bbox': [0, 0, 10, 10], 'visibility': 'visible'},
+                {'role': 'target', 'dancer_id': 3, 'bbox': [50, 50, 60, 60], 'visibility': 'occluded'},
+                {'role': 'non_target', 'dancer_id': None, 'bbox': [70, 70, 80, 80], 'visibility': 'visible'},
+            ]},
+            {'pts': 5.0, 'truth': [
+                {'role': 'target', 'dancer_id': 1, 'bbox': [1, 1, 11, 11], 'visibility': 'visible'},
+            ]},
+        ]}
+
+    def test_reference_boxes_sorted_and_visible_only(self):
+        self.assertEqual(sa.reference_boxes(self.dense(), 0.0),
+                         [(1, [0, 0, 10, 10]), (2, [20, 20, 40, 40])])
+
+    def test_reference_boxes_uses_nearest_frame(self):
+        self.assertEqual(sa.reference_boxes(self.dense(), 4.6), [(1, [1, 1, 11, 11])])
+
+    def test_reference_boxes_empty_without_frames(self):
+        self.assertEqual(sa.reference_boxes({'frames': []}, 0.0), [])
+
+    def test_loader_returns_none_when_absent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertIsNone(sa.load_reference_dense(tmp, 'studio-06'))
+
+    def test_loader_finds_bundled_frozen_truth(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / 'tools' / 'research' / 'fixed-camera' / 'ground-truth'
+            target.mkdir(parents=True)
+            (target / 'studio-05.truth-10hz.frozen.json').write_text(
+                json.dumps(self.dense()), encoding='utf-8')
+            found = sa.load_reference_dense(tmp, 'studio-05')
+        self.assertIsNotNone(found)
+        self.assertTrue(found['path'].endswith('studio-05.truth-10hz.frozen.json'))
+        self.assertEqual(sa.reference_boxes(found['data'], 0.0)[0][0], 1)
+
+    def test_loader_ignores_unreadable_and_foreign_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / 'tools' / 'research' / 'fixed-camera' / 'ground-truth'
+            target.mkdir(parents=True)
+            (target / 'studio-05.truth-bad.frozen.json').write_text('{not json', encoding='utf-8')
+            (target / 'other.json').write_text(json.dumps(self.dense()), encoding='utf-8')
+            self.assertIsNone(sa.load_reference_dense(tmp, 'studio-05'))
+
+
 if __name__ == '__main__':
     unittest.main()
