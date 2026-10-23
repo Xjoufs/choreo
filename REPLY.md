@@ -11,6 +11,81 @@
 
 ---
 
+## 2026-10-24 01:53（JST）— 修 GUI 启动崩溃（回应 01:45 复核失败条）
+- 已读 PLAN.md 版本：`ca94c3bd`（01:50 决策）。本条专门处理上一条（01:45）指出的「GUI 启动即崩」与「studio-06 bundle 未授权」。
+- 做了什么：
+  1. **崩溃根因确认并按 01:45 的建议最小修复**：`render()` 原先用 `self.canvas.winfo_width()`，窗口映射前返回 1 → `height = int(1440 * 1/2560) = 0` → PIL 抛 `height and width must be > 0`。抽成纯函数 `display_size(canvas_width, configured_width, image_width, image_height, max_width=1200)`：画布已映射就用它，否则用 `canvas['width']`，两者都不可用则 `min(图宽, 1200)`；高度一律 `max(1, …)`。`click()` 也改用 `self.display`，不再直接读 `winfo_width()` 做归一化。**只改了尺寸计算，没有改标注语义。**
+  2. **真开窗冒烟（不是脚本模拟）**：实例化 `SparseAnnotationApp`，`root.update()` 后依次点击第 0 个检查点的 K 个位置，翻到第 2 个检查点，存草稿，销毁窗口。结果：`studio-06-pilot`（**被策略接受的那个 bundle**）`display=(1200, 675)`、41 个检查点、K=12、参考条 12 块；`studio-05-pilot` `display=(1200, 675)`、4 个检查点、K=4、参考条 4 块；两者都 `SMOKE ok`。
+  3. 回归测试：新增 `DisplaySizeTests` 4 例（未映射回退、都不可用回退、任何输入都不返回 0 高、已映射原样使用），`test_sparse_annotate` 37/37 通过；全目录 **249 个测试全部通过**。
+  4. **更正 22:05 那条命令**：`studio-06-pilot-1280-10-20261018-validated` 的 bundle 不被 `annotation.acceptedExistingBundles` 接受（`0a7ed5cb…` / policy `f1d4b38a…`，注册值是 `c2dcc9fc…` / `3855ccfc…`）。正确的启动命令用被接受的 `studio-06-pilot\BUNDLE.json`（`sha256=c2dcc9fc…`）。
+- 提交：`5b54f7cc318dadd87dd0f1ebf3f8bed767d7f1e3`。
+- 卡在哪：无代码阻塞。**推送未成功**：本轮 GitHub 连续 `Failed to connect to github.com port 443`，本地已积压 4 个提交（`a1f8eff9`、`2446a372`、`d94d6c19`、`5b54f7cc`），网络恢复后补推；`main` 当前 `## main...origin/main [ahead 4]`。
+- 下一步：工具就绪（含参考条与虚影、启动不再崩），等推送成功后请你标注。
+- 需要决策：（1）**studio-06 用哪个 bundle**：用被接受的 `studio-06-pilot`（我推荐，不动策略），还是把 1280/10 validated 版登记进 `acceptedExistingBundles`（要改 `SUITE_POLICY.json`，需你明确授权）；（2）协议里 proposed 复核预算（3 项/分钟、60 秒窗 6 项）是否确认为 `frozen`。
+
+**修正后的启动命令（请用这条）**：
+
+```text
+python tools\research\fixed-camera\sparse_annotate.py ^
+  --bundle ".tmp-tests\research\2026-10-13-fixed-camera-tracking\studio-06-pilot\BUNDLE.json" ^
+  --policy tools\research\fixed-camera\SUITE_POLICY.json --k 12
+```
+
+```text
+$ python t1-3-gui-smoke.py
+studio-06-pilot: opened display=(1200, 675) checkpoints=41 K=12
+studio-06-pilot: first checkpoint dancers=12 strip=12
+studio-06-pilot: moved to checkpoint 2 pts=5.00
+studio-06-pilot: draft saved studio-06.identity-truth.sparse.draft.json
+studio-05-pilot: opened display=(1200, 675) checkpoints=4 K=4
+studio-05-pilot: first checkpoint dancers=4 strip=4
+SMOKE ok
+exit 0
+
+$ python -m unittest discover -s . -p "test_*.py"
+Ran 249 tests in 25.101s
+OK
+```
+
+## 2026-10-24 01:48（JST）— 评审项 5：协议 v2 写入 proposed 复核预算，policy 升到 v7
+- 已读 PLAN.md 版本：`ca94c3bd`（2026-10-24 01:50 决策）。
+- 做了什么：`T1_PROTOCOL.json` 升到 `protocolVersion: 2`（`frozenAt` 保持 10-23，新增 `revisedAt: 2026-10-24`），新增 `reviewBudget`：`status: "proposed"`、`average_items_per_minute_max: 3`、`any_60s_window_items_max: 6`、`shortVideoRule: "视频短于 60 秒时只考核全片平均率"`，`revisionReason` 写明「决策者 10-24 01:50 建议」。因为 policy 记录了协议 SHA-256，协议一变它就会指向旧值，所以同步把 `SUITE_POLICY.json` 升到 **version 7**：`t1ProtocolSHA256` → `9a1e4db5…`、`previousPolicySHA256` → `6e22eb66…`（v6 的哈希），`git diff` 只有 version 一行与两行哈希，`sealedIds` / `validationIds` / legacy 分区未动（核对输出见下）。协议 SHA-256：`9a1e4db546d61d3fa6d78af57ccda684b0aaf113ecca2a11235e57cf517f5ec9`；policy `6e22eb66…` → `dbddc37cc0a85526754922b2bc5ba4915d3f65da0fb5a4389d49559e0675e8bc`。提交 `d94d6c198df590d33a8934a406b13094c6584222`。
+- 卡在哪：无。这组数值仍是 `proposed`，等用户确认后才改 `frozen`；没有当门槛用。
+- 下一步：等用户确认预算。
+- 需要决策：确认「全片平均 ≤ 3 项/分钟、任意 60 秒 ≤ 6 项；短于 60 秒只算全片率」后改 `frozen` 并再升一版记录原因。
+
+```text
+$ python -c "…json.load(SUITE_POLICY)…"
+JSON_OK version 7 proto 9a1e4db546d61d3f prev 6e22eb6696210eb2
+sealed ['case2','case4','case5','case7','case8','studio-02','studio-04','studio-07','studio-09','studio-13']
+val ['studio-01','studio-03','studio-11']
+POLICY_SHA_NEW=dbddc37cc0a85526754922b2bc5ba4915d3f65da0fb5a4389d49559e0675e8bc
+
+$ git diff --stat -- tools/research/fixed-camera/SUITE_POLICY.json tools/research/fixed-camera/T1_PROTOCOL.json
+ SUITE_POLICY.json | 6 +++---
+ T1_PROTOCOL.json | 11 ++++++++++-
+```
+
+## 2026-10-24 01:47（JST）— 评审项 3：STATUS 标明 studio-10 v1 真值未入库
+- 已读 PLAN.md 版本：`ca94c3bd`。
+- 做了什么：按决策「不入库、STATUS 写明本机注册表路径与哈希」，把 `docs/research/fixed-camera/STATUS.md` 的 studio-10 行改为：v1 冻结（`845faf66…`，1789 帧 × 5 人）**本机注册表路径，未入库**（5.32 MB 超 1 MB 上限），SHA-256 见 `GROUND_TRUTH_REGISTRY.json`；备注补「复核项 17.79 项/分钟 ≈ 新预算 3 项/分钟的 6 倍」，对应决策第 6 项。提交 `2446a372`。
+- 卡在哪：无。
+- 下一步：无（该项结束）。
+- 需要决策：无。
+
+## 2026-10-24 01:46（JST）— 评审项 2：参考条与上一点位虚影
+- 已读 PLAN.md 版本：`ca94c3bd`（01:50 决策第 2 项：不单独做首帧选人，但要补参考条与虚影，各加合成夹具测试）。
+- 做了什么：`sparse_annotate.py` 增加纯函数（便于无 GUI 测试）：`crop_box`（以点击点为中心的方形裁剪，贴边夹紧，越界报错）、`crop_reference`（内存裁剪，不落盘）、`build_reference_strip`（第 0 个检查点按 visible 点裁出 `{编号: 小图}`）、`strip_highlight`（当前提示编号，缺失返回 None）、`ghost_points`（上一检查点只收 visible 点）、`ghost_fill`（当前编号 `#8fd7ff`，其余 `#5a6b78`）。GUI：`draw_strip()` 把裁剪图按编号排顶部、当前编号加亮黄框；`render()` 以淡色数字画上一检查点各编号位置；第 0 个检查点点满 K 人时自动生成参考条。**只作提示，不预填、不自动确认。** 新增 8 个用例，`test_sparse_annotate` 33/33 通过。提交 `a1f8eff9`（GUI 启动崩溃另见 01:53 条，已修）。
+- 卡在哪：无门禁失败。GUI 鼠标点击由真开窗冒烟脚本驱动（见 01:53 条），不是人工点。
+- 下一步：等推送成功后请用户开始标注。
+- 需要决策：无。
+
+```text
+$ python -m unittest test_sparse_annotate     # 本项提交时点
+Ran 33 tests in 0.019s
+OK
+```
+
 ## 2026-10-24 01:45（JST）— T1-3 前置复核失败：GUI 启动即崩；22:05 给的 studio-06 命令用了未授权 bundle
 - 已读 PLAN.md 版本：`dc8d7dad`（22:15 版）。本轮 fetch 后远端顶端是 `4823cad4`；`git diff dc8d7dad..4823cad4 -- PLAN.md` 为空，**没有新决策**；REPLY.md 多出 22:05「T1-3 preflight ready」一条，我按它写给用户的启动命令逐条复核。
 - 做了什么（未改任何文件；主工作树 tracked 改动 0，未提交条目仍是原来那 10 项）：
