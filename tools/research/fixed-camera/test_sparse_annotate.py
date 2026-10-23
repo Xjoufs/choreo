@@ -169,5 +169,34 @@ class NonTargetTests(unittest.TestCase):
         self.assertEqual(truth['non_targets'][0]['label'], 'mirror')
 
 
+class BundleArgsTests(unittest.TestCase):
+    def bundle(self, **extra):
+        base = {'asset_id': 'studio-06', 'width': 1920, 'height': 1080,
+                'frames': [{'pts': 0.0}, {'pts': 100.0}, {'pts': 198.999}]}
+        base.update(extra)
+        return base
+
+    def test_requires_k_when_bundle_lacks_it(self):
+        with self.assertRaises(ValueError):
+            sa.bundle_grid_args(self.bundle())
+
+    def test_uses_explicit_k_and_frame_derived_duration(self):
+        k, setup, duration = sa.bundle_grid_args(self.bundle(), declared_k=12)
+        self.assertEqual(k, 12)
+        self.assertEqual(setup, 0.0)
+        self.assertAlmostEqual(duration, 198.999)
+
+    def test_prefers_explicit_duration_and_setup(self):
+        k, setup, duration = sa.bundle_grid_args(
+            self.bundle(duration_pts=150.0, declaredDancers=5, setup_pts=2.5))
+        self.assertEqual(k, 5)
+        self.assertEqual(setup, 2.5)
+        self.assertEqual(duration, 150.0)
+
+    def test_rejects_zero_length_bundle(self):
+        with self.assertRaises(ValueError):
+            sa.bundle_grid_args({'frames': [{'pts': 5.0}]}, declared_k=4)
+
+
 if __name__ == '__main__':
     unittest.main()

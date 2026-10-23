@@ -213,10 +213,31 @@ def merge_into_truth_draft(truth, draft):
     return restored
 
 
+def bundle_grid_args(bundle, declared_k=None, declared_setup_pts=None):
+    """从 bundle 推出 (K, setup_pts, duration_pts)；bundle 缺字段时用帧序列兜底。
+
+    studio-06 这类 bundle 没有 declaredDancers/K/duration_pts，K 必须由 --k 给出。
+    """
+    frames = bundle.get('frames') or []
+    k = declared_k or bundle.get('declaredDancers') or bundle.get('K')
+    if not k:
+        raise ValueError('bundle 没有主舞人数；请用 --k 显式给出（例如 studio-06 为 12）')
+    if declared_setup_pts is not None:
+        setup_pts = float(declared_setup_pts)
+    else:
+        setup_pts = float(bundle.get('setup_pts') or (frames[0]['pts'] if frames else 0.0))
+    duration = bundle.get('duration_pts')
+    if duration is None:
+        duration = float(frames[-1]['pts']) if frames else 0.0
+    if float(duration) <= setup_pts:
+        raise ValueError('bundle 时长不晚于 setup_pts，无法生成检查点')
+    return int(k), setup_pts, float(duration)
+
+
 class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
     """一屏一个检查点的标注界面。键盘：O/X/U 三态，E 事件，N 非跟踪对象，Ctrl+S 草稿，Ctrl+E 导出。"""
 
-    def __init__(self, root, bundle_path, policy_path, truth_path=None):
+    def __init__(self, root, bundle_path, policy_path, truth_path=None, declared_k=None):
         import tkinter as tk
         from tkinter import messagebox, ttk
         from PIL import Image, ImageTk
@@ -229,11 +250,10 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
         meta = self.reader.bundle
         self.image_size = [int(meta['width']), int(meta['height'])]
         self.fps = float(meta.get('fps') or meta.get('source_fps') or 30.0)
+        k, setup_pts, duration_pts = bundle_grid_args(meta, declared_k)
         self.truth = load(truth_path) if truth_path else new_truth(
-            meta['asset_id'], meta['source_sha256'], self.image_size,
-            int(meta.get('declaredDancers') or meta.get('K') or 1),
-            float(meta.get('setup_pts') or 0.0), float(meta.get('duration_pts') or 0.0),
-            detection_hz=float(meta.get('hz') or 10))
+            meta['asset_id'], meta['source_sha256'], self.image_size, k,
+            setup_pts, duration_pts, detection_hz=float(meta.get('hz') or 10))
         self.index, self.dancer = 0, 1
         self.pending_event = None
         self.scale = 1.0
@@ -343,10 +363,11 @@ def main(argv=None):
     parser.add_argument('--bundle', required=True)
     parser.add_argument('--policy', required=True)
     parser.add_argument('--truth', default=None, help='要重开的草稿或已导出文件')
+    parser.add_argument('--k', type=int, default=None, help='主舞人数；bundle 没有该字段时必须给')
     args = parser.parse_args(argv)
     import tkinter as tk
     root = tk.Tk()
-    SparseAnnotationApp(root, args.bundle, args.policy, args.truth)
+    SparseAnnotationApp(root, args.bundle, args.policy, args.truth, declared_k=args.k)
     root.mainloop()
     return 0
 
