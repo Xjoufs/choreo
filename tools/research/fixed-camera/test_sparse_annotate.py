@@ -249,5 +249,24 @@ class GhostTests(unittest.TestCase):
         self.assertEqual(sa.ghost_fill(1, 2), '#5a6b78')
 
 
+class DisplaySizeTests(unittest.TestCase):
+    """回归：winfo_width() 在窗口映射前返回 1，直接乘比例会得 0 让 PIL 报错。"""
+
+    def test_unmapped_canvas_falls_back_to_configured_width(self):
+        self.assertEqual(sa.display_size(1, 1204, 2560, 1440), (1204, 677))
+
+    def test_both_unknown_falls_back_to_capped_image_width(self):
+        self.assertEqual(sa.display_size(1, 1, 2560, 1440), (1200, 675))
+
+    def test_never_returns_zero_height(self):
+        for canvas in (0, 1, 2, 800):
+            width, height = sa.display_size(canvas, 0, 1920, 1080)
+            self.assertGreater(width, 0)
+            self.assertGreater(height, 0)
+
+    def test_mapped_canvas_is_used_as_is(self):
+        self.assertEqual(sa.display_size(900, 1200, 1920, 1080), (900, 506))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -279,6 +279,17 @@ def ghost_fill(dancer, current_dancer):
     return '#8fd7ff' if int(dancer) == int(current_dancer) else '#5a6b78'
 
 
+def display_size(canvas_width, configured_width, image_width, image_height, max_width=1200):
+    """画布映射前的兜底尺寸：winfo_width() 返回 1 时不能拿它算高度（会得 0 让 PIL 报错）。"""
+    if canvas_width and canvas_width > 1:
+        width = int(canvas_width)
+    elif configured_width and configured_width > 1:
+        width = int(configured_width)
+    else:
+        width = min(int(image_width), int(max_width))
+    return width, max(1, int(int(image_height) * (width / float(image_width))))
+
+
 class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
     """一屏一个检查点的标注界面。键盘：O/X/U 三态，E 事件，N 非跟踪对象，Ctrl+S 草稿，Ctrl+E 导出。"""
 
@@ -338,8 +349,13 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
                         + (f"  当前={done['state']}" if done else ''))
         image = self.reader.get(row['source_frame_index']).convert('RGB')
         self.current_image = image
-        width = self.canvas.winfo_width() or image.width
-        height = int(image.height * (width / image.width))
+        width = self.canvas.winfo_width()
+        try:
+            configured = int(self.canvas['width'])
+        except (TypeError, ValueError):
+            configured = 0
+        width, height = display_size(width, configured, image.width, image.height)
+        self.display = (width, height)
         self.scale = image.width / width
         self.photo = self.ImageTk.PhotoImage(image.resize((width, height)))
         self.canvas.delete('all')
@@ -376,7 +392,8 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
 
     def click(self, event):
         row = self.current()
-        norm = [event.x / self.canvas.winfo_width(), event.y / self.canvas.winfo_height()]
+        width, height = getattr(self, 'display', (self.image_size[0], self.image_size[1]))
+        norm = [min(1.0, max(0.0, event.x / width)), min(1.0, max(0.0, event.y / height))]
         px = [norm[0] * self.image_size[0], norm[1] * self.image_size[1]]
         set_dancer(self.truth, row['pts'], self.dancer, 'visible', norm, px)
         if self.index == 0 and self.current_image is not None:
