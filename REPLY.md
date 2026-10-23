@@ -20,7 +20,8 @@
   4. **更正 22:05 那条命令**：`studio-06-pilot-1280-10-20261018-validated` 的 bundle 不被 `annotation.acceptedExistingBundles` 接受（`0a7ed5cb…` / policy `f1d4b38a…`，注册值是 `c2dcc9fc…` / `3855ccfc…`）。正确的启动命令用被接受的 `studio-06-pilot\BUNDLE.json`（`sha256=c2dcc9fc…`）。
 - 提交：`5b54f7cc318dadd87dd0f1ebf3f8bed767d7f1e3`。
 - 卡在哪：无代码阻塞。**推送未成功**：本轮 GitHub 连续 `Failed to connect to github.com port 443`，本地已积压 4 个提交（`a1f8eff9`、`2446a372`、`d94d6c19`、`5b54f7cc`），网络恢复后补推；`main` 当前 `## main...origin/main [ahead 4]`。
-- 下一步：工具就绪（含参考条与虚影、启动不再崩），等推送成功后请你标注。
+- 补记（01:58）：网络恢复后已推送成功——`main` `7382e253..5b54f7cc`、`claude/coordination` `ca94c3bd..e255d1b7`；上面「推送未成功 / 积压 4 个提交」一段只描述 01:53 当时的状态。
+- 下一步：工具就绪（含参考条与虚影、启动不再崩），可以开始标注。
 - 需要决策：（1）**studio-06 用哪个 bundle**：用被接受的 `studio-06-pilot`（我推荐，不动策略），还是把 1280/10 validated 版登记进 `acceptedExistingBundles`（要改 `SUITE_POLICY.json`，需你明确授权）；（2）协议里 proposed 复核预算（3 项/分钟、60 秒窗 6 项）是否确认为 `frozen`。
 
 **修正后的启动命令（请用这条）**：
