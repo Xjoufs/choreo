@@ -1,0 +1,35 @@
+{
+  "schema": "choreostage-t1-protocol-v1",
+  "protocolVersion": 1,
+  "frozenAt": "2026-10-23",
+  "timezone": "Asia/Tokyo",
+  "split": {
+    "development": ["studio-05", "studio-10", "studio-06", "case1", "case3"],
+    "developmentLowResolution": ["studio-08"],
+    "developmentLowResolutionUsage": "report only; never used to select configuration",
+    "validation": ["studio-01", "studio-03", "studio-11"],
+    "validationUsage": "scored exactly once after configuration lock; no frame or truth may be read before that scoring",
+    "sealed": ["studio-02", "studio-04", "studio-07", "studio-09", "studio-13"],
+    "sealedUsage": "held for one-time acceptance after the Swift implementation is complete",
+    "cameraCheck": ["studio-12"],
+    "excluded": ["studio-14"]
+  },
+  "selectionRule": "worst-video",
+  "selectionRuleDetail": "compare configurations by the worst video's primary metric inside the development split, never by the mean",
+  "thresholdPolicy": "frozen-global",
+  "thresholdPolicyDetail": "one threshold set for all videos; per-video special cases are forbidden",
+  "checkpointGrid": {
+    "intervalSeconds": 5.0,
+    "origin": "setup_pts",
+    "densifyOnlyByTruthEvents": true,
+    "densifyForbiddenFromTrackerOutput": true
+  },
+  "primaryMetric": "unflagged_identity_errors",
+  "secondaryMetrics": [
+    "identity_error_checkpoints",
+    "review_items_per_minute",
+    "non_target_substitution_checkpoints"
+  ],
+  "reportMustInclude": ["worst_video", "failure_cases"],
+  "configLockRule": "changing any parameter after validation scoring requires re-locking and a written record of when, why, and which results had been seen"
+}

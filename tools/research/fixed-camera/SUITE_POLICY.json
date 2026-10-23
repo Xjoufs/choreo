@@ -1,6 +1,6 @@
 {
   "schema": "choreostage-fixed-camera-suite-policy-v4",
-  "version": 5,
+  "version": 6,
   "date": "2026-10-18",
   "timezone": "Asia/Tokyo",
   "legacyPolicyPath": "C:/Users/zhou_/.codex/worktrees/2842/Visualizing Dance Choreography/.tmp-tests/ten-hour-evaluation-20261007/generalization-runtime/SUITE_POLICY.json",
@@ -8,9 +8,13 @@
   "studioInventoryPath": "C:/Users/zhou_/Documents/Visualizing Dance Choreography/.tmp-tests/research/2026-10-13-fixed-camera-tracking/source-renames-20261018/STUDIO_INVENTORY.json",
   "studioInventorySHA256": "9d74b87edc2aec9f957c9b62ff8f24453deaace5093efc96e136c40b910cb274",
   "previousPolicySHA256": "3855ccfc86e86dd7126cf254cf5bd9160f6b9391c5f3f1c469857d249a3ae2b9",
+  "t1ProtocolPath": "tools/research/fixed-camera/T1_PROTOCOL.json",
+  "t1ProtocolSHA256": "894d6acc61f1ffc951af261b2d79cbfcbd8164aed14ce3869a26e7e8a6efa06f",
   "legacyPolicyUsage": "Historical metadata only. Do not pass this policy to legacy runners. Legacy partitions remain unchanged; fixedCameraScope is authoritative for this direction.",
   "fixedCameraScope": {
     "developmentIds": ["case1", "case3", "studio-01", "studio-03", "studio-05", "studio-06", "studio-08", "studio-10", "studio-11"],
+    "validationIds": ["studio-01", "studio-03", "studio-11"],
+    "developmentLowResolutionIds": ["studio-08"],
     "sealedIds": ["case2", "case4", "case5", "case7", "case8", "studio-02", "studio-04", "studio-07", "studio-09", "studio-13"],
     "excludedRecordingIds": ["1341_raw", "case6", "studio-14"],
     "cameraCheckIds": ["studio-12"],

@@ -16,7 +16,7 @@
 | studio-11 | 无 | 0 | 未跑 | `validation` |
 | case1 | 无 | 0 | 未跑 | development（4 人，远景固定机位） |
 | case3 | 无 | 0 | 未跑 | development（5 人，中景小目标） |
-| case6 | 无 | 0 | 未跑 | SUITE_POLICY 标 `development`，但 22:05 的 T1-0 分层未列它（9 段 = 5 + 1 + 3），归属待决策者确认 |
+| case6 | 无 | 0 | 未跑 | `fixedCameraScope.excludedRecordingIds` 明确排除（虽 `studioCases` 行写 development，scope 为准） |
 
 `sealed`（studio-02/04/07/09/13、case2/4/5/7/8）一段未开；`studio-12` camera-check、`studio-14` excluded 不变。
 
