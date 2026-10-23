@@ -234,6 +234,51 @@ def bundle_grid_args(bundle, declared_k=None, declared_setup_pts=None):
     return int(k), setup_pts, float(duration)
 
 
+def crop_box(point_px, image_size, half=48):
+    """以点击点为中心的正方形裁剪框，贴边时夹紧到画面内。"""
+    x, y = float(point_px[0]), float(point_px[1])
+    x1, y1 = max(0, int(round(x - half))), max(0, int(round(y - half)))
+    x2, y2 = min(int(image_size[0]), int(round(x + half))), min(int(image_size[1]), int(round(y + half)))
+    if x2 <= x1 or y2 <= y1:
+        raise ValueError('裁剪框为空；点必须在画面内')
+    return x1, y1, x2, y2
+
+
+def crop_reference(image, point_px, half=48):
+    """参考条素材：内存裁剪，不落盘。image 需有 .size 与 .crop（PIL.Image）。"""
+    return image.crop(crop_box(point_px, image.size, half))
+
+
+def build_reference_strip(image, checkpoint, half=48):
+    """第 0 个检查点用：{编号: 裁剪图}，只收 visible 且有点的主舞。"""
+    strip = {}
+    for dancer, entry in sorted(checkpoint['dancers'].items(), key=lambda kv: int(kv[0])):
+        if entry['state'] == 'visible' and entry.get('point_xy_px'):
+            strip[int(dancer)] = crop_reference(image, entry['point_xy_px'], half)
+    return strip
+
+
+def strip_highlight(dancer, strip):
+    """参考条上应高亮的编号；不在条里返回 None（提示仍照常显示编号）。"""
+    return int(dancer) if int(dancer) in strip else None
+
+
+def ghost_points(previous_checkpoint):
+    """上一检查点各编号的淡色点位（只收 visible），当前编号由调用方提亮。"""
+    if not previous_checkpoint:
+        return []
+    ghosts = []
+    for dancer, entry in sorted(previous_checkpoint['dancers'].items(), key=lambda kv: int(kv[0])):
+        if entry['state'] == 'visible' and entry.get('point_xy_norm'):
+            ghosts.append((int(dancer), list(entry['point_xy_norm'])))
+    return ghosts
+
+
+def ghost_fill(dancer, current_dancer):
+    """虚影配色：当前提示的编号略亮，其余淡；只作提示，不预填、不自动确认。"""
+    return '#8fd7ff' if int(dancer) == int(current_dancer) else '#5a6b78'
+
+
 class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
     """一屏一个检查点的标注界面。键盘：O/X/U 三态，E 事件，N 非跟踪对象，Ctrl+S 草稿，Ctrl+E 导出。"""
 
@@ -257,6 +302,8 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
         self.index, self.dancer = 0, 1
         self.pending_event = None
         self.scale = 1.0
+        self.strip = {}
+        self.current_image = None
         self.root = root
         root.title('稀疏身份真值标注 · 每检查点每位主舞点一次')
         self.prompt = tk.StringVar()
@@ -290,6 +337,7 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
         self.prompt.set(f"{self.label()}  请点 {self.dancer} 号（已标：{len(row['dancers'])}/{self.truth['K']}）"
                         + (f"  当前={done['state']}" if done else ''))
         image = self.reader.get(row['source_frame_index']).convert('RGB')
+        self.current_image = image
         width = self.canvas.winfo_width() or image.width
         height = int(image.height * (width / image.width))
         self.scale = image.width / width
@@ -302,12 +350,38 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
                 x, y = point[0] * width, point[1] * height
                 self.canvas.create_oval(x - 6, y - 6, x + 6, y + 6, outline='#3cf', width=2)
                 self.canvas.create_text(x + 9, y, text=dancer, fill='#3cf', anchor='w')
+        previous = self.truth['checkpoints'][self.index - 1] if self.index > 0 else None
+        for dancer, point in ghost_points(previous):
+            gx, gy = point[0] * width, point[1] * height
+            self.canvas.create_text(gx + 12, gy - 12, text=str(dancer),
+                                    fill=ghost_fill(dancer, self.dancer), font=('Segoe UI', 14))
+        self.draw_strip()
+
+    def draw_strip(self):
+        """参考条：第 0 个检查点的裁剪图按编号排在顶部，当前编号加亮边框。"""
+        if not self.strip:
+            return
+        x = 6
+        highlight = strip_highlight(self.dancer, self.strip)
+        self.strip_photos = []
+        for dancer in sorted(self.strip):
+            crop = self.strip[dancer].resize((72, 72))
+            photo = self.ImageTk.PhotoImage(crop)
+            self.strip_photos.append(photo)
+            self.canvas.create_image(x, 4, anchor='nw', image=photo)
+            self.canvas.create_rectangle(x, 4, x + 72, 76,
+                                         outline='#ffe14d' if dancer == highlight else '#333', width=2)
+            self.canvas.create_text(x + 36, 82, text=str(dancer), fill='#fff')
+            x += 78
 
     def click(self, event):
         row = self.current()
         norm = [event.x / self.canvas.winfo_width(), event.y / self.canvas.winfo_height()]
         px = [norm[0] * self.image_size[0], norm[1] * self.image_size[1]]
         set_dancer(self.truth, row['pts'], self.dancer, 'visible', norm, px)
+        if self.index == 0 and self.current_image is not None:
+            if len([e for e in row['dancers'].values() if e['state'] == 'visible']) == int(self.truth['K']):
+                self.strip = build_reference_strip(self.current_image, row)
         self.advance()
 
     def mark(self, state):

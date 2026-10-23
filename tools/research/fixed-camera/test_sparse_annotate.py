@@ -198,5 +198,56 @@ class BundleArgsTests(unittest.TestCase):
             sa.bundle_grid_args({'frames': [{'pts': 5.0}]}, declared_k=4)
 
 
+class ReferenceStripTests(unittest.TestCase):
+    def image(self):
+        from PIL import Image
+        return Image.new('RGB', (100, 100), (10, 20, 30))
+
+    def test_crop_box_is_square_and_clamped(self):
+        self.assertEqual(sa.crop_box([50, 50], [100, 100], half=10), (40, 40, 60, 60))
+        self.assertEqual(sa.crop_box([2, 98], [100, 100], half=10), (0, 88, 12, 100))
+
+    def test_crop_box_rejects_point_outside(self):
+        with self.assertRaises(ValueError):
+            sa.crop_box([-50, -50], [100, 100], half=10)
+
+    def test_crop_reference_size_matches_box(self):
+        crop = sa.crop_reference(self.image(), [50, 50], half=10)
+        self.assertEqual(crop.size, (20, 20))
+
+    def test_build_strip_keeps_only_visible_and_sorts(self):
+        truth = make_truth(k=3, duration=5.0)
+        sa.set_dancer(truth, 0.0, 1, 'visible', [0.5, 0.5], [50, 50])
+        sa.set_dancer(truth, 0.0, 3, 'visible', [0.3, 0.3], [30, 30])
+        sa.set_dancer(truth, 0.0, 2, 'occluded')
+        strip = sa.build_reference_strip(self.image(), truth['checkpoints'][0], half=10)
+        self.assertEqual(sorted(strip), [1, 3])
+        self.assertEqual(strip[1].size, (20, 20))
+
+    def test_strip_highlight_returns_none_when_missing(self):
+        truth = make_truth(k=2, duration=5.0)
+        sa.set_dancer(truth, 0.0, 1, 'visible', [0.5, 0.5], [50, 50])
+        strip = sa.build_reference_strip(self.image(), truth['checkpoints'][0], half=10)
+        self.assertEqual(sa.strip_highlight(1, strip), 1)
+        self.assertIsNone(sa.strip_highlight(2, strip))
+
+
+class GhostTests(unittest.TestCase):
+    def test_ghosts_only_visible_points(self):
+        truth = make_truth(k=3, duration=5.0)
+        sa.set_dancer(truth, 0.0, 1, 'visible', [0.2, 0.3], [20, 30])
+        sa.set_dancer(truth, 0.0, 2, 'out_of_view')
+        sa.set_dancer(truth, 0.0, 3, 'visible', [0.6, 0.7], [60, 70])
+        ghosts = sa.ghost_points(truth['checkpoints'][0])
+        self.assertEqual(ghosts, [(1, [0.2, 0.3]), (3, [0.6, 0.7])])
+
+    def test_ghosts_empty_without_previous(self):
+        self.assertEqual(sa.ghost_points(None), [])
+
+    def test_ghost_fill_highlights_current(self):
+        self.assertEqual(sa.ghost_fill(2, 2), '#8fd7ff')
+        self.assertEqual(sa.ghost_fill(1, 2), '#5a6b78')
+
+
 if __name__ == '__main__':
     unittest.main()
