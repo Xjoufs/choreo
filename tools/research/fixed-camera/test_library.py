@@ -165,3 +165,28 @@ class LibraryWidgetTests(unittest.TestCase):
                     self.assertLessEqual(shortcut.winfo_rooty()+shortcut.winfo_height(), root.winfo_rooty()+root.winfo_height())
             finally:
                 root.destroy()
+
+
+class SparseEntryTests(unittest.TestCase):
+    def test_sparse_k_reads_declared_k_and_falls_back_to_none(self):
+        from launcher import sparse_k
+        policy = {'studioCases': [{'id': 'studio-06', 'declaredK': 12},
+                                  {'id': 'studio-05', 'declaredK': None}]}
+        self.assertEqual(sparse_k(policy, 'studio-06'), 12)
+        self.assertIsNone(sparse_k(policy, 'studio-05'))
+        self.assertIsNone(sparse_k(policy, 'missing'))
+
+    def test_open_bundle_sparse_routes_with_policy_declared_k(self):
+        from launcher import LibraryApp
+        app = LibraryApp.__new__(LibraryApp)
+        app.root, app.windows, app.sparse_windows = MagicMock(), {}, {}
+        app.policy_path = Path(__file__).with_name('SUITE_POLICY.json')
+        app.base = Path('.')
+        with tempfile.TemporaryDirectory() as temp:
+            bundle = Path(temp)/'BUNDLE.json'
+            bundle.write_text(json.dumps({'asset_id': 'studio-06'}))
+            with patch('launcher.tk.Toplevel'), patch('sparse_annotate.SparseAnnotationApp') as sparse:
+                app.open_bundle('studio-06', bundle, sparse=True)
+                self.assertEqual(sparse.call_args.kwargs['declared_k'], 12)
+                self.assertEqual(len(app.windows), 0)
+                self.assertIn('studio-06', app.sparse_windows)

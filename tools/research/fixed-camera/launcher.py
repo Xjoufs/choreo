@@ -4,7 +4,7 @@ import queue
 import threading
 from pathlib import Path
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import messagebox, simpledialog, ttk
 
 from annotate import AnnotationApp
 from library import catalog, frozen_truths, prepare_asset, recommended_asset, resume_annotation
@@ -14,10 +14,20 @@ from ui_messages import explain_error
 STATES = {'frozen': '正式真值已冻结 · 可重开', 'ready': '已准备 · 可标注', 'unprepared': '待准备 · 点击后自动处理'}
 
 
+def sparse_k(policy, asset):
+    """稀疏标注的 K：取 studioCases.declaredK；缺省返回 None，由界面问用户。"""
+    rows = [row for row in policy.get('studioCases') or [] if row.get('id') == asset]
+    if len(rows) != 1:
+        return None
+    value = rows[0].get('declaredK')
+    return int(value) if value else None
+
+
 class LibraryApp:
     def __init__(self, root, policy_path, base):
         self.root, self.policy_path, self.base = root, Path(policy_path), Path(base)
         self.busy, self.windows, self.events = False, {}, queue.Queue()
+        self.sparse_windows, self.pending_sparse = {}, False
         root.title('舞蹈真值标注 · 开发视频库')
         root.geometry('1000x650')
         root.minsize(800, 500)
@@ -52,6 +62,9 @@ class LibraryApp:
         self.open_button.pack(side='left')
         self.refresh_button = ttk.Button(controls, text='刷新（Ctrl+R）', command=self.safe_refresh)
         self.refresh_button.pack(side='left', padx=10)
+        self.sparse_button = ttk.Button(controls, text='稀疏真值标注（每检查点点一次）',
+                                        command=lambda: self.start(sparse=True))
+        self.sparse_button.pack(side='left', padx=10)
         self.progress = ttk.Progressbar(footer, mode='indeterminate')
         self.progress.pack(fill='x')
         self.message = tk.StringVar(root, value='仅显示已授权开发集；sealed、excluded 和 camera-check 不进入标注，不读取画面。')
@@ -85,7 +98,7 @@ class LibraryApp:
         except Exception as error:
             messagebox.showerror('刷新未完成', explain_error(error), parent=self.root)
 
-    def start(self):
+    def start(self, sparse=False):
         if self.busy:
             return
         selection = self.tree.selection()
@@ -98,6 +111,12 @@ class LibraryApp:
             old.root.deiconify()
             old.root.lift()
             return
+        old_sparse = self.sparse_windows.get(asset)
+        if old_sparse and old_sparse.root.winfo_exists():
+            old_sparse.root.deiconify()
+            old_sparse.root.lift()
+            return
+        self.pending_sparse = sparse
         self.busy = True
         self.open_button.state(['disabled'])
         self.refresh_button.state(['disabled'])
@@ -125,17 +144,21 @@ class LibraryApp:
                 if event == 'error':
                     raise value
                 self.refresh()
-                self.open_bundle(asset, value)
+                sparse, self.pending_sparse = self.pending_sparse, False
+                self.open_bundle(asset, value, sparse=sparse)
                 self.message.set(f'{asset} 已打开；关闭标注窗口后回到此处选择下一段。原标注不覆盖。')
             except Exception as error:
                 self.message.set(explain_error(error))
                 messagebox.showerror('未能打开', explain_error(error), parent=self.root)
         self.poll_timer = self.root.after(100, self.poll)
 
-    def open_bundle(self, asset, bundle):
+    def open_bundle(self, asset, bundle, sparse=False):
         authorize_asset(read_json(self.policy_path), asset, 'annotation')
         if read_json(bundle)['asset_id'] != asset:
             raise ValueError('准备结果属于另一段视频；请重新选择，不会覆盖当前标注。')
+        if sparse:
+            self.open_sparse(asset, bundle)
+            return
         window = tk.Toplevel(self.root)
         try:
             app = AnnotationApp(window, bundle, self.policy_path)
@@ -152,6 +175,24 @@ class LibraryApp:
             window.destroy()
             raise
 
+    def open_sparse(self, asset, bundle):
+        from sparse_annotate import SparseAnnotationApp
+        k = sparse_k(read_json(self.policy_path), asset)
+        if not k:
+            k = simpledialog.askinteger('主舞人数', f'{asset} 在策略里没有 declaredK；请输入主舞人数 K：',
+                                        minvalue=1, maxvalue=15, parent=self.root)
+            if not k:
+                raise ValueError('未填写主舞人数，已取消打开稀疏标注。')
+        window = tk.Toplevel(self.root)
+        try:
+            app = SparseAnnotationApp(window, bundle, self.policy_path, declared_k=k)
+            self.sparse_windows[asset] = app
+            window.lift()
+            window.focus_force()
+        except Exception:
+            window.destroy()
+            raise
+
     def close(self):
         if self.busy:
             messagebox.showinfo('准备进行中', '请等待当前准备完成再关闭，以保留完整候选包。', parent=self.root)
@@ -162,6 +203,9 @@ class LibraryApp:
         self.root.after_cancel(self.poll_timer)
         for app in self.windows.values():
             app.frame_reader.close()
+        for app in self.sparse_windows.values():
+            if app.root.winfo_exists():
+                app.reader.close()
         self.root.destroy()
 
 
