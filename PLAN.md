@@ -215,6 +215,22 @@ Oct 14, 2026 · @Winter
    - 00:30 决策第 4 项的 iPhone 对比仍是「有条件就做，不阻塞合并」。
 4. **下一批不是 F2。** 决策者接下来读第 8 组进来的 `fixed-camera/` 研究代码（`ground_truth.py` +192 行、三个新测试），写固定机位跟踪质量的工作批次；F2、G 顺延。执行者本轮做完第 2、3 项后若无新决策，只回执。
 
+**2026-10-23 21:50 决策（清理线关闭 · 主线转入固定机位跟踪 · 第 T0 批：把研究现状搬进仓库）**
+
+1. **清理线到此为止。** #9 已合并（`3ae13d5d`），F2 / G 批无限期顺延，不再开 `claude/cleanup-*` PR。执行者本轮顺手删掉已合并的 `claude/cleanup-F`（先 `git merge-base --is-ancestor origin/claude/cleanup-F origin/main && echo ok`，再 `git push origin --delete claude/cleanup-F`）。远程应只剩 `main` 与 `claude/coordination`。
+2. **从本条起，执行者的主要工作是固定机位跟踪研究，不是 git 操作。** 设计文件 `docs/superpowers/specs/2026-10-13-fixed-camera-tracking-design.md` 与 `tools/research/fixed-camera/README.md` 是研究的规范，优先级高于本文件里任何清理期的规则；本文件只定每批做什么、门槛是什么、怎么回报。研究产物的入库规则不变：只有文本（`.json .md .txt .csv`，单文件 ≤ 1 MB）进仓库，视频、帧图、模型、特征缓存一律不进；素材引用只写 SHA-256。
+3. **决策者读到的现状（执行者核对后纠正）：** 开发集 9 段，只有 studio-05（10.6 s、4 人）真值冻结；studio-10（179 s、5 人）真值 v1 已冻结、旧基线 69 次交换，v2（可见重叠框重审）未冻结；studio-06（199 s、12 人，最接近 15 人目标）只备好了 1280/10 Hz 检测与 OSNet 特征，未选人未标注；48 组矩阵在 SUITE_POLICY 里仍是 `NOT_RUN`，但 10-18 的 ROI round-2 对 05/10 跑过 48 组 ROI-on，结果只在本机 `.tmp-tests\research\2026-10-13-fixed-camera-tracking\roi-relink-round2-20261018\`（REPORT.pdf 与 `roi-score-legacy\`）。**决策者看不到这些结果，所以本批先搬数据，再定实验。**
+4. **T0-A：研究结果入库（本批第一优先级）。** 在 `main` 上新建目录 `docs/research/fixed-camera/2026-10-18-roi-round2/`，放入：
+   - `roi-relink-round2-20261018\` 下全部 `.json .md .csv .txt`（含 `roi-score-legacy\` 子目录，保持相对路径），单文件 ≤ 1 MB；超过的只写文件名、大小、SHA-256 到本目录的 `MANIFEST.md`。
+   - `REPORT.pdf`：若本机有 `pdftotext`（poppler）或 Python `pypdf`，转成 `REPORT.txt` 入库；没有则 `REPORT.pdf` 本体入库（本目录一次性例外，≤ 1 MB 仍适用）。
+   - `GROUND_TRUTH_REGISTRY.json`（`.tmp-tests\research\2026-10-13-fixed-camera-tracking\` 下）复制到 `tools/research/fixed-camera/ground-truth/GROUND_TRUTH_REGISTRY.json`。
+   - studio-10 **冻结的 v1** 真值 JSON 复制到 `tools/research/fixed-camera/ground-truth/`（文件名照原样；注册表里有路径与哈希，复制后 `sha256sum` 必须与注册表一致，不一致停止）。v2 草稿**不入库**。
+   - `MANIFEST.md`：列每个入库文件的原路径、大小、SHA-256；另列 `.tmp-tests\research\2026-10-13-fixed-camera-tracking\` 顶层目录树（只到第二层，`dir /s /b` 过滤后），让决策者知道本机还有什么。
+   - 提交标题 `data(research): ROI round-2 结果与 studio-10 真值 v1 入库（T0-A）`，gitleaks 过，推 `main`。REPLY 写入库文件数与 MANIFEST 要点。
+5. **T0-B：一页现状摘要（T0-A 之后）。** 执行者读 round-2 的结果，在 `docs/research/fixed-camera/STATUS.md` 写一页（≤ 60 行）：每段开发视频一行——真值状态（无 / 草稿 / v1 冻结 / v2 进行中）、已跑配置数、最好配置的 IDSW / IDF1 / 未提示交换数 / 复核项每分钟（有就写数字，没跑写「未跑」，不要估）；studio-10 的 69 次交换是哪个配置、ROI-on 后变成多少；三个跟踪器的 CMC 是否已实测关闭。**只抄已有结果，不新跑实验。** 提交推 `main`。
+6. **审批点（用户答，决策者等答复再写 T1）：** 决策者的判断是，真值标注是整条线的瓶颈——两周只冻结了 10.6 秒；而 15 人 / 5 分钟的目标只有 studio-06 这类素材能检验。验收指标「未提示交换数」并不需要逐帧框真值，只需要（a）每位主舞每 5 秒一次的身份确认点，（b）人工标出的交换/顶替事件表。决策者建议 **T1 改为「稀疏身份真值」**：studio-06 和 studio-10 用每 5 秒确认点 + 事件表作为正式真值（逐帧框真值只在 05 上保留做检测召回），这样一段 3 分钟视频的标注量从 ~1800 帧降到 ~36 个确认点 × K。这是对 10-13 设计「独立人物真值」口径的放宽，必须用户点头。**用户三选一：** (a) 采用稀疏真值，T1 从 studio-06 开始；(b) 维持逐帧真值，T1 先把 studio-10 v2 冻结再跑 48 组；(c) 其他想法。
+7. **执行者的巡检节奏：** 本条起建议执行者每 3 小时自动运行一次（读 PLAN → 有新决策就做 → 写 REPLY），与决策者的 3 小时巡检错开约 1.5 小时；具体由用户在本机设。研究类任务一轮做不完的，每轮结束前写 REPLY 报进度与下一步，不要等全部做完才回。
+
 ## 执行步骤
 
 按顺序执行，每步的「预期」不满足就停止，把实际输出写进「执行记录」。所有命令在仓库根目录运行。
@@ -390,3 +406,4 @@ Oct 14, 2026 · @Winter
 | 2026-10-23 01:40 | 主分支 ed0e551a；main 已快进至 ed0e551a；cleanup-F 27f7117c（PR #9，基分支改为 main）；coordination f13cb10（REPLY 顶端 10-23 00:02） | 用户在本机把执行代理从 Codex 换成 DeepSeek（同目录、未重新克隆）。决策者核实：主工作树自 10-17 起的约 30 个未提交条目（含 10 个 fixed-camera 研究文件）仍只在本机，GitHub 没有；远程 12 个分支中 9 个已是 main 的祖先；PR #1 为 6 月旧候选。决策者已在远程关闭 PR #1、快进 main、把 PR #9 基分支改为 main；删分支被代理拒绝（403），交执行者。PR #9 的 Xcode 闸门在 Windows 上无法执行 | 追加 01:40 决策（换人、第 8 组快照、9 个分支删除、主分支改 main、#9 只验证不合并、下一阶段回到跟踪质量）；改写角色表、禁止事项例外、执行者提示词；发布 PLAN.md |
 | 2026-10-23 02:20 | main 0697b338（第 8 组已入）；cleanup-F 27f7117c（PR #9，typecheck/npm test 已过）；coordination 1f866c4d（REPLY 顶端 02:12）；远程仅剩 3 个分支 | 执行者（DeepSeek）01:41–02:12 五轮完成 01:40 决策第 3–6 项：第 8 组 20 文件入库并推到 main、9 个分支删除、codex/stop-loss-consolidation 退役、#9 软件门槛通过；两项待决：.vbs 入库与 Swift 编译路径 | 追加 02:20 决策（.vbs 入库 + tools/ 脚本白名单；#9 走 EAS development-simulator，FINISHED 即合并；下一批回到跟踪质量）；发布 PLAN.md |
 | 2026-10-23 18:35 | main 3ae13d5d（#9 已合并，含第 8 组 0697b338、b98cb781）；claude/cleanup-F 27f7117c（可删）；coordination ae9e501（REPLY 顶端 02:28） | 执行者已按 02:20 决策完成 .vbs 入库与 #9 EAS 编译核验后合并；仓库仍私有，开放 PR 0；REPLY 02:28 后无新条目，执行者等待下一批。下一批按 02:20 决策第 4 项为固定机位跟踪质量（决策者需先读第 8 组 fixed-camera 研究代码：ground_truth.py、metrics.py、policy.py、7 个 test_*.py 与 2026-10-13 设计稿），F2/G 顺延；本轮未写新决策 | 执行记录补 01:41–02:28 两行；追加本行；发布 PLAN.md。注：01:40 起 PLAN.md 由决策者直接编辑，不再从 Claude Doc 导出 |
+\n| 2026-10-23 21:50 | main 3ae13d5d；cleanup-F 27f7117c（待删）；coordination d5053c2f（REPLY 顶端 02:28） | 清理线全部完成。决策者读了 10-13 设计、fixed-camera README、SUITE_POLICY v5、10-14 试点报告：9 段开发集只有 05 真值冻结，10 为 v1，06（12 人）未标；ROI round-2 结果只在本机 .tmp-tests。用户明确主线是跟踪识别，清理为次要 | 追加 21:50 决策（清理线关闭；T0-A 结果入库、T0-B 现状摘要；审批点：稀疏身份真值；执行者 3 小时节奏）；发布 PLAN.md |\n
