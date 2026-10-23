@@ -263,10 +263,15 @@ Oct 14, 2026 · @Winter
 
 **T1-3：用户标注（审批点 · 用户做）。** 工具通过 T1-1 测试并由 DeepSeek 用 studio-05 走通一遍后（这是工具试走，不是真值），用户按顺序标 **studio-06 → studio-10**（10 已有 v1 逐帧真值，稀疏版另建、互不覆盖）。DeepSeek 在 REPLY 写「工具就绪，等待用户标注」并给出启动方式；用户标完说一声，DeepSeek 校验完整性后冻结（`review_status=frozen`、登记到 GROUND_TRUTH_REGISTRY.json、SHA-256 写 REPLY）。验证集三段**暂不标**，等配置锁定后再标再打分。
 
-**T1-4：iPhone 检测对照（用户 + DeepSeek）。** 目的：在做任何信号实验前知道 Vision 检测和 YOLO 差多少，决定后面的实验要不要换检测器。
-- 用户在 iPhone 上用现有 app 导入 studio-05 原片，跑一次自动分析（vision-2d 引擎），导出项目 JSON，放到本机 `.tmp-tests\research\2026-10-13-fixed-camera-tracking\iphone-exports\studio-05\`（不入库原片，JSON 可入库）。有条件再用 `development-mediapipe` profile 跑一次 mediapipe 引擎。
-- DeepSeek 用 05 的逐帧冻结真值（106 帧 × 4 人）算 Vision/MediaPipe 的检测召回（IoU ≥ 0.5 一对一，按设计文件的人物大小分档），与同帧 YOLO26s-pose 640/960/1280 的召回并列成表，写进 `docs/research/fixed-camera/2026-10-2x-detector-comparison/REPORT.md`。只比检测，不比身份。
-- 判读规则（决策者写在这里，避免事后解释）：若 Vision 的可见人召回比 YOLO-960 低 **≤ 5 个百分点**，后续信号实验用 YOLO 检测 + 研究链即可，结论默认可迁移；若低 **> 15 个百分点**，T2 的信号实验必须同时在「YOLO 检测」与「Vision 检测回放」两种输入上跑，否则桌面最优解在手机上不成立；中间地带由决策者看表后定。
+**T1-4：YOLO 进 App 的第一步——检测引擎与桌面一致性（2026-10-23 21:50 用户拍板：最终进 App 的检测器是 YOLO，不是 Vision）。** 原「Vision 对照后再决定」作废；现在要验的不是选谁，而是**同一份 YOLO 权重在 iPhone 上的输出与桌面研究链是否一致**——不一致，研究结论就搬不过去。
+- 依据 `docs/superpowers/specs/2026-10-02-yolo-local-engine-design.md`（10-02 设计稿，方向已确认、未实现），本批只做其中的**检测引擎**部分，不做身份层：
+  - 用研究链钉住的 YOLO26s-pose 权重（SHA-256 `a083adb4…`，见 10-13 设计「已核对资产」）导出 Core ML（`ultralytics` 的 `export format=coreml`，固定输入 960，FP16；导出命令、版本、输出 SHA-256 写进 REPLY）。导出环境用研究链的 YOLO WSL 环境，不原地升级。
+  - App 新增引擎 `"yolo"`（`NativePoseEngine` 加枚举值，`ChoreoPoseModule.swift` 加分支，新文件 `YoloPoseDetector.swift`），输出与现有两个引擎相同的 `NativePoseDetectionCandidate`（bbox、footPoint、keypoints、confidence）。**模型文件不进 git**：放 `modules/choreo-pose/ios/Resources/` 并加 `.gitignore` 规则（这是本项目第二个模型文件，`.gitignore` 的修改是本条显式授权，只加一行 `*.mlpackage` / `*.mlmodelc`，写进 REPLY）；EAS 构建时通过 `eas.json` 的 `env` 或 prebuild 脚本放入，方案由执行者提出写进 REPLY，决策者确认后再做。
+  - 既有 typecheck / npm test 门槛照旧；`check-ios-native.mjs` 若因新增引擎失败，改检查脚本而非绕过，差异写 REPLY。
+- 分支 `claude/yolo-engine`（执行者开，基于 main），开 PR 到 main；EAS `development` profile 构建通过 + 用户真机安装后合并。
+- **一致性实验（用户 + 执行者）：** 用户在 iPhone 上用 `yolo` 引擎跑 studio-05 原片，导出项目 JSON（含 `detectionCandidates`，需要时临时把 `includeKeypoints` 打开），放本机 `.tmp-tests\research\2026-10-13-fixed-camera-tracking\iphone-exports\studio-05\`。执行者按 PTS 对齐同帧的桌面 YOLO-960 检测缓存，算：框数一致率、一对一匹配 IoU 中位数、置信度差的中位数、关键点平均像素差；再分别对 05 逐帧真值算召回。写 `docs/research/fixed-camera/2026-10-2x-yolo-ios-parity/REPORT.md`。判读规则：匹配 IoU 中位数 ≥ 0.9 且召回差 ≤ 2 个百分点 → 视为一致，后续桌面实验结论默认可迁移；否则列出差异帧，决策者定是否改预处理（letterbox、归一化、NMS 阈值通常是差异来源）。
+- 另报 iPhone 上每帧推理耗时（设备型号、iOS 版本、960 输入），只记录，不作门槛。
+- **许可（审批点 · 用户答，不阻塞本批开发，但阻塞发布）：** Ultralytics 的 YOLO 代码与官方权重是 AGPL-3.0；闭源 App 内置其权重或导出模型需要 Ultralytics Enterprise 许可（付费），或者 App 本身以 AGPL 开源。10-13 设计已写明「YOLO 权重商用授权单独核对」，至今未核。用户三选一：(a) 购买 Enterprise 许可；(b) App 开源（AGPL）；(c) 换 Apache-2.0 的姿态模型（如 RTMDet + RTMPose，MMPose 系；需重跑研究链检测缓存，代价约一周）。决策者建议先按 YOLO 推进开发与实验（研究用途不受影响），许可在进 TestFlight 之前定。
 
 **T2 预告（本条不指派，T1 全部完成后另写）：** 固定检测器（按 T1-4 结果）+ 固定基础跟踪器 ByteTrack（无外观、无 CMC、Kalman + IoU，与 `NativePoseIdentityTracker.swift` 同构，最易移植），在**身份层**做信号消融：I0 仅轨迹 ID → I1 + 运动再关联 → I2 + 外观（冻结 OSNet） → I3 + 队形先验（相对站位的匈牙利分配） → I4 全部。阈值在 T1_PROTOCOL 里冻结，开发集按最差视频选，验证集打一次分。产出不是「哪个库赢」，而是「每个信号各减少多少未提示错认、各值多少复核项」，直接作为 Swift 实现的依据。48 组 BoxMOT 矩阵降为参考，不再作为主线。
 
@@ -449,3 +454,4 @@ Oct 14, 2026 · @Winter
 | 2026-10-23 18:35 | main 3ae13d5d（#9 已合并，含第 8 组 0697b338、b98cb781）；claude/cleanup-F 27f7117c（可删）；coordination ae9e501（REPLY 顶端 02:28） | 执行者已按 02:20 决策完成 .vbs 入库与 #9 EAS 编译核验后合并；仓库仍私有，开放 PR 0；REPLY 02:28 后无新条目，执行者等待下一批。下一批按 02:20 决策第 4 项为固定机位跟踪质量（决策者需先读第 8 组 fixed-camera 研究代码：ground_truth.py、metrics.py、policy.py、7 个 test_*.py 与 2026-10-13 设计稿），F2/G 顺延；本轮未写新决策 | 执行记录补 01:41–02:28 两行；追加本行；发布 PLAN.md。注：01:40 起 PLAN.md 由决策者直接编辑，不再从 Claude Doc 导出 |
 \n| 2026-10-23 21:50 | main 3ae13d5d；cleanup-F 27f7117c（待删）；coordination d5053c2f（REPLY 顶端 02:28） | 清理线全部完成。决策者读了 10-13 设计、fixed-camera README、SUITE_POLICY v5、10-14 试点报告：9 段开发集只有 05 真值冻结，10 为 v1，06（12 人）未标；ROI round-2 结果只在本机 .tmp-tests。用户明确主线是跟踪识别，清理为次要 | 追加 21:50 决策（清理线关闭；T0-A 结果入库、T0-B 现状摘要；审批点：稀疏身份真值；执行者 3 小时节奏）；发布 PLAN.md |\n
 | 2026-10-23 22:05 | main 3ae13d5d（未变）；coordination 2e63c4f3 | 用户 21:35 拍板 (a) 稀疏身份真值，并要求全局最优与防过拟合；决策者提出三层数据集 + 最差视频准则 + 阈值全局冻结 + 实验从「选现成跟踪器」改为「可移植信号消融」，用户认可 | 追加 22:05 决策（T1-0 协议冻结、T1-1 稀疏真值格式与工具、T1-2 稀疏评分器、T1-3 用户标注 06→10、T1-4 iPhone 检测对照与判读规则；T2 预告）；发布 PLAN.md |
+| 2026-10-23 22:15 | 同上 | 用户 21:44 明确：最终进 App 的检测器是 YOLO（10-02 设计稿方向），不是 Vision | 改写 T1-4：由「Vision 对照」改为「YOLO Core ML 引擎进 App + iPhone/桌面检测一致性实验 + 许可审批点」；发布 PLAN.md |
