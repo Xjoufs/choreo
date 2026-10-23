@@ -1,0 +1,91 @@
+[
+  {
+    "review_index": 526,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": true,
+    "basis": "金发黑背心黑裤1号在4号后蹲姿举臂，原框覆盖本人头、胸腹、弯臂与可见腿鞋，左侧被4号遮挡。"
+  },
+  {
+    "review_index": 527,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": false,
+    "basis": "浅发灰系结上衣黑短裤2号站宽举掌，原框从本人头和双手至条纹鞋完整。"
+  },
+  {
+    "review_index": 528,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": false,
+    "basis": "前景4号棕马尾黑图案上衣灰裤蹲姿，原框包络头、弯臂胸腹和可见双鞋，不借1号黑裤延长。"
+  },
+  {
+    "review_index": 529,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": true,
+    "basis": "后排金发1号黑背心黑裤蹲姿抬臂，原框覆盖可见头、躯干、手臂和鞋，左侧由4号遮挡。"
+  },
+  {
+    "review_index": 530,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": false,
+    "basis": "灰系结上衣黑短裤2号站立，两手脸侧且裸腿条纹鞋清楚，原框完整含本人。"
+  },
+  {
+    "review_index": 531,
+    "action": "visible",
+    "bbox": [
+      1010,
+      530,
+      1300,
+      950
+    ],
+    "occlusion_context": false,
+    "basis": "前景4号抬双臂蹲姿，补旧框左侧灰裤左鞋及下方两鞋底，右界到本人抬臂肘端，不借1号鞋扩框。"
+  },
+  {
+    "review_index": 532,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": true,
+    "basis": "1号金发黑衣在4号后蹲姿屈臂，原框已含本人手指、头、黑衣躯干和黑裤鞋，前景4号遮住左侧。"
+  },
+  {
+    "review_index": 533,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": false,
+    "basis": "2号灰系结上衣黑短裤站宽抬手，原框包络本人头、双手、躯干及裸腿条纹鞋。"
+  },
+  {
+    "review_index": 534,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": false,
+    "basis": "4号黑图案上衣灰裤前景蹲姿双臂抬起，原框含本人棕发、双臂胸腹和双鞋。"
+  },
+  {
+    "review_index": 535,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": true,
+    "basis": "后排金发1号蹲姿双手上举，原框含本人手、头、侧胸腹和黑裤鞋，左侧被4号挡住。"
+  },
+  {
+    "review_index": 536,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": false,
+    "basis": "灰系结上衣黑短裤2号双手抬起站宽，原框覆盖本人头、手臂、躯干和条纹鞋。"
+  },
+  {
+    "review_index": 537,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": false,
+    "basis": "前景4号抬肘蹲姿，原框含棕马尾、黑图案胸腹、本人弯臂和灰裤双鞋，身后1号不作为边界。"
+  }
+]

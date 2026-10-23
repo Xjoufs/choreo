@@ -1,0 +1,101 @@
+{
+  "event": "ram_scene_board_rendered",
+  "manifest_path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\PUBLIC_TASKS.current-source-paths.json",
+  "manifest_sha256": "a346302881a2364c9604899af40086d88659a769e3d2bdf9e1942ff725ec69dc",
+  "events_path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\switch69-diagnosis-20261018\\SWITCH_EVENTS_69.json",
+  "events_sha256": "72f323be39e5f10462aa94443dc2e8604312cb9647c6f740a0c056abb1d9d8fe",
+  "renderer_sha256": "6f6a79a669fdf7a3f0d86013a9185f0b3e2f5784706c9d1fab683870c87240fb",
+  "start": 0,
+  "count": 3,
+  "boards": [
+    {
+      "event_frame_index": 63,
+      "event_numbers": [
+        1,
+        2
+      ],
+      "source_frames": [
+        60,
+        63,
+        66
+      ],
+      "pts": [
+        2,
+        2.1,
+        2.2
+      ],
+      "crop_rect": [
+        130,
+        340,
+        1870,
+        1000
+      ],
+      "truth_or_tracker_boxes_drawn": false
+    },
+    {
+      "event_frame_index": 66,
+      "event_numbers": [
+        3,
+        4
+      ],
+      "source_frames": [
+        63,
+        66,
+        69
+      ],
+      "pts": [
+        2.1,
+        2.2,
+        2.3
+      ],
+      "crop_rect": [
+        130,
+        340,
+        1870,
+        1000
+      ],
+      "truth_or_tracker_boxes_drawn": false
+    },
+    {
+      "event_frame_index": 90,
+      "event_numbers": [
+        5
+      ],
+      "source_frames": [
+        87,
+        90,
+        93
+      ],
+      "pts": [
+        2.9,
+        3,
+        3.1
+      ],
+      "crop_rect": [
+        130,
+        340,
+        1870,
+        1000
+      ],
+      "truth_or_tracker_boxes_drawn": false
+    }
+  ],
+  "setup_frame_index": 159,
+  "source_rgb_sha256_by_frame": {
+    "60": "37620a6515032220085d77d654b2771e8c424c3415cf946d754da09971d7b484",
+    "63": "9f0733cafc0c0139e24481fb32a59d1c1eee73e41b9d42e168294a3ae2b001f1",
+    "66": "0d0c85fb6154d42e75f52818f10507dc89d577945a16730ee612de74717cbd6b",
+    "69": "2971ca7f6a7ea7027327023498faf353ff37146bdf75546c5b1b946bec392584",
+    "87": "ad3201e53e54f4a0bece522f6cc5b6823fbe76a711ac2535559524aab3e0b64b",
+    "90": "81568496de23cf784e167b063ab28f51db7f00701d4216cf6ec6f03a3c24a5f2",
+    "93": "6ec9f22e845c813e8bf599448d30be0bd600b345a06c5566e6284109b9caad42",
+    "159": "8c002034a809b34add06a93d948e38550a105db957b00df0eb74f51bfb6b8aba"
+  },
+  "memory_render_sha256": "68eda4cf58c28d824e4d57fb3e2a986b1eedd28356a4843074eb049f5e410538",
+  "stdout_bytes": 684040,
+  "render_dimensions": [
+    1860,
+    1315
+  ],
+  "persisted_pixels": false
+}

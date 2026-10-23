@@ -1,0 +1,27 @@
+{
+  "schema": "temporal-core-amendment-v1",
+  "indices": [
+    310,
+    355
+  ],
+  "status": "AMENDMENT_PENDING_ROOT_ACCEPTANCE",
+  "provenance": "agent_reviewed",
+  "original_freeze_preserved": {
+    "decisions.json": "5d6150705f549f4647fc1bede41a81ed157aa829215337a6dc31b90a61c031d9",
+    "receipts.json": "1b4b43a1868ad0f641826a5403bb416a02a6bb896e2954d43c6b60a836f24476",
+    "REVIEW_FREEZE.json": "b0dc6981639704c44a2aa744609d7f2b5964301fd244df57794ee5f34fc2ef65",
+    "DELIVERY_MANIFEST.json": "7113b02950a0e46dab1d7da103c5e86c2d8d5b660efd7252102b5cdb551e8ec1",
+    "render_temporal.py": "3343e152dbed00129f86797617aea3f0123a12c10abab32f594a8ff9a20cc969"
+  },
+  "inputs": {
+    "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-amendment-310-355\\proposed-amendments.json": "fae34f0a2a308398549b164e40d01787e7101303c43912f21d86690eb57e27cc",
+    "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-amendment-310-355\\receipts.json": "af0d603e26bb07d1d034d159bec626774dee16325baf16fc3ed00d0204ee2382",
+    "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-amendment-310-355\\amendment.py": "79e8b095246a4d898102b5e4e845dc8136e9c9cb7d983cb71d49301d1c0d53b2"
+  },
+  "amendments_sha256": "c4e5d60e14c0770bd445b0b991f1b150446e46027b3808ff41e1f5a9b45e737d",
+  "modified_copy_sha256": "df613ddb9327fb18bda8818e7d3f2c01b2c55e3bd9276ab899cdfbd3a67fa52f",
+  "image_render_count": 6,
+  "red_qa_count": 2,
+  "persisted_pixels": false,
+  "gt_or_score_read": false
+}

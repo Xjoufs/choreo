@@ -1,0 +1,32 @@
+{
+  "event": "command_execution",
+  "command": [
+    "C:\\Users\\zhou_\\.codex\\worktrees\\51e2\\Visualizing Dance Choreography\\.tmp-tests\\mainline-20261007\\reid-runtime\\.venv\\Scripts\\python.exe",
+    "-B",
+    "-X",
+    "utf8",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests",
+    "-p",
+    "test_relink.py",
+    "-v"
+  ],
+  "cwd": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\identity-relink-v2-20261018\\repaired-candidate-v2_1",
+  "startedAt": "2026-10-17T18:34:27.898Z",
+  "producerPath": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\research-command.mjs",
+  "producerSHA256": "429e0f947d00525bb670def5de5fcf53596cc59840b1f818990b440cb53568c8",
+  "exitCode": 1,
+  "error": null,
+  "pid": 36784,
+  "signal": null,
+  "endedAt": "2026-10-17T18:34:28.970Z",
+  "stdoutPath": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\identity-relink-v2-20261018\\repaired-candidate-v2_1\\commands\\middle-anchor-red-assertion.json.stdout.log",
+  "stderrPath": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\identity-relink-v2-20261018\\repaired-candidate-v2_1\\commands\\middle-anchor-red-assertion.json.stderr.log",
+  "stdout": "",
+  "stderr": "test_gallery_retains_diverse_observed_samples_and_provenance (test_relink.RelinkTests.test_gallery_retains_diverse_observed_samples_and_provenance) ... ok\r\ntest_inputs_unmodified_and_setup_is_hard_anchor (test_relink.RelinkTests.test_inputs_unmodified_and_setup_is_hard_anchor) ... ok\r\ntest_long_gap_global_all_ids_remain_one_to_one (test_relink.RelinkTests.test_long_gap_global_all_ids_remain_one_to_one) ... ok\r\ntest_middle_setup_is_hard_anchor_without_trimming_prefix (test_relink.RelinkTests.test_middle_setup_is_hard_anchor_without_trimming_prefix) ... FAIL\r\ntest_roi_filters_outsider_before_identity_selection (test_relink.RelinkTests.test_roi_filters_outsider_before_identity_selection) ... ok\r\ntest_same_distance_can_be_reachable_after_longer_gap (test_relink.RelinkTests.test_same_distance_can_be_reachable_after_longer_gap) ... ok\r\ntest_unreachable_reappearance_is_not_forced_by_adjacent_missing (test_relink.RelinkTests.test_unreachable_reappearance_is_not_forced_by_adjacent_missing) ... ok\r\ntest_every_raw_trigger_has_exact_reverse_mapping_and_no_movie_collapse (test_relink.SignalTests.test_every_raw_trigger_has_exact_reverse_mapping_and_no_movie_collapse) ... ok\r\ntest_inference_manifest_never_accepts_scoring_truth (test_relink.SignalTests.test_inference_manifest_never_accepts_scoring_truth) ... ok\r\ntest_noncontiguous_samples_and_different_ids_do_not_merge (test_relink.SignalTests.test_noncontiguous_samples_and_different_ids_do_not_merge) ... ok\r\ntest_optional_overlap_never_proves_mandatory_coverage (test_relink.SignalTests.test_optional_overlap_never_proves_mandatory_coverage) ... ok\r\ntest_read_guard_rejects_truth_even_outside_research_parent (test_relink.SignalTests.test_read_guard_rejects_truth_even_outside_research_parent) ... ok\r\ntest_simultaneous_different_reasons_merge_without_id_set_dilution (test_relink.SignalTests.test_simultaneous_different_reasons_merge_without_id_set_dilution) ... ok\r\n\r\n======================================================================\r\nFAIL: test_middle_setup_is_hard_anchor_without_trimming_prefix (test_relink.RelinkTests.test_middle_setup_is_hard_anchor_without_trimming_prefix)\r\n----------------------------------------------------------------------\r\nTraceback (most recent call last):\r\n  File \"C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\identity-relink-v2-20261018\\repaired-candidate-v2_1\\tests\\test_relink.py\", line 43, in test_middle_setup_is_hard_anchor_without_trimming_prefix\r\n    result = algorithm.solve_sequence(frames, setup)\r\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\identity-relink-v2-20261018\\repaired-candidate-v2_1\\runners\\offline_identity.py\", line 171, in solve_sequence\r\n    prepared, seed, rejected = prepare(frames, setup, config)\r\n                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\identity-relink-v2-20261018\\repaired-candidate-v2_1\\runners\\offline_identity.py\", line 43, in prepare\r\n    raise ValueError('This frozen candidate requires the first scheduled setup frame')\r\nValueError: This frozen candidate requires the first scheduled setup frame\r\n\r\nDuring handling of the above exception, another exception occurred:\r\n\r\nTraceback (most recent call last):\r\n  File \"C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\identity-relink-v2-20261018\\repaired-candidate-v2_1\\tests\\test_relink.py\", line 45, in test_middle_setup_is_hard_anchor_without_trimming_prefix\r\n    self.fail('Valid middle setup must execute: '+str(error))\r\nAssertionError: Valid middle setup must execute: This frozen candidate requires the first scheduled setup frame\r\n\r\n----------------------------------------------------------------------\r\nRan 13 tests in 0.005s\r\n\r\nFAILED (failures=1)\r\n",
+  "stdoutSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderrSHA256": "eeec28e8b5bb785d402c9c20d1bc1f770be37963dc64182a15ff5152a93e3525"
+}

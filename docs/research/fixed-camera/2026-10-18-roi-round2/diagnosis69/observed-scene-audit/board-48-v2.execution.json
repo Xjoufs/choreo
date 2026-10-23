@@ -1,0 +1,17 @@
+{
+  "event": "command_execution",
+  "command": [
+    "C:\\Users\\zhou_\\.codex\\worktrees\\51e2\\Visualizing Dance Choreography\\.tmp-tests\\mainline-20261007\\reid-runtime\\.venv\\Scripts\\python.exe",
+    "-B",
+    "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\switch69-diagnosis-20261018\\observed-scene-audit\\render_scenes.py",
+    "--start",
+    "48",
+    "--count",
+    "1"
+  ],
+  "exit_status": 0,
+  "stdout_bytes": 389021,
+  "stdout_sha256": "142f9356a3fa13ab30658c69c27f525e1e980d16dc99d45be97b8b695417627b",
+  "stdout_persisted": false,
+  "stderr_literal": "{\"event\": \"ram_scene_board_rendered\", \"manifest_path\": \"C:\\\\Users\\\\zhou_\\\\.codex\\\\visualizations\\\\2026\\\\10\\\\12\\\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\\\truth-v2-20261018\\\\PUBLIC_TASKS.current-source-paths.json\", \"manifest_sha256\": \"a346302881a2364c9604899af40086d88659a769e3d2bdf9e1942ff725ec69dc\", \"events_path\": \"C:\\\\Users\\\\zhou_\\\\.codex\\\\visualizations\\\\2026\\\\10\\\\12\\\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\\\switch69-diagnosis-20261018\\\\SWITCH_EVENTS_69.json\", \"events_sha256\": \"72f323be39e5f10462aa94443dc2e8604312cb9647c6f740a0c056abb1d9d8fe\", \"renderer_sha256\": \"cb48a76343575b9bd50bac978e9ab9b569ae76dbad5adc2d40c75955dd401312\", \"start\": 48, \"count\": 1, \"boards\": [{\"event_frame_index\": 4998, \"event_numbers\": [69], \"source_frames\": [4995, 4998, 5001], \"pts\": [166.5, 166.6, 166.7], \"crop_rect\": [625, 346, 1581, 994], \"crop_basis\": \"All target extents across triplet plus 100px x/45px y; display only, not identity evidence\", \"truth_or_tracker_boxes_drawn\": false}], \"setup_frame_index\": 159, \"source_rgb_sha256_by_frame\": {\"159\": \"8c002034a809b34add06a93d948e38550a105db957b00df0eb74f51bfb6b8aba\", \"4995\": \"a70a685725220a52ff63a8f0ceb7a13f637a9b7b2e2980ce75e4e568f0d8dccf\", \"4998\": \"d678d7b7d01129367d730085d6ac7d6ccdf01cb3b0b0790cc057f14f7b03e655\", \"5001\": \"db0d7d37271c51ea5e13714212e37d62c0e323f2f71e1e99b7f980cbbdd47ade\"}, \"memory_render_sha256\": \"142f9356a3fa13ab30658c69c27f525e1e980d16dc99d45be97b8b695417627b\", \"stdout_bytes\": 389021, \"render_dimensions\": [1860, 615], \"persisted_pixels\": false}\r\n"
+}

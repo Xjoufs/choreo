@@ -1,0 +1,142 @@
+[
+  {
+    "receipt_id": "B2-original322-333",
+    "review_indices": [
+      322,
+      323,
+      324,
+      325,
+      326,
+      327,
+      328,
+      329,
+      330,
+      331,
+      332,
+      333
+    ],
+    "render_sha256": "3203ba466d33fe64578d07958e4f76d5e6f9c24a531a542f05420f351e47929e",
+    "persisted_pixels": false,
+    "recovery_note": "Historical tool event summary only; fresh revalidation receipts provide complete metadata."
+  },
+  {
+    "receipt_id": "B2-QA322-333",
+    "review_indices": [
+      322,
+      323,
+      324,
+      325,
+      326,
+      327,
+      328,
+      329,
+      330,
+      331,
+      332,
+      333
+    ],
+    "render_sha256": "abe772efa3b177eacbc938b27538b51c9d1f0ca27ff34909d345c0bb33b8f3f2",
+    "persisted_pixels": false,
+    "recovery_note": "Historical tool event summary only; fresh revalidation receipts provide complete metadata."
+  },
+  {
+    "receipt_id": "B2-original334-345",
+    "review_indices": [
+      334,
+      335,
+      336,
+      337,
+      338,
+      339,
+      340,
+      341,
+      342,
+      343,
+      344,
+      345
+    ],
+    "render_sha256": "f4bd120b65adfe54c1ed684dfe732d973e6a23701e5f325ddb7b481ed91e8014",
+    "persisted_pixels": false,
+    "recovery_note": "Historical tool event summary only; fresh revalidation receipts provide complete metadata."
+  },
+  {
+    "receipt_id": "B2-QA334-345",
+    "review_indices": [
+      334,
+      335,
+      336,
+      337,
+      338,
+      339,
+      340,
+      341,
+      342,
+      343,
+      344,
+      345
+    ],
+    "render_sha256": "569d299234b46027cb5ebb6ef44c1bd6a2ff06a1a213ff9c79cec686040d9e42",
+    "persisted_pixels": false,
+    "recovery_note": "Historical tool event summary only; fresh revalidation receipts provide complete metadata."
+  },
+  {
+    "receipt_id": "B2-original346-357",
+    "review_indices": [
+      346,
+      347,
+      348,
+      349,
+      350,
+      351,
+      352,
+      353,
+      354,
+      355,
+      356,
+      357
+    ],
+    "render_sha256": "4a435d1cc175da7228fefb013b40cf68585da99c877d0445b48f3a66555a49e9",
+    "persisted_pixels": false,
+    "recovery_note": "Historical tool event summary only; fresh revalidation receipts provide complete metadata."
+  },
+  {
+    "receipt_id": "B2-expanded346-357",
+    "review_indices": [
+      346,
+      347,
+      348,
+      349,
+      350,
+      351,
+      352,
+      353,
+      354,
+      355,
+      356,
+      357
+    ],
+    "render_sha256": "bd47f7136aad4f6d6455d455d2864f67b2d5d6dc685da54a2b02d1f3e69f41c6",
+    "persisted_pixels": false,
+    "recovery_note": "Historical tool event summary only; fresh revalidation receipts provide complete metadata."
+  },
+  {
+    "receipt_id": "B2-QA346-357",
+    "review_indices": [
+      346,
+      347,
+      348,
+      349,
+      350,
+      351,
+      352,
+      353,
+      354,
+      355,
+      356,
+      357
+    ],
+    "render_sha256": "0f2e3b505b68995a15c5d39390aa3f66b55de1bbc784ec0e92384d5d92a6a202",
+    "persisted_pixels": false,
+    "recovery_note": "Historical tool event summary only; fresh revalidation receipts provide complete metadata."
+  }
+]

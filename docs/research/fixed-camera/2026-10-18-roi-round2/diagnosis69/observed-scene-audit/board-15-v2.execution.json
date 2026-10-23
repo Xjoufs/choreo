@@ -1,0 +1,17 @@
+{
+  "event": "command_execution",
+  "command": [
+    "C:\\Users\\zhou_\\.codex\\worktrees\\51e2\\Visualizing Dance Choreography\\.tmp-tests\\mainline-20261007\\reid-runtime\\.venv\\Scripts\\python.exe",
+    "-B",
+    "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\switch69-diagnosis-20261018\\observed-scene-audit\\render_scenes.py",
+    "--start",
+    "15",
+    "--count",
+    "3"
+  ],
+  "exit_status": 0,
+  "stdout_bytes": 970041,
+  "stdout_sha256": "6d23a2d75e3823a5044fff1dd6e60540fbeb0af4226396648793731eaba38c58",
+  "stdout_persisted": false,
+  "stderr_literal": "{\"event\": \"ram_scene_board_rendered\", \"manifest_path\": \"C:\\\\Users\\\\zhou_\\\\.codex\\\\visualizations\\\\2026\\\\10\\\\12\\\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\\\truth-v2-20261018\\\\PUBLIC_TASKS.current-source-paths.json\", \"manifest_sha256\": \"a346302881a2364c9604899af40086d88659a769e3d2bdf9e1942ff725ec69dc\", \"events_path\": \"C:\\\\Users\\\\zhou_\\\\.codex\\\\visualizations\\\\2026\\\\10\\\\12\\\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\\\switch69-diagnosis-20261018\\\\SWITCH_EVENTS_69.json\", \"events_sha256\": \"72f323be39e5f10462aa94443dc2e8604312cb9647c6f740a0c056abb1d9d8fe\", \"renderer_sha256\": \"cb48a76343575b9bd50bac978e9ab9b569ae76dbad5adc2d40c75955dd401312\", \"start\": 15, \"count\": 3, \"boards\": [{\"event_frame_index\": 1245, \"event_numbers\": [21, 22, 23], \"source_frames\": [1242, 1245, 1248], \"pts\": [41.4, 41.5, 41.6], \"crop_rect\": [586, 395, 1421, 857], \"crop_basis\": \"All target extents across triplet plus 100px x/45px y; display only, not identity evidence\", \"truth_or_tracker_boxes_drawn\": false}, {\"event_frame_index\": 1344, \"event_numbers\": [24], \"source_frames\": [1341, 1344, 1347], \"pts\": [44.7, 44.8, 44.9], \"crop_rect\": [553, 390, 1309, 880], \"crop_basis\": \"All target extents across triplet plus 100px x/45px y; display only, not identity evidence\", \"truth_or_tracker_boxes_drawn\": false}, {\"event_frame_index\": 1410, \"event_numbers\": [25], \"source_frames\": [1407, 1410, 1413], \"pts\": [46.9, 47.0, 47.1], \"crop_rect\": [513, 382, 1383, 888], \"crop_basis\": \"All target extents across triplet plus 100px x/45px y; display only, not identity evidence\", \"truth_or_tracker_boxes_drawn\": false}], \"setup_frame_index\": 159, \"source_rgb_sha256_by_frame\": {\"159\": \"8c002034a809b34add06a93d948e38550a105db957b00df0eb74f51bfb6b8aba\", \"1242\": \"8d3c746dcf025326f9f6a63c61040ad0fa9cdf4f4f3219a0314276cd30e106e5\", \"1245\": \"998764529e7b3c39a99187465f290a0a06e4af178833b026bb15ad11e0e0eb46\", \"1248\": \"6771a49eabf7aee96817b4c69146e156bebe50f56dcea14e70f88335848fdf4a\", \"1341\": \"8f232699b30e26f1cecdce26ee90756c53a79f494710d5a561e876769630ab8b\", \"1344\": \"b2c33c3e4f7d96f9ae25f602432a293bcd2a2e86062259614f889ab468edcf35\", \"1347\": \"fab668d480a92eb5f0c35c9281e4970b47037b85f615df16dc49b0b21eaa9431\", \"1407\": \"6a5f3c2f220d86d95eefa406e0cb69371db2c2b79df9ec94ea2e96600ca53dce\", \"1410\": \"a2ff077fb5bb1ab3293080a71701aac443240d9662dc1f9ff7de33fb955b50dc\", \"1413\": \"cf7d985392b36e5615e0f3ca47fc69683b8f71bb9f858ba1b9518c40cca38728\"}, \"memory_render_sha256\": \"6d23a2d75e3823a5044fff1dd6e60540fbeb0af4226396648793731eaba38c58\", \"stdout_bytes\": 970041, \"render_dimensions\": [1860, 1315], \"persisted_pixels\": false}\r\n"
+}

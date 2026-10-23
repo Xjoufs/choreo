@@ -1,0 +1,14 @@
+[
+{"review_index":334,"action":"visible","bbox":[990,426,1125,846],"occlusion_context":false,"basis":"前排金发黑背心完整可见，原框头顶举臂手指略有遗漏，补齐本人头顶臂缘并保留腿鞋。"},
+{"review_index":335,"action":"keep","bbox":null,"occlusion_context":true,"basis":"后排棕马尾的举臂、头胸及灰裤鞋对应原框，右侧被前方金发黑背心实际遮挡。"},
+{"review_index":336,"action":"needs_human","bbox":null,"occlusion_context":true,"basis":"棕马尾与金发前后紧贴，头顶弯臂相互交错，左右抬臂归属和完整可见外缘不够清楚。"},
+{"review_index":337,"action":"visible","bbox":[841,329,1020,792],"occlusion_context":true,"basis":"棕马尾头身、灰裤鞋及上举手臂可见，补齐原框上方手指，在金发前人的真实遮挡侧结束。"},
+{"review_index":338,"action":"visible","bbox":[855,351,1013,770],"occlusion_context":true,"basis":"棕马尾在金发左后方，举起双臂超出原框上缘，包络本人可见头胸臂及灰裤腿，不沿前人黑裤延伸。"},
+{"review_index":339,"action":"visible","bbox":[852,378,1083,850],"occlusion_context":false,"basis":"金发黑背心在前侧，原框漏右举臂和下方白鞋，按实际本人头身臂腿足重新包络。"},
+{"review_index":340,"action":"occluded","bbox":null,"occlusion_context":true,"basis":"白背心位于金发黑背心正后方，仅露脸、抬臂和极窄白衣侧条，胸腰主体被前人遮住，不能用小衣料框冒充可见身体。"},
+{"review_index":341,"action":"keep","bbox":null,"occlusion_context":false,"basis":"前排金发黑背心前倾，头肩、屈臂、胸腰与腿鞋清楚，后排没有遮住其主体，原框正确。"},
+{"review_index":342,"action":"needs_human","bbox":null,"occlusion_context":true,"basis":"黑发灰上衣在叠排中头胸可辨，但上举臂与前方垂下长发交错，下方白裤连接又被遮挡，可见包络边界不稳。"},
+{"review_index":343,"action":"visible","bbox":[876,587,1044,850],"occlusion_context":false,"basis":"金发黑背心在最前排弯腰，原框漏上背和两侧肘部，包络本人上背、垂头、手臂、黑裤腿及白鞋，不含身后灰衣躯干。"},
+{"review_index":344,"action":"visible","bbox":[889,440,1048,611],"occlusion_context":true,"basis":"黑发灰上衣头、双臂、胸腰及白裤腰线可辨，原框下部混入前倾金发身体，改在真实前人遮挡处截断。"},
+{"review_index":345,"action":"needs_human","bbox":null,"occlusion_context":true,"basis":"黑发灰衣上半身清楚，但白裤腿与前方弯腰金发的腿鞋叠合，不能可靠判断本人连续可见下界。"}
+]

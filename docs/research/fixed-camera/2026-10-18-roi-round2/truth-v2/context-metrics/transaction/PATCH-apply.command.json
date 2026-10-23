@@ -1,0 +1,30 @@
+{
+  "event": "command_execution",
+  "command": [
+    "wsl.exe",
+    "-d",
+    "Ubuntu-24.04",
+    "--exec",
+    "/usr/bin/git",
+    "-C",
+    "/mnt/c/Users/zhou_/.codex/visualizations/2026/10/12/01a13127-bf86-73d3-bbe8-e1f3e44c61db/truth-v2-20261018/context-metrics/transaction/reconstruction",
+    "apply",
+    "--unsafe-paths",
+    "/mnt/c/Users/zhou_/.codex/visualizations/2026/10/12/01a13127-bf86-73d3-bbe8-e1f3e44c61db/truth-v2-20261018/context-metrics/transaction/DIFF_FILE.patch"
+  ],
+  "cwd": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\context-metrics",
+  "startedAt": "2026-10-17T18:46:39.516Z",
+  "producerPath": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\research-command.mjs",
+  "producerSHA256": "429e0f947d00525bb670def5de5fcf53596cc59840b1f818990b440cb53568c8",
+  "exitCode": 0,
+  "error": null,
+  "pid": 30672,
+  "signal": null,
+  "endedAt": "2026-10-17T18:46:39.634Z",
+  "stdoutPath": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\context-metrics\\transaction\\PATCH-apply.command.json.stdout.log",
+  "stderrPath": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\context-metrics\\transaction\\PATCH-apply.command.json.stderr.log",
+  "stdout": "",
+  "stderr": "w\u0000s\u0000l\u0000:\u0000 \u0000�hKm0R \u0000l\u0000o\u0000c\u0000a\u0000l\u0000h\u0000o\u0000s\u0000t\u0000 \u0000�N\u0006tM�n\f�FO*g\\��P0R \u0000W\u0000S\u0000L\u0000\u00020N\u0000A\u0000T\u0000 \u0000!j\u000f_\u000bN�v \u0000W\u0000S\u0000L\u0000 \u0000\rN/e\u0001c \u0000l\u0000o\u0000c\u0000a\u0000l\u0000h\u0000o\u0000s\u0000t\u0000 \u0000�N\u0006t\u00020\r\u0000\n\u0000",
+  "stdoutSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderrSHA256": "b280c454d6f559e56eb3f5ed39f3ba084b8d1744a3ff7fe016b21ff86dea1aca"
+}

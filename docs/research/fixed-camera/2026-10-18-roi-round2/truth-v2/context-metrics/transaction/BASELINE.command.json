@@ -1,0 +1,27 @@
+{
+  "event": "command_execution",
+  "command": [
+    "C:\\Users\\zhou_\\.codex\\worktrees\\51e2\\Visualizing Dance Choreography\\.tmp-tests\\mainline-20261007\\reid-runtime\\.venv\\Scripts\\python.exe",
+    "-B",
+    "-X",
+    "utf8",
+    "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\context-metrics\\probe_context.py",
+    "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\context-metrics\\transaction\\formal_metrics.baseline.py",
+    "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\context-metrics\\transaction\\INPUT.json"
+  ],
+  "cwd": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\context-metrics",
+  "startedAt": "2026-10-17T18:46:33.960Z",
+  "producerPath": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\research-command.mjs",
+  "producerSHA256": "429e0f947d00525bb670def5de5fcf53596cc59840b1f818990b440cb53568c8",
+  "exitCode": 0,
+  "error": null,
+  "pid": 34996,
+  "signal": null,
+  "endedAt": "2026-10-17T18:46:34.655Z",
+  "stdoutPath": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\context-metrics\\transaction\\BASELINE.command.json.stdout.log",
+  "stderrPath": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\context-metrics\\transaction\\BASELINE.command.json.stderr.log",
+  "stdout": "{\"IDF1\": 0.0, \"matched_rows\": 0, \"recall\": 0.0}\r\n",
+  "stderr": "",
+  "stdoutSHA256": "9566f09c7d26a8903569b691e4404ad644c5a48666f1bdab902004dc26acea00",
+  "stderrSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+}

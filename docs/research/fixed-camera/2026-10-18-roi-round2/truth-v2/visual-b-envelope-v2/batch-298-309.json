@@ -1,0 +1,14 @@
+[
+{"review_index":298,"action":"visible","bbox":[970,445,1082,605],"occlusion_context":true,"basis":"白背心头肩举臂与胸腹可辨，原框下方混入棕马尾头部，包络可见上半身后在前人遮挡处截断。"},
+{"review_index":299,"action":"keep","bbox":null,"occlusion_context":true,"basis":"原框对应灰系结上衣本人头身、屈臂、黑短裤及鞋；前排黑发横臂实际遮过其髋侧，保留可见主体外缘。"},
+{"review_index":300,"action":"keep","bbox":null,"occlusion_context":true,"basis":"灰系结上衣站姿的头胸、黑短裤和两鞋可见，原框外缘对应本人；前排黑发手臂横过其髋前。"},
+{"review_index":301,"action":"needs_human","bbox":null,"occlusion_context":true,"basis":"白背心头胸清楚，但下方灰花裤与前排棕马尾灰裤高度交叠，连续可见腿部下界无法可靠区分。"},
+{"review_index":302,"action":"keep","bbox":null,"occlusion_context":false,"basis":"黑发灰上衣白裤前排跪姿头身、横伸双臂与膝部均可见，原框对应本人完整可见范围。"},
+{"review_index":303,"action":"needs_human","bbox":null,"occlusion_context":true,"basis":"白背心仰身的头胸和右臂可辨，但裤腿与前排灰裤交叠，原框下边界及本人连续可见腿部不确定。"},
+{"review_index":304,"action":"needs_human","bbox":null,"occlusion_context":true,"basis":"金发黑背心头胸及左抬臂可辨，下半身被灰系结上衣和前排白裤多层遮挡，连续可见主体的下边界不能可靠划定。"},
+{"review_index":305,"action":"needs_human","bbox":null,"occlusion_context":true,"basis":"金发黑背心被两名前人遮住右侧及腰腿，露出的黑裤与前方深色短裤连接关系仍不稳，不硬画完整包络。"},
+{"review_index":306,"action":"needs_human","bbox":null,"occlusion_context":true,"basis":"红框QA发现右伸臂可能属于后方白背心，且前排白裤遮住腿部连接；本人全可见范围归属不稳，撤回自动可见框。"},
+{"review_index":307,"action":"needs_human","bbox":null,"occlusion_context":true,"basis":"右后方白背心胸腹与横臂可辨，但灰花裤下部被前排灰裤遮住，可见腿足归属和截断位置不够清楚。"},
+{"review_index":308,"action":"visible","bbox":[674,473,904,872],"occlusion_context":false,"basis":"前排黑发灰上衣白裤背身头、双臂和弯腿可见，左手超出原框，补齐本人手臂外缘而非后排身体。"},
+{"review_index":309,"action":"keep","bbox":null,"occlusion_context":true,"basis":"金发黑背心左举臂、头身及可见黑裤腿鞋均在原框内，右侧被灰系结上衣遮挡，原框未沿前人继续延长。"}
+]

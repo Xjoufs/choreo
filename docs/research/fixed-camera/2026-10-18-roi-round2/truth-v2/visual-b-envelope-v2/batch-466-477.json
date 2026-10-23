@@ -1,0 +1,99 @@
+[
+  {
+    "review_index": 466,
+    "action": "visible",
+    "bbox": [
+      980,
+      434,
+      1076,
+      700
+    ],
+    "occlusion_context": true,
+    "basis": "5号黑发灰上衣、腰腹与垂臂清楚，框至白裤上段在2号及1号后消失处，旧框下方两位前人的鞋不纳入。"
+  },
+  {
+    "review_index": 467,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": true,
+    "basis": "3号在4号后露出头缘、白背心侧胸腹和花裤上腿，原框止于连续腿段遮挡边界，不借前景4号灰裤脚延伸。"
+  },
+  {
+    "review_index": 468,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": true,
+    "basis": "5号在金发1号右后，原框含黑发头、灰衣右侧躯干与可见白裤鞋，左半身被1号遮挡。"
+  },
+  {
+    "review_index": 469,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": true,
+    "basis": "白背心花裤3号在4号后侧，原框覆盖可见头、胸腹、臂及花裤腿鞋，不把4号更靠前的鞋纳入。"
+  },
+  {
+    "review_index": 470,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": true,
+    "basis": "黑短发灰上衣白裤5号在1号后，原框覆盖可辨本人头和侧胸腹、白裤右腿及鞋，左侧被挡。"
+  },
+  {
+    "review_index": 471,
+    "action": "visible",
+    "bbox": [
+      1005,
+      398,
+      1175,
+      932
+    ],
+    "occlusion_context": false,
+    "basis": "前景金发黑背心黑裤1号垂臂，补原框上方发束和下方本人左鞋，不纳入后方5号伸到右侧的手。"
+  },
+  {
+    "review_index": 472,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": true,
+    "basis": "5号黑发灰上衣右侧躯干和白裤右腿鞋在1号后可辨，原框范围合适，左侧由1号挡住。"
+  },
+  {
+    "review_index": 474,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": true,
+    "basis": "浅发灰系结上衣黑短裤2号抬右手，原框含本人举手头胸腹和裸腿鞋，左臂部分被4号挡住。"
+  },
+  {
+    "review_index": 475,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": true,
+    "basis": "白背心花裤3号在4号左后，原框含可见本人头、左侧躯干臂腿及左鞋；更低前景灰裤鞋是4号。"
+  },
+  {
+    "review_index": 476,
+    "action": "visible",
+    "bbox": [
+      998,
+      428,
+      1173,
+      840
+    ],
+    "occlusion_context": true,
+    "basis": "5号黑发灰上衣与腰腹、白裤双腿鞋可辨，补右侧本人白裤鞋并去掉前人2号/1号鞋的下延。"
+  },
+  {
+    "review_index": 477,
+    "action": "visible",
+    "bbox": [
+      903,
+      385,
+      1044,
+      888
+    ],
+    "occlusion_context": true,
+    "basis": "灰系结上衣黑短裤2号举右手，旧上边界漏指尖，补本人上举手；左侧由前景4号局部遮挡。"
+  }
+]

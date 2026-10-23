@@ -1,0 +1,369 @@
+{
+  "gallery": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\identity-relink-v2-20261018\\repaired-candidate-v2_1\\galleries\\studio-10-1280-10-offline-v2-roi-off.json",
+  "gallery_sha256": "86b3a7bd32144af73cdae9a56914f2bcb90e6f200c7b4a72a32bd5ae91db6b9d",
+  "render_sha256": "6ace46a550723041103632f6554e9f325b12a16b5b5aa59130d411d95c9ad756",
+  "samples": [
+    {
+      "dancer_id": 1,
+      "sample": 1,
+      "frame_index": 159,
+      "pts": 5.3,
+      "crop_box": [
+        307,
+        448,
+        423,
+        796
+      ]
+    },
+    {
+      "dancer_id": 1,
+      "sample": 2,
+      "frame_index": 3807,
+      "pts": 126.9,
+      "crop_box": [
+        1210,
+        423,
+        1350,
+        894
+      ]
+    },
+    {
+      "dancer_id": 1,
+      "sample": 3,
+      "frame_index": 1890,
+      "pts": 63,
+      "crop_box": [
+        632,
+        452,
+        756,
+        779
+      ]
+    },
+    {
+      "dancer_id": 1,
+      "sample": 4,
+      "frame_index": 2511,
+      "pts": 83.7,
+      "crop_box": [
+        874,
+        379,
+        1050,
+        848
+      ]
+    },
+    {
+      "dancer_id": 1,
+      "sample": 5,
+      "frame_index": 4311,
+      "pts": 143.7,
+      "crop_box": [
+        968,
+        383,
+        1131,
+        968
+      ]
+    },
+    {
+      "dancer_id": 1,
+      "sample": 6,
+      "frame_index": 2985,
+      "pts": 99.5,
+      "crop_box": [
+        693,
+        436,
+        800,
+        825
+      ]
+    },
+    {
+      "dancer_id": 2,
+      "sample": 1,
+      "frame_index": 159,
+      "pts": 5.3,
+      "crop_box": [
+        380,
+        452,
+        475,
+        773
+      ]
+    },
+    {
+      "dancer_id": 2,
+      "sample": 2,
+      "frame_index": 1512,
+      "pts": 50.4,
+      "crop_box": [
+        738,
+        456,
+        860,
+        801
+      ]
+    },
+    {
+      "dancer_id": 2,
+      "sample": 3,
+      "frame_index": 2394,
+      "pts": 79.8,
+      "crop_box": [
+        686,
+        459,
+        800,
+        761
+      ]
+    },
+    {
+      "dancer_id": 2,
+      "sample": 4,
+      "frame_index": 4050,
+      "pts": 135,
+      "crop_box": [
+        524,
+        572,
+        642,
+        885
+      ]
+    },
+    {
+      "dancer_id": 2,
+      "sample": 5,
+      "frame_index": 1707,
+      "pts": 56.9,
+      "crop_box": [
+        746,
+        499,
+        851,
+        778
+      ]
+    },
+    {
+      "dancer_id": 2,
+      "sample": 6,
+      "frame_index": 3306,
+      "pts": 110.2,
+      "crop_box": [
+        1224,
+        394,
+        1419,
+        911
+      ]
+    },
+    {
+      "dancer_id": 3,
+      "sample": 1,
+      "frame_index": 159,
+      "pts": 5.3,
+      "crop_box": [
+        469,
+        466,
+        577,
+        762
+      ]
+    },
+    {
+      "dancer_id": 3,
+      "sample": 2,
+      "frame_index": 3123,
+      "pts": 104.1,
+      "crop_box": [
+        473,
+        436,
+        655,
+        919
+      ]
+    },
+    {
+      "dancer_id": 3,
+      "sample": 3,
+      "frame_index": 3258,
+      "pts": 108.6,
+      "crop_box": [
+        374,
+        413,
+        563,
+        916
+      ]
+    },
+    {
+      "dancer_id": 3,
+      "sample": 4,
+      "frame_index": 4863,
+      "pts": 162.1,
+      "crop_box": [
+        431,
+        455,
+        564,
+        868
+      ]
+    },
+    {
+      "dancer_id": 3,
+      "sample": 5,
+      "frame_index": 3414,
+      "pts": 113.8,
+      "crop_box": [
+        505,
+        495,
+        625,
+        834
+      ]
+    },
+    {
+      "dancer_id": 3,
+      "sample": 6,
+      "frame_index": 4893,
+      "pts": 163.1,
+      "crop_box": [
+        441,
+        446,
+        559,
+        839
+      ]
+    },
+    {
+      "dancer_id": 4,
+      "sample": 1,
+      "frame_index": 159,
+      "pts": 5.3,
+      "crop_box": [
+        625,
+        456,
+        732,
+        740
+      ]
+    },
+    {
+      "dancer_id": 4,
+      "sample": 2,
+      "frame_index": 2940,
+      "pts": 98,
+      "crop_box": [
+        970,
+        427,
+        1095,
+        833
+      ]
+    },
+    {
+      "dancer_id": 4,
+      "sample": 3,
+      "frame_index": 2340,
+      "pts": 78,
+      "crop_box": [
+        1136,
+        475,
+        1261,
+        825
+      ]
+    },
+    {
+      "dancer_id": 4,
+      "sample": 4,
+      "frame_index": 3117,
+      "pts": 103.9,
+      "crop_box": [
+        1282,
+        416,
+        1471,
+        919
+      ]
+    },
+    {
+      "dancer_id": 4,
+      "sample": 5,
+      "frame_index": 525,
+      "pts": 17.5,
+      "crop_box": [
+        615,
+        461,
+        721,
+        742
+      ]
+    },
+    {
+      "dancer_id": 4,
+      "sample": 6,
+      "frame_index": 4344,
+      "pts": 144.8,
+      "crop_box": [
+        854,
+        398,
+        1048,
+        947
+      ]
+    },
+    {
+      "dancer_id": 5,
+      "sample": 1,
+      "frame_index": 159,
+      "pts": 5.3,
+      "crop_box": [
+        752,
+        467,
+        851,
+        730
+      ]
+    },
+    {
+      "dancer_id": 5,
+      "sample": 2,
+      "frame_index": 618,
+      "pts": 20.6,
+      "crop_box": [
+        434,
+        476,
+        538,
+        752
+      ]
+    },
+    {
+      "dancer_id": 5,
+      "sample": 3,
+      "frame_index": 4296,
+      "pts": 143.2,
+      "crop_box": [
+        541,
+        420,
+        692,
+        844
+      ]
+    },
+    {
+      "dancer_id": 5,
+      "sample": 4,
+      "frame_index": 216,
+      "pts": 7.2,
+      "crop_box": [
+        887,
+        466,
+        991,
+        741
+      ]
+    },
+    {
+      "dancer_id": 5,
+      "sample": 5,
+      "frame_index": 1377,
+      "pts": 45.9,
+      "crop_box": [
+        655,
+        437,
+        803,
+        833
+      ]
+    },
+    {
+      "dancer_id": 5,
+      "sample": 6,
+      "frame_index": 2775,
+      "pts": 92.5,
+      "crop_box": [
+        1331,
+        523,
+        1454,
+        850
+      ]
+    }
+  ],
+  "source": "Current authorized studio-10 source, RAM only",
+  "persisted_pixels": false
+}

@@ -1,0 +1,26 @@
+{
+  "source": {
+    "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\offline-identity-20261017-v1\\runners\\offline_identity.py",
+    "sha256": "1074ddc76745f3beb76ffbf7deeba2d48810e139b7f3537f0fa4dfdb1e4f0e66"
+  },
+  "old_prediction_sha256_before": "187336d2895f0f05c507e858a3b714b27446d7d380eca6790c1146d6d19939b1",
+  "replay_prediction_rows_sha256": "cdece43ea8a347a6036477aa9784b10cc33a935e89444095406bbb9f489f890b",
+  "frozen_prediction_rows_sha256": "cdece43ea8a347a6036477aa9784b10cc33a935e89444095406bbb9f489f890b",
+  "predictions_exact": true,
+  "states_exact": true,
+  "diagnostics_exact": true,
+  "objective_exact": true,
+  "overall_score_exact": true,
+  "overall69_summary": {
+    "IDSW": 69,
+    "Frag": 105,
+    "IDF1": 0.9628494359980383,
+    "IDTP": 7853,
+    "IDFN": 370,
+    "IDFP": 236
+  },
+  "solver_opened_project_files": [],
+  "solver_truth_read": false,
+  "alternative_prediction_written": false,
+  "alternative_evaluation_run": false
+}

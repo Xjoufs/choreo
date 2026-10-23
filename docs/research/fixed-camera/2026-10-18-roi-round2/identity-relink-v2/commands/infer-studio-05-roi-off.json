@@ -1,0 +1,31 @@
+{
+  "event": "command_execution",
+  "command": [
+    "C:\\Users\\zhou_\\.codex\\worktrees\\51e2\\Visualizing Dance Choreography\\.tmp-tests\\mainline-20261007\\reid-runtime\\.venv\\Scripts\\python.exe",
+    "-B",
+    "-X",
+    "utf8",
+    "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\identity-relink-v2-20261018\\runners\\offline_run.py",
+    "--manifest",
+    "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\identity-relink-v2-20261018\\controls\\studio-05-roi-off.inference.json",
+    "--manifest-sha256",
+    "f185e47fa45ebe614edcb5637907a8555d34d45ce720aef1f7dda2e7bf10ea64",
+    "--run",
+    "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\identity-relink-v2-20261018"
+  ],
+  "cwd": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\identity-relink-v2-20261018",
+  "startedAt": "2026-10-17T18:33:11.726Z",
+  "producerPath": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\research-command.mjs",
+  "producerSHA256": "429e0f947d00525bb670def5de5fcf53596cc59840b1f818990b440cb53568c8",
+  "exitCode": 0,
+  "error": null,
+  "pid": 38200,
+  "signal": null,
+  "endedAt": "2026-10-17T18:33:13.206Z",
+  "stdoutPath": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\identity-relink-v2-20261018\\commands\\infer-studio-05-roi-off.json.stdout.log",
+  "stderrPath": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\identity-relink-v2-20261018\\commands\\infer-studio-05-roi-off.json.stderr.log",
+  "stdout": "{\"appearance_model_reexecuted\": false, \"asset_id\": \"studio-05\", \"detector_reexecuted\": false, \"event\": \"v2_prediction_raw_merged_tiered_frozen\", \"gallery_samples_by_id\": {\"1\": 1, \"2\": 6, \"3\": 4, \"4\": 1}, \"gap_links\": 0, \"ground_truth_read\": false, \"inference_seconds\": 0.2762288999983866, \"key\": \"studio-05-1280-10-offline-v2-roi-off\", \"legacy_merged\": {\"all_event_count\": 0, \"all_events_per_minute\": 0.0, \"all_signal_unflagged_id_switches\": null, \"all_union_fraction\": 0.0, \"all_union_seconds\": 0.0, \"coverage_basis\": \"sample PTS through next scheduled PTS, clipped at last sampled PTS\", \"duration_seconds\": 10.516244, \"mandatory_event_count\": 0, \"mandatory_events_per_minute\": 0.0, \"mandatory_unflagged_id_switches\": null, \"mandatory_union_fraction\": 0.0, \"mandatory_union_seconds\": 0.0, \"optional_event_count\": 0, \"optional_union_seconds\": 0.0, \"scoring_status\": \"NOT_READ_GT_PENDING\"}, \"long_gap_links\": 0, \"media_opened\": false, \"merged\": {\"all_event_count\": 0, \"all_events_per_minute\": 0.0, \"all_signal_unflagged_id_switches\": null, \"all_union_fraction\": 0.0, \"all_union_seconds\": 0.0, \"coverage_basis\": \"sample PTS through next scheduled PTS, clipped at last sampled PTS\", \"duration_seconds\": 10.516244, \"mandatory_event_count\": 0, \"mandatory_events_per_minute\": 0.0, \"mandatory_unflagged_id_switches\": null, \"mandatory_union_fraction\": 0.0, \"mandatory_union_seconds\": 0.0, \"optional_event_count\": 0, \"optional_union_seconds\": 0.0, \"scoring_status\": \"NOT_READ_GT_PENDING\"}, \"missing_states\": 0, \"numeric_appearance_cache_hit\": true, \"numeric_detection_cache_hit\": true, \"prediction_reused\": false, \"prediction_sha256\": \"448199d9bace0b68807ffc5f2a64d2807e3e8ecfc0ab8898dc27251e180b63a6\", \"predictions\": 424, \"raw\": {\"all_event_count\": 0, \"all_events_per_minute\": 0.0, \"all_signal_unflagged_id_switches\": null, \"all_union_fraction\": 0.0, \"all_union_seconds\": 0.0, \"coverage_basis\": \"sample PTS through next scheduled PTS, clipped at last sampled PTS\", \"duration_seconds\": 10.516244, \"mandatory_event_count\": 0, \"mandatory_events_per_minute\": 0.0, \"mandatory_unflagged_id_switches\": null, \"mandatory_union_fraction\": 0.0, \"mandatory_union_seconds\": 0.0, \"optional_event_count\": 0, \"optional_union_seconds\": 0.0, \"scoring_status\": \"NOT_READ_GT_PENDING\"}, \"raw_merge_mapping_complete\": true, \"raw_reason_counts\": {}, \"reverse_anchor_infeasible\": false, \"roi\": \"off\", \"roi_rejected_detections\": 0, \"tiered\": {\"all_event_count\": 0, \"all_events_per_minute\": 0.0, \"all_signal_unflagged_id_switches\": null, \"all_union_fraction\": 0.0, \"all_union_seconds\": 0.0, \"coverage_basis\": \"sample PTS through next scheduled PTS, clipped at last sampled PTS\", \"duration_seconds\": 10.516244, \"mandatory_event_count\": 0, \"mandatory_events_per_minute\": 0.0, \"mandatory_unflagged_id_switches\": null, \"mandatory_union_fraction\": 0.0, \"mandatory_union_seconds\": 0.0, \"optional_event_count\": 0, \"optional_union_seconds\": 0.0, \"scoring_status\": \"NOT_READ_GT_PENDING\"}}\r\n",
+  "stderr": "",
+  "stdoutSHA256": "0add41e375634e334550cde080d6f1ab9ccf9e5b3fb6d8206c0cf734b17c4994",
+  "stderrSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+}

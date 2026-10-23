@@ -1,0 +1,15 @@
+[
+  {
+    "review_index": 356,
+    "action": "visible",
+    "bbox": [
+      853,
+      427,
+      991,
+      794
+    ],
+    "occlusion_context": true,
+    "basis": "终检放大确认棕马尾黑图案上衣灰裤4号本人弯臂、头胸腰及灰裤鞋，去掉旧候选误借前景1号高举手发束与较低黑裤白鞋的延伸。",
+    "supersedes": "batch-346-357.json:356"
+  }
+]

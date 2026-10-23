@@ -1,0 +1,28 @@
+{
+  "event": "command_execution",
+  "command": [
+    "C:\\Users\\zhou_\\.codex\\worktrees\\51e2\\Visualizing Dance Choreography\\.tmp-tests\\mainline-20261007\\reid-runtime\\.venv\\Scripts\\python.exe",
+    "-B",
+    "-X",
+    "utf8",
+    "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\overlap_review.py",
+    "inventory",
+    "--inventory",
+    "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\OVERLAP_INVENTORY.json"
+  ],
+  "cwd": "C:\\Users\\zhou_\\.codex\\worktrees\\3aba\\Visualizing Dance Choreography",
+  "startedAt": "2026-10-17T16:34:07.311Z",
+  "producerPath": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\research-command.mjs",
+  "producerSHA256": "429e0f947d00525bb670def5de5fcf53596cc59840b1f818990b440cb53568c8",
+  "exitCode": 0,
+  "error": null,
+  "pid": 38040,
+  "signal": null,
+  "endedAt": "2026-10-17T16:34:07.890Z",
+  "stdoutPath": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\inventory.command.json.stdout.log",
+  "stderrPath": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\inventory.command.json.stderr.log",
+  "stdout": "{\"schema\": \"visible-overlap-revision-inventory-v1\", \"truth_path\": \"C:\\\\Users\\\\zhou_\\\\Documents\\\\Visualizing Dance Choreography\\\\.tmp-tests\\\\research\\\\2026-10-13-fixed-camera-tracking\\\\studio-10-pilot\\\\user-annotations\\\\formal-10hz-20261017\\\\studio-10.truth-10hz.frozen.json\", \"truth_sha256\": \"845faf66c72b0308ca613f2424c59790e2ca407ac6c68002706ecfd150973d3e\", \"scope\": \"Every agent_reviewed visible box with positive AABB overlap, a contemporaneous occluded identity, or historical overlap suggestion; deliberately wider than IoU>0.3.\", \"all_agent_visible\": 602, \"selected\": 570, \"counts\": {\"positive_aabb_overlap\": 531, \"historical_overlap_suggestion\": 257, \"another_identity_occluded\": 278}}\r\n",
+  "stderr": "",
+  "stdoutSHA256": "780c4ae6dead8602c3142c15d3d1c505d32e4709a4bf6148a54a7c87778be399",
+  "stderrSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+}

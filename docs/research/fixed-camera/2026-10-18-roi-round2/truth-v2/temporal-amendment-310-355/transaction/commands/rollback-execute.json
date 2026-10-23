@@ -1,0 +1,23 @@
+{
+  "event": "command_execution",
+  "command": [
+    "C:\\Program Files\\Git\\bin\\bash.exe",
+    "transaction/ROLLBACK.sh",
+    "transaction/restored-copy.json"
+  ],
+  "cwd": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-amendment-310-355",
+  "startedAt": "2026-10-17T19:18:18.305Z",
+  "producerPath": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\research-command.mjs",
+  "producerSHA256": "429e0f947d00525bb670def5de5fcf53596cc59840b1f818990b440cb53568c8",
+  "exitCode": 0,
+  "error": null,
+  "pid": 21200,
+  "signal": null,
+  "endedAt": "2026-10-17T19:18:18.426Z",
+  "stdoutPath": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-amendment-310-355\\transaction\\commands\\rollback-execute.json.stdout.log",
+  "stderrPath": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-amendment-310-355\\transaction\\commands\\rollback-execute.json.stderr.log",
+  "stdout": "",
+  "stderr": "",
+  "stdoutSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderrSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+}

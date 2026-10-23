@@ -1,0 +1,24 @@
+{
+  "status": "48_OF_48_ON_EXECUTED_PAIRED_WITH_48_ORIGINAL_OFF",
+  "scored_roi_on": 48,
+  "original_off_scores_reused": 48,
+  "pairs_per_video": {
+    "studio-05": 24,
+    "studio-10": 24
+  },
+  "outputs": {
+    "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\roi-score-legacy-20261018\\studio-05.roi-on-off-24.json": "bdcfee35476186d0c5d24ff5699b99e369d2822556582e43b417c71fac741bea",
+    "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\roi-score-legacy-20261018\\studio-05.roi-on-off-24.csv": "ffdd0d42a10db5b246c7f2216e836c277daa0a62134af651953495176424e516",
+    "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\roi-score-legacy-20261018\\studio-10.roi-on-off-24.json": "4fcd00c3955515cd355c0118cc9e9b45db7b1ee2098ff01facbd9b1d7459f113",
+    "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\roi-score-legacy-20261018\\studio-10.roi-on-off-24.csv": "c0c4508b61b2b48ae27bac417b05193fb91372ba558de3a5577957a8928748d8"
+  },
+  "average_computed": false,
+  "new_detector_or_tracker_runs": 0,
+  "original_roi_contract_preserved": true,
+  "legacy_iou": 0.5,
+  "no_new_v2_formal_score": true,
+  "producer_sha256": "ebde43fce85ca79dc56f568357f6d3ad2f952c67d89c7de4e4d5627680231998",
+  "manifest_sha256": "7258f7782d115e06ee5790e403db3f6123efe8d1f52c97c36b18acff4adaac8c",
+  "signal_freeze_sha256": "174f7c2fb6210adb8c47133f9c2b59d7a6da9a10ca5c8d4792c7568e1c87c866",
+  "scores_complete_sha256": "14b18eed169f850bf9bdd19f4d8d780e3dcf6616a402c3400092fd22e665454f"
+}

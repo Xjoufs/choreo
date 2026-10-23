@@ -1,0 +1,31 @@
+{
+  "schema": "agent-visible-overlap-review-stop-checkpoint-v1",
+  "status": "STOPPED_BY_PARENT_WITH_SEMANTIC_REVIEW_UNFINISHED",
+  "provenance": "agent_reviewed",
+  "assigned_review_indices": [0,284],
+  "source_images_actually_displayed": {"start":0,"end":284,"count":285,"complete":true},
+  "decision_patch_images_actually_displayed": {"start":0,"end":263,"count":264,"complete":false,"remaining":[264,284]},
+  "latest_display_receipt": "A070",
+  "metadata_receipt_count": 70,
+  "source_pixels_persisted": false,
+  "video_reader_subprocess_active": false,
+  "decision_counts_at_stop": {"visible":273,"needs_human":6,"occluded":5,"keep":1},
+  "needs_human_indices": [56,58,60,63,124,232],
+  "occluded_indices": [96,105,143,175,284],
+  "keep_indices": [148],
+  "freeze_eligible": false,
+  "acceptance_passed": false,
+  "semantic_issue": "All 273 visible boxes were estimated as small interior connected visible torso patches, under the earlier confirmed torso-only interpretation. They are not the bounding envelopes of the dancer's entire continuous visible head, torso and limbs required by the clarified rule. Coverage completeness must not be treated as truth acceptance.",
+  "directly_affected_scope": "All 273 action=visible coordinates in decisions.json; also recheck visibility classification for the six needs_human and five occluded cases under the clarified visible-component envelope rule. keep index 148 preserves the original box.",
+  "priority_adopted_disagreements": {
+    "126": "Actually displayed and patch-QA reviewed, but current small black torso patch is not an accepted full visible-component envelope.",
+    "245": "Actually displayed and patch-QA reviewed in A070; current small pattern-shirt patch is too narrow and must not supersede adopted human upper-body box.",
+    "248": "Actually displayed and patch-QA reviewed in A070; current small pattern-shirt patch requires envelope re-review.",
+    "252": "Actually displayed and patch-QA reviewed in A070; current small pattern-shirt patch requires envelope re-review."
+  },
+  "latest_clarification": "Visible bbox envelopes the target's continuous visible head, torso and limbs, ending at occlusion boundaries; it is not a maximal inner rectangle containing no background or incidental other-person pixels.",
+  "decision_files_not_recomputed_after_stop": true,
+  "receipts_file": "receipts.final-raw.json",
+  "pending_operation": "Re-review visible-component envelopes under the clarified rule; do not freeze or integrate the current inner-rectangle candidate.",
+  "next_action_executed": "Stopped at parent-requested boundary; saved receipts and this checkpoint only."
+}

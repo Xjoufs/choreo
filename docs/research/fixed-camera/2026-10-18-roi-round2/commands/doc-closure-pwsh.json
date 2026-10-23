@@ -1,0 +1,24 @@
+{
+  "event": "command_execution",
+  "command": [
+    "C:\\Users\\zhou_\\.cache\\codex-runtimes\\codex-primary-runtime\\dependencies\\native\\powershell\\pwsh.exe",
+    "-NoProfile",
+    "-File",
+    "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\roi-relink-round2-20261018\\finish_docs.ps1"
+  ],
+  "cwd": "C:\\Users\\zhou_\\.codex\\worktrees\\3aba\\Visualizing Dance Choreography",
+  "startedAt": "2026-10-17T19:30:04.330Z",
+  "producerPath": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\research-command.mjs",
+  "producerSHA256": "429e0f947d00525bb670def5de5fcf53596cc59840b1f818990b440cb53568c8",
+  "exitCode": 0,
+  "error": null,
+  "pid": 30572,
+  "signal": null,
+  "endedAt": "2026-10-17T19:30:04.748Z",
+  "stdoutPath": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\roi-relink-round2-20261018\\commands\\doc-closure-pwsh.json.stdout.log",
+  "stderrPath": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\roi-relink-round2-20261018\\commands\\doc-closure-pwsh.json.stderr.log",
+  "stdout": "WORKFLOW_CLOSURE_PUBLISHED_AND_REOPENED 7700a5ca4a950177045b209047885cef8555754b6ed4c83081305c01c34c8122\r\n",
+  "stderr": "",
+  "stdoutSHA256": "0ed9ab46ec49c18685c66bea243cb30a26c36c2a9a93032f4125af0ef1671520",
+  "stderrSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+}

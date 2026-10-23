@@ -1,0 +1,53 @@
+{
+  "status": "PASS",
+  "scope": "three-item calibration only",
+  "frozen": false,
+  "pending": "root confirmation before expanding review",
+  "decisions": [
+    {
+      "review_index": 285,
+      "frame_index": 2232,
+      "dancer_id": 2,
+      "action": "visible",
+      "bbox": [
+        869,
+        445,
+        959,
+        639
+      ],
+      "provenance": "agent_reviewed"
+    },
+    {
+      "review_index": 320,
+      "frame_index": 2355,
+      "dancer_id": 5,
+      "action": "occluded",
+      "bbox": null,
+      "provenance": "agent_reviewed"
+    },
+    {
+      "review_index": 473,
+      "frame_index": 4437,
+      "dancer_id": 3,
+      "action": "occluded",
+      "bbox": null,
+      "provenance": "human"
+    }
+  ],
+  "receipt_count": 10,
+  "frame_indices_read": [
+    159,
+    2232,
+    2355,
+    4437
+  ],
+  "persisted_pixels": false,
+  "old_B_files_unchanged": true,
+  "original_truth_unchanged": true,
+  "decisions_path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\visual-b-envelope-v2\\decisions.json",
+  "decisions_sha256": "e0a6ea1e8c5e531cd0d563a863908f03cecd210ff630382adf8891fcba2829c2",
+  "receipts_path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\visual-b-envelope-v2\\receipts.json",
+  "receipts_sha256": "df90bd7b1d52fda3b4c28f4d3f6da1f40a87558d1b928c68715ca5ec24c191bd",
+  "renderer_path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\visual-b-envelope-v2\\render_calibration.py",
+  "renderer_sha256": "935cf47d276c957c47bdfb526653ac2751c2ea5638214aca381c8bd3940158d8"
+}

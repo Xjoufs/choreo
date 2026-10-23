@@ -1,0 +1,107 @@
+{
+  "schema": "fixed-camera-blind-review-v1",
+  "asset_id": "studio-10",
+  "bundle_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\studio-10-pilot\\BUNDLE.json",
+  "bundle_sha256": "03a27e6d161d70aa3cdadc53a39ee5ab8a05042041049e079a6337e7ce029f91",
+  "policy_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\SUITE_POLICY.json",
+  "policy_sha256": "f1d4b38ace66fc79fd336c806dad8e49f9b495a8a224e769ff33119966033087",
+  "setup": [
+    {
+      "dancer_id": 1,
+      "frame_index": 159,
+      "bbox": [
+        307.4456481933594,
+        447.7502746582031,
+        419.7702941894531,
+        786.8472900390625
+      ]
+    },
+    {
+      "dancer_id": 2,
+      "frame_index": 159,
+      "bbox": [
+        373.53076171875,
+        452.8260498046875,
+        472.4039611816406,
+        769.4722290039062
+      ]
+    },
+    {
+      "dancer_id": 3,
+      "frame_index": 159,
+      "bbox": [
+        468.9320983886719,
+        466.47198486328125,
+        614.0823974609375,
+        760.1504516601562
+      ]
+    },
+    {
+      "dancer_id": 4,
+      "frame_index": 159,
+      "bbox": [
+        623.4878540039062,
+        454.1953125,
+        750.4895629882812,
+        739.458984375
+      ]
+    },
+    {
+      "dancer_id": 5,
+      "frame_index": 159,
+      "bbox": [
+        749.65283203125,
+        465.81243896484375,
+        865.3443603515625,
+        729.6967163085938
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "V2-01",
+      "dancer_id": 4,
+      "frame_indices": [
+        984
+      ],
+      "start_frame": 984,
+      "end_frame": 984
+    },
+    {
+      "id": "V2-02",
+      "dancer_id": 1,
+      "frame_indices": [
+        1167
+      ],
+      "start_frame": 1167,
+      "end_frame": 1167
+    },
+    {
+      "id": "V2-03",
+      "dancer_id": 5,
+      "frame_indices": [
+        4494
+      ],
+      "start_frame": 4494,
+      "end_frame": 4494
+    },
+    {
+      "id": "V2-04",
+      "dancer_id": 5,
+      "frame_indices": [
+        4497
+      ],
+      "start_frame": 4497,
+      "end_frame": 4497
+    },
+    {
+      "id": "V2-05",
+      "dancer_id": 5,
+      "frame_indices": [
+        4506
+      ],
+      "start_frame": 4506,
+      "end_frame": 4506
+    }
+  ]
+}

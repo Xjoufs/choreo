@@ -1,0 +1,1248 @@
+{
+  "precedence": [
+    "root+b",
+    "temporal23",
+    "amendment2"
+  ],
+  "history": [
+    {
+      "review_index": 124,
+      "superseded": {
+        "review_index": 124,
+        "frame_index": 984,
+        "dancer_id": 4,
+        "action": "needs_human",
+        "bbox": null,
+        "occlusion_context": true,
+        "basis": "已实际看过原画；该目标在前人后露出脸肩和狭窄衣缘/裤片，但无法确定是否仍有足够连续躯干可合法给框。倾向遮挡，留给人工，不强行判定。",
+        "provenance": "agent_reviewed",
+        "image_receipt_ids": [
+          "ROOT120-131"
+        ],
+        "superseded_geometry": {
+          "action": "occluded",
+          "bbox": null,
+          "basis": "4号在前方灰系结上衣2号后，只露棕发头缘、手和灰裤片，胸腰主体不可辨；原框沿2号灰上衣/黑短裤，不能当4号躯干。"
+        },
+        "tendency": "occluded"
+      },
+      "replacement": {
+        "review_index": 124,
+        "frame_index": 984,
+        "dancer_id": 4,
+        "action": "needs_human",
+        "bbox": null,
+        "basis": "981/984/987和两次RAM放大确认2号身后为4号，984确有图案衣下缘及相连腰腹露出，不能仅因遮挡就判occ。但暂拟框的红框QA显示大部分范围实际包住前景2号头/灰T；后方4号头发、手、窄衣腹带的外缘无法在本次可靠独立界定。撤回该框并保留needs_human，不把明知混入前人的框交付，也不从邻帧补造主体。",
+        "occlusion_context": true,
+        "provenance": "agent_reviewed",
+        "image_receipt_ids": [
+          "TEMP-124-CTX-1",
+          "TEMP-124-ZOOM-2",
+          "TEMP-124-QA-3",
+          "TEMP-124-ZOOM-4"
+        ],
+        "qa_status": "NO_BOX_UNRESOLVED_AFTER_REJECTED_QA",
+        "source_decisions": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\root-envelope-v2\\decisions.json",
+        "source_action": "needs_human",
+        "review_status": "SECOND_OPINION_PENDING_ROOT_ACCEPTANCE"
+      },
+      "source": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\decisions.json"
+    },
+    {
+      "review_index": 139,
+      "superseded": {
+        "review_index": 139,
+        "frame_index": 1167,
+        "dancer_id": 1,
+        "action": "needs_human",
+        "bbox": null,
+        "occlusion_context": true,
+        "basis": "已实际看过原画；该目标在前人后露出脸肩和狭窄衣缘/裤片，但无法确定是否仍有足够连续躯干可合法给框。倾向遮挡，留给人工，不强行判定。",
+        "provenance": "agent_reviewed",
+        "image_receipt_ids": [
+          "ROOT132-143"
+        ],
+        "superseded_geometry": {
+          "action": "keep",
+          "bbox": [
+            1103.05029296875,
+            468.92779541015625,
+            1171.045166015625,
+            745.179931640625
+          ],
+          "basis": "目标1号黑背心黑长裤或3号白背心灰花纹裤在交叉中仍有可辨认头/躯干及本人腿，原框对应其可见包络；不缩成衣服内部小块。"
+        },
+        "tendency": "occluded"
+      },
+      "replacement": {
+        "review_index": 139,
+        "frame_index": 1167,
+        "dancer_id": 1,
+        "action": "needs_human",
+        "bbox": null,
+        "basis": "1164/1167/1170及放大图确认后方为1号，但1167头部被2号头发遮住，右侧黑衣窄带与上臂/前人边缘紧贴；本帧不足以可靠框出可独立归属的连续躯干外缘。不能只因前后帧看见本人而补造本帧框，也不把这一窄带硬判为无躯干。",
+        "occlusion_context": true,
+        "provenance": "agent_reviewed",
+        "image_receipt_ids": [
+          "TEMP-139-CTX-1",
+          "TEMP-139-ZOOM-2",
+          "TEMP-139-ZOOM-3"
+        ],
+        "qa_status": "NO_BOX_UNRESOLVED",
+        "source_decisions": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\root-envelope-v2\\decisions.json",
+        "source_action": "needs_human",
+        "review_status": "SECOND_OPINION_PENDING_ROOT_ACCEPTANCE"
+      },
+      "source": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\decisions.json"
+    },
+    {
+      "review_index": 175,
+      "superseded": {
+        "review_index": 175,
+        "frame_index": 1338,
+        "dancer_id": 1,
+        "action": "needs_human",
+        "bbox": null,
+        "occlusion_context": true,
+        "basis": "已实际看过原画；该目标在前人后露出脸肩和狭窄衣缘/裤片，但无法确定是否仍有足够连续躯干可合法给框。倾向遮挡，留给人工，不强行判定。",
+        "provenance": "agent_reviewed",
+        "image_receipt_ids": [
+          "ROOT168-179"
+        ],
+        "superseded_geometry": {
+          "action": "occluded",
+          "bbox": null,
+          "basis": "1号在前排3号白背心后，胸腰主体被遮住，原框主要包住3号白衣灰裤，只露目标脸肩及黑裤片；不借前人躯干给框。"
+        },
+        "tendency": "occluded"
+      },
+      "replacement": {
+        "review_index": 175,
+        "frame_index": 1338,
+        "dancer_id": 1,
+        "action": "occluded",
+        "bbox": null,
+        "basis": "1335/1338/1341及放大图确认黑背心金发1号在白背心3号身后；1338仅头脸、颈、肩臂和边缘黑肩带可辨，胸腰主体被白背心与灰裤遮住，没有可独立框出的连续躯干。不能把前人白色上衣当目标胸腹。",
+        "occlusion_context": true,
+        "provenance": "agent_reviewed",
+        "image_receipt_ids": [
+          "TEMP-175-CTX-1",
+          "TEMP-175-ZOOM-2",
+          "TEMP-175-ZOOM-3"
+        ],
+        "qa_status": "NO_BOX_OCCLUDED",
+        "source_decisions": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\root-envelope-v2\\decisions.json",
+        "source_action": "needs_human",
+        "review_status": "SECOND_OPINION_PENDING_ROOT_ACCEPTANCE"
+      },
+      "source": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\decisions.json"
+    },
+    {
+      "review_index": 284,
+      "superseded": {
+        "review_index": 284,
+        "frame_index": 2232,
+        "dancer_id": 1,
+        "action": "needs_human",
+        "bbox": null,
+        "occlusion_context": true,
+        "basis": "1号在4号右后露出浅发头肩、狭窄黑衣边及黑裤，但无法确定是否还有足够连续躯干可合法框出；倾向遮挡，不把4号身体借给1号。",
+        "provenance": "agent_reviewed",
+        "image_receipt_ids": [
+          "ROOT276-284"
+        ],
+        "tendency": "occluded"
+      },
+      "replacement": {
+        "review_index": 284,
+        "frame_index": 2232,
+        "dancer_id": 1,
+        "action": "visible",
+        "bbox": [
+          1006,
+          463,
+          1066,
+          603
+        ],
+        "basis": "2229/2232/2235和放大图中金发高马尾、黑背心、右肩上臂与黑衣右侧胸部连续可辨；4号遮住左侧和腰腿，不代表无躯干。标头至可见上身/前臂自然遮挡下缘，不把4号灰裤和1号孤立黑裤腿并成全身框。",
+        "occlusion_context": true,
+        "provenance": "agent_reviewed",
+        "image_receipt_ids": [
+          "TEMP-284-CTX-1",
+          "TEMP-284-ZOOM-2",
+          "TEMP-284-QA-3"
+        ],
+        "box_scope": "visible_partial_body_envelope",
+        "qa_status": "RED_OVERLAY_VIEWED",
+        "source_decisions": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\root-envelope-v2\\decisions.json",
+        "source_action": "needs_human",
+        "review_status": "SECOND_OPINION_PENDING_ROOT_ACCEPTANCE",
+        "accepted_qa_receipt_id": "TEMP-284-QA-3"
+      },
+      "source": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\decisions.json"
+    },
+    {
+      "review_index": 287,
+      "superseded": {
+        "review_index": 287,
+        "action": "needs_human",
+        "bbox": null,
+        "occlusion_context": true,
+        "basis": "灰系结上衣头胸可辨，但下方黑短裤及肢体与前后两人交错，完整可见下边界无法可靠归属。",
+        "frame_index": 2238,
+        "dancer_id": 2,
+        "provenance": "agent_reviewed",
+        "source_class": "agent_reviewed",
+        "detection_id": null,
+        "frozen": false,
+        "image_receipt_ids": [
+          "B2-original286-297",
+          "B2-QA286-297"
+        ],
+        "qa_image_receipt_ids": [],
+        "visual_review_status": "reviewed"
+      },
+      "replacement": {
+        "review_index": 287,
+        "frame_index": 2238,
+        "dancer_id": 2,
+        "action": "visible",
+        "bbox": [
+          899,
+          468,
+          995,
+          644
+        ],
+        "basis": "2235/2238/2241中2号浅发、灰系结上衣、裸露腹部及短裤上缘连续可辨，setup身份一致。下部白裤属于前排5号、右侧灰裤属于4号；以可见上身及自然遮挡界为框，不因腿部归属难而留整条待人审。",
+        "occlusion_context": true,
+        "provenance": "agent_reviewed",
+        "image_receipt_ids": [
+          "TEMP-287-CTX-1",
+          "TEMP-287-QA-2"
+        ],
+        "box_scope": "visible_partial_body_envelope",
+        "qa_status": "RED_OVERLAY_VIEWED",
+        "source_decisions": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\visual-b-envelope-v2\\checkpoint-03-decisions.json",
+        "source_action": "needs_human",
+        "review_status": "SECOND_OPINION_PENDING_ROOT_ACCEPTANCE",
+        "accepted_qa_receipt_id": "TEMP-287-QA-2"
+      },
+      "source": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\decisions.json"
+    },
+    {
+      "review_index": 291,
+      "superseded": {
+        "review_index": 291,
+        "action": "needs_human",
+        "bbox": null,
+        "occlusion_context": true,
+        "basis": "白背心头胸可见，但抬臂与前后人的手臂紧贴交错，可见上半身完整外缘归属仍不稳。",
+        "frame_index": 2274,
+        "dancer_id": 3,
+        "provenance": "agent_reviewed",
+        "source_class": "agent_reviewed",
+        "detection_id": null,
+        "frozen": false,
+        "image_receipt_ids": [
+          "B2-original286-297",
+          "B2-QA286-297"
+        ],
+        "qa_image_receipt_ids": [],
+        "visual_review_status": "reviewed"
+      },
+      "replacement": {
+        "review_index": 291,
+        "frame_index": 2274,
+        "dancer_id": 3,
+        "action": "visible",
+        "bbox": [
+          968,
+          441,
+          1064,
+          638
+        ],
+        "basis": "2271/2274/2277及放大图中白背心3号的头、白色胸部、侧腹和抬起的本人上臂可辨；前排4号手臂在其前方交错，不能替代3号躯干。标可见上半身至遮挡界，不硬纳入下方灰裤腿。",
+        "occlusion_context": true,
+        "provenance": "agent_reviewed",
+        "image_receipt_ids": [
+          "TEMP-291-CTX-1",
+          "TEMP-291-ZOOM-2",
+          "TEMP-291-QA-3"
+        ],
+        "box_scope": "visible_partial_body_envelope",
+        "qa_status": "RED_OVERLAY_VIEWED",
+        "source_decisions": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\visual-b-envelope-v2\\checkpoint-03-decisions.json",
+        "source_action": "needs_human",
+        "review_status": "SECOND_OPINION_PENDING_ROOT_ACCEPTANCE",
+        "accepted_qa_receipt_id": "TEMP-291-QA-3"
+      },
+      "source": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\decisions.json"
+    },
+    {
+      "review_index": 301,
+      "superseded": {
+        "review_index": 301,
+        "action": "needs_human",
+        "bbox": null,
+        "occlusion_context": true,
+        "basis": "白背心头胸清楚，但下方灰花裤与前排棕马尾灰裤高度交叠，连续可见腿部下界无法可靠区分。",
+        "frame_index": 2310,
+        "dancer_id": 3,
+        "provenance": "agent_reviewed",
+        "source_class": "agent_reviewed",
+        "detection_id": null,
+        "frozen": false,
+        "image_receipt_ids": [
+          "B2-original298-309",
+          "B2-QA298-309"
+        ],
+        "qa_image_receipt_ids": [],
+        "visual_review_status": "reviewed"
+      },
+      "replacement": {
+        "review_index": 301,
+        "frame_index": 2310,
+        "dancer_id": 3,
+        "action": "visible",
+        "bbox": [
+          951,
+          476,
+          1075,
+          639
+        ],
+        "basis": "2307/2310/2313显示后方白背心短马尾3号头胸、右侧白衣与腹部连续可见，左右臂按肩部连接可辨。下方花灰裤与前排4号灰裤重叠，不补不可分腿部；只包络可见上身至实际前人遮挡边。",
+        "occlusion_context": true,
+        "provenance": "agent_reviewed",
+        "image_receipt_ids": [
+          "TEMP-301-CTX-1",
+          "TEMP-301-QA-2"
+        ],
+        "box_scope": "visible_partial_body_envelope",
+        "qa_status": "RED_OVERLAY_VIEWED",
+        "source_decisions": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\visual-b-envelope-v2\\checkpoint-03-decisions.json",
+        "source_action": "needs_human",
+        "review_status": "SECOND_OPINION_PENDING_ROOT_ACCEPTANCE",
+        "accepted_qa_receipt_id": "TEMP-301-QA-2"
+      },
+      "source": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\decisions.json"
+    },
+    {
+      "review_index": 303,
+      "superseded": {
+        "review_index": 303,
+        "action": "needs_human",
+        "bbox": null,
+        "occlusion_context": true,
+        "basis": "白背心仰身的头胸和右臂可辨，但裤腿与前排灰裤交叠，原框下边界及本人连续可见腿部不确定。",
+        "frame_index": 2313,
+        "dancer_id": 3,
+        "provenance": "agent_reviewed",
+        "source_class": "agent_reviewed",
+        "detection_id": null,
+        "frozen": false,
+        "image_receipt_ids": [
+          "B2-original298-309",
+          "B2-QA298-309"
+        ],
+        "qa_image_receipt_ids": [],
+        "visual_review_status": "reviewed"
+      },
+      "replacement": {
+        "review_index": 303,
+        "frame_index": 2313,
+        "dancer_id": 3,
+        "action": "visible",
+        "bbox": [
+          976,
+          478,
+          1080,
+          643
+        ],
+        "basis": "2310/2313/2316中3号白背心头、胸腹与向右的本人前臂连续清楚；前排灰裤遮腿仅限制框的下界，不否定可见上身。下沿按前排4号/裤腿开始遮挡处截断，不补成全身。",
+        "occlusion_context": true,
+        "provenance": "agent_reviewed",
+        "image_receipt_ids": [
+          "TEMP-303-CTX-1",
+          "TEMP-303-QA-2"
+        ],
+        "box_scope": "visible_partial_body_envelope",
+        "qa_status": "RED_OVERLAY_VIEWED",
+        "source_decisions": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\visual-b-envelope-v2\\checkpoint-03-decisions.json",
+        "source_action": "needs_human",
+        "review_status": "SECOND_OPINION_PENDING_ROOT_ACCEPTANCE",
+        "accepted_qa_receipt_id": "TEMP-303-QA-2"
+      },
+      "source": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\decisions.json"
+    },
+    {
+      "review_index": 304,
+      "superseded": {
+        "review_index": 304,
+        "action": "needs_human",
+        "bbox": null,
+        "occlusion_context": true,
+        "basis": "金发黑背心头胸及左抬臂可辨，下半身被灰系结上衣和前排白裤多层遮挡，连续可见主体的下边界不能可靠划定。",
+        "frame_index": 2316,
+        "dancer_id": 1,
+        "provenance": "agent_reviewed",
+        "source_class": "agent_reviewed",
+        "detection_id": null,
+        "frozen": false,
+        "image_receipt_ids": [
+          "B2-original298-309",
+          "B2-QA298-309"
+        ],
+        "qa_image_receipt_ids": [],
+        "visual_review_status": "reviewed"
+      },
+      "replacement": {
+        "review_index": 304,
+        "frame_index": 2316,
+        "dancer_id": 1,
+        "action": "visible",
+        "bbox": [
+          749,
+          421,
+          917,
+          602
+        ],
+        "basis": "2313/2316/2319中左后方金发黑背心1号头、抬起左臂、黑衣胸部与裸腹可独立归属，灰T2号和前排5号只遮住右侧及腰腿连接。包络可见上身/已能沿肩追溯的抬臂，不借前排白裤腿。",
+        "occlusion_context": true,
+        "provenance": "agent_reviewed",
+        "image_receipt_ids": [
+          "TEMP-304-CTX-1",
+          "TEMP-304-QA-2"
+        ],
+        "box_scope": "visible_partial_body_envelope",
+        "qa_status": "RED_OVERLAY_VIEWED",
+        "source_decisions": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\visual-b-envelope-v2\\checkpoint-03-decisions.json",
+        "source_action": "needs_human",
+        "review_status": "SECOND_OPINION_PENDING_ROOT_ACCEPTANCE",
+        "accepted_qa_receipt_id": "TEMP-304-QA-2"
+      },
+      "source": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\decisions.json"
+    },
+    {
+      "review_index": 305,
+      "superseded": {
+        "review_index": 305,
+        "action": "needs_human",
+        "bbox": null,
+        "occlusion_context": true,
+        "basis": "金发黑背心被两名前人遮住右侧及腰腿，露出的黑裤与前方深色短裤连接关系仍不稳，不硬画完整包络。",
+        "frame_index": 2319,
+        "dancer_id": 1,
+        "provenance": "agent_reviewed",
+        "source_class": "agent_reviewed",
+        "detection_id": null,
+        "frozen": false,
+        "image_receipt_ids": [
+          "B2-original298-309",
+          "B2-QA298-309"
+        ],
+        "qa_image_receipt_ids": [],
+        "visual_review_status": "reviewed"
+      },
+      "replacement": {
+        "review_index": 305,
+        "frame_index": 2319,
+        "dancer_id": 1,
+        "action": "visible",
+        "bbox": [
+          751,
+          421,
+          904,
+          602
+        ],
+        "basis": "2316/2319/2322确认黑背心金发1号躯干、左抬臂和腰腹仍连续可见，前排5号伸臂/白裤及2号灰T形成下方和右侧遮挡。标已归属的可见上身，不因黑裤腿与短裤混叠就改成occ。",
+        "occlusion_context": true,
+        "provenance": "agent_reviewed",
+        "image_receipt_ids": [
+          "TEMP-305-CTX-1",
+          "TEMP-305-QA-2"
+        ],
+        "box_scope": "visible_partial_body_envelope",
+        "qa_status": "RED_OVERLAY_VIEWED",
+        "source_decisions": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\visual-b-envelope-v2\\checkpoint-03-decisions.json",
+        "source_action": "needs_human",
+        "review_status": "SECOND_OPINION_PENDING_ROOT_ACCEPTANCE",
+        "accepted_qa_receipt_id": "TEMP-305-QA-2"
+      },
+      "source": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\decisions.json"
+    },
+    {
+      "review_index": 306,
+      "superseded": {
+        "review_index": 306,
+        "action": "needs_human",
+        "bbox": null,
+        "occlusion_context": true,
+        "basis": "红框QA发现右伸臂可能属于后方白背心，且前排白裤遮住腿部连接；本人全可见范围归属不稳，撤回自动可见框。",
+        "frame_index": 2319,
+        "dancer_id": 2,
+        "provenance": "agent_reviewed",
+        "source_class": "agent_reviewed",
+        "detection_id": null,
+        "frozen": false,
+        "image_receipt_ids": [
+          "B2-original298-309",
+          "B2-QA298-309"
+        ],
+        "qa_image_receipt_ids": [],
+        "visual_review_status": "reviewed"
+      },
+      "replacement": {
+        "review_index": 306,
+        "frame_index": 2319,
+        "dancer_id": 2,
+        "action": "visible",
+        "bbox": [
+          850,
+          452,
+          1025,
+          624
+        ],
+        "basis": "2316/2319/2322中2号浅发灰T头胸腹及近侧伸臂连续可辨；原极宽上边把1号斜抬臂也包入，不沿它扩张。标2号可见上身至前排伸臂/腿的遮挡界；后方白背心3号的远伸臂不作为2号范围。",
+        "occlusion_context": true,
+        "provenance": "agent_reviewed",
+        "image_receipt_ids": [
+          "TEMP-306-CTX-1",
+          "TEMP-306-QA-2"
+        ],
+        "box_scope": "visible_partial_body_envelope",
+        "qa_status": "RED_OVERLAY_VIEWED",
+        "source_decisions": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\visual-b-envelope-v2\\checkpoint-03-decisions.json",
+        "source_action": "needs_human",
+        "review_status": "SECOND_OPINION_PENDING_ROOT_ACCEPTANCE",
+        "accepted_qa_receipt_id": "TEMP-306-QA-2"
+      },
+      "source": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\decisions.json"
+    },
+    {
+      "review_index": 307,
+      "superseded": {
+        "review_index": 307,
+        "action": "needs_human",
+        "bbox": null,
+        "occlusion_context": true,
+        "basis": "右后方白背心胸腹与横臂可辨，但灰花裤下部被前排灰裤遮住，可见腿足归属和截断位置不够清楚。",
+        "frame_index": 2319,
+        "dancer_id": 3,
+        "provenance": "agent_reviewed",
+        "source_class": "agent_reviewed",
+        "detection_id": null,
+        "frozen": false,
+        "image_receipt_ids": [
+          "B2-original298-309",
+          "B2-QA298-309"
+        ],
+        "qa_image_receipt_ids": [],
+        "visual_review_status": "reviewed"
+      },
+      "replacement": {
+        "review_index": 307,
+        "frame_index": 2319,
+        "dancer_id": 3,
+        "action": "visible",
+        "bbox": [
+          922,
+          477,
+          1108,
+          648
+        ],
+        "basis": "2316/2319/2322中右后白背心3号头胸腹与伸向右方的上臂/前臂可沿肩追溯，身份明确；前排4号灰裤挡住下身。用本人可见上身自然包络，不以完整腿足归属为可见前提。",
+        "occlusion_context": true,
+        "provenance": "agent_reviewed",
+        "image_receipt_ids": [
+          "TEMP-307-CTX-1",
+          "TEMP-307-QA-2"
+        ],
+        "box_scope": "visible_partial_body_envelope",
+        "qa_status": "RED_OVERLAY_VIEWED",
+        "source_decisions": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\visual-b-envelope-v2\\checkpoint-03-decisions.json",
+        "source_action": "needs_human",
+        "review_status": "SECOND_OPINION_PENDING_ROOT_ACCEPTANCE",
+        "accepted_qa_receipt_id": "TEMP-307-QA-2"
+      },
+      "source": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\decisions.json"
+    },
+    {
+      "review_index": 310,
+      "superseded": {
+        "review_index": 310,
+        "action": "needs_human",
+        "bbox": null,
+        "occlusion_context": true,
+        "basis": "金发黑背心在灰衣后方，上方斜伸臂和前人肢体难分归属，不能可靠确定完整可见上肢外缘。",
+        "frame_index": 2331,
+        "dancer_id": 1,
+        "provenance": "agent_reviewed",
+        "source_class": "agent_reviewed",
+        "detection_id": null,
+        "frozen": false,
+        "image_receipt_ids": [
+          "B2-original310-321"
+        ],
+        "qa_image_receipt_ids": [],
+        "visual_review_status": "reviewed"
+      },
+      "replacement": {
+        "review_index": 310,
+        "frame_index": 2331,
+        "dancer_id": 1,
+        "action": "visible",
+        "bbox": [
+          772,
+          431,
+          963,
+          608
+        ],
+        "basis": "2328/2331/2334中灰T身后的金发黑背心1号头、黑色胸侧、裸腹与斜抬臂可辨，后侧屈臂紧贴头旁；前人只挡部分胸腰。保留可见上身，不把2号横伸臂或1号孤立黑裤腿当作躯干延伸。",
+        "occlusion_context": true,
+        "provenance": "agent_reviewed",
+        "image_receipt_ids": [
+          "TEMP-310-CTX-1",
+          "TEMP-310-QA-2"
+        ],
+        "box_scope": "visible_partial_body_envelope",
+        "qa_status": "RED_OVERLAY_VIEWED",
+        "source_decisions": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\visual-b-envelope-v2\\checkpoint-03-decisions.json",
+        "source_action": "needs_human",
+        "review_status": "SECOND_OPINION_PENDING_ROOT_ACCEPTANCE",
+        "accepted_qa_receipt_id": "TEMP-310-QA-2"
+      },
+      "source": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\decisions.json"
+    },
+    {
+      "review_index": 324,
+      "superseded": {
+        "review_index": 324,
+        "action": "needs_human",
+        "bbox": null,
+        "occlusion_context": true,
+        "basis": "黑发白裤在灰系结上衣身后，白裤交叉腿足与前人白鞋交错，连续可见身体的左下范围归属不稳。",
+        "frame_index": 2361,
+        "dancer_id": 5,
+        "provenance": "agent_reviewed",
+        "source_class": "agent_reviewed",
+        "detection_id": null,
+        "frozen": false,
+        "image_receipt_ids": [
+          "B2-resume-QA-viewed322-333"
+        ],
+        "qa_image_receipt_ids": [],
+        "visual_review_status": "reviewed"
+      },
+      "replacement": {
+        "review_index": 324,
+        "frame_index": 2361,
+        "dancer_id": 5,
+        "action": "visible",
+        "bbox": [
+          701,
+          436,
+          815,
+          614
+        ],
+        "basis": "2358/2361/2364确认黑长发、银灰背心和白裤5号在2号右后，头发/背肩、银灰胸侧和横向屈臂连续可见。只标可见上身到被前人遮挡的裤腰附近；交叉白裤腿不影响该连续主体判断。",
+        "occlusion_context": true,
+        "provenance": "agent_reviewed",
+        "image_receipt_ids": [
+          "TEMP-324-CTX-1",
+          "TEMP-324-QA-2"
+        ],
+        "box_scope": "visible_partial_body_envelope",
+        "qa_status": "RED_OVERLAY_VIEWED",
+        "source_decisions": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\visual-b-envelope-v2\\checkpoint-03-decisions.json",
+        "source_action": "needs_human",
+        "review_status": "SECOND_OPINION_PENDING_ROOT_ACCEPTANCE",
+        "accepted_qa_receipt_id": "TEMP-324-QA-2"
+      },
+      "source": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\decisions.json"
+    },
+    {
+      "review_index": 336,
+      "superseded": {
+        "review_index": 336,
+        "action": "needs_human",
+        "bbox": null,
+        "occlusion_context": true,
+        "basis": "棕马尾与金发前后紧贴，头顶弯臂相互交错，左右抬臂归属和完整可见外缘不够清楚。",
+        "frame_index": 2475,
+        "dancer_id": 4,
+        "provenance": "agent_reviewed",
+        "source_class": "agent_reviewed",
+        "detection_id": null,
+        "frozen": false,
+        "image_receipt_ids": [
+          "B2-resume-QA-viewed334-345"
+        ],
+        "qa_image_receipt_ids": [],
+        "visual_review_status": "reviewed"
+      },
+      "replacement": {
+        "review_index": 336,
+        "frame_index": 2475,
+        "dancer_id": 4,
+        "action": "visible",
+        "bbox": [
+          899,
+          405,
+          1008,
+          793
+        ],
+        "basis": "2472/2475/2478及放大图中棕马尾、单肩图案上衣和灰裤4号连续可辨；前排1号遮右侧，4号本人头胸、左上臂和灰裤主要外缘仍可追溯。头上臂按连续肩肘连接归属，不沿前人更高的手或黑裤脚扩框。",
+        "occlusion_context": true,
+        "provenance": "agent_reviewed",
+        "image_receipt_ids": [
+          "TEMP-336-CTX-1",
+          "TEMP-336-ZOOM-2",
+          "TEMP-336-QA-3"
+        ],
+        "box_scope": "visible_body_envelope",
+        "qa_status": "RED_OVERLAY_VIEWED",
+        "source_decisions": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\visual-b-envelope-v2\\checkpoint-03-decisions.json",
+        "source_action": "needs_human",
+        "review_status": "SECOND_OPINION_PENDING_ROOT_ACCEPTANCE",
+        "accepted_qa_receipt_id": "TEMP-336-QA-3"
+      },
+      "source": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\decisions.json"
+    },
+    {
+      "review_index": 342,
+      "superseded": {
+        "review_index": 342,
+        "action": "needs_human",
+        "bbox": null,
+        "occlusion_context": true,
+        "basis": "黑发灰上衣在叠排中头胸可辨，但上举臂与前方垂下长发交错，下方白裤连接又被遮挡，可见包络边界不稳。",
+        "frame_index": 2523,
+        "dancer_id": 5,
+        "provenance": "agent_reviewed",
+        "source_class": "agent_reviewed",
+        "detection_id": null,
+        "frozen": false,
+        "image_receipt_ids": [
+          "B2-resume-QA-viewed334-345"
+        ],
+        "qa_image_receipt_ids": [],
+        "visual_review_status": "reviewed"
+      },
+      "replacement": {
+        "review_index": 342,
+        "frame_index": 2523,
+        "dancer_id": 5,
+        "action": "visible",
+        "bbox": [
+          896,
+          435,
+          1036,
+          587
+        ],
+        "basis": "2520/2523/2526中后方黑发银灰背心5号的头胸与抬臂仍连续可辨，前倾1号甩下的浅发遮挡中下部。首次红框上界误借前帧更高抬手，已按2523自身头/手上缘收紧到435并重做QA。标可见上半身至前人进入的边界，不要求补出白裤腿，也不把前人垂发当5号身体。",
+        "occlusion_context": true,
+        "provenance": "agent_reviewed",
+        "image_receipt_ids": [
+          "TEMP-342-CTX-1",
+          "TEMP-342-QA-2",
+          "TEMP-342-QA-3"
+        ],
+        "box_scope": "visible_partial_body_envelope",
+        "qa_status": "RED_OVERLAY_VIEWED",
+        "source_decisions": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\visual-b-envelope-v2\\checkpoint-03-decisions.json",
+        "source_action": "needs_human",
+        "review_status": "SECOND_OPINION_PENDING_ROOT_ACCEPTANCE",
+        "accepted_qa_receipt_id": "TEMP-342-QA-3"
+      },
+      "source": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\decisions.json"
+    },
+    {
+      "review_index": 345,
+      "superseded": {
+        "review_index": 345,
+        "action": "needs_human",
+        "bbox": null,
+        "occlusion_context": true,
+        "basis": "黑发灰衣上半身清楚，但白裤腿与前方弯腰金发的腿鞋叠合，不能可靠判断本人连续可见下界。",
+        "frame_index": 2535,
+        "dancer_id": 5,
+        "provenance": "agent_reviewed",
+        "source_class": "agent_reviewed",
+        "detection_id": null,
+        "frozen": false,
+        "image_receipt_ids": [
+          "B2-resume-QA-viewed334-345"
+        ],
+        "qa_image_receipt_ids": [],
+        "visual_review_status": "reviewed"
+      },
+      "replacement": {
+        "review_index": 345,
+        "frame_index": 2535,
+        "dancer_id": 5,
+        "action": "visible",
+        "bbox": [
+          931,
+          415,
+          1028,
+          615
+        ],
+        "basis": "2532/2535/2538中5号黑发、银灰上衣、两臂和腹部到白裤腰连续明确；前倾1号从裤腰下方遮挡腿部。只包络完整可见上身到自然遮挡界，不沿原框把前人头发和黑裤脚纳入。",
+        "occlusion_context": true,
+        "provenance": "agent_reviewed",
+        "image_receipt_ids": [
+          "TEMP-345-CTX-1",
+          "TEMP-345-QA-2"
+        ],
+        "box_scope": "visible_partial_body_envelope",
+        "qa_status": "RED_OVERLAY_VIEWED",
+        "source_decisions": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\visual-b-envelope-v2\\checkpoint-03-decisions.json",
+        "source_action": "needs_human",
+        "review_status": "SECOND_OPINION_PENDING_ROOT_ACCEPTANCE",
+        "accepted_qa_receipt_id": "TEMP-345-QA-2"
+      },
+      "source": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\decisions.json"
+    },
+    {
+      "review_index": 347,
+      "superseded": {
+        "review_index": 347,
+        "action": "needs_human",
+        "bbox": null,
+        "occlusion_context": true,
+        "basis": "黑发灰衣上半身清楚，但扩展上下文后白裤腿与前倾金发黑裤仍多层交叠，不能可靠给出完整连续可见下界。",
+        "frame_index": 2538,
+        "dancer_id": 5,
+        "provenance": "agent_reviewed",
+        "source_class": "agent_reviewed",
+        "detection_id": null,
+        "frozen": false,
+        "image_receipt_ids": [
+          "B2-resume-QA-viewed346-357"
+        ],
+        "qa_image_receipt_ids": [],
+        "visual_review_status": "reviewed"
+      },
+      "replacement": {
+        "review_index": 347,
+        "frame_index": 2538,
+        "dancer_id": 5,
+        "action": "visible",
+        "bbox": [
+          931,
+          417,
+          1035,
+          615
+        ],
+        "basis": "2535/2538/2541中5号头、银灰胸部、裸腹及白裤腰连续可见，原窄框下沿停在胸部而不是实际遮挡边界。包络可见上身到前倾1号遮挡处，不因下方腿不清而否定主体。",
+        "occlusion_context": true,
+        "provenance": "agent_reviewed",
+        "image_receipt_ids": [
+          "TEMP-347-CTX-1",
+          "TEMP-347-QA-2"
+        ],
+        "box_scope": "visible_partial_body_envelope",
+        "qa_status": "RED_OVERLAY_VIEWED",
+        "source_decisions": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\visual-b-envelope-v2\\checkpoint-03-decisions.json",
+        "source_action": "needs_human",
+        "review_status": "SECOND_OPINION_PENDING_ROOT_ACCEPTANCE",
+        "accepted_qa_receipt_id": "TEMP-347-QA-2"
+      },
+      "source": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\decisions.json"
+    },
+    {
+      "review_index": 348,
+      "superseded": {
+        "review_index": 348,
+        "action": "needs_human",
+        "bbox": null,
+        "occlusion_context": true,
+        "basis": "黑发灰衣头胸与腰线可辨，前倾金发遮住白裤腿连接，不能确认只截上半身还是应纳入侧边白裤腿。",
+        "frame_index": 2541,
+        "dancer_id": 5,
+        "provenance": "agent_reviewed",
+        "source_class": "agent_reviewed",
+        "detection_id": null,
+        "frozen": false,
+        "image_receipt_ids": [
+          "B2-resume-QA-viewed346-357"
+        ],
+        "qa_image_receipt_ids": [],
+        "visual_review_status": "reviewed"
+      },
+      "replacement": {
+        "review_index": 348,
+        "frame_index": 2541,
+        "dancer_id": 5,
+        "action": "visible",
+        "bbox": [
+          931,
+          419,
+          1042,
+          615
+        ],
+        "basis": "2538/2541/2544中银灰背心黑发5号头肩、伸前臂、胸腹至白裤腰连续可辨；前倾金发1号的背/头发挡下半身。按可见主体自然外缘截在遮挡处，不补猜侧边白裤腿的连接。",
+        "occlusion_context": true,
+        "provenance": "agent_reviewed",
+        "image_receipt_ids": [
+          "TEMP-348-CTX-1",
+          "TEMP-348-QA-2"
+        ],
+        "box_scope": "visible_partial_body_envelope",
+        "qa_status": "RED_OVERLAY_VIEWED",
+        "source_decisions": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\visual-b-envelope-v2\\checkpoint-03-decisions.json",
+        "source_action": "needs_human",
+        "review_status": "SECOND_OPINION_PENDING_ROOT_ACCEPTANCE",
+        "accepted_qa_receipt_id": "TEMP-348-QA-2"
+      },
+      "source": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\decisions.json"
+    },
+    {
+      "review_index": 350,
+      "superseded": {
+        "review_index": 350,
+        "action": "needs_human",
+        "bbox": null,
+        "occlusion_context": true,
+        "basis": "黑发灰衣被前倾金发遮住下半身，白裤腿从两侧露出但与前人腿鞋归属连接不稳，保留待人审。",
+        "frame_index": 2544,
+        "dancer_id": 5,
+        "provenance": "agent_reviewed",
+        "source_class": "agent_reviewed",
+        "detection_id": null,
+        "frozen": false,
+        "image_receipt_ids": [
+          "B2-resume-QA-viewed346-357"
+        ],
+        "qa_image_receipt_ids": [],
+        "visual_review_status": "reviewed"
+      },
+      "replacement": {
+        "review_index": 350,
+        "frame_index": 2544,
+        "dancer_id": 5,
+        "action": "visible",
+        "bbox": [
+          940,
+          431,
+          1047,
+          625
+        ],
+        "basis": "2541/2544/2547确认5号黑发头脸、银灰胸部、腹部及手臂可见且身份稳定；前倾1号挡住下方裤腿。取头到白裤腰/自然遮挡界的连续上身，不包含前人的垂发黑背心。",
+        "occlusion_context": true,
+        "provenance": "agent_reviewed",
+        "image_receipt_ids": [
+          "TEMP-350-CTX-1",
+          "TEMP-350-QA-2"
+        ],
+        "box_scope": "visible_partial_body_envelope",
+        "qa_status": "RED_OVERLAY_VIEWED",
+        "source_decisions": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\visual-b-envelope-v2\\checkpoint-03-decisions.json",
+        "source_action": "needs_human",
+        "review_status": "SECOND_OPINION_PENDING_ROOT_ACCEPTANCE",
+        "accepted_qa_receipt_id": "TEMP-350-QA-2"
+      },
+      "source": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\decisions.json"
+    },
+    {
+      "review_index": 351,
+      "superseded": {
+        "review_index": 351,
+        "action": "needs_human",
+        "bbox": null,
+        "occlusion_context": true,
+        "basis": "扩展到完整站姿高度后，黑发灰衣可见白裤与前倾金发黑裤依然交错，本人连续可见腿足边界不够明确。",
+        "frame_index": 2547,
+        "dancer_id": 5,
+        "provenance": "agent_reviewed",
+        "source_class": "agent_reviewed",
+        "detection_id": null,
+        "frozen": false,
+        "image_receipt_ids": [
+          "B2-resume-QA-viewed346-357"
+        ],
+        "qa_image_receipt_ids": [],
+        "visual_review_status": "reviewed"
+      },
+      "replacement": {
+        "review_index": 351,
+        "frame_index": 2547,
+        "dancer_id": 5,
+        "action": "visible",
+        "bbox": [
+          922,
+          442,
+          1044,
+          655
+        ],
+        "basis": "2544/2547/2550中5号在前倾1号右后，头、银灰背心和腹部/白裤腰连续清楚；下方1号黑裤与5号白裤局部相交。标可归属的可见上身和髋部到遮挡下缘，不以完整脚腿可辨作为前提。",
+        "occlusion_context": true,
+        "provenance": "agent_reviewed",
+        "image_receipt_ids": [
+          "TEMP-351-CTX-1",
+          "TEMP-351-QA-2"
+        ],
+        "box_scope": "visible_partial_body_envelope",
+        "qa_status": "RED_OVERLAY_VIEWED",
+        "source_decisions": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\visual-b-envelope-v2\\checkpoint-03-decisions.json",
+        "source_action": "needs_human",
+        "review_status": "SECOND_OPINION_PENDING_ROOT_ACCEPTANCE",
+        "accepted_qa_receipt_id": "TEMP-351-QA-2"
+      },
+      "source": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\decisions.json"
+    },
+    {
+      "review_index": 352,
+      "superseded": {
+        "review_index": 352,
+        "action": "needs_human",
+        "bbox": null,
+        "occlusion_context": true,
+        "basis": "棕马尾图案胸部可辨，前后多人的举臂和灰裤腿交错，原框仅窄中段，完整可见包络尚不能可靠划定。",
+        "frame_index": 2553,
+        "dancer_id": 4,
+        "provenance": "agent_reviewed",
+        "source_class": "agent_reviewed",
+        "detection_id": null,
+        "frozen": false,
+        "image_receipt_ids": [
+          "B2-resume-QA-viewed346-357"
+        ],
+        "qa_image_receipt_ids": [],
+        "visual_review_status": "reviewed"
+      },
+      "replacement": {
+        "review_index": 352,
+        "frame_index": 2553,
+        "dancer_id": 4,
+        "action": "visible",
+        "bbox": [
+          899,
+          445,
+          979,
+          610
+        ],
+        "basis": "2550/2553/2556及两次RAM放大确认棕马尾、单肩图案衣与胸腹4号连续明确。交叉前臂的末端归属仍不清，但并不否定已经看清的躯干；按本次可见部分标准，仅框可确认的头和图案衣胸腹核心到裤腰，不把不明交叉臂或腿补入。该框是明确标注的可见核心部分框，不宣称完整手臂/全身外缘已解决。",
+        "occlusion_context": true,
+        "provenance": "agent_reviewed",
+        "image_receipt_ids": [
+          "TEMP-352-CTX-1",
+          "TEMP-352-ZOOM-2",
+          "TEMP-352-ZOOM-3",
+          "TEMP-352-QA-4"
+        ],
+        "box_scope": "visible_head_torso_core_only_ambiguous_limbs_excluded",
+        "qa_status": "RED_OVERLAY_VIEWED",
+        "source_decisions": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\visual-b-envelope-v2\\checkpoint-03-decisions.json",
+        "source_action": "needs_human",
+        "review_status": "SECOND_OPINION_PENDING_ROOT_ACCEPTANCE",
+        "accepted_qa_receipt_id": "TEMP-352-QA-4"
+      },
+      "source": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\decisions.json"
+    },
+    {
+      "review_index": 355,
+      "superseded": {
+        "review_index": 355,
+        "action": "needs_human",
+        "bbox": null,
+        "occlusion_context": true,
+        "basis": "灰系结上衣在白背心与黑发白裤之间，上举双臂和黑短裤腿多层交错，完整可见范围归属不稳定。",
+        "frame_index": 2556,
+        "dancer_id": 2,
+        "provenance": "agent_reviewed",
+        "source_class": "agent_reviewed",
+        "detection_id": null,
+        "frozen": false,
+        "image_receipt_ids": [
+          "B2-resume-QA-viewed346-357"
+        ],
+        "qa_image_receipt_ids": [],
+        "visual_review_status": "reviewed"
+      },
+      "replacement": {
+        "review_index": 355,
+        "frame_index": 2556,
+        "dancer_id": 2,
+        "action": "visible",
+        "bbox": [
+          931,
+          389,
+          1045,
+          641
+        ],
+        "basis": "2553/2556/2559和放大图中2号浅发、抬臂、翻起的灰系结上衣/黑色内层及裸腹连续可辨，2559同一动作解叠后身份明确。3号白背心和5号白裤挡下身，不沿它们扩大；标可见上身到短裤前的遮挡界。",
+        "occlusion_context": true,
+        "provenance": "agent_reviewed",
+        "image_receipt_ids": [
+          "TEMP-355-CTX-1",
+          "TEMP-355-ZOOM-2",
+          "TEMP-355-QA-3"
+        ],
+        "box_scope": "visible_partial_body_envelope",
+        "qa_status": "RED_OVERLAY_VIEWED",
+        "source_decisions": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\visual-b-envelope-v2\\checkpoint-03-decisions.json",
+        "source_action": "needs_human",
+        "review_status": "SECOND_OPINION_PENDING_ROOT_ACCEPTANCE",
+        "accepted_qa_receipt_id": "TEMP-355-QA-3"
+      },
+      "source": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\decisions.json"
+    },
+    {
+      "review_index": 310,
+      "superseded": {
+        "review_index": 310,
+        "frame_index": 2331,
+        "dancer_id": 1,
+        "action": "visible",
+        "bbox": [
+          772,
+          431,
+          963,
+          608
+        ],
+        "basis": "2328/2331/2334中灰T身后的金发黑背心1号头、黑色胸侧、裸腹与斜抬臂可辨，后侧屈臂紧贴头旁；前人只挡部分胸腰。保留可见上身，不把2号横伸臂或1号孤立黑裤腿当作躯干延伸。",
+        "occlusion_context": true,
+        "provenance": "agent_reviewed",
+        "image_receipt_ids": [
+          "TEMP-310-CTX-1",
+          "TEMP-310-QA-2",
+          "ROOT-SECOND-12-22"
+        ],
+        "box_scope": "visible_partial_body_envelope",
+        "qa_status": "RED_OVERLAY_VIEWED",
+        "source_decisions": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\visual-b-envelope-v2\\checkpoint-03-decisions.json",
+        "source_action": "needs_human",
+        "review_status": "SECOND_OPINION_PENDING_ROOT_ACCEPTANCE",
+        "accepted_qa_receipt_id": "TEMP-310-QA-2",
+        "root_acceptance": "Actual root image read; unresolved remains needs_human"
+      },
+      "replacement": {
+        "review_index": 310,
+        "frame_index": 2331,
+        "dancer_id": 1,
+        "action": "visible",
+        "bbox": [
+          889,
+          441,
+          944,
+          608
+        ],
+        "previous_bbox": [
+          772,
+          431,
+          963,
+          608
+        ],
+        "basis": "重新实际放大2328/2331/2334并对照setup：金发高马尾1号头、黑背心胸侧及腰腹在灰T2号的右后方明确可见。原框沿远左抬臂扩大，AABB内因而包入大块前景2号；即使远臂可能属于1号，也没有必要用它撑大本次可见躯干核心框。此修订只包络中心帧可确认的头/黑衣胸侧/腰腹，不纳入远左臂、头旁屈臂或孤立黑裤腿，不把前景灰T当目标躯干。",
+        "occlusion_context": true,
+        "provenance": "agent_reviewed",
+        "box_scope": "visible_head_torso_core_only_limbs_excluded",
+        "limb_attribution": "Far-left raised arm and head-adjacent bent arm excluded from this partial-core geometry; no need to assert their complete assignment.",
+        "image_receipt_ids": [
+          "AMEND-310-CTX-1",
+          "AMEND-310-CTX-2",
+          "AMEND-310-QA-3"
+        ],
+        "qa_status": "RED_OVERLAY_VIEWED",
+        "source_decisions_sha256": "5d6150705f549f4647fc1bede41a81ed157aa829215337a6dc31b90a61c031d9",
+        "accepted_qa_receipt_id": "AMEND-310-QA-3",
+        "review_status": "AMENDMENT_PENDING_ROOT_ACCEPTANCE",
+        "source_decisions_path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\decisions.json"
+      },
+      "source": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-amendment-310-355\\amendments.json"
+    },
+    {
+      "review_index": 355,
+      "superseded": {
+        "review_index": 355,
+        "frame_index": 2556,
+        "dancer_id": 2,
+        "action": "visible",
+        "bbox": [
+          931,
+          389,
+          1045,
+          641
+        ],
+        "basis": "2553/2556/2559和放大图中2号浅发、抬臂、翻起的灰系结上衣/黑色内层及裸腹连续可辨，2559同一动作解叠后身份明确。3号白背心和5号白裤挡下身，不沿它们扩大；标可见上身到短裤前的遮挡界。",
+        "occlusion_context": true,
+        "provenance": "agent_reviewed",
+        "image_receipt_ids": [
+          "TEMP-355-CTX-1",
+          "TEMP-355-ZOOM-2",
+          "TEMP-355-QA-3",
+          "ROOT-SECOND-12-22"
+        ],
+        "box_scope": "visible_partial_body_envelope",
+        "qa_status": "RED_OVERLAY_VIEWED",
+        "source_decisions": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\visual-b-envelope-v2\\checkpoint-03-decisions.json",
+        "source_action": "needs_human",
+        "review_status": "SECOND_OPINION_PENDING_ROOT_ACCEPTANCE",
+        "accepted_qa_receipt_id": "TEMP-355-QA-3",
+        "root_acceptance": "Actual root image read; unresolved remains needs_human"
+      },
+      "replacement": {
+        "review_index": 355,
+        "frame_index": 2556,
+        "dancer_id": 2,
+        "action": "visible",
+        "bbox": [
+          969,
+          474,
+          1041,
+          607
+        ],
+        "previous_bbox": [
+          931,
+          389,
+          1045,
+          641
+        ],
+        "basis": "重新实际放大2553/2556/2559并对照setup：后排浅发2号的灰系结T、随抬身翻起而露出的黑色内层与其下裸腹连续可见；左邻3号是白背心/花灰裤，4号是棕发单肩图案衣，右前5号是长黑发银灰背心/白裤，衣物和位置连续性均不同。因此中心灰T胸腹核心可确认属于2号。2556高处斜伸手与前方5号抬臂重叠，未能独立确证那只高斜手属于2号，撤回旧basis将抬臂笼统归给2号的表述。只标可确定的部分头部及灰T/黑内层/腹部核心，排除所有高抬、斜伸和交叉手臂，不从2559反填2556的臂形。",
+        "occlusion_context": true,
+        "provenance": "agent_reviewed",
+        "box_scope": "visible_head_torso_core_only_ambiguous_limbs_excluded",
+        "limb_attribution": "Upper diagonal hand NOT VERIFIED as ID2; excluded rather than claimed. Gray-T/black-inner-layer/abdomen core is visually attributable to ID2.",
+        "image_receipt_ids": [
+          "AMEND-355-CTX-1",
+          "AMEND-355-CTX-2",
+          "AMEND-355-QA-3"
+        ],
+        "qa_status": "RED_OVERLAY_VIEWED",
+        "source_decisions_sha256": "5d6150705f549f4647fc1bede41a81ed157aa829215337a6dc31b90a61c031d9",
+        "accepted_qa_receipt_id": "AMEND-355-QA-3",
+        "review_status": "AMENDMENT_PENDING_ROOT_ACCEPTANCE",
+        "source_decisions_path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\decisions.json"
+      },
+      "source": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-amendment-310-355\\amendments.json"
+    }
+  ],
+  "sources": {
+    "root": {
+      "path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\root-envelope-v2\\decisions.json",
+      "sha256": "27048c3a96c52fb893e2135ce58a9c907a45a60b731200abd19273b940f63737"
+    },
+    "b": {
+      "path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\visual-b-envelope-v2\\decisions.full.json",
+      "sha256": "f9a9de2a07597b016c1501f5457871d529aa90ff4f6769a04cb35447ea20a216"
+    },
+    "temporal": {
+      "path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\decisions.json",
+      "sha256": "5d6150705f549f4647fc1bede41a81ed157aa829215337a6dc31b90a61c031d9"
+    },
+    "amendment": {
+      "path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-amendment-310-355\\amendments.json",
+      "sha256": "c4e5d60e14c0770bd445b0b991f1b150446e46027b3808ff41e1f5a9b45e737d"
+    }
+  },
+  "receipt_sources": {
+    "root-envelope-v2/receipts.json": "0afb60804e39890e35cae2d2e079a82e7ebf3afbe90e5017ed5e72681a7bc312",
+    "visual-b-envelope-v2/receipts.full.json": "ade63656123cab5700934d2637f0819a92d3def973c38ab44f63172953643a06",
+    "temporal-second-opinion/receipts.json": "1b4b43a1868ad0f641826a5403bb416a02a6bb896e2954d43c6b60a836f24476",
+    "temporal-amendment-310-355/receipts.json": "af0d603e26bb07d1d034d159bec626774dee16325baf16fc3ed00d0204ee2382"
+  },
+  "human_answer_sha256": "34465e2fc209440fb8bcfb340f4efa6666ac6d105004b34dd4ab864e4ad79ab7",
+  "exact_human_adoptions": 5,
+  "source_pixels_persisted": false
+}

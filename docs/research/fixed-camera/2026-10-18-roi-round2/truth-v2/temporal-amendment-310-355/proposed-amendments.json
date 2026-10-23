@@ -1,0 +1,34 @@
+[
+  {
+    "review_index": 310,
+    "frame_index": 2331,
+    "dancer_id": 1,
+    "action": "visible",
+    "bbox": [889, 441, 944, 608],
+    "previous_bbox": [772, 431, 963, 608],
+    "basis": "重新实际放大2328/2331/2334并对照setup：金发高马尾1号头、黑背心胸侧及腰腹在灰T2号的右后方明确可见。原框沿远左抬臂扩大，AABB内因而包入大块前景2号；即使远臂可能属于1号，也没有必要用它撑大本次可见躯干核心框。此修订只包络中心帧可确认的头/黑衣胸侧/腰腹，不纳入远左臂、头旁屈臂或孤立黑裤腿，不把前景灰T当目标躯干。",
+    "occlusion_context": true,
+    "provenance": "agent_reviewed",
+    "box_scope": "visible_head_torso_core_only_limbs_excluded",
+    "limb_attribution": "Far-left raised arm and head-adjacent bent arm excluded from this partial-core geometry; no need to assert their complete assignment.",
+    "image_receipt_ids": [],
+    "qa_status": "PENDING_RED_OVERLAY",
+    "source_decisions_sha256": "5d6150705f549f4647fc1bede41a81ed157aa829215337a6dc31b90a61c031d9"
+  },
+  {
+    "review_index": 355,
+    "frame_index": 2556,
+    "dancer_id": 2,
+    "action": "visible",
+    "bbox": [969, 474, 1041, 607],
+    "previous_bbox": [931, 389, 1045, 641],
+    "basis": "重新实际放大2553/2556/2559并对照setup：后排浅发2号的灰系结T、随抬身翻起而露出的黑色内层与其下裸腹连续可见；左邻3号是白背心/花灰裤，4号是棕发单肩图案衣，右前5号是长黑发银灰背心/白裤，衣物和位置连续性均不同。因此中心灰T胸腹核心可确认属于2号。2556高处斜伸手与前方5号抬臂重叠，未能独立确证那只高斜手属于2号，撤回旧basis将抬臂笼统归给2号的表述。只标可确定的部分头部及灰T/黑内层/腹部核心，排除所有高抬、斜伸和交叉手臂，不从2559反填2556的臂形。",
+    "occlusion_context": true,
+    "provenance": "agent_reviewed",
+    "box_scope": "visible_head_torso_core_only_ambiguous_limbs_excluded",
+    "limb_attribution": "Upper diagonal hand NOT VERIFIED as ID2; excluded rather than claimed. Gray-T/black-inner-layer/abdomen core is visually attributable to ID2.",
+    "image_receipt_ids": [],
+    "qa_status": "PENDING_RED_OVERLAY",
+    "source_decisions_sha256": "5d6150705f549f4647fc1bede41a81ed157aa829215337a6dc31b90a61c031d9"
+  }
+]

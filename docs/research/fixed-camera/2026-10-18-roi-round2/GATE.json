@@ -1,0 +1,32 @@
+{
+  "schema": "fixed-camera-round2-adjudication-v1",
+  "asset_id": "studio-10",
+  "pending_points": 5,
+  "public_tasks": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\roi-relink-round2-20261018\\NEEDS_HUMAN.PUBLIC_TASKS.json",
+  "questions": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\roi-relink-round2-20261018\\QUESTIONS.json",
+  "human_answers": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\roi-relink-round2-20261018\\HUMAN_ANSWERS.v2.json",
+  "frozen_inputs": {
+    "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\roi-relink-round2-20261018\\truth-v2\\candidate-v2\\studio-10.truth-v2.candidate.json": "baba39d66b11254047233e4371315afdac0092637bd0f75963bec33abb8ab85d",
+    "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\roi-relink-round2-20261018\\truth-v2\\candidate-v2\\ASSEMBLY.json": "990520e99045b4bea94bed0dfd56df769d8476663c04f8bbdcbcc474b1cc8289",
+    "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\roi-relink-round2-20261018\\truth-v2\\merged-v2\\decisions.json": "be625f290b4e9c52e00f256ede95959693a617700b299983fe059f0c2c25dce1",
+    "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\roi-relink-round2-20261018\\truth-v2\\merged-v2\\receipts.json": "36d17cc2e1f05f2078c4cf48f806520880bafae00bc15fc508fc5f5552ba44b1",
+    "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\roi-relink-round2-20261018\\truth-v2\\context-metrics\\formal_metrics.py": "7636117b385a71770015085d09c7add202a639a36acabefdb3a73602f6915bbc",
+    "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\roi-relink-round2-20261018\\NEEDS_HUMAN.PUBLIC_TASKS.json": "4348b0ecd0a6b1fe35e047c1f41c8c36c32c8d52c96bff7cc2a2070b8df0457f",
+    "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\roi-relink-round2-20261018\\QUESTIONS.json": "899b2416c16a3d6b661ff77fe38555fdb1aadfab3fca23d0f1ef9511059b61e6",
+    "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\roi-relink-round2-20261018\\needs_review.py": "6502884948ab91de013c96627ebad8eb66261c5e0b807a230a3013bfd2612d83",
+    "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\roi-relink-round2-20261018\\continue_round2.py": "baab0ce419f8d53edad360699be8d3229b781a55d5a28f2580515a7601d18467",
+    "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\SUITE_POLICY.json": "f1d4b38ace66fc79fd336c806dad8e49f9b495a8a224e769ff33119966033087",
+    "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\studio-10-pilot\\user-annotations\\formal-10hz-20261017\\studio-10.truth-10hz.frozen.json": "845faf66c72b0308ca613f2424c59790e2ca407ac6c68002706ecfd150973d3e"
+  },
+  "formal_truth_v2_frozen": false,
+  "studio06_allocation": "DEFERRED_BY_USER",
+  "next_command": [
+    "C:\\Users\\zhou_\\.codex\\worktrees\\51e2\\Visualizing Dance Choreography\\.tmp-tests\\mainline-20261007\\reid-runtime\\.venv\\Scripts\\python.exe",
+    "-B",
+    "-X",
+    "utf8",
+    "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\roi-relink-round2-20261018\\continue_round2.py",
+    "--run",
+    "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\roi-relink-round2-20261018"
+  ]
+}

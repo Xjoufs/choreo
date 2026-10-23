@@ -1,0 +1,22 @@
+{
+  "event": "command_execution",
+  "command": [
+    "wscript.exe",
+    "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\roi-relink-round2-20261018\\Launch-TruthV2-Review.vbs"
+  ],
+  "cwd": "C:\\Users\\zhou_\\.codex\\worktrees\\3aba\\Visualizing Dance Choreography",
+  "startedAt": "2026-10-17T19:30:51.315Z",
+  "producerPath": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\research-command.mjs",
+  "producerSHA256": "429e0f947d00525bb670def5de5fcf53596cc59840b1f818990b440cb53568c8",
+  "exitCode": 0,
+  "error": null,
+  "pid": 31260,
+  "signal": null,
+  "endedAt": "2026-10-17T19:30:51.535Z",
+  "stdoutPath": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\roi-relink-round2-20261018\\commands\\launch-review.json.stdout.log",
+  "stderrPath": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\roi-relink-round2-20261018\\commands\\launch-review.json.stderr.log",
+  "stdout": "",
+  "stderr": "",
+  "stdoutSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderrSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+}

@@ -1,0 +1,41 @@
+{
+  "event": "truth_v2_adjudication_gate_verified",
+  "status": "PENDING_USER_ADJUDICATION",
+  "reviewed_input_count": 11,
+  "expected_points": 5,
+  "human_answer_count": 0,
+  "pending_points": [
+    {
+      "task_id": "B1001",
+      "frame_index": 984,
+      "dancer_id": 4
+    },
+    {
+      "task_id": "B1002",
+      "frame_index": 1167,
+      "dancer_id": 1
+    },
+    {
+      "task_id": "B1003",
+      "frame_index": 4494,
+      "dancer_id": 5
+    },
+    {
+      "task_id": "B1004",
+      "frame_index": 4497,
+      "dancer_id": 5
+    },
+    {
+      "task_id": "B1005",
+      "frame_index": 4506,
+      "dancer_id": 5
+    }
+  ],
+  "human_answers_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\roi-relink-round2-20261018\\HUMAN_ANSWERS.v2.json",
+  "human_answers_sha256": null,
+  "automatic_confirmations": 0,
+  "truth_or_prediction_mutations": 0,
+  "formal_truth_v2_frozen": false,
+  "new_scoring_started": false,
+  "next_action": "Only the unresolved image decisions need the user; studio06 allocation stays deferred."
+}

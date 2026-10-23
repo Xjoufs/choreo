@@ -1,0 +1,101 @@
+{
+  "event": "ram_scene_board_rendered",
+  "manifest_path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\PUBLIC_TASKS.current-source-paths.json",
+  "manifest_sha256": "a346302881a2364c9604899af40086d88659a769e3d2bdf9e1942ff725ec69dc",
+  "events_path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\switch69-diagnosis-20261018\\SWITCH_EVENTS_69.json",
+  "events_sha256": "72f323be39e5f10462aa94443dc2e8604312cb9647c6f740a0c056abb1d9d8fe",
+  "renderer_sha256": "cb48a76343575b9bd50bac978e9ab9b569ae76dbad5adc2d40c75955dd401312",
+  "start": 9,
+  "count": 3,
+  "boards": [
+    {
+      "event_frame_index": 282,
+      "event_numbers": [
+        13
+      ],
+      "source_frames": [
+        279,
+        282,
+        285
+      ],
+      "pts": [
+        9.3,
+        9.4,
+        9.5
+      ],
+      "crop_rect": [
+        324,
+        337,
+        938,
+        846
+      ],
+      "crop_basis": "All target extents across triplet plus 100px x/45px y; display only, not identity evidence",
+      "truth_or_tracker_boxes_drawn": false
+    },
+    {
+      "event_frame_index": 285,
+      "event_numbers": [
+        14,
+        15
+      ],
+      "source_frames": [
+        282,
+        285,
+        288
+      ],
+      "pts": [
+        9.4,
+        9.5,
+        9.6
+      ],
+      "crop_rect": [
+        313,
+        337,
+        951,
+        846
+      ],
+      "crop_basis": "All target extents across triplet plus 100px x/45px y; display only, not identity evidence",
+      "truth_or_tracker_boxes_drawn": false
+    },
+    {
+      "event_frame_index": 288,
+      "event_numbers": [
+        16
+      ],
+      "source_frames": [
+        285,
+        288,
+        291
+      ],
+      "pts": [
+        9.5,
+        9.6,
+        9.7
+      ],
+      "crop_rect": [
+        305,
+        348,
+        957,
+        846
+      ],
+      "crop_basis": "All target extents across triplet plus 100px x/45px y; display only, not identity evidence",
+      "truth_or_tracker_boxes_drawn": false
+    }
+  ],
+  "setup_frame_index": 159,
+  "source_rgb_sha256_by_frame": {
+    "159": "8c002034a809b34add06a93d948e38550a105db957b00df0eb74f51bfb6b8aba",
+    "279": "0502bbc95806c6e2eee0314cffd39e979a3680e37d12ff735bfd365480064dd7",
+    "282": "2e37c26dcd6d0c0f9e9880e6d8142fbf743a400c40de9d5f5ea03f19ed1c1ab3",
+    "285": "393e7c0f1b861d3e77a6b4649290d69d7a63ef18307d47ff2f2cabb63c0165e6",
+    "288": "95a9e7b6b2e876d6216e4c969e069b2b80931c39e93192d8897384fff6a0c32b",
+    "291": "255518780f8026c54cc298f1a508a676fdd08ab706d30034ffdd9653fe6990da"
+  },
+  "memory_render_sha256": "fd353458907bb454ab2d740e9d4f652d92db407545de98b2ead53be7a2f850fc",
+  "stdout_bytes": 867441,
+  "render_dimensions": [
+    1860,
+    1315
+  ],
+  "persisted_pixels": false
+}

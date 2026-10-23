@@ -1,0 +1,23 @@
+{
+  "event": "command_execution",
+  "command": [
+    "C:\\Program Files\\Git\\bin\\bash.exe",
+    "C:/Users/zhou_/.codex/visualizations/2026/10/12/01a13127-bf86-73d3-bbe8-e1f3e44c61db/roi-score-legacy-20261018/transaction/ROLLBACK.sh",
+    "C:/Users/zhou_/.codex/visualizations/2026/10/12/01a13127-bf86-73d3-bbe8-e1f3e44c61db/roi-score-legacy-20261018/transaction/restored-copy.py"
+  ],
+  "cwd": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\roi-score-legacy-20261018",
+  "startedAt": "2026-10-17T18:48:55.970Z",
+  "producerPath": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\research-command.mjs",
+  "producerSHA256": "429e0f947d00525bb670def5de5fcf53596cc59840b1f818990b440cb53568c8",
+  "exitCode": 0,
+  "error": null,
+  "pid": 38772,
+  "signal": null,
+  "endedAt": "2026-10-17T18:48:56.095Z",
+  "stdoutPath": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\roi-score-legacy-20261018\\transaction\\commands\\ROLLBACK_SCRIPT.json.stdout.log",
+  "stderrPath": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\roi-score-legacy-20261018\\transaction\\commands\\ROLLBACK_SCRIPT.json.stderr.log",
+  "stdout": "RESTORED_PRISTINE_SCORER\n",
+  "stderr": "",
+  "stdoutSHA256": "2f45df855252f089d018323d0543bf1b0d8d286ee73a24f266894a0f7bc2bbf7",
+  "stderrSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+}

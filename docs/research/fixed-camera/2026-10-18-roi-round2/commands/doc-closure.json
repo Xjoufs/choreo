@@ -1,0 +1,24 @@
+{
+  "event": "command_execution",
+  "command": [
+    "powershell.exe",
+    "-NoProfile",
+    "-File",
+    "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\roi-relink-round2-20261018\\finish_docs.ps1"
+  ],
+  "cwd": "C:\\Users\\zhou_\\.codex\\worktrees\\3aba\\Visualizing Dance Choreography",
+  "startedAt": "2026-10-17T19:29:43.515Z",
+  "producerPath": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\research-command.mjs",
+  "producerSHA256": "429e0f947d00525bb670def5de5fcf53596cc59840b1f818990b440cb53568c8",
+  "exitCode": 1,
+  "error": null,
+  "pid": 27068,
+  "signal": null,
+  "endedAt": "2026-10-17T19:29:43.912Z",
+  "stdoutPath": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\roi-relink-round2-20261018\\commands\\doc-closure.json.stdout.log",
+  "stderrPath": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\roi-relink-round2-20261018\\commands\\doc-closure.json.stderr.log",
+  "stdout": "",
+  "stderr": "Get-FileHash : �޷�����Get-FileHash����ʶ��Ϊ cmdlet���������ű��ļ�������г�������ơ��������Ƶ�ƴд���������·������ȷ\r\n��·����ȷ��Ȼ������һ�Ρ�\r\n����λ�� C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\roi-relink-round2-2026101\r\n8\\finish_docs.ps1:6 �ַ�: 5\r\n+ if((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLower ...\r\n+     ~~~~~~~~~~~~\r\n    + CategoryInfo          : ObjectNotFound: (Get-FileHash:String) [], ParentContainsErrorRecordException\r\n    + FullyQualifiedErrorId : CommandNotFoundException\r\n \r\n",
+  "stdoutSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderrSHA256": "ced095b5f5de5b90b344906fbb8721e9700466abb1f954a8fe8f05dc2099e040"
+}

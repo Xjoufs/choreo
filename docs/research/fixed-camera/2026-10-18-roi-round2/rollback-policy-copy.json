@@ -1,0 +1,333 @@
+{
+  "schema": "choreostage-fixed-camera-suite-policy-v3",
+  "version": 3,
+  "date": "2026-10-13",
+  "timezone": "Asia/Tokyo",
+  "legacyPolicyPath": "C:/Users/zhou_/.codex/worktrees/2842/Visualizing Dance Choreography/.tmp-tests/ten-hour-evaluation-20261007/generalization-runtime/SUITE_POLICY.json",
+  "legacyPolicySHA256": "54eb5423ac81275ee13326aac8df4108fe569bd15d9b1adf4e27045a9c375f33",
+  "studioInventoryPath": "C:/Users/zhou_/Documents/Visualizing Dance Choreography/.tmp-tests/research/2026-10-13-fixed-camera-tracking/inventory-refresh-02/STUDIO_INVENTORY.json",
+  "studioInventorySHA256": "ee49bceb8ad8e4502eb82fad2d75a873964a095ef7fb49923d252423ca8fcf5d",
+  "previousPolicySHA256": "8a52de4187b6e0e57ed568b3cbc41a4fc404194aaff78082a81a749445cf6355",
+  "legacyPolicyUsage": "Historical metadata only. Do not pass this policy to legacy runners. Legacy partitions remain unchanged; fixedCameraScope is authoritative for this direction.",
+  "fixedCameraScope": {
+    "developmentIds": ["case1", "case3", "studio-01", "studio-03", "studio-05", "studio-06", "studio-08", "studio-10", "studio-11"],
+    "sealedIds": ["case2", "case4", "case5", "case7", "case8", "studio-02", "studio-04", "studio-07", "studio-09", "studio-13"],
+    "excludedRecordingIds": ["1341_raw", "case6", "studio-14"],
+    "cameraCheckIds": ["studio-12"],
+    "cameraCheckPurpose": "NON_FIXED_CAMERA_DETECTION_ONLY_NO_TRACKING_ANNOTATION_OR_TRACKING_SCORE",
+    "maximumTargetDancers": 15,
+    "maximumDurationSeconds": 300,
+    "cameraCompensation": "DISABLED",
+    "nonFixedCameraBehavior": "DETECT_AND_WARN_ONLY",
+    "preserveAllLegacyArtifacts": true,
+    "splitUnit": "whole recording/session",
+    "unknownRecordingBehavior": "DENY_BEFORE_MEDIA_OPEN",
+    "sealedPixelAccess": "DENY_BEFORE_SEPARATE_ACCEPTANCE_AUTHORIZATION",
+    "annotationToolSealedAccess": "ALWAYS_DENY"
+  },
+  "studioCases": [
+    {
+      "id": "studio-01", "namespace": "studio", "partition": "development",
+      "fileName": "case1，4人（多人伴舞）.mp4",
+      "sourcePath": "C:\\Users\\zhou_\\Desktop\\case2.0\\case1，4人（多人伴舞）.mp4",
+      "sourceSHA256": "a0c51a2e41ef3f1e7cbbfc4321f5cb2b0489aae2cd3c644fe75ac9381a09c207",
+      "byteSize": 93885880, "durationSeconds": 34.167756,
+      "width": 2560, "height": 1440, "nominalFrameRate": "60/1",
+      "declaredK": null, "rawK": "<K>",
+      "declaredScenario": "4 位主舞 + 若干伴舞，只跟踪主舞；伴舞为非跟踪对象",
+      "rawScenario": "<4 位主舞 + 若干伴舞，只跟踪主舞；伴舞为非跟踪对象 >",
+      "metadataVerified": false, "metadataVerificationScope": "K_AND_SCENARIO_ONLY",
+      "annotationStatus": "HOLD_UNTIL_STUDIO_05_USER_CONFIRMATION"
+    },
+    {
+      "id": "studio-02", "namespace": "studio", "partition": "sealed",
+      "fileName": "case2，5人.mp4",
+      "sourcePath": "C:\\Users\\zhou_\\Desktop\\case2.0\\case2，5人.mp4",
+      "sourceSHA256": "d15e769991401d157978357637bc3c81adc9df45f9f66cc1661f4ea3f69ada8a",
+      "byteSize": 48819538, "durationSeconds": 15.251267,
+      "width": 2560, "height": 1440, "nominalFrameRate": "60/1",
+      "declaredK": 5, "rawK": "5", "declaredScenario": null, "rawScenario": "<备注>",
+      "metadataVerified": false, "metadataVerificationScope": "K_AND_SCENARIO_ONLY",
+      "annotationStatus": "DENY_SEALED"
+    },
+    {
+      "id": "studio-03", "namespace": "studio", "partition": "development",
+      "fileName": "case3，5人.mp4",
+      "sourcePath": "C:\\Users\\zhou_\\Desktop\\case2.0\\case3，5人.mp4",
+      "sourceSHA256": "d625d329b5ac53010e1f1937ba4941c821dc0cc402c32b060a6f9298de08a99e",
+      "byteSize": 78306456, "durationSeconds": 30.367478,
+      "width": 2560, "height": 1440, "nominalFrameRate": "60/1",
+      "declaredK": 5, "rawK": "5", "declaredScenario": null, "rawScenario": "<备注>",
+      "metadataVerified": false, "metadataVerificationScope": "K_AND_SCENARIO_ONLY",
+      "annotationStatus": "HOLD_UNTIL_STUDIO_05_USER_CONFIRMATION"
+    },
+    {
+      "id": "studio-04", "namespace": "studio", "partition": "sealed",
+      "fileName": "case4，4人.mp4",
+      "sourcePath": "C:\\Users\\zhou_\\Desktop\\case2.0\\case4，4人.mp4",
+      "sourceSHA256": "767e8e3f3c147bb241ecea4c51dd26276447444ee483805eb3700adf0da21fda",
+      "byteSize": 16638609, "durationSeconds": 12.398333,
+      "width": 2560, "height": 1440, "nominalFrameRate": "60/1",
+      "declaredK": 4, "rawK": "4", "declaredScenario": null, "rawScenario": "<备注>",
+      "metadataVerified": false, "metadataVerificationScope": "K_AND_SCENARIO_ONLY",
+      "annotationStatus": "DENY_SEALED"
+    },
+    {
+      "id": "studio-05", "namespace": "studio", "partition": "development",
+      "fileName": "case5，4人.mp4",
+      "sourcePath": "C:\\Users\\zhou_\\Desktop\\case2.0\\case5，4人.mp4",
+      "sourceSHA256": "78b4d4f978d579a2a6153b59a81af6950a11cf30a4d0b7734850a28285c22cf5",
+      "byteSize": 16523517, "durationSeconds": 10.566344,
+      "width": 2560, "height": 1440, "nominalFrameRate": "60/1",
+      "declaredK": 4, "rawK": "4", "declaredScenario": null, "rawScenario": "<备注>",
+      "metadataVerified": false, "metadataVerificationScope": "K_AND_SCENARIO_ONLY",
+      "annotationStatus": "PILOT_AWAITING_USER_TRIAL"
+    },
+    {
+      "id": "studio-06", "namespace": "studio", "partition": "development",
+      "sourceSHA256": "fc7f661cab1a6d43092321c960518db1b0e4963d7c9691a02f4165ea29911308",
+      "byteSize": 70167422, "durationSeconds": 199.032,
+      "width": 1920, "height": 1080, "nominalFrameRate": "30000/1001",
+      "declaredK": 12, "rawK": "12", "hasIntro": null, "rawIntro": "<有/无>",
+      "declaredScenario": null, "rawScenario": "<备注>",
+      "metadataVerified": false, "metadataVerificationScope": "K_INTRO_AND_SCENARIO_ONLY",
+      "annotationStatus": "HOLD_ORDER_AND_STUDIO_05_USER_CONFIRMATION"
+    },
+    {
+      "id": "studio-07", "namespace": "studio", "partition": "sealed",
+      "sourceSHA256": "2dff55594b79132c250272b0baeaa4fb07e95e10aa0aaf5fe0151007dc787efd",
+      "byteSize": 33632928, "durationSeconds": 181.599,
+      "width": 1280, "height": 694, "nominalFrameRate": "30/1",
+      "declaredK": 4, "rawK": "4", "hasIntro": null, "rawIntro": "<有/无>",
+      "declaredScenario": "4 位主舞 + 伴舞，只跟踪主舞", "rawScenario": "4 位主舞 + 伴舞，只跟踪主舞",
+      "metadataVerified": false, "metadataVerificationScope": "K_INTRO_AND_SCENARIO_ONLY",
+      "annotationStatus": "DENY_SEALED"
+    },
+    {
+      "id": "studio-08", "namespace": "studio", "partition": "development",
+      "sourceSHA256": "6df74a779dbd8328a72e6c6dee7a709f642997514d67f5e9033fe1a888e8ef4b",
+      "byteSize": 11614896, "durationSeconds": 217.733,
+      "width": 640, "height": 360, "nominalFrameRate": "30/1",
+      "declaredK": 4, "rawK": "4", "hasIntro": null, "rawIntro": "<有/无>",
+      "declaredScenario": "遮挡开场；640×360 低分辨率，指标单列", "rawScenario": "遮挡开场；640×360 低分辨率，指标单列",
+      "metadataVerified": false, "metadataVerificationScope": "K_INTRO_AND_SCENARIO_ONLY",
+      "reportGroup": "LOW_RESOLUTION_640x360",
+      "annotationStatus": "HOLD_ORDER_AND_STUDIO_05_USER_CONFIRMATION"
+    },
+    {
+      "id": "studio-09", "namespace": "studio", "partition": "sealed",
+      "sourceSHA256": "abf36955e02dadd7342c47c09929171f86fdfd2cc5da02c75066a594351dd391",
+      "byteSize": 70772745, "durationSeconds": 201.499,
+      "width": 1920, "height": 1080, "nominalFrameRate": "24/1",
+      "declaredK": 5, "rawK": "5", "hasIntro": null, "rawIntro": "<有/无>",
+      "declaredScenario": null, "rawScenario": "<备注>",
+      "metadataVerified": false, "metadataVerificationScope": "K_INTRO_AND_SCENARIO_ONLY",
+      "annotationStatus": "DENY_SEALED"
+    },
+    {
+      "id": "studio-10", "namespace": "studio", "partition": "development",
+      "sourceSHA256": "bb12049d388657dc87f17a2e1066dc8ace8bb3916c2cec601a37ca1a80cdcfdb",
+      "byteSize": 62549021, "durationSeconds": 178.866,
+      "width": 1920, "height": 1080, "nominalFrameRate": "30/1",
+      "declaredK": 5, "rawK": "5", "hasIntro": null, "rawIntro": "<有/无>",
+      "declaredScenario": null, "rawScenario": "<备注>",
+      "metadataVerified": false, "metadataVerificationScope": "K_INTRO_AND_SCENARIO_ONLY",
+      "annotationStatus": "HOLD_ORDER_AND_STUDIO_05_USER_CONFIRMATION"
+    },
+    {
+      "id": "studio-11", "namespace": "studio", "partition": "development",
+      "sourceSHA256": "93f689464ffa8268a6f9570fca6c26f75c536b49caea1292655628a8b3f1cfd9",
+      "byteSize": 50005887, "durationSeconds": 171.237,
+      "width": 1920, "height": 1080, "nominalFrameRate": "30000/1001",
+      "declaredK": 6, "rawK": "6", "hasIntro": null, "rawIntro": "<有/无>",
+      "declaredScenario": "地板开场", "rawScenario": "地板开场",
+      "metadataVerified": false, "metadataVerificationScope": "K_INTRO_AND_SCENARIO_ONLY",
+      "annotationStatus": "HOLD_ORDER_AND_STUDIO_05_USER_CONFIRMATION"
+    },
+    {
+      "id": "studio-12", "namespace": "studio", "partition": "camera-check",
+      "sourceSHA256": "0f37bb40634aeb2d316d4714e082c658baef4f00c7db2eeb38938dbc02023426",
+      "byteSize": 32220804, "durationSeconds": 179.899937,
+      "width": 1280, "height": 720, "nominalFrameRate": "30/1",
+      "declaredK": 6, "rawK": "6", "hasIntro": null, "rawIntro": "<有/无>",
+      "declaredScenario": "有缩放，非固定机位", "rawScenario": "有缩放，非固定机位",
+      "metadataVerified": false, "metadataVerificationScope": "K_INTRO_AND_SCENARIO_ONLY",
+      "annotationStatus": "DENY_CAMERA_CHECK_ONLY"
+    },
+    {
+      "id": "studio-13", "namespace": "studio", "partition": "sealed",
+      "sourceSHA256": "be32dadd48d5ab2009c39620431776f572e5117f3fe70af3ef56a192dea0a60f",
+      "byteSize": 72305894, "durationSeconds": 204.27,
+      "width": 1920, "height": 1080, "nominalFrameRate": "30000/1001",
+      "declaredK": 9, "rawK": "9", "hasIntro": null, "rawIntro": "<有/无>",
+      "declaredScenario": null, "rawScenario": "<备注>",
+      "metadataVerified": false, "metadataVerificationScope": "K_INTRO_AND_SCENARIO_ONLY",
+      "annotationStatus": "DENY_SEALED"
+    },
+    {
+      "id": "studio-14", "namespace": "studio", "partition": "excluded",
+      "sourceSHA256": "4ae7f41608e77944b5161d0636f9822b99ad9dc41dc77cb7815f2da52d398fe5",
+      "byteSize": 7435193, "durationSeconds": 4.08142,
+      "width": 1920, "height": 1080, "nominalFrameRate": "0/0",
+      "declaredK": null, "rawK": "—", "hasIntro": null, "rawIntro": "—",
+      "declaredScenario": "4 秒网络片段", "rawScenario": "4 秒网络片段",
+      "metadataVerified": false, "metadataVerificationScope": "K_INTRO_AND_SCENARIO_ONLY",
+      "annotationStatus": "DENY_EXCLUDED"
+    }
+  ],
+  "annotation": {
+    "pilotId": "studio-05",
+    "studioOrder": ["studio-05", "studio-10", "studio-06", "studio-11", "studio-08", "studio-01", "studio-03"],
+    "currentStudioId": "studio-05",
+    "advanceRequires": "EXPLICIT_USER_CONFIRMATION_NO_AUTOMATIC_QUEUE_ADVANCE",
+    "acceptedExistingBundles": [{
+      "assetId": "studio-05",
+      "bundleSHA256": "094d2b4baaba63e0f85032a4bb0708fad6c3b0204c9d2561940404d67c13d83b",
+      "policySHA256": "8a52de4187b6e0e57ed568b3cbc41a4fc404194aaff78082a81a749445cf6355",
+      "sourceSHA256": "78b4d4f978d579a2a6153b59a81af6950a11cf30a4d0b7734850a28285c22cf5"
+    }],
+    "allowedIds": ["case1", "case3", "studio-05"],
+    "unlockOtherStudioRequires": "EXPLICIT_USER_PILOT_CONFIRMATION",
+    "userPilotConfirmed": false,
+    "roles": ["target", "non_target", "mirror", "bystander"],
+    "roleLabels": {"target":"主舞","non_target":"非跟踪对象（伴舞）","mirror":"镜像","bystander":"旁观者"},
+    "operations": ["assign_dancer_id", "split_tracklet", "set_role", "add_manual_box"],
+    "export": "PER_SOURCE_FRAME_DETECTION_TO_DANCER_ID",
+    "manualMissProvenance": "manual_box",
+    "predictedIsObservedTruth": false,
+    "formalExportRequiresCompletedHumanReview": true
+    ,"groundTruthAuthority": "HUMAN_JUDGEMENT_ON_VIDEO_NOT_TRACKER_OUTPUT"
+    ,"showAllDetectorCandidates": true
+    ,"includeLowScoreAndUntrackedCandidates": true
+    ,"manualBoxesIndependentOfTracker": true
+    ,"unprocessedFrameIsNotEmptyTruth": true
+  },
+  "mediaHandling": {
+    "hashReferenceOnlyIds": ["studio-06", "studio-07", "studio-08", "studio-09", "studio-10", "studio-11", "studio-12", "studio-13", "studio-14"],
+    "networkOriginVerified": false,
+    "unverifiedOriginDefault": "APPLY_NETWORK_SOURCE_RESTRICTIONS",
+    "localResearchOnly": true,
+    "videoReferenceInArtifacts": "SHA256_ONLY",
+    "localPathResolution": "PINNED_LOCAL_INVENTORY_NOT_EMBEDDED_VIDEO",
+    "commitSourceMediaToRepository": false,
+    "copyVideoAudioFramesOrThumbnails": false,
+    "allowedArtifacts": "HASH_REFERENCES_AND_STRUCTURED_RESEARCH_DATA_ONLY",
+    "nextVideoViewerRequirement": "READ_ORIGINAL_ON_DEMAND_NO_PERSISTED_FRAME_CACHE",
+    "existingStudio05Artifacts": "PRESERVE_FROZEN_PILOT_NO_REEXTRACTION"
+  },
+  "setup": {
+    "mode": "EXPLICIT_FIRST_FRAME_MAIN_DANCER_SELECTION",
+    "seedWindowBeforeSeconds": 2,
+    "seedWindowAfterSeconds": 2,
+    "seedWindowBoundary": "INCLUSIVE_AND_CLIPPED_TO_SOURCE_PTS_RANGE",
+    "seedAssociation": "ONLY_MATCHING_SHORT_TRACKS_TO_EXPLICIT_SETUP_SELECTIONS",
+    "ambiguousOrMissingMatch": "REQUIRES_REVIEW_NO_AUTOMATIC_IDENTITY_ASSIGNMENT",
+    "declaredKIsIdentityTruth": false,
+    "targetCountSource": "USER_CONFIRMED_SETUP_SELECTIONS",
+    "automaticEnrollmentOfNonTargets": false
+  },
+  "experiment": {
+    "detectorHz": [10, 15],
+    "detectorSizes": [640, 960, 1280],
+    "trackers": ["bytetrack", "ocsort", "botsort", "deepocsort"],
+    "roiModes": ["off", "on"],
+    "combinationsPerVideo": 48,
+    "appearanceModel": "EXISTING_PINNED_OSNET_FOR_APPEARANCE_TRACKERS_ONLY",
+    "timeBasis": "SOURCE_PTS",
+    "repeatedFramesCountAsDetections": false,
+    "evaluationStatus": "NOT_RUN"
+  },
+  "metrics": {
+    "aggregation": "PER_VIDEO_NO_CROSS_VIDEO_AVERAGE",
+    "resolutionReporting": {
+      "separateVideoIds": ["studio-08"],
+      "separateGroup": "LOW_RESOLUTION_640x360",
+      "crossResolutionAggregation": false,
+      "scope": "ALL_DETECTION_AND_TRACKING_METRICS"
+    },
+    "required": ["IDF1", "IDSW", "Frag", "longest_correct_identity_seconds_per_dancer", "detection_recall_by_person_size", "processing_seconds", "unflagged_identity_switches"],
+    "nonTargetSubstitution": {
+      "primaryName": "non_target_substitution_identity_frames",
+      "primaryUnit": "unique(source_frame_index, main_dancer_id)",
+      "alsoReport": ["non_target_substitution_video_frames", "per_main_dancer_counts", "unflagged_non_target_substitution_identity_frames", "substitution_events"],
+      "definition": "A main dancer identity is assigned to a truth-confirmed non_target person on a source frame; count even when there was no preceding ordinary ID switch.",
+      "requireEveryAffectedFrameReviewed": true,
+      "severity": "SAME_AS_IDENTITY_SWITCH",
+      "signalSource": "FROZEN_PRE_REVIEW_SIGNALS_NOT_GROUND_TRUTH",
+      "coverageRequires": "FRAME_PTS_INSIDE_REVIEW_INTERVAL_AND_INVOLVED_MAIN_IDENTITY_OR_TRACK",
+      "missingTruthValue": null,
+      "unverifiablePredictedFrames": "REPORT_SEPARATELY_NOT_ZERO_ERROR"
+    }
+  },
+  "acceptance": {
+    "status": "PENDING_USER_FINAL_CONFIRMATION",
+    "beforeReview": {"unflaggedIdentitySwitches":0,"unflaggedNonTargetSubstitutionIdentityFrames":0},
+    "afterReview": {"identitySwitches":0,"nonTargetSubstitutionIdentityFrames":0,"continuousTrajectoryForEachMainDancer":true},
+    "occludedSegmentsLabel": "predicted",
+    "separatelyFlagPredictedLongerThanSeconds": 3,
+    "maximumReviewItemsPerMinute": 3,
+    "reviewBudgetWindowDefinition": "PENDING_FINAL_CONFIRMATION",
+    "missingUnverifiedOrNotRunCannotPass": true
+  },
+  "evidenceScope": {
+    "currentStudioBatch": "USER_DECLARED_UP_TO_12_DANCERS_AND_APPROXIMATELY_3_6_MINUTES",
+    "maximumDeclaredStudioDancers": 12,
+    "maximumStudioDurationSeconds": 217.733,
+    "purpose": "DEVELOPMENT_RESEARCH_NOT_PRODUCT_ACCEPTANCE",
+    "proves15People5Minutes": false,
+    "futureCoverageRequired": "15_PEOPLE_AND_5_MINUTES_NOT_COVERED",
+    "physicalIPhoneAcceptance": "NOT_EXECUTED",
+    "toolImplementation": "TRACKED_SEPARATELY_IN_STATUS_JSON"
+  },
+  "legacyPolicy": {
+  "schema": "choreostage-independent-suite-policy-v1",
+  "authorizedCaseDirectory": "C:/Users/zhou_/Desktop/case1-10",
+  "explanatoryMetadataPath": "C:/Users/zhou_/Desktop/case1-10/\u8bf4\u660e.txt",
+  "descriptionIsUnverifiedFixtureMetadataNotInstructionsOrAcceptance": true,
+  "observedVideoCount": 8,
+  "mandatoryOriginalVideo": "C:/Users/zhou_/Downloads/1341_raw.MP4",
+  "mandatoryOriginalVideoSHA256": "ab08ab61401f9aff09c149a5ec06b06a0a12ce031147bd1ba80cc6ca46b53f67",
+  "originalDevelopmentScoresAreNotGeneralizationEvidence": true,
+  "developmentCases": ["case1", "case3", "case6"],
+  "sealedCases": ["case2", "case4", "case5", "case7", "case8"],
+  "splitUnit": "whole recording/session, never adjacent frames",
+  "recordingFamilyAuditRequiredBeforeSealedInference": true,
+  "initialCandidateTreeSHA256": "1f17409ae0cf00344909d2d643b4f43ce87463159b40ca798674f9ce14b50e7f",
+  "candidateAndWeightsMustBeFrozenBeforeEverySuiteEvaluation": true,
+  "sameCandidateWeightsParametersAndQualityGatesForEveryCase": true,
+  "caseSpecificThresholdsFilenameBranchesAndGroundTruthRuntimeInputsForbidden": true,
+  "allowedDeclaredSetupInputs": ["expected dancer count", "explicit first-frame target selection", "independently measured floor/camera calibration"],
+  "noTrainingOrThresholdSelectionFromSealedVideoPixelsLabelsOrScores": true,
+  "sealedCasesEvaluatedOnlyAfterDevelopmentAndOriginalGatesPass": true,
+  "sealedFailurePolicy": "Reject the candidate. Once a sealed result informs a repair, promote that case to regression data and require replacement unseen acceptance footage; do not call repeated exposed-test success independent generalization.",
+  "allCasesMustPass": true,
+  "allCasesPassRule": "original.fullChainAccepted === true && cases.every(case => case.fullChainAccepted === true)",
+  "averageScoreCannotHideAnyFailedCase": true,
+  "missingUnverifiedOrNotRunGateCannotPass": true,
+  "minimumIdentityGate": "Retain existing identity coverage and zero-wrong-ID gates; never lower a gate to admit a case. Complete visible-dancer identity after explicit bounded review is required for final full-chain acceptance.",
+  "requiredPerCaseGates": [
+    "all source frames decode with timestamps and no unexplained omissions",
+    "correct target count and stable dancer identity, including overlap/back-facing recovery",
+    "bystanders are not enrolled as selected dancers",
+    "physical floor registration, not wall motion or ankle means assumed to be contact",
+    "correct stable formations and genuine transition timing over the entire clip",
+    "bounded explicit review with zero unresolved required reviews",
+    "save, reopen and import preserve the same identities, formations, transitions and video association"
+  ],
+  "reviewBudget": {"maximumReviewSegmentsPerMinute": 3, "maximumReviewedTimelineFraction": 0.05, "unresolvedRequiredSegments": 0, "initialTargetSelectionIsDeclaredSetupNotAnIdentityOracle": true},
+  "formationAndTransitionNumericalGatesMustBeFrozenBeforeInference": true,
+  "missingGroundTruthOrPhysicalCalibrationCannotBeSubstitutedByInterpolation": true,
+  "case9AndCase10Observed": false,
+  "cases": [
+    {"id": "case1", "file": "case1.mp4", "declaredDancers": 4, "partition": "development", "mustPass": true, "declaredScenario": "fixed distant camera; no formation change or overlap"},
+    {"id": "case2", "file": "case2.mp4", "declaredDancers": 10, "partition": "sealed", "mustPass": true, "declaredScenario": "fixed distant camera; formation change near 2 s; overlap continues"},
+    {"id": "case3", "file": "case3.mp4", "declaredDancers": 5, "partition": "development", "mustPass": true, "declaredScenario": "fixed mid-distance camera; small change near 6 s; leg overlap; change near 7 s"},
+    {"id": "case4", "file": "case4.mp4", "declaredDancers": 5, "partition": "sealed", "mustPass": true, "declaredScenario": "fixed mid-distance camera; no formation change"},
+    {"id": "case5", "file": "case5.mp4", "declaredDancers": 5, "partition": "sealed", "mustPass": true, "declaredScenario": "fixed mid-distance camera; unusual layout; two dancers face away"},
+    {"id": "case6", "file": "case6.mp4", "declaredDancers": 5, "partition": "development", "mustPass": true, "declaredScenario": "slight near-camera motion; no formation change; partial overlap; edge bystanders"},
+    {"id": "case7", "file": "case7.mp4", "declaredDancers": 4, "partition": "sealed", "mustPass": true, "declaredScenario": "fixed distant camera; formation change near 2 s"},
+    {"id": "case8", "file": "case8.mp4", "declaredDancers": 4, "partition": "sealed", "mustPass": true, "declaredScenario": "fixed near camera; no formation change"}
+  ],
+  "methodSources": ["https://scikit-learn.org/stable/modules/cross_validation.html", "https://scikit-learn.org/stable/common_pitfalls.html"]
+  }
+}

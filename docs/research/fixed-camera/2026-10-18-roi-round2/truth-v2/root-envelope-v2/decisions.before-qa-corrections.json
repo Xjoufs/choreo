@@ -1,0 +1,3444 @@
+[
+  {
+    "review_index": 0,
+    "frame_index": 6,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      390.12908935546875,
+      438.5445556640625,
+      456.0522766113281,
+      789.0899658203125
+    ],
+    "occlusion_context": false,
+    "basis": "原画中相应灰系结上衣黑短裤/棕马尾图案上衣灰裤的头、躯干及双腿连续可见，原框包络本人可见范围，不作内接小块裁切。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT000-011"
+    ]
+  },
+  {
+    "review_index": 1,
+    "frame_index": 6,
+    "dancer_id": 4,
+    "action": "keep",
+    "bbox": [
+      471.22412109375,
+      449.0585632324219,
+      530.9205932617188,
+      740.385498046875
+    ],
+    "occlusion_context": false,
+    "basis": "原画中相应灰系结上衣黑短裤/棕马尾图案上衣灰裤的头、躯干及双腿连续可见，原框包络本人可见范围，不作内接小块裁切。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT000-011"
+    ]
+  },
+  {
+    "review_index": 3,
+    "frame_index": 9,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      387.2820739746094,
+      438.3802185058594,
+      453.4005432128906,
+      785.004638671875
+    ],
+    "occlusion_context": false,
+    "basis": "原画中相应灰系结上衣黑短裤/棕马尾图案上衣灰裤的头、躯干及双腿连续可见，原框包络本人可见范围，不作内接小块裁切。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT000-011"
+    ]
+  },
+  {
+    "review_index": 4,
+    "frame_index": 9,
+    "dancer_id": 4,
+    "action": "keep",
+    "bbox": [
+      471.08404541015625,
+      448.3330078125,
+      529.9105834960938,
+      740.5523071289062
+    ],
+    "occlusion_context": false,
+    "basis": "原画中相应灰系结上衣黑短裤/棕马尾图案上衣灰裤的头、躯干及双腿连续可见，原框包络本人可见范围，不作内接小块裁切。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT000-011"
+    ]
+  },
+  {
+    "review_index": 6,
+    "frame_index": 12,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      388.2898254394531,
+      438.574951171875,
+      453.1579284667969,
+      783.1961669921875
+    ],
+    "occlusion_context": false,
+    "basis": "原画中相应灰系结上衣黑短裤/棕马尾图案上衣灰裤的头、躯干及双腿连续可见，原框包络本人可见范围，不作内接小块裁切。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT000-011"
+    ]
+  },
+  {
+    "review_index": 7,
+    "frame_index": 12,
+    "dancer_id": 4,
+    "action": "keep",
+    "bbox": [
+      470.90728759765625,
+      447.6082763671875,
+      529.1002807617188,
+      740.6292724609375
+    ],
+    "occlusion_context": false,
+    "basis": "原画中相应灰系结上衣黑短裤/棕马尾图案上衣灰裤的头、躯干及双腿连续可见，原框包络本人可见范围，不作内接小块裁切。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT000-011"
+    ]
+  },
+  {
+    "review_index": 9,
+    "frame_index": 15,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      387.9269104003906,
+      438.8617858886719,
+      452.97015380859375,
+      782.3458251953125
+    ],
+    "occlusion_context": false,
+    "basis": "原画中相应灰系结上衣黑短裤/棕马尾图案上衣灰裤的头、躯干及双腿连续可见，原框包络本人可见范围，不作内接小块裁切。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT000-011"
+    ]
+  },
+  {
+    "review_index": 10,
+    "frame_index": 15,
+    "dancer_id": 4,
+    "action": "keep",
+    "bbox": [
+      470.6334228515625,
+      447.6231994628906,
+      529.7059326171875,
+      740.0718383789062
+    ],
+    "occlusion_context": false,
+    "basis": "原画中相应灰系结上衣黑短裤/棕马尾图案上衣灰裤的头、躯干及双腿连续可见，原框包络本人可见范围，不作内接小块裁切。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT000-011"
+    ]
+  },
+  {
+    "review_index": 2,
+    "frame_index": 6,
+    "dancer_id": 5,
+    "action": "keep",
+    "bbox": [
+      495.9395446777344,
+      450.72418212890625,
+      560.1767578125,
+      735.2576293945312
+    ],
+    "occlusion_context": true,
+    "basis": "黑发灰上衣白裤与setup5号一致；左侧肢体部分被前方4号挡住，但原框边界仍对应5号可见头身和白裤，不沿4号灰裤扩大。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT000-011"
+    ]
+  },
+  {
+    "review_index": 5,
+    "frame_index": 9,
+    "dancer_id": 5,
+    "action": "keep",
+    "bbox": [
+      496.1693115234375,
+      449.3788146972656,
+      560.3231201171875,
+      734.636962890625
+    ],
+    "occlusion_context": true,
+    "basis": "黑发灰上衣白裤与setup5号一致；左侧肢体部分被前方4号挡住，但原框边界仍对应5号可见头身和白裤，不沿4号灰裤扩大。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT000-011"
+    ]
+  },
+  {
+    "review_index": 8,
+    "frame_index": 12,
+    "dancer_id": 5,
+    "action": "keep",
+    "bbox": [
+      497.0245361328125,
+      449.495361328125,
+      560.2022094726562,
+      734.2821044921875
+    ],
+    "occlusion_context": true,
+    "basis": "黑发灰上衣白裤与setup5号一致；左侧肢体部分被前方4号挡住，但原框边界仍对应5号可见头身和白裤，不沿4号灰裤扩大。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT000-011"
+    ]
+  },
+  {
+    "review_index": 11,
+    "frame_index": 15,
+    "dancer_id": 5,
+    "action": "keep",
+    "bbox": [
+      497.4454650878906,
+      448.9944763183594,
+      560.392333984375,
+      733.4846801757812
+    ],
+    "occlusion_context": true,
+    "basis": "黑发灰上衣白裤与setup5号一致；左侧肢体部分被前方4号挡住，但原框边界仍对应5号可见头身和白裤，不沿4号灰裤扩大。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT000-011"
+    ]
+  },
+  {
+    "review_index": 12,
+    "frame_index": 18,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      386.930419921875,
+      438.984375,
+      449.778564453125,
+      779.8987426757812
+    ],
+    "occlusion_context": false,
+    "basis": "灰系结上衣黑短裤或图案上衣灰裤本人头身腿连续可见，原框对应本人完整可见范围，未把旁侧舞者当作本人延长。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT012-023"
+    ]
+  },
+  {
+    "review_index": 13,
+    "frame_index": 18,
+    "dancer_id": 4,
+    "action": "keep",
+    "bbox": [
+      470.1658020019531,
+      447.7863464355469,
+      531.1602783203125,
+      739.3951416015625
+    ],
+    "occlusion_context": false,
+    "basis": "灰系结上衣黑短裤或图案上衣灰裤本人头身腿连续可见，原框对应本人完整可见范围，未把旁侧舞者当作本人延长。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT012-023"
+    ]
+  },
+  {
+    "review_index": 15,
+    "frame_index": 21,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      401.3034973144531,
+      437.6503601074219,
+      449.8695373535156,
+      772.3352661132812
+    ],
+    "occlusion_context": false,
+    "basis": "灰系结上衣黑短裤或图案上衣灰裤本人头身腿连续可见，原框对应本人完整可见范围，未把旁侧舞者当作本人延长。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT012-023"
+    ]
+  },
+  {
+    "review_index": 16,
+    "frame_index": 21,
+    "dancer_id": 4,
+    "action": "keep",
+    "bbox": [
+      470.77020263671875,
+      448.2968444824219,
+      531.7181396484375,
+      739.9299926757812
+    ],
+    "occlusion_context": false,
+    "basis": "灰系结上衣黑短裤或图案上衣灰裤本人头身腿连续可见，原框对应本人完整可见范围，未把旁侧舞者当作本人延长。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT012-023"
+    ]
+  },
+  {
+    "review_index": 18,
+    "frame_index": 24,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      387.1165771484375,
+      438.93292236328125,
+      449.9359130859375,
+      782.8053588867188
+    ],
+    "occlusion_context": false,
+    "basis": "灰系结上衣黑短裤或图案上衣灰裤本人头身腿连续可见，原框对应本人完整可见范围，未把旁侧舞者当作本人延长。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT012-023"
+    ]
+  },
+  {
+    "review_index": 19,
+    "frame_index": 24,
+    "dancer_id": 4,
+    "action": "keep",
+    "bbox": [
+      470.4099426269531,
+      447.6733703613281,
+      530.4841918945312,
+      740.556884765625
+    ],
+    "occlusion_context": false,
+    "basis": "灰系结上衣黑短裤或图案上衣灰裤本人头身腿连续可见，原框对应本人完整可见范围，未把旁侧舞者当作本人延长。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT012-023"
+    ]
+  },
+  {
+    "review_index": 21,
+    "frame_index": 27,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      387.55352783203125,
+      438.5145263671875,
+      452.9294128417969,
+      785.842041015625
+    ],
+    "occlusion_context": false,
+    "basis": "灰系结上衣黑短裤或图案上衣灰裤本人头身腿连续可见，原框对应本人完整可见范围，未把旁侧舞者当作本人延长。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT012-023"
+    ]
+  },
+  {
+    "review_index": 22,
+    "frame_index": 27,
+    "dancer_id": 4,
+    "action": "keep",
+    "bbox": [
+      469.4542236328125,
+      447.041015625,
+      530.1673583984375,
+      740.5977783203125
+    ],
+    "occlusion_context": false,
+    "basis": "灰系结上衣黑短裤或图案上衣灰裤本人头身腿连续可见，原框对应本人完整可见范围，未把旁侧舞者当作本人延长。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT012-023"
+    ]
+  },
+  {
+    "review_index": 14,
+    "frame_index": 18,
+    "dancer_id": 5,
+    "action": "keep",
+    "bbox": [
+      495.8170471191406,
+      448.1312255859375,
+      561.2050170898438,
+      733.3643798828125
+    ],
+    "occlusion_context": true,
+    "basis": "5号黑发灰上衣白裤可清楚辨认，部分左侧肢体被4号挡住，原框仍包络5号可见范围。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT012-023"
+    ]
+  },
+  {
+    "review_index": 17,
+    "frame_index": 21,
+    "dancer_id": 5,
+    "action": "keep",
+    "bbox": [
+      494.0933532714844,
+      448.24658203125,
+      561.2573852539062,
+      733.850341796875
+    ],
+    "occlusion_context": true,
+    "basis": "5号黑发灰上衣白裤可清楚辨认，部分左侧肢体被4号挡住，原框仍包络5号可见范围。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT012-023"
+    ]
+  },
+  {
+    "review_index": 20,
+    "frame_index": 24,
+    "dancer_id": 5,
+    "action": "keep",
+    "bbox": [
+      493.7635803222656,
+      447.82672119140625,
+      561.3568725585938,
+      734.228271484375
+    ],
+    "occlusion_context": true,
+    "basis": "5号黑发灰上衣白裤可清楚辨认，部分左侧肢体被4号挡住，原框仍包络5号可见范围。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT012-023"
+    ]
+  },
+  {
+    "review_index": 23,
+    "frame_index": 27,
+    "dancer_id": 5,
+    "action": "keep",
+    "bbox": [
+      493.6434631347656,
+      447.1194763183594,
+      561.5850219726562,
+      734.1044311523438
+    ],
+    "occlusion_context": true,
+    "basis": "5号黑发灰上衣白裤可清楚辨认，部分左侧肢体被4号挡住，原框仍包络5号可见范围。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT012-023"
+    ]
+  },
+  {
+    "review_index": 24,
+    "frame_index": 30,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      386.8638916015625,
+      438.28363037109375,
+      451.9104309082031,
+      784.0757446289062
+    ],
+    "occlusion_context": false,
+    "basis": "静止开场中2号灰上衣黑短裤、4号图案上衣灰裤的完整可见头身腿与原框相符。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT024-035"
+    ]
+  },
+  {
+    "review_index": 25,
+    "frame_index": 30,
+    "dancer_id": 4,
+    "action": "keep",
+    "bbox": [
+      469.442138671875,
+      447.3212585449219,
+      529.2760620117188,
+      740.087646484375
+    ],
+    "occlusion_context": false,
+    "basis": "静止开场中2号灰上衣黑短裤、4号图案上衣灰裤的完整可见头身腿与原框相符。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT024-035"
+    ]
+  },
+  {
+    "review_index": 27,
+    "frame_index": 33,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      387.1846008300781,
+      438.1507873535156,
+      453.4501037597656,
+      785.1815185546875
+    ],
+    "occlusion_context": false,
+    "basis": "静止开场中2号灰上衣黑短裤、4号图案上衣灰裤的完整可见头身腿与原框相符。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT024-035"
+    ]
+  },
+  {
+    "review_index": 28,
+    "frame_index": 33,
+    "dancer_id": 4,
+    "action": "keep",
+    "bbox": [
+      468.541259765625,
+      447.5877685546875,
+      529.426513671875,
+      739.9808959960938
+    ],
+    "occlusion_context": false,
+    "basis": "静止开场中2号灰上衣黑短裤、4号图案上衣灰裤的完整可见头身腿与原框相符。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT024-035"
+    ]
+  },
+  {
+    "review_index": 30,
+    "frame_index": 36,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      386.7488708496094,
+      438.2747497558594,
+      454.0863952636719,
+      784.7591552734375
+    ],
+    "occlusion_context": false,
+    "basis": "静止开场中2号灰上衣黑短裤、4号图案上衣灰裤的完整可见头身腿与原框相符。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT024-035"
+    ]
+  },
+  {
+    "review_index": 31,
+    "frame_index": 36,
+    "dancer_id": 4,
+    "action": "keep",
+    "bbox": [
+      468.1481628417969,
+      447.7847900390625,
+      528.230712890625,
+      739.5759887695312
+    ],
+    "occlusion_context": false,
+    "basis": "静止开场中2号灰上衣黑短裤、4号图案上衣灰裤的完整可见头身腿与原框相符。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT024-035"
+    ]
+  },
+  {
+    "review_index": 33,
+    "frame_index": 39,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      384.299560546875,
+      437.6485290527344,
+      456.4173278808594,
+      785.7047119140625
+    ],
+    "occlusion_context": false,
+    "basis": "静止开场中2号灰上衣黑短裤、4号图案上衣灰裤的完整可见头身腿与原框相符。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT024-035"
+    ]
+  },
+  {
+    "review_index": 34,
+    "frame_index": 39,
+    "dancer_id": 4,
+    "action": "keep",
+    "bbox": [
+      467.68011474609375,
+      448.2142639160156,
+      528.1002807617188,
+      739.30029296875
+    ],
+    "occlusion_context": false,
+    "basis": "静止开场中2号灰上衣黑短裤、4号图案上衣灰裤的完整可见头身腿与原框相符。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT024-035"
+    ]
+  },
+  {
+    "review_index": 26,
+    "frame_index": 30,
+    "dancer_id": 5,
+    "action": "keep",
+    "bbox": [
+      492.8951416015625,
+      447.3603515625,
+      561.8790893554688,
+      733.8576049804688
+    ],
+    "occlusion_context": true,
+    "basis": "黑发灰上衣白裤5号位于4号右后，局部遮挡但原框仍对应本人可见包络，不沿4号灰裤延伸。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT024-035"
+    ]
+  },
+  {
+    "review_index": 29,
+    "frame_index": 33,
+    "dancer_id": 5,
+    "action": "keep",
+    "bbox": [
+      493.1662902832031,
+      447.2509460449219,
+      561.9694213867188,
+      733.7893676757812
+    ],
+    "occlusion_context": true,
+    "basis": "黑发灰上衣白裤5号位于4号右后，局部遮挡但原框仍对应本人可见包络，不沿4号灰裤延伸。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT024-035"
+    ]
+  },
+  {
+    "review_index": 32,
+    "frame_index": 36,
+    "dancer_id": 5,
+    "action": "keep",
+    "bbox": [
+      493.88726806640625,
+      446.38714599609375,
+      562.4310913085938,
+      733.3421630859375
+    ],
+    "occlusion_context": true,
+    "basis": "黑发灰上衣白裤5号位于4号右后，局部遮挡但原框仍对应本人可见包络，不沿4号灰裤延伸。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT024-035"
+    ]
+  },
+  {
+    "review_index": 35,
+    "frame_index": 39,
+    "dancer_id": 5,
+    "action": "keep",
+    "bbox": [
+      494.69085693359375,
+      446.9918518066406,
+      562.4949340820312,
+      732.7041015625
+    ],
+    "occlusion_context": true,
+    "basis": "黑发灰上衣白裤5号位于4号右后，局部遮挡但原框仍对应本人可见包络，不沿4号灰裤延伸。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT024-035"
+    ]
+  },
+  {
+    "review_index": 36,
+    "frame_index": 42,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      383.230224609375,
+      437.45306396484375,
+      455.71173095703125,
+      784.6248779296875
+    ],
+    "occlusion_context": false,
+    "basis": "2号灰系结上衣黑短裤或4号棕马尾图案上衣灰裤清楚可见，保留原完整本人包络框。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT036-047"
+    ]
+  },
+  {
+    "review_index": 37,
+    "frame_index": 42,
+    "dancer_id": 4,
+    "action": "keep",
+    "bbox": [
+      467.7489929199219,
+      447.63555908203125,
+      526.23876953125,
+      740.2999877929688
+    ],
+    "occlusion_context": false,
+    "basis": "2号灰系结上衣黑短裤或4号棕马尾图案上衣灰裤清楚可见，保留原完整本人包络框。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT036-047"
+    ]
+  },
+  {
+    "review_index": 39,
+    "frame_index": 45,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      382.9494934082031,
+      437.4393310546875,
+      454.50909423828125,
+      788.24658203125
+    ],
+    "occlusion_context": false,
+    "basis": "2号灰系结上衣黑短裤或4号棕马尾图案上衣灰裤清楚可见，保留原完整本人包络框。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT036-047"
+    ]
+  },
+  {
+    "review_index": 40,
+    "frame_index": 48,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      381.5698547363281,
+      437.3792724609375,
+      451.4319763183594,
+      782.996337890625
+    ],
+    "occlusion_context": false,
+    "basis": "2号灰系结上衣黑短裤或4号棕马尾图案上衣灰裤清楚可见，保留原完整本人包络框。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT036-047"
+    ]
+  },
+  {
+    "review_index": 41,
+    "frame_index": 51,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      383.3975830078125,
+      438.2306213378906,
+      449.44921875,
+      778.7384033203125
+    ],
+    "occlusion_context": false,
+    "basis": "2号灰系结上衣黑短裤或4号棕马尾图案上衣灰裤清楚可见，保留原完整本人包络框。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT036-047"
+    ]
+  },
+  {
+    "review_index": 42,
+    "frame_index": 54,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      386.2722473144531,
+      439.0729064941406,
+      451.17181396484375,
+      776.7229614257812
+    ],
+    "occlusion_context": false,
+    "basis": "2号灰系结上衣黑短裤或4号棕马尾图案上衣灰裤清楚可见，保留原完整本人包络框。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT036-047"
+    ]
+  },
+  {
+    "review_index": 43,
+    "frame_index": 57,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      389.4316711425781,
+      440.0744934082031,
+      453.3998107910156,
+      780.3572998046875
+    ],
+    "occlusion_context": false,
+    "basis": "2号灰系结上衣黑短裤或4号棕马尾图案上衣灰裤清楚可见，保留原完整本人包络框。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT036-047"
+    ]
+  },
+  {
+    "review_index": 44,
+    "frame_index": 60,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      401.6589660644531,
+      440.3961181640625,
+      460.5051574707031,
+      772.6213989257812
+    ],
+    "occlusion_context": false,
+    "basis": "2号灰系结上衣黑短裤或4号棕马尾图案上衣灰裤清楚可见，保留原完整本人包络框。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT036-047"
+    ]
+  },
+  {
+    "review_index": 45,
+    "frame_index": 63,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      402.3865661621094,
+      440.197998046875,
+      452.3497314453125,
+      768.1190185546875
+    ],
+    "occlusion_context": false,
+    "basis": "2号灰系结上衣黑短裤或4号棕马尾图案上衣灰裤清楚可见，保留原完整本人包络框。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT036-047"
+    ]
+  },
+  {
+    "review_index": 47,
+    "frame_index": 66,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      399.8782958984375,
+      446.9746398925781,
+      450.4476318359375,
+      770.4779663085938
+    ],
+    "occlusion_context": false,
+    "basis": "2号灰系结上衣黑短裤或4号棕马尾图案上衣灰裤清楚可见，保留原完整本人包络框。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT036-047"
+    ]
+  },
+  {
+    "review_index": 38,
+    "frame_index": 42,
+    "dancer_id": 5,
+    "action": "keep",
+    "bbox": [
+      495.6918640136719,
+      448.33575439453125,
+      562.9276733398438,
+      732.585205078125
+    ],
+    "occlusion_context": true,
+    "basis": "5号黑发灰上衣白裤在4号后方部分交叠，原框仍对应本人可见轮廓。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT036-047"
+    ]
+  },
+  {
+    "review_index": 46,
+    "frame_index": 63,
+    "dancer_id": 3,
+    "action": "occluded",
+    "bbox": null,
+    "occlusion_context": true,
+    "basis": "放大第63帧可见原3号框实际主要包住前方4号棕马尾图案上衣灰裤；3号白背心躯干被2/4号遮住，仅有头部边缘，按新规则标遮挡，不沿4号身体画框。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT036-047",
+      "ROOT-detail046"
+    ]
+  },
+  {
+    "review_index": 49,
+    "frame_index": 75,
+    "dancer_id": 4,
+    "action": "keep",
+    "bbox": [
+      465.4376525878906,
+      451.9691162109375,
+      568.8599853515625,
+      742.7752075195312
+    ],
+    "occlusion_context": false,
+    "basis": "4号棕马尾图案上衣灰裤与5号黑发灰上衣白裤完整可见；现有框包含本人张臂/双腿的可见边界。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT048-059"
+    ]
+  },
+  {
+    "review_index": 50,
+    "frame_index": 75,
+    "dancer_id": 5,
+    "action": "keep",
+    "bbox": [
+      507.48736572265625,
+      469.33538818359375,
+      647.8222045898438,
+      736.850830078125
+    ],
+    "occlusion_context": false,
+    "basis": "4号棕马尾图案上衣灰裤与5号黑发灰上衣白裤完整可见；现有框包含本人张臂/双腿的可见边界。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT048-059"
+    ]
+  },
+  {
+    "review_index": 52,
+    "frame_index": 78,
+    "dancer_id": 4,
+    "action": "keep",
+    "bbox": [
+      462.8648986816406,
+      446.5273132324219,
+      580.336669921875,
+      745.9636840820312
+    ],
+    "occlusion_context": false,
+    "basis": "4号棕马尾图案上衣灰裤与5号黑发灰上衣白裤完整可见；现有框包含本人张臂/双腿的可见边界。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT048-059"
+    ]
+  },
+  {
+    "review_index": 53,
+    "frame_index": 78,
+    "dancer_id": 5,
+    "action": "keep",
+    "bbox": [
+      513.6495361328125,
+      453.7100830078125,
+      655.2244262695312,
+      735.2675170898438
+    ],
+    "occlusion_context": false,
+    "basis": "4号棕马尾图案上衣灰裤与5号黑发灰上衣白裤完整可见；现有框包含本人张臂/双腿的可见边界。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT048-059"
+    ]
+  },
+  {
+    "review_index": 48,
+    "frame_index": 75,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      395.4864196777344,
+      454.20684814453125,
+      461.21405029296875,
+      762.2266845703125
+    ],
+    "occlusion_context": true,
+    "basis": "2号灰系结上衣黑短裤与setup一致，左侧被1号局部遮住，现有框仍沿2号可见头身腿。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT048-059"
+    ]
+  },
+  {
+    "review_index": 51,
+    "frame_index": 78,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      397.8402404785156,
+      453.2961730957031,
+      461.34332275390625,
+      764.7568969726562
+    ],
+    "occlusion_context": true,
+    "basis": "2号灰系结上衣黑短裤与setup一致，左侧被1号局部遮住，现有框仍沿2号可见头身腿。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT048-059"
+    ]
+  },
+  {
+    "review_index": 55,
+    "frame_index": 81,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      403.8278503417969,
+      452.95074462890625,
+      483.65875244140625,
+      764.404052734375
+    ],
+    "occlusion_context": true,
+    "basis": "2号灰系结上衣黑短裤与setup一致，左侧被1号局部遮住，现有框仍沿2号可见头身腿。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT048-059"
+    ]
+  },
+  {
+    "review_index": 54,
+    "frame_index": 81,
+    "dancer_id": 1,
+    "action": "keep",
+    "bbox": [
+      328.154541015625,
+      449.07275390625,
+      497.23681640625,
+      790.497802734375
+    ],
+    "occlusion_context": true,
+    "basis": "1号黑背心黑长裤及白鞋清楚可见，前伸手臂与相邻舞者交错但框端点对应本人可见肢体，不按衣服内部裁小。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT048-059"
+    ]
+  },
+  {
+    "review_index": 57,
+    "frame_index": 84,
+    "dancer_id": 1,
+    "action": "keep",
+    "bbox": [
+      328.8706359863281,
+      454.7721862792969,
+      473.562744140625,
+      790.9788818359375
+    ],
+    "occlusion_context": true,
+    "basis": "1号黑背心黑长裤及白鞋清楚可见，前伸手臂与相邻舞者交错但框端点对应本人可见肢体，不按衣服内部裁小。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT048-059"
+    ]
+  },
+  {
+    "review_index": 59,
+    "frame_index": 87,
+    "dancer_id": 1,
+    "action": "keep",
+    "bbox": [
+      328.4149475097656,
+      450.2029724121094,
+      479.1033630371094,
+      793.7626342773438
+    ],
+    "occlusion_context": true,
+    "basis": "1号黑背心黑长裤及白鞋清楚可见，前伸手臂与相邻舞者交错但框端点对应本人可见肢体，不按衣服内部裁小。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT048-059"
+    ]
+  },
+  {
+    "review_index": 56,
+    "frame_index": 81,
+    "dancer_id": 3,
+    "action": "occluded",
+    "bbox": null,
+    "occlusion_context": true,
+    "basis": "3号白背心位于灰系结上衣2号和图案上衣4号之间后方，原框主要包含2号身体；目标躯干无法完整辨认，仅头/白色衣缘，不以他人躯干补框。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT048-059"
+    ]
+  },
+  {
+    "review_index": 58,
+    "frame_index": 84,
+    "dancer_id": 3,
+    "action": "occluded",
+    "bbox": null,
+    "occlusion_context": true,
+    "basis": "3号白背心位于灰系结上衣2号和图案上衣4号之间后方，原框主要包含2号身体；目标躯干无法完整辨认，仅头/白色衣缘，不以他人躯干补框。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT048-059"
+    ]
+  },
+  {
+    "review_index": 60,
+    "frame_index": 87,
+    "dancer_id": 3,
+    "action": "occluded",
+    "bbox": null,
+    "occlusion_context": true,
+    "basis": "3号白背心在2号灰上衣及4号图案上衣后，目标躯干无法辨认，原框借用了2号身体；按只有脸/衣缘不成躯干的规则标遮挡。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT060-071"
+    ]
+  },
+  {
+    "review_index": 63,
+    "frame_index": 90,
+    "dancer_id": 3,
+    "action": "occluded",
+    "bbox": null,
+    "occlusion_context": true,
+    "basis": "3号白背心在2号灰上衣及4号图案上衣后，目标躯干无法辨认，原框借用了2号身体；按只有脸/衣缘不成躯干的规则标遮挡。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT060-071"
+    ]
+  },
+  {
+    "review_index": 61,
+    "frame_index": 90,
+    "dancer_id": 1,
+    "action": "keep",
+    "bbox": [
+      325.97760009765625,
+      452.4234924316406,
+      483.9117736816406,
+      793.06640625
+    ],
+    "occlusion_context": true,
+    "basis": "1号黑背心黑长裤及浅发马尾清楚，原框对应本人可见全身及手臂。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT060-071"
+    ]
+  },
+  {
+    "review_index": 71,
+    "frame_index": 126,
+    "dancer_id": 1,
+    "action": "keep",
+    "bbox": [
+      329.469482421875,
+      424.2535400390625,
+      422.76654052734375,
+      790.6115112304688
+    ],
+    "occlusion_context": true,
+    "basis": "1号黑背心黑长裤及浅发马尾清楚，原框对应本人可见全身及手臂。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT060-071"
+    ]
+  },
+  {
+    "review_index": 62,
+    "frame_index": 90,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      392.16552734375,
+      456.785888671875,
+      472.5813903808594,
+      769.26123046875
+    ],
+    "occlusion_context": true,
+    "basis": "2号灰系结上衣黑短裤身份清楚，局部与1号交错但原框保留可见头身腿范围。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT060-071"
+    ]
+  },
+  {
+    "review_index": 64,
+    "frame_index": 93,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      392.12139892578125,
+      463.64959716796875,
+      467.07049560546875,
+      771.3864135742188
+    ],
+    "occlusion_context": true,
+    "basis": "2号灰系结上衣黑短裤身份清楚，局部与1号交错但原框保留可见头身腿范围。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT060-071"
+    ]
+  },
+  {
+    "review_index": 65,
+    "frame_index": 99,
+    "dancer_id": 2,
+    "action": "visible",
+    "bbox": [
+      392,
+      422,
+      510,
+      789
+    ],
+    "occlusion_context": true,
+    "basis": "扩大上下文后可见2号灰系结上衣、黑短裤、白鞋及前举手臂；原框上缘/右缘漏掉本人可见头臂，按完整可见包络手工修订，不沿1号黑长裤身体延长。坐标为代理目视估计。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT060-071",
+      "ROOT-context065-070",
+      "ROOT-QA065-070"
+    ],
+    "geometry_qa": "Pink overlay actually read; full visible head/torso/limbs retained, not shirt-interior patch."
+  },
+  {
+    "review_index": 66,
+    "frame_index": 102,
+    "dancer_id": 2,
+    "action": "visible",
+    "bbox": [
+      389,
+      420,
+      532,
+      790
+    ],
+    "occlusion_context": true,
+    "basis": "扩大上下文后可见2号灰系结上衣、黑短裤、白鞋及前举手臂；原框上缘/右缘漏掉本人可见头臂，按完整可见包络手工修订，不沿1号黑长裤身体延长。坐标为代理目视估计。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT060-071",
+      "ROOT-context065-070",
+      "ROOT-QA065-070"
+    ],
+    "geometry_qa": "Pink overlay actually read; full visible head/torso/limbs retained, not shirt-interior patch."
+  },
+  {
+    "review_index": 67,
+    "frame_index": 111,
+    "dancer_id": 2,
+    "action": "visible",
+    "bbox": [
+      389,
+      443,
+      512,
+      779
+    ],
+    "occlusion_context": true,
+    "basis": "扩大上下文后可见2号灰系结上衣、黑短裤、白鞋及前举手臂；原框上缘/右缘漏掉本人可见头臂，按完整可见包络手工修订，不沿1号黑长裤身体延长。坐标为代理目视估计。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT060-071",
+      "ROOT-context065-070",
+      "ROOT-QA065-070"
+    ],
+    "geometry_qa": "Pink overlay actually read; full visible head/torso/limbs retained, not shirt-interior patch."
+  },
+  {
+    "review_index": 68,
+    "frame_index": 117,
+    "dancer_id": 2,
+    "action": "visible",
+    "bbox": [
+      398,
+      411,
+      528,
+      791
+    ],
+    "occlusion_context": true,
+    "basis": "扩大上下文后可见2号灰系结上衣、黑短裤、白鞋及前举手臂；原框上缘/右缘漏掉本人可见头臂，按完整可见包络手工修订，不沿1号黑长裤身体延长。坐标为代理目视估计。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT060-071",
+      "ROOT-context065-070",
+      "ROOT-QA065-070"
+    ],
+    "geometry_qa": "Pink overlay actually read; full visible head/torso/limbs retained, not shirt-interior patch."
+  },
+  {
+    "review_index": 69,
+    "frame_index": 120,
+    "dancer_id": 2,
+    "action": "visible",
+    "bbox": [
+      392,
+      417,
+      521,
+      790
+    ],
+    "occlusion_context": true,
+    "basis": "扩大上下文后可见2号灰系结上衣、黑短裤、白鞋及前举手臂；原框上缘/右缘漏掉本人可见头臂，按完整可见包络手工修订，不沿1号黑长裤身体延长。坐标为代理目视估计。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT060-071",
+      "ROOT-context065-070",
+      "ROOT-QA065-070"
+    ],
+    "geometry_qa": "Pink overlay actually read; full visible head/torso/limbs retained, not shirt-interior patch."
+  },
+  {
+    "review_index": 70,
+    "frame_index": 123,
+    "dancer_id": 2,
+    "action": "visible",
+    "bbox": [
+      401,
+      413,
+      522,
+      790
+    ],
+    "occlusion_context": true,
+    "basis": "扩大上下文后可见2号灰系结上衣、黑短裤、白鞋及前举手臂；原框上缘/右缘漏掉本人可见头臂，按完整可见包络手工修订，不沿1号黑长裤身体延长。坐标为代理目视估计。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT060-071",
+      "ROOT-context065-070",
+      "ROOT-QA065-070"
+    ],
+    "geometry_qa": "Pink overlay actually read; full visible head/torso/limbs retained, not shirt-interior patch."
+  },
+  {
+    "review_index": 72,
+    "frame_index": 126,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      383.13214111328125,
+      448.35076904296875,
+      460.2993469238281,
+      783.9053344726562
+    ],
+    "occlusion_context": true,
+    "basis": "2号浅发灰上衣黑短裤与1号在前后交错，框仍对应2号可见头身腿，不用1号黑长裤补齐。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT072-083"
+    ]
+  },
+  {
+    "review_index": 73,
+    "frame_index": 126,
+    "dancer_id": 3,
+    "action": "keep",
+    "bbox": [
+      434.9635925292969,
+      451.1451416015625,
+      494.1848449707031,
+      730.1218872070312
+    ],
+    "occlusion_context": true,
+    "basis": "3号转身后白背心背部及灰花纹裤躯干清楚可见，原框对应本人而非前方灰上衣。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT072-083"
+    ]
+  },
+  {
+    "review_index": 75,
+    "frame_index": 261,
+    "dancer_id": 4,
+    "action": "keep",
+    "bbox": [
+      618.3834228515625,
+      448.6134338378906,
+      772.4332275390625,
+      783.309814453125
+    ],
+    "occlusion_context": false,
+    "basis": "画面中的4号棕马尾图案上衣灰裤、5号黑发白裤、2号灰上衣黑短裤或1号黑背心黑裤可清楚辨认，原框包络相应本人可见身体。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT072-083"
+    ]
+  },
+  {
+    "review_index": 76,
+    "frame_index": 264,
+    "dancer_id": 4,
+    "action": "keep",
+    "bbox": [
+      621.5720825195312,
+      452.88299560546875,
+      734.7110595703125,
+      786.5040893554688
+    ],
+    "occlusion_context": false,
+    "basis": "画面中的4号棕马尾图案上衣灰裤、5号黑发白裤、2号灰上衣黑短裤或1号黑背心黑裤可清楚辨认，原框包络相应本人可见身体。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT072-083"
+    ]
+  },
+  {
+    "review_index": 78,
+    "frame_index": 279,
+    "dancer_id": 5,
+    "action": "keep",
+    "bbox": [
+      589.4232788085938,
+      389.1411437988281,
+      804.1903076171875,
+      791.893798828125
+    ],
+    "occlusion_context": false,
+    "basis": "画面中的4号棕马尾图案上衣灰裤、5号黑发白裤、2号灰上衣黑短裤或1号黑背心黑裤可清楚辨认，原框包络相应本人可见身体。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT072-083"
+    ]
+  },
+  {
+    "review_index": 81,
+    "frame_index": 282,
+    "dancer_id": 5,
+    "action": "keep",
+    "bbox": [
+      538.184326171875,
+      382.1111755371094,
+      772.5553588867188,
+      793.462890625
+    ],
+    "occlusion_context": false,
+    "basis": "画面中的4号棕马尾图案上衣灰裤、5号黑发白裤、2号灰上衣黑短裤或1号黑背心黑裤可清楚辨认，原框包络相应本人可见身体。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT072-083"
+    ]
+  },
+  {
+    "review_index": 82,
+    "frame_index": 285,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      711.8548583984375,
+      427.22369384765625,
+      838.8977661132812,
+      751.1495971679688
+    ],
+    "occlusion_context": false,
+    "basis": "画面中的4号棕马尾图案上衣灰裤、5号黑发白裤、2号灰上衣黑短裤或1号黑背心黑裤可清楚辨认，原框包络相应本人可见身体。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT072-083"
+    ]
+  },
+  {
+    "review_index": 83,
+    "frame_index": 297,
+    "dancer_id": 1,
+    "action": "keep",
+    "bbox": [
+      588.63916015625,
+      464.8581848144531,
+      692.2221069335938,
+      738.528076171875
+    ],
+    "occlusion_context": false,
+    "basis": "画面中的4号棕马尾图案上衣灰裤、5号黑发白裤、2号灰上衣黑短裤或1号黑背心黑裤可清楚辨认，原框包络相应本人可见身体。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT072-083"
+    ]
+  },
+  {
+    "review_index": 77,
+    "frame_index": 267,
+    "dancer_id": 4,
+    "action": "keep",
+    "bbox": [
+      601.7094116210938,
+      451.24072265625,
+      682.3465576171875,
+      633.6596069335938
+    ],
+    "occlusion_context": true,
+    "basis": "目标头部和可见躯干清楚，局部肢体被相邻舞者挡住，原框没有借用另一人的躯干/腿向外延长。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT072-083"
+    ]
+  },
+  {
+    "review_index": 80,
+    "frame_index": 282,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      709.0689697265625,
+      470.8927001953125,
+      783.2518310546875,
+      716.9121704101562
+    ],
+    "occlusion_context": true,
+    "basis": "目标头部和可见躯干清楚，局部肢体被相邻舞者挡住，原框没有借用另一人的躯干/腿向外延长。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT072-083"
+    ]
+  },
+  {
+    "review_index": 74,
+    "frame_index": 132,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      384.4540100097656,
+      445.7464599609375,
+      458.95147705078125,
+      763.9207763671875
+    ],
+    "occlusion_context": true,
+    "basis": "2号灰上衣黑短裤头身腿可见，与1号黑长裤交叠但身份明确，保留原包络。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT072-083"
+    ]
+  },
+  {
+    "review_index": 79,
+    "frame_index": 282,
+    "dancer_id": 1,
+    "action": "occluded",
+    "bbox": null,
+    "occlusion_context": true,
+    "basis": "扩大第282帧上下文后，原1号框主要覆盖前方5号黑发白裤；1号位于4/5号后，只露黑衣/黑裤边缘，头肩躯干被遮住，不能借白裤舞者全身补框。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT072-083",
+      "ROOT-context079"
+    ]
+  },
+  {
+    "review_index": 84,
+    "frame_index": 297,
+    "dancer_id": 5,
+    "action": "keep",
+    "bbox": [
+      394.7637634277344,
+      438.186767578125,
+      617.81103515625,
+      798.0640869140625
+    ],
+    "occlusion_context": false,
+    "basis": "对应5号黑发灰上衣白裤、1号浅发黑背心黑裤或3号白背心灰花纹裤的头身腿清楚；原框沿本人可见轮廓，不按后方舞者延长。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT084-095"
+    ]
+  },
+  {
+    "review_index": 85,
+    "frame_index": 312,
+    "dancer_id": 5,
+    "action": "keep",
+    "bbox": [
+      398.7972106933594,
+      433.1162109375,
+      558.4041748046875,
+      790.2376708984375
+    ],
+    "occlusion_context": false,
+    "basis": "对应5号黑发灰上衣白裤、1号浅发黑背心黑裤或3号白背心灰花纹裤的头身腿清楚；原框沿本人可见轮廓，不按后方舞者延长。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT084-095"
+    ]
+  },
+  {
+    "review_index": 86,
+    "frame_index": 315,
+    "dancer_id": 5,
+    "action": "keep",
+    "bbox": [
+      398.1140441894531,
+      437.08465576171875,
+      563.1053466796875,
+      795.3695068359375
+    ],
+    "occlusion_context": false,
+    "basis": "对应5号黑发灰上衣白裤、1号浅发黑背心黑裤或3号白背心灰花纹裤的头身腿清楚；原框沿本人可见轮廓，不按后方舞者延长。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT084-095"
+    ]
+  },
+  {
+    "review_index": 87,
+    "frame_index": 318,
+    "dancer_id": 5,
+    "action": "keep",
+    "bbox": [
+      391.8885498046875,
+      442.12060546875,
+      571.71875,
+      795.2726440429688
+    ],
+    "occlusion_context": false,
+    "basis": "对应5号黑发灰上衣白裤、1号浅发黑背心黑裤或3号白背心灰花纹裤的头身腿清楚；原框沿本人可见轮廓，不按后方舞者延长。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT084-095"
+    ]
+  },
+  {
+    "review_index": 88,
+    "frame_index": 321,
+    "dancer_id": 1,
+    "action": "keep",
+    "bbox": [
+      589.0929565429688,
+      460.72705078125,
+      704.436767578125,
+      740.7005004882812
+    ],
+    "occlusion_context": false,
+    "basis": "对应5号黑发灰上衣白裤、1号浅发黑背心黑裤或3号白背心灰花纹裤的头身腿清楚；原框沿本人可见轮廓，不按后方舞者延长。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT084-095"
+    ]
+  },
+  {
+    "review_index": 89,
+    "frame_index": 321,
+    "dancer_id": 3,
+    "action": "keep",
+    "bbox": [
+      651.9186401367188,
+      458.8367614746094,
+      751.9866943359375,
+      757.5668334960938
+    ],
+    "occlusion_context": false,
+    "basis": "对应5号黑发灰上衣白裤、1号浅发黑背心黑裤或3号白背心灰花纹裤的头身腿清楚；原框沿本人可见轮廓，不按后方舞者延长。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT084-095"
+    ]
+  },
+  {
+    "review_index": 90,
+    "frame_index": 321,
+    "dancer_id": 5,
+    "action": "keep",
+    "bbox": [
+      391.7835693359375,
+      444.4705810546875,
+      558.1131591796875,
+      789.9160766601562
+    ],
+    "occlusion_context": false,
+    "basis": "对应5号黑发灰上衣白裤、1号浅发黑背心黑裤或3号白背心灰花纹裤的头身腿清楚；原框沿本人可见轮廓，不按后方舞者延长。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT084-095"
+    ]
+  },
+  {
+    "review_index": 91,
+    "frame_index": 324,
+    "dancer_id": 5,
+    "action": "keep",
+    "bbox": [
+      397.1752624511719,
+      441.68792724609375,
+      562.6928100585938,
+      792.7377319335938
+    ],
+    "occlusion_context": false,
+    "basis": "对应5号黑发灰上衣白裤、1号浅发黑背心黑裤或3号白背心灰花纹裤的头身腿清楚；原框沿本人可见轮廓，不按后方舞者延长。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT084-095"
+    ]
+  },
+  {
+    "review_index": 92,
+    "frame_index": 423,
+    "dancer_id": 1,
+    "action": "keep",
+    "bbox": [
+      752.6565551757812,
+      460.99237060546875,
+      821.4983520507812,
+      707.3916015625
+    ],
+    "occlusion_context": true,
+    "basis": "1/3/4号交叉时服装、头发及躯干身份明确；局部被前方手臂/身体遮住，现有框仍保留本人连续可见范围。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT084-095"
+    ]
+  },
+  {
+    "review_index": 93,
+    "frame_index": 426,
+    "dancer_id": 1,
+    "action": "keep",
+    "bbox": [
+      760.02294921875,
+      459.9877624511719,
+      872.5372924804688,
+      734.719482421875
+    ],
+    "occlusion_context": true,
+    "basis": "1/3/4号交叉时服装、头发及躯干身份明确；局部被前方手臂/身体遮住，现有框仍保留本人连续可见范围。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT084-095"
+    ]
+  },
+  {
+    "review_index": 94,
+    "frame_index": 471,
+    "dancer_id": 3,
+    "action": "keep",
+    "bbox": [
+      687.3422241210938,
+      464.468994140625,
+      825.0245361328125,
+      752.3795166015625
+    ],
+    "occlusion_context": true,
+    "basis": "1/3/4号交叉时服装、头发及躯干身份明确；局部被前方手臂/身体遮住，现有框仍保留本人连续可见范围。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT084-095"
+    ]
+  },
+  {
+    "review_index": 95,
+    "frame_index": 471,
+    "dancer_id": 4,
+    "action": "keep",
+    "bbox": [
+      619.2540893554688,
+      454.8009338378906,
+      763.0479125976562,
+      733.9595947265625
+    ],
+    "occlusion_context": true,
+    "basis": "1/3/4号交叉时服装、头发及躯干身份明确；局部被前方手臂/身体遮住，现有框仍保留本人连续可见范围。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT084-095"
+    ]
+  },
+  {
+    "review_index": 97,
+    "frame_index": 651,
+    "dancer_id": 1,
+    "action": "keep",
+    "bbox": [
+      1008.971923828125,
+      450.4309387207031,
+      1066.3179931640625,
+      731.677001953125
+    ],
+    "occlusion_context": true,
+    "basis": "1号黑背心或3号白背心/4号图案上衣的可见头和躯干能明确辨认，前后交叠但原框未沿另一人的腿延长；保留本人可见包络。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT096-107"
+    ]
+  },
+  {
+    "review_index": 98,
+    "frame_index": 654,
+    "dancer_id": 1,
+    "action": "keep",
+    "bbox": [
+      1008.4052734375,
+      457.2750549316406,
+      1090.3385009765625,
+      749.6927490234375
+    ],
+    "occlusion_context": true,
+    "basis": "1号黑背心或3号白背心/4号图案上衣的可见头和躯干能明确辨认，前后交叠但原框未沿另一人的腿延长；保留本人可见包络。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT096-107"
+    ]
+  },
+  {
+    "review_index": 99,
+    "frame_index": 663,
+    "dancer_id": 3,
+    "action": "keep",
+    "bbox": [
+      915.8987426757812,
+      468.26385498046875,
+      981.528076171875,
+      733.6858520507812
+    ],
+    "occlusion_context": true,
+    "basis": "1号黑背心或3号白背心/4号图案上衣的可见头和躯干能明确辨认，前后交叠但原框未沿另一人的腿延长；保留本人可见包络。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT096-107"
+    ]
+  },
+  {
+    "review_index": 100,
+    "frame_index": 669,
+    "dancer_id": 3,
+    "action": "keep",
+    "bbox": [
+      985.1347045898438,
+      463.05029296875,
+      1083.3519287109375,
+      688.6986694335938
+    ],
+    "occlusion_context": true,
+    "basis": "1号黑背心或3号白背心/4号图案上衣的可见头和躯干能明确辨认，前后交叠但原框未沿另一人的腿延长；保留本人可见包络。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT096-107"
+    ]
+  },
+  {
+    "review_index": 101,
+    "frame_index": 672,
+    "dancer_id": 3,
+    "action": "keep",
+    "bbox": [
+      991.3851928710938,
+      479.0534362792969,
+      1087.634033203125,
+      730.0402221679688
+    ],
+    "occlusion_context": true,
+    "basis": "1号黑背心或3号白背心/4号图案上衣的可见头和躯干能明确辨认，前后交叠但原框未沿另一人的腿延长；保留本人可见包络。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT096-107"
+    ]
+  },
+  {
+    "review_index": 102,
+    "frame_index": 675,
+    "dancer_id": 3,
+    "action": "keep",
+    "bbox": [
+      1001.2103271484375,
+      470.24468994140625,
+      1096.1759033203125,
+      734.7694702148438
+    ],
+    "occlusion_context": true,
+    "basis": "1号黑背心或3号白背心/4号图案上衣的可见头和躯干能明确辨认，前后交叠但原框未沿另一人的腿延长；保留本人可见包络。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT096-107"
+    ]
+  },
+  {
+    "review_index": 107,
+    "frame_index": 687,
+    "dancer_id": 4,
+    "action": "keep",
+    "bbox": [
+      970.512451171875,
+      461.96539306640625,
+      1075.7431640625,
+      748.0867919921875
+    ],
+    "occlusion_context": true,
+    "basis": "1号黑背心或3号白背心/4号图案上衣的可见头和躯干能明确辨认，前后交叠但原框未沿另一人的腿延长；保留本人可见包络。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT096-107"
+    ]
+  },
+  {
+    "review_index": 103,
+    "frame_index": 681,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      901.4176635742188,
+      456.2666015625,
+      1048.2528076171875,
+      778.6437377929688
+    ],
+    "occlusion_context": false,
+    "basis": "前排2号灰系结上衣黑短裤完整清楚，原框沿本人头、躯干和双脚，不用身后舞者扩框。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT096-107"
+    ]
+  },
+  {
+    "review_index": 104,
+    "frame_index": 684,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      900.9470825195312,
+      461.23187255859375,
+      1042.177001953125,
+      776.7802734375
+    ],
+    "occlusion_context": false,
+    "basis": "前排2号灰系结上衣黑短裤完整清楚，原框沿本人头、躯干和双脚，不用身后舞者扩框。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT096-107"
+    ]
+  },
+  {
+    "review_index": 106,
+    "frame_index": 687,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      901.9638671875,
+      472.8075256347656,
+      1048.9951171875,
+      781.7290649414062
+    ],
+    "occlusion_context": false,
+    "basis": "前排2号灰系结上衣黑短裤完整清楚，原框沿本人头、躯干和双脚，不用身后舞者扩框。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT096-107"
+    ]
+  },
+  {
+    "review_index": 96,
+    "frame_index": 648,
+    "dancer_id": 1,
+    "action": "visible",
+    "bbox": [
+      1005,
+      451,
+      1075,
+      748
+    ],
+    "occlusion_context": true,
+    "basis": "扩大上下文可见1号在2号右后：浅发头部、黑背心右侧躯干、黑长裤和本人白鞋连续可辨。原框左/下边借用了前方2号灰衣和较低的白鞋，按1号可见包络修订；坐标为代理目视估计。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT096-107",
+      "ROOT-context096-105",
+      "ROOT-QA096-128"
+    ],
+    "geometry_qa": "实际重显粉色完整可见包络；不采用衣服内接小块。"
+  },
+  {
+    "review_index": 105,
+    "frame_index": 684,
+    "dancer_id": 4,
+    "action": "occluded",
+    "bbox": null,
+    "occlusion_context": true,
+    "basis": "4号在前排2号后，放大可见其脸/手及极窄衣缘，但胸腰主体被2号遮住；原框下半截沿2号黑短裤，不能当4号躯干。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT096-107",
+      "ROOT-context096-105"
+    ]
+  },
+  {
+    "review_index": 108,
+    "frame_index": 855,
+    "dancer_id": 1,
+    "action": "keep",
+    "bbox": [
+      1173.8670654296875,
+      459.4721374511719,
+      1374.088623046875,
+      743.923095703125
+    ],
+    "occlusion_context": true,
+    "basis": "1号黑背心黑长裤站在跪姿3号后方，上身和本人可见腿脚/伸臂连续可辨，原框边界由1号本人确定，不借3号腿脚扩大。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT108-119"
+    ]
+  },
+  {
+    "review_index": 110,
+    "frame_index": 876,
+    "dancer_id": 1,
+    "action": "keep",
+    "bbox": [
+      1178.6517333984375,
+      459.96844482421875,
+      1361.7176513671875,
+      744.1937866210938
+    ],
+    "occlusion_context": true,
+    "basis": "1号黑背心黑长裤站在跪姿3号后方，上身和本人可见腿脚/伸臂连续可辨，原框边界由1号本人确定，不借3号腿脚扩大。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT108-119"
+    ]
+  },
+  {
+    "review_index": 113,
+    "frame_index": 879,
+    "dancer_id": 1,
+    "action": "keep",
+    "bbox": [
+      1200.63671875,
+      456.9342041015625,
+      1360.2711181640625,
+      745.79541015625
+    ],
+    "occlusion_context": true,
+    "basis": "1号黑背心黑长裤站在跪姿3号后方，上身和本人可见腿脚/伸臂连续可辨，原框边界由1号本人确定，不借3号腿脚扩大。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT108-119"
+    ]
+  },
+  {
+    "review_index": 109,
+    "frame_index": 855,
+    "dancer_id": 3,
+    "action": "keep",
+    "bbox": [
+      1156.8658447265625,
+      548.4757690429688,
+      1310.8206787109375,
+      781.9072265625
+    ],
+    "occlusion_context": false,
+    "basis": "前排跪姿3号白背心灰花纹裤头身及跪腿完整清楚，原框对应本人。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT108-119"
+    ]
+  },
+  {
+    "review_index": 111,
+    "frame_index": 876,
+    "dancer_id": 3,
+    "action": "keep",
+    "bbox": [
+      1159.672607421875,
+      554.90771484375,
+      1307.364013671875,
+      780.9293212890625
+    ],
+    "occlusion_context": false,
+    "basis": "前排跪姿3号白背心灰花纹裤头身及跪腿完整清楚，原框对应本人。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT108-119"
+    ]
+  },
+  {
+    "review_index": 114,
+    "frame_index": 879,
+    "dancer_id": 3,
+    "action": "keep",
+    "bbox": [
+      1159.0869140625,
+      556.0199584960938,
+      1308.16552734375,
+      781.9618530273438
+    ],
+    "occlusion_context": false,
+    "basis": "前排跪姿3号白背心灰花纹裤头身及跪腿完整清楚，原框对应本人。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT108-119"
+    ]
+  },
+  {
+    "review_index": 112,
+    "frame_index": 876,
+    "dancer_id": 5,
+    "action": "keep",
+    "bbox": [
+      791.0272216796875,
+      461.5643005371094,
+      999.6209716796875,
+      750.119384765625
+    ],
+    "occlusion_context": false,
+    "basis": "5号黑发灰上衣白裤清楚可见；与坐姿2号只是局部边缘交错，原框保留5号可见全身及手臂。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT108-119"
+    ]
+  },
+  {
+    "review_index": 115,
+    "frame_index": 879,
+    "dancer_id": 5,
+    "action": "keep",
+    "bbox": [
+      805.4525756835938,
+      467.4227600097656,
+      953.9815673828125,
+      748.4846801757812
+    ],
+    "occlusion_context": false,
+    "basis": "5号黑发灰上衣白裤清楚可见；与坐姿2号只是局部边缘交错，原框保留5号可见全身及手臂。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT108-119"
+    ]
+  },
+  {
+    "review_index": 116,
+    "frame_index": 882,
+    "dancer_id": 5,
+    "action": "keep",
+    "bbox": [
+      820.0939331054688,
+      476.62060546875,
+      946.6619262695312,
+      757.76611328125
+    ],
+    "occlusion_context": false,
+    "basis": "5号黑发灰上衣白裤清楚可见；与坐姿2号只是局部边缘交错，原框保留5号可见全身及手臂。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT108-119"
+    ]
+  },
+  {
+    "review_index": 117,
+    "frame_index": 885,
+    "dancer_id": 5,
+    "action": "keep",
+    "bbox": [
+      814.2601928710938,
+      482.6849670410156,
+      940.5823974609375,
+      755.5355224609375
+    ],
+    "occlusion_context": false,
+    "basis": "5号黑发灰上衣白裤清楚可见；与坐姿2号只是局部边缘交错，原框保留5号可见全身及手臂。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT108-119"
+    ]
+  },
+  {
+    "review_index": 118,
+    "frame_index": 888,
+    "dancer_id": 5,
+    "action": "keep",
+    "bbox": [
+      795.2139282226562,
+      481.1413879394531,
+      958.7122802734375,
+      761.40966796875
+    ],
+    "occlusion_context": false,
+    "basis": "5号黑发灰上衣白裤清楚可见；与坐姿2号只是局部边缘交错，原框保留5号可见全身及手臂。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT108-119"
+    ]
+  },
+  {
+    "review_index": 119,
+    "frame_index": 891,
+    "dancer_id": 5,
+    "action": "keep",
+    "bbox": [
+      776.6438598632812,
+      473.69696044921875,
+      908.4284057617188,
+      756.81591796875
+    ],
+    "occlusion_context": false,
+    "basis": "5号黑发灰上衣白裤清楚可见；与坐姿2号只是局部边缘交错，原框保留5号可见全身及手臂。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT108-119"
+    ]
+  },
+  {
+    "review_index": 120,
+    "frame_index": 894,
+    "dancer_id": 5,
+    "action": "keep",
+    "bbox": [
+      746.7103271484375,
+      459.2249450683594,
+      927.3916625976562,
+      762.08056640625
+    ],
+    "occlusion_context": false,
+    "basis": "5号黑发灰上衣白裤转髋时头身腿清楚，原框沿本人，不借旁侧2号坐姿腿扩大。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT120-131"
+    ]
+  },
+  {
+    "review_index": 121,
+    "frame_index": 897,
+    "dancer_id": 5,
+    "action": "keep",
+    "bbox": [
+      727.9273681640625,
+      451.8996276855469,
+      912.4887084960938,
+      758.5071411132812
+    ],
+    "occlusion_context": false,
+    "basis": "5号黑发灰上衣白裤转髋时头身腿清楚，原框沿本人，不借旁侧2号坐姿腿扩大。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT120-131"
+    ]
+  },
+  {
+    "review_index": 122,
+    "frame_index": 963,
+    "dancer_id": 1,
+    "action": "visible",
+    "bbox": [
+      1210,
+      458,
+      1323,
+      755
+    ],
+    "occlusion_context": true,
+    "basis": "1号浅发黑背心黑长裤在3号白背心或2号灰上衣后，仍有连续可见头/肩、黑衣躯干和本人腿脚；原框漏掉本人可见上缘/鞋端，按原画手工重画完整可见包络，坐标为代理目视估计。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT120-131",
+      "ROOT-QA096-128"
+    ],
+    "geometry_qa": "实际重显粉色完整可见包络；不采用衣服内接小块。"
+  },
+  {
+    "review_index": 123,
+    "frame_index": 972,
+    "dancer_id": 1,
+    "action": "visible",
+    "bbox": [
+      1138,
+      451,
+      1233,
+      751
+    ],
+    "occlusion_context": true,
+    "basis": "1号浅发黑背心黑长裤在3号白背心或2号灰上衣后，仍有连续可见头/肩、黑衣躯干和本人腿脚；原框漏掉本人可见上缘/鞋端，按原画手工重画完整可见包络，坐标为代理目视估计。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT120-131",
+      "ROOT-QA096-128"
+    ],
+    "geometry_qa": "实际重显粉色完整可见包络；不采用衣服内接小块。"
+  },
+  {
+    "review_index": 127,
+    "frame_index": 1011,
+    "dancer_id": 1,
+    "action": "visible",
+    "bbox": [
+      1096,
+      458,
+      1218,
+      744
+    ],
+    "occlusion_context": true,
+    "basis": "1号浅发黑背心黑长裤在3号白背心或2号灰上衣后，仍有连续可见头/肩、黑衣躯干和本人腿脚；原框漏掉本人可见上缘/鞋端，按原画手工重画完整可见包络，坐标为代理目视估计。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT120-131",
+      "ROOT-QA096-128"
+    ],
+    "geometry_qa": "实际重显粉色完整可见包络；不采用衣服内接小块。"
+  },
+  {
+    "review_index": 128,
+    "frame_index": 1014,
+    "dancer_id": 1,
+    "action": "visible",
+    "bbox": [
+      1098,
+      461,
+      1218,
+      746
+    ],
+    "occlusion_context": true,
+    "basis": "1号浅发黑背心黑长裤在3号白背心或2号灰上衣后，仍有连续可见头/肩、黑衣躯干和本人腿脚；原框漏掉本人可见上缘/鞋端，按原画手工重画完整可见包络，坐标为代理目视估计。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT120-131",
+      "ROOT-QA096-128"
+    ],
+    "geometry_qa": "实际重显粉色完整可见包络；不采用衣服内接小块。"
+  },
+  {
+    "review_index": 124,
+    "frame_index": 984,
+    "dancer_id": 4,
+    "action": "occluded",
+    "bbox": null,
+    "occlusion_context": true,
+    "basis": "4号在前方灰系结上衣2号后，只露棕发头缘、手和灰裤片，胸腰主体不可辨；原框沿2号灰上衣/黑短裤，不能当4号躯干。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT120-131"
+    ]
+  },
+  {
+    "review_index": 125,
+    "frame_index": 987,
+    "dancer_id": 4,
+    "action": "keep",
+    "bbox": [
+      957.7871704101562,
+      468.6257629394531,
+      1050.0311279296875,
+      752.50146484375
+    ],
+    "occlusion_context": true,
+    "basis": "4号图案上衣灰裤或1号黑背心黑裤有可辨认的连续可见躯干和本人腿脚，保留对应本人可见包络；前排2号遮住部分身体。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT120-131"
+    ]
+  },
+  {
+    "review_index": 129,
+    "frame_index": 1017,
+    "dancer_id": 1,
+    "action": "keep",
+    "bbox": [
+      1102.1614990234375,
+      456.9535217285156,
+      1202.2337646484375,
+      738.7848510742188
+    ],
+    "occlusion_context": true,
+    "basis": "4号图案上衣灰裤或1号黑背心黑裤有可辨认的连续可见躯干和本人腿脚，保留对应本人可见包络；前排2号遮住部分身体。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT120-131"
+    ]
+  },
+  {
+    "review_index": 130,
+    "frame_index": 1020,
+    "dancer_id": 1,
+    "action": "keep",
+    "bbox": [
+      1085.5081787109375,
+      455.947265625,
+      1207.94384765625,
+      751.0083618164062
+    ],
+    "occlusion_context": true,
+    "basis": "4号图案上衣灰裤或1号黑背心黑裤有可辨认的连续可见躯干和本人腿脚，保留对应本人可见包络；前排2号遮住部分身体。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT120-131"
+    ]
+  },
+  {
+    "review_index": 131,
+    "frame_index": 1023,
+    "dancer_id": 1,
+    "action": "keep",
+    "bbox": [
+      1081.8128662109375,
+      457.5531921386719,
+      1209.024169921875,
+      750.8881225585938
+    ],
+    "occlusion_context": true,
+    "basis": "4号图案上衣灰裤或1号黑背心黑裤有可辨认的连续可见躯干和本人腿脚，保留对应本人可见包络；前排2号遮住部分身体。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT120-131"
+    ]
+  },
+  {
+    "review_index": 126,
+    "frame_index": 1008,
+    "dancer_id": 1,
+    "action": "visible",
+    "bbox": [
+      1085.7363,
+      459.3936,
+      1202.4412,
+      738.3817
+    ],
+    "occlusion_context": true,
+    "basis": "用户已明确采用B03/f1008的人审选框；本轮实际回看原画，保留完整可见头臂、黑衣躯干和黑裤范围，不缩成衣服小块。",
+    "provenance": "human",
+    "image_receipt_ids": [
+      "ROOT-detail126",
+      "ROOT120-131",
+      "ROOT-QA096-128"
+    ],
+    "adopted_human_disagreement": "B03/f1008",
+    "geometry_qa": "实际重显粉色完整可见包络；不采用衣服内接小块。"
+  },
+  {
+    "review_index": 132,
+    "frame_index": 1026,
+    "dancer_id": 1,
+    "action": "keep",
+    "bbox": [
+      1123.2171630859375,
+      485.4255065917969,
+      1190.4327392578125,
+      724.8299560546875
+    ],
+    "occlusion_context": true,
+    "basis": "目标1号黑背心黑长裤或3号白背心灰花纹裤在交叉中仍有可辨认头/躯干及本人腿，原框对应其可见包络；不缩成衣服内部小块。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT132-143"
+    ]
+  },
+  {
+    "review_index": 133,
+    "frame_index": 1029,
+    "dancer_id": 1,
+    "action": "keep",
+    "bbox": [
+      1093.8680419921875,
+      460.6506042480469,
+      1192.1492919921875,
+      766.1054077148438
+    ],
+    "occlusion_context": true,
+    "basis": "目标1号黑背心黑长裤或3号白背心灰花纹裤在交叉中仍有可辨认头/躯干及本人腿，原框对应其可见包络；不缩成衣服内部小块。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT132-143"
+    ]
+  },
+  {
+    "review_index": 134,
+    "frame_index": 1032,
+    "dancer_id": 1,
+    "action": "keep",
+    "bbox": [
+      1080.068603515625,
+      471.8361511230469,
+      1217.14892578125,
+      747.9519653320312
+    ],
+    "occlusion_context": true,
+    "basis": "目标1号黑背心黑长裤或3号白背心灰花纹裤在交叉中仍有可辨认头/躯干及本人腿，原框对应其可见包络；不缩成衣服内部小块。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT132-143"
+    ]
+  },
+  {
+    "review_index": 135,
+    "frame_index": 1035,
+    "dancer_id": 1,
+    "action": "keep",
+    "bbox": [
+      1080.89208984375,
+      480.7906494140625,
+      1216.3455810546875,
+      736.2886962890625
+    ],
+    "occlusion_context": true,
+    "basis": "目标1号黑背心黑长裤或3号白背心灰花纹裤在交叉中仍有可辨认头/躯干及本人腿，原框对应其可见包络；不缩成衣服内部小块。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT132-143"
+    ]
+  },
+  {
+    "review_index": 139,
+    "frame_index": 1167,
+    "dancer_id": 1,
+    "action": "keep",
+    "bbox": [
+      1103.05029296875,
+      468.92779541015625,
+      1171.045166015625,
+      745.179931640625
+    ],
+    "occlusion_context": true,
+    "basis": "目标1号黑背心黑长裤或3号白背心灰花纹裤在交叉中仍有可辨认头/躯干及本人腿，原框对应其可见包络；不缩成衣服内部小块。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT132-143"
+    ]
+  },
+  {
+    "review_index": 141,
+    "frame_index": 1185,
+    "dancer_id": 3,
+    "action": "keep",
+    "bbox": [
+      1103.4354248046875,
+      478.08837890625,
+      1203.552978515625,
+      750.8765258789062
+    ],
+    "occlusion_context": true,
+    "basis": "目标1号黑背心黑长裤或3号白背心灰花纹裤在交叉中仍有可辨认头/躯干及本人腿，原框对应其可见包络；不缩成衣服内部小块。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT132-143"
+    ]
+  },
+  {
+    "review_index": 142,
+    "frame_index": 1188,
+    "dancer_id": 3,
+    "action": "keep",
+    "bbox": [
+      1101.72998046875,
+      483.3976135253906,
+      1261.3787841796875,
+      790.9755249023438
+    ],
+    "occlusion_context": true,
+    "basis": "目标1号黑背心黑长裤或3号白背心灰花纹裤在交叉中仍有可辨认头/躯干及本人腿，原框对应其可见包络；不缩成衣服内部小块。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT132-143"
+    ]
+  },
+  {
+    "review_index": 136,
+    "frame_index": 1044,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      991.7523193359375,
+      456.0596923828125,
+      1164.0447998046875,
+      792.3165893554688
+    ],
+    "occlusion_context": false,
+    "basis": "2号灰系结上衣黑短裤的头身腿或转身背部完整可辨，原框对应本人可见全身。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT132-143"
+    ]
+  },
+  {
+    "review_index": 137,
+    "frame_index": 1047,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      993.2760009765625,
+      447.5028076171875,
+      1180.65478515625,
+      789.7686767578125
+    ],
+    "occlusion_context": false,
+    "basis": "2号灰系结上衣黑短裤的头身腿或转身背部完整可辨，原框对应本人可见全身。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT132-143"
+    ]
+  },
+  {
+    "review_index": 138,
+    "frame_index": 1050,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      970.3998413085938,
+      447.57183837890625,
+      1188.0931396484375,
+      791.5551147460938
+    ],
+    "occlusion_context": false,
+    "basis": "2号灰系结上衣黑短裤的头身腿或转身背部完整可辨，原框对应本人可见全身。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT132-143"
+    ]
+  },
+  {
+    "review_index": 140,
+    "frame_index": 1167,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      1019.164306640625,
+      451.8497314453125,
+      1153.9189453125,
+      795.5982055664062
+    ],
+    "occlusion_context": false,
+    "basis": "2号灰系结上衣黑短裤的头身腿或转身背部完整可辨，原框对应本人可见全身。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT132-143"
+    ]
+  },
+  {
+    "review_index": 143,
+    "frame_index": 1191,
+    "dancer_id": 3,
+    "action": "occluded",
+    "bbox": null,
+    "occlusion_context": true,
+    "basis": "3号在1号黑背心后方，画面只露脸/头缘和灰花纹裤片，白背心胸腰被前人挡住，不能沿1号黑衣给3号框。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT132-143"
+    ]
+  },
+  {
+    "review_index": 144,
+    "frame_index": 1197,
+    "dancer_id": 3,
+    "action": "keep",
+    "bbox": [
+      1046.296142578125,
+      461.3323059082031,
+      1147.1865234375,
+      733.4339599609375
+    ],
+    "occlusion_context": true,
+    "basis": "3号白背心或4号图案上衣在交叉后可见头部与连续躯干，原框对应本人可见头身腿，部分边缘被前人遮住。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT144-155"
+    ]
+  },
+  {
+    "review_index": 147,
+    "frame_index": 1242,
+    "dancer_id": 4,
+    "action": "keep",
+    "bbox": [
+      972.2026977539062,
+      468.4660949707031,
+      1054.8404541015625,
+      771.515625
+    ],
+    "occlusion_context": true,
+    "basis": "3号白背心或4号图案上衣在交叉后可见头部与连续躯干，原框对应本人可见头身腿，部分边缘被前人遮住。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT144-155"
+    ]
+  },
+  {
+    "review_index": 145,
+    "frame_index": 1209,
+    "dancer_id": 1,
+    "action": "keep",
+    "bbox": [
+      1171.61181640625,
+      447.4107971191406,
+      1279.087158203125,
+      789.4683837890625
+    ],
+    "occlusion_context": false,
+    "basis": "1号背面黑背心与黑长裤完整清楚，框对应本人而非身后灰衣短裤舞者。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT144-155"
+    ]
+  },
+  {
+    "review_index": 146,
+    "frame_index": 1212,
+    "dancer_id": 1,
+    "action": "keep",
+    "bbox": [
+      1136.333251953125,
+      444.2701721191406,
+      1291.8114013671875,
+      779.5512084960938
+    ],
+    "occlusion_context": false,
+    "basis": "1号背面黑背心与黑长裤完整清楚，框对应本人而非身后灰衣短裤舞者。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT144-155"
+    ]
+  },
+  {
+    "review_index": 148,
+    "frame_index": 1245,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      1073.459228515625,
+      459.633544921875,
+      1176.5826416015625,
+      753.9384155273438
+    ],
+    "occlusion_context": false,
+    "basis": "2号灰系结上衣黑短裤浅发与setup一致，胸腰和双腿清楚，原框不沿左侧4号灰裤延长。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT144-155"
+    ]
+  },
+  {
+    "review_index": 149,
+    "frame_index": 1248,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      1068.7974853515625,
+      458.33258056640625,
+      1176.848876953125,
+      755.3657836914062
+    ],
+    "occlusion_context": false,
+    "basis": "2号灰系结上衣黑短裤浅发与setup一致，胸腰和双腿清楚，原框不沿左侧4号灰裤延长。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT144-155"
+    ]
+  },
+  {
+    "review_index": 150,
+    "frame_index": 1251,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      1070.80712890625,
+      457.3111267089844,
+      1177.31005859375,
+      757.1072387695312
+    ],
+    "occlusion_context": false,
+    "basis": "2号灰系结上衣黑短裤浅发与setup一致，胸腰和双腿清楚，原框不沿左侧4号灰裤延长。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT144-155"
+    ]
+  },
+  {
+    "review_index": 151,
+    "frame_index": 1254,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      1069.783447265625,
+      457.740966796875,
+      1178.0323486328125,
+      759.2589111328125
+    ],
+    "occlusion_context": false,
+    "basis": "2号灰系结上衣黑短裤浅发与setup一致，胸腰和双腿清楚，原框不沿左侧4号灰裤延长。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT144-155"
+    ]
+  },
+  {
+    "review_index": 152,
+    "frame_index": 1257,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      1071.533935546875,
+      458.2656555175781,
+      1178.2939453125,
+      752.7133178710938
+    ],
+    "occlusion_context": false,
+    "basis": "2号灰系结上衣黑短裤浅发与setup一致，胸腰和双腿清楚，原框不沿左侧4号灰裤延长。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT144-155"
+    ]
+  },
+  {
+    "review_index": 153,
+    "frame_index": 1260,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      1072.9593505859375,
+      458.5316162109375,
+      1178.4263916015625,
+      753.5228271484375
+    ],
+    "occlusion_context": false,
+    "basis": "2号灰系结上衣黑短裤浅发与setup一致，胸腰和双腿清楚，原框不沿左侧4号灰裤延长。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT144-155"
+    ]
+  },
+  {
+    "review_index": 154,
+    "frame_index": 1263,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      1069.586669921875,
+      458.83612060546875,
+      1178.5018310546875,
+      755.6021118164062
+    ],
+    "occlusion_context": false,
+    "basis": "2号灰系结上衣黑短裤浅发与setup一致，胸腰和双腿清楚，原框不沿左侧4号灰裤延长。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT144-155"
+    ]
+  },
+  {
+    "review_index": 155,
+    "frame_index": 1266,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      1071.20263671875,
+      458.4917907714844,
+      1178.46435546875,
+      753.5947875976562
+    ],
+    "occlusion_context": false,
+    "basis": "2号灰系结上衣黑短裤浅发与setup一致，胸腰和双腿清楚，原框不沿左侧4号灰裤延长。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT144-155"
+    ]
+  },
+  {
+    "review_index": 156,
+    "frame_index": 1269,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      1073.196533203125,
+      458.41021728515625,
+      1177.166015625,
+      754.0986938476562
+    ],
+    "occlusion_context": true,
+    "basis": "2号灰系结上衣黑短裤位于4号右后，灰衣胸腰及本人黑短裤/脚仍可连续辨认；框内不可避免交错不等于用4号身体延长，保留本人可见包络。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT156-167"
+    ]
+  },
+  {
+    "review_index": 158,
+    "frame_index": 1272,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      1073.2664794921875,
+      458.4377746582031,
+      1176.7291259765625,
+      753.1959228515625
+    ],
+    "occlusion_context": true,
+    "basis": "2号灰系结上衣黑短裤位于4号右后，灰衣胸腰及本人黑短裤/脚仍可连续辨认；框内不可避免交错不等于用4号身体延长，保留本人可见包络。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT156-167"
+    ]
+  },
+  {
+    "review_index": 160,
+    "frame_index": 1275,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      1071.844482421875,
+      458.2877197265625,
+      1176.09814453125,
+      752.5382080078125
+    ],
+    "occlusion_context": true,
+    "basis": "2号灰系结上衣黑短裤位于4号右后，灰衣胸腰及本人黑短裤/脚仍可连续辨认；框内不可避免交错不等于用4号身体延长，保留本人可见包络。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT156-167"
+    ]
+  },
+  {
+    "review_index": 162,
+    "frame_index": 1278,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      1074.1092529296875,
+      458.0345764160156,
+      1175.80712890625,
+      751.662841796875
+    ],
+    "occlusion_context": true,
+    "basis": "2号灰系结上衣黑短裤位于4号右后，灰衣胸腰及本人黑短裤/脚仍可连续辨认；框内不可避免交错不等于用4号身体延长，保留本人可见包络。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT156-167"
+    ]
+  },
+  {
+    "review_index": 163,
+    "frame_index": 1281,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      1078.86376953125,
+      458.9698791503906,
+      1174.854248046875,
+      751.042236328125
+    ],
+    "occlusion_context": true,
+    "basis": "2号灰系结上衣黑短裤位于4号右后，灰衣胸腰及本人黑短裤/脚仍可连续辨认；框内不可避免交错不等于用4号身体延长，保留本人可见包络。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT156-167"
+    ]
+  },
+  {
+    "review_index": 164,
+    "frame_index": 1284,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      1083.3306884765625,
+      457.94384765625,
+      1173.0186767578125,
+      750.7001953125
+    ],
+    "occlusion_context": true,
+    "basis": "2号灰系结上衣黑短裤位于4号右后，灰衣胸腰及本人黑短裤/脚仍可连续辨认；框内不可避免交错不等于用4号身体延长，保留本人可见包络。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT156-167"
+    ]
+  },
+  {
+    "review_index": 165,
+    "frame_index": 1287,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      1091.822021484375,
+      459.25946044921875,
+      1169.3673095703125,
+      752.1099853515625
+    ],
+    "occlusion_context": true,
+    "basis": "2号灰系结上衣黑短裤位于4号右后，灰衣胸腰及本人黑短裤/脚仍可连续辨认；框内不可避免交错不等于用4号身体延长，保留本人可见包络。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT156-167"
+    ]
+  },
+  {
+    "review_index": 166,
+    "frame_index": 1299,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      1064.8780517578125,
+      458.1019592285156,
+      1167.16748046875,
+      760.344970703125
+    ],
+    "occlusion_context": true,
+    "basis": "2号灰系结上衣黑短裤位于4号右后，灰衣胸腰及本人黑短裤/脚仍可连续辨认；框内不可避免交错不等于用4号身体延长，保留本人可见包络。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT156-167"
+    ]
+  },
+  {
+    "review_index": 157,
+    "frame_index": 1269,
+    "dancer_id": 3,
+    "action": "keep",
+    "bbox": [
+      806.6559448242188,
+      471.28546142578125,
+      899.5031127929688,
+      775.0466918945312
+    ],
+    "occlusion_context": false,
+    "basis": "前排3号白背心灰花纹裤或4号图案上衣灰裤头身腿清楚，原框对应本人完整可见范围。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT156-167"
+    ]
+  },
+  {
+    "review_index": 159,
+    "frame_index": 1272,
+    "dancer_id": 3,
+    "action": "keep",
+    "bbox": [
+      812.1743774414062,
+      456.0889892578125,
+      956.2227783203125,
+      819.4721069335938
+    ],
+    "occlusion_context": false,
+    "basis": "前排3号白背心灰花纹裤或4号图案上衣灰裤头身腿清楚，原框对应本人完整可见范围。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT156-167"
+    ]
+  },
+  {
+    "review_index": 161,
+    "frame_index": 1275,
+    "dancer_id": 3,
+    "action": "keep",
+    "bbox": [
+      759.9331665039062,
+      445.76953125,
+      900.1970825195312,
+      825.5333862304688
+    ],
+    "occlusion_context": false,
+    "basis": "前排3号白背心灰花纹裤或4号图案上衣灰裤头身腿清楚，原框对应本人完整可见范围。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT156-167"
+    ]
+  },
+  {
+    "review_index": 167,
+    "frame_index": 1299,
+    "dancer_id": 4,
+    "action": "keep",
+    "bbox": [
+      994.2041015625,
+      451.7584533691406,
+      1155.46826171875,
+      790.0695190429688
+    ],
+    "occlusion_context": false,
+    "basis": "前排3号白背心灰花纹裤或4号图案上衣灰裤头身腿清楚，原框对应本人完整可见范围。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT156-167"
+    ]
+  },
+  {
+    "review_index": 168,
+    "frame_index": 1302,
+    "dancer_id": 4,
+    "action": "keep",
+    "bbox": [
+      986.236083984375,
+      455.8700866699219,
+      1123.0992431640625,
+      787.1782836914062
+    ],
+    "occlusion_context": false,
+    "basis": "前排4号图案上衣灰裤或3号白背心灰花纹裤清楚，原框对应本人可见头、躯干和双腿/伸臂。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT168-179"
+    ]
+  },
+  {
+    "review_index": 169,
+    "frame_index": 1305,
+    "dancer_id": 4,
+    "action": "keep",
+    "bbox": [
+      1001.71435546875,
+      443.5760192871094,
+      1105.5,
+      786.5123291015625
+    ],
+    "occlusion_context": false,
+    "basis": "前排4号图案上衣灰裤或3号白背心灰花纹裤清楚，原框对应本人可见头、躯干和双腿/伸臂。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT168-179"
+    ]
+  },
+  {
+    "review_index": 171,
+    "frame_index": 1320,
+    "dancer_id": 4,
+    "action": "keep",
+    "bbox": [
+      955.6305541992188,
+      450.86517333984375,
+      1076.081787109375,
+      790.4218139648438
+    ],
+    "occlusion_context": false,
+    "basis": "前排4号图案上衣灰裤或3号白背心灰花纹裤清楚，原框对应本人可见头、躯干和双腿/伸臂。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT168-179"
+    ]
+  },
+  {
+    "review_index": 172,
+    "frame_index": 1326,
+    "dancer_id": 3,
+    "action": "keep",
+    "bbox": [
+      867.1358642578125,
+      434.88153076171875,
+      1048.5875244140625,
+      827.04638671875
+    ],
+    "occlusion_context": false,
+    "basis": "前排4号图案上衣灰裤或3号白背心灰花纹裤清楚，原框对应本人可见头、躯干和双腿/伸臂。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT168-179"
+    ]
+  },
+  {
+    "review_index": 173,
+    "frame_index": 1329,
+    "dancer_id": 3,
+    "action": "keep",
+    "bbox": [
+      894.9232177734375,
+      437.1009521484375,
+      1126.6102294921875,
+      827.2163696289062
+    ],
+    "occlusion_context": false,
+    "basis": "前排4号图案上衣灰裤或3号白背心灰花纹裤清楚，原框对应本人可见头、躯干和双腿/伸臂。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT168-179"
+    ]
+  },
+  {
+    "review_index": 174,
+    "frame_index": 1332,
+    "dancer_id": 3,
+    "action": "keep",
+    "bbox": [
+      929.0527954101562,
+      450.41912841796875,
+      1154.4422607421875,
+      827.7088623046875
+    ],
+    "occlusion_context": false,
+    "basis": "前排4号图案上衣灰裤或3号白背心灰花纹裤清楚，原框对应本人可见头、躯干和双腿/伸臂。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT168-179"
+    ]
+  },
+  {
+    "review_index": 178,
+    "frame_index": 1353,
+    "dancer_id": 4,
+    "action": "keep",
+    "bbox": [
+      857.408447265625,
+      440.237548828125,
+      1057.879638671875,
+      810.0939331054688
+    ],
+    "occlusion_context": false,
+    "basis": "前排4号图案上衣灰裤或3号白背心灰花纹裤清楚，原框对应本人可见头、躯干和双腿/伸臂。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT168-179"
+    ]
+  },
+  {
+    "review_index": 179,
+    "frame_index": 1356,
+    "dancer_id": 4,
+    "action": "keep",
+    "bbox": [
+      850.792236328125,
+      448.1546630859375,
+      1030.5821533203125,
+      810.0137939453125
+    ],
+    "occlusion_context": false,
+    "basis": "前排4号图案上衣灰裤或3号白背心灰花纹裤清楚，原框对应本人可见头、躯干和双腿/伸臂。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT168-179"
+    ]
+  },
+  {
+    "review_index": 170,
+    "frame_index": 1320,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      1029.384765625,
+      457.6844787597656,
+      1093.239990234375,
+      761.0447998046875
+    ],
+    "occlusion_context": true,
+    "basis": "2号灰上衣黑短裤或1号黑背心在4号后，目标头和连续可见躯干仍能明确辨认，保留其可见范围。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT168-179"
+    ]
+  },
+  {
+    "review_index": 177,
+    "frame_index": 1353,
+    "dancer_id": 1,
+    "action": "keep",
+    "bbox": [
+      975.6830444335938,
+      460.029052734375,
+      1059.7740478515625,
+      734.2922973632812
+    ],
+    "occlusion_context": true,
+    "basis": "2号灰上衣黑短裤或1号黑背心在4号后，目标头和连续可见躯干仍能明确辨认，保留其可见范围。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT168-179"
+    ]
+  },
+  {
+    "review_index": 175,
+    "frame_index": 1338,
+    "dancer_id": 1,
+    "action": "occluded",
+    "bbox": null,
+    "occlusion_context": true,
+    "basis": "1号在前排3号白背心后，胸腰主体被遮住，原框主要包住3号白衣灰裤，只露目标脸肩及黑裤片；不借前人躯干给框。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT168-179"
+    ]
+  },
+  {
+    "review_index": 176,
+    "frame_index": 1341,
+    "dancer_id": 1,
+    "action": "visible",
+    "bbox": [
+      1035,
+      456,
+      1110,
+      757
+    ],
+    "occlusion_context": true,
+    "basis": "3号继续向右走后，1号浅发头部、黑背心左侧躯干和黑长裤已连贯可见；旧框从515开始漏掉头肩，按实际可见包络手工修订。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT168-179"
+    ]
+  },
+  {
+    "review_index": 180,
+    "frame_index": 1359,
+    "dancer_id": 4,
+    "action": "keep",
+    "bbox": [
+      871.1422119140625,
+      442.11602783203125,
+      1028.5799560546875,
+      806.8766479492188
+    ],
+    "occlusion_context": false,
+    "basis": "前排4号图案上衣灰裤或5号黑发灰上衣白裤的头身腿清楚，原框对应本人可见轮廓。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT180-191"
+    ]
+  },
+  {
+    "review_index": 185,
+    "frame_index": 1425,
+    "dancer_id": 4,
+    "action": "keep",
+    "bbox": [
+      913.4317016601562,
+      472.14678955078125,
+      1052.5823974609375,
+      805.20654296875
+    ],
+    "occlusion_context": false,
+    "basis": "前排4号图案上衣灰裤或5号黑发灰上衣白裤的头身腿清楚，原框对应本人可见轮廓。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT180-191"
+    ]
+  },
+  {
+    "review_index": 187,
+    "frame_index": 1428,
+    "dancer_id": 4,
+    "action": "keep",
+    "bbox": [
+      926.6841430664062,
+      446.0782470703125,
+      1059.69775390625,
+      803.8396606445312
+    ],
+    "occlusion_context": false,
+    "basis": "前排4号图案上衣灰裤或5号黑发灰上衣白裤的头身腿清楚，原框对应本人可见轮廓。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT180-191"
+    ]
+  },
+  {
+    "review_index": 190,
+    "frame_index": 1830,
+    "dancer_id": 5,
+    "action": "keep",
+    "bbox": [
+      750.2279663085938,
+      462.7586975097656,
+      989.5904541015625,
+      839.9801025390625
+    ],
+    "occlusion_context": false,
+    "basis": "前排4号图案上衣灰裤或5号黑发灰上衣白裤的头身腿清楚，原框对应本人可见轮廓。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT180-191"
+    ]
+  },
+  {
+    "review_index": 182,
+    "frame_index": 1413,
+    "dancer_id": 2,
+    "action": "keep",
+    "bbox": [
+      844.8413696289062,
+      476.738525390625,
+      1031.887939453125,
+      793.08837890625
+    ],
+    "occlusion_context": true,
+    "basis": "2号灰上衣或1号黑背心在前后/左右交错中仍有清楚可见躯干及本人腿脚，原框保留其可见包络。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT180-191"
+    ]
+  },
+  {
+    "review_index": 186,
+    "frame_index": 1428,
+    "dancer_id": 1,
+    "action": "keep",
+    "bbox": [
+      906.3436889648438,
+      450.53228759765625,
+      974.1709594726562,
+      733.6690063476562
+    ],
+    "occlusion_context": true,
+    "basis": "2号灰上衣或1号黑背心在前后/左右交错中仍有清楚可见躯干及本人腿脚，原框保留其可见包络。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT180-191"
+    ]
+  },
+  {
+    "review_index": 188,
+    "frame_index": 1827,
+    "dancer_id": 1,
+    "action": "keep",
+    "bbox": [
+      650.5765380859375,
+      476.190673828125,
+      814.5236206054688,
+      791.19287109375
+    ],
+    "occlusion_context": true,
+    "basis": "2号灰上衣或1号黑背心在前后/左右交错中仍有清楚可见躯干及本人腿脚，原框保留其可见包络。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT180-191"
+    ]
+  },
+  {
+    "review_index": 191,
+    "frame_index": 1911,
+    "dancer_id": 1,
+    "action": "keep",
+    "bbox": [
+      611.2293090820312,
+      445.7186279296875,
+      808.0120849609375,
+      778.2032470703125
+    ],
+    "occlusion_context": true,
+    "basis": "2号灰上衣或1号黑背心在前后/左右交错中仍有清楚可见躯干及本人腿脚，原框保留其可见包络。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT180-191"
+    ]
+  },
+  {
+    "review_index": 181,
+    "frame_index": 1410,
+    "dancer_id": 2,
+    "action": "visible",
+    "bbox": [
+      808,
+      475,
+      1044,
+      797
+    ],
+    "occlusion_context": true,
+    "basis": "2号灰系结上衣黑短裤位于站立1号与跪姿4号之间；原框上缘借了1号或下缘/侧缘漏掉本人外展腿脚。按2号实际可见头、灰衣上身及两侧黑短裤/白鞋手工重画包络，坐标为代理目视估计。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT180-191"
+    ]
+  },
+  {
+    "review_index": 183,
+    "frame_index": 1416,
+    "dancer_id": 2,
+    "action": "visible",
+    "bbox": [
+      812,
+      480,
+      1042,
+      800
+    ],
+    "occlusion_context": true,
+    "basis": "2号灰系结上衣黑短裤位于站立1号与跪姿4号之间；原框上缘借了1号或下缘/侧缘漏掉本人外展腿脚。按2号实际可见头、灰衣上身及两侧黑短裤/白鞋手工重画包络，坐标为代理目视估计。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT180-191"
+    ]
+  },
+  {
+    "review_index": 184,
+    "frame_index": 1419,
+    "dancer_id": 2,
+    "action": "visible",
+    "bbox": [
+      814,
+      475,
+      1052,
+      801
+    ],
+    "occlusion_context": true,
+    "basis": "2号灰系结上衣黑短裤位于站立1号与跪姿4号之间；原框上缘借了1号或下缘/侧缘漏掉本人外展腿脚。按2号实际可见头、灰衣上身及两侧黑短裤/白鞋手工重画包络，坐标为代理目视估计。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT180-191"
+    ]
+  },
+  {
+    "review_index": 189,
+    "frame_index": 1830,
+    "dancer_id": 4,
+    "action": "visible",
+    "bbox": [
+      917,
+      461,
+      1058,
+      803
+    ],
+    "occlusion_context": true,
+    "basis": "4号棕马尾图案上衣灰裤侧倾，原窄框漏掉本人头部及可见伸臂；按本人头臂和可见躯干/灰裤范围手工修订，不沿前方5号白裤延长。",
+    "provenance": "agent_reviewed",
+    "image_receipt_ids": [
+      "ROOT180-191"
+    ]
+  }
+]

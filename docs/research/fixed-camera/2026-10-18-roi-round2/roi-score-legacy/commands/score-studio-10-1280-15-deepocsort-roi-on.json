@@ -1,0 +1,33 @@
+{
+  "event": "command_execution",
+  "command": [
+    "C:\\Users\\zhou_\\.codex\\worktrees\\51e2\\Visualizing Dance Choreography\\.tmp-tests\\mainline-20261007\\reid-runtime\\.venv\\Scripts\\python.exe",
+    "-B",
+    "-X",
+    "utf8",
+    "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\roi-score-legacy-20261018\\runners\\roi_score.py",
+    "--run",
+    "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\roi-score-legacy-20261018",
+    "--asset",
+    "studio-10",
+    "--predictions",
+    "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\roi-on-20261018\\predictions\\studio-10-1280-15-deepocsort-roi-on.json",
+    "--output",
+    "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\roi-score-legacy-20261018\\scores\\studio-10-1280-15-deepocsort-roi-on.json"
+  ],
+  "cwd": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\roi-score-legacy-20261018",
+  "startedAt": "2026-10-17T18:47:12.811Z",
+  "producerPath": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\research-command.mjs",
+  "producerSHA256": "429e0f947d00525bb670def5de5fcf53596cc59840b1f818990b440cb53568c8",
+  "exitCode": 0,
+  "error": null,
+  "pid": 23476,
+  "signal": null,
+  "endedAt": "2026-10-17T18:47:14.850Z",
+  "stdoutPath": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\roi-score-legacy-20261018\\commands\\score-studio-10-1280-15-deepocsort-roi-on.json.stdout.log",
+  "stderrPath": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\roi-score-legacy-20261018\\commands\\score-studio-10-1280-15-deepocsort-roi-on.json.stderr.log",
+  "stdout": "{\"event\": \"formal_score_complete\", \"combination\": {\"asset_id\": \"studio-10\", \"tracker\": \"deepocsort\", \"hz\": 15, \"roi\": \"on\"}, \"IDF1\": 0.2026357406431207, \"IDSW\": 15, \"unflagged_IDSW\": 0, \"recall\": 0.9878434232920009, \"review_items\": 67, \"output\": \"C:\\\\Users\\\\zhou_\\\\.codex\\\\visualizations\\\\2026\\\\10\\\\12\\\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\\\roi-score-legacy-20261018\\\\scores\\\\studio-10-1280-15-deepocsort-roi-on.json\", \"sha256\": \"6f9889334277452ee5e713297bd6ddac5f590238253e04f8bd148beb676b31af\"}\r\n",
+  "stderr": "",
+  "stdoutSHA256": "80f48be2bf8212112c2da5a4b83b45837379b95e09ced6ea645940529082e75a",
+  "stderrSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+}

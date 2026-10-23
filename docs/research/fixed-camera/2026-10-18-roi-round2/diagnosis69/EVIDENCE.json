@@ -1,0 +1,132 @@
+{
+  "schema": "read-only-diagnosis-evidence-v1",
+  "utc": "2026-10-17T16:38:02.709975+00:00",
+  "command": [
+    "C:\\Users\\zhou_\\.codex\\worktrees\\51e2\\Visualizing Dance Choreography\\.tmp-tests\\mainline-20261007\\reid-runtime\\.venv\\Scripts\\python.exe",
+    "-B",
+    "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\switch69-diagnosis-20261018\\diagnose_switches.py",
+    "--root",
+    "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography",
+    "--run",
+    "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\offline-identity-20261017-v1",
+    "--truth",
+    "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\studio-10-pilot\\user-annotations\\formal-10hz-20261017\\studio-10.truth-10hz.frozen.json",
+    "--output",
+    "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\switch69-diagnosis-20261018"
+  ],
+  "inputs_before": {
+    "truth": {
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\studio-10-pilot\\user-annotations\\formal-10hz-20261017\\studio-10.truth-10hz.frozen.json",
+      "sha256": "845faf66c72b0308ca613f2424c59790e2ca407ac6c68002706ecfd150973d3e",
+      "bytes": 5574986
+    },
+    "score": {
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\offline-identity-20261017-v1\\scores\\studio-10-1280-10-offline-v1-roi-off.json",
+      "sha256": "31f5ba3568576428c1292ff8d46d48b1f9a040a7621f82ca9425ee2a4c5e8984",
+      "bytes": 58106
+    },
+    "prediction": {
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\offline-identity-20261017-v1\\predictions\\studio-10-1280-10-offline-v1-roi-off.json",
+      "sha256": "187336d2895f0f05c507e858a3b714b27446d7d380eca6790c1146d6d19939b1",
+      "bytes": 6321955
+    },
+    "signals": {
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\offline-identity-20261017-v1\\signals\\studio-10-1280-10-offline-v1-roi-off.json",
+      "sha256": "aa948e13852252ffec12d765e96bced0296713d4725497ab787a60abef50fdfb",
+      "bytes": 628629
+    },
+    "manifest": {
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\offline-identity-20261017-v1\\controls\\studio-10-inference.json",
+      "sha256": "46a52c0ae618eef0b13c6edde88928e2477846d20540a3581abf6c105e9bf024",
+      "bytes": 1741
+    },
+    "runner_lock": {
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\offline-identity-20261017-v1\\RUNNER_LOCK.json",
+      "sha256": "3b378ff16fa239e092466c7433a2e170d14af9ff4551187c2b8837dd7f2d42fa",
+      "bytes": 1110
+    },
+    "instructions": {
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\AGENTS.md",
+      "sha256": "fed0f9c4234dfb9845145559137a1efdd1d76623f2fb52da72cc0c126dae0ab9",
+      "bytes": 594
+    },
+    "workflow": {
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\docs\\development-workflow.html",
+      "sha256": "31d9f7559439b4b28d90e93a686b6731fc5800f5d1d9315bd51e31d4396d3754",
+      "bytes": 118777
+    },
+    "features": {
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\formal-baseline-20261017\\features\\studio-10-1280.json",
+      "sha256": "3e4cf8b40306845c758f953e30332139ad1eace2498f534c7eef05dc8aa5bee1",
+      "bytes": 121951667
+    },
+    "setup": {
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\formal-baseline-20261017\\controls\\studio-10-setup.json",
+      "sha256": "2800c479631726bd0df84441e7425f877b809080ee5ca3f9b507feeccdb01f24",
+      "bytes": 736
+    },
+    "schedule": {
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\formal-baseline-20261017\\controls\\studio-10-schedule.json",
+      "sha256": "40a65c2d1f37aecb06704d30e8366556f38fa850925c8578265d6a54d05bd777",
+      "bytes": 57684
+    },
+    "formal_metrics.py": {
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\offline-identity-20261017-v1\\runners\\formal_metrics.py",
+      "sha256": "4bf3aed2a590f7e15ff158f85740349470c89aaf9685a60689b452a5a4442d8e",
+      "bytes": 17565
+    },
+    "metrics.py": {
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\offline-identity-20261017-v1\\runners\\metrics.py",
+      "sha256": "45ebd31c1caa0be0e7577536aafa09a50e6513baed0511db716bc207dabb5b6a",
+      "bytes": 7881
+    },
+    "ground_truth.py": {
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\offline-identity-20261017-v1\\runners\\ground_truth.py",
+      "sha256": "af6f9673ba0ea5e80c2d53c8d3d923591ae9974510924005221440a6bacde799",
+      "bytes": 40746
+    },
+    "offline_identity.py": {
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\offline-identity-20261017-v1\\runners\\offline_identity.py",
+      "sha256": "1074ddc76745f3beb76ffbf7deeba2d48810e139b7f3537f0fa4dfdb1e4f0e66",
+      "bytes": 11675
+    }
+  },
+  "inputs_after_sha256": {
+    "truth": "845faf66c72b0308ca613f2424c59790e2ca407ac6c68002706ecfd150973d3e",
+    "score": "31f5ba3568576428c1292ff8d46d48b1f9a040a7621f82ca9425ee2a4c5e8984",
+    "prediction": "187336d2895f0f05c507e858a3b714b27446d7d380eca6790c1146d6d19939b1",
+    "signals": "aa948e13852252ffec12d765e96bced0296713d4725497ab787a60abef50fdfb",
+    "manifest": "46a52c0ae618eef0b13c6edde88928e2477846d20540a3581abf6c105e9bf024",
+    "runner_lock": "3b378ff16fa239e092466c7433a2e170d14af9ff4551187c2b8837dd7f2d42fa",
+    "instructions": "fed0f9c4234dfb9845145559137a1efdd1d76623f2fb52da72cc0c126dae0ab9",
+    "workflow": "31d9f7559439b4b28d90e93a686b6731fc5800f5d1d9315bd51e31d4396d3754",
+    "features": "3e4cf8b40306845c758f953e30332139ad1eace2498f534c7eef05dc8aa5bee1",
+    "setup": "2800c479631726bd0df84441e7425f877b809080ee5ca3f9b507feeccdb01f24",
+    "schedule": "40a65c2d1f37aecb06704d30e8366556f38fa850925c8578265d6a54d05bd777",
+    "formal_metrics.py": "4bf3aed2a590f7e15ff158f85740349470c89aaf9685a60689b452a5a4442d8e",
+    "metrics.py": "45ebd31c1caa0be0e7577536aafa09a50e6513baed0511db716bc207dabb5b6a",
+    "ground_truth.py": "af6f9673ba0ea5e80c2d53c8d3d923591ae9974510924005221440a6bacde799",
+    "offline_identity.py": "1074ddc76745f3beb76ffbf7deeba2d48810e139b7f3537f0fa4dfdb1e4f0e66"
+  },
+  "all_input_hashes_unchanged": true,
+  "opened_project_files": [
+    "c:\\users\\zhou_\\documents\\visualizing dance choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\formal-baseline-20261017\\controls\\studio-10-schedule.json",
+    "c:\\users\\zhou_\\documents\\visualizing dance choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\formal-baseline-20261017\\controls\\studio-10-setup.json",
+    "c:\\users\\zhou_\\documents\\visualizing dance choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\formal-baseline-20261017\\features\\studio-10-1280.json",
+    "c:\\users\\zhou_\\documents\\visualizing dance choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\offline-identity-20261017-v1\\controls\\studio-10-inference.json",
+    "c:\\users\\zhou_\\documents\\visualizing dance choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\offline-identity-20261017-v1\\predictions\\studio-10-1280-10-offline-v1-roi-off.json",
+    "c:\\users\\zhou_\\documents\\visualizing dance choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\offline-identity-20261017-v1\\runner_lock.json",
+    "c:\\users\\zhou_\\documents\\visualizing dance choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\offline-identity-20261017-v1\\runners\\formal_metrics.py",
+    "c:\\users\\zhou_\\documents\\visualizing dance choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\offline-identity-20261017-v1\\runners\\ground_truth.py",
+    "c:\\users\\zhou_\\documents\\visualizing dance choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\offline-identity-20261017-v1\\runners\\metrics.py",
+    "c:\\users\\zhou_\\documents\\visualizing dance choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\offline-identity-20261017-v1\\runners\\offline_identity.py",
+    "c:\\users\\zhou_\\documents\\visualizing dance choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\offline-identity-20261017-v1\\scores\\studio-10-1280-10-offline-v1-roi-off.json",
+    "c:\\users\\zhou_\\documents\\visualizing dance choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\offline-identity-20261017-v1\\signals\\studio-10-1280-10-offline-v1-roi-off.json",
+    "c:\\users\\zhou_\\documents\\visualizing dance choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\studio-10-pilot\\user-annotations\\formal-10hz-20261017\\studio-10.truth-10hz.frozen.json",
+    "c:\\users\\zhou_\\documents\\visualizing dance choreography\\agents.md",
+    "c:\\users\\zhou_\\documents\\visualizing dance choreography\\docs\\development-workflow.html"
+  ],
+  "write_boundary": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\switch69-diagnosis-20261018",
+  "media_access": "No media file opened; audit hook rejects pixel/video suffixes",
+  "method": "Replay unchanged frozen official evaluator; diagnostic recomputation of cosine values and source-frame geometry only; never generate or relabel predictions"
+}

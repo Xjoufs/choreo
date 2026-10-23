@@ -1,0 +1,23 @@
+{
+  "event": "command_execution",
+  "command": [
+    "C:\\Program Files\\Git\\bin\\bash.exe",
+    "C:/Users/zhou_/.codex/visualizations/2026/10/12/01a13127-bf86-73d3-bbe8-e1f3e44c61db/identity-relink-v2-20261018/repaired-candidate-v2_1/transaction/ROLLBACK.sh",
+    "C:/Users/zhou_/.codex/visualizations/2026/10/12/01a13127-bf86-73d3-bbe8-e1f3e44c61db/identity-relink-v2-20261018/repaired-candidate-v2_1/transaction/restored-copy.py"
+  ],
+  "cwd": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\identity-relink-v2-20261018\\repaired-candidate-v2_1\\transaction",
+  "startedAt": "2026-10-17T18:38:56.422Z",
+  "producerPath": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\research-command.mjs",
+  "producerSHA256": "429e0f947d00525bb670def5de5fcf53596cc59840b1f818990b440cb53568c8",
+  "exitCode": 0,
+  "error": null,
+  "pid": 18188,
+  "signal": null,
+  "endedAt": "2026-10-17T18:38:56.547Z",
+  "stdoutPath": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\identity-relink-v2-20261018\\repaired-candidate-v2_1\\transaction\\commands\\ROLLBACK_SCRIPT-retry1.json.stdout.log",
+  "stderrPath": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\identity-relink-v2-20261018\\repaired-candidate-v2_1\\transaction\\commands\\ROLLBACK_SCRIPT-retry1.json.stderr.log",
+  "stdout": "RESTORED_PRISTINE_BYTES\n",
+  "stderr": "",
+  "stdoutSHA256": "022a4dd4dc30328bd2d715205212bfed1a0166400dc7cdda0c8cb6ee19e8be2b",
+  "stderrSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+}

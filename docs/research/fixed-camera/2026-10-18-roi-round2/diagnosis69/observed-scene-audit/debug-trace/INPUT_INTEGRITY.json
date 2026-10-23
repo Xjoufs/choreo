@@ -1,0 +1,60 @@
+{
+  "all_inputs_unchanged": true,
+  "inputs": {
+    "manifest": {
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\offline-identity-20261017-v1\\controls\\studio-10-inference.json",
+      "sha256": "46a52c0ae618eef0b13c6edde88928e2477846d20540a3581abf6c105e9bf024"
+    },
+    "source": {
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\offline-identity-20261017-v1\\runners\\offline_identity.py",
+      "sha256": "1074ddc76745f3beb76ffbf7deeba2d48810e139b7f3537f0fa4dfdb1e4f0e66"
+    },
+    "prediction": {
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\offline-identity-20261017-v1\\predictions\\studio-10-1280-10-offline-v1-roi-off.json",
+      "sha256": "187336d2895f0f05c507e858a3b714b27446d7d380eca6790c1146d6d19939b1"
+    },
+    "score": {
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\offline-identity-20261017-v1\\scores\\studio-10-1280-10-offline-v1-roi-off.json",
+      "sha256": "31f5ba3568576428c1292ff8d46d48b1f9a040a7621f82ca9425ee2a4c5e8984"
+    },
+    "signals": {
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\offline-identity-20261017-v1\\signals\\studio-10-1280-10-offline-v1-roi-off.json",
+      "sha256": "aa948e13852252ffec12d765e96bced0296713d4725497ab787a60abef50fdfb"
+    },
+    "lock": {
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\offline-identity-20261017-v1\\RUNNER_LOCK.json",
+      "sha256": "3b378ff16fa239e092466c7433a2e170d14af9ff4551187c2b8837dd7f2d42fa"
+    },
+    "features": {
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\formal-baseline-20261017\\features\\studio-10-1280.json",
+      "sha256": "3e4cf8b40306845c758f953e30332139ad1eace2498f534c7eef05dc8aa5bee1"
+    },
+    "setup": {
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\formal-baseline-20261017\\controls\\studio-10-setup.json",
+      "sha256": "2800c479631726bd0df84441e7425f877b809080ee5ca3f9b507feeccdb01f24"
+    },
+    "schedule": {
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\formal-baseline-20261017\\controls\\studio-10-schedule.json",
+      "sha256": "40a65c2d1f37aecb06704d30e8366556f38fa850925c8578265d6a54d05bd777"
+    },
+    "event_boundary": {
+      "path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\switch69-diagnosis-20261018\\observed-scene-audit\\EARLIEST_FAILURE_BOUNDARY.json",
+      "sha256": "8788ad0f454631f11b9416316f56841bf8e9c14e51a09025c50d604f6dd77bbd"
+    },
+    "visual_audit": {
+      "path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\switch69-diagnosis-20261018\\observed-scene-audit\\SCENE_AUDIT_69.json",
+      "sha256": "35b98a58ad304ae62d336bce25e54c7b8aed117ab659b33361064fc0dfeb5e5f"
+    },
+    "truth": {
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\studio-10-pilot\\user-annotations\\formal-10hz-20261017\\studio-10.truth-10hz.frozen.json",
+      "sha256": "845faf66c72b0308ca613f2424c59790e2ca407ac6c68002706ecfd150973d3e"
+    }
+  },
+  "media_open_attempts": [],
+  "solver_truth_read": false,
+  "command": [
+    "C:\\Users\\zhou_\\.codex\\worktrees\\51e2\\Visualizing Dance Choreography\\.tmp-tests\\mainline-20261007\\reid-runtime\\.venv\\Scripts\\python.exe",
+    "-B",
+    "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\switch69-diagnosis-20261018\\observed-scene-audit\\debug-trace\\trace_event56.py"
+  ]
+}

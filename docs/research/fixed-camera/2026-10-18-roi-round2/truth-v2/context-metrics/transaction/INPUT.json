@@ -1,0 +1,80 @@
+{
+  "truth": {
+    "schema": "fixed-camera-human-truth-v2",
+    "asset_id": "synthetic",
+    "truth_authority": "human_image_review",
+    "status": "COMPLETE",
+    "annotation_frame_indices": [
+      0
+    ],
+    "expected_k": 1,
+    "pending": {
+      "unreviewed_frame_indices": []
+    },
+    "frames": [
+      {
+        "source_frame_index": 0,
+        "pts": 0,
+        "detector_ran": true,
+        "truth": [
+          {
+            "frame_index": 0,
+            "object_id": "main-1",
+            "role": "target",
+            "dancer_id": 1,
+            "bbox": [
+              0,
+              0,
+              10,
+              10
+            ],
+            "visibility": "visible",
+            "provenance": "user_detection",
+            "user_confirmed": true,
+            "occlusion_context": true,
+            "context_review": {
+              "authority": "agent_reviewed",
+              "actual_image_viewed": true,
+              "basis": "Synthetic independently reviewed visible torso region.",
+              "receipt_ids": [
+                "synthetic-receipt"
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "predictions": [
+    {
+      "frame_index": 0,
+      "pts": 0,
+      "track_id": "t1",
+      "dancer_id": 1,
+      "bbox": [
+        0,
+        0,
+        10,
+        4
+      ],
+      "provenance": "observed"
+    }
+  ],
+  "detections": [
+    {
+      "frame_index": 0,
+      "pts": 0,
+      "detector_ran": true,
+      "detections": [
+        {
+          "bbox": [
+            0,
+            0,
+            10,
+            4
+          ]
+        }
+      ]
+    }
+  ]
+}

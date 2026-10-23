@@ -1,0 +1,106 @@
+[
+  {
+    "review_index": 358,
+    "action": "visible",
+    "bbox": [
+      891,
+      478,
+      992,
+      787
+    ],
+    "occlusion_context": true,
+    "basis": "白背心花裤3号前倾，完整头胸腹与自身双腿可辨，左肩臂受4号遮挡，向下补到本人鞋端。"
+  },
+  {
+    "review_index": 359,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": true,
+    "basis": "黑图案上衣灰裤4号伏地，原框覆盖头躯干及展开灰裤双腿，左前臂局部被前方1号黑裤挡住。"
+  },
+  {
+    "review_index": 360,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": true,
+    "basis": "灰裤4号伏地向左探臂，原框包含可见头背、双腿和鞋，左手边缘被1号遮挡。"
+  },
+  {
+    "review_index": 361,
+    "action": "visible",
+    "bbox": [
+      1190,
+      660,
+      1665,
+      829
+    ],
+    "occlusion_context": false,
+    "basis": "灰上衣白裤5号横卧前景，框含本人举起手指、头躯干、白裤双腿与右伸手，未借后方2号身体扩框。"
+  },
+  {
+    "review_index": 362,
+    "action": "visible",
+    "bbox": [
+      1192,
+      739,
+      1660,
+      834
+    ],
+    "occlusion_context": false,
+    "basis": "前景白裤5号横卧，左界到本人鞋、上界到可归属弯臂，排除后方2号黑短裤与腿。"
+  },
+  {
+    "review_index": 363,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": false,
+    "basis": "灰系结上衣黑短裤2号伏地伸腿，头躯干、左伸腿及鞋均在原框，未见实际遮挡主体。"
+  },
+  {
+    "review_index": 364,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": false,
+    "basis": "棕马尾黑图案上衣灰裤4号站立转身，原框包络本人头臂躯干和双脚。"
+  },
+  {
+    "review_index": 365,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": false,
+    "basis": "白背心花裤3号前排站立，原框覆盖头肩、双臂、花裤双腿和鞋。"
+  },
+  {
+    "review_index": 366,
+    "action": "visible",
+    "bbox": [
+      1080,
+      438,
+      1228,
+      840
+    ],
+    "occlusion_context": true,
+    "basis": "灰上衣白裤5号在4号后侧，补入可辨头部、左臂及左脚，不把前方4号灰裤身体当成白裤延长。"
+  },
+  {
+    "review_index": 367,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": true,
+    "basis": "白裤5号站在4号左后方，头躯干及可见白裤腿脚由原框包络，右侧被4号部分遮挡。"
+  },
+  {
+    "review_index": 368,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": true,
+    "basis": "黑短发灰上衣白裤5号在右后排，原框覆盖可见本人头躯干腿脚，右缘由4号遮挡截断。"
+  },
+  {
+    "review_index": 369,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": false,
+    "basis": "灰系结上衣黑短裤2号独立站位，头臂、躯干、裸腿及鞋均在原框。"
+  }
+]

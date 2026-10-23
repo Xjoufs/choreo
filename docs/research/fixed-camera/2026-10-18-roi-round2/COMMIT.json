@@ -1,0 +1,48 @@
+{
+  "status": "ROI_RESULTS_COMPLETE_TRUTH_V2_AWAITS_5_HUMAN_POINTS",
+  "current": {
+    "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\CURRENT.json",
+    "sha256": "2566d31ed0071ed118bb9f5b3f9f2c74e82787b5ed1db4b561466ffa3ae4424b",
+    "bytes": 63811
+  },
+  "status_file": {
+    "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\STATUS.json",
+    "sha256": "8f110455bc16ca3afe689c3a8ac905d6e888c456de86a820c308e435ed4443f5",
+    "bytes": 64364
+  },
+  "roles": {
+    "MODIFIED_FILE": {
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\SUITE_POLICY.json",
+      "sha256": "f1d4b38ace66fc79fd336c806dad8e49f9b495a8a224e769ff33119966033087",
+      "bytes": 23028
+    },
+    "DIFF_FILE": {
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\policy-transaction\\DIFF.patch",
+      "sha256": "02802563131023194464306f0a33807a03f62b6981e1227a8b5b2c8b6ace76b9",
+      "bytes": 45058
+    },
+    "VERIFICATION": {
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\policy-transaction\\VERIFICATION.txt",
+      "sha256": "7d020851d036958309877a373d6e188530938e0fc9e218b75461a3eec13e3d9d",
+      "bytes": 3595336
+    },
+    "ROLLBACK": {
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\policy-transaction\\ROLLBACK.sh",
+      "sha256": "f069b0055de904caa5fb18428dcfe4ee5d046bd0e9f6a1100c894646963b8ddd",
+      "bytes": 315
+    }
+  },
+  "controller_execution": {
+    "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\roi-relink-round2-20261018\\commands\\pending-gate.json",
+    "sha256": "ce67ab81b2f64d4b020dcf3759499eeb9951f1bb331309e7733a7779af0cbb93",
+    "bytes": 2889
+  },
+  "evidence": {
+    "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\roi-relink-round2-20261018\\EVIDENCE.json",
+    "sha256": "3b49cae3fd3b7dd0ab7b0ce897f915806a7e56e059d9ab7cc252eb848cd26f8c",
+    "bytes": 18929
+  },
+  "original_source_hashes_unchanged": true,
+  "studio06_allocation_started": false,
+  "formal_truth_v2_frozen": false
+}

@@ -1,0 +1,10 @@
+{
+  "completed": 74,
+  "counts": {
+    "visible": 27,
+    "needs_human": 19,
+    "keep": 25,
+    "occluded": 3
+  },
+  "persisted_pixels": false
+}

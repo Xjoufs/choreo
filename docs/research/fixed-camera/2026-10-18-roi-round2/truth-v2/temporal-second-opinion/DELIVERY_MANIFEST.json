@@ -1,0 +1,56 @@
+{
+  "schema": "temporal-second-opinion-delivery-v1",
+  "count": 23,
+  "counts": {
+    "needs_human": 2,
+    "occluded": 1,
+    "visible": 20
+  },
+  "unresolved": [
+    124,
+    139
+  ],
+  "occluded": [
+    175
+  ],
+  "partial_core_only": [
+    352
+  ],
+  "receipts": 57,
+  "red_qa": 22,
+  "context_or_zoom": 35,
+  "roles": {
+    "MODIFIED_FILE": {
+      "path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\transaction\\MODIFIED_FILE.json",
+      "sha256": "5d6150705f549f4647fc1bede41a81ed157aa829215337a6dc31b90a61c031d9"
+    },
+    "DIFF_FILE": {
+      "path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\transaction\\DIFF_FILE.patch",
+      "sha256": "3e803467e3318cac1a09e6052ad78e03ca15a07169e44b6d79116c6acd75bd0d"
+    },
+    "VERIFICATION": {
+      "path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\transaction\\VERIFICATION.txt",
+      "sha256": "05d27798ed542f08c9177bef75726a0e04c62c049ff33453e235a422ae97885f"
+    },
+    "ROLLBACK": {
+      "path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\transaction\\ROLLBACK.sh",
+      "sha256": "2387807d747c3d7492cf62813b3a41d6016c355b24d78f8b288f80f834d73cf0"
+    }
+  },
+  "files": {
+    "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\decisions.json": "5d6150705f549f4647fc1bede41a81ed157aa829215337a6dc31b90a61c031d9",
+    "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\receipts.json": "1b4b43a1868ad0f641826a5403bb416a02a6bb896e2954d43c6b60a836f24476",
+    "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\SOURCE_SNAPSHOT.json": "847b60c77189473b7cba0ff09484f0a0e53e685e8a3c88186bf006e32897807f",
+    "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\REVIEW_FREEZE.json": "b0dc6981639704c44a2aa744609d7f2b5964301fd244df57794ee5f34fc2ef65",
+    "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\README.md": "08f6f3c7953f608dd26516f2976238c476b446f77092ee97faeb5a78a8c1ddf0",
+    "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\prepare_snapshot.py": "c2ea340fb65ad798166d61a871840d1f1b8609bec5a0fdd5bbbf063ef91879e0",
+    "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\render_temporal.py": "3343e152dbed00129f86797617aea3f0123a12c10abab32f594a8ff9a20cc969",
+    "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\finalize_review.py": "5e4cad24af3153efcef9f34f4567a16369043d49a58f734aa52d43609381a82d",
+    "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\verify_review.py": "0213b07fead208c5265c40861c4229e38f4dcb48b875d11fc764787981b89879"
+  },
+  "all_visible_have_matching_emitted_red_qa": true,
+  "no_source_pixel_files": true,
+  "original_decisions_written": false,
+  "candidate_or_scoring_written": false,
+  "protected_final_artifacts_unchanged": true
+}

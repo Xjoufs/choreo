@@ -1,0 +1,25 @@
+{
+  "event": "command_execution",
+  "command": [
+    "C:\\Users\\zhou_\\.codex\\worktrees\\51e2\\Visualizing Dance Choreography\\.tmp-tests\\mainline-20261007\\reid-runtime\\.venv\\Scripts\\python.exe",
+    "-B",
+    "-X",
+    "utf8",
+    "verify_amendment.py"
+  ],
+  "cwd": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-amendment-310-355",
+  "startedAt": "2026-10-17T19:18:56.476Z",
+  "producerPath": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\research-command.mjs",
+  "producerSHA256": "429e0f947d00525bb670def5de5fcf53596cc59840b1f818990b440cb53568c8",
+  "exitCode": 0,
+  "error": null,
+  "pid": 33856,
+  "signal": null,
+  "endedAt": "2026-10-17T19:18:56.598Z",
+  "stdoutPath": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-amendment-310-355\\verify.command.json.stdout.log",
+  "stderrPath": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-amendment-310-355\\verify.command.json.stderr.log",
+  "stdout": "{\"amendments_sha256\": \"c4e5d60e14c0770bd445b0b991f1b150446e46027b3808ff41e1f5a9b45e737d\", \"event\": \"independent_core_amendment_verified\", \"freeze_sha256\": \"aecd1c78ad472d593fb9a456dbd02e70f507afc0660e699ef850a81d816bde2d\", \"manifest_sha256\": \"4a967563a22f4045b0d7767616cc6b8c53e7fa98dda9b194ad6a7968b319dc2c\", \"roles\": {\"DIFF_FILE\": {\"path\": \"C:\\\\Users\\\\zhou_\\\\.codex\\\\visualizations\\\\2026\\\\10\\\\12\\\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\\\truth-v2-20261018\\\\temporal-amendment-310-355\\\\transaction\\\\DIFF_FILE.patch\", \"sha256\": \"feaca92573a2dd3cc06c8d7496c69048f37cd27595c459fb63cf6dd37bfc4f33\"}, \"MODIFIED_FILE\": {\"path\": \"C:\\\\Users\\\\zhou_\\\\.codex\\\\visualizations\\\\2026\\\\10\\\\12\\\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\\\truth-v2-20261018\\\\temporal-amendment-310-355\\\\transaction\\\\MODIFIED_FILE.json\", \"sha256\": \"df613ddb9327fb18bda8818e7d3f2c01b2c55e3bd9276ab899cdfbd3a67fa52f\"}, \"ROLLBACK\": {\"path\": \"C:\\\\Users\\\\zhou_\\\\.codex\\\\visualizations\\\\2026\\\\10\\\\12\\\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\\\truth-v2-20261018\\\\temporal-amendment-310-355\\\\transaction\\\\ROLLBACK.sh\", \"sha256\": \"2387807d747c3d7492cf62813b3a41d6016c355b24d78f8b288f80f834d73cf0\"}, \"VERIFICATION\": {\"path\": \"C:\\\\Users\\\\zhou_\\\\.codex\\\\visualizations\\\\2026\\\\10\\\\12\\\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\\\truth-v2-20261018\\\\temporal-amendment-310-355\\\\transaction\\\\VERIFICATION.txt\", \"sha256\": \"a6e890829380ba1de11925b5ae597c60bef92be22b9c1765ba806c14a8664d5e\"}}}\r\n",
+  "stderr": "",
+  "stdoutSHA256": "d31293b2172c4350423b28a9519504737e3b4c9711e537a9905005f5f026e4ed",
+  "stderrSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+}

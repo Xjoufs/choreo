@@ -1,0 +1,68 @@
+[
+  {
+    "review_index": 562,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": false,
+    "basis": "黑发灰上衣白裤5号侧身转向左，原框完整含本人头、收臂躯干和白裤鞋，旁人未实际遮住主体。"
+  },
+  {
+    "review_index": 563,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": true,
+    "basis": "白背心花裤3号在5号及1号后，原框含本人可见头、白衣胸腹、花裤腿鞋，两侧手臂边缘受前人遮挡。"
+  },
+  {
+    "review_index": 564,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": true,
+    "basis": "3号白背心花裤后排侧身，原框包含可见头、胸腰与花裤鞋，左侧被5号、右侧被1号局部遮住。"
+  },
+  {
+    "review_index": 565,
+    "action": "visible",
+    "bbox": [
+      1197,
+      438,
+      1280,
+      824
+    ],
+    "occlusion_context": true,
+    "basis": "后排白背心花裤3号头胸腹清楚，补旧框下方本人花裤小腿与素白鞋，不借前景1号大白鞋延长。"
+  },
+  {
+    "review_index": 566,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": true,
+    "basis": "灰系结上衣黑短裤2号在1号后举掌，原框含可见头、灰衣胸腹和裸腿条纹鞋，左侧被1号黑衣身体遮挡。"
+  },
+  {
+    "review_index": 567,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": true,
+    "basis": "2号浅发灰系结上衣与黑短裤裸腿在1号右后可辨，原框覆盖本人头、举掌及条纹鞋，左半身受挡。"
+  },
+  {
+    "review_index": 568,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": true,
+    "basis": "灰系结上衣黑短裤2号转身居后，原框含本人头胸腹、前臂、裸腿及条纹鞋，左边被1号挡住。"
+  },
+  {
+    "review_index": 569,
+    "action": "visible",
+    "bbox": [
+      1390,
+      430,
+      1467,
+      858
+    ],
+    "occlusion_context": true,
+    "basis": "白背心花裤3号在2号后，补本人黑发发顶及后侧花裤腿素白鞋，胸腰和左腿被2号局部遮挡，不借2号条纹鞋。"
+  }
+]

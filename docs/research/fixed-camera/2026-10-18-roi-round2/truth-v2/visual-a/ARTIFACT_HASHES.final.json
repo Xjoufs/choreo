@@ -1,0 +1,79 @@
+{
+  "scope": [
+    0,
+    284
+  ],
+  "decisions_count": 285,
+  "indices_unique": 285,
+  "indices_contiguous": true,
+  "status_counts": {
+    "visible": 273,
+    "needs_human": 6,
+    "occluded": 5,
+    "keep": 1
+  },
+  "receipt_count": 70,
+  "persisted_pixels": false,
+  "source_review_coverage": 285,
+  "patch_qa_coverage": 264,
+  "freeze_eligible": false,
+  "original_truth_sha256": "845faf66c72b0308ca613f2424c59790e2ca407ac6c68002706ecfd150973d3e",
+  "original_truth_hash_unchanged": true,
+  "inventory_sha256": "0f7b33718e9578d536cd2760a2b53d11072bf9f21c07daf0678c09f630fb8e61",
+  "files": [
+    {
+      "path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\visual-a\\decisions.json",
+      "bytes": 150499,
+      "sha256": "ff9023d966ad05184cf5835e05c48c6695a2bf4369fd0080aec70340cbfa333d",
+      "reopened": true
+    },
+    {
+      "path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\visual-a\\receipts.json",
+      "bytes": 233334,
+      "sha256": "f2bfb700429a69f6baab162d2a59c79d9b23d30e295cf4e3afe0c421f9aa8038",
+      "reopened": true
+    },
+    {
+      "path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\visual-a\\receipts.final-raw.json",
+      "bytes": 242560,
+      "sha256": "24553865daeceee26aaec545c988aec35a886d8423dcb049803d6a5954a6ad27",
+      "reopened": true
+    },
+    {
+      "path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\visual-a\\review_groups.json",
+      "bytes": 54879,
+      "sha256": "c46e5b0fa22efbd50e59f97172998ab2bc22e09c797c65c7ab1158a7eaaf7b1c",
+      "reopened": true
+    },
+    {
+      "path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\visual-a\\corrections.json",
+      "bytes": 4820,
+      "sha256": "398f01bf922a45a4081c9f1e8889656c1519c979e28d489fa0f6f299360a7e30",
+      "reopened": true
+    },
+    {
+      "path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\visual-a\\coverage.json",
+      "bytes": 310,
+      "sha256": "9c5e48d2c9911fc456cc359b6ddb9f1293fe25678c106a74dfb5586d81122929",
+      "reopened": true
+    },
+    {
+      "path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\visual-a\\CHECKPOINT.json",
+      "bytes": 2650,
+      "sha256": "d1f718bf7c9b27cafb9b8d965ce0eae974a6ce9e100957ec3859ca4d44442222",
+      "reopened": true
+    },
+    {
+      "path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\visual-a\\expand.py",
+      "bytes": 2912,
+      "sha256": "07aabd0dc941ec42d2a4f2495dc9c0c8e8b46fc7f0a688db3e60514e1f9578b6",
+      "reopened": true
+    },
+    {
+      "path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\visual-a\\verify_render.py",
+      "bytes": 3626,
+      "sha256": "62a73855dce028e5d80111a6d922941a2ac9b5b44221d40c37a31d0ec3a69970",
+      "reopened": true
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "event": "root_independent_roi_result_check",
+  "recorded_files_checked": 264,
+  "hash_mismatches": [],
+  "actual_score_events_checked": 48,
+  "all_exit_zero_and_literal_logs_match": true,
+  "rows_per_video": [
+    24,
+    24
+  ],
+  "all_unique_configs": true,
+  "no_average": true,
+  "roi_cert_prediction_count": 48
+}

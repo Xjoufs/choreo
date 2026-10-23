@@ -1,0 +1,25 @@
+{
+  "event": "command_execution",
+  "command": [
+    "C:\\Users\\zhou_\\.codex\\worktrees\\51e2\\Visualizing Dance Choreography\\.tmp-tests\\mainline-20261007\\reid-runtime\\.venv\\Scripts\\python.exe",
+    "-B",
+    "-X",
+    "utf8",
+    "prepare_snapshot.py"
+  ],
+  "cwd": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion",
+  "startedAt": "2026-10-17T18:54:42.337Z",
+  "producerPath": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\research-command.mjs",
+  "producerSHA256": "429e0f947d00525bb670def5de5fcf53596cc59840b1f818990b440cb53568c8",
+  "exitCode": 0,
+  "error": null,
+  "pid": 26900,
+  "signal": null,
+  "endedAt": "2026-10-17T18:54:42.438Z",
+  "stdoutPath": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\snapshot.command.json.stdout.log",
+  "stderrPath": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\temporal-second-opinion\\snapshot.command.json.stderr.log",
+  "stdout": "{\"event\": \"unresolved_points_snapshotted\", \"count\": 23, \"indices\": [124, 139, 175, 284, 287, 291, 301, 303, 304, 305, 306, 307, 310, 324, 336, 342, 345, 347, 348, 350, 351, 352, 355], \"snapshot_sha256\": \"847b60c77189473b7cba0ff09484f0a0e53e685e8a3c88186bf006e32897807f\"}\r\n",
+  "stderr": "",
+  "stdoutSHA256": "247717477073ca3b1b38ed15dc0d15afa78cfed9440e30c9fa133bff1f1c1eec",
+  "stderrSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+}

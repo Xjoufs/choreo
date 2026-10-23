@@ -1,0 +1,22 @@
+{
+  "event": "command_execution",
+  "command": [
+    "node",
+    "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\merge_reviews.mjs"
+  ],
+  "cwd": "C:\\Users\\zhou_\\.codex\\worktrees\\3aba\\Visualizing Dance Choreography",
+  "startedAt": "2026-10-17T19:25:33.902Z",
+  "producerPath": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\research-command.mjs",
+  "producerSHA256": "429e0f947d00525bb670def5de5fcf53596cc59840b1f818990b440cb53568c8",
+  "exitCode": 0,
+  "error": null,
+  "pid": 33012,
+  "signal": null,
+  "endedAt": "2026-10-17T19:25:33.998Z",
+  "stdoutPath": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\MERGE.command.json.stdout.log",
+  "stderrPath": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\MERGE.command.json.stderr.log",
+  "stdout": "{\"event\":\"image_review_merge_validated\",\"rows\":570,\"human_adoptions\":5,\"unresolved\":[124,139,496,497,500],\"receipts\":248,\"out\":\"C:\\\\Users\\\\zhou_\\\\.codex\\\\visualizations\\\\2026\\\\10\\\\12\\\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\\\truth-v2-20261018\\\\merged-v2\"}\n",
+  "stderr": "",
+  "stdoutSHA256": "7dd02d4c26e2603ca3e2fa87b5a3a692a6c11ef84fe37a60a314bfdc37970a14",
+  "stderrSHA256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+}

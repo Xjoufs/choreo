@@ -1,0 +1,34 @@
+{
+  "schema": "studio10-b-v2-verification-ledger",
+  "scope": "Read-only metadata coverage and original integrity verification; not a freeze or independent human acceptance.",
+  "prelaunch_error": {
+    "source": "Node REPL expression before any child launch",
+    "literal_error": "process is not defined",
+    "exit_status": null,
+    "corrected_by": "PowerShell node invocation"
+  },
+  "command": "node \"C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\visual-b-envelope-v2\\verify_full.mjs\"",
+  "input": [],
+  "stdout": "{\n  \"status\": \"PASS_METADATA_COVERAGE_AND_ORIGINAL_INTEGRITY\",\n  \"completed\": 285,\n  \"counts\": {\n    \"visible\": 92,\n    \"needs_human\": 22,\n    \"keep\": 165,\n    \"occluded\": 6\n  },\n  \"provenance_counts\": {\n    \"agent_reviewed\": 284,\n    \"human\": 1\n  },\n  \"occlusion_context_counts\": {\n    \"true\": 184,\n    \"false\": 101\n  },\n  \"receipts\": 143,\n  \"displayed_receipts\": 140,\n  \"original_integrity_checks\": [\n    {\n      \"path\": \"C:\\\\Users\\\\zhou_\\\\.codex\\\\visualizations\\\\2026\\\\10\\\\12\\\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\\\truth-v2-20261018\\\\OVERLAP_INVENTORY.json\",\n      \"sha256\": \"0f7b33718e9578d536cd2760a2b53d11072bf9f21c07daf0678c09f630fb8e61\"\n    },\n    {\n      \"path\": \"C:\\\\Users\\\\zhou_\\\\.codex\\\\visualizations\\\\2026\\\\10\\\\12\\\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\\\truth-v2-20261018\\\\PUBLIC_TASKS.current-source-paths.json\",\n      \"sha256\": \"a346302881a2364c9604899af40086d88659a769e3d2bdf9e1942ff725ec69dc\"\n    },\n    {\n      \"path\": \"C:\\\\Users\\\\zhou_\\\\Documents\\\\Visualizing Dance Choreography\\\\.tmp-tests\\\\research\\\\2026-10-13-fixed-camera-tracking\\\\studio-10-pilot\\\\user-annotations\\\\formal-10hz-20261017\\\\studio-10.truth-10hz.frozen.json\",\n      \"sha256\": \"845faf66c72b0308ca613f2424c59790e2ca407ac6c68002706ecfd150973d3e\"\n    },\n    {\n      \"path\": \"C:\\\\Users\\\\zhou_\\\\.codex\\\\visualizations\\\\2026\\\\10\\\\12\\\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\\\truth-v2-20261018\\\\visual-b\\\\decisions.json\",\n      \"sha256\": \"223a1795b462a4f32a98120ba64d747dc02c0a46f4b14a65d90a6eca054b4dfe\"\n    },\n    {\n      \"path\": \"C:\\\\Users\\\\zhou_\\\\.codex\\\\visualizations\\\\2026\\\\10\\\\12\\\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\\\truth-v2-20261018\\\\visual-b\\\\receipts.json\",\n      \"sha256\": \"44bcda7c53b764b17f6fdc010190c733a16e962b52327ba54dacc6b653fd65a7\"\n    }\n  ],\n  \"hashes\": {\n    \"C:\\\\Users\\\\zhou_\\\\.codex\\\\visualizations\\\\2026\\\\10\\\\12\\\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\\\truth-v2-20261018\\\\visual-b-envelope-v2\\\\decisions.full.json\": \"f9a9de2a07597b016c1501f5457871d529aa90ff4f6769a04cb35447ea20a216\",\n    \"C:\\\\Users\\\\zhou_\\\\.codex\\\\visualizations\\\\2026\\\\10\\\\12\\\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\\\truth-v2-20261018\\\\visual-b-envelope-v2\\\\receipts.full.json\": \"ade63656123cab5700934d2637f0819a92d3def973c38ab44f63172953643a06\",\n    \"C:\\\\Users\\\\zhou_\\\\.codex\\\\visualizations\\\\2026\\\\10\\\\12\\\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\\\truth-v2-20261018\\\\visual-b-envelope-v2\\\\COVERAGE.full.json\": \"917b1ecaf7b99f43dde6850cd7e64117a195a9ca8b2b7c86bce655b292fec22a\",\n    \"C:\\\\Users\\\\zhou_\\\\.codex\\\\visualizations\\\\2026\\\\10\\\\12\\\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\\\truth-v2-20261018\\\\visual-b-envelope-v2\\\\verify_full.mjs\": \"874aeeb6797d0431ccee7313a8b7d9e554030861e3ad0ab11bea5452fd478b4f\"\n  },\n  \"frozen\": false,\n  \"persisted_pixels\": false,\n  \"scope\": \"Metadata, receipt linkage and original integrity verified. Pixel judgments remain reviewer decisions; unresolved entries are not frozen.\"\n}\n",
+  "stderr": "",
+  "exit_status": 0,
+  "command_execution_chunk_id": "3e7a84",
+  "counts": {
+    "keep": 165,
+    "visible": 92,
+    "occluded": 6,
+    "needs_human": 22
+  },
+  "complete_indices": [
+    285,
+    569
+  ],
+  "source_counts": {
+    "agent_reviewed": 284,
+    "human": 1
+  },
+  "preserved_human": "B17/f4437; review_index=473; occluded",
+  "candidate_files_stopped_changing": true,
+  "truth_frozen": false,
+  "persisted_pixels": false
+}

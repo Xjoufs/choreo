@@ -1,0 +1,15 @@
+{
+  "completed": 38,
+  "range": [
+    285,
+    321
+  ],
+  "calibration_extra": 473,
+  "counts": {
+    "visible": 9,
+    "needs_human": 9,
+    "keep": 18,
+    "occluded": 2
+  },
+  "persisted_pixels": false
+}

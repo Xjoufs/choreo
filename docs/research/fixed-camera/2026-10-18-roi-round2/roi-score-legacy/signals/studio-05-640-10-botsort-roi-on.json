@@ -1,0 +1,46 @@
+{
+  "asset_id": "studio-05",
+  "ground_truth_read": false,
+  "input_sha256": {
+    "predictions": "af80003a8cd2c4eaae080ffd7c1f4e20ca0a34684d42ef94ed68730852832b96",
+    "schedule": "a76ca6e01fe591ad690b66c669c0810bcdf48bbf3b7418d6189a65119d4a5373",
+    "setup": "847a377facf3384b6370f89741b28e73887d7997d307268af87d0adc1f4796f3"
+  },
+  "rules": {
+    "long_missing_basis": "first missing sampled PTS to first returned output PTS",
+    "long_missing_strictly_greater_than_seconds": 1.0,
+    "merge_gap_seconds": 0.5,
+    "merge_requires": "same reason, dancer set and raw track set",
+    "overlap_iou_strictly_greater_than": 0.3,
+    "overlap_scope": "at least one setup-selected dancer; unseeded-only pairs are statistics, not issues",
+    "predicted_output_handling": "counts as an output; geometry may still trigger overlap",
+    "separation_requires": "both raw tracks present; missing does not prove separation"
+  },
+  "schema": "fixed-camera-inference-review-signals-v1",
+  "signals": [],
+  "source_sha256": "78b4d4f978d579a2a6153b59a81af6950a11cf30a4d0b7734850a28285c22cf5",
+  "status": "FROZEN_INFERENCE_ONLY_SIGNALS",
+  "summary": {
+    "minute_count_basis": "item start PTS; 60-second bins anchored at first scheduled PTS",
+    "per_minute": [
+      {
+        "end_pts": 10.516244,
+        "review_item_count": 0,
+        "start_pts": 0.0
+      }
+    ],
+    "review_item_count": 0,
+    "review_items_per_minute": 0.0,
+    "review_union_span_seconds": 0.0,
+    "schedule_span_seconds": 10.516244,
+    "span_basis": "recorded sample endpoints only; point signals have zero measured span",
+    "summed_item_span_seconds": 0,
+    "trigger_sample_count": 0,
+    "unseeded_only_overlap_samples": 0
+  },
+  "unimplemented": [
+    "appearance_disagreement",
+    "forward_backward_consistency"
+  ],
+  "unresolved_overlap_pairs": []
+}

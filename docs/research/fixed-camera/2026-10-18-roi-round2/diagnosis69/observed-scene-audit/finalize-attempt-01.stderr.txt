@@ -1,0 +1,7 @@
+Traceback (most recent call last):
+  File "C:\Users\zhou_\.codex\visualizations\2026\10\12\01a13127-bf86-73d3-bbe8-e1f3e44c61db\switch69-diagnosis-20261018\observed-scene-audit\finalize_scene_audit.py", line 184, in <module>
+    main()
+  File "C:\Users\zhou_\.codex\visualizations\2026\10\12\01a13127-bf86-73d3-bbe8-e1f3e44c61db\switch69-diagnosis-20261018\observed-scene-audit\finalize_scene_audit.py", line 39, in main
+    assert sha(source["sourcePath"]) == source["sourceSHA256"]
+               ~~~~~~^^^^^^^^^^^^^^
+KeyError: 'sourcePath'

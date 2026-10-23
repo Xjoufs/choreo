@@ -1,0 +1,417 @@
+{
+  "status": "ROI_RESULTS_COMPLETE_TRUTH_V2_AWAITS_5_HUMAN_POINTS",
+  "roi_pairs_per_video": 24,
+  "roi_on_score_events": 48,
+  "studio10_truth_basis": "Historical frozen v1, not new v2",
+  "candidate_quality_goal_met": false,
+  "existing_alarm_replaced": false,
+  "candidate_comparability_notice": "New prefix margin is not the legacy global min-marginal. Legacy shadow union retained; no claim 480-to-under50 achieved.",
+  "diagnostic_switch_rows": 69,
+  "diagnostic_video_times": 49,
+  "visual_review_rows": 570,
+  "exact_human_adoptions": 5,
+  "truth_v2": {
+    "status": "PENDING_HUMAN_CONFIRMATION",
+    "reviewed_inventory_rows": 570,
+    "decision_counts": {
+      "keep": 410,
+      "occluded": 16,
+      "visible": 139,
+      "needs_human": 5
+    },
+    "human_adoptions": 5,
+    "pending_identity_rows": 5,
+    "pending_video_frames": 5,
+    "officially_frozen": false,
+    "reason": "Needs-human image decisions must not be silently accepted.",
+    "inputs": {
+      "original_sha256": "845faf66c72b0308ca613f2424c59790e2ca407ac6c68002706ecfd150973d3e",
+      "inventory_sha256": "0f7b33718e9578d536cd2760a2b53d11072bf9f21c07daf0678c09f630fb8e61",
+      "reviews": {
+        "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\merged-v2\\decisions.json": "be625f290b4e9c52e00f256ede95959693a617700b299983fe059f0c2c25dce1"
+      },
+      "receipts": {
+        "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\merged-v2\\receipts.json": "36d17cc2e1f05f2078c4cf48f806520880bafae00bc15fc508fc5f5552ba44b1"
+      },
+      "assembler_sha256": "ed17a25c13455c129c5aa26186afbc4866c129d8af1f5e2caa3cd6098842b4d4"
+    },
+    "candidate_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\roi-relink-round2-20261018\\truth-v2\\candidate-v2\\studio-10.truth-v2.candidate.json",
+    "candidate_sha256": "baba39d66b11254047233e4371315afdac0092637bd0f75963bec33abb8ab85d",
+    "formally_frozen": false,
+    "new_scores": "NOT_RUN_PENDING_HUMAN"
+  },
+  "studio06": {
+    "status": "1280_10HZ_DETECTIONS_AND_FEATURES_READY_ALLOCATION_DEFERRED_BY_USER",
+    "sampled_frames": 1990,
+    "detections": 43837,
+    "appearance_vectors": 43837,
+    "dimensions": 512,
+    "invalid_geometry_quarantined": 104,
+    "setup_selections": 0,
+    "identity_allocation_started": false
+  },
+  "camera_mode": "WARN_ONLY_NO_REJECTION_NO_COMPENSATION",
+  "scoring_changed_branch": "formal_metrics._threshold: independent image-reviewed visible occlusion .3, default .5",
+  "input_source_associations": "Retained source detection IDs only; manually revised boxes clear detector association",
+  "historical_rows": [
+    {
+      "asset": "studio-05",
+      "roi": "off",
+      "historical_v1_score": {
+        "asset": "studio-05",
+        "roi": "off",
+        "IDF1": 1,
+        "IDSW": 0,
+        "Frag": 0,
+        "warning_misses": {
+          "new_raw": 0,
+          "new_legacy_merge": 0,
+          "new_merge": 0,
+          "new_strict_all": 0,
+          "new_strict_mandatory": 0,
+          "legacy_shadow_raw": 0,
+          "union_raw": 0,
+          "union_merge": 0,
+          "union_strict_all": 0,
+          "union_strict_mandatory": 0,
+          "new_raw_mandatory": 0,
+          "union_raw_mandatory": 0
+        },
+        "score_path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\identity-relink-v2-20261018\\repaired-candidate-v2_1\\historical-comparisons\\studio-05-1280-10-offline-v2-roi-off.json",
+        "score_sha256": "78dfac589ffb75c9adb3633f9c93c290a57a0da033d5518ca07dcee105c92527",
+        "historical_only": true
+      },
+      "conservative_warning_budget": {
+        "all_event_count": 0,
+        "mandatory_event_count": 0,
+        "optional_event_count": 0,
+        "all_events_per_minute": 0,
+        "mandatory_events_per_minute": 0,
+        "all_union_seconds": 0,
+        "mandatory_union_seconds": 0,
+        "optional_union_seconds": 0,
+        "all_union_fraction": 0,
+        "mandatory_union_fraction": 0,
+        "duration_seconds": 10.516244,
+        "coverage_basis": "sample PTS through next scheduled PTS, clipped at last sampled PTS",
+        "all_signal_unflagged_id_switches": null,
+        "mandatory_unflagged_id_switches": null,
+        "scoring_status": "NOT_READ_GT_PENDING"
+      },
+      "new_signal_budget": {
+        "all_event_count": 0,
+        "mandatory_event_count": 0,
+        "optional_event_count": 0,
+        "all_events_per_minute": 0,
+        "mandatory_events_per_minute": 0,
+        "all_union_seconds": 0,
+        "mandatory_union_seconds": 0,
+        "optional_union_seconds": 0,
+        "all_union_fraction": 0,
+        "mandatory_union_fraction": 0,
+        "duration_seconds": 10.516244,
+        "coverage_basis": "sample PTS through next scheduled PTS, clipped at last sampled PTS",
+        "all_signal_unflagged_id_switches": null,
+        "mandatory_unflagged_id_switches": null,
+        "scoring_status": "NOT_READ_GT_PENDING"
+      }
+    },
+    {
+      "asset": "studio-05",
+      "roi": "on",
+      "historical_v1_score": {
+        "asset": "studio-05",
+        "roi": "on",
+        "IDF1": 1,
+        "IDSW": 0,
+        "Frag": 0,
+        "warning_misses": {
+          "new_raw": 0,
+          "new_legacy_merge": 0,
+          "new_merge": 0,
+          "new_strict_all": 0,
+          "new_strict_mandatory": 0,
+          "legacy_shadow_raw": 0,
+          "union_raw": 0,
+          "union_merge": 0,
+          "union_strict_all": 0,
+          "union_strict_mandatory": 0,
+          "new_raw_mandatory": 0,
+          "union_raw_mandatory": 0
+        },
+        "score_path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\identity-relink-v2-20261018\\repaired-candidate-v2_1\\historical-comparisons\\studio-05-1280-10-offline-v2-roi-on.json",
+        "score_sha256": "8b7db7606d72359161ce4f8e2b8d92c8cd1de4dd08bde070c43cf66cf615ab34",
+        "historical_only": true
+      },
+      "conservative_warning_budget": {
+        "all_event_count": 0,
+        "mandatory_event_count": 0,
+        "optional_event_count": 0,
+        "all_events_per_minute": 0,
+        "mandatory_events_per_minute": 0,
+        "all_union_seconds": 0,
+        "mandatory_union_seconds": 0,
+        "optional_union_seconds": 0,
+        "all_union_fraction": 0,
+        "mandatory_union_fraction": 0,
+        "duration_seconds": 10.516244,
+        "coverage_basis": "sample PTS through next scheduled PTS, clipped at last sampled PTS",
+        "all_signal_unflagged_id_switches": null,
+        "mandatory_unflagged_id_switches": null,
+        "scoring_status": "NOT_READ_GT_PENDING"
+      },
+      "new_signal_budget": {
+        "all_event_count": 0,
+        "mandatory_event_count": 0,
+        "optional_event_count": 0,
+        "all_events_per_minute": 0,
+        "mandatory_events_per_minute": 0,
+        "all_union_seconds": 0,
+        "mandatory_union_seconds": 0,
+        "optional_union_seconds": 0,
+        "all_union_fraction": 0,
+        "mandatory_union_fraction": 0,
+        "duration_seconds": 10.516244,
+        "coverage_basis": "sample PTS through next scheduled PTS, clipped at last sampled PTS",
+        "all_signal_unflagged_id_switches": null,
+        "mandatory_unflagged_id_switches": null,
+        "scoring_status": "NOT_READ_GT_PENDING"
+      }
+    },
+    {
+      "asset": "studio-10",
+      "roi": "off",
+      "historical_v1_score": {
+        "asset": "studio-10",
+        "roi": "off",
+        "IDF1": 0.958944461491255,
+        "IDSW": 71,
+        "Frag": 106,
+        "warning_misses": {
+          "new_raw": 15,
+          "new_legacy_merge": 15,
+          "new_merge": 15,
+          "new_strict_all": 15,
+          "new_strict_mandatory": 34,
+          "legacy_shadow_raw": 0,
+          "union_raw": 0,
+          "union_merge": 0,
+          "union_strict_all": 0,
+          "union_strict_mandatory": 1,
+          "new_raw_mandatory": 34,
+          "union_raw_mandatory": 1
+        },
+        "score_path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\identity-relink-v2-20261018\\repaired-candidate-v2_1\\historical-comparisons\\studio-10-1280-10-offline-v2-roi-off.json",
+        "score_sha256": "8b96a817c7b5331192cd58b4121ff230be6665c7f738cd010ff57f86b2f19586",
+        "historical_only": true
+      },
+      "conservative_warning_budget": {
+        "all_event_count": 600,
+        "mandatory_event_count": 368,
+        "optional_event_count": 232,
+        "all_events_per_minute": 201.34228187919462,
+        "mandatory_events_per_minute": 123.48993288590603,
+        "all_union_seconds": 178.70000000000002,
+        "mandatory_union_seconds": 178.2,
+        "optional_union_seconds": 50.29999999999999,
+        "all_union_fraction": 0.9994407158836689,
+        "mandatory_union_fraction": 0.9966442953020133,
+        "duration_seconds": 178.8,
+        "coverage_basis": "sample PTS through next scheduled PTS, clipped at last sampled PTS",
+        "all_signal_unflagged_id_switches": null,
+        "mandatory_unflagged_id_switches": null,
+        "scoring_status": "NOT_READ_GT_PENDING"
+      },
+      "new_signal_budget": {
+        "all_event_count": 411,
+        "mandatory_event_count": 227,
+        "optional_event_count": 184,
+        "all_events_per_minute": 137.91946308724832,
+        "mandatory_events_per_minute": 76.1744966442953,
+        "all_union_seconds": 77.6,
+        "mandatory_union_seconds": 51.89999999999997,
+        "optional_union_seconds": 50.19999999999999,
+        "all_union_fraction": 0.4340044742729306,
+        "mandatory_union_fraction": 0.29026845637583876,
+        "duration_seconds": 178.8,
+        "coverage_basis": "sample PTS through next scheduled PTS, clipped at last sampled PTS",
+        "all_signal_unflagged_id_switches": null,
+        "mandatory_unflagged_id_switches": null,
+        "scoring_status": "NOT_READ_GT_PENDING"
+      }
+    },
+    {
+      "asset": "studio-10",
+      "roi": "on",
+      "historical_v1_score": {
+        "asset": "studio-10",
+        "roi": "on",
+        "IDF1": 0.9688555808096321,
+        "IDSW": 63,
+        "Frag": 101,
+        "warning_misses": {
+          "new_raw": 15,
+          "new_legacy_merge": 15,
+          "new_merge": 15,
+          "new_strict_all": 15,
+          "new_strict_mandatory": 31,
+          "legacy_shadow_raw": 0,
+          "union_raw": 0,
+          "union_merge": 0,
+          "union_strict_all": 0,
+          "union_strict_mandatory": 1,
+          "new_raw_mandatory": 31,
+          "union_raw_mandatory": 1
+        },
+        "score_path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\identity-relink-v2-20261018\\repaired-candidate-v2_1\\historical-comparisons\\studio-10-1280-10-offline-v2-roi-on.json",
+        "score_sha256": "56a7c321e94ea8165b3b835115588fbc2816ba6c1bed82ab30722a9f5f8ee245",
+        "historical_only": true
+      },
+      "conservative_warning_budget": {
+        "all_event_count": 589,
+        "mandatory_event_count": 367,
+        "optional_event_count": 222,
+        "all_events_per_minute": 197.6510067114094,
+        "mandatory_events_per_minute": 123.15436241610738,
+        "all_union_seconds": 178.70000000000002,
+        "mandatory_union_seconds": 178.2,
+        "optional_union_seconds": 50.8,
+        "all_union_fraction": 0.9994407158836689,
+        "mandatory_union_fraction": 0.9966442953020133,
+        "duration_seconds": 178.8,
+        "coverage_basis": "sample PTS through next scheduled PTS, clipped at last sampled PTS",
+        "all_signal_unflagged_id_switches": null,
+        "mandatory_unflagged_id_switches": null,
+        "scoring_status": "NOT_READ_GT_PENDING"
+      },
+      "new_signal_budget": {
+        "all_event_count": 403,
+        "mandatory_event_count": 226,
+        "optional_event_count": 177,
+        "all_events_per_minute": 135.23489932885906,
+        "mandatory_events_per_minute": 75.83892617449663,
+        "all_union_seconds": 77.5,
+        "mandatory_union_seconds": 49.10000000000001,
+        "optional_union_seconds": 50.8,
+        "all_union_fraction": 0.43344519015659955,
+        "mandatory_union_fraction": 0.27460850111856827,
+        "duration_seconds": 178.8,
+        "coverage_basis": "sample PTS through next scheduled PTS, clipped at last sampled PTS",
+        "all_signal_unflagged_id_switches": null,
+        "mandatory_unflagged_id_switches": null,
+        "scoring_status": "NOT_READ_GT_PENDING"
+      }
+    }
+  ],
+  "workflow": "PASSED_7_STEPS",
+  "workflow_report": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\verification\\2026-10-17T19-03-41-299Z-workflow-942ef2ca\\report.json",
+  "tests": {
+    "context_metrics": 36,
+    "assembly": 10,
+    "legacy_metric_replay": "EXACT_69_IDSW_105_FRAG",
+    "roi_score_wrapper": 7
+  },
+  "unresolved": [
+    {
+      "review_index": 124,
+      "frame_index": 984,
+      "pts": 32.8,
+      "dancer_id": 4,
+      "leaning": "occluded",
+      "question": "981/984/987和两次RAM放大确认2号身后为4号，984确有图案衣下缘及相连腰腹露出，不能仅因遮挡就判occ。但暂拟框的红框QA显示大部分范围实际包住前景2号头/灰T；后方4号头发、手、窄衣腹带的外缘无法在本次可靠独立界定。撤回该框并保留needs_human，不把明知混入前人的框交付，也不从邻帧补造主体。",
+      "original_bbox": [
+        979.2350463867188,
+        506.10552978515625,
+        1030.68017578125,
+        749.6251831054688
+      ],
+      "receipt_ids": [
+        "TEMP-124-CTX-1",
+        "TEMP-124-ZOOM-2",
+        "TEMP-124-QA-3",
+        "TEMP-124-ZOOM-4",
+        "ROOT-SECOND-00-11"
+      ]
+    },
+    {
+      "review_index": 139,
+      "frame_index": 1167,
+      "pts": 38.9,
+      "dancer_id": 1,
+      "leaning": "occluded",
+      "question": "1164/1167/1170及放大图确认后方为1号，但1167头部被2号头发遮住，右侧黑衣窄带与上臂/前人边缘紧贴；本帧不足以可靠框出可独立归属的连续躯干外缘。不能只因前后帧看见本人而补造本帧框，也不把这一窄带硬判为无躯干。",
+      "original_bbox": [
+        1103.05029296875,
+        468.92779541015625,
+        1171.045166015625,
+        745.179931640625
+      ],
+      "receipt_ids": [
+        "TEMP-139-CTX-1",
+        "TEMP-139-ZOOM-2",
+        "TEMP-139-ZOOM-3",
+        "ROOT-SECOND-00-11"
+      ]
+    },
+    {
+      "review_index": 496,
+      "frame_index": 4494,
+      "pts": 149.8,
+      "dancer_id": 5,
+      "leaning": "occluded",
+      "question": "5号左侧脸、左臂和白裤腿明确，但黑发与3号遮住胸部，仅狭窄衣腰边缘，无法可靠判定是否已有足够连续躯干。",
+      "original_bbox": [
+        661.9434814453125,
+        506.2264709472656,
+        736.4650268554688,
+        845.5748291015625
+      ],
+      "receipt_ids": [
+        "B2-original490-501",
+        "B2-detail496",
+        "B2-QA490-501"
+      ]
+    },
+    {
+      "review_index": 497,
+      "frame_index": 4497,
+      "pts": 149.9,
+      "dancer_id": 5,
+      "leaning": "occluded",
+      "question": "5号黑发侧脸与白裤左腿可见，灰衣胸腹被黑发及3号遮成极窄边缘，连续可框躯干仍不确定。",
+      "original_bbox": [
+        662.5963745117188,
+        508.56829833984375,
+        736.3013916015625,
+        843.627197265625
+      ],
+      "receipt_ids": [
+        "B2-original490-501",
+        "B2-detail497",
+        "B2-QA490-501"
+      ]
+    },
+    {
+      "review_index": 500,
+      "frame_index": 4506,
+      "pts": 150.2,
+      "dancer_id": 5,
+      "leaning": "occluded",
+      "question": "5号只露很窄侧脸及肩下衣腰边缘，3号转身遮挡变化使灰衣胸腹边界不清，不能可靠给连续躯干框。",
+      "original_bbox": [
+        659.4974365234375,
+        494.48638916015625,
+        725.5014038085938,
+        848.5001220703125
+      ],
+      "receipt_ids": [
+        "B2-original490-501",
+        "B2-detail500",
+        "B2-QA490-501"
+      ]
+    }
+  ],
+  "no_video_pixels_copied": true,
+  "sealed_or_excluded_frames_read": false,
+  "dataset_limit": "At most12 persons/about3.6min;15persons/5min not verified"
+}

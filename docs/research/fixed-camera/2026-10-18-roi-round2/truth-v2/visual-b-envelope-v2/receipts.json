@@ -1,0 +1,324 @@
+[
+  {
+    "inventory_sha256": "0f7b33718e9578d536cd2760a2b53d11072bf9f21c07daf0678c09f630fb8e61",
+    "manifest_path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\PUBLIC_TASKS.current-source-paths.json",
+    "manifest_sha256": "a346302881a2364c9604899af40086d88659a769e3d2bdf9e1942ff725ec69dc",
+    "producer_sha256": "30309fbf1e9033e93f0b1acfab0a98ffb0562fafb51669fbf1e781066f22c6ca",
+    "review_indices": [
+      285
+    ],
+    "frame_indices_read": [
+      159,
+      2232
+    ],
+    "panels": [
+      {
+        "review_index": 285,
+        "frame_index": 2232,
+        "dancer_id": 2,
+        "crop_rect": [
+          815,
+          400,
+          1013,
+          722
+        ],
+        "scale": 1,
+        "rendered_origin": [
+          401,
+          215
+        ],
+        "setup_frame_index": 159
+      }
+    ],
+    "render_sha256": "77af05d1857070afc95507d1eb5000e06222a25214b8b2c3730b9034961400db",
+    "persisted_pixels": false,
+    "receipt_id": "B2-calibration-initial-285"
+  },
+  {
+    "inventory_sha256": "0f7b33718e9578d536cd2760a2b53d11072bf9f21c07daf0678c09f630fb8e61",
+    "manifest_path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\PUBLIC_TASKS.current-source-paths.json",
+    "manifest_sha256": "a346302881a2364c9604899af40086d88659a769e3d2bdf9e1942ff725ec69dc",
+    "producer_sha256": "30309fbf1e9033e93f0b1acfab0a98ffb0562fafb51669fbf1e781066f22c6ca",
+    "review_indices": [
+      320
+    ],
+    "frame_indices_read": [
+      159,
+      2355
+    ],
+    "panels": [
+      {
+        "review_index": 320,
+        "frame_index": 2355,
+        "dancer_id": 5,
+        "crop_rect": [
+          554,
+          416,
+          762,
+          852
+        ],
+        "scale": 1,
+        "rendered_origin": [
+          396,
+          215
+        ],
+        "setup_frame_index": 159
+      }
+    ],
+    "render_sha256": "caf88886a2eb727727a4d46fa0682fbd70187daf8a11a13727e5dc87686a2c5c",
+    "persisted_pixels": false,
+    "receipt_id": "B2-calibration-initial-320"
+  },
+  {
+    "inventory_sha256": "0f7b33718e9578d536cd2760a2b53d11072bf9f21c07daf0678c09f630fb8e61",
+    "manifest_path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\PUBLIC_TASKS.current-source-paths.json",
+    "manifest_sha256": "a346302881a2364c9604899af40086d88659a769e3d2bdf9e1942ff725ec69dc",
+    "producer_sha256": "30309fbf1e9033e93f0b1acfab0a98ffb0562fafb51669fbf1e781066f22c6ca",
+    "review_indices": [
+      473
+    ],
+    "frame_indices_read": [
+      159,
+      4437
+    ],
+    "panels": [
+      {
+        "review_index": 473,
+        "frame_index": 4437,
+        "dancer_id": 3,
+        "crop_rect": [
+          762,
+          394,
+          935,
+          588
+        ],
+        "scale": 1,
+        "rendered_origin": [
+          413,
+          215
+        ],
+        "setup_frame_index": 159
+      }
+    ],
+    "render_sha256": "baa8a52a31395acbdc5a86eed1cbe669bc7ef18b0f678059842a6b82987fd171",
+    "persisted_pixels": false,
+    "receipt_id": "B2-calibration-initial-473"
+  },
+  {
+    "review_indices": [
+      285
+    ],
+    "frame_indices_read": [
+      159,
+      2232
+    ],
+    "frame_index": 2232,
+    "dancer_id": 2,
+    "view": "full",
+    "source_rect": [
+      0,
+      0,
+      1920,
+      1080
+    ],
+    "rendered_origin": [
+      0,
+      180
+    ],
+    "scale": 1,
+    "manifest_path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\PUBLIC_TASKS.current-source-paths.json",
+    "manifest_sha256": "a346302881a2364c9604899af40086d88659a769e3d2bdf9e1942ff725ec69dc",
+    "inventory_sha256": "0f7b33718e9578d536cd2760a2b53d11072bf9f21c07daf0678c09f630fb8e61",
+    "producer_sha256": "783c25fe640df3ee2030b65883bb7286c82ba9f568ef446c8400c03f9c3c2f36",
+    "render_sha256": "566000b9276f3aae668e07f8bfd59d8d861cc37d50a0d1551ef4fb8987ecb900",
+    "persisted_pixels": false,
+    "receipt_id": "B2-calibration-full-285"
+  },
+  {
+    "review_indices": [
+      285
+    ],
+    "frame_indices_read": [
+      159,
+      2232
+    ],
+    "frame_index": 2232,
+    "dancer_id": 2,
+    "view": "context",
+    "source_rect": [
+      614,
+      0,
+      1214,
+      1080
+    ],
+    "rendered_origin": [
+      0,
+      180
+    ],
+    "scale": 1.6666666666666667,
+    "manifest_path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\PUBLIC_TASKS.current-source-paths.json",
+    "manifest_sha256": "a346302881a2364c9604899af40086d88659a769e3d2bdf9e1942ff725ec69dc",
+    "inventory_sha256": "0f7b33718e9578d536cd2760a2b53d11072bf9f21c07daf0678c09f630fb8e61",
+    "producer_sha256": "783c25fe640df3ee2030b65883bb7286c82ba9f568ef446c8400c03f9c3c2f36",
+    "render_sha256": "caad04abd4e5c7f54b8815fa05be84a8643b4cdae2348742084a54a78cabfde0",
+    "persisted_pixels": false,
+    "receipt_id": "B2-calibration-context-285"
+  },
+  {
+    "review_indices": [
+      320
+    ],
+    "frame_indices_read": [
+      159,
+      2355
+    ],
+    "frame_index": 2355,
+    "dancer_id": 5,
+    "view": "full",
+    "source_rect": [
+      0,
+      0,
+      1920,
+      1080
+    ],
+    "rendered_origin": [
+      0,
+      180
+    ],
+    "scale": 1,
+    "manifest_path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\PUBLIC_TASKS.current-source-paths.json",
+    "manifest_sha256": "a346302881a2364c9604899af40086d88659a769e3d2bdf9e1942ff725ec69dc",
+    "inventory_sha256": "0f7b33718e9578d536cd2760a2b53d11072bf9f21c07daf0678c09f630fb8e61",
+    "producer_sha256": "783c25fe640df3ee2030b65883bb7286c82ba9f568ef446c8400c03f9c3c2f36",
+    "render_sha256": "07b76555c7ac8868e7cda6d358130770e9c61d0e1ef211ab408c414d87825828",
+    "persisted_pixels": false,
+    "receipt_id": "B2-calibration-full-320"
+  },
+  {
+    "review_indices": [
+      320
+    ],
+    "frame_indices_read": [
+      159,
+      2355
+    ],
+    "frame_index": 2355,
+    "dancer_id": 5,
+    "view": "context",
+    "source_rect": [
+      358,
+      0,
+      958,
+      1080
+    ],
+    "rendered_origin": [
+      0,
+      180
+    ],
+    "scale": 1.6666666666666667,
+    "manifest_path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\PUBLIC_TASKS.current-source-paths.json",
+    "manifest_sha256": "a346302881a2364c9604899af40086d88659a769e3d2bdf9e1942ff725ec69dc",
+    "inventory_sha256": "0f7b33718e9578d536cd2760a2b53d11072bf9f21c07daf0678c09f630fb8e61",
+    "producer_sha256": "783c25fe640df3ee2030b65883bb7286c82ba9f568ef446c8400c03f9c3c2f36",
+    "render_sha256": "7cf62f588ad23a73a54fa0327304d8f8070fd01d5471779052e7e74447116197",
+    "persisted_pixels": false,
+    "receipt_id": "B2-calibration-context-320"
+  },
+  {
+    "review_indices": [
+      473
+    ],
+    "frame_indices_read": [
+      159,
+      4437
+    ],
+    "frame_index": 4437,
+    "dancer_id": 3,
+    "view": "full",
+    "source_rect": [
+      0,
+      0,
+      1920,
+      1080
+    ],
+    "rendered_origin": [
+      0,
+      180
+    ],
+    "scale": 1,
+    "manifest_path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\PUBLIC_TASKS.current-source-paths.json",
+    "manifest_sha256": "a346302881a2364c9604899af40086d88659a769e3d2bdf9e1942ff725ec69dc",
+    "inventory_sha256": "0f7b33718e9578d536cd2760a2b53d11072bf9f21c07daf0678c09f630fb8e61",
+    "producer_sha256": "783c25fe640df3ee2030b65883bb7286c82ba9f568ef446c8400c03f9c3c2f36",
+    "render_sha256": "9f055744c74c65933a598470259154d34e47b4f65e193bb8ac9ffb771fc2622d",
+    "persisted_pixels": false,
+    "receipt_id": "B2-calibration-full-473"
+  },
+  {
+    "review_indices": [
+      473
+    ],
+    "frame_indices_read": [
+      159,
+      4437
+    ],
+    "frame_index": 4437,
+    "dancer_id": 3,
+    "view": "context",
+    "source_rect": [
+      549,
+      0,
+      1149,
+      1080
+    ],
+    "rendered_origin": [
+      0,
+      180
+    ],
+    "scale": 1.6666666666666667,
+    "manifest_path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\PUBLIC_TASKS.current-source-paths.json",
+    "manifest_sha256": "a346302881a2364c9604899af40086d88659a769e3d2bdf9e1942ff725ec69dc",
+    "inventory_sha256": "0f7b33718e9578d536cd2760a2b53d11072bf9f21c07daf0678c09f630fb8e61",
+    "producer_sha256": "783c25fe640df3ee2030b65883bb7286c82ba9f568ef446c8400c03f9c3c2f36",
+    "render_sha256": "5b43561aec4659cd692ad3024515f050b67d4380942917bd20f8e14f8bee6842",
+    "persisted_pixels": false,
+    "receipt_id": "B2-calibration-context-473"
+  },
+  {
+    "review_indices": [
+      285
+    ],
+    "frame_indices_read": [
+      159,
+      2232
+    ],
+    "frame_index": 2232,
+    "dancer_id": 2,
+    "view": "context",
+    "source_rect": [
+      614,
+      0,
+      1214,
+      1080
+    ],
+    "rendered_origin": [
+      0,
+      180
+    ],
+    "scale": 1.6666666666666667,
+    "manifest_path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\PUBLIC_TASKS.current-source-paths.json",
+    "manifest_sha256": "a346302881a2364c9604899af40086d88659a769e3d2bdf9e1942ff725ec69dc",
+    "inventory_sha256": "0f7b33718e9578d536cd2760a2b53d11072bf9f21c07daf0678c09f630fb8e61",
+    "producer_sha256": "935cf47d276c957c47bdfb526653ac2751c2ea5638214aca381c8bd3940158d8",
+    "proposed_bbox": [
+      869,
+      445,
+      959,
+      639
+    ],
+    "overlay_decisions_sha256": "7f028bea2b8e177ada822a65269f38305a012f762168b2a74649e0fa9c123a3f",
+    "render_sha256": "ff098526ca0cbeae8973d52a7ba49a17fe17d2d98f443ff3eedb9204c6810cef",
+    "persisted_pixels": false,
+    "receipt_id": "B2-calibration-envelope-285"
+  }
+]

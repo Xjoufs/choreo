@@ -1,0 +1,13 @@
+[
+{"review_index":310,"action":"needs_human","bbox":null,"occlusion_context":true,"basis":"金发黑背心在灰衣后方，上方斜伸臂和前人肢体难分归属，不能可靠确定完整可见上肢外缘。"},
+{"review_index":311,"action":"keep","bbox":null,"occlusion_context":true,"basis":"金发黑背心的头、右胸臂及可见黑裤腿鞋均对应原框，左侧被灰系结上衣实际遮住，未把前人身体用作延长。"},
+{"review_index":312,"action":"keep","bbox":null,"occlusion_context":true,"basis":"原框包络金发黑背心的头身双臂和可见腿鞋，左侧少量被前排灰衣遮挡，但未据旁人扩框。"},
+{"review_index":313,"action":"keep","bbox":null,"occlusion_context":true,"basis":"金发黑背心头身、屈臂及张开的黑裤腿对应原框，左侧灰系结上衣遮挡其部分肢体。"},
+{"review_index":314,"action":"keep","bbox":null,"occlusion_context":true,"basis":"金发黑背心头、胸腰、双臂和可见腿足在原框内，左腿局部被前方灰衣舞者遮住。"},
+{"review_index":315,"action":"keep","bbox":null,"occlusion_context":true,"basis":"原框对应金发黑背心完整可见头身、交臂和两条黑裤腿，左足附近被灰系结上衣前人遮挡。"},
+{"review_index":316,"action":"keep","bbox":null,"occlusion_context":false,"basis":"金发黑背心与左右舞者已分开，本人头身、手臂及黑裤白鞋完整可见，原框覆盖正确。"},
+{"review_index":317,"action":"keep","bbox":null,"occlusion_context":false,"basis":"前侧白背心灰花裤背身的头、双臂、背腰和腿鞋连续可见，原框没有借右后方黑图案身体延长。"},
+{"review_index":318,"action":"keep","bbox":null,"occlusion_context":true,"basis":"棕马尾黑图案上衣头身、右举臂与可见灰裤腿鞋对应原框，左侧被前方白背心实际遮挡。"},
+{"review_index":319,"action":"keep","bbox":null,"occlusion_context":false,"basis":"金发黑背心独立站姿，头肩胸腰、屈臂及黑裤白鞋完整可见，原框正确。"},
+{"review_index":321,"action":"keep","bbox":null,"occlusion_context":false,"basis":"金发黑背心位于中央且无遮挡，本人头身手臂及张开的双腿白鞋均在原框内。"}
+]

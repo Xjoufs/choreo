@@ -1,0 +1,33 @@
+{
+  "status": "PASS",
+  "review_range": [
+    285,
+    569
+  ],
+  "decision_count": 285,
+  "counts": {
+    "visible": 269,
+    "needs_human": 1,
+    "occluded": 15
+  },
+  "receipt_count": 53,
+  "coverage_holes": [],
+  "needs_human": [
+    {
+      "review_index": 320,
+      "frame_index": 2355,
+      "dancer_id": 5,
+      "basis": "黑发白裤舞者被前方浅发灰系结上衣遮住；放大后腰侧肤色小块仍难区分为目标躯干或前方手臂，不强行给框。"
+    }
+  ],
+  "original_truth_sha256": "845faf66c72b0308ca613f2424c59790e2ca407ac6c68002706ecfd150973d3e",
+  "original_truth_unchanged": true,
+  "inventory_sha256": "0f7b33718e9578d536cd2760a2b53d11072bf9f21c07daf0678c09f630fb8e61",
+  "persisted_pixels": false,
+  "current_manifest_path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\PUBLIC_TASKS.current-source-paths.json",
+  "current_manifest_sha256": "a346302881a2364c9604899af40086d88659a769e3d2bdf9e1942ff725ec69dc",
+  "decisions_path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\visual-b\\decisions.json",
+  "decisions_sha256": "223a1795b462a4f32a98120ba64d747dc02c0a46f4b14a65d90a6eca054b4dfe",
+  "receipts_path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\visual-b\\receipts.json",
+  "receipts_sha256": "44bcda7c53b764b17f6fdc010190c733a16e962b52327ba54dacc6b653fd65a7"
+}

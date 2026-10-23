@@ -1,0 +1,1 @@
+{"event": "official_score_replay_exact", "IDSW": 69, "Frag": 105, "IDF1": 0.9628494359980383}

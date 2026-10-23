@@ -1,0 +1,66 @@
+{
+  "all_reopened": true,
+  "original_visual_evidence_57_unchanged": true,
+  "artifacts": [
+    {
+      "path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\switch69-diagnosis-20261018\\observed-scene-audit\\EARLIEST_FAILURE_BOUNDARY.csv",
+      "bytes": 17523,
+      "sha256": "2f7b02637d268fe184f353891b1c9adab65203e7c75e60f7dfd408b6b493de3e",
+      "reopened": true
+    },
+    {
+      "path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\switch69-diagnosis-20261018\\observed-scene-audit\\EARLIEST_FAILURE_BOUNDARY.json",
+      "bytes": 282128,
+      "sha256": "8788ad0f454631f11b9416316f56841bf8e9c14e51a09025c50d604f6dd77bbd",
+      "reopened": true
+    },
+    {
+      "path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\switch69-diagnosis-20261018\\observed-scene-audit\\EARLIEST_FAILURE_BOUNDARY.md",
+      "bytes": 4310,
+      "sha256": "9522ae03b4b0dcc9d77897c04feefc654a10763e582feafc8b6facd63b806353",
+      "reopened": true
+    },
+    {
+      "path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\switch69-diagnosis-20261018\\observed-scene-audit\\EARLIEST_FAILURE_DISTRIBUTION.json",
+      "bytes": 2823,
+      "sha256": "84a838f99de95f092b51a680ba66abd32b81f6e11c18761745aa40322486baa4",
+      "reopened": true
+    },
+    {
+      "path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\switch69-diagnosis-20261018\\observed-scene-audit\\EARLIEST_FAILURE_VERIFICATION.json",
+      "bytes": 3153,
+      "sha256": "6187c3b34c7dd68b68c4fbf3cd603ad1a28f200bd7288eee76c3aacb47b5df02",
+      "reopened": true
+    },
+    {
+      "path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\switch69-diagnosis-20261018\\observed-scene-audit\\EARLIEST_FAILURE_VERIFICATION.txt",
+      "bytes": 4211,
+      "sha256": "9f5223c9ffc2855c39bf1b3350c169794ff20c9a059eacc6e25d0b7e8ec1a142",
+      "reopened": true
+    },
+    {
+      "path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\switch69-diagnosis-20261018\\observed-scene-audit\\diagnose_earliest_failure.py",
+      "bytes": 15895,
+      "sha256": "427f463d25af1c9793b0c9209cdda4a4ef9da94c35e729dc959cf084d7d98f82",
+      "reopened": true
+    },
+    {
+      "path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\switch69-diagnosis-20261018\\observed-scene-audit\\earliest-attempt-01.execution.json",
+      "bytes": 822,
+      "sha256": "9b3b09999a8effc0b17806a35254661621899b7332a9e49553372894a0a198cc",
+      "reopened": true
+    },
+    {
+      "path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\switch69-diagnosis-20261018\\observed-scene-audit\\earliest-attempt-01.stderr.txt",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "reopened": true
+    },
+    {
+      "path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\switch69-diagnosis-20261018\\observed-scene-audit\\earliest-attempt-01.stdout.txt",
+      "bytes": 2869,
+      "sha256": "71b7962550fb00eb7b23a0a45a22670cc3783576d45b8be584dae73745c65131",
+      "reopened": true
+    }
+  ]
+}

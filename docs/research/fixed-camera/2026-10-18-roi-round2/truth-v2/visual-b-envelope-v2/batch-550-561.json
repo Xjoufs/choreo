@@ -1,0 +1,91 @@
+[
+  {
+    "review_index": 550,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": true,
+    "basis": "4号棕发黑图案上衣灰裤在1号侧后，原框含本人头、侧胸腹和可见灰裤腿鞋，右臂局部由1号遮挡。"
+  },
+  {
+    "review_index": 551,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": false,
+    "basis": "前景金发黑衣黑裤1号转身，放大确认原框已含本人收于腰前的双手；更左伸臂属于4号，不扩入。"
+  },
+  {
+    "review_index": 552,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": true,
+    "basis": "黑图案上衣灰裤4号在1号左后，原框含本人头、前伸手和灰裤鞋，右侧被1号遮挡，不推定分离脚段。"
+  },
+  {
+    "review_index": 553,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": false,
+    "basis": "金发黑背心黑裤1号前景侧身，原框含本人腰前双手及双鞋，左侧更远手臂是4号不借来扩框。"
+  },
+  {
+    "review_index": 554,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": false,
+    "basis": "前景1号金发黑背心黑裤收臂，放大确认本人双手均在原框左缘内，头躯干及双脚覆盖完整。"
+  },
+  {
+    "review_index": 555,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": true,
+    "basis": "5号黑发灰上衣白裤在4号与1号间，原框覆盖头、可见胸腰和白裤腿鞋，两侧手臂边缘被挡。"
+  },
+  {
+    "review_index": 556,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": false,
+    "basis": "前景金发黑背心黑裤1号腰前收手，放大确认原框含本人头、双手与鞋；外侧灰上衣手臂属于5号。"
+  },
+  {
+    "review_index": 557,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": true,
+    "basis": "白背心花裤3号在4号左后，原框含可见头、左侧胸腹、前伸手及花裤鞋，右侧被4号挡住。"
+  },
+  {
+    "review_index": 558,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": true,
+    "basis": "黑发灰上衣白裤5号转身屈臂，原框包络本人头、灰衣胸腹和白裤鞋，左手与4号交错局部受挡。"
+  },
+  {
+    "review_index": 559,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": true,
+    "basis": "5号黑发灰上衣白裤侧转，原框含本人头、胸腰、双手及白裤鞋，左前臂与4号局部交叠受遮挡。"
+  },
+  {
+    "review_index": 560,
+    "action": "visible",
+    "bbox": [
+      1115,
+      420,
+      1198,
+      807
+    ],
+    "occlusion_context": true,
+    "basis": "后排白背心花裤3号侧胸黑条纹和花裤腿清楚，补旧框漏掉的本人发顶头部，右侧被灰上衣5号遮住。"
+  },
+  {
+    "review_index": 561,
+    "action": "keep",
+    "bbox": null,
+    "occlusion_context": true,
+    "basis": "5号黑发灰上衣白裤前景侧身，原框覆盖本人头、胸腹、收臂与白裤双鞋，左手边缘受4号遮挡。"
+  }
+]

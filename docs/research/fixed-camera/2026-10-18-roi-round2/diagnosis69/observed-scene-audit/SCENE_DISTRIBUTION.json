@@ -1,0 +1,120 @@
+{
+  "schema": "studio10-switch-scenes-observed-v1",
+  "asset_id": "studio-10",
+  "event_count": 69,
+  "switch_time_count": 49,
+  "adjacent_sample_frame_count": 116,
+  "unique_decoded_frames_including_setup": 117,
+  "accepted_render_count": 17,
+  "scene_category_counts": {
+    "无法确定": 39,
+    "交叉": 16,
+    "遮挡后重现": 14,
+    "长时间未见": 0,
+    "外观相似": 0
+  },
+  "observable_scene_counts": {
+    "叠列/持续局部遮挡或近邻重叠": 17,
+    "交叉换位/前后关系改变": 16,
+    "局部遮挡解除/目标再显露": 14,
+    "分离可见/无明显遮挡": 19,
+    "目标可见但纵列叠置/姿态变化": 3
+  },
+  "cause_counts": {
+    "unknown/算法根因需独立诊断": 69
+  },
+  "unknown_with_separated_visible_scene": 19,
+  "key_142_0_to_143_3_seconds": {
+    "event_numbers": [
+      50,
+      51,
+      52,
+      53,
+      54,
+      55,
+      56,
+      57,
+      58,
+      59,
+      60
+    ],
+    "pts": [
+      142.0,
+      142.7,
+      142.8,
+      143.2,
+      143.3
+    ],
+    "observable_scene": "分离可见/无明显遮挡",
+    "cause": "unknown/算法根因需独立诊断"
+  },
+  "numeric_proxy_vs_observed_scene": {
+    "truth_bbox_overlap_gt_0_3_or_x_order_flip_proxy": {
+      "无法确定": 25,
+      "交叉": 8,
+      "遮挡后重现": 4
+    },
+    "unknown": {
+      "无法确定": 2,
+      "交叉": 2
+    },
+    "wrong_id_embedding_preferred_either_side": {
+      "遮挡后重现": 2,
+      "交叉": 3,
+      "无法确定": 4
+    },
+    "truth_occlusion_reappearance": {
+      "遮挡后重现": 8,
+      "无法确定": 7,
+      "交叉": 3
+    },
+    "output_reappearance_gt_1s_signal": {
+      "无法确定": 1
+    }
+  },
+  "authorization_manifest": {
+    "path": "C:\\Users\\zhou_\\.codex\\visualizations\\2026\\10\\12\\01a13127-bf86-73d3-bbe8-e1f3e44c61db\\truth-v2-20261018\\PUBLIC_TASKS.current-source-paths.json",
+    "sha256": "a346302881a2364c9604899af40086d88659a769e3d2bdf9e1942ff725ec69dc"
+  },
+  "authorized_source": {
+    "id": "studio-10",
+    "partition": "development",
+    "sourcePath": "C:\\Users\\zhou_\\Desktop\\case2.0\\studio-10.mp4",
+    "sourceSHA256": "bb12049d388657dc87f17a2e1066dc8ace8bb3916c2cec601a37ca1a80cdcfdb",
+    "width": 1920,
+    "height": 1080
+  },
+  "all_22_original_diagnosis_artifacts_unchanged": true,
+  "old_immutable_inputs_verified_unchanged": {
+    "truth": {
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\studio-10-pilot\\user-annotations\\formal-10hz-20261017\\studio-10.truth-10hz.frozen.json",
+      "sha256": "845faf66c72b0308ca613f2424c59790e2ca407ac6c68002706ecfd150973d3e",
+      "bytes": 5574986
+    },
+    "score": {
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\offline-identity-20261017-v1\\scores\\studio-10-1280-10-offline-v1-roi-off.json",
+      "sha256": "31f5ba3568576428c1292ff8d46d48b1f9a040a7621f82ca9425ee2a4c5e8984",
+      "bytes": 58106
+    },
+    "prediction": {
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\offline-identity-20261017-v1\\predictions\\studio-10-1280-10-offline-v1-roi-off.json",
+      "sha256": "187336d2895f0f05c507e858a3b714b27446d7d380eca6790c1146d6d19939b1",
+      "bytes": 6321955
+    },
+    "signals": {
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\offline-identity-20261017-v1\\signals\\studio-10-1280-10-offline-v1-roi-off.json",
+      "sha256": "aa948e13852252ffec12d765e96bced0296713d4725497ab787a60abef50fdfb",
+      "bytes": 628629
+    },
+    "features": {
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\formal-baseline-20261017\\features\\studio-10-1280.json",
+      "sha256": "3e4cf8b40306845c758f953e30332139ad1eace2498f534c7eef05dc8aa5bee1",
+      "bytes": 121951667
+    }
+  },
+  "pixels_persisted": false,
+  "predictions_or_truth_modified": false,
+  "ground_truth_relabeling_or_parameter_tuning": false,
+  "review_authority": "agent actual RAM image inspection; not independent human truth",
+  "scope_boundary": "Scene context is observed, algorithmic causation remains unknown. Three adjacent samples do not establish a >1 second disappearance. Zero confirmed appearance-similarity causes does not prove appearance is irrelevant. Counts are dancer-level IDSW, not unique physical episodes."
+}
