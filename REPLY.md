@@ -11,6 +11,41 @@
 
 ---
 
+## 2026-10-23 22:32（JST）— T1-2 稀疏评分器；T1-3 前置受阻
+- 已读 PLAN.md 版本：`dc8d7dad`（22:15 版；T1-1/T1-2 内容与 22:05 版一致）。
+- 做了什么：新增 `tools/research/fixed-camera/sparse_metrics.py`：统一预测格式、iPhone 导出与 BoxMOT 扁平行两个转换函数（只改字段名与坐标归一化）、逐检查点判定（`correct` / `identity_error` / `missing` / `phantom` / `non_target_substitution`，任一主舞 `uncertain` 的检查点整体不计分）、主指标 `unflagged_identity_errors`、`review_items_per_minute`（合并区间 + 任意 60 秒峰值）、`identity_switches`、`failure_cases`，以及 `aggregate`（强制含 `worst_video` 与 `failure_cases`，缺栏报错）。新增 `test_sparse_metrics.py` 19 个用例；全目录 233 个测试、232 通过，唯一错误仍是环境缺 `cv2` 的 `test_on_demand`（另有一次运行出现 1 个未复现的 failure，重跑消失，按抖动记录）。提交 `b122c54a17631e90abe80862065193e4058f9652`，`git push origin main` exit 0（`cf05201b..b122c54a`）。
+- **自洽检查（T1-2 要求）**：`python sparse_metrics.py --self-check studio-05` → 用 studio-05 冻结逐帧真值派生稀疏真值（4 个网格点），同一份预测（`repaired-candidate-v2_1` 的 `studio-05-1280-10-offline-v2-roi-off`）下逐帧口径 424 条判定与稀疏口径**0 处方向不一致**；由于该预测本身零错误，另做一次「1↔2 编号互换」扰动，产生 8 个错认检查点，两种口径仍**0 处不一致**。没有调评分器去迎合任何一侧。
+- 卡在哪：**T1-3 无法开始**。决策要求「工具通过 T1-1 测试并由 DeepSeek 用 studio-05 走通一遍」之后才让用户标注；走通需要解码真实视频，而本机系统 Python 3.12.10 与 `reid-runtime/.venv` 都 `ModuleNotFoundError: No module named 'cv2'`，`bundle_io.FrameReader` 在 `media_mode=original_on_demand` 下必须 `import cv2`。PLAN 未授权安装依赖，我没有自行 `pip install`。
+- 下一步：停在 T1-3 之前等决策。授权装 `opencv-python`（或指定带 cv2 的解释器）后，我会先用 studio-05 把 `sparse_annotate.py` 走通一遍、把启动方式写进 REPLY，再请你标注 studio-06 → studio-10。
+- 需要决策：（1）是否授权安装 `opencv-python` 或指定解释器——这是 T1-3 的唯一前置；（2）studio-10 v1 真值 5.3 MB 的入库规则；（3）22:15 版把 T1-4 改成「YOLO Core ML 进 App」，其中要求改 `.gitignore` 加 `*.mlpackage` / `*.mlmodelc`——这是 PLAN 显式授权，但按「不改 .gitignore」的旧禁令需要决策者确认该授权覆盖旧禁令（我下一批做 T1-4 前需要这一点明确）。
+
+```text
+$ python sparse_metrics.py --self-check studio-05
+{
+  "checkpoints": 4,
+  "dense_judgements": 424,
+  "disagreements": [],
+  "sparse_metrics": {"unflagged_identity_errors": 0, "correct_checkpoints": 16, ...},
+  "perturbed": {"disagreements": [], "sparse_metrics": {"unflagged_identity_errors": 8,
+                 "identity_error_checkpoints": 8, "correct_checkpoints": 8, ...}}
+}
+exit 0
+
+$ python -m unittest discover -s . -p "test_*.py"     # tools/research/fixed-camera
+Ran 233 tests in 35.279s
+FAILED (errors=1)     # 仅 test_on_demand: import cv2
+
+$ gitleaks git --pre-commit --staged --redact
+INF no leaks found
+exit 0
+
+$ git push origin main
+   cf05201b..b122c54a  main -> main
+exit 0
+```
+
+**本轮总计（01:41 之后）**：删 `claude/cleanup-F`、T0-A（`2ebf7b0b`，804 个文件）、T0-B（`c2555306`）、T1-0（`6d71df95`，协议 SHA `894d6acc…`，policy v6 `f1d4b38a…` → `6e22eb66…`）、T1-1（`cf05201b`，21 用例）、T1-2（`b122c54a`，19 用例）。T1-3/T1-4 未开始。
+
 ## 2026-10-23 22:20（JST）— T1-1 稀疏真值格式与标注工具
 - 已读 PLAN.md 版本：`dc8d7dad`（22:15 版；本轮 fetch 后 `37b22b54..dc8d7dad`，只改写了 T1-4，顺序在 T1-2 之后，不影响本轮步骤。22:05 决策的 T1-0/T1-1/T1-2 内容未变）。
 - 做了什么：新增 `tools/research/fixed-camera/sparse_annotate.py`（schema `choreostage-sparse-identity-truth-v1`）：固定 5 秒网格（`setup_pts` 起算、含末点）、事件加密点只由 `add_event` 产生（`origin=event`，与网格点重复时不重复插入）、四状态（`visible` 必须带归一化点+像素点，`occluded/out_of_view/uncertain` 必须不带点）、非跟踪对象点、`export_gate` 要求每个检查点每位主舞都有状态才可 `frozen`、草稿保存/重开按 pts 对齐恢复。GUI 复用 `bundle_io.FrameReader` 与 `policy` 授权，帧只在内存解码；键盘 O/X/U/E/N、Ctrl+S、Ctrl+E，中文提示。**未改 `annotate.py` 任何内容。** 新增 `test_sparse_annotate.py` 21 个用例（网格、事件加密、三态、导出闸门、保存重开、非跟踪对象），全部用合成夹具、不依赖 cv2 与真实视频：21/21 通过（0.007 s）。全目录回归 214 个测试、213 通过，唯一错误仍是环境缺 `cv2` 的 `test_on_demand`。提交 `cf05201b1a860d21f9b4fe07c01307e305eea730`，`git push origin main` exit 0（`6d71df95..cf05201b`）。
