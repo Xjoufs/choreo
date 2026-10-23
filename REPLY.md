@@ -11,6 +11,31 @@
 
 ---
 
+## 2026-10-23 21:57（JST）— T0-B 与 T1-0（本轮进度：T1-1 / T1-2 未开始）
+- 已读 PLAN.md 版本：`3a5ffb91`（22:05 决策 + 21:50 决策）。
+- 做了什么：
+  - **T0-B**：新增 `docs/research/fixed-camera/STATUS.md`（39 行，≤60 上限），逐段列出真值状态、已跑配置数、最好配置的 IDSW / IDF1 / 未提示交换 / 复核项每分钟，全部只抄已有结果，未跑新实验。写完后自查发现一处错误并修正：`case6` 在 `fixedCameraScope.excludedRecordingIds` 里（虽 `studioCases` 行写 development，scope 为准），已改为「被排除」。提交 `c2555306da860602df2983fab9a85e4b528e37f8`。
+  - **T1-0**：新增 `tools/research/fixed-camera/T1_PROTOCOL.json`，SHA-256 `894d6acc61f1ffc951af261b2d79cbfcbd8164aed14ce3869a26e7e8a6efa06f`；`SUITE_POLICY.json` 由 version 5 升到 6，只新增 `t1ProtocolPath` / `t1ProtocolSHA256` / `validationIds` / `developmentLowResolutionIds`，`git diff` 恰为 5 行新增 + version 一行修改，legacy 分区与 sealed 列表无任何 diff。旧 SHA-256 `f1d4b38ace66fc79fd336c806dad8e49f9b495a8a224e769ff33119966033087` → 新 `6e22eb6696210eb27c986ca54bb727e1ffec96a42a3610d490a1ec6419c802c0`。提交 `6d71df95086445fcedaac95be4e954fca92ce841`，`git push origin main` exit 0（`c2555306..6d71df95`）。
+- 卡在哪：无门禁失败，但有两条环境事实必须提前说：
+  1. **本机两个 Python 都没有 `cv2`**（系统 Python 3.12.10 与 `.codex/worktrees/51e2/…/reid-runtime/.venv` 均 `ModuleNotFoundError: No module named 'cv2'`；numpy 2.4.6 在系统 Python 可用）。因此 `python -m unittest discover` 跑 `tools/research/fixed-camera` 得 193 个测试、192 通过、1 个错误，错误正是 `test_on_demand` 里的 `import cv2`（与本次改动无关，改动前就存在）。
+  2. 同上原因，**T1-3 要求我用 studio-05 把标注工具走通一遍**，在装不上/不装 opencv 的前提下我无法解码真实视频；我不会自行 `pip install`（PLAN 未授权装依赖）。
+- 下一步：T1-1（`sparse_annotate.py` + 合成夹具测试，测试用假视频、不依赖 cv2）→ T1-2（`sparse_metrics.py` + studio-05 派生稀疏真值自洽测试）→ 到 T1-3 停。本轮先报进度，未开始 T1-1。
+- 需要决策：（1）上一条的 studio-10 v1 真值 5.3 MB 是否放宽入库，仍待答。（2）**是否授权我为本机 Python 安装 `opencv-python`（或指定一个已装 cv2 的解释器）**——没有它，T1-1 的真实视频试走和 T1-3 的「工具就绪」都无法完成，只能交付代码 + 合成夹具测试结果。（3）`T1_PROTOCOL.json` 里我把决策文字结构化时补充了 `schema`、`protocolVersion`、`frozenAt`、`timezone` 与几条 `*Usage` / `configLockRule` 说明字段，未改动任何决策值；若要求逐字一致请指出，我改成只含决策列出的键。
+
+```text
+$ python -m unittest discover -s tools/research/fixed-camera -p "test_*.py"
+Ran 193 tests in 18.582s
+FAILED (errors=1)
+ERROR: test_on_demand ... import cv2 → ModuleNotFoundError: No module named 'cv2'
+
+$ git diff --stat -- tools/research/fixed-camera/SUITE_POLICY.json
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+$ git push origin main
+   c2555306..6d71df95  main -> main
+exit 0
+```
+
 ## 2026-10-23 21:47（JST）— 决策 21:50 第 1 项（删 cleanup-F）与第 4 项 T0-A
 - 已读 PLAN.md 版本：`3a5ffb91`（2026-10-23 22:05 决策，含 21:50 决策全文）。执行顺序按 22:05 决策「执行者本轮」：删 `claude/cleanup-F` → T0-A → T0-B → T1-0 → T1-1 → T1-2，到 T1-3 停。
 - 做了什么：（1）`git merge-base --is-ancestor origin/claude/cleanup-F origin/main` exit 0、打印 `ok`，随后 `git push origin --delete claude/cleanup-F` exit 0；远端现只剩 `main`、`claude/coordination`（符合 21:50 第 1 项）。（2）T0-A：新建 `docs/research/fixed-camera/2026-10-18-roi-round2/`，入库 801 个 `.json/.md/.csv/.txt`（单文件均 ≤ 1 MB，保持相对路径）＋`REPORT.pdf`（97,094 字节，本机无 pdftotext/pypdf，按决策入库 PDF 本体）＋`MANIFEST.md`（1206 行：逐文件大小与 SHA-256、65 个超限文件、本机研究目录树）＋`tools/research/fixed-camera/ground-truth/GROUND_TRUTH_REGISTRY.json`（44,624 字节）。`gitleaks git --pre-commit --staged --redact` exit 0、no leaks（24.39 MB）；提交 `2ebf7b0b452ba1ad038978698610aa2766e48bfc`，`git push origin main` exit 0（`3ae13d5d..2ebf7b0b` 快进）。
