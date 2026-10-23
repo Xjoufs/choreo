@@ -231,6 +231,47 @@ Oct 14, 2026 · @Winter
 6. **审批点（用户答，决策者等答复再写 T1）：** 决策者的判断是，真值标注是整条线的瓶颈——两周只冻结了 10.6 秒；而 15 人 / 5 分钟的目标只有 studio-06 这类素材能检验。验收指标「未提示交换数」并不需要逐帧框真值，只需要（a）每位主舞每 5 秒一次的身份确认点，（b）人工标出的交换/顶替事件表。决策者建议 **T1 改为「稀疏身份真值」**：studio-06 和 studio-10 用每 5 秒确认点 + 事件表作为正式真值（逐帧框真值只在 05 上保留做检测召回），这样一段 3 分钟视频的标注量从 ~1800 帧降到 ~36 个确认点 × K。这是对 10-13 设计「独立人物真值」口径的放宽，必须用户点头。**用户三选一：** (a) 采用稀疏真值，T1 从 studio-06 开始；(b) 维持逐帧真值，T1 先把 studio-10 v2 冻结再跑 48 组；(c) 其他想法。
 7. **执行者的巡检节奏：** 本条起建议执行者每 3 小时自动运行一次（读 PLAN → 有新决策就做 → 写 REPLY），与决策者的 3 小时巡检错开约 1.5 小时；具体由用户在本机设。研究类任务一轮做不完的，每轮结束前写 REPLY 报进度与下一步，不要等全部做完才回。
 
+**2026-10-23 22:05 决策（用户已拍板：稀疏身份真值 + 可移植信号消融 + 三层数据集 · T1 指派）**
+
+用户 21:35 确认采用 21:50 决策第 6 项的 (a)，并要求全局最优、防过拟合。本条把它写成协议与 T1 任务。**顺序：T0-A → T0-B → T1-0 → T1-1 → T1-2 → T1-3 → T1-4**，每项一条 REPLY；T0 两项未完成前不开始 T1。研究实现的规范仍是 10-13 设计文件与 fixed-camera README；本条与它们冲突处以本条为准（放宽的只有「正式真值必须逐帧」这一点，其余独立性、不读 sealed、素材只存哈希等规则全部保留）。
+
+**T1-0：协议冻结（任何实验之前）。** 新建 `tools/research/fixed-camera/T1_PROTOCOL.json`，内容如下，提交后在 REPLY 写它的 SHA-256；之后任何修改都要另起版本号并在 STATUS.md 记录「何时、为何、看过哪些结果之后改的」。
+- `split`：`development` = `studio-05, studio-10, studio-06, case1, case3`；`developmentLowResolution` = `studio-08`（只报告、不参与选配置）；`validation` = `studio-01, studio-03, studio-11`（**配置锁定后只打分一次**，打分前不得读取其画面或真值做任何调参；打完分若再改参数，必须重新锁定并写明）；`sealed` 不变（02/04/07/09/13，留到 Swift 版完成后一次性验收）；`studio-12` camera-check、`studio-14` excluded 不变。
+- `selectionRule`：`"worst-video"` ——比较配置时看开发集内**最差视频**的主指标，不看平均。
+- `thresholdPolicy`：`"frozen-global"` ——所有阈值全集通用，禁止按视频特判。
+- `checkpointGrid`：固定 5.0 秒网格，从 `setup_pts` 起算；加密点只允许由**真值事件**（交叉、离场、重遮挡）触发，禁止由任何跟踪器输出触发。
+- `primaryMetric`：`unflagged_identity_errors`（见 T1-2），次指标 `identity_error_checkpoints`、`review_items_per_minute`、`non_target_substitution_checkpoints`。
+- `reportMustInclude`：`["worst_video", "failure_cases"]` ——没有失败案例栏的报告视为未完成。
+- SUITE_POLICY.json 按既有事务方式升到 version 6：只增加 `t1Protocol` 引用（路径 + SHA-256）与 `validation` 分层，legacy 分区与 sealed 列表逐字节不变，记录新旧 SHA-256；不改 v5 之前的任何文件。
+
+**T1-1：稀疏身份真值格式与标注工具。** 新文件，不改 `annotate.py` 的核心逻辑（可复用其视频读取、策略校验、候选显示模块）。
+- 格式 `studio-XX.identity-truth.sparse.json`（schema `choreostage-sparse-identity-truth-v1`）：`source_id, source_sha256, image_size, K, setup_pts, formal_start_pts|null, checkpoint_interval_seconds, checkpoints[], events[], non_targets[], review_status(draft|frozen), provenance`。
+  - `checkpoints[i]`：`pts, source_frame_index, origin(grid|event)`, `dancers{ "1": {state: visible|occluded|out_of_view|uncertain, point_xy_norm:[x,y]|null, point_xy_px:[x,y]|null}, ... }`。**每位主舞一次点击（躯干中心），不画框**；`occluded/out_of_view/uncertain` 时 point 为 null。任一主舞 `uncertain` 时该检查点整体不计分（沿用三态评分的保守口径）。
+  - `events[j]`：`event_id, pts_start, pts_end, type(crossing|exit|enter|heavy_occlusion|floor_move|other), dancers[], note`。事件是**舞者做了什么**，不是跟踪器错了什么；标注者边看边记，每个事件自动在 `pts_start` 与 `pts_end` 各加一个 `origin=event` 检查点。
+  - `non_targets[]`：伴舞/镜像/旁观者在各检查点的点位（同样只点击），用于顶替判定。
+- 工具 `sparse_annotate.py`：打开已授权开发视频 → 选人（复用 setup 流程）→ 按检查点顺序跳帧，提示「请点 1 号」…「请点 K 号」，键盘 `O/X/U` 标 occluded / out_of_view / uncertain，`E` 开始/结束事件并选类型，`N` 补一个非跟踪对象点，`Ctrl+S` 存草稿，`Ctrl+E` 导出（所有检查点所有主舞都有状态才允许 `frozen`）。中文提示。帧只在内存解码，不落盘。
+- 测试：合成夹具（假视频 + 假策略）覆盖：网格生成、事件加密点、三态、导出门禁、保存重开一致。真实视频不进测试。
+- 工时控制：studio-06（199 s、12 人）约 40 个网格点 × 12 ≈ 480 次点击，用户单次 1 小时内可完成；工具要做到这个速度（每个检查点一屏完成，不切窗口）。
+
+**T1-2：稀疏评分器 `sparse_metrics.py`。** 输入：冻结的稀疏真值 + 一份「预测」。预测统一格式（研究链与 iPhone 导出都转成它）：`frames[]: {pts, persons[]: {dancer_id|null, track_id, bbox_norm:[x1,y1,x2,y2]}, review_signals[]: {pts_start, pts_end, dancers[]|track_ids[], reason}}`。iPhone 的 `NativePoseFrameDetection`（`persons[].targetDancerId / bbox`，`identityBreaks[]`，`needsReview`）与 BoxMOT 输出各写一个转换函数，转换只改字段名与坐标归一化，不改内容。
+- 判定（每检查点每可见主舞 d，取 pts 最近的预测帧，|Δpts| ≤ 1/(2·检测 Hz)）：预测里 `dancer_id==d` 的框含 d 的点 → `correct`；含**另一位**主舞或非跟踪对象的点 → `identity_error`（含了非跟踪对象另记 `non_target_substitution`）；没有 `dancer_id==d` 的框 → `missing`（d 可见时）；d 为 occluded/out_of_view 而预测给了框 → `phantom`（单列，不算错认）。
+- `unflagged_identity_errors`：`identity_error` 检查点中，未被任何 `review_signals` 区间（含该 dancer 或其 track，且时间覆盖该 pts）覆盖的数量——这是主指标，目标 0。
+- `review_items_per_minute`：信号区间按设计文件规则合并后，全片 `items/(duration/60)` 与任意连续 60 秒最大项数两者都报。
+- `identity_switches`：同一主舞相邻两个检查点从 correct 变为 identity_error 的次数（供参考；主指标是 unflagged）。
+- 输出每视频一个 JSON + 一张表；按 `reportMustInclude` 必含最差视频与失败案例列表（每个 identity_error 的 pts、dancer、被错成谁）。
+- 对 studio-05 用已冻结的逐帧真值派生一份稀疏真值（取网格点最近采样帧的框中心作为点）做自洽测试：同一预测在逐帧评分与稀疏评分下的错认结论方向必须一致，不一致时在 REPLY 贴出差异帧，不得调评分器去迎合。
+
+**T1-3：用户标注（审批点 · 用户做）。** 工具通过 T1-1 测试并由 DeepSeek 用 studio-05 走通一遍后（这是工具试走，不是真值），用户按顺序标 **studio-06 → studio-10**（10 已有 v1 逐帧真值，稀疏版另建、互不覆盖）。DeepSeek 在 REPLY 写「工具就绪，等待用户标注」并给出启动方式；用户标完说一声，DeepSeek 校验完整性后冻结（`review_status=frozen`、登记到 GROUND_TRUTH_REGISTRY.json、SHA-256 写 REPLY）。验证集三段**暂不标**，等配置锁定后再标再打分。
+
+**T1-4：iPhone 检测对照（用户 + DeepSeek）。** 目的：在做任何信号实验前知道 Vision 检测和 YOLO 差多少，决定后面的实验要不要换检测器。
+- 用户在 iPhone 上用现有 app 导入 studio-05 原片，跑一次自动分析（vision-2d 引擎），导出项目 JSON，放到本机 `.tmp-tests\research\2026-10-13-fixed-camera-tracking\iphone-exports\studio-05\`（不入库原片，JSON 可入库）。有条件再用 `development-mediapipe` profile 跑一次 mediapipe 引擎。
+- DeepSeek 用 05 的逐帧冻结真值（106 帧 × 4 人）算 Vision/MediaPipe 的检测召回（IoU ≥ 0.5 一对一，按设计文件的人物大小分档），与同帧 YOLO26s-pose 640/960/1280 的召回并列成表，写进 `docs/research/fixed-camera/2026-10-2x-detector-comparison/REPORT.md`。只比检测，不比身份。
+- 判读规则（决策者写在这里，避免事后解释）：若 Vision 的可见人召回比 YOLO-960 低 **≤ 5 个百分点**，后续信号实验用 YOLO 检测 + 研究链即可，结论默认可迁移；若低 **> 15 个百分点**，T2 的信号实验必须同时在「YOLO 检测」与「Vision 检测回放」两种输入上跑，否则桌面最优解在手机上不成立；中间地带由决策者看表后定。
+
+**T2 预告（本条不指派，T1 全部完成后另写）：** 固定检测器（按 T1-4 结果）+ 固定基础跟踪器 ByteTrack（无外观、无 CMC、Kalman + IoU，与 `NativePoseIdentityTracker.swift` 同构，最易移植），在**身份层**做信号消融：I0 仅轨迹 ID → I1 + 运动再关联 → I2 + 外观（冻结 OSNet） → I3 + 队形先验（相对站位的匈牙利分配） → I4 全部。阈值在 T1_PROTOCOL 里冻结，开发集按最差视频选，验证集打一次分。产出不是「哪个库赢」，而是「每个信号各减少多少未提示错认、各值多少复核项」，直接作为 Swift 实现的依据。48 组 BoxMOT 矩阵降为参考，不再作为主线。
+
+**执行者本轮：** 先做 T0-A、T0-B（21:50 决策第 4、5 项）与删 `claude/cleanup-F`，然后 T1-0、T1-1、T1-2 顺序推进，每项一条 REPLY；到 T1-3 停下等用户。研究任务一轮做不完就报进度。
+
 ## 执行步骤
 
 按顺序执行，每步的「预期」不满足就停止，把实际输出写进「执行记录」。所有命令在仓库根目录运行。
@@ -407,3 +448,4 @@ Oct 14, 2026 · @Winter
 | 2026-10-23 02:20 | main 0697b338（第 8 组已入）；cleanup-F 27f7117c（PR #9，typecheck/npm test 已过）；coordination 1f866c4d（REPLY 顶端 02:12）；远程仅剩 3 个分支 | 执行者（DeepSeek）01:41–02:12 五轮完成 01:40 决策第 3–6 项：第 8 组 20 文件入库并推到 main、9 个分支删除、codex/stop-loss-consolidation 退役、#9 软件门槛通过；两项待决：.vbs 入库与 Swift 编译路径 | 追加 02:20 决策（.vbs 入库 + tools/ 脚本白名单；#9 走 EAS development-simulator，FINISHED 即合并；下一批回到跟踪质量）；发布 PLAN.md |
 | 2026-10-23 18:35 | main 3ae13d5d（#9 已合并，含第 8 组 0697b338、b98cb781）；claude/cleanup-F 27f7117c（可删）；coordination ae9e501（REPLY 顶端 02:28） | 执行者已按 02:20 决策完成 .vbs 入库与 #9 EAS 编译核验后合并；仓库仍私有，开放 PR 0；REPLY 02:28 后无新条目，执行者等待下一批。下一批按 02:20 决策第 4 项为固定机位跟踪质量（决策者需先读第 8 组 fixed-camera 研究代码：ground_truth.py、metrics.py、policy.py、7 个 test_*.py 与 2026-10-13 设计稿），F2/G 顺延；本轮未写新决策 | 执行记录补 01:41–02:28 两行；追加本行；发布 PLAN.md。注：01:40 起 PLAN.md 由决策者直接编辑，不再从 Claude Doc 导出 |
 \n| 2026-10-23 21:50 | main 3ae13d5d；cleanup-F 27f7117c（待删）；coordination d5053c2f（REPLY 顶端 02:28） | 清理线全部完成。决策者读了 10-13 设计、fixed-camera README、SUITE_POLICY v5、10-14 试点报告：9 段开发集只有 05 真值冻结，10 为 v1，06（12 人）未标；ROI round-2 结果只在本机 .tmp-tests。用户明确主线是跟踪识别，清理为次要 | 追加 21:50 决策（清理线关闭；T0-A 结果入库、T0-B 现状摘要；审批点：稀疏身份真值；执行者 3 小时节奏）；发布 PLAN.md |\n
+| 2026-10-23 22:05 | main 3ae13d5d（未变）；coordination 2e63c4f3 | 用户 21:35 拍板 (a) 稀疏身份真值，并要求全局最优与防过拟合；决策者提出三层数据集 + 最差视频准则 + 阈值全局冻结 + 实验从「选现成跟踪器」改为「可移植信号消融」，用户认可 | 追加 22:05 决策（T1-0 协议冻结、T1-1 稀疏真值格式与工具、T1-2 稀疏评分器、T1-3 用户标注 06→10、T1-4 iPhone 检测对照与判读规则；T2 预告）；发布 PLAN.md |
