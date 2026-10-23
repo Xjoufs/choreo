@@ -331,5 +331,46 @@ class ReferenceTests(unittest.TestCase):
             self.assertIsNone(sa.load_reference_dense(tmp, 'studio-05'))
 
 
+class AnchorSuggestionTests(unittest.TestCase):
+    def frames(self, spec):
+        return {index: [{'bbox': box, 'score': score} for box, score in rows] for index, rows in spec.items()}
+
+    def checkpoints(self, pts_list, hz=10):
+        return [{'pts': pts, 'source_frame_index': int(round(pts * hz))} for pts in pts_list]
+
+    def test_nms_suppresses_duplicates_by_score(self):
+        rows = [{'bbox': [0, 0, 10, 10], 'score': 0.9},
+                {'bbox': [1, 1, 11, 11], 'score': 0.4},
+                {'bbox': [50, 50, 60, 60], 'score': 0.8}]
+        self.assertEqual(sa.nms_boxes(rows), [[0, 0, 10, 10], [50, 50, 60, 60]])
+
+    def test_suggest_prefers_expected_count_and_low_overlap(self):
+        frames = self.frames({
+            0: [([0, 0, 10, 10], 0.9), ([1, 1, 11, 11], 0.8)],          # NMS 后 1 人
+            100: [([0, 0, 10, 10], 0.9), ([5, 5, 15, 15], 0.8),          # NMS 后 1 人且重叠
+                  ([100, 100, 110, 110], 0.7)],
+            200: [([0, 0, 10, 10], 0.9), ([100, 100, 110, 110], 0.8)],   # 2 人、不重叠
+        })
+        suggestion = sa.suggest_anchor(self.checkpoints([0.0, 10.0, 20.0]), frames, 2)
+        self.assertEqual(suggestion['index'], 2)
+        self.assertEqual(suggestion['count'], 2)
+        self.assertEqual(suggestion['raw_count'], 2)
+
+    def test_suggest_returns_none_without_detections(self):
+        self.assertIsNone(sa.suggest_anchor(self.checkpoints([0.0]), {}, 12))
+
+    def test_suggest_skips_empty_frames(self):
+        frames = self.frames({0: [], 100: [([0, 0, 10, 10], 0.9)]})
+        suggestion = sa.suggest_anchor(self.checkpoints([0.0, 10.0]), frames, 1)
+        self.assertEqual(suggestion['index'], 1)
+
+    def test_detections_by_frame_keeps_scores(self):
+        bundle = {'frames': [{'index': 7, 'detections': [
+            {'bbox': [0, 0, 10, 10], 'score': 0.5}, {'id': 'x'}]}]}
+        table = sa.detections_by_frame(bundle)
+        self.assertEqual(table[7][0]['score'], 0.5)
+        self.assertEqual(len(table[7]), 1)
+
+
 if __name__ == '__main__':
     unittest.main()

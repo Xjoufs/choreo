@@ -285,6 +285,74 @@ def ghost_fill(dancer, current_dancer):
     return '#8fd7ff' if int(dancer) == int(current_dancer) else '#5a6b78'
 
 
+def _pair_iou(a, b):
+    if not a or not b:
+        return 0.0
+    x1, y1 = max(a[0], b[0]), max(a[1], b[1])
+    x2, y2 = min(a[2], b[2]), min(a[3], b[3])
+    if x2 <= x1 or y2 <= y1:
+        return 0.0
+    inter = (x2 - x1) * (y2 - y1)
+    area_a = max(0.0, a[2] - a[0]) * max(0.0, a[3] - a[1])
+    area_b = max(0.0, b[2] - b[0]) * max(0.0, b[3] - b[1])
+    union = area_a + area_b - inter
+    return inter / union if union > 0 else 0.0
+
+
+def max_pair_iou(boxes):
+    """一帧里任意两个人的框重叠上限；越大说明越可能互相遮挡。"""
+    worst = 0.0
+    for i in range(len(boxes)):
+        for j in range(i + 1, len(boxes)):
+            worst = max(worst, _pair_iou(boxes[i], boxes[j]))
+    return round(worst, 6)
+
+
+def detections_by_frame(bundle):
+    """bundle → {源帧号: [{'bbox':…, 'score':…}]}（只取有 bbox 的）。"""
+    table = {}
+    for frame in bundle.get('frames') or []:
+        index = frame.get('index', frame.get('source_frame_index'))
+        rows = [{'bbox': item['bbox'], 'score': float(item.get('score') or 0.0)}
+                for item in (frame.get('detections') or []) if item.get('bbox')]
+        if index is not None:
+            table[int(index)] = rows
+    return table
+
+
+def nms_boxes(rows, threshold=0.5):
+    """按 score 从高到低做贪心 NMS；同一人的重复候选只留一个。"""
+    kept = []
+    for row in sorted(rows, key=lambda item: item['score'], reverse=True):
+        if all(_pair_iou(row['bbox'], other['bbox']) <= threshold for other in kept):
+            kept.append(row)
+    return [row['bbox'] for row in kept]
+
+
+def suggest_anchor(checkpoints, boxes_by_frame, expected_k=None, threshold=0.5):
+    """挑「NMS 后人数最接近 K、彼此重叠最小」的检查点作编号锚点；返回 dict 或 None。
+
+    只用检测框排序，不当作真值；真实是否遮挡仍由人看画面判断。
+    """
+    target = int(expected_k) if expected_k else None
+    best = None
+    for index, checkpoint in enumerate(checkpoints):
+        rows = boxes_by_frame.get(int(checkpoint['source_frame_index'])) or []
+        boxes = nms_boxes(rows, threshold)
+        count = len(boxes)
+        if not count:
+            continue
+        shortfall = abs(count - target) if target else 0
+        key = (-shortfall, -max_pair_iou(boxes), count)
+        if best is None or key > best['key']:
+            best = {'key': key, 'index': index, 'pts': checkpoint['pts'],
+                    'count': count, 'raw_count': len(rows), 'max_iou': max_pair_iou(boxes)}
+    if not best:
+        return None
+    best.pop('key', None)
+    return best
+
+
 def load_reference_dense(repo_root, asset_id):
     """找该视频的历史逐帧真值（只读）：仓库 ground-truth 优先，其次本机 user-annotations 里最新的 formal-*。"""
     repo_root = Path(repo_root)
@@ -364,7 +432,11 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
         self.truth = load(truth_path) if truth_path else new_truth(
             meta['asset_id'], meta['source_sha256'], self.image_size, k,
             setup_pts, duration_pts, detection_hz=float(meta.get('hz') or 10))
-        self.index, self.dancer = 0, 1
+        self.boxes_by_frame = detections_by_frame(meta)
+        self.suggestion = suggest_anchor(self.truth['checkpoints'], self.boxes_by_frame, k)
+        self.anchor_index = self.suggestion['index'] if self.suggestion else 0
+        self.anchor_pts = None
+        self.index, self.dancer = self.anchor_index, 1
         self.pending_event = None
         self.display = (1200, 675)
         self.strip, self.current_image, self.history = {}, None, []
@@ -374,7 +446,7 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
 
         self.root = root
         root.title('稀疏身份真值标注 · 每检查点每位主舞点一次')
-        root.geometry('1280x900')
+        root.geometry('1280x980')
         root.minsize(1020, 720)
         style = ttk.Style(root)
         style.theme_use('clam')
@@ -384,7 +456,7 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
         header.pack(fill='x')
         ttk.Label(header, text='稀疏身份真值标注', font=self.FONT_TITLE).pack(anchor='w')
         ttk.Label(header, foreground='#35536b',
-                  text='每个检查点按提示依次点每位主舞的躯干中心一次；遮挡 / 出画 / 不确定按快捷键，不点位置。'
+                  text='每个检查点按提示依次点每位主舞的躯干中心一次；遮挡 / 出画 / 不确定按快捷键，不点位置。遮挡=看不见躯干（该点仍计分）；不确定=认不出是谁（整点不计分，12 人队形里慎用）。'
                        '稀疏真值只用于身份正确性，不需要画框。').pack(anchor='w', pady=(4, 0))
 
         info = ttk.Frame(root, padding=(20, 6))
@@ -402,9 +474,25 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
 
         body = ttk.Frame(root, padding=(20, 6))
         body.pack(fill='both', expand=True)
-        self.strip_frame = ttk.Frame(body)
-        self.strip_frame.pack(fill='x')
-        self.canvas = tk.Canvas(body, bg='#111111', height=520, highlightthickness=0, cursor='crosshair')
+        right = ttk.Frame(body, width=210)
+        right.pack(side='right', fill='y', padx=(12, 0))
+        ttk.Label(right, text='定稿（1..K）', font=('Microsoft YaHei UI', 12, 'bold')).pack(anchor='w')
+        ttk.Label(right, text='编号以这里为准', foreground='#526476').pack(anchor='w', pady=(0, 6))
+        self.strip_frame = ttk.Frame(right)
+        self.strip_frame.pack(fill='y')
+        left = ttk.Frame(body)
+        left.pack(side='left', fill='both', expand=True)
+        chips = ttk.Frame(left)
+        chips.pack(fill='x', pady=(4, 0))
+        ttk.Label(chips, text='本点人物（点一下跳到该编号）：').pack(side='left', padx=(0, 6))
+        self.chips = {}
+        for index in range(1, int(self.truth['K']) + 1):
+            chip = tk.Button(chips, text=str(index), width=3, relief='groove', font=('Microsoft YaHei UI', 10),
+                             command=lambda value=index: self.jump(value))
+            chip.pack(side='left', padx=2)
+            self.chips[index] = chip
+
+        self.canvas = tk.Canvas(left, bg='#111111', height=430, highlightthickness=0, cursor='crosshair')
         self.canvas.pack(fill='both', expand=True, pady=(6, 0))
         self.canvas.bind('<Button-1>', self.click)
 
@@ -430,6 +518,12 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
         ttk.Button(row2, text='下一个 →', command=lambda: self.move(1)).pack(side='left', padx=4)
         ttk.Button(row2, text='回到本点第 1 人', command=self.restart_point).pack(side='left', padx=(16, 4))
         ttk.Button(row2, text='参照 R', command=self.toggle_reference).pack(side='right', padx=4)
+        ttk.Button(row2, text='跳到建议队形', command=self.goto_suggestion).pack(side='left', padx=(16, 4))
+        self.jump_box = ttk.Combobox(row2, width=18, state='readonly',
+                                     values=['%d: %.2fs' % (i + 1, row['pts'])
+                                             for i, row in enumerate(self.truth['checkpoints'])])
+        self.jump_box.pack(side='left', padx=4)
+        self.jump_box.bind('<<ComboboxSelected>>', self.goto_selected)
         ttk.Button(row2, text='保存草稿 Ctrl+S', command=self.save).pack(side='right', padx=4)
         ttk.Button(row2, text='导出 Ctrl+E', command=self.export).pack(side='right', padx=4)
 
@@ -455,6 +549,11 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
             root.bind(str(digit), lambda e, value=digit: self.jump(value))
         try:
             root.update()
+            root.deiconify()
+            root.lift()
+            root.attributes('-topmost', True)
+            root.after(400, lambda: root.attributes('-topmost', False))
+            root.focus_force()
         except Exception:
             pass
         self.render()
@@ -475,13 +574,20 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
     def render(self):
         row = self.current()
         done = row['dancers']
+        anchor = ('   锚点=%.2fs' % self.anchor_pts) if self.anchor_pts else ''
         self.counter.set('检查点 %d/%d   pts=%.2fs   本点 K=%d   已标 %d/%d' % (
             self.index + 1, len(self.truth['checkpoints']), row['pts'], int(self.truth['K']),
-            len(done), int(self.truth['K'])))
+            len(done), int(self.truth['K'])) + anchor)
         self.marked.set('请点 %d 号 —— 点他的躯干中心' % self.dancer)
         summary = '  '.join('%s=%s' % (key, VALUE_LABELS.get(entry['state'], entry['state']))
                             for key, entry in sorted(done.items(), key=lambda kv: int(kv[0])))
         self.progressbar.configure(value=self.progress_value())
+        colours = {'visible': '#bbf7d0', 'occluded': '#d1d5db', 'out_of_view': '#fde68a', 'uncertain': '#fecaca'}
+        for index, chip in getattr(self, 'chips', {}).items():
+            entry = done.get(str(index))
+            chip.configure(bg=colours.get(entry['state'], '#f3f4f6') if entry else '#f3f4f6',
+                           fg='#111111', relief='sunken' if index == self.dancer else 'groove',
+                           text=('%d %s' % (index, VALUE_LABELS.get(entry['state'], '')[:1])) if entry else str(index))
         if self.reference:
             source = Path(self.reference['path']).name
             self.counter.set(self.counter.get() + ('   参照：%s（橙色虚线框=旧编号）' % source if self.show_reference else '   参照已隐藏（R 切换）'))
@@ -521,7 +627,14 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
             gx, gy = point[0] * width, point[1] * height
             self.canvas.create_text(gx + 12, gy - 14, text='%s号(上一点)' % dancer,
                                     fill=ghost_fill(dancer, self.dancer), font=('Microsoft YaHei UI', 11))
+        try:
+            self.jump_box.set('%d: %.2fs' % (self.index + 1, row['pts']))
+        except Exception:
+            pass
         self.draw_strip()
+        if self.anchor_pts is None and self.index == self.anchor_index and self.suggestion:
+            self.say('建议起点 pts=%.2fs：检出 %d 人、最大重叠 %.2f；把这一帧 %d 个人点完即定稿' % (
+                self.suggestion['pts'], self.suggestion['count'], self.suggestion['max_iou'], int(self.truth['K'])))
 
     def draw_strip(self):
         for child in self.strip_frame.winfo_children():
@@ -530,15 +643,19 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
         if not self.strip:
             return
         highlight = strip_highlight(self.dancer, self.strip)
-        for dancer in sorted(self.strip):
+        for dancer in range(1, int(self.truth['K']) + 1):
             cell = ttk.Frame(self.strip_frame, padding=2)
-            cell.pack(side='left', padx=2)
-            photo = self.ImageTk.PhotoImage(self.strip[dancer].resize((80, 80)))
+            cell.pack(side='top', anchor='w', pady=2)
+            if dancer not in self.strip:
+                ttk.Label(cell, text='%d 号\n未截取' % dancer, width=8, anchor='center',
+                          foreground='#a16207').pack(side='left')
+                continue
+            photo = self.ImageTk.PhotoImage(self.strip[dancer].resize((92, 92)))
             self.strip_photos.append(photo)
             label = tk.Label(cell, image=photo, bd=3,
                              relief='solid', bg='#ffe14d' if dancer == highlight else '#333333')
-            label.pack()
-            ttk.Label(cell, text='%d 号' % dancer, anchor='center').pack(fill='x')
+            label.pack(side='left')
+            ttk.Label(cell, text='%d 号' % dancer, font=('Microsoft YaHei UI', 11, 'bold')).pack(side='left', padx=(6, 0))
 
     # ── 交互 ──────────────────────────────────────────────────────────────
     def click(self, event):
@@ -548,11 +665,13 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
         px = [norm[0] * self.image_size[0], norm[1] * self.image_size[1]]
         set_dancer(self.truth, row['pts'], self.dancer, 'visible', norm, px)
         self.history.append((row['pts'], self.dancer))
-        if self.index == 0 and self.current_image is not None:
+        if self.index == self.anchor_index and self.current_image is not None:
             visible = [e for e in row['dancers'].values() if e['state'] == 'visible']
             if len(visible) == int(self.truth['K']):
                 self.strip = build_reference_strip(self.current_image, row)
-                self.say('参考条已生成：%d 块，之后每个检查点都会显示' % len(self.strip))
+                self.anchor_pts = row['pts']
+                self.truth.setdefault('provenance', {})['anchor_pts'] = row['pts']
+                self.say('第 %d 号…%d 号已定稿（pts=%.2fs）；右侧小图就是后续每个检查点的编号依据' % (1, int(self.truth['K']), row['pts']))
         self.advance()
 
     def mark(self, state):
@@ -594,6 +713,26 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
             return
         self.dancer = dancer
         self.render()
+
+    def goto_suggestion(self):
+        if not self.suggestion:
+            self.say('没有检测框可用于建议，请手动选检查点', '#a16207')
+            return
+        self.index = self.suggestion['index']
+        self.dancer = 1
+        self.render()
+        self.say('建议从 pts=%.2fs 开始：该帧检出 %d 人、最大重叠 %.2f（越小越不像互相遮挡）' % (
+            self.suggestion['pts'], self.suggestion['count'], self.suggestion['max_iou']))
+        self.say('建议 pts=%.2fs：NMS 后 %d 人（原始候选 %d）、最大重叠 %.2f' % (
+            self.suggestion['pts'], self.suggestion['count'], self.suggestion.get('raw_count', self.suggestion['count']),
+            self.suggestion['max_iou']))
+
+    def goto_selected(self, _event=None):
+        value = self.jump_box.get().split(':')[0].strip()
+        if value.isdigit():
+            self.index = max(0, min(len(self.truth['checkpoints']) - 1, int(value) - 1))
+            self.dancer = 1
+            self.render()
 
     def move(self, step):
         self.index = max(0, min(len(self.truth['checkpoints']) - 1, self.index + step))
