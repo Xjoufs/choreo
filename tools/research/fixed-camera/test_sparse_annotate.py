@@ -1,0 +1,173 @@
+"""稀疏真值工具的合成夹具测试：不读真实视频、不需要 cv2。"""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import sparse_annotate as sa
+
+
+def make_truth(k=3, setup=0.0, duration=20.0):
+    return sa.new_truth('studio-XX', 'a' * 64, [1920, 1080], k, setup, duration, detection_hz=10)
+
+
+class GridTests(unittest.TestCase):
+    def test_grid_starts_at_setup_and_uses_five_seconds(self):
+        self.assertEqual(sa.grid_pts(0.0, 12.0), [0.0, 5.0, 10.0, 12.0])
+        self.assertEqual(sa.grid_pts(1.5, 7.5), [1.5, 6.5, 7.5])
+
+    def test_grid_rejects_bad_input(self):
+        with self.assertRaises(ValueError):
+            sa.grid_pts(5.0, 1.0)
+        with self.assertRaises(ValueError):
+            sa.grid_pts(0.0, 10.0, interval=0)
+
+    def test_new_truth_marks_grid_origin_and_frame_index(self):
+        truth = make_truth()
+        self.assertEqual([row['origin'] for row in truth['checkpoints']], ['grid'] * 5)
+        self.assertEqual([row['pts'] for row in truth['checkpoints']], [0.0, 5.0, 10.0, 15.0, 20.0])
+        self.assertEqual(truth['checkpoints'][2]['source_frame_index'], 100)
+        self.assertEqual(truth['review_status'], 'draft')
+        self.assertIsNone(truth['formal_start_pts'])
+
+
+class EventTests(unittest.TestCase):
+    def test_event_adds_checkpoints_only_at_truth_event_bounds(self):
+        truth = make_truth()
+        before = len(truth['checkpoints'])
+        sa.add_event(truth, 3.2, 8.4, 'crossing', [1, 2], note='交叉')
+        added = [row for row in truth['checkpoints'] if row['origin'] == 'event']
+        self.assertEqual([row['pts'] for row in added], [3.2, 8.4])
+        self.assertEqual(len(truth['checkpoints']), before + 2)
+        self.assertEqual(truth['events'][0]['event_id'], 'E001')
+        self.assertEqual(truth['events'][0]['dancers'], ['1', '2'])
+
+    def test_event_bounds_already_on_grid_do_not_duplicate(self):
+        truth = make_truth()
+        sa.add_event(truth, 5.0, 10.0, 'heavy_occlusion', [1])
+        self.assertEqual(len([r for r in truth['checkpoints'] if r['origin'] == 'event']), 0)
+        self.assertEqual(len(truth['checkpoints']), 5)
+
+    def test_event_rejects_bad_type_and_order(self):
+        truth = make_truth()
+        with self.assertRaises(ValueError):
+            sa.add_event(truth, 1.0, 2.0, 'not_a_type', [1])
+        with self.assertRaises(ValueError):
+            sa.add_event(truth, 4.0, 3.0, 'crossing', [1])
+
+    def test_checkpoints_stay_sorted_after_event(self):
+        truth = make_truth()
+        sa.add_event(truth, 7.1, 12.9, 'floor_move', [2])
+        pts = [row['pts'] for row in truth['checkpoints']]
+        self.assertEqual(pts, sorted(pts))
+
+
+class StateTests(unittest.TestCase):
+    def test_visible_requires_point_and_stores_both_forms(self):
+        truth = make_truth()
+        entry = sa.set_dancer(truth, 5.0, 2, 'visible', [0.25, 0.5], [480, 540])
+        self.assertEqual(entry['state'], 'visible')
+        self.assertEqual(entry['point_xy_norm'], [0.25, 0.5])
+        self.assertEqual(entry['point_xy_px'], [480.0, 540.0])
+        self.assertEqual(truth['checkpoints'][1]['dancers']['2']['state'], 'visible')
+
+    def test_non_visible_states_carry_no_point(self):
+        truth = make_truth()
+        for state in ('occluded', 'out_of_view', 'uncertain'):
+            entry = sa.set_dancer(truth, 0.0, 1, state)
+            self.assertIsNone(entry['point_xy_norm'])
+            self.assertIsNone(entry['point_xy_px'])
+        self.assertEqual(truth['checkpoints'][0]['dancers']['1']['state'], 'uncertain')
+
+    def test_visible_without_point_is_rejected(self):
+        truth = make_truth()
+        with self.assertRaises(ValueError):
+            sa.set_dancer(truth, 0.0, 1, 'visible')
+
+    def test_point_on_non_visible_state_is_rejected(self):
+        truth = make_truth()
+        with self.assertRaises(ValueError):
+            sa.set_dancer(truth, 0.0, 1, 'occluded', [0.1, 0.1], [1, 1])
+
+    def test_point_outside_image_is_rejected(self):
+        truth = make_truth()
+        with self.assertRaises(ValueError):
+            sa.set_dancer(truth, 0.0, 1, 'visible', [1.2, 0.5], [10, 10])
+
+    def test_dancer_out_of_range_is_rejected(self):
+        truth = make_truth(k=2)
+        with self.assertRaises(ValueError):
+            sa.set_dancer(truth, 0.0, 3, 'occluded')
+
+    def test_unknown_checkpoint_is_rejected(self):
+        truth = make_truth()
+        with self.assertRaises(KeyError):
+            sa.set_dancer(truth, 2.5, 1, 'occluded')
+
+
+class ExportGateTests(unittest.TestCase):
+    def test_incomplete_truth_reports_missing_dancers(self):
+        truth = make_truth(k=2)
+        sa.set_dancer(truth, 0.0, 1, 'visible', [0.5, 0.5], [10, 10])
+        problems = sa.export_gate(truth)
+        self.assertTrue(problems)
+        self.assertIn('缺少主舞 2', problems[0])
+
+    def test_complete_truth_passes_and_freezes(self):
+        truth = make_truth(k=2, duration=5.0)
+        for row in truth['checkpoints']:
+            sa.set_dancer(truth, row['pts'], 1, 'visible', [0.4, 0.6], [768, 648])
+            sa.set_dancer(truth, row['pts'], 2, 'occluded')
+        self.assertEqual(sa.export_gate(truth), [])
+        sa.freeze(truth)
+        self.assertEqual(truth['review_status'], 'frozen')
+        self.assertIn('frozen_at', truth['provenance'])
+
+    def test_freeze_refuses_incomplete_truth(self):
+        truth = make_truth(k=2, duration=5.0)
+        with self.assertRaises(ValueError):
+            sa.freeze(truth)
+        self.assertEqual(truth['review_status'], 'draft')
+
+
+class PersistenceTests(unittest.TestCase):
+    def test_save_and_reopen_round_trip(self):
+        truth = make_truth(k=2, duration=5.0)
+        sa.set_dancer(truth, 0.0, 1, 'visible', [0.4, 0.6], [768, 648])
+        sa.set_dancer(truth, 0.0, 2, 'uncertain')
+        sa.add_event(truth, 1.0, 2.0, 'crossing', [1, 2])
+        sa.add_non_target(truth, 0.0, 'bystander', [0.1, 0.2], [192, 216])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = sa.save(truth, Path(tmp) / 'truth.json')
+            again = sa.load(path)
+        self.assertEqual(again['schema'], sa.SCHEMA)
+        self.assertEqual(again['checkpoints'], truth['checkpoints'])
+        self.assertEqual(again['events'], truth['events'])
+        self.assertEqual(again['non_targets'], truth['non_targets'])
+
+    def test_load_rejects_foreign_schema(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'bad.json'
+            path.write_text(json.dumps({'schema': 'something-else'}), encoding='utf-8')
+            with self.assertRaises(ValueError):
+                sa.load(path)
+
+    def test_draft_merge_keeps_annotated_states(self):
+        truth = make_truth(k=2)
+        sa.set_dancer(truth, 5.0, 1, 'visible', [0.3, 0.3], [5, 5])
+        merged = sa.merge_into_truth_draft(make_truth(k=2), truth)
+        self.assertEqual(merged['checkpoints'][1]['dancers']['1']['state'], 'visible')
+        self.assertEqual(len(merged['checkpoints'][0]['dancers']), 0)
+
+
+class NonTargetTests(unittest.TestCase):
+    def test_non_target_point_is_recorded_with_checkpoint_link(self):
+        truth = make_truth()
+        entry = sa.add_non_target(truth, 5.0, 'mirror', [0.2, 0.8], [384, 864])
+        self.assertEqual(entry['pts'], 5.0)
+        self.assertEqual(entry['source_frame_index'], 50)
+        self.assertEqual(truth['non_targets'][0]['label'], 'mirror')
+
+
+if __name__ == '__main__':
+    unittest.main()

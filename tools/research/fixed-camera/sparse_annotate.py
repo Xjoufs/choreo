@@ -1,0 +1,355 @@
+"""稀疏身份真值标注：每个检查点每位主舞只点一次躯干中心，不画框。
+
+设计约束（见 PLAN 2026-10-23 22:05 的 T1-1）：
+- 正式真值格式 `studio-XX.identity-truth.sparse.json`，schema
+  `choreostage-sparse-identity-truth-v1`。
+- 检查点是固定 5 秒网格（从 setup_pts 起算）；加密点只能由**真值事件**触发，
+  禁止由任何跟踪器输出触发。
+- 三态：visible / occluded / out_of_view / uncertain；非 visible 时点为 null。
+- 任一主舞在某个检查点为 uncertain，该检查点整体不计分（评分器负责，本工具只记录）。
+- 导出（frozen）要求：所有检查点、所有主舞都有状态；否则只允许存草稿。
+- 帧只在内存解码，不落盘；视频读取与策略校验复用 bundle_io / policy。
+
+自测：`python -m unittest test_sparse_annotate -v`
+运行：`python sparse_annotate.py --bundle <BUNDLE.json> --policy <SUITE_POLICY.json>`
+"""
+import argparse
+import copy
+import json
+import math
+from datetime import datetime, timezone
+from pathlib import Path
+
+SCHEMA = 'choreostage-sparse-identity-truth-v1'
+CHECKPOINT_INTERVAL_SECONDS = 5.0
+STATES = ('visible', 'occluded', 'out_of_view', 'uncertain')
+POINT_STATES = ('visible',)
+EVENT_TYPES = ('crossing', 'exit', 'enter', 'heavy_occlusion', 'floor_move', 'other')
+
+
+def grid_pts(setup_pts, duration_pts, interval=CHECKPOINT_INTERVAL_SECONDS):
+    """固定网格：setup_pts 起算，每 interval 秒一个点，含末点（不早于 duration_pts）。"""
+    setup_pts, duration_pts = float(setup_pts), float(duration_pts)
+    if duration_pts < setup_pts:
+        raise ValueError('duration_pts 不能早于 setup_pts')
+    if interval <= 0:
+        raise ValueError('检查点间隔必须为正')
+    count = int(math.floor((duration_pts - setup_pts) / interval)) + 1
+    pts = [round(setup_pts + i * interval, 6) for i in range(count)]
+    if pts[-1] < duration_pts:
+        pts.append(round(duration_pts, 6))
+    return pts
+
+
+def frame_index_for_pts(pts, detection_hz):
+    """检查点对应的源帧号（按检测采样频率换算，四舍五入）。"""
+    return int(round(float(pts) * float(detection_hz)))
+
+
+def new_truth(source_id, source_sha256, image_size, k, setup_pts, duration_pts,
+              formal_start_pts=None, interval=CHECKPOINT_INTERVAL_SECONDS,
+              detection_hz=10):
+    """建一份 draft：网格检查点已生成，所有主舞状态为空（未标）。"""
+    image_size = list(image_size)
+    if len(image_size) != 2:
+        raise ValueError('image_size 必须为 [width, height]')
+    k = int(k)
+    if k <= 0:
+        raise ValueError('K 必须为正')
+    truth = {
+        'schema': SCHEMA,
+        'source_id': str(source_id),
+        'source_sha256': str(source_sha256),
+        'image_size': image_size,
+        'K': k,
+        'setup_pts': float(setup_pts),
+        'formal_start_pts': None if formal_start_pts is None else float(formal_start_pts),
+        'checkpoint_interval_seconds': float(interval),
+        'detection_hz': float(detection_hz),
+        'checkpoints': [],
+        'events': [],
+        'non_targets': [],
+        'review_status': 'draft',
+        'provenance': {
+            'tool': 'sparse_annotate.py',
+            'schema': SCHEMA,
+            'created_at': datetime.now(timezone.utc).isoformat(),
+            'note': 'points are torso-centre clicks; occluded/out_of_view/uncertain carry no point',
+        },
+    }
+    for pts in grid_pts(setup_pts, duration_pts, interval):
+        truth['checkpoints'].append({
+            'pts': pts,
+            'source_frame_index': frame_index_for_pts(pts, detection_hz),
+            'origin': 'grid',
+            'dancers': {},
+        })
+    return truth
+
+
+def _checkpoint_index(truth, pts):
+    for index, row in enumerate(truth['checkpoints']):
+        if abs(row['pts'] - float(pts)) < 1e-6:
+            return index
+    raise KeyError(f'没有 pts={pts} 的检查点')
+
+
+def set_dancer(truth, pts, dancer, state, point_xy_norm=None, point_xy_px=None):
+    """写入一位主舞在某检查点的状态；visible 必须给点，其余状态必须无点。"""
+    dancer = str(dancer)
+    if state not in STATES:
+        raise ValueError(f'未知状态 {state}')
+    if not 1 <= int(dancer) <= int(truth['K']):
+        raise ValueError(f'主舞编号 {dancer} 超出 K={truth["K"]}')
+    if state in POINT_STATES:
+        if point_xy_norm is None or point_xy_px is None:
+            raise ValueError('visible 必须同时给归一化点与像素点')
+        norm = [round(float(point_xy_norm[0]), 6), round(float(point_xy_norm[1]), 6)]
+        px = [round(float(point_xy_px[0]), 3), round(float(point_xy_px[1]), 3)]
+        if not (0.0 <= norm[0] <= 1.0 and 0.0 <= norm[1] <= 1.0):
+            raise ValueError('归一化点必须落在 [0,1]')
+    else:
+        if point_xy_norm is not None or point_xy_px is not None:
+            raise ValueError(f'{state} 不允许带点')
+        norm, px = None, None
+    row = truth['checkpoints'][_checkpoint_index(truth, pts)]
+    row['dancers'][dancer] = {'state': state, 'point_xy_norm': norm, 'point_xy_px': px}
+    return row['dancers'][dancer]
+
+
+def add_event(truth, pts_start, pts_end, event_type, dancers, note='', event_id=None):
+    """记一个「舞者做了什么」的事件，并在 pts_start / pts_end 各加一个 event 检查点。"""
+    if event_type not in EVENT_TYPES:
+        raise ValueError(f'未知事件类型 {event_type}')
+    start, end = float(pts_start), float(pts_end)
+    if end < start:
+        raise ValueError('事件结束不能早于开始')
+    if event_id is None:
+        event_id = f'E{len(truth["events"]) + 1:03d}'
+    event = {
+        'event_id': str(event_id),
+        'pts_start': round(start, 6),
+        'pts_end': round(end, 6),
+        'type': event_type,
+        'dancers': [str(d) for d in dancers],
+        'note': str(note),
+    }
+    truth['events'].append(event)
+    for pts in (start, end):
+        if any(abs(row['pts'] - pts) < 1e-6 for row in truth['checkpoints']):
+            continue
+        truth['checkpoints'].append({
+            'pts': round(pts, 6),
+            'source_frame_index': frame_index_for_pts(pts, truth.get('detection_hz', 10)),
+            'origin': 'event',
+            'dancers': {},
+        })
+    truth['checkpoints'].sort(key=lambda row: row['pts'])
+    return event
+
+
+def add_non_target(truth, pts, label, point_xy_norm, point_xy_px):
+    """伴舞 / 镜像 / 旁观者在某检查点的点位，用于顶替判定。"""
+    norm = [round(float(point_xy_norm[0]), 6), round(float(point_xy_norm[1]), 6)]
+    px = [round(float(point_xy_px[0]), 3), round(float(point_xy_px[1]), 3)]
+    row = truth['checkpoints'][_checkpoint_index(truth, pts)]
+    entry = {
+        'pts': row['pts'],
+        'source_frame_index': row['source_frame_index'],
+        'label': str(label),
+        'point_xy_norm': norm,
+        'point_xy_px': px,
+    }
+    truth['non_targets'].append(entry)
+    return entry
+
+
+def export_gate(truth):
+    """返回阻止 frozen 导出的原因列表；空列表表示可以导出。"""
+    problems = []
+    if not truth['checkpoints']:
+        problems.append('没有检查点')
+    expected = {str(i) for i in range(1, int(truth['K']) + 1)}
+    for row in truth['checkpoints']:
+        missing = sorted(expected - set(row['dancers']), key=int)
+        if missing:
+            problems.append(f"pts={row['pts']} 缺少主舞 {','.join(missing)}")
+    return problems
+
+
+def freeze(truth):
+    """标记冻结；有任何缺项则拒绝。"""
+    problems = export_gate(truth)
+    if problems:
+        raise ValueError('无法冻结：' + '；'.join(problems))
+    truth['review_status'] = 'frozen'
+    truth['provenance']['frozen_at'] = datetime.now(timezone.utc).isoformat()
+    return truth
+
+
+def to_json(truth):
+    return json.dumps(truth, ensure_ascii=False, indent=2, sort_keys=False)
+
+
+def save(truth, path):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(to_json(truth) + '\n', encoding='utf-8')
+    return path
+
+
+def load(path):
+    data = json.loads(Path(path).read_text(encoding='utf-8'))
+    if data.get('schema') != SCHEMA:
+        raise ValueError(f'不是稀疏真值文件：{data.get("schema")}')
+    return data
+
+
+def merge_into_truth_draft(truth, draft):
+    """草稿重开：按 pts 对齐恢复已标状态，草稿缺的点保持未标。"""
+    restored = copy.deepcopy(draft)
+    for index, row in enumerate(restored['checkpoints']):
+        restored['checkpoints'][index]['dancers'] = dict(row.get('dancers') or {})
+    return restored
+
+
+class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
+    """一屏一个检查点的标注界面。键盘：O/X/U 三态，E 事件，N 非跟踪对象，Ctrl+S 草稿，Ctrl+E 导出。"""
+
+    def __init__(self, root, bundle_path, policy_path, truth_path=None):
+        import tkinter as tk
+        from tkinter import messagebox, ttk
+        from PIL import Image, ImageTk
+        from bundle_io import FrameReader
+
+        self.tk = tk
+        self.messagebox = messagebox
+        self.Image, self.ImageTk = Image, ImageTk
+        self.reader = FrameReader(bundle_path, policy_path)
+        meta = self.reader.bundle
+        self.image_size = [int(meta['width']), int(meta['height'])]
+        self.fps = float(meta.get('fps') or meta.get('source_fps') or 30.0)
+        self.truth = load(truth_path) if truth_path else new_truth(
+            meta['asset_id'], meta['source_sha256'], self.image_size,
+            int(meta.get('declaredDancers') or meta.get('K') or 1),
+            float(meta.get('setup_pts') or 0.0), float(meta.get('duration_pts') or 0.0),
+            detection_hz=float(meta.get('hz') or 10))
+        self.index, self.dancer = 0, 1
+        self.pending_event = None
+        self.scale = 1.0
+        self.root = root
+        root.title('稀疏身份真值标注 · 每检查点每位主舞点一次')
+        self.prompt = tk.StringVar()
+        ttk.Label(root, textvariable=self.prompt, font=('Segoe UI', 12)).pack(anchor='w')
+        self.canvas = tk.Canvas(root, width=min(self.image_size[0], 1200), height=560, bg='#111')
+        self.canvas.pack()
+        bar = ttk.Frame(root)
+        bar.pack(fill='x')
+        for text, command in (('保存草稿 Ctrl+S', self.save), ('导出 Ctrl+E', self.export),
+                              ('上一个', lambda: self.move(-1)), ('下一个', lambda: self.move(1))):
+            ttk.Button(bar, text=text, command=command).pack(side='left')
+        self.canvas.bind('<Button-1>', self.click)
+        for key, handler in (('o', lambda e: self.mark('occluded')), ('x', lambda e: self.mark('out_of_view')),
+                             ('u', lambda e: self.mark('uncertain')), ('e', self.event_key), ('n', self.non_target_key)):
+            root.bind(key, handler)
+        root.bind('<Control-s>', lambda e: self.save())
+        root.bind('<Control-e>', lambda e: self.export())
+        root.bind('<Right>', lambda e: self.move(1))
+        root.bind('<Left>', lambda e: self.move(-1))
+        self.render()
+
+    def current(self):
+        return self.truth['checkpoints'][self.index]
+
+    def label(self):
+        return f"检查点 {self.index + 1}/{len(self.truth['checkpoints'])}  pts={self.current()['pts']:.2f}s"
+
+    def render(self):
+        row = self.current()
+        done = row['dancers'].get(str(self.dancer))
+        self.prompt.set(f"{self.label()}  请点 {self.dancer} 号（已标：{len(row['dancers'])}/{self.truth['K']}）"
+                        + (f"  当前={done['state']}" if done else ''))
+        image = self.reader.get(row['source_frame_index']).convert('RGB')
+        width = self.canvas.winfo_width() or image.width
+        height = int(image.height * (width / image.width))
+        self.scale = image.width / width
+        self.photo = self.ImageTk.PhotoImage(image.resize((width, height)))
+        self.canvas.delete('all')
+        self.canvas.create_image(0, 0, anchor='nw', image=self.photo)
+        for dancer, entry in sorted(row['dancers'].items(), key=lambda kv: int(kv[0])):
+            point = entry['point_xy_norm']
+            if point:
+                x, y = point[0] * width, point[1] * height
+                self.canvas.create_oval(x - 6, y - 6, x + 6, y + 6, outline='#3cf', width=2)
+                self.canvas.create_text(x + 9, y, text=dancer, fill='#3cf', anchor='w')
+
+    def click(self, event):
+        row = self.current()
+        norm = [event.x / self.canvas.winfo_width(), event.y / self.canvas.winfo_height()]
+        px = [norm[0] * self.image_size[0], norm[1] * self.image_size[1]]
+        set_dancer(self.truth, row['pts'], self.dancer, 'visible', norm, px)
+        self.advance()
+
+    def mark(self, state):
+        set_dancer(self.truth, self.current()['pts'], self.dancer, state)
+        self.advance()
+
+    def advance(self):
+        if self.dancer < self.truth['K']:
+            self.dancer += 1
+        print(self.label(), '已标', len(self.current()['dancers']), '人')
+        self.render()
+
+    def move(self, step):
+        self.index = max(0, min(len(self.truth['checkpoints']) - 1, self.index + step))
+        self.dancer = 1
+        self.render()
+
+    def event_key(self, _event=None):
+        pts = self.current()['pts']
+        if self.pending_event is None:
+            self.pending_event = pts
+            self.messagebox.showinfo('事件', f'事件开始于 {pts:.2f}s；到结束处再按 E。')
+            return
+        event_type = self.messagebox.askstring('事件类型', '/'.join(EVENT_TYPES)) or 'other'
+        add_event(self.truth, self.pending_event, pts, event_type, [], note='')
+        self.pending_event = None
+        self.render()
+
+    def non_target_key(self, _event=None):
+        label = self.messagebox.askstring('非跟踪对象', '伴舞 / 镜像 / 旁观者') or 'bystander'
+        row = self.current()
+        add_non_target(self.truth, row['pts'], label, [0.5, 0.5], [self.image_size[0] / 2, self.image_size[1] / 2])
+        self.messagebox.showinfo('提示', '已记录该检查点的一个非跟踪对象点（先记录，位置可在导出前手工校正）。')
+
+    def save(self):
+        path = save(self.truth, f"{self.truth['source_id']}.identity-truth.sparse.draft.json")
+        self.messagebox.showinfo('草稿', f'已保存 {path}')
+        return path
+
+    def export(self):
+        try:
+            freeze(self.truth)
+        except ValueError as error:
+            self.messagebox.showerror('不能导出', str(error))
+            return None
+        path = save(self.truth, f"{self.truth['source_id']}.identity-truth.sparse.json")
+        self.messagebox.showinfo('已导出', str(path))
+        return path
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description='稀疏身份真值标注（每检查点每位主舞点一次）')
+    parser.add_argument('--bundle', required=True)
+    parser.add_argument('--policy', required=True)
+    parser.add_argument('--truth', default=None, help='要重开的草稿或已导出文件')
+    args = parser.parse_args(argv)
+    import tkinter as tk
+    root = tk.Tk()
+    SparseAnnotationApp(root, args.bundle, args.policy, args.truth)
+    root.mainloop()
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
