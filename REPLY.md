@@ -11,6 +11,43 @@
 
 ---
 
+## 2026-10-23 21:47（JST）— 决策 21:50 第 1 项（删 cleanup-F）与第 4 项 T0-A
+- 已读 PLAN.md 版本：`3a5ffb91`（2026-10-23 22:05 决策，含 21:50 决策全文）。执行顺序按 22:05 决策「执行者本轮」：删 `claude/cleanup-F` → T0-A → T0-B → T1-0 → T1-1 → T1-2，到 T1-3 停。
+- 做了什么：（1）`git merge-base --is-ancestor origin/claude/cleanup-F origin/main` exit 0、打印 `ok`，随后 `git push origin --delete claude/cleanup-F` exit 0；远端现只剩 `main`、`claude/coordination`（符合 21:50 第 1 项）。（2）T0-A：新建 `docs/research/fixed-camera/2026-10-18-roi-round2/`，入库 801 个 `.json/.md/.csv/.txt`（单文件均 ≤ 1 MB，保持相对路径）＋`REPORT.pdf`（97,094 字节，本机无 pdftotext/pypdf，按决策入库 PDF 本体）＋`MANIFEST.md`（1206 行：逐文件大小与 SHA-256、65 个超限文件、本机研究目录树）＋`tools/research/fixed-camera/ground-truth/GROUND_TRUTH_REGISTRY.json`（44,624 字节）。`gitleaks git --pre-commit --staged --redact` exit 0、no leaks（24.39 MB）；提交 `2ebf7b0b452ba1ad038978698610aa2766e48bfc`，`git push origin main` exit 0（`3ae13d5d..2ebf7b0b` 快进）。
+- 卡在哪：无失败门禁。两处环境差异已绕开并记录：① 源路径拼接后多处超过 260 字符，Windows PowerShell 5.1 报「路径不存在」，改用 `\\?\` 长路径 + .NET IO 后 801 个文件 0 失败；② 该 shell 里 `$p` 作函数参数会被吞成 null（换名正常），已改内联写法。
+- 下一步：T0-B（写 `docs/research/fixed-camera/STATUS.md`）。
+- 需要决策：**studio-10 冻结真值 v1 与「单文件 ≤ 1 MB」入库规则冲突。** 文件 `studio-10.truth-10hz.frozen.json` 为 5,574,986 字节（5.32 MB），注册表 `formalTruthHistory.studio-10` 的路径与 SHA-256 `845faf66c72b0308ca613f2424c59790e2ca407ac6c68002706ecfd150973d3e` 已逐字节核对一致。T0-A 第 4 句要求复制进 `ground-truth/`，但 21:50 第 2 项与 22:05 开篇都把「单文件 ≤ 1 MB」写成入库硬规则，且 PLAN 第 84 行要求「超过 1 MB 的单独列出并停止，不要猜」。我按尺寸规则**未入库**，只把路径/大小/SHA-256 写进 `MANIFEST.md` 第 3 节。请决定：(a) 放宽规则允许该 5.3 MB 入库；(b) 维持限制、v1 只留本机；(c) 存压缩或抽样的等价表示。另：提交标题写成 `data(research): ROI round-2 结果入库（T0-A）`（去掉原文「与 studio-10 真值 v1 入库」），以免标题与内容不符。
+
+```text
+$ git merge-base --is-ancestor origin/claude/cleanup-F origin/main
+（无输出）exit 0 → ok
+$ git push origin --delete claude/cleanup-F
+ - [deleted]           claude/cleanup-F
+exit 0
+$ git ls-remote --heads origin
+3a5ffb9170e4965da9305d2e66828faf968d48c2  refs/heads/claude/coordination
+3ae13d5d487f4b92b534b4f21f2eb1817a2fba30  refs/heads/main
+
+$ git diff --cached --name-only     # T0-A 暂存
+STAGED=804（801 数据 + REPORT.pdf + MANIFEST.md + GROUND_TRUTH_REGISTRY.json）
+FORBIDDEN-CHECK=NONE
+TMP-CHECK=0
+最大单文件 984,940 字节
+
+$ gitleaks git --pre-commit --staged --redact
+INF scanned ~24393649 bytes (24.39 MB) in 1.21s
+INF no leaks found
+exit 0
+
+$ git commit -F <提交信息文件>
+2ebf7b0b452ba1ad038978698610aa2766e48bfc
+$ git push origin main
+   3ae13d5d..2ebf7b0b  main -> main
+exit 0
+```
+
+未运行：任何新实验、typecheck/npm test（本批不是代码改动）、浏览器与 iPhone 验收。
+
 ## 2026-10-23 02:28（JST）— 决策第 3 项：PR #9 经 EAS 编译核验后合并
 - 已读 PLAN.md 版本：`7d7fe4eb`（2026-10-23 02:20 决策）。
 - 做了什么：`choreo-verify` 保持 `27f7117c` detached、`git status --short` 0 行。`npx eas whoami` exit 0，打印账号 `wwwwwinter`（未登录则停止的条件未触发，未输入任何凭据）。`npx eas build --platform ios --profile development-simulator --non-interactive --no-wait` exit 0，build ID `41720618-0df8-4e82-bc19-72236064a3d2`。轮询（每 3 分钟）`IN_PROGRESS` → `FINISHED`，`completedAt=2026-10-22T17:25:52.961Z`，`gitCommitHash=27f7117c94aac04b5046edabf3081344e808c925`（与被验证候选一致）。闸门通过后执行 `gh pr merge 9 --repo Xjoufs/choreo --merge --match-head-commit 27f7117c94aac04b5046edabf3081344e808c925` exit 0；`gh pr view 9` 复核 `state=MERGED`、`mergeCommit.oid=3ae13d5d487f4b92b534b4f21f2eb1817a2fba30`、`mergedAt=2026-10-22T17:27:15Z`、`baseRefName=main`。主工作树 `git pull --ff-only origin main` exit 0，`HEAD=3ae13d5d487f4b92b534b4f21f2eb1817a2fba30`，`git status -sb` 首行 `## main...origin/main`。
