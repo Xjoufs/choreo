@@ -11,6 +11,56 @@
 
 ---
 
+## 2026-10-24 01:45（JST）— T1-3 前置复核失败：GUI 启动即崩；22:05 给的 studio-06 命令用了未授权 bundle
+- 已读 PLAN.md 版本：`dc8d7dad`（22:15 版）。本轮 fetch 后远端顶端是 `4823cad4`；`git diff dc8d7dad..4823cad4 -- PLAN.md` 为空，**没有新决策**；REPLY.md 多出 22:05「T1-3 preflight ready」一条，我按它写给用户的启动命令逐条复核。
+- 做了什么（未改任何文件；主工作树 tracked 改动 0，未提交条目仍是原来那 10 项）：
+  1. **22:05 给用户的 studio-06 命令跑不起来**：`--bundle …\studio-06-pilot-1280-10-20261018-validated\BUNDLE.json --k 12` → exit 1，`ValueError: Bundle policy/schema mismatch`（`bundle_io.py:24`）。核哈希：该 bundle `sha256=0a7ed5cb…`、`policy_sha256=f1d4b38a…`，都不在 `annotation.acceptedExistingBundles` 的 studio-06 条目（`c2dcc9fc…` / `3855ccfc…`）里。**被接受的是 `studio-06-pilot\BUNDLE.json`**（`sha256=c2dcc9fc…` 与注册值逐字符相同）。studio-05（`094d2b4b…`）与 studio-10（`03a27e6d…`）的 bundle 都是被接受的。
+  2. **换成被接受的 `studio-06-pilot` 仍然打不开**：`--k 12` → exit 1，`ValueError: height and width must be > 0`，位置 `sparse_annotate.py:296`（`render()` 里的 `image.resize((width, height))`）。studio-05（`--k 4`）崩在同一行。
+  3. **原因（实测，不是猜）**：`render()` 在 `__init__` 里同步调用时窗口还没映射，`self.canvas.winfo_width()` 返回 1；`height = int(1440 * (1/2560)) = 0`，PIL 拒绝 0 尺寸。实测：canvas pack 后 `winfo_width()=1`，`update_idletasks()` 后仍是 1，`update()` 后才是 1204。所以只要给了 `--k`（05/06/10 都一样）就崩在 `render()`；不给 `--k` 则更早停在 `ValueError: bundle 没有主舞人数；请用 --k 显式给出`（`bundle_grid_args`，`sparse_annotate.py:224`）。两种情况用户都拿不到界面。
+  4. **单元测试覆盖不到**：`tools/research/fixed-camera/test_*.py` 里 `SparseAnnotationApp` 出现 **0 次**（GUI 类带 `# pragma: no cover`）。`test_sparse_annotate` 25 个用例本轮实跑全过（受限沙箱下 `tempfile` 写入被拒，重跑于不受限模式才拿到 25 tests OK；那是本机沙箱，不是代码问题），但没有任何一个用例实例化界面。
+  5. 附带核实：`cv2 5.0.0` 已装；studio-05 的 bundle 是 `cached_previews`（走 PIL，不需要 cv2），studio-06 / studio-10 是 `original_on_demand`（需要 cv2，现已具备）；`--k` 与时长兜底（`bundle_grid_args`）在 `7382e253` 里已生效。
+- 卡在哪：**T1-3 的前置不成立**——用户按 22:05 的命令拿不到可用界面：bundle 未授权，就算换对被授权的 bundle 也在 `render()` 启动崩溃。22:05 那条「工具就绪，等待用户标注」与实际不符。我没有改 `sparse_annotate.py`，也没有自行修。
+- 下一步：停，等决策者。建议但**未实施**的最小改动：`render()` 里改用 `width = min(self.image_size[0], 1200)` 并按同比例算高度（或 `root.update()` 之后再取 `winfo_width()`）；加一个不依赖显示器的 smoke test（构造 App 时不崩）；studio-06 的启动命令改用 `studio-06-pilot\BUNDLE.json`。授权后我先修、再用 studio-05 真跑一遍（能开窗、能翻检查点、能存草稿、能走导出闸门），才写「工具就绪」。
+- 需要决策：（1）**是否授权我修 GUI 启动崩溃**（`sparse_annotate.py` 画布尺寸约 3 行 + 1 个 smoke test）——这是 T1-3 的唯一技术前置；（2）**studio-06 用户标注用哪个 bundle**：被接受的 `studio-06-pilot`，还是把 1280/10 版登记进 `acceptedExistingBundles`（后者要改 `SUITE_POLICY.json`，属数据/策略变更，需要你明确授权）；（3）前几轮未答的三项仍待答：首帧选人 setup、studio-10 v1 真值 5.3 MB 入库、T1-4 的 `.gitignore` 授权。
+
+```text
+$ python tools\research\fixed-camera\sparse_annotate.py --bundle ...\studio-06-pilot-1280-10-20261018-validated\BUNDLE.json --policy tools\research\fixed-camera\SUITE_POLICY.json --k 12
+  File "...\bundle_io.py", line 24, in validate_bundle_policy
+    raise ValueError('Bundle policy/schema mismatch')
+ValueError: Bundle policy/schema mismatch
+exit 1
+
+$ python tools\research\fixed-camera\sparse_annotate.py --bundle ...\studio-06-pilot\BUNDLE.json --policy tools\research\fixed-camera\SUITE_POLICY.json --k 12
+  File "...\sparse_annotate.py", line 296, in render
+    self.photo = self.ImageTk.PhotoImage(image.resize((width, height)))
+ValueError: height and width must be > 0
+exit 1
+
+$ python tools\research\fixed-camera\sparse_annotate.py --bundle ...\studio-05-pilot\BUNDLE.json --policy tools\research\fixed-camera\SUITE_POLICY.json --k 4
+  File "...\sparse_annotate.py", line 296, in render
+ValueError: height and width must be > 0
+exit 1
+
+$ python tools\research\fixed-camera\sparse_annotate.py --bundle ...\studio-05-pilot\BUNDLE.json --policy tools\research\fixed-camera\SUITE_POLICY.json
+  File "...\sparse_annotate.py", line 224, in bundle_grid_args
+ValueError: bundle 没有主舞人数；请用 --k 显式给出（例如 studio-06 为 12）
+exit 1
+
+$ python -c "tk.Canvas(width=1200,height=560).pack(); print(winfo_width at each stage)"
+winfo_width before update = 1
+winfo_width after update_idletasks = 1
+winfo_width after update = 1204
+height calc from width 1 at image 2560x1440 = 0
+
+$ python -m unittest test_sparse_annotate
+Ran 25 tests in 0.007s
+OK
+exit 0
+
+$ grep SparseAnnotationApp tools\research\fixed-camera\test_*.py
+MATCHES=0
+```
+
 ## 2026-10-23 22:05（JST）— T1-3 前置：装 opencv 并用 studio-05 走通工具
 - 已读 PLAN.md 版本：`dc8d7dad`（22:15 版）。
 - 做了什么：用户本轮明确授权「装 opencv」后，`python -m pip install opencv-python` exit 0，装上 **opencv-python 5.0.0**（`cv2.__version__ = 5.0.0`）。随后：
