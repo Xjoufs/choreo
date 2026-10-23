@@ -11,6 +11,31 @@
 
 ---
 
+## 2026-10-24 03:58（JST）— T1-4 第 7 项「先找」：研究链环境与钉住的权重都在本机，不需要新建 venv
+- 已读 PLAN.md 版本：`4de222a5`（03:30 版）。
+- 做了什么（只读探测；未建 venv、未导出、未改 App 代码）：
+  1. `wsl -l -v` → `Ubuntu-24.04`（默认，Stopped）、`Ubuntu`、`docker-desktop`，全部 WSL2。
+  2. Windows 侧只有 `C:\Users\zhou_\AppData\Local\Programs\Python\Python312\python.exe` 一个解释器（`where.exe python` 与 `py -0p` 一致）；`C:\Users\zhou_\Documents\…\.tmp-tests\research\2026-10-12-camera-r4\.venv` 只有 numpy 2.2.6 + opencv-python-headless 4.12.0.88，没有 ultralytics/torch。
+  3. **找到研究链环境**：`.tmp-tests/research/2026-10-13-fixed-camera-tracking/runtime/boxmot-venv` 是 **Linux venv**（`bin/python`，`pyvenv.cfg` 记 `home=/usr/bin`），跑在 WSL 里。实测：python 3.12.3、boxmot 25.0.0、**ultralytics 8.4.104**、ultralytics-thop 2.2.2、**coremltools 9.0**、torch 2.7.1+cpu、torchvision 0.22.1+cpu、opencv-python 4.14.0.94、numpy 2.3.5。→ 不需要按第 7 项新建 `~/yolo-export`。
+  4. **钉住的权重在本机**：`/mnt/c/Users/zhou_/.codex/worktrees/2842/Visualizing Dance Choreography/.tmp-tests/ten-hour-evaluation-20261007/yolo-runtime/yolo26s-pose.github.pt`，24,151,790 字节，`sha256sum` = `a083adb42303728ae14c4bd6bd56d80da46f82fb2564dbd6f31dcc92ea321646`，与 10-13 设计「已核对资产」逐字符一致。
+  5. `coremltools` 可导入；三条警告：scikit-learn 1.9.1 超出支持范围（转换 API 被禁用）、torch 2.7.1 未经 coremltools 测试（2.7.0 是最后已测版本）、Linux 上 `libcoremlpython` 缺失（Core ML 运行时不在 Linux，属正常）。`.mlpackage` 在 Linux 侧应可导出，`.mlmodelc` 留给 EAS 的 macOS 构建机。
+- 卡在哪：无门禁失败。**未执行导出**——本轮指令只到「先找」，且导出会长时间占 CPU，而用户正在标注 studio-06。
+- 下一步：等你确认后跑 `yolo export model=<权重> format=coreml imgsz=960 half=True`（输出到 `.tmp-tests` 临时目录、不进 git），把命令、包版本、输出大小与 SHA-256 写 REPLY，再写模型放置与 EAS 注入方案。
+- 需要决策：（1）现在就导出，还是等用户标完 studio-06？（2）coremltools 的 sklearn/torch 版本警告是否接受（不接受就要降级研究链环境里的包，需另行授权）；（3）`.mlpackage` 是否只留在 `.tmp-tests`、不进仓库。
+
+## 2026-10-24 03:55（JST）— 03:30 决策 2/3/6：0c63c50c 回执、anchor_source、bundle provenance、视频库稀疏入口
+- 已读 PLAN.md 版本：`4de222a5`（03:30 版；本轮 `git fetch origin claude/coordination` exit 0，远端 `4de222a5`；协调工作树合并远端后写本条，合并提交 `dfc3f3ed`）。
+- 做了什么：
+  1. **补 0c63c50c 回执**（02:36 推送，此前无对应条目）：该提交把编号锚点改成「最清晰队形」——`detections_by_frame()` / `nms_boxes()` / `suggest_anchor()` 只在检查点之间挑建议起点，不增删检查点、不预填点位；实测 studio-06 建议 `pts=110.0`（第 23/41 个检查点，NMS 后 12 人、最大两两重叠 0.12）。边界确认：(a) 本批所有改动都不把检测/跟踪输出写进 `checkpoints[].dancers` 的任何字段，只写 `provenance`；(b) 测试数见下；(c) 用户是否已用它开始标：仓库里最新 `studio-06.identity-truth.sparse.draft.json` 的 mtime 是 02:31:40，早于 `0c63c50c`；有一个 `pythonw` 进程 02:35:48 起在跑、窗口标题是稀疏标注，说明界面已打开，**但没有证据说明已在新版本里保存过草稿**。
+  2. **anchor_source（第 2 项）**：`provenance.anchor_pts` 保留，新增 `provenance.anchor_source`：只有用户在建议锚点那一帧点满 K 人记 `"suggested"`，其余记 `"user"`；判定抽成纯函数 `anchor_source_for()`，加 2 个用例。
+  3. **bundle provenance（第 3 项）**：真值 `provenance` 现在记 `bundle_path`（解析后的绝对路径）与 `bundle_sha256`（BUNDLE.json 原始字节的 sha256），用 `setdefault` 不覆盖已有值。实测 studio-05 = `094d2b4b…`；studio-06 用 `studio-06-pilot`（决策第 3 项，bundle 哈希 `c2dcc9fc…`，与 policy `acceptedExistingBundles` 一致），不登记 1280/10 版。
+  4. **视频库稀疏入口（第 6 项）**：`launcher.py` 增加按钮「稀疏真值标注（每检查点点一次）」；`sparse_k()` 从 `studioCases.declaredK` 取 K（studio-06=12、studio-10=5、studio-05=4），缺失才弹框要求输入；`open_sparse()` 打开 `SparseAnnotationApp`；关闭视频库时一并关闭稀疏窗口的 reader。`annotate.py` 一行未改；**没有重启用户正在标注的窗口**。
+  5. 测试：`python -m unittest discover -s . -p "test_*.py"` → **266 tests OK**（27.2 s）。
+- 提交：`351a7ba7`（`sparse_annotate.py` + `test_sparse_annotate.py`，+37/−1）、`e21afde4`（`launcher.py` + `test_library.py`，+73/−4）；`git push origin main` exit 0（`0c63c50c..e21afde4`），远端 `main` 已核 = `e21afde4`。
+- 卡在哪：`gitleaks` 不在本机 PATH（`where.exe gitleaks` 找不到，用户目录 4 层内也没有），本轮**未执行**凭据扫描；其余无门禁失败。
+- 下一步：等用户标注；标完做完整性校验与冻结（`review_status=frozen`、登记 `GROUND_TRUTH_REGISTRY.json`、SHA-256 写 REPLY）。
+- 需要决策：（1）`gitleaks` 缺失怎么办（安装、指定路径，还是本轮不要求）；（2）用户标注期间是否允许在 WSL 跑 Core ML 导出（占 CPU，可能影响标注流畅度）。另按 03:30 决策第 8(a) 条提醒用户：本机定时任务不要并行开两轮；本轮是 03:52 定时轮，接手的是 02:40 那一轮留下的未推送条目（已随合并 `dfc3f3ed` 进入协调分支）。
+
 ## 2026-10-24 02:40（JST）— 用户否决「从第一帧定编号」：改为最清晰队形起步 + 右侧定稿区
 - 已读 PLAN.md 版本：`ca94c3bd`（01:50 决策）。本条为用户直接后果反馈，不改协议值。
 - 用户意见（两条，都对）：① 12 人队形本身遮挡极多，**不能默认从第一帧开始**，第一帧的第一个队形就有遮挡；应先找到没有遮挡的队形在那里标注，再往回倒。② **第 1 帧把每个人标完之后要作为定稿**，并在画面**右边**设一个定稿区：1..K 各一张「我定稿的那个人」的截图，否则几号是几号无从判断。
