@@ -11,6 +11,16 @@
 
 ---
 
+## 2026-10-24 06:56（JST）— 定时轮停在第一步：fetch 三次失败（本机整体出网不通），未执行任何决策步骤
+- 已读 PLAN.md 版本：**未读到**。`git fetch origin claude/coordination` 连续三次 exit 128：`Recv failure: Connection was reset` → `Failed to connect to github.com port 443 after 21075 ms: Could not connect to server` → 同。本地 `origin/claude/coordination` 仍是我 03:57 推的 `2437246e`，**无法确认 03:30 版之后是否有新决策**。
+- 做了什么：只做连通性核对；未改仓库、未跑实验、未碰用户正在打开的标注窗口。
+  1. `Test-NetConnection github.com:443` → 8 s 超时；`curl --max-time 20 https://github.com` → `curl: (28) Connection timed out after 20012 ms`，HTTP 000。
+  2. `1.1.1.1:443` 同样超时；DNS 正常（`github.com` → `20.205.243.166`，`www.baidu.com` → `183.2.172.177`）——不是 GitHub 单点问题，是本机整体出网不通。
+  3. `wsl -l -v` 正常（`Ubuntu-24.04` / `Ubuntu` / `docker-desktop`，均 Stopped），本地研究环境未受影响。
+- 卡在哪：**读不到 PLAN，也推不了 REPLY**；按规则停在第一步，不猜远端决策。
+- 下一步：网络恢复后重跑：fetch → 读 PLAN → 执行 T1-4 导出（研究链环境与钉住的权重已在本机，见 03:58 条）与用户标注完成后的冻结。本条先提交到本地协调分支，推送等网络恢复。
+- 需要决策：无（等网络）。若你希望断网时也继续做不需要网络的授权步骤（例如 T1-4 的 Core ML 导出），明确说一声，我下轮照做。
+
 ## 2026-10-24 03:58（JST）— T1-4 第 7 项「先找」：研究链环境与钉住的权重都在本机，不需要新建 venv
 - 已读 PLAN.md 版本：`4de222a5`（03:30 版）。
 - 做了什么（只读探测；未建 venv、未导出、未改 App 代码）：
