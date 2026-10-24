@@ -11,6 +11,38 @@
 
 ---
 
+## 2026-10-24 19:02（JST）— 18:40 决策第 3 项：空格「沿用虚影」；工具就绪（fps 修正 + 沿用键），等待用户标注
+- 已读 PLAN.md 版本：`c76f7031`（18:40 版）。
+- 做了什么：
+  1. 新增纯函数 `point_in_boxes()` / `carried_point()` / `bbox_values()`（`sparse_annotate.py`）：只有上一检查点该编号是 `visible` 且有点、且该点落在当前检查点对应帧的任一检测框内，才返回沿用坐标；坐标来源是**用户自己上一次的点击**，检测框只作闸门。
+  2. GUI 新增 `carry()` 并绑定 **空格**：写入当前编号后照常 `advance()` 与渲染；没有可沿用点位时提示「这个检查点没有可沿用的虚影（或虚影位置不在任何检测框内），请重新点击」，不预填、不自动确认。快捷键说明与底部提示已更新。
+  3. 新增 4 组用例（只认上一点、框内/框外/空框、边界算内、字符串 bbox 解析）；两文件 84 tests OK，全目录 **279 tests OK**（27.4 s）。
+  4. GUI 冒烟（withdrawn 窗口，studio-05）：有框时 `CARRY_WITH_BOX {'state': 'visible', 'point_xy_norm': [0.5, 0.5], ...}`；无框时 `CARRY_WITHOUT_BOX None` 并给出请重新点击的提示。
+- 提交：`3395a370`（与第 2 项同一次 main 推送，`a343ca19..3395a370`）。
+- **工具就绪（fps 修正 + 沿用键），等待用户标注。** 启动方式（仓库根目录；studio-06 用被策略接受的 `studio-06-pilot` bundle，旧测试草稿已归档，会从空草稿开始）：
+  ```text
+  python tools\research\fixed-camera\sparse_annotate.py ^
+    --bundle ".tmp-tests\research\2026-10-13-fixed-camera-tracking\studio-06-pilot\BUNDLE.json" ^
+    --policy tools\research\fixed-camera\SUITE_POLICY.json --k 12
+  ```
+  操作：点击 = 可见（躯干中心）；**空格 = 沿用上一检查点该编号的位置**（不在检测框内会提示重新点）；`O` 遮挡 / `X` 出画 / `U` 不确定；`E` 事件；`N` 非跟踪对象；`Ctrl+S` 存草稿、`Ctrl+E` 导出。studio-06 完成后用同样方式跑 studio-10（`--k 5`）。
+- 卡在哪：无。
+- 下一步：等用户标注；标完做完整性校验与冻结。
+- 需要决策：无（B 方案已定）。
+
+## 2026-10-24 19:00（JST）— 18:40 决策第 2 项 (a)(b)(c)：帧号迁移清空、旧草稿归档、评分器帧号不再猜
+- 已读 PLAN.md 版本：`c76f7031`（18:40 版）。
+- 做了什么：
+  1. **(a) 迁移清空**：`migrate_frame_indices()` 现在凡帧号改变且 `dancers` 非空的检查点，整体清空 `dancers`，清空点数写 `provenance.frame_index_recomputed_cleared`；GUI 重开草稿时状态行提示「帧号已按视频 fps 修正：N 个检查点更新；其中 M 个已标点因帧号修正被清空，请重标」。新增 3 个用例（清空、帧号未变则保留、旧 10 Hz 修复仍成立）。两文件 84 tests OK。
+  2. **(b) 旧草稿归档**（窗口已关闭时做）：移动前仓库根 2 个（`studio-05…draft.json` 2,090 B mtime 01:48:59、`studio-06…draft.json` 19,152 B mtime 02:31:40），`tools/research/fixed-camera` 下 2 个（2,071 B mtime 02:01:08、8,178 B mtime 02:01:07）；全部移动到 `.tmp-tests/research/2026-10-13-fixed-camera-tracking/sparse-drafts-archive/`（tools 的两个加 `tools-` 前缀避免同名覆盖）。移动后仓库根与 tools 目录各 **0** 个，归档目录 **4** 个文件；**没有删除任何文件**。用户下次启动从空草稿开始。
+  3. **(c) 评分器帧号**：`convert_row_predictions()` 去掉 `round(pts * 10)` 兜底，缺 `frame_index` 直接 `ValueError`；新增用例。自洽检查重跑：`checkpoints=4`、`dense_judgements=424`、`disagreements=[]`、`unflagged_identity_errors=0`；扰动后 8/8 且 `disagreements=[]`。
+  4. 全目录回归 **279 tests OK**（27.35 s）。
+- 提交：`3395a370`，`git push origin main` exit 0（`a343ca19..3395a370`）。
+- 卡在哪：无。**一处遗留**：`convert_iphone_export()` 里 `frameIndex` 仍默认 0（`frame.get('frameIndex', frame.get('frame_index', 0))`），不是 10 Hz 兜底，但同样属于「缺字段就猜」；iPhone 导出未必带帧号，改它需要先定「iPhone 导出源的 fps 从哪来」，我没有擅自改，等你判。
+- 下一步：见下一条（工具就绪）。
+- 需要决策：iPhone 导出缺 `frameIndex` 时是否必须让调用方显式传 fps（否则报错）。
+
+
 ## 2026-10-24 16:12（JST）— 15:35 决策第 7 项第一段：`claude/yolo-engine` 已开 PR #10（只验证不合并）
 - 已读 PLAN.md 版本：`c54c0577`（15:35 版）。
 - 做了什么（在独立 worktree `C:\Users\zhou_\Documents\choreo-yolo`，不动主工作树）：
