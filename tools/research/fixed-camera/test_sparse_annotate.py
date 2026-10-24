@@ -422,3 +422,52 @@ class FpsTests(unittest.TestCase):
         self.assertEqual(changed, 2)
         self.assertEqual(truth['checkpoints'][1]['source_frame_index'], 150)
         self.assertEqual(truth['provenance']['frame_index_recomputed'], changed)
+
+    def test_migrate_clears_points_sitting_on_the_wrong_frame(self):
+        truth = make_truth(k=1, duration=5.0)
+        sa.set_dancer(truth, 0.0, 1, 'visible', [0.5, 0.5], [960.0, 540.0])
+        sa.set_dancer(truth, 5.0, 1, 'visible', [0.4, 0.6], [768.0, 648.0])
+        changed = sa.migrate_frame_indices(truth, 30.0)
+        self.assertEqual(changed, 1)
+        self.assertEqual(truth['checkpoints'][0]['dancers']['1']['state'], 'visible')
+        self.assertEqual(truth['checkpoints'][1]['dancers'], {})
+        self.assertEqual(truth['provenance']['frame_index_recomputed_cleared'], 1)
+
+    def test_migrate_keeps_points_whose_frame_did_not_change(self):
+        truth = sa.new_truth('studio-06', 'd' * 64, [1920, 1080], 1, 0.0, 5.0,
+                             detection_hz=10, video_fps=30.0)
+        sa.set_dancer(truth, 0.0, 1, 'visible', [0.5, 0.5], [960.0, 540.0])
+        changed = sa.migrate_frame_indices(truth, 30.0)
+        self.assertEqual(changed, 0)
+        self.assertNotIn('frame_index_recomputed_cleared', truth['provenance'])
+        self.assertEqual(truth['checkpoints'][0]['dancers']['1']['state'], 'visible')
+
+
+class CarryTests(unittest.TestCase):
+    """「沿用虚影」：坐标只能来自用户上一检查点的点击，检测框只作闸门。"""
+
+    def previous(self, norm=(0.5, 0.5), state='visible'):
+        return {'dancers': {'1': {'state': state,
+                                  'point_xy_norm': list(norm) if state == 'visible' else None,
+                                  'point_xy_px': [norm[0] * 1920, norm[1] * 1080] if state == 'visible' else None}}}
+
+    def test_bbox_values_accepts_string_and_list(self):
+        self.assertEqual(sa.bbox_values('10 20 30 40'), [10.0, 20.0, 30.0, 40.0])
+        self.assertEqual(sa.bbox_values([10, 20, 30, 40]), [10.0, 20.0, 30.0, 40.0])
+        with self.assertRaises(ValueError):
+            sa.bbox_values('10 20 30')
+
+    def test_carried_point_requires_previous_visible_point(self):
+        self.assertIsNone(sa.carried_point(None, 1, [[0.0, 0.0, 1.0, 1.0]]))
+        self.assertIsNone(sa.carried_point(self.previous(state='occluded'), 1, [[0.0, 0.0, 1.0, 1.0]]))
+        self.assertIsNone(sa.carried_point(self.previous(), 2, [[0.0, 0.0, 1.0, 1.0]]))
+
+    def test_carried_point_requires_box_containment(self):
+        inside = [[0.4, 0.4, 0.6, 0.6]]
+        outside = [[0.0, 0.0, 0.2, 0.2]]
+        self.assertEqual(sa.carried_point(self.previous(), 1, inside), [0.5, 0.5])
+        self.assertIsNone(sa.carried_point(self.previous(), 1, outside))
+        self.assertIsNone(sa.carried_point(self.previous(), 1, []))
+
+    def test_carried_point_edge_counts_as_inside(self):
+        self.assertEqual(sa.carried_point(self.previous((0.5, 0.5)), 1, [[0.5, 0.5, 0.9, 0.9]]), [0.5, 0.5])

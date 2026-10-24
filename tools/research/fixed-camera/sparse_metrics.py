@@ -60,12 +60,18 @@ def iou(a, b):
 
 
 def convert_row_predictions(rows, image_size, review_signals=None):
-    """研究链的扁平行（frame_index/pts/dancer_id/track_id/bbox 像素）→ 统一格式。"""
+    """研究链的扁平行（frame_index/pts/dancer_id/track_id/bbox 像素）→ 统一格式。
+
+    帧号只能取自数据源自己的 `frame_index`；缺字段直接报错，不按 10 Hz 猜
+    （决策 2026-10-24 18:40 第 2 项 c）。
+    """
     frames = {}
     for row in rows:
         pts = float(row['pts'])
+        if 'frame_index' not in row:
+            raise ValueError('扁平行缺 frame_index：帧号必须来自数据源本身，不能按 10 Hz 推算')
         frame = frames.setdefault(pts, {'pts': pts,
-                                        'source_frame_index': int(row.get('frame_index', round(pts * 10))),
+                                        'source_frame_index': int(row['frame_index']),
                                         'persons': []})
         bbox = row.get('bbox')
         if bbox is None:

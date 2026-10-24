@@ -213,16 +213,27 @@ def freeze(truth):
 
 
 def migrate_frame_indices(truth, fps):
-    """把旧草稿里按 10 Hz 算错的帧号改成按视频 fps 算；返回改动的检查点数。"""
+    """把旧草稿里按 10 Hz 算错的帧号改成按视频 fps 算。
+
+    帧号一变，原来在错误画面上点下的点就不可信：凡帧号改变且 dancers 非空，
+    整体清空该检查点的 dancers（决策 2026-10-24 18:40 第 2 项 a）。
+    """
     changed = 0
+    cleared = 0
     for row in truth['checkpoints']:
         new_index = frame_index_for_pts(row['pts'], fps)
         if int(row.get('source_frame_index', -1)) != new_index:
             row['source_frame_index'] = new_index
             changed += 1
+            if row.get('dancers'):
+                cleared += len(row['dancers'])
+                row['dancers'] = {}
     truth['video_fps'] = float(fps)
+    provenance = truth.setdefault('provenance', {})
     if changed:
-        truth.setdefault('provenance', {})['frame_index_recomputed'] = int(changed)
+        provenance['frame_index_recomputed'] = int(changed)
+    if cleared:
+        provenance['frame_index_recomputed_cleared'] = int(cleared)
     return changed
 
 
@@ -366,6 +377,41 @@ def detections_by_frame(bundle):
         if index is not None:
             table[int(index)] = rows
     return table
+
+
+def bbox_values(value):
+    """bundle 里的 bbox 可能是 "x1 y1 x2 y2" 字符串，也可能是四个数的列表。"""
+    if isinstance(value, str):
+        parts = [float(piece) for piece in value.replace(',', ' ').split()]
+    else:
+        parts = [float(piece) for piece in value]
+    if len(parts) != 4:
+        raise ValueError('bbox 必须是四个数')
+    return parts
+
+
+def point_in_boxes(point_norm, boxes_norm):
+    """归一化点是否落在任一归一化框内（边界算内）。"""
+    for box in boxes_norm:
+        if box[0] <= point_norm[0] <= box[2] and box[1] <= point_norm[1] <= box[3]:
+            return True
+    return False
+
+
+def carried_point(previous_checkpoint, dancer, boxes_norm):
+    """「沿用虚影」：用用户上一检查点自己点的坐标；只有落在本帧某个检测框内才允许。
+
+    坐标来源是用户上一次点击，不是任何模型输出；检测框只作闸门（决策 18:40 第 3 项 i）。
+    """
+    if not previous_checkpoint:
+        return None
+    entry = (previous_checkpoint.get('dancers') or {}).get(str(dancer))
+    if not entry or entry.get('state') != 'visible':
+        return None
+    norm = entry.get('point_xy_norm')
+    if not norm or len(norm) != 2:
+        return None
+    return list(norm) if point_in_boxes(norm, boxes_norm) else None
 
 
 def nms_boxes(rows, threshold=0.5):
@@ -587,7 +633,7 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
         footer = ttk.Frame(root, padding=(20, 6, 20, 12))
         footer.pack(fill='x')
         ttk.Label(footer, foreground='#526476', wraplength=1180, justify='left',
-                  text='点击 = 可见（躯干中心）  ·  O 遮挡  ·  X 出画  ·  U 不确定  ·  E 事件开始/结束  ·  N 非跟踪对象  ·  '
+                  text='点击 = 可见（躯干中心）  ·  空格 = 沿用上一检查点该编号的位置  ·  O 遮挡  ·  X 出画  ·  U 不确定  ·  E 事件开始/结束  ·  N 非跟踪对象  ·  '
                        'Ctrl+Z 撤销  ·  Ctrl+S 保存草稿  ·  Ctrl+E 导出  ·  ←/→ 切换检查点  ·  数字键 1..9 直接跳到该编号  ·  R 显示/隐藏旧编号参照').pack(anchor='w')
         ttk.Label(footer, foreground='#526476', wraplength=1180, justify='left',
                   text='右侧「定稿」区是你在锚点帧（默认为建议的最清晰队形）各编号的竖长截图，当前编号亮黄框；画面上的淡色数字是上一个检查点的点位，只作提示，不会自动填。').pack(anchor='w')
@@ -598,6 +644,7 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
             root.bind(key, handler)
         root.bind('<Control-z>', lambda e: self.undo())
         root.bind('<r>', lambda e: self.toggle_reference())
+        root.bind('<space>', lambda e: self.carry())
         root.bind('<Control-s>', lambda e: self.save())
         root.bind('<Control-e>', lambda e: self.export())
         root.bind('<Right>', lambda e: self.move(1))
@@ -616,6 +663,10 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
         except Exception:
             pass
         self.render()
+        if self.recomputed:
+            cleared = int(self.truth.get('provenance', {}).get('frame_index_recomputed_cleared', 0) or 0)
+            suffix = ('；其中 %d 个已标点因帧号修正被清空，请重标' % cleared) if cleared else ''
+            self.say('帧号已按视频 fps 修正：%d 个检查点更新%s' % (self.recomputed, suffix), '#a16207')
 
     # ── 状态 ──────────────────────────────────────────────────────────────
     def current(self):
@@ -763,6 +814,27 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
         set_dancer(self.truth, self.current()['pts'], self.dancer, state)
         self.history.append((self.current()['pts'], self.dancer))
         self.say('%d 号标为 %s' % (self.dancer, VALUE_LABELS.get(state, state)))
+        self.advance()
+
+    def carry(self, _event=None):
+        """空格：沿用上一检查点这位主舞的点位；只有落在本帧某个检测框内才允许（只作提示与闸门）。"""
+        row = self.current()
+        previous = self.truth['checkpoints'][self.index - 1] if self.index > 0 else None
+        boxes = []
+        for item in self.boxes_by_frame.get(int(row['source_frame_index'])) or []:
+            try:
+                values = bbox_values(item['bbox'])
+            except (TypeError, ValueError):
+                continue
+            boxes.append([values[0] / self.image_size[0], values[1] / self.image_size[1],
+                          values[2] / self.image_size[0], values[3] / self.image_size[1]])
+        norm = carried_point(previous, self.dancer, boxes)
+        if norm is None:
+            self.say('这个检查点没有可沿用的虚影（或虚影位置不在任何检测框内），请重新点击', '#a16207')
+            return
+        px = [norm[0] * self.image_size[0], norm[1] * self.image_size[1]]
+        set_dancer(self.truth, row['pts'], self.dancer, 'visible', norm, px)
+        self.history.append((row['pts'], self.dancer))
         self.advance()
 
     def advance(self):

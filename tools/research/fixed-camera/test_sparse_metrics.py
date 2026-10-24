@@ -51,6 +51,11 @@ class ConversionTests(unittest.TestCase):
         self.assertEqual(len(out['frames']), 1)
         self.assertEqual(out['frames'][0]['persons'][0]['bbox_norm'], [0.1, 0.1, 0.5, 0.4])
 
+    def test_row_predictions_require_frame_index_instead_of_guessing(self):
+        rows = [{'pts': 0.0, 'dancer_id': 1, 'track_id': 'a', 'bbox': [10.0, 20.0, 50.0, 80.0]}]
+        with self.assertRaisesRegex(ValueError, 'frame_index'):
+            sm.convert_row_predictions(rows, [100, 200])
+
     def test_iphone_export_maps_fields_and_signals(self):
         project = {'frames': [{'pts': 1.0, 'frameIndex': 3,
                                'persons': [{'targetDancerId': 2, 'bbox': [10.0, 20.0, 50.0, 80.0], 'trackId': 7}],
