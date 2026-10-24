@@ -181,20 +181,18 @@ export function withExplicitFrameIndices(
   const fps = Number.isFinite(analysis.sampleFps) && analysis.sampleFps > 0
     ? analysis.sampleFps
     : analysis.fps;
+  const validFps = typeof fps === "number" && Number.isFinite(fps) && fps > 0;
+  // fps 不可用时两个字段都不写：缺字段由研究侧按设计报错，绝不用数组下标冒充帧号。
+  if (!validFps) {
+    return analysis;
+  }
   const frames = Array.isArray(analysis.frames)
-    ? analysis.frames.map((frame, index) => {
+    ? analysis.frames.map((frame) => {
         if (Number.isFinite(frame.frameIndex)) return frame;
-        const frameIndex = typeof fps === "number" && Number.isFinite(fps) && fps > 0
-          ? Math.round(frame.timestamp * fps)
-          : index;
-        return { ...frame, frameIndex };
+        return { ...frame, frameIndex: Math.round(frame.timestamp * fps) };
       })
     : analysis.frames;
-  return {
-    ...analysis,
-    ...(typeof fps === "number" && Number.isFinite(fps) && fps > 0 ? { fps } : {}),
-    frames,
-  };
+  return { ...analysis, fps, frames };
 }
 
 function serializeAutoAnalysis(

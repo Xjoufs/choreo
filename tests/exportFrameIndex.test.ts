@@ -40,6 +40,16 @@ assertEqual(withIndices.frames[1].frameIndex, 10, "frameIndex 由 timestamp × f
 assertEqual(withIndices.frames[2].frameIndex, 25, "frameIndex 由 timestamp × fps 得到（25）");
 assertEqual(withIndices.frames[3].frameIndex, 77, "已有 frameIndex 不被覆盖");
 
+const noFpsRun = {
+  ...run,
+  sampleFps: 0,
+  frames: [frame(0), frame(1)],
+} as unknown as AutoFormationAnalysisRun;
+const noFpsOut = withExplicitFrameIndices(noFpsRun);
+assertEqual(noFpsOut.fps, undefined, "fps 无效时不写顶层 fps");
+assertEqual(noFpsOut.frames[0].frameIndex, undefined, "fps 无效时不写 frameIndex（不拿数组下标兜底）");
+assertEqual(noFpsOut.frames[1].frameIndex, undefined, "fps 无效时每帧都不写 frameIndex");
+
 const state = {
   choreography: {
     title: "Export frame index",
