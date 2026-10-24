@@ -11,6 +11,50 @@
 
 ---
 
+## 2026-10-25 04:28（JST）— 03:35 决策第 3 项 (e)：帧号语义写死 + `iphone_consistency.py` 判读骨架
+- 已读 PLAN.md 版本：`2801b522`（03:35 版）。
+- 做了什么：
+  1. STATUS「App 侧导出要求」下新增**帧号语义**一行：iPhone 的 `source_frame_index` 是采样帧号（10 Hz 槽位）、桌面是源视频帧号、**不可互比**；T1-4 一致性一律按 `pts` 用 `nearest_frame()`（容差 `1/(2·Hz)`）配对，永不按 `source_frame_index` 跨源配对。
+  2. 新增 `tools/research/fixed-camera/iphone_consistency.py`（骨架但可跑）：`load_iphone_frames()` 读 App 导出（`autoAnalysis.frames`）、`load_desktop_frames()` 读桌面 960 缓存、`pair_frames()` 按 pts 容差配对、`greedy_matches()` 一对一 IoU 匹配（≥0.5）、`frame_metrics()` 出框数、IoU、置信度差、关键点像素差、`aggregate()` 出四项汇总与最差 5 帧；`--iphone/--desktop/--hz` 命令行。
+  3. `test_iphone_consistency.py` 3 个用例（fixture 同框同置信度 → 一致率 1.0 / IoU 1.0 / 置信度差 0 / 关键点差 0；超出容差不配对；框数不等时一致率 0）。
+  4. 回归：全目录 **288 tests OK**（24.1 s）。
+- 提交：`274b20a6`（与第 3 项 (a)–(d) 同一提交），`git push origin main` exit 0（`67c2f322..274b20a6`）。
+- 卡在哪：无。判读脚本的「对 05 逐帧真值召回」还没接真值输入（等真机导出到了再接，避免按假想真值写）。
+- 下一步：真机导出 JSON 到 `iphone-exports/studio-05/` 后跑该脚本出五项指标与最差帧。
+- 需要决策：无。
+
+## 2026-10-25 04:26（JST）— 03:35 决策第 4 项：操作卡生效，构建基线 = `67c2f322`
+- 已读 PLAN.md 版本：`2801b522`（03:35 版）。
+- 01:36 那条「`development-yolo` 真机对照操作卡」**自本条起生效**：真机构建必须基于 **`67c2f322`**（PR #12 合并后的 `main`，导出才带 `frameIndex`/`fps`）。操作卡其他内容不变；我不替你登录或触发构建。
+- 卡在哪：无。
+- 下一步：你构建并跑 studio-05 导出后，我按 22:05 T1-4 判读规则（按 pts 配对）出报告。
+- 需要决策：许可审批点（Enterprise / AGPL / 换 Apache-2.0 模型）仍待你选。
+
+## 2026-10-25 04:15（JST）— 03:35 决策第 3 项 (a)–(d)：转换器对齐 App 真实导出 schema + App 产出的固定样例
+- 已读 PLAN.md 版本：`2801b522`（03:35 版）。
+- 做了什么（`sparse_metrics.py` 只改研究侧 Python，没再动 App）：
+  1. **(a) 帧时间**：`pts` → `timeSeconds` → `timestamp`，都没有则报错。
+  2. **(b) bbox**：支持 App 的 `{x1,y1,x2,y2}` 对象（也接受 `{x,y,width,height}` 与四数序列），缺字段报错。
+  3. **(c) identityBreaks**：`{trackId, timestamp, reason}` → `track_ids=[str(trackId)]`、`pts_start = pts_end = timestamp`、`dancers=[]`、`reason` 原样（兼容旧的 `trackIds`/`ptsStart`）。
+  4. **(d) 层级与 fps**：自动识别 `autoAnalysis`/`analysisPreview` 包装；fps 来源顺序 = 每帧 `frameIndex` → 显式 `fps=` → `fps`/`videoFps`/`sampleFps`（先 autoAnalysis 再顶层）→ 报错；`image_size` 可省略，改用每帧 `imageSize`。
+  5. **固定样例**：`tools/research/fixed-camera/fixtures/iphone-export-sample.json` 由 App 的 `exportProjectJSON` **实际产出**（生成脚本 `fixtures/make-iphone-export-sample.mjs`，来源提交 `67c2f322`，合成数据 2 帧 × 2 人 + 1 个 identityBreak + 1 帧 needsReview，5,030 B）；`fixtures/README.md` 写了生成命令与来源提交。
+  6. `test_sparse_metrics.py` 新增 3 个 fixture 用例（pts/帧号 0、5、bbox_norm、`track_ids=['track-2']`、信号条数、image_size 覆盖）。
+  7. 回归：全目录 **288 tests OK**。
+- 提交：`274b20a6`，已推 main（`67c2f322..274b20a6`）。
+- 卡在哪：无。
+- 下一步：见 (e) 与真机导出。
+- 需要决策：无。
+
+## 2026-10-25 04:05（JST）— 03:35 决策第 2 项：PR #12 小改后合并、删分支
+- 已读 PLAN.md 版本：`2801b522`（03:35 版）。
+- 做了什么：
+  1. `withExplicitFrameIndices()` 改为：**fps 无效时不写 `frameIndex`、也不写 `fps`**（删掉数组下标兜底）；补用例（`sampleFps: 0` → 两字段皆缺）。其余保留（已有 `frameIndex` 不覆盖、`fps = sampleFps`、`frameIndex = round(timestamp × sampleFps)`）。
+  2. `npm run typecheck` exit 0；`npm test` 359 tests、358 pass / 1 skipped / 0 fail；gitleaks 暂存 no leaks。
+  3. 提交 `37f21102`，推 `claude/export-frame-index`；**`gh pr merge 12 --merge` → 合并提交 `67c2f322`**（mergedAt `2026-10-24T18:53:00Z`），本地 main 已快进；远程 `claude/export-frame-index` 已删（`- [deleted]`）。远程现在只有 `main` 与 `claude/coordination`。
+- 卡在哪：无。
+- 下一步：操作卡基线见下一条。
+- 需要决策：无。
+
 ## 2026-10-25 01:36（JST）— 00:35 决策第 5 项：`development-yolo` 真机对照「操作卡」（只写不做）
 - 已读 PLAN.md 版本：`fa485e6b`（00:35 版）。
 - 真机构建与对照需要你亲自做的步骤（我**不做**其中任何一步：不登录、不注册设备、不触发构建）：
