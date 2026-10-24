@@ -48,14 +48,31 @@ def grid_pts(setup_pts, duration_pts, interval=CHECKPOINT_INTERVAL_SECONDS):
     return pts
 
 
-def frame_index_for_pts(pts, detection_hz):
-    """检查点对应的源帧号（按检测采样频率换算，四舍五入）。"""
-    return int(round(float(pts) * float(detection_hz)))
+def frame_index_for_pts(pts, fps):
+    """检查点对应的**源视频帧号**：必须用视频 fps，不能用检测采样率。
+
+    studio-06 是 30 fps、studio-05 是 60 fps；按 10 Hz 折算会把 pts=110 算成第 1100 帧
+    （实际 36.7 秒），标注看到的就是错的那一帧。
+    """
+    return int(round(float(pts) * float(fps)))
+
+
+def bundle_fps(bundle):
+    """从 bundle 的 frames 推视频 fps（frames 的 pts = index / fps）。"""
+    frames = bundle.get('frames') or []
+    if len(frames) < 2:
+        raise ValueError('bundle 帧数不足以推算 fps')
+    first = frames[0]
+    last = frames[-1]
+    span = float(last['pts']) - float(first['pts'])
+    if span <= 0:
+        raise ValueError('bundle pts 不递增，无法推算 fps')
+    return (int(last['index']) - int(first['index'])) / span
 
 
 def new_truth(source_id, source_sha256, image_size, k, setup_pts, duration_pts,
               formal_start_pts=None, interval=CHECKPOINT_INTERVAL_SECONDS,
-              detection_hz=10):
+              detection_hz=10, video_fps=None):
     """建一份 draft：网格检查点已生成，所有主舞状态为空（未标）。"""
     image_size = list(image_size)
     if len(image_size) != 2:
@@ -73,6 +90,7 @@ def new_truth(source_id, source_sha256, image_size, k, setup_pts, duration_pts,
         'formal_start_pts': None if formal_start_pts is None else float(formal_start_pts),
         'checkpoint_interval_seconds': float(interval),
         'detection_hz': float(detection_hz),
+        'video_fps': float(video_fps or detection_hz),
         'checkpoints': [],
         'events': [],
         'non_targets': [],
@@ -87,7 +105,7 @@ def new_truth(source_id, source_sha256, image_size, k, setup_pts, duration_pts,
     for pts in grid_pts(setup_pts, duration_pts, interval):
         truth['checkpoints'].append({
             'pts': pts,
-            'source_frame_index': frame_index_for_pts(pts, detection_hz),
+            'source_frame_index': frame_index_for_pts(pts, video_fps or detection_hz),
             'origin': 'grid',
             'dancers': {},
         })
@@ -147,7 +165,7 @@ def add_event(truth, pts_start, pts_end, event_type, dancers, note='', event_id=
             continue
         truth['checkpoints'].append({
             'pts': round(pts, 6),
-            'source_frame_index': frame_index_for_pts(pts, truth.get('detection_hz', 10)),
+            'source_frame_index': frame_index_for_pts(pts, truth.get('video_fps') or truth.get('detection_hz', 10)),
             'origin': 'event',
             'dancers': {},
         })
@@ -192,6 +210,20 @@ def freeze(truth):
     truth['review_status'] = 'frozen'
     truth['provenance']['frozen_at'] = datetime.now(timezone.utc).isoformat()
     return truth
+
+
+def migrate_frame_indices(truth, fps):
+    """把旧草稿里按 10 Hz 算错的帧号改成按视频 fps 算；返回改动的检查点数。"""
+    changed = 0
+    for row in truth['checkpoints']:
+        new_index = frame_index_for_pts(row['pts'], fps)
+        if int(row.get('source_frame_index', -1)) != new_index:
+            row['source_frame_index'] = new_index
+            changed += 1
+    truth['video_fps'] = float(fps)
+    if changed:
+        truth.setdefault('provenance', {})['frame_index_recomputed'] = int(changed)
+    return changed
 
 
 def to_json(truth):
@@ -445,9 +477,16 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
         meta = self.reader.bundle
         self.image_size = [int(meta['width']), int(meta['height'])]
         k, setup_pts, duration_pts = bundle_grid_args(meta, declared_k)
-        self.truth = load(truth_path) if truth_path else new_truth(
-            meta['asset_id'], meta['source_sha256'], self.image_size, k,
-            setup_pts, duration_pts, detection_hz=float(meta.get('hz') or 10))
+        self.fps = bundle_fps(meta)
+        if truth_path:
+            self.truth = load(truth_path)
+            self.recomputed = migrate_frame_indices(self.truth, self.fps)
+        else:
+            self.recomputed = 0
+            self.truth = new_truth(
+                meta['asset_id'], meta['source_sha256'], self.image_size, k,
+                setup_pts, duration_pts, detection_hz=float(meta.get('hz') or 10),
+                video_fps=self.fps)
         for provenance_key, provenance_value in bundle_provenance(bundle_path).items():
             self.truth.setdefault('provenance', {}).setdefault(provenance_key, provenance_value)
         self.boxes_by_frame = detections_by_frame(meta)
@@ -595,6 +634,7 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
         row = self.current()
         done = row['dancers']
         anchor = ('   锚点=%.2fs' % self.anchor_pts) if self.anchor_pts else ''
+        anchor = anchor + ('   fps=%.2f' % self.fps)
         self.counter.set('检查点 %d/%d   pts=%.2fs   本点 K=%d   已标 %d/%d' % (
             self.index + 1, len(self.truth['checkpoints']), row['pts'], int(self.truth['K']),
             len(done), int(self.truth['K'])) + anchor)

@@ -392,3 +392,33 @@ class ProvenanceTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class FpsTests(unittest.TestCase):
+    """回归：帧号必须按视频 fps 算；按 10 Hz 算会让 pts=110 显示成 36.7 秒那一帧。"""
+
+    def test_bundle_fps_from_frames(self):
+        bundle = {'frames': [{'index': 0, 'pts': 0.0}, {'index': 5964, 'pts': 198.999}]}
+        self.assertAlmostEqual(sa.bundle_fps(bundle), 29.97, places=2)
+
+    def test_bundle_fps_rejects_bad_bundle(self):
+        with self.assertRaises(ValueError):
+            sa.bundle_fps({'frames': [{'index': 0, 'pts': 0.0}]})
+
+    def test_frame_index_uses_video_fps_not_detection_hz(self):
+        self.assertEqual(sa.frame_index_for_pts(110.0, 30.0), 3300)
+        self.assertNotEqual(sa.frame_index_for_pts(110.0, 10.0), 3300)
+
+    def test_new_truth_uses_video_fps_for_indices(self):
+        truth = sa.new_truth('studio-06', 'd' * 64, [1920, 1080], 12, 0.0, 20.0,
+                             detection_hz=10, video_fps=30.0)
+        self.assertEqual(truth['video_fps'], 30.0)
+        self.assertEqual(truth['checkpoints'][2]['source_frame_index'], 300)
+
+    def test_migrate_fixes_old_ten_hz_indices(self):
+        truth = make_truth(k=2, duration=10.0)
+        self.assertEqual(truth['checkpoints'][1]['source_frame_index'], 50)
+        changed = sa.migrate_frame_indices(truth, 30.0)
+        self.assertEqual(changed, 2)
+        self.assertEqual(truth['checkpoints'][1]['source_frame_index'], 150)
+        self.assertEqual(truth['provenance']['frame_index_recomputed'], changed)
