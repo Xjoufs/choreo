@@ -174,19 +174,46 @@ export function exportProjectJSON(
   return JSON.stringify(stateToProjectFile(state, editor, { portable: true }), null, 2);
 }
 
+/** 导出时补每帧 `frameIndex` 与顶层 `fps`（T1-4 一致性实验要求，研究侧 `convert_iphone_export()` 直接读这两个字段）。 */
+export function withExplicitFrameIndices(
+  analysis: AutoFormationAnalysisRun,
+): AutoFormationAnalysisRun {
+  const fps = Number.isFinite(analysis.sampleFps) && analysis.sampleFps > 0
+    ? analysis.sampleFps
+    : analysis.fps;
+  const frames = Array.isArray(analysis.frames)
+    ? analysis.frames.map((frame, index) => {
+        if (Number.isFinite(frame.frameIndex)) return frame;
+        const frameIndex = typeof fps === "number" && Number.isFinite(fps) && fps > 0
+          ? Math.round(frame.timestamp * fps)
+          : index;
+        return { ...frame, frameIndex };
+      })
+    : analysis.frames;
+  return {
+    ...analysis,
+    ...(typeof fps === "number" && Number.isFinite(fps) && fps > 0 ? { fps } : {}),
+    frames,
+  };
+}
+
 function serializeAutoAnalysis(
   analysis: AutoFormationAnalysisRun | null,
   portable: boolean,
 ): AutoFormationAnalysisRun | null {
-  if (!analysis || !portable || !analysis.nativeDiagnostics) {
-    return analysis ?? null;
+  if (!analysis) {
+    return null;
+  }
+  const withIndices = withExplicitFrameIndices(analysis);
+  if (!portable || !withIndices.nativeDiagnostics) {
+    return withIndices;
   }
 
   return {
-    ...analysis,
+    ...withIndices,
     nativeDiagnostics: {
-      ...analysis.nativeDiagnostics,
-      inputUri: redactNativeDiagnosticsUri(analysis.nativeDiagnostics.inputUri),
+      ...withIndices.nativeDiagnostics,
+      inputUri: redactNativeDiagnosticsUri(withIndices.nativeDiagnostics.inputUri),
     },
   };
 }

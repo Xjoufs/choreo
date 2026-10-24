@@ -78,6 +78,8 @@ export interface NativePosePerson {
 
 export interface NativePoseFrameDetection {
   timestamp: number;
+  /** 采样帧号：导出时补 `round(timestamp × sampleFps)`（T1-4 一致性实验要求）。 */
+  frameIndex?: number;
   imageSize: {
     width: number;
     height: number;
@@ -186,6 +188,8 @@ export interface AutoFormationAnalysisRun {
   platform: string;
   model: string;
   sampleFps: number;
+  /** 导出时写出的帧率别名，供研究侧 `convert_iphone_export()` 直接读取（T1-4 一致性实验要求）。 */
+  fps?: number;
   expectedPeople: number;
   processedAt: string;
   applicationStatus: "preview" | "applied";
