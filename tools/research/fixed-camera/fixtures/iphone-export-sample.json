@@ -1,0 +1,209 @@
+{
+  "version": "0.1.0",
+  "appVersion": "0.1.0",
+  "createdAt": "2026-10-24T18:53:36.497Z",
+  "modifiedAt": "2026-10-24T18:53:36.497Z",
+  "project": {
+    "title": "iPhone export sample",
+    "bpm": 120,
+    "timeSignature": "4/4",
+    "dancerCount": 0
+  },
+  "video": null,
+  "calibration": null,
+  "recognition": null,
+  "formations": [],
+  "formationMarkers": [],
+  "autoAnalysis": {
+    "engine": "yolo",
+    "platform": "ios",
+    "model": "yolo26s-pose-960-coreml",
+    "sampleFps": 10,
+    "expectedPeople": 2,
+    "processedAt": "2026-10-25T00:00:00.000Z",
+    "applicationStatus": "applied",
+    "frames": [
+      {
+        "timestamp": 0,
+        "imageSize": {
+          "width": 1920,
+          "height": 1080
+        },
+        "persons": [
+          {
+            "targetDancerId": 1,
+            "trackId": "track-1",
+            "trackingState": "tracked",
+            "identityConfidence": 0.9,
+            "confidence": 0.88,
+            "bbox": {
+              "x1": 100,
+              "y1": 200,
+              "x2": 220,
+              "y2": 900
+            },
+            "footPoint": {
+              "x": 160,
+              "y": 900
+            },
+            "keypoints": [
+              {
+                "name": "left_shoulder",
+                "x": 130,
+                "y": 260,
+                "score": 0.9
+              },
+              {
+                "name": "right_shoulder",
+                "x": 190,
+                "y": 260,
+                "score": 0.9
+              }
+            ],
+            "needsReview": false
+          },
+          {
+            "targetDancerId": 2,
+            "trackId": "track-2",
+            "trackingState": "tracked",
+            "identityConfidence": 0.9,
+            "confidence": 0.88,
+            "bbox": {
+              "x1": 400,
+              "y1": 200,
+              "x2": 520,
+              "y2": 900
+            },
+            "footPoint": {
+              "x": 460,
+              "y": 900
+            },
+            "keypoints": [
+              {
+                "name": "left_shoulder",
+                "x": 430,
+                "y": 260,
+                "score": 0.9
+              },
+              {
+                "name": "right_shoulder",
+                "x": 490,
+                "y": 260,
+                "score": 0.9
+              }
+            ],
+            "needsReview": false
+          }
+        ],
+        "identityBreaks": [],
+        "needsReview": false,
+        "frameIndex": 0
+      },
+      {
+        "timestamp": 0.5,
+        "imageSize": {
+          "width": 1920,
+          "height": 1080
+        },
+        "persons": [
+          {
+            "targetDancerId": 1,
+            "trackId": "track-1",
+            "trackingState": "tracked",
+            "identityConfidence": 0.9,
+            "confidence": 0.88,
+            "bbox": {
+              "x1": 110,
+              "y1": 200,
+              "x2": 230,
+              "y2": 900
+            },
+            "footPoint": {
+              "x": 170,
+              "y": 900
+            },
+            "keypoints": [
+              {
+                "name": "left_shoulder",
+                "x": 140,
+                "y": 260,
+                "score": 0.9
+              },
+              {
+                "name": "right_shoulder",
+                "x": 200,
+                "y": 260,
+                "score": 0.9
+              }
+            ],
+            "needsReview": false
+          },
+          {
+            "targetDancerId": 2,
+            "trackId": "track-2",
+            "trackingState": "tracked",
+            "identityConfidence": 0.9,
+            "confidence": 0.88,
+            "bbox": {
+              "x1": 410,
+              "y1": 200,
+              "x2": 530,
+              "y2": 900
+            },
+            "footPoint": {
+              "x": 470,
+              "y": 900
+            },
+            "keypoints": [
+              {
+                "name": "left_shoulder",
+                "x": 440,
+                "y": 260,
+                "score": 0.9
+              },
+              {
+                "name": "right_shoulder",
+                "x": 500,
+                "y": 260,
+                "score": 0.9
+              }
+            ],
+            "needsReview": false
+          }
+        ],
+        "identityBreaks": [
+          {
+            "trackId": "track-2",
+            "timestamp": 0.5,
+            "reason": "identity-switch"
+          }
+        ],
+        "needsReview": true,
+        "frameIndex": 5
+      }
+    ],
+    "segments": [],
+    "formations": [],
+    "formationMarkers": [],
+    "formationTransitions": [],
+    "fps": 10
+  },
+  "analysisPreview": null,
+  "reviewSource": "current",
+  "formationTransitions": [],
+  "editor": {
+    "confirmedIds": [],
+    "correctionPointsMap": {},
+    "correctedPathsMap": {},
+    "beatMarkers": [],
+    "lastBeat": 0,
+    "lastSegment": "Video",
+    "selectedId": 1,
+    "editMode": "Select",
+    "pathStrength": 50,
+    "visible": true,
+    "solo": false,
+    "currentTime": 0,
+    "playbackSpeed": 1
+  }
+}

@@ -87,48 +87,106 @@ def convert_row_predictions(rows, image_size, review_signals=None):
             'review_signals': list(review_signals or [])}
 
 
-def convert_iphone_export(project, image_size, review_signals=None, fps=None):
-    """App 导出（persons[].targetDancerId / bbox，identityBreaks[]，needsReview）→ 统一格式。
+def _iphone_analysis(project):
+    """找 App 导出的帧数组：顶层 `frames` 或 `autoAnalysis`/`analysisPreview` 包装。"""
+    if isinstance(project.get('frames'), list):
+        return project, project['frames']
+    for key in ('autoAnalysis', 'analysisPreview'):
+        analysis = project.get(key)
+        if isinstance(analysis, dict) and isinstance(analysis.get('frames'), list):
+            return analysis, analysis['frames']
+    raise ValueError('iPhone 导出里找不到 frames：需要顶层 frames 或 autoAnalysis.frames')
 
-    只改字段名与坐标归一化，不改内容；accepts camelCase 与 snake_case。
-    帧号来源（决策 2026-10-24 21:35 第 2 项）：每帧 `frameIndex`/`frame_index`；
-    缺则用顶层 `videoFps`/`fps`（或显式 `fps=`）按 `round(pts × fps)`；都没有就报错，不默认 0。
+
+def _iphone_fps(project, analysis, fps):
+    """帧率来源顺序：显式 fps → autoAnalysis/top 的 fps / videoFps / sampleFps。"""
+    if fps is not None:
+        return float(fps)
+    for source in (analysis, project):
+        for key in ('fps', 'videoFps', 'sampleFps'):
+            value = source.get(key)
+            if isinstance(value, (int, float)) and float(value) > 0:
+                return float(value)
+    return None
+
+
+def _iphone_bbox(value):
+    """App 的 bbox 是 {x1,y1,x2,y2} 对象；也接受 {x,y,width,height} 与四数序列。"""
+    if isinstance(value, dict):
+        if all(key in value for key in ('x1', 'y1', 'x2', 'y2')):
+            return [float(value['x1']), float(value['y1']), float(value['x2']), float(value['y2'])]
+        if all(key in value for key in ('x', 'y', 'width', 'height')):
+            x, y = float(value['x']), float(value['y'])
+            return [x, y, x + float(value['width']), y + float(value['height'])]
+        raise ValueError('iPhone bbox 缺字段：需要 {x1,y1,x2,y2} 或 {x,y,width,height}')
+    parts = [float(piece) for piece in value]
+    if len(parts) != 4:
+        raise ValueError('bbox 必须是四个数')
+    return parts
+
+
+def convert_iphone_export(project, image_size=None, review_signals=None, fps=None):
+    """App 导出（`autoAnalysis.frames[]`，每帧 `timestamp`、`persons[]`、`identityBreaks[]`）→ 统一格式。
+
+    对齐 App 真实导出 schema（决策 2026-10-25 03:35 第 3 项）：
+    - 帧时间：`pts` / `timeSeconds` / `timestamp`；
+    - bbox：`{x1,y1,x2,y2}` 对象（也接受 `{x,y,width,height}` 与四数序列）；
+    - identityBreaks：`{trackId, timestamp, reason}`（兼容旧 `trackIds`/`ptsStart`）；
+    - 层级：自动识别 `autoAnalysis`/`analysisPreview` 包装；
+    - 帧号来源：每帧 `frameIndex` → `fps`/`videoFps`/`sampleFps`（或显式 `fps=`）→ 报错，不猜。
     """
-    if fps is None:
-        fps = project.get('videoFps', project.get('fps'))
+    analysis, raw_frames = _iphone_analysis(project)
+    resolved_fps = _iphone_fps(project, analysis, fps)
     frames, signals = [], list(review_signals or [])
-    for frame in project.get('frames') or []:
+    for frame in raw_frames:
+        frame_size = image_size
+        if frame_size is None:
+            image = frame.get('imageSize') or {}
+            if image.get('width') and image.get('height'):
+                frame_size = [float(image['width']), float(image['height'])]
         persons = []
         for person in frame.get('persons') or []:
             dancer = person.get('targetDancerId', person.get('target_dancer_id'))
             bbox = person.get('bbox')
             if bbox is None:
                 continue
+            if frame_size is None:
+                raise ValueError('iPhone 导出缺画面尺寸：需要 image_size 参数或每帧 imageSize')
+            values = _iphone_bbox(bbox)
             persons.append({
                 'dancer_id': dancer,
                 'track_id': None if person.get('track_id', person.get('trackId')) is None
                             else str(person.get('track_id', person.get('trackId'))),
-                'bbox_norm': _bbox_norm_from_px(bbox, image_size),
-                'bbox_px': list(bbox),
+                'bbox_norm': _bbox_norm_from_px(values, frame_size),
+                'bbox_px': values,
             })
-        pts = float(frame.get('pts', frame.get('timeSeconds')))
+        pts_value = frame.get('pts', frame.get('timeSeconds', frame.get('timestamp')))
+        if pts_value is None:
+            raise ValueError('iPhone 导出帧缺时间戳：需要 pts / timeSeconds / timestamp')
+        pts = float(pts_value)
         if 'frameIndex' in frame or 'frame_index' in frame:
             frame_index = int(frame['frameIndex'] if 'frameIndex' in frame else frame['frame_index'])
-        elif fps:
-            frame_index = int(round(pts * float(fps)))
+        elif resolved_fps:
+            frame_index = int(round(pts * float(resolved_fps)))
         else:
             raise ValueError(
-                'iPhone 导出缺帧号：需要每帧 frameIndex/frame_index，或顶层 videoFps/fps'
+                'iPhone 导出缺帧号：需要每帧 frameIndex/frame_index，或 fps/videoFps/sampleFps'
                 '（缺字段的那一帧 pts=%.6f）' % pts)
         frames.append({'pts': pts, 'source_frame_index': frame_index, 'persons': persons})
         if frame.get('needsReview'):
-            signals.append({'pts_start': float(pts), 'pts_end': float(pts),
+            signals.append({'pts_start': pts, 'pts_end': pts,
                             'dancers': [], 'track_ids': [], 'reason': 'needsReview'})
         for brk in frame.get('identityBreaks') or []:
-            signals.append({'pts_start': float(brk.get('ptsStart', brk.get('pts_start', pts))),
-                            'pts_end': float(brk.get('ptsEnd', brk.get('pts_end', pts))),
-                            'dancers': list(brk.get('dancerIds', brk.get('dancer_ids', []))),
-                            'track_ids': [str(t) for t in brk.get('trackIds', brk.get('track_ids', []))],
+            when = brk.get('timestamp', brk.get('ptsStart', brk.get('pts_start', pts)))
+            track = brk.get('trackId', brk.get('track_id'))
+            if track is not None:
+                track_ids = [str(track)]
+            else:
+                track_ids = [str(t) for t in brk.get('trackIds', brk.get('track_ids', [])) or []]
+            signals.append({'pts_start': float(when),
+                            'pts_end': float(brk.get('ptsEnd', brk.get('pts_end', when))),
+                            'dancers': list(brk.get('dancerIds', brk.get('dancer_ids', [])) or []),
+                            'track_ids': track_ids,
                             'reason': brk.get('reason', 'identity_break')})
     frames.sort(key=lambda row: row['pts'])
     return {'schema': PREDICTION_SCHEMA, 'frames': frames, 'review_signals': signals}

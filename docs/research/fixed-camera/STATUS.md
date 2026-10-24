@@ -65,6 +65,7 @@
 - 阈值与后处理：`conf=0.001`、`max_det=300`、`nms=False`（end2end 已排序；导出元数据 `args={'batch': 1, 'quantize': 16, 'dynamic': False, 'nms': False}`，`end2end=True`）——Swift 不加任何别的阈值、不做二次 NMS。
 - 为什么一致性只能在真机验：Linux 上的 coremltools 没有 Core ML 运行时（`libcoremlpython` 缺失），只能在 WSL 里读 spec、无法跑推理；映射公式用「正向 letterbox → 反向映射」的纯函数在 node/python 里对拍。
 - **App 侧导出要求（22:05 T1-4 一致性实验）：** iPhone 导出的项目 JSON 必须带**每帧 `frameIndex`** 与**顶层 `fps`**（`videoFps`/`fps`）；`sparse_metrics.convert_iphone_export()` 缺这两类来源时直接报错，不猜帧号（决策 2026-10-24 21:35 第 2 项）。
+- **帧号语义（2026-10-25 03:35 第 3 项 e）：** iPhone 的 `source_frame_index` 是**采样帧号**（10 Hz 槽位），桌面研究链是**源视频帧号**，两者不可互比；T1-4 一致性判读一律按 `pts` 用 `nearest_frame()`（容差 `1/(2·Hz)`）配对，**永不按 `source_frame_index` 跨源配对**。判读脚本 `tools/research/fixed-camera/iphone_consistency.py`（输入 iPhone 导出 JSON + 桌面 960 缓存，输出框数一致率、IoU 中位数、置信度差中位数、关键点平均像素差、最差帧列表）；配对样例见 `fixtures/iphone-export-sample.json`（由 App 导出实际产出）。
 - **EAS 大文件上传必须直连**（不走 v2rayN 代理）：2026-10-24 实测带 `HTTP(S)_PROXY` 时上传卡在 `0 / 23.6 MB` 十分钟以上，去掉后 6 s 完成；以后 EAS 构建都按此做。
 
 ### 第二段解码规格（2026-10-24）

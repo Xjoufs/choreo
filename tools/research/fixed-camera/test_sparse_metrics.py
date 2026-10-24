@@ -1,5 +1,7 @@
 """稀疏评分器的合成夹具测试（不读真实视频、不依赖 cv2）。"""
+import json
 import unittest
+from pathlib import Path
 
 import sparse_metrics as sm
 
@@ -227,6 +229,43 @@ class ProvenanceToleranceTests(unittest.TestCase):
         result = sm.score(truth, prediction(frames), image_size=[100, 200], duration_pts=5.0)
         self.assertEqual(result['metrics']['correct_checkpoints'], 1)
         self.assertEqual(result['metrics']['identity_error_checkpoints'], 0)
+
+
+class IphoneExportFixtureTests(unittest.TestCase):
+    """用 App 真实导出的固定样例验证字段对齐（决策 2026-10-25 03:35 第 3 项）。"""
+
+    def load(self):
+        path = Path(__file__).parent / 'fixtures' / 'iphone-export-sample.json'
+        return json.loads(path.read_text(encoding='utf-8'))
+
+    def test_app_export_fixture_converts_with_real_schema(self):
+        out = sm.convert_iphone_export(self.load())
+        self.assertEqual([row['pts'] for row in out['frames']], [0.0, 0.5])
+        self.assertEqual([row['source_frame_index'] for row in out['frames']], [0, 5])
+        first = out['frames'][0]['persons'][0]
+        self.assertEqual(first['dancer_id'], 1)
+        self.assertEqual(first['track_id'], 'track-1')
+        for got, want in zip(first['bbox_norm'], [100 / 1920, 200 / 1080, 220 / 1920, 900 / 1080]):
+            self.assertAlmostEqual(got, want, places=5)
+        self.assertEqual(first['bbox_px'], [100.0, 200.0, 220.0, 900.0])
+
+    def test_app_export_breaks_and_needs_review_become_signals(self):
+        out = sm.convert_iphone_export(self.load())
+        breaks = [row for row in out['review_signals'] if row['reason'] == 'identity-switch']
+        self.assertEqual(len(breaks), 1)
+        self.assertEqual(breaks[0]['track_ids'], ['track-2'])
+        self.assertEqual(breaks[0]['dancers'], [])
+        self.assertEqual(breaks[0]['pts_start'], 0.5)
+        self.assertEqual(breaks[0]['pts_end'], 0.5)
+        needs_review = [row for row in out['review_signals'] if row['reason'] == 'needsReview']
+        self.assertEqual(len(needs_review), 1)
+        self.assertEqual(needs_review[0]['pts_start'], 0.5)
+
+    def test_app_export_accepts_explicit_image_size_override(self):
+        out = sm.convert_iphone_export(self.load(), image_size=[960, 540])
+        first = out['frames'][0]['persons'][0]
+        for got, want in zip(first['bbox_norm'], [100 / 960, 200 / 540, 220 / 960, 900 / 540]):
+            self.assertAlmostEqual(got, want, places=5)
 
 
 if __name__ == '__main__':
