@@ -254,27 +254,29 @@ def anchor_source_for(suggestion, index):
     return 'user'
 
 
-def crop_box(point_px, image_size, half=48):
-    """以点击点为中心的正方形裁剪框，贴边时夹紧到画面内。"""
+def crop_box(point_px, image_size, half_w=120, half_h=210, lift=60):
+    """竖长裁剪：点击点（躯干中心）上方多留，保证脸和上身进画面；贴边夹紧。"""
     x, y = float(point_px[0]), float(point_px[1])
-    x1, y1 = max(0, int(round(x - half))), max(0, int(round(y - half)))
-    x2, y2 = min(int(image_size[0]), int(round(x + half))), min(int(image_size[1]), int(round(y + half)))
+    x1 = max(0, int(round(x - half_w)))
+    x2 = min(int(image_size[0]), int(round(x + half_w)))
+    y1 = max(0, int(round(y - half_h - lift)))
+    y2 = min(int(image_size[1]), int(round(y + half_h - lift)))
     if x2 <= x1 or y2 <= y1:
         raise ValueError('裁剪框为空；点必须在画面内')
     return x1, y1, x2, y2
 
 
-def crop_reference(image, point_px, half=48):
-    """参考条素材：内存裁剪，不落盘。image 需有 .size 与 .crop（PIL.Image）。"""
-    return image.crop(crop_box(point_px, image.size, half))
+def crop_reference(image, point_px, half_w=120, half_h=210, lift=60):
+    """定稿小图素材：内存裁剪，不落盘。image 需有 .size 与 .crop（PIL.Image）。"""
+    return image.crop(crop_box(point_px, image.size, half_w, half_h, lift))
 
 
-def build_reference_strip(image, checkpoint, half=48):
-    """第 0 个检查点用：{编号: 裁剪图}，只收 visible 且有点的主舞。"""
+def build_reference_strip(image, checkpoint, half_w=120, half_h=210, lift=60):
+    """锚点检查点用：{编号: 竖长裁剪图}，只收 visible 且有点的主舞。"""
     strip = {}
     for dancer, entry in sorted(checkpoint['dancers'].items(), key=lambda kv: int(kv[0])):
         if entry['state'] == 'visible' and entry.get('point_xy_px'):
-            strip[int(dancer)] = crop_reference(image, entry['point_xy_px'], half)
+            strip[int(dancer)] = crop_reference(image, entry['point_xy_px'], half_w, half_h, lift)
     return strip
 
 
@@ -462,8 +464,8 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
 
         self.root = root
         root.title('稀疏身份真值标注 · 每检查点每位主舞点一次')
-        root.geometry('1280x980')
-        root.minsize(1020, 720)
+        root.geometry('1420x1030')
+        root.minsize(1100, 760)
         style = ttk.Style(root)
         style.theme_use('clam')
         style.configure('.', font=self.FONT)
@@ -490,7 +492,7 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
 
         body = ttk.Frame(root, padding=(20, 6))
         body.pack(fill='both', expand=True)
-        right = ttk.Frame(body, width=210)
+        right = ttk.Frame(body, width=270)
         right.pack(side='right', fill='y', padx=(12, 0))
         ttk.Label(right, text='定稿（1..K）', font=('Microsoft YaHei UI', 12, 'bold')).pack(anchor='w')
         ttk.Label(right, text='编号以这里为准', foreground='#526476').pack(anchor='w', pady=(0, 6))
@@ -508,7 +510,7 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
             chip.pack(side='left', padx=2)
             self.chips[index] = chip
 
-        self.canvas = tk.Canvas(left, bg='#111111', height=430, highlightthickness=0, cursor='crosshair')
+        self.canvas = tk.Canvas(left, bg='#111111', height=350, highlightthickness=0, cursor='crosshair')
         self.canvas.pack(fill='both', expand=True, pady=(6, 0))
         self.canvas.bind('<Button-1>', self.click)
 
@@ -659,19 +661,42 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
         if not self.strip:
             return
         highlight = strip_highlight(self.dancer, self.strip)
+        if highlight is not None:
+            ttk.Label(self.strip_frame, text='当前 %d 号' % self.dancer,
+                      font=('Microsoft YaHei UI', 12, 'bold')).pack(anchor='w')
+            big_photo = self.ImageTk.PhotoImage(self.strip[highlight].resize((200, 350)))
+            self.strip_photos.append(big_photo)
+            tk.Label(self.strip_frame, image=big_photo, bd=3, relief='solid',
+                     bg='#ffe14d').pack(anchor='w', pady=(0, 8))
+        holder = ttk.Frame(self.strip_frame)
+        holder.pack(fill='both', expand=True)
+        scroll = tk.Canvas(holder, width=230, height=200, highlightthickness=0)
+        bar = ttk.Scrollbar(holder, orient='vertical', command=scroll.yview)
+        scroll.configure(yscrollcommand=bar.set)
+        bar.pack(side='right', fill='y')
+        scroll.pack(side='left', fill='both', expand=True)
+        inner = ttk.Frame(scroll)
+        scroll.create_window((0, 0), window=inner, anchor='nw')
+        inner.bind('<Configure>', lambda event: scroll.configure(scrollregion=scroll.bbox('all')))
+        scroll.bind_all('<MouseWheel>', lambda event: scroll.yview_scroll(int(-event.delta / 120), 'units'))
+        column = 0
+        row = None
         for dancer in range(1, int(self.truth['K']) + 1):
-            cell = ttk.Frame(self.strip_frame, padding=2)
-            cell.pack(side='top', anchor='w', pady=2)
+            if column == 0:
+                row = ttk.Frame(inner)
+                row.pack(side='top', anchor='w')
+            cell = ttk.Frame(row, padding=2)
+            cell.pack(side='left', anchor='n')
+            column = (column + 1) % 2
             if dancer not in self.strip:
-                ttk.Label(cell, text='%d 号\n未截取' % dancer, width=8, anchor='center',
-                          foreground='#a16207').pack(side='left')
+                ttk.Label(cell, text='%d 号 未截取' % dancer, width=12, anchor='center',
+                          foreground='#a16207').pack()
                 continue
-            photo = self.ImageTk.PhotoImage(self.strip[dancer].resize((92, 92)))
+            photo = self.ImageTk.PhotoImage(self.strip[dancer].resize((100, 175)))
             self.strip_photos.append(photo)
-            label = tk.Label(cell, image=photo, bd=3,
-                             relief='solid', bg='#ffe14d' if dancer == highlight else '#333333')
-            label.pack(side='left')
-            ttk.Label(cell, text='%d 号' % dancer, font=('Microsoft YaHei UI', 11, 'bold')).pack(side='left', padx=(6, 0))
+            tk.Label(cell, image=photo, bd=3,
+                     relief='solid', bg='#ffe14d' if dancer == highlight else '#333333').pack()
+            ttk.Label(cell, text='%d 号' % dancer, font=('Microsoft YaHei UI', 11, 'bold')).pack()
 
     # ── 交互 ──────────────────────────────────────────────────────────────
     def click(self, event):
