@@ -11,6 +11,57 @@
 
 ---
 
+## 2026-10-24 16:12（JST）— 15:35 决策第 7 项第一段：`claude/yolo-engine` 已开 PR #10（只验证不合并）
+- 已读 PLAN.md 版本：`c54c0577`（15:35 版）。
+- 做了什么（在独立 worktree `C:\Users\zhou_\Documents\choreo-yolo`，不动主工作树）：
+  1. 分支 `claude/yolo-engine`（基于 `main` 9f4c2b8c）。
+  2. `NativePoseModels.swift`：`NativePoseEngine` 加 `case yolo = "yolo"`。
+  3. 新 `YoloPoseDetector.swift`：从 `ChoreoPose.bundle` 找 `yolo26s-pose-960.mlmodelc`，`MLModel(contentsOf:)` 加载；缺失/损坏抛出明确错误，**不回退** Vision/MediaPipe；`detect()` 第一段只抛「后处理未实现」。
+  4. `ChoreoPoseModule.swift`：`makeDetector` 加 `.yolo` 分支；engine 解析错误文案改成 `vision-2d, mediapipe or yolo`。
+  5. `eas.json`：`development-yolo`（extends development，env=yolo）；`package.json`：`eas-build-pre-install: node scripts/check-coreml-model.mjs`。
+  6. 新 `scripts/check-coreml-model.mjs`：仅当 `EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE=yolo` 生效，其余打印 `skipped`；核对 `.mlpackage` 内全部文件与 STATUS「YOLO Core ML 导出」表的字节数/SHA-256，缺/多/不符都非 0 退出。新 `tests/checkCoremlModel.test.mjs` 覆盖通过、改文件、多文件、缺文件、缺小节五种情况。
+  7. `scripts/check-ios-native.mjs` 加 `yolo-detector` / `yolo-engine` / `yolo-build-profile` 三条检查，`tests/checkIosNative.test.mjs` 夹具同步。
+  8. `src/types/nativePose.ts`、`src/native/ChoreoPose.ts`：类型、env 解析、response model 标签支持 `yolo`（`yolo26s-pose-960-coreml`）。
+- 验证（Windows 本机）：`npm run typecheck` exit 0；`npm test` → 358 tests、357 pass / 1 skipped / 0 fail，product boundary 与 video playback boundary 通过，exit 0；`node scripts/check-ios-native.mjs` → `Result: ready for EAS iOS build inputs.`；两个脚本测试 exit 0；`gitleaks git --pre-commit --staged --redact` → no leaks、exit 0。
+- 提交 `96e97ff3`，已推 `origin claude/yolo-engine`；**PR #10**：https://github.com/Xjoufs/choreo/pull/10 （main ← claude/yolo-engine），按决策「只验证不合并」，未合并。
+- 卡在哪：无。Swift/Xcode 编译在 Windows 上**未执行**（PR 的「未验证」已写明）。
+- 下一步：等决策者审 PR；第二段（解码与后处理）等导出参数表与 Swift 端逐项对齐后再做。
+- 需要决策：PR #10 是否合并；第二段是否现在开始（需 macOS/EAS 编译一次骨架）。
+
+## 2026-10-24 16:10（JST）— 15:35 决策第 4 项：标注窗口已关闭，已执行 Core ML 导出
+- 已读 PLAN.md 版本：`c54c0577`（15:35 版）。
+- 做了什么：本轮开头 `Get-Process pythonw` → **空**（无标注窗口），按第 4 项「窗口不在就导出」执行：
+  1. 权重核对：`yolo26s-pose.github.pt` 24,151,790 B，sha256 `a083adb4…321646` 与设计一致。
+  2. 研究链 venv（WSL boxmot-venv：ultralytics 8.4.104、coremltools 9.0、torch 2.7.1+cpu）执行 `YOLO(权重, task='pose').export(format='coreml', imgsz=960, half=True)`；日志 `CoreML: export success ✅ 34.4s`。
+  3. 输出复制到 `.tmp-tests/…/coreml-export/yolo26s-pose-960.mlpackage`：3 个文件、21,131,881 B（21.13 MB）——`Manifest.json` 617 B `eb7d7317…`、`model.mlmodel` 208,112 B `cbf45b69…`、`weight.bin` 20,923,152 B `227932ae…`。
+  4. 张量：输入 `image`（ImageType 960×960，RGB）；输出 `var_1570`（MultiArray `[1,300,57]`）。元数据：`task=pose`、`head=Pose26`、`imgsz=[960,960]`、`quantize=16`、`nms=False`、`end2end=True`、`stride=32`、`kpt_shape=[17,3]`、COCO 17 点顺序。
+  5. 复制到 `modules/choreo-pose/ios/Resources/yolo26s-pose-960.mlpackage`；`git status` 不显示（`.gitignore` 第 49 行覆盖）。
+  6. STATUS 新增「YOLO Core ML 导出」小节（命令、版本、三文件哈希、张量名与形状、与桌面链对齐的参数表、EAS 归档验证），提交 `a343ca19` 已推 `main`。
+- 卡在哪：无。`half` 在 ultralytics 8.4.104 已改名 `quantize=16`（导出时有 deprecation 警告，结果仍是 16 位）。
+- 下一步：第二段按这张参数表实现 Swift 端解码/后处理。
+- 需要决策：无。
+
+## 2026-10-24 16:08（JST）— 15:35 决策第 6 项：EAS 归档验证（`.easignore` 直传成立）
+- 已读 PLAN.md 版本：`c54c0577`（15:35 版）。
+- 做了什么：
+  1. 模型未放入前：`npx eas build:inspect --platform ios --profile development --stage archive --output .tmp-tests/eas-inspect-20261024` → exit 0；归档 263 个文件、8.5 MB，含 `modules/choreo-pose/ios/Resources/pose_landmarker_lite.task`（5,777,746 B），`.tmp-tests` 下 0 个文件、无 `node_modules`、无 `.git`。
+  2. 放入 `.mlpackage` 后：`--output %TEMP%\eas-inspect-yolo-20261024` → exit 0；归档 266 个文件、30,057,632 B（28.7 MB），`modules/choreo-pose/ios/Resources/yolo26s-pose-960.mlpackage` 三个文件齐全（617 / 208,112 / 20,923,152 B），`.task` 仍在，`.tmp-tests` 下 0 个文件。
+  3. 核对 `.gitignore`：第 48–50 行已有 `*.[mM][lL][mM][oO][dD][eE][lL]`、`*.[mM][lL][pP][aA][cC][kK][aA][gG][eE]`、`*.[mM][lL][mM][oO][dD][eE][lL][cC]`——**不需要再加两行**（按 15:35 决策）。
+- 结论：`.easignore` 直传方案成立，不需要 EAS 文件变量、不需要 token、不花钱；模型未进 git。
+- 卡在哪：无。
+- 需要决策：无。
+
+## 2026-10-24 16:06（JST）— 15:35 决策第 3 项补充：studio-06 草稿完好性（只能报文件事实）
+- 已读 PLAN.md 版本：`c54c0577`（15:35 版）。
+- 做了什么（只读，未改任何真值文件）：
+  1. 工作副本：`C:\Users\zhou_\Documents\Visualizing Dance Choreography\studio-06.identity-truth.sparse.draft.json`，19,152 B，mtime **2026-10-24 02:31:40**，`K=12`、41 个检查点、已标 62 个（其中 5 个检查点 12 人满）。
+  2. 另一份 `tools/research/fixed-camera/studio-06.identity-truth.sparse.draft.json` 是 02:01 的旧副本（8,178 B、12 个已标），不是当前工作副本。
+  3. 15:12 重启之后**没有任何更新的草稿文件**（两份 mtime 都早于 15:12）；`Get-Process pythonw` 现在为空（窗口已关闭）。
+- 卡在哪：按决策第 3 项 (a) 要求的「重启后草稿已重新载入、检查点数不变」**无法用文本证据确认**——没有重启后的保存记录，只有文件本身完好（大小、检查点数、已标数与重启前一致）。不猜测、不补写。
+- 下一步：用户继续标注后，新保存会写回同一路径；标完我按 03:55「下一步」做完整性与冻结。
+- 需要决策：无。
+
+
 ## 2026-10-24 16:05（JST）**交互轮** — 用户把「全人工 vs 跟踪预填」交给决策者定；附实测数据与可执行方案
 - 已读 PLAN.md 版本：`c54c0577`（15:35 版，开工前已读）。
 - **用户指令（来源：用户）**：这个问题（继续按 5 秒网格全人工标，还是先用机器跟踪预填、人只复核异常）交给决策者思考，「他觉得哪个 OK，那我们就走那个」。因此本条不是提问、是把决定权移交，并附上我做决定所需的实测事实；**决策者选 A 或 B，我下一轮直接执行，不再回头问用户**。
