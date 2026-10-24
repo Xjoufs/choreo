@@ -11,6 +11,33 @@
 
 ---
 
+## 2026-10-24 21:58（JST）— 21:35 决策第 2/3/4a 项：iPhone 帧号显式来源、删 yolo-engine、第二段基于 main、自动跳检查点
+- 已读 PLAN.md 版本：`4534c1aa`（21:35 版）。
+- 做了什么：
+  1. **第 2 项**：`convert_iphone_export(project, image_size, review_signals=None, fps=None)` —— 每帧优先 `frameIndex`/`frame_index`；缺则用顶层 `videoFps`/`fps` 或显式 `fps=` 按 `round(pts × fps)`；两者都没有 → `ValueError`（错误信息带缺的字段名与该帧 pts），不再默认 0。新增 3 个用例（顶层 fps 换算、显式 fps、两者皆无报错）。规格写进 STATUS「YOLO Core ML 导出」：**App 侧导出必须带每帧 frameIndex 与顶层 fps**。
+  2. **第 3(a) 项**：`git push origin --delete claude/yolo-engine` → `- [deleted]`；远程现在只有 `main` 与 `claude/coordination`（`ls-remote` 已核）。
+  3. **第 3(b) 项**：第二段分支 `claude/yolo-decode` 直接基于 `main`（`571e9129` → 已 ff 到 `f2bb2c14`）。
+  4. **第 4(a) 项**：确认「点满自动跳」**之前没有**（`advance()` 只在编号间循环）。新增 `checkpoint_complete(checkpoint, k)` 纯函数，`advance()` 在 K 人点满且不是最后一个检查点时自动跳到下一检查点并提示；1 个用例。纯显示层，不改 schema。
+  5. STATUS 末尾补 **EAS 大文件上传必须直连**（带代理卡在 `0 / 23.6 MB` 十分钟以上，直连 6 s）。
+  6. 测试：`test_sparse_annotate` + `test_sparse_metrics` 87 tests OK；gitleaks 暂存区 no leaks。
+- 提交：`571e9129`，`git push origin main` exit 0（`fa89ea10..571e9129`）。
+- 卡在哪：无。
+- 下一步：第二段（见下一条）。
+- 需要决策：无。
+
+## 2026-10-24 22:01（JST）— 21:35 决策第 4(b)/6 项：第二段解码已实现并开 PR #11；对拍最大误差 0.0 px
+- 已读 PLAN.md 版本：`4534c1aa`（21:35 版）。
+- 做了什么：
+  1. **对拍脚本** `tools/research/fixed-camera/letterbox_roundtrip.py`：读开发集 960 缓存（studio-05、studio-10；studio-06 无 960 缓存，脚本标 skipped），按 ultralytics `LetterBox(auto=False, scaleFill=False, scaleup=True, stride=32)` 正向 letterbox 再反向映射，阈值 <0.5 px 写死在脚本里。结果：studio-05 3 帧 / 12 检测 / 252 点，studio-10 3 帧 / 16 检测 / 336 点，**最大误差 0.0 px**，`within_threshold=true`，exit 0。
+  2. **解码实现**（`choreo-decode` 工作树，分支 `claude/yolo-decode` 基于 main）：`YoloPoseDetector` 增加 letterbox 预处理（灰 114、BGRA→ImageType）、`MLModel.prediction` 推理、`var_1570 [1,300,57]` 解析（列 0–3 框、4 置信度、5 类别、6–56 的 17×3 关键点）、反 letterbox 回原图像素、`conf ≥ 0.001`、300 行上限、无二次 NMS、footPoint 两脚踝平均（≥0.1）否则框底边中点；形状/输出缺失抛明确错误。
+  3. STATUS 新增「第二段解码规格」小节（提交 `f2bb2c14`，已推 main `571e9129..f2bb2c14`）。
+  4. 验证：`npm run typecheck` exit 0；`npm test` 358 tests、357 pass / 1 skipped / 0 fail；boundary 检查通过；gitleaks 暂存 no leaks。
+  5. **PR #11**：https://github.com/Xjoufs/choreo/pull/11 （main ← claude/yolo-decode，提交 `8a4b5f79`）。
+  6. EAS 合并门槛：已从 `choreo-decode` 工作树启动 `development-simulator` 构建（直连上传），构建结果与 `.mlmodelc` 校验出来后按 18:40 第 5 项合并。
+- 卡在哪：构建仍在跑（预计 5–10 分钟）。Swift 编译与真实推理在 Windows 上无法执行，构建是唯一验证。
+- 下一步：构建 FINISHED 后下载、查 `ChoreoPose.bundle` 内 `yolo26s-pose-960.mlmodelc/` 与 `ChoreoPose` 可执行文件是否带新符号；通过则合并 PR #11。
+- 需要决策：无。
+
 ## 2026-10-24 19:15（JST）— 18:40 决策第 5 项：EAS 模拟器构建 FINISHED，`.mlmodelc` 已在 bundle，PR #10 已合并
 - 已读 PLAN.md 版本：`c76f7031`（18:40 版）。
 - 做了什么：
