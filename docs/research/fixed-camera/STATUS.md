@@ -37,3 +37,20 @@
 - `candidate_quality_goal_met=false`、`existing_alarm_replaced=false`：新前缀 margin 与旧的全局 min-marginal 不可直接比较，未宣称「480 → 50 以下」。
 - 单元测试（round-2 记录）：context_metrics 36、assembly 10、roi_score_wrapper 7、legacy replay `EXACT_69_IDSW_105_FRAG`。
 - v2 真值仍需 5 条人工判定（review_index 124/139/496/497/500）才能冻结。
+
+## YOLO Core ML 导出（2026-10-24）
+
+- 权重：`yolo26s-pose.github.pt`，24,151,790 B，SHA-256 `a083adb42303728ae14c4bd6bd56d80da46f82fb2564dbd6f31dcc92ea321646`（与 10-13 设计「已核对资产」逐字符一致）。
+- 环境：WSL `Ubuntu-24.04` 研究链 venv `.tmp-tests/research/2026-10-13-fixed-camera-tracking/runtime/boxmot-venv`（Python 3.12.3、ultralytics 8.4.104、coremltools 9.0、torch 2.7.1+cpu）；未新建环境、未升降级任何包。
+- 命令：`YOLO(权重, task='pose').export(format='coreml', imgsz=960, half=True)`；ultralytics 8.4.104 把 `half` 改名为 `quantize=16`（导出时打印 deprecation 警告，结果仍为 16 位）。导出日志：`CoreML: export success ✅ 34.4s`。
+- 输出：`.tmp-tests/research/2026-10-13-fixed-camera-tracking/coreml-export/yolo26s-pose-960.mlpackage`，3 个文件、21,131,881 B（21.13 MB）：
+
+| 文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `Manifest.json` | 617 | `eb7d7317a51e8a8dd4e9b163d02799d9427f2ad3e3f52342c7f97f2be5115eae` |
+| `Data/com.apple.CoreML/model.mlmodel` | 208,112 | `cbf45b69c76d794f962f7f2458aa8e59004e00b2f244eca7a24b281bdf7dffdc` |
+| `Data/com.apple.CoreML/weights/weight.bin` | 20,923,152 | `227932ae8ac5c0e05e073f72457c926e8dda18f4c4f9f5c01752c7a93aa754bc` |
+
+- 张量：输入 `image`（ImageType，960×960，colorSpace 20 = RGB，归一化与 letterbox 烘进图）；输出 `var_1570`（MultiArray `[1, 300, 57]`）。模型元数据：`task=pose`、`head=Pose26`、`imgsz=[960,960]`、`quantize=16`、`nms=False`、`end2end=True`、`stride=32`、`kpt_shape=[17,3]`、`kpt_names` 为 COCO 17 点顺序（nose, left_eye, right_eye, left_ear, right_ear, left_shoulder, right_shoulder, left_elbow, right_elbow, left_wrist, right_wrist, left_hip, right_hip, left_knee, right_knee, left_ankle, right_ankle）。
+- 与桌面研究链对齐、Swift 端不得自行改的参数：`imgsz=960`、`quantize=16`（原 `half`）、`conf=0.001`、`max_det=300`、`end2end=True`、`rect=False`、`augment=False`；检测在 10 Hz 采样帧上运行（`SUITE_POLICY` `detectorHz`）。后处理阈值（`conf=0.001` / `max_det=300`）来自 `prepare_pilot.py`，与本文件「检测在 10 Hz」一致。
+- 分发：`.mlpackage` 不入 git（`.gitignore` 第 49 行 `*.[mM][lL][pP][aA][cC][kK][aA][gG][eE]`）；已在 `modules/choreo-pose/ios/Resources/yolo26s-pose-960.mlpackage` 放一份，`git status` 不显示。2026-10-24 用 `eas build:inspect --platform ios --profile development --stage archive` 验证：归档 266 个文件、30,057,632 B（28.7 MB），包含该 `.mlpackage` 的 3 个文件与 `pose_landmarker_lite.task`，`.tmp-tests` 下 0 个文件——`.easignore` 直传方案成立，不需要环境变量或 token。
