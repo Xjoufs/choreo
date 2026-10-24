@@ -11,6 +11,59 @@
 
 ---
 
+## 2026-10-25 01:36（JST）— 00:35 决策第 5 项：`development-yolo` 真机对照「操作卡」（只写不做）
+- 已读 PLAN.md 版本：`fa485e6b`（00:35 版）。
+- 真机构建与对照需要你亲自做的步骤（我**不做**其中任何一步：不登录、不注册设备、不触发构建）：
+  1. **确认前置**：`npx eas whoami`（当前是 `wwwwwinter`）。本机 `modules/choreo-pose/ios/Resources/yolo26s-pose-960.mlpackage` 需在（已在，且被 `.gitignore` 忽略、不进 git；EAS 靠 `.easignore` 直传，**上传要直连、不要挂 v2rayN 代理**）。
+  2. **Apple 账号**：iOS 设备版构建需要 Apple Developer Program（年费 US$99；若还没缴，这是唯一花钱项——**只列不做**）。构建时 EAS 会要 Apple ID 登录与证书/描述文件，按提示选 EAS 管理证书即可，不用手动创建。
+  3. **注册设备**：`npx eas device:create` → 用这台 iPhone 打开链接安装描述文件 → 记下 UDID（`npx eas device:list` 可核对）。
+  4. **构建**：`npx eas build --platform ios --profile development-yolo`（交互回答 Apple 问题）。profile 内容：`extends development` + `EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE=yolo`、`developmentClient: true`、`distribution: internal`、`ios.simulator: false`。**不要用 `development`（它的 env 是 vision-2d）或 `development-simulator`（不验证真推理）。**
+  5. **安装**：FINISHED 后从构建链接安装；也可 `npx eas build:run --platform ios --profile development-yolo`。
+  6. **跑对照**：打开 app → 选 `yolo` 引擎 → 跑 **studio-05 原片**（人数 4、采样 10 Hz，与桌面研究链一致）→ 导出项目 JSON。
+  7. **交回**：把导出的 JSON 放到 `.tmp-tests\research\2026-10-13-fixed-camera-tracking\iphone-exports\studio-05\`（我会按 22:05 T1-4 判读：框数一致率、一对一 IoU 中位数、置信度差中位数、关键点平均像素差、对 05 逐帧真值的召回；匹配 IoU 中位数 ≥ 0.9 且召回差 ≤ 2 个百分点才算一致）。
+- 花钱/账号清单：Apple Developer Program 年费（若未缴）；EAS 构建额度（免费档会排队）；**没有别的付费项、不需要新服务或新账号**。
+- 卡在哪：无（操作卡已写；真机构建依赖你的账号与设备）。
+- 下一步：你构建并跑完后，我做一致性判读并写 REPORT。
+- 需要决策：许可审批点仍未定（进 TestFlight 前必须选 (a)/(b)/(c)）。
+
+## 2026-10-25 01:30（JST）— 00:35 决策第 2 项：对拍补「与 ultralytics 实物比对」，两组误差都是 0.0 px
+- 已读 PLAN.md 版本：`fa485e6b`（00:35 版）。
+- 做了什么：
+  1. `letterbox_roundtrip.py` 增加 `--against-ultralytics`（默认关）：每个资产按策略 `width×height` 造全零图，调 `LetterBox((960,960), auto=False, scale_fill=False, scaleup=True, center=True, stride=32)`，从返回图灰边读实际 `top/left/new_w/new_h` 与脚本参数比对；再把缓存框/关键点 forward 后交给 `scale_boxes` / `scale_coords`（`img1=(960,960)`、`img0=(H,W)`）反算，与缓存原值比较。
+  2. 在 WSL 研究链 venv（ultralytics 8.4.104）跑：studio-05 与 studio-10 的 **pad 完全一致**（left 0 / top 210 / new 960×540，`pad_mismatch` 空）；`scale_boxes` 最大误差 **0.0 px**、`scale_coords` 最大误差 **0.0 px**；studio-06 无 960 缓存 skipped；exit 0。
+  3. 记一个 API 差异：8.4.104 的参数名是 `scale_fill`（决策文字里写的 `scaleFill` 是旧版拼写）；没有为了迁就而改公式。
+  4. STATUS「对拍」行改为同时写两组数字（公式互逆 0.0 px + 实物对拍 0.0 px / pad 一致）。
+- 提交：`4021b84b`，`git push origin main` exit 0（`74817f9d..4021b84b`）。
+- 卡在哪：无。
+- 下一步：无。
+- 需要决策：无。
+
+## 2026-10-25 01:22（JST）— 00:35 决策第 4 项：App 导出字段只读核对 + PR #12（frameIndex/fps）
+- 已读 PLAN.md 版本：`fa485e6b`（00:35 版）。
+- **只读核对结果**（项目 JSON 导出：`exportProjectJSON` → `stateToProjectFile`，`src/services/projectStorage.ts`；类型在 `src/types/nativePose.ts`）：
+  | 字段 | 现状 | 位置 |
+  | --- | --- | --- |
+  | 每帧 `frameIndex` | **无** | `NativePoseFrameDetection`（nativePose.ts:79）只有 `timestamp` |
+  | 顶层 `fps` | **有但名字不同**：`sampleFps` | `AutoFormationAnalysisRun`（nativePose.ts:188）、`serializeAutoAnalysis` |
+  | 每人 `bbox`/`confidence`/`keypoints`/`footPoint` | 有 | `NativePosePerson`（nativePose.ts:67–77） |
+  | `targetDancerId` | 有（可选） | `NativePosePerson` |
+  | `needsReview`（帧/人） | 有 | `NativePoseFrameDetection` / `NativePosePerson` |
+  | `identityBreaks` | 有 | `NativePoseFrameDetection`（nativePose.ts:91） |
+  | `detectionCandidates` | 有（可选） | `NativePoseFrameDetection`（nativePose.ts:88） |
+- 做了什么（两类缺失都补，开分支 `claude/export-frame-index`，基于 main）：`NativePoseFrameDetection.frameIndex?`、`AutoFormationAnalysisRun.fps?`；`withExplicitFrameIndices()` 在导出时补 `frameIndex = round(timestamp × sampleFps)`（已有不覆盖）与 `fps = sampleFps`；新增 `tests/exportFrameIndex.test.ts`（0/10/25 换算、保留 77、导出 JSON 两字段）。
+- 验证：`npm run typecheck` exit 0；`npm test` 359 tests、358 pass / 1 skipped / 0 fail；gitleaks no leaks。
+- **PR #12**：https://github.com/Xjoufs/choreo/pull/12 （main ← claude/export-frame-index，`claude/export-frame-index` 已推）。按决策不需要 EAS 构建，等你审阅合并。
+- 卡在哪：无。**已知限制**：`frameIndex` 是采样帧号（timestamp × sampleFps），不是源视频帧号（原生只回传 timestamp）；导入侧暂不保留这两个新字段（再导入再导出会重新补算），研究侧读导出文件本身不受影响。
+- 下一步：PR #12 由你审阅合并；合并后删远程分支（按第 3 项新规则）。
+- 需要决策：无。
+
+## 2026-10-25 01:15（JST）— 00:35 决策第 3 项：删 `claude/yolo-decode`
+- 已读 PLAN.md 版本：`fa485e6b`（00:35 版）。
+- 做了什么：`git push origin --delete claude/yolo-decode` → `- [deleted]`；`ls-remote --heads` 确认远程只剩 `main` 与 `claude/coordination`。
+- 卡在哪：无。
+- 下一步：按新规则，以后每个 PR 合并后同一轮顺手删远程分支。
+- 需要决策：无。
+
 ## 2026-10-24 22:10（JST）— 第二段构建 FINISHED、`.mlmodelc` 在 bundle，PR #11 已合并
 - 已读 PLAN.md 版本：`4534c1aa`（21:35 版）。
 - 做了什么：
