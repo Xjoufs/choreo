@@ -67,3 +67,11 @@
 - **App 侧导出要求（22:05 T1-4 一致性实验）：** iPhone 导出的项目 JSON 必须带**每帧 `frameIndex`** 与**顶层 `fps`**（`videoFps`/`fps`）；`sparse_metrics.convert_iphone_export()` 缺这两类来源时直接报错，不猜帧号（决策 2026-10-24 21:35 第 2 项）。
 - **EAS 大文件上传必须直连**（不走 v2rayN 代理）：2026-10-24 实测带 `HTTP(S)_PROXY` 时上传卡在 `0 / 23.6 MB` 十分钟以上，去掉后 6 s 完成；以后 EAS 构建都按此做。
 
+### 第二段解码规格（2026-10-24）
+
+- 预处理：letterbox 到 960×960；`ratio = min(960/W, 960/H)`，`new = round(W×ratio) × round(H×ratio)`，`left = round((960-newW)/2 - 0.1)`、`top = round((960-newH)/2 - 0.1)`（与 ultralytics `LetterBox(auto=False, scaleFill=False, scaleup=True, stride=32)` 一致），灰 114；BGRA→RGB 与 `×1/255` 由 Core ML `ImageType` 处理。
+- 输出 `var_1570` `[1,300,57]`：列 0–3 = letterbox 像素 `xyxy`；4 = `max_class_prob`；5 = `class_index`（只取 0 = person）；6–56 = 17 个关键点的 `(x, y, score)`，坐标是 letterbox 像素，`score` 已 sigmoid；顺序为 COCO 17 点（见上文 `kpt_names`）。
+- 解码（Swift `YoloPoseDetector.decode`）：`conf >= 0.001`，最多 300 行，不排序、不做二次 NMS；反 letterbox `x = (x_lb - left) / ratio`、`y = (y_lb - top) / ratio`，夹到原图 `[0,W]×[0,H]`；bbox 取反算后的 `xyxy`；keypoints 按 COCO 顺序；footPoint 取两脚踝平均（score ≥ 0.1），否则框底边中点；confidence 取行 4。
+- 对拍：`python tools/research/fixed-camera/letterbox_roundtrip.py` → 开发集 960 缓存 studio-05（3 帧 / 12 检测 / 252 点）与 studio-10（3 帧 / 16 检测 / 336 点），**最大误差 0.0 px**（阈值 < 0.5 px），exit 0；studio-06 无 960 缓存，脚本标为 skipped。
+
+
