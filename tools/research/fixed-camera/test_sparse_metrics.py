@@ -267,6 +267,17 @@ class IphoneExportFixtureTests(unittest.TestCase):
         for got, want in zip(first['bbox_norm'], [100 / 960, 200 / 540, 220 / 960, 900 / 540]):
             self.assertAlmostEqual(got, want, places=5)
 
+    def test_app_export_rejects_identity_break_without_identity(self):
+        """空 identityBreak 会被 _signal_covers 当作「该时刻所有人都已提示」，必须报错。"""
+        project = {'sampleFps': 30, 'autoAnalysis': {'frames': [{
+            'timestamp': 0.5, 'frameIndex': 15,
+            'imageSize': {'width': 1920, 'height': 1080},
+            'persons': [],
+            'identityBreaks': [{'timestamp': 0.5, 'reason': 'identity-switch'}],
+        }]}}
+        with self.assertRaisesRegex(ValueError, 'identityBreak 既无 trackId'):
+            sm.convert_iphone_export(project)
+
 
 if __name__ == '__main__':
     unittest.main()

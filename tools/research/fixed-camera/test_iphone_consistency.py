@@ -50,5 +50,60 @@ class ConsistencyTests(unittest.TestCase):
         self.assertEqual(report['box_count_match_rate'], 0.0)
 
 
+class LoaderStrictnessTests(unittest.TestCase):
+    """缺时间戳/bbox 维/置信度必须报错，不得静默补 0.0（PLAN 06:35 第 3 项 ii）。"""
+
+    def write(self, payload):
+        handle = tempfile.NamedTemporaryFile('w', suffix='.json', delete=False, encoding='utf-8')
+        handle.write(json.dumps(payload))
+        handle.close()
+        self.addCleanup(lambda: Path(handle.name).unlink(missing_ok=True))
+        return handle.name
+
+    def iphone(self, frame):
+        return self.write({'autoAnalysis': {'frames': [frame]}})
+
+    def desktop(self, frame):
+        return self.write({'frames': [frame]})
+
+    def test_iphone_frame_without_timestamp_is_rejected(self):
+        path = self.iphone({'imageSize': {'width': 1920, 'height': 1080}, 'persons': []})
+        with self.assertRaisesRegex(ValueError, 'timestamp/pts'):
+            ic.load_iphone_frames(path)
+
+    def test_iphone_frame_without_image_size_is_rejected(self):
+        path = self.iphone({'timestamp': 0.0, 'persons': []})
+        with self.assertRaisesRegex(ValueError, 'imageSize'):
+            ic.load_iphone_frames(path)
+
+    def test_iphone_bbox_missing_dimension_is_rejected(self):
+        path = self.iphone({'timestamp': 0.0, 'imageSize': {'width': 1920, 'height': 1080},
+                            'persons': [{'bbox': {'x1': 1.0, 'y1': 2.0}, 'confidence': 0.9}]})
+        with self.assertRaisesRegex(ValueError, 'bbox 缺 x2/y2'):
+            ic.load_iphone_frames(path)
+
+    def test_iphone_person_without_confidence_is_rejected(self):
+        path = self.iphone({'timestamp': 0.0, 'imageSize': {'width': 1920, 'height': 1080},
+                            'persons': [{'bbox': {'x1': 1.0, 'y1': 2.0, 'x2': 3.0, 'y2': 4.0}}]})
+        with self.assertRaisesRegex(ValueError, 'confidence'):
+            ic.load_iphone_frames(path)
+
+    def test_desktop_frame_without_pts_is_rejected(self):
+        path = self.desktop({'detections': []})
+        with self.assertRaisesRegex(ValueError, 'pts'):
+            ic.load_desktop_frames(path)
+
+    def test_desktop_bbox_with_wrong_length_is_rejected(self):
+        path = self.desktop({'pts': 0.0, 'detections': [{'bbox': [1.0, 2.0, 3.0], 'score': 0.5}]})
+        with self.assertRaisesRegex(ValueError, 'bbox 不是 4 个数'):
+            ic.load_desktop_frames(path)
+
+    def test_desktop_detection_without_score_is_rejected(self):
+        path = self.desktop({'pts': 0.0, 'detections': [
+            {'bbox': [1.0, 2.0, 3.0, 4.0], 'keypoints': []}]})
+        with self.assertRaisesRegex(ValueError, 'score'):
+            ic.load_desktop_frames(path)
+
+
 if __name__ == '__main__':
     unittest.main()

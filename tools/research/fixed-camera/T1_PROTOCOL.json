@@ -1,12 +1,12 @@
 {
   "schema": "choreostage-t1-protocol-v1",
-  "protocolVersion": 2,
+  "protocolVersion": 3,
   "frozenAt": "2026-10-23",
-  "revisedAt": "2026-10-24",
-  "revisionReason": "决策者 10-24 01:50 建议：复核项预算改为硬门槛，待用户确认；用户确认前保持 proposed",
+  "revisedAt": "2026-10-25",
+  "revisionReason": "用户 2026-10-25 03:57 确认复核预算为硬门槛；status 由 proposed 改为 frozen，protocolVersion 2→3",
   "timezone": "Asia/Tokyo",
   "reviewBudget": {
-    "status": "proposed",
+    "status": "frozen",
     "average_items_per_minute_max": 3,
     "any_60s_window_items_max": 6,
     "shortVideoRule": "视频短于 60 秒时只考核全片平均率",

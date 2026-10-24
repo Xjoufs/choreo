@@ -19,29 +19,46 @@ from sparse_metrics import iou, nearest_frame
 MATCH_IOU = 0.5
 
 
+def _required_number(row, keys, context):
+    for key in keys:
+        if key in row and row[key] is not None:
+            try:
+                return float(row[key])
+            except (TypeError, ValueError):
+                raise ValueError('%s 的 %s 不是数字：%r' % (context, key, row[key]))
+    raise ValueError('%s 缺少 %s（不得默认 0.0）' % (context, '/'.join(keys)))
+
+
 def load_iphone_frames(path):
     """App 导出 JSON → [{pts, boxes_norm, confidences, keypoints_px}]（按 pts 排序）。"""
     project = json.loads(Path(path).read_text(encoding='utf-8'))
     analysis = project.get('autoAnalysis') or project.get('analysisPreview') or project
     size = None
     frames = []
-    for frame in analysis.get('frames') or []:
+    for index, frame in enumerate(analysis.get('frames') or []):
+        context = 'iPhone 导出第 %d 帧' % index
         image = frame.get('imageSize') or {}
         width = image.get('width')
         height = image.get('height')
+        if not width or not height:
+            raise ValueError('%s 缺少 imageSize.width/height，无法反归一化 bbox' % context)
+        pts = _required_number(frame, ('timestamp', 'pts'), context)
         boxes, confidences, keypoints = [], [], []
-        for person in frame.get('persons') or []:
+        for person_index, person in enumerate(frame.get('persons') or []):
+            person_context = '%s 第 %d 人' % (context, person_index)
             bbox = person.get('bbox') or {}
-            confidence = float(person.get('confidence') or 0.0)
-            values = [float(bbox.get(key, 0.0)) for key in ('x1', 'y1', 'x2', 'y2')]
+            missing = [key for key in ('x1', 'y1', 'x2', 'y2') if key not in bbox]
+            if missing:
+                raise ValueError('%s 的 bbox 缺 %s（不得默认 0.0）' % (person_context, '/'.join(missing)))
+            values = [float(bbox[key]) for key in ('x1', 'y1', 'x2', 'y2')]
             boxes.append(values)
-            confidences.append(confidence)
+            confidences.append(_required_number(person, ('confidence',), person_context))
             points = person.get('keypoints') or []
             keypoints.append([[float(p.get('x', 0.0)), float(p.get('y', 0.0))] for p in points])
-        frames.append({'pts': float(frame.get('timestamp', frame.get('pts', 0.0))),
+        frames.append({'pts': pts,
                        'image_size': [width, height], 'boxes_px': boxes,
                        'confidences': confidences, 'keypoints_px': keypoints})
-        if size is None and width and height:
+        if size is None:
             size = [width, height]
     frames.sort(key=lambda row: row['pts'])
     return frames, size
@@ -51,13 +68,19 @@ def load_desktop_frames(path):
     """桌面 960 检测缓存 → 同结构（bbox 已是原图像素）。"""
     data = json.loads(Path(path).read_text(encoding='utf-8'))
     frames = []
-    for frame in data.get('frames') or []:
+    for index, frame in enumerate(data.get('frames') or []):
+        context = '桌面检测缓存第 %d 帧' % index
+        pts = _required_number(frame, ('pts',), context)
         boxes, confidences, keypoints = [], [], []
-        for detection in frame.get('detections') or []:
-            boxes.append([float(value) for value in (detection.get('bbox') or [])])
-            confidences.append(float(detection.get('score') or 0.0))
+        for detection_index, detection in enumerate(frame.get('detections') or []):
+            detection_context = '%s 第 %d 个检测' % (context, detection_index)
+            bbox = detection.get('bbox')
+            if not isinstance(bbox, list) or len(bbox) != 4:
+                raise ValueError('%s 的 bbox 不是 4 个数：%r' % (detection_context, bbox))
+            boxes.append([float(value) for value in bbox])
+            confidences.append(_required_number(detection, ('score',), detection_context))
             keypoints.append([[float(k[0]), float(k[1])] for k in detection.get('keypoints') or []])
-        frames.append({'pts': float(frame.get('pts', 0.0)),
+        frames.append({'pts': pts,
                        'source_frame_index': frame.get('frame_index'),
                        'boxes_px': boxes, 'confidences': confidences, 'keypoints_px': keypoints})
     frames.sort(key=lambda row: row['pts'])

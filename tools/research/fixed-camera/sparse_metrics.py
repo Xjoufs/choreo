@@ -183,9 +183,15 @@ def convert_iphone_export(project, image_size=None, review_signals=None, fps=Non
                 track_ids = [str(track)]
             else:
                 track_ids = [str(t) for t in brk.get('trackIds', brk.get('track_ids', [])) or []]
+            dancers = list(brk.get('dancerIds', brk.get('dancer_ids', [])) or [])
+            if not track_ids and not dancers:
+                raise ValueError(
+                    'iPhone 导出 identityBreak 既无 trackId 也无 trackIds/dancerIds：空信号会被当作'
+                    '「该时刻所有人都已提示」（pts=%.6f，reason=%s）'
+                    % (float(when), brk.get('reason', '')))
             signals.append({'pts_start': float(when),
                             'pts_end': float(brk.get('ptsEnd', brk.get('pts_end', when))),
-                            'dancers': list(brk.get('dancerIds', brk.get('dancer_ids', [])) or []),
+                            'dancers': dancers,
                             'track_ids': track_ids,
                             'reason': brk.get('reason', 'identity_break')})
     frames.sort(key=lambda row: row['pts'])
