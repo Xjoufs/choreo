@@ -87,11 +87,15 @@ def convert_row_predictions(rows, image_size, review_signals=None):
             'review_signals': list(review_signals or [])}
 
 
-def convert_iphone_export(project, image_size, review_signals=None):
+def convert_iphone_export(project, image_size, review_signals=None, fps=None):
     """App 导出（persons[].targetDancerId / bbox，identityBreaks[]，needsReview）→ 统一格式。
 
     只改字段名与坐标归一化，不改内容；accepts camelCase 与 snake_case。
+    帧号来源（决策 2026-10-24 21:35 第 2 项）：每帧 `frameIndex`/`frame_index`；
+    缺则用顶层 `videoFps`/`fps`（或显式 `fps=`）按 `round(pts × fps)`；都没有就报错，不默认 0。
     """
+    if fps is None:
+        fps = project.get('videoFps', project.get('fps'))
     frames, signals = [], list(review_signals or [])
     for frame in project.get('frames') or []:
         persons = []
@@ -107,9 +111,16 @@ def convert_iphone_export(project, image_size, review_signals=None):
                 'bbox_norm': _bbox_norm_from_px(bbox, image_size),
                 'bbox_px': list(bbox),
             })
-        pts = frame.get('pts', frame.get('timeSeconds'))
-        frames.append({'pts': float(pts), 'source_frame_index': int(frame.get('frameIndex', frame.get('frame_index', 0))),
-                       'persons': persons})
+        pts = float(frame.get('pts', frame.get('timeSeconds')))
+        if 'frameIndex' in frame or 'frame_index' in frame:
+            frame_index = int(frame['frameIndex'] if 'frameIndex' in frame else frame['frame_index'])
+        elif fps:
+            frame_index = int(round(pts * float(fps)))
+        else:
+            raise ValueError(
+                'iPhone 导出缺帧号：需要每帧 frameIndex/frame_index，或顶层 videoFps/fps'
+                '（缺字段的那一帧 pts=%.6f）' % pts)
+        frames.append({'pts': pts, 'source_frame_index': frame_index, 'persons': persons})
         if frame.get('needsReview'):
             signals.append({'pts_start': float(pts), 'pts_end': float(pts),
                             'dancers': [], 'track_ids': [], 'reason': 'needsReview'})

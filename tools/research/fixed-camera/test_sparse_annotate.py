@@ -471,3 +471,13 @@ class CarryTests(unittest.TestCase):
 
     def test_carried_point_edge_counts_as_inside(self):
         self.assertEqual(sa.carried_point(self.previous((0.5, 0.5)), 1, [[0.5, 0.5, 0.9, 0.9]]), [0.5, 0.5])
+
+
+class AutoAdvanceTests(unittest.TestCase):
+    """点满 K 人自动跳下一检查点（纯显示层，不改 schema）。"""
+
+    def test_checkpoint_complete_counts_every_state(self):
+        row = {'dancers': {'1': {'state': 'visible'}, '2': {'state': 'occluded'}}}
+        self.assertTrue(sa.checkpoint_complete(row, 2))
+        self.assertFalse(sa.checkpoint_complete(row, 3))
+        self.assertFalse(sa.checkpoint_complete({'dancers': {}}, 1))

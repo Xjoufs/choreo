@@ -56,7 +56,24 @@ class ConversionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'frame_index'):
             sm.convert_row_predictions(rows, [100, 200])
 
-    def test_iphone_export_maps_fields_and_signals(self):
+    def test_iphone_export_uses_top_level_fps_when_frame_index_missing(self):
+        project = {'videoFps': 30,
+                   'frames': [{'pts': 1.0, 'persons': [{'targetDancerId': 1, 'bbox': [1.0, 2.0, 3.0, 4.0]}]},
+                              {'pts': 2.5, 'persons': []}]}
+        out = sm.convert_iphone_export(project, [100, 200])
+        self.assertEqual([row['source_frame_index'] for row in out['frames']], [30, 75])
+
+    def test_iphone_export_requires_frame_index_or_fps(self):
+        project = {'frames': [{'pts': 1.5, 'persons': []}]}
+        with self.assertRaisesRegex(ValueError, 'frameIndex'):
+            sm.convert_iphone_export(project, [100, 200])
+
+    def test_iphone_export_accepts_explicit_fps_argument(self):
+        project = {'frames': [{'pts': 2.0, 'persons': []}]}
+        out = sm.convert_iphone_export(project, [100, 200], fps=15)
+        self.assertEqual(out['frames'][0]['source_frame_index'], 30)
+
+
         project = {'frames': [{'pts': 1.0, 'frameIndex': 3,
                                'persons': [{'targetDancerId': 2, 'bbox': [10.0, 20.0, 50.0, 80.0], 'trackId': 7}],
                                'needsReview': True,

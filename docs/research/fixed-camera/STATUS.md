@@ -64,4 +64,6 @@
 - 预处理：`ct.ImageType("image", shape=..., scale=1/255, bias=[0,0,0])`（`ultralytics/engine/exporter.py` 的 `export_coreml()`，约第 1240–1250 行）→ `/255` 已烘进模型，Swift 不再除；letterbox 按 ultralytics `LetterBox(new_shape=(960,960), auto=False, scaleFill=False, scaleup=True, stride=32)`：1920×1080 → 960×540，上下各 210 px、填充值 (114,114,114)，颜色 RGB（Core ML `ImageType` 负责 BGRA→RGB）。
 - 阈值与后处理：`conf=0.001`、`max_det=300`、`nms=False`（end2end 已排序；导出元数据 `args={'batch': 1, 'quantize': 16, 'dynamic': False, 'nms': False}`，`end2end=True`）——Swift 不加任何别的阈值、不做二次 NMS。
 - 为什么一致性只能在真机验：Linux 上的 coremltools 没有 Core ML 运行时（`libcoremlpython` 缺失），只能在 WSL 里读 spec、无法跑推理；映射公式用「正向 letterbox → 反向映射」的纯函数在 node/python 里对拍。
+- **App 侧导出要求（22:05 T1-4 一致性实验）：** iPhone 导出的项目 JSON 必须带**每帧 `frameIndex`** 与**顶层 `fps`**（`videoFps`/`fps`）；`sparse_metrics.convert_iphone_export()` 缺这两类来源时直接报错，不猜帧号（决策 2026-10-24 21:35 第 2 项）。
+- **EAS 大文件上传必须直连**（不走 v2rayN 代理）：2026-10-24 实测带 `HTTP(S)_PROXY` 时上传卡在 `0 / 23.6 MB` 十分钟以上，去掉后 6 s 完成；以后 EAS 构建都按此做。
 

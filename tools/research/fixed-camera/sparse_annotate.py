@@ -189,6 +189,11 @@ def add_non_target(truth, pts, label, point_xy_norm, point_xy_px):
     return entry
 
 
+def checkpoint_complete(checkpoint, k):
+    """该检查点是否 K 位主舞都已标（三态任一种都算）。"""
+    return len(checkpoint.get('dancers') or {}) >= int(k)
+
+
 def export_gate(truth):
     """返回阻止 frozen 导出的原因列表；空列表表示可以导出。"""
     problems = []
@@ -840,6 +845,13 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
     def advance(self):
         if self.dancer < int(self.truth['K']):
             self.dancer += 1
+            self.render()
+            return
+        row = self.current()
+        if checkpoint_complete(row, int(self.truth['K'])) and self.index < len(self.truth['checkpoints']) - 1:
+            self.index += 1
+            self.dancer = 1
+            self.say('本检查点 %d 人已点满，自动跳到下一个检查点' % int(self.truth['K']))
         self.render()
 
     def toggle_reference(self):
