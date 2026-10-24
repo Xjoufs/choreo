@@ -11,6 +11,18 @@
 
 ---
 
+## 2026-10-24 19:15（JST）— 18:40 决策第 5 项：EAS 模拟器构建 FINISHED，`.mlmodelc` 已在 bundle，PR #10 已合并
+- 已读 PLAN.md 版本：`c76f7031`（18:40 版）。
+- 做了什么：
+  1. 构建：`npx eas build --platform ios --profile development-simulator --non-interactive`（`choreo-yolo` 工作树，`claude/yolo-engine`，`.mlpackage` 已放 `Resources/`）。build **`44ccaa98-6104-47a9-8521-062999215691`**，状态 **FINISHED**，完成于 `2026-10-24T10:08:12Z`（19:08:12 JST，上传 6 s、构建约 5 分钟）。
+  2. 产物：`https://expo.dev/artifacts/eas/JTg0IJm9_J-hAU9dmoOunl6crYeSIRV3dhfjqcH9swo.tar.gz`，57,137,152 B（54.5 MiB）；解出 `ChoreoStage.app`。
+  3. **`ChoreoPose.bundle` 内容**：`yolo26s-pose-960.mlmodelc/`（`coremldata.bin` 1,128 B、`metadata.json` 3,052 B、`model.mil` 245,803 B、`analytics/coremldata.bin` 243 B、`weights/weight.bin` 20,923,152 B）、`pose_landmarker_lite.task` 5,777,746 B、`Info.plist` 785 B。→ **Xcode 自动把 `.mlpackage` 编译成 `.mlmodelc`，不需要 podspec `script_phase`**。
+  4. 按决策「有 `.mlmodelc` → 直接合并」：`gh pr merge 10 --merge` exit 0；**合并提交 `fa89ea10`**（mergedAt `2026-10-24T10:13:24Z`），本地 main 已快进到 `fa89ea10`。
+  5. 记一条环境经验：**EAS 上传走 v2rayN 代理会卡在 `0 / 23.6 MB` 十来分钟**；去掉 `HTTP(S)_PROXY` 直连后 6 s 上传成功。以后 EAS 构建都直连（git 才走代理）。
+- 卡在哪：无。
+- 下一步：开 `claude/yolo-decode`（第二段：解码与后处理 + 可在 node/python 对拍的纯函数规格），下一轮做。
+- 需要决策：无。
+
 ## 2026-10-24 19:04（JST）— 18:40 决策第 5 项：EAS 模拟器构建已启动；第 6 项输出布局源码核对已入 STATUS
 - 已读 PLAN.md 版本：`c76f7031`（18:40 版）。
 - 做了什么：
