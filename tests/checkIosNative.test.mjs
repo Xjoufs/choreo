@@ -19,6 +19,7 @@ async function createProject(options = {}) {
   await writeJson(join(root, "package.json"), {
     scripts: {
       "check:ios-native": "node scripts/check-ios-native.mjs",
+      "eas-build-pre-install": "node scripts/check-coreml-model.mjs",
     },
     dependencies: {
       "choreo-pose": "file:modules/choreo-pose",
@@ -96,6 +97,12 @@ async function createProject(options = {}) {
           EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE: "mediapipe",
         },
       },
+      "development-yolo": {
+        extends: "development",
+        env: {
+          EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE: "yolo",
+        },
+      },
       production: {
         autoIncrement: options.productionAutoIncrement ?? true,
         env: {
@@ -124,7 +131,12 @@ ${options.observationCap ?? "let observations = targetPoints == nil ? Array(dete
   );
   await writeFile(
     join(root, "modules/choreo-pose/ios/NativePoseModels.swift"),
-    "\"trackId\" \"trackingState\" \"identityConfidence\" \"x1\" \"y2\" \"score\" \"needsReview\"\n",
+    "\"trackId\" \"trackingState\" \"identityConfidence\" \"x1\" \"y2\" \"score\" \"needsReview\"\ncase yolo = \"yolo\"\n",
+    "utf8",
+  );
+  await writeFile(
+    join(root, "modules/choreo-pose/ios/YoloPoseDetector.swift"),
+    "mlmodelc yolo26s-pose-960 MLModel(contentsOf:)\n",
     "utf8",
   );
   await writeFile(

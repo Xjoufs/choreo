@@ -6,7 +6,7 @@ import type {
 } from "./formation";
 import type { FormationMarker } from "./formationMarker";
 
-export type NativePoseEngine = "vision-2d" | "mediapipe";
+export type NativePoseEngine = "vision-2d" | "mediapipe" | "yolo";
 
 export type NativePoseTrackingState =
   | "new"

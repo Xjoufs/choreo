@@ -154,7 +154,9 @@ export function normalizeNativePoseAnalysisResponse(
         ? response.model
         : engine === "vision-2d"
           ? "apple-vision-2d"
-          : "mediapipe-pose-landmarker",
+          : engine === "yolo"
+            ? "yolo26s-pose-960-coreml"
+            : "mediapipe-pose-landmarker",
     sampleFps: finiteNumber(response.sampleFps, 1),
     ...(typeof response.processingTimeSeconds === "number" &&
     Number.isFinite(response.processingTimeSeconds)
@@ -267,14 +269,14 @@ function assertNativePoseFramesAvailable(
 
 export function getConfiguredNativePoseEngine(): NativePoseEngine {
   const configured = process.env.EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE;
-  if (configured === "vision-2d" || configured === "mediapipe") {
+  if (configured === "vision-2d" || configured === "mediapipe" || configured === "yolo") {
     return configured;
   }
   if (isMockNativePoseEnabled()) {
     return "mediapipe";
   }
   throw new Error(
-    "Set EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE to vision-2d or mediapipe for this experimental build. No production default has been selected.",
+    "Set EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE to vision-2d, mediapipe or yolo for this experimental build. No production default has been selected.",
   );
 }
 
@@ -617,7 +619,7 @@ function clamp01(value: number): number {
 }
 
 function isNativePoseEngine(value: unknown): value is NativePoseEngine {
-  return value === "vision-2d" || value === "mediapipe";
+  return value === "vision-2d" || value === "mediapipe" || value === "yolo";
 }
 
 function isTrackingState(value: unknown): value is NativePoseTrackingState {

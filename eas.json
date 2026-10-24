@@ -36,6 +36,12 @@
         "EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE": "mediapipe"
       }
     },
+    "development-yolo": {
+      "extends": "development",
+      "env": {
+        "EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE": "yolo"
+      }
+    },
     "development-simulator": {
       "distribution": "internal",
       "ios": {
