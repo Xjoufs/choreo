@@ -11,6 +11,20 @@
 
 ---
 
+## 2026-10-24 19:04（JST）— 18:40 决策第 5 项：EAS 模拟器构建已启动；第 6 项输出布局源码核对已入 STATUS
+- 已读 PLAN.md 版本：`c76f7031`（18:40 版）。
+- 做了什么：
+  1. **第 5 项（PR #10 合并门槛）**：在 `choreo-yolo` 工作树（`claude/yolo-engine`，已把 `.mlpackage` 放进 `Resources/`）执行 `npx eas build --platform ios --profile development-simulator --non-interactive`。**第一次带 `HTTP(S)_PROXY` 时上传卡在 0 / 23.6 MB 约 10 分钟**；去掉代理环境变量重跑后 `√ Uploaded to EAS 6s`，构建已排队：build `44ccaa98-6104-47a9-8521-062999215691`（https://expo.dev/accounts/wwwwwinter/projects/choreo-stage/builds/44ccaa98-6104-47a9-8521-062999215691 ），当前状态 `Waiting for build to complete`。**结果出来前不合并 PR #10**。
+  2. **第 6 项准备**：在 WSL 研究链 venv 里核对了 `ultralytics 8.4.104` 源码，把输出布局与预处理结论写进 STATUS「YOLO Core ML 导出」新小节（提交 `1ed878b6`，已推 main `3395a370..1ed878b6`）：
+     - `var_1570` `[1,300,57]` = `[x1,y1,x2,y2,max_class_prob,class_index, 17×3 kpts]`（6+51）；依据 `head.py` `Pose.postprocess()` 624–639 行、`nk = 17×3`（592 行）、`Detect.postprocess()` 204–212 行。
+     - 框是 letterbox 输入像素 `xyxy`（end2end 分支，163–170 / 220–224 行）；关键点是 letterbox 像素坐标，第 3 维为 sigmoid 置信度（`kpts_decode` 645–654 行）。
+     - 预处理：`ct.ImageType("image", scale=1/255, bias=[0,0,0])`（`engine/exporter.py` `export_coreml()` 约 1240–1250 行），letterbox 用 ultralytics 默认 `LetterBox((960,960), auto=False, scaleFill=False, scaleup=True, stride=32)`；1920×1080 → 960×540，上下各 210 px 灰 114，RGB。
+     - 阈值：`conf=0.001`、`max_det=300`、`nms=False`（end2end 已排序）。
+- 卡在哪：构建仍在跑（预计 10–25 分钟）。**带代理上传大文件会卡住，改为直连上传成功**——这一点也记下来，后续 EAS 构建都直连。
+- 下一步：构建 FINISHED 后下载 `.app`、列 `ChoreoPose.bundle` 内容：有 `yolo26s-pose-960.mlmodelc/` → `gh pr merge 10 --merge`；只有 `.mlpackage` 或都没有 → 按 15:35 第 6 项在 podspec 加 `script_phase` 调 `xcrun coremlcompiler compile` 再构建一次。随后开 `claude/yolo-decode` 做第二段。
+- 需要决策：无（构建结果出来我再报）。
+
+
 ## 2026-10-24 19:02（JST）— 18:40 决策第 3 项：空格「沿用虚影」；工具就绪（fps 修正 + 沿用键），等待用户标注
 - 已读 PLAN.md 版本：`c76f7031`（18:40 版）。
 - 做了什么：
