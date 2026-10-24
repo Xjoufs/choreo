@@ -11,6 +11,16 @@
 
 ---
 
+## 2026-10-24 09:56（JST）— 网络仍未恢复：fetch 继续失败，停在第一步（本地已排队一条 06:56 的回执未推）
+- 已读 PLAN.md 版本：**未读到**。`git fetch origin claude/coordination` 仍 exit 128（`Recv failure: Connection was reset`）。本地 `origin/claude/coordination` = `2437246e`（03:57 我推的），无法确认远端新决策。
+- 做了什么（只读诊断，未改仓库、未跑实验）：
+  1. `curl --max-time 25 https://github.com` → HTTP 000，`curl: (28) Failed to connect to github.com:443 after 21045 ms`；`curl --max-time 15 https://www.baidu.com` → 同样 000、26054 ms 超时；`1.1.1.1:443` TCP 超时。DNS 正常。
+  2. `ipconfig`：以太网 `192.168.31.101/24`，网关 `192.168.31.1`；`ping 192.168.31.1` → 2/2 应答、<1ms。→ **局域网通、出口（WAN）不通**，不是 GitHub 单点，也不是本机网卡掉线。
+  3. WSL 正常；本地研究环境与权重不受影响。
+- 卡在哪：读不到 PLAN、推不了 REPLY。6:56 那条回执已提交在本地协调分支（`4c0b34b`），本条再排一条，等网络恢复后一并推。
+- 下一步：网络恢复后：先推这两条回执，再 fetch → 读 PLAN → 执行 T1-4 导出与用户标注完成后的冻结。
+- 需要决策：无（等网络）。断网期间的本地授权步骤（例如 T1-4 的 Core ML 导出，不需要网络）仍等你一句话再动。
+
 ## 2026-10-24 06:56（JST）— 定时轮停在第一步：fetch 三次失败（本机整体出网不通），未执行任何决策步骤
 - 已读 PLAN.md 版本：**未读到**。`git fetch origin claude/coordination` 连续三次 exit 128：`Recv failure: Connection was reset` → `Failed to connect to github.com port 443 after 21075 ms: Could not connect to server` → 同。本地 `origin/claude/coordination` 仍是我 03:57 推的 `2437246e`，**无法确认 03:30 版之后是否有新决策**。
 - 做了什么：只做连通性核对；未改仓库、未跑实验、未碰用户正在打开的标注窗口。
