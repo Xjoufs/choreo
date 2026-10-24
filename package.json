@@ -16,6 +16,7 @@
     "test:video-playback": "node --test tests/videoNativeLayout.test.mjs tests/videoPlayerLifecycle.test.mjs tests/videoPlaybackBoundary.test.mjs && npm run build:tests && node --test .tmp-tests/build/tests/videoPlaybackSync.test.js .tmp-tests/build/tests/videoReliabilityRemediation.test.js .tmp-tests/build/tests/videoReplacement.test.js && node scripts/check-video-playback.mjs",
     "test:video-reference": "npm run build:tests && node --test .tmp-tests/build/tests/projectVideoReference.test.js .tmp-tests/build/tests/projectVideoPersistence.test.js tests/projectVideoStorageBoundary.test.mjs",
     "check:ios-native": "node scripts/check-ios-native.mjs",
+    "eas-build-pre-install": "node scripts/check-coreml-model.mjs",
     "test:ios-native-check": "node tests/checkIosNative.test.mjs",
     "test:metro-hermes": "node tests/metroHermesCompatibility.test.mjs",
     "test:native-evaluation-config": "node tests/nativePoseEvaluationConfig.test.mjs && node tests/nativePosePreEvaluationConfig.test.mjs",

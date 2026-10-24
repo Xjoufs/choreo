@@ -63,6 +63,7 @@ export async function createIosNativeReadinessReport(rootDir = ROOT) {
   const identityTracker = await readText(join(rootDir, "modules/choreo-pose/ios/NativePoseIdentityTracker.swift"));
   const visionDetector = await readText(join(rootDir, "modules/choreo-pose/ios/VisionPoseDetector.swift"));
   const mediaPipeDetector = await readText(join(rootDir, "modules/choreo-pose/ios/MediaPipePoseDetector.swift"));
+  const yoloDetector = await readText(join(rootDir, "modules/choreo-pose/ios/YoloPoseDetector.swift"));
   const podspec = await readText(join(rootDir, "modules/choreo-pose/ios/ChoreoPose.podspec"));
   const moduleIndex = await readText(join(rootDir, "modules/choreo-pose/src/index.ts"));
   const jsWrapper = await readText(join(rootDir, "src/native/ChoreoPose.ts"));
@@ -135,6 +136,47 @@ export async function createIosNativeReadinessReport(rootDir = ROOT) {
           "MediaPipe model",
           `${MODEL_PATH} is missing or empty.`,
           `Place pose_landmarker_lite.task at ${MODEL_PATH}.`,
+        ),
+  );
+
+  checks.push(
+    yoloDetector.includes("yolo26s-pose-960") && yoloDetector.includes("mlmodelc")
+      ? pass("yolo-detector", "YOLO detector", "YoloPoseDetector.swift loads the bundled yolo26s-pose-960.mlmodelc.")
+      : fail(
+          "yolo-detector",
+          "YOLO detector",
+          "YoloPoseDetector.swift is missing or does not load the bundled .mlmodelc.",
+          "Add modules/choreo-pose/ios/YoloPoseDetector.swift that loads yolo26s-pose-960.mlmodelc from the ChoreoPose bundle and fails explicitly when it is missing.",
+        ),
+  );
+
+  checks.push(
+    poseModels.includes('case yolo = "yolo"')
+      ? pass("yolo-engine", "YOLO engine enum", 'NativePoseModels.swift declares case yolo = "yolo".')
+      : fail(
+          "yolo-engine",
+          "YOLO engine enum",
+          'NativePoseModels.swift is missing case yolo = "yolo".',
+          'Add `case yolo = "yolo"` to enum NativePoseEngine.',
+        ),
+  );
+
+  const yoloProfile = easJson?.build?.["development-yolo"];
+  const preInstall = packageJson?.scripts?.["eas-build-pre-install"];
+  checks.push(
+    yoloProfile?.env?.EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE === "yolo" &&
+      typeof preInstall === "string" &&
+      preInstall.includes("check-coreml-model.mjs")
+      ? pass(
+          "yolo-build-profile",
+          "YOLO build profile",
+          "development-yolo selects the yolo engine and the pre-install model hash gate.",
+        )
+      : fail(
+          "yolo-build-profile",
+          "YOLO build profile",
+          "eas.json development-yolo profile or the eas-build-pre-install model gate is missing.",
+          'Add a development-yolo profile with EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE=yolo and an eas-build-pre-install script that runs scripts/check-coreml-model.mjs.',
         ),
   );
 

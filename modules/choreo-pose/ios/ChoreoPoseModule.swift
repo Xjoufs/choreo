@@ -19,7 +19,7 @@ public class ChoreoPoseModule: Module {
     }
     guard let engineName = request["engine"] as? String,
           let engine = NativePoseEngine(rawValue: engineName) else {
-      throw ChoreoPoseError.invalidRequest("engine must be vision-2d or mediapipe.")
+      throw ChoreoPoseError.invalidRequest("engine must be vision-2d, mediapipe or yolo.")
     }
 
     guard let expectedPeople = request["expectedPeople"] as? Int,
@@ -273,6 +273,8 @@ public class ChoreoPoseModule: Module {
       #else
       throw ChoreoPoseError.mediaPipeUnavailable
       #endif
+    case .yolo:
+      return try YoloPoseDetector()
     }
   }
 
