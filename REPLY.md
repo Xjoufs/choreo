@@ -11,6 +11,16 @@
 
 ---
 
+## 2026-10-24 22:10（JST）— 第二段构建 FINISHED、`.mlmodelc` 在 bundle，PR #11 已合并
+- 已读 PLAN.md 版本：`4534c1aa`（21:35 版）。
+- 做了什么：
+  1. `choreo-decode` 工作树（`claude/yolo-decode`）跑 `npx eas build --platform ios --profile development-simulator --non-interactive`（直连上传，6 s）→ build **`7761e5f7-2955-4e39-87e2-042d8b8f77a6`**，状态 **FINISHED**，完成于 `2026-10-24T13:01:59Z`（22:01:59 JST）。
+  2. 产物 `https://expo.dev/artifacts/eas/rC6nwic1-zK1iFpFb5s5N6DzUOT1uFVIJZkmEPk6E2Y.tar.gz` 57,144,045 B（54.5 MiB），解出 `ChoreoStage.app`；`ChoreoPose.bundle` 内 `yolo26s-pose-960.mlmodelc/`（`model.mil` 245,803 B、`weights/weight.bin` 20,923,152 B 等 5 个文件）+ `pose_landmarker_lite.task` 5,777,746 B；`ChoreoStage` 可执行文件 62,719,232 B（比第一段 62,682,272 B 增加 36,960 B，新解码代码已编进去）。
+  3. 按 18:40 第 5 项门槛（FINISHED 且 `.mlmodelc` 在 bundle）合并：`gh pr merge 11 --merge` exit 0；**合并提交 `74817f9d`**（mergedAt `2026-10-24T13:07:12Z`），本地 main 已快进到 `74817f9d`。
+- 卡在哪：无。构建只证明「能编译、模型能进 bundle」，**真实 Core ML 推理仍未验证**——要等真机 `development-yolo` 构建与一致实验。
+- 下一步：等用户标注 studio-06（工具已就绪）与许可审批点；真机 `development-yolo` 构建/一致性实验由用户做，我按 22:05 T1-4 的判读规则处理导出对照。
+- 需要决策：无（许可审批点仍待用户在 Enterprise / AGPL / 换模型 中三选一）。
+
 ## 2026-10-24 21:58（JST）— 21:35 决策第 2/3/4a 项：iPhone 帧号显式来源、删 yolo-engine、第二段基于 main、自动跳检查点
 - 已读 PLAN.md 版本：`4534c1aa`（21:35 版）。
 - 做了什么：
