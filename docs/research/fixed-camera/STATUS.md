@@ -54,3 +54,14 @@
 - 张量：输入 `image`（ImageType，960×960，colorSpace 20 = RGB，归一化与 letterbox 烘进图）；输出 `var_1570`（MultiArray `[1, 300, 57]`）。模型元数据：`task=pose`、`head=Pose26`、`imgsz=[960,960]`、`quantize=16`、`nms=False`、`end2end=True`、`stride=32`、`kpt_shape=[17,3]`、`kpt_names` 为 COCO 17 点顺序（nose, left_eye, right_eye, left_ear, right_ear, left_shoulder, right_shoulder, left_elbow, right_elbow, left_wrist, right_wrist, left_hip, right_hip, left_knee, right_knee, left_ankle, right_ankle）。
 - 与桌面研究链对齐、Swift 端不得自行改的参数：`imgsz=960`、`quantize=16`（原 `half`）、`conf=0.001`、`max_det=300`、`end2end=True`、`rect=False`、`augment=False`；检测在 10 Hz 采样帧上运行（`SUITE_POLICY` `detectorHz`）。后处理阈值（`conf=0.001` / `max_det=300`）来自 `prepare_pilot.py`，与本文件「检测在 10 Hz」一致。
 - 分发：`.mlpackage` 不入 git（`.gitignore` 第 49 行 `*.[mM][lL][pP][aA][cC][kK][aA][gG][eE]`）；已在 `modules/choreo-pose/ios/Resources/yolo26s-pose-960.mlpackage` 放一份，`git status` 不显示。2026-10-24 用 `eas build:inspect --platform ios --profile development --stage archive` 验证：归档 266 个文件、30,057,632 B（28.7 MB），包含该 `.mlpackage` 的 3 个文件与 `pose_landmarker_lite.task`，`.tmp-tests` 下 0 个文件——`.easignore` 直传方案成立，不需要环境变量或 token。
+
+### 输出布局与预处理（源码核对，2026-10-24）
+
+- 输出 `var_1570` `[1, 300, 57]` 的列布局：`[x1, y1, x2, y2, max_class_prob, class_index, 17×3 关键点]` = 6 + 51 = 57。依据 `ultralytics/nn/modules/head.py`：`Pose.postprocess()`（第 624–639 行）`boxes, scores, kpts = preds.split([4, self.nc, self.nk])` 后 `torch.cat([boxes, scores, conf, kpts])`；`self.nk = kpt_shape[0] * kpt_shape[1] = 17 × 3 = 51`（第 592 行）。`Detect.postprocess()`（第 204–212 行）单列说明返回 `[x1,y1,x2,y2,max_class_prob,class_index]`，`Pose` 在其后追加关键点。
+- 框坐标：letterbox 输入像素的 `xyxy`（`decode_bboxes(..., xywh=xywh and not self.end2end and not self.xyxy)`，end2end 分支为 `True`，见 `head.py` 第 220–224 行与 163–170 行）。
+- 关键点：直接就是 letterbox 输入像素坐标；第 3 维是 `sigmoid` 置信度（`kpts_decode`，第 645–654 行：`(y[:, :, :2] + anchors) * strides`，`ndim == 3` 时 `torch.cat((a, y[:, :, 2:3].sigmoid()), 2)`）。顺序为 COCO 17 点（见上面的 `kpt_names`）。
+- 置信度 / 类别：`_inference` 里 `x["scores"].sigmoid()`（第 181–186 行），`postprocess` 取 top-k 后给出 `max_class_prob` 与 `class_index`（第 550 类只有 `person`）。
+- 预处理：`ct.ImageType("image", shape=..., scale=1/255, bias=[0,0,0])`（`ultralytics/engine/exporter.py` 的 `export_coreml()`，约第 1240–1250 行）→ `/255` 已烘进模型，Swift 不再除；letterbox 按 ultralytics `LetterBox(new_shape=(960,960), auto=False, scaleFill=False, scaleup=True, stride=32)`：1920×1080 → 960×540，上下各 210 px、填充值 (114,114,114)，颜色 RGB（Core ML `ImageType` 负责 BGRA→RGB）。
+- 阈值与后处理：`conf=0.001`、`max_det=300`、`nms=False`（end2end 已排序；导出元数据 `args={'batch': 1, 'quantize': 16, 'dynamic': False, 'nms': False}`，`end2end=True`）——Swift 不加任何别的阈值、不做二次 NMS。
+- 为什么一致性只能在真机验：Linux 上的 coremltools 没有 Core ML 运行时（`libcoremlpython` 缺失），只能在 WSL 里读 spec、无法跑推理；映射公式用「正向 letterbox → 反向映射」的纯函数在 node/python 里对拍。
+
