@@ -1,4 +1,4 @@
-﻿"""稀疏评分器的合成夹具测试（不读真实视频、不依赖 cv2）。"""
+"""稀疏评分器的合成夹具测试（不读真实视频、不依赖 cv2）。"""
 import unittest
 
 import sparse_metrics as sm
@@ -189,6 +189,22 @@ class SelfConsistencyTests(unittest.TestCase):
         entry = sparse['checkpoints'][0]['dancers']['1']
         self.assertEqual(entry['state'], 'occluded')
         self.assertIsNone(entry['point_xy_norm'])
+
+
+class ProvenanceToleranceTests(unittest.TestCase):
+    """provenance 是来源记录：评分器不得要求、也不得拒绝其中的键（决策 2026-10-24 06:30 第 2 项）。"""
+
+    def test_unknown_provenance_keys_do_not_block_scoring(self):
+        truth = truth_1x1()
+        truth['provenance'] = {
+            'anchor_pts': 0.0, 'anchor_source': 'user',
+            'bundle_path': 'C:/tmp/studio-06-pilot/BUNDLE.json', 'bundle_sha256': 'c' * 64,
+            'future_key': {'nested': [1, 2, 3]},
+        }
+        frames = [{'pts': 0.0, 'persons': [person(1, [0.4, 0.4, 0.6, 0.6])]}]
+        result = sm.score(truth, prediction(frames), image_size=[100, 200], duration_pts=5.0)
+        self.assertEqual(result['metrics']['correct_checkpoints'], 1)
+        self.assertEqual(result['metrics']['identity_error_checkpoints'], 0)
 
 
 if __name__ == '__main__':
