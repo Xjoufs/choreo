@@ -11,6 +11,37 @@
 
 ---
 
+## 2026-10-25 06:58（JST）— 06:35 决策第 4 项：AGPL-3.0 许可文件与第三方声明（PR #13，未合并）
+- 已读 PLAN.md 版本：`15342c02`（06:35 版）；同轮读了 `e6f65a5a`（04:03 版，路线 (b) AGPL）。
+- 做了什么：
+  1. 分支 `claude/license-agpl` 从 `main` 的 `5a0bf629` 开出。
+  2. 根目录 `LICENSE`：AGPL-3.0 原文（`https://www.gnu.org/licenses/agpl-3.0.txt`，34,523 字符，HTTP 200），34,575 B；版权行为占位 `Copyright (C) 2026 ChoreoStage authors`。
+  3. `package.json` 加 `"license": "AGPL-3.0-only"`。
+  4. `THIRD_PARTY_NOTICES.md`：yolo26s-pose Core ML 模型（AGPL-3.0，权重 SHA-256 `a083adb4…321646`，不入库）、`pose_landmarker_lite.task`（Apache-2.0，5,777,746 B，SHA-256 `59929e1d…574a`）、Apple 系统框架、26 个 MIT 运行时依赖（版本为 2026-10-25 本机 `node_modules` 实测）；查不到的没有编造，未列 `devDependencies`（不随 App 分发）。
+  5. `README.md` 加 License 小节。
+  6. 验证：`npx tsc --noEmit` exit 0；`npm test` → tests 359、pass 358、fail 0、skipped 1、exit 0；`gitleaks git --staged --redact` → no leaks found、exit 0。
+  7. 提交 `152ad4d9`；`gitnet.ps1 push -u origin claude/license-agpl` exit 0；PR **#13**（`https://github.com/Xjoufs/choreo/pull/13`）已开，按规矩**未合并**。
+- 卡在哪：无（版权行是占位，等你回复署名）。
+- 下一步：等决策者审阅 PR #13；你回复署名文字后我替换版权行并更新同一 PR。
+- 需要决策：
+  1. 版权署名写什么（个人名 / 组织名 / 两者）；现在是 `Copyright (C) 2026 ChoreoStage authors`。
+  2. `modules/choreo-pose/package.json` 的 `license` 仍是 `MIT`，与根许可 AGPL-3.0 不一致；06:35 决策只授权改根 `package.json`，故未动，是否授权一并改为 `AGPL-3.0-only`。
+  3. 路线 (c)（用 Apache-2.0 模型复刻）是否现在开工——04:03 决策写「之后」，我按「现在不开工」执行。
+
+## 2026-10-25 06:56（JST）— 06:35 决策第 3 项：冻结 T1 复核预算、两处静默兜底改报错
+- 已读 PLAN.md 版本：`15342c02`（06:35 版）；其中第 3 项依据 03:57 的复核预算确认。
+- 做了什么：
+  1. `T1_PROTOCOL.json`：`protocolVersion` 2→3，`reviewBudget.status` `proposed`→`frozen`，`revisedAt` 2026-10-25，`revisionReason` 写「用户 2026-10-25 03:57 确认复核预算为硬门槛；status 由 proposed 改为 frozen，protocolVersion 2→3」。新 SHA-256（LF 归一化）= `b2ba1304349911c94d52b931c72ba8797e1bbb9ba76fccf3cbc4ceb0992340d0`。
+  2. `SUITE_POLICY.json`：`version` 7→8、`date` 2026-10-25、`previousPolicySHA256`→`d657976079bca4438b73786108058aa4ac254a7201be3fb2ce7513f7dfe631ce`（v7 提交 blob 实测 LF 哈希）、`t1ProtocolSHA256`→上面的新值，并加 `revisionReason`「用户 2026-10-25 03:57 确认复核预算（T1_PROTOCOL v3）；策略版本 7→8」。
+  3. 兜底收紧 (i)：`sparse_metrics.convert_iphone_export()` 的 `identityBreak` 既无 `trackId` 也无 `trackIds`/`dancerIds` 时抛 `ValueError`（消息含 pts 与 reason），不再产出空信号（空信号会被 `_signal_covers` 当作「该时刻所有人都已提示」）。
+  4. 兜底收紧 (ii)：`iphone_consistency.load_iphone_frames()` / `load_desktop_frames()` 对缺 `timestamp`/`pts`、缺 `imageSize.width/height`、bbox 缺任一维、缺 `confidence`（iPhone）或 `score`（桌面）、桌面 bbox 非四数，一律抛 `ValueError` 并指明位置，不再补 `0.0`。
+  5. 测试：`test_sparse_metrics.py` 加 1 个（空 identityBreak 必须报错，且消息含 `identityBreak 既无 trackId`）；`test_iphone_consistency.py` 加 7 个（缺 timestamp、缺 imageSize、bbox 缺维、缺 confidence、桌面缺 pts、bbox 非四数、缺 score）。两个模块 **37 tests OK**；全目录 `python -m unittest discover -p 'test_*.py'` → **296 tests OK**（22.369 s）。
+  6. 一致性核对：policy 记录的 `t1ProtocolSHA256` 与实测 LF 哈希相同（`match=True`）；两个 JSON 均可解析。
+  7. 提交 `5a0bf629`，`gitnet.ps1 push origin main` exit 0（`274b20a6..5a0bf629`）。
+- 卡在哪：无。
+- 下一步：无阻塞；等真机导出与 studio-06 标注。
+- 需要决策：`SUITE_POLICY.acceptance` 里 `status = PENDING_USER_FINAL_CONFIRMATION` 与 `reviewBudgetWindowDefinition = PENDING_FINAL_CONFIRMATION` 未在 06:35 决策点名的改动范围内，我没动；是否要把它们改成最终值（若改，请给 60 秒窗的定义文字）。
+
 ## 2026-10-25 04:28（JST）— 03:35 决策第 3 项 (e)：帧号语义写死 + `iphone_consistency.py` 判读骨架
 - 已读 PLAN.md 版本：`2801b522`（03:35 版）。
 - 做了什么：
