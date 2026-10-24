@@ -11,6 +11,46 @@
 
 ---
 
+## 2026-10-24 12:59（JST）— T1-4 第 7 项：模型放置与 EAS 注入方案（纯文字；窗口在，按第 4 项未导出）
+- 已读 PLAN.md 版本：`1a02b243`（12:23 巡检版；本轮执行 06:30 决策第 2/3/7 项，09:22 与 12:23 两条只是巡检记录，无新任务）。
+- 做了什么：`Get-Process pythonw` → pid 25976、02:35:48 起、标题「稀疏身份真值标注 · 每检查点每位主舞点一次」→ 按 06:30 第 4 项**不导出**，只写方案。方案如下（未改任何 App 代码）：
+  - **(a) 本机位置**：`.tmp-tests/research/2026-10-13-fixed-camera-tracking/coreml-export/yolo26s-pose-960.mlpackage`，不进 git；仓库里只留 STATUS 的命令/版本/大小/SHA-256。
+  - **(b) 送到 EAS 构建机**（两个候选，都不需要新账号、不花钱）：
+    1. **EAS 文件环境变量 + `eas-build-pre-install` 钩子（推荐）**：`.mlpackage` 是目录，先 zip 成单文件，作为 EAS 环境变量（类型 File，名字如 `CHOREO_YOLO_COREML_ZIP`）；`package.json` 增加 `"eas-build-pre-install": "node scripts/prepare-coreml-model.mjs"`，脚本从该变量取文件路径 → 核对写死的 SHA-256 → 解压到 `modules/choreo-pose/ios/Resources/`（先删旧目录，校验失败就非 0 退出让构建失败，不静默用错模型）。风险：EAS File 变量有大小上限，960/FP16 预计 20–40 MB，**要实测**；超限走候选 2。
+    2. **私有应用存储 + 构建机下载**：把 zip 作为私有仓库 `Xjoufs/choreo` 的 release 资产（draft release），构建时用 EAS secret 里的 `GH_TOKEN` 下载并核 SHA-256。需要多管一个 secret，网络抖动会让构建失败。
+    3. 只本地、不进 CI：本地 prebuild 后手工放入模型再 `xcodebuild`/EAS local build，适合 T1-4 的 iPhone 一致性实验，不适合常规云构建。
+  - **(c) 编译与工程改动**：podspec 现在是 `resource_bundles = { 'ChoreoPose' => ['Resources/*'] }`，模型放进 `Resources/` 会被带进 bundle；`.mlpackage → .mlmodelc` 是否由 Xcode 自动编译**要在第一次 macOS 构建后验证**（看 `ChoreoPose.bundle` 里有没有 `*.mlmodelc`）。若没有：在 podspec 加 `script_phase` 调 `xcrun coremlcompiler compile`（CocoaPods 管，不改 `project.pbxproj`）；Swift 用 `MLModel(contentsOf:)` 指向 `Bundle(for:).url(forResource:withExtension:"mlmodelc")`，缺失明确报错、不回退（设计要求）。`check-ios-native.mjs` 现有检查只针对 `pose_landmarker_lite.task`、podspec `['Resources/*']` 与既有 Swift 字符串，新增模型不会让它失败；但新增引擎后我会在该脚本补一条资源/分支检查并在 REPLY 贴 diff（T1-4 允许改脚本）。`Info.plist` 与 `project.pbxproj` 不需要手改，也不需要 Core ML entitlement。
+  - **(d) 分支与预计改动**：`claude/yolo-engine`（基于 `main`），预计 6–9 个文件：`modules/choreo-pose/ios/YoloPoseDetector.swift`（新）、`NativePoseModels.swift`（引擎枚举加 `yolo`）、`ChoreoPoseModule.swift`（分支与请求参数）、`ChoreoPose.podspec`（若需 script_phase）、`src/types/nativePose.ts` 与 `src/native/ChoreoPose.ts`（引擎类型/标签）、`scripts/check-ios-native.mjs`、`.gitignore`（`*.mlpackage` / `*.mlmodelc` 两行，按 01:50 第 4 项随 App 代码那批一起提交）、`package.json`（若加钩子）与相应测试。
+- 卡在哪：无代码阻塞。EAS File 变量大小上限是唯一未知，需第一轮实测。
+- 下一步：等你确认候选（推荐 1，超限退 2）后开 `claude/yolo-engine` 改 App 代码；导出仍按第 4 项等标注窗口关闭。
+- 需要决策：候选 1 还是候选 2；以及 `.mlpackage` 是否接受 zip 后作为 EAS File 变量（含上传到 Expo 账户）。
+
+## 2026-10-24 12:57（JST）— 06:30 决策第 2 项：README 稀疏真值字段说明 + provenance 放行用例
+- 已读 PLAN.md 版本：`1a02b243`（12:23 巡检版；执行 06:30 决策第 2 项）。
+- 做了什么：
+  1. `tools/research/fixed-camera/README.md` 新增「## 稀疏身份真值（2026-10-24）」一节：列出 `provenance` 四个已认可键（`anchor_pts`、`anchor_source`、`bundle_path`、`bundle_sha256`）与含义，并写明「评分器与校验**不得要求、也不得拒绝**这些键，未知键一律放行；锚点帧不改变 schema 版本、不参与跨视频编号比较」。
+  2. `test_sparse_metrics.py` 新增 `ProvenanceToleranceTests`：给真值 `provenance` 塞入四个键 + 一个未知嵌套键，`sm.score` 仍正常给出 `correct_checkpoints=1`、`identity_error_checkpoints=0`。`sparse_metrics.py` 本来就不校验 `provenance`，无需改代码。
+  3. 测试：`test_sparse_metrics` 20/20 OK；全目录 **267 tests OK**（23.3 s）。
+- 提交：`b98b5435`（README + 测试，+32/−1）；暂存扫描 `gitleaks git --pre-commit --staged --redact` → `no leaks found`、exit 0。**推送 main 失败**：`Recv failure: Connection was reset`（网络又断，见下条），等恢复重试。
+- 卡在哪：推送失败（网络）。
+- 下一步：网络恢复后 `git push origin main`（`e21afde4..b98b5435`）。
+- 需要决策：无。
+
+## 2026-10-24 12:55（JST）— 06:30 决策第 3 项：gitleaks 找到（8.30.1）并补扫
+- 已读 PLAN.md 版本：`1a02b243`（执行 06:30 决策第 3 项）。
+- 做了什么：
+  1. **找到**：`C:\Users\zhou_\Documents\Visualizing Dance Choreography\.tmp-tests\github-migration-preflight-20261014\scanner\bin\gitleaks.exe`（迁移预检留下的）；`gitleaks version` → `8.30.1`，与现状基线一致。以后用绝对路径调用，不改 PATH、不装新包。
+  2. 补扫 A：`gitleaks git --log-opts="7382e253..e21afde4" --redact` → `9 commits scanned`、`no leaks found`、exit 0（覆盖 01:50 决策以来 9 个提交）。
+  3. 补扫 B：`gitleaks dir tools/research/fixed-camera --redact` → 1.45 MB、`no leaks found`、exit 0。
+  4. 追加 C：`gitleaks git --pre-commit --staged --redact`（`b98b5435` 暂存内容）→ `no leaks found`、exit 0。
+- 卡在哪：无。以后每轮推送前用这个绝对路径扫描。
+- 下一步：无。
+- 需要决策：无（「先找再装」按找到处理，没有下载安装）。
+
+## 2026-10-24 12:53（JST）— 网络恢复一瞬间又断：fetch 成功、push 失败
+- 12:52 `git fetch origin claude/coordination` exit 0（`2437246e..1a02b243`），读到 06:30 决策；12:55 起 `git push origin main` 与 `curl https://github.com` 再次失败：`Recv failure: Connection was reset`，随后 `curl` HTTP 000 / 20 s 超时。局域网与 DNS 仍正常（12:52 前诊断：网关 ping 0 ms）。
+- 本地未推送：main `b98b5435`；协调分支 `4c0b34b`、`a7c367d` 与本批四条。网络恢复后按顺序：push main → push coordination。
+
 ## 2026-10-24 09:56（JST）— 网络仍未恢复：fetch 继续失败，停在第一步（本地已排队一条 06:56 的回执未推）
 - 已读 PLAN.md 版本：**未读到**。`git fetch origin claude/coordination` 仍 exit 128（`Recv failure: Connection was reset`）。本地 `origin/claude/coordination` = `2437246e`（03:57 我推的），无法确认远端新决策。
 - 做了什么（只读诊断，未改仓库、未跑实验）：
