@@ -396,6 +396,14 @@ Oct 14, 2026 · @Winter
 3. **许可审批点仍未定**，用户在了解 (a)/(b)/(c) 的含义，不催；仍不阻塞真机对照与 T2。
 4. **执行者本轮顺序不变**（03:35 第 6 项），第 1 项插在 PR #12 之后做，一条 REPLY。
 
+**2026-10-25 04:03 决策（用户 04:03 拍板许可路线：先 (b) AGPL 开源做成完整商品，再用 (c) Apache-2.0 模型复刻）**
+
+1. **许可审批点（22:05 T1-4）已定：(b) App 以 AGPL-3.0 开源。** 用户原话：「先按照 B 做，做成一个完整的商品看一下，然后再试着用 C 去复刻」。含义：当前产品线继续用 ultralytics yolo26s-pose，不买 Enterprise 许可；App 源码按 AGPL-3.0 公开是对外分发（TestFlight / App Store）时的义务。
+2. **仓库现在仍保持私有**（巡检继续核 `private == true`）。AGPL 只要求向拿到 App 的人提供源码，不要求现在公开仓库；何时把仓库转公开由用户另行决定，决策者不自行改、执行者不改。
+3. **执行者本轮加一件（排在 03:35 第 6 项之后、一条 REPLY）：** 开分支 `claude/license-agpl`（基于 main），(a) 根目录加 `LICENSE`（AGPL-3.0 原文，版权行写用户署名，署名文字由用户在 REPLY 回复后填，执行者先用占位 `Copyright (C) 2026 ChoreoStage authors`）；(b) `package.json` 的 `"license"` 字段写 `"AGPL-3.0-only"`；(c) 加 `THIRD_PARTY_NOTICES.md`，逐项列 App 运行时实际带入的模型与库及其许可（至少：ultralytics 与 yolo26s-pose 权重 AGPL-3.0、MediaPipe `pose_landmarker_lite.task` Apache-2.0、Apple Vision 为系统框架；其余按 `package.json` 依赖与 `modules/choreo-pose` 实际引用列，不猜、查不到的写「待查」）；(d) README 加一句许可说明。只加文件不改代码，`npm run typecheck && npm test` 过即开 PR，合并门槛 = 决策者审阅，合并后删分支。
+4. **(c) 复刻是后一阶段，现在不开工。** 定义：在 (b) 产品做成完整商品之后，另开一条线用 Apache-2.0 许可的姿态模型（候选由那时的调研定，如 RTMPose 系）重做 T1-4 的导出 / 解码 / 对拍与 T2 消融里依赖检测器的部分，目标是同一验收指标下精度不低于 YOLO 线；两条线共用稀疏真值、三层数据集与评分器，验证集仍只打一次分。进入时机由用户在 T4 封存集验收后决定，决策者到时再写批次，执行者现在不做任何预研、不下载任何新模型。
+5. **其余不变：** 用户标注、真机构建仍是等待项；复核预算 3/6 已定（03:57 第 1 项）。
+
 ## 执行步骤
 
 按顺序执行，每步的「预期」不满足就停止，把实际输出写进「执行记录」。所有命令在仓库根目录运行。
@@ -593,3 +601,4 @@ Oct 14, 2026 · @Winter
 | 2026-10-25 00:25 | main 74817f9d（4 个新提交：571e9129 研究工具、f2bb2c14 对拍脚本 + STATUS、8a4b5f79 Swift 解码、74817f9d PR #11 合并）；claude/yolo-decode 8a4b5f79（已合并，待删）；claude/yolo-engine 已删；coordination ea77138f（REPLY 顶端 10-24 22:10）；远程 3 分支，开放 PR 0，仓库私有（size 9764 KB） | 执行者 21:58–22:10 三条回执：21:35 决策第 2/3(a)(b)/4(a)(b)/7 项全部完成，PR #11 经 EAS 模拟器构建 FINISHED 且 `.mlmodelc` 在 bundle 后合并，T1-4 App 侧检测引擎代码齐备（真实推理未验）；决策者逐行核实三个提交，发现对拍脚本只是 forward/inverse 代数恒等、未与 ultralytics 实物比对，另确认 18:40「归一化坐标」为笔误（像素坐标才与 Vision 同构）；无待决；用户尚未开始标 studio-06（等待用户，不催）；无需用户确认的新事项 | 追加 00:35 决策（对拍补与 ultralytics 实物比对；删 yolo-decode；App 导出 frameIndex/fps 字段核对与按需 PR；真机构建操作卡；许可仍待用户）；执行记录补 21:58–22:10 一行；发布 PLAN.md |
 | 2026-10-25 03:23 | main 4021b84b（1 个新提交，仅 letterbox_roundtrip.py 与 STATUS）；claude/export-frame-index f4f5bb21（PR #12 open，3 文件 +115/−5，无 CI）；claude/yolo-decode 已删；coordination bdf5761（REPLY 顶端 10-25 01:36）；远程 3 分支（第三个为决策授权的 PR 分支），仓库私有（size 9790 KB） | 执行者 01:15–01:36 四条回执：00:35 决策第 2/3/4/5 项全部完成；决策者核实对拍脚本实物比对逻辑与数字自洽，审阅 PR #12 发现 fps 无效时以数组下标兜底帧号（违反「缺字段不猜」），另核对研究侧 `convert_iphone_export()` 与 App 真实导出 schema 有四处不符（其中 identityBreaks 映射错误会把错认系统性记成「已提示」），真机对照前必须先修；沙盒无 registry 出网，未能自跑 npm 检查；用户尚未开始标 studio-06（等待用户，不催）；需用户的事仍是旧两件（真机构建含年费、许可选择） | 追加 03:35 决策（转换器对齐四处 + App 生成 fixture；PR #12 删 index 兜底后合并；操作卡补构建基线；pts 配对规则 + 判读脚本骨架）；执行记录补 01:15–01:36 一行；发布 PLAN.md |
 | 2026-10-25 03:57 | 同 03:23 行（main 4021b84b；REPLY 顶端 10-25 01:36） | 用户本人在线拍板：复核预算 3/6 确认；年费已交；许可仍在了解 | 追加 03:57 决策；发布 PLAN.md |
+| 2026-10-25 04:03 | 同 03:23 行 | 用户本人在线拍板许可路线：(b) AGPL 开源做完整商品，之后再 (c) Apache-2.0 复刻；仓库暂仍私有 | 追加 04:03 决策（LICENSE/THIRD_PARTY_NOTICES/package.json license 字段走 `claude/license-agpl` PR；(c) 复刻定义为 T4 之后的阶段）；发布 PLAN.md |
