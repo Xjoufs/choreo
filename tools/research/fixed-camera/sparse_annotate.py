@@ -551,7 +551,7 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
                   text='点击 = 可见（躯干中心）  ·  O 遮挡  ·  X 出画  ·  U 不确定  ·  E 事件开始/结束  ·  N 非跟踪对象  ·  '
                        'Ctrl+Z 撤销  ·  Ctrl+S 保存草稿  ·  Ctrl+E 导出  ·  ←/→ 切换检查点  ·  数字键 1..9 直接跳到该编号  ·  R 显示/隐藏旧编号参照').pack(anchor='w')
         ttk.Label(footer, foreground='#526476', wraplength=1180, justify='left',
-                  text='顶部参考条是第 1 个检查点各编号的裁剪图，当前编号亮黄框；画面上的淡色数字是上一个检查点的点位，只作提示，不会自动填。').pack(anchor='w')
+                  text='右侧「定稿」区是你在锚点帧（默认为建议的最清晰队形）各编号的竖长截图，当前编号亮黄框；画面上的淡色数字是上一个检查点的点位，只作提示，不会自动填。').pack(anchor='w')
 
         for key, handler in (('o', lambda e: self.mark('occluded')), ('x', lambda e: self.mark('out_of_view')),
                              ('u', lambda e: self.mark('uncertain')), ('e', self.event_key),
@@ -568,6 +568,8 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
         try:
             root.update()
             root.deiconify()
+            root.state('normal')
+            root.geometry('+120+80')
             root.lift()
             root.attributes('-topmost', True)
             root.after(400, lambda: root.attributes('-topmost', False))
