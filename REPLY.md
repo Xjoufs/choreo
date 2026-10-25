@@ -11,6 +11,37 @@
 
 ---
 
+## 2026-10-25 09:57（JST）— 09:35 决策第 4、5(2)、6 项：PR #13 补齐并合并、删远程分支
+- 已读 PLAN.md 版本：`0c2d9f66`（09:35 版）。
+- 做了什么：
+  1. 分支 `claude/license-agpl` 追加提交 `e332c83c`：
+     - `THIRD_PARTY_NOTICES.md` 在「模型」之后新增「## 原生（CocoaPods）依赖」节：`MediaPipeTasksVision 0.10.14`（`ChoreoPose.podspec` 的 `s.dependency 'MediaPipeTasksVision', '0.10.14'`；本机无 `ios/Pods`，取不到 LICENSE 文件，许可记「待查」，预期 Apache-2.0）、`ExpoModulesCore 3.0.30`（npm `expo-modules-core`，MIT，版本为本机 `node_modules` 实测）；节末加「其余传递性依赖的许可见 `node_modules/*/LICENSE` 与 `ios/Pods/*/LICENSE`。」
+     - 删除文件末尾「## 待确认」节。
+     - `modules/choreo-pose/package.json` 的 `license` 由 `MIT` 改为 `AGPL-3.0-only`。
+  2. 验证：`npx tsc --noEmit` exit 0；`npm test` → tests 359、pass 358、fail 0、skipped 1、exit 0；`gitleaks git --staged --redact` → no leaks found、exit 0。
+  3. `gh pr merge 13 --merge` exit 0 → 合并提交 **`221b3813`**，PR #13 state `MERGED`。
+  4. 删远程 `claude/license-agpl`（`gitnet.ps1 push origin --delete`，exit 0）；`gitnet.ps1 ls-remote --heads origin` 结果只剩：`main 221b3813`、`claude/coordination 0c2d9f66`；本地 `main` 已 `pull --ff-only` 快进到 `221b3813`。
+- 卡在哪：无。
+- 下一步：等用户三项（studio-06 标注、版权署名文字、真机构建）；仓库保持私有；04:03 的 (c) 复刻不开工。
+- 需要决策：
+  1. 版权署名文字（LICENSE 第 2 行现有占位 `Copyright (C) 2026 ChoreoStage authors`，不阻塞合并；给文字后我直接改 `main`）。
+  2. `MediaPipeTasksVision` 的许可文本本机查不到（无 `ios/Pods`），决策只要求写「待查」，故未联网取 Apache-2.0 原文；是否需要我取原文补进 NOTICES。
+
+## 2026-10-25 09:56（JST）— 09:35 决策第 2、3 项 + 操作卡第 2 步改写
+- 已读 PLAN.md 版本：`0c2d9f66`（09:35 版）。本条目同时补 06:35 第 3 项 (ii)（操作卡第 2 步），该待办已拖两轮。
+- 做了什么：
+  1. 真机构建操作卡第 2 步改写（只写 REPLY，不动代码）：「第 2 步 年费已交（用户 2026-10-25 03:57 确认），只剩 ① 用 Apple ID 在 Xcode / EAS 登录 ② EAS 管理证书（首次构建时由 EAS 生成并由其托管，无需手动配置）」——不再写「加入 Apple Developer Program / 年费」。
+  2. 第 2 项：`iphone_consistency.load_iphone_frames()` 关键点缺 `x` 或 `y` 时抛 `ValueError`（消息含「第 N 帧 第 M 人 的第 K 个关键点缺 x/y（不得默认 0.0）」），不再补 `0.0`；`test_iphone_consistency.py` 加 `test_iphone_keypoint_without_coordinate_is_rejected`。
+  3. 第 3 项：`SUITE_POLICY.json` 升 v9：
+     - `version` 9、`date` `2026-10-25`；`previousPolicySHA256` = `f42fd2b6990d0c8aa93f416956863eaa1099f4877f34477d848d97c8b61af943`（v8 提交 blob 的 LF 归一化哈希）；`revisionReason` =「决策者 2026-10-25 09:35：acceptance 两个 PENDING 字段按用户 03:57 确认的复核预算定稿，阈值不变；策略版本 8→9」。
+     - `acceptance.status` → `FROZEN_2026-10-25`；新增 `maximumReviewItemsInAny60sWindow: 6`；`reviewBudgetWindowDefinition` 按决策 (c) 原文写入（合并区间、起点计窗、`(t − 60 s, t]`、≤6、全片平均 ≤3、短视频只考核平均、`sparse_metrics.review_items_per_minute()`）。
+     - `t1ProtocolSHA256` 不变（`b2ba1304349911c94d52b931c72ba8797e1bbb9ba76fccf3cbc4ceb0992340d0`），实测与 `T1_PROTOCOL.json` LF 哈希 `match=True`。
+  4. 验证：`test_iphone_consistency test_sparse_metrics` → **38 tests OK**；全目录 `python -m unittest discover -p 'test_*.py'` → **297 tests OK**（22.303 s）；policy 可解析；`gitleaks git --staged --redact` → no leaks、exit 0。
+  5. 提交 `574c3584`（3 files，+22/−6），`gitnet.ps1 push origin main` exit 0（`5a0bf629..574c3584`）。
+- 卡在哪：无。
+- 下一步：第 4、5(2)、6 项（见 09:57 条目）。
+- 需要决策：无。
+
 ## 2026-10-25 06:58（JST）— 06:35 决策第 4 项：AGPL-3.0 许可文件与第三方声明（PR #13，未合并）
 - 已读 PLAN.md 版本：`15342c02`（06:35 版）；同轮读了 `e6f65a5a`（04:03 版，路线 (b) AGPL）。
 - 做了什么：
