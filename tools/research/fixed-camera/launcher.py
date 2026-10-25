@@ -12,6 +12,7 @@ from policy import authorize_asset, read_json
 from ui_messages import explain_error
 
 STATES = {'frozen': '正式真值已冻结 · 可重开', 'ready': '已准备 · 可标注', 'unprepared': '待准备 · 点击后自动处理'}
+REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 def sparse_k(policy, asset):
@@ -21,6 +22,12 @@ def sparse_k(policy, asset):
         return None
     value = rows[0].get('declaredK')
     return int(value) if value else None
+
+
+def has_unsaved(application_windows, sparse_windows):
+    """任一标注窗口（含稀疏窗口）有未存改动就返回 True；稀疏窗口只在自动保存失败时算脏。"""
+    apps = list(application_windows.values()) + list(sparse_windows.values())
+    return any(app.root.winfo_exists() and getattr(app, 'dirty', False) for app in apps)
 
 
 class LibraryApp:
@@ -176,17 +183,26 @@ class LibraryApp:
             raise
 
     def open_sparse(self, asset, bundle):
-        from sparse_annotate import SparseAnnotationApp
+        from sparse_annotate import SparseAnnotationApp, resume_sparse_draft
         k = sparse_k(read_json(self.policy_path), asset)
         if not k:
             k = simpledialog.askinteger('主舞人数', f'{asset} 在策略里没有 declaredK；请输入主舞人数 K：',
                                         minvalue=1, maxvalue=15, parent=self.root)
             if not k:
                 raise ValueError('未填写主舞人数，已取消打开稀疏标注。')
+        draft, draft_path, renamed, _recomputed = resume_sparse_draft(read_json(bundle), REPO_ROOT)
         window = tk.Toplevel(self.root)
         try:
-            app = SparseAnnotationApp(window, bundle, self.policy_path, declared_k=k)
+            app = SparseAnnotationApp(window, bundle, self.policy_path,
+                                      str(draft_path) if draft else None,
+                                      declared_k=k, repo_root=REPO_ROOT)
             self.sparse_windows[asset] = app
+            if draft:
+                app.say('已恢复草稿：%s（%d 个检查点，已标 %d 人）' % (
+                    draft_path, len(draft['checkpoints']),
+                    sum(len(row.get('dancers') or {}) for row in draft['checkpoints'])))
+            if renamed:
+                app.say('身份不一致的旧草稿已改名：%s，本次从新建开始' % renamed, '#a16207')
             window.lift()
             window.focus_force()
         except Exception:
@@ -197,7 +213,7 @@ class LibraryApp:
         if self.busy:
             messagebox.showinfo('准备进行中', '请等待当前准备完成再关闭，以保留完整候选包。', parent=self.root)
             return
-        if any(app.root.winfo_exists() and app.dirty for app in self.windows.values()):
+        if has_unsaved(self.windows, self.sparse_windows):
             messagebox.showinfo('有未保存标注', '请先回到标注窗口按 Ctrl+S 保存，或关闭该窗口并确认放弃，再关闭视频库。', parent=self.root)
             return
         self.root.after_cancel(self.poll_timer)
