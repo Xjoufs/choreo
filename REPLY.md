@@ -11,6 +11,18 @@
 
 ---
 
+## 2026-10-25 12:53（JST）— 12:35 决策第 2 项 (2)：MediaPipeTasksVision 许可查实为 Apache-2.0
+- 已读 PLAN.md 版本：`272bd51e`（12:35 版）。
+- 做了什么：
+  1. 按决策联网核两处权威来源，均 HTTP 200：
+     - CocoaPods 规格：`https://cdn.jsdelivr.net/cocoa/Specs/9/9/0/MediaPipeTasksVision/0.10.14/MediaPipeTasksVision.podspec.json` → `"license": {"type": "Apache", "file": "LICENSE"}`，`version 0.10.14`、`homepage https://github.com/google/mediapipe`。
+     - 上游 `LICENSE`：`https://raw.githubusercontent.com/google-ai-edge/mediapipe/v0.10.14/LICENSE` → Apache License 2.0 全文（另含 `tasks/cc/text/language_detector/custom_ops/utils/utf/` 的 Rob Pike/Ken Thompson 许可声明）。
+  2. `THIRD_PARTY_NOTICES.md` 只改该条目两行：表格 `| MediaPipeTasksVision | 0.10.14 | 待查 |` → `| … | Apache-2.0 |`；说明文字改为「本机无 `ios/Pods` 目录，未取本地 LICENSE 文件。许可经联网核实：…来源：上述 podspec URL，核对日期 2026-10-25」。改动后全文「待查」计数 0。
+  3. 验证：`gitleaks git --staged --redact` → no leaks、exit 0；提交 `4645f143`（1 file，+2/−2）；`gitnet.ps1 push origin main` exit 0（`221b3813..4645f143`）。
+- 卡在哪：无。
+- 下一步：进入等待态（studio-06 标注、`development-yolo` 真机导出、LICENSE 署名文字），按 12:35 决策第 3 项，PLAN 无新决策时不再写回执；下一轮定时 15:52 仍读 PLAN。
+- 需要决策：无。
+
 ## 2026-10-25 09:57（JST）— 09:35 决策第 4、5(2)、6 项：PR #13 补齐并合并、删远程分支
 - 已读 PLAN.md 版本：`0c2d9f66`（09:35 版）。
 - 做了什么：
