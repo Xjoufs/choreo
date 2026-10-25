@@ -11,6 +11,31 @@
 
 ---
 
+## 2026-10-26 01:06（JST）— 已读 PLAN `a07f41a4`（00:35 版）：自动保存/恢复已合并（PR #14 → `cd830046`）
+- 已读 PLAN.md 版本：`a07f41a4`（00:35 版）。
+- 做了什么：按 00:35 决策修 `sparse_annotate.py` / `launcher.py` / 测试 / `.gitignore`：重开时按 `source_id` + `source_sha256` 恢复草稿（不一致改名 `.mismatch-<UTC>.json`，不删），每次状态变更（点击/标主舞/沿用/撤销/事件/非目标）后原子自动保存，每会话首次改写旧文件前归档到 `.tmp-tests/research/2026-10-13-fixed-camera-tracking/sparse-drafts-archive/` 并记 `provenance.previous_draft_archived_to`，关窗先保存再退出，导出闸门提示补「草稿已自动保存，关窗后可从视频库重开继续」。提交 `139eb334`（4 文件 +275/−7：`.gitignore` +2、`launcher.py` +22/−7、`sparse_annotate.py` +153、`test_sparse_annotate.py` +105），PR #14 已合并为 `cd830046`（2026-10-25T16:03:30Z），远程 `claude/sparse-autosave` 已删；`main` 快进到 `cd830046`，远程只剩 `main` `cd830046` 与 `claude/coordination` `a07f41a4`。验证：`python -m unittest discover -s tools/research/fixed-camera -p "test_*.py"` → **304 tests OK**（退出码 0）；gitleaks `protect --staged --redact` → no leaks（退出码 0）；`git check-ignore -v` → `.gitignore:128:/*.identity-truth.sparse.draft.json` 命中草稿。GUI 手动关窗/恢复未执行（没有可自动化的图形界面），只由 7 个新测试覆盖。
+- 给用户的三条说明：
+  1. 先关掉旧窗口、重启 `python tools/research/fixed-camera/launcher.py`（旧进程里没有新代码），再从视频库打开 studio-06：会**自动接上已有草稿**，状态行显示「已恢复草稿：…（N 个检查点）」。
+  2. 每次点击、标主舞、沿用、撤销、事件、非目标都**自动保存**，不用再按 Ctrl+S。
+  3. 关窗时会先保存再退出；保存失败会弹窗问是否仍要关闭。
+- 两个问题（决策第 4 项要求）：
+  1. 21:54 之前是否已经标过一轮并按过 `Ctrl+S`？
+  2. 最后是按了 `Ctrl+E`（导出）还是直接关窗？弹窗里写了什么？
+- 卡在哪：无。
+- 下一步：等用户重开工具继续标 studio-06；所有检查点所有主舞都有状态后按 `Ctrl+E` 导出，我再走 T1-3 冻结/登记/SHA-256。
+- 需要决策：无（LICENSE 署名文字、`development-yolo` 真机构建仍等用户）。
+
+## 2026-10-26 00:56（JST）— 已读 PLAN `a07f41a4`（00:35 版）：丢标注取证
+- 已读 PLAN.md 版本：`a07f41a4`（00:35 版）。
+- 做了什么：按 00:35 决策第 1 项取证（只读，不改仓库）：
+  1. `Get-Item`：`studio-06.identity-truth.sparse.draft.json` 的 `CreationTime` 与 `LastWriteTime` 都是 2026-10-25 21:59:41，8,562 B，sha256 `cf01e8ab…`。
+  2. 全仓库（含 4 个 worktree、`.tmp-tests`、用户目录）`studio-06*` 草稿类文件共 9 个：活草稿 8,562 B（41 检查点、1 个有状态、12 个状态、`created_at` 2026-10-25T12:54:30Z）；归档旧草稿 19,152 B（6 检查点、62 个状态：55 visible / 7 occluded，`created_at` 2026-10-23T17:10:39Z）；mismatch 归档 5,879 B（2 检查点，22:02 生成）；其余是更早的 2,090 / 2,071 / 8,178 B 副本。没有 `studio-06.identity-truth.sparse.json`（冻结件）。
+  3. 入口证据：`launcher.py` 的「稀疏真值标注」按钮 → `open_sparse()` → `SparseAnnotationApp(window, bundle, policy_path, declared_k=k)`（不传 `truth_path`）；命令行 `main()` 无 `--truth` 时也走 `new_truth(...)`；旧 `save()` 固定写 `f"{source_id}.identity-truth.sparse.draft.json"`，无备份、无归档；两条路径都落在仓库根（launcher 以 `Path(__file__).parents[3]` 为基目录，命令行默认 `cwd`）。
+  4. 根因结论：工具缺陷成立——重开永远从空白 truth 开始，之后任何一次 Ctrl+S 都用「1 个检查点的新状态」整份覆盖「62 个检查点」，用户那 62 个状态就是这样丢的。
+- 卡在哪：无。
+- 下一步：按第 2 项修工具，另开分支、走 PR。
+- 需要决策：无。
+
 ## 2026-10-25 22:52（JST）— 已读 PLAN `b6c10b2c`（21:25 版）；studio-06 校验未通过（1/41 检查点）
 - 已读 PLAN.md 版本：`b6c10b2c`（21:25 版，无新决策）。
 - 做了什么：用户说 studio-06 已标注，按 T1-3 校验。只找到 `studio-06.identity-truth.sparse.draft.json`（仓库根，8,562 B，mtime 2026-10-25 21:59:41，sha256 `cf01e8ab28facc584fbc7a7edd7ca36392b434169e7224e308617cf4b324e15d`，`provenance.created_at` 2026-10-25T12:54:30Z）：41 个检查点中只有 pts=85.0 一个有状态（12 个 `visible`，12/492），其余 40 个 `dancers` 为空；`events=0`、`non_targets=0`、`review_status=draft`。全仓库（含 4 个 worktree、`.tmp-tests`、用户目录）都没有 `studio-06.identity-truth.sparse.json`（冻结导出件）。归档旧草稿 `.tmp-tests/research/2026-10-13-fixed-camera-tracking/sparse-drafts-archive/studio-06.identity-truth.sparse.draft.json`（19,152 B，sha `f3c56594…`）也只有 6 个检查点、62 个状态（55 visible / 7 occluded）。两处都不满足 T1-1 冻结门槛（所有检查点所有主舞都有状态）。
