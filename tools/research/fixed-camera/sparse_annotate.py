@@ -306,19 +306,31 @@ def archive_text(old_text, path, archive_dir=ARCHIVE_RELATIVE):
 class DraftStore:
     """草稿写入：会话开始时磁盘上的旧内容在第一次真正改写前归档一次，之后原子覆盖。"""
 
-    def __init__(self, path, archive_dir=ARCHIVE_RELATIVE):
+    def __init__(self, path, archive_dir=ARCHIVE_RELATIVE, repo_root=None):
         self.path = Path(path)
         self.archive_dir = Path(archive_dir)
+        self.repo_root = Path(repo_root) if repo_root else None
         self.archived = None
         self._original = self.path.read_text(encoding='utf-8') if self.path.exists() else None
         self._archived_once = False
+
+    def archived_label(self, archived):
+        """归档路径写进 provenance 时优先记相对仓库根的 POSIX 路径，避免本机绝对路径与用户名。"""
+        archived = Path(archived)
+        if self.repo_root is not None:
+            try:
+                return archived.resolve().relative_to(self.repo_root.resolve()).as_posix()
+            except ValueError:
+                return str(archived)
+        return str(archived)
 
     def write(self, truth):
         text = to_json(truth) + '\n'
         if self._original is not None and not self._archived_once and text != self._original:
             self.archived = archive_text(self._original, self.path, self.archive_dir)
             self._archived_once = True
-            truth.setdefault('provenance', {})['previous_draft_archived_to'] = str(self.archived)
+            truth.setdefault('provenance', {})['previous_draft_archived_to'] = self.archived_label(
+                self.archived)
             text = to_json(truth) + '\n'
         return save_text_atomic(text, self.path)
 
@@ -627,7 +639,9 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
             self.truth.setdefault('provenance', {}).setdefault(provenance_key, provenance_value)
         self.repo_root = Path(repo_root) if repo_root else (
             Path(truth_path).resolve().parent if truth_path else Path.cwd())
-        self.drafts = DraftStore(sparse_draft_path(self.repo_root, self.truth['source_id']))
+        self.drafts = DraftStore(sparse_draft_path(self.repo_root, self.truth['source_id']),
+                                 archive_dir=self.repo_root / ARCHIVE_RELATIVE,
+                                 repo_root=self.repo_root)
         self.dirty, self.save_error = False, None
         self.boxes_by_frame = detections_by_frame(meta)
         self.suggestion = suggest_anchor(self.truth['checkpoints'], self.boxes_by_frame, k)

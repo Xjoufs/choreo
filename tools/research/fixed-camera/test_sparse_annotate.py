@@ -1,6 +1,7 @@
 """稀疏真值工具的合成夹具测试：不读真实视频、不需要 cv2。"""
 import hashlib
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -555,6 +556,27 @@ class DraftAutosaveTests(unittest.TestCase):
         store.write(third)  # 同一会话第二次写：不再归档
         self.assertEqual(len(list(self.archive.iterdir())), 1)
         self.assertEqual(sa.load(self.draft())['checkpoints'][0]['dancers']['2']['state'], 'visible')
+
+    def test_archive_stays_under_repo_root_after_chdir(self):
+        repo = self.root / 'repo'
+        draft = sa.sparse_draft_path(repo, 'studio-XX')
+        sa.save_atomic(make_truth(), draft)
+        store = sa.DraftStore(draft, archive_dir=repo / sa.ARCHIVE_RELATIVE, repo_root=repo)
+        scratch = self.root / 'elsewhere'
+        scratch.mkdir()
+        cwd = os.getcwd()
+        try:
+            os.chdir(scratch)  # 命令行从别处启动：归档目录不能跟着 cwd 走
+            labeled = self.labeled()
+            store.write(labeled)
+        finally:
+            os.chdir(cwd)
+        archived = sorted((repo / sa.ARCHIVE_RELATIVE).glob('*.json'))
+        self.assertEqual(len(archived), 1)
+        self.assertEqual(Path(store.archived), archived[0])
+        self.assertEqual(labeled['provenance']['previous_draft_archived_to'],
+                         archived[0].relative_to(repo).as_posix())
+        self.assertFalse((scratch / '.tmp-tests').exists())
 
     def test_atomic_write_failure_keeps_previous_draft(self):
         sa.save_atomic(self.labeled(), self.draft())
