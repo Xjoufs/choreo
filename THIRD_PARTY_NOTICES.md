@@ -15,6 +15,20 @@
 - 来源：MediaPipe Pose Landmarker Lite（Google），仓库路径 `modules/choreo-pose/ios/Resources/pose_landmarker_lite.task`，5,777,746 B，SHA-256 `59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a`。
 - 许可：Apache-2.0。
 
+## 原生（CocoaPods）依赖
+
+以下两项由 `modules/choreo-pose/ios/ChoreoPose.podspec` 显式声明。
+
+| 组件 | 版本 | 许可 |
+| --- | --- | --- |
+| MediaPipeTasksVision | 0.10.14 | 待查 |
+| ExpoModulesCore | 3.0.30 | MIT |
+
+- `MediaPipeTasksVision 0.10.14`：`s.dependency 'MediaPipeTasksVision', '0.10.14'`；本机无 `ios/Pods` 目录，取不到其 LICENSE 文件，按决策记为「待查」（预期 Apache-2.0）。
+- `ExpoModulesCore 3.0.30`：对应 npm `expo-modules-core`，版本为 2026-10-25 本机 `node_modules` 实测；MIT。
+
+其余传递性依赖的许可见 `node_modules/*/LICENSE` 与 `ios/Pods/*/LICENSE`。
+
 ## Apple 系统框架
 
 Vision、Core ML、AVFoundation、Foundation 等由 iOS SDK 提供，不随本仓库分发，其使用受 Apple SDK 许可约束。
@@ -53,7 +67,3 @@ Vision、Core ML、AVFoundation、Foundation 等由 iOS SDK 提供，不随本�
 | react-native-web | 0.21.2 | MIT |
 
 `devDependencies`（`@types/react`、`babel-preset-expo`、`typescript`、`yoga-layout`）不随 App 运行时分发，未在此列出。
-
-## 待确认
-
-- `modules/choreo-pose` 是本仓库自有模块，其 `package.json` 的 `license` 仍为 `MIT`，与根许可 AGPL-3.0 不一致；是否改为 `AGPL-3.0-only` 待确认。
