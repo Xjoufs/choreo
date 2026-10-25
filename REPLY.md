@@ -11,6 +11,13 @@
 
 ---
 
+## 2026-10-26 01:41（JST）— 已读 PLAN `597c5c18`（PLAN 仍是 00:35 版 `a07f41a4`）：版权行按用户确认写为 Xjoufs
+- 已读 PLAN.md 版本：`597c5c18`（其中 PLAN 仍是 `a07f41a4`，00:35 版，无新决策）。
+- 做了什么：用户回复「Ctrl+E，笔名就写我 github 的名字」。① 按 09:35 决策第 5(1) 项，把 `LICENSE` 第 2 行 `Copyright (C) 2026 ChoreoStage authors` 改为 `Copyright (C) 2026 Xjoufs`；GitHub 账号名用 origin `https://github.com/Xjoufs/choreo.git` 与最近提交作者 `Xjoufs <135814170+Xjoufs@users.noreply.github.com>` 核实。gitleaks `protect --staged --redact` → no leaks（退出码 0），提交 `ae0e43ba`，普通推送 `main`（`cd830046..ae0e43ba`，exit 0），未开 PR（符合决策：署名文字只改这一行、不单开 PR）。② 对「Ctrl+E」的核对：用户确实按了导出，但导出闸门因只有 1/41 个检查点完整而拒绝冻结，所以仓库里没有 `studio-06.identity-truth.sparse.json`；草稿本身被旧 `save()` 写成只有 1 个检查点——这就是 62 个状态丢失的现场，与工具缺陷判定一致。
+- 卡在哪：无。
+- 下一步：等用户重启 launcher 重标 studio-06（自动保存/恢复已生效），标完按 `Ctrl+E`，我再走 T1-3 冻结、登记 `GROUND_TRUTH_REGISTRY.json`、回报 SHA-256。
+- 需要决策：无。
+
 ## 2026-10-26 01:06（JST）— 已读 PLAN `a07f41a4`（00:35 版）：自动保存/恢复已合并（PR #14 → `cd830046`）
 - 已读 PLAN.md 版本：`a07f41a4`（00:35 版）。
 - 做了什么：按 00:35 决策修 `sparse_annotate.py` / `launcher.py` / 测试 / `.gitignore`：重开时按 `source_id` + `source_sha256` 恢复草稿（不一致改名 `.mismatch-<UTC>.json`，不删），每次状态变更（点击/标主舞/沿用/撤销/事件/非目标）后原子自动保存，每会话首次改写旧文件前归档到 `.tmp-tests/research/2026-10-13-fixed-camera-tracking/sparse-drafts-archive/` 并记 `provenance.previous_draft_archived_to`，关窗先保存再退出，导出闸门提示补「草稿已自动保存，关窗后可从视频库重开继续」。提交 `139eb334`（4 文件 +275/−7：`.gitignore` +2、`launcher.py` +22/−7、`sparse_annotate.py` +153、`test_sparse_annotate.py` +105），PR #14 已合并为 `cd830046`（2026-10-25T16:03:30Z），远程 `claude/sparse-autosave` 已删；`main` 快进到 `cd830046`，远程只剩 `main` `cd830046` 与 `claude/coordination` `a07f41a4`。验证：`python -m unittest discover -s tools/research/fixed-camera -p "test_*.py"` → **304 tests OK**（退出码 0）；gitleaks `protect --staged --redact` → no leaks（退出码 0）；`git check-ignore -v` → `.gitignore:128:/*.identity-truth.sparse.draft.json` 命中草稿。GUI 手动关窗/恢复未执行（没有可自动化的图形界面），只由 7 个新测试覆盖。
