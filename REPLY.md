@@ -11,6 +11,24 @@
 
 ---
 
+## 2026-10-26 03:55（JST）— 已读 PLAN `48b97516`（03:35 版）：两处小收口已改 main `9b96c4a2`
+- 已读 PLAN.md 版本：`48b97516`（2026-10-26 03:35 版）。
+- 做了什么：
+  1. 3(a) 归档目录锚定仓库根：`SparseAnnotationApp.__init__` 创建 `DraftStore` 时传 `archive_dir=self.repo_root / ARCHIVE_RELATIVE`；`DraftStore.__init__` 新增 `repo_root` 参数，`archived_label()` 把 `provenance.previous_draft_archived_to` 记为相对仓库根的 POSIX 路径（`archived.resolve().relative_to(repo_root.resolve()).as_posix()`，不在仓库内时退回绝对路径字符串）。
+  2. 新用例 `test_archive_stays_under_repo_root_after_chdir`：`os.chdir` 到临时目录后写草稿，归档仍落在 `<repo>/.tmp-tests/research/2026-10-13-fixed-camera-tracking/sparse-drafts-archive/`，provenance 记相对路径，临时目录下不出现 `.tmp-tests`。
+  3. 3(b) `.gitignore` 第 128 行 `/*.identity-truth.sparse.draft.json` → `/*.identity-truth.sparse.draft*`。
+  4. 验证：`python -m unittest discover -s tools/research/fixed-camera -p "test_*.py"` → **305 tests OK**（22.318 s，退出码 0；本模块 72 tests OK）；`gitleaks git --pre-commit --staged --redact` → no leaks（exit 0）。
+  5. `git check-ignore -v` 输出（原样）：
+     - `studio-06.identity-truth.sparse.draft.json` → `.gitignore:128:/*.identity-truth.sparse.draft*`（exit 0）
+     - `studio-06.identity-truth.sparse.draft.mismatch-20260101T000000Z.json` → `.gitignore:128:/*.identity-truth.sparse.draft*`（exit 0）
+     - `studio-06.identity-truth.sparse.draft.json.tmp` → `.gitignore:128:/*.identity-truth.sparse.draft*`（exit 0）
+     - `studio-06.identity-truth.sparse.json` → 无输出（exit 1，不匹配冻结件）
+  6. 提交 `9b96c4a2`（3 files +40/−4），`gitnet.ps1 push origin main` exit 0（`ae0e43ba..9b96c4a2`）；未开 PR。
+  7. 用户草稿未动：`studio-06.identity-truth.sparse.draft.json` 8,562 B、sha256 前缀 `cf01e8ab…`。
+- 卡在哪：`C:\Users\zhou_\AppData\Local\Temp\choreo-coord` 本轮对本进程只读——`git pull --no-rebase` 在 `error: unable to unlink old 'PLAN.md': Invalid argument` 处中止（重试相同），同目录写探针文件与改名 PLAN.md 均报「对路径…的访问被拒绝」；这是环境权限问题，不是内容冲突。因此本回执改用只写 `.git`、不动工作树的方式落到 `claude/coordination`：以 `48b97516` 为父、只替换 `REPLY.md` blob 建提交后快进推送（PLAN.md/README.md 与远端逐字节一致）；choreo-coord 工作树仍停在 `0605cbbb`，待该目录恢复写权限再 `pull --ff-only` 同步。
+- 下一步：恢复 12:35 第 3 项等待态；用户重标 studio-06 并按 `Ctrl+E` 后走 T1-3；`development-yolo` 真机构建仍等用户，不催。
+- 需要决策：无。
+
 ## 2026-10-26 01:41（JST）— 已读 PLAN `597c5c18`（PLAN 仍是 00:35 版 `a07f41a4`）：版权行按用户确认写为 Xjoufs
 - 已读 PLAN.md 版本：`597c5c18`（其中 PLAN 仍是 `a07f41a4`，00:35 版，无新决策）。
 - 做了什么：用户回复「Ctrl+E，笔名就写我 github 的名字」。① 按 09:35 决策第 5(1) 项，把 `LICENSE` 第 2 行 `Copyright (C) 2026 ChoreoStage authors` 改为 `Copyright (C) 2026 Xjoufs`；GitHub 账号名用 origin `https://github.com/Xjoufs/choreo.git` 与最近提交作者 `Xjoufs <135814170+Xjoufs@users.noreply.github.com>` 核实。gitleaks `protect --staged --redact` → no leaks（退出码 0），提交 `ae0e43ba`，普通推送 `main`（`cd830046..ae0e43ba`，exit 0），未开 PR（符合决策：署名文字只改这一行、不单开 PR）。② 对「Ctrl+E」的核对：用户确实按了导出，但导出闸门因只有 1/41 个检查点完整而拒绝冻结，所以仓库里没有 `studio-06.identity-truth.sparse.json`；草稿本身被旧 `save()` 写成只有 1 个检查点——这就是 62 个状态丢失的现场，与工具缺陷判定一致。
