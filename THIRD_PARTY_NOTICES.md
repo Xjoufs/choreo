@@ -21,10 +21,10 @@
 
 | 组件 | 版本 | 许可 |
 | --- | --- | --- |
-| MediaPipeTasksVision | 0.10.14 | 待查 |
+| MediaPipeTasksVision | 0.10.14 | Apache-2.0 |
 | ExpoModulesCore | 3.0.30 | MIT |
 
-- `MediaPipeTasksVision 0.10.14`：`s.dependency 'MediaPipeTasksVision', '0.10.14'`；本机无 `ios/Pods` 目录，取不到其 LICENSE 文件，按决策记为「待查」（预期 Apache-2.0）。
+- `MediaPipeTasksVision 0.10.14`：`s.dependency 'MediaPipeTasksVision', '0.10.14'`；本机无 `ios/Pods` 目录，未取本地 LICENSE 文件。许可经联网核实：CocoaPods 规格 `license.type = "Apache"`（`https://cdn.jsdelivr.net/cocoa/Specs/9/9/0/MediaPipeTasksVision/0.10.14/MediaPipeTasksVision.podspec.json`，HTTP 200），上游 `google-ai-edge/mediapipe` v0.10.14 的 `LICENSE` 为 Apache License 2.0（`https://raw.githubusercontent.com/google-ai-edge/mediapipe/v0.10.14/LICENSE`，HTTP 200）。来源：上述 podspec URL，核对日期 2026-10-25。
 - `ExpoModulesCore 3.0.30`：对应 npm `expo-modules-core`，版本为 2026-10-25 本机 `node_modules` 实测；MIT。
 
 其余传递性依赖的许可见 `node_modules/*/LICENSE` 与 `ios/Pods/*/LICENSE`。
