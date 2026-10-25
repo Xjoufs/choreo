@@ -125,5 +125,7 @@ id_ed25519
 *.[dD][eE][rR]
 *.[cC][sS][rR]
 
+/*.identity-truth.sparse.draft.json
+
 # User-approved exception: retain only this bundled public MediaPipe model.
 !/modules/choreo-pose/ios/Resources/pose_landmarker_lite.task

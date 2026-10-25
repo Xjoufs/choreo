@@ -481,3 +481,108 @@ class AutoAdvanceTests(unittest.TestCase):
         self.assertTrue(sa.checkpoint_complete(row, 2))
         self.assertFalse(sa.checkpoint_complete(row, 3))
         self.assertFalse(sa.checkpoint_complete({'dancers': {}}, 1))
+
+
+class DraftAutosaveTests(unittest.TestCase):
+    """草稿自动保存：原子写、首次覆盖前归档、身份校验、重开恢复（2026-10-26 00:35 决策）。"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.archive = self.root / 'archive'
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def bundle(self, sha='a' * 64):
+        return {'asset_id': 'studio-XX', 'source_sha256': sha, 'hz': 10, 'fps': 30.0,
+                'width': 1920, 'height': 1080}
+
+    def draft(self):
+        return sa.sparse_draft_path(self.root, 'studio-XX')
+
+    def labeled(self, dancer=1, point=(0.5, 0.5)):
+        truth = make_truth()
+        sa.set_dancer(truth, 0.0, dancer, 'visible', list(point),
+                      [point[0] * 1920, point[1] * 1080])
+        return truth
+
+    def test_save_atomic_leaves_no_temp_file(self):
+        path = self.draft()
+        sa.save_atomic(make_truth(), path)
+        self.assertEqual([item.name for item in self.root.iterdir()], [path.name])
+        self.assertEqual(sa.load(path)['schema'], sa.SCHEMA)
+
+    def test_resume_restores_labeled_checkpoints(self):
+        sa.save_atomic(self.labeled(), self.draft())
+        truth, path, renamed, _recomputed = sa.resume_sparse_draft(self.bundle(), self.root, fps=30.0)
+        self.assertIsNone(renamed)
+        self.assertEqual(path, self.draft())
+        self.assertEqual(len(truth['checkpoints']), 5)
+        self.assertEqual(truth['checkpoints'][0]['dancers']['1']['state'], 'visible')
+
+    def test_resume_renames_mismatched_source(self):
+        sa.save_atomic(self.labeled(), self.draft())
+        truth, path, renamed, _recomputed = sa.resume_sparse_draft(
+            self.bundle(sha='b' * 64), self.root, fps=30.0)
+        self.assertIsNone(truth)
+        self.assertIsNotNone(renamed)
+        self.assertTrue(renamed.exists())
+        self.assertIn('.mismatch-', renamed.name)
+        self.assertFalse(path.exists())
+        self.assertFalse(self.draft().exists())
+
+    def test_resume_skips_bundles_without_source_sha(self):
+        sa.save_atomic(self.labeled(), self.draft())
+        truth, _path, renamed, _recomputed = sa.resume_sparse_draft(
+            {'asset_id': 'studio-XX'}, self.root, fps=30.0)
+        self.assertIsNone(truth)
+        self.assertIsNone(renamed)
+        self.assertTrue(self.draft().exists())
+
+    def test_draft_store_archives_only_first_overwrite(self):
+        first = make_truth()
+        sa.save_atomic(first, self.draft())
+        store = sa.DraftStore(self.draft(), archive_dir=self.archive)
+        store.write(first)  # 内容相同：不归档
+        self.assertIsNone(store.archived)
+        second = self.labeled()
+        store.write(second)  # 第一次内容不同：先归档旧文件
+        self.assertIsNotNone(store.archived)
+        self.assertEqual(sa.load(store.archived)['checkpoints'][0]['dancers'], {})
+        self.assertEqual(second['provenance']['previous_draft_archived_to'], str(store.archived))
+        third = self.labeled(dancer=2, point=(0.3, 0.3))
+        store.write(third)  # 同一会话第二次写：不再归档
+        self.assertEqual(len(list(self.archive.iterdir())), 1)
+        self.assertEqual(sa.load(self.draft())['checkpoints'][0]['dancers']['2']['state'], 'visible')
+
+    def test_atomic_write_failure_keeps_previous_draft(self):
+        sa.save_atomic(self.labeled(), self.draft())
+        before = self.draft().read_text(encoding='utf-8')
+        blocker = self.root / 'blocker'
+        blocker.write_text('x', encoding='utf-8')
+        with self.assertRaises(OSError):
+            sa.save_text_atomic('{}', blocker / 'draft.json')
+        self.assertEqual(self.draft().read_text(encoding='utf-8'), before)
+
+
+class LauncherCloseTests(unittest.TestCase):
+    """关视频库时，稀疏窗口的脏状态也参与检查（2026-10-26 00:35 决策）。"""
+
+    class _Root:
+        def __init__(self, alive=True):
+            self.alive = alive
+
+        def winfo_exists(self):
+            return self.alive
+
+    class _App:
+        def __init__(self, alive=True, dirty=False):
+            self.root = LauncherCloseTests._Root(alive)
+            self.dirty = dirty
+
+    def test_dirty_sparse_window_blocks_close(self):
+        import launcher
+        self.assertTrue(launcher.has_unsaved({}, {'studio-06': self._App(dirty=True)}))
+        self.assertFalse(launcher.has_unsaved({}, {'studio-06': self._App(dirty=False)}))
+        self.assertFalse(launcher.has_unsaved({}, {'studio-06': self._App(alive=False, dirty=True)}))

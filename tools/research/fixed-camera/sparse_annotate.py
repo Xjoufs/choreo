@@ -18,6 +18,7 @@ import copy
 import hashlib
 import json
 import math
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -258,6 +259,90 @@ def load(path):
     if data.get('schema') != SCHEMA:
         raise ValueError(f'不是稀疏真值文件：{data.get("schema")}')
     return data
+
+
+DRAFT_SUFFIX = '.identity-truth.sparse.draft.json'
+ARCHIVE_RELATIVE = Path('.tmp-tests/research/2026-10-13-fixed-camera-tracking/sparse-drafts-archive')
+
+
+def utc_stamp():
+    return datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+
+
+def sparse_draft_path(repo_root, asset_id):
+    """稀疏草稿固定放在仓库根目录：`<asset_id>.identity-truth.sparse.draft.json`。"""
+    return Path(repo_root) / f'{asset_id}{DRAFT_SUFFIX}'
+
+
+def save_text_atomic(text, path):
+    """先写同目录 .tmp，再 os.replace 原子替换，磁盘上不留半截文件。"""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + '.tmp')
+    tmp.write_text(text, encoding='utf-8')
+    os.replace(tmp, path)
+    return path
+
+
+def save_atomic(truth, path):
+    return save_text_atomic(to_json(truth) + '\n', path)
+
+
+def archive_text(old_text, path, archive_dir=ARCHIVE_RELATIVE):
+    """把旧草稿内容写入归档目录（不删任何东西），返回归档路径。"""
+    path = Path(path)
+    archive_dir = Path(archive_dir)
+    archive_dir.mkdir(parents=True, exist_ok=True)
+    base = f'{path.stem}.{utc_stamp()}'
+    target = archive_dir / f'{base}.json'
+    suffix = 1
+    while target.exists():
+        target = archive_dir / f'{base}-{suffix}.json'
+        suffix += 1
+    target.write_text(old_text, encoding='utf-8')
+    return target
+
+
+class DraftStore:
+    """草稿写入：会话开始时磁盘上的旧内容在第一次真正改写前归档一次，之后原子覆盖。"""
+
+    def __init__(self, path, archive_dir=ARCHIVE_RELATIVE):
+        self.path = Path(path)
+        self.archive_dir = Path(archive_dir)
+        self.archived = None
+        self._original = self.path.read_text(encoding='utf-8') if self.path.exists() else None
+        self._archived_once = False
+
+    def write(self, truth):
+        text = to_json(truth) + '\n'
+        if self._original is not None and not self._archived_once and text != self._original:
+            self.archived = archive_text(self._original, self.path, self.archive_dir)
+            self._archived_once = True
+            truth.setdefault('provenance', {})['previous_draft_archived_to'] = str(self.archived)
+            text = to_json(truth) + '\n'
+        return save_text_atomic(text, self.path)
+
+
+def resume_sparse_draft(bundle, repo_root, fps=None):
+    """重开草稿：source_id 与 source_sha256 都一致才恢复；不一致的改名后新建，不删。
+
+    bundle 缺 source_sha256（例如测试用的假 bundle）时不动磁盘，返回 (None, path, None, 0)；
+    返回 (truth, path, renamed, recomputed)，没有可恢复草稿时 truth 为 None。
+    """
+    asset_id = str(bundle.get('asset_id') or '')
+    path = sparse_draft_path(repo_root, asset_id) if asset_id else None
+    source_sha256 = bundle.get('source_sha256')
+    if path is None or not source_sha256 or not path.exists():
+        return None, path, None, 0
+    truth = load(path)
+    if (truth.get('source_id') != bundle.get('asset_id')
+            or truth.get('source_sha256') != source_sha256):
+        renamed = path.with_name(f'{path.stem}.mismatch-{utc_stamp()}.json')
+        path.replace(renamed)
+        return None, path, renamed, 0
+    fps = bundle_fps(bundle) if fps is None else fps
+    recomputed = migrate_frame_indices(truth, fps)
+    return truth, path, None, recomputed
 
 
 def merge_into_truth_draft(truth, draft):
@@ -517,7 +602,7 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
     FONT_BIG = ('Microsoft YaHei UI', 15, 'bold')
     FONT_TITLE = ('Microsoft YaHei UI', 20, 'bold')
 
-    def __init__(self, root, bundle_path, policy_path, truth_path=None, declared_k=None):
+    def __init__(self, root, bundle_path, policy_path, truth_path=None, declared_k=None, repo_root=None):
         from PIL import Image, ImageTk
         from bundle_io import FrameReader
 
@@ -540,6 +625,10 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
                 video_fps=self.fps)
         for provenance_key, provenance_value in bundle_provenance(bundle_path).items():
             self.truth.setdefault('provenance', {}).setdefault(provenance_key, provenance_value)
+        self.repo_root = Path(repo_root) if repo_root else (
+            Path(truth_path).resolve().parent if truth_path else Path.cwd())
+        self.drafts = DraftStore(sparse_draft_path(self.repo_root, self.truth['source_id']))
+        self.dirty, self.save_error = False, None
         self.boxes_by_frame = detections_by_frame(meta)
         self.suggestion = suggest_anchor(self.truth['checkpoints'], self.boxes_by_frame, k)
         self.anchor_index = self.suggestion['index'] if self.suggestion else 0
@@ -654,6 +743,7 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
         root.bind('<Control-e>', lambda e: self.export())
         root.bind('<Right>', lambda e: self.move(1))
         root.bind('<Left>', lambda e: self.move(-1))
+        root.protocol('WM_DELETE_WINDOW', self.close_window)
         for digit in range(1, 10):
             root.bind(str(digit), lambda e, value=digit: self.jump(value))
         try:
@@ -814,12 +904,14 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
                 provenance['anchor_source'] = anchor_source_for(self.suggestion, self.index)
                 self.say('第 %d 号…%d 号已定稿（pts=%.2fs）；右侧小图就是后续每个检查点的编号依据' % (1, int(self.truth['K']), row['pts']))
         self.advance()
+        self.autosave()
 
     def mark(self, state):
         set_dancer(self.truth, self.current()['pts'], self.dancer, state)
         self.history.append((self.current()['pts'], self.dancer))
         self.say('%d 号标为 %s' % (self.dancer, VALUE_LABELS.get(state, state)))
         self.advance()
+        self.autosave()
 
     def carry(self, _event=None):
         """空格：沿用上一检查点这位主舞的点位；只有落在本帧某个检测框内才允许（只作提示与闸门）。"""
@@ -841,6 +933,7 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
         set_dancer(self.truth, row['pts'], self.dancer, 'visible', norm, px)
         self.history.append((row['pts'], self.dancer))
         self.advance()
+        self.autosave()
 
     def advance(self):
         if self.dancer < int(self.truth['K']):
@@ -872,6 +965,7 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
         self.dancer = dancer
         self.say('已撤销 %d 号在 pts=%.2fs 的标注' % (dancer, pts))
         self.render()
+        self.autosave()
 
     def restart_point(self):
         self.dancer = 1
@@ -924,6 +1018,7 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
         self.say('已记事件 %s：%.2f–%.2fs' % (event_type, self.pending_event, pts))
         self.pending_event = None
         self.render()
+        self.autosave()
 
     def non_target_key(self, _event=None):
         label = self.messagebox.askstring('非跟踪对象', '伴舞 / 镜像 / 旁观者', initialvalue='bystander')
@@ -934,16 +1029,55 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
         add_non_target(self.truth, row['pts'], label, [0.5, 0.5],
                        [self.image_size[0] / 2, self.image_size[1] / 2])
         self.say('已记录该检查点的一个非跟踪对象（%s），位置可在导出前手工校正' % label)
+        self.autosave()
+
+    def _write_draft(self):
+        """写草稿：首次覆盖前归档、原子替换；失败返回 None 并留下 save_error。"""
+        self.save_error = None
+        try:
+            path = self.drafts.write(self.truth)
+        except Exception as error:  # 磁盘满 / 权限 / 文件被占用：不打断当前操作
+            self.dirty, self.save_error = True, error
+            return None
+        self.dirty = False
+        if self.drafts.archived is not None and not getattr(self, '_archive_announced', False):
+            self._archive_announced = True
+            self.say('已把旧草稿归档到 %s' % self.drafts.archived)
+        return path
+
+    def autosave(self):
+        """每次状态变更后立即写草稿；失败只红字提示，不打断操作。"""
+        if self._write_draft() is None:
+            self.say('草稿自动保存失败：%s（可按 Ctrl+S 重试，关闭窗口前会再问一次）' % self.save_error, '#b91c1c')
 
     def save(self):
-        path = save(self.truth, f"{self.truth['source_id']}.identity-truth.sparse.draft.json")
+        path = self._write_draft()
+        if path is None:
+            self.say('草稿保存失败：%s' % self.save_error, '#b91c1c')
+            return None
         self.say('草稿已保存：%s' % path)
         return path
+
+    def close_window(self):
+        """关窗前先自动保存；保存失败再问「仍要关闭吗」。"""
+        if self._write_draft() is None:
+            keep = self.messagebox.askyesno(
+                '草稿保存失败',
+                '草稿未能保存：%s\n\n仍要关闭窗口吗？选「是」会丢弃未保存的改动。' % self.save_error,
+                parent=self.root)
+            if not keep:
+                return
+        try:
+            self.reader.close()
+        except Exception:
+            pass
+        self.root.destroy()
 
     def export(self):
         problems = export_gate(self.truth)
         if problems:
-            self.say('还不能导出：还有 %d 处没标完（例如 %s）' % (len(problems), problems[0]), '#b91c1c')
+            self.say('还不能导出：还有 %d 处没标完（例如 %s）；草稿已自动保存，关窗后可从视频库重开继续'
+                     % (len(problems), problems[0]), '#b91c1c')
             return None
         freeze(self.truth)
         path = save(self.truth, f"{self.truth['source_id']}.identity-truth.sparse.json")
@@ -959,8 +1093,19 @@ def main(argv=None):
     parser.add_argument('--k', type=int, default=None, help='主舞人数；bundle 没有该字段时必须给')
     args = parser.parse_args(argv)
     import tkinter as tk
+    repo_root = Path.cwd()
+    truth_path, renamed = args.truth, None
+    if truth_path is None:
+        meta = json.loads(Path(args.bundle).read_text(encoding='utf-8'))
+        draft, draft_path, renamed, _recomputed = resume_sparse_draft(meta, repo_root)
+        truth_path = str(draft_path) if draft else None
     root = tk.Tk()
-    SparseAnnotationApp(root, args.bundle, args.policy, args.truth, declared_k=args.k)
+    app = SparseAnnotationApp(root, args.bundle, args.policy, truth_path, declared_k=args.k,
+                              repo_root=repo_root)
+    if truth_path:
+        app.say('已恢复草稿：%s' % truth_path)
+    if renamed:
+        app.say('身份不一致的旧草稿已改名：%s，本次从新建开始' % renamed, '#a16207')
     root.mainloop()
     return 0
 
