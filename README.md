@@ -94,3 +94,7 @@ npm.cmd run verify:ios-input
 - [Native engine evaluation boundary](docs/native-direction-evaluation.md)
 - [Expo development builds](https://docs.expo.dev/develop/development-builds/introduction/)
 - [EAS Build](https://docs.expo.dev/build/introduction/)
+
+## License
+
+ChoreoStage 以 GNU Affero General Public License v3.0 发布，见 [LICENSE](LICENSE)；随 App 分发的第三方组件与模型许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
