@@ -54,7 +54,14 @@ def load_iphone_frames(path):
             boxes.append(values)
             confidences.append(_required_number(person, ('confidence',), person_context))
             points = person.get('keypoints') or []
-            keypoints.append([[float(p.get('x', 0.0)), float(p.get('y', 0.0))] for p in points])
+            points_px = []
+            for point_index, point in enumerate(points):
+                missing = [key for key in ('x', 'y') if key not in point]
+                if missing:
+                    raise ValueError('%s 的第 %d 个关键点缺 %s（不得默认 0.0）'
+                                     % (person_context, point_index, '/'.join(missing)))
+                points_px.append([float(point['x']), float(point['y'])])
+            keypoints.append(points_px)
         frames.append({'pts': pts,
                        'image_size': [width, height], 'boxes_px': boxes,
                        'confidences': confidences, 'keypoints_px': keypoints})

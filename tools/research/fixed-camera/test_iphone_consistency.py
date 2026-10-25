@@ -88,6 +88,14 @@ class LoaderStrictnessTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'confidence'):
             ic.load_iphone_frames(path)
 
+    def test_iphone_keypoint_without_coordinate_is_rejected(self):
+        path = self.iphone({'timestamp': 0.0, 'imageSize': {'width': 1920, 'height': 1080},
+                            'persons': [{'bbox': {'x1': 1.0, 'y1': 2.0, 'x2': 3.0, 'y2': 4.0},
+                                         'confidence': 0.9,
+                                         'keypoints': [{'x': 5.0, 'y': 6.0}, {'x': 7.0}]}]})
+        with self.assertRaisesRegex(ValueError, '第 1 个关键点缺 y'):
+            ic.load_iphone_frames(path)
+
     def test_desktop_frame_without_pts_is_rejected(self):
         path = self.desktop({'detections': []})
         with self.assertRaisesRegex(ValueError, 'pts'):

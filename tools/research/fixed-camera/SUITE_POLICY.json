@@ -1,14 +1,14 @@
 {
   "schema": "choreostage-fixed-camera-suite-policy-v4",
-  "version": 8,
+  "version": 9,
   "date": "2026-10-25",
-  "revisionReason": "用户 2026-10-25 03:57 确认复核预算（T1_PROTOCOL v3）；策略版本 7→8",
+  "revisionReason": "决策者 2026-10-25 09:35：acceptance 两个 PENDING 字段按用户 03:57 确认的复核预算定稿，阈值不变；策略版本 8→9",
   "timezone": "Asia/Tokyo",
   "legacyPolicyPath": "C:/Users/zhou_/.codex/worktrees/2842/Visualizing Dance Choreography/.tmp-tests/ten-hour-evaluation-20261007/generalization-runtime/SUITE_POLICY.json",
   "legacyPolicySHA256": "54eb5423ac81275ee13326aac8df4108fe569bd15d9b1adf4e27045a9c375f33",
   "studioInventoryPath": "C:/Users/zhou_/Documents/Visualizing Dance Choreography/.tmp-tests/research/2026-10-13-fixed-camera-tracking/source-renames-20261018/STUDIO_INVENTORY.json",
   "studioInventorySHA256": "9d74b87edc2aec9f957c9b62ff8f24453deaace5093efc96e136c40b910cb274",
-  "previousPolicySHA256": "d657976079bca4438b73786108058aa4ac254a7201be3fb2ce7513f7dfe631ce",
+  "previousPolicySHA256": "f42fd2b6990d0c8aa93f416956863eaa1099f4877f34477d848d97c8b61af943",
   "t1ProtocolPath": "tools/research/fixed-camera/T1_PROTOCOL.json",
   "t1ProtocolSHA256": "b2ba1304349911c94d52b931c72ba8797e1bbb9ba76fccf3cbc4ceb0992340d0",
   "legacyPolicyUsage": "Historical metadata only. Do not pass this policy to legacy runners. Legacy partitions remain unchanged; fixedCameraScope is authoritative for this direction.",
@@ -291,13 +291,14 @@
     }
   },
   "acceptance": {
-    "status": "PENDING_USER_FINAL_CONFIRMATION",
+    "status": "FROZEN_2026-10-25",
     "beforeReview": {"unflaggedIdentitySwitches":0,"unflaggedNonTargetSubstitutionIdentityFrames":0},
     "afterReview": {"identitySwitches":0,"nonTargetSubstitutionIdentityFrames":0,"continuousTrajectoryForEachMainDancer":true},
     "occludedSegmentsLabel": "predicted",
     "separatelyFlagPredictedLongerThanSeconds": 3,
     "maximumReviewItemsPerMinute": 3,
-    "reviewBudgetWindowDefinition": "PENDING_FINAL_CONFIRMATION",
+    "maximumReviewItemsInAny60sWindow": 6,
+    "reviewBudgetWindowDefinition": "复核信号先按重叠/相接合并为区间，每个区间算一项，以其起点时刻 t 计；对每一项的起点 t，统计起点落在 (t − 60 s, t] 内的项数，取全片最大值作为『任意 60 秒窗项数』，须 ≤ 6；全片平均 = 项数 ÷ (时长 ÷ 60)，须 ≤ 3；视频短于 60 秒只考核全片平均（T1_PROTOCOL.reviewBudget.shortVideoRule）。实现：sparse_metrics.review_items_per_minute()",
     "missingUnverifiedOrNotRunCannotPass": true
   },
   "evidenceScope": {
