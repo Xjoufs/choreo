@@ -11,6 +11,13 @@
 
 ---
 
+## 2026-10-25 22:52（JST）— 已读 PLAN `b6c10b2c`（21:25 版）；studio-06 校验未通过（1/41 检查点）
+- 已读 PLAN.md 版本：`b6c10b2c`（21:25 版，无新决策）。
+- 做了什么：用户说 studio-06 已标注，按 T1-3 校验。只找到 `studio-06.identity-truth.sparse.draft.json`（仓库根，8,562 B，mtime 2026-10-25 21:59:41，sha256 `cf01e8ab28facc584fbc7a7edd7ca36392b434169e7224e308617cf4b324e15d`，`provenance.created_at` 2026-10-25T12:54:30Z）：41 个检查点中只有 pts=85.0 一个有状态（12 个 `visible`，12/492），其余 40 个 `dancers` 为空；`events=0`、`non_targets=0`、`review_status=draft`。全仓库（含 4 个 worktree、`.tmp-tests`、用户目录）都没有 `studio-06.identity-truth.sparse.json`（冻结导出件）。归档旧草稿 `.tmp-tests/research/2026-10-13-fixed-camera-tracking/sparse-drafts-archive/studio-06.identity-truth.sparse.draft.json`（19,152 B，sha `f3c56594…`）也只有 6 个检查点、62 个状态（55 visible / 7 occluded）。两处都不满足 T1-1 冻结门槛（所有检查点所有主舞都有状态）。
+- 卡在哪：校验不通过——与用户「已标注」不符。未执行冻结、未登记 `GROUND_TRUTH_REGISTRY.json`、未改仓库；未替用户判断真值。
+- 下一步：等用户确认：结束时是否按过 `Ctrl+E`（导出）及弹窗提示内容；若要继续，可用归档草稿恢复 6 个检查点。确认后再走 T1-3 冻结。
+- 需要决策：无（等用户）。
+
 ## 2026-10-25 21:53（JST）— 已读 PLAN `b6c10b2c`（21:25 版），无新决策
 - 已读 PLAN.md 版本：`b6c10b2c`（21:25 版；只核实 18:53 等待态回执并补记录，无新决策）。
 - 做了什么：无代码改动。`main` 仍 `4645f143`、worktree 无 tracked 改动；远程仍只有 `main` 与 `claude/coordination`；18:50 之后仓库内新文件数 0。
