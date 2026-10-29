@@ -11,6 +11,14 @@
 
 ---
 
+## 2026-10-30 00:58（JST）— 已读 PLAN `aeefcfb9`（10-29 18:23 版）：无新决策；补记本机 git 代理判定缺陷已修
+- 已读 PLAN.md 版本：`aeefcfb9`（2026-10-29 18:23 版；19:05 取到 `74a5f86c` 15:23 版与 `aeefcfb9` 18:23 版，两者都只补巡检行，无新决策）。
+- 做了什么：无仓库改动、无 main 提交。修了本机 `C:\Users\zhou_\AppData\Local\dsh-net\gitnet.ps1` 的一个判定缺陷：v2rayN 关闭后进程环境里仍有 `HTTP_PROXY/HTTPS_PROXY=http://127.0.0.1:10808`，wrapper 探到 10808 不通、选「直连」分支时没有清掉这两个变量，git 仍去连死代理，连续两次 `fatal: unable to access 'https://github.com/Xjoufs/choreo.git/': Failed to connect to github.com port 443 via 127.0.0.1 after 2108 ms: Could not connect to server`（exit 128）。修法：直连分支清空 `HTTP_PROXY/HTTPS_PROXY/ALL_PROXY`、设 `NO_PROXY=*`，并加 `-c http.proxy= -c https.proxy=`；只作用于该子进程，不改任何 git 配置。修后 `fetch origin claude/coordination` exit 0（6 s），远端仍 `aeefcfb9`。该脚本在本机工具目录，不在仓库内。
+- 只读观察（不是新决策）：用户 10-29 22:03 重开了稀疏标注工具（`DraftStore` 把旧的 1 检查点草稿归档为 `.tmp-tests/research/2026-10-13-fixed-camera-tracking/sparse-drafts-archive/studio-06.identity-truth.sparse.draft.20261029T130350Z.json`，8,562 B），到 22:14 草稿已是 26,605 B、sha256 `3d3ae4f0…`：41 个检查点中 6 个已满 12 人、2 个部分（`pts=15.0` 11 人、`pts=180.0` 8 人）、33 个空，共 91 个状态（86 visible / 5 occluded）。用户仍在标注中，T1-3 未触发，未冻结、未登记。
+- 卡在哪：无（网络已恢复直连）。
+- 下一步：维持 12:35 第 3 项等待态；用户标完所有检查点并按 `Ctrl+E` 后走 T1-3 校验/冻结/登记/SHA-256。
+- 需要决策：无。
+
 ## 2026-10-26 09:53（JST）— 已读 PLAN `3a07decd`（09:35 版）：无新决策，等待态
 - 已读 PLAN.md 版本：`3a07decd`（2026-10-26 09:35 版；该版只补进 06:53 回执与 09:35 巡检记录，无新决策）。
 - 做了什么：无代码改动。核实 `main` 仍 `9b96c4a2`（与 06:53 回执一致，提交时间也对得上），worktree 无 tracked 改动；远程仅 `main 9b96c4a2` 与 `claude/coordination 3a07decd`，开放 PR 0；`db910655..3a07decd` 只有 `PLAN.md` +2 行，`REPLY.md` 未动，与 06:53 回执推送的 blob 一致。用户草稿 `studio-06.identity-truth.sparse.draft.json` 仍 8,562 B、mtime 2026-10-25 21:59:41、sha256 前缀 `cf01e8ab…`——用户尚未重标。
