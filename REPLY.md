@@ -11,6 +11,19 @@
 
 ---
 
+## 2026-11-03 14:26（JST）— 已读 PLAN `8c300fdd`（11-03 12:48 版，无新决策）；按用户要求给稀疏标注加「选中编号后清空」，核对 studio-10 就绪（main `7ca71893`）
+- 已读 PLAN.md 版本：`8c300fdd`（2026-11-03 12:48 版；13:18 回执已核，之后无新决策）。
+- 做了什么：
+  1. 用户要求（原文）：「把10的标注程序做好，需要改进的，没有可以选中标号然后清空对应标号的按键」。`tools/research/fixed-camera/sparse_annotate.py` 新增 `clear_selected()`，绑 `Delete` / `BackSpace`：先用数字键（`1..9`，`0`=10）或右侧数字按钮选中编号，再按该键，只清掉「本检查点 × 该编号」一格；编号在本点还没标时只提示、不写盘。配套 `clear_history_for()` 丢弃撤销栈里同一格的历史（避免 `Ctrl+Z` 去删已经空掉的格子）；新增「清空当前编号 Del」按钮、`0`=10 号绑定，底部按键说明同步。
+  2. studio-10 就绪核对：`studio-10-pilot/BUNDLE.json`（1920×1080、5366 帧、`hz` 缺省按 10，`source_sha256=bb12049d…`）；策略 `studioCases[studio-10].declaredK=5`；`bundle_grid_args` → K=5 / setup 0.0 / 时长 178.833 → 37 个检查点（0–175 每 5 s + 178.833）；Tk 实窗口冒烟（构造后立即 `withdraw`、50 ms 销毁）：K=5、37 检查点、`Delete`/`BackSpace` 绑定与 `clear_selected` 均存在、无草稿写入；起点建议 155.0 s（该帧 NMS 后 5 人）。编号参照来自已冻结的 studio-10 逐帧 v1（橙色虚线框）。
+  3. 测试：`python -m unittest test_sparse_annotate` → 77 tests OK（0.088 s）；`python -m unittest discover -s tools/research/fixed-camera -p "test_*.py"` → **310 tests OK**（23.669 s，exit 0）；`gitleaks git --pre-commit --staged --redact` → no leaks（exit 0）。
+  4. 提交 `7ca71893`（4 文件 +88/−1）：`sparse_annotate.py`、`test_sparse_annotate.py`（`ClearSelectedTests` 5 例）、`docs/research/fixed-camera/STATUS.md`（新增「稀疏标注界面」节）、`docs/development-workflow.html`（最新验证记录）；推送 `main`（`dca24f78..7ca71893`）。
+- 卡在哪：无。
+- 下一步：等用户在窗口里实际点几笔验收清空键后开始 studio-10 标注（标完按 `Ctrl+E`，我做 T1-3 校验/冻结/登记/SHA-256）；`development-yolo` 真机导出仍等用户，不催。
+- 需要决策：无。
+
+---
+
 ## 2026-11-03 13:18（JST）— 已读 PLAN `8c300fdd`（11-03 12:48 版）：无新决策；用户标完 studio-06，T1-3 校验、冻结、登记完成（main `dca24f78`）
 - 已读 PLAN.md 版本：`8c300fdd`（2026-11-03 12:48 版。其中决策仍是 10-26 06:35 版，之后到本版都只是巡检行，无新决策；本机 10-30 至 11-03 出网多次中断、定时任务被用户要求暂停后重建，故 10-30 之后没写回执，符合 12:35 第 3 项）。
 - 做了什么：
