@@ -641,6 +641,25 @@ class DraftAutosaveTests(unittest.TestCase):
         self.assertEqual(self.draft().read_text(encoding='utf-8'), before)
 
 
+class LineEndingTests(unittest.TestCase):
+    """Windows 上写盘必须是 LF：冻结件的 SHA-256 按库内 blob（LF 字节）登记。"""
+
+    def test_save_writes_lf_bytes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            saved = sa.save(make_truth(k=2, duration=5.0), Path(tmp) / 'a.json')
+            self.assertNotIn(b'\r', saved.read_bytes())
+
+    def test_atomic_save_writes_lf_bytes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            saved = sa.save_atomic(make_truth(k=2, duration=5.0), Path(tmp) / 'b.json')
+            self.assertNotIn(b'\r', saved.read_bytes())
+
+    def test_archive_writes_lf_bytes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = sa.archive_text('{\n  "a": 1\n}\n', Path(tmp) / 'c.json', archive_dir=Path(tmp) / 'archive')
+            self.assertNotIn(b'\r', target.read_bytes())
+
+
 class LauncherCloseTests(unittest.TestCase):
     """关视频库时，稀疏窗口的脏状态也参与检查（2026-10-26 00:35 决策）。"""
 

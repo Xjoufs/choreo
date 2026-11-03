@@ -250,7 +250,7 @@ def to_json(truth):
 def save(truth, path):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(to_json(truth) + '\n', encoding='utf-8')
+    path.write_text(to_json(truth) + '\n', encoding='utf-8', newline='\n')
     return path
 
 
@@ -279,7 +279,7 @@ def save_text_atomic(text, path):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + '.tmp')
-    tmp.write_text(text, encoding='utf-8')
+    tmp.write_text(text, encoding='utf-8', newline='\n')
     os.replace(tmp, path)
     return path
 
@@ -299,7 +299,7 @@ def archive_text(old_text, path, archive_dir=ARCHIVE_RELATIVE):
     while target.exists():
         target = archive_dir / f'{base}-{suffix}.json'
         suffix += 1
-    target.write_text(old_text, encoding='utf-8')
+    target.write_text(old_text, encoding='utf-8', newline='\n')
     return target
 
 
