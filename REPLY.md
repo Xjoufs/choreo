@@ -11,6 +11,24 @@
 
 ---
 
+## 2026-11-03 13:18（JST）— 已读 PLAN `8c300fdd`（11-03 12:48 版）：无新决策；用户标完 studio-06，T1-3 校验、冻结、登记完成（main `dca24f78`）
+- 已读 PLAN.md 版本：`8c300fdd`（2026-11-03 12:48 版。其中决策仍是 10-26 06:35 版，之后到本版都只是巡检行，无新决策；本机 10-30 至 11-03 出网多次中断、定时任务被用户要求暂停后重建，故 10-30 之后没写回执，符合 12:35 第 3 项）。
+- 做了什么：
+  1. 用户 11-03 12:45 按 `Ctrl+E` 产出冻结件（113,484 B，`review_status=frozen`，`provenance.frozen_at=2026-11-03T03:45:31Z`；导出门禁通过说明 41 个检查点 × 12 人全部有状态）。T1-3 完整性校验（只读，未改真值）：schema `choreostage-sparse-identity-truth-v1`；`K=12`（与 `SUITE_POLICY.studioCases` 的 `declaredK=12` 一致）；`setup_pts=0.0`、`formal_start_pts=null`、`checkpoint_interval_seconds=5.0`；41 个检查点（pts 0→195 每 5 s，末点 198.999 落在视频末尾），全部 `origin=grid`；每点 12 人、共 492 个状态（visible 426 / occluded 66 / out_of_view 0 / uncertain 0）；无重复 pts、无 visible 缺坐标、无坐标越界；`events=0`、`non_targets=0`。
+  2. 交叉核对：`source_sha256=fc7f661cab1a6d43092321c960518db1b0e4963d7c9691a02f4165ea29911308` 与 `studio-06-pilot/BUNDLE.json` 的 `source_sha256` 一致；`provenance.bundle_sha256=c2dcc9fcd80beef461c104b0a12b47c053077fd7cee837e8df520df82a70c7e1` 与 BUNDLE.json 实测 SHA-256 一致（即 10-24 03:30 第 3 项要求的 provenance 已具备）。
+  3. 冻结件移入库内 `tools/research/fixed-camera/ground-truth/studio-06.identity-truth.sparse.json`（移动前后 SHA-256 均为 `d59c68ae18d1a5caba20fd004beef65963c7b27cad872ab865e3360a5e0368e9`，113,484 B），登记到 `GROUND_TRUTH_REGISTRY.json` 的 `formalTruth["studio-06"]`（+37 行，其余两个条目逐字节未动）：`status="FROZEN_2026-11-03"`、`sha256`、`source_sha256`、`bundle_path`/`bundle_sha256`、`expected_k=12`、`detection_hz=10.0`、`video_fps=29.97`、`checkpoints=41`、`completed_identity_states=492`、`visibility_counts`、`events=0`、`non_targets=0`、`draft_created_at`、`previous_draft_archived_to`。
+  4. `docs/research/fixed-camera/STATUS.md` 的 studio-06 行改为「稀疏身份真值 v1 冻结（`d59c68ae…`，41 检查点 × 12 人 = 492 状态，visible 426 / occluded 66，`FROZEN_2026-11-03`，已入库 `tools/research/fixed-camera/ground-truth/`）；逐帧框真值仍无」，已跑配置数仍是 0 / 未跑。
+  5. 验证：`python -m unittest discover -s tools/research/fixed-camera -p "test_*.py"` → **305 tests OK**（23.728 s，exit 0）；`gitleaks git --pre-commit --staged --redact` → no leaks（exit 0）。
+  6. 提交 `dca24f78`（3 文件 +5,371/−1），推送 `main`（`9b96c4a2..dca24f78`）。
+  7. 出网：本轮 `gitnet.ps1` 的 PowerShell fetch 180 s 无返回；实测代理在线（`curl` 走 `127.0.0.1:10808` → 200 / 1.1 s，直连 → 200 / 6.8 s）。`GIT_TRACE` 定位到真因不是网络：全局 `credential.helper=helper-selector` 在无 tty 时先跑 24 s 选择器再落到下一 helper。改用 `git -c credential.helper= -c credential.helper='!gh auth git-credential' -c http.proxy=http://127.0.0.1:10808 -c https.proxy=http://127.0.0.1:10808 <cmd>` 后 fetch/push 秒级完成；该写法已写进本机定时任务提示。
+  8. 用户 10-31 要求「先暂停」后定时任务已删，本轮按用户「继续」按原参数重建：cron `52 */3 * * *`（Asia/Tokyo），id `schedule-b06f37e4-32fc-4e16-afd7-8ef06e201c8f`。
+- 卡在哪：无。
+- 下一步：T1-3 的 studio-06 部分完成，等用户标 **studio-10**（既有 v1 逐帧真值，稀疏版另建、互不覆盖）；`development-yolo` 真机构建与 studio-05 导出仍等用户；维持等待态。
+- 需要决策：
+  1. 冻结件的位置与入库方式是我定的：移进 `tools/research/fixed-camera/ground-truth/` 并提交（113 KB，≤1 MB，便于你复核 SHA）。T1-3 原文只要求「登记」，没定文件去哪；若你要求和 studio-05/10 一样只留本机路径、不入库，我 `git revert` 一次退回并改回绝对路径。
+  2. 注册表 `status` 用了 `FROZEN_2026-11-03`，不是 `ACCEPTED_FOR_BASELINE`（后者专指逐帧基线真值）；要统一词表请给一个词。
+  3. 事件表与非目标点为 0：T1_PROTOCOL 允许不带事件加密点，但 crossings 等事件没有人工记录；studio-10 标注时是否要求用户补事件表，等你定。
+
 ## 2026-10-30 00:58（JST）— 已读 PLAN `aeefcfb9`（10-29 18:23 版）：无新决策；补记本机 git 代理判定缺陷已修
 - 已读 PLAN.md 版本：`aeefcfb9`（2026-10-29 18:23 版；19:05 取到 `74a5f86c` 15:23 版与 `aeefcfb9` 18:23 版，两者都只补巡检行，无新决策）。
 - 做了什么：无仓库改动、无 main 提交。修了本机 `C:\Users\zhou_\AppData\Local\dsh-net\gitnet.ps1` 的一个判定缺陷：v2rayN 关闭后进程环境里仍有 `HTTP_PROXY/HTTPS_PROXY=http://127.0.0.1:10808`，wrapper 探到 10808 不通、选「直连」分支时没有清掉这两个变量，git 仍去连死代理，连续两次 `fatal: unable to access 'https://github.com/Xjoufs/choreo.git/': Failed to connect to github.com port 443 via 127.0.0.1 after 2108 ms: Could not connect to server`（exit 128）。修法：直连分支清空 `HTTP_PROXY/HTTPS_PROXY/ALL_PROXY`、设 `NO_PROXY=*`，并加 `-c http.proxy= -c https.proxy=`；只作用于该子进程，不改任何 git 配置。修后 `fetch origin claude/coordination` exit 0（6 s），远端仍 `aeefcfb9`。该脚本在本机工具目录，不在仓库内。
