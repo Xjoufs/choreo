@@ -239,6 +239,9 @@ npm.cmd run test:verification-runner</code></pre>
     <section id="latest" aria-labelledby="latest-heading">
       <h2 id="latest-heading"><span>07</span>最新验证记录</h2>
 
+      <h3>2026-11-04 · case1 / case3 代理稀疏草稿（Asia/Tokyo）</h3>
+      <p>纯研究数据与文档改动，未改代码、脚本、依赖或配置。用户决定 studio-11（验证集）暂不标，改标开发集 case1、case3：launcher 同一 <code>prepare_asset</code> 流程生成候选（两段 exit 0）；代理看图标注 case1 3 检查点 × 4 人（另 3 个边缘伴舞记为非目标）、case3 4 检查点 × 5 人，独立子代理先盲审再对答案 32/32 一致，无修改；case3 0 s 的 5 号无检测框、目测点 [1438,690] 经核在 4 号框 D 右侧 41 px 之外。草稿 <code>case1.identity-truth.sparse.draft.json</code>（5,201 B，<code>738acfac715ec71c3e8a20ea9a0f105d68ebd61a1f7cc5b12e21a66b9996c6a6</code>）、<code>case3.identity-truth.sparse.draft.json</code>（6,419 B，<code>809f4c649715559b8c8e47f26191dba1127fa8316b6ab96decd3ba014fa09c61</code>），<code>authority=agent_visual_review</code>，未冻结、未登记、不入库；答案、盲审与框坐标归档于 <code>sparse-drafts-archive/case1-case3-agent-20261104/</code>，临时抽帧图已删除。未跑应用回归（无代码改动）；浏览器与真实 iPhone 未执行。</p>
+
       <h3>2026-11-04 · AI 看图自测与 studio-08 代理稀疏草稿（Asia/Tokyo）</h3>
       <p>纯研究数据与文档改动，未改代码、脚本、依赖或配置。按用户要求：① 视觉自测——锚点帧带用户编号、测试帧只带字母检测框，先写下判断再对答案，studio-05/06/10 共 30/31 一致，唯一不符为 studio-06 115 s 黑衣 10 号判成 6 号；② studio-08 用 launcher 同一 <code>prepare_asset</code> 流程生成 640/10 Hz 候选（exit 0），代理逐检查点看图标注 45 × 4 格，独立子代理先盲审再对答案（176/180），按审查改 110 s 与 115 s 四格；草稿 <code>studio-08.identity-truth.sparse.draft.json</code> 43,467 B，SHA-256 <code>05309706d07fb518733b4ad0b1b9e11722bbccb469f6b91f45844de5da68a3d1</code>，<code>authority=agent_visual_review</code>，未冻结、未登记、不入库。答案、盲审、框坐标与生成脚本归档于 <code>.tmp-tests/research/2026-10-13-fixed-camera-tracking/sparse-drafts-archive/studio-08-agent-20261104/</code>。抽帧图只写在会话临时目录，未入库。studio-11 属验证集，配置锁定前不读画面，未执行，待用户确认。未跑应用回归（无代码改动）；浏览器与真实 iPhone 未执行。</p>
 

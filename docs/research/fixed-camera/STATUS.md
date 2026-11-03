@@ -14,8 +14,8 @@
 | studio-01 | 无 | 0 | 未跑 | `validation`，配置锁定前不得读画面或真值 |
 | studio-03 | 无 | 0 | 未跑 | `validation` |
 | studio-11 | 无 | 0 | 未跑 | `validation` |
-| case1 | 无 | 0 | 未跑 | development（4 人，远景固定机位） |
-| case3 | 无 | 0 | 未跑 | development（5 人，中景小目标） |
+| case1 | **代理看图稀疏草稿，未冻结**（2026-11-04；6.23 s 共 3 检查点 × 4 人 = 12 格全 visible，另记 3 个边缘伴舞为非目标；独立子代理盲审 12/12 一致；`agent_visual_review`，不是人工真值） | 0 | 未跑 | development（4 人，远景固定机位） |
+| case3 | **代理看图稀疏草稿，未冻结**（2026-11-04；11.33 s 共 4 检查点 × 5 人 = 20 格全 visible，0 s 的 5 号无检测框、给目测点；独立子代理盲审 20/20 一致；`agent_visual_review`，不是人工真值） | 0 | 未跑 | development（5 人，中景小目标） |
 | case6 | 无 | 0 | 未跑 | `fixedCameraScope.excludedRecordingIds` 明确排除（虽 `studioCases` 行写 development，scope 为准） |
 
 `sealed`（studio-02/04/07/09/13、case2/4/5/7/8）一段未开；`studio-12` camera-check、`studio-14` excluded 不变。
@@ -87,7 +87,8 @@
 
 - **视觉自测**（用户要求先验证看图能力）：锚点帧带用户编号、测试帧只带字母检测框，盲判后对答案。studio-05（8 s）4/4、studio-10（20/60 s，取用户 10-15 人工格）10/10、studio-06（30/115/175 s）16/17；合计有把握判断 **30/31**。唯一不符：studio-06 115 s，用户标 10 号的框被判成 6 号（同为黑衣）；studio-06 的 12 人黑衣背身场景约 10 个框未下判断。结论：衣着可区分时可靠，大量同色衣着时会错，标注时没把握一律标 uncertain。
 - **studio-08**：640/10 Hz 候选用 launcher 同一 `prepare_asset` 流程生成（`studio-08-pilot/`）。编号按外观定义：1 宽 T 恤 + 过膝袜 + 靴；2 白外套 + 阔腿裤 + 黑白鞋；3 短上衣 + 紧身裤 + 黑靴；4 帽子 + 短裤 + 白鞋。0/215/217.7 s 黑屏记 out_of_view；5–15 s 纵队只有 4 号可见。独立子代理先盲审再对答案，176/180 一致，按其意见改 110 s（2 号→可见、3 号→遮挡）与 115 s（1、3 号→uncertain，框内两人重叠）。答案、盲审、框坐标与脚本归档在 `sparse-drafts-archive/studio-08-agent-20261104/`。草稿 `studio-08.identity-truth.sparse.draft.json`（43,467 B，`05309706…`）未冻结、未登记。
-- **studio-11 未标**：它属于 `validation`，协议规定配置锁定前不得读取画面，等用户确认后再动。
+- **studio-11 未标**：它属于 `validation`，协议规定配置锁定前不得读取画面，用户 2026-11-04 决定暂不标，改标开发集 case1、case3。
+- **case1 / case3**：同一流程生成 640/10 Hz 候选与 OSNet 特征（exit 0），代理看图标注后由独立子代理先盲审再对答案，32/32 一致，无修改。草稿 `case1…draft.json`（5,201 B，`738acfac…`）、`case3…draft.json`（6,419 B，`809f4c64…`）在仓库根、未冻结；答案、盲审与框坐标归档在 `sparse-drafts-archive/case1-case3-agent-20261104/`。两段都很短（3 / 4 个检查点），对「最差视频」选择的区分度有限。
 
 ## 稀疏标注界面（2026-11-03）
 
