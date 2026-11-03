@@ -151,6 +151,17 @@ export async function createIosNativeReadinessReport(rootDir = ROOT) {
   );
 
   checks.push(
+    !/scaleBy\(\s*x:\s*1(\.0)?\s*,\s*y:\s*-1(\.0)?\s*\)/.test(yoloDetector)
+      ? pass("yolo-letterbox-orientation", "YOLO letterbox orientation", "YoloPoseDetector.swift draws the frame into the CVPixelBuffer without a vertical CTM flip.")
+      : fail(
+          "yolo-letterbox-orientation",
+          "YOLO letterbox orientation",
+          "YoloPoseDetector.swift flips the bitmap context vertically before drawing, which feeds the model an upside-down frame.",
+          "Remove the scaleBy(x: 1, y: -1) flip and place the image at y = size - top - newHeight in the bottom-left-origin bitmap context.",
+        ),
+  );
+
+  checks.push(
     poseModels.includes('case yolo = "yolo"')
       ? pass("yolo-engine", "YOLO engine enum", 'NativePoseModels.swift declares case yolo = "yolo".')
       : fail(

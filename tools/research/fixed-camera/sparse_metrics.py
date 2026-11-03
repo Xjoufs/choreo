@@ -209,11 +209,15 @@ def nearest_frame(prediction, pts, hz):
     return best
 
 
-def _signal_covers(signals, pts, dancer, track_ids):
-    """该 pts 上是否有涉及该主舞或其 track 的复核信号。"""
+def _signal_covers(signals, pts, tolerance, dancer, track_ids):
+    """|Δpts| ≤ tolerance 内是否有涉及该主舞或其 track 的复核信号。
+
+    App 的 identityBreak / needsReview 是帧时刻上的零宽信号，而检查点 pts 是网格值，
+    所以按与 nearest_frame 相同的容差窗口判定相交，不要求区间恰好包含检查点 pts。
+    """
     hits = []
     for signal in signals:
-        if not (signal['pts_start'] <= float(pts) <= signal['pts_end']):
+        if signal['pts_end'] < float(pts) - tolerance or signal['pts_start'] > float(pts) + tolerance:
             continue
         dancers = {str(d) for d in (signal.get('dancers') or [])}
         tracks = {str(t) for t in (signal.get('track_ids') or [])}
@@ -292,8 +296,11 @@ def score(truth, prediction, image_size=None, duration_pts=None):
                 phantom = any(str(p.get('dancer_id')) == dancer for p in persons)
                 outcome, wrong = ('phantom' if phantom else 'correct'), None
             counts[outcome] = counts.get(outcome, 0) + 1
-            track_ids = {str(p['track_id']) for p in persons if p.get('track_id') is not None}
-            hits = _signal_covers(prediction['review_signals'], pts, dancer, track_ids)
+            # 只看与该主舞有关的框：带着它编号的框，以及（可见时）盖住它真值点的框。
+            point = entry.get('point_xy_norm') if entry['state'] == 'visible' else None
+            track_ids = {str(p['track_id']) for p in persons if p.get('track_id') is not None
+                         and (str(p.get('dancer_id')) == dancer or point_in_bbox(point, p['bbox_norm']))}
+            hits = _signal_covers(prediction['review_signals'], pts, 1.0 / (2.0 * hz), dancer, track_ids)
             flagged = bool(hits)
             outcomes[dancer] = {'state': entry['state'], 'outcome': outcome,
                                 'wrong_dancer_id': wrong, 'flagged': flagged,

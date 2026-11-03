@@ -153,6 +153,45 @@ class SignalTests(unittest.TestCase):
                                                   [signal]))
         self.assertEqual(result['metrics']['unflagged_identity_errors'], 1)
 
+    def test_app_zero_width_break_at_matched_frame_flags_checkpoint(self):
+        """App 的 identityBreak 只有帧时刻；检查点 5.0 配到 4.9716 那帧时也必须算已提示。"""
+        signal = {'pts_start': 4.9716, 'pts_end': 4.9716, 'dancers': [], 'track_ids': ['t9'],
+                  'reason': 'identity-switch'}
+        result = sm.score(truth_1x1(pts=5.0),
+                          prediction([{'pts': 4.9716, 'persons': [person(2, [0.4, 0.4, 0.6, 0.6], 't9')]}],
+                                     [signal]))
+        self.assertEqual(result['checkpoints'][0]['dancers']['1']['outcome'], 'identity_error')
+        self.assertTrue(result['checkpoints'][0]['dancers']['1']['flagged'])
+        self.assertEqual(result['metrics']['unflagged_identity_errors'], 0)
+
+    def test_zero_width_break_on_neighbour_frame_does_not_flag(self):
+        signal = {'pts_start': 5.1, 'pts_end': 5.1, 'dancers': [], 'track_ids': ['t9'],
+                  'reason': 'identity-switch'}
+        result = sm.score(truth_1x1(pts=5.0),
+                          prediction([{'pts': 4.9716, 'persons': [person(2, [0.4, 0.4, 0.6, 0.6], 't9')]},
+                                      {'pts': 5.1, 'persons': []}], [signal]))
+        self.assertEqual(result['metrics']['unflagged_identity_errors'], 1)
+
+    def test_break_on_unrelated_track_does_not_flag(self):
+        """同帧别人的 track 断了，不能把 1 号的错认算成已提示。"""
+        signal = {'pts_start': 0.0, 'pts_end': 0.0, 'dancers': [], 'track_ids': ['t7'],
+                  'reason': 'lost'}
+        result = sm.score(truth_1x1(),
+                          prediction([{'pts': 0.0, 'persons': [person(2, [0.4, 0.4, 0.6, 0.6], 't9'),
+                                                               person(3, [0.0, 0.0, 0.1, 0.1], 't7')]}],
+                                     [signal]))
+        self.assertEqual(result['metrics']['unflagged_identity_errors'], 1)
+
+    def test_break_on_track_carrying_dancer_id_flags(self):
+        """1 号编号被挂到别处的框上（该框 track 断了），也是在提示 1 号。"""
+        signal = {'pts_start': 0.0, 'pts_end': 0.0, 'dancers': [], 'track_ids': ['t1'],
+                  'reason': 'identity-switch'}
+        result = sm.score(truth_1x1(),
+                          prediction([{'pts': 0.0, 'persons': [person(2, [0.4, 0.4, 0.6, 0.6], 't9'),
+                                                               person(1, [0.0, 0.0, 0.1, 0.1], 't1')]}],
+                                     [signal]))
+        self.assertEqual(result['metrics']['unflagged_identity_errors'], 0)
+
     def test_review_items_merge_and_rate(self):
         signals = [{'pts_start': 0.0, 'pts_end': 5.0}, {'pts_start': 4.0, 'pts_end': 9.0},
                    {'pts_start': 30.0, 'pts_end': 31.0}]

@@ -201,12 +201,12 @@ final class YoloPoseDetector: NativePoseDetector {
     let grey = CGFloat(paddingValue) / 255.0
     context.setFillColor(red: grey, green: grey, blue: grey, alpha: 1.0)
     context.fill(CGRect(x: 0, y: 0, width: size, height: size))
-    context.translateBy(x: 0, y: CGFloat(size))
-    context.scaleBy(x: 1, y: -1)
+    // 位图上下文原点在左下、缓冲第 0 行是图像顶行，draw 本身就是正立的；不能再翻转 CTM，
+    // 否则人会倒着送进模型。上方灰边为 top 像素，换成左下原点的 y 即 size - top - newHeight。
     context.interpolationQuality = .high
     context.draw(cgImage, in: CGRect(
       x: letterbox.left,
-      y: letterbox.top,
+      y: size - letterbox.top - letterbox.newHeight,
       width: letterbox.newWidth,
       height: letterbox.newHeight
     ))

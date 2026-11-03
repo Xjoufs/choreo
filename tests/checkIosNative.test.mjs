@@ -136,7 +136,7 @@ ${options.observationCap ?? "let observations = targetPoints == nil ? Array(dete
   );
   await writeFile(
     join(root, "modules/choreo-pose/ios/YoloPoseDetector.swift"),
-    "mlmodelc yolo26s-pose-960 MLModel(contentsOf:)\n",
+    `mlmodelc yolo26s-pose-960 MLModel(contentsOf:)\n${options.yoloFlip ? "context.scaleBy(x: 1, y: -1)\n" : ""}`,
     "utf8",
   );
   await writeFile(
@@ -401,6 +401,15 @@ for (const surplusCase of [
     `readiness must reject ${surplusCase.name}`,
   );
 }
+
+const yoloFlipRoot = await createProject({ yoloFlip: true });
+const yoloFlip = await createIosNativeReadinessReport(yoloFlipRoot);
+assert.equal(yoloFlip.ok, false, "a vertically flipped YOLO letterbox context should fail readiness");
+assert.equal(
+  yoloFlip.checks.some((check) => check.id === "yolo-letterbox-orientation" && !check.ok),
+  true,
+  "readiness must reject drawing the YOLO input upside down",
+);
 
 const legacyVisionKeyRoot = await createProject({ legacyVisionJointName: true });
 const legacyVisionKey = await createIosNativeReadinessReport(legacyVisionKeyRoot);
