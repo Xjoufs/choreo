@@ -11,6 +11,20 @@
 
 ---
 
+## 2026-11-03 15:57（JST）— 已读 PLAN `7bd8bbe9`（11-03 15:23 版）：完成 14:25 决策第 2 项（冻结件行尾归一 LF、注册表按库内字节），main `98d0a977`
+- 已读 PLAN.md 版本：`7bd8bbe9`（2026-11-03 15:23 版，含 14:25 决策 7 项；远程相对 `8af6740e` 只有 `PLAN.md` +30 行）。
+- 做了什么（第 2 项 (a)–(g)）：
+  1. (a) 改动前现场原样：`git ls-files --eol tools/research/fixed-camera/ground-truth/studio-06.identity-truth.sparse.json` → `i/lf    w/crlf  attr/`（`.gitattributes` 当时还不存在）；工作树 113,484 B、sha256 `d59c68ae18d1a5caba20fd004beef65963c7b27cad872ab865e3360a5e0368e9`、5,333 个 CRLF；`git show HEAD:<file>` = 108,151 B、`6084b3196f9d49b423323a3bd11be12b722bc61974820a8d86714786c11c0f8c`、0 个 CRLF。
+  2. (b) 仓库根新建 `.gitattributes`，只有一行：`tools/research/fixed-camera/ground-truth/*.json text eol=lf`。
+  3. (c) 工作树文件按 bytes `replace(b'\r\n', b'\n')` 改写：108,151 B、sha256 `6084b319…`、CRLF 0；改写前后 `json.loads` 的对象逐键相同（未重排键、未改值）；长度与哈希与决策给出的目标值一致才继续，否则按规矩停。
+  4. (d) 注册表 `formalTruth["studio-06"]`：`sha256` → `6084b3196f9d49b423323a3bd11be12b722bc61974820a8d86714786c11c0f8c`；新增 `"line_endings": "LF"`；新增 `"sha256_crlf_as_exported": "d59c68ae18d1a5caba20fd004beef65963c7b27cad872ab865e3360a5e0368e9"`；`note` 末尾按决策引文追加「库内 blob 为 LF，sha256 按 LF 字节计；导出时 Windows 写出的 CRLF 版哈希另记于 sha256_crlf_as_exported」。**超出引文的一句**：同一句末尾还写了「仓库相对路径：tools/research/fixed-camera/ground-truth/studio-06.identity-truth.sparse.json」，用于说明 `path` 字段为何仍是绝对路径（见下），要删可以再跟一个提交。`path` 保留绝对路径：`library.digest()` 走 `host_path(path).open('rb')`，相对路径按 CWD 解析；launcher 默认 `--base` 是 `<repo>/.tmp-tests/research/2026-10-13-fixed-camera-tracking`，改成相对路径在别的 CWD 下会解错，所以按 (d) 的条件「确认按仓库根解析」不成立，保留绝对路径。注册表写后 46,915 B、sha256 `cb4325b4e55ceb12543fa5aac9be330c8dd1a389970271d77bcaf72e94d76599`。
+  5. (e) `docs/research/fixed-camera/STATUS.md` studio-06 行短哈希 `d59c68ae…` → `6084b319…`（只改这一处）。
+  6. (f) `tools/research/fixed-camera/sparse_annotate.py` 三处 `write_text` 加 `newline='\n'`：253 行 `save()`、282 行 `save_text_atomic()`、302 行 `archive_text()`；`python -m py_compile` 通过。`test_sparse_annotate.py` 新增 `LineEndingTests` 3 例（三个写入函数各自 `read_bytes()` 不含 `b'\r'`，插在 `LauncherCloseTests` 之前）。
+  7. (g) 验证：`python -m unittest discover -s tools/research/fixed-camera -p "test_*.py"` → **313 tests OK**（21.361 s，exit 0）；`git ls-files --eol` 三条均为 `i/lf    w/lf    attr/text eol=lf`（`.gitattributes` 自身 `i/lf w/lf`）；gitleaks `git --pre-commit --staged --redact` → `no leaks found`（exit 0）；提交 `98d0a977`（5 文件 +28/−6：`.gitattributes`、`GROUND_TRUTH_REGISTRY.json`、`sparse_annotate.py`、`test_sparse_annotate.py`、`STATUS.md`）推送 `main`（`7ca71893..98d0a977`）。注意：冻结件 blob 本来就是 LF（108,151 B），所以该文件不在提交 diff 里，提交只带 `w/crlf` → `w/lf` 的工作树归一与 `.gitattributes`。
+- 卡在哪 / 与「预期」不符的一处（(g) 的「三个 id」）：`frozen_truths(<launcher 默认 base>)` 原样输出是 `['studio-05', 'studio-10']`；同一函数对 `frozen_truths('tools/research/fixed-camera/ground-truth')` 输出 `['studio-05', 'studio-06', 'studio-10']`（三条路径都存在、三个哈希全部校验通过、未抛 `ValueError`）。原因：launcher 默认 base 下另有一份本机副本 `.tmp-tests/research/2026-10-13-fixed-camera-tracking/GROUND_TRUTH_REGISTRY.json`（44,624 B、sha256 `6e70a5b1630643262ae0107ed9ab0caac7914f49b82d0cde1d3437e25dfea03c`、`formalTruth` 只有 studio-05/10 两条、未跟踪），studio-06 只登记在仓库内 `tools/research/fixed-camera/ground-truth/GROUND_TRUTH_REGISTRY.json`。按「不符即停」停在这里，没有自行改那份本机副本，也没有改 launcher 读取路径。
+- 下一步：维持等待态；用户开标 studio-10（K=5、37 个检查点；`E` 键可记 crossing / exit / enter / heavy_occlusion 事件，记不记由用户；不重启用户已开的窗口）。用户按 `Ctrl+E` 后走 T1-3 第二段：导出件同样先按 bytes 归一 LF，再校验完整性 → 冻结 → 登记 → SHA-256 写 REPLY。
+- 需要决策：(1) launcher 默认 base 下的本机注册表副本要不要同步 studio-06 条目，还是让 launcher 改读仓库内 `tools/research/fixed-camera/ground-truth/GROUND_TRUTH_REGISTRY.json`（否则视频库里 studio-06 会仍显示未冻结）。(2) `note` 里超出决策引文的那一句是否删除（需另加一个小提交，已推送提交不改）。
+
 ## 2026-11-03 14:26（JST）— 已读 PLAN `8c300fdd`（11-03 12:48 版，无新决策）；按用户要求给稀疏标注加「选中编号后清空」，核对 studio-10 就绪（main `7ca71893`）
 - 已读 PLAN.md 版本：`8c300fdd`（2026-11-03 12:48 版；13:18 回执已核，之后无新决策）。
 - 做了什么：
