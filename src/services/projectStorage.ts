@@ -189,6 +189,8 @@ export function withExplicitFrameIndices(
   const frames = Array.isArray(analysis.frames)
     ? analysis.frames.map((frame) => {
         if (Number.isFinite(frame.frameIndex)) return frame;
+        // 时间戳不是有限数时不写，避免序列化出 null 帧号。
+        if (!Number.isFinite(frame.timestamp)) return frame;
         return { ...frame, frameIndex: Math.round(frame.timestamp * fps) };
       })
     : analysis.frames;

@@ -41,10 +41,11 @@ final class YoloPoseDetector: NativePoseDetector {
 
     init(imageWidth: Int, imageHeight: Int, target: Int = YoloPoseDetector.inputSize) {
       ratio = min(Double(target) / Double(imageHeight), Double(target) / Double(imageWidth))
-      newWidth = Int((Double(imageWidth) * ratio).rounded())
-      newHeight = Int((Double(imageHeight) * ratio).rounded())
-      left = Int(((Double(target - newWidth)) / 2.0 - 0.1).rounded())
-      top = Int(((Double(target - newHeight)) / 2.0 - 0.1).rounded())
+      // ultralytics 用 Python round()（.5 取偶），Swift 默认 .rounded() 是远离零，需显式取偶。
+      newWidth = Int((Double(imageWidth) * ratio).rounded(.toNearestOrEven))
+      newHeight = Int((Double(imageHeight) * ratio).rounded(.toNearestOrEven))
+      left = Int(((Double(target - newWidth)) / 2.0 - 0.1).rounded(.toNearestOrEven))
+      top = Int(((Double(target - newHeight)) / 2.0 - 0.1).rounded(.toNearestOrEven))
     }
 
     func forward(_ x: Double, _ y: Double) -> (Double, Double) {

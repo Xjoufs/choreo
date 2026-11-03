@@ -8,7 +8,7 @@
 | 视频 | 真值状态 | 已跑配置数 | 最好配置（IDSW / IDF1 / 未提示交换 / 复核项每分钟） | 备注 |
 | --- | --- | ---: | --- | --- |
 | studio-05 | v1 冻结（`b37e194f…`，106 帧 × 4 人，`ACCEPTED_FOR_BASELINE`） | 24（ROI on/off 配对） | 22 个配置 IDSW 0 / IDF1 1.000 / 0 / 0.0；1280/10 的 ocsort 与 deepocsort 为 0 / 0.980 / 0 / 17.12 | 10.52 s；唯一有逐帧框真值的素材；`bundle_sha256 094d2b4b…` |
-| studio-10 | v1 冻结（`845faf66…`，1789 帧 × 5 人）——**本机注册表路径，未入库**（5.32 MB 超单文件 1 MB 上限），SHA-256 见 `GROUND_TRUTH_REGISTRY.json`；**v2 未冻结**（570 条审阅，5 条 `needs_human` 待人工） | 24（ROI on/off 配对） | 1280/10 deepocsort：5 / 0.1169 / 0 / 17.79 | 178.8 s；v1 只作历史参照，新评分未跑（`NOT_RUN_PENDING_HUMAN`）；复核项 17.79 项/分钟 ≈ 新预算（3 项/分钟）的 6 倍 |
+| studio-10 | v1 冻结（`845faf66…`，1789 帧 × 5 人）——**本机注册表路径，未入库**（5.32 MB 超单文件 1 MB 上限），SHA-256 见 `GROUND_TRUTH_REGISTRY.json`；**v2 已冻结**（`3e2c3b19…`，2026-10-18 用户确认 5 处可见框后另建，待确认 0；注册表 `formalTruth["studio-10"]` 现指向 v2，`ACCEPTED_FOR_BASELINE`；2026-11-04 更正：此前本行误写为未冻结） | 24（ROI on/off 配对） | 1280/10 deepocsort：5 / 0.1169 / 0 / 17.79 | 178.8 s；v1 只作历史参照，新评分未跑（`NOT_RUN_PENDING_HUMAN`）；复核项 17.79 项/分钟 ≈ 新预算（3 项/分钟）的 6 倍 |
 | studio-06 | **稀疏身份真值 v1 冻结**（`6084b319…`，41 检查点 × 12 人 = 492 状态，visible 426 / occluded 66，`FROZEN_2026-11-03`，已入库 `tools/research/fixed-camera/ground-truth/`）；逐帧框真值仍无（检测与特征已备：1990 采样帧、43,837 检测、512 维向量，104 个非法几何已隔离） | 0 | 未跑 | 199 s、12 人，最接近 15 人目标；事件表与非目标点均为 0（T1-3 只要求检查点状态）；配置锁定后才做 T1 评分 |
 | studio-08 | 无 | 0 | 未跑 | `developmentLowResolution`，只报告不参与选配置 |
 | studio-01 | 无 | 0 | 未跑 | `validation`，配置锁定前不得读画面或真值 |
@@ -36,7 +36,7 @@
 - ROI round-2 共 48 次 ROI-on 打分（每视频 24 对），`ROOT_ROI_RESULT_CHECK.json` 复核 264 个记录文件、0 哈希不符、48 次全部 exit 0。
 - `candidate_quality_goal_met=false`、`existing_alarm_replaced=false`：新前缀 margin 与旧的全局 min-marginal 不可直接比较，未宣称「480 → 50 以下」。
 - 单元测试（round-2 记录）：context_metrics 36、assembly 10、roi_score_wrapper 7、legacy replay `EXACT_69_IDSW_105_FRAG`。
-- v2 真值仍需 5 条人工判定（review_index 124/139/496/497/500）才能冻结。
+- v2 真值的 5 条人工判定（review_index 124/139/496/497/500）已于 2026-10-18 由用户确认并冻结（`3e2c3b19…`），见 `docs/development-workflow.html` 10-18 记录。
 
 ## YOLO Core ML 导出（2026-10-24）
 

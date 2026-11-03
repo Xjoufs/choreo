@@ -164,8 +164,9 @@ def convert_iphone_export(project, image_size=None, review_signals=None, fps=Non
         if pts_value is None:
             raise ValueError('iPhone 导出帧缺时间戳：需要 pts / timeSeconds / timestamp')
         pts = float(pts_value)
-        if 'frameIndex' in frame or 'frame_index' in frame:
-            frame_index = int(frame['frameIndex'] if 'frameIndex' in frame else frame['frame_index'])
+        explicit_index = frame.get('frameIndex', frame.get('frame_index'))
+        if explicit_index is not None:
+            frame_index = int(explicit_index)
         elif resolved_fps:
             frame_index = int(round(pts * float(resolved_fps)))
         else:

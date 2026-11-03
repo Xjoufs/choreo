@@ -87,3 +87,11 @@ assertEqual(exported.autoAnalysis.fps, 10, "导出 JSON 顶层带 fps");
 assertEqual(exported.autoAnalysis.frames[1].frameIndex, 10, "导出 JSON 每帧带 frameIndex");
 assertEqual(exported.autoAnalysis.frames[2].frameIndex, 25, "导出 JSON 的 frameIndex 按 sampleFps 换算");
 assertEqual(exported.autoAnalysis.frames[3].frameIndex, 77, "导出 JSON 保留已有 frameIndex");
+
+const nanRun = {
+  ...run,
+  frames: [frame(Number.NaN), frame(1)],
+} as unknown as AutoFormationAnalysisRun;
+const nanOut = JSON.parse(JSON.stringify(withExplicitFrameIndices(nanRun)));
+assertEqual("frameIndex" in nanOut.frames[0], false, "timestamp 非有限时不写 frameIndex（否则序列化成 null）");
+assertEqual(nanOut.frames[1].frameIndex, 10, "其余帧照常写 frameIndex");

@@ -70,6 +70,12 @@ class ConversionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'frameIndex'):
             sm.convert_iphone_export(project, [100, 200])
 
+    def test_iphone_export_null_frame_index_without_fps_is_a_clear_error(self):
+        """JSON 里 frameIndex 为 null（NaN 序列化结果）不能当帧号，也不能抛 TypeError。"""
+        project = {'frames': [{'pts': 1.5, 'frameIndex': None, 'persons': []}]}
+        with self.assertRaisesRegex(ValueError, 'frameIndex'):
+            sm.convert_iphone_export(project, [100, 200])
+
     def test_iphone_export_accepts_explicit_fps_argument(self):
         project = {'frames': [{'pts': 2.0, 'persons': []}]}
         out = sm.convert_iphone_export(project, [100, 200], fps=15)
