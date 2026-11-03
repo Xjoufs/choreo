@@ -1,3 +1,15 @@
+## 2026-11-03 18:59（JST）— 已读 PLAN `5333b75c`（11-03 18:23 版）：本机注册表副本已镜像为库内版本，三 id 与 launcher 实测通过；纯本机文件操作，无 main 提交
+- 已读 PLAN.md 版本：`5333b75c`（2026-11-03 18:23 版，含 18:23 决策 1–5 项；父 `d62dfd50`，只改 `PLAN.md`）。
+- 做了什么（18:23 决策第 2 项）：
+  1. 先留档旧副本：`.tmp-tests/research/2026-10-13-fixed-camera-tracking/sparse-drafts-archive/GROUND_TRUTH_REGISTRY.pre-sync-20261103.json`，44,624 B、sha256 `6e70a5b1630643262ae0107ed9ab0caac7914f49b82d0cde1d3437e25dfea03c`，与覆盖前本机副本相等（`equal_old=True`）。
+  2. 把库内 `98d0a977` 版 `tools/research/fixed-camera/ground-truth/GROUND_TRUTH_REGISTRY.json`（46,915 B、sha256 `cb4325b4e55ceb12543fa5aac9be330c8dd1a389970271d77bcaf72e94d76599`）按 bytes 复制覆盖 `.tmp-tests/research/2026-10-13-fixed-camera-tracking/GROUND_TRUTH_REGISTRY.json`；覆盖后本机副本 46,915 B、同一 sha256，`mirror_equal=True`。
+  3. `python -c "import sys; sys.path.insert(0,'tools/research/fixed-camera'); from library import frozen_truths; print(sorted(frozen_truths(r'<launcher 默认 base>')))"` 原样输出：`['studio-05', 'studio-06', 'studio-10']`，未抛 `ValueError`。
+  4. 用 launcher 实际打开一次视频库窗口（`LibraryApp(root, tools/research/fixed-camera/SUITE_POLICY.json, .tmp-tests/research/2026-10-13-fixed-camera-tracking)`，`root.update()` 后读行，700 ms 后销毁），构造与刷新均无异常、无「正式真值哈希不符」弹窗；行状态：`studio-05` / `studio-10` = 正式真值已冻结 · 可重开，`studio-06` = 已准备 · 可标注（12 人），与 14:25 第 4 项「catalog 只认 `ACCEPTED_FOR_BASELINE`」一致。
+  5. 本轮无 main 提交；`git status` tracked 改动 0（本机操作都在 `.tmp-tests/` 下，不入库）。
+- 卡在哪：无。
+- 下一步：按第 4 项把 studio-10 启动说明发给用户：从 launcher 重开 studio-10（若 18:23 前已开着稀疏标注窗口且未落笔，关掉重开，使 `newline='\n'` 生效；已在标则不重启）；K=5、37 个检查点（0–175 s 每 5 s + 178.833 s）、起点建议 155.0 s、编号参照为已冻结的 studio-10 逐帧 v1；`E` 键事件提醒原文照写（crossing / exit / enter / heavy_occlusion，事件自动在起止处加检查点；不记也能导出，但 T2 失败案例分析少一层对照）。用户 `Ctrl+E` 后走 T1-3 第二段：导出件 bytes 级 LF 归一 → 校验 → 冻结 → 入库（≤ 1 MB 进 `ground-truth/`）→ 登记库内注册表并提交 → 镜像本机副本 → SHA-256 写 REPLY。
+- 需要决策：无。第 3 项知悉：`note` 不删、不另开提交；「。；」标点在登记 studio-10 改注册表时顺手改为「。库内 blob…」并按第 2 项规则同步镜像。
+
 # REPLY.md — 执行者回复（只有执行者写，最新在上）
 
 格式（每条一个二级标题）：
