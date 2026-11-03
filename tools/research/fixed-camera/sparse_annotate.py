@@ -205,7 +205,96 @@ def export_gate(truth):
         missing = sorted(expected - set(row['dancers']), key=int)
         if missing:
             problems.append(f"pts={row['pts']} 缺少主舞 {','.join(missing)}")
+    pending = pending_items(truth)
+    if pending:
+        first = pending[0]
+        problems.append(f"还有 {len(pending)} 个派生状态待复核（例如 pts={first['pts']} {first['dancer']} 号："
+                        f"{first['reason']}；按 J 跳到下一项，Y 确认或重新标）")
     return problems
+
+
+PENDING_REVIEW_KEY = 'pending_review'
+DERIVED_UNCONFIRMED_STATES = ('occluded', 'out_of_view', 'uncertain')
+
+
+def pending_items(truth):
+    return list((truth.get('provenance') or {}).get(PENDING_REVIEW_KEY) or [])
+
+
+def resolve_pending(truth, pts, dancer):
+    """把某格移出待复核清单（用户已确认或重标），返回被移出的项；不在清单里返回 None。"""
+    items = (truth.get('provenance') or {}).get(PENDING_REVIEW_KEY)
+    if not items:
+        return None
+    for index, item in enumerate(items):
+        if abs(float(item['pts']) - float(pts)) < 1e-6 and str(item['dancer']) == str(dancer):
+            return items.pop(index)
+    return None
+
+
+def restore_pending(truth, item):
+    """撤销时把移出的待复核项放回，按检查点与编号排序。"""
+    items = truth.setdefault('provenance', {}).setdefault(PENDING_REVIEW_KEY, [])
+    items.append(item)
+    items.sort(key=lambda row: (float(row['pts']), int(row['dancer'])))
+
+
+def draft_from_dense(dense, bundle, declared_k, dense_sha256, dense_path):
+    """由冻结逐帧真值转换一份稀疏草稿，网格与标注工具新建时完全一致。
+
+    每个检查点取 |Δpts| ≤ 1/(2·Hz) 内最近的逐帧采样帧；人工确认（`user_confirmed`）的状态照搬，
+    可见点取框中心；未经人工确认（如 `agent_reviewed`）的照搬但进待复核清单；插值、缺行、
+    找不到采样帧的格子留空并进清单。清单不清空不能导出。
+    """
+    if dense.get('asset_id') != bundle.get('asset_id') or dense.get('source_sha256') != bundle.get('source_sha256'):
+        raise ValueError('逐帧真值与 bundle 不是同一段视频（asset_id / source_sha256 不一致）')
+    k, setup_pts, duration_pts = bundle_grid_args(bundle, declared_k)
+    image_size = [int(bundle['width']), int(bundle['height'])]
+    hz = float(bundle.get('hz') or 10)
+    truth = new_truth(bundle['asset_id'], bundle['source_sha256'], image_size, k, setup_pts, duration_pts,
+                      detection_hz=hz, video_fps=bundle_fps(bundle))
+    truth['provenance'].update({
+        'tool': 'sparse_annotate.draft_from_dense',
+        'derived_from': {'schema': dense.get('schema'), 'path': str(dense_path), 'sha256': str(dense_sha256)},
+        'note': 'visible points are dense-truth box centres; unconfirmed / interpolated states need review',
+    })
+    tolerance = 1.0 / (2.0 * hz)
+    frames = dense.get('frames') or []
+    pending = []
+
+    def queue(row, dancer, reason, source=None):
+        pending.append({'pts': row['pts'], 'dancer': str(dancer), 'reason': reason,
+                        'dense_pts': None if source is None else source['pts'],
+                        'dense_source_frame_index': None if source is None else source.get('source_frame_index')})
+
+    for row in truth['checkpoints']:
+        nearest = min(frames, key=lambda frame: abs(float(frame['pts']) - row['pts']), default=None)
+        if nearest is None or abs(float(nearest['pts']) - row['pts']) > tolerance + 1e-9:
+            for dancer in range(1, k + 1):
+                queue(row, dancer, 'no_dense_frame')
+            continue
+        by_dancer = {str(entry.get('dancer_id')): entry for entry in nearest.get('truth') or []
+                     if entry.get('role') == 'target'}
+        for dancer in range(1, k + 1):
+            entry = by_dancer.get(str(dancer))
+            if entry is None:
+                queue(row, dancer, 'missing_in_dense', nearest)
+                continue
+            visibility = entry.get('visibility')
+            if visibility == 'visible' and entry.get('bbox'):
+                x1, y1, x2, y2 = [float(v) for v in entry['bbox']]
+                px = [(x1 + x2) / 2.0, (y1 + y2) / 2.0]
+                norm = [px[0] / image_size[0], px[1] / image_size[1]]
+                set_dancer(truth, row['pts'], dancer, 'visible', norm, px)
+            elif visibility in DERIVED_UNCONFIRMED_STATES:
+                set_dancer(truth, row['pts'], dancer, visibility)
+            else:
+                queue(row, dancer, str(visibility or 'unknown'), nearest)
+                continue
+            if entry.get('user_confirmed') is not True:
+                queue(row, dancer, str(entry.get('provenance') or 'unconfirmed'), nearest)
+    truth['provenance'][PENDING_REVIEW_KEY] = pending
+    return truth
 
 
 def freeze(truth):
@@ -617,16 +706,20 @@ def snapshot_dancer(truth, pts, dancer):
 def undo_last(truth, history):
     """弹出撤销栈最后一步：格子原本有状态就恢复原值，原本为空才删掉。
 
-    栈项是 (pts, dancer[, previous])；旧的两元组项按「原本为空」处理。
+    栈项是 (pts, dancer[, previous[, resolved_pending]])；旧的两元组项按「原本为空」处理，
+    带 resolved_pending 的项撤销时放回待复核清单。
     """
     item = history.pop()
     pts, dancer = item[0], item[1]
     previous = item[2] if len(item) > 2 else None
+    resolved = item[3] if len(item) > 3 else None
     row = truth['checkpoints'][_checkpoint_index(truth, pts)]
     if previous is None:
         row['dancers'].pop(str(dancer), None)
     else:
         row['dancers'][str(dancer)] = copy.deepcopy(previous)
+    if resolved is not None:
+        restore_pending(truth, resolved)
     return pts, dancer, previous
 
 
@@ -787,13 +880,15 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
         ttk.Label(footer, foreground='#526476', wraplength=1180, justify='left',
                   text='点击 = 可见（躯干中心）  ·  空格 = 沿用上一检查点该编号的位置  ·  O 遮挡  ·  X 出画  ·  U 不确定  ·  E 事件开始/结束  ·  N 非跟踪对象  ·  '
                        '数字键 1..9（0 = 10）选中编号  ·  Delete / Backspace = 清空当前选中编号在本检查点的标注  ·  '
-                       'Ctrl+Z 撤销  ·  Ctrl+S 保存草稿  ·  Ctrl+E 导出  ·  ←/→ 切换检查点  ·  R 显示/隐藏旧编号参照').pack(anchor='w')
+                       'Ctrl+Z 撤销  ·  Ctrl+S 保存草稿  ·  Ctrl+E 导出  ·  ←/→ 切换检查点  ·  R 显示/隐藏旧编号参照  ·  '
+                       'J 下一个待复核项  ·  Y 确认当前派生值').pack(anchor='w')
         ttk.Label(footer, foreground='#526476', wraplength=1180, justify='left',
                   text='右侧「定稿」区是你在锚点帧（默认为建议的最清晰队形）各编号的竖长截图，当前编号亮黄框；画面上的淡色数字是上一个检查点的点位，只作提示，不会自动填。').pack(anchor='w')
 
         for key, handler in (('o', lambda e: self.mark('occluded')), ('x', lambda e: self.mark('out_of_view')),
                              ('u', lambda e: self.mark('uncertain')), ('e', self.event_key),
-                             ('n', self.non_target_key)):
+                             ('n', self.non_target_key), ('y', self.confirm_pending),
+                             ('j', self.next_pending)):
             root.bind(key, handler)
         root.bind('<Control-z>', lambda e: self.undo())
         root.bind('<Delete>', self.clear_selected)
@@ -825,6 +920,8 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
             cleared = int(self.truth.get('provenance', {}).get('frame_index_recomputed_cleared', 0) or 0)
             suffix = ('；其中 %d 个已标点因帧号修正被清空，请重标' % cleared) if cleared else ''
             self.say('帧号已按视频 fps 修正：%d 个检查点更新%s' % (self.recomputed, suffix), '#a16207')
+        if pending_items(self.truth):
+            self.say('本草稿由逐帧真值派生：还有 %d 项待复核，按 J 跳到第一项' % len(pending_items(self.truth)), '#a16207')
 
     # ── 状态 ──────────────────────────────────────────────────────────────
     def current(self):
@@ -848,6 +945,11 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
             self.index + 1, len(self.truth['checkpoints']), row['pts'], int(self.truth['K']),
             len(done), int(self.truth['K'])) + anchor)
         self.marked.set('请点 %d 号 —— 点他的躯干中心' % self.dancer)
+        pending_here = [item for item in pending_items(self.truth)
+                        if abs(float(item['pts']) - row['pts']) < 1e-6 and int(item['dancer']) == self.dancer]
+        if pending_here:
+            self.marked.set('%d 号是派生值，待复核（%s）：核对无误按 Y，不对就重新点或按 O/X/U' % (
+                self.dancer, pending_here[0]['reason']))
         summary = '  '.join('%s=%s' % (key, VALUE_LABELS.get(entry['state'], entry['state']))
                             for key, entry in sorted(done.items(), key=lambda kv: int(kv[0])))
         self.progressbar.configure(value=self.progress_value())
@@ -957,7 +1059,8 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
         px = [norm[0] * self.image_size[0], norm[1] * self.image_size[1]]
         previous = snapshot_dancer(self.truth, row['pts'], self.dancer)
         set_dancer(self.truth, row['pts'], self.dancer, 'visible', norm, px)
-        self.history.append((row['pts'], self.dancer, previous))
+        resolved = resolve_pending(self.truth, row['pts'], self.dancer)
+        self.history.append((row['pts'], self.dancer, previous, resolved))
         if self.index == self.anchor_index and self.current_image is not None:
             visible = [e for e in row['dancers'].values() if e['state'] == 'visible']
             if len(visible) == int(self.truth['K']):
@@ -973,7 +1076,8 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
     def mark(self, state):
         previous = snapshot_dancer(self.truth, self.current()['pts'], self.dancer)
         set_dancer(self.truth, self.current()['pts'], self.dancer, state)
-        self.history.append((self.current()['pts'], self.dancer, previous))
+        resolved = resolve_pending(self.truth, self.current()['pts'], self.dancer)
+        self.history.append((self.current()['pts'], self.dancer, previous, resolved))
         self.say('%d 号标为 %s' % (self.dancer, VALUE_LABELS.get(state, state)))
         self.advance()
         self.autosave()
@@ -997,7 +1101,8 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
         px = [norm[0] * self.image_size[0], norm[1] * self.image_size[1]]
         previous = snapshot_dancer(self.truth, row['pts'], self.dancer)
         set_dancer(self.truth, row['pts'], self.dancer, 'visible', norm, px)
-        self.history.append((row['pts'], self.dancer, previous))
+        resolved = resolve_pending(self.truth, row['pts'], self.dancer)
+        self.history.append((row['pts'], self.dancer, previous, resolved))
         self.advance()
         self.autosave()
 
@@ -1049,6 +1154,32 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
             self.dancer, row['pts'], VALUE_LABELS.get(entry['state'], entry['state'])))
         self.render()
         self.autosave()
+
+    def confirm_pending(self, _event=None):
+        """Y：当前编号的派生值核对无误，原样保留并移出待复核清单。"""
+        row = self.current()
+        item = resolve_pending(self.truth, row['pts'], self.dancer)
+        if item is None:
+            self.say('%d 号在 pts=%.2fs 不在待复核清单里，不用确认' % (self.dancer, row['pts']), '#a16207')
+            return
+        self.history.append((row['pts'], self.dancer, snapshot_dancer(self.truth, row['pts'], self.dancer), item))
+        self.say('已确认 %d 号在 pts=%.2fs 的派生值；还剩 %d 项待复核（J 跳到下一项）' % (
+            self.dancer, row['pts'], len(pending_items(self.truth))))
+        self.render()
+        self.autosave()
+
+    def next_pending(self, _event=None):
+        """J：跳到下一个待复核的检查点与编号。"""
+        items = pending_items(self.truth)
+        if not items:
+            self.say('没有待复核项了')
+            return
+        item = items[0]
+        self.index = _checkpoint_index(self.truth, item['pts'])
+        self.dancer = int(item['dancer'])
+        self.render()
+        self.say('待复核 %d 项：pts=%.2fs %d 号（%s）——核对无误按 Y，不对就重新点或按 O/X/U' % (
+            len(items), item['pts'], self.dancer, item['reason']), '#a16207')
 
     def restart_point(self):
         self.dancer = 1

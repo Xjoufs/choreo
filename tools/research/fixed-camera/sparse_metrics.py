@@ -6,12 +6,18 @@
      "review_signals": [{"pts_start": float, "pts_end": float,
                          "dancers": [int...], "track_ids": [str...], "reason": str}]}
 
-判定（每个检查点、每位可见主舞 d，取 pts 最近的预测帧，|Δpts| ≤ 1/(2·Hz)）：
-- `dancer_id == d` 的框含 d 的点            → correct
-- 含另一位主舞的点                           → identity_error（若同时含非跟踪对象点，另记 non_target_substitution）
-- 没有 `dancer_id == d` 的框                 → missing
+判定按「谁的框盖住了 d 的真值点」（点归属规则，2026-11-04 用户确认为规格，取代 T1-2 原文
+「看 d 号框里装的是谁」的写法；T1-2 自洽检查与现有测试一直按此规则）。每个检查点、每位可见
+主舞 d，取 pts 最近的预测帧，|Δpts| ≤ 1/(2·Hz)：
+- 有 `dancer_id == d` 的框盖住 d 的点                → correct
+- 否则有别的主舞编号的框盖住 d 的点                  → identity_error（wrong = 那个编号）
+- 否则有未带编号（`dancer_id` 为 null）的框盖住 d 的点 → identity_error（wrong = null）
+- 否则（d 的点不在任何框里，不论别处有没有 d 号框）  → missing
+- identity_error 时，若本检查点有非跟踪对象点落在任一非 d 号框里 → 改记 non_target_substitution
 - d 为 occluded / out_of_view 而预测仍给了 d 的框 → phantom（单列，不算错认）
 - 任一主舞为 uncertain 的检查点整体不计分
+复核信号：与检查点 pts 相距 ≤ 1/(2·Hz) 且点名 d、或点名「带 d 编号 / 盖住 d 点」的框的 track，
+或不点名任何人，即算覆盖。
 
 主指标 `unflagged_identity_errors` = 未被任何 review_signals 区间（覆盖该 pts 且
 涉及该主舞或其 track）覆盖的 identity_error 检查点数，目标 0。

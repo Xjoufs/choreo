@@ -680,6 +680,153 @@ class DraftAutosaveTests(unittest.TestCase):
         self.assertEqual(self.draft().read_text(encoding='utf-8'), before)
 
 
+def dense_fixture():
+    """两帧 10 Hz 逐帧真值：1 号人工确认可见、2 号代理复核可见、3 号遮挡，第二帧 3 号插值。"""
+    def row(dancer, visibility, provenance, confirmed, bbox=None):
+        return {'role': 'target', 'dancer_id': dancer, 'visibility': visibility, 'provenance': provenance,
+                'user_confirmed': confirmed, 'bbox': bbox}
+    return {
+        'asset_id': 'studio-XX', 'source_sha256': 'a' * 64, 'expected_k': 3,
+        'frames': [
+            {'pts': 0.0, 'source_frame_index': 0, 'truth': [
+                row(1, 'visible', 'tracklet_proposal', True, [100, 200, 300, 600]),
+                row(2, 'visible', 'agent_reviewed', False, [500, 200, 700, 600]),
+                row(3, 'occluded', 'occluded', True)]},
+            {'pts': 5.0, 'source_frame_index': 50, 'truth': [
+                row(1, 'visible', 'user_detection', True, [110, 200, 310, 600]),
+                row(2, 'visible', 'tracklet_proposal', True, [510, 200, 710, 600]),
+                row(3, 'interpolated', 'interpolated', False, [900, 200, 1000, 600])]},
+        ]}
+
+
+def bundle_fixture():
+    return {'asset_id': 'studio-XX', 'source_sha256': 'a' * 64, 'width': 1920, 'height': 1080,
+            'frames': [{'index': 0, 'pts': 0.0}, {'index': 300, 'pts': 5.0}]}
+
+
+class DenseDerivationTests(unittest.TestCase):
+    """由冻结逐帧真值转换稀疏草稿：人工确认的照搬，其余进待复核清单，复核完才能导出。"""
+
+    def draft(self):
+        return sa.draft_from_dense(dense_fixture(), bundle_fixture(), 3, dense_sha256='d' * 64,
+                                   dense_path='studio-XX.truth.json')
+
+    def test_grid_matches_annotation_tool(self):
+        truth = self.draft()
+        self.assertEqual([row['pts'] for row in truth['checkpoints']], [0.0, 5.0])
+        self.assertEqual([row['source_frame_index'] for row in truth['checkpoints']], [0, 300])
+        self.assertEqual(truth['review_status'], 'draft')
+
+    def test_confirmed_states_are_copied_with_box_centre(self):
+        dancers = self.draft()['checkpoints'][0]['dancers']
+        self.assertEqual(dancers['1']['state'], 'visible')
+        self.assertEqual(dancers['1']['point_xy_px'], [200.0, 400.0])
+        self.assertEqual(dancers['1']['point_xy_norm'], [round(200 / 1920, 6), round(400 / 1080, 6)])
+        self.assertEqual(dancers['3']['state'], 'occluded')
+
+    def test_unconfirmed_and_interpolated_states_are_pending(self):
+        truth = self.draft()
+        pending = [(item['pts'], item['dancer'], item['reason']) for item in truth['provenance']['pending_review']]
+        self.assertEqual(pending, [(0.0, '2', 'agent_reviewed'), (5.0, '3', 'interpolated')])
+        self.assertEqual(truth['checkpoints'][0]['dancers']['2']['state'], 'visible')
+        self.assertNotIn('3', truth['checkpoints'][1]['dancers'])
+        derived = truth['provenance']['derived_from']
+        self.assertEqual((derived['sha256'], derived['path']), ('d' * 64, 'studio-XX.truth.json'))
+
+    def test_export_blocked_until_pending_resolved(self):
+        truth = self.draft()
+        problems = sa.export_gate(truth)
+        self.assertTrue(any('待复核' in p for p in problems))
+        sa.resolve_pending(truth, 0.0, '2')
+        sa.set_dancer(truth, 5.0, 3, 'occluded')
+        sa.resolve_pending(truth, 5.0, '3')
+        self.assertEqual(sa.export_gate(truth), [])
+
+    def test_source_mismatch_is_rejected(self):
+        dense = dense_fixture()
+        dense['source_sha256'] = 'b' * 64
+        with self.assertRaisesRegex(ValueError, 'source_sha256'):
+            sa.draft_from_dense(dense, bundle_fixture(), 3, dense_sha256='d' * 64, dense_path='x')
+
+    def test_frame_outside_tolerance_leaves_checkpoint_pending(self):
+        dense = dense_fixture()
+        dense['frames'][1]['pts'] = 5.2
+        truth = sa.draft_from_dense(dense, bundle_fixture(), 3, dense_sha256='d' * 64, dense_path='x')
+        self.assertEqual(truth['checkpoints'][1]['dancers'], {})
+        reasons = {item['reason'] for item in truth['provenance']['pending_review'] if item['pts'] == 5.0}
+        self.assertEqual(reasons, {'no_dense_frame'})
+
+
+class RegisteredDenseTests(unittest.TestCase):
+    def test_hash_mismatch_refuses_to_convert(self):
+        import derive_sparse_draft as dsd
+        with tempfile.TemporaryDirectory() as tmp:
+            dense = Path(tmp) / 'dense.json'
+            dense.write_text(json.dumps(dense_fixture()), encoding='utf-8')
+            registry = Path(tmp) / 'registry.json'
+            registry.write_text(json.dumps({'formalTruth': {'studio-XX': {'path': str(dense), 'sha256': '0' * 64}}}),
+                                encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, '哈希不符'):
+                dsd.registered_dense('studio-XX', registry)
+            good = hashlib.sha256(dense.read_bytes()).hexdigest()
+            registry.write_text(json.dumps({'formalTruth': {'studio-XX': {'path': str(dense), 'sha256': good}}}),
+                                encoding='utf-8')
+            data, _path, digest = dsd.registered_dense('studio-XX', registry)
+            self.assertEqual((data['asset_id'], digest), ('studio-XX', good))
+
+
+class PendingReviewAppTests(unittest.TestCase):
+    def stub_app(self, truth):
+        app = sa.SparseAnnotationApp.__new__(sa.SparseAnnotationApp)
+        app.truth, app.index, app.dancer, app.history = truth, 0, 2, []
+        app.said, app.rendered, app.saved = [], 0, 0
+        app.say = lambda text, colour='#166534': app.said.append(text)
+        app.render = lambda: setattr(app, 'rendered', app.rendered + 1)
+        app.autosave = lambda: setattr(app, 'saved', app.saved + 1)
+        return app
+
+    def draft(self):
+        return sa.draft_from_dense(dense_fixture(), bundle_fixture(), 3, dense_sha256='d' * 64, dense_path='x')
+
+    def test_confirm_keeps_value_and_undo_restores_pending(self):
+        truth = self.draft()
+        app = self.stub_app(truth)
+        app.confirm_pending()
+        self.assertEqual(len(truth['provenance']['pending_review']), 1)
+        self.assertEqual(truth['checkpoints'][0]['dancers']['2']['state'], 'visible')
+        self.assertEqual(app.saved, 1)
+        app.undo()
+        self.assertEqual(len(truth['provenance']['pending_review']), 2)
+        self.assertEqual(truth['checkpoints'][0]['dancers']['2']['state'], 'visible')
+
+    def test_remark_resolves_pending(self):
+        truth = self.draft()
+        app = self.stub_app(truth)
+        app.mark('occluded')
+        self.assertEqual([i['dancer'] for i in truth['provenance']['pending_review']], ['3'])
+        app.undo()
+        self.assertEqual(truth['checkpoints'][0]['dancers']['2']['state'], 'visible')
+        self.assertEqual(len(truth['provenance']['pending_review']), 2)
+
+    def test_confirm_on_non_pending_dancer_does_nothing(self):
+        truth = self.draft()
+        app = self.stub_app(truth)
+        app.dancer = 1
+        app.confirm_pending()
+        self.assertEqual(len(truth['provenance']['pending_review']), 2)
+        self.assertEqual(app.saved, 0)
+
+    def test_next_pending_jumps_to_checkpoint_and_dancer(self):
+        truth = self.draft()
+        app = self.stub_app(truth)
+        app.dancer = 1
+        app.next_pending()
+        self.assertEqual((app.index, app.dancer), (0, 2))
+        app.confirm_pending()
+        app.next_pending()
+        self.assertEqual((app.index, app.dancer), (1, 3))
+
+
 class LineEndingTests(unittest.TestCase):
     """Windows 上写盘必须是 LF：冻结件的 SHA-256 按库内 blob（LF 字节）登记。"""
 
