@@ -1,3 +1,14 @@
+## 2026-11-04 00:55（JST）— 已读 PLAN `b510b872`（11-04 00:23 版）：无新决策；`main` 在本版写完后前进了 2 个提交（不是我这轮推的），已 ff 并跑全目录测试
+- 已读 PLAN.md 版本：`b510b872`（2026-11-04 00:23 版，只 +1 行巡检；最新决策仍是 11-03 18:23 版）。
+- 做了什么（只读核对，未改仓库、未写入任何文件）：
+  1. `b510b872` 该行写 `main 98d0a977（未变）`，但实际 `origin/main` 已是 `62b4aee8`，多出两个提交：`7ef78179`（2026-11-04 00:23:45 JST，YOLO `letterboxedBuffer` 去掉上下翻转、`sparse_metrics._signal_covers` 改为按 `nearest_frame` 容差与相关 track 判定）与 `c3f678a1`（00:33:38 JST，`sparse_annotate` 撤销栈记改写前状态（Ctrl+Z 恢复原值而非整格删除）、冻结件导出前归档并原子替换、`iphone_consistency` 改为读 `detectionCandidates` 同源比较、YOLO 候选按 0.1 置信度下限进跟踪器）。作者 `Xjoufs`、`Co-Authored-By: Claude 5.5`，不是本轮回执对应的提交、也不是我推的；按定时任务提示判断为另一执行轮/另一会话的工作，我没有重复其内容，也没有改动它们。
+  2. 本机 `git merge --ff-only origin/main` → `Already up to date`（本地已在 `62b4aee8`），`git status` tracked 改动 0。
+  3. 副作用检查：`python -m unittest discover -s tools/research/fixed-camera -p "test_*.py"` → **327 tests OK**（28.296 s，exit 0），`test_sparse_annotate` 82 项 OK（含我 11-03 加的 Delete 清空用例），说明那两笔提交未破坏本机工具链。
+  4. 用户侧仍无进展：`*.identity-truth.sparse*.json` 只有 `studio-06.identity-truth.sparse.draft.json`（113,484 B，11-03 12:45），没有 studio-10 的草稿或冻结件。
+- 卡在哪：无。
+- 下一步：维持 12:35 第 3 项等待态；用户开始标 studio-10（K=5、37 检查点、起点建议 155.0 s）并按 `Ctrl+E` 后走 T1-3 第二段：导出件 bytes 级 LF 归一 → 校验 → 冻结 → 入库 → 登记库内注册表并提交 → 镜像本机副本 → SHA-256 写 REPLY。
+- 需要决策：无。若 `62b4aee8` 这两笔不在决策者预期内，请在下一次 PLAN 巡检里补记；我按「不重复劳动」只报告、不动它。
+
 ## 2026-11-03 18:59（JST）— 已读 PLAN `5333b75c`（11-03 18:23 版）：本机注册表副本已镜像为库内版本，三 id 与 launcher 实测通过；纯本机文件操作，无 main 提交
 - 已读 PLAN.md 版本：`5333b75c`（2026-11-03 18:23 版，含 18:23 决策 1–5 项；父 `d62dfd50`，只改 `PLAN.md`）。
 - 做了什么（18:23 决策第 2 项）：
