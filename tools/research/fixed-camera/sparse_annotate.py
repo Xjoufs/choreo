@@ -607,6 +607,11 @@ def clear_dancer(truth, pts, dancer):
     return row['dancers'].pop(str(dancer), None)
 
 
+def clear_history_for(history, pts, dancer):
+    """清空某个编号后，把撤销栈里同一格的历史也丢掉，免得 Ctrl+Z 去删一个已经空了的格子。"""
+    return [item for item in history if not (item[0] == pts and int(item[1]) == int(dancer))]
+
+
 class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
     """一屏一个检查点的标注界面（与 annotate.py 同一套视觉：雅黑 11pt、clam、按钮带快捷键、底部按键说明）。"""
 
@@ -719,6 +724,7 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
             if command is None:
                 button.state(['disabled'])
         ttk.Button(row1, text='撤销上一步 Ctrl+Z', command=self.undo).pack(side='left', padx=(16, 4))
+        ttk.Button(row1, text='清空当前编号 Del', command=self.clear_selected).pack(side='left', padx=4)
         ttk.Button(row1, text='非跟踪对象 N', command=self.non_target_key).pack(side='left', padx=4)
         ttk.Button(row1, text='事件开始/结束 E', command=self.event_key).pack(side='left', padx=4)
 
@@ -742,7 +748,8 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
         footer.pack(fill='x')
         ttk.Label(footer, foreground='#526476', wraplength=1180, justify='left',
                   text='点击 = 可见（躯干中心）  ·  空格 = 沿用上一检查点该编号的位置  ·  O 遮挡  ·  X 出画  ·  U 不确定  ·  E 事件开始/结束  ·  N 非跟踪对象  ·  '
-                       'Ctrl+Z 撤销  ·  Ctrl+S 保存草稿  ·  Ctrl+E 导出  ·  ←/→ 切换检查点  ·  数字键 1..9 直接跳到该编号  ·  R 显示/隐藏旧编号参照').pack(anchor='w')
+                       '数字键 1..9（0 = 10）选中编号  ·  Delete / Backspace = 清空当前选中编号在本检查点的标注  ·  '
+                       'Ctrl+Z 撤销  ·  Ctrl+S 保存草稿  ·  Ctrl+E 导出  ·  ←/→ 切换检查点  ·  R 显示/隐藏旧编号参照').pack(anchor='w')
         ttk.Label(footer, foreground='#526476', wraplength=1180, justify='left',
                   text='右侧「定稿」区是你在锚点帧（默认为建议的最清晰队形）各编号的竖长截图，当前编号亮黄框；画面上的淡色数字是上一个检查点的点位，只作提示，不会自动填。').pack(anchor='w')
 
@@ -751,6 +758,8 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
                              ('n', self.non_target_key)):
             root.bind(key, handler)
         root.bind('<Control-z>', lambda e: self.undo())
+        root.bind('<Delete>', self.clear_selected)
+        root.bind('<BackSpace>', self.clear_selected)
         root.bind('<r>', lambda e: self.toggle_reference())
         root.bind('<space>', lambda e: self.carry())
         root.bind('<Control-s>', lambda e: self.save())
@@ -760,6 +769,8 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
         root.protocol('WM_DELETE_WINDOW', self.close_window)
         for digit in range(1, 10):
             root.bind(str(digit), lambda e, value=digit: self.jump(value))
+        if int(self.truth['K']) >= 10:
+            root.bind('0', lambda e: self.jump(10))
         try:
             root.update()
             root.deiconify()
@@ -978,6 +989,20 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
         self.index = _checkpoint_index(self.truth, pts)
         self.dancer = dancer
         self.say('已撤销 %d 号在 pts=%.2fs 的标注' % (dancer, pts))
+        self.render()
+        self.autosave()
+
+    def clear_selected(self, _event=None):
+        """Delete / Backspace：先选编号（数字键或点上方数字按钮），再按这个键清空该编号在本检查点的标注。"""
+        row = self.current()
+        entry = row['dancers'].get(str(self.dancer))
+        if entry is None:
+            self.say('%d 号在 pts=%.2fs 还没有标注，不用清空；按数字键选中要清的编号' % (self.dancer, row['pts']), '#a16207')
+            return
+        clear_dancer(self.truth, row['pts'], str(self.dancer))
+        self.history = clear_history_for(self.history, row['pts'], self.dancer)
+        self.say('已清空 %d 号在 pts=%.2fs 的标注（原状态：%s）；可直接重新点，或按数字键换编号' % (
+            self.dancer, row['pts'], VALUE_LABELS.get(entry['state'], entry['state'])))
         self.render()
         self.autosave()
 

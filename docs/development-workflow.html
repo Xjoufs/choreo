@@ -239,6 +239,10 @@ npm.cmd run test:verification-runner</code></pre>
     <section id="latest" aria-labelledby="latest-heading">
       <h2 id="latest-heading"><span>07</span>最新验证记录</h2>
 
+      <h3>2026-11-03 · 稀疏标注界面新增「选中编号后清空」并核对 studio-10 就绪（Asia/Tokyo）</h3>
+      <p>按用户要求补上按编号清空：<code>clear_selected()</code> 绑到 <code>Delete</code> / <code>BackSpace</code>，先用数字键或右侧数字按钮选中编号、再按该键清掉这个编号在本检查点的状态；空号只提示不写盘。新增纯函数 <code>clear_history_for()</code> 同步丢弃撤销栈里同一格的历史，<code>0</code> 键选 10 号，底部按键说明与「清空当前编号 Del」按钮同步更新。仅在 <code>tools/research/fixed-camera/sparse_annotate.py</code> 与其测试内改动，未动报告/导出/GUI 其他区域。</p>
+      <p>证据：<code>python -m unittest discover -s tools/research/fixed-camera -p "test_*.py"</code> → 310 tests OK（其中 <code>test_sparse_annotate</code> 77，新增 5 例覆盖清空与撤销栈过滤）；以 Tk 实窗口（构造后立即 withdraw、50 ms 后销毁）加载 studio-10 包，K=5、37 个检查点，<code>Delete</code>/<code>BackSpace</code> 绑定与 <code>clear_selected</code> 均存在，无草稿写入。人工点击清空与整段标注流程本轮未执行，仍需用户在实际窗口中验收。</p>
+
       <h3>2026-10-21 · studio-06 的 ID10 锚点人工确认 d007（Asia/Tokyo）</h3>
       <p>用户明确选择 <code>f001100-d007</code>。仅在<a href="../.tmp-tests/research/2026-10-13-fixed-camera-tracking/policy-transaction/studio06-anchor10-20261021/MODIFIED_FILE.json">新草稿副本</a>将 <code>/setup/9/bbox</code> 改为该检测框；1100帧的既有人审行本来已引用d007，故23880条truth和其他11个setup均不变。原草稿、BUNDLE及studio-10冻结v2哈希保持不变，未创建v3、未重跑全片续接，身份审核仍暂停。专用入口改为加载新副本并显示锚点已确认。</p>
       <p>同一真实草稿加载校验：BASELINE为setup与d007不一致（exit2），MODIFIED一致（exit0），ROLLBACK恢复不一致（exit2），回滚字节哈希等于原稿；JSON Patch重建得到同一修改副本。入口--check实际读取新副本、d007框和1100帧原片，未保存图片，GUI本轮未执行。<a href="../.tmp-tests/research/2026-10-13-fixed-camera-tracking/policy-transaction/studio06-anchor10-20261021/VERIFICATION.txt">完整事务证据</a>已附入既有四角色证据账；<code>npm.cmd run verify:workflow</code>退出0，<a href="../.tmp-tests/verification/2026-10-20T19-05-18-408Z-workflow-cea1afdb/report.json">本轮报告</a>。浏览器、iPhone与全片身份质量未在此验收。</p>

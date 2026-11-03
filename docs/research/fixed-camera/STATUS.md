@@ -78,3 +78,8 @@
   - 第二组（与 ultralytics 实物对拍，`--against-ultralytics`，ultralytics 8.4.104）：`LetterBox((960,960), auto=False, scale_fill=False, scaleup=True, center=True, stride=32)` 实际灰边 studio-05 = left 0 / top 210 / 960×540、studio-10 = left 0 / top 210 / 960×540，**与脚本参数完全一致（pad_mismatch 空）**；`scale_boxes` / `scale_coords` 反算最大误差均为 0.0 px。注意 8.4.104 的参数名是 `scale_fill`（不是旧版的 `scaleFill`）。
 
 
+## 稀疏标注界面（2026-11-03）
+
+- 按键：数字 `1..9`（`0` = 10）选中编号；`Delete` / `BackSpace` 清空**当前选中编号**在本检查点的状态（清空后可直接重点，也可换编号）；`Ctrl+Z` 撤销上一步；`空格` 沿用上一检查点的虚影；`O`/`X`/`U` 遮挡/出画/不确定；`E` 事件开始或结束；`N` 非跟踪对象；`Ctrl+S` 保存草稿；`Ctrl+E` 导出；`←`/`→` 切换检查点；`R` 显隐旧编号参照。
+- 清空只动「本检查点 × 当前编号」一格，并同步丢弃撤销栈里同一格的历史，避免 `Ctrl+Z` 去删已经空掉的格子；编号在本点还没标时只给提示、不写盘。
+- studio-10 就绪：`studio-10-pilot/BUNDLE.json`（1920×1080、5366 帧、`hz` 缺省按 10）、策略声明 K=5、37 个检查点（0–175 每 5 s + 178.833）；Tk 构造冒烟通过（K=5、绑定存在、无草稿写入）；起点建议 155.0 s（该帧 NMS 后 5 人）。历史编号参照来自已冻结的逐帧 v1 真值（橙色虚线框）。

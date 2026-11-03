@@ -285,6 +285,59 @@ class UndoTests(unittest.TestCase):
         self.assertIsNone(sa.clear_dancer(truth, 0.0, '1'))
 
 
+class ClearSelectedTests(unittest.TestCase):
+    """Delete 清空：先按数字键选编号，再清掉该编号在本检查点的状态。"""
+
+    def test_clear_only_matching_entries_in_history(self):
+        history = [(0.0, 1), (5.0, 1), (0.0, 2), (0.0, 1)]
+        self.assertEqual(sa.clear_history_for(history, 0.0, 1), [(5.0, 1), (0.0, 2)])
+        self.assertEqual(sa.clear_history_for(history, 5.0, 2), history)
+
+    def test_clear_then_repoint_same_number(self):
+        truth = make_truth(k=3, duration=5.0)
+        sa.set_dancer(truth, 0.0, 2, 'visible', [0.4, 0.5], [40, 50])
+        sa.set_dancer(truth, 0.0, 3, 'occluded')
+        removed = sa.clear_dancer(truth, 0.0, '2')
+        self.assertEqual(removed['state'], 'visible')
+        self.assertEqual(sorted(truth['checkpoints'][0]['dancers']), ['3'])
+        sa.set_dancer(truth, 0.0, 2, 'visible', [0.6, 0.5], [60, 50])
+        self.assertEqual(truth['checkpoints'][0]['dancers']['2']['point_xy_norm'], [0.6, 0.5])
+
+    def test_clear_history_keeps_other_checkpoints(self):
+        history = [(0.0, 3), (5.0, 3), (10.0, 3)]
+        self.assertEqual(sa.clear_history_for(history, 5.0, 3), [(0.0, 3), (10.0, 3)])
+
+    def stub_app(self, truth):
+        app = sa.SparseAnnotationApp.__new__(sa.SparseAnnotationApp)
+        app.truth, app.index, app.dancer = truth, 0, 2
+        app.history = [(0.0, 2), (0.0, 3)]
+        app.said, app.rendered, app.saved = [], 0, 0
+        app.say = lambda text, colour='#166534': app.said.append(text)
+        app.render = lambda: setattr(app, 'rendered', app.rendered + 1)
+        app.autosave = lambda: setattr(app, 'saved', app.saved + 1)
+        return app
+
+    def test_clear_selected_drops_only_that_number(self):
+        truth = make_truth(k=4, duration=5.0)
+        sa.set_dancer(truth, 0.0, 2, 'visible', [0.4, 0.5], [40, 50])
+        sa.set_dancer(truth, 0.0, 3, 'occluded')
+        app = self.stub_app(truth)
+        app.clear_selected()
+        self.assertNotIn('2', truth['checkpoints'][0]['dancers'])
+        self.assertIn('3', truth['checkpoints'][0]['dancers'])
+        self.assertEqual(app.history, [(0.0, 3)])
+        self.assertEqual((app.rendered, app.saved), (1, 1))
+        self.assertIn('已清空 2 号', app.said[0])
+
+    def test_clear_selected_on_empty_number_does_not_touch_disk(self):
+        truth = make_truth(k=4, duration=5.0)
+        app = self.stub_app(truth)
+        app.clear_selected()
+        self.assertEqual(truth['checkpoints'][0]['dancers'], {})
+        self.assertEqual((app.rendered, app.saved), (0, 0))
+        self.assertIn('还没有标注', app.said[0])
+
+
 class ReferenceTests(unittest.TestCase):
     def dense(self):
         return {'frames': [
