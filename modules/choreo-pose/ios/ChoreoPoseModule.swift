@@ -99,10 +99,11 @@ public class ChoreoPoseModule: Module {
         ]
       }
       let timestamp = CMTimeGetSeconds(actualTime)
-      let detectionCandidates = try detector.detect(
+      let rawCandidates = try detector.detect(
         cgImage: cgImage,
         timestampMilliseconds: Int(timestamp * 1000.0)
       )
+      let detectionCandidates = rawCandidates.filter { $0.confidence >= detector.trackingMinimumConfidence }
       let observations = targetPoints == nil
         ? Array(detectionCandidates.sorted { $0.confidence > $1.confidence }.prefix(min(expectedPeople + 1, 8)))
         : detectionCandidates
@@ -119,7 +120,7 @@ public class ChoreoPoseModule: Module {
           "height": Double(cgImage.height)
         ],
         "detectionCount": observations.count,
-        "rawDetectionCount": detectionCandidates.count,
+        "rawDetectionCount": rawCandidates.count,
         "detectionCandidates": detectionCandidates.map { $0.dictionary(includeKeypoints: includeKeypoints) },
         "persons": tracked.persons.map { $0.dictionary(includeKeypoints: includeKeypoints) },
         "identityBreaks": tracked.identityBreaks.map(\.dictionary),
@@ -204,9 +205,10 @@ public class ChoreoPoseModule: Module {
           return true
         }
 
-        let detectionCandidates = try detector.detect(
+        let rawCandidates = try detector.detect(
           cgImage: cgImage, timestampMilliseconds: Int(timestamp * 1000.0)
         )
+        let detectionCandidates = rawCandidates.filter { $0.confidence >= detector.trackingMinimumConfidence }
         let tracked = try tracker.update(
           cgImage: cgImage, detections: detectionCandidates,
           timestamp: timestamp, expectedPeople: expectedPeople
@@ -216,7 +218,7 @@ public class ChoreoPoseModule: Module {
         frames.append([
           "timestamp": timestamp, "imageSize": imageSize,
           "detectionCount": detectionCandidates.count,
-          "rawDetectionCount": detectionCandidates.count,
+          "rawDetectionCount": rawCandidates.count,
           "detectionCandidates": detectionCandidates.map { $0.dictionary(includeKeypoints: includeKeypoints) },
           "persons": tracked.persons.map { $0.dictionary(includeKeypoints: includeKeypoints) },
           "identityBreaks": (pendingBreaks + tracked.identityBreaks).map(\.dictionary),

@@ -103,5 +103,11 @@ struct NativePoseTrackingResult {
 
 protocol NativePoseDetector {
   var modelName: String { get }
+  /// 送进跟踪器与导出前的候选置信度下限；解码阈值另由各检测器自定。
+  var trackingMinimumConfidence: Double { get }
   func detect(cgImage: CGImage, timestampMilliseconds: Int) throws -> [DetectionObservation]
+}
+
+extension NativePoseDetector {
+  var trackingMinimumConfidence: Double { 0 }
 }

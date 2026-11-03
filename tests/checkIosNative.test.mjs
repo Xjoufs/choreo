@@ -125,6 +125,7 @@ request["engine"]
 case .vision2D
 case .mediaPipe
 ${options.frameSampling ?? "Int(ceil(durationSeconds / frameStep))\ncgImage = try generator.copyCGImage\ncatch {"}
+${options.candidateFloor ?? "let detectionCandidates = rawCandidates.filter { $0.confidence >= detector.trackingMinimumConfidence }\nlet detectionCandidates = rawCandidates.filter { $0.confidence >= detector.trackingMinimumConfidence }"}
 ${options.observationCap ?? "let observations = targetPoints == nil ? Array(detectionCandidates.sorted { $0.confidence > $1.confidence }.prefix(min(expectedPeople + 1, 8))) : detectionCandidates"}
 `,
     "utf8",
@@ -136,7 +137,7 @@ ${options.observationCap ?? "let observations = targetPoints == nil ? Array(dete
   );
   await writeFile(
     join(root, "modules/choreo-pose/ios/YoloPoseDetector.swift"),
-    `mlmodelc yolo26s-pose-960 MLModel(contentsOf:)\n${options.yoloFlip ? "context.scaleBy(x: 1, y: -1)\n" : ""}`,
+    `mlmodelc yolo26s-pose-960 MLModel(contentsOf:)\n${options.yoloFloor ?? "static let trackingConfidenceFloor = 0.1"}\n${options.yoloFlip ? "context.scaleBy(x: 1, y: -1)\n" : ""}`,
     "utf8",
   );
   await writeFile(
@@ -409,6 +410,24 @@ assert.equal(
   yoloFlip.checks.some((check) => check.id === "yolo-letterbox-orientation" && !check.ok),
   true,
   "readiness must reject drawing the YOLO input upside down",
+);
+
+const yoloUnfilteredRoot = await createProject({
+  candidateFloor: "let detectionCandidates = rawCandidates.filter { $0.confidence >= detector.trackingMinimumConfidence }",
+});
+const yoloUnfiltered = await createIosNativeReadinessReport(yoloUnfilteredRoot);
+assert.equal(
+  yoloUnfiltered.checks.some((check) => check.id === "yolo-tracking-floor" && !check.ok),
+  true,
+  "readiness must reject an analysis path that feeds unfiltered YOLO candidates to the tracker",
+);
+
+const yoloNoFloorRoot = await createProject({ yoloFloor: "static let confidenceThreshold = 0.001" });
+const yoloNoFloor = await createIosNativeReadinessReport(yoloNoFloorRoot);
+assert.equal(
+  yoloNoFloor.checks.some((check) => check.id === "yolo-tracking-floor" && !check.ok),
+  true,
+  "readiness must reject a YOLO detector without the 0.1 tracking floor",
 );
 
 const legacyVisionKeyRoot = await createProject({ legacyVisionJointName: true });

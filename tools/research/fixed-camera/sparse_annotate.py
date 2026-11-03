@@ -607,6 +607,44 @@ def clear_dancer(truth, pts, dancer):
     return row['dancers'].pop(str(dancer), None)
 
 
+def snapshot_dancer(truth, pts, dancer):
+    """改写前记下这一格原来的状态（没有则 None），供撤销恢复。"""
+    row = truth['checkpoints'][_checkpoint_index(truth, pts)]
+    entry = row['dancers'].get(str(dancer))
+    return copy.deepcopy(entry) if entry is not None else None
+
+
+def undo_last(truth, history):
+    """弹出撤销栈最后一步：格子原本有状态就恢复原值，原本为空才删掉。
+
+    栈项是 (pts, dancer[, previous])；旧的两元组项按「原本为空」处理。
+    """
+    item = history.pop()
+    pts, dancer = item[0], item[1]
+    previous = item[2] if len(item) > 2 else None
+    row = truth['checkpoints'][_checkpoint_index(truth, pts)]
+    if previous is None:
+        row['dancers'].pop(str(dancer), None)
+    else:
+        row['dancers'][str(dancer)] = copy.deepcopy(previous)
+    return pts, dancer, previous
+
+
+def export_frozen(truth, repo_root):
+    """冻结件写到仓库根 `<id>.identity-truth.sparse.json`：已有不同内容先归档，再原子替换。"""
+    repo_root = Path(repo_root)
+    path = repo_root / f"{truth['source_id']}.identity-truth.sparse.json"
+    text = to_json(truth) + '\n'
+    archived = None
+    if path.exists() and path.read_text(encoding='utf-8') != text:
+        archive_dir = repo_root / ARCHIVE_RELATIVE
+        archive_dir.mkdir(parents=True, exist_ok=True)
+        archived = archive_dir / f"{truth['source_id']}.identity-truth.sparse.{utc_stamp()}.json"
+        archived.write_bytes(path.read_bytes())
+    save_text_atomic(text, path)
+    return path, archived
+
+
 def clear_history_for(history, pts, dancer):
     """清空某个编号后，把撤销栈里同一格的历史也丢掉，免得 Ctrl+Z 去删一个已经空了的格子。"""
     return [item for item in history if not (item[0] == pts and int(item[1]) == int(dancer))]
@@ -917,8 +955,9 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
         width, height = self.display
         norm = [min(1.0, max(0.0, event.x / width)), min(1.0, max(0.0, event.y / height))]
         px = [norm[0] * self.image_size[0], norm[1] * self.image_size[1]]
+        previous = snapshot_dancer(self.truth, row['pts'], self.dancer)
         set_dancer(self.truth, row['pts'], self.dancer, 'visible', norm, px)
-        self.history.append((row['pts'], self.dancer))
+        self.history.append((row['pts'], self.dancer, previous))
         if self.index == self.anchor_index and self.current_image is not None:
             visible = [e for e in row['dancers'].values() if e['state'] == 'visible']
             if len(visible) == int(self.truth['K']):
@@ -932,8 +971,9 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
         self.autosave()
 
     def mark(self, state):
+        previous = snapshot_dancer(self.truth, self.current()['pts'], self.dancer)
         set_dancer(self.truth, self.current()['pts'], self.dancer, state)
-        self.history.append((self.current()['pts'], self.dancer))
+        self.history.append((self.current()['pts'], self.dancer, previous))
         self.say('%d 号标为 %s' % (self.dancer, VALUE_LABELS.get(state, state)))
         self.advance()
         self.autosave()
@@ -955,8 +995,9 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
             self.say('这个检查点没有可沿用的虚影（或虚影位置不在任何检测框内），请重新点击', '#a16207')
             return
         px = [norm[0] * self.image_size[0], norm[1] * self.image_size[1]]
+        previous = snapshot_dancer(self.truth, row['pts'], self.dancer)
         set_dancer(self.truth, row['pts'], self.dancer, 'visible', norm, px)
-        self.history.append((row['pts'], self.dancer))
+        self.history.append((row['pts'], self.dancer, previous))
         self.advance()
         self.autosave()
 
@@ -984,11 +1025,14 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
         if not self.history:
             self.say('没有可撤销的步骤', '#a16207')
             return
-        pts, dancer = self.history.pop()
-        clear_dancer(self.truth, pts, str(dancer))
+        pts, dancer, previous = undo_last(self.truth, self.history)
         self.index = _checkpoint_index(self.truth, pts)
         self.dancer = dancer
-        self.say('已撤销 %d 号在 pts=%.2fs 的标注' % (dancer, pts))
+        if previous is None:
+            self.say('已撤销 %d 号在 pts=%.2fs 的标注' % (dancer, pts))
+        else:
+            self.say('已撤销 %d 号在 pts=%.2fs 的改动，恢复为%s' % (
+                dancer, pts, VALUE_LABELS.get(previous['state'], previous['state'])))
         self.render()
         self.autosave()
 
@@ -1119,8 +1163,11 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
                      % (len(problems), problems[0]), '#b91c1c')
             return None
         freeze(self.truth)
-        path = save(self.truth, f"{self.truth['source_id']}.identity-truth.sparse.json")
-        self.say('已导出冻结真值：%s' % path)
+        path, archived = export_frozen(self.truth, self.repo_root)
+        if archived is not None:
+            self.say('已导出冻结真值：%s（原文件已归档到 %s）' % (path, archived))
+        else:
+            self.say('已导出冻结真值：%s' % path)
         return path
 
 
@@ -1132,7 +1179,7 @@ def main(argv=None):
     parser.add_argument('--k', type=int, default=None, help='主舞人数；bundle 没有该字段时必须给')
     args = parser.parse_args(argv)
     import tkinter as tk
-    repo_root = Path.cwd()
+    repo_root = Path(__file__).resolve().parents[3]
     truth_path, renamed = args.truth, None
     if truth_path is None:
         meta = json.loads(Path(args.bundle).read_text(encoding='utf-8'))

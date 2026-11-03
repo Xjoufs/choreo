@@ -162,6 +162,18 @@ export async function createIosNativeReadinessReport(rootDir = ROOT) {
   );
 
   checks.push(
+    /trackingConfidenceFloor\s*=\s*0\.1\b/.test(yoloDetector) &&
+      (uncommentedSwiftModule.match(/rawCandidates\.filter\s*\{\s*\$0\.confidence\s*>=\s*detector\.trackingMinimumConfidence\s*\}/g) ?? []).length === 2
+      ? pass("yolo-tracking-floor", "YOLO tracking floor", "Both analysis paths drop YOLO candidates below the desktop 0.1 floor before tracking and export.")
+      : fail(
+          "yolo-tracking-floor",
+          "YOLO tracking floor",
+          "YOLO candidates decoded at 0.001 reach the tracker or export without the desktop 0.1 confidence floor.",
+          "Keep YoloPoseDetector.trackingConfidenceFloor = 0.1 and filter rawCandidates by detector.trackingMinimumConfidence in both ChoreoPoseModule analysis paths.",
+        ),
+  );
+
+  checks.push(
     poseModels.includes('case yolo = "yolo"')
       ? pass("yolo-engine", "YOLO engine enum", 'NativePoseModels.swift declares case yolo = "yolo".')
       : fail(

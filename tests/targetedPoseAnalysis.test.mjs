@@ -80,7 +80,9 @@ test("native source boundary: selected targets consume sequential frames before 
   assert.match(source, /autoreleasepool/);
   assert.match(source, /if !shouldSample[\s\S]*?tracker\.advance[\s\S]*?return true/);
   const selectedLoop = source.slice(source.indexOf("private static func analyzeSelectedVideo"), source.indexOf("private static func makeDetector"));
-  assert.ok(selectedLoop.indexOf("tracker.advance") < selectedLoop.indexOf("let detectionCandidates = try detector.detect"));
+  const advanceAt = selectedLoop.indexOf("tracker.advance");
+  const detectAt = selectedLoop.indexOf("let rawCandidates = try detector.detect");
+  assert.ok(advanceAt >= 0 && detectAt >= 0 && advanceAt < detectAt);
   assert.equal((source.match(/private static func analyzeSelectedVideo\(/g) ?? []).length, 1);
   assert.equal((source.match(/private final class NativePoseFrameReader/g) ?? []).length, 1);
   assert.match(source, /"mode": "continuous-video-frames"/);

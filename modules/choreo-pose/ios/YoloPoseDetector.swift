@@ -14,6 +14,9 @@ final class YoloPoseDetector: NativePoseDetector {
   static let resourceName = "yolo26s-pose-960"
   static let inputSize = 960
   static let confidenceThreshold = 0.001
+  /// 与桌面研究链一致：检测缓存 `contract.detector.confidence = 0.1`、跟踪器 `min_conf = .1`
+  /// （`prepare_pilot.py`）。0.001 只是解码阈值，低于 0.1 的候选不进跟踪器也不导出。
+  static let trackingConfidenceFloor = 0.1
   static let maxDetections = 300
   static let keypointCount = 17
   static let outputColumns = 57
@@ -74,6 +77,7 @@ final class YoloPoseDetector: NativePoseDetector {
   }
 
   var modelName: String { "yolo26s-pose-960-coreml" }
+  var trackingMinimumConfidence: Double { Self.trackingConfidenceFloor }
 
   func detect(cgImage: CGImage, timestampMilliseconds: Int) throws -> [DetectionObservation] {
     _ = timestampMilliseconds

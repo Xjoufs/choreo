@@ -329,6 +329,45 @@ class ClearSelectedTests(unittest.TestCase):
         self.assertEqual((app.rendered, app.saved), (1, 1))
         self.assertIn('已清空 2 号', app.said[0])
 
+    def test_undo_after_remark_restores_previous_state(self):
+        """已标 visible 的格子改标遮挡后 Ctrl+Z，应回到原 visible 点，而不是整格删掉。"""
+        truth = make_truth(k=4, duration=5.0)
+        sa.set_dancer(truth, 0.0, 2, 'visible', [0.4, 0.5], [40, 50])
+        app = self.stub_app(truth)
+        app.history = [(0.0, 2)]
+        app.mark('occluded')
+        self.assertEqual(truth['checkpoints'][0]['dancers']['2']['state'], 'occluded')
+        app.undo()
+        entry = truth['checkpoints'][0]['dancers'].get('2')
+        self.assertIsNotNone(entry)
+        self.assertEqual(entry['state'], 'visible')
+        self.assertEqual(entry['point_xy_norm'], [0.4, 0.5])
+        app.undo()
+        self.assertNotIn('2', truth['checkpoints'][0]['dancers'])
+
+    def test_export_writes_under_repo_root_and_archives_previous_export(self):
+        truth = make_truth(k=1, duration=5.0)
+        for row in truth['checkpoints']:
+            sa.set_dancer(truth, row['pts'], 1, 'occluded')
+        with tempfile.TemporaryDirectory() as repo, tempfile.TemporaryDirectory() as elsewhere:
+            previous_cwd = os.getcwd()
+            os.chdir(elsewhere)
+            try:
+                app = self.stub_app(truth)
+                app.repo_root = Path(repo)
+                target = Path(repo) / 'studio-XX.identity-truth.sparse.json'
+                target.write_text('{"old": true}\n', encoding='utf-8')
+                path = app.export()
+            finally:
+                os.chdir(previous_cwd)
+            self.assertEqual(Path(path).resolve(), target.resolve())
+            self.assertEqual(sa.load(target)['review_status'], 'frozen')
+            self.assertEqual(os.listdir(elsewhere), [])
+            archived = list((Path(repo) / sa.ARCHIVE_RELATIVE).glob('studio-XX.identity-truth.sparse.*.json'))
+            self.assertEqual(len(archived), 1)
+            self.assertEqual(archived[0].read_text(encoding='utf-8'), '{"old": true}\n')
+            self.assertFalse(target.with_name(target.name + '.tmp').exists())
+
     def test_clear_selected_on_empty_number_does_not_touch_disk(self):
         truth = make_truth(k=4, duration=5.0)
         app = self.stub_app(truth)
