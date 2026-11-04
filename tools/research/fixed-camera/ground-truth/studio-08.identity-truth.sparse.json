@@ -1,0 +1,2153 @@
+{
+  "schema": "choreostage-sparse-identity-truth-v1",
+  "source_id": "studio-08",
+  "source_sha256": "6df74a779dbd8328a72e6c6dee7a709f642997514d67f5e9033fe1a888e8ef4b",
+  "image_size": [
+    640,
+    360
+  ],
+  "K": 4,
+  "setup_pts": 0.0,
+  "formal_start_pts": null,
+  "checkpoint_interval_seconds": 5.0,
+  "detection_hz": 10.0,
+  "video_fps": 30.0,
+  "checkpoints": [
+    {
+      "pts": 0.0,
+      "source_frame_index": 0,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "out_of_view",
+          "point_xy_norm": null,
+          "point_xy_px": null
+        },
+        "2": {
+          "state": "out_of_view",
+          "point_xy_norm": null,
+          "point_xy_px": null
+        },
+        "3": {
+          "state": "out_of_view",
+          "point_xy_norm": null,
+          "point_xy_px": null
+        },
+        "4": {
+          "state": "out_of_view",
+          "point_xy_norm": null,
+          "point_xy_px": null
+        }
+      }
+    },
+    {
+      "pts": 5.0,
+      "source_frame_index": 150,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "occluded",
+          "point_xy_norm": null,
+          "point_xy_px": null
+        },
+        "2": {
+          "state": "occluded",
+          "point_xy_norm": null,
+          "point_xy_px": null
+        },
+        "3": {
+          "state": "occluded",
+          "point_xy_norm": null,
+          "point_xy_px": null
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.490584,
+            0.345716
+          ],
+          "point_xy_px": [
+            313.974,
+            124.458
+          ]
+        }
+      }
+    },
+    {
+      "pts": 10.0,
+      "source_frame_index": 300,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "occluded",
+          "point_xy_norm": null,
+          "point_xy_px": null
+        },
+        "2": {
+          "state": "occluded",
+          "point_xy_norm": null,
+          "point_xy_px": null
+        },
+        "3": {
+          "state": "occluded",
+          "point_xy_norm": null,
+          "point_xy_px": null
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.490411,
+            0.336786
+          ],
+          "point_xy_px": [
+            313.863,
+            121.243
+          ]
+        }
+      }
+    },
+    {
+      "pts": 15.0,
+      "source_frame_index": 450,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "occluded",
+          "point_xy_norm": null,
+          "point_xy_px": null
+        },
+        "2": {
+          "state": "occluded",
+          "point_xy_norm": null,
+          "point_xy_px": null
+        },
+        "3": {
+          "state": "occluded",
+          "point_xy_norm": null,
+          "point_xy_px": null
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.49045,
+            0.346832
+          ],
+          "point_xy_px": [
+            313.888,
+            124.859
+          ]
+        }
+      }
+    },
+    {
+      "pts": 20.0,
+      "source_frame_index": 600,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.40408,
+            0.38769
+          ],
+          "point_xy_px": [
+            258.611,
+            139.568
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.47673,
+            0.340883
+          ],
+          "point_xy_px": [
+            305.107,
+            122.718
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.525788,
+            0.411822
+          ],
+          "point_xy_px": [
+            336.505,
+            148.256
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.633675,
+            0.385608
+          ],
+          "point_xy_px": [
+            405.552,
+            138.819
+          ]
+        }
+      }
+    },
+    {
+      "pts": 25.0,
+      "source_frame_index": 750,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.349734,
+            0.409499
+          ],
+          "point_xy_px": [
+            223.83,
+            147.42
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.463853,
+            0.385862
+          ],
+          "point_xy_px": [
+            296.866,
+            138.91
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.561669,
+            0.488269
+          ],
+          "point_xy_px": [
+            359.468,
+            175.777
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.65711,
+            0.398662
+          ],
+          "point_xy_px": [
+            420.55,
+            143.518
+          ]
+        }
+      }
+    },
+    {
+      "pts": 30.0,
+      "source_frame_index": 900,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.267852,
+            0.42806
+          ],
+          "point_xy_px": [
+            171.425,
+            154.102
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.380125,
+            0.392859
+          ],
+          "point_xy_px": [
+            243.28,
+            141.429
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.455946,
+            0.536227
+          ],
+          "point_xy_px": [
+            291.805,
+            193.042
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.581066,
+            0.414537
+          ],
+          "point_xy_px": [
+            371.882,
+            149.233
+          ]
+        }
+      }
+    },
+    {
+      "pts": 35.0,
+      "source_frame_index": 1050,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.392106,
+            0.475862
+          ],
+          "point_xy_px": [
+            250.948,
+            171.31
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.555992,
+            0.414098
+          ],
+          "point_xy_px": [
+            355.835,
+            149.075
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.444333,
+            0.448364
+          ],
+          "point_xy_px": [
+            284.373,
+            161.411
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.517243,
+            0.361056
+          ],
+          "point_xy_px": [
+            331.036,
+            129.98
+          ]
+        }
+      }
+    },
+    {
+      "pts": 40.0,
+      "source_frame_index": 1200,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.586634,
+            0.552181
+          ],
+          "point_xy_px": [
+            375.446,
+            198.785
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.69776,
+            0.451333
+          ],
+          "point_xy_px": [
+            446.567,
+            162.48
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.364005,
+            0.452945
+          ],
+          "point_xy_px": [
+            232.963,
+            163.06
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.491504,
+            0.379815
+          ],
+          "point_xy_px": [
+            314.563,
+            136.734
+          ]
+        }
+      }
+    },
+    {
+      "pts": 45.0,
+      "source_frame_index": 1350,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.523759,
+            0.423541
+          ],
+          "point_xy_px": [
+            335.205,
+            152.475
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.396095,
+            0.393628
+          ],
+          "point_xy_px": [
+            253.501,
+            141.706
+          ]
+        },
+        "3": {
+          "state": "occluded",
+          "point_xy_norm": null,
+          "point_xy_px": null
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.625221,
+            0.400462
+          ],
+          "point_xy_px": [
+            400.141,
+            144.166
+          ]
+        }
+      }
+    },
+    {
+      "pts": 50.0,
+      "source_frame_index": 1500,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.554964,
+            0.434685
+          ],
+          "point_xy_px": [
+            355.177,
+            156.487
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.386941,
+            0.421657
+          ],
+          "point_xy_px": [
+            247.642,
+            151.796
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.463076,
+            0.438221
+          ],
+          "point_xy_px": [
+            296.369,
+            157.76
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.630059,
+            0.438741
+          ],
+          "point_xy_px": [
+            403.237,
+            157.947
+          ]
+        }
+      }
+    },
+    {
+      "pts": 55.0,
+      "source_frame_index": 1650,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.63226,
+            0.395315
+          ],
+          "point_xy_px": [
+            404.647,
+            142.313
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.505661,
+            0.395084
+          ],
+          "point_xy_px": [
+            323.623,
+            142.23
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.56854,
+            0.391329
+          ],
+          "point_xy_px": [
+            363.865,
+            140.878
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.703885,
+            0.4001
+          ],
+          "point_xy_px": [
+            450.486,
+            144.036
+          ]
+        }
+      }
+    },
+    {
+      "pts": 60.0,
+      "source_frame_index": 1800,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.678736,
+            0.467309
+          ],
+          "point_xy_px": [
+            434.391,
+            168.231
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.49186,
+            0.439875
+          ],
+          "point_xy_px": [
+            314.791,
+            158.355
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.585506,
+            0.453237
+          ],
+          "point_xy_px": [
+            374.724,
+            163.165
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.778048,
+            0.468053
+          ],
+          "point_xy_px": [
+            497.951,
+            168.499
+          ]
+        }
+      }
+    },
+    {
+      "pts": 65.0,
+      "source_frame_index": 1950,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.619526,
+            0.417636
+          ],
+          "point_xy_px": [
+            396.497,
+            150.349
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.291898,
+            0.47724
+          ],
+          "point_xy_px": [
+            186.815,
+            171.806
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.453857,
+            0.41152
+          ],
+          "point_xy_px": [
+            290.468,
+            148.147
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.805914,
+            0.475601
+          ],
+          "point_xy_px": [
+            515.785,
+            171.216
+          ]
+        }
+      }
+    },
+    {
+      "pts": 70.0,
+      "source_frame_index": 2100,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.572641,
+            0.375552
+          ],
+          "point_xy_px": [
+            366.49,
+            135.199
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.371907,
+            0.416536
+          ],
+          "point_xy_px": [
+            238.021,
+            149.953
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.481573,
+            0.500979
+          ],
+          "point_xy_px": [
+            308.207,
+            180.353
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.706095,
+            0.429421
+          ],
+          "point_xy_px": [
+            451.901,
+            154.592
+          ]
+        }
+      }
+    },
+    {
+      "pts": 75.0,
+      "source_frame_index": 2250,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.658707,
+            0.396846
+          ],
+          "point_xy_px": [
+            421.572,
+            142.865
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.448117,
+            0.479443
+          ],
+          "point_xy_px": [
+            286.795,
+            172.6
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.307864,
+            0.400261
+          ],
+          "point_xy_px": [
+            197.033,
+            144.094
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.51597,
+            0.347207
+          ],
+          "point_xy_px": [
+            330.221,
+            124.995
+          ]
+        }
+      }
+    },
+    {
+      "pts": 80.0,
+      "source_frame_index": 2400,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.686197,
+            0.430769
+          ],
+          "point_xy_px": [
+            439.166,
+            155.077
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.457649,
+            0.532255
+          ],
+          "point_xy_px": [
+            292.895,
+            191.612
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.33625,
+            0.422224
+          ],
+          "point_xy_px": [
+            215.2,
+            152.001
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.566903,
+            0.355567
+          ],
+          "point_xy_px": [
+            362.818,
+            128.004
+          ]
+        }
+      }
+    },
+    {
+      "pts": 85.0,
+      "source_frame_index": 2550,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.373836,
+            0.385937
+          ],
+          "point_xy_px": [
+            239.255,
+            138.937
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.615665,
+            0.388444
+          ],
+          "point_xy_px": [
+            394.026,
+            139.84
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.518231,
+            0.360519
+          ],
+          "point_xy_px": [
+            331.668,
+            129.787
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.472896,
+            0.440992
+          ],
+          "point_xy_px": [
+            302.654,
+            158.757
+          ]
+        }
+      }
+    },
+    {
+      "pts": 90.0,
+      "source_frame_index": 2700,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.385951,
+            0.375178
+          ],
+          "point_xy_px": [
+            247.008,
+            135.064
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.583085,
+            0.386589
+          ],
+          "point_xy_px": [
+            373.174,
+            139.172
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.520397,
+            0.380206
+          ],
+          "point_xy_px": [
+            333.054,
+            136.874
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.454491,
+            0.380161
+          ],
+          "point_xy_px": [
+            290.874,
+            136.858
+          ]
+        }
+      }
+    },
+    {
+      "pts": 95.0,
+      "source_frame_index": 2850,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.385645,
+            0.377733
+          ],
+          "point_xy_px": [
+            246.812,
+            135.984
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.589542,
+            0.378302
+          ],
+          "point_xy_px": [
+            377.307,
+            136.189
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.517629,
+            0.37507
+          ],
+          "point_xy_px": [
+            331.283,
+            135.025
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.455492,
+            0.371738
+          ],
+          "point_xy_px": [
+            291.515,
+            133.826
+          ]
+        }
+      }
+    },
+    {
+      "pts": 100.0,
+      "source_frame_index": 3000,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.402286,
+            0.402605
+          ],
+          "point_xy_px": [
+            257.463,
+            144.938
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.625454,
+            0.411152
+          ],
+          "point_xy_px": [
+            400.29,
+            148.015
+          ]
+        },
+        "3": {
+          "state": "occluded",
+          "point_xy_norm": null,
+          "point_xy_px": null
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.514551,
+            0.451632
+          ],
+          "point_xy_px": [
+            329.312,
+            162.587
+          ]
+        }
+      }
+    },
+    {
+      "pts": 105.0,
+      "source_frame_index": 3150,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.409361,
+            0.36053
+          ],
+          "point_xy_px": [
+            261.991,
+            129.791
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.583092,
+            0.379451
+          ],
+          "point_xy_px": [
+            373.179,
+            136.602
+          ]
+        },
+        "3": {
+          "state": "occluded",
+          "point_xy_norm": null,
+          "point_xy_px": null
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.487832,
+            0.387633
+          ],
+          "point_xy_px": [
+            312.212,
+            139.548
+          ]
+        }
+      }
+    },
+    {
+      "pts": 110.0,
+      "source_frame_index": 3300,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.424417,
+            0.383801
+          ],
+          "point_xy_px": [
+            271.627,
+            138.168
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.598103,
+            0.383155
+          ],
+          "point_xy_px": [
+            382.786,
+            137.936
+          ]
+        },
+        "3": {
+          "state": "occluded",
+          "point_xy_norm": null,
+          "point_xy_px": null
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.500484,
+            0.382462
+          ],
+          "point_xy_px": [
+            320.31,
+            137.686
+          ]
+        }
+      }
+    },
+    {
+      "pts": 115.0,
+      "source_frame_index": 3450,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.482129,
+            0.317797
+          ],
+          "point_xy_px": [
+            308.562,
+            114.407
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.653704,
+            0.35293
+          ],
+          "point_xy_px": [
+            418.371,
+            127.055
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.505957,
+            0.272599
+          ],
+          "point_xy_px": [
+            323.813,
+            98.136
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.409282,
+            0.352911
+          ],
+          "point_xy_px": [
+            261.94,
+            127.048
+          ]
+        }
+      }
+    },
+    {
+      "pts": 120.0,
+      "source_frame_index": 3600,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.578726,
+            0.393534
+          ],
+          "point_xy_px": [
+            370.385,
+            141.672
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.642668,
+            0.351581
+          ],
+          "point_xy_px": [
+            411.307,
+            126.569
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.482281,
+            0.323157
+          ],
+          "point_xy_px": [
+            308.66,
+            116.336
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.382475,
+            0.350209
+          ],
+          "point_xy_px": [
+            244.784,
+            126.075
+          ]
+        }
+      }
+    },
+    {
+      "pts": 125.0,
+      "source_frame_index": 3750,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.725135,
+            0.453542
+          ],
+          "point_xy_px": [
+            464.086,
+            163.275
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.771606,
+            0.380386
+          ],
+          "point_xy_px": [
+            493.828,
+            136.939
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.573316,
+            0.353415
+          ],
+          "point_xy_px": [
+            366.922,
+            127.229
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.498837,
+            0.37737
+          ],
+          "point_xy_px": [
+            319.255,
+            135.853
+          ]
+        }
+      }
+    },
+    {
+      "pts": 130.0,
+      "source_frame_index": 3900,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.78154,
+            0.402752
+          ],
+          "point_xy_px": [
+            500.186,
+            144.991
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.633314,
+            0.399442
+          ],
+          "point_xy_px": [
+            405.321,
+            143.799
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.446089,
+            0.386732
+          ],
+          "point_xy_px": [
+            285.497,
+            139.224
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.294764,
+            0.381721
+          ],
+          "point_xy_px": [
+            188.649,
+            137.42
+          ]
+        }
+      }
+    },
+    {
+      "pts": 135.0,
+      "source_frame_index": 4050,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.707382,
+            0.362039
+          ],
+          "point_xy_px": [
+            452.724,
+            130.334
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.589983,
+            0.447941
+          ],
+          "point_xy_px": [
+            377.589,
+            161.259
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.426128,
+            0.360931
+          ],
+          "point_xy_px": [
+            272.722,
+            129.935
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.266049,
+            0.422447
+          ],
+          "point_xy_px": [
+            170.272,
+            152.081
+          ]
+        }
+      }
+    },
+    {
+      "pts": 140.0,
+      "source_frame_index": 4200,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.75101,
+            0.468664
+          ],
+          "point_xy_px": [
+            480.647,
+            168.719
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.567527,
+            0.378121
+          ],
+          "point_xy_px": [
+            363.217,
+            136.124
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.406314,
+            0.478429
+          ],
+          "point_xy_px": [
+            260.041,
+            172.234
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.336275,
+            0.380697
+          ],
+          "point_xy_px": [
+            215.216,
+            137.051
+          ]
+        }
+      }
+    },
+    {
+      "pts": 145.0,
+      "source_frame_index": 4350,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.75625,
+            0.555556
+          ],
+          "point_xy_px": [
+            484.0,
+            200.0
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.580963,
+            0.415739
+          ],
+          "point_xy_px": [
+            371.816,
+            149.666
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.428519,
+            0.566821
+          ],
+          "point_xy_px": [
+            274.252,
+            204.056
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.35,
+            0.444444
+          ],
+          "point_xy_px": [
+            224.0,
+            160.0
+          ]
+        }
+      }
+    },
+    {
+      "pts": 150.0,
+      "source_frame_index": 4500,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.463957,
+            0.365934
+          ],
+          "point_xy_px": [
+            296.932,
+            131.736
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.59605,
+            0.403129
+          ],
+          "point_xy_px": [
+            381.472,
+            145.126
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.414335,
+            0.458893
+          ],
+          "point_xy_px": [
+            265.174,
+            165.201
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.525647,
+            0.512479
+          ],
+          "point_xy_px": [
+            336.414,
+            184.493
+          ]
+        }
+      }
+    },
+    {
+      "pts": 155.0,
+      "source_frame_index": 4650,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.451187,
+            0.389769
+          ],
+          "point_xy_px": [
+            288.76,
+            140.317
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.603932,
+            0.390432
+          ],
+          "point_xy_px": [
+            386.516,
+            140.556
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.358448,
+            0.39206
+          ],
+          "point_xy_px": [
+            229.406,
+            141.141
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.528777,
+            0.388216
+          ],
+          "point_xy_px": [
+            338.417,
+            139.758
+          ]
+        }
+      }
+    },
+    {
+      "pts": 160.0,
+      "source_frame_index": 4800,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.439737,
+            0.380191
+          ],
+          "point_xy_px": [
+            281.432,
+            136.869
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.610431,
+            0.407745
+          ],
+          "point_xy_px": [
+            390.676,
+            146.788
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.366699,
+            0.397426
+          ],
+          "point_xy_px": [
+            234.688,
+            143.073
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.535723,
+            0.396521
+          ],
+          "point_xy_px": [
+            342.863,
+            142.747
+          ]
+        }
+      }
+    },
+    {
+      "pts": 165.0,
+      "source_frame_index": 4950,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.444229,
+            0.438605
+          ],
+          "point_xy_px": [
+            284.307,
+            157.898
+          ]
+        },
+        "2": {
+          "state": "occluded",
+          "point_xy_norm": null,
+          "point_xy_px": null
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.529343,
+            0.474126
+          ],
+          "point_xy_px": [
+            338.779,
+            170.685
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.571558,
+            0.428145
+          ],
+          "point_xy_px": [
+            365.797,
+            154.132
+          ]
+        }
+      }
+    },
+    {
+      "pts": 170.0,
+      "source_frame_index": 5100,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "occluded",
+          "point_xy_norm": null,
+          "point_xy_px": null
+        },
+        "2": {
+          "state": "occluded",
+          "point_xy_norm": null,
+          "point_xy_px": null
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.474326,
+            0.449626
+          ],
+          "point_xy_px": [
+            303.569,
+            161.865
+          ]
+        },
+        "4": {
+          "state": "occluded",
+          "point_xy_norm": null,
+          "point_xy_px": null
+        }
+      }
+    },
+    {
+      "pts": 175.0,
+      "source_frame_index": 5250,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "occluded",
+          "point_xy_norm": null,
+          "point_xy_px": null
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.48125,
+            0.644444
+          ],
+          "point_xy_px": [
+            308.0,
+            232.0
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.482515,
+            0.411956
+          ],
+          "point_xy_px": [
+            308.81,
+            148.304
+          ]
+        },
+        "4": {
+          "state": "occluded",
+          "point_xy_norm": null,
+          "point_xy_px": null
+        }
+      }
+    },
+    {
+      "pts": 180.0,
+      "source_frame_index": 5400,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.661907,
+            0.351906
+          ],
+          "point_xy_px": [
+            423.62,
+            126.686
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.434557,
+            0.395745
+          ],
+          "point_xy_px": [
+            278.117,
+            142.468
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.31712,
+            0.43634
+          ],
+          "point_xy_px": [
+            202.957,
+            157.082
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.560739,
+            0.365094
+          ],
+          "point_xy_px": [
+            358.873,
+            131.434
+          ]
+        }
+      }
+    },
+    {
+      "pts": 185.0,
+      "source_frame_index": 5550,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.659766,
+            0.522538
+          ],
+          "point_xy_px": [
+            422.251,
+            188.114
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.48827,
+            0.461901
+          ],
+          "point_xy_px": [
+            312.493,
+            166.284
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.417608,
+            0.544656
+          ],
+          "point_xy_px": [
+            267.269,
+            196.076
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.591865,
+            0.494193
+          ],
+          "point_xy_px": [
+            378.794,
+            177.909
+          ]
+        }
+      }
+    },
+    {
+      "pts": 190.0,
+      "source_frame_index": 5700,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.652686,
+            0.498724
+          ],
+          "point_xy_px": [
+            417.719,
+            179.541
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.475808,
+            0.494353
+          ],
+          "point_xy_px": [
+            304.517,
+            177.967
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.38741,
+            0.509564
+          ],
+          "point_xy_px": [
+            247.942,
+            183.443
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.561821,
+            0.487211
+          ],
+          "point_xy_px": [
+            359.566,
+            175.396
+          ]
+        }
+      }
+    },
+    {
+      "pts": 195.0,
+      "source_frame_index": 5850,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.707263,
+            0.519071
+          ],
+          "point_xy_px": [
+            452.648,
+            186.866
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.512206,
+            0.493832
+          ],
+          "point_xy_px": [
+            327.812,
+            177.78
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.416899,
+            0.510286
+          ],
+          "point_xy_px": [
+            266.815,
+            183.703
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.606516,
+            0.48863
+          ],
+          "point_xy_px": [
+            388.17,
+            175.907
+          ]
+        }
+      }
+    },
+    {
+      "pts": 200.0,
+      "source_frame_index": 6000,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.775454,
+            0.420903
+          ],
+          "point_xy_px": [
+            496.291,
+            151.525
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.449884,
+            0.418882
+          ],
+          "point_xy_px": [
+            287.926,
+            150.797
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.27507,
+            0.423177
+          ],
+          "point_xy_px": [
+            176.045,
+            152.344
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.619226,
+            0.420964
+          ],
+          "point_xy_px": [
+            396.305,
+            151.547
+          ]
+        }
+      }
+    },
+    {
+      "pts": 205.0,
+      "source_frame_index": 6150,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.769503,
+            0.424336
+          ],
+          "point_xy_px": [
+            492.482,
+            152.761
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.467182,
+            0.402951
+          ],
+          "point_xy_px": [
+            298.996,
+            145.062
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.291167,
+            0.41396
+          ],
+          "point_xy_px": [
+            186.347,
+            149.026
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.615459,
+            0.399311
+          ],
+          "point_xy_px": [
+            393.894,
+            143.752
+          ]
+        }
+      }
+    },
+    {
+      "pts": 210.0,
+      "source_frame_index": 6300,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.872784,
+            0.549106
+          ],
+          "point_xy_px": [
+            558.582,
+            197.678
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.390794,
+            0.595123
+          ],
+          "point_xy_px": [
+            250.108,
+            214.244
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.115269,
+            0.598515
+          ],
+          "point_xy_px": [
+            73.772,
+            215.465
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.640223,
+            0.56845
+          ],
+          "point_xy_px": [
+            409.743,
+            204.642
+          ]
+        }
+      }
+    },
+    {
+      "pts": 215.0,
+      "source_frame_index": 6450,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "out_of_view",
+          "point_xy_norm": null,
+          "point_xy_px": null
+        },
+        "2": {
+          "state": "out_of_view",
+          "point_xy_norm": null,
+          "point_xy_px": null
+        },
+        "3": {
+          "state": "out_of_view",
+          "point_xy_norm": null,
+          "point_xy_px": null
+        },
+        "4": {
+          "state": "out_of_view",
+          "point_xy_norm": null,
+          "point_xy_px": null
+        }
+      }
+    },
+    {
+      "pts": 217.7,
+      "source_frame_index": 6531,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "out_of_view",
+          "point_xy_norm": null,
+          "point_xy_px": null
+        },
+        "2": {
+          "state": "out_of_view",
+          "point_xy_norm": null,
+          "point_xy_px": null
+        },
+        "3": {
+          "state": "out_of_view",
+          "point_xy_norm": null,
+          "point_xy_px": null
+        },
+        "4": {
+          "state": "out_of_view",
+          "point_xy_norm": null,
+          "point_xy_px": null
+        }
+      }
+    }
+  ],
+  "events": [],
+  "non_targets": [],
+  "review_status": "frozen",
+  "provenance": {
+    "tool": "sparse_annotate.py",
+    "schema": "choreostage-sparse-identity-truth-v1",
+    "created_at": "2026-11-03T17:41:36.224733+00:00",
+    "note": "NOT human truth. Identities judged by an AI agent from rendered frames; visible points are the torso of the chosen detection box (x centre, 40% box height) or an eyeballed pixel when no box existed. Low-confidence checkpoints are listed in low_confidence_pts.",
+    "bundle_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\studio-08-pilot\\BUNDLE.json",
+    "bundle_sha256": "2e2bb3c69a9498769eaea949610598b7d747e446ef8223368d375f2e6042e92d",
+    "authority": "agent_visual_review",
+    "annotator": "Claude (claude-opus-5-5) visual annotation, 2026-11-04, at the user's request",
+    "appearance_legend": "字母=该检查点 key 里的框；[x,y]=原图像素点（无框时目测）；其余为状态。1=宽T恤+过膝袜+靴 2=白外套+阔腿裤+黑白鞋 3=短上衣+紧身裤+黑靴 4=帽子+短裤+白鞋",
+    "low_confidence_pts": [
+      20.0,
+      25.0,
+      35.0,
+      45.0,
+      80.0,
+      145.0,
+      150.0,
+      170.0,
+      175.0
+    ],
+    "previous_draft_archived_to": ".tmp-tests/research/2026-10-13-fixed-camera-tracking/sparse-drafts-archive/studio-08.identity-truth.sparse.draft.20261104T132728Z.json",
+    "frozen_at": "2026-11-04T13:28:57.403589+00:00"
+  }
+}
