@@ -239,6 +239,9 @@ npm.cmd run test:verification-runner</code></pre>
     <section id="latest" aria-labelledby="latest-heading">
       <h2 id="latest-heading"><span>07</span>最新验证记录</h2>
 
+      <h3>2026-11-04 · 第二模型复核 Opus 的全部看图标注（Asia/Tokyo）</h3>
+      <p>纯研究数据与文档改动，未改代码、脚本、依赖或配置，三份草稿均未改动。用户切换模型（Fable 5.1）后要求把 Opus 5.5 的视觉识别工作全部重做一遍找错：重新渲染同样检查点的字母框拼图，先写下自己的判断再用脚本逐格比对，分歧格看前后帧放大图定论。studio-10 补标 76 格 76/76（Opus 答案在同一会话内，不算严格盲判）；studio-08 盲判 174/180，复看后 4 格确认 Opus 正确（25 s 2/3 号、165 s 2/4 号为复核者初判错），2 格为 115 s uncertain 的口径差异；case1 12/12（非目标一致）、case3 20/20。288 格未发现认错人。视觉自测改用未测过的检查点（spec3）对用户真值 31/35，4 错均为 studio-06 的 8/9 号互换。复核答案、比对脚本与报告归档于 <code>sparse-drafts-archive/fable-recheck-20261104/</code>；临时抽帧图已删除。未跑应用回归（无代码改动）；浏览器与真实 iPhone 未执行。</p>
+
       <h3>2026-11-04 · studio-10 稀疏草稿代理补标 76 格（Asia/Tokyo）</h3>
       <p>纯研究数据与文档改动，未改代码、脚本、依赖或配置。用户要求「除验证集外其他都标」，验证集之外只剩封存集；协议要求读封存画面前另行授权，用户选择只补 studio-10、封存集不读画面。代理以用户已标检查点学外观，补标用户留空的 76 格（visible 58 / occluded 18），用户 109 格与补标前草稿逐格比对 109/109 不变；独立子代理先盲判再对答案 76/76 一致，按其意见改 125 s/1 的点。草稿 <code>studio-10.identity-truth.sparse.draft.json</code> 51,816 B，SHA-256 <code>db895f71a8b332991e9112c23f1a86bc9797f0e35d3b7e50e469c4c0e08f58d5</code>，mixed-authority（代理格列在 <code>provenance.agent_visual_review_cells</code>），未冻结、未登记、不入库；答案、盲审、框坐标与脚本归档于 <code>sparse-drafts-archive/studio-10-agent-20261104/</code>，临时抽帧图已删除。未跑应用回归（无代码改动）；浏览器与真实 iPhone 未执行。</p>
 
