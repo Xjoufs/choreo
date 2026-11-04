@@ -6,7 +6,6 @@ import {
   ActivityIndicator,
   Alert,
   Platform,
-  Pressable,
   SafeAreaView,
   ScrollView,
   StyleSheet,
@@ -15,6 +14,8 @@ import {
 } from "react-native";
 
 import StageArtwork from "../src/components/StageArtwork";
+import FadeInView from "../src/components/motion/FadeInView";
+import PressableScale from "../src/components/motion/PressableScale";
 import FormationViewerStage from "../src/components/FormationViewerStage";
 import ProjectChangeDialog from "../src/components/workflow/ProjectChangeDialog";
 import {
@@ -246,26 +247,23 @@ export default function HomeScreen() {
             <Text style={styles.brand}>ChoreoStage</Text>
             <Text style={styles.brandHint}>iPhone 编舞工作室</Text>
           </View>
-          <Pressable
+          <PressableScale
             accessibilityRole="button"
             accessibilityLabel="打开设置"
             onPress={() => router.push("/settings")}
-            style={({ pressed }) => [
-              styles.iconButton,
-              pressed && styles.pressed,
-            ]}
+            style={styles.iconButton}
           >
             <Feather name="settings" size={19} color={STUDIO_COLORS.text} />
-          </Pressable>
+          </PressableScale>
         </View>
 
+        <FadeInView>
         <LinearGradient
-          colors={["#1B1C29", "#0C0D13"]}
+          colors={["#171A24", "#0B0C12"]}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={styles.hero}
         >
-          <View style={styles.heroGlow} />
           <StageArtwork />
           <View style={styles.heroCopy}>
             <Text style={styles.heroTitle}>把视频变成队形</Text>
@@ -273,39 +271,38 @@ export default function HomeScreen() {
               自动拆解关键队形与过渡，再由你确认和调整。
             </Text>
           </View>
-          <Pressable
+          <PressableScale
             accessibilityRole="button"
             accessibilityLabel="导入舞蹈视频并创建项目"
             disabled={importDisabled}
             onPress={handleNewProject}
-            style={({ pressed }) => [
-              styles.primaryButton,
-              importDisabled && styles.primaryButtonDisabled,
-              pressed && styles.pressed,
-            ]}
+            style={[styles.primaryButton, importDisabled && styles.primaryButtonDisabled]}
           >
             {isLoading ? (
-              <ActivityIndicator size="small" color={STUDIO_COLORS.text} />
+              <ActivityIndicator size="small" color={STUDIO_COLORS.onAccent} />
             ) : (
-              <Feather name="plus" size={19} color={STUDIO_COLORS.text} />
+              <Feather name="plus" size={19} color={STUDIO_COLORS.onAccent} />
             )}
             <Text style={styles.primaryButtonText}>
               {isLoading ? "正在打开相册…" : "导入舞蹈视频"}
             </Text>
             {!isLoading && (
-              <Feather name="arrow-up-right" size={18} color={STUDIO_COLORS.text} />
+              <Feather name="arrow-up-right" size={18} color={STUDIO_COLORS.onAccent} />
             )}
-          </Pressable>
-          <Pressable
+          </PressableScale>
+          <PressableScale
             accessibilityRole="button"
             accessibilityLabel="手工创建项目"
             onPress={() => handleCreateEditableProject("manual")}
-            style={({ pressed }) => [styles.manualButton, pressed && styles.pressed]}
+            style={styles.manualButton}
           >
             <Feather name="edit-3" size={17} color={STUDIO_COLORS.text} />
             <Text style={styles.manualButtonText}>手工创建</Text>
-          </Pressable>
+          </PressableScale>
         </LinearGradient>
+        </FadeInView>
+
+        <FadeInView index={1}>
 
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>最近项目</Text>
@@ -321,21 +318,19 @@ export default function HomeScreen() {
               <Text style={styles.emptyTitle}>项目列表读取失败</Text>
               <Text style={styles.emptyText}>已保存的项目没有被更改。</Text>
             </View>
-            <Pressable accessibilityRole="button" accessibilityLabel="重试加载项目" onPress={refreshProjects} style={styles.manualButton}>
+            <PressableScale accessibilityRole="button" accessibilityLabel="重试加载项目" onPress={refreshProjects} style={styles.manualButton}>
               <Text style={styles.manualButtonText}>重试</Text>
-            </Pressable>
+            </PressableScale>
           </View>
         )}
         {featuredProject ? (
           <>
-            <Pressable
+            <PressableScale
               accessibilityRole="button"
               accessibilityLabel={`打开项目 ${featuredProject.title}`}
               onPress={() => handleLoadProject(featuredProject.id)}
-              style={({ pressed }) => [
-                styles.featuredProject,
-                pressed && styles.pressed,
-              ]}
+              pressedScale={0.98}
+            style={styles.featuredProject}
             >
               <View style={styles.featuredThumbnail}><ProjectThumbnail project={featuredProject} /></View>
               <View style={styles.featuredProjectCopy}>
@@ -360,20 +355,18 @@ export default function HomeScreen() {
                   <Feather name="arrow-up-right" size={17} color={STUDIO_COLORS.text} />
                 </View>
               </View>
-            </Pressable>
+            </PressableScale>
 
             {remainingProjects.length > 0 && (
               <View style={styles.projectList}>
-                {remainingProjects.map((project) => (
-                  <Pressable
-                    key={project.id}
+                {remainingProjects.map((project, index) => (
+                  <FadeInView key={project.id} index={index + 2}>
+                  <PressableScale
+                    pressedScale={0.98}
                     accessibilityRole="button"
                     accessibilityLabel={`打开项目 ${project.title}`}
                     onPress={() => handleLoadProject(project.id)}
-                    style={({ pressed }) => [
-                      styles.projectRow,
-                      pressed && styles.pressed,
-                    ]}
+                    style={styles.projectRow}
                   >
                     <View style={styles.projectThumbnail}>
                       <ProjectThumbnail project={project} />
@@ -388,22 +381,19 @@ export default function HomeScreen() {
                       <Text style={styles.projectMeta}>{projectStatus(project)}</Text>
                     </View>
                     <Feather name="chevron-right" size={19} color={STUDIO_COLORS.muted} />
-                  </Pressable>
+                  </PressableScale>
+                  </FadeInView>
                 ))}
               </View>
             )}
           </>
         ) : !projectsLoading && !projectsError ? (
-          <Pressable
+          <PressableScale
             accessibilityRole="button"
             accessibilityLabel="导入第一段舞蹈视频"
             disabled={importDisabled}
             onPress={handleNewProject}
-            style={({ pressed }) => [
-              styles.emptyProjects,
-              importDisabled && styles.emptyProjectsDisabled,
-              pressed && styles.pressed,
-            ]}
+            style={[styles.emptyProjects, importDisabled && styles.emptyProjectsDisabled]}
           >
             <View style={styles.emptyIcon}>
               <Feather name="film" size={20} color={STUDIO_COLORS.accent} />
@@ -413,20 +403,23 @@ export default function HomeScreen() {
               <Text style={styles.emptyText}>导入第一段视频，开始标记队形。</Text>
             </View>
             <Feather name="plus" size={20} color={STUDIO_COLORS.muted} />
-          </Pressable>
+          </PressableScale>
         ) : null}
+        </FadeInView>
 
+        <FadeInView index={2}>
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>先看看怎么用</Text>
         </View>
-        <Pressable
+        <PressableScale
           accessibilityRole="button"
           accessibilityLabel="打开群舞队形示例项目"
           onPress={() => handleCreateEditableProject("demo")}
-          style={({ pressed }) => [styles.demoCard, pressed && styles.pressed]}
+          pressedScale={0.98}
+            style={styles.demoCard}
         >
           <View style={styles.demoNumber}>
-            <Feather name="play" size={16} color={STUDIO_COLORS.text} />
+            <Feather name="play" size={16} color={STUDIO_COLORS.onAccent} />
           </View>
           <View style={styles.projectCopy}>
             <View style={styles.demoTitleRow}>
@@ -438,7 +431,8 @@ export default function HomeScreen() {
             <Text style={styles.projectMeta}>6 人 · 可直接拖动和编辑</Text>
           </View>
           <Feather name="arrow-up-right" size={19} color={STUDIO_COLORS.muted} />
-        </Pressable>
+        </PressableScale>
+        </FadeInView>
 
         <Text style={styles.footerText}>
           {Platform.OS === "web"
@@ -493,15 +487,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: STUDIO_COLORS.hairline,
   },
-  heroGlow: {
-    position: "absolute",
-    width: 240,
-    height: 240,
-    top: -125,
-    right: -90,
-    borderRadius: 120,
-    backgroundColor: "rgba(136,120,255,0.12)",
-  },
   heroCopy: {
     paddingHorizontal: 6,
     paddingTop: 16,
@@ -516,8 +501,8 @@ const styles = StyleSheet.create({
   heroSubtitle: {
     maxWidth: 280,
     color: STUDIO_COLORS.muted,
-    fontSize: 12,
-    lineHeight: 18,
+    fontSize: 13,
+    lineHeight: 19,
     marginTop: 6,
   },
   primaryButton: {
@@ -529,9 +514,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 9,
-    backgroundColor: STUDIO_COLORS.accent,
+    backgroundColor: STUDIO_COLORS.accentFill,
     shadowColor: STUDIO_COLORS.accent,
-    shadowOpacity: 0.32,
+    shadowOpacity: 0.3,
     shadowRadius: 18,
     shadowOffset: { width: 0, height: 7 },
     elevation: 6,
@@ -541,7 +526,7 @@ const styles = StyleSheet.create({
   manualButtonText: { color: STUDIO_COLORS.text, fontSize: 13, fontWeight: "700" },
   primaryButtonText: {
     flex: 1,
-    color: STUDIO_COLORS.text,
+    color: STUDIO_COLORS.onAccent,
     fontSize: 14,
     fontWeight: "900",
     textAlign: "center",
@@ -602,7 +587,7 @@ const styles = StyleSheet.create({
   projectStatusText: {
     flexShrink: 1,
     color: STUDIO_COLORS.text,
-    fontSize: 9,
+    fontSize: 11,
     fontWeight: "800",
   },
   featuredProjectTitle: {
@@ -619,7 +604,7 @@ const styles = StyleSheet.create({
   },
   featuredMeta: {
     color: STUDIO_COLORS.muted,
-    fontSize: 11,
+    fontSize: 12,
   },
   projectList: { gap: 9, marginTop: 9 },
   projectRow: {
@@ -647,7 +632,7 @@ const styles = StyleSheet.create({
   },
   projectMeta: {
     color: STUDIO_COLORS.muted,
-    fontSize: 10.5,
+    fontSize: 12,
     marginTop: 4,
   },
   emptyProjects: {
@@ -672,12 +657,12 @@ const styles = StyleSheet.create({
   emptyCopy: { flex: 1, marginLeft: 12 },
   emptyTitle: {
     color: STUDIO_COLORS.text,
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: "800",
   },
   emptyText: {
     color: STUDIO_COLORS.muted,
-    fontSize: 10.5,
+    fontSize: 12,
     marginTop: 4,
   },
   demoCard: {
@@ -696,7 +681,7 @@ const styles = StyleSheet.create({
     borderRadius: 15,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: STUDIO_COLORS.accent,
+    backgroundColor: STUDIO_COLORS.accentFill,
   },
   demoTitleRow: {
     flexDirection: "row",
@@ -711,14 +696,13 @@ const styles = StyleSheet.create({
   },
   demoBadgeText: {
     color: STUDIO_COLORS.success,
-    fontSize: 8.5,
+    fontSize: 10,
     fontWeight: "900",
   },
   footerText: {
     color: STUDIO_COLORS.muted,
-    fontSize: 9.5,
+    fontSize: 11,
     textAlign: "center",
     marginTop: STUDIO_SPACE.lg,
   },
-  pressed: { opacity: 0.82, transform: [{ scale: 0.98 }] },
 });

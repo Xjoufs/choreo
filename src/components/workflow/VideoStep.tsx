@@ -233,7 +233,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingHorizontal: STUDIO_SPACE.sm,
     borderRadius: STUDIO_RADIUS.control,
-    backgroundColor: STUDIO_COLORS.accent,
+    backgroundColor: STUDIO_COLORS.accentFill,
   },
   smallButtonText: { color: STUDIO_COLORS.text, fontSize: 12, fontWeight: "800" },
   calibrationRow: {
@@ -275,7 +275,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: STUDIO_SPACE.xs,
     borderRadius: STUDIO_RADIUS.control,
-    backgroundColor: STUDIO_COLORS.accent,
+    backgroundColor: STUDIO_COLORS.accentFill,
   },
   primaryButtonText: { color: STUDIO_COLORS.text, fontSize: 15, fontWeight: "800" },
   manualButton: {

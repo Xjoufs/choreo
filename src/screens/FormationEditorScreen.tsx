@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import FormationEditor from "../components/FormationEditor";
 import VideoPanel from "../components/VideoPanel";
+import { STUDIO_COLORS } from "../constants/theme";
 import { useProjectFileActions } from "../hooks/useProjectFileActions";
 import { useChoreography } from "../state/useChoreography";
 import { useEditorDispatch } from "../state/useEditor";
@@ -117,54 +118,68 @@ export default function FormationEditorScreen() {
   const formationStrip = <ScrollView ref={stripRef} horizontal showsHorizontalScrollIndicator={false} style={styles.strip} contentContainerStyle={styles.stripContent}>
     {formations.map((formation, index) => <Pressable key={formation.formationId} accessibilityRole="button" accessibilityLabel={`切换到队形 ${index + 1}：${formation.name}`} accessibilityState={{ selected: formation.formationId === formationId }}
       onPress={() => navigateToFormation(formation)} style={[styles.pill, formation.formationId === formationId && styles.pillSelected]}>
-      <Text numberOfLines={1} style={styles.pillText}>{formation.name || `队形 ${index + 1}`}</Text>
+      <Text numberOfLines={1} style={[styles.pillText, formation.formationId === formationId && styles.pillTextSelected]}>{formation.name || `队形 ${index + 1}`}</Text>
     </Pressable>)}
-    <Pressable accessibilityRole="button" accessibilityLabel="添加队形" onPress={addFormation} style={[styles.pill, styles.addPill]}><Feather name="plus" size={15} color="#EEEEEE" /><Text style={styles.pillText}>添加队形</Text></Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel="添加队形" onPress={addFormation} style={[styles.pill, styles.addPill]}><Feather name="plus" size={15} color={STUDIO_COLORS.accent} /><Text style={styles.pillText}>添加队形</Text></Pressable>
   </ScrollView>;
 
   return <SafeAreaView style={styles.root}>
     <View style={styles.header}>
       <Pressable accessibilityRole="button" accessibilityLabel="返回复核" style={styles.button} onPress={returnToVideoRelink}><Feather name="arrow-left" size={25} color="white" /></Pressable>
-      <Text accessibilityRole="header" numberOfLines={1} style={styles.title}>{choreo.choreography.title || currentFormation.name}</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel={videoExpanded ? "收起视频参考" : "展开视频参考"} accessibilityState={{ expanded: videoExpanded }} style={styles.button} onPress={handleVideoDisclosure}><Feather name="video" size={21} color={videoExpanded ? "#2F80ED" : "white"} /></Pressable>
+      <View style={styles.titleBlock}>
+        <Text accessibilityRole="header" numberOfLines={1} style={[styles.title, styles.titleCompact]}>{choreo.choreography.title || currentFormation.name}</Text>
+        <Text accessibilityLiveRegion="polite" style={[styles.saveStatus, projectActions.saveStatus === "error" && styles.saveError]}>{({ idle: `队形 ${currentIndex + 1} / ${formations.length}`, saving: "保存中…", saved: "已保存", error: "保存失败，请重试" })[projectActions.saveStatus]}</Text>
+      </View>
+      <Pressable accessibilityRole="button" accessibilityLabel={videoExpanded ? "收起视频参考" : "展开视频参考"} accessibilityState={{ expanded: videoExpanded }} style={styles.button} onPress={handleVideoDisclosure}><Feather name="video" size={21} color={videoExpanded ? STUDIO_COLORS.accent : "white"} /></Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel="保存项目" disabled={projectActions.saveStatus === "saving"} style={styles.button} onPress={() => void projectActions.save()}><Feather name="save" size={21} color="white" /></Pressable>
     </View>
-    <Text accessibilityLiveRegion="polite" style={styles.saveStatus}>{({ idle: "", saving: "保存中…", saved: "已保存", error: "保存失败，请重试" })[projectActions.saveStatus]}</Text>
     <View style={styles.timeRow}>
-      <Text style={styles.timeLabel}>时间（秒）</Text>
-      <TextInput accessibilityLabel="队形时间（秒）" keyboardType="decimal-pad" value={timeInput} onChangeText={setTimeInput} onSubmitEditing={applyFormationTime} style={styles.timeInput} />
-      <Pressable accessibilityRole="button" accessibilityLabel="应用队形时间" onPress={applyFormationTime} style={styles.button}><Text style={styles.text}>应用</Text></Pressable>
-      <Text style={styles.timeNote}>添加：复制站位到末尾新时间点。调时后相邻过渡需复核。</Text>
+      <View style={styles.timeField}>
+        <Feather name="clock" size={14} color={STUDIO_COLORS.muted} />
+        <Text style={styles.timeLabel}>时间</Text>
+        <TextInput accessibilityLabel="队形时间（秒）" keyboardType="decimal-pad" value={timeInput} onChangeText={setTimeInput} onSubmitEditing={applyFormationTime} style={styles.timeInput} />
+        <Text style={styles.timeLabel}>秒</Text>
+      </View>
+      <Pressable accessibilityRole="button" accessibilityLabel="应用队形时间" onPress={applyFormationTime} style={({ pressed }) => [styles.applyButton, pressed && styles.pressed]}><Text style={styles.applyText}>应用</Text></Pressable>
+      <Text style={styles.timeNote} numberOfLines={2}>调时后相邻过渡需复核；“添加队形”复制站位到末尾。</Text>
     </View>
     {Boolean(timeError) && <Text accessibilityRole="alert" style={styles.timeError}>{timeError}</Text>}
     {videoExpanded && <Modal visible animationType="slide" onRequestClose={handleVideoDisclosure}><SafeAreaView style={styles.root}>
       <View style={styles.header}><Text style={styles.title}>视频参考</Text><Pressable accessibilityRole="button" accessibilityLabel="关闭视频参考" onPress={handleVideoDisclosure} style={styles.button}><Feather name="x" size={24} color="white" /></Pressable></View>
       <ScrollView contentContainerStyle={styles.video}><VideoPanel onRelinkVideo={returnToVideoRelink} /></ScrollView>
     </SafeAreaView></Modal>}
-    {choreo.selectedFormationId === currentFormation.formationId && <FormationEditor workspace showToolbar={false} showFooter={false} formationStrip={formationStrip} onVideoPress={handleVideoDisclosure} onUndo={() => restoreHistory("undo")} onRedo={() => restoreHistory("redo")}
+    {choreo.selectedFormationId === currentFormation.formationId && <FormationEditor workspace showToolbar={false} showFooter={false} formationStrip={formationStrip} transitionScope={choreo.projectId ?? "unsaved"} onVideoPress={handleVideoDisclosure} onUndo={() => restoreHistory("undo")} onRedo={() => restoreHistory("redo")}
       onPreviousFormation={currentIndex > 0 ? () => navigateToFormation(formations[currentIndex - 1]) : undefined}
       onNextFormation={currentIndex < formations.length - 1 ? () => navigateToFormation(formations[currentIndex + 1]) : undefined} />}
   </SafeAreaView>;
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#262626" },
-  header: { height: 52, flexDirection: "row", alignItems: "center", borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "#3B3B3B", paddingHorizontal: 6 },
+  root: { flex: 1, backgroundColor: STUDIO_COLORS.background },
+  header: { height: 56, flexDirection: "row", alignItems: "center", borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: STUDIO_COLORS.hairline, paddingHorizontal: 6 },
   button: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
-  title: { flex: 1, fontSize: 17, color: "white", textAlign: "center", fontWeight: "600" },
-  text: { fontSize: 15, color: "white" },
+  titleBlock: { flex: 1, alignItems: "center" },
+  titleCompact: { flex: 0, alignSelf: "stretch" },
+  title: { flex: 1, fontSize: 17, color: STUDIO_COLORS.text, textAlign: "center", fontWeight: "700" },
+  text: { fontSize: 15, color: STUDIO_COLORS.text },
   invalidState: { flex: 1, alignItems: "center", justifyContent: "center", gap: 16 },
-  saveStatus: { color: "#BBBBBB", textAlign: "center", fontSize: 11, height: 18 },
-  timeRow: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12 },
-  timeLabel: { color: "#BBBBBB", fontSize: 12 },
-  timeInput: { width: 60, minHeight: 44, color: "white", borderBottomWidth: 1, borderBottomColor: "#888888", textAlign: "center" },
-  timeNote: { flex: 1, color: "#BBBBBB", fontSize: 10 },
-  timeError: { color: "#F2C94C", fontSize: 12, paddingHorizontal: 12, paddingVertical: 4 },
+  saveStatus: { color: STUDIO_COLORS.muted, textAlign: "center", fontSize: 11, marginTop: 1 },
+  saveError: { color: STUDIO_COLORS.error },
+  timeRow: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingTop: 10 },
+  timeField: { flexDirection: "row", alignItems: "center", gap: 4, height: 44, paddingHorizontal: 12, borderRadius: 12, backgroundColor: STUDIO_COLORS.surface, borderWidth: 1, borderColor: STUDIO_COLORS.hairline },
+  timeLabel: { color: STUDIO_COLORS.muted, fontSize: 12 },
+  timeInput: { width: 48, minHeight: 40, color: STUDIO_COLORS.text, fontSize: 15, fontWeight: "700", textAlign: "center", fontVariant: ["tabular-nums"] },
+  applyButton: { minWidth: 56, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 12, backgroundColor: STUDIO_COLORS.accentSoft },
+  applyText: { color: STUDIO_COLORS.accent, fontSize: 14, fontWeight: "700" },
+  pressed: { opacity: 0.7 },
+  timeNote: { flex: 1, color: STUDIO_COLORS.muted, fontSize: 11, lineHeight: 15 },
+  timeError: { color: STUDIO_COLORS.warning, fontSize: 12, paddingHorizontal: 12, paddingTop: 6 },
   video: { flexGrow: 1, justifyContent: "center" },
   strip: { flexGrow: 0, marginVertical: 8 },
   stripContent: { paddingHorizontal: 12, gap: 8 },
-  pill: { width: 108, minHeight: 44, borderRadius: 22, backgroundColor: "#24466B", alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 4, paddingHorizontal: 10 },
-  pillSelected: { backgroundColor: "#2F80ED" },
-  addPill: { borderWidth: 1, borderColor: "#2F80ED", backgroundColor: "transparent" },
-  pillText: { color: "#EEEEEE", fontSize: 13, flexShrink: 1 },
+  pill: { width: 108, minHeight: 44, borderRadius: 22, backgroundColor: STUDIO_COLORS.raised, borderWidth: 1, borderColor: STUDIO_COLORS.hairline, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 4, paddingHorizontal: 10 },
+  pillSelected: { backgroundColor: STUDIO_COLORS.accentFill, borderColor: STUDIO_COLORS.accentFill },
+  addPill: { borderWidth: 1, borderColor: STUDIO_COLORS.accentLine, borderStyle: "dashed", backgroundColor: "transparent" },
+  pillText: { color: STUDIO_COLORS.muted, fontSize: 13, fontWeight: "600", flexShrink: 1 },
+  pillTextSelected: { color: STUDIO_COLORS.onAccent },
 });

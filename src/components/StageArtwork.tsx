@@ -1,28 +1,55 @@
-import { StyleSheet, Text, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Animated, Easing, Platform, StyleSheet, Text, View } from "react-native";
 
 import { STUDIO_COLORS } from "../constants/theme";
+import { useReducedMotion } from "./motion/useReducedMotion";
 
 interface StageArtworkProps {
   compact?: boolean;
   active?: boolean;
 }
 
+/** Two formations (percent of the stage); the dancers walk between them in a loop. */
 const MARKERS = [
-  { left: "17%", top: "24%", label: "1" },
-  { left: "42%", top: "15%", label: "2" },
-  { left: "68%", top: "24%", label: "3" },
-  { left: "29%", top: "58%", label: "4" },
-  { left: "57%", top: "61%", label: "5" },
-  { left: "43%", top: "40%", label: "6" },
+  { left: 17, top: 24, nextLeft: 20, nextTop: 58, label: "1" },
+  { left: 42, top: 15, nextLeft: 32, nextTop: 44, label: "2" },
+  { left: 68, top: 24, nextLeft: 44, nextTop: 30, label: "3" },
+  { left: 29, top: 58, nextLeft: 56, nextTop: 44, label: "4" },
+  { left: 57, top: 61, nextLeft: 68, nextTop: 58, label: "5" },
+  { left: 43, top: 40, nextLeft: 44, nextTop: 64, label: "6" },
 ] as const;
+const useNativeDriver = Platform.OS !== "web";
 
 export default function StageArtwork({
   compact = false,
   active = true,
 }: StageArtworkProps) {
+  const reduceMotion = useReducedMotion();
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const travel = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (reduceMotion || !active) {
+      travel.setValue(0);
+      return;
+    }
+    const move = (toValue: number) => Animated.timing(travel, {
+      toValue,
+      duration: 1400,
+      easing: Easing.inOut(Easing.cubic),
+      useNativeDriver,
+    });
+    const loop = Animated.loop(Animated.sequence([
+      Animated.delay(1600), move(1), Animated.delay(1600), move(0),
+    ]));
+    loop.start();
+    return () => loop.stop();
+  }, [active, reduceMotion, travel]);
+
   return (
     <View
       pointerEvents="none"
+      onLayout={(event) => setSize(event.nativeEvent.layout)}
       style={[styles.stage, compact && styles.stageCompact]}
     >
       <View style={styles.lightPool} />
@@ -30,16 +57,20 @@ export default function StageArtwork({
       <View style={[styles.depthLine, styles.depthLineMiddle]} />
       <View style={[styles.perspectiveLine, styles.perspectiveLeft]} />
       <View style={[styles.perspectiveLine, styles.perspectiveRight]} />
-      <View style={[styles.trajectory, styles.trajectoryOne]} />
-      <View style={[styles.trajectory, styles.trajectoryTwo]} />
       {MARKERS.map((marker, index) => (
-        <View
+        <Animated.View
           key={marker.label}
           style={[
             styles.markerHalo,
             compact && styles.markerHaloCompact,
-            { left: marker.left, top: marker.top },
+            { left: `${marker.left}%`, top: `${marker.top}%` },
             active && index < 3 && styles.markerHaloActive,
+            {
+              transform: [
+                { translateX: travel.interpolate({ inputRange: [0, 1], outputRange: [0, (marker.nextLeft - marker.left) / 100 * size.width] }) },
+                { translateY: travel.interpolate({ inputRange: [0, 1], outputRange: [0, (marker.nextTop - marker.top) / 100 * size.height] }) },
+              ],
+            },
           ]}
         >
           <View style={[styles.marker, compact && styles.markerCompact]}>
@@ -49,7 +80,7 @@ export default function StageArtwork({
               {marker.label}
             </Text>
           </View>
-        </View>
+        </Animated.View>
       ))}
       <View style={styles.frontLine} />
       {!compact && <Text style={styles.frontLabel}>舞台前方</Text>}
@@ -72,12 +103,12 @@ const styles = StyleSheet.create({
   },
   lightPool: {
     position: "absolute",
-    width: 220,
-    height: 220,
-    top: -115,
-    left: "20%",
-    borderRadius: 110,
-    backgroundColor: "rgba(136,120,255,0.08)",
+    width: "90%",
+    height: 260,
+    top: -150,
+    left: "5%",
+    borderRadius: 400,
+    backgroundColor: "rgba(47,128,237,0.06)",
   },
   depthLine: {
     position: "absolute",
@@ -103,24 +134,6 @@ const styles = StyleSheet.create({
     right: "30%",
     transform: [{ rotate: "-9deg" }],
   },
-  trajectory: {
-    position: "absolute",
-    height: 1,
-    borderRadius: 1,
-    backgroundColor: "rgba(136,120,255,0.42)",
-  },
-  trajectoryOne: {
-    width: "24%",
-    left: "24%",
-    top: "48%",
-    transform: [{ rotate: "-16deg" }],
-  },
-  trajectoryTwo: {
-    width: "21%",
-    right: "20%",
-    top: "50%",
-    transform: [{ rotate: "19deg" }],
-  },
   markerHalo: {
     position: "absolute",
     width: 34,
@@ -130,7 +143,7 @@ const styles = StyleSheet.create({
     borderRadius: 17,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(136,120,255,0.10)",
+    backgroundColor: STUDIO_COLORS.accentSoft,
   },
   markerHaloActive: {
     backgroundColor: STUDIO_COLORS.accentGlow,

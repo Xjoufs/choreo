@@ -103,6 +103,8 @@ function harness(initialState, overrides = {}) {
       runNativeAutoFormationAnalysis: overrides.runNative ?? (async () => { throw new Error("decode failed"); }),
     },
     ...Object.fromEntries(["VideoPanel", "FormationReviewSequence", "ReviewStep", "VideoStep", "AnalysisStep", "WorkflowProgress", "ProjectOverflowMenu"].map((name) => [name, { __esModule: true, default: name }])),
+    // Entry animation is presentation only; render its children as a plain container.
+    FadeInView: { __esModule: true, default: "FadeInView" },
   };
   const cache = new Map();
   function load(file) {

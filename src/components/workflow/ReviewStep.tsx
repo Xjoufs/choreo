@@ -8,6 +8,7 @@ import { useEditor, useEditorDispatch } from "../../state/useEditor";
 import type { Formation } from "../../types/formation";
 import type { FormationTransition } from "../../types/nativePose";
 import VideoPanel from "../VideoPanel";
+import FadeInView from "../motion/FadeInView";
 import FormationReviewSequence from "./FormationReviewSequence";
 import { buildReviewSequence, type ReviewSequenceItem } from "./reviewSequenceModel";
 import {
@@ -233,7 +234,8 @@ export default function ReviewStep({
         ) : null}
         {onPrepareVideo ? (
           <Pressable accessibilityRole="button" accessibilityLabel="视频与分析"
-            style={styles.secondaryButton} onPress={onPrepareVideo}>
+            style={({ pressed }) => [styles.chipButton, pressed && styles.pressed]} onPress={onPrepareVideo}>
+            <Feather name="film" size={14} color={STUDIO_COLORS.accent} />
             <Text style={styles.secondaryButtonText}>视频与分析</Text>
           </Pressable>
         ) : null}
@@ -272,17 +274,19 @@ export default function ReviewStep({
         />
       </View>
       {!hasPlayableVideo && state.videoStatus !== "loading" ? (
-        <View style={styles.questionCard}>
-          <Text style={styles.questionText}>
+        <View style={styles.noticeRow}>
+          <Feather name="link-2" size={16} color={STUDIO_COLORS.warning} />
+          <Text style={styles.noticeText}>
             {state.videoError?.message ?? "重新关联原视频后即可继续复核人物身份。"}
           </Text>
           <Pressable accessibilityRole="button" accessibilityLabel="重新关联视频"
-            style={styles.secondaryButton} onPress={onRelinkVideo}>
-            <Text style={styles.secondaryButtonText}>重新关联视频</Text>
+            style={({ pressed }) => [styles.chipButton, pressed && styles.pressed]} onPress={onRelinkVideo}>
+            <Text style={styles.secondaryButtonText}>重新关联</Text>
           </Pressable>
         </View>
       ) : null}
 
+      <FadeInView key={selectedItemId ?? "none"}>
       <CurrentReviewQuestion
         item={selectedItem}
         group={currentGroup}
@@ -297,6 +301,7 @@ export default function ReviewStep({
         onConfirm={confirmCurrentFormation}
         onOpenFormation={onOpenFormation}
       />
+      </FadeInView>
 
       <FormationReviewSequence
         formations={formations}
@@ -361,7 +366,7 @@ function CurrentReviewQuestion({
 }) {
   if (item?.type === "transition") {
     return (
-      <View style={styles.questionCard}>
+      <View style={item.transition.needsReview ? styles.questionCard : styles.infoCard}>
         <Text style={styles.questionTitle}>{item.transition.needsReview ? "这个过渡需要你确认" : "这个过渡已经确认"}</Text>
         <Text style={styles.questionText}>{canReviewVideo
           ? "正在查看两个队形之间的移动。播放视频，观察舞者怎样从上一个队形走到下一个队形。"
@@ -391,12 +396,13 @@ function CurrentReviewQuestion({
     </Pressable>
   ) : null;
 
+  const needsDecision = canReviewVideo && (decision !== null || Boolean(group?.diagnosticSummary) || formation.needsReview);
   return (
-    <View style={styles.questionCard}>
+    <View style={needsDecision ? styles.questionCard : styles.infoCard}>
       {!canReviewVideo ? (
         <>
           <Text style={styles.questionTitle}>{canOpenFormation ? "可以继续编辑队形" : "正在查看待采用队形"}</Text>
-          <Text style={styles.questionText}>视频可播放后才能确认人物身份和识别结果。</Text>
+          <Text style={styles.questionText}>队形可以直接编辑；视频可播放后再确认人物身份。</Text>
           {editButton}
         </>
       ) : decision ? (
@@ -520,6 +526,37 @@ const styles = StyleSheet.create({
     borderRadius: STUDIO_RADIUS.compact,
     backgroundColor: STUDIO_COLORS.surface,
   },
+  infoCard: {
+    marginHorizontal: STUDIO_SPACE.md,
+    gap: STUDIO_SPACE.xs,
+    padding: STUDIO_SPACE.sm,
+    borderWidth: 1,
+    borderColor: STUDIO_COLORS.hairline,
+    borderRadius: STUDIO_RADIUS.compact,
+    backgroundColor: STUDIO_COLORS.surface,
+  },
+  noticeRow: {
+    marginHorizontal: STUDIO_SPACE.md,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: STUDIO_SPACE.xs,
+    paddingVertical: STUDIO_SPACE.xxs,
+    paddingLeft: STUDIO_SPACE.sm,
+    paddingRight: STUDIO_SPACE.xxs,
+    borderRadius: STUDIO_RADIUS.control,
+    backgroundColor: "rgba(241,198,109,0.10)",
+  },
+  noticeText: { flex: 1, color: STUDIO_COLORS.text, fontSize: 12, lineHeight: 17 },
+  chipButton: {
+    minHeight: 44,
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: STUDIO_SPACE.sm,
+    borderRadius: STUDIO_RADIUS.control,
+    backgroundColor: STUDIO_COLORS.accentSoft,
+  },
   questionTitle: { color: STUDIO_COLORS.text, fontSize: 16, fontWeight: "800" },
   questionText: { color: STUDIO_COLORS.muted, fontSize: 13, lineHeight: 19 },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: STUDIO_SPACE.xs },
@@ -528,9 +565,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingHorizontal: STUDIO_SPACE.sm,
     borderRadius: STUDIO_RADIUS.control,
-    backgroundColor: STUDIO_COLORS.accent,
+    backgroundColor: STUDIO_COLORS.accentFill,
   },
-  primaryButtonText: { color: STUDIO_COLORS.background, fontSize: 13, fontWeight: "800" },
+  primaryButtonText: { color: STUDIO_COLORS.onAccent, fontSize: 13, fontWeight: "800" },
   secondaryButton: {
     minHeight: 44,
     justifyContent: "center",
@@ -540,7 +577,7 @@ const styles = StyleSheet.create({
     borderRadius: STUDIO_RADIUS.control,
   },
   secondaryButtonText: { color: STUDIO_COLORS.accent, fontSize: 13, fontWeight: "800" },
-  selectedSourceText: { color: STUDIO_COLORS.background, fontSize: 13, fontWeight: "800" },
+  selectedSourceText: { color: STUDIO_COLORS.onAccent, fontSize: 13, fontWeight: "800" },
   details: { borderTopWidth: 1, borderTopColor: STUDIO_COLORS.hairline, paddingTop: STUDIO_SPACE.xs },
   detailsButton: { minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   detailsButtonText: { color: STUDIO_COLORS.muted, fontSize: 12, fontWeight: "700" },
@@ -556,9 +593,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: STUDIO_SPACE.xs,
     borderRadius: STUDIO_RADIUS.control,
-    backgroundColor: STUDIO_COLORS.accent,
+    backgroundColor: STUDIO_COLORS.accentFill,
   },
-  applyText: { color: STUDIO_COLORS.text, fontSize: 15, fontWeight: "800" },
+  applyText: { color: STUDIO_COLORS.onAccent, fontSize: 15, fontWeight: "800" },
   createButton: {
     minHeight: 48,
     marginHorizontal: STUDIO_SPACE.md,

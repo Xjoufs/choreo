@@ -24,8 +24,8 @@ interface DancerMarkerProps {
 function DancerMarker({ dancer, isSelected, workspace = false }: DancerMarkerProps) {
   const fill = dancerDisplayColor(dancer);
   const stroke = isSelected ? "#FFFFFF" : workspace ? fill : "rgba(255,255,255,0.76)";
-  const r = workspace ? 1.8 : isSelected ? 5 : 4;
-  const fontSize = workspace ? 1.8 : isSelected ? 4.5 : 4;
+  const r = workspace ? 2.3 : isSelected ? 5 : 4;
+  const fontSize = workspace ? 2.1 : isSelected ? 4.5 : 4;
 
   return (
     <G transform={workspace ? `translate(${dancer.x} ${dancer.y}) scale(1 1.75) translate(${-dancer.x} ${-dancer.y})` : undefined}>
@@ -33,7 +33,7 @@ function DancerMarker({ dancer, isSelected, workspace = false }: DancerMarkerPro
         <Circle
           cx={dancer.x}
           cy={dancer.y}
-          r={workspace ? 2.5 : 8}
+          r={workspace ? (isSelected ? 3.4 : 3) : 8}
           fill={fill}
           opacity={0.22}
         />
@@ -59,7 +59,7 @@ function DancerMarker({ dancer, isSelected, workspace = false }: DancerMarkerPro
       />
       <SvgText
         x={dancer.x}
-        y={dancer.y + (workspace ? 0.65 : 1.5)}
+        y={dancer.y + (workspace ? 0.75 : 1.5)}
         fontSize={fontSize}
         fill="#FFFFFF"
         textAnchor="middle"

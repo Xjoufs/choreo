@@ -23,6 +23,8 @@ import { MUTED, STUDIO_COLORS, TEAL } from "../constants/theme";
 import DancerMarker from "./DancerMarker";
 import FormationStageBackdrop from "./FormationStageBackdrop";
 import { useFormationEditor } from "../hooks/useFormationEditor";
+import FadeInView from "./motion/FadeInView";
+import { useTweenedDancers } from "./motion/useTweenedDancers";
 import { dancerDisplayColor } from "../utils/dancerAppearance";
 
 /* ─── 常量 ──────────────────────────────────────────────── */
@@ -54,6 +56,8 @@ interface FormationEditorProps {
   onRedo?: () => void;
   onPreviousFormation?: () => void;
   onNextFormation?: () => void;
+  /** Dancers animate from the last stage shown in the same scope (project), even across remounts. */
+  transitionScope?: string;
 }
 
 export default function FormationEditor({
@@ -66,6 +70,7 @@ export default function FormationEditor({
   onRedo,
   onPreviousFormation,
   onNextFormation,
+  transitionScope,
 }: FormationEditorProps) {
   const stageRef = useRef<View | HTMLDivElement | null>(null);
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
@@ -115,6 +120,10 @@ export default function FormationEditor({
   const pinchRef = useRef<{ distance: number; zoom: number; x: number; y: number; centerX: number; centerY: number; pan: typeof pan } | null>(null);
 
   const dancers = selectedFormation?.dancers ?? [];
+  const stageDancers = useTweenedDancers(
+    dancers.map(d => groupPreview?.find(preview => preview.id === d.id) ?? d),
+    { animate: workspace && groupPreview === null, scope: transitionScope },
+  );
   const selectedDancer = dancers.find((d) => d.id === selectedDancerId) ?? null;
 
   /* ── 查找附近舞者 ────────────────────────────────────── */
@@ -520,7 +529,6 @@ export default function FormationEditor({
 
   if (workspace) {
     const selection = dancers.filter(d => selectedIds.includes(d.id));
-    const activeDancers = dancers.map(d => groupPreview?.find(preview => preview.id === d.id) ?? d);
     const previousFormation = editor.formations[editor.formations.findIndex(f => f.formationId === selectedFormationId) - 1];
     const tools = [
       { id: "dancers", label: "舞者", icon: "account-group" },
@@ -540,7 +548,7 @@ export default function FormationEditor({
     const action = (label: string, icon: string, onPress: () => void, disabled = false, active = false) => (
       <Pressable key={label} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled, selected: active }} disabled={disabled} onPress={onPress}
         style={({ pressed }) => [workspaceStyles.action, disabled && { opacity: 0.3 }, pressed && { opacity: 0.65 }]}>
-        <View style={[workspaceStyles.actionIcon, active && { backgroundColor: "#2F80ED" }]}><Feather name={icon as any} size={22} color="#FFFFFF" /></View>
+        <View style={[workspaceStyles.actionIcon, active && workspaceStyles.actionIconActive]}><Feather name={icon as any} size={22} color="#FFFFFF" /></View>
         <Text style={workspaceStyles.actionText}>{label}</Text>
       </Pressable>
     );
@@ -573,7 +581,7 @@ export default function FormationEditor({
               {ghosts && previousFormation && <G testID="formation-ghost-layer" opacity={0.24} pointerEvents="none">
                 {previousFormation.dancers.map(d => <DancerMarker key={`ghost-${d.id}`} dancer={d} isSelected={false} workspace />)}
               </G>}
-              {activeDancers.map(d => <DancerMarker key={d.id} dancer={d} isSelected={selectedIds.includes(d.id)} workspace />)}
+              {stageDancers.map(d => <DancerMarker key={d.id} dancer={d} isSelected={selectedIds.includes(d.id)} workspace />)}
               {selectionBox && <Rect {...selectionBox} fill="#2F80ED" fillOpacity={0.18} stroke="#FFFFFF" strokeWidth={0.3} />}
             </Svg>
             <View testID="formation-stage-touch" ref={stageRef as any} onLayout={handleLayout} style={StyleSheet.absoluteFill} {...panResponder.panHandlers} />
@@ -581,10 +589,10 @@ export default function FormationEditor({
           <Text pointerEvents="none" style={workspaceStyles.frontLabel}>观众</Text>
         </View>
       </View>
-      <Text style={workspaceStyles.hint}>{adding ? "添加完成后点“结束添加”" : "点选 / 多选舞者 · 长按空白框选\n双指缩放与平移 · 拖动调整位置"}</Text>
+      <Text style={workspaceStyles.hint} numberOfLines={2}>{adding ? "添加完成后点“结束添加”" : "点选 / 多选舞者 · 长按空白框选\n双指缩放与平移 · 拖动调整位置"}</Text>
       <View style={workspaceStyles.transport}>
         <View style={workspaceStyles.undoGroup}>
-          {[["撤销", "rotate-ccw", onUndo ?? undo, onUndo ? canUndo : editor.canUndoHere], ["重做", "rotate-cw", onRedo ?? redo, onRedo ? canRedo : editor.canRedoHere]].map(([label, icon, callback, enabled]) => <Pressable key={String(label)} accessibilityRole="button" accessibilityLabel={String(label)} disabled={!enabled} onPress={() => { if (enabled) (callback as () => void)(); }} style={workspaceStyles.iconButton}><Feather name={icon as any} size={24} color={enabled ? "white" : "#686868"} /></Pressable>)}
+          {[["撤销", "rotate-ccw", onUndo ?? undo, onUndo ? canUndo : editor.canUndoHere], ["重做", "rotate-cw", onRedo ?? redo, onRedo ? canRedo : editor.canRedoHere]].map(([label, icon, callback, enabled]) => <Pressable key={String(label)} accessibilityRole="button" accessibilityLabel={String(label)} disabled={!enabled} onPress={() => { if (enabled) (callback as () => void)(); }} style={workspaceStyles.iconButton}><Feather name={icon as any} size={22} color={enabled ? "white" : "rgba(247,245,240,0.28)"} /></Pressable>)}
         </View>
         <View style={workspaceStyles.zoomGroup}>
           <Pressable accessibilityRole="button" accessibilityLabel="缩小舞台" onPress={() => { setZoom(Math.max(1, zoom - 0.25)); setPan({ x: 0, y: 0 }); }} style={workspaceStyles.iconButton}><Feather name="minus" size={18} color="white" /></Pressable>
@@ -604,15 +612,15 @@ export default function FormationEditor({
             accessibilityState={{ disabled: unavailable, selected: active }} disabled={unavailable}
             onPress={() => setTool(active ? null : item.id)}
             style={({ pressed }) => [workspaceStyles.mainAction, unavailable && { opacity: 0.5 }, pressed && { opacity: 0.65 }]}>
-            <View style={[workspaceStyles.actionIcon, active && { backgroundColor: "#2F80ED" }]}>
-              <MaterialCommunityIcons name={item.icon} size={26} color="white" />
+            <View style={[workspaceStyles.actionIcon, active && workspaceStyles.actionIconActive]}>
+              <MaterialCommunityIcons name={item.icon} size={24} color="white" />
               {unavailable && <Text style={workspaceStyles.unavailableBadge}>未实现</Text>}
             </View>
-            <Text style={workspaceStyles.actionText}>{item.label}</Text>
+            <Text style={[workspaceStyles.actionText, active && workspaceStyles.actionTextActive]}>{item.label}</Text>
           </Pressable>;
         })}
       </ScrollView>
-      {tool && <View testID="formation-tool-panel" style={workspaceStyles.toolPanel}>
+      {tool && <FadeInView key={activeTool ?? tool} offset={18} testID="formation-tool-panel" style={workspaceStyles.toolPanel}>
         <View style={workspaceStyles.panelHeader}>
           <Text style={workspaceStyles.panelTitle}>{tools.find(item => item.id === activeTool)?.label}</Text>
           <Pressable accessibilityRole="button" accessibilityLabel="关闭工具面板" onPress={() => setTool(null)} style={workspaceStyles.iconButton}><Feather name="x" size={20} color="white" /></Pressable>
@@ -654,7 +662,7 @@ export default function FormationEditor({
         {tool === "colors" && DANCER_COLOR_PALETTE.map(color => <Pressable key={color} accessibilityRole="button" accessibilityLabel={`设置选中颜色 ${color}`} onPress={() => setDancerColors(selection.map(d => d.id), color)} style={workspaceStyles.iconButton}><View style={[styles.colorSwatch, { backgroundColor: color }]} /></Pressable>)}
         {tool === "name" && <><TextInput accessibilityLabel="舞者名称" style={workspaceStyles.nameInput} value={editName} onChangeText={setEditName} onSubmitEditing={() => { submitRename(); setTool("dancerSettings"); }} autoFocus selectTextOnFocus />{action("保存名称", "check", () => { submitRename(); setTool("dancerSettings"); })}</>}
         </ScrollView>
-      </View>}
+      </FadeInView>}
     </View>;
   }
 
@@ -937,8 +945,8 @@ const styles = StyleSheet.create({
     backgroundColor: STUDIO_COLORS.raised,
   },
   toolBtnPressed: {
-    backgroundColor: "rgba(136,120,255,0.18)",
-    borderColor: "rgba(136,120,255,0.46)",
+    backgroundColor: STUDIO_COLORS.accentSoft,
+    borderColor: STUDIO_COLORS.accentLine,
   },
   toolBtnDisabled: {
     opacity: 0.5,
@@ -1039,7 +1047,7 @@ const styles = StyleSheet.create({
   },
   depthBtnActive: {
     borderColor: STUDIO_COLORS.accent,
-    backgroundColor: "rgba(136,120,255,0.16)",
+    backgroundColor: STUDIO_COLORS.accentSoft,
   },
   depthBtnText: {
     fontSize: 12,
@@ -1071,7 +1079,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 10,
     borderRadius: 13,
-    backgroundColor: STUDIO_COLORS.accent,
+    backgroundColor: STUDIO_COLORS.accentFill,
   },
   createBtnText: {
     color: "#ffffff",
@@ -1105,33 +1113,37 @@ const styles = StyleSheet.create({
 
 });
 
+const WORKSPACE_CONTROL = "#232633";
+
 const workspaceStyles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#262626", minHeight: 0 },
+  root: { flex: 1, backgroundColor: STUDIO_COLORS.background, minHeight: 0 },
   selectionRow: { height: 44, alignItems: "center", justifyContent: "center" },
-  selectionBadge: { color: "white", backgroundColor: "#2262AD", fontSize: 16, fontWeight: "700", paddingHorizontal: 12, paddingVertical: 3, borderRadius: 18 },
-  colorShortcut: { position: "absolute", right: 12, width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: "#3A3A3A" },
+  selectionBadge: { color: STUDIO_COLORS.onAccent, backgroundColor: STUDIO_COLORS.accentFill, fontSize: 14, fontWeight: "700", paddingHorizontal: 14, paddingVertical: 5, borderRadius: 16, overflow: "hidden" },
+  colorShortcut: { position: "absolute", right: 12, width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: WORKSPACE_CONTROL },
   viewport: { flex: 1, minHeight: 80, alignItems: "center", justifyContent: "center", overflow: "hidden" },
-  stage: { flex: 1, borderWidth: 1, borderColor: "#2F80ED", borderRadius: 12, overflow: "hidden" },
-  backLabel: { position: "absolute", top: -22, alignSelf: "center", color: "#858585", fontSize: 12 },
-  frontLabel: { position: "absolute", bottom: -22, alignSelf: "center", color: "#858585", fontSize: 12 },
-  hint: { textAlign: "center", color: "#999999", fontSize: 13, lineHeight: 19, paddingTop: 4, paddingBottom: 10 },
-  transport: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 12, height: 48 },
-  undoGroup: { flexDirection: "row", borderRadius: 22, backgroundColor: "#3A3A3A" },
-  zoomGroup: { flexDirection: "row", alignItems: "center" },
-  zoomText: { color: "#BBBBBB", fontSize: 11, width: 33, textAlign: "center" },
+  stage: { flex: 1, borderWidth: 1, borderColor: STUDIO_COLORS.accentLine, borderRadius: 14, overflow: "hidden" },
+  backLabel: { position: "absolute", top: -22, alignSelf: "center", color: STUDIO_COLORS.muted, fontSize: 12, fontWeight: "600" },
+  frontLabel: { position: "absolute", bottom: -22, alignSelf: "center", color: STUDIO_COLORS.muted, fontSize: 12, fontWeight: "600" },
+  hint: { textAlign: "center", color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 18, paddingTop: 2, paddingBottom: 6, paddingHorizontal: 16 },
+  transport: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 12, height: 52 },
+  undoGroup: { flexDirection: "row", borderRadius: 22, backgroundColor: WORKSPACE_CONTROL },
+  zoomGroup: { flexDirection: "row", alignItems: "center", borderRadius: 22, backgroundColor: WORKSPACE_CONTROL },
+  zoomText: { color: STUDIO_COLORS.text, fontSize: 12, width: 40, textAlign: "center", fontVariant: ["tabular-nums"] },
   iconButton: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
-  tools: { flexGrow: 0, flexShrink: 0, height: 100, backgroundColor: "#303030", borderTopWidth: 1, borderTopColor: "#353535" },
-  toolsContent: { paddingHorizontal: 6, paddingTop: 10, paddingBottom: 12, gap: 4 },
-  mainAction: { width: 72, height: 76, alignItems: "center", justifyContent: "center", gap: 8 },
-  unavailableBadge: { position: "absolute", right: -10, top: -4, color: "#EEEEEE", backgroundColor: "#555555", borderRadius: 6, paddingHorizontal: 3, fontSize: 9 },
-  toolPanel: { position: "absolute", bottom: 108, left: 8, right: 8, zIndex: 10, backgroundColor: "#383838", borderRadius: 16, borderWidth: 1, borderColor: "#555555", elevation: 8 },
+  tools: { flexGrow: 0, flexShrink: 0, height: 92, backgroundColor: STUDIO_COLORS.surface, borderTopWidth: 1, borderTopColor: STUDIO_COLORS.hairline },
+  toolsContent: { paddingHorizontal: 6, paddingTop: 8, paddingBottom: 10, gap: 2 },
+  mainAction: { width: 68, height: 74, alignItems: "center", justifyContent: "center", gap: 6 },
+  unavailableBadge: { position: "absolute", right: -12, top: -5, color: STUDIO_COLORS.muted, backgroundColor: STUDIO_COLORS.raised, borderRadius: 6, paddingHorizontal: 3, fontSize: 9, overflow: "hidden" },
+  toolPanel: { position: "absolute", bottom: 100, left: 8, right: 8, zIndex: 10, backgroundColor: STUDIO_COLORS.raised, borderRadius: 18, borderWidth: 1, borderColor: STUDIO_COLORS.hairline, elevation: 8, shadowColor: "#000", shadowOpacity: 0.4, shadowRadius: 18, shadowOffset: { width: 0, height: 8 } },
   panelHeader: { height: 44, paddingLeft: 16, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  panelTitle: { color: "white", fontSize: 15, fontWeight: "600" },
-  panelNote: { color: "#BBBBBB", fontSize: 12, lineHeight: 18, alignSelf: "center", paddingHorizontal: 8 },
+  panelTitle: { color: STUDIO_COLORS.text, fontSize: 15, fontWeight: "700" },
+  panelNote: { color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 18, alignSelf: "center", paddingHorizontal: 8 },
   action: { minWidth: 65, minHeight: 70, alignItems: "center", justifyContent: "center", gap: 6, paddingHorizontal: 4 },
-  actionIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: "#414141", alignItems: "center", justifyContent: "center" },
-  actionText: { color: "#EEEEEE", fontSize: 12, textAlign: "center" },
-  coordinates: { width: 105, alignSelf: "center", textAlign: "center", color: "#FFFFFF", fontSize: 12 },
-  done: { alignSelf: "center", borderRadius: 20, paddingHorizontal: 24, paddingVertical: 12, backgroundColor: "#2F80ED", marginBottom: 6 },
-  nameInput: { minHeight: 44, width: 180, padding: 10, color: "white", backgroundColor: "#414141", borderRadius: 8, fontSize: 16 },
+  actionIcon: { width: 42, height: 42, borderRadius: 21, backgroundColor: WORKSPACE_CONTROL, alignItems: "center", justifyContent: "center" },
+  actionIconActive: { backgroundColor: STUDIO_COLORS.accentFill },
+  actionText: { color: STUDIO_COLORS.muted, fontSize: 12, textAlign: "center" },
+  actionTextActive: { color: STUDIO_COLORS.text, fontWeight: "700" },
+  coordinates: { width: 105, alignSelf: "center", textAlign: "center", color: STUDIO_COLORS.text, fontSize: 12 },
+  done: { alignSelf: "center", borderRadius: 20, paddingHorizontal: 24, paddingVertical: 12, backgroundColor: STUDIO_COLORS.accentFill, marginBottom: 6 },
+  nameInput: { minHeight: 44, width: 180, padding: 10, color: STUDIO_COLORS.text, backgroundColor: WORKSPACE_CONTROL, borderRadius: 10, fontSize: 16 },
 });

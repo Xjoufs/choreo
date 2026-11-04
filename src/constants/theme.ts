@@ -10,8 +10,13 @@ export const STUDIO_COLORS = {
   text: "#F7F5F0",
   muted: "#9699A8",
   hairline: "rgba(255,255,255,0.08)",
-  accent: "#8878FF",
-  accentGlow: "rgba(136,120,255,0.28)",
+  accent: "#2F80ED",
+  /** Filled controls with white labels; #2F80ED itself only reaches 3.9:1 against white. */
+  accentFill: "#1F6FD6",
+  onAccent: "#FFFFFF",
+  accentSoft: "rgba(47,128,237,0.16)",
+  accentLine: "rgba(47,128,237,0.46)",
+  accentGlow: "rgba(47,128,237,0.28)",
   success: "#68DDBB",
   warning: "#F1C66D",
   error: "#FF746C",
@@ -30,4 +35,13 @@ export const STUDIO_RADIUS = {
   control: 12,
   compact: 16,
   card: 24,
+} as const;
+
+/** Durations (ms) shared by every animated surface so the app moves at one tempo. */
+export const STUDIO_MOTION = {
+  press: 110,
+  fast: 160,
+  base: 240,
+  slow: 320,
+  stagger: 45,
 } as const;

@@ -94,7 +94,7 @@ const styles = StyleSheet.create({
   },
   markerActive: {
     borderColor: STUDIO_COLORS.accent,
-    backgroundColor: STUDIO_COLORS.accent,
+    backgroundColor: STUDIO_COLORS.accentFill,
   },
   markerText: {
     color: STUDIO_COLORS.muted,

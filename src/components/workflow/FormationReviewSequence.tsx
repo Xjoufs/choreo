@@ -135,6 +135,7 @@ export default function FormationReviewSequence({
         )}
       />
 
+      {sequence.length > 1 ? (
       <View style={styles.navigation}>
         <Pressable
           accessibilityRole="button"
@@ -158,6 +159,7 @@ export default function FormationReviewSequence({
           <Feather name="chevron-right" size={20} color={STUDIO_COLORS.text} />
         </Pressable>
       </View>
+      ) : null}
 
       <FlatList
         ref={railRef}
@@ -166,7 +168,7 @@ export default function FormationReviewSequence({
         keyExtractor={(item) => `rail-${item.type}-${item.id}`}
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.rail}
-        getItemLayout={(_data, index) => ({ length: 72, offset: 72 * index, index })}
+        getItemLayout={(_data, index) => ({ length: 104, offset: 104 * index, index })}
         renderItem={({ item, index }) => (
           <Pressable
             accessibilityRole="button"
@@ -225,7 +227,7 @@ const styles = StyleSheet.create({
   position: { color: STUDIO_COLORS.muted, fontSize: 12, fontWeight: "800" },
   rail: { gap: STUDIO_SPACE.xs, paddingHorizontal: STUDIO_SPACE.md },
   railItem: {
-    width: 64,
+    width: 96,
     minHeight: 44,
     alignItems: "center",
     justifyContent: "center",
@@ -235,6 +237,6 @@ const styles = StyleSheet.create({
     borderRadius: STUDIO_RADIUS.control,
     backgroundColor: STUDIO_COLORS.surface,
   },
-  railItemSelected: { borderColor: STUDIO_COLORS.accent },
-  railText: { color: STUDIO_COLORS.text, fontSize: 10, fontWeight: "700" },
+  railItemSelected: { borderColor: STUDIO_COLORS.accent, backgroundColor: STUDIO_COLORS.accentSoft },
+  railText: { color: STUDIO_COLORS.text, fontSize: 12, fontWeight: "700" },
 });

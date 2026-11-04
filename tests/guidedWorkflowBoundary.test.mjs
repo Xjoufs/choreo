@@ -523,7 +523,7 @@ test("dedicated formation route is thin and registered without a native header",
   );
   assert.match(
     layout,
-    /<Stack\.Screen\s+name="formation\/\[formationId\]"\s+options=\{\{ headerShown: false \}\}\s*\/>/,
+    /<Stack\.Screen\s+name="formation\/\[formationId\]"\s+options=\{\{ headerShown: false(?:, [^}]*)? \}\}\s*\/>/,
   );
 });
 

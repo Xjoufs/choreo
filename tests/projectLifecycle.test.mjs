@@ -87,6 +87,9 @@ function harness(initialDisk = null) {
     "expo-linear-gradient": { LinearGradient: "LinearGradient" },
     "expo-router": { router: { push: (route) => routes.push(route) }, useFocusEffect: (callback) => { focus = callback; } },
     StageArtwork: { __esModule: true, default: "StageArtwork" },
+    // Motion wrappers are presentation only: a scaling Pressable and a plain entry container.
+    PressableScale: { __esModule: true, default: "Pressable" },
+    FadeInView: { __esModule: true, default: "FadeInView" },
     FormationViewerStage: { __esModule: true, default: "FormationViewerStage" },
     "expo-document-picker": { getDocumentAsync: async () => ({ canceled: false, assets: [{ uri: "import.dance" }] }) },
     "expo-file-system": { File: class { async text() { return h.importJSON; } }, Paths: {} },

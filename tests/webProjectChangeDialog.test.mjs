@@ -89,6 +89,9 @@ function harness(t, platform = "web") {
       useFocusEffect: (callback) => { focus = callback; } },
     ...Object.fromEntries(["StageArtwork", "FormationViewerStage", "AnalysisStep", "ProjectOverflowMenu", "ReviewStep", "VideoStep", "WorkflowProgress"]
       .map((name) => [name, { __esModule: true, default: name }])),
+    // Motion wrappers are presentation only: a scaling Pressable and a plain entry container.
+    PressableScale: { __esModule: true, default: "Pressable" },
+    FadeInView: { __esModule: true, default: "FadeInView" },
     useVideoPicker: { useVideoPicker: () => ({ pickVideo: async () => ({ status: "cancelled" }), isRealPickerAvailable: false, isLoading: false }) },
     useAutoFormationAnalysis: { useAutoFormationAnalysis: () => ({ status: "idle", targetSelection: null, cancel: () => {} }) },
     LanguageContext: { useTranslation: () => ({ t: (_group, key) => key }) },
