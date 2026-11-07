@@ -1,16 +1,29 @@
 {
   "schema": "choreostage-t1-protocol-v1",
-  "protocolVersion": 3,
+  "protocolVersion": 5,
+  "scoringRevision": "v3",
   "frozenAt": "2026-10-23",
-  "revisedAt": "2026-10-25",
-  "revisionReason": "用户 2026-10-25 03:57 确认复核预算为硬门槛；status 由 proposed 改为 frozen，protocolVersion 2→3",
+  "revisedAt": "2026-11-07",
+  "revisionReason": "用户 2026-11-07 决定产品去掉复核提示：分档只剩显示 / 留空两档，复核预算与事件规则退出评分；排名改为先过覆盖下限、再过最差视频错认 ≤ 1 的硬上限、上限内比正确数；protocolVersion 4→5（scoringRevision v2→v3）",
   "timezone": "Asia/Tokyo",
+  "grading": {
+    "revision": "v3",
+    "tiers": ["show", "blank"],
+    "rule": "链的全局分配次优分差 ≥ τh 显示编号，否则留空；setup 链恒显示；补桥链取前后两链分差的较小者；τl 不再使用；没有复核档、没有复核信号",
+    "tHighGrid": [0.0, 0.15, 0.3, 0.5, 0.8, 1.2, "inf"],
+    "implementation": ".tmp-tests/research/2026-10-13-fixed-camera-tracking/t1-matrix-20261104/t1_v3.py two_tier"
+  },
   "reviewBudget": {
-    "status": "frozen",
+    "status": "retired-v3",
+    "retiredNote": "v3 起不用：产品去掉复核提示，评分不再有复核档、复核预算、事件合并、截断与降级；以下规则文本保留备查",
+    "unit": "crossing-event",
     "average_items_per_minute_max": 3,
     "any_60s_window_items_max": 6,
-    "shortVideoRule": "视频短于 60 秒时只考核全片平均率",
-    "note": "两项都是硬门槛，不是建议值；用户确认后把 status 改为 frozen，改动必须另起版本号并记录何时、为何、看过哪些结果之后改的"
+    "perVideoCapFormula": "max(1, floor(3 * durationSeconds / 60))",
+    "shortVideoRule": "每段视频至少 1 项；时长 ≥ 60 秒时另要求任一 60 秒窗口 ≤ 6 项；不做全开发集合并计算",
+    "eventMergeRule": "复核档里的两条链，时间区间重叠（含首尾相接），且满足其一即属于同一个交叉事件：(1) 互为次优——A 所分编号是 B 的次优编号且 B 所分编号是 A 的次优编号（次优 = 外观 z 第二高的编号）；(2) 共享检查点附近的重叠——两条链在同一帧都有框、框 IoU > 0.3，且该帧距某个 5 秒网格检查点 ≤ 0.5 秒。事件 = 该关系的连通分量；事件时间 = 成员链最早起点；超预算的事件整体降级为留空，绝不升为直接显示。因成员链时间上连通，合并区间数 ≤ 事件数 ≤ 链数",
+    "eventMergeImplementation": ".tmp-tests/research/2026-10-13-fixed-camera-tracking/t1-matrix-20261104/t1_grading_v2.py merge_events",
+    "note": "两项都是硬门槛，不是建议值；改动必须另起版本号并记录何时、为何、看过哪些结果之后改的"
   },
   "split": {
     "development": ["studio-05", "studio-10", "studio-06", "case1", "case3"],
@@ -23,8 +36,26 @@
     "cameraCheck": ["studio-12"],
     "excluded": ["studio-14"]
   },
-  "selectionRule": "worst-video",
-  "selectionRuleDetail": "compare configurations by the worst video's primary metric inside the development split, never by the mean",
+  "scoring": {
+    "revision": "v3",
+    "base": "点归属（sparse_metrics.score，v1 不改）；只被无编号框盖住算漏检",
+    "occlusionOverlapRule": "主舞 d 的真值点落在编号为 e（e ≠ d）的框内，且每个这样的 e 框都盖住 e 自己的真值点（e 为 visible、e 判对），且本帧没有任何编号为 d 的框——三条同时满足记 occlusion_overlap，不计入错认与未提示错认，单独计数；不满足时维持 v1 原判",
+    "v3Note": "判定与 v2 相同（重叠遮挡格 (c) 不变）；v3 无复核信号，所有错认都是未提示错认，报告合并为一列，保留最差视频与合计两个数",
+    "implementation": "tools/research/fixed-camera/sparse_metrics_v2.py score_v2"
+  },
+  "selectionRule": "coverage-floor-then-hard-cap-then-correct",
+  "selectionRuleDetail": "先过覆盖下限：显示 / 留空两档下的正确 ≥ 60% 的开发集计分格（724 格 → ≥ 435 格）；再过硬上限：最差视频错认（v3 下全部为未提示错认）≤ 1；两者都过的按正确降序，并列按错认合计升序，再并列按漏检升序；never by the mean；下限或上限为空集时如实报告，不得调低下限或调 N",
+  "coverageFloor": {
+    "metric": "correct_checkpoints（v3：显示 / 留空两档，无复核）",
+    "fraction": 0.6,
+    "developmentScoredCells": 724,
+    "minimumCorrect": 435
+  },
+  "hardCap": {
+    "metric": "worst-video identity_error_checkpoints（v3 下即未提示错认）",
+    "max": 1,
+    "note": "空集时如实报告，不得调 N"
+  },
   "thresholdPolicy": "frozen-global",
   "thresholdPolicyDetail": "one threshold set for all videos; per-video special cases are forbidden",
   "checkpointGrid": {
@@ -36,9 +67,61 @@
   "primaryMetric": "unflagged_identity_errors",
   "secondaryMetrics": [
     "identity_error_checkpoints",
-    "review_items_per_minute",
+    "occlusion_overlap_checkpoints",
+    "missing_checkpoints",
     "non_target_substitution_checkpoints"
   ],
-  "reportMustInclude": ["worst_video", "failure_cases"],
-  "configLockRule": "changing any parameter after validation scoring requires re-locking and a written record of when, why, and which results had been seen"
+  "reportMustInclude": ["worst_video", "failure_cases", "occlusion_overlap_checkpoints", "coverage_floor", "hard_cap", "missing_breakdown"],
+  "configLockRule": "changing any parameter after validation scoring requires re-locking and a written record of when, why, and which results had been seen",
+  "revisions": [
+    {
+      "protocolVersion": 3,
+      "scoringRevision": "v1",
+      "revisedAt": "2026-10-25",
+      "reason": "用户 2026-10-25 03:57 确认复核预算为硬门槛；status 由 proposed 改为 frozen，protocolVersion 2→3",
+      "reviewBudget": {"unit": "review item（评分器把时间上重叠的信号区间合并为一项）", "average_items_per_minute_max": 3, "any_60s_window_items_max": 6, "shortVideoRule": "视频短于 60 秒时只考核全片平均率"},
+      "selectionRule": "worst-video",
+      "selectionRuleDetail": "compare configurations by the worst video's primary metric inside the development split, never by the mean",
+      "secondaryMetrics": ["identity_error_checkpoints", "review_items_per_minute", "non_target_substitution_checkpoints"],
+      "reportMustInclude": ["worst_video", "failure_cases"]
+    },
+    {
+      "protocolVersion": 4,
+      "scoringRevision": "v2",
+      "revisedAt": "2026-11-07",
+      "decidedBy": "用户（2026-11-07 任务「协议修订 v2」）",
+      "changes": {
+        "a_review_unit": "复核计数单位由「合并区间」改为「交叉事件」：按链数一条链一问会把同一交叉拆成多问，按合并区间会把整段时间里互不相关的几十条链算成一问（studio-06 的 171 条链级信号合并成 6 项），事件介于两者之间且对应用户实际要回答的一个问题",
+        "b_short_video": "每段预算改为 max(1, ⌊3 × 时长/60⌋)：按原式 20 秒以下的片段一条复核都不允许（studio-05、case1、case3 均为 0），短片上的任何不确定都只能留空或静默",
+        "c_occlusion_overlap": "重叠遮挡格单列：最激进组合 39 个错认格中约 37 个是「显示编号的框就在所标的人身上、被挡者的真值点也落进了框」，按点归属记错认，复核也修不好，会把排名推向多留空",
+        "d_ranking": "先过覆盖下限（复核后正确 ≥ 60%）再比最差视频未提示错认：只比未提示错认会奖励多留空（上一轮排第 1 的组合只认回 260 / 724）"
+      },
+      "resultsSeenBeforeRevision": "全部开发集结果：72 组身份阶段配置的 v1 评分、72 组 × 32 组阈值的分级 / 截断 / 复核模拟（v1 预算）、上一轮基线与续接矩阵；studio-08 只报告",
+      "validationSeen": false,
+      "sealedSeen": false
+    },
+    {
+      "protocolVersion": 5,
+      "scoringRevision": "v3",
+      "revisedAt": "2026-11-07",
+      "decidedBy": "用户（2026-11-07 任务「协议 v3：去掉复核、硬上限 N=1」）",
+      "reason": "两种复核信号（全局分配次优分差、交叉判定二选一分差）在协议 v2 的预算内复核都修不回 ≥ 10 格（第 1 名 +0 / +1），产品去掉复核提示",
+      "changes": {
+        "e_no_review_tier": "取消复核档：分级只有两档，次优分差 ≥ τh 显示，否则留空；复核预算、事件合并、截断、降级规则全部退出评分（规则文本保留，reviewBudget.status = retired-v3）；重叠格判定 (c) 不变",
+        "f_ranking": "先过覆盖下限（正确 ≥ 435），再过硬上限（最差视频错认 ≤ 1），两者都过的按正确降序，并列按错认合计升序，再并列按漏检升序；去掉复核后所有错认都是未提示错认，报告合并为一列（最差视频 / 合计）"
+      },
+      "previous": {
+        "selectionRule": "coverage-floor-then-worst-video",
+        "selectionRuleDetail": "先过覆盖下限：复核后正确 ≥ 60% 的开发集计分格（724 格 → ≥ 435 格）；达标组合之间按最差视频的未提示错认（截断后、复核前）升序，并列按复核后正确降序；never by the mean；下限为空集时如实报告，不得调低下限",
+        "coverageFloorMetric": "correct_checkpoints after simulated review",
+        "reviewBudgetStatus": "frozen",
+        "secondaryMetrics": ["identity_error_checkpoints", "occlusion_overlap_checkpoints", "review_events_per_minute", "non_target_substitution_checkpoints"],
+        "reportMustInclude": ["worst_video", "failure_cases", "occlusion_overlap_checkpoints", "coverage_floor"],
+        "tiers": "显示 / 复核 / 留空三档（τh、τl）"
+      },
+      "resultsSeenBeforeRevision": "全部开发集结果：72 组配置的 v1 / v2 评分；72 × 32 组阈值下两种复核信号（全局分配次优分差、交叉判定二选一分差）的实验 C / D；修正后的模拟回答重算；studio-08 只报告",
+      "validationSeen": false,
+      "sealedSeen": false
+    }
+  ]
 }

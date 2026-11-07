@@ -112,12 +112,33 @@ class OutcomeTests(unittest.TestCase):
         result = sm.score(truth_1x1(), prediction([{'pts': 0.0, 'persons': [person(1, [0.7, 0.7, 0.9, 0.9])]}]))
         self.assertEqual(result['checkpoints'][0]['dancers']['1']['outcome'], 'missing')
         self.assertEqual(result['metrics']['missing_checkpoints'], 1)
+        self.assertEqual(result['metrics']['missing_with_unnumbered_box_checkpoints'], 0)
+
+    def test_unnumbered_box_over_point_is_missing_not_identity_error(self):
+        """用户 2026-11-04 决定：只被无编号框盖住 = 人在、号丢了，按漏检算，不记错认、不进失败案例。"""
+        result = sm.score(truth_1x1(), prediction([{'pts': 0.0, 'persons': [person(None, [0.4, 0.4, 0.6, 0.6], track='raw7')]}]))
+        outcome = result['checkpoints'][0]['dancers']['1']
+        self.assertEqual(outcome['outcome'], 'missing')
+        self.assertIsNone(outcome['wrong_dancer_id'])
+        self.assertEqual(result['metrics']['missing_checkpoints'], 1)
+        self.assertEqual(result['metrics']['missing_with_unnumbered_box_checkpoints'], 1)
+        self.assertEqual(result['metrics']['identity_error_checkpoints'], 0)
+        self.assertEqual(result['metrics']['unflagged_identity_errors'], 0)
+        self.assertEqual(result['failure_cases'], [])
+
+    def test_numbered_wrong_box_still_wins_over_unnumbered_box(self):
+        persons = [person(None, [0.4, 0.4, 0.6, 0.6], track='raw7'), person(2, [0.3, 0.3, 0.7, 0.7], track='t2')]
+        result = sm.score(truth_1x1(), prediction([{'pts': 0.0, 'persons': persons}]))
+        outcome = result['checkpoints'][0]['dancers']['1']
+        self.assertEqual((outcome['outcome'], outcome['wrong_dancer_id']), ('identity_error', '2'))
+        self.assertEqual(result['metrics']['missing_with_unnumbered_box_checkpoints'], 0)
 
     def test_non_target_substitution_is_flagged_separately(self):
         truth = truth_1x1()
         truth['non_targets'] = [{'pts': 0.0, 'source_frame_index': 0, 'label': 'bystander',
                                  'point_xy_norm': [0.45, 0.5], 'point_xy_px': [45, 100]}]
-        result = sm.score(truth, prediction([{'pts': 0.0, 'persons': [person(None, [0.4, 0.4, 0.6, 0.6])]}]))
+        # 2026-11-04 起无编号框只算 missing，所以顶替必须由带别人编号的框触发
+        result = sm.score(truth, prediction([{'pts': 0.0, 'persons': [person(2, [0.4, 0.4, 0.6, 0.6])]}]))
         self.assertEqual(result['checkpoints'][0]['dancers']['1']['outcome'], 'non_target_substitution')
         self.assertEqual(result['metrics']['non_target_substitution_checkpoints'], 1)
 

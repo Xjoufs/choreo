@@ -11,8 +11,9 @@
 主舞 d，取 pts 最近的预测帧，|Δpts| ≤ 1/(2·Hz)：
 - 有 `dancer_id == d` 的框盖住 d 的点                → correct
 - 否则有别的主舞编号的框盖住 d 的点                  → identity_error（wrong = 那个编号）
-- 否则有未带编号（`dancer_id` 为 null）的框盖住 d 的点 → identity_error（wrong = null）
-- 否则（d 的点不在任何框里，不论别处有没有 d 号框）  → missing
+- 否则 → missing（d 的点不在任何带编号的框里，不论别处有没有 d 号框；只被未带编号的框盖住也是 missing，
+  另计 missing_with_unnumbered_box_checkpoints——「人在、号丢了」不是认错。用户 2026-11-04 决定，
+  原先记 identity_error(wrong=null) 的口径作废；决定前看过的结果：studio-05/10 与 case1-640 的 ROI-off 评分）
 - identity_error 时，若本检查点有非跟踪对象点落在任一非 d 号框里 → 改记 non_target_substitution
 - d 为 occluded / out_of_view 而预测仍给了 d 的框 → phantom（单列，不算错认）
 - 任一主舞为 uncertain 的检查点整体不计分
@@ -290,10 +291,12 @@ def score(truth, prediction, image_size=None, duration_pts=None):
                               and str(p.get('dancer_id')) != dancer and point_in_bbox(point, p['bbox_norm'])]
                     if wrongs:
                         outcome, wrong = 'identity_error', str(wrongs[0]['dancer_id'])
-                    elif any(point_in_bbox(point, p['bbox_norm']) and p.get('dancer_id') is None for p in persons):
-                        outcome, wrong = 'identity_error', None
                     else:
+                        # 只被未带编号的框盖住也算 missing：数字丢了不是认错（用户 2026-11-04 决定，
+                        # 原先记 identity_error(wrong=null) 的口径作废）；另计一个细分指标便于看「人在、号丢了」
                         outcome, wrong = 'missing', None
+                        if any(point_in_bbox(point, p['bbox_norm']) and p.get('dancer_id') is None for p in persons):
+                            counts['missing_with_unnumbered_box'] = counts.get('missing_with_unnumbered_box', 0) + 1
                     if outcome == 'identity_error':
                         for other in non_target_points.get(pts, []):
                             if any(point_in_bbox(other['point_xy_norm'], p['bbox_norm']) for p in persons
@@ -343,6 +346,7 @@ def score(truth, prediction, image_size=None, duration_pts=None):
             'identity_error_checkpoints': counts['identity_error'] + counts['non_target_substitution'],
             'correct_checkpoints': counts['correct'],
             'missing_checkpoints': counts['missing'],
+            'missing_with_unnumbered_box_checkpoints': counts.get('missing_with_unnumbered_box', 0),
             'phantom_checkpoints': counts['phantom'],
             'non_target_substitution_checkpoints': counts['non_target_substitution'],
             'skipped_uncertain_checkpoints': counts['skipped_uncertain'],
