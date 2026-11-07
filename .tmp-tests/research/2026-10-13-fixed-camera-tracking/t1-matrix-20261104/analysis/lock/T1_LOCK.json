@@ -2,7 +2,7 @@
   "schema": "choreostage-t1-lock-v1",
   "locked_at": "2026-11-08T04:09:08+0900",
   "locked_before_reading_validation": true,
-  "lock_commit": null,
+  "lock_commit": "d7d81eded09cd1c04e3171934dab2e1c350cad74",
   "lock_commit_note": "锁定提交（第一次提交）固定本文件之外的所有文件与本文件除 lock_commit 外的内容；提交号在紧接着的第二次提交里写入本字段。",
   "base_head_before_lock": "4edf2ec71a8b81212cc36db6939fde4ea0700cf9",
   "identity_config": {
