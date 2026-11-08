@@ -1,0 +1,65 @@
+{
+  "schema": "choreostage-t1-validation-setup-prefix-v1",
+  "source_id": "studio-01",
+  "source_sha256": "a0c51a2e41ef3f1e7cbbfc4321f5cb2b0489aae2cd3c644fe75ac9381a09c207",
+  "image_size": [
+    2560,
+    1440
+  ],
+  "K": 4,
+  "setup_pts": 0.0,
+  "video_fps": 59.9997469996027,
+  "checkpoint_interval_seconds": 5.0,
+  "checkpoints": [
+    {
+      "pts": 0.0,
+      "source_frame_index": 0,
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.371724,
+            0.526836
+          ],
+          "point_xy_px": [
+            951.612,
+            758.644
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.421763,
+            0.529661
+          ],
+          "point_xy_px": [
+            1079.714,
+            762.712
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.48054,
+            0.522599
+          ],
+          "point_xy_px": [
+            1230.183,
+            752.542
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.525814,
+            0.524011
+          ],
+          "point_xy_px": [
+            1346.084,
+            754.576
+          ]
+        }
+      }
+    }
+  ]
+}

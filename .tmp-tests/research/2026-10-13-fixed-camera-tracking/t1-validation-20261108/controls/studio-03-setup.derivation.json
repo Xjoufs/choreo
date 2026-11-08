@@ -1,0 +1,48 @@
+{
+  "rule": "用冻结稀疏真值 + 候选包 640 检测框推导 setup 选框（不读画面）。\n\n    规则：在每个检查点，取 detector_ran 帧的检测框（score ≥ 0.3，NMS 0.5）；主舞 d 若 visible 且其真值点\n    恰好落在一个框里、且该框没有被别的主舞同时占用，则 d 在该检查点「可选」。主帧 = 可选主舞数最多的检查点\n    （并列取最早）；其余主舞各自取最早可选的检查点补选。选框即该检测框的像素坐标，供跟踪器按 IoU ≥ 0.5 认领。",
+  "min_score": 0.3,
+  "nms_iou": 0.5,
+  "primary_checkpoint_pts": 0.0,
+  "per_dancer": {
+    "1": {
+      "checkpoint_pts": 0.0,
+      "frame_index": 0,
+      "basis": "primary"
+    },
+    "2": {
+      "checkpoint_pts": 0.0,
+      "frame_index": 0,
+      "basis": "primary"
+    },
+    "3": {
+      "checkpoint_pts": 0.0,
+      "frame_index": 0,
+      "basis": "primary"
+    },
+    "4": {
+      "checkpoint_pts": 0.0,
+      "frame_index": 0,
+      "basis": "primary"
+    },
+    "5": {
+      "checkpoint_pts": 0.0,
+      "frame_index": 0,
+      "basis": "primary"
+    }
+  },
+  "unseeded_dancers": [],
+  "validation_prefix": {
+    "basis": "first_checkpoint_with_all_k_seedable",
+    "checkpoint_pts": [
+      0.0
+    ],
+    "seedable_by_checkpoint": [
+      {
+        "pts": 0.0,
+        "seedable": 5,
+        "K": 5
+      }
+    ],
+    "note": "derive_setup applied to the annotated prefix ending at the first checkpoint where all K dancers are seedable; identical to applying it to the full truth (that checkpoint is the full-rule primary and nothing is left to back-fill)"
+  }
+}
