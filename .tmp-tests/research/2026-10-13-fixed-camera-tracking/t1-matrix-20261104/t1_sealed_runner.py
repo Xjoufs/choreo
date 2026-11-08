@@ -27,6 +27,7 @@ import t1_anchor_combo_r3s as r3s  # noqa: E402
 import t1_anchor_sim as sim  # noqa: E402
 
 ti, sm = sim.ti, sim.sm
+import sparse_annotate as sa  # noqa: E402
 SIZE = 1280
 N_ANCHORS = 3
 VAR = 'r3-on'
@@ -203,12 +204,80 @@ def reproduce(out_dir):
     print('all_identical', result['all_identical'])
 
 
+def grid_candidates(bundle, K):
+    """候选时刻 = 标注工具的检查点网格（从 bundle 的 setup_pts 起每 5 s，含末点）；用户标真值时用的是同一个网格。"""
+    k, setup_pts, duration = sa.bundle_grid_args(bundle, int(K))
+    return [float(p) for p in sa.grid_pts(setup_pts, duration)]
+
+
+def _check_locks(require_t2):
+    import t1_lock as tl
+    lock = sim.read(tl.LOCK)
+    if [p for p in tl.verify(lock) if not p['path'].endswith('T1_PROTOCOL.json')]:
+        raise SystemExit('锁定代码与 T1_LOCK 不一致')
+    if require_t2:
+        import t2_lock
+        problems = t2_lock.verify(sim.read(t2_lock.LOCK))
+        if problems:
+            raise SystemExit(f'与 T2_LOCK 不一致，拒绝运行：{problems[:5]}')
+    return lock
+
+
+def select(plan_path, out_path):
+    """只看检测框：各段在标注网格上选 3 个锚点时刻（不读真值）。plan：封存集准备清单（含 annotation_bundle_path、K、
+    schedule_path、reuse.features_dir）。输出拒绝覆盖。"""
+    lock = _check_locks(require_t2=True)
+    plan = sim.read(plan_path)
+    out = {}
+    for asset in plan['assets']:
+        bundle = sim.read(asset['annotation_bundle_path'])
+        cands = grid_candidates(bundle, asset['K'])
+        state = base_state(asset, lock)
+        times = select_anchor_times(state['rows'], cands, [bundle['width'], bundle['height']], asset['K'], float(bundle.get('hz') or 10))
+        out[asset['asset_id']] = {'K': asset['K'], 'anchor_times': times, 'candidates': len(cands),
+                                  'annotation_bundle_sha256': sim.sha(asset['annotation_bundle_path']), 'features_sha256': asset.get('features_sha256')}
+    path = Path(out_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open('x', encoding='utf-8', newline='\n') as f:
+        json.dump(sim.rnd({'schema': 'choreostage-sealed-anchor-times-v1', 'plan_sha256': sim.sha(plan_path), 'assets': out}), f, ensure_ascii=False, indent=1, sort_keys=True)
+        f.write('\n')
+    print(json.dumps({a: x['anchor_times'] for a, x in out.items()}, ensure_ascii=False))
+
+
+def accept(plan_path, anchors_path, out_dir):
+    """封存集一次性验收：冻结设计一行 + 两条对照，按 PLAN 的标准判定。输出目录已存在则拒绝。"""
+    import t1_score as base
+    lock = _check_locks(require_t2=True)
+    out_dir = Path(out_dir)
+    if out_dir.exists():
+        raise SystemExit(f'{out_dir} 已存在，拒绝重跑（封存集只读一次）')
+    plan, anchors = sim.read(plan_path), sim.read(anchors_path)['assets']
+    results = {}
+    for asset in plan['assets']:
+        a = asset['asset_id']
+        truth = base.load_truth(asset)
+        results[a] = run_asset(asset, truth, lock, anchors[a]['anchor_times'])
+    verdict = judge(results)
+    out_dir.mkdir(parents=True)
+    (out_dir / 'results.json').write_text(json.dumps(sim.rnd({'schema': 'choreostage-sealed-acceptance-v1', 'plan_sha256': sim.sha(plan_path),
+                                                              'anchors_sha256': sim.sha(anchors_path), 'verdict': verdict, 'assets': results}),
+                                                     ensure_ascii=False, indent=1, sort_keys=True) + '\n', encoding='utf-8', newline='\n')
+    print(json.dumps(verdict, ensure_ascii=False))
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('action', choices=['reproduce'])
+    ap.add_argument('action', choices=['reproduce', 'select', 'accept'])
+    ap.add_argument('--plan', default=None)
+    ap.add_argument('--anchors', default=None)
     ap.add_argument('--out', default=None)
     args = ap.parse_args()
-    reproduce(Path(args.out) if args.out else RUN / 'analysis' / 'sealed-acceptance' / 'runner-reproduce')
+    if args.action == 'reproduce':
+        reproduce(Path(args.out) if args.out else RUN / 'analysis' / 'sealed-acceptance' / 'runner-reproduce')
+    elif args.action == 'select':
+        select(args.plan, args.out)
+    else:
+        accept(args.plan, args.anchors, args.out)
 
 
 if __name__ == '__main__':

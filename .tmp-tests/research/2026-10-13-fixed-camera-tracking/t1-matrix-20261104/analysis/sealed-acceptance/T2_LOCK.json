@@ -1,0 +1,409 @@
+{
+ "schema": "choreostage-t2-lock-v1",
+ "locked_at": "2026-11-09T02:11:11+0900",
+ "locked_before_reading_sealed": true,
+ "base_commit": "3fcef9991f72bb04122048cfa91fa19fb83fee9c",
+ "lock_commit": null,
+ "lock_commit_note": "本文件随锁定提交入库，之后的一笔提交只把那个提交号写进 lock_commit",
+ "rule": "到验收跑完为止，下列 files 一个字节不改；改了就作废重来。封存集只读一次。",
+ "design_freeze": {
+  "path": ".tmp-tests/research/2026-10-13-fixed-camera-tracking/t1-matrix-20261104/analysis/anchor-sim-combo/r3/DESIGN_FREEZE.md",
+  "sha256": "6b4190bd7949ac6d2b72a429ccb2138f3802dbbe25da68830c5502e7227683ca",
+  "sha256_lf": "6b4190bd7949ac6d2b72a429ccb2138f3802dbbe25da68830c5502e7227683ca",
+  "bytes": 4798,
+  "text": "# 固定机位舞者身份 · 设计冻结草案（2026-11-08，r3 之后）\n\n供封存集验收 PLAN 直接引用。按顺序执行；括号里是参数。来源：T1 锁定（d7d81ede）+ 锚点组合模拟 r1–r3（`t1-matrix-20261104/analysis/anchor-sim-combo/`）。\n\n1. **检测**：YOLO26s-pose，输入 1280（锁定配置的检测缓存口径），评估帧 10 Hz；进入身份阶段前按分数 ≥ 0.3、NMS IoU 0.7 过滤。\n2. **外观特征**：OSNet（锁定的 loader / 模型哈希）每框一向量；干净样本 = 与他框 IoU ≤ 0.3 且分数 ≥ 0.5；外观 z 用 osnet、每侧至少 3 个干净样本，按视频自标定（同轨迹前后半为正例、同帧共存为负例）。\n3. **层 1 链划分**（锁定 osnet-t60-ax-l60）：短轨迹 IoU 连接（0.4 / 重叠时 0.7，裕度 0.15）→ 外观拼接（间隔 ≤ 1.5 s、端点窗 3.0 s、z ≥ 0.5、裕度 0.6）+ 纯运动拼接（间隔 ≤ 0.3 s）。**拼接种子 = 用户的 n 个锚点点击**（用户 2026-11-09 选定；经锁定的 map_seeds 认领短轨迹，同一短轨迹被点成两个编号则都丢）。核实（`r3/seeded/`）：九段上与锁定流程 setup 种子拼出的链划分逐条相同，下面的结果不变。\n4. **锚点**：n = 3，与 K 无关（用户 2026-11-08 采用）。候选时刻 = 5 s 网格检查点；不用真值选点：每个候选时刻在层 1 的框上按（|框数 − K| 升序、框间最大 IoU 升序、时间升序）贪心选，相邻锚点间隔 ≥ 20 s；短视频能放几个算几个。用户在每个锚点时刻点 K 个人；一次点击只有恰好落在一个框里、且该框没有别人的点时才生效，否则该人该锚点不提供种子。\n5. **硬锚**：被点中的框所在链，在该锚点两侧的锚点间窗口里得到该编号（标号单位 = 相邻锚点之间的链片段），之后任何一步不改。**不做位置传播的端点续接。**同一片段被两侧锚点给了不同编号 → 留空。\n6. **锚定链一致性切分（采纳，r3 变体 1）**：对每条硬锚链按 2 s 不重叠窗算对锚定舞者外观库的 z（库 = 全部锚点上各舞者硬锚片段样本，排除本链）与对其他舞者库的最高 z；连续 ≥ 2 窗满足锚定 z < 0 且其他最高 z ≥ 0.5 即触发（含锚点时刻的窗不参与；z 为空打断）；切在触发段朝锚点一侧的窗边界，边界 ±1 s 内框底边中点跳变 > 0.5 个中位框高则移到跳变处；含锚点的一段保持硬锚，切下的段成为未编号链。库为空（只有一个锚点的舞者）时不查。\n7. **外观全局分配**：外观库 = 全部锚点上各舞者的硬锚片段样本（多锚点种子）；对仍无编号、未留空的片段，整数规划分配（τ 0.6、无裕度、同号同帧互斥），另加屏蔽：某编号在该片段时间段内已有编号片段重叠 > 0.5 s 不可选；两轮自训练（裕度 0.5、至少 5 个样本）。\n8. **二次认领**（锁定 t1-d0.75-r30）：每轮依次规则 2（H1 排除后恰剩一个编号，时长 ≥ 3.0 s、重叠容差 0.5 s）→ 规则 1（端点续接：间隔 ≤ 1.0 s、底边中点距离 ≤ 0.75 × 中位框高、±0.5 s 歧义即弃、H1 / H2）→ 规则 3（池内外观 z 裕度 ≥ 0.3 且最高 z > 0），迭代到不再有新认领；规则 2 开（r2 判定）。\n9. **显示与改错**：不分档，所有编号都显示（r2 / 诊断：两档 τh 0.3 去掉 5 个错认但丢 145 格正确）；残留错认接受，产品提供改错界面，用户可改任一片段的编号（用户 2026-11-09 决定，不限制人数）。\n10. **评分口径**：v3 稀疏评分（FastScorerV2：点归属、正确 / 错认 / 漏检 / 重叠格），只评非锚点检查点。\n\n**开发集 + studio-08 + 验证集共九段上的表现（r3，不用真值选点）**：studio-05 100.0% / 错认 0；studio-06 77.2% / 错认 5；studio-10 98.2% / 错认 0；case1 100.0% / 错认 0；case3 93.3% / 错认 0；studio-08 88.7% / 错认 0；studio-01 70.8% / 错认 1；studio-03 70.0% / 错认 0；studio-11 74.7% / 错认 0；九段合计 82.2%、错认 6。九段里验证集三段已在模拟里用过，不能再当留出集；只有封存集是干净的。\n\n## 冻结前待用户决定\n\n（已决定）链划分的拼接种子：用户 2026-11-09 选定用锚点点击作种子；九段上与原 setup 种子的链划分逐条相同。\n\n（已决定）K 上限与错认：用户 2026-11-09 决定接受残留错认、产品做改错界面、不限制人数（K = 12 的 studio-06 在 r3 后仍有 5 个错认：外观分配 3、硬锚 1、规则 1 1）。\n\n1. **封存集的通过标准**（每段正确率、错认上限或按人数折算的容忍度、怎样算通过）还没写；封存集只读一次。\n"
+ },
+ "sealed_plan": {
+  "path": ".tmp-tests/research/2026-10-13-fixed-camera-tracking/t1-matrix-20261104/analysis/sealed-acceptance/PLAN.json",
+  "sha256": "e64c123009a8a806bc609d7de6fb5ce17b4bf1c674deb29a2708d8a0a8e52467",
+  "sha256_lf": "e64c123009a8a806bc609d7de6fb5ce17b4bf1c674deb29a2708d8a0a8e52467",
+  "bytes": 7782,
+  "criteria_verbatim": [
+   "错认：K ≤ 8 的视频每段 ≤ 1；K > 8 的视频每段 ≤ 非锚点计分格的 2%。",
+   "正确率：每段 ≥ 65%，五段合计 ≥ 78%。"
+  ],
+  "predictions_verbatim": "合计 78–84%；错认按 K 分别落在上面两档内。",
+  "outcome_verbatim": {
+   "pass": "通过 → 转产品实现，带改错界面",
+   "fail": "不通过 → 写明哪段哪条没过，项目止于此，不再调。"
+  }
+ },
+ "policies": {
+  "acceptance": {
+   "path": "tools/research/fixed-camera/SEALED_ACCEPTANCE_POLICY.json",
+   "sha256": "068f83423c9daff23fb4d192cee3bfb01de21548d457e96ece491d420d53e417",
+   "sha256_lf": "068f83423c9daff23fb4d192cee3bfb01de21548d457e96ece491d420d53e417",
+   "bytes": 26643,
+   "note": "封存集验收专用：只为五段放开标注与跟踪；只在封存集命令里用 --policy 传入"
+  },
+  "suite": {
+   "path": "tools/research/fixed-camera/SUITE_POLICY.json",
+   "sha256": "44d64eb26a81c46a0cb182c652d89cf114391daffc5ac5ae9b0dc44f1ca13ded",
+   "sha256_lf": "84b909990f3442d499bd47308fe5d727f96b73da58f7a0cc5f1a5655921f9b21",
+   "bytes": 23905,
+   "note": "未改，仍拒绝封存集（DENY_SEALED）"
+  }
+ },
+ "sealed_sources": {
+  "studio-02": {
+   "source_path": "C:\\Users\\zhou_\\Desktop\\case2.0\\studio-02.mp4",
+   "source_sha256": "d15e769991401d157978357637bc3c81adc9df45f9f66cc1661f4ea3f69ada8a",
+   "byte_size": 48819538,
+   "hash_verified": true
+  },
+  "studio-04": {
+   "source_path": "C:\\Users\\zhou_\\Desktop\\case2.0\\studio-04.mp4",
+   "source_sha256": "767e8e3f3c147bb241ecea4c51dd26276447444ee483805eb3700adf0da21fda",
+   "byte_size": 16638609,
+   "hash_verified": true
+  },
+  "studio-07": {
+   "source_path": "C:\\Users\\zhou_\\Desktop\\case2.0\\studio-07.mp4",
+   "source_sha256": "2dff55594b79132c250272b0baeaa4fb07e95e10aa0aaf5fe0151007dc787efd",
+   "byte_size": 33632928,
+   "hash_verified": true
+  },
+  "studio-09": {
+   "source_path": "C:\\Users\\zhou_\\Desktop\\case2.0\\studio-09.mp4",
+   "source_sha256": "abf36955e02dadd7342c47c09929171f86fdfd2cc5da02c75066a594351dd391",
+   "byte_size": 70772745,
+   "hash_verified": true
+  },
+  "studio-13": {
+   "source_path": "C:\\Users\\zhou_\\Desktop\\case2.0\\studio-13.mp4",
+   "source_sha256": "be32dadd48d5ab2009c39620431776f572e5117f3fe70af3ef56a192dea0a60f",
+   "byte_size": 72305894,
+   "hash_verified": true
+  }
+ },
+ "material_table": {
+  "studio-02": {
+   "declaredK": 5,
+   "durationSeconds": 15.251267,
+   "width": 2560,
+   "height": 1440,
+   "nominalFrameRate": "60/1",
+   "declaredScenario": null,
+   "metadataVerified": false
+  },
+  "studio-04": {
+   "declaredK": 4,
+   "durationSeconds": 12.398333,
+   "width": 2560,
+   "height": 1440,
+   "nominalFrameRate": "60/1",
+   "declaredScenario": null,
+   "metadataVerified": false
+  },
+  "studio-07": {
+   "declaredK": 4,
+   "durationSeconds": 181.599,
+   "width": 1280,
+   "height": 694,
+   "nominalFrameRate": "30/1",
+   "declaredScenario": "4 位主舞 + 伴舞，只跟踪主舞",
+   "metadataVerified": false
+  },
+  "studio-09": {
+   "declaredK": 5,
+   "durationSeconds": 201.499,
+   "width": 1920,
+   "height": 1080,
+   "nominalFrameRate": "24/1",
+   "declaredScenario": null,
+   "metadataVerified": false
+  },
+  "studio-13": {
+   "declaredK": 9,
+   "durationSeconds": 204.27,
+   "width": 1920,
+   "height": 1080,
+   "nominalFrameRate": "30000/1001",
+   "declaredScenario": null,
+   "metadataVerified": false
+  }
+ },
+ "rows_declared": [
+  {
+   "row": "frozen",
+   "what": "冻结设计（DESIGN_FREEZE.md 全流程，n = 3，不用真值选时刻，拼接种子 = 锚点点击）"
+  },
+  {
+   "row": "no_second_claim",
+   "what": "同配置、关二次认领（切分照做，规则 1 / 2 / 3 都不生效）"
+  },
+  {
+   "row": "v3_top",
+   "what": "v3 历史第 1 名 1280 osnet-t60-a30-l30 · 二次认领关 · τh 0，全自动 run_identity，种子 = 同一组锚点点击（封存集没有 setup）"
+  }
+ ],
+ "rows_rule": "只跑这三行；不跑别的变体、别的 n、别的 τ；结果只用来判通过与否",
+ "runner": {
+  "path": ".tmp-tests/research/2026-10-13-fixed-camera-tracking/t1-matrix-20261104/t1_sealed_runner.py",
+  "reproduce": ".tmp-tests/research/2026-10-13-fixed-camera-tracking/t1-matrix-20261104/analysis/sealed-acceptance/runner-reproduce/reproduce.json",
+  "reproduce_note": "九段上与 r3/seeded 流程逐格相同（all_identical = true）"
+ },
+ "procedure": [
+  "准备（只记耗时、数量、SHA，不看画面、不统计内容）：候选包、评估帧表、1280 检测、OSNet 特征、颜色描述子、BoxMOT 1280 短轨迹；标注用候选包只放原始帧与检测框（框 id 为帧内序号）",
+  "不用真值选时刻：t1_sealed_runner.py select（标注网格 + 检测框），结果写进 T2_LOCK_SUPPLEMENT 并提交，之后才标真值",
+  "用户标注五段稀疏真值（标注工具 --k 用素材表的 K），冻结登记；登记前核对真值检查点网格与选时刻所用网格一致、锁定的锚点时刻都在网格上",
+  "一次性运行 t1_sealed_runner.py accept（运行前核对本 LOCK 与 T1_LOCK；输出目录已存在则拒绝），按 PLAN 标准判定"
+ ],
+ "files": {
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\PLAN.json": {
+   "sha256": "1a42abdaf140a86a5b39a74d9583f77a1faa1690ad64df8d46d726ec56fa6fa3",
+   "sha256_lf": "1a42abdaf140a86a5b39a74d9583f77a1faa1690ad64df8d46d726ec56fa6fa3",
+   "bytes": 16286
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\analysis\\anchor-sim-combo\\r3\\DESIGN_FREEZE.md": {
+   "sha256": "6b4190bd7949ac6d2b72a429ccb2138f3802dbbe25da68830c5502e7227683ca",
+   "sha256_lf": "6b4190bd7949ac6d2b72a429ccb2138f3802dbbe25da68830c5502e7227683ca",
+   "bytes": 4798
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\analysis\\anchor-sim-combo\\r3\\results.json": {
+   "sha256": "50529c583a259546ba8c131308e889c450a9d13e3a4a73114b0ecabfd3addc19",
+   "sha256_lf": "50529c583a259546ba8c131308e889c450a9d13e3a4a73114b0ecabfd3addc19",
+   "bytes": 26325
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\analysis\\anchor-sim-combo\\r3\\seeded\\results.json": {
+   "sha256": "38132ea8b11b7b681b84cffc6ab5153bcf9e64453f34d288ff48122b1aec0e23",
+   "sha256_lf": "38132ea8b11b7b681b84cffc6ab5153bcf9e64453f34d288ff48122b1aec0e23",
+   "bytes": 10268
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\analysis\\lock\\T1_LOCK.json": {
+   "sha256": "d13c7b21780fe444682971b8fd1f0f16f6765153ff693b42819aa78edb2f9bd7",
+   "sha256_lf": "d13c7b21780fe444682971b8fd1f0f16f6765153ff693b42819aa78edb2f9bd7",
+   "bytes": 22118
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\analysis\\sealed-acceptance\\PLAN.json": {
+   "sha256": "e64c123009a8a806bc609d7de6fb5ce17b4bf1c674deb29a2708d8a0a8e52467",
+   "sha256_lf": "e64c123009a8a806bc609d7de6fb5ce17b4bf1c674deb29a2708d8a0a8e52467",
+   "bytes": 7782
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\analysis\\sealed-acceptance\\runner-reproduce\\reproduce.json": {
+   "sha256": "1d77609c66806c87336e3ad2e3b6ff07a1caf262692cac0a3f4f029a0a14e30f",
+   "sha256_lf": "1d77609c66806c87336e3ad2e3b6ff07a1caf262692cac0a3f4f029a0a14e30f",
+   "bytes": 7078
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\t1_anchor_combo.py": {
+   "sha256": "174034ac61b529c63e4d921a99ea6d55f5e0d3bc7d42a28bef4a79779d5d138a",
+   "sha256_lf": "174034ac61b529c63e4d921a99ea6d55f5e0d3bc7d42a28bef4a79779d5d138a",
+   "bytes": 35864
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\t1_anchor_combo_diag.py": {
+   "sha256": "cae62a84569842e022b2e7f7ad0e85f925cd7838e0cb45ed56345940d3321a31",
+   "sha256_lf": "cae62a84569842e022b2e7f7ad0e85f925cd7838e0cb45ed56345940d3321a31",
+   "bytes": 26091
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\t1_anchor_combo_r2.py": {
+   "sha256": "480742cdeb4fd0c01852c67f55dc6dc044d4be933a5f5eb8c6fe2bd86080b2b9",
+   "sha256_lf": "480742cdeb4fd0c01852c67f55dc6dc044d4be933a5f5eb8c6fe2bd86080b2b9",
+   "bytes": 33386
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\t1_anchor_combo_r3.py": {
+   "sha256": "2b65fd068c5f87172559d88d0f5d3fd5710c4fdf56c769c3d1349c200cf764e1",
+   "sha256_lf": "2b65fd068c5f87172559d88d0f5d3fd5710c4fdf56c769c3d1349c200cf764e1",
+   "bytes": 31647
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\t1_anchor_combo_r3s.py": {
+   "sha256": "3047ec308ffe3769eed4a41fcfa88214fc83f7ad8dd882912592c370e209db5c",
+   "sha256_lf": "3047ec308ffe3769eed4a41fcfa88214fc83f7ad8dd882912592c370e209db5c",
+   "bytes": 7657
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\t1_anchor_sim.py": {
+   "sha256": "90613c3cc19556f54d7e103e32c95ceb762e0836db87a528ab5fe17504ff6bc1",
+   "sha256_lf": "90613c3cc19556f54d7e103e32c95ceb762e0836db87a528ab5fe17504ff6bc1",
+   "bytes": 39086
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\t1_answers.py": {
+   "sha256": "03141950a6377eaa6128ac29cf4a78c0459bf1a28257abc4796c481ce34ba4a2",
+   "sha256_lf": "03141950a6377eaa6128ac29cf4a78c0459bf1a28257abc4796c481ce34ba4a2",
+   "bytes": 5631
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\t1_colour.py": {
+   "sha256": "0a9e8beee622015c86386c8cc4bacf5a98c75efa72562bbd6133997e4db8ccae",
+   "sha256_lf": "0a9e8beee622015c86386c8cc4bacf5a98c75efa72562bbd6133997e4db8ccae",
+   "bytes": 11179
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\t1_grading.py": {
+   "sha256": "ef7ad3af905dce5d0e17624d99745f08e3ec989124e8cf7796cccb4fb3171cda",
+   "sha256_lf": "ef7ad3af905dce5d0e17624d99745f08e3ec989124e8cf7796cccb4fb3171cda",
+   "bytes": 19668
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\t1_grading_answerfix.py": {
+   "sha256": "78a335aa3c393b2fd1bc203fd9ecbb211813c53384aeea83fc94ce4d9ced9160",
+   "sha256_lf": "78a335aa3c393b2fd1bc203fd9ecbb211813c53384aeea83fc94ce4d9ced9160",
+   "bytes": 11204
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\t1_grading_v2.py": {
+   "sha256": "e498ccaad49138735ee19718697fa5a32794a6aa3c6c3e1a6d4fed08480cbd65",
+   "sha256_lf": "e498ccaad49138735ee19718697fa5a32794a6aa3c6c3e1a6d4fed08480cbd65",
+   "bytes": 17837
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\t1_grading_v3.py": {
+   "sha256": "17448cbd42482233f1a5d7b7e357a118cf6c7116ac1173bb88360cde0bccb24a",
+   "sha256_lf": "17448cbd42482233f1a5d7b7e357a118cf6c7116ac1173bb88360cde0bccb24a",
+   "bytes": 11952
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\t1_grading_v4.py": {
+   "sha256": "1f6a69ab3ecd6ca7a80e1a40639b326800bc67b05830f6b3722281428fffd2b3",
+   "sha256_lf": "1f6a69ab3ecd6ca7a80e1a40639b326800bc67b05830f6b3722281428fffd2b3",
+   "bytes": 16351
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\t1_grading_v5.py": {
+   "sha256": "057ef82f26d98bbe013a0f5715faf21cffc23731ca19742f4283dd764874419b",
+   "sha256_lf": "057ef82f26d98bbe013a0f5715faf21cffc23731ca19742f4283dd764874419b",
+   "bytes": 24975
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\t1_grading_v6.py": {
+   "sha256": "321e828b9b9aebd80d44d1b4378eec4246d16f14f8612e8cc1672d0798179858",
+   "sha256_lf": "321e828b9b9aebd80d44d1b4378eec4246d16f14f8612e8cc1672d0798179858",
+   "bytes": 12622
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\t1_identity.py": {
+   "sha256": "e509a03ec70b7ed812c44e8e42cbfb01ac10c74f7e6c40fc51b23e3746ee0245",
+   "sha256_lf": "e509a03ec70b7ed812c44e8e42cbfb01ac10c74f7e6c40fc51b23e3746ee0245",
+   "bytes": 56283
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\t1_lock.py": {
+   "sha256": "5f92e098c3f04d432213271ad597fe6e0dbe94ef3b97a9690807f4a28f503804",
+   "sha256_lf": "5f92e098c3f04d432213271ad597fe6e0dbe94ef3b97a9690807f4a28f503804",
+   "bytes": 11386
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\t1_replay_v4.py": {
+   "sha256": "e1e1a3fe691498a56da35695a24438fc29654d0279b01804b15b4f426ab92c0d",
+   "sha256_lf": "e1e1a3fe691498a56da35695a24438fc29654d0279b01804b15b4f426ab92c0d",
+   "bytes": 10895
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\t1_replay_v5.py": {
+   "sha256": "c92be68bdd070e037618507015ef0c4d69839e6a4e437201e0abfdf66dc9a8bb",
+   "sha256_lf": "c92be68bdd070e037618507015ef0c4d69839e6a4e437201e0abfdf66dc9a8bb",
+   "bytes": 11342
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\t1_score.py": {
+   "sha256": "e353dc24bf9f6a8bc27cfe913980d43a92d89fcb9ce5a44c52c1a6a69d418a85",
+   "sha256_lf": "e353dc24bf9f6a8bc27cfe913980d43a92d89fcb9ce5a44c52c1a6a69d418a85",
+   "bytes": 13630
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\t1_sealed_runner.py": {
+   "sha256": "25b90730860dbcf4d3577faa920fb56b808ca788990fa3c8ee30db99a7388590",
+   "sha256_lf": "25b90730860dbcf4d3577faa920fb56b808ca788990fa3c8ee30db99a7388590",
+   "bytes": 15763
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\t1_stitch_export.py": {
+   "sha256": "0b8816bcc63494a19a6bc7e2124b4a0154ca8d748b3c2e9ee1d347cd42e85631",
+   "sha256_lf": "0b8816bcc63494a19a6bc7e2124b4a0154ca8d748b3c2e9ee1d347cd42e85631",
+   "bytes": 10727
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\t1_v3.py": {
+   "sha256": "b58a7923bf34fa355c8b3c3bef757db90e73865cecef222745a8cae6dc38ea42",
+   "sha256_lf": "b58a7923bf34fa355c8b3c3bef757db90e73865cecef222745a8cae6dc38ea42",
+   "bytes": 3617
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\t1_v4.py": {
+   "sha256": "82a96ae12622ab3c1efeaebbe8e1ca48fbd5ef6c864d1bd16ff9a9290321c2a1",
+   "sha256_lf": "82a96ae12622ab3c1efeaebbe8e1ca48fbd5ef6c864d1bd16ff9a9290321c2a1",
+   "bytes": 1020
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\t1_v4_diag.py": {
+   "sha256": "fe2842101b3febeec5e2441df36f4fcea92e62ec61360776bbb84274eea84f0e",
+   "sha256_lf": "fe2842101b3febeec5e2441df36f4fcea92e62ec61360776bbb84274eea84f0e",
+   "bytes": 24583
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\t1_v5.py": {
+   "sha256": "f460d31339bb0398a2d0c825e4e747f106d06a9acd1139dd58ef9b974a7e9cd3",
+   "sha256_lf": "f460d31339bb0398a2d0c825e4e747f106d06a9acd1139dd58ef9b974a7e9cd3",
+   "bytes": 1295
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\t1_v6.py": {
+   "sha256": "9c03dff5e9c7eca532aa93622217b6fa600eda4d87a5b69417d2481d7aec0e58",
+   "sha256_lf": "9c03dff5e9c7eca532aa93622217b6fa600eda4d87a5b69417d2481d7aec0e58",
+   "bytes": 2365
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\t2_lock.py": {
+   "sha256": "ab3249c16fb3489cbbffa9bc90d706c28fddb9c62d7c4ce0090823a545f80937",
+   "sha256_lf": "ab3249c16fb3489cbbffa9bc90d706c28fddb9c62d7c4ce0090823a545f80937",
+   "bytes": 8518
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\test_t1_anchor_combo.py": {
+   "sha256": "62ef1dc29399d6b0d33efa6669c8869ca728d96d33075a1fc3ecffc513f6d6f5",
+   "sha256_lf": "62ef1dc29399d6b0d33efa6669c8869ca728d96d33075a1fc3ecffc513f6d6f5",
+   "bytes": 5570
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\test_t1_anchor_combo_r2.py": {
+   "sha256": "b3108de1eca7c919c7de3d72e348b7b69cfb140d5f5a6fc5848b228572aee64a",
+   "sha256_lf": "b3108de1eca7c919c7de3d72e348b7b69cfb140d5f5a6fc5848b228572aee64a",
+   "bytes": 2993
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\test_t1_anchor_combo_r3.py": {
+   "sha256": "a5161df245eeefe039260ce2a8518fa70fe3a212e73fd4686752f14d6ac0ea56",
+   "sha256_lf": "a5161df245eeefe039260ce2a8518fa70fe3a212e73fd4686752f14d6ac0ea56",
+   "bytes": 5374
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\test_t1_anchor_combo_r3s.py": {
+   "sha256": "ca45f50c1a526a092bc10135b203f733434507d9adb28671042baeee0f7f8111",
+   "sha256_lf": "ca45f50c1a526a092bc10135b203f733434507d9adb28671042baeee0f7f8111",
+   "bytes": 2494
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\test_t1_anchor_sim.py": {
+   "sha256": "af00fa21663db5b3f2719dc2bbc3abed64c3a90ef8116bb0f34e2a8ea583975f",
+   "sha256_lf": "af00fa21663db5b3f2719dc2bbc3abed64c3a90ef8116bb0f34e2a8ea583975f",
+   "bytes": 9645
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\test_t1_sealed_runner.py": {
+   "sha256": "aad0ad2e14820ae4bd803667b788cdd726a8f2bd7c330ef71d12908d44560296",
+   "sha256_lf": "aad0ad2e14820ae4bd803667b788cdd726a8f2bd7c330ef71d12908d44560296",
+   "bytes": 3980
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\test_t2_lock.py": {
+   "sha256": "fa1c14a4dab97451a47c8a2464014f1770c554565d53bba4200cf2a575d71ce5",
+   "sha256_lf": "fa1c14a4dab97451a47c8a2464014f1770c554565d53bba4200cf2a575d71ce5",
+   "bytes": 1732
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\SEALED_ACCEPTANCE_POLICY.json": {
+   "sha256": "068f83423c9daff23fb4d192cee3bfb01de21548d457e96ece491d420d53e417",
+   "sha256_lf": "068f83423c9daff23fb4d192cee3bfb01de21548d457e96ece491d420d53e417",
+   "bytes": 26643
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\SUITE_POLICY.json": {
+   "sha256": "44d64eb26a81c46a0cb182c652d89cf114391daffc5ac5ae9b0dc44f1ca13ded",
+   "sha256_lf": "84b909990f3442d499bd47308fe5d727f96b73da58f7a0cc5f1a5655921f9b21",
+   "bytes": 23905
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\T1_PROTOCOL.json": {
+   "sha256": "ed611c8ed942841587f22b8151806f0e6d15801e8b9e81f28f65d23de5683dad",
+   "sha256_lf": "ed611c8ed942841587f22b8151806f0e6d15801e8b9e81f28f65d23de5683dad",
+   "bytes": 12358
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\bundle_io.py": {
+   "sha256": "c69c8841b05bf648084d60a9748cc632abc321a4ef02e2ee1391c43b95efe949",
+   "sha256_lf": "3ca88481bf4bf7dac97aa8c9bdf282d92108b47a8b21773d604b4540f3b30e55",
+   "bytes": 12372
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\ground_truth.py": {
+   "sha256": "af6f9673ba0ea5e80c2d53c8d3d923591ae9974510924005221440a6bacde799",
+   "sha256_lf": "45ddf0270139206ba3f0ec8371b3388efba34de91527e847e64e103139d4dbee",
+   "bytes": 40746
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\policy.py": {
+   "sha256": "2642f21753106bc43a45c770cf8c079a2900d314359aae07b75820b500d67343",
+   "sha256_lf": "8c73d0cb7a8b1d5da58d0e700ad94b2dd12fc9e8b3b1a92fc53d1abd97023c80",
+   "bytes": 5359
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\sparse_annotate.py": {
+   "sha256": "5d1b3f7ef037f4c3d67661b70462ae5f8b5ed222d80ae274aded7a2604a87513",
+   "sha256_lf": "b05e5e6ae04bcab13ece97e92a3c2a5cc617064c4b517393d0438841b41dcbcf",
+   "bytes": 59863
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\sparse_metrics.py": {
+   "sha256": "0e9e81721aa10dfc8d14aed10d0902a1bb924c237a580c8a79395cfecbc5e7dd",
+   "sha256_lf": "0e9e81721aa10dfc8d14aed10d0902a1bb924c237a580c8a79395cfecbc5e7dd",
+   "bytes": 28918
+  },
+  "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\sparse_metrics_v2.py": {
+   "sha256": "ea113b0c1bd358e2358d9fc2bea60f6d0f3422466fc257f5afc31275b0bbdce8",
+   "sha256_lf": "ea113b0c1bd358e2358d9fc2bea60f6d0f3422466fc257f5afc31275b0bbdce8",
+   "bytes": 3934
+  }
+ }
+}

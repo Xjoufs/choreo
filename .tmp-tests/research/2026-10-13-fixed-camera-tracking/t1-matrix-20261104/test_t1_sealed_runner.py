@@ -50,5 +50,38 @@ class NonAnchorCells(unittest.TestCase):
         self.assertEqual(runner.non_anchor(cells, truth, [0, 2]), {'5.0|1': 'missing'})
 
 
+def res(K, correct, cells, errors):
+    return {'K': K, 'frozen': {'rate': correct / cells, 'correct': correct, 'cells': cells, 'errors': errors}}
+
+
+class Judge(unittest.TestCase):
+    """封存集验收标准：K ≤ 8 每段错认 ≤ 1、K > 8 每段 ≤ 非锚点格 2%；每段正确率 ≥ 65%、五段合计 ≥ 78%。"""
+
+    def test_pass(self):
+        r = {'a': res(4, 80, 100, 1), 'b': res(9, 160, 200, 4)}
+        self.assertTrue(runner.judge(r)['pass'])
+
+    def test_two_errors_with_k_up_to_eight_fails(self):
+        out = runner.judge({'a': res(8, 90, 100, 2)})
+        self.assertFalse(out['pass'])
+        self.assertIn('a 错认 2', out['failed'][0])
+
+    def test_k_above_eight_uses_two_percent(self):
+        self.assertFalse(runner.judge({'b': res(9, 180, 200, 5)})['pass'])
+        self.assertTrue(runner.judge({'b': res(9, 180, 200, 4)})['pass'])
+
+    def test_per_video_and_pooled_rate(self):
+        self.assertFalse(runner.judge({'a': res(4, 64, 100, 0), 'b': res(4, 100, 100, 0)})['pass'])   # 单段 64% < 65%
+        out = runner.judge({'a': res(4, 70, 100, 0), 'b': res(4, 80, 100, 0)})                        # 合计 75% < 78%
+        self.assertFalse(out['pass'])
+        self.assertTrue(any('五段合计' in f for f in out['failed']))
+
+
+class Grid(unittest.TestCase):
+    def test_candidates_follow_the_annotation_tool_grid(self):
+        bundle = {'frames': [{'index': i, 'pts': i / 10} for i in range(0, 161)]}
+        self.assertEqual(runner.grid_candidates(bundle, 4), [0.0, 5.0, 10.0, 15.0, 16.0])
+
+
 if __name__ == '__main__':
     unittest.main()
