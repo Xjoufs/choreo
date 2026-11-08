@@ -1,0 +1,90 @@
+{
+  "schema": "choreostage-t1-validation-plan-v1",
+  "status": "INPUTS_FROZEN",
+  "created_at": "2026-11-08T20:17:42+0900",
+  "lock_commit": "d7d81eded09cd1c04e3171934dab2e1c350cad74",
+  "lock_sha256": "d13c7b21780fe444682971b8fd1f0f16f6765153ff693b42819aa78edb2f9bd7",
+  "supplement_sha256": "54ccd5fb2bef87d29e7f20977af2796c110eb3926ad92f1cbeda58a7045c924b",
+  "registry_sha256": "cd4e028378cc862cf555739983c3874a6a032c7b648e8af308505b32d0254d75",
+  "note": "验证集三段的评分输入；只供 t1_locked_eval.py --split validation 跑事先声明的三行，结果不得用于再次选择。",
+  "assets": [
+    {
+      "asset_id": "studio-01",
+      "partition": "validation",
+      "truth_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\ground-truth\\studio-01.identity-truth.sparse.json",
+      "truth_sha256": "1f3739f6c5d610b53e96f9fdae2738dd4f2a06273428dcf246ade114016d840b",
+      "truth_kind": "sparse-identity-truth-v1",
+      "truth_registry_key": "studio-01",
+      "source_sha256": "a0c51a2e41ef3f1e7cbbfc4321f5cb2b0489aae2cd3c644fe75ac9381a09c207",
+      "image_size": [
+        2560,
+        1440
+      ],
+      "K": 4,
+      "setup_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\controls\\studio-01-setup.json",
+      "setup_sha256": "741afb2260c7d0aec9d877aa610f9c7588e06dc578821129f5e2abea85fea3b0",
+      "schedule_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\controls\\studio-01-schedule.json",
+      "schedule_sha256": "e457b9e70aa353a46311baa4d9b216e847cfb55abef1bab8a241b1f3fcad83c4",
+      "features_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\features\\studio-01-1280.json",
+      "features_sha256": "29c48a2a7cd4b777e3e6a338c5ba5948bbf7c6c035a0168c0cd76b67da613d2f",
+      "colour_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\colour\\studio-01-1280.npz",
+      "colour_sha256": "1f0825a113267ef5909e96d935c59f0e5a8d266458088b6ff20b70735db7afd6",
+      "reuse": {
+        "features_dir": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\features",
+        "note": "load_t1_cache 原有机制：特征从验证目录读取；颜色读锁定位置 t1-matrix-20261104/colour/"
+      }
+    },
+    {
+      "asset_id": "studio-03",
+      "partition": "validation",
+      "truth_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\ground-truth\\studio-03.identity-truth.sparse.json",
+      "truth_sha256": "6b310c8604aa095348ec3832d27885afd9b40c6b894ab1c3fc5dc87cb10ab1dc",
+      "truth_kind": "sparse-identity-truth-v1",
+      "truth_registry_key": "studio-03",
+      "source_sha256": "d625d329b5ac53010e1f1937ba4941c821dc0cc402c32b060a6f9298de08a99e",
+      "image_size": [
+        2560,
+        1440
+      ],
+      "K": 5,
+      "setup_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\controls\\studio-03-setup.json",
+      "setup_sha256": "8466d1f2d3f3b0f7e6a374d43f085606d577140c661687096ac27c7fbb280510",
+      "schedule_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\controls\\studio-03-schedule.json",
+      "schedule_sha256": "37c11a07b45ee0cf85a0165fcf5e0f4cb0054369469bcc91d6d17cbadf6bd670",
+      "features_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\features\\studio-03-1280.json",
+      "features_sha256": "7dc0bea89cd42764374d504e9b5da67bd779ee37b0538fecda97a5b6f60c69f3",
+      "colour_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\colour\\studio-03-1280.npz",
+      "colour_sha256": "e586cd7c973559a6a185707841ccad2a2cc9aca2890c3ee402a3beb580dd1f97",
+      "reuse": {
+        "features_dir": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\features",
+        "note": "load_t1_cache 原有机制：特征从验证目录读取；颜色读锁定位置 t1-matrix-20261104/colour/"
+      }
+    },
+    {
+      "asset_id": "studio-11",
+      "partition": "validation",
+      "truth_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\ground-truth\\studio-11.identity-truth.sparse.json",
+      "truth_sha256": "746b64b7df60b04a1ff1f236a616845fbf09f19299882d3fc6ee20dcd6c9892f",
+      "truth_kind": "sparse-identity-truth-v1",
+      "truth_registry_key": "studio-11",
+      "source_sha256": "93f689464ffa8268a6f9570fca6c26f75c536b49caea1292655628a8b3f1cfd9",
+      "image_size": [
+        1920,
+        1080
+      ],
+      "K": 6,
+      "setup_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\controls\\studio-11-setup.json",
+      "setup_sha256": "a9e15697a646aea7954a0067fb00069e39b90dc04ab405176a0dd6e57358197e",
+      "schedule_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\controls\\studio-11-schedule.json",
+      "schedule_sha256": "f31835f3cb5e4d7090f6253992dcee81dfae744a8566f3885f89d86c3c12eef1",
+      "features_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\features\\studio-11-1280.json",
+      "features_sha256": "7adb88ef28b7f215db13aaddc8cd88f6fc4bb9429aab115efe1aa6afa720a48c",
+      "colour_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\colour\\studio-11-1280.npz",
+      "colour_sha256": "2192b850cdb59186ffc78b927ce7c410592ef6c12a9c0579c6170f1b880cf2c8",
+      "reuse": {
+        "features_dir": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\features",
+        "note": "load_t1_cache 原有机制：特征从验证目录读取；颜色读锁定位置 t1-matrix-20261104/colour/"
+      }
+    }
+  ]
+}

@@ -1,0 +1,128 @@
+{
+ "created_at": "2026-11-08T15:49:13+0900",
+ "rule": "BoxMOT 预测两次运行逐字节不同；逐叶比较只有顶层 processing_seconds（运行耗时）不同。去掉该字段、按键排序序列化后比较 SHA-256。",
+ "equal": 24,
+ "files": 24,
+ "per_file": {
+  "studio-01-1280-10-botsort-roi-off": {
+   "content_sha256_without_processing_seconds": "3fcc860f5d532fa112b92a9e1bf0e5e5565184c5d505a9b722e4d161ebcdb56d",
+   "rerun": "3fcc860f5d532fa112b92a9e1bf0e5e5565184c5d505a9b722e4d161ebcdb56d",
+   "equal": true
+  },
+  "studio-01-1280-10-bytetrack-roi-off": {
+   "content_sha256_without_processing_seconds": "86679df902fa96937ac14dd5e9d5f57388598e23b7b3b171efd2efc42f873681",
+   "rerun": "86679df902fa96937ac14dd5e9d5f57388598e23b7b3b171efd2efc42f873681",
+   "equal": true
+  },
+  "studio-01-1280-10-deepocsort-roi-off": {
+   "content_sha256_without_processing_seconds": "644ef391707975f2ee7f186f00ff1337d7a9bb0ac9e61d8c7d6d4554431ea7e5",
+   "rerun": "644ef391707975f2ee7f186f00ff1337d7a9bb0ac9e61d8c7d6d4554431ea7e5",
+   "equal": true
+  },
+  "studio-01-1280-10-ocsort-roi-off": {
+   "content_sha256_without_processing_seconds": "ffeffb9098ec50a0baddde5dbf0e70428ea5d7e8e71f5abaac251d8ed0aed67b",
+   "rerun": "ffeffb9098ec50a0baddde5dbf0e70428ea5d7e8e71f5abaac251d8ed0aed67b",
+   "equal": true
+  },
+  "studio-01-1280-15-botsort-roi-off": {
+   "content_sha256_without_processing_seconds": "aeca7f64848ebebf968bc607c50a49f16fd8e20a43e4d162bea2d38635d5a86a",
+   "rerun": "aeca7f64848ebebf968bc607c50a49f16fd8e20a43e4d162bea2d38635d5a86a",
+   "equal": true
+  },
+  "studio-01-1280-15-bytetrack-roi-off": {
+   "content_sha256_without_processing_seconds": "3145d9d07dfd90650d6e005ef10564fc3577b717d5ea57f870360fca7b3b04ba",
+   "rerun": "3145d9d07dfd90650d6e005ef10564fc3577b717d5ea57f870360fca7b3b04ba",
+   "equal": true
+  },
+  "studio-01-1280-15-deepocsort-roi-off": {
+   "content_sha256_without_processing_seconds": "d05b3327c4c8f5a4d2ab1ddf9db9bc966f88911124ad08a115160f756d2925c5",
+   "rerun": "d05b3327c4c8f5a4d2ab1ddf9db9bc966f88911124ad08a115160f756d2925c5",
+   "equal": true
+  },
+  "studio-01-1280-15-ocsort-roi-off": {
+   "content_sha256_without_processing_seconds": "f99680336948a899a67b1bedb651d2a4aef09552825d626d83028d7efcb1e6fb",
+   "rerun": "f99680336948a899a67b1bedb651d2a4aef09552825d626d83028d7efcb1e6fb",
+   "equal": true
+  },
+  "studio-03-1280-10-botsort-roi-off": {
+   "content_sha256_without_processing_seconds": "7054641ba034a9848f6b5b6e6c0dac1e688cd77a81e6c41630ff6f058fa0c2e0",
+   "rerun": "7054641ba034a9848f6b5b6e6c0dac1e688cd77a81e6c41630ff6f058fa0c2e0",
+   "equal": true
+  },
+  "studio-03-1280-10-bytetrack-roi-off": {
+   "content_sha256_without_processing_seconds": "22096154130e230bee36d97028c616dd732ab0cfaec5cf1f65f21014feb93268",
+   "rerun": "22096154130e230bee36d97028c616dd732ab0cfaec5cf1f65f21014feb93268",
+   "equal": true
+  },
+  "studio-03-1280-10-deepocsort-roi-off": {
+   "content_sha256_without_processing_seconds": "f45d1096c8e0237d85f3dc866ba84c6d9f506e9ea0097ad595282442d3137fcd",
+   "rerun": "f45d1096c8e0237d85f3dc866ba84c6d9f506e9ea0097ad595282442d3137fcd",
+   "equal": true
+  },
+  "studio-03-1280-10-ocsort-roi-off": {
+   "content_sha256_without_processing_seconds": "7218fdcc3a9e4c9d8f17599a1d59ecab26c7b23ea1550a41fda7550f083e130b",
+   "rerun": "7218fdcc3a9e4c9d8f17599a1d59ecab26c7b23ea1550a41fda7550f083e130b",
+   "equal": true
+  },
+  "studio-03-1280-15-botsort-roi-off": {
+   "content_sha256_without_processing_seconds": "a51534a24a34e811e43144ecb201c865a1a3dfca99dc766737326ce084f044a1",
+   "rerun": "a51534a24a34e811e43144ecb201c865a1a3dfca99dc766737326ce084f044a1",
+   "equal": true
+  },
+  "studio-03-1280-15-bytetrack-roi-off": {
+   "content_sha256_without_processing_seconds": "0003cf04528ed3c924533dac848126f4d346671393c0ff2b7ff41a3293ed2ffc",
+   "rerun": "0003cf04528ed3c924533dac848126f4d346671393c0ff2b7ff41a3293ed2ffc",
+   "equal": true
+  },
+  "studio-03-1280-15-deepocsort-roi-off": {
+   "content_sha256_without_processing_seconds": "7eb034216acfbd969b43f0b5dddb9d3c14bdfd1a8f0f8b3ceb4017a18204cdb6",
+   "rerun": "7eb034216acfbd969b43f0b5dddb9d3c14bdfd1a8f0f8b3ceb4017a18204cdb6",
+   "equal": true
+  },
+  "studio-03-1280-15-ocsort-roi-off": {
+   "content_sha256_without_processing_seconds": "01d41ff20d350b78b783ca624bdd1e8c11d07f8e150216e9da4ac5eeeea5f6dd",
+   "rerun": "01d41ff20d350b78b783ca624bdd1e8c11d07f8e150216e9da4ac5eeeea5f6dd",
+   "equal": true
+  },
+  "studio-11-1280-10-botsort-roi-off": {
+   "content_sha256_without_processing_seconds": "d4f2025b67ffdc444ea3859bd5d489a50806cd687895d58429966fd1a8835e91",
+   "rerun": "d4f2025b67ffdc444ea3859bd5d489a50806cd687895d58429966fd1a8835e91",
+   "equal": true
+  },
+  "studio-11-1280-10-bytetrack-roi-off": {
+   "content_sha256_without_processing_seconds": "c66b595f823e5b65ee9ec761cbc24dae49787d4c2f945c1da485eacbbf7f4d3d",
+   "rerun": "c66b595f823e5b65ee9ec761cbc24dae49787d4c2f945c1da485eacbbf7f4d3d",
+   "equal": true
+  },
+  "studio-11-1280-10-deepocsort-roi-off": {
+   "content_sha256_without_processing_seconds": "a300af6914d7b16ae9e8ba328ef07c9f292dbdb668cfcd79ab7eccf1ccaf118b",
+   "rerun": "a300af6914d7b16ae9e8ba328ef07c9f292dbdb668cfcd79ab7eccf1ccaf118b",
+   "equal": true
+  },
+  "studio-11-1280-10-ocsort-roi-off": {
+   "content_sha256_without_processing_seconds": "755bfdf86b0424e5353e58481c1726057e2af46eb2f557f0479df73333ceaa0d",
+   "rerun": "755bfdf86b0424e5353e58481c1726057e2af46eb2f557f0479df73333ceaa0d",
+   "equal": true
+  },
+  "studio-11-1280-15-botsort-roi-off": {
+   "content_sha256_without_processing_seconds": "40f6d326a2f0bf5bf41227474b20d14d3b7bf6deccb8a652efa87b277670de84",
+   "rerun": "40f6d326a2f0bf5bf41227474b20d14d3b7bf6deccb8a652efa87b277670de84",
+   "equal": true
+  },
+  "studio-11-1280-15-bytetrack-roi-off": {
+   "content_sha256_without_processing_seconds": "beb26a3c822172c6d541b5f882cc465081e452c308bb4a6951669354f975f976",
+   "rerun": "beb26a3c822172c6d541b5f882cc465081e452c308bb4a6951669354f975f976",
+   "equal": true
+  },
+  "studio-11-1280-15-deepocsort-roi-off": {
+   "content_sha256_without_processing_seconds": "d921b28aac5618d6039fa5e1a535da3c519d16e53559c6051bdc9b33e5584e10",
+   "rerun": "d921b28aac5618d6039fa5e1a535da3c519d16e53559c6051bdc9b33e5584e10",
+   "equal": true
+  },
+  "studio-11-1280-15-ocsort-roi-off": {
+   "content_sha256_without_processing_seconds": "8529adccb4879a8e161ca6a1c01ce2c1e8999e3bc9e0eb5816f727beb57f8717",
+   "rerun": "8529adccb4879a8e161ca6a1c01ce2c1e8999e3bc9e0eb5816f727beb57f8717",
+   "equal": true
+  }
+ }
+}

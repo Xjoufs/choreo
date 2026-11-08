@@ -123,5 +123,55 @@
       "validationSeen": false,
       "sealedSeen": false
     }
-  ]
+  ],
+  "validationRead": {
+    "status": "READ_ONCE",
+    "readAt": "2026-11-08",
+    "result": "FAILED",
+    "readBy": "t1_locked_eval.py --split validation；锁定提交 d7d81ede，锁定补充 9ec38583（setup），VALIDATION_PLAN.json 1dc412d9…",
+    "rowsScored": "只跑 T1_LOCK 事先声明的三行；判定只看行 1（锁定行）",
+    "passCriterion": "每段验证视频错认 ≤ 1，且三段合计正确率 ≥ 60%（合计正确格 / 合计计分格）",
+    "lockedRow": {
+      "studio-01": {
+        "correct": 24,
+        "errors": 1,
+        "missing": 5,
+        "overlap": 2,
+        "scored_cells": 32,
+        "D_blank": 0,
+        "B": 1
+      },
+      "studio-03": {
+        "correct": 30,
+        "errors": 0,
+        "missing": 10,
+        "overlap": 0,
+        "scored_cells": 40,
+        "D_blank": 2,
+        "B": 2
+      },
+      "studio-11": {
+        "correct": 48,
+        "errors": 5,
+        "missing": 143,
+        "overlap": 7,
+        "scored_cells": 204,
+        "D_blank": 0,
+        "B": 141
+      },
+      "pooled": {
+        "correct": 102,
+        "scored_cells": 276,
+        "rate": 0.3696
+      }
+    },
+    "failedOn": [
+      "studio-11 错认 5 > 1（超出 4）",
+      "合计正确率 102 / 276 = 37.0% < 60%（需 ≥ 166 格，差 64 格）"
+    ],
+    "consequence": "此后再开发不得再读验证集：studio-01 / 03 / 11 的帧、真值与评分结果都不得用于选择或调参；T1 回到开发集；最终验收只剩封存集。",
+    "preScoringTruthAccess": "评分前代理读过验证集真值两次，都不涉及选择：① 按 derive_setup 从用户标的前缀检查点推舞者种子（锁定补充）；② 标注工具画面裁切修复后，核对已标两段（studio-01 / 03）的状态计数、点位纵向范围与检测框位置，判断裁切不影响真值。代理未解码画面、未看身份输出。",
+    "evidence": ".tmp-tests/research/2026-10-13-fixed-camera-tracking/t1-matrix-20261104/analysis/lock/locked_eval_validation.json",
+    "lockNote": "本字段在验证集评分之后追加；T1_LOCK.json 记录的是追加前的协议哈希，所以此后 t1_lock.py --verify 会报 T1_PROTOCOL.json 不一致、t1_locked_eval.py 会拒绝再跑，属预期（也防止再次读验证集）。"
+  }
 }

@@ -1,0 +1,456 @@
+{
+ "schema": "choreostage-t1-validation-replay-v1",
+ "created_at": "2026-11-08T15:48:10+0900",
+ "git_head": "9ec38583b0b9bf3f92d9d8968876d8330772dd71",
+ "lock_commit": "d7d81eded09cd1c04e3171934dab2e1c350cad74",
+ "supplement_sha256": "54ccd5fb2bef87d29e7f20977af2796c110eb3926ad92f1cbeda58a7045c924b",
+ "note": "只记 SHA、耗时与确定性；不看、不统计、不报告任何输出内容",
+ "boxmot_wall_seconds": 317.8,
+ "assets": {
+  "studio-01": {
+   "track": {
+    "studio-01-1280-10-bytetrack-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\predictions\\studio-01-1280-10-bytetrack-roi-off.json",
+     "sha256": "252277382d0fd63766f118215b65016337970a4581b8b5278acbdcfb068e9fd6",
+     "seconds": 13.3,
+     "event": "track-1280-10-bytetrack-studio-01-20261108-154248-3aa6de.json",
+     "rerun_sha256": "957b5327e92d267d00e1399421ad9168d6f6630a41796330a5c37aa73c5ff0e3",
+     "rerun_seconds": 13.8,
+     "deterministic": false
+    },
+    "studio-01-1280-10-ocsort-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\predictions\\studio-01-1280-10-ocsort-roi-off.json",
+     "sha256": "ce939ea9bbccba0991217ef2721bfeb2668e79b8a7db89632f577b1cea6afc37",
+     "seconds": 15.6,
+     "event": "track-1280-10-ocsort-studio-01-20261108-154315-45cb7e.json",
+     "rerun_sha256": "201806d653b48221641a4676bdcc2307046b6dd4ad1224396cc86e2c30fb8a64",
+     "rerun_seconds": 15.2,
+     "deterministic": false
+    },
+    "studio-01-1280-10-botsort-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\predictions\\studio-01-1280-10-botsort-roi-off.json",
+     "sha256": "75dd8bd28c134e17cf457b48aca677835896e090509e5dae405e2ef5ef14d9e1",
+     "seconds": 16.5,
+     "event": "track-1280-10-botsort-studio-01-20261108-154346-e7a1d5.json",
+     "rerun_sha256": "6233bded910d9a8c18a0eaedb900a40a0bd668cbc1195d69b1e241d87287d364",
+     "rerun_seconds": 15.4,
+     "deterministic": false
+    },
+    "studio-01-1280-10-deepocsort-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\predictions\\studio-01-1280-10-deepocsort-roi-off.json",
+     "sha256": "03e6e6dfea719504dbd86793cdd0b8551e0f1bef29925590ffa4f5cdf1601909",
+     "seconds": 17.0,
+     "event": "track-1280-10-deepocsort-studio-01-20261108-154418-c58edd.json",
+     "rerun_sha256": "dc7f6ff71d0f942800a68fdc7866ab7e6f66380933446696fa270d66c9096604",
+     "rerun_seconds": 17.1,
+     "deterministic": false
+    },
+    "studio-01-1280-15-bytetrack-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\predictions\\studio-01-1280-15-bytetrack-roi-off.json",
+     "sha256": "e876c0156d016da134a7ee24a2b601bcbc85f9d3f487be5dffca42707aaea4fa",
+     "seconds": 15.6,
+     "event": "track-1280-15-bytetrack-studio-01-20261108-154452-a7e76d.json",
+     "rerun_sha256": "8567df4cf2bd1f0c7781b75c33d2569654a70812a72aa29ac215062701074072",
+     "rerun_seconds": 16.0,
+     "deterministic": false
+    },
+    "studio-01-1280-15-ocsort-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\predictions\\studio-01-1280-15-ocsort-roi-off.json",
+     "sha256": "73113394ca7fa5a493916e4ae5d83359044f2212c6348e763ab6239c2be6f145",
+     "seconds": 16.1,
+     "event": "track-1280-15-ocsort-studio-01-20261108-154524-7fe12b.json",
+     "rerun_sha256": "740f8d4bb42d6461954c2bcf2827b7b3aa041b5dcff2e641bed8b78db989af75",
+     "rerun_seconds": 15.5,
+     "deterministic": false
+    },
+    "studio-01-1280-15-botsort-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\predictions\\studio-01-1280-15-botsort-roi-off.json",
+     "sha256": "ad6e878cf731ed4e9f283f44a258e4082afdf2b68dbf5dfde601438c7f7a5272",
+     "seconds": 17.4,
+     "event": "track-1280-15-botsort-studio-01-20261108-154555-66756e.json",
+     "rerun_sha256": "0025ea7da2f47ab9fb6117ebcb0eaa672a2be4cc21941f38f4f80c819ae1f5ea",
+     "rerun_seconds": 17.6,
+     "deterministic": false
+    },
+    "studio-01-1280-15-deepocsort-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\predictions\\studio-01-1280-15-deepocsort-roi-off.json",
+     "sha256": "7aa16ee8e55eaec82ea049488a42e74a3e396f650c948224b764434524e236fc",
+     "seconds": 18.5,
+     "event": "track-1280-15-deepocsort-studio-01-20261108-154631-720ad6.json",
+     "rerun_sha256": "24b40b7e72c6316eee0fd7c96a9a0505a262742fc90e9b765bffd0b8957b795f",
+     "rerun_seconds": 15.5,
+     "deterministic": false
+    }
+   },
+   "signals": {
+    "studio-01-1280-10-bytetrack-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\signals\\studio-01-1280-10-bytetrack-roi-off.json",
+     "sha256": "f80fd655264f5db51ce77a792763a746f933f4acd963f41c5cc38205346726ab",
+     "seconds": 0.0,
+     "rerun_sha256": "f80fd655264f5db51ce77a792763a746f933f4acd963f41c5cc38205346726ab",
+     "deterministic": true
+    },
+    "studio-01-1280-10-ocsort-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\signals\\studio-01-1280-10-ocsort-roi-off.json",
+     "sha256": "6f4c853faae162ba449c964b30db7c01f9657c51d794417b62cd28065f72b38f",
+     "seconds": 0.0,
+     "rerun_sha256": "6f4c853faae162ba449c964b30db7c01f9657c51d794417b62cd28065f72b38f",
+     "deterministic": true
+    },
+    "studio-01-1280-10-botsort-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\signals\\studio-01-1280-10-botsort-roi-off.json",
+     "sha256": "2e0708c62a2d833ba2fb1225174e74eb381c53c07912c9b0c728fb601957b9f6",
+     "seconds": 0.0,
+     "rerun_sha256": "2e0708c62a2d833ba2fb1225174e74eb381c53c07912c9b0c728fb601957b9f6",
+     "deterministic": true
+    },
+    "studio-01-1280-10-deepocsort-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\signals\\studio-01-1280-10-deepocsort-roi-off.json",
+     "sha256": "f0c8dbb53481e3c3cf422235b14381e246e8551f096c65544ba1c9d83c8471f7",
+     "seconds": 0.0,
+     "rerun_sha256": "f0c8dbb53481e3c3cf422235b14381e246e8551f096c65544ba1c9d83c8471f7",
+     "deterministic": true
+    },
+    "studio-01-1280-15-bytetrack-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\signals\\studio-01-1280-15-bytetrack-roi-off.json",
+     "sha256": "a8d1ccb79cb1ebd6abf155c1deffff62090e24d44267ff665e34f2f80e0693ed",
+     "seconds": 0.0,
+     "rerun_sha256": "a8d1ccb79cb1ebd6abf155c1deffff62090e24d44267ff665e34f2f80e0693ed",
+     "deterministic": true
+    },
+    "studio-01-1280-15-ocsort-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\signals\\studio-01-1280-15-ocsort-roi-off.json",
+     "sha256": "52edf24de73d8c0073636bb53b5aaf0177555ba360871241f7d52f85223d0784",
+     "seconds": 0.0,
+     "rerun_sha256": "52edf24de73d8c0073636bb53b5aaf0177555ba360871241f7d52f85223d0784",
+     "deterministic": true
+    },
+    "studio-01-1280-15-botsort-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\signals\\studio-01-1280-15-botsort-roi-off.json",
+     "sha256": "9ef34a347eadb29857ba45ee355dc32523fd2c83413a95c709eb15b82a9c9ec5",
+     "seconds": 0.0,
+     "rerun_sha256": "9ef34a347eadb29857ba45ee355dc32523fd2c83413a95c709eb15b82a9c9ec5",
+     "deterministic": true
+    },
+    "studio-01-1280-15-deepocsort-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\signals\\studio-01-1280-15-deepocsort-roi-off.json",
+     "sha256": "60aac6404d37d715c8a50a79d7b66bcd14ba8557e1cc3ec52dbfa2471e330395",
+     "seconds": 0.0,
+     "rerun_sha256": "60aac6404d37d715c8a50a79d7b66bcd14ba8557e1cc3ec52dbfa2471e330395",
+     "deterministic": true
+    }
+   },
+   "identity_row1": {
+    "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\identity\\studio-01-1280-locked-row1.json",
+    "sha256": "ebb9a18450cc1250ce6a6c5a91addd99df501cc99f9480ecdcf66eef7e03cad5",
+    "rerun_sha256": "ebb9a18450cc1250ce6a6c5a91addd99df501cc99f9480ecdcf66eef7e03cad5",
+    "deterministic": true,
+    "seconds_per_run": [
+     0.2,
+     0.2
+    ],
+    "seconds_total": 1.0,
+    "config": "1280 osnet-t60-ax-l60 · t1-d0.75-r30 · identity defaults = LOCK"
+   }
+  },
+  "studio-03": {
+   "track": {
+    "studio-03-1280-10-bytetrack-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\predictions\\studio-03-1280-10-bytetrack-roi-off.json",
+     "sha256": "e48ed180d5f67938369866004e59a6b8f8506350e1fba3a3f7d631aa0957e6ce",
+     "seconds": 13.1,
+     "event": "track-1280-10-bytetrack-studio-03-20261108-154248-25a426.json",
+     "rerun_sha256": "194ab645f67ae5e5e0915d58d0ec6a1105fafbc907b8a87dddd109350981f9f3",
+     "rerun_seconds": 13.8,
+     "deterministic": false
+    },
+    "studio-03-1280-10-ocsort-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\predictions\\studio-03-1280-10-ocsort-roi-off.json",
+     "sha256": "0d9f23dd48239f2694823cb432cd55e88a0eabb51606738224f970c359c82bd7",
+     "seconds": 15.4,
+     "event": "track-1280-10-ocsort-studio-03-20261108-154315-4fb529.json",
+     "rerun_sha256": "ef7da2aeaf430fa51307b94fa4b4c72316ae595f915089ea375ae68a21f0abc8",
+     "rerun_seconds": 14.7,
+     "deterministic": false
+    },
+    "studio-03-1280-10-botsort-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\predictions\\studio-03-1280-10-botsort-roi-off.json",
+     "sha256": "5da08a7e656e1f772adb42d2afe68ee977d2ed809effecda93f0dbac386f3dcb",
+     "seconds": 15.0,
+     "event": "track-1280-10-botsort-studio-03-20261108-154345-3afaa3.json",
+     "rerun_sha256": "3173a1c07da8887da013c4c2ee687c6161187be5b7eeecfca68e4ee8a45f1afe",
+     "rerun_seconds": 15.1,
+     "deterministic": false
+    },
+    "studio-03-1280-10-deepocsort-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\predictions\\studio-03-1280-10-deepocsort-roi-off.json",
+     "sha256": "0e7111138c46d487271a18d032de7e9fc7877b25044f6c1a74e01d7ebc3cd3c2",
+     "seconds": 16.5,
+     "event": "track-1280-10-deepocsort-studio-03-20261108-154415-d944ca.json",
+     "rerun_sha256": "8f04dc5a014f716be2c2605ef7ca0ae45ee47c1166c735764df4d4a302fc72e8",
+     "rerun_seconds": 15.6,
+     "deterministic": false
+    },
+    "studio-03-1280-15-bytetrack-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\predictions\\studio-03-1280-15-bytetrack-roi-off.json",
+     "sha256": "c4fe0838ea0475719044575aa86ac3dc0772c31c585002be0267cc4c3f450a96",
+     "seconds": 13.3,
+     "event": "track-1280-15-bytetrack-studio-03-20261108-154447-57e9fb.json",
+     "rerun_sha256": "768dcb590dcbf394ae09b3a9a8bbd3fbd1c8e5d9d72fff9bf0fdb375f00a4d2f",
+     "rerun_seconds": 15.7,
+     "deterministic": false
+    },
+    "studio-03-1280-15-ocsort-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\predictions\\studio-03-1280-15-ocsort-roi-off.json",
+     "sha256": "ae0491fad0ec4443eb82f31084074feab7ebac7eb1bb46bedda3b5d479c2acbc",
+     "seconds": 16.1,
+     "event": "track-1280-15-ocsort-studio-03-20261108-154516-4373a6.json",
+     "rerun_sha256": "60201586763266183e67f840950b5d9493104d7ec1add033384e195e846ec2d9",
+     "rerun_seconds": 15.1,
+     "deterministic": false
+    },
+    "studio-03-1280-15-botsort-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\predictions\\studio-03-1280-15-botsort-roi-off.json",
+     "sha256": "adec60c2b9f370829add534826a66b2934911ce0011edea67270b616a4c87161",
+     "seconds": 14.7,
+     "event": "track-1280-15-botsort-studio-03-20261108-154548-2069b3.json",
+     "rerun_sha256": "86e04e2762e7bf98fe3b1f128d046941c75f7651a04fd1bbd21f5e5ab9603e1a",
+     "rerun_seconds": 15.8,
+     "deterministic": false
+    },
+    "studio-03-1280-15-deepocsort-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\predictions\\studio-03-1280-15-deepocsort-roi-off.json",
+     "sha256": "cac043dd99a1481d5397b5b631a3f0252e72e07694d313f605253994453f3f50",
+     "seconds": 16.2,
+     "event": "track-1280-15-deepocsort-studio-03-20261108-154618-8e4cb9.json",
+     "rerun_sha256": "0120e7bb4d384629cf45be89fd2f4d3403301e3685adf237dd5b47cffe57335f",
+     "rerun_seconds": 15.8,
+     "deterministic": false
+    }
+   },
+   "signals": {
+    "studio-03-1280-10-bytetrack-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\signals\\studio-03-1280-10-bytetrack-roi-off.json",
+     "sha256": "273d0da0c926ee5fd95e8f42445664a53079d776e3bd9b3215ff6ca3b5c5ced6",
+     "seconds": 0.0,
+     "rerun_sha256": "273d0da0c926ee5fd95e8f42445664a53079d776e3bd9b3215ff6ca3b5c5ced6",
+     "deterministic": true
+    },
+    "studio-03-1280-10-ocsort-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\signals\\studio-03-1280-10-ocsort-roi-off.json",
+     "sha256": "f4347817406b0a03a0dbee1e1e694dc5d23efffd0be9be24aa896f43c3099163",
+     "seconds": 0.0,
+     "rerun_sha256": "f4347817406b0a03a0dbee1e1e694dc5d23efffd0be9be24aa896f43c3099163",
+     "deterministic": true
+    },
+    "studio-03-1280-10-botsort-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\signals\\studio-03-1280-10-botsort-roi-off.json",
+     "sha256": "015f54964dd867239a93dcbbed5ba47e5d765a35dcfd915002c990d5f1620ff2",
+     "seconds": 0.0,
+     "rerun_sha256": "015f54964dd867239a93dcbbed5ba47e5d765a35dcfd915002c990d5f1620ff2",
+     "deterministic": true
+    },
+    "studio-03-1280-10-deepocsort-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\signals\\studio-03-1280-10-deepocsort-roi-off.json",
+     "sha256": "e9b3f2de1344ec08a65837293a37bce7848e0687976fd2bf6d9805529468023e",
+     "seconds": 0.0,
+     "rerun_sha256": "e9b3f2de1344ec08a65837293a37bce7848e0687976fd2bf6d9805529468023e",
+     "deterministic": true
+    },
+    "studio-03-1280-15-bytetrack-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\signals\\studio-03-1280-15-bytetrack-roi-off.json",
+     "sha256": "f294372f9ab1c2dba1a48b19ae91998d00a93eed74cb4f3a97271f6795deed01",
+     "seconds": 0.0,
+     "rerun_sha256": "f294372f9ab1c2dba1a48b19ae91998d00a93eed74cb4f3a97271f6795deed01",
+     "deterministic": true
+    },
+    "studio-03-1280-15-ocsort-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\signals\\studio-03-1280-15-ocsort-roi-off.json",
+     "sha256": "ab5233576a40f9ce1d1d4df590aaf26f3049349ea4e1be8568a7fa0af9775e5e",
+     "seconds": 0.0,
+     "rerun_sha256": "ab5233576a40f9ce1d1d4df590aaf26f3049349ea4e1be8568a7fa0af9775e5e",
+     "deterministic": true
+    },
+    "studio-03-1280-15-botsort-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\signals\\studio-03-1280-15-botsort-roi-off.json",
+     "sha256": "575429f328fa559ebf9f7b6fde5d312d685b1f7f6b0a005fffcd737b6a5a1550",
+     "seconds": 0.0,
+     "rerun_sha256": "575429f328fa559ebf9f7b6fde5d312d685b1f7f6b0a005fffcd737b6a5a1550",
+     "deterministic": true
+    },
+    "studio-03-1280-15-deepocsort-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\signals\\studio-03-1280-15-deepocsort-roi-off.json",
+     "sha256": "2722f3686635d0d3d3aca3641333296a1bf5f84b81405ad30c8da410d15d94b4",
+     "seconds": 0.0,
+     "rerun_sha256": "2722f3686635d0d3d3aca3641333296a1bf5f84b81405ad30c8da410d15d94b4",
+     "deterministic": true
+    }
+   },
+   "identity_row1": {
+    "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\identity\\studio-03-1280-locked-row1.json",
+    "sha256": "8548668101e288f7d85871389e821c041c68d0db60bcf87fb32290ba4b60c62b",
+    "rerun_sha256": "8548668101e288f7d85871389e821c041c68d0db60bcf87fb32290ba4b60c62b",
+    "deterministic": true,
+    "seconds_per_run": [
+     0.1,
+     0.1
+    ],
+    "seconds_total": 0.4,
+    "config": "1280 osnet-t60-ax-l60 · t1-d0.75-r30 · identity defaults = LOCK"
+   }
+  },
+  "studio-11": {
+   "track": {
+    "studio-11-1280-10-bytetrack-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\predictions\\studio-11-1280-10-bytetrack-roi-off.json",
+     "sha256": "a6f78f325ea3e439f52d655fef2640ab45c9df163f2921b81e3fa1654adbbf0c",
+     "seconds": 17.9,
+     "event": "track-1280-10-bytetrack-studio-11-20261108-154248-1c093f.json",
+     "rerun_sha256": "c749fb2a9acd7d23e579512fb82660ec5818ad8f96fbcc39f87cf7a445dc19bd",
+     "rerun_seconds": 19.4,
+     "deterministic": false
+    },
+    "studio-11-1280-10-ocsort-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\predictions\\studio-11-1280-10-ocsort-roi-off.json",
+     "sha256": "0c66f533166106304cd397caf38987d394b4b6fb7202f36be30197e21b37c15a",
+     "seconds": 18.5,
+     "event": "track-1280-10-ocsort-studio-11-20261108-154325-eea2e0.json",
+     "rerun_sha256": "4215712214541616a8dbe36ca090e820aea9aac3822b2851df9ac06b60aefa50",
+     "rerun_seconds": 18.0,
+     "deterministic": false
+    },
+    "studio-11-1280-10-botsort-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\predictions\\studio-11-1280-10-botsort-roi-off.json",
+     "sha256": "68f82fa7ba5d81d1975385e0dab4f1960ad5466fc5bff052b7ba2b9d9816dbf5",
+     "seconds": 19.3,
+     "event": "track-1280-10-botsort-studio-11-20261108-154402-b06dfc.json",
+     "rerun_sha256": "03053895ab1c5a98fff526d18fedaeabe9b43f61ea721b5f62aba2eb5407d764",
+     "rerun_seconds": 21.7,
+     "deterministic": false
+    },
+    "studio-11-1280-10-deepocsort-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\predictions\\studio-11-1280-10-deepocsort-roi-off.json",
+     "sha256": "714c44298d4e2ef008b76efa0da84e61fa53252185937a034a910221b8fdf441",
+     "seconds": 19.1,
+     "event": "track-1280-10-deepocsort-studio-11-20261108-154444-6da7cb.json",
+     "rerun_sha256": "8232c66c6978ddcb308b81e4c0d9ddc4567a18e3a38f91ed9e3341723399648e",
+     "rerun_seconds": 21.8,
+     "deterministic": false
+    },
+    "studio-11-1280-15-bytetrack-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\predictions\\studio-11-1280-15-bytetrack-roi-off.json",
+     "sha256": "fc6e2041cb560b1612d94fad0381f14fb947b8978fe2c5f875acd830ba23efb2",
+     "seconds": 17.8,
+     "event": "track-1280-15-bytetrack-studio-11-20261108-154525-cb230f.json",
+     "rerun_sha256": "e1cf8429268f7b1dec6429e02a75102947e2582b0a6d7300b1eb854909cb69d5",
+     "rerun_seconds": 17.1,
+     "deterministic": false
+    },
+    "studio-11-1280-15-ocsort-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\predictions\\studio-11-1280-15-ocsort-roi-off.json",
+     "sha256": "7a8bc6c5909cfaf070d202e8770aea0358ea0227c7cf09b650945c996c9effce",
+     "seconds": 19.6,
+     "event": "track-1280-15-ocsort-studio-11-20261108-154600-ad9a93.json",
+     "rerun_sha256": "f5926fd1e39262b356741c2a92ff4ebe730842e8d521bef5b9c16059d1e7829b",
+     "rerun_seconds": 19.7,
+     "deterministic": false
+    },
+    "studio-11-1280-15-botsort-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\predictions\\studio-11-1280-15-botsort-roi-off.json",
+     "sha256": "9a45d957e3d4f9925ed08bb66e704d9aa4be90122085c377bad08b8333fee473",
+     "seconds": 22.5,
+     "event": "track-1280-15-botsort-studio-11-20261108-154640-3b0d44.json",
+     "rerun_sha256": "b835fb0104045918e4830e8c0df79d971d00f255af74ce5e0903eac7f4f45e27",
+     "rerun_seconds": 20.7,
+     "deterministic": false
+    },
+    "studio-11-1280-15-deepocsort-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\predictions\\studio-11-1280-15-deepocsort-roi-off.json",
+     "sha256": "0a7bd8a22df3ede5a8552fe831e62b6a63d95a49ef02fbc54df46c79a749fdd1",
+     "seconds": 21.0,
+     "event": "track-1280-15-deepocsort-studio-11-20261108-154723-f321f5.json",
+     "rerun_sha256": "ec39cfb2e1bd3a54bf0b103db450d5c3e777fa7543d359b674b7d97e0099fb33",
+     "rerun_seconds": 20.8,
+     "deterministic": false
+    }
+   },
+   "signals": {
+    "studio-11-1280-10-bytetrack-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\signals\\studio-11-1280-10-bytetrack-roi-off.json",
+     "sha256": "41359247011abe2b16f676c333a46b0ccdd16b32fa609c1816a6420374b7f033",
+     "seconds": 0.1,
+     "rerun_sha256": "41359247011abe2b16f676c333a46b0ccdd16b32fa609c1816a6420374b7f033",
+     "deterministic": true
+    },
+    "studio-11-1280-10-ocsort-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\signals\\studio-11-1280-10-ocsort-roi-off.json",
+     "sha256": "0820f460d6195c02269c7751fed9ca0cd7b0dc0f0a21d251095fa9daaeb83141",
+     "seconds": 0.1,
+     "rerun_sha256": "0820f460d6195c02269c7751fed9ca0cd7b0dc0f0a21d251095fa9daaeb83141",
+     "deterministic": true
+    },
+    "studio-11-1280-10-botsort-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\signals\\studio-11-1280-10-botsort-roi-off.json",
+     "sha256": "fd213fcb232f651b35d5aed41279e6b4c4b461e676ccc911b181f1a3b2c39a0f",
+     "seconds": 0.1,
+     "rerun_sha256": "fd213fcb232f651b35d5aed41279e6b4c4b461e676ccc911b181f1a3b2c39a0f",
+     "deterministic": true
+    },
+    "studio-11-1280-10-deepocsort-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\signals\\studio-11-1280-10-deepocsort-roi-off.json",
+     "sha256": "13b96be199eeacedeba8bb045464759ed930ff0813d28b0be3652d44fb37a115",
+     "seconds": 0.1,
+     "rerun_sha256": "13b96be199eeacedeba8bb045464759ed930ff0813d28b0be3652d44fb37a115",
+     "deterministic": true
+    },
+    "studio-11-1280-15-bytetrack-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\signals\\studio-11-1280-15-bytetrack-roi-off.json",
+     "sha256": "afccc27e93364b31bea2749f4a9e08e867c5e50805d45998b1a9d613e4b58e99",
+     "seconds": 0.1,
+     "rerun_sha256": "afccc27e93364b31bea2749f4a9e08e867c5e50805d45998b1a9d613e4b58e99",
+     "deterministic": true
+    },
+    "studio-11-1280-15-ocsort-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\signals\\studio-11-1280-15-ocsort-roi-off.json",
+     "sha256": "7b9663bafb0c64e895d7f4c8cfbe72cfd1f7d2a5987bff053d60a6d5a7a8723c",
+     "seconds": 0.1,
+     "rerun_sha256": "7b9663bafb0c64e895d7f4c8cfbe72cfd1f7d2a5987bff053d60a6d5a7a8723c",
+     "deterministic": true
+    },
+    "studio-11-1280-15-botsort-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\signals\\studio-11-1280-15-botsort-roi-off.json",
+     "sha256": "6dbb70c29b859328c3732a843b10e09c44984e9cab3830aaef73adde06f7ce29",
+     "seconds": 0.1,
+     "rerun_sha256": "6dbb70c29b859328c3732a843b10e09c44984e9cab3830aaef73adde06f7ce29",
+     "deterministic": true
+    },
+    "studio-11-1280-15-deepocsort-roi-off": {
+     "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\signals\\studio-11-1280-15-deepocsort-roi-off.json",
+     "sha256": "517be9ad486f2cddf2923f119015d8d16a01620a32d1495abf9371e1a221f80b",
+     "seconds": 0.1,
+     "rerun_sha256": "517be9ad486f2cddf2923f119015d8d16a01620a32d1495abf9371e1a221f80b",
+     "deterministic": true
+    }
+   },
+   "identity_row1": {
+    "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\identity\\studio-11-1280-locked-row1.json",
+    "sha256": "28130955d97ba4a03430ba7ae35132aebc4218e03eb005e03c72edd3c790113f",
+    "rerun_sha256": "28130955d97ba4a03430ba7ae35132aebc4218e03eb005e03c72edd3c790113f",
+    "deterministic": true,
+    "seconds_per_run": [
+     0.5,
+     0.5
+    ],
+    "seconds_total": 2.8,
+    "config": "1280 osnet-t60-ax-l60 · t1-d0.75-r30 · identity defaults = LOCK"
+   }
+  }
+ },
+ "summary": {
+  "track_runs": 24,
+  "track_deterministic": 0,
+  "signals_deterministic": 24,
+  "identity_deterministic": 3,
+  "identity_runs": 3
+ }
+}
