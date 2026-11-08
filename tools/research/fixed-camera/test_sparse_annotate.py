@@ -269,6 +269,145 @@ class DisplaySizeTests(unittest.TestCase):
     def test_mapped_canvas_is_used_as_is(self):
         self.assertEqual(sa.display_size(900, 1200, 1920, 1080), (900, 506))
 
+    def test_fits_inside_canvas_height(self):
+        """回归（2026-11-08 studio-11）：全屏时画布又宽又矮，只按宽度缩放会把画面下半截裁掉。"""
+        self.assertEqual(sa.display_size(1600, 0, 1920, 1080, canvas_height=600), (1066, 600))
+
+    def test_width_limited_when_canvas_is_tall(self):
+        self.assertEqual(sa.display_size(900, 1200, 1920, 1080, canvas_height=800), (900, 506))
+
+    def test_unmapped_canvas_height_is_ignored(self):
+        self.assertEqual(sa.display_size(1600, 0, 1920, 1080, canvas_height=1), (1600, 900))
+
+
+class _FakeImage:
+    def __init__(self, width, height):
+        self.width, self.height = width, height
+
+    def resize(self, size):
+        return _FakeImage(*size)
+
+
+class _FakeCanvas:
+    def __init__(self, width, height, configured=1100):
+        self.size, self.configured, self.items = (width, height), configured, []
+
+    def winfo_width(self):
+        return self.size[0]
+
+    def winfo_height(self):
+        return self.size[1]
+
+    def __getitem__(self, key):
+        return self.configured
+
+    def delete(self, *_):
+        self.items = []
+
+    def __getattr__(self, name):
+        if name.startswith('create_'):
+            return lambda *args, **kwargs: self.items.append((name, args, kwargs))
+        raise AttributeError(name)
+
+
+class _FakeRoot:
+    def __init__(self):
+        self.jobs, self.cancelled = {}, []
+
+    def after(self, _ms, callback):
+        job = 'job%d' % (len(self.jobs) + len(self.cancelled))
+        self.jobs[job] = callback
+        return job
+
+    def after_cancel(self, job):
+        self.cancelled.append(job)
+        self.jobs.pop(job, None)
+
+    def run(self):
+        jobs, self.jobs = self.jobs, {}
+        for callback in jobs.values():
+            callback()
+
+
+class _FakeEvent:
+    def __init__(self, width=0, height=0, x=0, y=0):
+        self.width, self.height, self.x, self.y = width, height, x, y
+
+
+class ResizeRedrawTests(unittest.TestCase):
+    """回归（2026-11-08 studio-11）：窗口与全屏来回切换后画面被裁切。
+
+    画面只在标注动作时重绘、且只按画布宽度缩放：切到全屏后下半截出画布，切回窗口后右边与下边被截掉。
+    现在画布尺寸一变就（防抖后）只重绘画面，缩放同时受宽、高约束；点击坐标始终按当前画面尺寸换算。
+    """
+
+    def stub_app(self, canvas_size=(1100, 620), image_size=(1920, 1080)):
+        app = sa.SparseAnnotationApp.__new__(sa.SparseAnnotationApp)
+        app.truth = make_truth(k=2, duration=5.0)
+        app.index, app.dancer = 0, 1
+        app.image_size = list(image_size)
+        app.current_image = _FakeImage(*image_size)
+        app.canvas, app.root = _FakeCanvas(*canvas_size), _FakeRoot()
+        app.ImageTk = type('ImageTk', (), {'PhotoImage': staticmethod(lambda image: image)})
+        app.show_reference, app.reference = False, None
+        app.said, app.rendered = [], 0
+        app.say = lambda text, colour='#166534': app.said.append(text)
+        app.render = lambda: setattr(app, 'rendered', app.rendered + 1)
+        return app
+
+    def drawn(self, app):
+        image = [item for item in app.canvas.items if item[0] == 'create_image']
+        self.assertEqual(len(image), 1)
+        return app.photo.width, app.photo.height
+
+    def test_draw_fits_whole_frame_inside_canvas(self):
+        app = self.stub_app(canvas_size=(1600, 600))
+        app.draw_canvas()
+        self.assertEqual(app.display, (1066, 600))
+        self.assertEqual(self.drawn(app), (1066, 600))
+
+    def test_resize_redraws_once_after_debounce_without_render(self):
+        app = self.stub_app(canvas_size=(1600, 900))
+        app.draw_canvas()
+        self.assertEqual(app.display, (1600, 900))
+        app.canvas.size = (1100, 500)                       # 从全屏切回窗口
+        app.on_canvas_configure(_FakeEvent(1100, 520))
+        app.on_canvas_configure(_FakeEvent(1100, 500))
+        self.assertEqual(len(app.root.cancelled), 1)        # 连续两次只留最后一次
+        self.assertEqual(app.display, (1600, 900))          # 防抖期间还没重绘
+        app.root.run()
+        self.assertEqual(app.display, (888, 500))
+        self.assertEqual(self.drawn(app), (888, 500))
+        self.assertEqual((app.rendered, app.said, app.dancer), (0, [], 1))  # 不重置提示与当前编号
+
+    def test_same_size_configure_does_not_schedule(self):
+        app = self.stub_app()
+        app.on_canvas_configure(_FakeEvent(1100, 620))
+        app.root.run()
+        app.on_canvas_configure(_FakeEvent(1100, 620))
+        self.assertEqual(app.root.jobs, {})
+
+    def test_configure_before_first_frame_is_harmless(self):
+        app = self.stub_app()
+        app.current_image = None
+        app.on_canvas_configure(_FakeEvent(1100, 620))
+        app.root.run()
+        self.assertEqual(app.canvas.items, [])
+
+    def test_click_after_resize_maps_to_full_frame(self):
+        app = self.stub_app(canvas_size=(1600, 900))
+        app.draw_canvas()
+        app.canvas.size = (1100, 500)
+        app.on_canvas_configure(_FakeEvent(1100, 500))
+        app.root.run()
+        app.history, app.anchor_index = [], 99
+        app.advance = lambda: None
+        app.autosave = lambda: None
+        app.click(_FakeEvent(x=888, y=500))                 # 画面右下角
+        entry = app.truth['checkpoints'][0]['dancers']['1']
+        self.assertEqual(entry['point_xy_norm'], [1.0, 1.0])
+        self.assertEqual(entry['point_xy_px'], [1920.0, 1080.0])
+
 
 class UndoTests(unittest.TestCase):
     def test_clear_dancer_removes_only_that_entry(self):
