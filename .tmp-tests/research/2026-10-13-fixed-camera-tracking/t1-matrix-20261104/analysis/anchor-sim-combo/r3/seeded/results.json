@@ -1,0 +1,571 @@
+{
+ "assets": {
+  "case1": {
+   "after_cut": {
+    "cells": 8,
+    "correct": 8,
+    "errors": 0,
+    "missing": 0,
+    "overlap": 0,
+    "rate": 1.0
+   },
+   "anchors_same_as_r3": true,
+   "before_cut": {
+    "cells": 8,
+    "correct": 8,
+    "errors": 0,
+    "missing": 0,
+    "overlap": 0,
+    "rate": 1.0
+   },
+   "checked_chains": 0,
+   "correct_chains": 0,
+   "cuts": [],
+   "errors_by_source": {
+    "after_cut": {},
+    "before_cut": {}
+   },
+   "partition": {
+    "chains": 6,
+    "chains_with_setup_seeds": 6,
+    "missing_dancers": [],
+    "seeded_tracklets": 4,
+    "selections": 4
+   },
+   "r3_setup_seeded": {
+    "after_cut": {
+     "cells": 8,
+     "correct": 8,
+     "errors": 0,
+     "missing": 0,
+     "overlap": 0,
+     "rate": 1.0
+    },
+    "before_cut": {
+     "cells": 8,
+     "correct": 8,
+     "errors": 0,
+     "missing": 0,
+     "overlap": 0,
+     "rate": 1.0
+    }
+   },
+   "skipped_empty_gallery": 4
+  },
+  "case3": {
+   "after_cut": {
+    "cells": 15,
+    "correct": 14,
+    "errors": 0,
+    "missing": 1,
+    "overlap": 0,
+    "rate": 0.933333
+   },
+   "anchors_same_as_r3": true,
+   "before_cut": {
+    "cells": 15,
+    "correct": 14,
+    "errors": 0,
+    "missing": 1,
+    "overlap": 0,
+    "rate": 0.933333
+   },
+   "checked_chains": 0,
+   "correct_chains": 0,
+   "cuts": [],
+   "errors_by_source": {
+    "after_cut": {},
+    "before_cut": {}
+   },
+   "partition": {
+    "chains": 5,
+    "chains_with_setup_seeds": 5,
+    "missing_dancers": [],
+    "seeded_tracklets": 5,
+    "selections": 5
+   },
+   "r3_setup_seeded": {
+    "after_cut": {
+     "cells": 15,
+     "correct": 14,
+     "errors": 0,
+     "missing": 1,
+     "overlap": 0,
+     "rate": 0.933333
+    },
+    "before_cut": {
+     "cells": 15,
+     "correct": 14,
+     "errors": 0,
+     "missing": 1,
+     "overlap": 0,
+     "rate": 0.933333
+    }
+   },
+   "skipped_empty_gallery": 5
+  },
+  "studio-01": {
+   "after_cut": {
+    "cells": 24,
+    "correct": 17,
+    "errors": 1,
+    "missing": 5,
+    "overlap": 1,
+    "rate": 0.708333
+   },
+   "anchors_same_as_r3": true,
+   "before_cut": {
+    "cells": 24,
+    "correct": 17,
+    "errors": 1,
+    "missing": 5,
+    "overlap": 1,
+    "rate": 0.708333
+   },
+   "checked_chains": 6,
+   "correct_chains": 6,
+   "cuts": [],
+   "errors_by_source": {
+    "after_cut": {
+     "rule1": 1
+    },
+    "before_cut": {
+     "rule1": 1
+    }
+   },
+   "partition": {
+    "chains": 93,
+    "chains_with_setup_seeds": 93,
+    "missing_dancers": [],
+    "seeded_tracklets": 7,
+    "selections": 7
+   },
+   "r3_setup_seeded": {
+    "after_cut": {
+     "cells": 24,
+     "correct": 17,
+     "errors": 1,
+     "missing": 5,
+     "overlap": 1,
+     "rate": 0.708333
+    },
+    "before_cut": {
+     "cells": 24,
+     "correct": 17,
+     "errors": 1,
+     "missing": 5,
+     "overlap": 1,
+     "rate": 0.708333
+    }
+   },
+   "skipped_empty_gallery": 1
+  },
+  "studio-03": {
+   "after_cut": {
+    "cells": 30,
+    "correct": 21,
+    "errors": 0,
+    "missing": 8,
+    "overlap": 1,
+    "rate": 0.7
+   },
+   "anchors_same_as_r3": true,
+   "before_cut": {
+    "cells": 30,
+    "correct": 21,
+    "errors": 0,
+    "missing": 8,
+    "overlap": 1,
+    "rate": 0.7
+   },
+   "checked_chains": 6,
+   "correct_chains": 6,
+   "cuts": [],
+   "errors_by_source": {
+    "after_cut": {},
+    "before_cut": {}
+   },
+   "partition": {
+    "chains": 35,
+    "chains_with_setup_seeds": 35,
+    "missing_dancers": [],
+    "seeded_tracklets": 9,
+    "selections": 10
+   },
+   "r3_setup_seeded": {
+    "after_cut": {
+     "cells": 30,
+     "correct": 21,
+     "errors": 0,
+     "missing": 8,
+     "overlap": 1,
+     "rate": 0.7
+    },
+    "before_cut": {
+     "cells": 30,
+     "correct": 21,
+     "errors": 0,
+     "missing": 8,
+     "overlap": 1,
+     "rate": 0.7
+    }
+   },
+   "skipped_empty_gallery": 2
+  },
+  "studio-05": {
+   "after_cut": {
+    "cells": 12,
+    "correct": 12,
+    "errors": 0,
+    "missing": 0,
+    "overlap": 0,
+    "rate": 1.0
+   },
+   "anchors_same_as_r3": true,
+   "before_cut": {
+    "cells": 12,
+    "correct": 12,
+    "errors": 0,
+    "missing": 0,
+    "overlap": 0,
+    "rate": 1.0
+   },
+   "checked_chains": 0,
+   "correct_chains": 0,
+   "cuts": [],
+   "errors_by_source": {
+    "after_cut": {},
+    "before_cut": {}
+   },
+   "partition": {
+    "chains": 4,
+    "chains_with_setup_seeds": 4,
+    "missing_dancers": [],
+    "seeded_tracklets": 4,
+    "selections": 4
+   },
+   "r3_setup_seeded": {
+    "after_cut": {
+     "cells": 12,
+     "correct": 12,
+     "errors": 0,
+     "missing": 0,
+     "overlap": 0,
+     "rate": 1.0
+    },
+    "before_cut": {
+     "cells": 12,
+     "correct": 12,
+     "errors": 0,
+     "missing": 0,
+     "overlap": 0,
+     "rate": 1.0
+    }
+   },
+   "skipped_empty_gallery": 4
+  },
+  "studio-06": {
+   "after_cut": {
+    "cells": 456,
+    "correct": 352,
+    "errors": 5,
+    "missing": 57,
+    "overlap": 39,
+    "rate": 0.77193
+   },
+   "anchors_same_as_r3": true,
+   "before_cut": {
+    "cells": 456,
+    "correct": 348,
+    "errors": 7,
+    "missing": 58,
+    "overlap": 39,
+    "rate": 0.763158
+   },
+   "checked_chains": 34,
+   "correct_chains": 32,
+   "cuts": [
+    {
+     "anchor_s": 85.018,
+     "chain": 487,
+     "chain_correct_in_truth": false,
+     "cut_s": 93.301,
+     "label": 4,
+     "later": {
+      "对": 1
+     },
+     "side": "after",
+     "truth_distance_s": 0.0,
+     "truth_switch": [
+      90.0,
+      95.0
+     ]
+    },
+    {
+     "anchor_s": 85.018,
+     "chain": 493,
+     "chain_correct_in_truth": false,
+     "cut_s": 73.303,
+     "label": 9,
+     "later": {
+      "对": 1
+     },
+     "side": "before",
+     "truth_distance_s": 1.697,
+     "truth_switch": [
+      75.0,
+      80.0
+     ]
+    }
+   ],
+   "errors_by_source": {
+    "after_cut": {
+     "appearance": 3,
+     "hard": 1,
+     "rule1": 1
+    },
+    "before_cut": {
+     "appearance": 4,
+     "hard": 2,
+     "rule1": 1
+    }
+   },
+   "partition": {
+    "chains": 1283,
+    "chains_with_setup_seeds": 1283,
+    "missing_dancers": [],
+    "seeded_tracklets": 34,
+    "selections": 34
+   },
+   "r3_setup_seeded": {
+    "after_cut": {
+     "cells": 456,
+     "correct": 352,
+     "errors": 5,
+     "missing": 57,
+     "overlap": 39,
+     "rate": 0.77193
+    },
+    "before_cut": {
+     "cells": 456,
+     "correct": 348,
+     "errors": 7,
+     "missing": 58,
+     "overlap": 39,
+     "rate": 0.763158
+    }
+   },
+   "skipped_empty_gallery": 0
+  },
+  "studio-08": {
+   "after_cut": {
+    "cells": 168,
+    "correct": 149,
+    "errors": 0,
+    "missing": 12,
+    "overlap": 4,
+    "rate": 0.886905
+   },
+   "anchors_same_as_r3": true,
+   "before_cut": {
+    "cells": 168,
+    "correct": 149,
+    "errors": 0,
+    "missing": 12,
+    "overlap": 4,
+    "rate": 0.886905
+   },
+   "checked_chains": 9,
+   "correct_chains": 9,
+   "cuts": [],
+   "errors_by_source": {
+    "after_cut": {},
+    "before_cut": {}
+   },
+   "partition": {
+    "chains": 140,
+    "chains_with_setup_seeds": 140,
+    "missing_dancers": [],
+    "seeded_tracklets": 10,
+    "selections": 10
+   },
+   "r3_setup_seeded": {
+    "after_cut": {
+     "cells": 168,
+     "correct": 149,
+     "errors": 0,
+     "missing": 12,
+     "overlap": 4,
+     "rate": 0.886905
+    },
+    "before_cut": {
+     "cells": 168,
+     "correct": 149,
+     "errors": 0,
+     "missing": 12,
+     "overlap": 4,
+     "rate": 0.886905
+    }
+   },
+   "skipped_empty_gallery": 1
+  },
+  "studio-10": {
+   "after_cut": {
+    "cells": 170,
+    "correct": 167,
+    "errors": 0,
+    "missing": 3,
+    "overlap": 0,
+    "rate": 0.982353
+   },
+   "anchors_same_as_r3": true,
+   "before_cut": {
+    "cells": 170,
+    "correct": 165,
+    "errors": 2,
+    "missing": 3,
+    "overlap": 0,
+    "rate": 0.970588
+   },
+   "checked_chains": 15,
+   "correct_chains": 14,
+   "cuts": [
+    {
+     "anchor_s": 50.0,
+     "chain": 87,
+     "chain_correct_in_truth": false,
+     "cut_s": 60.9,
+     "label": 4,
+     "later": {
+      "对": 1
+     },
+     "side": "after",
+     "truth_distance_s": 0.0,
+     "truth_switch": [
+      60.0,
+      65.0
+     ]
+    }
+   ],
+   "errors_by_source": {
+    "after_cut": {},
+    "before_cut": {
+     "hard": 1,
+     "rule2": 1
+    }
+   },
+   "partition": {
+    "chains": 267,
+    "chains_with_setup_seeds": 267,
+    "missing_dancers": [],
+    "seeded_tracklets": 15,
+    "selections": 15
+   },
+   "r3_setup_seeded": {
+    "after_cut": {
+     "cells": 170,
+     "correct": 167,
+     "errors": 0,
+     "missing": 3,
+     "overlap": 0,
+     "rate": 0.982353
+    },
+    "before_cut": {
+     "cells": 170,
+     "correct": 165,
+     "errors": 2,
+     "missing": 3,
+     "overlap": 0,
+     "rate": 0.970588
+    }
+   },
+   "skipped_empty_gallery": 0
+  },
+  "studio-11": {
+   "after_cut": {
+    "cells": 186,
+    "correct": 139,
+    "errors": 0,
+    "missing": 36,
+    "overlap": 11,
+    "rate": 0.747312
+   },
+   "anchors_same_as_r3": true,
+   "before_cut": {
+    "cells": 186,
+    "correct": 139,
+    "errors": 0,
+    "missing": 36,
+    "overlap": 11,
+    "rate": 0.747312
+   },
+   "checked_chains": 18,
+   "correct_chains": 18,
+   "cuts": [],
+   "errors_by_source": {
+    "after_cut": {},
+    "before_cut": {}
+   },
+   "partition": {
+    "chains": 486,
+    "chains_with_setup_seeds": 486,
+    "missing_dancers": [],
+    "seeded_tracklets": 18,
+    "selections": 18
+   },
+   "r3_setup_seeded": {
+    "after_cut": {
+     "cells": 186,
+     "correct": 139,
+     "errors": 0,
+     "missing": 36,
+     "overlap": 11,
+     "rate": 0.747312
+    },
+    "before_cut": {
+     "cells": 186,
+     "correct": 139,
+     "errors": 0,
+     "missing": 36,
+     "overlap": 11,
+     "rate": 0.747312
+    }
+   },
+   "skipped_empty_gallery": 0
+  }
+ },
+ "plan_sha256": "e25ec5dc773f1ff9cff837d4a7fb50d17f5611daa20d0f417bbe7de11da6634a",
+ "pooled": {
+  "after_cut": {
+   "cells": 1069,
+   "correct": 879,
+   "errors": 6,
+   "missing": 122,
+   "rate": 0.822264
+  },
+  "before_cut": {
+   "cells": 1069,
+   "correct": 873,
+   "errors": 10,
+   "missing": 123,
+   "rate": 0.816651
+  }
+ },
+ "pooled_r3_setup_seeded": {
+  "after_cut": {
+   "cells": 1069,
+   "correct": 879,
+   "errors": 6,
+   "missing": 122,
+   "rate": 0.822264
+  },
+  "before_cut": {
+   "cells": 1069,
+   "correct": 873,
+   "errors": 10,
+   "missing": 123,
+   "rate": 0.816651
+  }
+ },
+ "schema": "choreostage-anchor-combo-r3-seeded-v1"
+}

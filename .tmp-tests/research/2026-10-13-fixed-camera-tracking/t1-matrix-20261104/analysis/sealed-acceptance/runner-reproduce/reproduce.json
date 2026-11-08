@@ -1,0 +1,371 @@
+{
+ "all_identical": true,
+ "assets": {
+  "case1": {
+   "anchor_times_same_as_r3": true,
+   "cuts": [],
+   "deterministic": true,
+   "frozen": {
+    "cells": 8,
+    "correct": 8,
+    "errors": 0,
+    "missing": 0,
+    "overlap": 0,
+    "rate": 1.0
+   },
+   "frozen_cells_identical_to_r3_seeded": true,
+   "frozen_counts_equal_r3_seeded_results": true,
+   "no_second_claim": {
+    "cells": 8,
+    "correct": 8,
+    "errors": 0,
+    "missing": 0,
+    "overlap": 0,
+    "rate": 1.0
+   },
+   "partition": {
+    "chains": 6,
+    "missing_dancers": [],
+    "seeded_tracklets": 4,
+    "selections": 4
+   },
+   "same_cells": true,
+   "v3_top": {
+    "cells": 8,
+    "correct": 8,
+    "errors": 0,
+    "missing": 0,
+    "overlap": 0,
+    "rate": 1.0
+   }
+  },
+  "case3": {
+   "anchor_times_same_as_r3": true,
+   "cuts": [],
+   "deterministic": true,
+   "frozen": {
+    "cells": 15,
+    "correct": 14,
+    "errors": 0,
+    "missing": 1,
+    "overlap": 0,
+    "rate": 0.933333
+   },
+   "frozen_cells_identical_to_r3_seeded": true,
+   "frozen_counts_equal_r3_seeded_results": true,
+   "no_second_claim": {
+    "cells": 15,
+    "correct": 14,
+    "errors": 0,
+    "missing": 1,
+    "overlap": 0,
+    "rate": 0.933333
+   },
+   "partition": {
+    "chains": 5,
+    "missing_dancers": [],
+    "seeded_tracklets": 5,
+    "selections": 5
+   },
+   "same_cells": true,
+   "v3_top": {
+    "cells": 15,
+    "correct": 14,
+    "errors": 0,
+    "missing": 1,
+    "overlap": 0,
+    "rate": 0.933333
+   }
+  },
+  "studio-01": {
+   "anchor_times_same_as_r3": true,
+   "cuts": [],
+   "deterministic": true,
+   "frozen": {
+    "cells": 24,
+    "correct": 17,
+    "errors": 1,
+    "missing": 5,
+    "overlap": 1,
+    "rate": 0.708333
+   },
+   "frozen_cells_identical_to_r3_seeded": true,
+   "frozen_counts_equal_r3_seeded_results": true,
+   "no_second_claim": {
+    "cells": 24,
+    "correct": 17,
+    "errors": 0,
+    "missing": 6,
+    "overlap": 1,
+    "rate": 0.708333
+   },
+   "partition": {
+    "chains": 93,
+    "missing_dancers": [],
+    "seeded_tracklets": 7,
+    "selections": 7
+   },
+   "same_cells": true,
+   "v3_top": {
+    "cells": 24,
+    "correct": 16,
+    "errors": 0,
+    "missing": 6,
+    "overlap": 2,
+    "rate": 0.666667
+   }
+  },
+  "studio-03": {
+   "anchor_times_same_as_r3": true,
+   "cuts": [],
+   "deterministic": true,
+   "frozen": {
+    "cells": 30,
+    "correct": 21,
+    "errors": 0,
+    "missing": 8,
+    "overlap": 1,
+    "rate": 0.7
+   },
+   "frozen_cells_identical_to_r3_seeded": true,
+   "frozen_counts_equal_r3_seeded_results": true,
+   "no_second_claim": {
+    "cells": 30,
+    "correct": 19,
+    "errors": 0,
+    "missing": 10,
+    "overlap": 1,
+    "rate": 0.633333
+   },
+   "partition": {
+    "chains": 35,
+    "missing_dancers": [],
+    "seeded_tracklets": 9,
+    "selections": 10
+   },
+   "same_cells": true,
+   "v3_top": {
+    "cells": 30,
+    "correct": 16,
+    "errors": 0,
+    "missing": 13,
+    "overlap": 1,
+    "rate": 0.533333
+   }
+  },
+  "studio-05": {
+   "anchor_times_same_as_r3": true,
+   "cuts": [],
+   "deterministic": true,
+   "frozen": {
+    "cells": 12,
+    "correct": 12,
+    "errors": 0,
+    "missing": 0,
+    "overlap": 0,
+    "rate": 1.0
+   },
+   "frozen_cells_identical_to_r3_seeded": true,
+   "frozen_counts_equal_r3_seeded_results": true,
+   "no_second_claim": {
+    "cells": 12,
+    "correct": 12,
+    "errors": 0,
+    "missing": 0,
+    "overlap": 0,
+    "rate": 1.0
+   },
+   "partition": {
+    "chains": 4,
+    "missing_dancers": [],
+    "seeded_tracklets": 4,
+    "selections": 4
+   },
+   "same_cells": true,
+   "v3_top": {
+    "cells": 12,
+    "correct": 12,
+    "errors": 0,
+    "missing": 0,
+    "overlap": 0,
+    "rate": 1.0
+   }
+  },
+  "studio-06": {
+   "anchor_times_same_as_r3": true,
+   "cuts": [
+    {
+     "anchor_s": 85.018,
+     "chain": 487,
+     "cut_s": 93.301,
+     "label": 4,
+     "side": "after"
+    },
+    {
+     "anchor_s": 85.018,
+     "chain": 493,
+     "cut_s": 73.303,
+     "label": 9,
+     "side": "before"
+    }
+   ],
+   "deterministic": true,
+   "frozen": {
+    "cells": 456,
+    "correct": 352,
+    "errors": 5,
+    "missing": 57,
+    "overlap": 39,
+    "rate": 0.77193
+   },
+   "frozen_cells_identical_to_r3_seeded": true,
+   "frozen_counts_equal_r3_seeded_results": true,
+   "no_second_claim": {
+    "cells": 456,
+    "correct": 323,
+    "errors": 4,
+    "missing": 88,
+    "overlap": 39,
+    "rate": 0.708333
+   },
+   "partition": {
+    "chains": 1283,
+    "missing_dancers": [],
+    "seeded_tracklets": 34,
+    "selections": 34
+   },
+   "same_cells": true,
+   "v3_top": {
+    "cells": 456,
+    "correct": 118,
+    "errors": 5,
+    "missing": 325,
+    "overlap": 7,
+    "rate": 0.258772
+   }
+  },
+  "studio-08": {
+   "anchor_times_same_as_r3": true,
+   "cuts": [],
+   "deterministic": true,
+   "frozen": {
+    "cells": 168,
+    "correct": 149,
+    "errors": 0,
+    "missing": 12,
+    "overlap": 4,
+    "rate": 0.886905
+   },
+   "frozen_cells_identical_to_r3_seeded": true,
+   "frozen_counts_equal_r3_seeded_results": true,
+   "no_second_claim": {
+    "cells": 168,
+    "correct": 152,
+    "errors": 0,
+    "missing": 12,
+    "overlap": 4,
+    "rate": 0.904762
+   },
+   "partition": {
+    "chains": 140,
+    "missing_dancers": [],
+    "seeded_tracklets": 10,
+    "selections": 10
+   },
+   "same_cells": true,
+   "v3_top": {
+    "cells": 168,
+    "correct": 126,
+    "errors": 0,
+    "missing": 36,
+    "overlap": 6,
+    "rate": 0.75
+   }
+  },
+  "studio-10": {
+   "anchor_times_same_as_r3": true,
+   "cuts": [
+    {
+     "anchor_s": 50.0,
+     "chain": 87,
+     "cut_s": 60.9,
+     "label": 4,
+     "side": "after"
+    }
+   ],
+   "deterministic": true,
+   "frozen": {
+    "cells": 170,
+    "correct": 167,
+    "errors": 0,
+    "missing": 3,
+    "overlap": 0,
+    "rate": 0.982353
+   },
+   "frozen_cells_identical_to_r3_seeded": true,
+   "frozen_counts_equal_r3_seeded_results": true,
+   "no_second_claim": {
+    "cells": 170,
+    "correct": 164,
+    "errors": 0,
+    "missing": 6,
+    "overlap": 0,
+    "rate": 0.964706
+   },
+   "partition": {
+    "chains": 267,
+    "missing_dancers": [],
+    "seeded_tracklets": 15,
+    "selections": 15
+   },
+   "same_cells": true,
+   "v3_top": {
+    "cells": 170,
+    "correct": 83,
+    "errors": 1,
+    "missing": 86,
+    "overlap": 0,
+    "rate": 0.488235
+   }
+  },
+  "studio-11": {
+   "anchor_times_same_as_r3": true,
+   "cuts": [],
+   "deterministic": true,
+   "frozen": {
+    "cells": 186,
+    "correct": 139,
+    "errors": 0,
+    "missing": 36,
+    "overlap": 11,
+    "rate": 0.747312
+   },
+   "frozen_cells_identical_to_r3_seeded": true,
+   "frozen_counts_equal_r3_seeded_results": true,
+   "no_second_claim": {
+    "cells": 186,
+    "correct": 112,
+    "errors": 0,
+    "missing": 65,
+    "overlap": 9,
+    "rate": 0.602151
+   },
+   "partition": {
+    "chains": 486,
+    "missing_dancers": [],
+    "seeded_tracklets": 18,
+    "selections": 18
+   },
+   "same_cells": true,
+   "v3_top": {
+    "cells": 186,
+    "correct": 19,
+    "errors": 0,
+    "missing": 167,
+    "overlap": 0,
+    "rate": 0.102151
+   }
+  }
+ },
+ "schema": "choreostage-sealed-runner-reproduce-v1"
+}
