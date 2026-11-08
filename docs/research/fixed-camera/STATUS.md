@@ -253,6 +253,14 @@
 - **设置 B 的锚点**：长视频都取满 3 个（studio-06 0 / 85 / 120 s，studio-10 15 / 50 / 90 s，studio-08 20 / 40 / 60 s，studio-11 15 / 35 / 95 s），被选时刻每人都可用（不可用 0）；短片段 studio-05、case1、case3 只放得下 1 个、studio-01 / 03 2 个。每分钟点击 3.3（studio-08）到 38.7（case1，6 s 短片段）。
 - **核对**：`test_t1_anchor_combo` 14 条先全部报错（模块函数不存在），实现后 14 / 14 OK（写测试时一条选点预期按规则算错了，已改正后再实现）；T1 研究目录 173 条 OK。默认路径：run_identity 锁定行重放与已记录身份输出 SHA 相同 8 / 8 段（studio-08 无记录）；链划分 9 / 9 段与 run_identity 逐条相同；设置 A、C 的仅位置传播与上一轮 18 / 18 行相同（第一次核对因上一轮存的是 6 位小数而误报不等，改为取整后比较）；两次运行 `results.json`（`3ceb59dd…`）逐字节相同；锁定校验只有 `T1_PROTOCOL.json` 不同（上一轮 validationRead）。7 个 Tk 测试跳过。**未验证**：真实点击误差（用真值点代替点击，设置 B 也用真值挑「最清楚」的时刻）、实际界面、真实 iPhone。
 
+## T2 锁定：冻结设计与封存集验收（2026-11-09，读封存集之前）
+
+- **提交**：① `3fcef999` 研究提交（锚点间隔模拟、组合模拟、诊断、r2、r3、seeded 核实、封存集验收 PLAN、封存集运行器，37 个文件；STATUS 与流程页只提交本会话的段落）；② **`c69ec91fa48ad5087b2bfde60a7081dc291fba92` T2 锁定提交**；③ 其后一笔只把这个提交号写进 `T2_LOCK.json` 的 `lock_commit` 并更新本条与流程页。分支 `claude/t1-lock`，未推送。
+- **T2_LOCK.json**（`t1-matrix-20261104/analysis/sealed-acceptance/`，`t2_lock.py --build / --verify` 生成与核对）：设计冻结草案全文；51 个文件哈希（运行器 `t1_sealed_runner.py` 的 import 闭包——含 `t1_identity.py` 等锁定代码与全部锚点组合模块——加冻结草案、封存集 PLAN、两份策略、`policy.py`、T1_LOCK、T1_PROTOCOL、PLAN.json、九段复现与 r3 / seeded 结果）；封存集 PLAN 的标准 / 预测原文；五段源文件哈希（`policy.verify_asset` 只读字节算哈希并核对大小）：studio-02 `d15e7699…`、studio-04 `767e8e3f…`、studio-07 `2dff5559…`、studio-09 `abf36955…`、studio-13 `be32dadd…`；素材表 K 与时长；事先声明的三行（冻结设计；同配置关二次认领；v3 历史第 1 名 a30-l30 · 关 · τh 0，种子 = 同一组锚点点击）与「不跑别的变体、n、τ」。到验收跑完为止这些文件一个字节不改。
+- **授权做法改了**：直接改 `SUITE_POLICY.json` 会让 `test_core`、`test_on_demand`、`test_policy_v3` 失败（它们读真实策略、断言封存集被拒绝），也会让 T1 锁定校验多报一处。改为新建 `tools/research/fixed-camera/SEALED_ACCEPTANCE_POLICY.json`（`068f8342…`，version 10）：只把五段移出 sealedIds、放进 developmentIds 与 annotation.allowedIds、partition 改 development 并标 `acceptanceRole = sealed-acceptance-once`；只在封存集命令里用 `--policy` 传入。核对：五段经它授权标注与跟踪、源文件哈希与大小通过；`SUITE_POLICY.json` 未改，五段仍 DENY_SEALED。
+- **封存集运行器** `t1_sealed_runner.py`（不读 setup：短轨迹 → 锁定时刻的锚点点击 → 点击作拼接种子 → 冻结流程 + 两条对照 → v3 评分只评非锚点；`reproduce / select / accept` 三个动作，`accept` 运行前核对 T1_LOCK 与 T2_LOCK、输出目录已存在则拒绝）。九段复现：锚点时刻 9 / 9、冻结流程逐格结果 9 / 9 与 r3 / seeded 相同，两次运行一致，三行评同一批格；九段参考（不用于判定）：冻结设计 82.2% / 错认 6，关二次认领 76.8% / 4，v3 历史第 1 名（锚点点击作种子）38.5% / 6。测试：运行器 11 条（选时刻 / 对齐 / 关二次认领 / 非锚点格 6 条先红后绿；`judge` 4 条与实现同一步写成、没有红灯，用 4 种变异检查补证全部抓到；网格 1 条先红后绿），`test_t2_lock` 4 条先红后绿；T1 研究目录 215 条 OK。
+- 封存集至今未读（只算过源文件哈希）。
+
 ## 封存集验收 PLAN（2026-11-09，读封存集之前写定）
 
 - **用户决定（2026-11-09）**：残留错认接受，产品做改错界面，不限制人数。设计冻结草案第 9 步改为「不分档显示 + 改错界面」，`r3/DESIGN_FREEZE.md` 现为 `6b4190bd…`，草案里已无待定项（通过标准见下）。

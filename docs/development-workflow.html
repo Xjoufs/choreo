@@ -239,6 +239,9 @@ npm.cmd run test:verification-runner</code></pre>
     <section id="latest" aria-labelledby="latest-heading">
       <h2 id="latest-heading"><span>07</span>最新验证记录</h2>
 
+      <h3>2026-11-09 · T2 锁定：冻结设计与封存集验收（Asia/Tokyo，锁定提交 c69ec91f，分支 claude/t1-lock，未推送）</h3>
+      <p>时间：2026-11-09（Asia/Tokyo）。源码：研究提交 <code>3fcef999</code>；锁定提交 <code>c69ec91fa48ad5087b2bfde60a7081dc291fba92</code>，其后一笔只写入 <code>lock_commit</code> 并更新 STATUS 与本条。新增 <code>t2_lock.py</code>、<code>test_t2_lock.py</code>、<code>tools/research/fixed-camera/SEALED_ACCEPTANCE_POLICY.json</code>，运行器 <code>t1_sealed_runner.py</code> 补 select / accept。① 检查范围：封存集只算源文件哈希，未解码、未读帧、未读真值（真值还不存在）。② 红灯：<code>test_t2_lock</code> 4 条、运行器选时刻等 6 条与网格 1 条先报错；<code>judge</code> 4 条与实现同步写成无红灯，以 4 种变异检查补证。③ 修复：不适用。④ 回归：<code>t2_lock.py --verify</code> 51 个文件 0 处不一致；运行器九段复现与 r3 / seeded 逐格相同、与已提交 reproduce.json 逐字节相同；T1 研究目录 215 条 OK；<code>SUITE_POLICY.json</code> 未改、仍拒绝封存集。⑤ 证据：<code>analysis/sealed-acceptance/T2_LOCK.json</code>、<code>runner-reproduce/reproduce.json</code>、STATUS「T2 锁定」。⑥ 未执行：封存集准备（候选包、检测、特征、颜色、BoxMOT）、不用真值选时刻与 LOCK 补充、真值标注、验收运行；7 个 Tk 测试。</p>
+
       <h3>2026-11-09 · 封存集验收 PLAN 写定；接受错认 + 改错界面（Asia/Tokyo，未提交）</h3>
       <p>时间：2026-11-09（Asia/Tokyo）。源码：HEAD <code>e9a95a63</code>，dirty。用户决定接受残留错认、做改错界面、不限制人数，冻结草案 <code>r3/DESIGN_FREEZE.md</code> 更新为 <code>6b4190bd…</code>；按用户给的标准写 <code>analysis/sealed-acceptance/PLAN.json</code>（<code>e64c1230…</code>）。① 检查范围：只写文件与记哈希，未运行任何模拟；封存集未读（素材表 K 与时长只从 <code>SUITE_POLICY.json</code> 抄）。② 红灯：不适用。③ 修复：不适用。④ 回归：<code>test_t1_anchor_combo_r3</code> 14 / 14 OK（报告文字改动后）。⑤ 证据：PLAN、STATUS「封存集验收 PLAN」。⑥ 未执行：放开封存集标注授权、五段检测与特征、封存集运行器及其九段复现、真值标注、冻结提交、验收运行。</p>
 

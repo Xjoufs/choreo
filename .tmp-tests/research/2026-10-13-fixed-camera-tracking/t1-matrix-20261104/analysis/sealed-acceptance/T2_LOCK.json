@@ -3,7 +3,7 @@
  "locked_at": "2026-11-09T02:11:11+0900",
  "locked_before_reading_sealed": true,
  "base_commit": "3fcef9991f72bb04122048cfa91fa19fb83fee9c",
- "lock_commit": null,
+ "lock_commit": "c69ec91fa48ad5087b2bfde60a7081dc291fba92",
  "lock_commit_note": "本文件随锁定提交入库，之后的一笔提交只把那个提交号写进 lock_commit",
  "rule": "到验收跑完为止，下列 files 一个字节不改；改了就作废重来。封存集只读一次。",
  "design_freeze": {
