@@ -1,0 +1,27 @@
+{
+ "baseline_detector.py": {
+  "source_sha256": "edc1b68347f6565c57ce83bbdf02de85304e2cdd21892fad1fb45fb6bb796424",
+  "replacements": 1,
+  "patched_sha256": "fd1365e873a135d4a581ceda1d08ee7b6e7da830340d3f71a9dd9d3f859c8596"
+ },
+ "baseline_runner.py": {
+  "source_sha256": "e7cb47c45f31d154b7319750edb2461a1b0f628c46df7d33f3426270623612ea",
+  "replacements": 1,
+  "patched_sha256": "30d9e11f10a192271babe408471ad9572032603b4bad3da30861a3a7b8f60a95"
+ },
+ "body_geometry.mjs": {
+  "source_sha256": "f0cc59b9168e28abc4f008319fc98d51f57de10cb7bda5a1871db01bf852ac1e",
+  "replacements": 0,
+  "patched_sha256": "f0cc59b9168e28abc4f008319fc98d51f57de10cb7bda5a1871db01bf852ac1e"
+ },
+ "freeze_review_signals.py": {
+  "source_sha256": "376dc7bea72e16925b92cf16785e0ba4330f89538ad4172f99db760fb6a1f1d6",
+  "replacements": 0,
+  "patched_sha256": "376dc7bea72e16925b92cf16785e0ba4330f89538ad4172f99db760fb6a1f1d6"
+ },
+ "_rule": {
+  "old": "choices=(\"studio-05\", \"studio-10\", \"studio-06\", \"studio-08\", \"case1\", \"case3\")",
+  "new": "choices=(\"studio-05\", \"studio-10\", \"studio-06\", \"studio-08\", \"case1\", \"case3\", \"studio-02\", \"studio-04\", \"studio-07\", \"studio-09\", \"studio-13\")",
+  "note": "只放宽 --asset 白名单；解码、检测参数、特征与跟踪规则与 t1-matrix-20261104/runners 逐字节相同"
+ }
+}

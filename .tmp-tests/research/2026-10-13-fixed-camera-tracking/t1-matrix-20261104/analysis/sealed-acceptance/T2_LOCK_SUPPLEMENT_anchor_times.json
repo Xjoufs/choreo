@@ -1,0 +1,57 @@
+{
+ "assets": {
+  "studio-02": {
+   "K": 5,
+   "anchor_times": [
+    5.0
+   ],
+   "annotation_bundle_sha256": "b34ce81943167e345d572de1f10a561e4e6cb804d59cfcb3eb3ccad772b8e512",
+   "candidates": 5,
+   "features_sha256": "10b1e9932a83e586546ca2902ca1b5400c0c9f46e052c66e2bc597765d450503"
+  },
+  "studio-04": {
+   "K": 4,
+   "anchor_times": [
+    10.0
+   ],
+   "annotation_bundle_sha256": "9878eb8821542ac6ff08b6408feb7d582848a1b7d018f2fd2b7e6aa8da7326d6",
+   "candidates": 4,
+   "features_sha256": "02e901e6ad444d8154c616a2188a9dd6f3b0303b1937471807b6c6a038e7259f"
+  },
+  "studio-07": {
+   "K": 4,
+   "anchor_times": [
+    5.0,
+    45.0,
+    180.0
+   ],
+   "annotation_bundle_sha256": "b956235b558b769e8b25f6c418fd8feee298d92a579134abd79ab6e781a47be9",
+   "candidates": 38,
+   "features_sha256": "046dd6c461a186d307c131b21ab03baace145b6ee14ec2d69473e9a0738546e4"
+  },
+  "studio-09": {
+   "K": 5,
+   "anchor_times": [
+    20.0,
+    40.0,
+    65.0
+   ],
+   "annotation_bundle_sha256": "515bb2bc21fac8d8b937a9bbd9f0dd6109a5db4814876db573267f611bf2c554",
+   "candidates": 42,
+   "features_sha256": "0821baeaa9d438c9932fba9e53dc629777bd4eea94747831fc3608ae9ffbac37"
+  },
+  "studio-13": {
+   "K": 9,
+   "anchor_times": [
+    60.0,
+    80.0,
+    135.0
+   ],
+   "annotation_bundle_sha256": "ee4b461b01ba9524f6f541fcef0bbae89f63fffceec85bb6cffee18c72bca755",
+   "candidates": 42,
+   "features_sha256": "7db58a4787cdaf8efa931fffca9bbd029a349d775af7ae2a1b1b0b225f44eeb0"
+  }
+ },
+ "plan_sha256": "bff9cb9d555442ed3ece666f99449b897e71fe86d392fa518e0ae2c631265a2d",
+ "schema": "choreostage-sealed-anchor-times-v1"
+}
