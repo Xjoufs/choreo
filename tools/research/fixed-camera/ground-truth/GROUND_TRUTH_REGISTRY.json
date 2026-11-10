@@ -517,6 +517,212 @@
       "frozen_export_by": "user",
       "note": "T1 验证集稀疏身份真值（split = validation）：用户 2026-11-08 在 sparse_annotate.py 标注并导出，代理未补标、未改动。setup 种子取自本真值的前缀检查点 [0.007, 5.007, 10.007, 15.007]（锁定补充 9ec38583），登记前核对前缀与 setup 快照 0 差异。SUITE_POLICY.json 的标注状态仍为 HOLD：该文件在 T1_LOCK 清单内，未改。状态用日期戳表示「已冻结、尚未跑过 T1 评分」。库内 blob 为 LF，sha256 按 LF 字节计。 仓库相对路径：tools/research/fixed-camera/ground-truth/studio-11.identity-truth.sparse.json",
       "line_endings": "LF"
+    },
+    "studio-02": {
+      "schema": "choreostage-sparse-identity-truth-v1",
+      "asset_id": "studio-02",
+      "status": "FROZEN_SEALED_ACCEPTANCE",
+      "frozen_at": "2026-11-09T14:00:50.113717+00:00",
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\ground-truth\\studio-02.identity-truth.sparse.json",
+      "sha256": "f01b56d674c43fd78c497b8be50f64e3e9aeadc5125c89baee8632c3977cc4e0",
+      "source_id": "studio-02",
+      "source_sha256": "d15e769991401d157978357637bc3c81adc9df45f9f66cc1661f4ea3f69ada8a",
+      "image_size": [
+        2560,
+        1440
+      ],
+      "bundle_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-sealed-20261109\\annotation\\studio-02\\BUNDLE.json",
+      "bundle_sha256": "b34ce81943167e345d572de1f10a561e4e6cb804d59cfcb3eb3ccad772b8e512",
+      "expected_k": 5,
+      "material_table_k": 5,
+      "k_differs_from_material_table": false,
+      "detection_hz": 10.0,
+      "video_fps": 59.99833527594902,
+      "checkpoint_interval_seconds": 5.0,
+      "setup_pts": 0.0,
+      "grid_origin": "setup_pts",
+      "checkpoints": 5,
+      "completed_identity_states": 25,
+      "visibility_counts": {
+        "visible": 17,
+        "occluded": 8,
+        "out_of_view": 0,
+        "uncertain": 0
+      },
+      "annotation_tool": "sparse_annotate.py",
+      "authority": "human: user annotated every cell (sealed acceptance)",
+      "frozen_export_by": "user",
+      "anchor_times_locked": [
+        5.0
+      ],
+      "note": "封存集验收稀疏身份真值：用户标注，代理未补标、未改动；登记前核对网格与锁定锚点时刻。封存集只读一次。库内 blob 为 LF。",
+      "line_endings": "LF"
+    },
+    "studio-04": {
+      "schema": "choreostage-sparse-identity-truth-v1",
+      "asset_id": "studio-04",
+      "status": "FROZEN_SEALED_ACCEPTANCE",
+      "frozen_at": "2026-11-09T14:07:52.713377+00:00",
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\ground-truth\\studio-04.identity-truth.sparse.json",
+      "sha256": "64f19015173e7b25df7c8dafd964a391e3c54fd7846cbcc6f90340afa9707ea2",
+      "source_id": "studio-04",
+      "source_sha256": "767e8e3f3c147bb241ecea4c51dd26276447444ee483805eb3700adf0da21fda",
+      "image_size": [
+        2560,
+        1440
+      ],
+      "bundle_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-sealed-20261109\\annotation\\studio-04\\BUNDLE.json",
+      "bundle_sha256": "9878eb8821542ac6ff08b6408feb7d582848a1b7d018f2fd2b7e6aa8da7326d6",
+      "expected_k": 4,
+      "material_table_k": 4,
+      "k_differs_from_material_table": false,
+      "detection_hz": 10.0,
+      "video_fps": 60.00495384100755,
+      "checkpoint_interval_seconds": 5.0,
+      "setup_pts": 0.0,
+      "grid_origin": "setup_pts",
+      "checkpoints": 4,
+      "completed_identity_states": 16,
+      "visibility_counts": {
+        "visible": 16,
+        "occluded": 0,
+        "out_of_view": 0,
+        "uncertain": 0
+      },
+      "annotation_tool": "sparse_annotate.py",
+      "authority": "human: user annotated every cell (sealed acceptance)",
+      "frozen_export_by": "user",
+      "anchor_times_locked": [
+        10.0
+      ],
+      "note": "封存集验收稀疏身份真值：用户标注，代理未补标、未改动；登记前核对网格与锁定锚点时刻。封存集只读一次。库内 blob 为 LF。",
+      "line_endings": "LF"
+    },
+    "studio-07": {
+      "schema": "choreostage-sparse-identity-truth-v1",
+      "asset_id": "studio-07",
+      "status": "FROZEN_SEALED_ACCEPTANCE",
+      "frozen_at": "2026-11-09T17:11:36.762474+00:00",
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\ground-truth\\studio-07.identity-truth.sparse.json",
+      "sha256": "8862931b6c100f50fb679ac260bb91d8b302d4e1ae85878b4e404bf6a69c3b77",
+      "source_id": "studio-07",
+      "source_sha256": "2dff55594b79132c250272b0baeaa4fb07e95e10aa0aaf5fe0151007dc787efd",
+      "image_size": [
+        1280,
+        694
+      ],
+      "bundle_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-sealed-20261109\\annotation\\studio-07\\BUNDLE.json",
+      "bundle_sha256": "b956235b558b769e8b25f6c418fd8feee298d92a579134abd79ab6e781a47be9",
+      "expected_k": 4,
+      "material_table_k": 4,
+      "k_differs_from_material_table": false,
+      "detection_hz": 10.0,
+      "video_fps": 29.999944923912384,
+      "checkpoint_interval_seconds": 5.0,
+      "setup_pts": 0.0,
+      "grid_origin": "setup_pts",
+      "checkpoints": 38,
+      "completed_identity_states": 152,
+      "visibility_counts": {
+        "visible": 146,
+        "occluded": 6,
+        "out_of_view": 0,
+        "uncertain": 0
+      },
+      "annotation_tool": "sparse_annotate.py",
+      "authority": "human: user annotated every cell (sealed acceptance)",
+      "frozen_export_by": "user",
+      "anchor_times_locked": [
+        5.0,
+        45.0,
+        180.0
+      ],
+      "note": "封存集验收稀疏身份真值：用户标注，代理未补标、未改动；登记前核对网格与锁定锚点时刻。封存集只读一次。库内 blob 为 LF。",
+      "line_endings": "LF"
+    },
+    "studio-09": {
+      "schema": "choreostage-sparse-identity-truth-v1",
+      "asset_id": "studio-09",
+      "status": "FROZEN_SEALED_ACCEPTANCE",
+      "frozen_at": "2026-11-09T17:22:35.921210+00:00",
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\ground-truth\\studio-09.identity-truth.sparse.json",
+      "sha256": "d0f1f6ec05974bc5ad56d2831017e926faf152331dabb457387d27311a015be6",
+      "source_id": "studio-09",
+      "source_sha256": "abf36955e02dadd7342c47c09929171f86fdfd2cc5da02c75066a594351dd391",
+      "image_size": [
+        1920,
+        1080
+      ],
+      "bundle_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-sealed-20261109\\annotation\\studio-09\\BUNDLE.json",
+      "bundle_sha256": "515bb2bc21fac8d8b937a9bbd9f0dd6109a5db4814876db573267f611bf2c554",
+      "expected_k": 5,
+      "material_table_k": 5,
+      "k_differs_from_material_table": false,
+      "detection_hz": 10.0,
+      "video_fps": 24.00003971051038,
+      "checkpoint_interval_seconds": 5.0,
+      "setup_pts": 0.0,
+      "grid_origin": "setup_pts",
+      "checkpoints": 42,
+      "completed_identity_states": 210,
+      "visibility_counts": {
+        "visible": 190,
+        "occluded": 5,
+        "out_of_view": 15,
+        "uncertain": 0
+      },
+      "annotation_tool": "sparse_annotate.py",
+      "authority": "human: user annotated every cell (sealed acceptance)",
+      "frozen_export_by": "user",
+      "anchor_times_locked": [
+        20.0,
+        40.0,
+        65.0
+      ],
+      "note": "封存集验收稀疏身份真值：用户标注，代理未补标、未改动；登记前核对网格与锁定锚点时刻。封存集只读一次。库内 blob 为 LF。",
+      "line_endings": "LF"
+    },
+    "studio-13": {
+      "schema": "choreostage-sparse-identity-truth-v1",
+      "asset_id": "studio-13",
+      "status": "FROZEN_SEALED_ACCEPTANCE",
+      "frozen_at": "2026-11-10T15:34:07.934477+00:00",
+      "path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\ground-truth\\studio-13.identity-truth.sparse.json",
+      "sha256": "a63bafffb6f70c21d4a375b2c6205ef153424f3cee995dacaee907d58a9ca9f5",
+      "source_id": "studio-13",
+      "source_sha256": "be32dadd48d5ab2009c39620431776f572e5117f3fe70af3ef56a192dea0a60f",
+      "image_size": [
+        1920,
+        1080
+      ],
+      "bundle_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-sealed-20261109\\annotation\\studio-13\\BUNDLE.json",
+      "bundle_sha256": "ee4b461b01ba9524f6f541fcef0bbae89f63fffceec85bb6cffee18c72bca755",
+      "expected_k": 9,
+      "material_table_k": 9,
+      "k_differs_from_material_table": false,
+      "detection_hz": 10.0,
+      "video_fps": 29.970083775221923,
+      "checkpoint_interval_seconds": 5.0,
+      "setup_pts": 0.0,
+      "grid_origin": "setup_pts",
+      "checkpoints": 42,
+      "completed_identity_states": 378,
+      "visibility_counts": {
+        "visible": 347,
+        "occluded": 27,
+        "out_of_view": 4,
+        "uncertain": 0
+      },
+      "annotation_tool": "sparse_annotate.py",
+      "authority": "human: user annotated every cell (sealed acceptance)",
+      "frozen_export_by": "user",
+      "anchor_times_locked": [
+        60.0,
+        80.0,
+        135.0
+      ],
+      "note": "封存集验收稀疏身份真值：用户标注，代理未补标、未改动；登记前核对网格与锁定锚点时刻。封存集只读一次。库内 blob 为 LF。",
+      "line_endings": "LF"
     }
   },
   "hashMismatchAction": "REJECT_SCORING_NO_FALLBACK_TO_OLD_TRUTH",

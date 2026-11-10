@@ -1,13 +1,15 @@
 """封存集验收的流程工具（不进 T2 锁定，只编排；判定逻辑全在锁定的 t1_sealed_runner.py 里）。
 
 select-plan  准备完成后：写 SELECT_PLAN.json（各段 K 取素材表、标注包、评估帧表、特征目录），供 t1_sealed_runner.py select 用
+snapshot     用户先标完前几个检查点与各锚点时刻、存草稿后：从草稿记快照 controls/<asset>-truth-snapshot.json（拒绝覆盖）
 register     用户标完并导出后：把冻结件移入 ground-truth/，登记表加 FROZEN 条目。登记前核对：已冻结、无缺项、源哈希与 T2_LOCK 一致、
-             真值检查点网格与选时刻所用的标注网格完全相同、锁定的锚点时刻都在网格上；K 与素材表不同时如实记录
+             真值检查点网格与选时刻所用的标注网格完全相同、锁定的锚点时刻都在网格上、快照里的格一个没改；K 与素材表不同时如实记录
 accept-plan  写 ACCEPT_PLAN.json（真值、评估帧表、特征目录），供 t1_sealed_runner.py accept 用
 
 python t1_sealed_plan.py select-plan | register | accept-plan
 """
 import argparse
+import copy
 import hashlib
 import json
 import sys
@@ -68,6 +70,93 @@ def select_plan():
     print(f"已写 SELECT_PLAN.json：{sha(SEAL / 'SELECT_PLAN.json')}")
 
 
+SNAPSHOT_KEYS = ('source_id', 'source_sha256', 'image_size', 'K', 'setup_pts')
+
+
+def ordered(truth):
+    return sorted(truth['checkpoints'], key=lambda r: float(r['pts']))
+
+
+def snap_row(row):
+    return {'pts': row['pts'], 'source_frame_index': row.get('source_frame_index'), 'dancers': copy.deepcopy(row['dancers'])}
+
+
+def row_at(truth, pts):
+    hit = [r for r in truth['checkpoints'] if abs(float(r['pts']) - float(pts)) < 1e-6]
+    return hit[0] if hit else None
+
+
+def snapshot_of(truth, anchor_times):
+    """登记前要核对的快照：从第一个检查点起连续标完的那一段（前几个检查点）+ 各锚点时刻的检查点。
+    第一个检查点或任一锚点时刻未标完（或不在网格上）则拒绝。"""
+    k = int(truth['K'])
+    prefix = []
+    for row in ordered(truth):
+        if not sa.checkpoint_complete(row, k):
+            break
+        prefix.append(snap_row(row))
+    if not prefix:
+        raise ValueError('第一个检查点还没标完')
+    anchors = []
+    for t in anchor_times:
+        row = row_at(truth, t)
+        if row is None:
+            raise ValueError(f'锚点时刻 {t} 不在检查点网格上')
+        if not sa.checkpoint_complete(row, k):
+            raise ValueError(f'锚点时刻 {t} 还没标完')
+        anchors.append(snap_row(row))
+    return {'schema': 'choreostage-sealed-truth-snapshot-v1', **{key: truth.get(key) for key in SNAPSHOT_KEYS},
+            'anchor_times': [float(t) for t in anchor_times], 'prefix': prefix, 'anchors': anchors}
+
+
+def snapshot_differences(snapshot, truth):
+    """完整真值与快照逐项比较：表头每项一条、每个检查点一条；空 = 快照里的格都没改过。"""
+    out = [f'{key}: 快照 {snapshot.get(key)!r}，现在 {truth.get(key)!r}' for key in SNAPSHOT_KEYS if snapshot.get(key) != truth.get(key)]
+    for row in snapshot['prefix'] + snapshot['anchors']:
+        now = row_at(truth, row['pts'])
+        if now is None:
+            out.append(f"pts={row['pts']} 不见了")
+        elif now['dancers'] != row['dancers'] or now.get('source_frame_index') != row['source_frame_index']:
+            out.append(f"pts={row['pts']} 与快照不同")
+    return out
+
+
+def registration_problems(asset, truth, grid, anchor_times, source_sha256, snapshot):
+    """登记前核对；返回问题列表（空 = 可以登记）。"""
+    problems = []
+    if truth.get('review_status') != 'frozen':
+        problems.append('未冻结')
+    problems += sa.export_gate(truth)
+    if truth.get('source_sha256') != source_sha256 or truth.get('source_id') != asset:
+        problems.append('源哈希或编号与 T2_LOCK 不一致')
+    cps = [float(c['pts']) for c in ordered(truth) if c.get('origin', 'grid') == 'grid']
+    if [round(p, 6) for p in cps] != [round(float(p), 6) for p in grid]:
+        problems.append('真值检查点网格与选时刻所用的标注网格不同')
+    try:
+        runner.anchor_indices_for(truth, anchor_times)
+    except ValueError as e:
+        problems.append(str(e))
+    if snapshot is None:
+        problems.append('没有前几个检查点与锚点时刻的快照')
+    else:
+        problems += snapshot_differences(snapshot, truth)
+    return problems
+
+
+def snapshot_path(a):
+    return SEAL / 'controls' / f'{a}-truth-snapshot.json'
+
+
+def take_snapshot(a):
+    """用户标完前几个检查点与锚点时刻、存了草稿之后：从草稿记快照（拒绝覆盖）。只打印数量与哈希。"""
+    draft = sa.load(sa.sparse_draft_path(ROOT, a))
+    snap = snapshot_of(draft, read(ANCHORS)['assets'][a]['anchor_times'])
+    snap['draft_sha256'] = sha(sa.sparse_draft_path(ROOT, a))
+    snap['taken_at'] = time.strftime('%Y-%m-%dT%H:%M:%S%z')
+    save_new(snapshot_path(a), snap)
+    print(f"{a} 快照：前 {len(snap['prefix'])} 个检查点 + {len(snap['anchors'])} 个锚点时刻，{sha(snapshot_path(a))[:12]}")
+
+
 def register():
     lock, anchors = t2(), read(ANCHORS)['assets']
     registry_path = GT / 'GROUND_TRUTH_REGISTRY.json'
@@ -81,21 +170,10 @@ def register():
             raise SystemExit(f'{a}：已登记、目标已存在或冻结件不存在')
         data = src.read_bytes()
         truth = json.loads(data)
-        problems = []
-        if truth.get('review_status') != 'frozen':
-            problems.append('未冻结')
-        problems += sa.export_gate(truth)
-        if truth['source_sha256'] != lock['sealed_sources'][a]['source_sha256'] or truth['source_id'] != a:
-            problems.append('源哈希或编号与 T2_LOCK 不一致')
         bundle = read(prep_files(a)['annotation_bundle']['path'])
         grid = runner.grid_candidates(bundle, int(truth['K']))
-        cps = [float(c['pts']) for c in sorted(truth['checkpoints'], key=lambda c: float(c['pts'])) if c.get('origin', 'grid') == 'grid']
-        if [round(p, 6) for p in cps] != [round(p, 6) for p in grid]:
-            problems.append('真值检查点网格与选时刻所用的标注网格不同')
-        try:
-            runner.anchor_indices_for(truth, anchors[a]['anchor_times'])
-        except ValueError as e:
-            problems.append(str(e))
+        snapshot = read(snapshot_path(a)) if snapshot_path(a).exists() else None
+        problems = registration_problems(a, truth, grid, anchors[a]['anchor_times'], lock['sealed_sources'][a]['source_sha256'], snapshot)
         if problems:
             raise SystemExit(f'{a} 不能登记：{problems}')
         states = Counter(e['state'] for r in truth['checkpoints'] for e in r['dancers'].values())
@@ -136,8 +214,14 @@ def accept_plan():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('action', choices=['select-plan', 'register', 'accept-plan'])
+    ap.add_argument('action', choices=['select-plan', 'snapshot', 'register', 'accept-plan'])
+    ap.add_argument('--asset', choices=ASSETS, default=None)
     args = ap.parse_args()
+    if args.action == 'snapshot':
+        if not args.asset:
+            raise SystemExit('snapshot 需要 --asset')
+        take_snapshot(args.asset)
+        return
     {'select-plan': select_plan, 'register': register, 'accept-plan': accept_plan}[args.action]()
 
 
