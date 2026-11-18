@@ -4,7 +4,7 @@ import { getDepthLayerForStageY } from "../utils/depthUncertainty";
 import { PRECHECK_MIN_PAIRS, type IdentityLabel, type IdentityPrecheck } from "./identity";
 import type { VideoDetectionResult } from "../native/videoDetection";
 import type { StageCalibration } from "../types";
-import type { Formation } from "../types/formation";
+import type { Formation, FormationDancer } from "../types/formation";
 import type {
   AutoFormationAnalysisRun,
   IdentityRunMeta,
@@ -1117,6 +1117,71 @@ export function rebuildWithSwap(
     frameMotion: (timestamp) => motion.get(timestamp),
     identity: withCorrection(run.identity, time, a, b),
     })));
+}
+
+/** a 号与 b 号互换站位（位置、前后层、跟踪信息）；编号、名字、颜色不动。两人缺一个时原样返回。 */
+export function swapDancerPlacement(dancers: FormationDancer[], a: number, b: number): FormationDancer[] {
+  const da = dancers.find((d) => d.id === a);
+  const db = dancers.find((d) => d.id === b);
+  if (!da || !db) return dancers;
+  const placement = (d: FormationDancer) => ({
+    x: d.x, y: d.y, depthLayer: d.depthLayer, depthUncertain: d.depthUncertain,
+    trackId: d.trackId, trackingState: d.trackingState, identityConfidence: d.identityConfidence,
+  });
+  const clean = (d: FormationDancer) => {
+    const out = { ...d } as Record<string, unknown>;
+    for (const key of Object.keys(out)) if (out[key] === undefined) delete out[key];
+    return out as unknown as FormationDancer;
+  };
+  return dancers.map((d) => d.id === a ? clean({ ...d, ...placement(db) })
+    : d.id === b ? clean({ ...d, ...placement(da) }) : d);
+}
+
+/**
+ * 只在一个队形里对调两人（用户说「这个队形里 3 号和 5 号反了」）：队形和站定段里的两人站位互换，
+ * 这段站定时间内的逐帧编号也一起换，之后再「从此起对调」重建时不会把这次改动冲掉。其余队形不动。
+ */
+export function swapInFormation(run: AutoFormationAnalysisRun, formationId: string, a: number, b: number): AutoFormationAnalysisRun {
+  const formation = run.formations.find((item) => item.formationId === formationId);
+  if (a === b || !formation || !formation.dancers.some((d) => d.id === a) || !formation.dancers.some((d) => d.id === b)) return run;
+  const segment = run.segments.find((item) => item.linkedFormationId === formationId);
+  const frames = segment
+    ? swapDancersFrom(run.frames, segment.startTime, a, b).map((frame, index) =>
+        frame.timestamp - 1e-6 > segment.endTime ? run.frames[index] : frame)
+    : run.frames;
+  return {
+    ...run,
+    frames,
+    formations: run.formations.map((item) => item.formationId === formationId
+      ? { ...item, dancers: swapDancerPlacement(item.dancers, a, b) } : item),
+    segments: run.segments.map((item) => item.linkedFormationId === formationId
+      ? { ...item, dancers: swapDancerPlacement(item.dancers, a, b) } : item),
+  };
+}
+
+/** 一个人在队形站定时段里有直接编号（不是排除法补的、也不是没看见）的帧少于这个比例，就算这个人的编号没把握。 */
+export const IDENTITY_DOUBT_SHARE = 0.5;
+
+/**
+ * 每个队形里编号没把握的人（队形 id → 编号，从小到大）。复核时只请用户看这些，其余不打扰。
+ * 开发集（studio-10 / studio-08）上约五分之一的队形会被标出来。
+ */
+export function identityDoubts(run: AutoFormationAnalysisRun | null | undefined): Map<string, number[]> {
+  const out = new Map<string, number[]>();
+  if (!run?.identity) return out;
+  const byTime = new Map(run.frames.map((frame) => [frame.timestamp, frame]));
+  for (const segment of run.segments) {
+    const frames = segment.sourceFrameTimestamps.flatMap((time) => byTime.get(time) ?? []);
+    if (frames.length === 0) continue;
+    const doubtful: number[] = [];
+    for (let dancer = 1; dancer <= run.expectedPeople; dancer += 1) {
+      const sure = frames.filter((frame) => frame.persons.some((person) =>
+        person.targetDancerId === dancer && person.trackingState !== "lost" && (person.identityConfidence ?? 0) >= 1)).length;
+      if (sure < frames.length * IDENTITY_DOUBT_SHARE) doubtful.push(dancer);
+    }
+    if (doubtful.length > 0) out.set(segment.linkedFormationId, doubtful);
+  }
+  return out;
 }
 
 /**

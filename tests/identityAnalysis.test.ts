@@ -10,6 +10,8 @@ import {
   isShortVideo,
   rebuildWithSwap,
   swapDancersFrom,
+  swapInFormation,
+  identityDoubts,
 } from "../src/cv/identityAnalysis";
 import {
   createMockVideoDetection,
@@ -689,4 +691,36 @@ test("the who-is-who reference is the naming moment where most dancers carry a n
     "a dancer not numbered at that moment has no picture");
   assert.equal(buildDancerReference({ ...run, identity: undefined }), null, "only identity runs have naming moments");
   assert.equal(buildDancerReference(null), null);
+});
+
+test("只改这个队形：只换这一个队形和它站定时段的逐帧编号，其余不动", () => {
+  const detection = twoPeople(6);
+  const run = anchoredRun(detection, labelsWhere(detection, () => true));
+  const id = run.formations[0].formationId;
+  const swapped = swapInFormation(run, id, 1, 2);
+  assert.notEqual(swapped, run);
+  assert.ok(swapped.formations[0].dancers[0].x > swapped.formations[0].dancers[1].x, "1 号现在是右边的人");
+  const segment = run.segments[0];
+  const inside = swapped.frames.filter((frame) => frame.timestamp >= segment.startTime && frame.timestamp <= segment.endTime);
+  assert.ok(inside.length > 0);
+  for (const frame of inside) {
+    const one = frame.persons.find((person) => person.targetDancerId === 1);
+    const two = frame.persons.find((person) => person.targetDancerId === 2);
+    assert.ok(one && two && one.footPoint.x > two.footPoint.x);
+  }
+  assert.equal(swapInFormation(run, id, 1, 1), run);
+  assert.equal(swapInFormation(run, "nope", 1, 2), run);
+});
+
+test("编号没把握的人：站定时段里多半帧没有直接编号（排除法补的或没看见）就标出来", () => {
+  const detection = twoPeople(6);
+  const run = anchoredRun(detection, labelsWhere(detection, () => true));
+  assert.equal(identityDoubts(run).size, 0, "全程有编号时不打扰");
+  const guessed = {
+    ...run,
+    frames: run.frames.map((frame) => ({ ...frame, persons: frame.persons.map((person) =>
+      person.targetDancerId === 2 ? { ...person, identityConfidence: GUESSED_IDENTITY_CONFIDENCE } : person) })),
+  };
+  assert.deepEqual([...identityDoubts(guessed).values()], [[2]]);
+  assert.equal(identityDoubts({ ...guessed, identity: undefined }).size, 0);
 });

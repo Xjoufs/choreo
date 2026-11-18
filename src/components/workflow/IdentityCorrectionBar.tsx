@@ -17,8 +17,12 @@ export interface IdentityCorrectionBarProps {
   canUndo?: boolean;
   /** 点名时每个编号对应的人；有画面时每个编号显示这个人的小图，免得忘了几号是谁。 */
   reference?: DancerReferenceImage | null;
-  /** 不能对调时（比如已经手动改过队形）只当对照看，点了不选中；这里写原因。 */
+  /** 不能对调时只当对照看，点了不选中；这里写原因。 */
   lockedReason?: string;
+  /** 只在眼下这个队形里对调两人；给了才出现「只改这个队形」。 */
+  onSwapInFormation?: (a: number, b: number) => boolean;
+  /** 眼下这个队形里编号没把握的人：小图标出来，提示用户先看这几个。 */
+  doubtful?: number[];
 }
 
 const CROP_HEIGHT = 52;
@@ -29,7 +33,7 @@ const CROP_HEIGHT = 52;
  * 研究里的错认大多是交叉处互换，一次对调修一段；其中一个编号此刻没有人时，等于把另一个人改成这个编号。
  */
 export default function IdentityCorrectionBar({
-  expectedPeople, correctionCount, onSwap, onUndo, canUndo, reference, lockedReason,
+  expectedPeople, correctionCount, onSwap, onUndo, canUndo, reference, lockedReason, onSwapInFormation, doubtful = [],
 }: IdentityCorrectionBarProps) {
   const { state: editor } = useEditor();
   const [first, setFirst] = useState<number | null>(null);
@@ -53,7 +57,14 @@ export default function IdentityCorrectionBar({
       : "没有可对调的识别预览。");
     if (done) { setFirst(null); setSecond(null); }
   };
+  const swapHere = () => {
+    if (lockedReason || !onSwapInFormation || first === null || second === null || first === second) return;
+    const done = onSwapInFormation(first, second);
+    setMessage(done ? `已在这个队形里对调 ${first} 号和 ${second} 号，其余队形不变。` : "这个队形里没有这两个人。");
+    if (done) { setFirst(null); setSecond(null); }
+  };
   const hint = lockedReason ? "点名时的每个人"
+    : first === null && doubtful.length > 0 ? `${doubtful.join("、")} 号编号没把握，看一眼；不对就点两个人对调`
     : first === null ? "编号串了？停在出错处，点两个人对调"
     : second === null ? `${first} 号和谁对调？再点一个人` : null;
   return (
@@ -64,12 +75,13 @@ export default function IdentityCorrectionBar({
           <View accessibilityRole="radiogroup" style={styles.people}>
             {Array.from({ length: expectedPeople }, (_, index) => index + 1).map((id) => {
               const selected = first === id || second === id;
+              const doubt = doubtful.includes(id);
               const box = reference?.imageUri ? reference.dancerBoxes[id - 1] : null;
               const layout = box && reference ? cropLayout(box, reference.imageSize, CROP_HEIGHT) : null;
               return (
-                <Pressable key={id} accessibilityRole="button" accessibilityLabel={`选择 ${id} 号`}
+                <Pressable key={id} accessibilityRole="button" accessibilityLabel={`选择 ${id} 号${doubt ? "（编号没把握）" : ""}`}
                   accessibilityState={{ selected }} onPress={() => choose(id)}
-                  style={[styles.person, selected && styles.personSelected]}>
+                  style={[styles.person, doubt && styles.personDoubt, selected && styles.personSelected]}>
                   {layout && reference?.imageUri ? (
                     <View style={[styles.crop, { width: Math.min(layout.cropWidth, 44) }]}>
                       <Image source={{ uri: reference.imageUri }} resizeMode="stretch" style={{
@@ -78,19 +90,27 @@ export default function IdentityCorrectionBar({
                       }} />
                     </View>
                   ) : null}
-                  <Text allowFontScaling={false} style={[styles.number, !layout && styles.numberOnly]}>{id}</Text>
+                  <Text allowFontScaling={false} style={[styles.number, !layout && styles.numberOnly]}>{id}{doubt ? "?" : ""}</Text>
                 </Pressable>
               );
             })}
           </View>
         </ScrollView>
-        <Pressable accessibilityRole="button"
-          accessibilityLabel={ready ? `从 ${time.toFixed(1)} 秒起对调 ${first} 号和 ${second} 号` : "从这里起对调两个编号"}
-          disabled={!ready} onPress={swap} style={[styles.button, !ready && styles.buttonIdle]}>
-          <Text style={ready ? styles.buttonText : styles.hintText}>
-            {ready ? `从 ${formatTime(time)} 起\n对调 ${first} ↔ ${second}` : hint}
-          </Text>
-        </Pressable>
+        <View style={styles.buttons}>
+          {ready && onSwapInFormation ? (
+            <Pressable accessibilityRole="button" accessibilityLabel={`只在这个队形里对调 ${first} 号和 ${second} 号`}
+              onPress={swapHere} style={[styles.button, styles.buttonSecondary]}>
+              <Text style={styles.buttonSecondaryText}>{`只改这个队形\n${first} ↔ ${second}`}</Text>
+            </Pressable>
+          ) : null}
+          <Pressable accessibilityRole="button"
+            accessibilityLabel={ready ? `从 ${time.toFixed(1)} 秒起对调 ${first} 号和 ${second} 号` : "从这里起对调两个编号"}
+            disabled={!ready} onPress={swap} style={[styles.button, !ready && styles.buttonIdle]}>
+            <Text style={ready ? styles.buttonText : styles.hintText}>
+              {ready ? `从 ${formatTime(time)} 起\n对调 ${first} ↔ ${second}` : hint}
+            </Text>
+          </Pressable>
+        </View>
       </View>
       {message || (canUndo && onUndo) ? (
         <View style={styles.footer}>
@@ -126,6 +146,7 @@ const styles = StyleSheet.create({
     borderRadius: STUDIO_RADIUS.control,
     backgroundColor: STUDIO_COLORS.raised,
   },
+  personDoubt: { borderColor: STUDIO_COLORS.warning },
   personSelected: { borderColor: STUDIO_COLORS.accent, backgroundColor: STUDIO_COLORS.accentSoft },
   crop: { height: CROP_HEIGHT, overflow: "hidden", borderRadius: 8, backgroundColor: STUDIO_COLORS.background },
   number: { color: STUDIO_COLORS.text, fontSize: 12, lineHeight: 16, fontWeight: "800" },
@@ -140,6 +161,9 @@ const styles = StyleSheet.create({
     backgroundColor: STUDIO_COLORS.accentFill,
   },
   buttonIdle: { backgroundColor: "transparent" },
+  buttons: { gap: STUDIO_SPACE.xxs },
+  buttonSecondary: { backgroundColor: "transparent", borderWidth: 1, borderColor: STUDIO_COLORS.accent },
+  buttonSecondaryText: { color: STUDIO_COLORS.accent, fontSize: 13, lineHeight: 17, fontWeight: "800", textAlign: "center" },
   buttonText: { color: STUDIO_COLORS.onAccent, fontSize: 13, lineHeight: 17, fontWeight: "800", textAlign: "center" },
   hintText: { color: STUDIO_COLORS.muted, fontSize: 11, lineHeight: 15, textAlign: "center" },
   footer: { flexDirection: "row", alignItems: "center", gap: STUDIO_SPACE.xs },

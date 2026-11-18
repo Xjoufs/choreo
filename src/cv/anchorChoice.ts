@@ -92,6 +92,30 @@ export function describeClickProblems(
   });
 }
 
+/**
+ * 第一次点名自动编号：编号只是角色代号（不用对应真人），所以画面里正好有 K 个人框时，
+ * 按从左到右（并排时从后到前）给 1…K 号，每个点放在只属于这个人的框里。
+ * 人框数不等于 K、或有人框被别的框完全盖住找不到专属的点时返回 null，让用户自己点。
+ */
+export function autoNumberBoxes(
+  boxes: Array<{ x1: number; y1: number; x2: number; y2: number }>,
+  expectedPeople: number,
+): Array<{ x: number; y: number }> | null {
+  if (expectedPeople < 1 || boxes.length !== expectedPeople) return null;
+  const order = [...boxes].sort((a, b) => (a.x1 + a.x2) - (b.x1 + b.x2) || a.y2 - b.y2);
+  // 先试身体中间，再试偏上、偏下、偏左右：挑第一个只落在这一个框里的点。
+  const tries: Array<[number, number]> = [[0.5, 0.45], [0.5, 0.3], [0.5, 0.6], [0.3, 0.45], [0.7, 0.45], [0.5, 0.15], [0.5, 0.8], [0.2, 0.3], [0.8, 0.3]];
+  const points: Array<{ x: number; y: number }> = [];
+  for (const box of order) {
+    const point = tries.map(([fx, fy]) => ({ x: box.x1 + fx * (box.x2 - box.x1), y: box.y1 + fy * (box.y2 - box.y1) }))
+      .find((candidate) => boxes.filter((other) =>
+        other.x1 <= candidate.x && candidate.x <= other.x2 && other.y1 <= candidate.y && candidate.y <= other.y2).length === 1);
+    if (!point) return null;
+    points.push(point);
+  }
+  return points;
+}
+
 /** 逐帧编号的覆盖：每帧有编号的人数（最多 K）之和 ÷（K × 帧数）。 */
 export function labelCoverage(labels: Array<{ pos: number; dancer: number }>, frameCount: number, expectedPeople: number): number {
   if (frameCount <= 0 || expectedPeople <= 0) return 0;

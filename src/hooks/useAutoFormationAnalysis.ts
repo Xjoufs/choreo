@@ -13,7 +13,7 @@ import {
   type IdentityLabel,
   type TrackingMode,
 } from "../cv/identity";
-import { describeClickProblems, labelCoverage, pickNextAnchorTime } from "../cv/anchorChoice";
+import { autoNumberBoxes, describeClickProblems, labelCoverage, pickNextAnchorTime } from "../cv/anchorChoice";
 import { describeAnalysisError } from "../utils/analysisErrorText";
 import {
   buildAnchoredAnalysisRun,
@@ -22,6 +22,7 @@ import {
   IDENTITY_HINT_TEXT,
   isShortVideo,
   rebuildWithSwap,
+  swapInFormation,
   canSwapAppliedAnalysis,
   type IdentityPrecheckTier,
   describeIdentityCoverage,
@@ -68,6 +69,8 @@ export interface AnchorNamingState {
   points: Array<NativePosePoint | null | undefined>;
   /** 现在要标的编号；用户可以自己选先标几号。 */
   activeDancer: number;
+  /** 第一次点名时应用已按从左到右编好了号（用户确认或改）。 */
+  autoNumbered?: boolean;
   /** 每个编号的点有没有问题（没问题为 null）；有问题时不能进下一步。 */
   problems: Array<string | null>;
   /** 导入后的提示行（遮挡 / 画面里有不参与的人 / 人数较多）。 */
@@ -129,6 +132,10 @@ export interface AutoFormationAnalysisController {
   stage: AnalysisStage | null;
   /** 改错：从 time 起对调 a 号与 b 号（只对尚未应用的识别预览有效）。返回是否已执行。 */
   swapDancersFrom: (time: number, a: number, b: number) => boolean;
+  /** 第一次点名不用自动编好的号，清空后自己点。 */
+  clearNaming: () => void;
+  /** 只在一个队形里对调两人（复核时「只改这个队形」）。 */
+  swapDancersInFormation: (formationId: string, a: number, b: number) => boolean;
   /** 撤销上一次对调；结果在那之后又变过时返回 false。 */
   undoSwap: () => boolean;
   canUndoSwap: boolean;
@@ -485,11 +492,15 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         const boxes = normalizeBoxes(at?.boxes ?? [], detection.imageSize);
         const canChangeMoment = pickNextAnchorTime(video, expectedPeople, chosen, [...rejected, time], interimLabels) !== null;
         const answer = await new Promise<Array<NativePosePoint | null> | "change" | null>((resolve) => {
+          // 第一次点名：编号只是角色代号，画面里人数对得上就先按从左到右编好，用户看一眼确认即可（想换再重点）。
+          // 之后的点名要认出「同一个人」，不预填，让用户对照第一次的小图自己点。
+          const auto = chosen.length === 0 ? autoNumberBoxes(boxes, expectedPeople) : null;
+          const points: AnchorNamingState["points"] = auto ?? Array.from({ length: expectedPeople }, () => undefined);
           const state: AnchorNamingState = {
             expectedPeople, anchorIndex: chosen.length, anchorCount: plannedCount, time,
             imageUri, imageSize: detection.imageSize, boxes,
-            points: Array.from({ length: expectedPeople }, () => undefined), activeDancer: 1,
-            problems: Array.from({ length: expectedPeople }, () => null),
+            points, activeDancer: 1, autoNumbered: auto !== null,
+            problems: describeClickProblems(boxes, points),
             hints, reference, canChangeMoment,
           };
           namingRef.current = { state, history: [], explicit: false, resolve, isCurrent };
@@ -824,6 +835,17 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     naming.state = { ...naming.state, activeDancer: dancer };
     setAnchorNaming(naming.state);
   }, []);
+  /** 不用自动编好的号，清空后自己从头点。 */
+  const clearNaming = useCallback(() => {
+    const naming = namingRef.current;
+    if (!naming?.isCurrent()) return;
+    const points: AnchorNamingState["points"] = Array.from({ length: naming.state.expectedPeople }, () => undefined);
+    naming.history = [];
+    naming.explicit = false;
+    naming.state = { ...naming.state, points, autoNumbered: false, activeDancer: 1,
+      problems: describeClickProblems(naming.state.boxes, points) };
+    setAnchorNaming(naming.state);
+  }, []);
   const changeMoment = useCallback(() => {
     const naming = namingRef.current;
     if (!naming?.isCurrent() || !naming.state.canChangeMoment) return;
@@ -865,6 +887,27 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     if (rebuilt === applied) return false;
     dispatch({ type: "APPLY_AUTO_FORMATION_ANALYSIS", payload: rebuilt, replaceExisting: true, sourceRevision: current.sourceRevision });
     swapUndoRef.current = [...swapUndoRef.current, { kind: "applied", before: applied, after: rebuilt }];
+    setSwapUndoCount(swapUndoRef.current.length);
+    return true;
+  }, [dispatch]);
+  /** 只在一个队形里对调两人（复核时「只改这个队形」）。 */
+  const swapDancersInFormation = useCallback((formationId: string, a: number, b: number) => {
+    const current = latestState.current;
+    const preview = current.analysisPreview;
+    if (current.reviewSource === "preview" && preview && preview.applicationStatus === "preview" && preview.identity) {
+      const swapped = swapInFormation(preview, formationId, a, b);
+      if (swapped === preview) return false;
+      dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: swapped });
+      swapUndoRef.current = [...swapUndoRef.current, { kind: "preview", before: preview, after: swapped }];
+      setSwapUndoCount(swapUndoRef.current.length);
+      return true;
+    }
+    const applied = current.autoAnalysis;
+    const formation = current.choreography.formations.find((item) => item.formationId === formationId);
+    if (!applied?.identity || applied.applicationStatus !== "applied" || a === b || !formation ||
+      !formation.dancers.some((d) => d.id === a) || !formation.dancers.some((d) => d.id === b)) return false;
+    dispatch({ type: "SWAP_DANCERS_FROM", payload: { time: formation.videoTime, a, b, formationId } });
+    swapUndoRef.current = [...swapUndoRef.current, { kind: "direct", before: applied, after: applied }];
     setSwapUndoCount(swapUndoRef.current.length);
     return true;
   }, [dispatch]);
@@ -944,6 +987,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   runRef.current = run;
   return { status, error, engineLabel, run, apply, retry, cancel,
     targetSelection, selectTarget, undoTarget, confirmTargets,
-    anchorNaming, identityNotice, answerIdentityNotice, skipTarget, selectDancer, changeMoment, progress, stage, swapDancersFrom,
+    anchorNaming, identityNotice, answerIdentityNotice, skipTarget, selectDancer, clearNaming, changeMoment, progress, stage, swapDancersFrom,
+    swapDancersInFormation,
     undoSwap, canUndoSwap: swapUndoCount > 0 };
 }

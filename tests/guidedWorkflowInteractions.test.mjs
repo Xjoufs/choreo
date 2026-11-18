@@ -762,6 +762,8 @@ async function nameEveryone(h, hook, anchorIndex, order = [0, 1, 2, 3]) {
     return current?.anchorIndex === anchorIndex ? current : null;
   }, `naming round ${anchorIndex + 1}`);
   const statusWhileNaming = h.render(hook).status;
+  // 第一次点名会先按从左到右编好号；这些测试走「清空，自己点」的路。
+  if (naming.autoNumbered) h.render(hook).clearNaming();
   for (const lane of order) h.render(hook).selectTarget({ x: LANES[lane] / 1920, y: 500 / 1080 });
   h.render(hook).confirmTargets();
   return { ...naming, statusWhileNaming };
@@ -912,6 +914,7 @@ test("a video under 20 seconds asks before naming, and a dancer never named stop
   h.render(hook).answerIdentityNotice(true);
   const naming = await until(() => h.render(hook).anchorNaming, "single naming round");
   assert.equal(naming.anchorCount, 1);
+  h.render(hook).clearNaming();
   for (const lane of [0, 1, 2]) h.render(hook).selectTarget({ x: LANES[lane] / 1920, y: 500 / 1080 });
   h.render(hook).confirmTargets();
   assert.ok(h.render(hook).anchorNaming, "an incomplete round cannot be confirmed");
@@ -1051,6 +1054,7 @@ test("naming can start from any number, re-mark one, and undo in the order marke
   await until(() => h.render(hook).identityNotice, "short video card");
   h.render(hook).answerIdentityNotice(true);
   await until(() => h.render(hook).anchorNaming, "naming");
+  h.render(hook).clearNaming();
   const at = (lane) => ({ x: LANES[lane] / 1920, y: 500 / 1080 });
   const state = () => h.render(hook).anchorNaming;
   assert.equal(state().activeDancer, 1);
@@ -1376,4 +1380,24 @@ test("the who-is-who strip shows each number's cropped picture, swaps two tapped
   assert.equal(find(tree, (n) => n.props?.accessibilityLabel?.includes?.("对调")).props.disabled, true);
   assert.match(renderedText(tree), /已经手动改过队形/, "tapping while locked says why nothing happens");
   assert.ok(picture(1), "the pictures stay as a reference");
+});
+
+test("the first naming comes pre-numbered left to right and can be confirmed as is", async () => {
+  const native = fakeDetectionNative({ duration: 12 });
+  const { h, hook } = anchoredHarness(native);
+  const pending = h.render(hook).run({ uri: "file:///short.mov", duration: 12 });
+  await until(() => h.render(hook).identityNotice, "short video card");
+  h.render(hook).answerIdentityNotice(true);
+  const naming = await until(() => h.render(hook).anchorNaming, "naming");
+  assert.equal(naming.autoNumbered, true);
+  const xs = naming.points.map((p) => p.x);
+  assert.deepEqual(xs, [...xs].sort((a, b) => a - b), "numbers run left to right");
+  assert.ok(naming.problems.every((problem) => problem === null));
+  h.render(hook).selectTarget({ x: 0.01, y: 0.01 });
+  assert.deepEqual(h.render(hook).anchorNaming.points.map((p) => p.x), xs, "a stray tap changes nothing");
+  h.render(hook).confirmTargets();
+  await until(() => h.render(hook).identityNotice, "precheck card");
+  h.render(hook).answerIdentityNotice(true);
+  await pending;
+  assert.ok(h.state.analysisPreview, "confirming the pre-filled numbers runs the analysis");
 });

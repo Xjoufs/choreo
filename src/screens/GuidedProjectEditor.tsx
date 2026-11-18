@@ -331,6 +331,7 @@ export default function GuidedProjectEditor() {
           anchorNaming={analysis.anchorNaming}
           onSkipTarget={analysis.skipTarget}
           onChangeMoment={analysis.changeMoment}
+          onClearNaming={analysis.clearNaming}
           onSelectDancer={analysis.selectDancer}
           identityNotice={analysis.identityNotice}
           onAnswerIdentityNotice={analysis.answerIdentityNotice}
@@ -394,6 +395,7 @@ export default function GuidedProjectEditor() {
           onPrepareVideo={() => setIsPreparingVideo(true)}
           onApplyAnalysis={applyReviewedAnalysis}
           onSwapDancers={analysis.swapDancersFrom}
+          onSwapDancersInFormation={analysis.swapDancersInFormation}
           onUndoSwap={analysis.undoSwap}
           canUndoSwap={analysis.canUndoSwap}
           onOpenSync={(tab) => {

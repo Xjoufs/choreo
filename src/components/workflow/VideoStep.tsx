@@ -60,6 +60,7 @@ export interface VideoStepProps {
   anchorNaming?: AnchorNamingPanelProps["naming"] | null;
   onSkipTarget?: () => void;
   onChangeMoment?: () => void;
+  onClearNaming?: () => void;
   onSelectDancer?: (dancer: number) => void;
   identityNotice?: IdentityNoticeCard | null;
   onAnswerIdentityNotice?: (proceed: boolean) => void;
@@ -87,7 +88,7 @@ export interface VideoStepProps {
 }
 
 export default function VideoStep({
-  anchorNaming, onSkipTarget, onChangeMoment, onSelectDancer, identityNotice, onAnswerIdentityNotice,
+  anchorNaming, onSkipTarget, onChangeMoment, onClearNaming, onSelectDancer, identityNotice, onAnswerIdentityNotice,
   targetSelection, onSelectTarget, onUndoTarget, onConfirmTargets, onCancelTargets,
   analysisError,
   calibrationMode,
@@ -122,6 +123,7 @@ export default function VideoStep({
           onUndo={onUndoTarget}
           onSkip={onSkipTarget}
           onChangeMoment={onChangeMoment}
+          onClear={onClearNaming}
           onSelectDancer={onSelectDancer}
           onConfirm={onConfirmTargets}
           onCancel={onCancelTargets}

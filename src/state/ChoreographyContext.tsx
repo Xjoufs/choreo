@@ -23,7 +23,9 @@ import { createLocalProjectIdentity } from "./projectIdentity";
 import type { VideoMeta } from "../types/project";
 import { projectDraftFingerprint } from "./projectDraft";
 import { describeRows, regularizeFormation } from "../cv/formationShape";
-import { withoutFormation } from "../cv/identityAnalysis";
+import { swapDancerPlacement, withoutFormation } from "../cv/identityAnalysis";
+
+export { swapDancerPlacement };
 
 export type ReviewSource = "current" | "preview";
 export interface AnalysisTicket {
@@ -213,24 +215,6 @@ const NAME_SHAPE_SEPARATOR = " · ";
  * 名字还是「队形 3 · 2-1-2」这种自动格式时只换 " · " 后面的部分。
  * 没有形状信息的（手动建的）队形、后缀已被用户改掉的名字都不动。
  */
-/** a 号与 b 号互换站位（位置、前后层、跟踪信息）；编号、名字、颜色不动。两人缺一个时原样返回。 */
-export function swapDancerPlacement(dancers: FormationDancer[], a: number, b: number): FormationDancer[] {
-  const da = dancers.find((d) => d.id === a);
-  const db = dancers.find((d) => d.id === b);
-  if (!da || !db) return dancers;
-  const placement = (d: FormationDancer) => ({
-    x: d.x, y: d.y, depthLayer: d.depthLayer, depthUncertain: d.depthUncertain,
-    trackId: d.trackId, trackingState: d.trackingState, identityConfidence: d.identityConfidence,
-  });
-  const clean = (d: FormationDancer) => {
-    const out = { ...d } as Record<string, unknown>;
-    for (const key of Object.keys(out)) if (out[key] === undefined) delete out[key];
-    return out as unknown as FormationDancer;
-  };
-  return dancers.map((d) => d.id === a ? clean({ ...d, ...placement(db) })
-    : d.id === b ? clean({ ...d, ...placement(da) }) : d);
-}
-
 function withShapeOfDancers(formation: Formation, dancers: FormationDancer[]): Formation {
   const next = { ...formation, dancers, isManuallyEdited: true };
   if (formation.shape === undefined) return next;

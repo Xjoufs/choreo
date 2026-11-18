@@ -171,6 +171,8 @@ export interface AnchorNamingPanelProps {
     points: Array<NativePosePoint | null | undefined>;
     /** 现在要标的编号；缺省为第一个还没标的。 */
     activeDancer?: number;
+    /** 第一次点名时应用已按从左到右编好了号。 */
+    autoNumbered?: boolean;
     /** 每个编号的点有没有问题（没问题为 null）。 */
     problems?: Array<string | null>;
     hints: string[];
@@ -184,11 +186,13 @@ export interface AnchorNamingPanelProps {
   onUndo: () => void;
   onSkip: () => void;
   onChangeMoment?: () => void;
+  /** 清空自动编好的号，自己点。 */
+  onClear?: () => void;
   onConfirm: () => void;
   onCancel: () => void;
 }
 
-export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onUndo, onSkip, onChangeMoment, onConfirm, onCancel }: AnchorNamingPanelProps) {
+export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onUndo, onSkip, onChangeMoment, onClear, onConfirm, onCancel }: AnchorNamingPanelProps) {
   const numbers = Array.from({ length: naming.expectedPeople }, (_, index) => index + 1);
   const done = numbers.filter((id) => naming.points[id - 1] !== undefined).length;
   const complete = done === naming.expectedPeople;
@@ -200,7 +204,9 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
     <View style={styles.container}>
       <Text style={styles.title}>点出每位舞者（第 {naming.anchorIndex + 1}/{naming.anchorCount} 次）</Text>
       <Text style={styles.text}>
-        {naming.anchorIndex === 0
+        {naming.anchorIndex === 0 && naming.autoNumbered
+          ? "已按从左到右编好号。编号只是角色代号，不用和真人对应，直接点「下一个时刻」就行；想换某人的编号，先选编号，再点这个人。"
+          : naming.anchorIndex === 0
           ? "应用选了画面清楚的时刻。先选编号，再点这个人的身体中间；可以从任意编号开始，点错了选回那个编号重点。"
           : "按第一次的编号标同一批人：对照下方小图，选一个编号，再点这个人。顺序随意。"}
       </Text>
@@ -253,6 +259,11 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
           <Text style={styles.secondaryButtonText}>{nextNumber} 号看不见</Text>
         </Pressable>
       </View>
+      {naming.autoNumbered && onClear ? (
+        <Pressable accessibilityRole="button" accessibilityLabel="清空编号，自己点" onPress={onClear} style={styles.secondaryButton}>
+          <Text style={styles.secondaryButtonText}>清空编号，自己点</Text>
+        </Pressable>
+      ) : null}
       {onChangeMoment ? (
         <Pressable accessibilityRole="button" accessibilityLabel="换一个时刻"
           disabled={!naming.canChangeMoment} onPress={onChangeMoment}

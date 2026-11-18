@@ -4,7 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent }
 
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE } from "../../constants/theme";
 import { buildFormationTimeline, timelineDuration } from "../../cv/formationTimeline";
-import { describeIdentityCoverage } from "../../cv/identityAnalysis";
+import { describeIdentityCoverage, identityDoubts } from "../../cv/identityAnalysis";
 import { useDancerReference } from "../../hooks/useDancerReference";
 import { useChoreography } from "../../state/useChoreography";
 import { useEditor, useEditorDispatch } from "../../state/useEditor";
@@ -34,6 +34,8 @@ export interface ReviewStepProps {
   onApplyAnalysis: () => void;
   /** 改错：从 time 起对调两个编号（只对 3 次点名的识别预览有效）。 */
   onSwapDancers?: (time: number, a: number, b: number) => boolean;
+  /** 只在一个队形里对调两人。 */
+  onSwapDancersInFormation?: (formationId: string, a: number, b: number) => boolean;
   onUndoSwap?: () => boolean;
   canUndoSwap?: boolean;
   /** 打开同步播放 / 队形一览。 */
@@ -111,6 +113,7 @@ export default function ReviewStep({
   onPrepareVideo,
   onApplyAnalysis,
   onSwapDancers,
+  onSwapDancersInFormation,
   onUndoSwap,
   canUndoSwap,
   onOpenSync,
@@ -250,6 +253,9 @@ export default function ReviewStep({
   const isPending = (formation: Formation) => formation.needsReview === true ||
     pendingInbound.has(formation.formationId) ||
     reviewPresentation.groups.some((group) => group.formation.formationId === formation.formationId);
+  // 编号没把握的人：只在还待确认的队形上提示（已确认的说明用户看过了）。
+  const doubts = useMemo(() => identityDoubts(identityAnalysis), [identityAnalysis]);
+  const doubtful = selectedFormation && isPending(selectedFormation) ? doubts.get(selectedFormation.formationId) ?? [] : [];
 
   /** 选中队形之后（转一圈）第一个还待确认的队形；没有就是 null。 */
   const nextPendingItem = (): ReviewSequenceItem | null => {
@@ -470,6 +476,9 @@ export default function ReviewStep({
               canUndo={canUndoSwap}
               reference={reference}
               lockedReason={correctableRun && onSwapDancers ? undefined : "现在不能对调编号。"}
+              onSwapInFormation={selectedFormation && onSwapDancersInFormation
+                ? (a, b) => onSwapDancersInFormation(selectedFormation.formationId, a, b) : undefined}
+              doubtful={doubtful}
             />
           </View>
         ) : null}
