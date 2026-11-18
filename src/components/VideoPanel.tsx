@@ -55,6 +55,11 @@ interface VideoPanelProps {
   fillHeight?: number;
   /** 同步播放页自己画播放控制：不显示这里的控制栏。默认显示。 */
   hideControls?: boolean;
+  /**
+   * 镜像看：只翻转视频画面。叠在画面上的标注（改错标签、校准点、首帧点人）不跟着翻，
+   * 所以只在没有这些标注的同步播放页使用。默认不翻。
+   */
+  mirrored?: boolean;
 }
 
 const CALIBRATION_POINT_LABELS = ["左后", "右后", "右前", "左前"] as const;
@@ -74,6 +79,7 @@ export default function VideoPanel({
   targetSelection,
   fillHeight,
   hideControls = false,
+  mirrored = false,
 }: VideoPanelProps) {
   const { t } = useTranslation();
   const { state: editor, dispatch: editorDispatch } = useEditor();
@@ -356,6 +362,7 @@ export default function VideoPanel({
           reloadRequest={reloadRequest}
           onPlaybackStateChange={handlePlaybackStateChange}
           onDurationChange={handleDurationChange}
+          mirrored={mirrored && !targetSelection && !calibrationMode}
         />
 
         <ReviewPersonOverlay labels={reviewLabels} videoRect={videoRect} />

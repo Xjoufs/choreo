@@ -70,6 +70,8 @@ function harness(choreo, editorOverrides = {}) {
     useChoreography: { useChoreography: () => ({ state: choreo, dispatch() {} }) },
     useEditor: { useEditor: () => ({ state: editor, dispatch: editorDispatch }) },
     VideoPanel: { __esModule: true, default: "VideoPanel" },
+    // 镜像开关的读写在本机存储里；测试里就是一个普通的 state。
+    useMirrorView: { useMirrorView: () => react.useState(false) },
     FormationMotionStage: host("FormationMotionStage", "FormationTrack", "MiniFormationStage", "FormationLegend"),
   };
   const cache = new Map();
@@ -96,7 +98,7 @@ function harness(choreo, editorOverrides = {}) {
   }
   const screen = load("src/screens/FormationSyncScreen.tsx").default;
   return {
-    editor, routes,
+    editor, routes, choreo,
     blur() { focusCleanup?.(); },
     render() {
       cursor = 0;
@@ -227,7 +229,7 @@ test("linked: one set of controls drives the video, and a jump shows at once eve
 test("unlinked: video and formations each get a labelled bar, and the link bar says where linking will take the stage", () => {
   const h = harness(project({ videoInfo: video, videoStatus: "loaded" }), { currentTime: 83 });
   let tree = h.render();
-  const link = find(tree, (node) => node.type === "Pressable" && node.props.accessibilityRole === "switch");
+  const link = find(tree, (node) => node.type === "Pressable" && node.props.accessibilityRole === "switch" && !/镜像/.test(node.props.accessibilityLabel));
   assert.equal(link.props.accessibilityState.checked, true);
   link.props.onPress();
   tree = h.render();
@@ -235,7 +237,7 @@ test("unlinked: video and formations each get a labelled bar, and the link bar s
   assert.deepEqual(tracks(tree).map((track) => track.props.label), ["视频时间条", "队形时间条"]);
   assert.match(text(tree), /视频/);
   assert.ok(button(tree, "播放视频") && button(tree, "播放队形"), `two play buttons, each named: ${labels(tree)}`);
-  const bar = find(tree, (node) => node.type === "Pressable" && node.props.accessibilityRole === "switch");
+  const bar = find(tree, (node) => node.type === "Pressable" && node.props.accessibilityRole === "switch" && !/镜像/.test(node.props.accessibilityLabel));
   assert.match(text(bar), /回到视频的 1:23/, "re-linking moves the stage to the video's time, and says so");
 
   stageTrack(tree).props.onSeek(6);
@@ -286,4 +288,31 @@ test("overview: cards jump into the sync tab at that formation, with a legend fo
   tree = h.render();
   assert.equal(stageTrack(tree).props.time, 6);
   assert.equal(find(tree, (node) => node.type === "FormationMotionStage").props.moment.block.formationId, "b");
+});
+
+test("mirror switch flips the video and the stage together, and only the display", () => {
+  const h = harness(project({ videoInfo: video, videoStatus: "loaded" }));
+  let tree = h.render();
+  const mirror = () => find(tree, (node) => node.type === "Pressable" && node.props.accessibilityRole === "switch" && /镜像/.test(node.props.accessibilityLabel));
+  assert.ok(mirror(), `there is a mirror switch, got ${labels(tree)}`);
+  assert.equal(mirror().props.accessibilityState.checked, false, "off by default");
+  assert.equal(find(tree, (node) => node.type === "VideoPanel").props.mirrored, false);
+  const stage = () => find(tree, (node) => node.type === "FormationMotionStage").props.moment;
+  button(tree, "下一个队形").props.onPress();
+  tree = h.render();
+  tree = h.render();
+  assert.deepEqual(stage().dancers.map((dancer) => dancer.x), [20, 80]);
+
+  mirror().props.onPress();
+  tree = h.render();
+  assert.equal(mirror().props.accessibilityState.checked, true);
+  assert.equal(find(tree, (node) => node.type === "VideoPanel").props.mirrored, true, "video flips");
+  assert.deepEqual(stage().dancers.map((dancer) => dancer.x), [80, 20], "stage left and right swap");
+  assert.deepEqual(stage().dancers.map((dancer) => dancer.y), [50, 50], "front and back stay");
+  assert.equal(h.choreo.choreography.formations[0].dancers[0].x, 20, "saved formations are not touched");
+
+  button(tree, "队形一览").props.onPress();
+  tree = h.render();
+  const minis = all(tree, (node) => node.type === "MiniFormationStage");
+  assert.deepEqual(minis[1].props.dancers.map((dancer) => dancer.x), [40, 20], "overview thumbnails are mirrored too");
 });

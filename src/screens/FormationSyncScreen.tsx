@@ -18,6 +18,8 @@ import {
   timelineDuration,
   type TimelineBlock,
 } from "../cv/formationTimeline";
+import { mirrorTimeline } from "../cv/mirrorView";
+import { useMirrorView } from "../hooks/useMirrorView";
 import { useChoreography } from "../state/useChoreography";
 import { useEditor } from "../state/useEditor";
 import { formatTime, formatTimeRange } from "../utils/formatTime";
@@ -35,6 +37,7 @@ const SPEED_OPTIONS = [0.5, 1, 1.5, 2] as const;
  *   联动时队形跟着视频的时间走，只有一套播放控制；拆开后两边各自播放，各有一条标了名字的时间条。
  *   没有可播放的视频（手工项目、导入别人的文件、视频待重新关联或放不了）时，队形自己走时钟。
  * - 一览：整支舞的时间条和每个队形的小图，点一下跳过去。
+ * - 镜像：右上角的开关让视频和队形一起左右翻转（像对着镜子跟跳）。只改显示，不改存下来的队形；按项目记住。
  */
 export default function FormationSyncScreen() {
   const params = useLocalSearchParams<{ tab?: string }>();
@@ -45,6 +48,7 @@ export default function FormationSyncScreen() {
   const [stageTime, setStageTime] = useState(editor.currentTime);
   const [stagePlaying, setStagePlaying] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
+  const [mirrored, setMirrored] = useMirrorView(choreo.projectId);
   const [videoBodyHeight, setVideoBodyHeight] = useState(0);
   const [gridBox, setGridBox] = useState({ width: 0, height: 0 });
   /** 联动时最近一次跳转：视频回报的时间追上之前，舞台先显示目标。 */
@@ -59,7 +63,9 @@ export default function FormationSyncScreen() {
     ? choreo.analysisPreview : null;
   const formations = preview ? preview.formations : choreo.choreography.formations;
   const holds = (preview ?? choreo.autoAnalysis)?.segments;
-  const timeline = useMemo(() => buildFormationTimeline(formations, holds), [formations, holds]);
+  const sourceTimeline = useMemo(() => buildFormationTimeline(formations, holds), [formations, holds]);
+  // 镜像只翻这一处：舞台、换位路径、一览小图都从时间线来，左右就和翻过来的视频一致。
+  const timeline = useMemo(() => mirrorTimeline(sourceTimeline, mirrored), [sourceTimeline, mirrored]);
   const videoDuration = choreo.videoInfo?.duration ?? choreo.videoMetadata?.duration;
   const duration = timelineDuration(timeline, videoDuration);
   const speed = editor.playbackSpeed > 0 ? editor.playbackSpeed : 1;
@@ -176,6 +182,12 @@ export default function FormationSyncScreen() {
             </Pressable>
           ))}
         </View>
+        <Pressable accessibilityRole="switch" accessibilityState={{ checked: mirrored }}
+          accessibilityLabel={mirrored ? "镜像已打开：视频和队形左右翻转，点一下恢复" : "镜像已关闭：点一下把视频和队形一起左右翻转"}
+          style={[styles.mirrorToggle, mirrored && styles.mirrorToggleOn]} onPress={() => setMirrored(!mirrored)}>
+          <Feather name="columns" size={14} color={mirrored ? STUDIO_COLORS.text : STUDIO_COLORS.muted} />
+          <Text style={[styles.mirrorText, mirrored && styles.mirrorTextOn]}>镜像</Text>
+        </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel={showHelp ? "收起说明" : "看说明"}
           accessibilityState={{ expanded: showHelp }} style={styles.headerIcon} onPress={() => setShowHelp((value) => !value)}>
           <Feather name={showHelp ? "x" : "help-circle"} size={20} color={STUDIO_COLORS.muted} />
@@ -187,7 +199,7 @@ export default function FormationSyncScreen() {
           {hasVideoSource ? (
             <View style={styles.half}>
               <View style={styles.videoBody} onLayout={(event) => setVideoBodyHeight(event.nativeEvent.layout.height)}>
-                <VideoPanel fillHeight={videoBodyHeight} hideControls />
+                <VideoPanel fillHeight={videoBodyHeight} hideControls mirrored={mirrored} />
               </View>
               {!linked ? (
                 <View style={styles.sideRow}>
@@ -236,6 +248,7 @@ export default function FormationSyncScreen() {
                 <Text style={styles.note}>
                   队形之间的移动是按两个队形的站位算出来的直线走位（虚线是路径，带编号的空心圆是要去的位置），不是视频里每一步的实际轨迹。
                   换位只画在下一个队形站定前的最后几秒；更早的空档里没有识别到站定的队形，舞台停在上一个队形。
+                  右上角「镜像」把视频和队形一起左右翻转，像对着镜子跟跳；只改变显示，不改队形，这个项目会记住你的选择。
                 </Text>
                 <FormationLegend timeline={timeline} />
               </View>
@@ -276,6 +289,7 @@ export default function FormationSyncScreen() {
             <View style={styles.helpInline}>
               <Text style={styles.note}>
                 时间条上方的数字是队形编号。换位只画在下一个队形站定前的最后几秒；更早的空档里没有识别到站定的队形。点一张小图去同步播放。
+                打开右上角「镜像」时，小图也是左右翻转后的样子。
               </Text>
               <FormationLegend timeline={timeline} />
             </View>
@@ -309,6 +323,19 @@ const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: STUDIO_COLORS.background },
   header: { flexDirection: "row", alignItems: "center", paddingHorizontal: STUDIO_SPACE.xs, paddingVertical: STUDIO_SPACE.xxs },
   headerIcon: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  mirrorToggle: {
+    minHeight: 36,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: STUDIO_SPACE.xs,
+    borderRadius: STUDIO_RADIUS.control,
+    borderWidth: 1,
+    borderColor: STUDIO_COLORS.hairline,
+  },
+  mirrorToggleOn: { backgroundColor: STUDIO_COLORS.accentFill, borderColor: STUDIO_COLORS.accentFill },
+  mirrorText: { color: STUDIO_COLORS.muted, fontSize: 12, fontWeight: "800" },
+  mirrorTextOn: { color: STUDIO_COLORS.text },
   tabs: { flex: 1, flexDirection: "row", justifyContent: "center", gap: STUDIO_SPACE.xs },
   tab: {
     minHeight: 40,

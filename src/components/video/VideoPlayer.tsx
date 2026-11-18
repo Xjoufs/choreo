@@ -35,6 +35,8 @@ interface VideoPlayerProps {
   reloadRequest?: RetryRequest | null;
   onPlaybackStateChange?: (state: VideoPlaybackState) => void;
   onDurationChange?: (duration: number) => void;
+  /** 镜像看：画面左右翻转（只是显示，不改视频文件，也不影响时间和识别）。 */
+  mirrored?: boolean;
 }
 
 export default function VideoPlayer({
@@ -50,6 +52,7 @@ export default function VideoPlayer({
   reloadRequest,
   onPlaybackStateChange,
   onDurationChange,
+  mirrored = false,
 }: VideoPlayerProps) {
   const isFocused = useIsFocused();
   const focusedRef = useRef(isFocused);
@@ -182,7 +185,7 @@ export default function VideoPlayer({
   return (
     <VideoView
       player={player}
-      style={styles.video}
+      style={mirrored ? [styles.video, styles.mirrored] : styles.video}
       contentFit="contain"
       nativeControls={false}
       playsInline
@@ -200,4 +203,5 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: "#000000",
   },
+  mirrored: { transform: [{ scaleX: -1 }] },
 });
