@@ -3,7 +3,7 @@ import { snapshotFormationAt, withSnapshotFormation, type SnapshotFailure } from
 import { Feather } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Pressable, SafeAreaView, StyleSheet, Text, View } from "react-native";
+import { Alert, Platform, Pressable, SafeAreaView, StyleSheet, Text, View } from "react-native";
 
 import AnalysisStep from "../components/workflow/AnalysisStep";
 import PoseDebugBar from "../components/workflow/PoseDebugBar";
@@ -18,6 +18,7 @@ import {
 } from "../constants/theme";
 import { DEFAULT_COLOUR_CUES, useAutoFormationAnalysis } from "../hooks/useAutoFormationAnalysis";
 import { DEFAULT_TRACKING_MODE, type TrackingMode } from "../cv/identity";
+import { useLeaveGuard } from "../hooks/useLeaveGuard";
 import { useProjectFileActions } from "../hooks/useProjectFileActions";
 import ProjectChangeDialog from "../components/workflow/ProjectChangeDialog";
 import { useVideoPicker } from "../hooks/useVideoPicker";
@@ -40,6 +41,12 @@ export default function GuidedProjectEditor() {
   const analysis = useAutoFormationAnalysis();
   const projectActions = useProjectFileActions({ beforeProjectRestore: analysis.cancel, autoSave: true });
   const { cancelPendingProjectChange } = projectActions;
+  // 右滑返回也要经过保存；识别 / 标记编号进行到一半时离开会全部作废，先问一句。
+  const analysisBusy = analysis.status === "running" || Boolean(analysis.targetSelection) || Boolean(analysis.anchorNaming);
+  const allowLeave = useLeaveGuard({
+    save: projectActions.save,
+    busyMessage: analysisBusy ? "识别还没完成。现在离开会中止识别，已经标记的编号不会保留。" : null,
+  });
   const [calibrationMode, setCalibrationMode] = useState(false);
   const [calibrationPoints, setCalibrationPoints] = useState<StagePoint[]>([]);
   const [isPreparingVideo, setIsPreparingVideo] = useState(false);
@@ -292,6 +299,7 @@ export default function GuidedProjectEditor() {
         <Pressable accessibilityRole="button" accessibilityLabel="返回首页"
           style={styles.headerIcon} onPress={async () => {
             if (!(await projectActions.confirmProjectChange())) return;
+            allowLeave();
             projectActions.cancelPendingImport();
             pickRequest.current += 1;
             analysis.cancel();
@@ -306,6 +314,12 @@ export default function GuidedProjectEditor() {
         <ProjectOverflowMenu actions={projectActions} />
       </View>
 
+      {projectActions.saveStatus === "error" && Platform.OS !== "web" ? (
+        <Pressable accessibilityRole="alert" accessibilityLabel="未能保存到本机，点此重试" style={styles.inputError}
+          onPress={() => void projectActions.save()}>
+          <Text style={styles.inputErrorText}>未能保存到本机：最近的修改还没存上。点此重试。</Text>
+        </Pressable>
+      ) : null}
       <PoseDebugBar />
       <WorkflowProgress phase={phase} />
       {inputError ? <View accessibilityRole="alert" style={styles.inputError}>

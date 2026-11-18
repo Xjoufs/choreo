@@ -37,20 +37,24 @@ export default function ProjectOverflowMenu({
 
       {expanded ? (
         <View style={styles.menu} accessibilityRole="menu">
-          <MenuAction
-            icon="save"
-            label={actions.saveStatus === "saving" ? "保存中…" : "保存项目"}
-            disabled={actions.saveStatus === "saving"}
-            onPress={() => void runAction(actions.save)}
-          />
+          <Text style={styles.menuNote} accessibilityRole="text">
+            {actions.saveStatus === "error" ? "未能自动保存，请重试" : "项目会自动保存在本机"}
+          </Text>
+          {actions.saveStatus === "error" ? (
+            <MenuAction
+              icon="save"
+              label="重试保存"
+              onPress={() => void runAction(actions.save)}
+            />
+          ) : null}
           <MenuAction
             icon="upload"
-            label="导出 .dance"
+            label="分享项目副本（.dance）"
             onPress={() => void runAction(actions.exportProject)}
           />
           <MenuAction
             icon="download"
-            label="导入 .dance"
+            label="打开 .dance 副本"
             onPress={() => void runAction(actions.importProject)}
           />
         </View>
@@ -103,7 +107,7 @@ const styles = StyleSheet.create({
     position: "absolute",
     top: 48,
     right: 0,
-    width: 184,
+    width: 220,
     padding: STUDIO_SPACE.xs,
     borderWidth: 1,
     borderColor: STUDIO_COLORS.hairline,
@@ -117,6 +121,12 @@ const styles = StyleSheet.create({
     gap: STUDIO_SPACE.sm,
     paddingHorizontal: STUDIO_SPACE.sm,
     borderRadius: STUDIO_RADIUS.control,
+  },
+  menuNote: {
+    color: STUDIO_COLORS.muted,
+    fontSize: 12,
+    paddingHorizontal: STUDIO_SPACE.sm,
+    paddingVertical: STUDIO_SPACE.xs,
   },
   menuText: {
     color: STUDIO_COLORS.text,

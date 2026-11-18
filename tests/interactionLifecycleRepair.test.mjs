@@ -32,28 +32,44 @@ async function home(h) {
   return h.render(component);
 }
 
-test("F01 reopening a saved project cannot overwrite an unsaved formation without consent", async () => {
+// 项目始终自动保存：离开当前项目前先把最后的改动存上，存上了就直接继续，不再弹窗。
+// 只有存不上时才问「取消 / 不保存继续 / 保存并继续（重试）」。
+async function waitFor(predicate, label) {
+  for (let i = 0; i < 200 && !predicate(); i += 1) await tick();
+  assert.ok(predicate(), label);
+}
+function failNextWrite(h) {
+  const write = h.gateNextWrite();
+  write.reject(new Error("disk full"));
+  write.promise.catch(() => {});
+  return write;
+}
+const restores = (h) => h.actions.filter((action) => action.type === "RESTORE_PROJECT_DATA").length;
+
+test("F01 reopening a saved project first saves the current draft, without asking", async () => {
   const h = harness();
   const original = dirtyState(); original.choreography.formations[0].dancers[0].x = 20;
   await h.storage.saveProject(original, editorState());
   h.state = dirtyState();
   const tree = await home(h);
-  const pending = find(tree, (node) => node.props?.accessibilityLabel === "打开项目 First project").props.onPress();
-  await tick();
-  assert.equal(h.actions.filter((action) => action.type === "RESTORE_PROJECT_DATA").length, 0);
-  choice(h, "取消"); await pending;
-  assert.equal(h.actions.filter((action) => action.type === "RESTORE_PROJECT_DATA").length, 0);
+  await find(tree, (node) => node.props?.accessibilityLabel === "打开项目 First project").props.onPress();
+  assert.equal(h.alerts.length, 0, "a successful save needs no confirmation");
+  assert.equal(restores(h), 1);
+  assert.notEqual(h.disk, null);
 });
 
 for (const label of ["手工创建项目", "打开群舞队形示例项目", "导入舞蹈视频并创建项目"]) {
-  test(`F01 ${label} protects the current draft and cancel performs no picker or restore`, async () => {
+  test(`F01 ${label} asks only when the draft cannot be saved, and cancel performs no picker or restore`, async () => {
     const h = harness(); h.state = dirtyState();
     let pickerCalls = 0;
     h.stubs.useVideoPicker.useVideoPicker = () => ({ isRealPickerAvailable: true, isLoading: false,
       pickVideo: async () => { pickerCalls += 1; return { status: "cancelled" }; } });
-    const pending = find(await home(h), (node) => node.props?.accessibilityLabel === label).props.onPress();
-    await tick();
-    assert.equal(h.actions.filter((action) => action.type === "RESTORE_PROJECT_DATA").length, 0);
+    const tree = await home(h);
+    failNextWrite(h);
+    const pending = find(tree, (node) => node.props?.accessibilityLabel === label).props.onPress();
+    await waitFor(() => h.alerts.length > 0, "a failed save must ask before replacing the draft");
+    assert.equal(h.alerts.at(-1)[0], "未能保存");
+    assert.equal(restores(h), 0);
     choice(h, "取消"); await pending;
     assert.equal(pickerCalls, 0);
     assert.equal(h.routes.length, 0);
@@ -62,36 +78,45 @@ for (const label of ["手工创建项目", "打开群舞队形示例项目", "�
 
 test("F01 a failed save prevents new project creation and preserves the dirty data", async () => {
   const h = harness(); h.state = dirtyState();
-  const write = h.gateNextWrite();
-  const pending = find(await home(h), (node) => node.props?.accessibilityLabel === "手工创建项目").props.onPress();
-  await tick();
-  choice(h, "保存并继续"); await tick(); write.reject(new Error("disk full"));
+  const tree = await home(h);
+  failNextWrite(h);
+  const pending = find(tree, (node) => node.props?.accessibilityLabel === "手工创建项目").props.onPress();
+  await waitFor(() => h.alerts.length > 0, "the failed automatic save must be visible");
+  const retry = h.gateNextWrite();
+  choice(h, "保存并继续"); await tick(); retry.reject(new Error("disk full"));
   await pending; await tick();
-  assert.equal(h.actions.filter((action) => action.type === "RESTORE_PROJECT_DATA").length, 0);
+  assert.equal(restores(h), 0);
   assert.equal(h.routes.length, 0);
   assert.equal(h.disk, null);
   assert.ok(h.alerts.some((alert) => alert[0] === "save_error"));
 });
 
-test("F01 discard explicitly permits replacement; successful save preserves draft before replacing", async () => {
+test("F01 after a failed save, discard explicitly permits replacement and a retry saves the draft first", async () => {
   for (const decision of ["不保存继续", "保存并继续"]) {
     const h = harness(); h.state = dirtyState();
-    const pending = find(await home(h), (node) => node.props?.accessibilityLabel === "手工创建项目").props.onPress();
-    await tick(); choice(h, decision); await pending; await tick();
-    assert.equal(h.actions.filter((action) => action.type === "RESTORE_PROJECT_DATA").length, 1);
+    const tree = await home(h);
+    failNextWrite(h);
+    const pending = find(tree, (node) => node.props?.accessibilityLabel === "手工创建项目").props.onPress();
+    await waitFor(() => h.alerts.length > 0, "dialog after failed save");
+    choice(h, decision); await pending; await tick();
+    assert.equal(restores(h), 1);
     if (decision === "保存并继续") {
       const saved = await h.storage.loadProject("project-a");
       assert.equal(saved.formations[0].dancers[0].x, 99);
+    } else {
+      assert.equal(h.disk, null);
     }
   }
 });
 
-test("F01 .dance import protects draft before opening picker", async () => {
+test("F01 .dance import saves the draft before opening the picker; a failed save can cancel it", async () => {
   const h = harness(); h.state = dirtyState();
   let calls = 0;
   h.stubs["expo-document-picker"].getDocumentAsync = async () => { calls += 1; return { canceled: true }; };
   const hook = h.load("src/hooks/useProjectFileActions.ts").useProjectFileActions;
-  const pending = h.render(hook).importProject(); await tick();
+  failNextWrite(h);
+  const pending = h.render(hook).importProject();
+  await waitFor(() => h.alerts.length > 0, "dialog after failed save");
   assert.equal(calls, 0); choice(h, "取消"); await pending;
   assert.equal(calls, 0);
 });
@@ -193,12 +218,13 @@ test("F01 saving before new video selection survives the save acknowledgement re
   h.stubs.useVideoPicker.useVideoPicker = () => ({ isRealPickerAvailable: true, isLoading: false, pickVideo: () => picker.promise });
   const component = h.load("app/index.tsx").default;
   const pending = find(await home(h), (node) => node.props?.accessibilityLabel === "导入舞蹈视频并创建项目").props.onPress();
-  await tick(); choice(h, "保存并继续"); await tick();
+  await waitFor(() => h.disk !== null, "the draft is saved automatically before picking a new video");
+  assert.equal(h.alerts.length, 0);
   const { choreographyReducer } = h.load("src/state/ChoreographyContext.tsx");
   h.state = h.actions.reduce(choreographyReducer, dirtyState()); h.render(component);
   picker.resolve({ status: "success", videoInfo: { uri: "file:///new.mov", duration: 5, format: "mov", selectedAt: 1 } });
   await pending;
-  assert.equal(h.actions.filter((action) => action.type === "RESTORE_PROJECT_DATA").length, 1);
+  assert.equal(restores(h), 1);
   assert.equal((await h.storage.loadProject("project-a")).formations[0].dancers[0].x, 99);
 });
 
@@ -244,7 +270,9 @@ test("F01 metadata-only imports are unsaved while a pristine launch remains clea
   const imported = choreographyReducer(initialChoreographyState, { type: "RESTORE_PROJECT_DATA", payload: restored.choreography });
   h.state = imported;
   assert.equal(h.render(hook).hasUnsavedChanges, true);
-  const pending = h.render(hook).confirmProjectChange(); await tick();
+  failNextWrite(h);
+  const pending = h.render(hook).confirmProjectChange();
+  await waitFor(() => h.alerts.length > 0, "dialog after failed save");
   choice(h, "取消"); assert.equal(await pending, false);
   assert.equal(imported.choreography.title, "Imported empty choreography");
   assert.equal(imported.choreography.bpm, 90);

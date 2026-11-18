@@ -558,7 +558,9 @@ test("dedicated workspace keeps the stage primary and navigates a continuous for
   const source = read("src/screens/FormationEditorScreen.tsx");
 
   assert.match(source, /useState\(!session\.videoCollapsed\)/);
-  assert.match(source, /accessibilityLabel="保存项目"[\s\S]*?projectActions\.save\(\)/);
+  // 项目自动保存：没有手动保存按钮，失败时状态行本身可点重试。
+  assert.doesNotMatch(source, /accessibilityLabel="保存项目"/);
+  assert.match(source, /accessibilityLabel="未能保存到本机，点此重试"[\s\S]*?projectActions\.save\(\)/);
   assert.match(source, /accessibilityState=\{\{ expanded: videoExpanded \}\}/);
   assert.doesNotMatch(source, /<Modal/);
   assert.match(source, /videoExpanded && hasVideo && <View[^>]*><VideoPanel variant="compact" onRelinkVideo=\{returnToVideoRelink\}/);

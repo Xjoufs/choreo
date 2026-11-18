@@ -2,7 +2,7 @@ import * as DocumentPicker from "expo-document-picker";
 import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Platform } from "react-native";
+import { Alert, AppState, Platform } from "react-native";
 
 import { useTranslation } from "../i18n/LanguageContext";
 import { projectFileToRestoreData } from "../services/projectRestore";
@@ -13,7 +13,7 @@ import {
 } from "../services/projectStorage";
 import { useChoreography } from "../state/useChoreography";
 import { useEditorDispatch, useEditorStateRef } from "../state/useEditor";
-import { hasUnsavedProjectChanges, projectDraftFingerprint } from "../state/projectDraft";
+import { hasProjectContent, hasUnsavedProjectChanges, projectDraftFingerprint } from "../state/projectDraft";
 
 export type ProjectChangeDecision = "cancel" | "discard" | "save";
 
@@ -39,13 +39,19 @@ export interface ProjectFileActions {
 export interface UseProjectFileActionsOptions {
   beforeProjectRestore?: () => void;
   /**
-   * 有识别结果的项目自动保存：识别结果、确认、改错、队形有变化后隔一小会儿静默存一次。
-   * 检测加点名要等几分钟，不能只存在内存里（应用被杀掉就全没了）。
+   * 项目始终自动保存到本机：任何会进项目文件的改动（手工项目、还没识别的项目也一样），
+   * 隔一小会儿静默存一次；切到后台时立刻存。失败会把 saveStatus 置为 "error"，界面上提示重试。
    */
   autoSave?: boolean;
 }
 
 const AUTO_SAVE_DELAY_MS = 1500;
+
+/** 分享出去的文件用作品名，别人收到时认得出；去掉文件名里不允许的字符。 */
+export function shareFileName(title: string): string {
+  const cleaned = title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+  return cleaned || "ChoreoStage 项目";
+}
 
 export function useProjectFileActions({
   beforeProjectRestore,
@@ -118,44 +124,49 @@ export function useProjectFileActions({
     if (resetTimer.current) clearTimeout(resetTimer.current);
     if (!silent) setSaveStatus("saving");
     try {
-      const id = await saveProject(choreography, editor);
+      await saveProject(choreography, editor);
       if (!isCurrent()) return false;
       dispatch({ type: "MARK_PROJECT_SAVED", payload: { projectId, fingerprint } });
       setSaveStatus("saved");
-      if (!silent) Alert.alert(
-        t("settings", "save_success"),
-        t("settings", "project_saved", { id: id.slice(-8) }),
-      );
       resetTimer.current = setTimeout(() => {
         if (isCurrent()) setSaveStatus("idle");
       }, 2000);
       return true;
     } catch {
       if (!isCurrent()) return false;
-      if (silent) return false; // 自动保存失败不打扰；下一次改动或手动保存时再试。
+      // 自动保存失败不弹窗打断，但一定要让界面看得到（saveStatus = "error"，可点重试）。
       setSaveStatus("error");
-      Alert.alert(t("settings", "save_error"), t("settings", "save_failed"));
+      if (!silent) Alert.alert(t("settings", "save_error"), t("settings", "save_failed"));
       return false;
     }
   }, [dispatch, t]);
 
   const autoSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const analysisPreview = choreography.analysisPreview;
-  const autoAnalysis = choreography.autoAnalysis;
-  const savedFormations = choreography.choreography.formations;
-  const savedTransitions = choreography.formationTransitions;
-  useEffect(() => {
-    if (!autoSave || (!analysisPreview && !autoAnalysis)) return;
+  const flushAutoSave = useCallback(() => {
     if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
-    autoSaveTimer.current = setTimeout(() => {
-      autoSaveTimer.current = null;
-      if (mounted.current && hasUnsavedProjectChanges(latest.current.choreography)) void save({ silent: true });
-    }, AUTO_SAVE_DELAY_MS);
-    return () => {
-      if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
-      autoSaveTimer.current = null;
-    };
-  }, [autoSave, analysisPreview, autoAnalysis, savedFormations, savedTransitions, save]);
+    autoSaveTimer.current = null;
+    const state = latest.current.choreography;
+    if (!mounted.current || !hasUnsavedProjectChanges(state) || !hasProjectContent(state)) return;
+    void save({ silent: true });
+  }, [save]);
+  // 节流而不是防抖：播放、拖动时状态一直在变，防抖会让保存一直往后推。
+  useEffect(() => {
+    if (!autoSave || !hasUnsavedChanges || !hasProjectContent(choreography)) return;
+    if (autoSaveTimer.current) return;
+    autoSaveTimer.current = setTimeout(flushAutoSave, AUTO_SAVE_DELAY_MS);
+  }, [autoSave, hasUnsavedChanges, choreography, flushAutoSave]);
+  useEffect(() => () => {
+    if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
+    autoSaveTimer.current = null;
+  }, []);
+  // 切到后台（或来电、锁屏）时马上写盘：之后系统随时可能杀掉应用。
+  useEffect(() => {
+    if (!autoSave || typeof AppState?.addEventListener !== "function") return;
+    const subscription = AppState.addEventListener("change", (next) => {
+      if (next === "background" || next === "inactive") flushAutoSave();
+    });
+    return () => subscription?.remove?.();
+  }, [autoSave, flushAutoSave]);
 
   const resolveProjectChange = useCallback(async (decision: ProjectChangeDecision) => {
     const request = pendingChange.current;
@@ -182,6 +193,10 @@ export function useProjectFileActions({
     const isCurrent = () => mounted.current && latest.current.choreography.projectId === state.projectId &&
       latest.current.choreography.sourceRevision === state.sourceRevision &&
       projectDraftFingerprint(latest.current.choreography) === fingerprint;
+    // 项目是自动保存的：离开前先把最后这点改动存上，存上了就直接走，不打扰用户。
+    // 只有存不上（磁盘满、存储损坏）才问：重试，还是不保存离开。
+    if (await save({ silent: true })) return isCurrent();
+    if (!isCurrent()) return false;
     let decision: ProjectChangeDecision;
     if (Platform.OS === "web" && typeof window !== "undefined") {
       return new Promise<boolean>((resolve) => {
@@ -190,7 +205,7 @@ export function useProjectFileActions({
       });
     } else {
       decision = await new Promise<"cancel" | "discard" | "save">((resolve) => {
-        Alert.alert("未保存的修改", "请先保存，或明确放弃当前修改。", [
+        Alert.alert("未能保存", "最近的修改没能存到本机。可以重试保存；选择不保存继续会丢失这些修改。", [
           { text: "取消", style: "cancel", onPress: () => resolve("cancel") },
           { text: "不保存继续", style: "destructive", onPress: () => resolve("discard") },
           { text: "保存并继续", onPress: () => resolve("save") },
@@ -205,15 +220,15 @@ export function useProjectFileActions({
   const exportProject = useCallback(async () => {
     try {
       const json = exportProjectJSON(choreography, editorState.current);
-      const file = new File(Paths.cache, `choreostage-${Date.now()}.dance`);
+      const file = new File(Paths.cache, `${shareFileName(choreography.choreography.title)}.dance`);
       file.create({ overwrite: true });
       file.write(json);
       if (!(await Sharing.isAvailableAsync())) {
-        Alert.alert(t("settings", "exported"), `项目文件已保存到 ${file.uri}`);
+        Alert.alert(t("settings", "exported"), `项目副本已存到 ${file.uri}`);
         return;
       }
       await Sharing.shareAsync(file.uri, {
-        dialogTitle: "导出 ChoreoStage 项目",
+        dialogTitle: "分享项目副本",
         mimeType: "application/json",
         UTI: "public.json",
       });

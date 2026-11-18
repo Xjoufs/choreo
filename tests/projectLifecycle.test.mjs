@@ -494,12 +494,12 @@ test("save failure after switching projects does not show an unrelated error", a
   assert.deepEqual(h.alerts, []);
 });
 
-test("saving the current project reports success and unmounted saves stay quiet", async () => {
+test("saving shows its status in place without a popup and unmounted saves stay quiet", async () => {
   const h = harness();
   const hook = h.load("src/hooks/useProjectFileActions.ts").useProjectFileActions;
   await h.render(hook).save();
   assert.equal(h.render(hook).saveStatus, "saved");
-  assert.equal(h.alerts.length, 1);
+  assert.equal(h.alerts.length, 0, "saving is automatic: success is shown in place, never as a popup");
   h.unmount();
 
   const late = harness();

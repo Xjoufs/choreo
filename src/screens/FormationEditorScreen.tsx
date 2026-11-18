@@ -268,10 +268,13 @@ export default function FormationEditorScreen() {
       <Pressable accessibilityRole="button" accessibilityLabel="返回复核" style={styles.button} onPress={returnToVideoRelink}><Feather name="arrow-left" size={25} color="white" /></Pressable>
       <View style={styles.titleBlock}>
         <Text accessibilityRole="header" numberOfLines={1} style={[styles.title, styles.titleCompact]}>{choreo.choreography.title || currentFormation.name}</Text>
-        <Text accessibilityLiveRegion="polite" style={[styles.saveStatus, projectActions.saveStatus === "error" && styles.saveError]}>{({ idle: `队形 ${currentIndex + 1} / ${formations.length}`, saving: "保存中…", saved: "已保存", error: "保存失败，请重试" })[projectActions.saveStatus]}</Text>
+        {projectActions.saveStatus === "error"
+          ? <Pressable accessibilityRole="button" accessibilityLabel="未能保存到本机，点此重试" hitSlop={8} onPress={() => void projectActions.save()}>
+            <Text accessibilityLiveRegion="polite" style={[styles.saveStatus, styles.saveError]}>未能保存 · 点此重试</Text>
+          </Pressable>
+          : <Text accessibilityLiveRegion="polite" style={styles.saveStatus}>{({ idle: `队形 ${currentIndex + 1} / ${formations.length}`, saving: "保存中…", saved: "已自动保存到本机" })[projectActions.saveStatus]}</Text>}
       </View>
       {hasVideo && <Pressable accessibilityRole="button" accessibilityLabel={videoExpanded ? "收起视频参考" : "展开视频参考"} accessibilityState={{ expanded: videoExpanded }} style={styles.button} onPress={handleVideoDisclosure}><Feather name={videoExpanded ? "video-off" : "video"} size={21} color={videoExpanded ? STUDIO_COLORS.accent : "white"} /></Pressable>}
-      <Pressable accessibilityRole="button" accessibilityLabel="保存项目" disabled={projectActions.saveStatus === "saving"} style={styles.button} onPress={() => void projectActions.save()}><Feather name="save" size={21} color="white" /></Pressable>
     </View>
     <View style={styles.formationRow}>
       {renaming ? <>
