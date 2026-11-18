@@ -109,7 +109,7 @@ test("swapping from a time relabels only later frames, and moves a lone dancer o
 });
 
 function anchoredRun(detection: VideoDetectionResult, labels: IdentityLabel[]) {
-  return buildAnchoredAnalysisRun({
+  return buildAnchoredAnalysisRun({ sampleFps: 1,
     detection, inputUri: "file:///var/mobile/dance.mov", expectedPeople: 2, labels,
     anchorTimes: [0], usableClicks: [2], consistencyCuts: 0,
     precheck: { S: null, C: 0, U: 0, X: 0, comparablePairs: 0 }, tier: "fair",
@@ -259,7 +259,7 @@ test("one dancer without a number is held at the last known place instead of dro
       all.push({ pos, det: dancer - 1, dancer, source: "appearance" });
     }
   });
-  const run = buildAnchoredAnalysisRun({
+  const run = buildAnchoredAnalysisRun({ sampleFps: 1,
     detection: three, inputUri: "file:///a.mov", expectedPeople: 3, labels: all, anchorTimes: [0], usableClicks: [3],
     consistencyCuts: 0, precheck: { S: null, C: 0, U: 0, X: 0, comparablePairs: 0 }, tier: "fair",
     targetPoints: [{ x: 0.2, y: 0.5 }, { x: 0.8, y: 0.5 }, { x: 0.5, y: 0.5 }], calibration: null,
@@ -272,7 +272,7 @@ test("one dancer without a number is held at the last known place instead of dro
 
   // 三个人里缺两个：不靠记忆拼队形。
   const two = all.filter((label) => !(label.dancer === 2 && label.pos >= 40 && label.pos < 90));
-  const sparse = buildAnchoredAnalysisRun({
+  const sparse = buildAnchoredAnalysisRun({ sampleFps: 1,
     detection: three, inputUri: "file:///a.mov", expectedPeople: 3, labels: two, anchorTimes: [0], usableClicks: [3],
     consistencyCuts: 0, precheck: { S: null, C: 0, U: 0, X: 0, comparablePairs: 0 }, tier: "fair",
     targetPoints: [{ x: 0.2, y: 0.5 }, { x: 0.8, y: 0.5 }, { x: 0.5, y: 0.5 }], calibration: null,
@@ -282,7 +282,7 @@ test("one dancer without a number is held at the last known place instead of dro
   const late = all.filter((label) => !(label.dancer === 3 && label.pos < 30));
   const lateDetection = { ...three, frames: three.frames.map((frame, pos) => pos < 30
     ? { ...frame, detections: frame.detections.map((item, index) => index === 2 ? { ...item, score: 0.4 } : item) } : frame) };
-  const lateRun = buildAnchoredAnalysisRun({
+  const lateRun = buildAnchoredAnalysisRun({ sampleFps: 1,
     detection: lateDetection, inputUri: "file:///a.mov", expectedPeople: 3, labels: late, anchorTimes: [0], usableClicks: [3],
     consistencyCuts: 0, precheck: { S: null, C: 0, U: 0, X: 0, comparablePairs: 0 }, tier: "fair",
     targetPoints: [{ x: 0.2, y: 0.5 }, { x: 0.8, y: 0.5 }, { x: 0.5, y: 0.5 }], calibration: null,
@@ -293,7 +293,7 @@ test("one dancer without a number is held at the last known place instead of dro
 
 test("positions beyond the calibrated stage are pulled back to its edge and flagged", () => {
   const detection = twoPeople(4);
-  const run = buildAnchoredAnalysisRun({
+  const run = buildAnchoredAnalysisRun({ sampleFps: 1,
     detection, inputUri: "file:///a.mov", expectedPeople: 2, labels: labelsWhere(detection, () => true),
     anchorTimes: [0], usableClicks: [2], consistencyCuts: 0,
     precheck: { S: null, C: 0, U: 0, X: 0, comparablePairs: 0 }, tier: "fair",
@@ -337,7 +337,7 @@ test("formations from the identity stage are snapped to a named regular shape", 
     detectionFps: 10, durationSeconds: 6, imageSize: { width: WIDTH, height: HEIGHT }, frames };
   const labels: IdentityLabel[] = [];
   frames.forEach((_f, pos) => xs.forEach((_x, i) => labels.push({ pos, det: i, dancer: i + 1, source: "appearance" })));
-  const run = buildAnchoredAnalysisRun({
+  const run = buildAnchoredAnalysisRun({ sampleFps: 1,
     detection, inputUri: "file:///a.mov", expectedPeople: 5, labels, anchorTimes: [0], usableClicks: [5], consistencyCuts: 0,
     precheck: { S: null, C: 0, U: 0, X: 0, comparablePairs: 0 }, tier: "fair",
     targetPoints: xs.map((x) => ({ x: x / WIDTH, y: 0.5 })), calibration: null,
@@ -371,7 +371,7 @@ function scene(seconds: number, layout: (t: number) => Array<[number, number]>, 
 }
 const everyone = (detection: VideoDetectionResult): IdentityLabel[] => detection.frames.flatMap((frame, pos) =>
   frame.detections.map((_d, det) => ({ pos, det, dancer: det + 1, source: "appearance" as const })));
-const fiveRun = (detection: VideoDetectionResult) => buildAnchoredAnalysisRun({
+const fiveRun = (detection: VideoDetectionResult) => buildAnchoredAnalysisRun({ sampleFps: 1,
   detection, inputUri: "file:///a.mov", expectedPeople: 5, labels: everyone(detection), anchorTimes: [0], usableClicks: [5],
   consistencyCuts: 0, precheck: { S: null, C: 0, U: 0, X: 0, comparablePairs: 0 }, tier: "fair",
   targetPoints: [1, 2, 3, 4, 5].map((n) => ({ x: n / 6, y: 0.5 })), calibration: null,
@@ -418,7 +418,7 @@ test("row splitting uses depth relative to body height, so it does not depend on
   const detection = scene(6, () => XS.map((x, i) => [x, [880, 840, 860, 840, 880][i]]));
   for (const depthScale of [1, 3]) {
     // 同一段画面，校准的舞台纵深差 3 倍：结果应当相同。
-    const run = buildAnchoredAnalysisRun({
+    const run = buildAnchoredAnalysisRun({ sampleFps: 1,
       detection, inputUri: "file:///a.mov", expectedPeople: 5, labels: everyone(detection), anchorTimes: [0], usableClicks: [5],
       consistencyCuts: 0, precheck: { S: null, C: 0, U: 0, X: 0, comparablePairs: 0 }, tier: "fair",
       targetPoints: [1, 2, 3, 4, 5].map((n) => ({ x: n / 6, y: 0.5 })),
@@ -436,7 +436,7 @@ test("row splitting uses depth relative to body height, so it does not depend on
 import { GUESSED_IDENTITY_CONFIDENCE } from "../src/cv/identityAnalysis";
 
 const rowScene = (seconds: number) => scene(seconds, () => XS.map((x) => [x, 860]));
-const runWith = (detection: VideoDetectionResult, labels: IdentityLabel[]) => buildAnchoredAnalysisRun({
+const runWith = (detection: VideoDetectionResult, labels: IdentityLabel[]) => buildAnchoredAnalysisRun({ sampleFps: 1,
   detection, inputUri: "file:///a.mov", expectedPeople: 5, labels, anchorTimes: [0], usableClicks: [5],
   consistencyCuts: 0, precheck: { S: null, C: 0, U: 0, X: 0, comparablePairs: 0 }, tier: "fair",
   targetPoints: [1, 2, 3, 4, 5].map((n) => ({ x: n / 6, y: 0.5 })), calibration: null,
@@ -668,7 +668,7 @@ import { buildDancerReference } from "../src/cv/dancerReference";
 
 test("the who-is-who reference is the naming moment where most dancers carry a number, as normalised boxes", () => {
   const detection = rowScene(12);
-  const run = buildAnchoredAnalysisRun({
+  const run = buildAnchoredAnalysisRun({ sampleFps: 1,
     detection, inputUri: "file:///a.mov", expectedPeople: 5, labels: everyone(detection), anchorTimes: [2, 8], usableClicks: [3, 5],
     consistencyCuts: 0, precheck: { S: null, C: 0, U: 0, X: 0, comparablePairs: 0 }, tier: "fair",
     targetPoints: [1, 2, 3, 4, 5].map((n) => ({ x: n / 6, y: 0.5 })), calibration: null,
