@@ -1,0 +1,58 @@
+# 在 GitHub 的 macOS 机器上用 `eas build --local` 打 iOS 包，不消耗 EAS 云端构建额度。
+# 签名证书和描述文件仍从 EAS 账号远程拉取，所以需要仓库 Secret：EXPO_TOKEN
+# （expo.dev → Account settings → Access tokens 生成）。
+# 用法：Actions → iOS local build → Run workflow，选 profile；完成后在本次运行的 Artifacts 里下载 .ipa。
+name: iOS local build
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: eas.json 里的构建 profile
+        required: true
+        default: preview
+        type: choice
+        options:
+          - preview
+          - development-mediapipe
+          - development
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Select Xcode 16
+        run: sudo xcode-select -s /Applications/Xcode_16.4.app || sudo xcode-select -s /Applications/Xcode_16.app
+
+      - name: Check EXPO_TOKEN
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::缺少仓库 Secret EXPO_TOKEN"
+            exit 1
+          fi
+
+      - run: npm ci
+
+      - run: npm install -g eas-cli
+
+      - name: Build
+        run: >
+          eas build --platform ios --profile "${{ inputs.profile }}"
+          --local --non-interactive
+          --output "choreo-${{ inputs.profile }}-${{ github.sha }}.ipa"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: choreo-${{ inputs.profile }}-ipa
+          path: choreo-*.ipa
+          retention-days: 14
