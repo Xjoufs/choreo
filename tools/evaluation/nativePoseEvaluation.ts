@@ -11,6 +11,9 @@ import type {
 import { unique } from "../../src/utils/collections";
 import { distance } from "../../src/utils/geometry";
 
+/** Every native engine the iOS module can run (mirrors NativePoseEngine). */
+export const NATIVE_POSE_ENGINES: readonly NativePoseEngine[] = ["vision-2d", "mediapipe", "coreml"];
+
 export interface NativePoseGroundTruthPerson {
   identity: string;
   footPoint: NativePosePoint;
@@ -149,7 +152,8 @@ export function aggregateNativePoseEvaluation(
     }
     seen.add(key);
   }
-  return (["vision-2d", "mediapipe"] as const).map((engine) => {
+  const present = new Set(results.map((result) => result.engine));
+  return NATIVE_POSE_ENGINES.filter((engine) => present.has(engine)).map((engine) => {
     const engineResults = results.filter((result) => result.engine === engine);
     return {
       engine,
@@ -185,19 +189,19 @@ export function selectNativePoseEngine(
 ): NativePoseEngineDecision {
   const required = unique(thresholds.requiredCaseIds);
   const engines = new Set(aggregates.map((aggregate) => aggregate.engine));
-  const hasBothEngines =
-    aggregates.length === 2 &&
-    engines.size === 2 &&
-    engines.has("vision-2d") &&
-    engines.has("mediapipe");
-  const evidenceComplete = hasBothEngines && aggregates.every((aggregate) =>
+  // Paired comparison: at least two distinct known engines, one aggregate each.
+  const hasPairedEngines =
+    aggregates.length >= 2 &&
+    engines.size === aggregates.length &&
+    aggregates.every((aggregate) => NATIVE_POSE_ENGINES.includes(aggregate.engine));
+  const evidenceComplete = hasPairedEngines && aggregates.every((aggregate) =>
     required.every((caseId) => aggregate.completeCaseIds.includes(caseId)) &&
     hasCompleteMetrics(aggregate),
   );
   if (!evidenceComplete || required.length === 0) {
     return {
       status: "insufficient-evidence",
-      reason: "Both engines require complete paired results for every configured case.",
+      reason: "At least two engines, each with complete paired results for every configured case, are required.",
     };
   }
 
@@ -207,7 +211,7 @@ export function selectNativePoseEngine(
   if (qualified.length === 0) {
     return {
       status: "no-qualified-engine",
-      reason: "Neither engine meets the controlled-video acceptance thresholds.",
+      reason: "No engine meets the controlled-video acceptance thresholds.",
     };
   }
 

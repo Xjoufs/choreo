@@ -219,3 +219,34 @@ const decision = selectNativePoseEngine(aggregates, {
 });
 assertEqual(decision.status, "selected", "complete passing evidence can select an engine");
 assertEqual(decision.selectedEngine, "vision-2d", "identity continuity wins before runtime speed");
+
+assertEqual(aggregates.some((aggregate) => aggregate.engine === "coreml"), false,
+  "engines without results are not aggregated");
+const threeEngineCases: NativePoseCaseEvaluation[] = [...completeCases];
+for (let index = 1; index <= 10; index += 1) {
+  const caseId = `case-${String(index).padStart(2, "0")}`;
+  threeEngineCases.push({ ...caseResult(caseId, "vision-2d", 0), engine: "coreml", trackFragments: 0, identitySwitches: 0,
+    missedPeopleRate: 0.01 });
+}
+const threeEngineAggregates = aggregateNativePoseEvaluation(threeEngineCases);
+assertEqual(threeEngineAggregates.map((aggregate) => aggregate.engine).join(","), "vision-2d,mediapipe,coreml",
+  "coreml aggregates alongside the other engines");
+const threeEngineDecision = selectNativePoseEngine(threeEngineAggregates, {
+  requiredCaseIds: Array.from({ length: 10 }, (_, index) => `case-${String(index + 1).padStart(2, "0")}`),
+  maxIdentitySwitchesPerCase: 1,
+  maxMissedPeopleRate: 0.2,
+  maxMeanFootPointError: 0.1,
+  maxNeedsReviewRate: 0.3,
+});
+assertEqual(threeEngineDecision.selectedEngine, "coreml", "coreml can be selected when its evidence is best");
+assertEqual(
+  selectNativePoseEngine([...threeEngineAggregates, threeEngineAggregates[2]], {
+    requiredCaseIds: Array.from({ length: 10 }, (_, index) => `case-${String(index + 1).padStart(2, "0")}`),
+    maxIdentitySwitchesPerCase: 1,
+    maxMissedPeopleRate: 0.2,
+    maxMeanFootPointError: 0.1,
+    maxNeedsReviewRate: 0.3,
+  }).status,
+  "insufficient-evidence",
+  "duplicate engine aggregates block selection",
+);

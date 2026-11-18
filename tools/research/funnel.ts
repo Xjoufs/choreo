@@ -208,7 +208,7 @@ export async function runFunnel(manifestPath: string, out: string) {
       });
       formation=await summarizeFormation({archivePath:manifest.archivePath,response,
         input:{expectedPeople:item.expectedPeople,sampleFps:response.sampleFps,targetPoints,calibration:oldExport?.calibration??null,
-          engine:'yolo26-pose',model:'offline-pinned-yolo26s',platform:'Linux Foundation replay',
+          engine:'coreml-pose',model:'offline-pinned-pose',platform:'Linux Foundation replay',
           minStableSeconds:config.replay.minStableSeconds,maxFormations:config.replay.maxFormations}});
     }
     const edges=graphOutput?.trustedEdges,components=graphOutput?.tracklets;

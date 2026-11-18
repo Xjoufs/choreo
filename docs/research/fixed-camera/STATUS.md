@@ -38,7 +38,26 @@
 - 单元测试（round-2 记录）：context_metrics 36、assembly 10、roi_score_wrapper 7、legacy replay `EXACT_69_IDSW_105_FRAG`。
 - v2 真值的 5 条人工判定（review_index 124/139/496/497/500）已于 2026-10-18 由用户确认并冻结（`3e2c3b19…`），见 `docs/development-workflow.html` 10-18 记录。
 
-## YOLO Core ML 导出（2026-10-24）
+## Core ML 导出（2026-11-08，替换 10-24 版本）
+
+- 权重来源：本仓库自有引擎 `karpose`（Apache-2.0，`C:\Users\zhou_\Desktop\karpose`）载入 `D:\karpose-data\pretrained\ref-s-staged.pt`——879 个张量按位置从公开 pose 检查点转写（`nc=1`，`transferred 879 of 879 skipped []`）；`fuse()` 后 10,359,750 参数。
+- 导出链：Windows torch 2.11.0+cu128 → ONNX opset 17（`tools/to_coreml.py --imgsz 960 --stages onnx`，432 节点；parity PASS：`box 1.22e-03`、`kpt_xy 1.28e-03`、`score 2.03e-07`、`dense max|delta| 5.00e-03` 对 `|x|<=1.03e+03`）→ WSL `~/karpose-coreml`（coremltools 9.0、torch 2.7.0+cpu）转 `mlprogram` FP16、iOS16+（`--stages coreml`，2.0 s，900 个 PyTorch 算子全部转换）。
+- 输出：`D:\karpose-data\export\ship-960\pose.mlpackage`，3 个文件、21,135,213 B（20.16 MiB）：
+
+| 文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `Manifest.json` | 617 | `96d46dc95e29d2fcdf921e82844322ee87d530a72441c52479f6c81be562e333` |
+| `Data/com.apple.CoreML/model.mlmodel` | 211,444 | `d93c5934a8210df8def99a5feeccb0ff729462386c8d3844ca8a57a0f2172e53` |
+| `Data/com.apple.CoreML/weights/weight.bin` | 20,923,152 | `e62d0fb3412c03665536e3ad29e4bbc93c0e8a68ceff21aed2ec6fb12a12fd0d` |
+
+（安装到 `modules/choreo-pose/ios/Resources/pose-960.mlpackage` 的三个文件与上表逐字节相同。）
+- 张量：输入 `image`（ImageType 960×960，`colorSpace=20` = RGB，`scale=1/255` 烘进接口——Swift 送 0..255 的 RGB 像素缓冲、pad 114）；输出 `var_1570`（MultiArray `[1, 300, 57]` float32）。列布局与 10-24 版逐字相同（见下节源码核对）。
+- 元数据（不再出现上游名称）：`shortDescription = "karpose pose network: letterboxed RGB pixel buffer in, top-300 detections out"`，输入 `"letterboxed RGB pixel buffer, 960x960, pad 114; the interface folds scale 1/255, so the network itself sees 0..1"`，输出 `"(1, 300, 57): x1, y1, x2, y2, score, cls, then 17 x (x, y, visibility), input pixels, sorted by score"`；写入点 `tools/to_coreml.py:447-456`。
+- 已安装：`modules/choreo-pose/ios/Resources/pose-960.mlpackage`（覆盖 10-24 版；资源名、类名、engine 标识同期改成不含上游名称的写法）；旧件备份 `D:\karpose-data\export\legacy\yolo26s-pose-960-2026-10-24.mlpackage`（21,131,881 B）。
+- 精度（同一权重的 PyTorch 侧，验证集 722 帧）：960 输入 `PCK@0.05 = 0.8505`、`OKS-AP = 0.5987`；320 输入 `0.7692 / 0.4416`。
+- **未验证**：Core ML 端数值对齐（本机与 WSL 都没有 Core ML 运行时，需 macOS 或真机）；真机 `MLModel` 加载与推理；Xcode / EAS 归档；提审。
+
+## Core ML 导出（2026-10-24，已由 11-08 版本替换）
 
 - 权重：`yolo26s-pose.github.pt`，24,151,790 B，SHA-256 `a083adb42303728ae14c4bd6bd56d80da46f82fb2564dbd6f31dcc92ea321646`（与 10-13 设计「已核对资产」逐字符一致）。
 - 环境：WSL `Ubuntu-24.04` 研究链 venv `.tmp-tests/research/2026-10-13-fixed-camera-tracking/runtime/boxmot-venv`（Python 3.12.3、ultralytics 8.4.104、coremltools 9.0、torch 2.7.1+cpu）；未新建环境、未升降级任何包。
@@ -233,6 +252,15 @@
   - **标注工具画面裁切修复（2026-11-08，用户在 studio-11 报告「窗口与全屏切换时画面被裁切」）**：原因两处——画面只在标注动作时重绘，窗口尺寸变了不重绘；缩放只按画布宽度、不看画布高度。实测（studio-11 标注包、真实 Tk 窗口、草稿写临时目录）旧规则在**所有**窗口状态下都超出画布：默认 1420×1030 画布 1259×582、旧规则画 1259×708（下方约 18% 看不见），最大化画布 2399×921、旧规则画 2399×1349（约 32% 看不见）。修复：`display_size` 增加 `canvas_height`，按宽高同时约束、保持比例；画布 `<Configure>` 防抖 60 ms 后只重画画面与点位（`draw_canvas`，不重读帧、不改提示与当前编号）；点击仍按同一个 `self.display` 换算，所以旧版本记下的点位坐标本来就与所见画面一致。`sparse_annotate.py` `5d8de400…` → `b05e5e6a…`（LF）。`test_sparse_annotate.py` 新增 8 条（显示尺寸 3、重绘 5，用替身画布不开窗口）：先跑 8 条报错，修复后全文件 90 / 90 OK；研究套件不开窗口的 17 个模块 275 条 OK。修复后实测五种状态（窗口、最大化、切回窗口、全屏、切回 1100×760）画面都完整落在画布内，临时目录无写入，用户的 studio-11 草稿未动。**对已标两段的影响**：按候选包里离检查点最近的检测帧（score ≥ 0.3、NMS 0.5）核对，studio-01 / 03 的 16 个检查点里没有一个检测到的人中心落在最大化时被裁的区域（画面高度 68% 以下），被裁的最多是脚（最低框底 0.68–0.83）；用户点过的点最低在 0.558（01）、0.629（03）。判断两段真值不受影响，未要求重标。会开 Tk 窗口的 7 个测试模块未跑（其中只有 `test_library` 引用本工具，且把 `SparseAnnotationApp` 替换掉，不经过画面绘制）。
 - **建议下一步**：① 跟踪器层面——让断轨少一些（轨迹存活时长 / 丢失次数纳入选配置；换用自带外观的跟踪器参数、放长 buffer 并看交叉时的代价），这是续接收益的上限；② 续接决定延后到样本干净再做（交叉结束后等 0.5–1 s 再比，避开混入旁人的帧）；③ lost 信号去抖；④ 新视频的 setup 请用户在工具里认领而不是推导；⑤ 协议层面：短片的预算口径与「覆盖时长」要不要进选配置规则，由用户决定；⑥ 颜色描述子保留为可选特征，移植到 iPhone 时成本低于 OSNet。配置未锁定，验证集与封存集未读。
 
+## 预检标定（2026-11-11，产品侧，只读）
+
+产品决定：封存集验收未过，功能保留、用户自选、标 Beta、配改错界面。为导入页预检标定阈值，只读 14 段视频现成的 1280 检测缓存、OSNet 特征和锚点时刻；研究代码与结果文件未动。脚本与输出：`docs/research/fixed-camera/precheck-calibration/`；规则写在 `docs/video-identity-import.md` 第 3 节。
+
+- 锚点时刻的 IoU 重叠率 14 段全为 0（锚点本来按重叠最小选），不能当预检量；研究里的"锚点不可用率"要真值，产品算不出。
+- 服装可分度 S = 留一锚点裕度（z 本人库 − max z 他人库）的 10 分位：能算的 9 段里 ≥ 0.27 的 5 段（09、07、10、08、01）正确率 71–99.5%、错认 ≤ 1；≤ 0.10 的 4 段（06、13、03、11）70–77%、错认 0–24；中间无样本，阈值取 0.2。
+- 遮挡代理 C（框中心落入他框占比）、缺人代理 U、多人代理 X 按全帧算：C 与真值不可用率同向但 07 的 C = 0.20 仍 88%；X = 1.32 解释 01 的伴舞问题。三者只提示不分档。
+- 未验证：应用内未实现；真实点击误差；阈值只有 9 段支持。
+
 ## 锚点间隔可行性模拟（2026-11-08，不是 T1 排名）
 
 - **问题**：用户每隔 Δ 秒在画面上点一次 K 个人，机器只靠轨迹本身与位置续接把中间接起来，能接对多少。不改 `T1_PROTOCOL.json`、不动锁定代码，不跑新的检测与特征，封存集不读。九段：studio-05 / 06 / 10、case1、case3、studio-08、studio-01 / 03 / 11（验证集三段是用户本轮指定纳入的；T1 验证失败原样记录，本模拟不用于 T1 的任何选择）。模块 `t1-matrix-20261104/t1_anchor_sim.py`，测试 `test_t1_anchor_sim.py`，输出 `analysis/anchor-sim/`。
@@ -416,3 +444,10 @@
 - 按键：数字 `1..9`（`0` = 10）选中编号；`Delete` / `BackSpace` 清空**当前选中编号**在本检查点的状态（清空后可直接重点，也可换编号）；`Ctrl+Z` 撤销上一步；`空格` 沿用上一检查点的虚影；`O`/`X`/`U` 遮挡/出画/不确定；`E` 事件开始或结束；`N` 非跟踪对象；`Ctrl+S` 保存草稿；`Ctrl+E` 导出；`←`/`→` 切换检查点；`R` 显隐旧编号参照。
 - 清空只动「本检查点 × 当前编号」一格，并同步丢弃撤销栈里同一格的历史，避免 `Ctrl+Z` 去删已经空掉的格子；编号在本点还没标时只给提示、不写盘。
 - studio-10 就绪：`studio-10-pilot/BUNDLE.json`（1920×1080、5366 帧、`hz` 缺省按 10）、策略声明 K=5、37 个检查点（0–175 每 5 s + 178.833）；Tk 构造冒烟通过（K=5、绑定存在、无草稿写入）；起点建议 155.0 s（该帧 NMS 后 5 人）。历史编号参照来自已冻结的逐帧 v1 真值（橙色虚线框）。
+
+## 冻结设计移植进 App（2026-11-11，产品侧，未真机验证）
+
+- 只读开发集与 studio-08；验证集、封存集未读；研究代码与结果文件未改，没有调任何参数。
+- 手机端组合是颜色描述子 + 960 输入（用户 2026-11-11 选定颜色描述子）。开发集上与冻结的 OSNet @1280 对照：studio-05/10、case1、case3 相同；studio-08 正确 149 → 142、错认 0 → 17；studio-06 正确 352 → 309、错认 5 → 31。完整四格表与偏离清单见 `docs/video-identity-import.md` 第 6 节。
+- TypeScript 移植 `src/cv/identity/` 与 Python 在六段上逐格一致（`tests/identityPort.test.ts`；基准 `tools/research/identity-port/dump_reference.py` → `.tmp-tests/identity-port/fixtures/`，不入库）。冻结门限下六段都没有触发一致性切分，切分路径另用放宽门限（za_max 0.5 / zo_min 0.2）的运行对拍，那组不是冻结设计的结果。
+- 未验证：Swift 的颜色描述子与 `t1_colour.py` 的数值一致性；真机检测与桌面缓存的差别；预检阈值在颜色模式下的标定。

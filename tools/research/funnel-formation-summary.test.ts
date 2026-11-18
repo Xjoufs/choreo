@@ -7,7 +7,7 @@ const archivePath = process.env.CHOREO_FORMATION_ARCHIVE;
 assert.ok(archivePath, "Set CHOREO_FORMATION_ARCHIVE to the hash-locked source archive.");
 type Json = Record<string, any>;
 const input = { expectedPeople: 3, sampleFps: 2, maxFormations: 16, minStableSeconds: 1.5,
-  engine: "yolo26-pose", targetPoints: [{ x: .2, y: .8 }, { x: .5, y: .8 }, { x: .8, y: .8 }] };
+  engine: "coreml-pose", targetPoints: [{ x: .2, y: .8 }, { x: .5, y: .8 }, { x: .8, y: .8 }] };
 function person(id: number, x: number): Json {
   return { targetDancerId: id, trackId: `synthetic-${id}`, confidence: .95, identityConfidence: .95,
     trackingState: "tracked", needsReview: false, keypoints: [], footPoint: { x, y: 80 },
