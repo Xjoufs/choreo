@@ -9,8 +9,78 @@ public class ChoreoPoseModule: Module {
     Name("ChoreoPose")
 
     AsyncFunction("analyzeVideo") { (request: [String: Any]) -> [String: Any] in
-      try Self.analyzeVideo(request)
+      do {
+        let result = try Self.analyzeVideo(request)
+        PoseDebugRecorder.shared.finish()
+        return result
+      } catch {
+        PoseDebugRecorder.shared.recordAnalysisError(error)
+        throw error
+      }
     }
+
+    // 离线身份阶段的输入：全片 10 Hz 检测 + 颜色描述子（不做跟踪，身份在 JS 侧离线判定）。
+    AsyncFunction("detectVideo") { (request: [String: Any]) -> [String: Any] in
+      do {
+        let result = try Self.detectVideo(request)
+        PoseDebugRecorder.shared.finish()
+        return result
+      } catch {
+        PoseDebugRecorder.shared.recordAnalysisError(error)
+        throw error
+      }
+    }
+
+    // 点名用：取某一时刻的画面，与检测走同一条解码路径。
+    AsyncFunction("extractVideoFrame") { (request: [String: Any]) -> [String: Any] in
+      guard let uri = request["uri"] as? String, let time = request["time"] as? Double else {
+        throw ChoreoPoseError.invalidRequest("extractVideoFrame needs uri and time.")
+      }
+      return try VideoDetectionExporter.extractFrame(
+        asset: AVURLAsset(url: Self.videoURLFromURI(uri)), timeSeconds: time,
+        maxDimension: request["maxDimension"] as? Int ?? 1280
+      )
+    }
+
+    Function("getDetectionProgress") { () -> [String: Any] in
+      DetectionProgress.shared.snapshot
+    }
+
+    Function("cancelDetection") { () -> Void in
+      DetectionProgress.shared.cancel()
+    }
+
+    // 任务 H：只汇报风险等级，不终止进程；降级策略由业务层决定。
+    AsyncFunction("checkRuntimeIntegrity") { (options: [String: Any]) -> [String: Any] in
+      RuntimeIntegrity.evaluate(denyAttach: options["denyAttach"] as? Bool ?? false).asDictionary
+    }
+
+    // 临时调试：同步读取最近一次分析的调试快照（分析在后台队列运行，这里不排队等它）。
+    Function("getPoseDebugSnapshot") { () -> [String: Any] in
+      PoseDebugRecorder.shared.currentSnapshot()
+    }
+  }
+
+  private static func detectVideo(_ request: [String: Any]) throws -> [String: Any] {
+    guard let uri = request["uri"] as? String else {
+      throw ChoreoPoseError.invalidRequest("Missing video uri.")
+    }
+    guard let engineName = request["engine"] as? String,
+          let engine = NativePoseEngine(rawValue: engineName) else {
+      throw ChoreoPoseError.invalidRequest("engine must be vision-2d, mediapipe or coreml.")
+    }
+    PoseDebugRecorder.shared.begin(
+      enabled: request["debug"] as? Bool ?? false, engine: engine.rawValue, uri: uri
+    )
+    let asset = AVURLAsset(url: videoURLFromURI(uri))
+    let durationSeconds = CMTimeGetSeconds(asset.duration)
+    if durationSeconds.isFinite, durationSeconds > 0 {
+      PoseDebugRecorder.shared.setExpectedFrameCount(
+        max(Int(ceil(durationSeconds * VideoDetectionExporter.detectionFps)), 1)
+      )
+    }
+    let detector = try makeDetector(engine: engine, expectedPeople: 8, selectsTargets: true)
+    return try VideoDetectionExporter.run(asset: asset, uri: uri, engine: engine, detector: detector)
   }
 
   private static func analyzeVideo(_ request: [String: Any]) throws -> [String: Any] {
@@ -19,7 +89,7 @@ public class ChoreoPoseModule: Module {
     }
     guard let engineName = request["engine"] as? String,
           let engine = NativePoseEngine(rawValue: engineName) else {
-      throw ChoreoPoseError.invalidRequest("engine must be vision-2d, mediapipe or yolo.")
+      throw ChoreoPoseError.invalidRequest("engine must be vision-2d, mediapipe or coreml.")
     }
 
     guard let expectedPeople = request["expectedPeople"] as? Int,
@@ -42,24 +112,30 @@ public class ChoreoPoseModule: Module {
     } else {
       targetPoints = nil
     }
+    PoseDebugRecorder.shared.begin(
+      enabled: request["debug"] as? Bool ?? false, engine: engine.rawValue, uri: uri
+    )
     let videoURL = videoURLFromURI(uri)
     let asset = AVURLAsset(url: videoURL)
     let durationSeconds = CMTimeGetSeconds(asset.duration)
     guard durationSeconds.isFinite, durationSeconds > 0 else {
       throw ChoreoPoseError.invalidVideo
     }
+    // Selected targets run detection at the research chain's 10 Hz; output stays at sampleFps.
+    let detectionFps = targetPoints != nil ? max(sampleFps, SelectedTargetTracker.detectionFps) : sampleFps
+    PoseDebugRecorder.shared.setExpectedFrameCount(max(Int(ceil(durationSeconds * detectionFps)), 1))
 
     let detector = try makeDetector(
       engine: engine, expectedPeople: expectedPeople, selectsTargets: targetPoints != nil
     )
-    let tracker = NativePoseIdentityTracker(targetPoints: targetPoints)
-    if targetPoints != nil {
+    if let targetPoints {
       return try analyzeSelectedVideo(
         asset: asset, uri: uri, durationSeconds: durationSeconds, sampleFps: sampleFps,
-        expectedPeople: expectedPeople, engine: engine, detector: detector, tracker: tracker,
-        includeKeypoints: includeKeypoints
+        detectionFps: detectionFps, expectedPeople: expectedPeople, engine: engine, detector: detector,
+        tracker: SelectedTargetTracker(targetPoints: targetPoints), includeKeypoints: includeKeypoints
       )
     }
+    let tracker = NativePoseIdentityTracker()
     let generator = AVAssetImageGenerator(asset: asset)
     generator.appliesPreferredTrackTransform = true
     generator.requestedTimeToleranceBefore = .zero
@@ -153,9 +229,9 @@ public class ChoreoPoseModule: Module {
   }
 
   private static func analyzeSelectedVideo(
-    asset: AVAsset, uri: String, durationSeconds: Double, sampleFps: Double,
+    asset: AVAsset, uri: String, durationSeconds: Double, sampleFps: Double, detectionFps: Double,
     expectedPeople: Int, engine: NativePoseEngine,
-    detector: NativePoseDetector, tracker: NativePoseIdentityTracker,
+    detector: NativePoseDetector, tracker: SelectedTargetTracker,
     includeKeypoints: Bool
   ) throws -> [String: Any] {
     let reader = try NativePoseFrameReader(asset: asset)
@@ -163,11 +239,11 @@ public class ChoreoPoseModule: Module {
     let processingStart = CFAbsoluteTimeGetCurrent()
     var frames: [[String: Any]] = []
     var nextSampleTime = 0.0
+    var nextDetectionTime = 0.0
     var lastTimestamp: Double?
     var maximumFrameGapSeconds = 0.0
     var processedFrameCount = 0
     var skippedTimestampCount = 0
-    var pendingBreaks: [NativePoseIdentityBreak] = []
     var firstLosses: [NativePoseIdentityBreak] = []
     var lostTrackIds = Set<String>()
     var imageSize: [String: Any] = ["width": 0.0, "height": 0.0]
@@ -197,36 +273,42 @@ public class ChoreoPoseModule: Module {
         lastTimestamp = timestamp
         processedFrameCount += 1
         let cgImage = frame.image
+        let frameSize = CGSize(width: cgImage.width, height: cgImage.height)
         let shouldSample = frames.isEmpty || timestamp + 0.000001 >= nextSampleTime
-        if !shouldSample {
-          let losses = tracker.advance(cgImage: cgImage, timestamp: timestamp)
-          pendingBreaks.append(contentsOf: losses)
-          recordLosses(losses)
-          return true
-        }
+        let shouldDetect = shouldSample || timestamp + 0.000001 >= nextDetectionTime
+        // Frames between 10 Hz detection steps carry no evidence; identity comes from detections only.
+        guard shouldDetect else { return true }
 
         let rawCandidates = try detector.detect(
           cgImage: cgImage, timestampMilliseconds: Int(timestamp * 1000.0)
         )
         let detectionCandidates = rawCandidates.filter { $0.confidence >= detector.trackingMinimumConfidence }
+        nextDetectionTime = (floor(timestamp * detectionFps + 0.000001) + 1) / detectionFps
+        if !shouldSample {
+          let breaks = try tracker.associate(
+            detections: detectionCandidates, timestamp: timestamp, imageSize: frameSize
+          )
+          recordLosses(breaks)
+          return true
+        }
+
         let tracked = try tracker.update(
-          cgImage: cgImage, detections: detectionCandidates,
-          timestamp: timestamp, expectedPeople: expectedPeople
+          detections: detectionCandidates, timestamp: timestamp, imageSize: frameSize
         )
         imageSize = ["width": Double(cgImage.width), "height": Double(cgImage.height)]
         recordLosses(tracked.identityBreaks)
+        // Breaks from intermediate steps are already folded into tracked.identityBreaks by the tracker.
         frames.append([
           "timestamp": timestamp, "imageSize": imageSize,
           "detectionCount": detectionCandidates.count,
           "rawDetectionCount": rawCandidates.count,
           "detectionCandidates": detectionCandidates.map { $0.dictionary(includeKeypoints: includeKeypoints) },
           "persons": tracked.persons.map { $0.dictionary(includeKeypoints: includeKeypoints) },
-          "identityBreaks": (pendingBreaks + tracked.identityBreaks).map(\.dictionary),
+          "identityBreaks": tracked.identityBreaks.map(\.dictionary),
           "matchingDiagnostics": tracked.matchingDiagnostics,
-          "needsReview": tracked.needsReview || !pendingBreaks.isEmpty
+          "needsReview": tracked.needsReview
         ])
-        pendingBreaks.removeAll()
-        // Output cadence is independent of the frames consumed by Vision tracking.
+        // Output cadence (sampleFps) is independent of the 10 Hz detection cadence.
         nextSampleTime = (floor(timestamp * sampleFps + 0.000001) + 1) / sampleFps
         return true
       }
@@ -247,7 +329,9 @@ public class ChoreoPoseModule: Module {
           "mode": "continuous-video-frames",
           "decodedFrameCount": reader.decodedFrameCount,
           "processedFrameCount": processedFrameCount,
-          "visionRequestFrameCount": tracker.visionRequestFrameCount,
+          "visionRequestFrameCount": 0,
+          "detectionFrameCount": tracker.detectionStepCount,
+          "detectionFps": detectionFps,
           "skippedTimestampCount": skippedTimestampCount,
           "maximumFrameGapSeconds": maximumFrameGapSeconds,
           "firstLosses": firstLosses.map(\.dictionary)
@@ -275,8 +359,8 @@ public class ChoreoPoseModule: Module {
       #else
       throw ChoreoPoseError.mediaPipeUnavailable
       #endif
-    case .yolo:
-      return try YoloPoseDetector()
+    case .coreml:
+      return try CoreMLPoseDetector()
     }
   }
 

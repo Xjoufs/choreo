@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
+const repoFile = (path) => readFileSync(join(REPO_ROOT, path), "utf8");
 
 import { createIosNativeReadinessReport } from "../scripts/check-ios-native.mjs";
 
@@ -59,6 +63,7 @@ async function createProject(options = {}) {
           ITSAppUsesNonExemptEncryption: false,
         },
       },
+      plugins: options.omitIntegrityPlugin ? [] : ["./plugins/withIntegritySnapshot"],
       extra: {
         eas: {
           projectId: "00000000-0000-4000-8000-000000000000",
@@ -85,7 +90,7 @@ async function createProject(options = {}) {
         distribution: options.previewDistribution ?? "internal",
         developmentClient: options.previewDevelopmentClient,
         env: {
-          EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE: options.previewEngine ?? "vision-2d",
+          EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE: options.previewEngine ?? "coreml",
         },
         ios: {
           simulator: options.previewSimulator ?? false,
@@ -97,16 +102,16 @@ async function createProject(options = {}) {
           EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE: "mediapipe",
         },
       },
-      "development-yolo": {
+      "development-coreml": {
         extends: "development",
         env: {
-          EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE: "yolo",
+          EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE: "coreml",
         },
       },
       production: {
         autoIncrement: options.productionAutoIncrement ?? true,
         env: {
-          EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE: options.productionEngine ?? "vision-2d",
+          EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE: options.productionEngine ?? "coreml",
         },
       },
     },
@@ -126,20 +131,30 @@ case .vision2D
 case .mediaPipe
 ${options.frameSampling ?? "Int(ceil(durationSeconds / frameStep))\ncgImage = try generator.copyCGImage\ncatch {"}
 ${options.candidateFloor ?? "let detectionCandidates = rawCandidates.filter { $0.confidence >= detector.trackingMinimumConfidence }\nlet detectionCandidates = rawCandidates.filter { $0.confidence >= detector.trackingMinimumConfidence }"}
+AsyncFunction("checkRuntimeIntegrity")
+${options.detectionExport ?? 'AsyncFunction("detectVideo")\nAsyncFunction("extractVideoFrame")\nFunction("getDetectionProgress")\nFunction("cancelDetection")'}
 ${options.observationCap ?? "let observations = targetPoints == nil ? Array(detectionCandidates.sorted { $0.confidence > $1.confidence }.prefix(min(expectedPeople + 1, 8))) : detectionCandidates"}
 `,
     "utf8",
   );
   await writeFile(
     join(root, "modules/choreo-pose/ios/NativePoseModels.swift"),
-    "\"trackId\" \"trackingState\" \"identityConfidence\" \"x1\" \"y2\" \"score\" \"needsReview\"\ncase yolo = \"yolo\"\n",
+    "\"trackId\" \"trackingState\" \"identityConfidence\" \"x1\" \"y2\" \"score\" \"needsReview\"\ncase coreml = \"coreml\"\n",
     "utf8",
   );
   await writeFile(
-    join(root, "modules/choreo-pose/ios/YoloPoseDetector.swift"),
-    `mlmodelc yolo26s-pose-960 MLModel(contentsOf:)\n${options.yoloFloor ?? "static let trackingConfidenceFloor = 0.1"}\n${options.yoloFlip ? "context.scaleBy(x: 1, y: -1)\n" : ""}`,
+    join(root, "modules/choreo-pose/ios/CoreMLPoseDetector.swift"),
+    `mlmodelc pose-960 MLModel(contentsOf:)\n${options.coremlFloor ?? "static let trackingConfidenceFloor = 0.1"}\n${options.coremlFlip ? "context.scaleBy(x: 1, y: -1)\n" : ""}`,
     "utf8",
   );
+  if (!options.omitDetectionExporter) {
+    await writeFile(
+      join(root, "modules/choreo-pose/ios/VideoDetectionExporter.swift"),
+      options.detectionExporter ??
+        "static let detectionFps = 10.0\nstatic let minimumScore = 0.3\nstatic let descriptorMinimumScore = 0.5\n",
+      "utf8",
+    );
+  }
   await writeFile(
     join(root, "modules/choreo-pose/ios/NativePoseIdentityTracker.swift"),
     "VNTrackObjectRequest VNSequenceRequestHandler reason: \"reacquired\" reason: \"lost\"\n",
@@ -172,6 +187,17 @@ ${options.observationCap ?? "let observations = targetPoints == nil ? Array(dete
       "utf8",
     );
   }
+
+  await mkdir(join(root, "scripts"), { recursive: true });
+  await mkdir(join(root, "plugins"), { recursive: true });
+  const integritySource = repoFile("modules/choreo-pose/ios/RuntimeIntegrity.swift");
+  await writeFile(
+    join(root, "modules/choreo-pose/ios/RuntimeIntegrity.swift"),
+    options.mutateIntegrity ? options.mutateIntegrity(integritySource) : integritySource,
+    "utf8",
+  );
+  await writeFile(join(root, "scripts/generate-prologue-snapshot.mjs"), repoFile("scripts/generate-prologue-snapshot.mjs"), "utf8");
+  await writeFile(join(root, "plugins/withIntegritySnapshot.js"), repoFile("plugins/withIntegritySnapshot.js"), "utf8");
 
   return root;
 }
@@ -210,12 +236,12 @@ assert.equal(
   "preview must be an internal standalone physical-iPhone build",
 );
 assert.equal(
-  ready.checks.some((check) => check.id === "eas-preview-vision" && check.ok),
+  ready.checks.some((check) => check.id === "eas-preview-coreml" && check.ok),
   true,
   "preview must embed the Vision engine explicitly",
 );
 assert.equal(
-  ready.checks.some((check) => check.id === "eas-production-vision" && check.ok),
+  ready.checks.some((check) => check.id === "eas-production-coreml" && check.ok),
   true,
   "TestFlight production must embed the Vision engine explicitly",
 );
@@ -279,22 +305,22 @@ for (const previewProfileCase of [
   );
 }
 
-const wrongPreviewEngineRoot = await createProject({ previewEngine: "mediapipe" });
+const wrongPreviewEngineRoot = await createProject({ previewEngine: "vision-2d" });
 const wrongPreviewEngine = await createIosNativeReadinessReport(wrongPreviewEngineRoot);
 assert.equal(
-  wrongPreviewEngine.checks.some((check) => check.id === "eas-preview-vision" && !check.ok),
+  wrongPreviewEngine.checks.some((check) => check.id === "eas-preview-coreml" && !check.ok),
   true,
-  "preview must reject a non-Vision engine",
+  "preview must reject a non-Core ML engine",
 );
 
-const wrongProductionEngineRoot = await createProject({ productionEngine: "mediapipe" });
+const wrongProductionEngineRoot = await createProject({ productionEngine: "vision-2d" });
 const wrongProductionEngine = await createIosNativeReadinessReport(wrongProductionEngineRoot);
 assert.equal(
   wrongProductionEngine.checks.some(
-    (check) => check.id === "eas-production-vision" && !check.ok,
+    (check) => check.id === "eas-production-coreml" && !check.ok,
   ),
   true,
-  "TestFlight production must reject a non-Vision engine",
+  "TestFlight production must reject a non-Core ML engine",
 );
 
 for (const productionVersionCase of [
@@ -359,6 +385,29 @@ for (const samplingCase of [
 }
 
 assert.equal(
+  ready.checks.some((check) => check.id === "detection-export" && check.ok),
+  true,
+  "readiness must see the 10 Hz detection export used by the offline identity stage",
+);
+
+for (const exportCase of [
+  { options: { detectionExport: 'AsyncFunction("extractVideoFrame")' }, name: "a module without detectVideo" },
+  { options: { detectionExport: 'AsyncFunction("detectVideo")' }, name: "a module without extractVideoFrame" },
+  { options: { omitDetectionExporter: true }, name: "a missing VideoDetectionExporter.swift" },
+  { options: { detectionExporter: "static let detectionFps = 1.0\nstatic let minimumScore = 0.3\nstatic let descriptorMinimumScore = 0.5\n" }, name: "detection below the research 10 Hz" },
+  { options: { detectionExporter: "static let detectionFps = 10.0\nstatic let minimumScore = 0.5\nstatic let descriptorMinimumScore = 0.5\n" }, name: "a detection floor above the frozen design's 0.3" },
+  { options: { detectionExporter: "// static let detectionFps = 10.0\n// static let minimumScore = 0.3\n// static let descriptorMinimumScore = 0.5\n" }, name: "parameters that only appear in comments" },
+]) {
+  const root = await createProject(exportCase.options);
+  const report = await createIosNativeReadinessReport(root);
+  assert.equal(
+    report.checks.some((check) => check.id === "detection-export" && !check.ok),
+    true,
+    `readiness must reject ${exportCase.name}`,
+  );
+}
+
+assert.equal(
   ready.checks.some((check) => check.id === "native-surplus-bound" && check.ok),
   true,
   "readiness must preserve all selected candidates and the sorted legacy bound",
@@ -403,31 +452,31 @@ for (const surplusCase of [
   );
 }
 
-const yoloFlipRoot = await createProject({ yoloFlip: true });
-const yoloFlip = await createIosNativeReadinessReport(yoloFlipRoot);
-assert.equal(yoloFlip.ok, false, "a vertically flipped YOLO letterbox context should fail readiness");
+const coremlFlipRoot = await createProject({ coremlFlip: true });
+const coremlFlip = await createIosNativeReadinessReport(coremlFlipRoot);
+assert.equal(coremlFlip.ok, false, "a vertically flipped Core ML letterbox context should fail readiness");
 assert.equal(
-  yoloFlip.checks.some((check) => check.id === "yolo-letterbox-orientation" && !check.ok),
+  coremlFlip.checks.some((check) => check.id === "coreml-letterbox-orientation" && !check.ok),
   true,
-  "readiness must reject drawing the YOLO input upside down",
+  "readiness must reject drawing the Core ML input upside down",
 );
 
-const yoloUnfilteredRoot = await createProject({
+const coremlUnfilteredRoot = await createProject({
   candidateFloor: "let detectionCandidates = rawCandidates.filter { $0.confidence >= detector.trackingMinimumConfidence }",
 });
-const yoloUnfiltered = await createIosNativeReadinessReport(yoloUnfilteredRoot);
+const coremlUnfiltered = await createIosNativeReadinessReport(coremlUnfilteredRoot);
 assert.equal(
-  yoloUnfiltered.checks.some((check) => check.id === "yolo-tracking-floor" && !check.ok),
+  coremlUnfiltered.checks.some((check) => check.id === "coreml-tracking-floor" && !check.ok),
   true,
-  "readiness must reject an analysis path that feeds unfiltered YOLO candidates to the tracker",
+  "readiness must reject an analysis path that feeds unfiltered pose candidates to the tracker",
 );
 
-const yoloNoFloorRoot = await createProject({ yoloFloor: "static let confidenceThreshold = 0.001" });
-const yoloNoFloor = await createIosNativeReadinessReport(yoloNoFloorRoot);
+const coremlNoFloorRoot = await createProject({ coremlFloor: "static let confidenceThreshold = 0.001" });
+const coremlNoFloor = await createIosNativeReadinessReport(coremlNoFloorRoot);
 assert.equal(
-  yoloNoFloor.checks.some((check) => check.id === "yolo-tracking-floor" && !check.ok),
+  coremlNoFloor.checks.some((check) => check.id === "coreml-tracking-floor" && !check.ok),
   true,
-  "readiness must reject a YOLO detector without the 0.1 tracking floor",
+  "readiness must reject a Core ML detector without the 0.1 tracking floor",
 );
 
 const legacyVisionKeyRoot = await createProject({ legacyVisionJointName: true });
@@ -451,4 +500,32 @@ assert.equal(
   ),
   true,
   "missing model failure should include the target model path",
+);
+
+const exitRoot = await createProject({
+  mutateIntegrity: (source) => source.replace("let level: RiskLevel", "exit(0); let level: RiskLevel"),
+});
+const exitReport = await createIosNativeReadinessReport(exitRoot);
+assert.equal(
+  exitReport.checks.some((check) => check.id === "integrity-no-exit" && !check.ok),
+  true,
+  "integrity checks must not terminate the process",
+);
+
+const lowThresholdRoot = await createProject({
+  mutateIntegrity: (source) => source.replace("signals.count >= 2", "signals.count >= 1"),
+});
+const lowThreshold = await createIosNativeReadinessReport(lowThresholdRoot);
+assert.equal(
+  lowThreshold.checks.some((check) => check.id === "integrity-jailbreak" && !check.ok),
+  true,
+  "a single jailbreak signal must not be enough",
+);
+
+const noPluginRoot = await createProject({ omitIntegrityPlugin: true });
+const noPlugin = await createIosNativeReadinessReport(noPluginRoot);
+assert.equal(
+  noPlugin.checks.some((check) => check.id === "integrity-prologue" && !check.ok),
+  true,
+  "the prologue snapshot build phase must be registered in app.json",
 );

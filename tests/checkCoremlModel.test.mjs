@@ -25,7 +25,7 @@ function statusTable(entries) {
   const rows = entries
     .map(([path, body]) => `| \`${path}\` | ${Buffer.byteLength(body)} | \`${sha256(body)}\` |`)
     .join("\n");
-  return `# 状态\n\n## YOLO Core ML 导出（fixture）\n\n| 文件 | 字节 | SHA-256 |\n| --- | ---: | --- |\n${rows}\n`;
+  return `# 状态\n\n## Core ML 导出（2026-11-08，替换 10-24 版本）（fixture）\n\n| 文件 | 字节 | SHA-256 |\n| --- | ---: | --- |\n${rows}\n`;
 }
 
 async function createRoot(entries = Object.entries(FILES)) {
@@ -83,6 +83,6 @@ assert.equal(
 const noSectionRoot = mkdtempSync(join(tmpdir(), "choreo-coreml-empty-"));
 await mkdir(join(noSectionRoot, "docs/research/fixed-camera"), { recursive: true });
 await writeFile(join(noSectionRoot, STATUS_PATH), "# 状态\n\n没有小节\n", "utf8");
-await assert.rejects(() => checkCoremlModel(noSectionRoot), /YOLO Core ML 导出/, "缺小节应报错");
+await assert.rejects(() => checkCoremlModel(noSectionRoot), /Core ML 导出/, "缺小节应报错");
 
 console.log("check-coreml-model tests passed");

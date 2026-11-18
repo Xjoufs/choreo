@@ -63,7 +63,7 @@ export async function createIosNativeReadinessReport(rootDir = ROOT) {
   const identityTracker = await readText(join(rootDir, "modules/choreo-pose/ios/NativePoseIdentityTracker.swift"));
   const visionDetector = await readText(join(rootDir, "modules/choreo-pose/ios/VisionPoseDetector.swift"));
   const mediaPipeDetector = await readText(join(rootDir, "modules/choreo-pose/ios/MediaPipePoseDetector.swift"));
-  const yoloDetector = await readText(join(rootDir, "modules/choreo-pose/ios/YoloPoseDetector.swift"));
+  const coremlDetector = await readText(join(rootDir, "modules/choreo-pose/ios/CoreMLPoseDetector.swift"));
   const podspec = await readText(join(rootDir, "modules/choreo-pose/ios/ChoreoPose.podspec"));
   const moduleIndex = await readText(join(rootDir, "modules/choreo-pose/src/index.ts"));
   const jsWrapper = await readText(join(rootDir, "src/native/ChoreoPose.ts"));
@@ -140,66 +140,66 @@ export async function createIosNativeReadinessReport(rootDir = ROOT) {
   );
 
   checks.push(
-    yoloDetector.includes("yolo26s-pose-960") && yoloDetector.includes("mlmodelc")
-      ? pass("yolo-detector", "YOLO detector", "YoloPoseDetector.swift loads the bundled yolo26s-pose-960.mlmodelc.")
+    coremlDetector.includes("pose-960") && coremlDetector.includes("mlmodelc")
+      ? pass("coreml-detector", "Core ML detector", "CoreMLPoseDetector.swift loads the bundled pose-960.mlmodelc.")
       : fail(
-          "yolo-detector",
-          "YOLO detector",
-          "YoloPoseDetector.swift is missing or does not load the bundled .mlmodelc.",
-          "Add modules/choreo-pose/ios/YoloPoseDetector.swift that loads yolo26s-pose-960.mlmodelc from the ChoreoPose bundle and fails explicitly when it is missing.",
+          "coreml-detector",
+          "Core ML detector",
+          "CoreMLPoseDetector.swift is missing or does not load the bundled .mlmodelc.",
+          "Add modules/choreo-pose/ios/CoreMLPoseDetector.swift that loads pose-960.mlmodelc from the ChoreoPose bundle and fails explicitly when it is missing.",
         ),
   );
 
   checks.push(
-    !/scaleBy\(\s*x:\s*1(\.0)?\s*,\s*y:\s*-1(\.0)?\s*\)/.test(yoloDetector)
-      ? pass("yolo-letterbox-orientation", "YOLO letterbox orientation", "YoloPoseDetector.swift draws the frame into the CVPixelBuffer without a vertical CTM flip.")
+    !/scaleBy\(\s*x:\s*1(\.0)?\s*,\s*y:\s*-1(\.0)?\s*\)/.test(coremlDetector)
+      ? pass("coreml-letterbox-orientation", "Core ML letterbox orientation", "CoreMLPoseDetector.swift draws the frame into the CVPixelBuffer without a vertical CTM flip.")
       : fail(
-          "yolo-letterbox-orientation",
-          "YOLO letterbox orientation",
-          "YoloPoseDetector.swift flips the bitmap context vertically before drawing, which feeds the model an upside-down frame.",
+          "coreml-letterbox-orientation",
+          "Core ML letterbox orientation",
+          "CoreMLPoseDetector.swift flips the bitmap context vertically before drawing, which feeds the model an upside-down frame.",
           "Remove the scaleBy(x: 1, y: -1) flip and place the image at y = size - top - newHeight in the bottom-left-origin bitmap context.",
         ),
   );
 
   checks.push(
-    /trackingConfidenceFloor\s*=\s*0\.1\b/.test(yoloDetector) &&
+    /trackingConfidenceFloor\s*=\s*0\.1\b/.test(coremlDetector) &&
       (uncommentedSwiftModule.match(/rawCandidates\.filter\s*\{\s*\$0\.confidence\s*>=\s*detector\.trackingMinimumConfidence\s*\}/g) ?? []).length === 2
-      ? pass("yolo-tracking-floor", "YOLO tracking floor", "Both analysis paths drop YOLO candidates below the desktop 0.1 floor before tracking and export.")
+      ? pass("coreml-tracking-floor", "Core ML tracking floor", "Both analysis paths drop pose candidates below the desktop 0.1 floor before tracking and export.")
       : fail(
-          "yolo-tracking-floor",
-          "YOLO tracking floor",
-          "YOLO candidates decoded at 0.001 reach the tracker or export without the desktop 0.1 confidence floor.",
-          "Keep YoloPoseDetector.trackingConfidenceFloor = 0.1 and filter rawCandidates by detector.trackingMinimumConfidence in both ChoreoPoseModule analysis paths.",
+          "coreml-tracking-floor",
+          "Core ML tracking floor",
+          "Core ML candidates decoded at 0.001 reach the tracker or export without the desktop 0.1 confidence floor.",
+          "Keep CoreMLPoseDetector.trackingConfidenceFloor = 0.1 and filter rawCandidates by detector.trackingMinimumConfidence in both ChoreoPoseModule analysis paths.",
         ),
   );
 
   checks.push(
-    poseModels.includes('case yolo = "yolo"')
-      ? pass("yolo-engine", "YOLO engine enum", 'NativePoseModels.swift declares case yolo = "yolo".')
+    poseModels.includes('case coreml = "coreml"')
+      ? pass("coreml-engine", "Core ML engine enum", 'NativePoseModels.swift declares case coreml = "coreml".')
       : fail(
-          "yolo-engine",
-          "YOLO engine enum",
-          'NativePoseModels.swift is missing case yolo = "yolo".',
-          'Add `case yolo = "yolo"` to enum NativePoseEngine.',
+          "coreml-engine",
+          "Core ML engine enum",
+          'NativePoseModels.swift is missing case coreml = "coreml".',
+          'Add `case coreml = "coreml"` to enum NativePoseEngine.',
         ),
   );
 
-  const yoloProfile = easJson?.build?.["development-yolo"];
+  const coremlProfile = easJson?.build?.["development-coreml"];
   const preInstall = packageJson?.scripts?.["eas-build-pre-install"];
   checks.push(
-    yoloProfile?.env?.EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE === "yolo" &&
+    coremlProfile?.env?.EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE === "coreml" &&
       typeof preInstall === "string" &&
       preInstall.includes("check-coreml-model.mjs")
       ? pass(
-          "yolo-build-profile",
-          "YOLO build profile",
-          "development-yolo selects the yolo engine and the pre-install model hash gate.",
+          "coreml-build-profile",
+          "Core ML build profile",
+          "development-coreml selects the coreml engine and the pre-install model hash gate.",
         )
       : fail(
-          "yolo-build-profile",
-          "YOLO build profile",
-          "eas.json development-yolo profile or the eas-build-pre-install model gate is missing.",
-          'Add a development-yolo profile with EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE=yolo and an eas-build-pre-install script that runs scripts/check-coreml-model.mjs.',
+          "coreml-build-profile",
+          "Core ML build profile",
+          "eas.json development-coreml profile or the eas-build-pre-install model gate is missing.",
+          'Add a development-coreml profile with EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE=coreml and an eas-build-pre-install script that runs scripts/check-coreml-model.mjs.',
         ),
   );
 
@@ -212,6 +212,28 @@ export async function createIosNativeReadinessReport(rootDir = ROOT) {
           "Expo module config",
           "expo-module.config.json does not expose ChoreoPoseModule for iOS.",
           'Set `platforms` to include `"ios"` and `ios.modules` to include `"ChoreoPoseModule"`.',
+        ),
+  );
+
+  // 离线身份阶段的输入：全片 10 Hz 检测 + 颜色描述子，参数与冻结设计一致（min_score 0.3、clean_min_score 0.5）。
+  const detectionExporter = stripSwiftComments(
+    await readText(join(rootDir, "modules/choreo-pose/ios/VideoDetectionExporter.swift")),
+  );
+  const moduleForExport = stripSwiftComments(
+    await readText(join(rootDir, "modules/choreo-pose/ios/ChoreoPoseModule.swift")),
+  );
+  checks.push(
+    ['AsyncFunction("detectVideo")', 'AsyncFunction("extractVideoFrame")', 'Function("getDetectionProgress")', 'Function("cancelDetection")']
+      .every((entry) => moduleForExport.includes(entry)) &&
+      /static\s+let\s+detectionFps\s*=\s*10(?:\.0)?\b/.test(detectionExporter) &&
+      /static\s+let\s+minimumScore\s*=\s*0\.3\b/.test(detectionExporter) &&
+      /static\s+let\s+descriptorMinimumScore\s*=\s*0\.5\b/.test(detectionExporter)
+      ? pass("detection-export", "10 Hz detection export", "ChoreoPose exposes detectVideo / extractVideoFrame and VideoDetectionExporter.swift keeps the frozen design's 10 Hz, 0.3 and 0.5 parameters.")
+      : fail(
+          "detection-export",
+          "10 Hz detection export",
+          "The detection export for the offline identity stage is missing or its parameters drifted.",
+          "Keep AsyncFunction(\"detectVideo\") / AsyncFunction(\"extractVideoFrame\") / Function(\"getDetectionProgress\") / Function(\"cancelDetection\") in ChoreoPoseModule.swift and detectionFps = 10.0, minimumScore = 0.3, descriptorMinimumScore = 0.5 in VideoDetectionExporter.swift.",
         ),
   );
 
@@ -445,24 +467,24 @@ export async function createIosNativeReadinessReport(rootDir = ROOT) {
   );
 
   checks.push(
-    easJson?.build?.preview?.env?.EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE === "vision-2d"
-      ? pass("eas-preview-vision", "EAS preview Vision engine", "preview embeds the explicit vision-2d engine selection.")
+    easJson?.build?.preview?.env?.EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE === "coreml"
+      ? pass("eas-preview-coreml", "EAS preview Core ML engine", "preview embeds the explicit coreml engine selection.")
       : fail(
-          "eas-preview-vision",
-          "EAS preview Vision engine",
-          "preview does not select vision-2d on the remote builder.",
-          "Set build.preview.env.EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE to vision-2d.",
+          "eas-preview-coreml",
+          "EAS preview Core ML engine",
+          "preview does not select coreml on the remote builder.",
+          "Set build.preview.env.EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE to coreml.",
         ),
   );
 
   checks.push(
-    easJson?.build?.production?.env?.EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE === "vision-2d"
-      ? pass("eas-production-vision", "EAS production Vision engine", "production embeds the explicit vision-2d engine selection for TestFlight.")
+    easJson?.build?.production?.env?.EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE === "coreml"
+      ? pass("eas-production-coreml", "EAS production Core ML engine", "production embeds the explicit coreml engine selection for TestFlight.")
       : fail(
-          "eas-production-vision",
-          "EAS production Vision engine",
-          "production does not select vision-2d on the remote builder.",
-          "Set build.production.env.EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE to vision-2d.",
+          "eas-production-coreml",
+          "EAS production Core ML engine",
+          "production does not select coreml on the remote builder.",
+          "Set build.production.env.EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE to coreml.",
         ),
   );
 
@@ -501,10 +523,105 @@ export async function createIosNativeReadinessReport(rootDir = ROOT) {
         ),
   );
 
+  checks.push(...(await createRuntimeIntegrityChecks(rootDir, { appJson, swiftModule: uncommentedSwiftModule })));
+
   return {
     ok: checks.every((check) => check.ok),
     checks,
   };
+}
+
+// 任务 H：运行环境完整性检测的静态门槛。真机行为（clean/debugged/injected）只能在设备上验。
+async function createRuntimeIntegrityChecks(rootDir, { appJson, swiftModule }) {
+  const integrityPath = "modules/choreo-pose/ios/RuntimeIntegrity.swift";
+  const source = stripSwiftComments(await readText(join(rootDir, integrityPath)));
+  const snapshotScript = await readText(join(rootDir, "scripts/generate-prologue-snapshot.mjs"));
+  const plugin = await readText(join(rootDir, "plugins/withIntegritySnapshot.js"));
+  const checks = [];
+  const item = (id, label, ok, okDetail, failDetail, fix) =>
+    ok ? pass(id, label, okDetail) : fail(id, label, failDetail, fix);
+
+  checks.push(
+    item(
+      "integrity-risk-level",
+      "integrity RiskLevel",
+      source !== "" && ["clean", "debugged", "injected", "tampered", "jailbroken"].every((name) => new RegExp(`case ${name}\\b`).test(source)),
+      "RuntimeIntegrity.swift declares RiskLevel clean/debugged/injected/tampered/jailbroken.",
+      `${integrityPath} is missing or does not declare all RiskLevel cases.`,
+      `Add ${integrityPath} with enum RiskLevel { clean, jailbroken, tampered, debugged, injected }.`,
+    ),
+  );
+  checks.push(
+    item(
+      "integrity-no-exit",
+      "integrity never terminates",
+      source !== "" && !/(^|[^_\w])(exit|abort)\s*\(/m.test(source) && !/fatalError\s*\(/.test(source),
+      "No exit()/abort()/fatalError() in the integrity checks (only the fork probe child calls _exit).",
+      "The integrity checks terminate the process instead of reporting a RiskLevel.",
+      "Remove exit/abort/fatalError; return a RiskLevel and let the business layer degrade.",
+    ),
+  );
+  checks.push(
+    item(
+      "integrity-debugger",
+      "integrity debugger probe",
+      /PT_DENY_ATTACH|ptDenyAttach/.test(source) &&
+        /KERN_PROC/.test(source) &&
+        /P_TRACED/.test(source) &&
+        /traced == 0/.test(source) &&
+        /evaluate\(denyAttach: Bool = false\)/.test(source),
+      "sysctl KERN_PROC/P_TRACED probe; PT_DENY_ATTACH is opt-in (default off) and skipped when already traced.",
+      "Debugger probe is missing sysctl P_TRACED or the already-traced guard, or PT_DENY_ATTACH is on by default.",
+      "Check P_TRACED via sysctl; keep PT_DENY_ATTACH opt-in (evaluate(denyAttach: Bool = false)) and skip it when traced.",
+    ),
+  );
+  const markers = ["fridagadget", "libcycript", "mobilesubstrate", "substitute", "libhooker"];
+  checks.push(
+    item(
+      "integrity-injection",
+      "integrity dylib scan",
+      /_dyld_image_count\(\)/.test(source) && markers.every((marker) => source.includes(`"${marker}"`)),
+      "_dyld_image_count scan covers FridaGadget/libcycript/MobileSubstrate/substitute/libhooker.",
+      "The dyld image scan or one of the five injection markers is missing.",
+      "Scan _dyld_image_count()/_dyld_get_image_name() for all five markers.",
+    ),
+  );
+  const symbols = [...snapshotScript.matchAll(/"(_choreo_integrity_\w+)"/g)].map((match) => match[1]);
+  const cdecls = [...source.matchAll(/@_cdecl\("(choreo_integrity_\w+)"\)/g)].map((match) => `_${match[1]}`);
+  checks.push(
+    item(
+      "integrity-prologue",
+      "integrity prologue snapshot",
+      symbols.length > 0 &&
+        symbols.every((symbol) => cdecls.includes(symbol) && source.includes(`"${symbol}"`)) &&
+        plugin.includes("generate-prologue-snapshot.mjs") &&
+        (appJson?.expo?.plugins ?? []).includes("./plugins/withIntegritySnapshot"),
+      `Snapshot script covers ${symbols.length} @_cdecl functions and runs from the registered build-phase plugin.`,
+      "Snapshot symbols, @_cdecl functions, the runtime table, or the app.json plugin registration disagree.",
+      "Keep CRITICAL_SYMBOLS, @_cdecl names and criticalFunctionEntries() in sync; register ./plugins/withIntegritySnapshot.",
+    ),
+  );
+  checks.push(
+    item(
+      "integrity-jailbreak",
+      "integrity jailbreak threshold",
+      /jailbreakPaths/.test(source) && /"fork"/.test(source) && /\/private\/choreo-integrity-/.test(source) && /signals\.count >= 2/.test(source),
+      "Jailbreak verdict needs >= 2 of path / sandbox write / fork signals.",
+      "Jailbreak heuristics are missing a signal or the >= 2 threshold.",
+      "Combine path, out-of-sandbox write and fork signals; require at least two.",
+    ),
+  );
+  checks.push(
+    item(
+      "integrity-bridge",
+      "integrity JS bridge",
+      /AsyncFunction\("checkRuntimeIntegrity"\)/.test(swiftModule),
+      "ChoreoPose.checkRuntimeIntegrity exposes the RiskLevel report to the business layer.",
+      "ChoreoPoseModule does not expose checkRuntimeIntegrity.",
+      'Add AsyncFunction("checkRuntimeIntegrity") to ChoreoPoseModule.',
+    ),
+  );
+  return checks;
 }
 
 export function formatIosNativeReadinessReport(report) {

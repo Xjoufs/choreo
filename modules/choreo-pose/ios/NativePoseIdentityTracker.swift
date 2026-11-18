@@ -30,12 +30,7 @@ final class NativePoseIdentityTracker {
   private var hasIdentityHistory = false
   private let maximumMissingFrames = 2
   private let ambiguityMargin = 0.08
-  private let targetPoints: [CGPoint]?
   private(set) var visionRequestFrameCount = 0
-
-  init(targetPoints: [CGPoint]? = nil) {
-    self.targetPoints = targetPoints
-  }
 
   private struct MatchPair {
     let trackIndex: Int
@@ -55,12 +50,6 @@ final class NativePoseIdentityTracker {
     expectedPeople: Int
   ) throws -> NativePoseTrackingResult {
     let imageSize = CGSize(width: cgImage.width, height: cgImage.height)
-    if let targetPoints {
-      return try updateSelectedTargets(
-        cgImage: cgImage, detections: detections, timestamp: timestamp,
-        imageSize: imageSize, targetPoints: targetPoints
-      )
-    }
     let predictions = trackedPredictions(cgImage: cgImage, imageSize: imageSize)
     let pairs = candidatePairs(predictions: predictions, detections: detections, imageSize: imageSize)
     var usedTracks = Set<Int>()
@@ -194,184 +183,11 @@ final class NativePoseIdentityTracker {
       guard let result = track.request.results?.first as? VNDetectedObjectObservation else {
         return (track.observation.bbox, 0)
       }
-      if targetPoints != nil { track.request.inputObservation = result }
       return (
         Self.fromVisionRect(result.boundingBox, imageSize: imageSize),
         Double(result.confidence)
       )
     }
-  }
-
-  // Intermediate frames advance only the selected visual tracks, not formation output.
-  func advance(cgImage: CGImage, timestamp: Double) -> [NativePoseIdentityBreak] {
-    guard targetPoints != nil, !tracks.isEmpty else { return [] }
-    let imageSize = CGSize(width: cgImage.width, height: cgImage.height)
-    let predictions = trackedPredictions(cgImage: cgImage, imageSize: imageSize)
-    var losses: [NativePoseIdentityBreak] = []
-    for index in tracks.indices where tracks[index].missingFrames == 0 {
-      let track = tracks[index]
-      let prediction = predictions[index]
-      if prediction.confidence < 0.6 {
-        track.missingFrames = 1
-        track.request.isLastFrame = true
-        losses.append(NativePoseIdentityBreak(
-          trackId: track.trackId, timestamp: timestamp, reason: "low-confidence"
-        ))
-      } else {
-        track.continuityBBox = prediction.bbox
-      }
-    }
-    return losses
-  }
-
-  private func updateSelectedTargets(
-    cgImage: CGImage,
-    detections: [DetectionObservation],
-    timestamp: Double,
-    imageSize: CGSize,
-    targetPoints: [CGPoint]
-  ) throws -> NativePoseTrackingResult {
-    if tracks.isEmpty {
-      var selectedIndices = Set<Int>()
-      var selectedTracks: [ActiveTrack] = []
-      for (index, point) in targetPoints.enumerated() {
-        let pixelPoint = CGPoint(x: point.x * imageSize.width, y: point.y * imageSize.height)
-        let candidates = detections.indices.filter { detections[$0].bbox.contains(pixelPoint) }
-        guard candidates.count == 1, let detectionIndex = candidates.first,
-              selectedIndices.insert(detectionIndex).inserted else {
-          throw NativePoseTargetSelectionError.unresolvedTarget(index + 1)
-        }
-        selectedTracks.append(ActiveTrack(
-          trackId: "target-\(index + 1)", observation: detections[detectionIndex],
-          imageSize: imageSize, targetDancerId: index + 1
-        ))
-      }
-      tracks = selectedTracks
-      // Register the selected appearance on the seed image, not on the next sample.
-      visionRequestFrameCount += 1
-      try sequenceHandler.perform(tracks.map { $0.request as VNRequest }, on: cgImage)
-      let persons = tracks.map { track in
-        NativePoseTrackedPerson(
-          trackId: track.trackId, trackingState: .new,
-          identityConfidence: track.observation.confidence,
-          observation: track.observation, needsReview: track.observation.confidence < 0.55,
-          targetDancerId: track.targetDancerId
-        )
-      }
-      return NativePoseTrackingResult(
-        persons: persons, identityBreaks: [], needsReview: persons.contains { $0.needsReview }
-      )
-    }
-
-    let predictions = trackedPredictions(cgImage: cgImage, imageSize: imageSize)
-    let diagonal = max(1.0, Double(hypot(imageSize.width, imageSize.height)))
-    var scores = Array(repeating: Array<Double?>(repeating: nil, count: detections.count), count: tracks.count)
-    var reasons = Array(repeating: Array(repeating: "candidate", count: detections.count), count: tracks.count)
-    for trackIndex in tracks.indices {
-      let track = tracks[trackIndex]
-      let prediction = predictions[trackIndex]
-      for detectionIndex in detections.indices {
-        let detection = detections[detectionIndex]
-        let overlap = intersectionOverUnion(prediction.bbox, detection.bbox)
-        let continuity = intersectionOverUnion(track.continuityBBox, detection.bbox)
-        let reason: String?
-        if track.missingFrames > 0 {
-          reason = "target-already-lost"
-        } else if prediction.confidence < 0.6 {
-          reason = "low-tracking-confidence"
-        } else if detection.confidence < 0.35 {
-          reason = "low-detection-confidence"
-        } else if overlap < 0.25 || continuity < 0.05 {
-          reason = "insufficient-overlap"
-        } else {
-          reason = nil
-        }
-        if let reason {
-          reasons[trackIndex][detectionIndex] = reason
-          continue
-        }
-        let distance = Double(hypot(
-          prediction.bbox.midX - detection.bbox.midX,
-          prediction.bbox.midY - detection.bbox.midY
-        )) / diagonal
-        scores[trackIndex][detectionIndex] = min(1, max(0,
-          (overlap * 0.65 + (1 - distance) * 0.35) * prediction.confidence
-        ))
-      }
-    }
-
-    var persons: [NativePoseTrackedPerson] = []
-    var identityBreaks: [NativePoseIdentityBreak] = []
-    var diagnostics: [[String: Any]] = []
-    for trackIndex in tracks.indices {
-      let track = tracks[trackIndex]
-      let ranked = detections.indices.filter { scores[trackIndex][$0] != nil }
-        .sorted { scores[trackIndex][$0]! > scores[trackIndex][$1]! }
-      var acceptedIndex: Int?
-      var reason = track.missingFrames > 0 ? "target-already-lost" : "no-confident-match"
-      if let bestIndex = ranked.first, let bestScore = scores[trackIndex][bestIndex] {
-        let rowAlternative = ranked.dropFirst().first.flatMap { scores[trackIndex][$0] } ?? 0
-        let columnAlternative = tracks.indices.filter { $0 != trackIndex }
-          .compactMap { scores[$0][bestIndex] }.max() ?? 0
-        if bestScore >= 0.5 && bestScore - max(rowAlternative, columnAlternative) >= ambiguityMargin {
-          acceptedIndex = bestIndex
-          reason = "matched"
-        } else {
-          reason = "ambiguous-match"
-        }
-      }
-      diagnostics.append([
-        "trackId": track.trackId,
-        "targetDancerId": track.targetDancerId ?? trackIndex + 1,
-        "predictionConfidence": predictions[trackIndex].confidence,
-        "predictionBBox": [
-          "x1": Double(predictions[trackIndex].bbox.minX),
-          "y1": Double(predictions[trackIndex].bbox.minY),
-          "x2": Double(predictions[trackIndex].bbox.maxX),
-          "y2": Double(predictions[trackIndex].bbox.maxY)
-        ],
-        "acceptedDetectionIndex": acceptedIndex ?? -1,
-        "reason": reason,
-        "candidates": detections.indices.map { detectionIndex -> [String: Any] in
-          [
-            "detectionIndex": detectionIndex,
-            "score": scores[trackIndex][detectionIndex] ?? 0,
-            "reason": reasons[trackIndex][detectionIndex]
-          ]
-        }
-      ])
-      if let detectionIndex = acceptedIndex, let score = scores[trackIndex][detectionIndex] {
-        let detection = detections[detectionIndex]
-        track.observation = detection
-        track.continuityBBox = detection.bbox
-        track.request.inputObservation = VNDetectedObjectObservation(
-          boundingBox: Self.toVisionRect(detection.bbox, imageSize: imageSize)
-        )
-        let confidence = score * detection.confidence
-        persons.append(NativePoseTrackedPerson(
-          trackId: track.trackId, trackingState: .tracked, identityConfidence: confidence,
-          observation: detection, needsReview: confidence < 0.55, targetDancerId: track.targetDancerId
-        ))
-      } else {
-        if track.missingFrames == 0 {
-          identityBreaks.append(NativePoseIdentityBreak(trackId: track.trackId, timestamp: timestamp, reason: reason))
-        }
-        // Without re-identification evidence, a lost target must not be reseeded to a newcomer.
-        track.missingFrames += 1
-        track.request.isLastFrame = true
-        persons.append(NativePoseTrackedPerson(
-          trackId: track.trackId, trackingState: .lost, identityConfidence: 0,
-          observation: DetectionObservation(
-            confidence: 0, keypoints: [], bbox: track.observation.bbox, footPoint: track.observation.footPoint
-          ),
-          needsReview: true, targetDancerId: track.targetDancerId
-        ))
-      }
-    }
-    return NativePoseTrackingResult(
-      persons: persons, identityBreaks: identityBreaks,
-      needsReview: persons.contains { $0.needsReview }, matchingDiagnostics: diagnostics
-    )
   }
 
   private func candidatePairs(
@@ -495,16 +311,5 @@ final class NativePoseIdentityTracker {
       width: rect.width * imageSize.width,
       height: rect.height * imageSize.height
     )
-  }
-}
-
-private enum NativePoseTargetSelectionError: LocalizedError {
-  case unresolvedTarget(Int)
-
-  var errorDescription: String? {
-    switch self {
-    case .unresolvedTarget(let dancerId):
-      return "Target \(dancerId) must select exactly one distinct detected person in the first decoded frame. Select a point inside an unambiguous body box and retry."
-    }
   }
 }

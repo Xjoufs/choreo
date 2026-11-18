@@ -5,18 +5,20 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
-export const MODEL_DIR = "modules/choreo-pose/ios/Resources/yolo26s-pose-960.mlpackage";
+export const MODEL_DIR = "modules/choreo-pose/ios/Resources/pose-960.mlpackage";
 export const STATUS_PATH = "docs/research/fixed-camera/STATUS.md";
 export const ENGINE_VARIABLE = "EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE";
 
-/** 从 STATUS.md 的「YOLO Core ML 导出」小节解析 `| 文件 | 字节 | SHA-256 |` 表。 */
+/** 从 STATUS.md 的「Core ML 导出（2026-11-08）」小节解析 `| 文件 | 字节 | SHA-256 |` 表。 */
 export function parseStatusManifest(statusText) {
-  const marker = "## YOLO Core ML 导出";
+  const marker = "## Core ML 导出（2026-11-08，替换 10-24 版本）";
   const start = statusText.indexOf(marker);
   if (start < 0) {
     throw new Error(`STATUS.md 缺少「${marker}」小节`);
   }
-  const section = statusText.slice(start);
+  const after = statusText.slice(start + marker.length);
+  const nextHeading = after.search(/^## /m);
+  const section = nextHeading >= 0 ? after.slice(0, nextHeading) : after;
   const manifest = new Map();
   const pattern = /^\|\s*`([^`]+)`\s*\|\s*([\d,]+)\s*\|\s*`([0-9a-f]{64})`\s*\|$/gm;
   let match;
@@ -82,7 +84,7 @@ export async function checkCoremlModel(rootDir = ROOT) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const engine = process.env[ENGINE_VARIABLE];
-  if (engine !== "yolo") {
+  if (engine !== "coreml") {
     console.log(`check-coreml-model: skipped（${ENGINE_VARIABLE}=${engine ?? "unset"}）`);
     process.exit(0);
   }

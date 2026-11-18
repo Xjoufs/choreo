@@ -24,7 +24,7 @@
     "preview": {
       "distribution": "internal",
       "env": {
-        "EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE": "vision-2d"
+        "EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE": "coreml"
       },
       "ios": {
         "simulator": false
@@ -36,10 +36,11 @@
         "EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE": "mediapipe"
       }
     },
-    "development-yolo": {
+    "development-coreml": {
       "extends": "development",
       "env": {
-        "EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE": "yolo"
+        "EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE": "coreml",
+        "EXPO_PUBLIC_CHOREO_DEBUG": "1"
       }
     },
     "development-simulator": {
@@ -51,7 +52,7 @@
     "production": {
       "autoIncrement": true,
       "env": {
-        "EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE": "vision-2d"
+        "EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE": "coreml"
       }
     }
   }

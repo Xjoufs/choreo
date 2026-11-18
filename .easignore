@@ -34,9 +34,26 @@ local-evaluation-assets/
 
 # Tests, design evidence, and local debugging artifacts are not app inputs.
 tests/
-docs/
+# docs/ is excluded except STATUS.md, which the eas-build-pre-install hook
+# (scripts/check-coreml-model.mjs) reads to verify the Core ML model hashes.
+# (no trailing slash on the negations: eas-cli tests directory paths without one)
+docs/*
+!docs/research
+docs/research/*
+!docs/research/fixed-camera
+docs/research/fixed-camera/*
+!docs/research/fixed-camera/STATUS.md
 tasks/
 _debug_check.mjs
 cmd_1785218599389_00000000_52beec/
 .tmp-t108-session3-focus-video-390x844.png
 .tmp-t108-session3-home-390x844.png
+
+# Research tooling, ground-truth fixtures, eval runs, and local agent config are
+# not app inputs (nothing under src/, app/ or scripts/ imports tools/).
+# Keep plugins/: app.json loads ./plugins/withIntegritySnapshot.
+/tools
+/runs
+/.claude
+/*.identity-truth.sparse.draft.json
+/design-qa.md

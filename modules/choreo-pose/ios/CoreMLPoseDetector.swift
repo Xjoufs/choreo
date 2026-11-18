@@ -2,16 +2,16 @@ import CoreGraphics
 import CoreML
 import Foundation
 
-/// YOLO26s-Pose（960 / FP16 / end2end）的 Core ML 检测器。
+/// Core ML 姿态检测器（960 / FP16 / end2end）。
 ///
-/// 参数与桌面研究链逐项对齐（见 STATUS「YOLO Core ML 导出」）：
+/// 参数与桌面研究链逐项对齐（见 STATUS「Core ML 导出」）：
 /// imgsz=960、conf=0.001、max_det=300、nms=False、letterbox auto=False / scaleFill=False /
 /// scaleup=True / stride=32、RGB、`×1/255` 已烘进模型；Swift 不加任何别的阈值、不做二次 NMS。
 ///
 /// 输出 `var_1570` `[1, 300, 57]` = `[x1, y1, x2, y2, max_class_prob, class_index, 17×3 keypoints]`，
 /// 坐标是 letterbox 输入像素；这里按同一公式反向映射回原图像素，供 `NativePoseDetector` 协议使用。
-final class YoloPoseDetector: NativePoseDetector {
-  static let resourceName = "yolo26s-pose-960"
+final class CoreMLPoseDetector: NativePoseDetector {
+  static let resourceName = "pose-960"
   static let inputSize = 960
   static let confidenceThreshold = 0.001
   /// 与桌面研究链一致：检测缓存 `contract.detector.confidence = 0.1`、跟踪器 `min_conf = .1`
@@ -39,7 +39,7 @@ final class YoloPoseDetector: NativePoseDetector {
     let newWidth: Int
     let newHeight: Int
 
-    init(imageWidth: Int, imageHeight: Int, target: Int = YoloPoseDetector.inputSize) {
+    init(imageWidth: Int, imageHeight: Int, target: Int = CoreMLPoseDetector.inputSize) {
       ratio = min(Double(target) / Double(imageHeight), Double(target) / Double(imageWidth))
       // ultralytics 用 Python round()（.5 取偶），Swift 默认 .rounded() 是远离零，需显式取偶。
       newWidth = Int((Double(imageWidth) * ratio).rounded(.toNearestOrEven))
@@ -61,9 +61,21 @@ final class YoloPoseDetector: NativePoseDetector {
 
   init(moduleBundle: Bundle = Bundle(for: ChoreoPoseModule.self)) throws {
     guard let url = Self.modelURL(in: moduleBundle) else {
-      throw YoloPoseDetectorError.modelMissing(Self.resourceName)
+      let error = CoreMLPoseDetectorError.modelMissing(Self.resourceName)
+      PoseDebugRecorder.shared.recordModelFailure(error)
+      throw error
     }
-    self.model = try MLModel(contentsOf: url)
+    let loadStart = CFAbsoluteTimeGetCurrent()
+    do {
+      self.model = try MLModel(contentsOf: url)
+    } catch {
+      PoseDebugRecorder.shared.recordModelFailure(error)
+      throw error
+    }
+    PoseDebugRecorder.shared.recordModelLoaded(
+      model: model, compiledURL: url,
+      loadMilliseconds: (CFAbsoluteTimeGetCurrent() - loadStart) * 1000.0
+    )
   }
 
   private static func modelURL(in moduleBundle: Bundle) -> URL? {
@@ -77,26 +89,44 @@ final class YoloPoseDetector: NativePoseDetector {
     return resourceBundle.url(forResource: resourceName, withExtension: "mlmodelc")
   }
 
-  var modelName: String { "yolo26s-pose-960-coreml" }
+  var modelName: String { "pose-960-coreml" }
   var trackingMinimumConfidence: Double { Self.trackingConfidenceFloor }
 
   func detect(cgImage: CGImage, timestampMilliseconds: Int) throws -> [DetectionObservation] {
-    _ = timestampMilliseconds
     let width = cgImage.width
     let height = cgImage.height
     guard width > 0, height > 0 else {
-      throw YoloPoseDetectorError.invalidImage
+      throw CoreMLPoseDetectorError.invalidImage
     }
     let letterbox = Letterbox(imageWidth: width, imageHeight: height)
     guard let buffer = Self.letterboxedBuffer(cgImage, letterbox: letterbox) else {
-      throw YoloPoseDetectorError.inputBufferFailed
+      throw CoreMLPoseDetectorError.inputBufferFailed
     }
     let input = try MLDictionaryFeatureProvider(dictionary: ["image": MLFeatureValue(pixelBuffer: buffer)])
+    let forwardStart = CFAbsoluteTimeGetCurrent()
     let prediction = try model.prediction(from: input)
+    let forwardMilliseconds = (CFAbsoluteTimeGetCurrent() - forwardStart) * 1000.0
     guard let output = prediction.featureValue(for: "var_1570")?.multiArrayValue else {
-      throw YoloPoseDetectorError.outputMissing("var_1570")
+      throw CoreMLPoseDetectorError.outputMissing("var_1570")
     }
-    return try Self.decode(output, letterbox: letterbox, imageWidth: width, imageHeight: height)
+    let observations: [DetectionObservation]
+    do {
+      observations = try Self.decode(output, letterbox: letterbox, imageWidth: width, imageHeight: height)
+    } catch {
+      // 形状不对时仍记录原始行，便于排查。
+      PoseDebugRecorder.shared.recordFrame(
+        timestampMilliseconds: timestampMilliseconds, imageWidth: width, imageHeight: height,
+        forwardMilliseconds: forwardMilliseconds, output: output, observations: [],
+        trackingFloor: Self.trackingConfidenceFloor
+      )
+      throw error
+    }
+    PoseDebugRecorder.shared.recordFrame(
+      timestampMilliseconds: timestampMilliseconds, imageWidth: width, imageHeight: height,
+      forwardMilliseconds: forwardMilliseconds, output: output, observations: observations,
+      trackingFloor: Self.trackingConfidenceFloor
+    )
+    return observations
   }
 
   /// 输出行解析 + 反 letterbox；纯函数，输入是模型的 `var_1570`。
@@ -108,7 +138,7 @@ final class YoloPoseDetector: NativePoseDetector {
   ) throws -> [DetectionObservation] {
     let shape = output.shape.map { $0.intValue }
     guard shape.count == 3, shape[0] == 1, shape[2] == outputColumns else {
-      throw YoloPoseDetectorError.unexpectedOutputShape(shape)
+      throw CoreMLPoseDetectorError.unexpectedOutputShape(shape)
     }
     let rows = min(shape[1], maxDetections)
     var observations: [DetectionObservation] = []
@@ -219,7 +249,7 @@ final class YoloPoseDetector: NativePoseDetector {
   }
 }
 
-enum YoloPoseDetectorError: Error, LocalizedError {
+enum CoreMLPoseDetectorError: Error, LocalizedError {
   case modelMissing(String)
   case invalidImage
   case inputBufferFailed
@@ -229,15 +259,15 @@ enum YoloPoseDetectorError: Error, LocalizedError {
   var errorDescription: String? {
     switch self {
     case .modelMissing(let name):
-      return "\(name).mlmodelc is missing from the ChoreoPose resource bundle. Add modules/choreo-pose/ios/Resources/\(name).mlpackage before building iOS; the YOLO engine does not fall back to Vision or MediaPipe."
+      return "\(name).mlmodelc is missing from the ChoreoPose resource bundle. Add modules/choreo-pose/ios/Resources/\(name).mlpackage before building iOS; the Core ML engine does not fall back to Vision or MediaPipe."
     case .invalidImage:
-      return "The decoded video frame has no pixels for the YOLO detector."
+      return "The decoded video frame has no pixels for the pose detector."
     case .inputBufferFailed:
-      return "Could not build the 960×960 letterboxed input buffer for the YOLO model."
+      return "Could not build the 960×960 letterboxed input buffer for the pose model."
     case .outputMissing(let name):
-      return "The YOLO Core ML model did not return the expected output \(name)."
+      return "The Core ML pose model did not return the expected output \(name)."
     case .unexpectedOutputShape(let shape):
-      return "Unexpected YOLO output shape \(shape); expected [1, 300, 57]."
+      return "Unexpected pose output shape \(shape); expected [1, 300, 57]."
     }
   }
 }

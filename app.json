@@ -27,7 +27,8 @@
     "plugins": [
       "expo-asset",
       "expo-image-picker",
-      "expo-video"
+      "expo-video",
+      "./plugins/withIntegritySnapshot"
     ],
     "extra": {
       "eas": {
