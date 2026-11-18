@@ -10,9 +10,14 @@ import { clothingSeparability, precheckProxies } from "./precheck";
 import { prepareVideo, runFrozen, runFrozenSteps } from "./pipeline";
 import type { FrozenResult } from "./pipeline";
 import type { AssignmentOptions } from "./ilp";
-import type { IdentityRawFrame, IdentityVideo } from "./prepare";
+import { IDENTITY_DEFAULTS, mainModelParams } from "./prepare";
+import type { IdentityParams, IdentityRawFrame, IdentityVideo, TrackingMode } from "./prepare";
 
-export { HIST_BINS, HIST_REGIONS, IDENTITY_DEFAULTS } from "./prepare";
+export { DEFAULT_TRACKING_MODE, HIST_BINS, HIST_REGIONS, IDENTITY_DEFAULTS, MAIN_MODEL_DEFAULTS, MAIN_MODEL_MOTION, mainModelParams } from "./prepare";
+export type { TrackingMode } from "./prepare";
+export type { MotionLinkParams } from "./prepare";
+export { TRACKER_DEFAULTS } from "./tracker";
+export type { TrackerParams } from "./tracker";
 export type { IdentityCalibration, IdentityParams, IdentityRawDetection, IdentityRawFrame, IdentityVideo } from "./prepare";
 export { PRECHECK_MIN_PAIRS } from "./precheck";
 export { RECLAIM_DEFAULTS } from "./secondClaim";
@@ -20,13 +25,32 @@ export { CUT_DEFAULTS } from "./combo";
 export { ANCHOR_COUNT, ANCHOR_MIN_GAP_S } from "./anchors";
 export type { FrozenResult } from "./pipeline";
 
-/** Prepare detections (score >= 0.3, NMS 0.7), build tracklets and calibrate colour similarity. */
+/**
+ * Prepare detections (score >= 0.3, NMS 0.7), build tracklets and calibrate colour similarity.
+ *
+ * `colourCues: false` drops every clothing-colour descriptor before preparation, so the rest of
+ * the pipeline takes its existing "no descriptor" path: no appearance z-scores, stitching by
+ * motion only, no appearance assignment / residual-appearance rule, calibration falls back and
+ * the precheck's clothing separability S is not computable. Default true (the frozen design).
+ */
 export function prepareIdentityVideo(
   frames: IdentityRawFrame[],
   imageSize: { width: number; height: number },
-  options?: { hz?: number },
+  options?: { hz?: number; colourCues?: boolean; tracking?: TrackingMode; params?: IdentityParams },
 ): IdentityVideo {
-  return prepareVideo(frames, imageSize, options?.hz ?? 10);
+  const mainModel = options?.colourCues === false;
+  const input = mainModel ? withoutColour(frames) : frames;
+  // 不用颜色时就是主模型，按 tracking 选跟踪方式（见 mainModelParams）；用颜色时保持冻结设计不变。
+  const params = options?.params ?? (mainModel ? mainModelParams(options?.tracking) : IDENTITY_DEFAULTS);
+  return prepareVideo(input, imageSize, options?.hz ?? 10, params);
+}
+
+/** Copy of the frames with every colour descriptor removed (boxes and scores unchanged). */
+export function withoutColour(frames: IdentityRawFrame[]): IdentityRawFrame[] {
+  return frames.map((frame) => ({
+    ...frame,
+    detections: frame.detections.map((detection) => ({ ...detection, hist: null, valid: null })),
+  }));
 }
 
 /** 5 s candidate grid (sparse_annotate.grid_pts) from the first frame's pts to the last frame's pts. */
@@ -89,6 +113,84 @@ export interface RunIdentityOptions {
   debug?: boolean;
   /** branch-and-bound node budget of the assignment solver */
   ilp?: AssignmentOptions;
+  /**
+   * Colour as a fallback only (the analysis entry's test toggle). `video` is then expected to be
+   * prepared with `colourCues: false` (the main model: position / motion only), and this is the
+   * same detections prepared with colour. The colour run is used only for detections the main
+   * model left without a number, see mergeColourFallback.
+   */
+  colourFallback?: IdentityVideo;
+}
+
+/**
+ * Main model first, colour only as a fallback. Every label of `main` is kept as is. A labelled
+ * piece of the colour run may only fill detections `main` left unlabelled, and is dropped as a
+ * whole when it contradicts the main model anywhere: a detection of the piece that `main` gave a
+ * different number, or a frame where `main` already uses the piece's number on another box.
+ * Both runs must come from the same detections (same boxes, same order).
+ */
+export function mergeColourFallback(
+  main: IdentityResult,
+  colourVideo: IdentityVideo,
+  colour: FrozenResult,
+): { labels: IdentityLabel[]; added: number; acceptedPieces: number; rejectedPieces: number } {
+  const key = (pos: number, det: number) => pos * 65536 + det;
+  const mainOf = new Map<number, number>();
+  const usedInFrame = new Map<number, Set<number>>();
+  for (const label of main.labels) {
+    mainOf.set(key(label.pos, label.det), label.dancer);
+    let used = usedInFrame.get(label.pos);
+    if (!used) usedInFrame.set(label.pos, (used = new Set()));
+    used.add(label.dancer);
+  }
+  const { pieces, labels: pieceLabels } = colour.final;
+  const detsOf = new Map<number, number[]>();
+  for (let g = 0; g < colourVideo.detectionCount; g += 1) {
+    const pid = pieces.pidOfDet[g];
+    if (pid < 0 || !pieceLabels.has(pid)) continue;
+    const list = detsOf.get(pid);
+    if (list) list.push(g);
+    else detsOf.set(pid, [g]);
+  }
+  const added: IdentityLabel[] = [];
+  let acceptedPieces = 0;
+  let rejectedPieces = 0;
+  for (const pid of Array.from(detsOf.keys()).sort((a, b) => a - b)) {
+    const dancer = pieceLabels.get(pid) as number;
+    const fill: IdentityLabel[] = [];
+    let ok = true;
+    for (const g of detsOf.get(pid) as number[]) {
+      const pos = colourVideo.detPos[g];
+      const det = colourVideo.detRawIndex[g];
+      const own = mainOf.get(key(pos, det));
+      if (own !== undefined) {
+        if (own !== dancer) { ok = false; break; }
+        continue;
+      }
+      if (usedInFrame.get(pos)?.has(dancer)) { ok = false; break; }
+      fill.push({ pos, det, dancer, source: "appearance" });
+    }
+    if (!ok) { rejectedPieces += 1; continue; }
+    if (fill.length) acceptedPieces += 1;
+    added.push(...fill);
+  }
+  const labels = main.labels.concat(added).sort((a, b) => a.pos - b.pos || a.det - b.det);
+  return { labels, added: added.length, acceptedPieces, rejectedPieces };
+}
+
+function withColourFallback(main: IdentityResult, colourVideo: IdentityVideo, colour: FrozenResult): IdentityResult {
+  const merged = mergeColourFallback(main, colourVideo, colour);
+  return {
+    ...main,
+    labels: merged.labels,
+    stats: {
+      ...main.stats,
+      labelledDetections: merged.labels.length,
+      labelledAppearance: merged.added,
+      colourFallbackPieces: merged.acceptedPieces,
+      colourFallbackRejected: merged.rejectedPieces,
+    },
+  };
 }
 
 /** Run the frozen pipeline; dancers are numbered 1..K and `clicks[].points[].dancer` uses the same numbers. */
@@ -104,15 +206,24 @@ export async function runIdentityAsync(
   control: { pause: () => Promise<void>; isCurrent?: () => boolean; onStep?: (done: number) => void },
   options?: RunIdentityOptions,
 ): Promise<IdentityResult | null> {
-  const steps = runFrozenSteps(video, K, clicks, { ilp: options?.ilp });
   let done = 0;
-  for (let step = steps.next(); ; step = steps.next()) {
-    if (step.done) return toIdentityResult(video, step.value, options?.debug === true);
-    done += 1;
-    control.onStep?.(done);
-    await control.pause();
-    if (control.isCurrent && !control.isCurrent()) return null;
-  }
+  const drainAsync = async (target: IdentityVideo): Promise<FrozenResult | null> => {
+    const steps = runFrozenSteps(target, K, clicks, { ilp: options?.ilp });
+    for (let step = steps.next(); ; step = steps.next()) {
+      if (step.done) return step.value;
+      done += 1;
+      control.onStep?.(done);
+      await control.pause();
+      if (control.isCurrent && !control.isCurrent()) return null;
+    }
+  };
+  const mainRun = await drainAsync(video);
+  if (!mainRun) return null;
+  const main = toIdentityResult(video, mainRun, options?.debug === true);
+  if (!options?.colourFallback) return main;
+  const colourRun = await drainAsync(options.colourFallback);
+  if (!colourRun) return null;
+  return withColourFallback(main, options.colourFallback, colourRun);
 }
 
 export function runIdentity(
@@ -122,7 +233,10 @@ export function runIdentity(
   options?: RunIdentityOptions,
 ): IdentityResult {
   const result = runFrozen(video, K, clicks, { ilp: options?.ilp });
-  return toIdentityResult(video, result, options?.debug === true);
+  const main = toIdentityResult(video, result, options?.debug === true);
+  if (!options?.colourFallback) return main;
+  const colourRun = runFrozen(options.colourFallback, K, clicks, { ilp: options?.ilp });
+  return withColourFallback(main, options.colourFallback, colourRun);
 }
 
 export function toIdentityResult(video: IdentityVideo, result: FrozenResult, debug = false): IdentityResult {

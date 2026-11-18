@@ -192,6 +192,14 @@ export interface IdentityRunMeta {
   method: "anchored-offline-colour-v1";
   detectionSource: "native" | "mock";
   detectionFps: number;
+  /**
+   * 这次推断有没有用服装颜色（分析入口的测试开关）。主模型（位置和动作）永远优先；
+   * true 时颜色只给主模型没编上号的检测补号，false 时完全不用颜色。
+   * 旧项目没有这个字段：当时颜色和动作一起参与推断（颜色优先），也记为 true。
+   */
+  colourCues?: boolean;
+  /** 主模型的跟踪方式（分析入口的选项）：自动 / 积极 / 保守。旧项目没有这个字段，当时都是保守。 */
+  tracking?: "auto" | "tracker" | "conservative";
   /** 点名时刻（秒）与每个时刻有效的点击数。 */
   anchorTimes: number[];
   usableClicks: number[];

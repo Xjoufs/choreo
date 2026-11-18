@@ -16,7 +16,8 @@ import {
   STUDIO_COLORS,
   STUDIO_SPACE,
 } from "../constants/theme";
-import { useAutoFormationAnalysis } from "../hooks/useAutoFormationAnalysis";
+import { DEFAULT_COLOUR_CUES, useAutoFormationAnalysis } from "../hooks/useAutoFormationAnalysis";
+import { DEFAULT_TRACKING_MODE, type TrackingMode } from "../cv/identity";
 import { useProjectFileActions } from "../hooks/useProjectFileActions";
 import ProjectChangeDialog from "../components/workflow/ProjectChangeDialog";
 import { useVideoPicker } from "../hooks/useVideoPicker";
@@ -43,6 +44,8 @@ export default function GuidedProjectEditor() {
   const [calibrationPoints, setCalibrationPoints] = useState<StagePoint[]>([]);
   const [isPreparingVideo, setIsPreparingVideo] = useState(false);
   const [inputError, setInputError] = useState<string | null>(null);
+  const [colourCues, setColourCues] = useState(DEFAULT_COLOUR_CUES);
+  const [tracking, setTracking] = useState<TrackingMode>(DEFAULT_TRACKING_MODE);
   const pickRequest = useRef(0);
   const sourceRevision = useRef(choreo.sourceRevision);
   sourceRevision.current = choreo.sourceRevision;
@@ -331,9 +334,13 @@ export default function GuidedProjectEditor() {
               editorDispatch({ type: "SET_PLAYING", payload: false });
               editorDispatch({ type: "SET_CURRENT_TIME", payload: 0 });
               setIsPreparingVideo(false);
-              void analysis.run(choreo.videoInfo);
+              void analysis.run(choreo.videoInfo, undefined, { colourCues, tracking });
             }
           }}
+          colourCues={colourCues}
+          onToggleColourCues={setColourCues}
+          tracking={tracking}
+          onChangeTracking={setTracking}
           onReviewFormations={choreo.autoAnalysis || choreo.analysisPreview || choreo.choreography.formations.length > 0
             ? () => setIsPreparingVideo(false)
             : undefined}

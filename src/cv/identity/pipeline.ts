@@ -13,6 +13,7 @@ import { IDENTITY_DEFAULTS, buildTracklets, prepareFrames } from "./prepare";
 import type { IdentityParams, IdentityRawFrame, IdentityVideo } from "./prepare";
 import { RECLAIM_DEFAULTS } from "./secondClaim";
 import type { ReclaimParams } from "./secondClaim";
+import { trackDetections } from "./tracker";
 import { chainTrackSet, mapSeeds, stitch } from "./stitch";
 import type { SeedSelection, StitchResult, TrackSet } from "./stitch";
 
@@ -23,7 +24,8 @@ export function prepareVideo(
   params: IdentityParams = IDENTITY_DEFAULTS,
 ): IdentityVideo {
   const prepared = prepareFrames(frames, params);
-  const { tracklets, trackletOf } = buildTracklets(prepared, params);
+  // 主模型（不用颜色）用带运动预测的跟踪器；用颜色时保持冻结设计的逐帧连框。
+  const { tracklets, trackletOf } = params.tracker ? trackDetections(prepared, params.tracker) : buildTracklets(prepared, params);
   const calibration = calibrate(prepared, tracklets, params);
   const heights = new Float64Array(prepared.detectionCount);
   for (let g = 0; g < prepared.detectionCount; g += 1) heights[g] = prepared.bbox[g * 4 + 3] - prepared.bbox[g * 4 + 1];

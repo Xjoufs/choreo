@@ -91,3 +91,17 @@ export function describeClickProblems(
     return other >= 0 ? `和 ${other + 1} 号点在了同一个人身上` : null;
   });
 }
+
+/** 逐帧编号的覆盖：每帧有编号的人数（最多 K）之和 ÷（K × 帧数）。 */
+export function labelCoverage(labels: Array<{ pos: number; dancer: number }>, frameCount: number, expectedPeople: number): number {
+  if (frameCount <= 0 || expectedPeople <= 0) return 0;
+  const perFrame = new Map<number, Set<number>>();
+  for (const label of labels) {
+    let set = perFrame.get(label.pos);
+    if (!set) perFrame.set(label.pos, (set = new Set()));
+    set.add(label.dancer);
+  }
+  let total = 0;
+  for (const set of perFrame.values()) total += Math.min(set.size, expectedPeople);
+  return total / (expectedPeople * frameCount);
+}

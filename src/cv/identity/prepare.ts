@@ -4,6 +4,9 @@
 // Detections are stored flat ("global detection id" g); a Python ref (pos, n)
 // is g = frameStart[pos] + n.
 
+import { TRACKER_DEFAULTS } from "./tracker";
+import type { TrackerParams } from "./tracker";
+
 export const HIST_REGIONS = 3;
 export const HIST_BINS = 136;
 export const HIST_LENGTH = HIST_REGIONS * HIST_BINS;
@@ -31,6 +34,26 @@ export interface IdentityParams {
   /** grid colour-t60-ax-l60 */
   tau: number;
   linkMargin: number;
+  /**
+   * 主模型（不用颜色）的运动预测接续，2026-11-18 Winter 决定加的产品参数（不属于冻结设计，
+   * 只在开发集上看过，没有留出数据验证）。不设 = 冻结设计原样：只接 motionOnlyGap 以内、且两头都唯一的断开。
+   */
+  motion?: MotionLinkParams;
+  /** 设了就用 tracker.ts 的逐帧多人跟踪器代替 buildTracklets（主模型用）。 */
+  tracker?: TrackerParams;
+}
+
+export interface MotionLinkParams {
+  /** 最长能接上的断开（秒） */
+  maxGap: number;
+  /** 允许的预测误差（以人框高度计）= base + perSecond × 断开秒数 */
+  base: number;
+  perSecond: number;
+  /** 最好的候选必须比第二好的（共用一头的其他候选）近这么多（人框高度），否则当作有歧义、不接 */
+  margin: number;
+  /** 估计速度用的检测数（片段末尾 / 开头），以及速度上限（人框高度 / 秒） */
+  velocitySamples: number;
+  maxSpeed: number;
 }
 
 /** t1_identity.DEFAULTS + grid `colour-t60-ax-l60` (assign_margin = None). */
@@ -57,6 +80,38 @@ export const IDENTITY_DEFAULTS: Readonly<IdentityParams> = Object.freeze({
   tau: 0.6,
   linkMargin: 0.6,
 });
+
+/** 主模型（只按位置和动作）的参数：冻结设计 + 运动预测接续。 */
+export const MAIN_MODEL_MOTION: Readonly<MotionLinkParams> = Object.freeze({
+  maxGap: 1.0,
+  base: 0.35,
+  perSecond: 0.6,
+  margin: 0.35,
+  velocitySamples: 5,
+  maxSpeed: 1.5,
+});
+
+/**
+ * 主模型（不用颜色）的跟踪方式，分析入口让用户选（2026-11-18 Winter：折中，让用户选）。
+ * - conservative 保守：冻结设计的逐帧连框，人一交叉或重叠就断开，认错最少、没编号的最多。
+ * - auto 自动：人分得开时用带速度预测的跟踪器接得更远；周围 0.8 个人高以内有别人、或框互相重叠时，
+ *   退回保守（只接紧挨着的下一帧、预测框 IoU ≥ 0.4）。
+ * - tracker 积极：一律用跟踪器接，覆盖最多，人挤在一起时认错明显变多。
+ * 参数只在开发集（studio-06/08/10）上看过，没有留出数据验证。
+ */
+export type TrackingMode = "auto" | "tracker" | "conservative";
+export const DEFAULT_TRACKING_MODE: TrackingMode = "auto";
+
+export function mainModelParams(mode: TrackingMode = DEFAULT_TRACKING_MODE): IdentityParams {
+  if (mode === "conservative") return IDENTITY_DEFAULTS;
+  const tracker: TrackerParams = mode === "auto"
+    ? { ...TRACKER_DEFAULTS, crowdMinIou: 0.4, crowdRadius: 0.8 }
+    : { ...TRACKER_DEFAULTS };
+  return { ...IDENTITY_DEFAULTS, motion: MAIN_MODEL_MOTION, tracker };
+}
+
+/** 默认跟踪方式下主模型的参数。 */
+export const MAIN_MODEL_DEFAULTS: Readonly<IdentityParams> = Object.freeze(mainModelParams());
 
 export interface IdentityRawDetection {
   bbox: [number, number, number, number];

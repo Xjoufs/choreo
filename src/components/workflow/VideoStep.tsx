@@ -1,5 +1,5 @@
 import { Feather } from "@expo/vector-icons";
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 
 import {
   STUDIO_COLORS,
@@ -10,6 +10,15 @@ import { useChoreography } from "../../state/useChoreography";
 import type { StagePoint } from "../../types";
 import VideoPanel from "../VideoPanel";
 import AnchorNamingPanel, { type AnchorNamingPanelProps } from "./AnchorNamingPanel";
+
+export type TrackingModeChoice = "auto" | "tracker" | "conservative";
+
+/** 分析入口「怎么跟人」三个选项的名字和说明。 */
+export const TRACKING_MODE_TEXT: Record<TrackingModeChoice, { label: string; text: string }> = {
+  auto: { label: "自动", text: "人分得开时按位置和速度接得更远，挤在一起或交叉时改成保守。推荐。" },
+  tracker: { label: "积极", text: "一律按位置和速度往下接，没编号的最少；人挤在一起时更容易认错。" },
+  conservative: { label: "保守", text: "人一靠近就断开，认错最少，但没编号的时段最多。" },
+};
 
 /** 视频太短，或点完名后的预检结果（文案见 docs/video-identity-import.md 2.2）。 */
 export type IdentityNoticeCard =
@@ -63,6 +72,12 @@ export interface VideoStepProps {
   calibrationMode: boolean;
   calibrationPoints: StagePoint[];
   onStartAnalysis: () => void;
+  /** 测试选项：身份推断时用服装颜色辅助认人。不传 onToggleColourCues 时不显示开关。 */
+  colourCues?: boolean;
+  onToggleColourCues?: (value: boolean) => void;
+  /** 主模型的跟踪方式（测试选项）。不传 onChangeTracking 时不显示。 */
+  tracking?: TrackingModeChoice;
+  onChangeTracking?: (mode: TrackingModeChoice) => void;
   onCreateManually: () => void;
   onReviewFormations?: () => void;
   onRelinkVideo: () => void;
@@ -78,6 +93,10 @@ export default function VideoStep({
   calibrationMode,
   calibrationPoints,
   onStartAnalysis,
+  colourCues = false,
+  onToggleColourCues,
+  tracking = "auto",
+  onChangeTracking,
   onCreateManually,
   onReviewFormations,
   onRelinkVideo,
@@ -178,6 +197,53 @@ export default function VideoStep({
           <Text style={styles.mediaText}>你在 3 个时刻点出每位舞者，应用推断其余时间的位置和编号。</Text>
           <Text style={styles.mediaText}>效果最好的视频：舞者 5 人以内、服装容易区分、手机固定、画面明亮、20 秒以上。</Text>
           <Text style={styles.mediaText}>识别结果可以逐段修改。</Text>
+          {onChangeTracking ? (
+            <View style={styles.optionBlock}>
+              <View style={styles.betaRow}>
+                <Text style={styles.optionTitle}>怎么跟人</Text>
+                <Text style={styles.betaTag}>测试</Text>
+              </View>
+              <View accessibilityRole="radiogroup" style={styles.segmentRow}>
+                {(["auto", "tracker", "conservative"] as const).map((mode) => (
+                  <Pressable
+                    key={mode}
+                    accessibilityRole="radio"
+                    accessibilityLabel={`跟人方式：${TRACKING_MODE_TEXT[mode].label}`}
+                    accessibilityState={{ checked: tracking === mode }}
+                    style={[styles.segment, tracking === mode && styles.segmentActive]}
+                    onPress={() => onChangeTracking(mode)}
+                  >
+                    <Text style={[styles.segmentText, tracking === mode && styles.segmentTextActive]}>
+                      {TRACKING_MODE_TEXT[mode].label}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+              <Text style={styles.mediaText}>{TRACKING_MODE_TEXT[tracking].text}点名时尽量选每个人都看得清的时刻，编号会更准。</Text>
+            </View>
+          ) : null}
+          {onToggleColourCues ? (
+            <View style={styles.optionRow}>
+              <View style={styles.optionCopy}>
+                <View style={styles.betaRow}>
+                  <Text style={styles.optionTitle}>用服装颜色辅助认人</Text>
+                  <Text style={styles.betaTag}>测试</Text>
+                </View>
+                <Text style={styles.mediaText}>
+                  {colourCues
+                    ? "已开启：先按位置和动作认人，认不出来的时段再用衣服颜色补编号。服装相近时，补上的编号可能有错。"
+                    : "已关闭：只按位置和动作认人。认错的少，但人被挡住或走散后接不回来，那些时段没有编号。"}
+                </Text>
+              </View>
+              <Switch
+                accessibilityLabel="用服装颜色辅助认人（测试）"
+                accessibilityState={{ checked: colourCues }}
+                value={colourCues}
+                onValueChange={onToggleColourCues}
+                trackColor={{ false: STUDIO_COLORS.hairline, true: STUDIO_COLORS.accent }}
+              />
+            </View>
+          ) : null}
         </View>
       ) : null}
 
@@ -353,6 +419,37 @@ const styles = StyleSheet.create({
     backgroundColor: STUDIO_COLORS.surface,
   },
   betaRow: { flexDirection: "row", alignItems: "center", gap: STUDIO_SPACE.xs },
+  optionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: STUDIO_SPACE.sm,
+    marginTop: STUDIO_SPACE.xs,
+    paddingTop: STUDIO_SPACE.sm,
+    borderTopWidth: 1,
+    borderTopColor: STUDIO_COLORS.hairline,
+  },
+  optionCopy: { flex: 1, gap: STUDIO_SPACE.xxs },
+  optionBlock: {
+    gap: STUDIO_SPACE.xs,
+    marginTop: STUDIO_SPACE.xs,
+    paddingTop: STUDIO_SPACE.sm,
+    borderTopWidth: 1,
+    borderTopColor: STUDIO_COLORS.hairline,
+  },
+  segmentRow: { flexDirection: "row", gap: STUDIO_SPACE.xs },
+  segment: {
+    flex: 1,
+    minHeight: 36,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: STUDIO_COLORS.hairline,
+    borderRadius: STUDIO_RADIUS.control,
+  },
+  segmentActive: { borderColor: STUDIO_COLORS.accent, backgroundColor: STUDIO_COLORS.accentSoft },
+  segmentText: { color: STUDIO_COLORS.muted, fontSize: 13, fontWeight: "700" },
+  segmentTextActive: { color: STUDIO_COLORS.text },
+  optionTitle: { color: STUDIO_COLORS.text, fontSize: 13, fontWeight: "800" },
   betaTag: {
     overflow: "hidden",
     paddingHorizontal: 6,

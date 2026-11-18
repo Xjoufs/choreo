@@ -4,14 +4,16 @@ import { useFocusEffect } from "expo-router";
 
 import {
   anchorBoxesAt,
+  DEFAULT_TRACKING_MODE,
   identityPrecheck,
   prepareIdentityVideo,
   runIdentityAsync,
   selectAnchorTimes,
   type AnchorClicks,
   type IdentityLabel,
+  type TrackingMode,
 } from "../cv/identity";
-import { describeClickProblems, pickNextAnchorTime } from "../cv/anchorChoice";
+import { describeClickProblems, labelCoverage, pickNextAnchorTime } from "../cv/anchorChoice";
 import { describeAnalysisError } from "../utils/analysisErrorText";
 import {
   buildAnchoredAnalysisRun,
@@ -93,6 +95,25 @@ export type IdentityNotice =
 
 export type AnalysisStage = "detecting" | "preparing" | "identifying";
 
+/**
+ * 测试选项「用服装颜色辅助认人」的默认值：关。
+ * 研究里服装相近时颜色容易认错人（studio-06 认错 31 次，同条件下 OSNet 只有 5 次），所以由用户自己打开。
+ */
+export const DEFAULT_COLOUR_CUES = false;
+
+/** 点名总次数上限（Winter 2026-11-18：最多不要超过 6 次）。 */
+export const MAX_NAMINGS = 6;
+/** 3 次点名后覆盖低于这个比例（且没开颜色）就建议再点名。 */
+export const EXTRA_NAMING_COVERAGE = 0.7;
+
+
+export interface AnalysisRunOptions {
+  /** 身份推断时用不用服装颜色；不传时沿用上一次的选择（初始为 DEFAULT_COLOUR_CUES）。 */
+  colourCues?: boolean;
+  /** 主模型的跟踪方式；不传时沿用上一次的选择（初始为 DEFAULT_TRACKING_MODE）。 */
+  tracking?: TrackingMode;
+}
+
 export interface AutoFormationAnalysisController {
   targetSelection: { expectedPeople: number; points: NativePosePoint[] } | null;
   anchorNaming: AnchorNamingState | null;
@@ -117,7 +138,7 @@ export interface AutoFormationAnalysisController {
   status: AutoAnalysisStatus;
   error: string | null;
   engineLabel: string;
-  run: (videoInfo: VideoInfo) => Promise<void>;
+  run: (videoInfo: VideoInfo, presetPeople?: number, options?: AnalysisRunOptions) => Promise<void>;
   apply: () => void;
   retry: () => Promise<void>;
   cancel: () => void;
@@ -260,7 +281,10 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   } | null>(null);
   const noticeRef = useRef<((proceed: boolean) => void) | null>(null);
   const detectionCacheRef = useRef<{ uri: string; sourceRevision: number; detection: VideoDetectionResult } | null>(null);
-  const runRef = useRef<((videoInfo: VideoInfo, presetPeople?: number) => Promise<void>) | null>(null);
+  const runRef = useRef<((videoInfo: VideoInfo, presetPeople?: number, options?: AnalysisRunOptions) => Promise<void>) | null>(null);
+  // 上一次开始分析时选的「用服装颜色辅助认人」；改人数重来、重新分析时沿用。默认关。
+  const colourCuesRef = useRef(DEFAULT_COLOUR_CUES);
+  const trackingRef = useRef<TrackingMode>(DEFAULT_TRACKING_MODE);
   const detectionModuleRef = useRef<VideoDetectionNativeModule | null>(null);
   const selectionRef = useRef<{
     expectedPeople: number; points: NativePosePoint[];
@@ -344,6 +368,8 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     ticket: { sourceRevision: number; requestId: string },
     isCurrent: () => boolean,
     detectionModule: VideoDetectionNativeModule | null,
+    colourCues: boolean,
+    tracking: TrackingMode,
   ) => {
     const fail = (caught: unknown) => {
       if (!isCurrent()) return;
@@ -394,8 +420,18 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       setProgress(null);
       await pause(30);
       if (!isCurrent()) return;
-      const video = prepareIdentityVideo(toIdentityFrames(detection), detection.imageSize, { hz: detection.detectionFps });
-      const plannedCount = selectAnchorTimes(video, expectedPeople).length;
+      // 主模型（位置和动作）永远优先：video 不带颜色。开关打开时另备一份带颜色的，
+      // 只给主模型没编上号的检测补号（见 mergeColourFallback）。
+      const identityFrames = toIdentityFrames(detection);
+      const video = prepareIdentityVideo(identityFrames, detection.imageSize, {
+        hz: detection.detectionFps, colourCues: false, tracking,
+      });
+      const colourVideo = colourCues
+        ? prepareIdentityVideo(identityFrames, detection.imageSize, { hz: detection.detectionFps })
+        : undefined;
+      let plannedCount = selectAnchorTimes(video, expectedPeople).length;
+      let extraOffered = false;
+      let lastCoverage: number | null = null;
       if (plannedCount === 0 || pickNextAnchorTime(video, expectedPeople, [], [], null) === null) {
         throw new Error("没有找到能看清舞者的画面，无法点名。请换一段视频，或手动创建队形。");
       }
@@ -419,6 +455,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       let reference: AnchorNamingState["reference"] = null;
       let interimLabels: IdentityLabel[] | null = null;
       let frameFailures = 0;
+      for (;;) {
       while (chosen.length < plannedCount) {
         const time = pickNextAnchorTime(video, expectedPeople, chosen, rejected, interimLabels);
         if (time === null) break;
@@ -502,14 +539,74 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
           if (!isCurrent()) return;
           try {
             // 分步跑，步骤之间把线程让给界面：转圈不停，取消随时生效。
-            const interim = await runIdentityAsync(video, expectedPeople, clicks, { pause: () => pause(0), isCurrent });
+            const interim = await runIdentityAsync(video, expectedPeople, clicks, { pause: () => pause(0), isCurrent },
+              { colourFallback: colourVideo });
             if (!interim) return;
             interimLabels = interim.labels;
           } catch {
             interimLabels = null; // 推断不出来就退回只看画面的挑法
           }
           if (!isCurrent()) return;
+          // 补点名阶段：每点一次告诉用户补上了多少，够了可以停。
+          if (extraOffered && interimLabels) {
+            const now = labelCoverage(interimLabels, video.frameCount, expectedPeople);
+            const before = lastCoverage ?? now;
+            lastCoverage = now;
+            setStage(null);
+            setLocalStatus("idle");
+            const goOn = await new Promise<boolean>((resolve) => Alert.alert(
+              `现在约 ${Math.round(now * 100)}% 的时间有编号`,
+              `这次点名补上了约 ${Math.max(0, Math.round((now - before) * 100))}%。还可以再点 ${plannedCount - chosen.length} 次，觉得够了就开始推断。`,
+              [
+                { text: "开始推断", style: "cancel", onPress: () => resolve(false) },
+                { text: "继续点名", onPress: () => resolve(true) },
+              ],
+            ));
+            if (!isCurrent()) return;
+            if (!goOn) plannedCount = chosen.length;
+          }
         }
+      }
+      // 人多、没开颜色时，3 次点名之间隔得太远，只靠位置和动作大部分时段编不上号：
+      // 先用已有的点名推断一遍，覆盖太低就建议再点几次（总共最多 MAX_NAMINGS 次）。
+      if (!extraOffered && !colourVideo && clicks.length > 0 && clicks.length === plannedCount && plannedCount < MAX_NAMINGS) {
+        extraOffered = true;
+        setStage("preparing");
+        setLocalStatus("running");
+        await pause(30);
+        if (!isCurrent()) return;
+        let coverage: number | null = null;
+        try {
+          const interim = await runIdentityAsync(video, expectedPeople, clicks, { pause: () => pause(0), isCurrent });
+          if (!interim) return;
+          interimLabels = interim.labels;
+          coverage = labelCoverage(interim.labels, video.frameCount, expectedPeople);
+          lastCoverage = coverage;
+        } catch {
+          coverage = null;
+        }
+        if (!isCurrent()) return;
+        setStage(null);
+        setLocalStatus("idle");
+        if (coverage !== null && coverage < EXTRA_NAMING_COVERAGE) {
+          const extra = MAX_NAMINGS - plannedCount;
+          const more = await new Promise<boolean>((resolve) => Alert.alert(
+            `建议再点名 ${extra} 次`,
+            `没开服装颜色，只按位置和动作推断时，目前大约只有 ${Math.round(coverage as number * 100)}% 的时间能确定每个人的编号。` +
+            `人多、挤在一起时编号会断，多点几次名可以补上一部分（总共最多 ${MAX_NAMINGS} 次）。`,
+            [
+              { text: "直接推断", style: "cancel", onPress: () => resolve(false) },
+              { text: `再点 ${extra} 次`, onPress: () => resolve(true) },
+            ],
+          ));
+          if (!isCurrent()) return;
+          if (more) {
+            plannedCount = MAX_NAMINGS;
+            continue;
+          }
+        }
+      }
+      break;
       }
       setStage(null);
       setLocalStatus("idle");
@@ -523,8 +620,8 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         throw new Error(`${neverNamed.join("、")} 号在每个时刻都被标成了看不见，无法识别。请重新分析，每个人至少点到一次。`);
       }
 
-      const precheck = identityPrecheck(video, expectedPeople, clicks);
-      const verdict = deriveIdentityPrecheckTier(expectedPeople, precheck);
+      const precheck = identityPrecheck(colourVideo ?? video, expectedPeople, clicks);
+      const verdict = deriveIdentityPrecheckTier(expectedPeople, precheck, { colourCues });
       const proceed = await askNotice({ kind: "precheck", expectedPeople, tier: verdict.tier, reason: verdict.reason });
       if (!isCurrent()) return;
       if (!proceed) { cancel(); return; }
@@ -533,12 +630,13 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       setLocalStatus("running");
       await pause(50);
       if (!isCurrent()) return;
-      const result = await runIdentityAsync(video, expectedPeople, clicks, { pause: () => pause(0), isCurrent });
+      const result = await runIdentityAsync(video, expectedPeople, clicks, { pause: () => pause(0), isCurrent },
+        { colourFallback: colourVideo });
       if (!result || !isCurrent()) return;
       const analysis = buildAnchoredAnalysisRun({
         detection, inputUri: videoInfo.uri, expectedPeople, labels: result.labels,
         anchorTimes: result.anchorFrameTimes.length === clicks.length ? result.anchorFrameTimes : clicks.map((click) => click.pts),
-        usableClicks: result.usableClicks, consistencyCuts: result.cuts, precheck, tier: verdict.tier,
+        usableClicks: result.usableClicks, consistencyCuts: result.cuts, precheck, tier: verdict.tier, colourCues, tracking,
         targetPoints: firstPoints.map((point) => ({ ...(point as NativePosePoint) })),
         calibration: latestState.current.calibration,
       });
@@ -565,7 +663,11 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     }
   }, [askNotice, cancel, dispatch]);
 
-  const run = useCallback(async (videoInfo: VideoInfo, presetPeople?: number) => {
+  const run = useCallback(async (videoInfo: VideoInfo, presetPeople?: number, options?: AnalysisRunOptions) => {
+    const colourCues = options?.colourCues ?? colourCuesRef.current;
+    colourCuesRef.current = colourCues;
+    const tracking = options?.tracking ?? trackingRef.current;
+    trackingRef.current = tracking;
     namingRef.current?.resolve(null);
     namingRef.current = null;
     setAnchorNaming(null);
@@ -589,7 +691,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     const detectionModule = loadVideoDetectionModule();
     detectionModuleRef.current = detectionModule;
     if (supportsVideoDetection(detectionModule) || (!detectionModule && isMockVideoDetectionEnabled())) {
-      await runAnchored(videoInfo, expectedPeople, ticket, isCurrent, detectionModule);
+      await runAnchored(videoInfo, expectedPeople, ticket, isCurrent, detectionModule, colourCues, tracking);
       return;
     }
 

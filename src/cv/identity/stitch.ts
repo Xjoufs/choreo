@@ -5,6 +5,7 @@ import { makeSamples, zScore } from "./appearance";
 import type { AppearanceContext } from "./appearance";
 import { bisectRight } from "./numeric";
 import { iou } from "./prepare";
+import type { MotionLinkParams } from "./prepare";
 
 /** A partition of the prepared detections into tracks (tracklets, chains or cut chains). */
 export interface TrackSet {
@@ -212,7 +213,10 @@ export function stitch(
     const margin = c.score - best;
     if (margin >= P.linkMargin && accept(c)) appearanceLinks += 1;
   }
-  for (let ci = 0; ci < cands.length; ci += 1) {
+  if (P.motion) {
+    motionLinks = predictedMotionLinks(ctx, tracklets, start, end, cands, byE, byS, nxt, prv, accept, P.motion);
+  }
+  for (let ci = 0; ci < cands.length && !P.motion; ci += 1) {
     const c = cands[ci];
     if (c.z !== null || nxt[c.e] >= 0 || prv[c.s] >= 0) continue;
     if (
@@ -233,6 +237,99 @@ export function stitch(
     chains.push(members);
   }
   return { chains, candidates: cands.length, appearanceLinks, motionLinks };
+}
+
+/** 片段一头的中心与速度（人框中心，像素 / 秒）；检测太少时速度为 0。 */
+function edgeMotion(
+  ctx: AppearanceContext,
+  refs: Int32Array,
+  atEnd: boolean,
+  samples: number,
+): { x: number; y: number; h: number; vx: number; vy: number } {
+  const { bbox, pts, detPos } = ctx;
+  const centre = (g: number) => [(bbox[g * 4] + bbox[g * 4 + 2]) / 2, (bbox[g * 4 + 1] + bbox[g * 4 + 3]) / 2];
+  const edge = atEnd ? refs[refs.length - 1] : refs[0];
+  const [x, y] = centre(edge);
+  const h = bbox[edge * 4 + 3] - bbox[edge * 4 + 1];
+  const n = Math.min(samples, refs.length);
+  if (n < 2) return { x, y, h, vx: 0, vy: 0 };
+  const other = atEnd ? refs[refs.length - n] : refs[n - 1];
+  const dt = Math.abs(pts[detPos[edge]] - pts[detPos[other]]);
+  if (dt <= 1e-6) return { x, y, h, vx: 0, vy: 0 };
+  const [ox, oy] = centre(other);
+  // 速度一律按时间正向（从早到晚）
+  const vx = atEnd ? (x - ox) / dt : (ox - x) / dt;
+  const vy = atEnd ? (y - oy) / dt : (oy - y) / dt;
+  return { x, y, h, vx, vy };
+}
+
+/**
+ * 主模型的运动预测接续（不用颜色）：按片段末尾的速度往前推、按下一段开头的速度往回推，
+ * 两个预测与实际位置的平均误差（以人框高度计）就是这条候选的代价。从代价最小的开始接，
+ * 只有在误差不超过 base + perSecond × 断开秒数、并且比共用一头的其他候选都近 margin 以上时才接；
+ * 有歧义（两个人都可能）就不接，留给后面的规则或颜色补号。
+ */
+function predictedMotionLinks(
+  ctx: AppearanceContext,
+  tracklets: Int32Array[],
+  start: Float64Array,
+  end: Float64Array,
+  cands: StitchCandidate[],
+  byE: number[][],
+  byS: number[][],
+  nxt: Int32Array,
+  prv: Int32Array,
+  accept: (c: StitchCandidate) => boolean,
+  M: MotionLinkParams,
+): number {
+  const ends = new Map<number, ReturnType<typeof edgeMotion>>();
+  const starts = new Map<number, ReturnType<typeof edgeMotion>>();
+  const endOf = (t: number) => {
+    let m = ends.get(t);
+    if (!m) ends.set(t, (m = edgeMotion(ctx, tracklets[t], true, M.velocitySamples)));
+    return m;
+  };
+  const startOf = (t: number) => {
+    let m = starts.get(t);
+    if (!m) starts.set(t, (m = edgeMotion(ctx, tracklets[t], false, M.velocitySamples)));
+    return m;
+  };
+  const cost = new Float64Array(cands.length).fill(Infinity);
+  for (let ci = 0; ci < cands.length; ci += 1) {
+    const c = cands[ci];
+    if (c.z !== null) continue;
+    const gap = start[c.s] - end[c.e];
+    if (gap > M.maxGap + 1e-9) continue;
+    const a = endOf(c.e);
+    const b = startOf(c.s);
+    const h = Math.max(a.h, b.h, 1e-6);
+    const clamp = (vx: number, vy: number) => {
+      const speed = Math.hypot(vx, vy) / h;
+      const k = speed > M.maxSpeed ? M.maxSpeed / speed : 1;
+      return [vx * k, vy * k];
+    };
+    const [avx, avy] = clamp(a.vx, a.vy);
+    const [bvx, bvy] = clamp(b.vx, b.vy);
+    const forward = Math.hypot(a.x + avx * gap - b.x, a.y + avy * gap - b.y);
+    const backward = Math.hypot(b.x - bvx * gap - a.x, b.y - bvy * gap - a.y);
+    cost[ci] = (forward + backward) / 2 / h;
+  }
+  const order: number[] = [];
+  for (let ci = 0; ci < cands.length; ci += 1) if (Number.isFinite(cost[ci])) order.push(ci);
+  order.sort((p, q) => cost[p] - cost[q] || p - q);
+  let links = 0;
+  for (const ci of order) {
+    const c = cands[ci];
+    if (nxt[c.e] >= 0 || prv[c.s] >= 0) continue;
+    const gap = start[c.s] - end[c.e];
+    if (cost[ci] > M.base + M.perSecond * gap + 1e-9) continue;
+    let rival = Infinity;
+    for (const oi of byE[c.e]) if (oi !== ci && prv[cands[oi].s] < 0) rival = Math.min(rival, cost[oi]);
+    for (const oi of byS[c.s]) if (oi !== ci && nxt[cands[oi].e] < 0) rival = Math.min(rival, cost[oi]);
+    if (rival - cost[ci] < M.margin) continue;
+    if (accept(c)) links += 1;
+  }
+  return links;
 }
 
 /** Rows of `chain_records`: the chain partition as a TrackSet. */

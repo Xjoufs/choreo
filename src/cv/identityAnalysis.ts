@@ -76,14 +76,24 @@ export interface IdentityPrecheckVerdict {
   reason: string | null;
 }
 
+/** 没开颜色、也没有别的问题时「一般」档写的原因。 */
+export const COLOUR_OFF_REASON = "未使用服装颜色，只按位置和动作推断编号；人被挡住或走散后接不回来，那些时段不会有编号";
+
 /** 点完名之后的三档（预检规则 3.3）。 */
 export function deriveIdentityPrecheckTier(
   expectedPeople: number,
   precheck: IdentityPrecheck,
+  options?: { colourCues?: boolean },
 ): IdentityPrecheckVerdict {
   const hints = deriveIdentityHints(expectedPeople, precheck);
   const occluded = hints.includes("occlusion");
   const large = expectedPeople >= LARGE_GROUP;
+  // 没开颜色时服装可分度 S 与这次推断无关（也算不出来），只按遮挡 / 多人 / 人数分档。
+  if (options?.colourCues === false) {
+    if (occluded) return { tier: "poor", reason: "舞者大部分时间互相遮挡" };
+    if (hints.length > 0) return { tier: "fair", reason: IDENTITY_HINT_TEXT[hints[0]] };
+    return { tier: "fair", reason: COLOUR_OFF_REASON };
+  }
   // 可比的（时刻, 舞者）对少于 4 时 S 视为算不出来（预检规则 3.5）。
   if (precheck.S === null || precheck.comparablePairs < PRECHECK_MIN_PAIRS) {
     return occluded
@@ -999,6 +1009,10 @@ export interface AnchoredRunInput {
   consistencyCuts: number;
   precheck: IdentityPrecheck;
   tier: IdentityPrecheckTier;
+  /** 这次推断有没有用服装颜色；不传视为用了（旧行为）。 */
+  colourCues?: boolean;
+  /** 主模型的跟踪方式；不传就不记。 */
+  tracking?: "auto" | "tracker" | "conservative";
   /** 每位舞者第一次被点到的位置（归一化），按编号排列。 */
   targetPoints: NativePosePoint[];
   calibration: StageCalibration | null;
@@ -1017,6 +1031,8 @@ export function buildAnchoredAnalysisRun(input: AnchoredRunInput): AutoFormation
     method: IDENTITY_METHOD,
     detectionSource: input.detection.source,
     detectionFps: input.detection.detectionFps,
+    colourCues: input.colourCues !== false,
+    ...(input.tracking ? { tracking: input.tracking } : {}),
     anchorTimes: [...input.anchorTimes],
     usableClicks: [...input.usableClicks],
     precheck: {
