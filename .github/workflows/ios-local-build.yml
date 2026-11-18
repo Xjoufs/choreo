@@ -28,11 +28,14 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
-      - name: Select Xcode 16
-        run: sudo xcode-select -s /Applications/Xcode_16.4.app || sudo xcode-select -s /Applications/Xcode_16.app
+      # SDK 54 推荐 Xcode 26（与 EAS 云端镜像一致），没有时退回 16.4（最低要求 16.1）
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.0.app || sudo xcode-select -s /Applications/Xcode_16.4.app
+          xcodebuild -version
 
       - name: Check EXPO_TOKEN
         run: |
