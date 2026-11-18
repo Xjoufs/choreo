@@ -142,6 +142,11 @@ export type ChoreographyAction =
   | { type: "INSERT_FORMATION"; payload: Formation }
   | { type: "RENAME_FORMATION"; payload: { formationId: string; name: string } }
   | { type: "UPDATE_FORMATION_DANCERS"; payload: { formationId: string; dancers: FormationDancer[] } }
+  /**
+   * 对调两个编号：从 time 起的所有队形（或只对 formationId 这一个队形），a 号与 b 号互换站位。
+   * 只换位置相关的字段，编号、名字、颜色留在原编号上；其他手动改动都保留。可用 UNDO_FORMATION_EDIT 撤销。
+   */
+  | { type: "SWAP_DANCERS_FROM"; payload: { time: number; a: number; b: number; formationId?: string } }
   | { type: "SET_FORMATION_TIME"; payload: { formationId: string; videoTime: number } }
   | { type: "SET_DANCER_COLOR"; payload: { dancerId: number; color: string } }
   | { type: "SET_DANCER_COLORS"; payload: { dancerIds: number[]; color: string } }
@@ -208,6 +213,24 @@ const NAME_SHAPE_SEPARATOR = " · ";
  * 名字还是「队形 3 · 2-1-2」这种自动格式时只换 " · " 后面的部分。
  * 没有形状信息的（手动建的）队形、后缀已被用户改掉的名字都不动。
  */
+/** a 号与 b 号互换站位（位置、前后层、跟踪信息）；编号、名字、颜色不动。两人缺一个时原样返回。 */
+export function swapDancerPlacement(dancers: FormationDancer[], a: number, b: number): FormationDancer[] {
+  const da = dancers.find((d) => d.id === a);
+  const db = dancers.find((d) => d.id === b);
+  if (!da || !db) return dancers;
+  const placement = (d: FormationDancer) => ({
+    x: d.x, y: d.y, depthLayer: d.depthLayer, depthUncertain: d.depthUncertain,
+    trackId: d.trackId, trackingState: d.trackingState, identityConfidence: d.identityConfidence,
+  });
+  const clean = (d: FormationDancer) => {
+    const out = { ...d } as Record<string, unknown>;
+    for (const key of Object.keys(out)) if (out[key] === undefined) delete out[key];
+    return out as unknown as FormationDancer;
+  };
+  return dancers.map((d) => d.id === a ? clean({ ...d, ...placement(db) })
+    : d.id === b ? clean({ ...d, ...placement(da) }) : d);
+}
+
 function withShapeOfDancers(formation: Formation, dancers: FormationDancer[]): Formation {
   const next = { ...formation, dancers, isManuallyEdited: true };
   if (formation.shape === undefined) return next;
@@ -393,6 +416,25 @@ export function choreographyReducer(
               : f,
           ),
         },
+      });
+    }
+    case "SWAP_DANCERS_FROM": {
+      const { time, a, b, formationId } = action.payload;
+      if (a === b) return state;
+      let changed = false;
+      const formations = state.choreography.formations.map((formation) => {
+        const inScope = formationId !== undefined
+          ? formation.formationId === formationId
+          : formation.videoTime >= time - 0.02;
+        if (!inScope) return formation;
+        const swapped = swapDancerPlacement(formation.dancers, a, b);
+        if (swapped === formation.dancers) return formation;
+        changed = true;
+        return { ...formation, dancers: swapped, isManuallyEdited: true };
+      });
+      if (!changed) return state;
+      return withFormationEditHistory(state, {
+        choreography: { ...state.choreography, formations },
       });
     }
     case "SET_DANCER_COLOR":

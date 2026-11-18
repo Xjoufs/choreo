@@ -519,6 +519,8 @@ export const SAME_FORMATION_DISTANCE = 0.22;
  * 只看平均值时，一个人走到新位置、其余人不动，会被摊薄成很小的站位差而算成同一个队形；所以每个人也要各自在这个范围内。
  */
 export const ONE_DANCER_DISTANCE = 0.6;
+/** 两个站定段之间没有一帧换位时，合并用的平均站位差上限（比 SAME_FORMATION_DISTANCE 宽）。 */
+export const ADJACENT_FORMATION_DISTANCE = 0.3;
 /** 比较站位时每个人的脚点先取前后这么多秒内的中位数，压掉检测抖动和起跳（每秒 10 帧时是前后各 2 帧，每秒 1 帧时不起作用）。 */
 const POSITION_SMOOTH_SECONDS = 0.2;
 
@@ -698,8 +700,12 @@ export function frameMotionOf(
     const pairs = evenly(a.frames, 40).flatMap((first) => evenly(b.frames, 40).map((second) => between(first, second)));
     // 试过再加一种「左右没挪、前后顺序没变就并」（2026-11-18）：studio-10 第 50–60 秒是同一排人从 V 字变成一字，
     // studio-08 第 86–88 秒 4 号从前排退回一排，这种只差前后的变化会被并掉，所以没有采用。
+    // 两段紧挨着（中间一帧换位都没有）时放宽到 ADJACENT_FORMATION_DISTANCE：这种断点是慢慢挪出来的，
+    // 不是走位。开发集上因此并上的有 studio-10 第 87–96 秒（趴地到跪起）、studio-08 第 26–34、99–114 秒
+    // （同一排人原地动），对过截图都是同一个队形；studio-08 第 154–161、182–197 秒也会并，没对过截图。
+    const layoutLimit = gap === 0 ? ADJACENT_FORMATION_DISTANCE : SAME_FORMATION_DISTANCE;
     if (spans(a) && gap <= maxGapFrames &&
-        median(pairs.map((pair) => pair?.layout ?? Infinity)) <= SAME_FORMATION_DISTANCE &&
+        median(pairs.map((pair) => pair?.layout ?? Infinity)) <= layoutLimit &&
         median(pairs.map((pair) => pair?.worst ?? Infinity)) <= ONE_DANCER_DISTANCE) {
       for (let index = indexOf.get(a.frames[a.frames.length - 1].timestamp)! + 1; index <= indexOf.get(b.frames[b.frames.length - 1].timestamp)!; index += 1) {
         const entry = out.get(sorted[index].timestamp)!;

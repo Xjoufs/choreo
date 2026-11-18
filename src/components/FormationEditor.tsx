@@ -91,6 +91,7 @@ export default function FormationEditor({
     addDancer,
     moveDancer,
     updateDancers,
+    swapDancers,
     deleteDancer,
     renameDancer,
     setDancerDepthLayer,
@@ -666,7 +667,8 @@ export default function FormationEditor({
         {tool === "positions" && <>
           {selection.length === 1 && <Text style={workspaceStyles.coordinates}>X {selection[0].x.toFixed(2)} · Y {selection[0].y.toFixed(2)}</Text>}
           {([ ["左", -0.5, 0, "arrow-left"], ["右", 0.5, 0, "arrow-right"], ["上", 0, -0.5, "arrow-up"], ["下", 0, 0.5, "arrow-down"] ] as const).map(([label, dx, dy, icon]) => action(`向${label}微调 0.5`, icon, () => changeSelection(d => ({ ...d, x: d.x + dx, y: d.y + dy })), !selection.length))}
-          {action("交换位置", "shuffle", () => changeSelection((d, i) => ({ ...d, x: selection[1 - i].x, y: selection[1 - i].y })), selection.length !== 2)}
+          {action("交换位置（仅此队形）", "shuffle", () => swapDancers(selection[0].id, selection[1].id, "formation"), selection.length !== 2)}
+          {action("从此起对调编号", "repeat", () => swapDancers(selection[0].id, selection[1].id, "fromHere"), selection.length !== 2)}
         </>}
         {tool === "presets" && <>{action("横排", "minus", () => preset("line"), selection.length < 2)}{action("竖排", "more-vertical", () => preset("column"), selection.length < 2)}{action("圆形", "circle", () => preset("circle"), selection.length < 2)}</>}
         {tool === "actions" && <>

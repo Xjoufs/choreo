@@ -371,7 +371,19 @@ export function useFormationEditor(
 
   /* ── API ──────────────────────────────────────────────── */
 
+  /** 对调两个编号的站位：只此队形，或从此队形起往后的所有队形。编号、名字、颜色不动。 */
+  const swapDancers = useCallback((a: number, b: number, scope: "formation" | "fromHere") => {
+    if (!selectedFormation) return;
+    dispatch({
+      type: "SWAP_DANCERS_FROM",
+      payload: scope === "formation"
+        ? { time: selectedFormation.videoTime, a, b, formationId: selectedFormation.formationId }
+        : { time: selectedFormation.videoTime, a, b },
+    });
+  }, [dispatch, selectedFormation]);
+
   return {
+    swapDancers,
     /** 当前选中的 Formation 对象，无选中时 null */
     selectedFormation,
     /** 当前选中的 formationId */

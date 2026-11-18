@@ -4,7 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent }
 
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE } from "../../constants/theme";
 import { buildFormationTimeline, timelineDuration } from "../../cv/formationTimeline";
-import { canSwapAppliedAnalysis, describeIdentityCoverage } from "../../cv/identityAnalysis";
+import { describeIdentityCoverage } from "../../cv/identityAnalysis";
 import { useDancerReference } from "../../hooks/useDancerReference";
 import { useChoreography } from "../../state/useChoreography";
 import { useEditor, useEditorDispatch } from "../../state/useEditor";
@@ -140,10 +140,11 @@ export default function ReviewStep({
   const identityRun = coverageRun?.identity ?? null;
   const correctablePreview = state.reviewSource === "preview" && state.analysisPreview?.identity &&
     state.analysisPreview.applicationStatus === "preview" ? state.analysisPreview : null;
-  // 采用之后，只要还没手动改过队形，仍然可以对调编号。
+  // 采用之后仍然可以对调编号。
   const appliedIdentity = state.reviewSource !== "preview" && state.autoAnalysis?.identity &&
     state.autoAnalysis.applicationStatus === "applied" ? state.autoAnalysis : null;
-  const correctableRun = correctablePreview ?? (appliedIdentity && canSwapAppliedAnalysis(state) ? appliedIdentity : null);
+  // 手动改过队形以后也能对调：这时直接在作品的队形上交换两人站位（手动改动保留），不再重建分析结果。
+  const correctableRun = correctablePreview ?? appliedIdentity;
   const identityAnalysis = correctablePreview ?? appliedIdentity;
   const hasPlayableVideo = state.videoStatus === "loaded" &&
     Boolean(state.videoInfo?.uri && !state.videoInfo.uri.startsWith("mock://"));
@@ -468,8 +469,7 @@ export default function ReviewStep({
               onUndo={onUndoSwap}
               canUndo={canUndoSwap}
               reference={reference}
-              lockedReason={correctableRun && onSwapDancers ? undefined
-                : "已经手动改过队形，不能再整体对调编号（会冲掉你的修改）。编号有错请在编辑页逐个改，或重新分析。"}
+              lockedReason={correctableRun && onSwapDancers ? undefined : "现在不能对调编号。"}
             />
           </View>
         ) : null}

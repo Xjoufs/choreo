@@ -833,7 +833,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   }, []);
   const answerIdentityNotice = useCallback((proceed: boolean) => { noticeRef.current?.(proceed); }, []);
   // 对调可以撤销：记下每次对调之前和之后的结果，只有眼下的结果还是那次对调产出的才允许撤。
-  const swapUndoRef = useRef<Array<{ kind: "preview" | "applied"; before: AutoFormationAnalysisRun; after: AutoFormationAnalysisRun }>>([]);
+  const swapUndoRef = useRef<Array<{ kind: "preview" | "applied" | "direct"; before: AutoFormationAnalysisRun; after: AutoFormationAnalysisRun }>>([]);
   const [swapUndoCount, setSwapUndoCount] = useState(0);
   const swapDancersFrom = useCallback((time: number, a: number, b: number) => {
     const current = latestState.current;
@@ -846,9 +846,19 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       setSwapUndoCount(swapUndoRef.current.length);
       return true;
     }
-    // 已经采用：只要还没有手动改过队形，就在采用的结果上对调并整体换掉作品里的队形（可在编辑页撤销）。
+    // 已经采用：没手动改过队形时，在采用的结果上对调并整体换掉作品里的队形（可在编辑页撤销）。
     const applied = current.autoAnalysis;
-    if (!canSwapAppliedAnalysis(current) || !applied) return false;
+    if (!applied?.identity || applied.applicationStatus !== "applied") return false;
+    if (!canSwapAppliedAnalysis(current)) {
+      // 手动改过：直接在作品的队形上交换两人站位，其余手动改动都保留。
+      const hit = current.choreography.formations.some((formation) => formation.videoTime >= time - 0.02 &&
+        formation.dancers.some((d) => d.id === a) && formation.dancers.some((d) => d.id === b));
+      if (a === b || !hit) return false;
+      dispatch({ type: "SWAP_DANCERS_FROM", payload: { time, a, b } });
+      swapUndoRef.current = [...swapUndoRef.current, { kind: "direct", before: applied, after: applied }];
+      setSwapUndoCount(swapUndoRef.current.length);
+      return true;
+    }
     const rebuilt = rebuildWithSwap(applied, current.calibration, time, a, b, {
       current: { formations: current.choreography.formations, transitions: current.formationTransitions },
     });
@@ -864,6 +874,10 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     if (!last) return false;
     swapUndoRef.current = swapUndoRef.current.slice(0, -1);
     setSwapUndoCount(swapUndoRef.current.length);
+    if (last.kind === "direct") {
+      dispatch({ type: "UNDO_FORMATION_EDIT" });
+      return true;
+    }
     if (last.kind === "preview") {
       if (current.analysisPreview !== last.after) return false;
       dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: last.before });
