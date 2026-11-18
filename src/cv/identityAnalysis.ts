@@ -1,0 +1,951 @@
+import { buildAutoFormationAnalysisRun } from "./autoFormationAnalysis";
+import { regularizeFormation } from "./formationShape";
+import { getDepthLayerForStageY } from "../utils/depthUncertainty";
+import { PRECHECK_MIN_PAIRS, type IdentityLabel, type IdentityPrecheck } from "./identity";
+import type { VideoDetectionResult } from "../native/videoDetection";
+import type { StageCalibration } from "../types";
+import type { Formation } from "../types/formation";
+import type {
+  AutoFormationAnalysisRun,
+  IdentityRunMeta,
+  NativePoseFrameDetection,
+  NativePosePerson,
+  NativePosePoint,
+} from "../types/nativePose";
+
+/** 识别设计的名称；颜色描述子替代了研究里的 OSNet，见 docs/video-identity-import.md。 */
+export const IDENTITY_METHOD = "anchored-offline-colour-v1" as const;
+/** 冻结设计：进入身份阶段的检测分数下限（t1_identity.DEFAULTS.min_score）。 */
+export const IDENTITY_MIN_DETECTION_SCORE = 0.3;
+/** 不到 20 秒只放得下 1 个点名时刻，一致性检查无法运行。 */
+export const SHORT_VIDEO_SECONDS = 20;
+/** 服装可分度阈值（2026-11-11 用 OSNet 标定；颜色描述子下未重新标定）。 */
+export const SEPARABILITY_THRESHOLD = 0.2;
+const OCCLUSION_HINT = 0.15;
+const EXTRA_PEOPLE_HINT = 0.5;
+const LARGE_GROUP = 9;
+/** 抽样帧上某位舞者没有编号时，向前后各找这么多秒内最近的一帧。 */
+const NEIGHBOUR_SECONDS = 0.25;
+
+/** 队形数量上限。按时间顺序截断，取小了会丢掉后半段（真机 209 秒的视频正好撞到旧的 16）。 */
+export const MAX_FORMATIONS = 80;
+
+/**
+ * 一帧里最多几位舞者可以没有编号而仍然出队形（缺的人停在最后一次确定的位置、标成不确定）。
+ * 3 人以上允许 1 位，8 人允许 2 位；1–2 人不允许。这是产品侧的取舍，没有研究数据支持。
+ */
+export function maxHeldDancersFor(expectedPeople: number): number {
+  return expectedPeople < 3 ? 0 : Math.max(1, Math.floor(expectedPeople / 4));
+}
+
+export type IdentityPrecheckTier = "good" | "fair" | "poor";
+
+export const IDENTITY_HINT_TEXT = {
+  occlusion: "舞者经常互相遮挡",
+  extraPeople: "画面里有不参与的人，点名时只点主舞",
+  largeGroup: "人数较多",
+} as const;
+
+export type IdentityHint = keyof typeof IDENTITY_HINT_TEXT;
+
+export function isShortVideo(durationSeconds: number): boolean {
+  return Number.isFinite(durationSeconds) && durationSeconds < SHORT_VIDEO_SECONDS;
+}
+
+/** 导入后只做提示、不拦（预检规则 3.3）。 */
+export function deriveIdentityHints(
+  expectedPeople: number,
+  proxies: Pick<IdentityPrecheck, "C" | "U" | "X">,
+): IdentityHint[] {
+  const hints: IdentityHint[] = [];
+  if (proxies.C >= OCCLUSION_HINT || proxies.U >= OCCLUSION_HINT) hints.push("occlusion");
+  if (proxies.X >= EXTRA_PEOPLE_HINT) hints.push("extraPeople");
+  if (expectedPeople >= LARGE_GROUP) hints.push("largeGroup");
+  return hints;
+}
+
+export interface IdentityPrecheckVerdict {
+  tier: IdentityPrecheckTier;
+  /** 「一般」「差」两档要写的原因；「好」为空。 */
+  reason: string | null;
+}
+
+/** 点完名之后的三档（预检规则 3.3）。 */
+export function deriveIdentityPrecheckTier(
+  expectedPeople: number,
+  precheck: IdentityPrecheck,
+): IdentityPrecheckVerdict {
+  const hints = deriveIdentityHints(expectedPeople, precheck);
+  const occluded = hints.includes("occlusion");
+  const large = expectedPeople >= LARGE_GROUP;
+  // 可比的（时刻, 舞者）对少于 4 时 S 视为算不出来（预检规则 3.5）。
+  if (precheck.S === null || precheck.comparablePairs < PRECHECK_MIN_PAIRS) {
+    return occluded
+      ? { tier: "poor", reason: "舞者大部分时间互相遮挡" }
+      : hints.length === 0
+        ? { tier: "fair", reason: "可比较的样本太少，无法预估" }
+        : { tier: "fair", reason: IDENTITY_HINT_TEXT[hints[0]] };
+  }
+  if (precheck.S < SEPARABILITY_THRESHOLD) {
+    return { tier: "poor", reason: large ? "人数较多且服装相近" : "服装相近" };
+  }
+  if (large) return { tier: "fair", reason: IDENTITY_HINT_TEXT.largeGroup };
+  return { tier: "good", reason: null };
+}
+
+function personOf(dancer: number, detection: VideoDetectionResult["frames"][number]["detections"][number]): NativePosePerson {
+  return {
+    targetDancerId: dancer,
+    trackId: `dancer-${dancer}`,
+    trackingState: "tracked",
+    identityConfidence: 1,
+    confidence: detection.score,
+    keypoints: [],
+    // 前后位置按人框底边（鞋底着地处）算，不按脚踝：脚踝在抬脚、被挡时会偏，
+    // 2026-11-11 真机第二段 138 秒的 2-1-2 只有按框底才分得出中间那个人。左右仍取脚踝的平均。
+    footPoint: { x: detection.footPoint.x, y: Math.max(detection.footPoint.y, detection.bbox.y2) },
+    bbox: { ...detection.bbox },
+    needsReview: false,
+  };
+}
+
+/**
+ * 把逐帧编号（10 Hz）变成队形分析用的抽样帧（sampleFps）。
+ * 每个抽样帧：有编号的检测成为该编号的人；某位舞者在这一帧没有编号时，取前后 0.25 秒内最近一帧的那个框；
+ * 仍然没有就留空（该帧记为需复核，不参与生成队形）。全部检测另记在 detectionCandidates 里。
+ */
+export function buildIdentityPoseFrames(
+  detection: VideoDetectionResult,
+  labels: IdentityLabel[],
+  expectedPeople: number,
+  sampleFps: number,
+): NativePoseFrameDetection[] {
+  const byFrame = new Map<number, Map<number, number>>();
+  for (const label of labels) {
+    if (!Number.isInteger(label.dancer) || label.dancer < 1 || label.dancer > expectedPeople) continue;
+    let dancers = byFrame.get(label.pos);
+    if (!dancers) {
+      dancers = new Map();
+      byFrame.set(label.pos, dancers);
+    }
+    // 同一帧同一编号出现两次时都不用（不猜是哪一个）。
+    dancers.set(label.dancer, dancers.has(label.dancer) ? -1 : label.det);
+  }
+  const frames = detection.frames;
+  const lookup = (pos: number, dancer: number) => {
+    const det = byFrame.get(pos)?.get(dancer);
+    return det !== undefined && det >= 0 ? frames[pos]?.detections[det] : undefined;
+  };
+
+  const output: NativePoseFrameDetection[] = [];
+  let nextSampleTime = -Infinity;
+  for (let pos = 0; pos < frames.length; pos += 1) {
+    const frame = frames[pos];
+    if (frame.timestamp + 1e-6 < nextSampleTime) continue;
+    nextSampleTime = (Math.floor(frame.timestamp * sampleFps + 1e-6) + 1) / sampleFps;
+    const persons: NativePosePerson[] = [];
+    for (let dancer = 1; dancer <= expectedPeople; dancer += 1) {
+      let found = lookup(pos, dancer);
+      for (let offset = 1; !found; offset += 1) {
+        const before = pos - offset;
+        const after = pos + offset;
+        const beforeOk = before >= 0 && frame.timestamp - frames[before].timestamp <= NEIGHBOUR_SECONDS + 1e-9;
+        const afterOk = after < frames.length && frames[after].timestamp - frame.timestamp <= NEIGHBOUR_SECONDS + 1e-9;
+        if (!beforeOk && !afterOk) break;
+        found = (beforeOk ? lookup(before, dancer) : undefined) ?? (afterOk ? lookup(after, dancer) : undefined);
+      }
+      if (found) persons.push(personOf(dancer, found));
+    }
+    output.push({
+      timestamp: frame.timestamp,
+      imageSize: { ...detection.imageSize },
+      detectionCount: frame.detections.length,
+      rawDetectionCount: frame.detections.length,
+      detectionCandidates: frame.detections.map((item) => ({
+        confidence: item.score, keypoints: [], bbox: { ...item.bbox }, footPoint: { ...item.footPoint },
+      })),
+      persons,
+      identityBreaks: [],
+      needsReview: persons.length < expectedPeople,
+    });
+  }
+  return output;
+}
+
+/** 靠排除法补上的编号用这个身份置信度标记（识别阶段给出的编号是 1）。 */
+export const GUESSED_IDENTITY_CONFIDENCE = 0.6;
+const FILL_MIN_SCORE = 0.5;
+const FILL_SAME_BOX_IOU = 0.5;
+const FILL_CONTINUITY_SECONDS = 1.5;
+
+function boxIou(a: NativePosePerson["bbox"], b: NativePosePerson["bbox"]): number {
+  const width = Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1);
+  const height = Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1);
+  if (!(width > 0) || !(height > 0)) return 0;
+  const inter = width * height;
+  return inter / ((a.x2 - a.x1) * (a.y2 - a.y1) + (b.x2 - b.x1) * (b.y2 - b.y1) - inter);
+}
+
+/**
+ * 排除法补号：一帧里清楚的人框正好是 K 个、其中几个没有编号、缺的编号也正好是这么多个时，
+ * 把缺的编号给没编号的框。缺一个时没有歧义；缺两个以上时先沿用上一帧补出来的位置（就近），
+ * 上一帧也不知道的按画面从左到右给。补出来的人身份置信度记 0.6，所在队形一律标「待确认」。
+ * 框数和人数对不上（有伴舞、有人被挡）时不补。只读每帧自带的检测框，不重新识别。
+ */
+export function fillUnlabelledByElimination(
+  frames: NativePoseFrameDetection[],
+  expectedPeople: number,
+): NativePoseFrameDetection[] {
+  let previous: { timestamp: number; feet: Map<number, NativePosePoint> } | null = null;
+  return [...frames].sort((a, b) => a.timestamp - b.timestamp).map((frame) => {
+    const present = new Set(frame.persons.map((person) => person.targetDancerId));
+    const missing: number[] = [];
+    for (let dancer = 1; dancer <= expectedPeople; dancer += 1) if (!present.has(dancer)) missing.push(dancer);
+    const strong = (frame.detectionCandidates ?? []).filter((candidate) =>
+      candidate.confidence >= FILL_MIN_SCORE && candidate.bbox && candidate.footPoint);
+    const free = strong.filter((candidate) =>
+      !frame.persons.some((person) => boxIou(person.bbox, candidate.bbox!) > FILL_SAME_BOX_IOU));
+    let result = frame;
+    if (missing.length > 0 && strong.length === expectedPeople && free.length === missing.length &&
+        frame.persons.length + free.length === expectedPeople) {
+      const remaining = [...free].sort((a, b) => a.footPoint!.x - b.footPoint!.x);
+      const assigned = new Map<number, typeof remaining[number]>();
+      const prior = previous && frame.timestamp - previous.timestamp <= FILL_CONTINUITY_SECONDS ? previous.feet : null;
+      if (prior && missing.length > 1) {
+        const pairs = missing.flatMap((dancer) => {
+          const foot = prior.get(dancer);
+          return foot ? remaining.map((candidate) => ({
+            dancer, candidate, distance: Math.hypot(candidate.footPoint!.x - foot.x, candidate.footPoint!.y - foot.y),
+          })) : [];
+        }).sort((a, b) => a.distance - b.distance);
+        for (const pair of pairs) {
+          if (assigned.has(pair.dancer) || !remaining.includes(pair.candidate)) continue;
+          assigned.set(pair.dancer, pair.candidate);
+          remaining.splice(remaining.indexOf(pair.candidate), 1);
+        }
+      }
+      for (const dancer of missing) if (!assigned.has(dancer)) assigned.set(dancer, remaining.shift()!);
+      const filled: NativePosePerson[] = [...assigned].map(([dancer, candidate]) => ({
+        targetDancerId: dancer,
+        trackId: `dancer-${dancer}`,
+        trackingState: "tracked",
+        identityConfidence: GUESSED_IDENTITY_CONFIDENCE,
+        confidence: candidate.confidence,
+        keypoints: [],
+        footPoint: { x: candidate.footPoint!.x, y: Math.max(candidate.footPoint!.y, candidate.bbox!.y2) },
+        bbox: { ...candidate.bbox! },
+        needsReview: false,
+      }));
+      result = {
+        ...frame,
+        persons: [...frame.persons, ...filled].sort((a, b) => (a.targetDancerId ?? 0) - (b.targetDancerId ?? 0)),
+        needsReview: false,
+      };
+    }
+    previous = {
+      timestamp: result.timestamp,
+      feet: new Map(result.persons.flatMap((person) =>
+        person.targetDancerId === undefined ? [] : [[person.targetDancerId, person.footPoint] as const])),
+    };
+    return result;
+  });
+}
+
+/**
+ * 编号覆盖怎么跟用户说：只把「识别本身给每个人都编了号」的画面算作认出来了；
+ * 靠排除法补号或沿用上一次位置的另算，留空的再另算。旧结果没有 completeFrameCount 时按 usable − held 估。
+ */
+export function describeIdentityCoverage(coverage: NonNullable<AutoFormationAnalysisRun["targetCoverage"]>): {
+  complete: number; patched: number; blank: number; headline: string; detail: string;
+} {
+  const total = coverage.totalFrameCount;
+  const complete = coverage.completeFrameCount ?? Math.max(0, coverage.usableFrameCount - (coverage.heldFrameCount ?? 0));
+  const patched = Math.max(0, coverage.usableFrameCount - complete);
+  const blank = Math.max(0, total - coverage.usableFrameCount);
+  const parts = [
+    patched > 0 ? `另有 ${patched} 个画面里有人没认出来，是按排除法补的编号或沿用了上一次的位置，这些队形标成了待确认` : "",
+    blank > 0 ? `${blank} 个画面没有把握，留空了，没有生成队形` : "",
+  ].filter(Boolean);
+  return {
+    complete, patched, blank,
+    headline: `${complete}/${total} 个抽样画面里每个人都认出来了`,
+    detail: parts.length ? `${parts.join("；")}。` : "",
+  };
+}
+
+export function countLabelsBySource(labels: IdentityLabel[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const label of labels) counts[label.source] = (counts[label.source] ?? 0) + 1;
+  return counts;
+}
+
+/**
+ * 改错：从 time 起把 a 号和 b 号对调。其中一个编号在某帧没有人时，等于把另一个人改成这个编号。
+ * 研究里的错认大多是交叉处互换，一次对调修一段。
+ */
+export function swapDancersFrom(
+  frames: NativePoseFrameDetection[],
+  time: number,
+  a: number,
+  b: number,
+): NativePoseFrameDetection[] {
+  if (a === b) return frames;
+  return frames.map((frame) => {
+    if (frame.timestamp + 1e-6 < time) return frame;
+    if (!frame.persons.some((person) => person.targetDancerId === a || person.targetDancerId === b)) return frame;
+    return {
+      ...frame,
+      persons: frame.persons.map((person) => {
+        if (person.targetDancerId !== a && person.targetDancerId !== b) return person;
+        const next = person.targetDancerId === a ? b : a;
+        return { ...person, targetDancerId: next, trackId: `dancer-${next}` };
+      }),
+    };
+  });
+}
+
+export function withCorrection(meta: IdentityRunMeta, time: number, a: number, b: number): IdentityRunMeta {
+  return { ...meta, corrections: [...(Array.isArray(meta.corrections) ? meta.corrections : []), { time, a, b }] };
+}
+
+/**
+ * 把每个队形吸附到规则形状上并写上形状名（一排就是一排，三角形就是三角形）；
+ * 哪种都不像的保持原样，记作自由队形。只动位置，不动编号。
+ */
+export function withRegularShapes(run: AutoFormationAnalysisRun): AutoFormationAnalysisRun {
+  const snapped = new Map<string, Formation["dancers"]>();
+  const segmentOf = new Map(run.segments.map((segment) => [segment.linkedFormationId, segment]));
+  const formations = run.formations.map((formation, index) => {
+    const segment = segmentOf.get(formation.formationId);
+    const depth = segment ? relativeDepths(run.frames, segment.sourceFrameTimestamps) : new Map<number, number>();
+    if (segment?.stacked) {
+      // 一路纵队：所有人排在同一条前后线上。看得见的人按离镜头远近排在前面，被挡住的人排在后面（次序看不出来，待确认）。
+      const seen = formation.dancers.filter((dancer) => dancer.trackingState !== "lost");
+      const line = seen.length > 0 ? seen.reduce((sum, dancer) => sum + dancer.x, 0) / seen.length : 50;
+      const order = [
+        ...[...seen].sort((a, b) => (depth.get(b.id) ?? 0) - (depth.get(a.id) ?? 0) || a.id - b.id),
+        ...formation.dancers.filter((dancer) => dancer.trackingState === "lost").sort((a, b) => a.id - b.id),
+      ];
+      const step = Math.min(12, 60 / Math.max(1, order.length - 1));
+      const front = 50 + (step * (order.length - 1)) / 2;
+      const dancers = formation.dancers.map((dancer) => {
+        const y = front - step * order.findIndex((item) => item.id === dancer.id);
+        return { ...dancer, x: line, y, depthLayer: getDepthLayerForStageY(y) };
+      });
+      snapped.set(formation.formationId, dancers);
+      return {
+        ...formation, dancers, shape: "column" as const, shapeRows: order.map(() => 1),
+        needsReview: true, name: `队形 ${index + 1} · 一列`,
+      };
+    }
+    const { shape, rows, label, points } = regularizeFormation(
+      formation.dancers, (dancer) => dancer.trackingState === "lost", (dancer) => depth.get(dancer.id));
+    const dancers = points.map((dancer) => ({ ...dancer, depthLayer: getDepthLayerForStageY(dancer.y) }));
+    snapped.set(formation.formationId, dancers);
+    return { ...formation, dancers, shape, shapeRows: rows, name: `队形 ${index + 1} · ${label}` };
+  });
+  return {
+    ...run,
+    formations,
+    segments: run.segments.map((segment) => {
+      const dancers = snapped.get(segment.linkedFormationId);
+      return dancers ? { ...segment, dancers } : segment;
+    }),
+  };
+}
+
+const median = (values: number[]) => {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+};
+
+/**
+ * 每位舞者在这些抽样帧上「按人高归一的前后位置」：人框底边的像素纵坐标（取各帧中位数）÷ 所有人框高的中位数。
+ * 越大越靠近镜头。用几帧的中位数是为了压掉单帧的抖动。
+ */
+export function relativeDepths(frames: NativePoseFrameDetection[], timestamps: number[]): Map<number, number> {
+  const bottoms = new Map<number, number[]>();
+  const heights: number[] = [];
+  for (const frame of frames) {
+    if (!timestamps.some((time) => Math.abs(time - frame.timestamp) < 0.02)) continue;
+    for (const person of frame.persons) {
+      if (person.targetDancerId === undefined) continue;
+      const list = bottoms.get(person.targetDancerId) ?? [];
+      list.push(person.bbox.y2);
+      bottoms.set(person.targetDancerId, list);
+      heights.push(person.bbox.y2 - person.bbox.y1);
+    }
+  }
+  const out = new Map<number, number>();
+  const height = heights.length ? median(heights) : 0;
+  if (!(height > 0)) return out;
+  for (const [dancer, list] of bottoms) out.set(dancer, median(list) / height);
+  return out;
+}
+
+/** 站位差里前后方向的权重：前后挪一点在画面里只有几个像素，但对队形的意义和左右挪一大步一样。 */
+export const DEPTH_WEIGHT = 5;
+/**
+ * 两帧算同一个队形的站位差上限（按人高归一，前后加权，所有人取平均）。
+ * 三段真机视频上：同一个队形内的帧互相之间 ≤ 0.18，换了队形的 ≥ 0.30。
+ */
+export const SAME_FORMATION_DISTANCE = 0.22;
+
+/**
+ * 把抽样帧分成「站定段」，并给每帧一个稳不稳的分数。全部按人高归一，不依赖舞台校准。
+ *
+ * 站位差 = 每个人脚点（左右取脚踝、上下取框底）的位移，其中前后方向乘 5，再除以人框高，所有人取平均。
+ * 一帧与当前这一段里的每一帧站位差都 ≤ 0.22，就接在这一段里；否则另起一段。
+ * 换位过程中的帧会各自成为只有一两帧的段，随后被「至少站定 1.5 秒」筛掉。
+ * calmness = 与前后帧的最大脚步位移 + 人框形状变化的中位数，越小越稳，用来挑队形的代表画面。
+ */
+export function frameMotionOf(
+  frames: NativePoseFrameDetection[],
+  expectedPeople?: number,
+): Map<number, FrameMotion> {
+  const sorted = [...frames].sort((a, b) => a.timestamp - b.timestamp);
+  const between = (a: NativePoseFrameDetection, b: NativePoseFrameDetection) => {
+    const displacement: number[] = [];
+    const moves: Array<{ dx: number; dy: number }> = [];
+    const shape: number[] = [];
+    for (const person of a.persons) {
+      const other = b.persons.find((item) => item.targetDancerId === person.targetDancerId);
+      if (!other || person.targetDancerId === undefined) continue;
+      const heightA = person.bbox.y2 - person.bbox.y1;
+      const heightB = other.bbox.y2 - other.bbox.y1;
+      const height = (heightA + heightB) / 2;
+      if (!(height > 0)) continue;
+      const dx = person.footPoint.x - other.footPoint.x;
+      const dy = person.footPoint.y - other.footPoint.y;
+      displacement.push(Math.hypot(dx, dy) / height);
+      moves.push({ dx: dx / height, dy: dy / height });
+      shape.push((Math.abs((person.bbox.x2 - person.bbox.x1) - (other.bbox.x2 - other.bbox.x1)) + Math.abs(heightA - heightB)) / height);
+    }
+    // 试过「整组一起平移不算换队形」（2026-11-14）：能补上第三段视频 48–73 秒的空档，
+    // 但会把用户指出是换位中的画面（第二段 125 秒）重新算成队形，加上限后结果随上限大幅摆动，所以没有采用。
+    return displacement.length ? {
+      displacement: Math.max(...displacement), shape: median(shape),
+      layout: moves.reduce((sum, move) => sum + Math.hypot(move.dx, DEPTH_WEIGHT * move.dy), 0) / moves.length,
+    } : null;
+  };
+  const out = new Map<number, FrameMotion>();
+  let hold = -1;
+  let members: NativePoseFrameDetection[] = [];
+  sorted.forEach((frame, index) => {
+    const same = members.length > 0 && members.every((member) => {
+      const distance = between(frame, member);
+      return distance !== null && distance.layout <= SAME_FORMATION_DISTANCE;
+    });
+    if (!same) {
+      hold += 1;
+      members = [];
+    }
+    members.push(frame);
+    const sides = [index > 0 ? between(frame, sorted[index - 1]) : null, index + 1 < sorted.length ? between(frame, sorted[index + 1]) : null]
+      .filter((side): side is NonNullable<ReturnType<typeof between>> => side !== null);
+    out.set(frame.timestamp, {
+      hold: frame.persons.length === 0 ? null : hold,
+      calmness: sides.length
+        ? Math.max(...sides.map((side) => side.displacement)) + Math.max(...sides.map((side) => side.shape))
+        : Infinity,
+    });
+  });
+
+  // 同一个站位被一两帧的晃动切成前后两段时并回一段：两段之间最多隔 MERGE_GAP_FRAMES 帧，
+  // 且两段的帧两两相比，站位差的中位数仍在「同一个队形」以内。
+  const holds: Array<{ id: number; frames: NativePoseFrameDetection[] }> = [];
+  for (const frame of sorted) {
+    const id = out.get(frame.timestamp)?.hold;
+    if (id === null || id === undefined) continue;
+    const last = holds[holds.length - 1];
+    if (last && last.id === id) last.frames.push(frame);
+    else holds.push({ id, frames: [frame] });
+  }
+  const indexOf = new Map(sorted.map((frame, index) => [frame.timestamp, index]));
+  let anchor = 0;
+  for (let next = 1; next < holds.length; next += 1) {
+    const a = holds[anchor];
+    const b = holds[next];
+    // 只并本身就够得上队形的两段（各自站满 MERGE_MIN_SECONDS）；一两帧的碎片不并，免得把换位过程吸进来。
+    const spans = (hold: { frames: NativePoseFrameDetection[] }) =>
+      hold.frames[hold.frames.length - 1].timestamp - hold.frames[0].timestamp + 1e-9 >= MERGE_MIN_SECONDS;
+    if (!spans(b)) continue;
+    const gap = indexOf.get(b.frames[0].timestamp)! - indexOf.get(a.frames[a.frames.length - 1].timestamp)! - 1;
+    const distances = a.frames.flatMap((first) => b.frames.map((second) => between(first, second)?.layout ?? Infinity));
+    if (spans(a) && gap <= MERGE_GAP_FRAMES && median(distances) <= SAME_FORMATION_DISTANCE) {
+      for (let index = indexOf.get(a.frames[a.frames.length - 1].timestamp)! + 1; index <= indexOf.get(b.frames[b.frames.length - 1].timestamp)!; index += 1) {
+        const entry = out.get(sorted[index].timestamp)!;
+        if (entry.hold !== null) entry.hold = a.id;
+        a.frames.push(sorted[index]);
+      }
+    } else {
+      anchor = next;
+    }
+  }
+
+  // —— 以下两步只补「没有进任何站定段」的帧，已经成段的站定段成员不变 ——
+  let nextHold = hold + 1;
+  const holdSpan = new Map<number, { first: number; last: number }>();
+  for (const frame of sorted) {
+    const id = out.get(frame.timestamp)!.hold;
+    if (id === null) continue;
+    const span = holdSpan.get(id);
+    if (span) span.last = frame.timestamp;
+    else holdSpan.set(id, { first: frame.timestamp, last: frame.timestamp });
+  }
+  const isCore = (id: number | null) => {
+    const span = id === null ? undefined : holdSpan.get(id);
+    return span !== undefined && span.last - span.first + 1e-9 >= MERGE_MIN_SECONDS;
+  };
+  const labelledCount = (frame: NativePoseFrameDetection) =>
+    frame.persons.filter((person) => person.targetDancerId !== undefined).length;
+
+  // 一路纵队：人都叠在一个身位宽里，镜头只看得见前面一两个。单独成段，哪怕只有一帧。
+  if (expectedPeople !== undefined && expectedPeople >= STACK_MIN_PEOPLE) {
+    const stacked = sorted.map((frame) => isStackedFrame(frame, expectedPeople));
+    for (let start = 0; start < sorted.length; start += 1) {
+      if (!stacked[start] || (start > 0 && stacked[start - 1])) continue;
+      let end = start;
+      while (end + 1 < sorted.length && stacked[end + 1]) end += 1;
+      // 前后几秒内整组人都还在画面里，才说明少掉的人是被挡住了，而不是还没上场或已经下场。
+      const everyoneNear = (from: number, step: -1 | 1) => {
+        for (let index = from + step; index >= 0 && index < sorted.length; index += step) {
+          if (Math.abs(sorted[index].timestamp - sorted[from].timestamp) > STACK_CONTEXT_SECONDS) return false;
+          if (labelledCount(sorted[index]) >= expectedPeople - 1) return true;
+        }
+        return false;
+      };
+      if (!everyoneNear(start, -1) || !everyoneNear(end, 1)) continue;
+      for (let index = start; index <= end; index += 1) {
+        const entry = out.get(sorted[index].timestamp)!;
+        entry.hold = nextHold;
+        entry.stack = true;
+      }
+      nextHold += 1;
+    }
+  }
+
+  // 原地跳动的队形：位置差超过了「站定」门槛，但谁在谁的左边、谁在谁的前面一直没变，彼此的间距也没怎么变。
+  // 这样的连续帧另成一段；紧挨着某个站定段、和它排法相同的，并进那个站定段（只延长时间，不参与算站位）。
+  const coreFrames = new Map<number, NativePoseFrameDetection[]>();
+  for (const frame of sorted) {
+    const entry = out.get(frame.timestamp)!;
+    if (entry.stack || entry.hold === null || !isCore(entry.hold)) continue;
+    coreFrames.set(entry.hold, [...(coreFrames.get(entry.hold) ?? []), frame]);
+  }
+  type ArrangementGroup = { id: number; frames: NativePoseFrameDetection[]; core: boolean };
+  let group = null as ArrangementGroup | null;
+  let pending: NativePoseFrameDetection[] = [];
+  const loosePeople = expectedPeople === undefined ? LOOSE_MIN_PEOPLE
+    : Math.max(LOOSE_MIN_PEOPLE, expectedPeople - maxHeldDancersFor(expectedPeople));
+  const adopt = (frame: NativePoseFrameDetection, id: number) => {
+    const entry = out.get(frame.timestamp)!;
+    entry.hold = id;
+    entry.loose = true;
+  };
+  for (const frame of sorted) {
+    const entry = out.get(frame.timestamp)!;
+    if (entry.stack) {
+      group = null;
+      pending = [];
+      continue;
+    }
+    if (entry.hold !== null && !entry.loose && coreFrames.has(entry.hold)) {
+      const id = entry.hold;
+      if (!group || group.id !== id) {
+        const members: NativePoseFrameDetection[] = coreFrames.get(id) ?? [];
+        const before: ArrangementGroup | null = group;
+        if (before && !before.core && pending.length <= MERGE_GAP_FRAMES &&
+            before.frames.every((item) => members.every((member) => sameArrangement(item, member)))) {
+          [...before.frames, ...pending].forEach((item) => adopt(item, id));
+          group = { id, frames: [...before.frames, ...members], core: true };
+        } else {
+          group = { id, frames: [...members], core: true };
+        }
+      }
+      pending = [];
+      continue;
+    }
+    if (labelledCount(frame) < loosePeople) {
+      // 看不清几个人的帧（本来也进不了队形）不参与判断，也不打断；隔得太久就不再接。
+      pending.push(frame);
+      continue;
+    }
+    const current: ArrangementGroup | null = group;
+    if (current && pending.length <= MERGE_GAP_FRAMES && current.frames.every((member) => sameArrangement(frame, member))) {
+      [...pending, frame].forEach((item) => adopt(item, current.id));
+      current.frames.push(frame);
+    } else {
+      // 接不上时另起一段。前一段还不够成队形的话，它末尾那几帧只要和这一帧排法相同，就一起带过来：
+      // 免得开头一帧还没站好的画面把后面站好的一整段拆散。
+      const tooShort = current && !current.core && pending.length <= MERGE_GAP_FRAMES &&
+        current.frames[current.frames.length - 1].timestamp - current.frames[0].timestamp + 1e-9 < MERGE_MIN_SECONDS;
+      const carried: NativePoseFrameDetection[] = [];
+      if (current && tooShort) {
+        for (let index = current.frames.length - 1; index >= 0 && sameArrangement(frame, current.frames[index]); index -= 1) {
+          carried.unshift(current.frames[index]);
+        }
+      }
+      group = { id: nextHold, frames: [...carried, frame], core: false };
+      [...carried, ...(carried.length > 0 ? pending : []), frame].forEach((item) => adopt(item, nextHold));
+      nextHold += 1;
+    }
+    pending = [];
+  }
+  return out;
+}
+
+/** 一帧的动静：所属站定段、稳不稳；loose = 靠「排法没变」并进来的帧；stack = 一路纵队的帧。 */
+export interface FrameMotion {
+  hold: number | null;
+  calmness: number;
+  loose?: boolean;
+  stack?: boolean;
+}
+
+/** 至少要有这么多个编号相同的人，才比较两帧的排法。 */
+const LOOSE_MIN_PEOPLE = 3;
+/** 两个人左右相差超过这么多（按人高）才算「谁在谁左边」是确定的；前后同理。 */
+const ORDER_MARGIN = 0.15;
+const DEPTH_MARGIN = 0.06;
+/** 去掉整组平移之后，每个人左右位置变化的平均值上限（按人高）。 */
+const LOOSE_SPREAD = 0.25;
+/** 一路纵队：至少几个人才判；所有人框并起来不超过多少个人高宽；前后多少秒内要见过整组人。 */
+const STACK_MIN_PEOPLE = 4;
+const STACK_WIDTH = 0.75;
+const STACK_CONTEXT_SECONDS = 3;
+
+/** 两帧的排法是否相同：没有哪两个人明确地换了左右或换了前后，彼此间距也没有明显变化。 */
+function sameArrangement(a: NativePoseFrameDetection, b: NativePoseFrameDetection): boolean {
+  const pairs = a.persons.flatMap((person) => {
+    const other = person.targetDancerId === undefined ? undefined
+      : b.persons.find((item) => item.targetDancerId === person.targetDancerId);
+    return other ? [{ a: person, b: other }] : [];
+  });
+  if (pairs.length < LOOSE_MIN_PEOPLE) return false;
+  const heightA = median(pairs.map((pair) => pair.a.bbox.y2 - pair.a.bbox.y1));
+  const heightB = median(pairs.map((pair) => pair.b.bbox.y2 - pair.b.bbox.y1));
+  if (!(heightA > 0) || !(heightB > 0)) return false;
+  for (let i = 0; i < pairs.length; i += 1) {
+    for (let j = i + 1; j < pairs.length; j += 1) {
+      const sideA = (pairs[i].a.footPoint.x - pairs[j].a.footPoint.x) / heightA;
+      const sideB = (pairs[i].b.footPoint.x - pairs[j].b.footPoint.x) / heightB;
+      if (Math.abs(sideA) > ORDER_MARGIN && Math.abs(sideB) > ORDER_MARGIN && sideA * sideB < 0) return false;
+      const depthA = (pairs[i].a.bbox.y2 - pairs[j].a.bbox.y2) / heightA;
+      const depthB = (pairs[i].b.bbox.y2 - pairs[j].b.bbox.y2) / heightB;
+      if (Math.abs(depthA) > DEPTH_MARGIN && Math.abs(depthB) > DEPTH_MARGIN && depthA * depthB < 0) return false;
+    }
+  }
+  const shifts = pairs.map((pair) => pair.a.footPoint.x / heightA - pair.b.footPoint.x / heightB);
+  const mean = shifts.reduce((sum, value) => sum + value, 0) / shifts.length;
+  return shifts.reduce((sum, value) => sum + Math.abs(value - mean), 0) / shifts.length <= LOOSE_SPREAD;
+}
+
+/** 这一帧是不是一路纵队：有人没被看见，看得见的人框（含没编号的）全挤在一个身位宽里。 */
+function isStackedFrame(frame: NativePoseFrameDetection, expectedPeople: number): boolean {
+  const persons = frame.persons.filter((person) => person.targetDancerId !== undefined);
+  if (persons.length === 0 || persons.length >= expectedPeople) return false;
+  const boxes = [
+    ...persons.map((person) => person.bbox),
+    ...(frame.detectionCandidates ?? []).flatMap((candidate) =>
+      candidate.bbox && candidate.confidence >= IDENTITY_MIN_DETECTION_SCORE ? [candidate.bbox] : []),
+  ];
+  const height = median(persons.map((person) => person.bbox.y2 - person.bbox.y1));
+  if (!(height > 0)) return false;
+  const width = Math.max(...boxes.map((box) => box.x2)) - Math.min(...boxes.map((box) => box.x1));
+  return width <= STACK_WIDTH * height;
+}
+
+/** 两个站定段之间最多隔几帧（每秒 1 帧时就是几秒）还可以并成一段。 */
+const MERGE_GAP_FRAMES = 2;
+const MERGE_MIN_SECONDS = 1.5;
+
+export interface AnchoredRunInput {
+  detection: VideoDetectionResult;
+  inputUri: string;
+  expectedPeople: number;
+  labels: IdentityLabel[];
+  anchorTimes: number[];
+  usableClicks: number[];
+  consistencyCuts: number;
+  precheck: IdentityPrecheck;
+  tier: IdentityPrecheckTier;
+  /** 每位舞者第一次被点到的位置（归一化），按编号排列。 */
+  targetPoints: NativePosePoint[];
+  calibration: StageCalibration | null;
+  sampleFps?: number;
+  maxFormations?: number;
+  minStableSeconds?: number;
+}
+
+/** 身份结果 → 队形分析结果（预览）。 */
+export function buildAnchoredAnalysisRun(input: AnchoredRunInput): AutoFormationAnalysisRun {
+  const sampleFps = input.sampleFps ?? 1;
+  const frames = fillUnlabelledByElimination(
+    buildIdentityPoseFrames(input.detection, input.labels, input.expectedPeople, sampleFps), input.expectedPeople);
+  const motion = frameMotionOf(frames, input.expectedPeople);
+  const identity: IdentityRunMeta = {
+    method: IDENTITY_METHOD,
+    detectionSource: input.detection.source,
+    detectionFps: input.detection.detectionFps,
+    anchorTimes: [...input.anchorTimes],
+    usableClicks: [...input.usableClicks],
+    precheck: {
+      S: input.precheck.S, C: input.precheck.C, U: input.precheck.U, X: input.precheck.X,
+      comparablePairs: input.precheck.comparablePairs, tier: input.tier,
+    },
+    labelsBySource: countLabelsBySource(input.labels),
+    consistencyCuts: input.consistencyCuts,
+    corrections: [],
+  };
+  return withRegularShapes(buildAutoFormationAnalysisRun({
+    frames,
+    expectedPeople: input.expectedPeople,
+    sampleFps,
+    maxFormations: input.maxFormations ?? MAX_FORMATIONS,
+    minStableSeconds: input.minStableSeconds ?? 1.5,
+    calibration: input.calibration,
+    platform: input.detection.platform,
+    model: input.detection.model,
+    engine: input.detection.engine,
+    ...(input.detection.processingTimeSeconds !== undefined
+      ? { processingTimeSeconds: input.detection.processingTimeSeconds } : {}),
+    nativeDiagnostics: {
+      source: input.detection.source,
+      inputUri: input.inputUri,
+      durationSeconds: input.detection.durationSeconds,
+      attemptedFrameCount: Math.max(Math.ceil(input.detection.durationSeconds * sampleFps), frames.length),
+      decodedFrameCount: frames.length,
+      frameExtractionFailureCount: 0,
+      imageSize: { ...input.detection.imageSize },
+      frameExtractionFailures: [],
+    },
+    targetPoints: input.targetPoints,
+    targetMinimumConfidence: IDENTITY_MIN_DETECTION_SCORE,
+    maxHeldDancers: maxHeldDancersFor(input.expectedPeople),
+    clampToStage: true,
+    frameMotion: (timestamp) => motion.get(timestamp),
+    identity,
+    }));
+}
+
+/** 在预览结果上做一次对调并重新生成队形；不是身份阶段产出的结果或编号无效时原样返回。 */
+export function rebuildWithSwap(
+  run: AutoFormationAnalysisRun,
+  calibration: StageCalibration | null,
+  time: number,
+  a: number,
+  b: number,
+  options: {
+    maxFormations?: number; minStableSeconds?: number;
+    /** 用户眼下看到的队形与过渡（采用后是作品里的那份）；不给时用 run 自己的。已确认的状态从这里带回。 */
+    current?: { formations: Formation[]; transitions: AutoFormationAnalysisRun["formationTransitions"] };
+  } = {},
+): AutoFormationAnalysisRun {
+  const valid = (id: number) => Number.isInteger(id) && id >= 1 && id <= run.expectedPeople;
+  if (!run.identity || !run.targetPoints || !valid(a) || !valid(b) || a === b || !Number.isFinite(time)) return run;
+  const swapped = swapDancersFrom(run.frames, time, a, b);
+  const motion = frameMotionOf(swapped, run.expectedPeople);
+  return carryReviewState(run, options.current ?? { formations: run.formations, transitions: run.formationTransitions }, time,
+    withRegularShapes(buildAutoFormationAnalysisRun({
+    frames: swapped,
+    expectedPeople: run.expectedPeople,
+    sampleFps: run.sampleFps,
+    maxFormations: options.maxFormations ?? MAX_FORMATIONS,
+    minStableSeconds: options.minStableSeconds ?? 1.5,
+    calibration,
+    platform: run.platform,
+    model: run.model,
+    engine: run.engine,
+    ...(run.processingTimeSeconds !== undefined ? { processingTimeSeconds: run.processingTimeSeconds } : {}),
+    ...(run.nativeDiagnostics ? { nativeDiagnostics: run.nativeDiagnostics } : {}),
+    targetPoints: run.targetPoints,
+    targetMinimumConfidence: IDENTITY_MIN_DETECTION_SCORE,
+    maxHeldDancers: maxHeldDancersFor(run.expectedPeople),
+    clampToStage: true,
+    frameMotion: (timestamp) => motion.get(timestamp),
+    identity: withCorrection(run.identity, time, a, b),
+    })));
+}
+
+/**
+ * 采用之后还能不能对调编号：采用的是身份识别的结果，作品里的队形还是它生成的那些、一个都没手动改过。
+ * 手动改过以后再对调会把改动冲掉，所以不允许。
+ */
+export function canSwapAppliedAnalysis(state: {
+  autoAnalysis: AutoFormationAnalysisRun | null;
+  choreography: { formations: Formation[] };
+}): boolean {
+  const applied = state.autoAnalysis;
+  if (!applied?.identity || !applied.targetPoints || applied.applicationStatus !== "applied") return false;
+  const ids = new Set(applied.formations.map((formation) => formation.formationId));
+  return state.choreography.formations.length > 0 && state.choreography.formations.length === ids.size &&
+    state.choreography.formations.every((formation) => ids.has(formation.formationId) && !formation.isManuallyEdited);
+}
+
+const sameTime = (a: number, b: number) => Math.abs(a - b) < 0.02;
+
+/**
+ * 对调只影响 time 之后的画面。重建后把 time 之前的状态带回来：
+ * 用户删掉的队形不再回来；站定时段没变的队形沿用原来的确认状态；时段没变的过渡同理。
+ * time 之后的队形是重新生成的，一律按新结果（需要重新确认）。
+ */
+function carryReviewState(
+  before: AutoFormationAnalysisRun,
+  current: { formations: Formation[]; transitions: AutoFormationAnalysisRun["formationTransitions"] },
+  time: number,
+  rebuilt: AutoFormationAnalysisRun,
+): AutoFormationAnalysisRun {
+  const removed = before.identity?.removedSpans ?? [];
+  let run = rebuilt;
+  for (const segment of rebuilt.segments) {
+    if (segment.endTime < time && removed.some((span) =>
+      segment.representativeTime >= span.start - 0.02 && segment.representativeTime <= span.end + 0.02)) {
+      run = withoutFormation(run, segment.linkedFormationId);
+    }
+  }
+  const oldSegmentOf = new Map(before.segments.map((segment) => [segment.linkedFormationId, segment]));
+  const oldFormations = current.formations.flatMap((formation) => {
+    const segment = oldSegmentOf.get(formation.formationId);
+    return segment ? [{ formation, segment }] : [];
+  });
+  const segmentOf = new Map(run.segments.map((segment) => [segment.linkedFormationId, segment]));
+  const confirmed = new Set<string>();
+  const formations = run.formations.map((formation) => {
+    const segment = segmentOf.get(formation.formationId);
+    if (!segment || segment.endTime >= time || !formation.needsReview) return formation;
+    const old = oldFormations.find((item) =>
+      sameTime(item.segment.startTime, segment.startTime) && sameTime(item.segment.endTime, segment.endTime));
+    if (!old || old.formation.needsReview) return formation;
+    confirmed.add(formation.formationId);
+    return { ...formation, needsReview: false, reviewIssues: old.formation.reviewIssues };
+  });
+  return {
+    ...run,
+    formations,
+    segments: run.segments.map((segment) => confirmed.has(segment.linkedFormationId) ? { ...segment, needsReview: false } : segment),
+    formationTransitions: run.formationTransitions.map((transition) => {
+      if (transition.endTime >= time || !transition.needsReview) return transition;
+      const old = current.transitions.find((item) =>
+        sameTime(item.startTime, transition.startTime) && sameTime(item.endTime, transition.endTime));
+      return old && !old.needsReview ? { ...transition, needsReview: false } : transition;
+    }),
+    ...(run.identity ? { identity: { ...run.identity, ...(removed.length ? { removedSpans: removed } : {}) } } : {}),
+  };
+}
+
+/**
+ * 从一次识别结果里去掉一个队形（用户说它不对）：连同它的站定段、时间标记和进出它的过渡一起去掉，
+ * 其余队形按顺序重新编号命名。逐帧数据不动。
+ */
+export function withoutFormation(run: AutoFormationAnalysisRun, formationId: string): AutoFormationAnalysisRun {
+  if (!run.formations.some((formation) => formation.formationId === formationId)) return run;
+  const formations = run.formations
+    .filter((formation) => formation.formationId !== formationId)
+    .map((formation, index) => ({
+      ...formation,
+      name: /^队形 \d+ · /.test(formation.name) ? formation.name.replace(/^队形 \d+/, `队形 ${index + 1}`) : formation.name,
+    }));
+  const gone = run.segments.find((segment) => segment.linkedFormationId === formationId);
+  return {
+    ...run,
+    ...(run.identity && gone ? { identity: {
+      ...run.identity,
+      removedSpans: [...(run.identity.removedSpans ?? []), { start: gone.startTime, end: gone.endTime }],
+    } } : {}),
+    formations,
+    segments: run.segments.filter((segment) => segment.linkedFormationId !== formationId),
+    formationMarkers: run.formationMarkers.filter((marker) => marker.linkedFormationId !== formationId),
+    formationTransitions: run.formationTransitions.filter((transition) =>
+      transition.fromFormationId !== formationId && transition.toFormationId !== formationId),
+  };
+}
+
+/** 两个队形之间没有队形的时段（含开头到第一个队形、最后一个队形到结尾），只列不短于 minSeconds 的。 */
+export function formationGaps(
+  run: Pick<AutoFormationAnalysisRun, "segments" | "nativeDiagnostics">,
+  minSeconds = 8,
+): Array<{ start: number; end: number }> {
+  const segments = [...run.segments].sort((a, b) => a.startTime - b.startTime);
+  const duration = run.nativeDiagnostics?.durationSeconds ?? segments[segments.length - 1]?.endTime ?? 0;
+  const edges = [0, ...segments.flatMap((segment) => [segment.startTime, segment.endTime]), duration];
+  const gaps: Array<{ start: number; end: number }> = [];
+  for (let index = 0; index < edges.length; index += 2) {
+    if (edges[index + 1] - edges[index] >= minSeconds) gaps.push({ start: edges[index], end: edges[index + 1] });
+  }
+  return gaps;
+}
+
+export type SnapshotFailure = "not-identity" | "inside-formation" | "not-everyone-visible";
+
+/**
+ * 把视频某一刻直接存成一个队形：用这一刻识别到的每个人的位置（不要求站定）。
+ * 自动分段只取站定满 1.5 秒的时段，一直在走位的片段（副歌等）不会出队形；用户可以自己挑一刻补上。
+ * 这一刻必须每个人都有编号（含排除法补上的）；已经落在某个队形的站定时段里时不重复建。
+ */
+export function snapshotFormationAt(
+  run: AutoFormationAnalysisRun,
+  calibration: StageCalibration | null,
+  time: number,
+): { formation: Formation; segment: AutoFormationAnalysisRun["segments"][number]; marker: AutoFormationAnalysisRun["formationMarkers"][number] }
+  | { failure: SnapshotFailure } {
+  if (!run.identity || !run.targetPoints || !Number.isFinite(time)) return { failure: "not-identity" };
+  if (run.segments.some((segment) => time >= segment.startTime - 0.5 && time <= segment.endTime + 0.5)) {
+    return { failure: "inside-formation" };
+  }
+  const step = 1 / run.sampleFps;
+  const frame = run.frames.reduce<NativePoseFrameDetection | null>((best, item) =>
+    Math.abs(item.timestamp - time) <= step * 0.6 && (!best || Math.abs(item.timestamp - time) < Math.abs(best.timestamp - time))
+      ? item : best, null);
+  const seen = new Set(frame?.persons.map((person) => person.targetDancerId));
+  if (!frame || Array.from({ length: run.expectedPeople }, (_, index) => index + 1).some((dancer) => !seen.has(dancer))) {
+    return { failure: "not-everyone-visible" };
+  }
+  // 借用正常的生成流程：把这一帧当成站定两帧的一段，得到舞台位置、形状和名字。
+  const mini = withRegularShapes(buildAutoFormationAnalysisRun({
+    frames: [frame, { ...frame, timestamp: frame.timestamp + step }],
+    expectedPeople: run.expectedPeople, sampleFps: run.sampleFps, maxFormations: 1, minStableSeconds: 0,
+    calibration, platform: run.platform, model: run.model, engine: run.engine,
+    targetPoints: run.targetPoints, targetMinimumConfidence: IDENTITY_MIN_DETECTION_SCORE,
+    maxHeldDancers: maxHeldDancersFor(run.expectedPeople), clampToStage: true,
+    frameMotion: () => ({ hold: 0, calmness: 0 }),
+  }));
+  const made = mini.formations[0];
+  if (!made || !mini.segments[0]) return { failure: "not-everyone-visible" };
+  const key = Math.round(frame.timestamp * 100);
+  const formationId = `auto-form-snap-${key}`;
+  const timestamp = Math.round(frame.timestamp * 100) / 100;
+  return {
+    formation: { ...made, formationId, videoTime: timestamp },
+    segment: {
+      ...mini.segments[0], segmentId: `auto-segment-snap-${key}`, linkedFormationId: formationId,
+      startTime: timestamp, endTime: timestamp, representativeTime: timestamp, sourceFrameTimestamps: [timestamp],
+    },
+    marker: { ...mini.formationMarkers[0], markerId: `auto-marker-snap-${key}`, time: timestamp, linkedFormationId: formationId },
+  };
+}
+
+/** 把 snapshotFormationAt 的结果按时间插进一次识别结果（预览）里，并重排「队形 N」。 */
+export function withSnapshotFormation(
+  run: AutoFormationAnalysisRun,
+  calibration: StageCalibration | null,
+  time: number,
+): { run: AutoFormationAnalysisRun; formationId: string } | { failure: SnapshotFailure } {
+  const snapshot = snapshotFormationAt(run, calibration, time);
+  if ("failure" in snapshot) return snapshot;
+  const formations = [...run.formations, snapshot.formation].sort((a, b) => a.videoTime - b.videoTime)
+    .map((formation, index) => ({
+      ...formation,
+      name: /^队形 \d+ · /.test(formation.name) ? formation.name.replace(/^队形 \d+/, `队形 ${index + 1}`) : formation.name,
+    }));
+  return {
+    formationId: snapshot.formation.formationId,
+    run: {
+      ...run,
+      formations,
+      segments: [...run.segments, snapshot.segment].sort((a, b) => a.startTime - b.startTime),
+      formationMarkers: [...run.formationMarkers, snapshot.marker].sort((a, b) => a.time - b.time),
+    },
+  };
+}

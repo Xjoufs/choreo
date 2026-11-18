@@ -192,11 +192,12 @@ test("F13 needsReview without details exposes a real confirmation and undo", () 
   const h = harness(project([]));
   const render = review(h);
   const tree = render();
-  assert.equal(find(tree, (node) => node.type === "Text" && node.props.children === "这个队形已经确认"), null);
+  assert.equal(find(tree, (node) => node.type === "Text" && node.props.children === "已确认"), null);
+  assert.ok(find(tree, (node) => node.type === "Text" && node.props.children === "待确认"));
   press(tree, "队形正确");
   assert.equal(h.state.choreography.formations[0].needsReview, false);
   assert.equal(h.state.autoAnalysis.segments[0].needsReview, false);
-  assert.ok(find(render(), (node) => node.type === "Text" && node.props.children === "这个队形已经确认"));
+  assert.ok(find(render(), (node) => node.type === "Text" && node.props.children === "已确认"));
   h.dispatch({ type: "UNDO_FORMATION_EDIT" });
   assert.equal(h.state.choreography.formations[0].needsReview, true);
 });

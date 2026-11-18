@@ -14,6 +14,10 @@ export interface Formation {
   isAIGenerated: boolean;    // AI 是否生成
   isManuallyEdited: boolean; // 是否被手动修正过
   thumbnail?: string;        // 队形缩略图 dataURL（可选）
+  /** 归整后的形状（一排 / 一列 / 斜线 / 三角形 / V 字 / 两排 / 自由）；只有识别出来的队形有。 */
+  shape?: "row" | "column" | "diagonal" | "triangle" | "v" | "inverted-v" | "rows" | "free";
+  /** 每排人数，从离镜头近的一排数起（如 [2, 1, 2]）。 */
+  shapeRows?: number[];
   /* ── 自动分析的复核信息（人工建的队形没有） ── */
   needsReview?: boolean;
   unassignedTracks?: FormationTrackCandidate[];

@@ -87,7 +87,7 @@ function harness(t, platform = "web") {
     "expo-linear-gradient": { LinearGradient: "LinearGradient" },
     "expo-router": { router: { push: (route) => routes.push(route), dismissTo: (route) => routes.push(route) },
       useFocusEffect: (callback) => { focus = callback; } },
-    ...Object.fromEntries(["StageArtwork", "FormationViewerStage", "AnalysisStep", "ProjectOverflowMenu", "ReviewStep", "VideoStep", "WorkflowProgress"]
+    ...Object.fromEntries(["StageArtwork", "FormationViewerStage", "AnalysisStep", "ProjectOverflowMenu", "ReviewStep", "VideoStep", "WorkflowProgress", "PoseDebugBar"]
       .map((name) => [name, { __esModule: true, default: name }])),
     // Motion wrappers are presentation only: a scaling Pressable and a plain entry container.
     PressableScale: { __esModule: true, default: "Pressable" },

@@ -88,6 +88,7 @@ export function buildStableDancerFrames(
   expectedPeople: number,
   sampleFps: number,
   useNativeTargets = false,
+  targetMinimumConfidence = 0.5,
 ): StableDancerOutputFrame[] {
   if (!Number.isInteger(expectedPeople) || expectedPeople < 1 || expectedPeople > 8) {
     throw new Error("Stable dancer assignment supports 1 through 8 dancers.");
@@ -108,7 +109,7 @@ export function buildStableDancerFrames(
         const matches = frame.detections.filter((detection) => detection.targetDancerId === dancerId);
         const candidate = matches.length === 1 ? matches[0] : undefined;
         const detection = candidate && candidate.trackingState !== "lost" &&
-          candidate.confidence >= 0.5 && candidate.identityConfidence >= 0.55 &&
+          candidate.confidence >= targetMinimumConfidence && candidate.identityConfidence >= 0.55 &&
           !candidate.needsReview ? candidate : undefined;
         return { dancerId, detection, trackingState: detection?.trackingState ?? "lost",
           identityConfidence: detection?.identityConfidence ?? 0 };

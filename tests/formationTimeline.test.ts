@@ -1,0 +1,234 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {
+  MAX_MOVE_SECONDS, MIN_HOLD_SECONDS, MOVE_EPSILON, assignLabelLanes, buildFormationTimeline, easeInOut, linkedDisplayTime,
+  moveStartTime, overviewColumns, phaseTotals, snapTimeToBlock, spreadDancers, stageAtTime, stageTweenMs, timelineDuration,
+  timelineSegments, trackPointerX,
+} from "../src/cv/formationTimeline";
+import type { Formation } from "../src/types/formation";
+
+const formation = (id: string, time: number, positions: Array<[number, number]>, extra: Partial<Formation> = {}): Formation => ({
+  formationId: id, name: `队形 ${id}`, videoTime: time, isAIGenerated: true, isManuallyEdited: false,
+  dancers: positions.map(([x, y], index) => ({ id: index + 1, name: String(index + 1), x, y })), ...extra,
+});
+
+const A = formation("a", 12, [[20, 50], [80, 50]]);
+const B = formation("b", 25, [[80, 30], [80, 50]]);
+const C = formation("c", 40, [[50, 20], [50, 80]], { needsReview: true });
+const holds = [
+  { linkedFormationId: "a", startTime: 10, endTime: 15 },
+  { linkedFormationId: "b", startTime: 20, endTime: 30 },
+  { linkedFormationId: "c", startTime: 38, endTime: 44 },
+];
+
+test("the timeline carries each formation's hold span, in time order, numbered from one", () => {
+  const timeline = buildFormationTimeline([C, A, B], holds);
+  assert.deepEqual(timeline.map((block) => [block.index, block.formationId, block.start, block.end, block.time, block.needsReview]),
+    [[1, "a", 10, 15, 12, false], [2, "b", 20, 30, 25, false], [3, "c", 38, 44, 40, true]]);
+  assert.equal(timelineDuration(timeline, 60), 60);
+  assert.equal(timelineDuration(timeline), 44);
+  assert.equal(timelineDuration([]), 0);
+});
+
+test("a formation without a hold, or moved outside its hold, still stands for a while; overlaps are split", () => {
+  // 手工队形（没有分段信息）：从自己的时刻站到下一个队形前，最后留出走位时间（间隔的一半，最多 MAX_MOVE_SECONDS）。
+  const manual = buildFormationTimeline([A, B], undefined);
+  assert.deepEqual(manual.map((block) => [block.start, block.end, block.estimated]),
+    [[12, 25 - MAX_MOVE_SECONDS, true], [25, 25 + MIN_HOLD_SECONDS, true]]);
+  const close = buildFormationTimeline([A, { ...B, videoTime: 13 }], undefined);
+  assert.deepEqual([close[0].start, close[0].end, close[1].start], [12, 12.5, 13], "short gap: half stands, half moves");
+  // 手工队形后面跟着识别出来的站定段：走位在那一段开始前结束。
+  const mixed = buildFormationTimeline([A, B], [holds[1]]);
+  assert.deepEqual([mixed[0].start, mixed[0].end, mixed[1].start, mixed[1].estimated], [12, 17, 20, false]);
+
+  // 用户把队形时间改到原站定段之外：不塌成一个点，保留最短站定时长。
+  const moved = { ...B, videoTime: 33 };
+  const timeline = buildFormationTimeline([A, moved], holds);
+  assert.deepEqual([timeline[1].start, timeline[1].end, timeline[1].estimated], [33, 33 + MIN_HOLD_SECONDS, true]);
+  assert.deepEqual([timeline[0].start, timeline[0].end, timeline[0].estimated], [10, 15, false]);
+  const squeezed = buildFormationTimeline([A, { ...B, videoTime: 37.5 }, C], holds);
+  assert.deepEqual([squeezed[1].start, squeezed[1].end, squeezed[2].start], [37.5, 38, 38], "never runs into the next hold");
+
+  const overlapping = buildFormationTimeline([A, B], [
+    { linkedFormationId: "a", startTime: 10, endTime: 22 }, { linkedFormationId: "b", startTime: 18, endTime: 30 }]);
+  assert.deepEqual([overlapping[0].end, overlapping[1].start], [18.5, 18.5]);
+});
+
+test("the stage holds a formation, waits in an unrecognised gap, and only walks just before the next hold", () => {
+  const timeline = buildFormationTimeline([A, B, C], holds);
+  const at = (t: number) => stageAtTime(timeline, t);
+
+  const before = at(0);
+  assert.deepEqual([before.phase, before.block, before.next?.formationId], ["before", null, "a"],
+    "before the first formation is its own state, not a hold");
+  assert.equal(before.dancers, A.dancers);
+  assert.equal(at(Number.NaN).phase, "before");
+  assert.equal(at(13).phase, "hold");
+  assert.equal(at(13).dancers, A.dancers);
+  assert.equal(at(15).phase, "hold");
+
+  // A 到 B 的空档是 15–20 秒：前 2 秒停在 A，最后 MAX_MOVE_SECONDS 秒才走位。
+  const waiting = at(16);
+  assert.deepEqual([waiting.phase, waiting.block?.formationId, waiting.next?.formationId, waiting.moves.length], ["gap", "a", "b", 0]);
+  assert.equal(waiting.dancers, A.dancers, "nobody drifts while waiting");
+  assert.equal(moveStartTime(timeline[0], timeline[1]), 17);
+  assert.equal(moveStartTime(timeline[1], timeline[2]), 35);
+
+  const middle = at(18.5);
+  assert.equal(middle.phase, "move");
+  assert.deepEqual([middle.block?.formationId, middle.next?.formationId, middle.progress], ["a", "b", 0.5]);
+  assert.deepEqual(middle.dancers.map((dancer) => [dancer.x, dancer.y]), [[50, 40], [80, 50]]);
+  assert.deepEqual(middle.moves, [{ id: 1, from: { x: 20, y: 50 }, to: { x: 80, y: 30 } }],
+    "only the dancer who actually travels gets a path");
+
+  const early = at(17.3);
+  assert.ok(early.dancers[0].x > 20 && early.dancers[0].x < 20 + 60 * 0.1, "eased: slow out of the first formation");
+  assert.equal(at(20).block?.formationId, "b");
+  assert.equal(at(20).phase, "hold");
+  assert.equal(at(34).phase, "gap");
+  assert.equal(at(36).phase, "move");
+  const after = at(100);
+  assert.deepEqual([after.phase, after.block?.formationId, after.next], ["after", "c", null],
+    "after the last formation is its own state");
+  assert.equal(after.dancers, C.dancers);
+
+  // 没有空档可等时（间隔不超过上限）整段都是走位，和以前一样。
+  const tight = buildFormationTimeline([A, B], [holds[0], { linkedFormationId: "b", startTime: 17, endTime: 30 }]);
+  assert.equal(stageAtTime(tight, 15.1).phase, "move");
+});
+
+test("a dancer who barely shifts gets no path: the threshold is about one dot radius", () => {
+  const near = formation("n", 25, [[20 + MOVE_EPSILON - 0.5, 50], [80, 50 + MOVE_EPSILON + 0.5]]);
+  const timeline = buildFormationTimeline([A, near], [holds[0], { linkedFormationId: "n", startTime: 20, endTime: 30 }]);
+  assert.deepEqual(stageAtTime(timeline, 18.5).moves.map((move) => move.id), [2]);
+  assert.ok(MOVE_EPSILON >= 3 && MOVE_EPSILON <= 5);
+});
+
+test("segments name every stretch of the show and add up to its length", () => {
+  const timeline = buildFormationTimeline([A, B, C], holds);
+  const segments = timelineSegments(timeline, 60);
+  assert.deepEqual(segments.map((segment) => [segment.kind, segment.start, segment.end]), [
+    ["before", 0, 10], ["hold", 10, 15], ["gap", 15, 17], ["move", 17, 20], ["hold", 20, 30],
+    ["gap", 30, 35], ["move", 35, 38], ["hold", 38, 44], ["after", 44, 60]]);
+  assert.deepEqual(phaseTotals(timeline, 60), { hold: 21, move: 6, gap: 7, before: 10, after: 16 });
+  assert.deepEqual(timelineSegments([], 60), []);
+  assert.ok(segments.every((segment) => segment.kind !== "move" || segment.end - segment.start <= MAX_MOVE_SECONDS));
+});
+
+test("a dancer who only exists in the next formation appears in place; an empty timeline is empty", () => {
+  const three = formation("d", 50, [[10, 10], [20, 20], [90, 90]]);
+  const timeline = buildFormationTimeline([A, three], [
+    { linkedFormationId: "a", startTime: 10, endTime: 15 }, { linkedFormationId: "d", startTime: 45, endTime: 55 }]);
+  const moment = stageAtTime(timeline, 43.5);
+  assert.deepEqual([moment.dancers[2].x, moment.dancers[2].y], [90, 90]);
+  assert.deepEqual(moment.moves.map((move) => move.id), [1, 2]);
+  assert.deepEqual(stageAtTime([], 5), { phase: "empty", dancers: [], block: null, next: null, progress: 0, moves: [] });
+  assert.equal(easeInOut(0), 0);
+  assert.equal(easeInOut(0.5), 0.5);
+  assert.equal(easeInOut(2), 1);
+});
+
+import { describeMoment, neighbourBlock, trackTimeAt } from "../src/cv/formationTimeline";
+
+test("caption, previous / next and the time bar follow the moment on stage", () => {
+  const timeline = buildFormationTimeline([A, B, C], holds);
+  const holding = stageAtTime(timeline, 22);
+  const waiting = stageAtTime(timeline, 34);
+  const moving = stageAtTime(timeline, 36);
+  const before = stageAtTime(timeline, 3);
+  const after = stageAtTime(timeline, 50);
+  assert.equal(describeMoment(holding), "队形 b　0:20–0:30");
+  assert.equal(describeMoment(moving), "换位中：队形 2 → 队形 3");
+  assert.equal(describeMoment(waiting), "空档：队形 2 之后，这段没有识别到站定的队形");
+  assert.equal(describeMoment(before), "还没到第一个队形（0:10 开始）");
+  assert.equal(describeMoment(after), "最后一个队形之后（队形 3 到 0:44 结束）");
+  assert.equal(describeMoment(stageAtTime([], 0)), "还没有队形");
+  assert.equal(describeMoment(stageAtTime(buildFormationTimeline([A], undefined), 12.5)), "队形 a　0:12–0:13");
+
+  assert.equal(neighbourBlock(timeline, holding, 1)?.formationId, "c");
+  assert.equal(neighbourBlock(timeline, holding, -1)?.formationId, "a");
+  assert.equal(neighbourBlock(timeline, moving, 1)?.formationId, "c", "mid-move, next is where they are going");
+  assert.equal(neighbourBlock(timeline, moving, -1)?.formationId, "b", "and previous is where they came from");
+  assert.equal(neighbourBlock(timeline, waiting, 1)?.formationId, "c", "waiting in a gap behaves like moving");
+  assert.equal(neighbourBlock(timeline, waiting, -1)?.formationId, "b");
+  assert.equal(neighbourBlock(timeline, before, 1)?.formationId, "a", "before the show, next is the first formation");
+  assert.equal(neighbourBlock(timeline, before, -1)?.formationId, "a");
+  assert.equal(neighbourBlock(timeline, after, -1)?.formationId, "c", "after the show, previous goes back to the last one");
+  assert.equal(neighbourBlock(timeline, after, 1)?.formationId, "c");
+  assert.equal(neighbourBlock(timeline, stageAtTime(timeline, 40), 1)?.formationId, "c", "stays on the last one");
+  assert.equal(neighbourBlock([], stageAtTime([], 0), 1), null);
+
+  assert.equal(trackTimeAt(150, 300, 60), 30);
+  assert.equal(trackTimeAt(-20, 300, 60), 0);
+  assert.equal(trackTimeAt(900, 300, 60), 60);
+  assert.equal(trackTimeAt(10, 0, 60), null);
+  assert.equal(trackTimeAt(10, 300, 0), null);
+});
+
+test("the time bar reads the pointer on web too and snaps a tap to the nearest formation", () => {
+  assert.equal(trackTimeAt(trackPointerX({ locationX: 150 }, undefined), 300, 60), 30);
+  assert.equal(trackTimeAt(trackPointerX({ clientX: 250 }, 100), 300, 60), 30, "web: no locationX, use clientX minus the left edge");
+  assert.equal(trackTimeAt(trackPointerX({ clientX: 250, locationX: 3 }, 100), 300, 60), 30, "clientX wins when the bar can be measured");
+  assert.equal(trackTimeAt(trackPointerX({}, undefined), 300, 60), null);
+  assert.equal(trackTimeAt(trackPointerX({ clientX: 250 }, undefined), 300, 60), null);
+
+  const timeline = buildFormationTimeline([A, B, C], holds);
+  assert.equal(snapTimeToBlock(timeline, 22, 2), 22, "inside a block: stay where the finger is");
+  assert.equal(snapTimeToBlock(timeline, 16, 2), 12, "just past block 1: land on it");
+  assert.equal(snapTimeToBlock(timeline, 36.5, 2), 40, "just before block 3: land on it");
+  assert.equal(snapTimeToBlock(timeline, 33.5, 2), 33.5, "far from any block: no snap");
+  assert.equal(snapTimeToBlock([], 5, 2), 5);
+});
+
+test("overview: numbers go into lanes above narrow blocks, crowded dots are spread, columns fit the screen", () => {
+  assert.deepEqual(assignLabelLanes([10, 15, 20, 100], 12, 2), [0, 1, -1, 0]);
+  assert.deepEqual(assignLabelLanes([10, 15, 20, 100], 12, 3), [0, 1, 2, 0]);
+  assert.deepEqual(assignLabelLanes([], 12, 2), []);
+
+  const apart = [{ id: 1, name: "1", x: 20, y: 20 }, { id: 2, name: "2", x: 80, y: 80 }];
+  assert.deepEqual(spreadDancers(apart, 12), apart, "dancers that do not touch stay put");
+  const stacked = spreadDancers([{ id: 1, name: "1", x: 50, y: 50 }, { id: 2, name: "2", x: 50, y: 50 }, { id: 3, name: "3", x: 97, y: 52 }], 12);
+  const distance = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
+  assert.ok(distance(stacked[0], stacked[1]) >= 11.5, `stacked dancers are pulled apart (${distance(stacked[0], stacked[1])})`);
+  assert.ok(stacked.every((dancer) => dancer.x >= 0 && dancer.x <= 100 && dancer.y >= 0 && dancer.y <= 100));
+  assert.deepEqual(stacked.map((dancer) => dancer.id), [1, 2, 3]);
+
+  assert.equal(overviewColumns(9, 343, 560), 3);
+  assert.equal(overviewColumns(28, 343, 560), 6);
+  assert.equal(overviewColumns(200, 343, 560), 6, "too many to fit: densest grid, the list scrolls");
+  assert.equal(overviewColumns(0, 343, 560), 3);
+  assert.equal(overviewColumns(12, 0, 0), 3);
+});
+
+test("stage tween follows the clock between ticks and takes a short glide on a jump", () => {
+  assert.equal(stageTweenMs(10, 10.1, 100), 100);
+  assert.equal(stageTweenMs(10, 10.2, 100), 100, "double speed: still one tick long");
+  assert.equal(stageTweenMs(10, 10.1, 5), 60);
+  assert.equal(stageTweenMs(10, 10.1, 5000), 400);
+  assert.equal(stageTweenMs(10, 40, 100), 240);
+  assert.equal(stageTweenMs(10, 9, 100), 240);
+});
+
+test("a linked jump shows its target until the video catches up, then follows the video again", () => {
+  const pending = { target: 25, at: 1000 };
+  assert.equal(linkedDisplayTime(0, pending, 1100), 25, "the video still reports the old time");
+  assert.equal(linkedDisplayTime(24.8, pending, 1100), 24.8, "caught up");
+  assert.equal(linkedDisplayTime(3, pending, 4000), 3, "never stuck: after a while the video's time wins");
+  assert.equal(linkedDisplayTime(7, null, 1100), 7);
+});
+
+// ---- 2026-11-14：复核页的队形图跟着视频走 ----
+import { blockAtTime } from "../src/cv/formationTimeline";
+
+test("the formation to look at is the latest one that has started; before the first it is the first", () => {
+  const formation = (id: string, videoTime: number) => ({ formationId: id, name: id, videoTime, dancers: [], isAIGenerated: true, isManuallyEdited: false });
+  const timeline = buildFormationTimeline([formation("a", 5), formation("b", 15), formation("c", 30)], [
+    { linkedFormationId: "a", startTime: 3, endTime: 8 }, { linkedFormationId: "b", startTime: 13, endTime: 16 },
+    { linkedFormationId: "c", startTime: 29, endTime: 33 },
+  ]);
+  const at = (time: number) => blockAtTime(timeline, time)?.formationId;
+  assert.deepEqual([0, 5, 10, 13, 20, 29, 99].map(at), ["a", "a", "a", "b", "b", "c", "c"]);
+  assert.equal(blockAtTime([], 5), null);
+  assert.equal(blockAtTime(timeline, Number.NaN), null);
+});

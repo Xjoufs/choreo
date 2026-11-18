@@ -54,6 +54,8 @@ interface FormationEditorProps {
   onVideoPress?: () => void;
   onUndo?: () => void;
   onRedo?: () => void;
+  /** 由外层决定撤销是否可用（编辑页不让撤销越过进入本页时的历史位置）；不传时按历史是否为空。 */
+  undoEnabled?: boolean;
   onPreviousFormation?: () => void;
   onNextFormation?: () => void;
   /** Dancers animate from the last stage shown in the same scope (project), even across remounts. */
@@ -68,6 +70,7 @@ export default function FormationEditor({
   onVideoPress,
   onUndo,
   onRedo,
+  undoEnabled,
   onPreviousFormation,
   onNextFormation,
   transitionScope,
@@ -81,7 +84,7 @@ export default function FormationEditor({
   const {
     selectedFormation,
     selectedFormationId,
-    canUndo,
+    canUndo: historyCanUndo,
     canRedo,
     stageLayoutRef,
     screenToViewBox,
@@ -98,6 +101,8 @@ export default function FormationEditor({
     redo,
   } = editor;
 
+  const canUndo = undoEnabled ?? historyCanUndo;
+
   /* ── 本地状态 ────────────────────────────────────────── */
 
   const [selectedDancerId, setSelectedDancerId] = useState<number | null>(null);
@@ -107,7 +112,8 @@ export default function FormationEditor({
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [tool, setTool] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-  const [snap, setSnap] = useState(true);
+  // 默认不吸附：识别出来的站位一拖就跳到 14×8 的粗网格上，前后排关系会变。
+  const [snap, setSnap] = useState(false);
   const [grid, setGrid] = useState(true);
   const [ghosts, setGhosts] = useState(false);
   const [hapticsEnabled, setHapticsEnabled] = useState(true);
@@ -535,16 +541,12 @@ export default function FormationEditor({
       { id: "positions", label: "位置", icon: "map-marker-radius-outline" },
       { id: "presets", label: "预设", icon: "circle-outline" },
       { id: "actions", label: "编队动作", icon: "dots-hexagon" },
-      { id: "comments", label: "评论", icon: "comment-text-outline", unavailable: true },
-      { id: "three", label: "3D视图", icon: "cube-outline", unavailable: true },
-      { id: "props", label: "道具", icon: "flag-outline", unavailable: true },
       { id: "ghosts", label: "幽灵舞者", icon: "ghost" },
       { id: "navigation", label: "导航", icon: "chevron-right" },
       { id: "settings", label: "设置", icon: "cog" },
-      { id: "dancerSettings", label: "舞者设置", icon: "account-cog" },
       { id: "stage", label: "舞台设置", icon: "grid" },
     ] as const;
-    const activeTool = tool === "colors" || tool === "name" ? "dancerSettings" : tool;
+    const activeTool = tool;
     const action = (label: string, icon: string, onPress: () => void, disabled = false, active = false) => (
       <Pressable key={label} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled, selected: active }} disabled={disabled} onPress={onPress}
         style={({ pressed }) => [workspaceStyles.action, disabled && { opacity: 0.3 }, pressed && { opacity: 0.65 }]}>
@@ -565,12 +567,25 @@ export default function FormationEditor({
       if (Platform.OS === "web") { if (window.confirm(`从当前队形删除 ${selection.length} 名舞者？可撤销。`)) remove(); }
       else Alert.alert("删除舞者", `从当前队形删除 ${selection.length} 名舞者？可撤销。`, [{ text: "取消", style: "cancel" }, { text: "删除", style: "destructive", onPress: remove }]);
     };
+    const startAdding = () => { cancelGesture(); setAdding(true); setSelectedIds([]); setTool(null); };
+    const next = editor.nextDancer;
+    const nextLabel = next.name === String(next.id) ? `${next.id} 号` : `${next.id} 号 ${next.name}`;
+    const selectionAction = (label: string, icon: string, onPress: () => void) => (
+      <Pressable key={label} accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
+        style={({ pressed }) => [workspaceStyles.selectionAction, pressed && { opacity: 0.65 }]}>
+        <Feather name={icon as any} size={20} color="white" />
+      </Pressable>
+    );
     return <View style={workspaceStyles.root}>
       <View style={workspaceStyles.selectionRow}>
         <Text style={[workspaceStyles.selectionBadge, !adding && !selection.length && !selectionBox && { opacity: 0 }]}>
-          {adding ? "点击空白处添加舞者" : selectionBox ? "拖动框选舞者" : `${selection.length} 人已选`}
+          {adding ? `点舞台放下 ${nextLabel}` : selectionBox ? "拖动框选舞者" : `${selection.length} 人已选`}
         </Text>
-        {!!selection.length && <Pressable accessibilityRole="button" accessibilityLabel="选中舞者颜色" onPress={() => setTool("colors")} style={workspaceStyles.colorShortcut}><Feather name="droplet" size={22} color="white" /></Pressable>}
+        {!!selection.length && !adding && <View testID="formation-selection-actions" style={workspaceStyles.selectionActions}>
+          {selection.length === 1 && selectionAction("编辑名称", "edit-3", () => { setEditingDancerId(selection[0].id); setEditName(selection[0].name); setTool("name"); })}
+          {selectionAction("选中舞者颜色", "droplet", () => setTool("colors"))}
+          {selectionAction("删除选中舞者", "trash-2", removeSelection)}
+        </View>}
       </View>
       <View testID="formation-workspace-viewport" style={workspaceStyles.viewport} onLayout={e => setViewport(e.nativeEvent.layout)}>
         <View testID="formation-stage-frame" style={{ width: workspaceWidth * zoom, height: workspaceWidth * zoom / 1.75, transform: [{ translateX: pan.x }, { translateY: pan.y }] }}>
@@ -588,12 +603,29 @@ export default function FormationEditor({
           </View>
           <Text pointerEvents="none" style={workspaceStyles.frontLabel}>观众</Text>
         </View>
+        {!dancers.length && !adding && <View testID="formation-empty-stage" pointerEvents="box-none" style={workspaceStyles.emptyStage}>
+          <Text style={workspaceStyles.emptyTitle}>这个队形还没有舞者</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="添加舞者" onPress={startAdding}
+            style={({ pressed }) => [workspaceStyles.emptyAction, workspaceStyles.emptyActionPrimary, pressed && { opacity: 0.7 }]}>
+            <Feather name="user-plus" size={16} color={STUDIO_COLORS.onAccent} /><Text style={workspaceStyles.emptyActionPrimaryText}>添加舞者</Text>
+          </Pressable>
+          {editor.adjacentSource && <Pressable accessibilityRole="button"
+            accessibilityLabel={`带入${editor.adjacentSource.relation === "previous" ? "上" : "下"}一个队形的全部舞者`}
+            onPress={editor.addDancersFromAdjacent}
+            style={({ pressed }) => [workspaceStyles.emptyAction, pressed && { opacity: 0.7 }]}>
+            <Feather name="copy" size={16} color={STUDIO_COLORS.accent} />
+            <Text style={workspaceStyles.emptyActionText}>带入{editor.adjacentSource.relation === "previous" ? "上" : "下"}一个队形的全部舞者（{editor.adjacentSource.formation.dancers.length} 人）</Text>
+          </Pressable>}
+        </View>}
       </View>
-      <Text style={workspaceStyles.hint} numberOfLines={2}>{adding ? "添加完成后点“结束添加”" : "点选 / 多选舞者 · 长按空白框选\n双指缩放与平移 · 拖动调整位置"}</Text>
       <View style={workspaceStyles.transport}>
         <View style={workspaceStyles.undoGroup}>
           {[["撤销", "rotate-ccw", onUndo ?? undo, onUndo ? canUndo : editor.canUndoHere], ["重做", "rotate-cw", onRedo ?? redo, onRedo ? canRedo : editor.canRedoHere]].map(([label, icon, callback, enabled]) => <Pressable key={String(label)} accessibilityRole="button" accessibilityLabel={String(label)} disabled={!enabled} onPress={() => { if (enabled) (callback as () => void)(); }} style={workspaceStyles.iconButton}><Feather name={icon as any} size={22} color={enabled ? "white" : "rgba(247,245,240,0.28)"} /></Pressable>)}
         </View>
+        <Pressable accessibilityRole="switch" accessibilityLabel={snap ? "关闭网格吸附" : "开启网格吸附"} accessibilityState={{ checked: snap }}
+          onPress={() => setSnap(!snap)} style={({ pressed }) => [workspaceStyles.snapToggle, snap && workspaceStyles.snapToggleOn, pressed && { opacity: 0.7 }]}>
+          <Feather name="crosshair" size={16} color="white" /><Text style={workspaceStyles.snapText}>吸附{snap ? "开" : "关"}</Text>
+        </Pressable>
         <View style={workspaceStyles.zoomGroup}>
           <Pressable accessibilityRole="button" accessibilityLabel="缩小舞台" onPress={() => { setZoom(Math.max(1, zoom - 0.25)); setPan({ x: 0, y: 0 }); }} style={workspaceStyles.iconButton}><Feather name="minus" size={18} color="white" /></Pressable>
           <Text accessibilityLabel={`缩放 ${Math.round(zoom * 100)}%`} style={workspaceStyles.zoomText}>{Math.round(zoom * 100)}%</Text>
@@ -601,40 +633,35 @@ export default function FormationEditor({
           <Pressable accessibilityRole="button" accessibilityLabel="适合屏幕" onPress={() => { setZoom(1); setPan({ x: 0, y: 0 }); }} style={workspaceStyles.iconButton}><Feather name="maximize" size={22} color="white" /></Pressable>
         </View>
       </View>
+      {/* 工具面板锚在这个容器的顶部向下展开：只会盖住提示和队形条，盖不到上面的撤销 / 重做。 */}
+      <View testID="formation-tool-dock" style={workspaceStyles.dock}>
+      <Text style={workspaceStyles.hint} numberOfLines={1}>{adding ? `点舞台上的位置放下 ${nextLabel}，放完点“结束添加”`
+        : dancers.length ? "点选舞者 · 拖动调整位置 · 长按空白框选 · 双指缩放" : "先添加舞者，或带入相邻队形的舞者"}</Text>
       {formationStrip}
-      {adding && <Pressable accessibilityRole="button" accessibilityLabel="结束添加" onPress={() => { setAdding(false); cancelGesture(); }} style={workspaceStyles.done}><Text style={workspaceStyles.actionText}>结束添加</Text></Pressable>}
+      {adding && <Pressable accessibilityRole="button" accessibilityLabel="结束添加" onPress={() => { setAdding(false); cancelGesture(); }} style={workspaceStyles.done}><Text style={workspaceStyles.doneText}>结束添加</Text></Pressable>}
       <ScrollView testID="formation-main-toolbar" horizontal style={workspaceStyles.tools} contentContainerStyle={workspaceStyles.toolsContent} showsHorizontalScrollIndicator={false}>
         {tools.map(item => {
-          const unavailable = "unavailable" in item && item.unavailable;
           const active = activeTool === item.id;
           return <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={item.label}
-            accessibilityHint={unavailable ? "此功能尚未实现" : "打开工具面板"}
-            accessibilityState={{ disabled: unavailable, selected: active }} disabled={unavailable}
+            accessibilityHint="打开工具面板"
+            accessibilityState={{ selected: active }}
             onPress={() => setTool(active ? null : item.id)}
-            style={({ pressed }) => [workspaceStyles.mainAction, unavailable && { opacity: 0.5 }, pressed && { opacity: 0.65 }]}>
+            style={({ pressed }) => [workspaceStyles.mainAction, pressed && { opacity: 0.65 }]}>
             <View style={[workspaceStyles.actionIcon, active && workspaceStyles.actionIconActive]}>
               <MaterialCommunityIcons name={item.icon} size={24} color="white" />
-              {unavailable && <Text style={workspaceStyles.unavailableBadge}>未实现</Text>}
             </View>
             <Text style={[workspaceStyles.actionText, active && workspaceStyles.actionTextActive]}>{item.label}</Text>
           </Pressable>;
         })}
       </ScrollView>
-      {tool && <FadeInView key={activeTool ?? tool} offset={18} testID="formation-tool-panel" style={workspaceStyles.toolPanel}>
-        <View style={workspaceStyles.panelHeader}>
-          <Text style={workspaceStyles.panelTitle}>{tools.find(item => item.id === activeTool)?.label}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="关闭工具面板" onPress={() => setTool(null)} style={workspaceStyles.iconButton}><Feather name="x" size={20} color="white" /></Pressable>
-        </View>
+      {tool && <FadeInView key={activeTool ?? tool} offset={-10} testID="formation-tool-panel" style={workspaceStyles.toolPanel}>
         <ScrollView horizontal contentContainerStyle={workspaceStyles.toolsContent} keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false}>
+        <Pressable accessibilityRole="button" accessibilityLabel="关闭工具面板" onPress={() => setTool(null)} style={workspaceStyles.panelClose}><Feather name="x" size={20} color="white" /></Pressable>
         {tool === "dancers" && <>
-          {action("添加舞者", "user-plus", () => { cancelGesture(); setAdding(true); setSelectedIds([]); setTool(null); })}
+          {action("添加舞者", "user-plus", startAdding)}
           {action("全选", "users", () => setSelectedIds(dancers.map(d => d.id)), !dancers.length)}
           {action("取消选择", "x-circle", () => setSelectedIds([]), !selection.length)}
           {action("删除选中舞者", "trash-2", removeSelection, !selection.length)}
-        </>}
-        {tool === "dancerSettings" && <>
-          {action("修改颜色", "droplet", () => setTool("colors"), !selection.length)}
-          {action("编辑名称", "edit-3", () => { setEditingDancerId(selection[0].id); setEditName(selection[0].name); setTool("name"); }, selection.length !== 1)}
         </>}
         {tool === "positions" && <>
           {selection.length === 1 && <Text style={workspaceStyles.coordinates}>X {selection[0].x.toFixed(2)} · Y {selection[0].y.toFixed(2)}</Text>}
@@ -658,11 +685,13 @@ export default function FormationEditor({
           {action(hapticsEnabled ? "关闭选中震动" : "开启选中震动", "smartphone", () => setHapticsEnabled(!hapticsEnabled), false, hapticsEnabled)}
           {onVideoPress && action("视频参考", "video", onVideoPress)}
         </>}
-        {tool === "stage" && <>{action(snap ? "关闭网格吸附" : "开启网格吸附", "crosshair", () => setSnap(!snap), false, snap)}{action(grid ? "隐藏网格" : "显示网格", "grid", () => setGrid(!grid), false, grid)}</>}
-        {tool === "colors" && DANCER_COLOR_PALETTE.map(color => <Pressable key={color} accessibilityRole="button" accessibilityLabel={`设置选中颜色 ${color}`} onPress={() => setDancerColors(selection.map(d => d.id), color)} style={workspaceStyles.iconButton}><View style={[styles.colorSwatch, { backgroundColor: color }]} /></Pressable>)}
-        {tool === "name" && <><TextInput accessibilityLabel="舞者名称" style={workspaceStyles.nameInput} value={editName} onChangeText={setEditName} onSubmitEditing={() => { submitRename(); setTool("dancerSettings"); }} autoFocus selectTextOnFocus />{action("保存名称", "check", () => { submitRename(); setTool("dancerSettings"); })}</>}
+        {tool === "stage" && <>{action(grid ? "隐藏网格" : "显示网格", "grid", () => setGrid(!grid), false, grid)}
+          <Text style={workspaceStyles.panelNote}>{"吸附开关在舞台下方\n打开后松手落到网格交点"}</Text></>}
+        {tool === "colors" && DANCER_COLOR_PALETTE.map(color => <Pressable key={color} accessibilityRole="button" accessibilityLabel={`设置选中颜色 ${color}`} onPress={() => setDancerColors(selection.map(d => d.id), color)} style={workspaceStyles.panelClose}><View style={[styles.colorSwatch, { backgroundColor: color }]} /></Pressable>)}
+        {tool === "name" && <><TextInput accessibilityLabel="舞者名称" style={workspaceStyles.nameInput} value={editName} onChangeText={setEditName} onSubmitEditing={() => { submitRename(); setTool(null); }} autoFocus selectTextOnFocus />{action("保存名称", "check", () => { submitRename(); setTool(null); })}</>}
         </ScrollView>
       </FadeInView>}
+      </View>
     </View>;
   }
 
@@ -1117,14 +1146,25 @@ const WORKSPACE_CONTROL = "#232633";
 
 const workspaceStyles = StyleSheet.create({
   root: { flex: 1, backgroundColor: STUDIO_COLORS.background, minHeight: 0 },
-  selectionRow: { height: 44, alignItems: "center", justifyContent: "center" },
+  selectionRow: { height: 44, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
   selectionBadge: { color: STUDIO_COLORS.onAccent, backgroundColor: STUDIO_COLORS.accentFill, fontSize: 14, fontWeight: "700", paddingHorizontal: 14, paddingVertical: 5, borderRadius: 16, overflow: "hidden" },
-  colorShortcut: { position: "absolute", right: 12, width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: WORKSPACE_CONTROL },
+  selectionActions: { flexDirection: "row", borderRadius: 22, backgroundColor: WORKSPACE_CONTROL },
+  selectionAction: { width: 48, height: 44, alignItems: "center", justifyContent: "center" },
+  emptyStage: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, alignItems: "center", justifyContent: "center", gap: 6, paddingHorizontal: 16 },
+  emptyTitle: { color: STUDIO_COLORS.muted, fontSize: 13, fontWeight: "600" },
+  emptyAction: { minHeight: 44, maxWidth: "100%", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingHorizontal: 16, borderRadius: 22, borderWidth: 1, borderColor: STUDIO_COLORS.accentLine, backgroundColor: STUDIO_COLORS.raised },
+  emptyActionPrimary: { backgroundColor: STUDIO_COLORS.accentFill, borderColor: STUDIO_COLORS.accentFill },
+  emptyActionPrimaryText: { color: STUDIO_COLORS.onAccent, fontSize: 14, fontWeight: "700" },
+  emptyActionText: { color: STUDIO_COLORS.text, fontSize: 13, fontWeight: "600", flexShrink: 1 },
   viewport: { flex: 1, minHeight: 80, alignItems: "center", justifyContent: "center", overflow: "hidden" },
   stage: { flex: 1, borderWidth: 1, borderColor: STUDIO_COLORS.accentLine, borderRadius: 14, overflow: "hidden" },
   backLabel: { position: "absolute", top: -22, alignSelf: "center", color: STUDIO_COLORS.muted, fontSize: 12, fontWeight: "600" },
   frontLabel: { position: "absolute", bottom: -22, alignSelf: "center", color: STUDIO_COLORS.muted, fontSize: 12, fontWeight: "600" },
-  hint: { textAlign: "center", color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 18, paddingTop: 2, paddingBottom: 6, paddingHorizontal: 16 },
+  hint: { textAlign: "center", color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 18, paddingTop: 2, paddingBottom: 4, paddingHorizontal: 16 },
+  dock: { flexShrink: 0 },
+  snapToggle: { height: 44, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 12, borderRadius: 22, backgroundColor: WORKSPACE_CONTROL },
+  snapToggleOn: { backgroundColor: STUDIO_COLORS.accentFill },
+  snapText: { color: STUDIO_COLORS.text, fontSize: 12, fontWeight: "600" },
   transport: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 12, height: 52 },
   undoGroup: { flexDirection: "row", borderRadius: 22, backgroundColor: WORKSPACE_CONTROL },
   zoomGroup: { flexDirection: "row", alignItems: "center", borderRadius: 22, backgroundColor: WORKSPACE_CONTROL },
@@ -1133,10 +1173,8 @@ const workspaceStyles = StyleSheet.create({
   tools: { flexGrow: 0, flexShrink: 0, height: 92, backgroundColor: STUDIO_COLORS.surface, borderTopWidth: 1, borderTopColor: STUDIO_COLORS.hairline },
   toolsContent: { paddingHorizontal: 6, paddingTop: 8, paddingBottom: 10, gap: 2 },
   mainAction: { width: 68, height: 74, alignItems: "center", justifyContent: "center", gap: 6 },
-  unavailableBadge: { position: "absolute", right: -12, top: -5, color: STUDIO_COLORS.muted, backgroundColor: STUDIO_COLORS.raised, borderRadius: 6, paddingHorizontal: 3, fontSize: 9, overflow: "hidden" },
-  toolPanel: { position: "absolute", bottom: 100, left: 8, right: 8, zIndex: 10, backgroundColor: STUDIO_COLORS.raised, borderRadius: 18, borderWidth: 1, borderColor: STUDIO_COLORS.hairline, elevation: 8, shadowColor: "#000", shadowOpacity: 0.4, shadowRadius: 18, shadowOffset: { width: 0, height: 8 } },
-  panelHeader: { height: 44, paddingLeft: 16, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  panelTitle: { color: STUDIO_COLORS.text, fontSize: 15, fontWeight: "700" },
+  toolPanel: { position: "absolute", top: 0, left: 8, right: 8, zIndex: 10, backgroundColor: STUDIO_COLORS.raised, borderRadius: 18, borderWidth: 1, borderColor: STUDIO_COLORS.hairline, elevation: 8, shadowColor: "#000", shadowOpacity: 0.4, shadowRadius: 18, shadowOffset: { width: 0, height: 8 } },
+  panelClose: { minWidth: 44, minHeight: 44, alignSelf: "center", alignItems: "center", justifyContent: "center" },
   panelNote: { color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 18, alignSelf: "center", paddingHorizontal: 8 },
   action: { minWidth: 65, minHeight: 70, alignItems: "center", justifyContent: "center", gap: 6, paddingHorizontal: 4 },
   actionIcon: { width: 42, height: 42, borderRadius: 21, backgroundColor: WORKSPACE_CONTROL, alignItems: "center", justifyContent: "center" },
@@ -1145,5 +1183,6 @@ const workspaceStyles = StyleSheet.create({
   actionTextActive: { color: STUDIO_COLORS.text, fontWeight: "700" },
   coordinates: { width: 105, alignSelf: "center", textAlign: "center", color: STUDIO_COLORS.text, fontSize: 12 },
   done: { alignSelf: "center", borderRadius: 20, paddingHorizontal: 24, paddingVertical: 12, backgroundColor: STUDIO_COLORS.accentFill, marginBottom: 6 },
+  doneText: { color: STUDIO_COLORS.onAccent, fontSize: 14, fontWeight: "700" },
   nameInput: { minHeight: 44, width: 180, padding: 10, color: STUDIO_COLORS.text, backgroundColor: WORKSPACE_CONTROL, borderRadius: 10, fontSize: 16 },
 });

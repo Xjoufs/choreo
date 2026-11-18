@@ -10,6 +10,7 @@ import type {
   AutoFormationAnalysisRun,
   AutoFormationSegment,
   FormationTransition,
+  IdentityRunMeta,
   NativePoseFrameDetection,
   NativePoseAnalysisDiagnostics,
   NativePoseIdentityBreak,
@@ -46,9 +47,38 @@ export interface BuildAutoFormationAnalysisOptions {
   processingTimeSeconds?: number;
   nativeDiagnostics?: NativePoseAnalysisDiagnostics;
   targetPoints?: NativePosePoint[];
+  /** 3 次点名的离线身份阶段的运行记录；给了就原样写进结果。 */
+  identity?: IdentityRunMeta;
+  /** 选人模式下一个编号被采用所需的检测分数下限；缺省 0.5（旧的首帧选人跟踪）。 */
+  targetMinimumConfidence?: number;
+  /**
+   * 选人模式下，一帧里最多允许几位舞者没有编号而仍然出队形：缺的人停在最后一次确定的位置并标成不确定。
+   * 缺省 0（缺一个人这一帧就不用）。从没出现过的人没有位置可用，不算在内。
+   */
+  maxHeldDancers?: number;
+  /** 把落在校准舞台之外的位置夹回舞台边缘并标成不确定。 */
+  clampToStage?: boolean;
+  /**
+   * 每个抽样帧的动静（按时间戳查）：hold 是它所属的站定段编号，同一个编号的连续帧算一个队形
+   * （给了以后不再用舞台坐标比较站位）；null 表示在换位，不进任何队形；
+   * calmness 越小越稳，队形的代表画面取段内最稳的一帧（不给时取中间一帧）。
+   */
+  frameMotion?: (timestamp: number) => { hold: number | null; calmness: number; loose?: boolean; stack?: boolean } | undefined;
 }
 
 interface TrackedFrame {
+  /** 这一帧里靠上一次位置顶上的舞者数。 */
+  heldDancers: number;
+  /** 这一帧里靠排除法补上编号的舞者数（身份置信度不到 1）。 */
+  guessedDancers: number;
+  /** 所属站定段；null = 正在换位（不进任何队形）；undefined = 没有动静信息，按站位比较分组。 */
+  hold?: number | null;
+  /** 越小越稳；没有动静信息时为 undefined。 */
+  calmness?: number;
+  /** 靠「排法没变」并进这一段的帧：只延长时间，段里有站定帧时不参与算站位。 */
+  loose?: boolean;
+  /** 一路纵队的帧：看不见的人是被前面的人挡住了。 */
+  stack?: boolean;
   timestamp: number;
   dancers: FormationDancer[];
   detectedPeople: number;
@@ -103,17 +133,26 @@ export function buildAutoFormationAnalysisRun(
     sampleFps: options.sampleFps,
     calibration: options.calibration,
     useNativeTargets,
+    targetMinimumConfidence: options.targetMinimumConfidence,
+    maxHeldDancers: options.maxHeldDancers,
+    clampToStage: options.clampToStage,
+    frameMotion: options.frameMotion,
   });
-  const segments = mergeSimilarSegments(
-    buildStableSegments({
-      trackedFrames,
-      expectedPeople,
-      sampleFps: options.sampleFps,
-      minStableSeconds: options.minStableSeconds,
-      useNativeTargets,
-    }),
-    options.sampleFps,
+  const stableSegments = buildStableSegments({
+    trackedFrames,
+    expectedPeople,
+    sampleFps: options.sampleFps,
+    minStableSeconds: options.minStableSeconds,
     useNativeTargets,
+  });
+  // 给了站定段时，分段已经由它决定；再按舞台坐标合并相邻段会把「只是前后换了人」的两个队形并成一个。
+  const segments = (options.frameMotion
+    ? stableSegments.map((candidate, index) => ({
+        ...candidate.segment,
+        segmentId: `auto-segment-${index + 1}`,
+        linkedFormationId: `auto-form-${index + 1}`,
+      }))
+    : mergeSimilarSegments(stableSegments, options.sampleFps, useNativeTargets)
   ).slice(0, Math.max(1, options.maxFormations));
   const rejectedTimes = trackedFrames.flatMap((frame, index) => [
     ...(frame.needsReview ? [frame.timestamp] : []),
@@ -145,7 +184,8 @@ export function buildAutoFormationAnalysisRun(
     expectedPeople,
     linkedFormationId: segment.linkedFormationId,
     lastRun: {
-      engine: options.engine === "vision-2d" ? "ios-vision-2d" : "ios-mediapipe",
+      engine: options.engine === "vision-2d" ? "ios-vision-2d"
+        : options.engine === "coreml" ? "ios-coreml" : "ios-mediapipe",
       model: options.model,
       rawDetected: segment.detectedPeople,
       accepted: segment.dancers.length,
@@ -165,11 +205,17 @@ export function buildAutoFormationAnalysisRun(
     expectedPeople,
     processedAt: new Date().toISOString(),
     applicationStatus: "preview",
+    ...(options.identity ? { identity: options.identity } : {}),
     ...(options.targetPoints ? {
       targetPoints: options.targetPoints.map((point) => ({ ...point })),
       targetCoverage: {
         totalFrameCount: Math.max(trackedFrames.length + missingSampleCount, options.nativeDiagnostics?.attemptedFrameCount ?? 0),
         usableFrameCount: trackedFrames.filter((frame) => !frame.needsReview).length,
+        ...(options.maxHeldDancers ? {
+          heldFrameCount: trackedFrames.filter((frame) => !frame.needsReview && frame.heldDancers > 0).length,
+          completeFrameCount: trackedFrames.filter((frame) =>
+            !frame.needsReview && frame.heldDancers === 0 && frame.guessedDancers === 0).length,
+        } : {}),
         ...(rejectedTimes.length > 0 ? {
           firstRejectedTime: Math.min(...rejectedTimes),
         } : {}),
@@ -198,6 +244,10 @@ function buildTrackedFrames(options: {
   sampleFps: number;
   calibration: StageCalibration | null;
   useNativeTargets: boolean;
+  targetMinimumConfidence?: number;
+  maxHeldDancers?: number;
+  clampToStage?: boolean;
+  frameMotion?: BuildAutoFormationAnalysisOptions["frameMotion"];
 }): TrackedFrame[] {
   const sortedFrames = [...options.frames].sort((a, b) => a.timestamp - b.timestamp);
   const stableInputFrames: StableDancerInputFrame[] = sortedFrames.map((frame) => ({
@@ -211,14 +261,23 @@ function buildTrackedFrames(options: {
     options.expectedPeople,
     options.sampleFps,
     options.useNativeTargets,
+    options.targetMinimumConfidence,
   );
   let previous: FormationDancer[] = [];
+  const seen = new Set<number>();
+  const maxHeld = options.useNativeTargets ? Math.max(0, options.maxHeldDancers ?? 0) : 0;
   return stableFrames.map((stableFrame, frameIndex) => {
     const frame = sortedFrames[frameIndex];
+    let heldDancers = 0;
+    let heldWithoutPosition = false;
     const dancers = stableFrame.slots.map((slot) => {
       if (slot.detection) {
-        return stableDetectionToDancer(slot.dancerId, slot.detection);
+        seen.add(slot.dancerId);
+        const dancer = stableDetectionToDancer(slot.dancerId, slot.detection);
+        return options.clampToStage ? clampDancerToStage(dancer) : dancer;
       }
+      heldDancers += 1;
+      if (!seen.has(slot.dancerId)) heldWithoutPosition = true;
       const prior = previous.find((dancer) => dancer.id === slot.dancerId);
       return prior
         ? {
@@ -253,8 +312,17 @@ function buildTrackedFrames(options: {
           ? candidates.reduce((sum, candidate) => sum + candidate.confidence, 0) /
             candidates.length
           : 0,
-      needsReview:
-        assignedDetections.length < options.expectedPeople,
+      heldDancers,
+      guessedDancers: maxHeld > 0
+        ? stableFrame.slots.filter((slot) => slot.detection && slot.detection.identityConfidence < 1).length : 0,
+      hold: options.frameMotion?.(stableFrame.timestamp)?.hold,
+      calmness: options.frameMotion?.(stableFrame.timestamp)?.calmness,
+      loose: options.frameMotion?.(stableFrame.timestamp)?.loose,
+      stack: options.frameMotion?.(stableFrame.timestamp)?.stack,
+      // 一路纵队里看不见的人是被挡住了，这一帧照样用。
+      needsReview: options.frameMotion?.(stableFrame.timestamp)?.stack ? false : maxHeld > 0
+        ? heldDancers > maxHeld || heldWithoutPosition
+        : assignedDetections.length < options.expectedPeople,
       identityBreaks: frame.identityBreaks,
       unassignedTracks,
       reviewObservations: stableFrame.reviewObservations,
@@ -272,16 +340,40 @@ function buildStableSegments(options: {
   if (options.trackedFrames.length === 0) return [];
 
   const groups: TrackedFrame[][] = [];
-  let currentGroup: TrackedFrame[] = [options.trackedFrames[0]];
+  let currentGroup: TrackedFrame[] = [];
 
-  for (let i = 1; i < options.trackedFrames.length; i += 1) {
+  for (let i = 0; i < options.trackedFrames.length; i += 1) {
     const current = options.trackedFrames[i];
+    if (current.hold === null) {
+      // 换位中的帧不属于任何队形：结束当前这一段，这一帧本身跳过。
+      if (currentGroup.length > 0) groups.push(currentGroup);
+      currentGroup = [];
+      continue;
+    }
+    // 有站定段信息时，看不清的帧（缺的人太多）不进队形，也不把同一个站定段切成两半。
+    if (current.hold !== undefined && current.needsReview) continue;
+    if (currentGroup.length === 0) {
+      currentGroup = [current];
+      continue;
+    }
+    if (current.hold !== undefined) {
+      // 抽样帧本身缺了一截（不是看不清，而是没有这一帧）时照旧断开。
+      const unbroken = current.timestamp - options.trackedFrames[i - 1].timestamp <= 1.5 / options.sampleFps;
+      if (unbroken && current.hold === currentGroup[0].hold) currentGroup.push(current);
+      else {
+        groups.push(currentGroup);
+        currentGroup = [current];
+      }
+      continue;
+    }
     if (
       (!options.useNativeTargets || (!current.needsReview && !currentGroup.some((frame) => frame.needsReview) &&
         current.timestamp - options.trackedFrames[i - 1].timestamp <= 1.5 / options.sampleFps)) &&
-      currentGroup.every(
-        (frame) => layoutDistance(frame.dancers, current.dancers) <= STABLE_LAYOUT_DISTANCE,
-      )
+      (current.hold !== undefined
+        ? current.hold === currentGroup[0].hold
+        : currentGroup.every(
+            (frame) => layoutDistance(frame.dancers, current.dancers) <= STABLE_LAYOUT_DISTANCE,
+          ))
     ) {
       currentGroup.push(current);
     } else {
@@ -289,7 +381,7 @@ function buildStableSegments(options: {
       currentGroup = [current];
     }
   }
-  groups.push(currentGroup);
+  if (currentGroup.length > 0) groups.push(currentGroup);
 
   const indexedGroups = groups.map((trackedFrames, groupIndex) => ({
     trackedFrames,
@@ -297,8 +389,10 @@ function buildStableSegments(options: {
   }));
   const eligibleGroups = indexedGroups.filter(({ trackedFrames }) => (
     (!options.useNativeTargets || trackedFrames.every((frame) => !frame.needsReview)) &&
-    trackedFrames[trackedFrames.length - 1].timestamp - trackedFrames[0].timestamp + 1e-9 >=
-    Math.max(0, options.minStableSeconds)
+    // 一路纵队哪怕只有一帧也算一个队形：这种叠在一起的样子不会是碰巧走出来的。
+    (trackedFrames.every((frame) => frame.stack) ||
+      trackedFrames[trackedFrames.length - 1].timestamp - trackedFrames[0].timestamp + 1e-9 >=
+      Math.max(0, options.minStableSeconds))
   ));
   const usesUnstableFallback = !options.useNativeTargets && eligibleGroups.length === 0;
   const selectedGroups = usesUnstableFallback ? indexedGroups : eligibleGroups;
@@ -379,7 +473,16 @@ function groupToSegment(
   expectedPeople: number,
   sampleFps: number,
 ): AutoFormationSegment {
-  const dancers = averageDancers(group.map((frame) => frame.dancers), expectedPeople);
+  // 段里有每个人都认出来的帧时，站位只按这些帧算；靠旧位置顶上或排除法补号的帧不参与平均。
+  // 只在身份识别路径（带站定段信息）上这样做；旧路径的占位舞者照旧参与。
+  // 靠「排法没变」并进来的帧只延长这一段的时间；段里有站定的帧时，站位、画面和待确认都只看站定的帧。
+  const wholeGroup = group;
+  const stacked = group.every((frame) => frame.stack);
+  const steady = group.filter((frame) => !frame.loose);
+  if (steady.length > 0) group = steady;
+  const cleanFrames = group.some((frame) => frame.hold === undefined) ? []
+    : group.filter((frame) => frame.heldDancers === 0 && frame.guessedDancers === 0);
+  const dancers = averageDancers((cleanFrames.length > 0 ? cleanFrames : group).map((frame) => frame.dancers), expectedPeople);
   const confidence =
     group.reduce((sum, frame) => sum + frame.meanConfidence, 0) / group.length;
   const detectedPeople = Math.max(...group.map((frame) => frame.detectedPeople));
@@ -397,14 +500,19 @@ function groupToSegment(
   );
   const needsReview =
     reviewIssues.some((issue) => issue.status === "open") ||
-    group.some((frame) => frame.needsReview);
-  const representativeFrame = group[Math.floor(group.length / 2)];
+    group.some((frame) => frame.needsReview || frame.heldDancers > 0 || frame.guessedDancers > 0) || stacked;
+  // 代表画面：有动静信息时取段内最稳的一帧（并列取靠前的），否则取中间一帧。
+  const representativePool = cleanFrames.length > 0 ? cleanFrames : group;
+  const representativeFrame = group.some((frame) => frame.calmness !== undefined)
+    ? representativePool.reduce((best, frame) => (frame.calmness ?? Infinity) < (best.calmness ?? Infinity) ? frame : best)
+    : group[Math.floor(group.length / 2)];
 
   return {
     segmentId: `auto-segment-${index}`,
-    startTime: round2(group[0].timestamp),
-    endTime: round2(group[group.length - 1].timestamp),
+    startTime: round2(wholeGroup[0].timestamp),
+    endTime: round2(wholeGroup[wholeGroup.length - 1].timestamp),
     representativeTime: round2(representativeFrame.timestamp),
+    ...(stacked ? { stacked: true } : {}),
     confidence: round3(confidence),
     lowConfidence:
       confidence < 0.55 ||
@@ -783,6 +891,13 @@ function stableDetectionToDancer(
     trackingState: detection.trackingState,
     identityConfidence: detection.identityConfidence,
   };
+}
+
+function clampDancerToStage(dancer: FormationDancer): FormationDancer {
+  const x = Math.min(100, Math.max(0, dancer.x));
+  const y = Math.min(100, Math.max(0, dancer.y));
+  if (x === dancer.x && y === dancer.y) return dancer;
+  return { ...dancer, x, y, depthLayer: getDepthLayerForStageY(y), depthUncertain: true };
 }
 
 function candidateToUnassignedTrack(

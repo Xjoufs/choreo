@@ -1,0 +1,320 @@
+// Detection preparation and tracklets: ports of t1_identity.py `iou_matrix`,
+// `nms`, `prepare_frames` and `build_tracklets`.
+//
+// Detections are stored flat ("global detection id" g); a Python ref (pos, n)
+// is g = frameStart[pos] + n.
+
+export const HIST_REGIONS = 3;
+export const HIST_BINS = 136;
+export const HIST_LENGTH = HIST_REGIONS * HIST_BINS;
+
+export interface IdentityParams {
+  minScore: number;
+  nmsIou: number;
+  overlapIou: number;
+  cleanMinScore: number;
+  linkIou: number;
+  linkIouOverlapped: number;
+  linkMarginIou: number;
+  stitchGap: number;
+  stitchWindow: number;
+  stitchSamples: number;
+  motionOnlyGap: number;
+  linkMin: number;
+  minSamples: number;
+  galleryMax: number;
+  sampleMax: number;
+  topq: number;
+  selfTrainMargin: number;
+  selfTrainMinSamples: number;
+  iterations: number;
+  /** grid colour-t60-ax-l60 */
+  tau: number;
+  linkMargin: number;
+}
+
+/** t1_identity.DEFAULTS + grid `colour-t60-ax-l60` (assign_margin = None). */
+export const IDENTITY_DEFAULTS: Readonly<IdentityParams> = Object.freeze({
+  minScore: 0.3,
+  nmsIou: 0.7,
+  overlapIou: 0.3,
+  cleanMinScore: 0.5,
+  linkIou: 0.4,
+  linkIouOverlapped: 0.7,
+  linkMarginIou: 0.15,
+  stitchGap: 1.5,
+  stitchWindow: 3.0,
+  stitchSamples: 10,
+  motionOnlyGap: 0.3,
+  linkMin: 0.5,
+  minSamples: 3,
+  galleryMax: 150,
+  sampleMax: 20,
+  topq: 0.25,
+  selfTrainMargin: 0.5,
+  selfTrainMinSamples: 5,
+  iterations: 2,
+  tau: 0.6,
+  linkMargin: 0.6,
+});
+
+export interface IdentityRawDetection {
+  bbox: [number, number, number, number];
+  score: number;
+  /** length 408 (region-major), L1-normalised per region; null = no descriptor */
+  hist: Float32Array | null;
+  valid: [boolean, boolean, boolean] | null;
+}
+
+export interface IdentityRawFrame {
+  frameIndex: number;
+  pts: number;
+  detections: IdentityRawDetection[];
+}
+
+export interface IdentityCalibration {
+  /** median same-person raw score */
+  pos: number;
+  /** median different-person raw score */
+  neg: number;
+  positive: number;
+  negative: number;
+  source: "video" | "fallback";
+}
+
+export interface IdentityVideo {
+  hz: number;
+  imageSize: { width: number; height: number };
+  params: IdentityParams;
+  frameCount: number;
+  detectionCount: number;
+  frameIndex: Int32Array;
+  pts: Float64Array;
+  /** length frameCount + 1 */
+  frameStart: Int32Array;
+  /** per prepared detection */
+  detPos: Int32Array;
+  /** index of the detection in the raw frame it came from */
+  detRawIndex: Int32Array;
+  bbox: Float64Array;
+  score: Float64Array;
+  overlapped: Uint8Array;
+  clean: Uint8Array;
+  /** 1 when the detection has a usable colour descriptor (python `col is not None`) */
+  hasColour: Uint8Array;
+  /** bit r set = region r valid */
+  validMask: Uint8Array;
+  hist: (Float32Array | null)[];
+  /** tracklets as ascending global detection ids */
+  tracklets: Int32Array[];
+  trackletOf: Int32Array;
+  calibration: IdentityCalibration;
+  /** median box height over all prepared detections (1 when there are none) */
+  medianHeight: number;
+  /** lazily built sparse view of the histograms, see appearance.ts */
+  sparse: unknown;
+}
+
+export function iou(a: ArrayLike<number>, ao: number, b: ArrayLike<number>, bo: number): number {
+  const x1 = Math.max(a[ao], b[bo]);
+  const y1 = Math.max(a[ao + 1], b[bo + 1]);
+  const x2 = Math.min(a[ao + 2], b[bo + 2]);
+  const y2 = Math.min(a[ao + 3], b[bo + 3]);
+  const inter = Math.max(x2 - x1, 0) * Math.max(y2 - y1, 0);
+  const areaA = (a[ao + 2] - a[ao]) * (a[ao + 3] - a[ao + 1]);
+  const areaB = (b[bo + 2] - b[bo]) * (b[bo + 3] - b[bo + 1]);
+  const union = areaA + areaB - inter;
+  return union > 0 ? inter / Math.max(union, 1e-9) : 0;
+}
+
+/** t1_identity.nms: returns kept indices (ascending). Score ties keep input order. */
+export function nms(boxes: ArrayLike<number>, scores: ArrayLike<number>, threshold: number): number[] {
+  const n = scores.length;
+  let order: number[] = [];
+  for (let i = 0; i < n; i += 1) order.push(i);
+  order.sort((p, q) => scores[q] - scores[p] || p - q);
+  const keep: number[] = [];
+  while (order.length) {
+    const i = order[0];
+    keep.push(i);
+    const rest: number[] = [];
+    for (let k = 1; k < order.length; k += 1) {
+      const j = order[k];
+      if (iou(boxes, i * 4, boxes, j * 4) <= threshold) rest.push(j);
+    }
+    order = rest;
+  }
+  return keep.sort((p, q) => p - q);
+}
+
+export interface PreparedFrames {
+  frameCount: number;
+  detectionCount: number;
+  frameIndex: Int32Array;
+  pts: Float64Array;
+  frameStart: Int32Array;
+  detPos: Int32Array;
+  detRawIndex: Int32Array;
+  bbox: Float64Array;
+  score: Float64Array;
+  overlapped: Uint8Array;
+  clean: Uint8Array;
+  hasColour: Uint8Array;
+  validMask: Uint8Array;
+  hist: (Float32Array | null)[];
+}
+
+/** t1_identity.prepare_frames. Frames must be in strictly ascending pts order. */
+export function prepareFrames(frames: IdentityRawFrame[], P: IdentityParams): PreparedFrames {
+  const frameCount = frames.length;
+  const frameIndex = new Int32Array(frameCount);
+  const pts = new Float64Array(frameCount);
+  const frameStart = new Int32Array(frameCount + 1);
+  const rawIndex: number[] = [];
+  const posOf: number[] = [];
+  const bbox: number[] = [];
+  const score: number[] = [];
+  const overlapped: number[] = [];
+  const clean: number[] = [];
+  const hasColour: number[] = [];
+  const validMask: number[] = [];
+  const hist: (Float32Array | null)[] = [];
+  for (let pos = 0; pos < frameCount; pos += 1) {
+    const raw = frames[pos];
+    if (pos > 0 && !(raw.pts > frames[pos - 1].pts)) {
+      throw new Error("identity: frames must be in strictly ascending pts order");
+    }
+    frameIndex[pos] = raw.frameIndex;
+    pts[pos] = raw.pts;
+    frameStart[pos] = rawIndex.length;
+    const dets = raw.detections;
+    let keepIdx: number[] = [];
+    for (let j = 0; j < dets.length; j += 1) {
+      if (dets[j].score >= P.minScore) keepIdx.push(j);
+    }
+    if (keepIdx.length > 1) {
+      const boxes = new Float64Array(keepIdx.length * 4);
+      const scores = new Float64Array(keepIdx.length);
+      keepIdx.forEach((j, k) => {
+        boxes.set(dets[j].bbox, k * 4);
+        scores[k] = dets[j].score;
+      });
+      keepIdx = nms(boxes, scores, P.nmsIou).map((k) => keepIdx[k]);
+    }
+    const count = keepIdx.length;
+    for (let n = 0; n < count; n += 1) {
+      const d = dets[keepIdx[n]];
+      let maxIou = 0;
+      if (count > 1) {
+        for (let m = 0; m < count; m += 1) {
+          if (m === n) continue;
+          const v = iou(d.bbox, 0, dets[keepIdx[m]].bbox, 0);
+          if (v > maxIou) maxIou = v;
+        }
+      }
+      const isOverlapped = count > 1 && maxIou > P.overlapIou;
+      let mask = 0;
+      if (d.hist && d.valid) {
+        for (let r = 0; r < HIST_REGIONS; r += 1) if (d.valid[r]) mask |= 1 << r;
+      }
+      rawIndex.push(keepIdx[n]);
+      posOf.push(pos);
+      bbox.push(d.bbox[0], d.bbox[1], d.bbox[2], d.bbox[3]);
+      score.push(d.score);
+      overlapped.push(isOverlapped ? 1 : 0);
+      clean.push(!isOverlapped && d.score >= P.cleanMinScore ? 1 : 0);
+      hasColour.push(d.hist && mask !== 0 ? 1 : 0);
+      validMask.push(mask);
+      hist.push(d.hist && mask !== 0 ? d.hist : null);
+    }
+  }
+  frameStart[frameCount] = rawIndex.length;
+  return {
+    frameCount,
+    detectionCount: rawIndex.length,
+    frameIndex,
+    pts,
+    frameStart,
+    detPos: Int32Array.from(posOf),
+    detRawIndex: Int32Array.from(rawIndex),
+    bbox: Float64Array.from(bbox),
+    score: Float64Array.from(score),
+    overlapped: Uint8Array.from(overlapped),
+    clean: Uint8Array.from(clean),
+    hasColour: Uint8Array.from(hasColour),
+    validMask: Uint8Array.from(validMask),
+    hist,
+  };
+}
+
+/** t1_identity.build_tracklets. */
+export function buildTracklets(
+  frames: PreparedFrames,
+  P: IdentityParams,
+): { tracklets: Int32Array[]; trackletOf: Int32Array } {
+  const { frameCount, frameStart, bbox, overlapped, detectionCount } = frames;
+  const parent = new Int32Array(detectionCount).fill(-1);
+  let M = new Float64Array(64);
+  for (let pos = 1; pos < frameCount; pos += 1) {
+    const p0 = frameStart[pos - 1];
+    const c0 = frameStart[pos];
+    const np = c0 - p0;
+    const nc = frameStart[pos + 1] - c0;
+    if (!np || !nc) continue;
+    if (M.length < np * nc) M = new Float64Array(np * nc);
+    for (let i = 0; i < np; i += 1) {
+      for (let j = 0; j < nc; j += 1) M[i * nc + j] = iou(bbox, (p0 + i) * 4, bbox, (c0 + j) * 4);
+    }
+    for (let i = 0; i < np; i += 1) {
+      // argmax over the row (first maximum) and the second largest value
+      let j = 0;
+      let best = M[i * nc];
+      for (let c = 1; c < nc; c += 1) {
+        if (M[i * nc + c] > best) {
+          best = M[i * nc + c];
+          j = c;
+        }
+      }
+      let colArg = 0;
+      let colBest = M[j];
+      for (let r = 1; r < np; r += 1) {
+        if (M[r * nc + j] > colBest) {
+          colBest = M[r * nc + j];
+          colArg = r;
+        }
+      }
+      if (colArg !== i) continue;
+      let rowSecond = 0;
+      if (nc > 1) {
+        rowSecond = -Infinity;
+        for (let c = 0; c < nc; c += 1) {
+          if (c !== j && M[i * nc + c] > rowSecond) rowSecond = M[i * nc + c];
+        }
+      }
+      let colSecond = 0;
+      if (np > 1) {
+        colSecond = -Infinity;
+        for (let r = 0; r < np; r += 1) {
+          if (r !== i && M[r * nc + j] > colSecond) colSecond = M[r * nc + j];
+        }
+      }
+      const need = overlapped[p0 + i] || overlapped[c0 + j] ? P.linkIouOverlapped : P.linkIou;
+      if (best >= need && best - rowSecond >= P.linkMarginIou && best - colSecond >= P.linkMarginIou) {
+        parent[c0 + j] = p0 + i;
+      }
+    }
+  }
+  const trackletOf = new Int32Array(detectionCount).fill(-1);
+  const lists: number[][] = [];
+  for (let g = 0; g < detectionCount; g += 1) {
+    const p = parent[g];
+    if (p >= 0) {
+      trackletOf[g] = trackletOf[p];
+      lists[trackletOf[g]].push(g);
+    } else {
+      trackletOf[g] = lists.length;
+      lists.push([g]);
+    }
+  }
+  return { tracklets: lists.map((l) => Int32Array.from(l)), trackletOf };
+}

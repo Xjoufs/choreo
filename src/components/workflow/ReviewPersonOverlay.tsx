@@ -1,7 +1,7 @@
 import { StyleSheet, Text, View } from "react-native";
 
 import type { VideoRect } from "../../types/video";
-import type { ReviewVideoLabel } from "./reviewVideoOverlay";
+import { REVIEW_TAG_SIZE, reviewTagPosition, type ReviewVideoLabel } from "./reviewVideoOverlay";
 
 export default function ReviewPersonOverlay({
   labels,
@@ -17,16 +17,9 @@ export default function ReviewPersonOverlay({
       {labels.map((label) => (
         <View
           key={`${label.trackId}-${label.dancerId}`}
-          style={[
-            styles.label,
-            label.highlighted && styles.highlighted,
-            {
-              left: videoRect.offsetX + label.normalizedX * videoRect.renderedW - 14,
-              top: videoRect.offsetY + label.normalizedY * videoRect.renderedH - 14,
-            },
-          ]}
+          style={[styles.label, label.highlighted && styles.highlighted, reviewTagPosition(label, videoRect)]}
         >
-          <Text style={styles.text}>{label.dancerId}</Text>
+          <Text allowFontScaling={false} style={styles.text}>{label.dancerId}</Text>
         </View>
       ))}
     </View>
@@ -36,23 +29,24 @@ export default function ReviewPersonOverlay({
 const styles = StyleSheet.create({
   label: {
     position: "absolute",
-    width: 28,
-    height: 28,
+    width: REVIEW_TAG_SIZE,
+    height: REVIEW_TAG_SIZE,
     alignItems: "center",
     justifyContent: "center",
-    borderWidth: 2,
+    borderWidth: 1,
     borderColor: "#FFFFFF",
-    borderRadius: 14,
-    backgroundColor: "#2F80ED",
+    borderRadius: REVIEW_TAG_SIZE / 2,
+    backgroundColor: "#1F6FD6",
     zIndex: 18,
   },
   highlighted: {
     borderColor: "#F1C66D",
-    borderWidth: 3,
+    borderWidth: 2,
   },
   text: {
     color: "#FFFFFF",
-    fontSize: 13,
+    fontSize: 12,
+    lineHeight: 14,
     fontWeight: "800",
   },
 });

@@ -1,0 +1,354 @@
+import { memo, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Animated, Easing, Platform, StyleSheet, Text, View,
+  type AccessibilityActionEvent, type GestureResponderEvent, type LayoutChangeEvent,
+} from "react-native";
+import Svg, { Circle, Line, Rect, Text as SvgText } from "react-native-svg";
+
+import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE } from "../constants/theme";
+import {
+  assignLabelLanes, isTimeJump, snapTimeToBlock, spreadDancers, stageTweenMs, timelineSegments, trackPointerX, trackTimeAt,
+  type StageMoment, type TimelineBlock,
+} from "../cv/formationTimeline";
+import type { FormationDancer } from "../types/formation";
+import { dancerDisplayColor } from "../utils/dancerAppearance";
+import { formatTime } from "../utils/formatTime";
+import FormationStageBackdrop from "./FormationStageBackdrop";
+import { useReducedMotion } from "./motion/useReducedMotion";
+
+/** 没认出来、沿用上次位置的人画成半透明（舞台、小图、图例共用）。 */
+const LOST_OPACITY = 0.45;
+/** 圆点半径占舞台边长的比例（和编辑页 100×100 画布里 r=4 的圆点一样大）。 */
+const DOT_RADIUS_RATIO = 0.04;
+/** 网页上没有原生动画驱动。 */
+const USE_NATIVE_DRIVER = Platform.OS !== "web";
+
+interface StageDancerProps {
+  dancer: FormationDancer;
+  position: Animated.ValueXY;
+  side: number;
+  dim: boolean;
+}
+
+/** 舞台上的一个人：位置由 Animated 驱动，时间每跳一格只改动画目标，圆点本身不重画。 */
+const StageDancer = memo(function StageDancer({ dancer, position, side, dim }: StageDancerProps) {
+  const radius = side * DOT_RADIUS_RATIO;
+  const transform = useMemo(() => [
+    { translateX: position.x.interpolate({ inputRange: [0, 100], outputRange: [-radius, side - radius] }) },
+    { translateY: position.y.interpolate({ inputRange: [0, 100], outputRange: [-radius, side - radius] }) },
+  ], [position, radius, side]);
+  const lost = dancer.trackingState === "lost";
+  return (
+    <Animated.View pointerEvents="none" style={[styles.dancer, {
+      width: radius * 2, height: radius * 2, borderRadius: radius, borderWidth: Math.max(1, side * 0.012),
+      backgroundColor: dancerDisplayColor(dancer), opacity: (lost ? LOST_OPACITY : 1) * (dim ? 0.45 : 1), transform,
+    }]}>
+      {dancer.depthUncertain ? (
+        <View style={[styles.depthRing, { top: -radius * 0.75 - 1, left: -radius * 0.75 - 1, width: radius * 3.5, height: radius * 3.5, borderRadius: radius * 1.75 }]} />
+      ) : null}
+      {/* 名字可以比圆点宽（和编辑页一样不裁切）：文字框比圆点宽，居中压在圆点上。 */}
+      <Text numberOfLines={1} allowFontScaling={false}
+        style={[styles.dancerText, { fontSize: Math.max(9, radius), width: radius * 8, marginHorizontal: -radius * 3 }]}>
+        {dancer.name || String(dancer.id)}
+      </Text>
+    </Animated.View>
+  );
+}, (a, b) => a.position === b.position && a.side === b.side && a.dim === b.dim && a.dancer.id === b.dancer.id &&
+  a.dancer.name === b.dancer.name && a.dancer.color === b.dancer.color &&
+  a.dancer.trackingState === b.dancer.trackingState && a.dancer.depthUncertain === b.dancer.depthUncertain);
+
+/**
+ * 会动的舞台：站定时显示队形；换位时每个人沿直线从上一个队形走到下一个，
+ * 同时画出位移路径（虚线）和要去的位置（带编号的空心圆，画在最上层）。
+ * 时间大约每 0.1 秒更新一次；两次更新之间用 Animated 补间，所以人是连续移动的。
+ * 舞台是正方形，取所在区域里放得下的最大边长。
+ */
+export function FormationMotionStage({ moment, time }: { moment: StageMoment; time: number }) {
+  const [box, setBox] = useState({ width: 0, height: 0 });
+  const side = Math.floor(Math.min(box.width, box.height));
+  const reduceMotion = useReducedMotion();
+  const positions = useRef(new Map<number, Animated.ValueXY>()).current;
+  const tick = useRef({ from: time, fromAt: 0, to: time, toAt: 0 });
+  // 新出现的人直接放在自己的位置上。
+  moment.dancers.forEach((dancer) => {
+    if (!positions.has(dancer.id)) positions.set(dancer.id, new Animated.ValueXY({ x: dancer.x, y: dancer.y }));
+  });
+
+  useEffect(() => {
+    tick.current = { from: tick.current.to, fromAt: tick.current.toAt, to: time, toAt: Date.now() };
+  }, [time]);
+
+  useEffect(() => {
+    const { from, fromAt, to, toAt } = tick.current;
+    const duration = reduceMotion ? 0 : stageTweenMs(from, to, toAt - fromAt);
+    const easing = isTimeJump(from, to) ? Easing.out(Easing.cubic) : Easing.linear;
+    const present = new Set(moment.dancers.map((dancer) => dancer.id));
+    positions.forEach((_, id) => { if (!present.has(id)) positions.delete(id); });
+    moment.dancers.forEach((dancer) => {
+      const value = positions.get(dancer.id);
+      if (!value) return;
+      if (duration <= 0) { value.stopAnimation(); value.setValue({ x: dancer.x, y: dancer.y }); return; }
+      Animated.timing(value, { toValue: { x: dancer.x, y: dancer.y }, duration, easing, useNativeDriver: USE_NATIVE_DRIVER }).start();
+    });
+  }, [moment.dancers, positions, reduceMotion]);
+
+  useEffect(() => () => { positions.forEach((value) => value.stopAnimation()); }, [positions]);
+
+  return (
+    <View style={styles.stageFit} onLayout={(event: LayoutChangeEvent) => setBox(event.nativeEvent.layout)}>
+      {side > 0 ? (
+        <View style={[styles.stage, { width: side, height: side }]}>
+          <Svg viewBox="0 0 100 100" style={StyleSheet.absoluteFill}>
+            <FormationStageBackdrop />
+            {moment.moves.map((move) => (
+              <Line key={`path-${move.id}`} x1={move.from.x} y1={move.from.y} x2={move.to.x} y2={move.to.y}
+                stroke={STUDIO_COLORS.accent} strokeWidth="0.6" strokeDasharray="1.6 1.4" opacity={0.75} />
+            ))}
+            {moment.phase === "empty" ? (
+              <SvgText x="50" y="50" fontSize="4" fill={STUDIO_COLORS.muted} textAnchor="middle" fontWeight="600">
+                还没有队形
+              </SvgText>
+            ) : null}
+          </Svg>
+          {moment.dancers.map((dancer) => (
+            <StageDancer key={dancer.id} dancer={dancer} position={positions.get(dancer.id)!} side={side}
+              dim={moment.phase === "before"} />
+          ))}
+          {moment.moves.length > 0 ? (
+            // 要去的位置画在圆点上面：别人站在那里时也看得见，旁边带编号。
+            <Svg pointerEvents="none" viewBox="0 0 100 100" style={StyleSheet.absoluteFill}>
+              {moment.moves.map((move) => {
+                const labelX = Math.max(3, Math.min(97, move.to.x + 4.4));
+                const labelY = Math.max(3, Math.min(97, move.to.y - 4.4));
+                return [
+                  <Circle key={`target-${move.id}`} cx={move.to.x} cy={move.to.y} r="5" fill="none"
+                    stroke={STUDIO_COLORS.accent} strokeWidth="0.8" />,
+                  <Circle key={`target-badge-${move.id}`} cx={labelX} cy={labelY} r="2.2" fill={STUDIO_COLORS.background}
+                    stroke={STUDIO_COLORS.accent} strokeWidth="0.4" />,
+                  <SvgText key={`target-number-${move.id}`} x={labelX} y={labelY + 1} fontSize="2.8" fill={STUDIO_COLORS.text}
+                    textAnchor="middle" fontWeight="700">{move.id}</SvgText>,
+                ];
+              })}
+            </Svg>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** 小图里圆点的半径；相距不到一个直径的人会被稍微推开，编号不互相盖住。 */
+const MINI_DOT_RADIUS = 6;
+
+/** 一览里的小舞台：只画站位和编号。 */
+export const MiniFormationStage = memo(function MiniFormationStage({ dancers }: { dancers: FormationDancer[] }) {
+  const shown = useMemo(() => spreadDancers(dancers, MINI_DOT_RADIUS * 2), [dancers]);
+  return (
+    <View style={styles.mini}>
+      <Svg viewBox="0 0 100 100" style={StyleSheet.absoluteFill}>
+        <Rect x="1" y="1" width="98" height="98" fill="#0D0E15" stroke="rgba(255,255,255,0.14)" strokeWidth="1" />
+        <Line x1="22" y1="97" x2="78" y2="97" stroke="rgba(247,245,240,0.5)" strokeWidth="1.6" />
+        {shown.map((dancer) => (
+          <Circle key={dancer.id} cx={dancer.x} cy={dancer.y} r={MINI_DOT_RADIUS} fill={dancerDisplayColor(dancer)}
+            opacity={dancer.trackingState === "lost" ? LOST_OPACITY : 1} />
+        ))}
+        {shown.map((dancer) => (
+          <SvgText key={`n-${dancer.id}`} x={dancer.x} y={dancer.y + 2.8} fontSize="8" fill="#FFFFFF"
+            textAnchor="middle" fontWeight="700">{dancer.id}</SvgText>
+        ))}
+      </Svg>
+    </View>
+  );
+});
+
+/** 图例：时间条上的几种颜色，以及半透明的人是什么意思。只列当前用得上的。 */
+export function FormationLegend({ timeline }: { timeline: TimelineBlock[] }) {
+  const items: Array<[string, object]> = [["站定", { backgroundColor: STUDIO_COLORS.accentFill }]];
+  if (timeline.some((block) => block.estimated)) items.push(["按时间推算的站定（手工队形）", styles.blockEstimated]);
+  if (timeline.some((block) => block.needsReview)) items.push(["待确认", styles.blockReview]);
+  items.push(["换位", styles.legendMove], ["空档：没有识别到站定的队形", styles.legendGap]);
+  const hasLost = timeline.some((block) => block.dancers.some((dancer) => dancer.trackingState === "lost"));
+  return (
+    <View style={styles.legend}>
+      {items.map(([label, swatch]) => (
+        <View key={label} style={styles.legendItem}>
+          <View style={[styles.legendSwatch, swatch]} />
+          <Text style={styles.legendText}>{label}</Text>
+        </View>
+      ))}
+      {hasLost ? (
+        <View style={styles.legendItem}>
+          <View style={[styles.legendDot, { opacity: LOST_OPACITY }]} />
+          <Text style={styles.legendText}>半透明的人：这一段没认出来，沿用上次的位置</Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+export interface FormationTrackProps {
+  timeline: TimelineBlock[];
+  duration: number;
+  time: number;
+  onSeek?: (time: number) => void;
+  /** 读屏的"增加 / 减少"：去下一个 / 上一个队形。 */
+  onStep?: (direction: -1 | 1) => void;
+  /** 一览用的高时间条：每个队形的编号摆在块的正上方。 */
+  tall?: boolean;
+  /** 读屏用的名字，区分"视频"和"队形"两条。 */
+  label?: string;
+}
+
+/** 队形块在屏幕上至少这么宽，再短的站定也看得见。 */
+const MIN_BLOCK_PX = 4;
+/** 点在块外、离块不超过这么多像素，就算点中那个队形。 */
+const SNAP_PX = 14;
+/** 手指移动超过这么多像素算拖动，不再吸附。 */
+const DRAG_PX = 4;
+const LABEL_WIDTH_PX = 15;
+const LABEL_LANE_PX = 12;
+const LABEL_LANES = 3;
+
+/**
+ * 全曲时间条：蓝色块是站定的队形，块前面的细线是换位，深色空白是没有识别到站定队形的空档；竖线是当前时刻。
+ * 点一下跳到那里（点在块旁边会落到那个队形上），也可以按住拖动。
+ */
+export function FormationTrack({ timeline, duration, time, onSeek, onStep, tall = false, label = "队形时间条" }: FormationTrackProps) {
+  const [width, setWidth] = useState(0);
+  const trackRef = useRef<View | null>(null);
+  const drag = useRef({ startX: 0, moved: false });
+  const segments = useMemo(() => timelineSegments(timeline, duration), [timeline, duration]);
+  const px = (value: number) => (duration > 0 ? Math.max(0, Math.min(1, value / duration)) * width : 0);
+  const lanes = useMemo(() => (tall && width > 0
+    ? assignLabelLanes(timeline.map((block) => px((block.start + block.end) / 2)), LABEL_WIDTH_PX, LABEL_LANES) : []),
+  [tall, width, timeline, duration]);
+  const laneCount = lanes.length ? Math.max(...lanes) + 1 : 0;
+  const handleLayout = (event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width);
+
+  // 网页上的事件没有 locationX：用 clientX 减去时间条的左边缘。
+  const pointerX = (event: GestureResponderEvent) => {
+    const node = trackRef.current as unknown as { getBoundingClientRect?: () => { left: number } } | null;
+    return trackPointerX(event.nativeEvent as { locationX?: number; clientX?: number }, node?.getBoundingClientRect?.().left);
+  };
+  const handleGrant = (event: GestureResponderEvent) => { drag.current = { startX: pointerX(event), moved: false }; };
+  const handleMove = (event: GestureResponderEvent) => {
+    const x = pointerX(event);
+    if (Math.abs(x - drag.current.startX) > DRAG_PX) drag.current.moved = true;
+    const target = drag.current.moved ? trackTimeAt(x, width, duration) : null;
+    if (target !== null) onSeek?.(target);
+  };
+  const handleRelease = (event: GestureResponderEvent) => {
+    const target = trackTimeAt(pointerX(event), width, duration);
+    if (target === null) return;
+    onSeek?.(drag.current.moved ? target : snapTimeToBlock(timeline, target, (SNAP_PX / width) * duration));
+  };
+  const handleAccessibilityAction = (event: AccessibilityActionEvent) => {
+    if (event.nativeEvent.actionName === "increment") onStep?.(1);
+    if (event.nativeEvent.actionName === "decrement") onStep?.(-1);
+  };
+
+  return (
+    <View>
+      {laneCount > 0 ? (
+        <View pointerEvents="none" style={{ height: laneCount * LABEL_LANE_PX }}>
+          {timeline.map((block, index) => (lanes[index] >= 0 ? (
+            <Text key={block.formationId} numberOfLines={1} allowFontScaling={false}
+              style={[styles.laneLabel, block.needsReview && styles.laneLabelReview, {
+                left: px((block.start + block.end) / 2) - LABEL_WIDTH_PX / 2,
+                top: (laneCount - 1 - lanes[index]) * LABEL_LANE_PX,
+              }]}>{block.index}</Text>
+          ) : null))}
+        </View>
+      ) : null}
+      <View ref={trackRef} style={[styles.track, tall && styles.trackTall]} onLayout={handleLayout}
+        accessible={Boolean(onSeek)} accessibilityRole="adjustable"
+        accessibilityLabel={`${label}，点一下或拖动跳到那个时刻`}
+        accessibilityValue={{ text: `${formatTime(time)}，共 ${formatTime(duration)}` }}
+        accessibilityActions={[{ name: "increment", label: "下一个队形" }, { name: "decrement", label: "上一个队形" }]}
+        onAccessibilityAction={handleAccessibilityAction}
+        hitSlop={{ top: 12, bottom: 12 }}
+        onStartShouldSetResponder={() => Boolean(onSeek)} onMoveShouldSetResponder={() => Boolean(onSeek)}
+        onResponderTerminationRequest={() => false}
+        onResponderGrant={handleGrant} onResponderMove={handleMove} onResponderRelease={handleRelease}>
+        {width > 0 ? segments.map((segment) => {
+          if (segment.kind === "move") {
+            return <View key={`move-${segment.next?.formationId}`} pointerEvents="none"
+              style={[styles.moveBar, { left: px(segment.start), width: Math.max(1, px(segment.end) - px(segment.start)) }]} />;
+          }
+          if (segment.kind !== "hold" || !segment.block) return null;
+          const block = segment.block;
+          const blockWidth = Math.max(MIN_BLOCK_PX, px(block.end) - px(block.start));
+          return <View key={block.formationId} pointerEvents="none" style={[
+            styles.block, block.estimated && styles.blockEstimated, block.needsReview && styles.blockReview,
+            { left: Math.min(px(block.start), Math.max(0, width - blockWidth)), width: blockWidth }]} />;
+        }) : null}
+        <View pointerEvents="none" style={[styles.cursor, { left: px(time) }]} />
+      </View>
+      <View style={styles.trackLabels}>
+        <Text style={styles.trackLabel}>{formatTime(time)}</Text>
+        <Text style={styles.trackLabel}>{formatTime(duration)}</Text>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  stageFit: { flex: 1, alignSelf: "stretch", alignItems: "center", justifyContent: "center" },
+  dancer: {
+    position: "absolute",
+    left: 0,
+    top: 0,
+    alignItems: "center",
+    justifyContent: "center",
+    borderColor: "rgba(255,255,255,0.76)",
+  },
+  dancerText: { color: "#FFFFFF", fontWeight: "800", textAlign: "center" },
+  depthRing: { position: "absolute", borderWidth: 1, borderStyle: "dashed", borderColor: "#f2a122" },
+  stage: {
+    borderWidth: 1,
+    borderColor: STUDIO_COLORS.hairline,
+    borderRadius: STUDIO_RADIUS.compact,
+    backgroundColor: "#0D0E15",
+    overflow: "hidden",
+  },
+  mini: { width: "100%", aspectRatio: 1, borderRadius: 8, overflow: "hidden", backgroundColor: "#0D0E15" },
+  track: {
+    height: 18,
+    borderRadius: 6,
+    backgroundColor: STUDIO_COLORS.raised,
+    overflow: "hidden",
+  },
+  trackTall: { height: 26 },
+  block: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    backgroundColor: STUDIO_COLORS.accentFill,
+    borderRightWidth: 1,
+    borderRightColor: STUDIO_COLORS.background,
+  },
+  blockEstimated: { backgroundColor: STUDIO_COLORS.accentLine },
+  blockReview: { backgroundColor: "#8A6D1F" },
+  moveBar: { position: "absolute", top: "50%", height: 4, marginTop: -2, borderRadius: 2, backgroundColor: STUDIO_COLORS.accent, opacity: 0.6 },
+  laneLabel: {
+    position: "absolute",
+    width: LABEL_WIDTH_PX,
+    height: LABEL_LANE_PX,
+    color: STUDIO_COLORS.text,
+    fontSize: 10,
+    lineHeight: LABEL_LANE_PX,
+    fontWeight: "800",
+    textAlign: "center",
+  },
+  laneLabelReview: { color: STUDIO_COLORS.warning },
+  legend: { flexDirection: "row", flexWrap: "wrap", columnGap: STUDIO_SPACE.sm, rowGap: 2 },
+  legendItem: { flexDirection: "row", alignItems: "center", gap: 4 },
+  legendSwatch: { width: 12, height: 10, borderRadius: 2 },
+  legendMove: { height: 4, backgroundColor: STUDIO_COLORS.accent, opacity: 0.6 },
+  legendGap: { backgroundColor: STUDIO_COLORS.raised, borderWidth: 1, borderColor: STUDIO_COLORS.hairline },
+  legendDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: STUDIO_COLORS.accent },
+  legendText: { color: STUDIO_COLORS.muted, fontSize: 11, lineHeight: 15 },
+  cursor: { position: "absolute", top: 0, bottom: 0, width: 2, marginLeft: -1, backgroundColor: STUDIO_COLORS.text },
+  trackLabels: { flexDirection: "row", justifyContent: "space-between", marginTop: 2 },
+  trackLabel: { color: STUDIO_COLORS.muted, fontSize: 11, fontWeight: "700" },
+});

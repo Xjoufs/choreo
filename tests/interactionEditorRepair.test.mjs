@@ -42,7 +42,6 @@ test("F05 selecting a formation pauses and seeks its reference time", () => {
   addSecond(h);
   h.editorActions.length = 0;
   press(h, "切换到队形 2：Second");
-  press(h, "展开视频参考");
   console.log("FORMATION_NAVIGATION", JSON.stringify({ selectedId: h.state.selectedFormationId, editorActions: h.editorActions }));
   assert.equal(h.state.selectedFormationId, "f2");
   assert.ok(h.editorActions.some(a => a.type === "SET_PLAYING" && a.payload === false));
@@ -144,7 +143,7 @@ test("F07 time can be edited and undone; invalid/crossing times do not erase adj
   const createdId = h.state.selectedFormationId;
   const originalTime = h.state.choreography.formations.find(f => f.formationId === createdId).videoTime;
   const changeTime = value => {
-    const input = h.nodes().find(n => n.props.accessibilityLabel === "队形时间（秒）");
+    const input = h.nodes().find(n => n.props.accessibilityLabel === "队形时间（分:秒）");
     assert.ok(input, "new formation needs a usable time editor");
     input.props.onChangeText(value); h.render(); press(h, "应用队形时间");
   };

@@ -323,10 +323,11 @@ export function importProjectJSON(
 function normalizePersistedAutoAnalysis(
   analysis: AutoFormationAnalysisRun,
 ): AutoFormationAnalysisRun {
-  const engine: NativePoseEngine = analysis.engine === "vision-2d" ||
-    analysis.model?.toLowerCase().includes("vision")
-    ? "vision-2d"
-    : "mediapipe";
+  const engine: NativePoseEngine = analysis.engine === "coreml"
+    ? "coreml"
+    : analysis.engine === "vision-2d" || analysis.model?.toLowerCase().includes("vision")
+      ? "vision-2d"
+      : "mediapipe";
   const normalizedResponse = normalizeNativePoseAnalysisResponse(analysis, engine);
   const segments = Array.isArray(analysis.segments)
     ? analysis.segments.map((segment) => normalizeReviewable(segment, persistedReviewIssuesForSegment(segment)))

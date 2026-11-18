@@ -1,0 +1,289 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import test from "node:test";
+
+const require = createRequire(import.meta.url);
+const ts = require("typescript");
+const sourceRoot = path.resolve(process.env.CHOREO_SOURCE_ROOT ?? ".");
+
+// 和 guidedWorkflowInteractions.test.mjs 同一种写法：原生控件当宿主节点，真正执行同步播放页和它的回调。
+// 时间线（src/cv/formationTimeline.ts）用真实实现；视频面板和舞台画法是宿主节点，只看传给它们的属性。
+function harness(choreo, editorOverrides = {}) {
+  let cursor = 0;
+  const slots = [];
+  let effects = [];
+  let focusCleanup;
+  const routes = [];
+  const element = (type, props) => typeof type === "function" ? type(props ?? {}) : { type, props: props ?? {} };
+  const memo = (factory, deps) => {
+    const i = cursor++;
+    const prior = slots[i];
+    if (!prior || !deps || deps.some((dep, j) => !Object.is(dep, prior.deps?.[j]))) slots[i] = { value: factory(), deps };
+    return slots[i].value;
+  };
+  const react = {
+    ...require("react"),
+    useState(initial) {
+      const i = cursor++;
+      if (!(i in slots)) slots[i] = typeof initial === "function" ? initial() : initial;
+      return [slots[i], (value) => { slots[i] = typeof value === "function" ? value(slots[i]) : value; }];
+    },
+    useRef: (value) => memo(() => ({ current: value }), []),
+    useMemo: memo,
+    useCallback: (callback, deps) => memo(() => callback, deps),
+    useEffect(callback, deps) {
+      const i = cursor++;
+      const prior = slots[i];
+      if (!prior || !deps || deps.length !== prior.deps?.length || deps.some((dep, j) => !Object.is(dep, prior.deps[j]))) {
+        const slot = { deps, cleanup: prior?.cleanup };
+        slots[i] = slot;
+        effects.push({ slot, callback });
+      }
+    },
+  };
+  const editor = { currentTime: 0, isPlaying: false, playbackSpeed: 1, seekRequestId: 0, ...editorOverrides };
+  const editorDispatch = (action) => {
+    if (action.type === "SET_CURRENT_TIME") { editor.currentTime = action.payload; editor.seekRequestId += 1; }
+    if (action.type === "SET_PLAYBACK_TIME") editor.currentTime = action.payload;
+    if (action.type === "SET_PLAYING") editor.isPlaying = action.payload;
+    if (action.type === "SET_PLAYBACK_SPEED") editor.playbackSpeed = action.payload;
+  };
+  const host = (...names) => Object.fromEntries(names.map((name) => [name, name]));
+  const stubs = {
+    react,
+    "react/jsx-runtime": { jsx: element, jsxs: element, Fragment: "Fragment" },
+    "react-native": { ...host("Pressable", "ScrollView", "Text", "View"), StyleSheet: { create: (styles) => styles, absoluteFill: {} }, Platform: { OS: "ios" } },
+    "react-native-safe-area-context": host("SafeAreaView"),
+    "@expo/vector-icons": host("Feather"),
+    "expo-router": {
+      router: { back: () => routes.push("back") },
+      useLocalSearchParams: () => ({}),
+      useFocusEffect: (callback) => react.useEffect(() => {
+        const cleanup = callback();
+        let active = true;
+        focusCleanup = () => { if (active) { active = false; cleanup?.(); } };
+        return focusCleanup;
+      }, [callback]),
+    },
+    useChoreography: { useChoreography: () => ({ state: choreo, dispatch() {} }) },
+    useEditor: { useEditor: () => ({ state: editor, dispatch: editorDispatch }) },
+    VideoPanel: { __esModule: true, default: "VideoPanel" },
+    FormationMotionStage: host("FormationMotionStage", "FormationTrack", "MiniFormationStage", "FormationLegend"),
+  };
+  const cache = new Map();
+  function load(file) {
+    const filename = path.resolve(sourceRoot, file);
+    if (cache.has(filename)) return cache.get(filename).exports;
+    const module = { exports: {} };
+    cache.set(filename, module);
+    const output = ts.transpileModule(readFileSync(filename, "utf8"), {
+      compilerOptions: { esModuleInterop: true, jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+    }).outputText;
+    const localRequire = (specifier) => {
+      if (specifier in stubs) return stubs[specifier];
+      const name = path.basename(specifier);
+      if (name in stubs) return stubs[name];
+      if (!specifier.startsWith(".")) return require(specifier);
+      const base = path.resolve(path.dirname(filename), specifier);
+      const target = [base + ".ts", base + ".tsx", path.join(base, "index.ts")].find(existsSync);
+      assert.ok(target, `Missing test dependency ${base}`);
+      return load(target);
+    };
+    new Function("require", "module", "exports", output)(localRequire, module, module.exports);
+    return module.exports;
+  }
+  const screen = load("src/screens/FormationSyncScreen.tsx").default;
+  return {
+    editor, routes,
+    blur() { focusCleanup?.(); },
+    render() {
+      cursor = 0;
+      effects = [];
+      const result = screen({});
+      effects.forEach(({ slot }) => slot.cleanup?.());
+      effects.forEach(({ slot, callback }) => { slot.cleanup = callback(); });
+      return result;
+    },
+  };
+}
+
+function all(node, predicate, found = []) {
+  if (!node || typeof node !== "object") return found;
+  if (Array.isArray(node)) { node.forEach((child) => all(child, predicate, found)); return found; }
+  if (predicate(node)) found.push(node);
+  all(node.props?.children, predicate, found);
+  return found;
+}
+const find = (node, predicate) => all(node, predicate)[0] ?? null;
+const button = (tree, label) => find(tree, (node) => node.type === "Pressable" && node.props.accessibilityLabel === label);
+const labels = (tree) => all(tree, (node) => node.type === "Pressable").map((node) => node.props.accessibilityLabel);
+const text = (node) => all(node, (child) => child.type === "Text").map((child) => [child.props.children].flat(Infinity).join("")).join(" | ");
+const tracks = (tree) => all(tree, (node) => node.type === "FormationTrack");
+const stageTrack = (tree) => tracks(tree).at(-1);
+
+const dancers = (x) => [{ id: 1, name: "1", x, y: 50 }, { id: 2, name: "2", x: 80, y: 50 }];
+const formation = (id, time, x) => ({
+  formationId: id, name: `队形 ${id}`, videoTime: time, dancers: dancers(x), isAIGenerated: false, isManuallyEdited: true,
+});
+// 手工项目：两个队形在 2 秒和 6 秒，没有分段信息 → 站定 2–4、换位 4–6、站定 6–7。
+const project = (extra = {}) => ({
+  reviewSource: "applied", analysisPreview: null, autoAnalysis: null,
+  choreography: { formations: [formation("a", 2, 20), formation("b", 6, 60)] },
+  videoInfo: null, videoMetadata: null, videoStatus: "none", ...extra,
+});
+const video = { uri: "file:///clip.mp4", duration: 30, width: 1080, height: 1920, format: "mp4" };
+
+test("without a playable video the stage runs on its own clock: play moves, jumps stay where they land", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"] });
+  const h = harness(project());
+  let tree = h.render();
+  assert.equal(find(tree, (node) => node.type === "VideoPanel"), null, "no video panel when there is nothing to play");
+  assert.match(text(tree), /没有可播放的视频/);
+  assert.ok(button(tree, "播放队形"), `main button plays the formations, got ${labels(tree)}`);
+  assert.equal(button(tree, "一起播放"), null);
+  assert.equal(tracks(tree).length, 1);
+  assert.equal(stageTrack(tree).props.duration, 7, "the bar ends where the last formation ends");
+
+  button(tree, "下一个队形").props.onPress();
+  tree = h.render();
+  assert.equal(stageTrack(tree).props.time, 2, "first jump lands on formation 1");
+  button(tree, "下一个队形").props.onPress();
+  tree = h.render();
+  tree = h.render();
+  assert.equal(stageTrack(tree).props.time, 6, "and the next one on formation 2, without bouncing back to 0:00");
+  assert.equal(h.editor.currentTime, 0, "the (absent) video's clock is not what moved");
+
+  button(tree, "上一个队形").props.onPress();
+  tree = h.render();
+  assert.equal(stageTrack(tree).props.time, 2);
+  button(tree, "播放队形").props.onPress();
+  tree = h.render();
+  assert.ok(button(tree, "暂停队形"));
+  t.mock.timers.tick(1000);
+  tree = h.render();
+  assert.ok(Math.abs(stageTrack(tree).props.time - 3) < 1e-6, `one second later the stage is at 3s, got ${stageTrack(tree).props.time}`);
+  assert.equal(find(tree, (node) => node.type === "FormationMotionStage").props.moment.phase, "hold");
+  assert.equal(h.editor.isPlaying, false);
+
+  t.mock.timers.tick(60000);
+  tree = h.render();
+  tree = h.render();
+  assert.equal(stageTrack(tree).props.time, 7, "stops at the end");
+  assert.ok(button(tree, "播放队形"));
+});
+
+test("own clock follows the playback speed setting, which the speed button changes", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"] });
+  const h = harness(project(), { playbackSpeed: 2 });
+  let tree = h.render();
+  button(tree, "播放队形").props.onPress();
+  tree = h.render();
+  t.mock.timers.tick(1000);
+  tree = h.render();
+  assert.ok(Math.abs(stageTrack(tree).props.time - 2) < 1e-6, `2× for one second is 2s, got ${stageTrack(tree).props.time}`);
+  const speed = find(tree, (node) => node.type === "Pressable" && /倍速/.test(node.props.accessibilityLabel ?? ""));
+  assert.ok(speed, "there is a speed button");
+  speed.props.onPress();
+  assert.notEqual(h.editor.playbackSpeed, 2);
+});
+
+test("the bar's length falls back to the saved video's duration when the video itself is not attached", () => {
+  const h = harness(project({ videoMetadata: { duration: 90, format: "mp4", requiresRelink: true } }));
+  const tree = h.render();
+  assert.equal(stageTrack(tree).props.duration, 90);
+  assert.equal(find(tree, (node) => node.type === "VideoPanel"), null);
+});
+
+test("linked: one set of controls drives the video, and a jump shows at once even while the video reports stale time", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"] });
+  const h = harness(project({ videoInfo: video, videoStatus: "loaded" }));
+  let tree = h.render();
+  const panel = find(tree, (node) => node.type === "VideoPanel");
+  assert.ok(panel);
+  assert.equal(panel.props.hideControls, true, "the video panel's own controls are hidden: one play button, one bar");
+  assert.equal(tracks(tree).length, 1);
+  assert.equal(stageTrack(tree).props.duration, 30);
+  assert.equal(find(tree, (node) => node.type === "ScrollView"), null, "the sync tab is two fixed halves, not a scrolling page");
+
+  button(tree, "一起播放").props.onPress();
+  assert.equal(h.editor.isPlaying, true);
+  tree = h.render();
+  assert.ok(button(tree, "暂停"));
+
+  button(tree, "下一个队形").props.onPress();
+  assert.equal(h.editor.currentTime, 2, "the jump seeks the video");
+  h.editor.currentTime = 0.4; // 播放器在跳转生效前又回报了一次旧时间
+  tree = h.render();
+  assert.equal(stageTrack(tree).props.time, 2, "the stage does not bounce back");
+  assert.equal(find(tree, (node) => node.type === "FormationMotionStage").props.time, 2);
+  h.editor.currentTime = 2.3;
+  t.mock.timers.tick(300);
+  tree = h.render();
+  assert.equal(stageTrack(tree).props.time, 2.3, "then follows the video again");
+});
+
+test("unlinked: video and formations each get a labelled bar, and the link bar says where linking will take the stage", () => {
+  const h = harness(project({ videoInfo: video, videoStatus: "loaded" }), { currentTime: 83 });
+  let tree = h.render();
+  const link = find(tree, (node) => node.type === "Pressable" && node.props.accessibilityRole === "switch");
+  assert.equal(link.props.accessibilityState.checked, true);
+  link.props.onPress();
+  tree = h.render();
+  assert.equal(tracks(tree).length, 2);
+  assert.deepEqual(tracks(tree).map((track) => track.props.label), ["视频时间条", "队形时间条"]);
+  assert.match(text(tree), /视频/);
+  assert.ok(button(tree, "播放视频") && button(tree, "播放队形"), `two play buttons, each named: ${labels(tree)}`);
+  const bar = find(tree, (node) => node.type === "Pressable" && node.props.accessibilityRole === "switch");
+  assert.match(text(bar), /回到视频的 1:23/, "re-linking moves the stage to the video's time, and says so");
+
+  stageTrack(tree).props.onSeek(6);
+  tree = h.render();
+  assert.equal(stageTrack(tree).props.time, 6);
+  assert.equal(h.editor.currentTime, 83, "moving the stage leaves the video alone");
+  tracks(tree)[0].props.onSeek(10);
+  assert.equal(h.editor.currentTime, 10);
+});
+
+test("a video that cannot play does not hold the stage hostage", () => {
+  const h = harness(project({ videoInfo: video, videoStatus: "error" }));
+  const tree = h.render();
+  assert.ok(find(tree, (node) => node.type === "VideoPanel"), "the panel stays so the user can retry");
+  assert.ok(button(tree, "播放队形"));
+  assert.equal(button(tree, "一起播放"), null);
+});
+
+test("leaving the screen pauses both clocks, swipe-back included", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"] });
+  const playing = harness(project({ videoInfo: video, videoStatus: "loaded" }), { isPlaying: true });
+  playing.render();
+  playing.blur();
+  assert.equal(playing.editor.isPlaying, false, "the video stops when the screen loses focus or unmounts");
+
+  const h = harness(project());
+  let tree = h.render();
+  button(tree, "播放队形").props.onPress();
+  tree = h.render();
+  h.blur();
+  tree = h.render();
+  const before = stageTrack(tree).props.time;
+  t.mock.timers.tick(2000);
+  tree = h.render();
+  assert.equal(stageTrack(tree).props.time, before, "the stage clock stops too");
+  assert.ok(button(tree, "播放队形"));
+});
+
+test("overview: cards jump into the sync tab at that formation, with a legend for the bar", () => {
+  const h = harness(project());
+  let tree = h.render();
+  find(tree, (node) => node.type === "Pressable" && node.props.accessibilityLabel === "队形一览").props.onPress();
+  tree = h.render();
+  assert.ok(find(tree, (node) => node.type === "FormationLegend"));
+  assert.equal(all(tree, (node) => node.type === "MiniFormationStage").length, 2);
+  const card = find(tree, (node) => node.type === "Pressable" && /^队形 b/.test(node.props.accessibilityLabel ?? ""));
+  card.props.onPress();
+  tree = h.render();
+  assert.equal(stageTrack(tree).props.time, 6);
+  assert.equal(find(tree, (node) => node.type === "FormationMotionStage").props.moment.block.formationId, "b");
+});

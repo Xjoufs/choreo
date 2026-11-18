@@ -1,9 +1,12 @@
+import { FORMATION_MIN_GAP } from "../state/ChoreographyContext";
+import { snapshotFormationAt, withSnapshotFormation, type SnapshotFailure } from "../cv/identityAnalysis";
 import { Feather } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Pressable, SafeAreaView, StyleSheet, Text, View } from "react-native";
 
 import AnalysisStep from "../components/workflow/AnalysisStep";
+import PoseDebugBar from "../components/workflow/PoseDebugBar";
 import ProjectOverflowMenu from "../components/workflow/ProjectOverflowMenu";
 import ReviewStep from "../components/workflow/ReviewStep";
 import VideoStep from "../components/workflow/VideoStep";
@@ -21,8 +24,12 @@ import { useChoreography } from "../state/useChoreography";
 import { useEditorDispatch, useEditorStateRef } from "../state/useEditor";
 import type { Formation } from "../types/formation";
 import type { StagePoint } from "../types";
+import { withoutFormation } from "../cv/identityAnalysis";
 import { deriveGuidedProjectPhase } from "../workflow/guidedProjectFlow";
 import { areValidCalibrationCorners } from "../utils/stageCoords";
+
+/** 手动改过队形以后就不能再整体对调编号，所以进编辑之前提醒一次。 */
+const SWAP_BEFORE_EDIT = "如果有人的编号从某一刻起串了，请先用「对调两个编号」改好再编辑：手动改过队形之后就不能整体对调了。";
 
 export default function GuidedProjectEditor() {
   const editorDispatch = useEditorDispatch();
@@ -30,7 +37,7 @@ export default function GuidedProjectEditor() {
   const { state: choreo, dispatch: choreoDispatch } = useChoreography();
   const { pickVideo } = useVideoPicker();
   const analysis = useAutoFormationAnalysis();
-  const projectActions = useProjectFileActions({ beforeProjectRestore: analysis.cancel });
+  const projectActions = useProjectFileActions({ beforeProjectRestore: analysis.cancel, autoSave: true });
   const { cancelPendingProjectChange } = projectActions;
   const [calibrationMode, setCalibrationMode] = useState(false);
   const [calibrationPoints, setCalibrationPoints] = useState<StagePoint[]>([]);
@@ -59,7 +66,8 @@ export default function GuidedProjectEditor() {
     analysisStatus: analysis.status,
     hasAnalysis: choreo.autoAnalysis !== null || choreo.analysisPreview !== null,
     hasFormations: choreo.choreography.formations.length > 0,
-    isPreparingVideo: isPreparingVideo || Boolean(analysis.targetSelection),
+    isPreparingVideo: isPreparingVideo || Boolean(analysis.targetSelection) ||
+      Boolean(analysis.anchorNaming) || Boolean(analysis.identityNotice),
   });
 
   const openFormation = (formationId: string) => {
@@ -68,20 +76,133 @@ export default function GuidedProjectEditor() {
     router.push({ pathname: "/formation/[formationId]", params: { formationId } });
   };
 
+  /**
+   * 编辑一个队形。识别结果还只是预览时，队形还不属于作品：
+   * 作品里还没有队形（没有东西会被替换）就直接采用并打开，不多问一步；
+   * 作品里已经有队形时，采用会把它们换掉，先问一句。
+   */
+  const editFormation = (formationId: string) => {
+    const preview = choreo.reviewSource === "preview" ? choreo.analysisPreview : null;
+    if (!preview || preview.applicationStatus !== "preview") {
+      openFormation(formationId);
+      return;
+    }
+    const adopt = () => {
+      choreoDispatch({
+        type: "APPLY_AUTO_FORMATION_ANALYSIS",
+        payload: preview,
+        replaceExisting: true,
+        sourceRevision: choreo.sourceRevision,
+        expectedPreview: preview,
+      });
+      openFormation(formationId);
+    };
+    if (choreo.choreography.formations.length === 0) {
+      adopt();
+      return;
+    }
+    Alert.alert(
+      "先采用这些队形，再编辑",
+      `识别出的队形现在还是预览。采用后，当前作品里的 ${choreo.choreography.formations.length} 个队形会被这些队形替换，替换后找不回来（想保留请点取消），然后打开你选的这个队形。${SWAP_BEFORE_EDIT}`,
+      [
+        { text: "取消", style: "cancel" },
+        { text: "采用并编辑", onPress: adopt },
+      ],
+    );
+  };
+
+  /** 这个队形不对：可以去改，也可以直接删掉（预览里删的是这次识别结果里的这一个，作品不受影响）。 */
+  const rejectFormation = (formationId: string) => {
+    const preview = choreo.reviewSource === "preview" ? choreo.analysisPreview : null;
+    const remove = () => {
+      if (preview && preview.applicationStatus === "preview") {
+        choreoDispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: withoutFormation(preview, formationId) });
+      } else {
+        choreoDispatch({ type: "DELETE_FORMATION", payload: formationId });
+      }
+    };
+    Alert.alert(
+      "这个队形不对",
+      "可以打开编辑把它改对，也可以直接删掉这个队形。",
+      [
+        { text: "取消", style: "cancel" },
+        { text: "去改这个队形", onPress: () => editFormation(formationId) },
+        { text: "删掉这个队形", style: "destructive", onPress: remove },
+      ],
+    );
+  };
+
+  /** 把视频此刻存成一个队形：用这一刻识别到的每个人的位置。预览里加进预览，采用后加进作品。 */
+  const snapshotFormation = () => {
+    const time = editorState.current.currentTime;
+    const preview = choreo.reviewSource === "preview" && choreo.analysisPreview?.applicationStatus === "preview"
+      ? choreo.analysisPreview : null;
+    const explain = (failure: SnapshotFailure) => Alert.alert(
+      failure === "inside-formation" ? "这一刻已经有队形了" : "这一刻存不了",
+      failure === "inside-formation"
+        ? "视频现在停在某个队形的时段里。要改它请直接编辑那个队形；要补一个新的，请把视频拖到时间条上没有蓝色块的时刻。"
+        : failure === "not-everyone-visible"
+          ? "这一刻不是每个人都认出来了（有人被挡住或没编号），位置不全。可以前后拖一两秒再试" +
+            (preview ? "。" : "，或者先复制最近一个队形的站位、再手动摆。")
+          : "这个项目没有可用的识别结果。",
+      // 已经是作品里的队形时，给一条不用再找的出路：复制最近的站位进编辑页手动摆。
+      failure === "not-everyone-visible" && !preview
+        ? [{ text: "知道了", style: "cancel" }, { text: "复制最近的站位手动摆", onPress: createManualFormation }]
+        : undefined,
+    );
+    if (preview) {
+      const result = withSnapshotFormation(preview, choreo.calibration, time);
+      if ("failure" in result) { explain(result.failure); return; }
+      choreoDispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: result.run });
+      return;
+    }
+    if (!choreo.autoAnalysis) { explain("not-identity"); return; }
+    const snapshot = snapshotFormationAt(choreo.autoAnalysis, choreo.calibration, time);
+    if ("failure" in snapshot) { explain(snapshot.failure); return; }
+    const minutes = Math.floor(time / 60);
+    const label = snapshot.formation.name.split(" · ")[1];
+    choreoDispatch({ type: "INSERT_FORMATION", payload: {
+      ...snapshot.formation,
+      formationId: `form-${Date.now()}`,
+      name: `新队形 ${minutes}:${String(Math.floor(time - minutes * 60)).padStart(2, "0")}${label ? ` · ${label}` : ""}`,
+    } });
+  };
+
   const createManualFormation = () => {
     analysis.cancel();
     setIsPreparingVideo(false);
-    const existingCount = choreo.choreography.formations.length;
+    const existing = choreo.choreography.formations;
+    const videoTime = editorState.current.currentTime;
     const formationId = `form-${Date.now()}`;
+    if (existing.length === 0) {
+      const formation: Formation = {
+        formationId, name: "队形 1", videoTime, dancers: [], isAIGenerated: false, isManuallyEdited: true,
+      };
+      choreoDispatch({ type: "ADD_FORMATION", payload: formation });
+      openFormation(formationId);
+      return;
+    }
+    // 已经有队形：新队形放在视频此刻，带上时间上最近的那个队形的全部舞者和站位（同一批人，改位置即可）。
+    const clash = existing.find((formation) => Math.abs(formation.videoTime - videoTime) < FORMATION_MIN_GAP);
+    if (clash) {
+      Alert.alert("这个时刻已经有队形了", `${clash.name} 就在这个时刻。要改它请直接编辑；要另加一个，请先把视频拖到别的时刻。`, [
+        { text: "知道了", style: "cancel" },
+        { text: "编辑这个队形", onPress: () => openFormation(clash.formationId) },
+      ]);
+      return;
+    }
+    const source = existing.reduce((best, formation) =>
+      Math.abs(formation.videoTime - videoTime) < Math.abs(best.videoTime - videoTime) ? formation : best);
+    const minutes = Math.floor(videoTime / 60);
     const formation: Formation = {
       formationId,
-      name: `队形 ${existingCount + 1}`,
-      videoTime: editorState.current.currentTime,
-      dancers: [],
+      name: `新队形 ${minutes}:${String(Math.floor(videoTime - minutes * 60)).padStart(2, "0")}`,
+      videoTime,
+      dancers: source.dancers.map((dancer) => ({ ...dancer })),
       isAIGenerated: false,
       isManuallyEdited: true,
     };
-    choreoDispatch({ type: "ADD_FORMATION", payload: formation });
+    choreoDispatch({ type: "INSERT_FORMATION", payload: formation });
     openFormation(formationId);
   };
 
@@ -182,6 +303,7 @@ export default function GuidedProjectEditor() {
         <ProjectOverflowMenu actions={projectActions} />
       </View>
 
+      <PoseDebugBar />
       <WorkflowProgress phase={phase} />
       {inputError ? <View accessibilityRole="alert" style={styles.inputError}>
         <Text style={styles.inputErrorText}>{inputError}</Text>
@@ -189,6 +311,12 @@ export default function GuidedProjectEditor() {
 
       {phase === "video" ? (
         <VideoStep
+          anchorNaming={analysis.anchorNaming}
+          onSkipTarget={analysis.skipTarget}
+          onChangeMoment={analysis.changeMoment}
+          onSelectDancer={analysis.selectDancer}
+          identityNotice={analysis.identityNotice}
+          onAnswerIdentityNotice={analysis.answerIdentityNotice}
           targetSelection={analysis.targetSelection}
           onSelectTarget={analysis.selectTarget}
           onUndoTarget={analysis.undoTarget}
@@ -227,6 +355,8 @@ export default function GuidedProjectEditor() {
       {phase === "analysis" ? (
         <AnalysisStep
           engineLabel={analysis.engineLabel}
+          stage={analysis.stage}
+          progress={analysis.progress}
           onCancel={analysis.cancel}
         />
       ) : null}
@@ -242,8 +372,18 @@ export default function GuidedProjectEditor() {
           }}
           onPrepareVideo={() => setIsPreparingVideo(true)}
           onApplyAnalysis={applyReviewedAnalysis}
+          onSwapDancers={analysis.swapDancersFrom}
+          onUndoSwap={analysis.undoSwap}
+          canUndoSwap={analysis.canUndoSwap}
+          onOpenSync={(tab) => {
+            editorDispatch({ type: "SET_PLAYING", payload: false });
+            router.push({ pathname: "/formation-sync", params: { tab } });
+          }}
+          onEditFormation={editFormation}
+          onRejectFormation={rejectFormation}
           onOpenFormation={openFormation}
           onCreateFormation={createManualFormation}
+          onSnapshotFormation={snapshotFormation}
           onResolveIssue={(formationId, issueId, dancerId) => {
             choreoDispatch({
               type: "RESOLVE_FORMATION_REVIEW_ISSUE",

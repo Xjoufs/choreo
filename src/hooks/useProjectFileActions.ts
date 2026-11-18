@@ -38,10 +38,18 @@ export interface ProjectFileActions {
 
 export interface UseProjectFileActionsOptions {
   beforeProjectRestore?: () => void;
+  /**
+   * 有识别结果的项目自动保存：识别结果、确认、改错、队形有变化后隔一小会儿静默存一次。
+   * 检测加点名要等几分钟，不能只存在内存里（应用被杀掉就全没了）。
+   */
+  autoSave?: boolean;
 }
+
+const AUTO_SAVE_DELAY_MS = 1500;
 
 export function useProjectFileActions({
   beforeProjectRestore,
+  autoSave = false,
 }: UseProjectFileActionsOptions = {}): ProjectFileActions {
   const { state: choreography, dispatch } = useChoreography();
   const editorDispatch = useEditorDispatch();
@@ -99,7 +107,8 @@ export function useProjectFileActions({
 
   const cancelPendingImport = useCallback(() => { importRequest.current += 1; }, []);
 
-  const save = useCallback(async () => {
+  const save = useCallback(async (options?: { silent?: boolean }) => {
+    const silent = options?.silent === true;
     const { choreography } = latest.current;
     const editor = editorState.current;
     const request = ++saveRequest.current;
@@ -107,13 +116,13 @@ export function useProjectFileActions({
     const fingerprint = projectDraftFingerprint(choreography);
     const isCurrent = () => saveRequest.current === request && currentProject.current === projectId;
     if (resetTimer.current) clearTimeout(resetTimer.current);
-    setSaveStatus("saving");
+    if (!silent) setSaveStatus("saving");
     try {
       const id = await saveProject(choreography, editor);
       if (!isCurrent()) return false;
       dispatch({ type: "MARK_PROJECT_SAVED", payload: { projectId, fingerprint } });
       setSaveStatus("saved");
-      Alert.alert(
+      if (!silent) Alert.alert(
         t("settings", "save_success"),
         t("settings", "project_saved", { id: id.slice(-8) }),
       );
@@ -123,11 +132,30 @@ export function useProjectFileActions({
       return true;
     } catch {
       if (!isCurrent()) return false;
+      if (silent) return false; // 自动保存失败不打扰；下一次改动或手动保存时再试。
       setSaveStatus("error");
       Alert.alert(t("settings", "save_error"), t("settings", "save_failed"));
       return false;
     }
   }, [dispatch, t]);
+
+  const autoSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const analysisPreview = choreography.analysisPreview;
+  const autoAnalysis = choreography.autoAnalysis;
+  const savedFormations = choreography.choreography.formations;
+  const savedTransitions = choreography.formationTransitions;
+  useEffect(() => {
+    if (!autoSave || (!analysisPreview && !autoAnalysis)) return;
+    if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
+    autoSaveTimer.current = setTimeout(() => {
+      autoSaveTimer.current = null;
+      if (mounted.current && hasUnsavedProjectChanges(latest.current.choreography)) void save({ silent: true });
+    }, AUTO_SAVE_DELAY_MS);
+    return () => {
+      if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
+      autoSaveTimer.current = null;
+    };
+  }, [autoSave, analysisPreview, autoAnalysis, savedFormations, savedTransitions, save]);
 
   const resolveProjectChange = useCallback(async (decision: ProjectChangeDecision) => {
     const request = pendingChange.current;

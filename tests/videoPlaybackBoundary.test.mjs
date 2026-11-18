@@ -119,8 +119,8 @@ test("missing video recovery is reachable in both editor layouts", () => {
   assert.doesNotMatch(relink.slice(0, relink.indexOf("if (result.status")), /choreoDispatch/);
   assert.match(videoStepSource, /hasVideoError \? "重新关联视频" : "选择视频"/);
   assert.match(videoStepSource, /onPress=\{onRelinkVideo\}/);
-  assert.match(formationScreenSource, /videoExpanded && <Modal[\s\S]*?<VideoPanel onRelinkVideo=\{returnToVideoRelink\}\s*\/>[\s\S]*?<\/Modal>/);
-  assert.match(formationScreenSource, /router\.replace\("\/editor"\)/);
+  assert.match(formationScreenSource, /videoExpanded && hasVideo && <View[^>]*><VideoPanel variant="compact" onRelinkVideo=\{returnToVideoRelink\}\s*\/><\/View>/);
+  assert.match(formationScreenSource, /router\.dismissTo\("\/editor"\)/);
 });
 
 test("legacy supported video is copied before it is restored and its media path persists", () => {

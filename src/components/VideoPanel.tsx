@@ -51,6 +51,10 @@ interface VideoPanelProps {
   onRelinkVideo?: () => void;
   reviewLabels?: ReviewVideoLabel[];
   targetSelection?: { points: StagePoint[]; onPoint: (point: StagePoint) => void };
+  /** 同步播放页：画面区用外面量好的高度（占半屏），不按窗口比例自己算。不传时行为不变。 */
+  fillHeight?: number;
+  /** 同步播放页自己画播放控制：不显示这里的控制栏。默认显示。 */
+  hideControls?: boolean;
 }
 
 const CALIBRATION_POINT_LABELS = ["左后", "右后", "右前", "左前"] as const;
@@ -68,6 +72,8 @@ export default function VideoPanel({
   onRelinkVideo,
   reviewLabels = [],
   targetSelection,
+  fillHeight,
+  hideControls = false,
 }: VideoPanelProps) {
   const { t } = useTranslation();
   const { state: editor, dispatch: editorDispatch } = useEditor();
@@ -200,7 +206,8 @@ export default function VideoPanel({
   const maxVideoHeight = Math.min(480, windowHeight * 0.45);
   const naturalHeight = containerWidth / videoAspectRatio;
   const videoHeight = Math.min(naturalHeight, maxVideoHeight);
-  const videoDisplayHeight = variant === "compact" ? Math.min(videoHeight, 96) : videoHeight;
+  const videoDisplayHeight = fillHeight && fillHeight > 0 ? fillHeight
+    : variant === "compact" ? Math.min(videoHeight, 96) : videoHeight;
 
   // T-047D: Contain-mode video rect for overlay coordinate mapping
   const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
@@ -492,7 +499,7 @@ export default function VideoPanel({
       ) : null}
 
       {/* Controls */}
-      {hasRealVideoSource && !targetSelection ? (
+      {hasRealVideoSource && !targetSelection && !hideControls ? (
         variant === "compact" ? (
         <View style={styles.compactControls}>
           <Pressable

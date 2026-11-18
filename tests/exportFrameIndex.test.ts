@@ -19,9 +19,9 @@ function frame(timestamp: number, frameIndex?: number) {
 }
 
 const run = {
-  engine: "yolo",
+  engine: "coreml",
   platform: "ios",
-  model: "yolo26s-pose-960-coreml",
+  model: "pose-960-coreml",
   sampleFps: 10,
   expectedPeople: 1,
   processedAt: "2026-10-25T00:00:00.000Z",

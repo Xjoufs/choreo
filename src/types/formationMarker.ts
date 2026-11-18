@@ -8,11 +8,12 @@ export type FormationMarkerStatus =
 
 export interface MarkerAIRunSummary {
   engine:
-    | "docker-yolo-pose"
+    | "docker-pose"
     | "mediapipe-web"
     | "ios-native-pose"
     | "ios-vision-2d"
-    | "ios-mediapipe";
+    | "ios-mediapipe"
+    | "ios-coreml";
   model?: string;
   rawDetected: number;
   accepted: number;

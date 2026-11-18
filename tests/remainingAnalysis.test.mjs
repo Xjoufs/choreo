@@ -42,10 +42,11 @@ function reviewHarness(state = project()) {
   return { h, render, select };
 }
 
-test('a transition-only review requirement remains visible and can be confirmed on its own card', () => {
+// 2026-11-12：过渡不再单独成卡（用户要求去掉队形之间的过渡卡），改在它走向的那个队形的卡上确认。
+test('a transition-only review requirement remains visible and can be confirmed on the card of the formation it leads to', () => {
   const { h, render, select } = reviewHarness();
   assert.doesNotMatch(text(render()), /队形已经准备好/, 'Pending transition must not be announced as fully ready');
-  select('t01');
+  select('f1');
   const button = find(render(), node => node.props?.accessibilityLabel === '过渡正确');
   assert.ok(button, 'The selected pending transition needs an explicit confirmation action');
   button.props.onPress();
@@ -58,7 +59,7 @@ test('a transition-only review requirement remains visible and can be confirmed 
 
 test('the rendered transition confirmation label has readable contrast on its button', () => {
   const { render, select } = reviewHarness();
-  select('t01');
+  select('f1');
   const button = find(render(), node => node.props?.accessibilityLabel === '过渡正确');
   assert.ok(button);
   const luminance = hex => {
@@ -66,8 +67,13 @@ test('the rendered transition confirmation label has readable contrast on its bu
       .map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4);
     return values[0] * .2126 + values[1] * .7152 + values[2] * .0722;
   };
-  const foreground = luminance(button.props.children.props.style.color);
-  const background = luminance(button.props.style.backgroundColor);
+  // 按钮里现在是图标 + 文字：取文字那一个。
+  const label = [button.props.children].flat(Infinity).find(child => child?.type === 'Text');
+  const foreground = luminance(label.props.style.color);
+  // 按钮现在在队形卡上，样式是按下状态的函数：取未按下时的样式再读底色。
+  const resolved = [typeof button.props.style === 'function' ? button.props.style({ pressed: false }) : button.props.style]
+    .flat(Infinity).filter(Boolean).reduce((merged, part) => ({ ...merged, ...part }), {});
+  const background = luminance(resolved.backgroundColor);
   const contrast = (Math.max(foreground, background) + .05) / (Math.min(foreground, background) + .05);
   assert.ok(contrast >= 4.5, `Observed label contrast: ${contrast.toFixed(2)}:1`);
 });
@@ -79,7 +85,7 @@ test('confirming a preview transition never confirms the matching current-work t
     formationMarkers: [], segments: [], frames: [], sampleFps: 1 };
   state.reviewSource = 'preview';
   const { h, render, select } = reviewHarness(state);
-  select('t01');
+  select('f1');
   const button = find(render(), node => node.props?.accessibilityLabel === '过渡正确');
   assert.ok(button, 'Preview transitions need the same direct confirmation action');
   button.props.onPress();
@@ -92,7 +98,7 @@ test('a missing video prevents transition approval without hiding the pending re
   state.videoStatus = 'error';
   state.videoInfo = null;
   const { h, render, select } = reviewHarness(state);
-  select('t01');
+  select('f1');
   assert.equal(find(render(), node => node.props?.accessibilityLabel === '过渡正确'), null);
   assert.match(text(render()), /过渡.*确认|过渡.*复核/);
   assert.equal(h.state.formationTransitions[0].needsReview, true);
@@ -115,13 +121,17 @@ for (const input of ['2.5', '2people', '1e2']) {
     const h = harness(project(), { platform: 'ios' });
     const hook = h.load('src/hooks/useAutoFormationAnalysis.ts').useAutoFormationAnalysis;
     const pending = h.render(hook).run(h.state.videoInfo);
-    h.prompts[0][2].find(button => button.text === '开始分析').onPress(input);
+    h.prompts[0][2].find(button => button.text === '下一步').onPress(input);
     await tick();
     const selection = h.render(hook).targetSelection;
+    h.prompts[1]?.[2][0].onPress();
     h.render(hook).cancel();
     await pending;
     assert.equal(selection, null, 'Invalid count must not open selection with silently changed person count');
-    assert.equal(h.alerts[0]?.[0], '人数无效');
+    // 2026-11-13：填错了原地再问一次（不再弹"人数无效"后整个取消，让用户从头点"开始分析"）。
+    assert.equal(h.prompts.length, 2, 'the count is asked again in place');
+    assert.match(h.prompts[1][1], /不是 1 到 8 的整数/);
+    assert.deepEqual(h.alerts, []);
   });
 }
 
@@ -129,7 +139,7 @@ test('a valid iOS dancer count keeps the intended target count', async () => {
   const h = harness(project(), { platform: 'ios' });
   const hook = h.load('src/hooks/useAutoFormationAnalysis.ts').useAutoFormationAnalysis;
   const pending = h.render(hook).run(h.state.videoInfo);
-  h.prompts[0][2].find(button => button.text === '开始分析').onPress('3');
+  h.prompts[0][2].find(button => button.text === '下一步').onPress('3');
   await tick();
   assert.equal(h.render(hook).targetSelection.expectedPeople, 3);
   h.render(hook).cancel();

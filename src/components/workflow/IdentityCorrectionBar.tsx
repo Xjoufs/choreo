@@ -1,0 +1,149 @@
+import { useState } from "react";
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+
+import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE } from "../../constants/theme";
+import type { DancerReferenceImage } from "../../hooks/useDancerReference";
+import { useEditor } from "../../state/useEditor";
+import { formatTime } from "../../utils/formatTime";
+import { cropLayout } from "./AnchorNamingPanel";
+
+export interface IdentityCorrectionBarProps {
+  expectedPeople: number;
+  correctionCount: number;
+  /** 从 time 起对调 a 号与 b 号；返回是否已执行。 */
+  onSwap: (time: number, a: number, b: number) => boolean;
+  /** 撤销上一次对调；返回是否已撤销。 */
+  onUndo?: () => boolean;
+  canUndo?: boolean;
+  /** 点名时每个编号对应的人；有画面时每个编号显示这个人的小图，免得忘了几号是谁。 */
+  reference?: DancerReferenceImage | null;
+  /** 不能对调时（比如已经手动改过队形）只当对照看，点了不选中；这里写原因。 */
+  lockedReason?: string;
+}
+
+const CROP_HEIGHT = 52;
+
+/**
+ * 「几号是谁」对照条，兼改错（Beta）：一排小图是点名时每个编号对应的人，放在视频下面对着看。
+ * 发现编号从某一刻起串了：把视频停在那里，点两个人，从这一刻起对调。
+ * 研究里的错认大多是交叉处互换，一次对调修一段；其中一个编号此刻没有人时，等于把另一个人改成这个编号。
+ */
+export default function IdentityCorrectionBar({
+  expectedPeople, correctionCount, onSwap, onUndo, canUndo, reference, lockedReason,
+}: IdentityCorrectionBarProps) {
+  const { state: editor } = useEditor();
+  const [first, setFirst] = useState<number | null>(null);
+  const [second, setSecond] = useState<number | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const time = Math.max(0, editor.currentTime);
+  const ready = !lockedReason && first !== null && second !== null && first !== second;
+  const choose = (id: number) => {
+    if (lockedReason) { setMessage(lockedReason); return; }
+    setMessage(null);
+    if (first === id) { setFirst(null); return; }
+    if (second === id) { setSecond(null); return; }
+    if (first === null) setFirst(id);
+    else setSecond(id);
+  };
+  const swap = () => {
+    if (lockedReason || first === null || second === null || first === second) return;
+    const done = onSwap(time, first, second);
+    setMessage(done
+      ? `已从 ${time.toFixed(1)} 秒起对调 ${first} 号和 ${second} 号。之前已确认、已删掉的队形不变；之后的队形重新生成了。`
+      : "没有可对调的识别预览。");
+    if (done) { setFirst(null); setSecond(null); }
+  };
+  const hint = lockedReason ? "点名时的每个人"
+    : first === null ? "编号串了？停在出错处，点两个人对调"
+    : second === null ? `${first} 号和谁对调？再点一个人` : null;
+  return (
+    <View style={styles.card}>
+      <View style={styles.row}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.strip}
+          contentContainerStyle={styles.people}>
+          <View accessibilityRole="radiogroup" style={styles.people}>
+            {Array.from({ length: expectedPeople }, (_, index) => index + 1).map((id) => {
+              const selected = first === id || second === id;
+              const box = reference?.imageUri ? reference.dancerBoxes[id - 1] : null;
+              const layout = box && reference ? cropLayout(box, reference.imageSize, CROP_HEIGHT) : null;
+              return (
+                <Pressable key={id} accessibilityRole="button" accessibilityLabel={`选择 ${id} 号`}
+                  accessibilityState={{ selected }} onPress={() => choose(id)}
+                  style={[styles.person, selected && styles.personSelected]}>
+                  {layout && reference?.imageUri ? (
+                    <View style={[styles.crop, { width: Math.min(layout.cropWidth, 44) }]}>
+                      <Image source={{ uri: reference.imageUri }} resizeMode="stretch" style={{
+                        position: "absolute", width: layout.imageWidth, height: layout.imageHeight,
+                        left: layout.left - (layout.cropWidth - Math.min(layout.cropWidth, 44)) / 2, top: layout.top,
+                      }} />
+                    </View>
+                  ) : null}
+                  <Text allowFontScaling={false} style={[styles.number, !layout && styles.numberOnly]}>{id}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </ScrollView>
+        <Pressable accessibilityRole="button"
+          accessibilityLabel={ready ? `从 ${time.toFixed(1)} 秒起对调 ${first} 号和 ${second} 号` : "从这里起对调两个编号"}
+          disabled={!ready} onPress={swap} style={[styles.button, !ready && styles.buttonIdle]}>
+          <Text style={ready ? styles.buttonText : styles.hintText}>
+            {ready ? `从 ${formatTime(time)} 起\n对调 ${first} ↔ ${second}` : hint}
+          </Text>
+        </Pressable>
+      </View>
+      {message || (canUndo && onUndo) ? (
+        <View style={styles.footer}>
+          {message ? <Text accessibilityLiveRegion="polite" style={styles.message}>{message}</Text> : (
+            <Text style={styles.message}>{correctionCount > 0 ? `已对调 ${correctionCount} 次。` : ""}</Text>
+          )}
+          {canUndo && onUndo ? (
+            <Pressable accessibilityRole="button" accessibilityLabel="撤销上一次对调"
+              onPress={() => setMessage(onUndo() ? "已撤销上一次对调。" : "这次对调之后结果又变过，不能撤销了。")}
+              style={styles.undo}>
+              <Text style={styles.undoText}>撤销对调</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: { gap: STUDIO_SPACE.xxs },
+  row: { flexDirection: "row", alignItems: "stretch", gap: STUDIO_SPACE.xs },
+  strip: { flex: 1 },
+  people: { flexDirection: "row", alignItems: "flex-end", gap: STUDIO_SPACE.xxs },
+  person: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "flex-end",
+    padding: 2,
+    borderWidth: 1.5,
+    borderColor: "transparent",
+    borderRadius: STUDIO_RADIUS.control,
+    backgroundColor: STUDIO_COLORS.raised,
+  },
+  personSelected: { borderColor: STUDIO_COLORS.accent, backgroundColor: STUDIO_COLORS.accentSoft },
+  crop: { height: CROP_HEIGHT, overflow: "hidden", borderRadius: 8, backgroundColor: STUDIO_COLORS.background },
+  number: { color: STUDIO_COLORS.text, fontSize: 12, lineHeight: 16, fontWeight: "800" },
+  numberOnly: { fontSize: 15, lineHeight: 36 },
+  button: {
+    width: 116,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: STUDIO_SPACE.xs,
+    borderRadius: STUDIO_RADIUS.control,
+    backgroundColor: STUDIO_COLORS.accentFill,
+  },
+  buttonIdle: { backgroundColor: "transparent" },
+  buttonText: { color: STUDIO_COLORS.onAccent, fontSize: 13, lineHeight: 17, fontWeight: "800", textAlign: "center" },
+  hintText: { color: STUDIO_COLORS.muted, fontSize: 11, lineHeight: 15, textAlign: "center" },
+  footer: { flexDirection: "row", alignItems: "center", gap: STUDIO_SPACE.xs },
+  message: { flex: 1, color: STUDIO_COLORS.muted, fontSize: 11, lineHeight: 15 },
+  undo: { minHeight: 32, justifyContent: "center", paddingHorizontal: STUDIO_SPACE.xs },
+  undoText: { color: STUDIO_COLORS.accent, fontSize: 12, fontWeight: "700" },
+});

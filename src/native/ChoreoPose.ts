@@ -22,6 +22,17 @@ const IDENTITY_REVIEW_THRESHOLD = 0.55;
 
 export interface ChoreoPoseNativeModule {
   analyzeVideo(request: NativePoseAnalysisRequest): Promise<unknown>;
+  /** Temporary debug snapshot (see PoseDebugRecorder.swift); absent in older builds. */
+  getPoseDebugSnapshot?(): unknown;
+}
+
+/** Temporary on-device debug strip / debug-pose.json; build-time flag. */
+export function isPoseDebugEnabled(): boolean {
+  return process.env.EXPO_PUBLIC_CHOREO_DEBUG === "1";
+}
+
+export function readPoseDebugSnapshot(): unknown {
+  return tryLoadChoreoPoseNativeModule()?.getPoseDebugSnapshot?.() ?? null;
 }
 
 export interface RunNativeAutoFormationAnalysisOptions {
@@ -71,7 +82,9 @@ export async function runNativeAutoFormationAnalysis(
     throw createChoreoPoseUnavailableError();
   }
 
-  const rawResponse = await nativeModule.analyzeVideo(request);
+  const rawResponse = await nativeModule.analyzeVideo(
+    isPoseDebugEnabled() ? { ...request, debug: true } : request,
+  );
   const response = normalizeNativePoseAnalysisResponse(rawResponse, request.engine);
   const frames = filterFramesToVideoDuration(
     response.frames,
@@ -154,8 +167,8 @@ export function normalizeNativePoseAnalysisResponse(
         ? response.model
         : engine === "vision-2d"
           ? "apple-vision-2d"
-          : engine === "yolo"
-            ? "yolo26s-pose-960-coreml"
+          : engine === "coreml"
+            ? "pose-960-coreml"
             : "mediapipe-pose-landmarker",
     sampleFps: finiteNumber(response.sampleFps, 1),
     ...(typeof response.processingTimeSeconds === "number" &&
@@ -269,14 +282,14 @@ function assertNativePoseFramesAvailable(
 
 export function getConfiguredNativePoseEngine(): NativePoseEngine {
   const configured = process.env.EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE;
-  if (configured === "vision-2d" || configured === "mediapipe" || configured === "yolo") {
+  if (configured === "vision-2d" || configured === "mediapipe" || configured === "coreml") {
     return configured;
   }
   if (isMockNativePoseEnabled()) {
     return "mediapipe";
   }
   throw new Error(
-    "Set EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE to vision-2d, mediapipe or yolo for this experimental build. No production default has been selected.",
+    "Set EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE to vision-2d, mediapipe or coreml for this experimental build. No production default has been selected.",
   );
 }
 
@@ -619,7 +632,7 @@ function clamp01(value: number): number {
 }
 
 function isNativePoseEngine(value: unknown): value is NativePoseEngine {
-  return value === "vision-2d" || value === "mediapipe" || value === "yolo";
+  return value === "vision-2d" || value === "mediapipe" || value === "coreml";
 }
 
 function isTrackingState(value: unknown): value is NativePoseTrackingState {

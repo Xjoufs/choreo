@@ -102,9 +102,10 @@ function harness(initialState, overrides = {}) {
       getConfiguredNativePoseEngine: () => "mediapipe",
       runNativeAutoFormationAnalysis: overrides.runNative ?? (async () => { throw new Error("decode failed"); }),
     },
-    ...Object.fromEntries(["VideoPanel", "FormationReviewSequence", "ReviewStep", "VideoStep", "AnalysisStep", "WorkflowProgress", "ProjectOverflowMenu"].map((name) => [name, { __esModule: true, default: name }])),
+    ...Object.fromEntries(["VideoPanel", "FormationReviewSequence", "ReviewTransport", "ReviewStep", "VideoStep", "AnalysisStep", "WorkflowProgress", "ProjectOverflowMenu", "PoseDebugBar"].map((name) => [name, { __esModule: true, default: name }])),
     // Entry animation is presentation only; render its children as a plain container.
     FadeInView: { __esModule: true, default: "FadeInView" },
+    ...overrides.stubs,
   };
   const cache = new Map();
   function load(file) {
@@ -353,7 +354,7 @@ test("an invalid iOS dancer prompt cannot alert after cancellation or leaving it
     const h = harness(manualProject(), { platform: "ios", runNative: async () => { nativeCalls++; } });
     const hook = h.load("src/hooks/useAutoFormationAnalysis.ts").useAutoFormationAnalysis;
     const run = h.render(hook).run({ uri: "file:///old.mov", duration: 30 });
-    const submit = h.prompts[0][2].find((button) => button.text === "开始分析").onPress;
+    const submit = h.prompts[0][2].find((button) => button.text === "下一步").onPress;
     if (leave === "cancel") h.render(hook).cancel();
     else if (leave === "restore" || leave === "relink") {
       h.dispatch(leave === "restore" ? { type: "RESTORE_PROJECT_DATA", payload: {
@@ -373,8 +374,12 @@ test("an invalid iOS dancer prompt cannot alert after cancellation or leaving it
   const hook = current.load("src/hooks/useAutoFormationAnalysis.ts").useAutoFormationAnalysis;
   const run = current.render(hook).run({ uri: "file:///current.mov", duration: 30 });
   current.prompts[0][2][1].onPress("invalid");
+  // 2026-11-13：填错了原地再问一次；在第二次的框里取消才结束。
+  assert.equal(current.prompts.length, 2);
+  assert.match(current.prompts[1][1], /不是 1 到 8 的整数/);
+  current.prompts[1][2][0].onPress();
   await run;
-  assert.equal(current.alerts[0][0], "人数无效");
+  assert.deepEqual(current.alerts, []);
   assert.equal(current.state.activeAnalysisRequestId, null);
 });
 
@@ -476,7 +481,7 @@ test("review switches between editable current formations and the retained previ
   find(tree, (node) => node.props?.accessibilityLabel === "当前队形").props.onPress();
   h.render(component, props);
   tree = h.render(component, props);
-  assert.equal(find(tree, (node) => node.props?.accessibilityLabel === "打开编辑").props.disabled, false);
+  assert.equal(find(tree, (node) => node.props?.accessibilityLabel === "编辑这个队形").props.disabled, false);
   assert.deepEqual(find(tree, (node) => node.type === "FormationReviewSequence").props.formations.map((f) => f.formationId), ["manual-1"]);
   find(tree, (node) => node.props?.accessibilityLabel === "分析预览").props.onPress();
   assert.equal(h.state.reviewSource, "preview");
@@ -530,12 +535,13 @@ test("preview guidance matches available actions with and without current work o
     const tree = h.render(component, props);
     assert.match(renderedText(tree), /分析预览 · 尚未采用/);
     assert.doesNotMatch(renderedText(tree), /可以继续编辑|进入编辑页微调/);
-    assert.equal(find(tree, (node) => node.props?.accessibilityLabel === "打开编辑"), null);
+    assert.equal(find(tree, (node) => node.props?.accessibilityLabel === "编辑这个队形"), null);
     if (hasCurrent) {
       find(tree, (node) => node.props?.accessibilityLabel === "返回当前队形").props.onPress();
       assert.equal(h.state.reviewSource, "current");
     } else {
-      assert.match(renderedText(tree), /采用后才能编辑/);
+      assert.match(renderedText(tree), /没问题就点「使用这些队形」/);
+      assert.ok(find(tree, (node) => node.props?.accessibilityLabel === "使用这些队形"), "the button the text points at is on the page");
       assert.equal(find(tree, (node) => node.props?.accessibilityLabel === "返回当前队形"), null);
     }
   }
@@ -681,7 +687,7 @@ test("missing video blocks identity confirmation while leaving manual editing re
   assert.ok(!identityButton || identityButton.props.disabled, "Identity controls require a playable video");
   identityButton?.props.onPress();
   assert.equal(resolved, 0);
-  const edit = find(tree, (node) => node.props?.accessibilityLabel === "打开编辑");
+  const edit = find(tree, (node) => node.props?.accessibilityLabel === "编辑这个队形");
   assert.ok(edit && !edit.props.disabled);
   edit.props.onPress();
   assert.equal(opened, "manual-1");
@@ -693,4 +699,680 @@ test("missing video blocks identity confirmation while leaving manual editing re
   assert.ok(prepare);
   prepare.props.onPress();
   assert.equal(prepared, true);
+});
+
+
+// ── 3 次点名 + 离线身份阶段（新版原生模块提供 detectVideo 时走这条路） ──────────────
+
+const LANES = [300, 700, 1100, 1500];
+
+/** 假的原生模块：4 个人各站一道、衣着颜色各不相同，按原生的线格式返回（行数组 + UInt16 描述子 base64）。 */
+function fakeDetectionNative({ duration = 45, hold = false } = {}) {
+  const width = 3 + 3 * 136;
+  const words = new Uint16Array(width * LANES.length);
+  LANES.forEach((_x, person) => {
+    words.set([1, 1, 1], person * width);
+    for (let region = 0; region < 3; region++) {
+      words[person * width + 3 + region * 136 + 8 + person * 20 + region] = 52428;
+      words[person * width + 3 + region * 136 + person] = 13107;
+    }
+  });
+  const frames = [];
+  for (let step = 0; step < duration * 10; step++) {
+    frames.push({ t: step / 10, d: LANES.map((x, person) =>
+      [x - 60, 300, x + 60, 700, 0.9, x, 700, person]) });
+  }
+  const response = {
+    engine: "coreml", platform: "ios", model: "pose-960-coreml", detectionFps: 10, durationSeconds: duration,
+    imageSize: { width: 1920, height: 1080 }, frames,
+    descriptors: Buffer.from(new Uint8Array(words.buffer)).toString("base64"), descriptorRowWidth: width,
+  };
+  const native = {
+    cancelCalls: 0, extracted: [], release: null,
+    detectVideo: () => hold ? new Promise((resolve) => { native.release = () => resolve(response); }) : Promise.resolve(response),
+    extractVideoFrame: async ({ time }) => {
+      native.extracted.push(time);
+      return { uri: `file:///anchor-${time}.jpg`, timestamp: time, imageSize: { width: 1920, height: 1080 } };
+    },
+    getDetectionProgress: () => ({ processed: 5, expected: 10, running: true }),
+    cancelDetection: () => { native.cancelCalls += 1; },
+  };
+  return native;
+}
+
+async function until(read, label) {
+  for (let i = 0; i < 400; i++) {
+    const value = read();
+    if (value) return value;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.fail(`timed out waiting for ${label}`);
+}
+
+function anchoredHarness(native, state = manualProject()) {
+  const h = harness(state, { stubs: { "expo-modules-core": { requireNativeModule: () => native } } });
+  const hook = h.load("src/hooks/useAutoFormationAnalysis.ts").useAutoFormationAnalysis;
+  return { h, hook };
+}
+
+async function nameEveryone(h, hook, anchorIndex, order = [0, 1, 2, 3]) {
+  const naming = await until(() => {
+    const current = h.render(hook).anchorNaming;
+    return current?.anchorIndex === anchorIndex ? current : null;
+  }, `naming round ${anchorIndex + 1}`);
+  const statusWhileNaming = h.render(hook).status;
+  for (const lane of order) h.render(hook).selectTarget({ x: LANES[lane] / 1920, y: 500 / 1080 });
+  h.render(hook).confirmTargets();
+  return { ...naming, statusWhileNaming };
+}
+
+test("three namings drive the offline identity stage into a preview that can be corrected", async () => {
+  const native = fakeDetectionNative({ duration: 70 });
+  const { h, hook } = anchoredHarness(native);
+  const pending = h.render(hook).run({ uri: "file:///dance.mov", duration: 70 });
+
+  const first = await nameEveryone(h, hook, 0);
+  assert.equal(first.anchorCount, 3);
+  assert.equal(first.expectedPeople, 4);
+  assert.equal(first.boxes.length, 4, "the frame's detection boxes are offered as a hint");
+  assert.equal(first.imageUri, `file:///anchor-${native.extracted[0]}.jpg`);
+  assert.equal(first.reference, null);
+  assert.equal(first.statusWhileNaming, "idle", "naming happens on the video step, not behind the analysis spinner");
+  assert.equal(h.state.analysisPreview ?? null, null);
+
+  // 第二个时刻不合适：换一个。换完仍是第 2 次点名，时刻不同，且与第一次相隔至少 20 秒。
+  const offered = await until(() => {
+    const current = h.render(hook).anchorNaming;
+    return current?.anchorIndex === 1 ? current : null;
+  }, "second moment");
+  assert.equal(offered.canChangeMoment, true);
+  h.render(hook).changeMoment();
+  const replaced = await until(() => {
+    const current = h.render(hook).anchorNaming;
+    return current?.anchorIndex === 1 && current.time !== offered.time ? current : null;
+  }, "replacement moment");
+  assert.ok(Math.abs(replaced.time - first.time) >= 20);
+  assert.deepEqual(replaced.points, [undefined, undefined, undefined, undefined]);
+
+  const second = await nameEveryone(h, hook, 1);
+  assert.equal(second.time, replaced.time);
+  assert.deepEqual(second.reference.points.map((point) => Math.round(point.x * 1920)), LANES);
+  await nameEveryone(h, hook, 2);
+
+  const notice = await until(() => h.render(hook).identityNotice, "precheck card");
+  assert.equal(notice.kind, "precheck");
+  assert.equal(notice.expectedPeople, 4);
+  assert.equal(h.state.analysisPreview ?? null, null, "nothing is produced before the user continues");
+  h.render(hook).answerIdentityNotice(true);
+  await pending;
+
+  const preview = h.state.analysisPreview;
+  assert.ok(preview, "identity result becomes the review preview");
+  assert.equal(preview.identity.method, "anchored-offline-colour-v1");
+  assert.equal(preview.identity.anchorTimes.length, 3);
+  assert.deepEqual(preview.identity.usableClicks, [4, 4, 4]);
+  assert.equal(preview.expectedPeople, 4);
+  assert.ok(preview.formations.length >= 1);
+  assert.equal(preview.targetCoverage.usableFrameCount, preview.targetCoverage.totalFrameCount);
+  for (const frame of preview.frames) {
+    assert.deepEqual(frame.persons.map((person) => [person.targetDancerId, person.footPoint.x]),
+      LANES.map((x, index) => [index + 1, x]), `every dancer keeps the number given by the first naming at ${frame.timestamp}s`);
+  }
+  assert.equal(h.render(hook).status, "success");
+  assert.match(h.alerts.at(-1)[0], /识别完成/);
+  assert.equal(native.cancelCalls, 0);
+
+  assert.equal(h.render(hook).swapDancersFrom(10, 1, 2), true);
+  const corrected = h.state.analysisPreview;
+  assert.deepEqual(corrected.identity.corrections, [{ time: 10, a: 1, b: 2 }]);
+  const at = (run, time) => Object.fromEntries(run.frames.find((frame) => frame.timestamp === time)
+    .persons.map((person) => [person.targetDancerId, person.footPoint.x]));
+  assert.deepEqual(at(corrected, 9), { 1: 300, 2: 700, 3: 1100, 4: 1500 });
+  assert.deepEqual(at(corrected, 10), { 1: 700, 2: 300, 3: 1100, 4: 1500 });
+  assert.equal(h.render(hook).swapDancersFrom(10, 1, 1), false);
+});
+
+test("the numbering follows the order of the first naming", async () => {
+  const native = fakeDetectionNative();
+  const { h, hook } = anchoredHarness(native);
+  const pending = h.render(hook).run({ uri: "file:///dance.mov", duration: 45 });
+  const order = [2, 0, 3, 1];
+  for (const round of [0, 1, 2]) await nameEveryone(h, hook, round, order);
+  await until(() => h.render(hook).identityNotice, "precheck card");
+  h.render(hook).answerIdentityNotice(true);
+  await pending;
+  const frame = h.state.analysisPreview.frames[7];
+  assert.deepEqual(frame.persons.map((person) => person.footPoint.x), order.map((lane) => LANES[lane]));
+});
+
+test("cancelling during naming or declining the precheck leaves the project untouched", async () => {
+  for (const stop of ["cancel-naming", "decline-precheck", "blur-naming"]) {
+    const native = fakeDetectionNative();
+    const { h, hook } = anchoredHarness(native);
+    const before = JSON.stringify(h.state.choreography);
+    const pending = h.render(hook).run({ uri: "file:///dance.mov", duration: 45 });
+    await nameEveryone(h, hook, 0);
+    if (stop === "cancel-naming") {
+      await until(() => h.render(hook).anchorNaming?.anchorIndex === 1, "second round");
+      h.render(hook).cancel();
+    } else if (stop === "blur-naming") {
+      await until(() => h.render(hook).anchorNaming?.anchorIndex === 1, "second round");
+      h.blur();
+    } else {
+      await nameEveryone(h, hook, 1);
+      await nameEveryone(h, hook, 2);
+      await until(() => h.render(hook).identityNotice, "precheck card");
+      h.render(hook).answerIdentityNotice(false);
+    }
+    await pending;
+    const controller = h.render(hook);
+    assert.equal(controller.anchorNaming, null, stop);
+    assert.equal(controller.identityNotice, null, stop);
+    assert.equal(h.state.analysisPreview ?? null, null, stop);
+    assert.equal(h.state.activeAnalysisRequestId ?? null, null, stop);
+    assert.equal(JSON.stringify(h.state.choreography), before, stop);
+    assert.equal(h.alerts.length, 0, `${stop} must not announce a result`);
+    assert.ok(native.cancelCalls >= 1, `${stop} tells the native side to stop`);
+  }
+});
+
+test("a detection that finishes after the video was replaced is ignored", async () => {
+  const native = fakeDetectionNative({ hold: true });
+  const { h, hook } = anchoredHarness(native);
+  const pending = h.render(hook).run({ uri: "file:///old.mov", duration: 45 });
+  await until(() => native.release, "native detection to start");
+  assert.equal(h.render(hook).status, "running");
+  assert.equal(h.render(hook).stage, "detecting");
+  h.dispatch({ type: "RELINK_VIDEO", payload: { uri: "file:///new.mov" } });
+  h.render(hook);
+  native.release();
+  await pending;
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert.equal(h.render(hook).anchorNaming, null);
+  assert.equal(h.state.analysisPreview ?? null, null);
+  assert.equal(h.alerts.length, 0);
+});
+
+test("a video under 20 seconds asks before naming, and a dancer never named stops the run with a reason", async () => {
+  const shortNative = fakeDetectionNative({ duration: 12 });
+  const short = anchoredHarness(shortNative);
+  const pendingShort = short.h.render(short.hook).run({ uri: "file:///short.mov", duration: 12 });
+  const notice = await until(() => short.h.render(short.hook).identityNotice, "short video card");
+  assert.equal(notice.kind, "short-video");
+  assert.equal(short.h.render(short.hook).anchorNaming, null, "naming does not start before the user decides");
+  short.h.render(short.hook).answerIdentityNotice(false);
+  await pendingShort;
+  assert.equal(short.h.state.analysisPreview ?? null, null);
+
+  const native = fakeDetectionNative({ duration: 12 });
+  const { h, hook } = anchoredHarness(native);
+  const pending = h.render(hook).run({ uri: "file:///short.mov", duration: 12 });
+  await until(() => h.render(hook).identityNotice, "short video card");
+  h.render(hook).answerIdentityNotice(true);
+  const naming = await until(() => h.render(hook).anchorNaming, "single naming round");
+  assert.equal(naming.anchorCount, 1);
+  for (const lane of [0, 1, 2]) h.render(hook).selectTarget({ x: LANES[lane] / 1920, y: 500 / 1080 });
+  h.render(hook).confirmTargets();
+  assert.ok(h.render(hook).anchorNaming, "an incomplete round cannot be confirmed");
+  h.render(hook).skipTarget();
+  h.render(hook).confirmTargets();
+  await pending;
+  assert.equal(h.state.analysisPreview ?? null, null);
+  assert.equal(h.render(hook).status, "failed");
+  assert.match(h.render(hook).error, /4 号.*看不见/);
+});
+
+function namingProps(points = []) {
+  return {
+    expectedPeople: 2, anchorIndex: 0, anchorCount: 3, time: 5, imageUri: "file:///anchor.jpg",
+    imageSize: { width: 1920, height: 1080 }, boxes: [{ x1: .1, y1: .2, x2: .2, y2: .8 }], points,
+    hints: ["舞者经常互相遮挡"], reference: null,
+  };
+}
+
+function videoStepProps(extra) {
+  const calls = [];
+  const record = (name) => (...args) => calls.push([name, ...args]);
+  return { calls, props: {
+    analysisError: null, calibrationMode: false, calibrationPoints: [],
+    onStartAnalysis: record("start"), onCreateManually: record("manual"), onRelinkVideo: record("relink"),
+    onToggleCalibration() {}, onClearCalibration() {}, onCalibrationPoint() {},
+    onSelectTarget: record("point"), onUndoTarget: record("undo"), onSkipTarget: record("skip"),
+    onConfirmTargets: record("confirm"), onCancelTargets: record("cancel"),
+    onAnswerIdentityNotice: record("answer"), onSelectDancer: record("dancer"), ...extra,
+  } };
+}
+
+test("naming panel turns a tap on the frame into a normalised point and gates the buttons", () => {
+  const h = harness(manualProject());
+  const step = h.load("src/components/workflow/VideoStep.tsx").default;
+  const { calls, props } = videoStepProps({ anchorNaming: namingProps() });
+  let tree = h.render(step, props);
+  assert.ok(find(tree, (n) => n.type === "Text" && [n.props.children].flat().join("") === "点出每位舞者（第 1/3 次）"));
+  assert.ok(find(tree, (n) => n.type === "Text" && [n.props.children].flat().join("") === "提示：舞者经常互相遮挡"));
+  assert.equal(find(tree, (n) => n.type === "VideoPanel"), null, "the video player is not shown while naming");
+  find(tree, (n) => n.props?.onLayout).props.onLayout({ nativeEvent: { layout: { width: 400, height: 225 } } });
+  tree = h.render(step, props);
+  const target = find(tree, (n) => n.props?.accessibilityLabel === "在 5.0 秒的画面上点 1 号舞者");
+  target.props.onPress({ nativeEvent: { locationX: 100, locationY: 45 } });
+  target.props.onPress({ nativeEvent: { locationX: 500, locationY: 45 } });
+  assert.deepEqual(calls, [["point", { x: 0.25, y: 0.2 }]], "a tap outside the frame is ignored");
+  assert.equal(find(tree, (n) => n.props?.accessibilityLabel === "下一个时刻").props.disabled, true);
+  assert.equal(find(tree, (n) => n.props?.accessibilityLabel === "撤销上一位舞者").props.disabled, true);
+  find(tree, (n) => n.props?.accessibilityLabel === "1 号这个时刻看不见").props.onPress();
+  assert.deepEqual(calls.at(-1), ["skip"]);
+  find(tree, (n) => n.props?.accessibilityLabel === "标 2 号").props.onPress();
+  assert.deepEqual(calls.at(-1), ["dancer", 2], "any number can be picked first");
+
+  // 先标了 2 号：画面与"看不见"都跟着选中的编号走。
+  const second = videoStepProps({ anchorNaming: { ...namingProps([undefined, { x: .15, y: .5 }]), activeDancer: 1 } });
+  tree = h.render(step, second.props);
+  assert.ok(find(tree, (n) => n.props?.accessibilityLabel === "标 2 号（已点）"));
+  assert.ok(find(tree, (n) => n.props?.accessibilityLabel === "在 5.0 秒的画面上点 1 号舞者"));
+  assert.equal(find(tree, (n) => n.props?.accessibilityLabel === "下一个时刻").props.disabled, true);
+
+  const full = videoStepProps({ anchorNaming: { ...namingProps([{ x: .15, y: .5 }, null]), anchorIndex: 2, activeDancer: 2 } });
+  tree = h.render(step, full.props);
+  assert.ok(find(tree, (n) => n.props?.accessibilityLabel === "标 2 号（已标看不见）"));
+  assert.ok(find(tree, (n) => n.props?.accessibilityLabel === "在 5.0 秒的画面上点 2 号舞者"),
+    "a marked number can be selected and marked again");
+  const confirm = find(tree, (n) => n.props?.accessibilityLabel === "开始识别");
+  assert.equal(confirm.props.disabled, false);
+  confirm.props.onPress();
+  find(tree, (n) => n.props?.accessibilityLabel === "取消点名").props.onPress();
+  assert.deepEqual(full.calls, [["confirm"], ["cancel"]]);
+});
+
+test("precheck and short-video cards state the tier and route each button", () => {
+  const h = harness(manualProject());
+  const stepModule = h.load("src/components/workflow/VideoStep.tsx");
+  const text = (tree) => { const out = []; (function walk(n) {
+    if (!n || typeof n !== "object") return;
+    if (n.type === "Text") out.push([n.props.children].flat(Infinity).filter((c) => typeof c !== "object").join(""));
+    [n.props?.children].flat(Infinity).forEach(walk);
+  })(tree); return out.join("|"); };
+
+  const poor = videoStepProps({ identityNotice: { kind: "precheck", expectedPeople: 6, tier: "poor", reason: "服装相近" } });
+  let tree = h.render(stepModule.default, poor.props);
+  assert.match(text(tree), /预计效果差\|按 6 位舞者识别。服装相近。建议手动创建队形，或者继续识别并准备逐段检查。/);
+  find(tree, (n) => n.props?.accessibilityLabel === "继续识别").props.onPress();
+  find(tree, (n) => n.props?.accessibilityLabel === "手动创建队形").props.onPress();
+  // 2026-11-13：点名已经做完，改走手动前先确认一次。
+  assert.deepEqual(poor.calls, [["answer", true]], "nothing is thrown away before the user confirms");
+  const confirmLeave = h.alerts.at(-1);
+  assert.match(confirmLeave[0], /放弃这次点名/);
+  confirmLeave[2].find((button) => button.text === "放弃并手动创建").onPress();
+  assert.deepEqual(poor.calls, [["answer", true], ["answer", false], ["manual"]]);
+  assert.ok(find(tree, (n) => n.props?.accessibilityLabel === "重新点名"));
+  assert.equal(find(tree, (n) => n.props?.accessibilityLabel === "换一段视频"), null);
+
+  const short = videoStepProps({ identityNotice: { kind: "short-video", durationSeconds: 11.4 } });
+  tree = h.render(stepModule.default, short.props);
+  assert.match(text(tree), /视频太短/);
+  find(tree, (n) => n.props?.accessibilityLabel === "换一段视频").props.onPress();
+  find(tree, (n) => n.props?.accessibilityLabel === "仍要识别").props.onPress();
+  assert.deepEqual(short.calls, [["answer", false], ["relink"], ["answer", true]]);
+
+  assert.equal(stepModule.describeIdentityNotice({ kind: "precheck", expectedPeople: 5, tier: "good", reason: null }).title, "预计效果好");
+  assert.match(stepModule.describeIdentityNotice({ kind: "precheck", expectedPeople: 9, tier: "fair", reason: "人数较多" }).text, /人数较多。识别后请检查编号/);
+  for (const banned of ["自动识别", "精准", "%"]) {
+    for (const notice of [{ kind: "short-video", durationSeconds: 5 }, ...["good", "fair", "poor"].map((tier) => ({ kind: "precheck", expectedPeople: 5, tier, reason: null }))]) {
+      const copy = stepModule.describeIdentityNotice(notice);
+      assert.equal(`${copy.title}${copy.text}`.includes(banned), false, `copy must not promise "${banned}"`);
+    }
+  }
+});
+
+test("correction bar swaps two chosen numbers from the paused time", () => {
+  const h = harness(manualProject(), { editor: { currentTime: 12.34 } });
+  const bar = h.load("src/components/workflow/IdentityCorrectionBar.tsx").default;
+  const swaps = [];
+  const props = { expectedPeople: 4, correctionCount: 0, onSwap: (...args) => { swaps.push(args); return true; } };
+  let tree = h.render(bar, props);
+  const action = () => find(tree, (n) => n.props?.accessibilityLabel?.includes?.("对调"));
+  assert.equal(action().props.disabled, true);
+  find(tree, (n) => n.props?.accessibilityLabel === "选择 2 号").props.onPress();
+  tree = h.render(bar, props);
+  find(tree, (n) => n.props?.accessibilityLabel === "选择 3 号").props.onPress();
+  tree = h.render(bar, props);
+  assert.equal(action().props.accessibilityLabel, "从 12.3 秒起对调 2 号和 3 号");
+  action().props.onPress();
+  assert.deepEqual(swaps, [[12.34, 2, 3]]);
+  tree = h.render(bar, props);
+  assert.equal(action().props.disabled, true, "the selection is cleared after a swap");
+});
+
+
+test("naming can start from any number, re-mark one, and undo in the order marked", async () => {
+  const native = fakeDetectionNative({ duration: 12 });
+  const { h, hook } = anchoredHarness(native);
+  const pending = h.render(hook).run({ uri: "file:///short.mov", duration: 12 });
+  await until(() => h.render(hook).identityNotice, "short video card");
+  h.render(hook).answerIdentityNotice(true);
+  await until(() => h.render(hook).anchorNaming, "naming");
+  const at = (lane) => ({ x: LANES[lane] / 1920, y: 500 / 1080 });
+  const state = () => h.render(hook).anchorNaming;
+  assert.equal(state().activeDancer, 1);
+
+  h.render(hook).selectDancer(3);
+  h.render(hook).selectTarget(at(0));
+  assert.deepEqual(state().points.map((p) => p && Math.round(p.x * 1920)), [undefined, undefined, 300, undefined]);
+  assert.equal(state().activeDancer, 4, "after marking, the next unmarked number is offered");
+  h.render(hook).selectTarget(at(1));
+  assert.equal(state().activeDancer, 1, "wraps round to the numbers skipped earlier");
+  h.render(hook).selectTarget(at(2));
+  h.render(hook).confirmTargets();
+  assert.ok(state(), "cannot continue while 2 is unmarked");
+  h.render(hook).selectTarget(at(2));
+  assert.deepEqual(state().points.map((p) => p && Math.round(p.x * 1920)), [1100, 1100, 300, 700]);
+
+  // 2 号点错了：选回 2 号重点。
+  h.render(hook).selectDancer(2);
+  h.render(hook).selectTarget(at(3));
+  assert.deepEqual(state().points.map((p) => p && Math.round(p.x * 1920)), [1100, 1500, 300, 700]);
+  h.render(hook).undoTarget();
+  // 2026-11-13：撤销是回到上一步的样子（2 号恢复成重点之前的那个点），不是清空。
+  assert.equal(Math.round(state().points[1].x * 1920), 1100, "undo restores what the number had before the last mark");
+  assert.equal(state().activeDancer, 2);
+  h.render(hook).selectDancer(9);
+  assert.equal(state().activeDancer, 2, "a number outside 1..K is ignored");
+  h.render(hook).selectTarget(at(3));
+  h.render(hook).confirmTargets();
+  await until(() => h.render(hook).identityNotice, "precheck card");
+  h.render(hook).answerIdentityNotice(true);
+  await pending;
+  const frame = h.state.analysisPreview.frames[5];
+  assert.deepEqual(Object.fromEntries(frame.persons.map((person) => [person.targetDancerId, person.footPoint.x])),
+    { 1: 1100, 2: 1500, 3: 300, 4: 700 });
+});
+
+test("every formation has an edit entry; editing a preview formation adopts the preview first, after asking", () => {
+  const preview = {
+    applicationStatus: "preview", processedAt: "2026-11-12T00:00:00.000Z", expectedPeople: 1, frames: [],
+    formations: [{ formationId: "auto-form-1", name: "队形 1 · 一排", videoTime: 5, dancers: [{ id: 1, name: "1", x: 40, y: 50 }], isAIGenerated: true, isManuallyEdited: false }],
+    formationMarkers: [], formationTransitions: [], segments: [],
+  };
+  const state = { ...manualProject(), analysisPreview: preview, reviewSource: "preview" };
+  const h = harness(state);
+  const screen = h.load("src/screens/GuidedProjectEditor.tsx").default;
+  const review = () => find(h.render(screen), (node) => node.type === "ReviewStep");
+
+  review().props.onEditFormation("auto-form-1");
+  assert.equal(h.routes.length, 0, "nothing opens before the user answers");
+  assert.equal(h.state.analysisPreview, preview);
+  const [title, message, buttons] = h.alerts.at(-1);
+  assert.equal(title, "先采用这些队形，再编辑");
+  assert.match(message, /当前作品里的 1 个队形会被这些队形替换/);
+  assert.deepEqual(buttons.map((button) => button.text), ["取消", "采用并编辑"]);
+
+  buttons[1].onPress();
+  assert.equal(h.state.analysisPreview, null);
+  assert.equal(h.state.reviewSource, "current");
+  assert.deepEqual(h.state.choreography.formations.map((formation) => formation.formationId), ["auto-form-1"]);
+  assert.deepEqual(h.routes.at(-1), { pathname: "/formation/[formationId]", params: { formationId: "auto-form-1" } });
+
+  // 已经是作品里的队形：直接打开，不再询问。
+  const alertsBefore = h.alerts.length;
+  review().props.onEditFormation("auto-form-1");
+  assert.equal(h.alerts.length, alertsBefore);
+  assert.equal(h.routes.length, 2);
+
+  review().props.onOpenSync("overview");
+  assert.deepEqual(h.routes.at(-1), { pathname: "/formation-sync", params: { tab: "overview" } });
+  assert.equal(h.navigationPlayback.at(-1), false, "playback is paused before leaving the page");
+});
+
+test("the review page offers sync playback, the overview and an edit button for the selected formation", () => {
+  const h = harness(manualProject());
+  const step = h.load("src/components/workflow/ReviewStep.tsx").default;
+  const calls = [];
+  const tree = h.render(step, {
+    pendingApplication: false, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {}, onResolveIssue() {},
+    onConfirmFormationReview() {}, onConfirmTransitionReview() {}, onRelinkVideo() {},
+    onOpenSync: (tab) => calls.push(["sync", tab]), onEditFormation: (id) => calls.push(["edit", id]),
+  });
+  find(tree, (n) => n.props?.accessibilityLabel === "同步播放").props.onPress();
+  find(tree, (n) => n.props?.accessibilityLabel === "队形一览").props.onPress();
+  find(tree, (n) => n.props?.accessibilityLabel === "编辑这个队形").props.onPress();
+  assert.deepEqual(calls, [["sync", "sync"], ["sync", "overview"], ["edit", "manual-1"]]);
+  assert.ok(find(tree, (n) => n.props?.accessibilityLabel === "在视频此刻加一个队形"),
+    "with formations present the bottom button says what it really does");
+  assert.equal(find(tree, (n) => n.props?.accessibilityLabel === "手动创建队形"), null);
+});
+
+function previewWith(ids) {
+  const formation = (id, time) => ({ formationId: id, name: `队形 ${id.slice(-1)} · 一排`, videoTime: time, needsReview: true,
+    dancers: [{ id: 1, name: "1", x: 40, y: 50 }], isAIGenerated: true, isManuallyEdited: false });
+  return {
+    applicationStatus: "preview", processedAt: "2026-11-12T00:00:00.000Z", expectedPeople: 1, frames: [],
+    targetCoverage: { totalFrameCount: 30, usableFrameCount: 30 },
+    formations: ids.map((id, index) => formation(id, 5 + index * 10)),
+    segments: ids.map((id, index) => ({ linkedFormationId: id, startTime: 3 + index * 10, endTime: 8 + index * 10 })),
+    formationMarkers: ids.map((id) => ({ markerId: `m-${id}`, linkedFormationId: id })),
+    formationTransitions: ids.slice(1).map((id, index) => ({ transitionId: `t-${index}`, fromFormationId: ids[index], toFormationId: id, startTime: 8 + index * 10, endTime: 13 + index * 10, needsReview: true })),
+  };
+}
+
+test("a formation can be called wrong: fix it or delete it, and deleting from a preview leaves the project alone", () => {
+  const preview = previewWith(["auto-form-1", "auto-form-2", "auto-form-3"]);
+  const state = { ...manualProject(), analysisPreview: preview, reviewSource: "preview" };
+  const h = harness(state);
+  const screen = h.load("src/screens/GuidedProjectEditor.tsx").default;
+  const review = () => find(h.render(screen), (node) => node.type === "ReviewStep");
+  const before = JSON.stringify(h.state.choreography.formations);
+
+  review().props.onRejectFormation("auto-form-2");
+  const [title, , buttons] = h.alerts.at(-1);
+  assert.equal(title, "这个队形不对");
+  assert.deepEqual(buttons.map((button) => button.text), ["取消", "去改这个队形", "删掉这个队形"]);
+  assert.equal(h.state.analysisPreview.formations.length, 3, "nothing changes until the user picks");
+
+  buttons[2].onPress();
+  const after = h.state.analysisPreview;
+  assert.deepEqual(after.formations.map((formation) => [formation.formationId, formation.name]),
+    [["auto-form-1", "队形 1 · 一排"], ["auto-form-3", "队形 2 · 一排"]], "the rest are renumbered in order");
+  assert.deepEqual(after.segments.map((segment) => segment.linkedFormationId), ["auto-form-1", "auto-form-3"]);
+  assert.deepEqual(after.formationTransitions, [], "transitions into and out of the removed formation go with it");
+  assert.equal(JSON.stringify(h.state.choreography.formations), before, "the saved work is untouched");
+  assert.equal(h.state.reviewSource, "preview");
+
+  buttons[1].onPress();
+  assert.equal(h.alerts.at(-1)[0], "先采用这些队形，再编辑", "fixing a preview formation goes through the adopt-then-edit question");
+
+  // 已经在作品里的队形：直接从作品里删。
+  const current = harness(manualProject());
+  const currentScreen = current.load("src/screens/GuidedProjectEditor.tsx").default;
+  find(current.render(currentScreen), (node) => node.type === "ReviewStep").props.onRejectFormation("manual-1");
+  current.alerts.at(-1)[2][2].onPress();
+  assert.deepEqual(current.state.choreography.formations, []);
+});
+
+test("the review list shows formations only, offers a wrong option, and confirming also settles the move into it", () => {
+  const preview = previewWith(["auto-form-1", "auto-form-2"]);
+  const state = { ...manualProject(), analysisPreview: preview, reviewSource: "preview",
+    videoStatus: "loaded", videoInfo: { uri: "file:///dance.mov", duration: 30, width: 1280, height: 720 } };
+  const h = harness(state);
+  const step = h.load("src/components/workflow/ReviewStep.tsx").default;
+  const calls = [];
+  const props = {
+    pendingApplication: true, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {}, onResolveIssue() {},
+    onConfirmFormationReview: (id) => calls.push(["formation", id]), onConfirmTransitionReview: (id) => calls.push(["transition", id]),
+    onRelinkVideo() {}, onRejectFormation: (id) => calls.push(["reject", id]),
+  };
+  let tree = h.render(step, props);
+  const sequence = find(tree, (n) => n.type === "FormationReviewSequence");
+  assert.deepEqual(sequence.props.transitions, [], "no transition cards between formations");
+  sequence.props.onSelect({ type: "formation", id: "auto-form-2", time: 15, formation: preview.formations[1] });
+  tree = h.render(step, props);
+  assert.equal(find(tree, (n) => n.props?.accessibilityLabel === "过渡正确"), null);
+  find(tree, (n) => n.props?.accessibilityLabel === "这个队形不对").props.onPress();
+  assert.equal(find(tree, (n) => n.props?.accessibilityLabel === "队形正确"), null,
+    "when the move into it is also pending, the button says so");
+  find(tree, (n) => n.props?.accessibilityLabel === "队形与过渡正确").props.onPress();
+  assert.deepEqual(calls, [["reject", "auto-form-2"], ["formation", "auto-form-2"], ["transition", "t-0"]]);
+});
+
+test("number tags sit above the head, and the reference is one cropped picture per dancer", () => {
+  const h = harness(manualProject());
+  const panel = h.load("src/components/workflow/AnchorNamingPanel.tsx");
+  const boxes = [{ x1: .1, y1: .2, x2: .2, y2: .8 }, { x1: .15, y1: .3, x2: .5, y2: .9 }];
+  assert.deepEqual(panel.boxForPoint(boxes, { x: .17, y: .5 }), boxes[0], "overlapping boxes: the smaller one");
+  assert.equal(panel.boxForPoint(boxes, { x: .9, y: .9 }), null);
+  assert.deepEqual(panel.markerAnchor(boxes, { x: .17, y: .5 }), { x: .15000000000000002, y: .2, above: true });
+  assert.deepEqual(panel.markerAnchor(boxes, { x: .9, y: .9 }), { x: .9, y: .9, above: false });
+  const layout = panel.cropLayout({ x1: .4, y1: .25, x2: .5, y2: .75 }, { width: 1920, height: 1080 }, 120);
+  assert.equal(layout.imageHeight, 240, "the person's box fills the crop height");
+  assert.equal(Math.round(layout.imageWidth), 427);
+  assert.equal(layout.top, -60);
+  assert.equal(Math.round(layout.left + 0.45 * layout.imageWidth), Math.round(layout.cropWidth / 2), "centred on the person");
+  assert.equal(panel.cropLayout({ x1: .4, y1: .5, x2: .4, y2: .5 }, { width: 1920, height: 1080 }, 120), null);
+
+  const selected = [];
+  const tree = h.render(panel.default, {
+    naming: { expectedPeople: 2, anchorIndex: 1, anchorCount: 3, time: 40, imageUri: "file:///b.jpg", imageSize: { width: 1920, height: 1080 },
+      boxes, points: [undefined, undefined], activeDancer: 2, hints: [], canChangeMoment: true,
+      reference: { imageUri: "file:///a.jpg", imageSize: { width: 1920, height: 1080 }, boxes, points: [{ x: .17, y: .5 }, null] } },
+    onPoint() {}, onUndo() {}, onSkip() {}, onConfirm() {}, onCancel() {}, onSelectDancer: (dancer) => selected.push(dancer),
+  });
+  const first = find(tree, (n) => n.props?.accessibilityLabel === "1 号第一次的样子，点一下现在标 1 号");
+  assert.ok(first, "each dancer has a labelled crop");
+  assert.ok(find(tree, (n) => n.props?.accessibilityLabel === "2 号第一次的样子（第一次没看见），点一下现在标 2 号"));
+  first.props.onPress();
+  assert.deepEqual(selected, [1], "tapping a crop selects that number");
+});
+
+// ---- 2026-11-14：复核工作台（一屏、少点几下） ----
+
+function reviewWorkbench(ids = ["auto-form-1", "auto-form-2", "auto-form-3"]) {
+  const preview = previewWith(ids);
+  const state = { ...manualProject(), analysisPreview: preview, reviewSource: "preview",
+    videoStatus: "loaded", videoInfo: { uri: "file:///dance.mov", duration: 40, width: 1280, height: 720 } };
+  const h = harness(state);
+  const step = h.load("src/components/workflow/ReviewStep.tsx").default;
+  const target = { source: "preview", processedAt: preview.processedAt };
+  const props = {
+    pendingApplication: true, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {}, onResolveIssue() {}, onRelinkVideo() {},
+    onConfirmFormationReview: (id) => h.dispatch({ type: "CONFIRM_FORMATION_REVIEW", target, payload: id }),
+    onConfirmTransitionReview: (id) => h.dispatch({ type: "CONFIRM_TRANSITION_REVIEW", target, payload: id }),
+  };
+  const render = () => { h.render(step, props); return h.render(step, props); };
+  const selected = () => find(render(), (n) => n.type === "FormationReviewSequence").props.selectedItemId;
+  return { h, render, selected, preview };
+}
+
+test("confirming a formation moves straight to the next one still waiting, with the video on it", () => {
+  const { h, render, selected } = reviewWorkbench();
+  assert.equal(selected(), "auto-form-1");
+  find(render(), (n) => n.props?.accessibilityLabel === "队形正确").props.onPress();
+  assert.equal(h.state.analysisPreview.formations[0].needsReview, false);
+  assert.equal(selected(), "auto-form-2", "no extra tap to reach the next formation");
+  assert.equal(h.editor.currentTime, 15, "the video is on the next formation's moment");
+  assert.equal(h.editor.isPlaying, false);
+
+  find(render(), (n) => n.props?.accessibilityLabel === "队形与过渡正确").props.onPress();
+  assert.equal(selected(), "auto-form-3");
+  find(render(), (n) => n.props?.accessibilityLabel === "队形与过渡正确").props.onPress();
+  assert.equal(selected(), "auto-form-3", "nothing left to confirm: stay where we are");
+  assert.equal(find(render(), (n) => n.props?.accessibilityLabel?.endsWith?.("正确")), null);
+  assert.match(renderedText(render()), /分析预览 · 尚未采用/);
+});
+
+test("the stage follows the video: reaching another formation's time shows that formation without pausing or seeking", () => {
+  const { h, render, selected } = reviewWorkbench();
+  render();
+  h.editor.isPlaying = true;
+  h.editor.currentTime = 24;
+  find(render(), (n) => n.type === "ReviewTransport").props.onPlayheadFormation("auto-form-3");
+  assert.equal(selected(), "auto-form-3");
+  assert.equal(h.editor.isPlaying, true, "following the video must not pause it");
+  assert.equal(h.editor.currentTime, 24, "nor move it");
+  const transport = find(render(), (n) => n.type === "ReviewTransport");
+  assert.deepEqual(transport.props.timeline.map((block) => [block.formationId, block.start, block.end]),
+    [["auto-form-1", 3, 8], ["auto-form-2", 13, 18], ["auto-form-3", 23, 28]], "the bar shows every formation and the gaps between them");
+});
+
+test("the whole review is one screen: video, time bar, who-is-who, stage and actions, with no page-level scrolling", () => {
+  const { render } = reviewWorkbench();
+  const tree = render();
+  assert.equal(tree.type, "View", "the page itself is not a scroll view");
+  const seen = [];
+  const scrolls = [];
+  (function walk(node) {
+    if (!node || typeof node !== "object") return;
+    if (typeof node.type === "string") seen.push(node.type);
+    if (node.type === "ScrollView") scrolls.push(node);
+    [node.props?.children].flat(Infinity).forEach(walk);
+  })(tree);
+  const order = ["VideoPanel", "ReviewTransport", "FormationReviewSequence"].map((type) => seen.indexOf(type));
+  assert.ok(order.every((index) => index >= 0) && order[0] < order[1] && order[1] < order[2], `order ${order}`);
+  assert.equal(find(tree, (n) => n.type === "VideoPanel").props.hideControls, true,
+    "the page has one transport, not a second one inside the video");
+  assert.ok(scrolls.every((node) => node.props.horizontal === true), "only sideways strips may scroll");
+  const lastAction = seen.lastIndexOf("Pressable");
+  assert.ok(lastAction > order[2], "the action row comes after the stage");
+});
+
+test("with nothing in the work yet, editing a preview formation adopts it and opens it without asking", () => {
+  const preview = previewWith(["auto-form-1", "auto-form-2"]);
+  const base = manualProject();
+  const state = { ...base, choreography: { ...base.choreography, formations: [] }, analysisPreview: preview, reviewSource: "preview" };
+  const h = harness(state);
+  const screen = h.load("src/screens/GuidedProjectEditor.tsx").default;
+  find(h.render(screen), (node) => node.type === "ReviewStep").props.onEditFormation("auto-form-2");
+  assert.equal(h.alerts.length, 0, "there is nothing to lose, so no question");
+  assert.deepEqual(h.state.choreography.formations.map((formation) => formation.formationId), ["auto-form-1", "auto-form-2"]);
+  assert.equal(h.state.reviewSource, "current");
+  assert.deepEqual(h.routes.at(-1), { pathname: "/formation/[formationId]", params: { formationId: "auto-form-2" } });
+});
+
+test("a first analysis becomes the work at once; with formations already there it stays a preview", () => {
+  for (const hasWork of [false, true]) {
+    const base = manualProject();
+    const h = harness(hasWork ? base : { ...base, choreography: { ...base.choreography, formations: [] } });
+    const run = previewWith(["auto-form-1"]);
+    // 识别完成时 hook 连着发这两条。
+    h.dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: run });
+    h.dispatch({ type: "APPLY_AUTO_FORMATION_ANALYSIS", payload: run, sourceRevision: h.state.sourceRevision, expectedPreview: run });
+    if (hasWork) {
+      assert.equal(h.state.reviewSource, "preview");
+      assert.deepEqual(h.state.choreography.formations.map((formation) => formation.formationId), ["manual-1"], "existing work is never replaced silently");
+    } else {
+      assert.equal(h.state.analysisPreview, null);
+      assert.equal(h.state.autoAnalysis.applicationStatus, "applied");
+      assert.deepEqual(h.state.choreography.formations.map((formation) => formation.formationId), ["auto-form-1"]);
+    }
+  }
+  const source = readFileSync(path.resolve(sourceRoot, "src/hooks/useAutoFormationAnalysis.ts"), "utf8");
+  assert.match(source, /type: "SET_AUTO_FORMATION_ANALYSIS", payload: analysis, ticket \}\);[\s\S]{0,400}type: "APPLY_AUTO_FORMATION_ANALYSIS", payload: analysis, sourceRevision: ticket\.sourceRevision, expectedPreview: analysis \}\);/);
+});
+
+test("the who-is-who strip shows each number's cropped picture, swaps two tapped people, and explains when swapping is locked", () => {
+  const h = harness(manualProject(), { editor: { currentTime: 65 } });
+  const bar = h.load("src/components/workflow/IdentityCorrectionBar.tsx").default;
+  const reference = { time: 45, imageUri: "file:///anchor.jpg", imageSize: { width: 1280, height: 720 },
+    dancerBoxes: [{ x1: .1, y1: .4, x2: .2, y2: .9 }, { x1: .3, y1: .4, x2: .4, y2: .9 }, null] };
+  const swaps = [];
+  const props = { expectedPeople: 3, correctionCount: 0, reference, onSwap: (...args) => { swaps.push(args); return true; } };
+  let tree = h.render(bar, props);
+  const person = (id) => find(tree, (n) => n.props?.accessibilityLabel === `选择 ${id} 号`);
+  const picture = (id) => find(person(id), (n) => n.props?.source?.uri === "file:///anchor.jpg");
+  assert.ok(picture(1) && picture(2), "numbered dancers show their picture from the naming moment");
+  assert.equal(picture(3), null, "a dancer not seen at that moment shows the number only");
+  assert.match(renderedText(person(3)), /3/);
+  person(1).props.onPress();
+  tree = h.render(bar, props);
+  person(2).props.onPress();
+  tree = h.render(bar, props);
+  const action = find(tree, (n) => n.props?.accessibilityLabel === "从 65.0 秒起对调 1 号和 2 号");
+  assert.match(renderedText(action), /从 1:05 起/);
+  action.props.onPress();
+  assert.deepEqual(swaps, [[65, 1, 2]]);
+
+  const locked = { ...props, lockedReason: "已经手动改过队形" };
+  tree = h.render(bar, locked);
+  person(1).props.onPress();
+  tree = h.render(bar, locked);
+  assert.equal(find(tree, (n) => n.props?.accessibilityLabel?.includes?.("对调")).props.disabled, true);
+  assert.match(renderedText(tree), /已经手动改过队形/, "tapping while locked says why nothing happens");
+  assert.ok(picture(1), "the pictures stay as a reference");
 });

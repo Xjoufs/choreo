@@ -10,7 +10,24 @@ import { useChoreography } from "../../state/useChoreography";
 
 export interface AnalysisStepProps {
   engineLabel: string;
+  /** 新流程的阶段与检测进度（0..1）；旧流程不传。 */
+  stage?: "detecting" | "preparing" | "identifying" | null;
+  progress?: number | null;
   onCancel: () => void;
+}
+
+export function describeAnalysisProgress(
+  stage: AnalysisStepProps["stage"],
+  progress: number | null | undefined,
+): string {
+  if (stage === "detecting") {
+    return typeof progress === "number" && Number.isFinite(progress)
+      ? `正在逐帧找人 ${Math.round(Math.max(0, Math.min(1, progress)) * 100)}%`
+      : "正在逐帧找人";
+  }
+  if (stage === "preparing") return "正在准备点名的画面（可能要十几秒，可以随时取消）";
+  if (stage === "identifying") return "正在推断每个人的编号（可能要十几秒，可以随时取消）";
+  return "分析进行中";
 }
 
 interface StoredAnalysisMetrics {
@@ -29,6 +46,8 @@ export function deriveRunningAnalysisMetrics(
 
 export default function AnalysisStep({
   engineLabel,
+  stage,
+  progress,
   onCancel,
 }: AnalysisStepProps) {
   const { state } = useChoreography();
@@ -49,7 +68,7 @@ export default function AnalysisStep({
       <View style={styles.content}>
         <Text style={styles.eyebrow}>分析</Text>
         <Text style={styles.title}>正在识别队形</Text>
-        <Text style={styles.subtitle}>保持此页面打开，结果会先进入复核，不会直接替换现有队形。</Text>
+        <Text style={styles.subtitle}>一共三步：逐帧找人（约一分钟）→ 你来点名（最多 3 次）→ 推断编号。请留在这个页面、不要锁屏；找完人以后需要你回来点名。结果会先进入复核，不会直接替换现有队形。</Text>
 
         <View style={styles.metrics}>
           <Metric label="识别引擎" value={engineLabel} />
@@ -59,7 +78,7 @@ export default function AnalysisStep({
 
         <View accessibilityRole="progressbar" accessibilityLabel="队形分析进行中" style={styles.progressRow}>
           <ActivityIndicator color={STUDIO_COLORS.accent} />
-          <Text style={styles.progressText}>分析进行中</Text>
+          <Text style={styles.progressText}>{describeAnalysisProgress(stage, progress)}</Text>
         </View>
 
         <Pressable

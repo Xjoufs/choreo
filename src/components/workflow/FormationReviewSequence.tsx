@@ -1,16 +1,6 @@
 import { Feather } from "@expo/vector-icons";
-import { useEffect, useMemo, useRef } from "react";
-import {
-  FlatList,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  useWindowDimensions,
-  View,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
-} from "react-native";
+import { useMemo, useState } from "react";
+import { Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
 
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE } from "../../constants/theme";
 import type { Formation } from "../../types/formation";
@@ -20,7 +10,7 @@ import {
   buildReviewSequence,
   type ReviewSequenceItem,
 } from "./reviewSequenceModel";
-import { formatTime, formatTimeRange } from "../../utils/formatTime";
+import { formatTimeRange } from "../../utils/formatTime";
 
 export { buildReviewSequence, type ReviewSequenceItem } from "./reviewSequenceModel";
 
@@ -32,6 +22,10 @@ interface FormationReviewSequenceProps {
   onSelect: (item: ReviewSequenceItem) => void;
 }
 
+/**
+ * 选中队形的俯视图，占满分给它的那块地方（不滚动），左右两个箭头换上一个 / 下一个。
+ * 和视频、编号对照、操作按钮放在同一屏里，对着看不用上下翻。
+ */
 export default function FormationReviewSequence({
   formations,
   transitions,
@@ -39,7 +33,7 @@ export default function FormationReviewSequence({
   selectedItemId,
   onSelect,
 }: FormationReviewSequenceProps) {
-  const { width } = useWindowDimensions();
+  const [box, setBox] = useState({ width: 0, height: 0 });
   const sequence = useMemo(
     () => buildReviewSequence(formations, transitions, videoDuration),
     [formations, transitions, videoDuration],
@@ -48,173 +42,77 @@ export default function FormationReviewSequence({
     () => new Map(formations.map((formation) => [formation.formationId, formation.name])),
     [formations],
   );
-  const listRef = useRef<FlatList<ReviewSequenceItem>>(null);
-  const railRef = useRef<FlatList<ReviewSequenceItem>>(null);
-  const webScrollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const cardWidth = Math.min(Math.max(260, width - 48), 720);
-  const interval = cardWidth + STUDIO_SPACE.sm;
-  const selectedIndex = Math.max(0, sequence.findIndex((item) => item.id === selectedItemId));
-
-  useEffect(() => {
-    if (sequence.length === 0) return;
-    listRef.current?.scrollToIndex({ index: selectedIndex, animated: true });
-    railRef.current?.scrollToIndex({ index: selectedIndex, animated: true, viewPosition: 0.5 });
-  }, [selectedIndex, sequence.length]);
-
-  useEffect(() => () => {
-    if (webScrollTimeoutRef.current) clearTimeout(webScrollTimeoutRef.current);
-  }, []);
-
   if (sequence.length === 0) return null;
 
+  const selectedIndex = Math.max(0, sequence.findIndex((item) => item.id === selectedItemId));
+  const item = sequence[selectedIndex];
   const selectIndex = (index: number) => {
-    const item = sequence[index];
-    if (item) onSelect(item);
+    const target = sequence[index];
+    if (target) onSelect(target);
   };
-  const handleMomentumScrollEnd = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const index = Math.max(0, Math.min(
-      sequence.length - 1,
-      Math.round(event.nativeEvent.contentOffset.x / interval),
-    ));
-    selectIndex(index);
+  const handleLayout = (event: LayoutChangeEvent) => {
+    const { width, height } = event.nativeEvent.layout;
+    setBox((current) => current.width === width && current.height === height ? current : { width, height });
   };
-  const handleWebScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    if (Platform.OS !== "web") return;
-    const offset = event.nativeEvent.contentOffset.x;
-    if (webScrollTimeoutRef.current) clearTimeout(webScrollTimeoutRef.current);
-    webScrollTimeoutRef.current = setTimeout(() => {
-      const index = Math.max(0, Math.min(
-        sequence.length - 1,
-        Math.round(offset / interval),
-      ));
-      selectIndex(index);
-    }, 160);
-  };
+  const side = Math.floor(Math.min(box.width, box.height));
+  const atStart = selectedIndex === 0;
+  const atEnd = selectedIndex === sequence.length - 1;
 
   return (
     <View style={styles.container}>
-      <FlatList
-        ref={listRef}
-        horizontal
-        data={sequence}
-        keyExtractor={(item) => `${item.type}-${item.id}`}
-        showsHorizontalScrollIndicator={false}
-        snapToInterval={interval}
-        snapToAlignment="start"
-        decelerationRate="fast"
-        contentContainerStyle={styles.pages}
-        ItemSeparatorComponent={() => <View style={styles.pageGap} />}
-        getItemLayout={(_data, index) => ({ length: interval, offset: interval * index, index })}
-        onScroll={handleWebScroll}
-        scrollEventThrottle={16}
-        onMomentumScrollEnd={handleMomentumScrollEnd}
-        renderItem={({ item }) => (
-          <View style={[styles.page, { width: cardWidth }]}>
-            {item.type === "formation" ? (
-              <>
-                <View style={styles.pageHeading}>
-                  <Text style={styles.pageTitle}>{item.formation.name}</Text>
-                  <Text style={styles.pageTime}>{formatTime(item.time)}</Text>
-                </View>
-                <FormationViewerStage dancers={item.formation.dancers} />
-              </>
-            ) : (
-              <View style={styles.transitionPage}>
-                <Feather name="arrow-right" size={24} color={STUDIO_COLORS.warning} />
-                <Text style={styles.transitionTitle}>
-                  {names.get(item.transition.fromFormationId) ?? "上一队形"}
-                  {" → "}
-                  {names.get(item.transition.toFormationId) ?? "下一队形"}
-                </Text>
-                <Text style={styles.transitionTime}>
-                  {formatTimeRange(item.transition.startTime, item.transition.endTime)}
-                </Text>
-              </View>
-            )}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="上一个队形或过渡"
+        accessibilityState={{ disabled: atStart }}
+        disabled={atStart}
+        hitSlop={8}
+        style={[styles.navButton, atStart && styles.disabled]}
+        onPress={() => selectIndex(selectedIndex - 1)}
+      >
+        <Feather name="chevron-left" size={22} color={STUDIO_COLORS.text} />
+      </Pressable>
+      <View style={styles.stageBox} onLayout={handleLayout}>
+        {item.type === "formation" ? (
+          side > 0 ? (
+            <View style={{ width: side, height: side }}>
+              <FormationViewerStage dancers={item.formation.dancers} />
+            </View>
+          ) : null
+        ) : (
+          <View style={styles.transitionPage}>
+            <Feather name="arrow-right" size={22} color={STUDIO_COLORS.warning} />
+            <Text style={styles.transitionTitle}>
+              {names.get(item.transition.fromFormationId) ?? "上一队形"}
+              {" → "}
+              {names.get(item.transition.toFormationId) ?? "下一队形"}
+            </Text>
+            <Text style={styles.transitionTime}>
+              {formatTimeRange(item.transition.startTime, item.transition.endTime)}
+            </Text>
           </View>
         )}
-      />
-
-      {sequence.length > 1 ? (
-      <View style={styles.navigation}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="上一个队形或过渡"
-          accessibilityState={{ disabled: selectedIndex === 0 }}
-          disabled={selectedIndex === 0}
-          style={[styles.navButton, selectedIndex === 0 && styles.disabled]}
-          onPress={() => selectIndex(selectedIndex - 1)}
-        >
-          <Feather name="chevron-left" size={20} color={STUDIO_COLORS.text} />
-        </Pressable>
-        <Text style={styles.position}>{selectedIndex + 1} / {sequence.length}</Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="下一个队形或过渡"
-          accessibilityState={{ disabled: selectedIndex === sequence.length - 1 }}
-          disabled={selectedIndex === sequence.length - 1}
-          style={[styles.navButton, selectedIndex === sequence.length - 1 && styles.disabled]}
-          onPress={() => selectIndex(selectedIndex + 1)}
-        >
-          <Feather name="chevron-right" size={20} color={STUDIO_COLORS.text} />
-        </Pressable>
       </View>
-      ) : null}
-
-      <FlatList
-        ref={railRef}
-        horizontal
-        data={sequence}
-        keyExtractor={(item) => `rail-${item.type}-${item.id}`}
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.rail}
-        getItemLayout={(_data, index) => ({ length: 104, offset: 104 * index, index })}
-        renderItem={({ item, index }) => (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ selected: item.id === selectedItemId }}
-            style={[styles.railItem, item.id === selectedItemId && styles.railItemSelected]}
-            onPress={() => selectIndex(index)}
-          >
-            <Text style={styles.railText} numberOfLines={1}>
-              {item.type === "formation" ? item.formation.name : "过渡"}
-            </Text>
-          </Pressable>
-        )}
-      />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="下一个队形或过渡"
+        accessibilityState={{ disabled: atEnd }}
+        disabled={atEnd}
+        hitSlop={8}
+        style={[styles.navButton, atEnd && styles.disabled]}
+        onPress={() => selectIndex(selectedIndex + 1)}
+      >
+        <Feather name="chevron-right" size={22} color={STUDIO_COLORS.text} />
+      </Pressable>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { gap: STUDIO_SPACE.sm },
-  pages: { paddingHorizontal: STUDIO_SPACE.md },
-  pageGap: { width: STUDIO_SPACE.sm },
-  page: {
-    gap: STUDIO_SPACE.sm,
-    padding: STUDIO_SPACE.sm,
-    borderWidth: 1,
-    borderColor: STUDIO_COLORS.hairline,
-    borderRadius: STUDIO_RADIUS.card,
-    backgroundColor: STUDIO_COLORS.surface,
-  },
-  pageHeading: { flexDirection: "row", justifyContent: "space-between", gap: STUDIO_SPACE.sm },
-  pageTitle: { flex: 1, color: STUDIO_COLORS.text, fontSize: 15, fontWeight: "800" },
-  pageTime: { color: STUDIO_COLORS.muted, fontSize: 12, fontWeight: "700" },
-  transitionPage: {
-    minHeight: 180,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: STUDIO_SPACE.sm,
-  },
-  transitionTitle: { color: STUDIO_COLORS.text, fontSize: 16, fontWeight: "800", textAlign: "center" },
-  transitionTime: { color: STUDIO_COLORS.muted, fontSize: 13, fontWeight: "700" },
-  navigation: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: STUDIO_SPACE.md,
-  },
+  container: { flex: 1, flexDirection: "row", alignItems: "center", gap: STUDIO_SPACE.xs },
+  stageBox: { flex: 1, alignSelf: "stretch", alignItems: "center", justifyContent: "center" },
+  transitionPage: { alignItems: "center", justifyContent: "center", gap: STUDIO_SPACE.xs },
+  transitionTitle: { color: STUDIO_COLORS.text, fontSize: 15, fontWeight: "800", textAlign: "center" },
+  transitionTime: { color: STUDIO_COLORS.muted, fontSize: 12, fontWeight: "700" },
   navButton: {
     width: 44,
     height: 44,
@@ -224,19 +122,4 @@ const styles = StyleSheet.create({
     backgroundColor: STUDIO_COLORS.raised,
   },
   disabled: { opacity: 0.3 },
-  position: { color: STUDIO_COLORS.muted, fontSize: 12, fontWeight: "800" },
-  rail: { gap: STUDIO_SPACE.xs, paddingHorizontal: STUDIO_SPACE.md },
-  railItem: {
-    width: 96,
-    minHeight: 44,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: STUDIO_SPACE.xs,
-    borderWidth: 1,
-    borderColor: STUDIO_COLORS.hairline,
-    borderRadius: STUDIO_RADIUS.control,
-    backgroundColor: STUDIO_COLORS.surface,
-  },
-  railItemSelected: { borderColor: STUDIO_COLORS.accent, backgroundColor: STUDIO_COLORS.accentSoft },
-  railText: { color: STUDIO_COLORS.text, fontSize: 12, fontWeight: "700" },
 });

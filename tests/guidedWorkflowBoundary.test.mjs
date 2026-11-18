@@ -21,7 +21,7 @@ test("video controls render for real sources except frozen first-frame target se
   );
   assert.match(
     source,
-    /\{hasRealVideoSource && !targetSelection \? \(\s*variant === "compact" \? \([\s\S]*?<PlayerControls[\s\S]*?\) : null\}/,
+    /\{hasRealVideoSource && !targetSelection && !hideControls \? \(\s*variant === "compact" \? \([\s\S]*?<PlayerControls[\s\S]*?\) : null\}/,
   );
 });
 
@@ -71,6 +71,7 @@ function renderVideoStep(videoInfo, videoStatus) {
       }),
     },
     "../VideoPanel": { __esModule: true, default: "VideoPanel" },
+    "./AnchorNamingPanel": { __esModule: true, default: "AnchorNamingPanel" },
   };
   vm.runInNewContext(output, {
     exports: module.exports,
@@ -336,22 +337,27 @@ test("review primary UI is bounded to review issues rather than raw tracks", () 
 
 test("review is video first and keeps one continuous read-only sequence", () => {
   const source = read("src/components/workflow/ReviewStep.tsx");
+  // 2026-11-14：复核改成一屏的工作台，从上到下是视频 → 播放条 → 编号对照 → 队形图 → 操作，整页不再上下滚动。
   const video = source.indexOf("<VideoPanel");
-  const question = source.indexOf("<CurrentReviewQuestion");
+  const transport = source.indexOf("<ReviewTransport");
   const sequence = source.indexOf("<FormationReviewSequence");
+  const actions = source.indexOf("<ReviewActions");
 
-  assert.ok(video >= 0 && question > video && sequence > question);
-  assert.match(source, /<View style=\{styles\.column\}>/);
+  assert.ok(video >= 0 && transport > video && sequence > transport && actions > sequence);
+  assert.doesNotMatch(source, /<ScrollView style=\{styles\.scroll\}/, "the page itself must not scroll vertically");
+  assert.match(source, /<ScrollView horizontal/, "only the row of shortcuts scrolls, sideways");
+  assert.match(source, /<View style=\{\[styles\.column, tight && styles\.columnTight\]\}>/);
+  assert.match(source, /\{tight \? <ScrollView contentContainerStyle=\{styles\.tightContent\}>\{body\}<\/ScrollView> : body\}/,
+    "the page may scroll only when the screen is too short to hold everything");
   assert.match(source, /column:\s*\{[\s\S]*?maxWidth:\s*960/);
   assert.match(source, /<VideoPanel\s+reviewLabels=\{reviewLabels\}\s+onRelinkVideo=\{onRelinkVideo\}/);
   assert.match(source, /这里有一段没看清/);
-  assert.match(source, /播放视频看看这个队形是否正确。/);
   assert.match(source, /画面中标记为/);
   assert.match(source, /使用这些队形/);
   assert.match(source, /onPress=\{onApplyAnalysis\}/);
   assert.match(source, /accessibilityLabel="识别详情"[\s\S]*?accessibilityState=\{\{ expanded: detailsExpanded \}\}/);
   assert.doesNotMatch(source, /PreviewFormation|previewDisclosure|toggleExpandedPreviewFormation/);
-  assert.doesNotMatch(source, /低置信度|漏检|issueCount|FormationTimeline/);
+  assert.doesNotMatch(source, /低置信度|漏检|issueCount/);
 });
 
 test("formation confirmation also accepts its inbound transition", () => {
@@ -364,10 +370,11 @@ test("formation confirmation also accepts its inbound transition", () => {
   assert.match(presentation, /formation\.needsReview/);
   assert.match(review, /const confirmCurrentFormation/);
   assert.match(review, /onConfirmFormationReview\(selectedFormation\.formationId\)/);
-  assert.match(review, /inboundTransition\?\.transition\.needsReview/);
-  assert.match(review, /onConfirmTransitionReview\(inboundTransition\.transition\.transitionId\)/);
+  // 过渡不再单独成卡（2026-11-12）：按 toFormationId 找到走向这个队形的那段过渡，在队形卡上一并确认。
+  assert.match(review, /transition\.toFormationId === selectedFormation\.formationId && transition\.needsReview/);
+  assert.match(review, /if \(inboundTransition\) onConfirmTransitionReview\(inboundTransition\.transitionId\)/);
   assert.match(review, /队形正确/);
-  assert.match(review, /打开编辑/);
+  assert.match(review, /编辑这个队形/);
   assert.doesNotMatch(review, /TransitionGroups|确认过渡/);
   assert.match(guided, /type: "CONFIRM_FORMATION_REVIEW"/);
   assert.match(guided, /type: "CONFIRM_TRANSITION_REVIEW"/);
@@ -381,7 +388,6 @@ test("selecting a transition keeps the video on the transition time", () => {
   const helper = review.slice(helperStart, helperEnd);
 
   assert.match(helper, /if \(item\.type === "transition"\) return null;/);
-  assert.match(review, /正在查看两个队形之间的移动/);
   assert.match(review, /item=\{selectedItem\}/);
 });
 
@@ -450,8 +456,8 @@ test("identity correction passes only a valid candidate dancer payload", () => {
 test("review buttons keep acceptance payload-free and candidates explicit", () => {
   const source = read("src/components/workflow/ReviewStep.tsx");
 
-  assert.match(source, /accessibilityLabel=\{`就是舞者 \$\{decision\.dancerId\}`\}[\s\S]*?onPress=\{\(\) => onResolve\(\)\}/);
-  assert.match(source, /accessibilityLabel=\{`改为舞者 \$\{candidate\}`\}[\s\S]*?onPress=\{\(\) => onResolve\(candidate\)\}/);
+  assert.match(source, /label=\{`就是舞者 \$\{decision\.dancerId\}`\}[\s\S]*?onPress=\{\(\) => onResolve\(\)\}/);
+  assert.match(source, /label=\{`改为舞者 \$\{candidate\}`\}[\s\S]*?onPress=\{\(\) => onResolve\(candidate\)\}/);
 });
 
 test("using preview analysis confirms unresolved identities once", () => {
@@ -551,10 +557,11 @@ test("formation screen validates an array route param before selecting in an eff
 test("dedicated workspace keeps the stage primary and navigates a continuous formation strip", () => {
   const source = read("src/screens/FormationEditorScreen.tsx");
 
-  assert.match(source, /useState\(false\)/);
+  assert.match(source, /useState\(!session\.videoCollapsed\)/);
   assert.match(source, /accessibilityLabel="保存项目"[\s\S]*?projectActions\.save\(\)/);
   assert.match(source, /accessibilityState=\{\{ expanded: videoExpanded \}\}/);
-  assert.match(source, /videoExpanded && <Modal[\s\S]*?<VideoPanel onRelinkVideo=\{returnToVideoRelink\}/);
+  assert.doesNotMatch(source, /<Modal/);
+  assert.match(source, /videoExpanded && hasVideo && <View[^>]*><VideoPanel variant="compact" onRelinkVideo=\{returnToVideoRelink\}/);
   assert.match(source, /<FormationEditor workspace showToolbar=\{false\} showFooter=\{false\} formationStrip=\{formationStrip\}/);
   assert.match(source, /const formationStrip = <ScrollView[^>]*horizontal/);
   assert.match(source, /formations\.map/);
@@ -589,7 +596,7 @@ test("compact video reuses one player and replaces the full control surface", ()
   assert.match(source, /variant\?: "full" \| "compact"/);
   assert.match(source, /variant = "full"/);
   assert.equal(source.match(/<VideoPlayer\b/g)?.length, 1);
-  assert.match(source, /const videoDisplayHeight = variant === "compact" \? Math\.min\(videoHeight, 96\) : videoHeight/);
+  assert.match(source, /const videoDisplayHeight = fillHeight && fillHeight > 0 \? fillHeight\s*: variant === "compact" \? Math\.min\(videoHeight, 96\) : videoHeight/);
   assert.match(source, /height: videoDisplayHeight/);
   assert.match(controls, /variant === "compact"/);
   assert.match(controls, /accessibilityLabel=\{editor\.isPlaying \? "暂停视频" : "播放视频"\}/);
@@ -639,18 +646,17 @@ test("dancer tap selects before optional name or color editing", () => {
   assert.match(source, /onPress=\{\(\) => beginRename\(selectedDancer\)\}/);
 });
 
-test("formation review is one horizontal sequence without accordion state", () => {
+test("formation review shows one formation at a time in the space it is given, without accordion state", () => {
   const source = read("src/components/workflow/FormationReviewSequence.tsx");
 
-  assert.match(source, /horizontal/);
-  assert.match(source, /snapToInterval/);
+  // 2026-11-14：不再是横向翻页的大卡片（要上下滚才看得到），改为占满分到的那块地方、左右箭头换队形。
+  assert.doesNotMatch(source, /FlatList|snapToInterval|onMomentumScrollEnd/);
+  assert.match(source, /onLayout=\{handleLayout\}/);
+  assert.match(source, /Math\.min\(box\.width, box\.height\)/);
   assert.match(source, /accessibilityLabel="上一个队形或过渡"/);
   assert.match(source, /accessibilityLabel="下一个队形或过渡"/);
   assert.match(source, /<FormationViewerStage\s+dancers=\{item\.formation\.dancers\}/);
-  assert.match(source, /onMomentumScrollEnd/);
-  assert.match(source, /Platform\.OS !== "web"/);
-  assert.match(source, /onScroll=\{handleWebScroll\}/);
-  assert.match(source, /railItem:\s*\{[\s\S]*?minHeight:\s*44/);
+  assert.match(source, /navButton:\s*\{[\s\S]*?width:\s*44,[\s\S]*?height:\s*44/);
   assert.doesNotMatch(source, /expanded|chevron-down|chevron-up|Disclosure/);
 });
 
@@ -721,7 +727,7 @@ test("collapsing or leaving the formation route stops shared playback first", ()
   assert.ok(disclosureStart >= 0 && relinkStart >= 0);
   assert.match(disclosure, /if \(videoExpanded\)/);
   assert.ok(disclosure.indexOf('type: "SET_PLAYING", payload: false') < disclosure.indexOf("setVideoExpanded(!videoExpanded)"));
-  assert.ok(relink.indexOf('type: "SET_PLAYING", payload: false') < relink.indexOf('router.replace("/editor")'));
+  assert.ok(relink.indexOf('type: "SET_PLAYING", payload: false') < relink.indexOf('router.dismissTo("/editor")'));
   assert.match(source, /useEffect\(\(\) => \(\) => \{ editorDispatch\(\{ type: "SET_PLAYING", payload: false \}\); \}, \[editorDispatch\]\)/);
 });
 
@@ -742,7 +748,7 @@ test("compact video moves both playback and missing-video recovery outside the c
   assert.match(panel, /variant === "compact" && compactRecoveryMessage \?/);
   assert.match(panel, /onPress=\{handleRetryPlayback\}/);
   assert.match(panel, /返回项目重新关联/);
-  assert.match(screen, /<VideoPanel onRelinkVideo=\{returnToVideoRelink\}\s*\/>/);
+  assert.match(screen, /<VideoPanel variant="compact" onRelinkVideo=\{returnToVideoRelink\}\s*\/>/);
 });
 
 test("editor route uses the guided controller and retires the vertical monolith", () => {

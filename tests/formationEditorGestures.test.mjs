@@ -78,7 +78,7 @@ function harness({ platform = "ios", workspace = false, screen = false, onUndo, 
     "@expo/vector-icons": { Feather: "Feather", MaterialCommunityIcons: "MaterialCommunityIcons" },
     "expo-haptics": { async selectionAsync() { haptics.push("selection"); if (hapticError) throw hapticError; } },
     "expo-router": { useLocalSearchParams: () => ({ formationId: routeId }), router: { replace(value) { routes.push(value); if (value.params) routeId = value.params.formationId; } } },
-    useEditor: { useEditor: () => ({ dispatch: () => {} }), useEditorDispatch: () => () => {} },
+    useEditor: { useEditor: () => ({ dispatch: () => {} }), useEditorDispatch: () => () => {}, useEditorStateRef: () => ({ current: { currentTime: 0, isPlaying: false } }) },
     useProjectFileActions: { useProjectFileActions: () => ({ save: async () => {}, saveStatus: "saved" }) },
     Header: { __esModule: true, default: "Header" },
     VideoPanel: { __esModule: true, default: "VideoPanel" },
@@ -192,19 +192,14 @@ test("workspace route adds a real formation copy and switches through continuous
   assert.equal(h.routes.at(-1).params.formationId, "f1");
 });
 
-test("workspace toolbar keeps all twelve reference tools in order with honest unavailable states", () => {
+test("workspace toolbar lists only implemented tools in order", () => {
   const h = harness({ workspace: true });
   const row = h.nodes().find(n => n.props.testID === "formation-main-toolbar");
   assert.ok(row);
   assert.equal(row.props.horizontal, true);
   const buttons = h.nodes(row).filter(n => n.props.accessibilityRole === "button");
-  assert.deepEqual(buttons.map(n => n.props.accessibilityLabel), ["舞者", "位置", "预设", "编队动作", "评论", "3D视图", "道具", "幽灵舞者", "导航", "设置", "舞者设置", "舞台设置"]);
-  for (const label of ["评论", "3D视图", "道具"]) {
-    const control = buttons.find(n => n.props.accessibilityLabel === label);
-    assert.equal(control.props.disabled, true);
-    assert.match(control.props.accessibilityHint, /尚未实现/);
-    assert.ok(h.nodes(control).some(n => n.props.children === "未实现"));
-  }
+  assert.deepEqual(buttons.map(n => n.props.accessibilityLabel), ["舞者", "位置", "预设", "编队动作", "幽灵舞者", "导航", "设置", "舞台设置"]);
+  assert.ok(buttons.every(n => n.props.disabled !== true));
 });
 
 test("workspace tool panel floats above the persistent toolbar without resizing the stage", () => {
@@ -217,7 +212,7 @@ test("workspace tool panel floats above the persistent toolbar without resizing 
   assert.equal(h.nodes().find(n => n.props.accessibilityLabel === "舞者").props.accessibilityState.selected, true);
   assert.deepEqual(h.nodes().find(n => n.props.testID === "formation-stage-frame").props.style, before);
   press(h, "舞台设置");
-  assert.ok(h.nodes().some(n => n.props.accessibilityLabel === "关闭网格吸附"));
+  assert.ok(h.nodes().some(n => n.props.accessibilityLabel === "隐藏网格"));
   press(h, "关闭工具面板");
   assert.ok(!h.nodes().some(n => n.props.testID === "formation-tool-panel"));
 });
@@ -284,7 +279,6 @@ test("workspace blank tap only clears selection; explicit addition mode adds", (
 
 test("workspace multi-selection drag preserves spacing and commits one undo", () => {
   const h = harness({ workspace: true, dancers: [{ id: 1, name: "1", x: 30, y: 40 }, { id: 2, name: "2", x: 50, y: 60 }] });
-  press(h, "舞台设置"); press(h, "关闭网格吸附");
   tap(h, 30, 40); tap(h, 50, 60);
   assert.equal(h.nodes().filter((n) => n.type === "DancerMarker" && n.props.isSelected).length, 2);
   h.handlers.onPanResponderGrant(h.point(30, 40));
@@ -312,6 +306,7 @@ test("workspace long press opens dancer actions; blank long press box-selects", 
 
 test("workspace snapping happens on release only; outside drop restores original", () => {
   const h = harness({ workspace: true });
+  press(h, "开启网格吸附");
   h.handlers.onPanResponderGrant(h.point(50, 50));
   h.handlers.onPanResponderMove(h.point(54, 54), {}); h.render();
   assert.deepEqual([h.marker().x, h.marker().y], [54, 54]);

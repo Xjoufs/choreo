@@ -72,31 +72,41 @@ test("invalid continuous tracking counters and loss timestamps are sanitized", (
     firstLosses: [{ trackId: "target-2", timestamp: .4, reason: "low-confidence" }] });
 });
 
-test("native source boundary: selected targets consume sequential frames before low-rate output", () => {
+test("native source boundary: selected targets detect at 10 Hz on sequential frames, output at sampleFps", () => {
   const source = readFileSync(path.join(root, "modules/choreo-pose/ios/ChoreoPoseModule.swift"), "utf8");
   assert.match(source, /AVAssetReaderTrackOutput/);
   assert.match(source, /copyNextSampleBuffer\(\)/);
   assert.match(source, /preferredTransform/);
   assert.match(source, /autoreleasepool/);
-  assert.match(source, /if !shouldSample[\s\S]*?tracker\.advance[\s\S]*?return true/);
+  assert.match(source, /SelectedTargetTracker\.detectionFps/);
   const selectedLoop = source.slice(source.indexOf("private static func analyzeSelectedVideo"), source.indexOf("private static func makeDetector"));
-  const advanceAt = selectedLoop.indexOf("tracker.advance");
+  assert.match(selectedLoop, /let shouldDetect = shouldSample \|\| timestamp \+ 0\.000001 >= nextDetectionTime/);
   const detectAt = selectedLoop.indexOf("let rawCandidates = try detector.detect");
-  assert.ok(advanceAt >= 0 && detectAt >= 0 && advanceAt < detectAt);
+  const associateAt = selectedLoop.indexOf("tracker.associate(");
+  const updateAt = selectedLoop.indexOf("tracker.update(");
+  assert.ok(detectAt >= 0 && detectAt < associateAt && associateAt < updateAt,
+    "every 10 Hz step detects, intermediate steps associate, output steps update");
+  assert.doesNotMatch(selectedLoop, /tracker\.advance/);
   assert.equal((source.match(/private static func analyzeSelectedVideo\(/g) ?? []).length, 1);
   assert.equal((source.match(/private final class NativePoseFrameReader/g) ?? []).length, 1);
   assert.match(source, /"mode": "continuous-video-frames"/);
 });
 
-test("native source boundary: intermediate tracking feeds Vision forward without relaxing gates", () => {
-  const source = readFileSync(path.join(root, "modules/choreo-pose/ios/NativePoseIdentityTracker.swift"), "utf8");
-  assert.match(source, /func advance\(/);
-  assert.match(source, /request\.inputObservation = result/);
-  assert.match(source, /intersectionOverUnion\(track\.continuityBBox, detection\.bbox\)/);
-  assert.match(source, /prediction\.confidence < 0\.6/);
-  assert.match(source, /bestScore >= 0\.5/);
-  assert.match(source, /ambiguityMargin = 0\.08/);
-  assert.match(source, /reason = "target-already-lost"/);
+// Selected targets follow the research chain (prepare_pilot.py BoxMOT ByteTrack): 10 Hz,
+// track_thresh 0.45, min_conf 0.1, match_thresh 0.8 (IoU >= 0.2), track_buffer 30, no appearance.
+test("native source boundary: selected-target association mirrors the research ByteTrack settings", () => {
+  const source = readFileSync(path.join(root, "modules/choreo-pose/ios/SelectedTargetTracker.swift"), "utf8");
+  assert.match(source, /static let detectionFps = 10\.0/);
+  assert.match(source, /static let highScoreThreshold = 0\.45/);
+  assert.match(source, /static let lowScoreThreshold = 0\.1/);
+  assert.match(source, /static let firstStageMinimumIoU = 0\.2/);
+  assert.match(source, /static let secondStageMinimumIoU = 0\.5/);
+  assert.match(source, /static let trackBufferSteps = 30/);
+  assert.match(source, /static let reviewIdentityConfidence = 0\.55/);
+  assert.doesNotMatch(source, /VNTrackObjectRequest|VNSequenceRequestHandler/, "no appearance tracking");
+  assert.doesNotMatch(source, /trackId: "track-/, "no new identities are born");
+  assert.match(source, /reason: "lost"/);
+  assert.match(source, /reason: "reacquired"/);
 });
 
 test("recorded iPhone failure replays without inventing tracks or formations", {

@@ -6,7 +6,7 @@ import type {
 } from "./formation";
 import type { FormationMarker } from "./formationMarker";
 
-export type NativePoseEngine = "vision-2d" | "mediapipe" | "yolo";
+export type NativePoseEngine = "vision-2d" | "mediapipe" | "coreml";
 
 export type NativePoseTrackingState =
   | "new"
@@ -44,6 +44,8 @@ export interface NativePoseAnalysisRequest {
    * the bridged and persisted payload size.
    */
   includeKeypoints?: boolean;
+  /** Temporary: record model/forward debug info natively (EXPO_PUBLIC_CHOREO_DEBUG=1). */
+  debug?: boolean;
 }
 
 export interface NativePosePoint {
@@ -167,6 +169,8 @@ export interface AutoFormationSegment {
   dancers: FormationDancer[];
   unassignedTracks?: FormationTrackCandidate[];
   linkedFormationId: string;
+  /** 一路纵队：镜头里的人前后叠在一起，被挡住的人的前后次序是猜的。 */
+  stacked?: boolean;
 }
 
 export interface FormationTransition {
@@ -181,9 +185,38 @@ export interface FormationTransition {
   identityBreaks?: NativePoseIdentityBreak[];
 }
 
+/**
+ * 3 次点名 + 离线身份阶段的运行记录（Beta）。随项目保存：预检量和改错次数是以后调预检阈值唯一的数据来源。
+ */
+export interface IdentityRunMeta {
+  method: "anchored-offline-colour-v1";
+  detectionSource: "native" | "mock";
+  detectionFps: number;
+  /** 点名时刻（秒）与每个时刻有效的点击数。 */
+  anchorTimes: number[];
+  usableClicks: number[];
+  /** 服装可分度 S（算不出来为 null）、遮挡 C、缺人 U、多人 X 与分档。 */
+  precheck: { S: number | null; C: number; U: number; X: number; comparablePairs: number; tier: "good" | "fair" | "poor" };
+  /** 逐帧编号按来源计数：hard（你点的）/ appearance / rule1–3（推断的）。 */
+  labelsBySource: Record<string, number>;
+  consistencyCuts: number;
+  /** 用户在复核页做过的对调：从 time 起 a 号与 b 号互换。 */
+  corrections: Array<{ time: number; a: number; b: number }>;
+  /** 用户在预览里删掉的队形所占的时段；改错重建时这些时段不再出队形。 */
+  removedSpans?: Array<{ start: number; end: number }>;
+}
+
 export interface AutoFormationAnalysisRun {
+  /** 只在 3 次点名的离线身份阶段产出的结果上存在。 */
+  identity?: IdentityRunMeta;
   targetPoints?: NativePosePoint[];
-  targetCoverage?: { usableFrameCount: number; totalFrameCount: number; firstRejectedTime?: number };
+  targetCoverage?: {
+    usableFrameCount: number; totalFrameCount: number; firstRejectedTime?: number;
+    /** usableFrameCount 里有多少帧靠"上一次的位置"顶上了没有编号的人。 */
+    heldFrameCount?: number;
+    /** usableFrameCount 里每个人的编号都来自识别本身（没有沿用旧位置、没有排除法补号）的帧数。 */
+    completeFrameCount?: number;
+  };
   engine: NativePoseEngine;
   platform: string;
   model: string;

@@ -1,5 +1,5 @@
 import { Feather } from "@expo/vector-icons";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import {
   STUDIO_COLORS,
@@ -9,8 +9,51 @@ import {
 import { useChoreography } from "../../state/useChoreography";
 import type { StagePoint } from "../../types";
 import VideoPanel from "../VideoPanel";
+import AnchorNamingPanel, { type AnchorNamingPanelProps } from "./AnchorNamingPanel";
+
+/** 视频太短，或点完名后的预检结果（文案见 docs/video-identity-import.md 2.2）。 */
+export type IdentityNoticeCard =
+  | { kind: "short-video"; durationSeconds: number }
+  | { kind: "precheck"; expectedPeople: number; tier: "good" | "fair" | "poor"; reason: string | null };
+
+export function describeIdentityNotice(notice: IdentityNoticeCard): {
+  title: string; text: string; proceedLabel: string; declineLabel: string;
+} {
+  if (notice.kind === "short-video") {
+    return {
+      title: "视频太短",
+      text: "这段视频不到 20 秒，只放得下一个点名时刻，识别后无法自查。直接手动创建队形更快：在舞台上自己摆出每个人。",
+      proceedLabel: "仍要识别",
+      declineLabel: "手动创建队形",
+    };
+  }
+  const head = `按 ${notice.expectedPeople} 位舞者识别。`;
+  if (notice.tier === "good") {
+    return { title: "预计效果好", text: `${head}这段视频的人数和站位适合识别。`, proceedLabel: "继续识别", declineLabel: "手动创建队形" };
+  }
+  if (notice.tier === "fair") {
+    return {
+      title: "预计效果一般",
+      text: `${head}${notice.reason ?? "舞者经常互相遮挡"}。识别后请检查编号，有错可以逐段改。`,
+      proceedLabel: "继续识别",
+      declineLabel: "手动创建队形",
+    };
+  }
+  return {
+    title: "预计效果差",
+    text: `${head}${notice.reason ?? "服装相近"}。建议手动创建队形，或者继续识别并准备逐段检查。`,
+    proceedLabel: "继续识别",
+    declineLabel: "手动创建队形",
+  };
+}
 
 export interface VideoStepProps {
+  anchorNaming?: AnchorNamingPanelProps["naming"] | null;
+  onSkipTarget?: () => void;
+  onChangeMoment?: () => void;
+  onSelectDancer?: (dancer: number) => void;
+  identityNotice?: IdentityNoticeCard | null;
+  onAnswerIdentityNotice?: (proceed: boolean) => void;
   targetSelection?: { expectedPeople: number; points: StagePoint[] } | null;
   onSelectTarget?: (point: StagePoint) => void;
   onUndoTarget?: () => void;
@@ -29,6 +72,7 @@ export interface VideoStepProps {
 }
 
 export default function VideoStep({
+  anchorNaming, onSkipTarget, onChangeMoment, onSelectDancer, identityNotice, onAnswerIdentityNotice,
   targetSelection, onSelectTarget, onUndoTarget, onConfirmTargets, onCancelTargets,
   analysisError,
   calibrationMode,
@@ -50,6 +94,69 @@ export default function VideoStep({
   const hasCalibration = state.calibration?.calibrated === true;
   const hasVideoError = state.videoStatus === "error";
 
+  if (anchorNaming && onSelectTarget && onUndoTarget && onSkipTarget && onConfirmTargets && onCancelTargets) {
+    return (
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <AnchorNamingPanel
+          naming={anchorNaming}
+          onPoint={onSelectTarget}
+          onUndo={onUndoTarget}
+          onSkip={onSkipTarget}
+          onChangeMoment={onChangeMoment}
+          onSelectDancer={onSelectDancer}
+          onConfirm={onConfirmTargets}
+          onCancel={onCancelTargets}
+        />
+      </ScrollView>
+    );
+  }
+
+  if (identityNotice && onAnswerIdentityNotice) {
+    const copy = describeIdentityNotice(identityNotice);
+    return (
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <View accessibilityRole="alert" style={styles.noticeCard}>
+          <Text style={styles.title}>{copy.title}</Text>
+          <Text style={styles.subtitle}>{copy.text}</Text>
+        </View>
+        <View style={styles.actions}>
+          <Pressable accessibilityRole="button" accessibilityLabel={copy.proceedLabel}
+            style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+            onPress={() => onAnswerIdentityNotice(true)}>
+            <Text style={styles.primaryButtonText}>{copy.proceedLabel}</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={copy.declineLabel}
+            style={({ pressed }) => [styles.manualButton, pressed && styles.pressed]}
+            onPress={() => {
+              const leave = () => { onAnswerIdentityNotice(false); onCreateManually(); };
+              // 点名已经做完了：改走手动会丢掉刚才点的名，先问一句。
+              if (identityNotice.kind !== "precheck") { leave(); return; }
+              Alert.alert("放弃这次点名，改为手动创建？", "刚才点的名不会保留。之后想再识别，可以回到视频页重新开始（不用再等逐帧找人）。", [
+                { text: "取消", style: "cancel" },
+                { text: "放弃并手动创建", style: "destructive", onPress: leave },
+              ]);
+            }}>
+            <Text style={styles.manualButtonText}>{copy.declineLabel}</Text>
+          </Pressable>
+          {identityNotice.kind === "precheck" ? (
+            <Pressable accessibilityRole="button" accessibilityLabel="重新点名"
+              style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
+              onPress={() => { onAnswerIdentityNotice(false); onStartAnalysis(); }}>
+              <Text style={styles.secondaryButtonText}>重新点名（不用再等逐帧找人）</Text>
+            </Pressable>
+          ) : null}
+          {identityNotice.kind === "short-video" ? (
+            <Pressable accessibilityRole="button" accessibilityLabel="换一段视频"
+              style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
+              onPress={() => { onAnswerIdentityNotice(false); onRelinkVideo(); }}>
+              <Text style={styles.secondaryButtonText}>换一段视频</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      </ScrollView>
+    );
+  }
+
   return (
     <ScrollView
       style={styles.scroll}
@@ -61,6 +168,18 @@ export default function VideoStep({
         <Text style={styles.title}>准备舞蹈视频</Text>
         <Text style={styles.subtitle}>确认画面可播放，再开始识别队形。</Text>
       </View>
+
+      {hasPlayableVideo && !targetSelection ? (
+        <View style={styles.noticeCard}>
+          <View style={styles.betaRow}>
+            <Text style={styles.mediaTitle}>从视频识别队形</Text>
+            <Text style={styles.betaTag}>Beta</Text>
+          </View>
+          <Text style={styles.mediaText}>你在 3 个时刻点出每位舞者，应用推断其余时间的位置和编号。</Text>
+          <Text style={styles.mediaText}>效果最好的视频：舞者 5 人以内、服装容易区分、手机固定、画面明亮、20 秒以上。</Text>
+          <Text style={styles.mediaText}>识别结果可以逐段修改。</Text>
+        </View>
+      ) : null}
 
       <View style={styles.videoCard}>
         <VideoPanel
@@ -224,6 +343,25 @@ const styles = StyleSheet.create({
     borderColor: STUDIO_COLORS.hairline,
     borderRadius: STUDIO_RADIUS.compact,
     backgroundColor: STUDIO_COLORS.surface,
+  },
+  noticeCard: {
+    gap: STUDIO_SPACE.xs,
+    padding: STUDIO_SPACE.sm,
+    borderWidth: 1,
+    borderColor: STUDIO_COLORS.hairline,
+    borderRadius: STUDIO_RADIUS.compact,
+    backgroundColor: STUDIO_COLORS.surface,
+  },
+  betaRow: { flexDirection: "row", alignItems: "center", gap: STUDIO_SPACE.xs },
+  betaTag: {
+    overflow: "hidden",
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 4,
+    color: STUDIO_COLORS.text,
+    backgroundColor: STUDIO_COLORS.accentFill,
+    fontSize: 10,
+    fontWeight: "800",
   },
   mediaCopy: { flex: 1, gap: STUDIO_SPACE.xxs },
   mediaTitle: { color: STUDIO_COLORS.text, fontSize: 13, fontWeight: "800" },

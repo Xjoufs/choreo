@@ -22,6 +22,8 @@ import {
 import { createLocalProjectIdentity } from "./projectIdentity";
 import type { VideoMeta } from "../types/project";
 import { projectDraftFingerprint } from "./projectDraft";
+import { describeRows, regularizeFormation } from "../cv/formationShape";
+import { withoutFormation } from "../cv/identityAnalysis";
 
 export type ReviewSource = "current" | "preview";
 export interface AnalysisTicket {
@@ -136,6 +138,9 @@ export type ChoreographyAction =
   | { type: "CLEAR_CALIBRATION" }
   | { type: "APPLY_EDIT_PATCH"; payload: EditablePatch }
   | { type: "ADD_FORMATION"; payload: Formation }
+  /** 按时间插入一个队形；离已有队形不到 FORMATION_MIN_GAP 秒时不插入。 */
+  | { type: "INSERT_FORMATION"; payload: Formation }
+  | { type: "RENAME_FORMATION"; payload: { formationId: string; name: string } }
   | { type: "UPDATE_FORMATION_DANCERS"; payload: { formationId: string; dancers: FormationDancer[] } }
   | { type: "SET_FORMATION_TIME"; payload: { formationId: string; videoTime: number } }
   | { type: "SET_DANCER_COLOR"; payload: { dancerId: number; color: string } }
@@ -189,6 +194,38 @@ export type ChoreographyAction =
         selectedFormationId: string | null;
       };
     };
+
+/** 两个队形的时间至少相差这么多秒；更近就当作同一时刻。 */
+export const FORMATION_MIN_GAP = 0.5;
+
+const SHAPE_LABELS: Partial<Record<NonNullable<Formation["shape"]>, string>> = {
+  row: "一排", column: "一列", diagonal: "斜线", triangle: "三角形", v: "V 字形", "inverted-v": "倒 V 字形", free: "自由队形",
+};
+const NAME_SHAPE_SEPARATOR = " · ";
+
+/**
+ * 站位变了以后，让识别出来的队形的形状信息跟上：重算 shape / shapeRows，
+ * 名字还是「队形 3 · 2-1-2」这种自动格式时只换 " · " 后面的部分。
+ * 没有形状信息的（手动建的）队形、后缀已被用户改掉的名字都不动。
+ */
+function withShapeOfDancers(formation: Formation, dancers: FormationDancer[]): Formation {
+  const next = { ...formation, dancers, isManuallyEdited: true };
+  if (formation.shape === undefined) return next;
+  const fitted = regularizeFormation(dancers);
+  const previousLabel = formation.shape === "rows"
+    ? describeRows(formation.shapeRows ?? []) : SHAPE_LABELS[formation.shape];
+  const separator = formation.name.lastIndexOf(NAME_SHAPE_SEPARATOR);
+  const automaticName = separator >= 0 &&
+    formation.name.slice(separator + NAME_SHAPE_SEPARATOR.length) === previousLabel;
+  return {
+    ...next,
+    shape: fitted.shape,
+    shapeRows: fitted.rows,
+    name: automaticName
+      ? formation.name.slice(0, separator + NAME_SHAPE_SEPARATOR.length) + fitted.label
+      : formation.name,
+  };
+}
 
 function withFormationEditHistory(
   state: ChoreographyState,
@@ -286,6 +323,33 @@ export function choreographyReducer(
           formations: [...state.choreography.formations, action.payload],
         },
       });
+    case "INSERT_FORMATION": {
+      const { videoTime, formationId } = action.payload;
+      const duration = state.videoInfo?.duration ?? state.videoMetadata?.duration;
+      const existing = state.choreography.formations;
+      if (!Number.isFinite(videoTime) || videoTime < 0 ||
+        (duration != null && duration > 0 && videoTime > duration) ||
+        existing.some((formation) => formation.formationId === formationId ||
+          Math.abs(formation.videoTime - videoTime) < FORMATION_MIN_GAP)) return state;
+      return withFormationEditHistory(state, {
+        choreography: {
+          ...state.choreography,
+          formations: [...existing, action.payload].sort((a, b) => a.videoTime - b.videoTime),
+        },
+      });
+    }
+    case "RENAME_FORMATION": {
+      const name = action.payload.name.trim();
+      const target = state.choreography.formations.find((formation) => formation.formationId === action.payload.formationId);
+      if (!name || !target || target.name === name) return state;
+      return withFormationEditHistory(state, {
+        choreography: {
+          ...state.choreography,
+          formations: state.choreography.formations.map((formation) =>
+            formation === target ? { ...formation, name, isManuallyEdited: true } : formation),
+        },
+      });
+    }
     case "SET_FORMATION_TIME": {
       const { formationId, videoTime } = action.payload;
       const ordered = [...state.choreography.formations].sort((a, b) => a.videoTime - b.videoTime);
@@ -325,7 +389,7 @@ export function choreographyReducer(
           ...state.choreography,
           formations: state.choreography.formations.map((f) =>
             f.formationId === formationId
-              ? { ...f, dancers, isManuallyEdited: true }
+              ? withShapeOfDancers(f, dancers)
               : f,
           ),
         },
@@ -389,8 +453,19 @@ export function choreographyReducer(
             ? filtered[filtered.length - 1].formationId
             : null
           : state.selectedFormationId;
+      // 连同它的时间标记、进出它的过渡一起去掉，否则会留下一段永远确认不掉的过渡；
+      // 「队形 N · 形状」这种自动起的名字按顺序重排。
+      const renumbered = filtered.map((formation, index) => /^队形 \d+ · /.test(formation.name)
+        ? { ...formation, name: formation.name.replace(/^队形 \d+/, `队形 ${index + 1}`) } : formation);
       return withFormationEditHistory(state, {
-        choreography: { ...state.choreography, formations: filtered },
+        choreography: {
+          ...state.choreography,
+          formations: renumbered,
+          formationMarkers: state.choreography.formationMarkers.filter((marker) => marker.linkedFormationId !== action.payload),
+        },
+        formationTransitions: state.formationTransitions.filter((transition) =>
+          transition.fromFormationId !== action.payload && transition.toFormationId !== action.payload),
+        autoAnalysis: state.autoAnalysis ? withoutFormation(state.autoAnalysis, action.payload) : state.autoAnalysis,
         selectedFormationId: nextSelected,
       });
     }

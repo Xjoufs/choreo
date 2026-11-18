@@ -1,0 +1,420 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import test from "node:test";
+
+// 队形编辑页（用户走查 8 号报告）的行为回归。
+// 复用 formationEditorGestures 的宿主适配层：真实的页面组件、hook 与 reducer，
+// 只有 React 调度、原生宿主、路由和播放器状态是替身。
+const require = createRequire(import.meta.url);
+const ts = require("typescript");
+const sourceRoot = path.resolve(process.env.CHOREO_SOURCE_ROOT ?? process.cwd());
+const adapterSource = readFileSync(path.join(sourceRoot, "tests/formationEditorGestures.test.mjs"), "utf8");
+const liveEditor = `useEditor: (() => { const send = (action) => { editorActions.push(action);
+      if (action.type === "SET_CURRENT_TIME" || action.type === "SET_PLAYBACK_TIME") editorState.currentTime = action.payload;
+      if (action.type === "SET_PLAYING") editorState.isPlaying = action.payload; };
+      return { useEditor: () => ({ state: editorState, dispatch: send }), useEditorDispatch: () => send, useEditorStateRef: () => ({ current: editorState }) }; })(),\n`;
+const replaceOnce = (source, from, to) => {
+  const next = source.replace(from, to);
+  assert.notEqual(next, source, `harness adapter no longer contains ${from}`);
+  return next;
+};
+let adapter = adapterSource.slice(adapterSource.indexOf("function harness("), adapterSource.indexOf('test("'));
+adapter = replaceOnce(adapter, "screen = false,", "screen = false, before = null,");
+adapter = replaceOnce(adapter, "const routes = [];", "const routes = []; const editorActions = []; const editorState = { currentTime: 0, isPlaying: false };");
+adapter = replaceOnce(adapter, /useEditor: \{ useEditor:.*\r?\n/, liveEditor);
+adapter = replaceOnce(adapter, "router: { replace(value) {", "router: { dismissTo(value) { routes.push({ dismissTo: value }); }, back() { routes.push({ back: true }); }, canGoBack: () => true, replace(value) {");
+adapter = replaceOnce(adapter, "  const component = load(", "  if (before) before({ dispatch, get state() { return state; } });\n  const component = load(");
+adapter = replaceOnce(adapter, "render, nodes, dispatch, actions, alerts, haptics, routes, geometry, window, listeners,", "render, nodes, dispatch, actions, alerts, haptics, routes, editorActions, editorState, geometry, window, listeners,");
+const { harness, press, tap } = new Function("require", "assert", "ts", "sourceRoot", "path", "existsSync", "readFileSync",
+  `${adapter}; return { harness, press, tap };`)(require, assert, ts, sourceRoot, path, existsSync, readFileSync);
+
+const byLabel = (h, label) => h.nodes().find(n => n.props.accessibilityLabel === label);
+const editorNode = h => h.nodes().find(n => n.type === "FormationEditor");
+const flatText = value => Array.isArray(value) ? value.map(flatText).join("") : typeof value === "string" || typeof value === "number" ? String(value) : "";
+const texts = h => h.nodes().filter(n => n.type === "Text").map(n => flatText(n.props.children)).filter(Boolean);
+const alertsShown = h => h.nodes().filter(n => n.props.accessibilityRole === "alert").map(n => flatText(n.props.children));
+const formation = (id, name, videoTime, dancers = [{ id: 1, name: "1", x: 50, y: 50 }], extra = {}) => ({
+  formationId: id, name, videoTime, dancers, isManuallyEdited: true, isAIGenerated: false, ...extra,
+});
+const withVideo = (h, duration = 60) => { h.state.videoInfo = { uri: "file:///clip.mp4", duration, width: 1920, height: 1080 }; h.state.videoStatus = "loaded"; h.render(); };
+const times = h => h.state.choreography.formations.map(f => f.videoTime);
+const confirmLastAlert = (h, style = "destructive") => { h.alerts.at(-1)[2].find(button => button.style === style).onPress?.(); h.render(); };
+
+/* ── 1. 对着视频排 ─────────────────────────────────────── */
+
+test("可播放视频以小窗与舞台同屏显示，可以收起；没有视频时不出现", () => {
+  const h = harness({ screen: true });
+  assert.equal(h.nodes().some(n => n.type === "VideoPanel"), false, "没有视频时不显示视频区");
+  assert.equal(byLabel(h, "展开视频参考") ?? byLabel(h, "收起视频参考"), undefined, "没有视频时不给展开入口");
+
+  withVideo(h);
+  const panel = h.nodes().find(n => n.type === "VideoPanel");
+  assert.ok(panel, "有可播放视频时默认与舞台同屏");
+  assert.equal(panel.props.variant, "compact");
+  assert.ok(editorNode(h), "舞台仍在同一屏");
+  assert.equal(h.nodes().some(n => n.type === undefined && n.props.animationType), false, "不再用全屏 Modal 盖住舞台");
+
+  h.editorActions.length = 0;
+  press(h, "收起视频参考");
+  assert.equal(h.nodes().some(n => n.type === "VideoPanel"), false);
+  assert.ok(h.editorActions.some(a => a.type === "SET_PLAYING" && a.payload === false), "收起时先暂停");
+  press(h, "展开视频参考");
+  assert.ok(h.nodes().some(n => n.type === "VideoPanel"));
+});
+
+/* ── 2. 在中间插入队形 ─────────────────────────────────── */
+
+test("有视频时在视频当前时刻插入队形：按时间排到中间，复制当前站位，可撤销", () => {
+  const h = harness({ screen: true });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 20, [{ id: 1, name: "1", x: 70, y: 70 }]) });
+  withVideo(h);
+  const past = h.state.formationEditHistoryPast.length;
+  h.editorState.currentTime = 8;
+  press(h, "添加队形");
+  assert.deepEqual(times(h), [0, 8, 20], "新队形插在两个已有队形之间");
+  const created = h.state.choreography.formations[1];
+  assert.deepEqual(created.dancers, [{ id: 1, name: "1", x: 50, y: 50 }], "复制当前队形的站位");
+  assert.equal(created.isManuallyEdited, true);
+  assert.equal(h.routes.at(-1).params.formationId, created.formationId, "打开新插入的队形");
+  assert.equal(h.state.selectedFormationId, created.formationId);
+  assert.equal(h.state.formationEditHistoryPast.length, past + 1, "一次插入是一步撤销");
+  editorNode(h).props.onUndo(); h.render();
+  assert.deepEqual(times(h), [0, 20]);
+});
+
+test("与已有队形相差不到 0.5 秒时不插入并说明原因", () => {
+  const h = harness({ screen: true });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 20) });
+  withVideo(h);
+  for (const time of [0, 0.3, 19.6, 20.4]) {
+    h.editorState.currentTime = time;
+    press(h, "添加队形");
+    assert.deepEqual(times(h), [0, 20], `t=${time} 不应插入`);
+    assert.ok(alertsShown(h).some(text => /已经有队形/.test(text)), `t=${time} 需要可见提示`);
+  }
+  h.editorState.currentTime = 20.5;
+  press(h, "添加队形");
+  assert.deepEqual(times(h), [0, 20, 20.5]);
+  assert.deepEqual(alertsShown(h), []);
+});
+
+test("INSERT_FORMATION 自己也拒绝重合时刻与视频范围外的时刻", () => {
+  const h = harness({ screen: true });
+  h.state.videoInfo = { uri: "file:///clip.mp4", duration: 30 };
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 20) });
+  for (const time of [Number.NaN, -1, 0.49, 20.2, 31]) {
+    const before = h.state;
+    h.dispatch({ type: "INSERT_FORMATION", payload: formation(`x-${time}`, "X", time) });
+    assert.equal(h.state, before, `t=${time} 必须原样返回`);
+  }
+  h.dispatch({ type: "INSERT_FORMATION", payload: formation("mid", "Mid", 10) });
+  assert.deepEqual(h.state.choreography.formations.map(f => f.formationId), ["f1", "mid", "f2"]);
+});
+
+test("没有视频时“添加队形”仍然追加到末尾 +1 秒", () => {
+  const h = harness({ screen: true });
+  h.editorState.currentTime = 0;
+  press(h, "添加队形");
+  assert.deepEqual(times(h), [0, 1]);
+});
+
+test("添加队形的入口在首屏，不在横向队形条里", () => {
+  const h = harness({ screen: true });
+  const strip = editorNode(h).props.formationStrip;
+  assert.equal(h.nodes(strip).some(n => n.props.accessibilityLabel === "添加队形"), false);
+  assert.ok(byLabel(h, "添加队形"));
+});
+
+/* ── 3. 删除队形、改队形名 ─────────────────────────────── */
+
+test("编辑页里删除队形要确认，删除后打开相邻队形，撤销能恢复", () => {
+  const h = harness({ screen: true });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 20) });
+  h.render();
+  press(h, "删除这个队形");
+  assert.equal(h.alerts.length, 1, "删除前要确认");
+  assert.equal(h.state.choreography.formations.length, 2, "确认前不删除");
+  confirmLastAlert(h, "cancel");
+  assert.equal(h.state.choreography.formations.length, 2, "取消不删除");
+  press(h, "删除这个队形");
+  confirmLastAlert(h);
+  assert.deepEqual(h.state.choreography.formations.map(f => f.formationId), ["f2"]);
+  assert.equal(h.routes.at(-1).params.formationId, "f2", "删除后打开相邻队形");
+  assert.equal(h.state.selectedFormationId, "f2");
+  assert.equal(editorNode(h).props.undoEnabled, true, "删除可以撤销");
+  press(h, "撤销删除队形");
+  assert.deepEqual(h.state.choreography.formations.map(f => f.formationId), ["f1", "f2"]);
+  assert.equal(h.routes.at(-1).params.formationId, "f1", "撤销后回到被删的队形");
+});
+
+test("删掉最后一个队形后回到复核页", () => {
+  const h = harness({ screen: true });
+  press(h, "删除这个队形");
+  confirmLastAlert(h);
+  assert.equal(h.state.choreography.formations.length, 0);
+  assert.deepEqual(h.routes.at(-1), { dismissTo: "/editor" });
+});
+
+test("编辑页里可以改队形名，空名字不生效，改名可撤销", () => {
+  const h = harness({ screen: true });
+  press(h, "修改队形名称");
+  const input = () => byLabel(h, "队形名称");
+  assert.ok(input(), "需要一个名称输入框");
+  assert.equal(input().props.value, "Manual");
+  input().props.onChangeText("   "); h.render();
+  press(h, "保存队形名称");
+  assert.equal(h.state.choreography.formations[0].name, "Manual");
+  assert.equal(h.state.formationEditHistoryPast.length, 0);
+  press(h, "修改队形名称");
+  input().props.onChangeText("  副歌 V 字 "); h.render();
+  press(h, "保存队形名称");
+  assert.equal(h.state.choreography.formations[0].name, "副歌 V 字");
+  assert.equal(input(), undefined, "保存后收起输入框");
+  editorNode(h).props.onUndo(); h.render();
+  assert.equal(h.state.choreography.formations[0].name, "Manual");
+});
+
+/* ── 8. 时间输入 ───────────────────────────────────────── */
+
+test("时间按“分:秒”显示和输入，也认纯秒数；成功后有反馈", () => {
+  const h = harness({ screen: true });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 134.5) });
+  h.render();
+  press(h, "切换到队形 2：Second");
+  const input = () => byLabel(h, "队形时间（分:秒）");
+  assert.ok(input());
+  assert.equal(input().props.value, "2:14.5", "和别处一样按分:秒显示");
+  const apply = value => { input().props.onChangeText(value); h.render(); press(h, "应用队形时间"); };
+  apply("1:05");
+  assert.equal(h.state.choreography.formations.find(f => f.formationId === "f2").videoTime, 65);
+  assert.ok(texts(h).some(text => /时间已改为 1:05/.test(text)), "应用成功要有反馈");
+  assert.deepEqual(alertsShown(h), []);
+  apply("90.5");
+  assert.equal(h.state.choreography.formations.find(f => f.formationId === "f2").videoTime, 90.5);
+  apply("2：03.25");
+  assert.equal(h.state.choreography.formations.find(f => f.formationId === "f2").videoTime, 123.25, "全角冒号也认");
+  for (const bad of ["1:75", "1:2:3", ":", "1:", "abc", "-0:30"]) {
+    apply(bad);
+    assert.equal(h.state.choreography.formations.find(f => f.formationId === "f2").videoTime, 123.25, `${bad} 不应生效`);
+    assert.ok(alertsShown(h).length > 0, `${bad} 需要可见提示`);
+  }
+  assert.ok(!texts(h).some(text => /相邻过渡需复核/.test(text)), "不再出现内部术语");
+});
+
+test("“取视频当前时刻”把队形时间设为视频现在的位置", () => {
+  const h = harness({ screen: true });
+  assert.equal(byLabel(h, "取视频当前时刻"), undefined, "没有视频时不显示");
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 20) });
+  h.render();
+  press(h, "切换到队形 2：Second");
+  withVideo(h);
+  h.editorState.currentTime = 12.34;
+  press(h, "取视频当前时刻");
+  assert.equal(h.state.choreography.formations.find(f => f.formationId === "f2").videoTime, 12.34);
+  assert.equal(byLabel(h, "队形时间（分:秒）").props.value, "0:12.34");
+  assert.ok(texts(h).some(text => /时间已改为 0:12/.test(text)));
+});
+
+/* ── 9. 撤销不越过进入本页时的位置 ─────────────────────── */
+
+test("编辑页的撤销停在进入本页时的历史位置", () => {
+  const h = harness({ screen: true, before: ({ dispatch }) => {
+    // 进入编辑页之前已有一步历史（相当于“采用分析结果”）。
+    dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 20) });
+  } });
+  assert.equal(h.state.formationEditHistoryPast.length, 1);
+  assert.equal(editorNode(h).props.undoEnabled, false, "刚进来时撤销置灰");
+  editorNode(h).props.onUndo(); h.render();
+  assert.equal(h.state.choreography.formations.length, 2, "不会撤到进入之前");
+  assert.equal(h.routes.length, 0, "也不会被弹出编辑页");
+
+  h.dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: "f1", dancers: [{ id: 1, name: "1", x: 10, y: 10 }] } });
+  h.render();
+  assert.equal(editorNode(h).props.undoEnabled, true);
+  press(h, "切换到队形 2：Second");
+  assert.equal(editorNode(h).props.undoEnabled, true, "换队形后本页的编辑仍可撤销");
+  editorNode(h).props.onUndo(); h.render();
+  assert.equal(h.state.choreography.formations[0].dancers[0].x, 50);
+  assert.equal(editorNode(h).props.undoEnabled, false);
+  editorNode(h).props.onUndo(); h.render();
+  assert.equal(h.state.choreography.formations.length, 2);
+  editorNode(h).props.onRedo(); h.render();
+  assert.equal(h.state.choreography.formations[0].dancers[0].x, 10, "重做不受影响");
+});
+
+/* ── 10. 返回复核 ─────────────────────────────────────── */
+
+test("返回复核回到已有的复核页而不是再叠一份", () => {
+  const h = harness({ screen: true });
+  h.editorActions.length = 0;
+  press(h, "返回复核");
+  assert.deepEqual(h.routes, [{ dismissTo: "/editor" }]);
+  assert.ok(h.editorActions.some(a => a.type === "SET_PLAYING" && a.payload === false));
+});
+
+test("保存成功提示不带内部编号", () => {
+  const module = { exports: {} };
+  const output = ts.transpileModule(readFileSync(path.join(sourceRoot, "src/i18n/translations.ts"), "utf8"),
+    { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
+  new Function("module", "exports", "require", output)(module, module.exports, require);
+  const translations = module.exports.default;
+  for (const language of ["zh", "en"]) {
+    assert.doesNotMatch(translations[language].settings.project_saved, /\{id\}|[(（]/);
+  }
+});
+
+/* ── 4. 空白队形里加人 ─────────────────────────────────── */
+
+const roster = [
+  { id: 1, name: "小明", x: 20, y: 40, color: "#EB5757" },
+  { id: 2, name: "小红", x: 50, y: 40, color: "#00A6A6" },
+  { id: 3, name: "3", x: 80, y: 40 },
+];
+function emptySecond() {
+  const h = harness({ workspace: true, dancers: roster });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "空白", 10, []) });
+  h.dispatch({ type: "SET_SELECTED_FORMATION_ID", payload: "f2" });
+  h.render(); h.render();
+  return h;
+}
+const current = h => h.state.choreography.formations.find(f => f.formationId === h.state.selectedFormationId);
+
+test("空白队形里加人先补回项目里已有的编号，沿用名字和颜色，齐了才新建", () => {
+  const h = emptySecond();
+  press(h, "添加舞者");
+  tap(h, 30, 30); tap(h, 50, 30); tap(h, 70, 30);
+  assert.deepEqual(current(h).dancers.map(d => [d.id, d.name, d.color]), [[1, "小明", "#EB5757"], [2, "小红", "#00A6A6"], [3, "3", undefined]]);
+  tap(h, 50, 70);
+  assert.deepEqual(current(h).dancers.map(d => d.id), [1, 2, 3, 4], "都齐了才新建编号");
+  assert.equal(current(h).dancers[3].name, "4");
+});
+
+test("当前队形只缺一个人时，加人补回缺的那个编号", () => {
+  const h = harness({ workspace: true, dancers: [roster[0], roster[2]] });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "全员", 10, roster) });
+  h.render();
+  press(h, "舞者"); press(h, "添加舞者"); tap(h, 50, 80);
+  assert.deepEqual(h.state.choreography.formations[0].dancers.map(d => [d.id, d.name]), [[1, "小明"], [3, "3"], [2, "小红"]]);
+});
+
+test("空舞台中央给出加人和带入上一个队形的入口，提示不再让人去点选舞者", () => {
+  const h = emptySecond();
+  const empty = h.nodes().find(n => n.props.testID === "formation-empty-stage");
+  assert.ok(empty, "空舞台需要一个明显的入口");
+  const labels = h.nodes(empty).filter(n => n.props.accessibilityRole === "button").map(n => n.props.accessibilityLabel);
+  assert.deepEqual(labels, ["添加舞者", "带入上一个队形的全部舞者"]);
+  assert.ok(!texts(h).some(text => /点选|多选舞者/.test(text)), "空舞台不提示点选");
+  const past = h.state.formationEditHistoryPast.length;
+  press(h, "带入上一个队形的全部舞者");
+  assert.deepEqual(current(h).dancers, roster);
+  assert.equal(h.state.formationEditHistoryPast.length, past + 1, "带入是一步撤销");
+  assert.equal(h.nodes().some(n => n.props.testID === "formation-empty-stage"), false);
+  assert.ok(texts(h).some(text => /点选/.test(text)), "有舞者后恢复常规提示");
+});
+
+/* ── 5. 吸附 ───────────────────────────────────────────── */
+
+test("拖动默认不吸附；吸附开关在舞台旁首屏可见", () => {
+  const h = harness({ workspace: true });
+  assert.equal(h.nodes().some(n => n.props.testID === "formation-tool-panel"), false);
+  assert.ok(byLabel(h, "开启网格吸附"), "不用打开任何面板就能看到吸附开关");
+  h.handlers.onPanResponderGrant(h.point(50, 50));
+  h.handlers.onPanResponderMove(h.point(54, 54), {}); h.render();
+  h.handlers.onPanResponderRelease(h.point(54, 54)); h.render();
+  assert.deepEqual([h.dancer().x, h.dancer().y], [54, 54], "松手位置就是落点，不跳格");
+  press(h, "开启网格吸附");
+  assert.ok(byLabel(h, "关闭网格吸附"));
+  h.handlers.onPanResponderGrant(h.point(54, 54));
+  h.handlers.onPanResponderRelease(h.point(58, 58)); h.render();
+  assert.deepEqual([h.dancer().x, h.dancer().y], [57.14, 62.5], "打开后吸附到画出来的网格");
+});
+
+/* ── 6. 工具栏 ─────────────────────────────────────────── */
+
+test("工具栏不再列出未实现的功能", () => {
+  const h = harness({ workspace: true });
+  const row = h.nodes().find(n => n.props.testID === "formation-main-toolbar");
+  const buttons = h.nodes(row).filter(n => n.props.accessibilityRole === "button");
+  assert.deepEqual(buttons.map(n => n.props.accessibilityLabel), ["舞者", "位置", "预设", "编队动作", "幽灵舞者", "导航", "设置", "舞台设置"]);
+  assert.ok(!texts(h).some(text => text === "未实现"));
+  assert.ok(buttons.every(n => n.props.disabled !== true));
+});
+
+test("打开工具面板不会盖住撤销 / 重做", () => {
+  const h = harness({ workspace: true });
+  press(h, "舞者");
+  const dock = h.nodes().find(n => n.props.testID === "formation-tool-dock");
+  assert.ok(dock, "面板锚在撤销栏下方的容器里");
+  const inside = h.nodes(dock);
+  const panel = inside.find(n => n.props.testID === "formation-tool-panel");
+  assert.ok(panel);
+  assert.equal(panel.props.style.position, "absolute");
+  assert.equal(panel.props.style.top, 0, "面板从容器顶部向下展开，不向上盖");
+  assert.equal(panel.props.style.bottom, undefined);
+  assert.ok(inside.some(n => n.props.testID === "formation-main-toolbar"));
+  for (const label of ["撤销", "重做"]) {
+    assert.ok(byLabel(h, label));
+    assert.equal(inside.some(n => n.props.accessibilityLabel === label), false, `${label} 在面板容器之外`);
+  }
+  const order = h.nodes().map(n => n.props.testID ?? n.props.accessibilityLabel);
+  assert.ok(order.indexOf("撤销") < order.indexOf("formation-tool-dock"), "撤销栏排在面板容器之前（上方）");
+});
+
+test("选中一个舞者后就近给出改名 / 改色 / 删除", () => {
+  const h = harness({ workspace: true, dancers: [{ id: 1, name: "1", x: 50, y: 50 }, { id: 2, name: "2", x: 20, y: 20 }] });
+  assert.equal(h.nodes().some(n => n.props.testID === "formation-selection-actions"), false);
+  tap(h, 50, 50);
+  const bar = h.nodes().find(n => n.props.testID === "formation-selection-actions");
+  assert.ok(bar, "选中后舞台旁出现操作条");
+  assert.equal(h.nodes().some(n => n.props.testID === "formation-tool-panel"), false, "不需要先打开工具面板");
+  assert.deepEqual(h.nodes(bar).filter(n => n.props.accessibilityRole === "button").map(n => n.props.accessibilityLabel), ["编辑名称", "选中舞者颜色", "删除选中舞者"]);
+  press(h, "编辑名称");
+  const input = byLabel(h, "舞者名称");
+  assert.ok(input);
+  input.props.onChangeText("领舞"); h.render();
+  press(h, "保存名称");
+  assert.equal(h.state.choreography.formations[0].dancers[0].name, "领舞");
+  tap(h, 20, 20);
+  assert.equal(h.nodes(h.nodes().find(n => n.props.testID === "formation-selection-actions")).some(n => n.props.accessibilityLabel === "编辑名称"), false, "多选时不给改名");
+  press(h, "删除选中舞者");
+  confirmLastAlert(h);
+  assert.equal(h.state.choreography.formations[0].dancers.length, 0);
+});
+
+/* ── 7. 改了站位后名字过时 ─────────────────────────────── */
+
+const recognised = () => formation("auto-3", "队形 3 · 2-1-2", 34, [
+  { id: 1, name: "1", x: 30, y: 70 }, { id: 2, name: "2", x: 70, y: 70 }, { id: 3, name: "3", x: 50, y: 50 },
+  { id: 4, name: "4", x: 30, y: 30 }, { id: 5, name: "5", x: 70, y: 30 },
+], { isAIGenerated: true, isManuallyEdited: false, shape: "rows", shapeRows: [2, 1, 2] });
+const lineUp = dancers => dancers.map((d, i) => ({ ...d, x: 10 + i * 20, y: 50 }));
+
+test("改了站位后重算队形名后缀与 shape / shapeRows，撤销恢复", () => {
+  const h = harness({ workspace: true });
+  h.dispatch({ type: "ADD_FORMATION", payload: recognised() });
+  h.dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: "auto-3", dancers: lineUp(recognised().dancers) } });
+  const updated = h.state.choreography.formations.find(f => f.formationId === "auto-3");
+  assert.equal(updated.name, "队形 3 · 一排");
+  assert.equal(updated.shape, "row");
+  assert.deepEqual(updated.shapeRows, [5]);
+  h.dispatch({ type: "UNDO_FORMATION_EDIT" });
+  const restored = h.state.choreography.formations.find(f => f.formationId === "auto-3");
+  assert.equal(restored.name, "队形 3 · 2-1-2");
+  assert.deepEqual(restored.shapeRows, [2, 1, 2]);
+});
+
+test("用户自己改过的名字不动，没有形状信息的手动队形不加形状", () => {
+  const h = harness({ workspace: true });
+  h.dispatch({ type: "ADD_FORMATION", payload: recognised() });
+  h.dispatch({ type: "RENAME_FORMATION", payload: { formationId: "auto-3", name: "副歌 · 我的排法" } });
+  h.dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: "auto-3", dancers: lineUp(recognised().dancers) } });
+  const renamed = h.state.choreography.formations.find(f => f.formationId === "auto-3");
+  assert.equal(renamed.name, "副歌 · 我的排法");
+  assert.equal(renamed.shape, "row", "形状字段仍然跟着站位");
+  h.dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: "f1", dancers: [{ id: 1, name: "1", x: 10, y: 10 }, { id: 2, name: "2", x: 90, y: 10 }] } });
+  const manual = h.state.choreography.formations.find(f => f.formationId === "f1");
+  assert.equal(manual.name, "Manual");
+  assert.equal(manual.shape, undefined);
+});

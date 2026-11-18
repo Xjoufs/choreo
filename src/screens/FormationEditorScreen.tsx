@@ -1,35 +1,109 @@
 import { Feather } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import FormationEditor from "../components/FormationEditor";
+import FadeInView from "../components/motion/FadeInView";
 import VideoPanel from "../components/VideoPanel";
 import { STUDIO_COLORS } from "../constants/theme";
 import { useProjectFileActions } from "../hooks/useProjectFileActions";
+import { FORMATION_MIN_GAP } from "../state/ChoreographyContext";
 import { useChoreography } from "../state/useChoreography";
-import { useEditorDispatch } from "../state/useEditor";
+import { useEditorDispatch, useEditorStateRef } from "../state/useEditor";
 import type { Formation } from "../types/formation";
+
+interface Notice { id: number; text: string; /** 这条提示对应的那一步编辑完成后的历史深度；还停在这里时才给“撤销”。 */ undoDepth?: number }
+
+/**
+ * 一次编辑会话里要跨队形切换保留的界面状态。
+ * 切换队形走 router.replace，页面可能被重新挂载，所以放在模块级；从别处重新进入时重置。
+ */
+const editSession = {
+  projectId: null as string | null,
+  /** 进入本页时的撤销历史深度；本页的撤销不越过它。 */
+  historyFloor: 0,
+  videoCollapsed: false,
+  notice: null as Notice | null,
+  /** 本页自己发起的队形切换，下一次挂载沿用会话。 */
+  carry: false,
+};
+
+const round2 = (value: number) => Math.round(value * 100) / 100;
+
+/** 2:14 / 0:34.5：和别处一样的“分:秒”，保留到百分之一秒。 */
+function clockLabel(seconds: number): string {
+  const safe = Number.isFinite(seconds) ? Math.max(0, round2(seconds)) : 0;
+  const minutes = Math.floor(safe / 60);
+  const rest = safe - minutes * 60;
+  const whole = Math.min(59, Math.floor(rest));
+  const hundredths = Math.round((rest - whole) * 100);
+  const fraction = hundredths ? `.${String(hundredths).padStart(2, "0").replace(/0$/, "")}` : "";
+  return `${minutes}:${String(whole).padStart(2, "0")}${fraction}`;
+}
+
+/** 认 “2:14”“2:14.5”（全角冒号也行）和纯秒数 “134.5”；其余返回 null。 */
+function parseClock(text: string): number | null {
+  const value = text.trim().replace(/：/g, ":");
+  if (/^\d+(\.\d+)?$/.test(value)) return round2(Number(value));
+  const match = /^(\d+):(\d{1,2}(?:\.\d+)?)$/.exec(value);
+  if (!match || Number(match[2]) >= 60) return null;
+  return round2(Number(match[1]) * 60 + Number(match[2]));
+}
 
 export default function FormationEditorScreen() {
   const params = useLocalSearchParams<{ formationId?: string | string[] }>();
   const formationId = Array.isArray(params.formationId) ? params.formationId[0] : params.formationId;
   const { state: choreo, dispatch } = useChoreography();
   const editorDispatch = useEditorDispatch();
-  const projectActions = useProjectFileActions();
-  const [videoExpanded, setVideoExpanded] = useState(false);
+  const editorStateRef = useEditorStateRef();
+  const projectActions = useProjectFileActions({ autoSave: true });
+  const historyDepth = choreo.formationEditHistoryPast.length;
+  const [session] = useState(() => {
+    if (!editSession.carry || editSession.projectId !== choreo.projectId) {
+      Object.assign(editSession, { projectId: choreo.projectId, historyFloor: historyDepth, videoCollapsed: false, notice: null });
+    }
+    return editSession;
+  });
+  // 历史被别处清空 / 缩短后，底线跟着降，不会卡成永远不能撤销之外的状态。
+  if (historyDepth < session.historyFloor) session.historyFloor = historyDepth;
+  const undoEnabled = historyDepth > session.historyFloor;
+  const [videoExpanded, setVideoExpanded] = useState(!session.videoCollapsed);
+  const [notice, setNoticeState] = useState<Notice | null>(session.notice);
   const stripRef = useRef<ScrollView>(null);
   const synchronizedFormationId = useRef<string | null>(null);
   const formations = [...choreo.choreography.formations].sort((a, b) => a.videoTime - b.videoTime);
   const currentIndex = formations.findIndex(item => item.formationId === formationId);
   const currentFormation = formations[currentIndex];
-  const [timeInput, setTimeInput] = useState("");
-  const [timeError, setTimeError] = useState("");
+  // 草稿和报错都记着是给哪个队形、哪个时间的，换队形或时间变了就自动作废。
+  const [timeDraft, setTimeDraft] = useState<{ formationId: string; videoTime: number; text: string } | null>(null);
+  const [problem, setProblem] = useState<{ formationId: string; text: string } | null>(null);
+  const [nameDraft, setNameDraft] = useState<{ formationId: string; text: string } | null>(null);
   const videoDuration = choreo.videoInfo?.duration ?? choreo.videoMetadata?.duration;
+  const videoUri = choreo.videoInfo?.uri;
+  const hasVideo = Boolean(videoUri && !videoUri.startsWith("mock://"));
+  const timeInput = currentFormation && timeDraft?.formationId === currentFormation.formationId && timeDraft.videoTime === currentFormation.videoTime
+    ? timeDraft.text : currentFormation ? clockLabel(currentFormation.videoTime) : "";
+  const timeError = problem && problem.formationId === currentFormation?.formationId ? problem.text : "";
+  const renaming = Boolean(currentFormation && nameDraft?.formationId === currentFormation.formationId);
+  const setTimeInput = (text: string) => {
+    if (currentFormation) setTimeDraft({ formationId: currentFormation.formationId, videoTime: currentFormation.videoTime, text });
+  };
+  const setTimeError = (text: string) => setProblem(text && currentFormation ? { formationId: currentFormation.formationId, text } : null);
+  const showNotice = (text: string, undoDepth?: number) => {
+    session.notice = { id: (session.notice?.id ?? 0) + 1, text, undoDepth };
+    setNoticeState(session.notice);
+  };
+
+  useEffect(() => { editSession.carry = false; }, [formationId]);
 
   useEffect(() => {
-    setTimeInput(currentFormation ? String(currentFormation.videoTime) : "");
-    setTimeError("");
-  }, [currentFormation?.formationId, currentFormation?.videoTime]);
+    if (!notice) return;
+    const timer = setTimeout(() => {
+      if (session.notice?.id === notice.id) session.notice = null;
+      setNoticeState(current => current?.id === notice.id ? null : current);
+    }, notice.undoDepth === undefined ? 4000 : 8000);
+    return () => clearTimeout(timer);
+  }, [notice, session]);
 
   useEffect(() => {
     if (!currentFormation || synchronizedFormationId.current === currentFormation.formationId) return;
@@ -48,21 +122,55 @@ export default function FormationEditorScreen() {
 
   const returnToVideoRelink = () => {
     editorDispatch({ type: "SET_PLAYING", payload: false });
-    router.replace("/editor");
+    // 复核页就在栈里：退回到它，而不是再叠一份。
+    router.dismissTo("/editor");
+  };
+  const openFormationRoute = (targetId: string) => {
+    if (targetId === formationId) return;
+    editSession.carry = true;
+    router.replace({ pathname: "/formation/[formationId]", params: { formationId: targetId } });
   };
   const navigateToFormation = (formation: Formation) => {
     synchronizedFormationId.current = formation.formationId;
     editorDispatch({ type: "SET_PLAYING", payload: false });
     editorDispatch({ type: "SET_CURRENT_TIME", payload: formation.videoTime });
     dispatch({ type: "SET_SELECTED_FORMATION_ID", payload: formation.formationId });
-    router.replace({ pathname: "/formation/[formationId]", params: { formationId: formation.formationId } });
+    openFormationRoute(formation.formationId);
   };
   const handleVideoDisclosure = () => {
     if (videoExpanded) editorDispatch({ type: "SET_PLAYING", payload: false });
+    session.videoCollapsed = videoExpanded;
     setVideoExpanded(!videoExpanded);
   };
   const addFormation = () => {
     if (!currentFormation) return;
+    if (hasVideo) {
+      // 对着视频补漏掉的队形：加在视频现在停的时刻，按时间排进去。
+      const time = round2(editorStateRef.current.currentTime);
+      const clash = formations.find(f => Math.abs(f.videoTime - time) < FORMATION_MIN_GAP);
+      if (!Number.isFinite(time) || time < 0 || (Number.isFinite(videoDuration) && time > videoDuration!)) {
+        setTimeError("视频当前的时刻不在视频范围内，请先把视频拖到要加队形的位置。");
+        return;
+      }
+      if (clash) {
+        if (!videoExpanded) { session.videoCollapsed = false; setVideoExpanded(true); }
+        setTimeError(`视频现在停在 ${clockLabel(time)}，这个时刻已经有队形“${clash.name}”了。请把视频拖到要补队形的时刻，再点“添加”。`);
+        return;
+      }
+      const inserted: Formation = {
+        formationId: `f-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+        name: `新队形 ${clockLabel(time)}`,
+        videoTime: time,
+        dancers: currentFormation.dancers.map(d => ({ ...d })),
+        isAIGenerated: false,
+        isManuallyEdited: true,
+      };
+      dispatch({ type: "INSERT_FORMATION", payload: inserted });
+      setTimeError("");
+      showNotice(`已在 ${clockLabel(time)} 添加队形，站位复制自“${currentFormation.name}”`);
+      navigateToFormation(inserted);
+      return;
+    }
     const lastTime = Math.max(0, ...formations.map(f => f.videoTime));
     const maximum = Number.isFinite(videoDuration) ? videoDuration! : Number.POSITIVE_INFINITY;
     if (lastTime >= maximum) {
@@ -80,21 +188,53 @@ export default function FormationEditorScreen() {
     dispatch({ type: "ADD_FORMATION", payload: copy });
     navigateToFormation(copy);
   };
-  const applyFormationTime = () => {
+  const applyFormationTime = (requested?: number) => {
     if (!currentFormation) return;
-    const time = Number(timeInput);
-    const previousTime = formations[currentIndex - 1]?.videoTime ?? -1;
-    const nextTime = formations[currentIndex + 1]?.videoTime ?? Number.POSITIVE_INFINITY;
-    if (!timeInput.trim() || !Number.isFinite(time) || time < 0 || time <= previousTime || time >= nextTime || (Number.isFinite(videoDuration) && time > videoDuration!)) {
-      setTimeError("请输入视频范围内的秒数，且不能与相邻队形重合或跨过它，以保留原有过渡。");
+    const time = requested ?? parseClock(timeInput);
+    const previous = formations[currentIndex - 1];
+    const next = formations[currentIndex + 1];
+    if (time === null || !Number.isFinite(time) || time < 0) {
+      setTimeError("没看懂这个时间。可以填 2:14（分:秒），也可以填 134.5（秒）。");
       return;
     }
+    if (Number.isFinite(videoDuration) && time > videoDuration!) {
+      setTimeError(`超出了视频长度（${clockLabel(videoDuration!)}）。`);
+      return;
+    }
+    if ((previous && time <= previous.videoTime) || (next && time >= next.videoTime)) {
+      setTimeError(`这个队形要排在前后两个队形之间：${previous ? `晚于 ${clockLabel(previous.videoTime)}` : ""}${previous && next ? "、" : ""}${next ? `早于 ${clockLabel(next.videoTime)}` : ""}。`);
+      return;
+    }
+    setTimeError("");
+    setTimeDraft(null);
+    if (time === currentFormation.videoTime) return;
     dispatch({ type: "SET_FORMATION_TIME", payload: { formationId: currentFormation.formationId, videoTime: time } });
     editorDispatch({ type: "SET_PLAYING", payload: false });
     editorDispatch({ type: "SET_CURRENT_TIME", payload: time });
-    setTimeError("");
+    showNotice(`时间已改为 ${clockLabel(time)}`);
+  };
+  const saveFormationName = () => {
+    if (currentFormation && nameDraft) dispatch({ type: "RENAME_FORMATION", payload: { formationId: currentFormation.formationId, name: nameDraft.text } });
+    setNameDraft(null);
+  };
+  const deleteFormation = () => {
+    if (!currentFormation) return;
+    const target = currentFormation;
+    const neighbour = formations[currentIndex + 1] ?? formations[currentIndex - 1];
+    const remove = () => {
+      editorDispatch({ type: "SET_PLAYING", payload: false });
+      dispatch({ type: "DELETE_FORMATION", payload: target.formationId });
+      showNotice(`已删除“${target.name}”`, historyDepth + 1);
+      if (neighbour) navigateToFormation(neighbour);
+      else returnToVideoRelink();
+    };
+    const message = `删除“${target.name}”（${clockLabel(target.videoTime)}，${target.dancers.length} 人）？删除后可以撤销。`;
+    if (Platform.OS === "web") { if (window.confirm(message)) remove(); }
+    else Alert.alert("删除这个队形", message, [{ text: "取消", style: "cancel" }, { text: "删除", style: "destructive", onPress: remove }]);
   };
   const restoreHistory = (direction: "undo" | "redo") => {
+    // 撤销不越过进入本页时的位置：再往前是“采用分析结果”之类不属于本页的操作。
+    if (direction === "undo" && !undoEnabled) return;
     const snapshot = direction === "undo" ? choreo.formationEditHistoryPast.at(-1) : choreo.formationEditHistoryFuture[0];
     if (!snapshot) return;
     editorDispatch({ type: "SET_PLAYING", payload: false });
@@ -105,8 +245,8 @@ export default function FormationEditorScreen() {
       synchronizedFormationId.current = restoredFormation.formationId;
       editorDispatch({ type: "SET_CURRENT_TIME", payload: restoredFormation.videoTime });
     }
-    if (!restoredId) router.replace("/editor");
-    else if (restoredId !== formationId) router.replace({ pathname: "/formation/[formationId]", params: { formationId: restoredId } });
+    if (!restoredId) router.dismissTo("/editor");
+    else openFormationRoute(restoredId);
   };
 
   if (!currentFormation) return <SafeAreaView style={styles.root}>
@@ -120,8 +260,8 @@ export default function FormationEditorScreen() {
       onPress={() => navigateToFormation(formation)} style={[styles.pill, formation.formationId === formationId && styles.pillSelected]}>
       <Text numberOfLines={1} style={[styles.pillText, formation.formationId === formationId && styles.pillTextSelected]}>{formation.name || `队形 ${index + 1}`}</Text>
     </Pressable>)}
-    <Pressable accessibilityRole="button" accessibilityLabel="添加队形" onPress={addFormation} style={[styles.pill, styles.addPill]}><Feather name="plus" size={15} color={STUDIO_COLORS.accent} /><Text style={styles.pillText}>添加队形</Text></Pressable>
   </ScrollView>;
+  const noticeUndoable = notice?.undoDepth !== undefined && notice.undoDepth === historyDepth && undoEnabled;
 
   return <SafeAreaView style={styles.root}>
     <View style={styles.header}>
@@ -130,25 +270,49 @@ export default function FormationEditorScreen() {
         <Text accessibilityRole="header" numberOfLines={1} style={[styles.title, styles.titleCompact]}>{choreo.choreography.title || currentFormation.name}</Text>
         <Text accessibilityLiveRegion="polite" style={[styles.saveStatus, projectActions.saveStatus === "error" && styles.saveError]}>{({ idle: `队形 ${currentIndex + 1} / ${formations.length}`, saving: "保存中…", saved: "已保存", error: "保存失败，请重试" })[projectActions.saveStatus]}</Text>
       </View>
-      <Pressable accessibilityRole="button" accessibilityLabel={videoExpanded ? "收起视频参考" : "展开视频参考"} accessibilityState={{ expanded: videoExpanded }} style={styles.button} onPress={handleVideoDisclosure}><Feather name="video" size={21} color={videoExpanded ? STUDIO_COLORS.accent : "white"} /></Pressable>
+      {hasVideo && <Pressable accessibilityRole="button" accessibilityLabel={videoExpanded ? "收起视频参考" : "展开视频参考"} accessibilityState={{ expanded: videoExpanded }} style={styles.button} onPress={handleVideoDisclosure}><Feather name={videoExpanded ? "video-off" : "video"} size={21} color={videoExpanded ? STUDIO_COLORS.accent : "white"} /></Pressable>}
       <Pressable accessibilityRole="button" accessibilityLabel="保存项目" disabled={projectActions.saveStatus === "saving"} style={styles.button} onPress={() => void projectActions.save()}><Feather name="save" size={21} color="white" /></Pressable>
+    </View>
+    <View style={styles.formationRow}>
+      {renaming ? <>
+        <TextInput accessibilityLabel="队形名称" value={nameDraft!.text} onChangeText={text => setNameDraft({ formationId: currentFormation.formationId, text })}
+          onSubmitEditing={saveFormationName} autoFocus selectTextOnFocus maxLength={40} returnKeyType="done" style={styles.nameInput} />
+        <Pressable accessibilityRole="button" accessibilityLabel="保存队形名称" onPress={saveFormationName} style={({ pressed }) => [styles.applyButton, pressed && styles.pressed]}><Text style={styles.applyText}>保存</Text></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="取消修改队形名称" onPress={() => setNameDraft(null)} style={styles.button}><Feather name="x" size={20} color={STUDIO_COLORS.muted} /></Pressable>
+      </> : <>
+        <Pressable accessibilityRole="button" accessibilityLabel="修改队形名称" accessibilityHint={`当前名称：${currentFormation.name}`}
+          onPress={() => setNameDraft({ formationId: currentFormation.formationId, text: currentFormation.name })} style={({ pressed }) => [styles.nameButton, pressed && styles.pressed]}>
+          <Text numberOfLines={1} style={styles.nameText}>{currentFormation.name || `队形 ${currentIndex + 1}`}</Text>
+          <Feather name="edit-2" size={14} color={STUDIO_COLORS.muted} />
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="添加队形"
+          accessibilityHint={hasVideo ? "在视频当前时刻插入一个队形，复制当前站位" : "复制当前站位，加到末尾"}
+          onPress={addFormation} style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}>
+          <Feather name="plus" size={15} color={STUDIO_COLORS.accent} /><Text style={styles.applyText}>{hasVideo ? "在视频此刻添加" : "添加队形"}</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="删除这个队形" onPress={deleteFormation} style={styles.button}><Feather name="trash-2" size={19} color={STUDIO_COLORS.muted} /></Pressable>
+      </>}
     </View>
     <View style={styles.timeRow}>
       <View style={styles.timeField}>
         <Feather name="clock" size={14} color={STUDIO_COLORS.muted} />
-        <Text style={styles.timeLabel}>时间</Text>
-        <TextInput accessibilityLabel="队形时间（秒）" keyboardType="decimal-pad" value={timeInput} onChangeText={setTimeInput} onSubmitEditing={applyFormationTime} style={styles.timeInput} />
-        <Text style={styles.timeLabel}>秒</Text>
+        <TextInput accessibilityLabel="队形时间（分:秒）" keyboardType="numbers-and-punctuation" value={timeInput} onChangeText={setTimeInput} onSubmitEditing={() => applyFormationTime()} selectTextOnFocus style={styles.timeInput} />
       </View>
-      <Pressable accessibilityRole="button" accessibilityLabel="应用队形时间" onPress={applyFormationTime} style={({ pressed }) => [styles.applyButton, pressed && styles.pressed]}><Text style={styles.applyText}>应用</Text></Pressable>
-      <Text style={styles.timeNote} numberOfLines={2}>调时后相邻过渡需复核；“添加队形”复制站位到末尾。</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel="应用队形时间" onPress={() => applyFormationTime()} style={({ pressed }) => [styles.applyButton, pressed && styles.pressed]}><Text style={styles.applyText}>应用</Text></Pressable>
+      {hasVideo && <Pressable accessibilityRole="button" accessibilityLabel="取视频当前时刻" accessibilityHint="把这个队形的时间改成视频现在停的位置"
+        onPress={() => applyFormationTime(round2(editorStateRef.current.currentTime))} style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}>
+        <Feather name="crosshair" size={15} color={STUDIO_COLORS.accent} /><Text style={styles.applyText}>取视频此刻</Text>
+      </Pressable>}
+      <Text style={styles.timeNote} numberOfLines={2}>可填 2:14{"\n"}或 134.5 秒</Text>
     </View>
     {Boolean(timeError) && <Text accessibilityRole="alert" style={styles.timeError}>{timeError}</Text>}
-    {videoExpanded && <Modal visible animationType="slide" onRequestClose={handleVideoDisclosure}><SafeAreaView style={styles.root}>
-      <View style={styles.header}><Text style={styles.title}>视频参考</Text><Pressable accessibilityRole="button" accessibilityLabel="关闭视频参考" onPress={handleVideoDisclosure} style={styles.button}><Feather name="x" size={24} color="white" /></Pressable></View>
-      <ScrollView contentContainerStyle={styles.video}><VideoPanel onRelinkVideo={returnToVideoRelink} /></ScrollView>
-    </SafeAreaView></Modal>}
-    {choreo.selectedFormationId === currentFormation.formationId && <FormationEditor workspace showToolbar={false} showFooter={false} formationStrip={formationStrip} transitionScope={choreo.projectId ?? "unsaved"} onVideoPress={handleVideoDisclosure} onUndo={() => restoreHistory("undo")} onRedo={() => restoreHistory("redo")}
+    {notice && <FadeInView key={notice.id} offset={-6} style={styles.notice}>
+      <Feather name="check-circle" size={14} color={STUDIO_COLORS.success} />
+      <Text accessibilityLiveRegion="polite" numberOfLines={2} style={styles.noticeText}>{notice.text}</Text>
+      {noticeUndoable && <Pressable accessibilityRole="button" accessibilityLabel="撤销删除队形" onPress={() => restoreHistory("undo")} style={({ pressed }) => [styles.noticeUndo, pressed && styles.pressed]}><Text style={styles.applyText}>撤销</Text></Pressable>}
+    </FadeInView>}
+    {videoExpanded && hasVideo && <View style={styles.video}><VideoPanel variant="compact" onRelinkVideo={returnToVideoRelink} /></View>}
+    {choreo.selectedFormationId === currentFormation.formationId && <FormationEditor workspace showToolbar={false} showFooter={false} formationStrip={formationStrip} transitionScope={choreo.projectId ?? "unsaved"} onVideoPress={hasVideo ? handleVideoDisclosure : undefined} undoEnabled={undoEnabled} onUndo={() => restoreHistory("undo")} onRedo={() => restoreHistory("redo")}
       onPreviousFormation={currentIndex > 0 ? () => navigateToFormation(formations[currentIndex - 1]) : undefined}
       onNextFormation={currentIndex < formations.length - 1 ? () => navigateToFormation(formations[currentIndex + 1]) : undefined} />}
   </SafeAreaView>;
@@ -165,21 +329,27 @@ const styles = StyleSheet.create({
   invalidState: { flex: 1, alignItems: "center", justifyContent: "center", gap: 16 },
   saveStatus: { color: STUDIO_COLORS.muted, textAlign: "center", fontSize: 11, marginTop: 1 },
   saveError: { color: STUDIO_COLORS.error },
-  timeRow: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingTop: 10 },
-  timeField: { flexDirection: "row", alignItems: "center", gap: 4, height: 44, paddingHorizontal: 12, borderRadius: 12, backgroundColor: STUDIO_COLORS.surface, borderWidth: 1, borderColor: STUDIO_COLORS.hairline },
-  timeLabel: { color: STUDIO_COLORS.muted, fontSize: 12 },
-  timeInput: { width: 48, minHeight: 40, color: STUDIO_COLORS.text, fontSize: 15, fontWeight: "700", textAlign: "center", fontVariant: ["tabular-nums"] },
-  applyButton: { minWidth: 56, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 12, backgroundColor: STUDIO_COLORS.accentSoft },
+  formationRow: { flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 12, paddingRight: 4, paddingTop: 6 },
+  nameButton: { flex: 1, minHeight: 44, flexDirection: "row", alignItems: "center", gap: 6 },
+  nameText: { flexShrink: 1, color: STUDIO_COLORS.text, fontSize: 16, fontWeight: "700" },
+  nameInput: { flex: 1, height: 44, paddingHorizontal: 12, borderRadius: 12, backgroundColor: STUDIO_COLORS.surface, borderWidth: 1, borderColor: STUDIO_COLORS.accentLine, color: STUDIO_COLORS.text, fontSize: 16, fontWeight: "700" },
+  addButton: { height: 44, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: STUDIO_COLORS.accentLine },
+  timeRow: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingTop: 4 },
+  timeField: { flexDirection: "row", alignItems: "center", gap: 4, height: 44, paddingHorizontal: 10, borderRadius: 12, backgroundColor: STUDIO_COLORS.surface, borderWidth: 1, borderColor: STUDIO_COLORS.hairline },
+  timeInput: { width: 68, minHeight: 40, color: STUDIO_COLORS.text, fontSize: 15, fontWeight: "700", textAlign: "center", fontVariant: ["tabular-nums"] },
+  applyButton: { minWidth: 52, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 12, paddingHorizontal: 10, backgroundColor: STUDIO_COLORS.accentSoft },
+  notice: { flexDirection: "row", alignItems: "center", gap: 6, marginHorizontal: 12, marginTop: 6, paddingLeft: 10, paddingRight: 4, minHeight: 36, borderRadius: 10, backgroundColor: STUDIO_COLORS.surface, borderWidth: 1, borderColor: STUDIO_COLORS.hairline },
+  noticeText: { flex: 1, color: STUDIO_COLORS.text, fontSize: 12, lineHeight: 16, paddingVertical: 4 },
+  noticeUndo: { minWidth: 52, minHeight: 44, alignItems: "center", justifyContent: "center" },
   applyText: { color: STUDIO_COLORS.accent, fontSize: 14, fontWeight: "700" },
   pressed: { opacity: 0.7 },
   timeNote: { flex: 1, color: STUDIO_COLORS.muted, fontSize: 11, lineHeight: 15 },
   timeError: { color: STUDIO_COLORS.warning, fontSize: 12, paddingHorizontal: 12, paddingTop: 6 },
-  video: { flexGrow: 1, justifyContent: "center" },
+  video: { flexShrink: 0, marginTop: 6 },
   strip: { flexGrow: 0, marginVertical: 8 },
   stripContent: { paddingHorizontal: 12, gap: 8 },
   pill: { width: 108, minHeight: 44, borderRadius: 22, backgroundColor: STUDIO_COLORS.raised, borderWidth: 1, borderColor: STUDIO_COLORS.hairline, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 4, paddingHorizontal: 10 },
   pillSelected: { backgroundColor: STUDIO_COLORS.accentFill, borderColor: STUDIO_COLORS.accentFill },
-  addPill: { borderWidth: 1, borderColor: STUDIO_COLORS.accentLine, borderStyle: "dashed", backgroundColor: "transparent" },
   pillText: { color: STUDIO_COLORS.muted, fontSize: 13, fontWeight: "600", flexShrink: 1 },
   pillTextSelected: { color: STUDIO_COLORS.onAccent },
 });

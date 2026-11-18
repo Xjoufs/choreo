@@ -28,6 +28,7 @@ export default function RootLayout() {
             />
             {/* Switching formations replaces this route; a cross-fade lets the dancers' walk read as one stage. */}
             <Stack.Screen name="formation/[formationId]" options={{ headerShown: false, animation: "fade", animationDuration: 200 }} />
+            <Stack.Screen name="formation-sync" options={{ headerShown: false }} />
             <Stack.Screen
               name="formation-viewer"
               options={{ title: "队形查看", headerBackTitle: "返回" }}
