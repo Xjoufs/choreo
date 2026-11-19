@@ -20,6 +20,8 @@ import {
 } from "../cv/formationTimeline";
 import { mirrorTimeline } from "../cv/mirrorView";
 import { useMirrorView } from "../hooks/useMirrorView";
+import { WIDE_MAX_WIDTH } from "../utils/screenLayout";
+import { useScreenLayout } from "../hooks/useScreenLayout";
 import { useChoreography } from "../state/useChoreography";
 import { useEditor } from "../state/useEditor";
 import { formatTime, formatTimeRange } from "../utils/formatTime";
@@ -38,6 +40,7 @@ const SPEED_OPTIONS = [0.5, 1, 1.5, 2] as const;
  *   没有可播放的视频（手工项目、导入别人的文件、视频待重新关联或放不了）时，队形自己走时钟。
  * - 一览：整支舞的时间条和每个队形的小图，点一下跳过去。
  * - 镜像：右上角的开关让视频和队形一起左右翻转（像对着镜子跟跳）。只改显示，不改存下来的队形；按项目记住。
+ * - 横着的大窗口（iPad 横屏）：视频和队形左右并排，联动条和播放栏在下面横跨两边。
  */
 export default function FormationSyncScreen() {
   const params = useLocalSearchParams<{ tab?: string }>();
@@ -49,6 +52,7 @@ export default function FormationSyncScreen() {
   const [stagePlaying, setStagePlaying] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [mirrored, setMirrored] = useMirrorView(choreo.projectId);
+  const layout = useScreenLayout();
   const [videoBodyHeight, setVideoBodyHeight] = useState(0);
   const [gridBox, setGridBox] = useState({ width: 0, height: 0 });
   /** 联动时最近一次跳转：视频回报的时间追上之前，舞台先显示目标。 */
@@ -165,6 +169,69 @@ export default function FormationSyncScreen() {
         : `已拆开：各播各的。联动后队形回到视频的 ${formatTime(editor.currentTime)}`;
   const columns = overviewColumns(timeline.length, gridBox.width, gridBox.height - 8);
   const cardWidth = gridBox.width > 0 ? Math.floor((gridBox.width - OVERVIEW_CARD_GAP * (columns - 1)) / columns) : 0;
+  // 没有视频时只有队形一栏，用不着并排。
+  const sideBySide = layout.sideBySide && hasVideoSource;
+
+  const videoHalf = hasVideoSource ? (
+    <View style={styles.half}>
+      <View style={styles.videoBody} onLayout={(event) => setVideoBodyHeight(event.nativeEvent.layout.height)}>
+        <VideoPanel fillHeight={videoBodyHeight} hideControls mirrored={mirrored} />
+      </View>
+      {!linked ? (
+        <View style={styles.sideRow}>
+          <Text style={styles.sideTag}>视频</Text>
+          {videoPlayable ? (
+            <Pressable accessibilityRole="button" accessibilityLabel={editor.isPlaying ? "暂停视频" : "播放视频"}
+              style={styles.sideButton} onPress={toggleVideoPlay}>
+              <Feather name={editor.isPlaying ? "pause" : "play"} size={18} color={STUDIO_COLORS.text} />
+            </Pressable>
+          ) : null}
+          <View style={styles.sideTrack}>
+            <FormationTrack label="视频时间条" timeline={timeline} duration={duration} time={editor.currentTime}
+              onSeek={videoPlayable ? seekVideo : undefined} />
+          </View>
+        </View>
+      ) : null}
+    </View>
+  ) : (
+    <View style={styles.noVideo}>
+      <Feather name="video-off" size={14} color={STUDIO_COLORS.muted} />
+      <Text style={styles.noVideoText}>没有可播放的视频，这一页只播放队形。</Text>
+    </View>
+  );
+  const linkBar = videoPlayable ? (
+    <Pressable accessibilityRole="switch" accessibilityState={{ checked: linked }}
+      accessibilityLabel={linked ? "已联动，点一下拆开" : `已拆开，点一下联动，队形会回到视频的 ${formatTime(editor.currentTime)}`}
+      style={[styles.linkBar, linked && styles.linkBarOn]} onPress={toggleLink}>
+      <Feather name={linked ? "link-2" : "scissors"} size={16} color={linked ? STUDIO_COLORS.text : STUDIO_COLORS.warning} />
+      <Text numberOfLines={2} style={styles.linkText}>{linkText}</Text>
+      <Text style={styles.linkAction}>{linked ? "拆开" : "联动"}</Text>
+    </Pressable>
+  ) : hasVideoSource ? (
+    <View style={styles.linkBar}>
+      <Feather name="alert-triangle" size={16} color={STUDIO_COLORS.warning} />
+      <Text numberOfLines={2} style={styles.linkText}>{linkText}</Text>
+    </View>
+  ) : null;
+  const stageHalf = (
+    <View style={styles.half}>
+      <Text accessibilityLiveRegion="polite" numberOfLines={2}
+        style={[styles.caption, moment.phase !== "hold" && moment.phase !== "move" && styles.captionQuiet]}>
+        {describeMoment(moment)}
+      </Text>
+      <FormationMotionStage moment={moment} time={time} />
+      {showHelp ? (
+        <View style={styles.help}>
+          <Text style={styles.note}>
+            队形之间的移动是按两个队形的站位算出来的直线走位（虚线是路径，带编号的空心圆是要去的位置），不是视频里每一步的实际轨迹。
+            换位只画在下一个队形站定前的最后几秒；更早的空档里没有识别到站定的队形，舞台停在上一个队形。
+            右上角「镜像」把视频和队形一起左右翻转，像对着镜子跟跳；只改变显示，不改队形，这个项目会记住你的选择。
+          </Text>
+          <FormationLegend timeline={timeline} />
+        </View>
+      ) : null}
+    </View>
+  );
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -195,65 +262,14 @@ export default function FormationSyncScreen() {
       </View>
 
       {tab === "sync" ? (
-        <View style={styles.syncBody}>
-          {hasVideoSource ? (
-            <View style={styles.half}>
-              <View style={styles.videoBody} onLayout={(event) => setVideoBodyHeight(event.nativeEvent.layout.height)}>
-                <VideoPanel fillHeight={videoBodyHeight} hideControls mirrored={mirrored} />
-              </View>
-              {!linked ? (
-                <View style={styles.sideRow}>
-                  <Text style={styles.sideTag}>视频</Text>
-                  {videoPlayable ? (
-                    <Pressable accessibilityRole="button" accessibilityLabel={editor.isPlaying ? "暂停视频" : "播放视频"}
-                      style={styles.sideButton} onPress={toggleVideoPlay}>
-                      <Feather name={editor.isPlaying ? "pause" : "play"} size={18} color={STUDIO_COLORS.text} />
-                    </Pressable>
-                  ) : null}
-                  <View style={styles.sideTrack}>
-                    <FormationTrack label="视频时间条" timeline={timeline} duration={duration} time={editor.currentTime}
-                      onSeek={videoPlayable ? seekVideo : undefined} />
-                  </View>
-                </View>
-              ) : null}
-            </View>
-          ) : (
-            <View style={styles.noVideo}>
-              <Feather name="video-off" size={14} color={STUDIO_COLORS.muted} />
-              <Text style={styles.noVideoText}>没有可播放的视频，这一页只播放队形。</Text>
-            </View>
-          )}
-          {videoPlayable ? (
-            <Pressable accessibilityRole="switch" accessibilityState={{ checked: linked }}
-              accessibilityLabel={linked ? "已联动，点一下拆开" : `已拆开，点一下联动，队形会回到视频的 ${formatTime(editor.currentTime)}`}
-              style={[styles.linkBar, linked && styles.linkBarOn]} onPress={toggleLink}>
-              <Feather name={linked ? "link-2" : "scissors"} size={16} color={linked ? STUDIO_COLORS.text : STUDIO_COLORS.warning} />
-              <Text numberOfLines={2} style={styles.linkText}>{linkText}</Text>
-              <Text style={styles.linkAction}>{linked ? "拆开" : "联动"}</Text>
-            </Pressable>
-          ) : hasVideoSource ? (
-            <View style={styles.linkBar}>
-              <Feather name="alert-triangle" size={16} color={STUDIO_COLORS.warning} />
-              <Text numberOfLines={2} style={styles.linkText}>{linkText}</Text>
-            </View>
-          ) : null}
-          <View style={styles.half}>
-            <Text accessibilityLiveRegion="polite" numberOfLines={2}
-              style={[styles.caption, moment.phase !== "hold" && moment.phase !== "move" && styles.captionQuiet]}>
-              {describeMoment(moment)}
-            </Text>
-            <FormationMotionStage moment={moment} time={time} />
-            {showHelp ? (
-              <View style={styles.help}>
-                <Text style={styles.note}>
-                  队形之间的移动是按两个队形的站位算出来的直线走位（虚线是路径，带编号的空心圆是要去的位置），不是视频里每一步的实际轨迹。
-                  换位只画在下一个队形站定前的最后几秒；更早的空档里没有识别到站定的队形，舞台停在上一个队形。
-                  右上角「镜像」把视频和队形一起左右翻转，像对着镜子跟跳；只改变显示，不改队形，这个项目会记住你的选择。
-                </Text>
-                <FormationLegend timeline={timeline} />
-              </View>
-            ) : null}
+        <View style={[styles.syncBody, sideBySide && styles.syncBodyWide]}>
+          {/* 两种排法用同一套节点，只换方向：旋转、分屏、折叠屏开合时视频播放器和舞台不重建，播放不中断。 */}
+          <View testID={sideBySide ? "sync-side-by-side" : undefined} style={[styles.panes, sideBySide && styles.panesRow]}>
+            {videoHalf}
+            {sideBySide ? null : linkBar}
+            {stageHalf}
           </View>
+          {sideBySide ? linkBar : null}
           <View style={styles.bottomBar}>
             <View style={styles.sideRow}>
               {hasVideoSource && !linked ? <Text style={styles.sideTag}>队形</Text> : null}
@@ -350,7 +366,11 @@ const styles = StyleSheet.create({
   tabTextSelected: { color: STUDIO_COLORS.text },
   // 同步页不滚动：视频和舞台各占一半（flex: 1），联动条夹在中间，播放栏固定在底部。
   syncBody: { flex: 1, gap: STUDIO_SPACE.xs, paddingHorizontal: STUDIO_SPACE.md, paddingBottom: STUDIO_SPACE.xs },
-  half: { flex: 1, minHeight: 0, gap: STUDIO_SPACE.xxs },
+  // 宽屏上整页最多这么宽，超大外接屏两边留白。
+  syncBodyWide: { width: "100%", maxWidth: WIDE_MAX_WIDTH, alignSelf: "center" },
+  panes: { flex: 1, minHeight: 0, gap: STUDIO_SPACE.xs },
+  panesRow: { flexDirection: "row", gap: STUDIO_SPACE.md },
+  half: { flex: 1, minHeight: 0, minWidth: 0, gap: STUDIO_SPACE.xxs },
   videoBody: {
     flex: 1,
     minHeight: 0,

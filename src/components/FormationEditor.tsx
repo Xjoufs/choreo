@@ -16,7 +16,7 @@ import {
   type LayoutChangeEvent,
 } from "react-native";
 import { getFormationStageSize } from "./formationStageSizing";
-import Svg, { G, Rect, Text as SvgText } from "react-native-svg";
+import Svg, { Circle, G, Rect, Text as SvgText } from "react-native-svg";
 
 import type { FormationDancer } from "../types/formation";
 import { MUTED, STUDIO_COLORS, TEAL } from "../constants/theme";
@@ -26,6 +26,19 @@ import { useFormationEditor } from "../hooks/useFormationEditor";
 import FadeInView from "./motion/FadeInView";
 import { useTweenedDancers } from "./motion/useTweenedDancers";
 import { dancerDisplayColor } from "../utils/dancerAppearance";
+import { screenLayout } from "../utils/screenLayout";
+import { subscribePencilGestures } from "../native/pencil";
+import {
+  createPenTracker,
+  kindAt,
+  notePointer,
+  penActive,
+  PEN_HIT_RADIUS,
+  pickPenTouch,
+  pointerKind,
+  type PointerKind,
+  type PointerPhase,
+} from "./stagePen";
 
 /* ─── 常量 ──────────────────────────────────────────────── */
 
@@ -35,6 +48,32 @@ const HIT_THRESHOLD = 6;
 const LONG_PRESS_DELAY = 600;
 /** 判定为拖拽的最小移动距离（viewBox 坐标单位） */
 const DRAG_THRESHOLD = 1.5;
+/** 一次触摸里用得到的位置字段（GestureResponderEvent.nativeEvent 和其中 touches 的每一项都有）。 */
+interface StageTouchPoint {
+  pageX: number;
+  pageY: number;
+  locationX: number;
+  locationY: number;
+  identifier?: number | string;
+  clientX?: number;
+  clientY?: number;
+}
+
+/** 舞台上的指针事件（W3C Pointer Events）里用得到的字段。 */
+interface StagePointerEvent {
+  nativeEvent: {
+    pointerId: number;
+    pointerType?: string;
+    pageX?: number;
+    pageY?: number;
+    clientX?: number;
+    clientY?: number;
+    offsetX?: number;
+    offsetY?: number;
+    buttons?: number;
+  };
+}
+
 const DANCER_COLOR_PALETTE = [
   "#2F80ED",
   "#00A6A6",
@@ -78,6 +117,9 @@ export default function FormationEditor({
   const stageRef = useRef<View | HTMLDivElement | null>(null);
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const stageSize = getFormationStageSize(windowWidth, windowHeight);
+  // iPad 等宽窗口：底部工具条放得下全部工具，居中排，不贴左边。
+  // 又宽又横着的窗口（iPad 横屏、iPhone Duo 打开后横拿）高度最紧：工具栏改成右侧竖排，把高度让给舞台。
+  const { regular, sideBySide: toolRail } = screenLayout(windowWidth, windowHeight);
 
   const editor = useFormationEditor(stageRef, { onUndo, onRedo });
 
@@ -125,6 +167,12 @@ export default function FormationEditor({
   const [selectionBox, setSelectionBox] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
   const workspaceWidth = Math.max(100, Math.min(windowWidth - 24, viewport.width - 24, (viewport.height - 50) * 1.75, 900));
   const pinchRef = useRef<{ distance: number; zoom: number; x: number; y: number; centerX: number; centerY: number; pan: typeof pan } | null>(null);
+  /** 舞台上正接触 / 刚用过的笔、手指和鼠标（见 stagePen.ts）。没有 pointer 事件时一直是空的。 */
+  const penRef = useRef(createPenTracker());
+  /** 笔或鼠标悬停在舞台上方的位置（0–100）；不悬停时 null。 */
+  const [hover, setHover] = useState<{ x: number; y: number; kind: PointerKind } | null>(null);
+  /** Pencil 双击 / 捏一下要做的事；每次渲染更新，订阅只建一次。 */
+  const pencilActionsRef = useRef<{ tap: () => void; squeeze: () => void }>({ tap: () => {}, squeeze: () => {} });
 
   const dancers = selectedFormation?.dancers ?? [];
   const stageDancers = useTweenedDancers(
@@ -136,9 +184,10 @@ export default function FormationEditor({
   /* ── 查找附近舞者 ────────────────────────────────────── */
 
   const findNearestDancer = useCallback(
-    (vx: number, vy: number): FormationDancer | null => {
+    /** radius：工作区判定半径（屏幕点），默认 22（手指）；用笔时小一些。 */
+    (vx: number, vy: number, radius?: number): FormationDancer | null => {
       let nearest: FormationDancer | null = null;
-      let minDist = workspace ? 22 : HIT_THRESHOLD;
+      let minDist = workspace ? radius ?? 22 : HIT_THRESHOLD;
       const bounds = (stageRef.current as HTMLDivElement | null)?.getBoundingClientRect?.() ?? stageLayoutRef.current;
       for (const d of dancers) {
         const dx = d.x - vx;
@@ -189,9 +238,19 @@ export default function FormationEditor({
     wasSelected: boolean;
     box: boolean;
     consumed: boolean;
+    /** 带动这次操作的触点（几个触点同时在屏幕上时用来认出笔）。 */
+    touchId?: number | string;
+    /** 这次操作是 Apple Pencil 发起的。 */
+    pen: boolean;
   }
 
   const dragRef = useRef<DragState | null>(null);
+  /** 笔在用时落下、还没认清是笔还是手掌的触点。 */
+  const pendingStartRef = useRef<StageTouchPoint | null>(null);
+  /** 这次触摸认定是手掌 / 手指（笔在用时）：整次触摸都不算操作。 */
+  const rejectedRef = useRef(false);
+  /** 指针事件到了以后，让还在等的触点马上认清（由 PanResponder 里设置）。 */
+  const resolvePendingRef = useRef<() => void>(() => {});
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [dragPreview, setDragPreview] = useState<{
     formationId: string; dancerId: number; x: number; y: number;
@@ -207,6 +266,8 @@ export default function FormationEditor({
   const cancelGesture = useCallback(() => {
     clearLongPress();
     dragRef.current = null;
+    pendingStartRef.current = null;
+    rejectedRef.current = false;
     setDragPreview(null);
     setGroupPreview(null);
     setSelectionBox(null);
@@ -226,6 +287,15 @@ export default function FormationEditor({
     clearLongPress();
     dragRef.current = null;
   }, [clearLongPress]);
+
+  // Apple Pencil 双击 / 捏一下（只在编辑页的工作区）：双击切换「放舞者」，捏一下开关工具面板。
+  useEffect(() => {
+    if (!workspace) return undefined;
+    return subscribePencilGestures({
+      onTap: () => pencilActionsRef.current.tap(),
+      onSqueeze: () => pencilActionsRef.current.squeeze(),
+    });
+  }, [workspace]);
 
   const interactionRef = useRef<{
     screenToViewBox: typeof screenToViewBox;
@@ -252,6 +322,8 @@ export default function FormationEditor({
       const pinch = (evt: GestureResponderEvent) => {
         const touches = evt.nativeEvent.touches;
         if (!interactionRef.current!.workspace || !touches || touches.length < 2) return false;
+        // 笔正在用时，两个触点多半是笔加手掌，不是双指缩放。
+        if (penActive(penRef.current, Date.now())) return false;
         const [a, b] = touches;
         const distance = Math.hypot(a.pageX - b.pageX, a.pageY - b.pageY);
         const x = (a.pageX + b.pageX) / 2;
@@ -280,20 +352,20 @@ export default function FormationEditor({
         }
         return true;
       };
-      const pointFromEvent = (evt: GestureResponderEvent, allowOutside = false) => {
-        const event = evt.nativeEvent;
-        return interactionRef.current!.screenToViewBox(
-          event.pageX, event.pageY, (event as any).clientX, (event as any).clientY,
-          { locationX: event.locationX, locationY: event.locationY, allowOutside },
+      const pointFrom = (point: StageTouchPoint, allowOutside = false) =>
+        interactionRef.current!.screenToViewBox(
+          point.pageX, point.pageY, (point as any).clientX, (point as any).clientY,
+          { locationX: point.locationX, locationY: point.locationY, allowOutside },
         );
-      };
-      const updateGesture = (evt: GestureResponderEvent) => {
+      /** follow：几个触点同时在屏幕上时，只跟着笔的那一个（手掌不算）。 */
+      const updateGesture = (evt: GestureResponderEvent, follow?: StageTouchPoint) => {
         const drag = dragRef.current;
-        if (!drag || drag.formationId !== interactionRef.current!.selectedFormationId || evt.nativeEvent.touches?.length > 1) {
+        if (!drag || drag.formationId !== interactionRef.current!.selectedFormationId || (!follow && evt.nativeEvent.touches?.length > 1)) {
           cancelGesture();
           return null;
         }
-        const { pageX, pageY } = evt.nativeEvent;
+        const point = follow ?? evt.nativeEvent;
+        const { pageX, pageY } = point;
         // Selection can move/resize the stage by showing controls or scrollbars.
         // Freeze its scale at grant; only the pointer's global movement is a drag.
         const pt = [pageX, pageY, drag.startPageX, drag.startPageY].every(Number.isFinite)
@@ -302,7 +374,7 @@ export default function FormationEditor({
             x: drag.startX + (pageX - drag.startPageX) / drag.stageWidth,
             y: drag.startY + (pageY - drag.startPageY) / drag.stageHeight,
           }
-          : pointFromEvent(evt, true);
+          : pointFrom(point, true);
         if (!pt) return null;
         if (Math.hypot(pt.x - drag.startX, pt.y - drag.startY) * 100 > DRAG_THRESHOLD) {
           drag.hasMoved = true;
@@ -314,69 +386,152 @@ export default function FormationEditor({
         } : null;
         return { drag, pt, position };
       };
+      /** 一次操作从这个触点开始：选中、准备拖动、长按计时。pen = 用的是 Apple Pencil，判定半径小一些。 */
+      const begin = (point: StageTouchPoint, pen: boolean) => {
+        const current = interactionRef.current!;
+        const pt = pointFrom(point);
+        if (!pt || !current.selectedFormationId) return;
+        const nearest = current.findNearestDancer(pt.x * 100, pt.y * 100, pen ? PEN_HIT_RADIUS : undefined);
+        const ids = nearest ? current.selectedIds.includes(nearest.id) ? current.selectedIds : [...current.selectedIds, nearest.id] : [];
+        const bounds = (stageRef.current as HTMLDivElement | null)?.getBoundingClientRect?.()
+          ?? stageLayoutRef.current;
+        dragRef.current = {
+          formationId: current.selectedFormationId,
+          dancer: nearest,
+          startX: pt.x,
+          startY: pt.y,
+          startPageX: point.pageX,
+          startPageY: point.pageY,
+          stageWidth: bounds.width,
+          stageHeight: bounds.height,
+          hasMoved: false,
+          group: current.dancers.filter(d => ids.includes(d.id)),
+          wasSelected: nearest ? current.selectedIds.includes(nearest.id) : false,
+          box: false,
+          consumed: false,
+          touchId: point.identifier,
+          pen,
+        };
+        setSelectedDancerId(nearest?.id ?? null);
+        if (current.workspace) { setSelectedIds(ids); setTool(null); }
+        if (nearest) {
+          if (current.workspace) setAdding(false);
+          if (Platform.OS === "ios" && current.hapticsEnabled) {
+            // Haptic availability must not block selection or dragging.
+            void Haptics.selectionAsync().catch(() => {});
+          }
+          longPressTimerRef.current = setTimeout(() => {
+            if (dragRef.current && !dragRef.current.hasMoved) {
+              if (interactionRef.current!.workspace) {
+                dragRef.current.consumed = true;
+                setTool("dancers");
+                return;
+              }
+              // Consume the gesture before the asynchronous delete dialog.
+              dragRef.current = null;
+              interactionRef.current!.confirmDelete(nearest.id);
+            }
+          }, LONG_PRESS_DELAY);
+        } else if (current.workspace && !current.adding) {
+          longPressTimerRef.current = setTimeout(() => {
+            if (dragRef.current && !dragRef.current.hasMoved) {
+              dragRef.current.box = true;
+              setSelectedIds([]);
+              setSelectionBox({ x: pt.x * 100, y: pt.y * 100, width: 0, height: 0 });
+            }
+          }, LONG_PRESS_DELAY);
+        }
+      };
+      /**
+       * 笔在用时落下的触点：等指针事件说清是笔还是手掌再开始（指针事件和触摸几乎同时到）。
+       * final = 已经松手，再对不上就当手掌。返回 false 表示还没有结论、继续等。
+       */
+      const resolvePending = (final: boolean) => {
+        const pending = pendingStartRef.current;
+        if (!pending) return true;
+        const kind = kindAt(penRef.current, pending.pageX, pending.pageY);
+        if (!kind && !final) return false;
+        pendingStartRef.current = null;
+        if (kind === "pen" || kind === "mouse") begin(pending, kind === "pen");
+        else rejectedRef.current = true;
+        return true;
+      };
+      resolvePendingRef.current = () => { resolvePending(false); };
+      /** 松手（或笔抬起）：按最后的位置落下拖动 / 框选 / 添加。 */
+      const finish = (evt: GestureResponderEvent, follow?: StageTouchPoint) => {
+        const update = updateGesture(evt, follow);
+        cancelGesture();
+        if (!update) return;
+        const { drag, pt, position } = update;
+        const current = interactionRef.current!;
+        if (current.workspace) {
+          if (drag.box) {
+            setSelectedIds(current.dancers.filter(d => d.x >= Math.min(drag.startX, pt.x) * 100 && d.x <= Math.max(drag.startX, pt.x) * 100 && d.y >= Math.min(drag.startY, pt.y) * 100 && d.y <= Math.max(drag.startY, pt.y) * 100).map(d => d.id));
+          } else if (drag.dancer && drag.hasMoved) {
+            let dx = (pt.x - drag.startX) * 100;
+            let dy = (pt.y - drag.startY) * 100;
+            if (current.snap) {
+              dx = Math.round((drag.dancer.x + dx) / (100 / 14)) * (100 / 14) - drag.dancer.x;
+              dy = Math.round((drag.dancer.y + dy) / 12.5) * 12.5 - drag.dancer.y;
+            }
+            const moved = drag.group.map(d => ({ ...d, x: Math.round((d.x + dx) * 100) / 100, y: Math.round((d.y + dy) * 100) / 100 }));
+            if (pt.x >= 0 && pt.x <= 1 && pt.y >= 0 && pt.y <= 1 && moved.every(d => d.x >= 0 && d.x <= 100 && d.y >= 0 && d.y <= 100)) current.updateDancers(moved);
+          } else if (drag.dancer && drag.wasSelected && !drag.consumed) {
+            setSelectedIds(current.selectedIds.filter(id => id !== drag.dancer!.id));
+          } else if (!drag.dancer && !drag.hasMoved && current.adding) {
+            current.addDancer(current.snap ? Math.round(pt.x * 14) / 14 : pt.x, current.snap ? Math.round(pt.y * 8) / 8 : pt.y);
+          }
+          return;
+        }
+        if (drag.dancer && position) {
+          current.moveDancer(drag.dancer.id, position.x / 100, position.y / 100);
+        } else if (!drag.dancer && !drag.hasMoved && pt.x >= 0 && pt.x <= 1 && pt.y >= 0 && pt.y <= 1) {
+          if (!current.findNearestDancer(pt.x * 100, pt.y * 100)) {
+            current.addDancer(pt.x, pt.y);
+          }
+        }
+      };
       return PanResponder.create({
         onStartShouldSetPanResponder: () => true,
         onMoveShouldSetPanResponder: () => true,
 
         onPanResponderGrant: (evt: GestureResponderEvent) => {
           cancelGesture();
-          if (pinch(evt)) return;
-          const current = interactionRef.current!;
-          const pt = pointFromEvent(evt);
-          if (!pt || !current.selectedFormationId || evt.nativeEvent.touches?.length > 1) return;
-          const nearest = current.findNearestDancer(pt.x * 100, pt.y * 100);
-          const ids = nearest ? current.selectedIds.includes(nearest.id) ? current.selectedIds : [...current.selectedIds, nearest.id] : [];
-          const bounds = (stageRef.current as HTMLDivElement | null)?.getBoundingClientRect?.()
-            ?? stageLayoutRef.current;
-          dragRef.current = {
-            formationId: current.selectedFormationId,
-            dancer: nearest,
-            startX: pt.x,
-            startY: pt.y,
-            startPageX: evt.nativeEvent.pageX,
-            startPageY: evt.nativeEvent.pageY,
-            stageWidth: bounds.width,
-            stageHeight: bounds.height,
-            hasMoved: false,
-            group: current.dancers.filter(d => ids.includes(d.id)),
-            wasSelected: nearest ? current.selectedIds.includes(nearest.id) : false,
-            box: false,
-            consumed: false,
-          };
-          setSelectedDancerId(nearest?.id ?? null);
-          if (current.workspace) { setSelectedIds(ids); setTool(null); }
-          if (nearest) {
-            if (current.workspace) setAdding(false);
-            if (Platform.OS === "ios" && current.hapticsEnabled) {
-              // Haptic availability must not block selection or dragging.
-              void Haptics.selectionAsync().catch(() => {});
-            }
-            longPressTimerRef.current = setTimeout(() => {
-              if (dragRef.current && !dragRef.current.hasMoved) {
-                if (interactionRef.current!.workspace) {
-                  dragRef.current.consumed = true;
-                  setTool("dancers");
-                  return;
-                }
-                // Consume the gesture before the asynchronous delete dialog.
-                dragRef.current = null;
-                interactionRef.current!.confirmDelete(nearest.id);
-              }
-            }, LONG_PRESS_DELAY);
-          } else if (current.workspace && !current.adding) {
-            longPressTimerRef.current = setTimeout(() => {
-              if (dragRef.current && !dragRef.current.hasMoved) {
-                dragRef.current.box = true;
-                setSelectedIds([]);
-                setSelectionBox({ x: pt.x * 100, y: pt.y * 100, width: 0, height: 0 });
-              }
-            }, LONG_PRESS_DELAY);
+          if (penActive(penRef.current, Date.now())) {
+            // 笔正在用：这一下可能是笔落下，也可能是手掌碰到。先认清再开始。
+            const touch = evt.nativeEvent;
+            pendingStartRef.current = {
+              pageX: touch.pageX, pageY: touch.pageY, locationX: touch.locationX, locationY: touch.locationY,
+              identifier: touch.identifier, clientX: (touch as any).clientX, clientY: (touch as any).clientY,
+            };
+            resolvePending(false);
+            return;
           }
+          if (pinch(evt)) return;
+          if (evt.nativeEvent.touches?.length > 1) return;
+          begin(evt.nativeEvent, false);
         },
 
         onPanResponderMove: (evt: GestureResponderEvent) => {
-          if (pinch(evt) || pinchRef.current) return;
-          const update = updateGesture(evt);
+          if (pendingStartRef.current && !resolvePending(false)) return;
+          const touches = evt.nativeEvent.touches;
+          const penTouch = pickPenTouch(penRef.current, touches);
+          if (rejectedRef.current) {
+            // 手掌先压着、笔后落下：从笔的位置重新开始，手掌继续不算。
+            if (!penTouch) return;
+            rejectedRef.current = false;
+            begin(penTouch, true);
+            return;
+          }
+          const follow = touches?.length > 1 ? penTouch : null;
+          if (follow && dragRef.current && dragRef.current.touchId !== follow.identifier) {
+            // 先落下的是手指 / 手掌，笔后来才到：改由笔重新开始。
+            cancelGesture();
+            begin(follow, true);
+            return;
+          }
+          if (!follow && (pinch(evt) || pinchRef.current)) return;
+          const update = updateGesture(evt, follow ?? undefined);
           if (interactionRef.current!.workspace && update) {
             const { drag, pt } = update;
             if (drag.box) setSelectionBox({ x: Math.min(drag.startX, pt.x) * 100, y: Math.min(drag.startY, pt.y) * 100, width: Math.abs(pt.x - drag.startX) * 100, height: Math.abs(pt.y - drag.startY) * 100 });
@@ -392,43 +547,25 @@ export default function FormationEditor({
           }
         },
 
+        onPanResponderEnd: (evt: GestureResponderEvent) => {
+          // 笔抬起、手掌还压着：不等手掌离开，就按笔最后的位置结束这一下；之后这只手掌不再算操作。
+          const drag = dragRef.current;
+          const lifted = evt.nativeEvent;
+          if (!drag?.pen || !(lifted.touches?.length > 0) || lifted.identifier !== drag.touchId) return;
+          finish(evt, lifted);
+          rejectedRef.current = true;
+        },
+
         onPanResponderRelease: (evt: GestureResponderEvent) => {
           if (pinchRef.current) { cancelGesture(); return; }
-          const update = updateGesture(evt);
-          cancelGesture();
-          if (!update) return;
-          const { drag, pt, position } = update;
-          const current = interactionRef.current!;
-          if (current.workspace) {
-            if (drag.box) {
-              setSelectedIds(current.dancers.filter(d => d.x >= Math.min(drag.startX, pt.x) * 100 && d.x <= Math.max(drag.startX, pt.x) * 100 && d.y >= Math.min(drag.startY, pt.y) * 100 && d.y <= Math.max(drag.startY, pt.y) * 100).map(d => d.id));
-            } else if (drag.dancer && drag.hasMoved) {
-              let dx = (pt.x - drag.startX) * 100;
-              let dy = (pt.y - drag.startY) * 100;
-              if (current.snap) {
-                dx = Math.round((drag.dancer.x + dx) / (100 / 14)) * (100 / 14) - drag.dancer.x;
-                dy = Math.round((drag.dancer.y + dy) / 12.5) * 12.5 - drag.dancer.y;
-              }
-              const moved = drag.group.map(d => ({ ...d, x: Math.round((d.x + dx) * 100) / 100, y: Math.round((d.y + dy) * 100) / 100 }));
-              if (pt.x >= 0 && pt.x <= 1 && pt.y >= 0 && pt.y <= 1 && moved.every(d => d.x >= 0 && d.x <= 100 && d.y >= 0 && d.y <= 100)) current.updateDancers(moved);
-            } else if (drag.dancer && drag.wasSelected && !drag.consumed) {
-              setSelectedIds(current.selectedIds.filter(id => id !== drag.dancer!.id));
-            } else if (!drag.dancer && !drag.hasMoved && current.adding) {
-              current.addDancer(current.snap ? Math.round(pt.x * 14) / 14 : pt.x, current.snap ? Math.round(pt.y * 8) / 8 : pt.y);
-            }
-            return;
-          }
-          if (drag.dancer && position) {
-            current.moveDancer(drag.dancer.id, position.x / 100, position.y / 100);
-          } else if (!drag.dancer && !drag.hasMoved && pt.x >= 0 && pt.x <= 1 && pt.y >= 0 && pt.y <= 1) {
-            if (!current.findNearestDancer(pt.x * 100, pt.y * 100)) {
-              current.addDancer(pt.x, pt.y);
-            }
-          }
+          if (pendingStartRef.current) resolvePending(true);
+          if (rejectedRef.current) { cancelGesture(); return; }
+          finish(evt);
         },
 
         onPanResponderTerminate: cancelGesture,
-        onPanResponderTerminationRequest: () => false,
+        // 认出是手掌（或还没认清）时让出去：手掌压在舞台上时，笔仍然点得到旁边的按钮。
+        onPanResponderTerminationRequest: () => rejectedRef.current || pendingStartRef.current !== null,
       });
     },
     [cancelGesture, clearLongPress],
@@ -473,6 +610,28 @@ export default function FormationEditor({
     addDancer, moveDancer, confirmDelete: handleDeleteConfirm,
     workspace, selectedIds, dancers, adding, snap, hapticsEnabled, zoom, pan, updateDancers,
   };
+
+  /* ── 指针事件：分清笔 / 手指 / 鼠标，悬停预览 ─────────────── */
+
+  const stagePointer = (phase: PointerPhase) => (event: StagePointerEvent) => {
+    const e = event.nativeEvent;
+    const kind = pointerKind(e.pointerType);
+    if (!kind) return;
+    const x = typeof e.pageX === "number" && Number.isFinite(e.pageX) ? e.pageX : e.clientX ?? Number.NaN;
+    const y = typeof e.pageY === "number" && Number.isFinite(e.pageY) ? e.pageY : e.clientY ?? Number.NaN;
+    notePointer(penRef.current, phase, { id: e.pointerId, kind, x, y }, Date.now());
+    if (phase === "down") resolvePendingRef.current();
+    const touching = penRef.current.down.has(e.pointerId) || (e.buttons ?? 0) > 0;
+    if (phase === "move" && kind !== "touch" && !touching) {
+      // 笔悬停（支持悬停的 iPad）或鼠标移动：标出会点到谁、要放下的位置。
+      const pt = screenToViewBox(x, y, e.clientX ?? Number.NaN, e.clientY ?? Number.NaN, { locationX: e.offsetX, locationY: e.offsetY });
+      const next = pt ? { x: Math.round(pt.x * 1000) / 10, y: Math.round(pt.y * 1000) / 10, kind } : null;
+      setHover(current => current?.x === next?.x && current?.y === next?.y && current?.kind === next?.kind ? current : next);
+    } else if (phase !== "move") {
+      setHover(current => current ? null : current);
+    }
+  };
+  const hoverDancer = hover ? findNearestDancer(hover.x, hover.y, hover.kind === "pen" ? PEN_HIT_RADIUS : undefined) : null;
 
   /* ── 右键删除（Web） ──────────────────────────────────── */
 
@@ -569,6 +728,15 @@ export default function FormationEditor({
       else Alert.alert("删除舞者", `从当前队形删除 ${selection.length} 名舞者？可撤销。`, [{ text: "取消", style: "cancel" }, { text: "删除", style: "destructive", onPress: remove }]);
     };
     const startAdding = () => { cancelGesture(); setAdding(true); setSelectedIds([]); setTool(null); };
+    pencilActionsRef.current = {
+      // 双击笔杆：在「放舞者」和平常的点选 / 拖动之间切换（相当于换工具，不改任何站位）。
+      tap: () => { if (adding) { setAdding(false); cancelGesture(); } else startAdding(); },
+      // 捏一下（Pencil Pro）：开关工具面板。
+      squeeze: () => setTool(current => current ? null : "dancers"),
+    };
+    const hoverLabel = hoverDancer && !adding && !selection.length && !selectionBox
+      ? `${hoverDancer.name === String(hoverDancer.id) ? `${hoverDancer.id} 号` : `${hoverDancer.id} 号 ${hoverDancer.name}`} · X ${hoverDancer.x.toFixed(1)} · Y ${hoverDancer.y.toFixed(1)}`
+      : null;
     const next = editor.nextDancer;
     const nextLabel = next.name === String(next.id) ? `${next.id} 号` : `${next.id} 号 ${next.name}`;
     const selectionAction = (label: string, icon: string, onPress: () => void) => (
@@ -577,10 +745,27 @@ export default function FormationEditor({
         <Feather name={icon as any} size={20} color="white" />
       </Pressable>
     );
-    return <View style={workspaceStyles.root}>
+    const toolbar = <ScrollView testID="formation-main-toolbar" horizontal={!toolRail} style={toolRail ? workspaceStyles.toolsRail : workspaceStyles.tools} contentContainerStyle={toolRail ? workspaceStyles.toolsRailContent : [workspaceStyles.toolsContent, regular && workspaceStyles.toolsCentered]} showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={false}>
+        {tools.map(item => {
+          const active = activeTool === item.id;
+          return <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={item.label}
+            accessibilityHint="打开工具面板"
+            accessibilityState={{ selected: active }}
+            onPress={() => setTool(active ? null : item.id)}
+            style={({ pressed }) => [workspaceStyles.mainAction, toolRail && workspaceStyles.mainActionRail, pressed && { opacity: 0.65 }]}>
+            <View style={[workspaceStyles.actionIcon, active && workspaceStyles.actionIconActive]}>
+              <MaterialCommunityIcons name={item.icon} size={24} color="white" />
+            </View>
+            <Text style={[workspaceStyles.actionText, active && workspaceStyles.actionTextActive]}>{item.label}</Text>
+          </Pressable>;
+        })}
+      </ScrollView>;
+    return <View style={[workspaceStyles.root, toolRail && workspaceStyles.rootRail]}>
+      {/* 舞台这一栏一直包在同一个容器里：工具栏换到侧边或换回底部时，舞台、缩放、选中都不重建。 */}
+      <View style={workspaceStyles.main}>
       <View style={workspaceStyles.selectionRow}>
-        <Text style={[workspaceStyles.selectionBadge, !adding && !selection.length && !selectionBox && { opacity: 0 }]}>
-          {adding ? `点舞台放下 ${nextLabel}` : selectionBox ? "拖动框选舞者" : `${selection.length} 人已选`}
+        <Text style={[workspaceStyles.selectionBadge, !adding && !selection.length && !selectionBox && !hoverLabel && { opacity: 0 }]}>
+          {adding ? `点舞台放下 ${nextLabel}` : selectionBox ? "拖动框选舞者" : hoverLabel ?? `${selection.length} 人已选`}
         </Text>
         {!!selection.length && !adding && <View testID="formation-selection-actions" style={workspaceStyles.selectionActions}>
           {selection.length === 1 && selectionAction("编辑名称", "edit-3", () => { setEditingDancerId(selection[0].id); setEditName(selection[0].name); setTool("name"); })}
@@ -598,9 +783,18 @@ export default function FormationEditor({
                 {previousFormation.dancers.map(d => <DancerMarker key={`ghost-${d.id}`} dancer={d} isSelected={false} workspace />)}
               </G>}
               {stageDancers.map(d => <DancerMarker key={d.id} dancer={d} isSelected={selectedIds.includes(d.id)} workspace />)}
+              {hoverDancer && !adding && <G testID="formation-hover-ring" pointerEvents="none"
+                transform={`translate(${hoverDancer.x} ${hoverDancer.y}) scale(1 1.75) translate(${-hoverDancer.x} ${-hoverDancer.y})`}>
+                <Circle cx={hoverDancer.x} cy={hoverDancer.y} r={4.2} fill="none" stroke="#FFFFFF" strokeWidth={0.35} strokeDasharray="1 0.8" />
+              </G>}
+              {adding && hover && <G testID="formation-hover-ghost" opacity={0.45} pointerEvents="none">
+                <DancerMarker dancer={{ ...editor.nextDancer, x: hover.x, y: hover.y }} isSelected={false} workspace />
+              </G>}
               {selectionBox && <Rect {...selectionBox} fill="#2F80ED" fillOpacity={0.18} stroke="#FFFFFF" strokeWidth={0.3} />}
             </Svg>
-            <View testID="formation-stage-touch" ref={stageRef as any} onLayout={handleLayout} style={StyleSheet.absoluteFill} {...panResponder.panHandlers} />
+            <View testID="formation-stage-touch" ref={stageRef as any} onLayout={handleLayout} style={StyleSheet.absoluteFill} {...panResponder.panHandlers}
+              onPointerDown={stagePointer("down")} onPointerMove={stagePointer("move")} onPointerUp={stagePointer("up")}
+              onPointerCancel={stagePointer("cancel")} onPointerLeave={stagePointer("leave")} />
           </View>
           <Text pointerEvents="none" style={workspaceStyles.frontLabel}>观众</Text>
         </View>
@@ -635,26 +829,12 @@ export default function FormationEditor({
         </View>
       </View>
       {/* 工具面板锚在这个容器的顶部向下展开：只会盖住提示和队形条，盖不到上面的撤销 / 重做。 */}
-      <View testID="formation-tool-dock" style={workspaceStyles.dock}>
+      <View testID="formation-tool-dock" style={[workspaceStyles.dock, toolRail && workspaceStyles.dockRail]}>
       <Text style={workspaceStyles.hint} numberOfLines={1}>{adding ? `点舞台上的位置放下 ${nextLabel}，放完点“结束添加”`
         : dancers.length ? "点选舞者 · 拖动调整位置 · 长按空白框选 · 双指缩放" : "先添加舞者，或带入相邻队形的舞者"}</Text>
       {formationStrip}
       {adding && <Pressable accessibilityRole="button" accessibilityLabel="结束添加" onPress={() => { setAdding(false); cancelGesture(); }} style={workspaceStyles.done}><Text style={workspaceStyles.doneText}>结束添加</Text></Pressable>}
-      <ScrollView testID="formation-main-toolbar" horizontal style={workspaceStyles.tools} contentContainerStyle={workspaceStyles.toolsContent} showsHorizontalScrollIndicator={false}>
-        {tools.map(item => {
-          const active = activeTool === item.id;
-          return <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={item.label}
-            accessibilityHint="打开工具面板"
-            accessibilityState={{ selected: active }}
-            onPress={() => setTool(active ? null : item.id)}
-            style={({ pressed }) => [workspaceStyles.mainAction, pressed && { opacity: 0.65 }]}>
-            <View style={[workspaceStyles.actionIcon, active && workspaceStyles.actionIconActive]}>
-              <MaterialCommunityIcons name={item.icon} size={24} color="white" />
-            </View>
-            <Text style={[workspaceStyles.actionText, active && workspaceStyles.actionTextActive]}>{item.label}</Text>
-          </Pressable>;
-        })}
-      </ScrollView>
+      {toolRail ? null : toolbar}
       {tool && <FadeInView key={activeTool ?? tool} offset={-10} testID="formation-tool-panel" style={workspaceStyles.toolPanel}>
         <ScrollView horizontal contentContainerStyle={workspaceStyles.toolsContent} keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false}>
         <Pressable accessibilityRole="button" accessibilityLabel="关闭工具面板" onPress={() => setTool(null)} style={workspaceStyles.panelClose}><Feather name="x" size={20} color="white" /></Pressable>
@@ -694,6 +874,8 @@ export default function FormationEditor({
         </ScrollView>
       </FadeInView>}
       </View>
+      </View>
+      {toolRail ? toolbar : null}
     </View>;
   }
 
@@ -1148,6 +1330,8 @@ const WORKSPACE_CONTROL = "#232633";
 
 const workspaceStyles = StyleSheet.create({
   root: { flex: 1, backgroundColor: STUDIO_COLORS.background, minHeight: 0 },
+  rootRail: { flexDirection: "row" },
+  main: { flex: 1, minWidth: 0, minHeight: 0 },
   selectionRow: { height: 44, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
   selectionBadge: { color: STUDIO_COLORS.onAccent, backgroundColor: STUDIO_COLORS.accentFill, fontSize: 14, fontWeight: "700", paddingHorizontal: 14, paddingVertical: 5, borderRadius: 16, overflow: "hidden" },
   selectionActions: { flexDirection: "row", borderRadius: 22, backgroundColor: WORKSPACE_CONTROL },
@@ -1164,6 +1348,8 @@ const workspaceStyles = StyleSheet.create({
   frontLabel: { position: "absolute", bottom: -22, alignSelf: "center", color: STUDIO_COLORS.muted, fontSize: 12, fontWeight: "600" },
   hint: { textAlign: "center", color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 18, paddingTop: 2, paddingBottom: 4, paddingHorizontal: 16 },
   dock: { flexShrink: 0 },
+  // 工具栏挪到侧边后，底部只剩提示和队形条；留够工具面板（约 90 高）的位置，面板不伸出屏幕。
+  dockRail: { minHeight: 96 },
   snapToggle: { height: 44, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 12, borderRadius: 22, backgroundColor: WORKSPACE_CONTROL },
   snapToggleOn: { backgroundColor: STUDIO_COLORS.accentFill },
   snapText: { color: STUDIO_COLORS.text, fontSize: 12, fontWeight: "600" },
@@ -1174,6 +1360,11 @@ const workspaceStyles = StyleSheet.create({
   iconButton: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
   tools: { flexGrow: 0, flexShrink: 0, height: 92, backgroundColor: STUDIO_COLORS.surface, borderTopWidth: 1, borderTopColor: STUDIO_COLORS.hairline },
   toolsContent: { paddingHorizontal: 6, paddingTop: 8, paddingBottom: 10, gap: 2 },
+  toolsCentered: { flexGrow: 1, justifyContent: "center" },
+  toolsRail: { flexGrow: 0, flexShrink: 0, width: 80, backgroundColor: STUDIO_COLORS.surface, borderLeftWidth: 1, borderLeftColor: STUDIO_COLORS.hairline },
+  toolsRailContent: { flexGrow: 1, justifyContent: "center", alignItems: "center", paddingVertical: 8, gap: 2 },
+  // 8 个工具竖排约 510 高：Duo 横拿时大致放得下，再矮就在侧栏里上下滑。
+  mainActionRail: { height: 60, gap: 4 },
   mainAction: { width: 68, height: 74, alignItems: "center", justifyContent: "center", gap: 6 },
   toolPanel: { position: "absolute", top: 0, left: 8, right: 8, zIndex: 10, backgroundColor: STUDIO_COLORS.raised, borderRadius: 18, borderWidth: 1, borderColor: STUDIO_COLORS.hairline, elevation: 8, shadowColor: "#000", shadowOpacity: 0.4, shadowRadius: 18, shadowOffset: { width: 0, height: 8 } },
   panelClose: { minWidth: 44, minHeight: 44, alignSelf: "center", alignItems: "center", justifyContent: "center" },

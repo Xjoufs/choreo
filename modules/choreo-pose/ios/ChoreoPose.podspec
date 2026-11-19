@@ -23,5 +23,7 @@ Pod::Spec.new do |s|
   }
 
   s.dependency 'ExpoModulesCore'
+  # ChoreoPointerEvents.m 调 RCTSetDispatchW3CPointerEvents（React/RCTConstants.h），打开 Pencil 需要的 pointer 事件。
+  s.dependency 'React-Core'
   s.dependency 'MediaPipeTasksVision', '0.10.14'
 end

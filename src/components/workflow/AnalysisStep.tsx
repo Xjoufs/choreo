@@ -104,7 +104,8 @@ function Metric({ label, value }: { label: string; value: string }) {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, padding: STUDIO_SPACE.md, gap: STUDIO_SPACE.lg },
+  // iPad 上不铺满：最多 720 宽、居中（手机上 maxWidth 把它压回屏幕宽）。
+  container: { flex: 1, width: 720, maxWidth: "100%", alignSelf: "center", padding: STUDIO_SPACE.md, gap: STUDIO_SPACE.lg },
   reference: {
     maxHeight: 112,
     minHeight: 88,

@@ -1,5 +1,5 @@
 import { Feather } from "@expo/vector-icons";
-import { useCallback, useEffect, useMemo, useState, type ComponentProps } from "react";
+import { useCallback, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
 
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE } from "../../constants/theme";
@@ -11,6 +11,7 @@ import { useEditor, useEditorDispatch } from "../../state/useEditor";
 import type { Formation } from "../../types/formation";
 import type { FormationTransition } from "../../types/nativePose";
 import { formatTime, formatTimeRange } from "../../utils/formatTime";
+import { WIDE_MAX_WIDTH, screenLayout } from "../../utils/screenLayout";
 import VideoPanel from "../VideoPanel";
 import FormationReviewSequence from "./FormationReviewSequence";
 import IdentityCorrectionBar from "./IdentityCorrectionBar";
@@ -64,6 +65,14 @@ const MIN_ONE_SCREEN_HEIGHT = 600;
 const TIGHT_STAGE_HEIGHT = 220;
 /** 视频还没关联上时，画面区只留这么高。 */
 const VIDEO_PLACEHOLDER_HEIGHT = 120;
+/**
+ * 横着的大屏（iPad 横屏）左右两栏：左边视频 + 时间条 + 编号对照，右边队形图 + 操作。
+ * 左栏占的份额；视频最多占复核区这么高（左栏下面还要放时间条和对照）；矮于这个高度才整页滚。
+ */
+const SPLIT_MEDIA_FLEX = 1.25;
+const SPLIT_STAGE_FLEX = 1;
+const SPLIT_VIDEO_HEIGHT_SHARE = 0.62;
+const SPLIT_MIN_ONE_SCREEN_HEIGHT = 420;
 
 type ReviewLabelSource = Omit<Parameters<typeof buildReviewVideoLabels>[0], "currentTime">;
 
@@ -294,12 +303,26 @@ export default function ReviewStep({
   };
   const videoAspect = state.videoInfo?.width && state.videoInfo?.height
     ? state.videoInfo.width / state.videoInfo.height : 16 / 9;
-  const tight = area.height > 0 && area.height < MIN_ONE_SCREEN_HEIGHT;
-  const contentWidth = Math.min(area.width, 960);
+  // 按复核区实际量到的大小判断（不是整个窗口）：分屏、旋转后跟着变。
+  const sideBySide = screenLayout(area.width, area.height).sideBySide;
+  const tight = area.height > 0 && area.height < (sideBySide ? SPLIT_MIN_ONE_SCREEN_HEIGHT : MIN_ONE_SCREEN_HEIGHT);
+  const contentWidth = Math.min(area.width, sideBySide ? WIDE_MAX_WIDTH : 960);
+  const mediaWidth = sideBySide
+    ? (contentWidth - STUDIO_SPACE.xs) * SPLIT_MEDIA_FLEX / (SPLIT_MEDIA_FLEX + SPLIT_STAGE_FLEX)
+    : contentWidth;
   const videoHeight = !hasPlayableVideo && state.videoStatus !== "loading" ? VIDEO_PLACEHOLDER_HEIGHT
-    : contentWidth > 0 && area.height > 0
-      ? Math.round(Math.min(contentWidth / videoAspect, area.height * VIDEO_HEIGHT_SHARE))
+    : mediaWidth > 0 && area.height > 0
+      ? Math.round(Math.min(mediaWidth / videoAspect, area.height * (sideBySide ? SPLIT_VIDEO_HEIGHT_SHARE : VIDEO_HEIGHT_SHARE)))
       : 0;
+  /** 手机和竖着的 iPad 上下排（原样）；横屏大屏把视频这一组和队形这一组左右并排。
+   *  两种排法用同一套节点，只换方向：旋转、分屏、折叠屏开合时视频播放器不重建。 */
+  const splitColumns = (media: ReactNode, stage: ReactNode) => (
+    <View testID={sideBySide ? "review-side-by-side" : undefined}
+      style={[styles.split, sideBySide && styles.splitRow, tight && styles.columnTight]}>
+      <View style={sideBySide ? styles.splitMedia : styles.stackMedia}>{media}</View>
+      <View style={[sideBySide ? styles.splitStage : styles.stackStage, !sideBySide && tight && styles.columnTight]}>{stage}</View>
+    </View>
+  );
 
   const pendingCount = reviewPresentation.affectedFormationCount;
   const title = state.reviewSource === "preview" && emptyPreview ? "未生成可用队形"
@@ -340,7 +363,7 @@ export default function ReviewStep({
     : undefined;
 
   const body = (
-      <View style={[styles.column, tight && styles.columnTight]}>
+      <View style={[styles.column, sideBySide && styles.columnWide, tight && styles.columnTight]}>
         <View style={styles.heading}>
           <View style={styles.headingText}>
             <Text numberOfLines={1} style={styles.title}>{title}</Text>
@@ -433,6 +456,7 @@ export default function ReviewStep({
           </View>
         ) : null}
 
+        {splitColumns(<>
         <View style={styles.videoCard}>
           <ReviewVideo
             labelSource={reviewLabelSource}
@@ -482,7 +506,7 @@ export default function ReviewStep({
             />
           </View>
         ) : null}
-
+        </>, <>
         <View style={[styles.stageArea, tight && styles.stageAreaTight]}>
           {selectedFormation ? (
             <View style={styles.caption}>
@@ -552,11 +576,14 @@ export default function ReviewStep({
           onSnapshot={canSnapshot ? onSnapshotFormation : undefined}
           onCreate={canApplyAnalysis ? undefined : onCreateFormation}
         />
+        </>)}
       </View>
   );
   return (
     <View style={styles.root} onLayout={handleAreaLayout}>
-      {tight ? <ScrollView contentContainerStyle={styles.tightContent}>{body}</ScrollView> : body}
+      {/* 一直是同一个 ScrollView，放得下时不滚、内容正好一屏；放不下（矮屏、Duo 合上）才能滚。
+          折叠屏开合、旋转时不换外层节点，视频不重新载入。 */}
+      <ScrollView scrollEnabled={tight} bounces={tight} contentContainerStyle={tight ? styles.tightContent : styles.fillContent}>{body}</ScrollView>
     </View>
   );
 }
@@ -704,9 +731,18 @@ function formationForItem(
 const styles = StyleSheet.create({
   root: { flex: 1 },
   column: { flex: 1, width: "100%", maxWidth: 960, alignSelf: "center", gap: STUDIO_SPACE.xs, paddingBottom: STUDIO_SPACE.xs },
+  columnWide: { maxWidth: WIDE_MAX_WIDTH },
+  split: { flex: 1, minHeight: 0, gap: STUDIO_SPACE.xs },
+  splitRow: { flexDirection: "row" },
+  stackMedia: { gap: STUDIO_SPACE.xs },
+  stackStage: { flex: 1, minHeight: 0, gap: STUDIO_SPACE.xs },
+  splitMedia: { flex: SPLIT_MEDIA_FLEX, minWidth: 0, gap: STUDIO_SPACE.xs },
+  splitStage: { flex: SPLIT_STAGE_FLEX, minWidth: 0, gap: STUDIO_SPACE.xs },
   // 不写 flex: 0：网页上它等于 flex-basis 0，会把固定高度压没。
   columnTight: { flexGrow: 0, flexShrink: 0, flexBasis: "auto" },
   tightContent: { paddingBottom: STUDIO_SPACE.md },
+  // 放得下时内容区就是一屏高（不是 flexGrow），里面的队形图照旧按剩下的高度收放。
+  fillContent: { flex: 1 },
   stageAreaTight: { flexGrow: 0, flexShrink: 0, flexBasis: "auto", height: TIGHT_STAGE_HEIGHT },
   padded: { paddingHorizontal: STUDIO_SPACE.sm },
   heading: { flexDirection: "row", alignItems: "center", gap: STUDIO_SPACE.xs, paddingHorizontal: STUDIO_SPACE.sm },

@@ -10,7 +10,7 @@ const sourceRoot = process.env.FORMATION_EDITOR_SOURCE_ROOT || process.cwd();
 
 // Run the production component, hook and reducer. Only React scheduling and
 // native/DOM host surfaces are substituted; no gesture or history logic is mocked.
-function harness({ platform = "ios", workspace = false, screen = false, onUndo, onRedo, hapticError = null, dancers = [{ id: 1, name: "1", x: 50, y: 50 }] } = {}) {
+function harness({ platform = "ios", workspace = false, screen = false, onUndo, onRedo, hapticError = null, dancers = [{ id: 1, name: "1", x: 50, y: 50 }], windowSize = { width: 390, height: 844 }, project = {} } = {}) {
   let cursor = 0;
   const slots = [];
   let effects = [];
@@ -27,6 +27,7 @@ function harness({ platform = "ios", workspace = false, screen = false, onUndo, 
   let timerId = 0;
   const geometry = { x: 30, y: 180, width: 200, height: 200 };
   const listeners = new Map();
+  const pencil = { handlers: null };
   const window = { scrollX: 11, scrollY: 90, addEventListener(name, callback) { listeners.set(name, callback); }, removeEventListener(name) { listeners.delete(name); }, confirm: () => true };
   const stage = {
     measureInWindow(callback) { callback(geometry.x, geometry.y, geometry.width, geometry.height); },
@@ -71,7 +72,7 @@ function harness({ platform = "ios", workspace = false, screen = false, onUndo, 
     "react-native": {
       ...Object.fromEntries(["View", "Text", "TextInput", "Pressable", "ScrollView"].map((name) => [name, name])),
       StyleSheet: { create: (value) => value, absoluteFill: {}, hairlineWidth: 1 },
-      Platform: { OS: platform }, useWindowDimensions: () => ({ width: 390, height: 844 }),
+      Platform: { OS: platform }, useWindowDimensions: () => windowSize,
       PanResponder: { create(value) { handlers = value; creations++; return { panHandlers: value }; } },
       Alert: { alert: (...args) => alerts.push(args) },
     },
@@ -83,9 +84,11 @@ function harness({ platform = "ios", workspace = false, screen = false, onUndo, 
     Header: { __esModule: true, default: "Header" },
     VideoPanel: { __esModule: true, default: "VideoPanel" },
     FormationEditor: { __esModule: true, default: "FormationEditor" },
-    "react-native-svg": { __esModule: true, default: "Svg", Text: "SvgText", Rect: "Rect", Line: "Line", G: "G" },
+    "react-native-svg": { __esModule: true, default: "Svg", Text: "SvgText", Rect: "Rect", Line: "Line", G: "G", Circle: "Circle" },
     useChoreography: { useChoreography: () => ({ state, dispatch }) },
     DancerMarker: { __esModule: true, default: "DancerMarker" },
+    // Apple Pencil 双击 / 捏一下：原生模块在平台边界，这里记下编辑区订阅的回调，由测试直接触发。
+    pencil: { subscribePencilGestures(callbacks) { pencil.handlers = callbacks; return () => { pencil.handlers = null; }; } },
     FormationStageBackdrop: { __esModule: true, default: "FormationStageBackdrop" },
   };
   const cache = new Map();
@@ -118,7 +121,7 @@ function harness({ platform = "ios", workspace = false, screen = false, onUndo, 
   state = { ...stateModule.initialChoreographyState, selectedFormationId: "f1", choreography: {
     ...stateModule.initialChoreographyState.choreography,
     formations: [{ formationId: "f1", name: "Manual", videoTime: 0, dancers, isManuallyEdited: true, isAIGenerated: false }],
-  } };
+  }, ...project };
   const component = load(screen ? "src/screens/FormationEditorScreen.tsx" : "src/components/FormationEditor.tsx").default;
   function render() {
     cursor = 0; effects = [];
@@ -135,7 +138,7 @@ function harness({ platform = "ios", workspace = false, screen = false, onUndo, 
   render();
   (nodes().find((node) => node.props.testID === "formation-stage-touch") ?? nodes().find((node) => node.props.onLayout))?.props.onLayout({ nativeEvent: { layout: geometry } });
   return {
-    render, nodes, dispatch, actions, alerts, haptics, routes, geometry, window, listeners,
+    render, nodes, dispatch, actions, alerts, haptics, routes, geometry, window, listeners, pencil,
     get state() { return state; }, get handlers() { return handlers; }, get creations() { return creations; },
     dancer() { return state.choreography.formations.find((f) => f.formationId === state.selectedFormationId)?.dancers[0]; },
     marker() { return nodes().find((node) => node.type === "DancerMarker")?.props.dancer; },
@@ -630,3 +633,176 @@ for (const platform of ["ios", "web"]) {
     assert.equal(h.state.formationEditHistoryPast.length, 1);
   });
 }
+
+/* ── Apple Pencil：指针事件（pointerType）只在平台边界替换，PanResponder、命中和提交都是真实现。 ── */
+
+const stageLayer = (h) => h.nodes().find((node) => node.props.testID === "formation-stage-touch");
+const POINTER_HANDLERS = { down: "onPointerDown", move: "onPointerMove", up: "onPointerUp", cancel: "onPointerCancel", leave: "onPointerLeave" };
+function pointer(h, phase, x, y, { id = 1, type = "pen", buttons = 0 } = {}) {
+  const { pageX, pageY, locationX, locationY } = h.point(x, y).nativeEvent;
+  stageLayer(h).props[POINTER_HANDLERS[phase]]({ nativeEvent: {
+    pointerId: id, pointerType: type, pageX, pageY, clientX: pageX, clientY: pageY, offsetX: locationX, offsetY: locationY, buttons,
+  } });
+  h.render();
+}
+/** 一次触摸事件：changed 是这次变化的触点 [x, y, id]，active 是此刻还在屏幕上的全部触点。 */
+function touchEvent(h, changed, active) {
+  const at = ([x, y, id]) => ({ ...h.point(x, y).nativeEvent, identifier: id, touches: undefined });
+  return { nativeEvent: { ...at(changed), touches: active.map(at) } };
+}
+const texts = (h) => h.nodes().filter((node) => node.type === "Text").map((node) => [node.props.children].flat(Infinity).join(""));
+
+test("Pencil hover rings the dancer the pen would pick and previews where a new dancer lands, without editing", () => {
+  const h = harness({ workspace: true, dancers: [{ id: 1, name: "1", x: 50, y: 50 }, { id: 2, name: "2", x: 20, y: 30 }] });
+  pointer(h, "move", 51, 50);
+  assert.ok(h.nodes().find((node) => node.props.testID === "formation-hover-ring"), "hovering near 1 号 rings it");
+  assert.ok(texts(h).includes("1 号 · X 50.0 · Y 50.0"), "and names it with its position");
+  pointer(h, "move", 80, 80);
+  assert.equal(h.nodes().find((node) => node.props.testID === "formation-hover-ring"), undefined, "nothing under the pen: no ring");
+  press(h, "舞者");
+  press(h, "添加舞者");
+  pointer(h, "move", 70, 60);
+  const ghost = h.nodes().find((node) => node.props.testID === "formation-hover-ghost");
+  assert.ok(ghost, "in add mode the next dancer follows the pen");
+  const preview = h.nodes(ghost).find((node) => node.type === "DancerMarker").props.dancer;
+  assert.deepEqual([preview.id, preview.x, preview.y], [3, 70, 60]);
+  pointer(h, "leave", 70, 60);
+  assert.equal(h.nodes().find((node) => node.props.testID === "formation-hover-ghost"), undefined, "the preview goes when the pen leaves");
+  assert.equal(h.actions.length, 0, "hovering never edits the formation");
+});
+
+test("while the Pencil is in use a palm on the stage neither drags, adds nor zooms, and does not hold the touch", () => {
+  const h = harness({ workspace: true });
+  pointer(h, "move", 10, 10);
+  h.handlers.onPanResponderGrant(touchEvent(h, [50, 50, 0], [[50, 50, 0]]));
+  pointer(h, "down", 50, 50, { id: 5, type: "touch" });
+  assert.equal(h.handlers.onPanResponderTerminationRequest(), true, "a recognised palm lets a button take the touch");
+  h.handlers.onPanResponderMove(touchEvent(h, [70, 70, 0], [[70, 70, 0], [20, 80, 2]])); h.render();
+  h.handlers.onPanResponderRelease(touchEvent(h, [70, 70, 0], [])); h.render();
+  assert.deepEqual([h.dancer().x, h.dancer().y], [50, 50]);
+  assert.equal(h.actions.length, 0);
+  assert.ok(texts(h).includes("100%"), "two contacts while the pen is in use are not a pinch");
+});
+
+test("with the palm resting on the stage the Pencil still drags a dancer, and lifting the pen commits at once", () => {
+  const h = harness({ workspace: true });
+  pointer(h, "move", 10, 90);
+  h.handlers.onPanResponderGrant(touchEvent(h, [90, 90, 0], [[90, 90, 0]]));
+  pointer(h, "down", 90, 90, { id: 5, type: "touch" });
+  pointer(h, "down", 50, 50);
+  h.handlers.onPanResponderMove(touchEvent(h, [50, 50, 1], [[90, 90, 0], [50, 50, 1]])); h.render();
+  pointer(h, "move", 60, 55, { buttons: 1 });
+  h.handlers.onPanResponderMove(touchEvent(h, [60, 55, 1], [[90, 90, 0], [60, 55, 1]])); h.render();
+  assert.equal(h.actions.length, 0, "dragging only previews");
+  pointer(h, "up", 60, 55);
+  h.handlers.onPanResponderEnd(touchEvent(h, [60, 55, 1], [[90, 90, 0]])); h.render();
+  assert.deepEqual([h.dancer().x, h.dancer().y], [60, 55], "the pen's drag lands where the pen lifted");
+  assert.equal(h.state.formationEditHistoryPast.length, 1);
+  h.handlers.onPanResponderMove(touchEvent(h, [95, 95, 0], [[95, 95, 0]])); h.render();
+  h.handlers.onPanResponderRelease(touchEvent(h, [95, 95, 0], [])); h.render();
+  assert.deepEqual([h.dancer().x, h.dancer().y], [60, 55], "the palm leaving afterwards changes nothing");
+  assert.equal(h.state.formationEditHistoryPast.length, 1);
+});
+
+test("the Pencil picks dancers more precisely than a finger", () => {
+  // 舞台 200×200：(50,50) 和 (58,50) 中间偏右 1 点处，手指（22）能选到，笔（12）只在真的点在附近时选。
+  const finger = harness({ workspace: true });
+  tap(finger, 59, 50);
+  assert.equal(finger.nodes().find((node) => node.props.testID === "formation-selection-actions") !== undefined, true, "a finger 18 points away still grabs 1 号");
+  const pen = harness({ workspace: true });
+  pointer(pen, "move", 59, 50);
+  pen.handlers.onPanResponderGrant(touchEvent(pen, [59, 50, 0], [[59, 50, 0]]));
+  pointer(pen, "down", 59, 50);
+  pen.handlers.onPanResponderRelease(touchEvent(pen, [59, 50, 0], [])); pen.render();
+  assert.equal(pen.nodes().find((node) => node.props.testID === "formation-selection-actions"), undefined, "the pen 18 points away selects nothing");
+  pointer(pen, "move", 52, 50);
+  pen.handlers.onPanResponderGrant(touchEvent(pen, [52, 50, 0], [[52, 50, 0]]));
+  pointer(pen, "down", 52, 50);
+  pen.handlers.onPanResponderRelease(touchEvent(pen, [52, 50, 0], [])); pen.render();
+  assert.ok(pen.nodes().find((node) => node.props.testID === "formation-selection-actions"), "4 points away it does");
+});
+
+test("Pencil double-tap toggles placing dancers; squeeze opens and closes the tools; neither moves anyone", () => {
+  const h = harness({ workspace: true });
+  assert.ok(h.pencil.handlers, "the workspace listens for Pencil gestures");
+  h.pencil.handlers.onTap(); h.render();
+  assert.ok(texts(h).includes("点舞台放下 2 号"));
+  tap(h, 20, 20);
+  assert.equal(h.state.choreography.formations[0].dancers.length, 2, "while placing, a tap adds the next dancer");
+  h.pencil.handlers.onTap(); h.render();
+  assert.equal(texts(h).some((text) => text.startsWith("点舞台放下")), false, "double-tap again goes back to normal editing");
+  tap(h, 80, 80);
+  assert.equal(h.state.choreography.formations[0].dancers.length, 2, "a blank tap no longer adds");
+  h.pencil.handlers.onSqueeze(); h.render();
+  assert.ok(h.nodes().find((node) => node.props.testID === "formation-tool-panel"));
+  h.pencil.handlers.onSqueeze(); h.render();
+  assert.equal(h.nodes().find((node) => node.props.testID === "formation-tool-panel"), undefined);
+  assert.deepEqual([h.dancer().x, h.dancer().y], [50, 50]);
+  h.unmount();
+  assert.equal(h.pencil.handlers, null, "leaving the editor stops listening");
+});
+
+test("iPad: landscape puts the video reference beside the stage; portrait enlarges it; phones keep the small strip", () => {
+  const withVideo = { videoInfo: { uri: "file:///dance.mov", duration: 40, width: 1280, height: 720 }, videoStatus: "loaded" };
+  const landscape = harness({ screen: true, windowSize: { width: 1180, height: 820 }, project: withVideo });
+  const split = landscape.nodes().find((node) => node.props.testID === "formation-editor-split");
+  assert.ok(split, "landscape iPad: video and stage side by side");
+  const [videoPane, editorPane] = landscape.nodes(split).filter((node) => node !== split && node.type === "View" && (node.props.onLayout || node.props.children?.type === "FormationEditor"));
+  assert.equal(landscape.nodes(videoPane).some((node) => node.type === "VideoPanel"), true);
+  assert.equal(landscape.nodes(editorPane).some((node) => node.type === "FormationEditor"), true);
+  videoPane.props.onLayout({ nativeEvent: { layout: { width: 460, height: 600 } } });
+  landscape.render();
+  assert.equal(landscape.nodes().find((node) => node.type === "VideoPanel").props.fillHeight, 259, "the video fills its column width (460 / 16:9)");
+
+  const portrait = harness({ screen: true, windowSize: { width: 820, height: 1180 }, project: withVideo });
+  assert.equal(portrait.nodes().find((node) => node.props.testID === "formation-editor-split"), undefined);
+  assert.equal(portrait.nodes().find((node) => node.type === "VideoPanel").props.fillHeight, 260, "portrait iPad: about a fifth of the screen, not a 96-point strip");
+
+  const phone = harness({ screen: true, project: withVideo });
+  assert.equal(phone.nodes().find((node) => node.props.testID === "formation-editor-split"), undefined);
+  assert.equal(phone.nodes().find((node) => node.type === "VideoPanel").props.fillHeight, undefined, "phones keep the compact strip");
+});
+
+// React 只在节点留在树里同一位置时才保留组件（以及里面的视频播放器、缩放和选中）；换位置就会拆掉重建。
+function placeOf(node, predicate, trail = "") {
+  if (Array.isArray(node)) {
+    for (let i = 0; i < node.length; i += 1) {
+      const found = placeOf(node[i], predicate, `${trail}[${i}]`);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (!node || typeof node !== "object") return null;
+  const here = `${trail}/${String(node.type)}`;
+  return predicate(node) ? here : placeOf(node.props?.children, predicate, here);
+}
+
+test("turning the iPad or opening / closing an iPhone Duo keeps the same video player and editor instead of rebuilding them", () => {
+  const withVideo = { videoInfo: { uri: "file:///dance.mov", duration: 40, width: 1280, height: 720 }, videoStatus: "loaded" };
+  const sizes = [[390, 844], [466, 678], [669, 951], [951, 669], [1180, 820], [820, 1180]];
+  const places = sizes.map(([width, height]) => {
+    const tree = harness({ screen: true, windowSize: { width, height }, project: withVideo }).render();
+    return ["VideoPanel", "FormationEditor"].map((type) => placeOf(tree, (node) => node.type === type));
+  });
+  assert.ok(places[0].every(Boolean), `${places[0]}`);
+  places.forEach((place, index) => assert.deepEqual(place, places[0], `${sizes[index]}: same place in the tree as on a phone`));
+});
+
+test("short, wide windows (landscape iPad, open iPhone Duo held sideways) move the tools to a side rail; the stage is not rebuilt", () => {
+  const bar = (h) => h.nodes().find((node) => node.props.testID === "formation-main-toolbar");
+  const dock = (h) => h.nodes().find((node) => node.props.testID === "formation-tool-dock");
+  const stagePlace = (h) => placeOf(h.render(), (node) => node.props?.testID === "formation-workspace-viewport");
+  const phone = harness({ workspace: true });
+  assert.notEqual(bar(phone).props.horizontal, false, "phones keep the bottom tool bar");
+  assert.ok(phone.nodes(dock(phone)).includes(bar(phone)));
+  for (const windowSize of [{ width: 951, height: 669 }, { width: 1180, height: 820 }]) {
+    const wide = harness({ workspace: true, windowSize });
+    assert.equal(bar(wide).props.horizontal, false, `${windowSize.width}x${windowSize.height}: a vertical rail`);
+    assert.equal(wide.nodes(dock(wide)).includes(bar(wide)), false, "beside the stage, not under it");
+    assert.equal(stagePlace(wide), stagePlace(phone), "the stage keeps its place in the tree, so zoom and selection survive a turn");
+    bar(wide).props.children.find((tool) => tool.props.accessibilityLabel === "舞者").props.onPress();
+    wide.render();
+    assert.ok(wide.nodes(dock(wide)).some((node) => node.props.testID === "formation-tool-panel"), "the tool panel still opens above the formation strip");
+  }
+  assert.notEqual(bar(harness({ workspace: true, windowSize: { width: 820, height: 1180 } })).props.horizontal, false, "an upright iPad keeps the bottom bar");
+});

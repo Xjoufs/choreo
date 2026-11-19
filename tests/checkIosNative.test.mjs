@@ -56,8 +56,10 @@ async function createProject(options = {}) {
   await writeJson(join(root, "app.json"), {
     expo: {
       platforms: ["ios", "web"],
+      orientation: "portrait",
       ios: {
-        supportsTablet: false,
+        supportsTablet: options.iphoneOnly ? false : true,
+        requireFullScreen: false,
         bundleIdentifier: "com.choreostage.app",
         infoPlist: {
           ITSAppUsesNonExemptEncryption: false,
@@ -211,9 +213,15 @@ assert.equal(
   "complete fixture should pass every readiness check",
 );
 assert.equal(
-  ready.checks.some((check) => check.id === "iphone-only" && check.ok),
+  ready.checks.some((check) => check.id === "ipad-multitasking" && check.ok),
   true,
-  "readiness must enforce the iPhone-only device target",
+  "readiness must enforce the iPhone + iPad (multitasking) device targets",
+);
+const iphoneOnly = await createIosNativeReadinessReport(await createProject({ iphoneOnly: true }));
+assert.equal(
+  iphoneOnly.checks.find((check) => check.id === "ipad-multitasking")?.ok,
+  false,
+  "an iPhone-only app.json no longer passes now that iPad is a target",
 );
 assert.equal(
   ready.checks.some((check) => check.id === "product-platforms" && check.ok),

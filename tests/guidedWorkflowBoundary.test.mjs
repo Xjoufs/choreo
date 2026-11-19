@@ -29,8 +29,9 @@ const require = createRequire(import.meta.url);
 
 test("workspace tools scroll separately from the fixed stage without surrendering dancer drags", () => {
   assert.match(read("src/screens/FormationEditorScreen.tsx"), /<FormationEditor workspace/);
-  assert.match(read("src/components/FormationEditor.tsx"), /<ScrollView testID="formation-main-toolbar" horizontal style=\{workspaceStyles\.tools\}/);
-  assert.match(read("src/components/FormationEditor.tsx"), /onPanResponderTerminationRequest:\s*\(\) => false/);
+  assert.match(read("src/components/FormationEditor.tsx"), /<ScrollView testID="formation-main-toolbar" horizontal=\{!toolRail\} style=\{toolRail \? workspaceStyles\.toolsRail : workspaceStyles\.tools\}/);
+  // 拖舞者时不让出触摸；只有笔在用时认定（或还没认清）是手掌的那一下才让出去，好让笔点得到旁边的按钮。
+  assert.match(read("src/components/FormationEditor.tsx"), /onPanResponderTerminationRequest:\s*\(\) => rejectedRef\.current \|\| pendingStartRef\.current !== null/);
 });
 
 function read(path) {
@@ -346,8 +347,8 @@ test("review is video first and keeps one continuous read-only sequence", () => 
   assert.ok(video >= 0 && transport > video && sequence > transport && actions > sequence);
   assert.doesNotMatch(source, /<ScrollView style=\{styles\.scroll\}/, "the page itself must not scroll vertically");
   assert.match(source, /<ScrollView horizontal/, "only the row of shortcuts scrolls, sideways");
-  assert.match(source, /<View style=\{\[styles\.column, tight && styles\.columnTight\]\}>/);
-  assert.match(source, /\{tight \? <ScrollView contentContainerStyle=\{styles\.tightContent\}>\{body\}<\/ScrollView> : body\}/,
+  assert.match(source, /<View style=\{\[styles\.column, sideBySide && styles\.columnWide, tight && styles\.columnTight\]\}>/);
+  assert.match(source, /<ScrollView scrollEnabled=\{tight\} bounces=\{tight\} contentContainerStyle=\{tight \? styles\.tightContent : styles\.fillContent\}>\{body\}<\/ScrollView>/,
     "the page may scroll only when the screen is too short to hold everything");
   assert.match(source, /column:\s*\{[\s\S]*?maxWidth:\s*960/);
   assert.match(source, /<VideoPanel\s+reviewLabels=\{reviewLabels\}\s+onRelinkVideo=\{onRelinkVideo\}/);
@@ -563,7 +564,9 @@ test("dedicated workspace keeps the stage primary and navigates a continuous for
   assert.match(source, /accessibilityLabel="未能保存到本机，点此重试"[\s\S]*?projectActions\.save\(\)/);
   assert.match(source, /accessibilityState=\{\{ expanded: videoExpanded \}\}/);
   assert.doesNotMatch(source, /<Modal/);
-  assert.match(source, /videoExpanded && hasVideo && <View[^>]*><VideoPanel variant="compact" onRelinkVideo=\{returnToVideoRelink\}/);
+  assert.match(source, /const showVideo = videoExpanded && hasVideo;/);
+  assert.match(source, /const videoPanel = <VideoPanel variant="compact" fillHeight=\{[^}]*\} onRelinkVideo=\{returnToVideoRelink\}/);
+  assert.match(source, /showVideo \? <View style=\{splitVideo \? styles\.splitVideo : styles\.video\}[\s\S]*?>\{videoPanel\}<\/View> : null/);
   assert.match(source, /<FormationEditor workspace showToolbar=\{false\} showFooter=\{false\} formationStrip=\{formationStrip\}/);
   assert.match(source, /const formationStrip = <ScrollView[^>]*horizontal/);
   assert.match(source, /formations\.map/);
@@ -750,7 +753,7 @@ test("compact video moves both playback and missing-video recovery outside the c
   assert.match(panel, /variant === "compact" && compactRecoveryMessage \?/);
   assert.match(panel, /onPress=\{handleRetryPlayback\}/);
   assert.match(panel, /返回项目重新关联/);
-  assert.match(screen, /<VideoPanel variant="compact" onRelinkVideo=\{returnToVideoRelink\}\s*\/>/);
+  assert.match(screen, /<VideoPanel variant="compact" fillHeight=\{[^}]*\} onRelinkVideo=\{returnToVideoRelink\}\s*\/>/);
 });
 
 test("editor route uses the guided controller and retires the vertical monolith", () => {

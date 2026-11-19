@@ -7,6 +7,7 @@ import FadeInView from "../components/motion/FadeInView";
 import VideoPanel from "../components/VideoPanel";
 import { STUDIO_COLORS } from "../constants/theme";
 import { useProjectFileActions } from "../hooks/useProjectFileActions";
+import { useScreenLayout } from "../hooks/useScreenLayout";
 import { FORMATION_MIN_GAP } from "../state/ChoreographyContext";
 import { useChoreography } from "../state/useChoreography";
 import { useEditorDispatch, useEditorStateRef } from "../state/useEditor";
@@ -29,6 +30,10 @@ const editSession = {
 };
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
+/** 竖着的 iPad 上视频参考最多占窗口高度的这么多（手机上是 96 的小条）。 */
+const REGULAR_VIDEO_HEIGHT_SHARE = 0.22;
+/** 横屏左右并排时视频栏下面那一行播放控制的高度。 */
+const SPLIT_VIDEO_CONTROLS_HEIGHT = 56;
 
 /** 2:14 / 0:34.5：和别处一样的“分:秒”，保留到百分之一秒。 */
 function clockLabel(seconds: number): string {
@@ -57,6 +62,8 @@ export default function FormationEditorScreen() {
   const editorDispatch = useEditorDispatch();
   const editorStateRef = useEditorStateRef();
   const projectActions = useProjectFileActions({ autoSave: true });
+  const layout = useScreenLayout();
+  const [videoPane, setVideoPane] = useState({ width: 0, height: 0 });
   const historyDepth = choreo.formationEditHistoryPast.length;
   const [session] = useState(() => {
     if (!editSession.carry || editSession.projectId !== choreo.projectId) {
@@ -262,6 +269,17 @@ export default function FormationEditorScreen() {
     </Pressable>)}
   </ScrollView>;
   const noticeUndoable = notice?.undoDepth !== undefined && notice.undoDepth === historyDepth && undoEnabled;
+  const videoAspect = choreo.videoInfo?.width && choreo.videoInfo?.height ? choreo.videoInfo.width / choreo.videoInfo.height : 16 / 9;
+  const showVideo = videoExpanded && hasVideo;
+  // 横屏大屏：视频参考放左栏、编辑区放右栏，不再把视频压成一条；竖着的 iPad 视频放大一些；手机不变。
+  const splitVideo = showVideo && layout.sideBySide;
+  const videoFillHeight = splitVideo
+    ? (videoPane.width > 0 ? Math.round(Math.min(videoPane.width / videoAspect, videoPane.height - SPLIT_VIDEO_CONTROLS_HEIGHT)) : undefined)
+    : layout.regular ? Math.round(Math.min(layout.width / videoAspect, layout.height * REGULAR_VIDEO_HEIGHT_SHARE)) : undefined;
+  const videoPanel = <VideoPanel variant="compact" fillHeight={videoFillHeight && videoFillHeight > 0 ? videoFillHeight : undefined} onRelinkVideo={returnToVideoRelink} />;
+  const editorPane = choreo.selectedFormationId === currentFormation.formationId && <FormationEditor workspace showToolbar={false} showFooter={false} formationStrip={formationStrip} transitionScope={choreo.projectId ?? "unsaved"} onVideoPress={hasVideo ? handleVideoDisclosure : undefined} undoEnabled={undoEnabled} onUndo={() => restoreHistory("undo")} onRedo={() => restoreHistory("redo")}
+      onPreviousFormation={currentIndex > 0 ? () => navigateToFormation(formations[currentIndex - 1]) : undefined}
+      onNextFormation={currentIndex < formations.length - 1 ? () => navigateToFormation(formations[currentIndex + 1]) : undefined} />;
 
   return <SafeAreaView style={styles.root}>
     <View style={styles.header}>
@@ -314,10 +332,14 @@ export default function FormationEditorScreen() {
       <Text accessibilityLiveRegion="polite" numberOfLines={2} style={styles.noticeText}>{notice.text}</Text>
       {noticeUndoable && <Pressable accessibilityRole="button" accessibilityLabel="撤销删除队形" onPress={() => restoreHistory("undo")} style={({ pressed }) => [styles.noticeUndo, pressed && styles.pressed]}><Text style={styles.applyText}>撤销</Text></Pressable>}
     </FadeInView>}
-    {videoExpanded && hasVideo && <View style={styles.video}><VideoPanel variant="compact" onRelinkVideo={returnToVideoRelink} /></View>}
-    {choreo.selectedFormationId === currentFormation.formationId && <FormationEditor workspace showToolbar={false} showFooter={false} formationStrip={formationStrip} transitionScope={choreo.projectId ?? "unsaved"} onVideoPress={hasVideo ? handleVideoDisclosure : undefined} undoEnabled={undoEnabled} onUndo={() => restoreHistory("undo")} onRedo={() => restoreHistory("redo")}
-      onPreviousFormation={currentIndex > 0 ? () => navigateToFormation(formations[currentIndex - 1]) : undefined}
-      onNextFormation={currentIndex < formations.length - 1 ? () => navigateToFormation(formations[currentIndex + 1]) : undefined} />}
+    {/* 两种排法用同一套节点，只换方向：旋转、分屏、折叠屏开合时视频播放器和编辑区不重建（播放位置、缩放、选中都还在）。 */}
+    <View testID={splitVideo ? "formation-editor-split" : undefined} style={splitVideo ? styles.split : styles.stack}>
+      {showVideo ? <View style={splitVideo ? styles.splitVideo : styles.video} onLayout={event => {
+        const { width, height } = event.nativeEvent.layout;
+        setVideoPane(current => current.width === width && current.height === height ? current : { width, height });
+      }}>{videoPanel}</View> : null}
+      <View style={splitVideo ? styles.splitEditor : styles.stackEditor}>{editorPane}</View>
+    </View>
   </SafeAreaView>;
 }
 
@@ -349,6 +371,11 @@ const styles = StyleSheet.create({
   timeNote: { flex: 1, color: STUDIO_COLORS.muted, fontSize: 11, lineHeight: 15 },
   timeError: { color: STUDIO_COLORS.warning, fontSize: 12, paddingHorizontal: 12, paddingTop: 6 },
   video: { flexShrink: 0, marginTop: 6 },
+  split: { flex: 1, minHeight: 0, flexDirection: "row", gap: 8, paddingTop: 6 },
+  splitVideo: { flex: 2, minWidth: 0, paddingLeft: 12 },
+  splitEditor: { flex: 3, minWidth: 0 },
+  stack: { flex: 1, minHeight: 0 },
+  stackEditor: { flex: 1, minHeight: 0 },
   strip: { flexGrow: 0, marginVertical: 8 },
   stripContent: { paddingHorizontal: 12, gap: 8 },
   pill: { width: 108, minHeight: 44, borderRadius: 22, backgroundColor: STUDIO_COLORS.raised, borderWidth: 1, borderColor: STUDIO_COLORS.hairline, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 4, paddingHorizontal: 10 },

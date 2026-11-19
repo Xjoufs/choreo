@@ -386,6 +386,10 @@ export default function VideoStep({
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
   content: {
+    // iPad 上不铺满：和视频面板一样最多 960 宽、居中。
+    width: "100%",
+    maxWidth: 960,
+    alignSelf: "center",
     gap: STUDIO_SPACE.md,
     padding: STUDIO_SPACE.md,
     paddingBottom: STUDIO_SPACE.xl,

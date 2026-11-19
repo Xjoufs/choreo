@@ -34,6 +34,7 @@ import { useChoreography } from "../src/state/useChoreography";
 import { useEditorDispatch } from "../src/state/useEditor";
 import { projectDraftFingerprint } from "../src/state/projectDraft";
 import type { VideoInfo } from "../src/types/video";
+import { READABLE_MAX_WIDTH } from "../src/utils/screenLayout";
 
 function parseSavedTimestamp(value: string | undefined): number {
   if (!value) return Date.now();
@@ -157,7 +158,7 @@ export default function HomeScreen() {
       return;
     }
     if (result.status === "permission_denied") {
-      Alert.alert("需要相册权限", "请在 iPhone 设置中允许 ChoreoStage 读取视频。");
+      Alert.alert("需要相册权限", "请在系统设置中允许 ChoreoStage 读取视频。");
     } else if (result.status === "load_failed") {
       Alert.alert("视频读取失败", "请重新选择一个本地视频。");
     }
@@ -245,7 +246,7 @@ export default function HomeScreen() {
         <View style={styles.topBar}>
           <View>
             <Text style={styles.brand}>ChoreoStage</Text>
-            <Text style={styles.brandHint}>iPhone 编舞工作室</Text>
+            <Text style={styles.brandHint}>编舞工作室</Text>
           </View>
           <PressableScale
             accessibilityRole="button"
@@ -448,6 +449,10 @@ const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: STUDIO_COLORS.background },
   screen: { flex: 1, backgroundColor: STUDIO_COLORS.background },
   content: {
+    width: "100%",
+    // iPad 上一列内容不铺满整屏：居中、限宽。
+    maxWidth: READABLE_MAX_WIDTH,
+    alignSelf: "center",
     paddingHorizontal: 16,
     paddingTop: 12,
     paddingBottom: 44,

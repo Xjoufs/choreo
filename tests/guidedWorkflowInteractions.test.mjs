@@ -1312,9 +1312,41 @@ test("the whole review is one screen: video, time bar, who-is-who, stage and act
   assert.ok(order.every((index) => index >= 0) && order[0] < order[1] && order[1] < order[2], `order ${order}`);
   assert.equal(find(tree, (n) => n.type === "VideoPanel").props.hideControls, true,
     "the page has one transport, not a second one inside the video");
-  assert.ok(scrolls.every((node) => node.props.horizontal === true), "only sideways strips may scroll");
+  assert.ok(scrolls.every((node) => node.props.horizontal === true || node.props.scrollEnabled === false), "only sideways strips may scroll");
   const lastAction = seen.lastIndexOf("Pressable");
   assert.ok(lastAction > order[2], "the action row comes after the stage");
+});
+
+test("on a landscape iPad the review splits into two columns: video side and stage side, same order, one screen", () => {
+  const { render } = reviewWorkbench();
+  const layoutTo = (width, height) => find(render(), (n) => n.props?.onLayout).props.onLayout({ nativeEvent: { layout: { width, height } } });
+  const types = (node) => {
+    const seen = [];
+    (function walk(child) {
+      if (!child || typeof child !== "object") return;
+      if (typeof child.type === "string") seen.push(child.type);
+      [child.props?.children].flat(Infinity).forEach(walk);
+    })(node);
+    return seen;
+  };
+
+  layoutTo(1180, 700);
+  let tree = render();
+  const split = find(tree, (n) => n.props?.testID === "review-side-by-side");
+  assert.ok(split, "a wide, landscape review area goes side by side");
+  const [media, stage] = [split.props.children].flat(Infinity).filter((child) => child && typeof child === "object");
+  assert.deepEqual(["VideoPanel", "ReviewTransport"].map((type) => types(media).includes(type)), [true, true], "left: video and time bar");
+  assert.equal(types(media).includes("FormationReviewSequence"), false);
+  assert.ok(types(stage).includes("FormationReviewSequence"), "right: the stage");
+  assert.ok(find(stage, (n) => n.props?.accessibilityLabel === "队形正确"), "and the actions under it");
+  const videoHeight = find(tree, (n) => n.type === "VideoPanel").props.fillHeight;
+  assert.ok(videoHeight > 225 && videoHeight <= 700 * 0.62, `video uses the column width but leaves room below it (${videoHeight})`);
+  assert.equal(find(tree, (n) => n.type === "ScrollView" && !n.props.horizontal && n.props.scrollEnabled !== false), null, "still one screen, no page scroll");
+
+  layoutTo(820, 1000);
+  assert.equal(find(render(), (n) => n.props?.testID === "review-side-by-side"), null, "a portrait iPad keeps the stacked order");
+  layoutTo(390, 700);
+  assert.equal(find(render(), (n) => n.props?.testID === "review-side-by-side"), null, "and so does a phone");
 });
 
 test("with nothing in the work yet, editing a preview formation adopts it and opens it without asking", () => {
@@ -1400,4 +1432,41 @@ test("the first naming comes pre-numbered left to right and can be confirmed as 
   h.render(hook).answerIdentityNotice(true);
   await pending;
   assert.ok(h.state.analysisPreview, "confirming the pre-filled numbers runs the analysis");
+});
+
+// React 只在节点留在树里同一位置时才保留组件（以及里面的视频播放器、缩放和选中）；换位置就会拆掉重建。
+function placeOf(node, predicate, trail = "") {
+  if (Array.isArray(node)) {
+    for (let i = 0; i < node.length; i += 1) {
+      const found = placeOf(node[i], predicate, `${trail}[${i}]`);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (!node || typeof node !== "object") return null;
+  const here = `${trail}/${String(node.type)}`;
+  return predicate(node) ? here : placeOf(node.props?.children, predicate, here);
+}
+
+test("turning the iPad or opening / closing an iPhone Duo keeps the same review video and stage; only a too-short screen scrolls", () => {
+  const { render } = reviewWorkbench();
+  const layoutTo = (width, height) => find(render(), (n) => n.props?.onLayout).props.onLayout({ nativeEvent: { layout: { width, height } } });
+  const look = () => {
+    const tree = render();
+    const page = find(tree, (n) => n.type === "ScrollView" && !n.props.horizontal);
+    return { places: ["VideoPanel", "FormationReviewSequence"].map((type) => placeOf(tree, (n) => n.type === type)), scrolls: page?.props.scrollEnabled };
+  };
+  layoutTo(390, 700);
+  const phone = look();
+  assert.ok(phone.places.every(Boolean), `${phone.places}`);
+  assert.equal(phone.scrolls, false, "a phone that fits everything does not scroll");
+  layoutTo(390, 520);
+  const closedDuo = look();
+  assert.deepEqual(closedDuo.places, phone.places, "a short screen (closed Duo) keeps the same nodes");
+  assert.equal(closedDuo.scrolls, true, "and lets the page scroll");
+  layoutTo(951, 600);
+  const openDuo = look();
+  assert.ok(find(render(), (n) => n.props?.testID === "review-side-by-side"), "open Duo held sideways: two columns");
+  assert.deepEqual(openDuo.places, phone.places, "the video and stage are not rebuilt when the layout changes");
+  assert.equal(openDuo.scrolls, false);
 });

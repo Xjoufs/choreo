@@ -10,7 +10,10 @@ const sourceRoot = path.resolve(process.env.CHOREO_SOURCE_ROOT ?? ".");
 
 // 和 guidedWorkflowInteractions.test.mjs 同一种写法：原生控件当宿主节点，真正执行同步播放页和它的回调。
 // 时间线（src/cv/formationTimeline.ts）用真实实现；视频面板和舞台画法是宿主节点，只看传给它们的属性。
-function harness(choreo, editorOverrides = {}) {
+// layout：窗口排法（iPhone 竖屏默认；iPad 横屏时 sideBySide）。
+const PHONE = { width: 390, height: 844, regular: false, sideBySide: false };
+const IPAD_LANDSCAPE = { width: 1180, height: 820, regular: true, sideBySide: true };
+function harness(choreo, editorOverrides = {}, layout = PHONE) {
   let cursor = 0;
   const slots = [];
   let effects = [];
@@ -72,6 +75,7 @@ function harness(choreo, editorOverrides = {}) {
     VideoPanel: { __esModule: true, default: "VideoPanel" },
     // 镜像开关的读写在本机存储里；测试里就是一个普通的 state。
     useMirrorView: { useMirrorView: () => react.useState(false) },
+    useScreenLayout: { useScreenLayout: () => layout },
     FormationMotionStage: host("FormationMotionStage", "FormationTrack", "MiniFormationStage", "FormationLegend"),
   };
   const cache = new Map();
@@ -290,6 +294,25 @@ test("overview: cards jump into the sync tab at that formation, with a legend fo
   assert.equal(find(tree, (node) => node.type === "FormationMotionStage").props.moment.block.formationId, "b");
 });
 
+test("landscape iPad: video and formations sit side by side, with one link bar and one transport under both", () => {
+  const h = harness(project({ videoInfo: video, videoStatus: "loaded" }), {}, IPAD_LANDSCAPE);
+  const tree = h.render();
+  const panes = find(tree, (node) => node.props?.testID === "sync-side-by-side");
+  assert.ok(panes, "wide landscape window puts the two halves in one row");
+  assert.ok(find(panes, (node) => node.type === "VideoPanel"), "video is one of the panes");
+  assert.ok(find(panes, (node) => node.type === "FormationMotionStage"), "the moving stage is the other pane");
+  assert.equal(find(panes, (node) => node.props?.accessibilityRole === "switch" && node.props.accessibilityLabel?.startsWith("已联动")), null,
+    "the link bar spans both panes instead of sitting inside one");
+  assert.ok(find(tree, (node) => node.props?.accessibilityRole === "switch" && node.props.accessibilityLabel?.startsWith("已联动")));
+  assert.equal(tracks(tree).length, 1, "still one bar and one set of controls while linked");
+  assert.ok(button(tree, "一起播放"));
+
+  assert.equal(find(harness(project({ videoInfo: video, videoStatus: "loaded" })).render(), (node) => node.props?.testID === "sync-side-by-side"), null,
+    "phones keep the two stacked halves");
+  assert.equal(find(harness(project(), {}, IPAD_LANDSCAPE).render(), (node) => node.props?.testID === "sync-side-by-side"), null,
+    "without a video there is only the stage, so nothing to put side by side");
+});
+
 test("mirror switch flips the video and the stage together, and only the display", () => {
   const h = harness(project({ videoInfo: video, videoStatus: "loaded" }));
   let tree = h.render();
@@ -315,4 +338,29 @@ test("mirror switch flips the video and the stage together, and only the display
   tree = h.render();
   const minis = all(tree, (node) => node.type === "MiniFormationStage");
   assert.deepEqual(minis[1].props.dancers.map((dancer) => dancer.x), [40, 20], "overview thumbnails are mirrored too");
+});
+
+// React 只在节点留在树里同一位置时才保留组件（以及里面的视频播放器、缩放和选中）；换位置就会拆掉重建。
+function placeOf(node, predicate, trail = "") {
+  if (Array.isArray(node)) {
+    for (let i = 0; i < node.length; i += 1) {
+      const found = placeOf(node[i], predicate, `${trail}[${i}]`);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (!node || typeof node !== "object") return null;
+  const here = `${trail}/${String(node.type)}`;
+  return predicate(node) ? here : placeOf(node.props?.children, predicate, here);
+}
+
+test("turning the iPad or opening / closing an iPhone Duo keeps the same video player and stage instead of rebuilding them", () => {
+  const loaded = () => project({ videoInfo: video, videoStatus: "loaded" });
+  const phone = harness(loaded()).render();
+  const wide = harness(loaded(), {}, IPAD_LANDSCAPE).render();
+  for (const type of ["VideoPanel", "FormationMotionStage"]) {
+    const place = placeOf(phone, (node) => node.type === type);
+    assert.ok(place, type);
+    assert.equal(placeOf(wide, (node) => node.type === type), place, `${type} stays at the same place in the tree`);
+  }
 });

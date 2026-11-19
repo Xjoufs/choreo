@@ -392,13 +392,17 @@ export async function createIosNativeReadinessReport(rootDir = ROOT) {
   );
 
   checks.push(
-    appJson?.expo?.ios?.supportsTablet === false
-      ? pass("iphone-only", "iPhone device target", "supportsTablet is false for the iPhone-only milestone.")
+    // 2026-11-18 起支持 iPad（原来是 iPhone-only 里程碑）：iPad 必须能分屏 / 侧拉，
+    // 所以不能 requireFullScreen；Expo 据此给 iPad 写入四个方向（App Store 对多任务的要求）。iPhone 仍锁竖屏。
+    appJson?.expo?.ios?.supportsTablet === true &&
+      appJson?.expo?.ios?.requireFullScreen !== true &&
+      appJson?.expo?.orientation === "portrait"
+      ? pass("ipad-multitasking", "iPhone + iPad device targets", "supportsTablet is true without requireFullScreen (iPad Split View / Slide Over, all iPad orientations); iPhone stays portrait.")
       : fail(
-          "iphone-only",
-          "iPhone device target",
-          "app.json still enables the tablet target.",
-          "Set expo.ios.supportsTablet to false in app.json.",
+          "ipad-multitasking",
+          "iPhone + iPad device targets",
+          "app.json does not target iPad with multitasking (needs supportsTablet true, requireFullScreen not true, orientation portrait for iPhone).",
+          'Set expo.ios.supportsTablet to true, expo.ios.requireFullScreen to false and keep expo.orientation "portrait".',
         ),
   );
 

@@ -7,6 +7,7 @@ import { Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from "rea
 
 import { INK, LINE, MUTED, TEAL } from "../src/constants/theme";
 import { useLanguage, type LanguagePreference } from "../src/i18n/LanguageContext";
+import { READABLE_MAX_WIDTH } from "../src/utils/screenLayout";
 
 const OPTIONS: { value: LanguagePreference; tKey: string }[] = [
   { value: "system", tKey: "option_system" },
@@ -79,6 +80,9 @@ const styles = StyleSheet.create({
     backgroundColor: "#f7f8f7",
   },
   content: {
+    width: "100%",
+    maxWidth: READABLE_MAX_WIDTH,
+    alignSelf: "center",
     paddingHorizontal: 18,
     paddingTop: 24,
     paddingBottom: 40,
