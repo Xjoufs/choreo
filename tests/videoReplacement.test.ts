@@ -48,7 +48,6 @@ function createAnalysis(
       lowConfidence: false,
       needsReview: false,
       identityBreaks: [],
-      reviewIssues: [],
       expectedPeople: 1,
       detectedPeople: 1,
       sourceFrameTimestamps: [1, 2, 3],

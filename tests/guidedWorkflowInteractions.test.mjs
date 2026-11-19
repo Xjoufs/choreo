@@ -363,24 +363,6 @@ test("preview guidance matches available actions with and without current work o
   }
 });
 
-test("preview identity correction never changes a current formation with the same id", () => {
-  const current = manualProject();
-  const formation = current.choreography.formations[0];
-  const issue = { issueId: "identity", dancerId: 1, reason: "identity-ambiguous", status: "open",
-    candidateDancerIds: [1, 2], sourceTrackIds: [], startTime: 0, endTime: 2, confidence: .4 };
-  formation.dancers.push({ id: 2, name: "Two", x: 80, y: 80 });
-  formation.reviewIssues = [issue];
-  current.analysisPreview = { applicationStatus: "preview", processedAt: "new", frames: [], sampleFps: 1,
-    formations: [{ ...formation }], formationMarkers: [], formationTransitions: [], segments: [] };
-  const h = harness(current);
-  h.dispatch({ type: "RESOLVE_FORMATION_REVIEW_ISSUE", target: { source: "preview", processedAt: "new" },
-    payload: { formationId: formation.formationId, issueId: "identity", dancerId: 2 } });
-  assert.equal(h.state.choreography.formations[0], formation);
-  assert.equal(h.state.analysisPreview.formations[0].dancers[0].x, 80);
-  h.dispatch({ type: "UNDO_FORMATION_EDIT" });
-  assert.equal(h.state.analysisPreview.formations[0].dancers[0].x, 20);
-});
-
 test("undoing a current edit preserves a preview generated afterwards", () => {
   const h = harness(manualProject());
   const formation = h.state.choreography.formations[0];
@@ -456,25 +438,22 @@ test("empty stored preview cannot reach the replacement confirmation", () => {
   assert.equal(h.alerts.some((args) => args[2]?.some((button) => button.style === "destructive")), false);
 });
 
-test("missing video blocks identity confirmation while leaving manual editing reachable", () => {
+test("missing video blocks confirmation while leaving manual editing reachable", () => {
   const state = manualProject();
   const formation = state.choreography.formations[0];
   formation.dancers.push({ id: 2, name: "Two", x: 80, y: 80 });
   formation.needsReview = true;
-  formation.reviewIssues = [{ issueId: "identity-1", dancerId: 1, reason: "identity-ambiguous", status: "open", candidateDancerIds: [1, 2], sourceTrackIds: ["track-1"], startTime: 0, endTime: 2, confidence: 0.5 }];
   const h = harness(state);
   const component = h.load("src/components/workflow/ReviewStep.tsx").default;
-  let resolved = 0;
   let opened;
   let relinked = false;
   let prepared = false;
-  const props = { pendingApplication: false, onResolveIssue: () => { resolved++; }, onOpenFormation: (id) => { opened = id; }, onRelinkVideo: () => { relinked = true; }, onPrepareVideo: () => { prepared = true; } };
+  let confirmed = 0;
+  const props = { pendingApplication: false, onConfirmFormationReview: () => { confirmed++; }, onOpenFormation: (id) => { opened = id; }, onRelinkVideo: () => { relinked = true; }, onPrepareVideo: () => { prepared = true; } };
   h.render(component, props);
   const tree = h.render(component, props);
-  const identityButton = find(tree, (node) => node.props?.accessibilityLabel === "改为舞者 2");
-  assert.ok(!identityButton || identityButton.props.disabled, "Identity controls require a playable video");
-  identityButton?.props.onPress();
-  assert.equal(resolved, 0);
+  assert.equal(find(tree, (node) => node.props?.accessibilityLabel === "队形正确"), null, "confirmation requires a playable video");
+  assert.equal(confirmed, 0);
   const edit = find(tree, (node) => node.props?.accessibilityLabel === "编辑这个队形");
   assert.ok(edit && !edit.props.disabled);
   edit.props.onPress();
@@ -1065,7 +1044,7 @@ test("the review page offers sync playback, the overview and an edit button for 
   const step = h.load("src/components/workflow/ReviewStep.tsx").default;
   const calls = [];
   const tree = h.render(step, {
-    pendingApplication: false, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {}, onResolveIssue() {},
+    pendingApplication: false, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {},
     onConfirmFormationReview() {}, onConfirmTransitionReview() {}, onRelinkVideo() {},
     onOpenSync: (tab) => calls.push(["sync", tab]), onEditFormation: (id) => calls.push(["edit", id]),
   });
@@ -1133,7 +1112,7 @@ test("the review list shows formations only, offers a wrong option, and confirmi
   const step = h.load("src/components/workflow/ReviewStep.tsx").default;
   const calls = [];
   const props = {
-    pendingApplication: true, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {}, onResolveIssue() {},
+    pendingApplication: true, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {},
     onConfirmFormationReview: (id) => calls.push(["formation", id]), onConfirmTransitionReview: (id) => calls.push(["transition", id]),
     onRelinkVideo() {}, onRejectFormation: (id) => calls.push(["reject", id]),
   };
@@ -1189,7 +1168,7 @@ function reviewWorkbench(ids = ["auto-form-1", "auto-form-2", "auto-form-3"]) {
   const step = h.load("src/components/workflow/ReviewStep.tsx").default;
   const target = { source: "preview", processedAt: preview.processedAt };
   const props = {
-    pendingApplication: true, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {}, onResolveIssue() {}, onRelinkVideo() {},
+    pendingApplication: true, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {}, onRelinkVideo() {},
     onConfirmFormationReview: (id) => h.dispatch({ type: "CONFIRM_FORMATION_REVIEW", target, payload: id }),
     onConfirmTransitionReview: (id) => h.dispatch({ type: "CONFIRM_TRANSITION_REVIEW", target, payload: id }),
   };

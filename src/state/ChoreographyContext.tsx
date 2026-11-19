@@ -13,12 +13,6 @@ import {
   takeFormationEditSnapshot,
   type FormationEditSnapshot,
 } from "./formationEditHistory";
-import {
-  resolveAllReviewIssues,
-  resolveFormationReviewIssue,
-  resolveReviewIssue,
-  type ResolveFormationReviewIssuePayload,
-} from "./formationReview";
 import { createLocalProjectIdentity } from "./projectIdentity";
 import type { VideoMeta } from "../types/project";
 import { projectDraftFingerprint } from "./projectDraft";
@@ -166,11 +160,6 @@ export type ChoreographyAction =
       expectedPreview?: AutoFormationAnalysisRun;
     }
   | { type: "CONFIRM_FORMATION_REVIEW"; payload: string; target?: ReviewTarget }
-  | {
-      type: "RESOLVE_FORMATION_REVIEW_ISSUE";
-      payload: ResolveFormationReviewIssuePayload;
-      target?: ReviewTarget;
-    }
   | { type: "CONFIRM_TRANSITION_REVIEW"; payload: string; target?: ReviewTarget }
   | { type: "SET_SELECTED_FORMATION_ID"; payload: string | null }
   | { type: "UNDO_FORMATION_EDIT" }
@@ -562,81 +551,11 @@ export function choreographyReducer(
         formationTransitions: appliedAnalysis.formationTransitions,
       });
     }
-    case "RESOLVE_FORMATION_REVIEW_ISSUE": {
-      const { formationId } = action.payload;
-      const formations = resolveFormationReviewIssue(
-        state.choreography.formations,
-        action.payload,
-      );
-      const analysisFormations = state.autoAnalysis
-        ? resolveFormationReviewIssue(state.autoAnalysis.formations, action.payload)
-        : null;
-      let segmentChanged = false;
-      const mappedSegments = state.autoAnalysis?.segments.map((segment) => {
-        if (segment.linkedFormationId !== formationId) return segment;
-        const next = resolveReviewIssue(segment, action.payload);
-        segmentChanged ||= next !== segment;
-        return next;
-      }) ?? null;
-      const analysisSegments = segmentChanged
-        ? mappedSegments
-        : state.autoAnalysis?.segments ?? null;
-      const changed =
-        formations !== state.choreography.formations ||
-        (state.autoAnalysis !== null &&
-          (analysisFormations !== state.autoAnalysis.formations || segmentChanged));
-      if (!changed) return state;
-
-      const reviewables = [
-        formations.find((formation) => formation.formationId === formationId),
-        analysisFormations?.find((formation) => formation.formationId === formationId),
-        ...(analysisSegments?.filter(
-          (segment) => segment.linkedFormationId === formationId,
-        ) ?? []),
-      ].filter((item) => item !== undefined);
-      const hasOpenReview = reviewables.some(
-        (item) =>
-          item.needsReview === true ||
-          item.reviewIssues?.some((issue) => issue.status === "open") === true,
-      );
-      const updateMarker = (marker: FormationMarker): FormationMarker =>
-        marker.linkedFormationId === formationId
-          ? {
-              ...marker,
-              status: hasOpenReview
-                ? marker.status === "done" ? "draft" as const : marker.status
-                : "done" as const,
-              lastRun: marker.lastRun
-                ? { ...marker.lastRun, needsReview: hasOpenReview }
-                : marker.lastRun,
-            }
-          : marker;
-      const formationMarkers = state.choreography.formationMarkers.map(updateMarker);
-      const analysisFormationMarkers = state.autoAnalysis?.formationMarkers.map(
-        updateMarker,
-      ) ?? null;
-
-      return withFormationEditHistory(state, {
-        choreography: {
-          ...state.choreography,
-          formations,
-          formationMarkers,
-        },
-        autoAnalysis: state.autoAnalysis
-          ? {
-              ...state.autoAnalysis,
-              formations: analysisFormations!,
-              segments: analysisSegments!,
-              formationMarkers: analysisFormationMarkers!,
-            }
-          : null,
-      });
-    }
     case "CONFIRM_FORMATION_REVIEW": {
       const formationId = action.payload;
       const resolveFormation = (formation: Formation): Formation =>
         formation.formationId === formationId
-          ? resolveAllReviewIssues(formation)
+          ? { ...formation, needsReview: false }
           : formation;
       const formations = state.choreography.formations.map(resolveFormation);
       const resolveMarker = (marker: FormationMarker): FormationMarker =>
@@ -659,7 +578,7 @@ export function choreographyReducer(
             formations: state.autoAnalysis.formations.map(resolveFormation),
             segments: state.autoAnalysis.segments.map((segment) =>
               segment.linkedFormationId === formationId
-                ? resolveAllReviewIssues(segment)
+                ? { ...segment, needsReview: false }
                 : segment,
             ),
             formationMarkers: analysisFormationMarkers!,

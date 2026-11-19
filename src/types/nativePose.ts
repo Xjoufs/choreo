@@ -1,8 +1,6 @@
 import type {
   Formation,
   FormationDancer,
-  FormationReviewIssue,
-  FormationTrackCandidate,
 } from "./formation";
 import type { FormationMarker } from "./formationMarker";
 
@@ -143,12 +141,10 @@ export interface AutoFormationSegment {
   lowConfidence: boolean;
   needsReview: boolean;
   identityBreaks: NativePoseIdentityBreak[];
-  reviewIssues: FormationReviewIssue[];
   expectedPeople: number;
   detectedPeople: number;
   sourceFrameTimestamps: number[];
   dancers: FormationDancer[];
-  unassignedTracks?: FormationTrackCandidate[];
   linkedFormationId: string;
   /** 一路纵队：镜头里的人前后叠在一起，被挡住的人的前后次序是猜的。 */
   stacked?: boolean;

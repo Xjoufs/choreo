@@ -1234,7 +1234,7 @@ function carryReviewState(
       sameTime(item.segment.startTime, segment.startTime) && sameTime(item.segment.endTime, segment.endTime));
     if (!old || old.formation.needsReview) return formation;
     confirmed.add(formation.formationId);
-    return { ...formation, needsReview: false, reviewIssues: old.formation.reviewIssues };
+    return { ...formation, needsReview: false };
   });
   return {
     ...run,

@@ -19,9 +19,8 @@ export interface Formation {
   /** 每排人数，从离镜头近的一排数起（如 [2, 1, 2]）。 */
   shapeRows?: number[];
   /* ── 自动分析的复核信息（人工建的队形没有） ── */
+  /** 识别出来、还没被用户确认的队形（缺人靠旧位置顶上、补号、一路纵队等）。 */
   needsReview?: boolean;
-  unassignedTracks?: FormationTrackCandidate[];
-  reviewIssues?: FormationReviewIssue[];
   identityBreaks?: FormationIdentityBreak[];
 }
 
@@ -32,25 +31,6 @@ export interface FormationIdentityBreak {
 }
 
 export type DancerDepthLayer = "back" | "middle" | "front";
-
-export type FormationReviewReason =
-  | "missing-dancer"
-  | "identity-ambiguous"
-  | "low-confidence"
-  | "extra-detection"
-  | "legacy";
-
-export interface FormationReviewIssue {
-  issueId: string;
-  dancerId?: number;
-  startTime: number;
-  endTime: number;
-  reason: FormationReviewReason;
-  confidence: number;
-  candidateDancerIds?: number[];
-  sourceTrackIds: string[];
-  status: "open" | "resolved";
-}
 
 /** 队形中的单个舞者 */
 export interface FormationDancer {
@@ -64,13 +44,4 @@ export interface FormationDancer {
   trackId?: string;
   trackingState?: "new" | "tracked" | "reacquired" | "lost";
   identityConfidence?: number;
-}
-
-export interface FormationTrackCandidate {
-  trackId: string;
-  x: number;
-  y: number;
-  confidence: number;
-  trackingState: "new" | "tracked" | "reacquired";
-  identityConfidence: number;
 }

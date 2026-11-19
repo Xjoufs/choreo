@@ -27,7 +27,6 @@ export {
 export type {
   Formation,
   FormationDancer,
-  FormationTrackCandidate,
 } from "./formation";
 
 export type {

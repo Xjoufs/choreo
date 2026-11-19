@@ -9,7 +9,6 @@ export interface ReviewVideoLabel {
   normalizedY: number;
   /** 人框底边（脚下）的纵向位置；编号贴在这里，不挡脸。 */
   normalizedFootY: number;
-  highlighted: boolean;
 }
 
 export function buildReviewVideoLabels(input: {
@@ -17,8 +16,6 @@ export function buildReviewVideoLabels(input: {
   dancers: FormationDancer[];
   currentTime: number;
   sampleFps: number;
-  highlightedTrackIds?: string[];
-  reviewTrackLabels?: ReadonlyMap<string, number>;
 }): ReviewVideoLabel[] {
   if (!Number.isFinite(input.currentTime)) return [];
   if (!Number.isFinite(input.sampleFps) || input.sampleFps <= 0) return [];
@@ -41,13 +38,11 @@ export function buildReviewVideoLabels(input: {
       dancer.trackId ? [[dancer.trackId, dancer.id] as const] : [],
     ),
   );
-  const highlightedTracks = new Set(input.highlightedTrackIds ?? []);
   const labels = frame.persons.flatMap((person): ReviewVideoLabel[] => {
     if (person.trackingState === "lost" ||
         !Number.isFinite(person.confidence) || person.confidence <= 0 ||
         !Number.isFinite(person.identityConfidence) || person.identityConfidence <= 0) return [];
-    const dancerId = dancerByTrack.get(person.trackId) ??
-      input.reviewTrackLabels?.get(person.trackId);
+    const dancerId = dancerByTrack.get(person.trackId);
     if (dancerId === undefined) return [];
 
     const { x1, y1, x2, y2 } = person.bbox;
@@ -63,7 +58,6 @@ export function buildReviewVideoLabels(input: {
       normalizedX: ((x1 + x2) / 2) / frame.imageSize.width,
       normalizedY: y1 / frame.imageSize.height,
       normalizedFootY: y2 / frame.imageSize.height,
-      highlighted: highlightedTracks.has(person.trackId),
     }];
   });
 

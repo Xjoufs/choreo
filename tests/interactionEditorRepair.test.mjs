@@ -112,24 +112,22 @@ test("F06 restoring a project time issues a seek even when the URI and time are 
   assert.equal(state.seekRequestId, version + 1, "unrelated restore fields do not seek");
 });
 
-test("F07 new timepoint copies positions without duplicating review evidence or hiding transitions", () => {
+test("F07 new timepoint copies positions without copying the review flag or hiding transitions", () => {
   const h = harness({ screen: true });
   addSecond(h);
   const original = h.state.choreography.formations[0];
   original.needsReview = true;
-  original.reviewIssues = [{ issueId: "missing-1", dancerId: 1, reason: "missing-dancer", startTime: 0, endTime: 1, confidence: 0.2, sourceTrackIds: ["track-1"], status: "open" }];
   h.dispatch({ type: "SET_FORMATION_TRANSITIONS", payload: [{ transitionId: "t1", fromFormationId: "f1", toFormationId: "f2", startTime: 1, endTime: 19, needsReview: true }] });
   h.render();
   const { buildReviewSequence } = loadModule("src/components/workflow/reviewSequenceModel.ts");
   press(h, "添加队形");
   const created = h.state.choreography.formations.find(f => !["f1", "f2"].includes(f.formationId));
   const sequence = buildReviewSequence(h.state.choreography.formations, h.state.formationTransitions, 30);
-  console.log("NEW_FORMATION", JSON.stringify({ times: h.state.choreography.formations.map(f => f.videoTime), issues: created.reviewIssues, needsReview: created.needsReview, visibleTransitions: sequence.filter(i => i.type === "transition").map(i => i.id) }));
+  console.log("NEW_FORMATION", JSON.stringify({ times: h.state.choreography.formations.map(f => f.videoTime), needsReview: created.needsReview, visibleTransitions: sequence.filter(i => i.type === "transition").map(i => i.id) }));
   assert.ok(created.videoTime > 20 && created.videoTime < 30);
   assert.deepEqual(created.dancers, original.dancers);
   assert.equal(created.needsReview ?? false, false);
-  assert.deepEqual(created.reviewIssues ?? [], []);
-  assert.equal(original.reviewIssues[0].issueId, "missing-1");
+  assert.equal(original.needsReview, true);
   assert.deepEqual(sequence.filter(i => i.type === "transition").map(i => i.id), ["t1"]);
   assert.ok(h.editorActions.some(a => a.type === "SET_CURRENT_TIME" && a.payload === created.videoTime));
 });

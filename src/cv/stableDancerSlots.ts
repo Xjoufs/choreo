@@ -1,4 +1,3 @@
-import type { FormationReviewObservation } from "./formationReviewIssues";
 import type {
   NativePoseBBox,
   NativePoseTrackingState,
@@ -31,8 +30,6 @@ export interface StableDancerSlotSample {
 export interface StableDancerOutputFrame {
   timestamp: number;
   slots: StableDancerSlotSample[];
-  unassignedDetections: StableDancerDetection[];
-  reviewObservations: FormationReviewObservation[];
 }
 
 /**
@@ -73,8 +70,6 @@ export function buildStableDancerFrames(
         return { dancerId, detection, trackingState: detection?.trackingState ?? "lost",
           identityConfidence: detection?.identityConfidence ?? 0 };
       }),
-      unassignedDetections: [],
-      reviewObservations: [],
     }));
 }
 

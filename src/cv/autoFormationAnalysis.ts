@@ -2,7 +2,6 @@ import type { StageCalibration } from "../types";
 import type {
   Formation,
   FormationDancer,
-  FormationTrackCandidate,
 } from "../types/formation";
 import type { FormationMarker } from "../types/formationMarker";
 import type {
@@ -18,10 +17,6 @@ import type {
 } from "../types/nativePose";
 import { getDepthLayerForStageY } from "../utils/depthUncertainty";
 import { videoToStagePoint } from "../utils/stageCoords";
-import {
-  groupFormationReviewObservations,
-  type FormationReviewObservation,
-} from "./formationReviewIssues";
 import {
   buildStableDancerFrames,
   type StableDancerDetection,
@@ -80,8 +75,6 @@ interface TrackedFrame {
   meanConfidence: number;
   needsReview: boolean;
   identityBreaks: NativePoseIdentityBreak[];
-  unassignedTracks: FormationTrackCandidate[];
-  reviewObservations: FormationReviewObservation[];
 }
 
 interface Candidate {
@@ -139,8 +132,6 @@ export function buildAutoFormationAnalysisRun(
     isManuallyEdited: false,
     needsReview: segment.needsReview,
     identityBreaks: segment.identityBreaks,
-    unassignedTracks: segment.unassignedTracks,
-    reviewIssues: segment.reviewIssues,
   }));
 
   const formationMarkers = segments.map((segment, index): FormationMarker => ({
@@ -255,24 +246,15 @@ function buildTrackedFrames(options: {
     const assignedDetections = stableFrame.slots.flatMap(
       (slot) => slot.detection ? [slot.detection] : [],
     );
-    const candidates = [...assignedDetections, ...stableFrame.unassignedDetections];
-    const persistentExtraTrackIds = new Set(
-      stableFrame.reviewObservations
-        .filter((observation) => observation.reason === "extra-detection")
-        .map((observation) => observation.sourceTrackId),
-    );
-    const unassignedTracks = stableFrame.unassignedDetections
-      .filter((detection) => persistentExtraTrackIds.has(detection.trackId))
-      .map(candidateToUnassignedTrack);
 
     return {
       timestamp: stableFrame.timestamp,
       dancers,
-      detectedPeople: candidates.length,
+      detectedPeople: assignedDetections.length,
       meanConfidence:
-        candidates.length > 0
-          ? candidates.reduce((sum, candidate) => sum + candidate.confidence, 0) /
-            candidates.length
+        assignedDetections.length > 0
+          ? assignedDetections.reduce((sum, detection) => sum + detection.confidence, 0) /
+            assignedDetections.length
           : 0,
       heldDancers,
       guessedDancers: maxHeld > 0
@@ -286,8 +268,6 @@ function buildTrackedFrames(options: {
         ? heldDancers > maxHeld || heldWithoutPosition
         : assignedDetections.length < options.expectedPeople,
       identityBreaks: frame.identityBreaks,
-      unassignedTracks,
-      reviewObservations: stableFrame.reviewObservations,
     };
   });
 }
@@ -328,14 +308,13 @@ function buildStableSegments(options: {
       trackedFrames.every((frame) => frame.stack) ||
       trackedFrames[trackedFrames.length - 1].timestamp - trackedFrames[0].timestamp + 1e-9 >=
         Math.max(0, options.minStableSeconds))
-    .map((trackedFrames, index) => groupToSegment(trackedFrames, index + 1, options.expectedPeople, options.sampleFps));
+    .map((trackedFrames, index) => groupToSegment(trackedFrames, index + 1, options.expectedPeople));
 }
 
 function groupToSegment(
   group: TrackedFrame[],
   index: number,
   expectedPeople: number,
-  sampleFps: number,
 ): AutoFormationSegment {
   // 段里有每个人都认出来的帧时，站位只按这些帧算；靠旧位置顶上或排除法补号的帧不参与平均。
   // 靠「排法没变」并进来的帧只延长这一段的时间；段里有站定的帧时，站位、画面和待确认都只看站定的帧。
@@ -351,12 +330,7 @@ function groupToSegment(
   const identityBreaks = uniqueIdentityBreaks(
     group.flatMap((frame) => frame.identityBreaks),
   );
-  const reviewIssues = groupFormationReviewObservations(
-    group.flatMap((frame) => frame.reviewObservations),
-    sampleFps,
-  );
   const needsReview =
-    reviewIssues.some((issue) => issue.status === "open") ||
     group.some((frame) => frame.needsReview || frame.heldDancers > 0 || frame.guessedDancers > 0) || stacked;
   // 代表画面：段内最稳的一帧（并列取靠前的）。
   const representativePool = cleanFrames.length > 0 ? cleanFrames : group;
@@ -375,12 +349,10 @@ function groupToSegment(
       needsReview,
     needsReview,
     identityBreaks,
-    reviewIssues,
     expectedPeople,
     detectedPeople,
     sourceFrameTimestamps: group.map((frame) => round2(frame.timestamp)),
     dancers,
-    unassignedTracks: representativeFrame.unassignedTracks,
     linkedFormationId: `auto-form-${index}`,
   };
 }
@@ -565,21 +537,6 @@ function clampDancerToStage(dancer: FormationDancer): FormationDancer {
   const y = Math.min(100, Math.max(0, dancer.y));
   if (x === dancer.x && y === dancer.y) return dancer;
   return { ...dancer, x, y, depthLayer: getDepthLayerForStageY(y), depthUncertain: true };
-}
-
-function candidateToUnassignedTrack(
-  candidate: StableDancerDetection,
-): FormationTrackCandidate {
-  return {
-    trackId: candidate.trackId,
-    x: round2(candidate.x),
-    y: round2(candidate.y),
-    confidence: round3(candidate.confidence),
-    trackingState: candidate.trackingState === "lost"
-      ? "tracked"
-      : candidate.trackingState,
-    identityConfidence: round3(candidate.identityConfidence),
-  };
 }
 
 function createPlaceholderDancer(

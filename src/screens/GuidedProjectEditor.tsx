@@ -11,7 +11,6 @@ import ProjectOverflowMenu from "../components/workflow/ProjectOverflowMenu";
 import ReviewStep from "../components/workflow/ReviewStep";
 import VideoStep from "../components/workflow/VideoStep";
 import WorkflowProgress from "../components/workflow/WorkflowProgress";
-import { countIdentityReviewDecisions } from "../components/workflow/reviewPresentation";
 import {
   STUDIO_COLORS,
   STUDIO_SPACE,
@@ -233,28 +232,6 @@ export default function GuidedProjectEditor() {
     choreoDispatch({ type: "RELINK_VIDEO", payload: result.videoInfo });
   };
 
-  const applyReviewedAnalysis = () => {
-    const previewFormations = choreo.analysisPreview
-      ? choreo.analysisPreview.formations
-      : choreo.choreography.formations;
-    const unresolvedIdentityCount = countIdentityReviewDecisions(
-      previewFormations,
-      choreo.videoInfo?.duration,
-    );
-    if (unresolvedIdentityCount === 0) {
-      analysis.apply();
-      return;
-    }
-    Alert.alert(
-      `还有 ${unresolvedIdentityCount} 个人没有确认`,
-      "仍使用当前编号吗？",
-      [
-        { text: "返回检查", style: "cancel" },
-        { text: "仍然使用", onPress: analysis.apply },
-      ],
-    );
-  };
-
   const handleCalibrationPoint = (point: StagePoint) => {
     const nextPoints = [...calibrationPoints, point];
     if (nextPoints.length < 4) {
@@ -391,7 +368,7 @@ export default function GuidedProjectEditor() {
             void analysis.retry();
           }}
           onPrepareVideo={() => setIsPreparingVideo(true)}
-          onApplyAnalysis={applyReviewedAnalysis}
+          onApplyAnalysis={analysis.apply}
           onSwapDancers={analysis.swapDancersFrom}
           onSwapDancersInFormation={analysis.swapDancersInFormation}
           onUndoSwap={analysis.undoSwap}
@@ -405,13 +382,6 @@ export default function GuidedProjectEditor() {
           onOpenFormation={openFormation}
           onCreateFormation={createManualFormation}
           onSnapshotFormation={snapshotFormation}
-          onResolveIssue={(formationId, issueId, dancerId) => {
-            choreoDispatch({
-              type: "RESOLVE_FORMATION_REVIEW_ISSUE",
-              target: reviewTarget,
-              payload: { formationId, issueId, dancerId },
-            });
-          }}
           onConfirmFormationReview={(formationId) => {
             choreoDispatch({
               type: "CONFIRM_FORMATION_REVIEW",

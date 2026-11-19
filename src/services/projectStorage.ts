@@ -4,7 +4,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { DanceProjectFile } from "../types/project";
 import type { ChoreographyState } from "../state/ChoreographyContext";
 import type { EditorState } from "../types";
-import type { Formation, FormationReviewIssue } from "../types/formation";
+import type { Formation } from "../types/formation";
 import { getProjectDancerCount } from "../utils/formationLayout";
 import { normalizeNativePoseAnalysisResponse } from "../native/ChoreoPose";
 import type { AutoFormationAnalysisRun, NativePoseEngine } from "../types/nativePose";
@@ -266,7 +266,7 @@ export function importProjectJSON(
           typeof dancer.x === "number" && dancer.x >= 0 && dancer.x <= 100 &&
           typeof dancer.y === "number" && dancer.y >= 0 && dancer.y <= 100
         ),
-      }, persistedReviewIssuesForFormation(formation)));
+      }));
     } else {
       parsed.formations = [];
     }
@@ -330,10 +330,10 @@ function normalizePersistedAutoAnalysis(
       : "mediapipe";
   const normalizedResponse = normalizeNativePoseAnalysisResponse(analysis, engine);
   const segments = Array.isArray(analysis.segments)
-    ? analysis.segments.map((segment) => normalizeReviewable(segment, persistedReviewIssuesForSegment(segment)))
+    ? analysis.segments.map(normalizeReviewable)
     : [];
   const formations = Array.isArray(analysis.formations)
-    ? analysis.formations.map((formation) => normalizeReviewable(formation, persistedReviewIssuesForFormation(formation)))
+    ? analysis.formations.map(normalizeReviewable)
     : [];
 
   return {
@@ -352,231 +352,21 @@ function normalizePersistedAutoAnalysis(
   };
 }
 
-function uniqueLegacyTrackIds(item: {
-  identityBreaks?: Array<{ trackId: string }>;
-  unassignedTracks?: Array<{ trackId: string }>;
-}): string[] {
-  return Array.from(new Set([
-    ...(Array.isArray(item.identityBreaks)
-      ? item.identityBreaks.map((event) => event.trackId)
-      : []),
-    ...(Array.isArray(item.unassignedTracks)
-      ? item.unassignedTracks.map((candidate) => candidate.trackId)
-      : []),
-  ].filter((trackId) => typeof trackId === "string" && trackId.length > 0))).sort();
-}
-
-const REVIEW_REASONS = new Set<FormationReviewIssue["reason"]>([
-  "missing-dancer",
-  "identity-ambiguous",
-  "low-confidence",
-  "extra-detection",
-  "legacy",
-]);
-
-function normalizePersistedReviewIssues(value: unknown): FormationReviewIssue[] {
-  if (!Array.isArray(value)) return [];
-
-  const validated = value.flatMap((candidate) => {
-    if (!candidate || typeof candidate !== "object") return [];
-    const issue = candidate as Record<string, unknown>;
-    if (
-      typeof issue.issueId !== "string" || issue.issueId.length === 0 ||
-      typeof issue.startTime !== "number" || !Number.isFinite(issue.startTime) ||
-      typeof issue.endTime !== "number" || !Number.isFinite(issue.endTime) ||
-      typeof issue.confidence !== "number" || !Number.isFinite(issue.confidence) ||
-      typeof issue.reason !== "string" ||
-      !REVIEW_REASONS.has(issue.reason as FormationReviewIssue["reason"]) ||
-      (issue.status !== "open" && issue.status !== "resolved") ||
-      !Array.isArray(issue.sourceTrackIds)
-    ) {
-      return [];
-    }
-
-    const dancerId = Number.isInteger(issue.dancerId) &&
-      (issue.dancerId as number) >= 1 &&
-      (issue.dancerId as number) <= 8
-      ? issue.dancerId as number
-      : undefined;
-    const candidateDancerIds = Array.isArray(issue.candidateDancerIds)
-      ? Array.from(new Set(issue.candidateDancerIds.filter(
-          (id): id is number => Number.isInteger(id) && id >= 1 && id <= 8,
-        ))).sort((a, b) => a - b)
-      : undefined;
-    const sourceTrackIds = Array.from(new Set(issue.sourceTrackIds.filter(
-      (trackId): trackId is string => typeof trackId === "string" && trackId.length > 0,
-    ))).sort();
-
-    return [{
-      issueId: issue.issueId,
-      ...(dancerId === undefined ? {} : { dancerId }),
-      startTime: Math.min(issue.startTime, issue.endTime),
-      endTime: Math.max(issue.startTime, issue.endTime),
-      reason: issue.reason as FormationReviewIssue["reason"],
-      confidence: Math.max(0, Math.min(1, issue.confidence)),
-      ...(candidateDancerIds === undefined ? {} : { candidateDancerIds }),
-      sourceTrackIds,
-      status: issue.status,
-    } satisfies FormationReviewIssue];
-  });
-
-  const merged = new Map<string, FormationReviewIssue>();
-  for (const issue of validated) {
-    const existing = merged.get(issue.issueId);
-    if (!existing) {
-      merged.set(issue.issueId, issue);
-      continue;
-    }
-
-    const semanticSource = existing.status === "open"
-      ? existing
-      : issue.status === "open"
-        ? issue
-        : existing;
-    const candidateDancerIds = existing.candidateDancerIds || issue.candidateDancerIds
-      ? Array.from(new Set([
-          ...(existing.candidateDancerIds ?? []),
-          ...(issue.candidateDancerIds ?? []),
-        ])).sort((a, b) => a - b)
-      : undefined;
-    merged.set(issue.issueId, {
-      issueId: existing.issueId,
-      ...(semanticSource.dancerId === undefined
-        ? {}
-        : { dancerId: semanticSource.dancerId }),
-      startTime: Math.min(existing.startTime, issue.startTime),
-      endTime: Math.max(existing.endTime, issue.endTime),
-      reason: semanticSource.reason,
-      confidence: Math.min(existing.confidence, issue.confidence),
-      ...(candidateDancerIds === undefined ? {} : { candidateDancerIds }),
-      sourceTrackIds: Array.from(new Set([
-        ...existing.sourceTrackIds,
-        ...issue.sourceTrackIds,
-      ])).sort(),
-      status: existing.status === "open" || issue.status === "open"
-        ? "open"
-        : "resolved",
-    });
-  }
-
-  return Array.from(merged.values());
-}
-
-/** Fields a persisted formation or analysis segment may carry for review. */
-interface PersistedReviewable {
-  identityBreaks?: unknown;
-  unassignedTracks?: unknown;
-  reviewIssues?: unknown;
-  needsReview?: boolean;
-}
-
-function hasRawDiagnostics(item: PersistedReviewable): boolean {
-  return (Array.isArray(item.identityBreaks) && item.identityBreaks.length > 0) ||
-    (Array.isArray(item.unassignedTracks) && item.unassignedTracks.length > 0);
-}
-
 /**
- * Coerce the review fields of a stored formation/segment to the in-memory shape:
- * arrays are always arrays, and needsReview is derived from the open issues.
+ * 存档里的队形 / 分析段：identityBreaks 总是数组，needsReview 总是布尔。
+ * 2026-11 删掉的复核问题字段（reviewIssues、unassignedTracks）读进来时丢掉，不再随项目存回去。
  */
-function normalizeReviewable<T extends PersistedReviewable>(
+function normalizeReviewable<T extends { identityBreaks?: unknown; needsReview?: unknown }>(
   item: T,
-  reviewIssues: FormationReviewIssue[],
-): T & {
-  identityBreaks: NonNullable<Formation["identityBreaks"]>;
-  unassignedTracks: NonNullable<Formation["unassignedTracks"]>;
-  reviewIssues: FormationReviewIssue[];
-  needsReview: boolean;
-} {
-  return {
+): T & { identityBreaks: NonNullable<Formation["identityBreaks"]>; needsReview: boolean } {
+  const normalized: Record<string, unknown> = {
     ...item,
-    identityBreaks: Array.isArray(item.identityBreaks)
-      ? (item.identityBreaks as NonNullable<Formation["identityBreaks"]>)
-      : [],
-    unassignedTracks: Array.isArray(item.unassignedTracks)
-      ? (item.unassignedTracks as NonNullable<Formation["unassignedTracks"]>)
-      : [],
-    reviewIssues,
-    needsReview: reviewIssues.some((issue) => issue.status === "open"),
+    identityBreaks: Array.isArray(item.identityBreaks) ? item.identityBreaks : [],
+    needsReview: item.needsReview === true,
   };
-}
-
-/**
- * Stored review issues, falling back to one synthesized "legacy" issue when the
- * file predates reviewIssues but still carries review flags or raw diagnostics.
- */
-function persistedReviewIssues<T extends PersistedReviewable>(
-  item: T,
-  legacyFlag: boolean,
-  legacyIssues: (item: T) => FormationReviewIssue[],
-): FormationReviewIssue[] {
-  const normalized = normalizePersistedReviewIssues(item.reviewIssues);
-  const needsFallback = normalized.length === 0 && (
-    item.needsReview === true || legacyFlag || hasRawDiagnostics(item)
-  );
-  return needsFallback ? [...normalized, ...legacyIssues(item)] : normalized;
-}
-
-function persistedReviewIssuesForSegment(
-  segment: AutoFormationAnalysisRun["segments"][number],
-): FormationReviewIssue[] {
-  return persistedReviewIssues(segment, segment.lowConfidence === true, legacyReviewIssuesForSegment);
-}
-
-function persistedReviewIssuesForFormation(formation: Formation): FormationReviewIssue[] {
-  return persistedReviewIssues(formation, false, legacyReviewIssuesForFormation);
-}
-
-function legacyReviewIssuesForSegment(
-  segment: AutoFormationAnalysisRun["segments"][number],
-): FormationReviewIssue[] {
-  const hasLegacyReview =
-    segment.needsReview === true ||
-    segment.lowConfidence === true ||
-    (Array.isArray(segment.identityBreaks) && segment.identityBreaks.length > 0) ||
-    (Array.isArray(segment.unassignedTracks) && segment.unassignedTracks.length > 0);
-  if (!hasLegacyReview) return [];
-
-  return [{
-    issueId: segment.linkedFormationId
-      ? `legacy-review-${segment.linkedFormationId}`
-      : `legacy-segment-${segment.segmentId}`,
-    startTime: segment.startTime,
-    endTime: segment.endTime,
-    reason: "legacy",
-    confidence: Number.isFinite(segment.confidence) ? segment.confidence : 0,
-    sourceTrackIds: uniqueLegacyTrackIds(segment),
-    status: "open",
-  }];
-}
-
-function legacyReviewIssuesForFormation(formation: Formation): FormationReviewIssue[] {
-  const identityBreaks = Array.isArray(formation.identityBreaks)
-    ? formation.identityBreaks
-    : [];
-  const unassignedTracks = Array.isArray(formation.unassignedTracks)
-    ? formation.unassignedTracks
-    : [];
-  if (!formation.needsReview && identityBreaks.length === 0 && unassignedTracks.length === 0) {
-    return [];
-  }
-
-  const timestamps = identityBreaks
-    .map((event) => event.timestamp)
-    .filter((timestamp) => Number.isFinite(timestamp));
-  const confidence = unassignedTracks.reduce(
-    (lowest, candidate) => Math.min(lowest, candidate.identityConfidence),
-    1,
-  );
-  return [{
-    issueId: `legacy-review-${formation.formationId}`,
-    startTime: timestamps.length > 0 ? Math.min(...timestamps) : formation.videoTime,
-    endTime: timestamps.length > 0 ? Math.max(...timestamps) : formation.videoTime,
-    reason: "legacy",
-    confidence: unassignedTracks.length > 0 ? confidence : 0,
-    sourceTrackIds: uniqueLegacyTrackIds(formation),
-    status: "open",
-  }];
+  delete normalized.reviewIssues;
+  delete normalized.unassignedTracks;
+  return normalized as T & { identityBreaks: NonNullable<Formation["identityBreaks"]>; needsReview: boolean };
 }
 
 /* ─── Persistence ────────────────────────────────────────── */

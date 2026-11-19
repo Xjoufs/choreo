@@ -10,20 +10,13 @@ import { useChoreography } from "../../state/useChoreography";
 import { useEditor, useEditorDispatch } from "../../state/useEditor";
 import type { Formation } from "../../types/formation";
 import type { FormationTransition } from "../../types/nativePose";
-import { formatTime, formatTimeRange } from "../../utils/formatTime";
+import { formatTime } from "../../utils/formatTime";
 import { WIDE_MAX_WIDTH, screenLayout } from "../../utils/screenLayout";
 import VideoPanel from "../VideoPanel";
 import FormationReviewSequence from "./FormationReviewSequence";
 import IdentityCorrectionBar from "./IdentityCorrectionBar";
 import ReviewTransport from "./ReviewTransport";
 import { buildReviewSequence, type ReviewSequenceItem } from "./reviewSequenceModel";
-import {
-  buildFormationReviewPresentation,
-  buildIdentityResolutionSteps,
-  type FormationReviewGroup,
-  type FormationReviewPresentation,
-  type IdentityReviewDecision,
-} from "./reviewPresentation";
 import { buildReviewVideoLabels, type ReviewVideoLabel } from "./reviewVideoOverlay";
 
 export interface ReviewStepProps {
@@ -49,7 +42,6 @@ export interface ReviewStepProps {
   onCreateFormation: () => void;
   /** 把视频此刻存成一个队形（用这一刻识别到的位置）。 */
   onSnapshotFormation?: () => void;
-  onResolveIssue: (formationId: string, issueId: string, dancerId?: number) => void;
   onConfirmFormationReview: (formationId: string) => void;
   onConfirmTransitionReview: (transitionId: string) => void;
   onRelinkVideo: () => void;
@@ -79,16 +71,14 @@ type ReviewLabelSource = Omit<Parameters<typeof buildReviewVideoLabels>[0], "cur
 /**
  * The only part of the review step that follows the playhead for labels. It subscribes to
  * the full editor state so the labels track the video at ~10 Hz while the rest
- * of ReviewStep (stage, decisions, buttons) only re-renders on real changes.
+ * of ReviewStep (stage, buttons) only re-renders on real changes.
  */
 function ReviewVideo({
   labelSource,
-  showEmptyHint,
   onRelinkVideo,
   height,
 }: {
   labelSource: ReviewLabelSource | null;
-  showEmptyHint: boolean;
   onRelinkVideo: () => void;
   height: number;
 }) {
@@ -98,14 +88,7 @@ function ReviewVideo({
     () => labelSource ? buildReviewVideoLabels({ ...labelSource, currentTime }) : [],
     [labelSource, currentTime],
   );
-  return (
-    <>
-      <VideoPanel reviewLabels={reviewLabels} onRelinkVideo={onRelinkVideo} fillHeight={height} hideControls />
-      {showEmptyHint && reviewLabels.length === 0 ? (
-        <Text style={styles.videoHint}>这个时刻没有看清人物，请前后拖动视频再确认。</Text>
-      ) : null}
-    </>
-  );
+  return <VideoPanel reviewLabels={reviewLabels} onRelinkVideo={onRelinkVideo} fillHeight={height} hideControls />;
 }
 
 /**
@@ -131,7 +114,6 @@ export default function ReviewStep({
   onOpenFormation,
   onCreateFormation,
   onSnapshotFormation,
-  onResolveIssue,
   onConfirmFormationReview,
   onConfirmTransitionReview,
   onRelinkVideo,
@@ -167,10 +149,6 @@ export default function ReviewStep({
     ? previewAnalysis.formationTransitions
     : state.formationTransitions;
   const videoDuration = state.videoInfo?.duration;
-  const reviewPresentation: FormationReviewPresentation = useMemo(
-    () => buildFormationReviewPresentation(formations, videoDuration),
-    [formations, videoDuration],
-  );
   const sequence = useMemo(
     // 只列队形。队形之间的换位不单独成卡（用户反馈：23–24 秒那种一两秒的过渡卡是多余的）；
     // 换位在「同步播放」里看。
@@ -182,16 +160,14 @@ export default function ReviewStep({
   const duration = timelineDuration(timeline, videoDuration);
   const reference = useDancerReference(identityAnalysis, hasPlayableVideo ? state.videoInfo?.uri : null);
   const pendingTransitionCount = transitions.filter((transition) => transition.needsReview).length;
-  const preferredItemId = reviewPresentation.groups[0]?.formation.formationId ??
+  // 识别出来、还没点「正确」的队形。
+  const pendingCount = formations.filter((formation) => formation.needsReview === true).length;
+  const preferredItemId = formations.find((formation) => formation.needsReview === true)?.formationId ??
     sequence[0]?.id ?? null;
   // 还没选过（第一次渲染）时先显示会被选中的那个，免得闪一下「没有队形」。
   const selectedItem = sequence.find((item) => item.id === selectedItemId) ??
     sequence.find((item) => item.id === preferredItemId) ?? sequence[0] ?? null;
   const selectedFormation = formationForItem(selectedItem);
-  const currentGroup = reviewPresentation.groups.find(
-    (group) => group.formation.formationId === selectedFormation?.formationId,
-  ) ?? null;
-  const currentDecision = currentGroup?.identityDecisions[0] ?? null;
   const selectedIndex = selectedItem ? sequence.indexOf(selectedItem) : -1;
   // 走到选中队形的那段过渡（仍待确认时）：不单独成卡，在这个队形上一并确认。
   const inboundTransition = selectedFormation
@@ -216,52 +192,28 @@ export default function ReviewStep({
     selectItem(initialItem);
   }, [preferredItemId, selectItem, selectedItemId, sequence]);
 
-  useEffect(() => {
-    if (!currentDecision) return;
-    editorDispatch({ type: "SET_PLAYING", payload: false });
-    editorDispatch({ type: "SET_CURRENT_TIME", payload: currentDecision.startTime });
-  }, [currentDecision?.dancerId, currentDecision?.startTime, editorDispatch]);
-
   // 视频播放或被拖到另一个队形的时段：队形图跟过去，不暂停、不改时间。
-  // 正在回答「这个人是谁」时不跟：那时视频停在出问题的地方，可能不在这个队形的时段里。
   const followPlayhead = useCallback((formationId: string) => {
-    if (currentDecision) return;
     setSelectedItemId((current) => {
       if (current === null || current === formationId) return current;
       setDetailsExpanded(false);
       return formationId;
     });
-  }, [currentDecision]);
+  }, []);
 
-  const reviewTrackLabels = useMemo(() => new Map(
-    (currentDecision?.sourceTrackIds ?? []).map((sourceTrackId) => [
-      sourceTrackId,
-      currentDecision!.dancerId,
-    ]),
-  ), [currentDecision]);
   const reviewLabelSource: ReviewLabelSource | null = useMemo(
     () => state.videoStatus === "loaded" && selectedFormation && displayedAnalysis
       ? {
           frames: displayedAnalysis.frames,
           dancers: selectedFormation.dancers,
           sampleFps: displayedAnalysis.sampleFps,
-          highlightedTrackIds: currentDecision?.sourceTrackIds,
-          reviewTrackLabels,
         }
       : null,
-    [state.videoStatus, selectedFormation, displayedAnalysis, currentDecision?.sourceTrackIds, reviewTrackLabels],
+    [state.videoStatus, selectedFormation, displayedAnalysis],
   );
 
-  const resolveCurrentDecision = (dancerId?: number) => {
-    if (!hasPlayableVideo || !selectedFormation || !currentDecision) return;
-    for (const step of buildIdentityResolutionSteps(currentDecision.issueIds, dancerId, selectedFormation.reviewIssues)) {
-      onResolveIssue(selectedFormation.formationId, step.issueId, step.dancerId);
-    }
-  };
-
   const isPending = (formation: Formation) => formation.needsReview === true ||
-    pendingInbound.has(formation.formationId) ||
-    reviewPresentation.groups.some((group) => group.formation.formationId === formation.formationId);
+    pendingInbound.has(formation.formationId);
   // 编号没把握的人：只在还待确认的队形上提示（已确认的说明用户看过了）。
   const doubts = useMemo(() => identityDoubts(identityAnalysis), [identityAnalysis]);
   const doubtful = selectedFormation && isPending(selectedFormation) ? doubts.get(selectedFormation.formationId) ?? [] : [];
@@ -283,7 +235,7 @@ export default function ReviewStep({
     }
     if (!selectedFormation) return;
     // 队形本身已经确认过、只剩过渡待确认时，只处理过渡。
-    if (selectedFormation.needsReview || currentGroup?.diagnosticSummary || !inboundTransition) {
+    if (selectedFormation.needsReview || !inboundTransition) {
       onConfirmFormationReview(selectedFormation.formationId);
     }
     if (inboundTransition) onConfirmTransitionReview(inboundTransition.transitionId);
@@ -324,7 +276,6 @@ export default function ReviewStep({
     </View>
   );
 
-  const pendingCount = reviewPresentation.affectedFormationCount;
   const title = state.reviewSource === "preview" && emptyPreview ? "未生成可用队形"
     : formations.length === 0 ? "还没有队形"
     : previewAnalysis
@@ -425,7 +376,7 @@ export default function ReviewStep({
               <Text style={styles.chipText}>视频与分析</Text>
             </Pressable>
           ) : null}
-          {coverageInfo || currentGroup ? (
+          {coverageInfo ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="识别详情"
@@ -460,7 +411,6 @@ export default function ReviewStep({
         <View style={styles.videoCard}>
           <ReviewVideo
             labelSource={reviewLabelSource}
-            showEmptyHint={hasPlayableVideo && currentDecision !== null}
             onRelinkVideo={onRelinkVideo}
             height={videoHeight}
           />
@@ -532,42 +482,22 @@ export default function ReviewStep({
           ) : (
             <View style={styles.emptyStage}><Text style={styles.emptyText}>还没有可预览的队形</Text></View>
           )}
-          {detailsExpanded ? (
+          {detailsExpanded && coverageInfo ? (
             <View style={styles.detailsPanel}>
-              {coverageInfo ? (
-                <>
-                  <Text style={styles.detailsTitle}>{coverageInfo.headline}</Text>
-                  <Text style={styles.detailText}>{coverageInfo.detail}</Text>
-                </>
-              ) : null}
-              {currentDecision ? (
-                <>
-                  <Text style={styles.detailText}>时间：{formatTimeRange(currentDecision.startTime, currentDecision.endTime)}</Text>
-                  <Text style={styles.detailText}>参考来源：{currentDecision.sourceTrackIds.join("、") || "无"}</Text>
-                  <Text style={styles.detailText}>识别值：{currentDecision.confidence.toFixed(2)}</Text>
-                </>
-              ) : null}
-              {currentGroup?.diagnosticSummary ? (
-                <>
-                  <Text style={styles.detailText}>时间：{formatTimeRange(currentGroup.diagnosticSummary.startTime, currentGroup.diagnosticSummary.endTime)}</Text>
-                  <Text style={styles.detailText}>标记：{currentGroup.diagnosticSummary.reasons.join("、")}</Text>
-                </>
-              ) : null}
+              <Text style={styles.detailsTitle}>{coverageInfo.headline}</Text>
+              <Text style={styles.detailText}>{coverageInfo.detail}</Text>
             </View>
           ) : null}
         </View>
 
         <ReviewActions
           item={selectedItem}
-          group={currentGroup}
-          decision={currentDecision}
           formation={selectedFormation}
           isPreview={previewAnalysis !== null}
           canReviewVideo={hasPlayableVideo}
           confirmIncludesTransition={inboundTransition !== null}
           hasFormations={formations.length > 0}
           hasNext={selectedIndex >= 0 && selectedIndex < sequence.length - 1}
-          onResolve={resolveCurrentDecision}
           onConfirm={confirmCurrentFormation}
           onNext={() => stepFormation(1)}
           onReject={onRejectFormation && selectedFormation
@@ -615,15 +545,12 @@ function ActionButton({
 /** 最下面固定的一排操作：对选中的队形，一下点完。 */
 function ReviewActions({
   item,
-  group,
-  decision,
   formation,
   isPreview,
   canReviewVideo,
   confirmIncludesTransition,
   hasFormations,
   hasNext,
-  onResolve,
   onConfirm,
   onNext,
   onReject,
@@ -632,15 +559,12 @@ function ReviewActions({
   onCreate,
 }: {
   item: ReviewSequenceItem | null;
-  group: FormationReviewGroup | null;
-  decision: IdentityReviewDecision | null;
   formation: Formation | null;
   isPreview: boolean;
   canReviewVideo: boolean;
   confirmIncludesTransition: boolean;
   hasFormations: boolean;
   hasNext: boolean;
-  onResolve: (dancerId?: number) => void;
   onConfirm: () => void;
   onNext: () => void;
   onReject?: () => void;
@@ -670,7 +594,7 @@ function ReviewActions({
   }
   if (!formation) return <View style={styles.decision}><View style={styles.actionBar}>{addButton}</View></View>;
 
-  const formationPending = Boolean(group?.diagnosticSummary) || formation.needsReview === true;
+  const formationPending = formation.needsReview === true;
   const confirmLabel = !formationPending ? "过渡正确" : confirmIncludesTransition ? "队形与过渡正确" : "队形正确";
   const editButton = onEdit ? (
     <ActionButton label="编辑这个队形" text="编辑" icon="edit-2" onPress={onEdit} />
@@ -679,23 +603,6 @@ function ReviewActions({
     <ActionButton label="这个队形不对" text="不对" icon="x" onPress={onReject} />
   ) : null;
 
-  if (canReviewVideo && decision) {
-    return (
-      <View style={styles.decision}>
-        <Text style={styles.decisionTitle}>画面中标记为 {decision.dancerId} 的人是谁？</Text>
-        <View style={styles.actionBar}>
-          <ActionButton label={`就是舞者 ${decision.dancerId}`} text={`就是 ${decision.dancerId} 号`} icon="check" primary
-            onPress={() => onResolve()} />
-          {decision.candidateDancerIds.map((candidate) => (
-            <ActionButton key={candidate} label={`改为舞者 ${candidate}`} text={`改为 ${candidate} 号`} icon="repeat"
-              onPress={() => onResolve(candidate)} />
-          ))}
-          {editButton}
-        </View>
-      </View>
-    );
-  }
-
   const needsConfirm = canReviewVideo && (formationPending || confirmIncludesTransition);
   return (
     <View style={styles.decision}>
@@ -703,8 +610,6 @@ function ReviewActions({
         <Text numberOfLines={2} style={styles.decisionHint}>
           {isPreview ? "正在查看待采用队形；视频可播放后再确认人物身份。" : "队形可以直接编辑；视频可播放后再确认人物身份。"}
         </Text>
-      ) : group?.diagnosticSummary ? (
-        <Text numberOfLines={1} style={styles.decisionHint}>这里有一段没看清，对着视频看看这个队形对不对。</Text>
       ) : null}
       <View style={styles.actionBar}>
         {needsConfirm ? (
@@ -796,7 +701,6 @@ const styles = StyleSheet.create({
   bannerTitle: { color: STUDIO_COLORS.text, fontSize: 13, fontWeight: "800" },
   bannerDetail: { color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 16 },
   videoCard: { overflow: "hidden", backgroundColor: STUDIO_COLORS.surface },
-  videoHint: { marginHorizontal: STUDIO_SPACE.sm, color: STUDIO_COLORS.warning, fontSize: 12, lineHeight: 18 },
   noticeRow: {
     marginHorizontal: STUDIO_SPACE.sm,
     flexDirection: "row",
@@ -836,7 +740,6 @@ const styles = StyleSheet.create({
   detailsTitle: { color: STUDIO_COLORS.text, fontSize: 13, fontWeight: "800" },
   detailText: { color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 17 },
   decision: { gap: STUDIO_SPACE.xxs, paddingHorizontal: STUDIO_SPACE.sm },
-  decisionTitle: { color: STUDIO_COLORS.text, fontSize: 14, fontWeight: "800" },
   decisionHint: { color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 16 },
   actionBar: { flexDirection: "row", flexWrap: "wrap", gap: STUDIO_SPACE.xs },
   action: {

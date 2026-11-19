@@ -36,14 +36,13 @@ function frame(
   };
 }
 
-test("a matching analyzed box produces one normalized highlighted label", () => {
+test("a matching analyzed box produces one normalized label", () => {
   assert.deepEqual(
     buildReviewVideoLabels({
       frames: [frame()],
       dancers,
       currentTime: 10,
       sampleFps: 1,
-      highlightedTrackIds: ["track-1"],
     }),
     [{
       dancerId: 1,
@@ -51,24 +50,8 @@ test("a matching analyzed box produces one normalized highlighted label", () => 
       normalizedX: 0.5,
       normalizedY: 0.2,
       normalizedFootY: 0.8,
-      highlighted: true,
     }],
   );
-});
-
-test("an ambiguity track override labels the real source box without changing input dancers", () => {
-  const original = structuredClone(dancers);
-  const labels = buildReviewVideoLabels({
-    frames: [frame(10, "ambiguous-track")],
-    dancers,
-    currentTime: 10,
-    sampleFps: 1,
-    reviewTrackLabels: new Map([["ambiguous-track", 1]]),
-  });
-
-  assert.equal(labels[0]?.dancerId, 1);
-  assert.equal(labels[0]?.trackId, "ambiguous-track");
-  assert.deepEqual(dancers, original);
 });
 
 test("video labels fail closed when time, dimensions, boxes, or tracks are unreliable", () => {

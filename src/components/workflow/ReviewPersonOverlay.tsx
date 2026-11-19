@@ -17,7 +17,7 @@ export default function ReviewPersonOverlay({
       {labels.map((label) => (
         <View
           key={`${label.trackId}-${label.dancerId}`}
-          style={[styles.label, label.highlighted && styles.highlighted, reviewTagPosition(label, videoRect)]}
+          style={[styles.label, reviewTagPosition(label, videoRect)]}
         >
           <Text allowFontScaling={false} style={styles.text}>{label.dancerId}</Text>
         </View>
@@ -38,10 +38,6 @@ const styles = StyleSheet.create({
     borderRadius: REVIEW_TAG_SIZE / 2,
     backgroundColor: "#1F6FD6",
     zIndex: 18,
-  },
-  highlighted: {
-    borderColor: "#F1C66D",
-    borderWidth: 2,
   },
   text: {
     color: "#FFFFFF",
