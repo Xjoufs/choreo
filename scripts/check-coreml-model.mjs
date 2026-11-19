@@ -6,30 +6,31 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
 export const MODEL_DIR = "modules/choreo-pose/ios/Resources/pose-960.mlpackage";
-export const STATUS_PATH = "docs/research/fixed-camera/STATUS.md";
+export const MANIFEST_PATH = "modules/choreo-pose/ios/pose-960.manifest.json";
 export const ENGINE_VARIABLE = "EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE";
 
-/** 从 STATUS.md 的「Core ML 导出（2026-11-08）」小节解析 `| 文件 | 字节 | SHA-256 |` 表。 */
-export function parseStatusManifest(statusText) {
-  const marker = "## Core ML 导出（2026-11-08，替换 10-24 版本）";
-  const start = statusText.indexOf(marker);
-  if (start < 0) {
-    throw new Error(`STATUS.md 缺少「${marker}」小节`);
+/**
+ * 解析模型清单（文件 -> 字节数 / SHA-256）。
+ * 2026-11-19 以前清单写在 docs/research/fixed-camera/STATUS.md 的「Core ML 导出（2026-11-08）」表里；
+ * 研究文档归档到 tag research-archive-2026-11-19 后改为这个 JSON。
+ */
+export function parseModelManifest(manifestText) {
+  let parsed;
+  try {
+    parsed = JSON.parse(manifestText);
+  } catch (error) {
+    throw new Error(`模型清单不是合法 JSON：${error instanceof Error ? error.message : String(error)}`);
   }
-  const after = statusText.slice(start + marker.length);
-  const nextHeading = after.search(/^## /m);
-  const section = nextHeading >= 0 ? after.slice(0, nextHeading) : after;
+  const files = Array.isArray(parsed?.files) ? parsed.files : [];
   const manifest = new Map();
-  const pattern = /^\|\s*`([^`]+)`\s*\|\s*([\d,]+)\s*\|\s*`([0-9a-f]{64})`\s*\|$/gm;
-  let match;
-  while ((match = pattern.exec(section)) !== null) {
-    manifest.set(match[1], {
-      bytes: Number(match[2].replace(/,/g, "")),
-      sha256: match[3],
-    });
+  for (const file of files) {
+    if (typeof file?.path !== "string" || !Number.isInteger(file?.bytes) || !/^[0-9a-f]{64}$/.test(file?.sha256 ?? "")) {
+      throw new Error(`模型清单里有一项格式不对：${JSON.stringify(file)}`);
+    }
+    manifest.set(file.path, { bytes: file.bytes, sha256: file.sha256 });
   }
   if (manifest.size === 0) {
-    throw new Error(`STATUS.md 的「${marker}」小节没有可解析的文件表`);
+    throw new Error("模型清单没有登记任何文件");
   }
   return manifest;
 }
@@ -56,10 +57,9 @@ export async function collectModelFiles(rootDir) {
   return files;
 }
 
-/** 对照 STATUS 登记值检查模型目录；返回 { ok, files, problems }。 */
+/** 对照清单检查模型目录；返回 { ok, files, problems }。 */
 export async function checkCoremlModel(rootDir = ROOT) {
-  const status = await readFile(join(rootDir, STATUS_PATH), "utf8");
-  const expected = parseStatusManifest(status);
+  const expected = parseModelManifest(await readFile(join(rootDir, MANIFEST_PATH), "utf8"));
   const actual = await collectModelFiles(rootDir);
   const problems = [];
 
@@ -75,7 +75,7 @@ export async function checkCoremlModel(rootDir = ROOT) {
   }
   for (const path of actual.keys()) {
     if (!expected.has(path)) {
-      problems.push(`STATUS 未登记的文件：${path}`);
+      problems.push(`清单未登记的文件：${path}`);
     }
   }
 
@@ -91,13 +91,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     const report = await checkCoremlModel();
     if (!report.ok) {
-      console.error("check-coreml-model: 模型与 STATUS 登记不符");
+      console.error("check-coreml-model: 模型与清单不符");
       for (const problem of report.problems) {
         console.error(`  - ${problem}`);
       }
       process.exit(1);
     }
-    console.log(`check-coreml-model: ok（${report.files} 个文件，SHA-256 与 STATUS 一致）`);
+    console.log(`check-coreml-model: ok（${report.files} 个文件，SHA-256 与清单一致）`);
   } catch (error) {
     console.error(`check-coreml-model: ${error instanceof Error ? error.message : String(error)}`);
     process.exit(1);

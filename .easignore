@@ -34,15 +34,9 @@ local-evaluation-assets/
 
 # Tests, design evidence, and local debugging artifacts are not app inputs.
 tests/
-# docs/ is excluded except STATUS.md, which the eas-build-pre-install hook
-# (scripts/check-coreml-model.mjs) reads to verify the Core ML model hashes.
-# (no trailing slash on the negations: eas-cli tests directory paths without one)
-docs/*
-!docs/research
-docs/research/*
-!docs/research/fixed-camera
-docs/research/fixed-camera/*
-!docs/research/fixed-camera/STATUS.md
+# docs/ is not an app input. The Core ML model manifest that the eas-build-pre-install hook
+# (scripts/check-coreml-model.mjs) checks lives in modules/choreo-pose/ios/pose-960.manifest.json.
+docs/
 tasks/
 _debug_check.mjs
 cmd_1785218599389_00000000_52beec/

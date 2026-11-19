@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
 import { mkdir, rm, writeFile } from "node:fs/promises";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 
 import {
+  MANIFEST_PATH,
   MODEL_DIR,
-  STATUS_PATH,
   checkCoremlModel,
-  parseStatusManifest,
+  parseModelManifest,
 } from "../scripts/check-coreml-model.mjs";
 
 const FILES = {
@@ -21,28 +21,27 @@ function sha256(text) {
   return createHash("sha256").update(text).digest("hex");
 }
 
-function statusTable(entries) {
-  const rows = entries
-    .map(([path, body]) => `| \`${path}\` | ${Buffer.byteLength(body)} | \`${sha256(body)}\` |`)
-    .join("\n");
-  return `# 状态\n\n## Core ML 导出（2026-11-08，替换 10-24 版本）（fixture）\n\n| 文件 | 字节 | SHA-256 |\n| --- | ---: | --- |\n${rows}\n`;
+function manifestJson(entries) {
+  return JSON.stringify({
+    model: "pose-960.mlpackage",
+    files: entries.map(([path, body]) => ({ path, bytes: Buffer.byteLength(body), sha256: sha256(body) })),
+  });
 }
 
 async function createRoot(entries = Object.entries(FILES)) {
   const root = mkdtempSync(join(tmpdir(), "choreo-coreml-"));
   await mkdir(join(root, MODEL_DIR), { recursive: true });
-  await mkdir(join(root, "docs/research/fixed-camera"), { recursive: true });
   for (const [path, body] of entries) {
     const full = join(root, MODEL_DIR, path);
     await mkdir(join(full, ".."), { recursive: true });
     await writeFile(full, body, "utf8");
   }
-  await writeFile(join(root, STATUS_PATH), statusTable(entries), "utf8");
+  await writeFile(join(root, MANIFEST_PATH), manifestJson(entries), "utf8");
   return root;
 }
 
-const parsed = parseStatusManifest(statusTable(Object.entries(FILES)));
-assert.equal(parsed.size, 2, "STATUS 表应解析出两个文件");
+const parsed = parseModelManifest(manifestJson(Object.entries(FILES)));
+assert.equal(parsed.size, 2, "清单应解析出两个文件");
 assert.equal(parsed.get("Manifest.json").sha256, sha256(FILES["Manifest.json"]), "解析出的哈希应匹配");
 
 const okRoot = await createRoot();
@@ -63,7 +62,7 @@ assert.equal(
 const extra = await createRoot();
 await writeFile(join(extra, MODEL_DIR, "extra.bin"), "extra", "utf8");
 const extraReport = await checkCoremlModel(extra);
-assert.equal(extraReport.ok, false, "STATUS 未登记的文件应失败");
+assert.equal(extraReport.ok, false, "清单未登记的文件应失败");
 assert.equal(
   extraReport.problems.some((problem) => problem.includes("未登记")),
   true,
@@ -80,9 +79,21 @@ assert.equal(
   "应报告缺少文件",
 );
 
-const noSectionRoot = mkdtempSync(join(tmpdir(), "choreo-coreml-empty-"));
-await mkdir(join(noSectionRoot, "docs/research/fixed-camera"), { recursive: true });
-await writeFile(join(noSectionRoot, STATUS_PATH), "# 状态\n\n没有小节\n", "utf8");
-await assert.rejects(() => checkCoremlModel(noSectionRoot), /Core ML 导出/, "缺小节应报错");
+const emptyRoot = mkdtempSync(join(tmpdir(), "choreo-coreml-empty-"));
+await mkdir(join(emptyRoot, MODEL_DIR), { recursive: true });
+await writeFile(join(emptyRoot, MANIFEST_PATH), JSON.stringify({ files: [] }), "utf8");
+await assert.rejects(() => checkCoremlModel(emptyRoot), /没有登记任何文件/, "空清单应报错");
+await writeFile(join(emptyRoot, MANIFEST_PATH), "# 不是 JSON", "utf8");
+await assert.rejects(() => checkCoremlModel(emptyRoot), /不是合法 JSON/, "坏清单应报错");
+await writeFile(join(emptyRoot, MANIFEST_PATH), JSON.stringify({ files: [{ path: "a", bytes: 1, sha256: "x" }] }), "utf8");
+await assert.rejects(() => checkCoremlModel(emptyRoot), /格式不对/, "哈希格式不对应报错");
+
+// 仓库里的真实清单能解析，登记的就是 pose-960.mlpackage 的三个文件。
+const repoManifest = parseModelManifest(readFileSync(MANIFEST_PATH, "utf8"));
+assert.deepEqual([...repoManifest.keys()].sort(), [
+  "Data/com.apple.CoreML/model.mlmodel",
+  "Data/com.apple.CoreML/weights/weight.bin",
+  "Manifest.json",
+]);
 
 console.log("check-coreml-model tests passed");

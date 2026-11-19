@@ -1,0 +1,11 @@
+{
+  "model": "pose-960.mlpackage",
+  "installPath": "modules/choreo-pose/ios/Resources/pose-960.mlpackage",
+  "exportedOn": "2026-11-08",
+  "source": "karpose (C:\\Users\\zhou_\\Desktop\\karpose) exported to Core ML mlprogram FP16, iOS 16+, input 960x960 letterboxed RGB (pad 114, scale 1/255 folded into the interface), output (1, 300, 57). Full export record: docs/research/fixed-camera/STATUS.md in tag research-archive-2026-11-19.",
+  "files": [
+    { "path": "Manifest.json", "bytes": 617, "sha256": "96d46dc95e29d2fcdf921e82844322ee87d530a72441c52479f6c81be562e333" },
+    { "path": "Data/com.apple.CoreML/model.mlmodel", "bytes": 211444, "sha256": "d93c5934a8210df8def99a5feeccb0ff729462386c8d3844ca8a57a0f2172e53" },
+    { "path": "Data/com.apple.CoreML/weights/weight.bin", "bytes": 20923152, "sha256": "e62d0fb3412c03665536e3ad29e4bbc93c0e8a68ceff21aed2ec6fb12a12fd0d" }
+  ]
+}
