@@ -116,33 +116,58 @@ test('combined formation and inbound-transition approval explicitly names both b
   assert.equal(h.state.formationTransitions[0].needsReview, false);
 });
 
+// 人数框只在有视频检测模块时出现：invalid 用一个不该被调用的检测模块；valid 用 mock 检测走到第一次点名。
+function countHarness({ mockDetection = false } = {}) {
+  const native = { detectCalls: 0,
+    detectVideo: async () => { native.detectCalls += 1; throw new Error('detection must not start'); },
+    extractVideoFrame: async () => { throw new Error('no frame'); },
+    cancelDetection() {} };
+  const h = harness(project(), { platform: 'ios', stubs: { 'expo-modules-core': { requireNativeModule: () => {
+    if (mockDetection) throw new Error("Cannot find native module 'ChoreoPose'");
+    return native;
+  } } } });
+  const hook = h.load('src/hooks/useAutoFormationAnalysis.ts').useAutoFormationAnalysis;
+  return { h, hook, native };
+}
+
 for (const input of ['2.5', '2people', '1e2']) {
   test(`iOS dancer count rejects non-integer text ${JSON.stringify(input)} rather than truncating it`, async () => {
-    const h = harness(project(), { platform: 'ios' });
-    const hook = h.load('src/hooks/useAutoFormationAnalysis.ts').useAutoFormationAnalysis;
+    const { h, hook, native } = countHarness();
     const pending = h.render(hook).run(h.state.videoInfo);
     h.prompts[0][2].find(button => button.text === '下一步').onPress(input);
     await tick();
-    const selection = h.render(hook).targetSelection;
+    const naming = h.render(hook).anchorNaming;
     h.prompts[1]?.[2][0].onPress();
-    h.render(hook).cancel();
     await pending;
-    assert.equal(selection, null, 'Invalid count must not open selection with silently changed person count');
+    assert.equal(native.detectCalls, 0, 'Invalid count must not start detection with a silently changed person count');
+    assert.equal(naming, null);
     // 2026-11-13：填错了原地再问一次（不再弹"人数无效"后整个取消，让用户从头点"开始分析"）。
     assert.equal(h.prompts.length, 2, 'the count is asked again in place');
     assert.match(h.prompts[1][1], /不是 1 到 8 的整数/);
     assert.deepEqual(h.alerts, []);
+    assert.equal(h.state.activeAnalysisRequestId, null);
   });
 }
 
 test('a valid iOS dancer count keeps the intended target count', async () => {
-  const h = harness(project(), { platform: 'ios' });
-  const hook = h.load('src/hooks/useAutoFormationAnalysis.ts').useAutoFormationAnalysis;
-  const pending = h.render(hook).run(h.state.videoInfo);
-  h.prompts[0][2].find(button => button.text === '下一步').onPress('3');
-  await tick();
-  assert.equal(h.render(hook).targetSelection.expectedPeople, 3);
-  h.render(hook).cancel();
-  await pending;
-  assert.deepEqual(h.alerts, []);
+  const previous = process.env.EXPO_PUBLIC_CHOREO_MOCK_NATIVE_POSE;
+  process.env.EXPO_PUBLIC_CHOREO_MOCK_NATIVE_POSE = '1';
+  try {
+    const { h, hook } = countHarness({ mockDetection: true });
+    const pending = h.render(hook).run(h.state.videoInfo);
+    h.prompts[0][2].find(button => button.text === '下一步').onPress('3');
+    let naming = null;
+    for (let i = 0; i < 400 && !naming; i++) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+      naming = h.render(hook).anchorNaming;
+    }
+    assert.ok(naming, 'a valid count reaches the first naming');
+    assert.equal(naming.expectedPeople, 3);
+    h.render(hook).cancel();
+    await pending;
+    assert.deepEqual(h.alerts, []);
+  } finally {
+    if (previous === undefined) delete process.env.EXPO_PUBLIC_CHOREO_MOCK_NATIVE_POSE;
+    else process.env.EXPO_PUBLIC_CHOREO_MOCK_NATIVE_POSE = previous;
+  }
 });

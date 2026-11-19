@@ -3,13 +3,13 @@
 ## Operator flow
 
 1. Import a fixed-camera dance video on iPhone.
-2. Enter an expected dancer count from 1 through 8.
-3. Run `ChoreoPose.analyzeVideo` with `vision-2d` or `mediapipe`.
-4. Review identity breaks, low-confidence tracks, generated formations, and transitions.
-5. Edit and confirm the timeline.
+2. Enter how many dancers to number (1 through 8).
+3. `ChoreoPose.detectVideo` runs the pose engine over the whole video at 10 Hz and returns every person box with score ≥ 0.3, plus a colour descriptor per box.
+4. Name every dancer on up to three clear moments. The offline identity stage in TypeScript (`src/cv/identity/`, `src/cv/identityAnalysis.ts`) links short tracks and assigns the numbers.
+5. Review generated formations and transitions, swap numbers where they are wrong, edit and confirm.
 6. Save or share a `.dance` project, then reselect the external source video when reopening it on another device.
 
-The native module owns detection and cross-frame identity tracking. TypeScript consumes stable `trackId` values and converts them into editable formation and transition records.
+The native module only detects. Who is who across frames is decided in TypeScript after the namings; the earlier native first-frame selection and tracking path (`analyzeVideo`) was removed in 2026-11.
 
 ## Development build
 
@@ -31,17 +31,11 @@ modules/choreo-pose/ios/Resources/pose_landmarker_lite.task
 ## Request and response boundary
 
 ```ts
-ChoreoPose.analyzeVideo({
-  uri,
-  engine: "vision-2d", // or "mediapipe"
-  expectedPeople,
-  sampleFps: 1,
-  maxFormations: 16,
-  minStableSeconds: 1.5,
-});
+ChoreoPose.detectVideo({ uri, engine: "coreml" }); // or "vision-2d" / "mediapipe"
+ChoreoPose.extractVideoFrame({ uri, time, maxDimension: 1280 }); // the frame shown for naming
 ```
 
-Every returned person includes `trackId`, `trackingState`, `identityConfidence`, bbox corners, `footPoint`, keypoint `score`, and `needsReview`. Frames include `identityBreaks` and `needsReview`.
+Each frame carries rows `[x1, y1, x2, y2, score, footX, footY, descriptorIndex]` at `detectionFps` (10). Descriptors come as one base64 UInt16 block (3 body regions × 136 colour bins per row). `src/native/videoDetection.ts` parses both.
 
 Generated analysis is a preview. Applying it replaces the active formation set only after an explicit user action; undo and redo restore formations, markers, transitions, and analysis metadata together.
 

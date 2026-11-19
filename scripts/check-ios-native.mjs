@@ -60,7 +60,6 @@ export async function createIosNativeReadinessReport(rootDir = ROOT) {
   const moduleConfig = await readJson(join(rootDir, "modules/choreo-pose/expo-module.config.json"));
   const swiftModule = await readText(join(rootDir, "modules/choreo-pose/ios/ChoreoPoseModule.swift"));
   const poseModels = await readText(join(rootDir, "modules/choreo-pose/ios/NativePoseModels.swift"));
-  const identityTracker = await readText(join(rootDir, "modules/choreo-pose/ios/NativePoseIdentityTracker.swift"));
   const visionDetector = await readText(join(rootDir, "modules/choreo-pose/ios/VisionPoseDetector.swift"));
   const mediaPipeDetector = await readText(join(rootDir, "modules/choreo-pose/ios/MediaPipePoseDetector.swift"));
   const coremlDetector = await readText(join(rootDir, "modules/choreo-pose/ios/CoreMLPoseDetector.swift"));
@@ -68,7 +67,6 @@ export async function createIosNativeReadinessReport(rootDir = ROOT) {
   const moduleIndex = await readText(join(rootDir, "modules/choreo-pose/src/index.ts"));
   const jsWrapper = await readText(join(rootDir, "src/native/ChoreoPose.ts"));
   const uncommentedSwiftModule = stripSwiftComments(swiftModule);
-  const uncommentedMediaPipeDetector = stripSwiftComments(mediaPipeDetector);
 
   const checks = [];
 
@@ -162,18 +160,6 @@ export async function createIosNativeReadinessReport(rootDir = ROOT) {
   );
 
   checks.push(
-    /trackingConfidenceFloor\s*=\s*0\.1\b/.test(coremlDetector) &&
-      (uncommentedSwiftModule.match(/rawCandidates\.filter\s*\{\s*\$0\.confidence\s*>=\s*detector\.trackingMinimumConfidence\s*\}/g) ?? []).length === 2
-      ? pass("coreml-tracking-floor", "Core ML tracking floor", "Both analysis paths drop pose candidates below the desktop 0.1 floor before tracking and export.")
-      : fail(
-          "coreml-tracking-floor",
-          "Core ML tracking floor",
-          "Core ML candidates decoded at 0.001 reach the tracker or export without the desktop 0.1 confidence floor.",
-          "Keep CoreMLPoseDetector.trackingConfidenceFloor = 0.1 and filter rawCandidates by detector.trackingMinimumConfidence in both ChoreoPoseModule analysis paths.",
-        ),
-  );
-
-  checks.push(
     poseModels.includes('case coreml = "coreml"')
       ? pass("coreml-engine", "Core ML engine enum", 'NativePoseModels.swift declares case coreml = "coreml".')
       : fail(
@@ -238,13 +224,13 @@ export async function createIosNativeReadinessReport(rootDir = ROOT) {
   );
 
   checks.push(
-    swiftModule.includes('Name("ChoreoPose")') && swiftModule.includes('AsyncFunction("analyzeVideo")')
-      ? pass("swift-module", "Swift native module", "ChoreoPoseModule exposes ChoreoPose.analyzeVideo.")
+    swiftModule.includes('Name("ChoreoPose")') && !uncommentedSwiftModule.includes('AsyncFunction("analyzeVideo")')
+      ? pass("swift-module", "Swift native module", "ChoreoPoseModule is named ChoreoPose and only offers the detectVideo analysis path.")
       : fail(
           "swift-module",
           "Swift native module",
-          "ChoreoPoseModule.swift does not expose ChoreoPose.analyzeVideo.",
-          'Ensure modules/choreo-pose/ios/ChoreoPoseModule.swift defines `Name("ChoreoPose")` and `AsyncFunction("analyzeVideo")`.',
+          "ChoreoPoseModule.swift is not named ChoreoPose or brings back the retired analyzeVideo path.",
+          'Keep `Name("ChoreoPose")`; analysis goes through detectVideo + the JS identity stage, not analyzeVideo.',
         ),
   );
 
@@ -260,72 +246,6 @@ export async function createIosNativeReadinessReport(rootDir = ROOT) {
           "native pose engines",
           "The native module does not expose both vision-2d and mediapipe detector paths.",
           "Keep both detector adapters and dispatch from request.engine in ChoreoPoseModule.swift.",
-        ),
-  );
-
-  // Semantic guards only: the sample count must derive from the full duration, the
-  // decoder may be AVAssetImageGenerator or AVAssetReader, and a failed frame must be
-  // caught instead of aborting the run. Private helper names are not pinned.
-  const samplesFullDuration = /ceil\(\s*durationSeconds\s*(?:\/\s*frameStep|\*\s*sampleFps)\s*\)/.test(uncommentedSwiftModule);
-  const decodesFrames = /copyCGImage\b|AVAssetReader\b/.test(uncommentedSwiftModule);
-  checks.push(
-    samplesFullDuration &&
-      !uncommentedSwiftModule.includes("maxFormations *") &&
-      decodesFrames &&
-      /\bcatch\b/.test(uncommentedSwiftModule)
-      ? pass("full-video-sampling", "native frame sampling", "The native module samples the full duration without requesting the duration endpoint and skips isolated decode failures.")
-      : fail(
-          "full-video-sampling",
-          "native frame sampling",
-          "Native frame sampling is capped, can request the duration endpoint, or aborts on one failed frame.",
-          "Derive the sample count from ceil(duration/frameStep) and continue after isolated frame decode failures.",
-        ),
-  );
-
-  checks.push(
-    identityTracker.includes("VNTrackObjectRequest") &&
-      identityTracker.includes("VNSequenceRequestHandler") &&
-      identityTracker.includes('reason: "reacquired"') &&
-      identityTracker.includes('reason: "lost"')
-      ? pass("native-tracking", "native identity tracking", "Vision object tracking emits explicit loss/reacquisition events.")
-      : fail(
-          "native-tracking",
-          "native identity tracking",
-          "Shared native identity tracking is missing required Vision tracking or break states.",
-          "Track with VNTrackObjectRequest/VNSequenceRequestHandler and emit explicit lost/reacquired events.",
-        ),
-  );
-
-  checks.push(
-    /options\s*\.\s*numPoses\s*=\s*selectsTargets\s*\?\s*8\s*:\s*max\s*\(\s*1\s*,\s*min\s*\(\s*expectedPeople\s*\+\s*1\s*,\s*8\s*\)\s*\)/.test(uncommentedMediaPipeDetector) &&
-      /targetPoints\s*==\s*nil\s*\?\s*Array\(detectionCandidates\.sorted\s*\{\s*\$0\.confidence\s*>\s*\$1\.confidence\s*\}\.prefix\(min\(expectedPeople\s*\+\s*1,\s*8\)\)\)\s*:\s*detectionCandidates[ \t]*(?:\r?\n|$)/.test(uncommentedSwiftModule)
-      ? pass(
-          "native-surplus-bound",
-          "native surplus bound",
-          "Selected mode requests up to 8 MediaPipe poses and retains all returned candidates; legacy mode keeps the sorted expectedPeople + 1 bound.",
-        )
-      : fail(
-          "native-surplus-bound",
-          "native surplus bound",
-          "Native candidate collection does not preserve the selected/legacy mode boundary.",
-          "Do not truncate selected targets by confidence; retain the bounded sorted legacy path.",
-        ),
-  );
-
-  checks.push(
-    poseModels.includes('"trackId"') &&
-      poseModels.includes('"trackingState"') &&
-      poseModels.includes('"identityConfidence"') &&
-      poseModels.includes('"x1"') &&
-      poseModels.includes('"y2"') &&
-      poseModels.includes('"score"') &&
-      poseModels.includes('"needsReview"')
-      ? pass("native-contract", "native output contract", "Swift output uses the unified identity, bbox, keypoint score, and review fields.")
-      : fail(
-          "native-contract",
-          "native output contract",
-          "Swift output does not contain every required unified contract field.",
-          "Update NativePoseModels.swift to emit trackId, trackingState, identityConfidence, x1/y1/x2/y2, score, and needsReview.",
         ),
   );
 

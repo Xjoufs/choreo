@@ -127,15 +127,12 @@ async function createProject(options = {}) {
   await writeFile(
     join(root, "modules/choreo-pose/ios/ChoreoPoseModule.swift"),
     `Name("ChoreoPose")
-AsyncFunction("analyzeVideo")
+${options.legacyAnalysis ?? "// 2026-11：旧的 AsyncFunction(\"analyzeVideo\") 已删除。"}
 request["engine"]
 case .vision2D
 case .mediaPipe
-${options.frameSampling ?? "Int(ceil(durationSeconds / frameStep))\ncgImage = try generator.copyCGImage\ncatch {"}
-${options.candidateFloor ?? "let detectionCandidates = rawCandidates.filter { $0.confidence >= detector.trackingMinimumConfidence }\nlet detectionCandidates = rawCandidates.filter { $0.confidence >= detector.trackingMinimumConfidence }"}
 AsyncFunction("checkRuntimeIntegrity")
 ${options.detectionExport ?? 'AsyncFunction("detectVideo")\nAsyncFunction("extractVideoFrame")\nFunction("getDetectionProgress")\nFunction("cancelDetection")'}
-${options.observationCap ?? "let observations = targetPoints == nil ? Array(detectionCandidates.sorted { $0.confidence > $1.confidence }.prefix(min(expectedPeople + 1, 8))) : detectionCandidates"}
 `,
     "utf8",
   );
@@ -146,7 +143,7 @@ ${options.observationCap ?? "let observations = targetPoints == nil ? Array(dete
   );
   await writeFile(
     join(root, "modules/choreo-pose/ios/CoreMLPoseDetector.swift"),
-    `mlmodelc pose-960 MLModel(contentsOf:)\n${options.coremlFloor ?? "static let trackingConfidenceFloor = 0.1"}\n${options.coremlFlip ? "context.scaleBy(x: 1, y: -1)\n" : ""}`,
+    `mlmodelc pose-960 MLModel(contentsOf:)\n${options.coremlFlip ? "context.scaleBy(x: 1, y: -1)\n" : ""}`,
     "utf8",
   );
   if (!options.omitDetectionExporter) {
@@ -158,11 +155,6 @@ ${options.observationCap ?? "let observations = targetPoints == nil ? Array(dete
     );
   }
   await writeFile(
-    join(root, "modules/choreo-pose/ios/NativePoseIdentityTracker.swift"),
-    "VNTrackObjectRequest VNSequenceRequestHandler reason: \"reacquired\" reason: \"lost\"\n",
-    "utf8",
-  );
-  await writeFile(
     join(root, "modules/choreo-pose/ios/VisionPoseDetector.swift"),
     options.legacyVisionJointName
       ? "VNDetectHumanBodyPoseRequest\nname: name.rawValue\n"
@@ -171,7 +163,7 @@ ${options.observationCap ?? "let observations = targetPoints == nil ? Array(dete
   );
   await writeFile(
     join(root, "modules/choreo-pose/ios/MediaPipePoseDetector.swift"),
-    `PoseLandmarker options.baseOptions.modelAssetPath\n${options.numPoses ?? "options.numPoses = selectsTargets ? 8 : max(1, min(expectedPeople + 1, 8))"}\n`,
+    "PoseLandmarker options.baseOptions.modelAssetPath\noptions.numPoses = 8\n",
     "utf8",
   );
   await writeFile(
@@ -356,41 +348,16 @@ assert.equal(
   "readiness must verify the Xcode 26 Vision joint key is converted to String",
 );
 assert.equal(
-  ready.checks.some((check) => check.id === "full-video-sampling" && check.ok),
+  ready.checks.some((check) => check.id === "swift-module" && check.ok),
   true,
-  "readiness accepts AVAssetImageGenerator full-duration sampling",
+  "readiness accepts a module that only mentions the retired analyzeVideo in a comment",
 );
-
-for (const samplingCase of [
-  {
-    options: { frameSampling: "let maxFrames = max(Int(ceil(durationSeconds / frameStep)), 1)\nlet reader = try AVAssetReader(asset: asset)\n} catch {" },
-    name: "AVAssetReader-based full-duration sampling",
-    ok: true,
-  },
-  {
-    options: { frameSampling: "Int(ceil(durationSeconds / frameStep))\ncgImage = try generator.copyCGImage" },
-    name: "frame decoding without a catch clause",
-    ok: false,
-  },
-  {
-    options: { frameSampling: "min(maxFormations * 4, Int(ceil(durationSeconds / frameStep)))\ncgImage = try generator.copyCGImage\ncatch {" },
-    name: "a maxFormations-capped sample count",
-    ok: false,
-  },
-  {
-    options: { frameSampling: "// Int(ceil(durationSeconds / frameStep))\nlet maxFrames = 64\ncgImage = try generator.copyCGImage\ncatch {" },
-    name: "a fixed sample count with a compliant comment",
-    ok: false,
-  },
-]) {
-  const root = await createProject(samplingCase.options);
-  const report = await createIosNativeReadinessReport(root);
-  assert.equal(
-    report.checks.some((check) => check.id === "full-video-sampling" && check.ok),
-    samplingCase.ok,
-    `readiness must ${samplingCase.ok ? "accept" : "reject"} ${samplingCase.name}`,
-  );
-}
+const legacyAnalysis = await createIosNativeReadinessReport(await createProject({ legacyAnalysis: 'AsyncFunction("analyzeVideo")' }));
+assert.equal(
+  legacyAnalysis.checks.some((check) => check.id === "swift-module" && !check.ok),
+  true,
+  "readiness must reject bringing back the retired analyzeVideo path",
+);
 
 assert.equal(
   ready.checks.some((check) => check.id === "detection-export" && check.ok),
@@ -415,51 +382,6 @@ for (const exportCase of [
   );
 }
 
-assert.equal(
-  ready.checks.some((check) => check.id === "native-surplus-bound" && check.ok),
-  true,
-  "readiness must preserve all selected candidates and the sorted legacy bound",
-);
-
-for (const surplusCase of [
-  {
-    options: { observationCap: "let observations = targetPoints == nil ? Array(detectionCandidates.sorted { $0.confidence > $1.confidence }.prefix(min(expectedPeople + 1, 8))) : detectionCandidates.prefix(3)" },
-    name: "selected targets truncated before matching",
-  },
-  {
-    options: {
-      observationCap: "let acceptedObservations = observations.prefix(min(expectedPeople + 1, 8)).sorted { $0.confidence > $1.confidence }",
-    },
-    name: "a prefix that occurs before confidence sorting",
-  },
-  {
-    options: {
-      numPoses: "// expectedPeople + 1\noptions.numPoses = max(1, min(expectedPeople + 2, 8))",
-    },
-    name: "an expectedPeople + 2 detector request with a compliant comment",
-  },
-  {
-    options: {
-      observationCap: "let acceptedObservations = observations.sorted { $0.confidence < $1.confidence }.prefix(min(expectedPeople + 1, 8))",
-    },
-    name: "an ascending confidence sort",
-  },
-  {
-    options: {
-      observationCap: "// observations.sorted { $0.confidence > $1.confidence }.prefix(min(expectedPeople + 1, 8))\nlet acceptedObservations = observations.prefix(8)",
-    },
-    name: "an unsorted prefix(8) observation cap with a compliant comment",
-  },
-]) {
-  const root = await createProject(surplusCase.options);
-  const report = await createIosNativeReadinessReport(root);
-  assert.equal(
-    report.checks.some((check) => check.id === "native-surplus-bound" && !check.ok),
-    true,
-    `readiness must reject ${surplusCase.name}`,
-  );
-}
-
 const coremlFlipRoot = await createProject({ coremlFlip: true });
 const coremlFlip = await createIosNativeReadinessReport(coremlFlipRoot);
 assert.equal(coremlFlip.ok, false, "a vertically flipped Core ML letterbox context should fail readiness");
@@ -467,24 +389,6 @@ assert.equal(
   coremlFlip.checks.some((check) => check.id === "coreml-letterbox-orientation" && !check.ok),
   true,
   "readiness must reject drawing the Core ML input upside down",
-);
-
-const coremlUnfilteredRoot = await createProject({
-  candidateFloor: "let detectionCandidates = rawCandidates.filter { $0.confidence >= detector.trackingMinimumConfidence }",
-});
-const coremlUnfiltered = await createIosNativeReadinessReport(coremlUnfilteredRoot);
-assert.equal(
-  coremlUnfiltered.checks.some((check) => check.id === "coreml-tracking-floor" && !check.ok),
-  true,
-  "readiness must reject an analysis path that feeds unfiltered pose candidates to the tracker",
-);
-
-const coremlNoFloorRoot = await createProject({ coremlFloor: "static let confidenceThreshold = 0.001" });
-const coremlNoFloor = await createIosNativeReadinessReport(coremlNoFloorRoot);
-assert.equal(
-  coremlNoFloor.checks.some((check) => check.id === "coreml-tracking-floor" && !check.ok),
-  true,
-  "readiness must reject a Core ML detector without the 0.1 tracking floor",
 );
 
 const legacyVisionKeyRoot = await createProject({ legacyVisionJointName: true });

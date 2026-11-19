@@ -130,13 +130,65 @@ test('perspective calibration maps non-rectangular corner inputs exactly', () =>
   }
 });
 
+// VideoPanel 的最小渲染桩（原来借用 targetSelectionPanel.test.mjs 里的，那个文件随首帧选人一起删了）。
+function videoPanelHarness(width, height) {
+  let cursor = 0;
+  const slots = [], effects = [], actions = [], points = [];
+  const memo = (fn, deps) => {
+    const i = cursor++;
+    if (!slots[i] || deps.some((dep, j) => dep !== slots[i].deps[j])) slots[i] = { value: fn(), deps };
+    return slots[i].value;
+  };
+  const react = {
+    useRef: (value) => memo(() => ({ current: value }), []), useMemo: memo,
+    useCallback: (fn, deps) => memo(() => fn, deps),
+    useState: (initial) => {
+      const i = cursor++;
+      if (!(i in slots)) slots[i] = initial;
+      return [slots[i], (value) => { slots[i] = value; }];
+    },
+    useEffect: (fn, deps) => memo(() => { effects.push(fn); }, deps),
+  };
+  const props = {};
+  const jsx = (type, props) => ({ type, props });
+  const stubs = {
+    react, "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": { StyleSheet: { create: (s) => s }, View: "View", Text: "Text", Pressable: "Pressable", useWindowDimensions: () => ({ width: 390, height: 844 }) },
+    "@expo/vector-icons": { Feather: "Feather" },
+    "../state/useChoreography": { useChoreography: () => ({ state: { videoStatus: "loaded", videoInfo: { uri: "file:///sample.mp4", width, height } }, dispatch: (action) => actions.push(action) }) },
+    "../state/useEditor": { useEditor: () => ({ state: { isPlaying: true, currentTime: 29, playbackSpeed: 1, seekRequestId: 7 }, dispatch: (action) => actions.push(action) }) },
+    "../i18n/LanguageContext": { useTranslation: () => ({ t: (_, key) => key }) },
+    "../types": { MOCK_VIDEO_INFO: { duration: 65 } },
+    "../utils/formatTime": { formatTime: (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}` },
+    "./video/VideoPlayer": { __esModule: true, default: "VideoPlayer" },
+    "./video/PlayerControls": { __esModule: true, default: "PlayerControls" },
+    "./video/videoPlaybackState": {},
+    "./workflow/ReviewPersonOverlay": { __esModule: true, default: "ReviewPersonOverlay" },
+  };
+  const module = { exports: {} };
+  const source = ts.transpileModule(readFileSync(path.join(sourceRoot, "src/components/VideoPanel.tsx"), "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2020, esModuleInterop: true },
+  }).outputText;
+  new Function("require", "module", "exports", source)((id) => {
+    assert.ok(id in stubs, id); return stubs[id];
+  }, module, module.exports);
+  const render = () => {
+    cursor = 0;
+    const tree = module.exports.default(props);
+    effects.splice(0).forEach((effect) => effect());
+    return tree;
+  };
+  return { render, points, actions };
+}
+function nodes(node) {
+  if (!node || typeof node !== "object") return [];
+  return [node, ...[node.props?.children].flat(Infinity).flatMap(nodes)];
+}
+function getNode(tree, predicate) { return nodes(tree).find(predicate); }
+
+
 test('VideoPanel distinguishes explicit seeks from playback feedback', () => {
-  let panel = readFileSync(path.join(sourceRoot, 'tests/targetSelectionPanel.test.mjs'), 'utf8');
-  panel = panel.slice(panel.indexOf('function harness('), panel.indexOf('for (const [width, height]'))
-    .replace('const props = { targetSelection: { points, onPoint: (point) => points.push(point) } };', 'const props = {};')
-    .replace('playbackSpeed: 1 }', 'playbackSpeed: 1, seekRequestId: 7 }');
-  const read = file => readFileSync(path.join(sourceRoot, file), 'utf8');
-  const { harness: make, get } = new Function('require','assert','ts','readFileSync', `${panel}; return {harness,get};`)(require,assert,ts,read);
+  const make = videoPanelHarness, get = getNode;
   const h = make(1920,1080);
   const player = get(h.render(), node => node.type === 'VideoPlayer');
   assert.equal(player.props.seekRequestId, 7);

@@ -27,10 +27,7 @@ import {
   type IdentityPrecheckTier,
   describeIdentityCoverage,
 } from "../cv/identityAnalysis";
-import {
-  getConfiguredNativePoseEngine,
-  runNativeAutoFormationAnalysis,
-} from "../native/ChoreoPose";
+import { getConfiguredNativePoseEngine } from "../native/ChoreoPose";
 import {
   createMockVideoDetection,
   isMockVideoDetectionEnabled,
@@ -109,6 +106,10 @@ export const MAX_NAMINGS = 6;
 /** 3 次点名后覆盖低于这个比例（且没开颜色）就建议再点名。 */
 export const EXTRA_NAMING_COVERAGE = 0.7;
 
+/** 网页版 / Expo Go 没有视频检测模块时的提示。 */
+export const VIDEO_DETECTION_UNAVAILABLE =
+  "这里不能从视频识别队形：需要装了 Choreo 的 iPhone（Expo Go 和网页版没有视频检测模块）。";
+
 
 export interface AnalysisRunOptions {
   /** 身份推断时用不用服装颜色；不传时沿用上一次的选择（初始为 DEFAULT_COLOUR_CUES）。 */
@@ -118,7 +119,6 @@ export interface AnalysisRunOptions {
 }
 
 export interface AutoFormationAnalysisController {
-  targetSelection: { expectedPeople: number; points: NativePosePoint[] } | null;
   anchorNaming: AnchorNamingState | null;
   identityNotice: IdentityNotice | null;
   answerIdentityNotice: (proceed: boolean) => void;
@@ -273,7 +273,6 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   const { state: choreo, dispatch } = useChoreography();
   const [localStatus, setLocalStatus] = useState<AutoAnalysisStatus>("idle");
   const [error, setError] = useState<string | null>(null);
-  const [targetSelection, setTargetSelection] = useState<AutoFormationAnalysisController["targetSelection"]>(null);
   const [anchorNaming, setAnchorNaming] = useState<AnchorNamingState | null>(null);
   const [identityNotice, setIdentityNotice] = useState<IdentityNotice | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
@@ -293,10 +292,6 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   const colourCuesRef = useRef(DEFAULT_COLOUR_CUES);
   const trackingRef = useRef<TrackingMode>(DEFAULT_TRACKING_MODE);
   const detectionModuleRef = useRef<VideoDetectionNativeModule | null>(null);
-  const selectionRef = useRef<{
-    expectedPeople: number; points: NativePosePoint[];
-    resolve: (points: NativePosePoint[] | null) => void; isCurrent: () => boolean;
-  } | null>(null);
   const runTokenRef = useRef(0);
   const currentRequestRef = useRef<string | null>(null);
   const latestState = useRef(choreo);
@@ -309,9 +304,6 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   const previousAnalysisRef = useRef(choreo.autoAnalysis);
 
   const cancel = useCallback(() => {
-    selectionRef.current?.resolve(null);
-    selectionRef.current = null;
-    setTargetSelection(null);
     namingRef.current?.resolve(null);
     namingRef.current = null;
     setAnchorNaming(null);
@@ -683,9 +675,6 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     namingRef.current = null;
     setAnchorNaming(null);
     noticeRef.current?.(false);
-    selectionRef.current?.resolve(null);
-    selectionRef.current = null;
-    setTargetSelection(null);
     const runToken = ++runTokenRef.current;
     const startingState = latestState.current;
     const ticket = { sourceRevision: startingState.sourceRevision, requestId: `${Date.now()}-${runToken}` };
@@ -695,68 +684,22 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       latestState.current.sourceRevision === ticket.sourceRevision &&
       // BEGIN may not have rendered yet; later renders must retain this request's ownership.
       (latestState.current === startingState || latestState.current.activeAnalysisRequestId === ticket.requestId);
+    const detectionModule = loadVideoDetectionModule();
+    detectionModuleRef.current = detectionModule;
+    if (!supportsVideoDetection(detectionModule) && !(!detectionModule && isMockVideoDetectionEnabled())) {
+      // 没有 detectVideo 的只有网页版 / Expo Go（没开 mock）：当前 JS 只随带 detectVideo 的原生包发布。
+      dispatch({ type: "CANCEL_AUTO_FORMATION_ANALYSIS", payload: ticket.requestId });
+      currentRequestRef.current = null;
+      setLocalStatus("failed");
+      setError(VIDEO_DETECTION_UNAVAILABLE);
+      Alert.alert("自动分析暂不可用", VIDEO_DETECTION_UNAVAILABLE);
+      return;
+    }
     const expectedPeople = presetPeople ?? await requestExpectedPeople(isCurrent);
     if (!isCurrent()) return;
     if (!expectedPeople) { cancel(); return; }
-
-    const detectionModule = loadVideoDetectionModule();
-    detectionModuleRef.current = detectionModule;
-    if (supportsVideoDetection(detectionModule) || (!detectionModule && isMockVideoDetectionEnabled())) {
-      await runAnchored(videoInfo, expectedPeople, ticket, isCurrent, detectionModule, colourCues, tracking);
-      return;
-    }
-
-    // 旧版原生模块（没有 detectVideo）：保留首帧选人 + 在线跟踪。
-    setError(null);
-    const targetPoints = await new Promise<NativePosePoint[] | null>((resolve) => {
-      selectionRef.current = { expectedPeople, points: [], resolve, isCurrent };
-      setTargetSelection({ expectedPeople, points: [] });
-    });
-    if (!isCurrent() || !targetPoints) return;
-
-    setLocalStatus("running");
-    setError(null);
-
-    try {
-      const analysis = await runNativeAutoFormationAnalysis(
-        {
-          uri: videoInfo.uri,
-          engine: getConfiguredNativePoseEngine(),
-          expectedPeople,
-          sampleFps: 1,
-          maxFormations: 16,
-          minStableSeconds: 1.5,
-          targetPoints,
-        },
-        { calibration: choreo.calibration, videoDuration: videoInfo.duration },
-      );
-      if (!isCurrent()) return;
-
-      dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: analysis, ticket });
-      currentRequestRef.current = null;
-      setLocalStatus("success");
-      const reviewCount = analysis.formations.filter(
-        (formation) => formation.needsReview,
-      ).length;
-      const coverage = analysis.targetCoverage;
-      const coverageText = coverage ? `可靠跟踪 ${coverage.usableFrameCount}/${coverage.totalFrameCount} 个抽样帧。` +
-        (coverage.firstRejectedTime !== undefined ? `从 ${coverage.firstRejectedTime.toFixed(1)} 秒起存在未跟住的片段，这些片段未生成队形；跟丢的人不会自动接回，需重新分析。` : "") : "";
-      Alert.alert(
-        analysis.formations.length ? "分析完成，请核对覆盖范围" : "跟踪证据不足，未生成队形",
-        `${coverageText}生成 ${analysis.formations.length} 个队形和 ${analysis.formationTransitions.length} 段过渡，其中 ${reviewCount} 个队形需要复核。原队形尚未替换。` +
-        (choreo.calibration?.calibrated ? "" : "尚未校准舞台，位置仅为视频画面投影，不是准确的俯视队形。") +
-        "原始分析已保留，可导出项目排查。",
-      );
-    } catch (caught) {
-      if (!isCurrent()) return;
-      dispatch({ type: "CANCEL_AUTO_FORMATION_ANALYSIS", payload: ticket.requestId });
-      currentRequestRef.current = null;
-      const message = caught instanceof Error ? caught.message : String(caught);
-      setLocalStatus("failed");
-      setError(message);
-      Alert.alert("自动分析暂不可用", message);
-    }
-  }, [choreo.calibration, dispatch, cancel, runAnchored]);
+    await runAnchored(videoInfo, expectedPeople, ticket, isCurrent, detectionModule, colourCues, tracking);
+  }, [dispatch, cancel, runAnchored]);
 
   const apply = useCallback(() => {
     const analysis = choreo.analysisPreview;
@@ -939,15 +882,8 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       // 全部标完以后，随手碰到画面不改任何编号；要重点某个人，先选他的编号。
       if (naming.state.points.every((item) => item !== undefined) && !naming.explicit) return;
       markActive({ x: point.x, y: point.y });
-      return;
     }
-    const selection = selectionRef.current;
-    if (!selection?.isCurrent() || selection.points.length >= selection.expectedPeople ||
-      ![point.x, point.y].every((value) => Number.isFinite(value) && value >= 0 && value <= 1) ||
-      selection.points.some((selected) => selected.x === point.x && selected.y === point.y)) return;
-    selection.points = [...selection.points, { ...point }];
-    setTargetSelection({ expectedPeople: selection.expectedPeople, points: selection.points });
-  }, []);
+  }, [markActive]);
   const undoTarget = useCallback(() => {
     const naming = namingRef.current;
     if (naming) {
@@ -960,12 +896,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       naming.explicit = true;
       naming.state = { ...naming.state, points, problems: describeClickProblems(naming.state.boxes, points), activeDancer: dancer };
       setAnchorNaming(naming.state);
-      return;
     }
-    const selection = selectionRef.current;
-    if (!selection?.isCurrent()) return;
-    selection.points = selection.points.slice(0, -1);
-    setTargetSelection({ expectedPeople: selection.expectedPeople, points: selection.points });
   }, []);
   const confirmTargets = useCallback(() => {
     const naming = namingRef.current;
@@ -975,18 +906,12 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       namingRef.current = null;
       setAnchorNaming(null);
       naming.resolve(naming.state.points.map((point) => point ?? null));
-      return;
     }
-    const selection = selectionRef.current;
-    if (!selection?.isCurrent() || selection.points.length !== selection.expectedPeople) return;
-    selectionRef.current = null;
-    setTargetSelection(null);
-    selection.resolve(selection.points);
   }, []);
 
   runRef.current = run;
   return { status, error, engineLabel, run, apply, retry, cancel,
-    targetSelection, selectTarget, undoTarget, confirmTargets,
+    selectTarget, undoTarget, confirmTargets,
     anchorNaming, identityNotice, answerIdentityNotice, skipTarget, selectDancer, clearNaming, changeMoment, progress, stage, swapDancersFrom,
     swapDancersInFormation,
     undoSwap, canUndoSwap: swapUndoCount > 0 };

@@ -12,7 +12,7 @@ test("empty video state shows only the approved import prompt", () => {
   assert.doesNotMatch(source, /Feather|placeholderIcon|playingIndicator/);
 });
 
-test("video controls render for real sources except frozen first-frame target selection", () => {
+test("video controls render for real sources unless the caller hides them", () => {
   const source = read("src/components/VideoPanel.tsx");
 
   assert.match(
@@ -21,7 +21,7 @@ test("video controls render for real sources except frozen first-frame target se
   );
   assert.match(
     source,
-    /\{hasRealVideoSource && !targetSelection && !hideControls \? \(\s*variant === "compact" \? \([\s\S]*?<PlayerControls[\s\S]*?\) : null\}/,
+    /\{hasRealVideoSource && !hideControls \? \(\s*variant === "compact" \? \([\s\S]*?<PlayerControls[\s\S]*?\) : null\}/,
   );
 });
 

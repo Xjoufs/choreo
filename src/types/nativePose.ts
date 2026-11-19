@@ -29,25 +29,6 @@ export interface NativePoseIdentityBreak {
   reason: NativePoseIdentityBreakReason;
 }
 
-export interface NativePoseAnalysisRequest {
-  uri: string;
-  engine: NativePoseEngine;
-  expectedPeople: number;
-  sampleFps: number;
-  maxFormations: number;
-  minStableSeconds: number;
-  /** First-frame torso points in normalized, top-left video coordinates. */
-  targetPoints?: NativePosePoint[];
-  /**
-   * Bridge per-person keypoint arrays from the native module. Defaults to false:
-   * the formation pipeline only consumes footPoint/bbox, and keypoints dominate
-   * the bridged and persisted payload size.
-   */
-  includeKeypoints?: boolean;
-  /** Temporary: record model/forward debug info natively (EXPO_PUBLIC_CHOREO_DEBUG=1). */
-  debug?: boolean;
-}
-
 export interface NativePosePoint {
   x: number;
   y: number;

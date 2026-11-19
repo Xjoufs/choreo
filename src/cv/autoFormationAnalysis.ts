@@ -2,7 +2,6 @@ import type { StageCalibration } from "../types";
 import type {
   Formation,
   FormationDancer,
-  FormationReviewIssue,
   FormationTrackCandidate,
 } from "../types/formation";
 import type { FormationMarker } from "../types/formationMarker";
@@ -28,11 +27,7 @@ import {
   type StableDancerDetection,
   type StableDancerInputFrame,
 } from "./stableDancerSlots";
-import { compareStrings, round2, round3, uniqueNumbers, uniqueStrings } from "../utils/collections";
-import { distance } from "../utils/geometry";
-
-const STABLE_LAYOUT_DISTANCE = 9;
-const MERGE_LAYOUT_DISTANCE = 5;
+import { round2, round3 } from "../utils/collections";
 
 export interface BuildAutoFormationAnalysisOptions {
   frames: NativePoseFrameDetection[];
@@ -46,24 +41,24 @@ export interface BuildAutoFormationAnalysisOptions {
   engine: AutoFormationAnalysisRun["engine"];
   processingTimeSeconds?: number;
   nativeDiagnostics?: NativePoseAnalysisDiagnostics;
-  targetPoints?: NativePosePoint[];
+  /** 第一次点名时每个编号点在画面上的位置（归一化），原样写进结果。 */
+  targetPoints: NativePosePoint[];
   /** 3 次点名的离线身份阶段的运行记录；给了就原样写进结果。 */
   identity?: IdentityRunMeta;
-  /** 选人模式下一个编号被采用所需的检测分数下限；缺省 0.5（旧的首帧选人跟踪）。 */
+  /** 一个编号被采用所需的检测分数下限；缺省 0.5。 */
   targetMinimumConfidence?: number;
   /**
-   * 选人模式下，一帧里最多允许几位舞者没有编号而仍然出队形：缺的人停在最后一次确定的位置并标成不确定。
+   * 一帧里最多允许几位舞者没有编号而仍然出队形：缺的人停在最后一次确定的位置并标成不确定。
    * 缺省 0（缺一个人这一帧就不用）。从没出现过的人没有位置可用，不算在内。
    */
   maxHeldDancers?: number;
   /** 把落在校准舞台之外的位置夹回舞台边缘并标成不确定。 */
   clampToStage?: boolean;
   /**
-   * 每个抽样帧的动静（按时间戳查）：hold 是它所属的站定段编号，同一个编号的连续帧算一个队形
-   * （给了以后不再用舞台坐标比较站位）；null 表示在换位，不进任何队形；
-   * calmness 越小越稳，队形的代表画面取段内最稳的一帧（不给时取中间一帧）。
+   * 每个抽样帧的动静（按时间戳查）：hold 是它所属的站定段编号，同一个编号的连续帧算一个队形；
+   * null（或查不到）表示在换位，不进任何队形；calmness 越小越稳，队形的代表画面取段内最稳的一帧。
    */
-  frameMotion?: (timestamp: number) => { hold: number | null; calmness: number; loose?: boolean; stack?: boolean } | undefined;
+  frameMotion: (timestamp: number) => { hold: number | null; calmness: number; loose?: boolean; stack?: boolean } | undefined;
 }
 
 interface TrackedFrame {
@@ -71,10 +66,10 @@ interface TrackedFrame {
   heldDancers: number;
   /** 这一帧里靠排除法补上编号的舞者数（身份置信度不到 1）。 */
   guessedDancers: number;
-  /** 所属站定段；null = 正在换位（不进任何队形）；undefined = 没有动静信息，按站位比较分组。 */
-  hold?: number | null;
-  /** 越小越稳；没有动静信息时为 undefined。 */
-  calmness?: number;
+  /** 所属站定段；null = 正在换位（不进任何队形）。 */
+  hold: number | null;
+  /** 越小越稳。 */
+  calmness: number;
   /** 靠「排法没变」并进这一段的帧：只延长时间，段里有站定帧时不参与算站位。 */
   loose?: boolean;
   /** 一路纵队的帧：看不见的人是被前面的人挡住了。 */
@@ -87,13 +82,6 @@ interface TrackedFrame {
   identityBreaks: NativePoseIdentityBreak[];
   unassignedTracks: FormationTrackCandidate[];
   reviewObservations: FormationReviewObservation[];
-}
-
-interface StableSegmentCandidate {
-  segment: AutoFormationSegment;
-  trackedFrames: TrackedFrame[];
-  firstGroupIndex: number;
-  lastGroupIndex: number;
 }
 
 interface Candidate {
@@ -110,15 +98,6 @@ interface StableCandidate extends StableDancerDetection {
   source: Candidate["source"];
 }
 
-interface ReviewIssueTiming {
-  dancerId?: number;
-  reason: FormationReviewIssue["reason"];
-  startTime: number;
-  endTime: number;
-}
-
-const reviewIssueTimings = new WeakMap<FormationReviewIssue, ReviewIssueTiming>();
-
 export function buildAutoFormationAnalysisRun(
   options: BuildAutoFormationAnalysisOptions,
 ): AutoFormationAnalysisRun {
@@ -126,34 +105,22 @@ export function buildAutoFormationAnalysisRun(
     throw new Error("Native auto-formation analysis supports an integer dancer count from 1 to 8.");
   }
   const expectedPeople = options.expectedPeople;
-  const useNativeTargets = options.targetPoints !== undefined;
   const trackedFrames = buildTrackedFrames({
     frames: options.frames,
     expectedPeople,
-    sampleFps: options.sampleFps,
     calibration: options.calibration,
-    useNativeTargets,
     targetMinimumConfidence: options.targetMinimumConfidence,
     maxHeldDancers: options.maxHeldDancers,
     clampToStage: options.clampToStage,
     frameMotion: options.frameMotion,
   });
-  const stableSegments = buildStableSegments({
+  // 分段完全由站定段决定；不再按舞台坐标合并相邻段（那样会把「只是前后换了人」的两个队形并成一个）。
+  const segments = buildStableSegments({
     trackedFrames,
     expectedPeople,
     sampleFps: options.sampleFps,
     minStableSeconds: options.minStableSeconds,
-    useNativeTargets,
-  });
-  // 给了站定段时，分段已经由它决定；再按舞台坐标合并相邻段会把「只是前后换了人」的两个队形并成一个。
-  const segments = (options.frameMotion
-    ? stableSegments.map((candidate, index) => ({
-        ...candidate.segment,
-        segmentId: `auto-segment-${index + 1}`,
-        linkedFormationId: `auto-form-${index + 1}`,
-      }))
-    : mergeSimilarSegments(stableSegments, options.sampleFps, useNativeTargets)
-  ).slice(0, Math.max(1, options.maxFormations));
+  }).slice(0, Math.max(1, options.maxFormations));
   const rejectedTimes = trackedFrames.flatMap((frame, index) => [
     ...(frame.needsReview ? [frame.timestamp] : []),
     ...(index > 0 && frame.timestamp - trackedFrames[index - 1].timestamp > 1.5 / options.sampleFps
@@ -206,21 +173,19 @@ export function buildAutoFormationAnalysisRun(
     processedAt: new Date().toISOString(),
     applicationStatus: "preview",
     ...(options.identity ? { identity: options.identity } : {}),
-    ...(options.targetPoints ? {
-      targetPoints: options.targetPoints.map((point) => ({ ...point })),
-      targetCoverage: {
-        totalFrameCount: Math.max(trackedFrames.length + missingSampleCount, options.nativeDiagnostics?.attemptedFrameCount ?? 0),
-        usableFrameCount: trackedFrames.filter((frame) => !frame.needsReview).length,
-        ...(options.maxHeldDancers ? {
-          heldFrameCount: trackedFrames.filter((frame) => !frame.needsReview && frame.heldDancers > 0).length,
-          completeFrameCount: trackedFrames.filter((frame) =>
-            !frame.needsReview && frame.heldDancers === 0 && frame.guessedDancers === 0).length,
-        } : {}),
-        ...(rejectedTimes.length > 0 ? {
-          firstRejectedTime: Math.min(...rejectedTimes),
-        } : {}),
-      },
-    } : {}),
+    targetPoints: options.targetPoints.map((point) => ({ ...point })),
+    targetCoverage: {
+      totalFrameCount: Math.max(trackedFrames.length + missingSampleCount, options.nativeDiagnostics?.attemptedFrameCount ?? 0),
+      usableFrameCount: trackedFrames.filter((frame) => !frame.needsReview).length,
+      ...(options.maxHeldDancers ? {
+        heldFrameCount: trackedFrames.filter((frame) => !frame.needsReview && frame.heldDancers > 0).length,
+        completeFrameCount: trackedFrames.filter((frame) =>
+          !frame.needsReview && frame.heldDancers === 0 && frame.guessedDancers === 0).length,
+      } : {}),
+      ...(rejectedTimes.length > 0 ? {
+        firstRejectedTime: Math.min(...rejectedTimes),
+      } : {}),
+    },
     ...(options.processingTimeSeconds !== undefined
       ? { processingTimeSeconds: options.processingTimeSeconds }
       : {}),
@@ -231,7 +196,7 @@ export function buildAutoFormationAnalysisRun(
     segments,
     formations,
     formationMarkers,
-    formationTransitions: buildFormationTransitions(segments).filter((transition) => !useNativeTargets ||
+    formationTransitions: buildFormationTransitions(segments).filter((transition) =>
       trackedFrames.filter((frame) => frame.timestamp >= transition.startTime && frame.timestamp <= transition.endTime)
         .every((frame, index, frames) => !frame.needsReview &&
           (index === 0 || frame.timestamp - frames[index - 1].timestamp <= 1.5 / options.sampleFps))),
@@ -241,13 +206,11 @@ export function buildAutoFormationAnalysisRun(
 function buildTrackedFrames(options: {
   frames: NativePoseFrameDetection[];
   expectedPeople: number;
-  sampleFps: number;
   calibration: StageCalibration | null;
-  useNativeTargets: boolean;
   targetMinimumConfidence?: number;
   maxHeldDancers?: number;
   clampToStage?: boolean;
-  frameMotion?: BuildAutoFormationAnalysisOptions["frameMotion"];
+  frameMotion: BuildAutoFormationAnalysisOptions["frameMotion"];
 }): TrackedFrame[] {
   const sortedFrames = [...options.frames].sort((a, b) => a.timestamp - b.timestamp);
   const stableInputFrames: StableDancerInputFrame[] = sortedFrames.map((frame) => ({
@@ -259,15 +222,14 @@ function buildTrackedFrames(options: {
   const stableFrames = buildStableDancerFrames(
     stableInputFrames,
     options.expectedPeople,
-    options.sampleFps,
-    options.useNativeTargets,
     options.targetMinimumConfidence,
   );
   let previous: FormationDancer[] = [];
   const seen = new Set<number>();
-  const maxHeld = options.useNativeTargets ? Math.max(0, options.maxHeldDancers ?? 0) : 0;
+  const maxHeld = Math.max(0, options.maxHeldDancers ?? 0);
   return stableFrames.map((stableFrame, frameIndex) => {
     const frame = sortedFrames[frameIndex];
+    const motion = options.frameMotion(stableFrame.timestamp);
     let heldDancers = 0;
     let heldWithoutPosition = false;
     const dancers = stableFrame.slots.map((slot) => {
@@ -315,12 +277,12 @@ function buildTrackedFrames(options: {
       heldDancers,
       guessedDancers: maxHeld > 0
         ? stableFrame.slots.filter((slot) => slot.detection && slot.detection.identityConfidence < 1).length : 0,
-      hold: options.frameMotion?.(stableFrame.timestamp)?.hold,
-      calmness: options.frameMotion?.(stableFrame.timestamp)?.calmness,
-      loose: options.frameMotion?.(stableFrame.timestamp)?.loose,
-      stack: options.frameMotion?.(stableFrame.timestamp)?.stack,
+      hold: motion?.hold ?? null,
+      calmness: motion?.calmness ?? Infinity,
+      loose: motion?.loose,
+      stack: motion?.stack,
       // 一路纵队里看不见的人是被挡住了，这一帧照样用。
-      needsReview: options.frameMotion?.(stableFrame.timestamp)?.stack ? false : maxHeld > 0
+      needsReview: motion?.stack ? false : maxHeld > 0
         ? heldDancers > maxHeld || heldWithoutPosition
         : assignedDetections.length < options.expectedPeople,
       identityBreaks: frame.identityBreaks,
@@ -335,136 +297,38 @@ function buildStableSegments(options: {
   expectedPeople: number;
   sampleFps: number;
   minStableSeconds: number;
-  useNativeTargets: boolean;
-}): StableSegmentCandidate[] {
-  if (options.trackedFrames.length === 0) return [];
-
+}): AutoFormationSegment[] {
   const groups: TrackedFrame[][] = [];
   let currentGroup: TrackedFrame[] = [];
+  const close = () => {
+    if (currentGroup.length > 0) groups.push(currentGroup);
+    currentGroup = [];
+  };
 
   for (let i = 0; i < options.trackedFrames.length; i += 1) {
     const current = options.trackedFrames[i];
+    // 换位中的帧不属于任何队形：结束当前这一段，这一帧本身跳过。
     if (current.hold === null) {
-      // 换位中的帧不属于任何队形：结束当前这一段，这一帧本身跳过。
-      if (currentGroup.length > 0) groups.push(currentGroup);
-      currentGroup = [];
+      close();
       continue;
     }
-    // 有站定段信息时，看不清的帧（缺的人太多）不进队形，也不把同一个站定段切成两半。
-    if (current.hold !== undefined && current.needsReview) continue;
-    if (currentGroup.length === 0) {
-      currentGroup = [current];
-      continue;
-    }
-    if (current.hold !== undefined) {
-      // 抽样帧本身缺了一截（不是看不清，而是没有这一帧）时照旧断开。
-      const unbroken = current.timestamp - options.trackedFrames[i - 1].timestamp <= 1.5 / options.sampleFps;
-      if (unbroken && current.hold === currentGroup[0].hold) currentGroup.push(current);
-      else {
-        groups.push(currentGroup);
-        currentGroup = [current];
-      }
-      continue;
-    }
-    if (
-      (!options.useNativeTargets || (!current.needsReview && !currentGroup.some((frame) => frame.needsReview) &&
-        current.timestamp - options.trackedFrames[i - 1].timestamp <= 1.5 / options.sampleFps)) &&
-      (current.hold !== undefined
-        ? current.hold === currentGroup[0].hold
-        : currentGroup.every(
-            (frame) => layoutDistance(frame.dancers, current.dancers) <= STABLE_LAYOUT_DISTANCE,
-          ))
-    ) {
-      currentGroup.push(current);
-    } else {
-      groups.push(currentGroup);
-      currentGroup = [current];
-    }
+    // 看不清的帧（缺的人太多）不进队形，也不把同一个站定段切成两半。
+    if (current.needsReview) continue;
+    // 抽样帧本身缺了一截（不是看不清，而是没有这一帧）时照旧断开。
+    const unbroken = currentGroup.length > 0 &&
+      current.timestamp - options.trackedFrames[i - 1].timestamp <= 1.5 / options.sampleFps;
+    if (!unbroken || current.hold !== currentGroup[0].hold) close();
+    currentGroup.push(current);
   }
-  if (currentGroup.length > 0) groups.push(currentGroup);
+  close();
 
-  const indexedGroups = groups.map((trackedFrames, groupIndex) => ({
-    trackedFrames,
-    groupIndex,
-  }));
-  const eligibleGroups = indexedGroups.filter(({ trackedFrames }) => (
-    (!options.useNativeTargets || trackedFrames.every((frame) => !frame.needsReview)) &&
-    // 一路纵队哪怕只有一帧也算一个队形：这种叠在一起的样子不会是碰巧走出来的。
-    (trackedFrames.every((frame) => frame.stack) ||
+  return groups
+    .filter((trackedFrames) =>
+      // 一路纵队哪怕只有一帧也算一个队形：这种叠在一起的样子不会是碰巧走出来的。
+      trackedFrames.every((frame) => frame.stack) ||
       trackedFrames[trackedFrames.length - 1].timestamp - trackedFrames[0].timestamp + 1e-9 >=
-      Math.max(0, options.minStableSeconds))
-  ));
-  const usesUnstableFallback = !options.useNativeTargets && eligibleGroups.length === 0;
-  const selectedGroups = usesUnstableFallback ? indexedGroups : eligibleGroups;
-
-  return selectedGroups.map(({ trackedFrames, groupIndex }, index) => {
-    const segment = groupToSegment(
-      trackedFrames,
-      index + 1,
-      options.expectedPeople,
-      options.sampleFps,
-    );
-    return {
-      segment: usesUnstableFallback
-        ? { ...segment, lowConfidence: true, needsReview: true }
-        : segment,
-      trackedFrames,
-      firstGroupIndex: groupIndex,
-      lastGroupIndex: groupIndex,
-    };
-  });
-}
-
-function mergeSimilarSegments(
-  segments: StableSegmentCandidate[],
-  sampleFps: number,
-  useNativeTargets: boolean,
-): AutoFormationSegment[] {
-  const merged: StableSegmentCandidate[] = [];
-
-  for (const candidate of segments) {
-    const previous = merged[merged.length - 1];
-    if (
-      previous &&
-      (!useNativeTargets || candidate.trackedFrames[0].timestamp -
-        previous.trackedFrames[previous.trackedFrames.length - 1].timestamp <= 1.5 / sampleFps) &&
-      previous.lastGroupIndex + 1 === candidate.firstGroupIndex &&
-      layoutDistance(previous.segment.dancers, candidate.segment.dancers) <=
-        MERGE_LAYOUT_DISTANCE &&
-      groupsWithinLayoutDistance(
-        previous.trackedFrames,
-        candidate.trackedFrames,
-        STABLE_LAYOUT_DISTANCE,
-      )
-    ) {
-      merged[merged.length - 1] = {
-        segment: mergeSegments(previous.segment, candidate.segment, sampleFps),
-        trackedFrames: [...previous.trackedFrames, ...candidate.trackedFrames],
-        firstGroupIndex: previous.firstGroupIndex,
-        lastGroupIndex: candidate.lastGroupIndex,
-      };
-    } else {
-      merged.push(candidate);
-    }
-  }
-
-  return merged.map(({ segment }, index) => ({
-    ...segment,
-    segmentId: `auto-segment-${index + 1}`,
-    linkedFormationId: `auto-form-${index + 1}`,
-  }));
-}
-
-function groupsWithinLayoutDistance(
-  first: TrackedFrame[],
-  second: TrackedFrame[],
-  maxDistance: number,
-): boolean {
-  return first.every((firstFrame) => second.every(
-    (secondFrame) => (
-      layoutDistance(firstFrame.dancers, secondFrame.dancers) <= maxDistance
-    ),
-  ));
+        Math.max(0, options.minStableSeconds))
+    .map((trackedFrames, index) => groupToSegment(trackedFrames, index + 1, options.expectedPeople, options.sampleFps));
 }
 
 function groupToSegment(
@@ -474,14 +338,12 @@ function groupToSegment(
   sampleFps: number,
 ): AutoFormationSegment {
   // 段里有每个人都认出来的帧时，站位只按这些帧算；靠旧位置顶上或排除法补号的帧不参与平均。
-  // 只在身份识别路径（带站定段信息）上这样做；旧路径的占位舞者照旧参与。
   // 靠「排法没变」并进来的帧只延长这一段的时间；段里有站定的帧时，站位、画面和待确认都只看站定的帧。
   const wholeGroup = group;
   const stacked = group.every((frame) => frame.stack);
   const steady = group.filter((frame) => !frame.loose);
   if (steady.length > 0) group = steady;
-  const cleanFrames = group.some((frame) => frame.hold === undefined) ? []
-    : group.filter((frame) => frame.heldDancers === 0 && frame.guessedDancers === 0);
+  const cleanFrames = group.filter((frame) => frame.heldDancers === 0 && frame.guessedDancers === 0);
   const dancers = averageDancers((cleanFrames.length > 0 ? cleanFrames : group).map((frame) => frame.dancers), expectedPeople);
   const confidence =
     group.reduce((sum, frame) => sum + frame.meanConfidence, 0) / group.length;
@@ -493,19 +355,12 @@ function groupToSegment(
     group.flatMap((frame) => frame.reviewObservations),
     sampleFps,
   );
-  recordReviewIssueTimings(
-    reviewIssues,
-    group.flatMap((frame) => frame.reviewObservations),
-    sampleFps,
-  );
   const needsReview =
     reviewIssues.some((issue) => issue.status === "open") ||
     group.some((frame) => frame.needsReview || frame.heldDancers > 0 || frame.guessedDancers > 0) || stacked;
-  // 代表画面：有动静信息时取段内最稳的一帧（并列取靠前的），否则取中间一帧。
+  // 代表画面：段内最稳的一帧（并列取靠前的）。
   const representativePool = cleanFrames.length > 0 ? cleanFrames : group;
-  const representativeFrame = group.some((frame) => frame.calmness !== undefined)
-    ? representativePool.reduce((best, frame) => (frame.calmness ?? Infinity) < (best.calmness ?? Infinity) ? frame : best)
-    : group[Math.floor(group.length / 2)];
+  const representativeFrame = representativePool.reduce((best, frame) => frame.calmness < best.calmness ? frame : best);
 
   return {
     segmentId: `auto-segment-${index}`,
@@ -528,194 +383,6 @@ function groupToSegment(
     unassignedTracks: representativeFrame.unassignedTracks,
     linkedFormationId: `auto-form-${index}`,
   };
-}
-
-function mergeSegments(
-  a: AutoFormationSegment,
-  b: AutoFormationSegment,
-  sampleFps: number,
-): AutoFormationSegment {
-  const sourceFrameTimestamps = [
-    ...a.sourceFrameTimestamps,
-    ...b.sourceFrameTimestamps,
-  ];
-  return {
-    ...a,
-    endTime: b.endTime,
-    representativeTime: round2(
-      sourceFrameTimestamps[Math.floor(sourceFrameTimestamps.length / 2)],
-    ),
-    confidence: round3((a.confidence + b.confidence) / 2),
-    lowConfidence: a.lowConfidence || b.lowConfidence,
-    needsReview: a.needsReview || b.needsReview,
-    identityBreaks: uniqueIdentityBreaks([...a.identityBreaks, ...b.identityBreaks]),
-    reviewIssues: mergeReviewIssues(a.reviewIssues, b.reviewIssues, sampleFps),
-    detectedPeople: Math.max(a.detectedPeople, b.detectedPeople),
-    sourceFrameTimestamps,
-    dancers: averageDancers([a.dancers, b.dancers], a.expectedPeople),
-    unassignedTracks: b.unassignedTracks,
-  };
-}
-
-function mergeReviewIssues(
-  first: FormationReviewIssue[],
-  second: FormationReviewIssue[],
-  sampleFps: number,
-): FormationReviewIssue[] {
-  const maxGap = 1.5 / Math.max(sampleFps, 0.1);
-  const merged: FormationReviewIssue[] = [];
-  const issues = [...first, ...second]
-    .map(cloneReviewIssue)
-    .sort(compareReviewIssues);
-
-  for (const issue of issues) {
-    const previous = [...merged].reverse().find((candidate) => {
-      const issueTiming = getReviewIssueTiming(issue);
-      const candidateTiming = getReviewIssueTiming(candidate);
-      const gap = issueTiming.startTime - candidateTiming.endTime;
-      return (
-        candidate.dancerId === issue.dancerId &&
-        candidate.reason === issue.reason &&
-        gap <= maxGap
-      );
-    });
-    if (previous) {
-      const previousTiming = getReviewIssueTiming(previous);
-      const issueTiming = getReviewIssueTiming(issue);
-      previous.startTime = Math.min(previous.startTime, issue.startTime);
-      previous.endTime = Math.max(previous.endTime, issue.endTime);
-      previous.confidence = Math.min(previous.confidence, issue.confidence);
-      previous.sourceTrackIds = uniqueStrings([
-        ...previous.sourceTrackIds,
-        ...issue.sourceTrackIds,
-      ]);
-      previous.status =
-        previous.status === "open" || issue.status === "open"
-          ? "open"
-          : "resolved";
-      if (previous.candidateDancerIds || issue.candidateDancerIds) {
-        previous.candidateDancerIds = uniqueNumbers([
-          ...(previous.candidateDancerIds ?? []),
-          ...(issue.candidateDancerIds ?? []),
-        ]);
-      }
-      reviewIssueTimings.set(previous, {
-        dancerId: previous.dancerId,
-        reason: previous.reason,
-        startTime: Math.min(previousTiming.startTime, issueTiming.startTime),
-        endTime: Math.max(previousTiming.endTime, issueTiming.endTime),
-      });
-      continue;
-    }
-
-    issue.issueId = uniqueReviewIssueId(issue.issueId, merged);
-    merged.push(issue);
-  }
-  return merged;
-}
-
-function cloneReviewIssue(issue: FormationReviewIssue): FormationReviewIssue {
-  const clone: FormationReviewIssue = {
-    ...issue,
-    sourceTrackIds: [...issue.sourceTrackIds],
-    ...(issue.candidateDancerIds
-      ? { candidateDancerIds: [...issue.candidateDancerIds] }
-      : {}),
-  };
-  const timing = reviewIssueTimings.get(issue);
-  if (timing) reviewIssueTimings.set(clone, { ...timing });
-  return clone;
-}
-
-function compareReviewIssues(
-  first: FormationReviewIssue,
-  second: FormationReviewIssue,
-): number {
-  const firstTiming = getReviewIssueTiming(first);
-  const secondTiming = getReviewIssueTiming(second);
-  return (
-    firstTiming.startTime - secondTiming.startTime ||
-    firstTiming.endTime - secondTiming.endTime ||
-    (first.dancerId ?? -1) - (second.dancerId ?? -1) ||
-    compareStrings(first.reason, second.reason) ||
-    compareStrings(first.issueId, second.issueId)
-  );
-}
-
-function uniqueReviewIssueId(
-  issueId: string,
-  existing: FormationReviewIssue[],
-): string {
-  const used = new Set(existing.map((issue) => issue.issueId));
-  if (!used.has(issueId)) return issueId;
-  let suffix = 2;
-  while (used.has(`${issueId}-${suffix}`)) suffix += 1;
-  return `${issueId}-${suffix}`;
-}
-
-function recordReviewIssueTimings(
-  issues: FormationReviewIssue[],
-  observations: FormationReviewObservation[],
-  sampleFps: number,
-): void {
-  const maxGap = 1.5 / Math.max(sampleFps, 0.1);
-  const windows: Array<ReviewIssueTiming & { lastTimestamp: number }> = [];
-  const sortedObservations = [...observations].sort(compareReviewObservations);
-
-  for (const observation of sortedObservations) {
-    const current = [...windows].reverse().find((window) => (
-      window.dancerId === observation.dancerId &&
-      window.reason === observation.reason &&
-      observation.timestamp - window.lastTimestamp <= maxGap
-    ));
-    if (current) {
-      current.endTime = observation.timestamp;
-      current.lastTimestamp = observation.timestamp;
-    } else {
-      windows.push({
-        dancerId: observation.dancerId,
-        reason: observation.reason,
-        startTime: observation.timestamp,
-        endTime: observation.timestamp,
-        lastTimestamp: observation.timestamp,
-      });
-    }
-  }
-
-  for (const issue of issues) {
-    const matchingIndex = windows.findIndex((window) => (
-      window.dancerId === issue.dancerId && window.reason === issue.reason
-    ));
-    if (matchingIndex < 0) continue;
-    const [window] = windows.splice(matchingIndex, 1);
-    reviewIssueTimings.set(issue, {
-      dancerId: issue.dancerId,
-      reason: issue.reason,
-      startTime: window.startTime,
-      endTime: window.endTime,
-    });
-  }
-}
-
-function getReviewIssueTiming(issue: FormationReviewIssue): ReviewIssueTiming {
-  return reviewIssueTimings.get(issue) ?? {
-    dancerId: issue.dancerId,
-    reason: issue.reason,
-    startTime: issue.startTime,
-    endTime: issue.endTime,
-  };
-}
-
-function compareReviewObservations(
-  first: FormationReviewObservation,
-  second: FormationReviewObservation,
-): number {
-  return (
-    first.timestamp - second.timestamp ||
-    (first.dancerId ?? -1) - (second.dancerId ?? -1) ||
-    compareStrings(first.reason, second.reason) ||
-    compareStrings(first.sourceTrackId, second.sourceTrackId)
-  );
 }
 
 function averageDancers(
@@ -950,16 +617,6 @@ function worstTrackingState(
   if (states.includes("reacquired")) return "reacquired";
   if (states.includes("new")) return "new";
   return "tracked";
-}
-
-function layoutDistance(a: FormationDancer[], b: FormationDancer[]): number {
-  const count = Math.min(a.length, b.length);
-  if (count === 0) return Infinity;
-  let total = 0;
-  for (let i = 0; i < count; i += 1) {
-    total += distance(a[i], b[i]);
-  }
-  return total / count;
 }
 
 function isFinitePoint(point: NativePosePoint): boolean {

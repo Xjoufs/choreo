@@ -2,6 +2,8 @@
 
 ## 2026-11-09 · Core ML 真机：跟踪覆盖 0/12
 
+> 2026-11-19：这里说的选人模式和原生跟踪（`NativePoseIdentityTracker.swift`、`SelectedTargetTracker.swift`、`analyzeVideo`）已整体删除；现在只走 `detectVideo` + JS 离线身份阶段。下文留作历史记录。
+
 来源：iPhone17,2 / iOS 26.6，引擎 `coreml`（模型 `pose-960-coreml`），5 人，1 fps 抽样，11.4 s 视频。
 导出项目 `choreostage-1794156980360.dance` 的 `analysisPreview.frames[*].persons / matchingDiagnostics`。
 

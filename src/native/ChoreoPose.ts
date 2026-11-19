@@ -1,8 +1,5 @@
-import { buildAutoFormationAnalysisRun } from "../cv/autoFormationAnalysis";
-import type { StageCalibration } from "../types";
 import type {
   AutoFormationAnalysisRun,
-  NativePoseAnalysisRequest,
   NativePoseAnalysisResponse,
   NativePoseAnalysisDiagnostics,
   NativePoseBBox,
@@ -17,11 +14,10 @@ import type {
 
 declare const require: (name: string) => unknown;
 
-/** Identity confidence below which a person is flagged for review (mirrors NativePoseIdentityTracker.swift). */
+/** Identity confidence below which a stored person is flagged for review (the stable-slot gate is the same 0.55). */
 const IDENTITY_REVIEW_THRESHOLD = 0.55;
 
 export interface ChoreoPoseNativeModule {
-  analyzeVideo(request: NativePoseAnalysisRequest): Promise<unknown>;
   /** Temporary debug snapshot (see PoseDebugRecorder.swift); absent in older builds. */
   getPoseDebugSnapshot?(): unknown;
 }
@@ -33,119 +29,6 @@ export function isPoseDebugEnabled(): boolean {
 
 export function readPoseDebugSnapshot(): unknown {
   return tryLoadChoreoPoseNativeModule()?.getPoseDebugSnapshot?.() ?? null;
-}
-
-export interface RunNativeAutoFormationAnalysisOptions {
-  calibration: StageCalibration | null;
-  nativeModule?: ChoreoPoseNativeModule | null;
-  videoDuration?: number;
-}
-
-export interface RunNativePoseEngineComparisonOptions {
-  nativeModule?: ChoreoPoseNativeModule | null;
-}
-
-export async function runNativeAutoFormationAnalysis(
-  request: NativePoseAnalysisRequest,
-  options: RunNativeAutoFormationAnalysisOptions,
-): Promise<AutoFormationAnalysisRun> {
-  assertSupportedNativePoseExpectedPeople(request.expectedPeople);
-  assertTargetSelection(request);
-  const nativeModule =
-    options.nativeModule === undefined
-      ? tryLoadChoreoPoseNativeModule()
-      : options.nativeModule;
-
-  if (!nativeModule) {
-    if (isMockNativePoseEnabled() && !request.targetPoints) {
-      const response = createMockPoseAnalysisResponse(request);
-      const frames = filterFramesToVideoDuration(
-        response.frames,
-        options.videoDuration,
-        response.sampleFps || request.sampleFps,
-      );
-      assertNativePoseFramesAvailable(frames, response.diagnostics);
-      return buildAutoFormationAnalysisRun({
-        frames,
-        expectedPeople: request.expectedPeople,
-        sampleFps: request.sampleFps,
-        maxFormations: request.maxFormations,
-        minStableSeconds: request.minStableSeconds,
-        calibration: options.calibration,
-        platform: response.platform,
-        model: response.model,
-        engine: response.engine,
-        processingTimeSeconds: response.processingTimeSeconds,
-        nativeDiagnostics: response.diagnostics,
-      });
-    }
-    throw createChoreoPoseUnavailableError();
-  }
-
-  const rawResponse = await nativeModule.analyzeVideo(
-    isPoseDebugEnabled() ? { ...request, debug: true } : request,
-  );
-  const response = normalizeNativePoseAnalysisResponse(rawResponse, request.engine);
-  const frames = filterFramesToVideoDuration(
-    response.frames,
-    options.videoDuration,
-    response.sampleFps || request.sampleFps,
-  );
-  assertNativePoseFramesAvailable(frames, response.diagnostics);
-  if (request.targetPoints) {
-    for (const frame of frames) {
-      const ids = frame.persons.map((person) => person.targetDancerId);
-      if (ids.length !== request.expectedPeople || new Set(ids).size !== request.expectedPeople ||
-        ids.some((id) => !Number.isInteger(id) || id! < 1 || id! > request.expectedPeople)) {
-        throw new Error("原生模块未返回完整的选人编号（targetDancerId），请安装支持选人的新版后重试。");
-      }
-    }
-  }
-  return buildAutoFormationAnalysisRun({
-    frames,
-    expectedPeople: request.expectedPeople,
-    sampleFps: response.sampleFps || request.sampleFps,
-    maxFormations: request.maxFormations,
-    minStableSeconds: request.minStableSeconds,
-    calibration: options.calibration,
-    platform: response.platform || "ios",
-    model: response.model || `ios-${request.engine}`,
-    engine: response.engine,
-    processingTimeSeconds: response.processingTimeSeconds,
-    nativeDiagnostics: response.diagnostics,
-    targetPoints: request.targetPoints,
-  });
-}
-
-function assertTargetSelection(request: NativePoseAnalysisRequest): void {
-  const points = request.targetPoints;
-  if (points === undefined) return;
-  if (!Array.isArray(points) || points.length !== request.expectedPeople || points.some((point) =>
-    !point || ![point.x, point.y].every((value) => Number.isFinite(value) && value >= 0 && value <= 1)) ||
-    new Set(points.map((point) => `${point.x},${point.y}`)).size !== points.length) {
-    throw new Error("选人无效：请在首帧为每名舞者选择一个不同的身体位置（targetPoints）。");
-  }
-}
-
-export async function runNativePoseEngineComparison(
-  request: Omit<NativePoseAnalysisRequest, "engine">,
-  options: RunNativePoseEngineComparisonOptions = {},
-): Promise<[NativePoseAnalysisResponse, NativePoseAnalysisResponse]> {
-  assertSupportedNativePoseExpectedPeople(request.expectedPeople);
-  const nativeModule =
-    options.nativeModule === undefined
-      ? tryLoadChoreoPoseNativeModule()
-      : options.nativeModule;
-  if (!nativeModule) {
-    throw createChoreoPoseUnavailableError();
-  }
-
-  const responses: NativePoseAnalysisResponse[] = [];
-  for (const engine of ["vision-2d", "mediapipe"] as const) {
-    const rawResponse = await nativeModule.analyzeVideo({ ...request, engine });
-    responses.push(normalizeNativePoseAnalysisResponse(rawResponse, engine));
-  }
-  return responses as [NativePoseAnalysisResponse, NativePoseAnalysisResponse];
 }
 
 export function normalizeNativePoseAnalysisResponse(
@@ -248,38 +131,6 @@ function normalizeNativePoseAnalysisDiagnostics(
   };
 }
 
-export function filterFramesToVideoDuration(
-  frames: NativePoseFrameDetection[],
-  videoDuration: number | undefined,
-  sampleFps: number,
-): NativePoseFrameDetection[] {
-  const finiteFrames = frames.filter(
-    (frame) => Number.isFinite(frame.timestamp) && frame.timestamp >= 0,
-  );
-  if (!Number.isFinite(videoDuration) || !videoDuration || videoDuration <= 0) {
-    return finiteFrames;
-  }
-  const sampleInterval = Number.isFinite(sampleFps) && sampleFps > 0
-    ? 1 / sampleFps
-    : 1;
-  return finiteFrames.filter(
-    (frame) => frame.timestamp <= videoDuration + sampleInterval,
-  );
-}
-
-function assertNativePoseFramesAvailable(
-  frames: NativePoseFrameDetection[],
-  diagnostics: NativePoseAnalysisDiagnostics | undefined,
-): void {
-  if (frames.length > 0) return;
-  const attempted = diagnostics?.attemptedFrameCount ?? "unavailable";
-  const decoded = diagnostics?.decodedFrameCount ?? "unavailable";
-  const failures = diagnostics?.frameExtractionFailureCount ?? "unavailable";
-  throw new Error(
-    `Native pose analysis produced no valid frames after normalization and video-duration filtering (attempted=${attempted}, decoded=${decoded}, failures=${failures}).`,
-  );
-}
-
 export function getConfiguredNativePoseEngine(): NativePoseEngine {
   const configured = process.env.EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE;
   if (configured === "vision-2d" || configured === "mediapipe" || configured === "coreml") {
@@ -293,37 +144,16 @@ export function getConfiguredNativePoseEngine(): NativePoseEngine {
   );
 }
 
-export function assertSupportedNativePoseExpectedPeople(value: number): number {
-  if (!Number.isInteger(value) || value < 1 || value > 8) {
-    throw new Error("Native pose analysis supports an integer dancer count from 1 to 8.");
-  }
-  return value;
-}
-
-export function createChoreoPoseUnavailableError(): Error {
-  return new Error(
-    "ChoreoPose native module is unavailable. Install an iOS development build with the local ChoreoPose Expo module; Expo Go, web, and Docker cannot run offline native recognition.",
-  );
-}
-
 function loadChoreoPoseNativeModule(): ChoreoPoseNativeModule {
   try {
     const expoModulesCore = require("expo-modules-core") as {
       requireNativeModule?: (moduleName: string) => ChoreoPoseNativeModule;
     };
     const module = expoModulesCore.requireNativeModule?.("ChoreoPose");
-    if (!module) {
-      throw createChoreoPoseUnavailableError();
-    }
+    if (!module) throw new Error("ChoreoPose native module is unavailable.");
     return module;
-  } catch (error) {
-    if (
-      error instanceof Error &&
-      error.message.includes("iOS development build")
-    ) {
-      throw error;
-    }
-    throw createChoreoPoseUnavailableError();
+  } catch {
+    throw new Error("ChoreoPose native module is unavailable.");
   }
 }
 
@@ -429,9 +259,8 @@ function normalizePerson(
   const keypoints = normalizeKeypoints(person.keypoints);
   const bbox = normalizeBBox(person.bbox, keypoints);
   const footPoint = normalizeFootPoint(person.footPoint, bbox, keypoints);
-  // Untracked (legacy) payloads are always reviewable. Native tracks already carry
-  // needsReview from NativePoseIdentityTracker; the same rule is re-applied here as a
-  // floor so older persisted runs and partial payloads normalize identically.
+  // Payloads without a track id are always reviewable; the same rule is re-applied to
+  // stored runs so partial payloads normalize identically.
   const needsReview =
     !hasNativeTrackId ||
     person.needsReview === true ||
@@ -540,77 +369,6 @@ function normalizeIdentityBreaks(
       reason,
     }];
   });
-}
-
-function createMockPoseAnalysisResponse(
-  request: NativePoseAnalysisRequest,
-): NativePoseAnalysisResponse {
-  const expectedPeople = Math.max(1, Math.min(8, Math.floor(request.expectedPeople)));
-  return {
-    engine: request.engine,
-    platform: "ios",
-    model: `mock-ios-${request.engine}`,
-    sampleFps: request.sampleFps,
-    diagnostics: {
-      source: "mock",
-      inputUri: request.uri,
-      durationSeconds: 6,
-      attemptedFrameCount: 4,
-      decodedFrameCount: 4,
-      frameExtractionFailureCount: 0,
-      imageSize: { width: 1000, height: 1000 },
-      frameExtractionFailures: [],
-    },
-    frames: [
-      createMockFrame(0, expectedPeople, "line"),
-      createMockFrame(1, expectedPeople, "line"),
-      createMockFrame(4, expectedPeople, "arc"),
-      createMockFrame(5, expectedPeople, "arc"),
-    ],
-  };
-}
-
-function createMockFrame(
-  timestamp: number,
-  expectedPeople: number,
-  layout: "line" | "arc",
-): NativePoseFrameDetection {
-  return {
-    timestamp,
-    imageSize: { width: 1000, height: 1000 },
-    detectionCount: expectedPeople,
-    persons: Array.from({ length: expectedPeople }, (_, index) => {
-      const point = mockFootPoint(index, expectedPeople, layout);
-      const x = point.x * 1000;
-      const y = point.y * 1000;
-      return {
-        trackId: `mock-track-${index + 1}`,
-        trackingState: timestamp === 0 ? "new" : "tracked",
-        identityConfidence: 0.92,
-        confidence: 0.92,
-        footPoint: { x, y },
-        bbox: { x1: x - 24, y1: y - 160, x2: x + 24, y2: y },
-        keypoints: [],
-        needsReview: false,
-      };
-    }),
-    identityBreaks: [],
-    needsReview: false,
-  };
-}
-
-function mockFootPoint(
-  index: number,
-  expectedPeople: number,
-  layout: "line" | "arc",
-): NativePosePoint {
-  if (expectedPeople === 1) {
-    return layout === "line" ? { x: 0.5, y: 0.78 } : { x: 0.5, y: 0.48 };
-  }
-  const t = index / (expectedPeople - 1);
-  return layout === "line"
-    ? { x: 0.2 + t * 0.6, y: 0.78 }
-    : { x: 0.32 + t * 0.36, y: 0.38 + Math.abs(t - 0.5) * 0.62 };
 }
 
 function asRecord(value: unknown): Record<string, unknown> {

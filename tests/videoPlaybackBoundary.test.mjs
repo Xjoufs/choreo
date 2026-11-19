@@ -87,7 +87,7 @@ test("video player handles each URI-bound retry once", () => {
 });
 
 test("video panel keys the player by URI and retry cleanup runs in a layout effect", () => {
-  assert.match(panelSource, /const videoPlayerKey = `\$\{videoInfo\?\.uri \?\? "no-video"\}\$\{targetSelection \? ":select-first-frame" : ""\}`;/);
+  assert.match(panelSource, /const videoPlayerKey = videoInfo\?\.uri \?\? "no-video";/);
   assert.match(panelSource, /<VideoPlayer\s+key=\{videoPlayerKey\}/);
   assert.match(playerSource, /import \{ useEffect, useLayoutEffect, useMemo, useRef \} from "react";/);
   assert.match(

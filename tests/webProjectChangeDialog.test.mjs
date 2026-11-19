@@ -99,7 +99,7 @@ function harness(t, platform = "web") {
     FadeInView: { __esModule: true, default: "FadeInView" },
     useLeaveGuard: { useLeaveGuard: () => () => {} },
     useVideoPicker: { useVideoPicker: () => ({ pickVideo: async () => ({ status: "cancelled" }), isRealPickerAvailable: false, isLoading: false }) },
-    useAutoFormationAnalysis: { useAutoFormationAnalysis: () => ({ status: "idle", targetSelection: null, cancel: () => {} }) },
+    useAutoFormationAnalysis: { useAutoFormationAnalysis: () => ({ status: "idle", cancel: () => {} }) },
     LanguageContext: { useTranslation: () => ({ t: (_group, key) => key }) },
     useChoreography: { useChoreography: () => ({ state, dispatch: (action) => { state = reducer(state, action); } }) },
     useEditor: {

@@ -99,10 +99,7 @@ function harness(initialState, overrides = {}) {
     useVideoPicker: { useVideoPicker: () => ({ pickVideo: overrides.pickVideo ?? (async () => ({ status: "cancel" })) }) },
     useProjectFileActions: { useProjectFileActions: () => ({ confirmProjectChange: async () => true, cancelPendingImport() {}, cancelPendingProjectChange() {} }) },
     useAutoFormationAnalysis: { useAutoFormationAnalysis: () => controllers },
-    ChoreoPose: {
-      getConfiguredNativePoseEngine: () => "mediapipe",
-      runNativeAutoFormationAnalysis: overrides.runNative ?? (async () => { throw new Error("decode failed"); }),
-    },
+    ChoreoPose: { getConfiguredNativePoseEngine: () => "coreml" },
     ...Object.fromEntries(["VideoPanel", "FormationReviewSequence", "ReviewTransport", "ReviewStep", "VideoStep", "AnalysisStep", "WorkflowProgress", "ProjectOverflowMenu", "PoseDebugBar"].map((name) => [name, { __esModule: true, default: name }])),
     // Entry animation is presentation only; render its children as a plain container.
     FadeInView: { __esModule: true, default: "FadeInView" },
@@ -247,96 +244,6 @@ test("zero-result preview never announces ready and does not replace current for
   }
 });
 
-test("leaving analysis or restoring another project ignores late success and failure", async () => {
-  for (const leave of ["blur", "unmount", "restore", "relink"]) {
-    for (const fails of [false, true]) {
-      let complete;
-      const h = harness(manualProject(), { runNative: () => new Promise((resolve, reject) => {
-        complete = fails ? reject : resolve;
-      }) });
-      const hook = h.load("src/hooks/useAutoFormationAnalysis.ts").useAutoFormationAnalysis;
-      const run = h.render(hook).run({ uri: "file:///old.mov", duration: 30 });
-      await Promise.resolve();
-      selectTargets(h, hook);
-      await Promise.resolve();
-      if (leave === "restore") {
-        h.dispatch({ type: "RESTORE_PROJECT_DATA", payload: {
-          videoInfo: { uri: "file:///new.mov" }, videoStatus: "loaded", calibration: null,
-          confirmedIds: [], correctionPointsMap: {}, correctedPathsMap: {}, formations: [],
-          formationMarkers: [], selectedFormationId: null,
-        } });
-        h.render(hook);
-      } else if (leave === "relink") {
-        h.dispatch({ type: "RELINK_VIDEO", payload: { uri: "file:///relinked.mov" } });
-        h.render(hook);
-      } else h[leave]();
-      complete(fails ? new Error("late error") : { formations: manualProject().choreography.formations, formationTransitions: [] });
-      await run;
-      assert.equal(h.state.analysisPreview ?? null, null, leave);
-      assert.equal(h.state.autoAnalysis, null, leave);
-      assert.equal(h.alerts.length, 0, `${leave} must suppress late alerts`);
-    }
-  }
-});
-
-function selectTargets(h, hook, count = 4) {
-  for (let i = 0; i < count; i++) h.render(hook).selectTarget({ x: (i + 1) / (count + 1), y: .5 });
-  h.render(hook).confirmTargets();
-}
-
-test("analysis waits for explicit first-frame selection and forwards numbered points", async () => {
-  let received;
-  const h = harness(manualProject(), { runNative: async (request) => {
-    received = request;
-    return { formations: manualProject().choreography.formations, formationTransitions: [] };
-  } });
-  const hook = h.load("src/hooks/useAutoFormationAnalysis.ts").useAutoFormationAnalysis;
-  const pending = h.render(hook).run({ uri: "file:///three-performers.mov", duration: 65 });
-  await Promise.resolve();
-  assert.equal(received, undefined);
-  assert.equal(h.render(hook).targetSelection.expectedPeople, 4);
-  h.render(hook).confirmTargets();
-  await Promise.resolve();
-  assert.equal(received, undefined, "partial selection must not enter native code");
-  selectTargets(h, hook);
-  await pending;
-  assert.deepEqual(received.targetPoints, [1, 2, 3, 4].map((n) => ({ x: n / 5, y: .5 })));
-  assert.equal(h.render(hook).targetSelection, null);
-});
-
-test("cancel, source change and leaving settle pending selection without native calls", async () => {
-  for (const leave of ["cancel", "blur", "unmount", "relink"]) {
-    let nativeCalls = 0;
-    const h = harness(manualProject(), { runNative: async () => { nativeCalls++; } });
-    const hook = h.load("src/hooks/useAutoFormationAnalysis.ts").useAutoFormationAnalysis;
-    const pending = h.render(hook).run({ uri: "file:///old.mov", duration: 65 });
-    await Promise.resolve();
-    const old = h.render(hook);
-    if (leave === "cancel") old.cancel();
-    else if (leave === "relink") {
-      h.dispatch({ type: "RELINK_VIDEO", payload: { uri: "file:///new.mov" } });
-      h.render(hook);
-    } else h[leave]();
-    old.confirmTargets();
-    await pending;
-    assert.equal(nativeCalls, 0, leave);
-  }
-});
-
-test("zero safe formations retain raw analysis for export instead of losing diagnostics", async () => {
-  const diagnosticRun = { formations: [], formationTransitions: [], frames: [{ timestamp: 0 }],
-    targetCoverage: { usableFrameCount: 0, totalFrameCount: 66, firstRejectedTime: 0 } };
-  const h = harness(manualProject(), { runNative: async () => diagnosticRun });
-  const hook = h.load("src/hooks/useAutoFormationAnalysis.ts").useAutoFormationAnalysis;
-  const pending = h.render(hook).run({ uri: "file:///failed-targets.mov", duration: 65 });
-  await Promise.resolve();
-  selectTargets(h, hook);
-  await pending;
-  assert.equal(h.state.analysisPreview, diagnosticRun);
-  assert.equal(h.state.choreography.formations[0].formationId, "manual-1");
-  assert.match(h.alerts[0][0], /不足|未生成/);
-});
-
 test("reducer rejects stale analysis tickets after a source change or newer request", () => {
   const h = harness(manualProject());
   const ticket = { sourceRevision: h.state.sourceRevision, requestId: "old" };
@@ -347,98 +254,6 @@ test("reducer rejects stale analysis tickets after a source change or newer requ
     applicationStatus: "preview", formations: manualProject().choreography.formations,
   } });
   assert.equal(h.state, before);
-});
-
-test("an invalid iOS dancer prompt cannot alert after cancellation or leaving its source", async () => {
-  for (const leave of ["cancel", "blur", "unmount", "restore", "relink"]) {
-    let nativeCalls = 0;
-    const h = harness(manualProject(), { platform: "ios", runNative: async () => { nativeCalls++; } });
-    const hook = h.load("src/hooks/useAutoFormationAnalysis.ts").useAutoFormationAnalysis;
-    const run = h.render(hook).run({ uri: "file:///old.mov", duration: 30 });
-    const submit = h.prompts[0][2].find((button) => button.text === "下一步").onPress;
-    if (leave === "cancel") h.render(hook).cancel();
-    else if (leave === "restore" || leave === "relink") {
-      h.dispatch(leave === "restore" ? { type: "RESTORE_PROJECT_DATA", payload: {
-        videoInfo: null, videoStatus: "idle", calibration: null, confirmedIds: [],
-        correctionPointsMap: {}, correctedPathsMap: {}, formations: [], formationMarkers: [], selectedFormationId: null,
-      } } : { type: "RELINK_VIDEO", payload: { uri: "file:///original.mov" } });
-      h.render(hook);
-    } else h[leave]();
-    const before = h.state;
-    submit("invalid");
-    await run;
-    assert.equal(nativeCalls, 0, leave);
-    assert.equal(h.state, before, leave);
-    assert.deepEqual(h.alerts, [], `${leave}: stale prompt must not show a new validation alert`);
-  }
-  const current = harness(manualProject(), { platform: "ios" });
-  const hook = current.load("src/hooks/useAutoFormationAnalysis.ts").useAutoFormationAnalysis;
-  const run = current.render(hook).run({ uri: "file:///current.mov", duration: 30 });
-  current.prompts[0][2][1].onPress("invalid");
-  // 2026-11-13：填错了原地再问一次；在第二次的框里取消才结束。
-  assert.equal(current.prompts.length, 2);
-  assert.match(current.prompts[1][1], /不是 1 到 8 的整数/);
-  current.prompts[1][2][0].onPress();
-  await run;
-  assert.deepEqual(current.alerts, []);
-  assert.equal(current.state.activeAnalysisRequestId, null);
-});
-
-test("a newer reducer request suppresses old hook success and failure alerts", async () => {
-  for (const fails of [false, true]) {
-    let complete;
-    const h = harness(manualProject(), { runNative: () => new Promise((resolve, reject) => {
-      complete = fails ? reject : resolve;
-    }) });
-    const hook = h.load("src/hooks/useAutoFormationAnalysis.ts").useAutoFormationAnalysis;
-    const run = h.render(hook).run({ uri: "file:///old.mov", duration: 30 });
-    await Promise.resolve();
-    selectTargets(h, hook);
-    await Promise.resolve();
-    h.dispatch({ type: "BEGIN_AUTO_FORMATION_ANALYSIS", payload: { sourceRevision: h.state.sourceRevision, requestId: "newer-owner" } });
-    h.render(hook);
-    const before = h.state;
-    const actionCount = h.actions.length;
-    complete(fails ? new Error("stale failure") : { formations: manualProject().choreography.formations, formationTransitions: [] });
-    await run;
-    assert.equal(h.state, before);
-    assert.equal(h.actions.length, actionCount);
-    assert.deepEqual(h.alerts, []);
-  }
-});
-
-test("cancel then retry keeps the new analysis active when the old result arrives", async () => {
-  for (const fails of [false, true]) {
-    const pending = [];
-    const state = manualProject();
-    state.videoInfo = { uri: "file:///current.mov", duration: 30 };
-    const h = harness(state, { runNative: () => new Promise((resolve, reject) => pending.push({ resolve, reject })) });
-    const hook = h.load("src/hooks/useAutoFormationAnalysis.ts").useAutoFormationAnalysis;
-    const oldRun = h.render(hook).run(state.videoInfo);
-    await Promise.resolve();
-    selectTargets(h, hook);
-    await Promise.resolve();
-    h.render(hook).cancel();
-    const retry = h.render(hook).retry();
-    await Promise.resolve();
-    selectTargets(h, hook);
-    await Promise.resolve();
-    const active = h.state.activeAnalysisRequestId;
-    const before = h.state;
-    pending[0][fails ? "reject" : "resolve"](fails ? new Error("old failure") : { formations: state.choreography.formations, formationTransitions: [] });
-    await oldRun;
-    assert.equal(h.state, before);
-    assert.equal(h.state.activeAnalysisRequestId, active);
-    assert.equal(h.render(hook).status, "running");
-    assert.deepEqual(h.alerts, []);
-    const analysis = { applicationStatus: "preview", formations: state.choreography.formations, formationTransitions: [] };
-    pending[1].resolve(analysis);
-    await retry;
-    assert.equal(h.state.analysisPreview, analysis);
-    assert.equal(h.state.activeAnalysisRequestId, null);
-    assert.equal(h.render(hook).status, "success");
-    assert.deepEqual(h.alerts.map((args) => args[0]), ["分析完成，请核对覆盖范围"]);
-  }
 });
 
 test("keeping current work retains a separate preview and allows reopening and undoing application", () => {
@@ -641,34 +456,6 @@ test("empty stored preview cannot reach the replacement confirmation", () => {
   assert.equal(h.alerts.some((args) => args[2]?.some((button) => button.style === "destructive")), false);
 });
 
-test("failed analysis preserves existing work and cancel ignores its late result", async () => {
-  const state = manualProject();
-  const h = harness(state);
-  const hook = h.load("src/hooks/useAutoFormationAnalysis.ts").useAutoFormationAnalysis;
-  const failedRun = h.render(hook).run({ uri: "file:///video.mov", duration: 30 });
-  await Promise.resolve();
-  selectTargets(h, hook);
-  await failedRun;
-  const failed = h.render(hook);
-  assert.equal(failed.status, "failed");
-  assert.match(failed.error, /decode failed/);
-  assert.deepEqual(h.state, state);
-  assert.equal(h.actions.some((action) => action.type === "SET_AUTO_FORMATION_ANALYSIS"), false);
-
-  let finish;
-  const late = harness(state, { runNative: () => new Promise((resolve) => { finish = resolve; }) });
-  const lateHook = late.load("src/hooks/useAutoFormationAnalysis.ts").useAutoFormationAnalysis;
-  const run = late.render(lateHook).run({ uri: "file:///old.mov", duration: 30 });
-  await Promise.resolve();
-  selectTargets(late, lateHook);
-  await Promise.resolve();
-  late.render(lateHook).cancel();
-  finish({ formations: state.choreography.formations, formationTransitions: [] });
-  await run;
-  assert.equal(late.actions.some((action) => action.type === "SET_AUTO_FORMATION_ANALYSIS"), false);
-  assert.equal(late.render(lateHook).status, "idle");
-});
-
 test("missing video blocks identity confirmation while leaving manual editing reachable", () => {
   const state = manualProject();
   const formation = state.choreography.formations[0];
@@ -708,7 +495,7 @@ test("missing video blocks identity confirmation while leaving manual editing re
 const LANES = [300, 700, 1100, 1500];
 
 /** 假的原生模块：4 个人各站一道、衣着颜色各不相同，按原生的线格式返回（行数组 + UInt16 描述子 base64）。 */
-function fakeDetectionNative({ duration = 45, hold = false } = {}) {
+function fakeDetectionNative({ duration = 45, hold = false, fail = null } = {}) {
   const width = 3 + 3 * 136;
   const words = new Uint16Array(width * LANES.length);
   LANES.forEach((_x, person) => {
@@ -728,9 +515,20 @@ function fakeDetectionNative({ duration = 45, hold = false } = {}) {
     imageSize: { width: 1920, height: 1080 }, frames,
     descriptors: Buffer.from(new Uint8Array(words.buffer)).toString("base64"), descriptorRowWidth: width,
   };
+  // hold：检测挂起，直到测试调用 release()（成功）或 fail(error)；pending 按调用顺序记下每一次检测。
   const native = {
-    cancelCalls: 0, extracted: [], release: null,
-    detectVideo: () => hold ? new Promise((resolve) => { native.release = () => resolve(response); }) : Promise.resolve(response),
+    cancelCalls: 0, extracted: [], detectCalls: 0, pending: [], release: null, fail: null,
+    detectVideo: () => {
+      native.detectCalls += 1;
+      if (fail) return Promise.reject(fail);
+      if (!hold) return Promise.resolve(response);
+      return new Promise((resolve, reject) => {
+        const call = { resolve: () => resolve(response), reject };
+        native.pending.push(call);
+        native.release = call.resolve;
+        native.fail = call.reject;
+      });
+    },
     extractVideoFrame: async ({ time }) => {
       native.extracted.push(time);
       return { uri: `file:///anchor-${time}.jpg`, timestamp: time, imageSize: { width: 1920, height: 1080 } };
@@ -750,8 +548,8 @@ async function until(read, label) {
   assert.fail(`timed out waiting for ${label}`);
 }
 
-function anchoredHarness(native, state = manualProject()) {
-  const h = harness(state, { stubs: { "expo-modules-core": { requireNativeModule: () => native } } });
+function anchoredHarness(native, state = manualProject(), options = {}) {
+  const h = harness(state, { ...options, stubs: { "expo-modules-core": { requireNativeModule: () => native } } });
   const hook = h.load("src/hooks/useAutoFormationAnalysis.ts").useAutoFormationAnalysis;
   return { h, hook };
 }
@@ -879,21 +677,156 @@ test("cancelling during naming or declining the precheck leaves the project unto
   }
 });
 
-test("a detection that finishes after the video was replaced is ignored", async () => {
-  const native = fakeDetectionNative({ hold: true });
-  const { h, hook } = anchoredHarness(native);
-  const pending = h.render(hook).run({ uri: "file:///old.mov", duration: 45 });
-  await until(() => native.release, "native detection to start");
-  assert.equal(h.render(hook).status, "running");
-  assert.equal(h.render(hook).stage, "detecting");
-  h.dispatch({ type: "RELINK_VIDEO", payload: { uri: "file:///new.mov" } });
-  h.render(hook);
-  native.release();
-  await pending;
-  await new Promise((resolve) => setTimeout(resolve, 80));
-  assert.equal(h.render(hook).anchorNaming, null);
-  assert.equal(h.state.analysisPreview ?? null, null);
-  assert.equal(h.alerts.length, 0);
+test("leaving, replacing the source or a newer request ignores a late detection success or failure", async () => {
+  for (const leave of ["blur", "unmount", "restore", "relink", "newer-request"]) {
+    for (const fails of [false, true]) {
+      const label = `${leave} ${fails ? "failure" : "success"}`;
+      const native = fakeDetectionNative({ hold: true });
+      const { h, hook } = anchoredHarness(native);
+      const pending = h.render(hook).run({ uri: "file:///old.mov", duration: 45 });
+      await until(() => native.release, "native detection to start");
+      assert.equal(h.render(hook).status, "running");
+      assert.equal(h.render(hook).stage, "detecting");
+      if (leave === "restore") {
+        h.dispatch({ type: "RESTORE_PROJECT_DATA", payload: {
+          videoInfo: { uri: "file:///new.mov" }, videoStatus: "loaded", calibration: null,
+          confirmedIds: [], correctionPointsMap: {}, correctedPathsMap: {}, formations: [],
+          formationMarkers: [], selectedFormationId: null,
+        } });
+        h.render(hook);
+      } else if (leave === "relink") {
+        h.dispatch({ type: "RELINK_VIDEO", payload: { uri: "file:///new.mov" } });
+        h.render(hook);
+      } else if (leave === "newer-request") {
+        h.dispatch({ type: "BEGIN_AUTO_FORMATION_ANALYSIS", payload: { sourceRevision: h.state.sourceRevision, requestId: "newer-owner" } });
+        h.render(hook);
+      } else h[leave]();
+      const before = h.state;
+      const actionCount = h.actions.length;
+      if (fails) native.fail(new Error("late error"));
+      else native.release();
+      await pending;
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      assert.equal(h.state, before, label);
+      assert.equal(h.actions.length, actionCount, label);
+      assert.equal(h.state.analysisPreview ?? null, null, label);
+      assert.equal(h.state.autoAnalysis, null, label);
+      assert.deepEqual(h.alerts, [], `${label} must not alert`);
+      assert.equal(native.extracted.length, 0, `${label} must not move on to naming`);
+    }
+  }
+});
+
+test("cancel then retry keeps the new analysis active when the old detection settles", async () => {
+  for (const fails of [false, true]) {
+    const native = fakeDetectionNative({ hold: true });
+    const state = manualProject();
+    state.videoInfo = { uri: "file:///current.mov", duration: 45 };
+    const { h, hook } = anchoredHarness(native, state);
+    const oldRun = h.render(hook).run(state.videoInfo);
+    await until(() => native.pending.length === 1, "first detection");
+    h.render(hook).cancel();
+    const retry = h.render(hook).retry();
+    await until(() => native.pending.length === 2, "second detection");
+    const active = h.state.activeAnalysisRequestId;
+    assert.ok(active);
+    const before = h.state;
+    if (fails) native.pending[0].reject(new Error("old failure"));
+    else native.pending[0].resolve();
+    await oldRun;
+    assert.equal(h.state, before);
+    assert.equal(h.state.activeAnalysisRequestId, active);
+    assert.equal(h.render(hook).status, "running");
+    assert.deepEqual(h.alerts, []);
+    native.pending[1].resolve();
+    for (const round of [0, 1, 2]) await nameEveryone(h, hook, round);
+    await until(() => h.render(hook).identityNotice, "precheck card");
+    h.render(hook).answerIdentityNotice(true);
+    await retry;
+    assert.ok(h.state.analysisPreview, "the retried run produces the preview");
+    assert.equal(h.state.choreography.formations[0].formationId, "manual-1", "existing work is not replaced without asking");
+    assert.equal(h.state.activeAnalysisRequestId, null);
+    assert.equal(h.render(hook).status, "success");
+    assert.equal(h.alerts.length, 1);
+    assert.match(h.alerts[0][0], /识别完成/);
+  }
+});
+
+test("a failed detection keeps existing work, and a cancelled one ignores its late result", async () => {
+  const state = manualProject();
+  const native = fakeDetectionNative({ fail: new Error("decode failed") });
+  const { h, hook } = anchoredHarness(native, state);
+  await h.render(hook).run({ uri: "file:///video.mov", duration: 30 });
+  const failed = h.render(hook);
+  assert.equal(failed.status, "failed");
+  assert.match(failed.error, /decode failed/);
+  assert.deepEqual(h.state, state);
+  assert.equal(h.actions.some((action) => action.type === "SET_AUTO_FORMATION_ANALYSIS"), false);
+  assert.deepEqual(h.alerts.map((args) => args[0]), ["分析没有完成"]);
+
+  const lateNative = fakeDetectionNative({ hold: true });
+  const late = anchoredHarness(lateNative, state);
+  const run = late.h.render(late.hook).run({ uri: "file:///old.mov", duration: 30 });
+  await until(() => lateNative.release, "native detection to start");
+  late.h.render(late.hook).cancel();
+  assert.ok(lateNative.cancelCalls >= 1, "cancel tells the native side to stop");
+  lateNative.release();
+  await run;
+  assert.equal(late.h.actions.some((action) => action.type === "SET_AUTO_FORMATION_ANALYSIS"), false);
+  assert.equal(late.h.render(late.hook).status, "idle");
+  assert.equal(late.h.render(late.hook).anchorNaming, null);
+  assert.deepEqual(late.h.alerts, []);
+});
+
+test("an invalid iOS dancer prompt cannot alert after cancellation or leaving its source", async () => {
+  for (const leave of ["cancel", "blur", "unmount", "restore", "relink"]) {
+    const native = fakeDetectionNative();
+    const { h, hook } = anchoredHarness(native, manualProject(), { platform: "ios" });
+    const run = h.render(hook).run({ uri: "file:///old.mov", duration: 30 });
+    const submit = h.prompts[0][2].find((button) => button.text === "下一步").onPress;
+    if (leave === "cancel") h.render(hook).cancel();
+    else if (leave === "restore" || leave === "relink") {
+      h.dispatch(leave === "restore" ? { type: "RESTORE_PROJECT_DATA", payload: {
+        videoInfo: null, videoStatus: "idle", calibration: null, confirmedIds: [],
+        correctionPointsMap: {}, correctedPathsMap: {}, formations: [], formationMarkers: [], selectedFormationId: null,
+      } } : { type: "RELINK_VIDEO", payload: { uri: "file:///original.mov" } });
+      h.render(hook);
+    } else h[leave]();
+    const before = h.state;
+    submit("invalid");
+    await run;
+    assert.equal(native.detectCalls, 0, leave);
+    assert.equal(h.state, before, leave);
+    assert.deepEqual(h.alerts, [], `${leave}: stale prompt must not show a new validation alert`);
+  }
+  const native = fakeDetectionNative();
+  const { h: current, hook } = anchoredHarness(native, manualProject(), { platform: "ios" });
+  const run = current.render(hook).run({ uri: "file:///current.mov", duration: 30 });
+  current.prompts[0][2][1].onPress("invalid");
+  // 2026-11-13：填错了原地再问一次；在第二次的框里取消才结束。
+  assert.equal(current.prompts.length, 2);
+  assert.match(current.prompts[1][1], /不是 1 到 8 的整数/);
+  current.prompts[1][2][0].onPress();
+  await run;
+  assert.equal(native.detectCalls, 0);
+  assert.deepEqual(current.alerts, []);
+  assert.equal(current.state.activeAnalysisRequestId, null);
+});
+
+test("without the video detection module the run stops before asking for a dancer count", async () => {
+  for (const platform of ["web", "ios"]) {
+    const h = harness(manualProject(), { platform, stubs: {
+      "expo-modules-core": { requireNativeModule: () => { throw new Error("Cannot find native module 'ChoreoPose'"); } },
+    } });
+    const module = h.load("src/hooks/useAutoFormationAnalysis.ts");
+    await h.render(module.useAutoFormationAnalysis).run({ uri: "file:///video.mov", duration: 30 });
+    const controller = h.render(module.useAutoFormationAnalysis);
+    assert.equal(controller.status, "failed", platform);
+    assert.equal(controller.error, module.VIDEO_DETECTION_UNAVAILABLE, platform);
+    assert.deepEqual(h.prompts, [], `${platform}: no count prompt without a way to detect`);
+    assert.deepEqual(h.alerts.map((args) => args[0]), ["自动分析暂不可用"], platform);
+    assert.equal(h.state.activeAnalysisRequestId, null, platform);
+  }
 });
 
 test("a video under 20 seconds asks before naming, and a dancer never named stops the run with a reason", async () => {

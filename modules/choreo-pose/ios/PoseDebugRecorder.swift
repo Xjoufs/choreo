@@ -31,7 +31,7 @@ final class PoseDebugRecorder {
     return enabled
   }
 
-  /// 每次 analyzeVideo 开始时调用；关闭时清空，避免沿用上一次的值。
+  /// 每次 detectVideo 开始时调用；关闭时清空，避免沿用上一次的值。
   func begin(enabled: Bool, engine: String, uri: String) {
     lock.lock()
     self.enabled = enabled

@@ -90,7 +90,6 @@ final class CoreMLPoseDetector: NativePoseDetector {
   }
 
   var modelName: String { "pose-960-coreml" }
-  var trackingMinimumConfidence: Double { Self.trackingConfidenceFloor }
 
   func detect(cgImage: CGImage, timestampMilliseconds: Int) throws -> [DetectionObservation] {
     let width = cgImage.width

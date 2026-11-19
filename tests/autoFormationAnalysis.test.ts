@@ -1,476 +1,132 @@
 import {
   buildAutoFormationAnalysisRun,
+  type BuildAutoFormationAnalysisOptions,
 } from "../src/cv/autoFormationAnalysis";
 import type { NativePoseFrameDetection } from "../src/types/nativePose";
 
+// 队形生成器只服务离线身份路径：每个检测已带编号（targetDancerId），分段由站定段（frameMotion.hold）决定。
+
 function assertEqual<T>(actual: T, expected: T, message: string): void {
   if (actual !== expected) {
-    throw new Error(`${message}: expected ${expected}, got ${actual}`);
+    throw new Error(`${message}: expected ${String(expected)}, got ${String(actual)}`);
   }
 }
 
 function assert(condition: boolean, message: string): void {
-  if (!condition) {
-    throw new Error(message);
-  }
+  if (!condition) throw new Error(message);
 }
 
+/** 一帧：points[i] 是 i+1 号的脚点（0..1）；null = 这一帧没有这个人；confidence 是身份置信度。 */
 function frame(
   timestamp: number,
-  points: Array<[number, number]>,
+  points: Array<[number, number] | null>,
+  identityConfidence: number[] = [],
 ): NativePoseFrameDetection {
   return {
     timestamp,
     imageSize: { width: 1000, height: 1000 },
-    persons: points.map(([x, y], index) => ({
-      trackId: `track-${index + 1}`,
-      trackingState: index === 0 ? "new" : "tracked",
-      identityConfidence: 0.9,
+    persons: points.flatMap((point, index) => point ? [{
+      targetDancerId: index + 1,
+      trackId: `dancer-${index + 1}`,
+      trackingState: "tracked" as const,
+      identityConfidence: identityConfidence[index] ?? 1,
       confidence: 0.9,
-      footPoint: { x: x * 1000, y: y * 1000 },
-      bbox: {
-        x1: x * 1000 - 20,
-        y1: y * 1000 - 120,
-        x2: x * 1000 + 20,
-        y2: y * 1000,
-      },
+      footPoint: { x: point[0] * 1000, y: point[1] * 1000 },
+      bbox: { x1: point[0] * 1000 - 20, y1: point[1] * 1000 - 120, x2: point[0] * 1000 + 20, y2: point[1] * 1000 },
       keypoints: [],
       needsReview: false,
-    })),
+    }] : []),
     identityBreaks: [],
     needsReview: false,
   };
 }
 
-function trackedFrame(
-  timestamp: number,
-  people: Array<{
-    trackId: string;
-    x: number;
-    y: number;
-    state?: "tracked" | "reacquired";
-    identityConfidence?: number;
-    needsReview?: boolean;
-  }>,
-): NativePoseFrameDetection {
-  const identityBreaks = people
-    .filter((person) => person.state === "reacquired")
-    .map((person) => ({
-      trackId: person.trackId,
-      timestamp,
-      reason: "reacquired" as const,
-    }));
-  return {
-    timestamp,
-    imageSize: { width: 1000, height: 1000 },
-    persons: people.map((person) => ({
-      trackId: person.trackId,
-      trackingState: person.state ?? "tracked",
-      identityConfidence:
-        person.identityConfidence ?? (person.state === "reacquired" ? 0.45 : 0.95),
-      confidence: 0.95,
-      bbox: {
-        x1: person.x * 1000 - 20,
-        y1: person.y * 1000 - 120,
-        x2: person.x * 1000 + 20,
-        y2: person.y * 1000,
-      },
-      footPoint: { x: person.x * 1000, y: person.y * 1000 },
-      keypoints: [],
-      needsReview: person.needsReview ?? person.state === "reacquired",
-    })),
-    identityBreaks,
-    needsReview: identityBreaks.length > 0,
-  };
+const LINE: Array<[number, number]> = [[0.2, 0.8], [0.5, 0.8], [0.8, 0.8]];
+const ARC: Array<[number, number]> = [[0.3, 0.5], [0.5, 0.4], [0.7, 0.5]];
+
+function run(
+  frames: NativePoseFrameDetection[],
+  holds: Record<number, number | null>,
+  extra: Partial<BuildAutoFormationAnalysisOptions> = {},
+) {
+  return buildAutoFormationAnalysisRun({
+    frames,
+    expectedPeople: 3,
+    sampleFps: 1,
+    maxFormations: 16,
+    minStableSeconds: 1.5,
+    calibration: null,
+    platform: "ios",
+    model: "test-pose",
+    engine: "coreml",
+    targetPoints: [{ x: 0.2, y: 0.8 }, { x: 0.5, y: 0.8 }, { x: 0.8, y: 0.8 }],
+    frameMotion: (timestamp) => timestamp in holds ? { hold: holds[timestamp], calmness: timestamp } : undefined,
+    ...extra,
+  });
 }
 
-const stable = buildAutoFormationAnalysisRun({
-  frames: [
-    frame(0, [[0.2, 0.8], [0.5, 0.8], [0.8, 0.8]]),
-    frame(1, [[0.21, 0.8], [0.5, 0.81], [0.79, 0.8]]),
-    frame(2, [[0.2, 0.79], [0.51, 0.8], [0.8, 0.81]]),
-  ],
-  expectedPeople: 3,
-  sampleFps: 1,
-  maxFormations: 16,
-  minStableSeconds: 1,
-  calibration: null,
-  platform: "ios",
-  model: "test-pose",
-  engine: "mediapipe",
-});
-
-assertEqual(stable.formations.length, 1, "stable frames create one formation");
-assertEqual(stable.formations[0].dancers.length, 3, "stable formation keeps dancer count");
-assertEqual(stable.formationMarkers.length, 1, "stable run creates one marker");
-assertEqual(stable.formationTransitions.length, 0, "stable run has no transition");
-
-const moving = buildAutoFormationAnalysisRun({
-  frames: [
-    frame(0, [[0.2, 0.8], [0.5, 0.8], [0.8, 0.8]]),
-    frame(1, [[0.2, 0.8], [0.5, 0.8], [0.8, 0.8]]),
-    frame(4, [[0.3, 0.65], [0.5, 0.45], [0.7, 0.65]]),
-    frame(5, [[0.31, 0.65], [0.5, 0.46], [0.69, 0.65]]),
-  ],
-  expectedPeople: 3,
-  sampleFps: 1,
-  maxFormations: 16,
-  minStableSeconds: 1,
-  calibration: null,
-  platform: "ios",
-  model: "test-pose",
-  engine: "mediapipe",
-});
-
-assertEqual(moving.formations.length, 2, "large movement creates second formation");
-assertEqual(moving.formationTransitions.length, 1, "large movement creates transition");
-assertEqual(moving.formationTransitions[0].startTime, 1, "transition starts after first segment");
-assertEqual(moving.formationTransitions[0].endTime, 4, "transition ends before next segment");
-
-const slowMovement = buildAutoFormationAnalysisRun({
-  frames: [20, 20, 20, 26, 32, 38, 44, 50, 56, 62, 68, 74, 80, 80, 80]
-    .map((x, timestamp) => trackedFrame(timestamp, [{
-      trackId: "track-slow",
-      x: x / 100,
-      y: 0.8,
-    }])),
-  expectedPeople: 1,
-  sampleFps: 1,
-  maxFormations: 16,
-  minStableSeconds: 2,
-  calibration: null,
-  platform: "ios",
-  model: "test-pose",
-  engine: "vision-2d",
-});
-
-assertEqual(slowMovement.formations.length, 2, "slow movement keeps both stable endpoints");
-assert(slowMovement.formations[0].dancers[0].x < 30, "first formation remains near the starting endpoint");
-assert(slowMovement.formations[1].dancers[0].x > 70, "second formation remains near the ending endpoint");
-assertEqual(slowMovement.formationTransitions.length, 1, "slow movement creates a transition");
-assertEqual(slowMovement.formationTransitions[0].startTime, 3, "slow transition starts after the first stable endpoint");
-assertEqual(slowMovement.formationTransitions[0].endTime, 12, "slow transition ends before the second stable endpoint");
-
-const sparseStableSamples = buildAutoFormationAnalysisRun({
-  frames: [
-    trackedFrame(0, [{ trackId: "track-gap", x: 0.4, y: 0.8 }]),
-    trackedFrame(3, [{ trackId: "track-gap", x: 0.4, y: 0.8 }]),
-  ],
-  expectedPeople: 1,
-  sampleFps: 30,
-  maxFormations: 16,
-  minStableSeconds: 2,
-  calibration: null,
-  platform: "ios",
-  model: "test-pose",
-  engine: "mediapipe",
-});
-
-assertEqual(sparseStableSamples.formations.length, 1, "elapsed time accepts sparse stable samples");
-assertEqual(sparseStableSamples.formations[0].needsReview, false, "sparse stable samples do not use the unstable fallback");
-
-const wholeSegmentBound = buildAutoFormationAnalysisRun({
-  frames: [0, 9, 9, 10, 1, 1].map((x, timestamp) => trackedFrame(timestamp, [{
-    trackId: "track-bound",
-    x: x / 100,
-    y: 0.8,
-  }])),
-  expectedPeople: 1,
-  sampleFps: 1,
-  maxFormations: 16,
-  minStableSeconds: 2,
-  calibration: null,
-  platform: "ios",
-  model: "test-pose",
-  engine: "mediapipe",
-});
-
-assertEqual(wholeSegmentBound.formations.length, 2, "a merged segment retains the stable layout bound");
-assertEqual(wholeSegmentBound.formationTransitions.length, 1, "a bound-breaking change remains a transition");
-
-const underDetected = buildAutoFormationAnalysisRun({
-  frames: [
-    trackedFrame(0, [{ trackId: "track-a", x: 0.2, y: 0.8 }, { trackId: "track-c", x: 0.8, y: 0.8 }]),
-    trackedFrame(1, [{ trackId: "track-a", x: 0.2, y: 0.8 }, { trackId: "track-b", x: 0.5, y: 0.8 }, { trackId: "track-c", x: 0.8, y: 0.8 }]),
-  ],
-  expectedPeople: 3,
-  sampleFps: 1,
-  maxFormations: 16,
-  minStableSeconds: 1,
-  calibration: null,
-  platform: "ios",
-  model: "test-pose",
-  engine: "mediapipe",
-});
-
-assertEqual(underDetected.formations.length, 1, "under-detected run still creates formation");
-assertEqual(underDetected.formations[0].dancers.length, 3, "expected dancer count is preserved");
-assert(
-  underDetected.formations[0].dancers.some((dancer) => dancer.depthUncertain),
-  "placeholder or inferred dancer is marked uncertain",
+// 两个站定段之间隔着换位帧：两个队形、一段过渡，过渡从前一段最后一帧到后一段第一帧。
+const twoHolds = run(
+  [0, 1, 2].map((t) => frame(t, LINE)).concat([frame(3, LINE)], [4, 5, 6].map((t) => frame(t, ARC))),
+  { 0: 0, 1: 0, 2: 0, 3: null, 4: 1, 5: 1, 6: 1 },
 );
+assertEqual(twoHolds.formations.length, 2, "two holds give two formations");
+assertEqual(twoHolds.formationTransitions.length, 1, "one transition between them");
+assertEqual(twoHolds.formationTransitions[0].startTime, 2, "transition starts at the last frame of the first hold");
+assertEqual(twoHolds.formationTransitions[0].endTime, 4, "transition ends at the first frame of the second hold");
+assertEqual(twoHolds.formations[0].videoTime, 0, "representative frame is the calmest (smallest calmness)");
+assertEqual(twoHolds.formations[1].dancers[1].y < twoHolds.formations[0].dancers[1].y, true, "second formation uses its own positions");
+assertEqual(twoHolds.targetPoints?.length, 3, "first-naming points are kept on the run");
 
-const crossing = buildAutoFormationAnalysisRun({
-  frames: [
-    trackedFrame(0, [{ trackId: "track-a", x: 0.2, y: 0.8 }, { trackId: "track-b", x: 0.8, y: 0.8 }]),
-    trackedFrame(1, [{ trackId: "track-a", x: 0.2, y: 0.8 }, { trackId: "track-b", x: 0.8, y: 0.8 }]),
-    trackedFrame(4, [{ trackId: "track-b", x: 0.3, y: 0.7 }, { trackId: "track-a", x: 0.7, y: 0.7 }]),
-    trackedFrame(5, [{ trackId: "track-b", x: 0.3, y: 0.7 }, { trackId: "track-a", x: 0.7, y: 0.7 }]),
-  ],
-  expectedPeople: 2,
-  sampleFps: 1,
-  maxFormations: 16,
-  minStableSeconds: 1,
-  calibration: null,
-  platform: "ios",
-  model: "test-pose",
-  engine: "vision-2d",
-});
+// 同一个站定段被分成两段时（hold 不同）不按舞台坐标合并：只是前后换了人的两个队形要分开。
+const sameShape = run([0, 1, 2, 3].map((t) => frame(t, LINE)), { 0: 0, 1: 0, 2: 1, 3: 1 }, { minStableSeconds: 1 });
+assertEqual(sameShape.formations.length, 2, "different holds never merge even with identical layouts");
 
-assertEqual(crossing.formations.length, 2, "crossing creates two stable formations");
-assertEqual(crossing.formations[1].dancers[0].trackId, "track-a", "native track identity remains authoritative");
-assertEqual(crossing.formations[1].dancers[0].x, 70, "track-a is not reassigned to the nearest prior position");
+// 太短的站定段不算队形；一路纵队哪怕只有一帧也算。
+const short = run([frame(0, LINE), frame(1, ARC), frame(2, ARC), frame(3, ARC)], { 0: 0, 1: 1, 2: 1, 3: 1 });
+assertEqual(short.formations.length, 1, "a one-frame hold is dropped");
+const stacked = run(
+  [frame(0, LINE), frame(1, LINE), frame(2, LINE), frame(3, [[0.5, 0.6], null, null])],
+  { 0: 0, 1: 0, 2: 0, 3: 1 },
+  {
+    frameMotion: (timestamp) => timestamp === 3 ? { hold: 1, calmness: 0, stack: true } : { hold: 0, calmness: timestamp },
+  },
+);
+assertEqual(stacked.formations.length, 2, "a single stack frame still counts as a formation");
+assertEqual(stacked.formations[1].needsReview, true, "a stack formation always asks for review");
 
-const reacquired = buildAutoFormationAnalysisRun({
-  frames: [
-    trackedFrame(0, [{ trackId: "track-a", x: 0.4, y: 0.8 }]),
-    trackedFrame(1, [{ trackId: "track-a", x: 0.4, y: 0.8, state: "reacquired" }]),
-  ],
-  expectedPeople: 1,
-  sampleFps: 1,
-  maxFormations: 16,
-  minStableSeconds: 1,
-  calibration: null,
-  platform: "ios",
-  model: "test-pose",
-  engine: "mediapipe",
-});
+// 缺人太多的帧不进队形，也不把同一个站定段切成两半；抽样帧缺了一截则断开。
+const missing = run(
+  [frame(0, LINE), frame(1, [LINE[0], null, LINE[2]]), frame(2, LINE), frame(3, LINE)],
+  { 0: 0, 1: 0, 2: 0, 3: 0 },
+);
+assertEqual(missing.formations.length, 1, "an unusable frame inside a hold does not split it");
+assertEqual(missing.formations[0].needsReview, false, "the formation is built from complete frames only");
+assertEqual(missing.targetCoverage?.usableFrameCount, 3, "coverage counts the three usable frames");
+const gap = run([frame(0, LINE), frame(1, LINE), frame(4, LINE), frame(5, LINE)], { 0: 0, 1: 0, 4: 0, 5: 0 }, { minStableSeconds: 1 });
+assertEqual(gap.formations.length, 2, "a missing stretch of samples breaks the hold");
 
-assertEqual(reacquired.formations[0].needsReview, true, "reacquired identity marks formation for review");
-assertEqual(reacquired.segments[0].identityBreaks.length, 1, "identity break survives segmentation");
+// 身份置信度低于槽位门槛的人这一帧不放；补号（0.6）照样放。
+const guessed = run([0, 1, 2].map((t) => frame(t, LINE, [1, 0.6, 1])), { 0: 0, 1: 0, 2: 0 });
+assertEqual(guessed.formations.length, 1, "a guessed dancer (0.6) still fills the slot");
+const doubtful = run([0, 1, 2].map((t) => frame(t, LINE, [1, 0.5, 1])), { 0: 0, 1: 0, 2: 0 });
+assertEqual(doubtful.formations.length, 0, "a dancer below the slot gate leaves the frames unusable");
 
-const replacementTrack = buildAutoFormationAnalysisRun({
-  frames: [
-    trackedFrame(0, [{ trackId: "track-old", x: 0.4, y: 0.8 }]),
-    trackedFrame(1, [{ trackId: "track-new", x: 0.45, y: 0.8 }]),
-  ],
-  expectedPeople: 1,
-  sampleFps: 1,
-  maxFormations: 16,
-  minStableSeconds: 1,
-  calibration: null,
-  platform: "ios",
-  model: "test-pose",
-  engine: "mediapipe",
-});
-assertEqual(
-  replacementTrack.formations[0].dancers[0].trackId,
-  "track-new",
-  "a replacement fragment continues the stable dancer slot",
+// 允许缺几个人时，缺的人停在上一次的位置并标成不确定。
+const held = run(
+  [frame(0, LINE), frame(1, LINE), frame(2, [LINE[0], null, LINE[2]])],
+  { 0: 0, 1: 0, 2: 0 },
+  { maxHeldDancers: 1 },
 );
-assertEqual(
-  replacementTrack.formations[0].unassignedTracks?.length ?? 0,
-  0,
-  "a clear replacement fragment is not exposed for manual binding",
-);
+assertEqual(held.formations.length, 1, "held dancer keeps the hold usable");
+assertEqual(held.targetCoverage?.heldFrameCount, 1, "one frame relied on a held dancer");
+assert(held.formations[0].dancers.every((dancer) => Number.isFinite(dancer.x)), "held dancer still has a position");
 
-const repeatedLowConfidence = buildAutoFormationAnalysisRun({
-  frames: Array.from({ length: 10 }, (_, index) => trackedFrame(index / 2, [{
-    trackId: "track-low",
-    x: 0.4,
-    y: 0.8,
-    identityConfidence: 0.4,
-    needsReview: true,
-  }])),
-  expectedPeople: 1,
-  sampleFps: 2,
-  maxFormations: 16,
-  minStableSeconds: 1,
-  calibration: null,
-  platform: "ios",
-  model: "test-pose",
-  engine: "mediapipe",
-});
-const repeatedLowConfidenceIssues = repeatedLowConfidence.formations.flatMap(
-  (formation) => formation.reviewIssues ?? [],
-);
-assertEqual(
-  repeatedLowConfidenceIssues.length,
-  1,
-  "ten repeated low-confidence samples create one review interval",
-);
-assertEqual(
-  repeatedLowConfidenceIssues[0]?.status,
-  "open",
-  "the repeated low-confidence interval remains actionable",
-);
+// 人数范围。
+for (const people of [0, 9]) {
+  let threw = false;
+  try { run([frame(0, LINE)], { 0: 0 }, { expectedPeople: people }); } catch { threw = true; }
+  assert(threw, `expectedPeople ${people} is rejected`);
+}
 
-const mergedLowConfidence = buildAutoFormationAnalysisRun({
-  frames: [
-    trackedFrame(0, [{ trackId: "track-low", x: 0.09, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
-    trackedFrame(1, [{ trackId: "track-low", x: 0.09, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
-    trackedFrame(2, [{ trackId: "track-low", x: 0.09, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
-    trackedFrame(3, [{ trackId: "track-low", x: 0.2, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
-    trackedFrame(4, [{ trackId: "track-low", x: 0.1, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
-    trackedFrame(5, [{ trackId: "track-low", x: 0.1, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
-    trackedFrame(6, [{ trackId: "track-low", x: 0.1, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
-  ],
-  expectedPeople: 1,
-  sampleFps: 1,
-  maxFormations: 16,
-  minStableSeconds: 2,
-  calibration: null,
-  platform: "ios",
-  model: "test-pose",
-  engine: "mediapipe",
-});
-const mergedLowConfidenceIssues = mergedLowConfidence.formations.flatMap(
-  (formation) => formation.reviewIssues ?? [],
-);
-assertEqual(mergedLowConfidence.formations.length, 2, "stable endpoints do not merge across discarded movement");
-assertEqual(
-  mergedLowConfidenceIssues.length,
-  2,
-  "review issues remain attached to both retained endpoints",
-);
-assertEqual(mergedLowConfidenceIssues[0]?.reason, "low-confidence", "merged issue keeps its reason");
-assertEqual(mergedLowConfidenceIssues[0]?.status, "open", "merged issue stays open");
-assertEqual(mergedLowConfidenceIssues[0]?.startTime, 0, "merged issue starts at the first sample");
-assertEqual(mergedLowConfidenceIssues[0]?.endTime, 2, "first endpoint issue ends before movement");
-assertEqual(mergedLowConfidenceIssues[1]?.startTime, 4, "second endpoint issue starts after movement");
-assertEqual(mergedLowConfidenceIssues[1]?.endTime, 6, "second endpoint issue ends at the last sample");
-
-const overlappingIssueDuplicate = buildAutoFormationAnalysisRun({
-  frames: [
-    trackedFrame(1, [{ trackId: "track-overlap", x: 0.09, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
-    trackedFrame(1, [{ trackId: "track-overlap", x: 0.09, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
-    trackedFrame(1, [{ trackId: "track-overlap", x: 0.09, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
-    trackedFrame(1, [{ trackId: "track-overlap", x: 0.09, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
-    trackedFrame(1, [{ trackId: "track-overlap", x: 0.09, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
-  ],
-  expectedPeople: 1,
-  sampleFps: 1000,
-  maxFormations: 16,
-  minStableSeconds: 0,
-  calibration: null,
-  platform: "ios",
-  model: "test-pose",
-  engine: "mediapipe",
-});
-assertEqual(overlappingIssueDuplicate.formations.length, 1, "overlapping similar segments merge");
-assertEqual(
-  overlappingIssueDuplicate.formations[0].reviewIssues?.length ?? 0,
-  1,
-  "overlapping duplicate review issues deduplicate after segment merge",
-);
-
-const highFpsIssueIdCollision = buildAutoFormationAnalysisRun({
-  frames: [
-    trackedFrame(1, [{ trackId: "track-fast", x: 0.09, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
-    trackedFrame(1.001, [{ trackId: "track-fast", x: 0.09, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
-    trackedFrame(1.004, [{ trackId: "track-fast", x: 0.09, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
-    trackedFrame(1.005, [{ trackId: "track-fast", x: 0.09, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
-    trackedFrame(1.006, [{ trackId: "track-fast", x: 0.09, y: 0.8, identityConfidence: 0.4, needsReview: true }]),
-  ],
-  expectedPeople: 1,
-  sampleFps: 1000,
-  maxFormations: 16,
-  minStableSeconds: 0,
-  calibration: null,
-  platform: "ios",
-  model: "test-pose",
-  engine: "mediapipe",
-});
-const highFpsCollisionIssues = highFpsIssueIdCollision.formations[0].reviewIssues ?? [];
-assertEqual(highFpsIssueIdCollision.formations.length, 1, "high-FPS similar segments still merge");
-assertEqual(
-  highFpsCollisionIssues.length,
-  2,
-  "rounded issue ID collisions do not merge discontinuous periods",
-);
-assertEqual(
-  new Set(highFpsCollisionIssues.map((issue) => issue.issueId)).size,
-  2,
-  "colliding review issue IDs are disambiguated deterministically",
-);
-
-const fragmented = buildAutoFormationAnalysisRun({
-  frames: Array.from({ length: 36 }, (_, frameIndex) => trackedFrame(
-    frameIndex / 2,
-    [
-      ...[0.2, 0.4, 0.6, 0.8].map((x, dancerIndex) => ({
-        trackId: `fragment-${frameIndex}-${dancerIndex + 1}`,
-        x,
-        y: 0.8,
-      })),
-      { trackId: `extra-${frameIndex}`, x: 0.95, y: 0.5 },
-    ],
-  )),
-  expectedPeople: 4,
-  sampleFps: 2,
-  maxFormations: 16,
-  minStableSeconds: 1,
-  calibration: null,
-  platform: "ios",
-  model: "test-pose",
-  engine: "mediapipe",
-});
-assertEqual(
-  fragmented.formations[0].unassignedTracks?.length ?? 0,
-  1,
-  "the representative frame exposes exactly one current persistent extra",
-);
-assertEqual(
-  fragmented.formations[0].unassignedTracks?.[0].trackId,
-  "extra-18",
-  "the unassigned track carries representative-frame evidence",
-);
-assertEqual(
-  fragmented.formations.flatMap((formation) => formation.reviewIssues ?? []).length < 12,
-  true,
-  "review intervals remain bounded by actionable periods",
-);
-const fragmentedExtraIssues = fragmented.formations.flatMap(
-  (formation) => formation.reviewIssues ?? [],
-).filter((issue) => issue.reason === "extra-detection");
-assertEqual(fragmentedExtraIssues.length, 1, "persistent extras create one continuous review issue");
-assertEqual(fragmentedExtraIssues[0]?.startTime, 0.5, "extra review begins after persistence is proven");
-assertEqual(fragmentedExtraIssues[0]?.endTime, 17.5, "extra review continues through the final sample");
-assertEqual(
-  fragmented.formations[0].dancers.every((dancer) => dancer.trackingState !== "lost"),
-  true,
-  "all four stable dancer slots remain assigned",
-);
-assertEqual(
-  fragmented.formations[0].dancers.map((dancer) => dancer.x).join(","),
-  "20,40,60,80",
-  "stable slots keep the four stage positions",
-);
-assertEqual(
-  fragmented.formations[0].dancers.map((dancer) => dancer.trackId).join(","),
-  "fragment-35-1,fragment-35-2,fragment-35-3,fragment-35-4",
-  "stable slots retain the latest native track evidence",
-);
-
-const continuousMotion = buildAutoFormationAnalysisRun({
-  frames: [
-    trackedFrame(0, [{ trackId: "track-a", x: 0.1, y: 0.8 }]),
-    trackedFrame(1, [{ trackId: "track-a", x: 0.3, y: 0.8 }]),
-    trackedFrame(2, [{ trackId: "track-a", x: 0.5, y: 0.8 }]),
-    trackedFrame(3, [{ trackId: "track-a", x: 0.7, y: 0.8 }]),
-  ],
-  expectedPeople: 1,
-  sampleFps: 1,
-  maxFormations: 16,
-  minStableSeconds: 2,
-  calibration: null,
-  platform: "ios",
-  model: "test-pose",
-  engine: "vision-2d",
-});
-assertEqual(continuousMotion.formations.length > 0, true, "continuous motion remains reviewable");
-assertEqual(
-  continuousMotion.formations.every((formation) => formation.needsReview),
-  true,
-  "unstable fallback segments cannot look final",
-);
+console.log("autoFormationAnalysis tests passed");

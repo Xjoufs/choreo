@@ -42,7 +42,7 @@ export default function GuidedProjectEditor() {
   const projectActions = useProjectFileActions({ beforeProjectRestore: analysis.cancel, autoSave: true });
   const { cancelPendingProjectChange } = projectActions;
   // 右滑返回也要经过保存；识别 / 标记编号进行到一半时离开会全部作废，先问一句。
-  const analysisBusy = analysis.status === "running" || Boolean(analysis.targetSelection) || Boolean(analysis.anchorNaming);
+  const analysisBusy = analysis.status === "running" || Boolean(analysis.anchorNaming);
   const allowLeave = useLeaveGuard({
     save: projectActions.save,
     busyMessage: analysisBusy ? "识别还没完成。现在离开会中止识别，已经标记的编号不会保留。" : null,
@@ -76,8 +76,7 @@ export default function GuidedProjectEditor() {
     analysisStatus: analysis.status,
     hasAnalysis: choreo.autoAnalysis !== null || choreo.analysisPreview !== null,
     hasFormations: choreo.choreography.formations.length > 0,
-    isPreparingVideo: isPreparingVideo || Boolean(analysis.targetSelection) ||
-      Boolean(analysis.anchorNaming) || Boolean(analysis.identityNotice),
+    isPreparingVideo: isPreparingVideo || Boolean(analysis.anchorNaming) || Boolean(analysis.identityNotice),
   });
 
   const openFormation = (formationId: string) => {
@@ -335,7 +334,6 @@ export default function GuidedProjectEditor() {
           onSelectDancer={analysis.selectDancer}
           identityNotice={analysis.identityNotice}
           onAnswerIdentityNotice={analysis.answerIdentityNotice}
-          targetSelection={analysis.targetSelection}
           onSelectTarget={analysis.selectTarget}
           onUndoTarget={analysis.undoTarget}
           onConfirmTargets={analysis.confirmTargets}
