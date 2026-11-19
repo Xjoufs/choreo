@@ -16,10 +16,10 @@ assert.equal(
     item.mediaLocation === "external" &&
     item.status === "awaiting-external-assets" &&
     item.expectedPeople >= 1 &&
-    item.expectedPeople <= 8,
+    item.expectedPeople <= 15,
   ),
   true,
-  "cases must keep media external and respect the eight-person acceptance limit",
+  "cases must keep media external and respect the 15-person analysis limit",
 );
 
 const scenarios = new Set(config.cases.flatMap((item) => item.coverage));

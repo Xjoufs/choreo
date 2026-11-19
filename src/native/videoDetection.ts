@@ -1,4 +1,5 @@
 import { HIST_BINS, HIST_REGIONS, type IdentityRawFrame } from "../cv/identity";
+import { MAX_EXPECTED_PEOPLE } from "../cv/stableDancerSlots";
 import type { NativePoseBBox, NativePoseEngine, NativePosePoint } from "../types/nativePose";
 
 declare const require: (name: string) => unknown;
@@ -214,7 +215,7 @@ export function createMockVideoDetection(
   const height = 1080;
   const fps = 10;
   const duration = Math.max(6, Math.min(Number.isFinite(durationSeconds) && durationSeconds > 0 ? durationSeconds : 30, 240));
-  const people = Math.max(1, Math.min(8, Math.floor(expectedPeople)));
+  const people = Math.max(1, Math.min(MAX_EXPECTED_PEOPLE, Math.floor(expectedPeople)));
   const palettes = Array.from({ length: people }, (_, index) => {
     const hist = new Float32Array(HIST_REGIONS * HIST_BINS);
     for (let region = 0; region < HIST_REGIONS; region += 1) {

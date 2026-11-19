@@ -122,8 +122,8 @@ assertEqual(held.formations.length, 1, "held dancer keeps the hold usable");
 assertEqual(held.targetCoverage?.heldFrameCount, 1, "one frame relied on a held dancer");
 assert(held.formations[0].dancers.every((dancer) => Number.isFinite(dancer.x)), "held dancer still has a position");
 
-// 人数范围。
-for (const people of [0, 9]) {
+// 人数范围：1–15。
+for (const people of [0, 16]) {
   let threw = false;
   try { run([frame(0, LINE)], { 0: 0 }, { expectedPeople: people }); } catch { threw = true; }
   assert(threw, `expectedPeople ${people} is rejected`);

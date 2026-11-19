@@ -19,6 +19,7 @@ import { getDepthLayerForStageY } from "../utils/depthUncertainty";
 import { videoToStagePoint } from "../utils/stageCoords";
 import {
   buildStableDancerFrames,
+  MAX_EXPECTED_PEOPLE,
   type StableDancerDetection,
   type StableDancerInputFrame,
 } from "./stableDancerSlots";
@@ -94,8 +95,8 @@ interface StableCandidate extends StableDancerDetection {
 export function buildAutoFormationAnalysisRun(
   options: BuildAutoFormationAnalysisOptions,
 ): AutoFormationAnalysisRun {
-  if (!Number.isInteger(options.expectedPeople) || options.expectedPeople < 1 || options.expectedPeople > 8) {
-    throw new Error("Native auto-formation analysis supports an integer dancer count from 1 to 8.");
+  if (!Number.isInteger(options.expectedPeople) || options.expectedPeople < 1 || options.expectedPeople > MAX_EXPECTED_PEOPLE) {
+    throw new Error(`Native auto-formation analysis supports an integer dancer count from 1 to ${MAX_EXPECTED_PEOPLE}.`);
   }
   const expectedPeople = options.expectedPeople;
   const trackedFrames = buildTrackedFrames({

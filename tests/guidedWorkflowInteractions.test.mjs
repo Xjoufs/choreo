@@ -784,7 +784,7 @@ test("an invalid iOS dancer prompt cannot alert after cancellation or leaving it
   current.prompts[0][2][1].onPress("invalid");
   // 2026-11-13：填错了原地再问一次；在第二次的框里取消才结束。
   assert.equal(current.prompts.length, 2);
-  assert.match(current.prompts[1][1], /不是 1 到 8 的整数/);
+  assert.match(current.prompts[1][1], /不是 1 到 15 的整数/);
   current.prompts[1][2][0].onPress();
   await run;
   assert.equal(native.detectCalls, 0);

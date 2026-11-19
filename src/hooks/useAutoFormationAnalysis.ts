@@ -28,6 +28,7 @@ import {
   describeIdentityCoverage,
 } from "../cv/identityAnalysis";
 import { getConfiguredNativePoseEngine } from "../native/ChoreoPose";
+import { MAX_EXPECTED_PEOPLE } from "../cv/stableDancerSlots";
 import {
   createMockVideoDetection,
   isMockVideoDetectionEnabled,
@@ -199,7 +200,7 @@ async function requestExpectedPeople(isCurrent: () => boolean): Promise<number |
         // 不预填数字（预填"4"时直接敲 5 会变成 45）；填错了原地再问一次，不用从头点"开始分析"。
         const ask = (retry: boolean) => prompt(
           "要编号的舞者有几位？",
-          `${retry ? "刚才填的不是 1 到 8 的整数，请重新输入。" : ""}只算要编号的主舞（1–8 人），伴舞和路过的人不算。人数填错了可以在点名时改。`,
+          `${retry ? `刚才填的不是 1 到 ${MAX_EXPECTED_PEOPLE} 的整数，请重新输入。` : ""}只算要编号的主舞（1–${MAX_EXPECTED_PEOPLE} 人），伴舞和路过的人不算。人数填错了可以在点名时改。`,
           [
             { text: "取消", style: "cancel", onPress: () => resolve(null) },
             {
@@ -227,10 +228,12 @@ async function requestExpectedPeople(isCurrent: () => boolean): Promise<number |
   return 4;
 }
 
-/** 人数输入：1–8 的整数，容忍空格和全角数字；其余返回 null。 */
+/** 人数输入：1–MAX_EXPECTED_PEOPLE 的整数，容忍空格和全角数字；其余返回 null。 */
 export function parseExpectedPeople(value: string | undefined): number | null {
   const input = (value ?? "").trim().replace(/[\uff10-\uff19]/g, (digit) => String(digit.charCodeAt(0) - 0xff10));
-  return /^[1-8]$/.test(input) ? Number(input) : null;
+  if (!/^\d{1,2}$/.test(input)) return null;
+  const people = Number(input);
+  return people >= 1 && people <= MAX_EXPECTED_PEOPLE ? people : null;
 }
 
 export function nativeEngineDisplayName(engine: NativePoseEngine): string {

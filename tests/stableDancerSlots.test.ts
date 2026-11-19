@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   buildStableDancerFrames,
   IDENTITY_SLOT_THRESHOLD,
+  MAX_EXPECTED_PEOPLE,
   type StableDancerDetection,
 } from "../src/cv/stableDancerSlots";
 import { GUESSED_IDENTITY_CONFIDENCE } from "../src/cv/identityAnalysis";
@@ -54,5 +55,7 @@ test("the score floor is configurable and the dancer count is bounded", () => {
   const [frame] = buildStableDancerFrames([{ timestamp: 0, detections: [detection(1, { confidence: 0.35 })] }], 1, 0.3);
   assert.equal(frame.slots[0].detection?.trackId, "dancer-1");
   assert.throws(() => buildStableDancerFrames([], 0));
-  assert.throws(() => buildStableDancerFrames([], 9));
+  assert.equal(MAX_EXPECTED_PEOPLE, 15);
+  assert.equal(buildStableDancerFrames([{ timestamp: 0, detections: [detection(15)] }], 15)[0].slots[14].detection?.trackId, "dancer-15");
+  assert.throws(() => buildStableDancerFrames([], 16));
 });

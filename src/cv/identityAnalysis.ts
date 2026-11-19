@@ -23,6 +23,7 @@ export const SHORT_VIDEO_SECONDS = 20;
 export const SEPARABILITY_THRESHOLD = 0.2;
 const OCCLUSION_HINT = 0.15;
 const EXTRA_PEOPLE_HINT = 0.5;
+/** 这么多人起提示「人数较多」、预检最好只给「一般」。人数上限 8 时用不到，2026-11-19 放到 15 后生效。 */
 const LARGE_GROUP = 9;
 /** 抽样帧上某位舞者没有编号时，向前后各找这么多秒内最近的一帧。 */
 const NEIGHBOUR_SECONDS = 0.25;
@@ -38,7 +39,7 @@ export const ANALYSIS_SAMPLE_FPS = 10;
 
 /**
  * 一帧里最多几位舞者可以没有编号而仍然出队形（缺的人停在最后一次确定的位置、标成不确定）。
- * 3 人以上允许 1 位，8 人允许 2 位；1–2 人不允许。这是产品侧的取舍，没有研究数据支持。
+ * 3 人以上允许 1 位，8 人允许 2 位，12 人起允许 3 位；1–2 人不允许。这是产品侧的取舍，没有研究数据支持。
  */
 export function maxHeldDancersFor(expectedPeople: number): number {
   return expectedPeople < 3 ? 0 : Math.max(1, Math.floor(expectedPeople / 4));

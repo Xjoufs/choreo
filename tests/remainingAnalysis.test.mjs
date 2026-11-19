@@ -130,7 +130,7 @@ function countHarness({ mockDetection = false } = {}) {
   return { h, hook, native };
 }
 
-for (const input of ['2.5', '2people', '1e2']) {
+for (const input of ['2.5', '2people', '1e2', '0', '16']) {
   test(`iOS dancer count rejects non-integer text ${JSON.stringify(input)} rather than truncating it`, async () => {
     const { h, hook, native } = countHarness();
     const pending = h.render(hook).run(h.state.videoInfo);
@@ -143,26 +143,26 @@ for (const input of ['2.5', '2people', '1e2']) {
     assert.equal(naming, null);
     // 2026-11-13：填错了原地再问一次（不再弹"人数无效"后整个取消，让用户从头点"开始分析"）。
     assert.equal(h.prompts.length, 2, 'the count is asked again in place');
-    assert.match(h.prompts[1][1], /不是 1 到 8 的整数/);
+    assert.match(h.prompts[1][1], /不是 1 到 15 的整数/);
     assert.deepEqual(h.alerts, []);
     assert.equal(h.state.activeAnalysisRequestId, null);
   });
 }
 
-test('a valid iOS dancer count keeps the intended target count', async () => {
+for (const [input, people] of [['3', 3], ['１２', 12], ['15', 15]]) test(`a valid iOS dancer count ${JSON.stringify(input)} keeps the intended target count`, async () => {
   const previous = process.env.EXPO_PUBLIC_CHOREO_MOCK_NATIVE_POSE;
   process.env.EXPO_PUBLIC_CHOREO_MOCK_NATIVE_POSE = '1';
   try {
     const { h, hook } = countHarness({ mockDetection: true });
     const pending = h.render(hook).run(h.state.videoInfo);
-    h.prompts[0][2].find(button => button.text === '下一步').onPress('3');
+    h.prompts[0][2].find(button => button.text === '下一步').onPress(input);
     let naming = null;
     for (let i = 0; i < 400 && !naming; i++) {
       await new Promise(resolve => setTimeout(resolve, 10));
       naming = h.render(hook).anchorNaming;
     }
     assert.ok(naming, 'a valid count reaches the first naming');
-    assert.equal(naming.expectedPeople, 3);
+    assert.equal(naming.expectedPeople, people);
     h.render(hook).cancel();
     await pending;
     assert.deepEqual(h.alerts, []);

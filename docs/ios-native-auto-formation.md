@@ -3,7 +3,7 @@
 ## Operator flow
 
 1. Import a fixed-camera dance video on iPhone.
-2. Enter how many dancers to number (1 through 8).
+2. Enter how many dancers to number (1 through 15; 9 or more is unverified on device, see `MAX_EXPECTED_PEOPLE`).
 3. `ChoreoPose.detectVideo` runs the pose engine over the whole video at 10 Hz and returns every person box with score ≥ 0.3, plus a colour descriptor per box.
 4. Name every dancer on up to three clear moments. The offline identity stage in TypeScript (`src/cv/identity/`, `src/cv/identityAnalysis.ts`) links short tracks and assigns the numbers.
 5. Review generated formations and transitions, swap numbers where they are wrong, edit and confirm.

@@ -192,3 +192,16 @@ test("hold, walk, hold, walk, hold in the same shape keeps all three formations"
   const run = analyse(scene(11, 5, (t) => XS.map((x) => [x * 0.6 + shift(t), 880] as [number, number])), 5);
   assert.equal(run.formations.length, 3, JSON.stringify(spans(run)));
 });
+
+test("twelve dancers run through the same formation pipeline now that the cap is 15", () => {
+  // 0–3 秒一排 12 人；3–4.5 秒走位；4.5–8 秒前后两排各 6 人。
+  const line = Array.from({ length: 12 }, (_, i) => [160 + i * 140, 860] as [number, number]);
+  const rows = Array.from({ length: 12 }, (_, i) => (i < 6 ? [300 + i * 260, 700] : [430 + (i - 6) * 260, 900]) as [number, number]);
+  const detection = scene(8, 12, (t) => t < 3 ? line
+    : t < 4.5 ? line.map((p, i) => [lerp(p[0], rows[i][0], (t - 3) / 1.5), lerp(p[1], rows[i][1], (t - 3) / 1.5)] as [number, number])
+    : rows);
+  const run = analyse(detection, 12);
+  assert.equal(run.formations.length, 2, JSON.stringify(spans(run)));
+  assert.ok(run.formations.every((formation) => formation.dancers.length === 12));
+  assert.equal(run.formationTransitions.length, 1);
+});

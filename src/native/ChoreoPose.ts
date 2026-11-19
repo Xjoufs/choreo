@@ -11,6 +11,7 @@ import type {
   NativePosePoint,
   NativePoseTrackingState,
 } from "../types/nativePose";
+import { MAX_EXPECTED_PEOPLE } from "../cv/stableDancerSlots";
 
 declare const require: (name: string) => unknown;
 
@@ -268,7 +269,7 @@ function normalizePerson(
 
   return {
     trackId,
-    ...(Number.isInteger(person.targetDancerId) && Number(person.targetDancerId) >= 1 && Number(person.targetDancerId) <= 8
+    ...(Number.isInteger(person.targetDancerId) && Number(person.targetDancerId) >= 1 && Number(person.targetDancerId) <= MAX_EXPECTED_PEOPLE
       ? { targetDancerId: Number(person.targetDancerId) } : {}),
     trackingState,
     identityConfidence,
