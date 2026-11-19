@@ -128,7 +128,7 @@ test("missing video recovery is reachable in both editor layouts", () => {
 test("legacy supported video is copied before it is restored and its media path persists", () => {
   assert.match(storageSource, /legacyFormat\?: string/);
   assert.match(storageSource, /getLegacyVideoExtension/);
-  assert.match(storageSource, /source\.copy\(destination\)/);
+  assert.match(storageSource, /source\.copySync\(destination\)/);
   assert.match(storageSource, /mediaPath/);
   assert.match(homeSource, /resolveProjectVideo\(\s*projectFile\.video\?\.mediaPath,\s*projectFile\.video\?\.uri,\s*projectFile\.video\?\.format,\s*\)/);
   assert.match(homeSource, /mediaPath: resolved\.mediaPath/);

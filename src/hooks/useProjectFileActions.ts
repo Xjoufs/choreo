@@ -222,7 +222,8 @@ export function useProjectFileActions({
       const json = exportProjectJSON(choreography, editorState.current);
       const file = new File(Paths.cache, `${shareFileName(choreography.choreography.title)}.dance`);
       file.create({ overwrite: true });
-      file.write(json);
+      // SDK 58 起 write() 是异步的：写完再打开分享面板，否则分享出去的是空文件。
+      await file.write(json);
       if (!(await Sharing.isAvailableAsync())) {
         Alert.alert(t("settings", "exported"), `项目副本已存到 ${file.uri}`);
         return;

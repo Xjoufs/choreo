@@ -31,7 +31,8 @@ export function preparePickedVideo(asset: ImagePickerAsset, selectedAt: number):
 
   const source = new File(asset.uri);
   const destination = new File(Paths.document, mediaPath);
-  source.copy(destination);
+  // SDK 56 起 copy() 是异步的；这里要在交出路径前就复制完（失败也要在这里抛出），所以用 copySync。
+  source.copySync(destination);
 
   return {
     ...toVideoInfo(asset, selectedAt, destination.uri),
@@ -72,7 +73,7 @@ export function resolveProjectVideo(
       const directory = new Directory(Paths.document, PROJECT_MEDIA_DIRECTORY);
       directory.create({ idempotent: true, intermediates: true });
       const destination = new File(Paths.document, migratedMediaPath);
-      source.copy(destination);
+      source.copySync(destination);
 
       return { status: "ready", uri: destination.uri, mediaPath: migratedMediaPath };
     } catch {

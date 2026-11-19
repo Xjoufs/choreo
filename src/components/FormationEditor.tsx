@@ -14,6 +14,7 @@ import {
   View,
   type GestureResponderEvent,
   type LayoutChangeEvent,
+  type ViewInstance,
 } from "react-native";
 import { getFormationStageSize } from "./formationStageSizing";
 import Svg, { Circle, G, Rect, Text as SvgText } from "react-native-svg";
@@ -114,7 +115,7 @@ export default function FormationEditor({
   onNextFormation,
   transitionScope,
 }: FormationEditorProps) {
-  const stageRef = useRef<View | HTMLDivElement | null>(null);
+  const stageRef = useRef<ViewInstance | HTMLDivElement | null>(null);
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const stageSize = getFormationStageSize(windowWidth, windowHeight);
   // iPad 等宽窗口：底部工具条放得下全部工具，居中排，不贴左边。
@@ -207,7 +208,7 @@ export default function FormationEditor({
 
   const handleLayout = useCallback(
     (e: LayoutChangeEvent) => {
-      const stage = stageRef.current as View | null;
+      const stage = stageRef.current as ViewInstance | null;
       stage?.measureInWindow?.(
         (x: number, y: number, width: number, height: number) => {
           stageLayoutRef.current = { x, y, width, height };

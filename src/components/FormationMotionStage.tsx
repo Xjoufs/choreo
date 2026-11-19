@@ -1,7 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   Animated, Easing, Platform, StyleSheet, Text, View,
-  type AccessibilityActionEvent, type GestureResponderEvent, type LayoutChangeEvent,
+  type AccessibilityActionEvent, type GestureResponderEvent, type LayoutChangeEvent, type ViewInstance,
 } from "react-native";
 import Svg, { Circle, Line, Rect, Text as SvgText } from "react-native-svg";
 
@@ -215,7 +215,7 @@ const LABEL_LANES = 3;
  */
 export function FormationTrack({ timeline, duration, time, onSeek, onStep, tall = false, label = "队形时间条" }: FormationTrackProps) {
   const [width, setWidth] = useState(0);
-  const trackRef = useRef<View | null>(null);
+  const trackRef = useRef<ViewInstance | null>(null);
   const drag = useRef({ startX: 0, moved: false });
   const segments = useMemo(() => timelineSegments(timeline, duration), [timeline, duration]);
   const px = (value: number) => (duration > 0 ? Math.max(0, Math.min(1, value / duration)) * width : 0);

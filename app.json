@@ -10,6 +10,9 @@
       "ios",
       "web"
     ],
+    "web": {
+      "output": "single"
+    },
     "assetBundlePatterns": [
       "assets/*"
     ],

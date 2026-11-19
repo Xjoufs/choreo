@@ -1,5 +1,5 @@
 import { useEventListener } from "expo";
-import { useIsFocused } from "@react-navigation/native";
+import { useIsFocused } from "expo-router";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { StyleSheet, View } from "react-native";
 import { useVideoPlayer, VideoView } from "expo-video";

@@ -52,7 +52,7 @@ function harness() {
     react,
     "react/jsx-runtime": { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) },
     "react-native": { View: "View", StyleSheet: { create: (styles) => styles } },
-    "@react-navigation/native": { useIsFocused: () => focused },
+    "expo-router": { useIsFocused: () => focused },
     expo: { useEventListener: (_player, name, callback) => { listeners[name] = callback; } },
     "expo-video": { VideoView: "VideoView", useVideoPlayer(source, setup) {
       const holder = react.useRef(null);

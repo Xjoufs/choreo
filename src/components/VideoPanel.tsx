@@ -23,6 +23,7 @@ import {
   useWindowDimensions,
   type GestureResponderEvent,
   type LayoutChangeEvent,
+  type ViewInstance,
 } from "react-native";
 
 import { useChoreography } from "../state/useChoreography";
@@ -91,7 +92,7 @@ export default function VideoPanel({
   const [playbackError, setPlaybackError] = useState<{ message: string } | null>(null);
   const [reloadRequest, setReloadRequest] = useState<RetryRequest | null>(null);
   const retryRequestIdRef = useRef(0);
-  const videoAreaRef = useRef<View | null>(null);
+  const videoAreaRef = useRef<ViewInstance | null>(null);
 
   const videoInfo: VideoInfo | null = choreo.videoInfo;
   const videoStatus = choreo.videoStatus;
@@ -645,7 +646,11 @@ const styles = StyleSheet.create({
     fontWeight: "800",
   },
   calibrationHitArea: {
-    ...StyleSheet.absoluteFillObject,
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     zIndex: 20,
   },
   calibrationPrompt: {

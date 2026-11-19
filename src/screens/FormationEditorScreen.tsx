@@ -1,7 +1,7 @@
 import { Feather } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Alert, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from "react-native";
 import FormationEditor from "../components/FormationEditor";
 import FadeInView from "../components/motion/FadeInView";
 import VideoPanel from "../components/VideoPanel";
@@ -76,7 +76,7 @@ export default function FormationEditorScreen() {
   const undoEnabled = historyDepth > session.historyFloor;
   const [videoExpanded, setVideoExpanded] = useState(!session.videoCollapsed);
   const [notice, setNoticeState] = useState<Notice | null>(session.notice);
-  const stripRef = useRef<ScrollView>(null);
+  const stripRef = useRef<ScrollViewInstance>(null);
   const synchronizedFormationId = useRef<string | null>(null);
   const formations = [...choreo.choreography.formations].sort((a, b) => a.videoTime - b.videoTime);
   const currentIndex = formations.findIndex(item => item.formationId === formationId);

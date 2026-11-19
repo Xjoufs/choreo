@@ -1,5 +1,4 @@
-import { usePreventRemove } from "@react-navigation/native";
-import { useNavigation } from "expo-router";
+import { usePreventRemove } from "expo-router";
 import { useCallback, useRef } from "react";
 import { Alert } from "react-native";
 
@@ -17,9 +16,11 @@ export interface LeaveGuardOptions {
  * 返回键、iOS 右滑返回、安卓返回键都会经过这里：
  * 还有没写盘的改动就先存，存上了直接走；存不上才问「留下 / 仍然离开」。
  * 返回值 allowLeave() 给页面自己的返回按钮用：它已经问过了，不要再问第二遍。
+ *
+ * SDK 58 起 expo-router 自带 usePreventRemove（不再经 React Navigation）：拦下的离开要用回调给的
+ * repeat() 放行——它先解除拦截再重发；直接 navigation.dispatch(data.action) 会被再次拦下。
  */
 export function useLeaveGuard({ save, busyMessage = null }: LeaveGuardOptions): () => void {
-  const navigation = useNavigation();
   const { state } = useChoreography();
   const allowed = useRef(false);
   const unsaved = hasUnsavedProjectChanges(state) && hasProjectContent(state);
@@ -27,13 +28,13 @@ export function useLeaveGuard({ save, busyMessage = null }: LeaveGuardOptions): 
   const latest = useRef({ save, busyMessage, state });
   latest.current = { save, busyMessage, state };
 
-  usePreventRemove(prevent, ({ data }) => {
+  const disablePrevention = usePreventRemove(prevent, ({ repeat }) => {
     const leave = () => {
       allowed.current = true;
-      navigation.dispatch(data.action);
+      repeat();
     };
     if (allowed.current) {
-      navigation.dispatch(data.action);
+      repeat();
       return;
     }
     const flushThenLeave = async () => {
@@ -59,5 +60,8 @@ export function useLeaveGuard({ save, busyMessage = null }: LeaveGuardOptions): 
     void flushThenLeave();
   });
 
-  return useCallback(() => { allowed.current = true; }, []);
+  return useCallback(() => {
+    allowed.current = true;
+    disablePrevention();
+  }, [disablePrevention]);
 }

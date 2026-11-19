@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, type RefObject } from "react";
-import { Platform, View } from "react-native";
+import { Platform, type ViewInstance } from "react-native";
 
 import type { Formation, FormationDancer } from "../types/formation";
 import type { StageLayout } from "../utils/stageCoords";
@@ -21,7 +21,7 @@ import { useChoreography } from "../state/useChoreography";
  * - 屏幕坐标 → viewBox 坐标转换
  */
 export function useFormationEditor(
-  stageRef: RefObject<View | HTMLDivElement | null>,
+  stageRef: RefObject<ViewInstance | HTMLDivElement | null>,
   shortcuts?: { onUndo?: () => void; onRedo?: () => void },
 ) {
   const { state, dispatch } = useChoreography();

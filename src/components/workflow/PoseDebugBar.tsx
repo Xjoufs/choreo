@@ -39,7 +39,7 @@ function PoseDebugBarInner() {
         // 原生端还没写文件（例如没开始分析）：由 JS 写一份同名文件，内容为当前快照。
         const file = new File(Paths.document, "debug-pose.json");
         file.create({ overwrite: true });
-        file.write(JSON.stringify(snapshot ?? {}, null, 2));
+        await file.write(JSON.stringify(snapshot ?? {}, null, 2));
         uri = file.uri;
       }
       if (!(await Sharing.isAvailableAsync())) {

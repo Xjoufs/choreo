@@ -16,6 +16,7 @@ import {
   View,
   type GestureResponderEvent,
   type LayoutChangeEvent,
+  type ViewInstance,
 } from "react-native";
 
 import type { FormationMarker } from "../../types/formationMarker";
@@ -58,7 +59,7 @@ export default function PlayerControls({
 }: PlayerControlsProps) {
   const progress = duration > 0 ? Math.min(currentTime / duration, 1) : 0;
   const [progressWidth, setProgressWidth] = useState(1);
-  const progressRef = useRef<View | null>(null);
+  const progressRef = useRef<ViewInstance | null>(null);
 
   const handleProgressLayout = useCallback((e: LayoutChangeEvent) => {
     setProgressWidth(Math.max(1, e.nativeEvent.layout.width));

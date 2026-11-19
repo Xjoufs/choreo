@@ -5,9 +5,13 @@
   // stricter check than before — `npm run typecheck` is the strict one.
   "compilerOptions": {
     // commonjs + node: exactly the flags the old `tsc …` command lines used (TS 5.9).
-    // TypeScript 6 will need `"ignoreDeprecations": "6.0"` here or a move to node18.
+    // TypeScript 6 (Expo SDK 58) deprecates moduleResolution "node"; ignoreDeprecations keeps the
+    // same output until a move to node18. TS 7 drops it for good.
     "module": "commonjs",
     "moduleResolution": "node",
+    "ignoreDeprecations": "6.0",
+    // TS 6 no longer pulls in every @types package by default.
+    "types": ["node"],
     "strict": false,
     "target": "es2020",
     "jsx": "react-jsx",

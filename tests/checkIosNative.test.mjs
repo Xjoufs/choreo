@@ -27,10 +27,10 @@ async function createProject(options = {}) {
     },
     dependencies: {
       "choreo-pose": "file:modules/choreo-pose",
-      ...(options.omitPackageExpoConstants ? {} : { "expo-constants": "~18.0.13" }),
+      ...(options.omitPackageExpoConstants ? {} : { "expo-constants": "~58.0.16" }),
     },
     devDependencies: {
-      ...(options.omitPackageBabelPreset ? {} : { "babel-preset-expo": "~54.0.12" }),
+      ...(options.omitPackageBabelPreset ? {} : { "babel-preset-expo": "~58.0.26" }),
     },
   });
   await writeJson(join(root, "package-lock.json"), {
@@ -38,10 +38,10 @@ async function createProject(options = {}) {
       "": {
         dependencies: {
           "choreo-pose": "file:modules/choreo-pose",
-          ...(options.omitLockExpoConstants ? {} : { "expo-constants": "~18.0.13" }),
+          ...(options.omitLockExpoConstants ? {} : { "expo-constants": "~58.0.16" }),
         },
         devDependencies: {
-          ...(options.omitLockBabelPreset ? {} : { "babel-preset-expo": "~54.0.12" }),
+          ...(options.omitLockBabelPreset ? {} : { "babel-preset-expo": "~58.0.26" }),
         },
       },
       "modules/choreo-pose": {

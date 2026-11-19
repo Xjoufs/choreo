@@ -10,7 +10,8 @@ Pod::Spec.new do |s|
   s.author         = 'ChoreoStage'
   s.homepage       = 'https://example.invalid/choreo-pose'
   s.license        = package['license']
-  s.platforms      = { :ios => '15.1' }
+  # Expo SDK 56+ 的最低 iOS 是 16.4（与 expo-modules-core 一致）。
+  s.platforms      = { :ios => '16.4' }
   s.swift_version  = '5.9'
   s.source         = { :git => 'https://example.invalid/choreo-pose.git', :tag => s.version.to_s }
   s.static_framework = true

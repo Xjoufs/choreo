@@ -109,22 +109,22 @@ export async function createIosNativeReadinessReport(rootDir = ROOT) {
   );
 
   const previewRuntimeDependenciesReady =
-    packageJson?.dependencies?.["expo-constants"] === "~18.0.13" &&
-    packageJson?.devDependencies?.["babel-preset-expo"] === "~54.0.12" &&
-    packageLock?.packages?.[""]?.dependencies?.["expo-constants"] === "~18.0.13" &&
-    packageLock?.packages?.[""]?.devDependencies?.["babel-preset-expo"] === "~54.0.12";
+    packageJson?.dependencies?.["expo-constants"] === "~58.0.16" &&
+    packageJson?.devDependencies?.["babel-preset-expo"] === "~58.0.26" &&
+    packageLock?.packages?.[""]?.dependencies?.["expo-constants"] === "~58.0.16" &&
+    packageLock?.packages?.[""]?.devDependencies?.["babel-preset-expo"] === "~58.0.26";
   checks.push(
     previewRuntimeDependenciesReady
       ? pass(
           "preview-runtime-dependencies",
           "preview runtime dependencies",
-          "expo-constants and the Expo SDK 54 Babel preset are declared in package.json and package-lock.json.",
+          "expo-constants and the Expo SDK 58 Babel preset are declared in package.json and package-lock.json.",
         )
       : fail(
           "preview-runtime-dependencies",
           "preview runtime dependencies",
           "The preview runtime dependencies are missing or use incompatible root declarations.",
-          "Run `npm.cmd install expo-constants@~18.0.13 --save` and `npm.cmd install babel-preset-expo@~54.0.12 --save-dev`.",
+          "Run `npm.cmd install expo-constants@~58.0.16 --save` and `npm.cmd install babel-preset-expo@~58.0.26 --save-dev`.",
         ),
   );
 
