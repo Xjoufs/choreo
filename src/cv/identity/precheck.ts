@@ -1,5 +1,5 @@
 // Precheck quantities of docs/video-identity-import.md section 3, with the
-// definitions of docs/research/fixed-camera/precheck-calibration/calib.py
+// definitions of docs/research/fixed-camera/precheck-calibration/calib.py (tag research-archive-2026-11-19)
 // (clothing separability S) and calib2.py (proxies C, U, X over all frames).
 
 import { makeSamples, zScore } from "./appearance";

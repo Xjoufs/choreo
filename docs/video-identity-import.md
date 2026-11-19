@@ -1,7 +1,7 @@
 # 视频身份识别：导入提示文案与预检规则
 
 更新：2026-11-11
-依据：固定机位身份研究 2026-10-13 至 2026-11-11，14 段视频（开发集 5、studio-08、验证集 3、封存集 5）。结论见 `docs/research/fixed-camera/STATUS.md` 与长期记忆。
+依据：固定机位身份研究 2026-10-13 至 2026-11-11，14 段视频（开发集 5、studio-08、验证集 3、封存集 5）。结论见 `docs/research/fixed-camera/STATUS.md`（2026-11-19 起只在 tag `research-archive-2026-11-19` 里）与长期记忆。
 
 ## 0. 定位
 
@@ -80,7 +80,7 @@
 
 ## 3. 预检规则（2026-11-11 用 14 段视频标定）
 
-全部用导入后本来就要跑的 1280 检测和 OSNet 特征计算，不需要新的模型。标定脚本与原始输出在 `docs/research/fixed-camera/precheck-calibration/`。
+全部用导入后本来就要跑的 1280 检测和 OSNet 特征计算，不需要新的模型。标定脚本与原始输出在 `docs/research/fixed-camera/precheck-calibration/`（tag `research-archive-2026-11-19`）。
 
 ### 3.1 结论先行
 

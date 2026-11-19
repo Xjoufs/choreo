@@ -89,6 +89,8 @@ npm.cmd run verify:ios-input
 
 ## Reference
 
+Research records (`docs/research`, fixed-camera identity study 2026-10-13 to 2026-11-11, T1/T2 results and the Core ML export record) left the main branch on 2026-11-19 and are kept in tag `research-archive-2026-11-19`. Read one file with `git show research-archive-2026-11-19:docs/research/fixed-camera/STATUS.md`, or check out the whole tree with `git worktree add ../choreo-research research-archive-2026-11-19`. The research tools in `tools/research` and the identity-port reference dumper stay on the main branch.
+
 - [Product status and next gate](docs/product-status.md)
 - [iOS native auto-formation operator guide](docs/ios-native-auto-formation.md)
 - [Native engine evaluation boundary](docs/native-direction-evaluation.md)
