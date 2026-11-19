@@ -1,10 +1,11 @@
-import { access, readFile, stat } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import { constants } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
-const MODEL_PATH = "modules/choreo-pose/ios/Resources/pose_landmarker_lite.task";
+const ENGINE_VARIABLE = "EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE";
+const SUPPORTED_ENGINES = new Set(["coreml", "vision-2d"]);
 
 function pass(id, label, detail) {
   return { id, label, ok: true, detail };
@@ -39,15 +40,6 @@ async function readJson(path) {
   }
 }
 
-async function hasNonEmptyFile(path) {
-  try {
-    const info = await stat(path);
-    return info.isFile() && info.size > 0;
-  } catch {
-    return false;
-  }
-}
-
 function stripSwiftComments(source) {
   return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
 }
@@ -61,7 +53,6 @@ export async function createIosNativeReadinessReport(rootDir = ROOT) {
   const swiftModule = await readText(join(rootDir, "modules/choreo-pose/ios/ChoreoPoseModule.swift"));
   const poseModels = await readText(join(rootDir, "modules/choreo-pose/ios/NativePoseModels.swift"));
   const visionDetector = await readText(join(rootDir, "modules/choreo-pose/ios/VisionPoseDetector.swift"));
-  const mediaPipeDetector = await readText(join(rootDir, "modules/choreo-pose/ios/MediaPipePoseDetector.swift"));
   const coremlDetector = await readText(join(rootDir, "modules/choreo-pose/ios/CoreMLPoseDetector.swift"));
   const podspec = await readText(join(rootDir, "modules/choreo-pose/ios/ChoreoPose.podspec"));
   const moduleIndex = await readText(join(rootDir, "modules/choreo-pose/src/index.ts"));
@@ -126,14 +117,15 @@ export async function createIosNativeReadinessReport(rootDir = ROOT) {
         ),
   );
 
+  // pose-960.mlpackage 不进 Git；coreml 构建在 EAS 上由 check-coreml-model 对照登记的 SHA-256 核对。
   checks.push(
-    (await hasNonEmptyFile(join(rootDir, MODEL_PATH)))
-      ? pass("pose-model", "MediaPipe model", `${MODEL_PATH} exists and is non-empty.`)
+    packageJson?.scripts?.["eas-build-pre-install"] === "node scripts/check-coreml-model.mjs"
+      ? pass("pose-model", "Core ML model gate", "EAS runs check-coreml-model before every build; coreml builds stop when pose-960.mlpackage does not match its manifest.")
       : fail(
           "pose-model",
-          "MediaPipe model",
-          `${MODEL_PATH} is missing or empty.`,
-          `Place pose_landmarker_lite.task at ${MODEL_PATH}.`,
+          "Core ML model gate",
+          "`eas-build-pre-install` does not run the Core ML model check.",
+          'Add `"eas-build-pre-install": "node scripts/check-coreml-model.mjs"` to package.json scripts.',
         ),
   );
 
@@ -236,29 +228,27 @@ export async function createIosNativeReadinessReport(rootDir = ROOT) {
 
   checks.push(
     swiftModule.includes('request["engine"]') &&
-      swiftModule.includes("case .vision2D") &&
-      swiftModule.includes("case .mediaPipe") &&
+      uncommentedSwiftModule.includes("case .coreml") &&
+      uncommentedSwiftModule.includes("case .vision2D") &&
       visionDetector.includes("VNDetectHumanBodyPoseRequest") &&
-      mediaPipeDetector.includes("PoseLandmarker")
-      ? pass("dual-engine", "native pose engines", "Apple Vision 2D and MediaPipe share one engine-dispatched module.")
+      !/mediapipe/i.test(uncommentedSwiftModule + stripSwiftComments(poseModels))
+      ? pass("pose-engines", "native pose engines", "One engine-dispatched module runs Core ML (production) or Apple Vision 2D (fallback).")
       : fail(
-          "dual-engine",
+          "pose-engines",
           "native pose engines",
-          "The native module does not expose both vision-2d and mediapipe detector paths.",
-          "Keep both detector adapters and dispatch from request.engine in ChoreoPoseModule.swift.",
+          "The native module does not dispatch exactly the coreml and vision-2d engines.",
+          "Dispatch request.engine to CoreMLPoseDetector and VisionPoseDetector only; MediaPipe was removed in 2026-11.",
         ),
   );
 
   checks.push(
-    podspec.includes("MediaPipeTasksVision', '0.10.14'") &&
-      podspec.includes("ExpoModulesCore") &&
-      mediaPipeDetector.includes("options.baseOptions.modelAssetPath")
-      ? pass("podspec", "iOS podspec", "ChoreoPose.podspec pins the official sample MediaPipe version and uses its BaseOptions API.")
+    podspec.includes("ExpoModulesCore") && !podspec.includes("MediaPipeTasksVision")
+      ? pass("podspec", "iOS podspec", "ChoreoPose.podspec depends on ExpoModulesCore without the retired MediaPipe pod.")
       : fail(
           "podspec",
           "iOS podspec",
-          "ChoreoPose.podspec is missing required iOS dependencies.",
-          "Pin MediaPipeTasksVision 0.10.14 and set options.baseOptions.modelAssetPath as in the official iOS sample.",
+          "ChoreoPose.podspec is missing ExpoModulesCore or still pulls in MediaPipeTasksVision.",
+          "Keep s.dependency 'ExpoModulesCore' and remove the MediaPipeTasksVision dependency.",
         ),
   );
 
@@ -435,15 +425,17 @@ export async function createIosNativeReadinessReport(rootDir = ROOT) {
         ),
   );
 
+  const unsupportedProfiles = Object.entries(easJson?.build ?? {})
+    .filter(([, profile]) => profile?.env?.[ENGINE_VARIABLE] !== undefined && !SUPPORTED_ENGINES.has(profile.env[ENGINE_VARIABLE]))
+    .map(([name]) => name);
   checks.push(
-    easJson?.build?.["development-mediapipe"]?.extends === "development" &&
-      easJson.build["development-mediapipe"].env?.EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE === "mediapipe"
-      ? pass("eas-mediapipe-engine", "EAS MediaPipe engine", "development-mediapipe builds embed the explicit mediapipe engine selection.")
+    unsupportedProfiles.length === 0
+      ? pass("eas-engine-values", "EAS engine values", "Every EAS profile that selects an engine selects coreml or vision-2d.")
       : fail(
-          "eas-mediapipe-engine",
-          "EAS MediaPipe engine",
-          "The paired device build does not select mediapipe on the remote builder.",
-          "Add a development-mediapipe profile extending development with the mediapipe engine in eas.json.",
+          "eas-engine-values",
+          "EAS engine values",
+          `These EAS profiles select an engine the app no longer has: ${unsupportedProfiles.join(", ")}.`,
+          `Set ${ENGINE_VARIABLE} to coreml or vision-2d, or delete the profile.`,
         ),
   );
 

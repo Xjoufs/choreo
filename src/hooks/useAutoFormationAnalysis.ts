@@ -234,9 +234,7 @@ export function parseExpectedPeople(value: string | undefined): number | null {
 }
 
 export function nativeEngineDisplayName(engine: NativePoseEngine): string {
-  return engine === "mediapipe" ? "MediaPipe Pose"
-    : engine === "coreml" ? "Core ML"
-      : "Apple Vision 2D";
+  return engine === "coreml" ? "Core ML" : "Apple Vision 2D";
 }
 
 /**

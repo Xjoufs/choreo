@@ -18,20 +18,20 @@ The native module only detects. Who is who across frames is decided in TypeScrip
 The two development profiles embed their engine choice on the remote builder:
 
 ```powershell
-npx.cmd eas-cli build --platform ios --profile development           # vision-2d
-npx.cmd eas-cli build --platform ios --profile development-mediapipe # mediapipe
+npx.cmd eas-cli build --platform ios --profile development-coreml # coreml (production engine)
+npx.cmd eas-cli build --platform ios --profile development        # vision-2d (fallback)
 ```
 
-The MediaPipe engine also requires this bundled model:
+The Core ML engine requires this model, which is not tracked in git; `scripts/check-coreml-model.mjs` (`eas-build-pre-install`) verifies it before every build:
 
 ```text
-modules/choreo-pose/ios/Resources/pose_landmarker_lite.task
+modules/choreo-pose/ios/Resources/pose-960.mlpackage
 ```
 
 ## Request and response boundary
 
 ```ts
-ChoreoPose.detectVideo({ uri, engine: "coreml" }); // or "vision-2d" / "mediapipe"
+ChoreoPose.detectVideo({ uri, engine: "coreml" }); // or the "vision-2d" fallback
 ChoreoPose.extractVideoFrame({ uri, time, maxDimension: 1280 }); // the frame shown for naming
 ```
 
@@ -52,4 +52,4 @@ Mock output is not recognition-quality, Swift-runtime, signing, or physical-devi
 
 ## Device acceptance
 
-T-104 remains open until both engines have paired real-video results and the signed app completes the full import-to-reopen workflow on a physical iPhone. Record engine results in `docs/native-pose-evaluation-results.json` and follow the thresholds in `docs/native-pose-evaluation-config.json`.
+T-104 remains open until Core ML has real-video results (plus Apple Vision results if Core ML misses a threshold) and the signed app completes the full import-to-reopen workflow on a physical iPhone. Record engine results in `docs/native-pose-evaluation-results.json` and follow the thresholds in `docs/native-pose-evaluation-config.json`.

@@ -258,7 +258,7 @@ enum CoreMLPoseDetectorError: Error, LocalizedError {
   var errorDescription: String? {
     switch self {
     case .modelMissing(let name):
-      return "\(name).mlmodelc is missing from the ChoreoPose resource bundle. Add modules/choreo-pose/ios/Resources/\(name).mlpackage before building iOS; the Core ML engine does not fall back to Vision or MediaPipe."
+      return "\(name).mlmodelc is missing from the ChoreoPose resource bundle. Add modules/choreo-pose/ios/Resources/\(name).mlpackage before building iOS; the Core ML engine does not fall back to Vision on its own."
     case .invalidImage:
       return "The decoded video frame has no pixels for the pose detector."
     case .inputBufferFailed:

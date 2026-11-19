@@ -10,21 +10,14 @@
 - 许可：AGPL-3.0（Ultralytics）。
 - 分发方式：由 App 的 yolo 引擎在运行时加载；模型文件不入 git（`.gitignore` 覆盖 `*.mlmodel`、`*.mlpackage`、`*.mlmodelc`）。
 
-### pose_landmarker_lite.task
-
-- 来源：MediaPipe Pose Landmarker Lite（Google），仓库路径 `modules/choreo-pose/ios/Resources/pose_landmarker_lite.task`，5,777,746 B，SHA-256 `59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a`。
-- 许可：Apache-2.0。
-
 ## 原生（CocoaPods）依赖
 
-以下两项由 `modules/choreo-pose/ios/ChoreoPose.podspec` 显式声明。
+以下一项由 `modules/choreo-pose/ios/ChoreoPose.podspec` 显式声明（2026-11 起不再依赖 MediaPipeTasksVision）。
 
 | 组件 | 版本 | 许可 |
 | --- | --- | --- |
-| MediaPipeTasksVision | 0.10.14 | Apache-2.0 |
 | ExpoModulesCore | 58.1.0 | MIT |
 
-- `MediaPipeTasksVision 0.10.14`：`s.dependency 'MediaPipeTasksVision', '0.10.14'`；本机无 `ios/Pods` 目录，未取本地 LICENSE 文件。许可经联网核实：CocoaPods 规格 `license.type = "Apache"`（`https://cdn.jsdelivr.net/cocoa/Specs/9/9/0/MediaPipeTasksVision/0.10.14/MediaPipeTasksVision.podspec.json`，HTTP 200），上游 `google-ai-edge/mediapipe` v0.10.14 的 `LICENSE` 为 Apache License 2.0（`https://raw.githubusercontent.com/google-ai-edge/mediapipe/v0.10.14/LICENSE`，HTTP 200）。来源：上述 podspec URL，核对日期 2026-10-25。
 - `ExpoModulesCore 58.1.0`：对应 npm `expo-modules-core`（随 Expo SDK 58 的 `expo` 包安装），版本为 2026-11-19 `node_modules` 实测；MIT。
 
 其余传递性依赖的许可见 `node_modules/*/LICENSE` 与 `ios/Pods/*/LICENSE`。

@@ -30,12 +30,6 @@
         "simulator": false
       }
     },
-    "development-mediapipe": {
-      "extends": "development",
-      "env": {
-        "EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE": "mediapipe"
-      }
-    },
     "development-coreml": {
       "extends": "development",
       "env": {

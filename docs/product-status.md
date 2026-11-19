@@ -1,6 +1,6 @@
 # Product Status
 
-Updated: 2026-08-07
+Updated: 2026-11-19
 
 ## Product boundary
 
@@ -14,7 +14,7 @@ The complete repository state before consolidation is recoverable from checkpoin
 - `d202c25`: removed inactive browser recognition and kept native formation analysis.
 - `5cbdd6d`: replaced split playback implementations with one Expo Video adapter.
 - Product-boundary, playback-boundary, TypeScript, native-recognition, and iOS-readiness checks pass on Windows.
-- EAS configuration resolves the iOS bundle identifier `com.choreostage.app`, internal non-simulator Vision/MediaPipe development profiles, and the existing EAS project ID.
+- EAS configuration resolves the iOS bundle identifier `com.choreostage.app`, internal non-simulator Vision (fallback) and Core ML development profiles (the MediaPipe profile was removed on 2026-11-19), and the existing EAS project ID.
 - EAS build `832e725a-8aa1-4675-8cff-1c819765214b` finished successfully from commit `47d3d70` with the Vision profile, remote Apple signing, and the registered iPhone in its provisioning profile.
 - EAS build `42e30efa-a527-448e-b8b8-9ed8b0b8fb55` finished successfully from commit `8ada1da0b205c0af5ff8f3b54676378c2dffb2d4` with the standalone internal `preview` profile, remote Apple signing, registered-iPhone provisioning, and its [EAS build/Install page](https://expo.dev/accounts/wwwwwinter/projects/choreo-stage/builds/42e30efa-a527-448e-b8b8-9ed8b0b8fb55).
 
@@ -24,10 +24,11 @@ The successful EAS build proves Swift compilation, archive creation, and remote 
 
 Do not start another feature. Complete this evidence package instead:
 
-1. On the registered physical iPhone, open the existing [EAS build/Install page](https://expo.dev/accounts/wwwwwinter/projects/choreo-stage/builds/42e30efa-a527-448e-b8b8-9ed8b0b8fb55) in Safari and click **Install**; do not rebuild this preview artifact. Enable Developer Mode if requested.
-2. Complete import, Vision analysis, review, formation edit, save/share, import, video reselection, and project reopen.
-3. Build the `development-mediapipe` profile, then run the paired real-video evaluation cases and record results in `docs/native-pose-evaluation-results.json`.
-4. Record failures honestly; keep analysis experimental if neither engine clears the configured thresholds.
+1. Install a current Core ML build (`preview` or `development-coreml`, built with `modules/choreo-pose/ios/Resources/pose-960.mlpackage` present) on the registered physical iPhone. Enable Developer Mode if requested. The August preview build above predates the current analysis path and is not T-104 evidence.
+2. Complete import, Core ML analysis, review, formation edit, save/share, import, video reselection, and project reopen.
+3. Run the real-video evaluation cases with `coreml` and record results in `docs/native-pose-evaluation-results.json`.
+4. Only if Core ML misses a threshold, build the `development` (Apple Vision fallback) profile, run the same cases with `vision-2d`, and record them too.
+5. Record failures honestly; keep analysis experimental if neither engine clears the configured thresholds.
 
 T-104 remains incomplete until those device results exist. Additional Windows checks are not a substitute.
 

@@ -41,7 +41,7 @@ local-evaluation-assets/
 *.[mM][tT][sS]
 *.[oO][gG][vV]
 
-# Model weights, including MediaPipe bundles and compiled Core ML models
+# Model weights, including Core ML packages and compiled models
 *.[pP][tT]
 *.[pP][tT][hH]
 *.[oO][nN][nN][xX]
@@ -126,6 +126,3 @@ id_ed25519
 *.[cC][sS][rR]
 
 /*.identity-truth.sparse.draft*
-
-# User-approved exception: retain only this bundled public MediaPipe model.
-!/modules/choreo-pose/ios/Resources/pose_landmarker_lite.task

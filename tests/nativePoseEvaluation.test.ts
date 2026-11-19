@@ -129,74 +129,61 @@ function caseResult(
   };
 }
 
-const incomplete = aggregateNativePoseEvaluation([
-  caseResult("case-01", "vision-2d", 0),
-  caseResult("case-01", "mediapipe", 1),
-]);
-const incompleteDecision = selectNativePoseEngine(incomplete, {
-  requiredCaseIds: Array.from({ length: 10 }, (_, index) => `case-${String(index + 1).padStart(2, "0")}`),
+const CASE_IDS = Array.from({ length: 10 }, (_, index) => `case-${String(index + 1).padStart(2, "0")}`);
+const THRESHOLDS = {
+  requiredCaseIds: CASE_IDS,
   maxIdentitySwitchesPerCase: 1,
   maxMissedPeopleRate: 0.2,
   maxMeanFootPointError: 0.1,
   maxNeedsReviewRate: 0.3,
-});
-assertEqual(incompleteDecision.status, "insufficient-evidence", "partial runs cannot select an engine");
+};
+const allCases = (engine: NativePoseEngine, identitySwitches: number) =>
+  CASE_IDS.map((caseId) => caseResult(caseId, engine, identitySwitches));
 
-const completeCases: NativePoseCaseEvaluation[] = [];
-for (let index = 1; index <= 10; index += 1) {
-  const caseId = `case-${String(index).padStart(2, "0")}`;
-  completeCases.push(caseResult(caseId, "vision-2d", 0));
-  completeCases.push(caseResult(caseId, "mediapipe", 1));
-}
+const incomplete = aggregateNativePoseEvaluation([
+  caseResult("case-01", "coreml", 0),
+  caseResult("case-01", "vision-2d", 0),
+]);
+assertEqual(selectNativePoseEngine(incomplete, THRESHOLDS).status, "insufficient-evidence", "partial runs cannot select an engine");
 
-const aggregates = aggregateNativePoseEvaluation(completeCases);
-assertEqual(aggregates[0].energyImpact, "medium", "known energy values aggregate to their worst measured level");
+// T-104（2026-11）：先测 Core ML；Core ML 过了就定它，不需要 Vision 的对照结果。
+const coremlOnly = aggregateNativePoseEvaluation(allCases("coreml", 0));
+assertEqual(coremlOnly[0].energyImpact, "medium", "known energy values aggregate to their worst measured level");
+const coremlDecision = selectNativePoseEngine(coremlOnly, THRESHOLDS);
+assertEqual(coremlDecision.status, "selected", "complete passing Core ML evidence selects an engine");
+assertEqual(coremlDecision.selectedEngine, "coreml", "Core ML is confirmed on its own evidence");
+
+const both = aggregateNativePoseEvaluation([...allCases("vision-2d", 0), ...allCases("coreml", 1)]);
+assertEqual(both.map((aggregate) => aggregate.engine).join(","), "coreml,vision-2d", "aggregates follow the preference order");
+assertEqual(selectNativePoseEngine(both, THRESHOLDS).selectedEngine, "coreml",
+  "a passing Core ML is kept even when Vision scores better");
+
+// Core ML 没过：要有完整的 Vision 结果才能决定；Vision 过了它就是后备。
+const coremlFails = allCases("coreml", 3);
+assertEqual(selectNativePoseEngine(aggregateNativePoseEvaluation(coremlFails), THRESHOLDS).status, "insufficient-evidence",
+  "a failing Core ML needs complete Vision fallback evidence before a decision");
+const fallback = selectNativePoseEngine(aggregateNativePoseEvaluation([...coremlFails, ...allCases("vision-2d", 0)]), THRESHOLDS);
+assertEqual(fallback.status, "selected", "a passing fallback is selected");
+assertEqual(fallback.selectedEngine, "vision-2d", "Vision is selected only as the fallback");
 assertEqual(
-  selectNativePoseEngine([aggregates[0]], {
-    requiredCaseIds: Array.from({ length: 10 }, (_, index) => `case-${String(index + 1).padStart(2, "0")}`),
-    maxIdentitySwitchesPerCase: 1,
-    maxMissedPeopleRate: 0.2,
-    maxMeanFootPointError: 0.1,
-    maxNeedsReviewRate: 0.3,
-  }).status,
-  "insufficient-evidence",
-  "one engine aggregate cannot satisfy paired evidence",
+  selectNativePoseEngine(aggregateNativePoseEvaluation([...coremlFails, ...allCases("vision-2d", 3)]), THRESHOLDS).status,
+  "no-qualified-engine",
+  "analysis stays experimental when neither engine passes",
 );
-const missingPerformance = aggregates.map((aggregate) =>
-  aggregate.engine === "mediapipe"
-    ? { ...aggregate, meanProcessingSecondsPerVideoMinute: null }
-    : aggregate,
-);
+
 assertEqual(
-  selectNativePoseEngine(missingPerformance, {
-    requiredCaseIds: Array.from({ length: 10 }, (_, index) => `case-${String(index + 1).padStart(2, "0")}`),
-    maxIdentitySwitchesPerCase: 1,
-    maxMissedPeopleRate: 0.2,
-    maxMeanFootPointError: 0.1,
-    maxNeedsReviewRate: 0.3,
-  }).status,
+  selectNativePoseEngine(coremlOnly.map((aggregate) => ({ ...aggregate, meanProcessingSecondsPerVideoMinute: null })), THRESHOLDS).status,
   "insufficient-evidence",
   "missing performance evidence blocks selection",
 );
-const nonFiniteEvidence = aggregates.map((aggregate) =>
-  aggregate.engine === "mediapipe"
-    ? { ...aggregate, meanFootPointError: Number.NaN }
-    : aggregate,
-);
 assertEqual(
-  selectNativePoseEngine(nonFiniteEvidence, {
-    requiredCaseIds: Array.from({ length: 10 }, (_, index) => `case-${String(index + 1).padStart(2, "0")}`),
-    maxIdentitySwitchesPerCase: 1,
-    maxMissedPeopleRate: 0.2,
-    maxMeanFootPointError: 0.1,
-    maxNeedsReviewRate: 0.3,
-  }).status,
+  selectNativePoseEngine(coremlOnly.map((aggregate) => ({ ...aggregate, meanFootPointError: Number.NaN })), THRESHOLDS).status,
   "insufficient-evidence",
   "non-finite metric evidence blocks selection",
 );
 const incompleteCaseMetrics = aggregateNativePoseEvaluation([
   { ...caseResult("case-01", "vision-2d", 0), formationSegmentAccuracy: null },
-  { ...caseResult("case-01", "mediapipe", 0), energyImpact: "unknown" },
+  { ...caseResult("case-01", "coreml", 0), energyImpact: "unknown" },
 ]);
 assertEqual(
   incompleteCaseMetrics.every((aggregate) => aggregate.completeCaseIds.length === 0),
@@ -205,48 +192,15 @@ assertEqual(
 );
 let duplicateError = "";
 try {
-  aggregateNativePoseEvaluation([...completeCases, completeCases[0]]);
+  aggregateNativePoseEvaluation([...allCases("coreml", 0), caseResult("case-01", "coreml", 0)]);
 } catch (error) {
   duplicateError = error instanceof Error ? error.message : String(error);
 }
 assertEqual(duplicateError.includes("duplicate"), true, "duplicate engine/case records are rejected");
-const decision = selectNativePoseEngine(aggregates, {
-  requiredCaseIds: Array.from({ length: 10 }, (_, index) => `case-${String(index + 1).padStart(2, "0")}`),
-  maxIdentitySwitchesPerCase: 1,
-  maxMissedPeopleRate: 0.2,
-  maxMeanFootPointError: 0.1,
-  maxNeedsReviewRate: 0.3,
-});
-assertEqual(decision.status, "selected", "complete passing evidence can select an engine");
-assertEqual(decision.selectedEngine, "vision-2d", "identity continuity wins before runtime speed");
-
-assertEqual(aggregates.some((aggregate) => aggregate.engine === "coreml"), false,
-  "engines without results are not aggregated");
-const threeEngineCases: NativePoseCaseEvaluation[] = [...completeCases];
-for (let index = 1; index <= 10; index += 1) {
-  const caseId = `case-${String(index).padStart(2, "0")}`;
-  threeEngineCases.push({ ...caseResult(caseId, "vision-2d", 0), engine: "coreml", trackFragments: 0, identitySwitches: 0,
-    missedPeopleRate: 0.01 });
-}
-const threeEngineAggregates = aggregateNativePoseEvaluation(threeEngineCases);
-assertEqual(threeEngineAggregates.map((aggregate) => aggregate.engine).join(","), "vision-2d,mediapipe,coreml",
-  "coreml aggregates alongside the other engines");
-const threeEngineDecision = selectNativePoseEngine(threeEngineAggregates, {
-  requiredCaseIds: Array.from({ length: 10 }, (_, index) => `case-${String(index + 1).padStart(2, "0")}`),
-  maxIdentitySwitchesPerCase: 1,
-  maxMissedPeopleRate: 0.2,
-  maxMeanFootPointError: 0.1,
-  maxNeedsReviewRate: 0.3,
-});
-assertEqual(threeEngineDecision.selectedEngine, "coreml", "coreml can be selected when its evidence is best");
 assertEqual(
-  selectNativePoseEngine([...threeEngineAggregates, threeEngineAggregates[2]], {
-    requiredCaseIds: Array.from({ length: 10 }, (_, index) => `case-${String(index + 1).padStart(2, "0")}`),
-    maxIdentitySwitchesPerCase: 1,
-    maxMissedPeopleRate: 0.2,
-    maxMeanFootPointError: 0.1,
-    maxNeedsReviewRate: 0.3,
-  }).status,
+  selectNativePoseEngine([...coremlOnly, coremlOnly[0]], THRESHOLDS).status,
   "insufficient-evidence",
   "duplicate engine aggregates block selection",
 );
+
+console.log("nativePoseEvaluation tests passed");

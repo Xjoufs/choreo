@@ -284,7 +284,7 @@ function editorState() {
 
 function analysis(applicationStatus) {
   return {
-    engine: "mediapipe", platform: "ios", model: "mediapipe-pose-landmarker", sampleFps: 1, expectedPeople: 1,
+    engine: "coreml", platform: "ios", model: "pose-960-coreml", sampleFps: 1, expectedPeople: 1,
     processedAt: "2026-01-03T00:00:00.000Z", applicationStatus,
     frames: [], segments: [], formations: [], formationMarkers: [], formationTransitions: [],
     nativeDiagnostics: { source: "native", inputUri: "file:///private/container/video.mov" },
@@ -442,7 +442,7 @@ test("old-format previews normalize native frames when imported into the pending
   }));
   assert.equal(file.autoAnalysis, null);
   assert.equal(file.reviewSource, "preview");
-  assert.equal(file.analysisPreview.engine, "mediapipe");
+  assert.equal(file.analysisPreview.engine, "coreml");
   assert.equal(file.analysisPreview.frames[0].persons[0].trackId, "legacy-track");
   assert.equal(file.analysisPreview.frames[0].persons[0].bbox.x2, 40);
   assert.equal(file.analysisPreview.frames[0].needsReview, true);

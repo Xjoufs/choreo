@@ -23,7 +23,7 @@ async function createProject(options = {}) {
   await writeJson(join(root, "package.json"), {
     scripts: {
       "check:ios-native": "node scripts/check-ios-native.mjs",
-      "eas-build-pre-install": "node scripts/check-coreml-model.mjs",
+      ...(options.omitModelGate ? {} : { "eas-build-pre-install": "node scripts/check-coreml-model.mjs" }),
     },
     dependencies: {
       "choreo-pose": "file:modules/choreo-pose",
@@ -98,12 +98,7 @@ async function createProject(options = {}) {
           simulator: options.previewSimulator ?? false,
         },
       },
-      "development-mediapipe": {
-        extends: "development",
-        env: {
-          EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE: "mediapipe",
-        },
-      },
+      ...(options.extraProfiles ?? {}),
       "development-coreml": {
         extends: "development",
         env: {
@@ -130,7 +125,8 @@ async function createProject(options = {}) {
 ${options.legacyAnalysis ?? "// 2026-11：旧的 AsyncFunction(\"analyzeVideo\") 已删除。"}
 request["engine"]
 case .vision2D
-case .mediaPipe
+case .coreml
+${options.extraEngineCase ?? ""}
 AsyncFunction("checkRuntimeIntegrity")
 ${options.detectionExport ?? 'AsyncFunction("detectVideo")\nAsyncFunction("extractVideoFrame")\nFunction("getDetectionProgress")\nFunction("cancelDetection")'}
 `,
@@ -138,7 +134,7 @@ ${options.detectionExport ?? 'AsyncFunction("detectVideo")\nAsyncFunction("extra
   );
   await writeFile(
     join(root, "modules/choreo-pose/ios/NativePoseModels.swift"),
-    "\"trackId\" \"trackingState\" \"identityConfidence\" \"x1\" \"y2\" \"score\" \"needsReview\"\ncase coreml = \"coreml\"\n",
+    "\"x1\" \"y2\" \"score\"\ncase vision2D = \"vision-2d\"\ncase coreml = \"coreml\"\n",
     "utf8",
   );
   await writeFile(
@@ -162,25 +158,12 @@ ${options.detectionExport ?? 'AsyncFunction("detectVideo")\nAsyncFunction("extra
     "utf8",
   );
   await writeFile(
-    join(root, "modules/choreo-pose/ios/MediaPipePoseDetector.swift"),
-    "PoseLandmarker options.baseOptions.modelAssetPath\noptions.numPoses = 8\n",
-    "utf8",
-  );
-  await writeFile(
     join(root, "modules/choreo-pose/ios/ChoreoPose.podspec"),
-    "s.static_framework = true\ns.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES' }\ns.source_files = '**/*.{h,m,mm,swift}'\ns.resource_bundles = { 'ChoreoPose' => ['Resources/*'] }\ns.dependency 'ExpoModulesCore'\ns.dependency 'MediaPipeTasksVision', '0.10.14'\n",
+    `s.static_framework = true\ns.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES' }\ns.source_files = '**/*.{h,m,mm,swift}'\ns.resource_bundles = { 'ChoreoPose' => ['Resources/*'] }\ns.dependency 'ExpoModulesCore'\n${options.podspecExtra ?? ""}`,
     "utf8",
   );
   await writeFile(join(root, "modules/choreo-pose/src/index.ts"), "requireNativeModule(\"ChoreoPose\")\n", "utf8");
   await writeFile(join(root, "src/native/ChoreoPose.ts"), "requireNativeModule?.(\"ChoreoPose\")\n", "utf8");
-
-  if (!options.missingModel) {
-    await writeFile(
-      join(root, "modules/choreo-pose/ios/Resources/pose_landmarker_lite.task"),
-      "model",
-      "utf8",
-    );
-  }
 
   await mkdir(join(root, "scripts"), { recursive: true });
   await mkdir(join(root, "plugins"), { recursive: true });
@@ -226,10 +209,29 @@ assert.equal(
   "the default device build must select Vision explicitly",
 );
 assert.equal(
-  ready.checks.some((check) => check.id === "eas-mediapipe-engine" && check.ok),
+  ready.checks.some((check) => check.id === "eas-engine-values" && check.ok),
   true,
-  "the paired MediaPipe device build must select MediaPipe explicitly",
+  "every EAS engine selection must be coreml or vision-2d",
 );
+const staleProfile = await createIosNativeReadinessReport(await createProject({
+  extraProfiles: { "development-mediapipe": { extends: "development", env: { EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE: "mediapipe" } } },
+}));
+assert.equal(
+  staleProfile.checks.find((check) => check.id === "eas-engine-values")?.ok,
+  false,
+  "a profile that still selects mediapipe must fail readiness",
+);
+for (const engineCase of [
+  { options: { extraEngineCase: "case .mediaPipe" }, name: "a module that still dispatches MediaPipe", id: "pose-engines" },
+  { options: { podspecExtra: "s.dependency 'MediaPipeTasksVision', '0.10.14'\n" }, name: "a podspec that still pulls in MediaPipe", id: "podspec" },
+]) {
+  const report = await createIosNativeReadinessReport(await createProject(engineCase.options));
+  assert.equal(
+    report.checks.find((check) => check.id === engineCase.id)?.ok,
+    false,
+    `readiness must reject ${engineCase.name}`,
+  );
+}
 assert.equal(
   ready.checks.some((check) => check.id === "eas-preview-profile" && check.ok),
   true,
@@ -400,18 +402,12 @@ assert.equal(
   "readiness must reject passing VNRecognizedPointKey where NativePoseKeypoint expects String",
 );
 
-const missingModelRoot = await createProject({ missingModel: true });
-const missingModel = await createIosNativeReadinessReport(missingModelRoot);
-assert.equal(missingModel.ok, false, "missing model should fail readiness");
+const noModelGate = await createIosNativeReadinessReport(await createProject({ omitModelGate: true }));
+assert.equal(noModelGate.ok, false, "a build without the Core ML model gate should fail readiness");
 assert.equal(
-  missingModel.checks.some(
-    (check) =>
-      !check.ok &&
-      check.id === "pose-model" &&
-      check.fix.includes("modules/choreo-pose/ios/Resources/pose_landmarker_lite.task"),
-  ),
+  noModelGate.checks.some((check) => !check.ok && check.id === "pose-model" && check.fix.includes("check-coreml-model.mjs")),
   true,
-  "missing model failure should include the target model path",
+  "the model gate failure should name the pre-install script",
 );
 
 const exitRoot = await createProject({

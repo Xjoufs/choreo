@@ -11,8 +11,11 @@ import type {
 import { unique } from "../../src/utils/collections";
 import { distance } from "../../src/utils/geometry";
 
-/** Every native engine the iOS module can run (mirrors NativePoseEngine). */
-export const NATIVE_POSE_ENGINES: readonly NativePoseEngine[] = ["vision-2d", "mediapipe", "coreml"];
+/**
+ * Every native engine the iOS module can run (mirrors NativePoseEngine), in T-104 preference order:
+ * coreml is the production engine, vision-2d the fallback.
+ */
+export const NATIVE_POSE_ENGINES: readonly NativePoseEngine[] = ["coreml", "vision-2d"];
 
 export interface NativePoseGroundTruthPerson {
   identity: string;
@@ -183,44 +186,51 @@ export function aggregateNativePoseEvaluation(
   });
 }
 
+/**
+ * T-104 decision (2026-11): Core ML is confirmed when it has complete results for every configured
+ * case and meets every threshold. Apple Vision is considered only after Core ML has complete results
+ * and misses a threshold, and then it needs complete results too. There is no composite score.
+ */
 export function selectNativePoseEngine(
   aggregates: NativePoseEngineAggregate[],
   thresholds: NativePoseAcceptanceThresholds,
 ): NativePoseEngineDecision {
   const required = unique(thresholds.requiredCaseIds);
   const engines = new Set(aggregates.map((aggregate) => aggregate.engine));
-  // Paired comparison: at least two distinct known engines, one aggregate each.
-  const hasPairedEngines =
-    aggregates.length >= 2 &&
-    engines.size === aggregates.length &&
-    aggregates.every((aggregate) => NATIVE_POSE_ENGINES.includes(aggregate.engine));
-  const evidenceComplete = hasPairedEngines && aggregates.every((aggregate) =>
-    required.every((caseId) => aggregate.completeCaseIds.includes(caseId)) &&
-    hasCompleteMetrics(aggregate),
-  );
-  if (!evidenceComplete || required.length === 0) {
+  if (required.length === 0 || engines.size !== aggregates.length ||
+      !aggregates.every((aggregate) => NATIVE_POSE_ENGINES.includes(aggregate.engine))) {
     return {
       status: "insufficient-evidence",
-      reason: "At least two engines, each with complete paired results for every configured case, are required.",
+      reason: "Each engine needs exactly one aggregate covering a non-empty configured case list.",
     };
   }
 
-  const qualified = aggregates.filter((aggregate) =>
-    qualifies(aggregate, thresholds, required.length),
-  );
-  if (qualified.length === 0) {
-    return {
-      status: "no-qualified-engine",
-      reason: "No engine meets the controlled-video acceptance thresholds.",
-    };
+  for (const engine of NATIVE_POSE_ENGINES) {
+    const aggregate = aggregates.find((item) => item.engine === engine);
+    const complete = aggregate !== undefined &&
+      required.every((caseId) => aggregate.completeCaseIds.includes(caseId)) &&
+      hasCompleteMetrics(aggregate);
+    if (!complete) {
+      return {
+        status: "insufficient-evidence",
+        reason: engine === NATIVE_POSE_ENGINES[0]
+          ? "Core ML needs complete results for every configured case."
+          : "Core ML misses a threshold; the Apple Vision fallback needs complete results for every configured case.",
+      };
+    }
+    if (qualifies(aggregate, thresholds, required.length)) {
+      return {
+        status: "selected",
+        selectedEngine: engine,
+        reason: engine === NATIVE_POSE_ENGINES[0]
+          ? "Core ML meets every controlled-video threshold."
+          : "Core ML misses a threshold; the Apple Vision fallback meets every threshold.",
+      };
+    }
   }
-
-  qualified.sort(compareQualityFirst);
   return {
-    status: "selected",
-    selectedEngine: qualified[0].engine,
-    reason:
-      "Selected lexicographically by identity continuity, recall, foot-point error, review rate, then runtime, memory, and energy.",
+    status: "no-qualified-engine",
+    reason: "Neither Core ML nor the Apple Vision fallback meets the controlled-video acceptance thresholds.",
   };
 }
 
@@ -234,23 +244,6 @@ function qualifies(
     aggregate.meanFootPointError !== null &&
     aggregate.meanFootPointError <= thresholds.maxMeanFootPointError &&
     aggregate.meanNeedsReviewRate <= thresholds.maxNeedsReviewRate;
-}
-
-function compareQualityFirst(
-  a: NativePoseEngineAggregate,
-  b: NativePoseEngineAggregate,
-): number {
-  return firstNonZero([
-    a.identitySwitches - b.identitySwitches,
-    a.trackFragments - b.trackFragments,
-    a.meanMissedPeopleRate - b.meanMissedPeopleRate,
-    nullableAsInfinity(a.meanFootPointError) - nullableAsInfinity(b.meanFootPointError),
-    a.meanNeedsReviewRate - b.meanNeedsReviewRate,
-    nullableAsInfinity(a.meanProcessingSecondsPerVideoMinute) -
-      nullableAsInfinity(b.meanProcessingSecondsPerVideoMinute),
-    nullableAsInfinity(a.peakMemoryMB) - nullableAsInfinity(b.peakMemoryMB),
-    energyRank(a.energyImpact) - energyRank(b.energyImpact),
-  ]) || a.engine.localeCompare(b.engine);
 }
 
 function normalizePoint(
@@ -405,12 +398,4 @@ function worstEnergyImpact(values: NativePoseEnergyImpact[]): NativePoseEnergyIm
 
 function energyRank(value: NativePoseEnergyImpact): number {
   return { unknown: 4, high: 3, medium: 2, low: 1 }[value];
-}
-
-function firstNonZero(values: number[]): number {
-  return values.find((value) => value !== 0 && !Number.isNaN(value)) ?? 0;
-}
-
-function nullableAsInfinity(value: number | null): number {
-  return value ?? Infinity;
 }

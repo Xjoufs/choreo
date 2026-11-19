@@ -31,7 +31,7 @@ function createAnalysis(
   applicationStatus: AutoFormationAnalysisRun["applicationStatus"],
 ): AutoFormationAnalysisRun {
   return {
-    engine: "mediapipe",
+    engine: "coreml",
     platform: "ios",
     model: "test",
     sampleFps: 1,

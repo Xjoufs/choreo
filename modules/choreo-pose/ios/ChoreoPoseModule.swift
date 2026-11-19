@@ -54,7 +54,7 @@ public class ChoreoPoseModule: Module {
     }
     guard let engineName = request["engine"] as? String,
           let engine = NativePoseEngine(rawValue: engineName) else {
-      throw ChoreoPoseError.invalidRequest("engine must be vision-2d, mediapipe or coreml.")
+      throw ChoreoPoseError.invalidRequest("engine must be coreml or vision-2d.")
     }
     PoseDebugRecorder.shared.begin(
       enabled: request["debug"] as? Bool ?? false, engine: engine.rawValue, uri: uri
@@ -66,28 +66,15 @@ public class ChoreoPoseModule: Module {
         max(Int(ceil(durationSeconds * VideoDetectionExporter.detectionFps)), 1)
       )
     }
-    let detector = try makeDetector(engine: engine, expectedPeople: 8, selectsTargets: true)
+    let detector = try makeDetector(engine: engine)
     return try VideoDetectionExporter.run(asset: asset, uri: uri, engine: engine, detector: detector)
   }
 
-  private static func makeDetector(
-    engine: NativePoseEngine,
-    expectedPeople: Int,
-    selectsTargets: Bool
-  ) throws -> NativePoseDetector {
+  /// coreml 是正式引擎；vision-2d 是后备（不需要打包模型，模型缺失或要对照时用）。
+  private static func makeDetector(engine: NativePoseEngine) throws -> NativePoseDetector {
     switch engine {
     case .vision2D:
       return VisionPoseDetector()
-    case .mediaPipe:
-      #if canImport(MediaPipeTasksVision)
-      return try MediaPipePoseDetector(
-        modelURL: poseModelURL(),
-        expectedPeople: expectedPeople,
-        selectsTargets: selectsTargets
-      )
-      #else
-      throw ChoreoPoseError.mediaPipeUnavailable
-      #endif
     case .coreml:
       return try CoreMLPoseDetector()
     }
@@ -99,27 +86,10 @@ public class ChoreoPoseModule: Module {
     }
     return URL(fileURLWithPath: uri)
   }
-
-  private static func poseModelURL() throws -> URL {
-    let moduleBundle = Bundle(for: ChoreoPoseModule.self)
-    if let resourceBundleURL = moduleBundle.url(forResource: "ChoreoPose", withExtension: "bundle"),
-       let resourceBundle = Bundle(url: resourceBundleURL),
-       let modelURL = resourceBundle.url(forResource: "pose_landmarker_lite", withExtension: "task") {
-      return modelURL
-    }
-    if let modelURL = moduleBundle.url(forResource: "pose_landmarker_lite", withExtension: "task")
-      ?? Bundle.main.url(forResource: "pose_landmarker_lite", withExtension: "task") {
-      return modelURL
-    }
-    throw ChoreoPoseError.modelMissing
-  }
 }
 
 private enum ChoreoPoseError: Error {
   case invalidRequest(String)
-  case invalidVideo
-  case mediaPipeUnavailable
-  case modelMissing
 }
 
 extension ChoreoPoseError: LocalizedError {
@@ -127,12 +97,6 @@ extension ChoreoPoseError: LocalizedError {
     switch self {
     case .invalidRequest(let message):
       return message
-    case .invalidVideo:
-      return "Video duration could not be read for native pose analysis."
-    case .mediaPipeUnavailable:
-      return "MediaPipeTasksVision is not linked. Build an iOS development build with the ChoreoPose module."
-    case .modelMissing:
-      return "pose_landmarker_lite.task is missing. Add it to modules/choreo-pose/ios/Resources before building iOS."
     }
   }
 }

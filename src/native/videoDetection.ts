@@ -163,7 +163,7 @@ export function normalizeVideoDetectionResponse(
   }
   frames.sort((a, b) => a.timestamp - b.timestamp);
 
-  const engine = response.engine === "vision-2d" || response.engine === "mediapipe" || response.engine === "coreml"
+  const engine = response.engine === "vision-2d" || response.engine === "coreml"
     ? response.engine : requestedEngine;
   return {
     source: "native",

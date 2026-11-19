@@ -323,11 +323,10 @@ export function importProjectJSON(
 function normalizePersistedAutoAnalysis(
   analysis: AutoFormationAnalysisRun,
 ): AutoFormationAnalysisRun {
-  const engine: NativePoseEngine = analysis.engine === "coreml"
-    ? "coreml"
-    : analysis.engine === "vision-2d" || analysis.model?.toLowerCase().includes("vision")
-      ? "vision-2d"
-      : "mediapipe";
+  // 2026-11 起只有 coreml 和 vision-2d；更早的 MediaPipe 记录不再支持，按正式引擎标。
+  const engine: NativePoseEngine = analysis.engine === "vision-2d" || analysis.model?.toLowerCase().includes("vision")
+    ? "vision-2d"
+    : "coreml";
   const normalizedResponse = normalizeNativePoseAnalysisResponse(analysis, engine);
   const segments = Array.isArray(analysis.segments)
     ? analysis.segments.map(normalizeReviewable)

@@ -2,7 +2,6 @@ import CoreGraphics
 
 enum NativePoseEngine: String {
   case vision2D = "vision-2d"
-  case mediaPipe = "mediapipe"
   case coreml = "coreml"
 }
 

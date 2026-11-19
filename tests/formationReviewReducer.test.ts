@@ -49,7 +49,7 @@ function createState(): ChoreographyState {
     expectedPeople: 2,
     linkedFormationId: "f-1",
     lastRun: {
-      engine: "ios-mediapipe" as const,
+      engine: "ios-coreml" as const,
       rawDetected: 2,
       accepted: 2,
       degraded: 0,
@@ -100,7 +100,7 @@ function createState(): ChoreographyState {
     calibration: null,
     selectedFormationId: "f-1",
     autoAnalysis: {
-      engine: "mediapipe",
+      engine: "coreml",
       platform: "ios",
       model: "test",
       sampleFps: 1,

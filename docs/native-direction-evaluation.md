@@ -2,50 +2,43 @@
 
 ## Current decision
 
-On-device iOS analysis is the only active recognition direction. Apple Vision 2D and MediaPipe iOS share one normalized pose contract and one native identity tracker. Neither engine is the production default yet.
+On-device iOS analysis is the only active recognition direction. The Core ML engine (`coreml`, the in-house `pose-960` model) is the production default. Apple Vision 2D (`vision-2d`) is the fallback: it needs no bundled model and is used only if Core ML misses the T-104 thresholds. MediaPipe was removed on 2026-11-19.
 
 The target flow is:
 
-`import -> detect -> native track IDs -> formations/transitions -> review -> edit/confirm -> save/export -> reopen`
+`import -> native per-frame detection -> naming (role numbers) -> offline identity in TypeScript -> formations/transitions -> review -> edit/confirm -> save/export -> reopen`
 
 ## Implemented boundary
 
-- `NativePoseEngine` is `vision-2d | mediapipe`.
-- Both engines output `trackId`, `trackingState`, `identityConfidence`, bbox corners, `footPoint`, keypoint `score`, `identityBreaks`, and `needsReview`.
-- `VNTrackObjectRequest` and `VNSequenceRequestHandler` own cross-frame identity continuity.
-- TypeScript maps native track IDs to formation dancers without reassigning identities by nearest position.
-- Formation editing, calibration, transitions, undo/redo, and `.dance` persistence share the same native-analysis result.
-- Older persisted frames are migrated and marked for review rather than treated as trusted identity output.
+- `NativePoseEngine` is `coreml | vision-2d`.
+- Native code only detects people: `detectVideo` samples the video (10 Hz, detection score floor 0.3) and returns per-frame bboxes, foot points and keypoints in one normalized contract for both engines. `extractVideoFrame` supplies stills for naming.
+- Identity is assigned offline in TypeScript (`src/cv/identity/*`, `src/cv/identityAnalysis.ts`) from the user's role-number naming, not by a native tracker.
+- Formation editing, calibration, transitions, undo/redo, and `.dance` persistence share the same analysis result. Uncertain formations and transitions carry `needsReview` for the user to confirm.
 
-Apple Vision uses `VNDetectHumanBodyPoseRequest` for multi-person 2D observations. MediaPipe uses Pose Landmarker in video mode; native tracking discards detector array order before identity assignment.
+The Core ML engine fails with an explicit error when `pose-960.mlmodelc` is missing from the resource bundle; it does not fall back to Vision on its own. The engine is chosen at build time by `EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE` (see `eas.json`).
 
-`MediaPipeTasksVision` is pinned to `0.10.14` in the local module podspec. Revalidate this pin before any native dependency upgrade.
-
-## Paired evaluation
+## Evaluation
 
 The repository stores manifests and aggregate results, not raw videos or detailed annotations:
 
 - `docs/native-pose-evaluation-config.json`: ten-case manifest and acceptance thresholds.
-- `docs/native-pose-evaluation-results.json`: paired device-run records and engine decision.
+- `docs/native-pose-evaluation-results.json`: device-run records and engine decision.
 - `docs/native-pose-pre-evaluation-config.json`: preliminary supplied-asset inventory.
 - `docs/native-pose-pre-evaluation-worklist.csv`: annotation worklist.
 
-Selection is quality-first and lexicographic:
+The decision is Core ML first (`selectNativePoseEngine` in `tools/evaluation/nativePoseEvaluation.ts`):
 
-1. identity switches and track fragmentation;
-2. expected-person recall;
-3. normalized foot-point error;
-4. review rate;
-5. processing time, peak memory, and energy impact.
+1. Core ML needs complete results for every configured case. If it meets every threshold (identity switches, missed-people rate, foot-point error, review rate), it is selected.
+2. Only if Core ML misses a threshold are Apple Vision results needed; Vision is selected if it meets every threshold.
+3. Otherwise analysis remains experimental.
 
-There is no composite score. If neither engine passes the thresholds, analysis remains experimental.
+There is no composite score. Processing time, peak memory and energy impact are recorded for every engine but are not thresholds.
 
 ## T-104 completion gate
 
-T-104 is complete only when a signed development build runs on a physical iPhone, both engines have paired real-video evidence, and the retained product flow succeeds through project reopen. Windows checks and mock output cannot close this gate.
+T-104 is complete only when a signed Core ML build runs on a physical iPhone, Core ML (and, if it misses a threshold, Apple Vision) has real-video evidence, and the retained product flow succeeds through project reopen. Windows checks and mock output cannot close this gate.
 
 ## Primary references
 
+- [Core ML](https://developer.apple.com/documentation/coreml)
 - [Apple Vision 2D body pose](https://developer.apple.com/documentation/vision/vndetecthumanbodyposerequest)
-- [Apple Vision object tracking](https://developer.apple.com/documentation/vision/vntrackobjectrequest)
-- [MediaPipe iOS Pose Landmarker sample](https://github.com/google-ai-edge/mediapipe-samples/tree/main/examples/pose_landmarker/ios)

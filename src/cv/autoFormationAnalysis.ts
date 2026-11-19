@@ -142,8 +142,7 @@ export function buildAutoFormationAnalysisRun(
     expectedPeople,
     linkedFormationId: segment.linkedFormationId,
     lastRun: {
-      engine: options.engine === "vision-2d" ? "ios-vision-2d"
-        : options.engine === "coreml" ? "ios-coreml" : "ios-mediapipe",
+      engine: options.engine === "vision-2d" ? "ios-vision-2d" : "ios-coreml",
       model: options.model,
       rawDetected: segment.detectedPeople,
       accepted: segment.dancers.length,

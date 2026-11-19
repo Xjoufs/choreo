@@ -8,7 +8,7 @@ function assertEqual<T>(actual: T, expected: T, message: string): void {
 }
 
 const autoAnalysis: AutoFormationAnalysisRun = {
-  engine: "mediapipe",
+  engine: "coreml",
   platform: "ios",
   model: "mock-native-pose",
   sampleFps: 1,
@@ -126,7 +126,7 @@ const legacy = importProjectJSON(JSON.stringify({
   formations: [],
   autoAnalysis: {
     platform: "ios",
-    model: "mediapipe-pose-landmarker",
+    model: "legacy-pose-landmarker",
     sampleFps: 1,
     expectedPeople: 1,
     frames: [{
@@ -147,7 +147,7 @@ const legacy = importProjectJSON(JSON.stringify({
   },
 }));
 
-assertEqual(legacy?.autoAnalysis?.engine, "mediapipe", "legacy native run receives an engine label");
+assertEqual(legacy?.autoAnalysis?.engine, "coreml", "a run without a known engine is labelled with the production engine");
 assertEqual(legacy?.autoAnalysis?.frames[0].persons[0].trackId, "pose-0", "legacy string pose id remains a string track id");
 assertEqual(legacy?.autoAnalysis?.frames[0].persons[0].bbox.x2, 40, "legacy project bbox migrates to x2");
 assertEqual(legacy?.autoAnalysis?.frames[0].needsReview, true, "legacy identity migration requires review");

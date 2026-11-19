@@ -3,7 +3,7 @@
   "mediaPolicy": "Raw videos and frame annotations remain external to Git. Only this manifest and aggregate results are committed.",
   "annotationWorkflow": "CVAT video tracks with stable dancer identities and foot-point labels",
   "coordinateSpace": "normalized-image",
-  "engines": ["vision-2d", "mediapipe"],
+  "engines": ["coreml", "vision-2d"],
   "cases": [
     {
       "caseId": "case-01",

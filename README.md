@@ -16,7 +16,7 @@ The browser build is a Windows layout and state-flow preview, not a product targ
 
 The JavaScript/TypeScript app, native-module source, native resources, EAS inputs, and retained regression suites are verifiable on Windows. The remaining delivery milestone is the signed physical-iPhone T-104 evidence gate described in [docs/product-status.md](docs/product-status.md).
 
-Automatic formation analysis is experimental. Apple Vision 2D and MediaPipe remain explicit build profiles until paired real-video device evidence selects a production default.
+Automatic formation analysis is experimental. The Core ML engine (`coreml`, the in-house `pose-960` model) is the production default; Apple Vision 2D (`vision-2d`) stays as the fallback build profile until physical-iPhone T-104 evidence confirms Core ML.
 
 The complete pre-consolidation repository is recoverable from checkpoint commit `89d70f9`.
 
@@ -40,33 +40,33 @@ To verify the production Web bundle used for this preview:
 npx.cmd expo export --platform web --output-dir .tmp-web-export
 ```
 
-This preview exercises the shared editor, formation generation, timeline, persistence, and `.dance` flow. It does not execute Swift, Apple Vision, MediaPipe iOS, code signing, or real-device media behavior.
+This preview exercises the shared editor, formation generation, timeline, persistence, and `.dance` flow. It does not execute Swift, Core ML, Apple Vision, code signing, or real-device media behavior.
 
 ## iOS development build
 
-The local `choreo-pose` Expo module requires a custom native build; Expo Go cannot load it. The `development` profile is a development client for Metro-driven development sessions, while the standalone `preview` profile embeds the app bundle for installation without Metro or a connected development computer. The default development profile embeds Apple Vision 2D explicitly:
+The local `choreo-pose` Expo module requires a custom native build; Expo Go cannot load it. The `development` profile is a development client for Metro-driven development sessions, while the standalone `preview` profile embeds the app bundle for installation without Metro or a connected development computer. The default development profile embeds the Apple Vision 2D fallback explicitly:
 
 ```powershell
 npx.cmd eas-cli build --platform ios --profile development
 ```
 
-Use the paired profile for a separate MediaPipe evidence build:
+Use the Core ML profile for the production engine:
 
 ```powershell
-npx.cmd eas-cli build --platform ios --profile development-mediapipe
+npx.cmd eas-cli build --platform ios --profile development-coreml
 ```
 
 An internal iOS device build requires Apple signing and a registered device. After installation, enable Developer Mode when iOS requests it.
 
-The MediaPipe model must remain present and non-empty at:
+The Core ML model is not tracked in git. It must be present before any build, and `scripts/check-coreml-model.mjs` (run as `eas-build-pre-install`) checks its bytes and SHA-256 against the recorded manifest:
 
 ```text
-modules/choreo-pose/ios/Resources/pose_landmarker_lite.task
+modules/choreo-pose/ios/Resources/pose-960.mlpackage
 ```
 
 ## iPhone preview build
 
-Use the Vision preview profile for a signed internal build that runs without Metro or a connected development computer:
+Use the Core ML preview profile for a signed internal build that runs without Metro or a connected development computer:
 
 ```powershell
 npx.cmd eas-cli build --platform ios --profile preview

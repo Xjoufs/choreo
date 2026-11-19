@@ -9,7 +9,7 @@ function assertEqual<T>(actual: T, expected: T, message: string): void {
 const normalized = normalizeNativePoseAnalysisResponse(
   {
     platform: "ios",
-    model: "legacy-mediapipe",
+    model: "legacy-pose",
     sampleFps: 1,
     frames: [
       {
@@ -27,10 +27,10 @@ const normalized = normalizeNativePoseAnalysisResponse(
       },
     ],
   },
-  "mediapipe",
+  "coreml",
 );
 
-assertEqual(normalized.engine, "mediapipe", "response records selected engine");
+assertEqual(normalized.engine, "coreml", "response records selected engine");
 assertEqual(normalized.frames[0].persons[0].trackId, "pose-0", "string identity is preserved");
 assertEqual(normalized.frames[0].persons[0].bbox.x1, 10, "legacy bbox x converts to x1");
 assertEqual(normalized.frames[0].persons[0].bbox.y2, 80, "legacy bbox height converts to y2");
