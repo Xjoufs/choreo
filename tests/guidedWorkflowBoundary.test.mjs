@@ -483,9 +483,12 @@ test("dedicated workspace keeps the stage primary and navigates a continuous for
   assert.doesNotMatch(source, /<Modal/);
   assert.match(source, /const showVideo = videoExpanded && hasVideo;/);
   assert.match(source, /const videoPanel = <VideoPanel variant="compact" fillHeight=\{[^}]*\} onRelinkVideo=\{returnToVideoRelink\}/);
-  assert.match(source, /showVideo \? <View style=\{splitVideo \? styles\.splitVideo : styles\.video\}[\s\S]*?>\{videoPanel\}<\/View> : null/);
+  // 2026-11-22：横屏大屏时视频在左侧卡片里（sideVideo），其余排法仍是上面的视频条；同一个节点，只换样式。
+  assert.match(source, /showVideo \? <View style=\{side \? styles\.sideVideo : styles\.video\}>\{videoPanel\}<\/View> : null/);
   assert.match(source, /<FormationEditor workspace showToolbar=\{false\} showFooter=\{false\} formationStrip=\{formationStrip\}/);
-  assert.match(source, /const formationStrip = <ScrollView[^>]*horizontal/);
+  // 横屏大屏时队形列表在左侧卡片里竖着排（formation-side-list），舞台下面不再重复一条；其余排法还是舞台下的横向队形条。
+  assert.match(source, /const formationStrip = side \? null : <ScrollView[^>]*horizontal/);
+  assert.match(source, /const formationList = side \? <View testID="formation-side-list"/);
   assert.match(source, /formations\.map/);
   assert.match(source, /router\.replace\(\{\s*pathname:\s*"\/formation\/\[formationId\]"/);
   assert.doesNotMatch(

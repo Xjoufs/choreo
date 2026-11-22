@@ -12,6 +12,10 @@
     "ignoreDeprecations": "6.0",
     // TS 6 no longer pulls in every @types package by default.
     "types": ["node"],
+    // RN 0.88 只在 package.json 的 exports 里给类型；Node10 解析不看 exports，会一路往上找到
+    // 别处的 node_modules（本机 C:\Users\<用户>\node_modules 里有一份 RN 0.86），用错版本的类型报 36 个 JSX 错、
+    // 让 build:tests 退出 2，所有 test:* 都跑不起来。钉到本项目自己的 RN 类型。
+    "paths": { "react-native": ["./node_modules/react-native/types_generated/index.d.ts"] },
     "strict": false,
     "target": "es2020",
     "jsx": "react-jsx",

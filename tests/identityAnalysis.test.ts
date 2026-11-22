@@ -587,7 +587,7 @@ test("native failures are told in Chinese with a next step; Chinese messages pas
 });
 
 // ---- 2026-11-14：一直在走位的片段不会自动出队形；用户可以把任意一刻存成队形 ----
-import { formationGaps, snapshotFormationAt, withSnapshotFormation } from "../src/cv/identityAnalysis";
+import { formationGaps } from "../src/cv/identityAnalysis";
 
 test("a moment in the middle of a move can be saved as a formation from what was recognised there", () => {
   // 0–6 秒一排；6–10 秒走位；10–16 秒 2-1-2。
@@ -597,11 +597,14 @@ test("a moment in the middle of a move can be saved as a formation from what was
   const run = fiveRun(detection);
   assert.equal(run.formations.length, 2);
   assert.deepEqual(formationGaps(run, 3), [{ start: 6, end: 10 }]);
-  assert.deepEqual(snapshotFormationAt(run, null, 3), { failure: "inside-formation" });
+  // 3 秒在第一个队形的站定段里：不新建，改成替换那个队形（见下面 2026-11-22 的测试）。
+  const held = planMomentSave(run, run.formations, null, 3, 0.5);
+  assert.ok("kind" in held && held.kind === "replace" && held.target === run.formations[0]);
 
-  const added = withSnapshotFormation(run, null, 8.2);
-  assert.ok(!("failure" in added));
-  if ("failure" in added) return;
+  const plan = planMomentSave(run, run.formations, null, 8.2, 0.5);
+  assert.ok("kind" in plan && plan.kind === "insert");
+  if (!("kind" in plan) || plan.kind !== "insert") return;
+  const added = withMomentInserted(run, plan);
   assert.deepEqual(added.run.formations.map((formation) => formation.videoTime), [run.formations[0].videoTime, 8, run.formations[1].videoTime]);
   assert.deepEqual(added.run.formations.map((formation) => formation.name.split(" · ")[0]), ["队形 1", "队形 2", "队形 3"]);
   const snap = added.run.formations[1];
@@ -616,7 +619,7 @@ test("a moment in the middle of a move can be saved as a formation from what was
   // 有人没编号的时刻存不了。
   const partial = { ...run, frames: run.frames.map((frame) => frame.timestamp === 8
     ? { ...frame, persons: frame.persons.filter((person) => person.targetDancerId !== 4) } : frame) };
-  assert.deepEqual(snapshotFormationAt(partial, null, 8), { failure: "not-everyone-visible" });
+  assert.deepEqual(planMomentSave(partial, partial.formations, null, 8, 0.5), { failure: "not-everyone-visible" });
 });
 
 // ---- 2026-11-14：原地跳动的队形、被挡住一两帧的队形、一路纵队 ----
@@ -723,4 +726,76 @@ test("编号没把握的人：站定时段里多半帧没有直接编号（排�
   };
   assert.deepEqual([...identityDoubts(guessed).values()], [[2]]);
   assert.equal(identityDoubts({ ...guessed, identity: undefined }).size, 0);
+});
+
+// ---- 2026-11-22：「存此刻」停在已有队形上时替换它，不再静默不存 ----
+import { formationOwningMoment, planMomentSave, withFormationDancers, withMomentInserted } from "../src/cv/identityAnalysis";
+
+function rowThenMoveThenTwoOneTwo() {
+  // 0–6 秒一排；6–10 秒走位；10–16 秒 2-1-2（和上面「走位中的一刻」同一段）。
+  const rowY = [860, 860, 860, 860, 860];
+  const xY = [880, 840, 860, 840, 880];
+  return fiveRun(scene(16, (t) => XS.map((x, i) => [lerp(x, x + (i % 2 ? -500 : 500), (t - 6) / 4), lerp(rowY[i], xY[i], (t - 6) / 4)])));
+}
+
+test("save-this-moment on a recognised formation replaces that formation with this moment's positions, keeping names and colours", () => {
+  const run = rowThenMoveThenTwoOneTwo();
+  const target = run.formations[0];
+  // 用户改过名字、颜色，还手动加了一个 6 号：替换只换位置。
+  const edited = { ...target, dancers: [
+    ...target.dancers.map((dancer) => dancer.id === 2 ? { ...dancer, name: "小雨", color: "#EB5757", x: 5, y: 5 } : { ...dancer, x: 5, y: 5 }),
+    { id: 6, name: "6", x: 90, y: 90 },
+  ] };
+  const plan = planMomentSave(run, [edited, run.formations[1]], null, 3, 0.5);
+  assert.ok("kind" in plan && plan.kind === "replace", JSON.stringify(plan).slice(0, 120));
+  if (!("kind" in plan) || plan.kind !== "replace") return;
+  assert.equal(plan.target.formationId, target.formationId);
+  const byId = new Map(plan.dancers.map((dancer) => [dancer.id, dancer]));
+  assert.deepEqual([...byId.keys()].sort(), [1, 2, 3, 4, 5, 6]);
+  for (const original of target.dancers) {
+    // 位置取 3 秒这一刻识别到的（这段一直站着，所以和识别出来的队形一致），不是被改坏的 (5, 5)。
+    assert.deepEqual([byId.get(original.id)!.x, byId.get(original.id)!.y], [original.x, original.y], `${original.id} 号`);
+  }
+  assert.equal(byId.get(2)!.name, "小雨");
+  assert.equal(byId.get(2)!.color, "#EB5757");
+  assert.deepEqual([byId.get(6)!.x, byId.get(6)!.y], [90, 90], "this moment does not know the hand-added dancer: leave them where they are");
+
+  // 预览里替换：只动这一个队形，形状和自动名字跟着站位走。
+  const replaced = withFormationDancers(run, target.formationId, plan.dancers);
+  assert.equal(replaced.formations[1], run.formations[1]);
+  assert.equal(replaced.formations[0].dancers, plan.dancers);
+  assert.equal(withFormationDancers(run, "missing", plan.dancers), run);
+});
+
+test("save-this-moment at a hand-added formation's time (no recognised hold) replaces it instead of being silently dropped", () => {
+  // 真机 2026-11-22：作品里有一个用「存此刻」加的「新队形 0:13」（作品里的队形没有站定段），视频停在 0:13 再点「存此刻」，
+  // 新建会被 reducer 以「同一时刻已有队形」拒绝，界面上什么也不发生。
+  const run = rowThenMoveThenTwoOneTwo();
+  const manual = { formationId: "form-1", name: "新队形 0:08", videoTime: 8, dancers: [{ id: 1, name: "1", x: 1, y: 1 }], isAIGenerated: false, isManuallyEdited: true };
+  const formations = [run.formations[0], manual, run.formations[1]];
+  assert.equal(formationOwningMoment(formations, run.segments, 8.2, 0.5), manual);
+  const plan = planMomentSave(run, formations, null, 8.2, 0.5);
+  assert.ok("kind" in plan && plan.kind === "replace");
+  if (!("kind" in plan) || plan.kind !== "replace") return;
+  assert.equal(plan.target, manual);
+  assert.equal(plan.dancers.length, 5);
+});
+
+test("save-this-moment in a gap still inserts a new formation; an unrecognised moment still refuses with a reason", () => {
+  const run = rowThenMoveThenTwoOneTwo();
+  const plan = planMomentSave(run, run.formations, null, 8.2, 0.5);
+  assert.ok("kind" in plan && plan.kind === "insert");
+  if (!("kind" in plan) || plan.kind !== "insert") return;
+  const added = withMomentInserted(run, plan);
+  assert.deepEqual(added.run.formations.map((formation) => formation.videoTime), [run.formations[0].videoTime, 8, run.formations[1].videoTime]);
+  assert.equal(added.formationId, plan.formation.formationId);
+
+  // 一个队形被删掉以后，它的站定段不再挡着：这一刻可以新建。
+  const freed = planMomentSave(run, [run.formations[1]], null, 3, 0.5);
+  assert.ok("kind" in freed && freed.kind === "insert");
+
+  const partial = { ...run, frames: run.frames.map((frame) => frame.timestamp === 3
+    ? { ...frame, persons: frame.persons.filter((person) => person.targetDancerId !== 4) } : frame) };
+  assert.deepEqual(planMomentSave(partial, run.formations, null, 3, 0.5), { failure: "not-everyone-visible" });
+  assert.deepEqual(planMomentSave({ ...run, identity: undefined }, run.formations, null, 3, 0.5), { failure: "not-identity" });
 });

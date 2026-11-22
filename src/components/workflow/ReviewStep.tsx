@@ -40,8 +40,11 @@ export interface ReviewStepProps {
   onRejectFormation?: (formationId: string) => void;
   onOpenFormation: (formationId: string) => void;
   onCreateFormation: () => void;
-  /** 把视频此刻存成一个队形（用这一刻识别到的位置）。 */
-  onSnapshotFormation?: () => void;
+  /**
+   * 「存此刻」：把视频此刻识别到的位置存成队形（这一刻已经属于某个队形时由上层问一句再替换它）。
+   * 存好后上层调用 select(formationId)，复核页停到这个队形上。
+   */
+  onSnapshotFormation?: (select: (formationId: string) => void) => void;
   onConfirmFormationReview: (formationId: string) => void;
   onConfirmTransitionReview: (transitionId: string) => void;
   onRelinkVideo: () => void;
@@ -306,6 +309,11 @@ export default function ReviewStep({
       (state.calibration?.calibrated ? "" : " 尚未校准舞台，当前只是画面投影，不是准确俯视位置。"),
   } : null;
 
+  /** 存好以后停到那个队形上（不动视频）：存了什么一眼看得见，计数「4/30」也跟着变。 */
+  const showSaved = useCallback((formationId: string) => {
+    setSelectedItemId(formationId);
+    setDetailsExpanded(false);
+  }, []);
   const canSnapshot = Boolean(displayedAnalysis?.identity && hasPlayableVideo && onSnapshotFormation && formations.length > 0);
   const editSelected = selectedFormation
     ? onEditFormation
@@ -503,7 +511,7 @@ export default function ReviewStep({
           onReject={onRejectFormation && selectedFormation
             ? () => onRejectFormation(selectedFormation.formationId) : undefined}
           onEdit={editSelected}
-          onSnapshot={canSnapshot ? onSnapshotFormation : undefined}
+          onSnapshot={canSnapshot ? () => onSnapshotFormation?.(showSaved) : undefined}
           onCreate={canApplyAnalysis ? undefined : onCreateFormation}
         />
         </>)}

@@ -280,7 +280,11 @@ export function useFormationEditor(
    * 将客户端视口坐标（clientX/clientY）映射到 viewBox (0–100) 空间。
    *
    * Web：使用 getBoundingClientRect（document-relative → viewport-relative 一致）。
-   * Native：降级使用 measureInWindow + screenToStage。
+   * Native：用触点相对舞台的 locationX/Y；没有时退回 measureInWindow 量到的位置。
+   *
+   * 按 Platform.OS 分，不能按“有没有 getBoundingClientRect”分：RN 0.82 起（Expo SDK 58 = RN 0.88）
+   * 原生视图的 ref 也有 getBoundingClientRect，而原生触摸事件没有 clientX、全局 window 没有 scrollX，
+   * 走网页分支会算出 NaN、每一下触摸都被当成落在舞台外面，舞者一个都拖不动。
    */
   const screenToViewBox = useCallback(
     (
@@ -293,7 +297,7 @@ export function useFormationEditor(
       const el = stageRef.current;
 
       // Web: getBoundingClientRect
-      if (el && typeof (el as any).getBoundingClientRect === 'function') {
+      if (Platform.OS === 'web' && el && typeof (el as any).getBoundingClientRect === 'function') {
         const rect = (el as any).getBoundingClientRect() as DOMRect;
         if (rect.width <= 0 || rect.height <= 0) return null;
 

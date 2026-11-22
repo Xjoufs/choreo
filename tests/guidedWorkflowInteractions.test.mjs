@@ -1382,3 +1382,134 @@ test("turning the iPad or opening / closing an iPhone Duo keeps the same review 
   assert.deepEqual(openDuo.places, phone.places, "the video and stage are not rebuilt when the layout changes");
   assert.equal(openDuo.scrolls, false);
 });
+
+// ---- 2026-11-22：复核页「存此刻」——真机上点了没反应 ----
+
+/** 用真的身份流程做一段 5 人的识别结果：0–6 秒一排，6–10 秒走位，10–16 秒 2-1-2。 */
+function fivePeopleRun(h) {
+  const { buildAnchoredAnalysisRun } = h.load("src/cv/identityAnalysis.ts");
+  const XS = [400, 700, 1000, 1300, 1600];
+  const lerp = (a, b, k) => a + (b - a) * Math.max(0, Math.min(1, k));
+  const frames = [];
+  for (let step = 0; step < 160; step++) {
+    const t = step / 10;
+    frames.push({ timestamp: t, detections: XS.map((x0, i) => {
+      const x = lerp(x0, x0 + (i % 2 ? -500 : 500), (t - 6) / 4);
+      const bottom = lerp(860, [880, 840, 860, 840, 880][i], (t - 6) / 4);
+      return { bbox: { x1: x - 60, y1: bottom - 400, x2: x + 60, y2: bottom }, score: 0.9, footPoint: { x, y: bottom - 12 }, hist: null, valid: null };
+    }) });
+  }
+  const detection = { source: "native", engine: "coreml", platform: "ios", model: "pose-960-coreml", detectionFps: 10,
+    durationSeconds: 16, imageSize: { width: 1920, height: 1080 }, frames };
+  return buildAnchoredAnalysisRun({ sampleFps: 1, detection, inputUri: "file:///dance.mov", expectedPeople: 5,
+    labels: frames.flatMap((frame, pos) => frame.detections.map((_d, det) => ({ pos, det, dancer: det + 1, source: "appearance" }))),
+    anchorTimes: [0], usableClicks: [5], consistencyCuts: 0, precheck: { S: null, C: 0, U: 0, X: 0, comparablePairs: 0 },
+    tier: "fair", targetPoints: [1, 2, 3, 4, 5].map((n) => ({ x: n / 6, y: 0.5 })), calibration: null });
+}
+
+function appliedReview() {
+  const h = harness({ ...harness().state, videoStatus: "loaded", videoInfo: { uri: "file:///dance.mov", duration: 16, width: 1920, height: 1080 } },
+    { platform: "ios" });
+  const run = fivePeopleRun(h);
+  h.dispatch({ type: "APPLY_AUTO_FORMATION_ANALYSIS", payload: run, replaceExisting: true });
+  const screen = h.load("src/screens/GuidedProjectEditor.tsx").default;
+  const selected = [];
+  const saveThisMoment = (time) => {
+    h.editor.currentTime = time;
+    find(h.render(screen), (node) => node.type === "ReviewStep").props.onSnapshotFormation((id) => selected.push(id));
+  };
+  const pressAlert = (label) => {
+    const button = h.alerts.at(-1)[2]?.find((item) => item.text === label);
+    assert.ok(button, `alert offers ${label}`);
+    button.onPress?.();
+  };
+  return { h, run, selected, saveThisMoment, pressAlert };
+}
+
+test("save-this-moment on a moment that already has a formation asks to replace it, instead of doing nothing", () => {
+  const { h, run, selected, saveThisMoment, pressAlert } = appliedReview();
+  assert.equal(h.state.choreography.formations.length, 2);
+
+  // 走位中的 8.2 秒还没有队形：新建一个，复核页停到它上面。
+  saveThisMoment(8.2);
+  assert.equal(h.alerts.length, 0);
+  assert.equal(h.state.choreography.formations.length, 3);
+  const added = h.state.choreography.formations[1];
+  assert.equal(added.videoTime, 8);
+  assert.deepEqual(selected, [added.formationId], "the review moves to what was just saved");
+
+  // 真机上的情形：视频还停在刚加的「新队形」上，再点「存此刻」。以前 reducer 以「同一时刻已有队形」静默拒绝，什么都不发生。
+  saveThisMoment(8.2);
+  assert.match(h.alerts.at(-1)[0], /用此刻的站位替换这个队形/);
+  assert.match(h.alerts.at(-1)[1], new RegExp(added.name));
+  assert.equal(h.state.choreography.formations.length, 3, "nothing changes before the user says so");
+  pressAlert("替换");
+  assert.equal(h.state.choreography.formations.length, 3, "replacing never adds a formation");
+  assert.equal(h.actions.at(-1).type, "UPDATE_FORMATION_DANCERS");
+  assert.deepEqual(selected, [added.formationId, added.formationId]);
+
+  // 识别出来的队形站位被改坏了：停在它的站定段里点「存此刻」→ 替换，回到这一刻识别到的位置，名字不变。
+  const first = h.state.choreography.formations[0];
+  h.dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: first.formationId,
+    dancers: first.dancers.map((dancer) => ({ ...dancer, name: dancer.id === 3 ? "小雨" : dancer.name, x: 5, y: 5 })) } });
+  saveThisMoment(3);
+  pressAlert("替换");
+  const fixed = h.state.choreography.formations.find((formation) => formation.formationId === first.formationId);
+  assert.deepEqual(fixed.dancers.map((dancer) => [dancer.id, dancer.x, dancer.y]),
+    run.formations[0].dancers.map((dancer) => [dancer.id, dancer.x, dancer.y]));
+  assert.equal(fixed.dancers.find((dancer) => dancer.id === 3).name, "小雨");
+
+  // 取消：什么都不改。
+  const before = h.state.choreography.formations;
+  saveThisMoment(3);
+  pressAlert("取消");
+  assert.equal(h.state.choreography.formations, before);
+});
+
+test("save-this-moment in a preview replaces the preview's formation and leaves the work alone", () => {
+  const h = harness({ ...manualProject(), videoStatus: "loaded", videoInfo: { uri: "file:///dance.mov", duration: 16, width: 1920, height: 1080 } }, { platform: "ios" });
+  const run = fivePeopleRun(h);
+  h.dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: { ...run, applicationStatus: "preview" } });
+  assert.equal(h.state.reviewSource, "preview");
+  const work = h.state.choreography.formations;
+  const screen = h.load("src/screens/GuidedProjectEditor.tsx").default;
+  const selected = [];
+  h.editor.currentTime = 3;
+  find(h.render(screen), (node) => node.type === "ReviewStep").props.onSnapshotFormation((id) => selected.push(id));
+  h.alerts.at(-1)[2].find((item) => item.text === "替换").onPress();
+  assert.equal(h.state.choreography.formations, work, "the work is untouched until the preview is adopted");
+  assert.equal(h.state.analysisPreview.formations.length, run.formations.length);
+  assert.deepEqual(selected, [run.formations[0].formationId]);
+  // 弹窗开着时预览被重算了：按「替换」不再改（不拿旧结果盖新结果）。
+  h.editor.currentTime = 3;
+  find(h.render(screen), (node) => node.type === "ReviewStep").props.onSnapshotFormation(() => {});
+  const stale = h.alerts.at(-1)[2].find((item) => item.text === "替换");
+  h.dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: { ...run, applicationStatus: "preview" } });
+  const fresh = h.state.analysisPreview;
+  h.render(screen);
+  stale.onPress();
+  assert.equal(h.state.analysisPreview, fresh);
+});
+
+test("the review's save-this-moment button hands over a callback that moves the stage to what was saved", () => {
+  const h = harness({ ...manualProject(), reviewSource: "preview",
+    videoStatus: "loaded", videoInfo: { uri: "file:///dance.mov", duration: 16, width: 1920, height: 1080 } },
+  { stubs: { IdentityCorrectionBar: { __esModule: true, default: "IdentityCorrectionBar" },
+    useDancerReference: { useDancerReference: () => null } } });
+  const run = fivePeopleRun(h);
+  h.dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: { ...run, applicationStatus: "preview" } });
+  const [first, last] = [run.formations[0].formationId, run.formations.at(-1).formationId];
+  const step = h.load("src/components/workflow/ReviewStep.tsx").default;
+  let saved = null;
+  const props = { pendingApplication: true, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {}, onRelinkVideo() {},
+    onConfirmFormationReview() {}, onConfirmTransitionReview() {}, onSnapshotFormation: (select) => { saved = select; } };
+  const render = () => { h.render(step, props); return h.render(step, props); };
+  const selected = () => find(render(), (n) => n.type === "FormationReviewSequence").props.selectedItemId;
+  assert.equal(selected(), first);
+  const button = find(render(), (n) => n.props?.accessibilityLabel === "把视频此刻存成一个队形");
+  assert.ok(button, "存此刻 is offered");
+  button.props.onPress();
+  assert.equal(typeof saved, "function");
+  saved(last);
+  assert.equal(selected(), last);
+});

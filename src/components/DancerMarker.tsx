@@ -4,6 +4,9 @@ import { Circle, G, Text as SvgText } from "react-native-svg";
 import type { FormationDancer } from "../types/formation";
 import { dancerDisplayColor } from "../utils/dancerAppearance";
 
+/** 「位置没把握」的虚线圈半径是圆点半径的这么多倍。 */
+export const UNCERTAIN_RING_RATIO = 1.75;
+
 /* ─── Props ────────────────────────────────────────────── */
 
 interface DancerMarkerProps {
@@ -24,7 +27,8 @@ interface DancerMarkerProps {
 function DancerMarker({ dancer, isSelected, workspace = false }: DancerMarkerProps) {
   const fill = dancerDisplayColor(dancer);
   const stroke = isSelected ? "#FFFFFF" : workspace ? fill : "rgba(255,255,255,0.76)";
-  const r = workspace ? 2.3 : isSelected ? 5 : 4;
+  const baseR = workspace ? 2.3 : 4;
+  const r = workspace ? baseR : isSelected ? 5 : baseR;
   const fontSize = workspace ? 2.1 : isSelected ? 4.5 : 4;
 
   return (
@@ -39,14 +43,16 @@ function DancerMarker({ dancer, isSelected, workspace = false }: DancerMarkerPro
         />
       )}
       {dancer.depthUncertain && (
+        // 前后位置没把握的人：一圈橙色虚线，大小跟着圆点走（圆点半径的 1.75 倍，和复核页的舞台一致）。
+        // 以前固定 r=7：编辑页的圆点只有 2.3，圈有三个圆点大，相邻的人圈圈相套、盖住别人的编号。
         <Circle
           cx={dancer.x}
           cy={dancer.y}
-          r={7}
+          r={baseR * UNCERTAIN_RING_RATIO}
           fill="none"
           stroke="#f2a122"
-          strokeWidth={0.9}
-          strokeDasharray="2 1.5"
+          strokeWidth={0.9 * baseR / 4}
+          strokeDasharray={`${2 * baseR / 4} ${1.5 * baseR / 4}`}
         />
       )}
       <Circle

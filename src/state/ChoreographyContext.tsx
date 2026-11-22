@@ -16,7 +16,7 @@ import {
 import { createLocalProjectIdentity } from "./projectIdentity";
 import type { VideoMeta } from "../types/project";
 import { projectDraftFingerprint } from "./projectDraft";
-import { describeRows, regularizeFormation } from "../cv/formationShape";
+import { withShapeOfDancers } from "../cv/formationShape";
 import { swapDancerPlacement, withoutFormation } from "../cv/identityAnalysis";
 
 export { swapDancerPlacement };
@@ -194,34 +194,6 @@ export type ChoreographyAction =
 /** 两个队形的时间至少相差这么多秒；更近就当作同一时刻。 */
 export const FORMATION_MIN_GAP = 0.5;
 
-const SHAPE_LABELS: Partial<Record<NonNullable<Formation["shape"]>, string>> = {
-  row: "一排", column: "一列", diagonal: "斜线", triangle: "三角形", v: "V 字形", "inverted-v": "倒 V 字形", free: "自由队形",
-};
-const NAME_SHAPE_SEPARATOR = " · ";
-
-/**
- * 站位变了以后，让识别出来的队形的形状信息跟上：重算 shape / shapeRows，
- * 名字还是「队形 3 · 2-1-2」这种自动格式时只换 " · " 后面的部分。
- * 没有形状信息的（手动建的）队形、后缀已被用户改掉的名字都不动。
- */
-function withShapeOfDancers(formation: Formation, dancers: FormationDancer[]): Formation {
-  const next = { ...formation, dancers, isManuallyEdited: true };
-  if (formation.shape === undefined) return next;
-  const fitted = regularizeFormation(dancers);
-  const previousLabel = formation.shape === "rows"
-    ? describeRows(formation.shapeRows ?? []) : SHAPE_LABELS[formation.shape];
-  const separator = formation.name.lastIndexOf(NAME_SHAPE_SEPARATOR);
-  const automaticName = separator >= 0 &&
-    formation.name.slice(separator + NAME_SHAPE_SEPARATOR.length) === previousLabel;
-  return {
-    ...next,
-    shape: fitted.shape,
-    shapeRows: fitted.rows,
-    name: automaticName
-      ? formation.name.slice(0, separator + NAME_SHAPE_SEPARATOR.length) + fitted.label
-      : formation.name,
-  };
-}
 
 function withFormationEditHistory(
   state: ChoreographyState,

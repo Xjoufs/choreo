@@ -28,11 +28,17 @@ function harness({ platform = "ios", workspace = false, screen = false, onUndo, 
   const geometry = { x: 30, y: 180, width: 200, height: 200 };
   const listeners = new Map();
   const pencil = { handlers: null };
-  const window = { scrollX: 11, scrollY: 90, addEventListener(name, callback) { listeners.set(name, callback); }, removeEventListener(name) { listeners.delete(name); }, confirm: () => true };
+  // 网页的 window 有滚动位置；React Native 的全局 window 没有 scrollX / scrollY（是 undefined）。
+  const window = {
+    ...(platform === "web" ? { scrollX: 11, scrollY: 90 } : {}),
+    addEventListener(name, callback) { listeners.set(name, callback); }, removeEventListener(name) { listeners.delete(name); }, confirm: () => true,
+  };
+  // RN 0.88（Expo SDK 58）新架构里，原生视图的 ref 是 ReactNativeElement，也有 getBoundingClientRect（相对窗口，含 transform）。
+  // 以前这里只给网页装 getBoundingClientRect，等于按旧版 RN 测原生：真机上的拖动坏了测试却全绿。
   const stage = {
     measureInWindow(callback) { callback(geometry.x, geometry.y, geometry.width, geometry.height); },
     addEventListener() {}, removeEventListener() {},
-    ...(platform === "web" ? { getBoundingClientRect: () => ({ left: geometry.x, top: geometry.y, width: geometry.width, height: geometry.height }) } : {}),
+    getBoundingClientRect: () => ({ x: geometry.x, y: geometry.y, left: geometry.x, top: geometry.y, width: geometry.width, height: geometry.height }),
   };
   const memo = (factory, deps) => {
     const i = cursor++;
@@ -138,7 +144,7 @@ function harness({ platform = "ios", workspace = false, screen = false, onUndo, 
   render();
   (nodes().find((node) => node.props.testID === "formation-stage-touch") ?? nodes().find((node) => node.props.onLayout))?.props.onLayout({ nativeEvent: { layout: geometry } });
   return {
-    render, nodes, dispatch, actions, alerts, haptics, routes, geometry, window, listeners, pencil,
+    render, nodes, dispatch, actions, alerts, haptics, routes, geometry, window, listeners, pencil, stage,
     get state() { return state; }, get handlers() { return handlers; }, get creations() { return creations; },
     dancer() { return state.choreography.formations.find((f) => f.formationId === state.selectedFormationId)?.dancers[0]; },
     marker() { return nodes().find((node) => node.type === "DancerMarker")?.props.dancer; },
@@ -742,25 +748,92 @@ test("Pencil double-tap toggles placing dancers; squeeze opens and closes the to
   assert.equal(h.pencil.handlers, null, "leaving the editor stops listening");
 });
 
-test("iPad: landscape puts the video reference beside the stage; portrait enlarges it; phones keep the small strip", () => {
-  const withVideo = { videoInfo: { uri: "file:///dance.mov", duration: 40, width: 1280, height: 720 }, videoStatus: "loaded" };
-  const landscape = harness({ screen: true, windowSize: { width: 1180, height: 820 }, project: withVideo });
-  const split = landscape.nodes().find((node) => node.props.testID === "formation-editor-split");
-  assert.ok(split, "landscape iPad: video and stage side by side");
-  const [videoPane, editorPane] = landscape.nodes(split).filter((node) => node !== split && node.type === "View" && (node.props.onLayout || node.props.children?.type === "FormationEditor"));
-  assert.equal(landscape.nodes(videoPane).some((node) => node.type === "VideoPanel"), true);
-  assert.equal(landscape.nodes(editorPane).some((node) => node.type === "FormationEditor"), true);
-  videoPane.props.onLayout({ nativeEvent: { layout: { width: 460, height: 600 } } });
-  landscape.render();
-  assert.equal(landscape.nodes().find((node) => node.type === "VideoPanel").props.fillHeight, 259, "the video fills its column width (460 / 16:9)");
+// 2026-11-22：iPad 横屏编辑页重排。以前左栏只有视频（下面空一大块）、右栏舞台从更低的位置开始，左右对不齐。
+// 现在左边一张从顶到底的卡片（这个队形的名字和时间 → 视频 → 全部队形列表），右边整栏是舞台。
+const withVideo = { videoInfo: { uri: "file:///dance.mov", duration: 40, width: 1280, height: 720 }, videoStatus: "loaded" };
+const threeFormations = (video = withVideo) => ({ ...video, choreography: { title: "Piece", formations: [
+  { formationId: "f1", name: "Manual", videoTime: 0, dancers: [{ id: 1, name: "1", x: 50, y: 50 }], isManuallyEdited: true, isAIGenerated: false },
+  { formationId: "f2", name: "队形 2 · 一排", videoTime: 12.5, dancers: [{ id: 1, name: "1", x: 30, y: 50 }], isManuallyEdited: false, isAIGenerated: true, needsReview: true },
+  { formationId: "f3", name: "队形 3 · 一列", videoTime: 30, dancers: [{ id: 1, name: "1", x: 70, y: 50 }], isManuallyEdited: false, isAIGenerated: true },
+] } });
+const order = (h, within, ...predicates) => { const all = h.nodes(within); return predicates.map((predicate) => all.findIndex(predicate)); };
 
-  const portrait = harness({ screen: true, windowSize: { width: 820, height: 1180 }, project: withVideo });
+test("iPad landscape: one full-height card on the left (this formation, video, every formation) beside the stage; nothing left empty under the video", () => {
+  for (const windowSize of [{ width: 1194, height: 834 }, { width: 1180, height: 820 }, { width: 1366, height: 1024 }, { width: 951, height: 669 }]) {
+    const label = `${windowSize.width}x${windowSize.height}`;
+    const h = harness({ screen: true, windowSize, project: threeFormations() });
+    const split = h.nodes().find((node) => node.props.testID === "formation-editor-split");
+    assert.ok(split, `${label}: two columns`);
+    assert.equal(split.props.style.flexDirection, "row");
+    const [panel, editorPane] = [split.props.children].flat().filter((child) => child && typeof child === "object");
+    assert.equal(panel.props.testID, "formation-side-panel");
+    assert.equal(h.nodes(editorPane).some((node) => node.type === "FormationEditor"), true, `${label}: the stage column holds the editor`);
+    const panelStyle = Object.assign({}, ...[panel.props.style].flat());
+    assert.ok(panelStyle.width >= 340 && panelStyle.width <= 440, `${label}: card width ${panelStyle.width}`);
+    assert.ok(windowSize.width - panelStyle.width - 80 >= 360, `${label}: the stage column keeps most of the width`);
+
+    // 卡片里从上到下：队形名 → 时间 → 视频 → 全部队形；列表撑满剩下的高度（flex: 1），视频下面不留空。
+    const places = order(h, panel,
+      (node) => node.props.accessibilityLabel === "修改队形名称",
+      (node) => node.props.accessibilityLabel === "队形时间（分:秒）",
+      (node) => node.type === "VideoPanel",
+      (node) => node.props.testID === "formation-side-list");
+    assert.ok(places.every((index) => index >= 0) && places.every((index, i) => i === 0 || index > places[i - 1]), `${label}: order ${places}`);
+    const list = h.nodes(panel).find((node) => node.props.testID === "formation-side-list");
+    assert.equal(list.props.style.flex, 1, "the list takes whatever height is left");
+    const rows = h.nodes(list).filter((node) => node.props.accessibilityLabel?.startsWith("切换到队形"));
+    assert.deepEqual(rows.map((row) => [row.props.accessibilityLabel, row.props.accessibilityState.selected]),
+      [["切换到队形 1：Manual", true], ["切换到队形 2：队形 2 · 一排", false], ["切换到队形 3：队形 3 · 一列", false]]);
+    assert.ok(rows.every((row) => Object.assign({}, ...[row.props.style({ pressed: false })].flat().filter(Boolean)).height >= 44), "rows are comfortable touch targets");
+    assert.match(JSON.stringify(h.nodes(list).filter((node) => node.type === "Text").map((node) => node.props.children)), /0:12\.5/, "each row shows its time");
+    // 队形列表只在左栏出现一次：舞台下面不再重复一条横向队形条。
+    assert.equal(h.nodes().find((node) => node.type === "FormationEditor").props.formationStrip, null);
+    assert.equal(h.nodes().filter((node) => node.props.accessibilityLabel === "切换到队形 2：队形 2 · 一排").length, 1);
+
+    // 视频铺满卡片宽度；竖拍的视频按卡片高度封顶，不会把列表挤没。
+    panel.props.onLayout({ nativeEvent: { layout: { width: 400, height: 700 } } });
+    h.render();
+    assert.equal(h.nodes().find((node) => node.type === "VideoPanel").props.fillHeight, 225, `${label}: 400 / 16:9`);
+
+    // 点列表里的一行：换到那个队形（路由 + 选中一起变）。
+    rows[2].props.onPress(); h.render();
+    assert.equal(h.state.selectedFormationId, "f3");
+    assert.equal(h.routes.at(-1).params.formationId, "f3");
+  }
+
+  const tall = harness({ screen: true, windowSize: { width: 1194, height: 834 }, project: threeFormations({ videoInfo: { uri: "file:///tall.mov", duration: 40, width: 720, height: 1280 }, videoStatus: "loaded" }) });
+  tall.nodes().find((node) => node.props.testID === "formation-side-panel").props.onLayout({ nativeEvent: { layout: { width: 400, height: 700 } } });
+  tall.render();
+  assert.equal(tall.nodes().find((node) => node.type === "VideoPanel").props.fillHeight, 294, "a portrait video is capped at 42% of the card height");
+
+  // 没有视频（或收起了视频参考）：卡片还在，名字、时间、列表照常，舞台栏宽度不跳。
+  const noVideo = harness({ screen: true, windowSize: { width: 1194, height: 834 }, project: threeFormations({}) });
+  const bare = noVideo.nodes().find((node) => node.props.testID === "formation-side-panel");
+  assert.ok(bare);
+  assert.equal(noVideo.nodes(bare).some((node) => node.type === "VideoPanel"), false);
+  assert.ok(noVideo.nodes(bare).some((node) => node.props.testID === "formation-side-list"));
+});
+
+test("upright iPad and phones keep the stacked editor: name and time, then the video strip, then the stage with its formation pills", () => {
+  const portrait = harness({ screen: true, windowSize: { width: 820, height: 1180 }, project: threeFormations() });
   assert.equal(portrait.nodes().find((node) => node.props.testID === "formation-editor-split"), undefined);
+  assert.equal(portrait.nodes().find((node) => node.props.testID === "formation-side-list"), undefined);
   assert.equal(portrait.nodes().find((node) => node.type === "VideoPanel").props.fillHeight, 260, "portrait iPad: about a fifth of the screen, not a 96-point strip");
 
-  const phone = harness({ screen: true, project: withVideo });
-  assert.equal(phone.nodes().find((node) => node.props.testID === "formation-editor-split"), undefined);
-  assert.equal(phone.nodes().find((node) => node.type === "VideoPanel").props.fillHeight, undefined, "phones keep the compact strip");
+  for (const windowSize of [{ width: 390, height: 844 }, { width: 440, height: 956 }, { width: 466, height: 678 }]) {
+    const phone = harness({ screen: true, windowSize, project: threeFormations() });
+    assert.equal(phone.nodes().find((node) => node.props.testID === "formation-editor-split"), undefined);
+    assert.equal(phone.nodes().find((node) => node.props.testID === "formation-side-panel"), undefined);
+    assert.equal(phone.nodes().find((node) => node.type === "VideoPanel").props.fillHeight, undefined, "phones keep the compact strip");
+    const places = order(phone, undefined,
+      (node) => node.props.accessibilityLabel === "修改队形名称",
+      (node) => node.props.accessibilityLabel === "队形时间（分:秒）",
+      (node) => node.type === "VideoPanel",
+      (node) => node.type === "FormationEditor");
+    assert.ok(places.every((index, i) => index >= 0 && (i === 0 || index > places[i - 1])), `${windowSize.width}: order ${places}`);
+    const strip = phone.nodes().find((node) => node.type === "FormationEditor").props.formationStrip;
+    assert.equal(phone.nodes(strip).filter((node) => node.props.accessibilityLabel?.startsWith("切换到队形")).length, 3, "the pills stay under the stage");
+  }
 });
 
 // React 只在节点留在树里同一位置时才保留组件（以及里面的视频播放器、缩放和选中）；换位置就会拆掉重建。
@@ -778,8 +851,7 @@ function placeOf(node, predicate, trail = "") {
 }
 
 test("turning the iPad or opening / closing an iPhone Duo keeps the same video player and editor instead of rebuilding them", () => {
-  const withVideo = { videoInfo: { uri: "file:///dance.mov", duration: 40, width: 1280, height: 720 }, videoStatus: "loaded" };
-  const sizes = [[390, 844], [466, 678], [669, 951], [951, 669], [1180, 820], [820, 1180]];
+  const sizes = [[390, 844], [466, 678], [669, 951], [951, 669], [1180, 820], [820, 1180], [1194, 834], [1366, 1024]];
   const places = sizes.map(([width, height]) => {
     const tree = harness({ screen: true, windowSize: { width, height }, project: withVideo }).render();
     return ["VideoPanel", "FormationEditor"].map((type) => placeOf(tree, (node) => node.type === type));
@@ -805,4 +877,55 @@ test("short, wide windows (landscape iPad, open iPhone Duo held sideways) move t
     assert.ok(wide.nodes(dock(wide)).some((node) => node.props.testID === "formation-tool-panel"), "the tool panel still opens above the formation strip");
   }
   assert.notEqual(bar(harness({ workspace: true, windowSize: { width: 820, height: 1180 } })).props.horizontal, false, "an upright iPad keeps the bottom bar");
+});
+
+// ---- 2026-11-22：真机（iPhone、iPad，Expo SDK 58 开发版）上编辑页一个舞者都拖不动 ----
+// 根因：screenToViewBox 用「ref 上有没有 getBoundingClientRect」判断是不是网页。RN 0.82 起原生视图的 ref 也有这个方法，
+// 原生触摸事件没有 clientX、全局 window 没有 scrollX，网页分支算出 NaN，每一下触摸都被当成落在舞台外面。
+// 双指缩放不经过这个换算，所以真机上缩放正常、单指拖动全坏。
+const DEVICES = [
+  ["iPhone 390x844", { width: 390, height: 844 }],
+  ["iPhone Pro Max 440x956", { width: 440, height: 956 }],
+  ["iPhone Duo closed 466x678", { width: 466, height: 678 }],
+  ["iPhone Duo open 951x669", { width: 951, height: 669 }],
+  ["iPad portrait 834x1194", { width: 834, height: 1194 }],
+  ["iPad landscape 1194x834", { width: 1194, height: 834 }],
+  ["iPad 13 landscape 1366x1024", { width: 1366, height: 1024 }],
+];
+const ROW = [1, 2, 3, 4, 5].map((id) => ({ id, name: String(id), x: 20 + (id - 1) * 15, y: 30, depthUncertain: true }));
+
+for (const [name, windowSize] of DEVICES) {
+  test(`${name}: a finger drags a dancer in the editor, the others stay, and one undo puts them back`, () => {
+    const h = harness({ workspace: true, windowSize, dancers: ROW });
+    // 前提：这里模拟的是 RN 0.88 的原生环境，不是旧版 RN，也不是网页。
+    assert.equal(typeof h.stage.getBoundingClientRect, "function");
+    assert.equal(h.window.scrollX, undefined);
+    const start = h.point(50, 30);
+    assert.equal(start.nativeEvent.clientX, undefined);
+
+    h.handlers.onPanResponderGrant(start); h.render();
+    assert.deepEqual(h.nodes().filter((n) => n.type === "DancerMarker" && n.props.isSelected).map((n) => n.props.dancer.id), [3], "touching a dancer selects them");
+    h.handlers.onPanResponderMove(h.point(58, 44), {}); h.render();
+    const preview = h.nodes().filter((n) => n.type === "DancerMarker").map((n) => [n.props.dancer.id, n.props.dancer.x, n.props.dancer.y]);
+    assert.deepEqual(preview.find(([id]) => id === 3), [3, 58, 44], "the dancer follows the finger");
+    assert.equal(h.actions.length, 0, "nothing is committed while the finger is down");
+    h.handlers.onPanResponderRelease(h.point(62, 70)); h.render();
+
+    const placed = h.state.choreography.formations[0].dancers.map((d) => [d.id, d.x, d.y]);
+    assert.deepEqual(placed, [[1, 20, 30], [2, 35, 30], [3, 62, 70], [4, 65, 30], [5, 80, 30]]);
+    assert.equal(h.state.formationEditHistoryPast.length, 1, "one drag is one undo step");
+    press(h, "撤销");
+    assert.deepEqual(h.state.choreography.formations[0].dancers.map((d) => [d.x, d.y]), ROW.map((d) => [d.x, d.y]));
+  });
+}
+
+test("after pinching in (the stage element grows and moves), a finger still drags a dancer by the distance the finger travelled", () => {
+  const h = harness({ workspace: true, dancers: ROW });
+  // 真机截图里是 179% / 209%：缩放后舞台节点变大、被平移，量到的位置跟着变。
+  Object.assign(h.geometry, { x: -80, y: 120, width: 358, height: 358 });
+  h.nodes().find((n) => n.props.testID === "formation-stage-touch").props.onLayout({ nativeEvent: { layout: h.geometry } });
+  h.handlers.onPanResponderGrant(h.point(50, 30)); h.render();
+  h.handlers.onPanResponderRelease(h.point(40, 50)); h.render();
+  const moved = h.state.choreography.formations[0].dancers.find((d) => d.id === 3);
+  assert.deepEqual([moved.x, moved.y], [40, 50]);
 });

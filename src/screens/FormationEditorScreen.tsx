@@ -32,8 +32,19 @@ const editSession = {
 const round2 = (value: number) => Math.round(value * 100) / 100;
 /** 竖着的 iPad 上视频参考最多占窗口高度的这么多（手机上是 96 的小条）。 */
 const REGULAR_VIDEO_HEIGHT_SHARE = 0.22;
-/** 横屏左右并排时视频栏下面那一行播放控制的高度。 */
-const SPLIT_VIDEO_CONTROLS_HEIGHT = 56;
+/**
+ * 横屏大屏（iPad 横屏、Duo 打开横拿）左右两栏：左边一张卡片放「这个队形」——名字、时间、视频参考、全部队形列表，
+ * 从顶到底铺满；右边整栏是舞台画布（舞台在画布里居中，撤销 / 吸附 / 缩放贴底），最右是工具竖栏。
+ * 两栏上下边对齐，左栏下面不再空出一大块（2026-11-22 用户反馈 iPad 编辑页左右没对齐、空白太大）。
+ * 左栏宽度：窗口宽的这么多，限制在 [SIDE_PANEL_MIN, SIDE_PANEL_MAX] 点之间（够放一行时间输入和两个按钮）。
+ */
+const SIDE_PANEL_SHARE = 0.34;
+const SIDE_PANEL_MIN = 340;
+const SIDE_PANEL_MAX = 440;
+/** 左栏里视频最多占这一栏高度的这么多（竖拍的视频也不会把队形列表挤没）。 */
+const SIDE_VIDEO_HEIGHT_SHARE = 0.42;
+/** 左栏队形列表每一行的高度（点）；自动滚到当前队形时按它算位置。 */
+const LIST_ROW_HEIGHT = 48;
 
 /** 2:14 / 0:34.5：和别处一样的“分:秒”，保留到百分之一秒。 */
 function clockLabel(seconds: number): string {
@@ -63,7 +74,7 @@ export default function FormationEditorScreen() {
   const editorStateRef = useEditorStateRef();
   const projectActions = useProjectFileActions({ autoSave: true });
   const layout = useScreenLayout();
-  const [videoPane, setVideoPane] = useState({ width: 0, height: 0 });
+  const [sidePane, setSidePane] = useState({ width: 0, height: 0 });
   const historyDepth = choreo.formationEditHistoryPast.length;
   const [session] = useState(() => {
     if (!editSession.carry || editSession.projectId !== choreo.projectId) {
@@ -77,6 +88,7 @@ export default function FormationEditorScreen() {
   const [videoExpanded, setVideoExpanded] = useState(!session.videoCollapsed);
   const [notice, setNoticeState] = useState<Notice | null>(session.notice);
   const stripRef = useRef<ScrollViewInstance>(null);
+  const listRef = useRef<ScrollViewInstance>(null);
   const synchronizedFormationId = useRef<string | null>(null);
   const formations = [...choreo.choreography.formations].sort((a, b) => a.videoTime - b.videoTime);
   const currentIndex = formations.findIndex(item => item.formationId === formationId);
@@ -125,7 +137,10 @@ export default function FormationEditorScreen() {
   }, [choreo.selectedFormationId, currentFormation, dispatch]);
 
   useEffect(() => () => { editorDispatch({ type: "SET_PLAYING", payload: false }); }, [editorDispatch]);
-  useEffect(() => { stripRef.current?.scrollTo?.({ x: Math.max(0, currentIndex * 116 - 116), animated: true }); }, [currentIndex]);
+  useEffect(() => {
+    stripRef.current?.scrollTo?.({ x: Math.max(0, currentIndex * 116 - 116), animated: true });
+    listRef.current?.scrollTo?.({ y: Math.max(0, (currentIndex - 1) * LIST_ROW_HEIGHT), animated: true });
+  }, [currentIndex, layout.sideBySide]);
 
   const returnToVideoRelink = () => {
     editorDispatch({ type: "SET_PLAYING", payload: false });
@@ -262,19 +277,36 @@ export default function FormationEditorScreen() {
     </View>
   </SafeAreaView>;
 
-  const formationStrip = <ScrollView ref={stripRef} horizontal showsHorizontalScrollIndicator={false} style={styles.strip} contentContainerStyle={styles.stripContent}>
+  // 横屏大屏：左卡片（这个队形 + 视频 + 全部队形）| 舞台画布 | 工具竖栏。其余（手机、竖着的 iPad）上下排，和以前一样。
+  const side = layout.sideBySide;
+  const formationStrip = side ? null : <ScrollView ref={stripRef} horizontal showsHorizontalScrollIndicator={false} style={styles.strip} contentContainerStyle={styles.stripContent}>
     {formations.map((formation, index) => <Pressable key={formation.formationId} accessibilityRole="button" accessibilityLabel={`切换到队形 ${index + 1}：${formation.name}`} accessibilityState={{ selected: formation.formationId === formationId }}
       onPress={() => navigateToFormation(formation)} style={[styles.pill, formation.formationId === formationId && styles.pillSelected]}>
       <Text numberOfLines={1} style={[styles.pillText, formation.formationId === formationId && styles.pillTextSelected]}>{formation.name || `队形 ${index + 1}`}</Text>
     </Pressable>)}
   </ScrollView>;
+  const formationList = side ? <View testID="formation-side-list" style={styles.list}>
+    <Text style={styles.listTitle}>全部队形 · {formations.length}</Text>
+    <ScrollView ref={listRef} showsVerticalScrollIndicator={false} style={styles.listScroll} contentContainerStyle={styles.listContent}>
+      {formations.map((formation, index) => {
+        const selected = formation.formationId === formationId;
+        return <Pressable key={formation.formationId} accessibilityRole="button" accessibilityLabel={`切换到队形 ${index + 1}：${formation.name}`} accessibilityState={{ selected }}
+          onPress={() => navigateToFormation(formation)} style={({ pressed }) => [styles.listRow, selected && styles.listRowSelected, pressed && styles.pressed]}>
+          <Text style={[styles.listIndex, selected && styles.listTextSelected]}>{index + 1}</Text>
+          <Text numberOfLines={1} style={[styles.listName, selected && styles.listTextSelected]}>{formation.name || `队形 ${index + 1}`}</Text>
+          {formation.needsReview ? <View accessibilityLabel="待确认" style={styles.listPending} /> : null}
+          <Text style={[styles.listTime, selected && styles.listTextSelected]}>{clockLabel(formation.videoTime)}</Text>
+        </Pressable>;
+      })}
+    </ScrollView>
+  </View> : null;
   const noticeUndoable = notice?.undoDepth !== undefined && notice.undoDepth === historyDepth && undoEnabled;
   const videoAspect = choreo.videoInfo?.width && choreo.videoInfo?.height ? choreo.videoInfo.width / choreo.videoInfo.height : 16 / 9;
   const showVideo = videoExpanded && hasVideo;
-  // 横屏大屏：视频参考放左栏、编辑区放右栏，不再把视频压成一条；竖着的 iPad 视频放大一些；手机不变。
-  const splitVideo = showVideo && layout.sideBySide;
-  const videoFillHeight = splitVideo
-    ? (videoPane.width > 0 ? Math.round(Math.min(videoPane.width / videoAspect, videoPane.height - SPLIT_VIDEO_CONTROLS_HEIGHT)) : undefined)
+  const sideWidth = Math.round(Math.min(SIDE_PANEL_MAX, Math.max(SIDE_PANEL_MIN, layout.width * SIDE_PANEL_SHARE)));
+  // 左栏里视频铺满卡片宽度（竖拍的视频按高度封顶）；竖着的 iPad 视频放大一些；手机不变（96 的小条）。
+  const videoFillHeight = side
+    ? (sidePane.width > 0 ? Math.round(Math.min(sidePane.width / videoAspect, sidePane.height * SIDE_VIDEO_HEIGHT_SHARE)) : undefined)
     : layout.regular ? Math.round(Math.min(layout.width / videoAspect, layout.height * REGULAR_VIDEO_HEIGHT_SHARE)) : undefined;
   const videoPanel = <VideoPanel variant="compact" fillHeight={videoFillHeight && videoFillHeight > 0 ? videoFillHeight : undefined} onRelinkVideo={returnToVideoRelink} />;
   const editorPane = choreo.selectedFormationId === currentFormation.formationId && <FormationEditor workspace showToolbar={false} showFooter={false} formationStrip={formationStrip} transitionScope={choreo.projectId ?? "unsaved"} onVideoPress={hasVideo ? handleVideoDisclosure : undefined} undoEnabled={undoEnabled} onUndo={() => restoreHistory("undo")} onRedo={() => restoreHistory("redo")}
@@ -294,51 +326,57 @@ export default function FormationEditorScreen() {
       </View>
       {hasVideo && <Pressable accessibilityRole="button" accessibilityLabel={videoExpanded ? "收起视频参考" : "展开视频参考"} accessibilityState={{ expanded: videoExpanded }} style={styles.button} onPress={handleVideoDisclosure}><Feather name={videoExpanded ? "video-off" : "video"} size={21} color={videoExpanded ? STUDIO_COLORS.accent : "white"} /></Pressable>}
     </View>
-    <View style={styles.formationRow}>
-      {renaming ? <>
-        <TextInput accessibilityLabel="队形名称" value={nameDraft!.text} onChangeText={text => setNameDraft({ formationId: currentFormation.formationId, text })}
-          onSubmitEditing={saveFormationName} autoFocus selectTextOnFocus maxLength={40} returnKeyType="done" style={styles.nameInput} />
-        <Pressable accessibilityRole="button" accessibilityLabel="保存队形名称" onPress={saveFormationName} style={({ pressed }) => [styles.applyButton, pressed && styles.pressed]}><Text style={styles.applyText}>保存</Text></Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="取消修改队形名称" onPress={() => setNameDraft(null)} style={styles.button}><Feather name="x" size={20} color={STUDIO_COLORS.muted} /></Pressable>
-      </> : <>
-        <Pressable accessibilityRole="button" accessibilityLabel="修改队形名称" accessibilityHint={`当前名称：${currentFormation.name}`}
-          onPress={() => setNameDraft({ formationId: currentFormation.formationId, text: currentFormation.name })} style={({ pressed }) => [styles.nameButton, pressed && styles.pressed]}>
-          <Text numberOfLines={1} style={styles.nameText}>{currentFormation.name || `队形 ${currentIndex + 1}`}</Text>
-          <Feather name="edit-2" size={14} color={STUDIO_COLORS.muted} />
-        </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="添加队形"
-          accessibilityHint={hasVideo ? "在视频当前时刻插入一个队形，复制当前站位" : "复制当前站位，加到末尾"}
-          onPress={addFormation} style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}>
-          <Feather name="plus" size={15} color={STUDIO_COLORS.accent} /><Text style={styles.applyText}>{hasVideo ? "在视频此刻添加" : "添加队形"}</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="删除这个队形" onPress={deleteFormation} style={styles.button}><Feather name="trash-2" size={19} color={STUDIO_COLORS.muted} /></Pressable>
-      </>}
-    </View>
-    <View style={styles.timeRow}>
-      <View style={styles.timeField}>
-        <Feather name="clock" size={14} color={STUDIO_COLORS.muted} />
-        <TextInput accessibilityLabel="队形时间（分:秒）" keyboardType="numbers-and-punctuation" value={timeInput} onChangeText={setTimeInput} onSubmitEditing={() => applyFormationTime()} selectTextOnFocus style={styles.timeInput} />
+    {/* 所有排法用同一套节点，只换方向和样式：旋转、分屏、折叠屏开合时视频播放器和编辑区不重建（播放位置、缩放、选中都还在）。 */}
+    <View testID={side ? "formation-editor-split" : undefined} style={side ? styles.split : styles.stack}>
+      <View testID={side ? "formation-side-panel" : undefined} style={side ? [styles.sidePanel, { width: sideWidth }] : styles.stackTop}
+        onLayout={event => {
+          const { width, height } = event.nativeEvent.layout;
+          setSidePane(current => current.width === width && current.height === height ? current : { width, height });
+        }}>
+        <View>
+          <View style={[styles.formationRow, side && styles.formationRowSide]}>
+            {renaming ? <>
+              <TextInput accessibilityLabel="队形名称" value={nameDraft!.text} onChangeText={text => setNameDraft({ formationId: currentFormation.formationId, text })}
+                onSubmitEditing={saveFormationName} autoFocus selectTextOnFocus maxLength={40} returnKeyType="done" style={styles.nameInput} />
+              <Pressable accessibilityRole="button" accessibilityLabel="保存队形名称" onPress={saveFormationName} style={({ pressed }) => [styles.applyButton, pressed && styles.pressed]}><Text style={styles.applyText}>保存</Text></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="取消修改队形名称" onPress={() => setNameDraft(null)} style={styles.button}><Feather name="x" size={20} color={STUDIO_COLORS.muted} /></Pressable>
+            </> : <>
+              <Pressable accessibilityRole="button" accessibilityLabel="修改队形名称" accessibilityHint={`当前名称：${currentFormation.name}`}
+                onPress={() => setNameDraft({ formationId: currentFormation.formationId, text: currentFormation.name })} style={({ pressed }) => [styles.nameButton, pressed && styles.pressed]}>
+                <Text numberOfLines={1} style={styles.nameText}>{currentFormation.name || `队形 ${currentIndex + 1}`}</Text>
+                <Feather name="edit-2" size={14} color={STUDIO_COLORS.muted} />
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="添加队形"
+                accessibilityHint={hasVideo ? "在视频当前时刻插入一个队形，复制当前站位" : "复制当前站位，加到末尾"}
+                onPress={addFormation} style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}>
+                <Feather name="plus" size={15} color={STUDIO_COLORS.accent} /><Text style={styles.applyText}>{hasVideo ? "在视频此刻添加" : "添加队形"}</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="删除这个队形" onPress={deleteFormation} style={styles.button}><Feather name="trash-2" size={19} color={STUDIO_COLORS.muted} /></Pressable>
+            </>}
+          </View>
+          <View style={[styles.timeRow, side && styles.timeRowSide]}>
+            <View style={styles.timeField}>
+              <Feather name="clock" size={14} color={STUDIO_COLORS.muted} />
+              <TextInput accessibilityLabel="队形时间（分:秒）" keyboardType="numbers-and-punctuation" value={timeInput} onChangeText={setTimeInput} onSubmitEditing={() => applyFormationTime()} selectTextOnFocus style={styles.timeInput} />
+            </View>
+            <Pressable accessibilityRole="button" accessibilityLabel="应用队形时间" onPress={() => applyFormationTime()} style={({ pressed }) => [styles.applyButton, pressed && styles.pressed]}><Text style={styles.applyText}>应用</Text></Pressable>
+            {hasVideo && <Pressable accessibilityRole="button" accessibilityLabel="取视频当前时刻" accessibilityHint="把这个队形的时间改成视频现在停的位置"
+              onPress={() => applyFormationTime(round2(editorStateRef.current.currentTime))} style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}>
+              <Feather name="crosshair" size={15} color={STUDIO_COLORS.accent} /><Text style={styles.applyText}>取视频此刻</Text>
+            </Pressable>}
+            <Text style={[styles.timeNote, side && styles.timeNoteSide]} numberOfLines={side ? 1 : 2}>{side ? "时间可填 2:14 或 134.5 秒" : "可填 2:14\n或 134.5 秒"}</Text>
+          </View>
+          {Boolean(timeError) && <Text accessibilityRole="alert" style={styles.timeError}>{timeError}</Text>}
+          {notice && <FadeInView key={notice.id} offset={-6} style={styles.notice}>
+            <Feather name="check-circle" size={14} color={STUDIO_COLORS.success} />
+            <Text accessibilityLiveRegion="polite" numberOfLines={2} style={styles.noticeText}>{notice.text}</Text>
+            {noticeUndoable && <Pressable accessibilityRole="button" accessibilityLabel="撤销删除队形" onPress={() => restoreHistory("undo")} style={({ pressed }) => [styles.noticeUndo, pressed && styles.pressed]}><Text style={styles.applyText}>撤销</Text></Pressable>}
+          </FadeInView>}
+        </View>
+        {showVideo ? <View style={side ? styles.sideVideo : styles.video}>{videoPanel}</View> : null}
+        {formationList}
       </View>
-      <Pressable accessibilityRole="button" accessibilityLabel="应用队形时间" onPress={() => applyFormationTime()} style={({ pressed }) => [styles.applyButton, pressed && styles.pressed]}><Text style={styles.applyText}>应用</Text></Pressable>
-      {hasVideo && <Pressable accessibilityRole="button" accessibilityLabel="取视频当前时刻" accessibilityHint="把这个队形的时间改成视频现在停的位置"
-        onPress={() => applyFormationTime(round2(editorStateRef.current.currentTime))} style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}>
-        <Feather name="crosshair" size={15} color={STUDIO_COLORS.accent} /><Text style={styles.applyText}>取视频此刻</Text>
-      </Pressable>}
-      <Text style={styles.timeNote} numberOfLines={2}>可填 2:14{"\n"}或 134.5 秒</Text>
-    </View>
-    {Boolean(timeError) && <Text accessibilityRole="alert" style={styles.timeError}>{timeError}</Text>}
-    {notice && <FadeInView key={notice.id} offset={-6} style={styles.notice}>
-      <Feather name="check-circle" size={14} color={STUDIO_COLORS.success} />
-      <Text accessibilityLiveRegion="polite" numberOfLines={2} style={styles.noticeText}>{notice.text}</Text>
-      {noticeUndoable && <Pressable accessibilityRole="button" accessibilityLabel="撤销删除队形" onPress={() => restoreHistory("undo")} style={({ pressed }) => [styles.noticeUndo, pressed && styles.pressed]}><Text style={styles.applyText}>撤销</Text></Pressable>}
-    </FadeInView>}
-    {/* 两种排法用同一套节点，只换方向：旋转、分屏、折叠屏开合时视频播放器和编辑区不重建（播放位置、缩放、选中都还在）。 */}
-    <View testID={splitVideo ? "formation-editor-split" : undefined} style={splitVideo ? styles.split : styles.stack}>
-      {showVideo ? <View style={splitVideo ? styles.splitVideo : styles.video} onLayout={event => {
-        const { width, height } = event.nativeEvent.layout;
-        setVideoPane(current => current.width === width && current.height === height ? current : { width, height });
-      }}>{videoPanel}</View> : null}
-      <View style={splitVideo ? styles.splitEditor : styles.stackEditor}>{editorPane}</View>
+      <View style={side ? styles.splitEditor : styles.stackEditor}>{editorPane}</View>
     </View>
   </SafeAreaView>;
 }
@@ -371,11 +409,28 @@ const styles = StyleSheet.create({
   timeNote: { flex: 1, color: STUDIO_COLORS.muted, fontSize: 11, lineHeight: 15 },
   timeError: { color: STUDIO_COLORS.warning, fontSize: 12, paddingHorizontal: 12, paddingTop: 6 },
   video: { flexShrink: 0, marginTop: 6 },
-  split: { flex: 1, minHeight: 0, flexDirection: "row", gap: 8, paddingTop: 6 },
-  splitVideo: { flex: 2, minWidth: 0, paddingLeft: 12 },
-  splitEditor: { flex: 3, minWidth: 0 },
   stack: { flex: 1, minHeight: 0 },
+  stackTop: { flexShrink: 0 },
   stackEditor: { flex: 1, minHeight: 0 },
+  // 横屏大屏：左卡片和右边的舞台画布从同一条线开始、到同一条线结束。
+  split: { flex: 1, minHeight: 0, flexDirection: "row", gap: 12, paddingTop: 12, paddingLeft: 12 },
+  sidePanel: { flexShrink: 0, minHeight: 0, marginBottom: 12, borderRadius: 18, overflow: "hidden", backgroundColor: STUDIO_COLORS.surface, borderWidth: 1, borderColor: STUDIO_COLORS.hairline },
+  splitEditor: { flex: 1, minWidth: 0 },
+  formationRowSide: { paddingTop: 8, paddingLeft: 14 },
+  timeRowSide: { flexWrap: "wrap", paddingHorizontal: 14, paddingBottom: 10, rowGap: 4 },
+  timeNoteSide: { flexBasis: "100%", paddingLeft: 2 },
+  sideVideo: { flexShrink: 0, borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: STUDIO_COLORS.hairline },
+  list: { flex: 1, minHeight: 0, paddingTop: 10 },
+  listTitle: { color: STUDIO_COLORS.muted, fontSize: 12, fontWeight: "700", paddingHorizontal: 16, paddingBottom: 6 },
+  listScroll: { flex: 1 },
+  listContent: { paddingHorizontal: 8, paddingBottom: 8 },
+  listRow: { height: LIST_ROW_HEIGHT, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 10, borderRadius: 12 },
+  listRowSelected: { backgroundColor: STUDIO_COLORS.accentFill },
+  listIndex: { width: 24, color: STUDIO_COLORS.muted, fontSize: 13, fontWeight: "700", textAlign: "right", fontVariant: ["tabular-nums"] },
+  listName: { flex: 1, color: STUDIO_COLORS.text, fontSize: 14, fontWeight: "600" },
+  listPending: { width: 8, height: 8, borderRadius: 4, backgroundColor: STUDIO_COLORS.warning },
+  listTime: { color: STUDIO_COLORS.muted, fontSize: 12, fontWeight: "600", fontVariant: ["tabular-nums"] },
+  listTextSelected: { color: STUDIO_COLORS.onAccent },
   strip: { flexGrow: 0, marginVertical: 8 },
   stripContent: { paddingHorizontal: 12, gap: 8 },
   pill: { width: 108, minHeight: 44, borderRadius: 22, backgroundColor: STUDIO_COLORS.raised, borderWidth: 1, borderColor: STUDIO_COLORS.hairline, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 4, paddingHorizontal: 10 },

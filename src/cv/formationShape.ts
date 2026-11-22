@@ -14,6 +14,8 @@
  * 其中 45 秒只比门限高 0.5，换一段视频不一定成立。
  */
 
+import type { Formation, FormationDancer } from "../types/formation";
+
 export type FormationShape = "row" | "column" | "diagonal" | "triangle" | "v" | "inverted-v" | "rows" | "free";
 
 export interface ShapePoint { id: number; x: number; y: number }
@@ -305,4 +307,33 @@ function fitShape<T extends ShapePoint>(
   }
   if (candidates.length === 0) return free(points);
   return candidates.reduce((best, item) => item.rms < best.rms ? item : best).result;
+}
+
+const SHAPE_LABELS: Partial<Record<NonNullable<Formation["shape"]>, string>> = {
+  row: "一排", column: "一列", diagonal: "斜线", triangle: "三角形", v: "V 字形", "inverted-v": "倒 V 字形", free: "自由队形",
+};
+const NAME_SHAPE_SEPARATOR = " · ";
+
+/**
+ * 站位变了以后，让识别出来的队形的形状信息跟上：重算 shape / shapeRows，
+ * 名字还是「队形 3 · 2-1-2」这种自动格式时只换 " · " 后面的部分。
+ * 没有形状信息的（手动建的）队形、后缀已被用户改掉的名字都不动。
+ */
+export function withShapeOfDancers(formation: Formation, dancers: FormationDancer[]): Formation {
+  const next = { ...formation, dancers, isManuallyEdited: true };
+  if (formation.shape === undefined) return next;
+  const fitted = regularizeFormation(dancers);
+  const previousLabel = formation.shape === "rows"
+    ? describeRows(formation.shapeRows ?? []) : SHAPE_LABELS[formation.shape];
+  const separator = formation.name.lastIndexOf(NAME_SHAPE_SEPARATOR);
+  const automaticName = separator >= 0 &&
+    formation.name.slice(separator + NAME_SHAPE_SEPARATOR.length) === previousLabel;
+  return {
+    ...next,
+    shape: fitted.shape,
+    shapeRows: fitted.rows,
+    name: automaticName
+      ? formation.name.slice(0, separator + NAME_SHAPE_SEPARATOR.length) + fitted.label
+      : formation.name,
+  };
 }

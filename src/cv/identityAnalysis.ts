@@ -1,5 +1,5 @@
 import { buildAutoFormationAnalysisRun } from "./autoFormationAnalysis";
-import { regularizeFormation } from "./formationShape";
+import { regularizeFormation, withShapeOfDancers } from "./formationShape";
 import { getDepthLayerForStageY } from "../utils/depthUncertainty";
 import { PRECHECK_MIN_PAIRS, type IdentityLabel, type IdentityPrecheck } from "./identity";
 import type { VideoDetectionResult } from "../native/videoDetection";
@@ -1293,23 +1293,25 @@ export function formationGaps(
   return gaps;
 }
 
-export type SnapshotFailure = "not-identity" | "inside-formation" | "not-everyone-visible";
+export type SnapshotFailure = "not-identity" | "not-everyone-visible";
+
+type MomentFormation = {
+  formation: Formation;
+  segment: AutoFormationAnalysisRun["segments"][number];
+  marker: AutoFormationAnalysisRun["formationMarkers"][number];
+};
 
 /**
- * 把视频某一刻直接存成一个队形：用这一刻识别到的每个人的位置（不要求站定）。
- * 自动分段只取站定满 1.5 秒的时段，一直在走位的片段（副歌等）不会出队形；用户可以自己挑一刻补上。
- * 这一刻必须每个人都有编号（含排除法补上的）；已经落在某个队形的站定时段里时不重复建。
+ * 视频这一刻每个人的位置做成一个队形：用这一刻识别到的每个人的位置（不要求站定）。
+ * 自动分段只取站定满 1.5 秒的时段，一直在走位的片段（副歌等）不会出队形；用户可以自己挑一刻存下来。
+ * 这一刻必须每个人都有编号（含排除法补上的）。这一刻是不是已经属于某个队形由 planMomentSave 判断。
  */
-export function snapshotFormationAt(
+function formationFromMoment(
   run: AutoFormationAnalysisRun,
   calibration: StageCalibration | null,
   time: number,
-): { formation: Formation; segment: AutoFormationAnalysisRun["segments"][number]; marker: AutoFormationAnalysisRun["formationMarkers"][number] }
-  | { failure: SnapshotFailure } {
+): MomentFormation | { failure: SnapshotFailure } {
   if (!run.identity || !run.targetPoints || !Number.isFinite(time)) return { failure: "not-identity" };
-  if (run.segments.some((segment) => time >= segment.startTime - 0.5 && time <= segment.endTime + 0.5)) {
-    return { failure: "inside-formation" };
-  }
   const step = 1 / run.sampleFps;
   const frame = run.frames.reduce<NativePoseFrameDetection | null>((best, item) =>
     Math.abs(item.timestamp - time) <= step * 0.6 && (!best || Math.abs(item.timestamp - time) < Math.abs(best.timestamp - time))
@@ -1342,14 +1344,8 @@ export function snapshotFormationAt(
   };
 }
 
-/** 把 snapshotFormationAt 的结果按时间插进一次识别结果（预览）里，并重排「队形 N」。 */
-export function withSnapshotFormation(
-  run: AutoFormationAnalysisRun,
-  calibration: StageCalibration | null,
-  time: number,
-): { run: AutoFormationAnalysisRun; formationId: string } | { failure: SnapshotFailure } {
-  const snapshot = snapshotFormationAt(run, calibration, time);
-  if ("failure" in snapshot) return snapshot;
+/** 把 planMomentSave 的 insert 结果按时间插进一次识别结果（预览）里，并重排「队形 N」。 */
+export function withMomentInserted(run: AutoFormationAnalysisRun, snapshot: MomentFormation): { run: AutoFormationAnalysisRun; formationId: string } {
   const formations = [...run.formations, snapshot.formation].sort((a, b) => a.videoTime - b.videoTime)
     .map((formation, index) => ({
       ...formation,
@@ -1363,5 +1359,82 @@ export function withSnapshotFormation(
       segments: [...run.segments, snapshot.segment].sort((a, b) => a.startTime - b.startTime),
       formationMarkers: [...run.formationMarkers, snapshot.marker].sort((a, b) => a.time - b.time),
     },
+  };
+}
+
+/**
+ * 「存此刻」要做的事。复核页一选队形就把视频停在那个队形的时刻上，所以「存此刻」最常见的情形是
+ * 这一刻已经属于某个队形：这时不能再新建（会和它撞在同一时刻），改成用这一刻的站位替换它。
+ * - insert：这一刻还不属于任何队形，新建一个（formation 之外带上它的站定段和时间条标记，预览里要一起插）。
+ * - replace：这一刻落在 target 的站定段里（前后各宽 0.5 秒），或离 target 的时刻不到 minGap 秒。
+ *   dancers 是替换后的舞者：位置取这一刻识别到的，名字、颜色沿用 target 里同号的人；
+ *   这一刻没有的人（手动加的）留在原位。
+ * 这一刻有人没认出来时仍然存不了（not-everyone-visible）。
+ */
+export type MomentSave =
+  | ({ kind: "insert" } & MomentFormation)
+  | { kind: "replace"; target: Formation; dancers: FormationDancer[] }
+  | { failure: SnapshotFailure };
+
+export function planMomentSave(
+  run: AutoFormationAnalysisRun,
+  formations: Formation[],
+  calibration: StageCalibration | null,
+  time: number,
+  minGap: number,
+): MomentSave {
+  if (!run.identity || !run.targetPoints || !Number.isFinite(time)) return { failure: "not-identity" };
+  const target = formationOwningMoment(formations, run.segments, time, minGap);
+  const made = formationFromMoment(run, calibration, time);
+  if ("failure" in made) return made;
+  if (!target) {
+    // 这一刻在一个已经删掉的队形的站定段里：没有队形会被撞上，照常新建。
+    return { kind: "insert", ...made };
+  }
+  const previous = new Map(target.dancers.map((dancer) => [dancer.id, dancer]));
+  const fresh = new Set(made.formation.dancers.map((dancer) => dancer.id));
+  const dancers = [
+    ...made.formation.dancers.map((dancer) => {
+      const before = previous.get(dancer.id);
+      return before ? { ...dancer, name: before.name, ...(before.color ? { color: before.color } : {}) } : dancer;
+    }),
+    ...target.dancers.filter((dancer) => !fresh.has(dancer.id)),
+  ];
+  return { kind: "replace", target, dancers };
+}
+
+/** time 属于哪个队形：先看识别出来的站定段（前后各宽 0.5 秒），再看离哪个队形的时刻不到 minGap 秒；都不是时 null。 */
+export function formationOwningMoment(
+  formations: Formation[],
+  segments: AutoFormationAnalysisRun["segments"],
+  time: number,
+  minGap: number,
+): Formation | null {
+  const byId = new Map(formations.map((formation) => [formation.formationId, formation]));
+  const nearest = (candidates: Formation[]) => candidates.reduce<Formation | null>((best, formation) =>
+    !best || Math.abs(formation.videoTime - time) < Math.abs(best.videoTime - time) ? formation : best, null);
+  const inside = (start: number, end: number, value: number) => value >= start - 0.5 && value <= end + 0.5;
+  // 时间被手动改到站定段外面的队形不再认这一段（和时间条的画法一致）。
+  const held = segments
+    .filter((segment) => inside(segment.startTime, segment.endTime, time))
+    .map((segment) => {
+      const formation = byId.get(segment.linkedFormationId);
+      return formation && inside(segment.startTime, segment.endTime, formation.videoTime) ? formation : undefined;
+    })
+    .filter((formation): formation is Formation => formation !== undefined);
+  return nearest(held) ?? nearest(formations.filter((formation) => Math.abs(formation.videoTime - time) < minGap));
+}
+
+/** 预览里把一个队形的舞者换掉（形状、自动名字跟着重算）；没有这个队形时原样返回。 */
+export function withFormationDancers(
+  run: AutoFormationAnalysisRun,
+  formationId: string,
+  dancers: FormationDancer[],
+): AutoFormationAnalysisRun {
+  if (!run.formations.some((formation) => formation.formationId === formationId)) return run;
+  return {
+    ...run,
+    formations: run.formations.map((formation) =>
+      formation.formationId === formationId ? withShapeOfDancers(formation, dancers) : formation),
   };
 }

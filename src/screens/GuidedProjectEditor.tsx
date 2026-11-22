@@ -1,5 +1,6 @@
 import { FORMATION_MIN_GAP } from "../state/ChoreographyContext";
-import { snapshotFormationAt, withSnapshotFormation, type SnapshotFailure } from "../cv/identityAnalysis";
+import { planMomentSave, withFormationDancers, withMomentInserted, type SnapshotFailure } from "../cv/identityAnalysis";
+import { formatTime } from "../utils/formatTime";
 import { Feather } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -140,40 +141,73 @@ export default function GuidedProjectEditor() {
     );
   };
 
-  /** 把视频此刻存成一个队形：用这一刻识别到的每个人的位置。预览里加进预览，采用后加进作品。 */
-  const snapshotFormation = () => {
+  /**
+   * 「存此刻」：把视频此刻识别到的每个人的位置存成队形。预览里改预览，采用后改作品。
+   * - 这一刻还不属于任何队形：新建一个。
+   * - 这一刻已经属于某个队形（复核页选中队形时视频就停在它的时刻上，这是最常见的情形）：
+   *   问一句，用此刻的站位替换那个队形。以前这里要么弹「这一刻已经有队形了」，要么（手动加的队形没有站定段）
+   *   新建被 reducer 以「同一时刻已有队形」静默拒绝，用户点了没反应。
+   * 存好后调用 select(formationId)，复核页停到这个队形上，看得见存了什么。
+   */
+  const latestChoreo = useRef(choreo);
+  latestChoreo.current = choreo;
+  const snapshotFormation = (select?: (formationId: string) => void) => {
     const time = editorState.current.currentTime;
     const preview = choreo.reviewSource === "preview" && choreo.analysisPreview?.applicationStatus === "preview"
       ? choreo.analysisPreview : null;
     const explain = (failure: SnapshotFailure) => Alert.alert(
-      failure === "inside-formation" ? "这一刻已经有队形了" : "这一刻存不了",
-      failure === "inside-formation"
-        ? "视频现在停在某个队形的时段里。要改它请直接编辑那个队形；要补一个新的，请把视频拖到时间条上没有蓝色块的时刻。"
-        : failure === "not-everyone-visible"
-          ? "这一刻不是每个人都认出来了（有人被挡住或没编号），位置不全。可以前后拖一两秒再试" +
-            (preview ? "。" : "，或者先复制最近一个队形的站位、再手动摆。")
-          : "这个项目没有可用的识别结果。",
+      "这一刻存不了",
+      failure === "not-everyone-visible"
+        ? "这一刻不是每个人都认出来了（有人被挡住或没编号），位置不全。可以前后拖一两秒再试" +
+          (preview ? "。" : "，或者先复制最近一个队形的站位、再手动摆。")
+        : "这个项目没有可用的识别结果。",
       // 已经是作品里的队形时，给一条不用再找的出路：复制最近的站位进编辑页手动摆。
       failure === "not-everyone-visible" && !preview
         ? [{ text: "知道了", style: "cancel" }, { text: "复制最近的站位手动摆", onPress: createManualFormation }]
         : undefined,
     );
-    if (preview) {
-      const result = withSnapshotFormation(preview, choreo.calibration, time);
-      if ("failure" in result) { explain(result.failure); return; }
-      choreoDispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: result.run });
+    const run = preview ?? choreo.autoAnalysis;
+    if (!run) { explain("not-identity"); return; }
+    const plan = planMomentSave(run, preview ? preview.formations : choreo.choreography.formations, choreo.calibration, time, FORMATION_MIN_GAP);
+    if ("failure" in plan) { explain(plan.failure); return; }
+    if (plan.kind === "replace") {
+      const { target, dancers } = plan;
+      const replace = () => {
+        // 弹窗开着时结果可能已经变了（预览被重算、队形被删）：只改弹窗问的那一份。
+        const latest = latestChoreo.current;
+        if (preview) {
+          if (latest.analysisPreview !== preview) return;
+          choreoDispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: withFormationDancers(preview, target.formationId, dancers) });
+        } else {
+          if (!latest.choreography.formations.some((formation) => formation.formationId === target.formationId)) return;
+          choreoDispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: target.formationId, dancers } });
+        }
+        select?.(target.formationId);
+      };
+      Alert.alert(
+        "用此刻的站位替换这个队形？",
+        `视频停在 ${formatTime(time)}，这一刻属于「${target.name}」。替换后它的站位改成此刻识别到的位置，名字和颜色不变。` +
+          "要另加一个队形，请先把视频拖到时间条上两个队形之间的空档。",
+        [{ text: "取消", style: "cancel" }, { text: "替换", onPress: replace }],
+      );
       return;
     }
-    if (!choreo.autoAnalysis) { explain("not-identity"); return; }
-    const snapshot = snapshotFormationAt(choreo.autoAnalysis, choreo.calibration, time);
-    if ("failure" in snapshot) { explain(snapshot.failure); return; }
+    if (preview) {
+      const result = withMomentInserted(preview, plan);
+      choreoDispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: result.run });
+      select?.(result.formationId);
+      return;
+    }
     const minutes = Math.floor(time / 60);
-    const label = snapshot.formation.name.split(" · ")[1];
+    const label = plan.formation.name.split(" · ")[1];
+    const formationId = `form-${Date.now()}`;
     choreoDispatch({ type: "INSERT_FORMATION", payload: {
-      ...snapshot.formation,
-      formationId: `form-${Date.now()}`,
+      ...plan.formation,
+      formationId,
       name: `新队形 ${minutes}:${String(Math.floor(time - minutes * 60)).padStart(2, "0")}${label ? ` · ${label}` : ""}`,
     } });
+    // 离已有队形不到 FORMATION_MIN_GAP 秒的时刻上面已经走了替换，reducer 不会再因为撞时刻而静默不收。
+    select?.(formationId);
   };
 
   const createManualFormation = () => {
