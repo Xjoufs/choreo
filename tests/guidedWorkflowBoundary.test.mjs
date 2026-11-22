@@ -162,6 +162,8 @@ function renderVideoPanel(videoInfo, videoStatus) {
     "./video/PlayerControls": { __esModule: true, default: "PlayerControls" },
     "./video/VideoPlayer": { __esModule: true, default: VideoPlayer },
     "./video/videoPlaybackState": { createRetryRequest: (id, uri) => ({ id, uri }) },
+    // 「对准舞者」只在编辑页给了识别帧时才起作用；这里看的是提示、角标和控制栏。
+    "./video/videoFocus": { dancerFocusRegion: () => null, focusTransform: () => null },
     "./workflow/ReviewPersonOverlay": { __esModule: true, default: () => null },
   };
   vm.runInNewContext(output, {
@@ -673,7 +675,7 @@ test("compact video moves both playback and missing-video recovery outside the c
   assert.match(panel, /variant === "compact" && compactRecoveryMessage \?/);
   assert.match(panel, /onPress=\{handleRetryPlayback\}/);
   assert.match(panel, /返回项目重新关联/);
-  assert.match(screen, /<VideoPanel variant="compact" fillHeight=\{[^}]*\} onRelinkVideo=\{returnToVideoRelink\}\s*\/>/);
+  assert.match(screen, /<VideoPanel variant="compact" fillHeight=\{[^}]*\} onRelinkVideo=\{returnToVideoRelink\}[^\n]*\/>/);
 });
 
 test("editor route uses the guided controller and retires the vertical monolith", () => {
