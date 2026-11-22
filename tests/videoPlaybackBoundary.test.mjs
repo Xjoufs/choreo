@@ -120,7 +120,7 @@ test("missing video recovery is reachable in both editor layouts", () => {
   assert.match(videoStepSource, /hasVideoError \? "重新关联视频" : "选择视频"/);
   assert.match(videoStepSource, /onPress=\{onRelinkVideo\}/);
   // 视频参考（手机和竖着的 iPad 在编辑区上方，横屏 iPad 在左栏）都带着「返回项目重新关联」。
-  assert.match(formationScreenSource, /const videoPanel = <VideoPanel variant="compact" fillHeight=\{[^}]*\} onRelinkVideo=\{returnToVideoRelink\}\s*\/>;/);
+  assert.match(formationScreenSource, /const videoPanel = <VideoPanel variant="compact" fillHeight=\{[^}]*\} onRelinkVideo=\{returnToVideoRelink\}[^\n]*\/>;/);
   // 2026-11-22：横屏大屏时视频在左侧卡片里（sideVideo），其余排法仍是上面的视频条；同一个节点，只换样式。
   assert.match(formationScreenSource, /showVideo \? <View style=\{side \? styles\.sideVideo : styles\.video\}>\{videoPanel\}<\/View> : null/);
   assert.match(formationScreenSource, /router\.dismissTo\("\/editor"\)/);

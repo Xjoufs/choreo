@@ -8,6 +8,7 @@ import VideoPanel from "../components/VideoPanel";
 import { STUDIO_COLORS } from "../constants/theme";
 import { useProjectFileActions } from "../hooks/useProjectFileActions";
 import { useScreenLayout } from "../hooks/useScreenLayout";
+import { phoneEditorVideoHeights } from "../utils/screenLayout";
 import { FORMATION_MIN_GAP } from "../state/ChoreographyContext";
 import { useChoreography } from "../state/useChoreography";
 import { useEditorDispatch, useEditorStateRef } from "../state/useEditor";
@@ -24,6 +25,10 @@ const editSession = {
   /** 进入本页时的撤销历史深度；本页的撤销不越过它。 */
   historyFloor: 0,
   videoCollapsed: false,
+  /** 手机上把视频参考放大（队形名和时间两行收起来，高度让给视频）。 */
+  videoLarge: false,
+  /** 暂停时把视频画面放大到舞者所在的那一块。 */
+  focusDancers: true,
   notice: null as Notice | null,
   /** 本页自己发起的队形切换，下一次挂载沿用会话。 */
   carry: false,
@@ -78,7 +83,7 @@ export default function FormationEditorScreen() {
   const historyDepth = choreo.formationEditHistoryPast.length;
   const [session] = useState(() => {
     if (!editSession.carry || editSession.projectId !== choreo.projectId) {
-      Object.assign(editSession, { projectId: choreo.projectId, historyFloor: historyDepth, videoCollapsed: false, notice: null });
+      Object.assign(editSession, { projectId: choreo.projectId, historyFloor: historyDepth, videoCollapsed: false, videoLarge: false, focusDancers: true, notice: null });
     }
     return editSession;
   });
@@ -86,6 +91,8 @@ export default function FormationEditorScreen() {
   if (historyDepth < session.historyFloor) session.historyFloor = historyDepth;
   const undoEnabled = historyDepth > session.historyFloor;
   const [videoExpanded, setVideoExpanded] = useState(!session.videoCollapsed);
+  const [videoLarge, setVideoLargeState] = useState(session.videoLarge);
+  const [focusDancers, setFocusDancersState] = useState(session.focusDancers);
   const [notice, setNoticeState] = useState<Notice | null>(session.notice);
   const stripRef = useRef<ScrollViewInstance>(null);
   const listRef = useRef<ScrollViewInstance>(null);
@@ -164,6 +171,8 @@ export default function FormationEditorScreen() {
     session.videoCollapsed = videoExpanded;
     setVideoExpanded(!videoExpanded);
   };
+  const toggleVideoLarge = () => { session.videoLarge = !videoLarge; setVideoLargeState(!videoLarge); };
+  const toggleFocusDancers = () => { session.focusDancers = !focusDancers; setFocusDancersState(!focusDancers); };
   const addFormation = () => {
     if (!currentFormation) return;
     if (hasVideo) {
@@ -304,11 +313,27 @@ export default function FormationEditorScreen() {
   const videoAspect = choreo.videoInfo?.width && choreo.videoInfo?.height ? choreo.videoInfo.width / choreo.videoInfo.height : 16 / 9;
   const showVideo = videoExpanded && hasVideo;
   const sideWidth = Math.round(Math.min(SIDE_PANEL_MAX, Math.max(SIDE_PANEL_MIN, layout.width * SIDE_PANEL_SHARE)));
-  // 左栏里视频铺满卡片宽度（竖拍的视频按高度封顶）；竖着的 iPad 视频放大一些；手机不变（96 的小条）。
+  // 手机（上下排的窄窗口）：视频按窗口高度给两档，点「放大」时把队形名和时间两行收起来、高度让给视频，舞台大小不变。
+  const phone = !side && !layout.regular;
+  const phoneVideo = phoneEditorVideoHeights(layout.width, layout.height, videoAspect);
+  const canEnlargeVideo = phone && showVideo && phoneVideo.large - phoneVideo.standard >= 24;
+  const videoEnlarged = canEnlargeVideo && videoLarge;
+  // 左栏里视频铺满卡片宽度（竖拍的视频按高度封顶）；竖着的 iPad 视频放大一些。
   const videoFillHeight = side
     ? (sidePane.width > 0 ? Math.round(Math.min(sidePane.width / videoAspect, sidePane.height * SIDE_VIDEO_HEIGHT_SHARE)) : undefined)
-    : layout.regular ? Math.round(Math.min(layout.width / videoAspect, layout.height * REGULAR_VIDEO_HEIGHT_SHARE)) : undefined;
-  const videoPanel = <VideoPanel variant="compact" fillHeight={videoFillHeight && videoFillHeight > 0 ? videoFillHeight : undefined} onRelinkVideo={returnToVideoRelink} />;
+    : layout.regular ? Math.round(Math.min(layout.width / videoAspect, layout.height * REGULAR_VIDEO_HEIGHT_SHARE))
+    : videoEnlarged ? phoneVideo.large : phoneVideo.standard;
+  // 暂停时把画面放大到舞者所在的那一块：用采用后的识别结果里每一帧的人框；手工项目没有，就不显示这个开关。
+  const focusFrames = choreo.autoAnalysis?.frames;
+  const dancerFocus = focusFrames?.length && choreo.autoAnalysis?.sampleFps
+    ? { frames: focusFrames, sampleFps: choreo.autoAnalysis.sampleFps, enabled: focusDancers, onToggle: toggleFocusDancers } : undefined;
+  const videoSizeToggle = canEnlargeVideo ? <Pressable accessibilityRole="button" accessibilityLabel={videoEnlarged ? "缩小视频" : "放大视频"}
+    accessibilityHint={videoEnlarged ? "恢复队形名和时间两行" : "把队形名和时间两行收起来，高度让给视频"}
+    onPress={toggleVideoLarge} style={({ pressed }) => [styles.videoSizeToggle, pressed && styles.pressed]}>
+    <Feather name={videoEnlarged ? "minimize-2" : "maximize-2"} size={15} color="white" />
+    <Text style={styles.videoSizeToggleText}>{videoEnlarged ? "缩小" : "放大"}</Text>
+  </Pressable> : null;
+  const videoPanel = <VideoPanel variant="compact" fillHeight={videoFillHeight && videoFillHeight > 0 ? videoFillHeight : undefined} onRelinkVideo={returnToVideoRelink} dancerFocus={dancerFocus} compactTrailing={videoSizeToggle} />;
   const editorPane = choreo.selectedFormationId === currentFormation.formationId && <FormationEditor workspace showToolbar={false} showFooter={false} formationStrip={formationStrip} transitionScope={choreo.projectId ?? "unsaved"} onVideoPress={hasVideo ? handleVideoDisclosure : undefined} undoEnabled={undoEnabled} onUndo={() => restoreHistory("undo")} onRedo={() => restoreHistory("redo")}
       onPreviousFormation={currentIndex > 0 ? () => navigateToFormation(formations[currentIndex - 1]) : undefined}
       onNextFormation={currentIndex < formations.length - 1 ? () => navigateToFormation(formations[currentIndex + 1]) : undefined} />;
@@ -334,7 +359,8 @@ export default function FormationEditorScreen() {
           setSidePane(current => current.width === width && current.height === height ? current : { width, height });
         }}>
         <View>
-          <View style={[styles.formationRow, side && styles.formationRowSide]}>
+          {/* 手机上放大视频时这两行收起来（点「缩小」回来）；报错和提示照常显示。 */}
+          {videoEnlarged ? null : <View style={[styles.formationRow, side && styles.formationRowSide]}>
             {renaming ? <>
               <TextInput accessibilityLabel="队形名称" value={nameDraft!.text} onChangeText={text => setNameDraft({ formationId: currentFormation.formationId, text })}
                 onSubmitEditing={saveFormationName} autoFocus selectTextOnFocus maxLength={40} returnKeyType="done" style={styles.nameInput} />
@@ -353,8 +379,8 @@ export default function FormationEditorScreen() {
               </Pressable>
               <Pressable accessibilityRole="button" accessibilityLabel="删除这个队形" onPress={deleteFormation} style={styles.button}><Feather name="trash-2" size={19} color={STUDIO_COLORS.muted} /></Pressable>
             </>}
-          </View>
-          <View style={[styles.timeRow, side && styles.timeRowSide]}>
+          </View>}
+          {videoEnlarged ? null : <View style={[styles.timeRow, side && styles.timeRowSide]}>
             <View style={styles.timeField}>
               <Feather name="clock" size={14} color={STUDIO_COLORS.muted} />
               <TextInput accessibilityLabel="队形时间（分:秒）" keyboardType="numbers-and-punctuation" value={timeInput} onChangeText={setTimeInput} onSubmitEditing={() => applyFormationTime()} selectTextOnFocus style={styles.timeInput} />
@@ -365,7 +391,7 @@ export default function FormationEditorScreen() {
               <Feather name="crosshair" size={15} color={STUDIO_COLORS.accent} /><Text style={styles.applyText}>取视频此刻</Text>
             </Pressable>}
             <Text style={[styles.timeNote, side && styles.timeNoteSide]} numberOfLines={side ? 1 : 2}>{side ? "时间可填 2:14 或 134.5 秒" : "可填 2:14\n或 134.5 秒"}</Text>
-          </View>
+          </View>}
           {Boolean(timeError) && <Text accessibilityRole="alert" style={styles.timeError}>{timeError}</Text>}
           {notice && <FadeInView key={notice.id} offset={-6} style={styles.notice}>
             <Feather name="check-circle" size={14} color={STUDIO_COLORS.success} />
@@ -409,6 +435,8 @@ const styles = StyleSheet.create({
   timeNote: { flex: 1, color: STUDIO_COLORS.muted, fontSize: 11, lineHeight: 15 },
   timeError: { color: STUDIO_COLORS.warning, fontSize: 12, paddingHorizontal: 12, paddingTop: 6 },
   video: { flexShrink: 0, marginTop: 6 },
+  videoSizeToggle: { height: 36, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 10, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.10)" },
+  videoSizeToggleText: { color: "#ffffff", fontSize: 12, fontWeight: "700" },
   stack: { flex: 1, minHeight: 0 },
   stackTop: { flexShrink: 0 },
   stackEditor: { flex: 1, minHeight: 0 },

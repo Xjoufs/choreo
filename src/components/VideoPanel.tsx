@@ -14,7 +14,7 @@
  */
 
 import { Feather } from "@expo/vector-icons";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Pressable,
   StyleSheet,
@@ -31,11 +31,13 @@ import { useEditor } from "../state/useEditor";
 import { useTranslation } from "../i18n/LanguageContext";
 import type { StagePoint, VideoInfo } from "../types";
 import type { FormationMarker } from "../types/formationMarker";
+import type { NativePoseFrameDetection } from "../types/nativePose";
 import { MOCK_VIDEO_INFO } from "../types";
 
 import PlayerControls from "./video/PlayerControls";
 import VideoPlayer, { type VideoPlaybackState } from "./video/VideoPlayer";
 import { createRetryRequest, type RetryRequest } from "./video/videoPlaybackState";
+import { dancerFocusRegion, focusTransform } from "./video/videoFocus";
 import ReviewPersonOverlay from "./workflow/ReviewPersonOverlay";
 import type { ReviewVideoLabel } from "./workflow/reviewVideoOverlay";
 import { formatTime } from "../utils/formatTime";
@@ -60,6 +62,19 @@ interface VideoPanelProps {
    * 所以只在没有这些标注的同步播放页使用。默认不翻。
    */
   mirrored?: boolean;
+  /**
+   * 编辑页「对准舞者」：暂停时把画面放大到这一刻认出来的所有人所在的那一块（videoFocus.ts）。
+   * 播放时回到全景（人会走出那一块）；这一刻没有识别结果、或放大不了多少时也是全景。
+   * 给了 frames 就在小控制栏里显示开关；叠在画面上的标注不跟着缩放，所以有改错标签或在校准时不放大。
+   */
+  dancerFocus?: {
+    frames: readonly NativePoseFrameDetection[];
+    sampleFps: number;
+    enabled: boolean;
+    onToggle: () => void;
+  };
+  /** 小控制栏（compact）最右边的附加按钮，例如编辑页的「放大 / 缩小」。 */
+  compactTrailing?: ReactNode;
 }
 
 const CALIBRATION_POINT_LABELS = ["左后", "右后", "右前", "左前"] as const;
@@ -79,6 +94,8 @@ export default function VideoPanel({
   fillHeight,
   hideControls = false,
   mirrored = false,
+  dancerFocus,
+  compactTrailing,
 }: VideoPanelProps) {
   const { t } = useTranslation();
   const { state: editor, dispatch: editorDispatch } = useEditor();
@@ -218,6 +235,21 @@ export default function VideoPanel({
     }
   }, []);
 
+  // 对准舞者：只在暂停时放大。播放中每 0.1 秒换一次位置会晃，而且人会走出这一块。
+  const focusFrames = dancerFocus?.enabled && !editor.isPlaying && !calibrationMode && reviewLabels.length === 0
+    ? dancerFocus.frames : null;
+  const focusSampleFps = dancerFocus?.sampleFps;
+  const focusRegion = useMemo(
+    () => focusFrames ? dancerFocusRegion(focusFrames, editor.currentTime, focusSampleFps) : null,
+    [focusFrames, editor.currentTime, focusSampleFps],
+  );
+  const videoZoom = useMemo(
+    () => videoInfo?.width && videoInfo?.height
+      ? focusTransform(containerSize, { width: videoInfo.width, height: videoInfo.height }, focusRegion)
+      : null,
+    [containerSize, focusRegion, videoInfo?.width, videoInfo?.height],
+  );
+
   const videoRect = useMemo(() => {
     const vw = videoInfo?.width;
     const vh = videoInfo?.height;
@@ -351,6 +383,7 @@ export default function VideoPanel({
           onPlaybackStateChange={handlePlaybackStateChange}
           onDurationChange={handleDurationChange}
           mirrored={mirrored && !calibrationMode}
+          zoom={videoZoom}
         />
 
         <ReviewPersonOverlay labels={reviewLabels} videoRect={videoRect} />
@@ -418,8 +451,8 @@ export default function VideoPanel({
           </Pressable>
         )}
 
-        {/* Video info chip */}
-        {hasRealVideoSource && videoInfo && (
+        {/* Video info chip（对准舞者放大时不显示：画面铺满了，文件名会盖在人身上） */}
+        {hasRealVideoSource && videoInfo && !videoZoom && (
           <View pointerEvents="none" style={styles.videoChip}>
             <Feather name="video" size={12} color="#54e0d5" />
             <Text style={styles.videoChipText} numberOfLines={1}>
@@ -501,6 +534,25 @@ export default function VideoPanel({
             {" / "}
             {formatTime(duration)}
           </Text>
+          <View style={styles.compactSpacer} />
+          {dancerFocus && dancerFocus.frames.length > 0 ? (
+            <Pressable
+              accessibilityRole="switch"
+              accessibilityLabel="对准舞者"
+              accessibilityHint="暂停时把画面放大到舞者所在的那一块；关掉看全景"
+              accessibilityState={{ checked: dancerFocus.enabled }}
+              style={({ pressed }) => [
+                styles.compactChip,
+                dancerFocus.enabled && styles.compactChipOn,
+                pressed && styles.compactPlayButtonPressed,
+              ]}
+              onPress={dancerFocus.onToggle}
+            >
+              <Feather name={dancerFocus.enabled ? "zoom-in" : "zoom-out"} size={15} color="#ffffff" />
+              <Text style={styles.compactChipText}>{dancerFocus.enabled ? "对准舞者" : "全景"}</Text>
+            </Pressable>
+          ) : null}
+          {compactTrailing}
         </View>
         ) : (
         <PlayerControls
@@ -535,6 +587,8 @@ const styles = StyleSheet.create({
     position: "relative",
     width: "100%",
     backgroundColor: "#121516",
+    // 「对准舞者」放大后的画面比这一块大，出界的部分裁掉。
+    overflow: "hidden",
   },
   compactControls: {
     minHeight: 44,
@@ -551,6 +605,18 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: 12,
   },
+  compactSpacer: { flex: 1 },
+  compactChip: {
+    height: 36,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 10,
+    borderRadius: 18,
+    backgroundColor: "rgba(255,255,255,0.10)",
+  },
+  compactChipOn: { backgroundColor: "#1F6FD6" },
+  compactChipText: { color: "#ffffff", fontSize: 12, fontWeight: "700" },
   compactPlayButtonPressed: {
     backgroundColor: "rgba(255,255,255,0.12)",
   },

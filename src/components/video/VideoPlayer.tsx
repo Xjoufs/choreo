@@ -37,6 +37,8 @@ interface VideoPlayerProps {
   onDurationChange?: (duration: number) => void;
   /** 镜像看：画面左右翻转（只是显示，不改视频文件，也不影响时间和识别）。 */
   mirrored?: boolean;
+  /** 放大画面的一块（编辑页「对准舞者」，见 videoFocus.ts）；只是显示上的缩放和平移，外层负责裁掉出界的部分。 */
+  zoom?: { scale: number; translateX: number; translateY: number } | null;
 }
 
 export default function VideoPlayer({
@@ -53,6 +55,7 @@ export default function VideoPlayer({
   onPlaybackStateChange,
   onDurationChange,
   mirrored = false,
+  zoom = null,
 }: VideoPlayerProps) {
   const isFocused = useIsFocused();
   const focusedRef = useRef(isFocused);
@@ -182,15 +185,23 @@ export default function VideoPlayer({
     );
   }
 
+  // 缩放放在外面这层普通 View 上（一直存在，开关缩放时播放器不重建）：原生上父视图的变换会带着视频图层一起动，
+  // 网页上 expo-video 把样式原样交给 <video>，数组形式的 transform 会被丢掉，所以不能直接写在 VideoView 上。
   return (
-    <VideoView
-      player={player}
-      style={mirrored ? [styles.video, styles.mirrored] : styles.video}
-      contentFit="contain"
-      nativeControls={false}
-      playsInline
-      onFirstFrameRender={() => applyPlaybackEvent({ type: "firstFrameRender" })}
-    />
+    <View
+      style={zoom
+        ? [styles.zoomLayer, { transform: [{ translateX: zoom.translateX }, { translateY: zoom.translateY }, { scale: zoom.scale }] }]
+        : styles.zoomLayer}
+    >
+      <VideoView
+        player={player}
+        style={mirrored ? [styles.video, styles.mirrored] : styles.video}
+        contentFit="contain"
+        nativeControls={false}
+        playsInline
+        onFirstFrameRender={() => applyPlaybackEvent({ type: "firstFrameRender" })}
+      />
+    </View>
   );
 }
 
@@ -199,8 +210,13 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: "#121516",
   },
+  zoomLayer: {
+    flex: 1,
+  },
   video: {
     flex: 1,
+    // 网页上 <video> 是替换元素，不写这一条就不会缩到比自身比例更矮，矮的视频区里画面被裁掉一截。
+    minHeight: 0,
     backgroundColor: "#000000",
   },
   mirrored: { transform: [{ scaleX: -1 }] },

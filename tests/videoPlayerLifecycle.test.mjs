@@ -161,7 +161,9 @@ test("unmount pauses before SDK release and ignores late native events", () => {
   h.listeners.timeUpdate({ currentTime: 9 });
   h.listeners.playToEnd();
   h.listeners.statusChange({ status: "error", error: { message: "late error" } });
-  tree.props.onFirstFrameRender();
+  // 最外面是放缩放变换的一层 View，里面才是 VideoView。
+  assert.equal(typeof tree.props.children.props.onFirstFrameRender, "function");
+  tree.props.children.props.onFirstFrameRender();
   assert.deepEqual(h.updates, []);
   assert.deepEqual(h.ends, []);
   assert.deepEqual(h.states, []);

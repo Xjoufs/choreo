@@ -40,7 +40,8 @@ function layoutVideo(availableWidth, videoHeight, controlsWidth, controlsHeight)
   try {
     const panel = makeNode(root, panelStyles.container);
     const area = makeNode(panel, { ...panelStyles.videoArea, height: videoHeight });
-    const video = makeNode(area, playerStyles.video);
+    // VideoView 外面有一层放缩放变换的 View（对准舞者）；两层都要撑满视频区。
+    const video = makeNode(makeNode(area, playerStyles.zoomLayer), playerStyles.video);
     // Text/icon measurement is the platform boundary. Controls have intrinsic
     // width; the native VideoView and its absolutely positioned labels do not.
     const controls = makeNode(panel, {});

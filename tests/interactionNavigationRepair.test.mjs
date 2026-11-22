@@ -163,6 +163,8 @@ function videoPanelHarness(width, height) {
     "./video/VideoPlayer": { __esModule: true, default: "VideoPlayer" },
     "./video/PlayerControls": { __esModule: true, default: "PlayerControls" },
     "./video/videoPlaybackState": {},
+    // 「对准舞者」只在编辑页给了识别帧时才起作用；这里测的是拖动进度和校准点。
+    "./video/videoFocus": { dancerFocusRegion: () => null, focusTransform: () => null },
     "./workflow/ReviewPersonOverlay": { __esModule: true, default: "ReviewPersonOverlay" },
   };
   const module = { exports: {} };

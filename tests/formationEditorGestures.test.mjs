@@ -824,7 +824,8 @@ test("upright iPad and phones keep the stacked editor: name and time, then the v
     const phone = harness({ screen: true, windowSize, project: threeFormations() });
     assert.equal(phone.nodes().find((node) => node.props.testID === "formation-editor-split"), undefined);
     assert.equal(phone.nodes().find((node) => node.props.testID === "formation-side-panel"), undefined);
-    assert.equal(phone.nodes().find((node) => node.type === "VideoPanel").props.fillHeight, undefined, "phones keep the compact strip");
+    // 2026-11-22：手机上的视频不再是固定 96 点的小条（见下面「放大视频」的测试）；小屏仍不低于 96。
+    assert.ok(phone.nodes().find((node) => node.type === "VideoPanel").props.fillHeight >= 96);
     const places = order(phone, undefined,
       (node) => node.props.accessibilityLabel === "修改队形名称",
       (node) => node.props.accessibilityLabel === "队形时间（分:秒）",
@@ -928,4 +929,68 @@ test("after pinching in (the stage element grows and moves), a finger still drag
   h.handlers.onPanResponderRelease(h.point(40, 50)); h.render();
   const moved = h.state.choreography.formations[0].dancers.find((d) => d.id === 3);
   assert.deepEqual([moved.x, moved.y], [40, 50]);
+});
+
+// ---- 2026-11-22：手机编辑页上面的视频太小，看不清真实队形 ----
+const video = (h) => h.nodes().find((n) => n.type === "VideoPanel");
+const has = (h, label) => h.nodes().some((n) => n.props.accessibilityLabel === label);
+const trailing = (h, label) => h.nodes(video(h).props.compactTrailing).find((n) => n.props.accessibilityLabel === label);
+
+for (const [name, windowSize, standard, large] of [
+  ["iPhone Pro Max 440x956", { width: 440, height: 956 }, 154, 248],
+  ["iPhone 390x844", { width: 390, height: 844 }, 109, 207],
+  ["small phone 375x667", { width: 375, height: 667 }, 96, 194],
+]) {
+  test(`${name}: the reference video starts taller, and 放大 gives it the name and time rows without shrinking the stage`, () => {
+    const h = harness({ screen: true, windowSize, project: threeFormations() });
+    assert.equal(video(h).props.fillHeight, standard);
+    assert.ok(has(h, "修改队形名称") && has(h, "队形时间（分:秒）"));
+    const editorPlace = placeOf(h.render(), (n) => n.type === "FormationEditor");
+    const videoPlace = placeOf(h.render(), (n) => n.type === "VideoPanel");
+
+    trailing(h, "放大视频").props.onPress(); h.render();
+    assert.equal(video(h).props.fillHeight, large);
+    assert.ok(large - standard <= 98, "the video only takes the height the two hidden rows gave up, so the stage keeps its size");
+    assert.equal(has(h, "修改队形名称") || has(h, "队形时间（分:秒）") || has(h, "添加队形"), false, "name and time rows fold away");
+    assert.ok(has(h, "返回复核") && has(h, "收起视频参考"), "the header stays");
+    assert.equal(placeOf(h.render(), (n) => n.type === "FormationEditor"), editorPlace, "the editor is not rebuilt (zoom and selection survive)");
+    assert.equal(placeOf(h.render(), (n) => n.type === "VideoPanel"), videoPlace, "nor is the video player");
+
+    trailing(h, "缩小视频").props.onPress(); h.render();
+    assert.equal(video(h).props.fillHeight, standard);
+    assert.ok(has(h, "修改队形名称") && has(h, "队形时间（分:秒）"));
+  });
+}
+
+test("the enlarged video stays enlarged when switching formations, and tablets do not get the phone toggle", () => {
+  const h = harness({ screen: true, windowSize: { width: 440, height: 956 }, project: threeFormations() });
+  trailing(h, "放大视频").props.onPress(); h.render();
+  press(h, "切换到队形 2：队形 2 · 一排");
+  assert.equal(h.state.selectedFormationId, "f2");
+  assert.equal(video(h).props.fillHeight, 248, "still enlarged after switching formation");
+
+  for (const windowSize of [{ width: 834, height: 1194 }, { width: 1194, height: 834 }]) {
+    const tablet = harness({ screen: true, windowSize, project: threeFormations() });
+    assert.equal(video(tablet).props.compactTrailing, null, `${windowSize.width}x${windowSize.height}: no enlarge toggle`);
+    assert.ok(has(tablet, "修改队形名称"));
+  }
+});
+
+test("zoom-to-dancers is offered only when the project has recognition frames, is on by default, and can be switched off", () => {
+  const frames = [{ timestamp: 0, imageSize: { width: 1280, height: 720 }, persons: [{ trackingState: "tracked", bbox: { x1: 500, y1: 260, x2: 780, y2: 430 } }] }];
+  const analysed = harness({ screen: true, windowSize: { width: 440, height: 956 }, project: { ...threeFormations(), autoAnalysis: { applicationStatus: "applied", sampleFps: 10, frames, formations: [] } } });
+  const focus = video(analysed).props.dancerFocus;
+  assert.equal(focus.frames, frames);
+  assert.equal(focus.sampleFps, 10);
+  assert.equal(focus.enabled, true);
+  focus.onToggle(); analysed.render();
+  assert.equal(video(analysed).props.dancerFocus.enabled, false);
+  video(analysed).props.dancerFocus.onToggle(); analysed.render();
+  assert.equal(video(analysed).props.dancerFocus.enabled, true);
+
+  const manual = harness({ screen: true, windowSize: { width: 440, height: 956 }, project: threeFormations() });
+  assert.equal(video(manual).props.dancerFocus, undefined, "a hand-made project has nothing to aim at");
+  // iPad 横屏左栏里的视频同样可以对准舞者。
+  const pad = harness({ screen: true, windowSize: { width: 1194, height: 834 }, project: { ...threeFormations(), autoAnalysis: { applicationStatus: "applied", sampleFps: 10, frames, formations: [] } } });
+  assert.equal(video(pad).props.dancerFocus.enabled, true);
 });

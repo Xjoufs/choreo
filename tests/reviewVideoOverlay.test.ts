@@ -126,3 +126,73 @@ test("with no room under the feet the tag goes above the head, and never leaves 
   assert.equal(full.top, 400 - REVIEW_TAG_SIZE);
   assert.ok(full.left + REVIEW_TAG_SIZE <= 400);
 });
+
+// ---- 2026-11-22：编辑页视频参考「对准舞者」——全景里人只占中间一小块，手机上看不清 ----
+import { dancerFocusRegion, focusTransform, FOCUS_MAX_ZOOM } from "../src/components/video/videoFocus";
+
+function crowd(timestamp: number, boxes: Array<[number, number, number, number]>, lost: number[] = []): NativePoseFrameDetection {
+  return { timestamp, imageSize: { width: 1920, height: 1080 }, identityBreaks: [], needsReview: false,
+    persons: boxes.map(([x1, y1, x2, y2], index) => ({ targetDancerId: index + 1, trackId: `t${index}`,
+      trackingState: lost.includes(index) ? "lost" as const : "tracked" as const, identityConfidence: 1, confidence: 0.9,
+      keypoints: [], footPoint: { x: (x1 + x2) / 2, y: y2 }, bbox: { x1, y1, x2, y2 }, needsReview: false })) };
+}
+// 真机第二次反馈那段视频的样子：5 个人挤在画面中间，约占宽的 27%、高的 30%。
+const WIDE_SHOT = crowd(13.6, [[700, 420, 800, 720], [800, 440, 900, 740], [900, 430, 1000, 730], [1000, 440, 1100, 740], [1120, 420, 1220, 730]]);
+
+test("the focus region is the box around everyone recognised at that moment, with room for heads and the floor", () => {
+  const region = dancerFocusRegion([crowd(13.5, [[0, 0, 1920, 1080]]), WIDE_SHOT], 13.62, 10)!;
+  assert.ok(region, "13.62s is within half a sample of the 13.6s frame");
+  const [left, top, right, bottom] = [region.x * 1920, region.y * 1080, (region.x + region.width) * 1920, (region.y + region.height) * 1080];
+  assert.ok(left < 700 && left > 500 && right > 1220 && right < 1420, `sides ${left}–${right}`);
+  assert.ok(top < 420 && top >= 340 && bottom > 740 && bottom <= 800, `head room and floor ${top}–${bottom}`);
+
+  // 这一刻没有识别结果（离最近的抽样帧超过半个间隔）、没有人、数据不全：不放大。
+  assert.equal(dancerFocusRegion([WIDE_SHOT], 13.7, 10), null);
+  assert.equal(dancerFocusRegion([crowd(13.6, [])], 13.6, 10), null);
+  assert.equal(dancerFocusRegion([], 13.6, 10), null);
+  assert.equal(dancerFocusRegion(undefined, 13.6, 10), null);
+  assert.equal(dancerFocusRegion([WIDE_SHOT], 13.6, 0), null);
+  // 跟丢的人（框是旧位置）不算；人贴着画面边时不会算到画面外面去。
+  const withLost = dancerFocusRegion([crowd(1, [[700, 420, 800, 720], [10, 10, 60, 100]], [1])], 1, 10)!;
+  assert.ok(withLost.x * 1920 > 500, "the lost dancer's stale box does not widen the region");
+  const edge = dancerFocusRegion([crowd(1, [[0, 0, 300, 1080]])], 1, 10)!;
+  assert.ok(edge.x === 0 && edge.y === 0 && edge.x + edge.width <= 1 && edge.y + edge.height === 1);
+});
+
+test("zooming fills the phone's video strip with the dancers: bigger people, nobody cut off, no black bars pulled in", () => {
+  const region = dancerFocusRegion([WIDE_SHOT], 13.6, 10)!;
+  const video = { width: 1920, height: 1080 };
+  for (const container of [{ width: 440, height: 153 }, { width: 390, height: 108 }, { width: 440, height: 248 }, { width: 382, height: 215 }]) {
+    const label = `${container.width}x${container.height}`;
+    const zoom = focusTransform(container, video, region)!;
+    assert.ok(zoom, label);
+    assert.ok(zoom.scale >= 1.5 && zoom.scale <= FOCUS_MAX_ZOOM, `${label}: scale ${zoom.scale}`);
+    // 画面按 contain 放在视图里，再以视图中心为原点放大、平移：算出人群那一块落在视图的哪里。
+    const fit = Math.min(container.width / video.width, container.height / video.height);
+    const [renderedW, renderedH] = [video.width * fit, video.height * fit];
+    const screenX = (nx: number) => container.width / 2 + ((nx - 0.5) * renderedW) * zoom.scale + zoom.translateX;
+    const screenY = (ny: number) => container.height / 2 + ((ny - 0.5) * renderedH) * zoom.scale + zoom.translateY;
+    assert.ok(screenX(region.x) >= -0.6 && screenX(region.x + region.width) <= container.width + 0.6, `${label}: everyone is inside left–right`);
+    assert.ok(screenY(region.y) >= -0.6 && screenY(region.y + region.height) <= container.height + 0.6, `${label}: heads and feet are inside`);
+    // 放大后的画面盖住整个视图的方向上，不会把画面边缘拉进来露出黑边。
+    if (renderedW * zoom.scale >= container.width) assert.ok(screenX(0) <= 0.6 && screenX(1) >= container.width - 0.6, `${label}: no bar at the sides`);
+    if (renderedH * zoom.scale >= container.height) assert.ok(screenY(0) <= 0.6 && screenY(1) >= container.height - 0.6, `${label}: no bar above or below`);
+  }
+  // 以前手机上是 96 点高的全景：每个人约 27 点高。现在标准档（153 点）对准后每个人约是原来的三倍。
+  const before = 300 / 1080 * 96;
+  const now = 300 / 1080 * 153 * focusTransform({ width: 440, height: 153 }, video, region)!.scale;
+  assert.ok(now / before > 2.5, `a dancer is ${(now / before).toFixed(1)}× as tall as before`);
+});
+
+test("when the dancers already fill the frame, or sizes are unknown, the video stays a plain full view", () => {
+  const video = { width: 1920, height: 1080 };
+  const spread = dancerFocusRegion([crowd(2, [[60, 100, 300, 1000], [1600, 120, 1880, 1040]])], 2, 10)!;
+  assert.equal(focusTransform({ width: 440, height: 248 }, video, spread), null, "zooming 1.0x is not worth cropping the edges");
+  assert.equal(focusTransform({ width: 0, height: 0 }, video, spread), null);
+  assert.equal(focusTransform({ width: 440, height: 153 }, video, null), null);
+  // 人在画面一角：放大后贴着那个角，平移不超过画面边。
+  const corner = dancerFocusRegion([crowd(2, [[40, 600, 140, 900], [160, 620, 260, 930]])], 2, 10)!;
+  const zoom = focusTransform({ width: 440, height: 153 }, video, corner)!;
+  const renderedW = 1920 * (153 / 1080);
+  assert.ok(Math.abs(zoom.translateX) <= (renderedW * zoom.scale - 440) / 2 + 0.01 || renderedW * zoom.scale <= 440);
+});

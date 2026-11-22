@@ -19,7 +19,7 @@ function nodes(node) {
   if (!node || typeof node !== 'object') return [];
   return [node, ...[node.props?.children].flat(Infinity).flatMap(nodes)];
 }
-function harness(variant, currentTime, isPlaying) {
+function harness(variant, currentTime, isPlaying, panelProps = {}) {
   let editor = { ...initialEditorState, currentTime, isPlaying };
   let cursor = 0;
   const slots = [];
@@ -44,9 +44,12 @@ function harness(variant, currentTime, isPlaying) {
     './video/VideoPlayer': { __esModule: true, default: 'VideoPlayer' },
     './video/PlayerControls': { __esModule: true, default: 'PlayerControls' },
     './video/videoPlaybackState': {},
+    './video/videoFocus': load('src/components/video/videoFocus.ts', {}),
     './workflow/ReviewPersonOverlay': { __esModule: true, default: 'ReviewPersonOverlay' },
   }).default;
-  return { get state() { return editor; }, click() {
+  return { get state() { return editor; }, set playing(value) { editor = { ...editor, isPlaying: value }; },
+    render() { cursor = 0; return nodes(component({ variant, ...panelProps })); },
+    click() {
     cursor = 0;
     const tree = nodes(component({ variant }));
     if (variant === 'full') tree.find(n => n.type === 'PlayerControls').props.onTogglePlay();
@@ -74,3 +77,47 @@ for (const variant of ['full', 'compact']) {
     assert.equal(h.state.currentTime, 4);
   });
 }
+
+// ---- 2026-11-22：编辑页视频参考「对准舞者」 ----
+const person = (x1, y1, x2, y2) => ({ trackingState: 'tracked', bbox: { x1, y1, x2, y2 } });
+const focusFrames = [{ timestamp: 4, imageSize: { width: 1920, height: 1080 },
+  persons: [person(700, 420, 800, 720), person(900, 430, 1000, 730), person(1120, 420, 1220, 730)] }];
+function focusHarness(enabled, isPlaying, extra = {}) {
+  const toggles = [];
+  const h = harness('compact', 4, isPlaying, { fillHeight: 153, dancerFocus: { frames: focusFrames, sampleFps: 10, enabled, onToggle: () => toggles.push('toggle') }, ...extra });
+  const area = h.render().find(n => n.props?.nativeID === 'video-container-area');
+  area.props.onLayout({ nativeEvent: { layout: { width: 440, height: 153 } } });
+  return { h, toggles, zoom: () => h.render().find(n => n.type === 'VideoPlayer').props.zoom,
+    chip: () => h.render().find(n => n.props?.accessibilityLabel === '对准舞者') };
+}
+test('paused in the editor, the video is zoomed onto the recognised dancers; playing or switching it off shows the whole frame', () => {
+  const on = focusHarness(true, false);
+  const zoom = on.zoom();
+  assert.ok(zoom && zoom.scale > 1.5 && zoom.scale <= 3, JSON.stringify(zoom));
+  assert.equal(on.chip().props.accessibilityState.checked, true);
+  assert.equal(on.h.render().find(n => n.props?.style?.position === 'absolute' && n.props?.pointerEvents === 'none' && n.props?.children?.[0]?.props?.name === 'video'), undefined,
+    'the file-name chip would sit on top of the dancers once the picture fills the strip');
+  on.chip().props.onPress();
+  assert.deepEqual(on.toggles, ['toggle']);
+  // 播放中人会走出那一块：回到全景，暂停再对准。
+  on.h.playing = true;
+  assert.equal(on.zoom(), null);
+  on.h.playing = false;
+  assert.deepEqual(on.zoom(), zoom);
+
+  const off = focusHarness(false, false);
+  assert.equal(off.zoom(), null);
+  assert.equal(off.chip().props.accessibilityState.checked, false);
+  assert.match(JSON.stringify(off.chip().props.children.map(child => child.props.children ?? child.props.name)), /全景/);
+});
+test('zoom never applies where things are drawn on top of the picture, and the switch only exists when there is something to aim at', () => {
+  assert.equal(focusHarness(true, false, { calibrationMode: true }).zoom(), null, 'calibration points are placed on the unzoomed picture');
+  assert.equal(focusHarness(true, false, { reviewLabels: [{ dancerId: 1, x: 0.5, y: 0.5 }] }).zoom(), null);
+  const none = harness('compact', 4, false, { fillHeight: 153, dancerFocus: { frames: [], sampleFps: 10, enabled: true, onToggle() {} } });
+  assert.equal(none.render().find(n => n.props?.accessibilityLabel === '对准舞者'), undefined);
+  const plain = harness('compact', 4, false);
+  assert.equal(plain.render().find(n => n.props?.accessibilityLabel === '对准舞者'), undefined);
+  assert.equal(plain.render().find(n => n.type === 'VideoPlayer').props.zoom, null);
+  const trailing = harness('compact', 4, false, { compactTrailing: { type: 'Trailing', props: {} } });
+  assert.ok(trailing.render().some(n => n.type === 'Trailing'), 'the editor can add its own button to the small control row');
+});
