@@ -268,3 +268,20 @@ test("label coverage counts at most K numbered people per frame", () => {
   assert.equal(labelCoverage([], 4, 2), 0);
   assert.equal(labelCoverage(labels, 0, 2), 0);
 });
+
+// 2026-11-22 真机反馈：没开颜色时点完 3 次名又被要求再点 3 次（到了第 6/6 次），而这段视频里五个人的衣服明明分得开。
+// 点名不够时，如果服装分得开、而且让颜色补空确实能补上一截，就把「用服装颜色补空」作为不用再点名的另一条路摆出来。
+import { extraNamingChoice } from "../src/cv/identityAnalysis";
+
+test("when three namings leave gaps, colour gap-filling is offered instead of more namings only if clothing tells the dancers apart and it really fills", () => {
+  const separable = { S: 0.6, comparablePairs: 10 };
+  assert.equal(extraNamingChoice(0.82, null), "enough", "coverage is fine: nothing to ask");
+  assert.equal(extraNamingChoice(0.7, { ...separable, coverage: 0.95 }), "enough");
+  assert.equal(extraNamingChoice(0.45, null), "more-namings", "colour not measured: only more namings can help");
+  assert.equal(extraNamingChoice(0.45, { ...separable, coverage: 0.88 }), "colour-or-namings");
+  assert.equal(extraNamingChoice(0.45, { S: 0.1, comparablePairs: 10, coverage: 0.88 }), "more-namings",
+    "similar clothing: colour would mislabel, so it is not suggested");
+  assert.equal(extraNamingChoice(0.45, { S: null, comparablePairs: 0, coverage: 0.88 }), "more-namings");
+  assert.equal(extraNamingChoice(0.45, { S: 0.6, comparablePairs: 3, coverage: 0.88 }), "more-namings", "too few samples to trust S");
+  assert.equal(extraNamingChoice(0.45, { ...separable, coverage: 0.5 }), "more-namings", "colour fills almost nothing here");
+});

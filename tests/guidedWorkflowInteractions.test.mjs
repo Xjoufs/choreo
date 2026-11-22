@@ -73,6 +73,8 @@ function harness(initialState, overrides = {}) {
       StyleSheet: { create: (styles) => styles },
       Alert: { alert: (...args) => alerts.push(args), prompt: (...args) => prompts.push(args) },
       Platform: { OS: overrides.platform ?? "web" },
+      // 点名画面的缩放 / 拖动：回调直接交出来，由测试按触摸顺序调用。
+      PanResponder: { create: (config) => ({ panHandlers: config }) },
     },
     "@expo/vector-icons": { Feather: "Feather" },
     "expo-router": {
@@ -869,9 +871,15 @@ test("naming panel turns a tap on the frame into a normalised point and gates th
   assert.equal(find(tree, (n) => n.type === "VideoPanel"), null, "the video player is not shown while naming");
   find(tree, (n) => n.props?.onLayout).props.onLayout({ nativeEvent: { layout: { width: 400, height: 225 } } });
   tree = h.render(step, props);
+  // 2026-11-22：画面可以放大了（见 anchorNamingZoom.test.mjs）。这里看全景下的换算：先回到全景，再按「落下 → 抬起」点。
+  find(tree, (n) => n.props?.accessibilityLabel === "看全景")?.props.onPress();
+  tree = h.render(step, props);
   const target = find(tree, (n) => n.props?.accessibilityLabel === "在 5.0 秒的画面上点 1 号舞者");
-  target.props.onPress({ nativeEvent: { locationX: 100, locationY: 45 } });
-  target.props.onPress({ nativeEvent: { locationX: 500, locationY: 45 } });
+  for (const locationX of [100, 500]) {
+    const touch = { nativeEvent: { locationX, locationY: 45, pageX: locationX, pageY: 45, touches: [{ pageX: locationX, pageY: 45 }] } };
+    target.props.onPanResponderGrant(touch);
+    target.props.onPanResponderRelease(touch);
+  }
   assert.deepEqual(calls, [["point", { x: 0.25, y: 0.2 }]], "a tap outside the frame is ignored");
   assert.equal(find(tree, (n) => n.props?.accessibilityLabel === "下一个时刻").props.disabled, true);
   assert.equal(find(tree, (n) => n.props?.accessibilityLabel === "撤销上一位舞者").props.disabled, true);

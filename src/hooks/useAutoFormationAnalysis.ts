@@ -26,6 +26,8 @@ import {
   canSwapAppliedAnalysis,
   type IdentityPrecheckTier,
   describeIdentityCoverage,
+  extraNamingChoice,
+  EXTRA_NAMING_COVERAGE,
 } from "../cv/identityAnalysis";
 import { getConfiguredNativePoseEngine } from "../native/ChoreoPose";
 import { MAX_EXPECTED_PEOPLE } from "../cv/stableDancerSlots";
@@ -104,8 +106,7 @@ export const DEFAULT_COLOUR_CUES = false;
 
 /** 点名总次数上限（Winter 2026-11-18：最多不要超过 6 次）。 */
 export const MAX_NAMINGS = 6;
-/** 3 次点名后覆盖低于这个比例（且没开颜色）就建议再点名。 */
-export const EXTRA_NAMING_COVERAGE = 0.7;
+export { EXTRA_NAMING_COVERAGE };
 
 /** 网页版 / Expo Go 没有视频检测模块时的提示。 */
 export const VIDEO_DETECTION_UNAVAILABLE =
@@ -426,9 +427,11 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       const video = prepareIdentityVideo(identityFrames, detection.imageSize, {
         hz: detection.detectionFps, colourCues: false, tracking,
       });
-      const colourVideo = colourCues
+      let colourVideo = colourCues
         ? prepareIdentityVideo(identityFrames, detection.imageSize, { hz: detection.detectionFps })
         : undefined;
+      // 这一次分析实际用没用颜色：开关开着，或者点名不够时用户选了「用服装颜色补空」。
+      let usedColour = colourCues;
       let plannedCount = selectAnchorTimes(video, expectedPeople).length;
       let extraOffered = false;
       let lastCoverage: number | null = null;
@@ -590,21 +593,52 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
           coverage = null;
         }
         if (!isCurrent()) return;
+        // 不够时先实测一下「让服装颜色补空」能补多少：衣服分得开的视频不用再点 3 次名。
+        // 颜色仍然只给位置和动作没编上号的检测补号，已经认出来的不改。
+        let colourOption: { video: typeof video; S: number | null; comparablePairs: number; coverage: number } | null = null;
+        if (coverage !== null && coverage < EXTRA_NAMING_COVERAGE) {
+          try {
+            const candidate = prepareIdentityVideo(identityFrames, detection.imageSize, { hz: detection.detectionFps });
+            await pause(0);
+            if (!isCurrent()) return;
+            const check = identityPrecheck(candidate, expectedPeople, clicks);
+            if (extraNamingChoice(coverage, { ...check, coverage: 1 }) === "colour-or-namings") {
+              const filled = await runIdentityAsync(video, expectedPeople, clicks, { pause: () => pause(0), isCurrent },
+                { colourFallback: candidate });
+              if (!filled) return;
+              colourOption = { video: candidate, S: check.S, comparablePairs: check.comparablePairs,
+                coverage: labelCoverage(filled.labels, video.frameCount, expectedPeople) };
+            }
+          } catch {
+            colourOption = null; // 测不出来就只提再点名
+          }
+          if (!isCurrent()) return;
+        }
         setStage(null);
         setLocalStatus("idle");
-        if (coverage !== null && coverage < EXTRA_NAMING_COVERAGE) {
+        const choice = coverage === null ? "enough" : extraNamingChoice(coverage, colourOption);
+        if (coverage !== null && choice !== "enough") {
           const extra = MAX_NAMINGS - plannedCount;
-          const more = await new Promise<boolean>((resolve) => Alert.alert(
-            `建议再点名 ${extra} 次`,
-            `没开服装颜色，只按位置和动作推断时，目前大约只有 ${Math.round(coverage as number * 100)}% 的时间能确定每个人的编号。` +
-            `人多、挤在一起时编号会断，多点几次名可以补上一部分（总共最多 ${MAX_NAMINGS} 次）。`,
+          const percent = Math.round(coverage * 100);
+          const answer = await new Promise<"infer" | "colour" | "more">((resolve) => Alert.alert(
+            choice === "colour-or-namings" ? "编号还有空缺：用服装颜色补，或再点名" : `建议再点名 ${extra} 次`,
+            `没开服装颜色，只按位置和动作推断时，目前大约只有 ${percent}% 的时间能确定每个人的编号。` +
+            (choice === "colour-or-namings"
+              ? `这段视频里每个人的服装分得开：让服装颜色只给没编上号的时段补号（位置和动作已经认出来的不改），` +
+                `预计能到约 ${Math.round((colourOption?.coverage ?? coverage) * 100)}%，不用再点名。也可以再点 ${extra} 次名。`
+              : `人多、挤在一起时编号会断，多点几次名可以补上一部分（总共最多 ${MAX_NAMINGS} 次）。`),
             [
-              { text: "直接推断", style: "cancel", onPress: () => resolve(false) },
-              { text: `再点 ${extra} 次`, onPress: () => resolve(true) },
+              { text: "直接推断", style: "cancel", onPress: () => resolve("infer") },
+              ...(choice === "colour-or-namings" ? [{ text: "用服装颜色补空", onPress: () => resolve("colour") }] : []),
+              { text: `再点 ${extra} 次`, onPress: () => resolve("more") },
             ],
           ));
           if (!isCurrent()) return;
-          if (more) {
+          if (answer === "colour" && colourOption) {
+            colourVideo = colourOption.video;
+            usedColour = true;
+          }
+          if (answer === "more") {
             plannedCount = MAX_NAMINGS;
             continue;
           }
@@ -625,7 +659,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       }
 
       const precheck = identityPrecheck(colourVideo ?? video, expectedPeople, clicks);
-      const verdict = deriveIdentityPrecheckTier(expectedPeople, precheck, { colourCues });
+      const verdict = deriveIdentityPrecheckTier(expectedPeople, precheck, { colourCues: usedColour });
       const proceed = await askNotice({ kind: "precheck", expectedPeople, tier: verdict.tier, reason: verdict.reason });
       if (!isCurrent()) return;
       if (!proceed) { cancel(); return; }
@@ -640,7 +674,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       const analysis = buildAnchoredAnalysisRun({
         detection, inputUri: videoInfo.uri, expectedPeople, labels: result.labels,
         anchorTimes: result.anchorFrameTimes.length === clicks.length ? result.anchorFrameTimes : clicks.map((click) => click.pts),
-        usableClicks: result.usableClicks, consistencyCuts: result.cuts, precheck, tier: verdict.tier, colourCues, tracking,
+        usableClicks: result.usableClicks, consistencyCuts: result.cuts, precheck, tier: verdict.tier, colourCues: usedColour, tracking,
         targetPoints: firstPoints.map((point) => ({ ...(point as NativePosePoint) })),
         calibration: latestState.current.calibration,
       });

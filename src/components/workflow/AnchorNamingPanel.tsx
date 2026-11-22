@@ -1,8 +1,15 @@
-import { useState } from "react";
-import { Image, Pressable, StyleSheet, Text, View, type GestureResponderEvent, type LayoutChangeEvent } from "react-native";
+import { useMemo, useRef, useState } from "react";
+import {
+  Image, PanResponder, Pressable, ScrollView, StyleSheet, Text, View,
+  type GestureResponderEvent, type LayoutChangeEvent, type StyleProp, type ViewStyle,
+} from "react-native";
 
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE } from "../../constants/theme";
 import type { NativePoseBBox, NativePosePoint } from "../../types/nativePose";
+import {
+  fitBoxes, framePointToImage, FULL_FRAME, MAX_FRAME_ZOOM, panBy, pinchView, TAP_SLOP, zoomAbout, ZOOM_STEP,
+  type FramePoint, type FrameView,
+} from "./anchorFrameZoom";
 
 export interface AnchorFrameProps {
   imageUri: string | null;
@@ -12,6 +19,8 @@ export interface AnchorFrameProps {
   /** 给了就可以点；不给是只读的对照图。 */
   onPoint?: (point: NativePosePoint) => void;
   accessibilityLabel: string;
+  /** 正在双指缩放或拖动放大后的画面（外层的滚动要让开）。 */
+  onGestureActive?: (active: boolean) => void;
 }
 
 /** 把点击位置换成画面内的归一化坐标；点在画面外返回 null。 */
@@ -105,54 +114,184 @@ export function DancerCrops({ reference, activeDancer, onSelect }: {
   );
 }
 
-/** 一个点名时刻的画面：底图是被检测的那一帧，叠检测框（提示）和已点的编号。 */
-export function AnchorFrame({ imageUri, imageSize, boxes, points, onPoint, accessibilityLabel }: AnchorFrameProps) {
+/**
+ * 一个点名时刻的画面：底图是被检测的那一帧，叠检测框（提示）和已点的编号。
+ *
+ * 可以点的画面（给了 onPoint）能放大：一打开就自动对准所有人框（舞者离镜头远时人框只有指甲盖大，点不准）；
+ * 双指缩放，放大后单指拖动，下面一排按钮做同样的事（网页上没有双指）。单击照常是点人，
+ * 点到的位置换回整幅画面上的归一化坐标，所以放大不影响记下来的点。
+ * 全景下单指上下拖仍然是滚动页面；放大后或双指时由画面接手，并通过 onGestureActive 让外层停止滚动。
+ */
+export function AnchorFrame({ imageUri, imageSize, boxes, points, onPoint, accessibilityLabel, onGestureActive }: AnchorFrameProps) {
   const [layout, setLayout] = useState({ width: 0, height: 0 });
+  // 用户自己调过的视图，只对这一组人框（这一个时刻）有效；换了时刻回到自动对准。
+  const [chosen, setChosen] = useState<{ boxes: NativePoseBBox[]; view: FrameView } | null>(null);
+  const fitted = useMemo(() => (onPoint ? fitBoxes(boxes) : FULL_FRAME), [boxes, onPoint]);
+  const view = chosen && chosen.boxes === boxes ? chosen.view : fitted;
   const aspectRatio = imageSize.width > 0 && imageSize.height > 0 ? imageSize.width / imageSize.height : 16 / 9;
-  const handlePress = (event: GestureResponderEvent) => {
-    const point = locateAnchorPoint(event.nativeEvent.locationX, event.nativeEvent.locationY, layout);
-    if (point) onPoint?.(point);
-  };
+  const live = useRef({ view, layout, boxes, onPoint, onGestureActive });
+  live.current = { view, layout, boxes, onPoint, onGestureActive };
+  const gesture = useRef<{
+    origin: FramePoint; startPage: FramePoint; startLocation: FramePoint; startView: FrameView;
+    moved: boolean; pinch: { view: FrameView; distance: number; focus: FramePoint } | null;
+  } | null>(null);
+  const active = useRef(false);
+
+  const responder = useMemo(() => {
+    const show = (next: FrameView) => {
+      live.current = { ...live.current, view: next };
+      setChosen({ boxes: live.current.boxes, view: next });
+    };
+    const setActive = (value: boolean) => {
+      if (active.current === value) return;
+      active.current = value;
+      live.current.onGestureActive?.(value);
+    };
+    const end = () => {
+      gesture.current = null;
+      setActive(false);
+    };
+    /** 两指的间距和中点（中点按画框归一化）；不足两指或量不出来返回 null。 */
+    const twoFingers = (event: GestureResponderEvent, origin: FramePoint) => {
+      const touches = event.nativeEvent.touches;
+      const { width, height } = live.current.layout;
+      if (!touches || touches.length < 2 || !(width > 0) || !(height > 0)) return null;
+      const [a, b] = touches;
+      const distance = Math.hypot(a.pageX - b.pageX, a.pageY - b.pageY);
+      if (!Number.isFinite(distance) || distance <= 0) return null;
+      return { distance, focus: {
+        x: ((a.pageX + b.pageX) / 2 - origin.x) / width,
+        y: ((a.pageY + b.pageY) / 2 - origin.y) / height,
+      } };
+    };
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderGrant: (event: GestureResponderEvent) => {
+        const { pageX, pageY, locationX, locationY } = event.nativeEvent;
+        gesture.current = {
+          origin: { x: pageX - locationX, y: pageY - locationY },
+          startPage: { x: pageX, y: pageY }, startLocation: { x: locationX, y: locationY },
+          startView: live.current.view, moved: false, pinch: null,
+        };
+        if (live.current.view.zoom > 1) setActive(true);
+      },
+      onPanResponderMove: (event: GestureResponderEvent) => {
+        const current = gesture.current;
+        const { width, height } = live.current.layout;
+        if (!current || !(width > 0) || !(height > 0)) return;
+        const fingers = twoFingers(event, current.origin);
+        if (fingers) {
+          current.moved = true;
+          setActive(true);
+          if (!current.pinch) current.pinch = { view: live.current.view, ...fingers };
+          else show(pinchView(current.pinch, fingers));
+          return;
+        }
+        const { pageX, pageY } = event.nativeEvent;
+        if (current.pinch) {
+          // 抬起了一根手指：缩放结束，剩下的那根手指从现在的位置接着拖。
+          current.pinch = null;
+          current.startPage = { x: pageX, y: pageY };
+          current.startView = live.current.view;
+          return;
+        }
+        const dx = pageX - current.startPage.x;
+        const dy = pageY - current.startPage.y;
+        if (!current.moved && Math.hypot(dx, dy) < TAP_SLOP) return;
+        current.moved = true;
+        if (current.startView.zoom > 1) show(panBy(current.startView, dx / width, dy / height));
+      },
+      onPanResponderRelease: () => {
+        const current = gesture.current;
+        const { width, height } = live.current.layout;
+        if (current && !current.moved && width > 0 && height > 0) {
+          const point = framePointToImage(live.current.view,
+            { x: current.startLocation.x / width, y: current.startLocation.y / height });
+          if (point) live.current.onPoint?.(point);
+        }
+        end();
+      },
+      onPanResponderTerminate: end,
+      // 全景下的单指拖动让给外层滚动；放大后或双指缩放时不让。
+      onPanResponderTerminationRequest: () => !active.current,
+    });
+  }, []);
+
   const handleLayout = (event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
     setLayout({ width, height });
   };
+  const zoomed = view.zoom > 1.001;
   return (
-    <View style={[styles.frame, { aspectRatio }]} onLayout={handleLayout}>
-      {imageUri ? (
-        <Image source={{ uri: imageUri }} style={StyleSheet.absoluteFill} resizeMode="stretch" />
-      ) : null}
-      {boxes.map((box, index) => (
+    <View style={styles.frameBlock}>
+      <View
+        style={[styles.frame, { aspectRatio }]}
+        onLayout={handleLayout}
+        {...(onPoint ? { ...responder.panHandlers, accessible: true, accessibilityLabel } : {})}
+      >
+        {/* 整块内容不接触摸：触摸都落在画框上，locationX / locationY 就是相对画框的位置。 */}
         <View
-          key={`box-${index}`}
           pointerEvents="none"
-          style={[styles.box, {
-            left: `${box.x1 * 100}%`, top: `${box.y1 * 100}%`,
-            width: `${Math.max(0, box.x2 - box.x1) * 100}%`, height: `${Math.max(0, box.y2 - box.y1) * 100}%`,
+          style={[styles.frameContent, {
+            left: `${(0.5 - view.cx * view.zoom) * 100}%`, top: `${(0.5 - view.cy * view.zoom) * 100}%`,
+            width: `${view.zoom * 100}%`, height: `${view.zoom * 100}%`,
           }]}
-        />
-      ))}
-      {points.map((point, index) => {
-        if (!point) return null;
-        const anchor = markerAnchor(boxes, point);
-        return (
-          <View
-            key={`point-${index}`}
-            pointerEvents="none"
-            style={[styles.marker, anchor.above && styles.markerAbove,
-              { left: `${anchor.x * 100}%`, top: `${anchor.y * 100}%` }]}
-          >
-            <Text style={styles.markerText}>{index + 1}</Text>
-          </View>
-        );
-      })}
+        >
+          {imageUri ? (
+            <Image source={{ uri: imageUri }} style={StyleSheet.absoluteFill} resizeMode="stretch" />
+          ) : null}
+          {boxes.map((box, index) => (
+            <View
+              key={`box-${index}`}
+              style={[styles.box, {
+                left: `${box.x1 * 100}%`, top: `${box.y1 * 100}%`,
+                width: `${Math.max(0, box.x2 - box.x1) * 100}%`, height: `${Math.max(0, box.y2 - box.y1) * 100}%`,
+              }]}
+            />
+          ))}
+          {points.map((point, index) => {
+            if (!point) return null;
+            const anchor = markerAnchor(boxes, point);
+            return (
+              <View
+                key={`point-${index}`}
+                style={[styles.marker, anchor.above && styles.markerAbove,
+                  { left: `${anchor.x * 100}%`, top: `${anchor.y * 100}%` }]}
+              >
+                <Text style={styles.markerText}>{index + 1}</Text>
+              </View>
+            );
+          })}
+        </View>
+      </View>
       {onPoint ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={accessibilityLabel}
-          style={StyleSheet.absoluteFill}
-          onPress={handlePress}
-        />
+        <View style={styles.zoomRow}>
+          <Pressable accessibilityRole="button" accessibilityLabel="缩小画面" disabled={!zoomed}
+            onPress={() => setChosen({ boxes, view: zoomAbout(view, view.zoom / ZOOM_STEP) })}
+            style={[styles.zoomButton, !zoomed && styles.disabled]}>
+            <Text style={styles.zoomButtonText}>－</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="放大画面" disabled={view.zoom >= MAX_FRAME_ZOOM}
+            onPress={() => setChosen({ boxes, view: zoomAbout(view, view.zoom * ZOOM_STEP) })}
+            style={[styles.zoomButton, view.zoom >= MAX_FRAME_ZOOM && styles.disabled]}>
+            <Text style={styles.zoomButtonText}>＋</Text>
+          </Pressable>
+          {zoomed ? (
+            <Pressable accessibilityRole="button" accessibilityLabel="看全景" onPress={() => setChosen({ boxes, view: FULL_FRAME })}
+              style={styles.zoomButton}>
+              <Text style={styles.secondaryButtonText}>看全景</Text>
+            </Pressable>
+          ) : fitted.zoom > 1 ? (
+            <Pressable accessibilityRole="button" accessibilityLabel="对准舞者" onPress={() => setChosen(null)}
+              style={styles.zoomButton}>
+              <Text style={styles.secondaryButtonText}>对准舞者</Text>
+            </Pressable>
+          ) : null}
+          <Text style={styles.zoomHint}>
+            {zoomed ? `已放大 ${view.zoom.toFixed(1)} 倍 · 双指缩放，单指拖动画面` : "双指可放大画面"}
+          </Text>
+        </View>
       ) : null}
     </View>
   );
@@ -190,9 +329,11 @@ export interface AnchorNamingPanelProps {
   onClear?: () => void;
   onConfirm: () => void;
   onCancel: () => void;
+  /** 正在缩放或拖动点名画面：外层的滚动视图这时要停住。 */
+  onFrameGestureActive?: (active: boolean) => void;
 }
 
-export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onUndo, onSkip, onChangeMoment, onClear, onConfirm, onCancel }: AnchorNamingPanelProps) {
+export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onUndo, onSkip, onChangeMoment, onClear, onConfirm, onCancel, onFrameGestureActive }: AnchorNamingPanelProps) {
   const numbers = Array.from({ length: naming.expectedPeople }, (_, index) => index + 1);
   const done = numbers.filter((id) => naming.points[id - 1] !== undefined).length;
   const complete = done === naming.expectedPeople;
@@ -233,6 +374,7 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
         boxes={naming.boxes}
         points={naming.points}
         onPoint={onPoint}
+        onGestureActive={onFrameGestureActive}
         accessibilityLabel={`在 ${naming.time.toFixed(1)} 秒的画面上点 ${nextNumber} 号舞者`}
       />
       <Text accessibilityLiveRegion="polite" style={styles.status}>
@@ -283,6 +425,22 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
   );
 }
 
+/**
+ * 点名页：点名面板放在可滚动的页面里。点名画面在缩放 / 拖动时停住整页滚动，免得两边抢同一根手指。
+ */
+export function AnchorNamingScroll({ style, contentContainerStyle, ...panel }: Omit<AnchorNamingPanelProps, "onFrameGestureActive"> & {
+  style?: StyleProp<ViewStyle>;
+  contentContainerStyle?: StyleProp<ViewStyle>;
+}) {
+  const [frameGesture, setFrameGesture] = useState(false);
+  return (
+    <ScrollView style={style} contentContainerStyle={contentContainerStyle} keyboardShouldPersistTaps="handled"
+      scrollEnabled={!frameGesture}>
+      <AnchorNamingPanel {...panel} onFrameGestureActive={setFrameGesture} />
+    </ScrollView>
+  );
+}
+
 const styles = StyleSheet.create({
   container: { gap: STUDIO_SPACE.sm },
   title: { color: STUDIO_COLORS.text, fontSize: 16, fontWeight: "800" },
@@ -291,6 +449,22 @@ const styles = StyleSheet.create({
   problem: { color: STUDIO_COLORS.warning, fontSize: 13, fontWeight: "700", lineHeight: 19 },
   chipProblem: { borderColor: STUDIO_COLORS.warning },
   status: { color: STUDIO_COLORS.text, fontSize: 12, fontWeight: "700" },
+  frameBlock: { gap: STUDIO_SPACE.xs },
+  frameContent: { position: "absolute" },
+  zoomRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: STUDIO_SPACE.xs },
+  zoomButton: {
+    minWidth: 48,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: STUDIO_SPACE.sm,
+    borderWidth: 1,
+    borderColor: STUDIO_COLORS.hairline,
+    borderRadius: STUDIO_RADIUS.control,
+    backgroundColor: STUDIO_COLORS.raised,
+  },
+  zoomButtonText: { color: STUDIO_COLORS.text, fontSize: 18, fontWeight: "800" },
+  zoomHint: { flexShrink: 1, color: STUDIO_COLORS.muted, fontSize: 11, fontWeight: "700" },
   frame: {
     width: "100%",
     overflow: "hidden",

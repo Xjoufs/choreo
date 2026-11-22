@@ -80,6 +80,30 @@ export interface IdentityPrecheckVerdict {
 /** 没开颜色、也没有别的问题时「一般」档写的原因。 */
 export const COLOUR_OFF_REASON = "未使用服装颜色，只按位置和动作推断编号；人被挡住或走散后接不回来，那些时段不会有编号";
 
+/** 3 次点名后有编号的时间低于这个比例（且没开颜色）就不够，要么再点名，要么让颜色补空。 */
+export const EXTRA_NAMING_COVERAGE = 0.7;
+/** 颜色补空至少要多补上这么多（占全部时间的比例）才值得提。 */
+export const COLOUR_FILL_MIN_GAIN = 0.1;
+
+export type ExtraNamingChoice = "enough" | "more-namings" | "colour-or-namings";
+
+/**
+ * 没开颜色、点完计划内的名之后该问用户什么。
+ * coverage 是只按位置和动作推断时有编号的时间比例；colour 是「如果让服装颜色补空」的实测：
+ * 这几次点名之间的服装可分度 S、可比的样本对数、补空后的比例（没测就传 null）。
+ * 颜色只在服装确实分得开（与预检「好」档同一条线）而且真能补上一截时才作为另一条路提出来；
+ * 服装相近时颜色会认错人（研究里 studio-06 认错 31 次），那时只建议再点名。
+ */
+export function extraNamingChoice(
+  coverage: number,
+  colour: { S: number | null; comparablePairs: number; coverage: number } | null,
+): ExtraNamingChoice {
+  if (!(coverage < EXTRA_NAMING_COVERAGE)) return "enough";
+  if (!colour || colour.S === null || colour.comparablePairs < PRECHECK_MIN_PAIRS ||
+    colour.S < SEPARABILITY_THRESHOLD || !(colour.coverage >= coverage + COLOUR_FILL_MIN_GAIN)) return "more-namings";
+  return "colour-or-namings";
+}
+
 /** 点完名之后的三档（预检规则 3.3）。 */
 export function deriveIdentityPrecheckTier(
   expectedPeople: number,

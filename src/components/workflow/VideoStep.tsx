@@ -9,7 +9,7 @@ import {
 import { useChoreography } from "../../state/useChoreography";
 import type { StagePoint } from "../../types";
 import VideoPanel from "../VideoPanel";
-import AnchorNamingPanel, { type AnchorNamingPanelProps } from "./AnchorNamingPanel";
+import { AnchorNamingScroll, type AnchorNamingPanelProps } from "./AnchorNamingPanel";
 
 export type TrackingModeChoice = "auto" | "tracker" | "conservative";
 
@@ -115,19 +115,19 @@ export default function VideoStep({
 
   if (anchorNaming && onSelectTarget && onUndoTarget && onSkipTarget && onConfirmTargets && onCancelTargets) {
     return (
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <AnchorNamingPanel
-          naming={anchorNaming}
-          onPoint={onSelectTarget}
-          onUndo={onUndoTarget}
-          onSkip={onSkipTarget}
-          onChangeMoment={onChangeMoment}
-          onClear={onClearNaming}
-          onSelectDancer={onSelectDancer}
-          onConfirm={onConfirmTargets}
-          onCancel={onCancelTargets}
-        />
-      </ScrollView>
+      <AnchorNamingScroll
+        style={styles.scroll}
+        contentContainerStyle={styles.content}
+        naming={anchorNaming}
+        onPoint={onSelectTarget}
+        onUndo={onUndoTarget}
+        onSkip={onSkipTarget}
+        onChangeMoment={onChangeMoment}
+        onClear={onClearNaming}
+        onSelectDancer={onSelectDancer}
+        onConfirm={onConfirmTargets}
+        onCancel={onCancelTargets}
+      />
     );
   }
 
