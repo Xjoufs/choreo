@@ -4,7 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent }
 
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE } from "../../constants/theme";
 import { buildFormationTimeline, timelineDuration } from "../../cv/formationTimeline";
-import { describeIdentityCoverage, identityDoubts } from "../../cv/identityAnalysis";
+import { describeIdentityCoverage, describeStagePositions, identityDoubts } from "../../cv/identityAnalysis";
 import { useDancerReference } from "../../hooks/useDancerReference";
 import { useChoreography } from "../../state/useChoreography";
 import { useEditor, useEditorDispatch } from "../../state/useEditor";
@@ -134,6 +134,8 @@ export default function ReviewStep({
   const displayedAnalysis = previewAnalysis ?? state.autoAnalysis;
   const coverageRun = state.reviewSource === "preview" ? state.analysisPreview : state.autoAnalysis;
   const coverage = coverageRun?.targetCoverage;
+  const positionNote = useMemo(() => describeStagePositions(state.calibration?.calibrated === true, coverageRun?.frames ?? []),
+    [state.calibration?.calibrated, coverageRun?.frames]);
   const identityRun = coverageRun?.identity ?? null;
   const correctablePreview = state.reviewSource === "preview" && state.analysisPreview?.identity &&
     state.analysisPreview.applicationStatus === "preview" ? state.analysisPreview : null;
@@ -306,7 +308,7 @@ export default function ReviewStep({
       : coverage.firstRejectedTime !== undefined
       ? `从 ${coverage.firstRejectedTime.toFixed(1)} 秒起存在未跟住的片段；这些片段没有生成队形，跟丢的人不会自动接回。原始记录已保留，可导出项目排查。`
       : "所选舞者在抽样帧中都有跟踪结果，仍需对照视频检查是否串人。") +
-      (state.calibration?.calibrated ? "" : " 尚未校准舞台，当前只是画面投影，不是准确俯视位置。"),
+      (positionNote ? ` ${positionNote}` : ""),
   } : null;
 
   /** 存好以后停到那个队形上（不动视频）：存了什么一眼看得见，计数「4/30」也跟着变。 */

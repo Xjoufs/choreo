@@ -124,14 +124,16 @@ export function regularizeFormation<T extends ShapePoint>(
   uncertain?: (point: T) => boolean,
   /** 每个人按人高归一的前后位置（越大越近）；每个人都给了时用它分排，否则用舞台坐标。 */
   relativeDepth?: (point: T) => number | undefined,
+  /** 每个人离镜头的实际远近（人高为单位，越大越近，见 groundPlane.ts）；画面门限分不出排时用它再分一次。 */
+  groundDepth?: (point: T) => number | undefined,
 ): RegularizedFormation<T> {
   if (points.length < 2 || points.some((point) => !Number.isFinite(point.x) || !Number.isFinite(point.y))) {
     return free(points);
   }
   const sure = uncertain ? points.filter((point) => !uncertain(point)) : points;
-  if (sure.length === points.length) return fitShape(points, relativeDepth);
+  if (sure.length === points.length) return fitShape(points, relativeDepth, groundDepth);
   if (sure.length < 3) return free(points);
-  const fitted = fitShape(sure, relativeDepth);
+  const fitted = fitShape(sure, relativeDepth, groundDepth);
   if (fitted.shape === "free") return free(points);
   const byId = new Map(fitted.points.map((point) => [point.id, point]));
   const place = projector(fitted.shape, fitted.points);
@@ -220,9 +222,17 @@ function splitForwardMiddle(groups: number[][], xs: number[], depths: number[]):
   }
 }
 
+/**
+ * 按实际距离分排的门限（人高为单位）：前后差至少 0.3 个人高（约半步）才另起一排，并且至少是最大间隔的 0.55 倍。
+ * 只在画面门限（RELATIVE_ROW_GAP）把所有人归成一排时才用：机位低而远时，前后差半步在画面里不到人高的 3.5%。
+ * 0.3 没有用真实视频标定过（2026-11-22 定，依据是合成画面和一张真机截图的估算）。
+ */
+export const GROUND_ROW_GAP = { min: 0.3, ratio: 0.55 };
+
 function fitShape<T extends ShapePoint>(
   points: T[],
   relativeDepth?: (point: T) => number | undefined,
+  groundDepth?: (point: T) => number | undefined,
 ): RegularizedFormation<T> {
   const n = points.length;
   const xs = points.map((point) => point.x);
@@ -233,6 +243,13 @@ function fitShape<T extends ShapePoint>(
     : splitIntoRows(ys);
   const byRelativeDepth = depths.length === n && depths.every((depth) => typeof depth === "number" && Number.isFinite(depth));
   if (byRelativeDepth) splitForwardMiddle(groups, xs, depths as number[]);
+  if (byRelativeDepth && groups.length === 1 && groundDepth) {
+    const ground = points.map(groundDepth);
+    if (ground.every((depth) => typeof depth === "number" && Number.isFinite(depth))) {
+      const split = splitIntoRows(ground as number[], GROUND_ROW_GAP);
+      if (split.length > 1) groups.splice(0, groups.length, ...split);
+    }
+  }
   const sizes = groups.map((group) => group.length);
 
   if (n === 2 && groups.length === 2) {

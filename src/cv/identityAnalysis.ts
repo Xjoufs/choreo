@@ -1,5 +1,6 @@
 import { buildAutoFormationAnalysisRun } from "./autoFormationAnalysis";
 import { regularizeFormation, withShapeOfDancers } from "./formationShape";
+import { estimateGroundPlane, groundDepths } from "./groundPlane";
 import { getDepthLayerForStageY } from "../utils/depthUncertainty";
 import { PRECHECK_MIN_PAIRS, type IdentityLabel, type IdentityPrecheck } from "./identity";
 import type { VideoDetectionResult } from "../native/videoDetection";
@@ -79,6 +80,18 @@ export interface IdentityPrecheckVerdict {
 
 /** 没开颜色、也没有别的问题时「一般」档写的原因。 */
 export const COLOUR_OFF_REASON = "未使用服装颜色，只按位置和动作推断编号；人被挡住或走散后接不回来，那些时段不会有编号";
+
+/**
+ * 队形图上的站位是怎么来的，给用户的一句说明（手动校准过就不用说）。
+ * 没校准时站位由 groundPlane.ts 从舞者的远近大小估算；估算不出来才是按画面比例的投影。
+ */
+export function describeStagePositions(calibrated: boolean, frames: NativePoseFrameDetection[]): string {
+  if (calibrated) return "";
+  const ground = estimateGroundPlane(frames);
+  if (!ground) return "尚未校准舞台，位置仅为视频画面投影，不是准确的俯视队形。";
+  return "没有校准舞台：站位是按舞者在画面里的远近大小自动估算的俯视位置，前后间距可能整体偏大或偏小。" +
+    (ground.source === "assumed" ? "这段视频里舞者前后移动很少，估算时假设镜头是水平的。" : "");
+}
 
 /** 3 次点名后有编号的时间低于这个比例（且没开颜色）就不够，要么再点名，要么让颜色补空。 */
 export const EXTRA_NAMING_COVERAGE = 0.7;
@@ -402,13 +415,19 @@ export function withCorrection(meta: IdentityRunMeta, time: number, a: number, b
  * 把每个队形吸附到规则形状上并写上形状名（一排就是一排，三角形就是三角形）；
  * 哪种都不像的保持原样，记作自由队形。只动位置，不动编号。
  */
-export function withRegularShapes(run: AutoFormationAnalysisRun): AutoFormationAnalysisRun {
+export function withRegularShapes(
+  run: AutoFormationAnalysisRun,
+  /** 估计地面透视用的帧；缺省就是 run.frames（只拿一小段帧重算时传整段识别的帧）。 */
+  groundFrames?: NativePoseFrameDetection[],
+): AutoFormationAnalysisRun {
   const snapped = new Map<string, Formation["dancers"]>();
   const columnReview = new Map<string, boolean>();
   const segmentOf = new Map(run.segments.map((segment) => [segment.linkedFormationId, segment]));
+  const ground = estimateGroundPlane(groundFrames ?? run.frames);
   const formations = run.formations.map((formation, index) => {
     const segment = segmentOf.get(formation.formationId);
     const depth = segment ? relativeDepths(run.frames, segment.sourceFrameTimestamps) : new Map<number, number>();
+    const far = segment && ground ? groundDepths(ground, run.frames, segment.sourceFrameTimestamps) : new Map<number, number>();
     if (segment?.stacked) {
       // 一路纵队：所有人排在同一条前后线上，按离镜头远近排。看得见的人用纵队里的脚点；被挡住的人用纵队散开后
       // （或排成纵队前）几秒内第一次露面、而且就站在这条线附近时的脚点倒推（用户在纵队前后点过名，编号是可靠的）。
@@ -436,7 +455,8 @@ export function withRegularShapes(run: AutoFormationAnalysisRun): AutoFormationA
       };
     }
     const { shape, rows, label, points } = regularizeFormation(
-      formation.dancers, (dancer) => dancer.trackingState === "lost", (dancer) => depth.get(dancer.id));
+      formation.dancers, (dancer) => dancer.trackingState === "lost", (dancer) => depth.get(dancer.id),
+      (dancer) => far.get(dancer.id));
     const dancers = points.map((dancer) => ({ ...dancer, depthLayer: getDepthLayerForStageY(dancer.y) }));
     snapped.set(formation.formationId, dancers);
     return { ...formation, dancers, shape, shapeRows: rows, name: `队形 ${index + 1} · ${label}` };
@@ -1352,7 +1372,9 @@ function formationFromMoment(
     targetPoints: run.targetPoints, targetMinimumConfidence: IDENTITY_MIN_DETECTION_SCORE,
     maxHeldDancers: maxHeldDancersFor(run.expectedPeople), clampToStage: true,
     frameMotion: () => ({ hold: 0, calmness: 0 }),
-  }));
+    // 位置用整段识别的地面透视和比例尺，和已有的队形对得上。
+    groundFrames: run.frames,
+  }), run.frames);
   const made = mini.formations[0];
   if (!made || !mini.segments[0]) return { failure: "not-everyone-visible" };
   const key = Math.round(frame.timestamp * 100);

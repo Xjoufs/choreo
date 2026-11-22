@@ -349,7 +349,8 @@ test("formations from the identity stage are snapped to a named regular shape", 
   assert.equal(formation.name, "队形 1 · 一排");
   assert.equal(new Set(formation.dancers.map((dancer) => dancer.y)).size, 1, "everyone is on the same line");
   const gaps = formation.dancers.slice(1).map((dancer, i) => Math.round((dancer.x - formation.dancers[i].x) * 100) / 100);
-  assert.equal(new Set(gaps).size, 1, "and evenly spaced");
+  // 2026-11-22：位置改由地面透视换算后间距不再是整数，四舍五入到 0.01 会差一个末位。
+  assert.ok(Math.max(...gaps) - Math.min(...gaps) <= 0.011, "and evenly spaced");
   assert.deepEqual(run.segments[0].dancers, formation.dancers, "the segment carries the same snapped positions");
   assert.equal(rebuildWithSwap(run, null, 0, 1, 2).formations[0].shape, "row");
 });

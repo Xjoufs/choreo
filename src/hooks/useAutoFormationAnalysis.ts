@@ -26,6 +26,7 @@ import {
   canSwapAppliedAnalysis,
   type IdentityPrecheckTier,
   describeIdentityCoverage,
+  describeStagePositions,
   extraNamingChoice,
   EXTRA_NAMING_COVERAGE,
 } from "../cv/identityAnalysis";
@@ -694,7 +695,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         `生成 ${analysis.formations.length} 个队形和 ${analysis.formationTransitions.length} 段过渡。` +
         (latestState.current.choreography.formations.length > 0 ? "原队形尚未替换。" : "") +
         "Beta：推断的编号可能有错，发现了直接改。" +
-        (latestState.current.calibration?.calibrated ? "" : "尚未校准舞台，位置仅为视频画面投影，不是准确的俯视队形。"),
+        describeStagePositions(latestState.current.calibration?.calibrated === true, analysis.frames),
       );
     } catch (caught) {
       fail(caught);

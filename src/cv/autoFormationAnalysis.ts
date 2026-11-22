@@ -17,6 +17,7 @@ import type {
 } from "../types/nativePose";
 import { getDepthLayerForStageY } from "../utils/depthUncertainty";
 import { videoToStagePoint } from "../utils/stageCoords";
+import { estimateGroundPlane, groundToStage, type GroundPlane } from "./groundPlane";
 import {
   buildStableDancerFrames,
   MAX_EXPECTED_PEOPLE,
@@ -32,6 +33,11 @@ export interface BuildAutoFormationAnalysisOptions {
   maxFormations: number;
   minStableSeconds: number;
   calibration: StageCalibration | null;
+  /**
+   * 没有手动校准时，用这些帧里的舞者估计地面透视（见 groundPlane.ts）；缺省就是 frames。
+   * 只拿一小段帧重算（存此刻）时要传整段识别的帧，位置才和整段的队形用同一把尺。
+   */
+  groundFrames?: NativePoseFrameDetection[];
   platform: string;
   model: string;
   engine: AutoFormationAnalysisRun["engine"];
@@ -99,10 +105,13 @@ export function buildAutoFormationAnalysisRun(
     throw new Error(`Native auto-formation analysis supports an integer dancer count from 1 to ${MAX_EXPECTED_PEOPLE}.`);
   }
   const expectedPeople = options.expectedPeople;
+  // 手动校准优先；没有校准就从舞者自己估计地面透视；估计不出来（样本太少）才退回按画面比例。
+  const ground = options.calibration?.calibrated ? null : estimateGroundPlane(options.groundFrames ?? options.frames);
   const trackedFrames = buildTrackedFrames({
     frames: options.frames,
     expectedPeople,
     calibration: options.calibration,
+    ground,
     targetMinimumConfidence: options.targetMinimumConfidence,
     maxHeldDancers: options.maxHeldDancers,
     clampToStage: options.clampToStage,
@@ -198,6 +207,7 @@ function buildTrackedFrames(options: {
   frames: NativePoseFrameDetection[];
   expectedPeople: number;
   calibration: StageCalibration | null;
+  ground: GroundPlane | null;
   targetMinimumConfidence?: number;
   maxHeldDancers?: number;
   clampToStage?: boolean;
@@ -207,7 +217,7 @@ function buildTrackedFrames(options: {
   const stableInputFrames: StableDancerInputFrame[] = sortedFrames.map((frame) => ({
     timestamp: frame.timestamp,
     detections: frame.persons
-      .map((person) => nativePersonToStableDetection(person, frame, options.calibration))
+      .map((person) => nativePersonToStableDetection(person, frame, options.calibration, options.ground))
       .filter((item): item is StableCandidate => item !== null),
   }));
   const stableFrames = buildStableDancerFrames(
@@ -474,6 +484,7 @@ function nativePersonToStableDetection(
   person: NativePosePerson,
   frame: NativePoseFrameDetection,
   calibration: StageCalibration | null,
+  ground: GroundPlane | null = null,
 ): StableCandidate | null {
   const candidate = nativePersonToCandidate(person);
   if (
@@ -484,13 +495,15 @@ function nativePersonToStableDetection(
   ) {
     return null;
   }
-  const stagePoint = videoToStagePoint(
-    candidate.point.x,
-    candidate.point.y,
-    frame.imageSize.width,
-    frame.imageSize.height,
-    calibration,
-  );
+  const stagePoint = ground
+    ? groundToStage(ground, candidate.point.x, candidate.point.y, frame.imageSize.height)
+    : videoToStagePoint(
+      candidate.point.x,
+      candidate.point.y,
+      frame.imageSize.width,
+      frame.imageSize.height,
+      calibration,
+    );
   return {
     trackId: candidate.trackId,
     targetDancerId: person.targetDancerId,
