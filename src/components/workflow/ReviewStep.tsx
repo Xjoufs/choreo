@@ -267,7 +267,11 @@ export default function ReviewStep({
   const mediaWidth = sideBySide
     ? (contentWidth - STUDIO_SPACE.xs) * SPLIT_MEDIA_FLEX / (SPLIT_MEDIA_FLEX + SPLIT_STAGE_FLEX)
     : contentWidth;
-  const videoHeight = !hasPlayableVideo && state.videoStatus !== "loading" ? VIDEO_PLACEHOLDER_HEIGHT
+  // 手工 / 示例项目从来没有视频：不留空的视频框，不提「重新关联」「人物身份」，那些都不是它的事。
+  const noVideoProject = state.videoStatus === "none" && !state.videoInfo && !state.videoMetadata && !state.videoError &&
+    !state.autoAnalysis && !state.analysisPreview &&
+    state.choreography.formations.every((formation) => !formation.isAIGenerated && !formation.needsReview);
+  const videoHeight = noVideoProject ? 0 : !hasPlayableVideo && state.videoStatus !== "loading" ? VIDEO_PLACEHOLDER_HEIGHT
     : mediaWidth > 0 && area.height > 0
       ? Math.round(Math.min(mediaWidth / videoAspect, area.height * (sideBySide ? SPLIT_VIDEO_HEIGHT_SHARE : VIDEO_HEIGHT_SHARE)))
       : 0;
@@ -297,7 +301,7 @@ export default function ReviewStep({
     ? state.choreography.formations.length > 0
       ? "当前作品保持不变。采用预览后才会替换当前队形。"
       : "对着视频看下面的队形，没问题就点「使用这些队形」。"
-    : hasPlayableVideo ? null : "可以浏览和编辑队形；人物身份复核需要原视频。";
+    : hasPlayableVideo || noVideoProject ? null : "可以浏览和编辑队形；人物身份复核需要原视频。";
 
   const coverageInfo = coverage ? {
     headline: identityRun
@@ -418,14 +422,14 @@ export default function ReviewStep({
         ) : null}
 
         {splitColumns(<>
-        <View style={styles.videoCard}>
+        {noVideoProject ? null : <View style={styles.videoCard}>
           <ReviewVideo
             labelSource={reviewLabelSource}
             onRelinkVideo={onRelinkVideo}
             height={videoHeight}
           />
-        </View>
-        {!hasPlayableVideo && state.videoStatus !== "loading" ? (
+        </View>}
+        {!noVideoProject && !hasPlayableVideo && state.videoStatus !== "loading" ? (
           <View style={styles.noticeRow}>
             <Feather name="link-2" size={16} color={STUDIO_COLORS.warning} />
             <Text numberOfLines={2} style={styles.noticeText}>
@@ -474,11 +478,11 @@ export default function ReviewStep({
                 {selectedIndex + 1}/{sequence.length} · {selectedFormation.name}
               </Text>
               <Text style={styles.captionTime}>{formatTime(selectedItem?.time ?? 0)}</Text>
-              <View style={[styles.statePill, isPending(selectedFormation) ? styles.statePending : styles.stateDone]}>
+              {noVideoProject ? null : <View style={[styles.statePill, isPending(selectedFormation) ? styles.statePending : styles.stateDone]}>
                 <Text style={isPending(selectedFormation) ? styles.statePendingText : styles.stateDoneText}>
                   {isPending(selectedFormation) ? "待确认" : "已确认"}
                 </Text>
-              </View>
+              </View>}
             </View>
           ) : null}
           {formations.length > 0 ? (
@@ -505,6 +509,7 @@ export default function ReviewStep({
           formation={selectedFormation}
           isPreview={previewAnalysis !== null}
           canReviewVideo={hasPlayableVideo}
+          showVideoHint={!noVideoProject}
           confirmIncludesTransition={inboundTransition !== null}
           hasFormations={formations.length > 0}
           hasNext={selectedIndex >= 0 && selectedIndex < sequence.length - 1}
@@ -529,25 +534,29 @@ export default function ReviewStep({
 }
 
 function ActionButton({
-  label, text, icon, primary, onPress,
+  label, text, icon, primary, confirm, disabled = false, onPress,
 }: {
   label: string;
   text: string;
   icon: ComponentProps<typeof Feather>["name"];
   primary?: boolean;
-  onPress: () => void;
+  /** 「正确」：和同一位置的「下一个」用不同的颜色，连点「下一个」时看得出这一下变成了确认。 */
+  confirm?: boolean;
+  disabled?: boolean;
+  onPress?: () => void;
 }) {
+  const tint = disabled ? STUDIO_COLORS.muted : confirm ? STUDIO_COLORS.background : primary ? STUDIO_COLORS.onAccent : STUDIO_COLORS.accent;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ disabled: false }}
-      disabled={false}
-      style={({ pressed }) => [styles.action, primary && styles.actionPrimary, pressed && styles.pressed]}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      style={({ pressed }) => [styles.action, primary && styles.actionPrimary, confirm && styles.actionConfirm, disabled && styles.actionOff, pressed && styles.pressed]}
       onPress={onPress}
     >
-      <Feather name={icon} size={16} color={primary ? STUDIO_COLORS.onAccent : STUDIO_COLORS.accent} />
-      <Text numberOfLines={1} style={primary ? styles.actionPrimaryText : styles.actionText}>{text}</Text>
+      <Feather name={icon} size={16} color={tint} />
+      <Text numberOfLines={1} style={disabled ? styles.actionOffText : confirm ? styles.actionConfirmText : primary ? styles.actionPrimaryText : styles.actionText}>{text}</Text>
     </Pressable>
   );
 }
@@ -558,6 +567,7 @@ function ReviewActions({
   formation,
   isPreview,
   canReviewVideo,
+  showVideoHint,
   confirmIncludesTransition,
   hasFormations,
   hasNext,
@@ -572,6 +582,7 @@ function ReviewActions({
   formation: Formation | null;
   isPreview: boolean;
   canReviewVideo: boolean;
+  showVideoHint: boolean;
   confirmIncludesTransition: boolean;
   hasFormations: boolean;
   hasNext: boolean;
@@ -616,17 +627,20 @@ function ReviewActions({
   const needsConfirm = canReviewVideo && (formationPending || confirmIncludesTransition);
   return (
     <View style={styles.decision}>
-      {!canReviewVideo ? (
+      {!canReviewVideo && showVideoHint ? (
         <Text numberOfLines={2} style={styles.decisionHint}>
           {isPreview ? "正在查看待采用队形；视频可播放后再确认人物身份。" : "队形可以直接编辑；视频可播放后再确认人物身份。"}
         </Text>
       ) : null}
       <View style={styles.actionBar}>
         {needsConfirm ? (
-          <ActionButton label={confirmLabel} text={formationPending ? "正确" : confirmLabel} icon="check" primary onPress={onConfirm} />
+          <ActionButton label={confirmLabel} text={formationPending ? "正确" : confirmLabel} icon="check" primary confirm onPress={onConfirm} />
         ) : hasNext ? (
           <ActionButton label="下一个队形" text="下一个" icon="chevron-right" primary onPress={onNext} />
-        ) : null}
+        ) : (
+          // 最后一个队形：这个位置留着（关掉并写明原因），后面的「不对」不往前挪到手指下面。
+          <ActionButton label="已经是最后一个队形" text="最后一个" icon="chevron-right" primary disabled />
+        )}
         {rejectButton}
         {editButton}
         {addButton}
@@ -766,6 +780,10 @@ const styles = StyleSheet.create({
     borderRadius: STUDIO_RADIUS.control,
   },
   actionPrimary: { flexGrow: 1.3, borderColor: STUDIO_COLORS.accentFill, backgroundColor: STUDIO_COLORS.accentFill },
+  actionConfirm: { borderColor: STUDIO_COLORS.success, backgroundColor: STUDIO_COLORS.success },
+  actionOff: { borderColor: STUDIO_COLORS.hairline, backgroundColor: "transparent" },
+  actionConfirmText: { color: STUDIO_COLORS.background, fontSize: 14, fontWeight: "800" },
+  actionOffText: { color: STUDIO_COLORS.muted, fontSize: 14, fontWeight: "800" },
   actionText: { color: STUDIO_COLORS.accent, fontSize: 13, fontWeight: "800" },
   actionPrimaryText: { color: STUDIO_COLORS.onAccent, fontSize: 14, fontWeight: "800" },
   pressed: { opacity: 0.74 },

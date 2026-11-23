@@ -87,7 +87,7 @@ const INITIAL_WAVEFORM: number[] = [
 ];
 
 const initialChoreography: Choreography = {
-  title: "Contemporary Piece",
+  title: "未命名编舞",
   bpm: 120,
   timeSignature: "4/4",
   dancers: [],
@@ -125,6 +125,7 @@ initialChoreographyState.savedDraftFingerprint = projectDraftFingerprint(initial
 
 export type ChoreographyAction =
   | { type: "MARK_PROJECT_SAVED"; payload: { projectId: string; fingerprint: string } }
+  | { type: "RENAME_PROJECT"; payload: string }
   | { type: "REPLACE_VIDEO"; payload: VideoInfo }
   | { type: "RELINK_VIDEO"; payload: VideoInfo }
   | { type: "SET_VIDEO_DURATION"; payload: { uri: string; duration: number } }
@@ -144,6 +145,7 @@ export type ChoreographyAction =
    */
   | { type: "SWAP_DANCERS_FROM"; payload: { time: number; a: number; b: number; formationId?: string } }
   | { type: "SET_FORMATION_TIME"; payload: { formationId: string; videoTime: number } }
+  | { type: "RENAME_DANCER"; payload: { dancerId: number; name: string } }
   | { type: "SET_DANCER_COLOR"; payload: { dancerId: number; color: string } }
   | { type: "SET_DANCER_COLORS"; payload: { dancerIds: number[]; color: string } }
   | { type: "DELETE_FORMATION"; payload: string }
@@ -235,6 +237,12 @@ export function choreographyReducer(
     }
   }
   switch (action.type) {
+    case "RENAME_PROJECT": {
+      const title = action.payload.trim().slice(0, 40);
+      return title && title !== state.choreography.title
+        ? { ...state, choreography: { ...state.choreography, title } }
+        : state;
+    }
     case "REPLACE_VIDEO":
       return {
         ...state,
@@ -380,6 +388,21 @@ export function choreographyReducer(
       if (!changed) return state;
       return withFormationEditHistory(state, {
         choreography: { ...state.choreography, formations },
+      });
+    }
+    case "RENAME_DANCER": {
+      // 名字跟着人走：同一个编号在每个队形里都是这个名字（和颜色一样），算一次可撤销的修改。
+      const { dancerId } = action.payload;
+      const name = action.payload.name.trim() || String(dancerId);
+      if (!state.choreography.formations.some((formation) => formation.dancers.some((dancer) => dancer.id === dancerId && dancer.name !== name))) return state;
+      return withFormationEditHistory(state, {
+        choreography: {
+          ...state.choreography,
+          formations: state.choreography.formations.map((formation) =>
+            formation.dancers.some((dancer) => dancer.id === dancerId && dancer.name !== name)
+              ? { ...formation, dancers: formation.dancers.map((dancer) => dancer.id === dancerId ? { ...dancer, name } : dancer) }
+              : formation),
+        },
       });
     }
     case "SET_DANCER_COLOR":

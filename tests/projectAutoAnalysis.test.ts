@@ -162,3 +162,26 @@ assertEqual(incompleteLegacy?.formationMarkers?.length, 0, "missing legacy marke
 assertEqual(incompleteLegacy?.formationTransitions?.length, 0, "missing legacy transitions normalize to an empty list");
 assertEqual(incompleteLegacy?.editor.lastSegment, "Stage", "missing legacy editor receives a safe segment");
 assertEqual(incompleteLegacy?.editor.currentTime, 0, "missing legacy editor receives a safe playback position");
+
+// 2026-11-23 盲审：旧版本识别出的人可以落在舞台外（y = -13）。这种项目重开或导入后，
+// 人还在但画不出来、点不到；已采用的队形里则被整个丢掉。读进来时收到舞台边上，一个都不少。
+const offStage = importProjectJSON(JSON.stringify({
+  version: "0.1.0",
+  project: { title: "Off stage", bpm: 120, timeSignature: "4/4", dancerCount: 2 },
+  formations: [{ formationId: "f1", name: "队形 1", videoTime: 0, dancers: [
+    { id: 1, name: "1", x: 104, y: 50 }, { id: 2, name: "2", x: 40, y: -13.5 }, { id: 3, name: "3", x: "bad", y: 50 },
+  ] }],
+  analysisPreview: {
+    engine: "coreml", platform: "ios", model: "pose-960-coreml", sampleFps: 1, expectedPeople: 2, frames: [],
+    segments: [], formationMarkers: [], formationTransitions: [],
+    formations: [{ formationId: "p1", name: "Formation 1", videoTime: 24, dancers: [
+      { id: 1, name: "1", x: 18.2, y: -13.5 }, { id: 2, name: "2", x: 70.8, y: -12.3 },
+    ] }],
+  },
+}));
+assertEqual(JSON.stringify(offStage?.formations[0].dancers.map((d) => [d.id, d.x, d.y])), "[[1,100,50],[2,40,0]]",
+  "saved dancers outside the stage are kept at its edge; only unreadable positions are dropped");
+assertEqual(JSON.stringify(offStage?.analysisPreview?.formations[0].dancers.map((d) => [d.x, d.y])), "[[18.2,0],[70.8,0]]",
+  "recognised dancers outside the stage come back on its edge, where they can be seen and dragged");
+assertEqual(offStage?.analysisPreview?.formations[0].dancers[0].depthUncertain, true,
+  "a dancer moved onto the edge is marked as an uncertain front/back position");

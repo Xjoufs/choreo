@@ -114,13 +114,27 @@ export default function FormationEditorScreen() {
   const setTimeInput = (text: string) => {
     if (currentFormation) setTimeDraft({ formationId: currentFormation.formationId, videoTime: currentFormation.videoTime, text });
   };
-  const setTimeError = (text: string) => setProblem(text && currentFormation ? { formationId: currentFormation.formationId, text } : null);
+  const clearNotice = () => { session.notice = null; setNoticeState(null); };
+  const setTimeError = (text: string) => {
+    // 报错时把上一条「已改好」收掉，免得一条报错和一条成功同时挂着。
+    if (text) clearNotice();
+    setProblem(text && currentFormation ? { formationId: currentFormation.formationId, text } : null);
+  };
   const showNotice = (text: string, undoDepth?: number) => {
     session.notice = { id: (session.notice?.id ?? 0) + 1, text, undoDepth };
     setNoticeState(session.notice);
   };
 
   useEffect(() => { editSession.carry = false; }, [formationId]);
+
+  // 带「撤销」的横幅只属于它说的那一次操作：历史一往前或往后走（撤销了、又改了别的），就收起，
+  // 否则横幅还写着「已删除」，点它的撤销撤掉的却是后来的操作。
+  const noticeStale = notice?.undoDepth !== undefined && notice.undoDepth !== historyDepth;
+  useEffect(() => {
+    if (!noticeStale) return;
+    if (session.notice?.id === notice?.id) session.notice = null;
+    setNoticeState(current => current?.id === notice?.id ? null : current);
+  }, [noticeStale, notice, session]);
 
   useEffect(() => {
     if (!notice) return;
@@ -252,12 +266,19 @@ export default function FormationEditorScreen() {
     if (!currentFormation) return;
     const target = currentFormation;
     const neighbour = formations[currentIndex + 1] ?? formations[currentIndex - 1];
+    if (!neighbour) {
+      // 最后一个队形不删：删了以后作品是空的，会被送回「准备舞蹈视频」页，这一页连同撤销一起没了。
+      const title = "这是最后一个队形";
+      const reason = "作品里至少留一个队形，所以这个删不了。想重新摆，可以删掉里面的舞者，或者先加一个新队形再删它。";
+      if (Platform.OS === "web") window.alert(`${title}\n${reason}`);
+      else Alert.alert(title, reason, [{ text: "知道了", style: "cancel" }]);
+      return;
+    }
     const remove = () => {
       editorDispatch({ type: "SET_PLAYING", payload: false });
       dispatch({ type: "DELETE_FORMATION", payload: target.formationId });
       showNotice(`已删除“${target.name}”`, historyDepth + 1);
-      if (neighbour) navigateToFormation(neighbour);
-      else returnToVideoRelink();
+      navigateToFormation(neighbour);
     };
     const message = `删除“${target.name}”（${clockLabel(target.videoTime)}，${target.dancers.length} 人）？删除后可以撤销。`;
     if (Platform.OS === "web") { if (window.confirm(message)) remove(); }
@@ -383,7 +404,10 @@ export default function FormationEditorScreen() {
           {videoEnlarged ? null : <View style={[styles.timeRow, side && styles.timeRowSide]}>
             <View style={styles.timeField}>
               <Feather name="clock" size={14} color={STUDIO_COLORS.muted} />
-              <TextInput accessibilityLabel="队形时间（分:秒）" keyboardType="numbers-and-punctuation" value={timeInput} onChangeText={setTimeInput} onSubmitEditing={() => applyFormationTime()} selectTextOnFocus style={styles.timeInput} />
+              <TextInput accessibilityLabel="队形时间（分:秒）" keyboardType="numbers-and-punctuation" value={timeInput} onChangeText={setTimeInput} onSubmitEditing={() => applyFormationTime()}
+                // 改完去点别处也算数：以前不点「应用」就悄悄作废，输入框里却还留着新值。
+                onBlur={() => { if (timeDraft && timeDraft.formationId === currentFormation.formationId && timeDraft.videoTime === currentFormation.videoTime) applyFormationTime(); }}
+                selectTextOnFocus style={styles.timeInput} />
             </View>
             <Pressable accessibilityRole="button" accessibilityLabel="应用队形时间" onPress={() => applyFormationTime()} style={({ pressed }) => [styles.applyButton, pressed && styles.pressed]}><Text style={styles.applyText}>应用</Text></Pressable>
             {hasVideo && <Pressable accessibilityRole="button" accessibilityLabel="取视频当前时刻" accessibilityHint="把这个队形的时间改成视频现在停的位置"
@@ -393,7 +417,7 @@ export default function FormationEditorScreen() {
             <Text style={[styles.timeNote, side && styles.timeNoteSide]} numberOfLines={side ? 1 : 2}>{side ? "时间可填 2:14 或 134.5 秒" : "可填 2:14\n或 134.5 秒"}</Text>
           </View>}
           {Boolean(timeError) && <Text accessibilityRole="alert" style={styles.timeError}>{timeError}</Text>}
-          {notice && <FadeInView key={notice.id} offset={-6} style={styles.notice}>
+          {notice && !noticeStale && <FadeInView key={notice.id} offset={-6} style={styles.notice}>
             <Feather name="check-circle" size={14} color={STUDIO_COLORS.success} />
             <Text accessibilityLiveRegion="polite" numberOfLines={2} style={styles.noticeText}>{notice.text}</Text>
             {noticeUndoable && <Pressable accessibilityRole="button" accessibilityLabel="撤销删除队形" onPress={() => restoreHistory("undo")} style={({ pressed }) => [styles.noticeUndo, pressed && styles.pressed]}><Text style={styles.applyText}>撤销</Text></Pressable>}

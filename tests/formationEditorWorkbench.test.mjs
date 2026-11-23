@@ -149,12 +149,18 @@ test("编辑页里删除队形要确认，删除后打开相邻队形，撤销�
   assert.equal(h.routes.at(-1).params.formationId, "f1", "撤销后回到被删的队形");
 });
 
-test("删掉最后一个队形后回到复核页", () => {
+// 2026-11-23 盲审：以前删掉最后一个队形会被送到「准备舞蹈视频」页，编辑页和撤销都没了，舞者和名字找不回来。
+test("最后一个队形删不掉：说明原因，队形和舞者都还在，人留在编辑页", () => {
   const h = harness({ screen: true });
   press(h, "删除这个队形");
-  confirmLastAlert(h);
-  assert.equal(h.state.choreography.formations.length, 0);
-  assert.deepEqual(h.routes.at(-1), { dismissTo: "/editor" });
+  assert.equal(h.alerts.length, 1, "要告诉用户为什么没删");
+  const [title, message, buttons] = h.alerts.at(-1);
+  assert.match(title + message, /最后一个队形/);
+  assert.equal((buttons ?? []).some((button) => button.style === "destructive"), false, "没有删除这个选项");
+  (buttons ?? []).forEach((button) => button.onPress?.());
+  assert.equal(h.state.choreography.formations.length, 1);
+  assert.equal(h.state.choreography.formations[0].dancers.length, 1);
+  assert.equal(h.routes.some((route) => route.dismissTo), false, "不离开编辑页");
 });
 
 test("编辑页里可以改队形名，空名字不生效，改名可撤销", () => {
@@ -201,6 +207,41 @@ test("时间按“分:秒”显示和输入，也认纯秒数；成功后有反�
     assert.ok(alertsShown(h).length > 0, `${bad} 需要可见提示`);
   }
   assert.ok(!texts(h).some(text => /相邻过渡需复核/.test(text)), "不再出现内部术语");
+});
+
+// 2026-11-23 盲审：改了时间没点「应用」就去点别处，输入框里是新值，实际还是旧值，没有任何提示。
+test("改完时间离开输入框就生效，不用再点“应用”；填错时离开会说明", () => {
+  const h = harness({ screen: true });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 134.5) });
+  h.render();
+  press(h, "切换到队形 2：Second");
+  const input = () => byLabel(h, "队形时间（分:秒）");
+  input().props.onChangeText("1:30"); h.render();
+  input().props.onBlur(); h.render();
+  assert.equal(h.state.choreography.formations.find(f => f.formationId === "f2").videoTime, 90);
+  input().props.onChangeText("abc"); h.render();
+  input().props.onBlur(); h.render();
+  assert.equal(h.state.choreography.formations.find(f => f.formationId === "f2").videoTime, 90);
+  assert.ok(alertsShown(h).length > 0, "填错要有可见提示");
+  assert.ok(!texts(h).some(text => /时间已改为/.test(text)), "报错时不再同时挂着上一条“已改好”");
+});
+
+// 2026-11-23 盲审：删除横幅过期后还留着，点它的“撤销”撤掉的是后来的别的操作。
+test("删除队形的撤销横幅只对这一次删除有效：之后又改了别的，横幅就收起", () => {
+  const h = harness({ screen: true });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 20) });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f3", "Third", 40) });
+  h.render();
+  press(h, "切换到队形 3：Third");
+  press(h, "删除这个队形"); confirmLastAlert(h);
+  assert.ok(byLabel(h, "撤销删除队形"));
+  editorNode(h).props.onUndo(); h.render();
+  assert.equal(h.state.choreography.formations.length, 3, "左下角撤销把队形放回来了");
+  assert.ok(!texts(h).some(text => /已删除/.test(text)), "队形已经回来，横幅不能还说已删除");
+  const selected = h.state.choreography.formations.find(f => f.formationId === h.state.selectedFormationId);
+  h.dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: selected.formationId, dancers: [{ id: 1, name: "1", x: 10, y: 10 }] } });
+  h.render();
+  assert.equal(byLabel(h, "撤销删除队形"), undefined, "后来的改动不归这条横幅管");
 });
 
 test("“取视频当前时刻”把队形时间设为视频现在的位置", () => {

@@ -4,7 +4,7 @@ import { formatTime } from "../utils/formatTime";
 import { Feather } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Platform, Pressable, SafeAreaView, StyleSheet, Text, View } from "react-native";
+import { Alert, Platform, Pressable, SafeAreaView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import AnalysisStep from "../components/workflow/AnalysisStep";
 import PoseDebugBar from "../components/workflow/PoseDebugBar";
@@ -79,6 +79,18 @@ export default function GuidedProjectEditor() {
     isPreparingVideo: isPreparingVideo || Boolean(analysis.anchorNaming) || Boolean(analysis.identityNotice),
   });
 
+  // 作品名：点标题就地改，回车或点别处保存；空名字不保存。
+  const [titleDraft, setTitleDraft] = useState<string | null>(null);
+  const titleDraftRef = useRef(titleDraft);
+  titleDraftRef.current = titleDraft;
+  const saveTitle = () => {
+    const draft = titleDraftRef.current;
+    if (draft === null) return;
+    titleDraftRef.current = null;
+    setTitleDraft(null);
+    choreoDispatch({ type: "RENAME_PROJECT", payload: draft });
+  };
+
   const openFormation = (formationId: string) => {
     editorDispatch({ type: "SET_PLAYING", payload: false });
     choreoDispatch({ type: "SET_SELECTED_FORMATION_ID", payload: formationId });
@@ -123,20 +135,38 @@ export default function GuidedProjectEditor() {
   /** 这个队形不对：可以去改，也可以直接删掉（预览里删的是这次识别结果里的这一个，作品不受影响）。 */
   const rejectFormation = (formationId: string) => {
     const preview = choreo.reviewSource === "preview" ? choreo.analysisPreview : null;
+    const inPreview = Boolean(preview && preview.applicationStatus === "preview");
+    const name = (inPreview ? preview!.formations : choreo.choreography.formations)
+      .find((formation) => formation.formationId === formationId)?.name ?? "这个队形";
     const remove = () => {
-      if (preview && preview.applicationStatus === "preview") {
-        choreoDispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: withoutFormation(preview, formationId) });
+      if (inPreview) {
+        const next = withoutFormation(preview!, formationId);
+        choreoDispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: next });
+        // 预览不走编辑历史：撤销就是把删之前的这份识别结果放回去（期间没有别的改动时）。
+        offerUndo(() => { if (latestChoreo.current.analysisPreview === next) choreoDispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: preview }); });
       } else {
+        const depth = choreo.formationEditHistoryPast.length;
         choreoDispatch({ type: "DELETE_FORMATION", payload: formationId });
+        offerUndo(() => { if (latestChoreo.current.formationEditHistoryPast.length === depth + 1) choreoDispatch({ type: "UNDO_FORMATION_EDIT" }); });
       }
     };
+    // 复核页没有撤销按钮，删完当场给一条撤销的路。
+    const offerUndo = (undo: () => void) => Alert.alert(
+      `已删掉“${name}”`,
+      "删错了可以马上撤销。",
+      [{ text: "好", style: "cancel" }, { text: "撤销", onPress: undo }],
+    );
+    // 作品里只剩这一个队形时不给删：删了作品就空了，会被送回「准备舞蹈视频」页，舞者和名字都找不回来。
+    const onlyOne = !inPreview && choreo.choreography.formations.length <= 1;
     Alert.alert(
       "这个队形不对",
-      "可以打开编辑把它改对，也可以直接删掉这个队形。",
+      onlyOne
+        ? "可以打开编辑把它改对。它是作品里唯一的队形，所以不能删。"
+        : "可以打开编辑把它改对，也可以直接删掉这个队形。",
       [
         { text: "取消", style: "cancel" },
         { text: "去改这个队形", onPress: () => editFormation(formationId) },
-        { text: "删掉这个队形", style: "destructive", onPress: remove },
+        ...(onlyOne ? [] : [{ text: "删掉这个队形", style: "destructive" as const, onPress: remove }]),
       ],
     );
   };
@@ -318,9 +348,17 @@ export default function GuidedProjectEditor() {
           }}>
           <Feather name="chevron-left" size={22} color={STUDIO_COLORS.accent} />
         </Pressable>
-        <Text numberOfLines={1} style={styles.projectTitle}>
-          {choreo.choreography.title}
-        </Text>
+        {titleDraft === null ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="修改作品名称" accessibilityHint={choreo.choreography.title}
+            style={styles.titleButton} onPress={() => setTitleDraft(choreo.choreography.title)}>
+            <Text numberOfLines={1} style={styles.projectTitleText}>{choreo.choreography.title}</Text>
+            <Feather name="edit-2" size={13} color={STUDIO_COLORS.muted} />
+          </Pressable>
+        ) : (
+          <TextInput accessibilityLabel="作品名称" style={styles.titleInput} value={titleDraft} maxLength={40}
+            autoFocus selectTextOnFocus returnKeyType="done" placeholder="作品名称" placeholderTextColor={STUDIO_COLORS.muted}
+            onChangeText={setTitleDraft} onSubmitEditing={saveTitle} onBlur={saveTitle} />
+        )}
         <ProjectOverflowMenu actions={projectActions} />
       </View>
 
@@ -331,7 +369,11 @@ export default function GuidedProjectEditor() {
         </Pressable>
       ) : null}
       <PoseDebugBar />
-      <WorkflowProgress phase={phase} />
+      {/* 手工 / 示例项目没有视频也没有识别：「视频 → 分析 → 复核」不是它走的路，不显示三步进度。 */}
+      {phase === "review" && choreo.videoStatus === "none" && !choreo.videoInfo && !choreo.videoMetadata && !choreo.videoError &&
+        !choreo.autoAnalysis && !choreo.analysisPreview &&
+        choreo.choreography.formations.every((formation) => !formation.isAIGenerated && !formation.needsReview)
+        ? null : <WorkflowProgress phase={phase} />}
       {inputError ? <View accessibilityRole="alert" style={styles.inputError}>
         <Text style={styles.inputErrorText}>{inputError}</Text>
       </View> : null}
@@ -456,8 +498,15 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  projectTitle: {
+  titleButton: { flex: 1, minHeight: 44, flexDirection: "row", alignItems: "center", gap: 6 },
+  projectTitleText: { flexShrink: 1, color: STUDIO_COLORS.text, fontSize: 17, fontWeight: "800" },
+  titleInput: {
     flex: 1,
+    minHeight: 44,
+    paddingHorizontal: STUDIO_SPACE.sm,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: STUDIO_COLORS.accent,
     color: STUDIO_COLORS.text,
     fontSize: 17,
     fontWeight: "800",

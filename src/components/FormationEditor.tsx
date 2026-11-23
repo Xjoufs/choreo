@@ -102,6 +102,16 @@ interface FormationEditorProps {
   transitionScope?: string;
 }
 
+/** 一组人一起平移时，把位移收到「谁都不出舞台」为止（舞台坐标 0–100）。本来就在舞台外的人不卡住别人。 */
+function keepGroupOnStage(group: FormationDancer[], dx: number, dy: number): [number, number] {
+  const limit = (delta: number, values: number[]) => {
+    const inside = values.filter(v => v >= 0 && v <= 100);
+    if (!inside.length) return delta;
+    return Math.max(-Math.min(...inside), Math.min(100 - Math.max(...inside), delta));
+  };
+  return [limit(dx, group.map(d => d.x)), limit(dy, group.map(d => d.y))];
+}
+
 export default function FormationEditor({
   showToolbar = true,
   showFooter = true,
@@ -406,7 +416,8 @@ export default function FormationEditor({
           stageWidth: bounds.width,
           stageHeight: bounds.height,
           hasMoved: false,
-          group: current.dancers.filter(d => ids.includes(d.id)),
+          // 手指按在已选中的人上：整组一起拖。按在没选中的人上：只拖这一个，之前选中的人不动。
+          group: nearest && !current.selectedIds.includes(nearest.id) ? [nearest] : current.dancers.filter(d => ids.includes(d.id)),
           wasSelected: nearest ? current.selectedIds.includes(nearest.id) : false,
           box: false,
           consumed: false,
@@ -475,8 +486,11 @@ export default function FormationEditor({
               dx = Math.round((drag.dancer.x + dx) / (100 / 14)) * (100 / 14) - drag.dancer.x;
               dy = Math.round((drag.dancer.y + dy) / 12.5) * 12.5 - drag.dancer.y;
             }
+            if (!drag.wasSelected) setSelectedIds([drag.dancer.id]);
+            // 整组里有人到了舞台边：大家一起停在边上，而不是这一下白拖。手指松在舞台外仍然算放弃。
+            [dx, dy] = keepGroupOnStage(drag.group, dx, dy);
             const moved = drag.group.map(d => ({ ...d, x: Math.round((d.x + dx) * 100) / 100, y: Math.round((d.y + dy) * 100) / 100 }));
-            if (pt.x >= 0 && pt.x <= 1 && pt.y >= 0 && pt.y <= 1 && moved.every(d => d.x >= 0 && d.x <= 100 && d.y >= 0 && d.y <= 100)) current.updateDancers(moved);
+            if (pt.x >= 0 && pt.x <= 1 && pt.y >= 0 && pt.y <= 1 && moved.some((d, i) => d.x !== drag.group[i].x || d.y !== drag.group[i].y)) current.updateDancers(moved);
           } else if (drag.dancer && drag.wasSelected && !drag.consumed) {
             setSelectedIds(current.selectedIds.filter(id => id !== drag.dancer!.id));
           } else if (!drag.dancer && !drag.hasMoved && current.adding) {
@@ -536,7 +550,12 @@ export default function FormationEditor({
           if (interactionRef.current!.workspace && update) {
             const { drag, pt } = update;
             if (drag.box) setSelectionBox({ x: Math.min(drag.startX, pt.x) * 100, y: Math.min(drag.startY, pt.y) * 100, width: Math.abs(pt.x - drag.startX) * 100, height: Math.abs(pt.y - drag.startY) * 100 });
-            else if (drag.dancer && drag.hasMoved) setGroupPreview(drag.group.map(d => ({ ...d, x: d.x + (pt.x - drag.startX) * 100, y: d.y + (pt.y - drag.startY) * 100 })));
+            else if (drag.dancer && drag.hasMoved) {
+              // 拖的是没选中的人：选择换成只有他，圈和实际会动的人一致。
+              if (!drag.wasSelected) setSelectedIds([drag.dancer.id]);
+              const [dx, dy] = keepGroupOnStage(drag.group, (pt.x - drag.startX) * 100, (pt.y - drag.startY) * 100);
+              setGroupPreview(drag.group.map(d => ({ ...d, x: d.x + dx, y: d.y + dy })));
+            }
             return;
           }
           if (update?.position && update.drag.dancer) {
@@ -719,10 +738,19 @@ export default function FormationEditor({
       const result = selection.map(transform);
       if (result.every(d => Number.isFinite(d.x) && Number.isFinite(d.y) && d.x >= 0 && d.x <= 100 && d.y >= 0 && d.y <= 100)) updateDancers(result);
     };
-    const preset = (kind: "line" | "column" | "circle") => changeSelection((d, i) => ({ ...d,
+    // 预设是「把这几个人排整齐」，不是按编号重排：谁在左、谁在前，排完还是那样。圆形按各人现在围着中心的方位依次落位。
+    const presetOrder = (kind: "line" | "column" | "circle") => {
+      const cx = selection.reduce((sum, d) => sum + d.x, 0) / Math.max(1, selection.length);
+      const cy = selection.reduce((sum, d) => sum + d.y, 0) / Math.max(1, selection.length);
+      const angle = (d: FormationDancer) => (Math.atan2(d.y - cy, d.x - cx) + 2 * Math.PI) % (2 * Math.PI);
+      const ordered = [...selection].sort((a, b) => kind === "line" ? a.x - b.x || a.y - b.y
+        : kind === "column" ? a.y - b.y || a.x - b.x : angle(a) - angle(b));
+      return new Map(ordered.map((d, index) => [d.id, index]));
+    };
+    const preset = (kind: "line" | "column" | "circle", order = presetOrder(kind)) => changeSelection((d, at) => { const i = order.get(d.id) ?? at; return ({ ...d,
       x: kind === "column" ? 50 : kind === "line" ? 20 + i * 60 / Math.max(1, selection.length - 1) : 50 + Math.cos(i * 2 * Math.PI / selection.length) * 25,
       y: kind === "line" ? 50 : kind === "column" ? 20 + i * 60 / Math.max(1, selection.length - 1) : 50 + Math.sin(i * 2 * Math.PI / selection.length) * 35,
-    }));
+    }); });
     const removeSelection = () => {
       const remove = () => { editor.removeDancers(selectedIds); setSelectedIds([]); };
       if (Platform.OS === "web") { if (window.confirm(`从当前队形删除 ${selection.length} 名舞者？可撤销。`)) remove(); }
@@ -776,7 +804,7 @@ export default function FormationEditor({
       </View>
       <View testID="formation-workspace-viewport" style={workspaceStyles.viewport} onLayout={e => setViewport(e.nativeEvent.layout)}>
         <View testID="formation-stage-frame" style={{ width: workspaceWidth * zoom, height: workspaceWidth * zoom / 1.75, transform: [{ translateX: pan.x }, { translateY: pan.y }] }}>
-          <Text pointerEvents="none" style={workspaceStyles.backLabel}>后台</Text>
+          <Text pointerEvents="none" style={workspaceStyles.backLabel}>舞台后方</Text>
           <View style={workspaceStyles.stage}>
             <Svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none" style={StyleSheet.absoluteFill}>
               <FormationStageBackdrop workspace grid={grid} />
@@ -797,7 +825,7 @@ export default function FormationEditor({
               onPointerDown={stagePointer("down")} onPointerMove={stagePointer("move")} onPointerUp={stagePointer("up")}
               onPointerCancel={stagePointer("cancel")} onPointerLeave={stagePointer("leave")} />
           </View>
-          <Text pointerEvents="none" style={workspaceStyles.frontLabel}>观众</Text>
+          <Text pointerEvents="none" style={workspaceStyles.frontLabel}>舞台前方（观众）</Text>
         </View>
         {!dancers.length && !adding && <View testID="formation-empty-stage" pointerEvents="box-none" style={workspaceStyles.emptyStage}>
           <Text style={workspaceStyles.emptyTitle}>这个队形还没有舞者</Text>
@@ -846,13 +874,15 @@ export default function FormationEditor({
           {action("删除选中舞者", "trash-2", removeSelection, !selection.length)}
         </>}
         {tool === "positions" && <>
+          {selection.length !== 2 && <Text style={workspaceStyles.panelNote}>{selection.length ? "交换位置 / 对调编号\n要正好选 2 位舞者" : "先在舞台上点选舞者\n交换位置要正好选 2 位"}</Text>}
           {selection.length === 1 && <Text style={workspaceStyles.coordinates}>X {selection[0].x.toFixed(2)} · Y {selection[0].y.toFixed(2)}</Text>}
           {([ ["左", -0.5, 0, "arrow-left"], ["右", 0.5, 0, "arrow-right"], ["上", 0, -0.5, "arrow-up"], ["下", 0, 0.5, "arrow-down"] ] as const).map(([label, dx, dy, icon]) => action(`向${label}微调 0.5`, icon, () => changeSelection(d => ({ ...d, x: d.x + dx, y: d.y + dy })), !selection.length))}
           {action("交换位置（仅此队形）", "shuffle", () => swapDancers(selection[0].id, selection[1].id, "formation"), selection.length !== 2)}
           {action("从此起对调编号", "repeat", () => swapDancers(selection[0].id, selection[1].id, "fromHere"), selection.length !== 2)}
         </>}
-        {tool === "presets" && <>{action("横排", "minus", () => preset("line"), selection.length < 2)}{action("竖排", "more-vertical", () => preset("column"), selection.length < 2)}{action("圆形", "circle", () => preset("circle"), selection.length < 2)}</>}
+        {tool === "presets" && <>{selection.length < 2 && <Text style={workspaceStyles.panelNote}>{"先选至少 2 位舞者\n「舞者 → 全选」最快"}</Text>}{action("横排", "minus", () => preset("line"), selection.length < 2)}{action("竖排", "more-vertical", () => preset("column"), selection.length < 2)}{action("圆形", "circle", () => preset("circle"), selection.length < 2)}</>}
         {tool === "actions" && <>
+          {!selection.length && <Text style={workspaceStyles.panelNote}>{"先在舞台上点选舞者\n只翻转选中的人"}</Text>}
           {action("左右镜像", "columns", () => changeSelection(d => ({ ...d, x: 100 - d.x })), !selection.length)}
           {action("前后镜像", "sidebar", () => changeSelection(d => ({ ...d, y: 100 - d.y })), !selection.length)}
         </>}

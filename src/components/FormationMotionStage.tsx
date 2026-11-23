@@ -11,7 +11,7 @@ import {
   type StageMoment, type TimelineBlock,
 } from "../cv/formationTimeline";
 import type { FormationDancer } from "../types/formation";
-import { dancerDisplayColor } from "../utils/dancerAppearance";
+import { dancerDisplayColor, dancerMarkerLabel } from "../utils/dancerAppearance";
 import { formatTime } from "../utils/formatTime";
 import FormationStageBackdrop from "./FormationStageBackdrop";
 import { useReducedMotion } from "./motion/useReducedMotion";
@@ -38,6 +38,7 @@ const StageDancer = memo(function StageDancer({ dancer, position, side, dim }: S
     { translateY: position.y.interpolate({ inputRange: [0, 100], outputRange: [-radius, side - radius] }) },
   ], [position, radius, side]);
   const lost = dancer.trackingState === "lost";
+  const label = dancerMarkerLabel(dancer);
   return (
     <Animated.View pointerEvents="none" style={[styles.dancer, {
       width: radius * 2, height: radius * 2, borderRadius: radius, borderWidth: Math.max(1, side * 0.012),
@@ -46,11 +47,17 @@ const StageDancer = memo(function StageDancer({ dancer, position, side, dim }: S
       {dancer.depthUncertain ? (
         <View style={[styles.depthRing, { top: -radius * 0.75 - 1, left: -radius * 0.75 - 1, width: radius * 3.5, height: radius * 3.5, borderRadius: radius * 1.75 }]} />
       ) : null}
-      {/* 名字可以比圆点宽（和编辑页一样不裁切）：文字框比圆点宽，居中压在圆点上。 */}
+      {/* 和编辑页一样：圆点里是编号（或一两个字符的名字），起的名字写在圆点下面。 */}
       <Text numberOfLines={1} allowFontScaling={false}
         style={[styles.dancerText, { fontSize: Math.max(9, radius), width: radius * 8, marginHorizontal: -radius * 3 }]}>
-        {dancer.name || String(dancer.id)}
+        {label.inside}
       </Text>
+      {label.below ? (
+        <Text numberOfLines={1} allowFontScaling={false}
+          style={[styles.dancerCaption, { top: radius * 2 + 1, left: -radius * 4, width: radius * 10, fontSize: Math.max(9, radius * 0.85) }]}>
+          {label.below}
+        </Text>
+      ) : null}
     </Animated.View>
   );
 }, (a, b) => a.position === b.position && a.side === b.side && a.dim === b.dim && a.dancer.id === b.dancer.id &&
@@ -303,6 +310,7 @@ const styles = StyleSheet.create({
     borderColor: "rgba(255,255,255,0.76)",
   },
   dancerText: { color: "#FFFFFF", fontWeight: "800", textAlign: "center" },
+  dancerCaption: { position: "absolute", color: "#FFFFFF", fontWeight: "800", textAlign: "center", textShadowColor: "#090A0F", textShadowRadius: 3, textShadowOffset: { width: 0, height: 0 } },
   depthRing: { position: "absolute", borderWidth: 1, borderStyle: "dashed", borderColor: "#f2a122" },
   stage: {
     borderWidth: 1,

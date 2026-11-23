@@ -5,6 +5,7 @@ import {
   DEFAULT_DANCER_COLOR,
   applyDancerColor,
   dancerDisplayColor,
+  dancerMarkerLabel,
 } from "../src/utils/dancerAppearance";
 import type { Formation } from "../src/types/formation";
 
@@ -57,4 +58,15 @@ test("one dancer color applies across formations without replacing unrelated obj
   assert.equal(applyDancerColor(updated, 1, "#00A6A6"), updated);
   assert.equal(applyDancerColor(formations, 1, "not-a-color"), formations);
   assert.equal(applyDancerColor(formations, 99, "#00A6A6"), formations);
+});
+
+// 2026-11-23 盲审：给舞者起了名字反而比编号难认——三个字以上挤出圆点、糊成一条。
+test("a name that does not fit inside the dot moves under it, and the dot keeps the number", () => {
+  assert.deepEqual(dancerMarkerLabel({ id: 3, name: "3" }), { inside: "3", below: null });
+  assert.deepEqual(dancerMarkerLabel({ id: 12, name: "12" }), { inside: "12", below: null });
+  assert.deepEqual(dancerMarkerLabel({ id: 3, name: "" }), { inside: "3", below: null });
+  assert.deepEqual(dancerMarkerLabel({ id: 3, name: "小红" }), { inside: "3", below: "小红" });
+  assert.deepEqual(dancerMarkerLabel({ id: 3, name: "Amy" }), { inside: "3", below: "Amy" });
+  assert.deepEqual(dancerMarkerLabel({ id: 3, name: "欧阳小明同学一二三" }), { inside: "3", below: "欧阳小明同…" },
+    "a very long name is cut so it cannot run across the neighbours");
 });

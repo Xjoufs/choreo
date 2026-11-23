@@ -300,6 +300,80 @@ test("workspace multi-selection drag preserves spacing and commits one undo", ()
   assert.deepEqual(h.state.choreography.formations[0].dancers.map(d => [d.x, d.y]), [[30, 40], [50, 60]]);
 });
 
+test("dragging dancers one after another moves only the one under the finger", () => {
+  const h = harness({ workspace: true, dancers: [{ id: 1, name: "1", x: 30, y: 40 }, { id: 2, name: "2", x: 50, y: 60 }, { id: 3, name: "3", x: 70, y: 30 }] });
+  const drag = (fromX, fromY, toX, toY) => {
+    h.handlers.onPanResponderGrant(h.point(fromX, fromY));
+    h.handlers.onPanResponderMove(h.point(toX, toY), {}); h.render();
+    h.handlers.onPanResponderRelease(h.point(toX, toY)); h.render();
+  };
+  drag(30, 40, 35, 45);
+  drag(50, 60, 60, 60);
+  assert.deepEqual(h.state.choreography.formations[0].dancers.map(d => [d.x, d.y]), [[35, 45], [60, 60], [70, 30]]);
+  drag(70, 30, 70, 20);
+  assert.deepEqual(h.state.choreography.formations[0].dancers.map(d => [d.x, d.y]), [[35, 45], [60, 60], [70, 20]]);
+  const selected = h.nodes().filter((n) => n.type === "DancerMarker" && n.props.isSelected).map((n) => n.props.dancer.id);
+  assert.deepEqual(selected, [3]);
+  assert.equal(h.state.formationEditHistoryPast.length, 3);
+});
+
+test("dragging a dancer that is not selected leaves the selected ones where they are, even mid-drag", () => {
+  const h = harness({ workspace: true, dancers: [{ id: 1, name: "1", x: 30, y: 40 }, { id: 2, name: "2", x: 50, y: 60 }] });
+  tap(h, 30, 40);
+  h.handlers.onPanResponderGrant(h.point(50, 60));
+  h.handlers.onPanResponderMove(h.point(60, 70), {}); h.render();
+  const preview = h.nodes().filter((n) => n.type === "DancerMarker").map((n) => [n.props.dancer.id, n.props.dancer.x, n.props.dancer.y]);
+  assert.deepEqual(preview, [[1, 30, 40], [2, 60, 70]]);
+  h.handlers.onPanResponderRelease(h.point(60, 70)); h.render();
+  assert.deepEqual(h.state.choreography.formations[0].dancers.map(d => [d.x, d.y]), [[30, 40], [60, 70]]);
+});
+
+test("a selected group stops at the stage edge together instead of refusing to move", () => {
+  const h = harness({ workspace: true, dancers: [{ id: 1, name: "1", x: 30, y: 40 }, { id: 2, name: "2", x: 90, y: 60 }] });
+  tap(h, 30, 40); tap(h, 90, 60);
+  h.handlers.onPanResponderGrant(h.point(30, 40));
+  h.handlers.onPanResponderMove(h.point(50, 40), {}); h.render();
+  h.handlers.onPanResponderRelease(h.point(50, 40)); h.render();
+  assert.deepEqual(h.state.choreography.formations[0].dancers.map(d => [d.x, d.y]), [[40, 40], [100, 60]]);
+});
+
+// 2026-11-23 盲审：从左到右站着 4、1、2 的一排，套「横排」后变成 1、2、4，用户要的是排整齐，得到的是换位。
+test("presets tidy the selected dancers where they stand instead of re-ordering them by number", () => {
+  const h = harness({ workspace: true, dancers: [{ id: 1, name: "1", x: 50, y: 42 }, { id: 2, name: "2", x: 80, y: 55 }, { id: 4, name: "4", x: 20, y: 48 }] });
+  press(h, "舞者"); press(h, "全选"); press(h, "预设"); press(h, "横排");
+  const row = h.state.choreography.formations[0].dancers;
+  assert.deepEqual([...row].sort((a, b) => a.x - b.x).map(d => d.id), [4, 1, 2], "left-to-right order is kept");
+  assert.deepEqual(row.map(d => d.y), [50, 50, 50]);
+  press(h, "竖排");
+  assert.deepEqual([...h.state.choreography.formations[0].dancers].sort((a, b) => a.y - b.y).map(d => d.id), [4, 1, 2], "ties keep the order they were in");
+});
+
+// 2026-11-23 盲审：没选人时工具全灰，却不说为什么。
+test("tool panels whose buttons are switched off say what to select first", () => {
+  const h = harness({ workspace: true, dancers: [{ id: 1, name: "1", x: 30, y: 40 }, { id: 2, name: "2", x: 50, y: 60 }] });
+  const panelText = () => h.nodes(h.nodes().find((n) => n.props.testID === "formation-tool-panel")).filter((n) => n.type === "Text").map((n) => [n.props.children].flat().join("")).join(" ");
+  press(h, "预设"); assert.match(panelText(), /先选/);
+  press(h, "位置"); assert.match(panelText(), /先.*选/);
+  press(h, "编队动作"); assert.match(panelText(), /先.*选/);
+  press(h, "舞者"); press(h, "全选"); press(h, "预设");
+  assert.doesNotMatch(panelText(), /先选/, "the hint goes away once the buttons work");
+});
+
+// 2026-11-23 盲审：在一个队形里给 1 号起名「小红」，换到别的队形她还是「1」。
+test("naming a dancer names that dancer in every formation, as one undoable edit", () => {
+  const h = harness({ workspace: true, dancers: [{ id: 1, name: "1", x: 30, y: 40 }, { id: 2, name: "2", x: 60, y: 60 }] });
+  h.dispatch({ type: "ADD_FORMATION", payload: { formationId: "f2", name: "Second", videoTime: 20, isManuallyEdited: true, isAIGenerated: false,
+    dancers: [{ id: 1, name: "1", x: 70, y: 20 }, { id: 2, name: "2", x: 20, y: 80 }] } });
+  h.render();
+  const depth = h.state.formationEditHistoryPast.length;
+  tap(h, 30, 40); press(h, "编辑名称");
+  h.nodes().find((n) => n.props.accessibilityLabel === "舞者名称").props.onChangeText("小红"); h.render();
+  press(h, "保存名称");
+  assert.deepEqual(h.state.choreography.formations.map((f) => f.dancers.map((d) => d.name)), [["小红", "2"], ["小红", "2"]]);
+  assert.equal(h.state.formationEditHistoryPast.length, depth + 1);
+  assert.deepEqual(h.state.choreography.formations[1].dancers.map((d) => [d.x, d.y]), [[70, 20], [20, 80]], "positions elsewhere are untouched");
+});
+
 test("workspace long press opens dancer actions; blank long press box-selects", () => {
   const h = harness({ workspace: true });
   h.handlers.onPanResponderGrant(h.point(50, 50)); h.flushLongPress(); h.render();

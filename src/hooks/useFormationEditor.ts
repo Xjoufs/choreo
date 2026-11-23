@@ -182,14 +182,7 @@ export function useFormationEditor(
     (dancerId: number, name: string) => {
       if (!selectedFormationId || !selectedFormation) return;
 
-      const trimmed = name.trim();
-      const updatedDancers = selectedFormation.dancers.map((d) =>
-        d.id === dancerId ? { ...d, name: trimmed || String(d.id) } : d,
-      );
-      dispatch({
-        type: "UPDATE_FORMATION_DANCERS",
-        payload: { formationId: selectedFormationId, dancers: updatedDancers },
-      });
+      dispatch({ type: "RENAME_DANCER", payload: { dancerId, name } });
     },
     [selectedFormationId, selectedFormation, dispatch],
   );

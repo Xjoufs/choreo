@@ -28,7 +28,7 @@ export function projectFileToRestoreData(
       isSaved: Boolean(options.projectId),
       projectCreatedAt: options.projectId ? file.createdAt ?? identity.projectCreatedAt : identity.projectCreatedAt,
       project: {
-        title: file.project.title ?? "Contemporary Piece",
+        title: file.project.title ?? "未命名编舞",
         bpm: file.project.bpm ?? 120,
         timeSignature: file.project.timeSignature ?? "4/4",
       },

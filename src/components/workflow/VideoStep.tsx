@@ -189,65 +189,6 @@ export default function VideoStep({
         <Text style={styles.subtitle}>确认画面可播放，再开始识别队形。</Text>
       </View>
 
-      {hasPlayableVideo ? (
-        <View style={styles.noticeCard}>
-          <View style={styles.betaRow}>
-            <Text style={styles.mediaTitle}>从视频识别队形</Text>
-            <Text style={styles.betaTag}>Beta</Text>
-          </View>
-          <Text style={styles.mediaText}>你在 3 个时刻点出每位舞者，应用推断其余时间的位置和编号。</Text>
-          <Text style={styles.mediaText}>效果最好的视频：舞者 5 人以内、服装容易区分、手机固定、画面明亮、20 秒以上。</Text>
-          <Text style={styles.mediaText}>识别结果可以逐段修改。</Text>
-          {onChangeTracking ? (
-            <View style={styles.optionBlock}>
-              <View style={styles.betaRow}>
-                <Text style={styles.optionTitle}>怎么跟人</Text>
-                <Text style={styles.betaTag}>测试</Text>
-              </View>
-              <View accessibilityRole="radiogroup" style={styles.segmentRow}>
-                {(["auto", "tracker", "conservative"] as const).map((mode) => (
-                  <Pressable
-                    key={mode}
-                    accessibilityRole="radio"
-                    accessibilityLabel={`跟人方式：${TRACKING_MODE_TEXT[mode].label}`}
-                    accessibilityState={{ checked: tracking === mode }}
-                    style={[styles.segment, tracking === mode && styles.segmentActive]}
-                    onPress={() => onChangeTracking(mode)}
-                  >
-                    <Text style={[styles.segmentText, tracking === mode && styles.segmentTextActive]}>
-                      {TRACKING_MODE_TEXT[mode].label}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-              <Text style={styles.mediaText}>{TRACKING_MODE_TEXT[tracking].text}点名时尽量选每个人都看得清的时刻，编号会更准。</Text>
-            </View>
-          ) : null}
-          {onToggleColourCues ? (
-            <View style={styles.optionRow}>
-              <View style={styles.optionCopy}>
-                <View style={styles.betaRow}>
-                  <Text style={styles.optionTitle}>用服装颜色辅助认人</Text>
-                  <Text style={styles.betaTag}>测试</Text>
-                </View>
-                <Text style={styles.mediaText}>
-                  {colourCues
-                    ? "已开启：先按位置和动作认人，认不出来的时段再用衣服颜色补编号。服装相近时，补上的编号可能有错。"
-                    : "已关闭：只按位置和动作认人。认错的少，但人被挡住或走散后接不回来，那些时段没有编号。"}
-                </Text>
-              </View>
-              <Switch
-                accessibilityLabel="用服装颜色辅助认人（测试）"
-                accessibilityState={{ checked: colourCues }}
-                value={colourCues}
-                onValueChange={onToggleColourCues}
-                trackColor={{ false: STUDIO_COLORS.hairline, true: STUDIO_COLORS.accent }}
-              />
-            </View>
-          ) : null}
-        </View>
-      ) : null}
-
       <View style={styles.videoCard}>
         <VideoPanel
           calibrationMode={calibrationMode}
@@ -317,8 +258,19 @@ export default function VideoStep({
           ) : null}
           {calibrationMode ? (
             <Text style={styles.calibrationHint}>已选 {calibrationPoints.length}/4 个角点</Text>
+          ) : hasCalibration ? (
+            <Text style={styles.calibrationDone}>已校准</Text>
           ) : null}
         </View>
+      ) : null}
+      {hasPlayableVideo ? (
+        <Text style={styles.calibrationNote}>
+          {calibrationMode
+            ? "在画面上依次点舞台地面的四个角：左后、右后、右前、左前。点错了先点「取消校准」再重来。"
+            : hasCalibration
+            ? "队形会按你点的四个角换算前后左右。想重新点，先「清除校准」。"
+            : "校准可以不做。做了的话，队形图的前后左右会更接近真实站位：点出舞台地面的四个角即可。"}
+        </Text>
       ) : null}
 
       {analysisError ? (
@@ -360,6 +312,66 @@ export default function VideoStep({
           <Text style={styles.manualButtonText}>手动创建队形</Text>
         </Pressable>
       </View>
+
+      {/* 说明和测试选项放在最后：进来先看到自己的视频和「开始分析」，要调选项的人再往下翻。 */}
+      {hasPlayableVideo ? (
+        <View style={styles.noticeCard}>
+          <View style={styles.betaRow}>
+            <Text style={styles.mediaTitle}>从视频识别队形</Text>
+            <Text style={styles.betaTag}>Beta</Text>
+          </View>
+          <Text style={styles.mediaText}>你在 3 个时刻点出每位舞者，应用推断其余时间的位置和编号。</Text>
+          <Text style={styles.mediaText}>效果最好的视频：舞者 5 人以内、服装容易区分、手机固定、画面明亮、20 秒以上。</Text>
+          <Text style={styles.mediaText}>识别结果可以逐段修改。</Text>
+          {onChangeTracking ? (
+            <View style={styles.optionBlock}>
+              <View style={styles.betaRow}>
+                <Text style={styles.optionTitle}>怎么跟人</Text>
+                <Text style={styles.betaTag}>测试</Text>
+              </View>
+              <View accessibilityRole="radiogroup" style={styles.segmentRow}>
+                {(["auto", "tracker", "conservative"] as const).map((mode) => (
+                  <Pressable
+                    key={mode}
+                    accessibilityRole="radio"
+                    accessibilityLabel={`跟人方式：${TRACKING_MODE_TEXT[mode].label}`}
+                    accessibilityState={{ checked: tracking === mode }}
+                    style={[styles.segment, tracking === mode && styles.segmentActive]}
+                    onPress={() => onChangeTracking(mode)}
+                  >
+                    <Text style={[styles.segmentText, tracking === mode && styles.segmentTextActive]}>
+                      {TRACKING_MODE_TEXT[mode].label}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+              <Text style={styles.mediaText}>{TRACKING_MODE_TEXT[tracking].text}点名时尽量选每个人都看得清的时刻，编号会更准。</Text>
+            </View>
+          ) : null}
+          {onToggleColourCues ? (
+            <View style={styles.optionRow}>
+              <View style={styles.optionCopy}>
+                <View style={styles.betaRow}>
+                  <Text style={styles.optionTitle}>用服装颜色辅助认人</Text>
+                  <Text style={styles.betaTag}>测试</Text>
+                </View>
+                <Text style={styles.mediaText}>
+                  {colourCues
+                    ? "已开启：先按位置和动作认人，认不出来的时段再用衣服颜色补编号。服装相近时，补上的编号可能有错。"
+                    : "已关闭：只按位置和动作认人。认错的少，但人被挡住或走散后接不回来，那些时段没有编号。"}
+                </Text>
+              </View>
+              <Switch
+                accessibilityLabel="用服装颜色辅助认人（测试）"
+                accessibilityState={{ checked: colourCues }}
+                value={colourCues}
+                onValueChange={onToggleColourCues}
+                trackColor={{ false: STUDIO_COLORS.hairline, true: STUDIO_COLORS.accent }}
+              />
+            </View>
+          ) : null}
+        </View>
+      ) : null}
     </ScrollView>
   );
 }
@@ -479,6 +491,8 @@ const styles = StyleSheet.create({
   secondaryButtonActive: { borderColor: STUDIO_COLORS.warning },
   secondaryButtonText: { color: STUDIO_COLORS.text, fontSize: 13, fontWeight: "700" },
   calibrationHint: { color: STUDIO_COLORS.warning, fontSize: 11, fontWeight: "700" },
+  calibrationDone: { color: STUDIO_COLORS.success, fontSize: 12, fontWeight: "800" },
+  calibrationNote: { color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 17 },
   analysisError: {
     gap: STUDIO_SPACE.xxs,
     padding: STUDIO_SPACE.sm,

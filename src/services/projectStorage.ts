@@ -262,10 +262,7 @@ export function importProjectJSON(
       parsed.formations = parsed.formations.map((formation) => normalizeReviewable({
         ...formation,
         name: typeof formation.name === "string" ? formation.name : "队形 (已修复)",
-        dancers: (formation.dancers || []).filter((dancer) =>
-          typeof dancer.x === "number" && dancer.x >= 0 && dancer.x <= 100 &&
-          typeof dancer.y === "number" && dancer.y >= 0 && dancer.y <= 100
-        ),
+        dancers: keepDancersOnStage(formation.dancers),
       }));
     } else {
       parsed.formations = [];
@@ -332,7 +329,7 @@ function normalizePersistedAutoAnalysis(
     ? analysis.segments.map(normalizeReviewable)
     : [];
   const formations = Array.isArray(analysis.formations)
-    ? analysis.formations.map(normalizeReviewable)
+    ? analysis.formations.map((formation) => normalizeReviewable({ ...formation, dancers: keepDancersOnStage(formation.dancers) }))
     : [];
 
   return {
@@ -349,6 +346,20 @@ function normalizePersistedAutoAnalysis(
       ? analysis.formationTransitions
       : [],
   };
+}
+
+/**
+ * 存档里的舞者位置收到舞台范围内（0–100）。旧版本识别出的人可以落在舞台外：画不出来、点不到，
+ * 用户看到的是一块空舞台。收到边上并标成「前后位置不确定」，人一个都不少；只有读不出数字的才丢。
+ */
+function keepDancersOnStage(dancers: Formation["dancers"] | undefined): Formation["dancers"] {
+  return (Array.isArray(dancers) ? dancers : [])
+    .filter((dancer) => dancer && Number.isFinite(dancer.x) && Number.isFinite(dancer.y))
+    .map((dancer) => {
+      const x = Math.min(100, Math.max(0, dancer.x));
+      const y = Math.min(100, Math.max(0, dancer.y));
+      return x === dancer.x && y === dancer.y ? dancer : { ...dancer, x, y, depthUncertain: true };
+    });
 }
 
 /**

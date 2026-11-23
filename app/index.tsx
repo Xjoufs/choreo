@@ -26,7 +26,7 @@ import {
 import { useVideoPicker } from "../src/hooks/useVideoPicker";
 import { useProjectFileActions } from "../src/hooks/useProjectFileActions";
 import { useTranslation } from "../src/i18n/LanguageContext";
-import { getProjectList, loadProject } from "../src/services/projectStorage";
+import { deleteProject, getProjectList, loadProject } from "../src/services/projectStorage";
 import type { SavedProjectListEntry } from "../src/services/projectStorage";
 import { createEditableProject, projectFileToRestoreData } from "../src/services/projectRestore";
 import { resolveProjectVideo } from "../src/services/projectVideoStorage";
@@ -162,6 +162,34 @@ export default function HomeScreen() {
     } else if (result.status === "load_failed") {
       Alert.alert("视频读取失败", "请重新选择一个本地视频。");
     }
+  };
+
+  /** 删除一个存着的项目：先问清楚（删了找不回来），删完留在首页，列表当场更新。 */
+  const handleDeleteProject = async (project: SavedProjectListEntry) => {
+    const title = `删除“${project.title}”？`;
+    const detail = "项目里的队形和识别结果会一起删掉，删除后找不回来。相册里的原视频不受影响。";
+    const confirmed = Platform.OS === "web"
+      ? Boolean(globalThis.confirm?.(`${title}\n${detail}`))
+      : await new Promise<boolean>((resolve) => Alert.alert(title, detail, [
+          { text: "取消", style: "cancel", onPress: () => resolve(false) },
+          { text: "删除", style: "destructive", onPress: () => resolve(true) },
+        ], { cancelable: true, onDismiss: () => resolve(false) }));
+    if (!confirmed) return;
+    projectRequest.current += 1;
+    try {
+      await deleteProject(project.id);
+      // 内存里还开着的正是这个项目：换成一个空的新项目，免得之后切换项目时又被自动存回去。
+      if (currentState.current.projectId === project.id) {
+        dispatch({ type: "RESTORE_PROJECT_DATA", payload: {
+          isSaved: true, videoInfo: null, videoStatus: "none", calibration: null, confirmedIds: [],
+          correctionPointsMap: {}, correctedPathsMap: {}, formations: [], formationMarkers: [],
+          autoAnalysis: null, formationTransitions: [], selectedFormationId: null,
+        } });
+      }
+    } catch {
+      Alert.alert("删除失败", "项目没有删掉，请再试一次。");
+    }
+    await refreshProjects();
   };
 
   const handleCreateEditableProject = (kind: "demo" | "manual") => {
@@ -353,7 +381,10 @@ export default function HomeScreen() {
                   <Text style={styles.featuredMeta}>
                     {featuredProject.dancerCount} 人 · {formatSavedDate(featuredProject.savedAt)}
                   </Text>
-                  <Feather name="arrow-up-right" size={17} color={STUDIO_COLORS.text} />
+                  <PressableScale accessibilityRole="button" accessibilityLabel={`删除项目 ${featuredProject.title}`}
+                    onPress={() => handleDeleteProject(featuredProject)} style={styles.projectDelete}>
+                    <Feather name="trash-2" size={17} color={STUDIO_COLORS.muted} />
+                  </PressableScale>
                 </View>
               </View>
             </PressableScale>
@@ -381,7 +412,10 @@ export default function HomeScreen() {
                       </Text>
                       <Text style={styles.projectMeta}>{projectStatus(project)}</Text>
                     </View>
-                    <Feather name="chevron-right" size={19} color={STUDIO_COLORS.muted} />
+                    <PressableScale accessibilityRole="button" accessibilityLabel={`删除项目 ${project.title}`}
+                      onPress={() => handleDeleteProject(project)} style={styles.projectDelete}>
+                      <Feather name="trash-2" size={17} color={STUDIO_COLORS.muted} />
+                    </PressableScale>
                   </PressableScale>
                   </FadeInView>
                 ))}
@@ -611,6 +645,7 @@ const styles = StyleSheet.create({
     color: STUDIO_COLORS.muted,
     fontSize: 12,
   },
+  projectDelete: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   projectList: { gap: 9, marginTop: 9 },
   projectRow: {
     minHeight: 72,

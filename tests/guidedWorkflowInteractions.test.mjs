@@ -69,7 +69,7 @@ function harness(initialState, overrides = {}) {
     react,
     "react/jsx-runtime": { jsx: element, jsxs: element },
     "react-native": {
-      ...Object.fromEntries(["Pressable", "ScrollView", "Text", "View", "SafeAreaView"].map((name) => [name, name])),
+      ...Object.fromEntries(["Pressable", "ScrollView", "Text", "TextInput", "View", "SafeAreaView"].map((name) => [name, name])),
       StyleSheet: { create: (styles) => styles },
       Alert: { alert: (...args) => alerts.push(args), prompt: (...args) => prompts.push(args) },
       Platform: { OS: overrides.platform ?? "web" },
@@ -188,6 +188,47 @@ function manualProject() {
     }] },
   };
 }
+
+// 2026-11-23 盲审：项目改不了名，手工项目全叫「未命名编舞」。
+test("the project title can be renamed from the project page; an empty name is ignored", () => {
+  const h = harness(manualProject());
+  const screen = h.load("src/screens/GuidedProjectEditor.tsx").default;
+  const rename = () => find(h.render(screen), (node) => node.props?.accessibilityLabel === "修改作品名称");
+  assert.ok(rename(), "the title is a button");
+  rename().props.onPress();
+  const input = () => find(h.render(screen), (node) => node.props?.accessibilityLabel === "作品名称");
+  assert.ok(input(), "tapping it opens a text field");
+  input().props.onChangeText("  周五班 齐舞  ");
+  input().props.onSubmitEditing();
+  assert.equal(h.state.choreography.title, "周五班 齐舞");
+  assert.equal(input(), null, "the field closes after saving");
+  const before = h.state.choreography.title;
+  rename().props.onPress(); input().props.onChangeText("   "); input().props.onBlur();
+  assert.equal(h.state.choreography.title, before);
+});
+
+// 2026-11-23 盲审：手工 / 示例项目从来没有视频，复核页却满屏「请导入视频」「重新关联原视频」「确认人物身份」。
+test("a hand-made project with no video is not asked to import or re-link one, and shows no recognition steps", () => {
+  const pageHarness = harness(manualProject());
+  const page = pageHarness.render(pageHarness.load("src/screens/GuidedProjectEditor.tsx").default);
+  assert.equal(find(page, (node) => node.type === "WorkflowProgress"), null, "视频 → 分析 → 复核 is not this project's path");
+  const h = harness(manualProject());
+  const step = h.load("src/components/workflow/ReviewStep.tsx").default;
+  const tree = h.render(step, { pendingApplication: false, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {},
+    onConfirmFormationReview() {}, onConfirmTransitionReview() {}, onRelinkVideo() {}, onRejectFormation() {} });
+  assert.equal(find(tree, (node) => node.props?.accessibilityLabel === "重新关联视频"), null);
+  assert.equal(find(tree, (node) => node.type === "VideoPanel"), null, "no empty video box");
+  const text = renderedText(tree);
+  assert.doesNotMatch(text, /重新关联|人物身份|已确认/);
+  // 视频丢了的项目照旧提示重新关联。
+  const lost = harness({ ...manualProject(), videoStatus: "error", videoMetadata: { duration: 30, format: "mp4" }, videoError: { code: "VIDEO_MISSING", message: "项目视频需要重新关联。" } });
+  const lostStep = lost.load("src/components/workflow/ReviewStep.tsx").default;
+  const lostTree = lost.render(lostStep, { pendingApplication: false, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {},
+    onConfirmFormationReview() {}, onConfirmTransitionReview() {}, onRelinkVideo() {}, onRejectFormation() {} });
+  assert.ok(find(lostTree, (node) => node.props?.accessibilityLabel === "重新关联视频"));
+  const lostPage = harness({ ...manualProject(), videoStatus: "error", videoMetadata: { duration: 30, format: "mp4" } });
+  assert.ok(find(lostPage.render(lostPage.load("src/screens/GuidedProjectEditor.tsx").default), (node) => node.type === "WorkflowProgress"));
+});
 
 test("reopened manual project opens its existing formation without a video", () => {
   const h = harness(manualProject());
@@ -1107,9 +1148,37 @@ test("a formation can be called wrong: fix it or delete it, and deleting from a 
   // 已经在作品里的队形：直接从作品里删。
   const current = harness(manualProject());
   const currentScreen = current.load("src/screens/GuidedProjectEditor.tsx").default;
-  find(current.render(currentScreen), (node) => node.type === "ReviewStep").props.onRejectFormation("manual-1");
+  current.dispatch({ type: "ADD_FORMATION", payload: { formationId: "manual-2", name: "Second", videoTime: 9,
+    dancers: [{ id: 1, name: "One", x: 60, y: 40 }], isAIGenerated: false, isManuallyEdited: true } });
+  find(current.render(currentScreen), (node) => node.type === "ReviewStep").props.onRejectFormation("manual-2");
   current.alerts.at(-1)[2][2].onPress();
-  assert.deepEqual(current.state.choreography.formations, []);
+  assert.deepEqual(current.state.choreography.formations.map((formation) => formation.formationId), ["manual-1"]);
+  // 2026-11-23 盲审：复核页删掉队形后没有任何撤销入口。删完要给一条撤销的路。
+  const [deletedTitle, , deletedButtons] = current.alerts.at(-1);
+  assert.match(deletedTitle, /已删掉/);
+  current.render(currentScreen);
+  deletedButtons.find((button) => button.text === "撤销").onPress();
+  assert.deepEqual(current.state.choreography.formations.map((formation) => formation.formationId), ["manual-1", "manual-2"],
+    "undo brings the deleted formation back");
+
+  // 作品里只剩一个队形：不给「删掉」，否则项目会被送回「准备舞蹈视频」页，舞者全丢。
+  find(current.render(currentScreen), (node) => node.type === "ReviewStep").props.onRejectFormation("manual-1");
+  find(current.render(currentScreen), (node) => node.type === "ReviewStep").props.onRejectFormation("manual-2");
+  current.alerts.at(-1)[2].find((button) => button.style === "destructive").onPress();
+  current.alerts.at(-1)[2].find((button) => button.text !== "撤销")?.onPress?.();
+  find(current.render(currentScreen), (node) => node.type === "ReviewStep").props.onRejectFormation("manual-1");
+  const [, lastMessage, lastButtons] = current.alerts.at(-1);
+  assert.equal(lastButtons.some((button) => button.style === "destructive"), false, "the only formation cannot be deleted");
+  assert.match(lastMessage, /唯一/);
+  assert.equal(current.state.choreography.formations.length, 1);
+
+  // 预览里删掉的队形同样可以撤销。
+  review().props.onRejectFormation("auto-form-3");
+  h.alerts.at(-1)[2][2].onPress();
+  assert.deepEqual(h.state.analysisPreview.formations.map((formation) => formation.formationId), ["auto-form-1"]);
+  review();
+  h.alerts.at(-1)[2].find((button) => button.text === "撤销").onPress();
+  assert.deepEqual(h.state.analysisPreview.formations.map((formation) => formation.formationId), ["auto-form-1", "auto-form-3"]);
 });
 
 test("the review list shows formations only, offers a wrong option, and confirming also settles the move into it", () => {
@@ -1135,6 +1204,29 @@ test("the review list shows formations only, offers a wrong option, and confirmi
     "when the move into it is also pending, the button says so");
   find(tree, (n) => n.props?.accessibilityLabel === "队形与过渡正确").props.onPress();
   assert.deepEqual(calls, [["reject", "auto-form-2"], ["formation", "auto-form-2"], ["transition", "t-0"]]);
+});
+
+// 2026-11-23 盲审：到最后一个队形时「下一个」消失，「不对」顶到它的位置，连点的最后一下点中「不对」。
+test("on the last formation the next button stays in its place, switched off, so 不对 never slides under the thumb", () => {
+  const base = manualProject();
+  const state = { ...base, choreography: { ...base.choreography, formations: [...base.choreography.formations, {
+    formationId: "manual-2", name: "Second", videoTime: 9, dancers: [{ id: 1, name: "One", x: 60, y: 40 }], isAIGenerated: false, isManuallyEdited: true }] } };
+  const h = harness(state);
+  const step = h.load("src/components/workflow/ReviewStep.tsx").default;
+  const props = { pendingApplication: false, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {},
+    onConfirmFormationReview() {}, onConfirmTransitionReview() {}, onRelinkVideo() {}, onRejectFormation() {} };
+  const labels = (tree) => { const out = []; find(tree, (n) => { if (n.props?.accessibilityRole === "button" && n.props.accessibilityLabel) out.push(n.props.accessibilityLabel); return false; }); return out; };
+  let tree = h.render(step, props);
+  const first = labels(tree);
+  assert.ok(first.indexOf("下一个队形") >= 0 && first.indexOf("下一个队形") < first.indexOf("这个队形不对"));
+  find(tree, (n) => n.props?.accessibilityLabel === "下一个队形").props.onPress();
+  tree = h.render(step, props);
+  const last = labels(tree);
+  const slot = find(tree, (n) => n.props?.accessibilityLabel === "已经是最后一个队形");
+  assert.ok(slot, "the slot is still there and says why it does nothing");
+  assert.equal(slot.props.disabled, true);
+  assert.equal(last.indexOf("已经是最后一个队形") - last.indexOf("这个队形不对"), first.indexOf("下一个队形") - first.indexOf("这个队形不对"),
+    "不对 keeps its position in the row");
 });
 
 test("number tags sit above the head, and the reference is one cropped picture per dancer", () => {

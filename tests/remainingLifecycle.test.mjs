@@ -59,6 +59,6 @@ test("R-L01 old project files with omitted or null metadata still use existing r
     const restored = h.load("src/services/projectRestore.ts").projectFileToRestoreData(file,
       { videoInfo: null, videoStatus: "none" });
     assert.deepEqual(restored.choreography.project,
-      { title: "Contemporary Piece", bpm: 120, timeSignature: "4/4" });
+      { title: "未命名编舞", bpm: 120, timeSignature: "4/4" });
   }
 });

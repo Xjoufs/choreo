@@ -217,6 +217,34 @@ test("home renders actual dancers and editable state without calibration", async
   assert.deepEqual(find(card, (node) => node.type === "FormationViewerStage")?.props.dancers, state.choreography.formations[0].dancers);
 });
 
+// 2026-11-23 盲审：项目删不掉，试手的空项目和同名项目只增不减。
+test("home can delete a saved project after a confirmation, and cancelling keeps it", async () => {
+  const h = harness();
+  const first = projectState();
+  first.choreography.formations = [formation("manual", 0)];
+  await h.storage.saveProject(first, editorState());
+  const second = { ...projectState(), projectId: "project-second", choreography: { ...projectState().choreography, title: "Second project", formations: [formation("other", 0)] } };
+  await h.storage.saveProject(second, editorState());
+  const screen = h.load("app/index.tsx").default;
+  h.render(screen); h.focus(); await tick();
+  const remove = () => find(h.render(screen), (node) => node.props?.accessibilityLabel === "删除项目 First project");
+  assert.ok(remove(), "every saved project offers delete");
+  const asked = [];
+  const priorConfirm = globalThis.confirm;
+  try {
+    globalThis.confirm = (message) => { asked.push(message); return false; };
+    await remove().props.onPress(); await tick();
+    assert.match(asked[0], /First project/);
+    assert.equal((await h.storage.getProjectList()).length, 2, "cancel keeps the project");
+    globalThis.confirm = () => true;
+    await remove().props.onPress(); await tick();
+  } finally { globalThis.confirm = priorConfirm; }
+  assert.deepEqual((await h.storage.getProjectList()).map((entry) => entry.title), ["Second project"]);
+  const after = h.render(screen);
+  assert.equal(find(after, (node) => node.props?.accessibilityLabel === "打开项目 First project"), null, "the card is gone without leaving the page");
+  assert.ok(find(after, (node) => node.props?.accessibilityLabel === "打开项目 Second project"));
+});
+
 test("home distinguishes read failure from empty and retry restores saved cards", async () => {
   const source = harness();
   await source.storage.saveProject(projectState(), editorState());
@@ -543,7 +571,7 @@ test("legacy imports use fixed project and editor defaults instead of the previo
   h.importJSON = JSON.stringify({ version: "0.1.0", project: {}, formations: [] });
   await h.render(h.load("src/hooks/useProjectFileActions.ts").useProjectFileActions).importProject();
   const restored = h.actions.find((action) => action.type === "RESTORE_PROJECT_DATA").payload;
-  assert.deepEqual(restored.project, { title: "Contemporary Piece", bpm: 120, timeSignature: "4/4" });
+  assert.deepEqual(restored.project, { title: "未命名编舞", bpm: 120, timeSignature: "4/4" });
   assert.deepEqual(restored.beatMarkers, []);
   assert.deepEqual(h.editorActions[0].payload, {
     beat: 32, segment: "Stage", selectedId: 4, editMode: "Select", pathStrength: 80,

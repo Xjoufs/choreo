@@ -2,7 +2,7 @@ import { memo } from "react";
 import { Circle, G, Text as SvgText } from "react-native-svg";
 
 import type { FormationDancer } from "../types/formation";
-import { dancerDisplayColor } from "../utils/dancerAppearance";
+import { dancerDisplayColor, dancerMarkerLabel } from "../utils/dancerAppearance";
 
 /** 「位置没把握」的虚线圈半径是圆点半径的这么多倍。 */
 export const UNCERTAIN_RING_RATIO = 1.75;
@@ -30,6 +30,9 @@ function DancerMarker({ dancer, isSelected, workspace = false }: DancerMarkerPro
   const baseR = workspace ? 2.3 : 4;
   const r = workspace ? baseR : isSelected ? 5 : baseR;
   const fontSize = workspace ? 2.1 : isSelected ? 4.5 : 4;
+  const label = dancerMarkerLabel(dancer);
+  const captionSize = workspace ? 1.8 : 3.2;
+  const captionY = dancer.y + r + captionSize * 1.05;
 
   return (
     <G transform={workspace ? `translate(${dancer.x} ${dancer.y}) scale(1 1.75) translate(${-dancer.x} ${-dancer.y})` : undefined}>
@@ -71,8 +74,14 @@ function DancerMarker({ dancer, isSelected, workspace = false }: DancerMarkerPro
         textAnchor="middle"
         fontWeight="bold"
       >
-        {dancer.name || String(dancer.id)}
+        {label.inside}
       </SvgText>
+      {label.below ? <>
+        {/* 名字写在圆点下面：先描一圈深色边再填白字，压在网格线或别的圆点上也读得出。 */}
+        <SvgText x={dancer.x} y={captionY} fontSize={captionSize} textAnchor="middle" fontWeight="bold"
+          fill="#090A0F" stroke="#090A0F" strokeWidth={captionSize * 0.28} strokeLinejoin="round">{label.below}</SvgText>
+        <SvgText x={dancer.x} y={captionY} fontSize={captionSize} textAnchor="middle" fontWeight="bold" fill="#FFFFFF">{label.below}</SvgText>
+      </> : null}
     </G>
   );
 }
