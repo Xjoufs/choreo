@@ -16,7 +16,7 @@ import {
   type LayoutChangeEvent,
   type ViewInstance,
 } from "react-native";
-import { getFormationStageSize } from "./formationStageSizing";
+import { getFormationStageSize, WORKSPACE_GRID_DIVISIONS, WORKSPACE_STAGE_ASPECT, workspaceMarkerScale } from "./formationStageSizing";
 import Svg, { Circle, G, Rect, Text as SvgText } from "react-native-svg";
 
 import type { FormationDancer } from "../types/formation";
@@ -112,6 +112,10 @@ function keepGroupOnStage(group: FormationDancer[], dx: number, dy: number): [nu
   return [limit(dx, group.map(d => d.x)), limit(dy, group.map(d => d.y))];
 }
 
+const GRID_CELL = 100 / WORKSPACE_GRID_DIVISIONS;
+/** 舞台上下各留一点边。「舞台后方 / 舞台前方」现在写在舞台里面（贴着上下边），不再在外面各占一行。 */
+const STAGE_VERTICAL_MARGIN = 8;
+
 export default function FormationEditor({
   showToolbar = true,
   showFooter = true,
@@ -187,7 +191,8 @@ export default function FormationEditor({
   const [viewport, setViewport] = useState({ width: windowWidth, height: Math.max(160, windowHeight - 310) });
   const [groupPreview, setGroupPreview] = useState<FormationDancer[] | null>(null);
   const [selectionBox, setSelectionBox] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
-  const workspaceWidth = Math.max(100, Math.min(windowWidth - 24, viewport.width - 24, (viewport.height - 50) * 1.75, 900));
+  const workspaceWidth = Math.max(100, Math.min(windowWidth - 24, viewport.width - 24, (viewport.height - STAGE_VERTICAL_MARGIN) * WORKSPACE_STAGE_ASPECT, 900));
+  const markerScale = workspaceMarkerScale(workspaceWidth * zoom);
   const pinchRef = useRef<{ distance: number; zoom: number; x: number; y: number; centerX: number; centerY: number; pan: typeof pan } | null>(null);
   /** 舞台上正接触 / 刚用过的笔、手指和鼠标（见 stagePen.ts）。没有 pointer 事件时一直是空的。 */
   const penRef = useRef(createPenTracker());
@@ -498,8 +503,8 @@ export default function FormationEditor({
             let dx = (pt.x - drag.startX) * 100;
             let dy = (pt.y - drag.startY) * 100;
             if (current.snap) {
-              dx = Math.round((drag.dancer.x + dx) / (100 / 14)) * (100 / 14) - drag.dancer.x;
-              dy = Math.round((drag.dancer.y + dy) / 12.5) * 12.5 - drag.dancer.y;
+              dx = Math.round((drag.dancer.x + dx) / GRID_CELL) * GRID_CELL - drag.dancer.x;
+              dy = Math.round((drag.dancer.y + dy) / GRID_CELL) * GRID_CELL - drag.dancer.y;
             }
             if (!drag.wasSelected) setSelectedIds([drag.dancer.id]);
             // 整组里有人到了舞台边：大家一起停在边上，而不是这一下白拖。手指松在舞台外仍然算放弃。
@@ -514,7 +519,7 @@ export default function FormationEditor({
           } else if (drag.dancer && drag.wasSelected && !drag.consumed) {
             setSelectedIds(current.selectedIds.filter(id => id !== drag.dancer!.id));
           } else if (!drag.dancer && !drag.hasMoved && current.adding) {
-            current.addDancer(current.snap ? Math.round(pt.x * 14) / 14 : pt.x, current.snap ? Math.round(pt.y * 8) / 8 : pt.y);
+            current.addDancer(current.snap ? Math.round(pt.x * WORKSPACE_GRID_DIVISIONS) / WORKSPACE_GRID_DIVISIONS : pt.x, current.snap ? Math.round(pt.y * WORKSPACE_GRID_DIVISIONS) / WORKSPACE_GRID_DIVISIONS : pt.y);
           }
           return;
         }
@@ -825,21 +830,21 @@ export default function FormationEditor({
         </View>}
       </View>
       <View testID="formation-workspace-viewport" style={workspaceStyles.viewport} onLayout={e => setViewport(e.nativeEvent.layout)}>
-        <View testID="formation-stage-frame" style={{ width: workspaceWidth * zoom, height: workspaceWidth * zoom / 1.75, transform: [{ translateX: pan.x }, { translateY: pan.y }] }}>
+        <View testID="formation-stage-frame" style={{ width: workspaceWidth * zoom, height: workspaceWidth * zoom / WORKSPACE_STAGE_ASPECT, transform: [{ translateX: pan.x }, { translateY: pan.y }] }}>
           <Text pointerEvents="none" style={workspaceStyles.backLabel}>舞台后方</Text>
           <View style={workspaceStyles.stage}>
             <Svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none" style={StyleSheet.absoluteFill}>
               <FormationStageBackdrop workspace grid={grid} />
               {ghosts && previousFormation && <G testID="formation-ghost-layer" opacity={0.45} pointerEvents="none">
-                {previousFormation.dancers.map(d => <DancerMarker key={`ghost-${d.id}`} dancer={d} isSelected={false} workspace />)}
+                {previousFormation.dancers.map(d => <DancerMarker key={`ghost-${d.id}`} dancer={d} isSelected={false} workspace scale={markerScale} />)}
               </G>}
-              {stageDancers.map(d => <DancerMarker key={d.id} dancer={d} isSelected={selectedIds.includes(d.id)} workspace />)}
+              {stageDancers.map(d => <DancerMarker key={d.id} dancer={d} isSelected={selectedIds.includes(d.id)} workspace scale={markerScale} />)}
               {hoverDancer && !adding && <G testID="formation-hover-ring" pointerEvents="none"
-                transform={`translate(${hoverDancer.x} ${hoverDancer.y}) scale(1 1.75) translate(${-hoverDancer.x} ${-hoverDancer.y})`}>
+                transform={`translate(${hoverDancer.x} ${hoverDancer.y}) scale(${markerScale}) translate(${-hoverDancer.x} ${-hoverDancer.y})`}>
                 <Circle cx={hoverDancer.x} cy={hoverDancer.y} r={4.2} fill="none" stroke="#FFFFFF" strokeWidth={0.35} strokeDasharray="1 0.8" />
               </G>}
               {adding && hover && <G testID="formation-hover-ghost" opacity={0.45} pointerEvents="none">
-                <DancerMarker dancer={{ ...editor.nextDancer, x: hover.x, y: hover.y }} isSelected={false} workspace />
+                <DancerMarker dancer={{ ...editor.nextDancer, x: hover.x, y: hover.y }} isSelected={false} workspace scale={markerScale} />
               </G>}
               {selectionBox && <Rect {...selectionBox} fill="#2F80ED" fillOpacity={0.18} stroke="#FFFFFF" strokeWidth={0.3} />}
             </Svg>
@@ -1396,8 +1401,8 @@ const workspaceStyles = StyleSheet.create({
   emptyActionText: { color: STUDIO_COLORS.text, fontSize: 13, fontWeight: "600", flexShrink: 1 },
   viewport: { flex: 1, minHeight: 80, alignItems: "center", justifyContent: "center", overflow: "hidden" },
   stage: { flex: 1, borderWidth: 1, borderColor: STUDIO_COLORS.accentLine, borderRadius: 14, overflow: "hidden" },
-  backLabel: { position: "absolute", top: -22, alignSelf: "center", color: STUDIO_COLORS.muted, fontSize: 12, fontWeight: "600" },
-  frontLabel: { position: "absolute", bottom: -22, alignSelf: "center", color: STUDIO_COLORS.muted, fontSize: 12, fontWeight: "600" },
+  backLabel: { position: "absolute", top: 5, left: 10, zIndex: 1, color: STUDIO_COLORS.muted, fontSize: 11, fontWeight: "600", opacity: 0.8 },
+  frontLabel: { position: "absolute", bottom: 5, left: 10, zIndex: 1, color: STUDIO_COLORS.muted, fontSize: 11, fontWeight: "600", opacity: 0.8 },
   hint: { textAlign: "center", color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 18, paddingTop: 2, paddingBottom: 4, paddingHorizontal: 16 },
   dock: { flexShrink: 0 },
   // 工具栏挪到侧边后，底部只剩提示和队形条；留够工具面板（约 90 高）的位置，面板不伸出屏幕。

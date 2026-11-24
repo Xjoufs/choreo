@@ -6,7 +6,7 @@ import { router } from "expo-router";
 import { Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { STUDIO_COLORS } from "../src/constants/theme";
-import { useLanguage, type LanguagePreference } from "../src/i18n/LanguageContext";
+import { ENGLISH_READY, useLanguage, type LanguagePreference } from "../src/i18n/LanguageContext";
 import { READABLE_MAX_WIDTH } from "../src/utils/screenLayout";
 
 const OPTIONS: { value: LanguagePreference; tKey: string }[] = [
@@ -56,8 +56,16 @@ export default function SettingsScreen() {
       <ScrollView contentContainerStyle={styles.content}>
         {/* Language section */}
         <Text style={styles.sectionTitle}>{t("settings", "language")}</Text>
-        <View style={styles.card}>
-          {OPTIONS.map((opt) => (
+        {ENGLISH_READY ? null : (
+          // 英文还没翻译完：不摆一个选了也基本没变化的开关，只说明现在的语言。
+          <View style={styles.card}>
+            <View style={styles.option}>
+              <Text style={styles.optionText}>简体中文</Text>
+            </View>
+          </View>
+        )}
+        <View style={[styles.card, !ENGLISH_READY && styles.hidden]}>
+          {(ENGLISH_READY ? OPTIONS : []).map((opt) => (
             <LanguageRow
               key={opt.value}
               value={opt.value}
@@ -70,8 +78,7 @@ export default function SettingsScreen() {
 
         {/* Footer */}
         <Text style={styles.footer}>
-          英文界面还没有翻译完：现在选 English，只有这一页会变成英文，其余页面仍是中文。{"\n"}
-          English is not fully translated yet: only this page changes for now.
+          {ENGLISH_READY ? "" : "英文界面还在翻译，完成后会在这里提供选择。"}
         </Text>
       </ScrollView>
     </SafeAreaView>
@@ -144,6 +151,7 @@ const styles = StyleSheet.create({
     color: STUDIO_COLORS.accent,
     fontWeight: "700",
   },
+  hidden: { display: "none" },
   footer: {
     marginTop: 16,
     fontSize: 12,

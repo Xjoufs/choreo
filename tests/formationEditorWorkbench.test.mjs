@@ -387,7 +387,7 @@ test("拖动默认不吸附；吸附开关在舞台旁首屏可见", () => {
   assert.ok(byLabel(h, "关闭网格吸附"));
   h.handlers.onPanResponderGrant(h.point(54, 54));
   h.handlers.onPanResponderRelease(h.point(58, 58)); h.render();
-  assert.deepEqual([h.dancer().x, h.dancer().y], [57.14, 62.5], "打开后吸附到画出来的网格");
+  assert.deepEqual([h.dancer().x, h.dancer().y], [60, 60], "打开后吸附到画出来的网格（每格 10）");
 });
 
 /* ── 6. 工具栏 ─────────────────────────────────────────── */

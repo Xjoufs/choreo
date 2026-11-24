@@ -13,6 +13,8 @@ interface DancerMarkerProps {
   dancer: FormationDancer;
   isSelected: boolean;
   workspace?: boolean;
+  /** 编辑页舞台小的时候把圆点整体放大的倍数（见 workspaceMarkerScale）；默认 1。 */
+  scale?: number;
 }
 
 /**
@@ -24,7 +26,7 @@ interface DancerMarkerProps {
  * memo：拖动时 FormationEditor 每帧重渲染，只有被拖动的舞者拿到新的 dancer
  * 对象，其余舞者的 props 引用不变，整段 SVG 子树可以跳过。
  */
-function DancerMarker({ dancer, isSelected, workspace = false }: DancerMarkerProps) {
+function DancerMarker({ dancer, isSelected, workspace = false, scale = 1 }: DancerMarkerProps) {
   const fill = dancerDisplayColor(dancer);
   const stroke = isSelected ? "#FFFFFF" : workspace ? fill : "rgba(255,255,255,0.76)";
   const baseR = workspace ? 2.3 : 4;
@@ -35,7 +37,7 @@ function DancerMarker({ dancer, isSelected, workspace = false }: DancerMarkerPro
   const captionY = dancer.y + r + captionSize * 1.05;
 
   return (
-    <G transform={workspace ? `translate(${dancer.x} ${dancer.y}) scale(1 1.75) translate(${-dancer.x} ${-dancer.y})` : undefined}>
+    <G transform={workspace && scale !== 1 ? `translate(${dancer.x} ${dancer.y}) scale(${scale}) translate(${-dancer.x} ${-dancer.y})` : undefined}>
       {(isSelected || workspace) && (
         <Circle
           cx={dancer.x}

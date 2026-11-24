@@ -538,7 +538,7 @@ test("compact video reuses one player and replaces the full control surface", ()
 test("formation stage scales to the viewport within its margins", () => {
   const source = read("src/components/FormationEditor.tsx");
 
-  assert.match(source, /import \{ getFormationStageSize \} from "\.\/formationStageSizing";/);
+  assert.match(source, /import \{ getFormationStageSize[^}]*\} from "\.\/formationStageSizing";/);
   assert.match(source, /const \{ width: windowWidth, height: windowHeight \} = useWindowDimensions\(\)/);
   assert.match(source, /const stageSize = getFormationStageSize\(windowWidth, windowHeight\);/);
   assert.match(source, /style=\{\[\s*styles\.stageWrapper,\s*\{ width: stageSize, height: stageSize \}\s*\]\}/);

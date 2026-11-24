@@ -391,6 +391,29 @@ test("placing dancers does not resize the area under the stage, and ending it by
   assert.match(hint, /已结束添加/, "and the hint line says it happened");
 });
 
+// 2026-11-25：编辑页的舞台是 1.75:1 的宽矩形，复核、同步播放、一览是方的，同一个队形两处疏密不同。统一成方的。
+test("the editor stage is square like every other stage: square frame, square grid cells, round dots without stretching", () => {
+  for (const windowSize of [{ width: 390, height: 844 }, { width: 834, height: 1194 }, { width: 1194, height: 834 }]) {
+    const h = harness({ workspace: true, windowSize });
+    const frame = h.nodes().find((n) => n.props.testID === "formation-stage-frame");
+    assert.equal(frame.props.style.width, frame.props.style.height, `${windowSize.width}x${windowSize.height}`);
+    assert.ok(frame.props.style.width >= 100);
+    const marker = h.nodes().find((n) => n.type === "DancerMarker");
+    assert.ok(marker.props.scale >= 1 && marker.props.scale <= 2);
+  }
+  const sizing = harness({ workspace: true });
+  const frame = () => sizing.nodes().find((n) => n.props.testID === "formation-stage-frame").props.style.width;
+  const scale = () => sizing.nodes().find((n) => n.type === "DancerMarker").props.scale;
+  sizing.nodes().find((n) => n.props.testID === "formation-workspace-viewport").props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 270 } } });
+  sizing.render();
+  assert.equal(frame(), 262, "the stage takes the height it is given; its two labels sit inside it");
+  assert.ok(scale() > 1.4, `on a small stage the dots are drawn bigger so a finger can hit them (scale ${scale()})`);
+  sizing.nodes().find((n) => n.props.testID === "formation-workspace-viewport").props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 600 } } });
+  sizing.render();
+  assert.equal(frame(), 366);
+  assert.ok(scale() < 1.1);
+});
+
 test("workspace long press opens dancer actions; blank long press box-selects", () => {
   const h = harness({ workspace: true });
   h.handlers.onPanResponderGrant(h.point(50, 50)); h.flushLongPress(); h.render();
@@ -408,13 +431,14 @@ test("workspace snapping happens on release only; outside drop restores original
   const h = harness({ workspace: true });
   press(h, "开启网格吸附");
   h.handlers.onPanResponderGrant(h.point(50, 50));
-  h.handlers.onPanResponderMove(h.point(54, 54), {}); h.render();
-  assert.deepEqual([h.marker().x, h.marker().y], [54, 54]);
-  h.handlers.onPanResponderRelease(h.point(54, 54)); h.render();
-  assert.deepEqual([h.dancer().x, h.dancer().y], [57.14, 50]);
-  h.handlers.onPanResponderGrant(h.point(57.14, 50));
-  h.handlers.onPanResponderRelease(h.point(120, 50)); h.render();
-  assert.deepEqual([h.dancer().x, h.dancer().y], [57.14, 50]);
+  h.handlers.onPanResponderMove(h.point(56, 43), {}); h.render();
+  assert.deepEqual([h.marker().x, h.marker().y].map((value) => Math.round(value * 100) / 100), [56, 43], "no snapping while the finger is down");
+  h.handlers.onPanResponderRelease(h.point(56, 43)); h.render();
+  // 2026-11-25：舞台改成方的，网格每边 10 格（以前横 14 格、纵 8 格）。
+  assert.deepEqual([h.dancer().x, h.dancer().y], [60, 40]);
+  h.handlers.onPanResponderGrant(h.point(60, 40));
+  h.handlers.onPanResponderRelease(h.point(120, 40)); h.render();
+  assert.deepEqual([h.dancer().x, h.dancer().y], [60, 40]);
   assert.equal(h.state.formationEditHistoryPast.length, 1);
 });
 

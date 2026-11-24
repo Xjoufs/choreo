@@ -26,6 +26,13 @@ import { lookup, type LocaleCode, type TranslationNamespace } from "./translatio
 
 const STORAGE_KEY = "choreostage.language.v1";
 
+/**
+ * 英文界面是否开放。2026-11-25：全应用只有设置页和几条弹窗接了翻译，选 English（或系统语言是英文）时
+ * 界面是零星几处英文、其余全是中文。翻译做完之前先收起：界面固定用简体中文，存着的偏好不动，
+ * 翻译完成后把这里改成 true，原来选过 English 的人直接生效。
+ */
+export const ENGLISH_READY = false;
+
 /** Preferred user setting — "system" means follow device locale. */
 export type LanguagePreference = "system" | LocaleCode;
 
@@ -94,6 +101,7 @@ export function LanguageProvider({ children }: LanguageProviderProps) {
 
   // Resolve effective locale
   const locale: LocaleCode = useMemo(() => {
+    if (!ENGLISH_READY) return "zh";
     if (preference === "system") return detectSystemLocale();
     return preference;
   }, [preference]);
