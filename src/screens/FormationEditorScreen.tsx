@@ -230,7 +230,8 @@ export default function FormationEditorScreen() {
     const copy: Formation = {
       formationId: `f-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
       name: `队形 ${formations.length + 1}`,
-      videoTime: Math.min(lastTime + 1, lastTime + (maximum - lastTime) / 2),
+      // 默认比末尾晚 4 秒（常见速度下约一个八拍）：晚 1 秒的话时间轴上挤成一团，几乎每次都要手改。
+      videoTime: Math.min(lastTime + 4, lastTime + (maximum - lastTime) / 2),
       dancers: currentFormation.dancers.map(d => ({ ...d })),
       isAIGenerated: false,
       isManuallyEdited: true,

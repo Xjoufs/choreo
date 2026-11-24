@@ -80,7 +80,9 @@ export function useFormationEditor(
     .forEach((f) => f.dancers.forEach((d) => { if (!knownDancers.has(d.id)) knownDancers.set(d.id, d); }));
   const presentIds = new Set(selectedFormation?.dancers.map((d) => d.id));
   const missingId = [...knownDancers.keys()].filter((id) => !presentIds.has(id)).sort((a, b) => a - b)[0];
-  const newId = Math.max(0, ...knownDancers.keys()) + 1;
+  // 新编号取最小的空号：1 号被删掉以后，新来的人补 1 号，而不是接在最大编号后面。
+  let newId = 1;
+  while (knownDancers.has(newId)) newId += 1;
   const missing = missingId === undefined ? undefined : knownDancers.get(missingId)!;
   const nextDancer: Pick<FormationDancer, "id" | "name" | "color"> = missing
     ? { id: missing.id, name: missing.name, ...(missing.color ? { color: missing.color } : {}) }

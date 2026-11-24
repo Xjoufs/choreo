@@ -113,11 +113,24 @@ test("INSERT_FORMATION 自己也拒绝重合时刻与视频范围外的时刻", 
   assert.deepEqual(h.state.choreography.formations.map(f => f.formationId), ["f1", "mid", "f2"]);
 });
 
-test("没有视频时“添加队形”仍然追加到末尾 +1 秒", () => {
+// 2026-11-25 盲审：新队形默认只比上一个晚 1 秒，手工项目的时间轴是凭空的 0:00–0:02，几乎每次都要手改。
+// 改成晚 4 秒（常见速度下大约一个八拍），时间轴和同步播放里看得出先后。
+test("没有视频时“添加队形”追加到末尾，默认比上一个晚 4 秒", () => {
   const h = harness({ screen: true });
   h.editorState.currentTime = 0;
   press(h, "添加队形");
-  assert.deepEqual(times(h), [0, 1]);
+  assert.deepEqual(times(h), [0, 4]);
+});
+
+// 2026-11-25 盲审：把 1 号从所有队形里删掉以后，新加的人从 7 号起编，1 号空着。
+test("新加的舞者用最小的空编号", () => {
+  const h = harness({ workspace: true, dancers: [1, 2, 3].map(id => ({ id, name: String(id), x: 20 * id, y: 50 })) });
+  tap(h, 20, 50);
+  h.dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: "f1", dancers: h.state.choreography.formations[0].dancers.filter(d => d.id !== 1) } });
+  h.render();
+  tap(h, 5, 5);
+  press(h, "舞者"); press(h, "添加舞者"); tap(h, 80, 80);
+  assert.deepEqual(h.state.choreography.formations[0].dancers.map(d => d.id).sort(), [1, 2, 3]);
 });
 
 test("添加队形的入口在首屏，不在横向队形条里", () => {
