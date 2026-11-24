@@ -217,6 +217,25 @@ test("home renders actual dancers and editable state without calibration", async
   assert.deepEqual(find(card, (node) => node.type === "FormationViewerStage")?.props.dancers, state.choreography.formations[0].dancers);
 });
 
+// 2026-11-24 盲审：别人发来的 .dance 只能先建一个项目、再从它的菜单里打开，原来那个项目成了空壳留在列表里。
+test("home opens a .dance copy directly and goes to the project; cancelling the picker stays on home", async () => {
+  const h = harness();
+  h.importJSON = h.storage.exportProjectJSON(projectState(), editorState());
+  const screen = h.load("app/index.tsx").default;
+  h.render(screen); h.focus(); await tick();
+  const open = find(h.render(screen), (node) => node.props?.accessibilityLabel === "打开 .dance 项目文件");
+  assert.ok(open, "home offers it");
+  await open.props.onPress(); await tick();
+  assert.ok(h.actions.some((action) => action.type === "RESTORE_PROJECT_DATA"));
+  assert.deepEqual(h.routes.at(-1), "/editor");
+  const bad = harness();
+  bad.importJSON = "not a project";
+  const badScreen = bad.load("app/index.tsx").default;
+  bad.render(badScreen); bad.focus(); await tick();
+  await find(bad.render(badScreen), (node) => node.props?.accessibilityLabel === "打开 .dance 项目文件").props.onPress(); await tick();
+  assert.equal(bad.routes.length, 0, "a file that is not a project does not navigate anywhere");
+});
+
 // 2026-11-23 盲审：项目删不掉，试手的空项目和同名项目只增不减。
 test("home can delete a saved project after a confirmation, and cancelling keeps it", async () => {
   const h = harness();

@@ -162,6 +162,7 @@ function videoPanelHarness(width, height) {
     "../utils/formatTime": { formatTime: (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}` },
     "./video/VideoPlayer": { __esModule: true, default: "VideoPlayer" },
     "./video/PlayerControls": { __esModule: true, default: "PlayerControls" },
+    "./video/CompactScrubber": { __esModule: true, default: "CompactScrubber" },
     "./video/videoPlaybackState": {},
     // 「对准舞者」只在编辑页给了识别帧时才起作用；这里测的是拖动进度和校准点。
     "./video/videoFocus": { dancerFocusRegion: () => null, focusTransform: () => null },

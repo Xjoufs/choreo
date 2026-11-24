@@ -328,6 +328,16 @@ export default function HomeScreen() {
             <Feather name="edit-3" size={17} color={STUDIO_COLORS.text} />
             <Text style={styles.manualButtonText}>手工创建</Text>
           </PressableScale>
+          {/* 别人发来的 .dance：在首页直接打开，不用先建一个项目再从它的菜单里找。 */}
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel="打开 .dance 项目文件"
+            onPress={async () => { if (await projectActions.importProject()) router.push("/editor"); }}
+            style={styles.manualButton}
+          >
+            <Feather name="download" size={17} color={STUDIO_COLORS.text} />
+            <Text style={styles.manualButtonText}>打开 .dance 文件</Text>
+          </PressableScale>
         </LinearGradient>
         </FadeInView>
 

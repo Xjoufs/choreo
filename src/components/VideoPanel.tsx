@@ -34,6 +34,7 @@ import type { FormationMarker } from "../types/formationMarker";
 import type { NativePoseFrameDetection } from "../types/nativePose";
 import { MOCK_VIDEO_INFO } from "../types";
 
+import CompactScrubber from "./video/CompactScrubber";
 import PlayerControls from "./video/PlayerControls";
 import VideoPlayer, { type VideoPlaybackState } from "./video/VideoPlayer";
 import { createRetryRequest, type RetryRequest } from "./video/videoPlaybackState";
@@ -514,6 +515,10 @@ export default function VideoPanel({
       {hasRealVideoSource && !hideControls ? (
         variant === "compact" ? (
         <View style={styles.compactControls}>
+          {/* 进度条骑在画面和控制栏的交界上，不另占一行高度（手机编辑页的高度是算好的）。 */}
+          <View style={styles.compactScrub}>
+            <CompactScrubber time={editor.currentTime} duration={duration} onSeek={handleSeek} />
+          </View>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={editor.isPlaying ? "暂停视频" : "播放视频"}
@@ -590,8 +595,10 @@ const styles = StyleSheet.create({
     // 「对准舞者」放大后的画面比这一块大，出界的部分裁掉。
     overflow: "hidden",
   },
+  compactScrub: { position: "absolute", left: 8, right: 8, top: -6, zIndex: 2 },
   compactControls: {
-    minHeight: 44,
+    minHeight: 50,
+    paddingTop: 12,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,

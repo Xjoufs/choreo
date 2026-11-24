@@ -43,6 +43,7 @@ function harness(variant, currentTime, isPlaying, panelProps = {}) {
     '../utils/formatTime': load('src/utils/formatTime.ts', {}),
     './video/VideoPlayer': { __esModule: true, default: 'VideoPlayer' },
     './video/PlayerControls': { __esModule: true, default: 'PlayerControls' },
+    './video/CompactScrubber': { __esModule: true, default: 'CompactScrubber' },
     './video/videoPlaybackState': {},
     './video/videoFocus': load('src/components/video/videoFocus.ts', {}),
     './workflow/ReviewPersonOverlay': { __esModule: true, default: 'ReviewPersonOverlay' },

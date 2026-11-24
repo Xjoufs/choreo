@@ -213,6 +213,19 @@ export function describeMoment(moment: StageMoment): string {
   return block.end > block.start ? `${block.name}　${formatTimeRange(block.start, block.end)}` : block.name;
 }
 
+/**
+ * 复核页队形图上方的一句提醒：视频此刻不在任何一个站定的队形上时，说明下面画的是哪个队形、为什么和画面对不上。
+ * 站定在队形里（或没有队形）时返回 null。
+ */
+export function describePlayheadAway(moment: StageMoment): string | null {
+  if (moment.phase === "hold" || moment.phase === "empty") return null;
+  if (moment.phase === "before") return moment.next ? `视频还没到第一个队形（${formatTime(moment.next.start)} 开始），下面先显示它` : null;
+  if (!moment.block) return null;
+  if (moment.phase === "move" && moment.next) return `视频此刻正在换位（队形 ${moment.block.index} → 队形 ${moment.next.index}），下面仍是队形 ${moment.block.index}`;
+  if (moment.phase === "gap") return `视频此刻没有站定的队形，下面仍是队形 ${moment.block.index}`;
+  return `视频已经在最后一个队形之后，下面仍是队形 ${moment.block.index}`;
+}
+
 /** 上一个 / 下一个队形：换位或空档途中，"上一个"回到出发的队形，"下一个"去要到的队形。 */
 export function neighbourBlock(timeline: TimelineBlock[], moment: StageMoment, direction: -1 | 1): TimelineBlock | null {
   if (timeline.length === 0) return null;

@@ -166,6 +166,17 @@ export default function FormationEditor({
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [tool, setTool] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  // 提示行里临时顶替常规提示的一句话（例如「已结束添加」），几秒后自己消失。
+  const [flash, setFlash] = useState<string | null>(null);
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showFlash = useCallback((text: string) => {
+    if (flashTimer.current) clearTimeout(flashTimer.current);
+    setFlash(text);
+    flashTimer.current = setTimeout(() => { flashTimer.current = null; setFlash(null); }, 4000);
+  }, []);
+  useEffect(() => () => { if (flashTimer.current) clearTimeout(flashTimer.current); }, []);
+  const showFlashRef = useRef(showFlash);
+  showFlashRef.current = showFlash;
   // 默认不吸附：识别出来的站位一拖就跳到 14×8 的粗网格上，前后排关系会变。
   const [snap, setSnap] = useState(false);
   const [grid, setGrid] = useState(true);
@@ -427,7 +438,11 @@ export default function FormationEditor({
         setSelectedDancerId(nearest?.id ?? null);
         if (current.workspace) { setSelectedIds(ids); setTool(null); }
         if (nearest) {
-          if (current.workspace) setAdding(false);
+          if (current.workspace) {
+            // 添加途中点到了已有的舞者：照旧结束添加（这一下是去选他、拖他），但要说一声，不然用户以为还在添加。
+            if (current.adding) showFlashRef.current("已结束添加：点到了已有的舞者。要继续放人，再点「舞者 → 添加舞者」");
+            setAdding(false);
+          }
           if (Platform.OS === "ios" && current.hapticsEnabled) {
             // Haptic availability must not block selection or dragging.
             void Haptics.selectionAsync().catch(() => {});
@@ -490,7 +505,12 @@ export default function FormationEditor({
             // 整组里有人到了舞台边：大家一起停在边上，而不是这一下白拖。手指松在舞台外仍然算放弃。
             [dx, dy] = keepGroupOnStage(drag.group, dx, dy);
             const moved = drag.group.map(d => ({ ...d, x: Math.round((d.x + dx) * 100) / 100, y: Math.round((d.y + dy) * 100) / 100 }));
-            if (pt.x >= 0 && pt.x <= 1 && pt.y >= 0 && pt.y <= 1 && moved.some((d, i) => d.x !== drag.group[i].x || d.y !== drag.group[i].y)) current.updateDancers(moved);
+            if (pt.x >= 0 && pt.x <= 1 && pt.y >= 0 && pt.y <= 1) {
+              if (moved.some((d, i) => d.x !== drag.group[i].x || d.y !== drag.group[i].y)) current.updateDancers(moved);
+            } else {
+              // 松手在舞台外：放回原位（这是有意的「放弃这一下」），但要说一声，不然像是没拖动。
+              showFlashRef.current("松手在舞台外，已放回原位。要放到边上，松手时手指留在舞台里");
+            }
           } else if (drag.dancer && drag.wasSelected && !drag.consumed) {
             setSelectedIds(current.selectedIds.filter(id => id !== drag.dancer!.id));
           } else if (!drag.dancer && !drag.hasMoved && current.adding) {
@@ -796,6 +816,8 @@ export default function FormationEditor({
         <Text style={[workspaceStyles.selectionBadge, !adding && !selection.length && !selectionBox && !hoverLabel && { opacity: 0 }]}>
           {adding ? `点舞台放下 ${nextLabel}` : selectionBox ? "拖动框选舞者" : hoverLabel ?? `${selection.length} 人已选`}
         </Text>
+        {/* 「结束添加」放在舞台上方这一行（高度固定）：以前加在舞台下面，一进添加模式舞台就被挤着上移。 */}
+        {adding && <Pressable accessibilityRole="button" accessibilityLabel="结束添加" onPress={() => { setAdding(false); cancelGesture(); }} style={workspaceStyles.done}><Text style={workspaceStyles.doneText}>结束添加</Text></Pressable>}
         {!!selection.length && !adding && <View testID="formation-selection-actions" style={workspaceStyles.selectionActions}>
           {selection.length === 1 && selectionAction("编辑名称", "edit-3", () => { setEditingDancerId(selection[0].id); setEditName(selection[0].name); setTool("name"); })}
           {selectionAction("选中舞者颜色", "droplet", () => setTool("colors"))}
@@ -808,7 +830,7 @@ export default function FormationEditor({
           <View style={workspaceStyles.stage}>
             <Svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none" style={StyleSheet.absoluteFill}>
               <FormationStageBackdrop workspace grid={grid} />
-              {ghosts && previousFormation && <G testID="formation-ghost-layer" opacity={0.24} pointerEvents="none">
+              {ghosts && previousFormation && <G testID="formation-ghost-layer" opacity={0.45} pointerEvents="none">
                 {previousFormation.dancers.map(d => <DancerMarker key={`ghost-${d.id}`} dancer={d} isSelected={false} workspace />)}
               </G>}
               {stageDancers.map(d => <DancerMarker key={d.id} dancer={d} isSelected={selectedIds.includes(d.id)} workspace />)}
@@ -859,10 +881,9 @@ export default function FormationEditor({
       </View>
       {/* 工具面板锚在这个容器的顶部向下展开：只会盖住提示和队形条，盖不到上面的撤销 / 重做。 */}
       <View testID="formation-tool-dock" style={[workspaceStyles.dock, toolRail && workspaceStyles.dockRail]}>
-      <Text style={workspaceStyles.hint} numberOfLines={1}>{adding ? `点舞台上的位置放下 ${nextLabel}，放完点“结束添加”`
-        : dancers.length ? "点选舞者 · 拖动调整位置 · 长按空白框选 · 双指缩放" : "先添加舞者，或带入相邻队形的舞者"}</Text>
+      <Text style={[workspaceStyles.hint, !adding && !!flash && workspaceStyles.hintFlash]} numberOfLines={1}>{adding ? `点舞台上的位置放下 ${nextLabel}，放完点“结束添加”`
+        : flash ? flash : dancers.length ? "点选舞者 · 拖动调整 · 长按空白框选 · 双指缩放，放大后双指拖动平移" : "这个队形还没有人：点「舞者 → 添加舞者」开始放人"}</Text>
       {formationStrip}
-      {adding && <Pressable accessibilityRole="button" accessibilityLabel="结束添加" onPress={() => { setAdding(false); cancelGesture(); }} style={workspaceStyles.done}><Text style={workspaceStyles.doneText}>结束添加</Text></Pressable>}
       {toolRail ? null : toolbar}
       {tool && <FadeInView key={activeTool ?? tool} offset={-10} testID="formation-tool-panel" style={workspaceStyles.toolPanel}>
         <ScrollView horizontal contentContainerStyle={workspaceStyles.toolsContent} keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false}>
@@ -1406,7 +1427,8 @@ const workspaceStyles = StyleSheet.create({
   actionText: { color: STUDIO_COLORS.muted, fontSize: 12, textAlign: "center" },
   actionTextActive: { color: STUDIO_COLORS.text, fontWeight: "700" },
   coordinates: { width: 105, alignSelf: "center", textAlign: "center", color: STUDIO_COLORS.text, fontSize: 12 },
-  done: { alignSelf: "center", borderRadius: 20, paddingHorizontal: 24, paddingVertical: 12, backgroundColor: STUDIO_COLORS.accentFill, marginBottom: 6 },
+  done: { height: 36, justifyContent: "center", borderRadius: 18, paddingHorizontal: 18, backgroundColor: STUDIO_COLORS.accentFill },
+  hintFlash: { color: STUDIO_COLORS.warning, fontWeight: "700" },
   doneText: { color: STUDIO_COLORS.onAccent, fontSize: 14, fontWeight: "700" },
   nameInput: { minHeight: 44, width: 180, padding: 10, color: STUDIO_COLORS.text, backgroundColor: WORKSPACE_CONTROL, borderRadius: 10, fontSize: 16 },
 });

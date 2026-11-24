@@ -69,8 +69,9 @@ function harness(initialState, overrides = {}) {
     react,
     "react/jsx-runtime": { jsx: element, jsxs: element },
     "react-native": {
-      ...Object.fromEntries(["Pressable", "ScrollView", "Text", "TextInput", "View", "SafeAreaView"].map((name) => [name, name])),
+      ...Object.fromEntries(["Modal", "Pressable", "ScrollView", "Text", "TextInput", "View", "SafeAreaView"].map((name) => [name, name])),
       StyleSheet: { create: (styles) => styles },
+      Dimensions: { get: () => ({ width: 390, height: 844 }) },
       Alert: { alert: (...args) => alerts.push(args), prompt: (...args) => prompts.push(args) },
       Platform: { OS: overrides.platform ?? "web" },
       // 点名画面的缩放 / 拖动：回调直接交出来，由测试按触摸顺序调用。
@@ -188,6 +189,39 @@ function manualProject() {
     }] },
   };
 }
+
+// 2026-11-24 盲审：编辑页的参考视频只有播放键，提示却让用户「把视频拖到要补队形的时刻」。
+test("the small video bar has a scrubber: a tap or a drag along it seeks to that moment", () => {
+  const h = harness(manualProject());
+  const scrubber = h.load("src/components/video/CompactScrubber.tsx").default;
+  const seeks = [];
+  const draw = () => h.render(scrubber, { time: 30, duration: 120, onSeek: (time) => seeks.push(time) });
+  draw().props.onLayout({ nativeEvent: { layout: { width: 300, height: 24 } } });
+  const bar = draw();
+  assert.equal(bar.props.onStartShouldSetResponder(), true);
+  bar.props.onResponderGrant({ nativeEvent: { locationX: 150 } });
+  bar.props.onResponderMove({ nativeEvent: { locationX: 225 } });
+  bar.props.onResponderMove({ nativeEvent: { locationX: 900 } });
+  assert.deepEqual(seeks, [60, 90, 120], "the end of the bar is the end of the video, not past it");
+  assert.equal(bar.props.accessibilityValue.now, 30);
+});
+
+// 2026-11-24 盲审：项目菜单开着时点屏幕别处关不掉，下面的按钮还照常响应。
+test("the project menu closes when the user taps anywhere outside it, and nothing underneath is pressed", () => {
+  const h = harness(manualProject());
+  const menu = h.load("src/components/workflow/ProjectOverflowMenu.tsx").default;
+  const actions = { saveStatus: "idle", save: async () => true, exportProject: async () => {}, importProject: async () => {} };
+  const draw = () => h.render(menu, { actions });
+  find(draw(), (node) => node.props?.accessibilityLabel === "项目菜单").props.onPress();
+  const open = draw();
+  assert.ok(find(open, (node) => node.props?.accessibilityRole === "menuitem"));
+  const modal = find(open, (node) => node.type === "Modal");
+  assert.ok(modal && modal.props.transparent, "the open menu sits in its own layer that takes every touch");
+  const outside = find(modal, (node) => node.props?.accessibilityLabel === "关闭项目菜单");
+  assert.ok(outside, "tapping outside is a control of its own");
+  outside.props.onPress();
+  assert.equal(find(draw(), (node) => node.props?.accessibilityRole === "menuitem"), null);
+});
 
 // 2026-11-23 盲审：项目改不了名，手工项目全叫「未命名编舞」。
 test("the project title can be renamed from the project page; an empty name is ignored", () => {
@@ -1052,6 +1086,25 @@ test("naming can start from any number, re-mark one, and undo in the order marke
     { 1: 1100, 2: 1500, 3: 300, 4: 700 });
 });
 
+// 2026-11-24 盲审：作品里还没有队形时，预览下点「编辑」不声不响就把识别结果全部采用了。
+// 不拦着问（没有东西会丢，2026-11 的决定保留），但进编辑页时要说一声已经采用。
+test("adopting on the way into the editor from an empty project leaves a note for the editor to show", () => {
+  const preview = {
+    applicationStatus: "preview", processedAt: "2026-11-12T00:00:00.000Z", expectedPeople: 1, frames: [],
+    formations: [{ formationId: "auto-form-1", name: "队形 1 · 一排", videoTime: 5, dancers: [{ id: 1, name: "1", x: 40, y: 50 }], isAIGenerated: true, isManuallyEdited: false }],
+    formationMarkers: [], formationTransitions: [], segments: [],
+  };
+  const base = manualProject();
+  const h = harness({ ...base, choreography: { ...base.choreography, formations: [] }, analysisPreview: preview, reviewSource: "preview" });
+  const screen = h.load("src/screens/GuidedProjectEditor.tsx").default;
+  const notice = h.load("src/screens/editorEntryNotice.ts");
+  assert.equal(notice.takeEditorEntryNotice(), null);
+  find(h.render(screen), (node) => node.type === "ReviewStep").props.onEditFormation("auto-form-1");
+  assert.equal(h.state.choreography.formations.length, 1);
+  assert.match(notice.takeEditorEntryNotice() ?? "", /已采用/);
+  assert.equal(notice.takeEditorEntryNotice(), null, "shown once");
+});
+
 test("every formation has an edit entry; editing a preview formation adopts the preview first, after asking", () => {
   const preview = {
     applicationStatus: "preview", processedAt: "2026-11-12T00:00:00.000Z", expectedPeople: 1, frames: [],
@@ -1471,7 +1524,9 @@ test("turning the iPad or opening / closing an iPhone Duo keeps the same review 
   layoutTo(390, 700);
   const phone = look();
   assert.ok(phone.places.every(Boolean), `${phone.places}`);
-  assert.equal(phone.scrolls, false, "a phone that fits everything does not scroll");
+  // 2026-11-24：手机上一屏放不下「视频 + 看得清的队形图」。五位盲审员都报了队形图只有 185pt、对调后 125pt。
+  // 手机带视频时改成整页可滚、队形图给足高度、操作按钮固定在底部；节点还是同一批，视频不重建。
+  assert.equal(phone.scrolls, true, "a phone with a video scrolls so the stage can be big enough to read");
   layoutTo(390, 520);
   const closedDuo = look();
   assert.deepEqual(closedDuo.places, phone.places, "a short screen (closed Duo) keeps the same nodes");
@@ -1481,6 +1536,65 @@ test("turning the iPad or opening / closing an iPhone Duo keeps the same review 
   assert.ok(find(render(), (n) => n.props?.testID === "review-side-by-side"), "open Duo held sideways: two columns");
   assert.deepEqual(openDuo.places, phone.places, "the video and stage are not rebuilt when the layout changes");
   assert.equal(openDuo.scrolls, false);
+});
+
+// 2026-11-24 盲审（严重，5/5）：手机复核页的队形图小到看不清。
+test("on a phone with a video the stage gets a readable height, the page scrolls, and the action row stays pinned below it", () => {
+  const { render } = reviewWorkbench();
+  const layoutTo = (width, height) => find(render(), (n) => n.props?.onLayout).props.onLayout({ nativeEvent: { layout: { width, height } } });
+  const flat = (style) => [style].flat(Infinity).filter(Boolean).reduce((merged, part) => ({ ...merged, ...part }), {});
+  const stageHeight = (tree) => {
+    let found = null;
+    (function walk(node) {
+      if (!node || typeof node !== "object" || found !== null) return;
+      const children = [node.props?.children].flat(Infinity);
+      if (children.some((child) => child?.type === "FormationReviewSequence")) { found = flat(node.props.style).height ?? null; return; }
+      children.forEach(walk);
+    })(tree);
+    return found;
+  };
+  layoutTo(390, 700);
+  const phone = render();
+  const page = find(phone, (n) => n.type === "ScrollView" && !n.props.horizontal);
+  assert.equal(page.props.scrollEnabled, true);
+  assert.ok(stageHeight(phone) >= 280, `stage area height ${stageHeight(phone)}`);
+  assert.equal(find(page, (n) => n.props?.accessibilityLabel === "这个队形不对" || n.props?.accessibilityLabel?.endsWith?.("正确")), null,
+    "the action row is not inside the scrolling part");
+  assert.ok(find(phone, (n) => n.props?.accessibilityLabel?.endsWith?.("正确")), "it is still on the page, pinned");
+  // 竖着的 iPad 放得下：照旧一屏、不滚，按钮跟在队形图下面。
+  layoutTo(834, 1050);
+  const pad = render();
+  const padPage = find(pad, (n) => n.type === "ScrollView" && !n.props.horizontal);
+  assert.equal(padPage.props.scrollEnabled, false);
+  assert.ok(find(padPage, (n) => n.props?.accessibilityLabel?.endsWith?.("正确")));
+});
+
+// 2026-11-24 盲审（5/5）：手机上快捷按钮排成一行横向溢出，「一览 / 视频与分析 / 详情」在屏幕外，没有可滑的提示。
+test("on a phone the review shortcuts wrap onto more rows instead of running off the screen; wide screens keep one row", () => {
+  const { h, render } = reviewWorkbench();
+  const stepProps = { onOpenSync() {}, onPrepareVideo() {}, onSelectReviewSource() {} };
+  const step = h.load("src/components/workflow/ReviewStep.tsx").default;
+  const base = { pendingApplication: true, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {}, onRelinkVideo() {},
+    onConfirmFormationReview() {}, onConfirmTransitionReview() {}, ...stepProps };
+  const draw = () => { h.render(step, base); return h.render(step, base); };
+  const layoutTo = (width, height) => find(draw(), (n) => n.props?.onLayout).props.onLayout({ nativeEvent: { layout: { width, height } } });
+  const flat = (style) => [style].flat(Infinity).filter(Boolean).reduce((merged, part) => ({ ...merged, ...part }), {});
+  const holderOf = (tree, label) => {
+    let holder = null;
+    (function walk(node, sideways) {
+      if (!node || typeof node !== "object") return;
+      if (node.props?.accessibilityLabel === label) { holder = sideways; return; }
+      const next = node.type === "ScrollView" && node.props.horizontal ? "scrolls-sideways"
+        : flat(node.props?.style).flexWrap === "wrap" ? "wraps" : sideways;
+      [node.props?.children].flat(Infinity).forEach((child) => walk(child, next));
+    })(tree, "plain");
+    return holder;
+  };
+  layoutTo(390, 700);
+  assert.equal(holderOf(draw(), "队形一览"), "wraps");
+  assert.equal(holderOf(draw(), "视频与分析"), "wraps");
+  layoutTo(834, 1050);
+  assert.equal(holderOf(draw(), "队形一览"), "scrolls-sideways");
 });
 
 // ---- 2026-11-22：复核页「存此刻」——真机上点了没反应 ----

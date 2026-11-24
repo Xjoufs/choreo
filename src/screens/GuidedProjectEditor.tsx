@@ -28,6 +28,7 @@ import type { Formation } from "../types/formation";
 import type { StagePoint } from "../types";
 import { withoutFormation } from "../cv/identityAnalysis";
 import { deriveGuidedProjectPhase } from "../workflow/guidedProjectFlow";
+import { queueEditorEntryNotice } from "./editorEntryNotice";
 import { areValidCalibrationCorners } from "../utils/stageCoords";
 
 /** 手动改过队形以后就不能再整体对调编号，所以进编辑之前提醒一次。 */
@@ -119,6 +120,8 @@ export default function GuidedProjectEditor() {
       openFormation(formationId);
     };
     if (choreo.choreography.formations.length === 0) {
+      // 作品里还没有队形，没有东西会丢，所以不拦着问；但「采用」这一步替用户做了，进编辑页时说一声。
+      queueEditorEntryNotice("已采用识别出的队形，现在改的就是作品里的队形了");
       adopt();
       return;
     }

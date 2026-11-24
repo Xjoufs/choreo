@@ -1,6 +1,6 @@
 import { Feather } from "@expo/vector-icons";
-import { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useRef, useState } from "react";
+import { Dimensions, Modal, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import {
   STUDIO_COLORS,
@@ -17,26 +17,46 @@ export default function ProjectOverflowMenu({
   actions,
 }: ProjectOverflowMenuProps) {
   const [expanded, setExpanded] = useState(false);
+  // 菜单画在自己的一层（Modal）里：点菜单以外的任何地方都只是关菜单，下面的按钮不会被点到。
+  // 位置按「…」按钮在窗口里的位置算，贴在它的右下方。
+  // RN 0.88 新架构和网页上 ref 都有 getBoundingClientRect（相对窗口）；老的 measureInWindow 留作后备。
+  const trigger = useRef<any>(null);
+  const [anchor, setAnchor] = useState({ top: 56, right: 16 });
+  const toggle = () => {
+    if (expanded) { setExpanded(false); return; }
+    const place = (x: number, y: number, width: number, height: number) => {
+      if ([x, y, width, height].every(Number.isFinite) && width > 0) setAnchor({ top: y + height + 4, right: Math.max(8, windowWidth() - (x + width)) });
+    };
+    const rect = trigger.current?.getBoundingClientRect?.();
+    if (rect) place(rect.left ?? rect.x, rect.top ?? rect.y, rect.width, rect.height);
+    else trigger.current?.measureInWindow?.(place);
+    setExpanded(true);
+  };
 
   const runAction = async (action: () => Promise<unknown>) => {
     setExpanded(false);
+    // iOS 上这一层还在收起时弹不出系统的分享面板 / 文件选择器：等它收完。
+    if (Platform.OS === "ios") await new Promise((resolve) => setTimeout(resolve, 350));
     await action();
   };
 
   return (
     <View style={styles.container}>
       <Pressable
+        ref={trigger}
         accessibilityRole="button"
         accessibilityLabel="项目菜单"
         accessibilityState={{ expanded }}
         style={({ pressed }) => [styles.trigger, pressed && styles.pressed]}
-        onPress={() => setExpanded((value) => !value)}
+        onPress={toggle}
       >
         <Feather name="more-horizontal" size={22} color={STUDIO_COLORS.text} />
       </Pressable>
 
       {expanded ? (
-        <View style={styles.menu} accessibilityRole="menu">
+        <Modal visible transparent animationType="none" onRequestClose={() => setExpanded(false)}>
+        <Pressable accessibilityRole="button" accessibilityLabel="关闭项目菜单" style={styles.backdrop} onPress={() => setExpanded(false)} />
+        <View style={[styles.menu, anchor]} accessibilityRole="menu">
           <Text style={styles.menuNote} accessibilityRole="text">
             {actions.saveStatus === "error" ? "未能自动保存，请重试" : "项目会自动保存在本机"}
           </Text>
@@ -58,9 +78,14 @@ export default function ProjectOverflowMenu({
             onPress={() => void runAction(actions.importProject)}
           />
         </View>
+        </Modal>
       ) : null}
     </View>
   );
+}
+
+function windowWidth(): number {
+  return Dimensions.get("window").width;
 }
 
 interface MenuActionProps {
@@ -103,6 +128,7 @@ const styles = StyleSheet.create({
     borderRadius: STUDIO_RADIUS.control,
     backgroundColor: STUDIO_COLORS.raised,
   },
+  backdrop: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 },
   menu: {
     position: "absolute",
     top: 48,

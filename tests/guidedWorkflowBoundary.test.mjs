@@ -160,6 +160,7 @@ function renderVideoPanel(videoInfo, videoStatus) {
     "../types": { MOCK_VIDEO_INFO: { duration: 120 } },
     "../utils/formatTime": { formatTime: (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}` },
     "./video/PlayerControls": { __esModule: true, default: "PlayerControls" },
+    "./video/CompactScrubber": { __esModule: true, default: "CompactScrubber" },
     "./video/VideoPlayer": { __esModule: true, default: VideoPlayer },
     "./video/videoPlaybackState": { createRetryRequest: (id, uri) => ({ id, uri }) },
     // 「对准舞者」只在编辑页给了识别帧时才起作用；这里看的是提示、角标和控制栏。
@@ -341,7 +342,9 @@ test("review is video first and keeps one continuous read-only sequence", () => 
   const video = source.indexOf("<VideoPanel");
   const transport = source.indexOf("<ReviewTransport");
   const sequence = source.indexOf("<FormationReviewSequence");
-  const actions = source.indexOf("<ReviewActions");
+  // 2026-11-24：操作按钮这一排单独定义（手机上可滚时固定在底部），这里看它放进页面的位置。
+  const actions = source.indexOf("{pinActions ? null : actions}");
+  assert.match(source, /\{pinActions \? <View style=\{styles\.pinnedActions\}>\{actions\}<\/View> : null\}/);
 
   assert.ok(video >= 0 && transport > video && sequence > transport && actions > sequence);
   assert.doesNotMatch(source, /<ScrollView style=\{styles\.scroll\}/, "the page itself must not scroll vertically");

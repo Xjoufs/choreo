@@ -112,6 +112,12 @@ export default function IdentityCorrectionBar({
           </Pressable>
         </View>
       </View>
+      {ready ? (
+        // 事先说清两个按钮的区别：以前只写「对调 2↔4」，点完后面的队形整批重算，用户以为出错了。
+        <Text style={styles.message}>
+          「从此刻起」会按新编号重算这一刻之后的队形：数量、名字和待确认的可能会变，眼前这一帧不变，可以撤销。只想改眼前这一个，选「只改这个队形」。
+        </Text>
+      ) : null}
       {message || (canUndo && onUndo) ? (
         <View style={styles.footer}>
           {message ? <Text accessibilityLiveRegion="polite" style={styles.message}>{message}</Text> : (

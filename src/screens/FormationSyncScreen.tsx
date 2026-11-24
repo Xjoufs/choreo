@@ -321,7 +321,7 @@ export default function FormationSyncScreen() {
                 onPress={() => openBlock(block)}>
                 <MiniFormationStage dancers={block.dancers} />
                 <Text numberOfLines={1} style={[styles.cardName, block.needsReview && styles.cardNameReview]}>
-                  {block.name.replace(/^队形 /, "")}{block.needsReview ? " ?" : ""}
+                  {block.name.replace(/^队形 (?=\d+ · )/, "")}{block.needsReview ? " ?" : ""}
                 </Text>
                 <Text numberOfLines={1} style={styles.cardTime}>
                   {columns >= 5 ? formatTime(block.start) : formatTimeRange(block.start, block.end)}

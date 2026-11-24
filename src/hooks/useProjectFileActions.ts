@@ -33,7 +33,8 @@ export interface ProjectFileActions {
   cancelPendingProjectChange: () => void;
   cancelPendingImport: () => void;
   exportProject: () => Promise<void>;
-  importProject: () => Promise<void>;
+  /** 打开了一个项目时返回 true（取消、读不出来、不是项目文件都是 false）。 */
+  importProject: () => Promise<boolean>;
 }
 
 export interface UseProjectFileActionsOptions {
@@ -246,22 +247,22 @@ export function useProjectFileActions({
       latest.current.choreography.projectId === state.projectId &&
       latest.current.choreography.sourceRevision === state.sourceRevision &&
       projectDraftFingerprint(latest.current.choreography) === fingerprint;
-    if (!(await confirmProjectChange()) || !isCurrent()) return;
+    if (!(await confirmProjectChange()) || !isCurrent()) return false;
     try {
       const result = await DocumentPicker.getDocumentAsync({
         type: ["application/json", "application/octet-stream", "*/*"],
         copyToCacheDirectory: true,
         multiple: false,
       });
-      if (!isCurrent() || result.canceled) return;
+      if (!isCurrent() || result.canceled) return false;
 
       const projectFile = importProjectJSON(
         await new File(result.assets[0].uri).text(),
       );
-      if (!isCurrent()) return;
+      if (!isCurrent()) return false;
       if (!projectFile?.editor) {
         Alert.alert("导入失败", "这个文件不是有效的 .dance 项目。");
-        return;
+        return false;
       }
 
       saveRequest.current += 1;
@@ -279,9 +280,11 @@ export function useProjectFileActions({
         "项目已导入",
         ".dance 项目已恢复。视频文件不会嵌入项目，请重新选择原视频。",
       );
+      return true;
     } catch {
-      if (!isCurrent()) return;
+      if (!isCurrent()) return false;
       Alert.alert("导入失败", "无法读取所选的 .dance 文件。");
+      return false;
     }
   }, [beforeProjectRestore, confirmProjectChange, dispatch, editorDispatch]);
 

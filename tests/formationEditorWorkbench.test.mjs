@@ -226,6 +226,24 @@ test("改完时间离开输入框就生效，不用再点“应用”；填错�
   assert.ok(!texts(h).some(text => /时间已改为/.test(text)), "报错时不再同时挂着上一条“已改好”");
 });
 
+// 2026-11-24 盲审：提示条、报错一出现，下面的视频和舞台就整体下移，手指正要点的人挪了位置。
+test("手机上带视频时，提示和报错浮在视频上沿，不再把视频和舞台往下挤", () => {
+  const h = harness({ screen: true });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 20) });
+  withVideo(h);
+  const meta = () => h.nodes().find(n => n.props.testID === "formation-meta");
+  const inMeta = pattern => h.nodes(meta()).some(n => n.type === "Text" && pattern.test(flatText(n.props.children)));
+  const floating = () => h.nodes().find(n => n.props.testID === "formation-floating-notices");
+  const input = byLabel(h, "队形时间（分:秒）");
+  input.props.onChangeText("abc"); h.render(); press(h, "应用队形时间");
+  assert.ok(alertsShown(h).length > 0);
+  assert.equal(inMeta(/没看懂这个时间/), false, "报错不在排版流里");
+  assert.ok(floating() && h.nodes(floating()).some(n => /没看懂这个时间/.test(flatText(n.props.children))));
+  byLabel(h, "队形时间（分:秒）").props.onChangeText("0:05"); h.render(); press(h, "应用队形时间");
+  assert.equal(inMeta(/时间已改为/), false);
+  assert.ok(h.nodes(floating()).some(n => /时间已改为 0:05/.test(flatText(n.props.children))));
+});
+
 // 2026-11-23 盲审：删除横幅过期后还留着，点它的“撤销”撤掉的是后来的别的操作。
 test("删除队形的撤销横幅只对这一次删除有效：之后又改了别的，横幅就收起", () => {
   const h = harness({ screen: true });

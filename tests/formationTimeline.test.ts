@@ -232,3 +232,16 @@ test("the formation to look at is the latest one that has started; before the fi
   assert.equal(blockAtTime([], 5), null);
   assert.equal(blockAtTime(timeline, Number.NaN), null);
 });
+
+// 2026-11-24 盲审：复核页把时间条拖到空档或换位途中，下面仍是上一个队形的标题和站位，
+// 视频里却是另一批站位，页面上没有任何「此刻没有队形」的说法。
+import { describePlayheadAway } from "../src/cv/formationTimeline";
+test("the review page says so when the video is not on a formation, and stays quiet when it is", () => {
+  const timeline = buildFormationTimeline([A, B, C], holds);
+  assert.equal(describePlayheadAway(stageAtTime(timeline, 12)), null, "standing in a formation: nothing to add");
+  assert.match(describePlayheadAway(stageAtTime(timeline, 2)) ?? "", /还没到第一个队形.*0:10/);
+  assert.match(describePlayheadAway(stageAtTime(timeline, 16)) ?? "", /没有站定的队形.*队形 1/);
+  assert.match(describePlayheadAway(stageAtTime(timeline, 19.5)) ?? "", /正在换位.*队形 1.*队形 2/);
+  assert.match(describePlayheadAway(stageAtTime(timeline, 50)) ?? "", /最后一个队形.*之后/);
+  assert.equal(describePlayheadAway(stageAtTime([], 5)), null);
+});

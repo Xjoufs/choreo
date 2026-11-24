@@ -374,6 +374,23 @@ test("naming a dancer names that dancer in every formation, as one undoable edit
   assert.deepEqual(h.state.choreography.formations[1].dancers.map((d) => [d.x, d.y]), [[70, 20], [20, 80]], "positions elsewhere are untouched");
 });
 
+// 2026-11-24 盲审：进「添加舞者」时底部多出一行「结束添加」，舞台被挤着上移；点到已有的舞者，添加不声不响就结束了。
+test("placing dancers does not resize the area under the stage, and ending it by touching a dancer says so", () => {
+  const h = harness({ workspace: true });
+  const dock = () => h.nodes().find((n) => n.props.testID === "formation-tool-dock");
+  const dockControls = () => h.nodes(dock()).filter((n) => n.props.accessibilityRole === "button").map((n) => n.props.accessibilityLabel);
+  const before = dockControls();
+  press(h, "舞者"); press(h, "添加舞者");
+  assert.ok(h.nodes().some((n) => n.props.accessibilityLabel === "结束添加"), "the way out is on screen");
+  assert.deepEqual(dockControls(), before, "nothing is added under the stage, so the stage keeps its size");
+  tap(h, 10, 10);
+  assert.equal(h.state.choreography.formations[0].dancers.length, 2);
+  tap(h, 50, 50);
+  assert.equal(h.nodes().some((n) => n.props.accessibilityLabel === "结束添加"), false, "touching a dancer ends placing, as before");
+  const hint = h.nodes(dock()).filter((n) => n.type === "Text").map((n) => [n.props.children].flat().join("")).join(" ");
+  assert.match(hint, /已结束添加/, "and the hint line says it happened");
+});
+
 test("workspace long press opens dancer actions; blank long press box-selects", () => {
   const h = harness({ workspace: true });
   h.handlers.onPanResponderGrant(h.point(50, 50)); h.flushLongPress(); h.render();

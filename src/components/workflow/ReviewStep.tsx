@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState, type ComponentProps, type Re
 import { Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
 
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE } from "../../constants/theme";
-import { buildFormationTimeline, timelineDuration } from "../../cv/formationTimeline";
+import { buildFormationTimeline, describePlayheadAway, stageAtTime, timelineDuration, type TimelineBlock } from "../../cv/formationTimeline";
 import { describeIdentityCoverage, describeStagePositions, identityDoubts } from "../../cv/identityAnalysis";
 import { useDancerReference } from "../../hooks/useDancerReference";
 import { useChoreography } from "../../state/useChoreography";
@@ -58,6 +58,14 @@ const VIDEO_HEIGHT_SHARE = 0.4;
 /** 复核区矮于这个高度（小屏手机、横屏）时一屏放不下：这时才允许整页上下滚，队形图用固定高度。 */
 const MIN_ONE_SCREEN_HEIGHT = 600;
 const TIGHT_STAGE_HEIGHT = 220;
+/**
+ * 上下排（手机）而且有视频时，视频以外的东西（快捷按钮、标题、时间条、编号对照、队形图、操作）至少要这么高，
+ * 队形图才看得清。不够就不再硬塞进一屏：整页可滚、队形图给足高度、操作按钮固定在底部。
+ * 2026-11-14 定的是「一屏不滚」；2026-11-24 五位盲审员都报手机上队形图只有约 185pt（对调后 125pt），改成这样。
+ */
+const STACK_REST_MIN = 560;
+const READABLE_STAGE_MIN = 280;
+const READABLE_STAGE_MAX = 360;
 /** 视频还没关联上时，画面区只留这么高。 */
 const VIDEO_PLACEHOLDER_HEIGHT = 120;
 /**
@@ -92,6 +100,13 @@ function ReviewVideo({
     [labelSource, currentTime],
   );
   return <VideoPanel reviewLabels={reviewLabels} onRelinkVideo={onRelinkVideo} fillHeight={height} hideControls />;
+}
+
+/** 视频此刻不在站定的队形上时的一句提醒。单独订阅播放位置；这一行始终占位，出现和消失都不挤动队形图。 */
+function PlayheadNote({ timeline }: { timeline: TimelineBlock[] }) {
+  const { state: editor } = useEditor();
+  const note = describePlayheadAway(stageAtTime(timeline, editor.currentTime));
+  return <Text accessibilityLiveRegion="polite" numberOfLines={1} style={styles.playheadNote}>{note ?? ""}</Text>;
 }
 
 /**
@@ -262,7 +277,6 @@ export default function ReviewStep({
     ? state.videoInfo.width / state.videoInfo.height : 16 / 9;
   // 按复核区实际量到的大小判断（不是整个窗口）：分屏、旋转后跟着变。
   const sideBySide = screenLayout(area.width, area.height).sideBySide;
-  const tight = area.height > 0 && area.height < (sideBySide ? SPLIT_MIN_ONE_SCREEN_HEIGHT : MIN_ONE_SCREEN_HEIGHT);
   const contentWidth = Math.min(area.width, sideBySide ? WIDE_MAX_WIDTH : 960);
   const mediaWidth = sideBySide
     ? (contentWidth - STUDIO_SPACE.xs) * SPLIT_MEDIA_FLEX / (SPLIT_MEDIA_FLEX + SPLIT_STAGE_FLEX)
@@ -275,6 +289,15 @@ export default function ReviewStep({
     : mediaWidth > 0 && area.height > 0
       ? Math.round(Math.min(mediaWidth / videoAspect, area.height * (sideBySide ? SPLIT_VIDEO_HEIGHT_SHARE : VIDEO_HEIGHT_SHARE)))
       : 0;
+  const short = area.height > 0 && area.height < (sideBySide ? SPLIT_MIN_ONE_SCREEN_HEIGHT : MIN_ONE_SCREEN_HEIGHT);
+  // 手机上有视频：一屏里留给队形图的地方不够看清，改成可滚。
+  const crowded = !sideBySide && hasPlayableVideo && area.height > 0 && area.height - videoHeight < STACK_REST_MIN;
+  const tight = short || crowded;
+  // 可滚时队形图的高度：手机上跟着屏宽走（图是方的，两边各有一个翻页箭头），不再被上面的东西挤小。
+  const tightStageHeight = sideBySide ? TIGHT_STAGE_HEIGHT
+    : Math.max(short && !crowded ? TIGHT_STAGE_HEIGHT : READABLE_STAGE_MIN, Math.min(READABLE_STAGE_MAX, contentWidth - 100));
+  // 上下排又要滚的时候，操作按钮不跟着滚走：固定在底部，随时点得到。
+  const pinActions = tight && !sideBySide;
   /** 手机和竖着的 iPad 上下排（原样）；横屏大屏把视频这一组和队形这一组左右并排。
    *  两种排法用同一套节点，只换方向：旋转、分屏、折叠屏开合时视频播放器不重建。 */
   const splitColumns = (media: ReactNode, stage: ReactNode) => (
@@ -327,21 +350,37 @@ export default function ReviewStep({
       : previewAnalysis === null ? () => onOpenFormation(selectedFormation.formationId) : undefined
     : undefined;
 
-  const body = (
-      <View style={[styles.column, sideBySide && styles.columnWide, tight && styles.columnTight]}>
-        <View style={styles.heading}>
-          <View style={styles.headingText}>
-            <Text numberOfLines={1} style={styles.title}>{title}</Text>
-            {subtitle ? <Text numberOfLines={2} style={styles.subtitle}>{subtitle}</Text> : null}
-            {pendingTransitionCount > 0 && (previewAnalysis || pendingCount > 0) ? (
-              <Text numberOfLines={1} style={styles.subtitle}>{pendingTransitionCount} 段过渡需要你确认，在它走向的那个队形上一并确认。</Text>
-            ) : null}
-          </View>
-        </View>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.toolbarScroll}
-          contentContainerStyle={styles.toolbar}>
+  const actions = (
+        <ReviewActions
+          item={selectedItem}
+          formation={selectedFormation}
+          isPreview={previewAnalysis !== null}
+          canReviewVideo={hasPlayableVideo}
+          showVideoHint={!noVideoProject}
+          confirmIncludesTransition={inboundTransition !== null}
+          hasFormations={formations.length > 0}
+          hasNext={selectedIndex >= 0 && selectedIndex < sequence.length - 1}
+          onConfirm={confirmCurrentFormation}
+          onNext={() => stepFormation(1)}
+          onReject={onRejectFormation && selectedFormation
+            ? () => onRejectFormation(selectedFormation.formationId) : undefined}
+          onEdit={editSelected}
+          onSnapshot={canSnapshot ? () => onSnapshotFormation?.(showSaved) : undefined}
+          onCreate={canApplyAnalysis ? undefined : onCreateFormation}
+        />
+  );
+
+  const detailsPanel = detailsExpanded && coverageInfo ? (
+    <View style={tight ? styles.detailsInline : styles.detailsPanel}>
+      <Text style={styles.detailsTitle}>{coverageInfo.headline}</Text>
+      <Text style={styles.detailText}>{coverageInfo.detail}</Text>
+    </View>
+  ) : null;
+  const wrapShortcuts = !sideBySide && area.width > 0 && area.width < 600;
+  const shortcuts = (
+    <>
           {state.analysisPreview && onSelectReviewSource ? (
-            <View accessibilityRole="tablist" style={styles.tabs}>
+            <View accessibilityRole="tablist" style={[styles.tabs, wrapShortcuts && styles.tabsOwnRow]}>
               {(["current", "preview"] as const).map((source) => (
                 <Pressable key={source} accessibilityRole="tab"
                   accessibilityLabel={source === "current" ? "当前队形" : "分析预览"}
@@ -402,7 +441,26 @@ export default function ReviewStep({
               <Text style={styles.chipText}>详情</Text>
             </Pressable>
           ) : null}
+    </>
+  );
+  const body = (
+      <View style={[styles.column, sideBySide && styles.columnWide, tight && styles.columnTight]}>
+        <View style={styles.heading}>
+          <View style={styles.headingText}>
+            <Text numberOfLines={1} style={styles.title}>{title}</Text>
+            {subtitle ? <Text numberOfLines={2} style={styles.subtitle}>{subtitle}</Text> : null}
+            {pendingTransitionCount > 0 && (previewAnalysis || pendingCount > 0) ? (
+              <Text numberOfLines={1} style={styles.subtitle}>{pendingTransitionCount} 段过渡需要你确认，在它走向的那个队形上一并确认。</Text>
+            ) : null}
+          </View>
+        </View>
+        {/* 手机上一行放不下七个按钮：换行排（页签一行，其余一行），不再藏在屏幕右边外面。宽屏照旧一行。 */}
+        {wrapShortcuts ? <View style={styles.toolbarWrap}>{shortcuts}</View> : (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.toolbarScroll}
+          contentContainerStyle={styles.toolbar}>
+          {shortcuts}
         </ScrollView>
+        )}
 
         {analysisError || emptyPreview ? (
           <View accessibilityRole="alert" style={styles.banner}>
@@ -433,7 +491,8 @@ export default function ReviewStep({
           <View style={styles.noticeRow}>
             <Feather name="link-2" size={16} color={STUDIO_COLORS.warning} />
             <Text numberOfLines={2} style={styles.noticeText}>
-              {state.videoError?.message ?? "重新关联原视频后即可继续复核人物身份。"}
+              {/* 上面的视频框已经写了「需要重新关联」，这里只说关联以后能做什么，不再把同一句话写两遍。 */}
+              重新关联原视频后即可继续复核人物身份。
             </Text>
             <Pressable accessibilityRole="button" accessibilityLabel="重新关联视频"
               style={({ pressed }) => [styles.chip, pressed && styles.pressed]} onPress={onRelinkVideo}>
@@ -470,13 +529,18 @@ export default function ReviewStep({
             />
           </View>
         ) : null}
+        {/* 页面可滚时「详情」排在视频这一组下面，不再盖住队形标题和舞台。 */}
+        {tight ? detailsPanel : null}
         </>, <>
-        <View style={[styles.stageArea, tight && styles.stageAreaTight]}>
+        <View style={[styles.stageArea, tight && styles.stageAreaTight, tight && { height: tightStageHeight }]}>
           {selectedFormation ? (
             <View style={styles.caption}>
               <Text numberOfLines={1} style={styles.captionName}>
                 {selectedIndex + 1}/{sequence.length} · {selectedFormation.name}
               </Text>
+              {selectedFormation.dancers.some((dancer) => dancer.depthUncertain) ? (
+                <Text numberOfLines={1} style={styles.captionLegend}>橙色虚线圈＝前后位置没把握</Text>
+              ) : null}
               <Text style={styles.captionTime}>{formatTime(selectedItem?.time ?? 0)}</Text>
               {noVideoProject ? null : <View style={[styles.statePill, isPending(selectedFormation) ? styles.statePending : styles.stateDone]}>
                 <Text style={isPending(selectedFormation) ? styles.statePendingText : styles.stateDoneText}>
@@ -485,6 +549,7 @@ export default function ReviewStep({
               </View>}
             </View>
           ) : null}
+          {hasPlayableVideo && formations.length > 0 ? <PlayheadNote timeline={timeline} /> : null}
           {formations.length > 0 ? (
             <FormationReviewSequence
               formations={formations}
@@ -496,31 +561,10 @@ export default function ReviewStep({
           ) : (
             <View style={styles.emptyStage}><Text style={styles.emptyText}>还没有可预览的队形</Text></View>
           )}
-          {detailsExpanded && coverageInfo ? (
-            <View style={styles.detailsPanel}>
-              <Text style={styles.detailsTitle}>{coverageInfo.headline}</Text>
-              <Text style={styles.detailText}>{coverageInfo.detail}</Text>
-            </View>
-          ) : null}
+          {tight ? null : detailsPanel}
         </View>
 
-        <ReviewActions
-          item={selectedItem}
-          formation={selectedFormation}
-          isPreview={previewAnalysis !== null}
-          canReviewVideo={hasPlayableVideo}
-          showVideoHint={!noVideoProject}
-          confirmIncludesTransition={inboundTransition !== null}
-          hasFormations={formations.length > 0}
-          hasNext={selectedIndex >= 0 && selectedIndex < sequence.length - 1}
-          onConfirm={confirmCurrentFormation}
-          onNext={() => stepFormation(1)}
-          onReject={onRejectFormation && selectedFormation
-            ? () => onRejectFormation(selectedFormation.formationId) : undefined}
-          onEdit={editSelected}
-          onSnapshot={canSnapshot ? () => onSnapshotFormation?.(showSaved) : undefined}
-          onCreate={canApplyAnalysis ? undefined : onCreateFormation}
-        />
+        {pinActions ? null : actions}
         </>)}
       </View>
   );
@@ -529,6 +573,7 @@ export default function ReviewStep({
       {/* 一直是同一个 ScrollView，放得下时不滚、内容正好一屏；放不下（矮屏、Duo 合上）才能滚。
           折叠屏开合、旋转时不换外层节点，视频不重新载入。 */}
       <ScrollView scrollEnabled={tight} bounces={tight} contentContainerStyle={tight ? styles.tightContent : styles.fillContent}>{body}</ScrollView>
+      {pinActions ? <View style={styles.pinnedActions}>{actions}</View> : null}
     </View>
   );
 }
@@ -670,6 +715,10 @@ const styles = StyleSheet.create({
   // 不写 flex: 0：网页上它等于 flex-basis 0，会把固定高度压没。
   columnTight: { flexGrow: 0, flexShrink: 0, flexBasis: "auto" },
   tightContent: { paddingBottom: STUDIO_SPACE.md },
+  pinnedActions: {
+    width: "100%", maxWidth: 960, alignSelf: "center", paddingTop: STUDIO_SPACE.xs, paddingBottom: STUDIO_SPACE.xs,
+    borderTopWidth: 1, borderTopColor: STUDIO_COLORS.hairline, backgroundColor: STUDIO_COLORS.background,
+  },
   // 放得下时内容区就是一屏高（不是 flexGrow），里面的队形图照旧按剩下的高度收放。
   fillContent: { flex: 1 },
   stageAreaTight: { flexGrow: 0, flexShrink: 0, flexBasis: "auto", height: TIGHT_STAGE_HEIGHT },
@@ -680,6 +729,8 @@ const styles = StyleSheet.create({
   subtitle: { color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 16 },
   toolbarScroll: { flexGrow: 0, flexShrink: 0 },
   toolbar: { alignItems: "center", gap: STUDIO_SPACE.xs, paddingHorizontal: STUDIO_SPACE.sm },
+  toolbarWrap: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: STUDIO_SPACE.xs, paddingHorizontal: STUDIO_SPACE.sm },
+  tabsOwnRow: { width: "100%" },
   tabs: { flexDirection: "row", gap: STUDIO_SPACE.xxs },
   tab: {
     minHeight: 36,
@@ -739,8 +790,10 @@ const styles = StyleSheet.create({
   noticeText: { flex: 1, color: STUDIO_COLORS.text, fontSize: 12, lineHeight: 17 },
   stageArea: { flex: 1, minHeight: 96, gap: STUDIO_SPACE.xxs, paddingHorizontal: STUDIO_SPACE.sm },
   caption: { flexDirection: "row", alignItems: "center", gap: STUDIO_SPACE.xs },
+  playheadNote: { minHeight: 16, color: STUDIO_COLORS.warning, fontSize: 12, lineHeight: 16, fontWeight: "700" },
   captionName: { flex: 1, color: STUDIO_COLORS.text, fontSize: 14, fontWeight: "800" },
   captionTime: { color: STUDIO_COLORS.muted, fontSize: 12, fontWeight: "700" },
+  captionLegend: { color: "#f2a122", fontSize: 11, fontWeight: "700" },
   statePill: { paddingHorizontal: STUDIO_SPACE.xs, paddingVertical: 2, borderRadius: 10 },
   statePending: { backgroundColor: "rgba(241,198,109,0.16)" },
   stateDone: { backgroundColor: "rgba(104,221,187,0.14)" },
@@ -760,6 +813,15 @@ const styles = StyleSheet.create({
     borderRadius: STUDIO_RADIUS.compact,
     backgroundColor: STUDIO_COLORS.raised,
     zIndex: 5,
+  },
+  detailsInline: {
+    gap: STUDIO_SPACE.xxs,
+    padding: STUDIO_SPACE.sm,
+    borderWidth: 1,
+    borderColor: STUDIO_COLORS.hairline,
+    borderRadius: STUDIO_RADIUS.compact,
+    backgroundColor: STUDIO_COLORS.raised,
+    marginHorizontal: STUDIO_SPACE.sm,
   },
   detailsTitle: { color: STUDIO_COLORS.text, fontSize: 13, fontWeight: "800" },
   detailText: { color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 17 },

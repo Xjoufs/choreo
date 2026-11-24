@@ -1,4 +1,5 @@
 import { Feather } from "@expo/vector-icons";
+import { takeEditorEntryNotice } from "./editorEntryNotice";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Alert, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from "react-native";
@@ -84,6 +85,9 @@ export default function FormationEditorScreen() {
   const [session] = useState(() => {
     if (!editSession.carry || editSession.projectId !== choreo.projectId) {
       Object.assign(editSession, { projectId: choreo.projectId, historyFloor: historyDepth, videoCollapsed: false, videoLarge: false, focusDancers: true, notice: null });
+      // 从别的页面带进来的一句话（例如复核页替用户采用了识别结果）。
+      const entry = takeEditorEntryNotice();
+      if (entry) editSession.notice = { id: 1, text: entry };
     }
     return editSession;
   });
@@ -101,6 +105,7 @@ export default function FormationEditorScreen() {
   const currentIndex = formations.findIndex(item => item.formationId === formationId);
   const currentFormation = formations[currentIndex];
   // 草稿和报错都记着是给哪个队形、哪个时间的，换队形或时间变了就自动作废。
+  const [metaHeight, setMetaHeight] = useState(0);
   const [timeDraft, setTimeDraft] = useState<{ formationId: string; videoTime: number; text: string } | null>(null);
   const [problem, setProblem] = useState<{ formationId: string; text: string } | null>(null);
   const [nameDraft, setNameDraft] = useState<{ formationId: string; text: string } | null>(null);
@@ -333,6 +338,17 @@ export default function FormationEditorScreen() {
   const noticeUndoable = notice?.undoDepth !== undefined && notice.undoDepth === historyDepth && undoEnabled;
   const videoAspect = choreo.videoInfo?.width && choreo.videoInfo?.height ? choreo.videoInfo.width / choreo.videoInfo.height : 16 / 9;
   const showVideo = videoExpanded && hasVideo;
+  // 报错和提示。上下排又有视频时浮在视频上沿（不占排版高度）：以前它们一出现，下面的视频和舞台整体下移，
+  // 手指正要点的人挪了位置。左右并排时它们在左栏里，本来就不影响舞台，照旧排在名字和时间下面。
+  const floatNotices = !layout.sideBySide && showVideo;
+  const notices = <>
+    {Boolean(timeError) && <Text accessibilityRole="alert" style={floatNotices ? [styles.timeError, styles.timeErrorFloating] : styles.timeError}>{timeError}</Text>}
+    {notice && !noticeStale && <FadeInView key={notice.id} offset={-6} style={styles.notice}>
+      <Feather name="check-circle" size={14} color={STUDIO_COLORS.success} />
+      <Text accessibilityLiveRegion="polite" numberOfLines={2} style={styles.noticeText}>{notice.text}</Text>
+            {noticeUndoable && <Pressable accessibilityRole="button" accessibilityLabel="撤销删除队形" onPress={() => restoreHistory("undo")} style={({ pressed }) => [styles.noticeUndo, pressed && styles.pressed]}><Text style={styles.applyText}>撤销</Text></Pressable>}
+    </FadeInView>}
+  </>;
   const sideWidth = Math.round(Math.min(SIDE_PANEL_MAX, Math.max(SIDE_PANEL_MIN, layout.width * SIDE_PANEL_SHARE)));
   // 手机（上下排的窄窗口）：视频按窗口高度给两档，点「放大」时把队形名和时间两行收起来、高度让给视频，舞台大小不变。
   const phone = !side && !layout.regular;
@@ -379,7 +395,7 @@ export default function FormationEditorScreen() {
           const { width, height } = event.nativeEvent.layout;
           setSidePane(current => current.width === width && current.height === height ? current : { width, height });
         }}>
-        <View>
+        <View testID="formation-meta" onLayout={event => { const { height } = event.nativeEvent.layout; setMetaHeight(current => current === height ? current : height); }}>
           {/* 手机上放大视频时这两行收起来（点「缩小」回来）；报错和提示照常显示。 */}
           {videoEnlarged ? null : <View style={[styles.formationRow, side && styles.formationRowSide]}>
             {renaming ? <>
@@ -416,15 +432,11 @@ export default function FormationEditorScreen() {
             </Pressable>}
             <Text style={[styles.timeNote, side && styles.timeNoteSide]} numberOfLines={side ? 1 : 2}>{side ? "时间可填 2:14 或 134.5 秒" : "可填 2:14\n或 134.5 秒"}</Text>
           </View>}
-          {Boolean(timeError) && <Text accessibilityRole="alert" style={styles.timeError}>{timeError}</Text>}
-          {notice && !noticeStale && <FadeInView key={notice.id} offset={-6} style={styles.notice}>
-            <Feather name="check-circle" size={14} color={STUDIO_COLORS.success} />
-            <Text accessibilityLiveRegion="polite" numberOfLines={2} style={styles.noticeText}>{notice.text}</Text>
-            {noticeUndoable && <Pressable accessibilityRole="button" accessibilityLabel="撤销删除队形" onPress={() => restoreHistory("undo")} style={({ pressed }) => [styles.noticeUndo, pressed && styles.pressed]}><Text style={styles.applyText}>撤销</Text></Pressable>}
-          </FadeInView>}
+          {floatNotices ? null : notices}
         </View>
         {showVideo ? <View style={side ? styles.sideVideo : styles.video}>{videoPanel}</View> : null}
         {formationList}
+        {floatNotices ? <View testID="formation-floating-notices" pointerEvents="box-none" style={[styles.floatingNotices, { top: metaHeight }]}>{notices}</View> : null}
       </View>
       <View style={side ? styles.splitEditor : styles.stackEditor}>{editorPane}</View>
     </View>
@@ -458,6 +470,8 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.7 },
   timeNote: { flex: 1, color: STUDIO_COLORS.muted, fontSize: 11, lineHeight: 15 },
   timeError: { color: STUDIO_COLORS.warning, fontSize: 12, paddingHorizontal: 12, paddingTop: 6 },
+  floatingNotices: { position: "absolute", left: 0, right: 0, zIndex: 5 },
+  timeErrorFloating: { marginHorizontal: 12, marginTop: 6, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 10, backgroundColor: STUDIO_COLORS.surface, borderWidth: 1, borderColor: STUDIO_COLORS.warning, overflow: "hidden" },
   video: { flexShrink: 0, marginTop: 6 },
   videoSizeToggle: { height: 36, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 10, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.10)" },
   videoSizeToggleText: { color: "#ffffff", fontSize: 12, fontWeight: "700" },
