@@ -241,7 +241,7 @@ export function useFormationEditor(
     const newFormation: Formation = {
       ...selectedFormation,
       formationId: generateFormationId(),
-      name: tx("{0} (副本)", selectedFormation.name),
+      name: `${selectedFormation.name} (副本)`,
       isManuallyEdited: true,
     };
     dispatch({ type: "ADD_FORMATION", payload: newFormation });

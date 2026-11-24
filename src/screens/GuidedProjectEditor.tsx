@@ -31,6 +31,7 @@ import { deriveGuidedProjectPhase } from "../workflow/guidedProjectFlow";
 import { queueEditorEntryNotice } from "./editorEntryNotice";
 import { areValidCalibrationCorners } from "../utils/stageCoords";
 import { tx, txMark } from "../i18n/tx";
+import { displayFormationName, displayProjectTitle } from "../i18n/displayNames";
 
 /** 手动改过队形以后就不能再整体对调编号，所以进编辑之前提醒一次。 */
 const SWAP_BEFORE_EDIT = txMark("如果有人的编号从某一刻起串了，请先用「对调两个编号」改好再编辑：手动改过队形之后就不能整体对调了。");
@@ -238,7 +239,7 @@ export default function GuidedProjectEditor() {
     choreoDispatch({ type: "INSERT_FORMATION", payload: {
       ...plan.formation,
       formationId,
-      name: tx("新队形 {0}:{1}{2}", minutes, String(Math.floor(time - minutes * 60)).padStart(2, "0"), label ? ` · ${label}` : ""),
+      name: `新队形 ${minutes}:${String(Math.floor(time - minutes * 60)).padStart(2, "0")}${label ? ` · ${label}` : ""}`,
     } });
     // 离已有队形不到 FORMATION_MIN_GAP 秒的时刻上面已经走了替换，reducer 不会再因为撞时刻而静默不收。
     select?.(formationId);
@@ -252,7 +253,7 @@ export default function GuidedProjectEditor() {
     const formationId = `form-${Date.now()}`;
     if (existing.length === 0) {
       const formation: Formation = {
-        formationId, name: tx("队形 1"), videoTime, dancers: [], isAIGenerated: false, isManuallyEdited: true,
+        formationId, name: "队形 1", videoTime, dancers: [], isAIGenerated: false, isManuallyEdited: true,
       };
       choreoDispatch({ type: "ADD_FORMATION", payload: formation });
       openFormation(formationId);
@@ -272,7 +273,7 @@ export default function GuidedProjectEditor() {
     const minutes = Math.floor(videoTime / 60);
     const formation: Formation = {
       formationId,
-      name: tx("新队形 {0}:{1}", minutes, String(Math.floor(videoTime - minutes * 60)).padStart(2, "0")),
+      name: `新队形 ${minutes}:${String(Math.floor(videoTime - minutes * 60)).padStart(2, "0")}`,
       videoTime,
       dancers: source.dancers.map((dancer) => ({ ...dancer })),
       isAIGenerated: false,
@@ -355,7 +356,7 @@ export default function GuidedProjectEditor() {
         {titleDraft === null ? (
           <Pressable accessibilityRole="button" accessibilityLabel={tx("修改作品名称")} accessibilityHint={choreo.choreography.title}
             style={styles.titleButton} onPress={() => setTitleDraft(choreo.choreography.title)}>
-            <Text numberOfLines={1} style={styles.projectTitleText}>{choreo.choreography.title}</Text>
+            <Text numberOfLines={1} style={styles.projectTitleText}>{displayProjectTitle(choreo.choreography.title)}</Text>
             <Feather name="edit-2" size={13} color={STUDIO_COLORS.muted} />
           </Pressable>
         ) : (

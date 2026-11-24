@@ -1,0 +1,83 @@
+// 2026-11-25：英文界面。盲审里五个人都报了「选 English 几乎不起作用」——只有设置页接了翻译。
+// 这里守住三件事：界面文字都走 tx(...)；每一句原文在 en.ts 里都有英文、占位一致；tx 不写在模块顶层。
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import test from "node:test";
+
+import { scanFile } from "../tools/i18n/scan.mjs";
+
+const require = createRequire(import.meta.url);
+const ts = require("typescript");
+
+function sourceFiles(dir) {
+  return readdirSync(dir).flatMap((name) => {
+    const full = path.join(dir, name).replace(/\\/g, "/");
+    if (statSync(full).isDirectory()) return sourceFiles(full);
+    return /\.(ts|tsx)$/.test(name) && !/\.test\./.test(name) ? [full] : [];
+  });
+}
+
+function loadModule(file, requireStub = () => ({})) {
+  const output = ts.transpileModule(readFileSync(file, "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  const module = { exports: {} };
+  new Function("require", "module", "exports", output)(requireStub, module, module.exports);
+  return module.exports;
+}
+
+const files = [...sourceFiles("src"), ...sourceFiles("app")].filter((file) => !file.startsWith("src/i18n/"));
+const scans = files.map((file) => ({ file, ...scanFile(file) }));
+const { EN } = loadModule("src/i18n/en.ts");
+const placeholders = (text) => (text.match(/\{\d+\}/g) ?? []).sort().join(",");
+
+/** 不走 tx 的中文：存进项目的名字（显示时由 displayNames 换语言），以及只在调试条里出现的文字。 */
+const DATA_FILES = new Set(["src/cv/formationShape.ts", "src/native/poseDebugFormat.ts"]);
+const DATA_TEXT = /^(新)?队形 |^`(新)?队形 | \(副本\)`?$|^未命名编舞$|^群舞队形练习$|^手工示例队形$|^队形 \(已修复\)$/;
+
+test("every sentence shown to the user goes through tx(), so the English interface has no stray Chinese", () => {
+  const stray = scans.flatMap(({ file, bare }) => DATA_FILES.has(file) ? [] : bare
+    .filter((item) => !DATA_TEXT.test(item.text))
+    .map((item) => `${file}:${item.line}: ${item.text}`));
+  assert.deepEqual(stray, []);
+});
+
+test("every sentence has an English counterpart with the same placeholders", () => {
+  const missing = [];
+  const mismatched = [];
+  for (const { file, keys } of scans) {
+    for (const key of keys) {
+      if (!(key.text in EN)) missing.push(`${file}:${key.line}: ${key.text}`);
+      else if (placeholders(key.text) !== placeholders(EN[key.text])) mismatched.push(`${file}:${key.line}: ${key.text}`);
+    }
+  }
+  assert.deepEqual(missing, [], "sentences without English");
+  assert.deepEqual(mismatched, [], "placeholders differ between the Chinese and the English");
+});
+
+test("tx() is never called while a module loads: the language is not known yet at that point", () => {
+  const early = scans.flatMap(({ file, toplevel }) => toplevel.map((item) => `${file}:${item.line}: ${item.text}`));
+  assert.deepEqual(early, []);
+});
+
+test("tx fills placeholders, falls back to the Chinese source, and stored names are translated only when shown", () => {
+  const txModule = loadModule("src/i18n/tx.ts", (specifier) => specifier === "./en" ? { EN } : {});
+  const { tx, setTxLocale, getTxLocale } = txModule;
+  assert.equal(tx("已删除“{0}”", "开场"), "已删除“开场”");
+  setTxLocale("en");
+  assert.equal(tx("已删除“{0}”", "Intro"), "Deleted “Intro”");
+  assert.equal(tx("从 {0} 秒起对调 {1} 号和 {2} 号", 39, 2, 4), "Swap No. 2 and No. 4 from 39 s on", "English may reorder the values");
+  assert.equal(tx("一句没有英文的话"), "一句没有英文的话", "a missing sentence shows the Chinese rather than nothing");
+  const names = loadModule("src/i18n/displayNames.ts", (specifier) => specifier === "./tx" ? { getTxLocale } : {});
+  assert.equal(names.displayFormationName("队形 3 · 一排"), "Formation 3 · row");
+  assert.equal(names.displayFormationName("队形 2 · 前 3 后 2"), "Formation 2 · 3 front, 2 back");
+  assert.equal(names.displayFormationName("新队形 0:08 · 一列"), "New formation 0:08 · column");
+  assert.equal(names.displayFormationName("队形 2 (副本)"), "Formation 2 (copy)");
+  assert.equal(names.displayFormationName("副歌 · 我的排法"), "副歌 · 我的排法", "a name the user typed is left alone");
+  assert.equal(names.displayProjectTitle("未命名编舞"), "Untitled piece");
+  setTxLocale("zh");
+  assert.equal(names.displayFormationName("队形 3 · 一排"), "队形 3 · 一排");
+  assert.equal(tx("已删除“{0}”", "开场"), "已删除“开场”");
+});

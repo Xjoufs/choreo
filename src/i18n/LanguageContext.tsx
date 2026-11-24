@@ -21,6 +21,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getLocales } from "expo-localization";
 
 import { lookup, type LocaleCode, type TranslationNamespace } from "./translations";
+import { setTxLocale } from "./tx";
 
 /* ─── Constants ─────────────────────────────────────────── */
 
@@ -31,7 +32,7 @@ const STORAGE_KEY = "choreostage.language.v1";
  * 界面是零星几处英文、其余全是中文。翻译做完之前先收起：界面固定用简体中文，存着的偏好不动，
  * 翻译完成后把这里改成 true，原来选过 English 的人直接生效。
  */
-export const ENGLISH_READY = false;
+export const ENGLISH_READY = true;
 
 /** Preferred user setting — "system" means follow device locale. */
 export type LanguagePreference = "system" | LocaleCode;
@@ -105,6 +106,9 @@ export function LanguageProvider({ children }: LanguageProviderProps) {
     if (preference === "system") return detectSystemLocale();
     return preference;
   }, [preference]);
+
+  // tx("中文") 用的是模块里的当前语言：在渲染子树之前就对齐，子树这一轮渲染拿到的就是新语言。
+  setTxLocale(locale);
 
   const t = useCallback(
     (ns: TranslationNamespace, key: string, vars?: Record<string, string | number>) => {

@@ -19,6 +19,7 @@ import ReviewTransport from "./ReviewTransport";
 import { buildReviewSequence, type ReviewSequenceItem } from "./reviewSequenceModel";
 import { buildReviewVideoLabels, type ReviewVideoLabel } from "./reviewVideoOverlay";
 import { tx } from "../../i18n/tx";
+import { displayFormationName } from "../../i18n/displayNames";
 
 export interface ReviewStepProps {
   pendingApplication: boolean;
@@ -537,7 +538,7 @@ export default function ReviewStep({
           {selectedFormation ? (
             <View style={styles.caption}>
               <Text numberOfLines={1} style={styles.captionName}>
-                {selectedIndex + 1}/{sequence.length} · {selectedFormation.name}
+                {selectedIndex + 1}/{sequence.length} · {displayFormationName(selectedFormation.name)}
               </Text>
               {selectedFormation.dancers.some((dancer) => dancer.depthUncertain) ? (
                 <Text numberOfLines={1} style={styles.captionLegend}>{tx("橙色虚线圈＝前后位置没把握")}</Text>

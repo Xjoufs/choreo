@@ -1,6 +1,7 @@
 import type { Formation, FormationDancer } from "../types/formation";
 import { formatTime, formatTimeRange } from "../utils/formatTime";
 import { tx } from "../i18n/tx";
+import { displayFormationName } from "../i18n/displayNames";
 
 /**
  * 队形时间线：每个队形在哪一段时间里站定（hold）。两段之间先停在上一个队形（gap：这段没有识别到站定的队形），
@@ -48,7 +49,8 @@ export function buildFormationTimeline(
       return {
         formationId: formation.formationId,
         index: 0,
-        name: formation.name,
+        // 时间线只用来显示：名字在这里换成当前界面语言（存着的名字不动）。
+        name: displayFormationName(formation.name),
         // 没有可用的站定段（手工队形，或手动改过时间、已经不在原来的站定段里）：先只认它自己的时刻，下面再推算。
         start: valid ? span.startTime : formation.videoTime,
         end: valid ? span.endTime : formation.videoTime,

@@ -69,7 +69,7 @@ export function projectFileToRestoreData(
 export function createEditableProject(kind: "demo" | "manual") {
   const formation: Formation = {
     formationId: `formation_${createLocalProjectIdentity().projectId}`,
-    name: kind === "demo" ? tx("手工示例队形") : tx("队形 1"),
+    name: kind === "demo" ? "手工示例队形" : "队形 1",
     videoTime: 0,
     dancers: kind === "demo" ? Array.from({ length: 6 }, (_, index) => ({
       id: index + 1,
@@ -82,7 +82,7 @@ export function createEditableProject(kind: "demo" | "manual") {
   };
   return projectFileToRestoreData({
     project: {
-      title: kind === "demo" ? tx("群舞队形练习") : tx("未命名编舞"),
+      title: kind === "demo" ? "群舞队形练习" : "未命名编舞",
       bpm: 120,
       timeSignature: "4/4",
       dancerCount: formation.dancers.length,

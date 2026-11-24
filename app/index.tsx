@@ -36,6 +36,7 @@ import { projectDraftFingerprint } from "../src/state/projectDraft";
 import type { VideoInfo } from "../src/types/video";
 import { READABLE_MAX_WIDTH } from "../src/utils/screenLayout";
 import { tx } from "../src/i18n/tx";
+import { displayProjectTitle } from "../src/i18n/displayNames";
 
 function parseSavedTimestamp(value: string | undefined): number {
   if (!value) return Date.now();
@@ -386,7 +387,7 @@ export default function HomeScreen() {
                   </Text>
                 </View>
                 <Text style={styles.featuredProjectTitle} numberOfLines={1}>
-                  {featuredProject.title}
+                  {displayProjectTitle(featuredProject.title)}
                 </Text>
                 <View style={styles.featuredMetaRow}>
                   <Text style={styles.featuredMeta}>
@@ -416,7 +417,7 @@ export default function HomeScreen() {
                     </View>
                     <View style={styles.projectCopy}>
                       <Text style={styles.projectTitle} numberOfLines={1}>
-                        {project.title}
+                        {displayProjectTitle(project.title)}
                       </Text>
                       <Text style={styles.projectMeta}>
                         {project.dancerCount} {tx("人 ·")} {formatSavedDate(project.savedAt)}
