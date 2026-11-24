@@ -13,6 +13,7 @@ import type {
   NativePosePerson,
   NativePosePoint,
 } from "../types/nativePose";
+import { tx, txMark } from "../i18n/tx";
 
 /** 识别设计的名称；颜色描述子替代了研究里的 OSNet，见 docs/video-identity-import.md。 */
 export const IDENTITY_METHOD = "anchored-offline-colour-v1" as const;
@@ -49,9 +50,9 @@ export function maxHeldDancersFor(expectedPeople: number): number {
 export type IdentityPrecheckTier = "good" | "fair" | "poor";
 
 export const IDENTITY_HINT_TEXT = {
-  occlusion: "舞者经常互相遮挡",
-  extraPeople: "画面里有不参与的人，点名时只点主舞",
-  largeGroup: "人数较多",
+  occlusion: txMark("舞者经常互相遮挡"),
+  extraPeople: txMark("画面里有不参与的人，点名时只点主舞"),
+  largeGroup: txMark("人数较多"),
 } as const;
 
 export type IdentityHint = keyof typeof IDENTITY_HINT_TEXT;
@@ -79,7 +80,7 @@ export interface IdentityPrecheckVerdict {
 }
 
 /** 没开颜色、也没有别的问题时「一般」档写的原因。 */
-export const COLOUR_OFF_REASON = "未使用服装颜色，只按位置和动作推断编号；人被挡住或走散后接不回来，那些时段不会有编号";
+export const COLOUR_OFF_REASON = txMark("未使用服装颜色，只按位置和动作推断编号；人被挡住或走散后接不回来，那些时段不会有编号");
 
 /**
  * 队形图上的站位是怎么来的，给用户的一句说明（手动校准过就不用说）。
@@ -88,9 +89,9 @@ export const COLOUR_OFF_REASON = "未使用服装颜色，只按位置和动作�
 export function describeStagePositions(calibrated: boolean, frames: NativePoseFrameDetection[]): string {
   if (calibrated) return "";
   const ground = estimateGroundPlane(frames);
-  if (!ground) return "尚未校准舞台，位置仅为视频画面投影，不是准确的俯视队形。";
-  return "没有校准舞台：站位是按舞者在画面里的远近大小自动估算的俯视位置，前后间距可能整体偏大或偏小。" +
-    (ground.source === "assumed" ? "这段视频里舞者前后移动很少，估算时假设镜头是水平的。" : "");
+  if (!ground) return tx("尚未校准舞台，位置仅为视频画面投影，不是准确的俯视队形。");
+  return tx("没有校准舞台：站位是按舞者在画面里的远近大小自动估算的俯视位置，前后间距可能整体偏大或偏小。") +
+    (ground.source === "assumed" ? tx("这段视频里舞者前后移动很少，估算时假设镜头是水平的。") : "");
 }
 
 /** 3 次点名后有编号的时间低于这个比例（且没开颜色）就不够，要么再点名，要么让颜色补空。 */
@@ -128,22 +129,22 @@ export function deriveIdentityPrecheckTier(
   const large = expectedPeople >= LARGE_GROUP;
   // 没开颜色时服装可分度 S 与这次推断无关（也算不出来），只按遮挡 / 多人 / 人数分档。
   if (options?.colourCues === false) {
-    if (occluded) return { tier: "poor", reason: "舞者大部分时间互相遮挡" };
-    if (hints.length > 0) return { tier: "fair", reason: IDENTITY_HINT_TEXT[hints[0]] };
-    return { tier: "fair", reason: COLOUR_OFF_REASON };
+    if (occluded) return { tier: "poor", reason: tx("舞者大部分时间互相遮挡") };
+    if (hints.length > 0) return { tier: "fair", reason: tx(IDENTITY_HINT_TEXT[hints[0]]) };
+    return { tier: "fair", reason: tx(COLOUR_OFF_REASON) };
   }
   // 可比的（时刻, 舞者）对少于 4 时 S 视为算不出来（预检规则 3.5）。
   if (precheck.S === null || precheck.comparablePairs < PRECHECK_MIN_PAIRS) {
     return occluded
-      ? { tier: "poor", reason: "舞者大部分时间互相遮挡" }
+      ? { tier: "poor", reason: tx("舞者大部分时间互相遮挡") }
       : hints.length === 0
-        ? { tier: "fair", reason: "可比较的样本太少，无法预估" }
-        : { tier: "fair", reason: IDENTITY_HINT_TEXT[hints[0]] };
+        ? { tier: "fair", reason: tx("可比较的样本太少，无法预估") }
+        : { tier: "fair", reason: tx(IDENTITY_HINT_TEXT[hints[0]]) };
   }
   if (precheck.S < SEPARABILITY_THRESHOLD) {
-    return { tier: "poor", reason: large ? "人数较多且服装相近" : "服装相近" };
+    return { tier: "poor", reason: large ? tx("人数较多且服装相近") : tx("服装相近") };
   }
-  if (large) return { tier: "fair", reason: IDENTITY_HINT_TEXT.largeGroup };
+  if (large) return { tier: "fair", reason: tx(IDENTITY_HINT_TEXT.largeGroup) };
   return { tier: "good", reason: null };
 }
 
@@ -366,12 +367,12 @@ export function describeIdentityCoverage(coverage: NonNullable<AutoFormationAnal
   const patched = Math.max(0, coverage.usableFrameCount - complete);
   const blank = Math.max(0, total - coverage.usableFrameCount);
   const parts = [
-    patched > 0 ? `另有 ${patched} 个画面里有人没认出来，是按排除法补的编号或沿用了上一次的位置，这些队形标成了待确认` : "",
-    blank > 0 ? `${blank} 个画面没有把握，留空了，没有生成队形` : "",
+    patched > 0 ? tx("另有 {0} 个画面里有人没认出来，是按排除法补的编号或沿用了上一次的位置，这些队形标成了待确认", patched) : "",
+    blank > 0 ? tx("{0} 个画面没有把握，留空了，没有生成队形", blank) : "",
   ].filter(Boolean);
   return {
     complete, patched, blank,
-    headline: `${complete}/${total} 个抽样画面里每个人都认出来了`,
+    headline: tx("{0}/{1} 个抽样画面里每个人都认出来了", complete, total),
     detail: parts.length ? `${parts.join("；")}。` : "",
   };
 }

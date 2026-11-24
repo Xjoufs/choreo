@@ -6,6 +6,7 @@ import type { StageLayout } from "../utils/stageCoords";
 import { nativePagePointToNormalizedStage } from "../utils/stageCoords";
 import { applyDancerDepthLayer, type DancerDepthLayer } from "../utils/depthUncertainty";
 import { useChoreography } from "../state/useChoreography";
+import { tx } from "../i18n/tx";
 
 /* ─── Hook ────────────────────────────────────────────── */
 
@@ -52,7 +53,7 @@ export function useFormationEditor(
     (name?: string) => {
       const formation: Formation = {
         formationId: generateFormationId(),
-        name: (typeof name === 'string' && name.trim()) ? name.trim() : `队形 ${formations.length + 1}`,
+        name: (typeof name === 'string' && name.trim()) ? name.trim() : tx("队形 {0}", formations.length + 1),
         videoTime: 0,
         dancers: [],
         isAIGenerated: false,
@@ -240,7 +241,7 @@ export function useFormationEditor(
     const newFormation: Formation = {
       ...selectedFormation,
       formationId: generateFormationId(),
-      name: `${selectedFormation.name} (副本)`,
+      name: tx("{0} (副本)", selectedFormation.name),
       isManuallyEdited: true,
     };
     dispatch({ type: "ADD_FORMATION", payload: newFormation });

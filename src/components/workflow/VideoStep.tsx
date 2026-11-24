@@ -10,14 +10,15 @@ import { useChoreography } from "../../state/useChoreography";
 import type { StagePoint } from "../../types";
 import VideoPanel from "../VideoPanel";
 import { AnchorNamingScroll, type AnchorNamingPanelProps } from "./AnchorNamingPanel";
+import { tx, txMark } from "../../i18n/tx";
 
 export type TrackingModeChoice = "auto" | "tracker" | "conservative";
 
 /** 分析入口「怎么跟人」三个选项的名字和说明。 */
 export const TRACKING_MODE_TEXT: Record<TrackingModeChoice, { label: string; text: string }> = {
-  auto: { label: "自动", text: "人分得开时按位置和速度接得更远，挤在一起或交叉时改成保守。推荐。" },
-  tracker: { label: "积极", text: "一律按位置和速度往下接，没编号的最少；人挤在一起时更容易认错。" },
-  conservative: { label: "保守", text: "人一靠近就断开，认错最少，但没编号的时段最多。" },
+  auto: { label: txMark("自动"), text: txMark("人分得开时按位置和速度接得更远，挤在一起或交叉时改成保守。推荐。") },
+  tracker: { label: txMark("积极"), text: txMark("一律按位置和速度往下接，没编号的最少；人挤在一起时更容易认错。") },
+  conservative: { label: txMark("保守"), text: txMark("人一靠近就断开，认错最少，但没编号的时段最多。") },
 };
 
 /** 视频太短，或点完名后的预检结果（文案见 docs/video-identity-import.md 2.2）。 */
@@ -30,29 +31,29 @@ export function describeIdentityNotice(notice: IdentityNoticeCard): {
 } {
   if (notice.kind === "short-video") {
     return {
-      title: "视频太短",
-      text: "这段视频不到 20 秒，只放得下一个点名时刻，识别后无法自查。直接手动创建队形更快：在舞台上自己摆出每个人。",
-      proceedLabel: "仍要识别",
-      declineLabel: "手动创建队形",
+      title: tx("视频太短"),
+      text: tx("这段视频不到 20 秒，只放得下一个点名时刻，识别后无法自查。直接手动创建队形更快：在舞台上自己摆出每个人。"),
+      proceedLabel: tx("仍要识别"),
+      declineLabel: tx("手动创建队形"),
     };
   }
-  const head = `按 ${notice.expectedPeople} 位舞者识别。`;
+  const head = tx("按 {0} 位舞者识别。", notice.expectedPeople);
   if (notice.tier === "good") {
-    return { title: "预计效果好", text: `${head}这段视频的人数和站位适合识别。`, proceedLabel: "继续识别", declineLabel: "手动创建队形" };
+    return { title: tx("预计效果好"), text: tx("{0}这段视频的人数和站位适合识别。", head), proceedLabel: tx("继续识别"), declineLabel: tx("手动创建队形") };
   }
   if (notice.tier === "fair") {
     return {
-      title: "预计效果一般",
-      text: `${head}${notice.reason ?? "舞者经常互相遮挡"}。识别后请检查编号，有错可以逐段改。`,
-      proceedLabel: "继续识别",
-      declineLabel: "手动创建队形",
+      title: tx("预计效果一般"),
+      text: tx("{0}{1}。识别后请检查编号，有错可以逐段改。", head, notice.reason ?? "舞者经常互相遮挡"),
+      proceedLabel: tx("继续识别"),
+      declineLabel: tx("手动创建队形"),
     };
   }
   return {
-    title: "预计效果差",
-    text: `${head}${notice.reason ?? "服装相近"}。建议手动创建队形，或者继续识别并准备逐段检查。`,
-    proceedLabel: "继续识别",
-    declineLabel: "手动创建队形",
+    title: tx("预计效果差"),
+    text: tx("{0}{1}。建议手动创建队形，或者继续识别并准备逐段检查。", head, notice.reason ?? "服装相近"),
+    proceedLabel: tx("继续识别"),
+    declineLabel: tx("手动创建队形"),
   };
 }
 
@@ -151,25 +152,25 @@ export default function VideoStep({
               const leave = () => { onAnswerIdentityNotice(false); onCreateManually(); };
               // 点名已经做完了：改走手动会丢掉刚才点的名，先问一句。
               if (identityNotice.kind !== "precheck") { leave(); return; }
-              Alert.alert("放弃这次点名，改为手动创建？", "刚才点的名不会保留。之后想再识别，可以回到视频页重新开始（不用再等逐帧找人）。", [
-                { text: "取消", style: "cancel" },
-                { text: "放弃并手动创建", style: "destructive", onPress: leave },
+              Alert.alert(tx("放弃这次点名，改为手动创建？"), tx("刚才点的名不会保留。之后想再识别，可以回到视频页重新开始（不用再等逐帧找人）。"), [
+                { text: tx("取消"), style: "cancel" },
+                { text: tx("放弃并手动创建"), style: "destructive", onPress: leave },
               ]);
             }}>
             <Text style={styles.manualButtonText}>{copy.declineLabel}</Text>
           </Pressable>
           {identityNotice.kind === "precheck" ? (
-            <Pressable accessibilityRole="button" accessibilityLabel="重新点名"
+            <Pressable accessibilityRole="button" accessibilityLabel={tx("重新点名")}
               style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
               onPress={() => { onAnswerIdentityNotice(false); onStartAnalysis(); }}>
-              <Text style={styles.secondaryButtonText}>重新点名（不用再等逐帧找人）</Text>
+              <Text style={styles.secondaryButtonText}>{tx("重新点名（不用再等逐帧找人）")}</Text>
             </Pressable>
           ) : null}
           {identityNotice.kind === "short-video" ? (
-            <Pressable accessibilityRole="button" accessibilityLabel="换一段视频"
+            <Pressable accessibilityRole="button" accessibilityLabel={tx("换一段视频")}
               style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
               onPress={() => { onAnswerIdentityNotice(false); onRelinkVideo(); }}>
-              <Text style={styles.secondaryButtonText}>换一段视频</Text>
+              <Text style={styles.secondaryButtonText}>{tx("换一段视频")}</Text>
             </Pressable>
           ) : null}
         </View>
@@ -184,9 +185,9 @@ export default function VideoStep({
       keyboardShouldPersistTaps="handled"
     >
       <View style={styles.intro}>
-        <Text style={styles.eyebrow}>视频</Text>
-        <Text style={styles.title}>准备舞蹈视频</Text>
-        <Text style={styles.subtitle}>确认画面可播放，再开始识别队形。</Text>
+        <Text style={styles.eyebrow}>{tx("视频")}</Text>
+        <Text style={styles.title}>{tx("准备舞蹈视频")}</Text>
+        <Text style={styles.subtitle}>{tx("确认画面可播放，再开始识别队形。")}</Text>
       </View>
 
       <View style={styles.videoCard}>
@@ -207,22 +208,22 @@ export default function VideoStep({
           />
           <View style={styles.mediaCopy}>
             <Text style={styles.mediaTitle}>
-              {hasVideoError ? "视频需要重新关联" : "还没有选择视频"}
+              {hasVideoError ? tx("视频需要重新关联") : tx("还没有选择视频")}
             </Text>
             <Text style={styles.mediaText}>
               {hasVideoError
-                ? state.videoError?.message ?? "原视频不可用，请重新选择。"
-                : "从照片图库选择一段完整舞台视频。"}
+                ? state.videoError?.message ?? tx("原视频不可用，请重新选择。")
+                : tx("从照片图库选择一段完整舞台视频。")}
             </Text>
           </View>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={hasVideoError ? "重新关联视频" : "选择视频"}
+            accessibilityLabel={hasVideoError ? tx("重新关联视频") : tx("选择视频")}
             style={({ pressed }) => [styles.smallButton, pressed && styles.pressed]}
             onPress={onRelinkVideo}
           >
             <Text style={styles.smallButtonText}>
-              {hasVideoError ? "重新关联" : "选择视频"}
+              {hasVideoError ? tx("重新关联") : tx("选择视频")}
             </Text>
           </Pressable>
         </View>
@@ -232,7 +233,7 @@ export default function VideoStep({
         <View style={styles.calibrationRow}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={calibrationMode ? "取消校准" : "校准舞台"}
+            accessibilityLabel={calibrationMode ? tx("取消校准") : tx("校准舞台")}
             accessibilityState={{ selected: calibrationMode }}
             style={({ pressed }) => [
               styles.secondaryButton,
@@ -243,53 +244,53 @@ export default function VideoStep({
           >
             <Feather name="maximize" size={16} color={STUDIO_COLORS.text} />
             <Text style={styles.secondaryButtonText}>
-              {calibrationMode ? "取消校准" : "校准舞台"}
+              {calibrationMode ? tx("取消校准") : tx("校准舞台")}
             </Text>
           </Pressable>
           {hasCalibration ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="清除校准"
+              accessibilityLabel={tx("清除校准")}
               style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
               onPress={onClearCalibration}
             >
-              <Text style={styles.secondaryButtonText}>清除校准</Text>
+              <Text style={styles.secondaryButtonText}>{tx("清除校准")}</Text>
             </Pressable>
           ) : null}
           {calibrationMode ? (
-            <Text style={styles.calibrationHint}>已选 {calibrationPoints.length}/4 个角点</Text>
+            <Text style={styles.calibrationHint}>{tx("已选")} {calibrationPoints.length}{tx("/4 个角点")}</Text>
           ) : hasCalibration ? (
-            <Text style={styles.calibrationDone}>已校准</Text>
+            <Text style={styles.calibrationDone}>{tx("已校准")}</Text>
           ) : null}
         </View>
       ) : null}
       {hasPlayableVideo ? (
         <Text style={styles.calibrationNote}>
           {calibrationMode
-            ? "在画面上依次点舞台地面的四个角：左后、右后、右前、左前。点错了先点「取消校准」再重来。"
+            ? tx("在画面上依次点舞台地面的四个角：左后、右后、右前、左前。点错了先点「取消校准」再重来。")
             : hasCalibration
-            ? "队形会按你点的四个角换算前后左右。想重新点，先「清除校准」。"
-            : "校准可以不做。做了的话，队形图的前后左右会更接近真实站位：点出舞台地面的四个角即可。"}
+            ? tx("队形会按你点的四个角换算前后左右。想重新点，先「清除校准」。")
+            : tx("校准可以不做。做了的话，队形图的前后左右会更接近真实站位：点出舞台地面的四个角即可。")}
         </Text>
       ) : null}
 
       {analysisError ? (
         <View accessibilityRole="alert" style={styles.analysisError}>
-          <Text style={styles.analysisErrorTitle}>上次分析未完成</Text>
+          <Text style={styles.analysisErrorTitle}>{tx("上次分析未完成")}</Text>
           <Text style={styles.analysisErrorText}>{analysisError}</Text>
         </View>
       ) : null}
 
       <View style={styles.actions}>
         {onReviewFormations ? (
-          <Pressable accessibilityRole="button" accessibilityLabel="返回队形"
+          <Pressable accessibilityRole="button" accessibilityLabel={tx("返回队形")}
             style={styles.secondaryButton} onPress={onReviewFormations}>
-            <Text style={styles.secondaryButtonText}>返回队形</Text>
+            <Text style={styles.secondaryButtonText}>{tx("返回队形")}</Text>
           </Pressable>
         ) : null}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="开始分析"
+          accessibilityLabel={tx("开始分析")}
           accessibilityState={{ disabled: !hasPlayableVideo }}
           disabled={!hasPlayableVideo}
           style={({ pressed }) => [
@@ -300,16 +301,16 @@ export default function VideoStep({
           onPress={onStartAnalysis}
         >
           <Feather name="activity" size={18} color={STUDIO_COLORS.text} />
-          <Text style={styles.primaryButtonText}>开始分析</Text>
+          <Text style={styles.primaryButtonText}>{tx("开始分析")}</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="手动创建队形"
+          accessibilityLabel={tx("手动创建队形")}
           style={({ pressed }) => [styles.manualButton, pressed && styles.pressed]}
           onPress={onCreateManually}
         >
           <Feather name="plus" size={18} color={STUDIO_COLORS.accent} />
-          <Text style={styles.manualButtonText}>手动创建队形</Text>
+          <Text style={styles.manualButtonText}>{tx("手动创建队形")}</Text>
         </Pressable>
       </View>
 
@@ -317,52 +318,52 @@ export default function VideoStep({
       {hasPlayableVideo ? (
         <View style={styles.noticeCard}>
           <View style={styles.betaRow}>
-            <Text style={styles.mediaTitle}>从视频识别队形</Text>
+            <Text style={styles.mediaTitle}>{tx("从视频识别队形")}</Text>
             <Text style={styles.betaTag}>Beta</Text>
           </View>
-          <Text style={styles.mediaText}>你在 3 个时刻点出每位舞者，应用推断其余时间的位置和编号。</Text>
-          <Text style={styles.mediaText}>效果最好的视频：舞者 5 人以内、服装容易区分、手机固定、画面明亮、20 秒以上。</Text>
-          <Text style={styles.mediaText}>识别结果可以逐段修改。</Text>
+          <Text style={styles.mediaText}>{tx("你在 3 个时刻点出每位舞者，应用推断其余时间的位置和编号。")}</Text>
+          <Text style={styles.mediaText}>{tx("效果最好的视频：舞者 5 人以内、服装容易区分、手机固定、画面明亮、20 秒以上。")}</Text>
+          <Text style={styles.mediaText}>{tx("识别结果可以逐段修改。")}</Text>
           {onChangeTracking ? (
             <View style={styles.optionBlock}>
               <View style={styles.betaRow}>
-                <Text style={styles.optionTitle}>怎么跟人</Text>
-                <Text style={styles.betaTag}>测试</Text>
+                <Text style={styles.optionTitle}>{tx("怎么跟人")}</Text>
+                <Text style={styles.betaTag}>{tx("测试")}</Text>
               </View>
               <View accessibilityRole="radiogroup" style={styles.segmentRow}>
                 {(["auto", "tracker", "conservative"] as const).map((mode) => (
                   <Pressable
                     key={mode}
                     accessibilityRole="radio"
-                    accessibilityLabel={`跟人方式：${TRACKING_MODE_TEXT[mode].label}`}
+                    accessibilityLabel={tx("跟人方式：{0}", tx(TRACKING_MODE_TEXT[mode].label))}
                     accessibilityState={{ checked: tracking === mode }}
                     style={[styles.segment, tracking === mode && styles.segmentActive]}
                     onPress={() => onChangeTracking(mode)}
                   >
                     <Text style={[styles.segmentText, tracking === mode && styles.segmentTextActive]}>
-                      {TRACKING_MODE_TEXT[mode].label}
+                      {tx(TRACKING_MODE_TEXT[mode].label)}
                     </Text>
                   </Pressable>
                 ))}
               </View>
-              <Text style={styles.mediaText}>{TRACKING_MODE_TEXT[tracking].text}点名时尽量选每个人都看得清的时刻，编号会更准。</Text>
+              <Text style={styles.mediaText}>{tx(TRACKING_MODE_TEXT[tracking].text)}{tx("点名时尽量选每个人都看得清的时刻，编号会更准。")}</Text>
             </View>
           ) : null}
           {onToggleColourCues ? (
             <View style={styles.optionRow}>
               <View style={styles.optionCopy}>
                 <View style={styles.betaRow}>
-                  <Text style={styles.optionTitle}>用服装颜色辅助认人</Text>
-                  <Text style={styles.betaTag}>测试</Text>
+                  <Text style={styles.optionTitle}>{tx("用服装颜色辅助认人")}</Text>
+                  <Text style={styles.betaTag}>{tx("测试")}</Text>
                 </View>
                 <Text style={styles.mediaText}>
                   {colourCues
-                    ? "已开启：先按位置和动作认人，认不出来的时段再用衣服颜色补编号。服装相近时，补上的编号可能有错。"
-                    : "已关闭：只按位置和动作认人。认错的少，但人被挡住或走散后接不回来，那些时段没有编号。"}
+                    ? tx("已开启：先按位置和动作认人，认不出来的时段再用衣服颜色补编号。服装相近时，补上的编号可能有错。")
+                    : tx("已关闭：只按位置和动作认人。认错的少，但人被挡住或走散后接不回来，那些时段没有编号。")}
                 </Text>
               </View>
               <Switch
-                accessibilityLabel="用服装颜色辅助认人（测试）"
+                accessibilityLabel={tx("用服装颜色辅助认人（测试）")}
                 accessibilityState={{ checked: colourCues }}
                 value={colourCues}
                 onValueChange={onToggleColourCues}

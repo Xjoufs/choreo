@@ -6,6 +6,7 @@ import type { FormationDancer } from "../types/formation";
 import { STUDIO_COLORS } from "../constants/theme";
 import DancerMarker from "./DancerMarker";
 import FormationStageBackdrop from "./FormationStageBackdrop";
+import { tx } from "../i18n/tx";
 
 interface FormationViewerStageProps {
   dancers: FormationDancer[];
@@ -27,7 +28,7 @@ export default function FormationViewerStage({ dancers }: FormationViewerStagePr
         </G>
         {dancers.length === 0 && (
           <SvgText x="50" y="50" fontSize="4" fill={STUDIO_COLORS.muted} textAnchor="middle" fontWeight="600">
-            此队形暂无舞者
+            {tx("此队形暂无舞者")}
           </SvgText>
         )}
       </Svg>

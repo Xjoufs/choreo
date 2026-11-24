@@ -152,6 +152,8 @@ function videoPanelHarness(width, height) {
   const props = {};
   const jsx = (type, props) => ({ type, props });
   const stubs = {
+    "../i18n/tx": { txMark: (text) => text, tx: (text, ...values) => text.replace(/\{(\d+)\}/g, (whole, index) => values[Number(index)] === undefined ? whole : String(values[Number(index)])) },
+    "../../i18n/tx": { txMark: (text) => text, tx: (text, ...values) => text.replace(/\{(\d+)\}/g, (whole, index) => values[Number(index)] === undefined ? whole : String(values[Number(index)])) },
     react, "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": { StyleSheet: { create: (s) => s }, View: "View", Text: "Text", Pressable: "Pressable", useWindowDimensions: () => ({ width: 390, height: 844 }) },
     "@expo/vector-icons": { Feather: "Feather" },

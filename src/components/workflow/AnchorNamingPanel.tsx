@@ -10,6 +10,7 @@ import {
   fitBoxes, framePointToImage, FULL_FRAME, MAX_FRAME_ZOOM, panBy, pinchView, TAP_SLOP, zoomAbout, ZOOM_STEP,
   type FramePoint, type FrameView,
 } from "./anchorFrameZoom";
+import { tx } from "../../i18n/tx";
 
 export interface AnchorFrameProps {
   imageUri: string | null;
@@ -95,7 +96,7 @@ export function DancerCrops({ reference, activeDancer, onSelect }: {
         const layout = box ? cropLayout(box, reference.imageSize, CROP_HEIGHT) : null;
         return (
           <Pressable key={dancer} accessibilityRole="button"
-            accessibilityLabel={`${dancer} 号第一次的样子${point ? "" : "（第一次没看见）"}，点一下现在标 ${dancer} 号`}
+            accessibilityLabel={tx("{0} 号第一次的样子{1}，点一下现在标 {2} 号", dancer, point ? "" : "（第一次没看见）", dancer)}
             onPress={() => onSelect?.(dancer)}
             style={[styles.crop, dancer === activeDancer && styles.cropActive]}>
             <View style={[styles.cropImage, { width: layout?.cropWidth ?? 48, height: CROP_HEIGHT }]}>
@@ -267,29 +268,29 @@ export function AnchorFrame({ imageUri, imageSize, boxes, points, onPoint, acces
       </View>
       {onPoint ? (
         <View style={styles.zoomRow}>
-          <Pressable accessibilityRole="button" accessibilityLabel="缩小画面" disabled={!zoomed}
+          <Pressable accessibilityRole="button" accessibilityLabel={tx("缩小画面")} disabled={!zoomed}
             onPress={() => setChosen({ boxes, view: zoomAbout(view, view.zoom / ZOOM_STEP) })}
             style={[styles.zoomButton, !zoomed && styles.disabled]}>
             <Text style={styles.zoomButtonText}>－</Text>
           </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="放大画面" disabled={view.zoom >= MAX_FRAME_ZOOM}
+          <Pressable accessibilityRole="button" accessibilityLabel={tx("放大画面")} disabled={view.zoom >= MAX_FRAME_ZOOM}
             onPress={() => setChosen({ boxes, view: zoomAbout(view, view.zoom * ZOOM_STEP) })}
             style={[styles.zoomButton, view.zoom >= MAX_FRAME_ZOOM && styles.disabled]}>
             <Text style={styles.zoomButtonText}>＋</Text>
           </Pressable>
           {zoomed ? (
-            <Pressable accessibilityRole="button" accessibilityLabel="看全景" onPress={() => setChosen({ boxes, view: FULL_FRAME })}
+            <Pressable accessibilityRole="button" accessibilityLabel={tx("看全景")} onPress={() => setChosen({ boxes, view: FULL_FRAME })}
               style={styles.zoomButton}>
-              <Text style={styles.secondaryButtonText}>看全景</Text>
+              <Text style={styles.secondaryButtonText}>{tx("看全景")}</Text>
             </Pressable>
           ) : fitted.zoom > 1 ? (
-            <Pressable accessibilityRole="button" accessibilityLabel="对准舞者" onPress={() => setChosen(null)}
+            <Pressable accessibilityRole="button" accessibilityLabel={tx("对准舞者")} onPress={() => setChosen(null)}
               style={styles.zoomButton}>
-              <Text style={styles.secondaryButtonText}>对准舞者</Text>
+              <Text style={styles.secondaryButtonText}>{tx("对准舞者")}</Text>
             </Pressable>
           ) : null}
           <Text style={styles.zoomHint}>
-            {zoomed ? `已放大 ${view.zoom.toFixed(1)} 倍 · 双指缩放，单指拖动画面` : "双指可放大画面"}
+            {zoomed ? tx("已放大 {0} 倍 · 双指缩放，单指拖动画面", view.zoom.toFixed(1)) : tx("双指可放大画面")}
           </Text>
         </View>
       ) : null}
@@ -343,13 +344,13 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
   const hasProblem = (naming.problems ?? []).some((problem) => problem !== null);
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>点出每位舞者（第 {naming.anchorIndex + 1}/{naming.anchorCount} 次）</Text>
+      <Text style={styles.title}>{tx("点出每位舞者（第")} {naming.anchorIndex + 1}/{naming.anchorCount} {tx("次）")}</Text>
       <Text style={styles.text}>
         {naming.anchorIndex === 0 && naming.autoNumbered
-          ? "已按从左到右编好号。编号只是角色代号，不用和真人对应，直接点「下一个时刻」就行；想换某人的编号，先选编号，再点这个人。"
+          ? tx("已按从左到右编好号。编号只是角色代号，不用和真人对应，直接点「下一个时刻」就行；想换某人的编号，先选编号，再点这个人。")
           : naming.anchorIndex === 0
-          ? "应用选了画面清楚的时刻。先选编号，再点这个人的身体中间；可以从任意编号开始，点错了选回那个编号重点。"
-          : "按第一次的编号标同一批人：对照下方小图，选一个编号，再点这个人。顺序随意。"}
+          ? tx("应用选了画面清楚的时刻。先选编号，再点这个人的身体中间；可以从任意编号开始，点错了选回那个编号重点。")
+          : tx("按第一次的编号标同一批人：对照下方小图，选一个编号，再点这个人。顺序随意。")}
       </Text>
       <View accessibilityRole="radiogroup" style={styles.chips}>
         {numbers.map((id) => {
@@ -357,7 +358,7 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
           const active = id === nextNumber;
           return (
             <Pressable key={id} accessibilityRole="button"
-              accessibilityLabel={`标 ${id} 号${mark === undefined ? "" : mark === null ? "（已标看不见）" : "（已点）"}`}
+              accessibilityLabel={tx("标 {0} 号{1}", id, mark === undefined ? "" : mark === null ? "（已标看不见）" : "（已点）")}
               accessibilityState={{ selected: active }} onPress={() => onSelectDancer?.(id)}
               style={[styles.chip, mark !== undefined && styles.chipDone, naming.problems?.[id - 1] ? styles.chipProblem : null, active && styles.chipActive]}>
               <Text style={styles.chipText}>{id}{mark === null ? " ×" : mark ? (naming.problems?.[id - 1] ? " !" : " ✓") : ""}</Text>
@@ -366,7 +367,7 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
         })}
       </View>
       {naming.hints.map((hint) => (
-        <Text key={hint} style={styles.hint}>提示：{hint}</Text>
+        <Text key={hint} style={styles.hint}>{tx("提示：")}{hint}</Text>
       ))}
       <AnchorFrame
         imageUri={naming.imageUri}
@@ -375,51 +376,51 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
         points={naming.points}
         onPoint={onPoint}
         onGestureActive={onFrameGestureActive}
-        accessibilityLabel={`在 ${naming.time.toFixed(1)} 秒的画面上点 ${nextNumber} 号舞者`}
+        accessibilityLabel={tx("在 {0} 秒的画面上点 {1} 号舞者", naming.time.toFixed(1), nextNumber)}
       />
       <Text accessibilityLiveRegion="polite" style={styles.status}>
-        已标 {done}/{naming.expectedPeople} · {complete ? "都标完了；要重点某个人，先选他的编号" : `现在点 ${nextNumber} 号`} · 画面时刻 {naming.time.toFixed(1)} 秒
+        {tx("已标")} {done}/{naming.expectedPeople} · {complete ? tx("都标完了；要重点某个人，先选他的编号") : tx("现在点 {0} 号", nextNumber)} {tx("· 画面时刻")} {naming.time.toFixed(1)} {tx("秒")}
       </Text>
       {(naming.problems ?? []).map((problem, index) => problem ? (
-        <Text key={index} accessibilityRole="alert" style={styles.problem}>{index + 1} 号：{problem}。选 {index + 1} 号重新点。</Text>
+        <Text key={index} accessibilityRole="alert" style={styles.problem}>{index + 1} {tx("号：")}{problem}{tx("。选")} {index + 1} {tx("号重新点。")}</Text>
       ) : null)}
       {naming.reference ? (
         <View style={styles.reference}>
-          <Text style={styles.referenceLabel}>第一次你标的每个人（点小图可以直接选这个编号）</Text>
+          <Text style={styles.referenceLabel}>{tx("第一次你标的每个人（点小图可以直接选这个编号）")}</Text>
           <DancerCrops reference={naming.reference} activeDancer={nextNumber} onSelect={onSelectDancer} />
         </View>
       ) : null}
       <View style={styles.row}>
-        <Pressable accessibilityRole="button" accessibilityLabel="撤销上一位舞者"
+        <Pressable accessibilityRole="button" accessibilityLabel={tx("撤销上一位舞者")}
           disabled={done === 0} onPress={onUndo}
           style={[styles.secondaryButton, done === 0 && styles.disabled]}>
-          <Text style={styles.secondaryButtonText}>撤销上一人</Text>
+          <Text style={styles.secondaryButtonText}>{tx("撤销上一人")}</Text>
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel={`${nextNumber} 号这个时刻看不见`}
+        <Pressable accessibilityRole="button" accessibilityLabel={tx("{0} 号这个时刻看不见", nextNumber)}
           onPress={onSkip}
           style={styles.secondaryButton}>
-          <Text style={styles.secondaryButtonText}>{nextNumber} 号看不见</Text>
+          <Text style={styles.secondaryButtonText}>{nextNumber} {tx("号看不见")}</Text>
         </Pressable>
       </View>
       {naming.autoNumbered && onClear ? (
-        <Pressable accessibilityRole="button" accessibilityLabel="清空编号，自己点" onPress={onClear} style={styles.secondaryButton}>
-          <Text style={styles.secondaryButtonText}>清空编号，自己点</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={tx("清空编号，自己点")} onPress={onClear} style={styles.secondaryButton}>
+          <Text style={styles.secondaryButtonText}>{tx("清空编号，自己点")}</Text>
         </Pressable>
       ) : null}
       {onChangeMoment ? (
-        <Pressable accessibilityRole="button" accessibilityLabel="换一个时刻"
+        <Pressable accessibilityRole="button" accessibilityLabel={tx("换一个时刻")}
           disabled={!naming.canChangeMoment} onPress={onChangeMoment}
           style={[styles.secondaryButton, !naming.canChangeMoment && styles.disabled]}>
-          <Text style={styles.secondaryButtonText}>有人被挡住或不在画面里？换一个时刻</Text>
+          <Text style={styles.secondaryButtonText}>{tx("有人被挡住或不在画面里？换一个时刻")}</Text>
         </Pressable>
       ) : null}
-      <Pressable accessibilityRole="button" accessibilityLabel={last ? "开始识别" : "下一个时刻"}
+      <Pressable accessibilityRole="button" accessibilityLabel={last ? tx("开始识别") : tx("下一个时刻")}
         disabled={!complete || hasProblem} onPress={onConfirm}
         style={[styles.primaryButton, (!complete || hasProblem) && styles.disabled]}>
-        <Text style={styles.primaryButtonText}>{last ? "开始识别" : "下一个时刻"}</Text>
+        <Text style={styles.primaryButtonText}>{last ? tx("开始识别") : tx("下一个时刻")}</Text>
       </Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="取消点名" onPress={onCancel} style={styles.secondaryButton}>
-        <Text style={styles.secondaryButtonText}>取消</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel={tx("取消点名")} onPress={onCancel} style={styles.secondaryButton}>
+        <Text style={styles.secondaryButtonText}>{tx("取消")}</Text>
       </Pressable>
     </View>
   );

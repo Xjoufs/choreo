@@ -5,6 +5,7 @@ import {
   type IdentityLabel,
   type IdentityVideo,
 } from "./identity";
+import { tx } from "../i18n/tx";
 
 /**
  * 逐次挑点名时刻。
@@ -85,10 +86,10 @@ export function describeClickProblems(
     : null);
   return hits.map((hit, index) => {
     if (!hit) return null;
-    if (hit.length === 0) return "没有点在人身上（要点在蓝框里）；这个人没有蓝框的话请标\u201c看不见\u201d";
-    if (hit.length > 1) return "点在了两个人重叠的地方，请点只属于这个人的部位";
+    if (hit.length === 0) return tx("没有点在人身上（要点在蓝框里）；这个人没有蓝框的话请标“看不见”");
+    if (hit.length > 1) return tx("点在了两个人重叠的地方，请点只属于这个人的部位");
     const other = hits.findIndex((item, at) => at !== index && item?.length === 1 && item[0] === hit[0]);
-    return other >= 0 ? `和 ${other + 1} 号点在了同一个人身上` : null;
+    return other >= 0 ? tx("和 {0} 号点在了同一个人身上", other + 1) : null;
   });
 }
 

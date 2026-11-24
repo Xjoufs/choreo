@@ -64,14 +64,14 @@ export default function FormationViewer() {
         <StatusBar barStyle="dark-content" />
         <View style={styles.emptyState}>
           <Feather name="map" size={56} color={MUTED} />
-          <Text style={styles.emptyTitle}>暂无队形谱</Text>
+          <Text style={styles.emptyTitle}>{tx("暂无队形谱")}</Text>
           <Text style={styles.emptySubtitle}>
-            请先在编辑器中创建并导入项目{'\n'}完成后方可在此查看
+            {tx("请先在编辑器中创建并导入项目")}{'\n'}{tx("完成后方可在此查看")}
           </Text>
           <View style={styles.emptyHint}>
             <Feather name="arrow-left" size={14} color={MUTED} />
             <Text style={styles.emptyHintText}>
-              前往「Studio Editor」编辑页
+              {tx("前往「Studio Editor」编辑页")}
             </Text>
           </View>
         </View>
@@ -125,7 +125,7 @@ export default function FormationViewer() {
       <View style={styles.dancerSummary}>
         <Feather name="users" size={14} color={MUTED} />
         <Text style={styles.dancerSummaryText}>
-          {currentFormation?.dancers.length ?? 0} 人
+          {currentFormation?.dancers.length ?? 0} {tx("人")}
         </Text>
       </View>
 
@@ -133,7 +133,7 @@ export default function FormationViewer() {
       <View style={styles.navRow}>
         <NavButton
           icon="chevron-left"
-          label="上一队形"
+          label={tx("上一队形")}
           disabled={!canGoPrev}
           onPress={goPrev}
         />
@@ -142,7 +142,7 @@ export default function FormationViewer() {
         </Text>
         <NavButton
           icon="chevron-right"
-          label="下一队形"
+          label={tx("下一队形")}
           disabled={!canGoNext}
           onPress={goNext}
         />
@@ -150,7 +150,7 @@ export default function FormationViewer() {
 
       {/* 队形列表（横向滚动缩略图） */}
       <View style={styles.listSection}>
-        <Text style={styles.listSectionTitle}>全部队形</Text>
+        <Text style={styles.listSectionTitle}>{tx("全部队形")}</Text>
         <FlatList
           data={sortedFormations}
           horizontal
@@ -258,6 +258,7 @@ import Svg, {
   Rect as SvgRect,
   Line as SvgLine,
 } from "react-native-svg";
+import { tx } from "../i18n/tx";
 
 function SvgMiniStage({ dancers }: { dancers: Formation["dancers"] }) {
   return (

@@ -34,8 +34,13 @@ test("workspace tools scroll separately from the fixed stage without surrenderin
   assert.match(read("src/components/FormationEditor.tsx"), /onPanResponderTerminationRequest:\s*\(\) => rejectedRef\.current \|\| pendingStartRef\.current !== null/);
 });
 
+/** 2026-11-25：界面文字接上了翻译入口（tx("中文")）。看结构的断言仍按原来的写法匹配，所以先把 tx 包装去掉。 */
+const untx = (source) => source
+  .replace(/>\{tx\("([^"]*)"\)\}</g, ">$1<")
+  .replace(/=\{tx\("([^"]*)"\)\}/g, '="$1"')
+  .replace(/\btx\("([^"]*)"\)/g, '"$1"');
 function read(path) {
-  return readFileSync(path, "utf8");
+  return untx(readFileSync(path, "utf8"));
 }
 
 function renderVideoStep(videoInfo, videoStatus) {
@@ -52,6 +57,8 @@ function renderVideoStep(videoInfo, videoStatus) {
   const module = { exports: {} };
   const element = (type, props) => ({ type, props: props ?? {} });
   const stubs = {
+    "../i18n/tx": { txMark: (text) => text, tx: (text, ...values) => text.replace(/\{(\d+)\}/g, (whole, index) => values[Number(index)] === undefined ? whole : String(values[Number(index)])) },
+    "../../i18n/tx": { txMark: (text) => text, tx: (text, ...values) => text.replace(/\{(\d+)\}/g, (whole, index) => values[Number(index)] === undefined ? whole : String(values[Number(index)])) },
     "@expo/vector-icons": { Feather: "Feather" },
     "react/jsx-runtime": { jsx: element, jsxs: element },
     "react-native": {
@@ -126,6 +133,8 @@ function renderVideoPanel(videoInfo, videoStatus) {
       : null,
   });
   const stubs = {
+    "../i18n/tx": { txMark: (text) => text, tx: (text, ...values) => text.replace(/\{(\d+)\}/g, (whole, index) => values[Number(index)] === undefined ? whole : String(values[Number(index)])) },
+    "../../i18n/tx": { txMark: (text) => text, tx: (text, ...values) => text.replace(/\{(\d+)\}/g, (whole, index) => values[Number(index)] === undefined ? whole : String(values[Number(index)])) },
     "@expo/vector-icons": { Feather: "Feather" },
     react: {
       useCallback: (callback) => callback,
@@ -237,6 +246,8 @@ function loadAnalysisStepExports() {
   const filename = ".tmp-tests/build/src/components/workflow/AnalysisStep.js";
   const module = { exports: {} };
   const stubs = {
+    "../i18n/tx": { txMark: (text) => text, tx: (text, ...values) => text.replace(/\{(\d+)\}/g, (whole, index) => values[Number(index)] === undefined ? whole : String(values[Number(index)])) },
+    "../../i18n/tx": { txMark: (text) => text, tx: (text, ...values) => text.replace(/\{(\d+)\}/g, (whole, index) => values[Number(index)] === undefined ? whole : String(values[Number(index)])) },
     "@expo/vector-icons": { Feather: () => null },
     "react/jsx-runtime": { jsx: () => null, jsxs: () => null },
     "react-native": {
@@ -570,7 +581,7 @@ test("dancer tap selects before optional name or color editing", () => {
   assert.ok(releaseStart >= 0 && terminateStart > releaseStart);
   assert.doesNotMatch(release, /setEditingDancerId/);
   assert.match(source, /const DANCER_COLOR_PALETTE = \[/);
-  assert.match(source, /accessibilityLabel=\{`设置舞者颜色/);
+  assert.match(source, /accessibilityLabel=\{tx\("设置舞者颜色/);
   assert.match(source, /onPress=\{\(\) => setDancerColor\(selectedDancer\.id, color\)\}/);
   assert.match(source, /minHeight:\s*44/);
   assert.match(source, /onPress=\{\(\) => beginRename\(selectedDancer\)\}/);
@@ -607,7 +618,7 @@ test("invalid recovery and formation pills expose accessible 44 point targets", 
   const source = read("src/screens/FormationEditorScreen.tsx");
 
   assert.match(source, /accessibilityLabel="返回复核"/);
-  assert.match(source, /accessibilityLabel=\{`切换到队形/);
+  assert.match(source, /accessibilityLabel=\{tx\("切换到队形/);
   assert.match(source, /accessibilityState=\{\{ selected: formation\.formationId === formationId \}\}/);
   assert.match(source, /button:\s*\{[\s\S]*?minWidth:\s*44[\s\S]*?minHeight:\s*44/);
   assert.match(source, /pill:\s*\{[\s\S]*?minHeight:\s*44/);

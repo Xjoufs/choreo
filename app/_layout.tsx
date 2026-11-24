@@ -4,6 +4,7 @@ import { LanguageProvider } from "../src/i18n/LanguageContext";
 import { ChoreographyProvider } from "../src/state/ChoreographyContext";
 import { EditorProvider } from "../src/state/EditorContext";
 import { STUDIO_COLORS } from "../src/constants/theme";
+import { tx } from "../src/i18n/tx";
 
 export default function RootLayout() {
   return (
@@ -20,7 +21,7 @@ export default function RootLayout() {
             <Stack.Screen name="index" options={{ headerShown: false }} />
             <Stack.Screen
               name="settings"
-              options={{ title: "设置", headerBackTitle: "返回" }}
+              options={{ title: tx("设置"), headerBackTitle: tx("返回") }}
             />
             <Stack.Screen
               name="editor"
@@ -31,7 +32,7 @@ export default function RootLayout() {
             <Stack.Screen name="formation-sync" options={{ headerShown: false }} />
             <Stack.Screen
               name="formation-viewer"
-              options={{ title: "队形查看", headerBackTitle: "返回" }}
+              options={{ title: tx("队形查看"), headerBackTitle: tx("返回") }}
             />
           </Stack>
         </EditorProvider>

@@ -15,6 +15,7 @@ import { dancerDisplayColor, dancerMarkerLabel } from "../utils/dancerAppearance
 import { formatTime } from "../utils/formatTime";
 import FormationStageBackdrop from "./FormationStageBackdrop";
 import { useReducedMotion } from "./motion/useReducedMotion";
+import { tx } from "../i18n/tx";
 
 /** 没认出来、沿用上次位置的人画成半透明（舞台、小图、图例共用）。 */
 const LOST_OPACITY = 0.45;
@@ -113,7 +114,7 @@ export function FormationMotionStage({ moment, time }: { moment: StageMoment; ti
             ))}
             {moment.phase === "empty" ? (
               <SvgText x="50" y="50" fontSize="4" fill={STUDIO_COLORS.muted} textAnchor="middle" fontWeight="600">
-                还没有队形
+                {tx("还没有队形")}
               </SvgText>
             ) : null}
           </Svg>
@@ -170,10 +171,10 @@ export const MiniFormationStage = memo(function MiniFormationStage({ dancers }: 
 
 /** 图例：时间条上的几种颜色，以及半透明的人是什么意思。只列当前用得上的。 */
 export function FormationLegend({ timeline }: { timeline: TimelineBlock[] }) {
-  const items: Array<[string, object]> = [["站定", { backgroundColor: STUDIO_COLORS.accentFill }]];
-  if (timeline.some((block) => block.estimated)) items.push(["按时间推算的站定（手工队形）", styles.blockEstimated]);
-  if (timeline.some((block) => block.needsReview)) items.push(["待确认", styles.blockReview]);
-  items.push(["换位", styles.legendMove], ["空档：没有识别到站定的队形", styles.legendGap]);
+  const items: Array<[string, object]> = [[tx("站定"), { backgroundColor: STUDIO_COLORS.accentFill }]];
+  if (timeline.some((block) => block.estimated)) items.push([tx("按时间推算的站定（手工队形）"), styles.blockEstimated]);
+  if (timeline.some((block) => block.needsReview)) items.push([tx("待确认"), styles.blockReview]);
+  items.push([tx("换位"), styles.legendMove], [tx("空档：没有识别到站定的队形"), styles.legendGap]);
   const hasLost = timeline.some((block) => block.dancers.some((dancer) => dancer.trackingState === "lost"));
   return (
     <View style={styles.legend}>
@@ -186,7 +187,7 @@ export function FormationLegend({ timeline }: { timeline: TimelineBlock[] }) {
       {hasLost ? (
         <View style={styles.legendItem}>
           <View style={[styles.legendDot, { opacity: LOST_OPACITY }]} />
-          <Text style={styles.legendText}>半透明的人：这一段没认出来，沿用上次的位置</Text>
+          <Text style={styles.legendText}>{tx("半透明的人：这一段没认出来，沿用上次的位置")}</Text>
         </View>
       ) : null}
     </View>
@@ -220,7 +221,7 @@ const LABEL_LANES = 3;
  * 全曲时间条：蓝色块是站定的队形，块前面的细线是换位，深色空白是没有识别到站定队形的空档；竖线是当前时刻。
  * 点一下跳到那里（点在块旁边会落到那个队形上），也可以按住拖动。
  */
-export function FormationTrack({ timeline, duration, time, onSeek, onStep, tall = false, label = "队形时间条" }: FormationTrackProps) {
+export function FormationTrack({ timeline, duration, time, onSeek, onStep, tall = false, label = tx("队形时间条") }: FormationTrackProps) {
   const [width, setWidth] = useState(0);
   const trackRef = useRef<ViewInstance | null>(null);
   const drag = useRef({ startX: 0, moved: false });
@@ -269,9 +270,9 @@ export function FormationTrack({ timeline, duration, time, onSeek, onStep, tall 
       ) : null}
       <View ref={trackRef} style={[styles.track, tall && styles.trackTall]} onLayout={handleLayout}
         accessible={Boolean(onSeek)} accessibilityRole="adjustable"
-        accessibilityLabel={`${label}，点一下或拖动跳到那个时刻`}
-        accessibilityValue={{ text: `${formatTime(time)}，共 ${formatTime(duration)}` }}
-        accessibilityActions={[{ name: "increment", label: "下一个队形" }, { name: "decrement", label: "上一个队形" }]}
+        accessibilityLabel={tx("{0}，点一下或拖动跳到那个时刻", label)}
+        accessibilityValue={{ text: tx("{0}，共 {1}", formatTime(time), formatTime(duration)) }}
+        accessibilityActions={[{ name: "increment", label: tx("下一个队形") }, { name: "decrement", label: tx("上一个队形") }]}
         onAccessibilityAction={handleAccessibilityAction}
         hitSlop={{ top: 12, bottom: 12 }}
         onStartShouldSetResponder={() => Boolean(onSeek)} onMoveShouldSetResponder={() => Boolean(onSeek)}

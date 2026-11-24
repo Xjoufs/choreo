@@ -14,6 +14,7 @@ import {
 import { useChoreography } from "../state/useChoreography";
 import { useEditorDispatch, useEditorStateRef } from "../state/useEditor";
 import { hasProjectContent, hasUnsavedProjectChanges, projectDraftFingerprint } from "../state/projectDraft";
+import { tx } from "../i18n/tx";
 
 export type ProjectChangeDecision = "cancel" | "discard" | "save";
 
@@ -51,7 +52,7 @@ const AUTO_SAVE_DELAY_MS = 1500;
 /** 分享出去的文件用作品名，别人收到时认得出；去掉文件名里不允许的字符。 */
 export function shareFileName(title: string): string {
   const cleaned = title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
-  return cleaned || "ChoreoStage 项目";
+  return cleaned || tx("ChoreoStage 项目");
 }
 
 export function useProjectFileActions({
@@ -206,10 +207,10 @@ export function useProjectFileActions({
       });
     } else {
       decision = await new Promise<"cancel" | "discard" | "save">((resolve) => {
-        Alert.alert("未能保存", "最近的修改没能存到本机。可以重试保存；选择不保存继续会丢失这些修改。", [
-          { text: "取消", style: "cancel", onPress: () => resolve("cancel") },
-          { text: "不保存继续", style: "destructive", onPress: () => resolve("discard") },
-          { text: "保存并继续", onPress: () => resolve("save") },
+        Alert.alert(tx("未能保存"), tx("最近的修改没能存到本机。可以重试保存；选择不保存继续会丢失这些修改。"), [
+          { text: tx("取消"), style: "cancel", onPress: () => resolve("cancel") },
+          { text: tx("不保存继续"), style: "destructive", onPress: () => resolve("discard") },
+          { text: tx("保存并继续"), onPress: () => resolve("save") },
         ], { cancelable: true, onDismiss: () => resolve("cancel") });
       });
     }
@@ -226,11 +227,11 @@ export function useProjectFileActions({
       // SDK 58 起 write() 是异步的：写完再打开分享面板，否则分享出去的是空文件。
       await file.write(json);
       if (!(await Sharing.isAvailableAsync())) {
-        Alert.alert(t("settings", "exported"), `项目副本已存到 ${file.uri}`);
+        Alert.alert(t("settings", "exported"), tx("项目副本已存到 {0}", file.uri));
         return;
       }
       await Sharing.shareAsync(file.uri, {
-        dialogTitle: "分享项目副本",
+        dialogTitle: tx("分享项目副本"),
         mimeType: "application/json",
         UTI: "public.json",
       });
@@ -261,7 +262,7 @@ export function useProjectFileActions({
       );
       if (!isCurrent()) return false;
       if (!projectFile?.editor) {
-        Alert.alert("导入失败", "这个文件不是有效的 .dance 项目。");
+        Alert.alert(tx("导入失败"), tx("这个文件不是有效的 .dance 项目。"));
         return false;
       }
 
@@ -271,19 +272,19 @@ export function useProjectFileActions({
         videoInfo: null,
         videoStatus: projectFile.video ? "error" : "none",
         videoError: projectFile.video
-          ? { code: "VIDEO_MISSING", message: "项目视频需要重新关联。" }
+          ? { code: "VIDEO_MISSING", message: tx("项目视频需要重新关联。") }
           : undefined,
       });
       dispatch({ type: "RESTORE_PROJECT_DATA", payload: restored.choreography });
       editorDispatch({ type: "RESTORE_EDITOR", payload: restored.editor });
       Alert.alert(
-        "项目已导入",
-        ".dance 项目已恢复。视频文件不会嵌入项目，请重新选择原视频。",
+        tx("项目已导入"),
+        tx(".dance 项目已恢复。视频文件不会嵌入项目，请重新选择原视频。"),
       );
       return true;
     } catch {
       if (!isCurrent()) return false;
-      Alert.alert("导入失败", "无法读取所选的 .dance 文件。");
+      Alert.alert(tx("导入失败"), tx("无法读取所选的 .dance 文件。"));
       return false;
     }
   }, [beforeProjectRestore, confirmProjectChange, dispatch, editorDispatch]);

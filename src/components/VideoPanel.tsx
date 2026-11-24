@@ -42,6 +42,7 @@ import { dancerFocusRegion, focusTransform } from "./video/videoFocus";
 import ReviewPersonOverlay from "./workflow/ReviewPersonOverlay";
 import type { ReviewVideoLabel } from "./workflow/reviewVideoOverlay";
 import { formatTime } from "../utils/formatTime";
+import { tx, txMark } from "../i18n/tx";
 
 interface VideoPanelProps {
   variant?: "full" | "compact";
@@ -78,8 +79,8 @@ interface VideoPanelProps {
   compactTrailing?: ReactNode;
 }
 
-const CALIBRATION_POINT_LABELS = ["左后", "右后", "右前", "左前"] as const;
-const CALIBRATION_ORDER_HINT = "1 左后 / 2 右后 / 3 右前 / 4 左前";
+const CALIBRATION_POINT_LABELS = [txMark("左后"), txMark("右后"), txMark("右前"), txMark("左前")] as const;
+const CALIBRATION_ORDER_HINT = txMark("1 左后 / 2 右后 / 3 右前 / 4 左前");
 
 export default function VideoPanel({
   variant = "full",
@@ -329,8 +330,8 @@ export default function VideoPanel({
   const calibrationStepLabel = CALIBRATION_POINT_LABELS[calibrationStepIndex];
   const calibrationPromptText =
     calibrationPoints.length < CALIBRATION_POINT_LABELS.length
-      ? `点击第 ${calibrationPoints.length + 1} 点：${calibrationStepLabel}（${CALIBRATION_ORDER_HINT}）`
-      : `四点已完成（${CALIBRATION_ORDER_HINT}）`;
+      ? tx("点击第 {0} 点：{1}（{2}）", calibrationPoints.length + 1, tx(calibrationStepLabel), tx(CALIBRATION_ORDER_HINT))
+      : tx("四点已完成（{0}）", tx(CALIBRATION_ORDER_HINT));
 
   /* ── Video status banner ─────────────────────────────── */
 
@@ -356,7 +357,7 @@ export default function VideoPanel({
   const compactRecoveryMessage =
     playbackError?.message ??
     (videoStatus === "error"
-      ? choreo.videoError?.message ?? "视频需要重新关联。"
+      ? choreo.videoError?.message ?? tx("视频需要重新关联。")
       : null);
 
   return (
@@ -391,15 +392,15 @@ export default function VideoPanel({
 
         {variant === "full" && playbackError ? (
           <View accessibilityRole="alert" style={styles.playbackError}>
-            <Text style={styles.playbackErrorTitle}>视频无法播放</Text>
+            <Text style={styles.playbackErrorTitle}>{tx("视频无法播放")}</Text>
             <Text style={styles.playbackErrorMessage}>{playbackError.message}</Text>
             <View style={styles.playbackErrorActions}>
               <Pressable accessibilityRole="button" style={styles.playbackRetryButton} onPress={handleRetryPlayback}>
-                <Text style={styles.playbackRetryText}>重试</Text>
+                <Text style={styles.playbackRetryText}>{tx("重试")}</Text>
               </Pressable>
               {onRelinkVideo ? (
                 <Pressable accessibilityRole="button" style={styles.playbackRelinkButton} onPress={onRelinkVideo}>
-                  <Text style={styles.playbackRelinkText}>重新关联视频</Text>
+                  <Text style={styles.playbackRelinkText}>{tx("重新关联视频")}</Text>
                 </Pressable>
               ) : null}
             </View>
@@ -414,7 +415,7 @@ export default function VideoPanel({
             {!videoRect || !calibrationSourceSize ? (
               <View style={styles.calibrationPrompt}>
                 <Text style={styles.calibrationPromptText}>
-                  等待视频尺寸，重新上传视频后可校准
+                  {tx("等待视频尺寸，重新上传视频后可校准")}
                 </Text>
               </View>
             ) : (
@@ -443,7 +444,7 @@ export default function VideoPanel({
                   >
                     <Text style={styles.calibrationPointText}>{index + 1}</Text>
                     <Text style={styles.calibrationPointLabel}>
-                      {CALIBRATION_POINT_LABELS[index]}
+                      {tx(CALIBRATION_POINT_LABELS[index])}
                     </Text>
                   </View>
                 ))}
@@ -472,7 +473,7 @@ export default function VideoPanel({
           <Feather name="alert-triangle" size={16} color="#ff6b6b" />
           <View style={styles.compactRecoveryContent}>
             <Text style={styles.compactRecoveryTitle}>
-              {playbackError ? "视频无法播放" : "视频需要重新关联"}
+              {playbackError ? tx("视频无法播放") : tx("视频需要重新关联")}
             </Text>
             <Text style={styles.compactRecoveryMessage} numberOfLines={2}>
               {compactRecoveryMessage}
@@ -482,7 +483,7 @@ export default function VideoPanel({
             {playbackError && videoInfo?.uri ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="重试播放视频"
+                accessibilityLabel={tx("重试播放视频")}
                 style={({ pressed }) => [
                   styles.compactRecoveryButton,
                   styles.compactRetryButton,
@@ -490,13 +491,13 @@ export default function VideoPanel({
                 ]}
                 onPress={handleRetryPlayback}
               >
-                <Text style={styles.compactRetryText}>重试</Text>
+                <Text style={styles.compactRetryText}>{tx("重试")}</Text>
               </Pressable>
             ) : null}
             {onRelinkVideo ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="返回项目重新关联视频"
+                accessibilityLabel={tx("返回项目重新关联视频")}
                 style={({ pressed }) => [
                   styles.compactRecoveryButton,
                   styles.compactRelinkButton,
@@ -504,7 +505,7 @@ export default function VideoPanel({
                 ]}
                 onPress={onRelinkVideo}
               >
-                <Text style={styles.compactRelinkText}>返回项目重新关联</Text>
+                <Text style={styles.compactRelinkText}>{tx("返回项目重新关联")}</Text>
               </Pressable>
             ) : null}
           </View>
@@ -521,7 +522,7 @@ export default function VideoPanel({
           </View>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={editor.isPlaying ? "暂停视频" : "播放视频"}
+            accessibilityLabel={editor.isPlaying ? tx("暂停视频") : tx("播放视频")}
             style={({ pressed }) => [
               styles.compactPlayButton,
               pressed && styles.compactPlayButtonPressed,
@@ -543,8 +544,8 @@ export default function VideoPanel({
           {dancerFocus && dancerFocus.frames.length > 0 ? (
             <Pressable
               accessibilityRole="switch"
-              accessibilityLabel="对准舞者"
-              accessibilityHint="暂停时把画面放大到舞者所在的那一块；关掉看全景"
+              accessibilityLabel={tx("对准舞者")}
+              accessibilityHint={tx("暂停时把画面放大到舞者所在的那一块；关掉看全景")}
               accessibilityState={{ checked: dancerFocus.enabled }}
               style={({ pressed }) => [
                 styles.compactChip,
@@ -554,7 +555,7 @@ export default function VideoPanel({
               onPress={dancerFocus.onToggle}
             >
               <Feather name={dancerFocus.enabled ? "zoom-in" : "zoom-out"} size={15} color="#ffffff" />
-              <Text style={styles.compactChipText}>{dancerFocus.enabled ? "对准舞者" : "全景"}</Text>
+              <Text style={styles.compactChipText}>{dancerFocus.enabled ? tx("对准舞者") : tx("全景")}</Text>
             </Pressable>
           ) : null}
           {compactTrailing}

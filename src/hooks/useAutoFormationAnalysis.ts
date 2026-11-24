@@ -53,6 +53,7 @@ import type {
   NativePosePoint,
 } from "../types/nativePose";
 import type { AutoAnalysisStatus } from "../workflow/guidedProjectFlow";
+import { tx, txMark } from "../i18n/tx";
 
 export type { AutoAnalysisStatus } from "../workflow/guidedProjectFlow";
 
@@ -111,7 +112,7 @@ export { EXTRA_NAMING_COVERAGE };
 
 /** 网页版 / Expo Go 没有视频检测模块时的提示。 */
 export const VIDEO_DETECTION_UNAVAILABLE =
-  "这里不能从视频识别队形：需要装了 Choreo 的 iPhone（Expo Go 和网页版没有视频检测模块）。";
+  txMark("这里不能从视频识别队形：需要装了 Choreo 的 iPhone（Expo Go 和网页版没有视频检测模块）。");
 
 
 export interface AnalysisRunOptions {
@@ -201,12 +202,12 @@ async function requestExpectedPeople(isCurrent: () => boolean): Promise<number |
       return new Promise((resolve) => {
         // 不预填数字（预填"4"时直接敲 5 会变成 45）；填错了原地再问一次，不用从头点"开始分析"。
         const ask = (retry: boolean) => prompt(
-          "要编号的舞者有几位？",
-          `${retry ? `刚才填的不是 1 到 ${MAX_EXPECTED_PEOPLE} 的整数，请重新输入。` : ""}只算要编号的主舞（1–${MAX_EXPECTED_PEOPLE} 人），伴舞和路过的人不算。人数填错了可以在点名时改。`,
+          tx("要编号的舞者有几位？"),
+          tx("{0}只算要编号的主舞（1–{1} 人），伴舞和路过的人不算。人数填错了可以在点名时改。", retry ? tx("刚才填的不是 1 到 {0} 的整数，请重新输入。", MAX_EXPECTED_PEOPLE) : "", MAX_EXPECTED_PEOPLE),
           [
-            { text: "取消", style: "cancel", onPress: () => resolve(null) },
+            { text: tx("取消"), style: "cancel", onPress: () => resolve(null) },
             {
-              text: "下一步",
+              text: tx("下一步"),
               onPress: (value?: string) => {
                 if (!isCurrent()) { resolve(null); return; }
                 const people = parseExpectedPeople(value);
@@ -253,9 +254,9 @@ export function resolveEngineLabel(
     return `${nativeEngineDisplayName(latestRun.engine)}（${latestRun.model}）`;
   }
   try {
-    return `${nativeEngineDisplayName(getConfiguredNativePoseEngine())}（配置，待原生返回）`;
+    return tx("{0}（配置，待原生返回）", nativeEngineDisplayName(getConfiguredNativePoseEngine()));
   } catch {
-    return "未配置";
+    return tx("未配置");
   }
 }
 
@@ -382,7 +383,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       setProgress(null);
       setLocalStatus("failed");
       setError(message);
-      Alert.alert("分析没有完成", message);
+      Alert.alert(tx("分析没有完成"), message);
     };
     try {
       const engine = getConfiguredNativePoseEngine();
@@ -415,7 +416,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       }
       if (!isCurrent()) return;
       if (detection.frames.length === 0 || !detection.frames.some((frame) => frame.detections.length > 0)) {
-        throw new Error("整段视频里没有检测到人，无法识别队形。请换一段视频，或手动创建队形。");
+        throw new Error(tx("整段视频里没有检测到人，无法识别队形。请换一段视频，或手动创建队形。"));
       }
 
       setStage("preparing");
@@ -437,10 +438,10 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       let extraOffered = false;
       let lastCoverage: number | null = null;
       if (plannedCount === 0 || pickNextAnchorTime(video, expectedPeople, [], [], null) === null) {
-        throw new Error("没有找到能看清舞者的画面，无法点名。请换一段视频，或手动创建队形。");
+        throw new Error(tx("没有找到能看清舞者的画面，无法点名。请换一段视频，或手动创建队形。"));
       }
       const hints = deriveIdentityHints(expectedPeople, identityPrecheck(video, expectedPeople))
-        .map((hint) => IDENTITY_HINT_TEXT[hint]);
+        .map((hint) => tx(IDENTITY_HINT_TEXT[hint]));
 
       setStage(null);
       setLocalStatus("idle");
@@ -516,11 +517,11 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
           if (crowded < detection.frames.length * 0.05) {
             const fewer = expectedPeople - unseen;
             const choice = await new Promise<"fewer" | "keep">((resolve) => Alert.alert(
-              `是不是只有 ${fewer} 位舞者？`,
-              `你填的是 ${expectedPeople} 人，但这一刻有 ${unseen} 个编号看不见，整段视频里也几乎没有同时出现 ${expectedPeople} 个人的画面。人数填多了会识别不出队形。`,
+              tx("是不是只有 {0} 位舞者？", fewer),
+              tx("你填的是 {0} 人，但这一刻有 {1} 个编号看不见，整段视频里也几乎没有同时出现 {2} 个人的画面。人数填多了会识别不出队形。", expectedPeople, unseen, expectedPeople),
               [
-                { text: `仍按 ${expectedPeople} 人`, onPress: () => resolve("keep") },
-                { text: `改成 ${fewer} 人，重新点名`, onPress: () => resolve("fewer") },
+                { text: tx("仍按 {0} 人", expectedPeople), onPress: () => resolve("keep") },
+                { text: tx("改成 {0} 人，重新点名", fewer), onPress: () => resolve("fewer") },
               ],
             ));
             if (!isCurrent()) return;
@@ -563,11 +564,11 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
             setStage(null);
             setLocalStatus("idle");
             const goOn = await new Promise<boolean>((resolve) => Alert.alert(
-              `现在约 ${Math.round(now * 100)}% 的时间有编号`,
-              `这次点名补上了约 ${Math.max(0, Math.round((now - before) * 100))}%。还可以再点 ${plannedCount - chosen.length} 次，觉得够了就开始推断。`,
+              tx("现在约 {0}% 的时间有编号", Math.round(now * 100)),
+              tx("这次点名补上了约 {0}%。还可以再点 {1} 次，觉得够了就开始推断。", Math.max(0, Math.round((now - before) * 100)), plannedCount - chosen.length),
               [
-                { text: "开始推断", style: "cancel", onPress: () => resolve(false) },
-                { text: "继续点名", onPress: () => resolve(true) },
+                { text: tx("开始推断"), style: "cancel", onPress: () => resolve(false) },
+                { text: tx("继续点名"), onPress: () => resolve(true) },
               ],
             ));
             if (!isCurrent()) return;
@@ -622,16 +623,16 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
           const extra = MAX_NAMINGS - plannedCount;
           const percent = Math.round(coverage * 100);
           const answer = await new Promise<"infer" | "colour" | "more">((resolve) => Alert.alert(
-            choice === "colour-or-namings" ? "编号还有空缺：用服装颜色补，或再点名" : `建议再点名 ${extra} 次`,
-            `没开服装颜色，只按位置和动作推断时，目前大约只有 ${percent}% 的时间能确定每个人的编号。` +
+            choice === "colour-or-namings" ? tx("编号还有空缺：用服装颜色补，或再点名") : tx("建议再点名 {0} 次", extra),
+            tx("没开服装颜色，只按位置和动作推断时，目前大约只有 {0}% 的时间能确定每个人的编号。", percent) +
             (choice === "colour-or-namings"
-              ? `这段视频里每个人的服装分得开：让服装颜色只给没编上号的时段补号（位置和动作已经认出来的不改），` +
-                `预计能到约 ${Math.round((colourOption?.coverage ?? coverage) * 100)}%，不用再点名。也可以再点 ${extra} 次名。`
-              : `人多、挤在一起时编号会断，多点几次名可以补上一部分（总共最多 ${MAX_NAMINGS} 次）。`),
+              ? tx("这段视频里每个人的服装分得开：让服装颜色只给没编上号的时段补号（位置和动作已经认出来的不改），") +
+                tx("预计能到约 {0}%，不用再点名。也可以再点 {1} 次名。", Math.round((colourOption?.coverage ?? coverage) * 100), extra)
+              : tx("人多、挤在一起时编号会断，多点几次名可以补上一部分（总共最多 {0} 次）。", MAX_NAMINGS)),
             [
-              { text: "直接推断", style: "cancel", onPress: () => resolve("infer") },
-              ...(choice === "colour-or-namings" ? [{ text: "用服装颜色补空", onPress: () => resolve("colour") }] : []),
-              { text: `再点 ${extra} 次`, onPress: () => resolve("more") },
+              { text: tx("直接推断"), style: "cancel", onPress: () => resolve("infer") },
+              ...(choice === "colour-or-namings" ? [{ text: tx("用服装颜色补空"), onPress: () => resolve("colour") }] : []),
+              { text: tx("再点 {0} 次", extra), onPress: () => resolve("more") },
             ],
           ));
           if (!isCurrent()) return;
@@ -651,12 +652,12 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       setLocalStatus("idle");
       if (clicks.length === 0) {
         throw new Error(frameFailures > 0
-          ? "取不出点名用的画面。请重试；还是不行请换一段视频，或手动创建队形。"
-          : "没有可用的点名时刻。请换一段视频，或手动创建队形。");
+          ? tx("取不出点名用的画面。请重试；还是不行请换一段视频，或手动创建队形。")
+          : tx("没有可用的点名时刻。请换一段视频，或手动创建队形。"));
       }
       const neverNamed = firstPoints.flatMap((point, index) => point ? [] : [index + 1]);
       if (neverNamed.length > 0) {
-        throw new Error(`${neverNamed.join("、")} 号在每个时刻都被标成了看不见，无法识别。请重新分析，每个人至少点到一次。`);
+        throw new Error(tx("{0} 号在每个时刻都被标成了看不见，无法识别。请重新分析，每个人至少点到一次。", neverNamed.join("、")));
       }
 
       const precheck = identityPrecheck(colourVideo ?? video, expectedPeople, clicks);
@@ -690,11 +691,11 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       setLocalStatus("success");
       const coverage = analysis.targetCoverage;
       Alert.alert(
-        analysis.formations.length ? "识别完成，请检查编号" : "能确定编号的画面太少，未生成队形",
+        analysis.formations.length ? tx("识别完成，请检查编号") : tx("能确定编号的画面太少，未生成队形"),
         (coverage ? `${describeIdentityCoverage(coverage).headline}。` : "") +
-        `生成 ${analysis.formations.length} 个队形和 ${analysis.formationTransitions.length} 段过渡。` +
-        (latestState.current.choreography.formations.length > 0 ? "原队形尚未替换。" : "") +
-        "Beta：推断的编号可能有错，发现了直接改。" +
+        tx("生成 {0} 个队形和 {1} 段过渡。", analysis.formations.length, analysis.formationTransitions.length) +
+        (latestState.current.choreography.formations.length > 0 ? tx("原队形尚未替换。") : "") +
+        tx("Beta：推断的编号可能有错，发现了直接改。") +
         describeStagePositions(latestState.current.calibration?.calibrated === true, analysis.frames),
       );
     } catch (caught) {
@@ -727,8 +728,8 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       dispatch({ type: "CANCEL_AUTO_FORMATION_ANALYSIS", payload: ticket.requestId });
       currentRequestRef.current = null;
       setLocalStatus("failed");
-      setError(VIDEO_DETECTION_UNAVAILABLE);
-      Alert.alert("自动分析暂不可用", VIDEO_DETECTION_UNAVAILABLE);
+      setError(tx(VIDEO_DETECTION_UNAVAILABLE));
+      Alert.alert(tx("自动分析暂不可用"), tx(VIDEO_DETECTION_UNAVAILABLE));
       return;
     }
     const expectedPeople = presetPeople ?? await requestExpectedPeople(isCurrent);
@@ -741,7 +742,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     const analysis = choreo.analysisPreview;
     if (!analysis || analysis.applicationStatus !== "preview") return;
     if (analysis.formations.length === 0) {
-      Alert.alert("无法应用分析", "没有可用队形，现有队形已保留。请重新分析。");
+      Alert.alert(tx("无法应用分析"), tx("没有可用队形，现有队形已保留。请重新分析。"));
       return;
     }
 
@@ -761,13 +762,13 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     }
 
     Alert.alert(
-      "替换现有队形？",
-      "应用分析结果会替换当前项目中的队形。",
+      tx("替换现有队形？"),
+      tx("应用分析结果会替换当前项目中的队形。"),
       [
-        { text: "保留现有队形", style: "cancel", onPress: () => {
+        { text: tx("保留现有队形"), style: "cancel", onPress: () => {
           if (isCurrent()) dispatch({ type: "SET_REVIEW_SOURCE", payload: "current" });
         } },
-        { text: "替换为分析结果", style: "destructive", onPress: replace },
+        { text: tx("替换为分析结果"), style: "destructive", onPress: replace },
       ],
     );
   }, [choreo.analysisPreview, choreo.sourceRevision, choreo.choreography.formations.length, dispatch]);
@@ -775,10 +776,10 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   const retry = useCallback(async () => {
     const videoInfo = choreo.videoInfo;
     if (!videoInfo) {
-      const message = "请先选择或重新关联视频。";
+      const message = tx("请先选择或重新关联视频。");
       setLocalStatus("failed");
       setError(message);
-      Alert.alert("无法重新分析", message);
+      Alert.alert(tx("无法重新分析"), message);
       return;
     }
     await run(videoInfo);

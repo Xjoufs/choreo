@@ -40,6 +40,7 @@ import {
   type PointerKind,
   type PointerPhase,
 } from "./stagePen";
+import { tx } from "../i18n/tx";
 
 /* ─── 常量 ──────────────────────────────────────────────── */
 
@@ -445,7 +446,7 @@ export default function FormationEditor({
         if (nearest) {
           if (current.workspace) {
             // 添加途中点到了已有的舞者：照旧结束添加（这一下是去选他、拖他），但要说一声，不然用户以为还在添加。
-            if (current.adding) showFlashRef.current("已结束添加：点到了已有的舞者。要继续放人，再点「舞者 → 添加舞者」");
+            if (current.adding) showFlashRef.current(tx("已结束添加：点到了已有的舞者。要继续放人，再点「舞者 → 添加舞者」"));
             setAdding(false);
           }
           if (Platform.OS === "ios" && current.hapticsEnabled) {
@@ -514,7 +515,7 @@ export default function FormationEditor({
               if (moved.some((d, i) => d.x !== drag.group[i].x || d.y !== drag.group[i].y)) current.updateDancers(moved);
             } else {
               // 松手在舞台外：放回原位（这是有意的「放弃这一下」），但要说一声，不然像是没拖动。
-              showFlashRef.current("松手在舞台外，已放回原位。要放到边上，松手时手指留在舞台里");
+              showFlashRef.current(tx("松手在舞台外，已放回原位。要放到边上，松手时手指留在舞台里"));
             }
           } else if (drag.dancer && drag.wasSelected && !drag.consumed) {
             setSelectedIds(current.selectedIds.filter(id => id !== drag.dancer!.id));
@@ -624,7 +625,7 @@ export default function FormationEditor({
       const label = dancer?.name ?? String(dancerId);
 
       if (Platform.OS === "web") {
-        const confirmed = window.confirm(`确定删除舞者 ${label}？`);
+        const confirmed = window.confirm(tx("确定删除舞者 {0}？", label));
         if (confirmed) {
           deleteDancer(dancerId);
           if (selectedDancerId === dancerId) {
@@ -632,10 +633,10 @@ export default function FormationEditor({
           }
         }
       } else {
-        Alert.alert("删除舞者", `确定删除舞者 ${label}？`, [
-          { text: "取消", style: "cancel" },
+        Alert.alert(tx("删除舞者"), tx("确定删除舞者 {0}？", label), [
+          { text: tx("取消"), style: "cancel" },
           {
-            text: "删除",
+            text: tx("删除"),
             style: "destructive",
             onPress: () => {
               deleteDancer(dancerId);
@@ -728,9 +729,9 @@ export default function FormationEditor({
     return (
       <View style={styles.container}>
         <EmptyState
-          message="请先创建一个队形"
+          message={tx("请先创建一个队形")}
           onAction={editor.addFormation}
-          actionLabel="+ 新建队形"
+          actionLabel={tx("+ 新建队形")}
         />
       </View>
     );
@@ -742,14 +743,14 @@ export default function FormationEditor({
     const selection = dancers.filter(d => selectedIds.includes(d.id));
     const previousFormation = editor.formations[editor.formations.findIndex(f => f.formationId === selectedFormationId) - 1];
     const tools = [
-      { id: "dancers", label: "舞者", icon: "account-group" },
-      { id: "positions", label: "位置", icon: "map-marker-radius-outline" },
-      { id: "presets", label: "预设", icon: "circle-outline" },
-      { id: "actions", label: "编队动作", icon: "dots-hexagon" },
-      { id: "ghosts", label: "幽灵舞者", icon: "ghost" },
-      { id: "navigation", label: "导航", icon: "chevron-right" },
-      { id: "settings", label: "设置", icon: "cog" },
-      { id: "stage", label: "舞台设置", icon: "grid" },
+      { id: "dancers", label: tx("舞者"), icon: "account-group" },
+      { id: "positions", label: tx("位置"), icon: "map-marker-radius-outline" },
+      { id: "presets", label: tx("预设"), icon: "circle-outline" },
+      { id: "actions", label: tx("编队动作"), icon: "dots-hexagon" },
+      { id: "ghosts", label: tx("幽灵舞者"), icon: "ghost" },
+      { id: "navigation", label: tx("导航"), icon: "chevron-right" },
+      { id: "settings", label: tx("设置"), icon: "cog" },
+      { id: "stage", label: tx("舞台设置"), icon: "grid" },
     ] as const;
     const activeTool = tool;
     const action = (label: string, icon: string, onPress: () => void, disabled = false, active = false) => (
@@ -778,8 +779,8 @@ export default function FormationEditor({
     }); });
     const removeSelection = () => {
       const remove = () => { editor.removeDancers(selectedIds); setSelectedIds([]); };
-      if (Platform.OS === "web") { if (window.confirm(`从当前队形删除 ${selection.length} 名舞者？可撤销。`)) remove(); }
-      else Alert.alert("删除舞者", `从当前队形删除 ${selection.length} 名舞者？可撤销。`, [{ text: "取消", style: "cancel" }, { text: "删除", style: "destructive", onPress: remove }]);
+      if (Platform.OS === "web") { if (window.confirm(tx("从当前队形删除 {0} 名舞者？可撤销。", selection.length))) remove(); }
+      else Alert.alert(tx("删除舞者"), tx("从当前队形删除 {0} 名舞者？可撤销。", selection.length), [{ text: tx("取消"), style: "cancel" }, { text: tx("删除"), style: "destructive", onPress: remove }]);
     };
     const startAdding = () => { cancelGesture(); setAdding(true); setSelectedIds([]); setTool(null); };
     pencilActionsRef.current = {
@@ -789,10 +790,10 @@ export default function FormationEditor({
       squeeze: () => setTool(current => current ? null : "dancers"),
     };
     const hoverLabel = hoverDancer && !adding && !selection.length && !selectionBox
-      ? `${hoverDancer.name === String(hoverDancer.id) ? `${hoverDancer.id} 号` : `${hoverDancer.id} 号 ${hoverDancer.name}`} · X ${hoverDancer.x.toFixed(1)} · Y ${hoverDancer.y.toFixed(1)}`
+      ? `${hoverDancer.name === String(hoverDancer.id) ? tx("{0} 号", hoverDancer.id) : tx("{0} 号 {1}", hoverDancer.id, hoverDancer.name)} · X ${hoverDancer.x.toFixed(1)} · Y ${hoverDancer.y.toFixed(1)}`
       : null;
     const next = editor.nextDancer;
-    const nextLabel = next.name === String(next.id) ? `${next.id} 号` : `${next.id} 号 ${next.name}`;
+    const nextLabel = next.name === String(next.id) ? tx("{0} 号", next.id) : tx("{0} 号 {1}", next.id, next.name);
     const selectionAction = (label: string, icon: string, onPress: () => void) => (
       <Pressable key={label} accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
         style={({ pressed }) => [workspaceStyles.selectionAction, pressed && { opacity: 0.65 }]}>
@@ -803,7 +804,7 @@ export default function FormationEditor({
         {tools.map(item => {
           const active = activeTool === item.id;
           return <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={item.label}
-            accessibilityHint="打开工具面板"
+            accessibilityHint={tx("打开工具面板")}
             accessibilityState={{ selected: active }}
             onPress={() => setTool(active ? null : item.id)}
             style={({ pressed }) => [workspaceStyles.mainAction, toolRail && workspaceStyles.mainActionRail, pressed && { opacity: 0.65 }]}>
@@ -819,19 +820,19 @@ export default function FormationEditor({
       <View style={workspaceStyles.main}>
       <View style={workspaceStyles.selectionRow}>
         <Text style={[workspaceStyles.selectionBadge, !adding && !selection.length && !selectionBox && !hoverLabel && { opacity: 0 }]}>
-          {adding ? `点舞台放下 ${nextLabel}` : selectionBox ? "拖动框选舞者" : hoverLabel ?? `${selection.length} 人已选`}
+          {adding ? tx("点舞台放下 {0}", nextLabel) : selectionBox ? tx("拖动框选舞者") : hoverLabel ?? tx("{0} 人已选", selection.length)}
         </Text>
         {/* 「结束添加」放在舞台上方这一行（高度固定）：以前加在舞台下面，一进添加模式舞台就被挤着上移。 */}
-        {adding && <Pressable accessibilityRole="button" accessibilityLabel="结束添加" onPress={() => { setAdding(false); cancelGesture(); }} style={workspaceStyles.done}><Text style={workspaceStyles.doneText}>结束添加</Text></Pressable>}
+        {adding && <Pressable accessibilityRole="button" accessibilityLabel={tx("结束添加")} onPress={() => { setAdding(false); cancelGesture(); }} style={workspaceStyles.done}><Text style={workspaceStyles.doneText}>{tx("结束添加")}</Text></Pressable>}
         {!!selection.length && !adding && <View testID="formation-selection-actions" style={workspaceStyles.selectionActions}>
-          {selection.length === 1 && selectionAction("编辑名称", "edit-3", () => { setEditingDancerId(selection[0].id); setEditName(selection[0].name); setTool("name"); })}
-          {selectionAction("选中舞者颜色", "droplet", () => setTool("colors"))}
-          {selectionAction("删除选中舞者", "trash-2", removeSelection)}
+          {selection.length === 1 && selectionAction(tx("编辑名称"), "edit-3", () => { setEditingDancerId(selection[0].id); setEditName(selection[0].name); setTool("name"); })}
+          {selectionAction(tx("选中舞者颜色"), "droplet", () => setTool("colors"))}
+          {selectionAction(tx("删除选中舞者"), "trash-2", removeSelection)}
         </View>}
       </View>
       <View testID="formation-workspace-viewport" style={workspaceStyles.viewport} onLayout={e => setViewport(e.nativeEvent.layout)}>
         <View testID="formation-stage-frame" style={{ width: workspaceWidth * zoom, height: workspaceWidth * zoom / WORKSPACE_STAGE_ASPECT, transform: [{ translateX: pan.x }, { translateY: pan.y }] }}>
-          <Text pointerEvents="none" style={workspaceStyles.backLabel}>舞台后方</Text>
+          <Text pointerEvents="none" style={workspaceStyles.backLabel}>{tx("舞台后方")}</Text>
           <View style={workspaceStyles.stage}>
             <Svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none" style={StyleSheet.absoluteFill}>
               <FormationStageBackdrop workspace grid={grid} />
@@ -852,82 +853,82 @@ export default function FormationEditor({
               onPointerDown={stagePointer("down")} onPointerMove={stagePointer("move")} onPointerUp={stagePointer("up")}
               onPointerCancel={stagePointer("cancel")} onPointerLeave={stagePointer("leave")} />
           </View>
-          <Text pointerEvents="none" style={workspaceStyles.frontLabel}>舞台前方（观众）</Text>
+          <Text pointerEvents="none" style={workspaceStyles.frontLabel}>{tx("舞台前方（观众）")}</Text>
         </View>
         {!dancers.length && !adding && <View testID="formation-empty-stage" pointerEvents="box-none" style={workspaceStyles.emptyStage}>
-          <Text style={workspaceStyles.emptyTitle}>这个队形还没有舞者</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="添加舞者" onPress={startAdding}
+          <Text style={workspaceStyles.emptyTitle}>{tx("这个队形还没有舞者")}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={tx("添加舞者")} onPress={startAdding}
             style={({ pressed }) => [workspaceStyles.emptyAction, workspaceStyles.emptyActionPrimary, pressed && { opacity: 0.7 }]}>
-            <Feather name="user-plus" size={16} color={STUDIO_COLORS.onAccent} /><Text style={workspaceStyles.emptyActionPrimaryText}>添加舞者</Text>
+            <Feather name="user-plus" size={16} color={STUDIO_COLORS.onAccent} /><Text style={workspaceStyles.emptyActionPrimaryText}>{tx("添加舞者")}</Text>
           </Pressable>
           {editor.adjacentSource && <Pressable accessibilityRole="button"
-            accessibilityLabel={`带入${editor.adjacentSource.relation === "previous" ? "上" : "下"}一个队形的全部舞者`}
+            accessibilityLabel={tx("带入{0}一个队形的全部舞者", editor.adjacentSource.relation === "previous" ? tx("上") : tx("下"))}
             onPress={editor.addDancersFromAdjacent}
             style={({ pressed }) => [workspaceStyles.emptyAction, pressed && { opacity: 0.7 }]}>
             <Feather name="copy" size={16} color={STUDIO_COLORS.accent} />
-            <Text style={workspaceStyles.emptyActionText}>带入{editor.adjacentSource.relation === "previous" ? "上" : "下"}一个队形的全部舞者（{editor.adjacentSource.formation.dancers.length} 人）</Text>
+            <Text style={workspaceStyles.emptyActionText}>{tx("带入")}{editor.adjacentSource.relation === "previous" ? tx("上") : tx("下")}{tx("一个队形的全部舞者（")}{editor.adjacentSource.formation.dancers.length} {tx("人）")}</Text>
           </Pressable>}
         </View>}
       </View>
       <View style={workspaceStyles.transport}>
         <View style={workspaceStyles.undoGroup}>
-          {[["撤销", "rotate-ccw", onUndo ?? undo, onUndo ? canUndo : editor.canUndoHere], ["重做", "rotate-cw", onRedo ?? redo, onRedo ? canRedo : editor.canRedoHere]].map(([label, icon, callback, enabled]) => <Pressable key={String(label)} accessibilityRole="button" accessibilityLabel={String(label)} disabled={!enabled} onPress={() => { if (enabled) (callback as () => void)(); }} style={workspaceStyles.iconButton}><Feather name={icon as any} size={22} color={enabled ? "white" : "rgba(247,245,240,0.28)"} /></Pressable>)}
+          {[[tx("撤销"), "rotate-ccw", onUndo ?? undo, onUndo ? canUndo : editor.canUndoHere], [tx("重做"), "rotate-cw", onRedo ?? redo, onRedo ? canRedo : editor.canRedoHere]].map(([label, icon, callback, enabled]) => <Pressable key={String(label)} accessibilityRole="button" accessibilityLabel={String(label)} disabled={!enabled} onPress={() => { if (enabled) (callback as () => void)(); }} style={workspaceStyles.iconButton}><Feather name={icon as any} size={22} color={enabled ? "white" : "rgba(247,245,240,0.28)"} /></Pressable>)}
         </View>
-        <Pressable accessibilityRole="switch" accessibilityLabel={snap ? "关闭网格吸附" : "开启网格吸附"} accessibilityState={{ checked: snap }}
+        <Pressable accessibilityRole="switch" accessibilityLabel={snap ? tx("关闭网格吸附") : tx("开启网格吸附")} accessibilityState={{ checked: snap }}
           onPress={() => setSnap(!snap)} style={({ pressed }) => [workspaceStyles.snapToggle, snap && workspaceStyles.snapToggleOn, pressed && { opacity: 0.7 }]}>
-          <Feather name="crosshair" size={16} color="white" /><Text style={workspaceStyles.snapText}>吸附{snap ? "开" : "关"}</Text>
+          <Feather name="crosshair" size={16} color="white" /><Text style={workspaceStyles.snapText}>{tx("吸附")}{snap ? tx("开") : tx("关")}</Text>
         </Pressable>
         <View style={workspaceStyles.zoomGroup}>
-          <Pressable accessibilityRole="button" accessibilityLabel="缩小舞台" onPress={() => { setZoom(Math.max(1, zoom - 0.25)); setPan({ x: 0, y: 0 }); }} style={workspaceStyles.iconButton}><Feather name="minus" size={18} color="white" /></Pressable>
-          <Text accessibilityLabel={`缩放 ${Math.round(zoom * 100)}%`} style={workspaceStyles.zoomText}>{Math.round(zoom * 100)}%</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="放大舞台" onPress={() => setZoom(Math.min(3, zoom + 0.25))} style={workspaceStyles.iconButton}><Feather name="plus" size={18} color="white" /></Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="适合屏幕" onPress={() => { setZoom(1); setPan({ x: 0, y: 0 }); }} style={workspaceStyles.iconButton}><Feather name="maximize" size={22} color="white" /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={tx("缩小舞台")} onPress={() => { setZoom(Math.max(1, zoom - 0.25)); setPan({ x: 0, y: 0 }); }} style={workspaceStyles.iconButton}><Feather name="minus" size={18} color="white" /></Pressable>
+          <Text accessibilityLabel={tx("缩放 {0}%", Math.round(zoom * 100))} style={workspaceStyles.zoomText}>{Math.round(zoom * 100)}%</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={tx("放大舞台")} onPress={() => setZoom(Math.min(3, zoom + 0.25))} style={workspaceStyles.iconButton}><Feather name="plus" size={18} color="white" /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={tx("适合屏幕")} onPress={() => { setZoom(1); setPan({ x: 0, y: 0 }); }} style={workspaceStyles.iconButton}><Feather name="maximize" size={22} color="white" /></Pressable>
         </View>
       </View>
       {/* 工具面板锚在这个容器的顶部向下展开：只会盖住提示和队形条，盖不到上面的撤销 / 重做。 */}
       <View testID="formation-tool-dock" style={[workspaceStyles.dock, toolRail && workspaceStyles.dockRail]}>
-      <Text style={[workspaceStyles.hint, !adding && !!flash && workspaceStyles.hintFlash]} numberOfLines={1}>{adding ? `点舞台上的位置放下 ${nextLabel}，放完点“结束添加”`
-        : flash ? flash : dancers.length ? "点选 · 拖动 · 长按空白框选 · 双指缩放和平移" : "这个队形还没有人：点「舞者 → 添加舞者」开始放人"}</Text>
+      <Text style={[workspaceStyles.hint, !adding && !!flash && workspaceStyles.hintFlash]} numberOfLines={1}>{adding ? tx("点舞台上的位置放下 {0}，放完点“结束添加”", nextLabel)
+        : flash ? flash : dancers.length ? tx("点选 · 拖动 · 长按空白框选 · 双指缩放和平移") : tx("这个队形还没有人：点「舞者 → 添加舞者」开始放人")}</Text>
       {formationStrip}
       {toolRail ? null : toolbar}
       {tool && <FadeInView key={activeTool ?? tool} offset={-10} testID="formation-tool-panel" style={workspaceStyles.toolPanel}>
         <ScrollView horizontal contentContainerStyle={workspaceStyles.toolsContent} keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false}>
-        <Pressable accessibilityRole="button" accessibilityLabel="关闭工具面板" onPress={() => setTool(null)} style={workspaceStyles.panelClose}><Feather name="x" size={20} color="white" /></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={tx("关闭工具面板")} onPress={() => setTool(null)} style={workspaceStyles.panelClose}><Feather name="x" size={20} color="white" /></Pressable>
         {tool === "dancers" && <>
-          {action("添加舞者", "user-plus", startAdding)}
-          {action("全选", "users", () => setSelectedIds(dancers.map(d => d.id)), !dancers.length)}
-          {action("取消选择", "x-circle", () => setSelectedIds([]), !selection.length)}
-          {action("删除选中舞者", "trash-2", removeSelection, !selection.length)}
+          {action(tx("添加舞者"), "user-plus", startAdding)}
+          {action(tx("全选"), "users", () => setSelectedIds(dancers.map(d => d.id)), !dancers.length)}
+          {action(tx("取消选择"), "x-circle", () => setSelectedIds([]), !selection.length)}
+          {action(tx("删除选中舞者"), "trash-2", removeSelection, !selection.length)}
         </>}
         {tool === "positions" && <>
-          {selection.length !== 2 && <Text style={workspaceStyles.panelNote}>{selection.length ? "交换位置 / 对调编号\n要正好选 2 位舞者" : "先在舞台上点选舞者\n交换位置要正好选 2 位"}</Text>}
+          {selection.length !== 2 && <Text style={workspaceStyles.panelNote}>{selection.length ? tx("交换位置 / 对调编号\n要正好选 2 位舞者") : tx("先在舞台上点选舞者\n交换位置要正好选 2 位")}</Text>}
           {selection.length === 1 && <Text style={workspaceStyles.coordinates}>X {selection[0].x.toFixed(2)} · Y {selection[0].y.toFixed(2)}</Text>}
-          {([ ["左", -0.5, 0, "arrow-left"], ["右", 0.5, 0, "arrow-right"], ["上", 0, -0.5, "arrow-up"], ["下", 0, 0.5, "arrow-down"] ] as const).map(([label, dx, dy, icon]) => action(`向${label}微调 0.5`, icon, () => changeSelection(d => ({ ...d, x: d.x + dx, y: d.y + dy })), !selection.length))}
-          {action("交换位置（仅此队形）", "shuffle", () => swapDancers(selection[0].id, selection[1].id, "formation"), selection.length !== 2)}
-          {action("从此起对调编号", "repeat", () => swapDancers(selection[0].id, selection[1].id, "fromHere"), selection.length !== 2)}
+          {([ [tx("左"), -0.5, 0, "arrow-left"], [tx("右"), 0.5, 0, "arrow-right"], [tx("上"), 0, -0.5, "arrow-up"], [tx("下"), 0, 0.5, "arrow-down"] ] as const).map(([label, dx, dy, icon]) => action(tx("向{0}微调 0.5", label), icon, () => changeSelection(d => ({ ...d, x: d.x + dx, y: d.y + dy })), !selection.length))}
+          {action(tx("交换位置（仅此队形）"), "shuffle", () => swapDancers(selection[0].id, selection[1].id, "formation"), selection.length !== 2)}
+          {action(tx("从此起对调编号"), "repeat", () => swapDancers(selection[0].id, selection[1].id, "fromHere"), selection.length !== 2)}
         </>}
-        {tool === "presets" && <>{selection.length < 2 && <Text style={workspaceStyles.panelNote}>{"先选至少 2 位舞者\n「舞者 → 全选」最快"}</Text>}{action("横排", "minus", () => preset("line"), selection.length < 2)}{action("竖排", "more-vertical", () => preset("column"), selection.length < 2)}{action("圆形", "circle", () => preset("circle"), selection.length < 2)}</>}
+        {tool === "presets" && <>{selection.length < 2 && <Text style={workspaceStyles.panelNote}>{tx("先选至少 2 位舞者\n「舞者 → 全选」最快")}</Text>}{action(tx("横排"), "minus", () => preset("line"), selection.length < 2)}{action(tx("竖排"), "more-vertical", () => preset("column"), selection.length < 2)}{action(tx("圆形"), "circle", () => preset("circle"), selection.length < 2)}</>}
         {tool === "actions" && <>
-          {!selection.length && <Text style={workspaceStyles.panelNote}>{"先在舞台上点选舞者\n只翻转选中的人"}</Text>}
-          {action("左右镜像", "columns", () => changeSelection(d => ({ ...d, x: 100 - d.x })), !selection.length)}
-          {action("前后镜像", "sidebar", () => changeSelection(d => ({ ...d, y: 100 - d.y })), !selection.length)}
+          {!selection.length && <Text style={workspaceStyles.panelNote}>{tx("先在舞台上点选舞者\n只翻转选中的人")}</Text>}
+          {action(tx("左右镜像"), "columns", () => changeSelection(d => ({ ...d, x: 100 - d.x })), !selection.length)}
+          {action(tx("前后镜像"), "sidebar", () => changeSelection(d => ({ ...d, y: 100 - d.y })), !selection.length)}
         </>}
         {tool === "ghosts" && <>
-          {action(ghosts ? "隐藏上一队形" : "显示上一队形", "copy", () => setGhosts(!ghosts), !previousFormation, ghosts)}
-          <Text style={workspaceStyles.panelNote}>{previousFormation ? "淡色参考上一队形\n不会修改舞者位置" : "当前是第一套队形\n还没有上一队形"}</Text>
+          {action(ghosts ? tx("隐藏上一队形") : tx("显示上一队形"), "copy", () => setGhosts(!ghosts), !previousFormation, ghosts)}
+          <Text style={workspaceStyles.panelNote}>{previousFormation ? tx("淡色参考上一队形\n不会修改舞者位置") : tx("当前是第一套队形\n还没有上一队形")}</Text>
         </>}
         {tool === "navigation" && <>
-          {action("上一队形", "chevron-left", () => onPreviousFormation?.(), !onPreviousFormation)}
-          {action("下一队形", "chevron-right", () => onNextFormation?.(), !onNextFormation)}
+          {action(tx("上一队形"), "chevron-left", () => onPreviousFormation?.(), !onPreviousFormation)}
+          {action(tx("下一队形"), "chevron-right", () => onNextFormation?.(), !onNextFormation)}
         </>}
         {tool === "settings" && <>
-          {action(hapticsEnabled ? "关闭选中震动" : "开启选中震动", "smartphone", () => setHapticsEnabled(!hapticsEnabled), false, hapticsEnabled)}
-          {onVideoPress && action("视频参考", "video", onVideoPress)}
+          {action(hapticsEnabled ? tx("关闭选中震动") : tx("开启选中震动"), "smartphone", () => setHapticsEnabled(!hapticsEnabled), false, hapticsEnabled)}
+          {onVideoPress && action(tx("视频参考"), "video", onVideoPress)}
         </>}
-        {tool === "stage" && <>{action(grid ? "隐藏网格" : "显示网格", "grid", () => setGrid(!grid), false, grid)}
-          <Text style={workspaceStyles.panelNote}>{"吸附开关在舞台下方\n打开后松手落到网格交点"}</Text></>}
-        {tool === "colors" && DANCER_COLOR_PALETTE.map(color => <Pressable key={color} accessibilityRole="button" accessibilityLabel={`设置选中颜色 ${color}`} onPress={() => setDancerColors(selection.map(d => d.id), color)} style={workspaceStyles.panelClose}><View style={[styles.colorSwatch, { backgroundColor: color }]} /></Pressable>)}
-        {tool === "name" && <><TextInput accessibilityLabel="舞者名称" style={workspaceStyles.nameInput} value={editName} onChangeText={setEditName} onSubmitEditing={() => { submitRename(); setTool(null); }} autoFocus selectTextOnFocus />{action("保存名称", "check", () => { submitRename(); setTool(null); })}</>}
+        {tool === "stage" && <>{action(grid ? tx("隐藏网格") : tx("显示网格"), "grid", () => setGrid(!grid), false, grid)}
+          <Text style={workspaceStyles.panelNote}>{tx("吸附开关在舞台下方\n打开后松手落到网格交点")}</Text></>}
+        {tool === "colors" && DANCER_COLOR_PALETTE.map(color => <Pressable key={color} accessibilityRole="button" accessibilityLabel={tx("设置选中颜色 {0}", color)} onPress={() => setDancerColors(selection.map(d => d.id), color)} style={workspaceStyles.panelClose}><View style={[styles.colorSwatch, { backgroundColor: color }]} /></Pressable>)}
+        {tool === "name" && <><TextInput accessibilityLabel={tx("舞者名称")} style={workspaceStyles.nameInput} value={editName} onChangeText={setEditName} onSubmitEditing={() => { submitRename(); setTool(null); }} autoFocus selectTextOnFocus />{action(tx("保存名称"), "check", () => { submitRename(); setTool(null); })}</>}
         </ScrollView>
       </FadeInView>}
       </View>
@@ -945,23 +946,23 @@ export default function FormationEditor({
             {String(selectedFormation.name ?? '')}
           </Text>
           <Text style={styles.dancerCount}>
-            {dancers.length} 人
+            {dancers.length} {tx("人")}
           </Text>
           <View style={styles.toolbarActions}>
             <ToolButton
               icon="copy"
-              label="复制"
+              label={tx("复制")}
               onPress={copyFormation}
             />
             <ToolButton
               icon="rotate-ccw"
-              label="撤销"
+              label={tx("撤销")}
               disabled={!canUndo}
               onPress={undo}
             />
             <ToolButton
               icon="rotate-cw"
-              label="重做"
+              label={tx("重做")}
               disabled={!canRedo}
               onPress={redo}
             />
@@ -996,7 +997,7 @@ export default function FormationEditor({
               textAnchor="middle"
               fontWeight="600"
             >
-              点击舞台添加舞者
+              {tx("点击舞台添加舞者")}
             </SvgText>
           )}
         </Svg>
@@ -1020,19 +1021,19 @@ export default function FormationEditor({
           >
             <Text style={styles.depthLabel}>
               {selectedDancer.name || selectedDancer.id}
-              {selectedDancer.depthUncertain ? " · 深度待定" : ""}
+              {selectedDancer.depthUncertain ? tx(" · 深度待定") : ""}
             </Text>
           </Pressable>
           <Text style={styles.depthLabel}>
             X {selectedDancer.x.toFixed(2)} · Y {selectedDancer.y.toFixed(2)}
           </Text>
           {([
-            ["左", -0.5, 0], ["右", 0.5, 0], ["上", 0, -0.5], ["下", 0, 0.5],
+            [tx("左"), -0.5, 0], [tx("右"), 0.5, 0], [tx("上"), 0, -0.5], [tx("下"), 0, 0.5],
           ] as const).map(([direction, dx, dy]) => (
             <Pressable
               key={direction}
               accessibilityRole="button"
-              accessibilityLabel={`向${direction}微调 0.5`}
+              accessibilityLabel={tx("向{0}微调 0.5", direction)}
               style={styles.depthBtn}
               onPress={() => moveDancer(selectedDancer.id,
                 Math.max(0, Math.min(100, selectedDancer.x + dx)) / 100,
@@ -1046,7 +1047,7 @@ export default function FormationEditor({
               <Pressable
                 key={color}
                 accessibilityRole="button"
-                accessibilityLabel={`设置舞者颜色 ${color}`}
+                accessibilityLabel={tx("设置舞者颜色 {0}", color)}
                 accessibilityState={{ selected: dancerDisplayColor(selectedDancer) === color }}
                 style={styles.colorButton}
                 onPress={() => setDancerColor(selectedDancer.id, color)}
@@ -1070,7 +1071,7 @@ export default function FormationEditor({
                   selectedDancer.depthLayer === layer && styles.depthBtnTextActive,
                 ]}
               >
-                {layer === "back" ? "后" : layer === "middle" ? "中" : "前"}
+                {layer === "back" ? tx("后") : layer === "middle" ? tx("中") : tx("前")}
               </Text>
             </Pressable>
           ))}
@@ -1081,7 +1082,7 @@ export default function FormationEditor({
       {showFooter && (
         <View style={styles.footer}>
           <Text style={styles.footerText}>
-            点击空白添加 · 拖拽移动 · {Platform.OS === "web" ? "右键" : "长按"}删除 · 点击编号改名
+            {tx("点击空白添加 · 拖拽移动 ·")} {Platform.OS === "web" ? tx("右键") : tx("长按")}{tx("删除 · 点击编号改名")}
           </Text>
         </View>
       )}
@@ -1105,7 +1106,7 @@ export default function FormationEditor({
             onBlur={submitRename}
             autoFocus
             selectTextOnFocus
-            placeholder="舞者名称"
+            placeholder={tx("舞者名称")}
           />
         </View>
       )}

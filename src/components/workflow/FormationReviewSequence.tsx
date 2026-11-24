@@ -11,6 +11,7 @@ import {
   type ReviewSequenceItem,
 } from "./reviewSequenceModel";
 import { formatTimeRange } from "../../utils/formatTime";
+import { tx } from "../../i18n/tx";
 
 export { buildReviewSequence, type ReviewSequenceItem } from "./reviewSequenceModel";
 
@@ -62,7 +63,7 @@ export default function FormationReviewSequence({
     <View style={styles.container}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="上一个队形或过渡"
+        accessibilityLabel={tx("上一个队形或过渡")}
         accessibilityState={{ disabled: atStart }}
         disabled={atStart}
         hitSlop={8}
@@ -82,9 +83,9 @@ export default function FormationReviewSequence({
           <View style={styles.transitionPage}>
             <Feather name="arrow-right" size={22} color={STUDIO_COLORS.warning} />
             <Text style={styles.transitionTitle}>
-              {names.get(item.transition.fromFormationId) ?? "上一队形"}
+              {names.get(item.transition.fromFormationId) ?? tx("上一队形")}
               {" → "}
-              {names.get(item.transition.toFormationId) ?? "下一队形"}
+              {names.get(item.transition.toFormationId) ?? tx("下一队形")}
             </Text>
             <Text style={styles.transitionTime}>
               {formatTimeRange(item.transition.startTime, item.transition.endTime)}
@@ -94,7 +95,7 @@ export default function FormationReviewSequence({
       </View>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="下一个队形或过渡"
+        accessibilityLabel={tx("下一个队形或过渡")}
         accessibilityState={{ disabled: atEnd }}
         disabled={atEnd}
         hitSlop={8}

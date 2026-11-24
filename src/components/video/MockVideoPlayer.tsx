@@ -1,9 +1,10 @@
 import { StyleSheet, Text, View } from "react-native";
+import { tx } from "../../i18n/tx";
 
 export default function MockVideoPlayer() {
   return (
     <View style={styles.container}>
-      <Text style={styles.prompt}>请导入视频</Text>
+      <Text style={styles.prompt}>{tx("请导入视频")}</Text>
     </View>
   );
 }

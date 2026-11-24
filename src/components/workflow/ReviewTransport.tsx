@@ -6,6 +6,7 @@ import { STUDIO_COLORS, STUDIO_SPACE } from "../../constants/theme";
 import { blockAtTime, type TimelineBlock } from "../../cv/formationTimeline";
 import { useEditor } from "../../state/useEditor";
 import { FormationTrack } from "../FormationMotionStage";
+import { tx } from "../../i18n/tx";
 
 export interface ReviewTransportProps {
   timeline: TimelineBlock[];
@@ -42,7 +43,7 @@ export default function ReviewTransport({ timeline, duration, canPlay, onPlayhea
     <View style={styles.row}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={editor.isPlaying ? "暂停视频" : "播放视频"}
+        accessibilityLabel={editor.isPlaying ? tx("暂停视频") : tx("播放视频")}
         accessibilityState={{ disabled: !canPlay }}
         disabled={!canPlay}
         onPress={togglePlay}
@@ -57,7 +58,7 @@ export default function ReviewTransport({ timeline, duration, canPlay, onPlayhea
           time={time}
           onSeek={(target) => dispatch({ type: "SET_CURRENT_TIME", payload: target })}
           onStep={onStep}
-          label="视频与队形时间条"
+          label={tx("视频与队形时间条")}
         />
       </View>
     </View>

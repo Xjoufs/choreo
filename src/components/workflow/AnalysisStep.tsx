@@ -7,6 +7,7 @@ import {
   STUDIO_SPACE,
 } from "../../constants/theme";
 import { useChoreography } from "../../state/useChoreography";
+import { tx } from "../../i18n/tx";
 
 export interface AnalysisStepProps {
   engineLabel: string;
@@ -22,12 +23,12 @@ export function describeAnalysisProgress(
 ): string {
   if (stage === "detecting") {
     return typeof progress === "number" && Number.isFinite(progress)
-      ? `正在逐帧找人 ${Math.round(Math.max(0, Math.min(1, progress)) * 100)}%`
-      : "正在逐帧找人";
+      ? tx("正在逐帧找人 {0}%", Math.round(Math.max(0, Math.min(1, progress)) * 100))
+      : tx("正在逐帧找人");
   }
-  if (stage === "preparing") return "正在准备点名的画面（可能要十几秒，可以随时取消）";
-  if (stage === "identifying") return "正在推断每个人的编号（可能要十几秒，可以随时取消）";
-  return "分析进行中";
+  if (stage === "preparing") return tx("正在准备点名的画面（可能要十几秒，可以随时取消）");
+  if (stage === "identifying") return tx("正在推断每个人的编号（可能要十几秒，可以随时取消）");
+  return tx("分析进行中");
 }
 
 interface StoredAnalysisMetrics {
@@ -39,8 +40,8 @@ export function deriveRunningAnalysisMetrics(
   _storedAnalysis?: StoredAnalysisMetrics,
 ) {
   return {
-    sampledFrames: "分析完成后显示",
-    detectedSlots: "分析完成后显示",
+    sampledFrames: tx("分析完成后显示"),
+    detectedSlots: tx("分析完成后显示"),
   } as const;
 }
 
@@ -51,7 +52,7 @@ export default function AnalysisStep({
   onCancel,
 }: AnalysisStepProps) {
   const { state } = useChoreography();
-  const filename = state.videoInfo?.uri.split("/").pop() ?? "当前视频";
+  const filename = state.videoInfo?.uri.split("/").pop() ?? tx("当前视频");
   const metrics = deriveRunningAnalysisMetrics();
 
   return (
@@ -59,35 +60,35 @@ export default function AnalysisStep({
       <View style={styles.reference}>
         <Feather name="video" size={24} color={STUDIO_COLORS.accent} />
         <View style={styles.referenceCopy}>
-          <Text style={styles.referenceLabel}>正在分析</Text>
+          <Text style={styles.referenceLabel}>{tx("正在分析")}</Text>
           <Text numberOfLines={1} style={styles.referenceName}>{filename}</Text>
         </View>
         <ActivityIndicator color={STUDIO_COLORS.accent} />
       </View>
 
       <View style={styles.content}>
-        <Text style={styles.eyebrow}>分析</Text>
-        <Text style={styles.title}>正在识别队形</Text>
-        <Text style={styles.subtitle}>一共三步：逐帧找人（约一分钟）→ 你来点名（最多 3 次）→ 推断编号。请留在这个页面、不要锁屏；找完人以后需要你回来点名。结果会先进入复核，不会直接替换现有队形。</Text>
+        <Text style={styles.eyebrow}>{tx("分析")}</Text>
+        <Text style={styles.title}>{tx("正在识别队形")}</Text>
+        <Text style={styles.subtitle}>{tx("一共三步：逐帧找人（约一分钟）→ 你来点名（最多 3 次）→ 推断编号。请留在这个页面、不要锁屏；找完人以后需要你回来点名。结果会先进入复核，不会直接替换现有队形。")}</Text>
 
         <View style={styles.metrics}>
-          <Metric label="识别引擎" value={engineLabel} />
-          <Metric label="已采样画面" value={metrics.sampledFrames} />
-          <Metric label="检测到的位置" value={metrics.detectedSlots} />
+          <Metric label={tx("识别引擎")} value={engineLabel} />
+          <Metric label={tx("已采样画面")} value={metrics.sampledFrames} />
+          <Metric label={tx("检测到的位置")} value={metrics.detectedSlots} />
         </View>
 
-        <View accessibilityRole="progressbar" accessibilityLabel="队形分析进行中" style={styles.progressRow}>
+        <View accessibilityRole="progressbar" accessibilityLabel={tx("队形分析进行中")} style={styles.progressRow}>
           <ActivityIndicator color={STUDIO_COLORS.accent} />
           <Text style={styles.progressText}>{describeAnalysisProgress(stage, progress)}</Text>
         </View>
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="取消分析"
+          accessibilityLabel={tx("取消分析")}
           style={({ pressed }) => [styles.cancelButton, pressed && styles.pressed]}
           onPress={onCancel}
         >
-          <Text style={styles.cancelText}>取消分析</Text>
+          <Text style={styles.cancelText}>{tx("取消分析")}</Text>
         </Pressable>
       </View>
     </View>

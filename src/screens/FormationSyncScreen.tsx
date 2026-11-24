@@ -25,6 +25,7 @@ import { useScreenLayout } from "../hooks/useScreenLayout";
 import { useChoreography } from "../state/useChoreography";
 import { useEditor } from "../state/useEditor";
 import { formatTime, formatTimeRange } from "../utils/formatTime";
+import { tx } from "../i18n/tx";
 
 export type SyncTab = "sync" | "overview";
 
@@ -162,11 +163,11 @@ export default function FormationSyncScreen() {
   };
 
   const playing = linked ? editor.isPlaying : stagePlaying;
-  const mainLabel = linked ? (playing ? "暂停" : "一起播放") : (playing ? "暂停队形" : "播放队形");
-  const linkText = !hasVideoSource ? "没有可播放的视频：只播放队形"
-    : !videoPlayable ? "视频现在放不了：只播放队形"
-      : linked ? "已联动：视频和队形一起走"
-        : `已拆开：各播各的。联动后队形回到视频的 ${formatTime(editor.currentTime)}`;
+  const mainLabel = linked ? (playing ? tx("暂停") : tx("一起播放")) : (playing ? tx("暂停队形") : tx("播放队形"));
+  const linkText = !hasVideoSource ? tx("没有可播放的视频：只播放队形")
+    : !videoPlayable ? tx("视频现在放不了：只播放队形")
+      : linked ? tx("已联动：视频和队形一起走")
+        : tx("已拆开：各播各的。联动后队形回到视频的 {0}", formatTime(editor.currentTime));
   const columns = overviewColumns(timeline.length, gridBox.width, gridBox.height - 8);
   const cardWidth = gridBox.width > 0 ? Math.floor((gridBox.width - OVERVIEW_CARD_GAP * (columns - 1)) / columns) : 0;
   // 没有视频时只有队形一栏，用不着并排。
@@ -179,15 +180,15 @@ export default function FormationSyncScreen() {
       </View>
       {!linked ? (
         <View style={styles.sideRow}>
-          <Text style={styles.sideTag}>视频</Text>
+          <Text style={styles.sideTag}>{tx("视频")}</Text>
           {videoPlayable ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={editor.isPlaying ? "暂停视频" : "播放视频"}
+            <Pressable accessibilityRole="button" accessibilityLabel={editor.isPlaying ? tx("暂停视频") : tx("播放视频")}
               style={styles.sideButton} onPress={toggleVideoPlay}>
               <Feather name={editor.isPlaying ? "pause" : "play"} size={18} color={STUDIO_COLORS.text} />
             </Pressable>
           ) : null}
           <View style={styles.sideTrack}>
-            <FormationTrack label="视频时间条" timeline={timeline} duration={duration} time={editor.currentTime}
+            <FormationTrack label={tx("视频时间条")} timeline={timeline} duration={duration} time={editor.currentTime}
               onSeek={videoPlayable ? seekVideo : undefined} />
           </View>
         </View>
@@ -196,16 +197,16 @@ export default function FormationSyncScreen() {
   ) : (
     <View style={styles.noVideo}>
       <Feather name="video-off" size={14} color={STUDIO_COLORS.muted} />
-      <Text style={styles.noVideoText}>没有可播放的视频，这一页只播放队形。</Text>
+      <Text style={styles.noVideoText}>{tx("没有可播放的视频，这一页只播放队形。")}</Text>
     </View>
   );
   const linkBar = videoPlayable ? (
     <Pressable accessibilityRole="switch" accessibilityState={{ checked: linked }}
-      accessibilityLabel={linked ? "已联动，点一下拆开" : `已拆开，点一下联动，队形会回到视频的 ${formatTime(editor.currentTime)}`}
+      accessibilityLabel={linked ? tx("已联动，点一下拆开") : tx("已拆开，点一下联动，队形会回到视频的 {0}", formatTime(editor.currentTime))}
       style={[styles.linkBar, linked && styles.linkBarOn]} onPress={toggleLink}>
       <Feather name={linked ? "link-2" : "scissors"} size={16} color={linked ? STUDIO_COLORS.text : STUDIO_COLORS.warning} />
       <Text numberOfLines={2} style={styles.linkText}>{linkText}</Text>
-      <Text style={styles.linkAction}>{linked ? "拆开" : "联动"}</Text>
+      <Text style={styles.linkAction}>{linked ? tx("拆开") : tx("联动")}</Text>
     </Pressable>
   ) : hasVideoSource ? (
     <View style={styles.linkBar}>
@@ -223,9 +224,7 @@ export default function FormationSyncScreen() {
       {showHelp ? (
         <View style={styles.help}>
           <Text style={styles.note}>
-            队形之间的移动是按两个队形的站位算出来的直线走位（虚线是路径，带编号的空心圆是要去的位置），不是视频里每一步的实际轨迹。
-            换位只画在下一个队形站定前的最后几秒；更早的空档里没有识别到站定的队形，舞台停在上一个队形。
-            右上角「镜像」把视频和队形一起左右翻转，像对着镜子跟跳；只改变显示，不改队形，这个项目会记住你的选择。
+            {tx("队形之间的移动是按两个队形的站位算出来的直线走位（虚线是路径，带编号的空心圆是要去的位置），不是视频里每一步的实际轨迹。换位只画在下一个队形站定前的最后几秒；更早的空档里没有识别到站定的队形，舞台停在上一个队形。右上角「镜像」把视频和队形一起左右翻转，像对着镜子跟跳；只改变显示，不改队形，这个项目会记住你的选择。")}
           </Text>
           <FormationLegend timeline={timeline} />
         </View>
@@ -236,12 +235,12 @@ export default function FormationSyncScreen() {
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="返回" style={styles.headerIcon}
+        <Pressable accessibilityRole="button" accessibilityLabel={tx("返回")} style={styles.headerIcon}
           onPress={() => { pauseAll(); router.back(); }}>
           <Feather name="chevron-left" size={22} color={STUDIO_COLORS.accent} />
         </Pressable>
         <View accessibilityRole="tablist" style={styles.tabs}>
-          {([["sync", "同步播放"], ["overview", "队形一览"]] as const).map(([key, label]) => (
+          {([["sync", tx("同步播放")], ["overview", tx("队形一览")]] as const).map(([key, label]) => (
             <Pressable key={key} accessibilityRole="tab" accessibilityLabel={label}
               accessibilityState={{ selected: tab === key }} onPress={() => selectTab(key)}
               style={[styles.tab, tab === key && styles.tabSelected]}>
@@ -250,12 +249,12 @@ export default function FormationSyncScreen() {
           ))}
         </View>
         <Pressable accessibilityRole="switch" accessibilityState={{ checked: mirrored }}
-          accessibilityLabel={mirrored ? "镜像已打开：视频和队形左右翻转，点一下恢复" : "镜像已关闭：点一下把视频和队形一起左右翻转"}
+          accessibilityLabel={mirrored ? tx("镜像已打开：视频和队形左右翻转，点一下恢复") : tx("镜像已关闭：点一下把视频和队形一起左右翻转")}
           style={[styles.mirrorToggle, mirrored && styles.mirrorToggleOn]} onPress={() => setMirrored(!mirrored)}>
           <Feather name="columns" size={14} color={mirrored ? STUDIO_COLORS.text : STUDIO_COLORS.muted} />
-          <Text style={[styles.mirrorText, mirrored && styles.mirrorTextOn]}>镜像</Text>
+          <Text style={[styles.mirrorText, mirrored && styles.mirrorTextOn]}>{tx("镜像")}</Text>
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel={showHelp ? "收起说明" : "看说明"}
+        <Pressable accessibilityRole="button" accessibilityLabel={showHelp ? tx("收起说明") : tx("看说明")}
           accessibilityState={{ expanded: showHelp }} style={styles.headerIcon} onPress={() => setShowHelp((value) => !value)}>
           <Feather name={showHelp ? "x" : "help-circle"} size={20} color={STUDIO_COLORS.muted} />
         </Pressable>
@@ -272,13 +271,13 @@ export default function FormationSyncScreen() {
           {sideBySide ? linkBar : null}
           <View style={styles.bottomBar}>
             <View style={styles.sideRow}>
-              {hasVideoSource && !linked ? <Text style={styles.sideTag}>队形</Text> : null}
+              {hasVideoSource && !linked ? <Text style={styles.sideTag}>{tx("队形")}</Text> : null}
               <View style={styles.sideTrack}>
-                <FormationTrack label="队形时间条" timeline={timeline} duration={duration} time={time} onSeek={seek} onStep={step} />
+                <FormationTrack label={tx("队形时间条")} timeline={timeline} duration={duration} time={time} onSeek={seek} onStep={step} />
               </View>
             </View>
             <View style={styles.transport}>
-              <Pressable accessibilityRole="button" accessibilityLabel="上一个队形" style={styles.transportButton} onPress={() => step(-1)}>
+              <Pressable accessibilityRole="button" accessibilityLabel={tx("上一个队形")} style={styles.transportButton} onPress={() => step(-1)}>
                 <Feather name="skip-back" size={18} color={STUDIO_COLORS.text} />
               </Pressable>
               <Pressable accessibilityRole="button" accessibilityLabel={mainLabel}
@@ -287,10 +286,10 @@ export default function FormationSyncScreen() {
                 <Feather name={playing ? "pause" : "play"} size={20} color={STUDIO_COLORS.text} />
                 <Text style={styles.transportText}>{mainLabel}</Text>
               </Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel="下一个队形" style={styles.transportButton} onPress={() => step(1)}>
+              <Pressable accessibilityRole="button" accessibilityLabel={tx("下一个队形")} style={styles.transportButton} onPress={() => step(1)}>
                 <Feather name="skip-forward" size={18} color={STUDIO_COLORS.text} />
               </Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel={`倍速 ${speed}×，点一下切换`} style={styles.transportButton} onPress={cycleSpeed}>
+              <Pressable accessibilityRole="button" accessibilityLabel={tx("倍速 {0}×，点一下切换", speed)} style={styles.transportButton} onPress={cycleSpeed}>
                 <Text style={styles.speedText}>{speed}×</Text>
               </Pressable>
             </View>
@@ -298,24 +297,23 @@ export default function FormationSyncScreen() {
         </View>
       ) : (
         <View style={styles.overview}>
-          <Text style={styles.sectionTitle}>整支舞 · {timeline.length} 个队形</Text>
-          <FormationTrack label="整支舞的时间条" timeline={timeline} duration={duration} time={time} onSeek={seek} onStep={step} tall />
+          <Text style={styles.sectionTitle}>{tx("整支舞 ·")} {timeline.length} {tx("个队形")}</Text>
+          <FormationTrack label={tx("整支舞的时间条")} timeline={timeline} duration={duration} time={time} onSeek={seek} onStep={step} tall />
           {showHelp || timeline.length === 0 ? null : <FormationLegend timeline={timeline} />}
           {showHelp ? (
             <View style={styles.helpInline}>
               <Text style={styles.note}>
-                时间条上方的数字是队形编号。换位只画在下一个队形站定前的最后几秒；更早的空档里没有识别到站定的队形。点一张小图去同步播放。
-                打开右上角「镜像」时，小图也是左右翻转后的样子。
+                {tx("时间条上方的数字是队形编号。换位只画在下一个队形站定前的最后几秒；更早的空档里没有识别到站定的队形。点一张小图去同步播放。打开右上角「镜像」时，小图也是左右翻转后的样子。")}
               </Text>
               <FormationLegend timeline={timeline} />
             </View>
           ) : null}
-          {timeline.length === 0 ? <Text style={styles.note}>还没有队形。先在上一页识别或手动创建。</Text> : null}
+          {timeline.length === 0 ? <Text style={styles.note}>{tx("还没有队形。先在上一页识别或手动创建。")}</Text> : null}
           <ScrollView style={styles.gridScroll} contentContainerStyle={styles.grid}
             onLayout={(event) => setGridBox({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })}>
             {cardWidth > 0 || gridBox.width === 0 ? timeline.map((block) => (
               <Pressable key={block.formationId} accessibilityRole="button"
-                accessibilityLabel={`${block.name}，${formatTimeRange(block.start, block.end)}${block.needsReview ? "，待确认" : ""}，点一下去同步播放`}
+                accessibilityLabel={tx("{0}，{1}{2}，点一下去同步播放", block.name, formatTimeRange(block.start, block.end), block.needsReview ? "，待确认" : "")}
                 style={({ pressed }) => [styles.card, cardWidth > 0 ? { width: cardWidth } : styles.cardUnmeasured,
                   moment.block?.formationId === block.formationId && moment.phase === "hold" && styles.cardCurrent, pressed && styles.pressed]}
                 onPress={() => openBlock(block)}>

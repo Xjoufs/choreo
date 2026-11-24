@@ -8,6 +8,7 @@ import {
   STUDIO_SPACE,
 } from "../../constants/theme";
 import type { ProjectFileActions } from "../../hooks/useProjectFileActions";
+import { tx } from "../../i18n/tx";
 
 interface ProjectOverflowMenuProps {
   actions: ProjectFileActions;
@@ -45,7 +46,7 @@ export default function ProjectOverflowMenu({
       <Pressable
         ref={trigger}
         accessibilityRole="button"
-        accessibilityLabel="项目菜单"
+        accessibilityLabel={tx("项目菜单")}
         accessibilityState={{ expanded }}
         style={({ pressed }) => [styles.trigger, pressed && styles.pressed]}
         onPress={toggle}
@@ -55,26 +56,26 @@ export default function ProjectOverflowMenu({
 
       {expanded ? (
         <Modal visible transparent animationType="none" onRequestClose={() => setExpanded(false)}>
-        <Pressable accessibilityRole="button" accessibilityLabel="关闭项目菜单" style={styles.backdrop} onPress={() => setExpanded(false)} />
+        <Pressable accessibilityRole="button" accessibilityLabel={tx("关闭项目菜单")} style={styles.backdrop} onPress={() => setExpanded(false)} />
         <View style={[styles.menu, anchor]} accessibilityRole="menu">
           <Text style={styles.menuNote} accessibilityRole="text">
-            {actions.saveStatus === "error" ? "未能自动保存，请重试" : "项目会自动保存在本机"}
+            {actions.saveStatus === "error" ? tx("未能自动保存，请重试") : tx("项目会自动保存在本机")}
           </Text>
           {actions.saveStatus === "error" ? (
             <MenuAction
               icon="save"
-              label="重试保存"
+              label={tx("重试保存")}
               onPress={() => void runAction(actions.save)}
             />
           ) : null}
           <MenuAction
             icon="upload"
-            label="分享项目副本（.dance）"
+            label={tx("分享项目副本（.dance）")}
             onPress={() => void runAction(actions.exportProject)}
           />
           <MenuAction
             icon="download"
-            label="打开 .dance 副本"
+            label={tx("打开 .dance 副本")}
             onPress={() => void runAction(actions.importProject)}
           />
         </View>

@@ -1,5 +1,6 @@
 import type { Formation, FormationDancer } from "../types/formation";
 import { formatTime, formatTimeRange } from "../utils/formatTime";
+import { tx } from "../i18n/tx";
 
 /**
  * 队形时间线：每个队形在哪一段时间里站定（hold）。两段之间先停在上一个队形（gap：这段没有识别到站定的队形），
@@ -202,13 +203,13 @@ export function timelineDuration(timeline: TimelineBlock[], videoDuration?: numb
 
 /** 舞台上方那一行字：站定时是队形名和起止时间；换位、空档、开场前、结束后各有各的说法。 */
 export function describeMoment(moment: StageMoment): string {
-  if (moment.phase === "before" && moment.next) return `还没到第一个队形（${formatTime(moment.next.start)} 开始）`;
-  if (moment.phase === "empty" || !moment.block) return "还没有队形";
+  if (moment.phase === "before" && moment.next) return tx("还没到第一个队形（{0} 开始）", formatTime(moment.next.start));
+  if (moment.phase === "empty" || !moment.block) return tx("还没有队形");
   if (moment.phase === "move" && moment.next) {
-    return `换位中：队形 ${moment.block.index} → 队形 ${moment.next.index}`;
+    return tx("换位中：队形 {0} → 队形 {1}", moment.block.index, moment.next.index);
   }
-  if (moment.phase === "gap") return `空档：队形 ${moment.block.index} 之后，这段没有识别到站定的队形`;
-  if (moment.phase === "after") return `最后一个队形之后（队形 ${moment.block.index} 到 ${formatTime(moment.block.end)} 结束）`;
+  if (moment.phase === "gap") return tx("空档：队形 {0} 之后，这段没有识别到站定的队形", moment.block.index);
+  if (moment.phase === "after") return tx("最后一个队形之后（队形 {0} 到 {1} 结束）", moment.block.index, formatTime(moment.block.end));
   const block = moment.block;
   return block.end > block.start ? `${block.name}　${formatTimeRange(block.start, block.end)}` : block.name;
 }
@@ -219,11 +220,11 @@ export function describeMoment(moment: StageMoment): string {
  */
 export function describePlayheadAway(moment: StageMoment): string | null {
   if (moment.phase === "hold" || moment.phase === "empty") return null;
-  if (moment.phase === "before") return moment.next ? `视频还没到第一个队形（${formatTime(moment.next.start)} 开始），下面先显示它` : null;
+  if (moment.phase === "before") return moment.next ? tx("视频还没到第一个队形（{0} 开始），下面先显示它", formatTime(moment.next.start)) : null;
   if (!moment.block) return null;
-  if (moment.phase === "move" && moment.next) return `视频此刻正在换位（队形 ${moment.block.index} → 队形 ${moment.next.index}），下面仍是队形 ${moment.block.index}`;
-  if (moment.phase === "gap") return `视频此刻没有站定的队形，下面仍是队形 ${moment.block.index}`;
-  return `视频已经在最后一个队形之后，下面仍是队形 ${moment.block.index}`;
+  if (moment.phase === "move" && moment.next) return tx("视频此刻正在换位（队形 {0} → 队形 {1}），下面仍是队形 {2}", moment.block.index, moment.next.index, moment.block.index);
+  if (moment.phase === "gap") return tx("视频此刻没有站定的队形，下面仍是队形 {0}", moment.block.index);
+  return tx("视频已经在最后一个队形之后，下面仍是队形 {0}", moment.block.index);
 }
 
 /** 上一个 / 下一个队形：换位或空档途中，"上一个"回到出发的队形，"下一个"去要到的队形。 */

@@ -6,6 +6,7 @@ import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "
 import { STUDIO_COLORS, STUDIO_SPACE } from "../../constants/theme";
 import { isPoseDebugEnabled, readPoseDebugSnapshot } from "../../native/ChoreoPose";
 import { formatPoseDebugLine, poseDebugFilePath } from "../../native/poseDebugFormat";
+import { tx } from "../../i18n/tx";
 
 const POLL_MS = 500;
 
@@ -43,16 +44,16 @@ function PoseDebugBarInner() {
         uri = file.uri;
       }
       if (!(await Sharing.isAvailableAsync())) {
-        Alert.alert("调试日志", `已保存到 ${uri}`);
+        Alert.alert(tx("调试日志"), tx("已保存到 {0}", uri));
         return;
       }
       await Sharing.shareAsync(uri, {
-        dialogTitle: "导出调试日志",
+        dialogTitle: tx("导出调试日志"),
         mimeType: "application/json",
         UTI: "public.json",
       });
     } catch (error) {
-      Alert.alert("导出失败", error instanceof Error ? error.message : String(error));
+      Alert.alert(tx("导出失败"), error instanceof Error ? error.message : String(error));
     }
   };
 
@@ -61,9 +62,9 @@ function PoseDebugBarInner() {
       <ScrollView horizontal style={styles.scroll} contentContainerStyle={styles.scrollContent}>
         <Text selectable numberOfLines={1} style={styles.text}>{line}</Text>
       </ScrollView>
-      <Pressable accessibilityRole="button" accessibilityLabel="导出调试日志"
+      <Pressable accessibilityRole="button" accessibilityLabel={tx("导出调试日志")}
         style={styles.button} onPress={() => void exportLog()}>
-        <Text style={styles.buttonText}>导出调试日志</Text>
+        <Text style={styles.buttonText}>{tx("导出调试日志")}</Text>
       </Pressable>
     </View>
   );
@@ -75,7 +76,7 @@ function safeFormat(ref?: { current: unknown }): string {
     if (ref) ref.current = snapshot;
     return formatPoseDebugLine(snapshot);
   } catch (error) {
-    return `调试：读取快照失败 ${error instanceof Error ? error.message : String(error)}`;
+    return tx("调试：读取快照失败 {0}", error instanceof Error ? error.message : String(error));
   }
 }
 

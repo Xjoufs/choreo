@@ -7,13 +7,18 @@ import { join } from "node:path";
 
 import { checkVideoPlaybackBoundary } from "../scripts/check-video-playback.mjs";
 
-const playerSource = readFileSync("src/components/video/VideoPlayer.tsx", "utf8");
-const panelSource = readFileSync("src/components/VideoPanel.tsx", "utf8");
-const guidedSource = readFileSync("src/screens/GuidedProjectEditor.tsx", "utf8");
-const videoStepSource = readFileSync("src/components/workflow/VideoStep.tsx", "utf8");
-const formationScreenSource = readFileSync("src/screens/FormationEditorScreen.tsx", "utf8");
-const storageSource = readFileSync("src/services/projectVideoStorage.ts", "utf8");
-const homeSource = readFileSync("app/index.tsx", "utf8");
+/** 2026-11-25：界面文字接上了翻译入口（tx("中文")）。看结构的断言仍按原来的写法匹配，所以先把 tx 包装去掉。 */
+const untx = (source) => source
+  .replace(/>\{tx\("([^"]*)"\)\}</g, ">$1<")
+  .replace(/=\{tx\("([^"]*)"\)\}/g, '="$1"')
+  .replace(/\btx\("([^"]*)"\)/g, '"$1"');
+const playerSource = untx(readFileSync("src/components/video/VideoPlayer.tsx", "utf8"));
+const panelSource = untx(readFileSync("src/components/VideoPanel.tsx", "utf8"));
+const guidedSource = untx(readFileSync("src/screens/GuidedProjectEditor.tsx", "utf8"));
+const videoStepSource = untx(readFileSync("src/components/workflow/VideoStep.tsx", "utf8"));
+const formationScreenSource = untx(readFileSync("src/screens/FormationEditorScreen.tsx", "utf8"));
+const storageSource = untx(readFileSync("src/services/projectVideoStorage.ts", "utf8"));
+const homeSource = untx(readFileSync("app/index.tsx", "utf8"));
 
 async function createFixture() {
   const root = await mkdtemp(join(tmpdir(), "choreostage-playback-"));

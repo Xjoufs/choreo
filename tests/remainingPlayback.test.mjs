@@ -39,6 +39,8 @@ function harness(variant, currentTime, isPlaying, panelProps = {}) {
     '../state/useChoreography': { useChoreography: () => ({ state: { videoStatus: 'loaded', videoInfo: { uri: 'file:///clip.mp4', duration: 10, width: 1920, height: 1080 } }, dispatch() {} }) },
     '../state/useEditor': { useEditor: () => ({ state: editor, dispatch: action => { editor = editorReducer(editor, action); } }) },
     '../i18n/LanguageContext': { useTranslation: () => ({ t: (_, key) => key }) },
+    '../i18n/tx': { txMark: (text) => text, tx: (text, ...values) => text.replace(/\{(\d+)\}/g, (whole, index) => values[Number(index)] === undefined ? whole : String(values[Number(index)])) },
+    '../../i18n/tx': { txMark: (text) => text, tx: (text, ...values) => text.replace(/\{(\d+)\}/g, (whole, index) => values[Number(index)] === undefined ? whole : String(values[Number(index)])) },
     '../types': { MOCK_VIDEO_INFO: { duration: 65 } },
     '../utils/formatTime': load('src/utils/formatTime.ts', {}),
     './video/VideoPlayer': { __esModule: true, default: 'VideoPlayer' },

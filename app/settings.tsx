@@ -8,6 +8,7 @@ import { Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from "rea
 import { STUDIO_COLORS } from "../src/constants/theme";
 import { ENGLISH_READY, useLanguage, type LanguagePreference } from "../src/i18n/LanguageContext";
 import { READABLE_MAX_WIDTH } from "../src/utils/screenLayout";
+import { tx } from "../src/i18n/tx";
 
 const OPTIONS: { value: LanguagePreference; tKey: string }[] = [
   { value: "system", tKey: "option_system" },
@@ -60,7 +61,7 @@ export default function SettingsScreen() {
           // 英文还没翻译完：不摆一个选了也基本没变化的开关，只说明现在的语言。
           <View style={styles.card}>
             <View style={styles.option}>
-              <Text style={styles.optionText}>简体中文</Text>
+              <Text style={styles.optionText}>{tx("简体中文")}</Text>
             </View>
           </View>
         )}
@@ -78,7 +79,7 @@ export default function SettingsScreen() {
 
         {/* Footer */}
         <Text style={styles.footer}>
-          {ENGLISH_READY ? "" : "英文界面还在翻译，完成后会在这里提供选择。"}
+          {ENGLISH_READY ? "" : tx("英文界面还在翻译，完成后会在这里提供选择。")}
         </Text>
       </ScrollView>
     </SafeAreaView>

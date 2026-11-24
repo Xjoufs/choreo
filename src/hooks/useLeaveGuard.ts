@@ -4,6 +4,7 @@ import { Alert } from "react-native";
 
 import { useChoreography } from "../state/useChoreography";
 import { hasProjectContent, hasUnsavedProjectChanges } from "../state/projectDraft";
+import { tx } from "../i18n/tx";
 
 export interface LeaveGuardOptions {
   /** 最后一次写盘（自动保存那一份）。成功返回 true。 */
@@ -44,16 +45,16 @@ export function useLeaveGuard({ save, busyMessage = null }: LeaveGuardOptions): 
         leave();
         return;
       }
-      Alert.alert("未能保存", "最近的修改没能存到本机，现在离开会丢失这些修改。", [
-        { text: "留下", style: "cancel" },
-        { text: "仍然离开", style: "destructive", onPress: leave },
+      Alert.alert(tx("未能保存"), tx("最近的修改没能存到本机，现在离开会丢失这些修改。"), [
+        { text: tx("留下"), style: "cancel" },
+        { text: tx("仍然离开"), style: "destructive", onPress: leave },
       ]);
     };
     const busy = latest.current.busyMessage;
     if (busy) {
-      Alert.alert("确定离开吗？", busy, [
-        { text: "留下", style: "cancel" },
-        { text: "离开", style: "destructive", onPress: () => void flushThenLeave() },
+      Alert.alert(tx("确定离开吗？"), busy, [
+        { text: tx("留下"), style: "cancel" },
+        { text: tx("离开"), style: "destructive", onPress: () => void flushThenLeave() },
       ]);
       return;
     }

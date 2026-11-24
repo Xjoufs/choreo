@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { StyleSheet, View, type GestureResponderEvent, type LayoutChangeEvent } from "react-native";
 
 import { trackPointerX, trackTimeAt } from "../../cv/formationTimeline";
+import { tx } from "../../i18n/tx";
 
 interface CompactScrubberProps {
   time: number;
@@ -29,7 +30,7 @@ export default function CompactScrubber({ time, duration, onSeek }: CompactScrub
       ref={track}
       testID="compact-video-scrubber"
       accessibilityRole="adjustable"
-      accessibilityLabel="视频进度，点一下或拖动跳到那个时刻"
+      accessibilityLabel={tx("视频进度，点一下或拖动跳到那个时刻")}
       accessibilityValue={{ min: 0, max: Math.round(duration), now: Math.round(time) }}
       style={styles.touch}
       onLayout={(event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width)}

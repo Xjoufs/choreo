@@ -35,6 +35,7 @@ import { useEditorDispatch } from "../src/state/useEditor";
 import { projectDraftFingerprint } from "../src/state/projectDraft";
 import type { VideoInfo } from "../src/types/video";
 import { READABLE_MAX_WIDTH } from "../src/utils/screenLayout";
+import { tx } from "../src/i18n/tx";
 
 function parseSavedTimestamp(value: string | undefined): number {
   if (!value) return Date.now();
@@ -46,7 +47,7 @@ function parseSavedTimestamp(value: string | undefined): number {
 
 function formatSavedDate(value: string): string {
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "最近编辑";
+  if (Number.isNaN(date.getTime())) return tx("最近编辑");
   return date.toLocaleDateString("zh-CN", {
     month: "numeric",
     day: "numeric",
@@ -54,11 +55,11 @@ function formatSavedDate(value: string): string {
 }
 
 function projectStatus(project: SavedProjectListEntry): string {
-  if (project.summary.unreadable) return "无法读取项目";
+  if (project.summary.unreadable) return tx("无法读取项目");
   if (project.summary.hasFormations) {
-    return project.summary.hasPreview ? "可继续编辑 · 有待采用预览" : "可继续编辑";
+    return project.summary.hasPreview ? tx("可继续编辑 · 有待采用预览") : tx("可继续编辑");
   }
-  return project.summary.hasPreview ? "待采用预览" : "尚未创建队形";
+  return project.summary.hasPreview ? tx("待采用预览") : tx("尚未创建队形");
 }
 
 function ProjectThumbnail({ project }: { project: SavedProjectListEntry }) {
@@ -66,7 +67,7 @@ function ProjectThumbnail({ project }: { project: SavedProjectListEntry }) {
     <FormationViewerStage dancers={project.summary.formation.dancers} />
   ) : (
     <View style={styles.emptyThumbnail}>
-      <Text style={styles.emptyText}>{project.summary.unreadable ? "无法读取" : "暂无队形"}</Text>
+      <Text style={styles.emptyText}>{project.summary.unreadable ? tx("无法读取") : tx("暂无队形")}</Text>
     </View>
   );
 }
@@ -158,21 +159,21 @@ export default function HomeScreen() {
       return;
     }
     if (result.status === "permission_denied") {
-      Alert.alert("需要相册权限", "请在系统设置中允许 ChoreoStage 读取视频。");
+      Alert.alert(tx("需要相册权限"), tx("请在系统设置中允许 ChoreoStage 读取视频。"));
     } else if (result.status === "load_failed") {
-      Alert.alert("视频读取失败", "请重新选择一个本地视频。");
+      Alert.alert(tx("视频读取失败"), tx("请重新选择一个本地视频。"));
     }
   };
 
   /** 删除一个存着的项目：先问清楚（删了找不回来），删完留在首页，列表当场更新。 */
   const handleDeleteProject = async (project: SavedProjectListEntry) => {
-    const title = `删除“${project.title}”？`;
-    const detail = "项目里的队形和识别结果会一起删掉，删除后找不回来。相册里的原视频不受影响。";
+    const title = tx("删除“{0}”？", project.title);
+    const detail = tx("项目里的队形和识别结果会一起删掉，删除后找不回来。相册里的原视频不受影响。");
     const confirmed = Platform.OS === "web"
       ? Boolean(globalThis.confirm?.(`${title}\n${detail}`))
       : await new Promise<boolean>((resolve) => Alert.alert(title, detail, [
-          { text: "取消", style: "cancel", onPress: () => resolve(false) },
-          { text: "删除", style: "destructive", onPress: () => resolve(true) },
+          { text: tx("取消"), style: "cancel", onPress: () => resolve(false) },
+          { text: tx("删除"), style: "destructive", onPress: () => resolve(true) },
         ], { cancelable: true, onDismiss: () => resolve(false) }));
     if (!confirmed) return;
     projectRequest.current += 1;
@@ -187,7 +188,7 @@ export default function HomeScreen() {
         } });
       }
     } catch {
-      Alert.alert("删除失败", "项目没有删掉，请再试一次。");
+      Alert.alert(tx("删除失败"), tx("项目没有删掉，请再试一次。"));
     }
     await refreshProjects();
   };
@@ -255,7 +256,7 @@ export default function HomeScreen() {
     router.push("/editor");
     } catch {
       if (request !== projectRequest.current) return;
-      Alert.alert("项目读取失败", "项目内容未更改，请返回首页重试。");
+      Alert.alert(tx("项目读取失败"), tx("项目内容未更改，请返回首页重试。"));
     }
   };
 
@@ -274,11 +275,11 @@ export default function HomeScreen() {
         <View style={styles.topBar}>
           <View>
             <Text style={styles.brand}>ChoreoStage</Text>
-            <Text style={styles.brandHint}>编舞工作室</Text>
+            <Text style={styles.brandHint}>{tx("编舞工作室")}</Text>
           </View>
           <PressableScale
             accessibilityRole="button"
-            accessibilityLabel="打开设置"
+            accessibilityLabel={tx("打开设置")}
             onPress={() => router.push("/settings")}
             style={styles.iconButton}
           >
@@ -295,14 +296,14 @@ export default function HomeScreen() {
         >
           <StageArtwork />
           <View style={styles.heroCopy}>
-            <Text style={styles.heroTitle}>把视频变成队形</Text>
+            <Text style={styles.heroTitle}>{tx("把视频变成队形")}</Text>
             <Text style={styles.heroSubtitle}>
-              自动拆解关键队形与过渡，再由你确认和调整。
+              {tx("自动拆解关键队形与过渡，再由你确认和调整。")}
             </Text>
           </View>
           <PressableScale
             accessibilityRole="button"
-            accessibilityLabel="导入舞蹈视频并创建项目"
+            accessibilityLabel={tx("导入舞蹈视频并创建项目")}
             disabled={importDisabled}
             onPress={handleNewProject}
             style={[styles.primaryButton, importDisabled && styles.primaryButtonDisabled]}
@@ -313,7 +314,7 @@ export default function HomeScreen() {
               <Feather name="plus" size={19} color={STUDIO_COLORS.onAccent} />
             )}
             <Text style={styles.primaryButtonText}>
-              {isLoading ? "正在打开相册…" : "导入舞蹈视频"}
+              {isLoading ? tx("正在打开相册…") : tx("导入舞蹈视频")}
             </Text>
             {!isLoading && (
               <Feather name="arrow-up-right" size={18} color={STUDIO_COLORS.onAccent} />
@@ -321,22 +322,22 @@ export default function HomeScreen() {
           </PressableScale>
           <PressableScale
             accessibilityRole="button"
-            accessibilityLabel="手工创建项目"
+            accessibilityLabel={tx("手工创建项目")}
             onPress={() => handleCreateEditableProject("manual")}
             style={styles.manualButton}
           >
             <Feather name="edit-3" size={17} color={STUDIO_COLORS.text} />
-            <Text style={styles.manualButtonText}>手工创建</Text>
+            <Text style={styles.manualButtonText}>{tx("手工创建")}</Text>
           </PressableScale>
           {/* 别人发来的 .dance：在首页直接打开，不用先建一个项目再从它的菜单里找。 */}
           <PressableScale
             accessibilityRole="button"
-            accessibilityLabel="打开 .dance 项目文件"
+            accessibilityLabel={tx("打开 .dance 项目文件")}
             onPress={async () => { if (await projectActions.importProject()) router.push("/editor"); }}
             style={styles.manualButton}
           >
             <Feather name="download" size={17} color={STUDIO_COLORS.text} />
-            <Text style={styles.manualButtonText}>打开 .dance 文件</Text>
+            <Text style={styles.manualButtonText}>{tx("打开 .dance 文件")}</Text>
           </PressableScale>
         </LinearGradient>
         </FadeInView>
@@ -344,21 +345,21 @@ export default function HomeScreen() {
         <FadeInView index={1}>
 
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>最近项目</Text>
+          <Text style={styles.sectionTitle}>{tx("最近项目")}</Text>
           {savedProjects.length > 0 && (
-            <Text style={styles.sectionCount}>{savedProjects.length} 个</Text>
+            <Text style={styles.sectionCount}>{savedProjects.length} {tx("个")}</Text>
           )}
         </View>
 
-        {projectsLoading && <ActivityIndicator accessibilityLabel="正在加载项目" color={STUDIO_COLORS.accent} />}
+        {projectsLoading && <ActivityIndicator accessibilityLabel={tx("正在加载项目")} color={STUDIO_COLORS.accent} />}
         {projectsError && (
           <View style={styles.emptyProjects}>
             <View style={styles.emptyCopy}>
-              <Text style={styles.emptyTitle}>项目列表读取失败</Text>
-              <Text style={styles.emptyText}>已保存的项目没有被更改。</Text>
+              <Text style={styles.emptyTitle}>{tx("项目列表读取失败")}</Text>
+              <Text style={styles.emptyText}>{tx("已保存的项目没有被更改。")}</Text>
             </View>
-            <PressableScale accessibilityRole="button" accessibilityLabel="重试加载项目" onPress={refreshProjects} style={styles.manualButton}>
-              <Text style={styles.manualButtonText}>重试</Text>
+            <PressableScale accessibilityRole="button" accessibilityLabel={tx("重试加载项目")} onPress={refreshProjects} style={styles.manualButton}>
+              <Text style={styles.manualButtonText}>{tx("重试")}</Text>
             </PressableScale>
           </View>
         )}
@@ -366,7 +367,7 @@ export default function HomeScreen() {
           <>
             <PressableScale
               accessibilityRole="button"
-              accessibilityLabel={`打开项目 ${featuredProject.title}`}
+              accessibilityLabel={tx("打开项目 {0}", featuredProject.title)}
               onPress={() => handleLoadProject(featuredProject.id)}
               pressedScale={0.98}
             style={styles.featuredProject}
@@ -389,9 +390,9 @@ export default function HomeScreen() {
                 </Text>
                 <View style={styles.featuredMetaRow}>
                   <Text style={styles.featuredMeta}>
-                    {featuredProject.dancerCount} 人 · {formatSavedDate(featuredProject.savedAt)}
+                    {featuredProject.dancerCount} {tx("人 ·")} {formatSavedDate(featuredProject.savedAt)}
                   </Text>
-                  <PressableScale accessibilityRole="button" accessibilityLabel={`删除项目 ${featuredProject.title}`}
+                  <PressableScale accessibilityRole="button" accessibilityLabel={tx("删除项目 {0}", featuredProject.title)}
                     onPress={() => handleDeleteProject(featuredProject)} style={styles.projectDelete}>
                     <Feather name="trash-2" size={17} color={STUDIO_COLORS.muted} />
                   </PressableScale>
@@ -406,7 +407,7 @@ export default function HomeScreen() {
                   <PressableScale
                     pressedScale={0.98}
                     accessibilityRole="button"
-                    accessibilityLabel={`打开项目 ${project.title}`}
+                    accessibilityLabel={tx("打开项目 {0}", project.title)}
                     onPress={() => handleLoadProject(project.id)}
                     style={styles.projectRow}
                   >
@@ -418,11 +419,11 @@ export default function HomeScreen() {
                         {project.title}
                       </Text>
                       <Text style={styles.projectMeta}>
-                        {project.dancerCount} 人 · {formatSavedDate(project.savedAt)}
+                        {project.dancerCount} {tx("人 ·")} {formatSavedDate(project.savedAt)}
                       </Text>
                       <Text style={styles.projectMeta}>{projectStatus(project)}</Text>
                     </View>
-                    <PressableScale accessibilityRole="button" accessibilityLabel={`删除项目 ${project.title}`}
+                    <PressableScale accessibilityRole="button" accessibilityLabel={tx("删除项目 {0}", project.title)}
                       onPress={() => handleDeleteProject(project)} style={styles.projectDelete}>
                       <Feather name="trash-2" size={17} color={STUDIO_COLORS.muted} />
                     </PressableScale>
@@ -435,7 +436,7 @@ export default function HomeScreen() {
         ) : !projectsLoading && !projectsError ? (
           <PressableScale
             accessibilityRole="button"
-            accessibilityLabel="导入第一段舞蹈视频"
+            accessibilityLabel={tx("导入第一段舞蹈视频")}
             disabled={importDisabled}
             onPress={handleNewProject}
             style={[styles.emptyProjects, importDisabled && styles.emptyProjectsDisabled]}
@@ -444,8 +445,8 @@ export default function HomeScreen() {
               <Feather name="film" size={20} color={STUDIO_COLORS.accent} />
             </View>
             <View style={styles.emptyCopy}>
-              <Text style={styles.emptyTitle}>还没有保存的项目</Text>
-              <Text style={styles.emptyText}>导入第一段视频，开始标记队形。</Text>
+              <Text style={styles.emptyTitle}>{tx("还没有保存的项目")}</Text>
+              <Text style={styles.emptyText}>{tx("导入第一段视频，开始标记队形。")}</Text>
             </View>
             <Feather name="plus" size={20} color={STUDIO_COLORS.muted} />
           </PressableScale>
@@ -454,11 +455,11 @@ export default function HomeScreen() {
 
         <FadeInView index={2}>
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>先看看怎么用</Text>
+          <Text style={styles.sectionTitle}>{tx("先看看怎么用")}</Text>
         </View>
         <PressableScale
           accessibilityRole="button"
-          accessibilityLabel="打开群舞队形示例项目"
+          accessibilityLabel={tx("打开群舞队形示例项目")}
           onPress={() => handleCreateEditableProject("demo")}
           pressedScale={0.98}
             style={styles.demoCard}
@@ -468,12 +469,12 @@ export default function HomeScreen() {
           </View>
           <View style={styles.projectCopy}>
             <View style={styles.demoTitleRow}>
-              <Text style={styles.projectTitle}>群舞队形练习</Text>
+              <Text style={styles.projectTitle}>{tx("群舞队形练习")}</Text>
               <View style={styles.demoBadge}>
-                <Text style={styles.demoBadgeText}>示例</Text>
+                <Text style={styles.demoBadgeText}>{tx("示例")}</Text>
               </View>
             </View>
-            <Text style={styles.projectMeta}>6 人 · 可直接拖动和编辑</Text>
+            <Text style={styles.projectMeta}>{tx("6 人 · 可直接拖动和编辑")}</Text>
           </View>
           <Feather name="arrow-up-right" size={19} color={STUDIO_COLORS.muted} />
         </PressableScale>
@@ -481,8 +482,8 @@ export default function HomeScreen() {
 
         <Text style={styles.footerText}>
           {Platform.OS === "web"
-            ? "Windows 仅用于检查共享界面布局"
-            : "适合固定机位、全舞台基本可见的视频"}
+            ? tx("Windows 仅用于检查共享界面布局")
+            : tx("适合固定机位、全舞台基本可见的视频")}
         </Text>
       </ScrollView>
     </SafeAreaView>

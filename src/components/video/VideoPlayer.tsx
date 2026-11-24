@@ -18,6 +18,7 @@ import {
   type VideoPlaybackEvent,
   type VideoPlaybackState,
 } from "./videoPlaybackState";
+import { tx } from "../../i18n/tx";
 
 export type { VideoPlaybackState } from "./videoPlaybackState";
 
@@ -111,7 +112,7 @@ export default function VideoPlayer({
     } else if (status === "error") {
       applyPlaybackEvent({
         type: "error",
-        message: error?.message ?? "视频无法解码，请重新关联或转换视频。",
+        message: error?.message ?? tx("视频无法解码，请重新关联或转换视频。"),
       });
     }
   });
@@ -140,7 +141,7 @@ export default function VideoPlayer({
       if (!shouldReportRetryFailure(retryLifecycle, retryAttempt)) return;
       onPlaybackStateChange?.({
         status: "error",
-        message: error instanceof Error ? error.message : "视频重新加载失败，请重新关联视频。",
+        message: error instanceof Error ? error.message : tx("视频重新加载失败，请重新关联视频。"),
       });
     });
   }, [hasVideo, onPlaybackStateChange, player, reloadRequest, retryLifecycle, uri]);

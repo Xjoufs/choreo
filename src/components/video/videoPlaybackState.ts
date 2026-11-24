@@ -1,3 +1,4 @@
+import { tx, txMark } from "../../i18n/tx";
 export type VideoPlaybackState =
   | { status: "loading" }
   | { status: "ready"; hasVideoTrack: boolean }
@@ -43,7 +44,7 @@ export interface PlaybackTransition {
   duration?: number;
 }
 
-const NO_VIDEO_TRACK_MESSAGE = "视频文件没有可播放的画面轨道。";
+const NO_VIDEO_TRACK_MESSAGE = txMark("视频文件没有可播放的画面轨道。");
 
 export function createPlaybackEventState(uri: string | null): PlaybackEventState {
   return { uri, trackState: "pending", firstFrameRendered: false };
@@ -137,7 +138,7 @@ export function shouldReportRetryFailure(
 
 function playbackStateForEventState(state: PlaybackEventState): VideoPlaybackState {
   if (state.trackState === "missing") {
-    return { status: "error", message: NO_VIDEO_TRACK_MESSAGE };
+    return { status: "error", message: tx(NO_VIDEO_TRACK_MESSAGE) };
   }
   if (state.trackState === "pending" || !state.firstFrameRendered) {
     return { status: "loading" };

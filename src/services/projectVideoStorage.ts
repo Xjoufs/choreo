@@ -9,6 +9,7 @@ import {
   isSafeProjectVideoMediaPath,
   PROJECT_MEDIA_DIRECTORY,
 } from "./projectVideoReference";
+import { tx } from "../i18n/tx";
 
 export type ResolvedProjectVideo =
   | { status: "ready"; uri: string; mediaPath: string }
@@ -48,16 +49,16 @@ export function resolveProjectVideo(
 ): ResolvedProjectVideo {
   if (mediaPath) {
     if (!isSafeProjectVideoMediaPath(mediaPath)) {
-      return { status: "relink", message: "项目中的视频路径无效，请重新关联视频。" };
+      return { status: "relink", message: tx("项目中的视频路径无效，请重新关联视频。") };
     }
 
     try {
       const file = new File(Paths.document, mediaPath);
       return file.exists
         ? { status: "ready", uri: file.uri, mediaPath }
-        : { status: "relink", message: "项目视频已移动或删除，请重新关联视频。" };
+        : { status: "relink", message: tx("项目视频已移动或删除，请重新关联视频。") };
     } catch {
-      return { status: "relink", message: "项目中的视频路径无效，请重新关联视频。" };
+      return { status: "relink", message: tx("项目中的视频路径无效，请重新关联视频。") };
     }
   }
 
@@ -66,7 +67,7 @@ export function resolveProjectVideo(
     try {
       const source = new File(legacyUri);
       if (!source.exists) {
-        return { status: "relink", message: "旧项目的视频已失效，请重新关联视频。" };
+        return { status: "relink", message: tx("旧项目的视频已失效，请重新关联视频。") };
       }
 
       const migratedMediaPath = createProjectVideoMediaPath(Date.now(), legacyExtension);
@@ -77,11 +78,11 @@ export function resolveProjectVideo(
 
       return { status: "ready", uri: destination.uri, mediaPath: migratedMediaPath };
     } catch {
-      return { status: "relink", message: "旧项目的视频无法迁移，请重新关联视频。" };
+      return { status: "relink", message: tx("旧项目的视频无法迁移，请重新关联视频。") };
     }
   }
 
-  return { status: "relink", message: "此项目未包含视频文件，请重新关联视频。" };
+  return { status: "relink", message: tx("此项目未包含视频文件，请重新关联视频。") };
 }
 
 function getLegacyVideoExtension(

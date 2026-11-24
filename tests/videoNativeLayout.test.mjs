@@ -15,7 +15,7 @@ function loadStyles(filename) {
   }).outputText;
   new Function("require", "exports", output)((specifier) => specifier === "react-native"
     ? { StyleSheet: { create(value) { styles = value; return value; } } }
-    : {}, {});
+    : specifier.endsWith("i18n/tx") ? { tx: (text) => text, txMark: (text) => text } : {}, {});
   return styles;
 }
 

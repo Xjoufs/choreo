@@ -6,15 +6,16 @@ import {
   STUDIO_SPACE,
 } from "../../constants/theme";
 import type { GuidedProjectPhase } from "../../workflow/guidedProjectFlow";
+import { tx, txMark } from "../../i18n/tx";
 
 interface WorkflowProgressProps {
   phase: GuidedProjectPhase;
 }
 
 const STEPS: Array<{ phase: GuidedProjectPhase; label: string }> = [
-  { phase: "video", label: "视频" },
-  { phase: "analysis", label: "分析" },
-  { phase: "review", label: "复核" },
+  { phase: "video", label: txMark("视频") },
+  { phase: "analysis", label: txMark("分析") },
+  { phase: "review", label: txMark("复核") },
 ];
 
 export default function WorkflowProgress({ phase }: WorkflowProgressProps) {
@@ -23,12 +24,12 @@ export default function WorkflowProgress({ phase }: WorkflowProgressProps) {
   return (
     <View
       accessibilityRole="progressbar"
-      accessibilityLabel="项目进度"
+      accessibilityLabel={tx("项目进度")}
       accessibilityValue={{
         min: 1,
         max: 3,
         now: currentIndex + 1,
-        text: `第 ${currentIndex + 1} 步，共 3 步：${STEPS[currentIndex].label}`,
+        text: tx("第 {0} 步，共 3 步：{1}", currentIndex + 1, tx(STEPS[currentIndex].label)),
       }}
       style={styles.container}
     >
@@ -53,7 +54,7 @@ export default function WorkflowProgress({ phase }: WorkflowProgressProps) {
               </Text>
             </View>
             <Text style={[styles.label, isCurrent && styles.labelActive]}>
-              {step.label}
+              {tx(step.label)}
             </Text>
             {index < STEPS.length - 1 ? (
               <View style={[styles.line, isComplete && styles.lineActive]} />

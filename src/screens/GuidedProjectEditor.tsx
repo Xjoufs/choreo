@@ -30,9 +30,10 @@ import { withoutFormation } from "../cv/identityAnalysis";
 import { deriveGuidedProjectPhase } from "../workflow/guidedProjectFlow";
 import { queueEditorEntryNotice } from "./editorEntryNotice";
 import { areValidCalibrationCorners } from "../utils/stageCoords";
+import { tx, txMark } from "../i18n/tx";
 
 /** 手动改过队形以后就不能再整体对调编号，所以进编辑之前提醒一次。 */
-const SWAP_BEFORE_EDIT = "如果有人的编号从某一刻起串了，请先用「对调两个编号」改好再编辑：手动改过队形之后就不能整体对调了。";
+const SWAP_BEFORE_EDIT = txMark("如果有人的编号从某一刻起串了，请先用「对调两个编号」改好再编辑：手动改过队形之后就不能整体对调了。");
 
 export default function GuidedProjectEditor() {
   const editorDispatch = useEditorDispatch();
@@ -46,7 +47,7 @@ export default function GuidedProjectEditor() {
   const analysisBusy = analysis.status === "running" || Boolean(analysis.anchorNaming);
   const allowLeave = useLeaveGuard({
     save: projectActions.save,
-    busyMessage: analysisBusy ? "识别还没完成。现在离开会中止识别，已经标记的编号不会保留。" : null,
+    busyMessage: analysisBusy ? tx("识别还没完成。现在离开会中止识别，已经标记的编号不会保留。") : null,
   });
   const [calibrationMode, setCalibrationMode] = useState(false);
   const [calibrationPoints, setCalibrationPoints] = useState<StagePoint[]>([]);
@@ -121,16 +122,16 @@ export default function GuidedProjectEditor() {
     };
     if (choreo.choreography.formations.length === 0) {
       // 作品里还没有队形，没有东西会丢，所以不拦着问；但「采用」这一步替用户做了，进编辑页时说一声。
-      queueEditorEntryNotice("已采用识别出的队形，现在改的就是作品里的队形了");
+      queueEditorEntryNotice(tx("已采用识别出的队形，现在改的就是作品里的队形了"));
       adopt();
       return;
     }
     Alert.alert(
-      "先采用这些队形，再编辑",
-      `识别出的队形现在还是预览。采用后，当前作品里的 ${choreo.choreography.formations.length} 个队形会被这些队形替换，替换后找不回来（想保留请点取消），然后打开你选的这个队形。${SWAP_BEFORE_EDIT}`,
+      tx("先采用这些队形，再编辑"),
+      tx("识别出的队形现在还是预览。采用后，当前作品里的 {0} 个队形会被这些队形替换，替换后找不回来（想保留请点取消），然后打开你选的这个队形。{1}", choreo.choreography.formations.length, tx(SWAP_BEFORE_EDIT)),
       [
-        { text: "取消", style: "cancel" },
-        { text: "采用并编辑", onPress: adopt },
+        { text: tx("取消"), style: "cancel" },
+        { text: tx("采用并编辑"), onPress: adopt },
       ],
     );
   };
@@ -140,7 +141,7 @@ export default function GuidedProjectEditor() {
     const preview = choreo.reviewSource === "preview" ? choreo.analysisPreview : null;
     const inPreview = Boolean(preview && preview.applicationStatus === "preview");
     const name = (inPreview ? preview!.formations : choreo.choreography.formations)
-      .find((formation) => formation.formationId === formationId)?.name ?? "这个队形";
+      .find((formation) => formation.formationId === formationId)?.name ?? tx("这个队形");
     const remove = () => {
       if (inPreview) {
         const next = withoutFormation(preview!, formationId);
@@ -155,21 +156,21 @@ export default function GuidedProjectEditor() {
     };
     // 复核页没有撤销按钮，删完当场给一条撤销的路。
     const offerUndo = (undo: () => void) => Alert.alert(
-      `已删掉“${name}”`,
-      "删错了可以马上撤销。",
-      [{ text: "好", style: "cancel" }, { text: "撤销", onPress: undo }],
+      tx("已删掉“{0}”", name),
+      tx("删错了可以马上撤销。"),
+      [{ text: tx("好"), style: "cancel" }, { text: tx("撤销"), onPress: undo }],
     );
     // 作品里只剩这一个队形时不给删：删了作品就空了，会被送回「准备舞蹈视频」页，舞者和名字都找不回来。
     const onlyOne = !inPreview && choreo.choreography.formations.length <= 1;
     Alert.alert(
-      "这个队形不对",
+      tx("这个队形不对"),
       onlyOne
-        ? "可以打开编辑把它改对。它是作品里唯一的队形，所以不能删。"
-        : "可以打开编辑把它改对，也可以直接删掉这个队形。",
+        ? tx("可以打开编辑把它改对。它是作品里唯一的队形，所以不能删。")
+        : tx("可以打开编辑把它改对，也可以直接删掉这个队形。"),
       [
-        { text: "取消", style: "cancel" },
-        { text: "去改这个队形", onPress: () => editFormation(formationId) },
-        ...(onlyOne ? [] : [{ text: "删掉这个队形", style: "destructive" as const, onPress: remove }]),
+        { text: tx("取消"), style: "cancel" },
+        { text: tx("去改这个队形"), onPress: () => editFormation(formationId) },
+        ...(onlyOne ? [] : [{ text: tx("删掉这个队形"), style: "destructive" as const, onPress: remove }]),
       ],
     );
   };
@@ -189,14 +190,14 @@ export default function GuidedProjectEditor() {
     const preview = choreo.reviewSource === "preview" && choreo.analysisPreview?.applicationStatus === "preview"
       ? choreo.analysisPreview : null;
     const explain = (failure: SnapshotFailure) => Alert.alert(
-      "这一刻存不了",
+      tx("这一刻存不了"),
       failure === "not-everyone-visible"
-        ? "这一刻不是每个人都认出来了（有人被挡住或没编号），位置不全。可以前后拖一两秒再试" +
-          (preview ? "。" : "，或者先复制最近一个队形的站位、再手动摆。")
-        : "这个项目没有可用的识别结果。",
+        ? tx("这一刻不是每个人都认出来了（有人被挡住或没编号），位置不全。可以前后拖一两秒再试") +
+          (preview ? "。" : tx("，或者先复制最近一个队形的站位、再手动摆。"))
+        : tx("这个项目没有可用的识别结果。"),
       // 已经是作品里的队形时，给一条不用再找的出路：复制最近的站位进编辑页手动摆。
       failure === "not-everyone-visible" && !preview
-        ? [{ text: "知道了", style: "cancel" }, { text: "复制最近的站位手动摆", onPress: createManualFormation }]
+        ? [{ text: tx("知道了"), style: "cancel" }, { text: tx("复制最近的站位手动摆"), onPress: createManualFormation }]
         : undefined,
     );
     const run = preview ?? choreo.autoAnalysis;
@@ -218,10 +219,10 @@ export default function GuidedProjectEditor() {
         select?.(target.formationId);
       };
       Alert.alert(
-        "用此刻的站位替换这个队形？",
-        `视频停在 ${formatTime(time)}，这一刻属于「${target.name}」。替换后它的站位改成此刻识别到的位置，名字和颜色不变。` +
-          "要另加一个队形，请先把视频拖到时间条上两个队形之间的空档。",
-        [{ text: "取消", style: "cancel" }, { text: "替换", onPress: replace }],
+        tx("用此刻的站位替换这个队形？"),
+        tx("视频停在 {0}，这一刻属于「{1}」。替换后它的站位改成此刻识别到的位置，名字和颜色不变。", formatTime(time), target.name) +
+          tx("要另加一个队形，请先把视频拖到时间条上两个队形之间的空档。"),
+        [{ text: tx("取消"), style: "cancel" }, { text: tx("替换"), onPress: replace }],
       );
       return;
     }
@@ -237,7 +238,7 @@ export default function GuidedProjectEditor() {
     choreoDispatch({ type: "INSERT_FORMATION", payload: {
       ...plan.formation,
       formationId,
-      name: `新队形 ${minutes}:${String(Math.floor(time - minutes * 60)).padStart(2, "0")}${label ? ` · ${label}` : ""}`,
+      name: tx("新队形 {0}:{1}{2}", minutes, String(Math.floor(time - minutes * 60)).padStart(2, "0"), label ? ` · ${label}` : ""),
     } });
     // 离已有队形不到 FORMATION_MIN_GAP 秒的时刻上面已经走了替换，reducer 不会再因为撞时刻而静默不收。
     select?.(formationId);
@@ -251,7 +252,7 @@ export default function GuidedProjectEditor() {
     const formationId = `form-${Date.now()}`;
     if (existing.length === 0) {
       const formation: Formation = {
-        formationId, name: "队形 1", videoTime, dancers: [], isAIGenerated: false, isManuallyEdited: true,
+        formationId, name: tx("队形 1"), videoTime, dancers: [], isAIGenerated: false, isManuallyEdited: true,
       };
       choreoDispatch({ type: "ADD_FORMATION", payload: formation });
       openFormation(formationId);
@@ -260,9 +261,9 @@ export default function GuidedProjectEditor() {
     // 已经有队形：新队形放在视频此刻，带上时间上最近的那个队形的全部舞者和站位（同一批人，改位置即可）。
     const clash = existing.find((formation) => Math.abs(formation.videoTime - videoTime) < FORMATION_MIN_GAP);
     if (clash) {
-      Alert.alert("这个时刻已经有队形了", `${clash.name} 就在这个时刻。要改它请直接编辑；要另加一个，请先把视频拖到别的时刻。`, [
-        { text: "知道了", style: "cancel" },
-        { text: "编辑这个队形", onPress: () => openFormation(clash.formationId) },
+      Alert.alert(tx("这个时刻已经有队形了"), tx("{0} 就在这个时刻。要改它请直接编辑；要另加一个，请先把视频拖到别的时刻。", clash.name), [
+        { text: tx("知道了"), style: "cancel" },
+        { text: tx("编辑这个队形"), onPress: () => openFormation(clash.formationId) },
       ]);
       return;
     }
@@ -271,7 +272,7 @@ export default function GuidedProjectEditor() {
     const minutes = Math.floor(videoTime / 60);
     const formation: Formation = {
       formationId,
-      name: `新队形 ${minutes}:${String(Math.floor(videoTime - minutes * 60)).padStart(2, "0")}`,
+      name: tx("新队形 {0}:{1}", minutes, String(Math.floor(videoTime - minutes * 60)).padStart(2, "0")),
       videoTime,
       dancers: source.dancers.map((dancer) => ({ ...dancer })),
       isAIGenerated: false,
@@ -288,9 +289,9 @@ export default function GuidedProjectEditor() {
     const result = await pickVideo();
     if (request !== pickRequest.current || revision !== sourceRevision.current) return;
     if (result.status !== "success") {
-      if (result.status === "permission_denied") setInputError("没有视频访问权限，请在 iPhone 设置中允许照片访问后重试。");
-      if (result.status === "load_failed") setInputError("无法读取所选视频，请确认文件已下载到本机后重试。");
-      if (result.status === "unsupported") setInputError("当前平台不支持导入视频，请在 iPhone 客户端中选择视频。");
+      if (result.status === "permission_denied") setInputError(tx("没有视频访问权限，请在 iPhone 设置中允许照片访问后重试。"));
+      if (result.status === "load_failed") setInputError(tx("无法读取所选视频，请确认文件已下载到本机后重试。"));
+      if (result.status === "unsupported") setInputError(tx("当前平台不支持导入视频，请在 iPhone 客户端中选择视频。"));
       return;
     }
     analysis.cancel();
@@ -307,7 +308,7 @@ export default function GuidedProjectEditor() {
     }
 
     if (!areValidCalibrationCorners(nextPoints)) {
-      setInputError("校准点无效：请按左上、右上、右下、左下重新选择四个不同的舞台角点，避免交叉或共线。");
+      setInputError(tx("校准点无效：请按左上、右上、右下、左下重新选择四个不同的舞台角点，避免交叉或共线。"));
       setCalibrationPoints([]);
       return;
     }
@@ -339,7 +340,7 @@ export default function GuidedProjectEditor() {
     <SafeAreaView style={styles.safeArea}>
       <ProjectChangeDialog actions={projectActions} />
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="返回首页"
+        <Pressable accessibilityRole="button" accessibilityLabel={tx("返回首页")}
           style={styles.headerIcon} onPress={async () => {
             if (!(await projectActions.confirmProjectChange())) return;
             allowLeave();
@@ -352,23 +353,23 @@ export default function GuidedProjectEditor() {
           <Feather name="chevron-left" size={22} color={STUDIO_COLORS.accent} />
         </Pressable>
         {titleDraft === null ? (
-          <Pressable accessibilityRole="button" accessibilityLabel="修改作品名称" accessibilityHint={choreo.choreography.title}
+          <Pressable accessibilityRole="button" accessibilityLabel={tx("修改作品名称")} accessibilityHint={choreo.choreography.title}
             style={styles.titleButton} onPress={() => setTitleDraft(choreo.choreography.title)}>
             <Text numberOfLines={1} style={styles.projectTitleText}>{choreo.choreography.title}</Text>
             <Feather name="edit-2" size={13} color={STUDIO_COLORS.muted} />
           </Pressable>
         ) : (
-          <TextInput accessibilityLabel="作品名称" style={styles.titleInput} value={titleDraft} maxLength={40}
-            autoFocus selectTextOnFocus returnKeyType="done" placeholder="作品名称" placeholderTextColor={STUDIO_COLORS.muted}
+          <TextInput accessibilityLabel={tx("作品名称")} style={styles.titleInput} value={titleDraft} maxLength={40}
+            autoFocus selectTextOnFocus returnKeyType="done" placeholder={tx("作品名称")} placeholderTextColor={STUDIO_COLORS.muted}
             onChangeText={setTitleDraft} onSubmitEditing={saveTitle} onBlur={saveTitle} />
         )}
         <ProjectOverflowMenu actions={projectActions} />
       </View>
 
       {projectActions.saveStatus === "error" && Platform.OS !== "web" ? (
-        <Pressable accessibilityRole="alert" accessibilityLabel="未能保存到本机，点此重试" style={styles.inputError}
+        <Pressable accessibilityRole="alert" accessibilityLabel={tx("未能保存到本机，点此重试")} style={styles.inputError}
           onPress={() => void projectActions.save()}>
-          <Text style={styles.inputErrorText}>未能保存到本机：最近的修改还没存上。点此重试。</Text>
+          <Text style={styles.inputErrorText}>{tx("未能保存到本机：最近的修改还没存上。点此重试。")}</Text>
         </Pressable>
       ) : null}
       <PoseDebugBar />

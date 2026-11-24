@@ -6,6 +6,7 @@ import type { DancerReferenceImage } from "../../hooks/useDancerReference";
 import { useEditor } from "../../state/useEditor";
 import { formatTime } from "../../utils/formatTime";
 import { cropLayout } from "./AnchorNamingPanel";
+import { tx } from "../../i18n/tx";
 
 export interface IdentityCorrectionBarProps {
   expectedPeople: number;
@@ -53,20 +54,20 @@ export default function IdentityCorrectionBar({
     if (lockedReason || first === null || second === null || first === second) return;
     const done = onSwap(time, first, second);
     setMessage(done
-      ? `已从 ${time.toFixed(1)} 秒起对调 ${first} 号和 ${second} 号。之前已确认、已删掉的队形不变；之后的队形重新生成了。`
-      : "没有可对调的识别预览。");
+      ? tx("已从 {0} 秒起对调 {1} 号和 {2} 号。之前已确认、已删掉的队形不变；之后的队形重新生成了。", time.toFixed(1), first, second)
+      : tx("没有可对调的识别预览。"));
     if (done) { setFirst(null); setSecond(null); }
   };
   const swapHere = () => {
     if (lockedReason || !onSwapInFormation || first === null || second === null || first === second) return;
     const done = onSwapInFormation(first, second);
-    setMessage(done ? `已在这个队形里对调 ${first} 号和 ${second} 号，其余队形不变。` : "这个队形里没有这两个人。");
+    setMessage(done ? tx("已在这个队形里对调 {0} 号和 {1} 号，其余队形不变。", first, second) : tx("这个队形里没有这两个人。"));
     if (done) { setFirst(null); setSecond(null); }
   };
-  const hint = lockedReason ? "点名时的每个人"
-    : first === null && doubtful.length > 0 ? `${doubtful.join("、")} 号编号没把握，看一眼；不对就点两个人对调`
-    : first === null ? "编号串了？停在出错处，点两个人对调"
-    : second === null ? `${first} 号和谁对调？再点一个人` : null;
+  const hint = lockedReason ? tx("点名时的每个人")
+    : first === null && doubtful.length > 0 ? tx("{0} 号编号没把握，看一眼；不对就点两个人对调", doubtful.join("、"))
+    : first === null ? tx("编号串了？停在出错处，点两个人对调")
+    : second === null ? tx("{0} 号和谁对调？再点一个人", first) : null;
   return (
     <View style={styles.card}>
       <View style={styles.row}>
@@ -79,7 +80,7 @@ export default function IdentityCorrectionBar({
               const box = reference?.imageUri ? reference.dancerBoxes[id - 1] : null;
               const layout = box && reference ? cropLayout(box, reference.imageSize, CROP_HEIGHT) : null;
               return (
-                <Pressable key={id} accessibilityRole="button" accessibilityLabel={`选择 ${id} 号${doubt ? "（编号没把握）" : ""}`}
+                <Pressable key={id} accessibilityRole="button" accessibilityLabel={tx("选择 {0} 号{1}", id, doubt ? "（编号没把握）" : "")}
                   accessibilityState={{ selected }} onPress={() => choose(id)}
                   style={[styles.person, doubt && styles.personDoubt, selected && styles.personSelected]}>
                   {layout && reference?.imageUri ? (
@@ -98,16 +99,16 @@ export default function IdentityCorrectionBar({
         </ScrollView>
         <View style={styles.buttons}>
           {ready && onSwapInFormation ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={`只在这个队形里对调 ${first} 号和 ${second} 号`}
+            <Pressable accessibilityRole="button" accessibilityLabel={tx("只在这个队形里对调 {0} 号和 {1} 号", first, second)}
               onPress={swapHere} style={[styles.button, styles.buttonSecondary]}>
-              <Text style={styles.buttonSecondaryText}>{`只改这个队形\n${first} ↔ ${second}`}</Text>
+              <Text style={styles.buttonSecondaryText}>{tx("只改这个队形\n{0} ↔ {1}", first, second)}</Text>
             </Pressable>
           ) : null}
           <Pressable accessibilityRole="button"
-            accessibilityLabel={ready ? `从 ${time.toFixed(1)} 秒起对调 ${first} 号和 ${second} 号` : "从这里起对调两个编号"}
+            accessibilityLabel={ready ? tx("从 {0} 秒起对调 {1} 号和 {2} 号", time.toFixed(1), first, second) : tx("从这里起对调两个编号")}
             disabled={!ready} onPress={swap} style={[styles.button, !ready && styles.buttonIdle]}>
             <Text style={ready ? styles.buttonText : styles.hintText}>
-              {ready ? `从 ${formatTime(time)} 起\n对调 ${first} ↔ ${second}` : hint}
+              {ready ? tx("从 {0} 起\n对调 {1} ↔ {2}", formatTime(time), first, second) : hint}
             </Text>
           </Pressable>
         </View>
@@ -115,19 +116,19 @@ export default function IdentityCorrectionBar({
       {ready ? (
         // 事先说清两个按钮的区别：以前只写「对调 2↔4」，点完后面的队形整批重算，用户以为出错了。
         <Text style={styles.message}>
-          「从此刻起」会按新编号重算这一刻之后的队形：数量、名字和待确认的可能会变，眼前这一帧不变，可以撤销。只想改眼前这一个，选「只改这个队形」。
+          {tx("「从此刻起」会按新编号重算这一刻之后的队形：数量、名字和待确认的可能会变，眼前这一帧不变，可以撤销。只想改眼前这一个，选「只改这个队形」。")}
         </Text>
       ) : null}
       {message || (canUndo && onUndo) ? (
         <View style={styles.footer}>
           {message ? <Text accessibilityLiveRegion="polite" style={styles.message}>{message}</Text> : (
-            <Text style={styles.message}>{correctionCount > 0 ? `已对调 ${correctionCount} 次。` : ""}</Text>
+            <Text style={styles.message}>{correctionCount > 0 ? tx("已对调 {0} 次。", correctionCount) : ""}</Text>
           )}
           {canUndo && onUndo ? (
-            <Pressable accessibilityRole="button" accessibilityLabel="撤销上一次对调"
-              onPress={() => setMessage(onUndo() ? "已撤销上一次对调。" : "这次对调之后结果又变过，不能撤销了。")}
+            <Pressable accessibilityRole="button" accessibilityLabel={tx("撤销上一次对调")}
+              onPress={() => setMessage(onUndo() ? tx("已撤销上一次对调。") : tx("这次对调之后结果又变过，不能撤销了。"))}
               style={styles.undo}>
-              <Text style={styles.undoText}>撤销对调</Text>
+              <Text style={styles.undoText}>{tx("撤销对调")}</Text>
             </Pressable>
           ) : null}
         </View>
