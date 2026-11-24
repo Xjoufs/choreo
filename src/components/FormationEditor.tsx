@@ -882,7 +882,7 @@ export default function FormationEditor({
       {/* 工具面板锚在这个容器的顶部向下展开：只会盖住提示和队形条，盖不到上面的撤销 / 重做。 */}
       <View testID="formation-tool-dock" style={[workspaceStyles.dock, toolRail && workspaceStyles.dockRail]}>
       <Text style={[workspaceStyles.hint, !adding && !!flash && workspaceStyles.hintFlash]} numberOfLines={1}>{adding ? `点舞台上的位置放下 ${nextLabel}，放完点“结束添加”`
-        : flash ? flash : dancers.length ? "点选舞者 · 拖动调整 · 长按空白框选 · 双指缩放，放大后双指拖动平移" : "这个队形还没有人：点「舞者 → 添加舞者」开始放人"}</Text>
+        : flash ? flash : dancers.length ? "点选 · 拖动 · 长按空白框选 · 双指缩放和平移" : "这个队形还没有人：点「舞者 → 添加舞者」开始放人"}</Text>
       {formationStrip}
       {toolRail ? null : toolbar}
       {tool && <FadeInView key={activeTool ?? tool} offset={-10} testID="formation-tool-panel" style={workspaceStyles.toolPanel}>
