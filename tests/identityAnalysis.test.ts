@@ -2,17 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { HIST_BINS, HIST_REGIONS, type IdentityLabel } from "../src/cv/identity";
-import {
-  buildAnchoredAnalysisRun,
-  buildIdentityPoseFrames,
-  deriveIdentityHints,
-  deriveIdentityPrecheckTier,
-  isShortVideo,
-  rebuildWithSwap,
-  swapDancersFrom,
-  swapInFormation,
-  identityDoubts,
-} from "../src/cv/identityAnalysis";
+import { buildAnchoredAnalysisRun } from "../src/cv/identityAnalysis";
+import { buildIdentityPoseFrames } from "../src/cv/identityFrames";
+import { deriveIdentityHints, deriveIdentityPrecheckTier, isShortVideo } from "../src/cv/precheckVerdict";
+import { rebuildWithSwap, swapDancersFrom, swapInFormation, identityDoubts } from "../src/cv/runCorrections";
 import {
   createMockVideoDetection,
   decodeBase64,
@@ -357,7 +350,7 @@ test("formations from the identity stage are snapped to a named regular shape", 
 
 // ── 2026-11-12 真机反馈：队形取在换位过程中、代表画面不稳、前后分排受校准影响 ──────────
 
-import { frameMotionOf, relativeDepths } from "../src/cv/identityAnalysis";
+import { frameMotionOf, relativeDepths } from "../src/cv/holdSegmentation";
 
 /** 5 个人、每秒一帧；layout(t) 给出每个人脚的像素位置 [x, 框底 y]，人高 400。 */
 function scene(seconds: number, layout: (t: number) => Array<[number, number]>, wobble: (t: number, i: number) => number = () => 0): VideoDetectionResult {
@@ -436,7 +429,7 @@ test("row splitting uses depth relative to body height, so it does not depend on
 });
 
 // ---- 2026-11-13：排除法补号、并段、覆盖数字 ----
-import { GUESSED_IDENTITY_CONFIDENCE } from "../src/cv/identityAnalysis";
+import { GUESSED_IDENTITY_CONFIDENCE } from "../src/cv/identityFrames";
 
 const rowScene = (seconds: number) => scene(seconds, () => XS.map((x) => [x, 860]));
 const runWith = (detection: VideoDetectionResult, labels: IdentityLabel[]) => buildAnchoredAnalysisRun({ sampleFps: 1,
@@ -489,7 +482,7 @@ test("one formation interrupted by a one-second wobble is one formation, not two
 });
 
 // ---- 2026-11-13：对调后保留确认与删除；采用后删队形清干净；采用后还能不能对调 ----
-import { canSwapAppliedAnalysis, withoutFormation } from "../src/cv/identityAnalysis";
+import { canSwapAppliedAnalysis, withoutFormation } from "../src/cv/runCorrections";
 import { choreographyReducer, initialChoreographyState, type ChoreographyState } from "../src/state/ChoreographyContext";
 
 function twoFormationRun() {
@@ -545,7 +538,7 @@ test("deleting an adopted formation also removes its marker and transitions, and
 
 // ---- 2026-11-13：点歪了当场提示；覆盖数字怎么说；报错说中文 ----
 import { describeClickProblems } from "../src/cv/anchorChoice";
-import { describeIdentityCoverage } from "../src/cv/identityAnalysis";
+import { describeIdentityCoverage } from "../src/cv/precheckVerdict";
 import { describeAnalysisError } from "../src/utils/analysisErrorText";
 
 test("a click that identity would throw away is reported at once, by the same rule", () => {
@@ -588,7 +581,7 @@ test("native failures are told in Chinese with a next step; Chinese messages pas
 });
 
 // ---- 2026-11-14：一直在走位的片段不会自动出队形；用户可以把任意一刻存成队形 ----
-import { formationGaps } from "../src/cv/identityAnalysis";
+import { formationGaps } from "../src/cv/runCorrections";
 
 test("a moment in the middle of a move can be saved as a formation from what was recognised there", () => {
   // 0–6 秒一排；6–10 秒走位；10–16 秒 2-1-2。
@@ -730,7 +723,7 @@ test("编号没把握的人：站定时段里多半帧没有直接编号（排�
 });
 
 // ---- 2026-11-22：「存此刻」停在已有队形上时替换它，不再静默不存 ----
-import { formationOwningMoment, planMomentSave, withFormationDancers, withMomentInserted } from "../src/cv/identityAnalysis";
+import { formationOwningMoment, planMomentSave, withFormationDancers, withMomentInserted } from "../src/cv/runCorrections";
 
 function rowThenMoveThenTwoOneTwo() {
   // 0–6 秒一排；6–10 秒走位；10–16 秒 2-1-2（和上面「走位中的一刻」同一段）。

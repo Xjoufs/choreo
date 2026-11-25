@@ -3,7 +3,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { IdentityLabel } from "../src/cv/identity";
-import { ANALYSIS_SAMPLE_FPS, buildAnchoredAnalysisRun, frameMotionOf, staticEdgeGhosts } from "../src/cv/identityAnalysis";
+import { ANALYSIS_SAMPLE_FPS, buildAnchoredAnalysisRun } from "../src/cv/identityAnalysis";
+import { staticEdgeGhosts } from "../src/cv/identityFrames";
+import { frameMotionOf } from "../src/cv/holdSegmentation";
 import type { VideoDetectionResult } from "../src/native/videoDetection";
 
 const lerp = (a: number, b: number, k: number) => a + (b - a) * Math.max(0, Math.min(1, k));

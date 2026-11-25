@@ -15,21 +15,9 @@ import {
 } from "../cv/identity";
 import { autoNumberBoxes, describeClickProblems, labelCoverage, pickNextAnchorTime } from "../cv/anchorChoice";
 import { describeAnalysisError } from "../utils/analysisErrorText";
-import {
-  buildAnchoredAnalysisRun,
-  deriveIdentityHints,
-  deriveIdentityPrecheckTier,
-  IDENTITY_HINT_TEXT,
-  isShortVideo,
-  rebuildWithSwap,
-  swapInFormation,
-  canSwapAppliedAnalysis,
-  type IdentityPrecheckTier,
-  describeIdentityCoverage,
-  describeStagePositions,
-  extraNamingChoice,
-  EXTRA_NAMING_COVERAGE,
-} from "../cv/identityAnalysis";
+import { buildAnchoredAnalysisRun } from "../cv/identityAnalysis";
+import { deriveIdentityHints, deriveIdentityPrecheckTier, IDENTITY_HINT_TEXT, isShortVideo, type IdentityPrecheckTier, describeIdentityCoverage, describeStagePositions, extraNamingChoice, EXTRA_NAMING_COVERAGE } from "../cv/precheckVerdict";
+import { rebuildWithSwap, swapInFormation, canSwapAppliedAnalysis } from "../cv/runCorrections";
 import { getConfiguredNativePoseEngine } from "../native/ChoreoPose";
 import { MAX_EXPECTED_PEOPLE } from "../cv/stableDancerSlots";
 import {

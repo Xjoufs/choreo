@@ -17,7 +17,7 @@ import { createLocalProjectIdentity } from "./projectIdentity";
 import type { VideoMeta } from "../types/project";
 import { projectDraftFingerprint } from "./projectDraft";
 import { withShapeOfDancers } from "../cv/formationShape";
-import { swapDancerPlacement, withoutFormation } from "../cv/identityAnalysis";
+import { swapDancerPlacement, withoutFormation } from "../cv/runCorrections";
 
 export { swapDancerPlacement };
 

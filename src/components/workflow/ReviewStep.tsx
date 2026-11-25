@@ -4,7 +4,8 @@ import { Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent }
 
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE } from "../../constants/theme";
 import { buildFormationTimeline, describePlayheadAway, stageAtTime, timelineDuration, type TimelineBlock } from "../../cv/formationTimeline";
-import { describeIdentityCoverage, describeStagePositions, identityDoubts } from "../../cv/identityAnalysis";
+import { describeIdentityCoverage, describeStagePositions } from "../../cv/precheckVerdict";
+import { identityDoubts } from "../../cv/runCorrections";
 import { useDancerReference } from "../../hooks/useDancerReference";
 import { useChoreography } from "../../state/useChoreography";
 import { useEditor, useEditorDispatch } from "../../state/useEditor";

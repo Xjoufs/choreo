@@ -13,7 +13,8 @@ import {
   type AnchorClicks,
   type IdentityRawFrame,
 } from "../src/cv/identity";
-import { COLOUR_OFF_REASON, buildAnchoredAnalysisRun, deriveIdentityPrecheckTier } from "../src/cv/identityAnalysis";
+import { buildAnchoredAnalysisRun } from "../src/cv/identityAnalysis";
+import { COLOUR_OFF_REASON, deriveIdentityPrecheckTier } from "../src/cv/precheckVerdict";
 import type { VideoDetectionResult } from "../src/native/videoDetection";
 
 const hist = (bin: number): Float32Array => {
@@ -271,7 +272,7 @@ test("label coverage counts at most K numbered people per frame", () => {
 
 // 2026-11-22 真机反馈：没开颜色时点完 3 次名又被要求再点 3 次（到了第 6/6 次），而这段视频里五个人的衣服明明分得开。
 // 点名不够时，如果服装分得开、而且让颜色补空确实能补上一截，就把「用服装颜色补空」作为不用再点名的另一条路摆出来。
-import { extraNamingChoice } from "../src/cv/identityAnalysis";
+import { extraNamingChoice } from "../src/cv/precheckVerdict";
 
 test("when three namings leave gaps, colour gap-filling is offered instead of more namings only if clothing tells the dancers apart and it really fills", () => {
   const separable = { S: 0.6, comparablePairs: 10 };

@@ -1,5 +1,5 @@
 import { FORMATION_MIN_GAP } from "../state/ChoreographyContext";
-import { planMomentSave, withFormationDancers, withMomentInserted, type SnapshotFailure } from "../cv/identityAnalysis";
+import { planMomentSave, withFormationDancers, withMomentInserted, type SnapshotFailure } from "../cv/runCorrections";
 import { formatTime } from "../utils/formatTime";
 import { Feather } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
@@ -26,7 +26,7 @@ import { useChoreography } from "../state/useChoreography";
 import { useEditorDispatch, useEditorStateRef } from "../state/useEditor";
 import type { Formation } from "../types/formation";
 import type { StagePoint } from "../types";
-import { withoutFormation } from "../cv/identityAnalysis";
+import { withoutFormation } from "../cv/runCorrections";
 import { deriveGuidedProjectPhase } from "../workflow/guidedProjectFlow";
 import { queueEditorEntryNotice } from "./editorEntryNotice";
 import { areValidCalibrationCorners } from "../utils/stageCoords";
