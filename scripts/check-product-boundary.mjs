@@ -43,7 +43,6 @@ const FOCUSED_VIDEO_REFERENCES = [
 const ALLOWED_APP_ROUTES = new Set([
   "_layout.tsx",
   "editor.tsx",
-  "formation-viewer.tsx",
   // 同步播放 + 队形一览（2026-11-12 用户要求）。
   "formation-sync.tsx",
   "index.tsx",
