@@ -88,7 +88,7 @@ test("F01 a failed save prevents new project creation and preserves the dirty da
   assert.equal(restores(h), 0);
   assert.equal(h.routes.length, 0);
   assert.equal(h.disk, null);
-  assert.ok(h.alerts.some((alert) => alert[0] === "save_error"));
+  assert.ok(h.alerts.some((alert) => alert[0] === "保存失败"));
 });
 
 test("F01 after a failed save, discard explicitly permits replacement and a retry saves the draft first", async () => {

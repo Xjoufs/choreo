@@ -20,8 +20,7 @@ import {
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getLocales } from "expo-localization";
 
-import { lookup, type LocaleCode, type TranslationNamespace } from "./translations";
-import { setTxLocale } from "./tx";
+import { setTxLocale, type TxLocale } from "./tx";
 
 /* ─── Constants ─────────────────────────────────────────── */
 
@@ -35,6 +34,7 @@ const STORAGE_KEY = "choreostage.language.v1";
 export const ENGLISH_READY = true;
 
 /** Preferred user setting — "system" means follow device locale. */
+export type LocaleCode = TxLocale;
 export type LanguagePreference = "system" | LocaleCode;
 
 /* ─── Context ───────────────────────────────────────────── */
@@ -47,7 +47,6 @@ export interface LanguageContextValue {
   /** Update the language preference. */
   setPreference: (pref: LanguagePreference) => Promise<void>;
   /** Translate a key from a namespace. */
-  t: (ns: TranslationNamespace, key: string, vars?: Record<string, string | number>) => string;
 }
 
 const LanguageContext = createContext<LanguageContextValue | null>(null);
@@ -110,16 +109,9 @@ export function LanguageProvider({ children }: LanguageProviderProps) {
   // tx("中文") 用的是模块里的当前语言：在渲染子树之前就对齐，子树这一轮渲染拿到的就是新语言。
   setTxLocale(locale);
 
-  const t = useCallback(
-    (ns: TranslationNamespace, key: string, vars?: Record<string, string | number>) => {
-      return lookup(locale, ns, key, vars);
-    },
-    [locale],
-  );
-
   const value = useMemo<LanguageContextValue>(
-    () => ({ preference, locale, setPreference, t }),
-    [preference, locale, setPreference, t],
+    () => ({ preference, locale, setPreference }),
+    [preference, locale, setPreference],
   );
 
   return <LanguageContext.Provider value={value}>{children}</LanguageContext.Provider>;
@@ -133,12 +125,4 @@ export function useLanguage(): LanguageContextValue {
     throw new Error("useLanguage must be used within a LanguageProvider");
   }
   return ctx;
-}
-
-/**
- * Shorthand: returns only the t() function for convenience.
- */
-export function useTranslation() {
-  const { t } = useLanguage();
-  return { t };
 }

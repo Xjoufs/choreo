@@ -4,7 +4,6 @@ import * as Sharing from "expo-sharing";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, AppState, Platform } from "react-native";
 
-import { useTranslation } from "../i18n/LanguageContext";
 import { projectFileToRestoreData } from "../services/projectRestore";
 import {
   exportProjectJSON,
@@ -62,7 +61,6 @@ export function useProjectFileActions({
   const { state: choreography, dispatch } = useChoreography();
   const editorDispatch = useEditorDispatch();
   const editorState = useEditorStateRef();
-  const { t } = useTranslation();
   const hasUnsavedChanges = useMemo(() => hasUnsavedProjectChanges(choreography), [choreography]);
   const [saveStatus, setSaveStatus] = useState<ProjectFileActions["saveStatus"]>("idle");
   const [pendingProjectChange, setPendingProjectChange] = useState(false);
@@ -138,10 +136,10 @@ export function useProjectFileActions({
       if (!isCurrent()) return false;
       // 自动保存失败不弹窗打断，但一定要让界面看得到（saveStatus = "error"，可点重试）。
       setSaveStatus("error");
-      if (!silent) Alert.alert(t("settings", "save_error"), t("settings", "save_failed"));
+      if (!silent) Alert.alert(tx("保存失败"), tx("项目保存失败"));
       return false;
     }
-  }, [dispatch, t]);
+  }, [dispatch]);
 
   const autoSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flushAutoSave = useCallback(() => {
@@ -227,7 +225,7 @@ export function useProjectFileActions({
       // SDK 58 起 write() 是异步的：写完再打开分享面板，否则分享出去的是空文件。
       await file.write(json);
       if (!(await Sharing.isAvailableAsync())) {
-        Alert.alert(t("settings", "exported"), tx("项目副本已存到 {0}", file.uri));
+        Alert.alert(tx("已导出"), tx("项目副本已存到 {0}", file.uri));
         return;
       }
       await Sharing.shareAsync(file.uri, {
@@ -236,9 +234,9 @@ export function useProjectFileActions({
         UTI: "public.json",
       });
     } catch {
-      Alert.alert(t("settings", "error"), t("settings", "export_failed"));
+      Alert.alert(tx("错误"), tx("导出失败"));
     }
-  }, [choreography, editorState, t]);
+  }, [choreography, editorState]);
 
   const importProject = useCallback(async () => {
     const request = ++importRequest.current;

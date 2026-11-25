@@ -28,7 +28,6 @@ import {
 
 import { useChoreography } from "../state/useChoreography";
 import { useEditor } from "../state/useEditor";
-import { useTranslation } from "../i18n/LanguageContext";
 import type { StagePoint, VideoInfo } from "../types";
 import type { FormationMarker } from "../types/formationMarker";
 import type { NativePoseFrameDetection } from "../types/nativePose";
@@ -99,7 +98,6 @@ export default function VideoPanel({
   dancerFocus,
   compactTrailing,
 }: VideoPanelProps) {
-  const { t } = useTranslation();
   const { state: editor, dispatch: editorDispatch } = useEditor();
   const { state: choreo, dispatch: choreoDispatch } = useChoreography();
 
@@ -348,7 +346,7 @@ export default function VideoPanel({
       return (
         <View style={styles.loadingBanner}>
           <Feather name="loader" size={14} color="#54e0d5" />
-          <Text style={styles.loadingText}>{t("editor", "loading_video")}</Text>
+          <Text style={styles.loadingText}>{tx("正在加载视频...")}</Text>
         </View>
       );
     }
@@ -460,7 +458,7 @@ export default function VideoPanel({
             <Text style={styles.videoChipText} numberOfLines={1}>
               {hasVideo
                 ? videoInfo.uri.split("/").pop() ?? "video.mp4"
-                : t("editor", "mock_video")}
+                : tx("示例视频")}
             </Text>
           </View>
         )}

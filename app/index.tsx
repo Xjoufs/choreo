@@ -25,7 +25,6 @@ import {
 } from "../src/constants/theme";
 import { useVideoPicker } from "../src/hooks/useVideoPicker";
 import { useProjectFileActions } from "../src/hooks/useProjectFileActions";
-import { useTranslation } from "../src/i18n/LanguageContext";
 import { deleteProject, getProjectList, loadProject } from "../src/services/projectStorage";
 import type { SavedProjectListEntry } from "../src/services/projectStorage";
 import { createEditableProject, projectFileToRestoreData } from "../src/services/projectRestore";
@@ -79,7 +78,6 @@ export default function HomeScreen() {
   const { cancelPendingProjectChange } = projectActions;
   const editorDispatch = useEditorDispatch();
   const { pickVideo, isRealPickerAvailable, isLoading } = useVideoPicker();
-  const { t } = useTranslation();
   const [savedProjects, setSavedProjects] = useState<SavedProjectListEntry[]>([]);
   const [projectsLoading, setProjectsLoading] = useState(true);
   const [projectsError, setProjectsError] = useState(false);
@@ -222,7 +220,7 @@ export default function HomeScreen() {
       currentState.current.sourceRevision !== acceptedState.sourceRevision ||
       projectDraftFingerprint(currentState.current) !== fingerprint) return;
     if (!projectFile) {
-      Alert.alert(t("settings", "error"), t("settings", "project_not_found"));
+      Alert.alert(tx("错误"), tx("未找到项目"));
       return;
     }
 

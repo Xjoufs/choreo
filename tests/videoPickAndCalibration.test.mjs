@@ -156,7 +156,7 @@ function videoPanelHarness(width, height) {
     "@expo/vector-icons": { Feather: "Feather" },
     "../state/useChoreography": { useChoreography: () => ({ state: { videoStatus: "loaded", videoInfo: { uri: "file:///sample.mp4", width, height } }, dispatch: (action) => actions.push(action) }) },
     "../state/useEditor": { useEditor: () => ({ state: { isPlaying: true, currentTime: 29, playbackSpeed: 1, seekRequestId: 7 }, dispatch: (action) => actions.push(action) }) },
-    "../i18n/LanguageContext": { useTranslation: () => ({ t: (_, key) => key }) },
+    "../i18n/LanguageContext": { },
     "../types": { MOCK_VIDEO_INFO: { duration: 65 } },
     "../utils/formatTime": { formatTime: (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}` },
     "./video/VideoPlayer": { __esModule: true, default: "VideoPlayer" },

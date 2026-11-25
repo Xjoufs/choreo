@@ -310,17 +310,6 @@ test("返回复核回到已有的复核页而不是再叠一份", () => {
   assert.ok(h.editorActions.some(a => a.type === "SET_PLAYING" && a.payload === false));
 });
 
-test("保存成功提示不带内部编号", () => {
-  const module = { exports: {} };
-  const output = ts.transpileModule(readFileSync(path.join(sourceRoot, "src/i18n/translations.ts"), "utf8"),
-    { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
-  new Function("module", "exports", "require", output)(module, module.exports, require);
-  const translations = module.exports.default;
-  for (const language of ["zh", "en"]) {
-    assert.doesNotMatch(translations[language].settings.project_saved, /\{id\}|[(（]/);
-  }
-});
-
 /* ── 4. 空白队形里加人 ─────────────────────────────────── */
 
 const roster = [

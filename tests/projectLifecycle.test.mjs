@@ -94,7 +94,7 @@ function harness(initialDisk = null) {
     "expo-document-picker": { getDocumentAsync: async () => ({ canceled: false, assets: [{ uri: "import.dance" }] }) },
     "expo-file-system": { File: class { async text() { return h.importJSON; } }, Paths: {} },
     "expo-sharing": {},
-    LanguageContext: { useTranslation: () => ({ t: (_group, key) => key }) },
+    LanguageContext: { },
     useChoreography: { useChoreography: () => ({ state, dispatch: (action) => actions.push(action) }) },
     useEditor: {
       useEditor: () => ({ state: editorState(), dispatch: (action) => editorActions.push(action) }),
