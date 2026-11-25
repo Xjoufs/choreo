@@ -1,5 +1,7 @@
 # ChoreoStage
 
+New here? Start with [the one-page architecture overview](docs/architecture.md): the six-step pipeline, what each directory owns, the vocabulary, and the known traps.
+
 Development and verification follow [the fixed workflow](docs/development-workflow.html), the single offline reference for required steps, acceptance criteria, commands, and the latest evidence. Read it before making changes.
 
 ChoreoStage is an iPhone-first formation-analysis app for fixed-camera dance videos. The retained product loop is intentionally small:
@@ -10,7 +12,7 @@ ChoreoStage is an iPhone-first formation-analysis app for fixed-camera dance vid
 4. Edit formations and timeline markers.
 5. Save, share, import, and reopen a `.dance` project while keeping the source video outside the project file.
 
-The browser build is a Windows layout and state-flow preview, not a product target. Android and iPad-specific delivery are outside the current milestone.
+The browser build is a Windows layout and state-flow preview, not a product target. The layout also adapts to iPad (with Apple Pencil) and the foldable iPhone; Android is outside the current milestone.
 
 ## Current status
 
