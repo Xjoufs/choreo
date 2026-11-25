@@ -3,6 +3,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
+import { harness, press, tap } from "./support/formationEditorHarness.mjs";
+import { harness as playerHarness } from "./support/videoPlayerHarness.mjs";
 
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
@@ -10,17 +12,7 @@ const sourceRoot = path.resolve(process.env.CHOREO_SOURCE_ROOT ?? process.cwd())
 
 // Reuse the existing React/host adapter, but execute the chosen source tree's
 // components, hooks and reducer. Business decisions are never stubbed.
-const editorSource = readFileSync(path.join(sourceRoot, "tests/formationEditorGestures.test.mjs"), "utf8");
-const editorHarnessSource = editorSource.slice(editorSource.indexOf("function harness("), editorSource.indexOf('test("'))
-  .replace("const routes = [];", "const routes = []; const editorActions = [];")
-  .replace("useEditor: () => ({ dispatch: () => {} }), useEditorDispatch: () => () => {}", "useEditor: () => ({ dispatch: action => editorActions.push(action) }), useEditorDispatch: () => action => editorActions.push(action)")
-  .replace("render, nodes, dispatch, actions, alerts, haptics, routes, geometry, window, listeners,", "render, nodes, dispatch, actions, alerts, haptics, routes, editorActions, geometry, window, listeners,");
-const { harness, press, tap } = new Function("require", "assert", "ts", "sourceRoot", "path", "existsSync", "readFileSync",
-  `${editorHarnessSource}; return { harness, press, tap };`)(require, assert, ts, sourceRoot, path, existsSync, readFileSync);
 
-const playerSource = readFileSync(path.join(sourceRoot, "tests/videoPlayerLifecycle.test.mjs"), "utf8");
-const playerHarnessSource = playerSource.slice(playerSource.indexOf("function harness("), playerSource.indexOf('test("'));
-const playerHarness = new Function("require", "assert", "ts", "root", "path", "readFileSync", `${playerHarnessSource}; return harness;`)(require, assert, ts, sourceRoot, path, readFileSync);
 
 function loadModule(relative, extra = "") {
   const module = { exports: {} };

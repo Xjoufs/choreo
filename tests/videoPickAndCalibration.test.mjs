@@ -3,14 +3,11 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
+import { harness } from "./support/guidedWorkflowHarness.mjs";
 
 const require = createRequire(import.meta.url);
 const ts = require('typescript');
 const sourceRoot = path.resolve(process.env.CHOREO_SOURCE_ROOT ?? '.');
-const source = readFileSync(path.join(sourceRoot, 'tests/guidedWorkflowInteractions.test.mjs'), 'utf8');
-const body = source.slice(source.indexOf('function harness('), source.indexOf('\ntest("effect harness'))
-  .replace(/useProjectFileActions: \{ useProjectFileActions: .* \},/, 'useProjectFileActions: { useProjectFileActions: () => ({ confirmProjectChange: async () => true, cancelPendingImport() {}, cancelPendingProjectChange() {}, ...overrides.projectActions }) },');
-const harness = new Function('require', 'ts', 'sourceRoot', 'path', 'existsSync', 'readFileSync', 'assert', `${body}\nreturn harness;`)(require, ts, sourceRoot, path, existsSync, readFileSync, assert);
 const find = (node, predicate) => !node || typeof node !== 'object' ? null : predicate(node) ? node : [node.props?.children].flat(Infinity).map(child => find(child, predicate)).find(Boolean) ?? null;
 const text = node => typeof node === 'string' || typeof node === 'number' ? String(node) : [node?.props?.children].flat(Infinity).filter(child => child !== undefined).map(text).join(' ');
 const tick = () => new Promise(resolve => setImmediate(resolve));

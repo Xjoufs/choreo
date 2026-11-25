@@ -3,14 +3,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
+import { harness, press, tap } from "./support/formationEditorHarness.mjs";
 
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
 const sourceRoot = path.resolve(process.env.CHOREO_SOURCE_ROOT ?? process.cwd());
-const adapterSource = readFileSync(path.join(sourceRoot, "tests/formationEditorGestures.test.mjs"), "utf8");
-const adapter = adapterSource.slice(adapterSource.indexOf("function harness("), adapterSource.indexOf('test("'));
-const { harness, press, tap } = new Function("require", "assert", "ts", "sourceRoot", "path", "existsSync", "readFileSync",
-  `${adapter}; return { harness, press, tap };`)(require, assert, ts, sourceRoot, path, existsSync, readFileSync);
 
 test("one multi-dancer color gesture is one undoable edit across formations", () => {
   const dancers = [

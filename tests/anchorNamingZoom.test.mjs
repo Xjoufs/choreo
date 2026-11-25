@@ -5,14 +5,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
+import { harness } from "./support/guidedWorkflowHarness.mjs";
 
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
 const sourceRoot = path.resolve(process.env.CHOREO_SOURCE_ROOT ?? ".");
-const fixtureSource = readFileSync(path.join(path.resolve("."), "tests/guidedWorkflowInteractions.test.mjs"), "utf8");
-const body = fixtureSource.slice(fixtureSource.indexOf("function harness("), fixtureSource.indexOf('\ntest("effect harness'));
-const harness = new Function("require", "ts", "sourceRoot", "path", "existsSync", "readFileSync", "assert",
-  `${body}\nreturn harness;`)(require, ts, sourceRoot, path, existsSync, readFileSync, assert);
 const find = (node, predicate) => !node || typeof node !== "object" ? null : predicate(node) ? node
   : [node.props?.children].flat(Infinity).map((child) => find(child, predicate)).find(Boolean) ?? null;
 const text = (node) => typeof node === "string" || typeof node === "number" ? String(node)
