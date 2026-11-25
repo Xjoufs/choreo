@@ -76,7 +76,7 @@ function harness({ saveResult = true, busyMessage = null } = {}) {
 function dirtyState() {
   return {
     savedDraftFingerprint: "older",
-    choreography: { title: "t", bpm: 0, timeSignature: "4/4", beatMarkers: [], formationMarkers: [],
+    choreography: { title: "t", bpm: 0, timeSignature: "4/4", 
       formations: [{ formationId: "f1", dancers: [] }] },
     videoInfo: null, videoMetadata: null, calibration: null, confirmedIds: [], correctionPointsMap: {},
     correctedPathsMap: {}, autoAnalysis: null, analysisPreview: null, formationTransitions: [],

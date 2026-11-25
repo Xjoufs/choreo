@@ -80,7 +80,7 @@ test('confirming a preview transition never confirms the matching current-work t
   const state = project();
   state.analysisPreview = { applicationStatus: 'preview', processedAt: 'preview-1',
     formations: state.choreography.formations, formationTransitions: state.formationTransitions,
-    formationMarkers: [], segments: [], frames: [], sampleFps: 1 };
+    segments: [], frames: [], sampleFps: 1 };
   state.reviewSource = 'preview';
   const { h, render, select } = reviewHarness(state);
   select('f1');

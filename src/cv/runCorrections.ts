@@ -211,7 +211,7 @@ function carryReviewState(
 }
 
 /**
- * 从一次识别结果里去掉一个队形（用户说它不对）：连同它的站定段、时间标记和进出它的过渡一起去掉，
+ * 从一次识别结果里去掉一个队形（用户说它不对）：连同它的站定段和进出它的过渡一起去掉，
  * 其余队形按顺序重新编号命名。逐帧数据不动。
  */
 export function withoutFormation(run: AutoFormationAnalysisRun, formationId: string): AutoFormationAnalysisRun {
@@ -231,7 +231,6 @@ export function withoutFormation(run: AutoFormationAnalysisRun, formationId: str
     } } : {}),
     formations,
     segments: run.segments.filter((segment) => segment.linkedFormationId !== formationId),
-    formationMarkers: run.formationMarkers.filter((marker) => marker.linkedFormationId !== formationId),
     formationTransitions: run.formationTransitions.filter((transition) =>
       transition.fromFormationId !== formationId && transition.toFormationId !== formationId),
   };
@@ -257,7 +256,6 @@ export type SnapshotFailure = "not-identity" | "not-everyone-visible";
 type MomentFormation = {
   formation: Formation;
   segment: AutoFormationAnalysisRun["segments"][number];
-  marker: AutoFormationAnalysisRun["formationMarkers"][number];
 };
 
 /**
@@ -301,7 +299,6 @@ function formationFromMoment(
       ...mini.segments[0], segmentId: `auto-segment-snap-${key}`, linkedFormationId: formationId,
       startTime: timestamp, endTime: timestamp, representativeTime: timestamp, sourceFrameTimestamps: [timestamp],
     },
-    marker: { ...mini.formationMarkers[0], markerId: `auto-marker-snap-${key}`, time: timestamp, linkedFormationId: formationId },
   };
 }
 
@@ -318,7 +315,6 @@ export function withMomentInserted(run: AutoFormationAnalysisRun, snapshot: Mome
       ...run,
       formations,
       segments: [...run.segments, snapshot.segment].sort((a, b) => a.startTime - b.startTime),
-      formationMarkers: [...run.formationMarkers, snapshot.marker].sort((a, b) => a.time - b.time),
     },
   };
 }
@@ -326,7 +322,7 @@ export function withMomentInserted(run: AutoFormationAnalysisRun, snapshot: Mome
 /**
  * 「存此刻」要做的事。复核页一选队形就把视频停在那个队形的时刻上，所以「存此刻」最常见的情形是
  * 这一刻已经属于某个队形：这时不能再新建（会和它撞在同一时刻），改成用这一刻的站位替换它。
- * - insert：这一刻还不属于任何队形，新建一个（formation 之外带上它的站定段和时间条标记，预览里要一起插）。
+ * - insert：这一刻还不属于任何队形，新建一个（formation 之外带上它的站定段，预览里要一起插）。
  * - replace：这一刻落在 target 的站定段里（前后各宽 0.5 秒），或离 target 的时刻不到 minGap 秒。
  *   dancers 是替换后的舞者：位置取这一刻识别到的，名字、颜色沿用 target 里同号的人；
  *   这一刻没有的人（手动加的）留在原位。

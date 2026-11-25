@@ -1,5 +1,4 @@
 import type { FormationDancer } from "../types/formation";
-import type { FormationMarker } from "../types/formationMarker";
 import { round2 } from "./collections";
 
 export interface FormationLayoutAnalysis {
@@ -15,19 +14,8 @@ export interface FormationLayoutAnalysis {
 
 export function getProjectDancerCount(options: {
   formations: ReadonlyArray<{ dancers: ReadonlyArray<unknown> }>;
-  formationMarkers?: ReadonlyArray<Pick<FormationMarker, "expectedPeople">>;
 }): number {
-  const formationMax = Math.max(
-    0,
-    ...options.formations.map((formation) => formation.dancers.length),
-  );
-  const markerMax = Math.max(
-    0,
-    ...(options.formationMarkers ?? []).map((marker) =>
-      Number.isFinite(marker.expectedPeople) ? marker.expectedPeople : 0,
-    ),
-  );
-  return Math.max(formationMax, markerMax);
+  return Math.max(0, ...options.formations.map((formation) => formation.dancers.length));
 }
 
 export function analyzeFormationLayout(

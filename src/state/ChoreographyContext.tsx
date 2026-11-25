@@ -2,7 +2,6 @@ import { createContext, useReducer, type Dispatch, type ReactNode } from "react"
 
 import type { Choreography, StagePoint, StageCalibration, VideoInfo, VideoStatus, VideoError } from "../types";
 import type { Formation, FormationDancer } from "../types/formation";
-import type { FormationMarker } from "../types/formationMarker";
 import type { AutoFormationAnalysisRun, FormationTransition } from "../types/nativePose";
 import {
   applyDancerColor,
@@ -72,7 +71,6 @@ export interface ChoreographyState {
 const initialChoreography: Choreography = {
   title: "未命名编舞",
   formations: [],
-  formationMarkers: [],
 };
 
 export const initialChoreographyState: ChoreographyState = {
@@ -157,7 +155,6 @@ export type ChoreographyAction =
         videoError?: VideoError;
         calibration: StageCalibration | null;
         formations: Formation[];
-        formationMarkers: FormationMarker[];
         autoAnalysis?: AutoFormationAnalysisRun | null;
         formationTransitions?: FormationTransition[];
         selectedFormationId: string | null;
@@ -197,7 +194,7 @@ export function choreographyReducer(
       if (!analysis) return state;
       const previewState = {
         ...state,
-        choreography: { ...state.choreography, formations: analysis.formations, formationMarkers: analysis.formationMarkers },
+        choreography: { ...state.choreography, formations: analysis.formations },
         autoAnalysis: analysis,
         analysisPreview: null,
         formationTransitions: analysis.formationTransitions,
@@ -434,7 +431,7 @@ export function choreographyReducer(
             ? filtered[filtered.length - 1].formationId
             : null
           : state.selectedFormationId;
-      // 连同它的时间标记、进出它的过渡一起去掉，否则会留下一段永远确认不掉的过渡；
+      // 连同进出它的过渡一起去掉，否则会留下一段永远确认不掉的过渡；
       // 「队形 N · 形状」这种自动起的名字按顺序重排。
       const renumbered = filtered.map((formation, index) => /^队形 \d+ · /.test(formation.name)
         ? { ...formation, name: formation.name.replace(/^队形 \d+/, `队形 ${index + 1}`) } : formation);
@@ -442,7 +439,6 @@ export function choreographyReducer(
         choreography: {
           ...state.choreography,
           formations: renumbered,
-          formationMarkers: state.choreography.formationMarkers.filter((marker) => marker.linkedFormationId !== action.payload),
         },
         formationTransitions: state.formationTransitions.filter((transition) =>
           transition.fromFormationId !== action.payload && transition.toFormationId !== action.payload),
@@ -507,7 +503,6 @@ export function choreographyReducer(
         choreography: {
           ...state.choreography,
           formations: appliedAnalysis.formations,
-          formationMarkers: appliedAnalysis.formationMarkers,
         },
         selectedFormationId:
           appliedAnalysis.formations[0]?.formationId ?? null,
@@ -524,20 +519,6 @@ export function choreographyReducer(
           ? { ...formation, needsReview: false }
           : formation;
       const formations = state.choreography.formations.map(resolveFormation);
-      const resolveMarker = (marker: FormationMarker): FormationMarker =>
-        marker.linkedFormationId === formationId
-          ? {
-              ...marker,
-              status: "done" as const,
-              lastRun: marker.lastRun
-                ? { ...marker.lastRun, needsReview: false }
-                : marker.lastRun,
-            }
-          : marker;
-      const formationMarkers = state.choreography.formationMarkers.map(resolveMarker);
-      const analysisFormationMarkers = state.autoAnalysis?.formationMarkers.map(
-        resolveMarker,
-      ) ?? null;
       const autoAnalysis = state.autoAnalysis
         ? {
             ...state.autoAnalysis,
@@ -547,14 +528,12 @@ export function choreographyReducer(
                 ? { ...segment, needsReview: false }
                 : segment,
             ),
-            formationMarkers: analysisFormationMarkers!,
           }
         : null;
       return withFormationEditHistory(state, {
         choreography: {
           ...state.choreography,
           formations,
-          formationMarkers,
         },
         autoAnalysis,
       });
@@ -633,7 +612,6 @@ export function choreographyReducer(
           ...initialChoreography,
           ...action.payload.project,
           formations: action.payload.formations,
-          formationMarkers: action.payload.formationMarkers,
         },
         selectedFormationId: action.payload.selectedFormationId,
         autoAnalysis: action.payload.autoAnalysis?.applicationStatus === "preview" ? null : action.payload.autoAnalysis ?? null,

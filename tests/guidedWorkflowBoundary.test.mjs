@@ -627,7 +627,7 @@ test("formation history snapshots retain the owner used by route-local undo and 
   const { takeFormationEditSnapshot, applyFormationEditSnapshot } =
     loadFormationEditHistoryExports();
   const stateFor = (selectedFormationId) => ({
-    choreography: { formations: [], formationMarkers: [] },
+    choreography: { formations: [] },
     selectedFormationId,
     autoAnalysis: null,
     formationTransitions: [],

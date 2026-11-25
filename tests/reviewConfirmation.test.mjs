@@ -27,7 +27,7 @@ function project(count = 2) {
     autoAnalysis: { engine: "vision-2d", applicationStatus: "applied", sampleFps: 1,
       expectedPeople: count, processedAt: "repair-test", formations: [formation],
       segments: [{ segmentId: "s1", linkedFormationId: "f1", dancers: formation.dancers,
-        needsReview: true }], formationMarkers: [], formationTransitions: [],
+        needsReview: true }], formationTransitions: [],
       frames: [{ timestamp: 0, imageSize: { width: 1000, height: 1000 }, persons: formation.dancers.map((dancer) => ({
         trackId: dancer.trackId, trackingState: "tracked", identityConfidence: 0.9, confidence: 0.9, needsReview: false,
         bbox: { x1: dancer.x * 10 - 30, y1: 100, x2: dancer.x * 10 + 30, y2: 600 },

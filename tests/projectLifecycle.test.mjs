@@ -318,7 +318,7 @@ function projectState(id = "project-a", title = "First project") {
   return {
     projectId: id,
     projectCreatedAt: "2026-01-02T03:04:05.000Z",
-    choreography: { title, bpm: 98, timeSignature: "3/4", dancers: [], formations: [], formationMarkers: [], beatMarkers: [1, 2.5], waveform: [] },
+    choreography: { title, bpm: 98, timeSignature: "3/4", dancers: [], formations: [], beatMarkers: [1, 2.5], waveform: [] },
     confirmedIds: [2], correctionPointsMap: {}, correctedPathsMap: {},
     videoInfo: null, calibration: null, autoAnalysis: null, analysisPreview: null,
     reviewSource: "current", formationTransitions: [],
@@ -333,7 +333,7 @@ function analysis(applicationStatus) {
   return {
     engine: "coreml", platform: "ios", model: "pose-960-coreml", sampleFps: 1, expectedPeople: 1,
     processedAt: "2026-01-03T00:00:00.000Z", applicationStatus,
-    frames: [], segments: [], formations: [], formationMarkers: [], formationTransitions: [],
+    frames: [], segments: [], formations: [], formationTransitions: [],
     nativeDiagnostics: { source: "native", inputUri: "file:///private/container/video.mov" },
   };
 }

@@ -6,7 +6,6 @@ export function projectDraftFingerprint(state: ChoreographyState): string {
   return JSON.stringify({
     title: choreography.title,
     formations: choreography.formations,
-    formationMarkers: choreography.formationMarkers,
     video: state.videoInfo ?? state.videoMetadata ?? null,
     calibration: state.calibration,
     autoAnalysis: state.autoAnalysis,
@@ -25,7 +24,6 @@ export function hasUnsavedProjectChanges(state: ChoreographyState): boolean {
 
 /** 有没有值得存的东西：空白新项目不自动存，免得作品库里堆满空项目。 */
 export function hasProjectContent(state: ChoreographyState): boolean {
-  return Boolean(state.choreography.formations.length ||
-    state.choreography.formationMarkers.length || state.videoInfo || state.videoMetadata ||
+  return Boolean(state.choreography.formations.length || state.videoInfo || state.videoMetadata ||
     state.autoAnalysis || state.analysisPreview || state.calibration);
 }

@@ -21,7 +21,6 @@ const manualFormation = {
 const before: FormationEditStateSlice = {
   choreography: {
     formations: [manualFormation],
-    formationMarkers: [{ markerId: "manual-marker", time: 0, label: "M", status: "done" as const, expectedPeople: 1 }],
   },
   selectedFormationId: "manual-1",
   autoAnalysis: null,
@@ -29,7 +28,7 @@ const before: FormationEditStateSlice = {
 };
 const snapshot = takeFormationEditSnapshot(before);
 const current: FormationEditStateSlice = {
-    choreography: { formations: [], formationMarkers: [] },
+    choreography: { formations: [] },
     selectedFormationId: "auto-1",
     autoAnalysis: null,
     formationTransitions: [{
@@ -45,7 +44,6 @@ const current: FormationEditStateSlice = {
 const restored = applyFormationEditSnapshot(current, snapshot);
 
 assertEqual(restored.choreography.formations[0].formationId, "manual-1", "undo restores formations");
-assertEqual(restored.choreography.formationMarkers[0].markerId, "manual-marker", "undo restores markers");
 assertEqual(restored.selectedFormationId, "manual-1", "undo restores selection");
 assertEqual(restored.formationTransitions.length, 0, "undo restores transitions");
 assertEqual(restored.autoAnalysis, null, "undo restores analysis metadata");

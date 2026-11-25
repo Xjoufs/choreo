@@ -41,23 +41,6 @@ const pendingFormation: Formation = {
 };
 
 function createState(): ChoreographyState {
-  const marker = {
-    markerId: "marker-1",
-    time: 2,
-    label: "F1",
-    status: "draft" as const,
-    expectedPeople: 2,
-    linkedFormationId: "f-1",
-    lastRun: {
-      engine: "ios-coreml" as const,
-      rawDetected: 2,
-      accepted: 2,
-      degraded: 0,
-      rejected: 0,
-      calibrated: true,
-      needsReview: true,
-    },
-  };
   const segment = {
     segmentId: "segment-1",
     startTime: 1,
@@ -84,7 +67,6 @@ function createState(): ChoreographyState {
     choreography: {
       title: "Test",
       formations: [pendingFormation],
-      formationMarkers: [marker],
     },
     videoInfo: null,
     videoStatus: "none",
@@ -102,7 +84,6 @@ function createState(): ChoreographyState {
       frames: [],
       segments: [segment],
       formations: [pendingFormation],
-      formationMarkers: [marker],
       formationTransitions: [],
     },
     formationTransitions: [],
@@ -164,7 +145,7 @@ test("empty auto analysis is a reference-preserving no-op", () => {
   }), state);
 });
 
-test("confirming a formation clears its flag on every linked surface and completes the marker", () => {
+test("confirming a formation clears its flag on every linked surface ", () => {
   const state = createState();
   const confirmed = choreographyReducer(state, {
     type: "CONFIRM_FORMATION_REVIEW",
@@ -174,8 +155,6 @@ test("confirming a formation clears its flag on every linked surface and complet
   assert.equal(confirmed.choreography.formations[0].needsReview, false);
   assert.equal(confirmed.autoAnalysis?.formations[0].needsReview, false);
   assert.equal(confirmed.autoAnalysis?.segments[0].needsReview, false);
-  assert.equal(confirmed.choreography.formationMarkers[0].status, "done");
-  assert.equal(confirmed.choreography.formationMarkers[0].lastRun?.needsReview, false);
   assert.deepEqual(confirmed.choreography.formations[0].dancers, state.choreography.formations[0].dancers);
   const undone = choreographyReducer(confirmed, { type: "UNDO_FORMATION_EDIT" });
   assert.equal(undone.choreography.formations[0].needsReview, true);

@@ -25,12 +25,6 @@ export type {
 } from "./formation";
 
 export type {
-  FormationMarker,
-  FormationMarkerStatus,
-  MarkerAIRunSummary,
-} from "./formationMarker";
-
-export type {
   NativePoseEngine,
   NativePoseTrackingState,
   NativePoseIdentityBreak,

@@ -35,7 +35,6 @@ export function projectFileToRestoreData(
       videoError: options.videoError,
       calibration: file.calibration ?? null,
       formations,
-      formationMarkers: file.formationMarkers ?? [],
       autoAnalysis: file.autoAnalysis ?? null,
       analysisPreview: file.analysisPreview ?? null,
       reviewSource: file.reviewSource ?? "current",

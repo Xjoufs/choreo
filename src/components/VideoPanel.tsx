@@ -29,7 +29,6 @@ import {
 import { useChoreography } from "../state/useChoreography";
 import { useEditor } from "../state/useEditor";
 import type { StagePoint, VideoInfo } from "../types";
-import type { FormationMarker } from "../types/formationMarker";
 import type { NativePoseFrameDetection } from "../types/nativePose";
 import { MOCK_VIDEO_INFO } from "../types";
 
@@ -48,10 +47,6 @@ interface VideoPanelProps {
   calibrationMode?: boolean;
   calibrationPoints?: StagePoint[];
   onCalibrationPoint?: (point: StagePoint) => void;
-  formationMarkers?: FormationMarker[];
-  onAddFormationMarker?: (time: number) => void;
-  onFormationMarkerPress?: (marker: FormationMarker) => void;
-  onDeleteFormationMarker?: (markerId: string) => void;
   onRelinkVideo?: () => void;
   reviewLabels?: ReviewVideoLabel[];
   /** 同步播放页：画面区用外面量好的高度（占半屏），不按窗口比例自己算。不传时行为不变。 */
@@ -86,10 +81,6 @@ export default function VideoPanel({
   calibrationMode = false,
   calibrationPoints = [],
   onCalibrationPoint,
-  formationMarkers = [],
-  onAddFormationMarker,
-  onFormationMarkerPress,
-  onDeleteFormationMarker,
   onRelinkVideo,
   reviewLabels = [],
   fillHeight,
@@ -569,10 +560,6 @@ export default function VideoPanel({
           onSeek={handleSeek}
           onSpeedChange={handleSpeedChange}
           onToggleMute={handleToggleMute}
-          markers={formationMarkers}
-          onAddMarker={onAddFormationMarker}
-          onMarkerPress={onFormationMarkerPress}
-          onDeleteMarker={onDeleteFormationMarker}
         />
         )
       ) : null}

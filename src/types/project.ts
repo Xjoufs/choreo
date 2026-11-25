@@ -2,7 +2,6 @@
 
 import type { StagePoint, StageCalibration, Choreography } from "./choreography";
 import type { Formation } from "./formation";
-import type { FormationMarker } from "./formationMarker";
 import type { AutoFormationAnalysisRun, FormationTransition } from "./nativePose";
 import type { VideoInfo } from "./video";
 
@@ -29,8 +28,6 @@ export interface DanceProjectFile {
 
   /** 队形序列（新模型核心，v2 数据） */
   formations: Formation[];
-  /** Timeline markers used to batch-generate formation drafts. */
-  formationMarkers?: FormationMarker[];
   /** Offline native auto-analysis metadata for generated formations. */
   autoAnalysis?: AutoFormationAnalysisRun | null;
   /** Pending analysis that has not replaced the applied formation sequence. */

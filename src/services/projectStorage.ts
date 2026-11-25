@@ -114,10 +114,7 @@ export function stateToProjectFile(
       title: choreography.title,
       bpm: 120,
       timeSignature: "4/4",
-      dancerCount: getProjectDancerCount({
-        formations: choreography.formations,
-        formationMarkers: choreography.formationMarkers,
-      }),
+      dancerCount: getProjectDancerCount({ formations: choreography.formations }),
     },
     video: videoInfo ? (() => {
       const mediaPath = !options.portable &&
@@ -157,7 +154,6 @@ export function stateToProjectFile(
       ...f,
       name: typeof f.name === 'string' ? f.name : `队形 (已修复)`,
     })),
-    formationMarkers: choreography.formationMarkers,
     autoAnalysis: serializeAutoAnalysis(
       autoAnalysis?.applicationStatus === "preview" ? null : autoAnalysis,
       options.portable === true,
@@ -263,25 +259,8 @@ export function importProjectJSON(
     } else {
       parsed.formations = [];
     }
-    if (!Array.isArray(parsed.formationMarkers)) {
-      parsed.formationMarkers = [];
-    }
-    parsed.formationMarkers = parsed.formationMarkers
-      .filter((marker) =>
-        marker &&
-        typeof marker.markerId === "string" &&
-        typeof marker.time === "number" &&
-        Number.isFinite(marker.time),
-      )
-      .map((marker) => ({
-        ...marker,
-        label: typeof marker.label === "string" ? marker.label : "Marker",
-        status: marker.status ?? "new",
-        expectedPeople:
-          typeof marker.expectedPeople === "number" && marker.expectedPeople > 0
-            ? marker.expectedPeople
-            : 4,
-      }));
+    // 旧文件里的时间条标记（formationMarkers）早就没有界面了，读进来直接丢掉。
+    delete (parsed as { formationMarkers?: unknown }).formationMarkers;
     const autoAnalysis = parsed.autoAnalysis && typeof parsed.autoAnalysis === "object"
       ? normalizePersistedAutoAnalysis(parsed.autoAnalysis)
       : null;
@@ -328,16 +307,15 @@ function normalizePersistedAutoAnalysis(
     ? analysis.formations.map((formation) => normalizeReviewable({ ...formation, dancers: keepDancersOnStage(formation.dancers) }))
     : [];
 
+  // 旧存档的分析里还带着时间条标记（formationMarkers），丢掉。
+  const { formationMarkers: _droppedMarkers, ...rest } = analysis as AutoFormationAnalysisRun & { formationMarkers?: unknown };
   return {
-    ...analysis,
+    ...rest,
     engine,
     applicationStatus: analysis.applicationStatus ?? "applied",
     frames: normalizedResponse.frames,
     segments,
     formations,
-    formationMarkers: Array.isArray(analysis.formationMarkers)
-      ? analysis.formationMarkers
-      : [],
     formationTransitions: Array.isArray(analysis.formationTransitions)
       ? analysis.formationTransitions
       : [],

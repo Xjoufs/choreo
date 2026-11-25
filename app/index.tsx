@@ -117,7 +117,6 @@ export default function HomeScreen() {
         videoStatus: "loaded",
         calibration: null,
         formations: [],
-        formationMarkers: [],
         autoAnalysis: null,
         formationTransitions: [],
         selectedFormationId: null,
@@ -171,7 +170,7 @@ export default function HomeScreen() {
       if (currentState.current.projectId === project.id) {
         dispatch({ type: "RESTORE_PROJECT_DATA", payload: {
           isSaved: true, videoInfo: null, videoStatus: "none", calibration: null,
-          formations: [], formationMarkers: [],
+          formations: [],
           autoAnalysis: null, formationTransitions: [], selectedFormationId: null,
         } });
       }

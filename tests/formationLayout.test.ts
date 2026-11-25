@@ -22,9 +22,8 @@ const projectCount = getProjectDancerCount({
     { dancers: [{ id: 1 }, { id: 2 }, { id: 3 }] },
     { dancers: [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }, { id: 5 }] },
   ],
-  formationMarkers: [{ expectedPeople: 8 }, { expectedPeople: 4 }],
 });
-assertEqual(projectCount, 8, "project dancer count uses max formation/marker count");
+assertEqual(projectCount, 5, "project dancer count uses the largest formation");
 
 const forwardLayout = analyzeFormationLayout([
   { x: 20, y: 90 },

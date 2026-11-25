@@ -3,7 +3,6 @@ import type {
   Formation,
   FormationDancer,
 } from "../types/formation";
-import type { FormationMarker } from "../types/formationMarker";
 import type {
   AutoFormationAnalysisRun,
   AutoFormationSegment,
@@ -144,26 +143,6 @@ export function buildAutoFormationAnalysisRun(
     identityBreaks: segment.identityBreaks,
   }));
 
-  const formationMarkers = segments.map((segment, index): FormationMarker => ({
-    markerId: `auto-marker-${index + 1}`,
-    time: round2(segment.representativeTime),
-    label: `F${index + 1}`,
-    status: "draft",
-    expectedPeople,
-    linkedFormationId: segment.linkedFormationId,
-    lastRun: {
-      engine: options.engine === "vision-2d" ? "ios-vision-2d" : "ios-coreml",
-      model: options.model,
-      rawDetected: segment.detectedPeople,
-      accepted: segment.dancers.length,
-      degraded: segment.dancers.filter((dancer) => dancer.depthUncertain).length,
-      rejected: 0,
-      calibrated: options.calibration?.calibrated === true,
-      needsReview: segment.needsReview,
-      identityBreaks: segment.identityBreaks.length,
-    },
-  }));
-
   return {
     engine: options.engine,
     platform: options.platform,
@@ -195,7 +174,6 @@ export function buildAutoFormationAnalysisRun(
     frames: [...options.frames].sort((a, b) => a.timestamp - b.timestamp),
     segments,
     formations,
-    formationMarkers,
     formationTransitions: buildFormationTransitions(segments).filter((transition) =>
       trackedFrames.filter((frame) => frame.timestamp >= transition.startTime && frame.timestamp <= transition.endTime)
         .every((frame, index, frames) => !frame.needsReview &&

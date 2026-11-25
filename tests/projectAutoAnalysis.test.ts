@@ -51,16 +51,6 @@ const autoAnalysis: AutoFormationAnalysisRun = {
       identityBreaks: [{ trackId: "track-1", timestamp: 1, reason: "reacquired" }],
     },
   ],
-  formationMarkers: [
-    {
-      markerId: "auto-marker-1",
-      time: 1,
-      label: "F1",
-      status: "draft",
-      expectedPeople: 2,
-      linkedFormationId: "auto-form-1",
-    },
-  ],
   formationTransitions: [
     {
       transitionId: "transition-auto-form-1-auto-form-2",
@@ -83,7 +73,6 @@ const state = {
     beatMarkers: [],
     waveform: [],
     formations: autoAnalysis.formations,
-    formationMarkers: autoAnalysis.formationMarkers,
   },
   confirmedIds: [],
   correctionPointsMap: {},
@@ -155,10 +144,14 @@ assertEqual(legacy?.autoAnalysis?.frames[0].needsReview, true, "legacy identity 
 const incompleteLegacy = importProjectJSON(JSON.stringify({
   version: "0.1.0",
   project: { title: "Incomplete legacy", bpm: 120, timeSignature: "4/4", dancerCount: 1 },
+  formationMarkers: [{ markerId: "m1", time: 1, label: "F1", status: "draft", expectedPeople: 1 }],
+  analysisPreview: { engine: "coreml", platform: "ios", model: "m", sampleFps: 1, expectedPeople: 1, frames: [],
+    segments: [], formations: [], formationTransitions: [], formationMarkers: [{ markerId: "m1", time: 1 }] },
 }));
+assertEqual((incompleteLegacy as { formationMarkers?: unknown } | null)?.formationMarkers, undefined, "old timeline markers are dropped on import");
+assertEqual((incompleteLegacy?.analysisPreview as { formationMarkers?: unknown } | undefined)?.formationMarkers, undefined, "old analysis markers are dropped on import");
 
 assertEqual(incompleteLegacy?.formations.length, 0, "missing legacy formations normalize to an empty list");
-assertEqual(incompleteLegacy?.formationMarkers?.length, 0, "missing legacy markers normalize to an empty list");
 assertEqual(incompleteLegacy?.formationTransitions?.length, 0, "missing legacy transitions normalize to an empty list");
 assertEqual(incompleteLegacy?.editor.lastSegment, "Stage", "missing legacy editor receives a safe segment");
 assertEqual(incompleteLegacy?.editor.currentTime, 0, "missing legacy editor receives a safe playback position");

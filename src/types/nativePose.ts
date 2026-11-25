@@ -2,7 +2,6 @@ import type {
   Formation,
   FormationDancer,
 } from "./formation";
-import type { FormationMarker } from "./formationMarker";
 
 /** coreml 是正式引擎（打包的 pose-960 模型）；vision-2d 是后备（系统自带的 Apple Vision）。 */
 export type NativePoseEngine = "vision-2d" | "coreml";
@@ -217,7 +216,6 @@ export interface AutoFormationAnalysisRun {
   frames: NativePoseFrameDetection[];
   segments: AutoFormationSegment[];
   formations: Formation[];
-  formationMarkers: FormationMarker[];
   formationTransitions: FormationTransition[];
 }
 

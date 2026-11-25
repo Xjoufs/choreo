@@ -144,7 +144,7 @@ test("swap correction rebuilds the preview, records the correction and survives 
 
   const state = {
     choreography: { title: "t", bpm: 120, timeSignature: "4/4", dancers: [], beatMarkers: [],
-      waveform: [], formations: [], formationMarkers: [] },
+      waveform: [], formations: [] },
     confirmedIds: [], correctionPointsMap: {}, correctedPathsMap: {}, videoInfo: null, calibration: null,
     autoAnalysis: null, analysisPreview: corrected, reviewSource: "preview", formationTransitions: [],
   } as never;
@@ -513,12 +513,12 @@ test("a swap keeps what the user confirmed and deleted before the swap time", ()
   assert.equal(lateDelete.formations.length, 2);
 });
 
-test("deleting an adopted formation also removes its marker and transitions, and renumbers the names", () => {
+test("deleting an adopted formation also removes its transitions, and renumbers the names", () => {
   const run = { ...twoFormationRun(), applicationStatus: "applied" as const };
   const base = initialChoreographyState;
   const adopted: ChoreographyState = {
     ...base,
-    choreography: { ...base.choreography, formations: run.formations, formationMarkers: run.formationMarkers },
+    choreography: { ...base.choreography, formations: run.formations },
     autoAnalysis: run,
     formationTransitions: run.formationTransitions.map((transition) => ({ ...transition, needsReview: true })),
   };
@@ -527,7 +527,6 @@ test("deleting an adopted formation also removes its marker and transitions, and
   const next = choreographyReducer(adopted, { type: "DELETE_FORMATION", payload: run.formations[0].formationId });
   assert.deepEqual(next.choreography.formations.map((formation) => formation.name), ["队形 1 · 2-1-2"]);
   assert.equal(next.formationTransitions.length, 0, "no transition is left pointing at a formation that is gone");
-  assert.equal(next.choreography.formationMarkers.length, 1);
   assert.equal(next.autoAnalysis?.formations.length, 1);
   assert.equal(choreographyReducer(next, { type: "UNDO_FORMATION_EDIT" }).formationTransitions.length, 1, "undo brings all of it back");
 

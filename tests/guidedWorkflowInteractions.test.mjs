@@ -192,7 +192,7 @@ test("keeping current work retains a separate preview and allows reopening and u
   const h = harness(manualProject());
   const preview = { applicationStatus: "preview", processedAt: "preview-1", frames: [], sampleFps: 1,
     formations: [{ ...manualProject().choreography.formations[0], formationId: "preview-1" }],
-    formationMarkers: [], formationTransitions: [], segments: [],
+    formationTransitions: [], segments: [],
   };
   const current = h.state.choreography.formations;
   h.dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: preview });
@@ -300,7 +300,7 @@ test("undoing a current edit preserves a preview generated afterwards", () => {
   const formation = h.state.choreography.formations[0];
   h.dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: formation.formationId,
     dancers: formation.dancers.map((dancer) => ({ ...dancer, x: 30 })) } });
-  const preview = { applicationStatus: "preview", processedAt: "latest", formations: [formation], formationMarkers: [], formationTransitions: [], segments: [] };
+  const preview = { applicationStatus: "preview", processedAt: "latest", formations: [formation], formationTransitions: [], segments: [] };
   h.dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: preview });
   h.dispatch({ type: "SET_REVIEW_SOURCE", payload: "current" });
   h.dispatch({ type: "UNDO_FORMATION_EDIT" });
@@ -602,7 +602,7 @@ test("leaving, replacing the source or a newer request ignores a late detection 
         h.dispatch({ type: "RESTORE_PROJECT_DATA", payload: {
           videoInfo: { uri: "file:///new.mov" }, videoStatus: "loaded", calibration: null,
           confirmedIds: [], correctionPointsMap: {}, correctedPathsMap: {}, formations: [],
-          formationMarkers: [], selectedFormationId: null,
+          selectedFormationId: null,
         } });
         h.render(hook);
       } else if (leave === "relink") {
@@ -699,7 +699,7 @@ test("an invalid iOS dancer prompt cannot alert after cancellation or leaving it
     else if (leave === "restore" || leave === "relink") {
       h.dispatch(leave === "restore" ? { type: "RESTORE_PROJECT_DATA", payload: {
         videoInfo: null, videoStatus: "idle", calibration: null, confirmedIds: [],
-        correctionPointsMap: {}, correctedPathsMap: {}, formations: [], formationMarkers: [], selectedFormationId: null,
+        correctionPointsMap: {}, correctedPathsMap: {}, formations: [], selectedFormationId: null,
       } } : { type: "RELINK_VIDEO", payload: { uri: "file:///original.mov" } });
       h.render(hook);
     } else h[leave]();
@@ -947,7 +947,7 @@ test("adopting on the way into the editor from an empty project leaves a note fo
   const preview = {
     applicationStatus: "preview", processedAt: "2026-11-12T00:00:00.000Z", expectedPeople: 1, frames: [],
     formations: [{ formationId: "auto-form-1", name: "队形 1 · 一排", videoTime: 5, dancers: [{ id: 1, name: "1", x: 40, y: 50 }], isAIGenerated: true, isManuallyEdited: false }],
-    formationMarkers: [], formationTransitions: [], segments: [],
+    formationTransitions: [], segments: [],
   };
   const base = manualProject();
   const h = harness({ ...base, choreography: { ...base.choreography, formations: [] }, analysisPreview: preview, reviewSource: "preview" });
@@ -964,7 +964,7 @@ test("every formation has an edit entry; editing a preview formation adopts the 
   const preview = {
     applicationStatus: "preview", processedAt: "2026-11-12T00:00:00.000Z", expectedPeople: 1, frames: [],
     formations: [{ formationId: "auto-form-1", name: "队形 1 · 一排", videoTime: 5, dancers: [{ id: 1, name: "1", x: 40, y: 50 }], isAIGenerated: true, isManuallyEdited: false }],
-    formationMarkers: [], formationTransitions: [], segments: [],
+    formationTransitions: [], segments: [],
   };
   const state = { ...manualProject(), analysisPreview: preview, reviewSource: "preview" };
   const h = harness(state);
@@ -1022,7 +1022,6 @@ function previewWith(ids) {
     targetCoverage: { totalFrameCount: 30, usableFrameCount: 30 },
     formations: ids.map((id, index) => formation(id, 5 + index * 10)),
     segments: ids.map((id, index) => ({ linkedFormationId: id, startTime: 3 + index * 10, endTime: 8 + index * 10 })),
-    formationMarkers: ids.map((id) => ({ markerId: `m-${id}`, linkedFormationId: id })),
     formationTransitions: ids.slice(1).map((id, index) => ({ transitionId: `t-${index}`, fromFormationId: ids[index], toFormationId: id, startTime: 8 + index * 10, endTime: 13 + index * 10, needsReview: true })),
   };
 }
