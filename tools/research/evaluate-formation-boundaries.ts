@@ -3,8 +3,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {authorizeCase} from './funnel-policy.ts';
-import {leaveOneCaseOut, scoreBoundaries} from '../../src/analysis/v2/formationBoundaryEvaluation.ts';
-import type {BoundaryConfiguration, BoundaryEvaluationCase, BoundaryScore, FormationInterval} from '../../src/analysis/v2/formationBoundaryEvaluation.ts';
+import {leaveOneCaseOut, scoreBoundaries} from './analysis-v2/formationBoundaryEvaluation.ts';
+import type {BoundaryConfiguration, BoundaryEvaluationCase, BoundaryScore, FormationInterval} from './analysis-v2/formationBoundaryEvaluation.ts';
 
 const DEVELOPMENT_IDS = ['1341_raw', 'case1', 'case3', 'case6'];
 const SHA256 = /^[a-f0-9]{64}$/i;

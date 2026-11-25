@@ -89,7 +89,7 @@ lines.push('', '## 已冻结配置与命令 / 退出码','',`配置: \`${inputs.
   '配置推理前冻结；0.1为用户要求的离线保留阈值，不是降低产品验收门槛。模型、imgsz、rect、end2end、maxDet、OSNet权重和预处理沿用已固定配置，没有使用jitter做新校准。',
   '完整字面stdout/stderr、命令数组、PID、退出码和输入/日志哈希见command-ledger.json与各*.command.json；红灯测试及失败命令保留，不冒充原产品缺陷复现。','');
 for(const e of commands)lines.push(`- 退出 \`${e.exitCode}\`：\`${JSON.stringify(e.command)}\`。事件：\`${e.path}\`。`);
-const changed=['src/analysis/v2/rawObservations.ts','src/analysis/v2/rawObservations.test.ts','src/analysis/v2/stageGeometry.ts','src/analysis/v2/stageGeometry.test.ts','src/analysis/v2/anonymousFormations.ts','src/analysis/v2/anonymousFormations.test.ts',
+const changed=['tools/research/analysis-v2/rawObservations.ts','tools/research/analysis-v2/rawObservations.test.ts','tools/research/analysis-v2/stageGeometry.ts','tools/research/analysis-v2/stageGeometry.test.ts','tools/research/analysis-v2/anonymousFormations.ts','tools/research/analysis-v2/anonymousFormations.test.ts',
   'tools/research/observations.config.json','tools/research/raw-observations.py','tools/research/raw-observations.test.py','tools/research/run-anonymous-formations.ts','tools/research/research-command.mjs',
   'tools/research/selection-diagnostics.ts','tools/research/selection-diagnostics.test.ts','tools/research/stage-setup.html','tools/research/make-research-deliverables.ts','tools/research/render-research-figures.py'];
 lines.push('', '## 改动文件','');for(const p of changed)lines.push('- 新增：`'+path.resolve(p)+'`');

@@ -2,10 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {authorizeCase,authorizePath} from './funnel-policy.ts';
-import {prepareLocalSlotInput} from '../../src/analysis/v2/localSlotInput.ts';
-import {analyzeLocalSlotSpread} from '../../src/analysis/v2/localSlotSpread.ts';
-import {analyzeAnonymousDrift} from '../../src/analysis/v2/anonymousDrift.ts';
-import {expandedStableSegments} from '../../src/analysis/v2/expandedStableSegments.ts';
+import {prepareLocalSlotInput} from './analysis-v2/localSlotInput.ts';
+import {analyzeLocalSlotSpread} from './analysis-v2/localSlotSpread.ts';
+import {analyzeAnonymousDrift} from './analysis-v2/anonymousDrift.ts';
+import {expandedStableSegments} from './analysis-v2/expandedStableSegments.ts';
 
 const args=process.argv.slice(2);
 if(args.some(a=>a.startsWith('--sealed')))throw Error('Sealed data forbidden');
@@ -80,7 +80,7 @@ for(const c of previous.cases){
 const resultsPath=write('REPLAY.json',{schema:'choreo-roi-drift-replay-v1',policyPath:inputs.policyPath,policySHA256:inputs.policySHA256,
   configPath:pinnedPath,configSHA256,config,cases,groundTruthConsumed:false});
 write('REPLAY_RUN.json',{command:[process.execPath,...process.argv.slice(1)],exitCode:0,configSHA256,
-  codeSHA256:Object.fromEntries(['tools/research/run-roi-drift.ts','src/analysis/v2/anonymousDrift.ts','src/analysis/v2/localSlotSpread.ts','src/analysis/v2/localSlotInput.ts','src/analysis/v2/expandedStableSegments.ts'].map(p=>[path.resolve(p),hash(p)])),
+  codeSHA256:Object.fromEntries(['tools/research/run-roi-drift.ts','tools/research/analysis-v2/anonymousDrift.ts','tools/research/analysis-v2/localSlotSpread.ts','tools/research/analysis-v2/localSlotInput.ts','tools/research/analysis-v2/expandedStableSegments.ts'].map(p=>[path.resolve(p),hash(p)])),
   inputs:[{path:previousPath,sha256:hash(previousPath)},{path:catalogPath,sha256:hash(catalogPath)},
     ...cases.flatMap(c=>[{path:c.rawPath,sha256:c.rawSHA256},{path:c.setupPath,sha256:c.setupSHA256}])],resultsPath});
 console.log(JSON.stringify({event:'REPLAY_COMPLETE',resultsPath,exitCode:0}));

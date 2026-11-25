@@ -35,7 +35,7 @@
 | `src/i18n/` | 界面文字 | 源码里写中文，`tx("中文")` 在英文界面下查 `en.ts` |
 | `modules/choreo-pose/` | 本地 Expo 原生模块（Swift） | Core ML 模型文件不进 git，构建前要放好 |
 | `tests/` | `.test.ts` 测纯函数；`.test.mjs` 用手写的假 React 执行真实组件 | |
-| `tools/research/`、`.tmp-tests/research/`、`src/analysis/v2/` | 研究阶段的工具 | App 不引用，可以不读 |
+| `tools/research/`、`.tmp-tests/research/` | 研究阶段的工具和封存的 T1 实验记录 | App 不引用，可以不读。`.tmp-tests/research/` 里的文件被冻结的真值和锁文件按路径和哈希引用，所以没有搬家 |
 
 ## 词汇
 

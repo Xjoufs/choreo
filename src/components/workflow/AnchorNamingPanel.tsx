@@ -24,18 +24,6 @@ export interface AnchorFrameProps {
   onGestureActive?: (active: boolean) => void;
 }
 
-/** 把点击位置换成画面内的归一化坐标；点在画面外返回 null。 */
-export function locateAnchorPoint(
-  locationX: number,
-  locationY: number,
-  layout: { width: number; height: number },
-): NativePosePoint | null {
-  if (!(layout.width > 0) || !(layout.height > 0)) return null;
-  const x = locationX / layout.width;
-  const y = locationY / layout.height;
-  return [x, y].every((value) => Number.isFinite(value) && value >= 0 && value <= 1) ? { x, y } : null;
-}
-
 /** 点落在哪个人的框里（落在多个框里取最小的那个）；不在任何框里返回 null。 */
 export function boxForPoint(boxes: NativePoseBBox[], point: NativePosePoint): NativePoseBBox | null {
   let best: NativePoseBBox | null = null;
