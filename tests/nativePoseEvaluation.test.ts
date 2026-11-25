@@ -25,7 +25,6 @@ const assignmentResponse: NativePoseAnalysisResponse = {
     timestamp: 0.03,
     imageSize: { width: 100, height: 100 },
     needsReview: false,
-    identityBreaks: [],
     persons: [
       {
         trackId: "track-b",

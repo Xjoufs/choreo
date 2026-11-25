@@ -12,21 +12,6 @@ export type NativePoseTrackingState =
   | "reacquired"
   | "lost";
 
-export type NativePoseIdentityBreakReason =
-  | "lost"
-  | "reacquired"
-  | "identity-switch"
-  | "low-confidence"
-  | "ambiguous-match"
-  | "no-confident-match"
-  | "legacy-track-id";
-
-export interface NativePoseIdentityBreak {
-  trackId: string;
-  timestamp: number;
-  reason: NativePoseIdentityBreakReason;
-}
-
 export interface NativePosePoint {
   x: number;
   y: number;
@@ -71,7 +56,6 @@ export interface NativePoseFrameDetection {
   detectionCandidates?: NativePoseDetectionCandidate[];
   matchingDiagnostics?: NativePoseMatchingDiagnostic[];
   persons: NativePosePerson[];
-  identityBreaks: NativePoseIdentityBreak[];
   needsReview: boolean;
 }
 
@@ -140,7 +124,6 @@ export interface AutoFormationSegment {
   confidence: number;
   lowConfidence: boolean;
   needsReview: boolean;
-  identityBreaks: NativePoseIdentityBreak[];
   expectedPeople: number;
   detectedPeople: number;
   sourceFrameTimestamps: number[];
@@ -159,7 +142,6 @@ export interface FormationTransition {
   duration: number;
   confidence: number;
   needsReview?: boolean;
-  identityBreaks?: NativePoseIdentityBreak[];
 }
 
 /**

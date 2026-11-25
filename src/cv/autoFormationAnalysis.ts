@@ -10,7 +10,6 @@ import type {
   IdentityRunMeta,
   NativePoseFrameDetection,
   NativePoseAnalysisDiagnostics,
-  NativePoseIdentityBreak,
   NativePosePerson,
   NativePosePoint,
 } from "../types/nativePose";
@@ -80,7 +79,6 @@ interface TrackedFrame {
   detectedPeople: number;
   meanConfidence: number;
   needsReview: boolean;
-  identityBreaks: NativePoseIdentityBreak[];
 }
 
 interface Candidate {
@@ -140,7 +138,6 @@ export function buildAutoFormationAnalysisRun(
     isAIGenerated: true,
     isManuallyEdited: false,
     needsReview: segment.needsReview,
-    identityBreaks: segment.identityBreaks,
   }));
 
   return {
@@ -255,7 +252,6 @@ function buildTrackedFrames(options: {
       needsReview: motion?.stack ? false : maxHeld > 0
         ? heldDancers > maxHeld || heldWithoutPosition
         : assignedDetections.length < options.expectedPeople,
-      identityBreaks: frame.identityBreaks,
     };
   });
 }
@@ -315,9 +311,6 @@ function groupToSegment(
   const confidence =
     group.reduce((sum, frame) => sum + frame.meanConfidence, 0) / group.length;
   const detectedPeople = Math.max(...group.map((frame) => frame.detectedPeople));
-  const identityBreaks = uniqueIdentityBreaks(
-    group.flatMap((frame) => frame.identityBreaks),
-  );
   const needsReview =
     group.some((frame) => frame.needsReview || frame.heldDancers > 0 || frame.guessedDancers > 0) || stacked;
   // 代表画面：段内最稳的一帧（并列取靠前的）。
@@ -336,7 +329,6 @@ function groupToSegment(
       group.some((frame) => frame.detectedPeople < expectedPeople) ||
       needsReview,
     needsReview,
-    identityBreaks,
     expectedPeople,
     detectedPeople,
     sourceFrameTimestamps: group.map((frame) => round2(frame.timestamp)),
@@ -397,10 +389,6 @@ function buildFormationTransitions(
       duration: round2(Math.max(0, endTime - startTime)),
       confidence: round3((previous.confidence + current.confidence) / 2),
       needsReview: previous.needsReview || current.needsReview,
-      identityBreaks: uniqueIdentityBreaks([
-        ...previous.identityBreaks,
-        ...current.identityBreaks,
-      ]),
     });
   }
   return transitions;
@@ -544,18 +532,6 @@ function createPlaceholderDancer(
     trackingState: "lost",
     identityConfidence: 0,
   };
-}
-
-function uniqueIdentityBreaks(
-  identityBreaks: NativePoseIdentityBreak[],
-): NativePoseIdentityBreak[] {
-  const seen = new Set<string>();
-  return identityBreaks.filter((item) => {
-    const key = `${item.trackId}:${item.timestamp}:${item.reason}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
 }
 
 function worstTrackingState(

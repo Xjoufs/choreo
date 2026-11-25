@@ -21,13 +21,6 @@ export interface Formation {
   /* ── 自动分析的复核信息（人工建的队形没有） ── */
   /** 识别出来、还没被用户确认的队形（缺人靠旧位置顶上、补号、一路纵队等）。 */
   needsReview?: boolean;
-  identityBreaks?: FormationIdentityBreak[];
-}
-
-export interface FormationIdentityBreak {
-  trackId: string;
-  timestamp: number;
-  reason: "lost" | "reacquired" | "identity-switch" | "low-confidence" | "legacy-track-id" | "ambiguous-match" | "no-confident-match";
 }
 
 export type DancerDepthLayer = "back" | "middle" | "front";

@@ -180,7 +180,7 @@ test("an imported pending formation keeps its plain flag, and retired issue fiel
     assert.equal(item.needsReview, true);
     assert.equal("reviewIssues" in item, false);
     assert.equal("unassignedTracks" in item, false);
-    assert.deepEqual(item.identityBreaks, []);
+    assert.equal("identityBreaks" in item, false);
   }
   const confirmedFormation = { ...pendingFormation, needsReview: false };
   const roundTrip = importProjectJSON(JSON.stringify({ ...stored, formations: [confirmedFormation] }));

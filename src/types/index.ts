@@ -27,7 +27,6 @@ export type {
 export type {
   NativePoseEngine,
   NativePoseTrackingState,
-  NativePoseIdentityBreak,
   NativePosePoint,
   NativePoseBBox,
   NativePoseKeypoint,

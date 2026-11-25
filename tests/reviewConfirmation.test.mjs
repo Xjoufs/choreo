@@ -32,7 +32,7 @@ function project(count = 2) {
         trackId: dancer.trackId, trackingState: "tracked", identityConfidence: 0.9, confidence: 0.9, needsReview: false,
         bbox: { x1: dancer.x * 10 - 30, y1: 100, x2: dancer.x * 10 + 30, y2: 600 },
         footPoint: { x: dancer.x * 10, y: 600 }, keypoints: [],
-      })), identityBreaks: [], needsReview: false }] } };
+      })), needsReview: false }] } };
 }
 
 function review(h, target) {

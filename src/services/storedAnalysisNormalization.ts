@@ -8,7 +8,6 @@ import type {
   NativePoseBBox,
   NativePoseEngine,
   NativePoseFrameDetection,
-  NativePoseIdentityBreak,
   NativePoseKeypoint,
   NativePosePerson,
   NativePosePoint,
@@ -125,17 +124,8 @@ function normalizeFrame(value: unknown, frameIndex: number): NativePoseFrameDete
   const normalizedPersons = rawPersons.map((person, personIndex) =>
     normalizePerson(person, frameIndex, personIndex),
   );
-  const identityBreaks = normalizeIdentityBreaks(frame.identityBreaks, timestamp);
-
-  for (const person of normalizedPersons) {
-    if (person.needsReview && !identityBreaks.some((item) => item.trackId === person.trackId)) {
-      identityBreaks.push({
-        trackId: person.trackId,
-        timestamp,
-        reason: person.trackingState === "reacquired" ? "reacquired" : "legacy-track-id",
-      });
-    }
-  }
+  // 旧跟踪器时代的存档带「身份断裂」记录（identityBreaks）；现在只用它把这一帧标成需复核，记录本身不再保留。
+  const hadIdentityBreak = Array.isArray(frame.identityBreaks) && frame.identityBreaks.length > 0;
 
   return {
     timestamp,
@@ -176,10 +166,9 @@ function normalizeFrame(value: unknown, frameIndex: number): NativePoseFrameDete
       }),
     } : {}),
     persons: normalizedPersons,
-    identityBreaks,
     needsReview:
       frame.needsReview === true ||
-      identityBreaks.length > 0 ||
+      hadIdentityBreak ||
       normalizedPersons.some((person) => person.needsReview),
   };
 }
@@ -299,25 +288,6 @@ function normalizeFootPoint(
   return { x: (bbox.x1 + bbox.x2) / 2, y: bbox.y2 };
 }
 
-function normalizeIdentityBreaks(
-  value: unknown,
-  fallbackTimestamp: number,
-): NativePoseIdentityBreak[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((item) => {
-    const identityBreak = asRecord(item);
-    if (typeof identityBreak.trackId !== "string") return [];
-    const reason = isIdentityBreakReason(identityBreak.reason)
-      ? identityBreak.reason
-      : "low-confidence";
-    return [{
-      trackId: identityBreak.trackId,
-      timestamp: finiteNumber(identityBreak.timestamp, fallbackTimestamp),
-      reason,
-    }];
-  });
-}
-
 function asRecord(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object"
     ? value as Record<string, unknown>
@@ -342,16 +312,4 @@ function isNativePoseEngine(value: unknown): value is NativePoseEngine {
 
 function isTrackingState(value: unknown): value is NativePoseTrackingState {
   return value === "new" || value === "tracked" || value === "reacquired" || value === "lost";
-}
-
-function isIdentityBreakReason(
-  value: unknown,
-): value is NativePoseIdentityBreak["reason"] {
-  return value === "lost" ||
-    value === "reacquired" ||
-    value === "identity-switch" ||
-    value === "low-confidence" ||
-    value === "ambiguous-match" ||
-    value === "no-confident-match" ||
-    value === "legacy-track-id";
 }

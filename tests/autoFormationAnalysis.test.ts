@@ -36,7 +36,6 @@ function frame(
       keypoints: [],
       needsReview: false,
     }] : []),
-    identityBreaks: [],
     needsReview: false,
   };
 }

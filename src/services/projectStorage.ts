@@ -337,20 +337,21 @@ function keepDancersOnStage(dancers: Formation["dancers"] | undefined): Formatio
 }
 
 /**
- * 存档里的队形 / 分析段：identityBreaks 总是数组，needsReview 总是布尔。
- * 2026-11 删掉的复核问题字段（reviewIssues、unassignedTracks）读进来时丢掉，不再随项目存回去。
+ * 存档里的队形 / 分析段：needsReview 总是布尔。
+ * 已删掉的字段读进来时丢掉，不再随项目存回去：复核问题（reviewIssues、unassignedTracks，2026-11-19）
+ * 和旧跟踪器的身份断裂记录（identityBreaks，2026-11-25）。
  */
-function normalizeReviewable<T extends { identityBreaks?: unknown; needsReview?: unknown }>(
+function normalizeReviewable<T extends { needsReview?: unknown }>(
   item: T,
-): T & { identityBreaks: NonNullable<Formation["identityBreaks"]>; needsReview: boolean } {
+): T & { needsReview: boolean } {
   const normalized: Record<string, unknown> = {
     ...item,
-    identityBreaks: Array.isArray(item.identityBreaks) ? item.identityBreaks : [],
     needsReview: item.needsReview === true,
   };
   delete normalized.reviewIssues;
   delete normalized.unassignedTracks;
-  return normalized as T & { identityBreaks: NonNullable<Formation["identityBreaks"]>; needsReview: boolean };
+  delete normalized.identityBreaks;
+  return normalized as T & { needsReview: boolean };
 }
 
 /* ─── Persistence ────────────────────────────────────────── */

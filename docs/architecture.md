@@ -72,7 +72,8 @@
 
 1. **数据结构还带着已删除的跟踪器的形状。** `NativePosePerson` 里的 `trackId`、`trackingState`、
    `identityConfidence` 现在由 `identityFrames.ts` 的 `personOf` 填固定值（点名认出的人 1，排除法补的 0.6），
-   `stableDancerSlots.ts` 的 0.55 门槛只是让这两种都通过。`identityBreaks` 永远是空数组。
+   `stableDancerSlots.ts` 的 0.55 门槛只是让这两种都通过。旧存档里的 `identityBreaks`、`formationMarkers`
+   读入时丢掉，代码里已经没有这两个概念。
 2. **轨迹时代的字段还在。** `Choreography` 的 `bpm`、`beatMarkers`、`waveform`、`dancers`，
    `EditorState` 的 `segment`、`beat`、`editMode` 等只是为了旧 `.dance` 格式留着的常量，没有功能。
 3. **`src/cv/identity/` 不要顺手整理。** 它要和 Python 研究代码逐位一致（连浮点求和顺序都一样），

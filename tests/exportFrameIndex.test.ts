@@ -13,7 +13,6 @@ function frame(timestamp: number, frameIndex?: number) {
     ...(frameIndex === undefined ? {} : { frameIndex }),
     imageSize: { width: 1920, height: 1080 },
     persons: [],
-    identityBreaks: [],
     needsReview: false,
   };
 }

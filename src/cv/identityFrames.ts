@@ -138,7 +138,6 @@ export function buildIdentityPoseFrames(
         confidence: item.score, keypoints: [], bbox: { ...item.bbox }, footPoint: { ...item.footPoint },
       })),
       persons,
-      identityBreaks: [],
       needsReview: persons.length < expectedPeople,
     });
   }

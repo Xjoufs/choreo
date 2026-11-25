@@ -7,7 +7,8 @@ function assertEqual<T>(actual: T, expected: T, message: string): void {
   }
 }
 
-const autoAnalysis: AutoFormationAnalysisRun = {
+// 段和队形上的 identityBreaks 是旧存档才有的字段，用来验证读入时会被丢掉。
+const autoAnalysis = {
   engine: "coreml",
   platform: "ios",
   model: "mock-native-pose",
@@ -62,7 +63,7 @@ const autoAnalysis: AutoFormationAnalysisRun = {
       confidence: 0.8,
     },
   ],
-};
+} as unknown as AutoFormationAnalysisRun;
 
 const state = {
   choreography: {
@@ -104,7 +105,7 @@ assertEqual(parsed?.formations[0].dancers[0].trackId, "track-1", "formation trac
 assertEqual(parsed?.formations[0].needsReview, true, "formation review state persists");
 assertEqual(parsed?.autoAnalysis?.segments[0].needsReview, true, "segment review state persists");
 assertEqual(parsed?.autoAnalysis?.formations[0].needsReview, true, "analysis formation review state persists");
-assertEqual(parsed?.autoAnalysis?.formations[0].identityBreaks?.length, 1, "identity breaks persist as data");
+assertEqual("identityBreaks" in (parsed?.autoAnalysis?.formations[0] ?? {}), false, "old identity break records are dropped on load");
 // 2026-11-19：复核问题子系统已删；导入不再补 legacy 问题，也不带回旧字段。
 assertEqual("reviewIssues" in (parsed?.formations[0] ?? {}), false, "no review issue is synthesized on import");
 assertEqual("reviewIssues" in (parsed?.autoAnalysis?.segments[0] ?? {}), false, "no segment review issue is synthesized on import");
