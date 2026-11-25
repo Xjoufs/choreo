@@ -320,9 +320,39 @@ export interface AnchorNamingPanelProps {
   onCancel: () => void;
   /** 正在缩放或拖动点名画面：外层的滚动视图这时要停住。 */
   onFrameGestureActive?: (active: boolean) => void;
+  /** 「下一个时刻」和「取消」由外层固定在屏幕底部（AnchorNamingScroll），面板里不再重复画。 */
+  actionsPinned?: boolean;
 }
 
-export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onUndo, onSkip, onChangeAnchor, onClear, onConfirm, onCancel, onFrameGestureActive }: AnchorNamingPanelProps) {
+/** 这次点名能不能往下走、往下走的按钮叫什么。面板里的按钮和固定在底部的按钮用同一个判断。 */
+function namingActionState(naming: AnchorNamingPanelProps["naming"]) {
+  const complete = naming.points.slice(0, naming.expectedPeople).length === naming.expectedPeople &&
+    Array.from({ length: naming.expectedPeople }, (_, index) => naming.points[index]).every((point) => point !== undefined);
+  const hasProblem = (naming.problems ?? []).some((problem) => problem !== null);
+  const last = naming.anchorIndex + 1 === naming.anchorCount;
+  return { canConfirm: complete && !hasProblem, last };
+}
+
+function NamingActions({ naming, onConfirm, onCancel, pinned }: Pick<AnchorNamingPanelProps, "naming" | "onConfirm" | "onCancel"> & { pinned: boolean }) {
+  const { canConfirm, last } = namingActionState(naming);
+  const confirm = (
+    <Pressable accessibilityRole="button" accessibilityLabel={last ? tx("开始识别") : tx("下一个时刻")}
+      disabled={!canConfirm} onPress={onConfirm}
+      style={[styles.primaryButton, pinned && styles.pinnedPrimary, !canConfirm && styles.disabled]}>
+      <Text style={styles.primaryButtonText}>{last ? tx("开始识别") : tx("下一个时刻")}</Text>
+    </Pressable>
+  );
+  const cancel = (
+    <Pressable accessibilityRole="button" accessibilityLabel={tx("取消点名")} onPress={onCancel}
+      style={[styles.secondaryButton, pinned && styles.pinnedCancel]}>
+      <Text style={styles.secondaryButtonText}>{tx("取消")}</Text>
+    </Pressable>
+  );
+  // 固定在底部时排成一行（取消在左、主按钮在右），少占一行高度；在面板里时照旧上下排。
+  return pinned ? <View style={styles.pinnedActions}>{cancel}{confirm}</View> : <>{confirm}{cancel}</>;
+}
+
+export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onUndo, onSkip, onChangeAnchor, onClear, onConfirm, onCancel, onFrameGestureActive, actionsPinned }: AnchorNamingPanelProps) {
   const numbers = Array.from({ length: naming.expectedPeople }, (_, index) => index + 1);
   const done = numbers.filter((id) => naming.points[id - 1] !== undefined).length;
   const complete = done === naming.expectedPeople;
@@ -332,7 +362,7 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
   const hasProblem = (naming.problems ?? []).some((problem) => problem !== null);
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>{tx("点出每位舞者（第")} {naming.anchorIndex + 1}/{naming.anchorCount} {tx("次）")}</Text>
+      <Text style={styles.title}>{tx("点出每位舞者（第 {0}/{1} 次）", naming.anchorIndex + 1, naming.anchorCount)}</Text>
       <Text style={styles.text}>
         {naming.anchorIndex === 0 && naming.autoNumbered
           ? tx("已按从左到右编好号。编号只是角色代号，不用和真人对应，直接点「下一个时刻」就行；想换某人的编号，先选编号，再点这个人。")
@@ -346,7 +376,7 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
           const active = id === nextNumber;
           return (
             <Pressable key={id} accessibilityRole="button"
-              accessibilityLabel={tx("标 {0} 号{1}", id, mark === undefined ? "" : mark === null ? "（已标看不见）" : "（已点）")}
+              accessibilityLabel={tx("标 {0} 号{1}", id, mark === undefined ? "" : mark === null ? tx("（已标看不见）") : tx("（已点）"))}
               accessibilityState={{ selected: active }} onPress={() => onSelectDancer?.(id)}
               style={[styles.chip, mark !== undefined && styles.chipDone, naming.problems?.[id - 1] ? styles.chipProblem : null, active && styles.chipActive]}>
               <Text style={styles.chipText}>{id}{mark === null ? " ×" : mark ? (naming.problems?.[id - 1] ? " !" : " ✓") : ""}</Text>
@@ -370,7 +400,7 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
         {tx("已标")} {done}/{naming.expectedPeople} · {complete ? tx("都标完了；要重点某个人，先选他的编号") : tx("现在点 {0} 号", nextNumber)} {tx("· 画面时刻")} {naming.time.toFixed(1)} {tx("秒")}
       </Text>
       {(naming.problems ?? []).map((problem, index) => problem ? (
-        <Text key={index} accessibilityRole="alert" style={styles.problem}>{index + 1} {tx("号：")}{problem}{tx("。选")} {index + 1} {tx("号重新点。")}</Text>
+        <Text key={index} accessibilityRole="alert" style={styles.problem}>{tx("{0} 号：{1}。选 {0} 号重新点。", index + 1, problem)}</Text>
       ) : null)}
       {naming.reference ? (
         <View style={styles.reference}>
@@ -402,20 +432,15 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
           <Text style={styles.secondaryButtonText}>{tx("有人被挡住或不在画面里？换一个时刻")}</Text>
         </Pressable>
       ) : null}
-      <Pressable accessibilityRole="button" accessibilityLabel={last ? tx("开始识别") : tx("下一个时刻")}
-        disabled={!complete || hasProblem} onPress={onConfirm}
-        style={[styles.primaryButton, (!complete || hasProblem) && styles.disabled]}>
-        <Text style={styles.primaryButtonText}>{last ? tx("开始识别") : tx("下一个时刻")}</Text>
-      </Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel={tx("取消点名")} onPress={onCancel} style={styles.secondaryButton}>
-        <Text style={styles.secondaryButtonText}>{tx("取消")}</Text>
-      </Pressable>
+      {actionsPinned ? null : <NamingActions naming={naming} onConfirm={onConfirm} onCancel={onCancel} pinned={false} />}
     </View>
   );
 }
 
 /**
  * 点名页：点名面板放在可滚动的页面里。点名画面在缩放 / 拖动时停住整页滚动，免得两边抢同一根手指。
+ * 「下一个时刻 / 开始识别」和「取消」固定在底部不跟着滚：第二、三次点名多了一排对照小图，
+ * 以前手机上主按钮在一屏之外，点完人要往下滚才找得到（2026-11-25 走查，用户同意固定）。
  */
 export function AnchorNamingScroll({ style, contentContainerStyle, ...panel }: Omit<AnchorNamingPanelProps, "onFrameGestureActive"> & {
   style?: StyleProp<ViewStyle>;
@@ -423,15 +448,25 @@ export function AnchorNamingScroll({ style, contentContainerStyle, ...panel }: O
 }) {
   const [frameGesture, setFrameGesture] = useState(false);
   return (
-    <ScrollView style={style} contentContainerStyle={contentContainerStyle} keyboardShouldPersistTaps="handled"
-      scrollEnabled={!frameGesture}>
-      <AnchorNamingPanel {...panel} onFrameGestureActive={setFrameGesture} />
-    </ScrollView>
+    <View style={style}>
+      <ScrollView style={styles.pinnedScroll} contentContainerStyle={contentContainerStyle} keyboardShouldPersistTaps="handled"
+        scrollEnabled={!frameGesture}>
+        <AnchorNamingPanel {...panel} onFrameGestureActive={setFrameGesture} actionsPinned />
+      </ScrollView>
+      <NamingActions naming={panel.naming} onConfirm={panel.onConfirm} onCancel={panel.onCancel} pinned />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { gap: STUDIO_SPACE.sm },
+  pinnedScroll: { flex: 1 },
+  pinnedActions: {
+    flexDirection: "row", gap: STUDIO_SPACE.xs, paddingHorizontal: STUDIO_SPACE.md, paddingTop: STUDIO_SPACE.xs, paddingBottom: STUDIO_SPACE.xs,
+    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: STUDIO_COLORS.hairline, backgroundColor: STUDIO_COLORS.background,
+  },
+  pinnedCancel: { flex: 1 },
+  pinnedPrimary: { flex: 2 },
   title: { color: STUDIO_COLORS.text, fontSize: 16, fontWeight: "800" },
   text: { color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 18 },
   hint: { color: STUDIO_COLORS.warning, fontSize: 12, fontWeight: "700" },

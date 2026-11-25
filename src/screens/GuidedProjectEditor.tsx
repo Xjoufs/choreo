@@ -378,7 +378,9 @@ export default function GuidedProjectEditor() {
       {phase === "review" && choreo.videoStatus === "none" && !choreo.videoInfo && !choreo.videoMetadata && !choreo.videoError &&
         !choreo.autoAnalysis && !choreo.analysisPreview &&
         choreo.choreography.formations.every((formation) => !formation.isAIGenerated && !formation.needsReview)
-        ? null : <WorkflowProgress phase={phase} />}
+        ? null
+        // 点名和预检卡属于「分析」这一步：以前这时进度条退回到「1 视频」，分析中途来回跳。
+        : <WorkflowProgress phase={analysis.anchorNaming || analysis.identityNotice ? "analysis" : phase} />}
       {inputError ? <View accessibilityRole="alert" style={styles.inputError}>
         <Text style={styles.inputErrorText}>{inputError}</Text>
       </View> : null}

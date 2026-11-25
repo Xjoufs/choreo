@@ -233,6 +233,22 @@ test("the formation to look at is the latest one that has started; before the fi
   assert.equal(blockAtTime(timeline, Number.NaN), null);
 });
 
+// 2026-11-25 自动走查：复核页一进来选的是队形 1，标题却立刻跳成「2/13 · 队形 2」。
+// 队形 1 的时刻正好是它站定段的最后一刻，下一个队形紧接着开始；「提前 0.25 秒算下一个」把它抢走了。
+test("a moment that still belongs to a formation's own hold is not handed to the next formation early", () => {
+  const formation = (id: string, videoTime: number) => ({ formationId: id, name: id, videoTime, dancers: [], isAIGenerated: true, isManuallyEdited: false });
+  const backToBack = buildFormationTimeline([formation("a", 15), formation("b", 21)], [
+    { linkedFormationId: "a", startTime: 0, endTime: 15 }, { linkedFormationId: "b", startTime: 15, endTime: 24 },
+  ]);
+  assert.equal(blockAtTime(backToBack, 15)?.formationId, "a", "selecting formation a puts the video on its own time; it must stay a");
+  assert.equal(blockAtTime(backToBack, 14.9)?.formationId, "a");
+  assert.equal(blockAtTime(backToBack, 15.1)?.formationId, "b", "once playback has moved past a's hold it is b");
+  // 两个手动队形只隔最小间隔 0.5 秒：各自的时刻都要落在自己身上。
+  const close = buildFormationTimeline([formation("a", 10), formation("b", 10.5)], undefined);
+  assert.equal(blockAtTime(close, 10)?.formationId, "a");
+  assert.equal(blockAtTime(close, 10.5)?.formationId, "b");
+});
+
 // 2026-11-24 盲审：复核页把时间条拖到空档或换位途中，下面仍是上一个队形的标题和站位，
 // 视频里却是另一批站位，页面上没有任何「此刻没有队形」的说法。
 import { describePlayheadAway } from "../src/cv/formationTimeline";
