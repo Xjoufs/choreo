@@ -304,7 +304,7 @@ export interface AnchorNamingPanelProps {
     /** 每个编号的点有没有问题（没问题为 null）。 */
     problems?: Array<string | null>;
     hints: string[];
-    canChangeMoment?: boolean;
+    canChangeAnchor?: boolean;
     reference: { imageUri: string | null; imageSize: { width: number; height: number };
       boxes: NativePoseBBox[]; points: Array<NativePosePoint | null | undefined> } | null;
   };
@@ -313,7 +313,7 @@ export interface AnchorNamingPanelProps {
   onPoint: (point: NativePosePoint) => void;
   onUndo: () => void;
   onSkip: () => void;
-  onChangeMoment?: () => void;
+  onChangeAnchor?: () => void;
   /** 清空自动编好的号，自己点。 */
   onClear?: () => void;
   onConfirm: () => void;
@@ -322,7 +322,7 @@ export interface AnchorNamingPanelProps {
   onFrameGestureActive?: (active: boolean) => void;
 }
 
-export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onUndo, onSkip, onChangeMoment, onClear, onConfirm, onCancel, onFrameGestureActive }: AnchorNamingPanelProps) {
+export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onUndo, onSkip, onChangeAnchor, onClear, onConfirm, onCancel, onFrameGestureActive }: AnchorNamingPanelProps) {
   const numbers = Array.from({ length: naming.expectedPeople }, (_, index) => index + 1);
   const done = numbers.filter((id) => naming.points[id - 1] !== undefined).length;
   const complete = done === naming.expectedPeople;
@@ -395,10 +395,10 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
           <Text style={styles.secondaryButtonText}>{tx("清空编号，自己点")}</Text>
         </Pressable>
       ) : null}
-      {onChangeMoment ? (
+      {onChangeAnchor ? (
         <Pressable accessibilityRole="button" accessibilityLabel={tx("换一个时刻")}
-          disabled={!naming.canChangeMoment} onPress={onChangeMoment}
-          style={[styles.secondaryButton, !naming.canChangeMoment && styles.disabled]}>
+          disabled={!naming.canChangeAnchor} onPress={onChangeAnchor}
+          style={[styles.secondaryButton, !naming.canChangeAnchor && styles.disabled]}>
           <Text style={styles.secondaryButtonText}>{tx("有人被挡住或不在画面里？换一个时刻")}</Text>
         </Pressable>
       ) : null}

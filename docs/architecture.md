@@ -45,8 +45,8 @@
 | --- | --- | --- |
 | 检测出来的一个人框，还不知道是谁 | detection | candidate、box |
 | 编了号的一个人 | dancer（编号从 1 起） | person、slot、target |
-| 用户在画面上给人点编号这个动作 | naming | target（`selectTarget`、`targetPoints`）、click |
-| 用来点名的那个时刻 | anchor | moment |
+| 用户在画面上给人点编号这个动作 | naming（`placeNaming`、`undoNaming`、`skipNaming`） | target（存档字段 `targetPoints`，为兼容旧文件不改名）、click |
+| 用来点名的那个时刻 | anchor（`changeAnchor` 换一个时刻） | moment。注意「存此刻」（`planMomentSave`）和播放头所在的 `StageMoment` 是别的意思 |
 | 大家都站定的一段时间 | hold | segment、stable segment、block（`TimelineBlock`） |
 | hold 变成的结果 | formation | |
 | 两个 formation 之间的走位 | transition | move |

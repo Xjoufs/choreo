@@ -473,8 +473,8 @@ async function nameEveryone(h, hook, anchorIndex, order = [0, 1, 2, 3]) {
   const statusWhileNaming = h.render(hook).status;
   // 第一次点名会先按从左到右编好号；这些测试走「清空，自己点」的路。
   if (naming.autoNumbered) h.render(hook).clearNaming();
-  for (const lane of order) h.render(hook).selectTarget({ x: LANES[lane] / 1920, y: 500 / 1080 });
-  h.render(hook).confirmTargets();
+  for (const lane of order) h.render(hook).placeNaming({ x: LANES[lane] / 1920, y: 500 / 1080 });
+  h.render(hook).confirmNamings();
   return { ...naming, statusWhileNaming };
 }
 
@@ -497,8 +497,8 @@ test("three namings drive the offline identity stage into a preview that can be 
     const current = h.render(hook).anchorNaming;
     return current?.anchorIndex === 1 ? current : null;
   }, "second moment");
-  assert.equal(offered.canChangeMoment, true);
-  h.render(hook).changeMoment();
+  assert.equal(offered.canChangeAnchor, true);
+  h.render(hook).changeAnchor();
   const replaced = await until(() => {
     const current = h.render(hook).anchorNaming;
     return current?.anchorIndex === 1 && current.time !== offered.time ? current : null;
@@ -759,11 +759,11 @@ test("a video under 20 seconds asks before naming, and a dancer never named stop
   const naming = await until(() => h.render(hook).anchorNaming, "single naming round");
   assert.equal(naming.anchorCount, 1);
   h.render(hook).clearNaming();
-  for (const lane of [0, 1, 2]) h.render(hook).selectTarget({ x: LANES[lane] / 1920, y: 500 / 1080 });
-  h.render(hook).confirmTargets();
+  for (const lane of [0, 1, 2]) h.render(hook).placeNaming({ x: LANES[lane] / 1920, y: 500 / 1080 });
+  h.render(hook).confirmNamings();
   assert.ok(h.render(hook).anchorNaming, "an incomplete round cannot be confirmed");
-  h.render(hook).skipTarget();
-  h.render(hook).confirmTargets();
+  h.render(hook).skipNaming();
+  h.render(hook).confirmNamings();
   await pending;
   assert.equal(h.state.analysisPreview ?? null, null);
   assert.equal(h.render(hook).status, "failed");
@@ -785,8 +785,8 @@ function videoStepProps(extra) {
     analysisError: null, calibrationMode: false, calibrationPoints: [],
     onStartAnalysis: record("start"), onCreateManually: record("manual"), onRelinkVideo: record("relink"),
     onToggleCalibration() {}, onClearCalibration() {}, onCalibrationPoint() {},
-    onSelectTarget: record("point"), onUndoTarget: record("undo"), onSkipTarget: record("skip"),
-    onConfirmTargets: record("confirm"), onCancelTargets: record("cancel"),
+    onPlaceNaming: record("point"), onUndoNaming: record("undo"), onSkipNaming: record("skip"),
+    onConfirmNamings: record("confirm"), onCancelTargets: record("cancel"),
     onAnswerIdentityNotice: record("answer"), onSelectDancer: record("dancer"), ...extra,
   } };
 }
@@ -910,29 +910,29 @@ test("naming can start from any number, re-mark one, and undo in the order marke
   assert.equal(state().activeDancer, 1);
 
   h.render(hook).selectDancer(3);
-  h.render(hook).selectTarget(at(0));
+  h.render(hook).placeNaming(at(0));
   assert.deepEqual(state().points.map((p) => p && Math.round(p.x * 1920)), [undefined, undefined, 300, undefined]);
   assert.equal(state().activeDancer, 4, "after marking, the next unmarked number is offered");
-  h.render(hook).selectTarget(at(1));
+  h.render(hook).placeNaming(at(1));
   assert.equal(state().activeDancer, 1, "wraps round to the numbers skipped earlier");
-  h.render(hook).selectTarget(at(2));
-  h.render(hook).confirmTargets();
+  h.render(hook).placeNaming(at(2));
+  h.render(hook).confirmNamings();
   assert.ok(state(), "cannot continue while 2 is unmarked");
-  h.render(hook).selectTarget(at(2));
+  h.render(hook).placeNaming(at(2));
   assert.deepEqual(state().points.map((p) => p && Math.round(p.x * 1920)), [1100, 1100, 300, 700]);
 
   // 2 号点错了：选回 2 号重点。
   h.render(hook).selectDancer(2);
-  h.render(hook).selectTarget(at(3));
+  h.render(hook).placeNaming(at(3));
   assert.deepEqual(state().points.map((p) => p && Math.round(p.x * 1920)), [1100, 1500, 300, 700]);
-  h.render(hook).undoTarget();
+  h.render(hook).undoNaming();
   // 2026-11-13：撤销是回到上一步的样子（2 号恢复成重点之前的那个点），不是清空。
   assert.equal(Math.round(state().points[1].x * 1920), 1100, "undo restores what the number had before the last mark");
   assert.equal(state().activeDancer, 2);
   h.render(hook).selectDancer(9);
   assert.equal(state().activeDancer, 2, "a number outside 1..K is ignored");
-  h.render(hook).selectTarget(at(3));
-  h.render(hook).confirmTargets();
+  h.render(hook).placeNaming(at(3));
+  h.render(hook).confirmNamings();
   await until(() => h.render(hook).identityNotice, "precheck card");
   h.render(hook).answerIdentityNotice(true);
   await pending;
@@ -1154,7 +1154,7 @@ test("number tags sit above the head, and the reference is one cropped picture p
   const selected = [];
   const tree = h.render(panel.default, {
     naming: { expectedPeople: 2, anchorIndex: 1, anchorCount: 3, time: 40, imageUri: "file:///b.jpg", imageSize: { width: 1920, height: 1080 },
-      boxes, points: [undefined, undefined], activeDancer: 2, hints: [], canChangeMoment: true,
+      boxes, points: [undefined, undefined], activeDancer: 2, hints: [], canChangeAnchor: true,
       reference: { imageUri: "file:///a.jpg", imageSize: { width: 1920, height: 1080 }, boxes, points: [{ x: .17, y: .5 }, null] } },
     onPoint() {}, onUndo() {}, onSkip() {}, onConfirm() {}, onCancel() {}, onSelectDancer: (dancer) => selected.push(dancer),
   });
@@ -1344,9 +1344,9 @@ test("the first naming comes pre-numbered left to right and can be confirmed as 
   const xs = naming.points.map((p) => p.x);
   assert.deepEqual(xs, [...xs].sort((a, b) => a - b), "numbers run left to right");
   assert.ok(naming.problems.every((problem) => problem === null));
-  h.render(hook).selectTarget({ x: 0.01, y: 0.01 });
+  h.render(hook).placeNaming({ x: 0.01, y: 0.01 });
   assert.deepEqual(h.render(hook).anchorNaming.points.map((p) => p.x), xs, "a stray tap changes nothing");
-  h.render(hook).confirmTargets();
+  h.render(hook).confirmNamings();
   await until(() => h.render(hook).identityNotice, "precheck card");
   h.render(hook).answerIdentityNotice(true);
   await pending;

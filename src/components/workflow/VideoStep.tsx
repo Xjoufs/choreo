@@ -59,15 +59,15 @@ export function describeIdentityNotice(notice: IdentityNoticeCard): {
 
 export interface VideoStepProps {
   anchorNaming?: AnchorNamingPanelProps["naming"] | null;
-  onSkipTarget?: () => void;
-  onChangeMoment?: () => void;
+  onSkipNaming?: () => void;
+  onChangeAnchor?: () => void;
   onClearNaming?: () => void;
   onSelectDancer?: (dancer: number) => void;
   identityNotice?: IdentityNoticeCard | null;
   onAnswerIdentityNotice?: (proceed: boolean) => void;
-  onSelectTarget?: (point: StagePoint) => void;
-  onUndoTarget?: () => void;
-  onConfirmTargets?: () => void;
+  onPlaceNaming?: (point: StagePoint) => void;
+  onUndoNaming?: () => void;
+  onConfirmNamings?: () => void;
   onCancelTargets?: () => void;
   analysisError: string | null;
   calibrationMode: boolean;
@@ -88,8 +88,8 @@ export interface VideoStepProps {
 }
 
 export default function VideoStep({
-  anchorNaming, onSkipTarget, onChangeMoment, onClearNaming, onSelectDancer, identityNotice, onAnswerIdentityNotice,
-  onSelectTarget, onUndoTarget, onConfirmTargets, onCancelTargets,
+  anchorNaming, onSkipNaming, onChangeAnchor, onClearNaming, onSelectDancer, identityNotice, onAnswerIdentityNotice,
+  onPlaceNaming, onUndoNaming, onConfirmNamings, onCancelTargets,
   analysisError,
   calibrationMode,
   calibrationPoints,
@@ -114,19 +114,19 @@ export default function VideoStep({
   const hasCalibration = state.calibration?.calibrated === true;
   const hasVideoError = state.videoStatus === "error";
 
-  if (anchorNaming && onSelectTarget && onUndoTarget && onSkipTarget && onConfirmTargets && onCancelTargets) {
+  if (anchorNaming && onPlaceNaming && onUndoNaming && onSkipNaming && onConfirmNamings && onCancelTargets) {
     return (
       <AnchorNamingScroll
         style={styles.scroll}
         contentContainerStyle={styles.content}
         naming={anchorNaming}
-        onPoint={onSelectTarget}
-        onUndo={onUndoTarget}
-        onSkip={onSkipTarget}
-        onChangeMoment={onChangeMoment}
+        onPoint={onPlaceNaming}
+        onUndo={onUndoNaming}
+        onSkip={onSkipNaming}
+        onChangeAnchor={onChangeAnchor}
         onClear={onClearNaming}
         onSelectDancer={onSelectDancer}
-        onConfirm={onConfirmTargets}
+        onConfirm={onConfirmNamings}
         onCancel={onCancelTargets}
       />
     );

@@ -386,15 +386,15 @@ export default function GuidedProjectEditor() {
       {phase === "video" ? (
         <VideoStep
           anchorNaming={analysis.anchorNaming}
-          onSkipTarget={analysis.skipTarget}
-          onChangeMoment={analysis.changeMoment}
+          onSkipNaming={analysis.skipNaming}
+          onChangeAnchor={analysis.changeAnchor}
           onClearNaming={analysis.clearNaming}
           onSelectDancer={analysis.selectDancer}
           identityNotice={analysis.identityNotice}
           onAnswerIdentityNotice={analysis.answerIdentityNotice}
-          onSelectTarget={analysis.selectTarget}
-          onUndoTarget={analysis.undoTarget}
-          onConfirmTargets={analysis.confirmTargets}
+          onPlaceNaming={analysis.placeNaming}
+          onUndoNaming={analysis.undoNaming}
+          onConfirmNamings={analysis.confirmNamings}
           onCancelTargets={analysis.cancel}
           analysisError={analysis.error}
           calibrationMode={calibrationMode}

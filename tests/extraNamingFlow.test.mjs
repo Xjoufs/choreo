@@ -62,9 +62,9 @@ async function start({ separability, mainFrames, colourFrames }) {
   const name = async (index) => {
     const naming = await until((api) => api.anchorNaming?.anchorIndex === index && api.anchorNaming, `naming ${index + 1}`);
     if (!naming.autoNumbered) {
-      for (const box of naming.boxes) h.render(hook).selectTarget({ x: (box.x1 + box.x2) / 2, y: (box.y1 + box.y2) / 2 });
+      for (const box of naming.boxes) h.render(hook).placeNaming({ x: (box.x1 + box.x2) / 2, y: (box.y1 + box.y2) / 2 });
     }
-    h.render(hook).confirmTargets();
+    h.render(hook).confirmNamings();
     return naming;
   };
   return { h, hook, calls, pending, until, name };

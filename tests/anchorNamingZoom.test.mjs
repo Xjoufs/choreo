@@ -37,7 +37,7 @@ function setup({ boxes = BOXES, points, bare = false } = {}) {
   const naming = {
     expectedPeople: boxes.length, anchorIndex: 5, anchorCount: 6, time: 5, imageUri: "file:///frame.jpg",
     imageSize: { width: 1280, height: 720 }, boxes, points: points ?? boxes.map(() => undefined), activeDancer: 1,
-    hints: [], canChangeMoment: true, reference: null,
+    hints: [], canChangeAnchor: true, reference: null,
   };
   const props = {
     naming, onPoint: (point) => taps.push(point), onUndo() {}, onSkip() {}, onConfirm() {}, onCancel() {},
@@ -206,7 +206,7 @@ test("dancers who already fill the picture are not zoomed, and frames without bo
 test("the naming page stops scrolling while the frame is being pinched or dragged", () => {
   const s = setup({ bare: true });
   const step = s.h.load("src/components/workflow/VideoStep.tsx").default;
-  const props = { anchorNaming: s.naming, onSelectTarget() {}, onUndoTarget() {}, onSkipTarget() {}, onConfirmTargets() {}, onCancelTargets() {} };
+  const props = { anchorNaming: s.naming, onPlaceNaming() {}, onUndoNaming() {}, onSkipNaming() {}, onConfirmNamings() {}, onCancelTargets() {} };
   const scroll = () => s.h.render(step, props);
   assert.notEqual(scroll().props.scrollEnabled, false);
   const frame = () => find(scroll(), (node) => /画面上点/.test(node.props?.accessibilityLabel ?? ""));
