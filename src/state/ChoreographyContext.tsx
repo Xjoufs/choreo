@@ -31,9 +31,7 @@ export interface ReviewTarget {
   processedAt?: string;
 }
 
-type EditablePatch = Partial<
-  Pick<ChoreographyState, "confirmedIds" | "correctionPointsMap" | "correctedPathsMap" | "calibration">
->;
+type EditablePatch = Partial<Pick<ChoreographyState, "calibration">>;
 
 /* ─── State ───────────────────────────────────────────── */
 
@@ -46,11 +44,6 @@ export interface ChoreographyState {
   analysisPreview: AutoFormationAnalysisRun | null;
   reviewSource: ReviewSource;
   choreography: Choreography;
-  confirmedIds: number[];
-  /** Per-dancer editable correction points (overrides dancer.correctionPoints). */
-  correctionPointsMap: Record<number, StagePoint[]>;
-  /** Per-dancer multi-segment corrected paths (for Split mode). */
-  correctedPathsMap: Record<number, string[]>;
 
   /** 视频元数据 */
   videoInfo: VideoInfo | null;
@@ -76,23 +69,8 @@ export interface ChoreographyState {
   formationEditHistoryFuture: FormationEditSnapshot[];
 }
 
-/** 初始节拍标记（非识别数据，直接硬编码） */
-const INITIAL_BEAT_MARKERS: number[] = [24, 28, 32, 36, 40];
-
-/** 初始波形数据（非识别数据，直接硬编码） */
-const INITIAL_WAVEFORM: number[] = [
-  24, 32, 18, 42, 28, 36, 22, 48, 30, 26, 44, 34, 20, 38, 46, 24, 31, 40,
-  27, 35, 50, 29, 21, 37, 45, 33, 25, 41, 30, 23, 47, 36, 28, 39, 44, 32,
-  19, 43, 26, 34, 49, 31, 22, 38, 46, 29, 24, 40, 35, 27, 42, 30, 21, 37,
-];
-
 const initialChoreography: Choreography = {
   title: "未命名编舞",
-  bpm: 120,
-  timeSignature: "4/4",
-  dancers: [],
-  beatMarkers: INITIAL_BEAT_MARKERS,
-  waveform: INITIAL_WAVEFORM,
   formations: [],
   formationMarkers: [],
 };
@@ -104,9 +82,6 @@ export const initialChoreographyState: ChoreographyState = {
   analysisPreview: null,
   reviewSource: "current",
   choreography: initialChoreography,
-  confirmedIds: [],
-  correctionPointsMap: {},
-  correctedPathsMap: {},
   videoInfo: null,
   videoMetadata: null,
   savedDraftFingerprint: null,
@@ -172,8 +147,7 @@ export type ChoreographyAction =
         projectId?: string;
         projectCreatedAt?: string;
         isSaved?: boolean;
-        project?: Pick<Choreography, "title" | "bpm" | "timeSignature">;
-        beatMarkers?: number[];
+        project?: Pick<Choreography, "title">;
         analysisPreview?: AutoFormationAnalysisRun | null;
         reviewSource?: ReviewSource;
         videoInfo: VideoInfo | null;
@@ -182,9 +156,6 @@ export type ChoreographyAction =
         /** Set when the project's video is known to be missing at restore time. */
         videoError?: VideoError;
         calibration: StageCalibration | null;
-        confirmedIds: number[];
-        correctionPointsMap: Record<number, StagePoint[]>;
-        correctedPathsMap: Record<number, string[]>;
         formations: Formation[];
         formationMarkers: FormationMarker[];
         autoAnalysis?: AutoFormationAnalysisRun | null;
@@ -658,15 +629,9 @@ export function choreographyReducer(
         savedDraftFingerprint: null,
         videoStatus: action.payload.videoStatus,
         calibration: action.payload.calibration,
-        confirmedIds: action.payload.confirmedIds,
-        correctionPointsMap: action.payload.correctionPointsMap,
-        correctedPathsMap: action.payload.correctedPathsMap,
         choreography: {
           ...initialChoreography,
           ...action.payload.project,
-          beatMarkers: action.payload.beatMarkers ?? [],
-          waveform: [],
-          dancers: [],
           formations: action.payload.formations,
           formationMarkers: action.payload.formationMarkers,
         },

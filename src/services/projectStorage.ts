@@ -77,14 +77,31 @@ export interface ProjectSerializationOptions {
   portable?: boolean;
 }
 
+/**
+ * 轨迹时代留在 0.1.0 文件格式里的字段：现在没有任何功能，写文件时填这些固定值，读文件时不看。
+ * 保留它们只为旧版 App 还能打开新存的文件；升文件格式时删掉。
+ */
+const LEGACY_EDITOR_FIELDS = {
+  confirmedIds: [] as number[],
+  correctionPointsMap: {},
+  correctedPathsMap: {},
+  beatMarkers: [] as number[],
+  lastBeat: 32,
+  lastSegment: "Stage",
+  selectedId: 4,
+  editMode: "Select",
+  pathStrength: 80,
+  visible: true,
+  solo: false,
+};
+
 export function stateToProjectFile(
   state: ChoreographyState,
   editor: EditorState,
   options: ProjectSerializationOptions = {},
 ): DanceProjectFile {
   const now = new Date().toISOString();
-  const { choreography, confirmedIds, correctionPointsMap, correctedPathsMap,
-    videoInfo, calibration, autoAnalysis, formationTransitions } = state;
+  const { choreography, videoInfo, calibration, autoAnalysis, formationTransitions } = state;
   const analysisPreview = state.analysisPreview ??
     (autoAnalysis?.applicationStatus === "preview" ? autoAnalysis : null);
 
@@ -95,12 +112,11 @@ export function stateToProjectFile(
     modifiedAt: now,
     project: {
       title: choreography.title,
-      bpm: choreography.bpm,
-      timeSignature: choreography.timeSignature,
+      bpm: 120,
+      timeSignature: "4/4",
       dancerCount: getProjectDancerCount({
         formations: choreography.formations,
         formationMarkers: choreography.formationMarkers,
-        choreographyDancerCount: choreography.dancers.length,
       }),
     },
     video: videoInfo ? (() => {
@@ -150,17 +166,7 @@ export function stateToProjectFile(
     reviewSource: state.reviewSource === "current" || !analysisPreview ? "current" : "preview",
     formationTransitions: formationTransitions ?? [],
     editor: {
-      confirmedIds,
-      correctionPointsMap,
-      correctedPathsMap,
-      beatMarkers: choreography.beatMarkers,
-      lastBeat: editor.beat,
-      lastSegment: editor.segment,
-      selectedId: editor.selectedId,
-      editMode: editor.editMode,
-      pathStrength: editor.pathStrength,
-      visible: editor.visible,
-      solo: editor.solo,
+      ...LEGACY_EDITOR_FIELDS,
       currentTime: editor.currentTime,
       playbackSpeed: editor.playbackSpeed,
     },
@@ -244,17 +250,7 @@ export function importProjectJSON(
       ? parsed.editor
       : {};
     parsed.editor = {
-      confirmedIds: Array.isArray(importedEditor.confirmedIds) ? importedEditor.confirmedIds : [],
-      correctionPointsMap: importedEditor.correctionPointsMap ?? {},
-      correctedPathsMap: importedEditor.correctedPathsMap ?? {},
-      beatMarkers: Array.isArray(importedEditor.beatMarkers) ? importedEditor.beatMarkers : [],
-      lastBeat: importedEditor.lastBeat ?? 32,
-      lastSegment: importedEditor.lastSegment ?? "Stage",
-      selectedId: importedEditor.selectedId ?? 4,
-      editMode: importedEditor.editMode ?? "Select",
-      pathStrength: importedEditor.pathStrength ?? 80,
-      visible: importedEditor.visible ?? true,
-      solo: importedEditor.solo ?? false,
+      ...LEGACY_EDITOR_FIELDS,
       currentTime: importedEditor.currentTime ?? 0,
       playbackSpeed: importedEditor.playbackSpeed ?? 1,
     };

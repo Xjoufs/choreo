@@ -5,7 +5,6 @@ import type { Formation } from "./formation";
 import type { FormationMarker } from "./formationMarker";
 import type { AutoFormationAnalysisRun, FormationTransition } from "./nativePose";
 import type { VideoInfo } from "./video";
-import type { EditMode, Segment } from "./editor";
 
 /** Top-level project file (versioned JSON, .dance). */
 export interface DanceProjectFile {
@@ -23,8 +22,8 @@ export interface DanceProjectFile {
   video: VideoMeta | null;
   /** Stage calibration (null if uncalibrated). */
   calibration: CalibrationMeta | null;
-  /** Recognition result snapshot. */
-  recognition: RecognitionMeta | null;
+  /** 轨迹时代的识别快照，现在恒为 null；只为旧版 App 能读新文件而保留这个键。 */
+  recognition: null;
   /** Editor state (optional snapshot). */
   editor: EditorMeta;
 
@@ -44,6 +43,7 @@ export interface DanceProjectFile {
 
 export interface ProjectMeta {
   title: string;
+  /** 轨迹时代的字段，现在恒为 120 / "4/4"，读入时忽略。 */
   bpm: number;
   timeSignature: string;
   /** Number of dancers detected. */
@@ -69,51 +69,23 @@ export interface CalibrationMeta {
   sourceSize: { width: number; height: number };
 }
 
-export interface RecognitionMeta {
-  status: string;
-  modelVersion?: string;
-  sourceWidth?: number;
-  sourceHeight?: number;
-  detectionRate?: number;
-  processedAt?: string;
-  dancerCount: number;
-  /** Per-dancer frames snapshot (完整帧数据). */
-  dancers: DancerRecognitionSnapshot[];
-}
-
-export interface DancerRecognitionSnapshot {
-  dancerId: number;
-  label: string;
-  averageConfidence: number;
-  qualityMark: string;
-  frameCount: number;
-  /** 完整帧数据 */
-  frames: FrameSnapshot[];
-  /** AI path as SVG path string. */
-  aiPath: string;
-}
-
-export interface FrameSnapshot {
-  frameIndex: number;
-  timestamp: number;
-  position: StagePoint;
-  confidence: number;
-}
-
+/**
+ * 项目文件里的 editor 段。真正有用的只有 currentTime 和 playbackSpeed；
+ * 其余字段是轨迹时代留下的，现在写固定值（见 projectStorage.ts 的 LEGACY_EDITOR_FIELDS）、读入时忽略，
+ * 只为 0.1.0 格式的旧版 App 还能打开新文件。升到下一个文件格式时一起删掉。
+ */
 export interface EditorMeta {
+  currentTime: number;
+  playbackSpeed: number;
   confirmedIds: number[];
   correctionPointsMap: Record<number, StagePoint[]>;
   correctedPathsMap: Record<number, string[]>;
   beatMarkers: number[];
-  /** Last editor beat position. */
   lastBeat: number;
-  /** Last editor segment. */
-  lastSegment: Segment;
+  lastSegment: string;
   selectedId: number;
-  editMode: EditMode;
+  editMode: string;
   pathStrength: number;
   visible: boolean;
   solo: boolean;
-  currentTime: number;
-  playbackSpeed: number;
 }

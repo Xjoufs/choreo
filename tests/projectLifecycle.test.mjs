@@ -364,7 +364,6 @@ test("overlapping saves serialize immutable call-time snapshots and newest save 
   const secondState = projectState("project-a", "Newest requested");
   const second = h.storage.saveProject(secondState, editorState());
   secondState.choreography.title = "Mutation after save call";
-  secondState.choreography.beatMarkers.push(99);
   await tick();
   gate.resolve();
   await Promise.all([first, second]);
@@ -372,7 +371,7 @@ test("overlapping saves serialize immutable call-time snapshots and newest save 
   const file = await reopened.storage.loadProject("project-a");
   assert.ok(file, "The stable local ID must address the saved project");
   assert.equal(file.project.title, "Newest requested");
-  assert.deepEqual(file.editor.beatMarkers, [1, 2.5]);
+  assert.deepEqual(file.editor.beatMarkers, []);
   assert.equal((await reopened.storage.getProjectList()).length, 1);
 });
 
@@ -501,12 +500,10 @@ test("import restores project metadata and editor state with a fresh local ident
   const hook = h.load("src/hooks/useProjectFileActions.ts").useProjectFileActions;
   await h.render(hook).importProject();
   const restored = h.actions.find((action) => action.type === "RESTORE_PROJECT_DATA").payload;
-  assert.deepEqual(restored.project, { title: "First project", bpm: 98, timeSignature: "3/4" });
-  assert.deepEqual(restored.beatMarkers, [1, 2.5]);
+  assert.deepEqual(restored.project, { title: "First project" });
   assert.ok(restored.projectId);
   assert.notEqual(restored.projectId, "project-a");
   assert.equal(h.editorActions[0].payload.isPlaying, false);
-  assert.equal(h.editorActions[0].payload.selectedPointIndex, null);
   assert.equal(h.editorActions[0].payload.currentTime, 3);
   await h.render(hook).importProject();
   assert.notEqual(h.actions.filter((action) => action.type === "RESTORE_PROJECT_DATA")[1].payload.projectId, restored.projectId);
@@ -577,11 +574,9 @@ test("home focus refreshes saved cards and reopening retains identity and metada
   const restored = h.actions.find((action) => action.type === "RESTORE_PROJECT_DATA").payload;
   assert.equal(restored.projectId, "project-a");
   assert.equal(restored.projectCreatedAt, "2026-01-02T03:04:05.000Z");
-  assert.deepEqual(restored.project, { title: "First project", bpm: 98, timeSignature: "3/4" });
-  assert.deepEqual(restored.beatMarkers, [1, 2.5]);
+  assert.deepEqual(restored.project, { title: "First project" });
   assert.equal(restored.videoStatus, "none");
   assert.equal(h.editorActions[0].payload.isPlaying, false);
-  assert.equal(h.editorActions[0].payload.selectedPointIndex, null);
   assert.deepEqual(h.routes, ["/editor"]);
 });
 
@@ -590,11 +585,6 @@ test("legacy imports use fixed project and editor defaults instead of the previo
   h.importJSON = JSON.stringify({ version: "0.1.0", project: {}, formations: [] });
   await h.render(h.load("src/hooks/useProjectFileActions.ts").useProjectFileActions).importProject();
   const restored = h.actions.find((action) => action.type === "RESTORE_PROJECT_DATA").payload;
-  assert.deepEqual(restored.project, { title: "未命名编舞", bpm: 120, timeSignature: "4/4" });
-  assert.deepEqual(restored.beatMarkers, []);
-  assert.deepEqual(h.editorActions[0].payload, {
-    beat: 32, segment: "Stage", selectedId: 4, editMode: "Select", pathStrength: 80,
-    visible: true, solo: false, currentTime: 0, playbackSpeed: 1,
-    isPlaying: false, selectedPointIndex: null,
-  });
+  assert.deepEqual(restored.project, { title: "未命名编舞" });
+  assert.deepEqual(h.editorActions[0].payload, { currentTime: 0, playbackSpeed: 1, isPlaying: false });
 });

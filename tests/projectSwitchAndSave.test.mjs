@@ -275,16 +275,10 @@ test("F01 metadata-only imports are unsaved while a pristine launch remains clea
   await waitFor(() => h.alerts.length > 0, "dialog after failed save");
   choice(h, "取消"); assert.equal(await pending, false);
   assert.equal(imported.choreography.title, "Imported empty choreography");
-  assert.equal(imported.choreography.bpm, 90);
-  assert.deepEqual(imported.choreography.beatMarkers, [1, 4, 8]);
   assert.equal(await h.render(hook).save(), true);
   const saved = h.actions.reduce(choreographyReducer, imported);
   h.state = saved;
   assert.equal(h.render(hook).hasUnsavedChanges, false);
-  for (const [field, value] of [["title", "Edited title"], ["bpm", 91], ["timeSignature", "4/4"], ["beatMarkers", [1, 8]]]) {
-    h.state = { ...saved, choreography: { ...saved.choreography, [field]: value } };
-    assert.equal(h.render(hook).hasUnsavedChanges, true, `${field} alone is an edit`);
-  }
-  h.state = { ...saved, confirmedIds: [1] };
-  assert.equal(h.render(hook).hasUnsavedChanges, true);
+  h.state = { ...saved, choreography: { ...saved.choreography, title: "Edited title" } };
+  assert.equal(h.render(hook).hasUnsavedChanges, true, "title alone is an edit");
 });

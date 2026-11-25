@@ -16,7 +16,6 @@ export interface FormationLayoutAnalysis {
 export function getProjectDancerCount(options: {
   formations: ReadonlyArray<{ dancers: ReadonlyArray<unknown> }>;
   formationMarkers?: ReadonlyArray<Pick<FormationMarker, "expectedPeople">>;
-  choreographyDancerCount?: number;
 }): number {
   const formationMax = Math.max(
     0,
@@ -28,11 +27,7 @@ export function getProjectDancerCount(options: {
       Number.isFinite(marker.expectedPeople) ? marker.expectedPeople : 0,
     ),
   );
-  return Math.max(
-    options.choreographyDancerCount ?? 0,
-    formationMax,
-    markerMax,
-  );
+  return Math.max(formationMax, markerMax);
 }
 
 export function analyzeFormationLayout(

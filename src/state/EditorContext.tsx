@@ -15,15 +15,7 @@ export type { EditorState } from "../types/editor";
 /* ─── State ───────────────────────────────────────────── */
 
 const initialEditorState: EditorState = {
-  segment: "Stage",
-  selectedId: 4,
-  beat: 32,
   isPlaying: false,
-  editMode: "Select",
-  pathStrength: 80,
-  visible: true,
-  solo: false,
-  selectedPointIndex: null,
   playbackSpeed: 1,
   currentTime: 0,
   seekRequestId: 0,

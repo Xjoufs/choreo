@@ -1,15 +1,10 @@
 export type {
   StagePoint,
   StageCalibration,
-  Dancer,
-  BeatTimeline,
-  WaveformData,
   Choreography,
 } from "./choreography";
 
 export type {
-  Segment,
-  EditMode,
   EditorState,
 } from "./editor";
 
@@ -55,8 +50,5 @@ export type {
   ProjectMeta,
   VideoMeta,
   CalibrationMeta,
-  RecognitionMeta,
-  DancerRecognitionSnapshot,
-  FrameSnapshot,
   EditorMeta,
 } from "./project";
