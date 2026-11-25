@@ -1,4 +1,4 @@
-import { normalizeNativePoseAnalysisResponse } from "../src/native/ChoreoPose";
+import { normalizeNativePoseAnalysisResponse } from "../src/services/storedAnalysisNormalization";
 
 function assertEqual<T>(actual: T, expected: T, message: string): void {
   if (actual !== expected) {

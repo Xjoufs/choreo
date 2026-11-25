@@ -6,7 +6,7 @@ import type { ChoreographyState } from "../state/ChoreographyContext";
 import type { EditorState } from "../types";
 import type { Formation } from "../types/formation";
 import { getProjectDancerCount } from "../utils/formationLayout";
-import { normalizeNativePoseAnalysisResponse } from "../native/ChoreoPose";
+import { normalizeNativePoseAnalysisResponse } from "./storedAnalysisNormalization";
 import type { AutoFormationAnalysisRun, NativePoseEngine } from "../types/nativePose";
 import { isSafeProjectVideoMediaPath } from "./projectVideoReference";
 
