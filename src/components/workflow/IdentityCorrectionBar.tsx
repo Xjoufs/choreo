@@ -138,7 +138,7 @@ export default function IdentityCorrectionBar({
           {canUndo && onUndo ? (
             <Pressable accessibilityRole="button" accessibilityLabel={tx("撤销上一次对调")}
               onPress={() => setMessage(onUndo() ? tx("已撤销上一次对调。") : tx("这次对调之后结果又变过，不能撤销了。"))}
-              style={styles.undo}>
+              hitSlop={{ top: 6, bottom: 6, left: 8, right: 8 }} style={styles.undo}>
               <Text style={styles.undoText}>{tx("撤销对调")}</Text>
             </Pressable>
           ) : null}

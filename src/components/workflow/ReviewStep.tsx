@@ -219,6 +219,17 @@ export default function ReviewStep({
     selectItem(initialItem);
   }, [preferredItemId, selectItem, selectedItemId, sequence]);
 
+  // 从编辑页回来：编辑页里最后停在哪个队形，这里就显示哪个。没有视频的项目没有播放头带着队形图走，
+  // 以前回来后时间条停在刚编辑的队形上，标题和队形图却还是进编辑页之前的那个。
+  const editedFormationId = state.selectedFormationId;
+  useEffect(() => {
+    if (!editedFormationId) return;
+    setSelectedItemId((current) =>
+      current !== null && current !== editedFormationId && sequence.some((item) => item.id === editedFormationId)
+        ? editedFormationId : current);
+    // 只在编辑页换了队形时跟一次；复核页自己翻页不受影响。
+  }, [editedFormationId]);
+
   // 视频播放或被拖到另一个队形的时段：队形图跟过去，不暂停、不改时间。
   const followPlayhead = useCallback((formationId: string) => {
     setSelectedItemId((current) => {

@@ -13,7 +13,7 @@ import {
   type IdentityLabel,
   type TrackingMode,
 } from "../cv/identity";
-import { autoNumberBoxes, describeClickProblems, labelCoverage, pickNextAnchorTime } from "../cv/anchorChoice";
+import { autoNumberBoxes, describeClickProblems, labelCoverage, pickNextAnchorTime, swapPartnerFor } from "../cv/anchorChoice";
 import { describeAnalysisError } from "../utils/analysisErrorText";
 import {
   buildAnchoredAnalysisRun,
@@ -284,7 +284,9 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   const namingRef = useRef<{
     state: AnchorNamingState;
     /** 每一步标的是谁、标之前是什么，撤销用。 */
-    history: Array<{ dancer: number; previous: NativePosePoint | null | undefined }>;
+    history: Array<{ dancer: number; previous: NativePosePoint | null | undefined;
+      /** 这一步同时把另一个人的编号对调了过来：撤销时一起放回去。 */
+      swapped?: { dancer: number; previous: NativePosePoint | null | undefined } }>;
     /** 用户刚刚自己选了要标的编号（全部标完后，只有这种情况下点画面才会改点）。 */
     explicit: boolean;
     resolve: (points: Array<NativePosePoint | null> | "change" | null) => void; isCurrent: () => boolean;
@@ -487,8 +489,12 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
             continue;
           }
         }
+        // 没有原生模块（网页 / mock）时上面那段不会执行：上一次点名后的中间推断把状态留在了「正在准备」，
+        // 这里不收回的话点名页出不来，界面一直停在等待页。
+        setStage(null);
+        setLocalStatus("idle");
         const boxes = normalizeBoxes(at?.boxes ?? [], detection.imageSize);
-        const canChangeMoment = pickNextAnchorTime(video, expectedPeople, chosen, [...rejected, time], interimLabels) !== null;
+        const canChangeMoment =pickNextAnchorTime(video, expectedPeople, chosen, [...rejected, time], interimLabels) !== null;
         const answer = await new Promise<Array<NativePosePoint | null> | "change" | null>((resolve) => {
           // 第一次点名：编号只是角色代号，画面里人数对得上就先按从左到右编好，用户看一眼确认即可（想换再重点）。
           // 之后的点名要认出「同一个人」，不预填，让用户对照第一次的小图自己点。
@@ -798,7 +804,11 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     if (!naming?.isCurrent()) return;
     const { activeDancer, expectedPeople } = naming.state;
     const points = [...naming.state.points];
-    naming.history = [...naming.history, { dancer: activeDancer, previous: points[activeDancer - 1] }];
+    // 选了编号再点一个已经有别的编号的人：两个人对调，不留下「两个编号点在同一个人身上」让用户再点两次。
+    const partner = value ? swapPartnerFor(naming.state.boxes, points, activeDancer, value) : null;
+    naming.history = [...naming.history, { dancer: activeDancer, previous: points[activeDancer - 1],
+      ...(partner ? { swapped: { dancer: partner, previous: points[partner - 1] } } : {}) }];
+    if (partner) points[partner - 1] = points[activeDancer - 1];
     points[activeDancer - 1] = value;
     naming.explicit = false;
     naming.state = {
@@ -925,11 +935,12 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     const naming = namingRef.current;
     if (naming) {
       if (!naming.isCurrent() || naming.history.length === 0) return;
-      const { dancer, previous } = naming.history[naming.history.length - 1];
+      const { dancer, previous, swapped } = naming.history[naming.history.length - 1];
       naming.history = naming.history.slice(0, -1);
       const points = [...naming.state.points];
       // 撤销是回到上一步的样子：重点过的人恢复成之前那个点，不是清空。
       points[dancer - 1] = previous;
+      if (swapped) points[swapped.dancer - 1] = swapped.previous;
       naming.explicit = true;
       naming.state = { ...naming.state, points, problems: describeClickProblems(naming.state.boxes, points), activeDancer: dancer };
       setAnchorNaming(naming.state);

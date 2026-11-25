@@ -344,7 +344,7 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
   const hasProblem = (naming.problems ?? []).some((problem) => problem !== null);
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>{tx("点出每位舞者（第")} {naming.anchorIndex + 1}/{naming.anchorCount} {tx("次）")}</Text>
+      <Text style={styles.title}>{tx("点出每位舞者（第 {0}/{1} 次）", naming.anchorIndex + 1, naming.anchorCount)}</Text>
       <Text style={styles.text}>
         {naming.anchorIndex === 0 && naming.autoNumbered
           ? tx("已按从左到右编好号。编号只是角色代号，不用和真人对应，直接点「下一个时刻」就行；想换某人的编号，先选编号，再点这个人。")
@@ -358,7 +358,7 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
           const active = id === nextNumber;
           return (
             <Pressable key={id} accessibilityRole="button"
-              accessibilityLabel={tx("标 {0} 号{1}", id, mark === undefined ? "" : mark === null ? "（已标看不见）" : "（已点）")}
+              accessibilityLabel={tx("标 {0} 号{1}", id, mark === undefined ? "" : mark === null ? tx("（已标看不见）") : tx("（已点）"))}
               accessibilityState={{ selected: active }} onPress={() => onSelectDancer?.(id)}
               style={[styles.chip, mark !== undefined && styles.chipDone, naming.problems?.[id - 1] ? styles.chipProblem : null, active && styles.chipActive]}>
               <Text style={styles.chipText}>{id}{mark === null ? " ×" : mark ? (naming.problems?.[id - 1] ? " !" : " ✓") : ""}</Text>
@@ -382,7 +382,7 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
         {tx("已标")} {done}/{naming.expectedPeople} · {complete ? tx("都标完了；要重点某个人，先选他的编号") : tx("现在点 {0} 号", nextNumber)} {tx("· 画面时刻")} {naming.time.toFixed(1)} {tx("秒")}
       </Text>
       {(naming.problems ?? []).map((problem, index) => problem ? (
-        <Text key={index} accessibilityRole="alert" style={styles.problem}>{index + 1} {tx("号：")}{problem}{tx("。选")} {index + 1} {tx("号重新点。")}</Text>
+        <Text key={index} accessibilityRole="alert" style={styles.problem}>{tx("{0} 号：{1}。选 {0} 号重新点。", index + 1, problem)}</Text>
       ) : null)}
       {naming.reference ? (
         <View style={styles.reference}>
