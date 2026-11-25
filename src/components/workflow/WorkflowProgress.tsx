@@ -41,16 +41,18 @@ export default function WorkflowProgress({ phase }: WorkflowProgressProps) {
             <View
               style={[
                 styles.marker,
-                (isCurrent || isComplete) && styles.markerActive,
+                isComplete && styles.markerDone,
+                isCurrent && styles.markerActive,
               ]}
             >
               <Text
                 style={[
                   styles.markerText,
-                  (isCurrent || isComplete) && styles.markerTextActive,
+                  isComplete && styles.markerTextDone,
+                  isCurrent && styles.markerTextActive,
                 ]}
               >
-                {index + 1}
+                {isComplete ? "✓" : index + 1}
               </Text>
             </View>
             <Text style={[styles.label, isCurrent && styles.labelActive]}>
@@ -84,8 +86,8 @@ const styles = StyleSheet.create({
     gap: STUDIO_SPACE.xs,
   },
   marker: {
-    width: 24,
-    height: 24,
+    width: 20,
+    height: 20,
     borderRadius: STUDIO_RADIUS.control,
     alignItems: "center",
     justifyContent: "center",
@@ -93,6 +95,10 @@ const styles = StyleSheet.create({
     borderColor: STUDIO_COLORS.hairline,
     backgroundColor: STUDIO_COLORS.raised,
   },
+  // 这是进度，不是按钮：走过的步骤只留一个描边的小勾，只有当前这一步是实心的。
+  // 以前三步都是实心蓝圆，和页面上的按钮一个样，点了却没反应（2026-11 盲审）。
+  markerDone: { borderColor: STUDIO_COLORS.accentLine, backgroundColor: "transparent" },
+  markerTextDone: { color: STUDIO_COLORS.accent },
   markerActive: {
     borderColor: STUDIO_COLORS.accent,
     backgroundColor: STUDIO_COLORS.accentFill,

@@ -90,16 +90,19 @@ function ReviewVideo({
   labelSource,
   onRelinkVideo,
   height,
+  highlightIds,
 }: {
   labelSource: ReviewLabelSource | null;
   onRelinkVideo: () => void;
   height: number;
+  highlightIds: number[];
 }) {
   const { state: editor } = useEditor();
   const currentTime = editor.currentTime;
   const reviewLabels: ReviewVideoLabel[] = useMemo(
-    () => labelSource ? buildReviewVideoLabels({ ...labelSource, currentTime }) : [],
-    [labelSource, currentTime],
+    () => (labelSource ? buildReviewVideoLabels({ ...labelSource, currentTime }) : [])
+      .map((label) => highlightIds.includes(label.dancerId) ? { ...label, highlighted: true } : label),
+    [labelSource, currentTime, highlightIds],
   );
   return <VideoPanel reviewLabels={reviewLabels} onRelinkVideo={onRelinkVideo} fillHeight={height} hideControls />;
 }
@@ -142,6 +145,8 @@ export default function ReviewStep({
   const editorDispatch = useEditorDispatch();
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [detailsExpanded, setDetailsExpanded] = useState(false);
+  // 「几号是谁」里选中的编号：视频上的编号牌和队形图里的圆点跟着标出来。
+  const [pickedIds, setPickedIds] = useState<number[]>([]);
   const [area, setArea] = useState({ width: 0, height: 0 });
   const emptyPreview = state.analysisPreview != null && state.analysisPreview.formations.length === 0;
   const previewAnalysis = state.reviewSource === "preview" && !emptyPreview
@@ -450,7 +455,7 @@ export default function ReviewStep({
         <View style={styles.heading}>
           <View style={styles.headingText}>
             <Text numberOfLines={1} style={styles.title}>{title}</Text>
-            {subtitle ? <Text numberOfLines={2} style={styles.subtitle}>{subtitle}</Text> : null}
+            {subtitle ? <Text numberOfLines={2} style={[styles.subtitle, area.width >= 700 && styles.subtitleWide]}>{subtitle}</Text> : null}
             {pendingTransitionCount > 0 && (previewAnalysis || pendingCount > 0) ? (
               <Text numberOfLines={1} style={styles.subtitle}>{pendingTransitionCount} {tx("段过渡需要你确认，在它走向的那个队形上一并确认。")}</Text>
             ) : null}
@@ -487,6 +492,7 @@ export default function ReviewStep({
             labelSource={reviewLabelSource}
             onRelinkVideo={onRelinkVideo}
             height={videoHeight}
+            highlightIds={pickedIds}
           />
         </View>}
         {!noVideoProject && !hasPlayableVideo && state.videoStatus !== "loading" ? (
@@ -528,6 +534,8 @@ export default function ReviewStep({
               onSwapInFormation={selectedFormation && onSwapDancersInFormation
                 ? (a, b) => onSwapDancersInFormation(selectedFormation.formationId, a, b) : undefined}
               doubtful={doubtful}
+              onPick={setPickedIds}
+              large={area.width >= 700}
             />
           </View>
         ) : null}
@@ -559,6 +567,7 @@ export default function ReviewStep({
               videoDuration={videoDuration}
               selectedItemId={selectedItemId}
               onSelect={selectItem}
+              highlightIds={pickedIds}
             />
           ) : (
             <View style={styles.emptyStage}><Text style={styles.emptyText}>{tx("还没有可预览的队形")}</Text></View>
@@ -729,6 +738,7 @@ const styles = StyleSheet.create({
   headingText: { flex: 1, gap: 2 },
   title: { color: STUDIO_COLORS.text, fontSize: 16, fontWeight: "800" },
   subtitle: { color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 16 },
+  subtitleWide: { fontSize: 14, lineHeight: 19 },
   toolbarScroll: { flexGrow: 0, flexShrink: 0 },
   toolbar: { alignItems: "center", gap: STUDIO_SPACE.xs, paddingHorizontal: STUDIO_SPACE.sm },
   toolbarWrap: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: STUDIO_SPACE.xs, paddingHorizontal: STUDIO_SPACE.sm },

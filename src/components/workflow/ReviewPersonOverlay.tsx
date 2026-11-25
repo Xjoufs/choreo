@@ -17,9 +17,9 @@ export default function ReviewPersonOverlay({
       {labels.map((label) => (
         <View
           key={`${label.trackId}-${label.dancerId}`}
-          style={[styles.label, reviewTagPosition(label, videoRect)]}
+          style={[styles.label, reviewTagPosition(label, videoRect), label.highlighted && styles.labelPicked]}
         >
-          <Text allowFontScaling={false} style={styles.text}>{label.dancerId}</Text>
+          <Text allowFontScaling={false} style={[styles.text, label.highlighted && styles.textPicked]}>{label.dancerId}</Text>
         </View>
       ))}
     </View>
@@ -39,6 +39,9 @@ const styles = StyleSheet.create({
     backgroundColor: "#1F6FD6",
     zIndex: 18,
   },
+  // 选中的编号：黄底深字、放大一圈，在一排蓝牌子里一眼找得到。
+  labelPicked: { backgroundColor: "#F1C66D", borderColor: "#090A0F", borderWidth: 2, transform: [{ scale: 1.35 }], zIndex: 19 },
+  textPicked: { color: "#090A0F" },
   text: {
     color: "#FFFFFF",
     fontSize: 12,

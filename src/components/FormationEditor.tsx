@@ -887,7 +887,7 @@ export default function FormationEditor({
       </View>
       {/* 工具面板锚在这个容器的顶部向下展开：只会盖住提示和队形条，盖不到上面的撤销 / 重做。 */}
       <View testID="formation-tool-dock" style={[workspaceStyles.dock, toolRail && workspaceStyles.dockRail]}>
-      <Text style={[workspaceStyles.hint, !adding && !!flash && workspaceStyles.hintFlash]} numberOfLines={1}>{adding ? tx("点舞台上的位置放下 {0}，放完点“结束添加”", nextLabel)
+      <Text style={[workspaceStyles.hint, windowWidth >= 700 && workspaceStyles.hintWide, !adding && !!flash && workspaceStyles.hintFlash]} numberOfLines={1}>{adding ? tx("点舞台上的位置放下 {0}，放完点“结束添加”", nextLabel)
         : flash ? flash : dancers.length ? tx("点选 · 拖动 · 长按空白框选 · 双指缩放和平移") : tx("这个队形还没有人：点「舞者 → 添加舞者」开始放人")}</Text>
       {formationStrip}
       {toolRail ? null : toolbar}
@@ -1434,6 +1434,7 @@ const workspaceStyles = StyleSheet.create({
   actionTextActive: { color: STUDIO_COLORS.text, fontWeight: "700" },
   coordinates: { width: 105, alignSelf: "center", textAlign: "center", color: STUDIO_COLORS.text, fontSize: 12 },
   done: { height: 36, justifyContent: "center", borderRadius: 18, paddingHorizontal: 18, backgroundColor: STUDIO_COLORS.accentFill },
+  hintWide: { fontSize: 14, lineHeight: 20 },
   hintFlash: { color: STUDIO_COLORS.warning, fontWeight: "700" },
   doneText: { color: STUDIO_COLORS.onAccent, fontSize: 14, fontWeight: "700" },
   nameInput: { minHeight: 44, width: 180, padding: 10, color: STUDIO_COLORS.text, backgroundColor: WORKSPACE_CONTROL, borderRadius: 10, fontSize: 16 },

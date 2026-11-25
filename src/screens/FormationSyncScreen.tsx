@@ -163,6 +163,8 @@ export default function FormationSyncScreen() {
   };
 
   const playing = linked ? editor.isPlaying : stagePlaying;
+  // 说明是看的时候才盖在舞台上的一页纸：一开始播放就自己收起，不挡着正在看的队形。
+  useEffect(() => { if (playing) setShowHelp(false); }, [playing]);
   const mainLabel = linked ? (playing ? tx("暂停") : tx("一起播放")) : (playing ? tx("暂停队形") : tx("播放队形"));
   const linkText = !hasVideoSource ? tx("没有可播放的视频：只播放队形")
     : !videoPlayable ? tx("视频现在放不了：只播放队形")
@@ -227,6 +229,10 @@ export default function FormationSyncScreen() {
             {tx("队形之间的移动是按两个队形的站位算出来的直线走位（虚线是路径，带编号的空心圆是要去的位置），不是视频里每一步的实际轨迹。换位只画在下一个队形站定前的最后几秒；更早的空档里没有识别到站定的队形，舞台停在上一个队形。右上角「镜像」把视频和队形一起左右翻转，像对着镜子跟跳；只改变显示，不改队形，这个项目会记住你的选择。")}
           </Text>
           <FormationLegend timeline={timeline} />
+          <Pressable accessibilityRole="button" accessibilityLabel={tx("收起说明")} onPress={() => setShowHelp(false)}
+            style={({ pressed }) => [styles.helpClose, pressed && { opacity: 0.7 }]}>
+            <Text style={styles.helpCloseText}>{tx("收起说明")}</Text>
+          </Pressable>
         </View>
       ) : null}
     </View>
@@ -318,10 +324,10 @@ export default function FormationSyncScreen() {
                   moment.block?.formationId === block.formationId && moment.phase === "hold" && styles.cardCurrent, pressed && styles.pressed]}
                 onPress={() => openBlock(block)}>
                 <MiniFormationStage dancers={block.dancers} />
-                <Text numberOfLines={1} style={[styles.cardName, block.needsReview && styles.cardNameReview]}>
+                <Text numberOfLines={1} style={[styles.cardName, layout.width >= 700 && styles.cardTextWide, block.needsReview && styles.cardNameReview]}>
                   {block.name.replace(/^队形 (?=\d+ · )/, "")}{block.needsReview ? " ?" : ""}
                 </Text>
-                <Text numberOfLines={1} style={styles.cardTime}>
+                <Text numberOfLines={1} style={[styles.cardTime, layout.width >= 700 && styles.cardTextWide]}>
                   {columns >= 5 ? formatTime(block.start) : formatTimeRange(block.start, block.end)}
                 </Text>
               </Pressable>
@@ -411,6 +417,8 @@ const styles = StyleSheet.create({
   },
   sideTrack: { flex: 1 },
   bottomBar: { gap: STUDIO_SPACE.xxs },
+  helpClose: { alignSelf: "flex-end", minHeight: 44, justifyContent: "center", paddingHorizontal: STUDIO_SPACE.sm },
+  helpCloseText: { color: STUDIO_COLORS.accent, fontSize: 14, fontWeight: "800" },
   help: {
     position: "absolute",
     left: 0,
@@ -481,6 +489,8 @@ const styles = StyleSheet.create({
   cardCurrent: { borderColor: STUDIO_COLORS.accent },
   cardName: { paddingHorizontal: 3, color: STUDIO_COLORS.text, fontSize: 10, lineHeight: 13, fontWeight: "800" },
   cardNameReview: { color: STUDIO_COLORS.warning },
+  // 平板上看的距离远：卡片下面两行字放大（两行仍是 30 高，和卡片排版预留的一致）。
+  cardTextWide: { fontSize: 12, lineHeight: 15 },
   cardTime: { paddingHorizontal: 3, color: STUDIO_COLORS.muted, fontSize: 10, lineHeight: 13, fontWeight: "700" },
   pressed: { opacity: 0.76 },
 });

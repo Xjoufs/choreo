@@ -9,6 +9,8 @@ export interface ReviewVideoLabel {
   normalizedY: number;
   /** 人框底边（脚下）的纵向位置；编号贴在这里，不挡脸。 */
   normalizedFootY: number;
+  /** 用户在「几号是谁」里选中了这个编号：画面上的编号牌放大、换色。 */
+  highlighted?: boolean;
 }
 
 export function buildReviewVideoLabels(input: {

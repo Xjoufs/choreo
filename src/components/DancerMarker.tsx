@@ -33,15 +33,20 @@ function DancerMarker({ dancer, isSelected, workspace = false, scale = 1 }: Danc
   const r = workspace ? baseR : isSelected ? 5 : baseR;
   const fontSize = workspace ? 2.1 : isSelected ? 4.5 : 4;
   const label = dancerMarkerLabel(dancer);
+  // 编辑页：站在舞台最边上的人，圆点只在画的时候往里收到整个露出来（最多挪一个圆点半径），
+  // 位置数据不变。以前圆点有一半画在舞台框外面被切掉。
+  const edge = workspace ? 3 * scale : 0;
+  const at = (value: number) => edge > 0 ? Math.min(100 - edge, Math.max(edge, value)) : value;
+  const shown = workspace && (at(dancer.x) !== dancer.x || at(dancer.y) !== dancer.y) ? { ...dancer, x: at(dancer.x), y: at(dancer.y) } : dancer;
   const captionSize = workspace ? 1.8 : 3.2;
-  const captionY = dancer.y + r + captionSize * 1.05;
+  const captionY = shown.y + r + captionSize * 1.05;
 
   return (
-    <G transform={workspace && scale !== 1 ? `translate(${dancer.x} ${dancer.y}) scale(${scale}) translate(${-dancer.x} ${-dancer.y})` : undefined}>
+    <G transform={workspace && scale !== 1 ? `translate(${shown.x} ${shown.y}) scale(${scale}) translate(${-shown.x} ${-shown.y})` : undefined}>
       {(isSelected || workspace) && (
         <Circle
-          cx={dancer.x}
-          cy={dancer.y}
+          cx={shown.x}
+          cy={shown.y}
           r={workspace ? (isSelected ? 3.4 : 3) : 8}
           fill={fill}
           opacity={0.22}
@@ -51,8 +56,8 @@ function DancerMarker({ dancer, isSelected, workspace = false, scale = 1 }: Danc
         // 前后位置没把握的人：一圈橙色虚线，大小跟着圆点走（圆点半径的 1.75 倍，和复核页的舞台一致）。
         // 以前固定 r=7：编辑页的圆点只有 2.3，圈有三个圆点大，相邻的人圈圈相套、盖住别人的编号。
         <Circle
-          cx={dancer.x}
-          cy={dancer.y}
+          cx={shown.x}
+          cy={shown.y}
           r={baseR * UNCERTAIN_RING_RATIO}
           fill="none"
           stroke="#f2a122"
@@ -61,16 +66,16 @@ function DancerMarker({ dancer, isSelected, workspace = false, scale = 1 }: Danc
         />
       )}
       <Circle
-        cx={dancer.x}
-        cy={dancer.y}
+        cx={shown.x}
+        cy={shown.y}
         r={r}
         fill={fill}
         stroke={stroke}
         strokeWidth={workspace ? 0.6 : 1.2}
       />
       <SvgText
-        x={dancer.x}
-        y={dancer.y + (workspace ? 0.75 : 1.5)}
+        x={shown.x}
+        y={shown.y + (workspace ? 0.75 : 1.5)}
         fontSize={fontSize}
         fill="#FFFFFF"
         textAnchor="middle"
@@ -80,9 +85,9 @@ function DancerMarker({ dancer, isSelected, workspace = false, scale = 1 }: Danc
       </SvgText>
       {label.below ? <>
         {/* 名字写在圆点下面：先描一圈深色边再填白字，压在网格线或别的圆点上也读得出。 */}
-        <SvgText x={dancer.x} y={captionY} fontSize={captionSize} textAnchor="middle" fontWeight="bold"
+        <SvgText x={shown.x} y={captionY} fontSize={captionSize} textAnchor="middle" fontWeight="bold"
           fill="#090A0F" stroke="#090A0F" strokeWidth={captionSize * 0.28} strokeLinejoin="round">{label.below}</SvgText>
-        <SvgText x={dancer.x} y={captionY} fontSize={captionSize} textAnchor="middle" fontWeight="bold" fill="#FFFFFF">{label.below}</SvgText>
+        <SvgText x={shown.x} y={captionY} fontSize={captionSize} textAnchor="middle" fontWeight="bold" fill="#FFFFFF">{label.below}</SvgText>
       </> : null}
     </G>
   );

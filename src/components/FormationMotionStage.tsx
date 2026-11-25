@@ -34,9 +34,11 @@ interface StageDancerProps {
 /** 舞台上的一个人：位置由 Animated 驱动，时间每跳一格只改动画目标，圆点本身不重画。 */
 const StageDancer = memo(function StageDancer({ dancer, position, side, dim }: StageDancerProps) {
   const radius = side * DOT_RADIUS_RATIO;
+  const edge = DOT_RADIUS_RATIO * 100;
   const transform = useMemo(() => [
-    { translateX: position.x.interpolate({ inputRange: [0, 100], outputRange: [-radius, side - radius] }) },
-    { translateY: position.y.interpolate({ inputRange: [0, 100], outputRange: [-radius, side - radius] }) },
+    // 站在舞台最边上的人圆点整个露出来：位置换算不变，只在离边不到一个半径时停在边里面。
+    { translateX: position.x.interpolate({ inputRange: [0, edge, 100 - edge, 100], outputRange: [0, 0, side - 2 * radius, side - 2 * radius] }) },
+    { translateY: position.y.interpolate({ inputRange: [0, edge, 100 - edge, 100], outputRange: [0, 0, side - 2 * radius, side - 2 * radius] }) },
   ], [position, radius, side]);
   const lost = dancer.trackingState === "lost";
   const label = dancerMarkerLabel(dancer);

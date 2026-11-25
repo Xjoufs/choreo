@@ -21,6 +21,8 @@ interface FormationReviewSequenceProps {
   videoDuration?: number;
   selectedItemId: string | null;
   onSelect: (item: ReviewSequenceItem) => void;
+  /** 要在队形图里标出来的编号。 */
+  highlightIds?: number[];
 }
 
 /**
@@ -33,6 +35,7 @@ export default function FormationReviewSequence({
   videoDuration,
   selectedItemId,
   onSelect,
+  highlightIds,
 }: FormationReviewSequenceProps) {
   const [box, setBox] = useState({ width: 0, height: 0 });
   const sequence = useMemo(
@@ -76,7 +79,7 @@ export default function FormationReviewSequence({
         {item.type === "formation" ? (
           side > 0 ? (
             <View style={{ width: side, height: side }}>
-              <FormationViewerStage dancers={item.formation.dancers} />
+              <FormationViewerStage dancers={item.formation.dancers} highlightIds={highlightIds} />
             </View>
           ) : null
         ) : (

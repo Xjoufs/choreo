@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE } from "../../constants/theme";
@@ -24,6 +24,10 @@ export interface IdentityCorrectionBarProps {
   onSwapInFormation?: (a: number, b: number) => boolean;
   /** 眼下这个队形里编号没把握的人：小图标出来，提示用户先看这几个。 */
   doubtful?: number[];
+  /** 选中的编号变了（0–2 个）：外面据此在视频和队形图里把这几个人标出来。 */
+  onPick?: (ids: number[]) => void;
+  /** 平板等宽屏：小图和字放大。手机上 44 点宽的小图搬到平板上太小。 */
+  large?: boolean;
 }
 
 const CROP_HEIGHT = 52;
@@ -34,12 +38,19 @@ const CROP_HEIGHT = 52;
  * 研究里的错认大多是交叉处互换，一次对调修一段；其中一个编号此刻没有人时，等于把另一个人改成这个编号。
  */
 export default function IdentityCorrectionBar({
-  expectedPeople, correctionCount, onSwap, onUndo, canUndo, reference, lockedReason, onSwapInFormation, doubtful = [],
+  expectedPeople, correctionCount, onSwap, onUndo, canUndo, reference, lockedReason, onSwapInFormation, doubtful = [], onPick, large = false,
 }: IdentityCorrectionBarProps) {
+  const cropHeight = large ? 76 : CROP_HEIGHT;
+  const cropWidth = large ? 64 : 44;
   const { state: editor } = useEditor();
   const [first, setFirst] = useState<number | null>(null);
   const [second, setSecond] = useState<number | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const onPickRef = useRef(onPick);
+  onPickRef.current = onPick;
+  useEffect(() => {
+    onPickRef.current?.([first, second].filter((id): id is number => id !== null));
+  }, [first, second]);
   const time = Math.max(0, editor.currentTime);
   const ready = !lockedReason && first !== null && second !== null && first !== second;
   const choose = (id: number) => {
@@ -78,20 +89,20 @@ export default function IdentityCorrectionBar({
               const selected = first === id || second === id;
               const doubt = doubtful.includes(id);
               const box = reference?.imageUri ? reference.dancerBoxes[id - 1] : null;
-              const layout = box && reference ? cropLayout(box, reference.imageSize, CROP_HEIGHT) : null;
+              const layout = box && reference ? cropLayout(box, reference.imageSize, cropHeight) : null;
               return (
                 <Pressable key={id} accessibilityRole="button" accessibilityLabel={tx("选择 {0} 号{1}", id, doubt ? "（编号没把握）" : "")}
                   accessibilityState={{ selected }} onPress={() => choose(id)}
                   style={[styles.person, doubt && styles.personDoubt, selected && styles.personSelected]}>
                   {layout && reference?.imageUri ? (
-                    <View style={[styles.crop, { width: Math.min(layout.cropWidth, 44) }]}>
+                    <View style={[styles.crop, { height: cropHeight, width: Math.min(layout.cropWidth, cropWidth) }]}>
                       <Image source={{ uri: reference.imageUri }} resizeMode="stretch" style={{
                         position: "absolute", width: layout.imageWidth, height: layout.imageHeight,
-                        left: layout.left - (layout.cropWidth - Math.min(layout.cropWidth, 44)) / 2, top: layout.top,
+                        left: layout.left - (layout.cropWidth - Math.min(layout.cropWidth, cropWidth)) / 2, top: layout.top,
                       }} />
                     </View>
                   ) : null}
-                  <Text allowFontScaling={false} style={[styles.number, !layout && styles.numberOnly]}>{id}{doubt ? "?" : ""}</Text>
+                  <Text allowFontScaling={false} style={[styles.number, large && styles.textLarge, !layout && styles.numberOnly]}>{id}{doubt ? "?" : ""}</Text>
                 </Pressable>
               );
             })}
@@ -107,7 +118,7 @@ export default function IdentityCorrectionBar({
           <Pressable accessibilityRole="button"
             accessibilityLabel={ready ? tx("从 {0} 秒起对调 {1} 号和 {2} 号", time.toFixed(1), first, second) : tx("从这里起对调两个编号")}
             disabled={!ready} onPress={swap} style={[styles.button, !ready && styles.buttonIdle]}>
-            <Text style={ready ? styles.buttonText : styles.hintText}>
+            <Text style={[ready ? styles.buttonText : styles.hintText, large && styles.textLarge]}>
               {ready ? tx("从 {0} 起\n对调 {1} ↔ {2}", formatTime(time), first, second) : hint}
             </Text>
           </Pressable>
@@ -156,6 +167,7 @@ const styles = StyleSheet.create({
   personDoubt: { borderColor: STUDIO_COLORS.warning },
   personSelected: { borderColor: STUDIO_COLORS.accent, backgroundColor: STUDIO_COLORS.accentSoft },
   crop: { height: CROP_HEIGHT, overflow: "hidden", borderRadius: 8, backgroundColor: STUDIO_COLORS.background },
+  textLarge: { fontSize: 14, lineHeight: 19 },
   number: { color: STUDIO_COLORS.text, fontSize: 12, lineHeight: 16, fontWeight: "800" },
   numberOnly: { fontSize: 15, lineHeight: 36 },
   button: {

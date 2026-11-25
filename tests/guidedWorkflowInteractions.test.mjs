@@ -1569,6 +1569,30 @@ test("on a phone with a video the stage gets a readable height, the page scrolls
   assert.ok(find(padPage, (n) => n.props?.accessibilityLabel?.endsWith?.("正确")));
 });
 
+// 2026-11-25 盲审：在「几号是谁」里选中头像后，视频和队形图里对应的人没有任何变化，要自己对编号。
+test("picking people in the who-is-who strip highlights the same numbers on the video and on the stage", () => {
+  const h = harness({ ...manualProject(), videoStatus: "loaded", videoInfo: { uri: "file:///dance.mov", duration: 16, width: 1920, height: 1080 } }, { platform: "ios", stubs: { IdentityCorrectionBar: { __esModule: true, default: "IdentityCorrectionBar" } } });
+  const run = fivePeopleRun(h);
+  h.dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: { ...run, applicationStatus: "preview" } });
+  const step = h.load("src/components/workflow/ReviewStep.tsx").default;
+  const props = { pendingApplication: true, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {}, onRelinkVideo() {},
+    onConfirmFormationReview() {}, onConfirmTransitionReview() {}, onSwapDancers: () => true };
+  const draw = () => { h.render(step, props); return h.render(step, props); };
+  const sequence = () => find(draw(), (n) => n.type === "FormationReviewSequence");
+  const bar = () => find(draw(), (n) => n.type === "IdentityCorrectionBar");
+  assert.deepEqual(sequence().props.highlightIds ?? [], []);
+  assert.ok(bar(), "the strip is on the page");
+  bar().props.onPick([2]);
+  assert.deepEqual(sequence().props.highlightIds, [2]);
+  const labels = find(draw(), (n) => n.type === "VideoPanel").props.reviewLabels;
+  assert.ok(labels.length >= 2, "the video shows number tags");
+  assert.deepEqual(labels.filter((label) => label.highlighted).map((label) => label.dancerId), [2], "the video tags get the same numbers");
+  bar().props.onPick([2, 4]);
+  assert.deepEqual(sequence().props.highlightIds, [2, 4]);
+  bar().props.onPick([]);
+  assert.deepEqual(sequence().props.highlightIds, []);
+});
+
 // 2026-11-24 盲审（5/5）：手机上快捷按钮排成一行横向溢出，「一览 / 视频与分析 / 详情」在屏幕外，没有可滑的提示。
 test("on a phone the review shortcuts wrap onto more rows instead of running off the screen; wide screens keep one row", () => {
   const { h, render } = reviewWorkbench();
