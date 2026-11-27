@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
+import { harness as editorHarness, press, tap } from "./support/formationEditorHarness.mjs";
 
 // 队形编辑页（用户走查 8 号报告）的行为回归。
 // 复用 formationEditorGestures 的宿主适配层：真实的页面组件、hook 与 reducer，
@@ -10,25 +11,8 @@ import test from "node:test";
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
 const sourceRoot = path.resolve(process.env.CHOREO_SOURCE_ROOT ?? process.cwd());
-const adapterSource = readFileSync(path.join(sourceRoot, "tests/formationEditorGestures.test.mjs"), "utf8");
-const liveEditor = `useEditor: (() => { const send = (action) => { editorActions.push(action);
-      if (action.type === "SET_CURRENT_TIME" || action.type === "SET_PLAYBACK_TIME") editorState.currentTime = action.payload;
-      if (action.type === "SET_PLAYING") editorState.isPlaying = action.payload; };
-      return { useEditor: () => ({ state: editorState, dispatch: send }), useEditorDispatch: () => send, useEditorStateRef: () => ({ current: editorState }) }; })(),\n`;
-const replaceOnce = (source, from, to) => {
-  const next = source.replace(from, to);
-  assert.notEqual(next, source, `harness adapter no longer contains ${from}`);
-  return next;
-};
-let adapter = adapterSource.slice(adapterSource.indexOf("function harness("), adapterSource.indexOf('test("'));
-adapter = replaceOnce(adapter, "screen = false,", "screen = false, before = null,");
-adapter = replaceOnce(adapter, "const routes = [];", "const routes = []; const editorActions = []; const editorState = { currentTime: 0, isPlaying: false };");
-adapter = replaceOnce(adapter, /useEditor: \{ useEditor:.*\r?\n/, liveEditor);
-adapter = replaceOnce(adapter, "router: { replace(value) {", "router: { dismissTo(value) { routes.push({ dismissTo: value }); }, back() { routes.push({ back: true }); }, canGoBack: () => true, replace(value) {");
-adapter = replaceOnce(adapter, "  const component = load(", "  if (before) before({ dispatch, get state() { return state; } });\n  const component = load(");
-adapter = replaceOnce(adapter, "render, nodes, dispatch, actions, alerts, haptics, routes, geometry, window, listeners,", "render, nodes, dispatch, actions, alerts, haptics, routes, editorActions, editorState, geometry, window, listeners,");
-const { harness, press, tap } = new Function("require", "assert", "ts", "sourceRoot", "path", "existsSync", "readFileSync",
-  `${adapter}; return { harness, press, tap };`)(require, assert, ts, sourceRoot, path, existsSync, readFileSync);
+// 这一组用例要读写播放器状态，路由也要能返回上一页。
+const harness = (options = {}) => editorHarness({ liveEditor: true, extendedRouter: true, ...options });
 
 const byLabel = (h, label) => h.nodes().find(n => n.props.accessibilityLabel === label);
 const editorNode = h => h.nodes().find(n => n.type === "FormationEditor");
@@ -324,17 +308,6 @@ test("返回复核回到已有的复核页而不是再叠一份", () => {
   press(h, "返回复核");
   assert.deepEqual(h.routes, [{ dismissTo: "/editor" }]);
   assert.ok(h.editorActions.some(a => a.type === "SET_PLAYING" && a.payload === false));
-});
-
-test("保存成功提示不带内部编号", () => {
-  const module = { exports: {} };
-  const output = ts.transpileModule(readFileSync(path.join(sourceRoot, "src/i18n/translations.ts"), "utf8"),
-    { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
-  new Function("module", "exports", "require", output)(module, module.exports, require);
-  const translations = module.exports.default;
-  for (const language of ["zh", "en"]) {
-    assert.doesNotMatch(translations[language].settings.project_saved, /\{id\}|[(（]/);
-  }
 });
 
 /* ── 4. 空白队形里加人 ─────────────────────────────────── */

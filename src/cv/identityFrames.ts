@@ -1,0 +1,233 @@
+/**
+ * 逐帧编号 → 队形分析用的抽样帧：有编号的检测变成「几号舞者」，过滤画面边上的假人，
+ * 一帧里只差一两个人没编号时用排除法补上。
+ */
+import type { IdentityLabel } from "./identity";
+import type { VideoDetectionResult } from "../native/videoDetection";
+import type { NativePoseFrameDetection, NativePosePerson, NativePosePoint } from "../types/nativePose";
+import { median } from "../utils/collections";
+
+/** 冻结设计：进入身份阶段的检测分数下限（t1_identity.DEFAULTS.min_score）。 */
+export const IDENTITY_MIN_DETECTION_SCORE = 0.3;
+
+/** 抽样帧上某位舞者没有编号时，向前后各找这么多秒内最近的一帧。 */
+const NEIGHBOUR_SECONDS = 0.25;
+
+function personOf(dancer: number, detection: VideoDetectionResult["frames"][number]["detections"][number]): NativePosePerson {
+  return {
+    targetDancerId: dancer,
+    trackId: `dancer-${dancer}`,
+    trackingState: "tracked",
+    identityConfidence: 1,
+    confidence: detection.score,
+    keypoints: [],
+    // 前后位置按人框底边（鞋底着地处）算，不按脚踝：脚踝在抬脚、被挡时会偏，
+    // 2026-11-11 真机第二段 138 秒的 2-1-2 只有按框底才分得出中间那个人。左右仍取脚踝的平均。
+    footPoint: { x: detection.footPoint.x, y: Math.max(detection.footPoint.y, detection.bbox.y2) },
+    bbox: { ...detection.bbox },
+    needsReview: false,
+  };
+}
+
+/**
+ * 把逐帧编号（10 Hz）变成队形分析用的抽样帧（sampleFps）。
+ * 每个抽样帧：有编号的检测成为该编号的人；某位舞者在这一帧没有编号时，取前后 0.25 秒内最近一帧的那个框；
+ * 仍然没有就留空（该帧记为需复核，不参与生成队形）。全部检测另记在 detectionCandidates 里。
+ */
+const GHOST_EDGE = 0.01;
+
+const GHOST_IOU = 0.5;
+
+const GHOST_MIN_SECONDS = 5;
+
+const GHOST_MIN_SHARE = 0.6;
+
+const GHOST_MAX_SCORE = 0.7;
+
+/**
+ * 贴着画面左右边缘、几乎不动、在大半段视频里一直被检测成「人」的框：通常是器材或布景（studio-08 左边缘的音箱架，
+ * 全片 0.3–0.6 分，第 100–113 秒还被编成了 3 号，队形里 3 号就站到了舞台最左边）。
+ * 真人站在边上（半个身子出画）也会贴边，所以还要求：出现在六成以上的帧里、检测分中位数低于 0.7。
+ * 返回一个判断函数：这个框是不是这种「假人」。
+ */
+export function staticEdgeGhosts(detection: VideoDetectionResult): (bbox: VideoDetectionResult["frames"][number]["detections"][number]["bbox"]) => boolean {
+  const width = detection.imageSize.width;
+  type Box = { x1: number; y1: number; x2: number; y2: number };
+  // 贴边的框宽度会随裁切变，所以只按「贴哪一边」和上下范围（纵向重叠比）归堆。
+  const side = (box: Box) => box.x1 <= GHOST_EDGE * width ? -1 : box.x2 >= (1 - GHOST_EDGE) * width ? 1 : 0;
+  const verticalIou = (a: Box, b: Box) => {
+    const inter = Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1);
+    return inter > 0 ? inter / (Math.max(a.y2, b.y2) - Math.min(a.y1, b.y1)) : 0;
+  };
+  const clusters: Array<{ side: number; box: Box; frames: Set<number>; scores: number[] }> = [];
+  detection.frames.forEach((frame, pos) => {
+    for (const item of frame.detections) {
+      const edge = side(item.bbox);
+      if (edge === 0) continue;
+      const cluster = clusters.find((entry) => entry.side === edge && verticalIou(entry.box, item.bbox) >= GHOST_IOU);
+      if (cluster) {
+        // 用这一堆框的平均上下范围来比，不只比第一个框：检测出来的上沿会跳（studio-08 开头 4–10 秒在 53–133 之间）。
+        const count = cluster.scores.length;
+        cluster.box.y1 = (cluster.box.y1 * count + item.bbox.y1) / (count + 1);
+        cluster.box.y2 = (cluster.box.y2 * count + item.bbox.y2) / (count + 1);
+        cluster.frames.add(pos);
+        cluster.scores.push(item.score);
+      }
+      else clusters.push({ side: edge, box: { ...item.bbox }, frames: new Set([pos]), scores: [item.score] });
+    }
+  });
+  const minFrames = Math.max(GHOST_MIN_SECONDS * detection.detectionFps, GHOST_MIN_SHARE * detection.frames.length);
+  const median = (values: number[]) => [...values].sort((p, q) => p - q)[Math.floor(values.length / 2)];
+  const ghosts = clusters.filter((cluster) => cluster.frames.size >= minFrames && median(cluster.scores) < GHOST_MAX_SCORE);
+  return (bbox) => {
+    const edge = side(bbox);
+    return edge !== 0 && ghosts.some((ghost) => ghost.side === edge && verticalIou(ghost.box, bbox) >= GHOST_IOU);
+  };
+}
+
+export function buildIdentityPoseFrames(
+  detection: VideoDetectionResult,
+  labels: IdentityLabel[],
+  expectedPeople: number,
+  sampleFps: number,
+): NativePoseFrameDetection[] {
+  const byFrame = new Map<number, Map<number, number>>();
+  for (const label of labels) {
+    if (!Number.isInteger(label.dancer) || label.dancer < 1 || label.dancer > expectedPeople) continue;
+    let dancers = byFrame.get(label.pos);
+    if (!dancers) {
+      dancers = new Map();
+      byFrame.set(label.pos, dancers);
+    }
+    // 同一帧同一编号出现两次时都不用（不猜是哪一个）。
+    dancers.set(label.dancer, dancers.has(label.dancer) ? -1 : label.det);
+  }
+  const frames = detection.frames;
+  const ghost = staticEdgeGhosts(detection);
+  const lookup = (pos: number, dancer: number) => {
+    const det = byFrame.get(pos)?.get(dancer);
+    const found = det !== undefined && det >= 0 ? frames[pos]?.detections[det] : undefined;
+    return found && !ghost(found.bbox) ? found : undefined;
+  };
+
+  const output: NativePoseFrameDetection[] = [];
+  let nextSampleTime = -Infinity;
+  for (let pos = 0; pos < frames.length; pos += 1) {
+    const frame = frames[pos];
+    if (frame.timestamp + 1e-6 < nextSampleTime) continue;
+    nextSampleTime = (Math.floor(frame.timestamp * sampleFps + 1e-6) + 1) / sampleFps;
+    const persons: NativePosePerson[] = [];
+    for (let dancer = 1; dancer <= expectedPeople; dancer += 1) {
+      let found = lookup(pos, dancer);
+      for (let offset = 1; !found; offset += 1) {
+        const before = pos - offset;
+        const after = pos + offset;
+        const beforeOk = before >= 0 && frame.timestamp - frames[before].timestamp <= NEIGHBOUR_SECONDS + 1e-9;
+        const afterOk = after < frames.length && frames[after].timestamp - frame.timestamp <= NEIGHBOUR_SECONDS + 1e-9;
+        if (!beforeOk && !afterOk) break;
+        found = (beforeOk ? lookup(before, dancer) : undefined) ?? (afterOk ? lookup(after, dancer) : undefined);
+      }
+      if (found) persons.push(personOf(dancer, found));
+    }
+    output.push({
+      timestamp: frame.timestamp,
+      imageSize: { ...detection.imageSize },
+      detectionCount: frame.detections.length,
+      rawDetectionCount: frame.detections.length,
+      detectionCandidates: frame.detections.filter((item) => !ghost(item.bbox)).map((item) => ({
+        confidence: item.score, keypoints: [], bbox: { ...item.bbox }, footPoint: { ...item.footPoint },
+      })),
+      persons,
+      needsReview: persons.length < expectedPeople,
+    });
+  }
+  return output;
+}
+
+/** 靠排除法补上的编号用这个身份置信度标记（识别阶段给出的编号是 1）。 */
+export const GUESSED_IDENTITY_CONFIDENCE = 0.6;
+
+const FILL_MIN_SCORE = 0.5;
+
+const FILL_SAME_BOX_IOU = 0.5;
+
+const FILL_CONTINUITY_SECONDS = 1.5;
+
+function boxIou(a: NativePosePerson["bbox"], b: NativePosePerson["bbox"]): number {
+  const width = Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1);
+  const height = Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1);
+  if (!(width > 0) || !(height > 0)) return 0;
+  const inter = width * height;
+  return inter / ((a.x2 - a.x1) * (a.y2 - a.y1) + (b.x2 - b.x1) * (b.y2 - b.y1) - inter);
+}
+
+/**
+ * 排除法补号：一帧里清楚的人框正好是 K 个、其中几个没有编号、缺的编号也正好是这么多个时，
+ * 把缺的编号给没编号的框。缺一个时没有歧义；缺两个以上时先沿用上一帧补出来的位置（就近），
+ * 上一帧也不知道的按画面从左到右给。补出来的人身份置信度记 0.6，所在队形一律标「待确认」。
+ * 框数和人数对不上（有伴舞、有人被挡）时不补。只读每帧自带的检测框，不重新识别。
+ */
+export function fillUnlabelledByElimination(
+  frames: NativePoseFrameDetection[],
+  expectedPeople: number,
+): NativePoseFrameDetection[] {
+  let previous: { timestamp: number; feet: Map<number, NativePosePoint> } | null = null;
+  return [...frames].sort((a, b) => a.timestamp - b.timestamp).map((frame) => {
+    const present = new Set(frame.persons.map((person) => person.targetDancerId));
+    const missing: number[] = [];
+    for (let dancer = 1; dancer <= expectedPeople; dancer += 1) if (!present.has(dancer)) missing.push(dancer);
+    const strong = (frame.detectionCandidates ?? []).filter((candidate) =>
+      candidate.confidence >= FILL_MIN_SCORE && candidate.bbox && candidate.footPoint);
+    const free = strong.filter((candidate) =>
+      !frame.persons.some((person) => boxIou(person.bbox, candidate.bbox!) > FILL_SAME_BOX_IOU));
+    let result = frame;
+    if (missing.length > 0 && strong.length === expectedPeople && free.length === missing.length &&
+        frame.persons.length + free.length === expectedPeople) {
+      const remaining = [...free].sort((a, b) => a.footPoint!.x - b.footPoint!.x);
+      const assigned = new Map<number, typeof remaining[number]>();
+      const prior = previous && frame.timestamp - previous.timestamp <= FILL_CONTINUITY_SECONDS ? previous.feet : null;
+      if (prior && missing.length > 1) {
+        const pairs = missing.flatMap((dancer) => {
+          const foot = prior.get(dancer);
+          return foot ? remaining.map((candidate) => ({
+            dancer, candidate, distance: Math.hypot(candidate.footPoint!.x - foot.x, candidate.footPoint!.y - foot.y),
+          })) : [];
+        }).sort((a, b) => a.distance - b.distance);
+        for (const pair of pairs) {
+          if (assigned.has(pair.dancer) || !remaining.includes(pair.candidate)) continue;
+          assigned.set(pair.dancer, pair.candidate);
+          remaining.splice(remaining.indexOf(pair.candidate), 1);
+        }
+      }
+      for (const dancer of missing) if (!assigned.has(dancer)) assigned.set(dancer, remaining.shift()!);
+      const filled: NativePosePerson[] = [...assigned].map(([dancer, candidate]) => ({
+        targetDancerId: dancer,
+        trackId: `dancer-${dancer}`,
+        trackingState: "tracked",
+        identityConfidence: GUESSED_IDENTITY_CONFIDENCE,
+        confidence: candidate.confidence,
+        keypoints: [],
+        footPoint: { x: candidate.footPoint!.x, y: Math.max(candidate.footPoint!.y, candidate.bbox!.y2) },
+        bbox: { ...candidate.bbox! },
+        needsReview: false,
+      }));
+      result = {
+        ...frame,
+        persons: [...frame.persons, ...filled].sort((a, b) => (a.targetDancerId ?? 0) - (b.targetDancerId ?? 0)),
+        needsReview: false,
+      };
+    }
+    previous = {
+      timestamp: result.timestamp,
+      feet: new Map(result.persons.flatMap((person) =>
+        person.targetDancerId === undefined ? [] : [[person.targetDancerId, person.footPoint] as const])),
+    };
+    return result;
+  });
+}
+
+export function countLabelsBySource(labels: IdentityLabel[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const label of labels) counts[label.source] = (counts[label.source] ?? 0) + 1;
+  return counts;
+}

@@ -6,7 +6,7 @@ import {
   MAX_EXPECTED_PEOPLE,
   type StableDancerDetection,
 } from "../src/cv/stableDancerSlots";
-import { GUESSED_IDENTITY_CONFIDENCE } from "../src/cv/identityAnalysis";
+import { GUESSED_IDENTITY_CONFIDENCE } from "../src/cv/identityFrames";
 
 function detection(dancer: number, overrides: Partial<StableDancerDetection> = {}): StableDancerDetection {
   return {

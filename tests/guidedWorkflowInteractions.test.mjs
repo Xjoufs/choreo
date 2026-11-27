@@ -3,156 +3,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
+import { harness } from "./support/guidedWorkflowHarness.mjs";
 
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
 const sourceRoot = path.resolve(process.env.CHOREO_SOURCE_ROOT ?? ".");
-
-// Native widgets are host nodes; execute production components and their callbacks.
-function harness(initialState, overrides = {}) {
-  let state = initialState;
-  let cursor = 0;
-  const slots = [];
-  let effects = [];
-  let focusCleanup;
-  const actions = [];
-  const routes = [];
-  const alerts = [];
-  const prompts = [];
-  const element = (type, props) => typeof type === "function"
-    ? type(props ?? {}) : { type, props: props ?? {} };
-  const memo = (factory, deps) => {
-    const i = cursor++;
-    const prior = slots[i];
-    if (!prior || !deps || deps.some((dep, j) => !Object.is(dep, prior.deps?.[j]))) {
-      slots[i] = { value: factory(), deps };
-    }
-    return slots[i].value;
-  };
-  const react = {
-    ...require("react"),
-    useState(initial) {
-      const i = cursor++;
-      if (!(i in slots)) slots[i] = typeof initial === "function" ? initial() : initial;
-      return [slots[i], (value) => { slots[i] = typeof value === "function" ? value(slots[i]) : value; }];
-    },
-    useRef: (value) => memo(() => ({ current: value }), []),
-    useMemo: memo,
-    useCallback: (callback, deps) => memo(() => callback, deps),
-    useEffect(callback, deps) {
-      const i = cursor++;
-      const prior = slots[i];
-      if (!prior || !deps || deps.length !== prior.deps?.length || deps.some((dep, j) => !Object.is(dep, prior.deps[j]))) {
-        const slot = { deps, cleanup: prior?.cleanup };
-        slots[i] = slot;
-        effects.push({ slot, callback });
-      }
-    },
-  };
-  const editor = { currentTime: 0, isPlaying: false, playbackSpeed: 1, ...overrides.editor };
-  const editorDispatch = (action) => {
-    if (action.type === "SET_CURRENT_TIME") editor.currentTime = action.payload;
-    if (action.type === "SET_PLAYING") editor.isPlaying = action.payload;
-  };
-  const navigationPlayback = [];
-  let reducer;
-  const dispatch = (action) => {
-    actions.push(action);
-    state = reducer(state, action);
-  };
-  const controllers = {
-    status: "idle", error: null, engineLabel: "test",
-    cancel() {}, apply() {}, retry: async () => {}, run: async () => {},
-    ...overrides.analysis,
-  };
-  const stubs = {
-    react,
-    "react/jsx-runtime": { jsx: element, jsxs: element },
-    "react-native": {
-      ...Object.fromEntries(["Modal", "Pressable", "ScrollView", "Text", "TextInput", "View", "SafeAreaView"].map((name) => [name, name])),
-      StyleSheet: { create: (styles) => styles },
-      Dimensions: { get: () => ({ width: 390, height: 844 }) },
-      Alert: { alert: (...args) => alerts.push(args), prompt: (...args) => prompts.push(args) },
-      Platform: { OS: overrides.platform ?? "web" },
-      // 点名画面的缩放 / 拖动：回调直接交出来，由测试按触摸顺序调用。
-      PanResponder: { create: (config) => ({ panHandlers: config }) },
-    },
-    "@expo/vector-icons": { Feather: "Feather" },
-    "expo-router": {
-      router: { push: (route) => { navigationPlayback.push(editor.isPlaying); routes.push(route); },
-        dismissTo: (route) => { navigationPlayback.push(editor.isPlaying); routes.push(route); } },
-      useFocusEffect: (callback) => react.useEffect(() => {
-        const cleanup = callback();
-        let active = true;
-        focusCleanup = () => {
-          if (!active) return;
-          active = false;
-          cleanup?.();
-        };
-        return focusCleanup;
-      }, [callback]),
-    },
-    useChoreography: { useChoreography: () => ({ state, dispatch }) },
-    useEditor: {
-      useEditor: () => ({ state: editor, dispatch: editorDispatch }),
-      useEditorDispatch: () => editorDispatch,
-      useEditorStateRef: () => ({ get current() { return editor; } }),
-    },
-    useLeaveGuard: { useLeaveGuard: () => () => {} },
-    useVideoPicker: { useVideoPicker: () => ({ pickVideo: overrides.pickVideo ?? (async () => ({ status: "cancel" })) }) },
-    useProjectFileActions: { useProjectFileActions: () => ({ confirmProjectChange: async () => true, cancelPendingImport() {}, cancelPendingProjectChange() {} }) },
-    useAutoFormationAnalysis: { useAutoFormationAnalysis: () => controllers },
-    ChoreoPose: { getConfiguredNativePoseEngine: () => "coreml" },
-    ...Object.fromEntries(["VideoPanel", "FormationReviewSequence", "ReviewTransport", "ReviewStep", "VideoStep", "AnalysisStep", "WorkflowProgress", "ProjectOverflowMenu", "PoseDebugBar"].map((name) => [name, { __esModule: true, default: name }])),
-    // Entry animation is presentation only; render its children as a plain container.
-    FadeInView: { __esModule: true, default: "FadeInView" },
-    ...overrides.stubs,
-  };
-  const cache = new Map();
-  function load(file) {
-    const filename = path.resolve(sourceRoot, file);
-    if (cache.has(filename)) return cache.get(filename).exports;
-    const module = { exports: {} };
-    cache.set(filename, module);
-    const output = ts.transpileModule(readFileSync(filename, "utf8"), {
-      compilerOptions: { esModuleInterop: true, jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
-    }).outputText;
-    const localRequire = (specifier) => {
-      if (specifier in stubs) return stubs[specifier];
-      const name = path.basename(specifier);
-      if (name in stubs) return stubs[name];
-      if (!specifier.startsWith(".")) return require(specifier);
-      const base = path.resolve(path.dirname(filename), specifier);
-      const target = [base + ".ts", base + ".tsx", path.join(base, "index.ts")].find(existsSync);
-      assert.ok(target, `Missing test dependency ${base}`);
-      return load(target);
-    };
-    new Function("require", "module", "exports", output)(localRequire, module, module.exports);
-    return module.exports;
-  }
-  const stateModule = load("src/state/ChoreographyContext.tsx");
-  reducer = stateModule.choreographyReducer;
-  state ??= stateModule.initialChoreographyState;
-  return {
-    load, actions, routes, alerts, prompts, controllers, dispatch, react, editor, navigationPlayback,
-    blur() { focusCleanup?.(); },
-    unmount() { slots.forEach((slot) => {
-      if (typeof slot?.cleanup === "function") {
-        slot.cleanup();
-        slot.cleanup = undefined;
-      }
-    }); },
-    get state() { return state; },
-    render(component, props) {
-      cursor = 0;
-      effects = [];
-      const result = component(props);
-      effects.forEach(({ slot }) => slot.cleanup?.());
-      effects.forEach(({ slot, callback }) => { slot.cleanup = callback(); });
-      return result;
-    },
-  };
-}
 
 test("effect harness cleans changed effects before new setup and only once on unmount", () => {
   const h = harness();
@@ -337,7 +192,7 @@ test("keeping current work retains a separate preview and allows reopening and u
   const h = harness(manualProject());
   const preview = { applicationStatus: "preview", processedAt: "preview-1", frames: [], sampleFps: 1,
     formations: [{ ...manualProject().choreography.formations[0], formationId: "preview-1" }],
-    formationMarkers: [], formationTransitions: [], segments: [],
+    formationTransitions: [], segments: [],
   };
   const current = h.state.choreography.formations;
   h.dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: preview });
@@ -445,7 +300,7 @@ test("undoing a current edit preserves a preview generated afterwards", () => {
   const formation = h.state.choreography.formations[0];
   h.dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: formation.formationId,
     dancers: formation.dancers.map((dancer) => ({ ...dancer, x: 30 })) } });
-  const preview = { applicationStatus: "preview", processedAt: "latest", formations: [formation], formationMarkers: [], formationTransitions: [], segments: [] };
+  const preview = { applicationStatus: "preview", processedAt: "latest", formations: [formation], formationTransitions: [], segments: [] };
   h.dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: preview });
   h.dispatch({ type: "SET_REVIEW_SOURCE", payload: "current" });
   h.dispatch({ type: "UNDO_FORMATION_EDIT" });
@@ -618,8 +473,8 @@ async function nameEveryone(h, hook, anchorIndex, order = [0, 1, 2, 3]) {
   const statusWhileNaming = h.render(hook).status;
   // 第一次点名会先按从左到右编好号；这些测试走「清空，自己点」的路。
   if (naming.autoNumbered) h.render(hook).clearNaming();
-  for (const lane of order) h.render(hook).selectTarget({ x: LANES[lane] / 1920, y: 500 / 1080 });
-  h.render(hook).confirmTargets();
+  for (const lane of order) h.render(hook).placeNaming({ x: LANES[lane] / 1920, y: 500 / 1080 });
+  h.render(hook).confirmNamings();
   return { ...naming, statusWhileNaming };
 }
 
@@ -642,8 +497,8 @@ test("three namings drive the offline identity stage into a preview that can be 
     const current = h.render(hook).anchorNaming;
     return current?.anchorIndex === 1 ? current : null;
   }, "second moment");
-  assert.equal(offered.canChangeMoment, true);
-  h.render(hook).changeMoment();
+  assert.equal(offered.canChangeAnchor, true);
+  h.render(hook).changeAnchor();
   const replaced = await until(() => {
     const current = h.render(hook).anchorNaming;
     return current?.anchorIndex === 1 && current.time !== offered.time ? current : null;
@@ -747,7 +602,7 @@ test("leaving, replacing the source or a newer request ignores a late detection 
         h.dispatch({ type: "RESTORE_PROJECT_DATA", payload: {
           videoInfo: { uri: "file:///new.mov" }, videoStatus: "loaded", calibration: null,
           confirmedIds: [], correctionPointsMap: {}, correctedPathsMap: {}, formations: [],
-          formationMarkers: [], selectedFormationId: null,
+          selectedFormationId: null,
         } });
         h.render(hook);
       } else if (leave === "relink") {
@@ -844,7 +699,7 @@ test("an invalid iOS dancer prompt cannot alert after cancellation or leaving it
     else if (leave === "restore" || leave === "relink") {
       h.dispatch(leave === "restore" ? { type: "RESTORE_PROJECT_DATA", payload: {
         videoInfo: null, videoStatus: "idle", calibration: null, confirmedIds: [],
-        correctionPointsMap: {}, correctedPathsMap: {}, formations: [], formationMarkers: [], selectedFormationId: null,
+        correctionPointsMap: {}, correctedPathsMap: {}, formations: [], selectedFormationId: null,
       } } : { type: "RELINK_VIDEO", payload: { uri: "file:///original.mov" } });
       h.render(hook);
     } else h[leave]();
@@ -904,11 +759,11 @@ test("a video under 20 seconds asks before naming, and a dancer never named stop
   const naming = await until(() => h.render(hook).anchorNaming, "single naming round");
   assert.equal(naming.anchorCount, 1);
   h.render(hook).clearNaming();
-  for (const lane of [0, 1, 2]) h.render(hook).selectTarget({ x: LANES[lane] / 1920, y: 500 / 1080 });
-  h.render(hook).confirmTargets();
+  for (const lane of [0, 1, 2]) h.render(hook).placeNaming({ x: LANES[lane] / 1920, y: 500 / 1080 });
+  h.render(hook).confirmNamings();
   assert.ok(h.render(hook).anchorNaming, "an incomplete round cannot be confirmed");
-  h.render(hook).skipTarget();
-  h.render(hook).confirmTargets();
+  h.render(hook).skipNaming();
+  h.render(hook).confirmNamings();
   await pending;
   assert.equal(h.state.analysisPreview ?? null, null);
   assert.equal(h.render(hook).status, "failed");
@@ -930,8 +785,8 @@ function videoStepProps(extra) {
     analysisError: null, calibrationMode: false, calibrationPoints: [],
     onStartAnalysis: record("start"), onCreateManually: record("manual"), onRelinkVideo: record("relink"),
     onToggleCalibration() {}, onClearCalibration() {}, onCalibrationPoint() {},
-    onSelectTarget: record("point"), onUndoTarget: record("undo"), onSkipTarget: record("skip"),
-    onConfirmTargets: record("confirm"), onCancelTargets: record("cancel"),
+    onPlaceNaming: record("point"), onUndoNaming: record("undo"), onSkipNaming: record("skip"),
+    onConfirmNamings: record("confirm"), onCancelTargets: record("cancel"),
     onAnswerIdentityNotice: record("answer"), onSelectDancer: record("dancer"), ...extra,
   } };
 }
@@ -1055,29 +910,29 @@ test("naming can start from any number, re-mark one, and undo in the order marke
   assert.equal(state().activeDancer, 1);
 
   h.render(hook).selectDancer(3);
-  h.render(hook).selectTarget(at(0));
+  h.render(hook).placeNaming(at(0));
   assert.deepEqual(state().points.map((p) => p && Math.round(p.x * 1920)), [undefined, undefined, 300, undefined]);
   assert.equal(state().activeDancer, 4, "after marking, the next unmarked number is offered");
-  h.render(hook).selectTarget(at(1));
+  h.render(hook).placeNaming(at(1));
   assert.equal(state().activeDancer, 1, "wraps round to the numbers skipped earlier");
-  h.render(hook).selectTarget(at(2));
-  h.render(hook).confirmTargets();
+  h.render(hook).placeNaming(at(2));
+  h.render(hook).confirmNamings();
   assert.ok(state(), "cannot continue while 2 is unmarked");
-  h.render(hook).selectTarget(at(2));
+  h.render(hook).placeNaming(at(2));
   assert.deepEqual(state().points.map((p) => p && Math.round(p.x * 1920)), [1100, 1100, 300, 700]);
 
   // 2 号点错了：选回 2 号重点。
   h.render(hook).selectDancer(2);
-  h.render(hook).selectTarget(at(3));
+  h.render(hook).placeNaming(at(3));
   assert.deepEqual(state().points.map((p) => p && Math.round(p.x * 1920)), [1100, 1500, 300, 700]);
-  h.render(hook).undoTarget();
+  h.render(hook).undoNaming();
   // 2026-11-13：撤销是回到上一步的样子（2 号恢复成重点之前的那个点），不是清空。
   assert.equal(Math.round(state().points[1].x * 1920), 1100, "undo restores what the number had before the last mark");
   assert.equal(state().activeDancer, 2);
   h.render(hook).selectDancer(9);
   assert.equal(state().activeDancer, 2, "a number outside 1..K is ignored");
-  h.render(hook).selectTarget(at(3));
-  h.render(hook).confirmTargets();
+  h.render(hook).placeNaming(at(3));
+  h.render(hook).confirmNamings();
   await until(() => h.render(hook).identityNotice, "precheck card");
   h.render(hook).answerIdentityNotice(true);
   await pending;
@@ -1092,7 +947,7 @@ test("adopting on the way into the editor from an empty project leaves a note fo
   const preview = {
     applicationStatus: "preview", processedAt: "2026-11-12T00:00:00.000Z", expectedPeople: 1, frames: [],
     formations: [{ formationId: "auto-form-1", name: "队形 1 · 一排", videoTime: 5, dancers: [{ id: 1, name: "1", x: 40, y: 50 }], isAIGenerated: true, isManuallyEdited: false }],
-    formationMarkers: [], formationTransitions: [], segments: [],
+    formationTransitions: [], segments: [],
   };
   const base = manualProject();
   const h = harness({ ...base, choreography: { ...base.choreography, formations: [] }, analysisPreview: preview, reviewSource: "preview" });
@@ -1109,7 +964,7 @@ test("every formation has an edit entry; editing a preview formation adopts the 
   const preview = {
     applicationStatus: "preview", processedAt: "2026-11-12T00:00:00.000Z", expectedPeople: 1, frames: [],
     formations: [{ formationId: "auto-form-1", name: "队形 1 · 一排", videoTime: 5, dancers: [{ id: 1, name: "1", x: 40, y: 50 }], isAIGenerated: true, isManuallyEdited: false }],
-    formationMarkers: [], formationTransitions: [], segments: [],
+    formationTransitions: [], segments: [],
   };
   const state = { ...manualProject(), analysisPreview: preview, reviewSource: "preview" };
   const h = harness(state);
@@ -1167,7 +1022,6 @@ function previewWith(ids) {
     targetCoverage: { totalFrameCount: 30, usableFrameCount: 30 },
     formations: ids.map((id, index) => formation(id, 5 + index * 10)),
     segments: ids.map((id, index) => ({ linkedFormationId: id, startTime: 3 + index * 10, endTime: 8 + index * 10 })),
-    formationMarkers: ids.map((id) => ({ markerId: `m-${id}`, linkedFormationId: id })),
     formationTransitions: ids.slice(1).map((id, index) => ({ transitionId: `t-${index}`, fromFormationId: ids[index], toFormationId: id, startTime: 8 + index * 10, endTime: 13 + index * 10, needsReview: true })),
   };
 }
@@ -1300,7 +1154,7 @@ test("number tags sit above the head, and the reference is one cropped picture p
   const selected = [];
   const tree = h.render(panel.default, {
     naming: { expectedPeople: 2, anchorIndex: 1, anchorCount: 3, time: 40, imageUri: "file:///b.jpg", imageSize: { width: 1920, height: 1080 },
-      boxes, points: [undefined, undefined], activeDancer: 2, hints: [], canChangeMoment: true,
+      boxes, points: [undefined, undefined], activeDancer: 2, hints: [], canChangeAnchor: true,
       reference: { imageUri: "file:///a.jpg", imageSize: { width: 1920, height: 1080 }, boxes, points: [{ x: .17, y: .5 }, null] } },
     onPoint() {}, onUndo() {}, onSkip() {}, onConfirm() {}, onCancel() {}, onSelectDancer: (dancer) => selected.push(dancer),
   });
@@ -1490,9 +1344,9 @@ test("the first naming comes pre-numbered left to right and can be confirmed as 
   const xs = naming.points.map((p) => p.x);
   assert.deepEqual(xs, [...xs].sort((a, b) => a - b), "numbers run left to right");
   assert.ok(naming.problems.every((problem) => problem === null));
-  h.render(hook).selectTarget({ x: 0.01, y: 0.01 });
+  h.render(hook).placeNaming({ x: 0.01, y: 0.01 });
   assert.deepEqual(h.render(hook).anchorNaming.points.map((p) => p.x), xs, "a stray tap changes nothing");
-  h.render(hook).confirmTargets();
+  h.render(hook).confirmNamings();
   await until(() => h.render(hook).identityNotice, "precheck card");
   h.render(hook).answerIdentityNotice(true);
   await pending;

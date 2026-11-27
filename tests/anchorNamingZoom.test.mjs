@@ -5,14 +5,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
+import { harness } from "./support/guidedWorkflowHarness.mjs";
 
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
 const sourceRoot = path.resolve(process.env.CHOREO_SOURCE_ROOT ?? ".");
-const fixtureSource = readFileSync(path.join(path.resolve("."), "tests/guidedWorkflowInteractions.test.mjs"), "utf8");
-const body = fixtureSource.slice(fixtureSource.indexOf("function harness("), fixtureSource.indexOf('\ntest("effect harness'));
-const harness = new Function("require", "ts", "sourceRoot", "path", "existsSync", "readFileSync", "assert",
-  `${body}\nreturn harness;`)(require, ts, sourceRoot, path, existsSync, readFileSync, assert);
 const find = (node, predicate) => !node || typeof node !== "object" ? null : predicate(node) ? node
   : [node.props?.children].flat(Infinity).map((child) => find(child, predicate)).find(Boolean) ?? null;
 const text = (node) => typeof node === "string" || typeof node === "number" ? String(node)
@@ -40,7 +37,7 @@ function setup({ boxes = BOXES, points, bare = false } = {}) {
   const naming = {
     expectedPeople: boxes.length, anchorIndex: 5, anchorCount: 6, time: 5, imageUri: "file:///frame.jpg",
     imageSize: { width: 1280, height: 720 }, boxes, points: points ?? boxes.map(() => undefined), activeDancer: 1,
-    hints: [], canChangeMoment: true, reference: null,
+    hints: [], canChangeAnchor: true, reference: null,
   };
   const props = {
     naming, onPoint: (point) => taps.push(point), onUndo() {}, onSkip() {}, onConfirm() {}, onCancel() {},
@@ -209,9 +206,15 @@ test("dancers who already fill the picture are not zoomed, and frames without bo
 test("the naming page stops scrolling while the frame is being pinched or dragged", () => {
   const s = setup({ bare: true });
   const step = s.h.load("src/components/workflow/VideoStep.tsx").default;
-  const props = { anchorNaming: s.naming, onSelectTarget() {}, onUndoTarget() {}, onSkipTarget() {}, onConfirmTargets() {}, onCancelTargets() {} };
-  const scroll = () => s.h.render(step, props);
+  const props = { anchorNaming: s.naming, onPlaceNaming() {}, onUndoNaming() {}, onSkipNaming() {}, onConfirmNamings() {}, onCancelTargets() {} };
+  // 2026-11-25：「下一个时刻」和「取消」固定在底部，滚动区不再是最外层，要在里面找。
+  const page = () => s.h.render(step, props);
+  const scroll = () => find(page(), (node) => node?.type === "ScrollView");
   assert.notEqual(scroll().props.scrollEnabled, false);
+  const isNext = (node) => node?.props?.accessibilityLabel === "下一个时刻" || node?.props?.accessibilityLabel === "开始识别";
+  assert.ok(find(page(), isNext), "the main button is on the page");
+  assert.equal(find(scroll(), isNext) ?? null, null, "and it is outside the scrolling part, so it never scrolls out of reach");
+  assert.equal(find(scroll(), (node) => node?.props?.accessibilityLabel === "取消点名") ?? null, null);
   const frame = () => find(scroll(), (node) => /画面上点/.test(node.props?.accessibilityLabel ?? ""));
   find(scroll(), (node) => typeof node.props?.onLayout === "function").props.onLayout({ nativeEvent: { layout: FRAME } });
   frame().props.onPanResponderGrant(s.touch([100, 100]));

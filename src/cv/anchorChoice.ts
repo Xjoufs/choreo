@@ -94,6 +94,30 @@ export function describeClickProblems(
 }
 
 /**
+ * 选了一个编号再点一个「已经有别的编号」的人：两个人对调编号，而不是让两个编号挤在同一个人身上。
+ * 返回要对调的那个编号（从 1 起）；不是这种情形（点在空处、点在重叠处、那个人还没有编号、
+ * 当前编号自己还没有点过所以没有位置可换）时返回 null，照旧只改当前编号。
+ */
+export function swapPartnerFor(
+  boxes: Array<{ x1: number; y1: number; x2: number; y2: number }>,
+  points: Array<{ x: number; y: number } | null | undefined>,
+  activeDancer: number,
+  tapped: { x: number; y: number },
+): number | null {
+  if (!points[activeDancer - 1]) return null;
+  const inside = (point: { x: number; y: number }) => boxes.flatMap((box, index) =>
+    box.x1 <= point.x && point.x <= box.x2 && box.y1 <= point.y && point.y <= box.y2 ? [index] : []);
+  const hit = inside(tapped);
+  if (hit.length !== 1) return null;
+  const owner = points.findIndex((point, index) => {
+    if (index === activeDancer - 1 || !point) return false;
+    const own = inside(point);
+    return own.length === 1 && own[0] === hit[0];
+  });
+  return owner >= 0 ? owner + 1 : null;
+}
+
+/**
  * 第一次点名自动编号：编号只是角色代号（不用对应真人），所以画面里正好有 K 个人框时，
  * 按从左到右（并排时从后到前）给 1…K 号，每个点放在只属于这个人的框里。
  * 人框数不等于 K、或有人框被别的框完全盖住找不到专属的点时返回 null，让用户自己点。

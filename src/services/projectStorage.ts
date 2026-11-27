@@ -6,7 +6,7 @@ import type { ChoreographyState } from "../state/ChoreographyContext";
 import type { EditorState } from "../types";
 import type { Formation } from "../types/formation";
 import { getProjectDancerCount } from "../utils/formationLayout";
-import { normalizeNativePoseAnalysisResponse } from "../native/ChoreoPose";
+import { normalizeNativePoseAnalysisResponse } from "./storedAnalysisNormalization";
 import type { AutoFormationAnalysisRun, NativePoseEngine } from "../types/nativePose";
 import { isSafeProjectVideoMediaPath } from "./projectVideoReference";
 
@@ -77,14 +77,31 @@ export interface ProjectSerializationOptions {
   portable?: boolean;
 }
 
+/**
+ * 轨迹时代留在 0.1.0 文件格式里的字段：现在没有任何功能，写文件时填这些固定值，读文件时不看。
+ * 保留它们只为旧版 App 还能打开新存的文件；升文件格式时删掉。
+ */
+const LEGACY_EDITOR_FIELDS = {
+  confirmedIds: [] as number[],
+  correctionPointsMap: {},
+  correctedPathsMap: {},
+  beatMarkers: [] as number[],
+  lastBeat: 32,
+  lastSegment: "Stage",
+  selectedId: 4,
+  editMode: "Select",
+  pathStrength: 80,
+  visible: true,
+  solo: false,
+};
+
 export function stateToProjectFile(
   state: ChoreographyState,
   editor: EditorState,
   options: ProjectSerializationOptions = {},
 ): DanceProjectFile {
   const now = new Date().toISOString();
-  const { choreography, confirmedIds, correctionPointsMap, correctedPathsMap,
-    videoInfo, calibration, autoAnalysis, formationTransitions } = state;
+  const { choreography, videoInfo, calibration, autoAnalysis, formationTransitions } = state;
   const analysisPreview = state.analysisPreview ??
     (autoAnalysis?.applicationStatus === "preview" ? autoAnalysis : null);
 
@@ -95,13 +112,9 @@ export function stateToProjectFile(
     modifiedAt: now,
     project: {
       title: choreography.title,
-      bpm: choreography.bpm,
-      timeSignature: choreography.timeSignature,
-      dancerCount: getProjectDancerCount({
-        formations: choreography.formations,
-        formationMarkers: choreography.formationMarkers,
-        choreographyDancerCount: choreography.dancers.length,
-      }),
+      bpm: 120,
+      timeSignature: "4/4",
+      dancerCount: getProjectDancerCount({ formations: choreography.formations }),
     },
     video: videoInfo ? (() => {
       const mediaPath = !options.portable &&
@@ -141,7 +154,6 @@ export function stateToProjectFile(
       ...f,
       name: typeof f.name === 'string' ? f.name : `队形 (已修复)`,
     })),
-    formationMarkers: choreography.formationMarkers,
     autoAnalysis: serializeAutoAnalysis(
       autoAnalysis?.applicationStatus === "preview" ? null : autoAnalysis,
       options.portable === true,
@@ -150,17 +162,7 @@ export function stateToProjectFile(
     reviewSource: state.reviewSource === "current" || !analysisPreview ? "current" : "preview",
     formationTransitions: formationTransitions ?? [],
     editor: {
-      confirmedIds,
-      correctionPointsMap,
-      correctedPathsMap,
-      beatMarkers: choreography.beatMarkers,
-      lastBeat: editor.beat,
-      lastSegment: editor.segment,
-      selectedId: editor.selectedId,
-      editMode: editor.editMode,
-      pathStrength: editor.pathStrength,
-      visible: editor.visible,
-      solo: editor.solo,
+      ...LEGACY_EDITOR_FIELDS,
       currentTime: editor.currentTime,
       playbackSpeed: editor.playbackSpeed,
     },
@@ -244,17 +246,7 @@ export function importProjectJSON(
       ? parsed.editor
       : {};
     parsed.editor = {
-      confirmedIds: Array.isArray(importedEditor.confirmedIds) ? importedEditor.confirmedIds : [],
-      correctionPointsMap: importedEditor.correctionPointsMap ?? {},
-      correctedPathsMap: importedEditor.correctedPathsMap ?? {},
-      beatMarkers: Array.isArray(importedEditor.beatMarkers) ? importedEditor.beatMarkers : [],
-      lastBeat: importedEditor.lastBeat ?? 32,
-      lastSegment: importedEditor.lastSegment ?? "Stage",
-      selectedId: importedEditor.selectedId ?? 4,
-      editMode: importedEditor.editMode ?? "Select",
-      pathStrength: importedEditor.pathStrength ?? 80,
-      visible: importedEditor.visible ?? true,
-      solo: importedEditor.solo ?? false,
+      ...LEGACY_EDITOR_FIELDS,
       currentTime: importedEditor.currentTime ?? 0,
       playbackSpeed: importedEditor.playbackSpeed ?? 1,
     };
@@ -267,25 +259,8 @@ export function importProjectJSON(
     } else {
       parsed.formations = [];
     }
-    if (!Array.isArray(parsed.formationMarkers)) {
-      parsed.formationMarkers = [];
-    }
-    parsed.formationMarkers = parsed.formationMarkers
-      .filter((marker) =>
-        marker &&
-        typeof marker.markerId === "string" &&
-        typeof marker.time === "number" &&
-        Number.isFinite(marker.time),
-      )
-      .map((marker) => ({
-        ...marker,
-        label: typeof marker.label === "string" ? marker.label : "Marker",
-        status: marker.status ?? "new",
-        expectedPeople:
-          typeof marker.expectedPeople === "number" && marker.expectedPeople > 0
-            ? marker.expectedPeople
-            : 4,
-      }));
+    // 旧文件里的时间条标记（formationMarkers）早就没有界面了，读进来直接丢掉。
+    delete (parsed as { formationMarkers?: unknown }).formationMarkers;
     const autoAnalysis = parsed.autoAnalysis && typeof parsed.autoAnalysis === "object"
       ? normalizePersistedAutoAnalysis(parsed.autoAnalysis)
       : null;
@@ -332,16 +307,15 @@ function normalizePersistedAutoAnalysis(
     ? analysis.formations.map((formation) => normalizeReviewable({ ...formation, dancers: keepDancersOnStage(formation.dancers) }))
     : [];
 
+  // 旧存档的分析里还带着时间条标记（formationMarkers），丢掉。
+  const { formationMarkers: _droppedMarkers, ...rest } = analysis as AutoFormationAnalysisRun & { formationMarkers?: unknown };
   return {
-    ...analysis,
+    ...rest,
     engine,
     applicationStatus: analysis.applicationStatus ?? "applied",
     frames: normalizedResponse.frames,
     segments,
     formations,
-    formationMarkers: Array.isArray(analysis.formationMarkers)
-      ? analysis.formationMarkers
-      : [],
     formationTransitions: Array.isArray(analysis.formationTransitions)
       ? analysis.formationTransitions
       : [],
@@ -363,20 +337,21 @@ function keepDancersOnStage(dancers: Formation["dancers"] | undefined): Formatio
 }
 
 /**
- * 存档里的队形 / 分析段：identityBreaks 总是数组，needsReview 总是布尔。
- * 2026-11 删掉的复核问题字段（reviewIssues、unassignedTracks）读进来时丢掉，不再随项目存回去。
+ * 存档里的队形 / 分析段：needsReview 总是布尔。
+ * 已删掉的字段读进来时丢掉，不再随项目存回去：复核问题（reviewIssues、unassignedTracks，2026-11-19）
+ * 和旧跟踪器的身份断裂记录（identityBreaks，2026-11-25）。
  */
-function normalizeReviewable<T extends { identityBreaks?: unknown; needsReview?: unknown }>(
+function normalizeReviewable<T extends { needsReview?: unknown }>(
   item: T,
-): T & { identityBreaks: NonNullable<Formation["identityBreaks"]>; needsReview: boolean } {
+): T & { needsReview: boolean } {
   const normalized: Record<string, unknown> = {
     ...item,
-    identityBreaks: Array.isArray(item.identityBreaks) ? item.identityBreaks : [],
     needsReview: item.needsReview === true,
   };
   delete normalized.reviewIssues;
   delete normalized.unassignedTracks;
-  return normalized as T & { identityBreaks: NonNullable<Formation["identityBreaks"]>; needsReview: boolean };
+  delete normalized.identityBreaks;
+  return normalized as T & { needsReview: boolean };
 }
 
 /* ─── Persistence ────────────────────────────────────────── */

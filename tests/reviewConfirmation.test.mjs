@@ -3,13 +3,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
+import { harness } from "./support/guidedWorkflowHarness.mjs";
 
 const require = createRequire(import.meta.url);
 const sourceRoot = path.resolve(process.env.CHOREO_SOURCE_ROOT ?? process.cwd());
 const ts = require("typescript");
-const harnessSource = readFileSync(path.join(sourceRoot, "tests/guidedWorkflowInteractions.test.mjs"), "utf8");
-const harnessBody = harnessSource.slice(harnessSource.indexOf("function harness("), harnessSource.indexOf('test("effect harness'));
-const harness = new Function("require", "path", "sourceRoot", "ts", "readFileSync", "existsSync", "assert", `${harnessBody}; return harness;`)(require, path, sourceRoot, ts, readFileSync, existsSync, assert);
 
 function find(node, predicate) {
   if (!node || typeof node !== "object") return null;
@@ -29,12 +27,12 @@ function project(count = 2) {
     autoAnalysis: { engine: "vision-2d", applicationStatus: "applied", sampleFps: 1,
       expectedPeople: count, processedAt: "repair-test", formations: [formation],
       segments: [{ segmentId: "s1", linkedFormationId: "f1", dancers: formation.dancers,
-        needsReview: true }], formationMarkers: [], formationTransitions: [],
+        needsReview: true }], formationTransitions: [],
       frames: [{ timestamp: 0, imageSize: { width: 1000, height: 1000 }, persons: formation.dancers.map((dancer) => ({
         trackId: dancer.trackId, trackingState: "tracked", identityConfidence: 0.9, confidence: 0.9, needsReview: false,
         bbox: { x1: dancer.x * 10 - 30, y1: 100, x2: dancer.x * 10 + 30, y2: 600 },
         footPoint: { x: dancer.x * 10, y: 600 }, keypoints: [],
-      })), identityBreaks: [], needsReview: false }] } };
+      })), needsReview: false }] } };
 }
 
 function review(h, target) {

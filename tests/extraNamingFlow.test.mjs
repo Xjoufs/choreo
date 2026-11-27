@@ -6,14 +6,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
+import { harness } from "./support/guidedWorkflowHarness.mjs";
 
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
 const sourceRoot = path.resolve(process.env.CHOREO_SOURCE_ROOT ?? ".");
-const fixtureSource = readFileSync(path.join(sourceRoot, "tests/guidedWorkflowInteractions.test.mjs"), "utf8");
-const body = fixtureSource.slice(fixtureSource.indexOf("function harness("), fixtureSource.indexOf('\ntest("effect harness'));
-const harness = new Function("require", "ts", "sourceRoot", "path", "existsSync", "readFileSync", "assert",
-  `${body}\nreturn harness;`)(require, ts, sourceRoot, path, existsSync, readFileSync, assert);
 
 const FRAMES = 10;
 const PEOPLE = 2;
@@ -65,9 +62,9 @@ async function start({ separability, mainFrames, colourFrames }) {
   const name = async (index) => {
     const naming = await until((api) => api.anchorNaming?.anchorIndex === index && api.anchorNaming, `naming ${index + 1}`);
     if (!naming.autoNumbered) {
-      for (const box of naming.boxes) h.render(hook).selectTarget({ x: (box.x1 + box.x2) / 2, y: (box.y1 + box.y2) / 2 });
+      for (const box of naming.boxes) h.render(hook).placeNaming({ x: (box.x1 + box.x2) / 2, y: (box.y1 + box.y2) / 2 });
     }
-    h.render(hook).confirmTargets();
+    h.render(hook).confirmNamings();
     return naming;
   };
   return { h, hook, calls, pending, until, name };

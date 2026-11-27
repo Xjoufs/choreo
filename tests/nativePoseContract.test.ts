@@ -1,4 +1,4 @@
-import { normalizeNativePoseAnalysisResponse } from "../src/native/ChoreoPose";
+import { normalizeNativePoseAnalysisResponse } from "../src/services/storedAnalysisNormalization";
 
 function assertEqual<T>(actual: T, expected: T, message: string): void {
   if (actual !== expected) {
@@ -36,4 +36,4 @@ assertEqual(normalized.frames[0].persons[0].bbox.x1, 10, "legacy bbox x converts
 assertEqual(normalized.frames[0].persons[0].bbox.y2, 80, "legacy bbox height converts to y2");
 assertEqual(normalized.frames[0].persons[0].keypoints[0].score, 0.7, "keypoint confidence converts to score");
 assertEqual(normalized.frames[0].needsReview, true, "legacy identity is reviewable");
-assertEqual(normalized.frames[0].identityBreaks.length, 1, "legacy identity emits a break record");
+assertEqual("identityBreaks" in normalized.frames[0], false, "legacy break records are not kept");

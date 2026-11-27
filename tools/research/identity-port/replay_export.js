@@ -7,7 +7,9 @@ const path = require("path");
 
 const build = path.resolve(__dirname, "../../../.tmp-tests/build/src/cv");
 const { buildAutoFormationAnalysisRun } = require(path.join(build, "autoFormationAnalysis.js"));
-const { fillUnlabelledByElimination, frameMotionOf, maxHeldDancersFor, MAX_FORMATIONS, withRegularShapes } = require(path.join(build, "identityAnalysis.js"));
+const { MAX_FORMATIONS, withRegularShapes } = require(path.join(build, "identityAnalysis.js"));
+const { fillUnlabelledByElimination } = require(path.join(build, "identityFrames.js"));
+const { frameMotionOf, maxHeldDancersFor } = require(path.join(build, "holdSegmentation.js"));
 
 function replay(file) {
   const project = JSON.parse(fs.readFileSync(file, "utf8"));

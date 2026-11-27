@@ -17,7 +17,7 @@ async function createFixture() {
     join(root, "package-lock.json"),
     JSON.stringify({ lockfileVersion: 3, packages: { "": { dependencies: { "choreo-pose": "file:modules/choreo-pose" } } } }),
   );
-  for (const route of ["_layout.tsx", "index.tsx", "editor.tsx", "formation-viewer.tsx", "settings.tsx"]) {
+  for (const route of ["_layout.tsx", "index.tsx", "editor.tsx", "settings.tsx"]) {
     await writeFile(join(root, "app", route), "export default function Route() { return null; }\n");
   }
   await mkdir(join(root, "app", "formation"), { recursive: true });

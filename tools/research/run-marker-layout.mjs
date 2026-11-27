@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {parseArgs,isDeepStrictEqual} from 'node:util';
-import {extractMarkerLayout,evaluateMarkerLayout} from '../../src/analysis/v2/markerLayout.ts';
+import {extractMarkerLayout,evaluateMarkerLayout} from './analysis-v2/markerLayout.ts';
 
 const {values}=parseArgs({options:{root:{type:'string'},annotations:{type:'string'},out:{type:'string'}}});
 const root=path.resolve(values.root??'.tmp-tests/research/2026-10-13-marker-layout');
@@ -54,8 +54,8 @@ for(const c of manifest.cases){
         status:r.evaluation.status}))};})}))});
 }
 const output=path.resolve(values.out??path.join(root,annotationPath?'EVALUATION.json':'PREDICTIONS.json'));
-const sourceFiles=['src/analysis/v2/markerLayout.ts',
-  'src/analysis/v2/globalSegmentation.ts','tools/research/run-marker-layout.mjs'];
+const sourceFiles=['tools/research/analysis-v2/markerLayout.ts',
+  'tools/research/analysis-v2/globalSegmentation.ts','tools/research/run-marker-layout.mjs'];
 const result={schema:'choreo-marker-layout-evaluation-v1',createdAt:new Date().toISOString(),config:manifest.config,
   manifest:{path:manifestPath,sha256:hash(manifestPath)},annotation:annotationPath?{path:annotationPath,sha256:hash(annotationPath)}:null,
   code:sourceFiles.map(p=>({path:path.resolve(p),sha256:hash(p)})),cases:caseSummaries,rows,

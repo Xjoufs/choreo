@@ -33,7 +33,7 @@ export interface StableDancerOutputFrame {
 }
 
 /**
- * 身份置信度门槛。离线身份路径给点名认出的人 1、排除法补的人 0.6（identityAnalysis.ts 的
+ * 身份置信度门槛。离线身份路径给点名认出的人 1、排除法补的人 0.6（identityFrames.ts 的
  * GUESSED_IDENTITY_CONFIDENCE），都在门槛之上；低于它的检测这一帧不进槽位。
  * 0.55 原本来自已删除的 Vision 在线跟踪器；改这个数或 0.6 时两边一起看。
  */

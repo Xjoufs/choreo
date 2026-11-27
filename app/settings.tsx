@@ -8,12 +8,12 @@ import { Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from "rea
 import { STUDIO_COLORS } from "../src/constants/theme";
 import { ENGLISH_READY, useLanguage, type LanguagePreference } from "../src/i18n/LanguageContext";
 import { READABLE_MAX_WIDTH } from "../src/utils/screenLayout";
-import { tx } from "../src/i18n/tx";
+import { tx, txMark } from "../src/i18n/tx";
 
-const OPTIONS: { value: LanguagePreference; tKey: string }[] = [
-  { value: "system", tKey: "option_system" },
-  { value: "zh", tKey: "option_zh" },
-  { value: "en", tKey: "option_en" },
+const OPTIONS: { value: LanguagePreference; label: string }[] = [
+  { value: "system", label: txMark("跟随系统") },
+  { value: "zh", label: txMark("简体中文") },
+  { value: "en", label: txMark("English") },
 ];
 
 function LanguageRow({
@@ -46,7 +46,7 @@ function LanguageRow({
 }
 
 export default function SettingsScreen() {
-  const { preference, setPreference, t } = useLanguage();
+  const { preference, setPreference } = useLanguage();
 
   const handleSelect = async (value: LanguagePreference) => {
     await setPreference(value);
@@ -56,7 +56,7 @@ export default function SettingsScreen() {
     <SafeAreaView style={styles.safeArea}>
       <ScrollView contentContainerStyle={styles.content}>
         {/* Language section */}
-        <Text style={styles.sectionTitle}>{t("settings", "language")}</Text>
+        <Text style={styles.sectionTitle}>{tx("语言")}</Text>
         {ENGLISH_READY ? null : (
           // 英文还没翻译完：不摆一个选了也基本没变化的开关，只说明现在的语言。
           <View style={styles.card}>
@@ -70,7 +70,7 @@ export default function SettingsScreen() {
             <LanguageRow
               key={opt.value}
               value={opt.value}
-              label={t("settings", opt.tKey)}
+              label={tx(opt.label)}
               selected={preference === opt.value}
               onSelect={handleSelect}
             />

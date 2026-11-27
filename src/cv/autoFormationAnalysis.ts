@@ -3,7 +3,6 @@ import type {
   Formation,
   FormationDancer,
 } from "../types/formation";
-import type { FormationMarker } from "../types/formationMarker";
 import type {
   AutoFormationAnalysisRun,
   AutoFormationSegment,
@@ -11,7 +10,6 @@ import type {
   IdentityRunMeta,
   NativePoseFrameDetection,
   NativePoseAnalysisDiagnostics,
-  NativePoseIdentityBreak,
   NativePosePerson,
   NativePosePoint,
 } from "../types/nativePose";
@@ -81,7 +79,6 @@ interface TrackedFrame {
   detectedPeople: number;
   meanConfidence: number;
   needsReview: boolean;
-  identityBreaks: NativePoseIdentityBreak[];
 }
 
 interface Candidate {
@@ -141,27 +138,6 @@ export function buildAutoFormationAnalysisRun(
     isAIGenerated: true,
     isManuallyEdited: false,
     needsReview: segment.needsReview,
-    identityBreaks: segment.identityBreaks,
-  }));
-
-  const formationMarkers = segments.map((segment, index): FormationMarker => ({
-    markerId: `auto-marker-${index + 1}`,
-    time: round2(segment.representativeTime),
-    label: `F${index + 1}`,
-    status: "draft",
-    expectedPeople,
-    linkedFormationId: segment.linkedFormationId,
-    lastRun: {
-      engine: options.engine === "vision-2d" ? "ios-vision-2d" : "ios-coreml",
-      model: options.model,
-      rawDetected: segment.detectedPeople,
-      accepted: segment.dancers.length,
-      degraded: segment.dancers.filter((dancer) => dancer.depthUncertain).length,
-      rejected: 0,
-      calibrated: options.calibration?.calibrated === true,
-      needsReview: segment.needsReview,
-      identityBreaks: segment.identityBreaks.length,
-    },
   }));
 
   return {
@@ -195,7 +171,6 @@ export function buildAutoFormationAnalysisRun(
     frames: [...options.frames].sort((a, b) => a.timestamp - b.timestamp),
     segments,
     formations,
-    formationMarkers,
     formationTransitions: buildFormationTransitions(segments).filter((transition) =>
       trackedFrames.filter((frame) => frame.timestamp >= transition.startTime && frame.timestamp <= transition.endTime)
         .every((frame, index, frames) => !frame.needsReview &&
@@ -277,7 +252,6 @@ function buildTrackedFrames(options: {
       needsReview: motion?.stack ? false : maxHeld > 0
         ? heldDancers > maxHeld || heldWithoutPosition
         : assignedDetections.length < options.expectedPeople,
-      identityBreaks: frame.identityBreaks,
     };
   });
 }
@@ -337,9 +311,6 @@ function groupToSegment(
   const confidence =
     group.reduce((sum, frame) => sum + frame.meanConfidence, 0) / group.length;
   const detectedPeople = Math.max(...group.map((frame) => frame.detectedPeople));
-  const identityBreaks = uniqueIdentityBreaks(
-    group.flatMap((frame) => frame.identityBreaks),
-  );
   const needsReview =
     group.some((frame) => frame.needsReview || frame.heldDancers > 0 || frame.guessedDancers > 0) || stacked;
   // 代表画面：段内最稳的一帧（并列取靠前的）。
@@ -358,7 +329,6 @@ function groupToSegment(
       group.some((frame) => frame.detectedPeople < expectedPeople) ||
       needsReview,
     needsReview,
-    identityBreaks,
     expectedPeople,
     detectedPeople,
     sourceFrameTimestamps: group.map((frame) => round2(frame.timestamp)),
@@ -419,10 +389,6 @@ function buildFormationTransitions(
       duration: round2(Math.max(0, endTime - startTime)),
       confidence: round3((previous.confidence + current.confidence) / 2),
       needsReview: previous.needsReview || current.needsReview,
-      identityBreaks: uniqueIdentityBreaks([
-        ...previous.identityBreaks,
-        ...current.identityBreaks,
-      ]),
     });
   }
   return transitions;
@@ -566,18 +532,6 @@ function createPlaceholderDancer(
     trackingState: "lost",
     identityConfidence: 0,
   };
-}
-
-function uniqueIdentityBreaks(
-  identityBreaks: NativePoseIdentityBreak[],
-): NativePoseIdentityBreak[] {
-  const seen = new Set<string>();
-  return identityBreaks.filter((item) => {
-    const key = `${item.trackId}:${item.timestamp}:${item.reason}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
 }
 
 function worstTrackingState(

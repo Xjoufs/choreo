@@ -1,0 +1,182 @@
+// 队形编辑页界面测试共用的宿主：执行真实的 FormationEditor / FormationEditorScreen、hook 和 reducer，
+// 只把 React 调度、原生控件、路由和播放器状态换成替身。
+// 选项：liveEditor（播放器状态可读可写）、extendedRouter（路由带 dismissTo / back / canGoBack）、
+// before（加载组件之前先派发动作）。所有派给播放器的动作都记在 editorActions 里。
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+
+const require = createRequire(import.meta.url);
+const ts = require("typescript");
+const sourceRoot = process.env.FORMATION_EDITOR_SOURCE_ROOT || path.resolve(process.env.CHOREO_SOURCE_ROOT ?? process.cwd());
+
+// Run the production component, hook and reducer. Only React scheduling and
+// native/DOM host surfaces are substituted; no gesture or history logic is mocked.
+export function harness({ platform = "ios", workspace = false, screen = false, before = null, liveEditor = false, extendedRouter = false, onUndo, onRedo, hapticError = null, dancers = [{ id: 1, name: "1", x: 50, y: 50 }], windowSize = { width: 390, height: 844 }, project = {} } = {}) {
+  let cursor = 0;
+  const slots = [];
+  let effects = [];
+  let tree;
+  let handlers;
+  let creations = 0;
+  let state;
+  const actions = [];
+  const alerts = [];
+  const haptics = [];
+  const routes = []; const editorActions = []; const editorState = { currentTime: 0, isPlaying: false };
+  let routeId = "f1";
+  const timers = new Map();
+  let timerId = 0;
+  const geometry = { x: 30, y: 180, width: 200, height: 200 };
+  const listeners = new Map();
+  const pencil = { handlers: null };
+  // 网页的 window 有滚动位置；React Native 的全局 window 没有 scrollX / scrollY（是 undefined）。
+  const window = {
+    ...(platform === "web" ? { scrollX: 11, scrollY: 90 } : {}),
+    addEventListener(name, callback) { listeners.set(name, callback); }, removeEventListener(name) { listeners.delete(name); }, confirm: () => true,
+  };
+  // RN 0.88（Expo SDK 58）新架构里，原生视图的 ref 是 ReactNativeElement，也有 getBoundingClientRect（相对窗口，含 transform）。
+  // 以前这里只给网页装 getBoundingClientRect，等于按旧版 RN 测原生：真机上的拖动坏了测试却全绿。
+  const stage = {
+    measureInWindow(callback) { callback(geometry.x, geometry.y, geometry.width, geometry.height); },
+    addEventListener() {}, removeEventListener() {},
+    getBoundingClientRect: () => ({ x: geometry.x, y: geometry.y, left: geometry.x, top: geometry.y, width: geometry.width, height: geometry.height }),
+  };
+  const memo = (factory, deps) => {
+    const i = cursor++;
+    const prior = slots[i];
+    if (!prior || !deps || deps.some((dep, j) => !Object.is(dep, prior.deps?.[j]))) slots[i] = { value: factory(), deps };
+    return slots[i].value;
+  };
+  const react = {
+    ...require("react"),
+    useState(initial) {
+      const i = cursor++;
+      if (!(i in slots)) slots[i] = typeof initial === "function" ? initial() : initial;
+      return [slots[i], (value) => { slots[i] = typeof value === "function" ? value(slots[i]) : value; }];
+    },
+    useRef: (value) => memo(() => ({ current: value }), []),
+    useMemo: memo,
+    useCallback: (callback, deps) => memo(() => callback, deps),
+    useEffect(callback, deps) {
+      const i = cursor++;
+      const prior = slots[i];
+      if (!prior || !deps || deps.some((dep, j) => !Object.is(dep, prior.deps?.[j]))) {
+        const slot = { deps, cleanup: prior?.cleanup };
+        slots[i] = slot;
+        effects.push({ slot, callback });
+      }
+    },
+  };
+  const element = (type, props) => {
+    if (props?.ref) props.ref.current = stage;
+    return { type, props: props ?? {} };
+  };
+  let reducer;
+  const dispatch = (action) => { actions.push(action); state = reducer(state, action); };
+  const stubs = {
+    react,
+    "react/jsx-runtime": { jsx: element, jsxs: element },
+    "react-native": {
+      ...Object.fromEntries(["View", "Text", "TextInput", "Pressable", "ScrollView"].map((name) => [name, name])),
+      StyleSheet: { create: (value) => value, absoluteFill: {}, hairlineWidth: 1 },
+      Platform: { OS: platform }, useWindowDimensions: () => windowSize,
+      PanResponder: { create(value) { handlers = value; creations++; return { panHandlers: value }; } },
+      Alert: { alert: (...args) => alerts.push(args) },
+    },
+    "@expo/vector-icons": { Feather: "Feather", MaterialCommunityIcons: "MaterialCommunityIcons" },
+    "expo-haptics": { async selectionAsync() { haptics.push("selection"); if (hapticError) throw hapticError; } },
+    "expo-router": { useLocalSearchParams: () => ({ formationId: routeId }), router: { ...(extendedRouter ? { dismissTo(value) { routes.push({ dismissTo: value }); }, back() { routes.push({ back: true }); }, canGoBack: () => true } : {}), replace(value) { routes.push(value); if (value.params) routeId = value.params.formationId; } } },
+    useEditor: liveEditor
+      ? (() => { const send = (action) => { editorActions.push(action);
+          if (action.type === "SET_CURRENT_TIME" || action.type === "SET_PLAYBACK_TIME") editorState.currentTime = action.payload;
+          if (action.type === "SET_PLAYING") editorState.isPlaying = action.payload; };
+          return { useEditor: () => ({ state: editorState, dispatch: send }), useEditorDispatch: () => send, useEditorStateRef: () => ({ current: editorState }) }; })()
+      : { useEditor: () => ({ dispatch: (action) => { editorActions.push(action); } }), useEditorDispatch: () => (action) => { editorActions.push(action); }, useEditorStateRef: () => ({ current: { currentTime: 0, isPlaying: false } }) },
+    useProjectFileActions: { useProjectFileActions: () => ({ save: async () => {}, saveStatus: "saved" }) },
+    Header: { __esModule: true, default: "Header" },
+    VideoPanel: { __esModule: true, default: "VideoPanel" },
+    FormationEditor: { __esModule: true, default: "FormationEditor" },
+    "react-native-svg": { __esModule: true, default: "Svg", Text: "SvgText", Rect: "Rect", Line: "Line", G: "G", Circle: "Circle" },
+    useChoreography: { useChoreography: () => ({ state, dispatch }) },
+    DancerMarker: { __esModule: true, default: "DancerMarker" },
+    // Apple Pencil 双击 / 捏一下：原生模块在平台边界，这里记下编辑区订阅的回调，由测试直接触发。
+    pencil: { subscribePencilGestures(callbacks) { pencil.handlers = callbacks; return () => { pencil.handlers = null; }; } },
+    FormationStageBackdrop: { __esModule: true, default: "FormationStageBackdrop" },
+  };
+  const cache = new Map();
+  function load(file) {
+    const filename = path.resolve(sourceRoot, file);
+    if (cache.has(filename)) return cache.get(filename).exports;
+    const module = { exports: {} };
+    cache.set(filename, module);
+    const output = ts.transpileModule(readFileSync(filename, "utf8"), {
+      compilerOptions: { esModuleInterop: true, jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+    }).outputText;
+    const localRequire = (specifier) => {
+      if (specifier in stubs) return stubs[specifier];
+      if (path.basename(specifier) in stubs) return stubs[path.basename(specifier)];
+      if (!specifier.startsWith(".")) return require(specifier);
+      const base = path.resolve(path.dirname(filename), specifier);
+      const target = [base + ".ts", base + ".tsx", path.join(base, "index.ts")].find(existsSync);
+      assert.ok(target, `Missing production dependency ${base}`);
+      return load(target);
+    };
+    new Function("require", "module", "exports", "window", "setTimeout", "clearTimeout", output)(
+      localRequire, module, module.exports, window,
+      (callback) => { timers.set(++timerId, callback); return timerId; },
+      (id) => timers.delete(id),
+    );
+    return module.exports;
+  }
+  const stateModule = load("src/state/ChoreographyContext.tsx");
+  reducer = stateModule.choreographyReducer;
+  state = { ...stateModule.initialChoreographyState, selectedFormationId: "f1", choreography: {
+    ...stateModule.initialChoreographyState.choreography,
+    formations: [{ formationId: "f1", name: "Manual", videoTime: 0, dancers, isManuallyEdited: true, isAIGenerated: false }],
+  }, ...project };
+  if (before) before({ dispatch, get state() { return state; } });
+  const component = load(screen ? "src/screens/FormationEditorScreen.tsx" : "src/components/FormationEditor.tsx").default;
+  function render() {
+    cursor = 0; effects = [];
+    tree = component({ showToolbar: false, showFooter: false, workspace, onUndo, onRedo });
+    effects.forEach(({ slot }) => slot.cleanup?.());
+    effects.forEach(({ slot, callback }) => { slot.cleanup = callback(); });
+    return tree;
+  }
+  function nodes(node = tree) {
+    if (Array.isArray(node)) return node.filter(child => child != null).flatMap((child) => nodes(child));
+    if (!node || typeof node !== "object") return [];
+    return [node, ...nodes(node.props?.children ?? null), ...nodes(node.props?.formationStrip ?? null)];
+  }
+  render();
+  (nodes().find((node) => node.props.testID === "formation-stage-touch") ?? nodes().find((node) => node.props.onLayout))?.props.onLayout({ nativeEvent: { layout: geometry } });
+  return {
+    render, nodes, dispatch, actions, alerts, haptics, routes, editorActions, editorState, geometry, window, listeners, pencil, stage,
+    get state() { return state; }, get handlers() { return handlers; }, get creations() { return creations; },
+    dancer() { return state.choreography.formations.find((f) => f.formationId === state.selectedFormationId)?.dancers[0]; },
+    marker() { return nodes().find((node) => node.type === "DancerMarker")?.props.dancer; },
+    point(x, y, { local = true, client = true } = {}) {
+      const pageX = geometry.x + x * geometry.width / 100 + (platform === "web" ? window.scrollX : 0);
+      const pageY = geometry.y + y * geometry.height / 100 + (platform === "web" ? window.scrollY : 0);
+      return { nativeEvent: { pageX, pageY, touches: [{}],
+        ...(platform === "web" && client ? { clientX: pageX - window.scrollX, clientY: pageY - window.scrollY } : {}),
+        ...(local ? { locationX: x * geometry.width / 100, locationY: y * geometry.height / 100 } : {}),
+      } };
+    },
+    flushLongPress() { const callbacks = [...timers.values()]; timers.clear(); callbacks.forEach((callback) => callback()); },
+    unmount() { slots.forEach((slot) => slot?.cleanup?.()); },
+  };
+}
+
+export const press = (h, label) => {
+  const control = h.nodes().find((node) => node.props.accessibilityLabel === label);
+  assert.ok(control, `Missing action: ${label}`);
+  assert.notEqual(control.props.disabled, true);
+  control.props.onPress(); h.render();
+};
+export const tap = (h, x, y) => {
+  h.handlers.onPanResponderGrant(h.point(x, y)); h.render();
+  h.handlers.onPanResponderRelease(h.point(x, y)); h.render();
+};

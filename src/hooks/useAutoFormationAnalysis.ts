@@ -13,23 +13,11 @@ import {
   type IdentityLabel,
   type TrackingMode,
 } from "../cv/identity";
-import { autoNumberBoxes, describeClickProblems, labelCoverage, pickNextAnchorTime } from "../cv/anchorChoice";
+import { autoNumberBoxes, describeClickProblems, labelCoverage, pickNextAnchorTime, swapPartnerFor } from "../cv/anchorChoice";
 import { describeAnalysisError } from "../utils/analysisErrorText";
-import {
-  buildAnchoredAnalysisRun,
-  deriveIdentityHints,
-  deriveIdentityPrecheckTier,
-  IDENTITY_HINT_TEXT,
-  isShortVideo,
-  rebuildWithSwap,
-  swapInFormation,
-  canSwapAppliedAnalysis,
-  type IdentityPrecheckTier,
-  describeIdentityCoverage,
-  describeStagePositions,
-  extraNamingChoice,
-  EXTRA_NAMING_COVERAGE,
-} from "../cv/identityAnalysis";
+import { buildAnchoredAnalysisRun } from "../cv/identityAnalysis";
+import { deriveIdentityHints, deriveIdentityPrecheckTier, IDENTITY_HINT_TEXT, isShortVideo, type IdentityPrecheckTier, describeIdentityCoverage, describeStagePositions, extraNamingChoice, EXTRA_NAMING_COVERAGE } from "../cv/precheckVerdict";
+import { rebuildWithSwap, swapInFormation, canSwapAppliedAnalysis } from "../cv/runCorrections";
 import { getConfiguredNativePoseEngine } from "../native/ChoreoPose";
 import { MAX_EXPECTED_PEOPLE } from "../cv/stableDancerSlots";
 import {
@@ -78,7 +66,7 @@ export interface AnchorNamingState {
   /** 导入后的提示行（遮挡 / 画面里有不参与的人 / 人数较多）。 */
   hints: string[];
   /** 还有别的时刻可换。 */
-  canChangeMoment: boolean;
+  canChangeAnchor: boolean;
   /** 第一次点名的画面和编号，后两次对照着点。 */
   reference: { imageUri: string | null; imageSize: { width: number; height: number };
     boxes: NativePoseBBox[]; points: Array<NativePosePoint | null | undefined> } | null;
@@ -126,11 +114,11 @@ export interface AutoFormationAnalysisController {
   anchorNaming: AnchorNamingState | null;
   identityNotice: IdentityNotice | null;
   answerIdentityNotice: (proceed: boolean) => void;
-  skipTarget: () => void;
+  skipNaming: () => void;
   /** 选择现在要标几号（已标过的编号选中后可以重标）。 */
   selectDancer: (dancer: number) => void;
   /** 这个时刻不合适（比如有人被挡住），换一个。 */
-  changeMoment: () => void;
+  changeAnchor: () => void;
   /** 检测进度 0..1（拿不到时为 null）与当前阶段。 */
   progress: number | null;
   stage: AnalysisStage | null;
@@ -143,9 +131,9 @@ export interface AutoFormationAnalysisController {
   /** 撤销上一次对调；结果在那之后又变过时返回 false。 */
   undoSwap: () => boolean;
   canUndoSwap: boolean;
-  selectTarget: (point: NativePosePoint) => void;
-  undoTarget: () => void;
-  confirmTargets: () => void;
+  placeNaming: (point: NativePosePoint) => void;
+  undoNaming: () => void;
+  confirmNamings: () => void;
   status: AutoAnalysisStatus;
   error: string | null;
   engineLabel: string;
@@ -284,7 +272,9 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   const namingRef = useRef<{
     state: AnchorNamingState;
     /** 每一步标的是谁、标之前是什么，撤销用。 */
-    history: Array<{ dancer: number; previous: NativePosePoint | null | undefined }>;
+    history: Array<{ dancer: number; previous: NativePosePoint | null | undefined;
+      /** 这一步同时把另一个人的编号对调了过来：撤销时一起放回去。 */
+      swapped?: { dancer: number; previous: NativePosePoint | null | undefined } }>;
     /** 用户刚刚自己选了要标的编号（全部标完后，只有这种情况下点画面才会改点）。 */
     explicit: boolean;
     resolve: (points: Array<NativePosePoint | null> | "change" | null) => void; isCurrent: () => boolean;
@@ -487,8 +477,12 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
             continue;
           }
         }
+        // 没有原生模块（网页 / mock）时上面那段不会执行：上一次点名后的中间推断把状态留在了「正在准备」，
+        // 这里不收回的话点名页出不来，界面一直停在等待页。
+        setStage(null);
+        setLocalStatus("idle");
         const boxes = normalizeBoxes(at?.boxes ?? [], detection.imageSize);
-        const canChangeMoment = pickNextAnchorTime(video, expectedPeople, chosen, [...rejected, time], interimLabels) !== null;
+        const canChangeAnchor = pickNextAnchorTime(video, expectedPeople, chosen, [...rejected, time], interimLabels) !== null;
         const answer = await new Promise<Array<NativePosePoint | null> | "change" | null>((resolve) => {
           // 第一次点名：编号只是角色代号，画面里人数对得上就先按从左到右编好，用户看一眼确认即可（想换再重点）。
           // 之后的点名要认出「同一个人」，不预填，让用户对照第一次的小图自己点。
@@ -499,7 +493,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
             imageUri, imageSize: detection.imageSize, boxes,
             points, activeDancer: 1, autoNumbered: auto !== null,
             problems: describeClickProblems(boxes, points),
-            hints, reference, canChangeMoment,
+            hints, reference, canChangeAnchor,
           };
           namingRef.current = { state, history: [], explicit: false, resolve, isCurrent };
           setAnchorNaming(state);
@@ -798,7 +792,11 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     if (!naming?.isCurrent()) return;
     const { activeDancer, expectedPeople } = naming.state;
     const points = [...naming.state.points];
-    naming.history = [...naming.history, { dancer: activeDancer, previous: points[activeDancer - 1] }];
+    // 选了编号再点一个已经有别的编号的人：两个人对调，不留下「两个编号点在同一个人身上」让用户再点两次。
+    const partner = value ? swapPartnerFor(naming.state.boxes, points, activeDancer, value) : null;
+    naming.history = [...naming.history, { dancer: activeDancer, previous: points[activeDancer - 1],
+      ...(partner ? { swapped: { dancer: partner, previous: points[partner - 1] } } : {}) }];
+    if (partner) points[partner - 1] = points[activeDancer - 1];
     points[activeDancer - 1] = value;
     naming.explicit = false;
     naming.state = {
@@ -807,7 +805,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     };
     setAnchorNaming(naming.state);
   }, []);
-  const skipTarget = useCallback(() => { markActive(null); }, [markActive]);
+  const skipNaming = useCallback(() => { markActive(null); }, [markActive]);
   const selectDancer = useCallback((dancer: number) => {
     const naming = namingRef.current;
     if (!naming?.isCurrent() || !Number.isInteger(dancer) || dancer < 1 || dancer > naming.state.expectedPeople) return;
@@ -826,9 +824,9 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       problems: describeClickProblems(naming.state.boxes, points) };
     setAnchorNaming(naming.state);
   }, []);
-  const changeMoment = useCallback(() => {
+  const changeAnchor = useCallback(() => {
     const naming = namingRef.current;
-    if (!naming?.isCurrent() || !naming.state.canChangeMoment) return;
+    if (!naming?.isCurrent() || !naming.state.canChangeAnchor) return;
     namingRef.current = null;
     setAnchorNaming(null);
     naming.resolve("change");
@@ -912,7 +910,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     return true;
   }, [dispatch]);
 
-  const selectTarget = useCallback((point: NativePosePoint) => {
+  const placeNaming = useCallback((point: NativePosePoint) => {
     const naming = namingRef.current;
     if (naming) {
       if (![point.x, point.y].every((value) => Number.isFinite(value) && value >= 0 && value <= 1)) return;
@@ -921,21 +919,22 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       markActive({ x: point.x, y: point.y });
     }
   }, [markActive]);
-  const undoTarget = useCallback(() => {
+  const undoNaming = useCallback(() => {
     const naming = namingRef.current;
     if (naming) {
       if (!naming.isCurrent() || naming.history.length === 0) return;
-      const { dancer, previous } = naming.history[naming.history.length - 1];
+      const { dancer, previous, swapped } = naming.history[naming.history.length - 1];
       naming.history = naming.history.slice(0, -1);
       const points = [...naming.state.points];
       // 撤销是回到上一步的样子：重点过的人恢复成之前那个点，不是清空。
       points[dancer - 1] = previous;
+      if (swapped) points[swapped.dancer - 1] = swapped.previous;
       naming.explicit = true;
       naming.state = { ...naming.state, points, problems: describeClickProblems(naming.state.boxes, points), activeDancer: dancer };
       setAnchorNaming(naming.state);
     }
   }, []);
-  const confirmTargets = useCallback(() => {
+  const confirmNamings = useCallback(() => {
     const naming = namingRef.current;
     if (naming) {
       if (!naming.isCurrent() || naming.state.points.some((point) => point === undefined) ||
@@ -948,8 +947,8 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
 
   runRef.current = run;
   return { status, error, engineLabel, run, apply, retry, cancel,
-    selectTarget, undoTarget, confirmTargets,
-    anchorNaming, identityNotice, answerIdentityNotice, skipTarget, selectDancer, clearNaming, changeMoment, progress, stage, swapDancersFrom,
+    placeNaming, undoNaming, confirmNamings,
+    anchorNaming, identityNotice, answerIdentityNotice, skipNaming, selectDancer, clearNaming, changeAnchor, progress, stage, swapDancersFrom,
     swapDancersInFormation,
     undoSwap, canUndoSwap: swapUndoCount > 0 };
 }

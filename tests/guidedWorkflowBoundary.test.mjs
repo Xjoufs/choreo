@@ -164,7 +164,6 @@ function renderVideoPanel(videoInfo, videoStatus) {
       }),
     },
     "../i18n/LanguageContext": {
-      useTranslation: () => ({ t: (_section, key) => key === "mock_video" ? "示例视频" : key }),
     },
     "../types": { MOCK_VIDEO_INFO: { duration: 120 } },
     "../utils/formatTime": { formatTime: (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}` },
@@ -628,7 +627,7 @@ test("formation history snapshots retain the owner used by route-local undo and 
   const { takeFormationEditSnapshot, applyFormationEditSnapshot } =
     loadFormationEditHistoryExports();
   const stateFor = (selectedFormationId) => ({
-    choreography: { formations: [], formationMarkers: [] },
+    choreography: { formations: [] },
     selectedFormationId,
     autoAnalysis: null,
     formationTransitions: [],

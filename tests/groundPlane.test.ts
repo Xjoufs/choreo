@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { estimateGroundPlane, groundPosition } from "../src/cv/groundPlane";
-import { buildAnchoredAnalysisRun, rebuildWithSwap } from "../src/cv/identityAnalysis";
+import { buildAnchoredAnalysisRun } from "../src/cv/identityAnalysis";
+import { rebuildWithSwap } from "../src/cv/runCorrections";
 import type { IdentityLabel } from "../src/cv/identity";
 import type { VideoDetectionResult } from "../src/native/videoDetection";
 

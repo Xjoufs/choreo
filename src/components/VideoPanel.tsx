@@ -28,9 +28,7 @@ import {
 
 import { useChoreography } from "../state/useChoreography";
 import { useEditor } from "../state/useEditor";
-import { useTranslation } from "../i18n/LanguageContext";
 import type { StagePoint, VideoInfo } from "../types";
-import type { FormationMarker } from "../types/formationMarker";
 import type { NativePoseFrameDetection } from "../types/nativePose";
 import { MOCK_VIDEO_INFO } from "../types";
 
@@ -49,10 +47,6 @@ interface VideoPanelProps {
   calibrationMode?: boolean;
   calibrationPoints?: StagePoint[];
   onCalibrationPoint?: (point: StagePoint) => void;
-  formationMarkers?: FormationMarker[];
-  onAddFormationMarker?: (time: number) => void;
-  onFormationMarkerPress?: (marker: FormationMarker) => void;
-  onDeleteFormationMarker?: (markerId: string) => void;
   onRelinkVideo?: () => void;
   reviewLabels?: ReviewVideoLabel[];
   /** 同步播放页：画面区用外面量好的高度（占半屏），不按窗口比例自己算。不传时行为不变。 */
@@ -87,10 +81,6 @@ export default function VideoPanel({
   calibrationMode = false,
   calibrationPoints = [],
   onCalibrationPoint,
-  formationMarkers = [],
-  onAddFormationMarker,
-  onFormationMarkerPress,
-  onDeleteFormationMarker,
   onRelinkVideo,
   reviewLabels = [],
   fillHeight,
@@ -99,7 +89,6 @@ export default function VideoPanel({
   dancerFocus,
   compactTrailing,
 }: VideoPanelProps) {
-  const { t } = useTranslation();
   const { state: editor, dispatch: editorDispatch } = useEditor();
   const { state: choreo, dispatch: choreoDispatch } = useChoreography();
 
@@ -348,7 +337,7 @@ export default function VideoPanel({
       return (
         <View style={styles.loadingBanner}>
           <Feather name="loader" size={14} color="#54e0d5" />
-          <Text style={styles.loadingText}>{t("editor", "loading_video")}</Text>
+          <Text style={styles.loadingText}>{tx("正在加载视频...")}</Text>
         </View>
       );
     }
@@ -460,7 +449,7 @@ export default function VideoPanel({
             <Text style={styles.videoChipText} numberOfLines={1}>
               {hasVideo
                 ? videoInfo.uri.split("/").pop() ?? "video.mp4"
-                : t("editor", "mock_video")}
+                : tx("示例视频")}
             </Text>
           </View>
         )}
@@ -571,10 +560,6 @@ export default function VideoPanel({
           onSeek={handleSeek}
           onSpeedChange={handleSpeedChange}
           onToggleMute={handleToggleMute}
-          markers={formationMarkers}
-          onAddMarker={onAddFormationMarker}
-          onMarkerPress={onFormationMarkerPress}
-          onDeleteMarker={onDeleteFormationMarker}
         />
         )
       ) : null}

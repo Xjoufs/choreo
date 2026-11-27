@@ -47,7 +47,6 @@ function createAnalysis(
       confidence: 0.9,
       lowConfidence: false,
       needsReview: false,
-      identityBreaks: [],
       expectedPeople: 1,
       detectedPeople: 1,
       sourceFrameTimestamps: [1, 2, 3],
@@ -55,14 +54,6 @@ function createAnalysis(
       linkedFormationId: formation.formationId,
     }],
     formations: [formation],
-    formationMarkers: [{
-      markerId: "marker-1",
-      time: 2,
-      label: "F1",
-      status: "done",
-      expectedPeople: 1,
-      linkedFormationId: formation.formationId,
-    }],
     formationTransitions: [{
       transitionId: "transition-1",
       fromFormationId: "formation-1",
@@ -135,7 +126,6 @@ test("relinking updates the video binding while preserving applied and preview a
       choreography: {
         ...initialChoreographyState.choreography,
         formations: [formation],
-        formationMarkers: autoAnalysis.formationMarkers,
       },
       videoInfo: {
         uri: "file:///missing.mov",
@@ -151,7 +141,6 @@ test("relinking updates the video binding while preserving applied and preview a
       formationTransitions: autoAnalysis.formationTransitions,
       formationEditHistoryPast: [{
         formations: [formation],
-        formationMarkers: autoAnalysis.formationMarkers,
         selectedFormationId: formation.formationId,
         autoAnalysis,
         formationTransitions: autoAnalysis.formationTransitions,
@@ -197,7 +186,6 @@ test("portable applied and preview projects retain analysis through import and r
       choreography: {
         ...initialChoreographyState.choreography,
         formations: [formation],
-        formationMarkers: autoAnalysis.formationMarkers,
       },
       videoInfo: replacement,
       calibration: {
@@ -222,11 +210,7 @@ test("portable applied and preview projects retain analysis through import and r
         videoInfo: null,
         videoStatus: "none",
         calibration: imported.calibration,
-        confirmedIds: imported.editor.confirmedIds,
-        correctionPointsMap: imported.editor.correctionPointsMap,
-        correctedPathsMap: imported.editor.correctedPathsMap,
         formations: imported.formations,
-        formationMarkers: imported.formationMarkers ?? [],
         autoAnalysis: imported.autoAnalysis,
         analysisPreview: imported.analysisPreview,
         reviewSource: imported.reviewSource,

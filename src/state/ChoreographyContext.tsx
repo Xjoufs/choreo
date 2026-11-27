@@ -2,7 +2,6 @@ import { createContext, useReducer, type Dispatch, type ReactNode } from "react"
 
 import type { Choreography, StagePoint, StageCalibration, VideoInfo, VideoStatus, VideoError } from "../types";
 import type { Formation, FormationDancer } from "../types/formation";
-import type { FormationMarker } from "../types/formationMarker";
 import type { AutoFormationAnalysisRun, FormationTransition } from "../types/nativePose";
 import {
   applyDancerColor,
@@ -17,7 +16,7 @@ import { createLocalProjectIdentity } from "./projectIdentity";
 import type { VideoMeta } from "../types/project";
 import { projectDraftFingerprint } from "./projectDraft";
 import { withShapeOfDancers } from "../cv/formationShape";
-import { swapDancerPlacement, withoutFormation } from "../cv/identityAnalysis";
+import { swapDancerPlacement, withoutFormation } from "../cv/runCorrections";
 
 export { swapDancerPlacement };
 
@@ -31,9 +30,7 @@ export interface ReviewTarget {
   processedAt?: string;
 }
 
-type EditablePatch = Partial<
-  Pick<ChoreographyState, "confirmedIds" | "correctionPointsMap" | "correctedPathsMap" | "calibration">
->;
+type EditablePatch = Partial<Pick<ChoreographyState, "calibration">>;
 
 /* ─── State ───────────────────────────────────────────── */
 
@@ -46,11 +43,6 @@ export interface ChoreographyState {
   analysisPreview: AutoFormationAnalysisRun | null;
   reviewSource: ReviewSource;
   choreography: Choreography;
-  confirmedIds: number[];
-  /** Per-dancer editable correction points (overrides dancer.correctionPoints). */
-  correctionPointsMap: Record<number, StagePoint[]>;
-  /** Per-dancer multi-segment corrected paths (for Split mode). */
-  correctedPathsMap: Record<number, string[]>;
 
   /** 视频元数据 */
   videoInfo: VideoInfo | null;
@@ -76,25 +68,9 @@ export interface ChoreographyState {
   formationEditHistoryFuture: FormationEditSnapshot[];
 }
 
-/** 初始节拍标记（非识别数据，直接硬编码） */
-const INITIAL_BEAT_MARKERS: number[] = [24, 28, 32, 36, 40];
-
-/** 初始波形数据（非识别数据，直接硬编码） */
-const INITIAL_WAVEFORM: number[] = [
-  24, 32, 18, 42, 28, 36, 22, 48, 30, 26, 44, 34, 20, 38, 46, 24, 31, 40,
-  27, 35, 50, 29, 21, 37, 45, 33, 25, 41, 30, 23, 47, 36, 28, 39, 44, 32,
-  19, 43, 26, 34, 49, 31, 22, 38, 46, 29, 24, 40, 35, 27, 42, 30, 21, 37,
-];
-
 const initialChoreography: Choreography = {
   title: "未命名编舞",
-  bpm: 120,
-  timeSignature: "4/4",
-  dancers: [],
-  beatMarkers: INITIAL_BEAT_MARKERS,
-  waveform: INITIAL_WAVEFORM,
   formations: [],
-  formationMarkers: [],
 };
 
 export const initialChoreographyState: ChoreographyState = {
@@ -104,9 +80,6 @@ export const initialChoreographyState: ChoreographyState = {
   analysisPreview: null,
   reviewSource: "current",
   choreography: initialChoreography,
-  confirmedIds: [],
-  correctionPointsMap: {},
-  correctedPathsMap: {},
   videoInfo: null,
   videoMetadata: null,
   savedDraftFingerprint: null,
@@ -172,8 +145,7 @@ export type ChoreographyAction =
         projectId?: string;
         projectCreatedAt?: string;
         isSaved?: boolean;
-        project?: Pick<Choreography, "title" | "bpm" | "timeSignature">;
-        beatMarkers?: number[];
+        project?: Pick<Choreography, "title">;
         analysisPreview?: AutoFormationAnalysisRun | null;
         reviewSource?: ReviewSource;
         videoInfo: VideoInfo | null;
@@ -182,11 +154,7 @@ export type ChoreographyAction =
         /** Set when the project's video is known to be missing at restore time. */
         videoError?: VideoError;
         calibration: StageCalibration | null;
-        confirmedIds: number[];
-        correctionPointsMap: Record<number, StagePoint[]>;
-        correctedPathsMap: Record<number, string[]>;
         formations: Formation[];
-        formationMarkers: FormationMarker[];
         autoAnalysis?: AutoFormationAnalysisRun | null;
         formationTransitions?: FormationTransition[];
         selectedFormationId: string | null;
@@ -226,7 +194,7 @@ export function choreographyReducer(
       if (!analysis) return state;
       const previewState = {
         ...state,
-        choreography: { ...state.choreography, formations: analysis.formations, formationMarkers: analysis.formationMarkers },
+        choreography: { ...state.choreography, formations: analysis.formations },
         autoAnalysis: analysis,
         analysisPreview: null,
         formationTransitions: analysis.formationTransitions,
@@ -463,7 +431,7 @@ export function choreographyReducer(
             ? filtered[filtered.length - 1].formationId
             : null
           : state.selectedFormationId;
-      // 连同它的时间标记、进出它的过渡一起去掉，否则会留下一段永远确认不掉的过渡；
+      // 连同进出它的过渡一起去掉，否则会留下一段永远确认不掉的过渡；
       // 「队形 N · 形状」这种自动起的名字按顺序重排。
       const renumbered = filtered.map((formation, index) => /^队形 \d+ · /.test(formation.name)
         ? { ...formation, name: formation.name.replace(/^队形 \d+/, `队形 ${index + 1}`) } : formation);
@@ -471,7 +439,6 @@ export function choreographyReducer(
         choreography: {
           ...state.choreography,
           formations: renumbered,
-          formationMarkers: state.choreography.formationMarkers.filter((marker) => marker.linkedFormationId !== action.payload),
         },
         formationTransitions: state.formationTransitions.filter((transition) =>
           transition.fromFormationId !== action.payload && transition.toFormationId !== action.payload),
@@ -536,7 +503,6 @@ export function choreographyReducer(
         choreography: {
           ...state.choreography,
           formations: appliedAnalysis.formations,
-          formationMarkers: appliedAnalysis.formationMarkers,
         },
         selectedFormationId:
           appliedAnalysis.formations[0]?.formationId ?? null,
@@ -553,20 +519,6 @@ export function choreographyReducer(
           ? { ...formation, needsReview: false }
           : formation;
       const formations = state.choreography.formations.map(resolveFormation);
-      const resolveMarker = (marker: FormationMarker): FormationMarker =>
-        marker.linkedFormationId === formationId
-          ? {
-              ...marker,
-              status: "done" as const,
-              lastRun: marker.lastRun
-                ? { ...marker.lastRun, needsReview: false }
-                : marker.lastRun,
-            }
-          : marker;
-      const formationMarkers = state.choreography.formationMarkers.map(resolveMarker);
-      const analysisFormationMarkers = state.autoAnalysis?.formationMarkers.map(
-        resolveMarker,
-      ) ?? null;
       const autoAnalysis = state.autoAnalysis
         ? {
             ...state.autoAnalysis,
@@ -576,14 +528,12 @@ export function choreographyReducer(
                 ? { ...segment, needsReview: false }
                 : segment,
             ),
-            formationMarkers: analysisFormationMarkers!,
           }
         : null;
       return withFormationEditHistory(state, {
         choreography: {
           ...state.choreography,
           formations,
-          formationMarkers,
         },
         autoAnalysis,
       });
@@ -658,17 +608,10 @@ export function choreographyReducer(
         savedDraftFingerprint: null,
         videoStatus: action.payload.videoStatus,
         calibration: action.payload.calibration,
-        confirmedIds: action.payload.confirmedIds,
-        correctionPointsMap: action.payload.correctionPointsMap,
-        correctedPathsMap: action.payload.correctedPathsMap,
         choreography: {
           ...initialChoreography,
           ...action.payload.project,
-          beatMarkers: action.payload.beatMarkers ?? [],
-          waveform: [],
-          dancers: [],
           formations: action.payload.formations,
-          formationMarkers: action.payload.formationMarkers,
         },
         selectedFormationId: action.payload.selectedFormationId,
         autoAnalysis: action.payload.autoAnalysis?.applicationStatus === "preview" ? null : action.payload.autoAnalysis ?? null,

@@ -3,14 +3,11 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
+import { harness } from "./support/guidedWorkflowHarness.mjs";
 
 const require = createRequire(import.meta.url);
 const ts = require('typescript');
 const sourceRoot = path.resolve(process.env.CHOREO_SOURCE_ROOT ?? '.');
-const source = readFileSync(path.join(sourceRoot, 'tests/guidedWorkflowInteractions.test.mjs'), 'utf8');
-const body = source.slice(source.indexOf('function harness('), source.indexOf('\ntest("effect harness'))
-  .replace(/useProjectFileActions: \{ useProjectFileActions: .* \},/, 'useProjectFileActions: { useProjectFileActions: () => ({ confirmProjectChange: async () => true, cancelPendingImport() {}, cancelPendingProjectChange() {}, ...overrides.projectActions }) },');
-const harness = new Function('require', 'ts', 'sourceRoot', 'path', 'existsSync', 'readFileSync', 'assert', `${body}\nreturn harness;`)(require, ts, sourceRoot, path, existsSync, readFileSync, assert);
 const find = (node, predicate) => !node || typeof node !== 'object' ? null : predicate(node) ? node : [node.props?.children].flat(Infinity).map(child => find(child, predicate)).find(Boolean) ?? null;
 const text = node => typeof node === 'string' || typeof node === 'number' ? String(node) : [node?.props?.children].flat(Infinity).filter(child => child !== undefined).map(text).join(' ');
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -159,7 +156,7 @@ function videoPanelHarness(width, height) {
     "@expo/vector-icons": { Feather: "Feather" },
     "../state/useChoreography": { useChoreography: () => ({ state: { videoStatus: "loaded", videoInfo: { uri: "file:///sample.mp4", width, height } }, dispatch: (action) => actions.push(action) }) },
     "../state/useEditor": { useEditor: () => ({ state: { isPlaying: true, currentTime: 29, playbackSpeed: 1, seekRequestId: 7 }, dispatch: (action) => actions.push(action) }) },
-    "../i18n/LanguageContext": { useTranslation: () => ({ t: (_, key) => key }) },
+    "../i18n/LanguageContext": { },
     "../types": { MOCK_VIDEO_INFO: { duration: 65 } },
     "../utils/formatTime": { formatTime: (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}` },
     "./video/VideoPlayer": { __esModule: true, default: "VideoPlayer" },

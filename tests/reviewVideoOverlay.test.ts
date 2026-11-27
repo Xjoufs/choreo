@@ -31,7 +31,6 @@ function frame(
       bbox,
       needsReview: false,
     }],
-    identityBreaks: [],
     needsReview: false,
   };
 }
@@ -131,7 +130,7 @@ test("with no room under the feet the tag goes above the head, and never leaves 
 import { dancerFocusRegion, focusTransform, FOCUS_MAX_ZOOM } from "../src/components/video/videoFocus";
 
 function crowd(timestamp: number, boxes: Array<[number, number, number, number]>, lost: number[] = []): NativePoseFrameDetection {
-  return { timestamp, imageSize: { width: 1920, height: 1080 }, identityBreaks: [], needsReview: false,
+  return { timestamp, imageSize: { width: 1920, height: 1080 }, needsReview: false,
     persons: boxes.map(([x1, y1, x2, y2], index) => ({ targetDancerId: index + 1, trackId: `t${index}`,
       trackingState: lost.includes(index) ? "lost" as const : "tracked" as const, identityConfidence: 1, confidence: 0.9,
       keypoints: [], footPoint: { x: (x1 + x2) / 2, y: y2 }, bbox: { x1, y1, x2, y2 }, needsReview: false })) };

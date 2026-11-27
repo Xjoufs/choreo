@@ -5,6 +5,7 @@ import { ChoreographyProvider } from "../src/state/ChoreographyContext";
 import { EditorProvider } from "../src/state/EditorContext";
 import { STUDIO_COLORS } from "../src/constants/theme";
 import { tx } from "../src/i18n/tx";
+import WebAlertHost from "../src/components/WebAlertHost";
 
 /**
  * 导航栈跟着界面语言整体重建（key = 语言）：界面文字用 tx("中文") 取当前语言，不逐个订阅，
@@ -33,10 +34,6 @@ function LocalizedStack() {
       {/* Switching formations replaces this route; a cross-fade lets the dancers' walk read as one stage. */}
       <Stack.Screen name="formation/[formationId]" options={{ headerShown: false, animation: "fade", animationDuration: 200 }} />
       <Stack.Screen name="formation-sync" options={{ headerShown: false }} />
-      <Stack.Screen
-        name="formation-viewer"
-        options={{ title: tx("队形查看"), headerBackTitle: tx("返回") }}
-      />
     </Stack>
   );
 }
@@ -47,6 +44,7 @@ export default function RootLayout() {
       <ChoreographyProvider>
         <EditorProvider>
           <LocalizedStack />
+          <WebAlertHost />
         </EditorProvider>
       </ChoreographyProvider>
     </LanguageProvider>

@@ -1,9 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import {convertRawObservations} from '../../src/analysis/v2/rawObservations.ts';
-import {framePositions} from '../../src/analysis/v2/stageGeometry.ts';
-import {analyzeAnonymous} from '../../src/analysis/v2/anonymousFormations.ts';
+import {convertRawObservations} from './analysis-v2/rawObservations.ts';
+import {framePositions} from './analysis-v2/stageGeometry.ts';
+import {analyzeAnonymous} from './analysis-v2/anonymousFormations.ts';
 import {authorizeCase,authorizePath} from './funnel-policy.ts';
 
 const args=process.argv.slice(2);

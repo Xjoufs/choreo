@@ -379,7 +379,9 @@ export function blockAtTime(timeline: TimelineBlock[], time: number): TimelineBl
   if (timeline.length === 0 || !Number.isFinite(time)) return null;
   let current = timeline[0];
   for (const block of timeline) {
-    if (block.start <= time + 0.25) current = block;
+    // 已经过了开始时刻的算它；提前 0.25 秒算下一个，只在这一刻已经不在当前队形的站定段里时才用：
+    // 否则队形的时刻正好是站定段最后一刻（下一个紧接着开始）时，选中它会立刻被下一个抢走。
+    if (block === timeline[0] || block.start < time || (block.start <= time + 0.25 && time > current.end)) current = block;
     else break;
   }
   return current;

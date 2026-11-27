@@ -100,7 +100,7 @@ function harness(t, platform = "web") {
     useLeaveGuard: { useLeaveGuard: () => () => {} },
     useVideoPicker: { useVideoPicker: () => ({ pickVideo: async () => ({ status: "cancelled" }), isRealPickerAvailable: false, isLoading: false }) },
     useAutoFormationAnalysis: { useAutoFormationAnalysis: () => ({ status: "idle", cancel: () => {} }) },
-    LanguageContext: { useTranslation: () => ({ t: (_group, key) => key }) },
+    LanguageContext: { },
     useChoreography: { useChoreography: () => ({ state, dispatch: (action) => { state = reducer(state, action); } }) },
     useEditor: {
       useEditor: () => ({ state: editor, dispatch: () => {} }),

@@ -23,37 +23,12 @@ export interface StageCalibration {
   sourceSize: { width: number; height: number };
 }
 
-/** A single dancer entity with position and path data. */
-export interface Dancer {
-  id: number;
-  label: string;
-  position: StagePoint;
-  aiPath: string;
-  correctedPath?: string;
-  correctionPoints?: StagePoint[];
-}
-
-/** Beat and waveform timeline data (separate from choreography metadata). */
-export interface BeatTimeline {
-  beatMarkers: number[];
-  waveform: number[];
-}
-
-/** Raw waveform amplitude data. */
-export type WaveformData = number[];
-
 import type { VideoInfo, VideoStatus, VideoError } from "./video";
 import type { Formation } from "./formation";
-import type { FormationMarker } from "./formationMarker";
 
-/** Top-level choreography descriptor that matches the current mock data structure. */
+/** 项目里会存盘的内容：标题和队形序列。 */
 export interface Choreography {
   title: string;
-  bpm: number;
-  timeSignature: string;
-  dancers: Dancer[];
-  beatMarkers: number[];
-  waveform: number[];
 
   /** 视频元数据（可选） */
   videoInfo?: VideoInfo;
@@ -65,5 +40,4 @@ export interface Choreography {
   /** 队形序列（新模型核心） */
   formations: Formation[];
   /** Video timeline keyframes for batch AI formation drafting. */
-  formationMarkers: FormationMarker[];
 }

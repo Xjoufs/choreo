@@ -16,9 +16,6 @@
 
 import type { StagePoint, StageCalibration } from "../types";
 
-/** Hit threshold for tapping correction points (in viewBox units). */
-export const HIT_THRESHOLD = 4;
-
 /** Layout info captured via onLayout for screen-to-viewBox mapping. */
 export interface StageLayout {
   x: number;
@@ -192,63 +189,6 @@ export function calibratedVideoToStage(
   }
 
   return applyHomography({ x: videoX, y: videoY }, H);
-}
-
-/**
- * Create a default calibration preset (identity mapping).
- * Useful as a starting point for manual calibration.
- */
-export function createDefaultCalibration(videoWidth: number, videoHeight: number): StageCalibration {
-  return {
-    calibrated: true,
-    corners: [
-      { x: 0, y: 0 },
-      { x: videoWidth, y: 0 },
-      { x: videoWidth, y: videoHeight },
-      { x: 0, y: videoHeight },
-    ],
-    targetRect: [
-      { x: 0, y: 0 },
-      { x: 100, y: 0 },
-      { x: 100, y: 100 },
-      { x: 0, y: 100 },
-    ],
-    sourceSize: { width: videoWidth, height: videoHeight },
-  };
-}
-
-/**
- * Euclidean distance between two viewBox points.
- */
-export function stageDistance(a: StagePoint, b: StagePoint): number {
-  const dx = a.x - b.x;
-  const dy = a.y - b.y;
-  return Math.sqrt(dx * dx + dy * dy);
-}
-
-/**
- * Find the index of the nearest correction point within the given threshold.
- * Returns -1 when no point is close enough.
- *
- * @param target  Touch position in viewBox (0–100) space
- * @param points  Array of StagePoint to test against (must be in same space as target)
- * @param threshold  Max distance in viewBox units (default HIT_THRESHOLD)
- */
-export function findNearestPointIndex(
-  target: StagePoint,
-  points: StagePoint[],
-  threshold = HIT_THRESHOLD,
-): number {
-  let nearest = -1;
-  let minDist = threshold;
-  for (let i = 0; i < points.length; i++) {
-    const d = stageDistance(target, points[i]);
-    if (d < minDist) {
-      minDist = d;
-      nearest = i;
-    }
-  }
-  return nearest;
 }
 
 /**

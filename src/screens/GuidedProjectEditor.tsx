@@ -1,5 +1,5 @@
 import { FORMATION_MIN_GAP } from "../state/ChoreographyContext";
-import { planMomentSave, withFormationDancers, withMomentInserted, type SnapshotFailure } from "../cv/identityAnalysis";
+import { planMomentSave, withFormationDancers, withMomentInserted, type SnapshotFailure } from "../cv/runCorrections";
 import { formatTime } from "../utils/formatTime";
 import { Feather } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
@@ -26,7 +26,7 @@ import { useChoreography } from "../state/useChoreography";
 import { useEditorDispatch, useEditorStateRef } from "../state/useEditor";
 import type { Formation } from "../types/formation";
 import type { StagePoint } from "../types";
-import { withoutFormation } from "../cv/identityAnalysis";
+import { withoutFormation } from "../cv/runCorrections";
 import { deriveGuidedProjectPhase } from "../workflow/guidedProjectFlow";
 import { queueEditorEntryNotice } from "./editorEntryNotice";
 import { areValidCalibrationCorners } from "../utils/stageCoords";
@@ -378,7 +378,9 @@ export default function GuidedProjectEditor() {
       {phase === "review" && choreo.videoStatus === "none" && !choreo.videoInfo && !choreo.videoMetadata && !choreo.videoError &&
         !choreo.autoAnalysis && !choreo.analysisPreview &&
         choreo.choreography.formations.every((formation) => !formation.isAIGenerated && !formation.needsReview)
-        ? null : <WorkflowProgress phase={phase} />}
+        ? null
+        // 点名和预检卡属于「分析」这一步：以前这时进度条退回到「1 视频」，分析中途来回跳。
+        : <WorkflowProgress phase={analysis.anchorNaming || analysis.identityNotice ? "analysis" : phase} />}
       {inputError ? <View accessibilityRole="alert" style={styles.inputError}>
         <Text style={styles.inputErrorText}>{inputError}</Text>
       </View> : null}
@@ -386,15 +388,15 @@ export default function GuidedProjectEditor() {
       {phase === "video" ? (
         <VideoStep
           anchorNaming={analysis.anchorNaming}
-          onSkipTarget={analysis.skipTarget}
-          onChangeMoment={analysis.changeMoment}
+          onSkipNaming={analysis.skipNaming}
+          onChangeAnchor={analysis.changeAnchor}
           onClearNaming={analysis.clearNaming}
           onSelectDancer={analysis.selectDancer}
           identityNotice={analysis.identityNotice}
           onAnswerIdentityNotice={analysis.answerIdentityNotice}
-          onSelectTarget={analysis.selectTarget}
-          onUndoTarget={analysis.undoTarget}
-          onConfirmTargets={analysis.confirmTargets}
+          onPlaceNaming={analysis.placeNaming}
+          onUndoNaming={analysis.undoNaming}
+          onConfirmNamings={analysis.confirmNamings}
           onCancelTargets={analysis.cancel}
           analysisError={analysis.error}
           calibrationMode={calibrationMode}

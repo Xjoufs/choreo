@@ -2,7 +2,6 @@ import type {
   Formation,
   FormationDancer,
 } from "./formation";
-import type { FormationMarker } from "./formationMarker";
 
 /** coreml 是正式引擎（打包的 pose-960 模型）；vision-2d 是后备（系统自带的 Apple Vision）。 */
 export type NativePoseEngine = "vision-2d" | "coreml";
@@ -12,21 +11,6 @@ export type NativePoseTrackingState =
   | "tracked"
   | "reacquired"
   | "lost";
-
-export type NativePoseIdentityBreakReason =
-  | "lost"
-  | "reacquired"
-  | "identity-switch"
-  | "low-confidence"
-  | "ambiguous-match"
-  | "no-confident-match"
-  | "legacy-track-id";
-
-export interface NativePoseIdentityBreak {
-  trackId: string;
-  timestamp: number;
-  reason: NativePoseIdentityBreakReason;
-}
 
 export interface NativePosePoint {
   x: number;
@@ -72,7 +56,6 @@ export interface NativePoseFrameDetection {
   detectionCandidates?: NativePoseDetectionCandidate[];
   matchingDiagnostics?: NativePoseMatchingDiagnostic[];
   persons: NativePosePerson[];
-  identityBreaks: NativePoseIdentityBreak[];
   needsReview: boolean;
 }
 
@@ -141,7 +124,6 @@ export interface AutoFormationSegment {
   confidence: number;
   lowConfidence: boolean;
   needsReview: boolean;
-  identityBreaks: NativePoseIdentityBreak[];
   expectedPeople: number;
   detectedPeople: number;
   sourceFrameTimestamps: number[];
@@ -160,7 +142,6 @@ export interface FormationTransition {
   duration: number;
   confidence: number;
   needsReview?: boolean;
-  identityBreaks?: NativePoseIdentityBreak[];
 }
 
 /**
@@ -217,7 +198,6 @@ export interface AutoFormationAnalysisRun {
   frames: NativePoseFrameDetection[];
   segments: AutoFormationSegment[];
   formations: Formation[];
-  formationMarkers: FormationMarker[];
   formationTransitions: FormationTransition[];
 }
 
