@@ -2,10 +2,10 @@ import { Feather } from "@expo/vector-icons";
 import { useCallback, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
 
-import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE } from "../../constants/theme";
+import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TOUCH, STUDIO_TYPE } from "../../constants/theme";
 import { buildFormationTimeline, describePlayheadAway, stageAtTime, timelineDuration, type TimelineBlock } from "../../cv/formationTimeline";
 import { describeIdentityCoverage, describeStagePositions } from "../../cv/precheckVerdict";
-import { identityDoubts } from "../../cv/runCorrections";
+import { canSwapAppliedAnalysis, identityDoubts } from "../../cv/runCorrections";
 import { useDancerReference } from "../../hooks/useDancerReference";
 import { useChoreography } from "../../state/useChoreography";
 import { useEditor, useEditorDispatch } from "../../state/useEditor";
@@ -412,15 +412,9 @@ export default function ReviewStep({
               ))}
             </View>
           ) : null}
-          {previewAnalysis && state.choreography.formations.length > 0 && onSelectReviewSource ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={tx("返回当前队形")}
-              style={({ pressed }) => [styles.chip, pressed && styles.pressed]}
-              onPress={() => { setSelectedItemId(null); onSelectReviewSource("current"); }}>
-              <Text style={styles.chipText}>{tx("返回当前队形")}</Text>
-            </Pressable>
-          ) : null}
           {canApplyAnalysis ? (
             <Pressable accessibilityRole="button" accessibilityLabel={tx("使用这些队形")}
+              hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
               style={({ pressed }) => [styles.chip, styles.chipFilled, pressed && styles.pressed]}
               onPress={onApplyAnalysis}>
               <Feather name="check" size={14} color={STUDIO_COLORS.onAccent} />
@@ -430,11 +424,13 @@ export default function ReviewStep({
           {onOpenSync && formations.length > 0 ? (
             <>
               <Pressable accessibilityRole="button" accessibilityLabel={tx("同步播放")}
+                hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
                 style={({ pressed }) => [styles.chip, pressed && styles.pressed]} onPress={() => onOpenSync("sync")}>
                 <Feather name="play-circle" size={14} color={STUDIO_COLORS.accent} />
                 <Text style={styles.chipText}>{tx("同步播放")}</Text>
               </Pressable>
               <Pressable accessibilityRole="button" accessibilityLabel={tx("队形一览")}
+                hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
                 style={({ pressed }) => [styles.chip, pressed && styles.pressed]} onPress={() => onOpenSync("overview")}>
                 <Feather name="grid" size={14} color={STUDIO_COLORS.accent} />
                 <Text style={styles.chipText}>{tx("一览")}</Text>
@@ -443,6 +439,7 @@ export default function ReviewStep({
           ) : null}
           {onPrepareVideo ? (
             <Pressable accessibilityRole="button" accessibilityLabel={tx("视频与分析")}
+              hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
               style={({ pressed }) => [styles.chip, pressed && styles.pressed]} onPress={onPrepareVideo}>
               <Feather name="film" size={14} color={STUDIO_COLORS.accent} />
               <Text style={styles.chipText}>{tx("视频与分析")}</Text>
@@ -453,6 +450,7 @@ export default function ReviewStep({
               accessibilityRole="button"
               accessibilityLabel={tx("识别详情")}
               accessibilityState={{ expanded: detailsExpanded }}
+              hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
               style={({ pressed }) => [styles.chip, detailsExpanded && styles.chipActive, pressed && styles.pressed]}
               onPress={() => setDetailsExpanded((value) => !value)}
             >
@@ -491,6 +489,7 @@ export default function ReviewStep({
             </View>
             {onRetryAnalysis && hasPlayableVideo ? (
               <Pressable accessibilityRole="button" accessibilityLabel={tx("重新分析")}
+                hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
                 style={({ pressed }) => [styles.chip, pressed && styles.pressed]} onPress={onRetryAnalysis}>
                 <Text style={styles.chipText}>{tx("重新分析")}</Text>
               </Pressable>
@@ -515,6 +514,7 @@ export default function ReviewStep({
               {tx("重新关联原视频后即可继续复核人物身份。")}
             </Text>
             <Pressable accessibilityRole="button" accessibilityLabel={tx("重新关联视频")}
+              hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
               style={({ pressed }) => [styles.chip, pressed && styles.pressed]} onPress={onRelinkVideo}>
               <Text style={styles.chipText}>{tx("重新关联")}</Text>
             </Pressable>
@@ -548,6 +548,7 @@ export default function ReviewStep({
               doubtful={doubtful}
               onPick={setPickedIds}
               large={area.width >= 700}
+              swapRebuilds={state.reviewSource === "preview" || canSwapAppliedAnalysis(state)}
             />
           </View>
         ) : null}
@@ -757,7 +758,7 @@ const styles = StyleSheet.create({
   tabsOwnRow: { width: "100%" },
   tabs: { flexDirection: "row", gap: STUDIO_SPACE.xxs },
   tab: {
-    minHeight: 36,
+    minHeight: STUDIO_TOUCH.min,
     justifyContent: "center",
     paddingHorizontal: STUDIO_SPACE.sm,
     borderWidth: 1,
@@ -765,7 +766,7 @@ const styles = StyleSheet.create({
     borderRadius: STUDIO_RADIUS.control,
   },
   tabSelected: {
-    minHeight: 36,
+    minHeight: STUDIO_TOUCH.min,
     justifyContent: "center",
     paddingHorizontal: STUDIO_SPACE.sm,
     borderRadius: STUDIO_RADIUS.control,
@@ -817,12 +818,12 @@ const styles = StyleSheet.create({
   playheadNote: { minHeight: 16, color: STUDIO_COLORS.warning, fontSize: 12, lineHeight: 16, fontWeight: "700" },
   captionName: { flex: 1, color: STUDIO_COLORS.text, fontSize: 14, fontWeight: "800" },
   captionTime: { color: STUDIO_COLORS.muted, fontSize: 12, fontWeight: "700" },
-  captionLegend: { color: "#f2a122", fontSize: 11, fontWeight: "700" },
+  captionLegend: { color: "#f2a122", fontSize: STUDIO_TYPE.caption, fontWeight: "700" },
   statePill: { paddingHorizontal: STUDIO_SPACE.xs, paddingVertical: 2, borderRadius: 10 },
   statePending: { backgroundColor: "rgba(241,198,109,0.16)" },
   stateDone: { backgroundColor: "rgba(104,221,187,0.14)" },
-  statePendingText: { color: STUDIO_COLORS.warning, fontSize: 11, fontWeight: "800" },
-  stateDoneText: { color: STUDIO_COLORS.success, fontSize: 11, fontWeight: "800" },
+  statePendingText: { color: STUDIO_COLORS.warning, fontSize: STUDIO_TYPE.caption, fontWeight: "800" },
+  stateDoneText: { color: STUDIO_COLORS.success, fontSize: STUDIO_TYPE.caption, fontWeight: "800" },
   emptyStage: { flex: 1, alignItems: "center", justifyContent: "center" },
   emptyText: { color: STUDIO_COLORS.muted, fontSize: 13, fontWeight: "700" },
   detailsPanel: {

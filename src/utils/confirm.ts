@@ -1,0 +1,77 @@
+/**
+ * 二选一确认框（设计稿 G1）。
+ *
+ * - 取消键在左，写"继续…"/"留下"；执行键在右，写具体动作。会丢掉用户已做进度的动作用 destructive（红色）。
+ * - 一次只开一个：前一个没关之前，后来的请求排队；同一时刻连点只会排一次相同的问题。
+ * - 关闭后隔一拍（setTimeout 0）才交还结果，调用方 await 之后再弹下一个系统框不会被 iOS 吞掉。
+ * - 网页上 Alert.alert 由 WebAlertHost 接管，行为一致。
+ * - 不要在底部卡片（Modal）开着的时候调用：卡片里的二次确认在卡片内部切换视图。
+ */
+import { Alert } from "react-native";
+
+import { tx } from "../i18n/tx";
+
+export interface ConfirmOptions {
+  title: string;
+  message?: string;
+  /** 右边执行键的文字，写具体动作（"放弃分析"），不写"确定"。 */
+  confirmText: string;
+  /** 左边取消键的文字，默认"取消"。 */
+  cancelText?: string;
+  /** 会丢掉用户已做进度时为 true，执行键标红。 */
+  destructive?: boolean;
+}
+
+interface Pending {
+  options: ConfirmOptions;
+  resolvers: Array<(value: boolean) => void>;
+}
+
+const queue: Pending[] = [];
+let showing = false;
+
+function keyOf(options: ConfirmOptions): string {
+  return `${options.title}\u0000${options.message ?? ""}\u0000${options.confirmText}`;
+}
+
+function showNext(): void {
+  if (showing) return;
+  const next = queue.shift();
+  if (!next) return;
+  showing = true;
+  let done = false;
+  const finish = (value: boolean) => {
+    if (done) return;
+    done = true;
+    // 让系统框的关闭动画先走完，再交还结果、再开下一个。
+    setTimeout(() => {
+      showing = false;
+      for (const resolve of next.resolvers) resolve(value);
+      showNext();
+    }, 0);
+  };
+  const { title, message, confirmText, cancelText, destructive } = next.options;
+  Alert.alert(title, message, [
+    { text: cancelText ?? tx("取消"), style: "cancel", onPress: () => finish(false) },
+    { text: confirmText, style: destructive ? "destructive" : "default", onPress: () => finish(true) },
+  ], { cancelable: true, onDismiss: () => finish(false) });
+}
+
+export function confirmAsync(options: ConfirmOptions): Promise<boolean> {
+  return new Promise((resolve) => {
+    const key = keyOf(options);
+    const queued = queue.find((item) => keyOf(item.options) === key);
+    if (queued) {
+      queued.resolvers.push(resolve);
+      return;
+    }
+    queue.push({ options, resolvers: [resolve] });
+    showNext();
+  });
+}
+
+/** 只给测试用：清空排队状态。 */
+export function resetConfirmQueueForTests(): void {
+  queue.length = 0;
+  showing = false;
+}

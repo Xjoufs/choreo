@@ -326,14 +326,20 @@ export const OVERVIEW_CARD_GAP = 6;
 export const OVERVIEW_CARD_EXTRA = 30;
 
 /** 一览用几列：在 3–6 列里取能让全部卡片一屏放下的最少列数（卡片尽量大）；怎么都放不下就用 6 列，列表可滚动。 */
+/** 一览小图卡片最窄多宽：再窄编号和小图就挤成一团（设计稿 M-08）。 */
+export const OVERVIEW_CARD_MIN_WIDTH = 96;
+
 export function overviewColumns(count: number, width: number, height: number): number {
   if (!(count > 0) || !(width > 0) || !(height > 0)) return 3;
-  for (let columns = 3; columns <= 6; columns += 1) {
+  // 列数上限按宽度算：每张卡片不窄于 OVERVIEW_CARD_MIN_WIDTH（手机上通常 3 列），放不下一屏就上下滚动。
+  const widest = Math.max(1, Math.min(6, Math.floor((width + OVERVIEW_CARD_GAP) / (OVERVIEW_CARD_MIN_WIDTH + OVERVIEW_CARD_GAP))));
+  const fewest = Math.min(3, widest);
+  for (let columns = fewest; columns <= widest; columns += 1) {
     const cardWidth = (width - OVERVIEW_CARD_GAP * (columns - 1)) / columns;
     const rows = Math.ceil(count / columns);
     if (rows * (cardWidth + OVERVIEW_CARD_EXTRA) + (rows - 1) * OVERVIEW_CARD_GAP <= height) return columns;
   }
-  return 6;
+  return widest;
 }
 
 /** 时间一下子变了这么多秒（或者往回走）就算跳转，不算连续播放。 */

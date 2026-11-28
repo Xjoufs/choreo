@@ -21,7 +21,7 @@ const deferred = () => {
 // Run the production hook, reducer, persistence and dialog; stub only platform APIs.
 function harness(t, platform = "web") {
   let state;
-  let disk = null;
+  const store = new Map();
   let gate = null;
   let writes = 0;
   let failWrites = 1;
@@ -69,21 +69,23 @@ function harness(t, platform = "web") {
   const stubs = {
     react,
     "react/jsx-runtime": { jsx: element, jsxs: element, Fragment: "Fragment" },
+    "react-native-safe-area-context": { SafeAreaView: "SafeAreaView", SafeAreaProvider: "SafeAreaProvider", useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) },
     "react-native": {
       ...Object.fromEntries(["ActivityIndicator", "Modal", "Pressable", "SafeAreaView", "ScrollView", "Text", "View"].map((name) => [name, name])),
       Alert: { alert: (...args) => alerts.push(args) },
       StyleSheet: { create: (styles) => styles }, Platform: { OS: platform },
     },
     "@react-native-async-storage/async-storage": {
-      async getItem() { return disk; },
-      async setItem(_key, value) {
+      async getItem(key) { return store.has(key) ? store.get(key) : null; },
+      async setItem(key, value) {
         if (failWrites > 0) { failWrites -= 1; throw new Error("disk full"); }
         writes += 1;
         const pending = gate;
         gate = null;
         if (pending) await pending.promise;
-        disk = value;
+        store.set(key, value);
       },
+      async removeItem(key) { store.delete(key); },
     },
     "expo-document-picker": {},
     "expo-file-system": { File: class {}, Paths: {} },
@@ -132,6 +134,8 @@ function harness(t, platform = "web") {
   const { choreographyReducer: reducer, initialChoreographyState } = load("src/state/ChoreographyContext.tsx");
   state = structuredClone(initialChoreographyState);
   state.choreography.title = "Unsaved project";
+  state.revision = 1;
+  state.savedRevision = null;
   state.savedDraftFingerprint = null;
   const editor = { beat: 6, segment: "Video", selectedId: 2, editMode: "Move", pathStrength: 60, visible: true,
     solo: false, currentTime: 3, playbackSpeed: 1, isPlaying: false, selectedPointIndex: null };
@@ -151,7 +155,7 @@ function harness(t, platform = "web") {
     set state(value) { state = value; },
     get writes() { return writes; },
     set failWrites(value) { failWrites = value; },
-    get disk() { return disk; },
+    get disk() { return store.size === 0 ? null : JSON.stringify(Object.fromEntries(store)); },
     focus() { blur?.(); blur = focus?.(); },
     blur() { blur?.(); blur = null; },
     gateWrite() { gate = deferred(); return gate; },
@@ -276,7 +280,7 @@ for (const kind of ["project", "sourceRevision", "fingerprint"]) {
     h.state = { ...h.state,
       ...(kind === "project" ? { projectId: "different-project" } : {}),
       ...(kind === "sourceRevision" ? { sourceRevision: h.state.sourceRevision + 1 } : {}),
-      ...(kind === "fingerprint" ? { choreography: { ...h.state.choreography, title: "Newer edit" } } : {}),
+      ...(kind === "fingerprint" ? { revision: h.state.revision + 1, choreography: { ...h.state.choreography, title: "Newer edit" } } : {}),
     };
     h.render();
     discard.props.onPress();
@@ -352,6 +356,7 @@ for (const [file, label] of [["app/index.tsx", "手工创建项目"], ["src/scre
 
 test("an unchanged draft continues immediately without rendering a dialog", async (t) => {
   const h = harness(t);
+  h.state.savedRevision = h.state.revision;
   h.state.savedDraftFingerprint = h.load("src/state/projectDraft.ts").projectDraftFingerprint(h.state);
   assert.equal(await h.render().confirmProjectChange(), true);
   assert.equal(h.render().pendingProjectChange, false);

@@ -12,15 +12,21 @@ const find = (node, predicate) => !node || typeof node !== 'object' ? null : pre
 const text = node => typeof node === 'string' || typeof node === 'number' ? String(node) : [node?.props?.children].flat(Infinity).filter(child => child !== undefined).map(text).join(' ');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-for (const [status, message] of [['permission_denied', '权限'], ['load_failed', '无法读取'], ['unsupported', '不支持']]) {
+// 2026-11-28（设计稿 P-M7 / R-14 / R-20）：没选成时统一弹框（网页上由 WebAlertHost 画出来）；权限被拒时右边是"去设置"。
+for (const [status, title, message, buttons] of [
+  ['permission_denied', '需要相册权限', '照片', ['取消', '去设置']],
+  ['load_failed', '视频没能导入', 'iCloud', ['好']],
+  ['unsupported', '这里不能导入视频', 'iPad', ['好']],
+]) {
   test(`video selection ${status} exposes actionable visible feedback`, async () => {
     const h = harness(undefined, { pickVideo: async () => ({ status, videoInfo: null }) });
     const screen = h.load('src/screens/GuidedProjectEditor.tsx').default;
     find(h.render(screen), node => node.type === 'VideoStep').props.onRelinkVideo();
     await tick();
-    const alert = find(h.render(screen), node => node.props?.accessibilityRole === 'alert');
-    assert.ok(alert, 'Selection failure must be visible even where native Alert is unsupported');
-    assert.ok(text(alert).includes(message), text(alert));
+    const [shownTitle, shownMessage, shownButtons] = h.alerts.at(-1) ?? [];
+    assert.equal(shownTitle, title);
+    assert.ok(String(shownMessage).includes(message), shownMessage);
+    assert.deepEqual(shownButtons.map((button) => button.text), buttons);
     assert.equal(h.state.videoInfo, null);
   });
 }
@@ -152,6 +158,7 @@ function videoPanelHarness(width, height) {
     "../i18n/tx": { txMark: (text) => text, tx: (text, ...values) => text.replace(/\{(\d+)\}/g, (whole, index) => values[Number(index)] === undefined ? whole : String(values[Number(index)])) },
     "../../i18n/tx": { txMark: (text) => text, tx: (text, ...values) => text.replace(/\{(\d+)\}/g, (whole, index) => values[Number(index)] === undefined ? whole : String(values[Number(index)])) },
     react, "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native-safe-area-context": { SafeAreaView: "SafeAreaView", SafeAreaProvider: "SafeAreaProvider", useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) },
     "react-native": { StyleSheet: { create: (s) => s }, View: "View", Text: "Text", Pressable: "Pressable", useWindowDimensions: () => ({ width: 390, height: 844 }) },
     "@expo/vector-icons": { Feather: "Feather" },
     "../state/useChoreography": { useChoreography: () => ({ state: { videoStatus: "loaded", videoInfo: { uri: "file:///sample.mp4", width, height } }, dispatch: (action) => actions.push(action) }) },
@@ -198,4 +205,17 @@ test('VideoPanel distinguishes explicit seeks from playback feedback', () => {
   assert.equal(h.actions.at(-1).type, 'SET_PLAYBACK_TIME');
   player.props.onSeek(10.6);
   assert.deepEqual(h.actions.at(-1), {type:'SET_CURRENT_TIME',payload:10.6});
+});
+
+// 设计稿 M-04 / R-17：第 4 点无效时只拒绝第 4 点，前 3 点留着；可以撤销上一点、全部重来。
+test('an invalid fourth corner keeps the first three and can be undone one point at a time', () => {
+  const h = harness();
+  const screen = h.load('src/screens/GuidedProjectEditor.tsx').default;
+  const step = () => find(h.render(screen), node => node.type === 'VideoStep');
+  for (const [x, y] of [[100, 100], [900, 100], [900, 800], [500, 450]]) step().props.onCalibrationPoint({ x, y });
+  assert.equal(step().props.calibrationPoints.length, 3, 'the first three corners survive a bad fourth');
+  step().props.onUndoCalibrationPoint();
+  assert.equal(step().props.calibrationPoints.length, 2);
+  step().props.onResetCalibrationPoints();
+  assert.equal(step().props.calibrationPoints.length, 0);
 });

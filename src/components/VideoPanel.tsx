@@ -149,6 +149,10 @@ export default function VideoPanel({
   );
 
   // T-047C: On video end → stop playing + clamp currentTime to duration
+  const handleNativePause = useCallback(() => {
+    editorDispatch({ type: "SET_PLAYING", payload: false });
+  }, [editorDispatch]);
+
   const handleEnd = useCallback(() => {
     editorDispatch({ type: "SET_PLAYBACK_TIME", payload: duration });
     editorDispatch({ type: "SET_PLAYING", payload: false });
@@ -319,7 +323,7 @@ export default function VideoPanel({
   const calibrationStepLabel = CALIBRATION_POINT_LABELS[calibrationStepIndex];
   const calibrationPromptText =
     calibrationPoints.length < CALIBRATION_POINT_LABELS.length
-      ? tx("点击第 {0} 点：{1}（{2}）", calibrationPoints.length + 1, tx(calibrationStepLabel), tx(CALIBRATION_ORDER_HINT))
+      ? tx("现在点「{0}」（第 {1}/4 点）", tx(calibrationStepLabel), calibrationPoints.length + 1)
       : tx("四点已完成（{0}）", tx(CALIBRATION_ORDER_HINT));
 
   /* ── Video status banner ─────────────────────────────── */
@@ -373,6 +377,7 @@ export default function VideoPanel({
           reloadRequest={reloadRequest}
           onPlaybackStateChange={handlePlaybackStateChange}
           onDurationChange={handleDurationChange}
+          onNativePause={handleNativePause}
           mirrored={mirrored && !calibrationMode}
           zoom={videoZoom}
         />
@@ -402,14 +407,15 @@ export default function VideoPanel({
             onPress={handleCalibrationPress}
           >
             {!videoRect || !calibrationSourceSize ? (
-              <View style={styles.calibrationPrompt}>
+              <View pointerEvents="none" style={styles.calibrationPrompt}>
                 <Text style={styles.calibrationPromptText}>
                   {tx("等待视频尺寸，重新上传视频后可校准")}
                 </Text>
               </View>
             ) : (
               <>
-                <View style={styles.calibrationPrompt}>
+                {/* 提示条和已点的角不接收点击：点到它们上面也按画面位置算（以前会算成相对提示条的坐标）。 */}
+                <View pointerEvents="none" style={styles.calibrationPrompt}>
                   <Text style={styles.calibrationPromptText}>
                     {calibrationPromptText}
                   </Text>
@@ -417,6 +423,7 @@ export default function VideoPanel({
                 {calibrationPoints.map((point, index) => (
                   <View
                     key={`${point.x}-${point.y}-${index}`}
+                    pointerEvents="none"
                     style={[
                       styles.calibrationPoint,
                       {
@@ -442,8 +449,8 @@ export default function VideoPanel({
           </Pressable>
         )}
 
-        {/* Video info chip（对准舞者放大时不显示：画面铺满了，文件名会盖在人身上） */}
-        {hasRealVideoSource && videoInfo && !videoZoom && (
+        {/* 画面角上的标签只给示例视频用；真实视频不再显示机器生成的文件名（设计稿 L-02）。对准舞者放大时也不显示。 */}
+        {hasRealVideoSource && videoInfo && !hasVideo && !videoZoom && (
           <View pointerEvents="none" style={styles.videoChip}>
             <Feather name="video" size={12} color="#54e0d5" />
             <Text style={styles.videoChipText} numberOfLines={1}>
@@ -581,7 +588,8 @@ const styles = StyleSheet.create({
     // 「对准舞者」放大后的画面比这一块大，出界的部分裁掉。
     overflow: "hidden",
   },
-  compactScrub: { position: "absolute", left: 8, right: 8, top: -6, zIndex: 2 },
+  // 进度条 36pt 高，骑在画面下沿；底边离下面的播放键留 8pt，点播放键不会误拖进度（审查 D-05）。
+  compactScrub: { position: "absolute", left: 8, right: 8, top: -32, zIndex: 2 },
   compactControls: {
     minHeight: 50,
     paddingTop: 12,
@@ -600,7 +608,7 @@ const styles = StyleSheet.create({
   },
   compactSpacer: { flex: 1 },
   compactChip: {
-    height: 36,
+    height: 44,
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
@@ -640,8 +648,8 @@ const styles = StyleSheet.create({
   compactRecoveryMessage: {
     marginTop: 2,
     color: "#ffffff",
-    fontSize: 11,
-    lineHeight: 15,
+    fontSize: 12,
+    lineHeight: 16,
   },
   compactRecoveryActions: {
     flexDirection: "row",
@@ -672,7 +680,7 @@ const styles = StyleSheet.create({
   },
   compactRelinkText: {
     color: "#54e0d5",
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: "800",
   },
   calibrationHitArea: {
@@ -710,7 +718,7 @@ const styles = StyleSheet.create({
   },
   calibrationPointText: {
     color: "#121516",
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: "800",
   },
   calibrationPointLabel: {
@@ -722,7 +730,7 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     overflow: "hidden",
     color: "#ffffff",
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: "800",
     backgroundColor: "rgba(0,0,0,0.72)",
   },
@@ -741,7 +749,7 @@ const styles = StyleSheet.create({
   },
   videoChipText: {
     color: "#54e0d5",
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: "600",
   },
   errorBanner: {
@@ -806,6 +814,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   playbackRetryButton: {
+    minHeight: 44,
     borderRadius: 6,
     backgroundColor: "#54e0d5",
     paddingHorizontal: 12,
@@ -817,6 +826,7 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   playbackRelinkButton: {
+    minHeight: 44,
     borderWidth: 1,
     borderColor: "#54e0d5",
     borderRadius: 6,

@@ -126,3 +126,4 @@ id_ed25519
 *.[cC][sS][rR]
 
 /*.identity-truth.sparse.draft*
+.workflow/

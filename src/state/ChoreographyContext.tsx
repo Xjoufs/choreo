@@ -1,6 +1,6 @@
-import { createContext, useReducer, type Dispatch, type ReactNode } from "react";
+import { createContext, useEffect, useReducer, type Dispatch, type ReactNode } from "react";
 
-import type { Choreography, StagePoint, StageCalibration, VideoInfo, VideoStatus, VideoError } from "../types";
+import type { Choreography, StageCalibration, VideoInfo, VideoStatus, VideoError } from "../types";
 import type { Formation, FormationDancer } from "../types/formation";
 import type { AutoFormationAnalysisRun, FormationTransition } from "../types/nativePose";
 import {
@@ -14,9 +14,9 @@ import {
 } from "./formationEditHistory";
 import { createLocalProjectIdentity } from "./projectIdentity";
 import type { VideoMeta } from "../types/project";
-import { projectDraftFingerprint } from "./projectDraft";
 import { withShapeOfDancers } from "../cv/formationShape";
 import { swapDancerPlacement, withoutFormation } from "../cv/runCorrections";
+import { mediaPathsOfDraftState, setActiveDraftMediaPaths } from "./activeDraftMedia";
 
 export { swapDancerPlacement };
 
@@ -29,6 +29,17 @@ export interface ReviewTarget {
   source: ReviewSource;
   processedAt?: string;
 }
+export interface SavedAsCopyEvent {
+  projectId: string;
+  title: string;
+  seq: number;
+}
+export interface SavedAsCopyPayload {
+  projectId: string;
+  projectCreatedAt: string;
+  title: string;
+  originalTitle: string;
+}
 
 type EditablePatch = Partial<Pick<ChoreographyState, "calibration">>;
 
@@ -37,6 +48,15 @@ type EditablePatch = Partial<Pick<ChoreographyState, "calibration">>;
 export interface ChoreographyState {
   projectId: string;
   projectCreatedAt: string;
+  /** 项目内容版本号：每个修改项目内容的 action 递增 1；选中、播放状态等非内容 action 不递增。 */
+  revision: number;
+  /** 最近一次成功存盘对应的版本号；null 表示尚未保存。 */
+  savedRevision: number | null;
+  /** 当前草稿是否来自尚未另存的示例模板；首次修改保存后另存为新作品并置为 false。 */
+  isDemo?: boolean;
+  /** 示例首次修改另存为新作品时的一次性事件，供前端据此提示「已另存为你的作品」。 */
+  savedAsCopyEvent?: SavedAsCopyEvent | null;
+  /** @deprecated Kept optional only for backward compatibility with legacy test stubs. */
   savedDraftFingerprint?: string | null;
   sourceRevision: number;
   activeAnalysisRequestId: string | null;
@@ -75,6 +95,10 @@ const initialChoreography: Choreography = {
 
 export const initialChoreographyState: ChoreographyState = {
   ...createLocalProjectIdentity(),
+  revision: 0,
+  savedRevision: 0,
+  isDemo: false,
+  savedAsCopyEvent: null,
   sourceRevision: 0,
   activeAnalysisRequestId: null,
   analysisPreview: null,
@@ -82,7 +106,6 @@ export const initialChoreographyState: ChoreographyState = {
   choreography: initialChoreography,
   videoInfo: null,
   videoMetadata: null,
-  savedDraftFingerprint: null,
   videoStatus: "none",
   videoError: undefined,
   calibration: null,
@@ -92,12 +115,20 @@ export const initialChoreographyState: ChoreographyState = {
   formationEditHistoryPast: [],
   formationEditHistoryFuture: [],
 };
-initialChoreographyState.savedDraftFingerprint = projectDraftFingerprint(initialChoreographyState);
 
 /* ─── Actions ──────────────────────────────────────────── */
 
 export type ChoreographyAction =
-  | { type: "MARK_PROJECT_SAVED"; payload: { projectId: string; fingerprint: string } }
+  | {
+      type: "MARK_PROJECT_SAVED";
+      payload: {
+        projectId: string;
+        revision?: number;
+        fingerprint?: string;
+        savedAsCopy?: SavedAsCopyPayload;
+      };
+    }
+  | { type: "CLEAR_SAVED_AS_COPY_EVENT" }
   | { type: "RENAME_PROJECT"; payload: string }
   | { type: "REPLACE_VIDEO"; payload: VideoInfo }
   | { type: "RELINK_VIDEO"; payload: VideoInfo }
@@ -145,6 +176,7 @@ export type ChoreographyAction =
         projectId?: string;
         projectCreatedAt?: string;
         isSaved?: boolean;
+        isDemo?: boolean;
         project?: Pick<Choreography, "title">;
         analysisPreview?: AutoFormationAnalysisRun | null;
         reviewSource?: ReviewSource;
@@ -164,6 +196,9 @@ export type ChoreographyAction =
 /** 两个队形的时间至少相差这么多秒；更近就当作同一时刻。 */
 export const FORMATION_MIN_GAP = 0.5;
 
+function nextRevision(state: ChoreographyState): number {
+  return (typeof state.revision === "number" ? state.revision : 0) + 1;
+}
 
 function withFormationEditHistory(
   state: ChoreographyState,
@@ -172,6 +207,7 @@ function withFormationEditHistory(
   return {
     ...state,
     ...patch,
+    revision: nextRevision(state),
     formationEditHistoryPast: [
       ...state.formationEditHistoryPast,
       { ...takeFormationEditSnapshot(state), previewOnly: Object.keys(patch).every((key) => key === "analysisPreview") },
@@ -208,12 +244,13 @@ export function choreographyReducer(
     case "RENAME_PROJECT": {
       const title = action.payload.trim().slice(0, 40);
       return title && title !== state.choreography.title
-        ? { ...state, choreography: { ...state.choreography, title } }
+        ? { ...state, revision: nextRevision(state), choreography: { ...state.choreography, title } }
         : state;
     }
     case "REPLACE_VIDEO":
       return {
         ...state,
+        revision: nextRevision(state),
         videoInfo: action.payload,
         videoMetadata: null,
         videoStatus: "loading",
@@ -230,6 +267,7 @@ export function choreographyReducer(
     case "RELINK_VIDEO":
       return {
         ...state,
+        revision: nextRevision(state),
         videoInfo: action.payload,
         videoMetadata: null,
         videoStatus: "loading",
@@ -248,6 +286,7 @@ export function choreographyReducer(
       }
       return {
         ...state,
+        revision: nextRevision(state),
         videoInfo: { ...state.videoInfo, duration: action.payload.duration },
       };
     case "SET_VIDEO_STATUS":
@@ -255,11 +294,13 @@ export function choreographyReducer(
     case "SET_VIDEO_ERROR":
       return { ...state, videoError: action.payload };
     case "SET_CALIBRATION":
-      return { ...state, calibration: action.payload };
+      return { ...state, revision: nextRevision(state), calibration: action.payload };
     case "CLEAR_CALIBRATION":
-      return { ...state, calibration: null };
+      return state.calibration === null
+        ? state
+        : { ...state, revision: nextRevision(state), calibration: null };
     case "APPLY_EDIT_PATCH":
-      return { ...state, ...action.payload };
+      return { ...state, ...action.payload, revision: nextRevision(state) };
     case "ADD_FORMATION":
       return withFormationEditHistory(state, {
         choreography: {
@@ -461,14 +502,17 @@ export function choreographyReducer(
       )) return state;
       if (action.payload && action.payload.formations.length === 0 && !action.payload.targetCoverage) return state;
       if (action.payload?.applicationStatus === "applied") {
-        return { ...state, autoAnalysis: action.payload };
+        return { ...state, revision: nextRevision(state), autoAnalysis: action.payload };
       }
       // New candidates supersede previous preview edits, while current-work undo stays usable.
       const rebaseHistory = (history: FormationEditSnapshot[]) => history
         .filter((snapshot) => !snapshot.previewOnly)
         .map((snapshot) => ({ ...snapshot, analysisPreview: action.payload }));
       return {
-        ...state, analysisPreview: action.payload, reviewSource: action.payload ? "preview" : "current",
+        ...state,
+        revision: nextRevision(state),
+        analysisPreview: action.payload,
+        reviewSource: action.payload ? "preview" : "current",
         activeAnalysisRequestId: null,
         formationEditHistoryPast: rebaseHistory(state.formationEditHistoryPast),
         formationEditHistoryFuture: rebaseHistory(state.formationEditHistoryFuture),
@@ -477,7 +521,7 @@ export function choreographyReducer(
       return action.payload === "preview" && !state.analysisPreview
         ? state : { ...state, reviewSource: action.payload };
     case "SET_FORMATION_TRANSITIONS":
-      return { ...state, formationTransitions: action.payload };
+      return { ...state, revision: nextRevision(state), formationTransitions: action.payload };
     case "APPLY_AUTO_FORMATION_ANALYSIS": {
       if (action.sourceRevision !== undefined && action.sourceRevision !== state.sourceRevision) return state;
       if (action.expectedPreview && action.expectedPreview !== state.analysisPreview) return state;
@@ -488,6 +532,7 @@ export function choreographyReducer(
       ) {
         return {
           ...state,
+          revision: nextRevision(state),
           reviewSource: "preview",
           analysisPreview: {
             ...action.payload,
@@ -568,6 +613,7 @@ export function choreographyReducer(
       const restored = applyFormationEditSnapshot(state, previous);
       return {
         ...restored,
+        revision: nextRevision(state),
         formationEditHistoryPast:
           state.formationEditHistoryPast.slice(0, -1),
         formationEditHistoryFuture: [
@@ -582,6 +628,7 @@ export function choreographyReducer(
       const restored = applyFormationEditSnapshot(state, next);
       return {
         ...restored,
+        revision: nextRevision(state),
         formationEditHistoryPast: [
           ...state.formationEditHistoryPast,
           { ...takeFormationEditSnapshot(state), previewOnly: next.previewOnly },
@@ -590,22 +637,62 @@ export function choreographyReducer(
           state.formationEditHistoryFuture.slice(1),
       };
     }
-    case "MARK_PROJECT_SAVED":
-      return action.payload.projectId === state.projectId
-        ? { ...state, savedDraftFingerprint: action.payload.fingerprint }
-        : state;
+    case "MARK_PROJECT_SAVED": {
+      if (action.payload.projectId !== state.projectId) return state;
+      const nextSavedRevision =
+        typeof action.payload.revision === "number"
+          ? action.payload.revision
+          : typeof state.revision === "number"
+            ? state.revision
+            : state.savedRevision;
+      const copy = action.payload.savedAsCopy;
+      if (copy) {
+        const nextTitle =
+          state.choreography.title === copy.originalTitle
+            ? copy.title
+            : state.choreography.title;
+        return {
+          ...state,
+          projectId: copy.projectId,
+          projectCreatedAt: copy.projectCreatedAt,
+          isDemo: false,
+          savedRevision: nextSavedRevision,
+          savedDraftFingerprint: action.payload.fingerprint ?? state.savedDraftFingerprint,
+          savedAsCopyEvent: {
+            projectId: copy.projectId,
+            title: copy.title,
+            seq: (state.savedAsCopyEvent?.seq ?? 0) + 1,
+          },
+          choreography:
+            nextTitle === state.choreography.title
+              ? state.choreography
+              : { ...state.choreography, title: nextTitle },
+        };
+      }
+      return {
+        ...state,
+        savedRevision: nextSavedRevision,
+        savedDraftFingerprint: action.payload.fingerprint ?? state.savedDraftFingerprint,
+      };
+    }
+    case "CLEAR_SAVED_AS_COPY_EVENT":
+      return state.savedAsCopyEvent ? { ...state, savedAsCopyEvent: null } : state;
     case "RESTORE_PROJECT_DATA": {
-      const restored: ChoreographyState = {
+      return {
         ...state,
         ...createLocalProjectIdentity(),
         ...(action.payload.projectId ? { projectId: action.payload.projectId } : {}),
         ...(action.payload.projectCreatedAt ? { projectCreatedAt: action.payload.projectCreatedAt } : {}),
+        revision: 0,
+        savedRevision: action.payload.isSaved ? 0 : null,
+        isDemo: action.payload.isDemo === true,
+        savedAsCopyEvent: null,
+        savedDraftFingerprint: undefined,
         sourceRevision: state.sourceRevision + 1,
         activeAnalysisRequestId: null,
         videoError: action.payload.videoError,
         videoInfo: action.payload.videoInfo,
         videoMetadata: action.payload.videoMetadata ?? null,
-        savedDraftFingerprint: null,
         videoStatus: action.payload.videoStatus,
         calibration: action.payload.calibration,
         choreography: {
@@ -621,9 +708,6 @@ export function choreographyReducer(
         formationEditHistoryPast: [],
         formationEditHistoryFuture: [],
       };
-      return action.payload.isSaved
-        ? { ...restored, savedDraftFingerprint: projectDraftFingerprint(restored) }
-        : restored;
     }
     default:
       return state;
@@ -644,6 +728,19 @@ export function ChoreographyProvider({ children }: { children: ReactNode }) {
     choreographyReducer,
     initialChoreographyState,
   );
+
+  // Keep the active draft's video mediaPath registered so orphan video cleanup never deletes it.
+  const activeVideoMediaPath = state.videoInfo?.mediaPath;
+  const activeMetaMediaPath = state.videoMetadata?.mediaPath;
+  useEffect(() => {
+    setActiveDraftMediaPaths(mediaPathsOfDraftState({
+      videoInfo: activeVideoMediaPath ? { mediaPath: activeVideoMediaPath } : null,
+      videoMetadata: activeMetaMediaPath ? { mediaPath: activeMetaMediaPath } : null,
+    }));
+  }, [activeVideoMediaPath, activeMetaMediaPath]);
+  useEffect(() => () => {
+    setActiveDraftMediaPaths([]);
+  }, []);
 
   return (
     <ChoreographyContext.Provider value={{ state, dispatch }}>

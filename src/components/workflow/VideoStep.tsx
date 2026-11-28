@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Feather } from "@expo/vector-icons";
 import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 
@@ -33,26 +34,26 @@ export function describeIdentityNotice(notice: IdentityNoticeCard): {
     return {
       title: tx("视频太短"),
       text: tx("这段视频不到 20 秒，只放得下一个点名时刻，识别后无法自查。直接手动创建队形更快：在舞台上自己摆出每个人。"),
-      proceedLabel: tx("仍要识别"),
+      proceedLabel: tx("仍要分析"),
       declineLabel: tx("手动创建队形"),
     };
   }
   const head = tx("按 {0} 位舞者识别。", notice.expectedPeople);
   if (notice.tier === "good") {
-    return { title: tx("预计效果好"), text: tx("{0}这段视频的人数和站位适合识别。", head), proceedLabel: tx("继续识别"), declineLabel: tx("手动创建队形") };
+    return { title: tx("预计效果好"), text: tx("{0}这段视频的人数和站位适合识别。", head), proceedLabel: tx("继续分析"), declineLabel: tx("手动创建队形") };
   }
   if (notice.tier === "fair") {
     return {
       title: tx("预计效果一般"),
       text: tx("{0}{1}。识别后请检查编号，有错可以逐段改。", head, notice.reason ?? "舞者经常互相遮挡"),
-      proceedLabel: tx("继续识别"),
+      proceedLabel: tx("继续分析"),
       declineLabel: tx("手动创建队形"),
     };
   }
   return {
     title: tx("预计效果差"),
     text: tx("{0}{1}。建议手动创建队形，或者继续识别并准备逐段检查。", head, notice.reason ?? "服装相近"),
-    proceedLabel: tx("继续识别"),
+    proceedLabel: tx("继续分析"),
     declineLabel: tx("手动创建队形"),
   };
 }
@@ -69,6 +70,9 @@ export interface VideoStepProps {
   onUndoNaming?: () => void;
   onConfirmNamings?: () => void;
   onCancelTargets?: () => void;
+  /** 点名页"改人数"：当前人数与打开改人数卡片。 */
+  expectedPeople?: number | null;
+  onChangePeople?: () => void;
   analysisError: string | null;
   calibrationMode: boolean;
   calibrationPoints: StagePoint[];
@@ -85,11 +89,14 @@ export interface VideoStepProps {
   onToggleCalibration: () => void;
   onClearCalibration: () => void;
   onCalibrationPoint: (point: StagePoint) => void;
+  /** 校准时撤销上一点、全部重来。 */
+  onUndoCalibrationPoint?: () => void;
+  onResetCalibrationPoints?: () => void;
 }
 
 export default function VideoStep({
   anchorNaming, onSkipNaming, onChangeAnchor, onClearNaming, onSelectDancer, identityNotice, onAnswerIdentityNotice,
-  onPlaceNaming, onUndoNaming, onConfirmNamings, onCancelTargets,
+  onPlaceNaming, onUndoNaming, onConfirmNamings, onCancelTargets, expectedPeople = null, onChangePeople,
   analysisError,
   calibrationMode,
   calibrationPoints,
@@ -104,6 +111,8 @@ export default function VideoStep({
   onToggleCalibration,
   onClearCalibration,
   onCalibrationPoint,
+  onUndoCalibrationPoint,
+  onResetCalibrationPoints,
 }: VideoStepProps) {
   const { state } = useChoreography();
   const hasPlayableVideo = Boolean(
@@ -113,6 +122,11 @@ export default function VideoStep({
   );
   const hasCalibration = state.calibration?.calibrated === true;
   const hasVideoError = state.videoStatus === "error";
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const advancedSummary = [
+    colourCues ? tx("已开服装颜色") : null,
+    tracking !== "auto" ? tx(TRACKING_MODE_TEXT[tracking].label) : null,
+  ].filter(Boolean).join(" · ");
 
   if (anchorNaming && onPlaceNaming && onUndoNaming && onSkipNaming && onConfirmNamings && onCancelTargets) {
     return (
@@ -128,6 +142,8 @@ export default function VideoStep({
         onSelectDancer={onSelectDancer}
         onConfirm={onConfirmNamings}
         onCancel={onCancelTargets}
+        expectedPeople={expectedPeople}
+        onChangePeople={onChangePeople}
       />
     );
   }
@@ -257,6 +273,28 @@ export default function VideoStep({
               <Text style={styles.secondaryButtonText}>{tx("清除校准")}</Text>
             </Pressable>
           ) : null}
+          {calibrationMode && onUndoCalibrationPoint ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={tx("撤销上一点")}
+              accessibilityState={{ disabled: calibrationPoints.length === 0 }}
+              disabled={calibrationPoints.length === 0}
+              style={({ pressed }) => [styles.secondaryButton, calibrationPoints.length === 0 && styles.disabledButton, pressed && styles.pressed]}
+              onPress={onUndoCalibrationPoint}
+            >
+              <Text style={styles.secondaryButtonText}>{tx("撤销上一点")}</Text>
+            </Pressable>
+          ) : null}
+          {calibrationMode && onResetCalibrationPoints && calibrationPoints.length > 1 ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={tx("全部重来")}
+              style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
+              onPress={onResetCalibrationPoints}
+            >
+              <Text style={styles.secondaryButtonText}>{tx("全部重来")}</Text>
+            </Pressable>
+          ) : null}
           {calibrationMode ? (
             <Text style={styles.calibrationHint}>{tx("已选")} {calibrationPoints.length}{tx("/4 个角点")}</Text>
           ) : hasCalibration ? (
@@ -267,7 +305,7 @@ export default function VideoStep({
       {hasPlayableVideo ? (
         <Text style={styles.calibrationNote}>
           {calibrationMode
-            ? tx("在画面上依次点舞台地面的四个角：左后、右后、右前、左前。点错了先点「取消校准」再重来。")
+            ? tx("按视频画面的方向点舞台地面 4 个角：左后（远处左边）→ 右后 → 右前 → 左前（近处左边）。点错了可以撤销上一点。")
             : hasCalibration
             ? tx("队形会按你点的四个角换算前后左右。想重新点，先「清除校准」。")
             : tx("校准可以不做。做了的话，队形图的前后左右会更接近真实站位：点出舞台地面的四个角即可。")}
@@ -324,7 +362,17 @@ export default function VideoStep({
           <Text style={styles.mediaText}>{tx("你在 3 个时刻点出每位舞者，应用推断其余时间的位置和编号。")}</Text>
           <Text style={styles.mediaText}>{tx("效果最好的视频：舞者 5 人以内、服装容易区分、手机固定、画面明亮、20 秒以上。")}</Text>
           <Text style={styles.mediaText}>{tx("识别结果可以逐段修改。")}</Text>
-          {onChangeTracking ? (
+          {onChangeTracking || onToggleColourCues ? (
+            // 测试用的识别选项默认收起，第一次用不用管（设计稿 L-04）；改过默认值时标题旁写出来，收起也看得到。
+            <Pressable accessibilityRole="button" accessibilityState={{ expanded: advancedOpen }}
+              accessibilityLabel={advancedSummary ? tx("高级选项（{0}）", advancedSummary) : tx("高级选项")}
+              onPress={() => setAdvancedOpen((open) => !open)} style={styles.advancedToggle}>
+              <Feather name={advancedOpen ? "chevron-down" : "chevron-right"} size={16} color={STUDIO_COLORS.muted} />
+              <Text style={styles.optionTitle}>{tx("高级选项")}</Text>
+              {advancedSummary ? <Text numberOfLines={1} style={styles.advancedSummary}>{advancedSummary}</Text> : null}
+            </Pressable>
+          ) : null}
+          {advancedOpen && onChangeTracking ? (
             <View style={styles.optionBlock}>
               <View style={styles.betaRow}>
                 <Text style={styles.optionTitle}>{tx("怎么跟人")}</Text>
@@ -349,7 +397,7 @@ export default function VideoStep({
               <Text style={styles.mediaText}>{tx(TRACKING_MODE_TEXT[tracking].text)}{tx("点名时尽量选每个人都看得清的时刻，编号会更准。")}</Text>
             </View>
           ) : null}
-          {onToggleColourCues ? (
+          {advancedOpen && onToggleColourCues ? (
             <View style={styles.optionRow}>
               <View style={styles.optionCopy}>
                 <View style={styles.betaRow}>
@@ -378,6 +426,8 @@ export default function VideoStep({
 }
 
 const styles = StyleSheet.create({
+  advancedToggle: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 6 },
+  advancedSummary: { flexShrink: 1, color: STUDIO_COLORS.warning, fontSize: 12, fontWeight: "700" },
   scroll: { flex: 1 },
   content: {
     // iPad 上不铺满：和视频面板一样最多 960 宽、居中。
@@ -439,7 +489,7 @@ const styles = StyleSheet.create({
   segmentRow: { flexDirection: "row", gap: STUDIO_SPACE.xs },
   segment: {
     flex: 1,
-    minHeight: 36,
+    minHeight: 44,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
@@ -457,12 +507,12 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     color: STUDIO_COLORS.text,
     backgroundColor: STUDIO_COLORS.accentFill,
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: "800",
   },
   mediaCopy: { flex: 1, gap: STUDIO_SPACE.xxs },
   mediaTitle: { color: STUDIO_COLORS.text, fontSize: 13, fontWeight: "800" },
-  mediaText: { color: STUDIO_COLORS.muted, fontSize: 11, lineHeight: 16 },
+  mediaText: { color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 16 },
   smallButton: {
     minHeight: 44,
     justifyContent: "center",
@@ -471,6 +521,7 @@ const styles = StyleSheet.create({
     backgroundColor: STUDIO_COLORS.accentFill,
   },
   smallButtonText: { color: STUDIO_COLORS.text, fontSize: 12, fontWeight: "800" },
+  disabledButton: { opacity: 0.4 },
   calibrationRow: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -491,7 +542,7 @@ const styles = StyleSheet.create({
   },
   secondaryButtonActive: { borderColor: STUDIO_COLORS.warning },
   secondaryButtonText: { color: STUDIO_COLORS.text, fontSize: 13, fontWeight: "700" },
-  calibrationHint: { color: STUDIO_COLORS.warning, fontSize: 11, fontWeight: "700" },
+  calibrationHint: { color: STUDIO_COLORS.warning, fontSize: 12, fontWeight: "700" },
   calibrationDone: { color: STUDIO_COLORS.success, fontSize: 12, fontWeight: "800" },
   calibrationNote: { color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 17 },
   analysisError: {

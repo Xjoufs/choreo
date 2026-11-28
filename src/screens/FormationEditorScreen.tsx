@@ -2,11 +2,12 @@ import { Feather } from "@expo/vector-icons";
 import { takeEditorEntryNotice } from "./editorEntryNotice";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Alert, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from "react-native";
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import FormationEditor from "../components/FormationEditor";
 import FadeInView from "../components/motion/FadeInView";
 import VideoPanel from "../components/VideoPanel";
-import { STUDIO_COLORS } from "../constants/theme";
+import { STUDIO_COLORS, STUDIO_TOUCH, STUDIO_TYPE } from "../constants/theme";
 import { useProjectFileActions } from "../hooks/useProjectFileActions";
 import { useScreenLayout } from "../hooks/useScreenLayout";
 import { phoneEditorVideoHeights } from "../utils/screenLayout";
@@ -80,7 +81,7 @@ export default function FormationEditorScreen() {
   const { state: choreo, dispatch } = useChoreography();
   const editorDispatch = useEditorDispatch();
   const editorStateRef = useEditorStateRef();
-  const projectActions = useProjectFileActions({ autoSave: true });
+  const projectActions = useProjectFileActions();
   const layout = useScreenLayout();
   const [sidePane, setSidePane] = useState({ width: 0, height: 0 });
   const historyDepth = choreo.formationEditHistoryPast.length;
@@ -266,6 +267,7 @@ export default function FormationEditorScreen() {
     editorDispatch({ type: "SET_CURRENT_TIME", payload: time });
     showNotice(tx("时间已改为 {0}", clockLabel(time)));
   };
+  const cancelNameRef = useRef(false);
   const saveFormationName = () => {
     if (currentFormation && nameDraft) dispatch({ type: "RENAME_FORMATION", payload: { formationId: currentFormation.formationId, name: nameDraft.text } });
     setNameDraft(null);
@@ -403,9 +405,11 @@ export default function FormationEditorScreen() {
           {videoEnlarged ? null : <View style={[styles.formationRow, side && styles.formationRowSide]}>
             {renaming ? <>
               <TextInput accessibilityLabel={tx("队形名称")} value={nameDraft!.text} onChangeText={text => setNameDraft({ formationId: currentFormation.formationId, text })}
-                onSubmitEditing={saveFormationName} autoFocus selectTextOnFocus maxLength={40} returnKeyType="done" style={styles.nameInput} />
+                onSubmitEditing={saveFormationName} autoFocus selectTextOnFocus maxLength={40} returnKeyType="done" style={styles.nameInput}
+                // 点舞台收起键盘也算保存（审查 C-09）；按下"×"取消时先记一笔，失焦就不存。
+                onBlur={() => { if (cancelNameRef.current) { cancelNameRef.current = false; return; } if (nameDraft?.text.trim()) saveFormationName(); }} />
               <Pressable accessibilityRole="button" accessibilityLabel={tx("保存队形名称")} onPress={saveFormationName} style={({ pressed }) => [styles.applyButton, pressed && styles.pressed]}><Text style={styles.applyText}>{tx("保存")}</Text></Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel={tx("取消修改队形名称")} onPress={() => setNameDraft(null)} style={styles.button}><Feather name="x" size={20} color={STUDIO_COLORS.muted} /></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={tx("取消修改队形名称")} onPressIn={() => { cancelNameRef.current = true; }} onPress={() => { cancelNameRef.current = false; setNameDraft(null); }} style={styles.button}><Feather name="x" size={20} color={STUDIO_COLORS.muted} /></Pressable>
             </> : <>
               <Pressable accessibilityRole="button" accessibilityLabel={tx("修改队形名称")} accessibilityHint={tx("当前名称：{0}", displayFormationName(currentFormation.name))}
                 onPress={() => setNameDraft({ formationId: currentFormation.formationId, text: currentFormation.name })} style={({ pressed }) => [styles.nameButton, pressed && styles.pressed]}>
@@ -423,7 +427,7 @@ export default function FormationEditorScreen() {
           {videoEnlarged ? null : <View style={[styles.timeRow, side && styles.timeRowSide]}>
             <View style={styles.timeField}>
               <Feather name="clock" size={14} color={STUDIO_COLORS.muted} />
-              <TextInput accessibilityLabel={tx("队形时间（分:秒）")} keyboardType="numbers-and-punctuation" value={timeInput} onChangeText={setTimeInput} onSubmitEditing={() => applyFormationTime()}
+              <TextInput accessibilityLabel={tx("队形时间（分:秒）")} keyboardType="numbers-and-punctuation" returnKeyType="done" value={timeInput} onChangeText={setTimeInput} onSubmitEditing={() => applyFormationTime()}
                 // 改完去点别处也算数：以前不点「应用」就悄悄作废，输入框里却还留着新值。
                 onBlur={() => { if (timeDraft && timeDraft.formationId === currentFormation.formationId && timeDraft.videoTime === currentFormation.videoTime) applyFormationTime(); }}
                 selectTextOnFocus style={styles.timeInput} />
@@ -455,7 +459,7 @@ const styles = StyleSheet.create({
   title: { flex: 1, fontSize: 17, color: STUDIO_COLORS.text, textAlign: "center", fontWeight: "700" },
   text: { fontSize: 15, color: STUDIO_COLORS.text },
   invalidState: { flex: 1, alignItems: "center", justifyContent: "center", gap: 16 },
-  saveStatus: { color: STUDIO_COLORS.muted, textAlign: "center", fontSize: 11, marginTop: 1 },
+  saveStatus: { color: STUDIO_COLORS.muted, textAlign: "center", fontSize: STUDIO_TYPE.caption, marginTop: 1 },
   saveError: { color: STUDIO_COLORS.error },
   formationRow: { flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 12, paddingRight: 4, paddingTop: 6 },
   nameButton: { flex: 1, minHeight: 44, flexDirection: "row", alignItems: "center", gap: 6 },
@@ -471,12 +475,12 @@ const styles = StyleSheet.create({
   noticeUndo: { minWidth: 52, minHeight: 44, alignItems: "center", justifyContent: "center" },
   applyText: { color: STUDIO_COLORS.accent, fontSize: 14, fontWeight: "700" },
   pressed: { opacity: 0.7 },
-  timeNote: { flex: 1, color: STUDIO_COLORS.muted, fontSize: 11, lineHeight: 15 },
+  timeNote: { flex: 1, color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, lineHeight: 16 },
   timeError: { color: STUDIO_COLORS.warning, fontSize: 12, paddingHorizontal: 12, paddingTop: 6 },
   floatingNotices: { position: "absolute", left: 0, right: 0, zIndex: 5 },
   timeErrorFloating: { marginHorizontal: 12, marginTop: 6, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 10, backgroundColor: STUDIO_COLORS.surface, borderWidth: 1, borderColor: STUDIO_COLORS.warning, overflow: "hidden" },
   video: { flexShrink: 0, marginTop: 6 },
-  videoSizeToggle: { height: 36, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 10, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.10)" },
+  videoSizeToggle: { height: STUDIO_TOUCH.min, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 10, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.10)" },
   videoSizeToggleText: { color: "#ffffff", fontSize: 12, fontWeight: "700" },
   stack: { flex: 1, minHeight: 0 },
   stackTop: { flexShrink: 0 },

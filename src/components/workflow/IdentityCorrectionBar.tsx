@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
-import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE } from "../../constants/theme";
+import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TOUCH, STUDIO_TYPE } from "../../constants/theme";
 import type { DancerReferenceImage } from "../../hooks/useDancerReference";
 import { useEditor } from "../../state/useEditor";
 import { formatTime } from "../../utils/formatTime";
@@ -28,6 +28,8 @@ export interface IdentityCorrectionBarProps {
   onPick?: (ids: number[]) => void;
   /** 平板等宽屏：小图和字放大。手机上 44 点宽的小图搬到平板上太小。 */
   large?: boolean;
+  /** 「从此刻起」会不会重算之后的队形：预览或采用后没手动改过时会；手动改过以后只交换已有队形里两人的站位。 */
+  swapRebuilds?: boolean;
 }
 
 const CROP_HEIGHT = 52;
@@ -38,7 +40,7 @@ const CROP_HEIGHT = 52;
  * 研究里的错认大多是交叉处互换，一次对调修一段；其中一个编号此刻没有人时，等于把另一个人改成这个编号。
  */
 export default function IdentityCorrectionBar({
-  expectedPeople, correctionCount, onSwap, onUndo, canUndo, reference, lockedReason, onSwapInFormation, doubtful = [], onPick, large = false,
+  expectedPeople, correctionCount, onSwap, onUndo, canUndo, reference, lockedReason, onSwapInFormation, doubtful = [], onPick, large = false, swapRebuilds = true,
 }: IdentityCorrectionBarProps) {
   const cropHeight = large ? 76 : CROP_HEIGHT;
   const cropWidth = large ? 64 : 44;
@@ -65,7 +67,9 @@ export default function IdentityCorrectionBar({
     if (lockedReason || first === null || second === null || first === second) return;
     const done = onSwap(time, first, second);
     setMessage(done
-      ? tx("已从 {0} 秒起对调 {1} 号和 {2} 号。之前已确认、已删掉的队形不变；之后的队形重新生成了。", time.toFixed(1), first, second)
+      ? swapRebuilds
+        ? tx("已从 {0} 秒起对调 {1} 号和 {2} 号。之前已确认、已删掉的队形不变；之后的队形重新生成了。", time.toFixed(1), first, second)
+        : tx("已从 {0} 秒起对调 {1} 号和 {2} 号：只交换了已有队形里两人的站位，你的手动修改都保留。", time.toFixed(1), first, second)
       : tx("没有可对调的识别预览。"));
     if (done) { setFirst(null); setSecond(null); }
   };
@@ -127,7 +131,9 @@ export default function IdentityCorrectionBar({
       {ready ? (
         // 事先说清两个按钮的区别：以前只写「对调 2↔4」，点完后面的队形整批重算，用户以为出错了。
         <Text style={styles.message}>
-          {tx("「从此刻起」会按新编号重算这一刻之后的队形：数量、名字和待确认的可能会变，眼前这一帧不变，可以撤销。只想改眼前这一个，选「只改这个队形」。")}
+          {swapRebuilds
+            ? tx("「从此刻起」会按新编号重算这一刻之后的队形：数量、名字和待确认的可能会变，眼前这一帧不变，可以撤销。只想改眼前这一个，选「只改这个队形」。")
+            : tx("「从此刻起」只交换这一刻起已有队形里两人的站位，保留你的手动修改，可以撤销。只想改眼前这一个，选「只改这个队形」。")}
         </Text>
       ) : null}
       {message || (canUndo && onUndo) ? (
@@ -184,9 +190,9 @@ const styles = StyleSheet.create({
   buttonSecondary: { backgroundColor: "transparent", borderWidth: 1, borderColor: STUDIO_COLORS.accent },
   buttonSecondaryText: { color: STUDIO_COLORS.accent, fontSize: 13, lineHeight: 17, fontWeight: "800", textAlign: "center" },
   buttonText: { color: STUDIO_COLORS.onAccent, fontSize: 13, lineHeight: 17, fontWeight: "800", textAlign: "center" },
-  hintText: { color: STUDIO_COLORS.muted, fontSize: 11, lineHeight: 15, textAlign: "center" },
+  hintText: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, lineHeight: 16, textAlign: "center" },
   footer: { flexDirection: "row", alignItems: "center", gap: STUDIO_SPACE.xs },
-  message: { flex: 1, color: STUDIO_COLORS.muted, fontSize: 11, lineHeight: 15 },
-  undo: { minHeight: 32, justifyContent: "center", paddingHorizontal: STUDIO_SPACE.xs },
+  message: { flex: 1, color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, lineHeight: 16 },
+  undo: { minHeight: STUDIO_TOUCH.min, justifyContent: "center", paddingHorizontal: STUDIO_SPACE.xs },
   undoText: { color: STUDIO_COLORS.accent, fontSize: 12, fontWeight: "700" },
 });

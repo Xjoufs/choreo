@@ -4,6 +4,7 @@ import {
   STUDIO_COLORS,
   STUDIO_RADIUS,
   STUDIO_SPACE,
+  STUDIO_TYPE,
 } from "../../constants/theme";
 import type { GuidedProjectPhase } from "../../workflow/guidedProjectFlow";
 import { tx, txMark } from "../../i18n/tx";
@@ -105,7 +106,7 @@ const styles = StyleSheet.create({
   },
   markerText: {
     color: STUDIO_COLORS.muted,
-    fontSize: 11,
+    fontSize: STUDIO_TYPE.caption,
     fontWeight: "800",
   },
   markerTextActive: {

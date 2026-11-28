@@ -79,3 +79,22 @@ test("source replacement cleans up the current player, not an already released i
   h.unmount();
   assert.deepEqual(h.calls, ["pause", "release"]);
 });
+
+// 设计稿 H-08 / 审查 C-11：原生播放器自己停下（拔耳机、系统音频打断）超过半秒，同步成暂停；缓冲一下就恢复的不算。
+test("a native stop that lasts reports a pause; a brief stall does not", async () => {
+  const h = harness();
+  const pauses = [];
+  h.render({ isPlaying: true, onNativePause: () => pauses.push(true) });
+  assert.equal(h.player.playing, true);
+  h.player.playing = false;
+  h.listeners.playingChange({ isPlaying: false });
+  h.player.playing = true;
+  h.listeners.playingChange({ isPlaying: true });
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  assert.deepEqual(pauses, [], "a stall that recovers is not a pause");
+  h.player.playing = false;
+  h.listeners.playingChange({ isPlaying: false });
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  assert.deepEqual(pauses, [true]);
+  h.unmount();
+});

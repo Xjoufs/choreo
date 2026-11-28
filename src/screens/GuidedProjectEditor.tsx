@@ -4,9 +4,15 @@ import { formatTime } from "../utils/formatTime";
 import { Feather } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Platform, Pressable, SafeAreaView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 import AnalysisStep from "../components/workflow/AnalysisStep";
+import ExpectedPeopleSheet from "../components/workflow/ExpectedPeopleSheet";
+import { confirmAsync } from "../utils/confirm";
+import { setAnalysisBusy } from "../state/analysisBusy";
+import { takePendingFormationOpen } from "../state/pendingFormationOpen";
+import { showPickFailure } from "../utils/videoPickAlerts";
 import PoseDebugBar from "../components/workflow/PoseDebugBar";
 import ProjectOverflowMenu from "../components/workflow/ProjectOverflowMenu";
 import ReviewStep from "../components/workflow/ReviewStep";
@@ -18,6 +24,7 @@ import {
 } from "../constants/theme";
 import { DEFAULT_COLOUR_CUES, useAutoFormationAnalysis } from "../hooks/useAutoFormationAnalysis";
 import { DEFAULT_TRACKING_MODE, type TrackingMode } from "../cv/identity";
+import { MAX_EXPECTED_PEOPLE } from "../cv/stableDancerSlots";
 import { useLeaveGuard } from "../hooks/useLeaveGuard";
 import { useProjectFileActions } from "../hooks/useProjectFileActions";
 import ProjectChangeDialog from "../components/workflow/ProjectChangeDialog";
@@ -33,23 +40,62 @@ import { areValidCalibrationCorners } from "../utils/stageCoords";
 import { tx, txMark } from "../i18n/tx";
 import { displayFormationName, displayProjectTitle } from "../i18n/displayNames";
 
-/** 手动改过队形以后就不能再整体对调编号，所以进编辑之前提醒一次。 */
-const SWAP_BEFORE_EDIT = txMark("如果有人的编号从某一刻起串了，请先用「对调两个编号」改好再编辑：手动改过队形之后就不能整体对调了。");
+/** 手动改过队形以后，对调编号只交换已有队形里两人的站位、不再重新切分后面的队形，所以进编辑之前提醒一次。 */
+const SWAP_BEFORE_EDIT = txMark("如果后面一整段编号串了，建议先用「对调两个编号」改好再手动编辑。手动编辑后仍可以对调，但只交换已有队形里两人的站位，不再重新切分后面的队形。");
 
 export default function GuidedProjectEditor() {
   const editorDispatch = useEditorDispatch();
   const editorState = useEditorStateRef();
   const { state: choreo, dispatch: choreoDispatch } = useChoreography();
-  const { pickVideo } = useVideoPicker();
+  const { pickVideo, isLoading: isPickingVideo } = useVideoPicker();
   const analysis = useAutoFormationAnalysis();
-  const projectActions = useProjectFileActions({ beforeProjectRestore: analysis.cancel, autoSave: true });
+  const projectActions = useProjectFileActions({ beforeProjectRestore: analysis.cancel });
   const { cancelPendingProjectChange } = projectActions;
-  // 右滑返回也要经过保存；识别 / 标记编号进行到一半时离开会全部作废，先问一句。
-  const analysisBusy = analysis.status === "running" || Boolean(analysis.anchorNaming);
+  // 右滑返回和左上角返回都要经过保存；分析、点名、停在预检卡时离开会全部作废，先问一句（两处用同一套文字）。
+  // 已经被打断（提示卡上）时分析其实已经停了，离开不用再问一遍（审查 C-05）。
+  const analysisBusy = !analysis.interrupted && (analysis.status === "running" || Boolean(analysis.anchorNaming) || analysis.identityNotice?.kind === "precheck");
+  const leaveBusyMessage = tx("现在离开会中止分析，已经点好的编号不会保留。");
+  // 根布局收到外部打开的 .dance 时据此先问一句（设计稿 R-28）。
+  useEffect(() => { setAnalysisBusy(analysisBusy); return () => setAnalysisBusy(false); }, [analysisBusy]);
   const allowLeave = useLeaveGuard({
     save: projectActions.save,
-    busyMessage: analysisBusy ? tx("识别还没完成。现在离开会中止识别，已经标记的编号不会保留。") : null,
+    busyMessage: analysisBusy ? leaveBusyMessage : null,
   });
+  // 点名页改人数：卡片开着时为 true；提交失败的原因显示在卡片里。
+  const [changingPeople, setChangingPeople] = useState(false);
+  const [changePeopleError, setChangePeopleError] = useState<string | null>(null);
+  const cancelNaming = async () => {
+    // 第 1 次点名、自己一个都没改过：直接退出，不问。
+    if (analysis.namingIndex <= 1 && analysis.namingHistoryLength === 0) {
+      analysis.cancel();
+      return;
+    }
+    const earlier = Math.max(0, analysis.namingIndex - 1);
+    const proceed = await confirmAsync({
+      title: tx("放弃点名？"),
+      message: earlier > 0
+        ? tx("前面已完成的 {0} 次点名都会丢掉。留在这一页重新开始，不用再等逐帧找人。", earlier)
+        : tx("这次点好的编号会丢掉。留在这一页重新开始，不用再等逐帧找人。"),
+      cancelText: tx("继续点名"),
+      confirmText: tx("放弃点名"),
+      destructive: true,
+    });
+    if (proceed) analysis.cancel();
+  };
+  // 点名结束（确认、取消、被打断）时，改人数卡片跟着收起（审查 C-03）。
+  useEffect(() => {
+    if (!analysis.anchorNaming) { setChangingPeople(false); setChangePeopleError(null); }
+  }, [analysis.anchorNaming]);
+  const submitChangedPeople = async (people: number) => {
+    setChangePeopleError(null);
+    const result = await analysis.changeExpectedPeople(people);
+    if (result.ok) {
+      setChangingPeople(false);
+      setChangePeopleError(null);
+    } else {
+      setChangePeopleError(result.reason);
+    }
+  };
   const [calibrationMode, setCalibrationMode] = useState(false);
   const [calibrationPoints, setCalibrationPoints] = useState<StagePoint[]>([]);
   const [isPreparingVideo, setIsPreparingVideo] = useState(false);
@@ -99,6 +145,14 @@ export default function GuidedProjectEditor() {
     choreoDispatch({ type: "SET_SELECTED_FORMATION_ID", payload: formationId });
     router.push({ pathname: "/formation/[formationId]", params: { formationId } });
   };
+
+  // 首页"手工创建 / 示例"进来：挂载后直接进那个队形的编辑页（审查 D-01）。
+  useEffect(() => {
+    const formationId = takePendingFormationOpen();
+    if (formationId) openFormation(formationId);
+    // 只在挂载时取一次。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   /**
    * 编辑一个队形。识别结果还只是预览时，队形还不属于作品：
@@ -290,9 +344,7 @@ export default function GuidedProjectEditor() {
     const result = await pickVideo();
     if (request !== pickRequest.current || revision !== sourceRevision.current) return;
     if (result.status !== "success") {
-      if (result.status === "permission_denied") setInputError(tx("没有视频访问权限，请在 iPhone 设置中允许照片访问后重试。"));
-      if (result.status === "load_failed") setInputError(tx("无法读取所选视频，请确认文件已下载到本机后重试。"));
-      if (result.status === "unsupported") setInputError(tx("当前平台不支持导入视频，请在 iPhone 客户端中选择视频。"));
+      if (result.status !== "cancel") await showPickFailure(result);
       return;
     }
     analysis.cancel();
@@ -309,8 +361,9 @@ export default function GuidedProjectEditor() {
     }
 
     if (!areValidCalibrationCorners(nextPoints)) {
-      setInputError(tx("校准点无效：请按左上、右上、右下、左下重新选择四个不同的舞台角点，避免交叉或共线。"));
-      setCalibrationPoints([]);
+      // 只拒绝第 4 点，前 3 点留着（设计稿 M-04、R-17）。
+      setInputError(tx("校准没完成：第 4 点和前 3 点连起来交叉了，请重新点「左前」角，或撤销上一点。"));
+      setCalibrationPoints(calibrationPoints);
       return;
     }
     setInputError(null);
@@ -343,6 +396,13 @@ export default function GuidedProjectEditor() {
       <View style={styles.header}>
         <Pressable accessibilityRole="button" accessibilityLabel={tx("返回首页")}
           style={styles.headerIcon} onPress={async () => {
+            if (analysisBusy && !(await confirmAsync({
+              title: tx("放弃这次分析？"),
+              message: leaveBusyMessage,
+              cancelText: tx("继续分析"),
+              confirmText: tx("放弃并离开"),
+              destructive: true,
+            }))) return;
             if (!(await projectActions.confirmProjectChange())) return;
             allowLeave();
             projectActions.cancelPendingImport();
@@ -397,7 +457,9 @@ export default function GuidedProjectEditor() {
           onPlaceNaming={analysis.placeNaming}
           onUndoNaming={analysis.undoNaming}
           onConfirmNamings={analysis.confirmNamings}
-          onCancelTargets={analysis.cancel}
+          onCancelTargets={() => void cancelNaming()}
+          expectedPeople={analysis.expectedPeople}
+          onChangePeople={() => { setChangePeopleError(null); setChangingPeople(true); }}
           analysisError={analysis.error}
           calibrationMode={calibrationMode}
           calibrationPoints={calibrationPoints}
@@ -430,6 +492,8 @@ export default function GuidedProjectEditor() {
             setCalibrationPoints([]);
           }}
           onCalibrationPoint={handleCalibrationPoint}
+          onUndoCalibrationPoint={() => { setInputError(null); setCalibrationPoints((points) => points.slice(0, -1)); }}
+          onResetCalibrationPoints={() => { setInputError(null); setCalibrationPoints([]); }}
         />
       ) : null}
       {phase === "analysis" ? (
@@ -438,6 +502,9 @@ export default function GuidedProjectEditor() {
           stage={analysis.stage}
           progress={analysis.progress}
           onCancel={analysis.cancel}
+          interrupted={analysis.interrupted}
+          onRestart={analysis.restart}
+          onBackToVideo={analysis.cancel}
         />
       ) : null}
       {phase === "review" ? (
@@ -482,11 +549,42 @@ export default function GuidedProjectEditor() {
           onRelinkVideo={() => void relinkVideo()}
         />
       ) : null}
+      {/* 准备视频（拷贝到本机）期间整页挡一层，免得误点别的入口（设计稿 H-11、R-14）。 */}
+      {isPickingVideo ? (
+        <View accessibilityRole="progressbar" accessibilityLabel={tx("正在准备视频…")} style={styles.busyOverlay}>
+          <View style={styles.busyCard}>
+            <ActivityIndicator color={STUDIO_COLORS.accent} />
+            <Text style={styles.busyText}>{tx("正在准备视频…")}</Text>
+          </View>
+        </View>
+      ) : null}
+      {/* 填人数（点"开始分析"后）和点名页改人数共用一张底部卡片。 */}
+      <ExpectedPeopleSheet
+        visible={Boolean(analysis.peopleRequest) || changingPeople}
+        mode={analysis.peopleRequest ? "start" : "change"}
+        initial={analysis.peopleRequest ? analysis.peopleRequest.initial : analysis.expectedPeople}
+        max={analysis.peopleRequest?.max ?? MAX_EXPECTED_PEOPLE}
+        typicalDetectedCount={analysis.typicalDetectedCount}
+        requireConfirm={!(analysis.namingIndex <= 1 && analysis.namingHistoryLength === 0)}
+        errorText={analysis.peopleRequest ? null : changePeopleError}
+        onSubmit={(people) => {
+          if (analysis.peopleRequest) analysis.peopleRequest.submit(people);
+          else void submitChangedPeople(people);
+        }}
+        onCancel={() => {
+          if (analysis.peopleRequest) analysis.peopleRequest.cancel();
+          setChangingPeople(false);
+          setChangePeopleError(null);
+        }}
+      />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  busyOverlay: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(9,10,15,0.55)" },
+  busyCard: { flexDirection: "row", alignItems: "center", gap: STUDIO_SPACE.sm, paddingHorizontal: STUDIO_SPACE.lg, paddingVertical: STUDIO_SPACE.md, borderRadius: 16, backgroundColor: STUDIO_COLORS.surface },
+  busyText: { color: STUDIO_COLORS.text, fontSize: 14, fontWeight: "700" },
   safeArea: { flex: 1, backgroundColor: STUDIO_COLORS.background },
   inputError: { padding: STUDIO_SPACE.md, backgroundColor: "#331f24" },
   inputErrorText: { color: "#ffb7bd", fontSize: 14, lineHeight: 20 },

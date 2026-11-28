@@ -36,6 +36,8 @@ interface VideoPlayerProps {
   reloadRequest?: RetryRequest | null;
   onPlaybackStateChange?: (state: VideoPlaybackState) => void;
   onDurationChange?: (duration: number) => void;
+  /** 原生播放器自己停下（系统打断）时通知外面把"正在播放"改成暂停。 */
+  onNativePause?: () => void;
   /** 镜像看：画面左右翻转（只是显示，不改视频文件，也不影响时间和识别）。 */
   mirrored?: boolean;
   /** 放大画面的一块（编辑页「对准舞者」，见 videoFocus.ts）；只是显示上的缩放和平移，外层负责裁掉出界的部分。 */
@@ -57,6 +59,7 @@ export default function VideoPlayer({
   onDurationChange,
   mirrored = false,
   zoom = null,
+  onNativePause,
 }: VideoPlayerProps) {
   const isFocused = useIsFocused();
   const focusedRef = useRef(isFocused);
@@ -98,6 +101,22 @@ export default function VideoPlayer({
     internalTimeRef.current = nextTime;
     onTimeUpdate(nextTime);
   });
+
+  // 原生播放器自己停了（拔耳机、来电、系统音频打断，App 仍在前台）：我们这边还以为在播，
+  // 按钮会卡在"暂停"。停了半秒还没恢复（不是缓冲的一下）就同步成暂停（设计稿 H-08、审查 C-11）。
+  const nativeStopTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wantPlayingRef = useRef(isPlaying);
+  wantPlayingRef.current = isPlaying;
+  useEventListener(player, "playingChange", ({ isPlaying: nativePlaying }) => {
+    if (nativeStopTimer.current) { clearTimeout(nativeStopTimer.current); nativeStopTimer.current = null; }
+    // 用户自己点了暂停也会收到这个事件：那不是系统打断，不用管（审查 D-06）。
+    if (nativePlaying || !onNativePause || !wantPlayingRef.current) return;
+    nativeStopTimer.current = setTimeout(() => {
+      nativeStopTimer.current = null;
+      if (retryLifecycle.mounted && focusedRef.current && wantPlayingRef.current && !player.playing) onNativePause();
+    }, 500);
+  });
+  useEffect(() => () => { if (nativeStopTimer.current) clearTimeout(nativeStopTimer.current); }, []);
 
   useEventListener(player, "playToEnd", () => {
     if (!retryLifecycle.mounted || !focusedRef.current) return;

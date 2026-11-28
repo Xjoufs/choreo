@@ -195,8 +195,9 @@ test("overview: numbers go into lanes above narrow blocks, crowded dots are spre
   assert.deepEqual(stacked.map((dancer) => dancer.id), [1, 2, 3]);
 
   assert.equal(overviewColumns(9, 343, 560), 3);
-  assert.equal(overviewColumns(28, 343, 560), 6);
-  assert.equal(overviewColumns(200, 343, 560), 6, "too many to fit: densest grid, the list scrolls");
+  assert.equal(overviewColumns(28, 343, 560), 3, "a phone keeps cards at least 96 wide and scrolls instead of shrinking to 6 columns");
+  assert.equal(overviewColumns(200, 343, 560), 3, "too many to fit: as dense as the minimum card width allows, the list scrolls");
+  assert.equal(overviewColumns(200, 900, 560), 6, "a wide iPad can still use up to 6 columns");
   assert.equal(overviewColumns(0, 343, 560), 3);
   assert.equal(overviewColumns(12, 0, 0), 3);
 });

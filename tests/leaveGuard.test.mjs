@@ -15,6 +15,8 @@ const sourceRoot = process.env.CHOREO_SOURCE_ROOT ?? process.cwd();
 const require = createRequire(pathToFileURL(path.join(sourceRoot, "package.json")).href);
 const ts = require("typescript");
 const tick = () => new Promise((resolve) => setImmediate(resolve));
+// confirmAsync 在确认框关掉后用 setTimeout 隔一拍才交还结果（审查 C-05）：等它走完。
+const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 
 function harness({ saveResult = true, busyMessage = null } = {}) {
   const router = { prevented: false, onPrevented: null, left: 0, dispatched: 0, disabled: 0 };
@@ -28,6 +30,7 @@ function harness({ saveResult = true, busyMessage = null } = {}) {
   };
   const stubs = {
     react,
+    "react-native-safe-area-context": { SafeAreaView: "SafeAreaView", SafeAreaProvider: "SafeAreaProvider", useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) },
     "react-native": { Alert: { alert: (...args) => alerts.push(args) } },
     "expo-router": {
       usePreventRemove(prevent, callback) {
@@ -102,12 +105,15 @@ test("when saving fails the person can stay, or leave without the edits", async 
   h.router.tryLeave();
   await tick();
   assert.equal(h.alerts.at(-1)[0], "未能保存");
+  // 2026-11-28（审查 C-05）：确认框走 confirmAsync，关掉以后隔一拍才交还结果。
   press(h, "留下");
+  await settle();
   assert.equal(h.router.left, 0);
   assert.equal(h.router.prevented, true);
   h.router.tryLeave();
   await tick();
   press(h, "仍然离开");
+  await settle();
   assert.equal(h.router.left, 1);
 });
 
@@ -115,11 +121,14 @@ test("leaving during a busy task asks first and only leaves after the person agr
   const h = harness({ busyMessage: "识别还没做完" });
   h.render();
   h.router.tryLeave();
+  assert.equal(h.alerts.at(-1)[0], "放弃这次分析？");
   assert.equal(h.alerts.at(-1)[1], "识别还没做完");
-  press(h, "留下");
+  press(h, "继续分析");
+  await settle();
   assert.equal(h.router.left, 0);
-  press(h, "离开");
-  await tick();
+  h.router.tryLeave();
+  press(h, "放弃并离开");
+  await settle(); await tick();
   assert.equal(h.router.left, 1);
 });
 

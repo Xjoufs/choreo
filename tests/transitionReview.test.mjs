@@ -129,31 +129,38 @@ function countHarness({ mockDetection = false } = {}) {
 }
 
 for (const input of ['2.5', '2people', '1e2', '0', '16']) {
-  test(`iOS dancer count rejects non-integer text ${JSON.stringify(input)} rather than truncating it`, async () => {
+  test(`dancer count rejects non-integer or out-of-range value ${JSON.stringify(input)} rather than truncating it`, async () => {
     const { h, hook, native } = countHarness();
+    const { parseExpectedPeople } = h.load('src/hooks/useAutoFormationAnalysis.ts');
+    assert.equal(parseExpectedPeople(input), null);
     const pending = h.render(hook).run(h.state.videoInfo);
-    h.prompts[0][2].find(button => button.text === '下一步').onPress(input);
+    const req = h.render(hook).peopleRequest;
+    assert.ok(req);
+    req.submit(Number(input));
     await tick();
+    assert.ok(h.render(hook).peopleRequest, 'invalid value is ignored and keeps peopleRequest open');
     const naming = h.render(hook).anchorNaming;
-    h.prompts[1]?.[2][0].onPress();
+    req.cancel();
     await pending;
     assert.equal(native.detectCalls, 0, 'Invalid count must not start detection with a silently changed person count');
     assert.equal(naming, null);
-    // 2026-11-13：填错了原地再问一次（不再弹"人数无效"后整个取消，让用户从头点"开始分析"）。
-    assert.equal(h.prompts.length, 2, 'the count is asked again in place');
-    assert.match(h.prompts[1][1], /不是 1 到 15 的整数/);
+    assert.deepEqual(h.prompts, []);
     assert.deepEqual(h.alerts, []);
     assert.equal(h.state.activeAnalysisRequestId, null);
   });
 }
 
-for (const [input, people] of [['3', 3], ['１２', 12], ['15', 15]]) test(`a valid iOS dancer count ${JSON.stringify(input)} keeps the intended target count`, async () => {
+for (const [input, people] of [['3', 3], ['１２', 12], ['15', 15]]) test(`a valid dancer count ${JSON.stringify(input)} keeps the intended target count`, async () => {
   const previous = process.env.EXPO_PUBLIC_CHOREO_MOCK_NATIVE_POSE;
   process.env.EXPO_PUBLIC_CHOREO_MOCK_NATIVE_POSE = '1';
   try {
     const { h, hook } = countHarness({ mockDetection: true });
+    const { parseExpectedPeople } = h.load('src/hooks/useAutoFormationAnalysis.ts');
+    assert.equal(parseExpectedPeople(input), people);
     const pending = h.render(hook).run(h.state.videoInfo);
-    h.prompts[0][2].find(button => button.text === '下一步').onPress(input);
+    const req = h.render(hook).peopleRequest;
+    assert.ok(req);
+    req.submit(people);
     let naming = null;
     for (let i = 0; i < 400 && !naming; i++) {
       await new Promise(resolve => setTimeout(resolve, 10));

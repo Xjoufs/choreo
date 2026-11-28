@@ -48,7 +48,7 @@ async function start({ separability, mainFrames, colourFrames }) {
   const hook = h.load("src/hooks/useAutoFormationAnalysis.ts").useAutoFormationAnalysis;
   const videoInfo = { uri: "file:///stage.mov", duration: 170, width: 1280, height: 720 };
   const pending = h.render(hook).run(videoInfo);
-  h.prompts[0][2].find((button) => button.text === "下一步").onPress(String(PEOPLE));
+  h.render(hook).peopleRequest.submit(PEOPLE);
   /** 等到某件事发生（点名页出现、弹窗出现……）。 */
   const until = async (probe, what) => {
     for (let i = 0; i < 400; i += 1) {

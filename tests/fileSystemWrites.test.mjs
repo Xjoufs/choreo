@@ -74,10 +74,10 @@ function videoStorage() {
   return { disk: fs.disk, failingCopies: fs.failingCopies, storage: load("src/services/projectVideoStorage.ts") };
 }
 
-test("a picked video is fully copied into the project folder before its path is handed out", () => {
+test("a picked video is fully copied into the project folder before its path is handed out", async () => {
   const { disk, storage } = videoStorage();
   disk.set("file:///picker/clip.mov", "video bytes");
-  const video = storage.preparePickedVideo(
+  const video = await storage.preparePickedVideo(
     { uri: "file:///picker/clip.mov", fileName: "clip.mov", duration: 12000, width: 1920, height: 1080 },
     1_790_000_000_000,
   );
@@ -85,10 +85,10 @@ test("a picked video is fully copied into the project folder before its path is 
   assert.equal(disk.get(video.uri), "video bytes", "the returned uri must already hold the copied video");
 });
 
-test("a legacy project video is fully migrated before the project reopens on it", () => {
+test("a legacy project video is fully migrated before the project reopens on it", async () => {
   const { disk, storage } = videoStorage();
   disk.set("file:///old/tmp/clip.mp4", "old video bytes");
-  const resolved = storage.resolveProjectVideo(undefined, "file:///old/tmp/clip.mp4", "mp4");
+  const resolved = await storage.resolveProjectVideo(undefined, "file:///old/tmp/clip.mp4", "mp4");
   assert.equal(resolved.status, "ready");
   assert.equal(disk.get(resolved.uri), "old video bytes", "the migrated uri must already hold the video");
 });
@@ -97,7 +97,7 @@ test("a legacy video that cannot be copied asks for a relink instead of failing 
   const { disk, failingCopies, storage } = videoStorage();
   disk.set("file:///old/tmp/locked.mp4", "x");
   failingCopies.add("file:///old/tmp/locked.mp4");
-  const resolved = storage.resolveProjectVideo(undefined, "file:///old/tmp/locked.mp4", "mp4");
+  const resolved = await storage.resolveProjectVideo(undefined, "file:///old/tmp/locked.mp4", "mp4");
   await tick();
   assert.equal(resolved.status, "relink");
 });
@@ -142,6 +142,7 @@ test("the Core ML debug log export shares a written file", async () => {
   const load = loader({
     react,
     "react/jsx-runtime": { jsx: element, jsxs: element, Fragment: "Fragment" },
+    "react-native-safe-area-context": { SafeAreaView: "SafeAreaView", SafeAreaProvider: "SafeAreaProvider", useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) },
     "react-native": {
       ...Object.fromEntries(["Pressable", "ScrollView", "Text", "View"].map((name) => [name, name])),
       Alert: { alert: (...args) => alerts.push(args) },

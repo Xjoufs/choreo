@@ -49,8 +49,9 @@ export default function CompactScrubber({ time, duration, onSeek }: CompactScrub
 }
 
 const styles = StyleSheet.create({
-  touch: { height: 24, justifyContent: "center" },
+  // 可拖的高度 36pt（iOS 上子视图的 hitSlop 出不了父视图，所以直接把这一层做高；审查 C-13、D-05）。
+  touch: { height: 36, justifyContent: "center" },
   line: { height: 4, borderRadius: 2, backgroundColor: "rgba(255,255,255,0.28)", overflow: "hidden" },
   played: { height: 4, backgroundColor: "#2F80ED" },
-  knob: { position: "absolute", top: 6, width: 12, height: 12, marginLeft: -6, borderRadius: 6, backgroundColor: "#FFFFFF" },
+  knob: { position: "absolute", top: 12, width: 12, height: 12, marginLeft: -6, borderRadius: 6, backgroundColor: "#FFFFFF" },
 });

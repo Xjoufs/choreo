@@ -5,7 +5,7 @@ import {
 } from "react-native";
 import Svg, { Circle, Line, Rect, Text as SvgText } from "react-native-svg";
 
-import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE } from "../constants/theme";
+import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TYPE } from "../constants/theme";
 import {
   assignLabelLanes, isTimeJump, snapTimeToBlock, spreadDancers, stageTweenMs, timelineSegments, trackPointerX, trackTimeAt,
   type StageMoment, type TimelineBlock,
@@ -216,7 +216,8 @@ const SNAP_PX = 14;
 /** 手指移动超过这么多像素算拖动，不再吸附。 */
 const DRAG_PX = 4;
 const LABEL_WIDTH_PX = 15;
-const LABEL_LANE_PX = 12;
+// 字号提到 12 以后，每条标签道跟着加高到 16，免得上下两条的编号叠在一起（设计稿 P-M6）。
+const LABEL_LANE_PX = 16;
 const LABEL_LANES = 3;
 
 /**
@@ -346,7 +347,7 @@ const styles = StyleSheet.create({
     width: LABEL_WIDTH_PX,
     height: LABEL_LANE_PX,
     color: STUDIO_COLORS.text,
-    fontSize: 10,
+    fontSize: STUDIO_TYPE.caption,
     lineHeight: LABEL_LANE_PX,
     fontWeight: "800",
     textAlign: "center",
@@ -358,8 +359,8 @@ const styles = StyleSheet.create({
   legendMove: { height: 4, backgroundColor: STUDIO_COLORS.accent, opacity: 0.6 },
   legendGap: { backgroundColor: STUDIO_COLORS.raised, borderWidth: 1, borderColor: STUDIO_COLORS.hairline },
   legendDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: STUDIO_COLORS.accent },
-  legendText: { color: STUDIO_COLORS.muted, fontSize: 11, lineHeight: 15 },
+  legendText: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, lineHeight: 16 },
   cursor: { position: "absolute", top: 0, bottom: 0, width: 2, marginLeft: -1, backgroundColor: STUDIO_COLORS.text },
   trackLabels: { flexDirection: "row", justifyContent: "space-between", marginTop: 2 },
-  trackLabel: { color: STUDIO_COLORS.muted, fontSize: 11, fontWeight: "700" },
+  trackLabel: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, fontWeight: "700" },
 });

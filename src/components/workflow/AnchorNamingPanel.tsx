@@ -4,7 +4,7 @@ import {
   type GestureResponderEvent, type LayoutChangeEvent, type StyleProp, type ViewStyle,
 } from "react-native";
 
-import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE } from "../../constants/theme";
+import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TYPE } from "../../constants/theme";
 import type { NativePoseBBox, NativePosePoint } from "../../types/nativePose";
 import {
   fitBoxes, framePointToImage, FULL_FRAME, MAX_FRAME_ZOOM, panBy, pinchView, TAP_SLOP, zoomAbout, ZOOM_STEP,
@@ -42,6 +42,29 @@ export function markerAnchor(boxes: NativePoseBBox[], point: NativePosePoint): {
   const box = boxForPoint(boxes, point);
   return box ? { x: (box.x1 + box.x2) / 2, y: box.y1, above: true } : { x: point.x, y: point.y, above: false };
 }
+
+/**
+ * 编号牌最终摆在哪（设计稿 M-03、R-16）：贴在头顶上方，但离画面顶边太近时改贴在人框顶边内侧，
+ * 左右夹在画面里，两位数（10–15 号）也不会被画框切掉一半。返回归一化坐标。
+ */
+export function markerPlacement(
+  anchor: { x: number; y: number; above: boolean },
+  view: { zoom: number; cx: number; cy: number } = { zoom: 1, cx: 0.5, cy: 0.5 },
+): { x: number; y: number; inside: boolean } {
+  // 放大以后看得到的只是画面的一块：边界按这一块算（审查 C-10）。
+  const zoom = view.zoom > 0 ? view.zoom : 1;
+  const half = 0.5 / zoom;
+  const top = view.cy - half;
+  const left = view.cx - half;
+  const right = view.cx + half;
+  const inside = anchor.above && anchor.y - top < MARKER_TOP_ROOM / zoom;
+  const side = MARKER_SIDE_ROOM / zoom;
+  return { x: Math.max(left + side, Math.min(right - side, anchor.x)), y: anchor.y, inside };
+}
+/** 头顶上方放编号牌至少要留的高度（占画面高度的比例，约 28pt）。 */
+const MARKER_TOP_ROOM = 0.08;
+/** 编号牌离左右边至少留的宽度（占画面宽度的比例）。 */
+const MARKER_SIDE_ROOM = 0.04;
 
 /**
  * 把画面裁到某个人身上需要的图片尺寸与偏移：按框高把人放满裁剪框，保持画面比例，左右以框中心对齐。
@@ -209,6 +232,11 @@ export function AnchorFrame({ imageUri, imageSize, boxes, points, onPoint, acces
 
   const handleLayout = (event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
+    // 转屏、分屏改了画框大小：进行中的拖动 / 缩放按旧尺寸算的，直接作废，外层滚动恢复（设计稿 R-15、审查 C-10）。
+    if ((width !== layout.width || height !== layout.height) && gesture.current) {
+      gesture.current = null;
+      if (active.current) { active.current = false; onGestureActive?.(false); }
+    }
     setLayout({ width, height });
   };
   const zoomed = view.zoom > 1.001;
@@ -242,13 +270,15 @@ export function AnchorFrame({ imageUri, imageSize, boxes, points, onPoint, acces
           {points.map((point, index) => {
             if (!point) return null;
             const anchor = markerAnchor(boxes, point);
+            const place = markerPlacement(anchor, view);
             return (
               <View
                 key={`point-${index}`}
-                style={[styles.marker, anchor.above && styles.markerAbove,
-                  { left: `${anchor.x * 100}%`, top: `${anchor.y * 100}%` }]}
+                pointerEvents="none"
+                style={[styles.marker, anchor.above && (place.inside ? styles.markerInside : styles.markerAbove),
+                  { left: `${place.x * 100}%`, top: `${place.y * 100}%` }]}
               >
-                <Text style={styles.markerText}>{index + 1}</Text>
+                <Text numberOfLines={1} style={styles.markerText}>{index + 1}</Text>
               </View>
             );
           })}
@@ -305,6 +335,10 @@ export interface AnchorNamingPanelProps {
     problems?: Array<string | null>;
     hints: string[];
     canChangeAnchor?: boolean;
+    /** 用户主动选了某个编号要重点；全部标完时只有这时才高亮编号。 */
+    explicit?: boolean;
+    /** 这次点名有可以撤销的一步。 */
+    canUndo?: boolean;
     reference: { imageUri: string | null; imageSize: { width: number; height: number };
       boxes: NativePoseBBox[]; points: Array<NativePosePoint | null | undefined> } | null;
   };
@@ -322,6 +356,9 @@ export interface AnchorNamingPanelProps {
   onFrameGestureActive?: (active: boolean) => void;
   /** 「下一个时刻」和「取消」由外层固定在屏幕底部（AnchorNamingScroll），面板里不再重复画。 */
   actionsPinned?: boolean;
+  /** 点名页"改人数"：当前人数；不传 onChangePeople 时不显示按钮。 */
+  expectedPeople?: number | null;
+  onChangePeople?: () => void;
 }
 
 /** 这次点名能不能往下走、往下走的按钮叫什么。面板里的按钮和固定在底部的按钮用同一个判断。 */
@@ -336,10 +373,10 @@ function namingActionState(naming: AnchorNamingPanelProps["naming"]) {
 function NamingActions({ naming, onConfirm, onCancel, pinned }: Pick<AnchorNamingPanelProps, "naming" | "onConfirm" | "onCancel"> & { pinned: boolean }) {
   const { canConfirm, last } = namingActionState(naming);
   const confirm = (
-    <Pressable accessibilityRole="button" accessibilityLabel={last ? tx("开始识别") : tx("下一个时刻")}
+    <Pressable accessibilityRole="button" accessibilityLabel={last ? tx("开始推断编号") : tx("下一个时刻")}
       disabled={!canConfirm} onPress={onConfirm}
       style={[styles.primaryButton, pinned && styles.pinnedPrimary, !canConfirm && styles.disabled]}>
-      <Text style={styles.primaryButtonText}>{last ? tx("开始识别") : tx("下一个时刻")}</Text>
+      <Text numberOfLines={1} style={styles.primaryButtonText}>{last ? tx("开始推断编号") : tx("下一个时刻")}</Text>
     </Pressable>
   );
   const cancel = (
@@ -352,7 +389,7 @@ function NamingActions({ naming, onConfirm, onCancel, pinned }: Pick<AnchorNamin
   return pinned ? <View style={styles.pinnedActions}>{cancel}{confirm}</View> : <>{confirm}{cancel}</>;
 }
 
-export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onUndo, onSkip, onChangeAnchor, onClear, onConfirm, onCancel, onFrameGestureActive, actionsPinned }: AnchorNamingPanelProps) {
+export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onUndo, onSkip, onChangeAnchor, onClear, onConfirm, onCancel, onFrameGestureActive, actionsPinned, expectedPeople, onChangePeople }: AnchorNamingPanelProps) {
   const numbers = Array.from({ length: naming.expectedPeople }, (_, index) => index + 1);
   const done = numbers.filter((id) => naming.points[id - 1] !== undefined).length;
   const complete = done === naming.expectedPeople;
@@ -360,9 +397,21 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
   const nextNumber = naming.activeDancer ?? firstUnmarked;
   const last = naming.anchorIndex + 1 === naming.anchorCount;
   const hasProblem = (naming.problems ?? []).some((problem) => problem !== null);
+  // 全部标完、用户也没主动选编号时，不高亮任何编号，"看不见"也不能点（免得把已点好的人误标成看不见）。
+  const picking = !complete || naming.explicit === true;
+  const canUndo = naming.canUndo ?? done > 0;
+  const people = expectedPeople ?? naming.expectedPeople;
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>{tx("点出每位舞者（第 {0}/{1} 次）", naming.anchorIndex + 1, naming.anchorCount)}</Text>
+      <View style={styles.titleRow}>
+        <Text style={[styles.title, styles.titleText]}>{tx("点出每位舞者（第 {0}/{1} 次）", naming.anchorIndex + 1, naming.anchorCount)}</Text>
+        {onChangePeople ? (
+          <Pressable accessibilityRole="button" accessibilityLabel={tx("改人数（{0} 人）", people)} onPress={onChangePeople}
+            hitSlop={6} style={styles.changePeople}>
+            <Text numberOfLines={1} style={styles.changePeopleText}>{tx("改人数（{0} 人）", people)}</Text>
+          </Pressable>
+        ) : null}
+      </View>
       <Text style={styles.text}>
         {naming.anchorIndex === 0 && naming.autoNumbered
           ? tx("已按从左到右编好号。编号只是角色代号，不用和真人对应，直接点「下一个时刻」就行；想换某人的编号，先选编号，再点这个人。")
@@ -373,7 +422,7 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
       <View accessibilityRole="radiogroup" style={styles.chips}>
         {numbers.map((id) => {
           const mark = naming.points[id - 1];
-          const active = id === nextNumber;
+          const active = picking && id === nextNumber;
           return (
             <Pressable key={id} accessibilityRole="button"
               accessibilityLabel={tx("标 {0} 号{1}", id, mark === undefined ? "" : mark === null ? tx("（已标看不见）") : tx("（已点）"))}
@@ -397,7 +446,7 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
         accessibilityLabel={tx("在 {0} 秒的画面上点 {1} 号舞者", naming.time.toFixed(1), nextNumber)}
       />
       <Text accessibilityLiveRegion="polite" style={styles.status}>
-        {tx("已标")} {done}/{naming.expectedPeople} · {complete ? tx("都标完了；要重点某个人，先选他的编号") : tx("现在点 {0} 号", nextNumber)} {tx("· 画面时刻")} {naming.time.toFixed(1)} {tx("秒")}
+        {tx("已标")} {done}/{naming.expectedPeople} · {complete ? (picking ? tx("现在重点 {0} 号", nextNumber) : last ? tx("都点好了，可以开始推断编号") : tx("都点好了，点“下一个时刻”继续")) : tx("现在点 {0} 号", nextNumber)} {tx("· 画面时刻")} {naming.time.toFixed(1)} {tx("秒")}
       </Text>
       {(naming.problems ?? []).map((problem, index) => problem ? (
         <Text key={index} accessibilityRole="alert" style={styles.problem}>{tx("{0} 号：{1}。选 {0} 号重新点。", index + 1, problem)}</Text>
@@ -405,19 +454,19 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
       {naming.reference ? (
         <View style={styles.reference}>
           <Text style={styles.referenceLabel}>{tx("第一次你标的每个人（点小图可以直接选这个编号）")}</Text>
-          <DancerCrops reference={naming.reference} activeDancer={nextNumber} onSelect={onSelectDancer} />
+          <DancerCrops reference={naming.reference} activeDancer={picking ? nextNumber : undefined} onSelect={onSelectDancer} />
         </View>
       ) : null}
       <View style={styles.row}>
         <Pressable accessibilityRole="button" accessibilityLabel={tx("撤销上一位舞者")}
-          disabled={done === 0} onPress={onUndo}
-          style={[styles.secondaryButton, done === 0 && styles.disabled]}>
+          accessibilityState={{ disabled: !canUndo }} disabled={!canUndo} onPress={onUndo}
+          style={[styles.secondaryButton, !canUndo && styles.disabled]}>
           <Text style={styles.secondaryButtonText}>{tx("撤销上一人")}</Text>
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel={tx("{0} 号这个时刻看不见", nextNumber)}
-          onPress={onSkip}
-          style={styles.secondaryButton}>
-          <Text style={styles.secondaryButtonText}>{nextNumber} {tx("号看不见")}</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={picking ? tx("{0} 号这个时刻看不见", nextNumber) : tx("先选编号再标看不见")}
+          accessibilityState={{ disabled: !picking }} disabled={!picking} onPress={onSkip}
+          style={[styles.secondaryButton, !picking && styles.disabled]}>
+          <Text style={styles.secondaryButtonText}>{picking ? `${nextNumber} ${tx("号看不见")}` : tx("先选编号再标看不见")}</Text>
         </Pressable>
       </View>
       {naming.autoNumbered && onClear ? (
@@ -468,6 +517,10 @@ const styles = StyleSheet.create({
   pinnedCancel: { flex: 1 },
   pinnedPrimary: { flex: 2 },
   title: { color: STUDIO_COLORS.text, fontSize: 16, fontWeight: "800" },
+  titleRow: { flexDirection: "row", alignItems: "center", gap: STUDIO_SPACE.xs },
+  titleText: { flex: 1 },
+  changePeople: { minHeight: 32, justifyContent: "center", paddingHorizontal: STUDIO_SPACE.sm, borderRadius: 16, borderWidth: 1, borderColor: STUDIO_COLORS.accentLine },
+  changePeopleText: { color: STUDIO_COLORS.accent, fontSize: 13, fontWeight: "700" },
   text: { color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 18 },
   hint: { color: STUDIO_COLORS.warning, fontSize: 12, fontWeight: "700" },
   problem: { color: STUDIO_COLORS.warning, fontSize: 13, fontWeight: "700", lineHeight: 19 },
@@ -488,7 +541,7 @@ const styles = StyleSheet.create({
     backgroundColor: STUDIO_COLORS.raised,
   },
   zoomButtonText: { color: STUDIO_COLORS.text, fontSize: 18, fontWeight: "800" },
-  zoomHint: { flexShrink: 1, color: STUDIO_COLORS.muted, fontSize: 11, fontWeight: "700" },
+  zoomHint: { flexShrink: 1, color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, fontWeight: "700" },
   frame: {
     width: "100%",
     overflow: "hidden",
@@ -506,20 +559,23 @@ const styles = StyleSheet.create({
   },
   marker: {
     position: "absolute",
-    width: 18,
-    height: 18,
-    marginLeft: -9,
-    marginTop: -9,
+    minWidth: 24,
+    height: 24,
+    paddingHorizontal: 4,
+    marginLeft: -12,
+    marginTop: -12,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 9,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: STUDIO_COLORS.text,
     backgroundColor: STUDIO_COLORS.accentFill,
   },
   // 贴在头顶上方：整个标签在框顶之上，不挡脸和衣服。
-  markerAbove: { marginTop: -20 },
-  markerText: { color: STUDIO_COLORS.text, fontSize: 11, fontWeight: "800" },
+  markerAbove: { marginTop: -28 },
+  // 离画面顶边太近：贴在人框顶边内侧。
+  markerInside: { marginTop: 2 },
+  markerText: { color: STUDIO_COLORS.text, fontSize: 13, fontWeight: "800" },
   crops: { flexDirection: "row", flexWrap: "wrap", gap: STUDIO_SPACE.xs },
   crop: {
     alignItems: "center",
@@ -550,7 +606,7 @@ const styles = StyleSheet.create({
   chipActive: { borderWidth: 2, borderColor: STUDIO_COLORS.text, backgroundColor: STUDIO_COLORS.accentFill },
   chipText: { color: STUDIO_COLORS.text, fontSize: 14, fontWeight: "800" },
   reference: { gap: STUDIO_SPACE.xxs },
-  referenceLabel: { color: STUDIO_COLORS.muted, fontSize: 11, fontWeight: "700" },
+  referenceLabel: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, fontWeight: "700" },
   row: { flexDirection: "row", gap: STUDIO_SPACE.xs },
   secondaryButton: {
     flexGrow: 1,

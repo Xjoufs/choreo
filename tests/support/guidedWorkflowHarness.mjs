@@ -21,6 +21,18 @@ export function harness(initialState, overrides = {}) {
   const routes = [];
   const alerts = [];
   const prompts = [];
+  const appStateListeners = new Set();
+  const appState = {
+    currentState: overrides.appState ?? "active",
+    addEventListener(type, listener) {
+      if (type === "change") appStateListeners.add(listener);
+      return { remove() { appStateListeners.delete(listener); } };
+    },
+  };
+  const setAppState = (next) => {
+    appState.currentState = next;
+    for (const listener of [...appStateListeners]) listener(next);
+  };
   const element = (type, props) => typeof type === "function"
     ? type(props ?? {}) : { type, props: props ?? {} };
   const memo = (factory, deps) => {
@@ -64,17 +76,23 @@ export function harness(initialState, overrides = {}) {
   };
   const controllers = {
     status: "idle", error: null, engineLabel: "test",
+    peopleRequest: null, interrupted: null, restart() {},
+    hasDetectionCache: false, namingHistoryLength: 0, namingIndex: 0,
+    expectedPeople: null, typicalDetectedCount: null,
+    changeExpectedPeople: async () => ({ ok: true }),
     cancel() {}, apply() {}, retry: async () => {}, run: async () => {},
     ...overrides.analysis,
   };
   const stubs = {
     react,
     "react/jsx-runtime": { jsx: element, jsxs: element },
+    "react-native-safe-area-context": { SafeAreaView: "SafeAreaView", SafeAreaProvider: "SafeAreaProvider", useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) },
     "react-native": {
       ...Object.fromEntries(["Modal", "Pressable", "ScrollView", "Text", "TextInput", "View", "SafeAreaView"].map((name) => [name, name])),
       StyleSheet: { create: (styles) => styles },
       Dimensions: { get: () => ({ width: 390, height: 844 }) },
       Alert: { alert: (...args) => alerts.push(args), prompt: (...args) => prompts.push(args) },
+      AppState: appState,
       Platform: { OS: overrides.platform ?? "web" },
       // 点名画面的缩放 / 拖动：回调直接交出来，由测试按触摸顺序调用。
       PanResponder: { create: (config) => ({ panHandlers: config }) },
@@ -136,7 +154,7 @@ export function harness(initialState, overrides = {}) {
   reducer = stateModule.choreographyReducer;
   state ??= stateModule.initialChoreographyState;
   return {
-    load, actions, routes, alerts, prompts, controllers, dispatch, react, editor, navigationPlayback,
+    load, actions, routes, alerts, prompts, controllers, dispatch, react, editor, navigationPlayback, setAppState,
     blur() { focusCleanup?.(); },
     unmount() { slots.forEach((slot) => {
       if (typeof slot?.cleanup === "function") {

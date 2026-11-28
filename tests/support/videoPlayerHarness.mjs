@@ -53,6 +53,7 @@ export function harness() {
     "../../i18n/tx": { txMark: (text) => text, tx: (text, ...values) => text.replace(/\{(\d+)\}/g, (whole, index) => values[Number(index)] === undefined ? whole : String(values[Number(index)])) },
     react,
     "react/jsx-runtime": { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) },
+    "react-native-safe-area-context": { SafeAreaView: "SafeAreaView", SafeAreaProvider: "SafeAreaProvider", useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) },
     "react-native": { View: "View", StyleSheet: { create: (styles) => styles } },
     "expo-router": { useIsFocused: () => focused },
     expo: { useEventListener: (_player, name, callback) => { listeners[name] = callback; } },

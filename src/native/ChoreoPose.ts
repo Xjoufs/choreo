@@ -8,6 +8,8 @@ declare const require: (name: string) => unknown;
 export interface ChoreoPoseNativeModule {
   /** Temporary debug snapshot (see PoseDebugRecorder.swift); absent in older builds. */
   getPoseDebugSnapshot?(): unknown;
+  /** Keep the screen awake during analysis on iOS (main thread). */
+  setIdleTimerDisabled?(disabled: boolean): void;
 }
 
 /** Temporary on-device debug strip / debug-pose.json; build-time flag. */

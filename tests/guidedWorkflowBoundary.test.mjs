@@ -60,7 +60,9 @@ function renderVideoStep(videoInfo, videoStatus) {
     "../i18n/tx": { txMark: (text) => text, tx: (text, ...values) => text.replace(/\{(\d+)\}/g, (whole, index) => values[Number(index)] === undefined ? whole : String(values[Number(index)])) },
     "../../i18n/tx": { txMark: (text) => text, tx: (text, ...values) => text.replace(/\{(\d+)\}/g, (whole, index) => values[Number(index)] === undefined ? whole : String(values[Number(index)])) },
     "@expo/vector-icons": { Feather: "Feather" },
+    react: { useState: (initial) => [typeof initial === "function" ? initial() : initial, () => {}] },
     "react/jsx-runtime": { jsx: element, jsxs: element },
+    "react-native-safe-area-context": { SafeAreaView: "SafeAreaView", SafeAreaProvider: "SafeAreaProvider", useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) },
     "react-native": {
       Pressable: "Pressable",
       ScrollView: "ScrollView",
@@ -219,10 +221,9 @@ test("real VideoPanel sources retain the chip and controls in every playback sta
     );
     const text = renderedText(tree);
 
-    assert.equal(
-      text.includes(videoStatus === "loaded" ? "clip.mp4" : "示例视频"),
-      true,
-    );
+    // 2026-11-28（设计稿 L-02）：真实视频不再在画面角上显示机器生成的文件名。
+    assert.equal(text.includes("clip.mp4"), false);
+    assert.equal(text.includes("示例视频"), videoStatus !== "loaded");
     assert.equal(flattenRenderedTree(tree).some((item) => item.type === "PlayerControls"), true);
   }
 });
@@ -252,6 +253,7 @@ function loadAnalysisStepExports() {
     "react-native": {
       ActivityIndicator: () => null,
       Pressable: () => null,
+      ScrollView: () => null,
       StyleSheet: { create: (styles) => styles },
       Text: () => null,
       View: () => null,
@@ -260,7 +262,12 @@ function loadAnalysisStepExports() {
       STUDIO_COLORS: {},
       STUDIO_RADIUS: {},
       STUDIO_SPACE: {},
+      STUDIO_TOUCH: {},
+      STUDIO_TYPE: {},
     },
+    "../../i18n/displayNames": { displayProjectTitle: (title) => title || "未命名编舞" },
+    "../../utils/formatTime": { formatTime: (seconds) => String(seconds) },
+    "../../utils/confirm": { confirmAsync: async () => false },
     "../../state/useChoreography": {
       useChoreography: () => ({ state: { videoInfo: null } }),
     },
@@ -328,7 +335,8 @@ test("workflow progress and project menu expose accessible compact controls", ()
   assert.match(progress, /accessibilityRole="progressbar"/);
   assert.match(progress, /accessibilityValue=/);
   assert.match(menu, /name="more-horizontal"/);
-  assert.match(menu, /accessibilityState=\{\{ expanded \}\}/);
+  // 2026-11-28（设计稿 L-05）：分享 / 打开文件进行中，"…"按钮本身转圈并且不能再点。
+  assert.match(menu, /accessibilityState=\{\{ expanded, busy, disabled: busy \}\}/);
   assert.match(menu, /minWidth:\s*44/);
   assert.match(menu, /minHeight:\s*44/);
 });
@@ -415,20 +423,19 @@ test("analysis progress does not present a fabricated completion percentage", ()
   assert.doesNotMatch(source, /width:\s*"\d+%"/);
 });
 
-test("running analysis metrics never reuse a stored analysis result", () => {
-  const { deriveRunningAnalysisMetrics } = loadAnalysisStepExports();
-  const metrics = deriveRunningAnalysisMetrics({
-    sampledFrames: 240,
-    expectedPeople: 8,
-  });
-
-  assert.deepEqual(
-    { ...metrics },
-    {
-      sampledFrames: "分析完成后显示",
-      detectedSlots: "分析完成后显示",
-    },
-  );
+test("analysis page shows three phases instead of placeholder metrics", () => {
+  const { analysisPhases, describeAnalysisProgress, cancelAnalysisMessage, interruptionCopy } = loadAnalysisStepExports();
+  assert.equal(analysisPhases("detecting").map((phase) => phase.state).join(","), "active,todo,todo");
+  assert.equal(analysisPhases("preparing").map((phase) => phase.state).join(","), "done,active,todo");
+  assert.equal(analysisPhases("identifying").map((phase) => phase.state).join(","), "done,done,active");
+  assert.equal(describeAnalysisProgress("detecting", null), "正在逐帧找人…");
+  assert.equal(describeAnalysisProgress("detecting", 0.426), "正在逐帧找人 43%");
+  assert.match(cancelAnalysisMessage("detecting", 0.5), /50%/);
+  assert.match(cancelAnalysisMessage("identifying", null), /已经点好的编号不会保留/);
+  assert.doesNotMatch(interruptionCopy({ stage: "detecting", hasDetectionCache: false }).message, /编号/);
+  assert.match(interruptionCopy({ stage: "preparing", hasDetectionCache: true }).message, /编号没有保留/);
+  assert.equal(interruptionCopy({ stage: "preparing", hasDetectionCache: true }).restartLabel, "重新点名");
+  assert.doesNotMatch(read("src/components/workflow/AnalysisStep.tsx"), /iPhone|分析完成后显示|最多 3 次/);
   const guided = read("src/screens/GuidedProjectEditor.tsx");
   assert.doesNotMatch(guided, /autoAnalysis\?\.frames\.length/);
   assert.doesNotMatch(guided, /autoAnalysis\?\.expectedPeople/);

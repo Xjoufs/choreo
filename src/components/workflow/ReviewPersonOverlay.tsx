@@ -19,7 +19,7 @@ export default function ReviewPersonOverlay({
           key={`${label.trackId}-${label.dancerId}`}
           style={[styles.label, reviewTagPosition(label, videoRect), label.highlighted && styles.labelPicked]}
         >
-          <Text allowFontScaling={false} style={[styles.text, label.highlighted && styles.textPicked]}>{label.dancerId}</Text>
+          <Text allowFontScaling={false} numberOfLines={1} style={[styles.text, label.highlighted && styles.textPicked]}>{label.dancerId}</Text>
         </View>
       ))}
     </View>
@@ -29,8 +29,10 @@ export default function ReviewPersonOverlay({
 const styles = StyleSheet.create({
   label: {
     position: "absolute",
-    width: REVIEW_TAG_SIZE,
+    // 10–15 号两位数：最小宽度不变，按字撑开（设计稿 R-16）。
+    minWidth: REVIEW_TAG_SIZE,
     height: REVIEW_TAG_SIZE,
+    paddingHorizontal: 2,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,

@@ -15,6 +15,8 @@ const { harness, projectState, editorState, formation, find, deferred, tick } = 
 
 function dirtyState() {
   const state = projectState();
+  state.revision = 1;
+  state.savedRevision = null;
   state.choreography.formations = [formation("f1", 0)];
   state.choreography.formations[0].dancers[0].x = 99;
   return state;
@@ -142,7 +144,8 @@ for (const lifecycle of ["switch", "unmount", "cancel", "new-request"]) {
     read.resolve(older); await pending;
     const restores = h.actions.filter((action) => action.type === "RESTORE_PROJECT_DATA");
     assert.deepEqual(restores.map((action) => action.payload.project.title), lifecycle === "new-request" ? ["Newer import"] : []);
-    assert.equal(h.alerts.length, lifecycle === "new-request" ? 1 : 0);
+    // 2026-11-28（设计稿 M-10）：不带视频的作品导入后直接打开，不再弹"请重新选择原视频"。
+    assert.equal(h.alerts.length, 0);
   });
 }
 
@@ -194,20 +197,31 @@ test("F01 saved draft baseline survives hook remount and playback does not dirty
   assert.equal(actions.hasUnsavedChanges, false);
   assert.equal(await actions.confirmProjectChange(), true);
   assert.equal(next.alerts.length, 0);
-  const edited = structuredClone(saved);
-  edited.choreography.formations[0].dancers[0].x = 75;
+  const edited = choreographyReducer(saved, {
+    type: "UPDATE_FORMATION_DANCERS",
+    payload: {
+      formationId: saved.choreography.formations[0].formationId,
+      dancers: saved.choreography.formations[0].dancers.map((d, i) => (i === 0 ? { ...d, x: 75 } : d)),
+    },
+  });
   next.state = edited;
   assert.equal(next.render(next.load("src/hooks/useProjectFileActions.ts").useProjectFileActions).hasUnsavedChanges, true);
 });
 
 test("F01 edits while saving remain dirty rather than marking a newer snapshot saved", async () => {
   const h = harness(); h.state = dirtyState();
+  const { choreographyReducer } = h.load("src/state/ChoreographyContext.tsx");
   const hook = h.load("src/hooks/useProjectFileActions.ts").useProjectFileActions;
   const gate = h.gateNextWrite(); const pending = h.render(hook).save(); await tick();
-  const newer = dirtyState(); newer.choreography.formations[0].dancers[0].x = 75;
+  const newer = choreographyReducer(dirtyState(), {
+    type: "UPDATE_FORMATION_DANCERS",
+    payload: {
+      formationId: "f1",
+      dancers: dirtyState().choreography.formations[0].dancers.map((d, i) => (i === 0 ? { ...d, x: 75 } : d)),
+    },
+  });
   h.state = newer; h.render(hook); gate.resolve();
   assert.equal(await pending, true);
-  const { choreographyReducer } = h.load("src/state/ChoreographyContext.tsx");
   h.state = h.actions.reduce(choreographyReducer, newer);
   assert.equal(h.render(hook).hasUnsavedChanges, true);
   assert.equal((await h.storage.loadProject("project-a")).formations[0].dancers[0].x, 99);
@@ -279,6 +293,16 @@ test("F01 metadata-only imports are unsaved while a pristine launch remains clea
   const saved = h.actions.reduce(choreographyReducer, imported);
   h.state = saved;
   assert.equal(h.render(hook).hasUnsavedChanges, false);
-  h.state = { ...saved, choreography: { ...saved.choreography, title: "Edited title" } };
+  h.state = choreographyReducer(saved, { type: "RENAME_PROJECT", payload: "Edited title" });
   assert.equal(h.render(hook).hasUnsavedChanges, true, "title alone is an edit");
+});
+
+// 审查 C-02：找视频（旧项目还要拷贝）之后再核对一次请求还算不算数；打开作品时入口不能连点。
+test("opening a saved work re-checks the request after the video is resolved and blocks double taps", () => {
+  const source = readFileSync("app/index.tsx", "utf8");
+  const body = source.slice(source.indexOf("const loadProjectById"), source.indexOf("const featuredProject"));
+  const afterResolve = body.slice(body.indexOf("await resolveProjectVideo("));
+  assert.match(afterResolve.slice(0, afterResolve.indexOf("const videoInfo")), /request !== projectRequest\.current/);
+  assert.match(source, /const handleLoadProject = async \(id: string\) => \{\s*if \(opening\) return;/);
+  assert.equal((source.match(/disabled=\{opening\}/g) ?? []).length, 3);
 });

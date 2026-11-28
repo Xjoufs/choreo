@@ -1,6 +1,7 @@
 import AVFoundation
 import CoreGraphics
 import ExpoModulesCore
+import UIKit
 
 public class ChoreoPoseModule: Module {
   public func definition() -> ModuleDefinition {
@@ -35,6 +36,18 @@ public class ChoreoPoseModule: Module {
 
     Function("cancelDetection") { () -> Void in
       DetectionProgress.shared.cancel()
+    }
+
+    // 分析期间保持亮屏：必须在主线程设置 UIApplication.shared.isIdleTimerDisabled。
+    Function("setIdleTimerDisabled") { (disabled: Bool) -> Void in
+      let apply = {
+        UIApplication.shared.isIdleTimerDisabled = disabled
+      }
+      if Thread.isMainThread {
+        apply()
+      } else {
+        DispatchQueue.main.async(execute: apply)
+      }
     }
 
     // 任务 H：只汇报风险等级，不终止进程；降级策略由业务层决定。

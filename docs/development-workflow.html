@@ -239,6 +239,12 @@ npm.cmd run test:verification-runner</code></pre>
     <section id="latest" aria-labelledby="latest-heading">
       <h2 id="latest-heading"><span>07</span>最新验证记录</h2>
 
+<!-- record:2026-11-28-hci-fixes -->
+      <h3>2026-11-28 · 真机交互问题修复 4 批（分支 opus/hci-fixes，基于 PR 16 的 3128019d）</h3>
+      <p>时间：2026-11-28。范围：按已拍板的方案与设计稿修 40 余条交互问题——深色外观与安全区、填人数页内卡片、分析时保持亮屏（ChoreoPoseModule.swift 新增 setIdleTimerDisabled）、切后台被打断提示、返回 / 取消分析 / 取消点名确认、点名页改人数、选视频异步拷贝与统一失败弹框、校准撤销、全 App 统一倍速键、编辑页放大平移与键盘收起、同步页小屏菜单与原地重新关联、44pt 触控与 12pt 字号下限、存储改为每个作品一个键（v1→v2 全有或全无迁移）、全局单一自动保存与孤儿视频清理、示例只看不存、app.json 声明 .dance 文档类型并用 +native-intent 接收外部打开。两轮代码审查意见已全部处理。</p>
+      <p><strong>自动化：</strong><code>npm.cmd run typecheck</code> 退出 0；<code>npm.cmd test</code> 652 个，638 通过、14 跳过、0 失败；<code>npm.cmd run verify:ios-input</code> 通过。</p>
+      <p><strong>未验证：</strong><span class="pending">真机未执行</span>。下一步用 GitHub Actions 打 preview 独立包，在 iPhone / iPad 上检查：保持亮屏、切后台提示、刘海与底部横条、键盘遮挡、从微信 / AirDrop / 文件 App 打开 .dance、旧作品升级、拔耳机后播放键、iPad 横屏与分屏、系统大字号。浏览器预览本次未执行。</p>
+
 <!-- record:2026-11-25-naming-pinned-actions -->
       <h3>2026-11-25 · 点名页的「下一个时刻 / 开始识别」和「取消」固定在底部（Asia/Singapore，分支 claude/t1-lock 工作区，提交在 claude/project-thread-6he0iq）</h3>
       <p>时间：2026-11-25 下午（Asia/Singapore，UTC+8）。源码：<code>claude/project-thread-6he0iq</code>，在 <code>54764dd4</code> 之上的一条提交。① 上一条记录里留给用户决定的两件事，用户答复：小屏编辑页保持默认展开视频（不改）；点名页的主按钮可以固定。② 原始情形：393×852 的手机上第二、三次点名多一排对照小图，「下一个时刻」在一屏之外（上一条记录的截图 <code>iphone-12-step-0.png</code>）。③ 改动：<code>AnchorNamingScroll</code> 外面套一层，滚动区在上、两个按钮在下排成一行（取消在左、主按钮在右）；面板里不再重复画；能不能点仍是同一个判断（都标完且没有问题提示）。缩放 / 拖动点名画面时停住滚动的行为不变。④ 回归：<code>tests/anchorNamingZoom.test.mjs</code> 原来假设最外层就是滚动区，改动后先失败（<code>'View' !== 'ScrollView'</code>，日志在本次 <code>verify:workflow</code> 第一次运行的报告 <code>2026-11-25T08-25-33-048Z-workflow-17f81bcf</code>）；用例改成在页面里找滚动区，并新增断言「主按钮和取消在页面上、但不在滚动区里」。⑤ 自动化：<code>npm.cmd run verify:workflow</code> 与 <code>npm.cmd test</code> 的结果见提交说明（603 个用例）。⑥ 实际浏览器（Edge 无头、带触摸、mock 识别）：393×852、375×667、1194×834 三种视口重跑 <code>s20.js</code>，三次点名都能走完，截图 <code>iphone-T-naming-1.png</code>、<code>iphonese-T-naming-0.png</code> 里按钮都在底部。⑦ 真实 iPhone / iPad：未执行；底部安全区（Home 条）上按钮的留白只能在真机上看。</p>

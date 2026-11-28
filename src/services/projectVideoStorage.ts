@@ -9,13 +9,20 @@ import {
   isSafeProjectVideoMediaPath,
   PROJECT_MEDIA_DIRECTORY,
 } from "./projectVideoReference";
+import {
+  addCopyingMediaPath,
+  getActiveDraftMediaPaths,
+  getCopyingMediaPaths,
+  registerOrphanVideoCleaner,
+  removeCopyingMediaPath,
+} from "../state/activeDraftMedia";
 import { tx } from "../i18n/tx";
 
 export type ResolvedProjectVideo =
   | { status: "ready"; uri: string; mediaPath: string }
   | { status: "relink"; message: string };
 
-export function preparePickedVideo(asset: ImagePickerAsset, selectedAt: number): VideoInfo {
+export async function preparePickedVideo(asset: ImagePickerAsset, selectedAt: number): Promise<VideoInfo> {
   const extension = getSupportedProjectVideoExtension(asset.fileName) ??
     getSupportedProjectVideoExtension(asset.uri);
   if (!extension) {
@@ -32,8 +39,12 @@ export function preparePickedVideo(asset: ImagePickerAsset, selectedAt: number):
 
   const source = new File(asset.uri);
   const destination = new File(Paths.document, mediaPath);
-  // SDK 56 起 copy() 是异步的；这里要在交出路径前就复制完（失败也要在这里抛出），所以用 copySync。
-  source.copySync(destination);
+  addCopyingMediaPath(mediaPath);
+  try {
+    await source.copy(destination);
+  } finally {
+    removeCopyingMediaPath(mediaPath);
+  }
 
   return {
     ...toVideoInfo(asset, selectedAt, destination.uri),
@@ -42,11 +53,11 @@ export function preparePickedVideo(asset: ImagePickerAsset, selectedAt: number):
   };
 }
 
-export function resolveProjectVideo(
+export async function resolveProjectVideo(
   mediaPath?: string,
   legacyUri?: string,
   legacyFormat?: string,
-): ResolvedProjectVideo {
+): Promise<ResolvedProjectVideo> {
   if (mediaPath) {
     if (!isSafeProjectVideoMediaPath(mediaPath)) {
       return { status: "relink", message: tx("项目中的视频路径无效，请重新关联视频。") };
@@ -74,7 +85,12 @@ export function resolveProjectVideo(
       const directory = new Directory(Paths.document, PROJECT_MEDIA_DIRECTORY);
       directory.create({ idempotent: true, intermediates: true });
       const destination = new File(Paths.document, migratedMediaPath);
-      source.copySync(destination);
+      addCopyingMediaPath(migratedMediaPath);
+      try {
+        await source.copy(destination);
+      } finally {
+        removeCopyingMediaPath(migratedMediaPath);
+      }
 
       return { status: "ready", uri: destination.uri, mediaPath: migratedMediaPath };
     } catch {
@@ -106,3 +122,80 @@ function toVideoInfo(asset: ImagePickerAsset, selectedAt: number, uri: string): 
     selectedAt,
   };
 }
+
+function extractEntryFileName(entry: { name?: unknown; uri?: unknown }): string | null {
+  if (typeof entry.name === "string" && entry.name.length > 0) {
+    return entry.name;
+  }
+  if (typeof entry.uri === "string" && entry.uri.length > 0) {
+    const clean = entry.uri.split(/[?#]/, 1)[0];
+    const parts = clean.split(/[\\/]/).filter(Boolean);
+    return parts[parts.length - 1] ?? null;
+  }
+  return null;
+}
+
+/**
+ * 清理 choreostage-media 目录下不再被任何已存项目或当前内存草稿引用的孤儿视频文件。
+ * 单个文件删除失败或环境不支持文件系统枚举时静默跳过，不影响主流程。
+ */
+export async function cleanupOrphanProjectVideos(
+  referencedMediaPaths: Iterable<string>,
+): Promise<string[]> {
+  if (Platform.OS === "web" || typeof Directory !== "function" || !Paths?.document) {
+    return [];
+  }
+
+  const keep = new Set<string>();
+  for (const mediaPath of referencedMediaPaths) {
+    if (typeof mediaPath === "string" && isSafeProjectVideoMediaPath(mediaPath)) {
+      keep.add(mediaPath);
+    }
+  }
+  for (const mediaPath of getActiveDraftMediaPaths()) {
+    if (typeof mediaPath === "string" && isSafeProjectVideoMediaPath(mediaPath)) {
+      keep.add(mediaPath);
+    }
+  }
+  for (const mediaPath of getCopyingMediaPaths()) {
+    if (typeof mediaPath === "string" && isSafeProjectVideoMediaPath(mediaPath)) {
+      keep.add(mediaPath);
+    }
+  }
+
+  const deleted: string[] = [];
+  try {
+    const directory = new Directory(Paths.document, PROJECT_MEDIA_DIRECTORY);
+    if (!directory.exists || typeof directory.list !== "function") {
+      return deleted;
+    }
+
+    for (const entry of directory.list()) {
+      if (!entry || entry instanceof Directory) continue;
+      if (typeof (entry as { delete?: unknown }).delete !== "function") continue;
+      const fileName = extractEntryFileName(entry as { name?: unknown; uri?: unknown });
+      if (!fileName) continue;
+      const mediaPath = `${PROJECT_MEDIA_DIRECTORY}/${fileName}`;
+      if (
+        !isSafeProjectVideoMediaPath(mediaPath) ||
+        keep.has(mediaPath) ||
+        getActiveDraftMediaPaths().has(mediaPath) ||
+        getCopyingMediaPaths().has(mediaPath)
+      ) {
+        continue;
+      }
+      try {
+        await Promise.resolve((entry as File).delete());
+        deleted.push(mediaPath);
+      } catch {
+        // Ignore locked/already-deleted individual files.
+      }
+    }
+  } catch {
+    return deleted;
+  }
+
+  return deleted;
+}
+
+registerOrphanVideoCleaner(cleanupOrphanProjectVideos);

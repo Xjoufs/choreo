@@ -1,20 +1,38 @@
 import { Feather } from "@expo/vector-icons";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import {
   STUDIO_COLORS,
   STUDIO_RADIUS,
   STUDIO_SPACE,
+  STUDIO_TOUCH,
+  STUDIO_TYPE,
 } from "../../constants/theme";
 import { useChoreography } from "../../state/useChoreography";
+import { displayProjectTitle } from "../../i18n/displayNames";
 import { tx } from "../../i18n/tx";
+import { formatTime } from "../../utils/formatTime";
+import { confirmAsync } from "../../utils/confirm";
+
+export type AnalysisStage = "detecting" | "preparing" | "identifying";
+
+/** 分析被系统打断（App 进过后台、原生检测停了）。 */
+export interface AnalysisInterruption {
+  stage: AnalysisStage;
+  /** 逐帧找人的结果还在：重新开始时直接点名，不重跑逐帧找人。 */
+  hasDetectionCache: boolean;
+}
 
 export interface AnalysisStepProps {
-  engineLabel: string;
-  /** 新流程的阶段与检测进度（0..1）；旧流程不传。 */
-  stage?: "detecting" | "preparing" | "identifying" | null;
+  /** 识别引擎名（调试信息，页面上不再显示；留着给日志和设置页）。 */
+  engineLabel?: string;
+  stage?: AnalysisStage | null;
+  /** 逐帧找人的进度 0..1；还没有时为 null。 */
   progress?: number | null;
   onCancel: () => void;
+  interrupted?: AnalysisInterruption | null;
+  onRestart?: () => void;
+  onBackToVideo?: () => void;
 }
 
 export function describeAnalysisProgress(
@@ -23,127 +41,164 @@ export function describeAnalysisProgress(
 ): string {
   if (stage === "detecting") {
     return typeof progress === "number" && Number.isFinite(progress)
-      ? tx("正在逐帧找人 {0}%", Math.round(Math.max(0, Math.min(1, progress)) * 100))
-      : tx("正在逐帧找人");
+      ? tx("正在逐帧找人 {0}%", percentOf(progress))
+      : tx("正在逐帧找人…");
   }
-  if (stage === "preparing") return tx("正在准备点名的画面（可能要十几秒，可以随时取消）");
-  if (stage === "identifying") return tx("正在推断每个人的编号（可能要十几秒，可以随时取消）");
+  if (stage === "preparing") return tx("正在准备点名画面…");
+  if (stage === "identifying") return tx("正在推断每个人的编号，通常十几秒");
   return tx("分析进行中");
 }
 
-interface StoredAnalysisMetrics {
-  sampledFrames: number;
-  expectedPeople: number;
+function percentOf(progress: number): number {
+  return Math.round(Math.max(0, Math.min(1, progress)) * 100);
 }
 
-export function deriveRunningAnalysisMetrics(
-  _storedAnalysis?: StoredAnalysisMetrics,
-) {
+export type PhaseState = "done" | "active" | "todo";
+
+/** 三段进度条：逐帧找人 → 点名 → 推断编号。准备点名画面时，第 1 段已完成、第 2 段进行中。 */
+export function analysisPhases(stage: AnalysisStepProps["stage"]): Array<{ label: string; state: PhaseState }> {
+  const active = stage === "identifying" ? 2 : stage === "preparing" ? 1 : 0;
+  return [tx("逐帧找人"), tx("点名"), tx("推断编号")].map((label, index) => ({
+    label,
+    state: index < active ? "done" : index === active ? "active" : "todo",
+  }));
+}
+
+/** "取消分析"前确认框的说明（设计稿第七节确认表）。 */
+export function cancelAnalysisMessage(stage: AnalysisStepProps["stage"], progress: number | null | undefined): string {
+  if (stage === "preparing" || stage === "identifying") {
+    return tx("已经点好的编号不会保留。留在这一页重新开始，不用再等逐帧找人。");
+  }
+  return typeof progress === "number" && Number.isFinite(progress)
+    ? tx("逐帧找人已完成 {0}%，取消后要从头再来。", percentOf(progress))
+    : tx("正在逐帧找人，取消后要从头再来。");
+}
+
+/** 被打断提示卡的说明和按钮。 */
+export function interruptionCopy(interrupted: AnalysisInterruption): { message: string; restartLabel: string } {
+  const reason = tx("刚才切出应用、接电话或锁屏时，系统暂停了分析。");
+  const afterNaming = interrupted.stage !== "detecting";
   return {
-    sampledFrames: tx("分析完成后显示"),
-    detectedSlots: tx("分析完成后显示"),
-  } as const;
+    message: afterNaming ? `${reason}${tx("已经点好的编号没有保留。")}` : reason,
+    restartLabel: interrupted.hasDetectionCache ? tx("重新点名") : tx("重新开始分析"),
+  };
 }
 
 export default function AnalysisStep({
-  engineLabel,
   stage,
   progress,
   onCancel,
+  interrupted = null,
+  onRestart,
+  onBackToVideo,
 }: AnalysisStepProps) {
   const { state } = useChoreography();
-  const filename = state.videoInfo?.uri.split("/").pop() ?? tx("当前视频");
-  const metrics = deriveRunningAnalysisMetrics();
+  const title = displayProjectTitle(state.choreography.title);
+  const duration = state.videoInfo?.duration;
+  const heading = typeof duration === "number" && duration > 0 ? `${title} · ${formatTime(duration, { padMinutes: true })}` : title;
 
-  return (
-    <View style={styles.container}>
-      <View style={styles.reference}>
-        <Feather name="video" size={24} color={STUDIO_COLORS.accent} />
-        <View style={styles.referenceCopy}>
-          <Text style={styles.referenceLabel}>{tx("正在分析")}</Text>
-          <Text numberOfLines={1} style={styles.referenceName}>{filename}</Text>
+  const askCancel = async () => {
+    const leave = await confirmAsync({
+      title: tx("放弃这次分析？"),
+      message: cancelAnalysisMessage(stage, progress),
+      cancelText: tx("继续分析"),
+      confirmText: tx("放弃分析"),
+      destructive: true,
+    });
+    if (leave) onCancel();
+  };
+
+  if (interrupted) {
+    const copy = interruptionCopy(interrupted);
+    return (
+      <ScrollView contentContainerStyle={styles.container}>
+        <Text numberOfLines={1} style={styles.heading}>{heading}</Text>
+        <View accessibilityRole="alert" style={styles.card}>
+          <Feather name="pause-circle" size={28} color={STUDIO_COLORS.warning} />
+          <Text style={styles.title}>{tx("分析被打断了")}</Text>
+          <Text style={styles.subtitle}>{copy.message}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={copy.restartLabel} onPress={onRestart}
+            style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}>
+            <Text style={styles.primaryText}>{copy.restartLabel}</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={tx("回到视频")} onPress={onBackToVideo}
+            style={({ pressed }) => [styles.cancelButton, pressed && styles.pressed]}>
+            <Text style={styles.cancelText}>{tx("回到视频")}</Text>
+          </Pressable>
         </View>
+      </ScrollView>
+    );
+  }
+
+  const phases = analysisPhases(stage);
+  return (
+    <ScrollView contentContainerStyle={styles.container}>
+      <Text numberOfLines={1} style={styles.heading}>{heading}</Text>
+      <Text style={styles.title}>{tx("正在分析")}</Text>
+
+      <View accessibilityRole="progressbar" accessibilityLabel={describeAnalysisProgress(stage, progress)} style={styles.phases}>
+        {phases.map((phase, index) => (
+          <View key={phase.label} style={styles.phase}>
+            <View style={[styles.phaseBar, phase.state === "done" && styles.phaseDone, phase.state === "active" && styles.phaseActive]} />
+            <View style={styles.phaseLabelRow}>
+              {phase.state === "done" ? <Feather name="check" size={14} color={STUDIO_COLORS.success} /> : null}
+              <Text numberOfLines={1} style={[styles.phaseLabel, phase.state === "active" && styles.phaseLabelActive]}>
+                {`${index + 1} ${phase.label}`}
+              </Text>
+            </View>
+          </View>
+        ))}
+      </View>
+
+      <View style={styles.progressRow}>
         <ActivityIndicator color={STUDIO_COLORS.accent} />
-      </View>
-
-      <View style={styles.content}>
-        <Text style={styles.eyebrow}>{tx("分析")}</Text>
-        <Text style={styles.title}>{tx("正在识别队形")}</Text>
-        <Text style={styles.subtitle}>{tx("一共三步：逐帧找人（约一分钟）→ 你来点名（最多 3 次）→ 推断编号。请留在这个页面、不要锁屏；找完人以后需要你回来点名。结果会先进入复核，不会直接替换现有队形。")}</Text>
-
-        <View style={styles.metrics}>
-          <Metric label={tx("识别引擎")} value={engineLabel} />
-          <Metric label={tx("已采样画面")} value={metrics.sampledFrames} />
-          <Metric label={tx("检测到的位置")} value={metrics.detectedSlots} />
-        </View>
-
-        <View accessibilityRole="progressbar" accessibilityLabel={tx("队形分析进行中")} style={styles.progressRow}>
-          <ActivityIndicator color={STUDIO_COLORS.accent} />
+        <View style={styles.progressCopy}>
           <Text style={styles.progressText}>{describeAnalysisProgress(stage, progress)}</Text>
+          {stage === "detecting" || !stage ? <Text style={styles.progressNote}>{tx("通常 1 分钟左右，视频越长越久")}</Text> : null}
         </View>
-
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={tx("取消分析")}
-          style={({ pressed }) => [styles.cancelButton, pressed && styles.pressed]}
-          onPress={onCancel}
-        >
-          <Text style={styles.cancelText}>{tx("取消分析")}</Text>
-        </Pressable>
       </View>
-    </View>
-  );
-}
 
-function Metric({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={styles.metric}>
-      <Text style={styles.metricLabel}>{label}</Text>
-      <Text style={styles.metricValue}>{value}</Text>
-    </View>
+      <Text style={styles.subtitle}>{tx("分析期间屏幕会保持亮着，请留在这个页面。找完人以后要你来点名：通常 3 次，画面不清楚时最多 6 次。结果先进入复核，不会直接替换现有队形。")}</Text>
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={tx("取消分析")}
+        style={({ pressed }) => [styles.cancelButton, pressed && styles.pressed]}
+        onPress={() => void askCancel()}
+      >
+        <Text style={styles.cancelText}>{tx("取消分析")}</Text>
+      </Pressable>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  // iPad 上不铺满：最多 720 宽、居中（手机上 maxWidth 把它压回屏幕宽）。
-  container: { flex: 1, width: 720, maxWidth: "100%", alignSelf: "center", padding: STUDIO_SPACE.md, gap: STUDIO_SPACE.lg },
-  reference: {
-    maxHeight: 112,
-    minHeight: 88,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: STUDIO_SPACE.sm,
-    padding: STUDIO_SPACE.md,
-    borderWidth: 1,
-    borderColor: STUDIO_COLORS.hairline,
-    borderRadius: STUDIO_RADIUS.compact,
-    backgroundColor: STUDIO_COLORS.surface,
-  },
-  referenceCopy: { flex: 1, gap: STUDIO_SPACE.xxs },
-  referenceLabel: { color: STUDIO_COLORS.text, fontSize: 13, fontWeight: "800" },
-  referenceName: { color: STUDIO_COLORS.muted, fontSize: 11 },
-  content: { flex: 1, justifyContent: "center", gap: STUDIO_SPACE.sm },
-  eyebrow: { color: STUDIO_COLORS.accent, fontSize: 12, fontWeight: "800" },
+  // iPad 上不铺满：最多 720 宽、居中（手机上 maxWidth 把它压回屏幕宽）。小屏和大字号时整页可以滚动，"取消分析"总能点到。
+  container: { flexGrow: 1, justifyContent: "center", width: 720, maxWidth: "100%", alignSelf: "center", padding: STUDIO_SPACE.md, gap: STUDIO_SPACE.md },
+  heading: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.label, fontWeight: "700" },
   title: { color: STUDIO_COLORS.text, fontSize: 24, fontWeight: "800" },
-  subtitle: { color: STUDIO_COLORS.muted, fontSize: 13, lineHeight: 20 },
-  metrics: {
-    marginTop: STUDIO_SPACE.sm,
-    gap: STUDIO_SPACE.xs,
-    padding: STUDIO_SPACE.md,
-    borderRadius: STUDIO_RADIUS.compact,
-    backgroundColor: STUDIO_COLORS.surface,
+  subtitle: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.body, lineHeight: 21 },
+  phases: { flexDirection: "row", gap: STUDIO_SPACE.xs },
+  phase: { flex: 1, gap: STUDIO_SPACE.xxs },
+  phaseBar: { height: 6, borderRadius: 3, backgroundColor: STUDIO_COLORS.raised },
+  phaseDone: { backgroundColor: STUDIO_COLORS.success },
+  phaseActive: { backgroundColor: STUDIO_COLORS.accent },
+  phaseLabelRow: { flexDirection: "row", alignItems: "center", gap: 2 },
+  phaseLabel: { flexShrink: 1, color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, fontWeight: "700" },
+  phaseLabelActive: { color: STUDIO_COLORS.text },
+  progressRow: { minHeight: STUDIO_TOUCH.min, flexDirection: "row", alignItems: "center", gap: STUDIO_SPACE.sm },
+  progressCopy: { flex: 1, gap: 2 },
+  progressText: { color: STUDIO_COLORS.text, fontSize: STUDIO_TYPE.body, fontWeight: "700" },
+  progressNote: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption },
+  card: {
+    gap: STUDIO_SPACE.sm, padding: STUDIO_SPACE.lg, borderRadius: STUDIO_RADIUS.compact,
+    borderWidth: 1, borderColor: STUDIO_COLORS.hairline, backgroundColor: STUDIO_COLORS.surface,
   },
-  metric: { flexDirection: "row", justifyContent: "space-between", gap: STUDIO_SPACE.md },
-  metricLabel: { color: STUDIO_COLORS.muted, fontSize: 12 },
-  metricValue: { color: STUDIO_COLORS.text, fontSize: 13, fontWeight: "800" },
-  progressRow: {
-    minHeight: 44,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: STUDIO_SPACE.xs,
+  primaryButton: {
+    minHeight: 48, alignItems: "center", justifyContent: "center", marginTop: STUDIO_SPACE.xs,
+    borderRadius: STUDIO_RADIUS.control, backgroundColor: STUDIO_COLORS.accentFill,
   },
-  progressText: { color: STUDIO_COLORS.muted, fontSize: 12, fontWeight: "700" },
+  primaryText: { color: STUDIO_COLORS.onAccent, fontSize: STUDIO_TYPE.body, fontWeight: "800" },
   cancelButton: {
     minHeight: 48,
     alignItems: "center",
@@ -153,6 +208,6 @@ const styles = StyleSheet.create({
     borderColor: STUDIO_COLORS.hairline,
     borderRadius: STUDIO_RADIUS.control,
   },
-  cancelText: { color: STUDIO_COLORS.text, fontSize: 14, fontWeight: "800" },
+  cancelText: { color: STUDIO_COLORS.text, fontSize: STUDIO_TYPE.body, fontWeight: "800" },
   pressed: { opacity: 0.72 },
 });

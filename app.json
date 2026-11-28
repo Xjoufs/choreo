@@ -4,7 +4,7 @@
     "slug": "choreo-stage",
     "version": "0.1.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "dark",
     "scheme": "dance-choreography",
     "platforms": [
       "ios",
@@ -17,7 +17,7 @@
       "assets/*"
     ],
     "splash": {
-      "backgroundColor": "#f7f8f7"
+      "backgroundColor": "#090A0F"
     },
     "ios": {
       "supportsTablet": true,
@@ -25,7 +25,32 @@
       "bundleIdentifier": "com.choreostage.app",
       "infoPlist": {
         "NSPhotoLibraryUsageDescription": "ChoreoStage needs access to your photo library to select dance videos",
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "CFBundleDocumentTypes": [
+          {
+            "CFBundleTypeName": "ChoreoStage Project",
+            "LSHandlerRank": "Owner",
+            "LSItemContentTypes": [
+              "com.choreostage.dance"
+            ]
+          }
+        ],
+        "UTExportedTypeDeclarations": [
+          {
+            "UTTypeIdentifier": "com.choreostage.dance",
+            "UTTypeDescription": "ChoreoStage Project",
+            "UTTypeConformsTo": [
+              "public.json",
+              "public.data"
+            ],
+            "UTTypeTagSpecification": {
+              "public.filename-extension": [
+                "dance"
+              ]
+            }
+          }
+        ],
+        "LSSupportsOpeningDocumentsInPlace": false
       }
     },
     "plugins": [

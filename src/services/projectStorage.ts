@@ -1,4 +1,4 @@
-/** T-019: Project storage service — save, load, export, import. */
+/** T-019: Project storage service — save, load, export, import (v2 per-project keys + v1 all-or-nothing migration). */
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { DanceProjectFile } from "../types/project";
@@ -9,46 +9,305 @@ import { getProjectDancerCount } from "../utils/formationLayout";
 import { normalizeNativePoseAnalysisResponse } from "./storedAnalysisNormalization";
 import type { AutoFormationAnalysisRun, NativePoseEngine } from "../types/nativePose";
 import { isSafeProjectVideoMediaPath } from "./projectVideoReference";
+import { getOrphanVideoCleaner } from "../state/activeDraftMedia";
+
+async function runOrphanVideoCleanup(referencedMediaPaths: Iterable<string>): Promise<string[]> {
+  let cleaner = getOrphanVideoCleaner();
+  if (!cleaner) {
+    try {
+      // Lazy load so pure-Node tests importing serialization helpers do not load expo-file-system.
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const mod = require("./projectVideoStorage") as {
+        cleanupOrphanProjectVideos?: (paths: Iterable<string>) => Promise<string[]>;
+      };
+      cleaner = mod.cleanupOrphanProjectVideos ?? getOrphanVideoCleaner();
+    } catch {
+      return [];
+    }
+  }
+  return cleaner ? cleaner(referencedMediaPaths) : [];
+}
 
 /* ─── Storage backend ────────────────────────────────────── */
 
-const STORAGE_KEY = "choreostage.projects.v1";
+const LEGACY_STORAGE_KEY = "choreostage.projects.v1";
+const PROJECT_INDEX_KEY = "choreostage.projects.index.v2";
+const PROJECT_RECORD_KEY_PREFIX = "choreostage.project.";
+const PROJECT_RECORD_KEY_SUFFIX = ".v2";
 
-const projectStore: Map<string, string> = new Map();
-const projectList: SavedProjectEntry[] = [];
-let hydrated = false;
-let hydratePromise: Promise<void> | null = null;
-let writeQueue: Promise<void> = Promise.resolve();
+export type StorageMigrationStatus = "none" | "migrated" | "pending-retry";
+
+function projectRecordKey(id: string): string {
+  return `${PROJECT_RECORD_KEY_PREFIX}${id}${PROJECT_RECORD_KEY_SUFFIX}`;
+}
 
 interface PersistedProjectStore {
   entries: SavedProjectEntry[];
   records: Record<string, string>;
 }
 
-async function hydrateStore() {
+interface PersistedV2IndexEntry extends SavedProjectEntry {
+  formationCount: number;
+  thumbnailPath: string | null;
+  mediaPath?: string | null;
+  summary: SavedProjectListEntry["summary"];
+}
+
+interface PersistedV2Index {
+  version: 2;
+  entries: PersistedV2IndexEntry[];
+}
+
+const projectIndex: PersistedV2IndexEntry[] = [];
+const legacyRecords: Map<string, string> = new Map();
+let activeMode: "v2" | "v1" = "v2";
+let migrationStatus: StorageMigrationStatus = "none";
+let hydrated = false;
+let hydratePromise: Promise<void> | null = null;
+let writeQueue: Promise<void> = Promise.resolve();
+
+function extractSafeMediaPath(file: DanceProjectFile | null, rawJson?: string): string | null {
+  const fromFile = file?.video?.mediaPath;
+  if (typeof fromFile === "string" && isSafeProjectVideoMediaPath(fromFile)) {
+    return fromFile;
+  }
+  if (!file && typeof rawJson === "string") {
+    const match = rawJson.match(/choreostage-media\/video-\d+\.(?:mp4|mov|m4v)/i);
+    if (match && isSafeProjectVideoMediaPath(match[0])) {
+      return match[0];
+    }
+  }
+  return null;
+}
+
+function buildIndexEntryFromFile(
+  id: string,
+  file: DanceProjectFile | null,
+  fallback?: SavedProjectEntry,
+  rawJson?: string,
+): PersistedV2IndexEntry {
+  if (!file) {
+    return {
+      id,
+      title: fallback?.title ?? "",
+      savedAt: fallback?.savedAt ?? new Date().toISOString(),
+      dancerCount: fallback?.dancerCount ?? 0,
+      hasVideo: fallback?.hasVideo ?? false,
+      hasCalibration: fallback?.hasCalibration ?? false,
+      formationCount: 0,
+      thumbnailPath: null,
+      mediaPath: extractSafeMediaPath(null, rawJson),
+      summary: {
+        formation: null,
+        hasFormations: false,
+        hasPreview: false,
+        unreadable: true,
+      },
+    };
+  }
+
+  const current = file.formations ?? [];
+  const preview = file.analysisPreview?.formations ?? [];
+  const formations = current.length > 0 ? current : preview;
+  const formation = [...formations].sort((a, b) => a.videoTime - b.videoTime)[0] ?? null;
+
+  return {
+    id,
+    title: file.project.title,
+    savedAt: file.modifiedAt ?? fallback?.savedAt ?? new Date().toISOString(),
+    dancerCount: getProjectDancerCount({ formations }),
+    hasVideo: file.video !== null,
+    hasCalibration: file.calibration?.calibrated ?? false,
+    formationCount: formations.length,
+    thumbnailPath: null,
+    mediaPath: extractSafeMediaPath(file),
+    summary: {
+      formation,
+      hasFormations: current.length > 0,
+      hasPreview: preview.length > 0,
+      unreadable: false,
+    },
+  };
+}
+
+function buildIndexEntryFromRaw(entry: SavedProjectEntry, rawJson: string | undefined): PersistedV2IndexEntry {
+  const file = typeof rawJson === "string" ? importProjectJSON(rawJson) : null;
+  if (!file) {
+    return buildIndexEntryFromFile(entry.id, null, entry, rawJson);
+  }
+  const built = buildIndexEntryFromFile(entry.id, file, entry, rawJson);
+  return {
+    ...built,
+    title: entry.title || built.title,
+    savedAt: entry.savedAt ?? built.savedAt,
+  };
+}
+
+function toLegacyEntry(entry: PersistedV2IndexEntry): SavedProjectEntry {
+  return {
+    id: entry.id,
+    title: entry.title,
+    savedAt: entry.savedAt,
+    dancerCount: entry.dancerCount,
+    hasVideo: entry.hasVideo,
+    hasCalibration: entry.hasCalibration,
+  };
+}
+
+function toPublicListEntry(entry: PersistedV2IndexEntry): SavedProjectListEntry {
+  return {
+    id: entry.id,
+    title: entry.title,
+    savedAt: entry.savedAt,
+    dancerCount: entry.dancerCount,
+    hasVideo: entry.hasVideo,
+    hasCalibration: entry.hasCalibration,
+    formationCount: entry.formationCount,
+    thumbnailPath: entry.thumbnailPath,
+    summary: {
+      formation: entry.summary.formation,
+      hasFormations: entry.summary.hasFormations,
+      hasPreview: entry.summary.hasPreview,
+      unreadable: entry.summary.unreadable,
+    },
+  };
+}
+
+function parseLegacyStore(raw: string): PersistedProjectStore {
+  const data = JSON.parse(raw) as PersistedProjectStore;
+  if (
+    !data || typeof data !== "object" ||
+    !Array.isArray(data.entries) ||
+    !data.entries.every((entry) => entry && typeof entry === "object" &&
+      typeof entry.id === "string" && typeof entry.title === "string") ||
+    !data.records || typeof data.records !== "object" || Array.isArray(data.records) ||
+    !Object.values(data.records).every((json) => typeof json === "string")
+  ) {
+    throw new Error("Saved project storage is invalid; existing data has been preserved.");
+  }
+  return data;
+}
+
+function parseV2Index(raw: string): PersistedV2Index {
+  const data = JSON.parse(raw) as PersistedV2Index;
+  if (
+    !data || typeof data !== "object" ||
+    data.version !== 2 ||
+    !Array.isArray(data.entries) ||
+    !data.entries.every((entry) =>
+      entry && typeof entry === "object" &&
+      typeof entry.id === "string" &&
+      typeof entry.title === "string" &&
+      entry.summary && typeof entry.summary === "object")
+  ) {
+    throw new Error("Saved project storage is invalid; existing data has been preserved.");
+  }
+  return data;
+}
+
+function serializeV2Index(entries: PersistedV2IndexEntry[]): string {
+  const payload: PersistedV2Index = { version: 2, entries };
+  return JSON.stringify(payload);
+}
+
+async function removeStorageKey(key: string): Promise<void> {
+  if (typeof AsyncStorage.removeItem === "function") {
+    await AsyncStorage.removeItem(key);
+  }
+}
+
+async function attemptMigrateV1ToV2(
+  legacyData: PersistedProjectStore,
+): Promise<{ ok: true; entries: PersistedV2IndexEntry[] } | { ok: false }> {
+  const entries = legacyData.entries.map((entry) =>
+    buildIndexEntryFromRaw(entry, legacyData.records[entry.id]),
+  );
+  const writtenKeys: string[] = [];
+
+  try {
+    for (const [id, rawJson] of Object.entries(legacyData.records)) {
+      const key = projectRecordKey(id);
+      await AsyncStorage.setItem(key, rawJson);
+      writtenKeys.push(key);
+      const readBack = await AsyncStorage.getItem(key);
+      if (readBack !== rawJson) {
+        throw new Error(`Migration verification failed for project ${id}`);
+      }
+    }
+
+    const indexJson = serializeV2Index(entries);
+    await AsyncStorage.setItem(PROJECT_INDEX_KEY, indexJson);
+    writtenKeys.push(PROJECT_INDEX_KEY);
+    const verifiedIndex = await AsyncStorage.getItem(PROJECT_INDEX_KEY);
+    if (verifiedIndex !== indexJson) {
+      throw new Error("Migration verification failed for project index");
+    }
+
+    if (typeof AsyncStorage.removeItem !== "function") {
+      throw new Error("AsyncStorage.removeItem is unavailable");
+    }
+    await AsyncStorage.removeItem(LEGACY_STORAGE_KEY);
+    return { ok: true, entries };
+  } catch {
+    for (const key of writtenKeys) {
+      try {
+        await removeStorageKey(key);
+      } catch {
+        // Best-effort rollback; v1 remains authoritative on next boot.
+      }
+    }
+    return { ok: false };
+  }
+}
+
+async function hydrateStore(): Promise<void> {
   if (hydrated) return;
   if (hydratePromise) return hydratePromise;
 
   hydratePromise = (async () => {
     try {
-      const raw = await AsyncStorage.getItem(STORAGE_KEY);
-      const data = (raw === null ? { entries: [], records: {} } : JSON.parse(raw)) as PersistedProjectStore;
-      if (
-        !data || typeof data !== "object" ||
-        !Array.isArray(data.entries) ||
-        !data.entries.every((entry) => entry && typeof entry === "object" &&
-          typeof entry.id === "string" && typeof entry.title === "string") ||
-        !data.records || typeof data.records !== "object" || Array.isArray(data.records) ||
-        !Object.values(data.records).every((json) => typeof json === "string")
-      ) {
-        throw new Error("Saved project storage is invalid; existing data has been preserved.");
+      const legacyRaw = await AsyncStorage.getItem(LEGACY_STORAGE_KEY);
+      if (legacyRaw !== null) {
+        const legacyData = parseLegacyStore(legacyRaw);
+        const migrated = await attemptMigrateV1ToV2(legacyData);
+        if (migrated.ok) {
+          projectIndex.splice(0, projectIndex.length, ...migrated.entries);
+          legacyRecords.clear();
+          activeMode = "v2";
+          migrationStatus = "migrated";
+          hydrated = true;
+          return;
+        }
+
+        const fallbackEntries = legacyData.entries.map((entry) =>
+          buildIndexEntryFromRaw(entry, legacyData.records[entry.id]),
+        );
+        projectIndex.splice(0, projectIndex.length, ...fallbackEntries);
+        legacyRecords.clear();
+        Object.entries(legacyData.records).forEach(([id, json]) => {
+          legacyRecords.set(id, json);
+        });
+        activeMode = "v1";
+        migrationStatus = "pending-retry";
+        hydrated = true;
+        return;
       }
 
-      projectList.splice(0, projectList.length, ...data.entries);
-      projectStore.clear();
-      Object.entries(data.records).forEach(([id, json]) => {
-        projectStore.set(id, json);
-      });
+      const indexRaw = await AsyncStorage.getItem(PROJECT_INDEX_KEY);
+      if (indexRaw === null) {
+        projectIndex.splice(0, projectIndex.length);
+        legacyRecords.clear();
+        activeMode = "v2";
+        migrationStatus = "none";
+        hydrated = true;
+        return;
+      }
+
+      const parsedIndex = parseV2Index(indexRaw);
+      projectIndex.splice(0, projectIndex.length, ...parsedIndex.entries);
+      legacyRecords.clear();
+      activeMode = "v2";
+      migrationStatus = "none";
       hydrated = true;
     } finally {
       hydratePromise = null;
@@ -58,17 +317,79 @@ async function hydrateStore() {
   return hydratePromise;
 }
 
-async function persistStore(data: PersistedProjectStore) {
-  await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-  projectList.splice(0, projectList.length, ...data.entries);
-  projectStore.clear();
-  Object.entries(data.records).forEach(([id, json]) => projectStore.set(id, json));
-}
-
 function enqueueWrite<T>(write: () => Promise<T>): Promise<T> {
   const result = writeQueue.then(write);
   writeQueue = result.then(() => undefined, () => undefined);
   return result;
+}
+
+function collectReferencedVideoMediaPathsLocked(): Set<string> {
+  const referenced = new Set<string>();
+  for (const entry of projectIndex) {
+    if (typeof entry.mediaPath === "string" && isSafeProjectVideoMediaPath(entry.mediaPath)) {
+      referenced.add(entry.mediaPath);
+    }
+  }
+  return referenced;
+}
+
+export function getStorageMigrationStatus(): StorageMigrationStatus {
+  return migrationStatus;
+}
+
+export async function retryStorageMigration(): Promise<boolean> {
+  return enqueueWrite(async () => {
+    try {
+      if (!hydrated) {
+        await hydrateStore();
+      }
+      if (migrationStatus !== "pending-retry" || activeMode !== "v1") {
+        return true;
+      }
+      const legacyRaw = await AsyncStorage.getItem(LEGACY_STORAGE_KEY);
+      if (legacyRaw === null) {
+        activeMode = "v2";
+        migrationStatus = "migrated";
+        legacyRecords.clear();
+        return true;
+      }
+      const legacyData = parseLegacyStore(legacyRaw);
+      const migrated = await attemptMigrateV1ToV2(legacyData);
+      if (!migrated.ok) {
+        return false;
+      }
+      projectIndex.splice(0, projectIndex.length, ...migrated.entries);
+      legacyRecords.clear();
+      activeMode = "v2";
+      migrationStatus = "migrated";
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
+export async function getAllReferencedVideoMediaPaths(): Promise<Set<string>> {
+  await hydrateStore();
+  return collectReferencedVideoMediaPathsLocked();
+}
+
+export async function cleanupUnusedProjectVideos(
+  extraKeepMediaPaths?: Iterable<string>,
+): Promise<string[]> {
+  const extraKeep = extraKeepMediaPaths ? [...extraKeepMediaPaths] : undefined;
+  return enqueueWrite(async () => {
+    await hydrateStore();
+    const referenced = collectReferencedVideoMediaPathsLocked();
+    if (extraKeep) {
+      for (const path of extraKeep) {
+        if (typeof path === "string" && isSafeProjectVideoMediaPath(path)) {
+          referenced.add(path);
+        }
+      }
+    }
+    return runOrphanVideoCleanup(referenced);
+  });
 }
 
 /* ─── Serialization ─────────────────────────────────────── */
@@ -363,6 +684,8 @@ export interface SavedProjectEntry {
   dancerCount: number;
   hasVideo: boolean;
   hasCalibration: boolean;
+  formationCount?: number;
+  thumbnailPath?: string | null;
 }
 
 export interface SavedProjectListEntry extends SavedProjectEntry {
@@ -384,23 +707,63 @@ export async function saveProject(
   return enqueueWrite(async () => {
     await hydrateStore();
     const projectFile = JSON.parse(snapshot) as DanceProjectFile;
-    const existing = projectStore.get(id);
-    if (existing) {
-      const previous = JSON.parse(existing) as DanceProjectFile;
-      projectFile.createdAt = previous.createdAt ?? projectFile.createdAt;
+    const previousEntry = projectIndex.find((project) => project.id === id);
+    const previousMediaPath = previousEntry?.mediaPath ?? null;
+
+    const existingRaw = activeMode === "v1"
+      ? (legacyRecords.get(id) ?? null)
+      : await AsyncStorage.getItem(projectRecordKey(id));
+    if (existingRaw) {
+      try {
+        const previous = JSON.parse(existingRaw) as DanceProjectFile;
+        projectFile.createdAt = previous.createdAt ?? projectFile.createdAt;
+      } catch {
+        // Previous record was unreadable; keep current createdAt.
+      }
     }
-    const entry: SavedProjectEntry = {
-      id,
-      title: projectFile.project.title,
-      savedAt: projectFile.modifiedAt,
-      dancerCount: projectFile.project.dancerCount,
-      hasVideo: projectFile.video !== null,
-      hasCalibration: projectFile.calibration?.calibrated ?? false,
-    };
-    await persistStore({
-      entries: [entry, ...projectList.filter((project) => project.id !== id)],
-      records: { ...Object.fromEntries(projectStore), [id]: JSON.stringify(projectFile) },
-    });
+
+    const finalJson = JSON.stringify(projectFile);
+    const indexEntry = buildIndexEntryFromFile(id, projectFile);
+    const nextEntries = [indexEntry, ...projectIndex.filter((project) => project.id !== id)];
+
+    if (activeMode === "v1") {
+      const nextRecords = { ...Object.fromEntries(legacyRecords), [id]: finalJson };
+      const payload: PersistedProjectStore = {
+        entries: nextEntries.map(toLegacyEntry),
+        records: nextRecords,
+      };
+      await AsyncStorage.setItem(LEGACY_STORAGE_KEY, JSON.stringify(payload));
+      projectIndex.splice(0, projectIndex.length, ...nextEntries);
+      legacyRecords.set(id, finalJson);
+    } else {
+      const recKey = projectRecordKey(id);
+      await AsyncStorage.setItem(recKey, finalJson);
+      try {
+        await AsyncStorage.setItem(PROJECT_INDEX_KEY, serializeV2Index(nextEntries));
+      } catch (error) {
+        try {
+          if (existingRaw !== null) {
+            await AsyncStorage.setItem(recKey, existingRaw);
+          } else {
+            await removeStorageKey(recKey);
+          }
+        } catch {
+          // Best-effort rollback of per-project record.
+        }
+        throw error;
+      }
+      projectIndex.splice(0, projectIndex.length, ...nextEntries);
+    }
+
+    const nextMediaPath = indexEntry.mediaPath ?? null;
+    if (previousMediaPath && previousMediaPath !== nextMediaPath) {
+      try {
+        await runOrphanVideoCleanup(collectReferencedVideoMediaPathsLocked());
+      } catch {
+        // Never fail a completed save due to orphan cleanup.
+      }
+    }
+
     return id;
   });
 }
@@ -408,41 +771,52 @@ export async function saveProject(
 export async function loadProject(id: string): Promise<DanceProjectFile | null> {
   await hydrateStore();
 
-  const json = projectStore.get(id);
+  const json = activeMode === "v1"
+    ? (legacyRecords.get(id) ?? null)
+    : await AsyncStorage.getItem(projectRecordKey(id));
   if (!json) return null;
   return importProjectJSON(json);
 }
 
 export async function getProjectList(): Promise<SavedProjectListEntry[]> {
   await hydrateStore();
-  return projectList.map((entry) => {
-    const json = projectStore.get(entry.id);
-    const file = json ? importProjectJSON(json) : null;
-    const current = file?.formations ?? [];
-    const preview = file?.analysisPreview?.formations ?? [];
-    const formations = current.length > 0 ? current : preview;
-    const formation = [...formations].sort((a, b) => a.videoTime - b.videoTime)[0] ?? null;
-    return {
-      ...entry,
-      dancerCount: file ? getProjectDancerCount({ formations }) : entry.dancerCount,
-      summary: {
-        formation,
-        hasFormations: current.length > 0,
-        hasPreview: preview.length > 0,
-        unreadable: file === null,
-      },
-    };
-  });
+  return projectIndex.map(toPublicListEntry);
 }
 
 export async function deleteProject(id: string): Promise<void> {
   return enqueueWrite(async () => {
     await hydrateStore();
-    const records = Object.fromEntries(projectStore);
-    delete records[id];
-    await persistStore({
-      entries: projectList.filter((project) => project.id !== id),
-      records,
-    });
+    const nextEntries = projectIndex.filter((project) => project.id !== id);
+
+    if (activeMode === "v1") {
+      const records = Object.fromEntries(legacyRecords);
+      delete records[id];
+      const payload: PersistedProjectStore = {
+        entries: nextEntries.map(toLegacyEntry),
+        records,
+      };
+      await AsyncStorage.setItem(LEGACY_STORAGE_KEY, JSON.stringify(payload));
+      projectIndex.splice(0, projectIndex.length, ...nextEntries);
+      legacyRecords.delete(id);
+    } else {
+      await AsyncStorage.setItem(PROJECT_INDEX_KEY, serializeV2Index(nextEntries));
+      try {
+        await removeStorageKey(projectRecordKey(id));
+      } catch (error) {
+        try {
+          await AsyncStorage.setItem(PROJECT_INDEX_KEY, serializeV2Index(projectIndex));
+        } catch {
+          // Best-effort rollback of index on record removal failure.
+        }
+        throw error;
+      }
+      projectIndex.splice(0, projectIndex.length, ...nextEntries);
+    }
+
+    try {
+      await runOrphanVideoCleanup(collectReferencedVideoMediaPathsLocked());
+    } catch {
+      // Never fail deleteProject due to orphan video cleanup.
+    }
   });
 }

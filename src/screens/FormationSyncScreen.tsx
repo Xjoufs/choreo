@@ -1,12 +1,12 @@
 import { Feather } from "@expo/vector-icons";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { FormationLegend, FormationMotionStage, FormationTrack, MiniFormationStage } from "../components/FormationMotionStage";
 import VideoPanel from "../components/VideoPanel";
-import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE } from "../constants/theme";
+import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TOUCH, STUDIO_TYPE } from "../constants/theme";
 import {
   OVERVIEW_CARD_GAP,
   buildFormationTimeline,
@@ -21,6 +21,10 @@ import {
 import { mirrorTimeline } from "../cv/mirrorView";
 import { useMirrorView } from "../hooks/useMirrorView";
 import { WIDE_MAX_WIDTH } from "../utils/screenLayout";
+import { advanceStageClock } from "../utils/stageClock";
+import { nextPlaybackSpeed, playbackSpeedLabel, playbackSpeedText } from "../utils/playbackSpeed";
+import { useVideoPicker } from "../hooks/useVideoPicker";
+import { showPickFailure } from "../utils/videoPickAlerts";
 import { useScreenLayout } from "../hooks/useScreenLayout";
 import { useChoreography } from "../state/useChoreography";
 import { useEditor } from "../state/useEditor";
@@ -31,8 +35,6 @@ export type SyncTab = "sync" | "overview";
 
 /** 队形自己走时钟时多久更新一次时间；两次更新之间舞台用 Animated 补间。 */
 const STAGE_TICK_MS = 100;
-/** 倍速按钮依次切换的档位（和视频控制栏的档位一样）。 */
-const SPEED_OPTIONS = [0.5, 1, 1.5, 2] as const;
 
 /**
  * 同步播放 + 全曲一览。
@@ -45,15 +47,19 @@ const SPEED_OPTIONS = [0.5, 1, 1.5, 2] as const;
  */
 export default function FormationSyncScreen() {
   const params = useLocalSearchParams<{ tab?: string }>();
-  const { state: choreo } = useChoreography();
+  const { state: choreo, dispatch: choreoDispatch } = useChoreography();
+  const { pickVideo, isLoading: isPickingVideo } = useVideoPicker();
   const { state: editor, dispatch: editorDispatch } = useEditor();
   const [tab, setTab] = useState<SyncTab>(params.tab === "overview" ? "overview" : "sync");
   const [wantLinked, setWantLinked] = useState(true);
   const [stageTime, setStageTime] = useState(editor.currentTime);
   const [stagePlaying, setStagePlaying] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
+  // 窄屏（< 400pt）顶栏只留返回、页签和 …；"镜像""看说明"收进 … 菜单（设计稿 M-08、R-24）。
+  const [menuOpen, setMenuOpen] = useState(false);
   const [mirrored, setMirrored] = useMirrorView(choreo.projectId);
   const layout = useScreenLayout();
+  const narrowHeader = layout.width > 0 && layout.width < 400;
   const [videoBodyHeight, setVideoBodyHeight] = useState(0);
   const [gridBox, setGridBox] = useState({ width: 0, height: 0 });
   /** 联动时最近一次跳转：视频回报的时间追上之前，舞台先显示目标。 */
@@ -83,12 +89,21 @@ export default function FormationSyncScreen() {
     let last = Date.now();
     const timer = setInterval(() => {
       const now = Date.now();
-      const step = ((now - last) / 1000) * speed;
+      const elapsed = (now - last) * speed;
       last = now;
-      setStageTime((value) => Math.min(duration, value + step));
+      // 单步有上限：计时 100 ms 一跳，上限放到 0.25 s，正常卡顿不减速；计时器被系统挂起（切后台、锁屏）后回来，不会一下跳到很后面（设计稿 H-08）。
+      setStageTime((value) => advanceStageClock(value, 0, elapsed, true, duration, 0.25 * Math.max(1, speed)).time);
     }, STAGE_TICK_MS);
     return () => clearInterval(timer);
   }, [linked, stagePlaying, duration, speed]);
+
+  // 队形自己走（无视频或"拆开播放"）时，App 一离开前台就停，回来停在离开那一刻。
+  useEffect(() => {
+    const subscription = AppState?.addEventListener?.("change", (next) => {
+      if (next !== "active") setStagePlaying(false);
+    });
+    return () => { subscription?.remove?.(); };
+  }, []);
 
   useEffect(() => {
     if (stagePlaying && stageTime >= duration) setStagePlaying(false);
@@ -158,14 +173,28 @@ export default function FormationSyncScreen() {
   };
 
   const cycleSpeed = () => {
-    const index = SPEED_OPTIONS.findIndex((option) => option === speed);
-    editorDispatch({ type: "SET_PLAYBACK_SPEED", payload: SPEED_OPTIONS[(index + 1) % SPEED_OPTIONS.length] });
+    editorDispatch({ type: "SET_PLAYBACK_SPEED", payload: nextPlaybackSpeed(speed) });
   };
 
   const playing = linked ? editor.isPlaying : stagePlaying;
   // 说明是看的时候才盖在舞台上的一页纸：一开始播放就自己收起，不挡着正在看的队形。
   useEffect(() => { if (playing) setShowHelp(false); }, [playing]);
   const mainLabel = linked ? (playing ? tx("暂停") : tx("一起播放")) : (playing ? tx("暂停队形") : tx("播放队形"));
+  // 项目带视频但现在放不了（失效，或导入 .dance 后还没关联）：原地选视频，选好留在这一页（设计稿 M-08）。
+  const needsRelink = Boolean(choreo.videoMetadata || choreo.videoInfo) && !videoPlayable;
+  const relinkVideo = async () => {
+    pauseAll();
+    const result = await pickVideo();
+    if (result.status === "success") choreoDispatch({ type: "RELINK_VIDEO", payload: result.videoInfo });
+    else if (result.status !== "cancel") await showPickFailure(result);
+  };
+  const relinkButton = needsRelink ? (
+    <Pressable accessibilityRole="button" accessibilityLabel={tx("重新关联视频")} disabled={isPickingVideo}
+      style={({ pressed }) => [styles.relinkButton, pressed && styles.pressed]} onPress={() => void relinkVideo()}>
+      <Feather name="link" size={14} color={STUDIO_COLORS.accent} />
+      <Text style={styles.relinkText}>{isPickingVideo ? tx("正在准备视频…") : tx("重新关联视频")}</Text>
+    </Pressable>
+  ) : null;
   const linkText = !hasVideoSource ? tx("没有可播放的视频：只播放队形")
     : !videoPlayable ? tx("视频现在放不了：只播放队形")
       : linked ? tx("已联动：视频和队形一起走")
@@ -200,6 +229,7 @@ export default function FormationSyncScreen() {
     <View style={styles.noVideo}>
       <Feather name="video-off" size={14} color={STUDIO_COLORS.muted} />
       <Text style={styles.noVideoText}>{tx("没有可播放的视频，这一页只播放队形。")}</Text>
+      {relinkButton}
     </View>
   );
   const linkBar = videoPlayable ? (
@@ -214,6 +244,7 @@ export default function FormationSyncScreen() {
     <View style={styles.linkBar}>
       <Feather name="alert-triangle" size={16} color={STUDIO_COLORS.warning} />
       <Text numberOfLines={2} style={styles.linkText}>{linkText}</Text>
+      {relinkButton}
     </View>
   ) : null;
   const stageHalf = (
@@ -222,11 +253,15 @@ export default function FormationSyncScreen() {
         style={[styles.caption, moment.phase !== "hold" && moment.phase !== "move" && styles.captionQuiet]}>
         {describeMoment(moment)}
       </Text>
-      <FormationMotionStage moment={moment} time={time} />
+      <View>
+        <FormationMotionStage moment={moment} time={time} />
+        {/* 镜像收进 … 菜单以后容易忘：开着时舞台角上标一下。 */}
+        {mirrored ? <View pointerEvents="none" style={styles.mirrorBadge}><Text style={styles.mirrorBadgeText}>{tx("镜像")}</Text></View> : null}
+      </View>
       {showHelp ? (
         <View style={styles.help}>
           <Text style={styles.note}>
-            {tx("队形之间的移动是按两个队形的站位算出来的直线走位（虚线是路径，带编号的空心圆是要去的位置），不是视频里每一步的实际轨迹。换位只画在下一个队形站定前的最后几秒；更早的空档里没有识别到站定的队形，舞台停在上一个队形。右上角「镜像」把视频和队形一起左右翻转，像对着镜子跟跳；只改变显示，不改队形，这个项目会记住你的选择。")}
+            {tx("队形之间的移动是按两个队形的站位算出来的直线走位（虚线是路径，带编号的空心圆是要去的位置），不是视频里每一步的实际轨迹。换位只画在下一个队形站定前的最后几秒；更早的空档里没有识别到站定的队形，舞台停在上一个队形。「镜像」把视频和队形一起左右翻转，像对着镜子跟跳；只改变显示，不改队形，这个项目会记住你的选择。")}
           </Text>
           <FormationLegend timeline={timeline} />
           <Pressable accessibilityRole="button" accessibilityLabel={tx("收起说明")} onPress={() => setShowHelp(false)}
@@ -254,6 +289,12 @@ export default function FormationSyncScreen() {
             </Pressable>
           ))}
         </View>
+        {narrowHeader ? (
+          <Pressable accessibilityRole="button" accessibilityLabel={tx("更多")} accessibilityState={{ expanded: menuOpen }}
+            style={styles.headerIcon} onPress={() => setMenuOpen((open) => !open)}>
+            <Feather name="more-horizontal" size={20} color={STUDIO_COLORS.muted} />
+          </Pressable>
+        ) : <>
         <Pressable accessibilityRole="switch" accessibilityState={{ checked: mirrored }}
           accessibilityLabel={mirrored ? tx("镜像已打开：视频和队形左右翻转，点一下恢复") : tx("镜像已关闭：点一下把视频和队形一起左右翻转")}
           style={[styles.mirrorToggle, mirrored && styles.mirrorToggleOn]} onPress={() => setMirrored(!mirrored)}>
@@ -264,7 +305,25 @@ export default function FormationSyncScreen() {
           accessibilityState={{ expanded: showHelp }} style={styles.headerIcon} onPress={() => setShowHelp((value) => !value)}>
           <Feather name={showHelp ? "x" : "help-circle"} size={20} color={STUDIO_COLORS.muted} />
         </Pressable>
+        </>}
+        {/* 菜单放在顶栏里、贴着顶栏下沿：不受安全区留白影响（审查 D-04）。 */}
+        {narrowHeader && menuOpen ? (
+          <View style={styles.headerMenu}>
+          <Pressable accessibilityRole="switch" accessibilityState={{ checked: mirrored }}
+            accessibilityLabel={mirrored ? tx("镜像已打开：视频和队形左右翻转，点一下恢复") : tx("镜像已关闭：点一下把视频和队形一起左右翻转")}
+            style={[styles.mirrorToggle, mirrored && styles.mirrorToggleOn]} onPress={() => { setMirrored(!mirrored); setMenuOpen(false); }}>
+            <Feather name="columns" size={14} color={mirrored ? STUDIO_COLORS.text : STUDIO_COLORS.muted} />
+            <Text style={[styles.mirrorText, mirrored && styles.mirrorTextOn]}>{tx("镜像")}</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={showHelp ? tx("收起说明") : tx("看说明")}
+            accessibilityState={{ expanded: showHelp }} style={styles.headerIcon} onPress={() => { setShowHelp((value) => !value); setMenuOpen(false); }}>
+            <Feather name={showHelp ? "x" : "help-circle"} size={20} color={STUDIO_COLORS.muted} />
+          </Pressable>
+          </View>
+        ) : null}
       </View>
+      {/* … 菜单浮在页面上，不把视频和舞台往下顶；点菜单外收起（审查 C-13）。 */}
+      {narrowHeader && menuOpen ? <Pressable accessibilityRole="button" accessibilityLabel={tx("关闭菜单")} style={styles.menuBackdrop} onPress={() => setMenuOpen(false)} /> : null}
 
       {tab === "sync" ? (
         <View style={[styles.syncBody, sideBySide && styles.syncBodyWide]}>
@@ -295,8 +354,8 @@ export default function FormationSyncScreen() {
               <Pressable accessibilityRole="button" accessibilityLabel={tx("下一个队形")} style={styles.transportButton} onPress={() => step(1)}>
                 <Feather name="skip-forward" size={18} color={STUDIO_COLORS.text} />
               </Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel={tx("倍速 {0}×，点一下切换", speed)} style={styles.transportButton} onPress={cycleSpeed}>
-                <Text style={styles.speedText}>{speed}×</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel={playbackSpeedLabel(speed)} style={styles.transportButton} onPress={cycleSpeed}>
+                <Text style={styles.speedText}>{playbackSpeedText(speed)}</Text>
               </Pressable>
             </View>
           </View>
@@ -309,7 +368,7 @@ export default function FormationSyncScreen() {
           {showHelp ? (
             <View style={styles.helpInline}>
               <Text style={styles.note}>
-                {tx("时间条上方的数字是队形编号。换位只画在下一个队形站定前的最后几秒；更早的空档里没有识别到站定的队形。点一张小图去同步播放。打开右上角「镜像」时，小图也是左右翻转后的样子。")}
+                {tx("时间条上方的数字是队形编号。换位只画在下一个队形站定前的最后几秒；更早的空档里没有识别到站定的队形。点一张小图去同步播放。打开「镜像」时，小图也是左右翻转后的样子。")}
               </Text>
               <FormationLegend timeline={timeline} />
             </View>
@@ -340,11 +399,23 @@ export default function FormationSyncScreen() {
 }
 
 const styles = StyleSheet.create({
+  menuBackdrop: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 9 },
+  headerMenu: {
+    position: "absolute", top: "100%", right: STUDIO_SPACE.md, zIndex: 12, padding: STUDIO_SPACE.xs, gap: STUDIO_SPACE.xs,
+    flexDirection: "row", borderRadius: STUDIO_RADIUS.control, backgroundColor: STUDIO_COLORS.raised,
+  },
+  mirrorBadge: { position: "absolute", top: 6, left: 6, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: STUDIO_COLORS.accentSoft },
+  mirrorBadgeText: { color: STUDIO_COLORS.text, fontSize: 12, fontWeight: "800" },
+  relinkButton: {
+    minHeight: 44, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: STUDIO_SPACE.sm,
+    borderRadius: STUDIO_RADIUS.control, borderWidth: 1, borderColor: STUDIO_COLORS.accentLine,
+  },
+  relinkText: { color: STUDIO_COLORS.accent, fontSize: 13, fontWeight: "700" },
   safeArea: { flex: 1, backgroundColor: STUDIO_COLORS.background },
-  header: { flexDirection: "row", alignItems: "center", paddingHorizontal: STUDIO_SPACE.xs, paddingVertical: STUDIO_SPACE.xxs },
+  header: { flexDirection: "row", alignItems: "center", paddingHorizontal: STUDIO_SPACE.xs, paddingVertical: STUDIO_SPACE.xxs, zIndex: 11 },
   headerIcon: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   mirrorToggle: {
-    minHeight: 36,
+    minHeight: STUDIO_TOUCH.min,
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
@@ -358,7 +429,7 @@ const styles = StyleSheet.create({
   mirrorTextOn: { color: STUDIO_COLORS.text },
   tabs: { flex: 1, flexDirection: "row", justifyContent: "center", gap: STUDIO_SPACE.xs },
   tab: {
-    minHeight: 40,
+    minHeight: STUDIO_TOUCH.min,
     justifyContent: "center",
     paddingHorizontal: STUDIO_SPACE.md,
     borderRadius: STUDIO_RADIUS.control,
@@ -402,12 +473,12 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     color: STUDIO_COLORS.text,
     backgroundColor: STUDIO_COLORS.raised,
-    fontSize: 11,
+    fontSize: STUDIO_TYPE.caption,
     fontWeight: "800",
   },
   sideButton: {
     width: 44,
-    height: 36,
+    height: STUDIO_TOUCH.min,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: STUDIO_RADIUS.control,
@@ -473,7 +544,7 @@ const styles = StyleSheet.create({
     backgroundColor: STUDIO_COLORS.accentFill,
   },
   transportText: { color: STUDIO_COLORS.text, fontSize: 14, fontWeight: "800" },
-  note: { color: STUDIO_COLORS.muted, fontSize: 11, lineHeight: 16 },
+  note: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, lineHeight: 16 },
   sectionTitle: { color: STUDIO_COLORS.text, fontSize: 16, fontWeight: "800" },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: OVERVIEW_CARD_GAP },
   // 卡片 = 正方形小图 + 两行字（两行各 13 高，加上下留白一共 OVERVIEW_CARD_EXTRA）；列数按屏幕放得下来定。
@@ -487,10 +558,10 @@ const styles = StyleSheet.create({
   },
   cardUnmeasured: { width: "31.5%" },
   cardCurrent: { borderColor: STUDIO_COLORS.accent },
-  cardName: { paddingHorizontal: 3, color: STUDIO_COLORS.text, fontSize: 10, lineHeight: 13, fontWeight: "800" },
+  cardName: { paddingHorizontal: 3, color: STUDIO_COLORS.text, fontSize: STUDIO_TYPE.caption, lineHeight: 16, fontWeight: "800" },
   cardNameReview: { color: STUDIO_COLORS.warning },
   // 平板上看的距离远：卡片下面两行字放大（两行仍是 30 高，和卡片排版预留的一致）。
   cardTextWide: { fontSize: 12, lineHeight: 15 },
-  cardTime: { paddingHorizontal: 3, color: STUDIO_COLORS.muted, fontSize: 10, lineHeight: 13, fontWeight: "700" },
+  cardTime: { paddingHorizontal: 3, color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, lineHeight: 16, fontWeight: "700" },
   pressed: { opacity: 0.76 },
 });

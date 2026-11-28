@@ -72,6 +72,7 @@ function harness(choreo, editorOverrides = {}, layout = PHONE) {
     },
     useChoreography: { useChoreography: () => ({ state: choreo, dispatch() {} }) },
     useEditor: { useEditor: () => ({ state: editor, dispatch: editorDispatch }) },
+    useVideoPicker: { useVideoPicker: () => ({ pickVideo: async () => ({ status: "cancel", videoInfo: null }), isLoading: false }) },
     VideoPanel: { __esModule: true, default: "VideoPanel" },
     // 镜像开关的读写在本机存储里；测试里就是一个普通的 state。
     useMirrorView: { useMirrorView: () => react.useState(false) },
@@ -167,13 +168,13 @@ test("without a playable video the stage runs on its own clock: play moves, jump
   button(tree, "播放队形").props.onPress();
   tree = h.render();
   assert.ok(button(tree, "暂停队形"));
-  t.mock.timers.tick(1000);
+  for (let i = 0; i < 1000 / 100; i += 1) t.mock.timers.tick(100); // 计时器 100 ms 一跳；单步有上限，所以按真实节奏一跳一跳走
   tree = h.render();
   assert.ok(Math.abs(stageTrack(tree).props.time - 3) < 1e-6, `one second later the stage is at 3s, got ${stageTrack(tree).props.time}`);
   assert.equal(find(tree, (node) => node.type === "FormationMotionStage").props.moment.phase, "hold");
   assert.equal(h.editor.isPlaying, false);
 
-  t.mock.timers.tick(60000);
+  for (let i = 0; i < 60000 / 100; i += 1) t.mock.timers.tick(100); // 计时器 100 ms 一跳；单步有上限，所以按真实节奏一跳一跳走
   tree = h.render();
   tree = h.render();
   assert.equal(stageTrack(tree).props.time, 7, "stops at the end");
@@ -186,10 +187,10 @@ test("own clock follows the playback speed setting, which the speed button chang
   let tree = h.render();
   button(tree, "播放队形").props.onPress();
   tree = h.render();
-  t.mock.timers.tick(1000);
+  for (let i = 0; i < 1000 / 100; i += 1) t.mock.timers.tick(100); // 计时器 100 ms 一跳；单步有上限，所以按真实节奏一跳一跳走
   tree = h.render();
   assert.ok(Math.abs(stageTrack(tree).props.time - 2) < 1e-6, `2× for one second is 2s, got ${stageTrack(tree).props.time}`);
-  const speed = find(tree, (node) => node.type === "Pressable" && /倍速/.test(node.props.accessibilityLabel ?? ""));
+  const speed = find(tree, (node) => node.type === "Pressable" && /播放速度/.test(node.props.accessibilityLabel ?? ""));
   assert.ok(speed, "there is a speed button");
   speed.props.onPress();
   assert.notEqual(h.editor.playbackSpeed, 2);
@@ -316,7 +317,9 @@ test("landscape iPad: video and formations sit side by side, with one link bar a
 test("mirror switch flips the video and the stage together, and only the display", () => {
   const h = harness(project({ videoInfo: video, videoStatus: "loaded" }));
   let tree = h.render();
-  const mirror = () => find(tree, (node) => node.type === "Pressable" && node.props.accessibilityRole === "switch" && /镜像/.test(node.props.accessibilityLabel));
+  // 窄屏（< 400pt）时"镜像"收在右上角 … 菜单里（设计稿 M-08）：先打开菜单。
+  const openMenu = () => { const more = button(tree, "更多"); if (more && !find(tree, (node) => node.props?.accessibilityRole === "switch" && /镜像/.test(node.props.accessibilityLabel ?? ""))) { more.props.onPress(); tree = h.render(); } };
+  const mirror = () => { openMenu(); return find(tree, (node) => node.type === "Pressable" && node.props.accessibilityRole === "switch" && /镜像/.test(node.props.accessibilityLabel)); };
   assert.ok(mirror(), `there is a mirror switch, got ${labels(tree)}`);
   assert.equal(mirror().props.accessibilityState.checked, false, "off by default");
   assert.equal(find(tree, (node) => node.type === "VideoPanel").props.mirrored, false);
@@ -363,4 +366,13 @@ test("turning the iPad or opening / closing an iPhone Duo keeps the same video p
     assert.ok(place, type);
     assert.equal(placeOf(wide, (node) => node.type === type), place, `${type} stays at the same place in the tree`);
   }
+});
+
+// 设计稿 M-08 / R-24：项目带视频但现在放不了（例如导入 .dance 后还没关联）时，原地给"重新关联视频"；
+// 手工项目没有视频，不给这个按钮。镜像开着时舞台角上有"镜像"角标。
+test("a project whose video cannot play offers relinking in place; a manual project does not", () => {
+  const waiting = harness(project({ videoMetadata: { duration: 90, format: "mp4", requiresRelink: true } }));
+  assert.ok(button(waiting.render(), "重新关联视频"), "relink is offered");
+  const manual = harness(project());
+  assert.equal(button(manual.render(), "重新关联视频"), null);
 });

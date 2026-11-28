@@ -1,12 +1,13 @@
 import { Feather } from "@expo/vector-icons";
 import { useEffect } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { STUDIO_COLORS, STUDIO_SPACE } from "../../constants/theme";
 import { blockAtTime, type TimelineBlock } from "../../cv/formationTimeline";
 import { useEditor } from "../../state/useEditor";
 import { FormationTrack } from "../FormationMotionStage";
 import { tx } from "../../i18n/tx";
+import { nextPlaybackSpeed, playbackSpeedLabel, playbackSpeedText } from "../../utils/playbackSpeed";
 
 export interface ReviewTransportProps {
   timeline: TimelineBlock[];
@@ -51,6 +52,15 @@ export default function ReviewTransport({ timeline, duration, canPlay, onPlayhea
       >
         <Feather name={editor.isPlaying ? "pause" : "play"} size={20} color={STUDIO_COLORS.onAccent} />
       </Pressable>
+      {/* 播放速度：看串号时慢放（设计稿 M-09）。暂停时只改设置，开始播放时才生效。 */}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={playbackSpeedLabel(editor.playbackSpeed)}
+        onPress={() => dispatch({ type: "SET_PLAYBACK_SPEED", payload: nextPlaybackSpeed(editor.playbackSpeed) })}
+        style={({ pressed }) => [styles.speed, pressed && styles.pressed]}
+      >
+        <Text style={styles.speedText}>{playbackSpeedText(editor.playbackSpeed)}</Text>
+      </Pressable>
       <View style={styles.track}>
         <FormationTrack
           timeline={timeline}
@@ -76,6 +86,8 @@ const styles = StyleSheet.create({
     backgroundColor: STUDIO_COLORS.accentFill,
   },
   track: { flex: 1, paddingTop: 12 },
+  speed: { minWidth: 44, height: 44, alignItems: "center", justifyContent: "center", paddingHorizontal: 6, borderRadius: 22, borderWidth: 1, borderColor: STUDIO_COLORS.hairline },
+  speedText: { color: STUDIO_COLORS.text, fontSize: 13, fontWeight: "800" },
   disabled: { opacity: 0.38 },
   pressed: { opacity: 0.74 },
 });

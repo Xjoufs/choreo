@@ -78,6 +78,7 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
   const stubs = {
     react,
     "react/jsx-runtime": { jsx: element, jsxs: element },
+    "react-native-safe-area-context": { SafeAreaView: "SafeAreaView", SafeAreaProvider: "SafeAreaProvider", useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) },
     "react-native": {
       ...Object.fromEntries(["View", "Text", "TextInput", "Pressable", "ScrollView"].map((name) => [name, name])),
       StyleSheet: { create: (value) => value, absoluteFill: {}, hairlineWidth: 1 },
@@ -86,7 +87,7 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
       Alert: { alert: (...args) => alerts.push(args) },
     },
     "@expo/vector-icons": { Feather: "Feather", MaterialCommunityIcons: "MaterialCommunityIcons" },
-    "expo-haptics": { async selectionAsync() { haptics.push("selection"); if (hapticError) throw hapticError; } },
+    "expo-haptics": { async selectionAsync() { haptics.push("selection"); if (hapticError) throw hapticError; }, async impactAsync() { haptics.push("impact"); }, ImpactFeedbackStyle: { Light: "light" } },
     "expo-router": { useLocalSearchParams: () => ({ formationId: routeId }), router: { ...(extendedRouter ? { dismissTo(value) { routes.push({ dismissTo: value }); }, back() { routes.push({ back: true }); }, canGoBack: () => true } : {}), replace(value) { routes.push(value); if (value.params) routeId = value.params.formationId; } } },
     useEditor: liveEditor
       ? (() => { const send = (action) => { editorActions.push(action);

@@ -42,5 +42,6 @@ export function displayProjectTitle(title: string | null | undefined): string {
   if (getTxLocale() !== "en") return text;
   if (text === "未命名编舞") return "Untitled piece";
   if (text === "群舞队形练习") return "Group formation practice";
+  if (text === "群舞队形练习（副本）") return "Group formation practice (copy)";
   return text;
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Platform } from "react-native";
+import { Alert, AppState } from "react-native";
 import { useFocusEffect } from "expo-router";
 
 import {
@@ -19,6 +19,7 @@ import { buildAnchoredAnalysisRun } from "../cv/identityAnalysis";
 import { deriveIdentityHints, deriveIdentityPrecheckTier, IDENTITY_HINT_TEXT, isShortVideo, type IdentityPrecheckTier, describeIdentityCoverage, describeStagePositions, extraNamingChoice, EXTRA_NAMING_COVERAGE } from "../cv/precheckVerdict";
 import { rebuildWithSwap, swapInFormation, canSwapAppliedAnalysis } from "../cv/runCorrections";
 import { getConfiguredNativePoseEngine } from "../native/ChoreoPose";
+import { setKeepScreenOn } from "../native/idleTimer";
 import { MAX_EXPECTED_PEOPLE } from "../cv/stableDancerSlots";
 import {
   createMockVideoDetection,
@@ -67,6 +68,10 @@ export interface AnchorNamingState {
   hints: string[];
   /** 还有别的时刻可换。 */
   canChangeAnchor: boolean;
+  /** 用户主动选了某个编号要重点（全部标完时只有这时才高亮编号、允许"看不见"）。 */
+  explicit?: boolean;
+  /** 这次点名有可以撤销的一步。 */
+  canUndo?: boolean;
   /** 第一次点名的画面和编号，后两次对照着点。 */
   reference: { imageUri: string | null; imageSize: { width: number; height: number };
     boxes: NativePoseBBox[]; points: Array<NativePosePoint | null | undefined> } | null;
@@ -87,6 +92,58 @@ export type IdentityNotice =
   | { kind: "precheck"; expectedPeople: number; tier: IdentityPrecheckTier; reason: string | null };
 
 export type AnalysisStage = "detecting" | "preparing" | "identifying";
+
+export interface ExpectedPeopleRequest {
+  initial: number | null;
+  max: number;
+  submit: (n: number) => void;
+  cancel: () => void;
+}
+
+export interface AnalysisInterruption {
+  stage: AnalysisStage;
+  hasDetectionCache: boolean;
+}
+
+export type ChangeExpectedPeopleResult =
+  | { ok: true }
+  | { ok: false; reason: string };
+
+/** 检测缓存里每帧人数的中位数；没有缓存或无帧时返回 null。 */
+export function computeTypicalDetectedCount(detection: VideoDetectionResult | null): number | null {
+  if (!detection || detection.frames.length === 0) return null;
+  const counts = detection.frames.map((frame) => frame.detections.length).sort((a, b) => a - b);
+  const mid = Math.floor(counts.length / 2);
+  return counts.length % 2 === 1
+    ? counts[mid]
+    : Math.round((counts[mid - 1] + counts[mid]) / 2);
+}
+
+/** 仅当 App 在前台且处于逐帧找人、准备点名画面、点名、推断编号时保持亮屏。 */
+export function shouldKeepScreenOn(input: {
+  appState: string;
+  stage: AnalysisStage | null;
+  anchorNaming: AnchorNamingState | null;
+  identityNotice: IdentityNotice | null;
+  interrupted: AnalysisInterruption | null;
+}): boolean {
+  if (input.appState !== "active") return false;
+  if (input.interrupted !== null) return false;
+  if (input.identityNotice !== null) return false;
+  return input.stage === "detecting" ||
+    input.stage === "preparing" ||
+    input.stage === "identifying" ||
+    input.anchorNaming !== null;
+}
+
+/** 原生层返回的切后台/系统暂停类中断错误。 */
+export function isInterruptionError(caught: unknown): boolean {
+  const raw = caught instanceof Error ? caught.message
+    : typeof caught === "string" ? caught
+      : typeof (caught as { message?: unknown })?.message === "string" ? (caught as { message: string }).message
+        : "";
+  return /interrupt|background|suspend|execution.*denied|gpu.*background/i.test(raw);
+}
 
 /**
  * 测试选项「用服装颜色辅助认人」的默认值：关。
@@ -122,6 +179,24 @@ export interface AutoFormationAnalysisController {
   /** 检测进度 0..1（拿不到时为 null）与当前阶段。 */
   progress: number | null;
   stage: AnalysisStage | null;
+  /** 填人数请求：非空时页面渲染页内表单（替代 Alert.prompt）。 */
+  peopleRequest: ExpectedPeopleRequest | null;
+  /** 切到后台导致原生分析被系统打断时的状态。 */
+  interrupted: AnalysisInterruption | null;
+  /** 被打断后重新开始：有检测缓存直接进第 1 次点名，没有则重跑逐帧找人。 */
+  restart: () => void;
+  /** 当前视频是否已有逐帧找人的检测缓存。 */
+  hasDetectionCache: boolean;
+  /** 当前这一次点名的手动操作步数（用于判断第 1 次点名且没手动改过）。 */
+  namingHistoryLength: number;
+  /** 当前第几次点名（从 1 起；不在点名状态为 0）。 */
+  namingIndex: number;
+  /** 本次分析使用的舞者人数。 */
+  expectedPeople: number | null;
+  /** 检测缓存里每帧人数的中位数。 */
+  typicalDetectedCount: number | null;
+  /** 点名页改人数：复用检测缓存回到第 1 次点名；找不到合适画面时留在当前点名状态并返回中文原因。 */
+  changeExpectedPeople: (n: number) => Promise<ChangeExpectedPeopleResult>;
   /** 改错：从 time 起对调 a 号与 b 号（只对尚未应用的识别预览有效）。返回是否已执行。 */
   swapDancersFrom: (time: number, a: number, b: number) => boolean;
   /** 第一次点名不用自动编好的号，清空后自己点。 */
@@ -170,53 +245,6 @@ export function deriveEffectiveAutoAnalysisStatus(
   return localStatus === "idle" && hasStoredAnalysis
     ? "success"
     : localStatus;
-}
-
-async function requestExpectedPeople(isCurrent: () => boolean): Promise<number | null> {
-  if (!isCurrent()) return null;
-  if (Platform.OS === "ios") {
-    const prompt = (Alert as typeof Alert & {
-      prompt?: (
-        title: string,
-        message?: string,
-        callbackOrButtons?: unknown,
-        type?: string,
-        defaultValue?: string,
-        keyboardType?: string,
-      ) => void;
-    }).prompt;
-
-    if (prompt) {
-      return new Promise((resolve) => {
-        // 不预填数字（预填"4"时直接敲 5 会变成 45）；填错了原地再问一次，不用从头点"开始分析"。
-        const ask = (retry: boolean) => prompt(
-          tx("要编号的舞者有几位？"),
-          tx("{0}只算要编号的主舞（1–{1} 人），伴舞和路过的人不算。人数填错了可以在点名时改。", retry ? tx("刚才填的不是 1 到 {0} 的整数，请重新输入。", MAX_EXPECTED_PEOPLE) : "", MAX_EXPECTED_PEOPLE),
-          [
-            { text: tx("取消"), style: "cancel", onPress: () => resolve(null) },
-            {
-              text: tx("下一步"),
-              onPress: (value?: string) => {
-                if (!isCurrent()) { resolve(null); return; }
-                const people = parseExpectedPeople(value);
-                if (people !== null) {
-                  resolve(people);
-                  return;
-                }
-                ask(true);
-              },
-            },
-          ],
-          "plain-text",
-          "",
-          "number-pad",
-        );
-        ask(false);
-      });
-    }
-  }
-
-  return 4;
 }
 
 /** 人数输入：1–MAX_EXPECTED_PEOPLE 的整数，容忍空格和全角数字；其余返回 null。 */
@@ -269,6 +297,31 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   const [identityNotice, setIdentityNotice] = useState<IdentityNotice | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
   const [stage, setStage] = useState<AnalysisStage | null>(null);
+  const [peopleRequest, setPeopleRequest] = useState<ExpectedPeopleRequest | null>(null);
+  const [interrupted, setInterrupted] = useState<AnalysisInterruption | null>(null);
+  const [expectedPeople, setExpectedPeople] = useState<number | null>(null);
+  const [cachedMeta, setCachedMeta] = useState<{
+    uri: string;
+    sourceRevision: number;
+    typicalDetectedCount: number | null;
+  } | null>(null);
+  const [appState, setAppState] = useState<string>(() => AppState?.currentState ?? "active");
+  const appStateRef = useRef<string>(appState);
+  appStateRef.current = appState;
+  const stageRef = useRef<AnalysisStage | null>(null);
+  const updateStage = useCallback((next: AnalysisStage | null) => {
+    stageRef.current = next;
+    setStage(next);
+  }, []);
+  const wentBackgroundRef = useRef(false);
+  const pendingInterruptionRef = useRef<AnalysisInterruption | null>(null);
+  const peopleRequestRef = useRef<((value: number | null) => void) | null>(null);
+  const lastRunRef = useRef<{
+    videoInfo: VideoInfo;
+    expectedPeople: number;
+    colourCues: boolean;
+    tracking: TrackingMode;
+  } | null>(null);
   const namingRef = useRef<{
     state: AnchorNamingState;
     /** 每一步标的是谁、标之前是什么，撤销用。 */
@@ -281,7 +334,12 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   } | null>(null);
   const noticeRef = useRef<((proceed: boolean) => void) | null>(null);
   const detectionCacheRef = useRef<{ uri: string; sourceRevision: number; detection: VideoDetectionResult } | null>(null);
-  const runRef = useRef<((videoInfo: VideoInfo, presetPeople?: number, options?: AnalysisRunOptions) => Promise<void>) | null>(null);
+  const runRef = useRef<((
+    videoInfo: VideoInfo,
+    presetPeople?: number,
+    options?: AnalysisRunOptions,
+    internal?: { skipShortVideoNotice?: boolean },
+  ) => Promise<void>) | null>(null);
   // 上一次开始分析时选的「用服装颜色辅助认人」；改人数重来、重新分析时沿用。默认关。
   const colourCuesRef = useRef(DEFAULT_COLOUR_CUES);
   const trackingRef = useRef<TrackingMode>(DEFAULT_TRACKING_MODE);
@@ -297,7 +355,51 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   latestState.current = choreo;
   const previousAnalysisRef = useRef(choreo.autoAnalysis);
 
+  useEffect(() => {
+    const sub = AppState?.addEventListener?.("change", (next: string) => {
+      appStateRef.current = next;
+      setAppState(next);
+      if (next === "background") {
+        // 只有逐帧找人 / 准备点名画面 / 推断编号进行中才标记可能被打断；点名等用户时不动。
+        if (stageRef.current !== null) {
+          wentBackgroundRef.current = true;
+        }
+      } else if (next === "active") {
+        const pending = pendingInterruptionRef.current;
+        if (pending) {
+          pendingInterruptionRef.current = null;
+          setInterrupted(pending);
+        }
+      }
+    });
+    return () => { sub?.remove?.(); };
+  }, []);
+
+  const keepScreenOn = shouldKeepScreenOn({
+    appState,
+    stage,
+    anchorNaming,
+    identityNotice,
+    interrupted,
+  });
+  const keepScreenOnAppliedRef = useRef(false);
+  useEffect(() => {
+    if (keepScreenOnAppliedRef.current !== keepScreenOn) {
+      keepScreenOnAppliedRef.current = keepScreenOn;
+      setKeepScreenOn(keepScreenOn);
+    }
+    return () => {
+      if (keepScreenOnAppliedRef.current) {
+        keepScreenOnAppliedRef.current = false;
+        setKeepScreenOn(false);
+      }
+    };
+  }, [keepScreenOn]);
+
   const cancel = useCallback(() => {
+    peopleRequestRef.current?.(null);
+    peopleRequestRef.current = null;
+    setPeopleRequest(null);
     namingRef.current?.resolve(null);
     namingRef.current = null;
     setAnchorNaming(null);
@@ -305,7 +407,10 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     noticeRef.current = null;
     setIdentityNotice(null);
     setProgress(null);
-    setStage(null);
+    updateStage(null);
+    pendingInterruptionRef.current = null;
+    wentBackgroundRef.current = false;
+    setInterrupted(null);
     try { detectionModuleRef.current?.cancelDetection?.(); } catch { /* 取消只是尽力而为 */ }
     const reset = resetAutoAnalysisLifecycle(runTokenRef.current);
     runTokenRef.current = reset.runToken;
@@ -315,7 +420,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     }
     setLocalStatus(reset.status);
     setError(reset.error);
-  }, [dispatch]);
+  }, [dispatch, updateStage]);
 
   useFocusEffect(useCallback(() => {
     focused.current = true;
@@ -326,6 +431,10 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   }, [cancel]));
 
   useEffect(() => {
+    detectionCacheRef.current = null;
+    setCachedMeta(null);
+    setExpectedPeople(null);
+    lastRunRef.current = null;
     setLocalStatus("idle");
     setError(null);
     return cancel;
@@ -351,25 +460,57 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     setIdentityNotice(notice);
   }), []);
 
+  const askExpectedPeople = useCallback((isCurrent: () => boolean, initial: number | null = null) =>
+    new Promise<number | null>((resolve) => {
+      if (!isCurrent()) { resolve(null); return; }
+      let settled = false;
+      const finish = (value: number | null) => {
+        if (settled) return;
+        settled = true;
+        peopleRequestRef.current = null;
+        setPeopleRequest(null);
+        resolve(value);
+      };
+      peopleRequestRef.current = finish;
+      setPeopleRequest({
+        initial,
+        max: MAX_EXPECTED_PEOPLE,
+        submit: (n: number) => {
+          if (!isCurrent()) { finish(null); return; }
+          if (!Number.isInteger(n) || n < 1 || n > MAX_EXPECTED_PEOPLE) return;
+          finish(n);
+        },
+        cancel: () => {
+          finish(null);
+        },
+      });
+    }), []);
+
   /**
    * 新流程：全片 10 Hz 检测 → 选出最多 3 个画面清楚的时刻 → 用户逐个点名 → 预检卡 →
    * 离线身份阶段（短轨迹、交叉判定、硬锚、外观全局分配、二次认领）→ 队形预览。
    */
   const runAnchored = useCallback(async (
     videoInfo: VideoInfo,
-    expectedPeople: number,
+    expectedPeopleCount: number,
     ticket: { sourceRevision: number; requestId: string },
     isCurrent: () => boolean,
     detectionModule: VideoDetectionNativeModule | null,
     colourCues: boolean,
     tracking: TrackingMode,
+    internal?: { skipShortVideoNotice?: boolean },
   ) => {
+    let activeStage: AnalysisStage = "detecting";
+    const enterStage = (next: AnalysisStage | null) => {
+      if (next !== null) activeStage = next;
+      updateStage(next);
+    };
     const fail = (caught: unknown) => {
       if (!isCurrent()) return;
       dispatch({ type: "CANCEL_AUTO_FORMATION_ANALYSIS", payload: ticket.requestId });
       currentRequestRef.current = null;
       const message = describeAnalysisError(caught);
-      setStage(null);
+      enterStage(null);
       setProgress(null);
       setLocalStatus("failed");
       setError(message);
@@ -379,7 +520,10 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       const engine = getConfiguredNativePoseEngine();
       setError(null);
       setProgress(null);
-      setStage("detecting");
+      setInterrupted(null);
+      pendingInterruptionRef.current = null;
+      wentBackgroundRef.current = false;
+      enterStage("detecting");
       setLocalStatus("running");
       let detection: VideoDetectionResult;
       const cached = detectionCacheRef.current;
@@ -401,15 +545,27 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
           clearInterval(poll);
         }
         detectionCacheRef.current = { uri: videoInfo.uri, sourceRevision: ticket.sourceRevision, detection };
+        setCachedMeta({
+          uri: videoInfo.uri,
+          sourceRevision: ticket.sourceRevision,
+          typicalDetectedCount: computeTypicalDetectedCount(detection),
+        });
       } else {
-        detection = createMockVideoDetection(engine, expectedPeople, videoInfo.duration);
+        detection = createMockVideoDetection(engine, expectedPeopleCount, videoInfo.duration);
+        detectionCacheRef.current = { uri: videoInfo.uri, sourceRevision: ticket.sourceRevision, detection };
+        setCachedMeta({
+          uri: videoInfo.uri,
+          sourceRevision: ticket.sourceRevision,
+          typicalDetectedCount: computeTypicalDetectedCount(detection),
+        });
       }
       if (!isCurrent()) return;
+      wentBackgroundRef.current = false;
       if (detection.frames.length === 0 || !detection.frames.some((frame) => frame.detections.length > 0)) {
         throw new Error(tx("整段视频里没有检测到人，无法识别队形。请换一段视频，或手动创建队形。"));
       }
 
-      setStage("preparing");
+      enterStage("preparing");
       setProgress(null);
       await pause(30);
       if (!isCurrent()) return;
@@ -424,18 +580,19 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         : undefined;
       // 这一次分析实际用没用颜色：开关开着，或者点名不够时用户选了「用服装颜色补空」。
       let usedColour = colourCues;
-      let plannedCount = selectAnchorTimes(video, expectedPeople).length;
+      let plannedCount = selectAnchorTimes(video, expectedPeopleCount).length;
       let extraOffered = false;
       let lastCoverage: number | null = null;
-      if (plannedCount === 0 || pickNextAnchorTime(video, expectedPeople, [], [], null) === null) {
+      if (plannedCount === 0 || pickNextAnchorTime(video, expectedPeopleCount, [], [], null) === null) {
         throw new Error(tx("没有找到能看清舞者的画面，无法点名。请换一段视频，或手动创建队形。"));
       }
-      const hints = deriveIdentityHints(expectedPeople, identityPrecheck(video, expectedPeople))
+      const hints = deriveIdentityHints(expectedPeopleCount, identityPrecheck(video, expectedPeopleCount))
         .map((hint) => tx(IDENTITY_HINT_TEXT[hint]));
 
-      setStage(null);
+      enterStage(null);
+      wentBackgroundRef.current = false;
       setLocalStatus("idle");
-      if (isShortVideo(detection.durationSeconds)) {
+      if (!internal?.skipShortVideoNotice && isShortVideo(detection.durationSeconds)) {
         const proceed = await askNotice({ kind: "short-video", durationSeconds: detection.durationSeconds });
         if (!isCurrent()) return;
         if (!proceed) { cancel(); return; }
@@ -446,29 +603,34 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       const clicks: AnchorClicks[] = [];
       const chosen: number[] = [];
       const rejected: number[] = [];
-      const firstPoints: Array<NativePosePoint | null> = Array.from({ length: expectedPeople }, () => null);
+      const firstPoints: Array<NativePosePoint | null> = Array.from({ length: expectedPeopleCount }, () => null);
       let reference: AnchorNamingState["reference"] = null;
       let interimLabels: IdentityLabel[] | null = null;
       let frameFailures = 0;
       for (;;) {
       while (chosen.length < plannedCount) {
-        const time = pickNextAnchorTime(video, expectedPeople, chosen, rejected, interimLabels);
+        const time = pickNextAnchorTime(video, expectedPeopleCount, chosen, rejected, interimLabels);
         if (time === null) break;
         const at = anchorBoxesAt(video, time);
         let imageUri: string | null = null;
         if (detectionModule && supportsVideoDetection(detectionModule)) {
           // 取画面要一小会儿：这期间留在等待页，不闪回上一页。
-          setStage("preparing");
+          wentBackgroundRef.current = false;
+          enterStage("preparing");
           setLocalStatus("running");
           try {
             imageUri = normalizeVideoFrameImage(await detectionModule.extractVideoFrame!({
               uri: videoInfo.uri, time: at?.pts ?? time, maxDimension: 1280,
             }), time).uri;
-          } catch {
+          } catch (caught) {
+            if (wentBackgroundRef.current || appStateRef.current === "background" || isInterruptionError(caught)) {
+              throw caught;
+            }
             imageUri = null;
           }
           if (!isCurrent()) return;
-          setStage(null);
+          enterStage(null);
+          wentBackgroundRef.current = false;
           setLocalStatus("idle");
           if (!imageUri) {
             // 这个时刻取不出画面：没有画面不能让人盲点，换下一个时刻；都不行再报错。
@@ -479,21 +641,22 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         }
         // 没有原生模块（网页 / mock）时上面那段不会执行：上一次点名后的中间推断把状态留在了「正在准备」，
         // 这里不收回的话点名页出不来，界面一直停在等待页。
-        setStage(null);
+        enterStage(null);
+        wentBackgroundRef.current = false;
         setLocalStatus("idle");
         const boxes = normalizeBoxes(at?.boxes ?? [], detection.imageSize);
-        const canChangeAnchor = pickNextAnchorTime(video, expectedPeople, chosen, [...rejected, time], interimLabels) !== null;
+        const canChangeAnchor = pickNextAnchorTime(video, expectedPeopleCount, chosen, [...rejected, time], interimLabels) !== null;
         const answer = await new Promise<Array<NativePosePoint | null> | "change" | null>((resolve) => {
           // 第一次点名：编号只是角色代号，画面里人数对得上就先按从左到右编好，用户看一眼确认即可（想换再重点）。
           // 之后的点名要认出「同一个人」，不预填，让用户对照第一次的小图自己点。
-          const auto = chosen.length === 0 ? autoNumberBoxes(boxes, expectedPeople) : null;
-          const points: AnchorNamingState["points"] = auto ?? Array.from({ length: expectedPeople }, () => undefined);
+          const auto = chosen.length === 0 ? autoNumberBoxes(boxes, expectedPeopleCount) : null;
+          const points: AnchorNamingState["points"] = auto ?? Array.from({ length: expectedPeopleCount }, () => undefined);
           const state: AnchorNamingState = {
-            expectedPeople, anchorIndex: chosen.length, anchorCount: plannedCount, time,
+            expectedPeople: expectedPeopleCount, anchorIndex: chosen.length, anchorCount: plannedCount, time,
             imageUri, imageSize: detection.imageSize, boxes,
             points, activeDancer: 1, autoNumbered: auto !== null,
             problems: describeClickProblems(boxes, points),
-            hints, reference, canChangeAnchor,
+            hints, reference, canChangeAnchor, explicit: false, canUndo: false,
           };
           namingRef.current = { state, history: [], explicit: false, resolve, isCurrent };
           setAnchorNaming(state);
@@ -505,16 +668,16 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         }
         // 第一次点名就有人"看不见"，而全片几乎没有同时出现这么多人的画面：多半是人数填多了，当场问。
         const unseen = answer.filter((point) => point === null).length;
-        if (chosen.length === 0 && unseen > 0 && unseen < expectedPeople) {
+        if (chosen.length === 0 && unseen > 0 && unseen < expectedPeopleCount) {
           const crowded = detection.frames.filter((frame) =>
-            frame.detections.filter((item) => item.score >= 0.5).length >= expectedPeople).length;
+            frame.detections.filter((item) => item.score >= 0.5).length >= expectedPeopleCount).length;
           if (crowded < detection.frames.length * 0.05) {
-            const fewer = expectedPeople - unseen;
+            const fewer = expectedPeopleCount - unseen;
             const choice = await new Promise<"fewer" | "keep">((resolve) => Alert.alert(
               tx("是不是只有 {0} 位舞者？", fewer),
-              tx("你填的是 {0} 人，但这一刻有 {1} 个编号看不见，整段视频里也几乎没有同时出现 {2} 个人的画面。人数填多了会识别不出队形。", expectedPeople, unseen, expectedPeople),
+              tx("你填的是 {0} 人，但这一刻有 {1} 个编号看不见，整段视频里也几乎没有同时出现 {2} 个人的画面。人数填多了会识别不出队形。", expectedPeopleCount, unseen, expectedPeopleCount),
               [
-                { text: tx("仍按 {0} 人", expectedPeople), onPress: () => resolve("keep") },
+                { text: tx("仍按 {0} 人", expectedPeopleCount), onPress: () => resolve("keep") },
                 { text: tx("改成 {0} 人，重新点名", fewer), onPress: () => resolve("fewer") },
               ],
             ));
@@ -536,26 +699,31 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
           reference = { imageUri, imageSize: detection.imageSize, boxes, points: answer };
         }
         if (chosen.length < plannedCount) {
-          setStage("preparing");
+          wentBackgroundRef.current = false;
+          enterStage("preparing");
           setLocalStatus("running");
           await pause(30);
           if (!isCurrent()) return;
           try {
             // 分步跑，步骤之间把线程让给界面：转圈不停，取消随时生效。
-            const interim = await runIdentityAsync(video, expectedPeople, clicks, { pause: () => pause(0), isCurrent },
+            const interim = await runIdentityAsync(video, expectedPeopleCount, clicks, { pause: () => pause(0), isCurrent },
               { colourFallback: colourVideo });
             if (!interim) return;
             interimLabels = interim.labels;
-          } catch {
+          } catch (caught) {
+            if (wentBackgroundRef.current || appStateRef.current === "background" || isInterruptionError(caught)) {
+              throw caught;
+            }
             interimLabels = null; // 推断不出来就退回只看画面的挑法
           }
           if (!isCurrent()) return;
           // 补点名阶段：每点一次告诉用户补上了多少，够了可以停。
           if (extraOffered && interimLabels) {
-            const now = labelCoverage(interimLabels, video.frameCount, expectedPeople);
+            const now = labelCoverage(interimLabels, video.frameCount, expectedPeopleCount);
             const before = lastCoverage ?? now;
             lastCoverage = now;
-            setStage(null);
+            enterStage(null);
+            wentBackgroundRef.current = false;
             setLocalStatus("idle");
             const goOn = await new Promise<boolean>((resolve) => Alert.alert(
               tx("现在约 {0}% 的时间有编号", Math.round(now * 100)),
@@ -574,18 +742,22 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       // 先用已有的点名推断一遍，覆盖太低就建议再点几次（总共最多 MAX_NAMINGS 次）。
       if (!extraOffered && !colourVideo && clicks.length > 0 && clicks.length === plannedCount && plannedCount < MAX_NAMINGS) {
         extraOffered = true;
-        setStage("preparing");
+        wentBackgroundRef.current = false;
+        enterStage("preparing");
         setLocalStatus("running");
         await pause(30);
         if (!isCurrent()) return;
         let coverage: number | null = null;
         try {
-          const interim = await runIdentityAsync(video, expectedPeople, clicks, { pause: () => pause(0), isCurrent });
+          const interim = await runIdentityAsync(video, expectedPeopleCount, clicks, { pause: () => pause(0), isCurrent });
           if (!interim) return;
           interimLabels = interim.labels;
-          coverage = labelCoverage(interim.labels, video.frameCount, expectedPeople);
+          coverage = labelCoverage(interim.labels, video.frameCount, expectedPeopleCount);
           lastCoverage = coverage;
-        } catch {
+        } catch (caught) {
+          if (wentBackgroundRef.current || appStateRef.current === "background" || isInterruptionError(caught)) {
+            throw caught;
+          }
           coverage = null;
         }
         if (!isCurrent()) return;
@@ -597,20 +769,24 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
             const candidate = prepareIdentityVideo(identityFrames, detection.imageSize, { hz: detection.detectionFps });
             await pause(0);
             if (!isCurrent()) return;
-            const check = identityPrecheck(candidate, expectedPeople, clicks);
+            const check = identityPrecheck(candidate, expectedPeopleCount, clicks);
             if (extraNamingChoice(coverage, { ...check, coverage: 1 }) === "colour-or-namings") {
-              const filled = await runIdentityAsync(video, expectedPeople, clicks, { pause: () => pause(0), isCurrent },
+              const filled = await runIdentityAsync(video, expectedPeopleCount, clicks, { pause: () => pause(0), isCurrent },
                 { colourFallback: candidate });
               if (!filled) return;
               colourOption = { video: candidate, S: check.S, comparablePairs: check.comparablePairs,
-                coverage: labelCoverage(filled.labels, video.frameCount, expectedPeople) };
+                coverage: labelCoverage(filled.labels, video.frameCount, expectedPeopleCount) };
             }
-          } catch {
+          } catch (caught) {
+            if (wentBackgroundRef.current || appStateRef.current === "background" || isInterruptionError(caught)) {
+              throw caught;
+            }
             colourOption = null; // 测不出来就只提再点名
           }
           if (!isCurrent()) return;
         }
-        setStage(null);
+        enterStage(null);
+        wentBackgroundRef.current = false;
         setLocalStatus("idle");
         const choice = coverage === null ? "enough" : extraNamingChoice(coverage, colourOption);
         if (coverage !== null && choice !== "enough") {
@@ -642,7 +818,8 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       }
       break;
       }
-      setStage(null);
+      enterStage(null);
+      wentBackgroundRef.current = false;
       setLocalStatus("idle");
       if (clicks.length === 0) {
         throw new Error(frameFailures > 0
@@ -654,21 +831,22 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         throw new Error(tx("{0} 号在每个时刻都被标成了看不见，无法识别。请重新分析，每个人至少点到一次。", neverNamed.join("、")));
       }
 
-      const precheck = identityPrecheck(colourVideo ?? video, expectedPeople, clicks);
-      const verdict = deriveIdentityPrecheckTier(expectedPeople, precheck, { colourCues: usedColour });
-      const proceed = await askNotice({ kind: "precheck", expectedPeople, tier: verdict.tier, reason: verdict.reason });
+      const precheck = identityPrecheck(colourVideo ?? video, expectedPeopleCount, clicks);
+      const verdict = deriveIdentityPrecheckTier(expectedPeopleCount, precheck, { colourCues: usedColour });
+      const proceed = await askNotice({ kind: "precheck", expectedPeople: expectedPeopleCount, tier: verdict.tier, reason: verdict.reason });
       if (!isCurrent()) return;
       if (!proceed) { cancel(); return; }
 
-      setStage("identifying");
+      wentBackgroundRef.current = false;
+      enterStage("identifying");
       setLocalStatus("running");
       await pause(50);
       if (!isCurrent()) return;
-      const result = await runIdentityAsync(video, expectedPeople, clicks, { pause: () => pause(0), isCurrent },
+      const result = await runIdentityAsync(video, expectedPeopleCount, clicks, { pause: () => pause(0), isCurrent },
         { colourFallback: colourVideo });
       if (!result || !isCurrent()) return;
       const analysis = buildAnchoredAnalysisRun({
-        detection, inputUri: videoInfo.uri, expectedPeople, labels: result.labels,
+        detection, inputUri: videoInfo.uri, expectedPeople: expectedPeopleCount, labels: result.labels,
         anchorTimes: result.anchorFrameTimes.length === clicks.length ? result.anchorFrameTimes : clicks.map((click) => click.pts),
         usableClicks: result.usableClicks, consistencyCuts: result.cuts, precheck, tier: verdict.tier, colourCues: usedColour, tracking,
         targetPoints: firstPoints.map((point) => ({ ...(point as NativePosePoint) })),
@@ -681,11 +859,12 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       // 作品里已经有队形时保持预览，由用户决定要不要替换（reducer 里没有 replaceExisting 就不会替换）。
       dispatch({ type: "APPLY_AUTO_FORMATION_ANALYSIS", payload: analysis, sourceRevision: ticket.sourceRevision, expectedPreview: analysis });
       currentRequestRef.current = null;
-      setStage(null);
+      enterStage(null);
+      wentBackgroundRef.current = false;
       setLocalStatus("success");
       const coverage = analysis.targetCoverage;
       Alert.alert(
-        analysis.formations.length ? tx("识别完成，请检查编号") : tx("能确定编号的画面太少，未生成队形"),
+        analysis.formations.length ? tx("分析完成，请检查编号") : tx("能确定编号的画面太少，未生成队形"),
         (coverage ? `${describeIdentityCoverage(coverage).headline}。` : "") +
         tx("生成 {0} 个队形和 {1} 段过渡。", analysis.formations.length, analysis.formationTransitions.length) +
         (latestState.current.choreography.formations.length > 0 ? tx("原队形尚未替换。") : "") +
@@ -693,19 +872,51 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         describeStagePositions(latestState.current.calibration?.calibrated === true, analysis.frames),
       );
     } catch (caught) {
+      if (!isCurrent()) return;
+      if (wentBackgroundRef.current || appStateRef.current === "background" || isInterruptionError(caught)) {
+        dispatch({ type: "CANCEL_AUTO_FORMATION_ANALYSIS", payload: ticket.requestId });
+        currentRequestRef.current = null;
+        wentBackgroundRef.current = false;
+        enterStage(null);
+        setProgress(null);
+        setError(null);
+        const cacheNow = detectionCacheRef.current;
+        const hasCache = Boolean(
+          cacheNow && cacheNow.uri === videoInfo.uri && cacheNow.sourceRevision === ticket.sourceRevision,
+        );
+        const interruption: AnalysisInterruption = { stage: activeStage, hasDetectionCache: hasCache };
+        if (appStateRef.current === "active") {
+          pendingInterruptionRef.current = null;
+          setInterrupted(interruption);
+        } else {
+          pendingInterruptionRef.current = interruption;
+        }
+        return;
+      }
       fail(caught);
     }
-  }, [askNotice, cancel, dispatch]);
+  }, [askNotice, cancel, dispatch, updateStage]);
 
-  const run = useCallback(async (videoInfo: VideoInfo, presetPeople?: number, options?: AnalysisRunOptions) => {
+  const runInternal = useCallback(async (
+    videoInfo: VideoInfo,
+    presetPeople?: number,
+    options?: AnalysisRunOptions,
+    internal?: { skipShortVideoNotice?: boolean },
+  ) => {
     const colourCues = options?.colourCues ?? colourCuesRef.current;
     colourCuesRef.current = colourCues;
     const tracking = options?.tracking ?? trackingRef.current;
     trackingRef.current = tracking;
+    peopleRequestRef.current?.(null);
+    peopleRequestRef.current = null;
+    setPeopleRequest(null);
     namingRef.current?.resolve(null);
     namingRef.current = null;
     setAnchorNaming(null);
     noticeRef.current?.(false);
+    pendingInterruptionRef.current = null;
+    wentBackgroundRef.current = false;
+    setInterrupted(null);
     const runToken = ++runTokenRef.current;
     const startingState = latestState.current;
     const ticket = { sourceRevision: startingState.sourceRevision, requestId: `${Date.now()}-${runToken}` };
@@ -726,11 +937,71 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       Alert.alert(tx("自动分析暂不可用"), tx(VIDEO_DETECTION_UNAVAILABLE));
       return;
     }
-    const expectedPeople = presetPeople ?? await requestExpectedPeople(isCurrent);
+    const resolvedPeople = presetPeople ?? await askExpectedPeople(isCurrent, null);
     if (!isCurrent()) return;
-    if (!expectedPeople) { cancel(); return; }
-    await runAnchored(videoInfo, expectedPeople, ticket, isCurrent, detectionModule, colourCues, tracking);
-  }, [dispatch, cancel, runAnchored]);
+    if (!resolvedPeople) { cancel(); return; }
+    setExpectedPeople(resolvedPeople);
+    lastRunRef.current = { videoInfo, expectedPeople: resolvedPeople, colourCues, tracking };
+    await runAnchored(videoInfo, resolvedPeople, ticket, isCurrent, detectionModule, colourCues, tracking, internal);
+  }, [askExpectedPeople, dispatch, cancel, runAnchored]);
+
+  const run = useCallback(
+    (videoInfo: VideoInfo, presetPeople?: number, options?: AnalysisRunOptions) =>
+      runInternal(videoInfo, presetPeople, options),
+    [runInternal],
+  );
+
+  const restart = useCallback(() => {
+    const last = lastRunRef.current;
+    const videoInfo = last?.videoInfo ?? latestState.current.videoInfo;
+    pendingInterruptionRef.current = null;
+    wentBackgroundRef.current = false;
+    setInterrupted(null);
+    if (!videoInfo) {
+      cancel();
+      return;
+    }
+    const cached = detectionCacheRef.current;
+    const hasCache = Boolean(
+      cached && cached.uri === videoInfo.uri && cached.sourceRevision === latestState.current.sourceRevision,
+    );
+    void runRef.current?.(
+      videoInfo,
+      last?.expectedPeople,
+      { colourCues: last?.colourCues ?? colourCuesRef.current, tracking: last?.tracking ?? trackingRef.current },
+      { skipShortVideoNotice: hasCache },
+    );
+  }, [cancel]);
+
+  const changeExpectedPeople = useCallback(async (n: number): Promise<ChangeExpectedPeopleResult> => {
+    if (!Number.isInteger(n) || n < 1 || n > MAX_EXPECTED_PEOPLE) {
+      return { ok: false, reason: tx("刚才填的不是 1 到 {0} 的整数，请重新输入。", MAX_EXPECTED_PEOPLE) };
+    }
+    const cached = detectionCacheRef.current;
+    const videoInfo = lastRunRef.current?.videoInfo ?? latestState.current.videoInfo;
+    if (!cached || !videoInfo || cached.uri !== videoInfo.uri || cached.sourceRevision !== latestState.current.sourceRevision) {
+      return { ok: false, reason: tx("没有可用的点名时刻。请换一段视频，或手动创建队形。") };
+    }
+    const tracking = lastRunRef.current?.tracking ?? trackingRef.current;
+    const colourCues = lastRunRef.current?.colourCues ?? colourCuesRef.current;
+    try {
+      const identityFrames = toIdentityFrames(cached.detection);
+      const video = prepareIdentityVideo(identityFrames, cached.detection.imageSize, {
+        hz: cached.detection.detectionFps,
+        colourCues: false,
+        tracking,
+      });
+      const plannedCount = selectAnchorTimes(video, n).length;
+      if (plannedCount === 0 || pickNextAnchorTime(video, n, [], [], null) === null) {
+        return { ok: false, reason: tx("没有找到能看清舞者的画面，无法点名。请换一段视频，或手动创建队形。") };
+      }
+    } catch {
+      return { ok: false, reason: tx("没有找到能看清舞者的画面，无法点名。请换一段视频，或手动创建队形。") };
+    }
+    setExpectedPeople(n);
+    void runRef.current?.(videoInfo, n, { colourCues, tracking }, { skipShortVideoNotice: true });
+    return { ok: true };
+  }, []);
 
   const apply = useCallback(() => {
     const analysis = choreo.analysisPreview;
@@ -800,7 +1071,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     points[activeDancer - 1] = value;
     naming.explicit = false;
     naming.state = {
-      ...naming.state, points, problems: describeClickProblems(naming.state.boxes, points),
+      ...naming.state, explicit: false, canUndo: true, points, problems: describeClickProblems(naming.state.boxes, points),
       activeDancer: nextUnmarkedDancer(points, expectedPeople, activeDancer),
     };
     setAnchorNaming(naming.state);
@@ -810,7 +1081,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     const naming = namingRef.current;
     if (!naming?.isCurrent() || !Number.isInteger(dancer) || dancer < 1 || dancer > naming.state.expectedPeople) return;
     naming.explicit = true;
-    naming.state = { ...naming.state, activeDancer: dancer };
+    naming.state = { ...naming.state, explicit: true, canUndo: naming.history.length > 0, activeDancer: dancer };
     setAnchorNaming(naming.state);
   }, []);
   /** 不用自动编好的号，清空后自己从头点。 */
@@ -820,7 +1091,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     const points: AnchorNamingState["points"] = Array.from({ length: naming.state.expectedPeople }, () => undefined);
     naming.history = [];
     naming.explicit = false;
-    naming.state = { ...naming.state, points, autoNumbered: false, activeDancer: 1,
+    naming.state = { ...naming.state, explicit: false, canUndo: naming.history.length > 0, points, autoNumbered: false, activeDancer: 1,
       problems: describeClickProblems(naming.state.boxes, points) };
     setAnchorNaming(naming.state);
   }, []);
@@ -930,7 +1201,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       points[dancer - 1] = previous;
       if (swapped) points[swapped.dancer - 1] = swapped.previous;
       naming.explicit = true;
-      naming.state = { ...naming.state, points, problems: describeClickProblems(naming.state.boxes, points), activeDancer: dancer };
+      naming.state = { ...naming.state, explicit: true, canUndo: naming.history.length > 0, points, problems: describeClickProblems(naming.state.boxes, points), activeDancer: dancer };
       setAnchorNaming(naming.state);
     }
   }, []);
@@ -945,10 +1216,23 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     }
   }, []);
 
-  runRef.current = run;
+  const cacheMatchesCurrent = Boolean(
+    cachedMeta &&
+    cachedMeta.sourceRevision === choreo.sourceRevision &&
+    (!choreo.videoInfo?.uri || cachedMeta.uri === choreo.videoInfo.uri),
+  );
+  const hasDetectionCache = cacheMatchesCurrent;
+  const typicalDetectedCount = cacheMatchesCurrent ? cachedMeta!.typicalDetectedCount : null;
+  const namingHistoryLength = anchorNaming ? (namingRef.current?.history.length ?? 0) : 0;
+  const namingIndex = anchorNaming ? anchorNaming.anchorIndex + 1 : 0;
+
+  runRef.current = runInternal;
   return { status, error, engineLabel, run, apply, retry, cancel,
     placeNaming, undoNaming, confirmNamings,
-    anchorNaming, identityNotice, answerIdentityNotice, skipNaming, selectDancer, clearNaming, changeAnchor, progress, stage, swapDancersFrom,
+    anchorNaming, identityNotice, answerIdentityNotice, skipNaming, selectDancer, clearNaming, changeAnchor, progress, stage,
+    peopleRequest, interrupted, restart, hasDetectionCache, namingHistoryLength, namingIndex,
+    expectedPeople, typicalDetectedCount, changeExpectedPeople,
+    swapDancersFrom,
     swapDancersInFormation,
     undoSwap, canUndoSwap: swapUndoCount > 0 };
 }

@@ -45,3 +45,15 @@ export const STUDIO_MOTION = {
   slow: 320,
   stagger: 45,
 } as const;
+
+/** 可点目标的最小边长（pt）。外观不想变大时用 hitSlop 补足，相邻目标的 hitSlop 不重叠。 */
+export const STUDIO_TOUCH = {
+  min: 44,
+} as const;
+
+/** 字号下限（pt）：正文和按钮字、标签、角标与时间等辅助信息。不再用 10、11 号字。 */
+export const STUDIO_TYPE = {
+  body: 14,
+  label: 13,
+  caption: 12,
+} as const;

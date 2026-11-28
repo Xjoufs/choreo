@@ -1,16 +1,21 @@
 import type { ChoreographyAction } from "../state/ChoreographyContext";
 import { createLocalProjectIdentity } from "../state/projectIdentity";
+import { DEFAULT_PROJECT_TITLE, DEMO_PROJECT_TITLE } from "../state/projectDraft";
 import type { EditorState, VideoError, VideoInfo, VideoStatus } from "../types";
 import type { DanceProjectFile } from "../types/project";
 import type { Formation } from "../types/formation";
 import { tx } from "../i18n/tx";
 
-interface ProjectRestoreOptions {
+export interface ProjectRestoreOptions {
   projectId?: string;
   videoInfo: VideoInfo | null;
   videoStatus: VideoStatus;
   /** Carried into RESTORE_PROJECT_DATA so callers do not need a second SET_VIDEO_ERROR dispatch. */
   videoError?: VideoError;
+  /** Explicitly control initial saved flag (defaults to Boolean(projectId)). */
+  isSaved?: boolean;
+  /** Mark restored draft as an unsaved demo template that forks on first edit save. */
+  isDemo?: boolean;
 }
 
 export function projectFileToRestoreData(
@@ -26,7 +31,8 @@ export function projectFileToRestoreData(
   return {
     choreography: {
       projectId: options.projectId ?? identity.projectId,
-      isSaved: Boolean(options.projectId),
+      isSaved: options.isSaved ?? Boolean(options.projectId),
+      isDemo: options.isDemo === true,
       projectCreatedAt: options.projectId ? file.createdAt ?? identity.projectCreatedAt : identity.projectCreatedAt,
       project: { title: file.project.title ?? tx("未命名编舞") },
       videoInfo: options.videoInfo,
@@ -65,11 +71,16 @@ export function createEditableProject(kind: "demo" | "manual") {
   };
   return projectFileToRestoreData({
     project: {
-      title: kind === "demo" ? "群舞队形练习" : "未命名编舞",
+      title: kind === "demo" ? DEMO_PROJECT_TITLE : DEFAULT_PROJECT_TITLE,
       bpm: 120,
       timeSignature: "4/4",
       dancerCount: formation.dancers.length,
     },
     formations: [formation],
-  }, { videoInfo: null, videoStatus: "none" });
+  }, {
+    videoInfo: null,
+    videoStatus: "none",
+    isSaved: kind === "demo",
+    isDemo: kind === "demo",
+  });
 }

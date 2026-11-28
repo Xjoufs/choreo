@@ -118,9 +118,8 @@ test("missing video recovery is reachable in both editor layouts", () => {
   const rejectedSelection = relink.slice(relink.indexOf('if (result.status !== "success")'), relink.indexOf("analysis.cancel()"));
   assert.match(rejectedSelection, /return;\s*\}/);
   assert.doesNotMatch(rejectedSelection, /choreoDispatch/);
-  assert.match(rejectedSelection, /permission_denied/);
-  assert.match(rejectedSelection, /load_failed/);
-  assert.match(rejectedSelection, /unsupported/);
+  // 2026-11-28（设计稿 P-M7 / R-14 / R-20）：没选成时统一弹框（权限被拒带"去设置"），不再挂顶部红条。
+  assert.match(rejectedSelection, /if \(result\.status !== "cancel"\) await showPickFailure\(result\);/);
   assert.doesNotMatch(relink.slice(0, relink.indexOf("if (result.status")), /choreoDispatch/);
   assert.match(videoStepSource, /hasVideoError \? "重新关联视频" : "选择视频"/);
   assert.match(videoStepSource, /onPress=\{onRelinkVideo\}/);
@@ -134,7 +133,7 @@ test("missing video recovery is reachable in both editor layouts", () => {
 test("legacy supported video is copied before it is restored and its media path persists", () => {
   assert.match(storageSource, /legacyFormat\?: string/);
   assert.match(storageSource, /getLegacyVideoExtension/);
-  assert.match(storageSource, /source\.copySync\(destination\)/);
+  assert.match(storageSource, /await source\.copy\(destination\)/);
   assert.match(storageSource, /mediaPath/);
   assert.match(homeSource, /resolveProjectVideo\(\s*projectFile\.video\?\.mediaPath,\s*projectFile\.video\?\.uri,\s*projectFile\.video\?\.format,\s*\)/);
   assert.match(homeSource, /mediaPath: resolved\.mediaPath/);

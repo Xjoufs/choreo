@@ -946,3 +946,56 @@ test("zoom-to-dancers is offered only when the project has recognition frames, i
   const pad = harness({ screen: true, windowSize: { width: 1194, height: 834 }, project: { ...threeFormations(), autoAnalysis: { applicationStatus: "applied", sampleFps: 10, frames, formations: [] } } });
   assert.equal(video(pad).props.dancerFocus.enabled, true);
 });
+
+// 设计稿 M-05 / R-21：放大后单指拖空白处 = 平移视口；选中的人不丢，也不添加舞者。没拖动就松手才清空选中。
+test("on a zoomed stage a one-finger drag on empty space pans and keeps the selection", () => {
+  const h = harness({ workspace: true, dancers: [{ id: 1, name: "1", x: 50, y: 50 }, { id: 2, name: "2", x: 80, y: 80 }] });
+  tap(h, 50, 50);
+  const selected = () => h.nodes().some(n => n.props.accessibilityLabel === "编辑名称");
+  assert.ok(selected(), "dancer 1 is selected");
+  press(h, "放大舞台"); press(h, "放大舞台");
+  const before = h.state.choreography.formations[0].dancers.length;
+  h.handlers.onPanResponderGrant(h.point(15, 15)); h.render();
+  h.handlers.onPanResponderMove(h.point(35, 30), {}); h.render();
+  h.handlers.onPanResponderRelease(h.point(35, 30)); h.render();
+  assert.ok(selected(), "panning keeps the selection");
+  assert.equal(h.state.choreography.formations[0].dancers.length, before, "no dancer was added");
+  tap(h, 15, 15);
+  assert.equal(selected(), false, "a plain tap on empty space still clears the selection");
+});
+
+// 审查 C-08：平移上限按 1× 舞台算，放大后舞台边缘最多拖到视口中线，不会连触摸层一起拖出屏幕。
+test("panning a zoomed stage stops with the stage edge at the middle of the view", () => {
+  const h = harness({ workspace: true });
+  press(h, "放大舞台"); press(h, "放大舞台"); press(h, "放大舞台"); press(h, "放大舞台");
+  h.handlers.onPanResponderGrant(h.point(10, 10)); h.render();
+  h.handlers.onPanResponderMove(h.point(900, 900), {}); h.render();
+  h.handlers.onPanResponderRelease(h.point(900, 900)); h.render();
+  const frame = h.nodes().find(n => n.props.testID === "formation-stage-frame").props.style;
+  const [{ translateX }, { translateY }] = frame.transform;
+  assert.ok(translateX > 0, "it did pan");
+  assert.ok(translateX <= frame.width / 2 + 0.5, `x pan ${translateX} stays within half the zoomed stage ${frame.width / 2}`);
+  assert.ok(translateY <= frame.height / 2 + 0.5, `y pan ${translateY} stays within half the zoomed stage ${frame.height / 2}`);
+});
+
+// 审查 D-02：双指边放大边拖，平移上限按手势开始时的 1× 舞台算，舞台边缘最多到视口中线。
+test("pinching while dragging keeps the stage edge within the middle of the view", () => {
+  const h = harness({ workspace: true });
+  const two = (ax, ay, bx, by) => ({ nativeEvent: { pageX: ax, pageY: ay, locationX: ax - h.geometry.x, locationY: ay - h.geometry.y,
+    touches: [{ pageX: ax, pageY: ay, locationX: ax - h.geometry.x, locationY: ay - h.geometry.y }, { pageX: bx, pageY: by }] } });
+  const cx = h.geometry.x + h.geometry.width / 2;
+  const cy = h.geometry.y + h.geometry.height / 2;
+  h.handlers.onPanResponderGrant(two(cx - 20, cy, cx + 20, cy)); h.render();
+  // 间距放大到 3 倍，同时整体往右下拖很远。
+  for (let i = 1; i <= 10; i += 1) {
+    const spread = 20 + i * 4;
+    const shift = i * 400;
+    h.handlers.onPanResponderMove(two(cx - spread + shift, cy + shift, cx + spread + shift, cy + shift), {}); h.render();
+  }
+  h.handlers.onPanResponderRelease(two(cx + 4000, cy + 4000, cx + 4000, cy + 4000)); h.render();
+  const frame = h.nodes().find(n => n.props.testID === "formation-stage-frame").props.style;
+  const [{ translateX }, { translateY }] = frame.transform;
+  assert.ok(translateX > 0, "it did pan");
+  assert.ok(translateX <= frame.width / 2 + 0.5, `x pan ${translateX} stays within half the zoomed stage ${frame.width / 2}`);
+  assert.ok(translateY <= frame.height / 2 + 0.5, `y pan ${translateY} stays within half the zoomed stage ${frame.height / 2}`);
+});

@@ -1,6 +1,6 @@
 import { Feather } from "@expo/vector-icons";
-import { useRef, useState } from "react";
-import { Dimensions, Modal, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Dimensions, Modal, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import {
   STUDIO_COLORS,
@@ -23,6 +23,13 @@ export default function ProjectOverflowMenu({
   // RN 0.88 新架构和网页上 ref 都有 getBoundingClientRect（相对窗口）；老的 measureInWindow 留作后备。
   const trigger = useRef<any>(null);
   const [anchor, setAnchor] = useState({ top: 56, right: 16 });
+  // 分享 / 打开文件进行中：菜单已经收起，"…"按钮本身转圈并且不能再点（设计稿 L-05、R-25）。
+  const [busy, setBusy] = useState(false);
+  // 菜单开着时转屏或分屏改了窗口大小：位置已经不对了，直接收起（设计稿 L-05）。
+  useEffect(() => {
+    const subscription = Dimensions.addEventListener?.("change", () => setExpanded(false));
+    return () => subscription?.remove?.();
+  }, []);
   const toggle = () => {
     if (expanded) { setExpanded(false); return; }
     const place = (x: number, y: number, width: number, height: number) => {
@@ -36,9 +43,14 @@ export default function ProjectOverflowMenu({
 
   const runAction = async (action: () => Promise<unknown>) => {
     setExpanded(false);
-    // iOS 上这一层还在收起时弹不出系统的分享面板 / 文件选择器：等它收完。
-    if (Platform.OS === "ios") await new Promise((resolve) => setTimeout(resolve, 350));
-    await action();
+    setBusy(true);
+    try {
+      // iOS 上这一层还在收起时弹不出系统的分享面板 / 文件选择器：等它收完。
+      if (Platform.OS === "ios") await new Promise((resolve) => setTimeout(resolve, 350));
+      await action();
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -47,11 +59,12 @@ export default function ProjectOverflowMenu({
         ref={trigger}
         accessibilityRole="button"
         accessibilityLabel={tx("项目菜单")}
-        accessibilityState={{ expanded }}
+        accessibilityState={{ expanded, busy, disabled: busy }}
+        disabled={busy}
         style={({ pressed }) => [styles.trigger, pressed && styles.pressed]}
         onPress={toggle}
       >
-        <Feather name="more-horizontal" size={22} color={STUDIO_COLORS.text} />
+        {busy ? <ActivityIndicator color={STUDIO_COLORS.text} /> : <Feather name="more-horizontal" size={22} color={STUDIO_COLORS.text} />}
       </Pressable>
 
       {expanded ? (

@@ -2,8 +2,8 @@
  * T-022: Settings page — language preference toggle.
  */
 
-import { router } from "expo-router";
-import { Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 import { STUDIO_COLORS } from "../src/constants/theme";
 import { ENGLISH_READY, useLanguage, type LanguagePreference } from "../src/i18n/LanguageContext";

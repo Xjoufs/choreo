@@ -211,7 +211,7 @@ test("the naming page stops scrolling while the frame is being pinched or dragge
   const page = () => s.h.render(step, props);
   const scroll = () => find(page(), (node) => node?.type === "ScrollView");
   assert.notEqual(scroll().props.scrollEnabled, false);
-  const isNext = (node) => node?.props?.accessibilityLabel === "下一个时刻" || node?.props?.accessibilityLabel === "开始识别";
+  const isNext = (node) => node?.props?.accessibilityLabel === "下一个时刻" || node?.props?.accessibilityLabel === "开始推断编号";
   assert.ok(find(page(), isNext), "the main button is on the page");
   assert.equal(find(scroll(), isNext) ?? null, null, "and it is outside the scrolling part, so it never scrolls out of reach");
   assert.equal(find(scroll(), (node) => node?.props?.accessibilityLabel === "取消点名") ?? null, null);

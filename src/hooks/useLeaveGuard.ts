@@ -1,10 +1,10 @@
 import { usePreventRemove } from "expo-router";
 import { useCallback, useRef } from "react";
-import { Alert } from "react-native";
 
 import { useChoreography } from "../state/useChoreography";
 import { hasProjectContent, hasUnsavedProjectChanges } from "../state/projectDraft";
 import { tx } from "../i18n/tx";
+import { confirmAsync } from "../utils/confirm";
 
 export interface LeaveGuardOptions {
   /** 最后一次写盘（自动保存那一份）。成功返回 true。 */
@@ -45,17 +45,24 @@ export function useLeaveGuard({ save, busyMessage = null }: LeaveGuardOptions): 
         leave();
         return;
       }
-      Alert.alert(tx("未能保存"), tx("最近的修改没能存到本机，现在离开会丢失这些修改。"), [
-        { text: tx("留下"), style: "cancel" },
-        { text: tx("仍然离开"), style: "destructive", onPress: leave },
-      ]);
+      // 两个确认框前后接着弹时走 confirmAsync：前一个关完才弹下一个，iOS 上不会被吞（审查 C-05）。
+      if (await confirmAsync({
+        title: tx("未能保存"),
+        message: tx("最近的修改没能存到本机，现在离开会丢失这些修改。"),
+        cancelText: tx("留下"),
+        confirmText: tx("仍然离开"),
+        destructive: true,
+      })) leave();
     };
     const busy = latest.current.busyMessage;
     if (busy) {
-      Alert.alert(tx("确定离开吗？"), busy, [
-        { text: tx("留下"), style: "cancel" },
-        { text: tx("离开"), style: "destructive", onPress: () => void flushThenLeave() },
-      ]);
+      void confirmAsync({
+        title: tx("放弃这次分析？"),
+        message: busy,
+        cancelText: tx("继续分析"),
+        confirmText: tx("放弃并离开"),
+        destructive: true,
+      }).then((proceed) => { if (proceed) void flushThenLeave(); });
       return;
     }
     void flushThenLeave();

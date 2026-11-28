@@ -2,17 +2,29 @@ import * as DocumentPicker from "expo-document-picker";
 import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, AppState, Platform } from "react-native";
+import { Alert, Platform } from "react-native";
 
 import { projectFileToRestoreData } from "../services/projectRestore";
 import {
   exportProjectJSON,
   importProjectJSON,
-  saveProject,
 } from "../services/projectStorage";
+import type { SavedAsCopyEvent } from "../state/ChoreographyContext";
 import { useChoreography } from "../state/useChoreography";
 import { useEditorDispatch, useEditorStateRef } from "../state/useEditor";
-import { hasProjectContent, hasUnsavedProjectChanges, projectDraftFingerprint } from "../state/projectDraft";
+import {
+  hasProjectContent,
+  hasUnsavedProjectChanges,
+  isSameDraftRevision,
+  projectDraftFingerprint,
+} from "../state/projectDraft";
+import {
+  getProjectSaveStatus,
+  persistProjectDraft,
+  setProjectSaveStatus,
+  subscribeProjectSaveStatus,
+  type ProjectSaveStatus,
+} from "../state/projectSaveService";
 import { tx } from "../i18n/tx";
 
 export type ProjectChangeDecision = "cancel" | "discard" | "save";
@@ -24,9 +36,13 @@ interface PendingProjectChange {
 }
 
 export interface ProjectFileActions {
-  saveStatus: "idle" | "saving" | "saved" | "error";
-  save: () => Promise<boolean>;
+  saveStatus: ProjectSaveStatus;
+  save: (options?: { silent?: boolean }) => Promise<boolean>;
   hasUnsavedChanges: boolean;
+  /** 示例首次修改另存为新作品时的一次性事件，前端据此提示「已另存为你的作品」。 */
+  lastSaveCreatedCopy: SavedAsCopyEvent | null;
+  /** 前端展示完「已另存为你的作品」提示后调用，清除事件。 */
+  acknowledgeSaveCreatedCopy: () => void;
   confirmProjectChange: () => Promise<boolean>;
   pendingProjectChange: boolean;
   resolveProjectChange: (decision: ProjectChangeDecision) => Promise<void>;
@@ -35,18 +51,17 @@ export interface ProjectFileActions {
   exportProject: () => Promise<void>;
   /** 打开了一个项目时返回 true（取消、读不出来、不是项目文件都是 false）。 */
   importProject: () => Promise<boolean>;
+  /** 直接从已知文件 URI 导入 .dance（不经过文件选择器），与 importProject 走同一套解析、恢复与提示。 */
+  importProjectFromUri: (uri: string) => Promise<boolean>;
 }
 
 export interface UseProjectFileActionsOptions {
   beforeProjectRestore?: () => void;
   /**
-   * 项目始终自动保存到本机：任何会进项目文件的改动（手工项目、还没识别的项目也一样），
-   * 隔一小会儿静默存一次；切到后台时立刻存。失败会把 saveStatus 置为 "error"，界面上提示重试。
+   * @deprecated 自动保存已统一上提到全局保存器 ProjectAutoSaver，此选项保留仅作兼容，现为空操作。
    */
   autoSave?: boolean;
 }
-
-const AUTO_SAVE_DELAY_MS = 1500;
 
 /** 分享出去的文件用作品名，别人收到时认得出；去掉文件名里不允许的字符。 */
 export function shareFileName(title: string): string {
@@ -56,31 +71,34 @@ export function shareFileName(title: string): string {
 
 export function useProjectFileActions({
   beforeProjectRestore,
-  autoSave = false,
 }: UseProjectFileActionsOptions = {}): ProjectFileActions {
   const { state: choreography, dispatch } = useChoreography();
   const editorDispatch = useEditorDispatch();
   const editorState = useEditorStateRef();
   const hasUnsavedChanges = useMemo(() => hasUnsavedProjectChanges(choreography), [choreography]);
-  const [saveStatus, setSaveStatus] = useState<ProjectFileActions["saveStatus"]>("idle");
+  const [saveStatus, setSaveStatus] = useState<ProjectSaveStatus>(() => getProjectSaveStatus(choreography.projectId));
   const [pendingProjectChange, setPendingProjectChange] = useState(false);
   const pendingChange = useRef<PendingProjectChange | null>(null);
   const currentProject = useRef(choreography.projectId);
+  const lastSavedProjectId = useRef<string | null>(null);
   const saveRequest = useRef(0);
   const importRequest = useRef(0);
   const mounted = useRef(true);
   const latest = useRef({ choreography });
   latest.current = { choreography };
   const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const finishProjectChange = useCallback((request: PendingProjectChange, allowed: boolean) => {
     if (pendingChange.current !== request) return;
     pendingChange.current = null;
     if (mounted.current) setPendingProjectChange(false);
     request.resolve(allowed);
   }, []);
+
   const cancelPendingProjectChange = useCallback(() => {
     if (pendingChange.current) finishProjectChange(pendingChange.current, false);
   }, [finishProjectChange]);
+
   if (currentProject.current !== choreography.projectId) {
     currentProject.current = choreography.projectId;
     saveRequest.current += 1;
@@ -88,13 +106,25 @@ export function useProjectFileActions({
   }
 
   useEffect(() => {
-    setSaveStatus("idle");
+    if (lastSavedProjectId.current === choreography.projectId) {
+      lastSavedProjectId.current = null;
+    } else {
+      setSaveStatus(getProjectSaveStatus(choreography.projectId));
+    }
     return () => {
       saveRequest.current += 1;
       importRequest.current += 1;
       if (resetTimer.current) clearTimeout(resetTimer.current);
     };
   }, [choreography.projectId]);
+
+  useEffect(() => {
+    return subscribeProjectSaveStatus((nextStatus, projectId) => {
+      if (mounted.current && projectId === currentProject.current) {
+        setSaveStatus(nextStatus);
+      }
+    });
+  }, []);
 
   useEffect(() => {
     mounted.current = true;
@@ -113,60 +143,64 @@ export function useProjectFileActions({
 
   const cancelPendingImport = useCallback(() => { importRequest.current += 1; }, []);
 
-  const save = useCallback(async (options?: { silent?: boolean }) => {
+  const acknowledgeSaveCreatedCopy = useCallback(() => {
+    dispatch({ type: "CLEAR_SAVED_AS_COPY_EVENT" });
+  }, [dispatch]);
+
+  const saveWithDetails = useCallback(async (options?: { silent?: boolean }): Promise<{ ok: boolean; savedProjectId: string | null }> => {
     const silent = options?.silent === true;
     const { choreography } = latest.current;
     const editor = editorState.current;
     const request = ++saveRequest.current;
     const projectId = choreography.projectId;
-    const fingerprint = projectDraftFingerprint(choreography);
+    const fallbackFingerprint = typeof choreography.revision === "number"
+      ? undefined
+      : projectDraftFingerprint(choreography);
     const isCurrent = () => saveRequest.current === request && currentProject.current === projectId;
     if (resetTimer.current) clearTimeout(resetTimer.current);
-    if (!silent) setSaveStatus("saving");
+    if (!silent) {
+      setSaveStatus("saving");
+      setProjectSaveStatus("saving", projectId);
+    }
     try {
-      await saveProject(choreography, editor);
-      if (!isCurrent()) return false;
-      dispatch({ type: "MARK_PROJECT_SAVED", payload: { projectId, fingerprint } });
+      const result = await persistProjectDraft(choreography, editor);
+      if (!isCurrent()) return { ok: false, savedProjectId: null };
+      if (result.savedProjectId !== projectId) {
+        currentProject.current = result.savedProjectId;
+        lastSavedProjectId.current = result.savedProjectId;
+      }
+      dispatch({
+        type: "MARK_PROJECT_SAVED",
+        payload: {
+          projectId: result.originalProjectId,
+          revision: result.revision,
+          fingerprint: fallbackFingerprint,
+          savedAsCopy: result.savedAsCopy,
+        },
+      });
       setSaveStatus("saved");
+      setProjectSaveStatus("saved", result.savedProjectId);
       resetTimer.current = setTimeout(() => {
-        if (isCurrent()) setSaveStatus("idle");
+        if (mounted.current && saveRequest.current === request && currentProject.current === result.savedProjectId) {
+          setSaveStatus("idle");
+          setProjectSaveStatus("idle", result.savedProjectId);
+        }
       }, 2000);
-      return true;
+      return { ok: true, savedProjectId: result.savedProjectId };
     } catch {
-      if (!isCurrent()) return false;
+      if (!isCurrent()) return { ok: false, savedProjectId: null };
       // 自动保存失败不弹窗打断，但一定要让界面看得到（saveStatus = "error"，可点重试）。
       setSaveStatus("error");
+      setProjectSaveStatus("error", projectId);
       if (!silent) Alert.alert(tx("保存失败"), tx("项目保存失败"));
-      return false;
+      return { ok: false, savedProjectId: null };
     }
-  }, [dispatch]);
+  }, [dispatch, editorState]);
 
-  const autoSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const flushAutoSave = useCallback(() => {
-    if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
-    autoSaveTimer.current = null;
-    const state = latest.current.choreography;
-    if (!mounted.current || !hasUnsavedProjectChanges(state) || !hasProjectContent(state)) return;
-    void save({ silent: true });
-  }, [save]);
-  // 节流而不是防抖：播放、拖动时状态一直在变，防抖会让保存一直往后推。
-  useEffect(() => {
-    if (!autoSave || !hasUnsavedChanges || !hasProjectContent(choreography)) return;
-    if (autoSaveTimer.current) return;
-    autoSaveTimer.current = setTimeout(flushAutoSave, AUTO_SAVE_DELAY_MS);
-  }, [autoSave, hasUnsavedChanges, choreography, flushAutoSave]);
-  useEffect(() => () => {
-    if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
-    autoSaveTimer.current = null;
-  }, []);
-  // 切到后台（或来电、锁屏）时马上写盘：之后系统随时可能杀掉应用。
-  useEffect(() => {
-    if (!autoSave || typeof AppState?.addEventListener !== "function") return;
-    const subscription = AppState.addEventListener("change", (next) => {
-      if (next === "background" || next === "inactive") flushAutoSave();
-    });
-    return () => subscription?.remove?.();
-  }, [autoSave, flushAutoSave]);
+  const save = useCallback(async (options?: { silent?: boolean }): Promise<boolean> => {
+    const result = await saveWithDetails(options);
+    return result.ok;
+  }, [saveWithDetails]);
 
   const resolveProjectChange = useCallback(async (decision: ProjectChangeDecision) => {
     const request = pendingChange.current;
@@ -188,14 +222,21 @@ export function useProjectFileActions({
   const confirmProjectChange = useCallback(async () => {
     cancelPendingProjectChange();
     const state = latest.current.choreography;
-    if (!hasUnsavedProjectChanges(state)) return true;
-    const fingerprint = projectDraftFingerprint(state);
-    const isCurrent = () => mounted.current && latest.current.choreography.projectId === state.projectId &&
-      latest.current.choreography.sourceRevision === state.sourceRevision &&
-      projectDraftFingerprint(latest.current.choreography) === fingerprint;
+    if (!hasUnsavedProjectChanges(state) || !hasProjectContent(state)) return true;
+    const fallbackFingerprint = typeof state.revision === "number"
+      ? undefined
+      : projectDraftFingerprint(state);
+    let expectedProjectId = state.projectId;
+    const isCurrent = () =>
+      mounted.current &&
+      isSameDraftRevision(state, latest.current.choreography, expectedProjectId, fallbackFingerprint);
     // 项目是自动保存的：离开前先把最后这点改动存上，存上了就直接走，不打扰用户。
     // 只有存不上（磁盘满、存储损坏）才问：重试，还是不保存离开。
-    if (await save({ silent: true })) return isCurrent();
+    const firstAttempt = await saveWithDetails({ silent: true });
+    if (firstAttempt.ok) {
+      if (firstAttempt.savedProjectId) expectedProjectId = firstAttempt.savedProjectId;
+      return isCurrent();
+    }
     if (!isCurrent()) return false;
     let decision: ProjectChangeDecision;
     if (Platform.OS === "web" && typeof window !== "undefined") {
@@ -213,9 +254,13 @@ export function useProjectFileActions({
       });
     }
     if (decision === "cancel" || !isCurrent()) return false;
-    if (decision === "save" && !(await save())) return false;
+    if (decision === "save") {
+      const retry = await saveWithDetails();
+      if (!retry.ok) return false;
+      if (retry.savedProjectId) expectedProjectId = retry.savedProjectId;
+    }
     return isCurrent();
-  }, [cancelPendingProjectChange, save]);
+  }, [cancelPendingProjectChange, saveWithDetails]);
 
   const exportProject = useCallback(async () => {
     try {
@@ -231,33 +276,19 @@ export function useProjectFileActions({
       await Sharing.shareAsync(file.uri, {
         dialogTitle: tx("分享项目副本"),
         mimeType: "application/json",
-        UTI: "public.json",
+        UTI: "com.choreostage.dance",
       });
     } catch {
       Alert.alert(tx("错误"), tx("导出失败"));
     }
   }, [choreography, editorState]);
 
-  const importProject = useCallback(async () => {
-    const request = ++importRequest.current;
-    const state = latest.current.choreography;
-    const fingerprint = projectDraftFingerprint(state);
-    const isCurrent = () => mounted.current && request === importRequest.current &&
-      latest.current.choreography.projectId === state.projectId &&
-      latest.current.choreography.sourceRevision === state.sourceRevision &&
-      projectDraftFingerprint(latest.current.choreography) === fingerprint;
-    if (!(await confirmProjectChange()) || !isCurrent()) return false;
+  const restoreProjectFromUri = useCallback(async (
+    uri: string,
+    isCurrent: () => boolean,
+  ): Promise<boolean> => {
     try {
-      const result = await DocumentPicker.getDocumentAsync({
-        type: ["application/json", "application/octet-stream", "*/*"],
-        copyToCacheDirectory: true,
-        multiple: false,
-      });
-      if (!isCurrent() || result.canceled) return false;
-
-      const projectFile = importProjectJSON(
-        await new File(result.assets[0].uri).text(),
-      );
+      const projectFile = importProjectJSON(await new File(uri).text());
       if (!isCurrent()) return false;
       if (!projectFile?.editor) {
         Alert.alert(tx("导入失败"), tx("这个文件不是有效的 .dance 项目。"));
@@ -275,19 +306,71 @@ export function useProjectFileActions({
       });
       dispatch({ type: "RESTORE_PROJECT_DATA", payload: restored.choreography });
       editorDispatch({ type: "RESTORE_EDITOR", payload: restored.editor });
-      Alert.alert(
-        tx("项目已导入"),
-        tx(".dance 项目已恢复。视频文件不会嵌入项目，请重新选择原视频。"),
-      );
+      // 只有原来带视频的作品才提醒重新选视频；手工作品直接打开，不弹框（设计稿 M-10、R-19）。
+      if (projectFile.video) {
+        Alert.alert(tx("项目已导入"), tx("这个作品原来带着视频，请重新选择原视频。"));
+      }
       return true;
     } catch {
       if (!isCurrent()) return false;
       Alert.alert(tx("导入失败"), tx("无法读取所选的 .dance 文件。"));
       return false;
     }
-  }, [beforeProjectRestore, confirmProjectChange, dispatch, editorDispatch]);
+  }, [beforeProjectRestore, dispatch, editorDispatch]);
 
-  return { saveStatus, save, exportProject, importProject,
-    hasUnsavedChanges, confirmProjectChange, pendingProjectChange, resolveProjectChange,
-    cancelPendingProjectChange, cancelPendingImport };
+  const beginImportGuard = useCallback(async () => {
+    const request = ++importRequest.current;
+    if (!(await confirmProjectChange())) return null;
+    if (!mounted.current || request !== importRequest.current) return null;
+    const accepted = latest.current.choreography;
+    const fallbackFingerprint = typeof accepted.revision === "number"
+      ? undefined
+      : projectDraftFingerprint(accepted);
+    return () =>
+      mounted.current &&
+      request === importRequest.current &&
+      isSameDraftRevision(accepted, latest.current.choreography, accepted.projectId, fallbackFingerprint);
+  }, [confirmProjectChange]);
+
+  const importProject = useCallback(async () => {
+    const isCurrent = await beginImportGuard();
+    if (!isCurrent) return false;
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: ["application/json", "application/octet-stream", "*/*"],
+        copyToCacheDirectory: true,
+        multiple: false,
+      });
+      if (!isCurrent() || result.canceled) return false;
+      return await restoreProjectFromUri(result.assets[0].uri, isCurrent);
+    } catch {
+      if (!isCurrent()) return false;
+      Alert.alert(tx("导入失败"), tx("无法读取所选的 .dance 文件。"));
+      return false;
+    }
+  }, [beginImportGuard, restoreProjectFromUri]);
+
+  const importProjectFromUri = useCallback(async (uri: string) => {
+    const trimmed = typeof uri === "string" ? uri.trim() : "";
+    if (!trimmed) return false;
+    const isCurrent = await beginImportGuard();
+    if (!isCurrent) return false;
+    return await restoreProjectFromUri(trimmed, isCurrent);
+  }, [beginImportGuard, restoreProjectFromUri]);
+
+  return {
+    saveStatus,
+    save,
+    hasUnsavedChanges,
+    lastSaveCreatedCopy: choreography.savedAsCopyEvent ?? null,
+    acknowledgeSaveCreatedCopy,
+    confirmProjectChange,
+    pendingProjectChange,
+    resolveProjectChange,
+    cancelPendingProjectChange,
+    cancelPendingImport,
+    exportProject,
+    importProject,
+    importProjectFromUri,
+  };
 }

@@ -60,6 +60,8 @@ function createState(): ChoreographyState {
   return {
     projectId: "test-project",
     projectCreatedAt: "2026-09-08T00:00:00Z",
+    revision: 0,
+    savedRevision: 0,
     sourceRevision: 0,
     activeAnalysisRequestId: null,
     analysisPreview: null,
