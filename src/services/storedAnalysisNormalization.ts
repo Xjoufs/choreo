@@ -2,6 +2,7 @@
  * 读入一份存着的分析结果（.dance 文件或本机存档里的 autoAnalysis / analysisPreview）时的清洗：
  * 缺字段补默认值、数值夹到合法范围、认不出的枚举值换成安全值。不调用原生模块。
  */
+import type { FormationReviewReason } from "../types/formation";
 import type {
   NativePoseAnalysisResponse,
   NativePoseAnalysisDiagnostics,
@@ -312,4 +313,73 @@ function isNativePoseEngine(value: unknown): value is NativePoseEngine {
 
 function isTrackingState(value: unknown): value is NativePoseTrackingState {
   return value === "new" || value === "tracked" || value === "reacquired" || value === "lost";
+}
+
+/** 清洗存档里队形 / 站定段的待确认原因列表：按 kind 去重合并，保留 whole / wholeDancerIds，不合法的条目丢掉，空时返回 undefined。 */
+export function normalizeReviewReasons(value: unknown): FormationReviewReason[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const isValidId = (id: unknown): id is number =>
+    typeof id === "number" && Number.isInteger(id) && id >= 1 && id <= MAX_EXPECTED_PEOPLE;
+
+  type Bucket = {
+    dancerIds: Set<number>;
+    wholeDancerIds: Set<number>;
+    hasExplicitWholeIds: boolean;
+    anyWholeFlag: boolean;
+    entryCount: number;
+  };
+  const byKind = new Map<FormationReviewReason["kind"], Bucket>();
+
+  for (const item of value) {
+    const rec = asRecord(item);
+    if (rec.kind !== "occluded" && rec.kind !== "posture") continue;
+    if (!Array.isArray(rec.dancerIds)) continue;
+    const ids = [...new Set(rec.dancerIds.filter(isValidId))];
+    if (ids.length === 0) continue;
+
+    let bucket = byKind.get(rec.kind);
+    if (!bucket) {
+      bucket = {
+        dancerIds: new Set<number>(),
+        wholeDancerIds: new Set<number>(),
+        hasExplicitWholeIds: false,
+        anyWholeFlag: false,
+        entryCount: 0,
+      };
+      byKind.set(rec.kind, bucket);
+    }
+    bucket.entryCount += 1;
+    for (const id of ids) bucket.dancerIds.add(id);
+
+    const idSet = new Set(ids);
+    const rawWholeIds = Array.isArray(rec.wholeDancerIds)
+      ? rec.wholeDancerIds.filter((id): id is number => isValidId(id) && idSet.has(id))
+      : [];
+    if (rawWholeIds.length > 0) {
+      bucket.hasExplicitWholeIds = true;
+      bucket.anyWholeFlag = true;
+      for (const id of rawWholeIds) bucket.wholeDancerIds.add(id);
+    } else if (rec.whole === true) {
+      bucket.anyWholeFlag = true;
+      // 只有 whole: true 而无 wholeDancerIds 时，先记下该条的 dancerIds，若后续发生同 kind 合并可保留精确名单。
+      for (const id of ids) bucket.wholeDancerIds.add(id);
+    }
+  }
+
+  const out: FormationReviewReason[] = [];
+  for (const [kind, bucket] of byKind) {
+    const dancerIds = [...bucket.dancerIds].sort((a, b) => a - b);
+    const wholeDancerIds = [...bucket.wholeDancerIds]
+      .filter((id) => bucket.dancerIds.has(id))
+      .sort((a, b) => a - b);
+    const reason: FormationReviewReason = { kind, dancerIds };
+    if (bucket.anyWholeFlag || wholeDancerIds.length > 0) {
+      reason.whole = true;
+      if (wholeDancerIds.length > 0) {
+        reason.wholeDancerIds = wholeDancerIds;
+      }
+    }
+    out.push(reason);
+  }
+  return out.length > 0 ? out : undefined;
 }

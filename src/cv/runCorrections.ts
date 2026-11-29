@@ -5,11 +5,11 @@
 import { buildAutoFormationAnalysisRun } from "./autoFormationAnalysis";
 import { withShapeOfDancers } from "./formationShape";
 import type { StageCalibration } from "../types";
-import type { Formation, FormationDancer } from "../types/formation";
+import type { Formation, FormationDancer, FormationReviewReason } from "../types/formation";
 import type { AutoFormationAnalysisRun, IdentityRunMeta, NativePoseFrameDetection } from "../types/nativePose";
 import { IDENTITY_MIN_DETECTION_SCORE } from "./identityFrames";
-import { frameMotionOf, maxHeldDancersFor } from "./holdSegmentation";
-import { MAX_FORMATIONS, withRegularShapes } from "./identityAnalysis";
+import { maxHeldDancersFor } from "./holdSegmentation";
+import { assembleFormationRunFromFrames, MAX_FORMATIONS, withRegularShapes } from "./identityAnalysis";
 
 /**
  * 改错：从 time 起把 a 号和 b 号对调。其中一个编号在某帧没有人时，等于把另一个人改成这个编号。
@@ -56,27 +56,26 @@ export function rebuildWithSwap(
   const valid = (id: number) => Number.isInteger(id) && id >= 1 && id <= run.expectedPeople;
   if (!run.identity || !run.targetPoints || !valid(a) || !valid(b) || a === b || !Number.isFinite(time)) return run;
   const swapped = swapDancersFrom(run.frames, time, a, b);
-  const motion = frameMotionOf(swapped, run.expectedPeople);
-  return carryReviewState(run, options.current ?? { formations: run.formations, transitions: run.formationTransitions }, time,
-    withRegularShapes(buildAutoFormationAnalysisRun({
-    frames: swapped,
-    expectedPeople: run.expectedPeople,
-    sampleFps: run.sampleFps,
-    maxFormations: options.maxFormations ?? MAX_FORMATIONS,
-    minStableSeconds: options.minStableSeconds ?? 1.5,
-    calibration,
-    platform: run.platform,
-    model: run.model,
-    engine: run.engine,
-    ...(run.processingTimeSeconds !== undefined ? { processingTimeSeconds: run.processingTimeSeconds } : {}),
-    ...(run.nativeDiagnostics ? { nativeDiagnostics: run.nativeDiagnostics } : {}),
-    targetPoints: run.targetPoints,
-    targetMinimumConfidence: IDENTITY_MIN_DETECTION_SCORE,
-    maxHeldDancers: maxHeldDancersFor(run.expectedPeople),
-    clampToStage: true,
-    frameMotion: (timestamp) => motion.get(timestamp),
-    identity: withCorrection(run.identity, time, a, b),
-    })));
+  return carryReviewState(
+    run,
+    options.current ?? { formations: run.formations, transitions: run.formationTransitions },
+    time,
+    assembleFormationRunFromFrames({
+      frames: swapped,
+      expectedPeople: run.expectedPeople,
+      sampleFps: run.sampleFps,
+      maxFormations: options.maxFormations ?? MAX_FORMATIONS,
+      minStableSeconds: options.minStableSeconds ?? 1.5,
+      calibration,
+      platform: run.platform,
+      model: run.model,
+      engine: run.engine,
+      ...(run.processingTimeSeconds !== undefined ? { processingTimeSeconds: run.processingTimeSeconds } : {}),
+      ...(run.nativeDiagnostics ? { nativeDiagnostics: run.nativeDiagnostics } : {}),
+      targetPoints: run.targetPoints,
+      identity: withCorrection(run.identity, time, a, b),
+    }),
+  );
 }
 
 /** a 号与 b 号互换站位（位置、前后层、跟踪信息）；编号、名字、颜色不动。两人缺一个时原样返回。 */
@@ -97,6 +96,30 @@ export function swapDancerPlacement(dancers: FormationDancer[], a: number, b: nu
     : d.id === b ? clean({ ...d, ...placement(da) }) : d);
 }
 
+/** 把 reviewReasons 中的舞者编号 a 与 b 互换并从小到大排序（同步互换 wholeDancerIds，C-09）。 */
+export function swapReviewReasons(
+  reasons: FormationReviewReason[] | undefined,
+  a: number,
+  b: number,
+): FormationReviewReason[] | undefined {
+  if (!reasons || reasons.length === 0 || a === b) return reasons;
+  const swapIds = (ids: number[]) =>
+    [...new Set(ids.map((id) => (id === a ? b : id === b ? a : id)))].sort((x, y) => x - y);
+  let changed = false;
+  const next = reasons.map((reason) => {
+    const hitDancer = reason.dancerIds.includes(a) || reason.dancerIds.includes(b);
+    const hitWhole = reason.wholeDancerIds?.includes(a) || reason.wholeDancerIds?.includes(b);
+    if (!hitDancer && !hitWhole) return reason;
+    changed = true;
+    return {
+      ...reason,
+      dancerIds: swapIds(reason.dancerIds),
+      ...(reason.wholeDancerIds ? { wholeDancerIds: swapIds(reason.wholeDancerIds) } : {}),
+    };
+  });
+  return changed ? next : reasons;
+}
+
 /**
  * 只在一个队形里对调两人（用户说「这个队形里 3 号和 5 号反了」）：队形和站定段里的两人站位互换，
  * 这段站定时间内的逐帧编号也一起换，之后再「从此起对调」重建时不会把这次改动冲掉。其余队形不动。
@@ -113,9 +136,19 @@ export function swapInFormation(run: AutoFormationAnalysisRun, formationId: stri
     ...run,
     frames,
     formations: run.formations.map((item) => item.formationId === formationId
-      ? { ...item, dancers: swapDancerPlacement(item.dancers, a, b) } : item),
+      ? {
+          ...item,
+          dancers: swapDancerPlacement(item.dancers, a, b),
+          ...(item.reviewReasons ? { reviewReasons: swapReviewReasons(item.reviewReasons, a, b) } : {}),
+        }
+      : item),
     segments: run.segments.map((item) => item.linkedFormationId === formationId
-      ? { ...item, dancers: swapDancerPlacement(item.dancers, a, b) } : item),
+      ? {
+          ...item,
+          dancers: swapDancerPlacement(item.dancers, a, b),
+          ...(item.reviewReasons ? { reviewReasons: swapReviewReasons(item.reviewReasons, a, b) } : {}),
+        }
+      : item),
   };
 }
 
@@ -194,12 +227,17 @@ function carryReviewState(
       sameTime(item.segment.startTime, segment.startTime) && sameTime(item.segment.endTime, segment.endTime));
     if (!old || old.formation.needsReview) return formation;
     confirmed.add(formation.formationId);
-    return { ...formation, needsReview: false };
+    const { reviewReasons: _cleared, ...rest } = formation;
+    return { ...rest, needsReview: false };
   });
   return {
     ...run,
     formations,
-    segments: run.segments.map((segment) => confirmed.has(segment.linkedFormationId) ? { ...segment, needsReview: false } : segment),
+    segments: run.segments.map((segment) => {
+      if (!confirmed.has(segment.linkedFormationId)) return segment;
+      const { reviewReasons: _cleared, ...rest } = segment;
+      return { ...rest, needsReview: false };
+    }),
     formationTransitions: run.formationTransitions.map((transition) => {
       if (transition.endTime >= time || !transition.needsReview) return transition;
       const old = current.transitions.find((item) =>
@@ -297,7 +335,8 @@ function formationFromMoment(
     formation: { ...made, formationId, videoTime: timestamp },
     segment: {
       ...mini.segments[0], segmentId: `auto-segment-snap-${key}`, linkedFormationId: formationId,
-      startTime: timestamp, endTime: timestamp, representativeTime: timestamp, sourceFrameTimestamps: [timestamp],
+      startTime: timestamp, endTime: timestamp, representativeTime: timestamp,
+      sourceFrameTimestamps: [timestamp], positionFrameTimestamps: [timestamp],
     },
   };
 }

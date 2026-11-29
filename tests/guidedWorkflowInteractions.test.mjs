@@ -955,6 +955,41 @@ test("a failed change of dancer count after confirming goes back to the number f
   assert.match(renderedText(tree), /没有找到能看清 6 个人的画面/);
 });
 
+// 审查 C-11：一个队形都没切出来时，复核页仍给播放条和「存此刻」，不显示"上次分析未完成"。
+test("an analysis that found no held formation still lets you scrub and save a moment", () => {
+  const state = manualProject();
+  state.choreography.formations = [];
+  state.videoStatus = "loaded";
+  state.videoInfo = { uri: "file:///video.mov", duration: 10 };
+  state.analysisPreview = { formations: [], formationTransitions: [], frames: [], sampleFps: 10, segments: [], identity: { method: "anchored-offline-colour-v1" }, applicationStatus: "preview" };
+  state.reviewSource = "preview";
+  const h = harness(state);
+  const component = h.load("src/components/workflow/ReviewStep.tsx").default;
+  const props = { pendingApplication: true, onSnapshotFormation() {} };
+  h.render(component, props);
+  const tree = h.render(component, props);
+  assert.ok(find(tree, (node) => node.type === "ReviewTransport"), "the scrub bar is there to pick a moment");
+  assert.doesNotMatch(renderedText(tree), /上次分析未完成/);
+  assert.match(renderedText(tree), /没有找到大家同时站定 1\.5 秒以上的片段/);
+});
+
+// 审查 D-01：零队形预览下切到「当前队形」页签，不能出「存此刻」（存不了，会弹错），也不出预览的播放条。
+test("switching to the current tab after an empty analysis does not offer saving a moment", () => {
+  const state = manualProject();
+  state.choreography.formations = [];
+  state.videoStatus = "loaded";
+  state.videoInfo = { uri: "file:///video.mov", duration: 10 };
+  state.analysisPreview = { formations: [], formationTransitions: [], frames: [], sampleFps: 10, segments: [], identity: { method: "anchored-offline-colour-v1" }, applicationStatus: "preview" };
+  state.reviewSource = "current";
+  const h = harness(state);
+  const component = h.load("src/components/workflow/ReviewStep.tsx").default;
+  const props = { pendingApplication: true, onSnapshotFormation() {} };
+  h.render(component, props);
+  const tree = h.render(component, props);
+  assert.equal(find(tree, (node) => node.type === "ReviewTransport"), null);
+  assert.doesNotMatch(renderedText(tree), /存此刻/);
+});
+
 test("naming can start from any number, re-mark one, and undo in the order marked", async () => {
   const native = fakeDetectionNative({ duration: 12 });
   const { h, hook } = anchoredHarness(native);

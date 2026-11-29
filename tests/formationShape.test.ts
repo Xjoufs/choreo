@@ -149,3 +149,28 @@ test("a held dancer who would land on top of someone else is moved one place asi
   }
   assert.equal(new Set(out.points.map((point) => `${point.x},${point.y}`)).size, 5);
 });
+
+
+// ── 2026-11-29 队形准确度第 2 批：归整上限（R-12）──
+
+test("five dancers standing staggered front-to-back are not pulled into one row: they stay a free formation", () => {
+  // 按舞台前后位置分不出两排（相邻差都只有 4），但同排前后残差 RMS 5.66 超过 5.5：不是一排。
+  const staggered = pts([[10, 40], [30, 52], [50, 44], [70, 56], [90, 48]]);
+  const out = regularizeFormation(staggered);
+  assert.equal(out.shape, "free");
+  assert.equal(out.label, "自由队形");
+  assert.equal(out.points, staggered, "positions are left exactly as recognised");
+  // 画面里按人高归一的前后位置也分不出排时，同样退回自由队形。
+  const sameDepth = new Map([[1, 2.1], [2, 2.11], [3, 2.1], [4, 2.12], [5, 2.105]]);
+  assert.equal(regularizeFormation(staggered, undefined, (p) => sameDepth.get(p.id)).shape, "free");
+  // 单人残差超过 8.5（RMS 4.8 <= 5.5、单人最大 9.6 > 8.5）也退回。
+  assert.equal(regularizeFormation(pts([[10, 50], [30, 50], [50, 62], [70, 50], [90, 50]]), undefined, (p) => sameDepth.get(p.id)).shape, "free");
+});
+
+test("a row structure that fits but would move someone more than 10 keeps its sideways positions (no centring, no even spacing)", () => {
+  // 前 2（中心 38）后 3（中心 56），整个队形中线 47：居中吸附各挪 9；后排 3 号前后残差 6 → 合起来挪 10.8，超过 10。
+  const out = regularizeFormation(pts([[33, 60], [43, 60], [46, 46], [56, 40], [66, 34]]));
+  assert.deepEqual(out.rows, [2, 3]);
+  assert.equal(out.label, "前 2 后 3");
+  assert.deepEqual(out.points.map((p) => [p.x, p.y]), [[33, 60], [43, 60], [46, 40], [56, 40], [66, 40]]);
+});

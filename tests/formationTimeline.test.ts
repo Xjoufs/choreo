@@ -258,6 +258,9 @@ test("the review page says so when the video is not on a formation, and stays qu
   assert.equal(describePlayheadAway(stageAtTime(timeline, 12)), null, "standing in a formation: nothing to add");
   assert.match(describePlayheadAway(stageAtTime(timeline, 2)) ?? "", /还没到第一个队形.*0:10/);
   assert.match(describePlayheadAway(stageAtTime(timeline, 16)) ?? "", /没有站定的队形.*队形 1/);
+  // 审查 C-13：能「存此刻」时提示按钮，短到一行；不能存时不提。
+  assert.equal(describePlayheadAway(stageAtTime(timeline, 16), true), "此刻没有站定的队形，可点「存此刻」记下");
+  assert.doesNotMatch(describePlayheadAway(stageAtTime(timeline, 16)) ?? "", /存此刻/);
   assert.match(describePlayheadAway(stageAtTime(timeline, 19.5)) ?? "", /正在换位.*队形 1.*队形 2/);
   assert.match(describePlayheadAway(stageAtTime(timeline, 50)) ?? "", /最后一个队形.*之后/);
   assert.equal(describePlayheadAway(stageAtTime([], 5)), null);

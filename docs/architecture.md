@@ -15,11 +15,20 @@
 | 1 检测 | 整段视频按 10 帧/秒找出所有人框，不分谁是谁 | `modules/choreo-pose/ios/VideoDetectionExporter.swift`，JS 侧 `src/native/videoDetection.ts` | `VideoDetectionResult` |
 | 2 点名 | 挑几个画面清楚的时刻，用户给每个人点上编号（最多 6 次） | 挑时刻 `src/cv/anchorChoice.ts`，界面 `src/components/workflow/AnchorNamingPanel.tsx` | 每个时刻的点击 `AnchorClicks` |
 | 3 编号 | 把点名传播到每一帧的每个框 | `src/cv/identity/`（入口 `index.ts` 的 `runIdentityAsync`） | 逐帧编号 `IdentityLabel[]` |
-| 4 切队形 | 找出大家都站定不动的时段（hold） | `src/cv/identityFrames.ts` → `src/cv/holdSegmentation.ts`（`frameMotionOf`） | 每帧属于哪个站定段 |
-| 5 出结果 | 画面坐标换算成俯视舞台坐标，归整成一排、V 字等形状 | `src/cv/autoFormationAnalysis.ts`、`groundPlane.ts`、`formationShape.ts`；总入口 `src/cv/identityAnalysis.ts` 的 `buildAnchoredAnalysisRun` | 一份**预览** `AutoFormationAnalysisRun` |
+| 4 切队形 | 找出大家都站定不动的时段（hold）与每帧稳度分 | `src/cv/identityFrames.ts` → `src/cv/holdSegmentation.ts`（`frameMotionOf`） | 每帧所属站定段、`standing / loose / stack` 与 `calmness` |
+| 5 出结果 | 换算俯视舞台坐标、取稳态中位站位、合并相邻几乎相同的段、归整规则形状 | `src/cv/autoFormationAnalysis.ts`（`buildAutoFormationAnalysisRun`、`mergeSimilarNeighbours`）、`groundPlane.ts`、`formationShape.ts`；总入口 `src/cv/identityAnalysis.ts` 的 `buildAnchoredAnalysisRun`（经 `assembleFormationRunFromFrames` 与 `rebuildWithSwap` 共用） | 一份**预览** `AutoFormationAnalysisRun` |
 | 6 复核与编辑 | 用户在预览上对调编号、删队形、存此刻；点「应用」后写进项目，再手动编辑 | 改动的纯函数 `src/cv/runCorrections.ts`；界面 `ReviewStep.tsx`、`FormationEditor.tsx` | 项目里的 `formations` |
 
 整条流程由 `src/hooks/useAutoFormationAnalysis.ts` 的 `runAnchored` 串起来。它在第 2 步会停下来等用户点完。
+
+### 第 4、5 步细则（切队形与出结果）
+
+- **窗口门限与半窗进段**（`holdSegmentation.ts`）：所有门限按「人高 + 秒」归一。高采样率（采样间隔 < 0.5 秒）按左半窗 `[t − 0.5, t]` 与右半窗 `[t, t + 0.5]`（跨度 < 0.2 秒侧无效）分别计算净位移速度 `netLayoutSpeed`（≤ 0.15 人高/秒）与 0.2 秒中位数平滑后的脚速 `rawFootSpeed`（≤ 0.10；全员中位 `postureRatio < 0.75` 时改用 0.08，静止蹲姿仍出队形），任一有效半窗同时达标才进 `core`，否则标 `hold = null` 隔开前后段；采样 ≥ 0.5 秒时自动退化为 ±1 帧且不检脚速。代表时刻选帧用的稳度分 `calmness` 取双侧 ±0.5 秒窗口的未平滑脚速、框形变化率、0.5×净速、±0.5 秒框高变化率 `heightChangeRate` 与姿态惩罚 `2 × max(0, 0.85 − postureRatio)` 之和。
+- **宽松段收紧与漂移处理**（`holdSegmentation.ts`）：`core-merge` 固定用 `SAME_FORMATION_DISTANCE`，高采样率下仅用 `loose` 桥接 ≤ 0.5 秒瞬时晃动、不把过渡帧并进站位帧；`sameArrangement` 限制整组左右/前后平均平移（≤ 0.35）与前后加权离散度（`LOOSE_DEPTH_SPREAD = 0.25`），独立 `loose` 段宽窗净速比较 `[lo, mid]` 与 `[mid, hi]` 两半窗有效帧中位脚点差（单帧空检不爆 `Infinity`）并与 2 秒弦长取小，且终验须前/后 1/3 中位站位差和净速达标才保留（保住 0.75 Hz 等非整周期原地律动）；连续 ≥ 3 段小步漂移由 `collapseDrift` 只留首尾。
+- **纵队判定**（`holdSegmentation.ts`）：高采样率下至少持续 0.5 秒（1 Hz 允许 1 帧）；≥ 2 个框沿用前后上下文可见性规则，只有 1 个框时须在整段前/后 2 秒内有至少 2 名隐藏舞者沿中线（≤ 0.6×人高）露面才算纵队。
+- **代表帧稳定筛选、站位窗口中位数、遮挡/交叠/姿态与待确认原因**（`identityFrames.ts`、`autoFormationAnalysis.ts`）：`groupToSegment` 透传 `holdSource`（`core / loose / stack`），代表时刻优先从满足站定门槛、距段首尾 ≥ 0.3 秒且 ±0.5 秒框高变化率 `heightChangeRate ≤ 0.20` 的干净帧中取 `calmness` 最小者（若整段 `core` 帧均在姿态变化但段内有干净稳态附着帧，退到整段干净帧内筛选）；站位取代表时刻 ±0.5 秒（不足 3 帧按稳度取至多 5 帧）内每位舞者坐标的中位数并记入 `positionFrameTimestamps`。逐帧计算的 `occludedIds`（交叠 > 0.6 且前景框底更低 > 0.01×人高）与 `crouchedIds`（框高 ÷ 参考身高 < 0.75）按单个舞者剔除并补位或兜底，汇总写入 `reviewReasons`（`occluded` / `posture`）与 `needsReview = true`，用户确认后清空、存读盘保留；对中度前景交叠（0.25 < 交叠 ≤ 0.60）但未达强遮挡的舞者，优先用同段内部（距段首尾 ≥ 0.3 秒）至少 3 帧低交叠帧相对无交叠锚点舞者对齐修补舞台 `y` 与前后深度，并在分排时降权。`cleanDepthFramesForSegment` 初始化编号时先放入 `segment.dancers` 全部编号再走同段补帧。
+- **误差自适应分排、稳态框高辅助深度与相邻队形合并**（`holdSegmentation.ts`、`autoFormationAnalysis.ts`、`formationShape.ts`、`identityAnalysis.ts`）：`analyzeSegmentDepths` 统一计算各段相对深度、地面深度、稳态低分位（25%）框高（`stableBoxHeightDepths`，剔除被挡/交叠 > 0.25/蹲下/框高 > 1.08×参考高/宽高比 > 0.65/相邻帧框高变化 ≥ 5% 的帧）与站定脚点测量误差（`estimateFootDepthError`、`segmentDancerDepthErrors`）。分排门槛按 `max(现有门槛, 3.5 × σ_pair)` 随测量误差缩放，交叠舞者再乘 1.25；稳态框高仅作辅助——与脚点顺序不一致时提高分排倍率（1.5×）并把该舞者标为 `depthUncertain = true`，绝不单独推人进另一排。独立纯函数 `mergeSimilarNeighbours` 在统一装配函数 `assembleFormationRunFromFrames` 中紧接 `buildAutoFormationAnalysisRun` 之后调用，位于 `maxFormations` 截断和生成过渡之前；连续合并 3 段以上时同步与首段 `firstSegment` 和紧邻上一原始段 `lastSegment` 过五道锁（间隔 ≤ 3 秒；`stage` 与 `image` 两道锁比较前先各自减去共同舞者位移中位数作为整体平移，且整体平移受上限约束：舞台中位平移 ≤ 15 单位、画面加权中位平移 ≤ 0.50 人高，去平移后的残差沿用舞台均距 ≤ 6.5 / 单人最大 ≤ 10 与画面 `layout ≤ 0.25` / `worst ≤ 0.5`；无左右或前后顺序互换；排结构相同，排结构锁仅放宽同为多排且每位舞者相对深度差在测量误差内的微差，一排 ↔ 多排绝不合并；合并后起止时间取并集，代表帧与站位按胜者规则取单段不平均）。
+- **形状归整上限、分级跳过与左右顺序保护**（`formationShape.ts`、`identityAnalysis.ts`）：`withRegularShapes` 统计未丢失且未被 `occluded / posture` 整段兜底标记的确定人数，低于 `max(3, expectedPeople − 1)` 时跳过归整退回「自由队形」，仅 1 人异常时标进 `uncertain` 交由 `regularizeFormation` 投影并检查位移上限。分排归整先检同排前后残差（RMS ≤ 5.5、单人最大 ≤ 8.5；若单名抖动舞者导致误差压成 1 排且残差超限则按全片基准误差复核一次，仍超限退自由队形）；居中吸附与排内等距前检查不翻转跨排左右顺序（原始差 ≥ 3 格不反序）且不把原本隔开（≥ 7 格）的舞者挤到 < 5 格，超限或总位移 > 10 时取消居中吸附与等距仅拉平同排前后再查，仍超限退回自由队形。
 
 ## 目录
 

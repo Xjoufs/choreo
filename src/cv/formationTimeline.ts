@@ -220,12 +220,13 @@ export function describeMoment(moment: StageMoment): string {
  * 复核页队形图上方的一句提醒：视频此刻不在任何一个站定的队形上时，说明下面画的是哪个队形、为什么和画面对不上。
  * 站定在队形里（或没有队形）时返回 null。
  */
-export function describePlayheadAway(moment: StageMoment): string | null {
+export function describePlayheadAway(moment: StageMoment, canSnapshot = false): string | null {
   if (moment.phase === "hold" || moment.phase === "empty") return null;
   if (moment.phase === "before") return moment.next ? tx("视频还没到第一个队形（{0} 开始），下面先显示它", formatTime(moment.next.start)) : null;
   if (!moment.block) return null;
   if (moment.phase === "move" && moment.next) return tx("视频此刻正在换位（队形 {0} → 队形 {1}），下面仍是队形 {2}", moment.block.index, moment.next.index, moment.block.index);
-  if (moment.phase === "gap") return tx("视频此刻没有站定的队形，下面仍是队形 {0}", moment.block.index);
+  // 能「存此刻」时提示一句（审查 C-13：短到小屏一行放得下；不能存的项目不提不存在的按钮）。
+  if (moment.phase === "gap") return canSnapshot ? tx("此刻没有站定的队形，可点「存此刻」记下") : tx("视频此刻没有站定的队形，下面仍是队形 {0}", moment.block.index);
   return tx("视频已经在最后一个队形之后，下面仍是队形 {0}", moment.block.index);
 }
 

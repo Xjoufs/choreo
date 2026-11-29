@@ -27,6 +27,7 @@
     "test:project-lifecycle": "node --test tests/projectLifecycle.test.mjs tests/leaveGuard.test.mjs && npm run test:interaction-repairs",
     "test:interaction-repairs": "node --test tests/projectSwitchAndSave.test.mjs tests/reviewConfirmation.test.mjs tests/editorSeekAndTimepoint.test.mjs tests/videoPickAndCalibration.test.mjs tests/webProjectChangeDialog.test.mjs tests/projectMetadataRestore.test.mjs tests/editorColourAndRedo.test.mjs tests/editorVideoFocus.test.mjs tests/transitionReview.test.mjs",
     "test:verification-runner": "node --test tests/verificationRunner.test.mjs",
+    "replay:dance": "tsc -p tsconfig.replay.json && node .tmp-tests/replay/tools/replay/replayDance.js",
     "verify:workflow": "node scripts/verify-workflow.mjs workflow",
     "verify:ios-input": "node scripts/verify-workflow.mjs ios-input"
   },

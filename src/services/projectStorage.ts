@@ -6,7 +6,7 @@ import type { ChoreographyState } from "../state/ChoreographyContext";
 import type { EditorState } from "../types";
 import type { Formation } from "../types/formation";
 import { getProjectDancerCount } from "../utils/formationLayout";
-import { normalizeNativePoseAnalysisResponse } from "./storedAnalysisNormalization";
+import { normalizeNativePoseAnalysisResponse, normalizeReviewReasons } from "./storedAnalysisNormalization";
 import type { AutoFormationAnalysisRun, NativePoseEngine } from "../types/nativePose";
 import { isSafeProjectVideoMediaPath } from "./projectVideoReference";
 import { getOrphanVideoCleaner } from "../state/activeDraftMedia";
@@ -622,7 +622,7 @@ function normalizePersistedAutoAnalysis(
     : "coreml";
   const normalizedResponse = normalizeNativePoseAnalysisResponse(analysis, engine);
   const segments = Array.isArray(analysis.segments)
-    ? analysis.segments.map(normalizeReviewable)
+    ? analysis.segments.map(normalizePersistedSegment)
     : [];
   const formations = Array.isArray(analysis.formations)
     ? analysis.formations.map((formation) => normalizeReviewable({ ...formation, dancers: keepDancersOnStage(formation.dancers) }))
@@ -658,20 +658,44 @@ function keepDancersOnStage(dancers: Formation["dancers"] | undefined): Formatio
 }
 
 /**
- * 存档里的队形 / 分析段：needsReview 总是布尔。
+ * 存档里的队形 / 分析段：needsReview 总是布尔；已确认（needsReview !== true）的项清空 reviewReasons（C-10）。
  * 已删掉的字段读进来时丢掉，不再随项目存回去：复核问题（reviewIssues、unassignedTracks，2026-11-19）
  * 和旧跟踪器的身份断裂记录（identityBreaks，2026-11-25）。
  */
-function normalizeReviewable<T extends { needsReview?: unknown }>(
+function normalizeReviewable<T extends { needsReview?: unknown; reviewReasons?: unknown }>(
   item: T,
 ): T & { needsReview: boolean } {
+  const needsReview = item.needsReview === true;
+  const reviewReasons = needsReview ? normalizeReviewReasons(item.reviewReasons) : undefined;
   const normalized: Record<string, unknown> = {
     ...item,
-    needsReview: item.needsReview === true,
+    needsReview,
   };
+  if (reviewReasons) normalized.reviewReasons = reviewReasons;
+  else delete normalized.reviewReasons;
   delete normalized.reviewIssues;
   delete normalized.unassignedTracks;
   delete normalized.identityBreaks;
+  return normalized as T & { needsReview: boolean };
+}
+
+/** 清洗存档里的站定段：除了复核字段外，还校验 positionFrameTimestamps（仅留有限数值数组）与 holdSource（C-10）。 */
+function normalizePersistedSegment<
+  T extends { needsReview?: unknown; reviewReasons?: unknown; positionFrameTimestamps?: unknown; holdSource?: unknown },
+>(segment: T): T & { needsReview: boolean } {
+  const normalized = normalizeReviewable(segment) as Record<string, unknown>;
+  const rawPos = normalized.positionFrameTimestamps;
+  if (Array.isArray(rawPos)) {
+    const cleanPos = rawPos.filter((ts): ts is number => typeof ts === "number" && Number.isFinite(ts));
+    if (cleanPos.length > 0) normalized.positionFrameTimestamps = cleanPos;
+    else delete normalized.positionFrameTimestamps;
+  } else {
+    delete normalized.positionFrameTimestamps;
+  }
+  const rawHoldSource = normalized.holdSource;
+  if (rawHoldSource !== "core" && rawHoldSource !== "loose" && rawHoldSource !== "stack") {
+    delete normalized.holdSource;
+  }
   return normalized as T & { needsReview: boolean };
 }
 

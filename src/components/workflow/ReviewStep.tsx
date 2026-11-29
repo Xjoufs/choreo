@@ -6,6 +6,7 @@ import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TOUCH, STUDIO_TYPE }
 import { buildFormationTimeline, describePlayheadAway, stageAtTime, timelineDuration, type TimelineBlock } from "../../cv/formationTimeline";
 import { describeIdentityCoverage, describeStagePositions } from "../../cv/precheckVerdict";
 import { canSwapAppliedAnalysis, identityDoubts } from "../../cv/runCorrections";
+import { describeReviewReason } from "./reviewReasonText";
 import { useDancerReference } from "../../hooks/useDancerReference";
 import { useChoreography } from "../../state/useChoreography";
 import { useEditor, useEditorDispatch } from "../../state/useEditor";
@@ -109,9 +110,9 @@ function ReviewVideo({
 }
 
 /** 视频此刻不在站定的队形上时的一句提醒。单独订阅播放位置；这一行始终占位，出现和消失都不挤动队形图。 */
-function PlayheadNote({ timeline }: { timeline: TimelineBlock[] }) {
+function PlayheadNote({ timeline, canSnapshot = false }: { timeline: TimelineBlock[]; canSnapshot?: boolean }) {
   const { state: editor } = useEditor();
-  const note = describePlayheadAway(stageAtTime(timeline, editor.currentTime));
+  const note = describePlayheadAway(stageAtTime(timeline, editor.currentTime), canSnapshot);
   return <Text accessibilityLiveRegion="polite" numberOfLines={1} style={styles.playheadNote}>{note ?? ""}</Text>;
 }
 
@@ -338,7 +339,7 @@ export default function ReviewStep({
     : pendingTransitionCount > 0 ? tx("{0} 段过渡需要你确认", pendingTransitionCount)
     : tx("队形已经准备好");
   const subtitle = state.reviewSource === "preview" && emptyPreview
-    ? tx("本次分析没有生成可用队形，原始记录和现有作品均已保留。")
+    ? tx("没有找到大家同时站定 1.5 秒以上的片段，可以手动添加队形。原始记录和现有作品都已保留。")
     : previewAnalysis
     ? state.choreography.formations.length > 0
       ? tx("当前作品保持不变。采用预览后才会替换当前队形。")
@@ -362,7 +363,11 @@ export default function ReviewStep({
     setSelectedItemId(formationId);
     setDetailsExpanded(false);
   }, []);
-  const canSnapshot = Boolean(displayedAnalysis?.identity && hasPlayableVideo && onSnapshotFormation && formations.length > 0);
+  // 一个队形都没切出来时也能「存此刻」（设计稿 R-03、审查 C-11）：识别帧还在预览里。
+  // 只在看的是预览页签时才算（审查 D-01：切到「当前队形」时不能拿空预览去存此刻）。
+  const inEmptyPreview = state.reviewSource === "preview" && emptyPreview;
+  const snapshotSource = displayedAnalysis ?? (inEmptyPreview ? state.analysisPreview : null);
+  const canSnapshot = Boolean(snapshotSource?.identity && hasPlayableVideo && onSnapshotFormation);
   const editSelected = selectedFormation
     ? onEditFormation
       ? () => onEditFormation(selectedFormation.formationId)
@@ -479,7 +484,7 @@ export default function ReviewStep({
         </ScrollView>
         )}
 
-        {analysisError || emptyPreview ? (
+        {analysisError ? (
           <View accessibilityRole="alert" style={styles.banner}>
             <View style={styles.bannerText}>
               <Text style={styles.bannerTitle}>{tx("上次分析未完成")}</Text>
@@ -521,7 +526,7 @@ export default function ReviewStep({
           </View>
         ) : null}
 
-        {formations.length > 0 ? (
+        {formations.length > 0 || (inEmptyPreview && hasPlayableVideo) ? (
           <View style={styles.padded}>
             <ReviewTransport
               timeline={timeline}
@@ -572,7 +577,11 @@ export default function ReviewStep({
               </View>}
             </View>
           ) : null}
-          {hasPlayableVideo && formations.length > 0 ? <PlayheadNote timeline={timeline} /> : null}
+          {/* 为什么待确认（被挡住、蹲下弯腰）：一行，确认后不再显示（设计稿 R-01、R-02）。 */}
+          {selectedFormation && selectedFormation.needsReview === true && describeReviewReason(selectedFormation.reviewReasons) ? (
+            <Text numberOfLines={2} style={styles.reviewReason}>{describeReviewReason(selectedFormation.reviewReasons)}</Text>
+          ) : null}
+          {hasPlayableVideo && formations.length > 0 ? <PlayheadNote timeline={timeline} canSnapshot={canSnapshot} /> : null}
           {formations.length > 0 ? (
             <FormationReviewSequence
               formations={formations}
@@ -818,6 +827,7 @@ const styles = StyleSheet.create({
   playheadNote: { minHeight: 16, color: STUDIO_COLORS.warning, fontSize: 12, lineHeight: 16, fontWeight: "700" },
   captionName: { flex: 1, color: STUDIO_COLORS.text, fontSize: 14, fontWeight: "800" },
   captionTime: { color: STUDIO_COLORS.muted, fontSize: 12, fontWeight: "700" },
+  reviewReason: { color: STUDIO_COLORS.warning, fontSize: STUDIO_TYPE.caption, lineHeight: 17 },
   captionLegend: { color: "#f2a122", fontSize: STUDIO_TYPE.caption, fontWeight: "700" },
   statePill: { paddingHorizontal: STUDIO_SPACE.xs, paddingVertical: 2, borderRadius: 10 },
   statePending: { backgroundColor: "rgba(241,198,109,0.16)" },

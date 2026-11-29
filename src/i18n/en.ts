@@ -701,4 +701,13 @@ export const EN: Record<string, string> = {
   "仍要分析": "Analyse anyway",
   "分析完成，请检查编号": "Analysis finished; please check the numbers",
   "关闭菜单": "Close menu",
+  "视频此刻没有站定的队形（下面仍是队形 {0}），想记下来可以点「存此刻」。": "The video isn't on a held formation right now (formation {0} is still shown below). Tap “Save this moment” to keep it.",
+  "没有找到大家同时站定 1.5 秒以上的片段，可以手动添加队形。原始记录和现有作品都已保留。": "No stretch where everyone held still for 1.5 seconds or more was found. You can add formations by hand. The raw record and your current work are kept.",
+  "多名舞者当时被挡住了，站位可能不准，请核对一下。": "Several dancers were blocked at this moment; positions may be off. Please check.",
+  "{0} 号一直被挡住，站位可能不准，请核对一下。": "No. {0} was blocked the whole time; the position may be off. Please check.",
+  "{0} 号当时被挡住了，位置是按相邻时刻补的，请核对一下。": "No. {0} was blocked here; the position was filled in from nearby moments. Please check.",
+  "{0} 号当时在蹲下或弯腰，站位可能偏，请核对一下。": "No. {0} was crouching or bending here; the position may be off. Please check.",
+  "多名舞者当时在蹲下或弯腰，站位可能偏，请核对一下。": "Several dancers were crouching or bending here; positions may be off. Please check.",
+  "此刻没有站定的队形，可点「存此刻」记下": "No held formation now; tap “Save this moment” to keep it",
+  "{0}、{1}": "{0} and {1}",
 };

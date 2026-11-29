@@ -147,3 +147,20 @@ test("when the dancers never move towards or away from the camera, a level camer
   assert.equal(estimateGroundPlane(still.frames.slice(0, 2)), null);
   assert.equal(estimateGroundPlane([]), null);
 });
+
+
+// 2026-11-29 第 2 批（R-12 / R-13）：没校准、走 groundPlane 时，归整上限不能把规则队形误退成自由队形。
+test("without calibration (ground plane), the shape limits do not turn the low and far camera's regular formations into free ones", () => {
+  const cameras: Array<{ camera: Camera; front: number; noise: number }> = [
+    { camera: LOW, front: 7.5, noise: 1.5 },
+    { camera: LOW, front: 7.5, noise: 3 },
+    { camera: { focal: 0.8 * WIDTH, height: 0.8 }, front: 12, noise: 0.5 },
+  ];
+  for (const { camera, front, noise } of cameras) {
+    const run = analyse(scene(camera, 18, piece(front, 0.64), noise));
+    const label = `camera ${camera.height} m, ${front} m away, noise ${noise}`;
+    assert.equal(formationAt(run, 3).shape, "row", label);
+    assert.deepEqual(formationAt(run, 14).shapeRows, [3, 2], label);
+    assert.ok(run.formations.every((formation) => formation.shape !== "free"), `${label}: ${run.formations.map((f) => f.name).join(" / ")}`);
+  }
+});

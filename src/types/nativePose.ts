@@ -1,6 +1,7 @@
 import type {
   Formation,
   FormationDancer,
+  FormationReviewReason,
 } from "./formation";
 
 /** coreml 是正式引擎（打包的 pose-960 模型）；vision-2d 是后备（系统自带的 Apple Vision）。 */
@@ -116,6 +117,8 @@ export interface NativePoseAnalysisResponse {
   frames: NativePoseFrameDetection[];
 }
 
+export type AutoFormationHoldSource = "core" | "loose" | "stack";
+
 export interface AutoFormationSegment {
   segmentId: string;
   startTime: number;
@@ -127,10 +130,16 @@ export interface AutoFormationSegment {
   expectedPeople: number;
   detectedPeople: number;
   sourceFrameTimestamps: number[];
+  /** 算站位与前后深度实际使用的稳态干净帧时间戳（代表时刻前后 ±0.5 秒子窗口）。 */
+  positionFrameTimestamps?: number[];
   dancers: FormationDancer[];
   linkedFormationId: string;
   /** 一路纵队：镜头里的人前后叠在一起，被挡住的人的前后次序是猜的。 */
   stacked?: boolean;
+  /** 站定段来源：core（站定核心）/ loose（原地律动宽松段）/ stack（一路纵队）。 */
+  holdSource?: AutoFormationHoldSource;
+  /** 待确认的具体原因（遮挡 / 蹲伏弯腰等），用户确认后清空。 */
+  reviewReasons?: FormationReviewReason[];
 }
 
 export interface FormationTransition {

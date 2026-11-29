@@ -18,7 +18,12 @@ import type { Formation, FormationDancer } from "../types/formation";
 
 export type FormationShape = "row" | "column" | "diagonal" | "triangle" | "v" | "inverted-v" | "rows" | "free";
 
-export interface ShapePoint { id: number; x: number; y: number }
+export interface ShapePoint {
+  id: number;
+  x: number;
+  y: number;
+  trackingState?: FormationDancer["trackingState"];
+}
 
 export interface RegularizedFormation<T extends ShapePoint> {
   shape: FormationShape;
@@ -28,6 +33,29 @@ export interface RegularizedFormation<T extends ShapePoint> {
   label: string;
   points: T[];
 }
+
+export interface RegularizeRowOptions {
+  /** 每位舞者的站定脚点前后测量误差（按人高归一，派活单 D1.2）。 */
+  depthError?: (point: ShapePoint) => number | undefined;
+  /** 视频级站定脚点前后测量误差基准（用于单排残差超限时的回退复核）。 */
+  videoDepthError?: number;
+  /** 每位舞者的稳态低分位框高（像素，仅作辅助信号，不单独分排，派活单 D1.1）。 */
+  boxHeight?: (point: ShapePoint) => number | undefined;
+  /** 在站位窗口内与前景框交叠 > 0.25 的舞者（前后判断降权，派活单 D1.3）。 */
+  isOverlapped?: (point: ShapePoint) => boolean;
+}
+
+/**
+ * 派活单 D1.2：按站定脚点测量误差缩放分排门槛的倍数 k（threshold = max(现有门槛, k × σ_pair)）。
+ * 标定（contemporary-piece.dance）：安静站定舞者 σ ≈ 0.0045–0.0064，3.5 × √2 × σ ≈ 0.022–0.032 < 0.035
+ * 保持静态门槛，不压扁真多排（f09/f10/f14/f21/groundPlane 均保留）；弓步/重叠抖动大的 f06（σ=0.016–0.051）
+ * 与 f18（σ=0.017–0.031）门槛升至 0.06–0.15，不再被误拆成多排。
+ */
+export const ROW_ERROR_K = 3.5;
+/** 站位窗口内被前景框交叠（> 0.25）的舞者在分排判断中的降权系数（派活单 D1.3）。 */
+export const OVERLAP_THRESHOLD_MULT = 1.25;
+/** 稳态框高与脚点前后顺序不一致时，提高分排门槛的倍率（派活单 D1.1，框高仅作辅助）。 */
+export const HEIGHT_DISAGREE_MULT = 1.5;
 
 /** 相邻两人的前后间隔至少这么大才可能另起一排。 */
 const ROW_GAP_MIN = 6.5;
@@ -46,6 +74,18 @@ const MIDDLE_FORWARD = 0.02;
 /** 一列 / 斜线 / V 字：每个人离形状的偏差（均方根 / 单人最大）。 */
 const RMS_LIMIT = 7;
 const MAX_LIMIT = 12;
+/**
+ * 分排归整的同排前后残差上限（舞台坐标 0..100，R-12）：超限直接退回自由队形。
+ * 标定：5 个真机真值（USER_TRUTH）中最大为 45 秒的 RMS 2.61 / 单人最大 3.67；
+ * 49 秒确定 4 人为 1.28 / 1.99；groundPlane 低远机位（7.5m / 12m）均 < 1.5。
+ */
+export const ROW_RESIDUAL_RMS_LIMIT = 5.5;
+export const ROW_RESIDUAL_MAX_LIMIT = 8.5;
+/**
+ * 分排归整后任一舞者的最大总位移上限（舞台坐标 0..100，R-12）。
+ * 超限时先取消居中吸附与等距重查，仍超限则退回自由队形；5 个 USER_TRUTH 最大为 4.80（49 秒为 8.71）。
+ */
+export const REGULARIZE_SHIFT_LIMIT = 10;
 
 const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
 const range = (values: number[]) => Math.max(...values) - Math.min(...values);
@@ -126,14 +166,16 @@ export function regularizeFormation<T extends ShapePoint>(
   relativeDepth?: (point: T) => number | undefined,
   /** 每个人离镜头的实际远近（人高为单位，越大越近，见 groundPlane.ts）；画面门限分不出排时用它再分一次。 */
   groundDepth?: (point: T) => number | undefined,
+  /** 可选误差 / 稳态框高 / 重叠降权配置（派活单 D1）。 */
+  options?: RegularizeRowOptions,
 ): RegularizedFormation<T> {
   if (points.length < 2 || points.some((point) => !Number.isFinite(point.x) || !Number.isFinite(point.y))) {
     return free(points);
   }
   const sure = uncertain ? points.filter((point) => !uncertain(point)) : points;
-  if (sure.length === points.length) return fitShape(points, relativeDepth, groundDepth);
+  if (sure.length === points.length) return fitShape(points, relativeDepth, groundDepth, options);
   if (sure.length < 3) return free(points);
-  const fitted = fitShape(sure, relativeDepth, groundDepth);
+  const fitted = fitShape(sure, relativeDepth, groundDepth, options);
   if (fitted.shape === "free") return free(points);
   const byId = new Map(fitted.points.map((point) => [point.id, point]));
   const place = projector(fitted.shape, fitted.points);
@@ -150,6 +192,17 @@ export function regularizeFormation<T extends ShapePoint>(
       if (options.length > 0) {
         point.x = round2(options[0]);
         break;
+      }
+    }
+  }
+  // C-08：被标进 uncertain 的非 lost 舞者（如蹲跪独舞 / 被挡），若投影位移超过 REGULARIZE_SHIFT_LIMIT 则不强拉入排，退回自由队形。
+  const rawById = new Map(points.map((point) => [point.id, point]));
+  for (const point of placed) {
+    if (byId.has(point.id)) continue;
+    const raw = rawById.get(point.id)!;
+    if (raw.trackingState !== undefined && raw.trackingState !== "lost") {
+      if (Math.hypot(point.x - raw.x, point.y - raw.y) > REGULARIZE_SHIFT_LIMIT) {
+        return free(points);
       }
     }
   }
@@ -208,15 +261,27 @@ function wedgeOf(groups: number[][], xs: number[]): "v" | "inverted-v" | null {
 }
 
 /** 见 MIDDLE_FORWARD：把「一排三人里明显靠前 / 靠后的中间那位」拆成单独一排（原地修改 groups，保持由近到远）。 */
-function splitForwardMiddle(groups: number[][], xs: number[], depths: number[]): void {
+function splitForwardMiddle<T extends ShapePoint>(
+  groups: number[][],
+  points: T[],
+  xs: number[],
+  depths: number[],
+  options?: RegularizeRowOptions,
+): void {
+  const errOf = (index: number) => Math.max(options?.videoDepthError ?? 0, options?.depthError?.(points[index]) ?? 0);
   for (let row = 0; row < groups.length; row += 1) {
     const group = groups[row];
     if (group.length !== 3) continue;
     const [left, middle, right] = [...group].sort((a, b) => xs[a] - xs[b]);
     const ahead = Math.min(depths[middle] - depths[left], depths[middle] - depths[right]);
     const behind = Math.min(depths[left] - depths[middle], depths[right] - depths[middle]);
-    if (ahead >= MIDDLE_FORWARD) groups.splice(row, 1, [middle], [left, right]);
-    else if (behind >= MIDDLE_FORWARD) groups.splice(row, 1, [left, right], [middle]);
+    const middleErr = Math.max(
+      Math.hypot(errOf(middle), errOf(left)),
+      Math.hypot(errOf(middle), errOf(right)),
+    );
+    const limit = Math.max(MIDDLE_FORWARD, 2.5 * middleErr);
+    if (ahead >= limit) groups.splice(row, 1, [middle], [left, right]);
+    else if (behind >= limit) groups.splice(row, 1, [left, right], [middle]);
     else continue;
     row += 1;
   }
@@ -229,25 +294,126 @@ function splitForwardMiddle(groups: number[][], xs: number[], depths: number[]):
  */
 export const GROUND_ROW_GAP = { min: 0.3, ratio: 0.55 };
 
-function fitShape<T extends ShapePoint>(
+function splitRelativeDepthRows<T extends ShapePoint>(
+  points: T[],
+  depths: number[],
+  options?: RegularizeRowOptions,
+): { groups: number[][]; suppressedByError: boolean } {
+  if (!options || (!options.depthError && !options.videoDepthError && !options.boxHeight && !options.isOverlapped)) {
+    return { groups: splitIntoRows(depths, RELATIVE_ROW_GAP), suppressedByError: false };
+  }
+  const order = depths.map((_, index) => index).sort((a, b) => depths[b] - depths[a]);
+  const gaps = order.slice(1).map((index, rank) => depths[order[rank]] - depths[index]);
+  const baseThreshold = Math.max(RELATIVE_ROW_GAP.min, RELATIVE_ROW_GAP.ratio * Math.max(0, ...gaps));
+  const videoFloor = options.videoDepthError ?? 0;
+  const groups: number[][] = [[order[0]]];
+  let suppressedByError = false;
+  for (let rank = 1; rank < order.length; rank += 1) {
+    const aIdx = order[rank - 1];
+    const bIdx = order[rank];
+    const ea = Math.max(videoFloor, options.depthError?.(points[aIdx]) ?? 0);
+    const eb = Math.max(videoFloor, options.depthError?.(points[bIdx]) ?? 0);
+    const pairErr = Math.hypot(ea, eb);
+    let mult = ROW_ERROR_K;
+    if (options.isOverlapped?.(points[aIdx]) || options.isOverlapped?.(points[bIdx])) {
+      mult *= OVERLAP_THRESHOLD_MULT;
+    }
+    const ha = options.boxHeight?.(points[aIdx]);
+    const hb = options.boxHeight?.(points[bIdx]);
+    if (ha !== undefined && hb !== undefined && Number.isFinite(ha) && Number.isFinite(hb) && ha <= hb) {
+      mult *= HEIGHT_DISAGREE_MULT;
+    }
+    const threshold = Math.max(baseThreshold, mult * pairErr);
+    if (gaps[rank - 1] >= threshold) {
+      groups.push([]);
+    } else if (gaps[rank - 1] >= baseThreshold) {
+      suppressedByError = true;
+    }
+    groups[groups.length - 1].push(bIdx);
+  }
+  return { groups, suppressedByError };
+}
+
+function splitRowGroups<T extends ShapePoint>(
   points: T[],
   relativeDepth?: (point: T) => number | undefined,
   groundDepth?: (point: T) => number | undefined,
-): RegularizedFormation<T> {
+  options?: RegularizeRowOptions,
+): number[][] {
   const n = points.length;
   const xs = points.map((point) => point.x);
   const ys = points.map((point) => point.y);
   const depths = relativeDepth ? points.map(relativeDepth) : [];
-  const groups = depths.length === n && depths.every((depth) => typeof depth === "number" && Number.isFinite(depth))
-    ? splitIntoRows(depths as number[], RELATIVE_ROW_GAP)
-    : splitIntoRows(ys);
   const byRelativeDepth = depths.length === n && depths.every((depth) => typeof depth === "number" && Number.isFinite(depth));
-  if (byRelativeDepth) splitForwardMiddle(groups, xs, depths as number[]);
+  let groups: number[][];
+  let suppressedByError = false;
+  if (byRelativeDepth) {
+    const res = splitRelativeDepthRows(points, depths as number[], options);
+    groups = res.groups;
+    suppressedByError = res.suppressedByError;
+    splitForwardMiddle(groups, points, xs, depths as number[], options);
+  } else {
+    groups = splitIntoRows(ys);
+  }
   if (byRelativeDepth && groups.length === 1 && groundDepth) {
     const ground = points.map(groundDepth);
     if (ground.every((depth) => typeof depth === "number" && Number.isFinite(depth))) {
-      const split = splitIntoRows(ground as number[], GROUND_ROW_GAP);
-      if (split.length > 1) groups.splice(0, groups.length, ...split);
+      const gVals = ground as number[];
+      const split = splitIntoRows(gVals, GROUND_ROW_GAP);
+      // 误差门限刚把真实像素差压成一排时（非低远机位），只有实际地面纵深也显著大于 0.3 人高且没有重度重叠时才允许 groundDepth 重拆。
+      const hasOverlapped = Boolean(options?.isOverlapped && points.some((p) => options.isOverlapped!(p)));
+      if (split.length > 1 && !(suppressedByError && hasOverlapped)) {
+        groups.splice(0, groups.length, ...split);
+      }
+    }
+  }
+  return groups;
+}
+
+/** 计算一组站位的分排人数结构（从近到远），供归整与相邻合并第 5 道锁（R-11）共用。 */
+export function rowStructureOf<T extends ShapePoint>(
+  points: T[],
+  relativeDepth?: (point: T) => number | undefined,
+  groundDepth?: (point: T) => number | undefined,
+  options?: RegularizeRowOptions,
+): number[] {
+  if (points.length === 0) return [];
+  const groups = splitRowGroups(points, relativeDepth, groundDepth, options);
+  if (groups.length === 1 && options && (options.depthError || options.isOverlapped)) {
+    const ys = points.map((point) => point.y);
+    const meanY = mean(ys);
+    const residuals = ys.map((y) => y - meanY);
+    if (rmsOf(residuals) > ROW_RESIDUAL_RMS_LIMIT || Math.max(...residuals.map(Math.abs)) > ROW_RESIDUAL_MAX_LIMIT) {
+      const relaxed = splitRowGroups(points, relativeDepth, groundDepth, {
+        videoDepthError: options.videoDepthError,
+        boxHeight: options.boxHeight,
+      });
+      if (relaxed.length > 1) return relaxed.map((group) => group.length);
+    }
+  }
+  return groups.map((group) => group.length);
+}
+
+function fitShape<T extends ShapePoint>(
+  points: T[],
+  relativeDepth?: (point: T) => number | undefined,
+  groundDepth?: (point: T) => number | undefined,
+  options?: RegularizeRowOptions,
+): RegularizedFormation<T> {
+  const n = points.length;
+  const xs = points.map((point) => point.x);
+  const ys = points.map((point) => point.y);
+  let groups = splitRowGroups(points, relativeDepth, groundDepth, options);
+  // 误差降权把单名中间抖动舞者压成 1 排时，若 1 排残差明显超限（证明实际是多排），仅保留全片基准误差与框高复核一次。
+  if (groups.length === 1 && options && (options.depthError || options.isOverlapped)) {
+    const meanY = mean(ys);
+    const oneRowRes = ys.map((y) => y - meanY);
+    if (rmsOf(oneRowRes) > ROW_RESIDUAL_RMS_LIMIT || Math.max(...oneRowRes.map(Math.abs)) > ROW_RESIDUAL_MAX_LIMIT) {
+      const relaxed = splitRowGroups(points, relativeDepth, groundDepth, {
+        videoDepthError: options.videoDepthError,
+        boxHeight: options.boxHeight,
+      });
+      if (relaxed.length > 1) groups = relaxed;
     }
   }
   const sizes = groups.map((group) => group.length);
@@ -259,11 +425,23 @@ function fitShape<T extends ShapePoint>(
       : free(points);
   }
   if (groups.length < n && groups.length <= MAX_ROWS) {
+    // R-12 降级第 1 步：先查同排前后残差（相对各排原始均值），超限直接退回自由队形。
+    const rawRowDepths = groups.map((group) => mean(group.map((index) => ys[index])));
+    const depthResiduals = groups.flatMap((group, row) => group.map((index) => ys[index] - rawRowDepths[row]));
+    if (
+      rmsOf(depthResiduals) > ROW_RESIDUAL_RMS_LIMIT ||
+      Math.max(...depthResiduals.map(Math.abs)) > ROW_RESIDUAL_MAX_LIMIT
+    ) {
+      return free(points);
+    }
+    const maxShiftOf = (candidate: T[]) =>
+      Math.max(...candidate.map((point, index) => Math.hypot(point.x - xs[index], point.y - ys[index])));
+
     // 至少有一排不止一个人、且不超过三排：同排拉平，排内左右大致均匀的拉成等间距。
     const outX = [...xs];
     const outY = [...ys];
     // 前后：每排取平均；三排时拉成等距。
-    const rowDepths = evenly(groups.map((group) => mean(group.map((index) => ys[index]))));
+    const rowDepths = evenly(rawRowDepths);
     // 左右：每排先按顺序排开（大致均匀的拉成等间距）；整个队形的中线取各排中心的平均。
     // 靠近中线的排对称地摆在中线两侧，明显偏在一边的排留在原处。
     const rows = groups.map((group) => {
@@ -281,7 +459,37 @@ function fitShape<T extends ShapePoint>(
         outY[index] = rowDepths[row];
       });
     });
-    const snapped = withPositions(points, outX, outY);
+    // 派活单 D1.4：居中吸附 / 排内拉匀不能翻转跨排左右顺序，也不能把原本隔开（≥7 格）的舞者挤到 <5 格。
+    const preservesOrderAndSpacing = (candidateX: number[]) => {
+      for (let i = 0; i < n; i += 1) {
+        for (let j = i + 1; j < n; j += 1) {
+          const rawDx = xs[i] - xs[j];
+          if (Math.abs(rawDx) < 3) continue;
+          const newDx = candidateX[i] - candidateX[j];
+          if (rawDx * newDx <= 0) return false;
+          if (Math.abs(rawDx) >= 7 && Math.abs(newDx) < 5) return false;
+        }
+      }
+      return true;
+    };
+    if (!preservesOrderAndSpacing(outX)) {
+      const noCentreX = [...xs];
+      rows.forEach(({ members, spaced }) => {
+        members.forEach((index, rank) => { noCentreX[index] = spaced[rank]; });
+      });
+      const fallbackX = preservesOrderAndSpacing(noCentreX) ? noCentreX : xs;
+      for (let i = 0; i < n; i += 1) outX[i] = fallbackX[i];
+    }
+    let snapped = withPositions(points, outX, outY);
+    // R-12 降级第 2 步：残差合格但任一人总位移 > REGULARIZE_SHIFT_LIMIT 时，取消居中吸附与等距，仅拉平同排前后再查。
+    if (maxShiftOf(snapped) > REGULARIZE_SHIFT_LIMIT) {
+      const plainY = [...ys];
+      groups.forEach((group, row) => {
+        group.forEach((index) => { plainY[index] = rawRowDepths[row]; });
+      });
+      snapped = withPositions(points, xs, plainY);
+      if (maxShiftOf(snapped) > REGULARIZE_SHIFT_LIMIT) return free(points);
+    }
     if (groups.length === 1) return { shape: "row", rows: sizes, label: "一排", points: snapped };
     if (n === 3) return { shape: "triangle", rows: sizes, label: "三角形", points: snapped };
     const wedge = wedgeOf(groups, xs);

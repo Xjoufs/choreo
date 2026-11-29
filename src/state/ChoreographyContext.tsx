@@ -15,7 +15,7 @@ import {
 import { createLocalProjectIdentity } from "./projectIdentity";
 import type { VideoMeta } from "../types/project";
 import { withShapeOfDancers } from "../cv/formationShape";
-import { swapDancerPlacement, withoutFormation } from "../cv/runCorrections";
+import { swapDancerPlacement, swapReviewReasons, withoutFormation } from "../cv/runCorrections";
 import { mediaPathsOfDraftState, setActiveDraftMediaPaths } from "./activeDraftMedia";
 
 export { swapDancerPlacement };
@@ -392,7 +392,8 @@ export function choreographyReducer(
         const swapped = swapDancerPlacement(formation.dancers, a, b);
         if (swapped === formation.dancers) return formation;
         changed = true;
-        return { ...formation, dancers: swapped, isManuallyEdited: true };
+        // 待确认原因里的编号跟着对调（审查 C-09）。
+        return { ...formation, dancers: swapped, isManuallyEdited: true, ...(formation.reviewReasons ? { reviewReasons: swapReviewReasons(formation.reviewReasons, a, b) } : {}) };
       });
       if (!changed) return state;
       return withFormationEditHistory(state, {
@@ -561,7 +562,8 @@ export function choreographyReducer(
       const formationId = action.payload;
       const resolveFormation = (formation: Formation): Formation =>
         formation.formationId === formationId
-          ? { ...formation, needsReview: false }
+          // 确认了就不再提示为什么待确认（设计稿 R-01）。
+          ? { ...formation, needsReview: false, reviewReasons: undefined }
           : formation;
       const formations = state.choreography.formations.map(resolveFormation);
       const autoAnalysis = state.autoAnalysis
@@ -570,7 +572,7 @@ export function choreographyReducer(
             formations: state.autoAnalysis.formations.map(resolveFormation),
             segments: state.autoAnalysis.segments.map((segment) =>
               segment.linkedFormationId === formationId
-                ? { ...segment, needsReview: false }
+                ? { ...segment, needsReview: false, reviewReasons: undefined }
                 : segment,
             ),
           }

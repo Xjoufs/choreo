@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "ignoreDeprecations": "6.0",
+    "types": ["node"],
+    "paths": { "react-native": ["./node_modules/react-native/types_generated/index.d.ts"] },
+    "strict": false,
+    "target": "es2020",
+    "jsx": "react-jsx",
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "noEmit": false,
+    "rootDir": ".",
+    "outDir": ".tmp-tests/replay",
+    "incremental": true,
+    "tsBuildInfoFile": ".tmp-tests/replay/.tsbuildinfo"
+  },
+  "include": [
+    "tools/replay/**/*.ts"
+  ]
+}

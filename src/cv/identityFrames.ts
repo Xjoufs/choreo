@@ -231,3 +231,76 @@ export function countLabelsBySource(labels: IdentityLabel[]): Record<string, num
   for (const label of labels) counts[label.source] = (counts[label.source] ?? 0) + 1;
   return counts;
 }
+
+/** 遮挡判定：某人与前景框的交叠面积 ÷ 自己框面积超过此值视为被挡（设计稿第三节 + R-07；样本第 30 段 2 号被 3 号遮挡交叠 > 0.7）。 */
+export const OCCLUDED_OVERLAP = 0.6;
+
+/**
+ * 框重叠脚点不可靠门槛（派活单 D1.3）：交叠面积 ÷ 自己框面积超过此值时框底容易被前景框截短或拉偏，
+ * 虽未达强遮挡（0.6），但前后深度判断需用同段低交叠内部帧补位或降低权重。
+ * 标定（contemporary-piece.dance）：f06 2/4 号交叠 0.29–0.48、f18 4 号交叠 0.32–0.64，框底偏 15–30 px。
+ */
+export const OVERLAP_FOOT_THRESHOLD = 0.25;
+
+/** 遮挡前景框底必须比自己框底低超过此比例的人高（R-07；防并排微抖或与自身候选框误判）。 */
+export const OCCLUDED_DEPTH_MARGIN = 0.01;
+
+function frameAllValidBoxes(frame: NativePoseFrameDetection): NativePosePerson["bbox"][] {
+  return [
+    ...frame.persons
+      .filter((person) => person.trackingState !== "lost" && person.bbox)
+      .map((person) => person.bbox),
+    ...(frame.detectionCandidates ?? []).flatMap((candidate) =>
+      candidate.bbox && candidate.confidence >= IDENTITY_MIN_DETECTION_SCORE ? [candidate.bbox] : [],
+    ),
+  ];
+}
+
+/** 计算单人框在当前帧中被任一前景框（框底更低 > OCCLUDED_DEPTH_MARGIN × 自身框高）覆盖的最大面积占比（0..1）。 */
+export function foregroundOverlapOf(
+  person: NativePosePerson,
+  frame: NativePoseFrameDetection,
+  boxes: NativePosePerson["bbox"][] = frameAllValidBoxes(frame),
+): number {
+  if (person.trackingState === "lost" || !person.bbox) return 0;
+  const self = person.bbox;
+  const selfWidth = self.x2 - self.x1;
+  const selfHeight = self.y2 - self.y1;
+  const selfArea = selfWidth * selfHeight;
+  if (!(selfArea > 0) || !(selfHeight > 0)) return 0;
+  let maxOverlap = 0;
+  for (const other of boxes) {
+    if (other.y2 - self.y2 <= OCCLUDED_DEPTH_MARGIN * selfHeight) continue;
+    const interW = Math.min(self.x2, other.x2) - Math.max(self.x1, other.x1);
+    const interH = Math.min(self.y2, other.y2) - Math.max(self.y1, other.y1);
+    if (!(interW > 0) || !(interH > 0)) continue;
+    const ratio = (interW * interH) / selfArea;
+    if (ratio > maxOverlap) maxOverlap = ratio;
+  }
+  return maxOverlap;
+}
+
+/** 找出这一帧里被前景框交叠超过 threshold 的舞者编号（默认 OVERLAP_FOOT_THRESHOLD = 0.25，派活单 D1.3）。 */
+export function overlappedDancers(
+  frame: NativePoseFrameDetection,
+  threshold = OVERLAP_FOOT_THRESHOLD,
+): Set<number> {
+  const overlapped = new Set<number>();
+  const boxes = frameAllValidBoxes(frame);
+  for (const person of frame.persons) {
+    if (person.targetDancerId === undefined || person.trackingState === "lost" || !person.bbox) continue;
+    if (foregroundOverlapOf(person, frame, boxes) > threshold) {
+      overlapped.add(person.targetDancerId);
+    }
+  }
+  return overlapped;
+}
+
+/**
+ * 找出这一帧里被前面的人框挡住的舞者编号（纯函数）。
+ * 与全帧任一有效框（含未编号的 detectionCandidates，避免伴舞挡主舞漏判）交叠面积 ÷ 自己框 > OCCLUDED_OVERLAP，
+ * 且对方框底比自己低 > OCCLUDED_DEPTH_MARGIN × 自己框高，算这一帧被挡住。
+ */
+export function occludedDancers(frame: NativePoseFrameDetection): Set<number> {
+  return overlappedDancers(frame, OCCLUDED_OVERLAP);
+}

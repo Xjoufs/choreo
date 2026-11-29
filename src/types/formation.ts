@@ -5,6 +5,16 @@
  * 每个 Formation 是一个时间点上的舞者站位快照。
  */
 
+/** 队形待确认的具体原因（遮挡 / 蹲伏弯腰），按种类汇总涉及的舞者编号。 */
+export interface FormationReviewReason {
+  kind: "occluded" | "posture";
+  dancerIds: number[];
+  /** 是否存在整段找不到干净帧、只能用原始检测兜底的舞者（为 true 时不应表述为「按相邻时刻补的」）。 */
+  whole?: boolean;
+  /** 其中触发全段无干净帧兜底的具体舞者编号（dancerIds 的子集，从小到大）。 */
+  wholeDancerIds?: number[];
+}
+
 /** 一个队形：时间点上的舞者站位快照 */
 export interface Formation {
   formationId: string;
@@ -21,6 +31,8 @@ export interface Formation {
   /* ── 自动分析的复核信息（人工建的队形没有） ── */
   /** 识别出来、还没被用户确认的队形（缺人靠旧位置顶上、补号、一路纵队等）。 */
   needsReview?: boolean;
+  /** 待确认的具体原因（遮挡 / 蹲伏弯腰等），用户确认后清空。 */
+  reviewReasons?: FormationReviewReason[];
 }
 
 export type DancerDepthLayer = "back" | "middle" | "front";

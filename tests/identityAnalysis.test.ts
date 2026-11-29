@@ -792,3 +792,509 @@ test("save-this-moment in a gap still inserts a new formation; an unrecognised m
   assert.deepEqual(planMomentSave(partial, run.formations, null, 3, 0.5), { failure: "not-everyone-visible" });
   assert.deepEqual(planMomentSave({ ...run, identity: undefined }, run.formations, null, 3, 0.5), { failure: "not-identity" });
 });
+
+// ---- 2026-11-29：队形准确度第 1 批（切点速度门限、短定格、宽松段、纵队、稳态中位站位、遮挡/姿态、reviewReasons） ----
+
+function fiveRunAt(detection: VideoDetectionResult, sampleFps: number) {
+  return buildAnchoredAnalysisRun({
+    sampleFps,
+    detection,
+    inputUri: "file:///a.mov",
+    expectedPeople: 5,
+    labels: everyone(detection),
+    anchorTimes: [0],
+    usableClicks: [5],
+    consistencyCuts: 0,
+    precheck: { S: null, C: 0, U: 0, X: 0, comparablePairs: 0 },
+    tier: "fair",
+    targetPoints: [1, 2, 3, 4, 5].map((n) => ({ x: n / 6, y: 0.5 })),
+    calibration: null,
+  });
+}
+
+test("five dancers walking steadily sideways for 6 seconds produce no formation (10 fps and 1 fps)", () => {
+  // 每秒横移 0.30 个人高（120 px/s，人高 400 px）：6 秒共走 720 px，始终在移动。
+  const detection = scene(6, (t) => XS.map((x) => [x - 200 + t * 120, 860]));
+  for (const fps of [10, 1]) {
+    const run = fiveRunAt(detection, fps);
+    assert.equal(run.formations.length, 0, `steady sideways walk at ${fps} fps should yield 0 formations, got ${run.formations.length}`);
+  }
+});
+
+test("in-place rhythmic bouncing at 10 fps still yields one formation", () => {
+  // 0–6 秒原地按 1 Hz 节拍上下左右轻跳：净位移为 0，谁在谁旁边不变。
+  const detection = scene(6, (t) => {
+    const phase = Math.sin(2 * Math.PI * t);
+    return XS.map((x, i) => [x + 40 * phase, 860 + (i % 2 ? 8 : -8) * phase]);
+  });
+  const run = fiveRunAt(detection, 10);
+  assert.equal(run.formations.length, 1, `in-place bouncing at 10 fps should keep 1 formation, got ${run.formations.length}`);
+  assert.ok(run.segments[0].startTime <= 0.5 && run.segments[0].endTime >= 5.5);
+});
+
+test("10 fps short hold of 1.7 seconds between walks still produces a core formation", () => {
+  // 0–2s 走入位；2.0–3.7s 站定 1.7 秒；3.7–6.0s 走开。半窗进段必须保住短定格。
+  const detection = scene(6, (t) => {
+    const shift = t < 2 ? (t - 2) * 160 : t > 3.7 ? (t - 3.7) * 160 : 0;
+    return XS.map((x) => [x + shift, 860]);
+  });
+  const run = fiveRunAt(detection, 10);
+  assert.equal(run.formations.length, 1, `expected 1 short hold, got ${run.formations.length}`);
+  assert.ok(run.segments[0].startTime <= 2.2, `startTime=${run.segments[0].startTime}`);
+  assert.ok(run.segments[0].endTime >= 3.5, `endTime=${run.segments[0].endTime}`);
+  assert.equal(run.segments[0].holdSource, "core");
+});
+
+test("single-box stack without midline emergence is rejected, while true single-box and >=0.5s multi-box stacks are kept", () => {
+  // 1) 假纵队：0–1.5s 只见 1 个人在中间（x=1000），1.5–4.0s 其他 4 人从最左侧/右侧走上来（离中线 > 0.6*400=240px）。
+  const fakeDet = scene(5, (t) => [
+    [1000, 860],
+    [200, 860],
+    [400, 860],
+    [1600, 860],
+    [1800, 860],
+  ]);
+  fakeDet.frames.forEach((f) => {
+    if (f.timestamp <= 1.5) f.detections = f.detections.slice(0, 1);
+  });
+  const fakeRun = buildAnchoredAnalysisRun({
+    sampleFps: 10,
+    detection: fakeDet,
+    inputUri: "file:///a.mov",
+    expectedPeople: 5,
+    labels: fakeDet.frames.flatMap((f, pos) =>
+      f.detections.map((_d, det) => ({ pos, det, dancer: det + 1, source: "appearance" as const })),
+    ),
+    anchorTimes: [3],
+    usableClicks: [5],
+    consistencyCuts: 0,
+    precheck: { S: null, C: 0, U: 0, X: 0, comparablePairs: 0 },
+    tier: "fair",
+    targetPoints: [1, 2, 3, 4, 5].map((n) => ({ x: n / 6, y: 0.5 })),
+    calibration: null,
+  });
+  assert.equal(fakeRun.segments.filter((s) => s.stacked).length, 0, "single box with side-entering dancers must not be a stack");
+
+  // 2) 真单框纵队：2.0–3.0s 只有 1 号一个框在 x=1000；3.1s 起 2、3、4、5 号贴着中线（x≈1000±50）走出来。
+  const trueSingleDet = scene(6, (t) => {
+    if (t >= 2.0 && t <= 3.0) return [[1000, 860]];
+    const spread = t < 2.0 ? Math.max(0, (2.0 - t) / 1.0) : Math.max(0, (t - 3.0) / 1.5);
+    return [0, -1, 1, -2, 2].map((k, i) => [1000 + k * 250 * Math.min(1, spread), 860 - i * 4]);
+  });
+  const trueSingleRun = buildAnchoredAnalysisRun({
+    sampleFps: 10,
+    detection: trueSingleDet,
+    inputUri: "file:///a.mov",
+    expectedPeople: 5,
+    labels: trueSingleDet.frames.flatMap((f, pos) =>
+      f.detections.map((_d, det) => ({ pos, det, dancer: det + 1, source: "appearance" as const })),
+    ),
+    anchorTimes: [0],
+    usableClicks: [5],
+    consistencyCuts: 0,
+    precheck: { S: null, C: 0, U: 0, X: 0, comparablePairs: 0 },
+    tier: "fair",
+    targetPoints: [1, 2, 3, 4, 5].map((n) => ({ x: n / 6, y: 0.5 })),
+    calibration: null,
+  });
+  const stackedSeg = trueSingleRun.segments.find((s) => s.stacked);
+  assert.ok(stackedSeg, "true single-box stack with >=2 dancers emerging from midline must be kept");
+  assert.equal(stackedSeg.holdSource, "stack");
+
+  // 3) 10 fps 下仅持续 0.2s 的多框重叠不够 0.5s，不算纵队。
+  const briefDet = scene(6, (t) => {
+    const k = t >= 2.9 && t <= 3.1 ? 1 : 0;
+    return XS.map((x, i) => [lerp(x, 1000 + (i - 2) * 10, k), 860 - k * i * 4]);
+  });
+  briefDet.frames.forEach((f) => {
+    if (f.timestamp >= 2.9 && f.timestamp <= 3.1) f.detections = f.detections.slice(0, 3);
+  });
+  const briefRun = buildAnchoredAnalysisRun({
+    sampleFps: 10,
+    detection: briefDet,
+    inputUri: "file:///a.mov",
+    expectedPeople: 5,
+    labels: briefDet.frames.flatMap((f, pos) =>
+      f.detections.map((_d, det) => ({ pos, det, dancer: det + 1, source: "appearance" as const })),
+    ),
+    anchorTimes: [0],
+    usableClicks: [5],
+    consistencyCuts: 0,
+    precheck: { S: null, C: 0, U: 0, X: 0, comparablePairs: 0 },
+    tier: "fair",
+    targetPoints: [1, 2, 3, 4, 5].map((n) => ({ x: n / 6, y: 0.5 })),
+    calibration: null,
+  });
+  assert.equal(briefRun.segments.filter((s) => s.stacked).length, 0, "0.2s stack at 10 fps is shorter than 0.5s minimum");
+});
+
+test("slow entry in first half followed by standing hold places representativeTime and positions in the standing half", () => {
+  // 0–2.5s 慢慢入位（每人移动约 70 px，低于 SAME_FORMATION_DISTANCE 0.22*400=88px，旧逻辑会把整段平均），2.5–6.0s 完全站定。
+  const detection = scene(6, (t) => {
+    const k = Math.min(1, t / 2.5);
+    return XS.map((x) => [x - 70 * (1 - k), 860]);
+  });
+  for (const fps of [10, 1]) {
+    const run = fiveRunAt(detection, fps);
+    assert.equal(run.formations.length, 1, `fps=${fps}`);
+    const seg = run.segments[0];
+    assert.ok(seg.representativeTime >= 2.5, `fps=${fps}: rep=${seg.representativeTime} should be in standing half >= 2.5s`);
+    assert.ok(Array.isArray(seg.positionFrameTimestamps) && seg.positionFrameTimestamps.length > 0, `fps=${fps}: positionFrameTimestamps must be populated`);
+    assert.ok(seg.positionFrameTimestamps!.every((ts) => ts >= 2.0), `fps=${fps}: position frames should be near standing half`);
+  }
+});
+
+test("dancer occluded during position window uses unoccluded frames elsewhere in the segment and records occluded reviewReason", () => {
+  // 0–5s 站定（10 fps）。1 号在 2.0–3.2s 微微晃动变大，其余时间完全静止，
+  // 而在静止最稳的 0.0–1.8s 里，有一个未编号高分框（伴舞）站在 2 号正前方完全盖住 2 号，
+  // 而在 3.5–5.0s 里 2 号没有被挡。
+  // 为确保代表时刻落在 0.5–1.5s（被挡期间），我们在 3.5–5.0s 给 5 号加一点小框抖动，使 0.8s 附近仍然最稳但 2 号在该处被挡、在 3.5–5.0s 未被挡；
+  // 或者更直接：0–5s 站定，让 2 号在 0.0–3.8s 都被伴舞框挡住，只在 3.9–5.0s 露出来，代表时刻挑在 1.5s 附近，2 号被挡期间框偏左 80px，露出来时在真实位置 XS[1]。
+  const base = scene(5, (t) => XS.map((x, i) => [i === 1 && t < 3.9 ? x - 80 : x, 860]), (t, i) => (i === 4 && t >= 3.8 ? ((Math.round(t * 10) % 2) ? 18 : -18) : 0));
+  // 0.0–3.8s 在 2 号前面加一个前景框（y2 = 880 > 860 + 0.01*400，交叠 > 0.6）。
+  base.frames.forEach((f) => {
+    if (f.timestamp < 3.9) {
+      const two = f.detections[1];
+      f.detections.push({
+        bbox: { x1: two.bbox.x1 - 5, y1: two.bbox.y1 + 10, x2: two.bbox.x2 + 5, y2: two.bbox.y2 + 20 },
+        score: 0.9,
+        footPoint: { x: two.footPoint.x, y: two.bbox.y2 + 20 },
+        hist: null,
+        valid: null,
+      });
+    }
+  });
+  // 只给前 5 个框编 1..5 号，第 6 个框是未编号遮挡框。
+  const labels: IdentityLabel[] = base.frames.flatMap((f, pos) =>
+    [0, 1, 2, 3, 4].map((det) => ({ pos, det, dancer: det + 1, source: "appearance" as const })),
+  );
+  const run = buildAnchoredAnalysisRun({
+    sampleFps: 10,
+    detection: base,
+    inputUri: "file:///a.mov",
+    expectedPeople: 5,
+    labels,
+    anchorTimes: [4.5],
+    usableClicks: [5],
+    consistencyCuts: 0,
+    precheck: { S: null, C: 0, U: 0, X: 0, comparablePairs: 0 },
+    tier: "fair",
+    targetPoints: [1, 2, 3, 4, 5].map((n) => ({ x: n / 6, y: 0.5 })),
+    calibration: null,
+  });
+  assert.equal(run.formations.length, 1);
+  const seg = run.segments[0];
+  const form = run.formations[0];
+  assert.equal(seg.needsReview, true);
+  assert.equal(form.needsReview, true);
+  assert.ok(
+    seg.reviewReasons?.some((r) => r.kind === "occluded" && r.dancerIds.includes(2)),
+    `expected occluded reason for dancer 2, got ${JSON.stringify(seg.reviewReasons)}`,
+  );
+  assert.deepEqual(form.reviewReasons, seg.reviewReasons);
+});
+
+test("dancer occluded for the entire segment falls back to detected median (never placeholder) and marks occluded", () => {
+  // 2 号整段（0–4s）站在最右侧 x=1500，一直被前面一个框挡住；占位坐标是 (2/6)*100=33.3, y=84。
+  const detection = scene(4, () => [
+    [400, 860],
+    [1500, 860], // 2 号在右侧
+    [700, 860],
+    [1000, 860],
+    [1250, 860],
+  ]);
+  detection.frames.forEach((f) => {
+    const two = f.detections[1];
+    f.detections.push({
+      bbox: { x1: two.bbox.x1 - 5, y1: two.bbox.y1 + 10, x2: two.bbox.x2 + 5, y2: two.bbox.y2 + 20 },
+      score: 0.9,
+      footPoint: { x: two.footPoint.x, y: two.bbox.y2 + 20 },
+      hist: null,
+      valid: null,
+    });
+  });
+  const labels: IdentityLabel[] = detection.frames.flatMap((f, pos) =>
+    [0, 1, 2, 3, 4].map((det) => ({ pos, det, dancer: det + 1, source: "appearance" as const })),
+  );
+  const run = buildAnchoredAnalysisRun({
+    sampleFps: 10,
+    detection,
+    inputUri: "file:///a.mov",
+    expectedPeople: 5,
+    labels,
+    anchorTimes: [0],
+    usableClicks: [5],
+    consistencyCuts: 0,
+    precheck: { S: null, C: 0, U: 0, X: 0, comparablePairs: 0 },
+    tier: "fair",
+    targetPoints: [1, 2, 3, 4, 5].map((n) => ({ x: n / 6, y: 0.5 })),
+    calibration: null,
+  });
+  assert.equal(run.formations.length, 1);
+  const seg = run.segments[0];
+  const two = run.formations[0].dancers.find((d) => d.id === 2)!;
+  assert.ok(two.x > 65, `dancer 2 must stay near right side (not placeholder 33.3), got x=${two.x}`);
+  assert.equal(seg.needsReview, true);
+  assert.ok(seg.reviewReasons?.some((r) => r.kind === "occluded" && r.dancerIds.includes(2)));
+});
+
+test("static crouched hold still forms a formation with posture reviewReason, while moving crouch is rejected", () => {
+  // 0–3s 全员直立（建立参考身高 400）；3–4s 走位换队形；4–7s 全员静止蹲姿定格（框高 240 = 0.6 * 400，脚不动）。
+  const frames = [];
+  for (let step = 0; step < 70; step += 1) {
+    const t = step / 10;
+    const crouched = t >= 4.0;
+    const h = crouched ? 240 : 400;
+    const k = t < 3 ? 0 : t < 4 ? (t - 3) : 1;
+    frames.push({
+      timestamp: t,
+      detections: XS.map((x, i) => {
+        const cx = lerp(x, x + (i % 2 ? -180 : 180), k);
+        return {
+          bbox: { x1: cx - 60, y1: 860 - h, x2: cx + 60, y2: 860 },
+          score: 0.9,
+          footPoint: { x: cx, y: 860 },
+          hist: null,
+          valid: null,
+        };
+      }),
+    });
+  }
+  const detection: VideoDetectionResult = {
+    source: "native", engine: "coreml", platform: "ios", model: "pose-960-coreml",
+    detectionFps: 10, durationSeconds: 7, imageSize: { width: 1920, height: 1080 }, frames,
+  };
+  const run = fiveRunAt(detection, 10);
+  const crouchSeg = run.segments.find((s) => s.representativeTime >= 4.0);
+  assert.ok(crouchSeg, `static crouch pose should still produce a formation; segments=${JSON.stringify(run.segments.map((s) => [s.startTime, s.endTime]))}`);
+  assert.equal(crouchSeg!.needsReview, true);
+  assert.ok(
+    crouchSeg!.reviewReasons?.some((r) => r.kind === "posture" && r.dancerIds.length === 5),
+    `expected posture reason for all 5 dancers, got ${JSON.stringify(crouchSeg!.reviewReasons)}`,
+  );
+});
+
+test("save and reopen preserves reviewReasons on formations and segments while still stripping legacy reviewIssues", () => {
+  const detection = twoPeople(6);
+  const run = anchoredRun(detection, labelsWhere(detection, () => true));
+  const reasons = [{ kind: "occluded" as const, dancerIds: [2] }];
+  const taggedRun = {
+    ...run,
+    formations: run.formations.map((f) => ({ ...f, needsReview: true, reviewReasons: reasons, reviewIssues: ["legacy"] })),
+    segments: run.segments.map((s) => ({ ...s, needsReview: true, reviewReasons: reasons, reviewIssues: ["legacy"] })),
+  };
+  const state = {
+    choreography: {
+      title: "t", bpm: 120, timeSignature: "4/4", dancers: [], beatMarkers: [], waveform: [],
+      formations: taggedRun.formations,
+    },
+    confirmedIds: [], correctionPointsMap: {}, correctedPathsMap: {}, videoInfo: null, calibration: null,
+    autoAnalysis: { ...taggedRun, applicationStatus: "applied" as const },
+    analysisPreview: taggedRun,
+    reviewSource: "preview",
+    formationTransitions: [],
+  } as never;
+  const editor = {
+    beat: 0, segment: "Video", selectedId: 1, editMode: "Select", pathStrength: 50,
+    visible: true, solo: false, currentTime: 0, playbackSpeed: 1,
+  } as never;
+  const reopened = importProjectJSON(exportProjectJSON(state, editor));
+  assert.ok(reopened);
+  assert.deepEqual(reopened.formations[0].reviewReasons, reasons);
+  assert.equal("reviewIssues" in reopened.formations[0], false);
+  assert.deepEqual(reopened.analysisPreview?.segments[0].reviewReasons, reasons);
+  assert.deepEqual(reopened.analysisPreview?.formations[0].reviewReasons, reasons);
+  assert.deepEqual(reopened.autoAnalysis?.segments[0].reviewReasons, reasons);
+});
+
+test("rebuildWithSwap uses the same step 4-5 pipeline as buildAnchoredAnalysisRun and clears reviewReasons on confirmed prior formations", () => {
+  // 0–3s 一排；3–5s 走位；5–8s 2-1-2（10 fps）。
+  const rowY = [860, 860, 860, 860, 860];
+  const xY = [880, 840, 860, 840, 880];
+  const detection = scene(8, (t) => XS.map((x, i) => [lerp(x, x + (i % 2 ? -400 : 400), (t - 3) / 2), lerp(rowY[i], xY[i], (t - 3) / 2)]));
+  const run = fiveRunAt(detection, 10);
+  assert.equal(run.segments.length, 2);
+  const rebuilt = rebuildWithSwap(run, null, 5.5, 1, 5);
+  assert.equal(rebuilt.segments.length, run.segments.length);
+  assert.equal(rebuilt.segments[0].holdSource, run.segments[0].holdSource);
+  assert.ok(Array.isArray(rebuilt.segments[0].positionFrameTimestamps));
+
+  // 确认队形 1 后，对调时刻在队形 2 期间：队形 1 保持已确认且 reviewReasons 被清空。
+  const withReason = {
+    ...run,
+    formations: run.formations.map((f, idx) => idx === 0
+      ? { ...f, needsReview: false }
+      : f),
+    segments: run.segments.map((s, idx) => idx === 0
+      ? { ...s, needsReview: true, reviewReasons: [{ kind: "posture" as const, dancerIds: [1] }] }
+      : s),
+  };
+  const afterConfirmedSwap = rebuildWithSwap(withReason, null, 5.5, 1, 5);
+  assert.equal(afterConfirmedSwap.formations[0].needsReview, false);
+  assert.equal(afterConfirmedSwap.formations[0].reviewReasons, undefined);
+});
+
+
+// ---- 2026-11-29：队形准确度第 2 批（合并相邻几乎相同的队形 R-04 / R-11，测试 R-13） ----
+import { neighbourMergeLocks } from "../src/cv/autoFormationAnalysis";
+
+/** 0–3 秒站定；3–4.5 秒单号右、双号左各快步走开 160 px 再回来（不经任何站定）；4.5–8 秒再站定。changeAt 之后用 after 的站位。 */
+function stepOutAndBack(before: number[], after: number[], afterXs: number[] = XS) {
+  return scene(8, (t) => {
+    const k = t > 3 && t < 4.5 ? Math.sin(Math.PI * (t - 3) / 1.5) : 0;
+    const xs = t >= 3.75 ? afterXs : XS;
+    const ys = t >= 3.75 ? after : before;
+    return xs.map((x, i) => [x + (i % 2 ? -160 : 160) * k, ys[i]]);
+  });
+}
+
+test("two adjacent nearly identical holds split by a quick step out and back are merged into one formation (R-04 / R-11)", () => {
+  const row = [860, 860, 860, 860, 860];
+  const run = fiveRunAt(stepOutAndBack(row, row), 10);
+  assert.equal(run.segments.length, 1, `segments=${JSON.stringify(run.segments.map((s) => [s.startTime, s.endTime]))}`);
+  assert.equal(run.formations.length, 1);
+  assert.equal(run.formationTransitions.length, 0, "the merged pair leaves no transition between them");
+  const seg = run.segments[0];
+  assert.equal(seg.segmentId, "auto-segment-1");
+  assert.equal(seg.linkedFormationId, "auto-form-1");
+  assert.equal(run.formations[0].formationId, "auto-form-1");
+  assert.ok(seg.startTime <= 0.1 && seg.endTime >= 7.8, `merged span ${seg.startTime}-${seg.endTime}`);
+  assert.ok(seg.sourceFrameTimestamps.every((ts) => ts <= 3.3 || ts >= 4.2),
+    "sourceFrameTimestamps is the union of both holds and leaves out the walk between them");
+  assert.ok(seg.sourceFrameTimestamps.some((ts) => ts < 3) && seg.sourceFrameTimestamps.some((ts) => ts > 4.5));
+  assert.ok((seg.positionFrameTimestamps ?? []).every((ts) => Math.abs(ts - seg.representativeTime) <= 0.6),
+    "positions come from the steadier hold's own window, never averaged across the gap");
+  assert.equal(run.formations[0].videoTime, seg.representativeTime);
+  assert.equal(run.formations[0].name, "队形 1 · 一排");
+});
+
+test("a single row that turns into front-2 back-3 with nobody swapping order is not merged (row-structure lock)", () => {
+  const row = [860, 860, 860, 860, 860];
+  const twoThree = [860, 840, 840, 840, 860];
+  const run = fiveRunAt(stepOutAndBack(row, twoThree), 10);
+  assert.equal(run.segments.length, 2, `segments=${JSON.stringify(run.segments.map((s) => [s.startTime, s.endTime]))}`);
+  assert.deepEqual(run.formations.map((formation) => formation.shapeRows), [[5], [2, 3]]);
+  const locks = neighbourMergeLocks(run.segments[0], run.segments[1], run.frames);
+  assert.ok(locks.includes("rows"), `locks=${locks.join(",")}`);
+  assert.ok(!locks.includes("order"), `no dancer swapped left/right or front/back: locks=${locks.join(",")}`);
+});
+
+test("two holds whose front and back rows trade dancers are not merged (order lock)", () => {
+  // 前排 1、5 → 前排 3、5：1 号退到后排、3 号走到前排（前后各 25 px，超过 DEPTH_MARGIN × 人高）。
+  const before = [885, 860, 860, 860, 885];
+  const after = [860, 860, 885, 860, 885];
+  const run = fiveRunAt(stepOutAndBack(before, after), 10);
+  assert.equal(run.segments.length, 2, `segments=${JSON.stringify(run.segments.map((s) => [s.startTime, s.endTime]))}`);
+  assert.deepEqual(run.formations.map((formation) => formation.shapeRows), [[2, 3], [2, 3]]);
+  const locks = neighbourMergeLocks(run.segments[0], run.segments[1], run.frames);
+  assert.ok(locks.includes("order"), `locks=${locks.join(",")}`);
+});
+
+test("rebuildWithSwap after a merge yields the same merged formation (one assembly for both, R-06 / R-13)", () => {
+  const row = [860, 860, 860, 860, 860];
+  const run = fiveRunAt(stepOutAndBack(row, row), 10);
+  const rebuilt = rebuildWithSwap(run, null, 0, 1, 5);
+  assert.equal(rebuilt.segments.length, 1);
+  assert.equal(rebuilt.formationTransitions.length, 0);
+  assert.deepEqual(
+    [rebuilt.segments[0].startTime, rebuilt.segments[0].endTime, rebuilt.segments[0].representativeTime],
+    [run.segments[0].startTime, run.segments[0].endTime, run.segments[0].representativeTime],
+  );
+  assert.deepEqual(rebuilt.segments[0].sourceFrameTimestamps, run.segments[0].sourceFrameTimestamps);
+  const before = new Map(run.formations[0].dancers.map((dancer) => [dancer.id, dancer]));
+  const after = new Map(rebuilt.formations[0].dancers.map((dancer) => [dancer.id, dancer]));
+  assert.deepEqual([after.get(1)!.x, after.get(5)!.x], [before.get(5)!.x, before.get(1)!.x], "only the numbers are swapped");
+
+  // 从第 1 段中途对调时，后半两段仍经同一合并逻辑合成一段。
+  const midSwap = rebuildWithSwap(run, null, 0.5, 1, 5);
+  assert.equal(midSwap.segments.length, 1);
+  assert.equal(midSwap.formationTransitions.length, 0);
+});
+
+test("mergeSimilarNeighbours skips stacks and merges before maxFormations truncation (R-04 / R-11)", () => {
+  // 0–3s 一排；3–4.5s 快步出去再回来；4.5–7.5s 同一排（应与第 1 段合并）；7.5–9s 走到前 2 后 3；9–12s 站定前 2 后 3。
+  const rowY = [860, 860, 860, 860, 860];
+  const twoThreeY = [890, 830, 830, 830, 890];
+  const detection = scene(12, (t) => {
+    if (t < 7.5) {
+      const k = t > 3 && t < 4.5 ? Math.sin(Math.PI * (t - 3) / 1.5) : 0;
+      return XS.map((x, i) => [x + (i % 2 ? -160 : 160) * k, rowY[i]]);
+    }
+    const move = (t - 7.5) / 1.5;
+    return XS.map((x, i) => [lerp(x, x + (i % 2 ? -120 : 120), move), lerp(rowY[i], twoThreeY[i], move)]);
+  });
+  // maxFormations = 2：合并发生在截断之前，因此前两段合为 1 段后仍保留第 3 段（共 2 个队形）。
+  const run = buildAnchoredAnalysisRun({
+    sampleFps: 10,
+    maxFormations: 2,
+    detection,
+    inputUri: "file:///a.mov",
+    expectedPeople: 5,
+    labels: everyone(detection),
+    anchorTimes: [0],
+    usableClicks: [5],
+    consistencyCuts: 0,
+    precheck: { S: null, C: 0, U: 0, X: 0, comparablePairs: 0 },
+    tier: "fair",
+    targetPoints: [1, 2, 3, 4, 5].map((n) => ({ x: n / 6, y: 0.5 })),
+    calibration: null,
+  });
+  assert.equal(run.segments.length, 2, `segments=${JSON.stringify(run.segments.map((s) => [s.startTime, s.endTime]))}`);
+  assert.deepEqual(run.formations.map((f) => f.shapeRows), [[5], [2, 3]]);
+  assert.equal(run.formationTransitions.length, 1);
+
+  // 纵队锁：任一段为纵队时必含 stack 锁。
+  const stackLocks = neighbourMergeLocks(
+    { ...run.segments[0], stacked: true, holdSource: "stack" },
+    run.segments[1],
+    run.frames,
+  );
+  assert.ok(stackLocks.includes("stack"), `expected stack lock, got ${stackLocks.join(",")}`);
+});
+
+test("graded shape skip: 1 occluded dancer stays regular via uncertain, while 2+ occluded dancers fall back to free (R-12)", () => {
+  const buildWithOccluded = (occludedIndices: number[]) => {
+    const detection = scene(4, () => XS.map((x) => [x, 860]));
+    detection.frames.forEach((f) => {
+      for (const idx of occludedIndices) {
+        const target = f.detections[idx];
+        f.detections.push({
+          bbox: { x1: target.bbox.x1 - 5, y1: target.bbox.y1 + 10, x2: target.bbox.x2 + 5, y2: target.bbox.y2 + 20 },
+          score: 0.9,
+          footPoint: { x: target.footPoint.x, y: target.bbox.y2 + 20 },
+          hist: null,
+          valid: null,
+        });
+      }
+    });
+    const labels: IdentityLabel[] = detection.frames.flatMap((_f, pos) =>
+      [0, 1, 2, 3, 4].map((det) => ({ pos, det, dancer: det + 1, source: "appearance" as const })),
+    );
+    return buildAnchoredAnalysisRun({
+      sampleFps: 10,
+      detection,
+      inputUri: "file:///a.mov",
+      expectedPeople: 5,
+      labels,
+      anchorTimes: [0],
+      usableClicks: [5],
+      consistencyCuts: 0,
+      precheck: { S: null, C: 0, U: 0, X: 0, comparablePairs: 0 },
+      tier: "fair",
+      targetPoints: [1, 2, 3, 4, 5].map((n) => ({ x: n / 6, y: 0.5 })),
+      calibration: null,
+    });
+  };
+  // 5 人中仅 1 人被挡（确定 4 人 >= max(3, 4)）：仍归整为一排。
+  const oneOccluded = buildWithOccluded([1]);
+  assert.equal(oneOccluded.formations.length, 1);
+  assert.equal(oneOccluded.formations[0].shape, "row");
+  assert.ok(oneOccluded.formations[0].reviewReasons?.some((r) => r.kind === "occluded" && r.dancerIds.length === 1));
+
+  // 5 人中 2 人被挡（确定 3 人 < max(3, 4)）：跳过归整，退回自由队形。
+  const twoOccluded = buildWithOccluded([1, 3]);
+  assert.equal(twoOccluded.formations.length, 1);
+  assert.equal(twoOccluded.formations[0].shape, "free");
+  assert.equal(twoOccluded.formations[0].name, "队形 1 · 自由队形");
+  assert.ok(twoOccluded.formations[0].reviewReasons?.some((r) => r.kind === "occluded" && r.dancerIds.length === 2));
+});
