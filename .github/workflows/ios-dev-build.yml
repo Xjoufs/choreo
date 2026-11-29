@@ -2,12 +2,15 @@
 #
 # 触发方式（任选其一）：
 #   - 推一个 tag：`ios-dev-*` 出开发版（development-coreml，配合 Windows 上的 expo start 热更新）；
-#     `ios-preview-*` 出独立运行的 preview 包（coreml，不用连电脑）。
+#     `ios-preview-*` 出独立运行的 preview 包（coreml，不用连电脑）；
+#     `ios-testflight-*` 出 App Store 版（production），打完用 `eas submit` 传到 App Store Connect，
+#     Apple 处理完后在 TestFlight 里更新（不用登记设备）。
 #   - workflow_dispatch：GitHub 只在默认分支上有同名文件时显示 “Run workflow” 按钮；
 #     不在默认分支时可用 `gh workflow run ios-dev-build.yml --ref <分支> -f profile=<profile>`。
 #
 # 需要的仓库 Secret：EXPO_TOKEN（expo.dev → Account settings → Access tokens）。
-# 签名沿用 EAS 账号里已有的 iOS 凭据（内部分发的证书和 ad hoc 描述文件，EAS 上登记过的设备才能装）。
+# 签名沿用 EAS 账号里已有的 iOS 凭据：preview / 开发版用内部分发的证书和 ad hoc 描述文件（EAS 上登记过的设备才能装）；
+# production 用 App Store 发行证书（11 月初 EAS 云端打 TestFlight 包时已建好），上传用 EAS 里存的 App Store Connect API Key。
 # Core ML 模型不进 git（.gitignore 忽略权重），从私有 Release `model-pose-960-2026-11-08` 下载，
 # 再按 modules/choreo-pose/ios/pose-960.manifest.json 核对 SHA-256。
 #
@@ -21,6 +24,7 @@ on:
     tags:
       - "ios-dev-*"
       - "ios-preview-*"
+      - "ios-testflight-*"
   workflow_dispatch:
     inputs:
       profile:
@@ -30,6 +34,7 @@ on:
         options:
           - development-coreml
           - preview
+          - production
           - development
 
 permissions:
@@ -60,6 +65,8 @@ jobs:
             profile="$INPUT_PROFILE"
           elif [[ "$GITHUB_REF_NAME" == ios-preview-* ]]; then
             profile="preview"
+          elif [[ "$GITHUB_REF_NAME" == ios-testflight-* ]]; then
+            profile="production"
           else
             profile="development-coreml"
           fi
@@ -121,14 +128,19 @@ jobs:
       # --refresh-ad-hoc-provisioning-profile：用 EAS 里存的 App Store Connect API Key（EAS Submit 那把）
       # 登录 Apple，把 EAS 上登记的全部设备放进 ad hoc 描述文件；设备没变时沿用原描述文件。
       # 新设备先用 `eas device:create`（网页登记）加到 EAS，再打一次包即可。
+      # production 是 App Store 发行，没有 ad hoc 描述文件，不带这个参数；构建号由 EAS 远端自动加 1（autoIncrement）。
       - name: Build (eas build --local)
         run: |
+          refresh=()
+          if [ "$PROFILE" != "production" ]; then
+            refresh=(--refresh-ad-hoc-provisioning-profile)
+          fi
           npx --yes "eas-cli@${EAS_CLI_VERSION}" build \
             --platform ios \
             --profile "$PROFILE" \
             --local \
             --non-interactive \
-            --refresh-ad-hoc-provisioning-profile \
+            "${refresh[@]}" \
             --output "$RUNNER_TEMP/ChoreoStage-$PROFILE.ipa"
 
       - uses: actions/upload-artifact@v7
@@ -138,9 +150,24 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+      # production：传到 App Store Connect（eas.json 的 submit.production 写了 ascAppId），Apple 处理完后进 TestFlight。
+      # 上传失败要让这次运行失败（pipefail，tee 不能吞掉退出码），不能当作已发布。
+      - name: Submit to App Store Connect (TestFlight)
+        if: env.PROFILE == 'production'
+        run: |
+          set -o pipefail
+          npx --yes "eas-cli@${EAS_CLI_VERSION}" submit \
+            --platform ios \
+            --profile production \
+            --path "$RUNNER_TEMP/ChoreoStage-$PROFILE.ipa" \
+            --non-interactive | tee "$RUNNER_TEMP/eas-submit.log"
+          touch "$RUNNER_TEMP/eas-submit.ok"
+
       # 把这次的 .ipa 传到 expo.dev，拿到手机上能直接点开安装的链接；失败不影响上面的 artifact。
+      # App Store 版的 .ipa 不能直接装到手机上，不传。
       - name: Upload to expo.dev for an install link
         id: upload
+        if: env.PROFILE != 'production'
         continue-on-error: true
         run: |
           npx --yes "eas-cli@${EAS_CLI_VERSION}" upload \
@@ -162,7 +189,13 @@ jobs:
                 echo "- 手机安装链接：$link"
               fi
             fi
-            if [ "$PROFILE" != "preview" ]; then
+            if [ "$PROFILE" = "production" ]; then
+              if [ -f "$RUNNER_TEMP/eas-submit.ok" ]; then
+                echo "- 已提交到 App Store Connect；Apple 处理完（通常 10–30 分钟）后在 TestFlight 里更新"
+              else
+                echo "- **没有**成功提交到 App Store Connect，TestFlight 不会有这一版"
+              fi
+            elif [ "$PROFILE" != "preview" ]; then
               echo "- 开发版要连电脑上的 Metro：Windows 上先设 \`EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE=coreml\` 再 \`npx.cmd expo start --dev-client\`"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
