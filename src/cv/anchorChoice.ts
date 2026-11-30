@@ -43,8 +43,12 @@ export type AnchorReason =
   | { kind: "first" }
   | { kind: "after-crossing"; from: number; to: number; dancers: number[] }
   | { kind: "after-missing"; from: number; to: number }
-  /** 一次挑好一批时（还没有认人结果）：画面里有人挤在一起、被挡住、框数不对的一段刚结束。 */
-  | { kind: "after-crowding"; from: number; to: number }
+  /**
+   * 一次挑好一批时（还没有认人结果）：画面里有人挤在一起、被挡住、框数不对的一段刚结束。
+   * 有认人结果时（2026-11-30）：三人及以上挤成一团（并框事件）或第一遍出现同号矛盾之后、大家刚分开的时刻；
+   * dancers 是事件涉及的有号的人，conflict = 候选来自同号矛盾而不是挤在一起。
+   */
+  | { kind: "after-crowding"; from: number; to: number; dancers?: number[]; conflict?: true }
   | { kind: "gap"; from: number; to: number };
 
 export interface AnchorChoice {
@@ -59,7 +63,19 @@ export interface PickNextAnchorOptions {
   guessedByPos?: ReadonlyMap<number, number>;
   /** 兼容开关：传 true 时 pickNextAnchorTime 返回 AnchorChoice | null。 */
   withReason?: boolean;
+  /**
+   * 第一遍出现同号矛盾、被切开重跑的并框事件（runIdentity 结果的 conflictEvents）：也作为补点名候选。
+   * 三人及以上的并框事件直接从 video.mergeEvents 取，不用传。
+   */
+  conflictEvents?: ReadonlyArray<{ time: number; dancers?: number[] }>;
 }
+
+/** 补点名候选里，挤成一团的事件至少涉及这么多条轨迹（三人及以上）。 */
+export const CROWDING_MIN_PEOPLE = 3;
+/** 事件后人已分开的第一帧之后再等这么久（秒）才点名。 */
+export const CROWDING_SETTLE_S = 0.5;
+/** 事件后最多往后找这么久（秒）看大家有没有分开。 */
+const CROWDING_SEPARATE_SEARCH_S = 10;
 
 /**
  * 初始计划点名次数：按视频时长取 clamp(ceil(durationS / 45), 3, 5)（设计稿 R-1）。
@@ -364,6 +380,97 @@ function buildSuspiciousSegments(
   return segments;
 }
 
+interface CrowdingCandidate {
+  /** 事件时刻 */
+  from: number;
+  /** 人已分开的第一帧 */
+  to: number;
+  dancers: number[];
+  conflict: boolean;
+  /** 涉及人数 */
+  size: number;
+  /** 点名时刻（分开后约 0.5 秒、可点） */
+  time: number;
+}
+
+/**
+ * 挤成一团之后补点名的候选（设计稿 1.5）：三人及以上并框（video.mergeEvents）、或第一遍出现同号矛盾的事件，
+ * 取事件后人已分开（事件附近的框互不重叠；矛盾事件看整帧可点）的第一帧之后约 0.5 秒的可点时刻；
+ * 那一刻不能点（被换掉过、离已有点名太近）时退到之后 15 秒内的 5 秒网格可点时刻。
+ */
+function crowdingCandidates(
+  video: IdentityVideo,
+  expectedPeople: number,
+  chosen: number[],
+  rejected: number[],
+  labels: IdentityLabel[],
+  gridPool: CandidateInfo[],
+  minGapS: number,
+  conflictEvents: ReadonlyArray<{ time: number; dancers?: number[] }>,
+): CrowdingCandidate[] {
+  if (!hasFullFrameData(video)) return [];
+  const labelOf = new Map<number, number>();
+  for (const label of labels) labelOf.set(label.pos * 65536 + label.det, label.dancer);
+  const events: Array<{ time: number; pos: number; dancers: number[]; conflict: boolean; size: number; near: { cx: number; cy: number; h: number } | null }> = [];
+  for (const e of video.mergeEvents ?? []) {
+    if (e.tracks.length < CROWDING_MIN_PEOPLE) continue;
+    const dancers = new Set<number>();
+    for (const g of e.dets) {
+      if (g < 0) continue;
+      const d = labelOf.get(video.detPos[g] * 65536 + video.detRawIndex[g]);
+      if (d !== undefined) dancers.add(d);
+    }
+    events.push({ time: e.time, pos: e.pos, dancers: Array.from(dancers).sort((a, b) => a - b), conflict: false, size: e.tracks.length,
+      near: { cx: e.cx, cy: e.cy, h: Math.max(e.h, video.medianHeight || 1) } });
+  }
+  for (const e of conflictEvents) {
+    if (!Number.isFinite(e.time)) continue;
+    let pos = 0;
+    while (pos < video.frameCount && video.pts[pos] < e.time - 1e-6) pos += 1;
+    const dancers = Array.isArray(e.dancers) ? [...e.dancers].sort((a, b) => a - b) : [];
+    events.push({ time: e.time, pos, dancers, conflict: true, size: Math.max(2, dancers.length), near: null });
+  }
+  const usable = (time: number) =>
+    !rejected.some((other) => Math.abs(other - time) < 1e-6) && !chosen.some((other) => Math.abs(other - time) < minGapS - 1e-9);
+  const out: CrowdingCandidate[] = [];
+  for (const e of events) {
+    // 人已分开的第一帧
+    let sep = -1;
+    for (let pos = e.pos; pos < video.frameCount && video.pts[pos] - e.time <= CROWDING_SEPARATE_SEARCH_S + 1e-6; pos += 1) {
+      const boxes = boxesAtPos(video, pos);
+      if (e.near) {
+        const { cx, cy, h } = e.near;
+        const local = boxes.filter((b) => Math.hypot((b[0] + b[2]) / 2 - cx, (b[1] + b[3]) / 2 - cy) <= 1.5 * h);
+        if (local.length >= e.size && maxOverlap(local) <= 1e-6) { sep = pos; break; }
+      } else if (assessBoxes(boxes, expectedPeople).clickable) {
+        sep = pos;
+        break;
+      }
+    }
+    if (sep < 0) continue;
+    const to = video.pts[sep];
+    // 这次挤在一起之后已经有点名（分开后 15 秒内），算照顾到了
+    if (chosen.some((c) => c >= e.time - 1e-6 && c <= to + AFTER_SEGMENT_SEARCH_S + 1e-6)) continue;
+    let time: number | null = null;
+    for (let pos = sep; pos < video.frameCount && video.pts[pos] - to <= 3 + 1e-6; pos += 1) {
+      if (video.pts[pos] < to + CROWDING_SETTLE_S - 1e-6) continue;
+      if (!assessBoxes(boxesAtPos(video, pos), expectedPeople).clickable) continue;
+      if (!usable(video.pts[pos])) continue;
+      time = video.pts[pos];
+      break;
+    }
+    if (time === null) {
+      const grid = gridPool
+        .filter((c) => c.time >= to - 1e-6 && c.time <= to + AFTER_SEGMENT_SEARCH_S + 1e-6)
+        .sort((a, b) => a.time - b.time)[0];
+      if (grid) time = grid.time;
+    }
+    if (time === null) continue;
+    out.push({ from: e.time, to, dancers: e.dancers, conflict: e.conflict, size: e.size, time });
+  }
+  return out;
+}
+
 interface CandidateInfo {
   time: number;
   pos: number;
@@ -413,7 +520,8 @@ export function pickNextAnchorChoice(
     const missing = labels ? Math.max(0, expectedPeople - (labelledByPos.get(at.pos)?.size ?? 0)) : 0;
     candidates.push({ time, pos: at.pos, check, missing });
   }
-  if (candidates.length === 0) return null;
+  // 网格上没有能点的时刻了也还要看「挤成一团之后」的候选（它不在网格上），所以有认人结果时不在这里提前返回。
+  if (candidates.length === 0 && (chosen.length === 0 || !labels)) return null;
 
   const clickable = candidates.filter((c) => c.check.clickable);
   const pool = clickable.length > 0 ? clickable : candidates;
@@ -485,6 +593,24 @@ export function pickNextAnchorChoice(
       ) {
         bestPick = { cand: chosenCand, seg, priority };
       }
+    }
+    // 挤成一团 / 同号矛盾之后（2026-11-30）：涉及人数越多、离已有点名越远越先挑，和上面的可疑段一起排
+    let bestCrowd: { cand: CrowdingCandidate; priority: number } | null = null;
+    for (const cand of crowdingCandidates(video, expectedPeople, chosen, rejected, labels, effectivePool, minGapS, options?.conflictEvents ?? [])) {
+      const score = Math.min(3, 0.75 * cand.size + (cand.conflict ? 0.5 : 0));
+      const priority = minDistToChosen(cand.time) * (0.6 + 0.5 * score);
+      if (!bestCrowd || priority > bestCrowd.priority + 1e-6) bestCrowd = { cand, priority };
+    }
+    if (bestCrowd && (!bestPick || bestCrowd.priority > bestPick.priority + 1e-6)) {
+      const { cand } = bestCrowd;
+      return {
+        time: cand.time,
+        reason: {
+          kind: "after-crowding", from: round1(cand.from), to: round1(Math.max(cand.to, cand.from)),
+          ...(cand.dancers.length ? { dancers: cand.dancers } : {}),
+          ...(cand.conflict ? { conflict: true as const } : {}),
+        },
+      };
     }
     if (bestPick) {
       const { cand, seg } = bestPick;

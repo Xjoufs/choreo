@@ -6,24 +6,30 @@ import { buildAutoFormationAnalysisRun } from "./autoFormationAnalysis";
 import { withShapeOfDancers } from "./formationShape";
 import type { StageCalibration } from "../types";
 import type { Formation, FormationDancer, FormationReviewReason } from "../types/formation";
-import type { AutoFormationAnalysisRun, FormationTransition, IdentityRunMeta, NativePoseFrameDetection } from "../types/nativePose";
-import { IDENTITY_MIN_DETECTION_SCORE } from "./identityFrames";
+import type { AutoFormationAnalysisRun, FormationTransition, IdentityCorrection, NativePosePerson, IdentityMergeEventRecord, IdentityRunMeta, NativePoseFrameDetection } from "../types/nativePose";
+import { IDENTITY_MERGE_EVENT_LIMIT } from "../types/nativePose";
+import { GUESSED_IDENTITY_CONFIDENCE, IDENTITY_DOUBT_SHARE, IDENTITY_MIN_DETECTION_SCORE } from "./identityFrames";
 import { maxHeldDancersFor } from "./holdSegmentation";
 import { assembleFormationRunFromFrames, MAX_FORMATIONS, withRegularShapes } from "./identityAnalysis";
 
 /**
  * 改错：从 time 起把 a 号和 b 号对调。其中一个编号在某帧没有人时，等于把另一个人改成这个编号。
  * 研究里的错认大多是交叉处互换，一次对调修一段。
+ * endTime 给了只换 [time, endTime)（2026-11-30：默认换到这两人下一次被确认为止，见 nextConfirmationTime）；
+ * 不给（或不是有限数、不晚于 time）= 换到结尾（以前的行为）。
  */
 export function swapDancersFrom(
   frames: NativePoseFrameDetection[],
   time: number,
   a: number,
   b: number,
+  endTime?: number,
 ): NativePoseFrameDetection[] {
   if (a === b) return frames;
+  const end = validEndTime(time, endTime);
   return frames.map((frame) => {
     if (frame.timestamp + 1e-6 < time) return frame;
+    if (end !== undefined && frame.timestamp + 1e-6 >= end) return frame;
     if (!frame.persons.some((person) => person.targetDancerId === a || person.targetDancerId === b)) return frame;
     return {
       ...frame,
@@ -36,8 +42,97 @@ export function swapDancersFrom(
   });
 }
 
-export function withCorrection(meta: IdentityRunMeta, time: number, a: number, b: number): IdentityRunMeta {
-  return { ...meta, corrections: [...(Array.isArray(meta.corrections) ? meta.corrections : []), { time, a, b }] };
+/** endTime 有效（有限、晚于 time）时返回它，否则 undefined（= 到结尾）。 */
+function validEndTime(time: number, endTime: number | undefined): number | undefined {
+  return endTime !== undefined && Number.isFinite(endTime) && endTime > time + 1e-6 ? endTime : undefined;
+}
+
+export function withCorrection(meta: IdentityRunMeta, time: number, a: number, b: number, endTime?: number): IdentityRunMeta {
+  const end = validEndTime(time, endTime);
+  const correction: IdentityCorrection = end !== undefined ? { time, a, b, endTime: end } : { time, a, b };
+  // 这段时间里存下的并框事件也换号，免得原因里写旧编号、下一次对调找错终点（审查 2026-11-30 建议 4）。
+  const swapId = (id: number) => id === a ? b : id === b ? a : id;
+  const mergeEvents = Array.isArray(meta.mergeEvents)
+    ? meta.mergeEvents.map((event) => event.time + 1e-6 >= time && (end === undefined || event.time < end - 1e-6)
+      ? { ...event, dancers: event.dancers.map(swapId).sort((x, y) => x - y) } : event)
+    : undefined;
+  return {
+    ...meta,
+    corrections: [...(Array.isArray(meta.corrections) ? meta.corrections : []), correction],
+    ...(mergeEvents ? { mergeEvents } : {}),
+  };
+}
+
+/**
+ * 认人得到的并框事件存进结果（设计稿 1.2）：只留涉及 ≥ 2 个有号的人的，按时间排序，最多 IDENTITY_MERGE_EVENT_LIMIT 条。
+ * 认人结束、buildAnchoredAnalysisRun 之后调用：withMergeEvents(run, result.mergeEvents)。不是身份阶段的结果原样返回。
+ */
+export function withMergeEvents(
+  run: AutoFormationAnalysisRun,
+  events: Array<{ time: number; dancers?: number[] }> | undefined,
+): AutoFormationAnalysisRun {
+  if (!run.identity) return run;
+  const clean = cleanMergeEvents(events);
+  const { mergeEvents: _old, ...rest } = run.identity;
+  return { ...run, identity: clean.length ? { ...rest, mergeEvents: clean } : rest };
+}
+
+export function cleanMergeEvents(events: Array<{ time: number; dancers?: number[] }> | undefined): IdentityMergeEventRecord[] {
+  if (!Array.isArray(events)) return [];
+  return events
+    .flatMap((event) => {
+      if (!event || !Number.isFinite(event.time) || !Array.isArray(event.dancers)) return [];
+      const dancers = [...new Set(event.dancers.filter((d) => Number.isInteger(d) && d >= 1))].sort((x, y) => x - y);
+      return dancers.length >= 2 ? [{ time: event.time, dancers }] : [];
+    })
+    .sort((x, y) => x.time - y.time)
+    .filter(evenlyKept);
+}
+
+/** 超过上限时在全片均匀保留，不只留最早的那些（审查 2026-11-30 建议 3）。用法：list.filter(evenlyKept)。 */
+export function evenlyKept<T>(_item: T, index: number, list: T[]): boolean {
+  const n = list.length;
+  if (n <= IDENTITY_MERGE_EVENT_LIMIT) return true;
+  const slot = Math.floor(index * IDENTITY_MERGE_EVENT_LIMIT / n);
+  return index === 0 || Math.floor((index - 1) * IDENTITY_MERGE_EVENT_LIMIT / n) !== slot;
+}
+
+/** 对调起点之后这么久以内的并框事件不当终点。 */
+export const CROWDING_END_MIN_GAP_SECONDS = 1;
+
+/** 对调的终点：下一次点名，或这两人中任一人的下一次并框事件。 */
+export interface ConfirmationPoint {
+  time: number;
+  kind: "naming" | "crowding";
+}
+
+/**
+ * a、b 两人在 time 之后下一次被确认的时刻（设计稿 1.6，对调的默认终点）：time 之后最近一次点名，
+ * 与涉及 a 或 b 的下一次并框事件，取较早者（同一时刻算点名）。都没有返回 null（= 到结尾）。
+ * 点名时刻取 identity.anchorTimes 和 identity.clicks 的并集；旧项目没有并框事件，只看点名。
+ */
+export function nextConfirmationTime(
+  run: AutoFormationAnalysisRun | null | undefined,
+  time: number,
+  a: number,
+  b: number,
+): ConfirmationPoint | null {
+  const identity = run?.identity;
+  if (!identity || !Number.isFinite(time)) return null;
+  const after = (value: number) => Number.isFinite(value) && value > time + 1e-6;
+  // 点名只看用户点过的 clicks：补点名重跑后 anchorTimes 里混着对调换算的时刻（审查 2026-11-30 建议 5）。旧项目没有 clicks 时用 anchorTimes。
+  const namings = (Array.isArray(identity.clicks) && identity.clicks.length > 0
+    ? identity.clicks.map((click) => click.pts)
+    : Array.isArray(identity.anchorTimes) ? identity.anchorTimes : []).filter(after);
+  const naming = namings.length ? Math.min(...namings) : Infinity;
+  const crowdings = (identity.mergeEvents ?? [])
+    // 一团人挤在一起时相邻几帧会陆续记好几次：起点后 1 秒内的不当终点，免得只改零点几秒（审查建议 2）。
+    .filter((event) => Number.isFinite(event.time) && event.time > time + CROWDING_END_MIN_GAP_SECONDS &&
+      Array.isArray(event.dancers) && (event.dancers.includes(a) || event.dancers.includes(b)))
+    .map((event) => event.time);
+  const crowding = crowdings.length ? Math.min(...crowdings) : Infinity;
+  if (!Number.isFinite(naming) && !Number.isFinite(crowding)) return null;
+  return naming <= crowding + 1e-6 ? { time: naming, kind: "naming" } : { time: crowding, kind: "crowding" };
 }
 
 /** 在预览结果上做一次对调并重新生成队形；不是身份阶段产出的结果或编号无效时原样返回。 */
@@ -51,15 +146,19 @@ export function rebuildWithSwap(
     maxFormations?: number; minStableSeconds?: number;
     /** 用户眼下看到的队形与过渡（采用后是作品里的那份）；不给时用 run 自己的。已确认的状态从这里带回。 */
     current?: { formations: Formation[]; transitions: AutoFormationAnalysisRun["formationTransitions"] };
+    /** 只换到这个时刻之前（不含）；不给 = 换到结尾（以前的行为）。 */
+    endTime?: number;
   } = {},
 ): AutoFormationAnalysisRun {
   const valid = (id: number) => Number.isInteger(id) && id >= 1 && id <= run.expectedPeople;
   if (!run.identity || !run.targetPoints || !valid(a) || !valid(b) || a === b || !Number.isFinite(time)) return run;
-  const swapped = swapDancersFrom(run.frames, time, a, b);
+  const endTime = validEndTime(time, options.endTime);
+  const swapped = swapDancersFrom(run.frames, time, a, b, endTime);
   return carryReviewState(
     run,
     options.current ?? { formations: run.formations, transitions: run.formationTransitions },
     time,
+    endTime,
     assembleFormationRunFromFrames({
       frames: swapped,
       expectedPeople: run.expectedPeople,
@@ -73,7 +172,7 @@ export function rebuildWithSwap(
       ...(run.processingTimeSeconds !== undefined ? { processingTimeSeconds: run.processingTimeSeconds } : {}),
       ...(run.nativeDiagnostics ? { nativeDiagnostics: run.nativeDiagnostics } : {}),
       targetPoints: run.targetPoints,
-      identity: withCorrection(run.identity, time, a, b),
+      identity: withCorrection(run.identity, time, a, b, endTime),
     }),
   );
 }
@@ -156,25 +255,66 @@ export function swapInFormation(run: AutoFormationAnalysisRun, formationId: stri
 /**
  * 之前的「对调」变成只点了两个人的点名：对调那一刻（逐帧编号已改好）这两人框的中心，归一化（审查 42-2）。
  * 找不到这两人的帧就跳过。
+ * 有终点的对调（2026-11-30）：点名时刻取 time 之后这两人已分开的第一帧（两人的框中心都只落在自己的框里、两框不相交），
+ * 只在 [time, endTime) 里找，找不到就不转成点名（挤在一起时点名会因为点中多个框作废）。
+ * 同一对人首尾相接的多条（「一直改到结尾」加的那条）各自照常转换；同一帧只出一次点名。
  */
 export function correctionsAsClicks(
   run: AutoFormationAnalysisRun,
-  corrections: Array<{ time: number; a: number; b: number }>,
+  corrections: Array<IdentityCorrection>,
   imageSize: { width: number; height: number },
   step: number,
+  /** 已有点名的时刻：对调换算的点名不落在它们 step/2 以内（否则会被丢掉或和点名矛盾）。 */
+  avoid: number[] = [],
 ): Array<{ pts: number; points: Array<{ dancer: number; x: number; y: number }> }> {
   const out: Array<{ pts: number; points: Array<{ dancer: number; x: number; y: number }> }> = [];
+  // 离用户点过的名至少 1 秒：贴着点名换出相反的编号，认人时只会变成矛盾（审查 2026-11-30 第 2 轮）。
+  const taken = (time: number) => avoid.some((other) => Math.abs(other - time) < Math.max(step / 2, CORRECTION_CLICK_NAMING_GAP_SECONDS)) ||
+    out.some((click) => Math.abs(click.pts - time) < step / 2);
   for (const correction of corrections) {
-    const frame = run.frames.find((item) => item.timestamp + 1e-6 >= correction.time && item.timestamp - correction.time <= step * 1.5);
+    if (!correction || !Number.isFinite(correction.time)) continue;
+    const end = validEndTime(correction.time, correction.endTime);
+    // 取对调开始后两人已分开、又不和已有点名重叠的第一帧；不带终点的（含「一直改到结尾」从上一条终点起的那条，
+    // 起点常常正好是点名或两人挤在一起）最多往后找 CORRECTION_CLICK_SEARCH_SECONDS（审查 2026-11-30 必须改 1）。
+    const limit = end ?? correction.time + CORRECTION_CLICK_SEARCH_SECONDS;
+    const frame = run.frames.find((item) => item.timestamp + 1e-6 >= correction.time && item.timestamp + 1e-6 < limit &&
+      !taken(item.timestamp) && pairSeparated(item, correction.a, correction.b));
     if (!frame) continue;
     const points = [correction.a, correction.b].flatMap((dancer) => {
       const person = frame.persons.find((item) => item.targetDancerId === dancer && item.trackingState !== "lost");
       if (!person || !(imageSize.width > 0) || !(imageSize.height > 0)) return [];
       return [{ dancer, x: (person.bbox.x1 + person.bbox.x2) / 2 / imageSize.width, y: (person.bbox.y1 + person.bbox.y2) / 2 / imageSize.height }];
     });
-    if (points.length === 2 && !out.some((click) => Math.abs(click.pts - frame.timestamp) < step / 2)) out.push({ pts: frame.timestamp, points });
+    if (points.length === 2) out.push({ pts: frame.timestamp, points });
   }
   return out;
+}
+
+/** 对调换算的点名离用户点过的名至少这么多秒。 */
+export const CORRECTION_CLICK_NAMING_GAP_SECONDS = 1;
+/** 不带终点的对调换算成点名时，最多往后找几秒去找两人分开的帧。 */
+export const CORRECTION_CLICK_SEARCH_SECONDS = 10;
+
+/** 这一帧 a、b 两人都在、两框不相交，且各自框中心不落在这一帧别的框里（点得准）。 */
+function pairSeparated(frame: NativePoseFrameDetection, a: number, b: number): boolean {
+  const pa = frame.persons.find((item) => item.targetDancerId === a && item.trackingState !== "lost");
+  const pb = frame.persons.find((item) => item.targetDancerId === b && item.trackingState !== "lost");
+  if (!pa?.bbox || !pb?.bbox) return false;
+  const intersects = (p: NativePosePerson["bbox"], q: NativePosePerson["bbox"]) =>
+    Math.min(p.x2, q.x2) > Math.max(p.x1, q.x1) && Math.min(p.y2, q.y2) > Math.max(p.y1, q.y1);
+  if (intersects(pa.bbox, pb.bbox)) return false;
+  const boxes = [
+    ...frame.persons.map((item) => item.bbox),
+    ...(frame.detectionCandidates ?? []).flatMap((item) => item.bbox ? [item.bbox] : []),
+  ];
+  const sameBox = (p: NativePosePerson["bbox"], q: NativePosePerson["bbox"]) =>
+    Math.abs(p.x1 - q.x1) < 0.5 && Math.abs(p.y1 - q.y1) < 0.5 && Math.abs(p.x2 - q.x2) < 0.5 && Math.abs(p.y2 - q.y2) < 0.5;
+  const centreOnlyIn = (own: NativePosePerson["bbox"]) => {
+    const x = (own.x1 + own.x2) / 2;
+    const y = (own.y1 + own.y2) / 2;
+    return boxes.every((box) => sameBox(box, own) || !(box.x1 <= x && x <= box.x2 && box.y1 <= y && y <= box.y2));
+  };
+  return centreOnlyIn(pa.bbox) && centreOnlyIn(pb.bbox);
 }
 
 /** 舞者的名字和颜色是跟人走的（改一次全片生效）：重建出来的队形按编号从作品里带上（审查 41-5）；原始站位 rawDancers 一起带。 */
@@ -262,6 +402,8 @@ export function correctAppliedKeepingEdits(
   a: number,
   b: number,
   scope?: { formationId: string },
+  /** 对调的终点（不含）；不给 = 换到结尾。只对「从此刻起」有用，scope 给了时不看。 */
+  options: { endTime?: number } = {},
 ): IdentityCorrectionOutcome | null {
   if (a === b || !applied.identity) return null;
   const autoIds = new Set(applied.formations.map((formation) => formation.formationId));
@@ -279,7 +421,7 @@ export function correctAppliedKeepingEdits(
     });
     return { analysis, formations, transitions: current.transitions, keptManual: 0 };
   }
-  const rebuilt = rebuildWithSwap(applied, calibration, time, a, b, { current });
+  const rebuilt = rebuildWithSwap(applied, calibration, time, a, b, { current, endTime: options.endTime });
   if (rebuilt === applied) return null;
   return mergeRebuiltKeepingEdits(applied, rebuilt, current, time);
 }
@@ -397,11 +539,17 @@ export function mergeRebuiltKeepingEdits(
 }
 
 /** 一个人在队形站定时段里有直接编号（不是排除法补的、也不是没看见）的帧少于这个比例，就算这个人的编号没把握。 */
-export const IDENTITY_DOUBT_SHARE = 0.5;
+export { IDENTITY_DOUBT_SHARE };
+
+/** 「经过并框事件后推断」的号（把握度 0.8 左右，低于 1、高于排除法的 0.6）。 */
+const isInferred = (confidence: number | undefined) =>
+  confidence !== undefined && confidence < 1 - 1e-6 && confidence > GUESSED_IDENTITY_CONFIDENCE + 1e-6;
 
 /**
  * 每个队形里编号没把握的人（队形 id → 编号，从小到大）。复核时只请用户看这些，其余不打扰。
- * 开发集（studio-10 / studio-08）上约五分之一的队形会被标出来。
+ * 判据（2026-11-30）：站定时段里这个人把握度为 1 的帧少于一半（缺号、排除法猜号多），
+ * 或者这个人「经过并框事件后推断」的帧（把握度 0.8）超过站定时段的一半。
+ * 开发集（studio-10 / studio-08）上约五分之一的队形会被标出来（改前口径）。
  */
 export function identityDoubts(run: AutoFormationAnalysisRun | null | undefined): Map<string, number[]> {
   const out = new Map<string, number[]>();
@@ -412,13 +560,53 @@ export function identityDoubts(run: AutoFormationAnalysisRun | null | undefined)
     if (frames.length === 0) continue;
     const doubtful: number[] = [];
     for (let dancer = 1; dancer <= run.expectedPeople; dancer += 1) {
-      const sure = frames.filter((frame) => frame.persons.some((person) =>
-        person.targetDancerId === dancer && person.trackingState !== "lost" && (person.identityConfidence ?? 0) >= 1)).length;
-      if (sure < frames.length * IDENTITY_DOUBT_SHARE) doubtful.push(dancer);
+      let sure = 0;
+      let inferred = 0;
+      for (const frame of frames) {
+        const person = frame.persons.find((item) => item.targetDancerId === dancer && item.trackingState !== "lost");
+        if (!person) continue;
+        if ((person.identityConfidence ?? 0) >= 1) sure += 1;
+        else if (isInferred(person.identityConfidence)) inferred += 1;
+      }
+      if (sure < frames.length * IDENTITY_DOUBT_SHARE || inferred > frames.length * IDENTITY_DOUBT_SHARE) doubtful.push(dancer);
     }
     if (doubtful.length > 0) out.set(segment.linkedFormationId, doubtful);
   }
   return out;
+}
+
+/**
+ * 这个队形没把握的人最近一次挤到一起的并框事件（给界面写原因：「1、2、4 号在 72 秒挤到一起，之后的编号是推断的」）。
+ * 只看站定开始之前、上一次点名之后的事件；每个没把握的人取最近一次，去重后按时间排序。
+ * 没有并框事件（旧项目、保守模式）或这个队形没有没把握的人时返回空数组。
+ */
+export function identityDoubtEvents(
+  run: AutoFormationAnalysisRun | null | undefined,
+  formationId: string,
+): Array<{ time: number; dancers: number[] }> {
+  const events = run?.identity?.mergeEvents ?? [];
+  if (!run?.identity || events.length === 0) return [];
+  const doubtful = identityDoubts(run).get(formationId);
+  const segment = run.segments.find((item) => item.linkedFormationId === formationId);
+  if (!doubtful?.length || !segment) return [];
+  const start = segment.startTime;
+  // 和 nextConfirmationTime 同一口径：有 clicks 时只看用户点过的名（anchorTimes 混着对调换算的时刻）。
+  const namings = (Array.isArray(run.identity.clicks) && run.identity.clicks.length > 0
+    ? run.identity.clicks.map((click) => click.pts)
+    : Array.isArray(run.identity.anchorTimes) ? run.identity.anchorTimes : []
+  ).filter((time) => Number.isFinite(time) && time <= start + 1e-6);
+  const lastNaming = namings.length ? Math.max(...namings) : -Infinity;
+  const picked = new Map<number, { time: number; dancers: number[] }>();
+  for (const dancer of doubtful) {
+    let latest: { time: number; dancers: number[] } | null = null;
+    for (const event of events) {
+      if (!(event.time > lastNaming + 1e-6 && event.time <= start + 1e-6)) continue;
+      if (!event.dancers.includes(dancer)) continue;
+      if (!latest || event.time > latest.time) latest = event;
+    }
+    if (latest) picked.set(latest.time, { time: latest.time, dancers: [...latest.dancers] });
+  }
+  return Array.from(picked.values()).sort((x, y) => x.time - y.time);
 }
 
 /**
@@ -447,12 +635,15 @@ function carryReviewState(
   before: AutoFormationAnalysisRun,
   current: { formations: Formation[]; transitions: AutoFormationAnalysisRun["formationTransitions"] },
   time: number,
+  endTime: number | undefined,
   rebuilt: AutoFormationAnalysisRun,
 ): AutoFormationAnalysisRun {
+  // 对调只改 [time, endTime)：完全在这段之前或之后的站定段 / 过渡沿用原来的确认状态
+  const untouched = (start: number, end: number) => end < time || (endTime !== undefined && start >= endTime - 0.02);
   const removed = before.identity?.removedSpans ?? [];
   let run = rebuilt;
   for (const segment of rebuilt.segments) {
-    if (segment.endTime < time && removed.some((span) =>
+    if (untouched(segment.startTime, segment.endTime) && removed.some((span) =>
       segment.representativeTime >= span.start - 0.02 && segment.representativeTime <= span.end + 0.02)) {
       run = withoutFormation(run, segment.linkedFormationId);
     }
@@ -466,7 +657,7 @@ function carryReviewState(
   const confirmed = new Set<string>();
   const formations = run.formations.map((formation) => {
     const segment = segmentOf.get(formation.formationId);
-    if (!segment || segment.endTime >= time || !formation.needsReview) return formation;
+    if (!segment || !untouched(segment.startTime, segment.endTime) || !formation.needsReview) return formation;
     const old = oldFormations.find((item) =>
       sameTime(item.segment.startTime, segment.startTime) && sameTime(item.segment.endTime, segment.endTime));
     if (!old || old.formation.needsReview) return formation;
@@ -483,7 +674,7 @@ function carryReviewState(
       return { ...rest, needsReview: false };
     }),
     formationTransitions: run.formationTransitions.map((transition) => {
-      if (transition.endTime >= time || !transition.needsReview) return transition;
+      if (!untouched(transition.startTime, transition.endTime) || !transition.needsReview) return transition;
       const old = current.transitions.find((item) =>
         sameTime(item.startTime, transition.startTime) && sameTime(item.endTime, transition.endTime));
       return old && !old.needsReview ? { ...transition, needsReview: false } : transition;

@@ -11,6 +11,7 @@ import {
   selectAnchorTimes,
   type AnchorClicks,
   type IdentityLabel,
+  type IdentityResult,
   type TrackingMode,
 } from "../cv/identity";
 import { ANCHOR_CHOICE_MIN_GAP_S, autoNumberBoxes, describeClickProblems, initialAnchorCount, labelCoverage, MAX_ANCHORS, nearestClickableTime, pickAnchorBatch, pickNextAnchorChoice, pickNextAnchorTime, swapPartnerFor, type AnchorChoice, type AnchorReason } from "../cv/anchorChoice";
@@ -18,7 +19,7 @@ import { describeAnalysisError } from "../utils/analysisErrorText";
 import { buildAnchoredAnalysisRun } from "../cv/identityAnalysis";
 import { detectionCacheKey, loadDetectionCache, saveDetectionCache } from "../services/detectionCache";
 import { deriveIdentityHints, deriveIdentityPrecheckTier, IDENTITY_HINT_TEXT, isShortVideo, type IdentityPrecheckTier, describeIdentityCoverage, describeStagePositions, EXTRA_NAMING_COVERAGE } from "../cv/precheckVerdict";
-import { rebuildWithSwap, swapInFormation, canSwapAppliedAnalysis, correctAppliedKeepingEdits, mergeRebuiltKeepingEdits, withDancerLooks, withoutRemovedSpans, correctionsAsClicks } from "../cv/runCorrections";
+import { rebuildWithSwap, swapInFormation, canSwapAppliedAnalysis, correctAppliedKeepingEdits, mergeRebuiltKeepingEdits, withDancerLooks, withoutRemovedSpans, correctionsAsClicks, withMergeEvents, nextConfirmationTime } from "../cv/runCorrections";
 import { getConfiguredNativePoseEngine } from "../native/ChoreoPose";
 import { setKeepScreenOn } from "../native/idleTimer";
 import { MAX_EXPECTED_PEOPLE } from "../cv/stableDancerSlots";
@@ -647,6 +648,8 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       const firstPoints: Array<NativePosePoint | null> = Array.from({ length: expectedPeopleCount }, () => null);
       let reference: AnchorNamingState["reference"] = null;
       let interimLabels: IdentityLabel[] | null = null;
+      // 上一次认人里出过同号矛盾的并框事件：补点名优先点在它们之后（修串号第 4 步）。
+      let interimConflicts: NonNullable<IdentityResult["conflictEvents"]> = [];
       let frameFailures = 0;
       type QueuedNaming = { choice: AnchorChoice; imageUri: string | null };
       let queue: QueuedNaming[] = [];
@@ -660,7 +663,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
           const picks: AnchorChoice[] = [];
           if (interimLabels) {
             for (let k = out.length; k < need; k += 1) {
-              const pick = pickNextAnchorChoice(video, expectedPeopleCount, [...taken, ...picks.map((item) => item.time)], rejected, interimLabels);
+              const pick = pickNextAnchorChoice(video, expectedPeopleCount, [...taken, ...picks.map((item) => item.time)], rejected, interimLabels, { conflictEvents: interimConflicts });
               if (!pick) break;
               picks.push(pick);
             }
@@ -805,6 +808,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
             { colourFallback: colourVideo });
           if (!interim) return;
           interimLabels = interim.labels;
+          interimConflicts = interim.conflictEvents ?? [];
           coverage = labelCoverage(interim.labels, video.frameCount, expectedPeopleCount);
           lastCoverage = coverage;
         } catch (caught) {
@@ -864,14 +868,15 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       const result = await runIdentityAsync(video, expectedPeopleCount, clicks, { pause: () => pause(0), isCurrent },
         { colourFallback: colourVideo });
       if (!result || !isCurrent()) return;
-      const analysis = buildAnchoredAnalysisRun({
+      // 并框事件存进结果：对调终点、待确认原因要用（修串号第 2、3 步）。
+      const analysis = withMergeEvents(buildAnchoredAnalysisRun({
         detection, inputUri: videoInfo.uri, expectedPeople: expectedPeopleCount, labels: result.labels,
         anchorTimes: result.anchorFrameTimes.length === clicks.length ? result.anchorFrameTimes : clicks.map((click) => click.pts),
         usableClicks: result.usableClicks, consistencyCuts: result.cuts, precheck, tier: verdict.tier, colourCues: usedColour, tracking,
         targetPoints: firstPoints.map((point) => ({ ...(point as NativePosePoint) })),
         calibration: latestState.current.calibration,
         clicks,
-      });
+      }), result.mergeEvents);
       if (!isCurrent()) return;
 
       dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: analysis, ticket });
@@ -1133,11 +1138,12 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   const swapUndoRef = useRef<Array<{ kind: "preview" | "applied" | "direct"; before: AutoFormationAnalysisRun; after: AutoFormationAnalysisRun; past?: number }>>([]);
   const pastAfterEdit = () => latestState.current.formationEditHistoryPast.length + 1;
   const [swapUndoCount, setSwapUndoCount] = useState(0);
-  const swapDancersFrom = useCallback((time: number, a: number, b: number) => {
+  /** endTime：对调的终点（不含）；不给 = 换到结尾（修串号第 3 步）。 */
+  const swapDancersFrom = useCallback((time: number, a: number, b: number, endTime?: number) => {
     const current = latestState.current;
     const preview = current.analysisPreview;
     if (current.reviewSource === "preview" && preview && preview.applicationStatus === "preview" && preview.identity) {
-      const rebuilt = rebuildWithSwap(preview, current.calibration, time, a, b);
+      const rebuilt = rebuildWithSwap(preview, current.calibration, time, a, b, { endTime });
       if (rebuilt === preview) return false;
       dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: rebuilt });
       swapUndoRef.current = [...swapUndoRef.current, { kind: "preview", before: preview, after: rebuilt }];
@@ -1151,7 +1157,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       // 手动改过：逐帧编号照样对调（视频上马上看得到），没手动改过的队形按新编号重算，
       // 手动改过的队形原样保留并标「编号改过」（主人 2026-11-30：以前只换已有队形，视频上什么都不变）。
       const outcome = correctAppliedKeepingEdits(applied, current.calibration,
-        { formations: current.choreography.formations, transitions: current.formationTransitions }, time, a, b);
+        { formations: current.choreography.formations, transitions: current.formationTransitions }, time, a, b, undefined, { endTime });
       if (!outcome) return false;
       lastSwapKeptManualRef.current = outcome.keptManual;
       dispatch({ type: "APPLY_IDENTITY_CORRECTION", payload: outcome });
@@ -1162,6 +1168,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     lastSwapKeptManualRef.current = 0;
     const rebuiltRaw = rebuildWithSwap(applied, current.calibration, time, a, b, {
       current: { formations: current.choreography.formations, transitions: current.formationTransitions },
+      endTime,
     });
     if (rebuiltRaw === applied) return false;
     // 舞者的名字和颜色跟着人走，重建的队形要带上（审查 41-5）。
@@ -1309,7 +1316,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     const nextClicks = [...clicks.filter((click) => Math.abs(click.pts - at) > step / 2), added].sort((p, q) => p.pts - q.pts);
     // 之前做过的「对调」是用户认定的：在对调那一刻把这两人当成只点了两个人的点名一起带上，
     // 重新认人后不会把对调冲掉（审查 42-2）。不占点名次数，也不存进 clicks。
-    const fromCorrections = correctionsAsClicks(run, identityMeta.corrections ?? [], detection.imageSize, step)
+    const fromCorrections = correctionsAsClicks(run, identityMeta.corrections ?? [], detection.imageSize, step, nextClicks.map((click) => click.pts))
       .filter((click) => nextClicks.every((other) => Math.abs(other.pts - click.pts) > step / 2));
     const allClicks = [...nextClicks, ...fromCorrections].sort((p, q) => p.pts - q.pts);
     // 推断要几秒：这期间复核页上又改了东西（删、对调、确认、存此刻），结果就不再套上去（审查 42-1）。
@@ -1327,13 +1334,13 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     const latest = latestState.current;
     if (latest.choreography.formations !== startedFrom.formations || latest.autoAnalysis !== startedFrom.auto ||
       latest.analysisPreview !== startedFrom.preview) return { kind: "stale" };
-    const rebuilt = buildAnchoredAnalysisRun({
+    const rebuilt = withMergeEvents(buildAnchoredAnalysisRun({
       detection, inputUri: videoInfo.uri, expectedPeople: K, labels: result.labels,
       anchorTimes: result.anchorFrameTimes.length === allClicks.length ? result.anchorFrameTimes : allClicks.map((click) => click.pts),
       usableClicks: result.usableClicks, consistencyCuts: result.cuts,
       precheck: identityMeta.precheck, tier: identityMeta.precheck.tier, colourCues: identityMeta.colourCues, tracking,
       targetPoints: run.targetPoints ?? [], calibration: latest.calibration, clicks: nextClicks,
-    });
+    }), result.mergeEvents);
     // 用户删掉的队形不能因为补点名又回来；舞者名字和颜色带上（审查 41-3 / 41-5）。
     const kept = rebuilt.identity ? { ...rebuilt, identity: { ...rebuilt.identity, corrections: [...(identityMeta.corrections ?? [])] } } : rebuilt;
     const spans = withoutRemovedSpans({ ...kept, processedAt: run.processedAt }, identityMeta.removedSpans ?? []);

@@ -934,13 +934,52 @@ test("correction bar swaps two chosen numbers from the paused time", () => {
   tree = h.render(bar, props);
   find(tree, (n) => n.props?.accessibilityLabel === "选择 3 号").props.onPress();
   tree = h.render(bar, props);
-  assert.equal(action().props.accessibilityLabel, "从 12.3 秒起对调 2 号和 3 号");
+  assert.equal(action().props.accessibilityLabel, "从 12.3 秒到结尾对调 2 号和 3 号");
   action().props.onPress();
-  assert.deepEqual(swaps, [[12.34, 2, 3]]);
+  assert.deepEqual(swaps, [[12.34, 2, 3, undefined]]);
   tree = h.render(bar, props);
   assert.equal(action().props.disabled, true, "the selection is cleared after a swap");
 });
 
+
+// 修串号第 3 步（2026-11-30）：对调默认只改到两人下一次被点名或又挤到一起的地方，按钮上事先写出起止；可以延长到结尾。
+test("the swap button shows where the swap stops, and the swap can be extended to the end afterwards", () => {
+  const h = harness(manualProject(), { editor: { currentTime: 12.34 } });
+  const bar = h.load("src/components/workflow/IdentityCorrectionBar.tsx").default;
+  const swaps = [];
+  const props = { expectedPeople: 4, correctionCount: 0, onSwap: (...args) => { swaps.push(args); return true; },
+    endFor: (time, a, b) => (a === 2 && b === 3 ? { time: 20, kind: "crowding" } : null) };
+  let tree = h.render(bar, props);
+  find(tree, (n) => n.props?.accessibilityLabel === "选择 2 号").props.onPress();
+  tree = h.render(bar, props);
+  find(tree, (n) => n.props?.accessibilityLabel === "选择 3 号").props.onPress();
+  tree = h.render(bar, props);
+  const action = find(tree, (n) => n.props?.accessibilityLabel === "从 12.3 秒到 20.0 秒对调 2 号和 3 号");
+  assert.ok(action, "the range is on the button before tapping");
+  assert.match(renderedText(action), /0:12–0:20/);
+  action.props.onPress();
+  assert.deepEqual(swaps, [[12.34, 2, 3, 20]]);
+  tree = h.render(bar, props);
+  assert.match(renderedText(tree), /已对调 0:12 到 0:20 的 2 号和 3 号/);
+  assert.match(renderedText(tree), /0:20 他俩又挤到一起，后面请另看。/);
+  find(tree, (n) => n.props?.accessibilityLabel === "后面也错？一直改到结尾").props.onPress();
+  assert.deepEqual(swaps.at(-1), [20, 2, 3], "extending swaps again from the end point, with no end");
+  tree = h.render(bar, props);
+  assert.match(renderedText(tree), /已把 2 号和 3 号的对调延到结尾/);
+  assert.equal(find(tree, (n) => n.props?.accessibilityLabel === "后面也错？一直改到结尾"), null);
+});
+
+test("doubtful dancers who bunched up get the reason, with a tappable time that jumps past the crowd", () => {
+  const h = harness(manualProject(), { editor: { currentTime: 30 } });
+  const bar = h.load("src/components/workflow/IdentityCorrectionBar.tsx").default;
+  const seeks = [];
+  const props = { expectedPeople: 4, correctionCount: 0, onSwap: () => true, doubtful: [2, 4],
+    doubtEvents: [{ time: 12, dancers: [2, 4] }], onSeek: (time) => seeks.push(time) };
+  const tree = h.render(bar, props);
+  assert.match(renderedText(tree), /2、4 号在\s*0:12\s*挤到一起过，之后编号可能串了/);
+  find(tree, (n) => n.props?.accessibilityLabel === "跳到 0:12").props.onPress();
+  assert.deepEqual(seeks, [12.5]);
+});
 
 // 主人 2026-11-30：手动改过队形以后点对调"并没有对调"。现在对调统一改逐帧编号并重算之后的队形，
 // 手动改过的队形保留并标待确认；提示要说视频编号已更新、几个手动队形没动。
@@ -953,11 +992,11 @@ test("after manual edits the correction bar says the video numbers changed and h
   tree = h.render(bar, props);
   find(tree, (n) => n.props?.accessibilityLabel === "选择 2 号").props.onPress();
   tree = h.render(bar, props);
-  assert.match(renderedText(tree), /会更新视频编号并重算之后的队形/);
+  assert.match(renderedText(tree), /「对调」改这段视频编号并重算这段队形/);
   assert.doesNotMatch(renderedText(tree), /只交换这一刻起已有队形/);
-  find(tree, (n) => n.props?.accessibilityLabel?.includes?.("从 63.0 秒起对调")).props.onPress();
+  find(tree, (n) => n.props?.accessibilityLabel?.includes?.("从 63.0 秒到结尾对调")).props.onPress();
   tree = h.render(bar, props);
-  assert.match(renderedText(tree), /已从 1:03 起对调 1 号和 2 号，视频编号和之后的队形已更新；手动改过的 2 个队形没动，已标待确认。/);
+  assert.match(renderedText(tree), /已从 1:03 起对调 1 号和 2 号，视频编号和到结尾的队形已更新；手动改过的 2 个队形没动，已标待确认。/);
   assert.doesNotMatch(renderedText(tree), /只交换了已有队形里两人的站位/);
 });
 
@@ -1470,10 +1509,10 @@ test("the who-is-who strip shows each number's cropped picture, swaps two tapped
   tree = h.render(bar, props);
   person(2).props.onPress();
   tree = h.render(bar, props);
-  const action = find(tree, (n) => n.props?.accessibilityLabel === "从 65.0 秒起对调 1 号和 2 号");
-  assert.match(renderedText(action), /从 1:05 起/);
+  const action = find(tree, (n) => n.props?.accessibilityLabel === "从 65.0 秒到结尾对调 1 号和 2 号");
+  assert.match(renderedText(action), /从 1:05 到结尾/);
   action.props.onPress();
-  assert.deepEqual(swaps, [[65, 1, 2]]);
+  assert.deepEqual(swaps, [[65, 1, 2, undefined]]);
 
   const locked = { ...props, lockedReason: "已经手动改过队形" };
   tree = h.render(bar, locked);

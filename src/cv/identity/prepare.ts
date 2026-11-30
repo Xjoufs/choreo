@@ -7,7 +7,7 @@
 import type { NativePoseKeypoint } from "../../types/nativePose";
 import { bodyLengthOf } from "../bodyPoints";
 import { TRACKER_DEFAULTS } from "./tracker";
-import type { TrackerParams } from "./tracker";
+import type { TrackMergeEvent, TrackerParams } from "./tracker";
 
 export const HIST_REGIONS = 3;
 export const HIST_BINS = 136;
@@ -199,6 +199,11 @@ export interface IdentityVideo {
   medianHeight: number;
   /** lazily built sparse view of the histograms, see appearance.ts */
   sparse: unknown;
+  /**
+   * 跟踪时记下的并框事件（只有主模型的跟踪器会记；保守模式 / 颜色模式的逐帧连框没有，为空）。
+   * tracks 是 tracklets 的下标。见 tracker.ts 的 TrackMergeEvent。
+   */
+  mergeEvents?: TrackMergeEvent[];
 }
 
 export function iou(a: ArrayLike<number>, ao: number, b: ArrayLike<number>, bo: number): number {

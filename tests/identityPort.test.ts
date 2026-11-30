@@ -775,9 +775,11 @@ test("identity step-1 app merge (main + colour error correction) keeps dev-set q
     t.skip(`fixtures not found in ${fixtureDir()} (local-only)`);
     return;
   }
-  for (const [name, loaded, minCoverage] of [
-    ["studio-08", loaded08, 0.80],
-    ["studio-10", loaded10, 0.88],
+  // 2026-11-30 修串号第 1 步（跟踪器封锁有歧义的框）以后，studio-10 上主模型原来被颜色纠正的 4 处
+  // 在跟踪阶段就断开了，颜色没有可纠的（覆盖率不变 0.893，开发集重放 studio-10 错 0）。所以只要求 studio-08 仍有纠错。
+  for (const [name, loaded, minCoverage, needCorrections] of [
+    ["studio-08", loaded08, 0.80, true],
+    ["studio-10", loaded10, 0.88, false],
   ] as const) {
     const { fixture, frames } = loaded;
     const size = { width: fixture.image_size[0], height: fixture.image_size[1] };
@@ -800,7 +802,7 @@ test("identity step-1 app merge (main + colour error correction) keeps dev-set q
     assert.ok(dupCount(res.labels) <= dupCount(mainOnly.labels), `${name} colour merge introduced duplicate dancer in a frame`);
     const coverage = res.labels.length / (fixture.K * mainVideo.frameCount);
     assert.ok(coverage >= minCoverage, `${name} coverage ${coverage.toFixed(3)} < ${minCoverage}`);
-    assert.ok((res.stats.colourCorrections ?? 0) > 0, `${name} expected colour corrections > 0`);
+    if (needCorrections) assert.ok((res.stats.colourCorrections ?? 0) > 0, `${name} expected colour corrections > 0`);
     t.diagnostic(`${name}: coverage=${(coverage * 100).toFixed(1)}%, corrections=${res.stats.colourCorrections}, cuts=${res.stats.colourCutSegments}`);
   }
 });

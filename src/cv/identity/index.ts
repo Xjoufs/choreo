@@ -10,6 +10,7 @@ import { makeSamples, zScore } from "./appearance";
 import type { AppearanceContext } from "./appearance";
 import { mergeSamples } from "./combo";
 import { clothingSeparability, precheckProxies } from "./precheck";
+import { eventsWithDancers, inferredMergeTimes } from "./crowding";
 import { prepareVideo, runFrozen, runFrozenSteps } from "./pipeline";
 import type { FrozenResult } from "./pipeline";
 import type { AssignmentOptions } from "./ilp";
@@ -20,7 +21,7 @@ export { DEFAULT_TRACKING_MODE, HIST_BINS, HIST_REGIONS, IDENTITY_DEFAULTS, MAIN
 export type { TrackingMode } from "./prepare";
 export type { MotionLinkParams } from "./prepare";
 export { TRACKER_DEFAULTS } from "./tracker";
-export type { TrackerParams } from "./tracker";
+export type { TrackMergeEvent, TrackerParams } from "./tracker";
 export type { IdentityCalibration, IdentityParams, IdentityRawDetection, IdentityRawFrame, IdentityVideo } from "./prepare";
 export { PRECHECK_MIN_PAIRS } from "./precheck";
 export { RECLAIM_DEFAULTS } from "./secondClaim";
@@ -99,10 +100,28 @@ export interface IdentityLabel {
   det: number;
   dancer: number;
   source: "hard" | "appearance" | "rule1" | "rule2" | "rule3";
+  /**
+   * 这个号经过的并框事件时刻（秒）：经过两人 / 多人挤成一团之后靠单侧点名传播或规则 1、2 推断出来、
+   * 到下一次点名前没被另一侧点名证实的号才有（把握度记 0.8，见 identityFrames.INFERRED_IDENTITY_CONFIDENCE）。
+   * 没有 = 点名直接传播且没经过并框事件（把握度 1）。
+   */
+  mergeTime?: number;
+}
+
+/** 并框事件（编号层）：time 时刻这几个人挤到了一起（dancers 只列认人后有号的人，升序）。 */
+export interface MergeEvent {
+  time: number;
+  dancers?: number[];
+  /** 涉及的跟踪轨迹（tracklet 编号，字符串，调试用） */
+  tracks: string[];
 }
 
 export interface IdentityResult {
   labels: IdentityLabel[];
+  /** 跟踪时记下的并框事件，按时间排序；dancers 按认人结果对上编号 */
+  mergeEvents?: MergeEvent[];
+  /** 第一遍出现同号矛盾、被切开重跑的并框事件（补点名用：这里值得多点一次） */
+  conflictEvents?: MergeEvent[];
   /** pts of the frame used for each click set (ascending) */
   anchorFrameTimes: number[];
   /** per click set: clicks that landed in exactly one box not shared with another click */
@@ -645,16 +664,38 @@ export function toIdentityResult(video: IdentityVideo, result: FrozenResult, deb
   const { final } = result;
   const labels: IdentityLabel[] = [];
   const bySource: Record<string, number> = { hard: 0, appearance: 0, rule1: 0, rule2: 0, rule3: 0 };
+  const dancerOfDet = new Int32Array(video.detectionCount);
   for (let g = 0; g < video.detectionCount; g += 1) {
     const pid = final.pieces.pidOfDet[g];
     const dancer = pid >= 0 ? final.labels.get(pid) : undefined;
-    if (dancer === undefined) continue;
+    if (dancer !== undefined) dancerOfDet[g] = dancer;
+  }
+  // 并框事件对上编号；经过并框事件后靠推断得来的号记下事件时刻（把握度 0.8）
+  const tracklets = result.tracklets ?? video.tracklets;
+  const trackletOf = result.trackletOf ?? video.trackletOf;
+  const dancerEvents = eventsWithDancers(video, result.mergeEvents ?? [], dancerOfDet, tracklets, trackletOf);
+  const mergeTimes = inferredMergeTimes(video, result, dancerEvents, dancerOfDet);
+  let labelledAfterMerge = 0;
+  for (let g = 0; g < video.detectionCount; g += 1) {
+    const dancer = dancerOfDet[g];
+    if (!dancer) continue;
+    const pid = final.pieces.pidOfDet[g];
     const raw = final.source.get(pid);
     // "propagation" cannot occur with the frozen NO_CONT gate (every propagated label has hop 0)
     const source = (raw === "propagation" ? "hard" : raw) as IdentityLabel["source"];
     bySource[source] += 1;
-    labels.push({ pos: video.detPos[g], det: video.detRawIndex[g], dancer, source });
+    const label: IdentityLabel = { pos: video.detPos[g], det: video.detRawIndex[g], dancer, source };
+    if (!Number.isNaN(mergeTimes[g])) {
+      label.mergeTime = mergeTimes[g];
+      labelledAfterMerge += 1;
+    }
+    labels.push(label);
   }
+  const toPublic = (e: { time: number; dancers: number[]; tracks: string[] }): MergeEvent =>
+    ({ time: e.time, ...(e.dancers.length ? { dancers: e.dancers } : {}), tracks: e.tracks });
+  const splitSet = new Set(result.splitEvents ?? []);
+  const mergeEvents = dancerEvents.map(toPublic);
+  const conflictEvents = dancerEvents.filter((e) => splitSet.has(e.source)).map(toPublic);
   const runs = result.final === result.base ? [result.base] : [result.base, result.final];
   let ilpNodes = 0;
   let ilpFallback = 0;
@@ -671,7 +712,11 @@ export function toIdentityResult(video: IdentityVideo, result: FrozenResult, deb
   const stats: Record<string, number> = {
     frames: video.frameCount,
     detections: video.detectionCount,
-    tracklets: video.tracklets.length,
+    tracklets: tracklets.length,
+    mergeEvents: mergeEvents.length,
+    splitEvents: conflictEvents.length,
+    passes: result.passes ?? 1,
+    labelledAfterMerge,
     chains: result.chainSet.tracks.length,
     seededTracklets: result.seeds.size,
     stitchCandidates: result.stitch.candidates,
@@ -698,6 +743,8 @@ export function toIdentityResult(video: IdentityVideo, result: FrozenResult, deb
   };
   return {
     labels,
+    mergeEvents,
+    conflictEvents,
     anchorFrameTimes: result.anchors.map((a) => a.time),
     usableClicks: result.anchors.map((a) => a.counts.usable),
     cuts: result.cuts.length,

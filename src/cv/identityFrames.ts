@@ -14,12 +14,22 @@ export const IDENTITY_MIN_DETECTION_SCORE = 0.3;
 /** 抽样帧上某位舞者没有编号时，向前后各找这么多秒内最近的一帧。 */
 const NEIGHBOUR_SECONDS = 0.25;
 
-function personOf(dancer: number, detection: VideoDetectionResult["frames"][number]["detections"][number]): NativePosePerson {
+/**
+ * 经过并框事件后靠推断得来的号（单侧点名传播或规则 1、2，到下一次点名前没被另一侧点名证实）的把握度
+ * （2026-11-30 修串号第 2 步）。点名直接传播、没经过并框事件的号是 1；排除法补的是 GUESSED_IDENTITY_CONFIDENCE。
+ */
+export const INFERRED_IDENTITY_CONFIDENCE = 0.8;
+
+function personOf(
+  dancer: number,
+  detection: VideoDetectionResult["frames"][number]["detections"][number],
+  identityConfidence = 1,
+): NativePosePerson {
   return {
     targetDancerId: dancer,
     trackId: `dancer-${dancer}`,
     trackingState: "tracked",
-    identityConfidence: 1,
+    identityConfidence,
     confidence: detection.score,
     keypoints: detection.keypoints ? detection.keypoints.map((point) => ({ ...point })) : [],
     // 有可信踝点（≥ 0.3）时取更靠下的支撑脚；无关键点时退回现有框底规则（max(footPoint.y, bbox.y2)）。
@@ -92,6 +102,8 @@ export function buildIdentityPoseFrames(
   sampleFps: number,
 ): NativePoseFrameDetection[] {
   const byFrame = new Map<number, Map<number, number>>();
+  // 经过并框事件后推断得来的号（label.mergeTime 有值）：帧 → 这些号
+  const inferred = new Map<number, Set<number>>();
   for (const label of labels) {
     if (!Number.isInteger(label.dancer) || label.dancer < 1 || label.dancer > expectedPeople) continue;
     let dancers = byFrame.get(label.pos);
@@ -101,13 +113,18 @@ export function buildIdentityPoseFrames(
     }
     // 同一帧同一编号出现两次时都不用（不猜是哪一个）。
     dancers.set(label.dancer, dancers.has(label.dancer) ? -1 : label.det);
+    if (label.mergeTime !== undefined && Number.isFinite(label.mergeTime)) {
+      let set = inferred.get(label.pos);
+      if (!set) inferred.set(label.pos, (set = new Set()));
+      set.add(label.dancer);
+    }
   }
   const frames = detection.frames;
   const ghost = staticEdgeGhosts(detection);
   const lookup = (pos: number, dancer: number) => {
     const det = byFrame.get(pos)?.get(dancer);
     const found = det !== undefined && det >= 0 ? frames[pos]?.detections[det] : undefined;
-    return found && !ghost(found.bbox) ? found : undefined;
+    return found && !ghost(found.bbox) ? { found, pos } : undefined;
   };
 
   const output: NativePoseFrameDetection[] = [];
@@ -127,7 +144,10 @@ export function buildIdentityPoseFrames(
         if (!beforeOk && !afterOk) break;
         found = (beforeOk ? lookup(before, dancer) : undefined) ?? (afterOk ? lookup(after, dancer) : undefined);
       }
-      if (found) persons.push(personOf(dancer, found));
+      if (found) {
+        const confidence = inferred.get(found.pos)?.has(dancer) ? INFERRED_IDENTITY_CONFIDENCE : 1;
+        persons.push(personOf(dancer, found.found, confidence));
+      }
     }
     output.push({
       timestamp: frame.timestamp,
@@ -147,6 +167,8 @@ export function buildIdentityPoseFrames(
 
 /** 靠排除法补上的编号用这个身份置信度标记（识别阶段给出的编号是 1）。 */
 export const GUESSED_IDENTITY_CONFIDENCE = 0.6;
+/** 一个人在队形站定时段里没把握的帧超过这个比例，就算这个人的编号没把握（改错条和队形待确认同一口径）。 */
+export const IDENTITY_DOUBT_SHARE = 0.5;
 
 const FILL_MIN_SCORE = 0.5;
 

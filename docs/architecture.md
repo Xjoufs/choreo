@@ -25,6 +25,14 @@
 
 - **点名挑时刻**（`anchorChoice.ts`）：`initialAnchorCount(durationS) = clamp(ceil(durationS / 45), 3, 5)`，总上限 `MAX_ANCHORS = 8`，相邻点名最小间隔 `ANCHOR_CHOICE_MIN_GAP_S = 10` 秒。第 1 次按画面可点门槛（框数 = 人数、最大 IoU ≤ 0.25、无中心落入他框的纵队）选最清楚时刻（`first`）；第 2 次起用已有点名跑出的编号按帧算可疑度（缺号、排除法猜号、框重叠 > 0.25、左右交叉），找离已有锚点远且可疑最密且尚未被后续锚点覆盖的一段，挑段结束后最近的可点时刻（`after-crossing` / `after-missing`），无可疑段时挑离已有点名最远的可点时刻（`gap`）。复核页补点名通过 `nearestClickableTime(video, expectedPeople, time, windowS = 3)` 在 ±3 秒内自动吸附到最近可点帧。
 - **交叉处按运动方向接人**（2026-11-30，`identity/tracker.ts`、`stitch.ts`，参数在 `prepare.ts` 的 `MAIN_MODEL_MOTION` 与 `TRACKER_DEFAULTS`）：参照 OC-SORT / Hybrid-SORT，关联代价加观测中心动量（交叉时按各自原方向接续，反向折返直接拒绝）、遮挡后恢复（用遮挡前干净观测和速度外推接回）、身高弱线索（有关键点用髋到踝长度，否则 25% 低分位框高）。test2 真值上同口径：真机那份 80.2%→88.5%、认错 117→20。
+- **修编号串号**（2026-11-30，设计见 `.workflow/id-swap/20-design.md` 第一节）：
+  - 跟踪器封锁（`identity/tracker.ts`）：一条轨迹在某一轮被判「分不清」时，它代价在「最好值 + margin」以内的框和它争的框当帧封锁，之后的低分框轮、丢失找回轮都不许拿，当帧各自另起新轨迹（以前丢失轨迹会在找回轮捡走这个框，test2-b 72–84 秒 2 号被认成 4 号就是这样来的）。
+  - 并框事件（`tracker.ts` 的 `TrackMergeEvent`，存进 `IdentityVideo.mergeEvents`）：当帧刚丢的轨迹上一帧的框离一条继续存在的轨迹上一帧的框 < 0.5 个人高（人高优先髋到踝 × 2.1）记一次，同一帧相连的合成一个事件。认人后在 `identity/crowding.ts` 对上编号，`IdentityResult.mergeEvents`；存进项目用 `runCorrections.ts` 的 `withMergeEvents`（只存 ≥ 2 个有号的人、最多 200 条，`IdentityRunMeta.mergeEvents`）。
+  - 同号矛盾切开重跑（`identity/pipeline.ts` 的 `runFrozenSteps`）：第一遍有同号重叠被停掉（stopped）或前后点名矛盾（conflict）的片段时，只把这些片段所在链经过的并框事件里继续存在的那条轨迹在事件那一帧切开，再跑一遍（最多两遍，`FrozenOptions.splitOnConflict = false` 可关）。被切的事件是 `IdentityResult.conflictEvents`。没有并框事件的保守 / 颜色模式只跑一遍，与以前逐位相同。
+  - 把握度（`identity/crowding.ts` 的 `inferredMergeTimes` → `IdentityLabel.mergeTime` → `identityFrames.ts` 写 `identityConfidence`）：点名直接传播 1；只有单侧点名或规则推断、且这条链经过的并框事件里刚丢的轨迹之后又被找回（或该事件出过矛盾）的号 0.8（`INFERRED_IDENTITY_CONFIDENCE`）；排除法 0.6。`identityDoubts` 另加「0.8 的帧超过站定时段一半」；`identityDoubtEvents` 给原因。
+  - 补点名（`anchorChoice.ts`）：三人及以上并框、或第一遍出过矛盾的事件，在大家分开（事件附近框互不重叠 / 整帧可点）之后约 0.5 秒的可点帧要一次点名，原因 `after-crowding`（带 `dancers`、`conflict`），和可疑段一起按「人多、离已有点名远」排；矛盾事件由调用方经 `options.conflictEvents` 传入。
+  - 对调终点（`runCorrections.ts`）：`swapDancersFrom(…, endTime?)` 只换 `[time, endTime)`；`nextConfirmationTime(run, time, a, b)` 返回下一次点名或两人中任一人下一次并框事件 `{ time, kind }`（都没有为 null = 到结尾）；`corrections[].endTime` 可选，同一对人可以多条首尾相接；`correctionsAsClicks` 对有终点的对调取之后两人已分开的帧、只在终点前找。读档清洗在 `storedAnalysisNormalization.ts` 的 `normalizeStoredCorrections` / `normalizeStoredMergeEvents`。
+  - 评测口径（`tools/replay/identity/scoring.ts`）：真值人数多于这一帧检测框数的格记「被挡格」，不进对 / 错 / 缺；`--legacy-scoring` 照旧计分以便和旧报告比较。报告另列「错认中待确认」（错认格里把握度 < 1 的）。
 - **关键点定地面点和身高**（`src/cv/bodyPoints.ts`）：原生检测附带髋、膝、踝 6 点后，`groundPointOf` 取更靠下的可信踝点作支撑脚，`bodyLengthOf` 取髋到踝长度（×2.1 折成身高）；没有关键点时与以前的框底 / 框高规则完全一样。
 - **颜色纠错**（`identity/index.ts` 的 `mergeColourFallback`）：不再因局部矛盾把整段颜色丢弃。对与主模型直接矛盾或同帧占号矛盾的子段，在颜色已完成视频级标定、干净样本 ≥ 3 且颜色相似度 `zColour ≥ 0.45`、相对主模型方余量 `≥ 0.50`（或同帧占号方无干净颜色样本）时，先统一切开通过检验的主模型矛盾子段（支持双方互换同时释放、不死锁），再按颜色重新分配并补齐无冲突未标部分；始终遵守点名硬约束与“一帧一号”。外观补空片段若次优余量 `< -0.10`（外观显著更像别人）则过滤。
 - **排除法收紧**（`identityFrames.ts` 的 `fillUnlabelledByElimination`）：仅在缺 1 人且清楚框数 = 人数时触发，要求空框脚点与该舞者前后 1.0 秒内**真实已知位置**（不含排除法补出的帧）的距离均不超过 `(0.20 + 1.20 × dt) × 人高`；缺 2 人及以上不补，补出结果不回写为后续帧的参考位置。
@@ -89,8 +97,8 @@
 ## 读代码时容易被绊住的地方
 
 1. **数据结构还带着已删除的跟踪器的形状。** `NativePosePerson` 里的 `trackId`、`trackingState`、
-   `identityConfidence` 现在由 `identityFrames.ts` 的 `personOf` 填固定值（点名认出的人 1，排除法补的 0.6），
-   `stableDancerSlots.ts` 的 0.55 门槛只是让这两种都通过。旧存档里的 `identityBreaks`、`formationMarkers`
+   `identityConfidence` 现在由 `identityFrames.ts` 的 `personOf` 填固定值（点名认出的人 1，并框后推断的 0.8，排除法补的 0.6），
+   `stableDancerSlots.ts` 的 0.55 门槛只是让这几种都通过。注意 `autoFormationAnalysis.ts` 把 `identityConfidence < 1` 都算成「猜的」（guessedDancers）。旧存档里的 `identityBreaks`、`formationMarkers`
    读入时丢掉，代码里已经没有这两个概念。
 2. **轨迹时代的字段还在。** `Choreography` 的 `bpm`、`beatMarkers`、`waveform`、`dancers`，
    `EditorState` 的 `segment`、`beat`、`editMode` 等只是为了旧 `.dance` 格式留着的常量，没有功能。

@@ -67,6 +67,10 @@ export interface IdentityEvalMetrics {
   idSwitches: number;
   /** 最长持续错认时长（秒） */
   longestErrorS: number;
+  /** 被挡格：真值人数多于检测框数的采样时刻的格，单独计数，不进 cells（2026-11-30 起；旧报告没有） */
+  occludedCells?: number;
+  /** 错认格里所给编号把握度 < 1 的格数（会被标待确认的来源；2026-11-30 起） */
+  errorsLowConfidence?: number;
   /** 点名次数 */
   anchorCount: number;
   /** 点名时刻列表（升序） */
@@ -110,6 +114,8 @@ export interface IdentityReplayReport {
     totalErrors: number;
     totalMissing: number;
     totalOverlap: number;
+    totalOccluded?: number;
+    totalErrorsLowConfidence?: number;
     overallAccuracy: number;
     totalIdSwitches: number;
     maxLongestErrorS: number;

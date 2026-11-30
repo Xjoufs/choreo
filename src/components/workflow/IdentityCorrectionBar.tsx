@@ -11,8 +11,14 @@ import { tx } from "../../i18n/tx";
 export interface IdentityCorrectionBarProps {
   expectedPeople: number;
   correctionCount: number;
-  /** 从 time 起对调 a 号与 b 号；返回是否已执行。 */
-  onSwap: (time: number, a: number, b: number) => boolean;
+  /** 从 time 起对调 a 号与 b 号，到 endTime（不含；不给 = 到结尾）；返回是否已执行。 */
+  onSwap: (time: number, a: number, b: number, endTime?: number) => boolean;
+  /** 选好两人时算对调的终点：下一次点名，或其中一人下一次挤到一起；null = 到结尾。不给时一律到结尾。 */
+  endFor?: (time: number, a: number, b: number) => { time: number; kind: "naming" | "crowding" } | null;
+  /** 没把握的人在哪一刻挤到一起过（写原因用）。 */
+  doubtEvents?: Array<{ time: number; dancers: number[] }>;
+  /** 把视频跳到某一刻（原因里的时刻可点）。 */
+  onSeek?: (time: number) => void;
   /** 撤销上一次对调；返回是否已撤销。 */
   onUndo?: () => boolean;
   canUndo?: boolean;
@@ -45,6 +51,7 @@ const CROP_HEIGHT = 52;
  */
 export default function IdentityCorrectionBar({
   expectedPeople, correctionCount, onSwap, onUndo, canUndo, reference, lockedReason, onSwapInFormation, doubtful = [], onPick, large = false, lastKeptManual, onAddNaming, busyText = null,
+  endFor, doubtEvents = [], onSeek,
 }: IdentityCorrectionBarProps) {
   const cropHeight = large ? 76 : CROP_HEIGHT;
   const cropWidth = large ? 64 : 44;
@@ -52,6 +59,8 @@ export default function IdentityCorrectionBar({
   const [first, setFirst] = useState<number | null>(null);
   const [second, setSecond] = useState<number | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  // 上一次有终点的对调：可以「一直改到结尾」（= 从终点起再对调一次，撤销时先撤延长）。
+  const [extendable, setExtendable] = useState<{ a: number; b: number; end: number } | null>(null);
   const onPickRef = useRef(onPick);
   onPickRef.current = onPick;
   useEffect(() => {
@@ -59,9 +68,12 @@ export default function IdentityCorrectionBar({
   }, [first, second]);
   const time = Math.max(0, editor.currentTime);
   const ready = !lockedReason && first !== null && second !== null && first !== second;
+  // 选好两人就算出终点，写在按钮上（设计稿第四节：点之前就看得到改到哪）。
+  const end = ready && endFor ? endFor(time, first!, second!) : null;
   const choose = (id: number) => {
     if (lockedReason) { setMessage(lockedReason); return; }
     setMessage(null);
+    setExtendable(null);
     if (first === id) { setFirst(null); return; }
     if (second === id) { setSecond(null); return; }
     if (first === null) setFirst(id);
@@ -69,18 +81,35 @@ export default function IdentityCorrectionBar({
   };
   const swap = () => {
     if (lockedReason || first === null || second === null || first === second) return;
-    const done = onSwap(time, first, second);
-    // 对调统一改逐帧编号（视频上的圆点马上变）并重算之后的队形；手动改过的队形保留并标待确认（主人 2026-11-30）。
+    const done = onSwap(time, first, second, end?.time);
+    // 对调统一改逐帧编号（视频上的圆点马上变）并重算这段的队形；手动改过的队形保留并标待确认（主人 2026-11-30）。
+    const kept = done ? lastKeptManual?.() ?? 0 : 0;
+    const keptText = kept > 0 ? tx("手动改过的 {0} 个队形没动，已标待确认。", kept) : "";
+    if (!done) setMessage(tx("没有可对调的识别结果。"));
+    else if (end) {
+      setMessage(tx("已对调 {0} 到 {1} 的 {2} 号和 {3} 号，视频编号和这段的队形已更新。", formatTime(time), formatTime(end.time), first, second) +
+        (end.kind === "crowding" ? tx("{0} 他俩又挤到一起，后面请另看。", formatTime(end.time)) : "") + keptText);
+    } else {
+      setMessage(kept > 0
+        ? tx("已从 {0} 起对调 {1} 号和 {2} 号，视频编号和到结尾的队形已更新；手动改过的 {3} 个队形没动，已标待确认。", formatTime(time), first, second, kept)
+        : tx("已从 {0} 起对调 {1} 号和 {2} 号，视频编号和到结尾的队形已更新。", formatTime(time), first, second));
+    }
+    setExtendable(done && end ? { a: first, b: second, end: end.time } : null);
+    if (done) { setFirst(null); setSecond(null); }
+  };
+  const extend = () => {
+    if (!extendable) return;
+    const done = onSwap(extendable.end, extendable.a, extendable.b);
     const kept = done ? lastKeptManual?.() ?? 0 : 0;
     setMessage(done
-      ? kept > 0
-        ? tx("已从 {0} 起对调 {1} 号和 {2} 号，视频编号和之后的队形已更新；手动改过的 {3} 个队形没动，已标待确认。", formatTime(time), first, second, kept)
-        : tx("已从 {0} 起对调 {1} 号和 {2} 号，视频编号和之后的队形已更新。", formatTime(time), first, second)
+      ? tx("已把 {0} 号和 {1} 号的对调延到结尾，{2} 之后的队形已重算。", extendable.a, extendable.b, formatTime(extendable.end)) +
+        (kept > 0 ? tx("手动改过的 {0} 个队形没动，已标待确认。", kept) : "")
       : tx("没有可对调的识别结果。"));
-    if (done) { setFirst(null); setSecond(null); }
+    setExtendable(null);
   };
   const swapHere = () => {
     if (lockedReason || !onSwapInFormation || first === null || second === null || first === second) return;
+    setExtendable(null);
     const done = onSwapInFormation(first, second);
     setMessage(done ? tx("已在这个队形里对调 {0} 号和 {1} 号，其余队形不变。", first, second) : tx("这个队形里没有这两个人。"));
     if (done) { setFirst(null); setSecond(null); }
@@ -90,16 +119,39 @@ export default function IdentityCorrectionBar({
   const addNaming = async () => {
     if (!onAddNaming) return;
     setMessage(null);
+    setExtendable(null);
     const result = await onAddNaming(time);
     if (result) setMessage(result);
   };
+  // 没把握的人挤到一起过：原因写成看得见的事，时刻可点（最多写两组）。
+  const crowdHint = !lockedReason && first === null && doubtful.length > 0 && doubtEvents.length > 0
+    ? doubtEvents.slice(-2) : null;
   const hint = lockedReason ? tx("点名时的每个人")
+    : crowdHint ? tx("先点两个人")
     : first === null && doubtful.length > 0 ? (canAdd ? tx("{0} 号没把握：点两人对调，或补点名", doubtful.join("、")) : tx("{0} 号编号没把握，看一眼；不对就点两个人对调", doubtful.join("、")))
     : first === null ? (canAdd ? tx("编号不对？停在出错处，点两人对调或补点名") : tx("编号串了？停在出错处，点两个人对调"))
     : second === null ? tx("{0} 号和谁对调？再点一个人", first) : null;
   return (
     <View style={styles.card}>
-      {canAdd && first === null && hint ? <Text style={styles.message}>{hint}</Text> : null}
+      {crowdHint ? (
+        <Text style={styles.message}>
+          {crowdHint.map((event, index) => (
+            <Text key={event.time}>
+              {index > 0 ? tx("、") : ""}{tx("{0} 号在 ", event.dancers.join(tx("、")))}
+              <Text accessibilityRole="link" accessibilityLabel={tx("跳到 {0}", formatTime(event.time + 0.5))}
+                onPress={onSeek ? () => onSeek(event.time + 0.5) : undefined} style={styles.timeLink}>{formatTime(event.time)}</Text>
+            </Text>
+          ))}
+          {canAdd ? tx(" 挤到一起过，之后编号可能串了：看一眼，不对就点两人对调或补点名")
+            : tx(" 挤到一起过，之后编号可能串了：看一眼，不对就点两人对调")}
+          {/* 没把握、但没有挤到一起记录的人补在后面（审查建议 9）。 */}
+          {(() => {
+            const named = new Set(crowdHint.flatMap((event) => event.dancers));
+            const others = doubtful.filter((id) => !named.has(id));
+            return others.length > 0 ? tx("；{0} 号也没把握", others.join(tx("、"))) : null;
+          })()}
+        </Text>
+      ) : canAdd && first === null && hint ? <Text style={styles.message}>{hint}</Text> : null}
       <View style={styles.row}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.strip}
           contentContainerStyle={styles.people}>
@@ -142,10 +194,14 @@ export default function IdentityCorrectionBar({
             </Pressable>
           ) : (
           <Pressable accessibilityRole="button"
-            accessibilityLabel={ready ? tx("从 {0} 秒起对调 {1} 号和 {2} 号", time.toFixed(1), first, second) : tx("从这里起对调两个编号")}
+            accessibilityLabel={!ready ? tx("从这里起对调两个编号")
+              : end ? tx("从 {0} 秒到 {1} 秒对调 {2} 号和 {3} 号", time.toFixed(1), end.time.toFixed(1), first, second)
+              : tx("从 {0} 秒到结尾对调 {1} 号和 {2} 号", time.toFixed(1), first, second)}
             disabled={!ready} onPress={swap} style={[styles.button, !ready && styles.buttonIdle]}>
             <Text style={[ready ? styles.buttonText : styles.hintText, large && styles.textLarge]}>
-              {ready ? tx("从 {0} 起\n对调 {1} ↔ {2}", formatTime(time), first, second) : hint}
+              {!ready ? hint
+                : end ? tx("{0}–{1}\n对调 {2} ↔ {3}", formatTime(time), formatTime(end.time), first, second)
+                : tx("从 {0} 到结尾\n对调 {1} ↔ {2}", formatTime(time), first, second)}
             </Text>
           </Pressable>
           )}
@@ -154,17 +210,23 @@ export default function IdentityCorrectionBar({
       {ready ? (
         // 事先说清两个按钮的区别：以前只写「对调 2↔4」，点完后面的队形整批重算，用户以为出错了。
         <Text style={styles.message}>
-          {tx("「从此刻起」会更新视频编号并重算之后的队形（手动改过的队形保留原样并标待确认），可以撤销。只想改眼前这一个，选「只改这个队形」。")}
+          {tx("「只改这个队形」只动眼前这个；「对调」改这段视频编号并重算这段队形（手动改过的保留、标待确认）。都能撤销。")}
         </Text>
       ) : null}
-      {busyText || message || (canUndo && onUndo) ? (
+      {busyText || message || extendable || (canUndo && onUndo) ? (
         <View style={styles.footer}>
           {busyText || message ? <Text accessibilityLiveRegion="polite" style={styles.message}>{busyText ?? message}</Text> : (
             <Text style={styles.message}>{correctionCount > 0 ? tx("已对调 {0} 次。", correctionCount) : ""}</Text>
           )}
+          {extendable && !busyText ? (
+            <Pressable accessibilityRole="button" accessibilityLabel={tx("后面也错？一直改到结尾")} onPress={extend}
+              hitSlop={{ top: 6, bottom: 6, left: 8, right: 8 }} style={styles.undo}>
+              <Text style={styles.undoText}>{tx("后面也错？一直改到结尾")}</Text>
+            </Pressable>
+          ) : null}
           {canUndo && onUndo ? (
             <Pressable accessibilityRole="button" accessibilityLabel={tx("撤销上一次对调或补点名")}
-              onPress={() => setMessage(onUndo() ? tx("已撤销上一次修改。") : tx("这次修改之后结果又变过，不能撤销了。"))}
+              onPress={() => { setExtendable(null); setMessage(onUndo() ? tx("已撤销上一次修改。") : tx("这次修改之后结果又变过，不能撤销了。")); }}
               hitSlop={{ top: 6, bottom: 6, left: 8, right: 8 }} style={styles.undo}>
               <Text style={styles.undoText}>{tx("撤销")}</Text>
             </Pressable>
@@ -177,6 +239,7 @@ export default function IdentityCorrectionBar({
 
 const styles = StyleSheet.create({
   card: { gap: STUDIO_SPACE.xxs },
+  timeLink: { color: STUDIO_COLORS.accent, textDecorationLine: "underline", fontWeight: "700" },
   row: { flexDirection: "row", alignItems: "stretch", gap: STUDIO_SPACE.xs },
   strip: { flex: 1 },
   people: { flexDirection: "row", alignItems: "flex-end", gap: STUDIO_SPACE.xxs },

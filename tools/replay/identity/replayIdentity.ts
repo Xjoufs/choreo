@@ -25,6 +25,7 @@ import {
   HIST_BINS,
   HIST_REGIONS,
   anchorBoxesAt,
+  anchorCandidateTimes,
   prepareIdentityVideo,
   runIdentity,
   type AnchorClicks,
@@ -41,6 +42,7 @@ import type { VideoDetectionResult } from "../../../src/native/videoDetection";
 import type { AutoFormationAnalysisRun, NativePoseFrameDetection } from "../../../src/types/nativePose";
 import { round2 } from "../../../src/utils/collections";
 import {
+  SCORING_OPTIONS,
   accuracyOf,
   computeAnchorGaps,
   loadDevTruth,
@@ -106,12 +108,13 @@ function parseArgs(argv: string[]): CliArgs {
       args.mode = v;
     } else if (a === "--out" && i + 1 < argv.length) args.outPath = argv[++i];
     else if (a === "--baseline" && i + 1 < argv.length) args.baselinePath = argv[++i];
+    else if (a === "--legacy-scoring") SCORING_OPTIONS.separateOccluded = false;
     else if (a === "--max-anchors" && i + 1 < argv.length) args.maxAnchors = Math.max(1, Number(argv[++i]) || DEFAULT_MAX_AUTO_ANCHORS);
     else if (!a.startsWith("--") && !args.inputPath) args.inputPath = a;
   }
   if (!args.dev && !args.inputPath) {
     throw new Error(
-      "Usage: replayIdentity --dev [--assets a,b] [--mode app|frozen-colour|main-only] [--clicks recorded|auto] [--out <json>] [--baseline <json>]\n" +
+      "Usage: replayIdentity --dev [--assets a,b] [--mode app|frozen-colour|main-only] [--clicks recorded|auto] [--legacy-scoring] [--out <json>] [--baseline <json>]\n" +
       "   or: replayIdentity <file.dance|fixture.json> [--truth <json>] [--clicks recorded|auto] [--out <json>] [--baseline <json>]",
     );
   }
@@ -206,8 +209,9 @@ function invokePickNextAnchor(
   chosen: number[],
   rejected: number[],
   labels: IdentityLabel[] | null,
+  conflictEvents?: Array<{ time: number; dancers?: number[] }>,
 ): { time: number; reason: string } | null {
-  const res = pickNextAnchorChoice(video, expectedPeople, chosen, rejected, labels);
+  const res = pickNextAnchorChoice(video, expectedPeople, chosen, rejected, labels, conflictEvents ? { conflictEvents } : undefined);
   if (!res) return null;
   return { time: res.time, reason: formatAnchorReason(res.reason) };
 }
@@ -219,6 +223,10 @@ function formatAnchorReason(reason: any): string {
   if (reason.kind === "after-crossing") {
     const d = Array.isArray(reason.dancers) && reason.dancers.length ? `(${reason.dancers.join(",")})` : "";
     return `after-crossing[${Number(reason.from).toFixed(1)}-${Number(reason.to).toFixed(1)}s]${d}`;
+  }
+  if (reason.kind === "after-crowding") {
+    const d = Array.isArray(reason.dancers) && reason.dancers.length ? `(${reason.dancers.join(",")})` : "";
+    return `after-crowding${reason.conflict ? "!" : ""}[${Number(reason.from).toFixed(1)}-${Number(reason.to).toFixed(1)}s]${d}`;
   }
   if (reason.kind === "after-missing") {
     return `after-missing[${Number(reason.from).toFixed(1)}-${Number(reason.to).toFixed(1)}s]`;
@@ -251,7 +259,7 @@ function clicksFromSparseTruthAt(
       bestCp = cp;
     }
   }
-  if (!bestCp || bestDiff > 0.5) return null;
+  if (!bestCp || bestDiff > (isGridTime(video, time) ? 0.5 : 0.15)) return null;
   const points: AnchorClicks["points"] = [];
   for (const [dStr, entry] of Object.entries(bestCp.dancers).sort((a, b) => Number(a[0]) - Number(b[0]))) {
     if (entry.state === "visible" && entry.point_xy_norm) {
@@ -261,10 +269,16 @@ function clicksFromSparseTruthAt(
   return points.length > 0 ? { pts: at.pts, points } : null;
 }
 
+/**
+ * maxDiff：真值采样离点名时刻最多差几秒。录下的点名都在 5 秒网格上，0.6 秒足够；
+ * auto 模式挑出的「挤成一团后分开约 0.5 秒」的时刻不在网格上，人在走动，差 0.5 秒的真值位置会点错人，
+ * 所以 auto 模式只认 ±0.15 秒内有真值的时刻（没有就算这一刻点不了，挑点器换下一个），像用户看着那一帧点。
+ */
 function clicksFromDanceTruthAt(
   video: IdentityVideo,
   truth: DanceIdentityTruth,
   time: number,
+  maxDiff = 0.6,
 ): AnchorClicks | null {
   const at = anchorBoxesAt(video, time);
   if (!at || at.boxes.length === 0) return null;
@@ -277,7 +291,7 @@ function clicksFromDanceTruthAt(
       bestSample = s;
     }
   }
-  if (!bestSample || bestDiff > 0.6) return null;
+  if (!bestSample || bestDiff > maxDiff) return null;
   const allBoxes = at.boxes.map((b) => b.bbox);
   const pairs: Array<{ ti: number; bi: number; dist: number }> = [];
   for (let ti = 0; ti < bestSample.dancers.length; ti += 1) {
@@ -301,6 +315,11 @@ function clicksFromDanceTruthAt(
   }
   points.sort((a, b) => a.dancer - b.dancer);
   return points.length > 0 ? { pts: at.pts, points } : null;
+}
+
+/** 5 秒网格上的时刻（anchorCandidateTimes 的口径，录下的点名和改前的挑点都在网格上）。 */
+function isGridTime(video: IdentityVideo, time: number): boolean {
+  return anchorCandidateTimes(video).some((t) => Math.abs(t - time) < 0.06);
 }
 
 /** 当 .dance 暂无真值时，用于 auto 模拟点击演示挑时刻流程（取该时刻的已记录编号或从左到右编号）。 */
@@ -391,10 +410,11 @@ function runAutoAnchors(
   const clicks: AnchorClicks[] = [];
   const picks: AnchorPickRecord[] = [];
   let interimLabels: IdentityLabel[] | null = null;
+  let interimConflicts: Array<{ time: number; dancers?: number[] }> | undefined;
 
   for (;;) {
     while (chosen.length < plannedCount) {
-      const picked = invokePickNextAnchor(targetVideo, expectedPeople, chosen, rejected, interimLabels);
+      const picked = invokePickNextAnchor(targetVideo, expectedPeople, chosen, rejected, interimLabels, interimConflicts);
       if (!picked) break;
       const click = clickAt(picked.time);
       if (!click) {
@@ -405,6 +425,7 @@ function runAutoAnchors(
       clicks.push(click);
       const interim = runIdentity(targetVideo, expectedPeople, clicks, fallbackVideo ? { colourFallback: fallbackVideo } : undefined);
       interimLabels = interim.labels;
+      interimConflicts = interim.conflictEvents;
       picks.push({
         time: round2(picked.time),
         reason: picked.reason,
@@ -417,7 +438,7 @@ function runAutoAnchors(
     const nextPlanned = Math.min(maxAnchors, plannedCount + 2);
     if (nextPlanned <= plannedCount) break;
     // Check if any candidate remains before extending
-    if (!invokePickNextAnchor(targetVideo, expectedPeople, chosen, rejected, interimLabels)) break;
+    if (!invokePickNextAnchor(targetVideo, expectedPeople, chosen, rejected, interimLabels, interimConflicts)) break;
     plannedCount = nextPlanned;
   }
 
@@ -505,6 +526,8 @@ function evaluateDevAsset(
     phantom: scored.phantom,
     idSwitches: scored.idSwitches,
     longestErrorS: scored.longestErrorS,
+    occludedCells: scored.occludedCells,
+    errorsLowConfidence: scored.errorsLowConfidence,
     anchorCount: result.anchorFrameTimes.length,
     anchorTimes: result.anchorFrameTimes.map((t) => round2(t)),
     maxAnchorGapS,
@@ -628,7 +651,9 @@ function evaluateDanceFile(
       durationSeconds,
       maxAnchors,
       (time) => (truth
-        ? clicksFromDanceTruthAt(mainVideo, truth, time) ?? clicksFromDanceFrameAt(mainVideo, sortedFrames, K, time)
+        ? (isGridTime(mainVideo, time)
+          ? clicksFromDanceTruthAt(mainVideo, truth, time) ?? clicksFromDanceFrameAt(mainVideo, sortedFrames, K, time)
+          : clicksFromDanceTruthAt(mainVideo, truth, time, 0.15))
         : clicksFromDanceFrameAt(mainVideo, sortedFrames, K, time)),
     );
     clicks = auto.clicks;
@@ -658,7 +683,7 @@ function evaluateDanceFile(
 
   const scored = truth
     ? scoreDanceTruth(truth, scoredFrames, result.anchorFrameTimes, mainVideo.medianHeight, hz)
-    : { cells: 0, correct: 0, errors: 0, missing: 0, missingWithBox: 0, overlap: 0, phantom: 0, idSwitches: 0, longestErrorS: 0 };
+    : { cells: 0, correct: 0, errors: 0, missing: 0, missingWithBox: 0, overlap: 0, phantom: 0, idSwitches: 0, longestErrorS: 0, occludedCells: 0, errorsLowConfidence: 0 };
 
   const metrics: IdentityEvalMetrics = {
     hasTruth: truth !== null,
@@ -672,6 +697,8 @@ function evaluateDanceFile(
     phantom: scored.phantom,
     idSwitches: scored.idSwitches,
     longestErrorS: scored.longestErrorS,
+    occludedCells: scored.occludedCells,
+    errorsLowConfidence: scored.errorsLowConfidence,
     anchorCount: result.anchorFrameTimes.length,
     anchorTimes: result.anchorFrameTimes.map((t) => round2(t)),
     maxAnchorGapS,
@@ -702,6 +729,8 @@ function summarizeReport(assets: IdentityAssetReport[], mode: RunMode, clicksMod
   let totalErrors = 0;
   let totalMissing = 0;
   let totalOverlap = 0;
+  let totalOccluded = 0;
+  let totalErrorsLowConfidence = 0;
   let totalIdSwitches = 0;
   let maxLongestErrorS = 0;
   let sumGuessed = 0;
@@ -712,6 +741,8 @@ function summarizeReport(assets: IdentityAssetReport[], mode: RunMode, clicksMod
     totalErrors += m.errors;
     totalMissing += m.missing;
     totalOverlap += m.overlap;
+    totalOccluded += m.occludedCells ?? 0;
+    totalErrorsLowConfidence += m.errorsLowConfidence ?? 0;
     totalIdSwitches += m.idSwitches;
     maxLongestErrorS = Math.max(maxLongestErrorS, m.longestErrorS);
     sumGuessed += m.guessedFrameRatio;
@@ -728,6 +759,8 @@ function summarizeReport(assets: IdentityAssetReport[], mode: RunMode, clicksMod
       totalErrors,
       totalMissing,
       totalOverlap,
+      totalOccluded,
+      totalErrorsLowConfidence,
       overallAccuracy: accuracyOf(totalCorrect, totalCells),
       totalIdSwitches,
       maxLongestErrorS: round2(maxLongestErrorS),
@@ -750,8 +783,8 @@ function fmtDelta(cur: number, base: number, isPct = false): string {
 export function formatIdentityReportTable(report: IdentityReplayReport, baseline?: IdentityReplayReport): string {
   const baseByAsset = new Map((baseline?.assets ?? []).map((a) => [a.asset, a]));
   const lines: string[] = [
-    `| 视频 | 正确率 | 正确/格 | 错认 | 缺号 | 重叠 | 对调 | 最长错(s) | 点名数 | 最大无锚窗(s) | 猜号帧% | 原始覆盖% |`,
-    `| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |`,
+    `| 视频 | 正确率 | 正确/格 | 错认 | 缺号 | 被挡格 | 重叠 | 对调 | 最长错(s) | 点名数 | 最大无锚窗(s) | 猜号帧% | 原始覆盖% | 错认中待确认 |`,
+    `| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |`,
   ];
   for (const a of report.assets) {
     const m = a.metrics;
@@ -761,19 +794,21 @@ export function formatIdentityReportTable(report: IdentityReplayReport, baseline
     const errCell = m.hasTruth ? `${m.errors}${b?.hasTruth ? fmtDelta(m.errors, b.errors) : ""}` : "-";
     const misCell = m.hasTruth ? `${m.missing}${b?.hasTruth ? fmtDelta(m.missing, b.missing) : ""}` : "-";
     const ovlCell = m.hasTruth ? `${m.overlap}` : "-";
+    const occCell = m.hasTruth ? `${m.occludedCells ?? 0}` : "-";
+    const lowCell = m.hasTruth ? `${m.errorsLowConfidence ?? 0}/${m.errors}` : "-";
     const swCell = m.hasTruth ? `${m.idSwitches}${b?.hasTruth ? fmtDelta(m.idSwitches, b.idSwitches) : ""}` : "-";
     const lngCell = m.hasTruth ? `${m.longestErrorS.toFixed(1)}` : "-";
     const gapCell = `${m.maxAnchorGapS.toFixed(1)} (内${m.maxInteriorAnchorGapS.toFixed(1)})`;
     const gssCell = `${pct(m.guessedFrameRatio)}${b ? fmtDelta(m.guessedFrameRatio, b.guessedFrameRatio, true) : ""}`;
     lines.push(
-      `| ${a.asset} | ${accCell} | ${corCell} | ${errCell} | ${misCell} | ${ovlCell} | ${swCell} | ${lngCell} | ${m.anchorCount} | ${gapCell} | ${gssCell} | ${pct(m.rawLabelCoverage)} |`,
+      `| ${a.asset} | ${accCell} | ${corCell} | ${errCell} | ${misCell} | ${occCell} | ${ovlCell} | ${swCell} | ${lngCell} | ${m.anchorCount} | ${gapCell} | ${gssCell} | ${pct(m.rawLabelCoverage)} | ${lowCell} |`,
     );
   }
   if (report.assets.length > 1) {
     const s = report.summary;
     const bs = baseline?.summary;
     lines.push(
-      `| **合计** | **${pct(s.overallAccuracy)}${bs ? fmtDelta(s.overallAccuracy, bs.overallAccuracy, true) : ""}** | **${s.totalCorrect}/${s.totalCells}** | **${s.totalErrors}${bs ? fmtDelta(s.totalErrors, bs.totalErrors) : ""}** | **${s.totalMissing}${bs ? fmtDelta(s.totalMissing, bs.totalMissing) : ""}** | **${s.totalOverlap}** | **${s.totalIdSwitches}** | **${s.maxLongestErrorS.toFixed(1)}** | - | - | **${pct(s.meanGuessedFrameRatio)}** | - |`,
+      `| **合计** | **${pct(s.overallAccuracy)}${bs ? fmtDelta(s.overallAccuracy, bs.overallAccuracy, true) : ""}** | **${s.totalCorrect}/${s.totalCells}** | **${s.totalErrors}${bs ? fmtDelta(s.totalErrors, bs.totalErrors) : ""}** | **${s.totalMissing}${bs ? fmtDelta(s.totalMissing, bs.totalMissing) : ""}** | **${s.totalOccluded ?? 0}** | **${s.totalOverlap}** | **${s.totalIdSwitches}** | **${s.maxLongestErrorS.toFixed(1)}** | - | - | **${pct(s.meanGuessedFrameRatio)}** | - | **${s.totalErrorsLowConfidence ?? 0}/${s.totalErrors}** |`,
     );
   }
   return lines.join("\n");

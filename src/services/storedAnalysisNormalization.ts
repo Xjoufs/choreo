@@ -15,6 +15,8 @@ import type {
   NativePoseTrackingState,
 } from "../types/nativePose";
 import { MAX_EXPECTED_PEOPLE } from "../cv/stableDancerSlots";
+import { IDENTITY_MERGE_EVENT_LIMIT } from "../types/nativePose";
+import type { IdentityCorrection, IdentityMergeEventRecord } from "../types/nativePose";
 
 /** Identity confidence below which a stored person is flagged for review (the stable-slot gate is the same 0.55). */
 const IDENTITY_REVIEW_THRESHOLD = 0.55;
@@ -395,5 +397,48 @@ export function normalizeReviewReasons(value: unknown): FormationReviewReason[] 
     }
     out.push(reason);
   }
+  return out.length > 0 ? out : undefined;
+}
+
+/**
+ * 清洗存档里的对调记录（identity.corrections）：time 是有限数、a / b 是 1..MAX_EXPECTED_PEOPLE 的不同整数才保留；
+ * endTime（2026-11-30 起）只在是有限数且晚于 time 时保留，否则去掉（= 换到结尾，和旧项目一样）。
+ * 不是数组（旧项目缺字段或读坏）返回空数组。
+ */
+export function normalizeStoredCorrections(value: unknown): IdentityCorrection[] {
+  if (!Array.isArray(value)) return [];
+  const isId = (id: unknown): id is number =>
+    typeof id === "number" && Number.isInteger(id) && id >= 1 && id <= MAX_EXPECTED_PEOPLE;
+  return value.flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const { time, a, b, endTime } = item as { time?: unknown; a?: unknown; b?: unknown; endTime?: unknown };
+    if (typeof time !== "number" || !Number.isFinite(time) || !isId(a) || !isId(b) || a === b) return [];
+    return typeof endTime === "number" && Number.isFinite(endTime) && endTime > time
+      ? [{ time, a, b, endTime }]
+      : [{ time, a, b }];
+  });
+}
+
+/**
+ * 清洗存档里的并框事件（identity.mergeEvents，2026-11-30 起）：time 有限、dancers 至少两个合法编号（去重升序）才保留，
+ * 按时间排序，最多 IDENTITY_MERGE_EVENT_LIMIT 条。不是数组或清完为空返回 undefined（字段去掉，旧项目照常）。
+ */
+export function normalizeStoredMergeEvents(value: unknown): IdentityMergeEventRecord[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const isId = (id: unknown): id is number =>
+    typeof id === "number" && Number.isInteger(id) && id >= 1 && id <= MAX_EXPECTED_PEOPLE;
+  const out = value.flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const { time, dancers } = item as { time?: unknown; dancers?: unknown };
+    if (typeof time !== "number" || !Number.isFinite(time) || !Array.isArray(dancers)) return [];
+    const ids = [...new Set(dancers.filter(isId))].sort((x, y) => x - y);
+    return ids.length >= 2 ? [{ time, dancers: ids }] : [];
+  }).sort((x, y) => x.time - y.time).filter((_event, index, list) => {
+    // 超过上限时均匀保留（同 runCorrections.evenlyKept）。
+    const n = list.length;
+    if (n <= IDENTITY_MERGE_EVENT_LIMIT) return true;
+    const slot = Math.floor(index * IDENTITY_MERGE_EVENT_LIMIT / n);
+    return index === 0 || Math.floor((index - 1) * IDENTITY_MERGE_EVENT_LIMIT / n) !== slot;
+  });
   return out.length > 0 ? out : undefined;
 }

@@ -35,7 +35,7 @@ import {
   type FrameMotion,
   type ReferenceHeights,
 } from "./holdSegmentation";
-import { OVERLAP_FOOT_THRESHOLD, foregroundOverlapOf, occludedDancers, overlappedDancers } from "./identityFrames";
+import { GUESSED_IDENTITY_CONFIDENCE, IDENTITY_DOUBT_SHARE, OVERLAP_FOOT_THRESHOLD, foregroundOverlapOf, occludedDancers, overlappedDancers } from "./identityFrames";
 import {
   buildStableDancerFrames,
   MAX_EXPECTED_PEOPLE,
@@ -118,8 +118,13 @@ export interface BuildAutoFormationAnalysisOptions {
 interface TrackedFrame {
   /** 这一帧里靠上一次位置顶上的舞者数。 */
   heldDancers: number;
-  /** 这一帧里靠排除法补上编号的舞者数（身份置信度不到 1）。 */
+  /** 这一帧里靠排除法补上编号的舞者数（身份置信度 ≤ GUESSED_IDENTITY_CONFIDENCE）：位置不算干净。 */
   guessedDancers: number;
+  /**
+   * 这一帧里编号把握不到 1 的舞者数（含挤成一团后推断的 0.8）：位置是真检测到的，算站位照用，
+   * 但队形要标待确认（2026-11-30 修串号第 2 步）。
+   */
+  inferredDancers: number;
   /** 所属站定段；null = 正在换位（不进任何队形）。 */
   hold: number | null;
   /** 越小越稳。 */
@@ -1014,6 +1019,8 @@ function buildTrackedFrames(options: {
           : 0,
       heldDancers,
       guessedDancers: maxHeld > 0
+        ? stableFrame.slots.filter((slot) => slot.detection && slot.detection.identityConfidence <= GUESSED_IDENTITY_CONFIDENCE + 1e-6).length : 0,
+      inferredDancers: maxHeld > 0
         ? stableFrame.slots.filter((slot) => slot.detection && slot.detection.identityConfidence < 1).length : 0,
       hold: motion?.hold ?? null,
       calmness: motion?.calmness ?? Infinity,
@@ -1156,6 +1163,8 @@ function groupToSegment(
   const detectedPeople = Math.max(...group.map((frame) => frame.detectedPeople));
   const needsReview =
     group.some((frame) => frame.needsReview || frame.heldDancers > 0 || frame.guessedDancers > 0) ||
+    // 挤成一团后推断的编号（0.8）：和改错条「没把握」同一口径，超过一半的帧才标待确认（审查 2026-11-30 建议 1）。
+    group.filter((frame) => frame.inferredDancers > 0).length > group.length * IDENTITY_DOUBT_SHARE ||
     stacked ||
     reviewReasons.length > 0;
 

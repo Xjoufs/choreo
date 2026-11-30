@@ -6,7 +6,7 @@ import type { ChoreographyState } from "../state/ChoreographyContext";
 import type { EditorState } from "../types";
 import type { Formation } from "../types/formation";
 import { getProjectDancerCount } from "../utils/formationLayout";
-import { normalizeNativePoseAnalysisResponse, normalizeReviewReasons } from "./storedAnalysisNormalization";
+import { normalizeNativePoseAnalysisResponse, normalizeReviewReasons, normalizeStoredCorrections, normalizeStoredMergeEvents } from "./storedAnalysisNormalization";
 import type { AutoFormationAnalysisRun, NativePoseEngine } from "../types/nativePose";
 import { isSafeProjectVideoMediaPath } from "./projectVideoReference";
 import { getOrphanVideoCleaner } from "../state/activeDraftMedia";
@@ -653,6 +653,13 @@ function normalizePersistedAutoAnalysis(
     const clicks = normalizeStoredClicks(identity.clicks);
     if (clicks) identity.clicks = clicks;
     else delete identity.clicks;
+  }
+  // 对调记录（可带终点 endTime）与并框事件（2026-11-30 起）：形状不对的条目丢掉；旧项目没有这两样照常打开。
+  if (identity) {
+    identity.corrections = normalizeStoredCorrections((identity as { corrections?: unknown }).corrections);
+    const mergeEvents = normalizeStoredMergeEvents((identity as { mergeEvents?: unknown }).mergeEvents);
+    if (mergeEvents) identity.mergeEvents = mergeEvents;
+    else delete identity.mergeEvents;
   }
   return {
     ...rest,

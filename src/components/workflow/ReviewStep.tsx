@@ -5,7 +5,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent }
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TOUCH, STUDIO_TYPE } from "../../constants/theme";
 import { buildFormationTimeline, describePlayheadAway, stageAtTime, timelineDuration, type TimelineBlock } from "../../cv/formationTimeline";
 import { describeIdentityCoverage, describeStagePositions } from "../../cv/precheckVerdict";
-import { identityDoubts } from "../../cv/runCorrections";
+import { identityDoubtEvents, identityDoubts, nextConfirmationTime } from "../../cv/runCorrections";
 import { describeReviewReason } from "./reviewReasonText";
 import { useDancerReference } from "../../hooks/useDancerReference";
 import { formationsForView, useProjectViewFlag } from "../../hooks/useProjectViewFlag";
@@ -34,7 +34,7 @@ export interface ReviewStepProps {
   onPrepareVideo?: () => void;
   onApplyAnalysis: () => void;
   /** 改错：从 time 起对调两个编号（只对 3 次点名的识别预览有效）。 */
-  onSwapDancers?: (time: number, a: number, b: number) => boolean;
+  onSwapDancers?: (time: number, a: number, b: number, endTime?: number) => boolean;
   /** 上一次对调里手动改过、没重算的队形数。 */
   lastSwapKeptManual?: () => number;
   /** 「此处补点名」（设计稿 R-2）；不能补时不传。 */
@@ -283,6 +283,10 @@ export default function ReviewStep({
   // 编号没把握的人：只在还待确认的队形上提示（已确认的说明用户看过了）。
   const doubts = useMemo(() => identityDoubts(identityAnalysis), [identityAnalysis]);
   const doubtful = selectedFormation && isPending(selectedFormation) ? doubts.get(selectedFormation.formationId) ?? [] : [];
+  // 没把握的人在哪一刻挤到一起过（修串号第 2 步）：改错条写原因，时刻可点。
+  const doubtEvents = useMemo(() => selectedFormation && doubtful.length > 0
+    ? identityDoubtEvents(identityAnalysis, selectedFormation.formationId) : [],
+  [identityAnalysis, selectedFormation, doubtful.length]);
 
   /** 选中队形之后（转一圈）第一个还待确认的队形；没有就是 null。 */
   const nextPendingItem = (): ReviewSequenceItem | null => {
@@ -577,6 +581,12 @@ export default function ReviewStep({
               onSwapInFormation={selectedFormation && onSwapDancersInFormation
                 ? (a, b) => onSwapDancersInFormation(selectedFormation.formationId, a, b) : undefined}
               doubtful={doubtful}
+              doubtEvents={doubtEvents}
+              endFor={correctableRun ? (time, a, b) => nextConfirmationTime(correctableRun, time, a, b) : undefined}
+              onSeek={(time) => {
+                editorDispatch({ type: "SET_PLAYING", payload: false });
+                editorDispatch({ type: "SET_CURRENT_TIME", payload: time });
+              }}
               onPick={setPickedIds}
               large={area.width >= 700}
               lastKeptManual={lastSwapKeptManual}

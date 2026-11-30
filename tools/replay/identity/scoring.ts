@@ -20,17 +20,27 @@ import type {
   SparseTruthDancer,
 } from "./types";
 
+/**
+ * 计分口径开关。separateOccluded = true（默认，2026-11-30 起）：被挡格单独计数、不进 cells；
+ * false（replay 的 --legacy-scoring）：被挡格照旧计分（只另外数一下），和 2026-11-30 之前的报告可比。
+ */
+export const SCORING_OPTIONS = { separateOccluded: true };
+
 export interface ScoredBox {
   bbox: [number, number, number, number];
   bboxNorm: [number, number, number, number];
   footX: number;
   footY: number;
   dancer: number | null;
+  /** 这个编号的把握度（identityConfidence；没有编号或不知道时不填） */
+  confidence?: number;
 }
 
 export interface ScoredFrame {
   pts: number;
   boxes: ScoredBox[];
+  /** 这一帧真实检测到的框数（不含从前后 0.25 秒借来的框）；不填时按 boxes.length */
+  detectionCount?: number;
 }
 
 export interface ScoreOutcome {
@@ -43,6 +53,13 @@ export interface ScoreOutcome {
   phantom: number;
   idSwitches: number;
   longestErrorS: number;
+  /**
+   * 被挡格（2026-11-30 计分口径）：真值人数多于这一帧检测框数的采样时刻，所有格单独计数，
+   * 不算对、不算错、不算缺号，也不进 cells（有人被完全挡住时，借邻帧框 + 贪心配对会造出假错）。
+   */
+  occludedCells: number;
+  /** 错认格里，所给编号把握度 < 1（会被标待确认的来源）的格数 */
+  errorsLowConfidence: number;
 }
 
 function pointInBbox(point: [number, number] | null | undefined, bbox: [number, number, number, number]): boolean {
@@ -240,6 +257,8 @@ export function scoreSparseTruth(
   let missingWithBox = 0;
   let overlap = 0;
   let phantom = 0;
+  let occludedCells = 0;
+  let errorsLowConfidence = 0;
   const seriesByDancer = new Map<number, DancerSeriesEntry[]>();
 
   for (const cp of sortedCps) {
@@ -248,6 +267,11 @@ export function scoreSparseTruth(
     if (dancerEntries.some(([, info]) => info.state === "uncertain")) continue;
     const frame = nearestScoredFrame(frames, cp.pts, tol);
     const boxes = frame?.boxes ?? [];
+    const visible = dancerEntries.filter(([, info]) => info.state === "visible").length;
+    if (frame && visible > (frame.detectionCount ?? boxes.length)) {
+      occludedCells += dancerEntries.length;
+      if (SCORING_OPTIONS.separateOccluded) continue;
+    }
 
     for (const [dStr, entry] of dancerEntries) {
       const dancer = Number(dStr);
@@ -286,6 +310,7 @@ export function scoreSparseTruth(
               outcome = "error";
               assignedId = wrongs[0].dancer;
               errors += 1;
+              if ((wrongs[0].confidence ?? 1) < 1) errorsLowConfidence += 1;
             }
           } else {
             outcome = "missing";
@@ -315,7 +340,7 @@ export function scoreSparseTruth(
   }
 
   const { idSwitches, longestErrorS } = summarizeSeries(seriesByDancer);
-  return { cells, correct, errors, missing, missingWithBox, overlap, phantom, idSwitches, longestErrorS };
+  return { cells, correct, errors, missing, missingWithBox, overlap, phantom, idSwitches, longestErrorS, occludedCells, errorsLowConfidence };
 }
 
 /**
@@ -340,6 +365,8 @@ export function scoreDanceTruth(
   let errors = 0;
   let missing = 0;
   let missingWithBox = 0;
+  let occludedCells = 0;
+  let errorsLowConfidence = 0;
   const seriesByDancer = new Map<number, DancerSeriesEntry[]>();
 
   const samples = [...truth.samples].sort((a, b) => a.t - b.t);
@@ -347,6 +374,10 @@ export function scoreDanceTruth(
     if (isAnchor(sample.t)) continue;
     const frame = nearestScoredFrame(frames, sample.t, frameTol);
     const boxes = frame?.boxes ?? [];
+    if (frame && sample.dancers.length > (frame.detectionCount ?? boxes.length)) {
+      occludedCells += sample.dancers.length;
+      if (SCORING_OPTIONS.separateOccluded) continue;
+    }
 
     // Greedy 1-to-1 nearest foot-point matching between truth dancers and detected boxes
     const pairs: Array<{ ti: number; bi: number; dist: number }> = [];
@@ -386,6 +417,7 @@ export function scoreDanceTruth(
         outcome = "error";
         assignedId = box.dancer;
         errors += 1;
+        if ((box.confidence ?? 1) < 1) errorsLowConfidence += 1;
       }
       let series = seriesByDancer.get(td.id);
       if (!series) {
@@ -407,6 +439,8 @@ export function scoreDanceTruth(
     phantom: 0,
     idSwitches,
     longestErrorS,
+    occludedCells,
+    errorsLowConfidence,
   };
 }
 
@@ -457,6 +491,7 @@ export function poseFramesToScoredFrames(
         footX: p.footPoint.x,
         footY: Math.max(p.footPoint.y, p.bbox.y2),
         dancer: p.targetDancerId,
+        confidence: p.identityConfidence,
       });
     }
     for (const cand of frame.detectionCandidates ?? []) {
@@ -472,7 +507,8 @@ export function poseFramesToScoredFrames(
         dancer: null,
       });
     }
-    return { pts: frame.timestamp, boxes };
+    const detectionCount = frame.detectionCandidates ? frame.detectionCandidates.length : frame.detectionCount;
+    return { pts: frame.timestamp, boxes, ...(Number.isFinite(detectionCount) ? { detectionCount } : {}) };
   });
 }
 

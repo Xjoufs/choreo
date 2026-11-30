@@ -156,6 +156,23 @@ export interface FormationTransition {
 /**
  * 3 次点名 + 离线身份阶段的运行记录（Beta）。随项目保存：预检量和改错次数是以后调预检阈值唯一的数据来源。
  */
+/** 一次对调：从 time 起 a 号与 b 号互换；有 endTime 时只换到 endTime 之前（不含）。 */
+export interface IdentityCorrection {
+  time: number;
+  a: number;
+  b: number;
+  endTime?: number;
+}
+
+/** 存进项目的并框事件：time 时刻 dancers（升序、≥ 2 人）挤到了一起。 */
+export interface IdentityMergeEventRecord {
+  time: number;
+  dancers: number[];
+}
+
+/** IdentityRunMeta.mergeEvents 最多存这么多条。 */
+export const IDENTITY_MERGE_EVENT_LIMIT = 200;
+
 export interface IdentityRunMeta {
   method: "anchored-offline-colour-v1";
   detectionSource: "native" | "mock";
@@ -178,8 +195,17 @@ export interface IdentityRunMeta {
   /** 逐帧编号按来源计数：hard（你点的）/ appearance / rule1–3（推断的）。 */
   labelsBySource: Record<string, number>;
   consistencyCuts: number;
-  /** 用户在复核页做过的对调：从 time 起 a 号与 b 号互换。 */
-  corrections: Array<{ time: number; a: number; b: number }>;
+  /**
+   * 用户在复核页做过的对调：从 time 起 a 号与 b 号互换；有 endTime 时只换 [time, endTime)（2026-11-30 起，
+   * 默认换到这两人下一次被确认为止）。同一对人可以有多条首尾相接（「一直改到结尾」= 从终点起再加一条不带终点的）。
+   * 旧项目没有 endTime，都是换到结尾。
+   */
+  corrections: Array<IdentityCorrection>;
+  /**
+   * 认人时记下的并框事件（2026-11-30 起；旧项目没有）：time 时刻 dancers 这几个人挤到了一起（只存涉及 ≥ 2 个有号的人的，
+   * 按时间排序，最多 IDENTITY_MERGE_EVENT_LIMIT 条）。复核时用来说明「编号是推断的」和算对调的终点。
+   */
+  mergeEvents?: Array<IdentityMergeEventRecord>;
   /** 用户在预览里删掉的队形所占的时段；改错重建时这些时段不再出队形。 */
   removedSpans?: Array<{ start: number; end: number }>;
 }

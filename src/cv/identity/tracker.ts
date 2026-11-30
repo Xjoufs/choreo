@@ -8,7 +8,68 @@
 //
 // 不属于冻结设计；参数只在开发集上看过，没有留出数据验证。
 
+import { BODY_LENGTH_TO_HEIGHT_RATIO } from "../bodyPoints";
 import type { PreparedFrames } from "./prepare";
+
+/**
+ * 并框事件（跟踪层，2026-11-30 修串号）：当帧刚丢的轨迹（lost）上一帧的框，与一条继续存在的轨迹（kept）
+ * 上一帧的框挨得很近（中心距离 < MERGE_NEAR_HEIGHTS 个人高），多半是两人挤成了一个框。
+ * 同一帧里相连的几对合成一个事件（三人及以上挤在一起算一个）。只记录，不改变跟踪结果。
+ * tracks / lost / kept 是 trackDetections 返回的轨迹编号（tracklets 的下标）。
+ */
+export interface TrackMergeEvent {
+  /** 刚丢的那一帧的时刻（秒） */
+  time: number;
+  /** 那一帧的位置（帧下标） */
+  pos: number;
+  /** 涉及的轨迹：刚丢的在前、继续存在的在后，各自升序 */
+  tracks: number[];
+  lost: number[];
+  kept: number[];
+  /** 事件前一帧各轨迹的框（全局检测编号，与 tracks 一一对应；找不到为 -1） */
+  dets: number[];
+  /** 挤在一起的位置（前一帧继续存在的轨迹的框中心，像素）和框高 */
+  cx: number;
+  cy: number;
+  h: number;
+}
+
+/** 并框判定：两框中心距离小于这么多个人高（人高优先用髋到踝 × 2.1，否则框高）。 */
+export const MERGE_NEAR_HEIGHTS = 0.5;
+
+interface RawMergeEvent {
+  time: number;
+  pos: number;
+  lost: number[];
+  kept: number[];
+}
+
+/** 一帧里的并框对（刚丢的轨迹, 继续存在的轨迹）按相连关系合成事件。 */
+function groupMergePairs(pairs: Array<[number, number]>, pos: number, time: number): RawMergeEvent[] {
+  const parent = new Map<number, number>();
+  const find = (x: number): number => {
+    let r = x;
+    while (parent.get(r) !== r) r = parent.get(r) as number;
+    return r;
+  };
+  const add = (x: number) => { if (!parent.has(x)) parent.set(x, x); };
+  for (const [a, b] of pairs) {
+    add(a);
+    add(b);
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent.set(ra, rb);
+  }
+  const lostSet = new Set(pairs.map(([a]) => a));
+  const groups = new Map<number, RawMergeEvent>();
+  for (const x of Array.from(parent.keys()).sort((p, q) => p - q)) {
+    const r = find(x);
+    let g = groups.get(r);
+    if (!g) groups.set(r, (g = { time, pos, lost: [], kept: [] }));
+    (lostSet.has(x) ? g.lost : g.kept).push(x);
+  }
+  return Array.from(groups.values());
+}
 
 export interface TrackerParams {
   /** 丢失后保留多久还能接回（秒） */
@@ -137,7 +198,7 @@ function iouBox(ax1: number, ay1: number, ax2: number, ay2: number, bx1: number,
 export function trackDetections(
   frames: PreparedFrames,
   T: TrackerParams = TRACKER_DEFAULTS,
-): { tracklets: Int32Array[]; trackletOf: Int32Array } {
+): { tracklets: Int32Array[]; trackletOf: Int32Array; mergeEvents: TrackMergeEvent[] } {
   const { frameCount, frameStart, bbox, pts, score, overlapped, bodyLength } = frames;
   const step = frameCount > 1 ? (pts[frameCount - 1] - pts[0]) / (frameCount - 1) : 0.1;
   const ocmWeight = T.ocmWeight ?? 0;
@@ -149,6 +210,10 @@ export function trackDetections(
   const oruRecovery = T.oruRecovery ?? false;
   const tracks: Track[] = [];
   const open: number[] = [];
+  const rawEvents: RawMergeEvent[] = [];
+  /** 人高：有可信髋到踝长度时按它估计站高，否则用框高（现有口径）。 */
+  const personHeight = (o: TrackObs): number =>
+    Number.isFinite(o.bodyLen) && o.bodyLen > 0 ? o.bodyLen * BODY_LENGTH_TO_HEIGHT_RATIO : o.h;
 
   // 本帧里除 g 以外，中心离 (x, y) 不到 r 的框
   const othersNear = (g: number, x: number, y: number, r: number): boolean => {
@@ -342,6 +407,11 @@ export function trackDetections(
     const usedTrack = new Set<number>();
     // 本帧被判为有歧义的轨迹：本帧结束，不再参与后面的配对
     const ambiguous = new Set<number>();
+    // 本帧被封锁的框（2026-11-30 修串号第 1 步）：有歧义的轨迹当时代价在「最好值 + margin」以内的框，
+    // 以及它争的那个框。之后各轮（低分框轮、丢失找回轮）都不许再拿，当帧末尾各自另起新轨迹。
+    // 以前歧义只在同一轮里算数：一条轨迹因为分不清被关掉，它争的框在找回轮里被另一个人的丢失轨迹捡走
+    // （test2-b 85.1 秒，2 号的轨迹接走了 4 号的框，之后 12 秒 2 号被认成 4 号）。
+    const blocked = new Set<number>();
 
     const matchRound = (rows: number[], pool: number[]) => {
       if (!pool.length || !rows.length) return;
@@ -372,6 +442,8 @@ export function trackDetections(
         if (rival - C[p] < T.margin) {
           rowDone[r] = 1;
           ambiguous.add(rows[r]);
+          for (let o = 0; o < pool.length; o += 1) if (C[r * pool.length + o] - C[p] < T.margin) blocked.add(pool[o]);
+          blocked.add(pool[c]);
           continue;
         }
         rowDone[r] = 1;
@@ -389,14 +461,36 @@ export function trackDetections(
     const activeRows = () => open.filter((k) => !usedTrack.has(k) && !ambiguous.has(k) && isActive(k));
     const lostRows = () => open.filter((k) => !usedTrack.has(k) && !ambiguous.has(k) && !isActive(k));
 
+    const free = (high: boolean) => dets.filter((g) => !usedDet.has(g) && !blocked.has(g) && (score[g] >= T.highScore) === high);
     if (oruRecovery) {
-      matchRound(activeRows(), dets.filter((g) => !usedDet.has(g) && score[g] >= T.highScore));
-      matchRound(activeRows(), dets.filter((g) => !usedDet.has(g) && score[g] < T.highScore));
-      matchRound(lostRows(), dets.filter((g) => !usedDet.has(g) && score[g] >= T.highScore));
-      matchRound(lostRows(), dets.filter((g) => !usedDet.has(g) && score[g] < T.highScore));
+      matchRound(activeRows(), free(true));
+      matchRound(activeRows(), free(false));
+      matchRound(lostRows(), free(true));
+      matchRound(lostRows(), free(false));
     } else {
-      matchRound(open.filter((k) => !usedTrack.has(k) && !ambiguous.has(k)), dets.filter((g) => !usedDet.has(g) && score[g] >= T.highScore));
-      matchRound(open.filter((k) => !usedTrack.has(k) && !ambiguous.has(k)), dets.filter((g) => !usedDet.has(g) && score[g] < T.highScore));
+      matchRound(open.filter((k) => !usedTrack.has(k) && !ambiguous.has(k)), free(true));
+      matchRound(open.filter((k) => !usedTrack.has(k) && !ambiguous.has(k)), free(false));
+    }
+
+    // 并框事件：当帧刚丢（上一帧还在、这一帧没配上、不是因为歧义关掉）的轨迹，上一帧的框挨着一条继续存在的轨迹上一帧的框
+    if (pos > 0) {
+      const prevT = pts[pos - 1];
+      const pairs: Array<[number, number]> = [];
+      for (const k of open) {
+        if (usedTrack.has(k) || ambiguous.has(k)) continue;
+        const tk = tracks[k];
+        if (Math.abs(tk.last - prevT) > 1e-9) continue;
+        const lk = tk.obs[tk.obs.length - 1];
+        for (const j of usedTrack) {
+          const tj = tracks[j];
+          if (tj.obs.length < 2) continue;
+          const pj = tj.obs[tj.obs.length - 2];
+          if (Math.abs(pj.t - lk.t) > 1e-9) continue;
+          const h = Math.max(personHeight(lk), personHeight(pj), 1e-6);
+          if (Math.hypot(lk.cx - pj.cx, lk.cy - pj.cy) < MERGE_NEAR_HEIGHTS * h) pairs.push([k, j]);
+        }
+      }
+      if (pairs.length) rawEvents.push(...groupMergePairs(pairs, pos, t));
     }
 
     // 有歧义的轨迹到此为止
@@ -411,10 +505,25 @@ export function trackDetections(
 
   const order = tracks.map((_, i) => i).sort((a, b) => tracks[a].refs[0] - tracks[b].refs[0]);
   const trackletOf = new Int32Array(frames.detectionCount).fill(-1);
+  const idOf = new Int32Array(tracks.length);
   const tracklets = order.map((k, id) => {
+    idOf[k] = id;
     const refs = Int32Array.from(tracks[k].refs);
     for (let i = 0; i < refs.length; i += 1) trackletOf[refs[i]] = id;
     return refs;
   });
-  return { tracklets, trackletOf };
+  const mergeEvents = rawEvents.map((e): TrackMergeEvent => {
+    const lost = e.lost.map((k) => idOf[k]).sort((a, b) => a - b);
+    const kept = e.kept.map((k) => idOf[k]).sort((a, b) => a - b);
+    const all = [...lost, ...kept];
+    const dets = all.map((id) => {
+      const refs = tracklets[id];
+      for (let i = refs.length - 1; i >= 0; i -= 1) if (frames.detPos[refs[i]] === e.pos - 1) return refs[i];
+      return -1;
+    });
+    const at = dets[lost.length] >= 0 ? dets[lost.length] : dets[0];
+    const x1 = bbox[at * 4], y1 = bbox[at * 4 + 1], x2 = bbox[at * 4 + 2], y2 = bbox[at * 4 + 3];
+    return { time: e.time, pos: e.pos, tracks: all, lost, kept, dets, cx: (x1 + x2) / 2, cy: (y1 + y2) / 2, h: y2 - y1 };
+  });
+  return { tracklets, trackletOf, mergeEvents };
 }
