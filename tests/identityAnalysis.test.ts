@@ -300,11 +300,13 @@ test("positions beyond the calibrated stage are pulled back to its edge and flag
     calibration: { calibrated: true, corners: [{ x: 100, y: 450 }, { x: 900, y: 450 }, { x: 900, y: 500 }, { x: 100, y: 500 }],
       targetRect: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }], sourceSize: { width: WIDTH, height: HEIGHT } } as never,
   });
-  for (const dancer of run.formations[0].dancers) {
+  // 2026-11-30 改（标准队形）：收到舞台边上的是原始站位 rawDancers；吸附后的标准站位居中，但「前后不确定」照样带着。
+  for (const dancer of run.formations[0].rawDancers!) {
     assert.equal(dancer.y, 0);
     assert.ok(dancer.x >= 0 && dancer.x <= 100);
     assert.equal(dancer.depthUncertain, true);
   }
+  for (const dancer of run.formations[0].dancers) assert.equal(dancer.depthUncertain, true);
 });
 
 test("a long piece keeps its later formations instead of stopping at sixteen", () => {
@@ -386,8 +388,10 @@ test("frames in the middle of a move belong to no formation; each formation is t
   const run = fiveRun(detection);
   assert.deepEqual(run.segments.map((segment) => [segment.startTime, segment.endTime]), [[0, 6], [10, 15]],
     "the four seconds of walking produce no formation");
-  assert.deepEqual(run.formations.map((formation) => formation.name), ["队形 1 · 一排", "队形 2 · 2-1-2"]);
-  assert.deepEqual(run.formations[1].shapeRows, [2, 1, 2]);
+  // 2026-11-30 改（原断言第二个是「2-1-2」）：这个 2-1-2 是歪的（前排两人整体在后排右边，换成标准 2-1-2 会左右颠倒），
+  // 新规格判不出标准队形 → 自由队形、标「形状待确认」，站位保持原样。
+  assert.deepEqual(run.formations.map((formation) => formation.name), ["队形 1 · 一排", "队形 2 · 自由队形"]);
+  assert.ok(run.formations[1].reviewReasons?.some((reason) => reason.kind === "shape"));
   assert.deepEqual(run.formationTransitions.map((item) => [item.startTime, item.endTime]), [[6, 10]],
     "the move between them is the transition");
 });
@@ -398,8 +402,10 @@ test("two formations that differ only by who stands in front are not merged, eve
   const b = [840, 840, 880, 880, 840];
   const detection = scene(13, (t) => XS.map((x, i) => [x, lerp(a[i], b[i], t - 6)]));
   const run = fiveRun(detection);
-  assert.deepEqual(run.formations.map((formation) => formation.shapeRows), [[2, 3], [2, 3]]);
-  const front = (index: number) => [...run.formations[index].dancers].sort((p, q) => q.y - p.y).slice(0, 2).map((d) => d.id).sort();
+  // 2026-11-30 改（原断言两个都是 [2, 3]）：第二个的前排两人（3、4 号）不在后排空隙里，摆成标准前 2 后 3 会左右颠倒 →
+  // 自由队形（形状待确认）。这条测的是「不合并」，前后看原始站位。
+  assert.deepEqual(run.formations.map((formation) => formation.shapeRows), [[2, 3], []]);
+  const front = (index: number) => [...run.formations[index].rawDancers!].sort((p, q) => q.y - p.y).slice(0, 2).map((d) => d.id).sort();
   assert.deepEqual(front(0), [1, 5]);
   assert.deepEqual(front(1), [3, 4]);
 });
@@ -503,7 +509,8 @@ function twoFormationRun() {
 
 test("a swap keeps what the user confirmed and deleted before the swap time", () => {
   const run = twoFormationRun();
-  assert.deepEqual(run.formations.map((formation) => formation.needsReview), [true, false]);
+  // 2026-11-30 改（原 [true, false]）：第二个队形是歪的 2-1-2，判不出标准队形，标「形状待确认」。
+  assert.deepEqual(run.formations.map((formation) => formation.needsReview), [true, true]);
   const confirmed = { ...run, formations: run.formations.map((formation, index) => index === 0 ? { ...formation, needsReview: false } : formation) };
   const swapped = rebuildWithSwap(confirmed, null, 12, 1, 5);
   assert.equal(swapped.formations.length, 2);
@@ -535,7 +542,8 @@ test("deleting an adopted formation also removes its transitions, and renumbers 
   assert.equal(adopted.formationTransitions.length, 1);
   assert.equal(canSwapAppliedAnalysis(adopted), true);
   const next = choreographyReducer(adopted, { type: "DELETE_FORMATION", payload: run.formations[0].formationId });
-  assert.deepEqual(next.choreography.formations.map((formation) => formation.name), ["队形 1 · 2-1-2"]);
+  // 2026-11-30 改（原「队形 1 · 2-1-2」）：剩下的是歪的 2-1-2，判不出标准队形 → 自由队形；重排编号照旧。
+  assert.deepEqual(next.choreography.formations.map((formation) => formation.name), ["队形 1 · 自由队形"]);
   assert.equal(next.formationTransitions.length, 0, "no transition is left pointing at a formation that is gone");
   assert.equal(next.autoAnalysis?.formations.length, 1);
   assert.equal(choreographyReducer(next, { type: "UNDO_FORMATION_EDIT" }).formationTransitions.length, 1, "undo brings all of it back");
@@ -674,7 +682,7 @@ test("everyone stacked behind one another for a moment is a single-file formatio
 // ---- 2026-11-14：复核时的「几号是谁」对照 ----
 import { buildDancerReference } from "../src/cv/dancerReference";
 
-test("the who-is-who reference is the naming moment where most dancers carry a number, as normalised boxes", () => {
+test("the who-is-who reference gives each dancer a picture from a naming moment, as normalised boxes", () => {
   const detection = rowScene(12);
   const run = buildAnchoredAnalysisRun({ sampleFps: 1,
     detection, inputUri: "file:///a.mov", expectedPeople: 5, labels: everyone(detection), anchorTimes: [2, 8], usableClicks: [3, 5],
@@ -686,7 +694,8 @@ test("the who-is-who reference is the naming moment where most dancers carry a n
     ? { ...frame, persons: frame.persons.filter((person) => (person.targetDancerId ?? 0) <= 3) } : frame);
   const reference = buildDancerReference({ ...run, frames });
   assert.ok(reference);
-  assert.equal(reference.time, 8, "the fuller naming moment wins");
+  // 2026-11-30 起每人各取最清楚的一刻：4、5 号只在 8 秒那次有编号，就取 8 秒。
+  assert.deepEqual(reference.dancerTimes.slice(3), [8, 8], "dancers missing at one naming come from another");
   assert.equal(reference.dancerBoxes.length, 5);
   const third = reference.dancerBoxes[2]!;
   assert.ok(Math.abs((third.x1 + third.x2) / 2 - XS[2] / 1920) < 1e-6, "dancer 3's box is where dancer 3 stands");
@@ -1195,7 +1204,9 @@ test("two holds whose front and back rows trade dancers are not merged (order lo
   const after = [860, 860, 885, 860, 885];
   const run = fiveRunAt(stepOutAndBack(before, after), 10);
   assert.equal(run.segments.length, 2, `segments=${JSON.stringify(run.segments.map((s) => [s.startTime, s.endTime]))}`);
-  assert.deepEqual(run.formations.map((formation) => formation.shapeRows), [[2, 3], [2, 3]]);
+  // 2026-11-30 改（原两个都是 [2, 3]）：换人以后前排 3、5 号不在后排空隙里，摆成标准队形会左右颠倒或把靠后的人拉到前排 →
+  // 自由队形（形状待确认）。这条测的是顺序锁。
+  assert.deepEqual(run.formations.map((formation) => formation.shapeRows), [[2, 3], []]);
   const locks = neighbourMergeLocks(run.segments[0], run.segments[1], run.frames);
   assert.ok(locks.includes("order"), `locks=${locks.join(",")}`);
 });
@@ -1250,7 +1261,9 @@ test("mergeSimilarNeighbours skips stacks and merges before maxFormations trunca
     calibration: null,
   });
   assert.equal(run.segments.length, 2, `segments=${JSON.stringify(run.segments.map((s) => [s.startTime, s.endTime]))}`);
-  assert.deepEqual(run.formations.map((f) => f.shapeRows), [[5], [2, 3]]);
+  // 2026-11-30 改（原 [[5], [2, 3]]）：第二段前排 1、5 号在两端、后排 3、4 号几乎挤在一起，不是标准前 2 后 3 →
+  // 自由队形（形状待确认）。这条测的是合并发生在截断之前。
+  assert.deepEqual(run.formations.map((f) => f.shapeRows), [[5], []]);
   assert.equal(run.formationTransitions.length, 1);
 
   // 纵队锁：任一段为纵队时必含 stack 锁。
@@ -1301,10 +1314,37 @@ test("graded shape skip: 1 occluded dancer stays regular via uncertain, while 2+
   assert.equal(oneOccluded.formations[0].shape, "row");
   assert.ok(oneOccluded.formations[0].reviewReasons?.some((r) => r.kind === "occluded" && r.dancerIds.length === 1));
 
-  // 5 人中 2 人被挡（确定 3 人 < max(3, 4)）：跳过归整，退回自由队形。
+  // 2026-11-30 改（原：确定 3 人 < max(3, 4) 跳过归整、退回自由队形）：主人要求不再因为有把握的人少就整段不归整，
+  // 被挡的人降权后照样吸附成一排。
   const twoOccluded = buildWithOccluded([1, 3]);
   assert.equal(twoOccluded.formations.length, 1);
-  assert.equal(twoOccluded.formations[0].shape, "free");
-  assert.equal(twoOccluded.formations[0].name, "队形 1 · 自由队形");
+  assert.equal(twoOccluded.formations[0].shape, "row");
+  assert.equal(twoOccluded.formations[0].name, "队形 1 · 一排");
   assert.ok(twoOccluded.formations[0].reviewReasons?.some((r) => r.kind === "occluded" && r.dancerIds.length === 2));
+});
+
+
+// 主人 2026-11-30：小图要取「分得最开」的那一刻，不是最早的那一刻。
+test("each dancer's picture comes from the naming moment where nobody overlaps them", () => {
+  const detection = rowScene(12);
+  const run = buildAnchoredAnalysisRun({ sampleFps: 1,
+    detection, inputUri: "file:///a.mov", expectedPeople: 5, labels: everyone(detection), anchorTimes: [2, 8], usableClicks: [5, 5],
+    consistencyCuts: 0, precheck: { S: null, C: 0, U: 0, X: 0, comparablePairs: 0 }, tier: "fair",
+    targetPoints: [1, 2, 3, 4, 5].map((n) => ({ x: n / 6, y: 0.5 })), calibration: null,
+  });
+  // 2 秒那一刻 2 号贴到 3 号身上（框重叠）；8 秒大家分得开。
+  const frames = run.frames.map((frame) => Math.abs(frame.timestamp - 2) >= 0.01 ? frame : {
+    ...frame,
+    persons: frame.persons.map((person) => {
+      if (person.targetDancerId !== 2) return person;
+      const three = frame.persons.find((item) => item.targetDancerId === 3)!;
+      const shift = (three.bbox.x1 - person.bbox.x1) * 0.6;
+      return { ...person, bbox: { ...person.bbox, x1: person.bbox.x1 + shift, x2: person.bbox.x2 + shift } };
+    }),
+  });
+  const reference = buildDancerReference({ ...run, frames });
+  assert.ok(reference);
+  assert.equal(reference.dancerTimes[1], 8, "No. 2 is overlapped at 2 s, so 8 s is used");
+  assert.equal(reference.dancerTimes[2], 8, "No. 3 is overlapped at 2 s too");
+  assert.deepEqual(reference.times, [...new Set(reference.dancerTimes)].filter((t) => t !== null).sort((a, b) => (a as number) - (b as number)));
 });

@@ -1,9 +1,12 @@
 /** 检测缓存的编码 / 解码（纯函数，不碰文件系统；测试直接用）。 */
 import type { VideoDetectionFrame, VideoDetectionResult } from "../native/videoDetection";
 
-const VERSION = 1;
+// 2：每行带髋、膝、踝关键点（认人第 2 步）。旧缓存没有关键点，当作没命中、重新检测一次。
+const VERSION = 2;
 
-type Row = [number, number, number, number, number, number, number, number, number, number, number];
+/** 前 11 列固定；有关键点时后面再跟 6 点 × (x, y, 分数)。 */
+type Row = number[];
+const KEYPOINT_NAMES = ["left_hip", "right_hip", "left_knee", "right_knee", "left_ankle", "right_ankle"];
 
 interface Stored {
   version: number;
@@ -37,8 +40,13 @@ export function encodeDetection(key: string, detection: VideoDetectionResult): {
         let index = -1;
         if (item.hist && item.hist.length === histWidth) { index = hists.length; hists.push(item.hist); }
         const valid = item.valid ?? [false, false, false];
-        return [item.bbox.x1, item.bbox.y1, item.bbox.x2, item.bbox.y2, item.score, item.footPoint.x, item.footPoint.y, index,
+        const base = [item.bbox.x1, item.bbox.y1, item.bbox.x2, item.bbox.y2, item.score, item.footPoint.x, item.footPoint.y, index,
           valid[0] ? 1 : 0, valid[1] ? 1 : 0, item.valid ? (valid[2] ? 1 : 0) : -1];
+        if (!item.keypoints || item.keypoints.length === 0) return base;
+        return [...base, ...KEYPOINT_NAMES.flatMap((name) => {
+          const point = item.keypoints!.find((kp) => kp.name === name);
+          return point ? [point.x, point.y, point.score] : [0, 0, 0];
+        })];
       }),
     })),
   };
@@ -60,6 +68,8 @@ export function decodeDetection(key: string, json: string, hist: Float32Array): 
       footPoint: { x: row[5], y: row[6] },
       hist: row[7] >= 0 && width > 0 && (row[7] + 1) * width <= hist.length ? hist.slice(row[7] * width, (row[7] + 1) * width) : null,
       valid: row[10] < 0 ? null : [row[8] === 1, row[9] === 1, row[10] === 1],
+      ...(row.length >= 11 + KEYPOINT_NAMES.length * 3 ? { keypoints: KEYPOINT_NAMES.flatMap((name, k) => row[11 + k * 3 + 2] > 0
+        ? [{ name, x: row[11 + k * 3], y: row[11 + k * 3 + 1], score: row[11 + k * 3 + 2] }] : []) } : {}),
     })),
   }));
   return { ...stored.meta, frames };

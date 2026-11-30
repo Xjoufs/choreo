@@ -575,6 +575,7 @@ function evaluateDanceFile(
         score: c.confidence,
         hist: null,
         valid: null,
+        ...(c.keypoints && c.keypoints.length > 0 ? { keypoints: c.keypoints } : {}),
       })),
     });
     detFrames.push({
@@ -585,6 +586,7 @@ function evaluateDanceFile(
         footPoint: c.footPoint ? { ...c.footPoint } : { x: (c.bbox!.x1 + c.bbox!.x2) / 2, y: c.bbox!.y2 },
         hist: null,
         valid: null,
+        ...(c.keypoints && c.keypoints.length > 0 ? { keypoints: c.keypoints } : {}),
       })),
     });
   }

@@ -19,6 +19,8 @@ export interface ReplaySegmentSummary {
   holdSource: HoldSource;
   shape?: Formation["shape"];
   shapeRows?: number[];
+  /** 命中的标准队形模板（2026-11-30）。 */
+  templateId?: string;
   name?: string;
   needsReview: boolean;
   reviewReasons?: FormationReviewReason[];
@@ -450,6 +452,7 @@ export function buildReplaySegments(
       holdSource,
       shape: formation?.shape,
       shapeRows: formation?.shapeRows,
+      ...(formation?.templateId ? { templateId: formation.templateId } : {}),
       name: formation?.name,
       needsReview: seg.needsReview,
       ...(reviewReasons && reviewReasons.length > 0 ? { reviewReasons } : {}),

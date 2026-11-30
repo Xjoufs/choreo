@@ -1,11 +1,14 @@
 import { HIST_BINS, HIST_REGIONS, type IdentityRawFrame } from "../cv/identity";
 import { MAX_EXPECTED_PEOPLE } from "../cv/stableDancerSlots";
-import type { NativePoseBBox, NativePoseEngine, NativePosePoint } from "../types/nativePose";
+import type { NativePoseBBox, NativePoseEngine, NativePoseKeypoint, NativePosePoint } from "../types/nativePose";
 
 declare const require: (name: string) => unknown;
 
 /** 原生 `detectVideo` 的一行检测：[x1, y1, x2, y2, score, footX, footY, descriptorIndex]。 */
 const ROW_WIDTH = 8;
+/** 第 9 列起附带的关键点（与原生 `exportedKeypointNames` 同序），每点 x、y、分数；旧原生包没有这些列。 */
+export const EXPORTED_KEYPOINTS = ["left_hip", "right_hip", "left_knee", "right_knee", "left_ankle", "right_ankle"] as const;
+const KEYPOINT_ROW_WIDTH = ROW_WIDTH + EXPORTED_KEYPOINTS.length * 3;
 const DESCRIPTOR_WIDTH = HIST_REGIONS + HIST_REGIONS * HIST_BINS;
 
 export interface VideoDetection {
@@ -15,6 +18,8 @@ export interface VideoDetection {
   /** 3 × 136 维颜色直方图（区域优先）；没有描述子时为 null。 */
   hist: Float32Array | null;
   valid: [boolean, boolean, boolean] | null;
+  /** 髋、膝、踝 6 个关键点（像素，分数 0–1）；原生包没导出时没有这个字段。 */
+  keypoints?: NativePoseKeypoint[];
 }
 
 export interface VideoDetectionFrame {
@@ -148,7 +153,13 @@ export function normalizeVideoDetectionResponse(
       const [x1, y1, x2, y2, score, footX, footY, descriptorIndex] = numbers;
       if (!(x2 > x1) || !(y2 > y1)) continue;
       const hasDescriptor = Number.isInteger(descriptorIndex) && descriptorIndex >= 0 && descriptorIndex < descriptorCount;
+      const keypoints = row.length >= KEYPOINT_ROW_WIDTH ? EXPORTED_KEYPOINTS.flatMap((name, index) => {
+        const [x, y, keyScore] = row.slice(ROW_WIDTH + index * 3, ROW_WIDTH + index * 3 + 3).map((item) => finite(item, NaN));
+        return Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(keyScore) && keyScore > 0
+          ? [{ name, x, y, score: keyScore }] : [];
+      }) : undefined;
       detections.push({
+        ...(keypoints && keypoints.length > 0 ? { keypoints } : {}),
         bbox: { x1, y1, x2, y2 },
         score,
         footPoint: { x: footX, y: footY },

@@ -564,8 +564,11 @@ test("C-08a: regularizeFormation does not pull a non-lost uncertain dancer more 
     { id: 5, name: "5", x: 80, y: 35, trackingState: "tracked" },
   ];
   const out = regularizeFormation(points, (p) => p.id === 1);
-  assert.equal(out.shape, "free", "pulling a non-lost uncertain dancer by 35 units must fall back to free");
-  assert.equal(out.points.find((p) => p.id === 1)!.y, 70, "front crouched dancer must stay in front");
+  // 2026-11-30 改（原：不确定的人会被拉 35 格 → 退回自由队形，1 号 y 保持 70）：新规格不确定的人只降权、占一个槽位，
+  // 吸附成前 1 后 4，1 号仍在前排（不被拉进后排）。
+  assert.deepEqual(out.rows, [1, 4]);
+  const one = out.points.find((p) => p.id === 1)!;
+  assert.ok(out.points.every((p) => p.id === 1 || p.y < one.y), "front crouched dancer must stay in front");
 });
 
 test("C-08b: front 1 crouched solo + back 4 standing row keeps the front dancer in front (end-to-end)", () => {

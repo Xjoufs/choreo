@@ -3,6 +3,7 @@ import CoreGraphics
 import CoreImage
 import Foundation
 import UIKit
+import Vision
 
 /// 全片 10 Hz 检测 + 衣着颜色描述子导出，供 JS 侧的离线身份阶段使用
 /// （短轨迹 → 交叉判定 → 3 次点名硬锚 → 外观全局分配 → 二次认领，见 src/cv/identity）。
@@ -16,6 +17,13 @@ enum VideoDetectionExporter {
   static let descriptorMinimumScore = 0.5
   /// 每行：3 个区域有效标记 + 3 × 136 维直方图，全部量化成 UInt16（值 × 65535）。
   static let descriptorRowWidth = 3 + ColourDescriptor.regionCount * ColourDescriptor.dimension
+  /// 每行检测在 8 个基本列之后附带的关键点（顺序固定，JS 侧 `EXPORTED_KEYPOINTS` 与之一致）。
+  static let exportedKeypointNames = ["left_hip", "right_hip", "left_knee", "right_knee", "left_ankle", "right_ankle"]
+  /// Apple Vision 2D 引擎的关节名不一样（髋 = upLeg、膝 = leg、踝 = foot）：按同样顺序对照，两种引擎都能导出（审查 2026-11-30 建议 3）。
+  static let visionKeypointNames: [String] = {
+    let joints: [VNHumanBodyPoseObservation.JointName] = [.leftHip, .rightHip, .leftKnee, .rightKnee, .leftAnkle, .rightAnkle]
+    return joints.map { $0.rawValue.rawValue }
+  }()
 
   static func run(
     asset: AVAsset, uri: String, engine: NativePoseEngine, detector: NativePoseDetector
@@ -92,13 +100,25 @@ enum VideoDetectionExporter {
             descriptorCount += 1
             descriptor.appendQuantised(to: &descriptorWords)
           }
-          rows.append([
+          var row: [Double] = [
             Double(observation.bbox.minX), Double(observation.bbox.minY),
             Double(observation.bbox.maxX), Double(observation.bbox.maxY),
             observation.confidence,
             Double(observation.footPoint.x), Double(observation.footPoint.y),
             descriptorIndex,
-          ])
+          ]
+          // 第 9 列起：髋、膝、踝 6 个关键点（左髋、右髋、左膝、右膝、左踝、右踝），每点 x、y、分数。
+          // 认人第 2 步用来定地面点（支撑脚）和身高（髋到踝），不受甩头发、举手撑大的框影响（2026-11-30）。
+          // 旧解析只读前 8 列，多出来的列不影响它。
+          for (index, name) in Self.exportedKeypointNames.enumerated() {
+            let visionName = Self.visionKeypointNames[index]
+            if let point = observation.keypoints.first(where: { $0.name == name || $0.name == visionName }) {
+              row.append(contentsOf: [point.x, point.y, point.score])
+            } else {
+              row.append(contentsOf: [0, 0, 0])
+            }
+          }
+          rows.append(row)
         }
         frames.append(["t": timestamp, "d": rows])
         DetectionProgress.shared.advance(token: token)

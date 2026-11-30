@@ -1,9 +1,9 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Animated, Easing, Platform, StyleSheet, Text, View,
+  Animated, Easing, Platform, Pressable, StyleSheet, Text, View,
   type AccessibilityActionEvent, type GestureResponderEvent, type LayoutChangeEvent, type ViewInstance,
 } from "react-native";
-import Svg, { Circle, Line, Rect, Text as SvgText } from "react-native-svg";
+import Svg, { Circle, Line, Polyline, Rect, Text as SvgText } from "react-native-svg";
 
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TYPE } from "../constants/theme";
 import {
@@ -13,6 +13,8 @@ import {
 import type { FormationDancer } from "../types/formation";
 import { dancerDisplayColor, dancerMarkerLabel } from "../utils/dancerAppearance";
 import { formatTime } from "../utils/formatTime";
+import type { TrajectoryMap } from "../cv/realTrajectories";
+import { dancerAtPoint, trajectoryRuns } from "../cv/viewOptions";
 import FormationStageBackdrop from "./FormationStageBackdrop";
 import { useReducedMotion } from "./motion/useReducedMotion";
 import { tx } from "../i18n/tx";
@@ -73,7 +75,17 @@ const StageDancer = memo(function StageDancer({ dancer, position, side, dim }: S
  * 时间大约每 0.1 秒更新一次；两次更新之间用 Animated 补间，所以人是连续移动的。
  * 舞台是正方形，取所在区域里放得下的最大边长。
  */
-export function FormationMotionStage({ moment, time }: { moment: StageMoment; time: number }) {
+export function FormationMotionStage({ moment, time, focusId = null, onFocus }: {
+  moment: StageMoment;
+  time: number;
+  /** 只看这个人的走位线（点舞台上的人选中，点空白恢复）。 */
+  focusId?: number | null;
+  onFocus?: (id: number | null) => void;
+}) {
+  // 选中的人这一段不在走（或这一段没人走）时不调淡别人、不挂标签（审查建议 11）；标签和圆点上写的一致。
+  const focusMoving = focusId !== null && moment.moves.some((move) => move.id === focusId);
+  const focusDancer = focusMoving ? moment.dancers.find((dancer) => dancer.id === focusId) : undefined;
+  const focusLabel = focusDancer ? dancerMarkerLabel(focusDancer).inside : String(focusId);
   const [box, setBox] = useState({ width: 0, height: 0 });
   const side = Math.floor(Math.min(box.width, box.height));
   const reduceMotion = useReducedMotion();
@@ -110,10 +122,23 @@ export function FormationMotionStage({ moment, time }: { moment: StageMoment; ti
         <View style={[styles.stage, { width: side, height: side }]}>
           <Svg viewBox="0 0 100 100" style={StyleSheet.absoluteFill}>
             <FormationStageBackdrop />
-            {moment.moves.map((move) => (
-              <Line key={`path-${move.id}`} x1={move.from.x} y1={move.from.y} x2={move.to.x} y2={move.to.y}
-                stroke={STUDIO_COLORS.accent} strokeWidth="0.6" strokeDasharray="1.6 1.4" opacity={0.75} />
-            ))}
+            {moment.moves.map((move) => {
+              const faded = focusMoving && focusId !== move.id;
+              // 真实轨迹：每人用自己的颜色，看到的段实线、补的 / 可疑的段虚线；没有轨迹就是原来的蓝色虚直线。
+              if (move.path && move.path.length > 1) {
+                const owner = moment.dancers.find((dancer) => dancer.id === move.id);
+                const colour = owner ? dancerDisplayColor(owner) : STUDIO_COLORS.accent;
+                return trajectoryRuns(move.path).map((run, index) => (
+                  <Polyline key={`path-${move.id}-${index}`} points={run.points} fill="none" stroke={colour}
+                    strokeWidth={run.seen ? "0.8" : "0.5"} strokeDasharray={run.seen ? undefined : "1.2 1.2"}
+                    strokeLinejoin="round" strokeLinecap="round" opacity={faded ? 0.15 : 0.85} />
+                ));
+              }
+              return (
+                <Line key={`path-${move.id}`} x1={move.from.x} y1={move.from.y} x2={move.to.x} y2={move.to.y}
+                  stroke={STUDIO_COLORS.accent} strokeWidth="0.6" strokeDasharray="1.6 1.4" opacity={faded ? 0.15 : 0.75} />
+              );
+            })}
             {moment.phase === "empty" ? (
               <SvgText x="50" y="50" fontSize="4" fill={STUDIO_COLORS.muted} textAnchor="middle" fontWeight="600">
                 {tx("还没有队形")}
@@ -124,6 +149,25 @@ export function FormationMotionStage({ moment, time }: { moment: StageMoment; ti
             <StageDancer key={dancer.id} dancer={dancer} position={positions.get(dancer.id)!} side={side}
               dim={moment.phase === "before"} />
           ))}
+          {onFocus ? (
+            // 点人只看他的走位线，点空白恢复；圆点小、还在动，所以按最近的人判断，命中范围至少 44 点。
+            <Pressable accessibilityRole="button" accessibilityLabel={tx("点舞台上的人只看他的走位线")}
+              style={StyleSheet.absoluteFill}
+              onPress={(event) => {
+                const x = (event.nativeEvent.locationX / side) * 100;
+                const y = (event.nativeEvent.locationY / side) * 100;
+                const hit = dancerAtPoint(moment.dancers, x, y, side, DOT_RADIUS_RATIO * 100);
+                // 只能选这一段正在走的人：站定时没有线可看，不记一个看不见的选中（审查第 2 轮）。
+                const moving = hit !== null && moment.moves.some((move) => move.id === hit);
+                onFocus(!moving || hit === focusId ? null : hit);
+              }} />
+          ) : null}
+          {focusMoving && onFocus ? (
+            <Pressable accessibilityRole="button" accessibilityLabel={tx("只看 {0} 号的走位线，点一下恢复全部", focusLabel)}
+              onPress={() => onFocus(null)} style={styles.focusChip} hitSlop={8}>
+              <Text style={styles.focusChipText}>{tx("只看 {0} 号 ×", focusLabel)}</Text>
+            </Pressable>
+          ) : null}
           {moment.moves.length > 0 ? (
             // 要去的位置画在圆点上面：别人站在那里时也看得见，旁边带编号。
             <Svg pointerEvents="none" viewBox="0 0 100 100" style={StyleSheet.absoluteFill}>
@@ -172,11 +216,13 @@ export const MiniFormationStage = memo(function MiniFormationStage({ dancers }: 
 });
 
 /** 图例：时间条上的几种颜色，以及半透明的人是什么意思。只列当前用得上的。 */
-export function FormationLegend({ timeline }: { timeline: TimelineBlock[] }) {
+export function FormationLegend({ timeline, realPaths = false }: { timeline: TimelineBlock[]; realPaths?: boolean }) {
   const items: Array<[string, object]> = [[tx("站定"), { backgroundColor: STUDIO_COLORS.accentFill }]];
   if (timeline.some((block) => block.estimated)) items.push([tx("按时间推算的站定（手工队形）"), styles.blockEstimated]);
   if (timeline.some((block) => block.needsReview)) items.push([tx("待确认"), styles.blockReview]);
-  items.push([tx("换位"), styles.legendMove], [tx("空档：没有识别到站定的队形"), styles.legendGap]);
+  // 真实轨迹时两个队形之间整段都是换位，不再有"空档"。
+  items.push([tx("换位"), styles.legendMove]);
+  if (!realPaths) items.push([tx("空档：没有识别到站定的队形"), styles.legendGap]);
   const hasLost = timeline.some((block) => block.dancers.some((dancer) => dancer.trackingState === "lost"));
   return (
     <View style={styles.legend}>
@@ -207,6 +253,8 @@ export interface FormationTrackProps {
   tall?: boolean;
   /** 读屏用的名字，区分"视频"和"队形"两条。 */
   label?: string;
+  /** 有真实轨迹时，两个队形之间整段算换位（不显示空档）。 */
+  trajectories?: TrajectoryMap;
 }
 
 /** 队形块在屏幕上至少这么宽，再短的站定也看得见。 */
@@ -224,11 +272,11 @@ const LABEL_LANES = 3;
  * 全曲时间条：蓝色块是站定的队形，块前面的细线是换位，深色空白是没有识别到站定队形的空档；竖线是当前时刻。
  * 点一下跳到那里（点在块旁边会落到那个队形上），也可以按住拖动。
  */
-export function FormationTrack({ timeline, duration, time, onSeek, onStep, tall = false, label = tx("队形时间条") }: FormationTrackProps) {
+export function FormationTrack({ timeline, duration, time, onSeek, onStep, tall = false, label = tx("队形时间条"), trajectories }: FormationTrackProps) {
   const [width, setWidth] = useState(0);
   const trackRef = useRef<ViewInstance | null>(null);
   const drag = useRef({ startX: 0, moved: false });
-  const segments = useMemo(() => timelineSegments(timeline, duration), [timeline, duration]);
+  const segments = useMemo(() => timelineSegments(timeline, duration, trajectories), [timeline, duration, trajectories]);
   const px = (value: number) => (duration > 0 ? Math.max(0, Math.min(1, value / duration)) * width : 0);
   const lanes = useMemo(() => (tall && width > 0
     ? assignLabelLanes(timeline.map((block) => px((block.start + block.end) / 2)), LABEL_WIDTH_PX, LABEL_LANES) : []),
@@ -353,6 +401,8 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   laneLabelReview: { color: STUDIO_COLORS.warning },
+  focusChip: { position: "absolute", top: 6, right: 6, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 12, backgroundColor: "rgba(0,0,0,0.6)" },
+  focusChipText: { color: STUDIO_COLORS.text, fontSize: 12, fontWeight: "700" },
   legend: { flexDirection: "row", flexWrap: "wrap", columnGap: STUDIO_SPACE.sm, rowGap: 2 },
   legendItem: { flexDirection: "row", alignItems: "center", gap: 4 },
   legendSwatch: { width: 12, height: 10, borderRadius: 2 },

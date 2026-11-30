@@ -5,13 +5,14 @@
  * 预览出来以后的改错在 runCorrections.ts，预检分档在 precheckVerdict.ts。
  */
 import { analyzeSegmentDepths, buildAutoFormationAnalysisRun, mergeSimilarNeighbours } from "./autoFormationAnalysis";
-import { regularizeFormation } from "./formationShape";
+import { UNCERTAIN_WEIGHT, regularizeFormation } from "./formationShape";
+import { generateTemplate } from "./formationTemplates";
 import { estimateGroundPlane } from "./groundPlane";
 import { getDepthLayerForStageY } from "../utils/depthUncertainty";
 import type { IdentityLabel, IdentityPrecheck } from "./identity";
 import type { VideoDetectionResult } from "../native/videoDetection";
 import type { StageCalibration } from "../types";
-import type { Formation } from "../types/formation";
+import type { Formation, FormationReviewReason } from "../types/formation";
 import type { AutoFormationAnalysisRun, IdentityRunMeta, NativePoseAnalysisDiagnostics, NativePoseFrameDetection, NativePosePoint } from "../types/nativePose";
 import { type IdentityPrecheckTier } from "./precheckVerdict";
 import { IDENTITY_MIN_DETECTION_SCORE, buildIdentityPoseFrames, countLabelsBySource, fillUnlabelledByElimination } from "./identityFrames";
@@ -29,9 +30,14 @@ export const MAX_FORMATIONS = 80;
  */
 export const ANALYSIS_SAMPLE_FPS = 10;
 
+/** 被挡 / 蹲下（同段有干净帧补好的）、框高与脚点前后矛盾的人，配准时的权重。 */
+export const SHAKY_WEIGHT = 0.6;
+
 /**
- * 把每个队形吸附到规则形状上并写上形状名（一排就是一排，三角形就是三角形）；
- * 哪种都不像的保持原样，记作自由队形。只动位置，不动编号。
+ * 把每个队形吸附到标准队形模板上（formationTemplates.ts，居中到舞台正中）并写上形状名；只动位置，不动编号。
+ * 先把原始站位存进 rawDancers，再写吸附后的 dancers。最好的模板也不像的：dancers 保持原样，记作自由队形，
+ * 标「形状待确认」（reviewReasons 里 kind = "shape"，排在其它原因后面）。
+ * 位置不可靠的人（丢失、整段兜底）只降权（0.25），被挡 / 蹲下的降权（0.6），不再因为有把握的人少就整段不归整。
  */
 export function withRegularShapes(
   run: AutoFormationAnalysisRun,
@@ -40,6 +46,7 @@ export function withRegularShapes(
 ): AutoFormationAnalysisRun {
   const snapped = new Map<string, Formation["dancers"]>();
   const columnReview = new Map<string, boolean>();
+  const shapeReview = new Map<string, FormationReviewReason[]>();
   const segmentOf = new Map(run.segments.map((segment) => [segment.linkedFormationId, segment]));
   const sortedFrames = [...run.frames].sort((a, b) => a.timestamp - b.timestamp);
   const tall = referenceHeights(sortedFrames);
@@ -53,12 +60,12 @@ export function withRegularShapes(
     const depth = analyzed ? analyzed.relDepths : new Map<number, number>();
     const far = analyzed ? analyzed.groundDepths : new Map<number, number>();
     const heightDisagreeIds = analyzed ? analyzed.heightDisagreeIds : new Set<number>();
+    // 原始识别站位（已经归整过的结果再跑一次时用它，不在吸附后的站位上再吸附）。
+    const raw = (formation.rawDancers ?? formation.dancers).map((dancer) => ({ ...dancer }));
     if (segment?.stacked) {
-      // 一路纵队：所有人排在同一条前后线上，按离镜头远近排。看得见的人用纵队里的脚点；被挡住的人用纵队散开后
+      // 一路纵队：所有人排成标准一列（居中），按离镜头远近排。看得见的人用纵队里的脚点；被挡住的人用纵队散开后
       // （或排成纵队前）几秒内第一次露面、而且就站在这条线附近时的脚点倒推（用户在纵队前后点过名，编号是可靠的）。
       // 推不出来的人排在最后，整个队形标待确认。
-      const seen = formation.dancers.filter((dancer) => dancer.trackingState !== "lost");
-      const line = seen.length > 0 ? seen.reduce((sum, dancer) => sum + dancer.x, 0) / seen.length : 50;
       const feet = columnFeet(run.frames, segment.startTime, segment.endTime, formation.dancers.map((dancer) => dancer.id));
       const known = formation.dancers.filter((dancer) => feet.has(dancer.id));
       const unknown = formation.dancers.filter((dancer) => !feet.has(dancer.id)).sort((a, b) => a.id - b.id);
@@ -66,24 +73,27 @@ export function withRegularShapes(
         ...[...known].sort((a, b) => feet.get(b.id)! - feet.get(a.id)! || a.id - b.id),
         ...unknown,
       ];
-      const step = Math.min(12, 60 / Math.max(1, order.length - 1));
-      const front = 50 + (step * (order.length - 1)) / 2;
+      // 标准一列（居中 x = 50），从前到后按 order 占槽位。
+      const slots = generateTemplate(`column-${order.length}`, order.length) ?? [];
       const dancers = formation.dancers.map((dancer) => {
-        const y = front - step * order.findIndex((item) => item.id === dancer.id);
-        return { ...dancer, x: line, y, depthLayer: getDepthLayerForStageY(y) };
+        const slot = slots[order.findIndex((item) => item.id === dancer.id)] ?? { x: 50, y: 50 };
+        return { ...dancer, x: slot.x, y: slot.y, depthLayer: getDepthLayerForStageY(slot.y) };
       });
       snapped.set(formation.formationId, dancers);
       columnReview.set(formation.formationId, unknown.length > 0);
       return {
-        ...formation, dancers, shape: "column" as const, shapeRows: order.map(() => 1),
+        ...formation, rawDancers: raw, dancers, shape: "column" as const, shapeRows: order.map(() => 1),
+        templateId: `column-${order.length}`,
         needsReview: unknown.length > 0, name: `队形 ${index + 1} · 一列`,
       };
     }
-    // R-12 + C-08 归整分级跳过：只把没检测到（lost）或全段无干净帧兜底（whole / wholeDancerIds）的异常舞者标进 uncertain；
-    // 已由同段干净帧补好的人站位可靠，不标 uncertain。确定人数 < max(3, expectedPeople - 1) 时跳过归整退回自由队形。
+    // 位置不可靠：没检测到（lost）或全段无干净帧兜底（whole / wholeDancerIds）→ 0.25；
+    // 被挡 / 蹲下但同段干净帧补好了、框高与脚点前后矛盾 → 0.6。
     const flaggedIds = new Set<number>();
+    const shakyIds = new Set<number>(heightDisagreeIds);
     for (const reason of segment?.reviewReasons ?? []) {
       if (reason.kind !== "occluded" && reason.kind !== "posture") continue;
+      for (const id of reason.dancerIds) shakyIds.add(id);
       if (Array.isArray(reason.wholeDancerIds)) {
         for (const id of reason.wholeDancerIds) flaggedIds.add(id);
       } else if (reason.whole) {
@@ -92,27 +102,29 @@ export function withRegularShapes(
     }
     const isUncertain = (dancer: Formation["dancers"][number]) =>
       dancer.trackingState === "lost" || flaggedIds.has(dancer.id);
-    const sureCount = formation.dancers.filter((dancer) => !isUncertain(dancer)).length;
-    const expectedPeople = segment?.expectedPeople ?? run.expectedPeople ?? formation.dancers.length;
-    if (sureCount < formation.dancers.length && sureCount < Math.max(3, expectedPeople - 1)) {
-      const dancers = formation.dancers.map((dancer) => ({
-        ...dancer,
-        depthLayer: getDepthLayerForStageY(dancer.y),
-        ...(heightDisagreeIds.has(dancer.id) ? { depthUncertain: true } : {}),
-      }));
-      snapped.set(formation.formationId, dancers);
-      return { ...formation, dancers, shape: "free" as const, shapeRows: [], name: `队形 ${index + 1} · 自由队形` };
-    }
-    const { shape, rows, label, points } = regularizeFormation(
-      formation.dancers, isUncertain, (dancer) => depth.get(dancer.id),
-      (dancer) => far.get(dancer.id), analyzed?.rowOptions);
+    const { shape, rows, label, points, templateId, confident } = regularizeFormation(
+      raw, isUncertain, (dancer) => depth.get(dancer.id),
+      (dancer) => far.get(dancer.id), {
+        ...(analyzed?.rowOptions ?? {}),
+        weight: (dancer) => isUncertain(dancer as Formation["dancers"][number]) ? UNCERTAIN_WEIGHT
+          : shakyIds.has(dancer.id) ? SHAKY_WEIGHT : 1,
+      });
     const dancers = points.map((dancer) => ({
       ...dancer,
       depthLayer: getDepthLayerForStageY(dancer.y),
       ...(heightDisagreeIds.has(dancer.id) ? { depthUncertain: true } : {}),
     }));
     snapped.set(formation.formationId, dancers);
-    return { ...formation, dancers, shape, shapeRows: rows, name: `队形 ${index + 1} · ${label}` };
+    if (!confident && raw.length >= 2) {
+      const shapeReason: FormationReviewReason = { kind: "shape", dancerIds: raw.map((dancer) => dancer.id).sort((a, b) => a - b) };
+      const reasons = [...(formation.reviewReasons ?? []).filter((reason) => reason.kind !== "shape"), shapeReason];
+      shapeReview.set(formation.formationId, reasons);
+      return {
+        ...formation, rawDancers: raw, dancers, shape, shapeRows: rows, templateId,
+        needsReview: true, reviewReasons: reasons, name: `队形 ${index + 1} · ${label}`,
+      };
+    }
+    return { ...formation, rawDancers: raw, dancers, shape, shapeRows: rows, templateId, name: `队形 ${index + 1} · ${label}` };
   });
   return {
     ...run,
@@ -120,7 +132,12 @@ export function withRegularShapes(
     segments: run.segments.map((segment) => {
       const dancers = snapped.get(segment.linkedFormationId);
       const review = columnReview.get(segment.linkedFormationId);
-      return dancers ? { ...segment, dancers, ...(review !== undefined ? { needsReview: review } : {}) } : segment;
+      const shapeReasons = shapeReview.get(segment.linkedFormationId);
+      return dancers ? {
+        ...segment, dancers,
+        ...(review !== undefined ? { needsReview: review } : {}),
+        ...(shapeReasons ? { needsReview: true, reviewReasons: shapeReasons } : {}),
+      } : segment;
     }),
   };
 }

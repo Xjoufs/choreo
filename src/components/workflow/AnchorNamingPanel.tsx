@@ -385,6 +385,7 @@ export function describeAnchorReason(reason: AnchorReason | undefined): string |
       : tx("{0}–{1} 有舞者交叉走位，这一刻刚分开，请确认谁是谁。", from, to);
   }
   if (reason.kind === "after-missing") return tx("{0}–{1} 有人没认清，这一刻大家都看得到，点一下接上编号。", from, to);
+  if (reason.kind === "after-crowding") return tx("{0}–{1} 有人挤在一起或被挡住，这一刻大家分开了，请确认谁是谁。", from, to);
   return tx("{0}–{1} 隔得比较久还没点过名，点一下这一刻能减少后面认串。", from, to);
 }
 

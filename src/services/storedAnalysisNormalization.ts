@@ -334,7 +334,7 @@ export function normalizeReviewReasons(value: unknown): FormationReviewReason[] 
 
   for (const item of value) {
     const rec = asRecord(item);
-    if (rec.kind !== "occluded" && rec.kind !== "posture" && rec.kind !== "renumbered") continue;
+    if (rec.kind !== "occluded" && rec.kind !== "posture" && rec.kind !== "renumbered" && rec.kind !== "shape") continue;
     if (!Array.isArray(rec.dancerIds)) continue;
     const ids = [...new Set(rec.dancerIds.filter(isValidId))];
     if (ids.length === 0) continue;
@@ -352,6 +352,7 @@ export function normalizeReviewReasons(value: unknown): FormationReviewReason[] 
     }
     bucket.entryCount += 1;
     for (const id of ids) bucket.dancerIds.add(id);
+    if (rec.kind === "shape") continue;
     if (rec.kind === "renumbered") {
       if (typeof rec.time === "number" && Number.isFinite(rec.time) && rec.time >= 0) {
         bucket.time = bucket.time === undefined ? rec.time : Math.min(bucket.time, rec.time);
@@ -381,7 +382,7 @@ export function normalizeReviewReasons(value: unknown): FormationReviewReason[] 
       .filter((id) => bucket.dancerIds.has(id))
       .sort((a, b) => a - b);
     const reason: FormationReviewReason = { kind, dancerIds };
-    if (kind === "renumbered") {
+    if (kind === "renumbered" || kind === "shape") {
       if (bucket.time !== undefined) reason.time = bucket.time;
       out.push(reason);
       continue;

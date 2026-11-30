@@ -4,6 +4,7 @@
  */
 import type { AutoFormationSegment, NativePoseFrameDetection, NativePosePerson, NativePosePoint } from "../types/nativePose";
 import { median } from "../utils/collections";
+import { BODY_LENGTH_TO_HEIGHT_RATIO, bodyLengthOf, estimatedHeightOf } from "./bodyPoints";
 import { IDENTITY_MIN_DETECTION_SCORE, OVERLAP_FOOT_THRESHOLD, foregroundOverlapOf } from "./identityFrames";
 
 // ── 新增门限常量（按「人高 + 秒」归一，附 contemporary-piece.dance 标定依据） ──
@@ -201,16 +202,19 @@ export function stableBoxHeightDepths(
     for (const person of frame.persons) {
       const id = person.targetDancerId;
       if (id === undefined || person.trackingState === "lost" || !person.bbox) continue;
-      const h = person.bbox.y2 - person.bbox.y1;
+      const bodyLen = bodyLengthOf(person);
+      const boxH = person.bbox.y2 - person.bbox.y1;
       const w = person.bbox.x2 - person.bbox.x1;
+      const h = bodyLen !== null ? bodyLen * BODY_LENGTH_TO_HEIGHT_RATIO : boxH;
       if (!(h > 0) || !(w > 0)) continue;
       const refH = tall?.get(frame)?.get(id) ?? h;
       const ov = foregroundOverlapOf(person, frame);
+      const aspectOk = bodyLen !== null ? true : w / h <= BOX_HEIGHT_MAX_ASPECT;
       const eligible =
         ov <= OVERLAP_FOOT_THRESHOLD &&
         h / refH >= CROUCH_RATIO &&
         h <= BOX_HEIGHT_MAX_REF_RATIO * refH &&
-        w / h <= BOX_HEIGHT_MAX_ASPECT;
+        aspectOk;
       const list = series.get(id) ?? [];
       list.push({ h, eligible });
       series.set(id, list);
@@ -400,7 +404,7 @@ export function referenceHeights(sorted: NativePoseFrameDetection[]): ReferenceH
   for (const frame of sorted) {
     for (const person of frame.persons) {
       if (person.targetDancerId === undefined) continue;
-      const h = person.bbox.y2 - person.bbox.y1;
+      const h = estimatedHeightOf(person);
       if (!(h > 0)) continue;
       const list = series.get(person.targetDancerId) ?? [];
       list.push({ t: frame.timestamp, h });
@@ -442,7 +446,7 @@ export function crouchedDancers(
   if (!refHeights) return crouched;
   for (const person of frame.persons) {
     if (person.targetDancerId === undefined || person.trackingState === "lost" || !person.bbox) continue;
-    const h = person.bbox.y2 - person.bbox.y1;
+    const h = estimatedHeightOf(person);
     const refH = refHeights.get(person.targetDancerId);
     if (refH && refH > 0 && h > 0 && h / refH < CROUCH_RATIO) {
       crouched.add(person.targetDancerId);
@@ -451,7 +455,7 @@ export function crouchedDancers(
   return crouched;
 }
 
-/** 一帧全员中位姿态比（bbox 高 ÷ 参考身高）；没有人或无参考高时返回 1。 */
+/** 一帧全员中位姿态比（身高 ÷ 参考身高）；没有人或无参考高时返回 1。 */
 function framePostureRatio(
   frame: NativePoseFrameDetection,
   refHeights: Map<number, number> | undefined,
@@ -459,7 +463,7 @@ function framePostureRatio(
   const ratios: number[] = [];
   for (const person of frame.persons) {
     if (person.targetDancerId === undefined || person.trackingState === "lost" || !person.bbox) continue;
-    const h = person.bbox.y2 - person.bbox.y1;
+    const h = estimatedHeightOf(person);
     const refH = refHeights?.get(person.targetDancerId);
     if (refH && refH > 0 && h > 0) ratios.push(h / refH);
   }
@@ -663,7 +667,7 @@ export function frameMotionOf(
       const frame = sorted[k];
       for (const person of frame.persons) {
         if (person.targetDancerId === undefined || person.trackingState === "lost" || !person.bbox) continue;
-        const h = person.bbox.y2 - person.bbox.y1;
+        const h = estimatedHeightOf(person);
         const refH = tall.get(frame)?.get(person.targetDancerId) ?? h;
         if (!(h > 0) || !(refH > 0)) continue;
         const list = byId.get(person.targetDancerId) ?? [];

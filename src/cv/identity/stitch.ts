@@ -239,35 +239,129 @@ export function stitch(
   return { chains, candidates: cands.length, appearanceLinks, motionLinks };
 }
 
-/** 片段一头的中心与速度（人框中心，像素 / 秒）；检测太少时速度为 0。 */
+function quantileOf(values: number[], q: number): number {
+  const sorted = values.slice().sort((a, b) => a - b);
+  const at = (sorted.length - 1) * q;
+  const lo = Math.floor(at);
+  const hi = Math.ceil(at);
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (at - lo);
+}
+
+interface EdgeMotion {
+  x: number;
+  y: number;
+  t: number;
+  h: number;
+  refH: number;
+  bodyLen: number;
+  vx: number;
+  vy: number;
+}
+
+/**
+ * 片段一头的干净锚点、速度（人框中心，像素 / 秒）与特征身高：
+ * - ORU：优先跳过端点处至多 cleanEdgeLookback 帧重叠框，避免遮挡合并框拉偏外推起点与速度；
+ * - 特征身高：优先取端点附近 10 帧的髋到踝长度中位数，无关键点时取干净帧的低分位（heightQuantile）框高。
+ */
 function edgeMotion(
   ctx: AppearanceContext,
   refs: Int32Array,
   atEnd: boolean,
   samples: number,
-): { x: number; y: number; h: number; vx: number; vy: number } {
-  const { bbox, pts, detPos } = ctx;
+  cleanEdgeLookback: number,
+  heightQuantile: number,
+): EdgeMotion {
+  const { bbox, pts, detPos, overlapped, bodyLength } = ctx;
   const centre = (g: number) => [(bbox[g * 4] + bbox[g * 4 + 2]) / 2, (bbox[g * 4 + 1] + bbox[g * 4 + 3]) / 2];
-  const edge = atEnd ? refs[refs.length - 1] : refs[0];
+
+  // ORU：从端点向内寻找最近一帧非重叠检测作为外推锚点
+  let anchorIdx = atEnd ? refs.length - 1 : 0;
+  if (cleanEdgeLookback > 0) {
+    const maxShift = Math.min(cleanEdgeLookback, refs.length - 1);
+    for (let shift = 0; shift <= maxShift; shift += 1) {
+      const idx = atEnd ? refs.length - 1 - shift : shift;
+      if (!overlapped[refs[idx]]) {
+        anchorIdx = idx;
+        break;
+      }
+    }
+  }
+  const edge = refs[anchorIdx];
   const [x, y] = centre(edge);
+  const t = pts[detPos[edge]];
   const h = bbox[edge * 4 + 3] - bbox[edge * 4 + 1];
-  const n = Math.min(samples, refs.length);
-  if (n < 2) return { x, y, h, vx: 0, vy: 0 };
-  const other = atEnd ? refs[refs.length - n] : refs[n - 1];
-  const dt = Math.abs(pts[detPos[edge]] - pts[detPos[other]]);
-  if (dt <= 1e-6) return { x, y, h, vx: 0, vy: 0 };
-  const [ox, oy] = centre(other);
-  // 速度一律按时间正向（从早到晚）
-  const vx = atEnd ? (x - ox) / dt : (ox - x) / dt;
-  const vy = atEnd ? (y - oy) / dt : (oy - y) / dt;
-  return { x, y, h, vx, vy };
+
+  // 身高弱线索：端点附近至多 10 帧（优先干净帧）
+  const heightSpan = Math.min(10, refs.length);
+  const cleanBody: number[] = [];
+  const allBody: number[] = [];
+  const cleanH: number[] = [];
+  const allH: number[] = [];
+  for (let i = 0; i < heightSpan; i += 1) {
+    const g = refs[atEnd ? refs.length - 1 - i : i];
+    const gh = bbox[g * 4 + 3] - bbox[g * 4 + 1];
+    allH.push(gh);
+    if (!overlapped[g]) cleanH.push(gh);
+    const bl = bodyLength[g];
+    if (Number.isFinite(bl) && bl > 0) {
+      allBody.push(bl);
+      if (!overlapped[g]) cleanBody.push(bl);
+    }
+  }
+  const bodyPool = cleanBody.length > 0 ? cleanBody : allBody;
+  const hPool = cleanH.length > 0 ? cleanH : allH;
+  const bodyLen = bodyPool.length > 0 ? quantileOf(bodyPool, 0.5) : NaN;
+  const refH = hPool.length > 0 ? quantileOf(hPool, heightQuantile) : h;
+
+  // 速度一律按时间正向（从早到晚）；从 anchorIdx 向段内取 samples 步（尽量避开重叠框）
+  let vx = 0;
+  let vy = 0;
+  const available = atEnd ? anchorIdx + 1 : refs.length - anchorIdx;
+  const n = Math.min(samples, available);
+  if (n >= 2) {
+    let otherIdx = atEnd ? anchorIdx - (n - 1) : anchorIdx + (n - 1);
+    if (cleanEdgeLookback > 0 && overlapped[refs[otherIdx]]) {
+      // 尽量找邻近非重叠帧
+      for (let step = 1; step < n - 1; step += 1) {
+        const cand = atEnd ? otherIdx + step : otherIdx - step;
+        if (!overlapped[refs[cand]]) {
+          otherIdx = cand;
+          break;
+        }
+      }
+    }
+    const other = refs[otherIdx];
+    const dt = Math.abs(t - pts[detPos[other]]);
+    if (dt > 1e-6) {
+      const [ox, oy] = centre(other);
+      vx = atEnd ? (x - ox) / dt : (ox - x) / dt;
+      vy = atEnd ? (y - oy) / dt : (oy - y) / dt;
+    }
+  }
+  return { x, y, t, h, refH, bodyLen, vx, vy };
+}
+
+function speedFactor(speed: number, minSpeed: number): number {
+  const lo = minSpeed * 0.3;
+  if (speed <= lo) return 0;
+  if (speed >= minSpeed) return 1;
+  return (speed - lo) / (minSpeed - lo);
+}
+
+function vectorAngleNorm(ax: number, ay: number, bx: number, by: number): number {
+  const ma = Math.hypot(ax, ay);
+  const mb = Math.hypot(bx, by);
+  if (!(ma > 1e-9) || !(mb > 1e-9)) return 0;
+  const cos = Math.max(-1, Math.min(1, (ax * bx + ay * by) / (ma * mb)));
+  return Math.acos(cos) / Math.PI;
 }
 
 /**
- * 主模型的运动预测接续（不用颜色）：按片段末尾的速度往前推、按下一段开头的速度往回推，
- * 两个预测与实际位置的平均误差（以人框高度计）就是这条候选的代价。从代价最小的开始接，
- * 只有在误差不超过 base + perSecond × 断开秒数、并且比共用一头的其他候选都近 margin 以上时才接；
- * 有歧义（两个人都可能）就不接，留给后面的规则或颜色补号。
+ * 主模型的运动预测接续（不用颜色）：
+ * - ORU：按遮挡前/后干净锚点的速度往前/往回外推，取两个预测的平均误差（以人框高度计）；
+ * - OCM：比较断开前速度 vA、跨段连线速度 vBridge、断开后速度 vB 的方向夹角，交叉处按原方向接续，拒绝反向折返；
+ * - 身高弱线索：有关键点时用髋到踝长度，无关键点时用低分位框高，权重较小仅在位置相近时辅助消歧。
+ * 从总代价最小的开始接，超过门限或与共用一头的次优候选差值不足 margin 则不接。
  */
 function predictedMotionLinks(
   ctx: AppearanceContext,
@@ -282,16 +376,23 @@ function predictedMotionLinks(
   accept: (c: StitchCandidate) => boolean,
   M: MotionLinkParams,
 ): number {
-  const ends = new Map<number, ReturnType<typeof edgeMotion>>();
-  const starts = new Map<number, ReturnType<typeof edgeMotion>>();
+  const cleanLookback = M.cleanEdgeLookback ?? 0;
+  const heightQ = M.heightQuantile ?? 0.25;
+  const ocmWeight = M.ocmWeight ?? 0;
+  const ocmMinSpeed = M.ocmMinSpeed ?? 0.25;
+  const ocmMaxOppositeCos = M.ocmMaxOppositeCos ?? -1;
+  const heightWeight = M.heightWeight ?? 0;
+
+  const ends = new Map<number, EdgeMotion>();
+  const starts = new Map<number, EdgeMotion>();
   const endOf = (t: number) => {
     let m = ends.get(t);
-    if (!m) ends.set(t, (m = edgeMotion(ctx, tracklets[t], true, M.velocitySamples)));
+    if (!m) ends.set(t, (m = edgeMotion(ctx, tracklets[t], true, M.velocitySamples, cleanLookback, heightQ)));
     return m;
   };
   const startOf = (t: number) => {
     let m = starts.get(t);
-    if (!m) starts.set(t, (m = edgeMotion(ctx, tracklets[t], false, M.velocitySamples)));
+    if (!m) starts.set(t, (m = edgeMotion(ctx, tracklets[t], false, M.velocitySamples, cleanLookback, heightQ)));
     return m;
   };
   const cost = new Float64Array(cands.length).fill(Infinity);
@@ -302,32 +403,95 @@ function predictedMotionLinks(
     if (gap > M.maxGap + 1e-9) continue;
     const a = endOf(c.e);
     const b = startOf(c.s);
+    const dt = b.t - a.t;
+    if (!(dt > 1e-6)) continue;
     const h = Math.max(a.h, b.h, 1e-6);
-    const clamp = (vx: number, vy: number) => {
+    const clamp = (vx: number, vy: number): [number, number] => {
       const speed = Math.hypot(vx, vy) / h;
       const k = speed > M.maxSpeed ? M.maxSpeed / speed : 1;
       return [vx * k, vy * k];
     };
     const [avx, avy] = clamp(a.vx, a.vy);
     const [bvx, bvy] = clamp(b.vx, b.vy);
-    const forward = Math.hypot(a.x + avx * gap - b.x, a.y + avy * gap - b.y);
-    const backward = Math.hypot(b.x - bvx * gap - a.x, b.y - bvy * gap - a.y);
-    cost[ci] = (forward + backward) / 2 / h;
+    const forward = Math.hypot(a.x + avx * dt - b.x, a.y + avy * dt - b.y);
+    const backward = Math.hypot(b.x - bvx * dt - a.x, b.y - bvy * dt - a.y);
+    let total = (forward + backward) / 2 / h;
+
+    // OCM：方向一致性（vA、跨段方向 vBridge、vB），按速度平滑加权以覆盖中速交叉（0.10–0.25 人高/秒）
+    if (ocmWeight > 0 || ocmMaxOppositeCos > -1) {
+      const speedA = Math.hypot(avx, avy) / h;
+      const speedB = Math.hypot(bvx, bvy) / h;
+      const bdx = (b.x - a.x) / dt;
+      const bdy = (b.y - a.y) / dt;
+      const speedBridge = Math.hypot(bdx, bdy) / h;
+      const wA = speedFactor(speedA, ocmMinSpeed);
+      const wB = speedFactor(speedB, ocmMinSpeed);
+      const wBr = speedFactor(speedBridge, ocmMinSpeed);
+      if (wA >= 0.5 && wB >= 0.5 && ocmMaxOppositeCos > -1) {
+        const cosAB = (avx * bvx + avy * bvy) / (Math.hypot(avx, avy) * Math.hypot(bvx, bvy));
+        if (cosAB < ocmMaxOppositeCos) continue;
+      }
+      if (ocmWeight > 0) {
+        let angleSum = 0;
+        let weightSum = 0;
+        if (wA > 0 && wBr > 0) {
+          const w = Math.min(wA, wBr);
+          angleSum += w * vectorAngleNorm(avx, avy, bdx, bdy);
+          weightSum += w;
+        }
+        if (wB > 0 && wBr > 0) {
+          const w = Math.min(wB, wBr);
+          angleSum += w * vectorAngleNorm(bdx, bdy, bvx, bvy);
+          weightSum += w;
+        }
+        if (wA > 0 && wB > 0) {
+          const w = Math.min(wA, wB);
+          angleSum += w * vectorAngleNorm(avx, avy, bvx, bvy);
+          weightSum += w;
+        }
+        if (weightSum > 0) total += ocmWeight * (angleSum / weightSum);
+      }
+    }
+
+    // 身高弱线索：优先髋到踝长度，无关键点时用低分位框高
+    if (heightWeight > 0) {
+      if (Number.isFinite(a.bodyLen) && Number.isFinite(b.bodyLen) && a.bodyLen > 0 && b.bodyLen > 0) {
+        total += heightWeight * Math.abs(a.bodyLen - b.bodyLen) / Math.max(a.bodyLen, b.bodyLen, 1e-6);
+      } else {
+        total += heightWeight * Math.abs(a.refH - b.refH) / Math.max(a.refH, b.refH, 1e-6);
+      }
+    }
+
+    cost[ci] = total;
   }
   const order: number[] = [];
   for (let ci = 0; ci < cands.length; ci += 1) if (Number.isFinite(cost[ci])) order.push(ci);
   order.sort((p, q) => cost[p] - cost[q] || p - q);
   let links = 0;
-  for (const ci of order) {
-    const c = cands[ci];
-    if (nxt[c.e] >= 0 || prv[c.s] >= 0) continue;
-    const gap = start[c.s] - end[c.e];
-    if (cost[ci] > M.base + M.perSecond * gap + 1e-9) continue;
-    let rival = Infinity;
-    for (const oi of byE[c.e]) if (oi !== ci && prv[cands[oi].s] < 0) rival = Math.min(rival, cost[oi]);
-    for (const oi of byS[c.s]) if (oi !== ci && nxt[cands[oi].e] < 0) rival = Math.min(rival, cost[oi]);
-    if (rival - cost[ci] < M.margin) continue;
-    if (accept(c)) links += 1;
+  // 先接长片段（两端均 ≥ 3 帧），单/双帧噪点不作为长片段的阻挡对手；再接剩余片段。
+  const isSubstantial = (t: number) => tracklets[t].length >= 3;
+  for (const pass of [0, 1]) {
+    for (const ci of order) {
+      const c = cands[ci];
+      if (nxt[c.e] >= 0 || prv[c.s] >= 0) continue;
+      const bothSubstantial = isSubstantial(c.e) && isSubstantial(c.s);
+      if (pass === 0 && !bothSubstantial) continue;
+      const gap = start[c.s] - end[c.e];
+      if (cost[ci] > M.base + M.perSecond * gap + 1e-9) continue;
+      let rival = Infinity;
+      for (const oi of byE[c.e]) {
+        if (oi === ci || prv[cands[oi].s] >= 0) continue;
+        if (pass === 0 && !isSubstantial(cands[oi].s)) continue;
+        rival = Math.min(rival, cost[oi]);
+      }
+      for (const oi of byS[c.s]) {
+        if (oi === ci || nxt[cands[oi].e] >= 0) continue;
+        if (pass === 0 && !isSubstantial(cands[oi].e)) continue;
+        rival = Math.min(rival, cost[oi]);
+      }
+      if (rival - cost[ci] < M.margin) continue;
+      if (accept(c)) links += 1;
+    }
   }
   return links;
 }

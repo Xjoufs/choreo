@@ -19,6 +19,8 @@ import {
   type TimelineBlock,
 } from "../cv/formationTimeline";
 import { mirrorTimeline } from "../cv/mirrorView";
+import { buildTrajectories, mirrorTrajectories } from "../cv/realTrajectories";
+import { formationsForView, useProjectViewFlag } from "../hooks/useProjectViewFlag";
 import { useMirrorView } from "../hooks/useMirrorView";
 import { WIDE_MAX_WIDTH } from "../utils/screenLayout";
 import { advanceStageClock } from "../utils/stageClock";
@@ -55,11 +57,15 @@ export default function FormationSyncScreen() {
   const [stageTime, setStageTime] = useState(editor.currentTime);
   const [stagePlaying, setStagePlaying] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
-  // 窄屏（< 400pt）顶栏只留返回、页签和 …；"镜像""看说明"收进 … 菜单（设计稿 M-08、R-24）。
+  // 窄屏（< 680pt，手机都算）顶栏只留返回、页签和 …；开关和"看说明"收进 … 菜单（设计稿 M-08、R-24、第四节）。
   const [menuOpen, setMenuOpen] = useState(false);
   const [mirrored, setMirrored] = useMirrorView(choreo.projectId);
   const layout = useScreenLayout();
-  const narrowHeader = layout.width > 0 && layout.width < 400;
+  // 顶栏放不下镜像、原始站位、直线走位三个开关：手机宽度都收进「…」菜单（设计稿第四节）。
+  const narrowHeader = layout.width > 0 && layout.width < 680;
+  const [rawView, setRawView] = useProjectViewFlag("raw", choreo.projectId);
+  const [straightPaths, setStraightPaths] = useProjectViewFlag("straight", choreo.projectId);
+  const [focusId, setFocusId] = useState<number | null>(null);
   const [videoBodyHeight, setVideoBodyHeight] = useState(0);
   const [gridBox, setGridBox] = useState({ width: 0, height: 0 });
   /** 联动时最近一次跳转：视频回报的时间追上之前，舞台先显示目标。 */
@@ -72,17 +78,32 @@ export default function FormationSyncScreen() {
 
   const preview = choreo.reviewSource === "preview" && choreo.analysisPreview && choreo.analysisPreview.formations.length > 0
     ? choreo.analysisPreview : null;
-  const formations = preview ? preview.formations : choreo.choreography.formations;
-  const holds = (preview ?? choreo.autoAnalysis)?.segments;
+  const storedFormations = preview ? preview.formations : choreo.choreography.formations;
+  const run = preview ?? choreo.autoAnalysis;
+  const holds = run?.segments;
+  // 「原始站位」：识别到的站位（手动改过的队形仍是你改的）；没有任何原始站位的项目不出这个开关。
+  const hasRaw = storedFormations.some((formation) => Boolean(formation.rawDancers));
+  const showRaw = rawView && hasRaw;
+  const formations = useMemo(() => formationsForView(storedFormations, showRaw), [storedFormations, showRaw]);
   const sourceTimeline = useMemo(() => buildFormationTimeline(formations, holds), [formations, holds]);
   // 镜像只翻这一处：舞台、换位路径、一览小图都从时间线来，左右就和翻过来的视频一致。
   const timeline = useMemo(() => mirrorTimeline(sourceTimeline, mirrored), [sourceTimeline, mirrored]);
+  // 真实走位：从逐帧识别结果现算；手工项目没有逐帧数据，不出「直线走位」开关，照旧直线。
+  const hasFrames = Boolean(run && Array.isArray(run.frames) && run.frames.length > 1);
+  const realPaths = hasFrames && !straightPaths;
+  // 轨迹只按存着的队形算一次：切「原始站位」时端点由时间线重新分摊，切「镜像」只在外面翻一层（审查建议 2）。
+  const baseTrajectories = useMemo(() => (realPaths && run ? buildTrajectories(run, storedFormations, choreo.calibration) : undefined),
+    [realPaths, run, storedFormations, choreo.calibration]);
+  const trajectories = useMemo(() => (baseTrajectories ? mirrorTrajectories(baseTrajectories, mirrored) : undefined),
+    [baseTrajectories, mirrored]);
+  // 点人只看他的线：换项目、换页签、换回直线时清掉。
+  useEffect(() => { setFocusId(null); }, [choreo.projectId, tab, realPaths]);
   const videoDuration = choreo.videoInfo?.duration ?? choreo.videoMetadata?.duration;
   const duration = timelineDuration(timeline, videoDuration);
   const speed = editor.playbackSpeed > 0 ? editor.playbackSpeed : 1;
 
   const time = linked ? linkedDisplayTime(editor.currentTime, pendingSeek.current, Date.now()) : stageTime;
-  const moment = useMemo(() => stageAtTime(timeline, time), [timeline, time]);
+  const moment = useMemo(() => stageAtTime(timeline, time, trajectories), [timeline, time, trajectories]);
 
   useEffect(() => {
     if (linked || !stagePlaying) return undefined;
@@ -220,7 +241,7 @@ export default function FormationSyncScreen() {
           ) : null}
           <View style={styles.sideTrack}>
             <FormationTrack label={tx("视频时间条")} timeline={timeline} duration={duration} time={editor.currentTime}
-              onSeek={videoPlayable ? seekVideo : undefined} />
+              onSeek={videoPlayable ? seekVideo : undefined} trajectories={trajectories} />
           </View>
         </View>
       ) : null}
@@ -247,6 +268,22 @@ export default function FormationSyncScreen() {
       {relinkButton}
     </View>
   ) : null;
+  // 顶栏 / 菜单里的"怎么看"开关（设计稿第四节）。一览页签不出「直线走位」；没有的东西不出开关。
+  const viewToggles: Array<{ key: string; label: string; on: boolean; set: (on: boolean) => void; icon: "columns" | "layers" | "minus"; a11yOn: string; a11yOff: string }> = [
+    { key: "mirror", label: tx("镜像"), on: mirrored, set: setMirrored, icon: "columns",
+      a11yOn: tx("镜像已打开：视频和队形左右翻转，点一下恢复"), a11yOff: tx("镜像已关闭：点一下把视频和队形一起左右翻转") },
+    ...(hasRaw ? [{ key: "raw", label: tx("原始站位"), on: showRaw, set: setRawView, icon: "layers" as const,
+      a11yOn: tx("原始站位已打开：正在显示识别到的原始站位，点一下切回标准队形"),
+      a11yOff: tx("原始站位已关闭：正在显示标准队形，点一下看识别到的原始站位") }] : []),
+    ...(hasFrames && tab === "sync" ? [{ key: "straight", label: tx("直线走位"), on: straightPaths, set: setStraightPaths, icon: "minus" as const,
+      a11yOn: tx("直线走位已打开：正在用直线显示走位，点一下切回实际走位"),
+      a11yOff: tx("直线走位已关闭：正在显示视频里的实际走位，点一下换成直线") }] : []),
+  ];
+  const badges = [
+    ...(mirrored ? [tx("镜像")] : []),
+    ...(showRaw ? [tx("原始站位")] : []),
+    ...(hasFrames && straightPaths && tab === "sync" ? [tx("直线走位")] : []),
+  ];
   const stageHalf = (
     <View style={styles.half}>
       <Text accessibilityLiveRegion="polite" numberOfLines={2}
@@ -254,16 +291,25 @@ export default function FormationSyncScreen() {
         {describeMoment(moment)}
       </Text>
       <View>
-        <FormationMotionStage moment={moment} time={time} />
-        {/* 镜像收进 … 菜单以后容易忘：开着时舞台角上标一下。 */}
-        {mirrored ? <View pointerEvents="none" style={styles.mirrorBadge}><Text style={styles.mirrorBadgeText}>{tx("镜像")}</Text></View> : null}
+        <FormationMotionStage moment={moment} time={time} focusId={realPaths ? focusId : null}
+          onFocus={realPaths ? setFocusId : undefined} />
+        {/* 开关收进 … 菜单以后容易忘：开着的在舞台角上并排标一下。 */}
+        {badges.length > 0 ? (
+          <View pointerEvents="none" style={styles.badgeRow}>
+            {badges.map((label) => <View key={label} style={styles.mirrorBadge}><Text style={styles.mirrorBadgeText}>{label}</Text></View>)}
+          </View>
+        ) : null}
       </View>
       {showHelp ? (
         <View style={styles.help}>
-          <Text style={styles.note}>
-            {tx("队形之间的移动是按两个队形的站位算出来的直线走位（虚线是路径，带编号的空心圆是要去的位置），不是视频里每一步的实际轨迹。换位只画在下一个队形站定前的最后几秒；更早的空档里没有识别到站定的队形，舞台停在上一个队形。「镜像」把视频和队形一起左右翻转，像对着镜子跟跳；只改变显示，不改队形，这个项目会记住你的选择。")}
-          </Text>
-          <FormationLegend timeline={timeline} />
+          <ScrollView style={styles.helpScroll}>
+            <Text style={styles.note}>
+              {hasFrames
+                ? tx("识别出的常见队形会自动整理成标准队形（左右对称、间距相等、在舞台正中），手动改过的和自由队形保持原样；打开「原始站位」看识别到的原始站位。走位线是视频里每个人实际走的路：实线是看到的，虚线是被挡住时补的或不太确定的；点舞者只看他的线，点空白恢复。打开「直线走位」看简化的直线。「镜像」把视频和队形一起左右翻转。这些开关只改显示，这个项目会记住你的选择。")
+                : tx("队形之间的移动是按两个队形的站位算出来的直线走位（虚线是路径，带编号的空心圆是要去的位置），不是视频里每一步的实际轨迹。换位只画在下一个队形站定前的最后几秒；更早的空档里没有识别到站定的队形，舞台停在上一个队形。「镜像」把视频和队形一起左右翻转，像对着镜子跟跳；只改变显示，不改队形，这个项目会记住你的选择。")}
+            </Text>
+            <FormationLegend timeline={timeline} realPaths={realPaths} />
+          </ScrollView>
           <Pressable accessibilityRole="button" accessibilityLabel={tx("收起说明")} onPress={() => setShowHelp(false)}
             style={({ pressed }) => [styles.helpClose, pressed && { opacity: 0.7 }]}>
             <Text style={styles.helpCloseText}>{tx("收起说明")}</Text>
@@ -295,12 +341,14 @@ export default function FormationSyncScreen() {
             <Feather name="more-horizontal" size={20} color={STUDIO_COLORS.muted} />
           </Pressable>
         ) : <>
-        <Pressable accessibilityRole="switch" accessibilityState={{ checked: mirrored }}
-          accessibilityLabel={mirrored ? tx("镜像已打开：视频和队形左右翻转，点一下恢复") : tx("镜像已关闭：点一下把视频和队形一起左右翻转")}
-          style={[styles.mirrorToggle, mirrored && styles.mirrorToggleOn]} onPress={() => setMirrored(!mirrored)}>
-          <Feather name="columns" size={14} color={mirrored ? STUDIO_COLORS.text : STUDIO_COLORS.muted} />
-          <Text style={[styles.mirrorText, mirrored && styles.mirrorTextOn]}>{tx("镜像")}</Text>
-        </Pressable>
+        {viewToggles.map((toggle) => (
+          <Pressable key={toggle.key} accessibilityRole="switch" accessibilityState={{ checked: toggle.on }}
+            accessibilityLabel={toggle.on ? toggle.a11yOn : toggle.a11yOff}
+            style={[styles.mirrorToggle, toggle.on && styles.mirrorToggleOn]} onPress={() => toggle.set(!toggle.on)}>
+            <Feather name={toggle.icon} size={14} color={toggle.on ? STUDIO_COLORS.text : STUDIO_COLORS.muted} />
+            <Text style={[styles.mirrorText, toggle.on && styles.mirrorTextOn]}>{toggle.label}</Text>
+          </Pressable>
+        ))}
         <Pressable accessibilityRole="button" accessibilityLabel={showHelp ? tx("收起说明") : tx("看说明")}
           accessibilityState={{ expanded: showHelp }} style={styles.headerIcon} onPress={() => setShowHelp((value) => !value)}>
           <Feather name={showHelp ? "x" : "help-circle"} size={20} color={STUDIO_COLORS.muted} />
@@ -309,15 +357,20 @@ export default function FormationSyncScreen() {
         {/* 菜单放在顶栏里、贴着顶栏下沿：不受安全区留白影响（审查 D-04）。 */}
         {narrowHeader && menuOpen ? (
           <View style={styles.headerMenu}>
-          <Pressable accessibilityRole="switch" accessibilityState={{ checked: mirrored }}
-            accessibilityLabel={mirrored ? tx("镜像已打开：视频和队形左右翻转，点一下恢复") : tx("镜像已关闭：点一下把视频和队形一起左右翻转")}
-            style={[styles.mirrorToggle, mirrored && styles.mirrorToggleOn]} onPress={() => { setMirrored(!mirrored); setMenuOpen(false); }}>
-            <Feather name="columns" size={14} color={mirrored ? STUDIO_COLORS.text : STUDIO_COLORS.muted} />
-            <Text style={[styles.mirrorText, mirrored && styles.mirrorTextOn]}>{tx("镜像")}</Text>
-          </Pressable>
+          {/* 竖排列表：每项一行，图标 + 文字 + 开 / 关。 */}
+          {viewToggles.map((toggle) => (
+            <Pressable key={toggle.key} accessibilityRole="switch" accessibilityState={{ checked: toggle.on }}
+              accessibilityLabel={toggle.on ? toggle.a11yOn : toggle.a11yOff}
+              style={styles.menuRow} onPress={() => { toggle.set(!toggle.on); setMenuOpen(false); }}>
+              <Feather name={toggle.icon} size={16} color={toggle.on ? STUDIO_COLORS.text : STUDIO_COLORS.muted} />
+              <Text style={[styles.menuRowText, toggle.on && styles.mirrorTextOn]}>{toggle.label}</Text>
+              <Text style={styles.menuRowState}>{toggle.on ? tx("开") : tx("关")}</Text>
+            </Pressable>
+          ))}
           <Pressable accessibilityRole="button" accessibilityLabel={showHelp ? tx("收起说明") : tx("看说明")}
-            accessibilityState={{ expanded: showHelp }} style={styles.headerIcon} onPress={() => { setShowHelp((value) => !value); setMenuOpen(false); }}>
-            <Feather name={showHelp ? "x" : "help-circle"} size={20} color={STUDIO_COLORS.muted} />
+            accessibilityState={{ expanded: showHelp }} style={styles.menuRow} onPress={() => { setShowHelp((value) => !value); setMenuOpen(false); }}>
+            <Feather name={showHelp ? "x" : "help-circle"} size={16} color={STUDIO_COLORS.muted} />
+            <Text style={styles.menuRowText}>{showHelp ? tx("收起说明") : tx("看说明")}</Text>
           </Pressable>
           </View>
         ) : null}
@@ -338,7 +391,7 @@ export default function FormationSyncScreen() {
             <View style={styles.sideRow}>
               {hasVideoSource && !linked ? <Text style={styles.sideTag}>{tx("队形")}</Text> : null}
               <View style={styles.sideTrack}>
-                <FormationTrack label={tx("队形时间条")} timeline={timeline} duration={duration} time={time} onSeek={seek} onStep={step} />
+                <FormationTrack label={tx("队形时间条")} timeline={timeline} duration={duration} time={time} onSeek={seek} onStep={step} trajectories={trajectories} />
               </View>
             </View>
             <View style={styles.transport}>
@@ -363,14 +416,19 @@ export default function FormationSyncScreen() {
       ) : (
         <View style={styles.overview}>
           <Text style={styles.sectionTitle}>{tx("整支舞 ·")} {timeline.length} {tx("个队形")}</Text>
-          <FormationTrack label={tx("整支舞的时间条")} timeline={timeline} duration={duration} time={time} onSeek={seek} onStep={step} tall />
-          {showHelp || timeline.length === 0 ? null : <FormationLegend timeline={timeline} />}
+          {badges.length > 0 ? <View style={styles.badgeInline}>{badges.filter((label) => label !== tx("直线走位")).map((label) => (
+            <View key={label} style={styles.mirrorBadge}><Text style={styles.mirrorBadgeText}>{label}</Text></View>))}</View> : null}
+          <FormationTrack label={tx("整支舞的时间条")} timeline={timeline} duration={duration} time={time} onSeek={seek} onStep={step} tall
+            trajectories={trajectories} />
+          {showHelp || timeline.length === 0 ? null : <FormationLegend timeline={timeline} realPaths={realPaths} />}
           {showHelp ? (
             <View style={styles.helpInline}>
               <Text style={styles.note}>
-                {tx("时间条上方的数字是队形编号。换位只画在下一个队形站定前的最后几秒；更早的空档里没有识别到站定的队形。点一张小图去同步播放。打开「镜像」时，小图也是左右翻转后的样子。")}
+                {hasRaw
+                  ? tx("时间条上方的数字是队形编号，点一张小图去同步播放。打开「镜像」或「原始站位」时，小图也跟着变。")
+                  : tx("时间条上方的数字是队形编号，点一张小图去同步播放。打开「镜像」时，小图也跟着变。")}
               </Text>
-              <FormationLegend timeline={timeline} />
+              <FormationLegend timeline={timeline} realPaths={realPaths} />
             </View>
           ) : null}
           {timeline.length === 0 ? <Text style={styles.note}>{tx("还没有队形。先在上一页识别或手动创建。")}</Text> : null}
@@ -401,10 +459,16 @@ export default function FormationSyncScreen() {
 const styles = StyleSheet.create({
   menuBackdrop: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 9 },
   headerMenu: {
-    position: "absolute", top: "100%", right: STUDIO_SPACE.md, zIndex: 12, padding: STUDIO_SPACE.xs, gap: STUDIO_SPACE.xs,
-    flexDirection: "row", borderRadius: STUDIO_RADIUS.control, backgroundColor: STUDIO_COLORS.raised,
+    position: "absolute", top: "100%", right: STUDIO_SPACE.md, zIndex: 12, padding: STUDIO_SPACE.xs, gap: 2, minWidth: 200,
+    flexDirection: "column", borderRadius: STUDIO_RADIUS.control, backgroundColor: STUDIO_COLORS.raised,
   },
-  mirrorBadge: { position: "absolute", top: 6, left: 6, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: STUDIO_COLORS.accentSoft },
+  menuRow: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: STUDIO_SPACE.xs, paddingHorizontal: STUDIO_SPACE.sm },
+  menuRowText: { flex: 1, color: STUDIO_COLORS.muted, fontSize: 14, fontWeight: "700" },
+  menuRowState: { color: STUDIO_COLORS.muted, fontSize: 12, fontWeight: "700" },
+  badgeRow: { position: "absolute", top: 6, left: 6, flexDirection: "row", gap: 4 },
+  badgeInline: { flexDirection: "row", gap: 4 },
+  helpScroll: { maxHeight: 220 },
+  mirrorBadge: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: STUDIO_COLORS.accentSoft },
   mirrorBadgeText: { color: STUDIO_COLORS.text, fontSize: 12, fontWeight: "800" },
   relinkButton: {
     minHeight: 44, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: STUDIO_SPACE.sm,

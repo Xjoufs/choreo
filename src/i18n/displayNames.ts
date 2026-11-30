@@ -13,6 +13,12 @@ const SHAPES_EN: Record<string, string> = {
   "V 字形": "V shape",
   "倒 V 字形": "inverted V",
   "自由队形": "free form",
+  // 2026-11-30 标准队形新增（英文名主策划可再改）。
+  "方阵": "grid",
+  "菱形": "diamond",
+  "弧形": "arc",
+  "倒弧形": "inverted arc",
+  "圆形": "circle",
 };
 
 function shapeInEnglish(shape: string): string {
@@ -20,6 +26,11 @@ function shapeInEnglish(shape: string): string {
   const rows = /^前 (\d+) 后 (\d+)$/.exec(shape);
   if (rows) return `${rows[1]} front, ${rows[2]} back`;
   return shape;
+}
+
+/** 单独显示一个形状名（如编辑器「已整理成『前 3 后 2』」）。 */
+export function displayShapeLabel(shape: string): string {
+  return getTxLocale() === "en" ? shapeInEnglish(shape) : shape;
 }
 
 export function displayFormationName(name: string | null | undefined): string {

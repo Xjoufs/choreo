@@ -4,6 +4,8 @@
 // Detections are stored flat ("global detection id" g); a Python ref (pos, n)
 // is g = frameStart[pos] + n.
 
+import type { NativePoseKeypoint } from "../../types/nativePose";
+import { bodyLengthOf } from "../bodyPoints";
 import { TRACKER_DEFAULTS } from "./tracker";
 import type { TrackerParams } from "./tracker";
 
@@ -54,6 +56,18 @@ export interface MotionLinkParams {
   /** 估计速度用的检测数（片段末尾 / 开头），以及速度上限（人框高度 / 秒） */
   velocitySamples: number;
   maxSpeed: number;
+  /** OCM 运动方向一致性惩罚权重（夹角 / π 的系数）；0 或不设 = 关闭 */
+  ocmWeight?: number;
+  /** 触发 OCM 方向比较的最小速度（人框高度 / 秒），低于此值视为原地微抖不判方向 */
+  ocmMinSpeed?: number;
+  /** 两端都在快速移动时，若速度夹角余弦低于此值（反向折返）直接拒绝拼接 */
+  ocmMaxOppositeCos?: number;
+  /** 身高弱线索权重（优先髋到踝长度，无关键点时用低分位框高） */
+  heightWeight?: number;
+  /** 低分位框高分位数（默认 0.25，抗举手/甩发撑大） */
+  heightQuantile?: number;
+  /** ORU 遮挡边界回退帧数：估算断开前/后速度与外推起点时跳过末尾/开头至多这么多重叠帧 */
+  cleanEdgeLookback?: number;
 }
 
 /** t1_identity.DEFAULTS + grid `colour-t60-ax-l60` (assign_margin = None). */
@@ -81,14 +95,27 @@ export const IDENTITY_DEFAULTS: Readonly<IdentityParams> = Object.freeze({
   linkMargin: 0.6,
 });
 
-/** 主模型（只按位置和动作）的参数：冻结设计 + 运动预测接续。 */
+/**
+ * 主模型（只按位置和动作）的短轨迹拼接参数（在开发集 6 段与 test2/test2-b 上标定）：
+ * - maxGap = 1.2：允许跨越 1.2 秒的遮挡断口（OCM + ORU 约束下 1.2s 比 1.0s 进一步减少 studio-06 错认）；
+ * - OCM（ocmWeight = 0.50、ocmMinSpeed = 0.25 平滑斜坡、ocmMaxOppositeCos = -0.3）：交叉处按原方向接续并拒绝反向折返；
+ * - ORU（cleanEdgeLookback = 3）：跳过端点重叠合并框，用遮挡前/后干净观测与速度双向外推；
+ * - 身高弱线索（heightWeight = 0.25、heightQuantile = 0.25）：有关键点用髋到踝，否则低分位框高；
+ * - margin = 0.45：加入 OCM 与身高代价后同步从 0.35 抬高至 0.45（0.45–0.50 平台稳态），防止 11 人密集场景误连。
+ */
 export const MAIN_MODEL_MOTION: Readonly<MotionLinkParams> = Object.freeze({
-  maxGap: 1.0,
+  maxGap: 1.2,
   base: 0.35,
   perSecond: 0.6,
-  margin: 0.35,
+  margin: 0.45,
   velocitySamples: 5,
   maxSpeed: 1.5,
+  ocmWeight: 0.5,
+  ocmMinSpeed: 0.25,
+  ocmMaxOppositeCos: -0.3,
+  heightWeight: 0.25,
+  heightQuantile: 0.25,
+  cleanEdgeLookback: 3,
 });
 
 /**
@@ -119,6 +146,8 @@ export interface IdentityRawDetection {
   /** length 408 (region-major), L1-normalised per region; null = no descriptor */
   hist: Float32Array | null;
   valid: [boolean, boolean, boolean] | null;
+  /** 髋、膝、踝关键点（可选）；缺失时退回低分位框高 */
+  keypoints?: NativePoseKeypoint[];
 }
 
 export interface IdentityRawFrame {
@@ -160,6 +189,8 @@ export interface IdentityVideo {
   /** bit r set = region r valid */
   validMask: Uint8Array;
   hist: (Float32Array | null)[];
+  /** 每条检测的髋到踝像素长度（bodyLengthOf）；无关键点或不可信时为 NaN */
+  bodyLength: Float64Array;
   /** tracklets as ascending global detection ids */
   tracklets: Int32Array[];
   trackletOf: Int32Array;
@@ -217,6 +248,8 @@ export interface PreparedFrames {
   hasColour: Uint8Array;
   validMask: Uint8Array;
   hist: (Float32Array | null)[];
+  /** 每条检测的髋到踝像素长度（bodyLengthOf）；无关键点或不可信时为 NaN */
+  bodyLength: Float64Array;
 }
 
 /** t1_identity.prepare_frames. Frames must be in strictly ascending pts order. */
@@ -234,6 +267,7 @@ export function prepareFrames(frames: IdentityRawFrame[], P: IdentityParams): Pr
   const hasColour: number[] = [];
   const validMask: number[] = [];
   const hist: (Float32Array | null)[] = [];
+  const bodyLength: number[] = [];
   for (let pos = 0; pos < frameCount; pos += 1) {
     const raw = frames[pos];
     if (pos > 0 && !(raw.pts > frames[pos - 1].pts)) {
@@ -281,6 +315,8 @@ export function prepareFrames(frames: IdentityRawFrame[], P: IdentityParams): Pr
       hasColour.push(d.hist && mask !== 0 ? 1 : 0);
       validMask.push(mask);
       hist.push(d.hist && mask !== 0 ? d.hist : null);
+      const bl = d.keypoints && d.keypoints.length > 0 ? bodyLengthOf({ keypoints: d.keypoints }) : null;
+      bodyLength.push(bl !== null ? bl : NaN);
     }
   }
   frameStart[frameCount] = rawIndex.length;
@@ -299,6 +335,7 @@ export function prepareFrames(frames: IdentityRawFrame[], P: IdentityParams): Pr
     hasColour: Uint8Array.from(hasColour),
     validMask: Uint8Array.from(validMask),
     hist,
+    bodyLength: Float64Array.from(bodyLength),
   };
 }
 

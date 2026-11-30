@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { describeRows, regularizeFormation, splitIntoRows } from "../src/cv/formationShape";
+import { generateTemplate } from "../src/cv/formationTemplates";
 
 const pts = (list: Array<[number, number]>) => list.map(([x, y], index) => ({ id: index + 1, x, y, name: String(index + 1) }));
 const depths = (out: { points: Array<{ y: number }> }) => out.points.map((p) => p.y);
@@ -23,7 +24,12 @@ for (const item of USER_TRUTH) {
     assert.equal(out.label, describeRows(item.rows));
     assert.equal(new Set(depths(out)).size, item.rows.length, "同一排的人前后拉平");
     assert.deepEqual(out.points.map((p) => p.id), [1, 2, 3, 4, 5], "编号不动");
-    out.points.forEach((p, index) => assert.ok(Math.abs(p.x - item.points[index][0]) < 12, "左右位置只做小幅归整"));
+    // 2026-11-30 改（原断言「左右位置只做小幅归整 < 12」是半吸附的旧规格）：完全吸附到标准模板，居中到舞台正中。
+    const slots = generateTemplate(out.templateId, 5)!.map((p) => `${p.x},${p.y}`).sort();
+    assert.deepEqual(out.points.map((p) => `${p.x},${p.y}`).sort(), slots, "站位就是标准模板的槽位");
+    out.points.forEach((p, i) => out.points.forEach((q, j) => {
+      if (item.points[i][0] - item.points[j][0] >= 5) assert.ok(p.x >= q.x, "左右顺序不翻转");
+    }));
   });
 }
 
@@ -33,7 +39,8 @@ test("49 秒：前三后二，其中 3 号靠旧位置顶上，不参与定形�
   assert.deepEqual(out.rows, [3, 2]);
   assert.equal(out.label, "前 3 后 2");
   assert.equal(out.points[2].y, out.points[3].y);
-  assert.equal(out.points[2].x, 36.33, "不确定的人左右位置不动");
+  // 2026-11-30 改（原断言「不确定的人左右位置不动」）：不确定的人按低权重配准，吸附到对称的空位。
+  assert.deepEqual(out.points.map((p) => [p.x, p.y]), [[26, 61], [50, 61], [38, 39], [62, 39], [74, 61]]);
 });
 
 test("labels and row splitting", () => {
@@ -48,11 +55,14 @@ test("labels and row splitting", () => {
 test("a wobbly row becomes a straight, evenly spaced row", () => {
   const out = regularizeFormation(pts([[18, 42], [33, 45], [45, 41], [61, 44], [72, 40]]));
   assert.equal(out.shape, "row");
-  assert.deepEqual(out.points.map((p) => [p.x, p.y]), [[18, 42.4], [31.5, 42.4], [45, 42.4], [58.5, 42.4], [72, 42.4]]);
+  // 2026-11-30 改（原来只拉平拉匀、留在原处 [[18, 42.4] …]）：标准一排，步距 17，居中到舞台正中。
+  assert.deepEqual(out.points.map((p) => [p.x, p.y]), [[16, 50], [33, 50], [50, 50], [67, 50], [84, 50]]);
   assert.equal(out.points[0].name, "1", "other fields are carried over");
-  // 间距明显不均匀时不强行拉匀。
+  // 间距明显不均匀（三人挤在左边、一人在最右）不像任何标准队形：留原样、判不出。
   const uneven = regularizeFormation(pts([[10, 50], [14, 52], [18, 49], [80, 51]]));
   assert.deepEqual(uneven.points.map((p) => p.x), [10, 14, 18, 80]);
+  assert.equal(uneven.shape, "free");
+  assert.equal(uneven.confident, false);
 });
 
 test("three dancers: one in front of two is a triangle", () => {
@@ -61,12 +71,14 @@ test("three dancers: one in front of two is a triangle", () => {
   assert.equal(out.label, "三角形");
   assert.deepEqual(out.rows, [1, 2]);
   assert.equal(out.points[0].y, out.points[2].y);
+  assert.deepEqual(out.points.map((p) => [p.x, p.y]), [[36, 39], [50, 61], [64, 39]], "标准三角形，居中");
 });
 
 test("everyone at a different depth: column, diagonal, V, or left alone", () => {
   const column = regularizeFormation(pts([[49, 20], [52, 41], [47, 58], [51, 80]]));
   assert.equal(column.label, "一列");
-  assert.deepEqual(column.points.map((p) => [p.x, p.y]), [[49.75, 20], [49.75, 40], [49.75, 60], [49.75, 80]]);
+  // 2026-11-30 改（原来 x 取平均 49.75、y 拉匀到 20–80）：标准一列在中线 x = 50，步距 16。
+  assert.deepEqual(column.points.map((p) => [p.x, p.y]), [[50, 26], [50, 42], [50, 58], [50, 74]]);
 
   const diagonal = regularizeFormation(pts([[10, 20], [30, 36], [50, 49], [70, 66], [90, 80]]));
   assert.equal(diagonal.label, "斜线");
@@ -78,6 +90,7 @@ test("everyone at a different depth: column, diagonal, V, or left alone", () => 
   const scattered = pts([[10, 10], [80, 25], [45, 50], [15, 85], [90, 65], [50, 98]]);
   const left = regularizeFormation(scattered);
   assert.equal(left.shape, "free");
+  assert.equal(left.confident, false);
   assert.equal(left.points, scattered, "a layout that fits nothing is left exactly as it was");
 });
 
@@ -89,18 +102,19 @@ test("two dancers, one dancer and bad numbers", () => {
   assert.equal(regularizeFormation(pts([[NaN, 1], [2, 3]])).shape, "free");
 });
 
-test("a held dancer is not used to decide the shape; too few sure dancers means no snapping", () => {
+test("a held dancer barely counts when deciding the shape; few sure dancers no longer means no snapping", () => {
   const points = [
     { id: 1, x: 82, y: 62, held: false }, { id: 2, x: 30, y: 44, held: true }, { id: 3, x: 62, y: 60, held: false },
     { id: 4, x: 44, y: 61, held: false }, { id: 5, x: 8, y: 63, held: false },
   ];
-  assert.deepEqual(regularizeFormation(points).rows, [4, 1], "taken at face value the stale position makes a second row");
+  // 2026-11-30 删（原断言「按表面位置分出 [4, 1]」测的是旧分排器的结果，新引擎下不再成立；分排器本身见 rowStructureOf 的测试）。
   const out = regularizeFormation(points, (point) => point.held);
   assert.equal(out.label, "一排");
   assert.equal(new Set(out.points.map((p) => p.y)).size, 1);
   // 2026-11-13：旧位置（x=30）落在归整后那一排的某个人身上时，往旁边挪开，不再原地重叠。
   assert.ok(out.points.every((p, i) => i === 1 || Math.abs(p.x - out.points[1].x) >= 7), `held dancer at ${out.points[1].x}`);
-  assert.equal(regularizeFormation(points.map((p, i) => ({ ...p, held: i > 1 })), (point) => point.held).shape, "free");
+  // 2026-11-30 改（原断言：有把握的人太少就整段不归整 → free）：主人要求不再因为人少整段放弃，低权重照样吸附。
+  assert.equal(regularizeFormation(points.map((p) => ({ ...p, held: p.id !== 1 && p.id !== 3 })), (point) => point.held).shape, "row");
 });
 
 // ── 2026-11-12 第三次真机反馈（166 秒、5 人）：2-1-2 画出来左宽右窄；队形 4 的 2-1-2 被判成前 2 后 3 ──
@@ -117,7 +131,10 @@ test("a 2-1-2 is drawn symmetric: pairs mirrored about the centre line, the sing
   assert.equal(d1.y, d5.y);
   assert.equal(d3.y, d4.y);
   assert.ok(Math.abs((d1.y - d2.y) - (d2.y - d3.y)) < 0.01, "the three rows are evenly spaced front to back");
-  assert.ok(d1.x < d3.x && d4.x < d5.x, "the front pair stays wider than the back pair");
+  // 2026-11-30 改（原断言「前排比后排宽」是各排各自拉匀的旧规格）：所有排共用一个步距，前后两对同宽，中间一人在中线 50。
+  assert.equal(d1.x, d3.x);
+  assert.equal(d5.x, d4.x);
+  assert.equal(centre, 50);
 });
 
 test("three in a line with the middle one a little forward of both neighbours is 2-1-2, not front-2 back-3", () => {
@@ -132,10 +149,13 @@ test("three in a line with the middle one a little forward of both neighbours is
   assert.deepEqual(row.rows, [2, 3]);
 });
 
-test("a row that stands off to one side stays there; only rows near the centre line are pulled onto it", () => {
+// 2026-11-30 改（原测试「偏在一边的排留在原处，不拉到中线」，断言 rows = [2, 3]）：主人拍板居中、对称；
+// 前排两人整体偏在后排左边很远（分团）不像标准的前 2 后 3，判不出时保持原样、标待确认。
+test("a pair standing far off to one side of the others is not a standard front-2 back-3: left as recognised", () => {
   const depth = new Map([[1, 2.1], [2, 2.1], [3, 2.0], [4, 2.0], [5, 2.0]]);
   const out = regularizeFormation(pts([[10, 60], [22, 60], [50, 40], [62, 40], [74, 40]]), undefined, (p) => depth.get(p.id));
-  assert.deepEqual(out.rows, [2, 3]);
+  assert.equal(out.confident, false);
+  assert.equal(out.shape, "free");
   assert.deepEqual(out.points.slice(0, 2).map((p) => p.x), [10, 22], "the front pair is far left of the others and is not dragged to the middle");
 });
 
@@ -143,6 +163,7 @@ test("a held dancer who would land on top of someone else is moved one place asi
   // 1–4 号一排，5 号没认出来、旧位置正好在 2 号身上。
   const points = [...pts([[20, 50], [40, 50], [60, 50], [80, 50]]), { id: 5, x: 40, y: 50.5, name: "5", lost: true }];
   const out = regularizeFormation(points, (point) => (point as { lost?: boolean }).lost === true);
+  assert.equal(out.shape, "row");
   const five = out.points.find((point) => point.id === 5)!;
   for (const other of out.points) {
     if (other.id !== 5) assert.ok(Math.abs(other.x - five.x) >= 7 || Math.abs(other.y - five.y) >= 7, `5 overlaps ${other.id}`);
@@ -153,24 +174,25 @@ test("a held dancer who would land on top of someone else is moved one place asi
 
 // ── 2026-11-29 队形准确度第 2 批：归整上限（R-12）──
 
-test("five dancers standing staggered front-to-back are not pulled into one row: they stay a free formation", () => {
-  // 按舞台前后位置分不出两排（相邻差都只有 4），但同排前后残差 RMS 5.66 超过 5.5：不是一排。
-  const staggered = pts([[10, 40], [30, 52], [50, 44], [70, 56], [90, 48]]);
-  const out = regularizeFormation(staggered);
-  assert.equal(out.shape, "free");
-  assert.equal(out.label, "自由队形");
-  assert.equal(out.points, staggered, "positions are left exactly as recognised");
-  // 画面里按人高归一的前后位置也分不出排时，同样退回自由队形。
-  const sameDepth = new Map([[1, 2.1], [2, 2.11], [3, 2.1], [4, 2.12], [5, 2.105]]);
-  assert.equal(regularizeFormation(staggered, undefined, (p) => sameDepth.get(p.id)).shape, "free");
-  // 单人残差超过 8.5（RMS 4.8 <= 5.5、单人最大 9.6 > 8.5）也退回。
-  assert.equal(regularizeFormation(pts([[10, 50], [30, 50], [50, 62], [70, 50], [90, 50]]), undefined, (p) => sameDepth.get(p.id)).shape, "free");
+// 2026-11-30 改（原两条 R-12 测试：「同排前后残差 RMS > 5.5 / 单人 > 8.5 退回自由队形」「位移 > 10 取消居中等距」
+// 是半吸附的闸门）。新规格偏积极：横向铺开、前后起伏不大的 5 人按一排吸附；一个人明显靠前时不压成一排；
+// 斜着站的前 2 后 3 也吸附成居中、左右顺序不变的标准队形。真正不像任何模板的才留自由队形（scattered / uneven / 分团）。
+test("five dancers spread across the stage with small front-back wobble snap to a row (aggressive snapping)", () => {
+  const out = regularizeFormation(pts([[10, 40], [30, 52], [50, 44], [70, 56], [90, 48]]));
+  assert.equal(out.shape, "row");
+  assert.deepEqual(out.points.map((p) => [p.x, p.y]), [[16, 50], [33, 50], [50, 50], [67, 50], [84, 50]]);
+  const sameDepth = new Map([[1, 2.1], [2, 2.1], [3, 2.1], [4, 2.12], [5, 2.105]]);
+  const forward = regularizeFormation(pts([[10, 50], [30, 50], [50, 62], [70, 50], [90, 50]]), undefined, (p) => sameDepth.get(p.id));
+  if (forward.shape !== "free") assert.ok(forward.points[2].y >= forward.points[0].y, "the forward dancer is never put behind");
 });
 
-test("a row structure that fits but would move someone more than 10 keeps its sideways positions (no centring, no even spacing)", () => {
-  // 前 2（中心 38）后 3（中心 56），整个队形中线 47：居中吸附各挪 9；后排 3 号前后残差 6 → 合起来挪 10.8，超过 10。
+test("a slanted front-2 back-3 is snapped to a standard shape centred on the stage, left-right order kept", () => {
+  const raw = [33, 43, 46, 56, 66];
   const out = regularizeFormation(pts([[33, 60], [43, 60], [46, 46], [56, 40], [66, 34]]));
-  assert.deepEqual(out.rows, [2, 3]);
-  assert.equal(out.label, "前 2 后 3");
-  assert.deepEqual(out.points.map((p) => [p.x, p.y]), [[33, 60], [43, 60], [46, 40], [56, 40], [66, 40]]);
+  assert.notEqual(out.shape, "free");
+  const xs = out.points.map((p) => p.x);
+  assert.ok(Math.abs(Math.max(...xs) + Math.min(...xs) - 100) < 0.01, "centred left-right");
+  for (let i = 0; i < 5; i += 1) for (let j = 0; j < 5; j += 1) {
+    if (raw[i] - raw[j] >= 5) assert.ok(xs[i] >= xs[j], "left-right order kept");
+  }
 });

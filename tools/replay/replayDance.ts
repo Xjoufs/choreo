@@ -49,7 +49,16 @@ function parseArgs(argv: string[]): { inputPath: string; outPath?: string; basel
   return { inputPath, outPath, baselinePath };
 }
 
-export function replayDanceFile(inputPath: string): ReplayReport {
+export interface ReplayedRun {
+  frames: AutoFormationAnalysisRun["frames"];
+  calibration: StageCalibration | null;
+  motion: ReturnType<typeof frameMotionOf>;
+  mergedRun: AutoFormationAnalysisRun;
+  regularizedRun: AutoFormationAnalysisRun;
+}
+
+/** 重跑第 4、5 步（切队形、站位、合并、吸附标准队形），返回中间结果（对照图 / 报告用）。 */
+export function replayRunOf(inputPath: string): ReplayedRun {
   const raw = JSON.parse(fs.readFileSync(inputPath, "utf8")) as DanceFileLike;
   const source = raw.autoAnalysis ?? raw.analysisPreview;
   if (!source || !Array.isArray(source.frames) || source.frames.length === 0) {
@@ -86,6 +95,13 @@ export function replayDanceFile(inputPath: string): ReplayReport {
     calibration,
   });
   const regularizedRun = withRegularShapes(mergedRun);
+  return { frames, calibration, motion, mergedRun, regularizedRun };
+}
+
+export function replayDanceFile(inputPath: string): ReplayReport {
+  const { frames, motion, mergedRun, regularizedRun } = replayRunOf(inputPath);
+  const expectedPeople = regularizedRun.expectedPeople;
+  const sampleFps = regularizedRun.sampleFps;
 
   const holdSources = new Map<string, HoldSource>();
   for (const seg of regularizedRun.segments) {
@@ -142,7 +158,8 @@ function main(): void {
     const reasons = seg.reviewReasons?.map((r) => `${r.kind}:${r.dancerIds.join(",")}`).join(" ") ?? "";
     console.log(
       `  ${seg.segmentId.padEnd(16)} [${seg.startTime.toFixed(1)}-${seg.endTime.toFixed(1)}s] rep=${seg.representativeTime.toFixed(1)}s ` +
-      `src=${seg.holdSource.padEnd(5)} shape=${(seg.shape ?? "-").padEnd(10)} review=${seg.needsReview ? "Y" : "N"}${reasons ? ` (${reasons})` : ""}`,
+      `src=${seg.holdSource.padEnd(5)} shape=${(seg.shape ?? "-").padEnd(10)} tpl=${(seg.templateId ?? "-").padEnd(16)} ` +
+      `review=${seg.needsReview ? "Y" : "N"}${reasons ? ` (${reasons})` : ""}  ${seg.name ?? ""}`,
     );
   }
 }

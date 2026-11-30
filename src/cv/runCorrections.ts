@@ -139,6 +139,7 @@ export function swapInFormation(run: AutoFormationAnalysisRun, formationId: stri
       ? {
           ...item,
           dancers: swapDancerPlacement(item.dancers, a, b),
+          ...(item.rawDancers ? { rawDancers: swapDancerPlacement(item.rawDancers, a, b) } : {}),
           ...(item.reviewReasons ? { reviewReasons: swapReviewReasons(item.reviewReasons, a, b) } : {}),
         }
       : item),
@@ -176,7 +177,7 @@ export function correctionsAsClicks(
   return out;
 }
 
-/** 舞者的名字和颜色是跟人走的（改一次全片生效）：重建出来的队形按编号从作品里带上（审查 41-5）。 */
+/** 舞者的名字和颜色是跟人走的（改一次全片生效）：重建出来的队形按编号从作品里带上（审查 41-5）；原始站位 rawDancers 一起带。 */
 export function withDancerLooks(formations: Formation[], current: Formation[]): Formation[] {
   const looks = new Map<number, { name?: string; color?: string }>();
   for (const formation of current) {
@@ -187,13 +188,15 @@ export function withDancerLooks(formations: Formation[], current: Formation[]): 
     }
   }
   if (looks.size === 0) return formations;
+  const withLook = (dancer: FormationDancer) => {
+    const look = looks.get(dancer.id);
+    if (!look) return dancer;
+    return { ...dancer, ...(look.name !== undefined ? { name: look.name } : {}), ...(look.color !== undefined ? { color: look.color } : {}) };
+  };
   return formations.map((formation) => ({
     ...formation,
-    dancers: formation.dancers.map((dancer) => {
-      const look = looks.get(dancer.id);
-      if (!look) return dancer;
-      return { ...dancer, ...(look.name !== undefined ? { name: look.name } : {}), ...(look.color !== undefined ? { color: look.color } : {}) };
-    }),
+    dancers: formation.dancers.map(withLook),
+    ...(formation.rawDancers ? { rawDancers: formation.rawDancers.map(withLook) } : {}),
   }));
 }
 
@@ -270,6 +273,7 @@ export function correctAppliedKeepingEdits(
     const formations = current.formations.map((formation) => formation.formationId !== scope.formationId ? formation : {
       ...formation,
       dancers: swapDancerPlacement(formation.dancers, a, b),
+      ...(formation.rawDancers ? { rawDancers: swapDancerPlacement(formation.rawDancers, a, b) } : {}),
       isManuallyEdited: true,
       ...(formation.reviewReasons ? { reviewReasons: swapReviewReasons(formation.reviewReasons, a, b) } : {}),
     });

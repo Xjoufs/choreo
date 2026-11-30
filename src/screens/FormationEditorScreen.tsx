@@ -351,7 +351,7 @@ export default function FormationEditorScreen() {
     {notice && !noticeStale && <FadeInView key={notice.id} offset={-6} style={styles.notice}>
       <Feather name="check-circle" size={14} color={STUDIO_COLORS.success} />
       <Text accessibilityLiveRegion="polite" numberOfLines={2} style={styles.noticeText}>{notice.text}</Text>
-            {noticeUndoable && <Pressable accessibilityRole="button" accessibilityLabel={tx("撤销删除队形")} onPress={() => restoreHistory("undo")} style={({ pressed }) => [styles.noticeUndo, pressed && styles.pressed]}><Text style={styles.applyText}>{tx("撤销")}</Text></Pressable>}
+            {noticeUndoable && <Pressable accessibilityRole="button" accessibilityLabel={tx("撤销这次修改")} onPress={() => restoreHistory("undo")} style={({ pressed }) => [styles.noticeUndo, pressed && styles.pressed]}><Text style={styles.applyText}>{tx("撤销")}</Text></Pressable>}
     </FadeInView>}
   </>;
   const sideWidth = Math.round(Math.min(SIDE_PANEL_MAX, Math.max(SIDE_PANEL_MIN, layout.width * SIDE_PANEL_SHARE)));
@@ -376,7 +376,7 @@ export default function FormationEditorScreen() {
     <Text style={styles.videoSizeToggleText}>{videoEnlarged ? tx("缩小") : tx("放大")}</Text>
   </Pressable> : null;
   const videoPanel = <VideoPanel variant="compact" fillHeight={videoFillHeight && videoFillHeight > 0 ? videoFillHeight : undefined} onRelinkVideo={returnToVideoRelink} dancerFocus={dancerFocus} compactTrailing={videoSizeToggle} />;
-  const editorPane = choreo.selectedFormationId === currentFormation.formationId && <FormationEditor workspace showToolbar={false} showFooter={false} formationStrip={formationStrip} transitionScope={choreo.projectId ?? "unsaved"} onVideoPress={hasVideo ? handleVideoDisclosure : undefined} undoEnabled={undoEnabled} onUndo={() => restoreHistory("undo")} onRedo={() => restoreHistory("redo")}
+  const editorPane = choreo.selectedFormationId === currentFormation.formationId && <FormationEditor workspace showToolbar={false} showFooter={false} formationStrip={formationStrip} transitionScope={choreo.projectId ?? "unsaved"} onNotice={(text, undoable) => showNotice(text, undoable ? historyDepth + 1 : undefined)} onVideoPress={hasVideo ? handleVideoDisclosure : undefined} undoEnabled={undoEnabled} onUndo={() => restoreHistory("undo")} onRedo={() => restoreHistory("redo")}
       onPreviousFormation={currentIndex > 0 ? () => navigateToFormation(formations[currentIndex - 1]) : undefined}
       onNextFormation={currentIndex < formations.length - 1 ? () => navigateToFormation(formations[currentIndex + 1]) : undefined} />;
 

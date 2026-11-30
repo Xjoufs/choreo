@@ -42,6 +42,9 @@ import {
   type PointerPhase,
 } from "./stagePen";
 import { tx } from "../i18n/tx";
+import { displayShapeLabel } from "../i18n/displayNames";
+import { regularizeFormation } from "../cv/formationShape";
+import { MAX_TEMPLATE_PEOPLE } from "../cv/formationTemplates";
 import BottomSheet, { sheetButtonStyles, sheetStyles } from "./BottomSheet";
 import { clampStagePan, zoomOutPan } from "./stagePan";
 
@@ -104,6 +107,8 @@ interface FormationEditorProps {
   onNextFormation?: () => void;
   /** Dancers animate from the last stage shown in the same scope (project), even across remounts. */
   transitionScope?: string;
+  /** 整队操作的结果提示（编辑页顶部横幅）；undoable 时横幅带「撤销」。 */
+  onNotice?: (text: string, undoable: boolean) => void;
 }
 
 /** 一组人一起平移时，把位移收到「谁都不出舞台」为止（舞台坐标 0–100）。本来就在舞台外的人不卡住别人。 */
@@ -132,6 +137,7 @@ export default function FormationEditor({
   onPreviousFormation,
   onNextFormation,
   transitionScope,
+  onNotice,
 }: FormationEditorProps) {
   const stageRef = useRef<ViewInstance | HTMLDivElement | null>(null);
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
@@ -189,6 +195,8 @@ export default function FormationEditor({
   const [snap, setSnap] = useState(false);
   const [grid, setGrid] = useState(true);
   const [ghosts, setGhosts] = useState(false);
+  // 淡色底图显示识别到的原始站位；和「上一队形」二选一（设计稿第四节）。
+  const [rawGhost, setRawGhost] = useState(false);
   const [hapticsEnabled, setHapticsEnabled] = useState(true);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -796,6 +804,29 @@ export default function FormationEditor({
   if (workspace) {
     const selection = dancers.filter(d => selectedIds.includes(d.id));
     const previousFormation = editor.formations[editor.formations.findIndex(f => f.formationId === selectedFormationId) - 1];
+    const rawDancers = editor.formations.find(f => f.formationId === selectedFormationId)?.rawDancers;
+    // 「整理成标准」：整个队形按当前站位找最像的标准队形，吸附过去；不像就不动（设计稿第四节）。
+    const tidyFormation = () => {
+      if (dancers.length > MAX_TEMPLATE_PEOPLE) { onNotice?.(tx("超过 {0} 人的队形没法自动整理。", MAX_TEMPLATE_PEOPLE), false); return; }
+      const fitted = regularizeFormation(dancers);
+      if (!fitted.confident || fitted.shape === "free") { onNotice?.(tx("站位不太像常见队形，没有整理。"), false); return; }
+      const changed = fitted.points.some((point, index) => Math.abs(point.x - dancers[index].x) > 1e-6 || Math.abs(point.y - dancers[index].y) > 1e-6);
+      if (!changed) { onNotice?.(tx("已经是「{0}」了。", displayShapeLabel(fitted.label)), false); return; }
+      updateDancers(fitted.points.map(point => ({ ...point, x: Math.min(100, Math.max(0, point.x)), y: Math.min(100, Math.max(0, point.y)) })));
+      onNotice?.(tx("已整理成「{0}」，可撤销。", displayShapeLabel(fitted.label)), true);
+    };
+    // 「恢复原始站位」：回到识别到的站位；后来加的人不在原始站位里，留在原处。
+    const restoreRaw = () => {
+      if (!rawDancers) return;
+      const byId = new Map(rawDancers.map(raw => [raw.id, raw]));
+      const restored = dancers.map(dancer => { const raw = byId.get(dancer.id); return raw ? { ...dancer, x: raw.x, y: raw.y } : dancer; });
+      if (restored.every((dancer, index) => dancer.x === dancers[index].x && dancer.y === dancers[index].y)) {
+        onNotice?.(tx("当前已是原始站位。"), false);
+        return;
+      }
+      updateDancers(restored);
+      onNotice?.(tx("已恢复为原始站位，可撤销。"), true);
+    };
     const tools = [
       { id: "dancers", label: tx("舞者"), icon: "account-group" },
       { id: "positions", label: tx("位置"), icon: "map-marker-radius-outline" },
@@ -807,8 +838,8 @@ export default function FormationEditor({
       { id: "stage", label: tx("舞台设置"), icon: "grid" },
     ] as const;
     const activeTool = tool;
-    const action = (label: string, icon: string, onPress: () => void, disabled = false, active = false) => (
-      <Pressable key={label} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled, selected: active }} disabled={disabled} onPress={onPress}
+    const action = (label: string, icon: string, onPress: () => void, disabled = false, active = false, a11yLabel = label) => (
+      <Pressable key={label} accessibilityRole="button" accessibilityLabel={a11yLabel} accessibilityState={{ disabled, selected: active }} disabled={disabled} onPress={onPress}
         style={({ pressed }) => [workspaceStyles.action, disabled && { opacity: 0.3 }, pressed && { opacity: 0.65 }]}>
         <View style={[workspaceStyles.actionIcon, active && workspaceStyles.actionIconActive]}><Feather name={icon as any} size={22} color="#FFFFFF" /></View>
         <Text style={workspaceStyles.actionText}>{label}</Text>
@@ -890,6 +921,9 @@ export default function FormationEditor({
           <View style={workspaceStyles.stage}>
             <Svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none" style={StyleSheet.absoluteFill}>
               <FormationStageBackdrop workspace grid={grid} />
+              {rawGhost && rawDancers && <G testID="formation-raw-ghost-layer" opacity={0.45} pointerEvents="none">
+                {rawDancers.map(d => <DancerMarker key={`raw-${d.id}`} dancer={d} isSelected={false} workspace scale={markerScale} />)}
+              </G>}
               {ghosts && previousFormation && <G testID="formation-ghost-layer" opacity={0.45} pointerEvents="none">
                 {previousFormation.dancers.map(d => <DancerMarker key={`ghost-${d.id}`} dancer={d} isSelected={false} workspace scale={markerScale} />)}
               </G>}
@@ -961,15 +995,24 @@ export default function FormationEditor({
           {action(tx("交换位置（仅此队形）"), "shuffle", () => swapDancers(selection[0].id, selection[1].id, "formation"), selection.length !== 2)}
           {action(tx("从此起对调编号"), "repeat", () => swapDancers(selection[0].id, selection[1].id, "fromHere"), selection.length !== 2)}
         </>}
-        {tool === "presets" && <>{selection.length < 2 && <Text style={workspaceStyles.panelNote}>{tx("先选至少 2 位舞者\n「舞者 → 全选」最快")}</Text>}{action(tx("横排"), "minus", () => preset("line"), selection.length < 2)}{action(tx("竖排"), "more-vertical", () => preset("column"), selection.length < 2)}{action(tx("圆形"), "circle", () => preset("circle"), selection.length < 2)}</>}
+        {tool === "presets" && <>
+          {/* 两组：整队整理（不用选人）｜把选中的人排成横排 / 竖排 / 圆形。 */}
+          {action(tx("整理成标准"), "align-center", tidyFormation, dancers.length < 2 || dancers.length > MAX_TEMPLATE_PEOPLE, false, tx("把整个队形整理成标准队形"))}
+          {rawDancers && action(tx("恢复原始站位"), "rotate-ccw", restoreRaw, false, false, tx("恢复成识别到的原始站位"))}
+          <View style={workspaceStyles.panelDivider} />
+          {selection.length < 2 && <Text style={workspaceStyles.panelNote}>{tx("整队整理不用选人；横排 / 竖排 / 圆形先选 2 人")}</Text>}
+          {action(tx("横排"), "minus", () => preset("line"), selection.length < 2)}{action(tx("竖排"), "more-vertical", () => preset("column"), selection.length < 2)}{action(tx("圆形"), "circle", () => preset("circle"), selection.length < 2)}
+        </>}
         {tool === "actions" && <>
           {!selection.length && <Text style={workspaceStyles.panelNote}>{tx("先在舞台上点选舞者\n只翻转选中的人")}</Text>}
           {action(tx("左右镜像"), "columns", () => changeSelection(d => ({ ...d, x: 100 - d.x })), !selection.length)}
           {action(tx("前后镜像"), "sidebar", () => changeSelection(d => ({ ...d, y: 100 - d.y })), !selection.length)}
         </>}
         {tool === "ghosts" && <>
-          {action(ghosts ? tx("隐藏上一队形") : tx("显示上一队形"), "copy", () => setGhosts(!ghosts), !previousFormation, ghosts)}
-          <Text style={workspaceStyles.panelNote}>{previousFormation ? tx("淡色参考上一队形\n不会修改舞者位置") : tx("当前是第一套队形\n还没有上一队形")}</Text>
+          {action(ghosts ? tx("隐藏上一队形") : tx("显示上一队形"), "copy", () => { setGhosts(!ghosts); setRawGhost(false); }, !previousFormation, ghosts)}
+          {rawDancers && action(rawGhost ? tx("隐藏原始站位") : tx("显示原始站位"), "layers", () => { setRawGhost(!rawGhost); setGhosts(false); }, false, rawGhost)}
+          <Text style={workspaceStyles.panelNote}>{rawGhost && rawDancers ? tx("淡色显示识别到的原始站位\n不会修改舞者位置")
+            : previousFormation ? tx("淡色参考上一队形\n不会修改舞者位置") : tx("当前是第一套队形\n还没有上一队形")}</Text>
         </>}
         {tool === "navigation" && <>
           {action(tx("上一队形"), "chevron-left", () => onPreviousFormation?.(), !onPreviousFormation)}
@@ -1459,6 +1502,7 @@ const workspaceStyles = StyleSheet.create({
   mainAction: { width: 68, height: 74, alignItems: "center", justifyContent: "center", gap: 6 },
   toolPanel: { position: "absolute", top: 0, left: 8, right: 8, zIndex: 10, backgroundColor: STUDIO_COLORS.raised, borderRadius: 18, borderWidth: 1, borderColor: STUDIO_COLORS.hairline, elevation: 8, shadowColor: "#000", shadowOpacity: 0.4, shadowRadius: 18, shadowOffset: { width: 0, height: 8 } },
   panelClose: { minWidth: 44, minHeight: 44, alignSelf: "center", alignItems: "center", justifyContent: "center" },
+  panelDivider: { width: StyleSheet.hairlineWidth, alignSelf: "stretch", marginVertical: 8, marginHorizontal: 4, backgroundColor: STUDIO_COLORS.hairline },
   panelNote: { color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 18, alignSelf: "center", paddingHorizontal: 8 },
   action: { minWidth: 65, minHeight: 70, alignItems: "center", justifyContent: "center", gap: 6, paddingHorizontal: 4 },
   actionIcon: { width: 42, height: 42, borderRadius: 21, backgroundColor: WORKSPACE_CONTROL, alignItems: "center", justifyContent: "center" },

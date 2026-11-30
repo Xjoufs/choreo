@@ -34,7 +34,9 @@ const { EN } = loadModule("src/i18n/en.ts");
 const placeholders = (text) => (text.match(/\{\d+\}/g) ?? []).sort().join(",");
 
 /** 不走 tx 的中文：存进项目的名字（显示时由 displayNames 换语言），以及只在调试条里出现的文字。 */
-const DATA_FILES = new Set(["src/cv/formationShape.ts", "src/native/poseDebugFormat.ts"]);
+// 2026-11-30 加 formationTemplates.ts：标准队形的形状名（一排、前 3 后 2、方阵…）和 formationShape.ts 一样是存进项目的名字，
+// 显示时由 displayNames.ts 换语言。
+const DATA_FILES = new Set(["src/cv/formationShape.ts", "src/cv/formationTemplates.ts", "src/native/poseDebugFormat.ts"]);
 const DATA_TEXT = /^(新)?队形 |^`(新)?队形 | \(副本\)`?$|^未命名编舞$|^群舞队形练习$|^群舞队形练习（副本）$|^手工示例队形$|^队形 \(已修复\)$/;
 
 test("every sentence shown to the user goes through tx(), so the English interface has no stray Chinese", () => {

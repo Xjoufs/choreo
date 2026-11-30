@@ -88,6 +88,8 @@ test("low coverage after the planned namings suggests two more, never colour, an
   assert.equal(first.anchorCount, 4, "170 s: one naming per 45 s");
   for (const index of [1, 2, 3]) await s.name(index);
   const alert = await s.until(() => s.h.alerts.find((item) => /建议再补点 2 次/.test(item[0])), "the suggestion");
+  // 主人 2026-11-30：一轮的时刻一次挑好、连续点完，中间不再"点一次准备一下"——这一轮只在点完后推断一次。
+  assert.deepEqual(s.calls.runs.map((run) => run.namings), [4], "no inference between the namings of a round");
   assert.match(alert[1], /目前约 40% 的画面能确定每个人是谁/);
   assert.deepEqual(alert[2].map((button) => button.text), ["直接推断", "再点 2 次"]);
   assert.equal(s.h.alerts.some((item) => /服装颜色/.test(item[0])), false, "colour gap-filling is no longer offered");

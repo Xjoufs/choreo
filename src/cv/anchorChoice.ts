@@ -43,6 +43,8 @@ export type AnchorReason =
   | { kind: "first" }
   | { kind: "after-crossing"; from: number; to: number; dancers: number[] }
   | { kind: "after-missing"; from: number; to: number }
+  /** 一次挑好一批时（还没有认人结果）：画面里有人挤在一起、被挡住、框数不对的一段刚结束。 */
+  | { kind: "after-crowding"; from: number; to: number }
   | { kind: "gap"; from: number; to: number };
 
 export interface AnchorChoice {
@@ -531,6 +533,67 @@ export function pickNextAnchorChoice(
     }
   }
   return { time: bestGap.time, reason: { kind: "gap", from: round1(from), to: round1(to) } };
+}
+
+/**
+ * 一次挑好一批点名时刻（主人 2026-11-30 拍板：开头一次挑好几个时刻连续点，点完统一推断，不够再补一轮）。
+ * 这时还没有认人结果，只看检测框：人挤在一起 / 互相挡住 / 框数不对的连续一段，算一段"容易认错"的地方，
+ * 挑这一段结束后最近的可点时刻（大家分得开）；段越长、离已挑的越远越先挑。不够就挑离已挑最远的时刻。
+ * 第一个照旧是全片最清楚的时刻（reason first）。返回按挑选顺序。
+ */
+export function pickAnchorBatch(
+  video: IdentityVideo,
+  expectedPeople: number,
+  count: number,
+  chosen: number[] = [],
+  rejected: number[] = [],
+  minGapS = ANCHOR_CHOICE_MIN_GAP_S,
+): AnchorChoice[] {
+  const picked: AnchorChoice[] = [];
+  const taken = [...chosen];
+  const next = (): AnchorChoice | null => {
+    if (taken.length === 0 || !hasFullFrameData(video)) return pickNextAnchorChoice(video, expectedPeople, taken, rejected, null, { minGapS });
+    // 挤在一起的连续段（间隔不超过 1 秒的合成一段）
+    const runs: Array<{ from: number; to: number }> = [];
+    for (let pos = 0; pos < video.frameCount; pos += 1) {
+      const boxes = boxesAtPos(video, pos);
+      if (boxes.length === 0) continue;
+      const check = assessBoxes(boxes, expectedPeople);
+      const crowded = check.boxCount !== expectedPeople || check.maxIou > 0.15 || check.insideCount > 0;
+      if (!crowded) continue;
+      const pts = video.pts[pos];
+      const last = runs[runs.length - 1];
+      if (last && pts - last.to <= 1.0 + 1e-6) last.to = pts;
+      else runs.push({ from: pts, to: pts });
+    }
+    const candidates = anchorCandidateTimes(video).filter((time) =>
+      !rejected.some((other) => Math.abs(other - time) < 1e-6) &&
+      !taken.some((other) => Math.abs(other - time) < minGapS - 1e-9)).flatMap((time) => {
+      const at = anchorBoxesAt(video, time);
+      return at && at.boxes.length > 0 && assessBoxes(at.boxes.map((b) => b.bbox), expectedPeople).clickable ? [time] : [];
+    });
+    const distTo = (time: number) => taken.reduce((best, other) => Math.min(best, Math.abs(time - other)), Infinity);
+    let best: { time: number; run: { from: number; to: number }; priority: number } | null = null;
+    for (const run of runs) {
+      const duration = run.to - run.from;
+      if (duration < 0.5) continue;
+      // 这一段之后紧接着已经挑了一个，就算照顾到了。
+      if (taken.some((other) => other >= run.to - 1e-6 && other <= run.to + AFTER_SEGMENT_SEARCH_S + 1e-6)) continue;
+      const after = candidates.filter((time) => time >= run.to - 1e-6 && time <= run.to + AFTER_SEGMENT_SEARCH_S + 1e-6).sort((p, q) => p - q)[0];
+      if (after === undefined) continue;
+      const priority = Math.min(distTo(after), 60) * (0.5 + Math.min(duration, 5) / 5);
+      if (!best || priority > best.priority + 1e-6) best = { time: after, run, priority };
+    }
+    if (best) return { time: best.time, reason: { kind: "after-crowding", from: round1(best.run.from), to: round1(best.run.to) } };
+    return pickNextAnchorChoice(video, expectedPeople, taken, rejected, null, { minGapS });
+  };
+  while (picked.length < count) {
+    const choice = next();
+    if (!choice) break;
+    picked.push(choice);
+    taken.push(choice.time);
+  }
+  return picked;
 }
 
 /**

@@ -26,6 +26,9 @@ export function mirrorTimeline(timeline: TimelineBlock[], mirrored: boolean): Ti
   return timeline.map((block) => ({ ...block, dancers: mirrorDancers(block.dancers) }));
 }
 
+/** 真实轨迹也一起翻（x → 100 − x），和翻过来的时间线配套用；实现在 realTrajectories.ts。 */
+export { mirrorTrajectories } from "./realTrajectories";
+
 /* ─── 按项目记住的选择 ─────────────────────────────────── */
 
 /** 存在本机的一份小表：项目编号 → 是否镜像。只记打开了镜像的项目。 */

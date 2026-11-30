@@ -572,11 +572,11 @@ export function importProjectJSON(
       playbackSpeed: importedEditor.playbackSpeed ?? 1,
     };
     if (Array.isArray(parsed.formations)) {
-      parsed.formations = parsed.formations.map((formation) => normalizeReviewable({
+      parsed.formations = parsed.formations.map((formation) => normalizeReviewable(withTemplateFields({
         ...formation,
         name: typeof formation.name === "string" ? formation.name : "队形 (已修复)",
         dancers: keepDancersOnStage(formation.dancers),
-      }));
+      })));
     } else {
       parsed.formations = [];
     }
@@ -642,7 +642,7 @@ function normalizePersistedAutoAnalysis(
     ? analysis.segments.map(normalizePersistedSegment)
     : [];
   const formations = Array.isArray(analysis.formations)
-    ? analysis.formations.map((formation) => normalizeReviewable({ ...formation, dancers: keepDancersOnStage(formation.dancers) }))
+    ? analysis.formations.map((formation) => normalizeReviewable(withTemplateFields({ ...formation, dancers: keepDancersOnStage(formation.dancers) })))
     : [];
 
   // 旧存档的分析里还带着时间条标记（formationMarkers），丢掉。
@@ -680,6 +680,26 @@ function keepDancersOnStage(dancers: Formation["dancers"] | undefined): Formatio
       const y = Math.min(100, Math.max(0, dancer.y));
       return x === dancer.x && y === dancer.y ? dancer : { ...dancer, x, y, depthUncertain: true };
     });
+}
+
+/**
+ * 标准队形的两个字段（2026-11-30）：rawDancers（归整前的原始站位）同样收进舞台、丢掉读不出数字的人；
+ * 不是数组或清洗后一个人都没有就去掉（视为与 dancers 相同）。templateId 不是非空字符串就去掉（按 shape 推）。
+ * 旧项目没有这两个字段，原样打开。
+ */
+function withTemplateFields<T extends Formation>(formation: T): T {
+  const out = { ...formation } as T & Record<string, unknown>;
+  const raw = (formation as { rawDancers?: unknown }).rawDancers;
+  if (Array.isArray(raw)) {
+    const clean = keepDancersOnStage(raw as Formation["dancers"]);
+    if (clean.length > 0) out.rawDancers = clean;
+    else delete out.rawDancers;
+  } else {
+    delete out.rawDancers;
+  }
+  const templateId = (formation as { templateId?: unknown }).templateId;
+  if (typeof templateId !== "string" || templateId.length === 0) delete out.templateId;
+  return out;
 }
 
 /**

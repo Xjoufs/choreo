@@ -90,11 +90,13 @@ test("three in front and two behind, filmed low and far: the stage shows two row
   const formation = formationAt(run, 14);
   assert.deepEqual(formation.shapeRows, [3, 2]);
   assert.equal(formation.name.split(" · ")[1], "前 3 后 2");
-  const [a, b, c, d, e] = formation.dancers;
+  // 2026-11-30 改（标准队形）：吸附后的 dancers 是标准模板（排距、步距固定），地面估计的几何改在原始站位 rawDancers 上查。
+  const snapped = formation.dancers;
+  assert.ok(Math.abs(snapped[1].y - snapped[3].y) < 0.01 && Math.abs(snapped[0].y - snapped[2].y) < 0.01 && Math.abs(snapped[0].y - snapped[4].y) < 0.01, "each row is level");
+  const [a, b, c, d, e] = formation.rawDancers!;
   // 画面里后排的脚只比前排高约 11 像素（画面高的 1.5%）；俯视图上要看得出是两排。
-  const rowGap = a.y - b.y;
+  const rowGap = (a.y + c.y + e.y) / 3 - (b.y + d.y) / 2;
   assert.ok(rowGap >= 4.6, `the back row is ${rowGap.toFixed(1)} stage units behind (a dot is 4.6 across)`);
-  assert.ok(Math.abs(b.y - d.y) < 0.01 && Math.abs(a.y - c.y) < 0.01 && Math.abs(a.y - e.y) < 0.01, "each row is level");
   // 真实站位：前排相邻 1.6 米，前后 0.64 米 → 比例 2.5；俯视图上不能被压扁成 10 : 1。
   const ratio = (c.x - a.x) / rowGap;
   assert.ok(ratio > 1.8 && ratio < 3.4, `sideways spacing : row gap = ${ratio.toFixed(2)} (true 2.5)`);
@@ -110,6 +112,8 @@ test("the same formation filmed from further away and lower still reads as three
   const formation = formationAt(run, 14);
   assert.deepEqual(formation.shapeRows, [3, 2]);
   assert.ok(formation.dancers[0].y - formation.dancers[1].y >= 4.6);
+  // 2026-11-30 加：原始站位里也看得出两排。
+  assert.ok(formation.rawDancers![0].y - formation.rawDancers![1].y >= 2);
 });
 
 test("a real single row stays a single row, and positions survive a rebuild and do not depend on which frames a snapshot uses", () => {
@@ -117,8 +121,8 @@ test("a real single row stays a single row, and positions survive a rebuild and 
   const first = formationAt(run, 3);
   assert.equal(first.shape, "row");
   assert.equal(new Set(first.dancers.map((dancer) => dancer.y)).size, 1);
-  // 远处的一排比后来近处的队形靠后（舞台 y 更小）。
-  assert.ok(first.dancers[0].y < formationAt(run, 14).dancers[1].y);
+  // 远处的一排比后来近处的队形靠后（舞台 y 更小）。2026-11-30 改：标准队形都居中到舞台正中，改看原始站位。
+  assert.ok(first.rawDancers![0].y < formationAt(run, 14).rawDancers![1].y);
   // 对调编号后重算：同一份检测数据，位置完全一样，只是换了人。
   const rebuilt = rebuildWithSwap(run, null, 0, 1, 2);
   const before = formationAt(run, 14).dancers;
@@ -133,7 +137,8 @@ test("a stage the user calibrated by hand still wins over the automatic estimate
     targetRect: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }] };
   const formation = formationAt(analyse(detection, calibration), 14);
   const foot = boxOf(LOW, 0, 7.5, 0, 0).footPoint;
-  assert.ok(Math.abs(formation.dancers[2].y - (foot.y - 400) / 120 * 100) < 3, "positions come from the four corners");
+  // 2026-11-30 改：标准队形居中到舞台正中，四角换算的位置看原始站位 rawDancers。
+  assert.ok(Math.abs(formation.rawDancers![2].y - (foot.y - 400) / 120 * 100) < 3, "positions come from the four corners");
   assert.deepEqual(formation.shapeRows, [3, 2]);
 });
 

@@ -1,0 +1,93 @@
+// 标准队形 + 真实走位（2026-11-30，设计稿第四节）：原始站位视图、轨迹分段、点舞台选人、改名改色带上原始站位、形状待确认文案。
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { dancerAtPoint, formationsForView, trajectoryRuns } from "../src/cv/viewOptions";
+import { generateTemplate, matchTemplate, templateInfo } from "../src/cv/formationTemplates";
+import { withShapeOfDancers } from "../src/cv/formationShape";
+import { describeReviewReason } from "../src/components/workflow/reviewReasonText";
+import { choreographyReducer, initialChoreographyState } from "../src/state/ChoreographyContext";
+import { applyDancerColor } from "../src/utils/dancerAppearance";
+import type { Formation } from "../src/types/formation";
+
+const formation = (id: string, extra: Partial<Formation> = {}): Formation => ({
+  formationId: id, name: `队形 ${id}`, videoTime: 1, isAIGenerated: true, isManuallyEdited: false,
+  dancers: [{ id: 1, name: "1", x: 40, y: 60 }, { id: 2, name: "2", x: 60, y: 60 }],
+  ...extra,
+} as Formation);
+
+test("原始站位视图：有原始站位的显示原始站位；手动改过的、没有原始站位的保持原样；关着时一个不动", () => {
+  const raw = [{ id: 1, name: "1", x: 37, y: 63 }, { id: 2, name: "2", x: 66, y: 58 }];
+  const list = [formation("a", { rawDancers: raw }), formation("b", { rawDancers: raw, isManuallyEdited: true }), formation("c")];
+  assert.equal(formationsForView(list, false), list);
+  const shown = formationsForView(list, true);
+  assert.deepEqual(shown[0].dancers, raw);
+  assert.equal(shown[1], list[1], "手动改过的显示你改的站位");
+  assert.equal(shown[2], list[2], "没有原始站位（手工 / 旧项目）照旧");
+  assert.notEqual(list[0].dancers, raw, "不改存着的队形");
+});
+
+test("轨迹分段：看到的段实线、补的 / 可疑的段虚线，交界点两段共用，线不断开", () => {
+  const p = (t: number, kind: "seen" | "filled" | "suspect") => ({ t, x: t, y: 50, kind });
+  const runs = trajectoryRuns([p(0, "seen"), p(1, "seen"), p(2, "filled"), p(3, "suspect"), p(4, "seen"), p(5, "seen")]);
+  assert.deepEqual(runs, [
+    { seen: true, points: "0,50 1,50" },
+    { seen: false, points: "1,50 2,50 3,50" },
+    { seen: true, points: "3,50 4,50 5,50" },
+  ]);
+  assert.deepEqual(trajectoryRuns([]), []);
+});
+
+test("点舞台选人：离点最近、在命中范围内的人；点空白是 null；命中范围至少 44 点", () => {
+  const dancers = [{ id: 1, x: 30, y: 50 }, { id: 2, x: 70, y: 50 }];
+  assert.equal(dancerAtPoint(dancers, 33, 51, 300, 4), 1);
+  assert.equal(dancerAtPoint(dancers, 50, 50, 300, 4), null, "两人中间的空白");
+  // 舞台 200 点宽时 44 点 = 22 格：圆点半径 4 + 半个 44 点（11 格）= 15 格以内都算点中。
+  assert.equal(dancerAtPoint(dancers, 44, 50, 200, 4), 1);
+  assert.equal(dancerAtPoint(dancers, 46, 50, 200, 4), null);
+});
+
+test("改名、改颜色时原始站位里的同一个人一起改（看「原始站位」时名字颜色一致）", () => {
+  const raw = [{ id: 1, name: "1", x: 37, y: 63 }, { id: 2, name: "2", x: 66, y: 58 }];
+  const colored = applyDancerColor([formation("a", { rawDancers: raw })], 2, "#FF6B6B");
+  assert.equal(colored[0].rawDancers?.[1].color, "#FF6B6B");
+  assert.equal(colored[0].rawDancers?.[0].color, undefined);
+  const state = { ...initialChoreographyState, choreography: { ...initialChoreographyState.choreography, formations: [formation("a", { rawDancers: raw })] } };
+  const renamed = choreographyReducer(state, { type: "RENAME_DANCER", payload: { dancerId: 1, name: "小红" } });
+  assert.equal(renamed.choreography.formations[0].dancers[0].name, "小红");
+  assert.equal(renamed.choreography.formations[0].rawDancers?.[0].name, "小红");
+});
+
+test("形状待确认的原因：最低优先，只在没有编号、被挡、蹲下原因时显示", () => {
+  assert.equal(describeReviewReason([{ kind: "shape", dancerIds: [] }]), "站位不太像常见队形，按原样显示，请核对一下。");
+  assert.equal(describeReviewReason([{ kind: "shape", dancerIds: [] }, { kind: "posture", dancerIds: [3] }]),
+    "3 号当时在蹲下或弯腰，站位可能偏，请核对一下。");
+});
+
+test("吸附不把左右明显分开、前后差不多的两个人叠进同一列，也不把压扁的一排当成圆（test2-b 队形 10）", () => {
+  // test2-b 75.1 秒：前面四人一排拉开、白衣 4 号稍靠后。以前吸成圆形，把两头的人拉到后半场。
+  const points = [{ x: 15.6, y: 77.5 }, { x: 36.2, y: 80.4 }, { x: 49.9, y: 63.7 }, { x: 67.3, y: 87.7 }, { x: 81.1, y: 74.9 }];
+  const match = matchTemplate(points);
+  assert.ok(!match.templateId.startsWith("circle"), `不是圆形，得到 ${match.templateId}`);
+  assert.notEqual(match.templateId, "rows-2-2-1", "最左两人不能被排成一前一后");
+});
+
+// 审查 2026-11-30 第 1 轮。
+test("编辑器里对调两人时原始站位一起对调，之后「恢复原始站位」不会撤掉这次对调（必须改 1）", () => {
+  const raw = [{ id: 1, name: "1", x: 30, y: 50 }, { id: 2, name: "2", x: 70, y: 50 }];
+  const f = formation("a", { dancers: [{ id: 1, name: "1", x: 36, y: 50 }, { id: 2, name: "2", x: 64, y: 50 }], rawDancers: raw });
+  const state = { ...initialChoreographyState, choreography: { ...initialChoreographyState.choreography, formations: [f] } };
+  const swapped = choreographyReducer(state, { type: "SWAP_DANCERS_FROM", payload: { time: 0, a: 1, b: 2, formationId: "a" } });
+  const after = swapped.choreography.formations[0];
+  assert.deepEqual(after.dancers.map((d) => [d.id, d.x]), [[1, 64], [2, 36]]);
+  assert.deepEqual(after.rawDancers?.map((d) => [d.id, d.x]), [[1, 70], [2, 30]], "原始站位里 1 号也到了右边");
+});
+
+test("改到能认出标准队形后「形状待确认」原因去掉；导入文件里人数离谱的模板编号不认", () => {
+  const f = formation("a", { shape: "free", templateId: "free", needsReview: true, reviewReasons: [{ kind: "shape", dancerIds: [] }] });
+  const tidy = withShapeOfDancers(f, [{ id: 1, name: "1", x: 36, y: 50 }, { id: 2, name: "2", x: 64, y: 50 }]);
+  assert.equal(tidy.reviewReasons?.some((reason) => reason.kind === "shape") ?? false, false);
+  assert.equal(generateTemplate("row-100000000", 5), null);
+  assert.equal(generateTemplate("grid-100000x100000", 5), null);
+  assert.equal(templateInfo("row-100000000"), null);
+});

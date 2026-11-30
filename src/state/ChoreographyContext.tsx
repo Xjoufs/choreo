@@ -395,7 +395,8 @@ export function choreographyReducer(
         if (swapped === formation.dancers) return formation;
         changed = true;
         // 待确认原因里的编号跟着对调（审查 C-09）。
-        return { ...formation, dancers: swapped, isManuallyEdited: true, ...(formation.reviewReasons ? { reviewReasons: swapReviewReasons(formation.reviewReasons, a, b) } : {}) };
+        // 原始站位里的两人也对调（和复核页的对调一致），否则「恢复原始站位」会悄悄撤掉这次对调（审查 2026-11-30 必须改 1）。
+        return { ...formation, dancers: swapped, ...(formation.rawDancers ? { rawDancers: swapDancerPlacement(formation.rawDancers, a, b) } : {}), isManuallyEdited: true, ...(formation.reviewReasons ? { reviewReasons: swapReviewReasons(formation.reviewReasons, a, b) } : {}) };
       });
       if (!changed) return state;
       return withFormationEditHistory(state, {
@@ -425,7 +426,12 @@ export function choreographyReducer(
           ...state.choreography,
           formations: state.choreography.formations.map((formation) =>
             formation.dancers.some((dancer) => dancer.id === dancerId && dancer.name !== name)
-              ? { ...formation, dancers: formation.dancers.map((dancer) => dancer.id === dancerId ? { ...dancer, name } : dancer) }
+              ? {
+                ...formation,
+                dancers: formation.dancers.map((dancer) => dancer.id === dancerId ? { ...dancer, name } : dancer),
+                // 原始站位里的同一个人也改名（看「原始站位」时名字一致）。
+                ...(formation.rawDancers ? { rawDancers: formation.rawDancers.map((dancer) => dancer.id === dancerId ? { ...dancer, name } : dancer) } : {}),
+              }
               : formation),
         },
       });

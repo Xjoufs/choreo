@@ -8,6 +8,7 @@ import { describeIdentityCoverage, describeStagePositions } from "../../cv/prech
 import { identityDoubts } from "../../cv/runCorrections";
 import { describeReviewReason } from "./reviewReasonText";
 import { useDancerReference } from "../../hooks/useDancerReference";
+import { formationsForView, useProjectViewFlag } from "../../hooks/useProjectViewFlag";
 import { useChoreography } from "../../state/useChoreography";
 import { useEditor, useEditorDispatch } from "../../state/useEditor";
 import type { Formation } from "../../types/formation";
@@ -130,6 +131,15 @@ function PlayheadNote({ timeline, canSnapshot = false }: { timeline: TimelineBlo
  * → 选中队形的俯视图 → 一排操作（正确 / 不对 / 编辑 / 把此刻存成队形）。
  * 播放时队形图跟着视频走；点「正确」自动跳到下一个待确认的队形。
  */
+/** 这个队形的原始站位和存着的站位是不是有人不一样。 */
+function rawDiffers(formation: Formation): boolean {
+  const raw = new Map((formation.rawDancers ?? []).map((dancer) => [dancer.id, dancer]));
+  return formation.dancers.some((dancer) => {
+    const other = raw.get(dancer.id);
+    return other !== undefined && (Math.abs(other.x - dancer.x) > 0.05 || Math.abs(other.y - dancer.y) > 0.05);
+  });
+}
+
 export default function ReviewStep({
   pendingApplication,
   onSelectReviewSource,
@@ -182,9 +192,14 @@ export default function ReviewStep({
   const identityAnalysis = correctablePreview ?? appliedIdentity;
   const hasPlayableVideo = state.videoStatus === "loaded" &&
     Boolean(state.videoInfo?.uri && !state.videoInfo.uri.startsWith("mock://"));
-  const formations = previewAnalysis
+  const storedFormations = previewAnalysis
     ? previewAnalysis.formations
     : state.choreography.formations;
+  // 「标准队形 | 原始站位」：和同步播放页共用同一个按项目记住的偏好（设计稿第四节）。
+  const [rawPreference, setRawView] = useProjectViewFlag("raw", state.projectId);
+  const hasRaw = storedFormations.some((formation) => Boolean(formation.rawDancers));
+  const rawView = rawPreference && hasRaw;
+  const formations = useMemo(() => formationsForView(storedFormations, rawView), [storedFormations, rawView]);
   const transitions = previewAnalysis
     ? previewAnalysis.formationTransitions
     : state.formationTransitions;
@@ -590,6 +605,22 @@ export default function ReviewStep({
               </View>}
             </View>
           ) : null}
+          {/* 标准队形 / 原始站位：标题行下方独立一行；这个队形没有原始站位（手工、旧项目）时不出。 */}
+          {/* 原始站位和标准站位一样（自由队形、形状待确认）时切了也没变化，不出开关（审查建议 8）。 */}
+          {selectedFormation && hasRaw && selectedFormation.rawDancers && rawDiffers(selectedFormation) ? (
+            <View style={styles.viewSwitch} accessibilityRole="radiogroup">
+              {([false, true] as const).map((raw) => (
+                <Pressable key={raw ? "raw" : "standard"} accessibilityRole="radio" accessibilityState={{ selected: rawView === raw }}
+                  accessibilityLabel={raw ? tx("显示识别到的原始站位") : tx("显示标准队形")}
+                  style={[styles.viewSwitchItem, rawView === raw && styles.viewSwitchItemOn]} onPress={() => setRawView(raw)}>
+                  <Text style={[styles.viewSwitchText, rawView === raw && styles.viewSwitchTextOn]}>{raw ? tx("原始站位") : tx("标准队形")}</Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
+          {selectedFormation && rawView && selectedFormation.isManuallyEdited && selectedFormation.rawDancers ? (
+            <Text numberOfLines={2} style={styles.viewSwitchNote}>{tx("这个队形手动改过，显示的是你改的站位。")}</Text>
+          ) : null}
           {/* 为什么待确认（被挡住、蹲下弯腰）：一行，确认后不再显示（设计稿 R-01、R-02）。 */}
           {selectedFormation && selectedFormation.needsReview === true && describeReviewReason(selectedFormation.reviewReasons) ? (
             <Text numberOfLines={2} style={styles.reviewReason}>{describeReviewReason(selectedFormation.reviewReasons)}</Text>
@@ -841,6 +872,12 @@ const styles = StyleSheet.create({
   captionName: { flex: 1, color: STUDIO_COLORS.text, fontSize: 14, fontWeight: "800" },
   captionTime: { color: STUDIO_COLORS.muted, fontSize: 12, fontWeight: "700" },
   reviewReason: { color: STUDIO_COLORS.warning, fontSize: STUDIO_TYPE.caption, lineHeight: 17 },
+  viewSwitch: { flexDirection: "row", alignSelf: "flex-start", padding: 2, gap: 2, borderRadius: STUDIO_RADIUS.control, backgroundColor: STUDIO_COLORS.raised },
+  viewSwitchItem: { minHeight: STUDIO_TOUCH.min, justifyContent: "center", paddingHorizontal: STUDIO_SPACE.sm, borderRadius: STUDIO_RADIUS.control },
+  viewSwitchItemOn: { backgroundColor: STUDIO_COLORS.accentSoft },
+  viewSwitchText: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, fontWeight: "700" },
+  viewSwitchTextOn: { color: STUDIO_COLORS.text },
+  viewSwitchNote: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, lineHeight: 17 },
   captionLegend: { color: "#f2a122", fontSize: STUDIO_TYPE.caption, fontWeight: "700" },
   statePill: { paddingHorizontal: STUDIO_SPACE.xs, paddingVertical: 2, borderRadius: 10 },
   statePending: { backgroundColor: "rgba(241,198,109,0.16)" },

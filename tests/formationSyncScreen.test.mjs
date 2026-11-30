@@ -13,6 +13,8 @@ const sourceRoot = path.resolve(process.env.CHOREO_SOURCE_ROOT ?? ".");
 // layout：窗口排法（iPhone 竖屏默认；iPad 横屏时 sideBySide）。
 const PHONE = { width: 390, height: 844, regular: false, sideBySide: false };
 const IPAD_LANDSCAPE = { width: 1180, height: 820, regular: true, sideBySide: true };
+let viewOptionsModule = null;
+const viewOptions = () => viewOptionsModule();
 function harness(choreo, editorOverrides = {}, layout = PHONE) {
   let cursor = 0;
   const slots = [];
@@ -76,6 +78,8 @@ function harness(choreo, editorOverrides = {}, layout = PHONE) {
     VideoPanel: { __esModule: true, default: "VideoPanel" },
     // 镜像开关的读写在本机存储里；测试里就是一个普通的 state。
     useMirrorView: { useMirrorView: () => react.useState(false) },
+    // 「原始站位」「直线走位」同理；formationsForView 是纯函数，用真的（src/cv/viewOptions.ts）。
+    useProjectViewFlag: { useProjectViewFlag: () => react.useState(false), formationsForView: (...args) => viewOptions().formationsForView(...args) },
     useScreenLayout: { useScreenLayout: () => layout },
     FormationMotionStage: host("FormationMotionStage", "FormationTrack", "MiniFormationStage", "FormationLegend"),
   };
@@ -101,6 +105,7 @@ function harness(choreo, editorOverrides = {}, layout = PHONE) {
     new Function("require", "module", "exports", output)(localRequire, module, module.exports);
     return module.exports;
   }
+  viewOptionsModule = () => load("src/cv/viewOptions.ts");
   const screen = load("src/screens/FormationSyncScreen.tsx").default;
   return {
     editor, routes, choreo,
@@ -375,4 +380,51 @@ test("a project whose video cannot play offers relinking in place; a manual proj
   assert.ok(button(waiting.render(), "重新关联视频"), "relink is offered");
   const manual = harness(project());
   assert.equal(button(manual.render(), "重新关联视频"), null);
+});
+
+// 标准队形 + 真实走位（2026-11-30，设计稿第四节）。
+test("recognised projects get Detected and Straight paths switches in the … menu; the overview tab hides Straight paths", () => {
+  const raw = [{ id: 1, name: "1", x: 10, y: 70 }, { id: 2, name: "2", x: 90, y: 30 }];
+  const auto = (id, time, x) => ({ ...formation(id, time, x), isAIGenerated: true, isManuallyEdited: false, rawDancers: raw });
+  const frame = (timestamp) => ({ timestamp, imageSize: { width: 1080, height: 1920 }, persons: [] });
+  const run = { formations: [], segments: [], frames: [frame(0), frame(0.1)], sampleFps: 10, formationTransitions: [] };
+  const h = harness(project({
+    videoInfo: video, videoStatus: "loaded", autoAnalysis: run, calibration: null,
+    choreography: { formations: [auto("a", 2, 20), auto("b", 6, 60)] },
+  }));
+  let tree = h.render();
+  const openMenu = () => { if (!find(tree, (node) => node.props?.accessibilityRole === "switch" && /镜像/.test(node.props.accessibilityLabel ?? ""))) { button(tree, "更多").props.onPress(); tree = h.render(); } };
+  const toggle = (name) => { openMenu(); return find(tree, (node) => node.type === "Pressable" && node.props.accessibilityRole === "switch" && node.props.accessibilityLabel.startsWith(name)); };
+  assert.ok(toggle("原始站位已关闭"), `there is a Detected switch, got ${labels(tree)}`);
+  assert.ok(toggle("直线走位已关闭"), "Straight paths is off by default: real paths are shown");
+  const stage = () => find(tree, (node) => node.type === "FormationMotionStage");
+  assert.deepEqual(stage().props.moment.dancers.map((dancer) => dancer.x), [20, 80]);
+  assert.equal(typeof stage().props.onFocus, "function", "tapping a dancer focuses their path while real paths are on");
+
+  toggle("原始站位已关闭").props.onPress();
+  tree = h.render();
+  assert.deepEqual(stage().props.moment.dancers.map((dancer) => dancer.x), [10, 90], "the stage shows the detected positions");
+  assert.match(text(tree), /原始站位/, "a badge says Detected is on");
+  assert.equal(h.choreo.choreography.formations[0].dancers[0].x, 20, "saved formations are not touched");
+
+  toggle("直线走位已关闭").props.onPress();
+  tree = h.render();
+  assert.ok(toggle("直线走位已打开"));
+  assert.equal(stage().props.onFocus, undefined, "straight lines: no per-dancer focus");
+
+  button(tree, "队形一览").props.onPress();
+  tree = h.render();
+  assert.equal(toggle("直线走位"), null, "the overview has no Straight paths switch");
+  assert.ok(toggle("原始站位已打开"));
+});
+
+test("manual projects (no detected positions, no frames) keep only the mirror switch", () => {
+  const h = harness(project({ videoInfo: video, videoStatus: "loaded" }));
+  let tree = h.render();
+  button(tree, "更多").props.onPress();
+  tree = h.render();
+  const menu = find(tree, (node) => node.type === "View" && Array.isArray(node.props.children) && all(node, (child) => child.props?.accessibilityLabel === "看说明").length > 0 && all(node, (child) => child.props?.accessibilityRole === "switch").length > 0);
+  const switches = all(menu, (node) => node.type === "Pressable" && node.props.accessibilityRole === "switch").map((node) => node.props.accessibilityLabel);
+  assert.equal(switches.length, 1, `only mirror, got ${switches}`);
+  assert.match(switches[0], /镜像/);
 });

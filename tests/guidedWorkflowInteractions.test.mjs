@@ -1452,14 +1452,18 @@ test("a first analysis becomes the work at once; with formations already there i
 test("the who-is-who strip shows each number's cropped picture, swaps two tapped people, and explains when swapping is locked", () => {
   const h = harness(manualProject(), { editor: { currentTime: 65 } });
   const bar = h.load("src/components/workflow/IdentityCorrectionBar.tsx").default;
-  const reference = { time: 45, imageUri: "file:///anchor.jpg", imageSize: { width: 1280, height: 720 },
+  // 2026-11-30 起每人各取最清楚的一刻：小图按人给画面（1 号取自 45 秒，2 号取自 90 秒）。
+  const reference = { imageUris: ["file:///anchor-45.jpg", "file:///anchor-90.jpg", null], dancerTimes: [45, 90, null], times: [45, 90],
+    imageSize: { width: 1280, height: 720 },
     dancerBoxes: [{ x1: .1, y1: .4, x2: .2, y2: .9 }, { x1: .3, y1: .4, x2: .4, y2: .9 }, null] };
   const swaps = [];
   const props = { expectedPeople: 3, correctionCount: 0, reference, onSwap: (...args) => { swaps.push(args); return true; } };
   let tree = h.render(bar, props);
   const person = (id) => find(tree, (n) => n.props?.accessibilityLabel === `选择 ${id} 号`);
-  const picture = (id) => find(person(id), (n) => n.props?.source?.uri === "file:///anchor.jpg");
+  const picture = (id) => find(person(id), (n) => typeof n.props?.source?.uri === "string" && n.props.source.uri.startsWith("file:///anchor-"));
   assert.ok(picture(1) && picture(2), "numbered dancers show their picture from the naming moment");
+  assert.equal(picture(1).props.source.uri, "file:///anchor-45.jpg");
+  assert.equal(picture(2).props.source.uri, "file:///anchor-90.jpg", "each dancer uses the frame picked for them");
   assert.equal(picture(3), null, "a dancer not seen at that moment shows the number only");
   assert.match(renderedText(person(3)), /3/);
   person(1).props.onPress();
@@ -1744,11 +1748,13 @@ test("the review's save-this-moment button hands over a callback that moves the 
     onConfirmFormationReview() {}, onConfirmTransitionReview() {}, onSnapshotFormation: (select) => { saved = select; } };
   const render = () => { h.render(step, props); return h.render(step, props); };
   const selected = () => find(render(), (n) => n.type === "FormationReviewSequence").props.selectedItemId;
-  assert.equal(selected(), first);
+  // 2026-11-30 改（原来一开始选中第一个、存完移到最后一个）：第二个队形是歪的 2-1-2，现在标「形状待确认」，
+  // 复核页一开始先选中待确认的它；存完把舞台移到第一个，同样验证回调会移动选择。
+  assert.equal(selected(), last);
   const button = find(render(), (n) => n.props?.accessibilityLabel === "把视频此刻存成一个队形");
   assert.ok(button, "存此刻 is offered");
   button.props.onPress();
   assert.equal(typeof saved, "function");
-  saved(last);
-  assert.equal(selected(), last);
+  saved(first);
+  assert.equal(selected(), first);
 });

@@ -107,15 +107,16 @@ export default function IdentityCorrectionBar({
             {Array.from({ length: expectedPeople }, (_, index) => index + 1).map((id) => {
               const selected = first === id || second === id;
               const doubt = doubtful.includes(id);
-              const box = reference?.imageUri ? reference.dancerBoxes[id - 1] : null;
+              const uri = reference?.imageUris[id - 1] ?? null;
+              const box = uri ? reference?.dancerBoxes[id - 1] ?? null : null;
               const layout = box && reference ? cropLayout(box, reference.imageSize, cropHeight) : null;
               return (
                 <Pressable key={id} accessibilityRole="button" accessibilityLabel={tx("选择 {0} 号{1}", id, doubt ? "（编号没把握）" : "")}
                   accessibilityState={{ selected }} onPress={() => choose(id)}
                   style={[styles.person, doubt && styles.personDoubt, selected && styles.personSelected]}>
-                  {layout && reference?.imageUri ? (
+                  {layout && uri ? (
                     <View style={[styles.crop, { height: cropHeight, width: Math.min(layout.cropWidth, cropWidth) }]}>
-                      <Image source={{ uri: reference.imageUri }} resizeMode="stretch" style={{
+                      <Image source={{ uri }} resizeMode="stretch" style={{
                         position: "absolute", width: layout.imageWidth, height: layout.imageHeight,
                         left: layout.left - (layout.cropWidth - Math.min(layout.cropWidth, cropWidth)) / 2, top: layout.top,
                       }} />

@@ -1,6 +1,6 @@
 /**
  * 队形为什么待确认（设计稿 R-01、R-02）：复核页在队形标题下方显示一行。
- * 多条原因时编号改过最优先（人号错了比站位略偏更要紧），其次被挡；只显示一条；确认后原因清空，不再显示。
+ * 多条原因时编号改过最优先（人号错了比站位略偏更要紧），其次被挡、蹲下，最后是形状待确认；只显示一条；确认后原因清空，不再显示。
  */
 import type { FormationReviewReason } from "../../types/formation";
 import { tx } from "../../i18n/tx";
@@ -39,5 +39,7 @@ export function describeReviewReason(reasons: FormationReviewReason[] | undefine
       ? tx("{0} 号当时在蹲下或弯腰，站位可能偏，请核对一下。", who)
       : tx("多名舞者当时在蹲下或弯腰，站位可能偏，请核对一下。");
   }
+  // 最像的标准队形也不够像：没有整理，按识别到的原样显示（设计稿第四节）。
+  if (reasons.some((reason) => reason.kind === "shape")) return tx("站位不太像常见队形，按原样显示，请核对一下。");
   return null;
 }

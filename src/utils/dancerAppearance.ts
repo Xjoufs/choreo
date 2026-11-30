@@ -29,7 +29,12 @@ export function applyDancerColor(
       formationChanged = true;
       return { ...dancer, color: normalized };
     });
-    return formationChanged ? { ...formation, dancers } : formation;
+    // 原始站位里的同一个人也换色（看「原始站位」时颜色一致）。
+    const rawDancers = formation.rawDancers?.map((dancer) => dancer.id === dancerId && dancer.color !== normalized
+      ? { ...dancer, color: normalized } : dancer);
+    const rawChanged = Boolean(rawDancers && formation.rawDancers && rawDancers.some((dancer, index) => dancer !== formation.rawDancers![index]));
+    if (rawChanged) changed = true;
+    return formationChanged || rawChanged ? { ...formation, dancers, ...(rawChanged ? { rawDancers } : {}) } : formation;
   });
 
   return changed ? next : formations;

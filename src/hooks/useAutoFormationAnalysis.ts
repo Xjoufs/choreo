@@ -13,7 +13,7 @@ import {
   type IdentityLabel,
   type TrackingMode,
 } from "../cv/identity";
-import { ANCHOR_CHOICE_MIN_GAP_S, autoNumberBoxes, describeClickProblems, initialAnchorCount, labelCoverage, MAX_ANCHORS, nearestClickableTime, pickNextAnchorChoice, pickNextAnchorTime, swapPartnerFor, type AnchorReason } from "../cv/anchorChoice";
+import { ANCHOR_CHOICE_MIN_GAP_S, autoNumberBoxes, describeClickProblems, initialAnchorCount, labelCoverage, MAX_ANCHORS, nearestClickableTime, pickAnchorBatch, pickNextAnchorChoice, pickNextAnchorTime, swapPartnerFor, type AnchorChoice, type AnchorReason } from "../cv/anchorChoice";
 import { describeAnalysisError } from "../utils/analysisErrorText";
 import { buildAnchoredAnalysisRun } from "../cv/identityAnalysis";
 import { detectionCacheKey, loadDetectionCache, saveDetectionCache } from "../services/detectionCache";
@@ -638,8 +638,9 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         if (!proceed) { cancel(); return; }
       }
 
-      // 逐次挑时刻：第一次按画面清楚程度；之后先用已有的点击推断一遍，优先挑点过的人都还认得出的时刻。
-      // 每个时刻用户都可以换掉。
+      // 一轮的点名时刻先一次挑好、画面一次取好，连续点完再统一推断；不够再补一轮（主人 2026-11-30 拍板）。
+      // 第一轮还没有认人结果：按画面里人挤在一起 / 互相挡住的地方挑（pickAnchorBatch）；
+      // 补的那轮有了推断结果：按交叉 / 缺号 / 猜号的可疑段挑。每个时刻用户都可以换掉。
       const clicks: AnchorClicks[] = [];
       const chosen: number[] = [];
       const rejected: number[] = [];
@@ -647,47 +648,83 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       let reference: AnchorNamingState["reference"] = null;
       let interimLabels: IdentityLabel[] | null = null;
       let frameFailures = 0;
-      for (;;) {
-      while (chosen.length < plannedCount) {
-        // 第 2 次起挑在「可疑段（交叉 / 缺号 / 猜号）刚结束、大家又看得清」的时刻，并说明为什么（设计稿 2.1）。
-        const pick = pickNextAnchorChoice(video, expectedPeopleCount, chosen, rejected, interimLabels);
-        if (pick === null) break;
-        const time = pick.time;
-        const at = anchorBoxesAt(video, time);
-        let imageUri: string | null = null;
-        if (detectionModule && supportsVideoDetection(detectionModule)) {
-          // 取画面要一小会儿：这期间留在等待页，不闪回上一页。
-          wentBackgroundRef.current = false;
-          enterStage("preparing");
-          setLocalStatus("running");
-          try {
-            imageUri = normalizeVideoFrameImage(await detectionModule.extractVideoFrame!({
-              uri: videoInfo.uri, time: at?.pts ?? time, maxDimension: 1280,
-            }), time).uri;
-          } catch (caught) {
-            if (wentBackgroundRef.current || appStateRef.current === "background" || isInterruptionError(caught)) {
-              throw caught;
+      type QueuedNaming = { choice: AnchorChoice; imageUri: string | null };
+      let queue: QueuedNaming[] = [];
+      /** 挑 need 个时刻并取好画面（取不出画面的时刻换掉，都不行再报错）。 */
+      const planPicks = async (need: number): Promise<QueuedNaming[]> => {
+        const out: QueuedNaming[] = [];
+        let guard = 0;
+        while (out.length < need && guard < 40) {
+          guard += 1;
+          const taken = [...chosen, ...queue.map((item) => item.choice.time), ...out.map((item) => item.choice.time)];
+          const picks: AnchorChoice[] = [];
+          if (interimLabels) {
+            for (let k = out.length; k < need; k += 1) {
+              const pick = pickNextAnchorChoice(video, expectedPeopleCount, [...taken, ...picks.map((item) => item.time)], rejected, interimLabels);
+              if (!pick) break;
+              picks.push(pick);
             }
-            imageUri = null;
+          } else {
+            picks.push(...pickAnchorBatch(video, expectedPeopleCount, need - out.length, taken, rejected));
           }
-          if (!isCurrent()) return;
-          enterStage(null);
-          wentBackgroundRef.current = false;
-          setLocalStatus("idle");
-          if (!imageUri) {
-            // 这个时刻取不出画面：没有画面不能让人盲点，换下一个时刻；都不行再报错。
-            rejected.push(time);
-            frameFailures += 1;
-            continue;
+          if (picks.length === 0) break;
+          const native = detectionModule && supportsVideoDetection(detectionModule);
+          if (native) {
+            // 取画面要一小会儿：这一轮的几帧一次取完，期间留在等待页。
+            wentBackgroundRef.current = false;
+            enterStage("preparing");
+            setLocalStatus("running");
+          }
+          for (const pick of picks) {
+            let imageUri: string | null = null;
+            if (native) {
+              const at = anchorBoxesAt(video, pick.time);
+              try {
+                imageUri = normalizeVideoFrameImage(await detectionModule.extractVideoFrame!({
+                  uri: videoInfo.uri, time: at?.pts ?? pick.time, maxDimension: 1280,
+                }), pick.time).uri;
+              } catch (caught) {
+                if (wentBackgroundRef.current || appStateRef.current === "background" || isInterruptionError(caught)) {
+                  throw caught;
+                }
+                imageUri = null;
+              }
+              if (!isCurrent()) return out;
+              if (!imageUri) {
+                // 这个时刻取不出画面：没有画面不能让人盲点，换一个。
+                rejected.push(pick.time);
+                frameFailures += 1;
+                continue;
+              }
+            }
+            out.push({ choice: pick, imageUri });
           }
         }
-        // 没有原生模块（网页 / mock）时上面那段不会执行：上一次点名后的中间推断把状态留在了「正在准备」，
-        // 这里不收回的话点名页出不来，界面一直停在等待页。
+        enterStage(null);
+        wentBackgroundRef.current = false;
+        setLocalStatus("idle");
+        return out;
+      };
+      for (;;) {
+      while (chosen.length < plannedCount) {
+        if (queue.length === 0) {
+          queue = await planPicks(plannedCount - chosen.length);
+          if (!isCurrent()) return;
+          if (queue.length === 0) break;
+        }
+        const item = queue.shift()!;
+        const time = item.choice.time;
+        const imageUri = item.imageUri;
+        const at = anchorBoxesAt(video, time);
+        // 点名页出来前收回等待状态（网页 / mock 没有取帧那一步）。
         enterStage(null);
         wentBackgroundRef.current = false;
         setLocalStatus("idle");
         const boxes = normalizeBoxes(at?.boxes ?? [], detection.imageSize);
-        const canChangeAnchor = pickNextAnchorTime(video, expectedPeopleCount, chosen, [...rejected, time], interimLabels) !== null;
+        // 「换一个」能不能点，和真正换的时候用同一个挑法（第一轮没有认人结果时是 pickAnchorBatch，审查建议 13）。
+        const canChangeAnchor = interimLabels
+          ? pickNextAnchorTime(video, expectedPeopleCount, chosen, [...rejected, time], interimLabels) !== null
+          : pickAnchorBatch(video, expectedPeopleCount, 1, [...chosen, ...queue.map((queued) => queued.choice.time)], [...rejected, time]).length > 0;
         const answer = await new Promise<Array<NativePosePoint | null> | "change" | null>((resolve) => {
           // 第一次点名：编号只是角色代号，画面里人数对得上就先按从左到右编好，用户看一眼确认即可（想换再重点）。
           // 之后的点名要认出「同一个人」，不预填，让用户对照第一次的小图自己点。
@@ -699,7 +736,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
             points, activeDancer: 1, autoNumbered: auto !== null,
             problems: describeClickProblems(boxes, points),
             hints, reference, canChangeAnchor, explicit: false, canUndo: false,
-            reason: pick.reason, coverage: lastCoverage,
+            reason: item.choice.reason, coverage: lastCoverage,
             // 第 3 次起，这一页点完可以「就用这几次开始推断」。
             canFinishEarly: chosen.length >= 2,
           };
@@ -710,7 +747,11 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         const finishEarly = finishEarlyRef.current;
         finishEarlyRef.current = false;
         if (answer === "change") {
+          // 换一个时刻：只为这一页再挑一个、取一帧（只有这里要等一下）。
           rejected.push(time);
+          const replacement = await planPicks(1);
+          if (!isCurrent()) return;
+          queue.unshift(...replacement);
           continue;
         }
         // 第一次点名就有人"看不见"，而全片几乎没有同时出现这么多人的画面：多半是人数填多了，当场问。
@@ -748,28 +789,6 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         if (finishEarly) {
           plannedCount = chosen.length;
           stopAsking = true;
-        }
-        if (chosen.length < plannedCount) {
-          wentBackgroundRef.current = false;
-          enterStage("preparing");
-          setLocalStatus("running");
-          await pause(30);
-          if (!isCurrent()) return;
-          try {
-            // 分步跑，步骤之间把线程让给界面：转圈不停，取消随时生效。
-            const interim = await runIdentityAsync(video, expectedPeopleCount, clicks, { pause: () => pause(0), isCurrent },
-              { colourFallback: colourVideo });
-            if (!interim) return;
-            interimLabels = interim.labels;
-          } catch (caught) {
-            if (wentBackgroundRef.current || appStateRef.current === "background" || isInterruptionError(caught)) {
-              throw caught;
-            }
-            interimLabels = null; // 推断不出来就退回只看画面的挑法
-          }
-          if (!isCurrent()) return;
-          // 点名页状态行实时显示「目前约多少画面能确定每个人是谁」，不再每点一次弹一次窗（设计稿 R-1）。
-          if (interimLabels) lastCoverage = labelCoverage(interimLabels, video.frameCount, expectedPeopleCount);
         }
       }
       // 每轮点完先推断一遍：能确定每人编号的时间不够、还没到上限，就建议再补 2 次（设计稿 R-1；

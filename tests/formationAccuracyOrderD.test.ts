@@ -6,7 +6,7 @@ import {
   mergeSimilarNeighbours,
   neighbourMergeLocks,
 } from "../src/cv/autoFormationAnalysis";
-import { regularizeFormation } from "../src/cv/formationShape";
+import { regularizeFormation, rowStructureOf } from "../src/cv/formationShape";
 import type { IdentityLabel } from "../src/cv/identity";
 import { frameMotionOf, referenceHeights, relativeDepths, stableBoxHeightDepths } from "../src/cv/holdSegmentation";
 import { buildAnchoredAnalysisRun, withRegularShapes } from "../src/cv/identityAnalysis";
@@ -416,9 +416,9 @@ test("D1.2: row-splitting threshold scales with measured standing foot-point err
   // 4 号脚点略偏后 0.045 人高（高于静态门槛 0.035）：
   const rel = new Map([[1, 2.045], [2, 2.045], [3, 2.045], [4, 2.000], [5, 2.045]]);
   // 误差很小（0.004）时正常分成两排 [4, 1]；
-  const lowErr = regularizeFormation(pts, undefined, (p) => rel.get(p.id), undefined, {
-    depthError: () => 0.004,
-  });
+  // 2026-11-30 改（原来查 regularizeFormation(...).rows）：regularizeFormation 现在吸附到标准模板（4 号在 x = 65 不居中，
+  // 摆不成标准前 4 后 1），分排门槛本身改查分排器 rowStructureOf，测的是同一件事。
+  const lowErr = { rows: rowStructureOf(pts, (p) => rel.get(p.id), undefined, { depthError: () => 0.004 }) };
   assert.deepEqual(lowErr.rows, [4, 1]);
   // 误差较大（0.020，例如弓步 / 框底抖动）时门槛升至 max(0.035, k × error) > 0.045，不再误拆成两排。
   const highErr = regularizeFormation(pts, undefined, (p) => rel.get(p.id), undefined, {

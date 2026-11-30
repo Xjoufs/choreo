@@ -141,7 +141,7 @@ test("编辑页里删除队形要确认，删除后打开相邻队形，撤销�
   assert.equal(h.routes.at(-1).params.formationId, "f2", "删除后打开相邻队形");
   assert.equal(h.state.selectedFormationId, "f2");
   assert.equal(editorNode(h).props.undoEnabled, true, "删除可以撤销");
-  press(h, "撤销删除队形");
+  press(h, "撤销这次修改");
   assert.deepEqual(h.state.choreography.formations.map(f => f.formationId), ["f1", "f2"]);
   assert.equal(h.routes.at(-1).params.formationId, "f1", "撤销后回到被删的队形");
 });
@@ -249,14 +249,14 @@ test("删除队形的撤销横幅只对这一次删除有效：之后又改了�
   h.render();
   press(h, "切换到队形 3：Third");
   press(h, "删除这个队形"); confirmLastAlert(h);
-  assert.ok(byLabel(h, "撤销删除队形"));
+  assert.ok(byLabel(h, "撤销这次修改"));
   editorNode(h).props.onUndo(); h.render();
   assert.equal(h.state.choreography.formations.length, 3, "左下角撤销把队形放回来了");
   assert.ok(!texts(h).some(text => /已删除/.test(text)), "队形已经回来，横幅不能还说已删除");
   const selected = h.state.choreography.formations.find(f => f.formationId === h.state.selectedFormationId);
   h.dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: selected.formationId, dancers: [{ id: 1, name: "1", x: 10, y: 10 }] } });
   h.render();
-  assert.equal(byLabel(h, "撤销删除队形"), undefined, "后来的改动不归这条横幅管");
+  assert.equal(byLabel(h, "撤销这次修改"), undefined, "后来的改动不归这条横幅管");
 });
 
 test("“取视频当前时刻”把队形时间设为视频现在的位置", () => {

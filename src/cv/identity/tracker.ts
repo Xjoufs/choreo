@@ -16,7 +16,7 @@ export interface TrackerParams {
   /** 先配的高分框门槛；低于它的框第二轮再配 */
   highScore: number;
   /**
-   * 代价 = 预测中心到框中心的距离（人框高度）+ (1 − IoU)。
+   * 代价 = 预测中心到框中心的距离（人框高度）+ (1 − IoU) + OCM 方向代价 + 身高弱线索代价。
    * 允许的最大代价 = gateBase + gatePerSecond × 离上次匹配的秒数。
    */
   gateBase: number;
@@ -34,20 +34,61 @@ export interface TrackerParams {
   crowdMinIou?: number;
   /** 拥挤的另一种判断：预测中心周围 crowdRadius 个人框高度内还有别的框。不设 = 只看重叠。 */
   crowdRadius?: number;
+  /** OCM（观测中心动量）方向一致性惩罚权重：ocmWeight × (夹角 / π)。0 或不设 = 关闭。 */
+  ocmWeight?: number;
+  /** 触发 OCM 的最小观测速度（人框高度 / 秒），低于此值视为静止不计方向角。 */
+  ocmMinSpeed?: number;
+  /** 触发 OCM 的最小候选位移（人框高度），避免静止抖动产生随机夹角。 */
+  ocmMinDisp?: number;
+  /** OCM 计算观测速度的回看窗口（秒，对应 OC-SORT 的 Δt）。 */
+  ocmWindow?: number;
+  /** 身高弱线索权重（优先用髋到踝长度，无关键点时用低分位框高）。 */
+  heightWeight?: number;
+  /** 无关键点时用于表征身高的框高分位数（默认 0.25，抗举手/甩发撑大）。 */
+  heightQuantile?: number;
+  /** ORU（遮挡后恢复）：用遮挡前干净观测与速度外推接回重新出现的舞者，并在接回后重估速度。 */
+  oruRecovery?: boolean;
 }
 
+/**
+ * 主模型逐帧跟踪器默认参数（在开发集 6 段与 test2/test2-b 上标定）：
+ * - bufferSeconds = 0.4：覆盖 10 Hz 下 2–4 帧的典型交叉遮挡（0.3s 漏接 4 帧遮挡，0.5s 在密集中易误接）；
+ * - margin = 0.35：加入 OCM（0.35）与身高弱线索（0.20）后总代价值域略扩，同步从 0.30 调到 0.35 保持歧义安全垫；
+ * - ocmWeight = 0.35 / ocmMinSpeed = 0.25 / ocmMinDisp = 0.06 / ocmWindow = 0.3：OC-SORT 观测中心动量（Δt=3 帧），
+ *   静止抖动不罚、交叉反向给足方向代价；
+ * - heightWeight = 0.20 / heightQuantile = 0.25：小权重身高弱线索（有关键点用髋到踝，否则 25% 低分位框高），只在位置相近时消歧；
+ * - oruRecovery = true：活跃轨迹优先于丢失轨迹级联匹配，遮挡后用遮挡前干净观测和速度外推接回并重估速度。
+ */
 export const TRACKER_DEFAULTS: Readonly<TrackerParams> = Object.freeze({
-  bufferSeconds: 0.3,
+  bufferSeconds: 0.4,
   highScore: 0.5,
   gateBase: 0.7,
   gatePerSecond: 0.6,
-  margin: 0.3,
+  margin: 0.35,
   velocityBlend: 0.5,
   maxSpeed: 1.5,
+  ocmWeight: 0.35,
+  ocmMinSpeed: 0.25,
+  ocmMinDisp: 0.06,
+  ocmWindow: 0.3,
+  heightWeight: 0.2,
+  heightQuantile: 0.25,
+  oruRecovery: true,
 });
+
+interface TrackObs {
+  t: number;
+  cx: number;
+  cy: number;
+  w: number;
+  h: number;
+  bodyLen: number;
+  overlapped: boolean;
+}
 
 interface Track {
   refs: number[];
+  obs: TrackObs[];
   cx: number;
   cy: number;
   w: number;
@@ -56,6 +97,32 @@ interface Track {
   vy: number;
   last: number;
   closed: boolean;
+}
+
+const MAX_OBS_HISTORY = 20;
+
+function quantile(values: number[], q: number): number {
+  const sorted = values.slice().sort((a, b) => a - b);
+  const at = (sorted.length - 1) * q;
+  const lo = Math.floor(at);
+  const hi = Math.ceil(at);
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (at - lo);
+}
+
+function clampSpeed(vx: number, vy: number, h: number, maxSpeed: number): [number, number] {
+  const speed = Math.hypot(vx, vy) / Math.max(h, 1e-6);
+  if (speed > maxSpeed) {
+    const k = maxSpeed / speed;
+    return [vx * k, vy * k];
+  }
+  return [vx, vy];
+}
+
+function speedWeight(speed: number, minSpeed: number): number {
+  const lo = minSpeed * 0.35;
+  if (speed <= lo) return 0;
+  if (speed >= minSpeed) return 1;
+  return (speed - lo) / (minSpeed - lo);
 }
 
 function iouBox(ax1: number, ay1: number, ax2: number, ay2: number, bx1: number, by1: number, bx2: number, by2: number): number {
@@ -71,8 +138,15 @@ export function trackDetections(
   frames: PreparedFrames,
   T: TrackerParams = TRACKER_DEFAULTS,
 ): { tracklets: Int32Array[]; trackletOf: Int32Array } {
-  const { frameCount, frameStart, bbox, pts, score, overlapped } = frames;
+  const { frameCount, frameStart, bbox, pts, score, overlapped, bodyLength } = frames;
   const step = frameCount > 1 ? (pts[frameCount - 1] - pts[0]) / (frameCount - 1) : 0.1;
+  const ocmWeight = T.ocmWeight ?? 0;
+  const ocmMinSpeed = T.ocmMinSpeed ?? 0.25;
+  const ocmMinDisp = T.ocmMinDisp ?? 0.06;
+  const ocmWindow = T.ocmWindow ?? 0.3;
+  const heightWeight = T.heightWeight ?? 0;
+  const heightQuantile = T.heightQuantile ?? 0.25;
+  const oruRecovery = T.oruRecovery ?? false;
   const tracks: Track[] = [];
   const open: number[] = [];
 
@@ -88,25 +162,141 @@ export function trackDetections(
     return false;
   };
 
+  /** ORU：取遮挡前最近一帧干净（未重叠）观测；近期全重叠时退回末尾观测。 */
+  const preOcclusionAnchor = (track: Track): TrackObs => {
+    const obs = track.obs;
+    const latest = obs[obs.length - 1];
+    if (!latest.overlapped) return latest;
+    for (let i = obs.length - 2; i >= 0; i -= 1) {
+      if (latest.t - obs[i].t > 0.35 + 1e-9) break;
+      if (!obs[i].overlapped) return obs[i];
+    }
+    return latest;
+  };
+
+  /** OCM：基于历史观测计算速度（跨约 ocmWindow 秒，避免单帧重叠框拉偏速度）。 */
+  const observationVelocity = (track: Track, anchor: TrackObs): { vx: number; vy: number; ref: TrackObs } => {
+    const obs = track.obs;
+    let anchorIdx = obs.length - 1;
+    while (anchorIdx > 0 && obs[anchorIdx] !== anchor) anchorIdx -= 1;
+    let best: TrackObs | null = null;
+    let bestErr = Infinity;
+    for (let i = anchorIdx - 1; i >= 0; i -= 1) {
+      const dt = anchor.t - obs[i].t;
+      if (dt < 0.05) continue;
+      if (dt > Math.max(ocmWindow * 2.5, 0.8)) break;
+      // 优先使用干净观测算速度；只有在没有干净观测时才用重叠观测
+      const penalty = obs[i].overlapped ? 0.5 : 0;
+      const err = Math.abs(dt - ocmWindow) + penalty;
+      if (err < bestErr) {
+        bestErr = err;
+        best = obs[i];
+      }
+    }
+    if (!best) return { vx: track.vx, vy: track.vy, ref: anchor };
+    const dt = anchor.t - best.t;
+    const [vx, vy] = clampSpeed((anchor.cx - best.cx) / dt, (anchor.cy - best.cy) / dt, anchor.h, T.maxSpeed);
+    return { vx, vy, ref: best };
+  };
+
+  /** 轨迹特征身高：优先用髋到踝长度中位数，无关键点时用干净帧的低分位框高。 */
+  const trackHeightCue = (track: Track): { bodyLen: number; refH: number } => {
+    const cleanBody: number[] = [];
+    const allBody: number[] = [];
+    const cleanH: number[] = [];
+    const allH: number[] = [];
+    for (let i = 0; i < track.obs.length; i += 1) {
+      const o = track.obs[i];
+      allH.push(o.h);
+      if (!o.overlapped) cleanH.push(o.h);
+      if (Number.isFinite(o.bodyLen) && o.bodyLen > 0) {
+        allBody.push(o.bodyLen);
+        if (!o.overlapped) cleanBody.push(o.bodyLen);
+      }
+    }
+    const bodyPool = cleanBody.length > 0 ? cleanBody : allBody;
+    const hPool = cleanH.length > 0 ? cleanH : allH;
+    return {
+      bodyLen: bodyPool.length > 0 ? quantile(bodyPool, 0.5) : NaN,
+      refH: hPool.length > 0 ? quantile(hPool, heightQuantile) : track.h,
+    };
+  };
+
   const cost = (track: Track, g: number, t: number): number => {
     const dt = Math.max(0, t - track.last);
-    const px = track.cx + track.vx * dt;
-    const py = track.cy + track.vy * dt;
+    const isRecovery = oruRecovery && dt > step * 1.5;
+    const anchor = isRecovery || overlapped[track.refs[track.refs.length - 1]]
+      ? preOcclusionAnchor(track)
+      : track.obs[track.obs.length - 1];
+    const obsVel = (ocmWeight > 0 || oruRecovery) ? observationVelocity(track, anchor) : null;
+    const vx = isRecovery && obsVel ? obsVel.vx : track.vx;
+    const vy = isRecovery && obsVel ? obsVel.vy : track.vy;
+    const dtPred = isRecovery ? Math.max(0, t - anchor.t) : dt;
+    const baseX = isRecovery ? anchor.cx : track.cx;
+    const baseY = isRecovery ? anchor.cy : track.cy;
+    const baseW = isRecovery ? anchor.w : track.w;
+    const baseH = isRecovery ? anchor.h : track.h;
+    const px = baseX + vx * dtPred;
+    const py = baseY + vy * dtPred;
     const x1 = bbox[g * 4], y1 = bbox[g * 4 + 1], x2 = bbox[g * 4 + 2], y2 = bbox[g * 4 + 3];
-    const h = Math.max(track.h, y2 - y1, 1e-6);
-    const d = Math.hypot((x1 + x2) / 2 - px, (y1 + y2) / 2 - py) / h;
-    const overlap = iouBox(px - track.w / 2, py - track.h / 2, px + track.w / 2, py + track.h / 2, x1, y1, x2, y2);
-    if (T.crowdMinIou !== undefined && (overlapped[g] || overlapped[track.refs[track.refs.length - 1]] ||
-      (T.crowdRadius !== undefined && othersNear(g, px, py, track.h * T.crowdRadius)))) {
-      if (dt > step * 1.5 || overlap < T.crowdMinIou) return Infinity;
+    const detCx = (x1 + x2) / 2;
+    const detCy = (y1 + y2) / 2;
+    const detH = y2 - y1;
+    const h = Math.max(baseH, detH, 1e-6);
+    const d = Math.hypot(detCx - px, detCy - py) / h;
+    const overlap = iouBox(px - baseW / 2, py - baseH / 2, px + baseW / 2, py + baseH / 2, x1, y1, x2, y2);
+
+    if (T.crowdMinIou !== undefined) {
+      if (isRecovery) {
+        // ORU：遮挡后重新出现的框若本身不再重叠，允许用遮挡前速度外推接回（仍受距离、OCM 与 margin 约束）；
+        // 若新框仍在重叠中，则不允许跨帧盲接。
+        if (overlapped[g]) return Infinity;
+      } else if (overlapped[g] || overlapped[track.refs[track.refs.length - 1]] ||
+        (T.crowdRadius !== undefined && othersNear(g, px, py, baseH * T.crowdRadius))) {
+        if (dt > step * 1.5 || overlap < T.crowdMinIou) return Infinity;
+      }
     }
-    const c = d + (1 - overlap);
+
+    let c = d + (1 - overlap);
+
+    // OCM：观测中心动量——候选位移方向与历史观测速度方向的夹角越小代价越低（按速度平滑加权，避免硬门槛断崖）
+    if (ocmWeight > 0 && obsVel) {
+      const vMag = Math.hypot(obsVel.vx, obsVel.vy);
+      const sw = speedWeight(vMag / h, ocmMinSpeed);
+      if (sw > 0) {
+        const ref = isRecovery ? anchor : obsVel.ref;
+        const dx = detCx - ref.cx;
+        const dy = detCy - ref.cy;
+        const dMag = Math.hypot(dx, dy);
+        if (dMag / h >= ocmMinDisp) {
+          const cos = Math.max(-1, Math.min(1, (obsVel.vx * dx + obsVel.vy * dy) / (vMag * dMag)));
+          c += ocmWeight * sw * (Math.acos(cos) / Math.PI);
+        }
+      }
+    }
+
+    // 身高弱线索：优先髋到踝长度，无关键点时用低分位框高
+    if (heightWeight > 0) {
+      const cue = trackHeightCue(track);
+      const detBl = bodyLength[g];
+      if (Number.isFinite(cue.bodyLen) && Number.isFinite(detBl) && detBl > 0) {
+        c += heightWeight * Math.abs(cue.bodyLen - detBl) / Math.max(cue.bodyLen, detBl, 1e-6);
+      } else {
+        c += heightWeight * Math.abs(cue.refH - detH) / Math.max(cue.refH, detH, 1e-6);
+      }
+    }
+
     return c <= T.gateBase + T.gatePerSecond * dt + 1e-9 ? c : Infinity;
   };
 
   const start = (g: number, t: number) => {
     const x1 = bbox[g * 4], y1 = bbox[g * 4 + 1], x2 = bbox[g * 4 + 2], y2 = bbox[g * 4 + 3];
-    tracks.push({ refs: [g], cx: (x1 + x2) / 2, cy: (y1 + y2) / 2, w: x2 - x1, h: y2 - y1, vx: 0, vy: 0, last: t, closed: false });
+    const cx = (x1 + x2) / 2;
+    const cy = (y1 + y2) / 2;
+    const w = x2 - x1;
+    const h = y2 - y1;
+    const obs: TrackObs = { t, cx, cy, w, h, bodyLen: bodyLength[g], overlapped: overlapped[g] === 1 };
+    tracks.push({ refs: [g], obs: [obs], cx, cy, w, h, vx: 0, vy: 0, last: t, closed: false });
     open.push(tracks.length - 1);
   };
 
@@ -114,18 +304,29 @@ export function trackDetections(
     const x1 = bbox[g * 4], y1 = bbox[g * 4 + 1], x2 = bbox[g * 4 + 2], y2 = bbox[g * 4 + 3];
     const cx = (x1 + x2) / 2;
     const cy = (y1 + y2) / 2;
+    const w = x2 - x1;
+    const h = y2 - y1;
     const dt = t - track.last;
-    if (dt > 1e-6 && dt <= 1.0) {
-      let vx = (cx - track.cx) / dt;
-      let vy = (cy - track.cy) / dt;
-      const h = Math.max(y2 - y1, 1e-6);
-      const speed = Math.hypot(vx, vy) / h;
-      if (speed > T.maxSpeed) { vx *= T.maxSpeed / speed; vy *= T.maxSpeed / speed; }
+    const isOv = overlapped[g] === 1;
+    const isRecovery = oruRecovery && dt > step * 1.5;
+    if (isRecovery) {
+      // ORU：遮挡后接回时，按遮挡前干净观测到新观测的虚拟直线重估速度，避免滞留旧误差
+      const anchor = preOcclusionAnchor(track);
+      const dtRec = t - anchor.t;
+      if (dtRec > 1e-6 && dtRec <= 1.5) {
+        const [vx, vy] = clampSpeed((cx - anchor.cx) / dtRec, (cy - anchor.cy) / dtRec, h, T.maxSpeed);
+        track.vx = vx;
+        track.vy = vy;
+      }
+    } else if (dt > 1e-6 && dt <= 1.0 && (!oruRecovery || !isOv)) {
+      const [vx, vy] = clampSpeed((cx - track.cx) / dt, (cy - track.cy) / dt, h, T.maxSpeed);
       track.vx = track.vx * (1 - T.velocityBlend) + vx * T.velocityBlend;
       track.vy = track.vy * (1 - T.velocityBlend) + vy * T.velocityBlend;
     }
-    track.cx = cx; track.cy = cy; track.w = x2 - x1; track.h = y2 - y1; track.last = t;
+    track.cx = cx; track.cy = cy; track.w = w; track.h = h; track.last = t;
     track.refs.push(g);
+    track.obs.push({ t, cx, cy, w, h, bodyLen: bodyLength[g], overlapped: isOv });
+    if (track.obs.length > MAX_OBS_HISTORY) track.obs.shift();
   };
 
   for (let pos = 0; pos < frameCount; pos += 1) {
@@ -141,10 +342,9 @@ export function trackDetections(
     const usedTrack = new Set<number>();
     // 本帧被判为有歧义的轨迹：本帧结束，不再参与后面的配对
     const ambiguous = new Set<number>();
-    for (const stage of [0, 1]) {
-      const pool = dets.filter((g) => !usedDet.has(g) && (stage === 0 ? score[g] >= T.highScore : score[g] < T.highScore));
-      const rows = open.filter((k) => !usedTrack.has(k) && !ambiguous.has(k));
-      if (!pool.length || !rows.length) continue;
+
+    const matchRound = (rows: number[], pool: number[]) => {
+      if (!pool.length || !rows.length) return;
       const C = new Float64Array(rows.length * pool.length);
       const pairs: number[] = [];
       for (let r = 0; r < rows.length; r += 1) {
@@ -161,9 +361,13 @@ export function trackDetections(
         const r = Math.floor(p / pool.length);
         const c = p - r * pool.length;
         if (rowDone[r] || colDone[c]) continue;
-        // 歧义：同一个框的其他候选轨迹、同一条轨迹的其他候选框（含已被别人拿走的）
+        // 歧义：同一个框的其他未匹配候选轨迹（含本轮刚因歧义被拦下的轨迹，防止次优轨迹反抢合并框）、
+        // 同一条轨迹的其他候选框（含已被别人拿走的）
         let rival = Infinity;
-        for (let o = 0; o < rows.length; o += 1) if (o !== r && !rowDone[o]) rival = Math.min(rival, C[o * pool.length + c]);
+        for (let o = 0; o < rows.length; o += 1) {
+          if (o === r || usedTrack.has(rows[o])) continue;
+          rival = Math.min(rival, C[o * pool.length + c]);
+        }
         for (let o = 0; o < pool.length; o += 1) if (o !== c) rival = Math.min(rival, C[r * pool.length + o]);
         if (rival - C[p] < T.margin) {
           rowDone[r] = 1;
@@ -176,7 +380,25 @@ export function trackDetections(
         usedDet.add(pool[c]);
         extend(tracks[rows[r]], pool[c], t);
       }
+    };
+
+    // 级联匹配（ByteTrack / OC-SORT）：
+    // 1. 活跃轨迹（上一帧刚匹配）先配高分框，再配低分框——不被已遮挡的丢失轨迹打断；
+    // 2. ORU 恢复阶段：遮挡丢失（dt > 1.5 step）轨迹只在剩余未匹配框里按遮挡前速度外推接回。
+    const isActive = (k: number) => t - tracks[k].last <= step * 1.5 + 1e-9;
+    const activeRows = () => open.filter((k) => !usedTrack.has(k) && !ambiguous.has(k) && isActive(k));
+    const lostRows = () => open.filter((k) => !usedTrack.has(k) && !ambiguous.has(k) && !isActive(k));
+
+    if (oruRecovery) {
+      matchRound(activeRows(), dets.filter((g) => !usedDet.has(g) && score[g] >= T.highScore));
+      matchRound(activeRows(), dets.filter((g) => !usedDet.has(g) && score[g] < T.highScore));
+      matchRound(lostRows(), dets.filter((g) => !usedDet.has(g) && score[g] >= T.highScore));
+      matchRound(lostRows(), dets.filter((g) => !usedDet.has(g) && score[g] < T.highScore));
+    } else {
+      matchRound(open.filter((k) => !usedTrack.has(k) && !ambiguous.has(k)), dets.filter((g) => !usedDet.has(g) && score[g] >= T.highScore));
+      matchRound(open.filter((k) => !usedTrack.has(k) && !ambiguous.has(k)), dets.filter((g) => !usedDet.has(g) && score[g] < T.highScore));
     }
+
     // 有歧义的轨迹到此为止
     for (const k of ambiguous) {
       if (usedTrack.has(k)) continue;

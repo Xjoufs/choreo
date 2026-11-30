@@ -999,3 +999,49 @@ test("pinching while dragging keeps the stage edge within the middle of the view
   assert.ok(translateX <= frame.width / 2 + 0.5, `x pan ${translateX} stays within half the zoomed stage ${frame.width / 2}`);
   assert.ok(translateY <= frame.height / 2 + 0.5, `y pan ${translateY} stays within half the zoomed stage ${frame.height / 2}`);
 });
+
+// 标准队形（2026-11-30，设计稿第四节）：整队整理不用选人；恢复原始站位；原始站位底图和上一队形二选一。
+test("Tidy up snaps the whole formation without a selection; Detected restores the recognised positions", () => {
+  const notices = [];
+  const raw = [{ id: 1, name: "1", x: 22, y: 63 }, { id: 2, name: "2", x: 49, y: 60 }, { id: 3, name: "3", x: 76, y: 64 }];
+  const h = harness({ workspace: true, dancers: raw.map((d) => ({ ...d })), rawDancers: raw, onNotice: (text, undoable) => notices.push([text, undoable]) });
+  press(h, "预设");
+  assert.equal(h.nodes().find((n) => n.props.accessibilityLabel === "把整个队形整理成标准队形").props.disabled, false, "no selection needed");
+  press(h, "把整个队形整理成标准队形");
+  const tidied = h.state.choreography.formations[0].dancers;
+  assert.deepEqual(tidied.map((d) => d.y), [50, 50, 50], "a row: everyone on the same line");
+  assert.deepEqual([...tidied].sort((a, b) => a.x - b.x).map((d) => d.id), [1, 2, 3], "left-to-right order kept");
+  assert.match(notices.at(-1)[0], /^已整理成「一排」，可撤销。$/);
+  assert.equal(notices.at(-1)[1], true);
+  press(h, "恢复成识别到的原始站位");
+  assert.deepEqual(h.state.choreography.formations[0].dancers.map((d) => [d.x, d.y]), raw.map((d) => [d.x, d.y]));
+  assert.deepEqual(notices.at(-1), ["已恢复为原始站位，可撤销。", true]);
+  press(h, "恢复成识别到的原始站位");
+  assert.deepEqual(notices.at(-1), ["当前已是原始站位。", false]);
+});
+
+test("Tidy up leaves a scatter alone and says so; no Detected button without detected positions", () => {
+  const notices = [];
+  const scatter = [{ id: 1, name: "1", x: 12, y: 20 }, { id: 2, name: "2", x: 30, y: 85 }, { id: 3, name: "3", x: 47, y: 41 }, { id: 4, name: "4", x: 88, y: 70 }, { id: 5, name: "5", x: 71, y: 12 }, { id: 6, name: "6", x: 60, y: 95 }];
+  const h = harness({ workspace: true, dancers: scatter, onNotice: (text, undoable) => notices.push([text, undoable]) });
+  press(h, "预设");
+  assert.equal(h.nodes().some((n) => n.props.accessibilityLabel === "恢复成识别到的原始站位"), false);
+  press(h, "把整个队形整理成标准队形");
+  assert.deepEqual(notices.at(-1), ["站位不太像常见队形，没有整理。", false]);
+  assert.deepEqual(h.state.choreography.formations[0].dancers.map((d) => [d.x, d.y]), scatter.map((d) => [d.x, d.y]));
+});
+
+test("the detected-positions underlay and the previous-formation underlay are one or the other", () => {
+  const h = harness({ workspace: true });
+  const raw = [{ id: 1, name: "1", x: 22, y: 63 }];
+  h.dispatch({ type: "ADD_FORMATION", payload: { formationId: "f2", name: "Second", videoTime: 1, dancers: [{ id: 1, name: "1", x: 70, y: 70 }], rawDancers: raw } });
+  h.dispatch({ type: "SET_SELECTED_FORMATION_ID", payload: "f2" }); h.render(); h.render();
+  const layers = () => ["formation-raw-ghost-layer", "formation-ghost-layer"].filter((id) => h.nodes().some((n) => n.props.testID === id));
+  const pick = (label) => { if (!h.nodes().some((n) => n.props.accessibilityLabel === label)) press(h, "幽灵舞者"); press(h, label); };
+  pick("显示原始站位");
+  assert.deepEqual(layers(), ["formation-raw-ghost-layer"]);
+  pick("显示上一队形");
+  assert.deepEqual(layers(), ["formation-ghost-layer"], "turning one on turns the other off");
+  pick("显示原始站位");
+  assert.deepEqual(layers(), ["formation-raw-ghost-layer"]);
+});

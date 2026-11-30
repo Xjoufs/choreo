@@ -6,6 +6,7 @@ import type { IdentityLabel } from "./identity";
 import type { VideoDetectionResult } from "../native/videoDetection";
 import type { NativePoseFrameDetection, NativePosePerson, NativePosePoint } from "../types/nativePose";
 import { median } from "../utils/collections";
+import { groundPointOf } from "./bodyPoints";
 
 /** 冻结设计：进入身份阶段的检测分数下限（t1_identity.DEFAULTS.min_score）。 */
 export const IDENTITY_MIN_DETECTION_SCORE = 0.3;
@@ -20,10 +21,9 @@ function personOf(dancer: number, detection: VideoDetectionResult["frames"][numb
     trackingState: "tracked",
     identityConfidence: 1,
     confidence: detection.score,
-    keypoints: [],
-    // 前后位置按人框底边（鞋底着地处）算，不按脚踝：脚踝在抬脚、被挡时会偏，
-    // 2026-11-11 真机第二段 138 秒的 2-1-2 只有按框底才分得出中间那个人。左右仍取脚踝的平均。
-    footPoint: { x: detection.footPoint.x, y: Math.max(detection.footPoint.y, detection.bbox.y2) },
+    keypoints: detection.keypoints ? detection.keypoints.map((point) => ({ ...point })) : [],
+    // 有可信踝点（≥ 0.3）时取更靠下的支撑脚；无关键点时退回现有框底规则（max(footPoint.y, bbox.y2)）。
+    footPoint: groundPointOf(detection),
     bbox: { ...detection.bbox },
     needsReview: false,
   };
@@ -135,7 +135,8 @@ export function buildIdentityPoseFrames(
       detectionCount: frame.detections.length,
       rawDetectionCount: frame.detections.length,
       detectionCandidates: frame.detections.filter((item) => !ghost(item.bbox)).map((item) => ({
-        confidence: item.score, keypoints: [], bbox: { ...item.bbox }, footPoint: { ...item.footPoint },
+        confidence: item.score, keypoints: item.keypoints ? item.keypoints.map((point) => ({ ...point })) : [],
+        bbox: { ...item.bbox }, footPoint: { ...item.footPoint },
       })),
       persons,
       needsReview: persons.length < expectedPeople,
@@ -200,10 +201,11 @@ export function fillUnlabelledByElimination(
       if (person.targetDancerId === undefined) continue;
       if (person.identityConfidence <= GUESSED_IDENTITY_CONFIDENCE + 1e-6) continue;
       const height = Math.max(person.bbox.y2 - person.bbox.y1, 1);
+      const gp = groundPointOf(person);
       const obs: KnownAnchorObs = {
         timestamp: frame.timestamp,
-        x: person.footPoint.x,
-        y: Math.max(person.footPoint.y, person.bbox.y2),
+        x: gp.x,
+        y: gp.y,
         height,
       };
       const list = knownByDancer.get(person.targetDancerId);
@@ -269,8 +271,9 @@ export function fillUnlabelledByElimination(
 
     const dancer = missing[0];
     const candidate = free[0];
-    const footX = candidate.footPoint!.x;
-    const footY = Math.max(candidate.footPoint!.y, candidate.bbox!.y2);
+    const gp = groundPointOf(candidate);
+    const footX = gp.x;
+    const footY = gp.y;
     const candHeight = Math.max(candidate.bbox!.y2 - candidate.bbox!.y1, 1);
     if (!withinPlausibleStep(dancer, frame.timestamp, footX, footY, candHeight)) {
       return frame;
@@ -282,7 +285,7 @@ export function fillUnlabelledByElimination(
       trackingState: "tracked",
       identityConfidence: GUESSED_IDENTITY_CONFIDENCE,
       confidence: candidate.confidence,
-      keypoints: [],
+      keypoints: candidate.keypoints ? candidate.keypoints.map((point) => ({ ...point })) : [],
       footPoint: { x: footX, y: footY },
       bbox: { ...candidate.bbox! },
       needsReview: false,
