@@ -171,6 +171,8 @@ export interface IdentityRunMeta {
   /** 点名时刻（秒）与每个时刻有效的点击数。 */
   anchorTimes: number[];
   usableClicks: number[];
+  /** 每次点名点的位置（归一化，按时刻）：复核时「此处补点名」要带上原来的点名重跑认人。旧项目没有。 */
+  clicks?: Array<{ pts: number; points: Array<{ dancer: number; x: number; y: number }> }>;
   /** 服装可分度 S（算不出来为 null）、遮挡 C、缺人 U、多人 X 与分档。 */
   precheck: { S: number | null; C: number; U: number; X: number; comparablePairs: number; tier: "good" | "fair" | "poor" };
   /** 逐帧编号按来源计数：hard（你点的）/ appearance / rule1–3（推断的）。 */

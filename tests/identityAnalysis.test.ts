@@ -234,10 +234,13 @@ test("with the dancers known, a moment where one of them has no box is not offer
     if (pos < 180 || pos > 220) labels.push({ pos, det: 1, dancer: 2, source: "appearance" });
   }
   assert.equal(pickNextAnchorTime(video, 2, [], [], labels), 0);
-  assert.equal(pickNextAnchorTime(video, 2, [0], [], labels), 25, "20 s is skipped; the next moment is ≥ 20 s from the first");
+  assert.equal(pickNextAnchorTime(video, 2, [0], [], labels), 25, "20 s is skipped; the next moment lands right after the missing segment");
   assert.equal(pickNextAnchorTime(video, 2, [0], [25], labels), 30, "a rejected moment is not offered again");
   assert.equal(pickNextAnchorTime(video, 2, [0, 25], [], labels), 45);
-  assert.equal(pickNextAnchorTime(video, 2, [0, 25, 45], [], labels), null);
+  // 2026-11-30：相邻点名最小间隔从 20s 降到 10s（ANCHOR_CHOICE_MIN_GAP_S），[0, 25, 45] 之间仍有间隔 ≥ 10s 的候选（10/15/35），
+  // 只有在传入旧 20s 间隔（minGapS: 20）或把 10/15/35 也占满/拒绝时才返回 null。
+  assert.equal(pickNextAnchorTime(video, 2, [0, 25, 45], [], labels, { minGapS: 20 }), null);
+  assert.equal(pickNextAnchorTime(video, 2, [0, 10, 25, 35, 45], [], labels), null);
 });
 
 test("one dancer without a number is held at the last known place instead of dropping the formation", () => {
@@ -438,32 +441,37 @@ const runWith = (detection: VideoDetectionResult, labels: IdentityLabel[]) => bu
   targetPoints: [1, 2, 3, 4, 5].map((n) => ({ x: n / 6, y: 0.5 })), calibration: null,
 });
 
-test("five clear boxes with one number missing: the unnumbered box gets the missing number, flagged for review", () => {
+test("five clear boxes with one number missing: the unnumbered box gets the missing number within +-1s of known place, never cascading", () => {
   const detection = rowScene(6);
-  // 2 号从第 2 秒起没有编号，但她的框一直在。
-  const labels = everyone(detection).filter((label) => label.dancer !== 2 || detection.frames[label.pos].timestamp < 1.95);
+  // 2 号在 0..1.9s 和 4.1..5.9s 有编号（抽样帧 t=0,1,2,4,5 已知；仅 t=3 缺 1 人，距前后已知位置均为 1.0s）。
+  // 2026-11-30 收紧排除法：只在前后 1 秒内有真实已知位置且步速合理时补，且补出的帧不传给下一帧。
+  const labels = everyone(detection).filter((label) => {
+    const t = detection.frames[label.pos].timestamp;
+    return label.dancer !== 2 || t < 1.95 || t >= 3.95;
+  });
   const run = runWith(detection, labels);
   assert.deepEqual(run.segments.map((segment) => [segment.startTime, segment.endTime]), [[0, 5]]);
-  const two = run.frames[4].persons.find((person) => person.targetDancerId === 2)!;
+  const two = run.frames[3].persons.find((person) => person.targetDancerId === 2)!;
   assert.equal(two.identityConfidence, GUESSED_IDENTITY_CONFIDENCE);
   assert.ok(Math.abs((two.bbox.x1 + two.bbox.x2) / 2 - XS[1]) < 1, "it is the box the real dancer 2 stands in");
   assert.ok(run.formations[0].dancers.every((dancer) => dancer.trackingState !== "lost"), "nobody is held at a stale place");
   assert.equal(run.formations[0].needsReview, true, "a number given by elimination must be checked by the user");
-  assert.deepEqual([run.targetCoverage?.usableFrameCount, run.targetCoverage?.completeFrameCount], [6, 3],
+  assert.deepEqual([run.targetCoverage?.usableFrameCount, run.targetCoverage?.completeFrameCount], [6, 5],
     "only the frames where identity itself numbered everyone count as complete");
+
+  // 若 2 号从 t=2 起永久失联：仅 t=3（距已知 t=2 为 1.0s）能补，t=4/5（> 1.0s）不再级联补号。
+  const lostForever = everyone(detection).filter((label) => label.dancer !== 2 || detection.frames[label.pos].timestamp < 1.95);
+  const runLost = runWith(detection, lostForever);
+  assert.equal(runLost.frames[3].persons.find((p) => p.targetDancerId === 2)?.identityConfidence, GUESSED_IDENTITY_CONFIDENCE);
+  assert.equal(runLost.frames[4].persons.find((p) => p.targetDancerId === 2), undefined, "guessed frame at t=3 does not cascade to t=4");
 });
 
-test("two numbers missing with two unnumbered boxes: both are filled and stay on the same people across frames", () => {
+test("two numbers missing with two unnumbered boxes: neither is filled by elimination (2026-11-30 tightened rule)", () => {
   const detection = rowScene(6);
   const run = runWith(detection, everyone(detection).filter((label) => label.dancer !== 2 && label.dancer !== 4));
-  assert.equal(run.formations.length, 1);
-  assert.equal(run.formations[0].needsReview, true);
-  const centres = (dancer: number) => new Set(run.frames.map((frame) => {
-    const person = frame.persons.find((item) => item.targetDancerId === dancer)!;
-    return Math.round((person.bbox.x1 + person.bbox.x2) / 2);
-  }));
-  assert.equal(centres(2).size, 1);
-  assert.equal(centres(4).size, 1);
+  assert.equal(run.formations.length, 0);
+  assert.ok(run.frames.every((frame) =>
+    !frame.persons.some((p) => p.targetDancerId === 2 || p.targetDancerId === 4)));
   assert.equal(run.targetCoverage?.completeFrameCount, 0);
 });
 
@@ -503,7 +511,9 @@ test("a swap keeps what the user confirmed and deleted before the swap time", ()
   assert.equal(swapped.identity?.corrections.length, 1);
 
   const deleted = withoutFormation(run, run.formations[0].formationId);
-  assert.deepEqual(deleted.identity?.removedSpans, [{ start: 0, end: 6 }]);
+  // 2026-11-30 收紧排除法后：2 号在 0..2.9s 缺号，仅 t=2（距已知 t=3 为 1.0s）被排除法补上，
+  // t=0,1 留空不再级联补号，因此队形 1 跨度为 [2, 6]。
+  assert.deepEqual(deleted.identity?.removedSpans, [{ start: 2, end: 6 }]);
   const afterSwap = rebuildWithSwap(deleted, null, 12, 1, 5);
   // 12 秒起 1、5 对调，第二个队形从 12 秒重新开始；被删的第一个队形（0–6 秒）不再回来。
   assert.deepEqual(afterSwap.segments.map((segment) => segment.startTime), [12], "the deleted formation does not come back");

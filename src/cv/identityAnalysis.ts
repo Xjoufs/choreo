@@ -141,6 +141,8 @@ export interface AnchoredRunInput {
   tracking?: "auto" | "tracker" | "conservative";
   /** 每位舞者第一次被点到的位置（归一化），按编号排列。 */
   targetPoints: NativePosePoint[];
+  /** 每次点名的点（存进结果，复核时补点名用）。 */
+  clicks?: Array<{ pts: number; points: Array<{ dancer: number; x: number; y: number }> }>;
   calibration: StageCalibration | null;
   sampleFps?: number;
   maxFormations?: number;
@@ -214,6 +216,7 @@ export function buildAnchoredAnalysisRun(input: AnchoredRunInput): AutoFormation
     ...(input.tracking ? { tracking: input.tracking } : {}),
     anchorTimes: [...input.anchorTimes],
     usableClicks: [...input.usableClicks],
+    ...(input.clicks ? { clicks: input.clicks.map((click) => ({ pts: click.pts, points: click.points.map((point) => ({ ...point })) })) } : {}),
     precheck: {
       S: input.precheck.S, C: input.precheck.C, U: input.precheck.U, X: input.precheck.X,
       comparablePairs: input.precheck.comparablePairs, tier: input.tier,

@@ -5,7 +5,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent }
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TOUCH, STUDIO_TYPE } from "../../constants/theme";
 import { buildFormationTimeline, describePlayheadAway, stageAtTime, timelineDuration, type TimelineBlock } from "../../cv/formationTimeline";
 import { describeIdentityCoverage, describeStagePositions } from "../../cv/precheckVerdict";
-import { canSwapAppliedAnalysis, identityDoubts } from "../../cv/runCorrections";
+import { identityDoubts } from "../../cv/runCorrections";
 import { describeReviewReason } from "./reviewReasonText";
 import { useDancerReference } from "../../hooks/useDancerReference";
 import { useChoreography } from "../../state/useChoreography";
@@ -21,6 +21,8 @@ import ReviewTransport from "./ReviewTransport";
 import { buildReviewSequence, type ReviewSequenceItem } from "./reviewSequenceModel";
 import { buildReviewVideoLabels, type ReviewVideoLabel } from "./reviewVideoOverlay";
 import { tx } from "../../i18n/tx";
+import type { AddNamingOutcome } from "../../hooks/useAutoFormationAnalysis";
+import { describeAddNaming } from "./addNamingText";
 import { displayFormationName } from "../../i18n/displayNames";
 
 export interface ReviewStepProps {
@@ -32,6 +34,12 @@ export interface ReviewStepProps {
   onApplyAnalysis: () => void;
   /** 改错：从 time 起对调两个编号（只对 3 次点名的识别预览有效）。 */
   onSwapDancers?: (time: number, a: number, b: number) => boolean;
+  /** 上一次对调里手动改过、没重算的队形数。 */
+  lastSwapKeptManual?: () => number;
+  /** 「此处补点名」（设计稿 R-2）；不能补时不传。 */
+  onAddNamingAt?: (time: number) => Promise<AddNamingOutcome>;
+  /** 补点名后正在重新认人。 */
+  repairing?: boolean;
   /** 只在一个队形里对调两人。 */
   onSwapDancersInFormation?: (formationId: string, a: number, b: number) => boolean;
   onUndoSwap?: () => boolean;
@@ -130,6 +138,9 @@ export default function ReviewStep({
   onPrepareVideo,
   onApplyAnalysis,
   onSwapDancers,
+  lastSwapKeptManual,
+  onAddNamingAt,
+  repairing = false,
   onSwapDancersInFormation,
   onUndoSwap,
   canUndoSwap,
@@ -553,7 +564,9 @@ export default function ReviewStep({
               doubtful={doubtful}
               onPick={setPickedIds}
               large={area.width >= 700}
-              swapRebuilds={state.reviewSource === "preview" || canSwapAppliedAnalysis(state)}
+              lastKeptManual={lastSwapKeptManual}
+              busyText={repairing ? tx("正在按补点重新认人…") : null}
+              onAddNaming={onAddNamingAt ? async (time) => describeAddNaming(time, await onAddNamingAt(time)) : undefined}
             />
           </View>
         ) : null}

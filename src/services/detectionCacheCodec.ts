@@ -1,0 +1,67 @@
+/** 检测缓存的编码 / 解码（纯函数，不碰文件系统；测试直接用）。 */
+import type { VideoDetectionFrame, VideoDetectionResult } from "../native/videoDetection";
+
+const VERSION = 1;
+
+type Row = [number, number, number, number, number, number, number, number, number, number, number];
+
+interface Stored {
+  version: number;
+  key: string;
+  meta: Omit<VideoDetectionResult, "frames">;
+  histWidth: number;
+  frames: Array<{ t: number; d: Row[] }>;
+}
+
+export function hash(text: string): string {
+  let h = 5381;
+  for (let i = 0; i < text.length; i += 1) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
+  return h.toString(36);
+}
+
+/** 按视频文件认（项目里的视频路径不变就是同一段）；不带内存里的版本号，重开项目也认得（审查 41-2）。 */
+export function detectionCacheKey(uri: string): string {
+  return uri;
+}
+
+/** 编码成可存的形状（纯函数，测试用）。 */
+export function encodeDetection(key: string, detection: VideoDetectionResult): { json: string; hist: Float32Array } {
+  const { frames, ...meta } = detection;
+  const histWidth = frames.flatMap((frame) => frame.detections).find((item) => item.hist)?.hist?.length ?? 0;
+  const hists: Float32Array[] = [];
+  const stored: Stored = {
+    version: VERSION, key, meta, histWidth,
+    frames: frames.map((frame) => ({
+      t: frame.timestamp,
+      d: frame.detections.map((item): Row => {
+        let index = -1;
+        if (item.hist && item.hist.length === histWidth) { index = hists.length; hists.push(item.hist); }
+        const valid = item.valid ?? [false, false, false];
+        return [item.bbox.x1, item.bbox.y1, item.bbox.x2, item.bbox.y2, item.score, item.footPoint.x, item.footPoint.y, index,
+          valid[0] ? 1 : 0, valid[1] ? 1 : 0, item.valid ? (valid[2] ? 1 : 0) : -1];
+      }),
+    })),
+  };
+  const hist = new Float32Array(hists.length * histWidth);
+  hists.forEach((item, index) => hist.set(item, index * histWidth));
+  return { json: JSON.stringify(stored), hist };
+}
+
+export function decodeDetection(key: string, json: string, hist: Float32Array): VideoDetectionResult | null {
+  let stored: Stored;
+  try { stored = JSON.parse(json) as Stored; } catch { return null; }
+  if (!stored || stored.version !== VERSION || stored.key !== key || !Array.isArray(stored.frames)) return null;
+  const width = stored.histWidth;
+  const frames: VideoDetectionFrame[] = stored.frames.map((frame) => ({
+    timestamp: frame.t,
+    detections: frame.d.map((row) => ({
+      bbox: { x1: row[0], y1: row[1], x2: row[2], y2: row[3] },
+      score: row[4],
+      footPoint: { x: row[5], y: row[6] },
+      hist: row[7] >= 0 && width > 0 && (row[7] + 1) * width <= hist.length ? hist.slice(row[7] * width, (row[7] + 1) * width) : null,
+      valid: row[10] < 0 ? null : [row[8] === 1, row[9] === 1, row[10] === 1],
+    })),
+  }));
+  return { ...stored.meta, frames };
+}
+

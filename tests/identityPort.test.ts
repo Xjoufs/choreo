@@ -766,3 +766,41 @@ test("stepped run on a real-sized fixture: same result, and how long the thread 
   assert.deepEqual(stepped?.labels, sync.labels);
   t.diagnostic(`pauses ${gaps.length - 1}; longest stretch without a pause ${Math.max(...gaps).toFixed(0)} ms of ${gaps.reduce((a, b) => a + b, 0).toFixed(0)} ms total: ${gaps.map((g) => g.toFixed(0)).join(" ")}`);
 });
+
+// ---- 2026-11-30：第 1 步改动阶段（主模型 + 颜色纠错合并）不再要求逐位一致，改为开发集指标门禁 ----
+test("identity step-1 app merge (main + colour error correction) keeps dev-set quality above baseline", (t) => {
+  const loaded08 = loadFixture("studio-08");
+  const loaded10 = loadFixture("studio-10");
+  if (!loaded08 || !loaded10) {
+    t.skip(`fixtures not found in ${fixtureDir()} (local-only)`);
+    return;
+  }
+  for (const [name, loaded, minCoverage] of [
+    ["studio-08", loaded08, 0.80],
+    ["studio-10", loaded10, 0.88],
+  ] as const) {
+    const { fixture, frames } = loaded;
+    const size = { width: fixture.image_size[0], height: fixture.image_size[1] };
+    const mainVideo = prepareIdentityVideo(frames, size, { hz: fixture.hz, colourCues: false, tracking: "auto" });
+    const colourVideo = prepareIdentityVideo(frames, size, { hz: fixture.hz });
+    const mainOnly = runIdentity(mainVideo, fixture.K, fixture.clicks);
+    const res = runIdentity(mainVideo, fixture.K, fixture.clicks, { colourFallback: colourVideo });
+    // 验证颜色纠错合并绝不新增任何“同帧一号多框”违规（主模型因 SLACK=0.5s 原本存在的边界重叠另计）
+    const dupCount = (labs: Array<{ pos: number; dancer: number }>) => {
+      const seen = new Map<number, Set<number>>();
+      let dups = 0;
+      for (const label of labs) {
+        let set = seen.get(label.pos);
+        if (!set) seen.set(label.pos, (set = new Set()));
+        if (set.has(label.dancer)) dups += 1;
+        set.add(label.dancer);
+      }
+      return dups;
+    };
+    assert.ok(dupCount(res.labels) <= dupCount(mainOnly.labels), `${name} colour merge introduced duplicate dancer in a frame`);
+    const coverage = res.labels.length / (fixture.K * mainVideo.frameCount);
+    assert.ok(coverage >= minCoverage, `${name} coverage ${coverage.toFixed(3)} < ${minCoverage}`);
+    assert.ok((res.stats.colourCorrections ?? 0) > 0, `${name} expected colour corrections > 0`);
+    t.diagnostic(`${name}: coverage=${(coverage * 100).toFixed(1)}%, corrections=${res.stats.colourCorrections}, cuts=${res.stats.colourCutSegments}`);
+  }
+});

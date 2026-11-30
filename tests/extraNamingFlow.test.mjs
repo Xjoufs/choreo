@@ -1,6 +1,6 @@
-// 2026-11-22 真机反馈：没开颜色时点完 3 次名又被要求再点 3 次。
-// 这里跑真实的 useAutoFormationAnalysis（检测用 mock，身份阶段用替身控制「有编号的时间比例」），
-// 看点完 3 次名之后问的是什么、选了之后走哪条路。
+// 点名次数（主人 2026-11-30 拍板）：初始按时长每 45 秒一次（3–5 次），每轮点完覆盖不到 85% 就建议再补 2 次，
+// 总共最多 8 次；不再出「用服装颜色补空」的选择（颜色在认人内部一直参与纠错），开了颜色也照样提示。
+// 这里跑真实的 useAutoFormationAnalysis（检测用 mock，身份阶段用替身控制「有编号的时间比例」）。
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -24,7 +24,9 @@ async function start({ separability, mainFrames, colourFrames }) {
     __esModule: true,
     ANCHOR_MIN_GAP_S: 20, DEFAULT_TRACKING_MODE: "auto", PRECHECK_MIN_PAIRS: 4, HIST_BINS: 8, HIST_REGIONS: 3,
     prepareIdentityVideo: (_frames, _size, options) => {
-      const video = { colour: options?.colourCues !== false, frameCount: FRAMES };
+      // 挑时刻要读的字段给空的（没有检测框），新挑法这时按"隔得最久"挑。
+      const video = { colour: options?.colourCues !== false, frameCount: FRAMES, pts: Array.from({ length: FRAMES }, (_, i) => i * 20),
+        frameStart: new Int32Array(FRAMES + 1), bbox: new Float32Array(0), detRawIndex: new Int32Array(0), medianHeight: 300 };
       calls.prepared.push(video);
       return video;
     },
@@ -79,45 +81,47 @@ async function withMockDetection(run) {
   }
 }
 
-test("clothes tell the dancers apart: after three namings colour gap-filling is offered, and taking it means no more namings", () => withMockDetection(async () => {
-  const s = await start({ separability: 0.6, mainFrames: 4, colourFrames: 9 });
-  for (const index of [0, 1, 2]) await s.name(index);
-  const alert = await s.until(() => s.h.alerts.find((item) => /用服装颜色补/.test(item[0])), "the choice after three namings");
-  assert.match(alert[1], /只有 40% 的时间/);
-  assert.match(alert[1], /预计能到约 90%/);
-  assert.deepEqual(alert[2].map((button) => button.text), ["直接推断", "用服装颜色补空", "再点 3 次"]);
+test("low coverage after the planned namings suggests two more, never colour, and more means two more pages", () => withMockDetection(async () => {
+  // 颜色默认参与（主人 2026-11-30）：这里颜色也补不上多少，覆盖仍只有 40%。
+  const s = await start({ separability: 0.6, mainFrames: 4, colourFrames: 4 });
+  const first = await s.name(0);
+  assert.equal(first.anchorCount, 4, "170 s: one naming per 45 s");
+  for (const index of [1, 2, 3]) await s.name(index);
+  const alert = await s.until(() => s.h.alerts.find((item) => /建议再补点 2 次/.test(item[0])), "the suggestion");
+  assert.match(alert[1], /目前约 40% 的画面能确定每个人是谁/);
+  assert.deepEqual(alert[2].map((button) => button.text), ["直接推断", "再点 2 次"]);
+  assert.equal(s.h.alerts.some((item) => /服装颜色/.test(item[0])), false, "colour gap-filling is no longer offered");
   alert[2][1].onPress();
+  const fifth = await s.until((api) => api.anchorNaming?.anchorIndex === 4 && api.anchorNaming, "the fifth naming");
+  assert.equal(fifth.anchorCount, 6);
+  assert.equal(fifth.coverage, 0.4, "the page shows how much is identified so far");
+  s.h.render(s.hook).cancel();
+  await s.pending;
+}));
+
+test("enough coverage after the planned namings: nothing is asked", () => withMockDetection(async () => {
+  const s = await start({ separability: 0.6, mainFrames: 9, colourFrames: 10 });
+  for (const index of [0, 1, 2, 3]) await s.name(index);
   await s.until((api) => api.identityNotice, "the precheck card");
-  assert.equal(s.h.render(s.hook).anchorNaming, null, "no fourth naming");
+  assert.deepEqual(s.h.alerts, []);
+  s.h.render(s.hook).cancel();
+  await s.pending;
+}));
+
+test("from the third naming a finished page can start inferring with what was tapped, and nothing more is asked", () => withMockDetection(async () => {
+  const s = await start({ separability: 0.6, mainFrames: 2, colourFrames: 2 });
+  await s.name(0);
+  const second = await s.name(1);
+  assert.equal(second.canFinishEarly, false);
+  const third = await s.until((api) => api.anchorNaming?.anchorIndex === 2 && api.anchorNaming, "naming 3");
+  assert.equal(third.canFinishEarly, true);
+  for (const box of third.boxes) s.h.render(s.hook).placeNaming({ x: (box.x1 + box.x2) / 2, y: (box.y1 + box.y2) / 2 });
+  s.h.render(s.hook).finishNamingsEarly();
+  await s.until((api) => api.identityNotice, "the precheck card");
+  assert.deepEqual(s.h.alerts, [], "stopping early is not followed by a suggestion to tap more");
   s.calls.final = true;
   s.h.render(s.hook).answerIdentityNotice(true);
   await s.pending;
-  const last = s.calls.runs.at(-1);
-  assert.deepEqual(last, { namings: 3, colour: true, final: true }, "the result is inferred with colour filling the gaps");
   const stored = s.h.actions.find((action) => action.type === "SET_AUTO_FORMATION_ANALYSIS").payload;
-  assert.equal(stored.identity.colourCues, true, "and the saved run says colour was used");
   assert.equal(stored.identity.anchorTimes.length, 3);
-}));
-
-test("similar clothes: colour is not suggested, the choice stays between inferring now and three more namings", () => withMockDetection(async () => {
-  const s = await start({ separability: 0.05, mainFrames: 4, colourFrames: 9 });
-  for (const index of [0, 1, 2]) await s.name(index);
-  const alert = await s.until(() => s.h.alerts.find((item) => /建议再点名 3 次/.test(item[0])), "the suggestion");
-  assert.deepEqual(alert[2].map((button) => button.text), ["直接推断", "再点 3 次"]);
-  assert.equal(s.calls.runs.some((run) => run.colour), false, "nothing was inferred with colour");
-  alert[2][1].onPress();
-  const fourth = await s.until((api) => api.anchorNaming?.anchorIndex === 3 && api.anchorNaming, "the fourth naming");
-  assert.equal(fourth.anchorCount, 6);
-  s.h.render(s.hook).cancel();
-  await s.pending;
-}));
-
-test("three namings already cover enough: nothing is asked and colour is never prepared", () => withMockDetection(async () => {
-  const s = await start({ separability: 0.6, mainFrames: 8, colourFrames: 10 });
-  for (const index of [0, 1, 2]) await s.name(index);
-  await s.until((api) => api.identityNotice, "the precheck card");
-  assert.deepEqual(s.h.alerts, []);
-  assert.equal(s.calls.prepared.some((video) => video.colour), false);
-  s.h.render(s.hook).cancel();
-  await s.pending;
 }));

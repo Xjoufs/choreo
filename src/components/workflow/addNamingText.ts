@@ -1,0 +1,22 @@
+/** 复核页「此处补点名」之后给用户看的话（设计稿 R-2）。纯函数，测试直接用。 */
+import type { AddNamingOutcome } from "../../hooks/useAutoFormationAnalysis";
+import { tx } from "../../i18n/tx";
+import { formatTime } from "../../utils/formatTime";
+
+/** 补点名之后给用户看的一句话（设计稿 R-2）。取消时不说话。 */
+export function describeAddNaming(requested: number, outcome: AddNamingOutcome): string | null {
+  switch (outcome.kind) {
+    case "done": {
+      const moved = outcome.moved ? tx("{0} 有人挡住，已挪到 {1}。", formatTime(requested), formatTime(outcome.time)) : "";
+      const kept = outcome.keptManual > 0 ? tx("手动改过或已确认的 {0} 个队形编号有变，已标待确认。", outcome.keptManual) : "";
+      return moved + tx("已按补点重新认人，前后的编号和队形都更新了。") + kept;
+    }
+    case "no-moment": return tx("这一刻前后 3 秒都有人挡住，往前或往后挪一点再补。");
+    case "stale": return tx("重新认人期间你改了队形，这次补点没有生效，请再点一次「此处补点名」。");
+    case "limit": return tx("已经点满 8 次了，只能用对调。");
+    case "no-cache": return tx("这段视频的逐帧检测已被系统清掉，补点名要先重新分析视频。");
+    case "unavailable": return tx("这个结果没有记下点名位置（旧版本分析的），不能补点名；可以用对调，或重新分析。");
+    default: return null;
+  }
+}
+

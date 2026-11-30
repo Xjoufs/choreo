@@ -1,6 +1,6 @@
 /**
  * 队形为什么待确认（设计稿 R-01、R-02）：复核页在队形标题下方显示一行。
- * 多条原因时被挡优先，只显示一条；确认后原因清空，不再显示。
+ * 多条原因时编号改过最优先（人号错了比站位略偏更要紧），其次被挡；只显示一条；确认后原因清空，不再显示。
  */
 import type { FormationReviewReason } from "../../types/formation";
 import { tx } from "../../i18n/tx";
@@ -14,6 +14,13 @@ function whoText(ids: number[]): string | null {
 /** 原因里的 `wholeDancerIds` 是整段找不到没被挡时刻、站位只能用原始检测估计的人（审查 C-12，后端标记）。 */
 export function describeReviewReason(reasons: FormationReviewReason[] | undefined): string | null {
   if (!reasons || reasons.length === 0) return null;
+  const renumbered = reasons.find((reason) => reason.kind === "renumbered");
+  if (renumbered) {
+    const who = whoText(renumbered.dancerIds);
+    return who
+      ? tx("编号改过，这个手动改的队形没有自动更新，请核对 {0} 号。", who)
+      : tx("编号重新认过，这个手动改的队形没有自动更新，请核对各人编号。");
+  }
   const occluded = reasons.find((reason) => reason.kind === "occluded" && reason.dancerIds.length > 0);
   if (occluded) {
     // 有人整段都被挡（whole）时绝不说"按相邻时刻补的"（审查 D-02）：只说整段被挡的那几位。

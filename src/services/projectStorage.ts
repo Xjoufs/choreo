@@ -613,6 +613,23 @@ export function importProjectJSON(
   }
 }
 
+function normalizeStoredClicks(value: unknown): NonNullable<NonNullable<AutoFormationAnalysisRun["identity"]>["clicks"]> | null {
+  if (!Array.isArray(value)) return null;
+  const out = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") return null;
+    const { pts, points } = item as { pts?: unknown; points?: unknown };
+    if (typeof pts !== "number" || !Number.isFinite(pts) || !Array.isArray(points)) return null;
+    const clean = points.flatMap((point) => {
+      const { dancer, x, y } = (point ?? {}) as { dancer?: unknown; x?: unknown; y?: unknown };
+      return typeof dancer === "number" && Number.isInteger(dancer) && dancer >= 1 &&
+        typeof x === "number" && Number.isFinite(x) && typeof y === "number" && Number.isFinite(y) ? [{ dancer, x, y }] : [];
+    });
+    out.push({ pts, points: clean });
+  }
+  return out.length > 0 ? out : null;
+}
+
 function normalizePersistedAutoAnalysis(
   analysis: AutoFormationAnalysisRun,
 ): AutoFormationAnalysisRun {
@@ -630,8 +647,16 @@ function normalizePersistedAutoAnalysis(
 
   // 旧存档的分析里还带着时间条标记（formationMarkers），丢掉。
   const { formationMarkers: _droppedMarkers, ...rest } = analysis as AutoFormationAnalysisRun & { formationMarkers?: unknown };
+  // 点名记录（补点名用）：形状不对的整条丢掉，补点名就不可用，但不会读坏（审查 41 建议 9）。
+  const identity = rest.identity ? { ...rest.identity } : undefined;
+  if (identity && identity.clicks !== undefined) {
+    const clicks = normalizeStoredClicks(identity.clicks);
+    if (clicks) identity.clicks = clicks;
+    else delete identity.clicks;
+  }
   return {
     ...rest,
+    ...(identity ? { identity } : {}),
     engine,
     applicationStatus: analysis.applicationStatus ?? "applied",
     frames: normalizedResponse.frames,

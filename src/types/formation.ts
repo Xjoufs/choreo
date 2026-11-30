@@ -7,12 +7,15 @@
 
 /** 队形待确认的具体原因（遮挡 / 蹲伏弯腰），按种类汇总涉及的舞者编号。 */
 export interface FormationReviewReason {
-  kind: "occluded" | "posture";
+  /** renumbered：编号在 time 秒被改过（对调 / 补点名），这个手动改过的队形没有跟着重算，请用户核对 dancerIds。 */
+  kind: "occluded" | "posture" | "renumbered";
   dancerIds: number[];
   /** 是否存在整段找不到干净帧、只能用原始检测兜底的舞者（为 true 时不应表述为「按相邻时刻补的」）。 */
   whole?: boolean;
   /** 其中触发全段无干净帧兜底的具体舞者编号（dancerIds 的子集，从小到大）。 */
   wholeDancerIds?: number[];
+  /** 仅 renumbered：编号从哪一刻起改的（秒）。 */
+  time?: number;
 }
 
 /** 一个队形：时间点上的舞者站位快照 */

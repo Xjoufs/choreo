@@ -28,8 +28,12 @@ export interface IdentityCorrectionBarProps {
   onPick?: (ids: number[]) => void;
   /** 平板等宽屏：小图和字放大。手机上 44 点宽的小图搬到平板上太小。 */
   large?: boolean;
-  /** 「从此刻起」会不会重算之后的队形：预览或采用后没手动改过时会；手动改过以后只交换已有队形里两人的站位。 */
-  swapRebuilds?: boolean;
+  /** 上一次对调里因为手动改过而没重算、标了「编号改过」的队形数（对调后的提示用）。 */
+  lastKeptManual?: () => number;
+  /** 「此处补点名」：在 time 附近补点一次；返回要给用户看的结果（取消时为 null）。不给时不显示按钮。 */
+  onAddNaming?: (time: number) => Promise<string | null>;
+  /** 正在做的事（例如补点名后重新认人）；有时代替结果那一行。 */
+  busyText?: string | null;
 }
 
 const CROP_HEIGHT = 52;
@@ -40,7 +44,7 @@ const CROP_HEIGHT = 52;
  * 研究里的错认大多是交叉处互换，一次对调修一段；其中一个编号此刻没有人时，等于把另一个人改成这个编号。
  */
 export default function IdentityCorrectionBar({
-  expectedPeople, correctionCount, onSwap, onUndo, canUndo, reference, lockedReason, onSwapInFormation, doubtful = [], onPick, large = false, swapRebuilds = true,
+  expectedPeople, correctionCount, onSwap, onUndo, canUndo, reference, lockedReason, onSwapInFormation, doubtful = [], onPick, large = false, lastKeptManual, onAddNaming, busyText = null,
 }: IdentityCorrectionBarProps) {
   const cropHeight = large ? 76 : CROP_HEIGHT;
   const cropWidth = large ? 64 : 44;
@@ -66,11 +70,13 @@ export default function IdentityCorrectionBar({
   const swap = () => {
     if (lockedReason || first === null || second === null || first === second) return;
     const done = onSwap(time, first, second);
+    // 对调统一改逐帧编号（视频上的圆点马上变）并重算之后的队形；手动改过的队形保留并标待确认（主人 2026-11-30）。
+    const kept = done ? lastKeptManual?.() ?? 0 : 0;
     setMessage(done
-      ? swapRebuilds
-        ? tx("已从 {0} 秒起对调 {1} 号和 {2} 号。之前已确认、已删掉的队形不变；之后的队形重新生成了。", time.toFixed(1), first, second)
-        : tx("已从 {0} 秒起对调 {1} 号和 {2} 号：只交换了已有队形里两人的站位，你的手动修改都保留。", time.toFixed(1), first, second)
-      : tx("没有可对调的识别预览。"));
+      ? kept > 0
+        ? tx("已从 {0} 起对调 {1} 号和 {2} 号，视频编号和之后的队形已更新；手动改过的 {3} 个队形没动，已标待确认。", formatTime(time), first, second, kept)
+        : tx("已从 {0} 起对调 {1} 号和 {2} 号，视频编号和之后的队形已更新。", formatTime(time), first, second)
+      : tx("没有可对调的识别结果。"));
     if (done) { setFirst(null); setSecond(null); }
   };
   const swapHere = () => {
@@ -79,12 +85,21 @@ export default function IdentityCorrectionBar({
     setMessage(done ? tx("已在这个队形里对调 {0} 号和 {1} 号，其余队形不变。", first, second) : tx("这个队形里没有这两个人。"));
     if (done) { setFirst(null); setSecond(null); }
   };
+  // 没选人时右边是「此处补点名」，提示挪到小图上方一行；选了人进入对调（两者互斥，设计稿 R-2）。
+  const canAdd = Boolean(onAddNaming) && !lockedReason;
+  const addNaming = async () => {
+    if (!onAddNaming) return;
+    setMessage(null);
+    const result = await onAddNaming(time);
+    if (result) setMessage(result);
+  };
   const hint = lockedReason ? tx("点名时的每个人")
-    : first === null && doubtful.length > 0 ? tx("{0} 号编号没把握，看一眼；不对就点两个人对调", doubtful.join("、"))
-    : first === null ? tx("编号串了？停在出错处，点两个人对调")
+    : first === null && doubtful.length > 0 ? (canAdd ? tx("{0} 号没把握：点两人对调，或补点名", doubtful.join("、")) : tx("{0} 号编号没把握，看一眼；不对就点两个人对调", doubtful.join("、")))
+    : first === null ? (canAdd ? tx("编号不对？停在出错处，点两人对调或补点名") : tx("编号串了？停在出错处，点两个人对调"))
     : second === null ? tx("{0} 号和谁对调？再点一个人", first) : null;
   return (
     <View style={styles.card}>
+      {canAdd && first === null && hint ? <Text style={styles.message}>{hint}</Text> : null}
       <View style={styles.row}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.strip}
           contentContainerStyle={styles.people}>
@@ -119,6 +134,12 @@ export default function IdentityCorrectionBar({
               <Text style={styles.buttonSecondaryText}>{tx("只改这个队形\n{0} ↔ {1}", first, second)}</Text>
             </Pressable>
           ) : null}
+          {canAdd && first === null ? (
+            <Pressable accessibilityRole="button" accessibilityLabel={tx("此处补点名")} onPress={() => { void addNaming(); }}
+              style={styles.button}>
+              <Text style={[styles.buttonText, large && styles.textLarge]}>{tx("此处补点名")}</Text>
+            </Pressable>
+          ) : (
           <Pressable accessibilityRole="button"
             accessibilityLabel={ready ? tx("从 {0} 秒起对调 {1} 号和 {2} 号", time.toFixed(1), first, second) : tx("从这里起对调两个编号")}
             disabled={!ready} onPress={swap} style={[styles.button, !ready && styles.buttonIdle]}>
@@ -126,26 +147,25 @@ export default function IdentityCorrectionBar({
               {ready ? tx("从 {0} 起\n对调 {1} ↔ {2}", formatTime(time), first, second) : hint}
             </Text>
           </Pressable>
+          )}
         </View>
       </View>
       {ready ? (
         // 事先说清两个按钮的区别：以前只写「对调 2↔4」，点完后面的队形整批重算，用户以为出错了。
         <Text style={styles.message}>
-          {swapRebuilds
-            ? tx("「从此刻起」会按新编号重算这一刻之后的队形：数量、名字和待确认的可能会变，眼前这一帧不变，可以撤销。只想改眼前这一个，选「只改这个队形」。")
-            : tx("「从此刻起」只交换这一刻起已有队形里两人的站位，保留你的手动修改，可以撤销。只想改眼前这一个，选「只改这个队形」。")}
+          {tx("「从此刻起」会更新视频编号并重算之后的队形（手动改过的队形保留原样并标待确认），可以撤销。只想改眼前这一个，选「只改这个队形」。")}
         </Text>
       ) : null}
-      {message || (canUndo && onUndo) ? (
+      {busyText || message || (canUndo && onUndo) ? (
         <View style={styles.footer}>
-          {message ? <Text accessibilityLiveRegion="polite" style={styles.message}>{message}</Text> : (
+          {busyText || message ? <Text accessibilityLiveRegion="polite" style={styles.message}>{busyText ?? message}</Text> : (
             <Text style={styles.message}>{correctionCount > 0 ? tx("已对调 {0} 次。", correctionCount) : ""}</Text>
           )}
           {canUndo && onUndo ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={tx("撤销上一次对调")}
-              onPress={() => setMessage(onUndo() ? tx("已撤销上一次对调。") : tx("这次对调之后结果又变过，不能撤销了。"))}
+            <Pressable accessibilityRole="button" accessibilityLabel={tx("撤销上一次对调或补点名")}
+              onPress={() => setMessage(onUndo() ? tx("已撤销上一次修改。") : tx("这次修改之后结果又变过，不能撤销了。"))}
               hitSlop={{ top: 6, bottom: 6, left: 8, right: 8 }} style={styles.undo}>
-              <Text style={styles.undoText}>{tx("撤销对调")}</Text>
+              <Text style={styles.undoText}>{tx("撤销")}</Text>
             </Pressable>
           ) : null}
         </View>

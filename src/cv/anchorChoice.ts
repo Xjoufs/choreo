@@ -1,5 +1,4 @@
 import {
-  ANCHOR_MIN_GAP_S,
   anchorBoxesAt,
   anchorCandidateTimes,
   type IdentityLabel,
@@ -7,17 +6,537 @@ import {
 } from "./identity";
 import { tx } from "../i18n/tx";
 
+/** 点名总次数上限（含初始点名与复核补点名，设计稿 2.2 / R-1 / R-2）。 */
+export const MAX_ANCHORS = 8;
+
 /**
- * 逐次挑点名时刻。
+ * 相邻点名最小间隔（秒）。
  *
- * 冻结设计的规则只数框：按（|框数 − 人数|、框间最大重叠、时间）升序，相邻时刻间隔 ≥ 20 秒。
- * 画面里有伴舞时这条规则会失手：主舞排成纵队只露出一个人，伴舞把框数凑够，被挡住的人没有框，
- * 重叠反而最小（2026-11-11 真机，132 秒那段视频的 85 秒）。
- *
- * 所以从第二次点名起，先看「已点到的舞者此刻有几位没有编号」（用到目前为止的点击跑一遍身份阶段得到），
- * 缺得少的排前面；并列时才按冻结规则排。第一次点名还不知道谁是主舞，仍按冻结规则。
- * 没有伴舞、每个候选时刻都认得全的视频上，顺序与冻结规则相同。
- * 用户可以把不合适的时刻换掉（rejected）。
+ * 冻结设计 `ANCHOR_MIN_GAP_S` 为 20 秒（对应只点 3 次的场景）。
+ * 第 1 步放宽到 10 秒：
+ * 1) 点名上限提到 8 次，长视频（如 208s）里连续换位 / 交叉常间隔 10–15 秒；
+ * 2) 20 秒门槛会把一段刚交叉结束、画面非常清楚的时刻硬生生挡掉；
+ * 3) 10 秒仍能避免在同一次换位里重复点名。
+ */
+export const ANCHOR_CHOICE_MIN_GAP_S = 10;
+
+/** 可点门槛：画面内任意两框最大 IoU 不超过此值（保证框分离、容易点准）。 */
+export const CLICKABLE_MAX_OVERLAP = 0.25;
+
+/** 可疑帧合并成一段时允许的最大间隔（秒）。 */
+const SUSPICIOUS_MERGE_GAP_S = 2.0;
+
+/** 单个可疑段拆分上限（秒），避免长段持续丢号时直接跳到段尾贴近已有锚点。 */
+const MAX_SUSPICIOUS_WINDOW_S = 20.0;
+
+/** 同一可疑段结束后向后寻找最近可点时刻的窗口（秒）。 */
+const AFTER_SEGMENT_SEARCH_S = 15.0;
+
+/** 判定交叉时的最大回看时间（秒）与最小横向间距（按中位人高）。 */
+const CROSSING_LOOKBACK_S = 1.0;
+const CROSSING_MIN_SEP_HEIGHT = 0.05;
+
+/** 框重叠记入可疑度的下限 IoU。 */
+const SUSPICIOUS_OVERLAP_IOU = 0.25;
+
+export type AnchorReason =
+  | { kind: "first" }
+  | { kind: "after-crossing"; from: number; to: number; dancers: number[] }
+  | { kind: "after-missing"; from: number; to: number }
+  | { kind: "gap"; from: number; to: number };
+
+export interface AnchorChoice {
+  time: number;
+  reason: AnchorReason;
+}
+
+export interface PickNextAnchorOptions {
+  /** 相邻点名最小间隔（秒），默认 ANCHOR_CHOICE_MIN_GAP_S (10s)。 */
+  minGapS?: number;
+  /** 可选：每帧被排除法猜号的人数（key = 帧下标 pos），用于把猜号密集段也纳入可疑度。 */
+  guessedByPos?: ReadonlyMap<number, number>;
+  /** 兼容开关：传 true 时 pickNextAnchorTime 返回 AnchorChoice | null。 */
+  withReason?: boolean;
+}
+
+/**
+ * 初始计划点名次数：按视频时长取 clamp(ceil(durationS / 45), 3, 5)（设计稿 R-1）。
+ */
+export function initialAnchorCount(durationS: number): number {
+  if (!Number.isFinite(durationS) || durationS <= 0) return 3;
+  return Math.max(3, Math.min(5, Math.ceil(durationS / 45)));
+}
+
+function round1(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+function boxIouTuple(a: [number, number, number, number], b: [number, number, number, number]): number {
+  const inter = Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) *
+    Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
+  const union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter;
+  return union > 0 ? inter / union : 0;
+}
+
+function maxOverlap(boxes: Array<[number, number, number, number]>): number {
+  let best = 0;
+  for (let i = 0; i < boxes.length; i += 1) {
+    for (let j = i + 1; j < boxes.length; j += 1) {
+      const v = boxIouTuple(boxes[i], boxes[j]);
+      if (v > best) best = v;
+    }
+  }
+  return best;
+}
+
+/** 统计有多少个框的中心落在另一个框内部（纵队 / 强遮挡特征）。 */
+function centerInsideCount(boxes: Array<[number, number, number, number]>): number {
+  let count = 0;
+  for (let i = 0; i < boxes.length; i += 1) {
+    const cx = (boxes[i][0] + boxes[i][2]) / 2;
+    const cy = (boxes[i][1] + boxes[i][3]) / 2;
+    for (let j = 0; j < boxes.length; j += 1) {
+      if (i === j) continue;
+      if (boxes[j][0] <= cx && cx <= boxes[j][2] && boxes[j][1] <= cy && cy <= boxes[j][3]) {
+        count += 1;
+        break;
+      }
+    }
+  }
+  return count;
+}
+
+interface Clickability {
+  clickable: boolean;
+  boxCount: number;
+  countDiff: number;
+  maxIou: number;
+  insideCount: number;
+}
+
+function assessBoxes(boxes: Array<[number, number, number, number]>, expectedPeople: number): Clickability {
+  const maxIou = maxOverlap(boxes);
+  const insideCount = centerInsideCount(boxes);
+  const countDiff = Math.abs(boxes.length - expectedPeople);
+  const clickable = boxes.length === expectedPeople && maxIou <= CLICKABLE_MAX_OVERLAP && insideCount === 0;
+  return { clickable, boxCount: boxes.length, countDiff, maxIou, insideCount };
+}
+
+function boxesAtPos(video: IdentityVideo, pos: number): Array<[number, number, number, number]> {
+  const lo = video.frameStart[pos];
+  const hi = video.frameStart[pos + 1];
+  const out: Array<[number, number, number, number]> = [];
+  for (let g = lo; g < hi; g += 1) {
+    out.push([video.bbox[g * 4], video.bbox[g * 4 + 1], video.bbox[g * 4 + 2], video.bbox[g * 4 + 3]]);
+  }
+  return out;
+}
+
+function hasFullFrameData(video: IdentityVideo): boolean {
+  return Boolean(video && video.pts && video.frameStart && video.bbox && video.frameCount > 0);
+}
+
+/**
+ * 在 [time - windowS, time + windowS] 内找离 `time` 最近的可点时刻（框数 = 人数、重叠小、无纵队）。
+ * 复核页「此处补点名」在当前画面不可点时调用（设计稿 R-2）；窗口内没有可点帧返回 null。
+ */
+export function nearestClickableTime(
+  video: IdentityVideo,
+  expectedPeople: number,
+  time: number,
+  windowS = 3,
+): number | null {
+  if (expectedPeople < 1 || !Number.isFinite(time) || windowS < 0) return null;
+  if (!hasFullFrameData(video)) {
+    const at = anchorBoxesAt(video, time);
+    if (!at || at.boxes.length === 0) return null;
+    return assessBoxes(at.boxes.map((b) => b.bbox), expectedPeople).clickable ? at.pts : null;
+  }
+  let bestTime: number | null = null;
+  let bestDelta = Infinity;
+  let bestIou = Infinity;
+  for (let pos = 0; pos < video.frameCount; pos += 1) {
+    const pts = video.pts[pos];
+    const delta = Math.abs(pts - time);
+    if (delta > windowS + 1e-6) continue;
+    const boxes = boxesAtPos(video, pos);
+    if (boxes.length === 0) continue;
+    const check = assessBoxes(boxes, expectedPeople);
+    if (!check.clickable) continue;
+    if (
+      delta < bestDelta - 1e-6 ||
+      (Math.abs(delta - bestDelta) <= 1e-6 && check.maxIou < bestIou - 1e-6) ||
+      (Math.abs(delta - bestDelta) <= 1e-6 && Math.abs(check.maxIou - bestIou) <= 1e-6 && pts < (bestTime ?? Infinity))
+    ) {
+      bestTime = pts;
+      bestDelta = delta;
+      bestIou = check.maxIou;
+    }
+  }
+  return bestTime;
+}
+
+interface FrameSuspiciousness {
+  pos: number;
+  pts: number;
+  score: number;
+  missing: boolean;
+  guessed: boolean;
+  overlap: boolean;
+  crossing: boolean;
+  crossingDancers: number[];
+  overlapDancers: number[];
+}
+
+interface SuspiciousSegment {
+  from: number;
+  to: number;
+  avgScore: number;
+  hasCrossing: boolean;
+  hasMissing: boolean;
+  dancers: number[];
+}
+
+function buildSuspiciousSegments(
+  video: IdentityVideo,
+  expectedPeople: number,
+  chosen: number[],
+  labels: IdentityLabel[],
+  guessedByPos?: ReadonlyMap<number, number>,
+): SuspiciousSegment[] {
+  if (!hasFullFrameData(video) || expectedPeople < 1) return [];
+  const labelMap = new Map<number, Map<number, number>>();
+  for (const label of labels) {
+    if (label.dancer < 1 || label.dancer > expectedPeople) continue;
+    let frameMap = labelMap.get(label.pos);
+    if (!frameMap) labelMap.set(label.pos, (frameMap = new Map()));
+    frameMap.set(label.det, label.dancer);
+  }
+
+  const lastPosOfDancer = new Map<number, { pts: number; cx: number }>();
+  const minSep = Math.max(video.medianHeight || 1, 1) * CROSSING_MIN_SEP_HEIGHT;
+  const suspiciousFrames: FrameSuspiciousness[] = [];
+
+  for (let pos = 0; pos < video.frameCount; pos += 1) {
+    const pts = video.pts[pos];
+    const lo = video.frameStart[pos];
+    const hi = video.frameStart[pos + 1];
+    const frameMap = labelMap.get(pos);
+    const dancerBoxes: Array<{ dancer: number; cx: number; bbox: [number, number, number, number] }> = [];
+    const seenDancers = new Set<number>();
+    const allBoxes: Array<[number, number, number, number]> = [];
+
+    for (let g = lo; g < hi; g += 1) {
+      const box: [number, number, number, number] = [
+        video.bbox[g * 4],
+        video.bbox[g * 4 + 1],
+        video.bbox[g * 4 + 2],
+        video.bbox[g * 4 + 3],
+      ];
+      allBoxes.push(box);
+      const dancer = frameMap?.get(video.detRawIndex[g]);
+      if (dancer !== undefined && !seenDancers.has(dancer)) {
+        seenDancers.add(dancer);
+        dancerBoxes.push({ dancer, cx: (box[0] + box[2]) / 2, bbox: box });
+      }
+    }
+
+    const missingCount = Math.max(0, expectedPeople - seenDancers.size);
+    const guessedCount = Math.min(expectedPeople, guessedByPos?.get(pos) ?? 0);
+    const maxIou = maxOverlap(allBoxes);
+    const overlap = maxIou > SUSPICIOUS_OVERLAP_IOU;
+
+    const overlapDancers = new Set<number>();
+    if (overlap) {
+      for (let i = 0; i < dancerBoxes.length; i += 1) {
+        for (let j = i + 1; j < dancerBoxes.length; j += 1) {
+          if (boxIouTuple(dancerBoxes[i].bbox, dancerBoxes[j].bbox) > SUSPICIOUS_OVERLAP_IOU) {
+            overlapDancers.add(dancerBoxes[i].dancer);
+            overlapDancers.add(dancerBoxes[j].dancer);
+          }
+        }
+      }
+    }
+
+    // 检测左右顺序刚刚互换的舞者对
+    const crossingDancers = new Set<number>();
+    for (let i = 0; i < dancerBoxes.length; i += 1) {
+      const a = dancerBoxes[i];
+      const prevA = lastPosOfDancer.get(a.dancer);
+      if (!prevA || pts - prevA.pts > CROSSING_LOOKBACK_S + 1e-6) continue;
+      for (let j = i + 1; j < dancerBoxes.length; j += 1) {
+        const b = dancerBoxes[j];
+        const prevB = lastPosOfDancer.get(b.dancer);
+        if (!prevB || pts - prevB.pts > CROSSING_LOOKBACK_S + 1e-6) continue;
+        const prevDiff = prevA.cx - prevB.cx;
+        const curDiff = a.cx - b.cx;
+        if (
+          prevDiff * curDiff < 0 &&
+          (Math.abs(prevDiff) >= minSep || Math.abs(curDiff) >= minSep)
+        ) {
+          crossingDancers.add(a.dancer);
+          crossingDancers.add(b.dancer);
+        }
+      }
+    }
+
+    for (const item of dancerBoxes) {
+      lastPosOfDancer.set(item.dancer, { pts, cx: item.cx });
+    }
+
+    const crossing = crossingDancers.size > 0;
+    const missing = missingCount > 0;
+    const guessed = guessedCount > 0;
+    let score = 0;
+    if (missing) score += 0.3 + 2.0 * (missingCount / expectedPeople);
+    if (guessed) score += 0.25 + 1.5 * (guessedCount / expectedPeople);
+    if (overlap) score += 1.5 * maxIou;
+    if (crossing) score += 1.5;
+
+    if (score > 0) {
+      suspiciousFrames.push({
+        pos,
+        pts,
+        score,
+        missing,
+        guessed,
+        overlap,
+        crossing,
+        crossingDancers: Array.from(crossingDancers).sort((a, b) => a - b),
+        overlapDancers: Array.from(overlapDancers).sort((a, b) => a - b),
+      });
+    }
+  }
+
+  if (suspiciousFrames.length === 0) return [];
+  const sortedChosen = [...chosen].sort((a, b) => a - b);
+  const crossesAnchor = (aPts: number, bPts: number): boolean =>
+    sortedChosen.some((c) => c > aPts + 1e-6 && c < bPts - 1e-6);
+
+  // 将邻近可疑帧合并为段（不跨过已有锚点；过长的段按 MAX_SUSPICIOUS_WINDOW_S 切块，避免直接跳到段尾贴着已有锚点）
+  const segments: SuspiciousSegment[] = [];
+  let bucket: FrameSuspiciousness[] = [];
+  const flush = () => {
+    if (bucket.length === 0) return;
+    const from = bucket[0].pts;
+    const to = bucket[bucket.length - 1].pts;
+    const avgScore = bucket.reduce((sum, item) => sum + item.score, 0) / bucket.length;
+    const crossCounts = new Map<number, number>();
+    const ovlCounts = new Map<number, number>();
+    let hasCrossing = false;
+    let hasMissing = false;
+    for (const item of bucket) {
+      if (item.crossing) {
+        hasCrossing = true;
+        for (const d of item.crossingDancers) crossCounts.set(d, (crossCounts.get(d) ?? 0) + 1);
+      }
+      if (item.missing || item.guessed) hasMissing = true;
+      for (const d of item.overlapDancers) ovlCounts.set(d, (ovlCounts.get(d) ?? 0) + 1);
+    }
+    const rankDancers = (counts: Map<number, number>) =>
+      Array.from(counts.entries())
+        .sort((a, b) => b[1] - a[1] || a[0] - b[0])
+        .slice(0, 2)
+        .map(([d]) => d)
+        .sort((a, b) => a - b);
+    const dancers = crossCounts.size > 0 ? rankDancers(crossCounts) : rankDancers(ovlCounts);
+    segments.push({ from, to, avgScore, hasCrossing, hasMissing, dancers });
+    bucket = [];
+  };
+
+  for (const frame of suspiciousFrames) {
+    if (bucket.length > 0) {
+      const prev = bucket[bucket.length - 1];
+      const first = bucket[0];
+      if (
+        frame.pts - prev.pts > SUSPICIOUS_MERGE_GAP_S + 1e-6 ||
+        frame.pts - first.pts > MAX_SUSPICIOUS_WINDOW_S + 1e-6 ||
+        crossesAnchor(prev.pts, frame.pts)
+      ) {
+        flush();
+      }
+    }
+    bucket.push(frame);
+  }
+  flush();
+  return segments;
+}
+
+interface CandidateInfo {
+  time: number;
+  pos: number;
+  check: Clickability;
+  missing: number;
+}
+
+function compareTuples(a: number[], b: number[]): number {
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return a[i] - b[i];
+  }
+  return 0;
+}
+
+/**
+ * 逐次挑点名时刻，返回 `{ time, reason } | null`（设计稿 2.1）：
+ * - 第一次点名：按画面可点门槛（框数 = 人数、无纵队、重叠小、时间早）选最清楚的时刻，reason = `{ kind: "first" }`。
+ * - 第 2 次起：用已有点名的认人结果按帧算可疑度（缺号 / 排除法猜号 / 重叠 / 刚交叉），
+ *   找离已有点名远且可疑最密的一段，挑**该段结束后最近的可点时刻**；
+ *   没有可疑段时挑离已有点名最远的可点时刻（`gap`）。
+ * - 画面有伴舞导致整段都没有“框数 = 人数”的严格可点帧时，退回到缺号最少、框数最接近的候选，避免挑到纵队。
+ */
+export function pickNextAnchorChoice(
+  video: IdentityVideo,
+  expectedPeople: number,
+  chosen: number[],
+  rejected: number[],
+  labels: IdentityLabel[] | null,
+  options?: PickNextAnchorOptions,
+): AnchorChoice | null {
+  const minGapS = options?.minGapS ?? ANCHOR_CHOICE_MIN_GAP_S;
+  const labelledByPos = new Map<number, Set<number>>();
+  for (const label of labels ?? []) {
+    if (label.dancer < 1 || label.dancer > expectedPeople) continue;
+    let dancers = labelledByPos.get(label.pos);
+    if (!dancers) labelledByPos.set(label.pos, (dancers = new Set()));
+    dancers.add(label.dancer);
+  }
+
+  const candidates: CandidateInfo[] = [];
+  for (const time of anchorCandidateTimes(video)) {
+    if (rejected.some((other) => Math.abs(other - time) < 1e-6)) continue;
+    if (chosen.some((other) => Math.abs(other - time) < minGapS - 1e-9)) continue;
+    const at = anchorBoxesAt(video, time);
+    if (!at || at.boxes.length === 0) continue;
+    const check = assessBoxes(at.boxes.map((b) => b.bbox), expectedPeople);
+    const missing = labels ? Math.max(0, expectedPeople - (labelledByPos.get(at.pos)?.size ?? 0)) : 0;
+    candidates.push({ time, pos: at.pos, check, missing });
+  }
+  if (candidates.length === 0) return null;
+
+  const clickable = candidates.filter((c) => c.check.clickable);
+  const pool = clickable.length > 0 ? clickable : candidates;
+
+  // 1) 第一次点名（尚未有任何锚点）：仍挑最清楚、不重叠的时刻
+  if (chosen.length === 0) {
+    let best: { cand: CandidateInfo; key: number[] } | null = null;
+    for (const cand of candidates) {
+      // 有伴舞且已知 labels 时避免挑到缺号纵队；未知 labels 时按冻结规则（|框数-K|、中心重叠、最大 IoU、时间）
+      const key = [
+        labels ? cand.missing : 0,
+        cand.check.countDiff,
+        cand.check.insideCount,
+        cand.check.maxIou,
+        cand.time,
+      ];
+      if (!best || compareTuples(key, best.key) < 0) best = { cand, key };
+    }
+    return best ? { time: best.cand.time, reason: { kind: "first" } } : null;
+  }
+
+  const minDistToChosen = (t: number): number => {
+    let best = Infinity;
+    for (const c of chosen) best = Math.min(best, Math.abs(t - c));
+    return best;
+  };
+
+  // 若池子是降级候选（整段存在伴舞，无严格可点帧），优先保证不挑到缺号纵队帧
+  const effectivePool = clickable.length > 0
+    ? pool
+    : (() => {
+      const minMissing = Math.min(...pool.map((c) => c.missing));
+      return pool.filter((c) => c.missing === minMissing);
+    })();
+
+  // 2) 第 2 次起：有认人结果且有完整帧数据时，按可疑度挑“最需要确认的段结束后最近的可点时刻”
+  if (labels && hasFullFrameData(video)) {
+    const sortedChosenForSeg = [...chosen].sort((a, b) => a - b);
+    const segments = buildSuspiciousSegments(video, expectedPeople, chosen, labels, options?.guessedByPos);
+    let bestPick: { cand: CandidateInfo; seg: SuspiciousSegment; priority: number } | null = null;
+    for (const seg of segments) {
+      // 若段尾之后紧接着已经有一次点名（在搜索窗内），说明该可疑段已经被那次点名确认过，不再重复触发
+      const alreadyAnchoredAfter = sortedChosenForSeg.some(
+        (c) => c >= seg.to - 1e-6 && c <= seg.to + AFTER_SEGMENT_SEARCH_S + 1e-6,
+      );
+      if (alreadyAnchoredAfter) continue;
+      // 优先挑段结束后最近的可点时刻（且不跨过已有锚点）；若段尾接近片尾或被挡住，则退回段内离已有锚点最远的可点时刻
+      const after = effectivePool
+        .filter((c) =>
+          c.time >= seg.to - 1.0 - 1e-6 &&
+          c.time <= seg.to + AFTER_SEGMENT_SEARCH_S + 1e-6 &&
+          !sortedChosenForSeg.some((a) => a > seg.to + 1e-6 && a < c.time - 1e-6),
+        )
+        .sort((a, b) => a.time - b.time || a.check.maxIou - b.check.maxIou);
+      let chosenCand: CandidateInfo | undefined = after[0];
+      if (!chosenCand) {
+        const inside = effectivePool
+          .filter((c) => c.time >= seg.from - 1e-6 && c.time <= seg.to + 1e-6)
+          .sort((a, b) => minDistToChosen(b.time) - minDistToChosen(a.time) || a.check.maxIou - b.check.maxIou);
+        chosenCand = inside[0];
+      }
+      if (!chosenCand) continue;
+      const dist = minDistToChosen(chosenCand.time);
+      const priority = dist * (0.6 + 0.5 * Math.min(seg.avgScore, 3.0));
+      if (
+        !bestPick ||
+        priority > bestPick.priority + 1e-6 ||
+        (Math.abs(priority - bestPick.priority) <= 1e-6 && chosenCand.check.maxIou < bestPick.cand.check.maxIou)
+      ) {
+        bestPick = { cand: chosenCand, seg, priority };
+      }
+    }
+    if (bestPick) {
+      const { cand, seg } = bestPick;
+      const from = round1(seg.from);
+      const to = round1(Math.max(seg.to, seg.from));
+      const reason: AnchorReason = seg.hasCrossing
+        ? { kind: "after-crossing", from, to, dancers: seg.dancers }
+        : seg.hasMissing
+          ? { kind: "after-missing", from, to }
+          : { kind: "after-crossing", from, to, dancers: seg.dancers };
+      return { time: cand.time, reason };
+    }
+  }
+
+  // 3) 没有可疑段（或无 labels / 轻量 stub）：挑离已有点名最远的可点时刻
+  const sortedChosen = [...chosen].sort((a, b) => a - b);
+  const startPts = hasFullFrameData(video) ? video.pts[0] : Math.min(...candidates.map((c) => c.time), sortedChosen[0]);
+  const endPts = hasFullFrameData(video)
+    ? video.pts[video.frameCount - 1]
+    : Math.max(...candidates.map((c) => c.time), sortedChosen[sortedChosen.length - 1]);
+
+  let bestGap: CandidateInfo | null = null;
+  let bestDist = -1;
+  for (const cand of effectivePool) {
+    const dist = minDistToChosen(cand.time);
+    if (
+      dist > bestDist + 1e-6 ||
+      (Math.abs(dist - bestDist) <= 1e-6 && bestGap && (
+        cand.check.countDiff < bestGap.check.countDiff ||
+        (cand.check.countDiff === bestGap.check.countDiff && cand.check.maxIou < bestGap.check.maxIou) ||
+        (cand.check.countDiff === bestGap.check.countDiff && cand.check.maxIou === bestGap.check.maxIou && cand.time < bestGap.time)
+      ))
+    ) {
+      bestGap = cand;
+      bestDist = dist;
+    }
+  }
+  if (!bestGap) return null;
+  let from = startPts;
+  let to = endPts;
+  for (const c of sortedChosen) {
+    if (c < bestGap.time) from = c;
+    else if (c > bestGap.time) {
+      to = c;
+      break;
+    }
+  }
+  return { time: bestGap.time, reason: { kind: "gap", from: round1(from), to: round1(to) } };
+}
+
+/**
+ * 兼容重载：
+ * - 传 `{ withReason: true }` 时返回 `AnchorChoice | null`（等同 `pickNextAnchorChoice`）；
+ * - 沿用旧 5 参签名时返回 `number | null`（供尚未改动 `useAutoFormationAnalysis.ts` 时通过类型检查）。
  */
 export function pickNextAnchorTime(
   video: IdentityVideo,
@@ -25,51 +544,38 @@ export function pickNextAnchorTime(
   chosen: number[],
   rejected: number[],
   labels: IdentityLabel[] | null,
+  options: PickNextAnchorOptions & { withReason: true },
+): AnchorChoice | null;
+export function pickNextAnchorTime(
+  video: IdentityVideo,
+  expectedPeople: number,
+  chosen: number[],
+  rejected: number[],
+  labels: IdentityLabel[] | null,
+  options?: PickNextAnchorOptions & { withReason?: false },
+): number | null;
+export function pickNextAnchorTime(
+  video: IdentityVideo,
+  expectedPeople: number,
+  chosen: number[],
+  rejected: number[],
+  labels: IdentityLabel[] | null,
+  options?: PickNextAnchorOptions,
+): AnchorChoice | number | null {
+  const choice = pickNextAnchorChoice(video, expectedPeople, chosen, rejected, labels, options);
+  if (!choice) return null;
+  return options?.withReason ? choice : choice.time;
+}
+
+/** 旧签名显式别名（只返回时刻 number | null）。 */
+export function pickNextAnchorTimeLegacy(
+  video: IdentityVideo,
+  expectedPeople: number,
+  chosen: number[],
+  rejected: number[],
+  labels: IdentityLabel[] | null,
 ): number | null {
-  const labelled = new Map<number, Set<number>>();
-  for (const label of labels ?? []) {
-    let dancers = labelled.get(label.pos);
-    if (!dancers) {
-      dancers = new Set();
-      labelled.set(label.pos, dancers);
-    }
-    dancers.add(label.dancer);
-  }
-  let best: { time: number; key: [number, number, number, number] } | null = null;
-  for (const time of anchorCandidateTimes(video)) {
-    if (rejected.some((other) => Math.abs(other - time) < 1e-6)) continue;
-    if (chosen.some((other) => Math.abs(other - time) < ANCHOR_MIN_GAP_S - 1e-9)) continue;
-    const at = anchorBoxesAt(video, time);
-    if (!at || at.boxes.length === 0) continue;
-    const missing = labels ? Math.max(0, expectedPeople - (labelled.get(at.pos)?.size ?? 0)) : 0;
-    const key: [number, number, number, number] = [
-      missing, Math.abs(at.boxes.length - expectedPeople), maxOverlap(at.boxes.map((box) => box.bbox)), time,
-    ];
-    if (!best || compare(key, best.key) < 0) best = { time, key };
-  }
-  return best ? best.time : null;
-}
-
-function compare(a: number[], b: number[]): number {
-  for (let index = 0; index < a.length; index += 1) {
-    if (a[index] !== b[index]) return a[index] - b[index];
-  }
-  return 0;
-}
-
-function maxOverlap(boxes: Array<[number, number, number, number]>): number {
-  let best = 0;
-  for (let i = 0; i < boxes.length; i += 1) {
-    for (let j = i + 1; j < boxes.length; j += 1) {
-      const a = boxes[i];
-      const b = boxes[j];
-      const inter = Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) *
-        Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
-      const union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter;
-      if (union > 0) best = Math.max(best, inter / union);
-    }
-  }
-  return best;
+  return pickNextAnchorTime(video, expectedPeople, chosen, rejected, labels);
 }
 
 /**

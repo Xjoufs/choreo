@@ -126,6 +126,9 @@ export function harness(initialState, overrides = {}) {
     ...Object.fromEntries(["VideoPanel", "FormationReviewSequence", "ReviewTransport", "ReviewStep", "VideoStep", "AnalysisStep", "WorkflowProgress", "ProjectOverflowMenu", "PoseDebugBar"].map((name) => [name, { __esModule: true, default: name }])),
     // Entry animation is presentation only; render its children as a plain container.
     FadeInView: { __esModule: true, default: "FadeInView" },
+    // 检测结果的磁盘缓存：测试里不碰文件系统，读不到（等于缓存被系统清掉）。
+    detectionCache: { __esModule: true, detectionCacheKey: (uri, revision) => `${uri}#${revision}`,
+      saveDetectionCache() {}, loadDetectionCache: async () => null },
     ...overrides.stubs,
   };
   const cache = new Map();

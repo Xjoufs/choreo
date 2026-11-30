@@ -1,0 +1,211 @@
+// 主人 2026-11-30：作品里有手动改过的队形时点「对调」，视频上的编号圆点一个都不变（只换了已有队形里的站位）。
+// 现在对调一律改逐帧编号；没手动改过的队形按新编号重算，手动改过的原样保留并标「编号改过」。
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import type { VideoDetectionResult } from "../src/native/videoDetection";
+import type { IdentityLabel } from "../src/cv/identity";
+import { buildAnchoredAnalysisRun } from "../src/cv/identityAnalysis";
+import { correctAppliedKeepingEdits } from "../src/cv/runCorrections";
+import { describeReviewReason } from "../src/components/workflow/reviewReasonText";
+import { normalizeReviewReasons } from "../src/services/storedAnalysisNormalization";
+import type { AutoFormationAnalysisRun } from "../src/types/nativePose";
+
+const WIDTH = 1000;
+const HEIGHT = 500;
+
+/** 两个人：0–3 秒站在 (200, 500)，3–5 秒走位，5–9 秒站在 (600, 850)。 */
+function twoHolds(): AutoFormationAnalysisRun {
+  const frames = [];
+  for (let step = 0; step <= 90; step += 1) {
+    const t = step / 10;
+    const k = t <= 3 ? 0 : t >= 5 ? 1 : (t - 3) / 2;
+    const xs = [200 + 400 * k, 500 + 350 * k];
+    frames.push({ timestamp: t, detections: xs.map((x) => ({
+      bbox: { x1: x - 40, y1: 100, x2: x + 40, y2: 400 }, score: 0.9, footPoint: { x, y: 400 }, hist: null, valid: null })) });
+  }
+  const detection: VideoDetectionResult = { source: "native", engine: "coreml", platform: "ios", model: "pose-960-coreml",
+    detectionFps: 10, durationSeconds: 9, imageSize: { width: WIDTH, height: HEIGHT }, frames };
+  const labels: IdentityLabel[] = [];
+  frames.forEach((_f, pos) => [0, 1].forEach((det) => labels.push({ pos, det, dancer: det + 1, source: "appearance" })));
+  const run = buildAnchoredAnalysisRun({ sampleFps: 10,
+    detection, inputUri: "file:///a.mov", expectedPeople: 2, labels, anchorTimes: [0], usableClicks: [2], consistencyCuts: 0,
+    precheck: { S: null, C: 0, U: 0, X: 0, comparablePairs: 0 }, tier: "fair",
+    targetPoints: [{ x: 0.2, y: 0.8 }, { x: 0.5, y: 0.8 }], calibration: null,
+  });
+  return { ...run, applicationStatus: "applied" };
+}
+
+const idAt = (run: AutoFormationAnalysisRun, time: number, x: number) =>
+  run.frames.find((frame) => Math.abs(frame.timestamp - time) < 0.01)?.persons
+    .find((person) => Math.abs(person.footPoint.x - x) < 1)?.targetDancerId;
+
+test("a swap after manual edits changes the per-frame numbers and keeps the edited formation, marked to confirm", () => {
+  const run = twoHolds();
+  assert.equal(run.formations.length, 2, "fixture: two held formations");
+  const [first, second] = run.formations;
+  const edited = { ...second, isManuallyEdited: true, dancers: second.dancers.map((d) => ({ ...d, y: d.y + 1 })) };
+  const current = { formations: [first, edited], transitions: run.formationTransitions };
+  const outcome = correctAppliedKeepingEdits(run, null, current, 4, 1, 2);
+  assert.ok(outcome);
+  // 视频上的编号（逐帧）从 4 秒起换了，之前不变。
+  assert.equal(idAt(outcome.analysis, 2, 200), 1);
+  assert.equal(idAt(outcome.analysis, 7, 600), 2, "the left person after 4 s is now No. 2");
+  assert.deepEqual(outcome.analysis.identity?.corrections, [{ time: 4, a: 1, b: 2 }]);
+  // 4 秒之前的队形原样；手动改过的队形保留原样、不出现重算的同时段队形，并标「编号改过」。
+  assert.equal(outcome.formations.length, 2);
+  assert.deepEqual(outcome.formations[0], first);
+  const kept = outcome.formations[1];
+  assert.equal(kept.formationId, edited.formationId);
+  assert.deepEqual(kept.dancers, edited.dancers);
+  assert.equal(kept.needsReview, true);
+  assert.deepEqual(kept.reviewReasons?.[0], { kind: "renumbered", dancerIds: [1, 2], time: 4 });
+  assert.equal(outcome.keptManual, 1);
+  assert.equal(describeReviewReason(kept.reviewReasons), "编号改过，这个手动改的队形没有自动更新，请核对 1、2 号。");
+  assert.deepEqual(outcome.transitions.map((t) => [t.fromFormationId, t.toFormationId]), [[first.formationId, edited.formationId]]);
+});
+
+test("a swap after manual edits rebuilds the later formations that were not edited", () => {
+  const run = twoHolds();
+  const [first, second] = run.formations;
+  const current = { formations: [{ ...first, isManuallyEdited: true }, second], transitions: run.formationTransitions };
+  const outcome = correctAppliedKeepingEdits(run, null, current, 4, 1, 2);
+  assert.ok(outcome);
+  assert.equal(outcome.keptManual, 0);
+  const later = outcome.formations[1];
+  const left = [...later.dancers].sort((p, q) => p.x - q.x)[0];
+  assert.equal(left.id, 2, "the rebuilt later formation uses the new numbers");
+  assert.equal(outcome.formations[0].isManuallyEdited, true, "the edited earlier formation is untouched");
+});
+
+test("swapping inside one formation also swaps that formation's per-frame numbers", () => {
+  const run = twoHolds();
+  const [first, second] = run.formations;
+  const current = { formations: [first, { ...second, isManuallyEdited: true }], transitions: run.formationTransitions };
+  const outcome = correctAppliedKeepingEdits(run, null, current, second.videoTime, 1, 2, { formationId: second.formationId });
+  assert.ok(outcome);
+  assert.equal(idAt(outcome.analysis, 7, 600), 2);
+  assert.equal(idAt(outcome.analysis, 2, 200), 1, "other formations' frames stay");
+});
+
+test("renumbered review reasons survive save and reopen", () => {
+  assert.deepEqual(normalizeReviewReasons([{ kind: "renumbered", dancerIds: [3, 1, 9], time: 65 }]),
+    [{ kind: "renumbered", dancerIds: [1, 3, 9].filter((id) => id <= 15), time: 65 }]);
+  assert.equal(describeReviewReason([{ kind: "occluded", dancerIds: [2] }, { kind: "renumbered", dancerIds: [1, 2, 3] }]),
+    "编号重新认过，这个手动改的队形没有自动更新，请核对各人编号。", "renumbered wins over occluded");
+});
+
+// ── 复核页「此处补点名」（设计稿 R-2） ──
+import { encodeDetection, decodeDetection } from "../src/services/detectionCacheCodec";
+import { mergeRebuiltKeepingEdits, renumberedNear } from "../src/cv/runCorrections";
+import { describeAddNaming } from "../src/components/workflow/addNamingText";
+
+test("the detection cache round-trips boxes, feet and colour descriptors", () => {
+  const hist = new Float32Array([0.1, 0.2, 0.3]);
+  const detection: VideoDetectionResult = { source: "native", engine: "coreml", platform: "ios", model: "pose-960-coreml",
+    detectionFps: 10, durationSeconds: 1, imageSize: { width: 100, height: 50 }, frames: [
+      { timestamp: 0, detections: [
+        { bbox: { x1: 1, y1: 2, x2: 3, y2: 4 }, score: 0.9, footPoint: { x: 2, y: 4 }, hist, valid: [true, false, true] },
+        { bbox: { x1: 5, y1: 6, x2: 7, y2: 8 }, score: 0.5, footPoint: { x: 6, y: 8 }, hist: null, valid: null },
+      ] },
+    ] };
+  const { json, hist: bin } = encodeDetection("v#1", detection);
+  const back = decodeDetection("v#1", json, bin);
+  assert.ok(back);
+  assert.deepEqual(back.frames[0].detections[0].bbox, { x1: 1, y1: 2, x2: 3, y2: 4 });
+  assert.deepEqual(Array.from(back.frames[0].detections[0].hist ?? []).map((v) => Math.round(v * 10) / 10), [0.1, 0.2, 0.3]);
+  assert.deepEqual(back.frames[0].detections[0].valid, [true, false, true]);
+  assert.equal(back.frames[0].detections[1].hist, null);
+  assert.equal(back.frames[0].detections[1].valid, null);
+  assert.equal(decodeDetection("other#2", json, bin), null, "a different video or revision is not reused");
+});
+
+test("re-recognising after an extra naming keeps unchanged confirmed formations and flags only edited ones whose numbers changed", () => {
+  const run = twoHolds();
+  const [first, second] = run.formations;
+  const confirmedFirst = { ...first, needsReview: false, reviewReasons: undefined };
+  const editedSecond = { ...second, isManuallyEdited: true };
+  // 重建结果：前半段编号不变，后半段两人互换（等于补点名改了后面的编号）。
+  const swapped = rebuildWithSwapForTest(run, 4);
+  assert.deepEqual(renumberedNear(run, swapped, 2), []);
+  assert.deepEqual(renumberedNear(run, swapped, 7), [1, 2]);
+  const outcome = mergeRebuiltKeepingEdits(run, swapped, { formations: [confirmedFirst, editedSecond], transitions: run.formationTransitions }, 0);
+  assert.equal(outcome.formations[0].needsReview, false, "the unchanged confirmed formation stays confirmed");
+  assert.equal(outcome.formations[1].formationId, editedSecond.formationId);
+  assert.deepEqual(outcome.formations[1].reviewReasons?.[0], { kind: "renumbered", dancerIds: [1, 2], time: 0 });
+  assert.equal(outcome.keptManual, 1);
+});
+
+test("what the user is told after tapping everyone here", () => {
+  assert.equal(describeAddNaming(64, { kind: "done", time: 65.5, moved: true, keptManual: 2 }),
+    "1:04 有人挡住，已挪到 1:05。已按补点重新认人，前后的编号和队形都更新了。手动改过或已确认的 2 个队形编号有变，已标待确认。");
+  assert.equal(describeAddNaming(64, { kind: "done", time: 64, moved: false, keptManual: 0 }), "已按补点重新认人，前后的编号和队形都更新了。");
+  assert.match(describeAddNaming(64, { kind: "no-moment" }) ?? "", /前后 3 秒都有人挡住/);
+  assert.match(describeAddNaming(64, { kind: "no-cache" }) ?? "", /重新分析视频/);
+  assert.equal(describeAddNaming(64, { kind: "cancelled" }), null);
+});
+
+import { rebuildWithSwap } from "../src/cv/runCorrections";
+function rebuildWithSwapForTest(run: AutoFormationAnalysisRun, time: number): AutoFormationAnalysisRun {
+  return { ...rebuildWithSwap(run, null, time, 1, 2), applicationStatus: "applied" };
+}
+
+// ── 第 1 轮审查修复 ──
+import { withDancerLooks, withoutRemovedSpans, withoutFormation, correctionsAsClicks } from "../src/cv/runCorrections";
+import { detectionCacheKey } from "../src/services/detectionCacheCodec";
+
+test("review 41-5: names and colours follow the dancer into rebuilt formations", () => {
+  const run = twoHolds();
+  const named = run.formations.map((formation) => ({ ...formation, dancers: formation.dancers.map((d) => d.id === 1 ? { ...d, name: "小林", color: "#ff0000" } : d) }));
+  const rebuilt = withDancerLooks(rebuildWithSwapForTest(run, 4).formations, named);
+  for (const formation of rebuilt) {
+    const one = formation.dancers.find((d) => d.id === 1);
+    assert.equal(one?.name, "小林");
+    assert.equal(one?.color, "#ff0000");
+  }
+});
+
+test("review 41-3: formations the user deleted stay deleted after re-recognising", () => {
+  const run = twoHolds();
+  const deleted = withoutFormation(run, run.formations[1].formationId);
+  const spans = deleted.identity?.removedSpans ?? [];
+  assert.equal(spans.length, 1);
+  const again = withoutRemovedSpans(run, spans);
+  assert.equal(again.formations.length, 1);
+  assert.deepEqual(again.identity?.removedSpans, spans);
+});
+
+test("review 41-6: when ids collide the analysis is renamed too, so later fixes still find the formation", () => {
+  const run = twoHolds();
+  const [first, second] = run.formations;
+  // 作品里第一个队形被手动挪到 4 秒之后、还占着第二个的 id：重建出来的第二个队形要换 id，分析里也要换。
+  // 4 秒前保留下来的队形恰好用着重建后 4 秒后那个队形的 id（auto-form-2）。
+  const current = { formations: [{ ...first, formationId: second.formationId }], transitions: [] };
+  const outcome = mergeRebuiltKeepingEdits(run, rebuildWithSwapForTest(run, 4), current, 4);
+  const ids = new Set(outcome.formations.map((f) => f.formationId));
+  assert.equal(ids.size, outcome.formations.length, "no duplicate ids in the piece");
+  const later = outcome.formations.find((f) => f.videoTime > 4);
+  assert.ok(later && later.formationId !== second.formationId, "the rebuilt later formation got a new id");
+  assert.ok(outcome.analysis.formations.some((f) => f.formationId === later.formationId), "and the analysis uses the same new id");
+  assert.ok(outcome.analysis.segments.some((segment) => segment.linkedFormationId === later.formationId));
+});
+
+test("review 41-2: the detection cache is found by the video alone, not by the in-memory revision", () => {
+  assert.equal(detectionCacheKey("file:///a.mov"), detectionCacheKey("file:///a.mov"));
+  assert.equal(detectionCacheKey("file:///a.mov"), "file:///a.mov");
+});
+
+// ── 第 2 轮审查修复 ──
+test("review 42-2: earlier swaps become two-person namings so re-recognising keeps them", () => {
+  const run = rebuildWithSwapForTest(twoHolds(), 4);
+  const clicks = correctionsAsClicks(run, [{ time: 4, a: 1, b: 2 }], { width: WIDTH, height: HEIGHT }, 0.1);
+  assert.equal(clicks.length, 1);
+  assert.equal(clicks[0].pts, 4);
+  const left = clicks[0].points.find((point) => point.dancer === 2);
+  assert.ok(left && left.x < 0.5, "after the swap No. 2 is the person on the left");
+  assert.deepEqual(correctionsAsClicks(run, [{ time: 99, a: 1, b: 2 }], { width: WIDTH, height: HEIGHT }, 0.1), [], "no frame, no naming");
+});
+
+test("review 42-1: re-recognising is not applied when the piece changed meanwhile", () => {
+  assert.match(describeAddNaming(64, { kind: "stale" }) ?? "", /这次补点没有生效/);
+});

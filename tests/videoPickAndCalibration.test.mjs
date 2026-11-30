@@ -104,7 +104,7 @@ for (const [name, corners] of [
     for (const [x,y] of corners) find(h.render(screen), node => node.type === 'VideoStep').props.onCalibrationPoint({x,y});
     assert.equal(h.state.calibration, original);
     const alert = find(h.render(screen), node => node.props?.accessibilityRole === 'alert');
-    assert.ok(text(alert).includes('校准'), text(alert));
+    assert.ok(text(alert).includes('地面没标好'), text(alert));
   });
 }
 

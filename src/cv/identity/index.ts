@@ -5,7 +5,10 @@
 // Flow: prepareIdentityVideo -> selectAnchorTimes -> (user clicks every dancer
 // at each anchor) -> runIdentity. No React / RN / Node imports.
 
-import { gridPts, nearestFramePos, selectAnchorTimesFrom } from "./anchors";
+import { SLACK, gridPts, nearestFramePos, selectAnchorTimesFrom } from "./anchors";
+import { makeSamples, zScore } from "./appearance";
+import type { AppearanceContext } from "./appearance";
+import { mergeSamples } from "./combo";
 import { clothingSeparability, precheckProxies } from "./precheck";
 import { prepareVideo, runFrozen, runFrozenSteps } from "./pipeline";
 import type { FrozenResult } from "./pipeline";
@@ -122,28 +125,113 @@ export interface RunIdentityOptions {
   colourFallback?: IdentityVideo;
 }
 
+export interface ColourCorrectionParams {
+  /** 矛盾子段至少要有这么多干净颜色样本才允许切开主模型纠错（与 IDENTITY_DEFAULTS.minSamples 对齐）。 */
+  minSamples: number;
+  /** 矛盾子段与颜色方锚点库的 z 分下限。 */
+  minZ: number;
+  /** 矛盾子段对颜色方相对主模型方的 z 分领先余量（zColour - zMain >= minMargin）。 */
+  minMargin: number;
+  /** 颜色补空片段（appearance）自身的最低次优余量 z(assigned) - max z(other)，低于此值说明外观更像别人、拒绝补空。 */
+  minFallbackMargin: number;
+}
+
 /**
- * Main model first, colour only as a fallback. Every label of `main` is kept as is. A labelled
- * piece of the colour run may only fill detections `main` left unlabelled, and is dropped as a
- * whole when it contradicts the main model anywhere: a detection of the piece that `main` gave a
- * different number, or a frame where `main` already uses the piece's number on another box.
- * Both runs must come from the same detections (same boxes, same order).
+ * 颜色纠错的保守标定参数（基于研究开发集 6 段标定）：
+ * - studio-06/08/10 上所有颜色判对而主模型判错的矛盾子段（samples >= 3）：zColour ∈ [0.47, 1.08]，margin ∈ [+0.55, +1.16]；
+ * - studio-08 上主模型判对而颜色判错的矛盾子段（cpid 90/95，共 13 个真值格）：margin ∈ [-0.24, -0.20]；
+ * - 取 minSamples = 3、minZ = 0.45、minMargin = 0.50，落在 [-0.20, +0.55] 宽间隔中，开发集上 0 误改；
+ * - minFallbackMargin = -0.10：过滤 ILP 因排他约束硬塞给外观更像其他舞者（差距 > 0.10）的弱补空片段，
+ *   studio-06 错认再降 7 格且正确率保持高于基线。
+ */
+export const COLOUR_CORRECTION_DEFAULTS: Readonly<ColourCorrectionParams> = Object.freeze({
+  minSamples: 3,
+  minZ: 0.45,
+  minMargin: 0.50,
+  minFallbackMargin: -0.10,
+});
+
+export interface MergeColourResult {
+  labels: IdentityLabel[];
+  /** 给主模型原本无编号的检测补上的数量 */
+  added: number;
+  /** 颜色切开主模型矛盾段后重新分配的检测数量 */
+  corrected: number;
+  /** 被颜色切开的主模型矛盾子段数 */
+  cutMainSegments: number;
+  acceptedPieces: number;
+  rejectedPieces: number;
+}
+
+/**
+ * 主模型优先 + 颜色补空与纠错（替代旧版“矛盾就整段丢弃”）：
+ * 1. 点名硬约束：用户点中的检测锁定为所点编号，绝不改写。
+ * 2. 颜色片段与主模型不矛盾时：照常给主模型漏标的位置补号（受一帧一号约束）。
+ * 3. 颜色片段与主模型矛盾时：按主模型编号切出矛盾子段，若颜色库已完成视频级标定、
+ *    矛盾子段有足够干净样本且颜色证据显著指向颜色方（zColour >= minZ 且 zColour - zMain >= minMargin），
+ *    在矛盾处切开主模型的那一段（保留未矛盾的其余部分），先释放全部通过检验的矛盾子段以支持双方互换解死锁，
+ *    再按颜色证据强弱重新分配并补齐该颜色片段的未标检测；全程严格遵守“一帧一个编号只给一个人”与点名硬约束。
+ *    证据不足的矛盾片段保持不覆盖主模型。
  */
 export function mergeColourFallback(
   main: IdentityResult,
   colourVideo: IdentityVideo,
   colour: FrozenResult,
-): { labels: IdentityLabel[]; added: number; acceptedPieces: number; rejectedPieces: number } {
+  params: ColourCorrectionParams = COLOUR_CORRECTION_DEFAULTS,
+): MergeColourResult {
   const key = (pos: number, det: number) => pos * 65536 + det;
-  const mainOf = new Map<number, number>();
-  const usedInFrame = new Map<number, Set<number>>();
-  for (const label of main.labels) {
-    mainOf.set(key(label.pos, label.det), label.dancer);
-    let used = usedInFrame.get(label.pos);
-    if (!used) usedInFrame.set(label.pos, (used = new Set()));
-    used.add(label.dancer);
+  const ctx = colourVideo as AppearanceContext;
+
+  // 1) 点名硬约束：锚点直接点中的检测锁定
+  const anchorLocked = new Map<number, number>();
+  for (const anchor of colour.anchors) {
+    for (const [g, dancer] of anchor.labels) {
+      anchorLocked.set(key(colourVideo.detPos[g], colourVideo.detRawIndex[g]), dancer);
+    }
   }
+
+  // 2) 从颜色模型的锚点种子构建每位舞者的颜色参考库
+  const galleries = new Map<number, Int32Array>();
+  for (const [dancer, lists] of colour.final.seeds) {
+    if (lists.length > 0) galleries.set(dancer, mergeSamples(ctx, lists));
+  }
+  const canCorrect = galleries.size >= 2;
+  // 若视频级颜色标定因片段过少退回默认标定，抬高余量门槛到至少 1.0（相同服装余量为 0，不会误改）
+  const effectiveMinMargin = colourVideo.calibration.source === "video"
+    ? params.minMargin
+    : Math.max(params.minMargin, 1.0);
+
+  // 3) 索引主模型当前结果与颜色帧里的全局检测下标（用于同帧一号矛盾时比较两框颜色）
+  const mainOf = new Map<number, IdentityLabel>();
+  for (const label of main.labels) {
+    mainOf.set(key(label.pos, label.det), label);
+  }
+  const detGOfKey = new Map<number, number>();
+  for (let g = 0; g < colourVideo.detectionCount; g += 1) {
+    detGOfKey.set(key(colourVideo.detPos[g], colourVideo.detRawIndex[g]), g);
+  }
+
   const { pieces, labels: pieceLabels } = colour.final;
+  const candIndexOfPid = new Map<number, number>();
+  colour.final.candIds.forEach((pid, idx) => candIndexOfPid.set(pid, idx));
+  const numCount = colour.numbers.length;
+  const numberIndexOf = new Map<number, number>();
+  colour.numbers.forEach((d, idx) => numberIndexOf.set(d, idx));
+  const appearanceFallbackMargin = (pid: number, dancer: number): number | null => {
+    if (colour.final.source.get(pid) !== "appearance") return null;
+    const c = candIndexOfPid.get(pid);
+    const k = numberIndexOf.get(dancer);
+    if (c === undefined || k === undefined || numCount < 2) return null;
+    const zSelf = colour.final.Z[c * numCount + k];
+    if (Number.isNaN(zSelf)) return null;
+    let bestOther = -Infinity;
+    for (let o = 0; o < numCount; o += 1) {
+      if (o === k) continue;
+      const z = colour.final.Z[c * numCount + o];
+      if (!Number.isNaN(z) && z > bestOther) bestOther = z;
+    }
+    return Number.isFinite(bestOther) ? zSelf - bestOther : null;
+  };
   const detsOf = new Map<number, number[]>();
   for (let g = 0; g < colourVideo.detectionCount; g += 1) {
     const pid = pieces.pidOfDet[g];
@@ -152,30 +240,341 @@ export function mergeColourFallback(
     if (list) list.push(g);
     else detsOf.set(pid, [g]);
   }
-  const added: IdentityLabel[] = [];
-  let acceptedPieces = 0;
+
+  interface OverrideProposal {
+    pid: number;
+    dancer: number;
+    overrideGs: number[];
+    /** 同帧一号冲突中被颜色否决的主模型检测键（需先切掉再分配） */
+    evictKeys: number[];
+    fillGs: number[];
+    strength: number;
+    zCol: number;
+    subSegments: number;
+  }
+
+  const overrideProposals: OverrideProposal[] = [];
+  const plainPieces: Array<{ pid: number; dancer: number; gs: number[] }> = [];
   let rejectedPieces = 0;
+
   for (const pid of Array.from(detsOf.keys()).sort((a, b) => a - b)) {
     const dancer = pieceLabels.get(pid) as number;
-    const fill: IdentityLabel[] = [];
-    let ok = true;
-    for (const g of detsOf.get(pid) as number[]) {
+    const gs = detsOf.get(pid) as number[];
+    const conflictsByMain = new Map<number, number[]>();
+    const unlabelled: number[] = [];
+    let hasAnchorConflict = false;
+    let conflictTotal = 0;
+
+    for (const g of gs) {
       const pos = colourVideo.detPos[g];
       const det = colourVideo.detRawIndex[g];
-      const own = mainOf.get(key(pos, det));
-      if (own !== undefined) {
-        if (own !== dancer) { ok = false; break; }
+      const k = key(pos, det);
+      const locked = anchorLocked.get(k);
+      if (locked !== undefined && locked !== dancer) {
+        hasAnchorConflict = true;
         continue;
       }
-      if (usedInFrame.get(pos)?.has(dancer)) { ok = false; break; }
-      fill.push({ pos, det, dancer, source: "appearance" });
+      const own = mainOf.get(k);
+      if (!own) {
+        unlabelled.push(g);
+      } else if (own.dancer !== dancer) {
+        conflictTotal += 1;
+        const list = conflictsByMain.get(own.dancer);
+        if (list) list.push(g);
+        else conflictsByMain.set(own.dancer, [g]);
+      }
     }
-    if (!ok) { rejectedPieces += 1; continue; }
-    if (fill.length) acceptedPieces += 1;
-    added.push(...fill);
+
+    if (conflictTotal === 0 && !hasAnchorConflict) {
+      plainPieces.push({ pid, dancer, gs });
+      continue;
+    }
+
+    if (!canCorrect || conflictTotal === 0) {
+      rejectedPieces += 1;
+      continue;
+    }
+
+    const colGallery = galleries.get(dancer) ?? null;
+    if (!colGallery) {
+      rejectedPieces += 1;
+      continue;
+    }
+
+    const overrideGs: number[] = [];
+    let minMargin = Infinity;
+    let minZCol = Infinity;
+    let passedGroups = 0;
+    let failedGroups = 0;
+
+    for (const [mainDancer, subGs] of conflictsByMain) {
+      const mainGallery = galleries.get(mainDancer) ?? null;
+      if (!mainGallery) {
+        failedGroups += 1;
+        continue;
+      }
+      const samples = makeSamples(ctx, subGs, colourVideo.params.sampleMax);
+      if (samples.length < params.minSamples) {
+        failedGroups += 1;
+        continue;
+      }
+      const zCol = zScore(ctx, samples, colGallery);
+      const zMain = zScore(ctx, samples, mainGallery);
+      if (zCol === null || zMain === null) {
+        failedGroups += 1;
+        continue;
+      }
+      const margin = zCol - zMain;
+      if (zCol >= params.minZ && margin >= effectiveMinMargin) {
+        overrideGs.push(...subGs);
+        if (margin < minMargin) minMargin = margin;
+        if (zCol < minZCol) minZCol = zCol;
+        passedGroups += 1;
+      } else {
+        failedGroups += 1;
+      }
+    }
+
+    if (passedGroups === 0) {
+      rejectedPieces += 1;
+      continue;
+    }
+
+    overrideProposals.push({
+      pid,
+      dancer,
+      overrideGs,
+      evictKeys: [],
+      // 仅当整段没有未通过检验的矛盾时才连带补这段的未标检测，避免半真半假段顺手乱补
+      fillGs: failedGroups === 0 && !hasAnchorConflict ? unlabelled : [],
+      strength: minMargin,
+      zCol: minZCol,
+      subSegments: passedGroups,
+    });
   }
-  const labels = main.labels.concat(added).sort((a, b) => a.pos - b.pos || a.det - b.det);
-  return { labels, added: added.length, acceptedPieces, rejectedPieces };
+
+  // 4) 先切开所有通过检验的主模型直接矛盾子段（支持双方互换同时释放、避免一帧一号死锁）
+  const working = new Map<number, IdentityLabel>(mainOf);
+  let cutMainSegments = 0;
+  overrideProposals.sort((a, b) => b.strength - a.strength || b.zCol - a.zCol || a.pid - b.pid);
+  for (const prop of overrideProposals) {
+    let anyCut = false;
+    for (const g of prop.overrideGs) {
+      const k = key(colourVideo.detPos[g], colourVideo.detRawIndex[g]);
+      if (anchorLocked.has(k)) continue;
+      if (working.delete(k)) anyCut = true;
+    }
+    if (anyCut) cutMainSegments += prop.subSegments;
+  }
+
+  const usedInFrame = new Map<number, Map<number, Set<number>>>();
+  const markUsed = (pos: number, dancer: number, detKey: number) => {
+    let frameMap = usedInFrame.get(pos);
+    if (!frameMap) usedInFrame.set(pos, (frameMap = new Map()));
+    let keys = frameMap.get(dancer);
+    if (!keys) frameMap.set(dancer, (keys = new Set()));
+    keys.add(detKey);
+  };
+  const unmarkUsed = (pos: number, dancer: number, detKey: number) => {
+    const frameMap = usedInFrame.get(pos);
+    const keys = frameMap?.get(dancer);
+    if (!keys) return;
+    keys.delete(detKey);
+    if (keys.size === 0) frameMap!.delete(dancer);
+  };
+  const holdersAt = (pos: number, dancer: number): number[] => {
+    const keys = usedInFrame.get(pos)?.get(dancer);
+    return keys ? Array.from(keys) : [];
+  };
+  const isDancerUsed = (pos: number, dancer: number): boolean => (usedInFrame.get(pos)?.get(dancer)?.size ?? 0) > 0;
+  for (const [k, label] of working) {
+    markUsed(label.pos, label.dancer, k);
+  }
+
+  // 4.5) 检验「同帧一号矛盾」：颜色方在帧 pos 把编号 d 给框 g，但主模型把 d 给了同帧另一框 h（如边缘音箱假人或错连轨迹）。
+  //      若 h 未被点名锁定，且颜色证据明确站在 g 而非 h（z(g, d) >= minZ，且 h 无干净颜色样本或 z(g, d) - z(h, d) >= minMargin），
+  //      切开主模型在冲突帧上的 h，让 g 接管编号 d。
+  const canEvictSameFrameHolders = (dancer: number, colGs: number[], holderKeys: number[]): boolean => {
+    if (!canCorrect || colGs.length === 0 || holderKeys.length === 0) return false;
+    if (holderKeys.some((hk) => anchorLocked.has(hk))) return false;
+    const colGallery = galleries.get(dancer) ?? null;
+    if (!colGallery) return false;
+    const colSamples = makeSamples(ctx, colGs, colourVideo.params.sampleMax);
+    if (colSamples.length < params.minSamples) return false;
+    const zCol = zScore(ctx, colSamples, colGallery);
+    if (zCol === null || zCol < params.minZ) return false;
+    const holderGs: number[] = [];
+    for (const hk of holderKeys) {
+      const hg = detGOfKey.get(hk);
+      if (hg !== undefined) holderGs.push(hg);
+    }
+    const holderSamples = makeSamples(ctx, holderGs, colourVideo.params.sampleMax);
+    if (holderSamples.length < params.minSamples) {
+      // 主模型占号方几乎没有干净颜色样本（典型如低分边缘假人 / 严重遮挡误连），而颜色方有明确样本匹配
+      return true;
+    }
+    const zHolder = zScore(ctx, holderSamples, colGallery);
+    return zHolder !== null && zCol - zHolder >= effectiveMinMargin;
+  };
+
+  // 5) 按颜色证据强弱重新分配被切开的矛盾子段，并补齐其未标部分
+  let corrected = 0;
+  let added = 0;
+  let acceptedPieces = 0;
+  for (const prop of overrideProposals) {
+    // 若重分配时遇到同帧另一框仍占着 prop.dancer，按同帧颜色证据决定是否切开占号方
+    const clashColGs: number[] = [];
+    const clashHolderKeys: number[] = [];
+    for (const g of prop.overrideGs) {
+      const pos = colourVideo.detPos[g];
+      const holders = holdersAt(pos, prop.dancer);
+      if (holders.length > 0) {
+        clashColGs.push(g);
+        for (const hk of holders) clashHolderKeys.push(hk);
+      }
+    }
+    if (clashHolderKeys.length > 0 && canEvictSameFrameHolders(prop.dancer, clashColGs, clashHolderKeys)) {
+      let evictedAny = false;
+      for (const hk of clashHolderKeys) {
+        const old = working.get(hk);
+        if (!old || anchorLocked.has(hk)) continue;
+        working.delete(hk);
+        unmarkUsed(old.pos, old.dancer, hk);
+        evictedAny = true;
+      }
+      if (evictedAny) cutMainSegments += 1;
+    }
+
+    let changed = false;
+    for (const g of prop.overrideGs) {
+      const pos = colourVideo.detPos[g];
+      const det = colourVideo.detRawIndex[g];
+      const k = key(pos, det);
+      if (working.has(k)) continue;
+      if (isDancerUsed(pos, prop.dancer)) continue;
+      working.set(k, { pos, det, dancer: prop.dancer, source: "appearance" });
+      markUsed(pos, prop.dancer, k);
+      corrected += 1;
+      changed = true;
+    }
+    for (const g of prop.fillGs) {
+      const pos = colourVideo.detPos[g];
+      const det = colourVideo.detRawIndex[g];
+      const k = key(pos, det);
+      if (working.has(k)) continue;
+      if (isDancerUsed(pos, prop.dancer)) continue;
+      working.set(k, { pos, det, dancer: prop.dancer, source: "appearance" });
+      markUsed(pos, prop.dancer, k);
+      added += 1;
+      changed = true;
+    }
+    if (changed) acceptedPieces += 1;
+  }
+
+  // 6) 再处理无直接框矛盾的普通颜色片段：
+  //    - 无同帧占号冲突：整段补空；
+  //    - 有同帧占号冲突：若颜色证据明确胜过占号方，则切开占号方并补上；
+  //      否则若冲突仅发生在边界短重叠（≤ SLACK = 0.5s），只跳过冲突帧、补齐干净部分；
+  //      其余整段拒绝，维持保守边界。
+  for (const piece of plainPieces) {
+    const fbMargin = appearanceFallbackMargin(piece.pid, piece.dancer);
+    if (fbMargin !== null && fbMargin < params.minFallbackMargin - 1e-9) {
+      rejectedPieces += 1;
+      continue;
+    }
+    let directBoxConflict = false;
+    const cleanFill: Array<{ k: number; label: IdentityLabel }> = [];
+    const clashFill: Array<{ g: number; k: number; label: IdentityLabel; holderKeys: number[] }> = [];
+    for (const g of piece.gs) {
+      const pos = colourVideo.detPos[g];
+      const det = colourVideo.detRawIndex[g];
+      const k = key(pos, det);
+      const own = working.get(k);
+      if (own !== undefined) {
+        if (own.dancer !== piece.dancer) { directBoxConflict = true; break; }
+        continue;
+      }
+      const holderKeys = holdersAt(pos, piece.dancer);
+      const label: IdentityLabel = { pos, det, dancer: piece.dancer, source: "appearance" };
+      if (holderKeys.length > 0) {
+        clashFill.push({ g, k, label, holderKeys });
+      } else {
+        cleanFill.push({ k, label });
+      }
+    }
+    if (directBoxConflict) {
+      rejectedPieces += 1;
+      continue;
+    }
+    if (clashFill.length === 0) {
+      if (cleanFill.length > 0) {
+        acceptedPieces += 1;
+        for (const item of cleanFill) {
+          working.set(item.k, item.label);
+          markUsed(item.label.pos, item.label.dancer, item.k);
+        }
+        added += cleanFill.length;
+      }
+      continue;
+    }
+
+    // 有同帧占号冲突：先看是否满足同帧颜色纠错门槛
+    const evictAllowed = canEvictSameFrameHolders(
+      piece.dancer,
+      clashFill.map((item) => item.g),
+      clashFill.flatMap((item) => item.holderKeys),
+    );
+    if (evictAllowed) {
+      let evictedAny = false;
+      for (const item of clashFill) {
+        for (const hk of item.holderKeys) {
+          const old = working.get(hk);
+          if (!old || anchorLocked.has(hk)) continue;
+          working.delete(hk);
+          unmarkUsed(old.pos, old.dancer, hk);
+          evictedAny = true;
+        }
+      }
+      if (evictedAny) cutMainSegments += 1;
+      let changed = false;
+      for (const item of clashFill) {
+        if (working.has(item.k) || isDancerUsed(item.label.pos, piece.dancer)) continue;
+        working.set(item.k, item.label);
+        markUsed(item.label.pos, piece.dancer, item.k);
+        corrected += 1;
+        changed = true;
+      }
+      for (const item of cleanFill) {
+        if (working.has(item.k) || isDancerUsed(item.label.pos, piece.dancer)) continue;
+        working.set(item.k, item.label);
+        markUsed(item.label.pos, piece.dancer, item.k);
+        added += 1;
+        changed = true;
+      }
+      if (changed) acceptedPieces += 1;
+      continue;
+    }
+
+    // 冲突未达纠错门槛：若仅是 ≤ SLACK (0.5s) 的边界重叠，保留不冲突的其余帧；否则整段拒绝
+    const clashSpanS = clashFill.length > 1
+      ? colourVideo.pts[clashFill[clashFill.length - 1].label.pos] - colourVideo.pts[clashFill[0].label.pos]
+      : 0;
+    const clashRatio = clashFill.length / Math.max(piece.gs.length, 1);
+    if (cleanFill.length > 0 && clashSpanS <= SLACK + 1e-6 && clashRatio <= 0.25) {
+      acceptedPieces += 1;
+      for (const item of cleanFill) {
+        if (working.has(item.k) || isDancerUsed(item.label.pos, piece.dancer)) continue;
+        working.set(item.k, item.label);
+        markUsed(item.label.pos, piece.dancer, item.k);
+        added += 1;
+      }
+    } else {
+      rejectedPieces += 1;
+    }
+  }
+
+  const labels = Array.from(working.values()).sort((a, b) => a.pos - b.pos || a.det - b.det);
+  return { labels, added, corrected, cutMainSegments, acceptedPieces, rejectedPieces };
 }
 
 function withColourFallback(main: IdentityResult, colourVideo: IdentityVideo, colour: FrozenResult): IdentityResult {
@@ -186,7 +585,10 @@ function withColourFallback(main: IdentityResult, colourVideo: IdentityVideo, co
     stats: {
       ...main.stats,
       labelledDetections: merged.labels.length,
-      labelledAppearance: merged.added,
+      labelledAppearance: merged.added + merged.corrected,
+      colourFallbackAdded: merged.added,
+      colourCorrections: merged.corrected,
+      colourCutSegments: merged.cutMainSegments,
       colourFallbackPieces: merged.acceptedPieces,
       colourFallbackRejected: merged.rejectedPieces,
     },

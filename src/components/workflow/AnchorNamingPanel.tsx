@@ -11,6 +11,8 @@ import {
   type FramePoint, type FrameView,
 } from "./anchorFrameZoom";
 import { tx } from "../../i18n/tx";
+import { formatTime } from "../../utils/formatTime";
+import type { AnchorReason } from "../../cv/anchorChoice";
 
 export interface AnchorFrameProps {
   imageUri: string | null;
@@ -341,6 +343,14 @@ export interface AnchorNamingPanelProps {
     canUndo?: boolean;
     reference: { imageUri: string | null; imageSize: { width: number; height: number };
       boxes: NativePoseBBox[]; points: Array<NativePosePoint | null | undefined> } | null;
+    /** 为什么挑这一刻（第 2 次起）。 */
+    reason?: AnchorReason;
+    /** 用已有点名推断时，大约多少比例的画面能确定每个人是谁。 */
+    coverage?: number | null;
+    /** 这一页点完后可以「就用这几次开始推断」。 */
+    canFinishEarly?: boolean;
+    /** 复核页「此处补点名」。 */
+    repair?: boolean;
   };
   /** 选择现在要标几号。 */
   onSelectDancer?: (dancer: number) => void;
@@ -359,6 +369,23 @@ export interface AnchorNamingPanelProps {
   /** 点名页"改人数"：当前人数；不传 onChangePeople 时不显示按钮。 */
   expectedPeople?: number | null;
   onChangePeople?: () => void;
+  /** 第 3 次起这一页点完后，就用已点的几次开始推断。 */
+  onFinishEarly?: () => void;
+}
+
+/** 点名页"为什么是这一刻"（设计稿 R-5）。交叉的两人编号来自中间推断，可能已串号，所以写"约"。 */
+export function describeAnchorReason(reason: AnchorReason | undefined): string | null {
+  if (!reason || reason.kind === "first") return null;
+  const from = formatTime(reason.from);
+  const to = formatTime(reason.to);
+  if (reason.kind === "after-crossing") {
+    const pair = [...new Set(reason.dancers)].sort((a, b) => a - b);
+    return pair.length === 2
+      ? tx("{0}–{1} 刚有交叉（约 {2}、{3} 号），这一刻刚分开，请确认谁是谁。", from, to, pair[0], pair[1])
+      : tx("{0}–{1} 有舞者交叉走位，这一刻刚分开，请确认谁是谁。", from, to);
+  }
+  if (reason.kind === "after-missing") return tx("{0}–{1} 有人没认清，这一刻大家都看得到，点一下接上编号。", from, to);
+  return tx("{0}–{1} 隔得比较久还没点过名，点一下这一刻能减少后面认串。", from, to);
 }
 
 /** 这次点名能不能往下走、往下走的按钮叫什么。面板里的按钮和固定在底部的按钮用同一个判断。 */
@@ -389,7 +416,7 @@ function NamingActions({ naming, onConfirm, onCancel, pinned }: Pick<AnchorNamin
   return pinned ? <View style={styles.pinnedActions}>{cancel}{confirm}</View> : <>{confirm}{cancel}</>;
 }
 
-export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onUndo, onSkip, onChangeAnchor, onClear, onConfirm, onCancel, onFrameGestureActive, actionsPinned, expectedPeople, onChangePeople }: AnchorNamingPanelProps) {
+export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onUndo, onSkip, onChangeAnchor, onClear, onConfirm, onCancel, onFrameGestureActive, actionsPinned, expectedPeople, onChangePeople, onFinishEarly }: AnchorNamingPanelProps) {
   const numbers = Array.from({ length: naming.expectedPeople }, (_, index) => index + 1);
   const done = numbers.filter((id) => naming.points[id - 1] !== undefined).length;
   const complete = done === naming.expectedPeople;
@@ -404,7 +431,9 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
   return (
     <View style={styles.container}>
       <View style={styles.titleRow}>
-        <Text style={[styles.title, styles.titleText]}>{tx("点出每位舞者（第 {0}/{1} 次）", naming.anchorIndex + 1, naming.anchorCount)}</Text>
+        <Text style={[styles.title, styles.titleText]}>{naming.repair
+          ? tx("补点这一刻的舞者（{0}）", formatTime(naming.time))
+          : tx("点出每位舞者（第 {0}/{1} 次）", naming.anchorIndex + 1, naming.anchorCount)}</Text>
         {onChangePeople ? (
           <Pressable accessibilityRole="button" accessibilityLabel={tx("改人数（{0} 人）", people)} onPress={onChangePeople}
             hitSlop={6} style={styles.changePeople}>
@@ -412,12 +441,18 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
           </Pressable>
         ) : null}
       </View>
+      {naming.anchorIndex === 0 && naming.anchorCount > 1 && !naming.repair ? (
+        <Text style={styles.text}>{tx("大约要点 {0} 个时刻，App 会挑容易认错的地方请你确认。", naming.anchorCount)}</Text>
+      ) : null}
+      {describeAnchorReason(naming.reason) ? (
+        <Text style={styles.reason}>{describeAnchorReason(naming.reason)}</Text>
+      ) : null}
       <Text style={styles.text}>
         {naming.anchorIndex === 0 && naming.autoNumbered
           ? tx("已按从左到右编好号。编号只是角色代号，不用和真人对应，直接点「下一个时刻」就行；想换某人的编号，先选编号，再点这个人。")
           : naming.anchorIndex === 0
           ? tx("应用选了画面清楚的时刻。先选编号，再点这个人的身体中间；可以从任意编号开始，点错了选回那个编号重点。")
-          : tx("按第一次的编号标同一批人：对照下方小图，选一个编号，再点这个人。顺序随意。")}
+          : tx("对照下方小图选号再点人，顺序随意。")}
       </Text>
       <View accessibilityRole="radiogroup" style={styles.chips}>
         {numbers.map((id) => {
@@ -443,11 +478,18 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
         points={naming.points}
         onPoint={onPoint}
         onGestureActive={onFrameGestureActive}
-        accessibilityLabel={tx("在 {0} 秒的画面上点 {1} 号舞者", naming.time.toFixed(1), nextNumber)}
+        accessibilityLabel={tx("在 {0} 的画面上点 {1} 号舞者", formatTime(naming.time), nextNumber)}
       />
       <Text accessibilityLiveRegion="polite" style={styles.status}>
-        {tx("已标")} {done}/{naming.expectedPeople} · {complete ? (picking ? tx("现在重点 {0} 号", nextNumber) : last ? tx("都点好了，可以开始推断编号") : tx("都点好了，点“下一个时刻”继续")) : tx("现在点 {0} 号", nextNumber)} {tx("· 画面时刻")} {naming.time.toFixed(1)} {tx("秒")}
+        {tx("已标")} {done}/{naming.expectedPeople} · {complete ? (picking ? tx("现在重点 {0} 号", nextNumber) : last ? tx("都点好了，可以开始推断编号") : tx("都点好了，点“下一个时刻”继续")) : tx("现在点 {0} 号", nextNumber)} {tx("· 画面时刻")} {formatTime(naming.time)}
+        {typeof naming.coverage === "number" ? tx(" · 目前约 {0}% 的画面能确定每个人是谁", Math.round(naming.coverage * 100)) : ""}
       </Text>
+      {onFinishEarly && naming.canFinishEarly && complete && !hasProblem && !last ? (
+        <Pressable accessibilityRole="button" accessibilityLabel={tx("点好了，就用这 {0} 次开始推断", naming.anchorIndex + 1)}
+          onPress={onFinishEarly} hitSlop={6} style={styles.finishEarly}>
+          <Text style={styles.finishEarlyText}>{tx("点好了，就用这 {0} 次开始推断", naming.anchorIndex + 1)}</Text>
+        </Pressable>
+      ) : null}
       {(naming.problems ?? []).map((problem, index) => problem ? (
         <Text key={index} accessibilityRole="alert" style={styles.problem}>{tx("{0} 号：{1}。选 {0} 号重新点。", index + 1, problem)}</Text>
       ) : null)}
@@ -523,6 +565,9 @@ const styles = StyleSheet.create({
   changePeopleText: { color: STUDIO_COLORS.accent, fontSize: 13, fontWeight: "700" },
   text: { color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 18 },
   hint: { color: STUDIO_COLORS.warning, fontSize: 12, fontWeight: "700" },
+  reason: { color: STUDIO_COLORS.text, fontSize: 13, lineHeight: 18, fontWeight: "700" },
+  finishEarly: { alignSelf: "flex-start", minHeight: 44, justifyContent: "center" },
+  finishEarlyText: { color: STUDIO_COLORS.accent, fontSize: 13, fontWeight: "800" },
   problem: { color: STUDIO_COLORS.warning, fontSize: 13, fontWeight: "700", lineHeight: 19 },
   chipProblem: { borderColor: STUDIO_COLORS.warning },
   status: { color: STUDIO_COLORS.text, fontSize: 12, fontWeight: "700" },

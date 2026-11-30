@@ -151,7 +151,18 @@ const FILL_MIN_SCORE = 0.5;
 
 const FILL_SAME_BOX_IOU = 0.5;
 
-const FILL_CONTINUITY_SECONDS = 1.5;
+/** 排除法参考已知位置的时间窗口半径（秒）：只在前后 1.0 秒内找已知位置。 */
+export const ELIMINATION_WINDOW_SECONDS = 1.0;
+
+/**
+ * 排除法允许的步速上界（按人框高度）：maxDist = (ELIMINATION_BASE_HEIGHTS + ELIMINATION_MAX_SPEED_HEIGHTS * dt) * h。
+ * 标定依据：
+ * - 与 tracker.ts / prepare.ts 的运动接续尺度一致（MAIN_MODEL_MOTION: maxSpeed = 1.5 人高/秒；secondClaim: 1.0s 内 gapD = 0.75 人高）；
+ * - 0.20 人高基础容差覆盖 0.1s 相邻帧的框边缘抖动，1.20 人高/秒覆盖正常快步换位（约 2 m/s），
+ *   0.5s 允许 0.80 人高、1.0s 允许 1.40 人高，避免把舞台另一端的错框硬配给缺号舞者。
+ */
+export const ELIMINATION_BASE_HEIGHTS = 0.2;
+export const ELIMINATION_MAX_SPEED_HEIGHTS = 1.2;
 
 function boxIou(a: NativePosePerson["bbox"], b: NativePosePerson["bbox"]): number {
   const width = Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1);
@@ -161,68 +172,126 @@ function boxIou(a: NativePosePerson["bbox"], b: NativePosePerson["bbox"]): numbe
   return inter / ((a.x2 - a.x1) * (a.y2 - a.y1) + (b.x2 - b.x1) * (b.y2 - b.y1) - inter);
 }
 
+interface KnownAnchorObs {
+  timestamp: number;
+  x: number;
+  y: number;
+  height: number;
+}
+
 /**
- * 排除法补号：一帧里清楚的人框正好是 K 个、其中几个没有编号、缺的编号也正好是这么多个时，
- * 把缺的编号给没编号的框。缺一个时没有歧义；缺两个以上时先沿用上一帧补出来的位置（就近），
- * 上一帧也不知道的按画面从左到右给。补出来的人身份置信度记 0.6，所在队形一律标「待确认」。
- * 框数和人数对不上（有伴舞、有人被挡）时不补。只读每帧自带的检测框，不重新识别。
+ * 排除法补号（第 1 步收紧版）：
+ * - 只在缺 1 人（框数 = 人数、清楚未编号框恰有 1 个）时才补；缺 2 人及以上一律不补。
+ * - 补的位置必须在该舞者前后 1 秒内有**真实已知位置**（不含排除法补出的帧），
+ *   且与最近的前/后已知位置的脚点距离均在合理步速内。
+ * - 补出的结果不回写进已知位置表，不作为下一帧的“上一帧位置”，彻底阻断猜号级联。
+ * - 补出来的人身份置信度记 0.6，所在队形一律标「待确认」。
  */
 export function fillUnlabelledByElimination(
   frames: NativePoseFrameDetection[],
   expectedPeople: number,
 ): NativePoseFrameDetection[] {
-  let previous: { timestamp: number; feet: Map<number, NativePosePoint> } | null = null;
-  return [...frames].sort((a, b) => a.timestamp - b.timestamp).map((frame) => {
+  const sorted = [...frames].sort((a, b) => a.timestamp - b.timestamp);
+
+  // 仅收集非排除法（原始认人阶段给出）的已知位置轨迹，按舞者分桶，绝不掺入本轮补出的结果
+  const knownByDancer = new Map<number, KnownAnchorObs[]>();
+  for (const frame of sorted) {
+    for (const person of frame.persons) {
+      if (person.targetDancerId === undefined) continue;
+      if (person.identityConfidence <= GUESSED_IDENTITY_CONFIDENCE + 1e-6) continue;
+      const height = Math.max(person.bbox.y2 - person.bbox.y1, 1);
+      const obs: KnownAnchorObs = {
+        timestamp: frame.timestamp,
+        x: person.footPoint.x,
+        y: Math.max(person.footPoint.y, person.bbox.y2),
+        height,
+      };
+      const list = knownByDancer.get(person.targetDancerId);
+      if (list) list.push(obs);
+      else knownByDancer.set(person.targetDancerId, [obs]);
+    }
+  }
+
+  const withinPlausibleStep = (
+    dancer: number,
+    timestamp: number,
+    footX: number,
+    footY: number,
+    candHeight: number,
+  ): boolean => {
+    const track = knownByDancer.get(dancer);
+    if (!track || track.length === 0) return false;
+    // 二分找第一个 timestamp >= 当前帧的位置
+    let lo = 0;
+    let hi = track.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (track[mid].timestamp < timestamp) lo = mid + 1;
+      else hi = mid;
+    }
+    const before = lo > 0 && timestamp - track[lo - 1].timestamp <= ELIMINATION_WINDOW_SECONDS + 1e-6
+      ? track[lo - 1]
+      : null;
+    const after = lo < track.length && track[lo].timestamp - timestamp <= ELIMINATION_WINDOW_SECONDS + 1e-6
+      ? track[lo]
+      : null;
+    if (!before && !after) return false;
+
+    const checkObs = (obs: KnownAnchorObs): boolean => {
+      const dt = Math.abs(timestamp - obs.timestamp);
+      const h = Math.max(candHeight, obs.height, 1);
+      const dist = Math.hypot(footX - obs.x, footY - obs.y);
+      const limit = (ELIMINATION_BASE_HEIGHTS + ELIMINATION_MAX_SPEED_HEIGHTS * dt) * h;
+      return dist <= limit + 1e-6;
+    };
+
+    if (before && !checkObs(before)) return false;
+    if (after && !checkObs(after)) return false;
+    return true;
+  };
+
+  return sorted.map((frame) => {
     const present = new Set(frame.persons.map((person) => person.targetDancerId));
     const missing: number[] = [];
-    for (let dancer = 1; dancer <= expectedPeople; dancer += 1) if (!present.has(dancer)) missing.push(dancer);
+    for (let dancer = 1; dancer <= expectedPeople; dancer += 1) {
+      if (!present.has(dancer)) missing.push(dancer);
+    }
+    // 只在缺 1 人时尝试补号；缺 2 人以上直接跳过
+    if (missing.length !== 1) return frame;
+
     const strong = (frame.detectionCandidates ?? []).filter((candidate) =>
       candidate.confidence >= FILL_MIN_SCORE && candidate.bbox && candidate.footPoint);
     const free = strong.filter((candidate) =>
       !frame.persons.some((person) => boxIou(person.bbox, candidate.bbox!) > FILL_SAME_BOX_IOU));
-    let result = frame;
-    if (missing.length > 0 && strong.length === expectedPeople && free.length === missing.length &&
-        frame.persons.length + free.length === expectedPeople) {
-      const remaining = [...free].sort((a, b) => a.footPoint!.x - b.footPoint!.x);
-      const assigned = new Map<number, typeof remaining[number]>();
-      const prior = previous && frame.timestamp - previous.timestamp <= FILL_CONTINUITY_SECONDS ? previous.feet : null;
-      if (prior && missing.length > 1) {
-        const pairs = missing.flatMap((dancer) => {
-          const foot = prior.get(dancer);
-          return foot ? remaining.map((candidate) => ({
-            dancer, candidate, distance: Math.hypot(candidate.footPoint!.x - foot.x, candidate.footPoint!.y - foot.y),
-          })) : [];
-        }).sort((a, b) => a.distance - b.distance);
-        for (const pair of pairs) {
-          if (assigned.has(pair.dancer) || !remaining.includes(pair.candidate)) continue;
-          assigned.set(pair.dancer, pair.candidate);
-          remaining.splice(remaining.indexOf(pair.candidate), 1);
-        }
-      }
-      for (const dancer of missing) if (!assigned.has(dancer)) assigned.set(dancer, remaining.shift()!);
-      const filled: NativePosePerson[] = [...assigned].map(([dancer, candidate]) => ({
-        targetDancerId: dancer,
-        trackId: `dancer-${dancer}`,
-        trackingState: "tracked",
-        identityConfidence: GUESSED_IDENTITY_CONFIDENCE,
-        confidence: candidate.confidence,
-        keypoints: [],
-        footPoint: { x: candidate.footPoint!.x, y: Math.max(candidate.footPoint!.y, candidate.bbox!.y2) },
-        bbox: { ...candidate.bbox! },
-        needsReview: false,
-      }));
-      result = {
-        ...frame,
-        persons: [...frame.persons, ...filled].sort((a, b) => (a.targetDancerId ?? 0) - (b.targetDancerId ?? 0)),
-        needsReview: false,
-      };
+    if (strong.length !== expectedPeople || free.length !== 1 || frame.persons.length + 1 !== expectedPeople) {
+      return frame;
     }
-    previous = {
-      timestamp: result.timestamp,
-      feet: new Map(result.persons.flatMap((person) =>
-        person.targetDancerId === undefined ? [] : [[person.targetDancerId, person.footPoint] as const])),
+
+    const dancer = missing[0];
+    const candidate = free[0];
+    const footX = candidate.footPoint!.x;
+    const footY = Math.max(candidate.footPoint!.y, candidate.bbox!.y2);
+    const candHeight = Math.max(candidate.bbox!.y2 - candidate.bbox!.y1, 1);
+    if (!withinPlausibleStep(dancer, frame.timestamp, footX, footY, candHeight)) {
+      return frame;
+    }
+
+    const filled: NativePosePerson = {
+      targetDancerId: dancer,
+      trackId: `dancer-${dancer}`,
+      trackingState: "tracked",
+      identityConfidence: GUESSED_IDENTITY_CONFIDENCE,
+      confidence: candidate.confidence,
+      keypoints: [],
+      footPoint: { x: footX, y: footY },
+      bbox: { ...candidate.bbox! },
+      needsReview: false,
     };
-    return result;
+    return {
+      ...frame,
+      persons: [...frame.persons, filled].sort((a, b) => (a.targetDancerId ?? 0) - (b.targetDancerId ?? 0)),
+      needsReview: false,
+    };
   });
 }
 

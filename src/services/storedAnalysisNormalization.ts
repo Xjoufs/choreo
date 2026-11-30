@@ -327,12 +327,14 @@ export function normalizeReviewReasons(value: unknown): FormationReviewReason[] 
     hasExplicitWholeIds: boolean;
     anyWholeFlag: boolean;
     entryCount: number;
+    /** 仅 renumbered：最早的改号时刻。 */
+    time?: number;
   };
   const byKind = new Map<FormationReviewReason["kind"], Bucket>();
 
   for (const item of value) {
     const rec = asRecord(item);
-    if (rec.kind !== "occluded" && rec.kind !== "posture") continue;
+    if (rec.kind !== "occluded" && rec.kind !== "posture" && rec.kind !== "renumbered") continue;
     if (!Array.isArray(rec.dancerIds)) continue;
     const ids = [...new Set(rec.dancerIds.filter(isValidId))];
     if (ids.length === 0) continue;
@@ -350,6 +352,12 @@ export function normalizeReviewReasons(value: unknown): FormationReviewReason[] 
     }
     bucket.entryCount += 1;
     for (const id of ids) bucket.dancerIds.add(id);
+    if (rec.kind === "renumbered") {
+      if (typeof rec.time === "number" && Number.isFinite(rec.time) && rec.time >= 0) {
+        bucket.time = bucket.time === undefined ? rec.time : Math.min(bucket.time, rec.time);
+      }
+      continue;
+    }
 
     const idSet = new Set(ids);
     const rawWholeIds = Array.isArray(rec.wholeDancerIds)
@@ -373,6 +381,11 @@ export function normalizeReviewReasons(value: unknown): FormationReviewReason[] 
       .filter((id) => bucket.dancerIds.has(id))
       .sort((a, b) => a - b);
     const reason: FormationReviewReason = { kind, dancerIds };
+    if (kind === "renumbered") {
+      if (bucket.time !== undefined) reason.time = bucket.time;
+      out.push(reason);
+      continue;
+    }
     if (bucket.anyWholeFlag || wholeDancerIds.length > 0) {
       reason.whole = true;
       if (wholeDancerIds.length > 0) {

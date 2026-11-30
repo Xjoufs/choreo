@@ -158,7 +158,7 @@ export default function AnalysisStep({
         </View>
       </View>
 
-      <Text style={styles.subtitle}>{tx("分析期间屏幕会保持亮着，请留在这个页面。找完人以后要你来点名：通常 3 次，画面不清楚时最多 6 次。结果先进入复核，不会直接替换现有队形。")}</Text>
+      <Text style={styles.subtitle}>{tx("分析期间屏幕会保持亮着，请留在这个页面。找完人以后要你来点名：一般 3–5 次，容易认错的视频最多 8 次。结果先进入复核，不会直接替换现有队形。")}</Text>
 
       <Pressable
         accessibilityRole="button"

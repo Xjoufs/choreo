@@ -148,6 +148,8 @@ export type ChoreographyAction =
    * 只换位置相关的字段，编号、名字、颜色留在原编号上；其他手动改动都保留。可用 UNDO_FORMATION_EDIT 撤销。
    */
   | { type: "SWAP_DANCERS_FROM"; payload: { time: number; a: number; b: number; formationId?: string } }
+  /** 采用后改号（对调 / 补点名）：换掉采用的分析（逐帧编号已改），作品里的队形和过渡按给定的来；可撤销。 */
+  | { type: "APPLY_IDENTITY_CORRECTION"; payload: { analysis: AutoFormationAnalysisRun; formations: Formation[]; transitions: FormationTransition[] } }
   | { type: "SET_FORMATION_TIME"; payload: { formationId: string; videoTime: number } }
   | { type: "RENAME_DANCER"; payload: { dancerId: number; name: string } }
   | { type: "SET_DANCER_COLOR"; payload: { dancerId: number; color: string } }
@@ -398,6 +400,19 @@ export function choreographyReducer(
       if (!changed) return state;
       return withFormationEditHistory(state, {
         choreography: { ...state.choreography, formations },
+      });
+    }
+    case "APPLY_IDENTITY_CORRECTION": {
+      const { analysis, formations, transitions } = action.payload;
+      if (!state.autoAnalysis || state.autoAnalysis.applicationStatus !== "applied") return state;
+      const selected = formations.some((formation) => formation.formationId === state.selectedFormationId)
+        ? state.selectedFormationId
+        : formations[0]?.formationId ?? null;
+      return withFormationEditHistory(state, {
+        choreography: { ...state.choreography, formations },
+        autoAnalysis: { ...analysis, applicationStatus: "applied" },
+        formationTransitions: transitions,
+        selectedFormationId: selected,
       });
     }
     case "RENAME_DANCER": {

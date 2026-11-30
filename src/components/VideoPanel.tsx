@@ -409,7 +409,7 @@ export default function VideoPanel({
             {!videoRect || !calibrationSourceSize ? (
               <View pointerEvents="none" style={styles.calibrationPrompt}>
                 <Text style={styles.calibrationPromptText}>
-                  {tx("等待视频尺寸，重新上传视频后可校准")}
+                  {tx("等待视频尺寸，重新上传视频后可标地面")}
                 </Text>
               </View>
             ) : (

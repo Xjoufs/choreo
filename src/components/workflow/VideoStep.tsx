@@ -69,6 +69,8 @@ export interface VideoStepProps {
   onPlaceNaming?: (point: StagePoint) => void;
   onUndoNaming?: () => void;
   onConfirmNamings?: () => void;
+  /** 第 3 次起这一页点完后就用已点的几次开始推断。 */
+  onFinishNamingsEarly?: () => void;
   onCancelTargets?: () => void;
   /** 点名页"改人数"：当前人数与打开改人数卡片。 */
   expectedPeople?: number | null;
@@ -96,7 +98,7 @@ export interface VideoStepProps {
 
 export default function VideoStep({
   anchorNaming, onSkipNaming, onChangeAnchor, onClearNaming, onSelectDancer, identityNotice, onAnswerIdentityNotice,
-  onPlaceNaming, onUndoNaming, onConfirmNamings, onCancelTargets, expectedPeople = null, onChangePeople,
+  onPlaceNaming, onUndoNaming, onConfirmNamings, onFinishNamingsEarly, onCancelTargets, expectedPeople = null, onChangePeople,
   analysisError,
   calibrationMode,
   calibrationPoints,
@@ -123,6 +125,9 @@ export default function VideoStep({
   const hasCalibration = state.calibration?.calibrated === true;
   const hasVideoError = state.videoStatus === "error";
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  // 标地面改为推荐步骤（主人 2026-11-30）：选好视频、还没标、也还没有分析结果时出一张卡；跳过后本次不再出。
+  const [floorSkipped, setFloorSkipped] = useState(false);
+  const suggestFloor = hasPlayableVideo && !hasCalibration && !calibrationMode && !floorSkipped && !onReviewFormations;
   const advancedSummary = [
     colourCues ? tx("已开服装颜色") : null,
     tracking !== "auto" ? tx(TRACKING_MODE_TEXT[tracking].label) : null,
@@ -141,6 +146,7 @@ export default function VideoStep({
         onClear={onClearNaming}
         onSelectDancer={onSelectDancer}
         onConfirm={onConfirmNamings}
+        onFinishEarly={onFinishNamingsEarly}
         onCancel={onCancelTargets}
         expectedPeople={expectedPeople}
         onChangePeople={onChangePeople}
@@ -245,11 +251,34 @@ export default function VideoStep({
         </View>
       ) : null}
 
-      {hasPlayableVideo ? (
+      {suggestFloor ? (
+        <View style={styles.floorCard}>
+          <Text style={styles.floorTitle}>{tx("先标一下地面（约 10 秒）")}</Text>
+          <Text style={styles.calibrationNote}>
+            {tx("在视频里点出地面四个角，队形图的前后左右会更贴近真实站位，分前后排更稳。不想做可以直接跳过。")}
+          </Text>
+          <View style={styles.calibrationRow}>
+            <Pressable accessibilityRole="button" accessibilityLabel={tx("标地面四角")}
+              style={({ pressed }) => [styles.secondaryButton, styles.floorButton, pressed && styles.pressed]}
+              // 从卡片开始标：之后清除标地面只回到按钮，不再弹卡（审查 41 建议 3）。
+              onPress={() => { setFloorSkipped(true); onToggleCalibration(); }}>
+              <Feather name="maximize" size={16} color={STUDIO_COLORS.text} />
+              <Text style={styles.secondaryButtonText}>{tx("标地面四角")}</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel={tx("跳过标地面")}
+              style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
+              onPress={() => setFloorSkipped(true)}>
+              <Text style={styles.secondaryButtonText}>{tx("跳过")}</Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
+
+      {hasPlayableVideo && !suggestFloor ? (
         <View style={styles.calibrationRow}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={calibrationMode ? tx("取消校准") : tx("校准舞台")}
+            accessibilityLabel={calibrationMode ? tx("取消标地面") : hasCalibration ? tx("重标地面") : tx("标地面四角")}
             accessibilityState={{ selected: calibrationMode }}
             style={({ pressed }) => [
               styles.secondaryButton,
@@ -260,17 +289,17 @@ export default function VideoStep({
           >
             <Feather name="maximize" size={16} color={STUDIO_COLORS.text} />
             <Text style={styles.secondaryButtonText}>
-              {calibrationMode ? tx("取消校准") : tx("校准舞台")}
+              {calibrationMode ? tx("取消标地面") : hasCalibration ? tx("重标") : tx("标地面四角")}
             </Text>
           </Pressable>
           {hasCalibration ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={tx("清除校准")}
+              accessibilityLabel={tx("清除标地面")}
               style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
               onPress={onClearCalibration}
             >
-              <Text style={styles.secondaryButtonText}>{tx("清除校准")}</Text>
+              <Text style={styles.secondaryButtonText}>{tx("清除标地面")}</Text>
             </Pressable>
           ) : null}
           {calibrationMode && onUndoCalibrationPoint ? (
@@ -298,17 +327,17 @@ export default function VideoStep({
           {calibrationMode ? (
             <Text style={styles.calibrationHint}>{tx("已选")} {calibrationPoints.length}{tx("/4 个角点")}</Text>
           ) : hasCalibration ? (
-            <Text style={styles.calibrationDone}>{tx("已校准")}</Text>
+            <Text style={styles.calibrationDone}>{tx("已标地面")}</Text>
           ) : null}
         </View>
       ) : null}
-      {hasPlayableVideo ? (
+      {hasPlayableVideo && !suggestFloor ? (
         <Text style={styles.calibrationNote}>
           {calibrationMode
-            ? tx("按视频画面的方向点舞台地面 4 个角：左后（远处左边）→ 右后 → 右前 → 左前（近处左边）。点错了可以撤销上一点。")
+            ? tx("按视频画面的方向点舞台地面 4 个角：左后（远处左边）→ 右后 → 右前 → 左前（近处左边）。点错了可以撤销上一点；看不清地面时可先拖动进度条。")
             : hasCalibration
-            ? tx("队形会按你点的四个角换算前后左右。想重新点，先「清除校准」。")
-            : tx("校准可以不做。做了的话，队形图的前后左右会更接近真实站位：点出舞台地面的四个角即可。")}
+            ? tx("已标好地面，可以开始分析。队形的前后左右按你点的四个角换算。")
+            : tx("标地面可以不做。做了的话，队形图的前后左右会更贴近真实站位：点出舞台地面的四个角即可。")}
         </Text>
       ) : null}
 
@@ -359,7 +388,7 @@ export default function VideoStep({
             <Text style={styles.mediaTitle}>{tx("从视频识别队形")}</Text>
             <Text style={styles.betaTag}>Beta</Text>
           </View>
-          <Text style={styles.mediaText}>{tx("你在 3 个时刻点出每位舞者，应用推断其余时间的位置和编号。")}</Text>
+          <Text style={styles.mediaText}>{tx("你在几个关键时刻点出每位舞者（一般 3–5 次），应用推断其余时间的位置和编号。")}</Text>
           <Text style={styles.mediaText}>{tx("效果最好的视频：舞者 5 人以内、服装容易区分、手机固定、画面明亮、20 秒以上。")}</Text>
           <Text style={styles.mediaText}>{tx("识别结果可以逐段修改。")}</Text>
           {onChangeTracking || onToggleColourCues ? (
@@ -406,7 +435,7 @@ export default function VideoStep({
                 </View>
                 <Text style={styles.mediaText}>
                   {colourCues
-                    ? tx("已开启：先按位置和动作认人，认不出来的时段再用衣服颜色补编号。服装相近时，补上的编号可能有错。")
+                    ? tx("已开启：按位置和动作认人，衣服颜色帮着补上认不出来的时段，并纠正跟错的人。服装相近时，颜色帮不上多少。")
                     : tx("已关闭：只按位置和动作认人。认错的少，但人被挡住或走散后接不回来，那些时段没有编号。")}
                 </Text>
               </View>
@@ -545,6 +574,16 @@ const styles = StyleSheet.create({
   calibrationHint: { color: STUDIO_COLORS.warning, fontSize: 12, fontWeight: "700" },
   calibrationDone: { color: STUDIO_COLORS.success, fontSize: 12, fontWeight: "800" },
   calibrationNote: { color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 17 },
+  floorCard: {
+    gap: STUDIO_SPACE.xs,
+    padding: STUDIO_SPACE.sm,
+    borderWidth: 1,
+    borderColor: STUDIO_COLORS.hairline,
+    borderRadius: STUDIO_RADIUS.control,
+    backgroundColor: STUDIO_COLORS.raised,
+  },
+  floorTitle: { color: STUDIO_COLORS.text, fontSize: 14, fontWeight: "800" },
+  floorButton: { borderColor: STUDIO_COLORS.accent },
   analysisError: {
     gap: STUDIO_SPACE.xxs,
     padding: STUDIO_SPACE.sm,

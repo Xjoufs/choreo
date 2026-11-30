@@ -810,6 +810,32 @@ function videoStepProps(extra) {
   } };
 }
 
+// 主人 2026-11-30：标地面改成推荐步骤——选好视频、还没标、没有分析结果时出一张卡，可跳过；跳过后回到普通按钮。
+test("a new video suggests marking the floor first, and skipping falls back to the plain button", () => {
+  const state = manualProject();
+  state.videoStatus = "loaded";
+  state.videoInfo = { uri: "file:///video.mov", duration: 30 };
+  state.calibration = null;
+  const h = harness(state);
+  const step = h.load("src/components/workflow/VideoStep.tsx").default;
+  const toggles = [];
+  const { props } = videoStepProps({ onToggleCalibration: () => toggles.push(true) });
+  let tree = h.render(step, props);
+  assert.match(renderedText(tree), /先标一下地面（约 10 秒）/);
+  find(tree, (n) => n.props?.accessibilityLabel === "标地面四角").props.onPress();
+  assert.equal(toggles.length, 1);
+  find(tree, (n) => n.props?.accessibilityLabel === "跳过标地面").props.onPress();
+  tree = h.render(step, props);
+  assert.doesNotMatch(renderedText(tree), /先标一下地面/);
+  assert.ok(find(tree, (n) => n.props?.accessibilityLabel === "标地面四角"), "the plain button is still there");
+  assert.doesNotMatch(renderedText(tree), /校准/);
+  // 已有分析结果（能「返回队形」）的项目不弹卡。
+  const h2 = harness(state);
+  const step2 = h2.load("src/components/workflow/VideoStep.tsx").default;
+  const tree2 = h2.render(step2, videoStepProps({ onReviewFormations() {} }).props);
+  assert.doesNotMatch(renderedText(tree2), /先标一下地面/);
+});
+
 test("naming panel turns a tap on the frame into a normalised point and gates the buttons", () => {
   const h = harness(manualProject());
   const step = h.load("src/components/workflow/VideoStep.tsx").default;
@@ -823,7 +849,7 @@ test("naming panel turns a tap on the frame into a normalised point and gates th
   // 2026-11-22：画面可以放大了（见 anchorNamingZoom.test.mjs）。这里看全景下的换算：先回到全景，再按「落下 → 抬起」点。
   find(tree, (n) => n.props?.accessibilityLabel === "看全景")?.props.onPress();
   tree = h.render(step, props);
-  const target = find(tree, (n) => n.props?.accessibilityLabel === "在 5.0 秒的画面上点 1 号舞者");
+  const target = find(tree, (n) => n.props?.accessibilityLabel === "在 0:05 的画面上点 1 号舞者");
   for (const locationX of [100, 500]) {
     const touch = { nativeEvent: { locationX, locationY: 45, pageX: locationX, pageY: 45, touches: [{ pageX: locationX, pageY: 45 }] } };
     target.props.onPanResponderGrant(touch);
@@ -841,13 +867,13 @@ test("naming panel turns a tap on the frame into a normalised point and gates th
   const second = videoStepProps({ anchorNaming: { ...namingProps([undefined, { x: .15, y: .5 }]), activeDancer: 1 } });
   tree = h.render(step, second.props);
   assert.ok(find(tree, (n) => n.props?.accessibilityLabel === "标 2 号（已点）"));
-  assert.ok(find(tree, (n) => n.props?.accessibilityLabel === "在 5.0 秒的画面上点 1 号舞者"));
+  assert.ok(find(tree, (n) => n.props?.accessibilityLabel === "在 0:05 的画面上点 1 号舞者"));
   assert.equal(find(tree, (n) => n.props?.accessibilityLabel === "下一个时刻").props.disabled, true);
 
   const full = videoStepProps({ anchorNaming: { ...namingProps([{ x: .15, y: .5 }, null]), anchorIndex: 2, activeDancer: 2 } });
   tree = h.render(step, full.props);
   assert.ok(find(tree, (n) => n.props?.accessibilityLabel === "标 2 号（已标看不见）"));
-  assert.ok(find(tree, (n) => n.props?.accessibilityLabel === "在 5.0 秒的画面上点 2 号舞者"),
+  assert.ok(find(tree, (n) => n.props?.accessibilityLabel === "在 0:05 的画面上点 2 号舞者"),
     "a marked number can be selected and marked again");
   const confirm = find(tree, (n) => n.props?.accessibilityLabel === "开始推断编号");
   assert.equal(confirm.props.disabled, false);
@@ -916,22 +942,42 @@ test("correction bar swaps two chosen numbers from the paused time", () => {
 });
 
 
-// 设计稿 M-10 / R-19：手动改过队形以后，"从此刻起"只交换已有队形里两人的站位，文案不能再说"之后的队形重新生成了"。
-test("after manual edits the correction bar says the swap keeps manual changes instead of regenerating", () => {
-  const h = harness(manualProject(), { editor: { currentTime: 3 } });
+// 主人 2026-11-30：手动改过队形以后点对调"并没有对调"。现在对调统一改逐帧编号并重算之后的队形，
+// 手动改过的队形保留并标待确认；提示要说视频编号已更新、几个手动队形没动。
+test("after manual edits the correction bar says the video numbers changed and how many edited formations were kept", () => {
+  const h = harness(manualProject(), { editor: { currentTime: 63 } });
   const bar = h.load("src/components/workflow/IdentityCorrectionBar.tsx").default;
-  const props = { expectedPeople: 4, correctionCount: 0, swapRebuilds: false, onSwap: () => true };
+  const props = { expectedPeople: 4, correctionCount: 0, lastKeptManual: () => 2, onSwap: () => true };
   let tree = h.render(bar, props);
   find(tree, (n) => n.props?.accessibilityLabel === "选择 1 号").props.onPress();
   tree = h.render(bar, props);
   find(tree, (n) => n.props?.accessibilityLabel === "选择 2 号").props.onPress();
   tree = h.render(bar, props);
-  assert.match(renderedText(tree), /保留你的手动修改/);
-  assert.doesNotMatch(renderedText(tree), /重算这一刻之后的队形/);
-  find(tree, (n) => n.props?.accessibilityLabel?.includes?.("从 3.0 秒起对调")).props.onPress();
+  assert.match(renderedText(tree), /会更新视频编号并重算之后的队形/);
+  assert.doesNotMatch(renderedText(tree), /只交换这一刻起已有队形/);
+  find(tree, (n) => n.props?.accessibilityLabel?.includes?.("从 63.0 秒起对调")).props.onPress();
   tree = h.render(bar, props);
-  assert.match(renderedText(tree), /只交换了已有队形里两人的站位/);
-  assert.doesNotMatch(renderedText(tree), /重新生成/);
+  assert.match(renderedText(tree), /已从 1:03 起对调 1 号和 2 号，视频编号和之后的队形已更新；手动改过的 2 个队形没动，已标待确认。/);
+  assert.doesNotMatch(renderedText(tree), /只交换了已有队形里两人的站位/);
+});
+
+// 设计稿 R-2：没选人时右边是「此处补点名」，选了人换成对调；点了补点名把结果那句话显示出来。
+test("with nobody picked the correction bar offers tapping everyone here, and shows what happened", async () => {
+  const h = harness(manualProject(), { editor: { currentTime: 64 } });
+  const bar = h.load("src/components/workflow/IdentityCorrectionBar.tsx").default;
+  const asked = [];
+  const props = { expectedPeople: 4, correctionCount: 0, onSwap: () => true,
+    onAddNaming: async (time) => { asked.push(time); return "已按补点重新认人，前后的编号和队形都更新了。"; } };
+  let tree = h.render(bar, props);
+  assert.match(renderedText(tree), /编号不对？停在出错处，点两人对调或补点名/);
+  find(tree, (n) => n.props?.accessibilityLabel === "此处补点名").props.onPress();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  tree = h.render(bar, props);
+  assert.deepEqual(asked, [64]);
+  assert.match(renderedText(tree), /已按补点重新认人/);
+  find(tree, (n) => n.props?.accessibilityLabel === "选择 1 号").props.onPress();
+  tree = h.render(bar, props);
+  assert.equal(find(tree, (n) => n.props?.accessibilityLabel === "此处补点名"), null, "picking someone switches to swapping");
 });
 
 // 审查 C-03：改人数确认后失败（按新人数找不到看得清的画面），卡片退回输入视图，红字原因看得到，还能再改。

@@ -13,13 +13,19 @@
 | 步 | 做什么 | 代码在哪 | 产出 |
 | --- | --- | --- | --- |
 | 1 检测 | 整段视频按 10 帧/秒找出所有人框，不分谁是谁 | `modules/choreo-pose/ios/VideoDetectionExporter.swift`，JS 侧 `src/native/videoDetection.ts` | `VideoDetectionResult` |
-| 2 点名 | 挑几个画面清楚的时刻，用户给每个人点上编号（最多 6 次） | 挑时刻 `src/cv/anchorChoice.ts`，界面 `src/components/workflow/AnchorNamingPanel.tsx` | 每个时刻的点击 `AnchorClicks` |
-| 3 编号 | 把点名传播到每一帧的每个框 | `src/cv/identity/`（入口 `index.ts` 的 `runIdentityAsync`） | 逐帧编号 `IdentityLabel[]` |
+| 2 点名 | 挑画面清楚且最需要确认的时刻，用户给每个人点上编号（初始 3–5 次，上限 8 次） | 挑时刻 `src/cv/anchorChoice.ts`（`pickNextAnchorChoice`、`nearestClickableTime`、`initialAnchorCount`、`MAX_ANCHORS`），界面 `src/components/workflow/AnchorNamingPanel.tsx` | 每个时刻的点击 `AnchorClicks` 与选点原因 `AnchorReason` |
+| 3 编号 | 把点名传播到每一帧的每个框；颜色可切开主模型矛盾段纠错；排除法仅补缺 1 人且前后 1 秒步速合理者 | `src/cv/identity/`（入口 `index.ts` 的 `runIdentityAsync`、`mergeColourFallback`）、`src/cv/identityFrames.ts`（`fillUnlabelledByElimination`） | 逐帧编号 `IdentityLabel[]` |
 | 4 切队形 | 找出大家都站定不动的时段（hold）与每帧稳度分 | `src/cv/identityFrames.ts` → `src/cv/holdSegmentation.ts`（`frameMotionOf`） | 每帧所属站定段、`standing / loose / stack` 与 `calmness` |
 | 5 出结果 | 换算俯视舞台坐标、取稳态中位站位、合并相邻几乎相同的段、归整规则形状 | `src/cv/autoFormationAnalysis.ts`（`buildAutoFormationAnalysisRun`、`mergeSimilarNeighbours`）、`groundPlane.ts`、`formationShape.ts`；总入口 `src/cv/identityAnalysis.ts` 的 `buildAnchoredAnalysisRun`（经 `assembleFormationRunFromFrames` 与 `rebuildWithSwap` 共用） | 一份**预览** `AutoFormationAnalysisRun` |
 | 6 复核与编辑 | 用户在预览上对调编号、删队形、存此刻；点「应用」后写进项目，再手动编辑 | 改动的纯函数 `src/cv/runCorrections.ts`；界面 `ReviewStep.tsx`、`FormationEditor.tsx` | 项目里的 `formations` |
 
 整条流程由 `src/hooks/useAutoFormationAnalysis.ts` 的 `runAnchored` 串起来。它在第 2 步会停下来等用户点完。
+
+### 第 2、3 步细则（点名与编号）
+
+- **点名挑时刻**（`anchorChoice.ts`）：`initialAnchorCount(durationS) = clamp(ceil(durationS / 45), 3, 5)`，总上限 `MAX_ANCHORS = 8`，相邻点名最小间隔 `ANCHOR_CHOICE_MIN_GAP_S = 10` 秒。第 1 次按画面可点门槛（框数 = 人数、最大 IoU ≤ 0.25、无中心落入他框的纵队）选最清楚时刻（`first`）；第 2 次起用已有点名跑出的编号按帧算可疑度（缺号、排除法猜号、框重叠 > 0.25、左右交叉），找离已有锚点远且可疑最密且尚未被后续锚点覆盖的一段，挑段结束后最近的可点时刻（`after-crossing` / `after-missing`），无可疑段时挑离已有点名最远的可点时刻（`gap`）。复核页补点名通过 `nearestClickableTime(video, expectedPeople, time, windowS = 3)` 在 ±3 秒内自动吸附到最近可点帧。
+- **颜色纠错**（`identity/index.ts` 的 `mergeColourFallback`）：不再因局部矛盾把整段颜色丢弃。对与主模型直接矛盾或同帧占号矛盾的子段，在颜色已完成视频级标定、干净样本 ≥ 3 且颜色相似度 `zColour ≥ 0.45`、相对主模型方余量 `≥ 0.50`（或同帧占号方无干净颜色样本）时，先统一切开通过检验的主模型矛盾子段（支持双方互换同时释放、不死锁），再按颜色重新分配并补齐无冲突未标部分；始终遵守点名硬约束与“一帧一号”。外观补空片段若次优余量 `< -0.10`（外观显著更像别人）则过滤。
+- **排除法收紧**（`identityFrames.ts` 的 `fillUnlabelledByElimination`）：仅在缺 1 人且清楚框数 = 人数时触发，要求空框脚点与该舞者前后 1.0 秒内**真实已知位置**（不含排除法补出的帧）的距离均不超过 `(0.20 + 1.20 × dt) × 人高`；缺 2 人及以上不补，补出结果不回写为后续帧的参考位置。
 
 ### 第 4、5 步细则（切队形与出结果）
 
@@ -85,8 +91,7 @@
    读入时丢掉，代码里已经没有这两个概念。
 2. **轨迹时代的字段还在。** `Choreography` 的 `bpm`、`beatMarkers`、`waveform`、`dancers`，
    `EditorState` 的 `segment`、`beat`、`editMode` 等只是为了旧 `.dance` 格式留着的常量，没有功能。
-3. **`src/cv/identity/` 不要顺手整理。** 它要和 Python 研究代码逐位一致（连浮点求和顺序都一样），
-   `tests/identityPort.test.ts` 用基准数据对照。只看 `index.ts` 的入口即可。
+3. **`src/cv/identity/` 区分冻结内核与产品合并层。** 冻结颜色内核（`prepare.ts`、`appearance.ts`、`anchors.ts`、`stitch.ts`、`combo.ts`、`ilp.ts`、`pipeline.ts`）仍与 Python 研究代码保持逐位一致，由 `tests/identityPort.test.ts` 基准对拍守护；产品侧的主模型跟踪（`tracker.ts`）、颜色纠错合并（`index.ts` 的 `mergeColourFallback`）与排除法收紧（`identityFrames.ts`）放开逐位约束，由 `tools/replay/identity/` 离线评测与指标测试守护。
 4. **取消分析有三个标记。** `runToken`（hook 内）、`requestId`（reducer 内）、`sourceRevision`（换视频时加一）。
    任何一个对不上，这次运行的结果都会被丢弃。
 5. **界面测试对 hook 的调用顺序敏感。** `tests/*.test.mjs` 里的假 React 按调用顺序给 `useState` 分配槽位，

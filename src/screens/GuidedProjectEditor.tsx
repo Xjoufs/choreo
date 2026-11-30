@@ -17,6 +17,7 @@ import PoseDebugBar from "../components/workflow/PoseDebugBar";
 import ProjectOverflowMenu from "../components/workflow/ProjectOverflowMenu";
 import ReviewStep from "../components/workflow/ReviewStep";
 import VideoStep from "../components/workflow/VideoStep";
+import { AnchorNamingScroll } from "../components/workflow/AnchorNamingPanel";
 import WorkflowProgress from "../components/workflow/WorkflowProgress";
 import {
   STUDIO_COLORS,
@@ -40,8 +41,8 @@ import { areValidCalibrationCorners } from "../utils/stageCoords";
 import { tx, txMark } from "../i18n/tx";
 import { displayFormationName, displayProjectTitle } from "../i18n/displayNames";
 
-/** 手动改过队形以后，对调编号只交换已有队形里两人的站位、不再重新切分后面的队形，所以进编辑之前提醒一次。 */
-const SWAP_BEFORE_EDIT = txMark("如果后面一整段编号串了，建议先用「对调两个编号」改好再手动编辑。手动编辑后仍可以对调，但只交换已有队形里两人的站位，不再重新切分后面的队形。");
+/** 手动改过的队形之后对调时不会被自动重算（只标待确认），所以进编辑之前提醒一次。 */
+const SWAP_BEFORE_EDIT = txMark("如果后面一整段编号串了，建议先用「对调」或「补点名」改好再手动编辑。手动改过的队形之后不会被自动重算，编号一变会标成待确认。");
 
 export default function GuidedProjectEditor() {
   const editorDispatch = useEditorDispatch();
@@ -65,6 +66,11 @@ export default function GuidedProjectEditor() {
   const [changingPeople, setChangingPeople] = useState(false);
   const [changePeopleError, setChangePeopleError] = useState<string | null>(null);
   const cancelNaming = async () => {
+    // 复核页补点名：取消就回复核页，原来的点名不受影响，不用问。
+    if (analysis.anchorNaming?.repair) {
+      analysis.cancel();
+      return;
+    }
     // 第 1 次点名、自己一个都没改过：直接退出，不问。
     if (analysis.namingIndex <= 1 && analysis.namingHistoryLength === 0) {
       analysis.cancel();
@@ -125,8 +131,10 @@ export default function GuidedProjectEditor() {
     analysisStatus: analysis.status,
     hasAnalysis: choreo.autoAnalysis !== null || choreo.analysisPreview !== null,
     hasFormations: choreo.choreography.formations.length > 0,
-    isPreparingVideo: isPreparingVideo || Boolean(analysis.anchorNaming) || Boolean(analysis.identityNotice),
+    // 复核页「此处补点名」不离开复核页：点名页盖在上面，复核页一直挂着，回来还停在原处（审查 41-7）。
+    isPreparingVideo: isPreparingVideo || Boolean(analysis.anchorNaming && !analysis.anchorNaming.repair) || Boolean(analysis.identityNotice),
   });
+  const repairNaming = analysis.anchorNaming?.repair ? analysis.anchorNaming : null;
 
   // 作品名：点标题就地改，回车或点别处保存；空名字不保存。
   const [titleDraft, setTitleDraft] = useState<string | null>(null);
@@ -362,7 +370,7 @@ export default function GuidedProjectEditor() {
 
     if (!areValidCalibrationCorners(nextPoints)) {
       // 只拒绝第 4 点，前 3 点留着（设计稿 M-04、R-17）。
-      setInputError(tx("校准没完成：第 4 点和前 3 点连起来交叉了，请重新点「左前」角，或撤销上一点。"));
+      setInputError(tx("地面没标好：第 4 点和前 3 点连起来交叉了，请重新点「左前」角，或撤销上一点。"));
       setCalibrationPoints(calibrationPoints);
       return;
     }
@@ -449,7 +457,7 @@ export default function GuidedProjectEditor() {
         <VideoStep
           anchorNaming={analysis.anchorNaming}
           onSkipNaming={analysis.skipNaming}
-          onChangeAnchor={analysis.changeAnchor}
+          onChangeAnchor={analysis.anchorNaming?.repair ? undefined : analysis.changeAnchor}
           onClearNaming={analysis.clearNaming}
           onSelectDancer={analysis.selectDancer}
           identityNotice={analysis.identityNotice}
@@ -457,9 +465,10 @@ export default function GuidedProjectEditor() {
           onPlaceNaming={analysis.placeNaming}
           onUndoNaming={analysis.undoNaming}
           onConfirmNamings={analysis.confirmNamings}
+          onFinishNamingsEarly={analysis.finishNamingsEarly}
           onCancelTargets={() => void cancelNaming()}
           expectedPeople={analysis.expectedPeople}
-          onChangePeople={() => { setChangePeopleError(null); setChangingPeople(true); }}
+          onChangePeople={analysis.anchorNaming?.repair ? undefined : () => { setChangePeopleError(null); setChangingPeople(true); }}
           analysisError={analysis.error}
           calibrationMode={calibrationMode}
           calibrationPoints={calibrationPoints}
@@ -507,7 +516,21 @@ export default function GuidedProjectEditor() {
           onBackToVideo={analysis.cancel}
         />
       ) : null}
+      {phase === "review" && repairNaming ? (
+        <AnchorNamingScroll
+          style={styles.repairNaming}
+          naming={repairNaming}
+          onPoint={analysis.placeNaming}
+          onUndo={analysis.undoNaming}
+          onSkip={analysis.skipNaming}
+          onClear={analysis.clearNaming}
+          onSelectDancer={analysis.selectDancer}
+          onConfirm={analysis.confirmNamings}
+          onCancel={() => analysis.cancel()}
+        />
+      ) : null}
       {phase === "review" ? (
+        <View style={[styles.reviewWrap, repairNaming && styles.hiddenStep]}>
         <ReviewStep
           pendingApplication={choreo.reviewSource === "preview" && choreo.analysisPreview !== null}
           onSelectReviewSource={(source) => choreoDispatch({ type: "SET_REVIEW_SOURCE", payload: source })}
@@ -520,6 +543,9 @@ export default function GuidedProjectEditor() {
           onPrepareVideo={() => setIsPreparingVideo(true)}
           onApplyAnalysis={analysis.apply}
           onSwapDancers={analysis.swapDancersFrom}
+          lastSwapKeptManual={analysis.lastSwapKeptManual}
+          onAddNamingAt={analysis.canAddNaming ? analysis.addNamingAt : undefined}
+          repairing={analysis.repairing}
           onSwapDancersInFormation={analysis.swapDancersInFormation}
           onUndoSwap={analysis.undoSwap}
           canUndoSwap={analysis.canUndoSwap}
@@ -548,6 +574,7 @@ export default function GuidedProjectEditor() {
           }}
           onRelinkVideo={() => void relinkVideo()}
         />
+        </View>
       ) : null}
       {/* 准备视频（拷贝到本机）期间整页挡一层，免得误点别的入口（设计稿 H-11、R-14）。 */}
       {isPickingVideo ? (
@@ -582,6 +609,9 @@ export default function GuidedProjectEditor() {
 }
 
 const styles = StyleSheet.create({
+  reviewWrap: { flex: 1 },
+  hiddenStep: { display: "none" },
+  repairNaming: { flex: 1 },
   busyOverlay: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(9,10,15,0.55)" },
   busyCard: { flexDirection: "row", alignItems: "center", gap: STUDIO_SPACE.sm, paddingHorizontal: STUDIO_SPACE.lg, paddingVertical: STUDIO_SPACE.md, borderRadius: 16, backgroundColor: STUDIO_COLORS.surface },
   busyText: { color: STUDIO_COLORS.text, fontSize: 14, fontWeight: "700" },
