@@ -13,7 +13,7 @@ import type { IdentityLabel, IdentityPrecheck } from "./identity";
 import type { VideoDetectionResult } from "../native/videoDetection";
 import type { StageCalibration } from "../types";
 import type { Formation, FormationReviewReason } from "../types/formation";
-import type { AutoFormationAnalysisRun, IdentityRunMeta, NativePoseAnalysisDiagnostics, NativePoseFrameDetection, NativePosePoint } from "../types/nativePose";
+import type { AutoFormationAnalysisRun, AutoFormationSegment, IdentityRunMeta, NativePoseAnalysisDiagnostics, NativePoseFrameDetection, NativePosePoint } from "../types/nativePose";
 import { type IdentityPrecheckTier } from "./precheckVerdict";
 import { IDENTITY_MIN_DETECTION_SCORE, buildIdentityPoseFrames, countLabelsBySource, fillUnlabelledByElimination } from "./identityFrames";
 import { columnFeet, estimateFootDepthError, frameMotionOf, maxHeldDancersFor, referenceHeights } from "./holdSegmentation";
@@ -183,6 +183,23 @@ export interface AssembleFormationRunOptions {
 }
 
 /**
+ * 返工 1：合并选胜者用的「这一段单独认形状」——在原始（合并前）结果上只对这一段跑 withRegularShapes，返回模板编号（认不出为 "free"）。
+ * 合并后的队形站位、名字、代表时刻都取胜者段本身；这里只决定谁当胜者。
+ */
+export function segmentShapeOf(rawRun: AutoFormationAnalysisRun): (segment: AutoFormationSegment) => string | undefined {
+  // withRegularShapes 对每个队形是各自独立 map 的（全局量只有排序后的帧、参考身高、地面估计和全片测量误差，与队形无关），
+  // 所以对整份原始结果算一次、按编号查表，和逐段单独算结果相同（审查第 2 轮 S1：逐段算每次都重做全局计算）。第一次要用时才算。
+  let table: Map<string, string | undefined> | undefined;
+  return (segment) => {
+    if (!table) {
+      table = new Map(withRegularShapes(rawRun).formations.map((formation) =>
+        [formation.formationId, formation.templateId ?? formation.shape ?? undefined]));
+    }
+    return table.get(segment.linkedFormationId);
+  };
+}
+
+/**
  * 第 4–5 步统一装配函数（R-06）：buildAnchoredAnalysisRun 与 rebuildWithSwap 共用，
  * 保证首次识别与对调编号重建采用完全一致的切分、站位与归整口径。
  */
@@ -216,6 +233,7 @@ export function assembleFormationRunFromFrames(
     maxFormations,
     motion,
     calibration: options.calibration,
+    shapeOf: segmentShapeOf(rawRun),
   });
   return withRegularShapes(mergedRun);
 }

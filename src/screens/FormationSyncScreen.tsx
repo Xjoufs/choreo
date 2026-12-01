@@ -290,7 +290,8 @@ export default function FormationSyncScreen() {
         style={[styles.caption, moment.phase !== "hold" && moment.phase !== "move" && styles.captionQuiet]}>
         {describeMoment(moment)}
       </Text>
-      <View>
+      {/* 舞台按父容器大小取边长（stageFit 是 flex: 1）：外面这层必须撑满，否则高度为 0、舞台整个不画（2026-11-28 起的 bug，主人 2026-12-01 在 iPad 上发现）。 */}
+      <View testID="sync-stage-wrap" style={styles.stageWrap}>
         <FormationMotionStage moment={moment} time={time} focusId={realPaths ? focusId : null}
           onFocus={realPaths ? setFocusId : undefined} />
         {/* 开关收进 … 菜单以后容易忘：开着的在舞台角上并排标一下。 */}
@@ -510,6 +511,7 @@ const styles = StyleSheet.create({
   panes: { flex: 1, minHeight: 0, gap: STUDIO_SPACE.xs },
   panesRow: { flexDirection: "row", gap: STUDIO_SPACE.md },
   half: { flex: 1, minHeight: 0, minWidth: 0, gap: STUDIO_SPACE.xxs },
+  stageWrap: { flex: 1, minHeight: 0, minWidth: 0 },
   videoBody: {
     flex: 1,
     minHeight: 0,

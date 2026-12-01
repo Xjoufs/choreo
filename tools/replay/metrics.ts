@@ -67,6 +67,41 @@ export interface ReplayMetrics {
     totalCount: number;
     ratio: number;
   };
+  /**
+   * 代表时刻落在换位过程里的段数（2026-12-01，ITZY 第 0 步）：代表时刻离段首尾 < 0.5 秒（只在采样间隔 < 0.5 秒时检查），
+   * 或代表时刻前 0.5 秒与后 0.5 秒的中位脚点之间有两人明确互换左右（各自相差 > ORDER_MARGIN 个人高）。纵队段不查左右。
+   */
+  repInTransition?: {
+    count: number;
+    times: number[];
+  };
+}
+
+/** 人眼真值（.workflow/itzy-review/itzy-holds-truth.json 的格式）。 */
+export interface HoldTruth {
+  toleranceSeconds?: number;
+  holds: Array<{
+    id: string;
+    start: number;
+    end: number;
+    order: string | null;
+    confidence: "high" | "medium";
+    section?: string;
+  }>;
+  duplicatePairs?: Array<{ id: string; times: number[] }>;
+}
+
+export interface TruthMetrics {
+  /** 高把握站定时段里，有队形代表时刻落入（±容差）的比例。 */
+  holdRecall: { hit: number; total: number; ratio: number; missed: string[] };
+  /** 同上，只看改前漏切的 C 节时段。 */
+  missedHoldRecall: { hit: number; total: number; ratio: number; missed: string[] };
+  /** 代表时刻不落在任何人眼站定时段（±容差）里的队形数。 */
+  spuriousHolds: { count: number; times: number[] };
+  /** 代表时刻 ±0.5 秒中位脚点的左右顺序与真值一致的比例（只比两边都有的编号）。 */
+  orderMatch: { matched: number; total: number; ratio: number; mismatches: Array<{ time: number; got: string; want: string }> };
+  /** 已知重复对是否落进同一个队形段。 */
+  duplicatePairsMerged: { merged: number; total: number; unmerged: string[] };
 }
 
 export interface ReplayReport {
@@ -77,6 +112,8 @@ export interface ReplayReport {
   durationSeconds: number;
   segments: ReplaySegmentSummary[];
   metrics: ReplayMetrics;
+  /** 传了 --truth 时的人眼真值指标。 */
+  truthMetrics?: TruthMetrics;
 }
 
 export interface ComputeMetricsInput {
@@ -95,6 +132,10 @@ const HEALTHY_POSTURE_RATIO = 0.8;
 const STACK_EMERGE_WINDOW_SECONDS = 2;
 const STACK_EMERGE_LINE_DISTANCE = 0.6;
 const STACK_EMERGE_MIN_DANCERS = 2;
+/** repInTransition：代表时刻离段首尾的最小距离、左右顺序比较的半窗（秒）与明确互换左右的门槛（人高，同 holdSegmentation ORDER_MARGIN）。 */
+const REP_EDGE_SECONDS = 0.5;
+const REP_ORDER_HALF_WINDOW = 0.5;
+const REP_ORDER_MARGIN = 0.15;
 
 function sampleStepOf(sorted: NativePoseFrameDetection[]): number {
   const steps: number[] = [];
@@ -164,6 +205,131 @@ function frameBoxCount(frame: NativePoseFrameDetection): number {
   );
   if (strongCandidates.length > 0) return strongCandidates.length;
   return frame.persons.filter((person) => person.targetDancerId !== undefined).length;
+}
+
+/** 时间窗 [t0, t1] 里每位舞者的中位脚点 x（按中位参考人高归一）；样本 < minSamples 的人不算。 */
+export function medianFootXInWindow(
+  sorted: NativePoseFrameDetection[],
+  tall: ReturnType<typeof referenceHeights>,
+  t0: number,
+  t1: number,
+  minSamples = 2,
+): Map<number, number> {
+  const xs = new Map<number, number[]>();
+  const hs: number[] = [];
+  for (const frame of sorted) {
+    if (frame.timestamp < t0 - 1e-6 || frame.timestamp > t1 + 1e-6) continue;
+    for (const person of frame.persons) {
+      if (person.targetDancerId === undefined) continue;
+      xs.set(person.targetDancerId, [...(xs.get(person.targetDancerId) ?? []), person.footPoint.x]);
+      const h = tall.get(frame)?.get(person.targetDancerId) ?? person.bbox.y2 - person.bbox.y1;
+      if (h > 0) hs.push(h);
+    }
+  }
+  const out = new Map<number, number>();
+  const height = hs.length > 0 ? median(hs) : 0;
+  if (!(height > 0)) return out;
+  for (const [id, list] of xs) {
+    if (list.length >= minSamples) out.set(id, median(list) / height);
+  }
+  return out;
+}
+
+function hasClearSideSwap(a: Map<number, number>, b: Map<number, number>, margin: number): boolean {
+  const ids = [...a.keys()].filter((id) => b.has(id));
+  for (let i = 0; i < ids.length; i += 1) {
+    for (let j = i + 1; j < ids.length; j += 1) {
+      const da = a.get(ids[i])! - a.get(ids[j])!;
+      const db = b.get(ids[i])! - b.get(ids[j])!;
+      if (Math.abs(da) > margin && Math.abs(db) > margin && da * db < 0) return true;
+    }
+  }
+  return false;
+}
+
+function orderKeyOf(positions: Map<number, number>): string {
+  return [...positions].sort((x, y) => x[1] - y[1]).map(([id]) => String(id)).join("");
+}
+
+/** 代表时刻落在换位过程里的段（见 ReplayMetrics.repInTransition）。 */
+export function representativesInTransition(
+  sortedFrames: NativePoseFrameDetection[],
+  segments: ReadonlyArray<Pick<AutoFormationSegment, "startTime" | "endTime" | "representativeTime" | "stacked" | "holdSource">>,
+): number[] {
+  const tall = referenceHeights(sortedFrames);
+  const step = sampleStepOf(sortedFrames);
+  const out: number[] = [];
+  for (const seg of segments) {
+    const t = seg.representativeTime;
+    const nearEdge = step < 0.5 &&
+      (t - seg.startTime < REP_EDGE_SECONDS - 1e-6 || seg.endTime - t < REP_EDGE_SECONDS - 1e-6);
+    let swapped = false;
+    if (!seg.stacked && seg.holdSource !== "stack") {
+      const minSamples = step < 0.5 ? 2 : 1;
+      const before = medianFootXInWindow(sortedFrames, tall, t - REP_ORDER_HALF_WINDOW, t, minSamples);
+      const after = medianFootXInWindow(sortedFrames, tall, t, t + REP_ORDER_HALF_WINDOW, minSamples);
+      swapped = hasClearSideSwap(before, after, REP_ORDER_MARGIN);
+    }
+    if (nearEdge || swapped) out.push(round2(t));
+  }
+  return out;
+}
+
+/** 按人眼真值算 holdRecall / spuriousHolds / orderMatch / 重复对合并（2026-12-01，ITZY 第 0 步）。 */
+export function computeTruthMetrics(
+  frames: NativePoseFrameDetection[],
+  segments: ReadonlyArray<Pick<AutoFormationSegment, "startTime" | "endTime" | "representativeTime" | "stacked">>,
+  truth: HoldTruth,
+): TruthMetrics {
+  const sortedFrames = [...frames].sort((a, b) => a.timestamp - b.timestamp);
+  const tall = referenceHeights(sortedFrames);
+  const tol = truth.toleranceSeconds ?? 1.5;
+  type Hold = HoldTruth["holds"][number];
+  const inHold = (t: number, hold: Hold) => t >= hold.start - tol - 1e-6 && t <= hold.end + tol + 1e-6;
+  const reps = segments.map((seg) => seg.representativeTime);
+
+  const recallOf = (holds: Hold[]) => {
+    const missed = holds.filter((hold) => !reps.some((t) => inHold(t, hold))).map((hold) => hold.id);
+    const hit = holds.length - missed.length;
+    return { hit, total: holds.length, ratio: holds.length > 0 ? round3(hit / holds.length) : 1, missed };
+  };
+  const high = truth.holds.filter((hold) => hold.confidence === "high");
+  const holdRecall = recallOf(high);
+  const missedHoldRecall = recallOf(high.filter((hold) => hold.section === "C"));
+
+  const spuriousTimes = reps.filter((t) => !truth.holds.some((hold) => inHold(t, hold))).map(round2);
+
+  let matched = 0;
+  let total = 0;
+  const mismatches: Array<{ time: number; got: string; want: string }> = [];
+  for (const seg of segments) {
+    if (seg.stacked) continue;
+    const t = seg.representativeTime;
+    // 落在多个时段的容差带里时，取离得最近的那个（时段内为 0）。
+    const dist = (hold: Hold) => Math.max(0, hold.start - t, t - hold.end);
+    const candidates = truth.holds.filter((hold) => inHold(t, hold)).sort((a, b) => dist(a) - dist(b));
+    const hold = candidates[0];
+    if (!hold || !hold.order) continue;
+    const got = orderKeyOf(medianFootXInWindow(sortedFrames, tall, t - 0.5, t + 0.5, 1));
+    const common = new Set(got.split("").filter((id) => hold.order!.includes(id)));
+    const gotCommon = got.split("").filter((id) => common.has(id)).join("");
+    const wantCommon = hold.order.split("").filter((id) => common.has(id)).join("");
+    total += 1;
+    if (common.size >= 2 && gotCommon === wantCommon) matched += 1;
+    else mismatches.push({ time: round2(t), got, want: hold.order });
+  }
+
+  const pairs = truth.duplicatePairs ?? [];
+  const unmerged = pairs.filter((pair) => !segments.some((seg) =>
+    pair.times.every((t) => t >= seg.startTime - 0.05 && t <= seg.endTime + 0.05))).map((pair) => pair.id);
+
+  return {
+    holdRecall,
+    missedHoldRecall,
+    spuriousHolds: { count: spuriousTimes.length, times: spuriousTimes },
+    orderMatch: { matched, total, ratio: total > 0 ? round3(matched / total) : 1, mismatches },
+    duplicatePairsMerged: { merged: pairs.length - unmerged.length, total: pairs.length, unmerged },
+  };
 }
 
 export function computeReplayMetrics(input: ComputeMetricsInput): ReplayMetrics {
@@ -428,6 +594,10 @@ export function computeReplayMetrics(input: ComputeMetricsInput): ReplayMetrics 
     fakeStacks,
     regularizeShift,
     representativePostureHealth,
+    repInTransition: (() => {
+      const times = representativesInTransition(sortedFrames, segments);
+      return { count: times.length, times };
+    })(),
   };
 }
 
@@ -521,7 +691,29 @@ export function formatReplayComparisonTable(current: ReplayReport, baseline?: Re
       b ? `${b.regularizeShift.maxDancerShift} / ${b.regularizeShift.freeCount}/${b.formationCount} (${pct(b.regularizeShift.freeRatio)})` : "-",
       `${m.regularizeShift.maxDancerShift} / ${m.regularizeShift.freeCount}/${m.formationCount} (${pct(m.regularizeShift.freeRatio)})`,
     ],
+    [
+      "repInTransition (离边 <0.5s 或 ±0.5s 换左右)",
+      b?.repInTransition ? `${b.repInTransition.count} [${b.repInTransition.times.join(", ")}]` : "-",
+      m.repInTransition ? `${m.repInTransition.count} [${m.repInTransition.times.join(", ")}]` : "-",
+    ],
   ];
+  const t = current.truthMetrics;
+  const bt = baseline?.truthMetrics;
+  if (t) {
+    const ratio = (x: { hit: number; total: number; ratio: number; missed: string[] }) =>
+      `${x.hit}/${x.total} (${pct(x.ratio)})${x.missed.length ? ` 漏 ${x.missed.join(",")}` : ""}`;
+    rows.push(
+      ["holdRecall（高把握，全部）", bt ? ratio(bt.holdRecall) : "-", ratio(t.holdRecall)],
+      ["holdRecall（高把握，改前漏切的 C 节）", bt ? ratio(bt.missedHoldRecall) : "-", ratio(t.missedHoldRecall)],
+      ["spuriousHolds（不在任何人眼时段）", bt ? `${bt.spuriousHolds.count} [${bt.spuriousHolds.times.join(", ")}]` : "-",
+        `${t.spuriousHolds.count} [${t.spuriousHolds.times.join(", ")}]`],
+      ["orderMatch", bt ? `${bt.orderMatch.matched}/${bt.orderMatch.total} (${pct(bt.orderMatch.ratio)})` : "-",
+        `${t.orderMatch.matched}/${t.orderMatch.total} (${pct(t.orderMatch.ratio)})` +
+        (t.orderMatch.mismatches.length ? ` 不符 ${t.orderMatch.mismatches.map((x) => `${x.time}s:${x.got}≠${x.want}`).join(" ")}` : "")],
+      ["重复对合并", bt ? `${bt.duplicatePairsMerged.merged}/${bt.duplicatePairsMerged.total}` : "-",
+        `${t.duplicatePairsMerged.merged}/${t.duplicatePairsMerged.total}${t.duplicatePairsMerged.unmerged.length ? ` 未合并 ${t.duplicatePairsMerged.unmerged.join(",")}` : ""}`],
+    );
+  }
 
   const lines = [
     `| 指标 | 改前 (baseline) | 改后 (current) |`,

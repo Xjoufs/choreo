@@ -428,3 +428,26 @@ test("manual projects (no detected positions, no frames) keep only the mirror sw
   assert.equal(switches.length, 1, `only mirror, got ${switches}`);
   assert.match(switches[0], /镜像/);
 });
+
+// 2026-12-01 主人在 iPad 上发现同步播放的舞台是空的：舞台按父容器取边长（stageFit flex: 1），
+// 2026-11-28 给它套了一层没有大小的 View，高度为 0，舞台整个不画。测试里没有真排版，所以检查这条链上每层都撑满。
+test("every container between the stage pane and the stage stretches, so the stage gets a size", () => {
+  for (const layout of [PHONE, IPAD_LANDSCAPE]) {
+    const h = harness(project({ videoInfo: video, videoStatus: "loaded" }), {}, layout);
+    const tree = h.render();
+    const chain = [];
+    const walk = (node, trail) => {
+      if (!node || typeof node !== "object") return false;
+      if (Array.isArray(node)) return node.some((child) => walk(child, trail));
+      if (node.type === "FormationMotionStage") { chain.push(...trail); return true; }
+      return walk(node.props?.children, [...trail, node]);
+    };
+    walk(tree, []);
+    const half = chain.findIndex((node) => node.type === "View" && [node.props.style].flat(Infinity).some((style) => style && style.flex === 1 && style.gap !== undefined));
+    assert.ok(half >= 0, "found the stage pane");
+    for (const node of chain.slice(half + 1)) {
+      const styles = [node.props.style].flat(Infinity).filter(Boolean);
+      assert.ok(styles.some((style) => style.flex === 1), `${node.type} ${node.props.testID ?? ""} between the pane and the stage must stretch (flex: 1)`);
+    }
+  }
+});

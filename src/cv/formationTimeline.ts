@@ -212,6 +212,9 @@ export function easeInOut(t: number): number {
   return k * k * (3 - 2 * k);
 }
 
+/** 时刻比较的容差（秒）。 */
+export const TIME_EPSILON = 1e-3;
+
 /**
  * 时刻 t 舞台上每个人在哪。给了真实轨迹（realTrajectories.buildTrajectories；镜像时先 mirrorTrajectories）时，
  * 有轨迹的过渡整段都是换位、人按轨迹走；某人退回直线时他按原来的「最后 3 秒直线换位」走。不给时与原来完全一样。
@@ -220,7 +223,11 @@ export function stageAtTime(timeline: TimelineBlock[], time: number, trajectorie
   if (timeline.length === 0) {
     return { phase: "empty", dancers: [], block: null, next: null, progress: 0, moves: [] };
   }
-  const t = Number.isFinite(time) ? time : 0;
+  // 视频播放器报的时刻有浮点误差（31.0999999 对 31.1）：差不到 1 毫秒的算同一刻，
+  // 否则停在一个队形自己的时刻上会被说成"正在换位，下面仍是上一个队形"（主人 2026-12-01 截图）。
+  const raw = Number.isFinite(time) ? time : 0;
+  const snapped = timeline.find((block) => Math.abs(block.start - raw) < TIME_EPSILON || Math.abs(block.end - raw) < TIME_EPSILON);
+  const t = snapped ? (Math.abs(snapped.start - raw) < TIME_EPSILON ? snapped.start : snapped.end) : raw;
   const still = (phase: StageMoment["phase"], shown: TimelineBlock, block: TimelineBlock | null, next: TimelineBlock | null): StageMoment =>
     ({ phase, dancers: shown.dancers, block, next, progress: 0, moves: [] });
   const first = timeline[0];

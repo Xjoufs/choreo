@@ -130,7 +130,7 @@ function findRepoRoot(): string {
   return process.cwd();
 }
 
-function loadDevFixture(asset: string, repoRoot: string): {
+export function loadDevFixture(asset: string, repoRoot: string): {
   fixture: AnyJson;
   frames: IdentityRawFrame[];
   detection: VideoDetectionResult;

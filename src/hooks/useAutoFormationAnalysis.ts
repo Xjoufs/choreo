@@ -317,6 +317,20 @@ function normalizeBoxes(
   }));
 }
 
+/** 这一步对调 / 补点名还能不能撤：之后作品又被改过（存此刻、确认、编辑），或结果已经换掉，就不能了。 */
+function swapUndoStillApplies(
+  last: { kind: "preview" | "applied" | "direct"; after: AutoFormationAnalysisRun; past?: number } | undefined,
+  current: { formationEditHistoryPast: unknown[]; autoAnalysis: AutoFormationAnalysisRun | null; analysisPreview: AutoFormationAnalysisRun | null },
+): boolean {
+  if (!last) return false;
+  if (last.kind === "preview") return current.analysisPreview === last.after;
+  if (last.past !== undefined && current.formationEditHistoryPast.length !== last.past) return false;
+  if (current.autoAnalysis?.identity !== last.after.identity) return false;
+  // 和 undoSwap 的 applied 分支同口径（审查 2026-12-01 建议 7）。
+  return last.kind !== "applied" || (current.autoAnalysis?.processedAt === last.after.processedAt &&
+    current.autoAnalysis?.identity?.corrections.length === last.after.identity?.corrections.length);
+}
+
 export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   const { state: choreo, dispatch } = useChoreography();
   const [localStatus, setLocalStatus] = useState<AutoAnalysisStatus>("idle");
@@ -1204,14 +1218,14 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     setSwapUndoCount(swapUndoRef.current.length);
     return true;
   }, [dispatch]);
+  // 撤销按钮只在这一步还能撤时出现：之后又存了此刻、确认、编辑过，点了只会说"不能撤销了"（主人 2026-12-01 截图）。
   const undoSwap = useCallback(() => {
     const last = swapUndoRef.current[swapUndoRef.current.length - 1];
     const current = latestState.current;
     if (!last) return false;
     swapUndoRef.current = swapUndoRef.current.slice(0, -1);
     setSwapUndoCount(swapUndoRef.current.length);
-    if (last.kind !== "preview" && last.past !== undefined && (current.formationEditHistoryPast.length !== last.past ||
-      current.autoAnalysis?.identity !== last.after.identity)) return false;
+    if (!swapUndoStillApplies(last, current)) return false;
     if (last.kind === "direct") {
       dispatch({ type: "UNDO_FORMATION_EDIT" });
       return true;
@@ -1436,5 +1450,5 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     swapDancersFrom,
     lastSwapKeptManual,
     swapDancersInFormation,
-    undoSwap, canUndoSwap: swapUndoCount > 0 };
+    undoSwap, canUndoSwap: swapUndoCount > 0 && swapUndoStillApplies(swapUndoRef.current[swapUndoRef.current.length - 1], choreo) };
 }

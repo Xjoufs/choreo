@@ -265,3 +265,16 @@ test("the review page says so when the video is not on a formation, and stays qu
   assert.match(describePlayheadAway(stageAtTime(timeline, 50)) ?? "", /最后一个队形.*之后/);
   assert.equal(describePlayheadAway(stageAtTime([], 5)), null);
 });
+
+// 主人 2026-12-01 截图：停在「新队形 0:31」上（播放器报 31.099999999674），却显示"正在换位，下面仍是队形 5"。
+test("a playhead a hair before a formation's own time counts as that formation, not a move into it", () => {
+  const formations = [
+    { formationId: "a", name: "队形 5", videoTime: 24.3, dancers: [{ id: 1, name: "1", x: 20, y: 50 }], isAIGenerated: true, isManuallyEdited: false },
+    { formationId: "b", name: "新队形 0:31", videoTime: 31.1, dancers: [{ id: 1, name: "1", x: 60, y: 50 }], isAIGenerated: true, isManuallyEdited: true },
+  ] as Formation[];
+  const timeline = buildFormationTimeline(formations, [{ linkedFormationId: "a", startTime: 22.9, endTime: 25.8 }] as never);
+  const moment = stageAtTime(timeline, 31.099999999674036);
+  assert.equal(moment.phase, "hold");
+  assert.equal(moment.block?.formationId, "b");
+  assert.equal(describePlayheadAway(moment), null);
+});

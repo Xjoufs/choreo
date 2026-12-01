@@ -3,14 +3,15 @@
  * 输出每段详情与全部指标；传 --baseline 时打印改前 / 改后对照表。
  *
  * 用法：
- *   npm.cmd run replay:dance -- <path/to/file.dance> [--out <report.json>] [--baseline <baseline.json>]
+ *   npm.cmd run replay:dance -- <path/to/file.dance> [--out <report.json>] [--baseline <baseline.json>] [--truth <truth.json>]
+ *   --truth：人眼站定时段真值（如 .workflow/itzy-review/itzy-holds-truth.json），额外输出 holdRecall / spuriousHolds / orderMatch / 重复对合并。
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { buildAutoFormationAnalysisRun, mergeSimilarNeighbours } from "../../src/cv/autoFormationAnalysis";
 import { frameMotionOf, maxHeldDancersFor } from "../../src/cv/holdSegmentation";
-import { MAX_FORMATIONS, withRegularShapes } from "../../src/cv/identityAnalysis";
+import { MAX_FORMATIONS, segmentShapeOf, withRegularShapes } from "../../src/cv/identityAnalysis";
 import { IDENTITY_MIN_DETECTION_SCORE } from "../../src/cv/identityFrames";
 import type { StageCalibration } from "../../src/types";
 import type { AutoFormationAnalysisRun } from "../../src/types/nativePose";
@@ -18,8 +19,10 @@ import { round2 } from "../../src/utils/collections";
 import {
   buildReplaySegments,
   computeReplayMetrics,
+  computeTruthMetrics,
   formatReplayComparisonTable,
   type HoldSource,
+  type HoldTruth,
   type ReplayReport,
 } from "./metrics";
 
@@ -29,24 +32,27 @@ interface DanceFileLike {
   analysisPreview?: AutoFormationAnalysisRun | null;
 }
 
-function parseArgs(argv: string[]): { inputPath: string; outPath?: string; baselinePath?: string } {
+function parseArgs(argv: string[]): { inputPath: string; outPath?: string; baselinePath?: string; truthPath?: string } {
   let inputPath = "";
   let outPath: string | undefined;
   let baselinePath: string | undefined;
+  let truthPath: string | undefined;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--out" && i + 1 < argv.length) {
       outPath = argv[++i];
     } else if (arg === "--baseline" && i + 1 < argv.length) {
       baselinePath = argv[++i];
+    } else if (arg === "--truth" && i + 1 < argv.length) {
+      truthPath = argv[++i];
     } else if (!arg.startsWith("--") && !inputPath) {
       inputPath = arg;
     }
   }
   if (!inputPath) {
-    throw new Error("Usage: npm.cmd run replay:dance -- <.dance> [--out <json>] [--baseline <json>]");
+    throw new Error("Usage: npm.cmd run replay:dance -- <.dance> [--out <json>] [--baseline <json>] [--truth <json>]");
   }
-  return { inputPath, outPath, baselinePath };
+  return { inputPath, outPath, baselinePath, truthPath };
 }
 
 export interface ReplayedRun {
@@ -93,12 +99,13 @@ export function replayRunOf(inputPath: string): ReplayedRun {
     maxFormations: MAX_FORMATIONS,
     motion,
     calibration,
+    shapeOf: segmentShapeOf(rawRun),
   });
   const regularizedRun = withRegularShapes(mergedRun);
   return { frames, calibration, motion, mergedRun, regularizedRun };
 }
 
-export function replayDanceFile(inputPath: string): ReplayReport {
+export function replayDanceFile(inputPath: string, truth?: HoldTruth): ReplayReport {
   const { frames, motion, mergedRun, regularizedRun } = replayRunOf(inputPath);
   const expectedPeople = regularizedRun.expectedPeople;
   const sampleFps = regularizedRun.sampleFps;
@@ -136,12 +143,14 @@ export function replayDanceFile(inputPath: string): ReplayReport {
     durationSeconds,
     segments,
     metrics,
+    ...(truth ? { truthMetrics: computeTruthMetrics(frames, regularizedRun.segments, truth) } : {}),
   };
 }
 
 function main(): void {
-  const { inputPath, outPath, baselinePath } = parseArgs(process.argv.slice(2));
-  const report = replayDanceFile(inputPath);
+  const { inputPath, outPath, baselinePath, truthPath } = parseArgs(process.argv.slice(2));
+  const truth = truthPath ? (JSON.parse(fs.readFileSync(truthPath, "utf8")) as HoldTruth) : undefined;
+  const report = replayDanceFile(inputPath, truth);
   const baseline = baselinePath
     ? (JSON.parse(fs.readFileSync(baselinePath, "utf8")) as ReplayReport)
     : undefined;
