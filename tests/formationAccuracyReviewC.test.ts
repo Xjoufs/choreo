@@ -548,7 +548,7 @@ test("C-07b: relativeDepths / groundDepths exclude occluded frames in positionFr
       standing: true,
     }),
   });
-  const reg = withRegularShapes(raw);
+  const reg = withRegularShapes(raw, undefined, null);
   assert.equal(reg.formations.length, 1);
   assert.deepEqual(reg.formations[0].shapeRows, [1, 4], `occluded frames must not flatten front-1 back-4 into a single row; got ${JSON.stringify(reg.formations[0].shapeRows)}`);
 });

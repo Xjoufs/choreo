@@ -99,9 +99,9 @@ export function replayRunOf(inputPath: string): ReplayedRun {
     maxFormations: MAX_FORMATIONS,
     motion,
     calibration,
-    shapeOf: segmentShapeOf(rawRun),
+    shapeOf: segmentShapeOf(rawRun, calibration),
   });
-  const regularizedRun = withRegularShapes(mergedRun);
+  const regularizedRun = withRegularShapes(mergedRun, undefined, calibration);
   return { frames, calibration, motion, mergedRun, regularizedRun };
 }
 

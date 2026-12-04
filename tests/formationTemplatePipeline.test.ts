@@ -43,7 +43,7 @@ const F2 = dancers([[26.69, 40.19], [38.18, 31.11], [62.64, 32.27], [76.51, 41.6
 const SCATTER = dancers([[10, 10], [80, 25], [45, 50], [15, 85], [90, 65]]);
 
 test("withRegularShapes：先存原始站位 rawDancers，再写吸附后的 dancers、templateId 和形状名", () => {
-  const out = withRegularShapes(runWith([{ id: "a", dancers: F8 }]));
+  const out = withRegularShapes(runWith([{ id: "a", dancers: F8 }]), undefined, null);
   const formation = out.formations[0];
   assert.deepEqual(formation.rawDancers?.map((d) => [d.id, d.x, d.y]), F8.map((d) => [d.id, d.x, d.y]));
   assert.equal(formation.templateId, "rows-3-2");
@@ -57,7 +57,7 @@ test("队形 7（1 人丢失）、队形 2（4 人蹲姿，有把握的人少）
   const out = withRegularShapes(runWith([
     { id: "seven", dancers: F7 },
     { id: "two", dancers: F2, reasons: [{ kind: "posture", dancerIds: [1, 2, 3, 4], whole: true, wholeDancerIds: [1, 2, 3, 4] }] },
-  ]));
+  ]), undefined, null);
   for (const formation of out.formations) {
     assert.equal(formation.templateId, "rows-3-2", formation.formationId);
     const front = formation.dancers.filter((d) => d.y === 61).map((d) => d.x).sort((a, b) => a - b);
@@ -68,7 +68,7 @@ test("队形 7（1 人丢失）、队形 2（4 人蹲姿，有把握的人少）
 });
 
 test("最好的模板也不像：dancers 保持原始站位，标「形状待确认」（shape 原因，优先级最低）", () => {
-  const out = withRegularShapes(runWith([{ id: "s", dancers: SCATTER }]));
+  const out = withRegularShapes(runWith([{ id: "s", dancers: SCATTER }]), undefined, null);
   const formation = out.formations[0];
   assert.equal(formation.shape, "free");
   assert.equal(formation.templateId, "free");
@@ -82,7 +82,7 @@ test("最好的模板也不像：dancers 保持原始站位，标「形状待确
 
 test("一路纵队：仍按前后顺序排成标准一列（居中 x = 50），并保留原始站位", () => {
   const column = dancers([[48, 30], [51, 50], [49, 70]]);
-  const out = withRegularShapes(runWith([{ id: "c", dancers: column, stacked: true }]));
+  const out = withRegularShapes(runWith([{ id: "c", dancers: column, stacked: true }]), undefined, null);
   const formation = out.formations[0];
   assert.equal(formation.shape, "column");
   assert.equal(formation.templateId, "column-3");
@@ -91,7 +91,7 @@ test("一路纵队：仍按前后顺序排成标准一列（居中 x = 50），�
 });
 
 test("对调 / 改名改色：两套站位同步", () => {
-  const run = withRegularShapes(runWith([{ id: "a", dancers: F8 }]));
+  const run = withRegularShapes(runWith([{ id: "a", dancers: F8 }]), undefined, null);
   const swapped = swapInFormation(run, "a", 1, 3);
   const formation = swapped.formations[0];
   const rawOf = (id: number) => formation.rawDancers!.find((d) => d.id === id)!;
@@ -104,7 +104,7 @@ test("对调 / 改名改色：两套站位同步", () => {
 });
 
 test("手动改站位：只重新认形状、改自动名，不吸附，原始站位留作参考", () => {
-  const run = withRegularShapes(runWith([{ id: "a", dancers: F8 }]));
+  const run = withRegularShapes(runWith([{ id: "a", dancers: F8 }]), undefined, null);
   const moved = run.formations[0].dancers.map((d) => ({ ...d, x: d.x + 1 }));
   const edited = withShapeOfDancers(run.formations[0], moved);
   assert.deepEqual(edited.dancers.map((d) => d.x), moved.map((d) => d.x));

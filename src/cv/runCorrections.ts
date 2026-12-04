@@ -760,7 +760,7 @@ function formationFromMoment(
     frameMotion: () => ({ hold: 0, calmness: 0 }),
     // 位置用整段识别的地面透视和比例尺，和已有的队形对得上。
     groundFrames: run.frames,
-  }), run.frames);
+  }), run.frames, calibration ?? null);
   const made = mini.formations[0];
   if (!made || !mini.segments[0]) return { failure: "not-everyone-visible" };
   const key = Math.round(frame.timestamp * 100);

@@ -191,6 +191,57 @@ export function calibratedVideoToStage(
   return applyHomography({ x: videoX, y: videoY }, H);
 }
 
+interface CalibrationProjection { H: number[]; sign: 1 | -1 }
+// 按对象缓存，同时记下算的时候的内容：对象被原地改过（角点、目标区、是否已标定）就重算（审查 47 建议 2）。
+const projectionCache = new WeakMap<StageCalibration, { key: string; made: CalibrationProjection | null }>();
+
+function projectionOf(calibration: StageCalibration): CalibrationProjection | null {
+  const key = JSON.stringify([calibration.calibrated, calibration.corners, calibration.targetRect ?? null]);
+  const cached = projectionCache.get(calibration);
+  if (cached && cached.key === key) return cached.made;
+  let made: CalibrationProjection | null = null;
+  if (calibration.calibrated && areValidCalibrationCorners(calibration.corners)) {
+    const target = calibration.targetRect ?? [
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+      { x: 100, y: 100 },
+      { x: 0, y: 100 },
+    ];
+    const H = solveHomography(calibration.corners, target);
+    if (H) {
+      const ws = calibration.corners.map((corner) => H[6] * corner.x + H[7] * corner.y + H[8]);
+      if (ws.every((w) => w > 1e-9)) made = { H, sign: 1 };
+      else if (ws.every((w) => w < -1e-9)) made = { H, sign: -1 };
+    }
+  }
+  projectionCache.set(calibration, { key, made });
+  return made;
+}
+
+/**
+ * 不夹边的标定投影，只给模板配准这类几何判断用（存储和显示仍用夹在 0–100 的站位）。
+ * 点落在标定地面的消失线上或另一侧时（分母接近 0 或与四个角异号）投影没有意义：
+ * 远处的点会算成几千格，越过消失线还会前后翻转。这时返回 null，调用方退回夹边站位。
+ * 没有有效手动标定时也返回 null。
+ */
+export function calibratedStageProjection(
+  videoX: number,
+  videoY: number,
+  calibration: StageCalibration | null,
+): StagePoint | null {
+  if (!calibration || !Number.isFinite(videoX) || !Number.isFinite(videoY)) return null;
+  const projection = projectionOf(calibration);
+  if (!projection) return null;
+  const { H, sign } = projection;
+  const w = H[6] * videoX + H[7] * videoY + H[8];
+  if (!(w * sign > 1e-9)) return null;
+  const x = (H[0] * videoX + H[1] * videoY + H[2]) / w;
+  const y = (H[3] * videoX + H[4] * videoY + H[5]) / w;
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  // + 0：把 -0 规整成 0。
+  return { x: Math.round(x * 100) / 100 + 0, y: Math.round(y * 100) / 100 + 0 };
+}
+
 /**
  * 将视频像素坐标转换为舞台 0-100 坐标。
  * 统一入口：校准完成时使用四点透视变换，否则使用线性缩放降级。

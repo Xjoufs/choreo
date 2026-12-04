@@ -80,8 +80,22 @@ const rmsOf = (residuals: number[]) => Math.sqrt(mean(residuals.map((value) => v
  * 一排三个人里，站在中间（按左右）的那位比两边的人都靠前（或都靠后）至少这么多（按人高归一），
  * 就把他单独算一排：2-1-2 里中间那个人常常只比后排靠前一点点。
  * 来自 2026-11-12 真机视频的队形 4（0.026 / 0.036）；第二段视频 45 秒靠前的是边上的人，不受影响。
+ * 合成方案第 3 步（2026-12-02）：随本段相邻主排间距按 MIDDLE_FORWARD_ROW_GAP_RATIO 缩放，
+ * 并通过 ±ROW_HYSTERESIS 迟滞让「拆 / 不拆」共同交给模板配准决定，避免大排距下轻微前后脚被误拆。
+ * 返工后（2026-12-02）2-1-2 要中间明显突出：2026-11-12 队形 4 那种只略靠前（约排距的 24%）的按前 2 后 3 认，见 tests/formationShape.test.ts。
  */
-const MIDDLE_FORWARD = 0.02;
+export const MIDDLE_FORWARD = 0.02;
+/**
+ * 中间一人单独成排的最小偏移与相邻主排总间距之比（参考间距按该排左右外侧两人均值到相邻排均值算，
+ * 避免中间人自身偏移压小参考间距）：≥ 0.45 才算明显突出（2-1-2），略靠前（25%–33%）仍保持两排。
+ */
+export const MIDDLE_FORWARD_ROW_GAP_RATIO = 0.45;
+/** 分排迟滞带：间隔落在门槛 ±40% 以内时标为「排位模糊」，两种分法共同交给模板配准决定。 */
+export const ROW_HYSTERESIS = 0.4;
+/** 主分排已能确有把握吸附时，迟滞备选只有在 RMS 至少再降这么多时才允许替换原结果（避免把原本对的两排换坏）。 */
+export const HYSTERESIS_SWITCH_RMS_MARGIN = 0.04;
+/** 一次最多展开的模糊间隔数（按离门槛最近排序），避免多处模糊时组合爆炸抬高散点误吸。 */
+const MAX_HYSTERESIS_GAPS = 2;
 
 /**
  * 按人高归一的前后位置（人框底边的像素纵坐标 ÷ 人框高度的中位数）分排时用的门限。
@@ -107,33 +121,6 @@ export function describeRows(rows: number[]): string {
   return describeRowCounts(rows);
 }
 
-/** 见 MIDDLE_FORWARD：把「一排三人里明显靠前 / 靠后的中间那位」拆成单独一排（原地修改 groups，保持由近到远）。 */
-function splitForwardMiddle<T extends ShapePoint>(
-  groups: number[][],
-  points: T[],
-  xs: number[],
-  depths: number[],
-  options?: RegularizeRowOptions,
-): void {
-  const errOf = (index: number) => Math.max(options?.videoDepthError ?? 0, options?.depthError?.(points[index]) ?? 0);
-  for (let row = 0; row < groups.length; row += 1) {
-    const group = groups[row];
-    if (group.length !== 3) continue;
-    const [left, middle, right] = [...group].sort((a, b) => xs[a] - xs[b]);
-    const ahead = Math.min(depths[middle] - depths[left], depths[middle] - depths[right]);
-    const behind = Math.min(depths[left] - depths[middle], depths[right] - depths[middle]);
-    const middleErr = Math.max(
-      Math.hypot(errOf(middle), errOf(left)),
-      Math.hypot(errOf(middle), errOf(right)),
-    );
-    const limit = Math.max(MIDDLE_FORWARD, 2.5 * middleErr);
-    if (ahead >= limit) groups.splice(row, 1, [middle], [left, right]);
-    else if (behind >= limit) groups.splice(row, 1, [left, right], [middle]);
-    else continue;
-    row += 1;
-  }
-}
-
 /**
  * 按实际距离分排的门限（人高为单位）：前后差至少 0.3 个人高（约半步）才另起一排，并且至少是最大间隔的 0.55 倍。
  * 只在画面门限（RELATIVE_ROW_GAP）把所有人归成一排时才用：机位低而远时，前后差半步在画面里不到人高的 3.5%。
@@ -141,23 +128,55 @@ function splitForwardMiddle<T extends ShapePoint>(
  */
 export const GROUND_ROW_GAP = { min: 0.3, ratio: 0.55 };
 
-function splitRelativeDepthRows<T extends ShapePoint>(
+export interface RowCandidate {
+  groups: number[][];
+  counts: number[];
+  isPrimary: boolean;
+}
+
+export interface RowSplitResult {
+  candidates: RowCandidate[];
+  /** 存在落入 ±ROW_HYSTERESIS 迟滞带或被误差门限压制的分排边界。 */
+  ambiguous: boolean;
+  /** 排位模糊的舞者编号（落在模糊间隔两侧，或处于中间突出迟滞带内的中间舞者）。 */
+  ambiguousIds: Set<number>;
+}
+
+/**
+ * 含迟滞带的分排器：
+ * 1. 先按主门槛（RELATIVE_ROW_GAP + 测量误差 / 交叠 / 框高不一致，或无相对深度时按舞台 y 的 ROW_GAP）分出主排结构；
+ * 2. 落在门槛 ±ROW_HYSTERESIS 以内、或虽超过基础门槛但被误差门限压制的边界标为「排位模糊」，展开分 / 合两种候选；
+ * 3. 三人排里中间突出（splitForwardMiddle）门槛按 max(MIDDLE_FORWARD, MIDDLE_FORWARD_ROW_GAP_RATIO × 主排间距, errMult × middleErr)
+ *    计算，落在 ±ROW_HYSTERESIS 以内同样同时输出拆 / 不拆两种候选；
+ * 4. 主结构压成一排时沿用 groundDepth 与单排舞台 y 残差回退复核。
+ */
+function splitRowCandidatesCore<T extends ShapePoint>(
   points: T[],
-  depths: number[],
+  xs: number[],
+  ys: number[],
+  relativeDepth?: (point: T) => number | undefined,
+  groundDepth?: (point: T) => number | undefined,
   options?: RegularizeRowOptions,
-): { groups: number[][]; suppressedByError: boolean } {
-  if (!options || (!options.depthError && !options.videoDepthError && !options.boxHeight && !options.isOverlapped)) {
-    return { groups: splitIntoRows(depths, RELATIVE_ROW_GAP), suppressedByError: false };
-  }
+): RowSplitResult {
+  const n = points.length;
+  if (n === 0) return { candidates: [], ambiguous: false, ambiguousIds: new Set() };
+  const relVals = relativeDepth ? points.map(relativeDepth) : [];
+  const byRelativeDepth = relVals.length === n && relVals.every((depth) => typeof depth === "number" && Number.isFinite(depth));
+  const depths = byRelativeDepth ? (relVals as number[]) : ys;
+  const gapSpec = byRelativeDepth ? RELATIVE_ROW_GAP : { min: ROW_GAP_MIN, ratio: ROW_GAP_RATIO };
+
   const order = depths.map((_, index) => index).sort((a, b) => depths[b] - depths[a]);
   const gaps = order.slice(1).map((index, rank) => depths[order[rank]] - depths[index]);
-  const baseThreshold = Math.max(RELATIVE_ROW_GAP.min, RELATIVE_ROW_GAP.ratio * Math.max(0, ...gaps));
-  const videoFloor = options.videoDepthError ?? 0;
-  const groups: number[][] = [[order[0]]];
-  let suppressedByError = false;
-  for (let rank = 1; rank < order.length; rank += 1) {
-    const aIdx = order[rank - 1];
-    const bIdx = order[rank];
+  const baseThreshold = Math.max(gapSpec.min, gapSpec.ratio * Math.max(0, ...gaps));
+  const videoFloor = options?.videoDepthError ?? 0;
+  const hasRowOpts = Boolean(
+    byRelativeDepth && options && (options.depthError || options.videoDepthError || options.boxHeight || options.isOverlapped),
+  );
+
+  const thresholds = gaps.map((_, rank) => {
+    if (!hasRowOpts || !options) return baseThreshold;
+    const aIdx = order[rank];
+    const bIdx = order[rank + 1];
     const ea = Math.max(videoFloor, options.depthError?.(points[aIdx]) ?? 0);
     const eb = Math.max(videoFloor, options.depthError?.(points[bIdx]) ?? 0);
     const pairErr = Math.hypot(ea, eb);
@@ -170,39 +189,129 @@ function splitRelativeDepthRows<T extends ShapePoint>(
     if (ha !== undefined && hb !== undefined && Number.isFinite(ha) && Number.isFinite(hb) && ha <= hb) {
       mult *= HEIGHT_DISAGREE_MULT;
     }
-    const threshold = Math.max(baseThreshold, mult * pairErr);
-    if (gaps[rank - 1] >= threshold) {
-      groups.push([]);
-    } else if (gaps[rank - 1] >= baseThreshold) {
-      suppressedByError = true;
-    }
-    groups[groups.length - 1].push(bIdx);
-  }
-  return { groups, suppressedByError };
-}
+    return Math.max(baseThreshold, mult * pairErr);
+  });
 
-function splitRowGroups<T extends ShapePoint>(
-  points: T[],
-  relativeDepth?: (point: T) => number | undefined,
-  groundDepth?: (point: T) => number | undefined,
-  options?: RegularizeRowOptions,
-): number[][] {
-  const n = points.length;
-  const xs = points.map((point) => point.x);
-  const ys = points.map((point) => point.y);
-  const depths = relativeDepth ? points.map(relativeDepth) : [];
-  const byRelativeDepth = depths.length === n && depths.every((depth) => typeof depth === "number" && Number.isFinite(depth));
-  let groups: number[][];
-  let suppressedByError = false;
-  if (byRelativeDepth) {
-    const res = splitRelativeDepthRows(points, depths as number[], options);
-    groups = res.groups;
-    suppressedByError = res.suppressedByError;
-    splitForwardMiddle(groups, points, xs, depths as number[], options);
-  } else {
-    groups = splitIntoRows(ys);
+  const primaryCuts = gaps.map((gap, rank) => gap >= thresholds[rank]);
+  const suppressedByError = gaps.some((gap, rank) => gap < thresholds[rank] && gap >= baseThreshold);
+  const ambiguousIds = new Set<number>();
+  const ambigGaps = gaps
+    .map((gap, rank) => {
+      const dist = Math.abs(gap - thresholds[rank]) / Math.max(1e-9, thresholds[rank]);
+      const suppressed = gap < thresholds[rank] && gap >= baseThreshold;
+      return { rank, dist, ambig: dist <= ROW_HYSTERESIS + 1e-9 || suppressed };
+    })
+    .filter((item) => item.ambig)
+    .sort((a, b) => a.dist - b.dist)
+    .slice(0, MAX_HYSTERESIS_GAPS)
+    .map((item) => {
+      ambiguousIds.add(points[order[item.rank]].id);
+      ambiguousIds.add(points[order[item.rank + 1]].id);
+      return item.rank;
+    });
+
+  const buildGroups = (cuts: boolean[]): number[][] => {
+    const groups: number[][] = [[order[0]]];
+    for (let rank = 1; rank < order.length; rank += 1) {
+      if (cuts[rank - 1]) groups.push([]);
+      groups[groups.length - 1].push(order[rank]);
+    }
+    return groups;
+  };
+
+  const cutCombos: boolean[][] = [primaryCuts];
+  for (const rank of ambigGaps) {
+    const extra = cutCombos.map((combo) => {
+      const next = [...combo];
+      next[rank] = !next[rank];
+      return next;
+    });
+    cutCombos.push(...extra);
   }
-  if (byRelativeDepth && groups.length === 1 && groundDepth) {
+
+  const errOf = (index: number) => Math.max(options?.videoDepthError ?? 0, options?.depthError?.(points[index]) ?? 0);
+  const seenKeys = new Set<string>();
+  const candidates: RowCandidate[] = [];
+  let primaryAmbiguous = ambigGaps.length > 0;
+
+  cutCombos.forEach((cuts, comboIdx) => {
+    const baseGroups = buildGroups(cuts);
+    const rowMean = baseGroups.map((group) => mean(group.map((index) => depths[index])));
+    let expanded: Array<{ groups: number[][]; primary: boolean }> = [{ groups: [], primary: comboIdx === 0 }];
+
+    for (let row = 0; row < baseGroups.length; row += 1) {
+      const group = baseGroups[row];
+      let splitPieces: number[][] | null = null;
+      let splitIsPrimary = false;
+      let isAmbigMid = false;
+
+      if (byRelativeDepth && group.length === 3) {
+        const [left, middle, right] = [...group].sort((a, b) => xs[a] - xs[b]);
+        const ahead = Math.min(depths[middle] - depths[left], depths[middle] - depths[right]);
+        const behind = Math.min(depths[left] - depths[middle], depths[right] - depths[middle]);
+        const middleErr = Math.max(
+          Math.hypot(errOf(middle), errOf(left)),
+          Math.hypot(errOf(middle), errOf(right)),
+        );
+        let errMult = 2.5;
+        if (
+          options?.isOverlapped &&
+          (options.isOverlapped(points[middle]) || options.isOverlapped(points[left]) || options.isOverlapped(points[right]))
+        ) {
+          errMult *= OVERLAP_THRESHOLD_MULT;
+        }
+        // 用本排左右外侧两人均值到相邻排均值的距离作主排间距，免得中间人自身的偏移把参考间距压小。
+        const outerMean = (depths[left] + depths[right]) / 2;
+        const adjGaps: number[] = [];
+        if (row > 0) adjGaps.push(Math.abs(rowMean[row - 1] - outerMean));
+        if (row + 1 < baseGroups.length) adjGaps.push(Math.abs(outerMean - rowMean[row + 1]));
+        const mainRowGap = adjGaps.length > 0 ? Math.min(...adjGaps) : 0;
+        const limit = Math.max(MIDDLE_FORWARD, MIDDLE_FORWARD_ROW_GAP_RATIO * mainRowGap, errMult * middleErr);
+        const offset = Math.max(ahead, behind);
+        const pieces = ahead >= behind ? [[middle], [left, right]] : [[left, right], [middle]];
+        if (offset >= limit) {
+          splitPieces = pieces;
+          splitIsPrimary = true;
+          if (offset <= limit * (1 + ROW_HYSTERESIS) + 1e-9) {
+            isAmbigMid = true;
+            if (comboIdx === 0) ambiguousIds.add(points[middle].id);
+          }
+        } else if (offset > 0 && offset >= limit * (1 - ROW_HYSTERESIS) - 1e-9) {
+          splitPieces = pieces;
+          splitIsPrimary = false;
+          isAmbigMid = true;
+          if (comboIdx === 0) ambiguousIds.add(points[middle].id);
+        }
+      }
+
+      if (comboIdx === 0 && isAmbigMid) primaryAmbiguous = true;
+      const next: Array<{ groups: number[][]; primary: boolean }> = [];
+      for (const state of expanded) {
+        if (splitPieces && splitIsPrimary) {
+          next.push({ groups: [...state.groups, ...splitPieces], primary: state.primary });
+          if (isAmbigMid) next.push({ groups: [...state.groups, group], primary: false });
+        } else if (splitPieces && !splitIsPrimary) {
+          next.push({ groups: [...state.groups, group], primary: state.primary });
+          next.push({ groups: [...state.groups, ...splitPieces], primary: false });
+        } else {
+          next.push({ groups: [...state.groups, group], primary: state.primary });
+        }
+      }
+      expanded = next;
+    }
+
+    for (const state of expanded) {
+      const counts = state.groups.map((group) => group.length);
+      const key = counts.join("-");
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key);
+        candidates.push({ groups: state.groups, counts, isPrimary: state.primary });
+      }
+    }
+  });
+
+  const primary = candidates[0];
+  if (byRelativeDepth && primary && primary.groups.length === 1 && groundDepth) {
     const ground = points.map(groundDepth);
     if (ground.every((depth) => typeof depth === "number" && Number.isFinite(depth))) {
       const gVals = ground as number[];
@@ -210,71 +319,124 @@ function splitRowGroups<T extends ShapePoint>(
       // 误差门限刚把真实像素差压成一排时（非低远机位），只有实际地面纵深也显著大于 0.3 人高且没有重度重叠时才允许 groundDepth 重拆。
       const hasOverlapped = Boolean(options?.isOverlapped && points.some((p) => options.isOverlapped!(p)));
       if (split.length > 1 && !(suppressedByError && hasOverlapped)) {
-        groups.splice(0, groups.length, ...split);
+        const counts = split.map((group) => group.length);
+        const key = counts.join("-");
+        primary.isPrimary = false;
+        const existing = candidates.find((candidate) => candidate.counts.join("-") === key);
+        if (existing) {
+          existing.isPrimary = true;
+        } else {
+          seenKeys.add(key);
+          candidates.unshift({ groups: split, counts, isPrimary: true });
+        }
       }
     }
   }
-  return groups;
+
+  return { candidates, ambiguous: primaryAmbiguous, ambiguousIds };
 }
 
-/** 计算一组站位的分排人数结构（从近到远），供归整与相邻合并第 5 道锁（R-11）共用。 */
-function rowGroupsOf<T extends ShapePoint>(
+/** 计算含迟滞带的分排候选结构（含主结构、备选结构与排位模糊舞者集合）。 */
+export function rowCandidatesOf<T extends ShapePoint>(
   points: T[],
   relativeDepth?: (point: T) => number | undefined,
   groundDepth?: (point: T) => number | undefined,
   options?: RegularizeRowOptions,
-): number[][] {
-  if (points.length === 0) return [];
-  const groups = splitRowGroups(points, relativeDepth, groundDepth, options);
-  if (groups.length === 1 && options && (options.depthError || options.isOverlapped)) {
-    const ys = points.map((point) => point.y);
+  coords?: ReadonlyArray<{ x: number; y: number }>,
+): RowSplitResult {
+  if (points.length === 0) return { candidates: [], ambiguous: false, ambiguousIds: new Set() };
+  const xs = coords ? coords.map((point) => point.x) : points.map((point) => point.x);
+  const ys = coords ? coords.map((point) => point.y) : points.map((point) => point.y);
+  let result = splitRowCandidatesCore(points, xs, ys, relativeDepth, groundDepth, options);
+  const primary = result.candidates.find((candidate) => candidate.isPrimary);
+  if (primary && primary.groups.length === 1 && options && (options.depthError || options.isOverlapped)) {
     const meanY = mean(ys);
     const residuals = ys.map((y) => y - meanY);
     if (rmsOf(residuals) > ROW_RESIDUAL_RMS_LIMIT || Math.max(...residuals.map(Math.abs)) > ROW_RESIDUAL_MAX_LIMIT) {
-      const relaxed = splitRowGroups(points, relativeDepth, groundDepth, {
+      const relaxed = splitRowCandidatesCore(points, xs, ys, relativeDepth, groundDepth, {
         videoDepthError: options.videoDepthError,
         boxHeight: options.boxHeight,
       });
-      if (relaxed.length > 1) return relaxed;
+      const relaxedPrimary = relaxed.candidates.find((candidate) => candidate.isPrimary);
+      if (relaxedPrimary && relaxedPrimary.groups.length > 1) result = relaxed;
     }
   }
-  return groups;
+  return result;
 }
 
-/** 计算一组站位的分排人数结构（从近到远），供归整与相邻合并第 5 道锁（R-11）共用。 */
+/** 计算一组站位的主分排人数结构（从近到远），供归整与相邻合并第 5 道锁（R-11）共用。 */
 export function rowStructureOf<T extends ShapePoint>(
   points: T[],
   relativeDepth?: (point: T) => number | undefined,
   groundDepth?: (point: T) => number | undefined,
   options?: RegularizeRowOptions,
 ): number[] {
-  return rowGroupsOf(points, relativeDepth, groundDepth, options).map((group) => group.length);
+  const { candidates } = rowCandidatesOf(points, relativeDepth, groundDepth, options);
+  const primary = candidates.find((candidate) => candidate.isPrimary) ?? candidates[0];
+  return primary ? primary.counts : [];
+}
+
+interface MappedRowPriors {
+  primary: number[] | null;
+  variants: number[][];
+  all: number[][];
+  ambiguous: boolean;
 }
 
 /**
- * 分排器给模板的先验：只用位置可靠的人分排（旧位置会凭空多出一排），位置不可靠的人放进前后最近的一排。
+ * 分排器给模板的先验与迟滞候选：只用位置可靠的人分排（旧位置会凭空多出一排），位置不可靠的人放进前后最近的一排。
  * 可靠的人不足 2 个时不给先验。
  */
-function primaryRowsOf<T extends ShapePoint>(
+function mappedRowCandidatesOf<T extends ShapePoint>(
   points: T[],
+  coords: ReadonlyArray<{ x: number; y: number }>,
   weights: number[],
   relativeDepth?: (point: T) => number | undefined,
   groundDepth?: (point: T) => number | undefined,
   options?: RegularizeRowOptions,
-): number[] | null {
-  const sure = points.filter((_, i) => weights[i] >= 0.5);
-  if (sure.length === points.length) return rowStructureOf(points, relativeDepth, groundDepth, options);
-  if (sure.length < 2) return null;
-  const groups = rowGroupsOf(sure, relativeDepth, groundDepth, options);
-  const centres = groups.map((group) => mean(group.map((index) => sure[index].y)));
-  const counts = groups.map((group) => group.length);
-  points.forEach((point, i) => {
-    if (weights[i] >= 0.5) return;
-    let best = 0;
-    centres.forEach((centre, row) => { if (Math.abs(centre - point.y) < Math.abs(centres[best] - point.y)) best = row; });
-    counts[best] += 1;
-  });
-  return counts;
+): MappedRowPriors {
+  const sureIdx = points.map((_, i) => i).filter((i) => weights[i] >= 0.5);
+  if (sureIdx.length < 2) return { primary: null, variants: [], all: [], ambiguous: false };
+  const surePoints = sureIdx.map((i) => points[i]);
+  const sureCoords = sureIdx.map((i) => coords[i]);
+  const { candidates, ambiguous } = rowCandidatesOf(surePoints, relativeDepth, groundDepth, options, sureCoords);
+  if (candidates.length === 0) return { primary: null, variants: [], all: [], ambiguous: false };
+
+  const seen = new Set<string>();
+  const mapped: Array<{ counts: number[]; isPrimary: boolean }> = [];
+  for (const candidate of candidates) {
+    let counts = candidate.counts;
+    if (sureIdx.length < points.length) {
+      const centres = candidate.groups.map((group) => mean(group.map((index) => sureCoords[index].y)));
+      counts = [...candidate.counts];
+      points.forEach((_, i) => {
+        if (weights[i] >= 0.5) return;
+        let best = 0;
+        centres.forEach((centre, row) => {
+          if (Math.abs(centre - coords[i].y) < Math.abs(centres[best] - coords[i].y)) best = row;
+        });
+        counts[best] += 1;
+      });
+    }
+    const key = counts.join("-");
+    if (!seen.has(key)) {
+      seen.add(key);
+      mapped.push({ counts, isPrimary: candidate.isPrimary });
+    } else if (candidate.isPrimary) {
+      const existing = mapped.find((item) => item.counts.join("-") === key);
+      if (existing) existing.isPrimary = true;
+    }
+  }
+
+  const primary = (mapped.find((item) => item.isPrimary) ?? mapped[0])?.counts ?? null;
+  const primaryKey = primary?.join("-");
+  const variants = mapped.filter((item) => item.counts.join("-") !== primaryKey).map((item) => item.counts);
+  return {
+    primary,
+    variants,
+    all: mapped.map((item) => item.counts),
+    ambiguous,
+  };
 }
 
 function free<T extends ShapePoint>(points: T[], templateId = "free"): RegularizedFormation<T> {
@@ -285,19 +447,24 @@ function free<T extends ShapePoint>(points: T[], templateId = "free"): Regulariz
 export const UNCERTAIN_WEIGHT = 0.25;
 
 export interface RegularizeOptions extends RegularizeRowOptions {
-  /** 每个人的配准权重（0..1，覆盖 uncertain 的缺省 0.25 / 1）：被挡、蹲下降权。 */
+  /** 每个人的配准权重（0..1，覆盖 uncertain 的缺省 0.25 / 1）：被挡、蹲下、交叠、框高矛盾降权。 */
   weight?: (point: ShapePoint) => number | undefined;
   /** 有手动舞台校准（前后比例可信）。 */
   calibrated?: boolean;
-}
-
-/** 门槛附近另一种分法：按 0.75 / 1.35 倍门槛再分一次（前后位置用按人高归一的深度，没有就用舞台 y）。 */
-function rowVariantsOf<T extends ShapePoint>(points: T[], relativeDepth?: (point: T) => number | undefined): number[][] {
-  const depths = relativeDepth ? points.map(relativeDepth) : [];
-  const byDepth = depths.length === points.length && depths.every((d) => typeof d === "number" && Number.isFinite(d));
-  const values = byDepth ? (depths as number[]) : points.map((point) => point.y);
-  const base = byDepth ? RELATIVE_ROW_GAP : { min: ROW_GAP_MIN, ratio: ROW_GAP_RATIO };
-  return [0.75, 1.35].map((k) => splitIntoRows(values, { min: base.min * k, ratio: base.ratio * k }).map((row) => row.length));
+  /**
+   * 模板配准用的不夹边舞台坐标（与 points 一一对应）：站在标定区外的人不被压成贴边一条线；
+   * 存储与显示的站位仍保留原 points（夹在 0–100）。
+   */
+  matchPoints?: ReadonlyArray<{ x: number; y: number }>;
+  /** true 时模板配准直接使用 matchPoints / points 的舞台前后坐标 y，不再按固定 DEPTH_TO_STAGE 替换 y。 */
+  useStageDepth?: boolean;
+  /**
+   * 有手动舞台标定时的两阶段配准：
+   * 1) 有人站在标定区前后沿外（原 points.y 被夹在 0 或 100）时，优先用不夹边标定舞台坐标配准；
+   * 2) 否则先走按相对深度换算的配准（保留同排深度硬拒与 D1.3 交叠修补，不把原本对的两排换坏）；
+   * 3) 若深度配准落到自由队形，再回退用不夹边标定舞台坐标配准（救回被 DEPTH_TO_STAGE 拉偏或趴地失真的段）。
+   */
+  calibratedStageFallback?: boolean;
 }
 
 /**
@@ -312,30 +479,66 @@ export const DEPTH_TO_STAGE = ROW_GAP_MIN / RELATIVE_ROW_GAP.min;
  */
 export const SAME_ROW_DEPTH_LIMIT = 12;
 
-function matchingPoints<T extends ShapePoint>(points: T[], weights: number[], relativeDepth?: (point: T) => number | undefined): Array<{ x: number; y: number }> {
-  if (!relativeDepth) return points;
+function matchingPoints<T extends ShapePoint>(
+  points: T[],
+  coords: ReadonlyArray<{ x: number; y: number }>,
+  weights: number[],
+  relativeDepth?: (point: T) => number | undefined,
+  useStageDepth = false,
+): { points: ReadonlyArray<{ x: number; y: number }>; byDepth: boolean } {
+  if (useStageDepth || !relativeDepth) return { points: coords, byDepth: false };
   const depths = points.map((point) => {
     const value = relativeDepth(point);
     return typeof value === "number" && Number.isFinite(value) ? value : undefined;
   });
   const known = points.map((_, i) => i).filter((i) => depths[i] !== undefined && weights[i] >= 0.5);
-  if (known.length < 2 || known.length < points.filter((_, i) => weights[i] >= 0.5).length) return points;
-  const ys = known.map((i) => points[i].y);
+  if (known.length < 2 || known.length < points.filter((_, i) => weights[i] >= 0.5).length) {
+    return { points: coords, byDepth: false };
+  }
+  const ys = known.map((i) => coords[i].y);
   const ds = known.map((i) => depths[i] as number);
   const my = mean(ys);
   const md = mean(ds);
   let vyy = 0; let vyd = 0;
   ys.forEach((y, k) => { vyy += (y - my) ** 2; vyd += (y - my) * (ds[k] - md); });
   const slope = vyy > 1e-9 ? vyd / vyy : 0;
-  return points.map((point, i) => {
-    const depth = depths[i] !== undefined && (weights[i] >= 0.5 || known.length >= 2) ? depths[i]! : md + slope * (point.y - my);
-    return { x: point.x, y: my + (depth - md) * DEPTH_TO_STAGE };
+  return {
+    points: coords.map((coord, i) => {
+      const depth = depths[i] !== undefined && (weights[i] >= 0.5 || known.length >= 2) ? depths[i]! : md + slope * (coord.y - my);
+      return { x: coord.x, y: my + (depth - md) * DEPTH_TO_STAGE };
+    }),
+    byDepth: true,
+  };
+}
+
+/**
+ * 有没有被「压成贴边一条线」：至少 2 个位置可靠（权重 ≥ 0.5）的人原始站位夹在同一条前 / 后边上，
+ * 且不夹边坐标确实把他们还原到了舞台外。只有这时才优先用不夹边舞台坐标配准（它不查同排前后差）。
+ * 只有 1 个人碰边、或碰边的是没检测到靠旧位置顶上的人，前后排信息没丢，照常按前后深度配准
+ * （审查 45 必须改 1：否则单人碰边就关掉同排前后差硬拒，前 3 后 2 被一排吞掉）。
+ */
+export function squashedAgainstStageEdge(
+  points: ReadonlyArray<{ x: number; y: number }>,
+  coords: ReadonlyArray<{ x: number; y: number }>,
+  weights: ReadonlyArray<number>,
+): boolean {
+  let back = 0;
+  let front = 0;
+  points.forEach((point, i) => {
+    if (!(weights[i] >= 0.5)) return;
+    const restored = coords[i]?.y;
+    if (typeof restored !== "number") return;
+    if (point.y <= 0.01 && restored < 0) back += 1;
+    else if (point.y >= 99.99 && restored > 100) front += 1;
   });
+  return back >= 2 || front >= 2;
 }
 
 /**
  * 吸附到标准队形模板。uncertain 给了时：位置不可靠的人（靠上一次位置顶上的）权重低，只占一个槽位。
- * relativeDepth / groundDepth / options 给分排器用（排结构作为模板的先验）。
+ * relativeDepth / groundDepth / options 给分排器用：
+ * - 先按主分排配准；若主分排已确有把握吸附，迟滞候选只在属于迟滞排结构且 RMS 至少低 HYSTERESIS_SWITCH_RMS_MARGIN 时才替换；
+ * - 若主分排判为自由队形，再放开迟滞候选救回；仍自由且有手动标定时，回退用不夹边标定舞台坐标配准。
  */
 export function regularizeFormation<T extends ShapePoint>(
   points: T[],
@@ -344,28 +547,81 @@ export function regularizeFormation<T extends ShapePoint>(
   relativeDepth?: (point: T) => number | undefined,
   /** 每个人离镜头的实际远近（人高为单位，越大越近，见 groundPlane.ts）；画面门限分不出排时用它再分一次。 */
   groundDepth?: (point: T) => number | undefined,
-  /** 可选误差 / 稳态框高 / 重叠降权 / 权重配置。 */
+  /** 可选误差 / 稳态框高 / 重叠降权 / 权重 / 不夹边配准坐标配置。 */
   options?: RegularizeOptions,
 ): RegularizedFormation<T> {
   if (points.length < 2 || points.some((point) => !Number.isFinite(point.x) || !Number.isFinite(point.y))) {
     return free(points);
   }
+  const coords = options?.matchPoints && options.matchPoints.length === points.length &&
+    options.matchPoints.every((point) => Number.isFinite(point.x) && Number.isFinite(point.y))
+    ? options.matchPoints
+    : points;
   const weights = points.map((point) => {
     const given = options?.weight?.(point);
     if (typeof given === "number" && Number.isFinite(given)) return given;
     return uncertain?.(point) ? UNCERTAIN_WEIGHT : 1;
   });
-  const primary = primaryRowsOf(points, weights, relativeDepth, groundDepth, options);
-  const variants = rowVariantsOf(points, relativeDepth).filter((rows) => rows.join("-") !== primary?.join("-"));
-  const matched = matchingPoints(points, weights, relativeDepth);
-  const byDepth = matched !== points;
-  const match = matchTemplate(matched, {
-    weights,
-    calibrated: options?.calibrated === true,
-    rowPriors: primary ? [primary] : [],
-    rowVariants: variants,
-    ...(byDepth ? { sameRowDepthLimit: SAME_ROW_DEPTH_LIMIT } : {}),
-  });
+  const rowCands = mappedRowCandidatesOf(points, coords, weights, relativeDepth, groundDepth, options);
+  const candKeys = new Set(rowCands.all.map((rows) => rows.join("-")));
+  const inRowCandidates = (templateId: string) => {
+    const info = templateInfo(templateId, points.length);
+    return Boolean(info && candKeys.has(info.rows.join("-")));
+  };
+
+  const matchWithHysteresis = (pts: ReadonlyArray<{ x: number; y: number }>, byDepth: boolean) => {
+    const baseOpts = {
+      weights,
+      calibrated: options?.calibrated === true,
+      ...(byDepth ? { sameRowDepthLimit: SAME_ROW_DEPTH_LIMIT } : {}),
+    };
+    const primaryMatch = matchTemplate(pts, {
+      ...baseOpts,
+      rowPriors: rowCands.primary ? [rowCands.primary] : [],
+      rowVariants: rowCands.variants,
+    });
+    if (!rowCands.ambiguous || rowCands.variants.length === 0) return primaryMatch;
+    // 主分排已有把握且 RMS 小于替换余量：迟滞候选的 RMS 不可能再低出一个余量，不用配第二遍（审查 45 建议 1）。
+    if (primaryMatch.confident && primaryMatch.rms < HYSTERESIS_SWITCH_RMS_MARGIN) return primaryMatch;
+
+    const allMulti = rowCands.all.every((rows) => rows.length >= 2);
+    const hysteresisMatch = matchTemplate(pts, {
+      ...baseOpts,
+      rowPriors: allMulti ? rowCands.all : [],
+      rowVariants: allMulti ? [] : rowCands.all,
+    });
+    if (!primaryMatch.confident) {
+      return hysteresisMatch.confident && inRowCandidates(hysteresisMatch.templateId)
+        ? hysteresisMatch
+        : primaryMatch;
+    }
+    if (
+      hysteresisMatch.confident &&
+      hysteresisMatch.templateId !== primaryMatch.templateId &&
+      inRowCandidates(hysteresisMatch.templateId) &&
+      hysteresisMatch.rms <= primaryMatch.rms - HYSTERESIS_SWITCH_RMS_MARGIN
+    ) {
+      return hysteresisMatch;
+    }
+    return primaryMatch;
+  };
+
+  let match;
+  if (options?.useStageDepth === true) {
+    match = matchWithHysteresis(coords, false);
+  } else {
+    const { points: depthPts, byDepth } = matchingPoints(points, coords, weights, relativeDepth, false);
+    if (options?.calibratedStageFallback === true && squashedAgainstStageEdge(points, coords, weights)) {
+      const stageMatch = matchWithHysteresis(coords, false);
+      match = stageMatch.confident ? stageMatch : matchWithHysteresis(depthPts, byDepth);
+    } else {
+      match = matchWithHysteresis(depthPts, byDepth);
+      if (!match.confident && options?.calibratedStageFallback === true) {
+        const stageMatch = matchWithHysteresis(coords, false);
+        if (stageMatch.confident) match = stageMatch;
+      }
+    }
+  }
   if (!match.confident) return free(points);
   const info = templateInfo(match.templateId, points.length);
   if (!info) return free(points);

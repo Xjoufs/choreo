@@ -16,7 +16,7 @@ import type {
   NativePosePoint,
 } from "../types/nativePose";
 import { getDepthLayerForStageY } from "../utils/depthUncertainty";
-import { videoToStagePoint } from "../utils/stageCoords";
+import { calibratedStageProjection, videoToStagePoint } from "../utils/stageCoords";
 import { estimateGroundPlane, groundDepths, groundPosition, groundToStage, type GroundPlane } from "./groundPlane";
 import { RELATIVE_ROW_GAP, ROW_ERROR_K, rowStructureOf, type RegularizeRowOptions } from "./formationShape";
 import {
@@ -606,21 +606,20 @@ export function analyzeSegmentDepths(
 
   const boxHeights = stableBoxHeightDepths(sortedFrames, primaryTs, tall);
   const heightDisagreeIds = new Set<number>();
-  if (boxHeights.size >= 2 && relDepths.size >= 2) {
-    const medRel = median([...relDepths.values()]);
-    const medBoxH = median([...boxHeights.values()]);
+  // 只在同时具备稳态框高与脚点深度的公共舞者子集上取中位数，避免把「仅前排两人有稳态框高」与「全员 5 人脚点中位数」错配比较；
+  // 且只在稳态框高与脚点深度方向确实矛盾（df * dh <= 0）时标为框高矛盾，防止手臂/头发或地面坡度误差误伤同向站位。
+  const commonHeightIds = [...boxHeights.keys()].filter((id) => relDepths.has(id));
+  if (commonHeightIds.length >= 2) {
+    const medRel = median(commonHeightIds.map((id) => relDepths.get(id)!));
+    const medBoxH = median(commonHeightIds.map((id) => boxHeights.get(id)!));
     const slope = ground && ground.slope > 0 ? ground.slope : 1;
     if (medBoxH > 0) {
-      for (const [id, hQ25] of boxHeights) {
-        const rd = relDepths.get(id);
-        if (rd === undefined) continue;
+      for (const id of commonHeightIds) {
+        const rd = relDepths.get(id)!;
+        const hQ25 = boxHeights.get(id)!;
         const df = rd - medRel;
         const dh = (hQ25 - medBoxH) / (slope * medBoxH);
-        // 脚点显示明显偏前或偏后（≥ 0.035 人高）但稳态框高方向相反，或两者换算深度差超过 HEIGHT_DEPTH_DISAGREE_LIMIT。
-        if (
-          Math.abs(df - dh) > HEIGHT_DEPTH_DISAGREE_LIMIT &&
-          (df * dh <= 0 || Math.abs(df) >= 0.035)
-        ) {
+        if (Math.abs(df - dh) > HEIGHT_DEPTH_DISAGREE_LIMIT && df * dh <= 0) {
           heightDisagreeIds.add(id);
         }
       }
@@ -644,6 +643,82 @@ export function analyzeSegmentDepths(
     heightDisagreeIds,
     rowOptions,
   };
+}
+
+/** 不夹边舞台坐标最多还原到舞台外半个舞台；再远的投影被透视放大，不可信，还会把整组的尺度撑大。 */
+export const UNCLAMPED_STAGE_RANGE: readonly [number, number] = [-50, 150];
+
+/**
+ * 计算段内每位舞者的不夹边舞台坐标（合成方案第 3 步）：仅供模板配准与分排几何判断使用，
+ * 让站在标定区外（例如 y < 0 或 x 超出 0–100）的人保持真实投影位置、不被夹成贴边一条线；
+ * 存储与显示的原始站位仍由 buildAutoFormationAnalysisRun 夹在 0–100，不改界面。
+ *
+ * 只还原贴边的那根轴，而且必须和原始站位同一个来源：有手动标定用标定投影，没有才用地面估计
+ * （传 calibration = null）。还原值限制在 UNCLAMPED_STAGE_RANGE 内；脚点落在标定地面消失线上
+ * 或另一侧的帧不用（审查 45 必须改 2）；还原出来的值如果没有落在贴的那条边外侧，保留原值。
+ */
+export function unclampedStagePositionsForSegment(
+  sortedFrames: NativePoseFrameDetection[],
+  segment: Pick<
+    AutoFormationSegment,
+    "representativeTime" | "positionFrameTimestamps" | "sourceFrameTimestamps" | "dancers"
+  >,
+  calibration: StageCalibration | null,
+  ground: GroundPlane | null,
+  rawDancers: ReadonlyArray<Pick<FormationDancer, "id" | "x" | "y">>,
+  tall: ReferenceHeights,
+): Array<{ x: number; y: number }> {
+  const atEdge = (value: number) => value <= 0.01 || value >= 99.99;
+  const clampedIds = new Set(rawDancers.filter((dancer) => atEdge(dancer.x) || atEdge(dancer.y)).map((dancer) => dancer.id));
+  if (clampedIds.size === 0) return rawDancers.map((dancer) => ({ x: dancer.x, y: dancer.y }));
+  const { frames: cleanFrames } = cleanDepthFramesForSegment(sortedFrames, segment, tall);
+  const xsById = new Map<number, number[]>();
+  const ysById = new Map<number, number[]>();
+  const useCalibration = Boolean(calibration?.calibrated);
+  for (const frame of cleanFrames) {
+    if (!(frame.imageSize.width > 0) || !(frame.imageSize.height > 0)) continue;
+    for (const person of frame.persons) {
+      const id = person.targetDancerId;
+      if (id === undefined || !clampedIds.has(id) || person.trackingState === "lost" || !person.bbox) continue;
+      const fx = person.footPoint?.x ?? (person.bbox.x1 + person.bbox.x2) / 2;
+      const fy = person.footPoint?.y ?? person.bbox.y2;
+      if (!Number.isFinite(fx) || !Number.isFinite(fy)) continue;
+      let sx: number;
+      let sy: number;
+      if (useCalibration) {
+        const pt = calibratedStageProjection(fx, fy, calibration);
+        if (!pt) continue;
+        sx = pt.x;
+        sy = pt.y;
+      } else if (ground) {
+        const at = groundPosition(ground, fx, fy, frame.imageSize.height);
+        sx = 50 + at.x * ground.unitsPerBody;
+        sy = 50 - (at.z - ground.middleDepth) * ground.unitsPerBody;
+      } else {
+        sx = (fx / frame.imageSize.width) * 100;
+        sy = (fy / frame.imageSize.height) * 100;
+      }
+      if (!Number.isFinite(sx) || !Number.isFinite(sy)) continue;
+      const xs = xsById.get(id) ?? [];
+      const ys = ysById.get(id) ?? [];
+      xs.push(sx);
+      ys.push(sy);
+      xsById.set(id, xs);
+      ysById.set(id, ys);
+    }
+  }
+  const [lo, hi] = UNCLAMPED_STAGE_RANGE;
+  // 贴 0 边的只能还原到 ≤ 0，贴 100 边的只能还原到 ≥ 100；对不上说明两套坐标不是一个来源，保留原值。
+  const restore = (clamped: number, values: number[] | undefined): number => {
+    if (!atEdge(clamped) || !values || values.length === 0) return clamped;
+    const value = Math.max(lo, Math.min(hi, median(values)));
+    if (clamped <= 0.01) return value <= clamped ? value : clamped;
+    return value >= clamped ? value : clamped;
+  };
+  return rawDancers.map((dancer) => ({
+    x: restore(dancer.x, xsById.get(dancer.id)),
+    y: restore(dancer.y, ysById.get(dancer.id)),
+  }));
 }
 
 interface StageShiftMetrics {

@@ -379,6 +379,11 @@ export const ASPECT_RANGE_CALIBRATED: [number, number] = [0.75, 1.35];
 export const ASPECT_RANGE_RING: [number, number] = [0.7, 1.45];
 const ASPECT_PENALTY = 0.03;
 /**
+ * 排结构已由分排器（含迟滞候选）确认的多排模板，纵横比下限放宽到 ASPECT_RANGE_CONFIRMED_ROWS；
+ * 相应降低纵横比扣分，避免两个多排候选（如 2-3-wide 与 2-1-2）因模板默认宽高比不同盖过真实几何误差。
+ */
+const CONFIRMED_ROW_ASPECT_PENALTY_SCALE = 0.25;
+/**
  * 与分排器给出的排结构一致时的加分（减分）：分排器按人高归一的前后位置、站定误差、遮挡调过门槛（formationShape.ts），
  * 前后分排比舞台坐标可靠，所以给得比较重；门槛附近的另一种分法给一半。只影响排名，不影响「像不像」的判定。
  */
@@ -571,6 +576,7 @@ function evaluateTemplate(
   slots: TemplatePoint[],
   px: number[], py: number[], w: number[], span: number,
   aspectRange: [number, number],
+  aspectPenalty: number,
   complexity: number,
   prior: number,
   sameRowDepthLimit: number,
@@ -615,7 +621,7 @@ function evaluateTemplate(
   const rms = Math.sqrt(residuals.reduce((sum, r, i) => sum + w2[i] * r * r, 0) / Math.max(1e-9, totalW)) / span;
   const max = Math.max(...maxIdx.map((i) => residuals[i])) / span;
   const aspect = fit.sy / fit.sx;
-  const cost = rms + 0.35 * max + (hasBoth ? ASPECT_PENALTY * Math.abs(Math.log(aspect)) + TAPER_PENALTY * Math.abs(fit.k) : 0) +
+  const cost = rms + 0.35 * max + (hasBoth ? aspectPenalty * Math.abs(Math.log(aspect)) + TAPER_PENALTY * Math.abs(fit.k) : 0) +
     complexity + prior;
   // 顺序约束：有把握的两个人，原始明显一左一右 / 一前一后，吸附后不能颠倒。
   let rejected: "order" | "rows" | undefined;
@@ -666,10 +672,12 @@ export function matchTemplate(points: ReadonlyArray<{ x: number; y: number }>, o
     const rowsKey = info.rows.join("-");
     const prior = priorKeys.has(rowsKey) ? -ROW_PRIOR_BONUS : variantKeys.has(rowsKey) ? -ROW_VARIANT_BONUS : 0;
     const rowLike = multiRow || info.shape === "diamond";
+    const confirmedRow = rowLike && priorKeys.has(rowsKey) && info.rows.length >= 2;
     const range = info.shape === "circle" ? [Math.max(aspectRange[0], ASPECT_RANGE_RING[0]), Math.min(aspectRange[1], ASPECT_RANGE_RING[1])] as [number, number]
-      : rowLike && priorKeys.has(rowsKey) && info.rows.length >= 2 ? ASPECT_RANGE_CONFIRMED_ROWS
+      : confirmedRow ? ASPECT_RANGE_CONFIRMED_ROWS
       : !options.calibrated && rowLike ? ASPECT_RANGE_UNCALIBRATED_ROWS : aspectRange;
-    evaluated.push(evaluateTemplate(id, slots, px, py, w, span, range, info.complexity, prior,
+    const aspectPenalty = confirmedRow ? ASPECT_PENALTY * CONFIRMED_ROW_ASPECT_PENALTY_SCALE : ASPECT_PENALTY;
+    evaluated.push(evaluateTemplate(id, slots, px, py, w, span, range, aspectPenalty, info.complexity, prior,
       options.sameRowDepthLimit ?? Number.POSITIVE_INFINITY, rowLike));
   }
   const ranked = [...evaluated].sort((a, b) => a.cost - b.cost);

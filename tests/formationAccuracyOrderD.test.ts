@@ -406,7 +406,7 @@ test("D1.1: stableBoxHeightDepths filters arms/hair/crouch/wide/overlap spikes a
     }],
     formationTransitions: [],
   };
-  const reg = withRegularShapes(mockRun);
+  const reg = withRegularShapes(mockRun, undefined, null);
   const d4 = reg.formations[0].dancers.find((d) => d.id === 4)!;
   assert.equal(d4.depthUncertain, true, "dancer whose stable box height contradicts foot-point depth must be marked depthUncertain");
 });

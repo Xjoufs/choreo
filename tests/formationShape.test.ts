@@ -137,12 +137,20 @@ test("a 2-1-2 is drawn symmetric: pairs mirrored about the centre line, the sing
   assert.equal(centre, 50);
 });
 
-test("three in a line with the middle one a little forward of both neighbours is 2-1-2, not front-2 back-3", () => {
-  // 队形 4 的实际数值：3 号在 2、4 号中间，比两人都靠前一点（按人高 0.026 / 0.036）。
-  const depth = new Map([[1, 2.119], [2, 2.02], [3, 2.046], [4, 2.01], [5, 2.129]]);
-  const out = regularizeFormation(pts([[26.4, 54.1], [43.9, 40.7], [54.5, 46.1], [67.1, 41.5], [79.9, 58.8]]), undefined, (p) => depth.get(p.id));
-  assert.deepEqual(out.rows, [2, 1, 2]);
-  assert.equal(out.label, "2-1-2");
+// 2026-12-02 改（原断言把后排中间略靠前 0.026 / 主排间距 0.109 ≈ 24% 也拆成 2-1-2）：
+// 第 3 步返工 1 规格收紧为「2-1-2 要求中间那人明显突出（≥ 0.45 × 主排间距），不是略靠前」，
+// 避免前 2 后 3 / 前 3 后 2 轻微前后起伏被拆成三排；明显突出时仍判 2-1-2，边上的人靠前仍是一排三个人。
+test("three in a line: slight middle protrusion stays front-2 back-3, clear protrusion is 2-1-2, edge forward stays front-2 back-3", () => {
+  // 队形 4 实际数值：3 号仅比 2/4 靠前 0.026（占主排间距 0.109 的 24%），按新规格保持前 2 后 3。
+  const slightDepth = new Map([[1, 2.119], [2, 2.02], [3, 2.046], [4, 2.01], [5, 2.129]]);
+  const slight = regularizeFormation(pts([[26.4, 54.1], [43.9, 40.7], [54.5, 46.1], [67.1, 41.5], [79.9, 58.8]]), undefined, (p) => slightDepth.get(p.id));
+  assert.deepEqual(slight.rows, [2, 3]);
+  assert.equal(slight.label, "前 2 后 3");
+  // 3 号明显突出（比 2/4 靠前 0.056，占主排间距 0.109 的 51%）：拆成 2-1-2。
+  const clearDepth = new Map([[1, 2.119], [2, 2.02], [3, 2.076], [4, 2.01], [5, 2.129]]);
+  const clear = regularizeFormation(pts([[26.4, 54.1], [43.9, 40.7], [54.5, 49.5], [67.1, 41.5], [79.9, 58.8]]), undefined, (p) => clearDepth.get(p.id));
+  assert.deepEqual(clear.rows, [2, 1, 2]);
+  assert.equal(clear.label, "2-1-2");
   // 靠前的是边上的人（不是中间那个）时，仍是一排三个人：第二段视频 45 秒，前 2 后 3。
   const edge = new Map([[1, 2.0], [2, 2.0], [3, 2.086], [4, 2.064], [5, 2.022]]);
   const row = regularizeFormation(pts([[17, 32], [43, 31], [33, 49], [62, 44], [79, 37]]), undefined, (p) => edge.get(p.id));

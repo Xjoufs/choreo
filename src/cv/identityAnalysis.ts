@@ -4,7 +4,12 @@
  * autoFormationAnalysis.ts（换算舞台坐标、出队形）→ 本文件的 withRegularShapes（归整形状）。
  * 预览出来以后的改错在 runCorrections.ts，预检分档在 precheckVerdict.ts。
  */
-import { analyzeSegmentDepths, buildAutoFormationAnalysisRun, mergeSimilarNeighbours } from "./autoFormationAnalysis";
+import {
+  analyzeSegmentDepths,
+  buildAutoFormationAnalysisRun,
+  mergeSimilarNeighbours,
+  unclampedStagePositionsForSegment,
+} from "./autoFormationAnalysis";
 import { UNCERTAIN_WEIGHT, regularizeFormation } from "./formationShape";
 import { generateTemplate } from "./formationTemplates";
 import { estimateGroundPlane } from "./groundPlane";
@@ -30,7 +35,7 @@ export const MAX_FORMATIONS = 80;
  */
 export const ANALYSIS_SAMPLE_FPS = 10;
 
-/** 被挡 / 蹲下（同段有干净帧补好的）、框高与脚点前后矛盾的人，配准时的权重。 */
+/** 被挡 / 蹲下（同段有干净帧补好的）、中度前景交叠、框高与脚点前后矛盾的人，配准时的权重。 */
 export const SHAKY_WEIGHT = 0.6;
 
 /**
@@ -42,7 +47,12 @@ export const SHAKY_WEIGHT = 0.6;
 export function withRegularShapes(
   run: AutoFormationAnalysisRun,
   /** 估计地面透视用的帧；缺省就是 run.frames（只拿一小段帧重算时传整段识别的帧）。 */
-  groundFrames?: NativePoseFrameDetection[],
+  groundFrames: NativePoseFrameDetection[] | undefined,
+  /**
+   * 舞台校准，必须和生成 run 时用的是同一份（没有就传 null）：有手动标定时，模板配准使用不夹边的单应舞台坐标，
+   * 不把标定区外的人压成贴边一条线。必填：漏传会让贴边的人改用地面估计坐标、和其余人的标定坐标混在一起（审查 45 必须改 3）。
+   */
+  calibration: StageCalibration | null,
 ): AutoFormationAnalysisRun {
   const snapped = new Map<string, Formation["dancers"]>();
   const columnReview = new Map<string, boolean>();
@@ -88,9 +98,9 @@ export function withRegularShapes(
       };
     }
     // 位置不可靠：没检测到（lost）或全段无干净帧兜底（whole / wholeDancerIds）→ 0.25；
-    // 被挡 / 蹲下但同段干净帧补好了、框高与脚点前后矛盾 → 0.6。
+    // 被挡 / 蹲下但同段干净帧补好了、中度前景交叠（> 0.25）、框高与脚点前后矛盾 → 0.6。
     const flaggedIds = new Set<number>();
-    const shakyIds = new Set<number>(heightDisagreeIds);
+    const shakyIds = new Set<number>([...heightDisagreeIds, ...(analyzed?.overlappedIds ?? [])]);
     for (const reason of segment?.reviewReasons ?? []) {
       if (reason.kind !== "occluded" && reason.kind !== "posture") continue;
       for (const id of reason.dancerIds) shakyIds.add(id);
@@ -102,10 +112,15 @@ export function withRegularShapes(
     }
     const isUncertain = (dancer: Formation["dancers"][number]) =>
       dancer.trackingState === "lost" || flaggedIds.has(dancer.id);
+    const matchPoints = segment
+      ? unclampedStagePositionsForSegment(sortedFrames, segment, calibration, ground, raw, tall)
+      : undefined;
     const { shape, rows, label, points, templateId, confident } = regularizeFormation(
       raw, isUncertain, (dancer) => depth.get(dancer.id),
       (dancer) => far.get(dancer.id), {
         ...(analyzed?.rowOptions ?? {}),
+        ...(matchPoints ? { matchPoints } : {}),
+        ...(calibration?.calibrated ? { calibratedStageFallback: true } : {}),
         weight: (dancer) => isUncertain(dancer as Formation["dancers"][number]) ? UNCERTAIN_WEIGHT
           : shakyIds.has(dancer.id) ? SHAKY_WEIGHT : 1,
       });
@@ -186,13 +201,16 @@ export interface AssembleFormationRunOptions {
  * 返工 1：合并选胜者用的「这一段单独认形状」——在原始（合并前）结果上只对这一段跑 withRegularShapes，返回模板编号（认不出为 "free"）。
  * 合并后的队形站位、名字、代表时刻都取胜者段本身；这里只决定谁当胜者。
  */
-export function segmentShapeOf(rawRun: AutoFormationAnalysisRun): (segment: AutoFormationSegment) => string | undefined {
+export function segmentShapeOf(
+  rawRun: AutoFormationAnalysisRun,
+  calibration?: StageCalibration | null,
+): (segment: AutoFormationSegment) => string | undefined {
   // withRegularShapes 对每个队形是各自独立 map 的（全局量只有排序后的帧、参考身高、地面估计和全片测量误差，与队形无关），
   // 所以对整份原始结果算一次、按编号查表，和逐段单独算结果相同（审查第 2 轮 S1：逐段算每次都重做全局计算）。第一次要用时才算。
   let table: Map<string, string | undefined> | undefined;
   return (segment) => {
     if (!table) {
-      table = new Map(withRegularShapes(rawRun).formations.map((formation) =>
+      table = new Map(withRegularShapes(rawRun, undefined, calibration ?? null).formations.map((formation) =>
         [formation.formationId, formation.templateId ?? formation.shape ?? undefined]));
     }
     return table.get(segment.linkedFormationId);
@@ -233,9 +251,9 @@ export function assembleFormationRunFromFrames(
     maxFormations,
     motion,
     calibration: options.calibration,
-    shapeOf: segmentShapeOf(rawRun),
+    shapeOf: segmentShapeOf(rawRun, options.calibration),
   });
-  return withRegularShapes(mergedRun);
+  return withRegularShapes(mergedRun, undefined, options.calibration ?? null);
 }
 
 /** 身份结果 → 队形分析结果（预览）。 */

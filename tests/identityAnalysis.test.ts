@@ -1261,9 +1261,9 @@ test("mergeSimilarNeighbours skips stacks and merges before maxFormations trunca
     calibration: null,
   });
   assert.equal(run.segments.length, 2, `segments=${JSON.stringify(run.segments.map((s) => [s.startTime, s.endTime]))}`);
-  // 2026-11-30 改（原 [[5], [2, 3]]）：第二段前排 1、5 号在两端、后排 3、4 号几乎挤在一起，不是标准前 2 后 3 →
-  // 自由队形（形状待确认）。这条测的是合并发生在截断之前。
-  assert.deepEqual(run.formations.map((f) => f.shapeRows), [[5], []]);
+  // 2026-12-02 恢复原断言 [[5], [2, 3]]（2026-11-30 曾改为 [[5], []]）：第二段后排 2 号被前排 1 号中度前景交叠（42.5%），
+  // 第 3 步将中度交叠舞者纳入 SHAKY_WEIGHT (0.6) 降权后，第二段重新吸附为前 2 后 3（rows-2-3-wide）。这条测的是合并发生在截断之前。
+  assert.deepEqual(run.formations.map((f) => f.shapeRows), [[5], [2, 3]]);
   assert.equal(run.formationTransitions.length, 1);
 
   // 纵队锁：任一段为纵队时必含 stack 锁。
