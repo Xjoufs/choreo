@@ -104,10 +104,11 @@ test("low coverage after the planned namings suggests two more, never colour, an
 test("enough coverage after the planned namings: nothing is asked", () => withMockDetection(async () => {
   const s = await start({ separability: 0.6, mainFrames: 9, colourFrames: 10 });
   for (const index of [0, 1, 2, 3]) await s.name(index);
-  await s.until((api) => api.identityNotice, "the precheck card");
-  assert.deepEqual(s.h.alerts, []);
-  s.h.render(s.hook).cancel();
+  // 2026-12-04：不再停在预检卡上，直接做最后一次推断。
+  await s.until((api) => api.stage === "identifying", "the final inference");
+  s.calls.final = true;
   await s.pending;
+  assert.deepEqual(s.h.alerts.filter((alert) => !/未生成队形|识别完成/.test(alert[0])), [], "no suggestion to tap more");
 }));
 
 test("from the third naming a finished page can start inferring with what was tapped, and nothing more is asked", () => withMockDetection(async () => {
@@ -119,11 +120,10 @@ test("from the third naming a finished page can start inferring with what was ta
   assert.equal(third.canFinishEarly, true);
   for (const box of third.boxes) s.h.render(s.hook).placeNaming({ x: (box.x1 + box.x2) / 2, y: (box.y1 + box.y2) / 2 });
   s.h.render(s.hook).finishNamingsEarly();
-  await s.until((api) => api.identityNotice, "the precheck card");
-  assert.deepEqual(s.h.alerts, [], "stopping early is not followed by a suggestion to tap more");
+  await s.until((api) => api.stage === "identifying", "the final inference");
   s.calls.final = true;
-  s.h.render(s.hook).answerIdentityNotice(true);
   await s.pending;
+  assert.deepEqual(s.h.alerts.filter((alert) => !/未生成队形|识别完成/.test(alert[0])), [], "stopping early is not followed by a suggestion to tap more");
   const stored = s.h.actions.find((action) => action.type === "SET_AUTO_FORMATION_ANALYSIS").payload;
   assert.equal(stored.identity.anchorTimes.length, 3);
 }));

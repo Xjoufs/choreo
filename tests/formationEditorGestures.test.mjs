@@ -44,7 +44,7 @@ test("workspace toolbar lists only implemented tools in order", () => {
   assert.ok(row);
   assert.equal(row.props.horizontal, true);
   const buttons = h.nodes(row).filter(n => n.props.accessibilityRole === "button");
-  assert.deepEqual(buttons.map(n => n.props.accessibilityLabel), ["舞者", "位置", "预设", "编队动作", "幽灵舞者", "导航", "设置", "舞台设置"]);
+  assert.deepEqual(buttons.map(n => n.props.accessibilityLabel), ["舞者", "位置", "队形", "编队动作", "幽灵舞者", "导航", "设置", "舞台设置"]);
   assert.ok(buttons.every(n => n.props.disabled !== true));
 });
 
@@ -117,7 +117,7 @@ test("workspace blank tap only clears selection; explicit addition mode adds", (
   const h = harness({ workspace: true });
   tap(h, 10, 10);
   assert.equal(h.state.choreography.formations[0].dancers.length, 1);
-  press(h, "舞者"); press(h, "添加舞者"); tap(h, 10, 10);
+  press(h, "舞者"); press(h, "点舞台加人"); tap(h, 10, 10);
   assert.equal(h.state.choreography.formations[0].dancers.length, 2);
   press(h, "结束添加"); tap(h, 80, 80);
   assert.equal(h.state.choreography.formations[0].dancers.length, 2);
@@ -177,7 +177,7 @@ test("a selected group stops at the stage edge together instead of refusing to m
 // 2026-11-23 盲审：从左到右站着 4、1、2 的一排，套「横排」后变成 1、2、4，用户要的是排整齐，得到的是换位。
 test("presets tidy the selected dancers where they stand instead of re-ordering them by number", () => {
   const h = harness({ workspace: true, dancers: [{ id: 1, name: "1", x: 50, y: 42 }, { id: 2, name: "2", x: 80, y: 55 }, { id: 4, name: "4", x: 20, y: 48 }] });
-  press(h, "舞者"); press(h, "全选"); press(h, "预设"); press(h, "横排");
+  press(h, "舞者"); press(h, "全选"); press(h, "队形"); press(h, "横排");
   const row = h.state.choreography.formations[0].dancers;
   assert.deepEqual([...row].sort((a, b) => a.x - b.x).map(d => d.id), [4, 1, 2], "left-to-right order is kept");
   assert.deepEqual(row.map(d => d.y), [50, 50, 50]);
@@ -189,10 +189,10 @@ test("presets tidy the selected dancers where they stand instead of re-ordering 
 test("tool panels whose buttons are switched off say what to select first", () => {
   const h = harness({ workspace: true, dancers: [{ id: 1, name: "1", x: 30, y: 40 }, { id: 2, name: "2", x: 50, y: 60 }] });
   const panelText = () => h.nodes(h.nodes().find((n) => n.props.testID === "formation-tool-panel")).filter((n) => n.type === "Text").map((n) => [n.props.children].flat().join("")).join(" ");
-  press(h, "预设"); assert.match(panelText(), /先选/);
+  press(h, "队形"); assert.match(panelText(), /先选/);
   press(h, "位置"); assert.match(panelText(), /先.*选/);
   press(h, "编队动作"); assert.match(panelText(), /先.*选/);
-  press(h, "舞者"); press(h, "全选"); press(h, "预设");
+  press(h, "舞者"); press(h, "全选"); press(h, "队形");
   assert.doesNotMatch(panelText(), /先选/, "the hint goes away once the buttons work");
 });
 
@@ -217,7 +217,7 @@ test("placing dancers does not resize the area under the stage, and ending it by
   const dock = () => h.nodes().find((n) => n.props.testID === "formation-tool-dock");
   const dockControls = () => h.nodes(dock()).filter((n) => n.props.accessibilityRole === "button").map((n) => n.props.accessibilityLabel);
   const before = dockControls();
-  press(h, "舞者"); press(h, "添加舞者");
+  press(h, "舞者"); press(h, "点舞台加人");
   assert.ok(h.nodes().some((n) => n.props.accessibilityLabel === "结束添加"), "the way out is on screen");
   assert.deepEqual(dockControls(), before, "nothing is added under the stage, so the stage keeps its size");
   tap(h, 10, 10);
@@ -255,7 +255,7 @@ test("workspace long press opens dancer actions; blank long press box-selects", 
   const h = harness({ workspace: true });
   h.handlers.onPanResponderGrant(h.point(50, 50)); h.flushLongPress(); h.render();
   assert.equal(h.alerts.length, 0);
-  assert.ok(h.nodes().some(n => n.props.accessibilityLabel === "添加舞者"));
+  assert.ok(h.nodes().some(n => n.props.accessibilityLabel === "点舞台加人"));
   h.handlers.onPanResponderRelease(h.point(50, 50)); h.render();
   h.handlers.onPanResponderGrant(h.point(20, 20)); h.flushLongPress(); h.render();
   h.handlers.onPanResponderMove(h.point(80, 80), {}); h.render();
@@ -266,7 +266,7 @@ test("workspace long press opens dancer actions; blank long press box-selects", 
 
 test("workspace snapping happens on release only; outside drop restores original", () => {
   const h = harness({ workspace: true });
-  press(h, "开启网格吸附");
+  press(h, "开启对齐网格");
   h.handlers.onPanResponderGrant(h.point(50, 50));
   h.handlers.onPanResponderMove(h.point(56, 43), {}); h.render();
   assert.deepEqual([h.marker().x, h.marker().y].map((value) => Math.round(value * 100) / 100), [56, 43], "no snapping while the finger is down");
@@ -618,7 +618,7 @@ test("Pencil hover rings the dancer the pen would pick and previews where a new 
   pointer(h, "move", 80, 80);
   assert.equal(h.nodes().find((node) => node.props.testID === "formation-hover-ring"), undefined, "nothing under the pen: no ring");
   press(h, "舞者");
-  press(h, "添加舞者");
+  press(h, "点舞台加人");
   pointer(h, "move", 70, 60);
   const ghost = h.nodes().find((node) => node.props.testID === "formation-hover-ghost");
   assert.ok(ghost, "in add mode the next dancer follows the pen");
@@ -904,7 +904,7 @@ for (const [name, windowSize, standard, large] of [
     assert.equal(video(h).props.fillHeight, large);
     assert.ok(large - standard <= 98, "the video only takes the height the two hidden rows gave up, so the stage keeps its size");
     assert.equal(has(h, "修改队形名称") || has(h, "队形时间（分:秒）") || has(h, "添加队形"), false, "name and time rows fold away");
-    assert.ok(has(h, "返回复核") && has(h, "收起视频参考"), "the header stays");
+    assert.ok(has(h, "返回") && has(h, "收起视频参考"), "the header stays");
     assert.equal(placeOf(h.render(), (n) => n.type === "FormationEditor"), editorPlace, "the editor is not rebuilt (zoom and selection survive)");
     assert.equal(placeOf(h.render(), (n) => n.type === "VideoPanel"), videoPlace, "nor is the video player");
 
@@ -1005,7 +1005,7 @@ test("Tidy up snaps the whole formation without a selection; Detected restores t
   const notices = [];
   const raw = [{ id: 1, name: "1", x: 22, y: 63 }, { id: 2, name: "2", x: 49, y: 60 }, { id: 3, name: "3", x: 76, y: 64 }];
   const h = harness({ workspace: true, dancers: raw.map((d) => ({ ...d })), rawDancers: raw, onNotice: (text, undoable) => notices.push([text, undoable]) });
-  press(h, "预设");
+  press(h, "队形");
   assert.equal(h.nodes().find((n) => n.props.accessibilityLabel === "把整个队形整理成标准队形").props.disabled, false, "no selection needed");
   press(h, "把整个队形整理成标准队形");
   const tidied = h.state.choreography.formations[0].dancers;
@@ -1024,7 +1024,7 @@ test("Tidy up leaves a scatter alone and says so; no Detected button without det
   const notices = [];
   const scatter = [{ id: 1, name: "1", x: 12, y: 20 }, { id: 2, name: "2", x: 30, y: 85 }, { id: 3, name: "3", x: 47, y: 41 }, { id: 4, name: "4", x: 88, y: 70 }, { id: 5, name: "5", x: 71, y: 12 }, { id: 6, name: "6", x: 60, y: 95 }];
   const h = harness({ workspace: true, dancers: scatter, onNotice: (text, undoable) => notices.push([text, undoable]) });
-  press(h, "预设");
+  press(h, "队形");
   assert.equal(h.nodes().some((n) => n.props.accessibilityLabel === "恢复成识别到的原始站位"), false);
   press(h, "把整个队形整理成标准队形");
   assert.deepEqual(notices.at(-1), ["站位不太像常见队形，没有整理。", false]);

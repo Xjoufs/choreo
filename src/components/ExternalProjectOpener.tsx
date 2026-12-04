@@ -14,6 +14,7 @@ import { useProjectFileActions } from "../hooks/useProjectFileActions";
 import { tx } from "../i18n/tx";
 import { isAnalysisBusy } from "../state/analysisBusy";
 import { peekPendingOpenUri, setPendingOpenUri, subscribePendingOpenUri, takePendingOpenUri } from "../state/pendingOpen";
+import { setPendingWizardAction } from "../state/pendingFormationOpen";
 import { confirmAsync } from "../utils/confirm";
 import { isDanceFileUrl } from "../utils/danceFileUrl";
 
@@ -45,13 +46,17 @@ export default function ExternalProjectOpener() {
       running = true;
       try {
         if (isAnalysisBusy() && !(await confirmAsync({
-          title: tx("放弃当前分析并打开这个作品？"),
-          message: tx("现在打开会中止分析，已经点好的编号不会保留。"),
-          cancelText: tx("继续分析"),
+          title: tx("放弃当前识别并打开这个作品？"),
+          message: tx("现在打开会中止识别，已经点好的编号不会保留。"),
+          cancelText: tx("继续识别"),
           confirmText: tx("放弃并打开"),
           destructive: true,
         }))) { last = null; return; } // 选了继续分析：之后再开同一个文件照常打开（审查 D-03）
-        if (await actionsRef.current.importProjectFromUri(uri)) router.dismissTo("/editor");
+        if (await actionsRef.current.importProjectFromUri(uri)) {
+          // 别的入口留下还没被取走的交代（比如「直接开始识别」）不该落到这个刚打开的作品上。
+          setPendingWizardAction(null);
+          router.dismissTo("/editor");
+        }
       } finally {
         running = false;
         // 处理期间又来了文件（同一个文件从另一条路再来一次也算）：接着处理，不让它卡在暂存槽里（审查 D-03）。

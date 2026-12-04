@@ -1,0 +1,55 @@
+import type { DancerMove, StagePosition, TransitionSummary } from "../cv/transitionSummary";
+import { tx } from "../i18n/tx";
+
+/**
+ * 编排谱卡片上的换位摘要（.workflow/dec-delivery/20-design.md 2.2、2.3）：把 transitionSummary.ts 的结构化结果写成一行字。
+ * 左右按传进来的站位算：打开「镜像」时调用方传的是翻过来的站位，文字就和小图一致。
+ */
+
+/** 「2、4 号」；超过 3 人写成「2、4 号等 5 人」。 */
+function who(ids: ReadonlyArray<number>): string {
+  const sorted = [...ids].sort((a, b) => a - b);
+  return sorted.length > 3
+    ? tx("{0} 号等 {1} 人", sorted.slice(0, 2).join("、"), sorted.length)
+    : tx("{0} 号", sorted.join("、"));
+}
+
+/** 这个队形相对上一个队形怎么换的；没人动返回空字符串。 */
+export function transitionSummaryText(summary: TransitionSummary): string {
+  switch (summary.kind) {
+    case "opening": return tx("开场");
+    case "none": return "";
+    case "rows-swapped": return tx("前后排互换");
+    case "to-row": return summary.row === "front" ? tx("{0}换到前排", who(summary.ids)) : tx("{0}换到后排", who(summary.ids));
+    case "swap": return tx("{0} 号和 {1} 号互换", Math.min(summary.a, summary.b), Math.max(summary.a, summary.b));
+    case "side": return summary.side === "left" ? tx("{0}换到左边", who([summary.id])) : tx("{0}换到右边", who([summary.id]));
+    case "sides": return tx("{0}左右换位", who(summary.ids));
+    case "shift": return summary.direction === "left" ? tx("整体左移") : summary.direction === "right" ? tx("整体右移")
+      : summary.direction === "front" ? tx("整体前移") : tx("整体后移");
+    case "adjust": return tx("{0}挪了位置", who(summary.ids));
+    case "big": return tx("大换位");
+  }
+}
+
+/** 站在哪：前排左 / 后排中 / 右侧…… 只有一排（或在中间一排）时不写前后。 */
+export function stagePositionText(position: StagePosition): string {
+  if (position.row === "front") return position.side === "left" ? tx("前排左") : position.side === "right" ? tx("前排右") : tx("前排中");
+  if (position.row === "back") return position.side === "left" ? tx("后排左") : position.side === "right" ? tx("后排右") : tx("后排中");
+  return position.side === "left" ? tx("左侧") : position.side === "right" ? tx("右侧") : tx("中间");
+}
+
+/** 只看一个人时，这个队形里他怎么走。 */
+export function dancerMoveText(move: DancerMove): string {
+  switch (move.kind) {
+    case "absent": return tx("未上场");
+    case "exit": return tx("下场");
+    case "enter": return tx("上场：{0}", stagePositionText(move.to));
+    case "still": return tx("不动 · {0}", stagePositionText(move.at));
+    case "move": {
+      const from = stagePositionText(move.from);
+      const to = stagePositionText(move.to);
+      // 走了但还在同一块（比如前排左挪了一点）：不写成「前排左 → 前排左」。
+      return from === to ? tx("小幅调整 · {0}", to) : tx("{0} → {1}", from, to);
+    }
+  }
+}

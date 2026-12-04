@@ -301,7 +301,7 @@ export function useProjectFileActions({
         videoInfo: null,
         videoStatus: projectFile.video ? "error" : "none",
         videoError: projectFile.video
-          ? { code: "VIDEO_MISSING", message: tx("项目视频需要重新关联。") }
+          ? { code: "VIDEO_MISSING", message: tx("项目视频需要重新选。") }
           : undefined,
       });
       dispatch({ type: "RESTORE_PROJECT_DATA", payload: restored.choreography });

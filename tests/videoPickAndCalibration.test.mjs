@@ -53,6 +53,41 @@ test('a late video pick cannot relink a different project', async () => {
   assert.equal(h.state.videoInfo.uri, 'file:///new.mp4');
 });
 
+// 2026-12-04：首页 / 编排谱交代给向导页的事，回到这一页时取走做掉（src/state/pendingFormationOpen.ts）。
+test('a project opened from the library with formations goes straight to the score; without formations it stays', async () => {
+  const withFormations = harness();
+  withFormations.dispatch({ type: 'ADD_FORMATION', payload: { formationId: 'f1', name: 'One', videoTime: 0, dancers: [{ id: 1, name: '1', x: 50, y: 50 }], isAIGenerated: false, isManuallyEdited: true } });
+  withFormations.load('src/state/pendingFormationOpen.ts').setPendingWizardAction('open-score');
+  const screen = withFormations.load('src/screens/GuidedProjectEditor.tsx').default;
+  withFormations.render(screen); withFormations.focus?.(); await tick();
+  assert.deepEqual(withFormations.routes.at(-1), { pathname: '/formation-sync', params: { tab: 'overview', entry: 'auto' } });
+  // 主人 2026-12-05 定：自动打开的编排谱按返回直接回作品库，走的是这一页登记的「返回作品库」。
+  assert.equal(withFormations.load('src/state/pendingFormationOpen.ts').leaveWizardToLibrary(), true);
+  await tick(); await tick();
+  assert.equal(withFormations.routes.at(-1), '/', 'the wizard leaves for the library');
+  const pushed = withFormations.routes.length;
+  withFormations.render(screen); await tick();
+  assert.equal(withFormations.routes.length, pushed, 'taken once, not on every render');
+
+  // 审查 41-1a 建议 1：有还没换上的新识别结果时停在检查页（那里分得清「现在的 / 新识别的」），不直接进编排谱。
+  const pending = harness();
+  const one = { formationId: 'f1', name: 'One', videoTime: 0, dancers: [{ id: 1, name: '1', x: 50, y: 50 }], isAIGenerated: false, isManuallyEdited: true };
+  pending.dispatch({ type: 'ADD_FORMATION', payload: one });
+  pending.dispatch({ type: 'APPLY_AUTO_FORMATION_ANALYSIS', payload: { processedAt: 'p', expectedPeople: 1, formations: [{ ...one, formationId: 'n1' }], formationTransitions: [], frames: [], segments: [] } });
+  assert.equal(pending.state.reviewSource, 'preview');
+  pending.load('src/state/pendingFormationOpen.ts').setPendingWizardAction('open-score');
+  const pendingScreen = pending.load('src/screens/GuidedProjectEditor.tsx').default;
+  pending.render(pendingScreen); pending.focus?.(); await tick();
+  assert.deepEqual(pending.routes, [], 'a result waiting to be compared keeps you on the checking page');
+
+  const empty = harness();
+  empty.load('src/state/pendingFormationOpen.ts').setPendingWizardAction('open-score');
+  const emptyScreen = empty.load('src/screens/GuidedProjectEditor.tsx').default;
+  empty.render(emptyScreen); empty.focus?.(); await tick();
+  assert.deepEqual(empty.routes, [], 'a project with nothing to show stays on the wizard');
+  assert.equal(empty.load('src/state/pendingFormationOpen.ts').takePendingWizardAction(), null, 'the request does not linger');
+});
+
 test('unmount invalidates an outstanding video picker', async () => {
   let resolve;
   const h = harness(undefined, { pickVideo: () => new Promise(done => { resolve = done; }) });

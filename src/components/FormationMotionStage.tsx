@@ -9,6 +9,7 @@ import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TYPE } from "../cons
 import {
   assignLabelLanes, isTimeJump, snapTimeToBlock, spreadDancers, stageTweenMs, timelineSegments, trackPointerX, trackTimeAt,
   type StageMoment, type TimelineBlock,
+  MOVE_EPSILON,
 } from "../cv/formationTimeline";
 import type { FormationDancer } from "../types/formation";
 import { dancerDisplayColor, dancerMarkerLabel } from "../utils/dancerAppearance";
@@ -82,9 +83,10 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus }: 
   focusId?: number | null;
   onFocus?: (id: number | null) => void;
 }) {
-  // 选中的人这一段不在走（或这一段没人走）时不调淡别人、不挂标签（审查建议 11）；标签和圆点上写的一致。
-  const focusMoving = focusId !== null && moment.moves.some((move) => move.id === focusId);
-  const focusDancer = focusMoving ? moment.dancers.find((dancer) => dancer.id === focusId) : undefined;
+  // 只看一个人：从一览带过来的选择一直有效，他站定时也调淡别人（.workflow/dec-delivery/20-design.md 2.3）。
+  // 这一刻台上没有他（未上场）时不调淡、不挂标签。标签和圆点上写的一致。
+  const focusDancer = focusId !== null ? moment.dancers.find((dancer) => dancer.id === focusId) : undefined;
+  const focusMoving = focusDancer !== undefined;
   const focusLabel = focusDancer ? dancerMarkerLabel(focusDancer).inside : String(focusId);
   const [box, setBox] = useState({ width: 0, height: 0 });
   const side = Math.floor(Math.min(box.width, box.height));
@@ -147,7 +149,7 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus }: 
           </Svg>
           {moment.dancers.map((dancer) => (
             <StageDancer key={dancer.id} dancer={dancer} position={positions.get(dancer.id)!} side={side}
-              dim={moment.phase === "before"} />
+              dim={moment.phase === "before" || (focusMoving && dancer.id !== focusId)} />
           ))}
           {onFocus ? (
             // 点人只看他的走位线，点空白恢复；圆点小、还在动，所以按最近的人判断，命中范围至少 44 点。
@@ -157,9 +159,8 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus }: 
                 const x = (event.nativeEvent.locationX / side) * 100;
                 const y = (event.nativeEvent.locationY / side) * 100;
                 const hit = dancerAtPoint(moment.dancers, x, y, side, DOT_RADIUS_RATIO * 100);
-                // 只能选这一段正在走的人：站定时没有线可看，不记一个看不见的选中（审查第 2 轮）。
-                const moving = hit !== null && moment.moves.some((move) => move.id === hit);
-                onFocus(!moving || hit === focusId ? null : hit);
+                // 点谁就只看谁（别人调淡，所以站定时也看得出选中了谁）；再点他或点空白恢复。
+                onFocus(hit === null || hit === focusId ? null : hit);
               }} />
           ) : null}
           {focusMoving && onFocus ? (
@@ -195,20 +196,67 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus }: 
 const MINI_DOT_RADIUS = 6;
 
 /** 一览里的小舞台：只画站位和编号。 */
-export const MiniFormationStage = memo(function MiniFormationStage({ dancers }: { dancers: FormationDancer[] }) {
+/**
+ * 小图上「从哪来」的线（.workflow/dec-delivery/20-design.md 2.2、2.3）。
+ * 看全部：只给这一次动了的人画一小段尾巴指向来的方向（画全了人多会糊成一团）。
+ * 只看一个人：画他从上一个队形的位置到这里的整条线，起点画一个空心圈。
+ */
+export function miniMoveMarks(shown: ReadonlyArray<FormationDancer>, previous: ReadonlyArray<FormationDancer> | undefined,
+  focusId: number | null): MiniMoveMark[] {
+  if (!previous) return [];
+  const before = new Map(previous.map((dancer) => [dancer.id, dancer]));
+  return shown.flatMap((dancer): MiniMoveMark[] => {
+    const from = before.get(dancer.id);
+    if (!from || (focusId !== null && dancer.id !== focusId)) return [];
+    const dx = from.x - dancer.x;
+    const dy = from.y - dancer.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance < MOVE_EPSILON) return [];
+    if (focusId !== null) return [{ id: dancer.id, x1: from.x, y1: from.y, x2: dancer.x, y2: dancer.y, full: true }];
+    // 尾巴从圆点边上起，最长 MINI_TAIL，不超过实际走的距离。
+    const length = Math.min(MINI_TAIL, distance - MINI_DOT_RADIUS);
+    if (length <= 1) return [];
+    const ux = dx / distance;
+    const uy = dy / distance;
+    return [{ id: dancer.id, x1: dancer.x + ux * (MINI_DOT_RADIUS + length), y1: dancer.y + uy * (MINI_DOT_RADIUS + length),
+      x2: dancer.x + ux * MINI_DOT_RADIUS, y2: dancer.y + uy * MINI_DOT_RADIUS, full: false }];
+  });
+}
+export interface MiniMoveMark { id: number; x1: number; y1: number; x2: number; y2: number; full: boolean }
+const MINI_TAIL = 9;
+const MINI_FADED = 0.22;
+
+export const MiniFormationStage = memo(function MiniFormationStage({ dancers, previous, focusId = null }: {
+  dancers: FormationDancer[];
+  /** 上一个队形的站位：有它才画「从哪来」。 */
+  previous?: FormationDancer[];
+  /** 只看这个人：别人调淡。 */
+  focusId?: number | null;
+}) {
   const shown = useMemo(() => spreadDancers(dancers, MINI_DOT_RADIUS * 2), [dancers]);
+  const marks = useMemo(() => miniMoveMarks(shown, previous, focusId), [shown, previous, focusId]);
+  const colours = new Map(shown.map((dancer) => [dancer.id, dancerDisplayColor(dancer)]));
+  const fade = (id: number) => (focusId !== null && id !== focusId ? MINI_FADED : 1);
   return (
     <View style={styles.mini}>
       <Svg viewBox="0 0 100 100" style={StyleSheet.absoluteFill}>
         <Rect x="1" y="1" width="98" height="98" fill="#0D0E15" stroke="rgba(255,255,255,0.14)" strokeWidth="1" />
         <Line x1="22" y1="97" x2="78" y2="97" stroke="rgba(247,245,240,0.5)" strokeWidth="1.6" />
+        {marks.map((mark) => (
+          <Line key={`m-${mark.id}`} x1={mark.x1} y1={mark.y1} x2={mark.x2} y2={mark.y2} stroke={colours.get(mark.id)}
+            strokeWidth={mark.full ? "2" : "2.4"} strokeLinecap="round" strokeDasharray={mark.full ? "4 3" : undefined} opacity={0.85} />
+        ))}
+        {marks.filter((mark) => mark.full).map((mark) => (
+          <Circle key={`o-${mark.id}`} cx={mark.x1} cy={mark.y1} r={MINI_DOT_RADIUS - 1} fill="none" stroke={colours.get(mark.id)}
+            strokeWidth="1.4" opacity={0.85} />
+        ))}
         {shown.map((dancer) => (
           <Circle key={dancer.id} cx={dancer.x} cy={dancer.y} r={MINI_DOT_RADIUS} fill={dancerDisplayColor(dancer)}
-            opacity={dancer.trackingState === "lost" ? LOST_OPACITY : 1} />
+            opacity={(dancer.trackingState === "lost" ? LOST_OPACITY : 1) * fade(dancer.id)} />
         ))}
         {shown.map((dancer) => (
           <SvgText key={`n-${dancer.id}`} x={dancer.x} y={dancer.y + 2.8} fontSize="8" fill="#FFFFFF"
-            textAnchor="middle" fontWeight="700">{dancer.id}</SvgText>
+            textAnchor="middle" fontWeight="700" opacity={fade(dancer.id)}>{dancer.id}</SvgText>
         ))}
       </Svg>
     </View>

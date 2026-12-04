@@ -130,23 +130,30 @@ function countHarness({ mockDetection = false } = {}) {
 
 for (const input of ['2.5', '2people', '1e2', '0', '16']) {
   test(`dancer count rejects non-integer or out-of-range value ${JSON.stringify(input)} rather than truncating it`, async () => {
-    const { h, hook, native } = countHarness();
-    const { parseExpectedPeople } = h.load('src/hooks/useAutoFormationAnalysis.ts');
-    assert.equal(parseExpectedPeople(input), null);
-    const pending = h.render(hook).run(h.state.videoInfo);
-    const req = h.render(hook).peopleRequest;
-    assert.ok(req);
-    req.submit(Number(input));
-    await tick();
-    assert.ok(h.render(hook).peopleRequest, 'invalid value is ignored and keeps peopleRequest open');
-    const naming = h.render(hook).anchorNaming;
-    req.cancel();
-    await pending;
-    assert.equal(native.detectCalls, 0, 'Invalid count must not start detection with a silently changed person count');
-    assert.equal(naming, null);
-    assert.deepEqual(h.prompts, []);
-    assert.deepEqual(h.alerts, []);
-    assert.equal(h.state.activeAnalysisRequestId, null);
+    // 2026-12-04：真机上人数改到找完人以后才问；这里用模拟检测（先问人数），只看非法人数会不会被悄悄改掉。
+    const previous = process.env.EXPO_PUBLIC_CHOREO_MOCK_NATIVE_POSE;
+    process.env.EXPO_PUBLIC_CHOREO_MOCK_NATIVE_POSE = '1';
+    try {
+      const { h, hook } = countHarness({ mockDetection: true });
+      const { parseExpectedPeople } = h.load('src/hooks/useAutoFormationAnalysis.ts');
+      assert.equal(parseExpectedPeople(input), null);
+      const pending = h.render(hook).run(h.state.videoInfo);
+      const req = h.render(hook).peopleRequest;
+      assert.ok(req);
+      req.submit(Number(input));
+      await tick();
+      assert.ok(h.render(hook).peopleRequest, 'invalid value is ignored and keeps peopleRequest open');
+      const naming = h.render(hook).anchorNaming;
+      req.cancel();
+      await pending;
+      assert.equal(naming, null, 'Invalid count must not go on to naming with a silently changed person count');
+      assert.deepEqual(h.prompts, []);
+      assert.deepEqual(h.alerts, []);
+      assert.equal(h.state.activeAnalysisRequestId, null);
+    } finally {
+      if (previous === undefined) delete process.env.EXPO_PUBLIC_CHOREO_MOCK_NATIVE_POSE;
+      else process.env.EXPO_PUBLIC_CHOREO_MOCK_NATIVE_POSE = previous;
+    }
   });
 }
 

@@ -362,8 +362,8 @@ export default function ReviewStep({
     : formations.length === 0 ? tx("还没有队形")
     : previewAnalysis
     ? pendingCount > 0
-      ? tx("分析预览 · 还有 {0} 个队形待确认", pendingCount)
-      : tx("分析预览 · 尚未采用")
+      ? tx("新识别的结果 · 还有 {0} 个队形待确认", pendingCount)
+      : tx("新识别的结果")
     : pendingCount > 0
     ? tx("{0} 个队形需要你确认", pendingCount)
     : pendingTransitionCount > 0 ? tx("{0} 段过渡需要你确认", pendingTransitionCount)
@@ -372,9 +372,9 @@ export default function ReviewStep({
     ? tx("没有找到大家同时站定 1.5 秒以上的片段，可以手动添加队形。原始记录和现有作品都已保留。")
     : previewAnalysis
     ? state.choreography.formations.length > 0
-      ? tx("当前作品保持不变。采用预览后才会替换当前队形。")
-      : tx("对着视频看下面的队形，没问题就点「使用这些队形」。")
-    : hasPlayableVideo || noVideoProject ? null : tx("可以浏览和编辑队形；人物身份复核需要原视频。");
+      ? tx("原来的队形还没动，满意再换。")
+      : tx("对着视频看下面的队形，没问题就点「换成新的」。")
+    : hasPlayableVideo || noVideoProject ? null : tx("可以浏览和编辑队形；检查编号需要原视频。");
 
   const coverageInfo = coverage ? {
     headline: identityRun
@@ -437,34 +437,34 @@ export default function ReviewStep({
             <View accessibilityRole="tablist" style={[styles.tabs, wrapShortcuts && styles.tabsOwnRow]}>
               {(["current", "preview"] as const).map((source) => (
                 <Pressable key={source} accessibilityRole="tab"
-                  accessibilityLabel={source === "current" ? tx("当前队形") : tx("分析预览")}
+                  accessibilityLabel={source === "current" ? tx("现在的") : tx("新识别的")}
                   accessibilityState={{ selected: state.reviewSource === source }}
                   aria-selected={state.reviewSource === source}
                   style={state.reviewSource === source ? styles.tabSelected : styles.tab}
                   onPress={() => { setSelectedItemId(null); onSelectReviewSource(source); }}>
-                  <Text style={state.reviewSource === source ? styles.selectedSourceText : styles.chipText}>{source === "current" ? tx("当前队形") : tx("分析预览")}</Text>
+                  <Text style={state.reviewSource === source ? styles.selectedSourceText : styles.chipText}>{source === "current" ? tx("现在的") : tx("新识别的")}</Text>
                 </Pressable>
               ))}
             </View>
           ) : null}
           {canApplyAnalysis ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={tx("使用这些队形")}
+            <Pressable accessibilityRole="button" accessibilityLabel={tx("换成新的")}
               hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
               style={({ pressed }) => [styles.chip, styles.chipFilled, pressed && styles.pressed]}
               onPress={onApplyAnalysis}>
               <Feather name="check" size={14} color={STUDIO_COLORS.onAccent} />
-              <Text style={styles.chipFilledText}>{tx("使用这些队形")}</Text>
+              <Text style={styles.chipFilledText}>{tx("换成新的")}</Text>
             </Pressable>
           ) : null}
           {onOpenSync && formations.length > 0 ? (
             <>
-              <Pressable accessibilityRole="button" accessibilityLabel={tx("同步播放")}
+              <Pressable accessibilityRole="button" accessibilityLabel={tx("跟视频看")}
                 hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
                 style={({ pressed }) => [styles.chip, pressed && styles.pressed]} onPress={() => onOpenSync("sync")}>
                 <Feather name="play-circle" size={14} color={STUDIO_COLORS.accent} />
-                <Text style={styles.chipText}>{tx("同步播放")}</Text>
+                <Text style={styles.chipText}>{tx("跟视频看")}</Text>
               </Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel={tx("队形一览")}
+              <Pressable accessibilityRole="button" accessibilityLabel={tx("一览")}
                 hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
                 style={({ pressed }) => [styles.chip, pressed && styles.pressed]} onPress={() => onOpenSync("overview")}>
                 <Feather name="grid" size={14} color={STUDIO_COLORS.accent} />
@@ -473,11 +473,11 @@ export default function ReviewStep({
             </>
           ) : null}
           {onPrepareVideo ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={tx("视频与分析")}
+            <Pressable accessibilityRole="button" accessibilityLabel={tx("视频与识别")}
               hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
               style={({ pressed }) => [styles.chip, pressed && styles.pressed]} onPress={onPrepareVideo}>
               <Feather name="film" size={14} color={STUDIO_COLORS.accent} />
-              <Text style={styles.chipText}>{tx("视频与分析")}</Text>
+              <Text style={styles.chipText}>{tx("视频与识别")}</Text>
             </Pressable>
           ) : null}
           {coverageInfo ? (
@@ -517,16 +517,16 @@ export default function ReviewStep({
         {analysisError ? (
           <View accessibilityRole="alert" style={styles.banner}>
             <View style={styles.bannerText}>
-              <Text style={styles.bannerTitle}>{tx("上次分析未完成")}</Text>
+              <Text style={styles.bannerTitle}>{tx("上次识别未完成")}</Text>
               <Text numberOfLines={3} style={styles.bannerDetail}>
-                {analysisError ?? tx("没有可用的分析队形，现有队形已保留。")}
+                {analysisError ?? tx("没有识别出可用的队形，现有队形已保留。")}
               </Text>
             </View>
             {onRetryAnalysis && hasPlayableVideo ? (
-              <Pressable accessibilityRole="button" accessibilityLabel={tx("重新分析")}
+              <Pressable accessibilityRole="button" accessibilityLabel={tx("重新识别")}
                 hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
                 style={({ pressed }) => [styles.chip, pressed && styles.pressed]} onPress={onRetryAnalysis}>
-                <Text style={styles.chipText}>{tx("重新分析")}</Text>
+                <Text style={styles.chipText}>{tx("重新识别")}</Text>
               </Pressable>
             ) : null}
           </View>
@@ -546,12 +546,12 @@ export default function ReviewStep({
             <Feather name="link-2" size={16} color={STUDIO_COLORS.warning} />
             <Text numberOfLines={2} style={styles.noticeText}>
               {/* 上面的视频框已经写了「需要重新关联」，这里只说关联以后能做什么，不再把同一句话写两遍。 */}
-              {tx("重新关联原视频后即可继续复核人物身份。")}
+              {tx("重新选原视频后即可继续检查编号。")}
             </Text>
-            <Pressable accessibilityRole="button" accessibilityLabel={tx("重新关联视频")}
+            <Pressable accessibilityRole="button" accessibilityLabel={tx("重新选视频")}
               hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
               style={({ pressed }) => [styles.chip, pressed && styles.pressed]} onPress={onRelinkVideo}>
-              <Text style={styles.chipText}>{tx("重新关联")}</Text>
+              <Text style={styles.chipText}>{tx("重新选")}</Text>
             </Pressable>
           </View>
         ) : null}
@@ -646,7 +646,7 @@ export default function ReviewStep({
               highlightIds={pickedIds}
             />
           ) : (
-            <View style={styles.emptyStage}><Text style={styles.emptyText}>{tx("还没有可预览的队形")}</Text></View>
+            <View style={styles.emptyStage}><Text style={styles.emptyText}>{tx("还没有识别出队形")}</Text></View>
           )}
           {tight ? null : detailsPanel}
         </View>
@@ -729,8 +729,8 @@ function ReviewActions({
     <ActionButton label={tx("把视频此刻存成一个队形")} text={tx("存此刻")} icon="camera" onPress={onSnapshot} />
   ) : onCreate ? (
     <ActionButton
-      label={hasFormations ? tx("在视频此刻加一个队形") : tx("手动创建队形")}
-      text={hasFormations ? tx("加队形") : tx("手动创建队形")} icon="plus" onPress={onCreate} />
+      label={hasFormations ? tx("在视频此刻加一个队形") : tx("我自己摆队形")}
+      text={hasFormations ? tx("加队形") : tx("我自己摆队形")} icon="plus" onPress={onCreate} />
   ) : null;
 
   if (item?.type === "transition") {
@@ -761,7 +761,7 @@ function ReviewActions({
     <View style={styles.decision}>
       {!canReviewVideo && showVideoHint ? (
         <Text numberOfLines={2} style={styles.decisionHint}>
-          {isPreview ? tx("正在查看待采用队形；视频可播放后再确认人物身份。") : tx("队形可以直接编辑；视频可播放后再确认人物身份。")}
+          {isPreview ? tx("正在看新识别的队形；视频可播放后再检查编号。") : tx("队形可以直接编辑；视频可播放后再确认人物身份。")}
         </Text>
       ) : null}
       <View style={styles.actionBar}>

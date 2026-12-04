@@ -63,8 +63,11 @@ function harness(choreo, editorOverrides = {}, layout = PHONE) {
     "react-native-safe-area-context": host("SafeAreaView"),
     "@expo/vector-icons": host("Feather"),
     "expo-router": {
-      router: { back: () => routes.push("back") },
-      useLocalSearchParams: () => ({}),
+      router: {
+        back: () => routes.push("back"), push: (route) => routes.push(route),
+        canGoBack: () => editorOverrides.noBack !== true, replace: (route) => routes.push({ replace: route }),
+      },
+      useLocalSearchParams: () => editorOverrides.params ?? {},
       useFocusEffect: (callback) => react.useEffect(() => {
         const cleanup = callback();
         let active = true;
@@ -108,7 +111,7 @@ function harness(choreo, editorOverrides = {}, layout = PHONE) {
   viewOptionsModule = () => load("src/cv/viewOptions.ts");
   const screen = load("src/screens/FormationSyncScreen.tsx").default;
   return {
-    editor, routes, choreo,
+    editor, routes, choreo, load,
     blur() { focusCleanup?.(); },
     render() {
       cursor = 0;
@@ -289,7 +292,7 @@ test("leaving the screen pauses both clocks, swipe-back included", (t) => {
 test("overview: cards jump into the sync tab at that formation, with a legend for the bar", () => {
   const h = harness(project());
   let tree = h.render();
-  find(tree, (node) => node.type === "Pressable" && node.props.accessibilityLabel === "队形一览").props.onPress();
+  find(tree, (node) => node.type === "Pressable" && node.props.accessibilityLabel === "一览").props.onPress();
   tree = h.render();
   assert.ok(find(tree, (node) => node.type === "FormationLegend"));
   assert.equal(all(tree, (node) => node.type === "MiniFormationStage").length, 2);
@@ -342,7 +345,7 @@ test("mirror switch flips the video and the stage together, and only the display
   assert.deepEqual(stage().dancers.map((dancer) => dancer.y), [50, 50], "front and back stay");
   assert.equal(h.choreo.choreography.formations[0].dancers[0].x, 20, "saved formations are not touched");
 
-  button(tree, "队形一览").props.onPress();
+  button(tree, "一览").props.onPress();
   tree = h.render();
   const minis = all(tree, (node) => node.type === "MiniFormationStage");
   assert.deepEqual(minis[1].props.dancers.map((dancer) => dancer.x), [40, 20], "overview thumbnails are mirrored too");
@@ -373,13 +376,13 @@ test("turning the iPad or opening / closing an iPhone Duo keeps the same video p
   }
 });
 
-// 设计稿 M-08 / R-24：项目带视频但现在放不了（例如导入 .dance 后还没关联）时，原地给"重新关联视频"；
+// 设计稿 M-08 / R-24：项目带视频但现在放不了（例如导入 .dance 后还没关联）时，原地给"重新选视频"；
 // 手工项目没有视频，不给这个按钮。镜像开着时舞台角上有"镜像"角标。
 test("a project whose video cannot play offers relinking in place; a manual project does not", () => {
   const waiting = harness(project({ videoMetadata: { duration: 90, format: "mp4", requiresRelink: true } }));
-  assert.ok(button(waiting.render(), "重新关联视频"), "relink is offered");
+  assert.ok(button(waiting.render(), "重新选视频"), "relink is offered");
   const manual = harness(project());
-  assert.equal(button(manual.render(), "重新关联视频"), null);
+  assert.equal(button(manual.render(), "重新选视频"), null);
 });
 
 // 标准队形 + 真实走位（2026-11-30，设计稿第四节）。
@@ -410,9 +413,10 @@ test("recognised projects get Detected and Straight paths switches in the … me
   toggle("直线走位已关闭").props.onPress();
   tree = h.render();
   assert.ok(toggle("直线走位已打开"));
-  assert.equal(stage().props.onFocus, undefined, "straight lines: no per-dancer focus");
+  // 2026-12-04：只看一个人不再限于真实走位，直线走位时也能点（别人调淡）。
+  assert.equal(typeof stage().props.onFocus, "function", "straight lines keep the per-dancer focus");
 
-  button(tree, "队形一览").props.onPress();
+  button(tree, "一览").props.onPress();
   tree = h.render();
   assert.equal(toggle("直线走位"), null, "the overview has no Straight paths switch");
   assert.ok(toggle("原始站位已打开"));
@@ -450,4 +454,154 @@ test("every container between the stage pane and the stage stretches, so the sta
       assert.ok(styles.some((style) => style.flex === 1), `${node.type} ${node.props.testID ?? ""} between the pane and the stage must stretch (flex: 1)`);
     }
   }
+});
+
+/* ── 编排谱（2026-12-04，.workflow/dec-delivery/20-design.md 第二节）──────────── */
+
+const openOverview = (h) => { button(h.render(), "一览").props.onPress(); return h.render(); };
+const cardNote = (tree, index) => text(find(tree, (node) => node.props?.testID === `score-card-note-${index}`));
+
+test("score: each card says how this formation differs from the one before", () => {
+  const h = harness(project());
+  const tree = openOverview(h);
+  assert.equal(cardNote(tree, 1), "开场");
+  assert.match(cardNote(tree, 2), /1 号/, "the only dancer who moved is named");
+  assert.doesNotMatch(cardNote(tree, 2), /2 号/);
+  const minis = all(tree, (node) => node.type === "MiniFormationStage");
+  assert.equal(minis[0].props.previous, undefined, "the first card has nowhere to come from");
+  assert.deepEqual(minis[1].props.previous.map((dancer) => dancer.x), [20, 80], "later cards know the positions before");
+  assert.match(text(tree), /2 个队形/);
+});
+
+test("score: following one dancer changes every card's line, fades the others, and survives switching tabs", () => {
+  const h = harness(project());
+  let tree = openOverview(h);
+  find(tree, (node) => node.props?.testID === "score-cast-1").props.onPress();
+  tree = h.render();
+  assert.match(cardNote(tree, 1), /^上场：/);
+  assert.notEqual(cardNote(tree, 2), "", "the line now describes dancer 1 only");
+  assert.ok(all(tree, (node) => node.type === "MiniFormationStage").every((node) => node.props.focusId === 1));
+  assert.equal(find(tree, (node) => node.props?.testID === "score-cast-1").props.accessibilityState.checked, true);
+
+  find(tree, (node) => node.props?.testID === "score-cast-2").props.onPress();
+  tree = h.render();
+  assert.match(cardNote(tree, 2), /^不动/, "dancer 2 does not move between the two formations");
+
+  button(tree, "跟视频看").props.onPress();
+  tree = h.render();
+  assert.equal(find(tree, (node) => node.type === "FormationMotionStage").props.focusId, 2, "the choice carries over to the other tab");
+  button(tree, "一览").props.onPress();
+  tree = h.render();
+  button(tree, "看全部").props.onPress();
+  tree = h.render();
+  assert.equal(cardNote(tree, 1), "开场");
+  assert.ok(all(tree, (node) => node.type === "MiniFormationStage").every((node) => node.props.focusId === null));
+});
+
+test("score: the menu leads to editing, checking numbers and recognising again", () => {
+  const h = harness(project({ videoInfo: video, videoStatus: "loaded" }));
+  let tree = h.render();
+  assert.equal(find(tree, (node) => node.props?.testID === "score-menu"), null);
+  button(tree, "更多").props.onPress();
+  tree = h.render();
+  const menu = find(tree, (node) => node.props?.testID === "score-menu");
+  assert.deepEqual(labels(menu).slice(0, 3), ["改队形", "检查编号", "重新识别"]);
+  button(menu, "改队形").props.onPress();
+  assert.deepEqual(h.routes.at(-1), { pathname: "/formation/[formationId]", params: { formationId: "a" } }, "opens the formation on stage now");
+  tree = h.render();
+  assert.equal(find(tree, (node) => node.props?.testID === "score-menu"), null, "the menu closes");
+  button(tree, "更多").props.onPress();
+  button(find(h.render(), (node) => node.props?.testID === "score-menu"), "检查编号").props.onPress();
+  assert.equal(h.routes.at(-1), "back", "checking numbers is the page underneath");
+  assert.ok(button(h.render(), "改这个队形"), "the sync tab offers editing the formation on stage");
+
+  // 手工项目没有视频：没有「重新识别」。
+  const manual = harness(project());
+  button(manual.render(), "更多").props.onPress();
+  assert.equal(button(manual.render(), "重新识别"), null);
+
+  // 新识别的结果还没换上（先看再换）：这里只看不改。
+  const preview = { processedAt: "p", expectedPeople: 2, applicationStatus: "preview", formations: [formation("n", 1, 30)], segments: [], frames: [] };
+  const pending = harness(project({ reviewSource: "preview", analysisPreview: preview }));
+  button(pending.render(), "更多").props.onPress();
+  assert.equal(button(pending.render(), "改队形"), null);
+  assert.equal(button(pending.render(), "改这个队形"), null);
+});
+
+// 审查 41-1a 建议 1：从作品库打开时可能直接落到这一页，看的是还没换上的新识别结果就要说清楚。
+test("score: a new result that has not replaced the formations yet says so and offers no editing", () => {
+  const preview = { processedAt: "p", expectedPeople: 2, applicationStatus: "preview", formations: [formation("n", 1, 30)], segments: [], frames: [],
+    identity: { colourCues: true, precheck: { S: 0.01, C: 0, U: 0, X: 0, comparablePairs: 12, tier: "poor" } } };
+  const h = harness(project({ reviewSource: "preview", analysisPreview: preview }));
+  const tree = openOverview(h);
+  const notice = find(tree, (node) => node.props?.testID === "score-preview-notice");
+  assert.match(text(notice), /还没换上/);
+  assert.equal(find(tree, (node) => node.props?.testID === "score-tier-notice"), null, "one notice at a time");
+  button(notice, "去检查").props.onPress();
+  assert.equal(h.routes.at(-1), "back");
+  assert.equal(find(openOverview(harness(project())), (node) => node.props?.testID === "score-preview-notice"), null);
+});
+
+// 审查 41-1a 建议 6：这一页在编辑器下面一直挂着，只看的那个人被去掉以后要回到看全部。
+test("score: following a dancer who is then removed from the piece goes back to showing everyone", () => {
+  const h = harness(project());
+  let tree = openOverview(h);
+  find(tree, (node) => node.props?.testID === "score-cast-1").props.onPress();
+  tree = h.render();
+  assert.match(cardNote(tree, 1), /^上场：/);
+  const only2 = (item) => ({ ...item, dancers: item.dancers.filter((dancer) => dancer.id === 2) });
+  h.choreo.choreography = { formations: h.choreo.choreography.formations.map(only2) };
+  h.render();
+  tree = h.render();
+  assert.equal(cardNote(tree, 1), "开场", "no card is stuck on a dancer who is gone");
+  assert.ok(all(tree, (node) => node.type === "MiniFormationStage").every((node) => node.props.focusId === null));
+});
+
+// 主人 2026-12-05 定：自动打开的编排谱（作品库打开已有队形的作品、第一次识别完），返回键直接回作品库；
+// 存盘和收尾交给压在下面的向导页。从检查编号页点进来的照旧回检查编号页，「检查编号」「去检查」也照旧。
+test("score: back goes straight to the library when the score opened by itself, and to checking numbers otherwise", () => {
+  const auto = harness(project(), { params: { tab: "overview", entry: "auto" } });
+  let left = 0;
+  const release = auto.load("src/state/pendingFormationOpen.ts").setWizardLeaveHandler(() => { left += 1; });
+  button(auto.render(), "返回").props.onPress();
+  assert.equal(left, 1, "the wizard underneath is asked to leave for the library");
+  assert.deepEqual(auto.routes, [], "this page does not navigate by itself");
+  button(auto.render(), "更多").props.onPress();
+  button(find(auto.render(), (node) => node.props?.testID === "score-menu"), "检查编号").props.onPress();
+  assert.equal(auto.routes.at(-1), "back", "checking numbers is still one step back");
+  assert.equal(left, 1);
+  release();
+  button(auto.render(), "返回").props.onPress();
+  assert.equal(auto.routes.at(-1), "back", "no wizard underneath: plain back");
+
+  const manual = harness(project(), { params: { tab: "overview" } });
+  let other = 0;
+  const releaseOther = manual.load("src/state/pendingFormationOpen.ts").setWizardLeaveHandler(() => { other += 1; });
+  button(manual.render(), "返回").props.onPress();
+  assert.equal(other, 0, "opened from checking numbers: back returns there");
+  assert.equal(manual.routes.at(-1), "back");
+  releaseOther();
+});
+
+// 审查 41-1a 建议 10：网页版刷新后直接落在这一页，没有上一页可回时退到向导页。
+test("score: leaving with nothing underneath goes to the wizard instead of doing nothing", () => {
+  const h = harness(project(), { noBack: true });
+  button(h.render(), "返回").props.onPress();
+  assert.deepEqual(h.routes.at(-1), { replace: "/editor" });
+});
+
+test("score: a video that is likely to be recognised badly says so once, and points at checking numbers", () => {
+  const run = { processedAt: "t1", expectedPeople: 2, applicationStatus: "applied", segments: [], frames: [],
+    identity: { colourCues: true, precheck: { S: 0.01, C: 0, U: 0, X: 0, comparablePairs: 12, tier: "poor" } } };
+  const h = harness(project({ autoAnalysis: run }));
+  let tree = openOverview(h);
+  const notice = find(tree, (node) => node.props?.testID === "score-tier-notice");
+  assert.ok(notice);
+  assert.match(text(notice), /这段视频可能认不太准/);
+  button(notice, "知道了").props.onPress();
+  tree = h.render();
+  assert.equal(find(tree, (node) => node.props?.testID === "score-tier-notice"), null);
+
+  const good = harness(project({ autoAnalysis: { ...run, identity: { ...run.identity, precheck: { ...run.identity.precheck, S: 0.9, tier: "good" } } } }));
+  assert.equal(find(openOverview(good), (node) => node.props?.testID === "score-tier-notice"), null);
 });

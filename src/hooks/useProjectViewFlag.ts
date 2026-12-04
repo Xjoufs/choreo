@@ -10,12 +10,14 @@ export { formationsForView } from "../cv/viewOptions";
  * 默认关；读取还没回来时先按关显示。
  * - `raw`：看识别到的原始站位（关 = 标准队形）。复核页和同步播放页共用。
  * - `straight`：走位画成直线（关 = 视频里的实际走位）。
+ * - `tierSeen`：编排谱里「这段视频可能认不太准」的提醒已经点过「知道了」，这个作品不再出。
  */
-export type ProjectViewFlag = "raw" | "straight";
+export type ProjectViewFlag = "raw" | "straight" | "tierSeen";
 
 const STORAGE_KEYS: Record<ProjectViewFlag, string> = {
   raw: "choreostage.view.raw.v1",
   straight: "choreostage.view.straight.v1",
+  tierSeen: "choreostage.view.tier-seen.v1",
 };
 
 let writeQueue: Promise<void> = Promise.resolve();

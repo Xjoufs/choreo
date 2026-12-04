@@ -14,8 +14,8 @@ export function describeAddNaming(requested: number, outcome: AddNamingOutcome):
     case "no-moment": return tx("这一刻前后 3 秒都有人挡住，往前或往后挪一点再补。");
     case "stale": return tx("重新认人期间你改了队形，这次补点没有生效，请再点一次「此处补点名」。");
     case "limit": return tx("已经点满 8 次了，只能用对调。");
-    case "no-cache": return tx("这段视频的逐帧检测已被系统清掉，补点名要先重新分析视频。");
-    case "unavailable": return tx("这个结果没有记下点名位置（旧版本分析的），不能补点名；可以用对调，或重新分析。");
+    case "no-cache": return tx("这段视频的逐帧检测已被系统清掉，补点名要先重新识别视频。");
+    case "unavailable": return tx("这个结果没有记下点名位置（旧版本识别的），不能补点名；可以用对调，或重新识别。");
     default: return null;
   }
 }

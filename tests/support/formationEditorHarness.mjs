@@ -9,6 +9,7 @@ import path from "node:path";
 
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
+const HOOKLESS_COMPONENTS = new Set(["RefitBar"]);
 const sourceRoot = process.env.FORMATION_EDITOR_SOURCE_ROOT || path.resolve(process.env.CHOREO_SOURCE_ROOT ?? process.cwd());
 
 // Run the production component, hook and reducer. Only React scheduling and
@@ -149,6 +150,8 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
   function nodes(node = tree) {
     if (Array.isArray(node)) return node.filter(child => child != null).flatMap((child) => nodes(child));
     if (!node || typeof node !== "object") return [];
+    // 没有 hook 的纯展示组件直接展开，测试才能点到里面的按钮；带 hook 的组件（如 BottomSheet）不在这里展开。
+    if (typeof node.type === "function" && HOOKLESS_COMPONENTS.has(node.type.name)) return [node, ...nodes(node.type(node.props))];
     return [node, ...nodes(node.props?.children ?? null), ...nodes(node.props?.formationStrip ?? null)];
   }
   render();

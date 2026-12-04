@@ -350,7 +350,7 @@ export default function VideoPanel({
   const compactRecoveryMessage =
     playbackError?.message ??
     (videoStatus === "error"
-      ? choreo.videoError?.message ?? tx("视频需要重新关联。")
+      ? choreo.videoError?.message ?? tx("视频需要重新选。")
       : null);
 
   return (
@@ -394,7 +394,7 @@ export default function VideoPanel({
               </Pressable>
               {onRelinkVideo ? (
                 <Pressable accessibilityRole="button" style={styles.playbackRelinkButton} onPress={onRelinkVideo}>
-                  <Text style={styles.playbackRelinkText}>{tx("重新关联视频")}</Text>
+                  <Text style={styles.playbackRelinkText}>{tx("重新选视频")}</Text>
                 </Pressable>
               ) : null}
             </View>
@@ -469,7 +469,7 @@ export default function VideoPanel({
           <Feather name="alert-triangle" size={16} color="#ff6b6b" />
           <View style={styles.compactRecoveryContent}>
             <Text style={styles.compactRecoveryTitle}>
-              {playbackError ? tx("视频无法播放") : tx("视频需要重新关联")}
+              {playbackError ? tx("视频无法播放") : tx("视频需要重新选")}
             </Text>
             <Text style={styles.compactRecoveryMessage} numberOfLines={2}>
               {compactRecoveryMessage}
@@ -493,7 +493,7 @@ export default function VideoPanel({
             {onRelinkVideo ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={tx("返回项目重新关联视频")}
+                accessibilityLabel={tx("返回项目重新选视频")}
                 style={({ pressed }) => [
                   styles.compactRecoveryButton,
                   styles.compactRelinkButton,
@@ -501,7 +501,7 @@ export default function VideoPanel({
                 ]}
                 onPress={onRelinkVideo}
               >
-                <Text style={styles.compactRelinkText}>{tx("返回项目重新关联")}</Text>
+                <Text style={styles.compactRelinkText}>{tx("返回项目重新选")}</Text>
               </Pressable>
             ) : null}
           </View>

@@ -144,6 +144,12 @@ export type ChoreographyAction =
   | { type: "RENAME_FORMATION"; payload: { formationId: string; name: string } }
   | { type: "UPDATE_FORMATION_DANCERS"; payload: { formationId: string; dancers: FormationDancer[] } }
   /**
+   * 增减人 / 换摆法后的重排：一次换掉若干个队形的站位，算一步可撤销的修改。
+   * replaceLast：先退回上一步修改之前再套这次的（同一次重排里换摆法、改范围，撤销时一步回到重排之前）。
+   * 只有上一步就是同一次重排时才能传 true，由 useFormationRefit 保证。
+   */
+  | { type: "REFIT_FORMATIONS"; payload: { patches: Array<{ formationId: string; dancers: FormationDancer[] }>; replaceLast?: boolean } }
+  /**
    * 对调两个编号：从 time 起的所有队形（或只对 formationId 这一个队形），a 号与 b 号互换站位。
    * 只换位置相关的字段，编号、名字、颜色留在原编号上；其他手动改动都保留。可用 UNDO_FORMATION_EDIT 撤销。
    */
@@ -379,6 +385,24 @@ export function choreographyReducer(
               ? withShapeOfDancers(f, dancers)
               : f,
           ),
+        },
+      });
+    }
+    case "REFIT_FORMATIONS": {
+      const { patches, replaceLast } = action.payload;
+      const last = state.formationEditHistoryPast[state.formationEditHistoryPast.length - 1];
+      const base: ChoreographyState = replaceLast && last
+        ? { ...applyFormationEditSnapshot(state, last), formationEditHistoryPast: state.formationEditHistoryPast.slice(0, -1) }
+        : state;
+      const byId = new Map(patches.map((patch) => [patch.formationId, patch.dancers]));
+      if (!base.choreography.formations.some((f) => byId.has(f.formationId))) return state;
+      return withFormationEditHistory({ ...base, revision: state.revision }, {
+        choreography: {
+          ...base.choreography,
+          formations: base.choreography.formations.map((f) => {
+            const dancers = byId.get(f.formationId);
+            return dancers ? withShapeOfDancers(f, dancers) : f;
+          }),
         },
       });
     }

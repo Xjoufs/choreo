@@ -15,7 +15,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import StageArtwork from "../src/components/StageArtwork";
 import { showPickFailure } from "../src/utils/videoPickAlerts";
-import { setPendingFormationOpen } from "../src/state/pendingFormationOpen";
+import { setPendingFormationOpen, setPendingWizardAction } from "../src/state/pendingFormationOpen";
 import FadeInView from "../src/components/motion/FadeInView";
 import PressableScale from "../src/components/motion/PressableScale";
 import FormationViewerStage from "../src/components/FormationViewerStage";
@@ -61,9 +61,9 @@ function formatSavedDate(value: string): string {
 function projectStatus(project: SavedProjectListEntry): string {
   if (project.summary.unreadable) return tx("无法读取项目");
   if (project.summary.hasFormations) {
-    return project.summary.hasPreview ? tx("可继续编辑 · 有待采用预览") : tx("可继续编辑");
+    return project.summary.hasPreview ? tx("可继续编辑 · 有新识别结果") : tx("可继续编辑");
   }
-  return project.summary.hasPreview ? tx("待采用预览") : tx("尚未创建队形");
+  return project.summary.hasPreview ? tx("有新识别结果") : tx("尚未创建队形");
 }
 
 function ProjectThumbnail({ project }: { project: SavedProjectListEntry }) {
@@ -153,6 +153,8 @@ export default function HomeScreen() {
       projectDraftFingerprint(currentState.current) !== fingerprint) return;
     if (result.status === "success") {
       resetProjectForVideo(result.videoInfo);
+      // 选好视频就直接开始识别（先逐帧找人，找完问人数），不用到下一页再点一次。
+      setPendingWizardAction("start-recognition");
       router.push("/editor");
       return;
     }
@@ -254,6 +256,8 @@ export default function HomeScreen() {
 
     dispatch({ type: "RESTORE_PROJECT_DATA", payload: restored.choreography });
     editorDispatch({ type: "RESTORE_EDITOR", payload: restored.editor });
+    // 已经有队形的项目直接看编排谱；没有队形的进向导。
+    setPendingWizardAction(restored.choreography.formations.length > 0 ? "open-score" : null);
     router.push("/editor");
     } catch {
       if (request !== projectRequest.current) return;
@@ -338,7 +342,10 @@ export default function HomeScreen() {
             onPress={async () => {
               if (opening) return;
               setOpening(true);
-              try { if (await projectActions.importProject()) router.push("/editor"); } finally { setOpening(false); }
+              try {
+                // 和从作品库打开一样：有队形就直接看编排谱（向导页自己看有没有队形）。
+                if (await projectActions.importProject()) { setPendingWizardAction("open-score"); router.push("/editor"); }
+              } finally { setOpening(false); }
             }}
             style={styles.manualButton}
           >

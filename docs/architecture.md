@@ -17,9 +17,20 @@
 | 3 编号 | 把点名传播到每一帧的每个框；颜色可切开主模型矛盾段纠错；排除法仅补缺 1 人且前后 1 秒步速合理者 | `src/cv/identity/`（入口 `index.ts` 的 `runIdentityAsync`、`mergeColourFallback`）、`src/cv/identityFrames.ts`（`fillUnlabelledByElimination`） | 逐帧编号 `IdentityLabel[]` |
 | 4 切队形 | 找出大家都站定不动的时段（hold）与每帧稳度分 | `src/cv/identityFrames.ts` → `src/cv/holdSegmentation.ts`（`frameMotionOf`） | 每帧所属站定段、`standing / loose / stack` 与 `calmness` |
 | 5 出结果 | 换算俯视舞台坐标、取稳态中位站位、合并相邻几乎相同的段、吸附标准队形模板（保留原始站位） | `src/cv/autoFormationAnalysis.ts`（`buildAutoFormationAnalysisRun`、`mergeSimilarNeighbours`）、`groundPlane.ts`、`formationShape.ts`、`formationTemplates.ts`；总入口 `src/cv/identityAnalysis.ts` 的 `buildAnchoredAnalysisRun`（经 `assembleFormationRunFromFrames` 与 `rebuildWithSwap` 共用） | 一份**预览** `AutoFormationAnalysisRun` |
-| 6 复核与编辑 | 用户在预览上对调编号、删队形、存此刻；点「应用」后写进项目，再手动编辑 | 改动的纯函数 `src/cv/runCorrections.ts`；界面 `ReviewStep.tsx`、`FormationEditor.tsx` | 项目里的 `formations` |
+| 6 看编排谱、检查与编辑 | 第一次识别的结果直接写进项目并打开编排谱；重新识别时先看「新识别的」再决定「换成新的」。检查编号页上对调编号、删队形、存此刻；编辑器里手动改、增减人自动重排 | 改动的纯函数 `src/cv/runCorrections.ts`；界面 `ReviewStep.tsx`、`FormationEditor.tsx` | 项目里的 `formations` |
 
 整条流程由 `src/hooks/useAutoFormationAnalysis.ts` 的 `runAnchored` 串起来。它在第 2 步会停下来等用户点完。
+
+**少点几下的流程（2026-12-04）**：
+- 首页选好视频后不用再点「开始识别」：首页留一个 `start-recognition` 的交代（`src/state/pendingFormationOpen.ts` 的 `setPendingWizardAction`），向导页回到前台时取走并开始。同一个办法还用于「打开已有队形的项目直接进编排谱」（`open-score`）和「编排谱里点重新识别」（`prepare-video`）。
+- 人数在逐帧找人**之后**问（检测与人数无关），默认填画面里最常见的人数（`computeTypicalDetectedCount`）。模拟检测要按人数造数据，仍然先问。
+- 标地面不再弹卡：视频页一行可选入口，人数卡片里也有一个（标的时候卡片先收起）。
+- 点完名不再出预检卡拦一下。预检分档仍存在结果里（`identity.precheck.tier`）；「一般 / 差」时编排谱顶部提示去检查编号。只剩「视频太短」这一张要用户决定的卡。
+- 第一次识别做完，hook 给出 `completion`（`applied: true`），向导页据此打开编排谱，不弹「识别完成」。
+
+**编排谱**（`src/screens/FormationSyncScreen.tsx`，路由 `/formation-sync`）：页签「一览 / 跟视频看」。一览的每张卡片下面一行是换位摘要：结构化结果来自 `src/cv/transitionSummary.ts`（`summarizeTransition`、`summarizeDancerMove`），写成中文在 `src/utils/transitionText.ts`。页头一排编号是「只看一个人」，两个页签共用同一个选择。「更多」里有改队形、检查编号（就是栈里下面那页向导）、重新识别。镜像时摘要按翻过来的站位算，左右和小图一致。
+
+**增减人自动重排**（编辑器）：`src/cv/formationRefit.ts` 给出候选摆法（`refitAfterAdd`、`refitAfterRemove`、`rearrangeOptions`）和按范围批量重排（`refitAcrossFormations`）；`src/hooks/useFormationRefit.ts` 管一次重排的会话，`src/components/RefitBar.tsx` 是舞台下方的「换摆法」条。写回用 `REFIT_FORMATIONS`：`replaceLast` 为真时先退回上一步再写，所以从加人到点「完成」不管换了几次摆法、改了几次范围，撤销都是一步。
 
 ### 第 2、3 步细则（点名与编号）
 
@@ -52,8 +63,8 @@
 
 | 目录 | 管什么 | 备注 |
 | --- | --- | --- |
-| `app/` | 路由（expo-router），每个文件只是把对应的 screen 挂上去 | `/` 作品库，`/editor` 三步向导，`/formation/[id]` 队形编辑，`/formation-sync` 同步播放与一览，`/settings` |
-| `src/screens/` | 整页 | `GuidedProjectEditor` 是「导入 → 分析 → 复核」三步向导，不是编辑器；编辑器是 `FormationEditorScreen` |
+| `app/` | 路由（expo-router），每个文件只是把对应的 screen 挂上去 | `/` 作品库，`/editor` 三步向导（也是「检查编号」页），`/formation/[id]` 队形编辑，`/formation-sync` 编排谱（一览 / 跟视频看），`/settings` |
+| `src/screens/` | 整页 | `GuidedProjectEditor` 是「视频 → 识别 → 检查」三步向导，不是编辑器；编辑器是 `FormationEditorScreen` |
 | `src/components/` | 页面里的部件 | `workflow/` 是三步向导专用，`video/` 是播放器 |
 | `src/cv/` | 识别相关的纯函数，不依赖 React | `identity/` 是研究代码的逐位移植，当黑盒用，见下 |
 | `src/state/` | 两个全局状态 | `ChoreographyContext`（项目内容，会存盘）、`EditorContext`（播放位置，不存盘） |

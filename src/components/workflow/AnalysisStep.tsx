@@ -46,7 +46,7 @@ export function describeAnalysisProgress(
   }
   if (stage === "preparing") return tx("正在准备点名画面…");
   if (stage === "identifying") return tx("正在推断每个人的编号，通常十几秒");
-  return tx("分析进行中");
+  return tx("识别进行中");
 }
 
 function percentOf(progress: number): number {
@@ -64,7 +64,7 @@ export function analysisPhases(stage: AnalysisStepProps["stage"]): Array<{ label
   }));
 }
 
-/** "取消分析"前确认框的说明（设计稿第七节确认表）。 */
+/** "取消识别"前确认框的说明（设计稿第七节确认表）。 */
 export function cancelAnalysisMessage(stage: AnalysisStepProps["stage"], progress: number | null | undefined): string {
   if (stage === "preparing" || stage === "identifying") {
     return tx("已经点好的编号不会保留。留在这一页重新开始，不用再等逐帧找人。");
@@ -76,11 +76,11 @@ export function cancelAnalysisMessage(stage: AnalysisStepProps["stage"], progres
 
 /** 被打断提示卡的说明和按钮。 */
 export function interruptionCopy(interrupted: AnalysisInterruption): { message: string; restartLabel: string } {
-  const reason = tx("刚才切出应用、接电话或锁屏时，系统暂停了分析。");
+  const reason = tx("刚才切到别的 App、接电话或锁屏时，系统暂停了识别。");
   const afterNaming = interrupted.stage !== "detecting";
   return {
     message: afterNaming ? `${reason}${tx("已经点好的编号没有保留。")}` : reason,
-    restartLabel: interrupted.hasDetectionCache ? tx("重新点名") : tx("重新开始分析"),
+    restartLabel: interrupted.hasDetectionCache ? tx("重新点名") : tx("重新开始识别"),
   };
 }
 
@@ -99,10 +99,10 @@ export default function AnalysisStep({
 
   const askCancel = async () => {
     const leave = await confirmAsync({
-      title: tx("放弃这次分析？"),
+      title: tx("放弃这次识别？"),
       message: cancelAnalysisMessage(stage, progress),
-      cancelText: tx("继续分析"),
-      confirmText: tx("放弃分析"),
+      cancelText: tx("继续识别"),
+      confirmText: tx("放弃识别"),
       destructive: true,
     });
     if (leave) onCancel();
@@ -115,7 +115,7 @@ export default function AnalysisStep({
         <Text numberOfLines={1} style={styles.heading}>{heading}</Text>
         <View accessibilityRole="alert" style={styles.card}>
           <Feather name="pause-circle" size={28} color={STUDIO_COLORS.warning} />
-          <Text style={styles.title}>{tx("分析被打断了")}</Text>
+          <Text style={styles.title}>{tx("识别被打断了")}</Text>
           <Text style={styles.subtitle}>{copy.message}</Text>
           <Pressable accessibilityRole="button" accessibilityLabel={copy.restartLabel} onPress={onRestart}
             style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}>
@@ -134,7 +134,7 @@ export default function AnalysisStep({
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <Text numberOfLines={1} style={styles.heading}>{heading}</Text>
-      <Text style={styles.title}>{tx("正在分析")}</Text>
+      <Text style={styles.title}>{tx("正在识别")}</Text>
 
       <View accessibilityRole="progressbar" accessibilityLabel={describeAnalysisProgress(stage, progress)} style={styles.phases}>
         {phases.map((phase, index) => (
@@ -158,22 +158,22 @@ export default function AnalysisStep({
         </View>
       </View>
 
-      <Text style={styles.subtitle}>{tx("分析期间屏幕会保持亮着，请留在这个页面。找完人以后要你来点名：一般 3–5 次，容易认错的视频最多 8 次。结果先进入复核，不会直接替换现有队形。")}</Text>
+      <Text style={styles.subtitle}>{tx("识别期间屏幕会保持亮着，请留在这个页面。找完人以后要你来点名：一般 3–5 次，容易认错的视频最多 8 次。")}</Text>
 
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={tx("取消分析")}
+        accessibilityLabel={tx("取消识别")}
         style={({ pressed }) => [styles.cancelButton, pressed && styles.pressed]}
         onPress={() => void askCancel()}
       >
-        <Text style={styles.cancelText}>{tx("取消分析")}</Text>
+        <Text style={styles.cancelText}>{tx("取消识别")}</Text>
       </Pressable>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  // iPad 上不铺满：最多 720 宽、居中（手机上 maxWidth 把它压回屏幕宽）。小屏和大字号时整页可以滚动，"取消分析"总能点到。
+  // iPad 上不铺满：最多 720 宽、居中（手机上 maxWidth 把它压回屏幕宽）。小屏和大字号时整页可以滚动，"取消识别"总能点到。
   container: { flexGrow: 1, justifyContent: "center", width: 720, maxWidth: "100%", alignSelf: "center", padding: STUDIO_SPACE.md, gap: STUDIO_SPACE.md },
   heading: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.label, fontWeight: "700" },
   title: { color: STUDIO_COLORS.text, fontSize: 24, fontWeight: "800" },

@@ -11,7 +11,7 @@ import AnalysisStep from "../components/workflow/AnalysisStep";
 import ExpectedPeopleSheet from "../components/workflow/ExpectedPeopleSheet";
 import { confirmAsync } from "../utils/confirm";
 import { setAnalysisBusy } from "../state/analysisBusy";
-import { takePendingFormationOpen } from "../state/pendingFormationOpen";
+import { setWizardLeaveHandler, takePendingFormationOpen, takePendingWizardAction } from "../state/pendingFormationOpen";
 import { showPickFailure } from "../utils/videoPickAlerts";
 import PoseDebugBar from "../components/workflow/PoseDebugBar";
 import ProjectOverflowMenu from "../components/workflow/ProjectOverflowMenu";
@@ -52,12 +52,19 @@ export default function GuidedProjectEditor() {
   const analysis = useAutoFormationAnalysis();
   const projectActions = useProjectFileActions({ beforeProjectRestore: analysis.cancel });
   const { cancelPendingProjectChange } = projectActions;
+  const latestChoreo = useRef(choreo);
+  latestChoreo.current = choreo;
   // 右滑返回和左上角返回都要经过保存；分析、点名、停在预检卡时离开会全部作废，先问一句（两处用同一套文字）。
   // 已经被打断（提示卡上）时分析其实已经停了，离开不用再问一遍（审查 C-05）。
-  const analysisBusy = !analysis.interrupted && (analysis.status === "running" || Boolean(analysis.anchorNaming) || analysis.identityNotice?.kind === "precheck");
-  const leaveBusyMessage = tx("现在离开会中止分析，已经点好的编号不会保留。");
+  // 找完人、等填人数时状态是 idle，但找人的结果只在内存里，离开同样白做：也算进行中（审查 41-1a 建议 3）。
+  const analysisBusy = !analysis.interrupted &&
+    (analysis.status === "running" || Boolean(analysis.anchorNaming) || Boolean(analysis.peopleRequest));
+  const leaveBusyMessage = tx("现在离开会中止识别，已经点好的编号不会保留。");
   // 根布局收到外部打开的 .dance 时据此先问一句（设计稿 R-28）。
   useEffect(() => { setAnalysisBusy(analysisBusy); return () => setAnalysisBusy(false); }, [analysisBusy]);
+  // 编排谱压在这一页上面时，它的返回键也用这一页的「返回作品库」（见 pendingFormationOpen.ts）。
+  const leaveRef = useRef<() => void>(() => {});
+  useEffect(() => setWizardLeaveHandler(() => leaveRef.current()), []);
   const allowLeave = useLeaveGuard({
     save: projectActions.save,
     busyMessage: analysisBusy ? leaveBusyMessage : null,
@@ -111,9 +118,14 @@ export default function GuidedProjectEditor() {
   const pickRequest = useRef(0);
   const sourceRevision = useRef(choreo.sourceRevision);
   sourceRevision.current = choreo.sourceRevision;
-  useFocusEffect(useCallback(() => () => {
-    pickRequest.current += 1;
-    cancelPendingProjectChange();
+  // 回到这一页时接着做首页 / 编排谱交代的事（见下面 entryActions）；离开时作废还没回来的选视频。
+  const onFocusRef = useRef<() => void>(() => {});
+  useFocusEffect(useCallback(() => {
+    onFocusRef.current();
+    return () => {
+      pickRequest.current += 1;
+      cancelPendingProjectChange();
+    };
   }, [cancelPendingProjectChange]));
   useEffect(() => {
     setIsPreparingVideo(false);
@@ -154,13 +166,46 @@ export default function GuidedProjectEditor() {
     router.push({ pathname: "/formation/[formationId]", params: { formationId } });
   };
 
+  const openScore = useCallback(() => {
+    editorDispatch({ type: "SET_PLAYING", payload: false });
+    // entry=auto：这一页是自动打开的，它的返回键直接回作品库，不停在检查编号页。
+    router.push({ pathname: "/formation-sync", params: { tab: "overview", entry: "auto" } });
+  }, [editorDispatch]);
+  const startRecognition = () => {
+    const videoInfo = latestChoreo.current.videoInfo;
+    if (!videoInfo) return;
+    setCalibrationMode(false);
+    editorDispatch({ type: "SET_PLAYING", payload: false });
+    editorDispatch({ type: "SET_CURRENT_TIME", payload: 0 });
+    setIsPreparingVideo(false);
+    void analysis.run(videoInfo, undefined, { colourCues, tracking });
+  };
+
   // 首页"手工创建 / 示例"进来：挂载后直接进那个队形的编辑页（审查 D-01）。
-  useEffect(() => {
+  // 首页选好视频进来：直接开始识别；打开已有队形的项目：直接进编排谱；编排谱点「重新识别」回来：到视频页。
+  // 回到这一页时用的是当时最新的函数，不是第一次渲染时的。
+  const entryActions = useRef({ openFormation, startRecognition });
+  entryActions.current = { openFormation, startRecognition };
+  onFocusRef.current = () => {
     const formationId = takePendingFormationOpen();
-    if (formationId) openFormation(formationId);
-    // 只在挂载时取一次。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (formationId) { takePendingWizardAction(); entryActions.current.openFormation(formationId); return; }
+    const action = takePendingWizardAction();
+    if (action === "start-recognition") entryActions.current.startRecognition();
+    else if (action === "open-score" && latestChoreo.current.choreography.formations.length > 0 &&
+      // 有还没换上的新识别结果：停在检查页，那里分得清「现在的 / 新识别的」（审查 41-1a 建议 1）。
+      !(latestChoreo.current.reviewSource === "preview" && latestChoreo.current.analysisPreview)) openScore();
+    else if (action === "prepare-video") setIsPreparingVideo(true);
+    // 每次回到这一页取一次；取走即清空。
+  };
+
+  // 第一次识别完（结果已直接写进作品）：打开编排谱，不停在检查页（.workflow/dec-delivery/20-design.md 1.4）。
+  const openedCompletion = useRef<string | number | null>(null);
+  useEffect(() => {
+    const done = analysis.completion;
+    if (!done || !done.applied || done.formations === 0 || openedCompletion.current === done.processedAt) return;
+    openedCompletion.current = done.processedAt;
+    openScore();
+  }, [analysis.completion, openScore]);
 
   /**
    * 编辑一个队形。识别结果还只是预览时，队形还不属于作品：
@@ -185,16 +230,16 @@ export default function GuidedProjectEditor() {
     };
     if (choreo.choreography.formations.length === 0) {
       // 作品里还没有队形，没有东西会丢，所以不拦着问；但「采用」这一步替用户做了，进编辑页时说一声。
-      queueEditorEntryNotice(tx("已采用识别出的队形，现在改的就是作品里的队形了"));
+      queueEditorEntryNotice(tx("已换成新识别的队形，现在改的就是作品里的队形了"));
       adopt();
       return;
     }
     Alert.alert(
-      tx("先采用这些队形，再编辑"),
-      tx("识别出的队形现在还是预览。采用后，当前作品里的 {0} 个队形会被这些队形替换，替换后找不回来（想保留请点取消），然后打开你选的这个队形。{1}", choreo.choreography.formations.length, tx(SWAP_BEFORE_EDIT)),
+      tx("先换成新的队形，再编辑"),
+      tx("新识别的队形还没换上。换上后，当前作品里的 {0} 个队形会被这些队形替换，替换后找不回来（想保留请点取消），然后打开你选的这个队形。{1}", choreo.choreography.formations.length, tx(SWAP_BEFORE_EDIT)),
       [
         { text: tx("取消"), style: "cancel" },
-        { text: tx("采用并编辑"), onPress: adopt },
+        { text: tx("换成新的并编辑"), onPress: adopt },
       ],
     );
   };
@@ -246,8 +291,6 @@ export default function GuidedProjectEditor() {
    *   新建被 reducer 以「同一时刻已有队形」静默拒绝，用户点了没反应。
    * 存好后调用 select(formationId)，复核页停到这个队形上，看得见存了什么。
    */
-  const latestChoreo = useRef(choreo);
-  latestChoreo.current = choreo;
   const snapshotFormation = (select?: (formationId: string) => void) => {
     const time = editorState.current.currentTime;
     const preview = choreo.reviewSource === "preview" && choreo.analysisPreview?.applicationStatus === "preview"
@@ -398,27 +441,31 @@ export default function GuidedProjectEditor() {
     setCalibrationPoints([]);
   };
 
+  /** 返回作品库：左上角返回用；编排谱自动打开时它的返回键也走这里。 */
+  const leaveToLibrary = async () => {
+    if (analysisBusy && !(await confirmAsync({
+      title: tx("放弃这次识别？"),
+      message: leaveBusyMessage,
+      cancelText: tx("继续识别"),
+      confirmText: tx("放弃并离开"),
+      destructive: true,
+    }))) return;
+    if (!(await projectActions.confirmProjectChange())) return;
+    allowLeave();
+    projectActions.cancelPendingImport();
+    pickRequest.current += 1;
+    analysis.cancel();
+    editorDispatch({ type: "SET_PLAYING", payload: false });
+    router.dismissTo("/");
+  };
+  leaveRef.current = () => { void leaveToLibrary(); };
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <ProjectChangeDialog actions={projectActions} />
       <View style={styles.header}>
         <Pressable accessibilityRole="button" accessibilityLabel={tx("返回首页")}
-          style={styles.headerIcon} onPress={async () => {
-            if (analysisBusy && !(await confirmAsync({
-              title: tx("放弃这次分析？"),
-              message: leaveBusyMessage,
-              cancelText: tx("继续分析"),
-              confirmText: tx("放弃并离开"),
-              destructive: true,
-            }))) return;
-            if (!(await projectActions.confirmProjectChange())) return;
-            allowLeave();
-            projectActions.cancelPendingImport();
-            pickRequest.current += 1;
-            analysis.cancel();
-            editorDispatch({ type: "SET_PLAYING", payload: false });
-            router.dismissTo("/");
-          }}>
+          style={styles.headerIcon} onPress={() => { void leaveToLibrary(); }}>
           <Feather name="chevron-left" size={22} color={STUDIO_COLORS.accent} />
         </Pressable>
         {titleDraft === null ? (
@@ -472,15 +519,7 @@ export default function GuidedProjectEditor() {
           analysisError={analysis.error}
           calibrationMode={calibrationMode}
           calibrationPoints={calibrationPoints}
-          onStartAnalysis={() => {
-            if (choreo.videoInfo) {
-              setCalibrationMode(false);
-              editorDispatch({ type: "SET_PLAYING", payload: false });
-              editorDispatch({ type: "SET_CURRENT_TIME", payload: 0 });
-              setIsPreparingVideo(false);
-              void analysis.run(choreo.videoInfo, undefined, { colourCues, tracking });
-            }
-          }}
+          onStartAnalysis={startRecognition}
           colourCues={colourCues}
           onToggleColourCues={setColourCues}
           tracking={tracking}
@@ -585,9 +624,15 @@ export default function GuidedProjectEditor() {
           </View>
         </View>
       ) : null}
-      {/* 填人数（点"开始分析"后）和点名页改人数共用一张底部卡片。 */}
+      {/* 填人数（点"开始识别"后）和点名页改人数共用一张底部卡片。 */}
       <ExpectedPeopleSheet
-        visible={Boolean(analysis.peopleRequest) || changingPeople}
+        // 标地面只在视频页上做得完也取消得了：只有那时才把卡片收起，别处残留的标地面状态不挡卡片（审查 41-1a 建议 2）。
+        visible={(Boolean(analysis.peopleRequest) && !(calibrationMode && phase === "video")) || changingPeople}
+        requestKey={analysis.peopleRequest}
+        // 标地面挪到这里做次要入口：只有视频页在后面（第一次识别）时才给，标的时候这张卡先收起。
+        onCalibrate={analysis.peopleRequest && phase === "video" && choreo.videoStatus === "loaded"
+          ? () => { setInputError(null); setCalibrationPoints([]); setCalibrationMode(true); } : undefined}
+        calibrated={choreo.calibration?.calibrated === true}
         mode={analysis.peopleRequest ? "start" : "change"}
         initial={analysis.peopleRequest ? analysis.peopleRequest.initial : analysis.expectedPeople}
         max={analysis.peopleRequest?.max ?? MAX_EXPECTED_PEOPLE}

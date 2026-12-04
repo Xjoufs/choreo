@@ -592,7 +592,7 @@ test("native failures are told in Chinese with a next step; Chinese messages pas
   assert.match(describeAnalysisError(new Error("pose-960.mlmodelc is missing from the ChoreoPose resource bundle. Add modules/...")), /缺少识别模型/);
   assert.equal(describeAnalysisError(new Error("整段视频里没有检测到人，无法识别队形。")), "整段视频里没有检测到人，无法识别队形。");
   const unknown = describeAnalysisError({ code: 7 });
-  assert.match(unknown, /分析没有完成。请重试一次/);
+  assert.match(unknown, /识别没有完成。请重试一次/);
   assert.doesNotMatch(unknown, /object Object/);
   assert.match(describeAnalysisError(new Error("weird native thing")), /技术信息：weird native thing/);
 });

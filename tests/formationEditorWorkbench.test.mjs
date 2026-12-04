@@ -15,6 +15,7 @@ const sourceRoot = path.resolve(process.env.CHOREO_SOURCE_ROOT ?? process.cwd())
 const harness = (options = {}) => editorHarness({ liveEditor: true, extendedRouter: true, ...options });
 
 const byLabel = (h, label) => h.nodes().find(n => n.props.accessibilityLabel === label);
+const byTestId = (h, testID) => h.nodes().find(n => n.props.testID === testID);
 const editorNode = h => h.nodes().find(n => n.type === "FormationEditor");
 const flatText = value => Array.isArray(value) ? value.map(flatText).join("") : typeof value === "string" || typeof value === "number" ? String(value) : "";
 const texts = h => h.nodes().filter(n => n.type === "Text").map(n => flatText(n.props.children)).filter(Boolean);
@@ -113,7 +114,7 @@ test("新加的舞者用最小的空编号", () => {
   h.dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: "f1", dancers: h.state.choreography.formations[0].dancers.filter(d => d.id !== 1) } });
   h.render();
   tap(h, 5, 5);
-  press(h, "舞者"); press(h, "添加舞者"); tap(h, 80, 80);
+  press(h, "舞者"); press(h, "点舞台加人"); tap(h, 80, 80);
   assert.deepEqual(h.state.choreography.formations[0].dancers.map(d => d.id).sort(), [1, 2, 3]);
 });
 
@@ -189,7 +190,7 @@ test("时间按“分:秒”显示和输入，也认纯秒数；成功后有反�
   const input = () => byLabel(h, "队形时间（分:秒）");
   assert.ok(input());
   assert.equal(input().props.value, "2:14.5", "和别处一样按分:秒显示");
-  const apply = value => { input().props.onChangeText(value); h.render(); press(h, "应用队形时间"); };
+  const apply = value => { input().props.onChangeText(value); h.render(); press(h, "确定队形时间"); };
   apply("1:05");
   assert.equal(h.state.choreography.formations.find(f => f.formationId === "f2").videoTime, 65);
   assert.ok(texts(h).some(text => /时间已改为 1:05/.test(text)), "应用成功要有反馈");
@@ -232,11 +233,11 @@ test("手机上带视频时，提示和报错浮在视频上沿，不再把视�
   const inMeta = pattern => h.nodes(meta()).some(n => n.type === "Text" && pattern.test(flatText(n.props.children)));
   const floating = () => h.nodes().find(n => n.props.testID === "formation-floating-notices");
   const input = byLabel(h, "队形时间（分:秒）");
-  input.props.onChangeText("abc"); h.render(); press(h, "应用队形时间");
+  input.props.onChangeText("abc"); h.render(); press(h, "确定队形时间");
   assert.ok(alertsShown(h).length > 0);
   assert.equal(inMeta(/没看懂这个时间/), false, "报错不在排版流里");
   assert.ok(floating() && h.nodes(floating()).some(n => /没看懂这个时间/.test(flatText(n.props.children))));
-  byLabel(h, "队形时间（分:秒）").props.onChangeText("0:05"); h.render(); press(h, "应用队形时间");
+  byLabel(h, "队形时间（分:秒）").props.onChangeText("0:05"); h.render(); press(h, "确定队形时间");
   assert.equal(inMeta(/时间已改为/), false);
   assert.ok(h.nodes(floating()).some(n => /时间已改为 0:05/.test(flatText(n.props.children))));
 });
@@ -300,13 +301,13 @@ test("编辑页的撤销停在进入本页时的历史位置", () => {
   assert.equal(h.state.choreography.formations[0].dancers[0].x, 10, "重做不受影响");
 });
 
-/* ── 10. 返回复核 ─────────────────────────────────────── */
+/* ── 10. 返回 ─────────────────────────────────────── */
 
-test("返回复核回到已有的复核页而不是再叠一份", () => {
+test("返回回到来的那一页（编排谱或检查编号），不再叠一份", () => {
   const h = harness({ screen: true });
   h.editorActions.length = 0;
-  press(h, "返回复核");
-  assert.deepEqual(h.routes, [{ dismissTo: "/editor" }]);
+  press(h, "返回");
+  assert.deepEqual(h.routes, [{ back: true }]);
   assert.ok(h.editorActions.some(a => a.type === "SET_PLAYING" && a.payload === false));
 });
 
@@ -328,7 +329,7 @@ const current = h => h.state.choreography.formations.find(f => f.formationId ===
 
 test("空白队形里加人先补回项目里已有的编号，沿用名字和颜色，齐了才新建", () => {
   const h = emptySecond();
-  press(h, "添加舞者");
+  press(h, "点舞台加人");
   tap(h, 30, 30); tap(h, 50, 30); tap(h, 70, 30);
   assert.deepEqual(current(h).dancers.map(d => [d.id, d.name, d.color]), [[1, "小明", "#EB5757"], [2, "小红", "#00A6A6"], [3, "3", undefined]]);
   tap(h, 50, 70);
@@ -340,7 +341,7 @@ test("当前队形只缺一个人时，加人补回缺的那个编号", () => {
   const h = harness({ workspace: true, dancers: [roster[0], roster[2]] });
   h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "全员", 10, roster) });
   h.render();
-  press(h, "舞者"); press(h, "添加舞者"); tap(h, 50, 80);
+  press(h, "舞者"); press(h, "点舞台加人"); tap(h, 50, 80);
   assert.deepEqual(h.state.choreography.formations[0].dancers.map(d => [d.id, d.name]), [[1, "小明"], [3, "3"], [2, "小红"]]);
 });
 
@@ -349,7 +350,7 @@ test("空舞台中央给出加人和带入上一个队形的入口，提示不�
   const empty = h.nodes().find(n => n.props.testID === "formation-empty-stage");
   assert.ok(empty, "空舞台需要一个明显的入口");
   const labels = h.nodes(empty).filter(n => n.props.accessibilityRole === "button").map(n => n.props.accessibilityLabel);
-  assert.deepEqual(labels, ["添加舞者", "带入上一个队形的全部舞者"]);
+  assert.deepEqual(labels, ["点舞台加人", "带入上一个队形的全部舞者"]);
   assert.ok(!texts(h).some(text => /点选|多选舞者/.test(text)), "空舞台不提示点选");
   const past = h.state.formationEditHistoryPast.length;
   press(h, "带入上一个队形的全部舞者");
@@ -364,13 +365,13 @@ test("空舞台中央给出加人和带入上一个队形的入口，提示不�
 test("拖动默认不吸附；吸附开关在舞台旁首屏可见", () => {
   const h = harness({ workspace: true });
   assert.equal(h.nodes().some(n => n.props.testID === "formation-tool-panel"), false);
-  assert.ok(byLabel(h, "开启网格吸附"), "不用打开任何面板就能看到吸附开关");
+  assert.ok(byLabel(h, "开启对齐网格"), "不用打开任何面板就能看到吸附开关");
   h.handlers.onPanResponderGrant(h.point(50, 50));
   h.handlers.onPanResponderMove(h.point(54, 54), {}); h.render();
   h.handlers.onPanResponderRelease(h.point(54, 54)); h.render();
   assert.deepEqual([h.dancer().x, h.dancer().y], [54, 54], "松手位置就是落点，不跳格");
-  press(h, "开启网格吸附");
-  assert.ok(byLabel(h, "关闭网格吸附"));
+  press(h, "开启对齐网格");
+  assert.ok(byLabel(h, "关闭对齐网格"));
   h.handlers.onPanResponderGrant(h.point(54, 54));
   h.handlers.onPanResponderRelease(h.point(58, 58)); h.render();
   assert.deepEqual([h.dancer().x, h.dancer().y], [60, 60], "打开后吸附到画出来的网格（每格 10）");
@@ -382,7 +383,7 @@ test("工具栏不再列出未实现的功能", () => {
   const h = harness({ workspace: true });
   const row = h.nodes().find(n => n.props.testID === "formation-main-toolbar");
   const buttons = h.nodes(row).filter(n => n.props.accessibilityRole === "button");
-  assert.deepEqual(buttons.map(n => n.props.accessibilityLabel), ["舞者", "位置", "预设", "编队动作", "幽灵舞者", "导航", "设置", "舞台设置"]);
+  assert.deepEqual(buttons.map(n => n.props.accessibilityLabel), ["舞者", "位置", "队形", "编队动作", "幽灵舞者", "导航", "设置", "舞台设置"]);
   assert.ok(!texts(h).some(text => text === "未实现"));
   assert.ok(buttons.every(n => n.props.disabled !== true));
 });
@@ -407,14 +408,14 @@ test("打开工具面板不会盖住撤销 / 重做", () => {
   assert.ok(order.indexOf("撤销") < order.indexOf("formation-tool-dock"), "撤销栏排在面板容器之前（上方）");
 });
 
-test("选中一个舞者后就近给出改名 / 改色 / 删除", () => {
+test("选中一个舞者后就近给出改名 / 改色 / 去掉", () => {
   const h = harness({ workspace: true, dancers: [{ id: 1, name: "1", x: 50, y: 50 }, { id: 2, name: "2", x: 20, y: 20 }] });
   assert.equal(h.nodes().some(n => n.props.testID === "formation-selection-actions"), false);
   tap(h, 50, 50);
   const bar = h.nodes().find(n => n.props.testID === "formation-selection-actions");
   assert.ok(bar, "选中后舞台旁出现操作条");
   assert.equal(h.nodes().some(n => n.props.testID === "formation-tool-panel"), false, "不需要先打开工具面板");
-  assert.deepEqual(h.nodes(bar).filter(n => n.props.accessibilityRole === "button").map(n => n.props.accessibilityLabel), ["编辑名称", "选中舞者颜色", "删除选中舞者"]);
+  assert.deepEqual(h.nodes(bar).filter(n => n.props.accessibilityRole === "button").map(n => n.props.accessibilityLabel), ["编辑名称", "选中舞者颜色", "去掉选中"]);
   press(h, "编辑名称");
   const input = byLabel(h, "舞者名称");
   assert.ok(input);
@@ -423,9 +424,219 @@ test("选中一个舞者后就近给出改名 / 改色 / 删除", () => {
   assert.equal(h.state.choreography.formations[0].dancers[0].name, "领舞");
   tap(h, 20, 20);
   assert.equal(h.nodes(h.nodes().find(n => n.props.testID === "formation-selection-actions")).some(n => n.props.accessibilityLabel === "编辑名称"), false, "多选时不给改名");
-  press(h, "删除选中舞者");
-  confirmLastAlert(h);
+  const past = h.state.formationEditHistoryPast.length;
+  press(h, "去掉选中");
+  assert.equal(h.alerts.length, 0, "去掉人不弹确认框（可撤销）");
   assert.equal(h.state.choreography.formations[0].dancers.length, 0);
+  assert.equal(h.state.formationEditHistoryPast.length, past + 1, "一次去掉是一步撤销");
+  assert.equal(byTestId(h, "formation-refit-bar"), undefined, "没人了就没有摆法可换");
+});
+
+/* ── 6b. 增减人后自动重排（.workflow/dec-delivery/20-design.md 第三节）──────────── */
+
+// 前 2 后 3：1–3 号在后排，4、5 号在前排。
+const threeTwo = () => [
+  { id: 1, name: "1", x: 30, y: 35 }, { id: 2, name: "2", x: 50, y: 35 }, { id: 3, name: "3", x: 70, y: 35 },
+  { id: 4, name: "4", x: 40, y: 65 }, { id: 5, name: "5", x: 60, y: 65 },
+];
+const refitOptions = h => h.nodes().filter(n => String(n.props.testID ?? "").startsWith("formation-refit-option-"));
+const chosenOption = h => refitOptions(h).find(n => n.props.accessibilityState.selected)?.props.testID;
+const spots = (h, index = 0) => h.state.choreography.formations[index].dancers.map(d => `${d.id}:${Math.round(d.x)},${Math.round(d.y)}`).join(" ");
+const pressId = (h, testID) => { const node = byTestId(h, testID); assert.ok(node, `Missing ${testID}`); node.props.onPress(); h.render(); };
+
+test("自动加一人：直接放进队形并重排，给出别的摆法，换摆法仍是一步撤销", () => {
+  const notices = [];
+  const h = harness({ workspace: true, dancers: threeTwo(), onNotice: (text) => notices.push(text) });
+  const before = spots(h);
+  press(h, "舞者"); press(h, "自动加一人");
+  const first = spots(h);
+  assert.equal(h.state.choreography.formations[0].dancers.length, 6);
+  assert.deepEqual(h.state.choreography.formations[0].dancers.filter(d => d.y > 50).map(d => d.id).sort(), [4, 5, 6], "新人补进人少的那一排");
+  assert.equal(h.state.formationEditHistoryPast.length, 1);
+  assert.match(notices.at(-1), /已加 6 号/);
+  assert.ok(byTestId(h, "formation-refit-bar"), "出现换摆法条");
+  assert.ok(refitOptions(h).length >= 2);
+  assert.equal(chosenOption(h), refitOptions(h)[0].props.testID, "默认用第一个摆法");
+
+  refitOptions(h)[1].props.onPress(); h.render();
+  assert.notEqual(spots(h), first, "换了摆法站位跟着变");
+  assert.equal(chosenOption(h), refitOptions(h)[1].props.testID);
+  assert.equal(h.state.choreography.formations[0].dancers.length, 6);
+  assert.equal(h.state.formationEditHistoryPast.length, 1, "换摆法不多记一步");
+  refitOptions(h)[0].props.onPress(); h.render();
+  assert.equal(spots(h), first, "换回来和第一次一样");
+
+  h.dispatch({ type: "UNDO_FORMATION_EDIT" }); h.render();
+  assert.equal(spots(h), before, "撤销一步回到加人之前");
+  assert.equal(byTestId(h, "formation-refit-bar"), undefined, "撤销后换摆法条收起");
+});
+
+test("换摆法条：点「完成」或点舞台空白处收起，站位保留", () => {
+  const h = harness({ workspace: true, dancers: threeTwo() });
+  press(h, "舞者"); press(h, "自动加一人");
+  const after = spots(h);
+  pressId(h, "formation-refit-done");
+  assert.equal(byTestId(h, "formation-refit-bar"), undefined);
+  assert.equal(spots(h), after);
+  press(h, "舞者"); press(h, "自动加一人");
+  assert.ok(byTestId(h, "formation-refit-bar"));
+  tap(h, 3, 3);
+  assert.equal(byTestId(h, "formation-refit-bar"), undefined, "点空白处收起");
+  assert.equal(h.state.choreography.formations[0].dancers.length, 7);
+});
+
+test("加人可以改成从此往后都加 / 整支舞都加，改回仅此队形，始终一步撤销", () => {
+  const h = harness({ workspace: true, dancers: threeTwo(), before: (ctx) => {
+    ctx.dispatch({ type: "ADD_FORMATION", payload: formation("f0", "Before", 0, threeTwo()) });
+    ctx.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "After", 20, threeTwo()) });
+  } });
+  const order = h.state.choreography.formations.map(f => f.formationId);
+  const count = id => h.state.choreography.formations.find(f => f.formationId === id).dancers.length;
+  const others = order.filter(id => id !== "f1");
+  const past = h.state.formationEditHistoryPast.length;
+  press(h, "舞者"); press(h, "自动加一人");
+  assert.equal(count("f1"), 6);
+  assert.deepEqual(others.map(count), [5, 5], "默认只改当前队形");
+  const later = order.slice(order.indexOf("f1") + 1);
+  pressId(h, "formation-refit-scope-from-here");
+  assert.deepEqual(later.map(count), later.map(() => 6), "之后的队形都加上");
+  assert.deepEqual(order.slice(0, order.indexOf("f1")).map(count), order.slice(0, order.indexOf("f1")).map(() => 5), "之前的不动");
+  pressId(h, "formation-refit-scope-all");
+  assert.deepEqual(order.map(count), order.map(() => 6));
+  assert.ok(h.state.choreography.formations.every(f => f.dancers.some(d => d.id === 6)), "各队形加的是同一个编号");
+  pressId(h, "formation-refit-scope-this");
+  assert.deepEqual(others.map(count), [5, 5], "改回仅此队形，别的队形复原");
+  assert.equal(h.state.formationEditHistoryPast.length, past + 1);
+  h.dispatch({ type: "UNDO_FORMATION_EDIT" }); h.render();
+  assert.deepEqual(order.map(count), order.map(() => 5));
+});
+
+test("去掉一个人：其余的人收拢，可以改成留着空位", () => {
+  const notices = [];
+  const h = harness({ workspace: true, dancers: [...threeTwo(), { id: 6, name: "6", x: 50, y: 65 }].map(d => d.id === 4 ? { ...d, x: 30 } : d.id === 5 ? { ...d, x: 70 } : d), onNotice: (text) => notices.push(text) });
+  const before = spots(h);
+  tap(h, 50, 65);
+  press(h, "去掉选中");
+  assert.equal(h.alerts.length, 0);
+  assert.deepEqual(h.state.choreography.formations[0].dancers.map(d => d.id), [1, 2, 3, 4, 5]);
+  assert.match(notices.at(-1), /已去掉 6 号/);
+  assert.notEqual(spots(h), before.replace(" 6:50,65", ""), "默认收拢，不是原地留空");
+  pressId(h, "formation-refit-option-keep-gap");
+  assert.equal(spots(h), before.replace(" 6:50,65", ""), "留着空位：其余的人不动");
+  assert.equal(h.state.formationEditHistoryPast.length, 1);
+  assert.equal(byTestId(h, "formation-refit-scope-all").props.accessibilityLabel, "整支舞都去掉");
+});
+
+// 审查 41-1b 必须改 1：撤销「自动加一人」后那个人的编号曾残留在选中里，再去掉别人并选整支舞时，别的队形里没选的人也被去掉。
+test("去掉选中只去掉真正选中的人：撤销加人后残留的编号不会带去别的队形", () => {
+  const notices = [];
+  const six = [...threeTwo(), { id: 6, name: "6", x: 50, y: 65 }];
+  const h = harness({ workspace: true, dancers: threeTwo(), onNotice: (text) => notices.push(text), before: (ctx) => {
+    ctx.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "After", 20, six) });
+  } });
+  const ids = id => h.state.choreography.formations.find(f => f.formationId === id).dancers.map(d => d.id);
+  press(h, "舞者"); press(h, "自动加一人");
+  assert.deepEqual(ids("f1"), [1, 2, 3, 4, 5, 6]);
+  h.dispatch({ type: "UNDO_FORMATION_EDIT" }); h.render(); h.render();
+  assert.deepEqual(ids("f1"), [1, 2, 3, 4, 5]);
+  tap(h, 50, 35);
+  press(h, "去掉选中");
+  assert.deepEqual(ids("f1"), [1, 3, 4, 5]);
+  pressId(h, "formation-refit-scope-all");
+  assert.deepEqual(ids("f1"), [1, 3, 4, 5]);
+  assert.deepEqual(ids("f2"), [1, 3, 4, 5, 6], "6 号没被选中，别的队形里不能跟着没了");
+  assert.match(notices.at(-1), /已从 2 个队形去掉 2 号/);
+});
+
+// 审查 41-1b 必须改 2：自由站位加人只有一种摆法，以前条直接收起，就没法选「整支舞都加」。
+test("认不出标准队形的站位加人：还有别的队形时照出范围，能整支舞都加；只有这一个队形时不出条", () => {
+  const scattered = () => [{ id: 1, name: "1", x: 12, y: 80 }, { id: 2, name: "2", x: 47, y: 21 }, { id: 3, name: "3", x: 88, y: 55 }, { id: 4, name: "4", x: 30, y: 44 }];
+  const h = harness({ workspace: true, dancers: scattered(), before: (ctx) => {
+    ctx.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "After", 20, scattered()) });
+  } });
+  const count = id => h.state.choreography.formations.find(f => f.formationId === id).dancers.length;
+  const past = h.state.formationEditHistoryPast.length;
+  press(h, "舞者"); press(h, "自动加一人");
+  assert.equal(count("f1"), 5);
+  assert.ok(byTestId(h, "formation-refit-bar"), "候选只有一种也出条：范围那一行要用");
+  assert.ok(refitOptions(h).length !== 1, "只有一种摆法时不画孤零零的一个候选按钮");
+  pressId(h, "formation-refit-scope-all");
+  assert.equal(count("f2"), 5, "别的队形也加上了");
+  assert.equal(h.state.formationEditHistoryPast.length, past + 1, "仍是一步撤销");
+
+  // 去到只剩一个人，但别的队形里还有他：也要能整支舞都去掉。
+  const pair = () => [{ id: 1, name: "1", x: 40, y: 50 }, { id: 2, name: "2", x: 60, y: 50 }];
+  const duet = harness({ workspace: true, dancers: pair(), before: (ctx) => {
+    ctx.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "After", 20, pair()) });
+  } });
+  tap(duet, 60, 50);
+  press(duet, "去掉选中");
+  pressId(duet, "formation-refit-scope-all");
+  assert.deepEqual(duet.state.choreography.formations.map(f => f.dancers.map(d => d.id)), [[1], [1]]);
+
+  // 审查 42 必须改 1：当前队形减到只剩「留着空位」一种摆法时，那不是用户选的，别的队形照常收拢。
+  const line = () => [20, 35, 50, 65, 80].map((x, i) => ({ id: i + 1, name: String(i + 1), x, y: 50 }));
+  const closing = harness({ workspace: true, dancers: pair(), before: (ctx) => {
+    ctx.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "After", 20, line()) });
+  } });
+  tap(closing, 60, 50);
+  press(closing, "去掉选中");
+  pressId(closing, "formation-refit-scope-all");
+  const rest = closing.state.choreography.formations.find(f => f.formationId === "f2").dancers;
+  assert.deepEqual(rest.map(d => d.id), [1, 3, 4, 5]);
+  const gaps = rest.map(d => d.x).sort((a, b) => a - b).slice(1).map((x, i, xs) => x - (i === 0 ? Math.min(...rest.map(d => d.x)) : xs[i - 1]));
+  assert.ok(Math.max(...gaps) - Math.min(...gaps) < 1, `别的队形收拢成等距，不留 2 号的空位：${rest.map(d => Math.round(d.x)).join(",")}`);
+
+  const alone = harness({ workspace: true, dancers: scattered() });
+  press(alone, "舞者"); press(alone, "自动加一人");
+  const single = alone.nodes().filter(n => String(n.props.testID ?? "").startsWith("formation-refit-option-")).length < 2;
+  assert.equal(Boolean(byTestId(alone, "formation-refit-bar")), !single, "只有这一个队形、又只有一种摆法：没什么可选，不出条");
+});
+
+// 审查 41-1b 建议 4：方向不同但同名的摆法（两种斜线、两种三角形）不能出现两个一样的按钮。
+test("换一种摆法：候选按钮的名字不重复", () => {
+  for (const people of [3, 4, 5, 6, 7]) {
+    const column = Array.from({ length: people }, (_, i) => ({ id: i + 1, name: String(i + 1), x: 50, y: 15 + i * (70 / (people - 1)) }));
+    const h = harness({ workspace: true, dancers: column });
+    press(h, "队形"); press(h, "给这个队形换一种摆法");
+    const names = refitOptions(h).map(n => n.props.accessibilityLabel);
+    assert.ok(names.length >= 2, `${people} 人一列有别的摆法`);
+    assert.equal(new Set(names).size, names.length, `${people} 人：${names.join(" / ")}`);
+  }
+});
+
+test("换一种摆法：人数不变换站法，不给范围选项；只有一个人时不能点", () => {
+  const notices = [];
+  const h = harness({ workspace: true, dancers: threeTwo(), onNotice: (text) => notices.push(text) });
+  const before = spots(h);
+  press(h, "队形"); press(h, "给这个队形换一种摆法");
+  assert.notEqual(spots(h), before);
+  assert.equal(h.state.choreography.formations[0].dancers.length, 5);
+  assert.ok(byTestId(h, "formation-refit-bar"));
+  assert.equal(byTestId(h, "formation-refit-scope-this"), undefined, "换摆法只管这一个队形");
+  assert.match(notices.at(-1), /已换成/);
+  h.dispatch({ type: "UNDO_FORMATION_EDIT" }); h.render();
+  assert.equal(spots(h), before);
+
+  const solo = harness({ workspace: true });
+  press(solo, "队形");
+  assert.equal(byLabel(solo, "给这个队形换一种摆法").props.disabled, true, "只有一个人时没有摆法可换");
+});
+
+test("自动加一人到 15 人为止", () => {
+  const h = harness({ workspace: true, dancers: Array.from({ length: 15 }, (_, i) => ({ id: i + 1, name: String(i + 1), x: 10 + (i % 5) * 20, y: 25 + Math.floor(i / 5) * 25 })) });
+  press(h, "舞者");
+  assert.equal(byLabel(h, "自动加一人（最多 15 人）").props.disabled, true);
+});
+
+test("重排期间拖动了别的人：换摆法条收起，不会把手动改动冲掉", () => {
+  const h = harness({ workspace: true, dancers: threeTwo() });
+  press(h, "舞者"); press(h, "自动加一人");
+  assert.ok(byTestId(h, "formation-refit-bar"));
+  const moved = h.state.choreography.formations[0].dancers.map(d => d.id === 1 ? { ...d, x: 12, y: 12 } : d);
+  h.dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: "f1", dancers: moved } }); h.render();
+  assert.equal(byTestId(h, "formation-refit-bar"), undefined);
+  assert.equal(h.state.formationEditHistoryPast.length, 2);
 });
 
 /* ── 7. 改了站位后名字过时 ─────────────────────────────── */

@@ -15,8 +15,8 @@ interface WorkflowProgressProps {
 
 const STEPS: Array<{ phase: GuidedProjectPhase; label: string }> = [
   { phase: "video", label: txMark("视频") },
-  { phase: "analysis", label: txMark("分析") },
-  { phase: "review", label: txMark("复核") },
+  { phase: "analysis", label: txMark("识别") },
+  { phase: "review", label: txMark("检查") },
 ];
 
 export default function WorkflowProgress({ phase }: WorkflowProgressProps) {

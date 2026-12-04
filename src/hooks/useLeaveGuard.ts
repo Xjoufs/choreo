@@ -57,9 +57,9 @@ export function useLeaveGuard({ save, busyMessage = null }: LeaveGuardOptions): 
     const busy = latest.current.busyMessage;
     if (busy) {
       void confirmAsync({
-        title: tx("放弃这次分析？"),
+        title: tx("放弃这次识别？"),
         message: busy,
-        cancelText: tx("继续分析"),
+        cancelText: tx("继续识别"),
         confirmText: tx("放弃并离开"),
         destructive: true,
       }).then((proceed) => { if (proceed) void flushThenLeave(); });

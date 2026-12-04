@@ -135,7 +135,7 @@ test("F07 time can be edited and undone; invalid/crossing times do not erase adj
   const changeTime = value => {
     const input = h.nodes().find(n => n.props.accessibilityLabel === "队形时间（分:秒）");
     assert.ok(input, "new formation needs a usable time editor");
-    input.props.onChangeText(value); h.render(); press(h, "应用队形时间");
+    input.props.onChangeText(value); h.render(); press(h, "确定队形时间");
   };
   changeTime("25");
   assert.equal(h.state.choreography.formations.find(f => f.formationId === createdId).videoTime, 25);

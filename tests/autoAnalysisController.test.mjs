@@ -106,9 +106,10 @@ for (const platform of ["ios", "web"]) {
     const { h, hook, videoInfo } = makeHook(native, { platform });
 
     const pending = h.render(hook).run(videoInfo);
-    const req = h.render(hook).peopleRequest;
-    assert.ok(req, "peopleRequest must be non-null");
-    assert.equal(req.initial, null);
+    // 2026-12-04：先逐帧找人，找完再问人数，并按画面里最常见的人数填好。
+    assert.equal(h.render(hook).peopleRequest, null, "nothing is asked before detection");
+    const req = await until(() => h.render(hook).peopleRequest, "peopleRequest after detection");
+    assert.ok(Number.isInteger(req.initial) && req.initial >= 1, "prefilled with the typical detected count");
     assert.equal(req.max, 15);
     assert.deepEqual(h.prompts, [], "Alert.prompt must never be called");
 
@@ -116,7 +117,7 @@ for (const platform of ["ios", "web"]) {
     for (const invalid of [0, -1, 16, 2.5, NaN]) {
       req.submit(invalid);
       assert.ok(h.render(hook).peopleRequest, `invalid value ${invalid} must keep peopleRequest open`);
-      assert.equal(native.detectCalls, 0);
+      assert.equal(h.render(hook).anchorNaming, null, "an invalid count never reaches naming");
     }
 
     req.submit(4);
@@ -130,16 +131,16 @@ for (const platform of ["ios", "web"]) {
   });
 }
 
-test("A1: cancelling peopleRequest cancels the run without starting detection", async () => {
+test("A1: cancelling peopleRequest cancels the run before any naming", async () => {
   const native = fakeDetectionNative();
   const { h, hook, videoInfo } = makeHook(native);
   const pending = h.render(hook).run(videoInfo);
-  const req = h.render(hook).peopleRequest;
-  assert.ok(req);
+  const req = await until(() => h.render(hook).peopleRequest, "peopleRequest after detection");
   req.cancel();
   await pending;
   assert.equal(h.render(hook).peopleRequest, null);
-  assert.equal(native.detectCalls, 0);
+  assert.equal(h.render(hook).anchorNaming, null);
+  assert.equal(native.detectCalls, 1);
   assert.equal(h.state.activeAnalysisRequestId, null);
   assert.deepEqual(h.alerts, []);
 });
@@ -187,12 +188,7 @@ test("A2: keep-screen-on tracks active foreground analysis stages and always tur
     }
     h.render(hook).confirmNamings();
   }
-  await until(() => h.render(hook).identityNotice?.kind === "precheck", "precheck card");
-  h.render(hook);
-  assert.equal(native.idleCalls.at(-1), false, "disabled while waiting on precheck card");
-
-  // Continue -> identifying -> finishes -> disabled at end
-  h.render(hook).answerIdentityNotice(true);
+  // 2026-12-04：点完名不再停在预检卡上，直接推断 -> finishes -> disabled at end
   await pending;
   h.render(hook);
   assert.equal(native.idleCalls.at(-1), false, "disabled after completion");

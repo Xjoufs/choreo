@@ -9,10 +9,10 @@ const KNOWN: Array<{ pattern: RegExp; text: string }> = [
   { pattern: /decoding stopped before completion|no image buffer|could not be oriented/i,
     text: txMark("视频解码到一半停了。请重试一次；还是不行的话，这段视频的格式可能不受支持，请换一段或重新导出后再试。") },
   { pattern: /mlmodelc is missing|resource bundle/i,
-    text: txMark("这个版本的应用缺少识别模型，无法分析。请更新到最新版本；现在可以先手动创建队形。") },
+    text: txMark("这个版本的 App 缺少识别模型，无法识别。请更新到最新版本；现在可以先自己摆队形。") },
   { pattern: /expected output|unexpected pose output shape/i,
-    text: txMark("识别模型返回的结果不对，无法分析。请更新到最新版本后重试；现在可以先手动创建队形。") },
-  { pattern: /detection was cancelled/i, text: txMark("分析已取消。") },
+    text: txMark("识别模型返回的结果不对，无法识别。请更新到最新版本后重试；现在可以先自己摆队形。") },
+  { pattern: /detection was cancelled/i, text: txMark("识别已取消。") },
   { pattern: /frame could not be extracted|extract.*frame/i,
     text: txMark("取不出这个时刻的画面。请重试；还是不行请换一段视频。") },
 ];
@@ -25,5 +25,5 @@ export function describeAnalysisError(caught: unknown): string {
   if (/[一-鿿]/.test(raw)) return raw;
   const known = KNOWN.find((item) => item.pattern.test(raw));
   if (known) return tx(known.text);
-  return tx("分析没有完成。请重试一次；还是不行的话，请换一段视频或手动创建队形。{0}", raw ? `（技术信息：${raw.slice(0, 160)}）` : "");
+  return tx("识别没有完成。请重试一次；还是不行的话，请换一段视频或自己摆队形。{0}", raw ? `（技术信息：${raw.slice(0, 160)}）` : "");
 }

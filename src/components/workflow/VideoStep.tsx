@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Feather } from "@expo/vector-icons";
-import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 
 import {
   STUDIO_COLORS,
@@ -22,39 +22,17 @@ export const TRACKING_MODE_TEXT: Record<TrackingModeChoice, { label: string; tex
   conservative: { label: txMark("保守"), text: txMark("人一靠近就断开，认错最少，但没编号的时段最多。") },
 };
 
-/** 视频太短，或点完名后的预检结果（文案见 docs/video-identity-import.md 2.2）。 */
-export type IdentityNoticeCard =
-  | { kind: "short-video"; durationSeconds: number }
-  | { kind: "precheck"; expectedPeople: number; tier: "good" | "fair" | "poor"; reason: string | null };
+/** 视频太短（文案见 docs/video-identity-import.md 2.2）。点完名后的预检不再拦，改在编排谱顶部提示。 */
+export type IdentityNoticeCard = { kind: "short-video"; durationSeconds: number };
 
 export function describeIdentityNotice(notice: IdentityNoticeCard): {
   title: string; text: string; proceedLabel: string; declineLabel: string;
 } {
-  if (notice.kind === "short-video") {
-    return {
-      title: tx("视频太短"),
-      text: tx("这段视频不到 20 秒，只放得下一个点名时刻，识别后无法自查。直接手动创建队形更快：在舞台上自己摆出每个人。"),
-      proceedLabel: tx("仍要分析"),
-      declineLabel: tx("手动创建队形"),
-    };
-  }
-  const head = tx("按 {0} 位舞者识别。", notice.expectedPeople);
-  if (notice.tier === "good") {
-    return { title: tx("预计效果好"), text: tx("{0}这段视频的人数和站位适合识别。", head), proceedLabel: tx("继续分析"), declineLabel: tx("手动创建队形") };
-  }
-  if (notice.tier === "fair") {
-    return {
-      title: tx("预计效果一般"),
-      text: tx("{0}{1}。识别后请检查编号，有错可以逐段改。", head, notice.reason ?? "舞者经常互相遮挡"),
-      proceedLabel: tx("继续分析"),
-      declineLabel: tx("手动创建队形"),
-    };
-  }
   return {
-    title: tx("预计效果差"),
-    text: tx("{0}{1}。建议手动创建队形，或者继续识别并准备逐段检查。", head, notice.reason ?? "服装相近"),
-    proceedLabel: tx("继续分析"),
-    declineLabel: tx("手动创建队形"),
+    title: tx("视频太短"),
+    text: tx("这段视频不到 20 秒，只放得下一个点名时刻，识别后无法自查。直接自己摆队形更快：在舞台上摆出每个人。"),
+    proceedLabel: tx("仍要识别"),
+    declineLabel: tx("我自己摆队形"),
   };
 }
 
@@ -125,9 +103,7 @@ export default function VideoStep({
   const hasCalibration = state.calibration?.calibrated === true;
   const hasVideoError = state.videoStatus === "error";
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  // 标地面改为推荐步骤（主人 2026-11-30）：选好视频、还没标、也还没有分析结果时出一张卡；跳过后本次不再出。
-  const [floorSkipped, setFloorSkipped] = useState(false);
-  const suggestFloor = hasPlayableVideo && !hasCalibration && !calibrationMode && !floorSkipped && !onReviewFormations;
+  // 标地面是可选的一行入口，不再弹卡拦在「开始识别」前面（.workflow/dec-delivery/20-design.md 1.2）。
   const advancedSummary = [
     colourCues ? tx("已开服装颜色") : null,
     tracking !== "auto" ? tx(TRACKING_MODE_TEXT[tracking].label) : null,
@@ -171,30 +147,15 @@ export default function VideoStep({
           <Pressable accessibilityRole="button" accessibilityLabel={copy.declineLabel}
             style={({ pressed }) => [styles.manualButton, pressed && styles.pressed]}
             onPress={() => {
-              const leave = () => { onAnswerIdentityNotice(false); onCreateManually(); };
-              // 点名已经做完了：改走手动会丢掉刚才点的名，先问一句。
-              if (identityNotice.kind !== "precheck") { leave(); return; }
-              Alert.alert(tx("放弃这次点名，改为手动创建？"), tx("刚才点的名不会保留。之后想再识别，可以回到视频页重新开始（不用再等逐帧找人）。"), [
-                { text: tx("取消"), style: "cancel" },
-                { text: tx("放弃并手动创建"), style: "destructive", onPress: leave },
-              ]);
+              onAnswerIdentityNotice(false); onCreateManually();
             }}>
             <Text style={styles.manualButtonText}>{copy.declineLabel}</Text>
           </Pressable>
-          {identityNotice.kind === "precheck" ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={tx("重新点名")}
-              style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
-              onPress={() => { onAnswerIdentityNotice(false); onStartAnalysis(); }}>
-              <Text style={styles.secondaryButtonText}>{tx("重新点名（不用再等逐帧找人）")}</Text>
-            </Pressable>
-          ) : null}
-          {identityNotice.kind === "short-video" ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={tx("换一段视频")}
-              style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
-              onPress={() => { onAnswerIdentityNotice(false); onRelinkVideo(); }}>
-              <Text style={styles.secondaryButtonText}>{tx("换一段视频")}</Text>
-            </Pressable>
-          ) : null}
+          <Pressable accessibilityRole="button" accessibilityLabel={tx("换一段视频")}
+            style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
+            onPress={() => { onAnswerIdentityNotice(false); onRelinkVideo(); }}>
+            <Text style={styles.secondaryButtonText}>{tx("换一段视频")}</Text>
+          </Pressable>
         </View>
       </ScrollView>
     );
@@ -230,7 +191,7 @@ export default function VideoStep({
           />
           <View style={styles.mediaCopy}>
             <Text style={styles.mediaTitle}>
-              {hasVideoError ? tx("视频需要重新关联") : tx("还没有选择视频")}
+              {hasVideoError ? tx("视频需要重新选") : tx("还没有选择视频")}
             </Text>
             <Text style={styles.mediaText}>
               {hasVideoError
@@ -240,41 +201,18 @@ export default function VideoStep({
           </View>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={hasVideoError ? tx("重新关联视频") : tx("选择视频")}
+            accessibilityLabel={hasVideoError ? tx("重新选视频") : tx("选择视频")}
             style={({ pressed }) => [styles.smallButton, pressed && styles.pressed]}
             onPress={onRelinkVideo}
           >
             <Text style={styles.smallButtonText}>
-              {hasVideoError ? tx("重新关联") : tx("选择视频")}
+              {hasVideoError ? tx("重新选") : tx("选择视频")}
             </Text>
           </Pressable>
         </View>
       ) : null}
 
-      {suggestFloor ? (
-        <View style={styles.floorCard}>
-          <Text style={styles.floorTitle}>{tx("先标一下地面（约 10 秒）")}</Text>
-          <Text style={styles.calibrationNote}>
-            {tx("在视频里点出地面四个角，队形图的前后左右会更贴近真实站位，分前后排更稳。不想做可以直接跳过。")}
-          </Text>
-          <View style={styles.calibrationRow}>
-            <Pressable accessibilityRole="button" accessibilityLabel={tx("标地面四角")}
-              style={({ pressed }) => [styles.secondaryButton, styles.floorButton, pressed && styles.pressed]}
-              // 从卡片开始标：之后清除标地面只回到按钮，不再弹卡（审查 41 建议 3）。
-              onPress={() => { setFloorSkipped(true); onToggleCalibration(); }}>
-              <Feather name="maximize" size={16} color={STUDIO_COLORS.text} />
-              <Text style={styles.secondaryButtonText}>{tx("标地面四角")}</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel={tx("跳过标地面")}
-              style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
-              onPress={() => setFloorSkipped(true)}>
-              <Text style={styles.secondaryButtonText}>{tx("跳过")}</Text>
-            </Pressable>
-          </View>
-        </View>
-      ) : null}
-
-      {hasPlayableVideo && !suggestFloor ? (
+      {hasPlayableVideo ? (
         <View style={styles.calibrationRow}>
           <Pressable
             accessibilityRole="button"
@@ -331,19 +269,19 @@ export default function VideoStep({
           ) : null}
         </View>
       ) : null}
-      {hasPlayableVideo && !suggestFloor ? (
+      {hasPlayableVideo ? (
         <Text style={styles.calibrationNote}>
           {calibrationMode
             ? tx("按视频画面的方向点舞台地面 4 个角：左后（远处左边）→ 右后 → 右前 → 左前（近处左边）。点错了可以撤销上一点；看不清地面时可先拖动进度条。")
             : hasCalibration
-            ? tx("已标好地面，可以开始分析。队形的前后左右按你点的四个角换算。")
-            : tx("标地面可以不做。做了的话，队形图的前后左右会更贴近真实站位：点出舞台地面的四个角即可。")}
+            ? tx("已标好地面，可以开始识别。队形的前后左右按你点的四个角换算。")
+            : tx("标一下舞台地面，前后排更准（点 4 个角，约 10 秒）。可以不做。")}
         </Text>
       ) : null}
 
       {analysisError ? (
         <View accessibilityRole="alert" style={styles.analysisError}>
-          <Text style={styles.analysisErrorTitle}>{tx("上次分析未完成")}</Text>
+          <Text style={styles.analysisErrorTitle}>{tx("上次识别未完成")}</Text>
           <Text style={styles.analysisErrorText}>{analysisError}</Text>
         </View>
       ) : null}
@@ -357,7 +295,7 @@ export default function VideoStep({
         ) : null}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={tx("开始分析")}
+          accessibilityLabel={tx("开始识别")}
           accessibilityState={{ disabled: !hasPlayableVideo }}
           disabled={!hasPlayableVideo}
           style={({ pressed }) => [
@@ -368,16 +306,16 @@ export default function VideoStep({
           onPress={onStartAnalysis}
         >
           <Feather name="activity" size={18} color={STUDIO_COLORS.text} />
-          <Text style={styles.primaryButtonText}>{tx("开始分析")}</Text>
+          <Text style={styles.primaryButtonText}>{tx("开始识别")}</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={tx("手动创建队形")}
+          accessibilityLabel={tx("我自己摆队形")}
           style={({ pressed }) => [styles.manualButton, pressed && styles.pressed]}
           onPress={onCreateManually}
         >
           <Feather name="plus" size={18} color={STUDIO_COLORS.accent} />
-          <Text style={styles.manualButtonText}>{tx("手动创建队形")}</Text>
+          <Text style={styles.manualButtonText}>{tx("我自己摆队形")}</Text>
         </Pressable>
       </View>
 
@@ -388,7 +326,7 @@ export default function VideoStep({
             <Text style={styles.mediaTitle}>{tx("从视频识别队形")}</Text>
             <Text style={styles.betaTag}>Beta</Text>
           </View>
-          <Text style={styles.mediaText}>{tx("你在几个关键时刻点出每位舞者（一般 3–5 次），应用推断其余时间的位置和编号。")}</Text>
+          <Text style={styles.mediaText}>{tx("你在几个关键时刻点出每位舞者（一般 3–5 次），其余时间的位置和编号自动推断。")}</Text>
           <Text style={styles.mediaText}>{tx("效果最好的视频：舞者 5 人以内、服装容易区分、手机固定、画面明亮、20 秒以上。")}</Text>
           <Text style={styles.mediaText}>{tx("识别结果可以逐段修改。")}</Text>
           {onChangeTracking || onToggleColourCues ? (
@@ -574,16 +512,6 @@ const styles = StyleSheet.create({
   calibrationHint: { color: STUDIO_COLORS.warning, fontSize: 12, fontWeight: "700" },
   calibrationDone: { color: STUDIO_COLORS.success, fontSize: 12, fontWeight: "800" },
   calibrationNote: { color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 17 },
-  floorCard: {
-    gap: STUDIO_SPACE.xs,
-    padding: STUDIO_SPACE.sm,
-    borderWidth: 1,
-    borderColor: STUDIO_COLORS.hairline,
-    borderRadius: STUDIO_RADIUS.control,
-    backgroundColor: STUDIO_COLORS.raised,
-  },
-  floorTitle: { color: STUDIO_COLORS.text, fontSize: 14, fontWeight: "800" },
-  floorButton: { borderColor: STUDIO_COLORS.accent },
   analysisError: {
     gap: STUDIO_SPACE.xxs,
     padding: STUDIO_SPACE.sm,

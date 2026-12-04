@@ -457,7 +457,7 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
         {naming.anchorIndex === 0 && naming.autoNumbered
           ? tx("已按从左到右编好号。编号只是角色代号，不用和真人对应，直接点「下一个时刻」就行；想换某人的编号，先选编号，再点这个人。")
           : naming.anchorIndex === 0
-          ? tx("应用选了画面清楚的时刻。先选编号，再点这个人的身体中间；可以从任意编号开始，点错了选回那个编号重点。")
+          ? tx("已挑好画面清楚的时刻。先选编号，再点这个人的身体中间；可以从任意编号开始，点错了选回那个编号重点。")
           : tx("对照下方小图选号再点人，顺序随意。")}
       </Text>
       <View accessibilityRole="radiogroup" style={styles.chips}>

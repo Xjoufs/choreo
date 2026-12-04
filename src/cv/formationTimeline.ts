@@ -402,7 +402,7 @@ export function spreadDancers<T extends { x: number; y: number }>(dancers: T[], 
 
 /** 一览卡片的间距，以及小图下面那行字占的高度（含内边距），算列数和画卡片共用。 */
 export const OVERVIEW_CARD_GAP = 6;
-export const OVERVIEW_CARD_EXTRA = 30;
+export const OVERVIEW_CARD_EXTRA = 46;
 
 /** 一览用几列：在 3–6 列里取能让全部卡片一屏放下的最少列数（卡片尽量大）；怎么都放不下就用 6 列，列表可滚动。 */
 /** 一览小图卡片最窄多宽：再窄编号和小图就挤成一团（设计稿 M-08）。 */

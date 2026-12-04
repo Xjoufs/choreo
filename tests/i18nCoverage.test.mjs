@@ -83,3 +83,13 @@ test("tx fills placeholders, falls back to the Chinese source, and stored names 
   assert.equal(names.displayFormationName("队形 3 · 一排"), "队形 3 · 一排");
   assert.equal(tx("已删除“{0}”", "开场"), "已删除“开场”");
 });
+
+// 2026-12-04 改口（.workflow/dec-delivery/20-design.md 用词约定）：界面上统一说 识别 / 检查编号 / 新识别的结果 / 对齐网格，
+// 这些旧词不再出现在给用户看的句子里。"应用"当 App 讲时写 App，当"生效"讲时写具体动作（换成新的、确定）。
+const RETIRED_WORDS = /预览|采用|应用|模板|吸附|置信度|分析|复核|重新关联/;
+test("retired words stay out of what the user reads", () => {
+  const found = scans.flatMap(({ file, keys }) => keys
+    .filter((key) => RETIRED_WORDS.test(key.text))
+    .map((key) => `${file}:${key.line}: ${key.text}`));
+  assert.deepEqual(found, []);
+});

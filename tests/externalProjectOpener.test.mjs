@@ -14,8 +14,8 @@ test("only .dance files are treated as works to open", () => {
   assert.equal(isDanceFileUrl("dance-choreography://editor"), false);
   assert.equal(isDanceFileUrl("file:///x/clip.mp4"), false);
   assert.equal(isDanceFileUrl(null), false);
-  assert.match(source, /isAnalysisBusy\(\)[\s\S]*放弃当前分析并打开这个作品？/);
-  // 审查 D-03：处理完一个以后接着处理暂存槽里新来的；选了"继续分析"之后同一个文件还能再打开。
+  assert.match(source, /isAnalysisBusy\(\)[\s\S]*放弃当前识别并打开这个作品？/);
+  // 审查 D-03：处理完一个以后接着处理暂存槽里新来的；选了"继续识别"之后同一个文件还能再打开。
   assert.match(source, /finally \{[\s\S]*running = false;[\s\S]*if \(peekPendingOpenUri\(\)\) void consume\(\);/);
   assert.match(source, /\{ last = null; return; \}/);
   const plist = JSON.parse(readFileSync("app.json", "utf8")).expo.ios.infoPlist;

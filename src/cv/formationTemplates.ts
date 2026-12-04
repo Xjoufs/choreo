@@ -390,11 +390,11 @@ const CONFIRMED_ROW_ASPECT_PENALTY_SCALE = 0.25;
 const ROW_PRIOR_BONUS = 0.05;
 const ROW_VARIANT_BONUS = 0.025;
 /** 顺序约束：原始左右差 ≥ 这么多（舞台坐标）的两个有把握的人，吸附后不能左右颠倒。 */
-const ORDER_DX = 5;
+export const ORDER_DX = 5;
 /** 原始左右差 ≥ 这么多、前后差 < ORDER_DY 的两个有把握的人，吸附后不能落在同一列。 */
 const ORDER_COLLAPSE_DX = 15;
 /** 原始前后差 ≥ 这么多的两个有把握的人，吸附后不能前后颠倒。 */
-const ORDER_DY = 8;
+export const ORDER_DY = 8;
 /** 权重 ≥ 这个值才算「有把握的人」（参与单人最大偏差和顺序约束）。 */
 export const SURE_WEIGHT = 0.5;
 
@@ -704,4 +704,9 @@ export function snapToTemplate<T extends { x: number; y: number }>(dancers: T[],
     const slot = slots[match.assignment[i]];
     return slot ? { ...dancer, x: slot.x, y: slot.y } : dancer;
   });
+}
+
+/** 减人后不重排（留着空位）候选的中文形状名，供 formationRefit 使用，界面层负责翻译。 */
+export function keepGapLabel(): string {
+  return "留着空位";
 }

@@ -103,7 +103,7 @@ test("video panel keys the player by URI and retry cleanup runs in a layout effe
 
 test("video panel renders playback recovery that reloads the source", () => {
   assert.match(panelSource, /PLAYBACK_FAILED/);
-  assert.match(panelSource, /重新关联视频/);
+  assert.match(panelSource, /重新选视频/);
   assert.match(panelSource, /reloadRequest/);
   assert.match(playerSource, /replaceAsync\(\{ uri \}\)/);
 });
@@ -121,9 +121,9 @@ test("missing video recovery is reachable in both editor layouts", () => {
   // 2026-11-28（设计稿 P-M7 / R-14 / R-20）：没选成时统一弹框（权限被拒带"去设置"），不再挂顶部红条。
   assert.match(rejectedSelection, /if \(result\.status !== "cancel"\) await showPickFailure\(result\);/);
   assert.doesNotMatch(relink.slice(0, relink.indexOf("if (result.status")), /choreoDispatch/);
-  assert.match(videoStepSource, /hasVideoError \? "重新关联视频" : "选择视频"/);
+  assert.match(videoStepSource, /hasVideoError \? "重新选视频" : "选择视频"/);
   assert.match(videoStepSource, /onPress=\{onRelinkVideo\}/);
-  // 视频参考（手机和竖着的 iPad 在编辑区上方，横屏 iPad 在左栏）都带着「返回项目重新关联」。
+  // 视频参考（手机和竖着的 iPad 在编辑区上方，横屏 iPad 在左栏）都带着「返回项目重新选」。
   assert.match(formationScreenSource, /const videoPanel = <VideoPanel variant="compact" fillHeight=\{[^}]*\} onRelinkVideo=\{returnToVideoRelink\}[^\n]*\/>;/);
   // 2026-11-22：横屏大屏时视频在左侧卡片里（sideVideo），其余排法仍是上面的视频条；同一个节点，只换样式。
   assert.match(formationScreenSource, /showVideo \? <View style=\{side \? styles\.sideVideo : styles\.video\}>\{videoPanel\}<\/View> : null/);

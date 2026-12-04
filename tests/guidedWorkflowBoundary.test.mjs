@@ -235,9 +235,9 @@ test("mock video keeps real-video recovery actions reachable", () => {
   );
 
   assert.equal(findByAccessibilityLabel(tree, "选择视频").length, 1);
-  assert.equal(findByAccessibilityLabel(tree, "手动创建队形").length, 1);
+  assert.equal(findByAccessibilityLabel(tree, "我自己摆队形").length, 1);
   assert.equal(
-    findByAccessibilityLabel(tree, "开始分析")[0]?.props.accessibilityState.disabled,
+    findByAccessibilityLabel(tree, "开始识别")[0]?.props.accessibilityState.disabled,
     true,
   );
 });
@@ -372,7 +372,7 @@ test("review is video first and keeps one continuous read-only sequence", () => 
     "the page may scroll only when the screen is too short to hold everything");
   assert.match(source, /column:\s*\{[\s\S]*?maxWidth:\s*960/);
   assert.match(source, /<VideoPanel\s+reviewLabels=\{reviewLabels\}\s+onRelinkVideo=\{onRelinkVideo\}/);
-  assert.match(source, /使用这些队形/);
+  assert.match(source, /换成新的/);
   assert.match(source, /onPress=\{onApplyAnalysis\}/);
   assert.match(source, /accessibilityLabel="识别详情"[\s\S]*?accessibilityState=\{\{ expanded: detailsExpanded \}\}/);
   assert.doesNotMatch(source, /PreviewFormation|previewDisclosure|toggleExpandedPreviewFormation/);
@@ -490,7 +490,7 @@ test("formation screen validates an array route param before selecting in an eff
   assert.match(effect, /SET_SELECTED_FORMATION_ID/);
   assert.doesNotMatch(source.slice(0, effectStart), /SET_SELECTED_FORMATION_ID/);
   assert.match(invalidState, /队形不存在/);
-  assert.match(invalidState, /onPress=\{returnToVideoRelink\}/);
+  assert.match(invalidState, /onPress=\{goBack\}/);
   assert.doesNotMatch(invalidState, /<FormationEditor|<VideoPanel/);
 });
 
@@ -623,7 +623,7 @@ test("native formation taps use page coordinates and the measured stage ref", ()
 test("invalid recovery and formation pills expose accessible 44 point targets", () => {
   const source = read("src/screens/FormationEditorScreen.tsx");
 
-  assert.match(source, /accessibilityLabel="返回复核"/);
+  assert.match(source, /accessibilityLabel="返回"/);
   assert.match(source, /accessibilityLabel=\{tx\("切换到队形/);
   assert.match(source, /accessibilityState=\{\{ selected: formation\.formationId === formationId \}\}/);
   assert.match(source, /button:\s*\{[\s\S]*?minWidth:\s*44[\s\S]*?minHeight:\s*44/);
@@ -694,7 +694,7 @@ test("compact video moves both playback and missing-video recovery outside the c
   assert.ok(cappedAreaEnd >= 0 && compactRecovery > cappedAreaEnd && controlsStart > compactRecovery);
   assert.match(panel, /variant === "compact" && compactRecoveryMessage \?/);
   assert.match(panel, /onPress=\{handleRetryPlayback\}/);
-  assert.match(panel, /返回项目重新关联/);
+  assert.match(panel, /返回项目重新选/);
   assert.match(screen, /<VideoPanel variant="compact" fillHeight=\{[^}]*\} onRelinkVideo=\{returnToVideoRelink\}[^\n]*\/>/);
 });
 

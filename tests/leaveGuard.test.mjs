@@ -121,9 +121,9 @@ test("leaving during a busy task asks first and only leaves after the person agr
   const h = harness({ busyMessage: "识别还没做完" });
   h.render();
   h.router.tryLeave();
-  assert.equal(h.alerts.at(-1)[0], "放弃这次分析？");
+  assert.equal(h.alerts.at(-1)[0], "放弃这次识别？");
   assert.equal(h.alerts.at(-1)[1], "识别还没做完");
-  press(h, "继续分析");
+  press(h, "继续识别");
   await settle();
   assert.equal(h.router.left, 0);
   h.router.tryLeave();

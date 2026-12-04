@@ -14,7 +14,7 @@ import { tx } from "../i18n/tx";
 export interface ConfirmOptions {
   title: string;
   message?: string;
-  /** 右边执行键的文字，写具体动作（"放弃分析"），不写"确定"。 */
+  /** 右边执行键的文字，写具体动作（"放弃识别"），不写"确定"。 */
   confirmText: string;
   /** 左边取消键的文字，默认"取消"。 */
   cancelText?: string;

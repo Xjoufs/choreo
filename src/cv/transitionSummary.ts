@@ -1,0 +1,283 @@
+/**
+ * 编排谱卡片用的换位摘要纯函数（不依赖 React，只返回结构化结果，不拼中文句子）。
+ */
+
+import type { FormationDancer } from "../types/formation";
+import { splitDancerRows } from "./formationRefit";
+
+export type StageRow = "front" | "middle" | "back";
+export type StageSide = "left" | "center" | "right";
+
+export type TransitionSummary =
+  | { kind: "opening" } // 没有上一个队形
+  | { kind: "none" } // 没人动
+  | { kind: "rows-swapped" } // 前后排整体对调
+  | { kind: "to-row"; row: "front" | "back"; ids: number[] } // 这些人换到了前排 / 后排（只有一个方向有人换时）
+  | { kind: "swap"; a: number; b: number } // 正好两个人互换位置，其余人不动
+  | { kind: "side"; id: number; side: "left" | "right" } // 只有一个人动，且只是左右动
+  | { kind: "sides"; ids: number[] } // 多人只在左右方向换位
+  | { kind: "shift"; direction: "left" | "right" | "front" | "back" } // 全员整体平移、相对位置不变
+  | { kind: "adjust"; ids: number[] } // 以上都不适用，动的人不超过一半：只是这几个人挪了位置
+  | { kind: "big" }; // 以上都不适用，且动的人超过一半
+
+export type DancerMove =
+  | { kind: "absent" } // 两个队形里都没有这个人（或没有上一个队形）
+  | { kind: "exit" } // 上一个队形里有、这个队形里没有：下场了
+  | { kind: "enter"; to: { row: StageRow; side: StageSide } } // prev 里没有（或 prev 为 null）
+  | { kind: "still"; at: { row: StageRow; side: StageSide } }
+  | { kind: "move"; from: { row: StageRow; side: StageSide }; to: { row: StageRow; side: StageSide } };
+
+export interface StagePosition {
+  row: StageRow;
+  side: StageSide;
+}
+
+const MOVE_THRESHOLD = 5;
+const SHIFT_DEVIATION_LIMIT = 3;
+const SINGLE_ROW_LEFT_BOUND = 40;
+const SINGLE_ROW_RIGHT_BOUND = 60;
+const TRISECTION_EPS = 1e-9;
+
+interface FormationLayout {
+  rowCount: number;
+  byId: Map<number, { dancer: FormationDancer; pos: StagePosition }>;
+}
+
+function classifyRow(rowIndex: number, rowCount: number): StageRow {
+  if (rowCount <= 1) return "middle";
+  if (rowIndex === 0) return "front";
+  if (rowIndex === rowCount - 1) return "back";
+  return "middle";
+}
+
+function classifySide(x: number, minX: number, maxX: number, rowLength: number): StageSide {
+  const span = maxX - minX;
+  if (rowLength <= 1 || span < 1e-6) {
+    if (x < SINGLE_ROW_LEFT_BOUND) return "left";
+    if (x > SINGLE_ROW_RIGHT_BOUND) return "right";
+    return "center";
+  }
+  const t = (x - minX) / span;
+  if (t < 1 / 3 - TRISECTION_EPS) return "left";
+  if (t > 2 / 3 + TRISECTION_EPS) return "right";
+  return "center";
+}
+
+function analyzeFormationLayout(dancers: ReadonlyArray<FormationDancer>): FormationLayout {
+  const rows = splitDancerRows(dancers);
+  const byId = new Map<number, { dancer: FormationDancer; pos: StagePosition }>();
+  const rowCount = rows.length;
+
+  rows.forEach((indices, rowIndex) => {
+    const row = classifyRow(rowIndex, rowCount);
+    let minX = Infinity;
+    let maxX = -Infinity;
+    for (const idx of indices) {
+      const x = dancers[idx].x;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+    }
+    for (const idx of indices) {
+      const dancer = dancers[idx];
+      const side = classifySide(dancer.x, minX, maxX, indices.length);
+      byId.set(dancer.id, { dancer, pos: { row, side } });
+    }
+  });
+
+  return { rowCount, byId };
+}
+
+interface CommonDancerDelta {
+  id: number;
+  prev: FormationDancer;
+  next: FormationDancer;
+  prevPos: StagePosition;
+  nextPos: StagePosition;
+  dx: number;
+  dy: number;
+  dist: number;
+}
+
+function isHorizontalOnly(dx: number, dy: number): boolean {
+  const absDx = Math.abs(dx);
+  const absDy = Math.abs(dy);
+  return absDx >= MOVE_THRESHOLD && absDy < MOVE_THRESHOLD && absDy <= absDx * 0.5;
+}
+
+function detectUniformShift(
+  common: ReadonlyArray<CommonDancerDelta>,
+): "left" | "right" | "front" | "back" | null {
+  if (common.length === 0) return null;
+  let sumDx = 0;
+  let sumDy = 0;
+  for (const d of common) {
+    sumDx += d.dx;
+    sumDy += d.dy;
+  }
+  const meanDx = sumDx / common.length;
+  const meanDy = sumDy / common.length;
+  if (Math.hypot(meanDx, meanDy) < MOVE_THRESHOLD) return null;
+
+  for (const d of common) {
+    if (Math.hypot(d.dx - meanDx, d.dy - meanDy) > SHIFT_DEVIATION_LIMIT + 1e-9) {
+      return null;
+    }
+  }
+
+  if (Math.abs(meanDx) >= Math.abs(meanDy)) {
+    return meanDx < 0 ? "left" : "right";
+  }
+  return meanDy > 0 ? "front" : "back";
+}
+
+/** prev 为 null 表示第一个队形。按类型定义从上到下的顺序判断，命中第一个就返回。ids 升序。 */
+export function summarizeTransition(
+  prev: ReadonlyArray<FormationDancer> | null,
+  next: ReadonlyArray<FormationDancer>,
+): TransitionSummary {
+  if (prev === null) return { kind: "opening" };
+
+  const prevLayout = analyzeFormationLayout(prev);
+  const nextLayout = analyzeFormationLayout(next);
+
+  const common: CommonDancerDelta[] = [];
+  for (const [id, prevEntry] of prevLayout.byId) {
+    const nextEntry = nextLayout.byId.get(id);
+    if (!nextEntry) continue;
+    const dx = nextEntry.dancer.x - prevEntry.dancer.x;
+    const dy = nextEntry.dancer.y - prevEntry.dancer.y;
+    common.push({
+      id,
+      prev: prevEntry.dancer,
+      next: nextEntry.dancer,
+      prevPos: prevEntry.pos,
+      nextPos: nextEntry.pos,
+      dx,
+      dy,
+      dist: Math.hypot(dx, dy),
+    });
+  }
+  common.sort((a, b) => a.id - b.id);
+
+  const moved = common.filter((d) => d.dist >= MOVE_THRESHOLD);
+  if (moved.length === 0) {
+    return { kind: "none" };
+  }
+
+  // 1. rows-swapped：两个队形都正好两排，原前排的人全部到了后排、原后排的人全部到了前排。
+  if (prevLayout.rowCount === 2 && nextLayout.rowCount === 2 && common.length >= 2) {
+    let hasPrevFront = false;
+    let hasPrevBack = false;
+    let allSwapped = true;
+    for (const d of common) {
+      if (d.prevPos.row === "front") {
+        hasPrevFront = true;
+        if (d.nextPos.row !== "back") {
+          allSwapped = false;
+          break;
+        }
+      } else if (d.prevPos.row === "back") {
+        hasPrevBack = true;
+        if (d.nextPos.row !== "front") {
+          allSwapped = false;
+          break;
+        }
+      } else {
+        allSwapped = false;
+        break;
+      }
+    }
+    if (hasPrevFront && hasPrevBack && allSwapped) {
+      return { kind: "rows-swapped" };
+    }
+  }
+
+  // 2. swap：正好两个人互换位置，其余人不动。排在 to-row 前面：中排和前排的两人互换时两个人都要提到（审查 41-1b 建议 3）。
+  if (moved.length === 2) {
+    const [a, b] = moved;
+    const aToB = Math.hypot(a.next.x - b.prev.x, a.next.y - b.prev.y);
+    const bToA = Math.hypot(b.next.x - a.prev.x, b.next.y - a.prev.y);
+    if (aToB < MOVE_THRESHOLD && bToA < MOVE_THRESHOLD) {
+      return { kind: "swap", a: a.id, b: b.id };
+    }
+  }
+
+  // 3. to-row：只有换到前排或只有换到后排一个方向有人换时。
+  const toFrontIds: number[] = [];
+  const toBackIds: number[] = [];
+  for (const d of moved) {
+    if (d.prevPos.row !== d.nextPos.row) {
+      if (d.nextPos.row === "front") toFrontIds.push(d.id);
+      else if (d.nextPos.row === "back") toBackIds.push(d.id);
+    }
+  }
+  if (toFrontIds.length > 0 && toBackIds.length === 0) {
+    return { kind: "to-row", row: "front", ids: toFrontIds };
+  }
+  if (toBackIds.length > 0 && toFrontIds.length === 0) {
+    return { kind: "to-row", row: "back", ids: toBackIds };
+  }
+
+  // 4. side：只有一个人动，且只是左右动。
+  if (moved.length === 1) {
+    const only = moved[0];
+    if (only.prevPos.row === only.nextPos.row && isHorizontalOnly(only.dx, only.dy)) {
+      return { kind: "side", id: only.id, side: only.dx < 0 ? "left" : "right" };
+    }
+  }
+
+  const shiftDir = detectUniformShift(common);
+
+  // 5. sides：多人只在左右方向换位（排除全员相对位置不变的整体左右平移）。
+  if (
+    moved.length >= 2 &&
+    shiftDir === null &&
+    moved.every((d) => d.prevPos.row === d.nextPos.row && isHorizontalOnly(d.dx, d.dy))
+  ) {
+    return { kind: "sides", ids: moved.map((d) => d.id) };
+  }
+
+  // 6. shift：全员整体平移、相对位置不变。
+  if (shiftDir !== null) {
+    return { kind: "shift", direction: shiftDir };
+  }
+
+  // 7. adjust：以上都不适用，动的人不超过一半，只说这几个人挪了位置（审查 41-1b 必须改 3：一个人挪几步不能叫大换位）。
+  if (moved.length * 2 <= common.length) {
+    return { kind: "adjust", ids: moved.map((d) => d.id) };
+  }
+
+  // 8. big：动的人超过一半。
+  return { kind: "big" };
+}
+
+/** 单个舞者在两个队形之间的移动摘要。 */
+export function summarizeDancerMove(
+  prev: ReadonlyArray<FormationDancer> | null,
+  next: ReadonlyArray<FormationDancer>,
+  id: number,
+): DancerMove {
+  const nextLayout = analyzeFormationLayout(next);
+  const nextEntry = nextLayout.byId.get(id);
+  if (!nextEntry) return prev !== null && prev.some((dancer) => dancer.id === id) ? { kind: "exit" } : { kind: "absent" };
+
+  if (prev === null) {
+    return { kind: "enter", to: nextEntry.pos };
+  }
+
+  const prevLayout = analyzeFormationLayout(prev);
+  const prevEntry = prevLayout.byId.get(id);
+  if (!prevEntry) {
+    return { kind: "enter", to: nextEntry.pos };
+  }
+
+  const dist = Math.hypot(
+    nextEntry.dancer.x - prevEntry.dancer.x,
+    nextEntry.dancer.y - prevEntry.dancer.y,
+  );
+  if (dist < MOVE_THRESHOLD) {
+    return { kind: "still", at: nextEntry.pos };
+  }
+
+  return { kind: "move", from: prevEntry.pos, to: nextEntry.pos };
+}

@@ -176,6 +176,12 @@ export default function FormationEditorScreen() {
     // 复核页就在栈里：退回到它，而不是再叠一份。
     router.dismissTo("/editor");
   };
+  // 返回：回到来的那一页（从编排谱来就回编排谱，从检查编号来就回检查编号）。切换队形用的是 replace，栈里只有这一层。
+  const goBack = () => {
+    editorDispatch({ type: "SET_PLAYING", payload: false });
+    if (router.canGoBack?.()) router.back();
+    else router.dismissTo("/editor");
+  };
   const openFormationRoute = (targetId: string) => {
     if (targetId === formationId) return;
     editSession.carry = true;
@@ -313,7 +319,7 @@ export default function FormationEditorScreen() {
 
   if (!currentFormation) return <SafeAreaView style={styles.root}>
     <View style={styles.invalidState}><Text style={styles.title}>{tx("队形不存在")}</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel={tx("返回复核")} onPress={returnToVideoRelink} style={styles.button}><Text style={styles.text}>{tx("返回复核")}</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={tx("返回")} onPress={goBack} style={styles.button}><Text style={styles.text}>{tx("返回")}</Text></Pressable>
     </View>
   </SafeAreaView>;
 
@@ -382,7 +388,7 @@ export default function FormationEditorScreen() {
 
   return <SafeAreaView style={styles.root}>
     <View style={styles.header}>
-      <Pressable accessibilityRole="button" accessibilityLabel={tx("返回复核")} style={styles.button} onPress={returnToVideoRelink}><Feather name="arrow-left" size={25} color="white" /></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={tx("返回")} style={styles.button} onPress={goBack}><Feather name="arrow-left" size={25} color="white" /></Pressable>
       <View style={styles.titleBlock}>
         <Text accessibilityRole="header" numberOfLines={1} style={[styles.title, styles.titleCompact]}>{displayProjectTitle(choreo.choreography.title) || currentFormation.name}</Text>
         {projectActions.saveStatus === "error"
@@ -432,7 +438,7 @@ export default function FormationEditorScreen() {
                 onBlur={() => { if (timeDraft && timeDraft.formationId === currentFormation.formationId && timeDraft.videoTime === currentFormation.videoTime) applyFormationTime(); }}
                 selectTextOnFocus style={styles.timeInput} />
             </View>
-            <Pressable accessibilityRole="button" accessibilityLabel={tx("应用队形时间")} onPress={() => applyFormationTime()} style={({ pressed }) => [styles.applyButton, pressed && styles.pressed]}><Text style={styles.applyText}>{tx("应用")}</Text></Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel={tx("确定队形时间")} onPress={() => applyFormationTime()} style={({ pressed }) => [styles.applyButton, pressed && styles.pressed]}><Text style={styles.applyText}>{tx("确定")}</Text></Pressable>
             {hasVideo && <Pressable accessibilityRole="button" accessibilityLabel={tx("取视频当前时刻")} accessibilityHint={tx("把这个队形的时间改成视频现在停的位置")}
               onPress={() => applyFormationTime(round2(editorStateRef.current.currentTime))} style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}>
               <Feather name="crosshair" size={15} color={STUDIO_COLORS.accent} /><Text style={styles.applyText}>{tx("取视频此刻")}</Text>
