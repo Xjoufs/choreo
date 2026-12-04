@@ -11,13 +11,21 @@ export { formationsForView } from "../cv/viewOptions";
  * - `raw`：看识别到的原始站位（关 = 标准队形）。复核页和同步播放页共用。
  * - `straight`：走位画成直线（关 = 视频里的实际走位）。
  * - `tierSeen`：编排谱里「这段视频可能认不太准」的提醒已经点过「知道了」，这个作品不再出。
+ * - `scoreHintSeen`：编排谱第一次进来的那条用法提示已经关掉。不分作品，项目编号传 ALL_PROJECTS。
+ *
+ * 返回的第三项是「读到了没有」：读取回来之前开关一律是关，拿它决定出不出提示的地方要等读到再出，
+ * 否则关掉过的提示每次进来都会闪一下（审查 42 建议 5）。
  */
-export type ProjectViewFlag = "raw" | "straight" | "tierSeen";
+export type ProjectViewFlag = "raw" | "straight" | "tierSeen" | "scoreHintSeen";
+
+/** 不分作品的开关用这个当项目编号。 */
+export const ALL_PROJECTS = "*";
 
 const STORAGE_KEYS: Record<ProjectViewFlag, string> = {
   raw: "choreostage.view.raw.v1",
   straight: "choreostage.view.straight.v1",
   tierSeen: "choreostage.view.tier-seen.v1",
+  scoreHintSeen: "choreostage.view.score-hint-seen.v1",
 };
 
 let writeQueue: Promise<void> = Promise.resolve();
@@ -25,8 +33,9 @@ let writeQueue: Promise<void> = Promise.resolve();
 /** 同一个开关在别的页面改了，这里跟着变（复核页和同步播放页共用「原始站位」）。 */
 const listeners = new Set<(flag: ProjectViewFlag, projectId: string, on: boolean) => void>();
 
-export function useProjectViewFlag(flag: ProjectViewFlag, projectId: string): [boolean, (on: boolean) => void] {
+export function useProjectViewFlag(flag: ProjectViewFlag, projectId: string): [boolean, (on: boolean) => void, boolean] {
   const [on, setOn] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   // 读取回来之前用户已经点过：不拿读到的旧值盖掉这次点击（审查建议 10）。
   const touched = useRef(false);
 
@@ -34,11 +43,13 @@ export function useProjectViewFlag(flag: ProjectViewFlag, projectId: string): [b
     let active = true;
     touched.current = false;
     setOn(false);
+    setLoaded(false);
     // 读也排在写队列后面：别的页面刚改的值写完了才读，不会读到旧值。
     writeQueue
       .then(() => AsyncStorage.getItem(STORAGE_KEYS[flag]))
       .then((raw) => { if (active && !touched.current) setOn(isProjectMirrored(parseMirrorPreferences(raw), projectId)); })
-      .catch(() => {});
+      .catch(() => {})
+      .then(() => { if (active) setLoaded(true); });
     const listener = (changed: ProjectViewFlag, changedProject: string, value: boolean) => {
       if (changed === flag && changedProject === projectId) setOn(value);
     };
@@ -48,6 +59,7 @@ export function useProjectViewFlag(flag: ProjectViewFlag, projectId: string): [b
 
   const update = useCallback((next: boolean) => {
     touched.current = true;
+    setLoaded(true);
     listeners.forEach((listener) => listener(flag, projectId, next));
     writeQueue = writeQueue
       .then(async () => {
@@ -58,5 +70,5 @@ export function useProjectViewFlag(flag: ProjectViewFlag, projectId: string): [b
       .catch(() => {});
   }, [flag, projectId]);
 
-  return [on, update];
+  return [on, update, loaded];
 }

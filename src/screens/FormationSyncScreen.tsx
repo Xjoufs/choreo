@@ -20,13 +20,13 @@ import {
 } from "../cv/formationTimeline";
 import { mirrorTimeline } from "../cv/mirrorView";
 import { deriveIdentityPrecheckTier } from "../cv/precheckVerdict";
-import { summarizeDancerMove, summarizeTransition } from "../cv/transitionSummary";
+import { summarizeDancerMove } from "../cv/transitionSummary";
 import { displayProjectTitle } from "../i18n/displayNames";
 import { leaveWizardToLibrary, setPendingWizardAction } from "../state/pendingFormationOpen";
 import { dancerDisplayColor } from "../utils/dancerAppearance";
-import { dancerMoveText, transitionSummaryText } from "../utils/transitionText";
+import { dancerMoveText, transitionLine } from "../utils/transitionText";
 import { buildTrajectories, mirrorTrajectories } from "../cv/realTrajectories";
-import { formationsForView, useProjectViewFlag } from "../hooks/useProjectViewFlag";
+import { ALL_PROJECTS, formationsForView, useProjectViewFlag } from "../hooks/useProjectViewFlag";
 import { useMirrorView } from "../hooks/useMirrorView";
 import { WIDE_MAX_WIDTH } from "../utils/screenLayout";
 import { advanceStageClock } from "../utils/stageClock";
@@ -118,17 +118,20 @@ export default function FormationSyncScreen() {
   const cardNotes = useMemo(() => timeline.map((block, index) => {
     const previous = index > 0 ? timeline[index - 1].dancers : null;
     return focusId === null
-      ? transitionSummaryText(summarizeTransition(previous, block.dancers))
+      ? transitionLine(previous, block.dancers)
       : dancerMoveText(summarizeDancerMove(previous, block.dancers, focusId));
   }), [timeline, focusId]);
   const reviewCount = timeline.filter((block) => block.needsReview).length;
   // 点名后的预检不再拦：「一般 / 差」在这里提醒一次，引到检查编号（设计稿 1.3）。
   // 「知道了」按作品记在本机，下次进来不再出（设计稿：提醒一次）。
-  const [tierSeen, setTierSeen] = useProjectViewFlag("tierSeen", choreo.projectId);
+  const [tierSeen, setTierSeen, tierSeenLoaded] = useProjectViewFlag("tierSeen", choreo.projectId);
+  // 第一次进编排谱的用法提示：关掉后不再出，不分作品（设计稿 2.4）。
+  const [hintSeen, setHintSeen, hintSeenLoaded] = useProjectViewFlag("scoreHintSeen", ALL_PROJECTS);
   const identity = run?.identity;
   const verdict = run && identity?.precheck && identity.precheck.tier !== "good"
     ? deriveIdentityPrecheckTier(run.expectedPeople, identity.precheck, { colourCues: identity.colourCues !== false }) : null;
-  const tierNotice = verdict && verdict.tier !== "good" && !preview && !tierSeen ? verdict : null;
+  // 读到本机记的「知道了」之前先不出，免得点过的作品每次进来闪一下。
+  const tierNotice = verdict && verdict.tier !== "good" && !preview && tierSeenLoaded && !tierSeen ? verdict : null;
   // 新识别的结果还没换上时（重新识别后「先看再换」）这里只看不改。
   const canEdit = !preview && timeline.length > 0;
   const videoDuration = choreo.videoInfo?.duration ?? choreo.videoMetadata?.duration;
@@ -212,6 +215,12 @@ export default function FormationSyncScreen() {
   /** 这一页下面压着向导页；网页版刷新后直接落在这里时没有上一页，退到向导页。 */
   const leave = () => { if (router.canGoBack?.()) router.back(); else router.replace("/editor"); };
   const openReview = () => { pauseAll(); setMenuOpen(false); leave(); };
+  /** 去检查待确认的队形：检查编号页跟着视频时间走，先把时间放到第一个待确认的队形上，过去就停在它那里（设计稿 2.2）。 */
+  const openPendingReview = () => {
+    const pending = sourceTimeline.find((block) => block.needsReview);
+    if (pending) editorDispatch({ type: "SET_CURRENT_TIME", payload: pending.time });
+    openReview();
+  };
   /**
    * 左上角返回。这一页是自动打开的（作品库打开已有队形的作品、第一次识别完）时直接回作品库，不停在检查编号页
    *（主人 2026-12-05 定）；存盘和收尾由下面的向导页做。从检查编号页点进来的，照旧回检查编号页。
@@ -495,6 +504,14 @@ export default function FormationSyncScreen() {
             <Text numberOfLines={1} style={styles.sectionTitle}>{displayProjectTitle(choreo.choreography.title)}</Text>
             <Text style={styles.note}>{duration > 0 ? tx("{0} 个队形 · {1}", timeline.length, formatTime(duration)) : tx("{0} 个队形", timeline.length)}</Text>
           </View>
+          {hintSeenLoaded && !hintSeen && timeline.length > 0 ? (
+            <View testID="score-hint" style={styles.reviewLine}>
+              <Text style={[styles.note, styles.hintText]}>{tx("点卡片跟视频看；点编号只看一个人。")}</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel={tx("知道了")} hitSlop={8} style={styles.noticeButton} onPress={() => setHintSeen(true)}>
+                <Text style={styles.noticeQuietText}>{tx("知道了")}</Text>
+              </Pressable>
+            </View>
+          ) : null}
           {preview ? (
             <View testID="score-preview-notice" style={styles.notice}>
               <Text style={styles.noticeText}>{tx("这是新识别的结果，还没换上，这里只能看。到「检查编号」比一比再换。")}</Text>
@@ -520,7 +537,7 @@ export default function FormationSyncScreen() {
               </View>
             </View>
           ) : reviewCount > 0 ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={tx("{0} 个队形待确认，去检查", reviewCount)} style={styles.reviewLine} onPress={openReview}>
+            <Pressable accessibilityRole="button" accessibilityLabel={tx("{0} 个队形待确认，去检查", reviewCount)} style={styles.reviewLine} onPress={openPendingReview}>
               <Text style={styles.reviewLineText}>{tx("{0} 个队形待确认", reviewCount)}</Text>
               <Text style={styles.noticeButtonText}>{tx("去检查")}</Text>
             </Pressable>
@@ -610,6 +627,7 @@ const styles = StyleSheet.create({
   noticeButtonText: { color: STUDIO_COLORS.accent, fontSize: 13, fontWeight: "800" },
   noticeQuietText: { color: STUDIO_COLORS.muted, fontSize: 13, fontWeight: "700" },
   reviewLine: { minHeight: 32, flexDirection: "row", alignItems: "center", gap: STUDIO_SPACE.sm },
+  hintText: { flex: 1, minWidth: 0 },
   reviewLineText: { color: STUDIO_COLORS.warning, fontSize: 13, fontWeight: "700" },
   // 横向一排编号圆点：高度固定，不随下面的小图网格伸缩。
   castScroll: { flexGrow: 0, flexShrink: 0 },

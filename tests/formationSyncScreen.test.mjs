@@ -82,7 +82,7 @@ function harness(choreo, editorOverrides = {}, layout = PHONE) {
     // 镜像开关的读写在本机存储里；测试里就是一个普通的 state。
     useMirrorView: { useMirrorView: () => react.useState(false) },
     // 「原始站位」「直线走位」同理；formationsForView 是纯函数，用真的（src/cv/viewOptions.ts）。
-    useProjectViewFlag: { useProjectViewFlag: () => react.useState(false), formationsForView: (...args) => viewOptions().formationsForView(...args) },
+    useProjectViewFlag: { ALL_PROJECTS: "*", useProjectViewFlag: () => [...react.useState(false), editorOverrides.flagsLoading !== true], formationsForView: (...args) => viewOptions().formationsForView(...args) },
     useScreenLayout: { useScreenLayout: () => layout },
     FormationMotionStage: host("FormationMotionStage", "FormationTrack", "MiniFormationStage", "FormationLegend"),
   };
@@ -526,6 +526,30 @@ test("score: the menu leads to editing, checking numbers and recognising again",
   button(pending.render(), "更多").props.onPress();
   assert.equal(button(pending.render(), "改队形"), null);
   assert.equal(button(pending.render(), "改这个队形"), null);
+});
+
+// 设计稿 2.4：第一次进编排谱出一次用法提示，关了不再出；本机记的开关读回来之前不出（否则关过的每次闪一下）。
+test("score: a one-line hint explains the overview until it is dismissed, and waits for the stored choice", () => {
+  const h = harness(project());
+  let tree = openOverview(h);
+  const hint = find(tree, (node) => node.props?.testID === "score-hint");
+  assert.match(text(hint), /点卡片跟视频看；点编号只看一个人。/);
+  button(hint, "知道了").props.onPress();
+  assert.equal(find(h.render(), (node) => node.props?.testID === "score-hint"), null);
+
+  const loading = harness(project(), { flagsLoading: true });
+  assert.equal(find(openOverview(loading), (node) => node.props?.testID === "score-hint"), null, "not before the stored choice is read");
+});
+
+// 设计稿 2.2：去检查待确认的队形，过去就停在第一个待确认的队形上（检查编号页跟着视频时间走）。
+test("score: going to check pending formations puts the playhead on the first one", () => {
+  const pending = project();
+  pending.choreography.formations[1] = { ...pending.choreography.formations[1], needsReview: true };
+  const h = harness(pending);
+  const tree = openOverview(h);
+  button(tree, "1 个队形待确认，去检查").props.onPress();
+  assert.equal(h.editor.currentTime, 6, "the second formation starts at 6s");
+  assert.equal(h.routes.at(-1), "back");
 });
 
 // 审查 41-1a 建议 1：从作品库打开时可能直接落到这一页，看的是还没换上的新识别结果就要说清楚。

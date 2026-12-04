@@ -1,4 +1,6 @@
-import type { DancerMove, StagePosition, TransitionSummary } from "../cv/transitionSummary";
+import { summarizeCastChange, summarizeTransition } from "../cv/transitionSummary";
+import type { CastChange, DancerMove, StagePosition, TransitionSummary } from "../cv/transitionSummary";
+import type { FormationDancer } from "../types/formation";
 import { tx } from "../i18n/tx";
 
 /**
@@ -29,6 +31,24 @@ export function transitionSummaryText(summary: TransitionSummary): string {
     case "adjust": return tx("{0}挪了位置", who(summary.ids));
     case "big": return tx("大换位");
   }
+}
+
+/** 谁上场、谁下场：「6 号上场」「2 号下场」「6 号上场，2 号下场」；没有返回空字符串。 */
+export function castChangeText(change: CastChange): string {
+  const parts = [
+    ...(change.entered.length ? [tx("{0}上场", who(change.entered))] : []),
+    ...(change.exited.length ? [tx("{0}下场", who(change.exited))] : []),
+  ];
+  return parts.join(tx("，"));
+}
+
+/**
+ * 编排谱卡片上的那一行：这个队形相对上一个怎么换的，再加上谁上场、谁下场。
+ * 只有人上下场、其余人没动时不能是空行（审查 42 建议 4）。
+ */
+export function transitionLine(prev: ReadonlyArray<FormationDancer> | null, next: ReadonlyArray<FormationDancer>): string {
+  return [transitionSummaryText(summarizeTransition(prev, next)), castChangeText(summarizeCastChange(prev, next))]
+    .filter((part) => part !== "").join(" · ");
 }
 
 /** 站在哪：前排左 / 后排中 / 右侧…… 只有一排（或在中间一排）时不写前后。 */

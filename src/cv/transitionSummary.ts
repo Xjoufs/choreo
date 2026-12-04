@@ -207,8 +207,10 @@ export function summarizeTransition(
   const toBackIds: number[] = [];
   for (const d of moved) {
     if (d.prevPos.row !== d.nextPos.row) {
-      if (d.nextPos.row === "front") toFrontIds.push(d.id);
-      else if (d.nextPos.row === "back") toBackIds.push(d.id);
+      // 前后排是相对叫法：别人上下场、别人挪动都会让一个没前后走的人「变成后排」。
+      // 只有他自己确实往前 / 往后走了才算换排（y 越大越靠前），否则落到后面的左右、挪位规则（审查 42 建议 3）。
+      if (d.nextPos.row === "front" && d.dy >= MOVE_THRESHOLD) toFrontIds.push(d.id);
+      else if (d.nextPos.row === "back" && d.dy <= -MOVE_THRESHOLD) toBackIds.push(d.id);
     }
   }
   if (toFrontIds.length > 0 && toBackIds.length === 0) {
@@ -280,4 +282,23 @@ export function summarizeDancerMove(
   }
 
   return { kind: "move", from: prevEntry.pos, to: nextEntry.pos };
+}
+
+/** 两个队形之间谁上场、谁下场（按编号升序）。没有上一个队形时都是空的：开场不算上场。 */
+export interface CastChange {
+  entered: number[];
+  exited: number[];
+}
+
+export function summarizeCastChange(
+  prev: ReadonlyArray<FormationDancer> | null,
+  next: ReadonlyArray<FormationDancer>,
+): CastChange {
+  if (prev === null) return { entered: [], exited: [] };
+  const before = new Set(prev.map((dancer) => dancer.id));
+  const after = new Set(next.map((dancer) => dancer.id));
+  return {
+    entered: [...after].filter((id) => !before.has(id)).sort((a, b) => a - b),
+    exited: [...before].filter((id) => !after.has(id)).sort((a, b) => a - b),
+  };
 }
