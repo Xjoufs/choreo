@@ -1,0 +1,97 @@
+name: export-x
+
+on:
+  push:
+    tags:
+      - "rtmo-export-l-*"
+      - "rtmo-export-m-*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: export-x-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  export:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      SIZE: ${{ contains(github.ref_name, 'rtmo-export-m-') && 'm' || 'l' }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Env
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "torch==2.7.0" "torchvision==0.22.0" "coremltools==9.0" "numpy==2.3.5" \
+            "opencv-python-headless==4.10.0.84" "pillow"
+          python -c "import torch, coremltools, numpy; print(torch.__version__, coremltools.__version__, numpy.__version__)"
+
+      - name: Weights
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$TAG" in
+            *-ft-*)
+              KEY="${TAG#rtmo-export-?-ft-}"
+              printf '%s' "$KEY" | grep -Eq '^[A-Za-z0-9._-]+$' || { echo "::error::bad tag"; exit 1; }
+              want=$(python -c "import json,sys; print(json.load(open('tools/rtmo-train/export/ft-weights.json'))[sys.argv[1]])" "$KEY")
+              gh release download "rtmo-w-$KEY" --repo "$GITHUB_REPOSITORY" --pattern w.pt --dir "$RUNNER_TEMP"
+              mv "$RUNNER_TEMP/w.pt" "$RUNNER_TEMP/weights.pth"
+              NAME="ft-$KEY"
+              ;;
+            *)
+              case "$SIZE" in
+                m) NAME=rtmo-m_16xb16-600e_body7-640x640-39e78cc4_20231211.pth ;;
+                *) NAME=rtmo-l_16xb16-600e_body7-640x640-b37118ce_20231211.pth ;;
+              esac
+              curl -fsSL --retry 3 -o "$RUNNER_TEMP/weights.pth" \
+                "https://download.openmmlab.com/mmpose/v1/projects/rtmo/$NAME"
+              want=$(echo "$NAME" | sed -E 's/.*-([0-9a-f]{8})_[0-9]{8}\.pth$/\1/')
+              ;;
+          esac
+          got=$(shasum -a 256 "$RUNNER_TEMP/weights.pth" | cut -c1-${#want})
+          echo "want=$want got=$got"
+          [ -n "$want" ] && [ "$want" = "$got" ] || { echo "::error::hash mismatch"; exit 1; }
+          echo "WEIGHTS_NAME=$NAME" >> "$GITHUB_ENV"
+
+      - name: Convert
+        run: |
+          case "$TAG" in
+            *zeroshot*) POST=tools/rtmo-train/export/post-zeroshot.json ;;
+            *) POST=tools/rtmo-train/export/post-selected.json ;;
+          esac
+          python tools/rtmo-train/export/to_coreml.py \
+            --pth "$RUNNER_TEMP/weights.pth" --size "$SIZE" \
+            --post "$POST" --out "$RUNNER_TEMP/out" --weights-name "$WEIGHTS_NAME"
+          rm -f "$RUNNER_TEMP/weights.pth"
+
+      - name: Package
+        run: |
+          cd "$RUNNER_TEMP/out"
+          COPYFILE_DISABLE=1 tar -czf pose-960.mlpackage.tar.gz pose-960.mlpackage
+          shasum -a 256 pose-960.mlpackage.tar.gz
+          cat report.md
+
+      - name: Upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$TAG" in
+            rtmo-export-*) ;;
+            *) echo "::error::bad tag"; exit 1 ;;
+          esac
+          cd "$RUNNER_TEMP/out"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" pose-960.mlpackage.tar.gz --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" pose-960.mlpackage.tar.gz --prerelease --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" --title "$TAG" --notes "-"
+          fi

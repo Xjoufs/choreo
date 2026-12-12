@@ -1,0 +1,7 @@
+{
+ "min_score": 0.05,
+ "kpbox": false,
+ "kp_min_score": 0.3,
+ "kp_min_points": 5,
+ "nms2": 0.55
+}
