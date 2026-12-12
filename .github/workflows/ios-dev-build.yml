@@ -46,7 +46,7 @@ concurrency:
 
 env:
   EAS_CLI_VERSION: "27.10.0"
-  MODEL_RELEASE_TAG: model-pose-960-2026-11-08
+  MODEL_RELEASE_TAG: rtmo-export-l-ft-e12
   MODEL_ASSET: pose-960.mlpackage.tar.gz
 
 jobs:
