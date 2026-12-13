@@ -4,11 +4,11 @@
 
 ## 模型
 
-### yolo26s-pose-960.mlpackage
+### pose-960.mlpackage
 
-- 来源：Ultralytics YOLO26s-pose 权重 `yolo26s-pose.github.pt`（24,151,790 B，SHA-256 `a083adb42303728ae14c4bd6bd56d80da46f82fb2564dbd6f31dcc92ea321646`），由 ultralytics 8.4.104 导出为 Core ML（`imgsz=960`、`quantize=16`）。
-- 许可：AGPL-3.0（Ultralytics）。
-- 分发方式：由 App 的 yolo 引擎在运行时加载；模型文件不入 git（`.gitignore` 覆盖 `*.mlmodel`、`*.mlpackage`、`*.mlmodelc`）。
+- 来源：OpenMMLab MMPose 1.3.2 的 RTMO-l 结构和预训练权重（`rtmo-l_16xb16-600e_body7-640x640-b37118ce_20231211.pth`），在本项目的舞蹈数据上微调后导出为 Core ML mlprogram FP16（输入 960×960，输出 (1, 300, 57)）。模型代码改写自 MMPose（`tools/rtmo-train/rtmo/`），导出代码在 `tools/rtmo-train/export/`。
+- 许可：Apache-2.0（OpenMMLab），全文见 `tools/rtmo-train/LICENSES/APACHE-2.0-MMPose.txt`。
+- 分发方式：打包时从 Release `rtmo-export-l-ft-e12` 下载，按 `modules/choreo-pose/ios/pose-960.manifest.json` 核对后打进 App；模型文件不入 git（`.gitignore` 覆盖 `*.mlmodel`、`*.mlpackage`、`*.mlmodelc`）。
 
 ## 原生（CocoaPods）依赖
 

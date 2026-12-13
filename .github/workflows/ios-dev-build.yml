@@ -11,7 +11,7 @@
 # 需要的仓库 Secret：EXPO_TOKEN（expo.dev → Account settings → Access tokens）。
 # 签名沿用 EAS 账号里已有的 iOS 凭据：preview / 开发版用内部分发的证书和 ad hoc 描述文件（EAS 上登记过的设备才能装）；
 # production 用 App Store 发行证书（11 月初 EAS 云端打 TestFlight 包时已建好），上传用 EAS 里存的 App Store Connect API Key。
-# Core ML 模型不进 git（.gitignore 忽略权重），从私有 Release `model-pose-960-2026-11-08` 下载，
+# Core ML 模型不进 git（.gitignore 忽略权重），从 Release `rtmo-export-l-ft-e12` 下载，
 # 再按 modules/choreo-pose/ios/pose-960.manifest.json 核对 SHA-256。
 #
 # 费用：私有仓库的 macOS 分钟按 $0.062/分钟从每月免费额度（Free $12 / Pro $18）里扣，
