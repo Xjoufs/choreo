@@ -79,6 +79,7 @@ function analyzeFormationLayout(dancers: ReadonlyArray<FormationDancer>): Format
     }
     for (const idx of indices) {
       const dancer = dancers[idx];
+      if (dancer.unidentified) continue;
       const side = classifySide(dancer.x, minX, maxX, indices.length);
       byId.set(dancer.id, { dancer, pos: { row, side } });
     }
@@ -261,7 +262,8 @@ export function summarizeDancerMove(
 ): DancerMove {
   const nextLayout = analyzeFormationLayout(next);
   const nextEntry = nextLayout.byId.get(id);
-  if (!nextEntry) return prev !== null && prev.some((dancer) => dancer.id === id) ? { kind: "exit" } : { kind: "absent" };
+  if (!nextEntry) return prev?.some(d => !d.unidentified && d.id === id) && !next.some(d => d.unidentified)
+    ? { kind: "exit" } : { kind: "absent" };
 
   if (prev === null) {
     return { kind: "enter", to: nextEntry.pos };
@@ -270,6 +272,7 @@ export function summarizeDancerMove(
   const prevLayout = analyzeFormationLayout(prev);
   const prevEntry = prevLayout.byId.get(id);
   if (!prevEntry) {
+    if (prev.some(d => d.unidentified)) return { kind: "absent" };
     return { kind: "enter", to: nextEntry.pos };
   }
 
@@ -295,10 +298,10 @@ export function summarizeCastChange(
   next: ReadonlyArray<FormationDancer>,
 ): CastChange {
   if (prev === null) return { entered: [], exited: [] };
-  const before = new Set(prev.map((dancer) => dancer.id));
-  const after = new Set(next.map((dancer) => dancer.id));
+  const before = new Set(prev.filter(d => !d.unidentified).map(d => d.id));
+  const after = new Set(next.filter(d => !d.unidentified).map(d => d.id));
   return {
-    entered: [...after].filter((id) => !before.has(id)).sort((a, b) => a - b),
-    exited: [...before].filter((id) => !after.has(id)).sort((a, b) => a - b),
+    entered: prev.some(d => d.unidentified) ? [] : [...after].filter((id) => !before.has(id)).sort((a, b) => a - b),
+    exited: next.some(d => d.unidentified) ? [] : [...before].filter((id) => !after.has(id)).sort((a, b) => a - b),
   };
 }

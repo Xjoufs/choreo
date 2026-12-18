@@ -444,17 +444,19 @@ export function choreographyReducer(
       // 名字跟着人走：同一个编号在每个队形里都是这个名字（和颜色一样），算一次可撤销的修改。
       const { dancerId } = action.payload;
       const name = action.payload.name.trim() || String(dancerId);
-      if (!state.choreography.formations.some((formation) => formation.dancers.some((dancer) => dancer.id === dancerId && dancer.name !== name))) return state;
+      // "?"位（没认出来的人）不跟着改：它的 id 只属于它那一张卡（审查第 1 轮必须改 3）。
+      const sameDancer = (dancer: FormationDancer) => dancer.id === dancerId && !dancer.unidentified;
+      if (!state.choreography.formations.some((formation) => formation.dancers.some((dancer) => sameDancer(dancer) && dancer.name !== name))) return state;
       return withFormationEditHistory(state, {
         choreography: {
           ...state.choreography,
           formations: state.choreography.formations.map((formation) =>
-            formation.dancers.some((dancer) => dancer.id === dancerId && dancer.name !== name)
+            formation.dancers.some((dancer) => sameDancer(dancer) && dancer.name !== name)
               ? {
                 ...formation,
-                dancers: formation.dancers.map((dancer) => dancer.id === dancerId ? { ...dancer, name } : dancer),
+                dancers: formation.dancers.map((dancer) => sameDancer(dancer) ? { ...dancer, name } : dancer),
                 // 原始站位里的同一个人也改名（看「原始站位」时名字一致）。
-                ...(formation.rawDancers ? { rawDancers: formation.rawDancers.map((dancer) => dancer.id === dancerId ? { ...dancer, name } : dancer) } : {}),
+                ...(formation.rawDancers ? { rawDancers: formation.rawDancers.map((dancer) => sameDancer(dancer) ? { ...dancer, name } : dancer) } : {}),
               }
               : formation),
         },
@@ -479,7 +481,7 @@ export function choreographyReducer(
       const analysisSegments = state.autoAnalysis?.segments.map((segment) => {
         let dancerChanged = false;
         const dancers = segment.dancers.map((dancer) => {
-          if (!dancerIds.includes(dancer.id) || dancer.color === normalizedColor) return dancer;
+          if (dancer.unidentified || !dancerIds.includes(dancer.id) || dancer.color === normalizedColor) return dancer;
           dancerChanged = true;
           segmentChanged = true;
           return { ...dancer, color: normalizedColor };

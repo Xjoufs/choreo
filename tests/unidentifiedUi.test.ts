@@ -63,3 +63,31 @@ test('视频脚下不给"?"位贴占位编号', () => {
   const named = buildReviewVideoLabels({ frames: [frame], dancers: [{ ...unknown, unidentified: false, trackId: "t-4" }], currentTime: 10, sampleFps: 10 });
   assert.equal(named.length, 1);
 });
+
+// 审查第 1 轮必须改 3：给真舞者改名、换色，不能写进别张卡上同号的"?"位（旧数据里"?"可能借用了真编号）。
+import { choreographyReducer, initialChoreographyState } from "../src/state/ChoreographyContext";
+import { applyDancerColor } from "../src/utils/dancerAppearance";
+import type { Formation } from "../src/types/formation";
+
+const card = (id: string, dancers: FormationDancer[]): Formation => ({
+  formationId: id, name: id, videoTime: 0, dancers, rawDancers: dancers.map((d) => ({ ...d })), isAIGenerated: true, isManuallyEdited: false,
+});
+
+test('改名不改到别张卡同号的"?"位', () => {
+  const real = card("a", [{ id: 2, name: "2", x: 10, y: 10 }]);
+  const anon = card("b", [{ id: 2, name: "?", x: 20, y: 20, unidentified: true }]);
+  const state = { ...initialChoreographyState, choreography: { ...initialChoreographyState.choreography, formations: [real, anon] } };
+  const next = choreographyReducer(state, { type: "RENAME_DANCER", payload: { dancerId: 2, name: "小红" } });
+  assert.equal(next.choreography.formations[0].dancers[0].name, "小红");
+  assert.equal(next.choreography.formations[1].dancers[0].name, "?");
+  assert.equal(next.choreography.formations[1].rawDancers?.[0].name, "?");
+});
+
+test('换色不改到别张卡同号的"?"位', () => {
+  const real = card("a", [{ id: 2, name: "2", x: 10, y: 10 }]);
+  const anon = card("b", [{ id: 2, name: "?", x: 20, y: 20, unidentified: true }]);
+  const [a, b] = applyDancerColor([real, anon], 2, "#FF0000");
+  assert.equal(a.dancers[0].color, "#FF0000");
+  assert.equal(b.dancers[0].color, undefined);
+  assert.equal(b.rawDancers?.[0].color, undefined);
+});

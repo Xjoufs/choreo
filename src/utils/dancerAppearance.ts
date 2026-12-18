@@ -76,13 +76,14 @@ export function applyDancerColor(
   const next = formations.map((formation) => {
     let formationChanged = false;
     const dancers = formation.dancers.map((dancer) => {
-      if (dancer.id !== dancerId || dancer.color === normalized) return dancer;
+      // "?"位不跟着换色：它的 id 只属于它那一张卡（审查第 1 轮必须改 3）。
+      if (dancer.id !== dancerId || dancer.unidentified || dancer.color === normalized) return dancer;
       changed = true;
       formationChanged = true;
       return { ...dancer, color: normalized };
     });
     // 原始站位里的同一个人也换色（看「原始站位」时颜色一致）。
-    const rawDancers = formation.rawDancers?.map((dancer) => dancer.id === dancerId && dancer.color !== normalized
+    const rawDancers = formation.rawDancers?.map((dancer) => dancer.id === dancerId && !dancer.unidentified && dancer.color !== normalized
       ? { ...dancer, color: normalized } : dancer);
     const rawChanged = Boolean(rawDancers && formation.rawDancers && rawDancers.some((dancer, index) => dancer !== formation.rawDancers![index]));
     if (rawChanged) changed = true;

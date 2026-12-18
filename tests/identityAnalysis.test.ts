@@ -503,7 +503,9 @@ test("two numbers missing with two unnumbered boxes: neither is filled by elimin
   const run = runWith(detection, everyone(detection).filter((label) => label.dancer !== 2 && label.dancer !== 4));
   assert.equal(run.formations.length, 1);
   const placeholders = run.formations[0].dancers.filter((dancer) => dancer.unidentified);
-  assert.deepEqual(placeholders.map((dancer) => dancer.id).sort(), [2, 4]);
+  assert.equal(placeholders.length, 2);
+  assert.ok(placeholders.every(dancer => dancer.id < 0));
+  assert.deepEqual(run.formations[0].reviewReasons?.find(r => r.kind === "identity")?.dancerIds, [2, 4]);
   assert.ok(placeholders.every((dancer) => dancer.identityConfidence === 0 && dancer.name === "?"));
   assert.ok(run.frames.every((frame) =>
     !frame.persons.some((p) => p.targetDancerId === 2 || p.targetDancerId === 4)));

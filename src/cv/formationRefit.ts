@@ -44,7 +44,7 @@ export interface RefitOption {
 export type RefitScope = "this" | "from-here" | "all";
 
 export type RefitChange =
-  | { kind: "add"; dancer: Pick<FormationDancer, "id" | "name" | "color"> }
+  | { kind: "add"; dancer: Pick<FormationDancer, "id" | "name" | "color" | "unidentified"> }
   | { kind: "remove"; ids: ReadonlyArray<number> };
 
 export interface RefitBatchResult {
@@ -1632,16 +1632,24 @@ export function refitAcrossFormations(
   }
 
   const patches: RefitBatchResult["patches"] = [];
+  let nextAnonymousId = -1;
+  if (change.kind === "add") {
+    if (change.dancer.unidentified || change.dancer.id < 0) return { patches, skippedFull: 0 };
+    for (const f of formations) for (const d of f.dancers) nextAnonymousId = Math.min(nextAnonymousId, d.id - 1);
+  }
   let skippedFull = 0;
 
   for (const formation of targets) {
     if (change.kind === "add") {
-      if (formation.dancers.some((d) => d.id === change.dancer.id)) continue;
+      if (formation.dancers.some((d) => !d.unidentified && d.id === change.dancer.id)) continue;
       if (formation.dancers.length >= MAX_TEMPLATE_PEOPLE) {
         skippedFull += 1;
         continue;
       }
-      const options = refitAfterAdd(formation.dancers, change.dancer);
+      // 旧档的匿名位可能仍借用正编号；仅在此编号真的需要加入时解除冲突。
+      const dancers = formation.dancers.map(d => d.unidentified && d.id === change.dancer.id
+        ? { ...d, id: nextAnonymousId-- } : d);
+      const options = refitAfterAdd(dancers, change.dancer);
       if (options.length === 0) continue;
       const picked =
         (formation.formationId === formationId && chosenKey !== undefined
@@ -1653,7 +1661,10 @@ export function refitAcrossFormations(
         option: picked,
       });
     } else {
-      const options = refitAfterRemove(formation.dancers, change.ids);
+      const ids = formation.formationId === formationId ? change.ids : change.ids.filter(id =>
+        !ordered[anchorIndex]?.dancers.some(d => d.unidentified && d.id === id) &&
+        formation.dancers.some(d => !d.unidentified && d.id === id));
+      const options = refitAfterRemove(formation.dancers, ids);
       if (options.length === 0) continue;
       // 当前队形选了「留着空位」：别的队形也留空位，不自动收拢（审查 41-1b 建议 2）。
       const wanted = formation.formationId === formationId ? chosenKey : chosenKey === "keep-gap" ? "keep-gap" : undefined;

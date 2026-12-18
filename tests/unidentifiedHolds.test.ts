@@ -4,6 +4,9 @@ import { assembleFormationRunFromFrames } from "../src/cv/identityAnalysis";
 import { buildFormationTimeline, stageAtTime } from "../src/cv/formationTimeline";
 import { buildTrajectories, transitionKey } from "../src/cv/realTrajectories";
 import { normalizeReviewReasons } from "../src/services/storedAnalysisNormalization";
+import { addUnidentifiedHolds } from "../src/cv/unidentifiedHolds";
+import { refitAcrossFormations } from "../src/cv/formationRefit";
+import { summarizeCastChange, summarizeDancerMove, summarizeTransition } from "../src/cv/transitionSummary";
 import type { NativePoseFrameDetection } from "../src/types/nativePose";
 
 function replay(boxCount: number, labelled: number, enabled = true, stageWidth?: number, approach = false) {
@@ -33,6 +36,7 @@ test("站定的真实框够数可出匿名队形；缺框、多框或关闭开�
   assert.equal(run.formations.length, 1);
   const card = run.formations[0];
   assert.equal(card.needsReview, true);
+  assert.equal(card.dancers.find(d => !d.unidentified)?.trackId, "1");
   assert.deepEqual(normalizeReviewReasons(card.reviewReasons), [{ kind: "identity", dancerIds: [2,3,4], unidentifiedCount: 3 }]);
   for (const dancers of [card.dancers, card.rawDancers!]) {
     const unknown = dancers.filter(p => p.unidentified);
@@ -50,6 +54,53 @@ test("站定的真实框够数可出匿名队形；缺框、多框或关闭开�
 
 test("已编号框与匿名框持续相向移动时拒绝补卡", () => {
   assert.equal(replay(4, 1, true, undefined, true).formations.length, 0);
+});
+
+test("超员截断窗口；漏检仍容忍；两段匿名编号互异", () => {
+  const base = replay(1,0,false);
+  const frame = base.frames[0];
+  const run = { ...base, expectedPeople: 1, formations: [], segments: [], formationTransitions: [] };
+  const sample = (counts: number[]) => addUnidentifiedHolds({ ...run, frames: counts.map((n,i) => ({
+    ...frame, timestamp: i/10, detectionCount: n, rawDetectionCount: n,
+    detectionCandidates: Array.from({length:n}, () => frame.detectionCandidates![0]),
+  })) }, null, 20, 1.5);
+  const counts = Array.from({length:31},(_,i) => i%5 === 2 ? 2 : 1);
+  assert.equal(sample(counts).formations.length,0);
+  assert.equal(sample(counts.map(n => n===2 ? 0 : 1)).formations.length,1);
+  const split = sample(Array.from({length:41},(_,i) => i===20 ? 2 : 1));
+  assert.equal(split.formations.length,2);
+  const ids = split.formations.map(f => f.dancers[0].id);
+  assert.equal(new Set(ids).size,2);
+  assert.ok(ids.every(id => Number.isInteger(id) && id<0));
+  assert.deepEqual(ids,split.formations.map(f => f.rawDancers![0].id));
+});
+
+test("插入补卡后按段端点重建两条待复核过渡", () => {
+  const base = replay(4,1);
+  const card = base.formations[0], segment = base.segments[0];
+  const result = addUnidentifiedHolds({ ...base,
+    formations: [-2,5].map(t=>({...card,formationId:String(t),videoTime:t})),
+    segments: [-2,5].map(t=>({...segment,linkedFormationId:String(t),startTime:t,endTime:t+0.1})),
+    formationTransitions: [{transitionId:"old",fromFormationId:"-2",toFormationId:"5",startTime:-1.9,endTime:5,duration:6.9,confidence:0.5,needsReview:true}],
+  },null,20,1.5);
+  const ids = result.formations.map(f=>f.formationId);
+  assert.equal(ids.length,3);
+  assert.deepEqual(result.formationTransitions.map(t=>[t.fromFormationId,t.toFormationId,t.needsReview]),
+    [[ids[0],ids[1],true],[ids[1],ids[2],true]]);
+});
+
+test("旧档借号匿名位不参与跨卡删人、走位和上下场；添加同号真人时保留匿名位", () => {
+  const base = replay(4,1).formations[0];
+  const known = {...base.dancers[0],id:2,unidentified:false,x:10};
+  const unknown = {...known,unidentified:true,x:80};
+  const cards = [{...base,formationId:"A",dancers:[known]},{...base,formationId:"B",dancers:[unknown]}];
+  assert.deepEqual(refitAcrossFormations(cards,"A","all",{kind:"remove",ids:[2]}).patches.map(p=>p.formationId),["A"]);
+  const added = refitAcrossFormations(cards,"A","all",{kind:"add",dancer:known}).patches[0];
+  assert.ok(added.dancers.some(d=>d.id<0 && d.unidentified));
+  assert.ok(added.dancers.some(d=>d.id===2 && !d.unidentified));
+  assert.deepEqual(summarizeTransition([known],[unknown]),{kind:"none"});
+  assert.deepEqual(summarizeDancerMove([known],[unknown],2),{kind:"absent"});
+  assert.deepEqual(summarizeCastChange([],[unknown]),{entered:[],exited:[]});
 });
 
 test("过渡两端任一是匿名占位，则线性与真实路线均不使用该编号", () => {

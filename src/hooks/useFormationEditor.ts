@@ -78,8 +78,9 @@ export function useFormationEditor(
   // 离当前队形近的优先：名字是按队形存的，取最近一次出现的写法。
   [...ordered]
     .sort((a, b) => Math.abs(ordered.indexOf(a) - selectedIndex) - Math.abs(ordered.indexOf(b) - selectedIndex))
-    .forEach((f) => f.dancers.forEach((d) => { if (!knownDancers.has(d.id)) knownDancers.set(d.id, d); }));
-  const presentIds = new Set(selectedFormation?.dancers.map((d) => d.id));
+    // "?"位（没认出来的人）不是项目里的舞者：它的 id 只属于它那一张卡（审查第 1 轮必须改 2）。
+    .forEach((f) => f.dancers.forEach((d) => { if (!d.unidentified && !knownDancers.has(d.id)) knownDancers.set(d.id, d); }));
+  const presentIds = new Set(selectedFormation?.dancers.filter((d) => !d.unidentified).map((d) => d.id));
   const missingId = [...knownDancers.keys()].filter((id) => !presentIds.has(id)).sort((a, b) => a - b)[0];
   // 新编号取最小的空号：1 号被删掉以后，新来的人补 1 号，而不是接在最大编号后面。
   let newId = 1;
@@ -125,8 +126,9 @@ export function useFormationEditor(
   const addDancersFromAdjacent = useCallback(() => {
     if (!selectedFormationId || !selectedFormation || !adjacentSource) return;
     const present = new Set(selectedFormation.dancers.map((d) => d.id));
+    // 不带"?"位：它是那一张卡那一刻没认出来的人，搬到别的卡上就成了凭空的人（审查第 1 轮必须改 2）。
     const incoming = adjacentSource.formation.dancers
-      .filter((d) => !present.has(d.id))
+      .filter((d) => !d.unidentified && !present.has(d.id))
       .map((d) => ({ ...d }));
     if (!incoming.length) return;
     dispatch({

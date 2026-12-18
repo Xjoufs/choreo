@@ -1961,7 +1961,7 @@ function medianDancersWithQuality(options: {
   return { dancers, reviewReasons };
 }
 
-function buildFormationTransitions(
+export function buildFormationTransitions(
   segments: AutoFormationSegment[],
 ): FormationTransition[] {
   const transitions: FormationTransition[] = [];

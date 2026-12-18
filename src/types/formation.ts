@@ -67,6 +67,7 @@ export type DancerDepthLayer = "back" | "middle" | "front";
 
 /** 队形中的单个舞者 */
 export interface FormationDancer {
+  /** 新生成的匿名站位使用全曲唯一负整数；旧档可能沿用缺号。 */
   unidentified?: boolean;
   id: number;
   name: string;              // 舞者名称/编号

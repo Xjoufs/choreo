@@ -120,7 +120,8 @@ export default function FormationSyncScreen() {
   // 全部上过场的人（按编号），一览页头的「只看一个人」用。
   const cast = useMemo(() => {
     const seen = new Map<number, (typeof timeline)[number]["dancers"][number]>();
-    timeline.forEach((block) => block.dancers.forEach((dancer) => { if (!seen.has(dancer.id)) seen.set(dancer.id, dancer); }));
+    // "?"位不是一个人，不能"只看"它（审查第 1 轮必须改 4）。
+    timeline.forEach((block) => block.dancers.forEach((dancer) => { if (!dancer.unidentified && !seen.has(dancer.id)) seen.set(dancer.id, dancer); }));
     return [...seen.values()].sort((a, b) => a.id - b.id);
   }, [timeline]);
   // 只看的那个人被从整支舞里去掉了（这一页在编辑器下面一直挂着）：回到看全部，免得全是「未上场」又没处复位。

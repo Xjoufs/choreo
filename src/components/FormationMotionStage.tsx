@@ -114,9 +114,9 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
   const [box, setBox] = useState({ width: 0, height: 0 });
   const side = Math.floor(Math.min(box.width, box.height));
   const reduceMotion = useReducedMotion();
-  const positions = useRef(new Map<number, Animated.ValueXY>()).current;
+  const positions = useRef(new Map<number | string, Animated.ValueXY>()).current;
   // "?"位的 id 只是占位：用负号单独记它的动画位置，不能从同号真舞者的位置滑过来（等于暗示"?"是他）。
-  const keyOf = (dancer: FormationDancer) => dancer.unidentified ? -dancer.id : dancer.id;
+  const keyOf = (dancer: FormationDancer) => dancer.unidentified ? `?${dancer.id}` : dancer.id;
   const allUnknown = moment.dancers.length > 0 && moment.dancers.every((dancer) => dancer.unidentified);
   const tick = useRef({ from: time, fromAt: 0, to: time, toAt: 0 });
   // 新出现的人直接放在自己的位置上。
@@ -238,9 +238,10 @@ const MINI_DOT_RADIUS = 6;
 export function miniMoveMarks(shown: ReadonlyArray<FormationDancer>, previous: ReadonlyArray<FormationDancer> | undefined,
   focusId: number | null): MiniMoveMark[] {
   if (!previous) return [];
-  const before = new Map(previous.map((dancer) => [dancer.id, dancer]));
+  // "?"位（没认出来的人）不和任何人配对：两头都不画"从哪来"（审查第 1 轮必须改 4）。
+  const before = new Map(previous.filter((dancer) => !dancer.unidentified).map((dancer) => [dancer.id, dancer]));
   return shown.flatMap((dancer): MiniMoveMark[] => {
-    const from = before.get(dancer.id);
+    const from = dancer.unidentified ? undefined : before.get(dancer.id);
     if (!from || (focusId !== null && dancer.id !== focusId)) return [];
     const dx = from.x - dancer.x;
     const dy = from.y - dancer.y;
@@ -290,7 +291,7 @@ export const MiniFormationStage = memo(function MiniFormationStage({ dancers, pr
         ))}
         {shown.map((dancer) => (
           <SvgText key={`n-${dancer.id}`} x={dancer.x} y={dancer.y + 2.8} fontSize="8" fill="#FFFFFF"
-            textAnchor="middle" fontWeight="700" opacity={fade(dancer.id)}>{dancer.id}</SvgText>
+            textAnchor="middle" fontWeight="700" opacity={fade(dancer.id)}>{dancerMarkerLabel(dancer).inside}</SvgText>
         ))}
       </Svg>
     </View>
