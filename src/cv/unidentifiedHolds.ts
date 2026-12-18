@@ -79,10 +79,7 @@ export function addUnidentifiedHolds(run: AutoFormationAnalysisRun, calibration:
   const segments: AutoFormationSegment[] = [];
   let ground: ReturnType<typeof estimateGroundPlane> | undefined;
   const count = run.expectedPeople;
-  let nextAnonymousId = -1;
-  for (const formation of run.formations) for (const dancer of formation.dancers) {
-    if (dancer.id < 0) nextAnonymousId = Math.min(nextAnonymousId, dancer.id - 1);
-  }
+
   type ObservedFrame = Frame & { heldIds?: number[] };
   const recent = new Map<number, { person: Frame["persons"][number]; timestamp: number }>();
   let window: ObservedFrame[] = [];
@@ -119,8 +116,10 @@ export function addUnidentifiedHolds(run: AutoFormationAnalysisRun, calibration:
     if (ids.length === count || new Set(ids).size !== ids.length || ids.some(id => !Number.isInteger(id) || id < 1 || id > count)) return;
     const vacant = Array.from({ length: count }, (_, i) => i + 1).filter(id => !ids.includes(id));
     if (ground === undefined) ground = calibration?.calibrated ? null : estimateGroundPlane(run.frames);
+    const places = boxes.filter((_,i) => !labels[i]?.targetDancerId).sort((a,b) =>
+      center(a)-center(b) || a.footPoint.y-b.footPoint.y || a.bbox.y1-b.bbox.y1);
     const rawDancers: FormationDancer[] = boxes.map((box, i) => {
-      const p = labels[i], id = p?.targetDancerId ?? nextAnonymousId--;
+      const p = labels[i], id = p?.targetDancerId ?? -(Math.round(frame.timestamp * 1000000) * 64 + places.indexOf(box) + 1);
       const { x, y } = box.footPoint;
       const point = ground ? groundToStage(ground, x, y, frame.imageSize.height)
         : videoToStagePoint(x, y, frame.imageSize.width, frame.imageSize.height, calibration);
@@ -188,11 +187,15 @@ export function addUnidentifiedHolds(run: AutoFormationAnalysisRun, calibration:
   if (!additions.length) return run;
   const formations = [...run.formations, ...additions].sort((a, b) => a.videoTime - b.videoTime);
   const sortedSegments = [...run.segments, ...segments].sort((a,b) => a.startTime - b.startTime);
-  const formationTransitions = buildFormationTransitions(sortedSegments).map(edge => {
-    const original = run.formationTransitions.find(t => t.fromFormationId === edge.fromFormationId && t.toFormationId === edge.toFormationId);
-    if (original) return original;
+  const addedIds = new Set(additions.map(f => f.formationId));
+  const formationTransitions = sortedSegments.slice(1).flatMap((to,i) => {
+    const from = sortedSegments[i];
+    if (!addedIds.has(from.linkedFormationId) && !addedIds.has(to.linkedFormationId)) {
+      return run.formationTransitions.filter(t => t.fromFormationId === from.linkedFormationId && t.toFormationId === to.linkedFormationId);
+    }
+    const [edge] = buildFormationTransitions([from,to]);
     const parent = run.formationTransitions.find(t => t.startTime <= edge.startTime && edge.endTime <= t.endTime);
-    return parent?.needsReview ? { ...edge, needsReview: true } : edge;
+    return [parent?.needsReview ? { ...edge, needsReview: true } : edge];
   });
   return { ...run, formations, segments: sortedSegments, formationTransitions };
 }

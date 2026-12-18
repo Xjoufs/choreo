@@ -21,6 +21,7 @@ export type TransitionSummary =
   | { kind: "big" }; // 以上都不适用，且动的人超过一半
 
 export type DancerMove =
+  | { kind: "unconfirmed" }
   | { kind: "absent" } // 两个队形里都没有这个人（或没有上一个队形）
   | { kind: "exit" } // 上一个队形里有、这个队形里没有：下场了
   | { kind: "enter"; to: { row: StageRow; side: StageSide } } // prev 里没有（或 prev 为 null）
@@ -262,7 +263,8 @@ export function summarizeDancerMove(
 ): DancerMove {
   const nextLayout = analyzeFormationLayout(next);
   const nextEntry = nextLayout.byId.get(id);
-  if (!nextEntry) return prev?.some(d => !d.unidentified && d.id === id) && !next.some(d => d.unidentified)
+  if (!nextEntry && next.some(d => d.unidentified)) return { kind: "unconfirmed" };
+  if (!nextEntry) return prev?.some(d => !d.unidentified && d.id === id)
     ? { kind: "exit" } : { kind: "absent" };
 
   if (prev === null) {
@@ -272,7 +274,7 @@ export function summarizeDancerMove(
   const prevLayout = analyzeFormationLayout(prev);
   const prevEntry = prevLayout.byId.get(id);
   if (!prevEntry) {
-    if (prev.some(d => d.unidentified)) return { kind: "absent" };
+    if (prev.some(d => d.unidentified)) return { kind: "unconfirmed" };
     return { kind: "enter", to: nextEntry.pos };
   }
 

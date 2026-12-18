@@ -158,7 +158,7 @@ export default function FormationSyncScreen() {
   const moment = useMemo(() => stageAtTime(timeline, time, trajectories, { fullPaths: fullPathsShown }),
     [timeline, time, trajectories, fullPathsShown]);
   // 这支舞里所有出现过的人：没设颜色的人取走位颜色时跳过其中手动选用的颜色。
-  const allDancers = useMemo(() => timeline.flatMap((block) => block.dancers), [timeline]);
+  const allDancers = useMemo(() => timeline.flatMap((block) => block.dancers.filter(d => !d.unidentified)), [timeline]);
 
   useEffect(() => {
     if (linked || !stagePlaying) return undefined;

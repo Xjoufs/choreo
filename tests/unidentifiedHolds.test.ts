@@ -5,6 +5,11 @@ import { buildFormationTimeline, stageAtTime } from "../src/cv/formationTimeline
 import { buildTrajectories, transitionKey } from "../src/cv/realTrajectories";
 import { normalizeReviewReasons } from "../src/services/storedAnalysisNormalization";
 import { addUnidentifiedHolds } from "../src/cv/unidentifiedHolds";
+import { mergeRebuiltKeepingEdits } from "../src/cv/runCorrections";
+import { importProjectJSON } from "../src/services/projectStorage";
+import { dancerMoveText } from "../src/utils/transitionText";
+import { routeColorPicker, routeColorKey, ROUTE_COLOR_PALETTE } from "../src/utils/dancerAppearance";
+import { choreographyReducer, initialChoreographyState } from "../src/state/ChoreographyContext";
 import { refitAcrossFormations } from "../src/cv/formationRefit";
 import { summarizeCastChange, summarizeDancerMove, summarizeTransition } from "../src/cv/transitionSummary";
 import type { NativePoseFrameDetection } from "../src/types/nativePose";
@@ -56,6 +61,54 @@ test("已编号框与匿名框持续相向移动时拒绝补卡", () => {
   assert.equal(replay(4, 1, true, undefined, true).formations.length, 0);
 });
 
+test("旧档读入、加人和复制共用匿名编号，原始站位和分析段一致", () => {
+  const run = replay(4,1);
+  const card = run.formations[0];
+  const points = card.dancers.map((d,i)=>({...d,id:i+1}));
+  const old = {...card,dancers:points,rawDancers:points.map(d=>({...d,x:d.x+1}))};
+  const file = importProjectJSON(JSON.stringify({version:1,project:{title:"old"},formations:[old],
+    autoAnalysis:{...run,applicationStatus:"applied",formations:[old],segments:[{...run.segments[0],dancers:points}]}}))!;
+  const current = file.formations[0], ids = current.dancers.map(d=>d.id);
+  assert.ok(ids.slice(1).every(id=>id<0));
+  assert.deepEqual(current.rawDancers!.map(d=>d.id),ids);
+  assert.deepEqual(file.autoAnalysis!.segments[0].dancers.map(d=>d.id),ids);
+  const partial = {...current,rawDancers:old.rawDancers};
+  const repaired = importProjectJSON(JSON.stringify({version:1,project:{title:"partial"},formations:[partial]}))!;
+  assert.deepEqual(repaired.formations[0].rawDancers!.map(d=>d.id),ids);
+  const added = refitAcrossFormations([current],current.formationId,"this",{kind:"add",dancer:{id:2,name:"2"}}).patches[0];
+  assert.equal(new Set(added.dancers.map(d=>d.id)).size,5);
+  assert.ok(!current.rawDancers!.some(d=>d.id===2));
+  const state = {...initialChoreographyState,choreography:{...initialChoreographyState.choreography,formations:[current]}};
+  const copy = choreographyReducer(state,{type:"ADD_FORMATION",payload:{...current,formationId:"copy"}}).choreography.formations[1];
+  assert.ok(copy.dancers.filter(d=>d.unidentified).every(d=>d.id<0 && !ids.includes(d.id)));
+  assert.deepEqual(copy.dancers.map(d=>d.id),copy.rawDancers!.map(d=>d.id));
+});
+
+test("仅匿名位编号变动保留已确认状态，匿名颜色不影响路线", () => {
+  const run = replay(4,1), card = run.formations[0];
+  const old = {...card,needsReview:false,dancers:card.dancers.map(d=>d.unidentified ? {...d,id:d.id-100} : d)};
+  const merged = mergeRebuiltKeepingEdits(run,run,{formations:[old],transitions:[]},0,true);
+  assert.equal(merged.formations[0].needsReview,false);
+  assert.ok(!merged.formations[0].reviewReasons?.some(r=>r.kind==="renumbered"));
+  const unknown = {...old.dancers.find(d=>d.unidentified)!,color:ROUTE_COLOR_PALETTE[0]};
+  assert.equal(routeColorKey([unknown]),"");
+  assert.equal(routeColorPicker([unknown])({id:1}),ROUTE_COLOR_PALETTE[0]);
+  assert.equal(routeColorPicker([unknown])(unknown),"#6B7280");
+  assert.equal(dancerMoveText({kind:"unconfirmed"}),"这时没认出来");
+});
+
+test("补点名合并保留手改卡，冲突匿名编号在新卡全部站位中一起换", () => {
+  const run = replay(4,1), card = run.formations[0];
+  const manual = {...card,formationId:"manual",videoTime:-2,isManuallyEdited:true};
+  const merged = mergeRebuiltKeepingEdits(run,run,{formations:[manual,card],transitions:[]},0);
+  const [kept,fresh] = merged.formations;
+  const ids = fresh.dancers.filter(d=>d.unidentified).map(d=>d.id);
+  assert.ok(ids.every(id=>!kept.dancers.some(d=>d.id===id)));
+  for(const points of [fresh.rawDancers!,merged.analysis.formations[0].dancers,merged.analysis.segments[0].dancers]) {
+    assert.deepEqual(points.filter(d=>d.unidentified).map(d=>d.id),ids);
+  }
+});
+
 test("超员截断窗口；漏检仍容忍；两段匿名编号互异", () => {
   const base = replay(1,0,false);
   const frame = base.frames[0];
@@ -73,20 +126,22 @@ test("超员截断窗口；漏检仍容忍；两段匿名编号互异", () => {
   assert.equal(new Set(ids).size,2);
   assert.ok(ids.every(id => Number.isInteger(id) && id<0));
   assert.deepEqual(ids,split.formations.map(f => f.rawDancers![0].id));
+  const laterOnly = sample(Array.from({length:41},(_,i) => i<=20 ? 2 : 1));
+  assert.equal(laterOnly.formations[0].dancers[0].id,ids[1]);
 });
 
 test("插入补卡后按段端点重建两条待复核过渡", () => {
   const base = replay(4,1);
   const card = base.formations[0], segment = base.segments[0];
   const result = addUnidentifiedHolds({ ...base,
-    formations: [-2,5].map(t=>({...card,formationId:String(t),videoTime:t})),
-    segments: [-2,5].map(t=>({...segment,linkedFormationId:String(t),startTime:t,endTime:t+0.1})),
+    formations: [-4,-2,5].map(t=>({...card,formationId:String(t),videoTime:t})),
+    segments: [-4,-2,5].map(t=>({...segment,linkedFormationId:String(t),startTime:t,endTime:t+0.1})),
     formationTransitions: [{transitionId:"old",fromFormationId:"-2",toFormationId:"5",startTime:-1.9,endTime:5,duration:6.9,confidence:0.5,needsReview:true}],
   },null,20,1.5);
   const ids = result.formations.map(f=>f.formationId);
-  assert.equal(ids.length,3);
+  assert.equal(ids.length,4);
   assert.deepEqual(result.formationTransitions.map(t=>[t.fromFormationId,t.toFormationId,t.needsReview]),
-    [[ids[0],ids[1],true],[ids[1],ids[2],true]]);
+    [[ids[1],ids[2],true],[ids[2],ids[3],true]]);
 });
 
 test("旧档借号匿名位不参与跨卡删人、走位和上下场；添加同号真人时保留匿名位", () => {
@@ -99,7 +154,8 @@ test("旧档借号匿名位不参与跨卡删人、走位和上下场；添加�
   assert.ok(added.dancers.some(d=>d.id<0 && d.unidentified));
   assert.ok(added.dancers.some(d=>d.id===2 && !d.unidentified));
   assert.deepEqual(summarizeTransition([known],[unknown]),{kind:"none"});
-  assert.deepEqual(summarizeDancerMove([known],[unknown],2),{kind:"absent"});
+  assert.deepEqual(summarizeDancerMove([known],[unknown],2),{kind:"unconfirmed"});
+  assert.deepEqual(summarizeDancerMove([unknown],[known],2),{kind:"unconfirmed"});
   assert.deepEqual(summarizeCastChange([],[unknown]),{entered:[],exited:[]});
 });
 

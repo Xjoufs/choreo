@@ -61,6 +61,7 @@ export function stagePositionText(position: StagePosition): string {
 /** 只看一个人时，这个队形里他怎么走。 */
 export function dancerMoveText(move: DancerMove): string {
   switch (move.kind) {
+    case "unconfirmed": return tx("这时没认出来");
     case "absent": return tx("未上场");
     case "exit": return tx("下场");
     case "enter": return tx("上场：{0}", stagePositionText(move.to));

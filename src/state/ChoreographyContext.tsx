@@ -1,3 +1,4 @@
+import { anonymousIdRegistry } from "../cv/anonymousIds";
 import { createContext, useEffect, useReducer, type Dispatch, type ReactNode } from "react";
 
 import type { Choreography, StageCalibration, VideoInfo, VideoStatus, VideoError } from "../types";
@@ -230,6 +231,20 @@ export function choreographyReducer(
   state: ChoreographyState,
   action: ChoreographyAction,
 ): ChoreographyState {
+  const next = reduceChoreography(state, action);
+  if (!["RESTORE_PROJECT_DATA", "ADD_FORMATION", "INSERT_FORMATION", "APPLY_EDIT_PATCH",
+    "SET_AUTO_FORMATION_ANALYSIS", "APPLY_AUTO_FORMATION_ANALYSIS", "APPLY_IDENTITY_CORRECTION"].includes(action.type)) return next;
+  if (next === state || (next.choreography.formations === state.choreography.formations &&
+      next.autoAnalysis === state.autoAnalysis && next.analysisPreview === state.analysisPreview)) return next;
+  const ids = anonymousIdRegistry();
+  const formations = ids.formations(next.choreography.formations);
+  const autoAnalysis = next.autoAnalysis && ids.analysis(next.autoAnalysis);
+  const analysisPreview = next.analysisPreview && ids.analysis(next.analysisPreview);
+  if (formations === next.choreography.formations && autoAnalysis === next.autoAnalysis && analysisPreview === next.analysisPreview) return next;
+  return { ...next, choreography: { ...next.choreography, formations }, autoAnalysis, analysisPreview };
+}
+
+function reduceChoreography(state: ChoreographyState, action: ChoreographyAction): ChoreographyState {
   // Reuse the linked-analysis edits against exactly one selected data set.
   if ("target" in action && action.target) {
     const analysis = action.target.source === "preview" ? state.analysisPreview : state.autoAnalysis;

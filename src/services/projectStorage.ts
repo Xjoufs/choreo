@@ -1,3 +1,4 @@
+import { anonymousIdRegistry } from "../cv/anonymousIds";
 /** T-019: Project storage service — save, load, export, import (v2 per-project keys + v1 all-or-nothing migration). */
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -607,6 +608,10 @@ export function importProjectJSON(
         Number.isFinite(transition.startTime) &&
         Number.isFinite(transition.endTime),
     );
+    const ids = anonymousIdRegistry();
+    parsed.formations = ids.formations(parsed.formations);
+    if (parsed.autoAnalysis) parsed.autoAnalysis = ids.analysis(parsed.autoAnalysis);
+    if (parsed.analysisPreview) parsed.analysisPreview = ids.analysis(parsed.analysisPreview);
     return parsed;
   } catch {
     return null;

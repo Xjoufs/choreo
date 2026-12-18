@@ -29,15 +29,17 @@ export const ROUTE_COLOR_PALETTE = ["#4C8DFF", "#22C3D6", "#FF6FB1", "#F2C94C", 
  *   8 色都被手动用掉时不再跳过。
  * allDancers 传这支舞里所有出现过的舞者（各队形里的都可以，重复的不要紧）。
  */
-export function routeColorPicker(allDancers: Iterable<Pick<FormationDancer, "color">>): (dancer: Pick<FormationDancer, "id" | "color">) => string {
+export function routeColorPicker(allDancers: Iterable<Pick<FormationDancer, "color" | "unidentified">>): (dancer: Pick<FormationDancer, "id" | "color" | "unidentified">) => string {
   const used = new Set<string>();
   for (const dancer of allDancers) {
+    if (dancer.unidentified) continue;
     const color = normalizeDancerColor(dancer.color);
     if (color) used.add(color);
   }
   const free = ROUTE_COLOR_PALETTE.filter((color) => !used.has(color));
   const choices: readonly string[] = free.length > 0 ? free : ROUTE_COLOR_PALETTE;
   return (dancer) => {
+    if (dancer.unidentified) return UNIDENTIFIED_DANCER_COLOR;
     const own = normalizeDancerColor(dancer.color);
     if (own) return own;
     const id = Number.isFinite(dancer.id) ? Math.round(dancer.id) : 0;
@@ -50,9 +52,10 @@ export function routeColorPicker(allDancers: Iterable<Pick<FormationDancer, "col
  * routeColorPicker 的缓存键：取色只看这批舞者里手动选用了哪些颜色（去重、排好序），和数组是不是同一个、谁在台上无关。
  * 换位播放时台上的人每 0.1 秒是一个新数组，按这个键缓存就不会每帧重建（审查第 1 轮建议 6）。
  */
-export function routeColorKey(allDancers: Iterable<Pick<FormationDancer, "color">>): string {
+export function routeColorKey(allDancers: Iterable<Pick<FormationDancer, "color" | "unidentified">>): string {
   const used = new Set<string>();
   for (const dancer of allDancers) {
+    if (dancer.unidentified) continue;
     const color = normalizeDancerColor(dancer.color);
     if (color) used.add(color);
   }
@@ -60,7 +63,7 @@ export function routeColorKey(allDancers: Iterable<Pick<FormationDancer, "color"
 }
 
 /** 一个舞者的走位颜色（规则见 routeColorPicker）。要给很多人取色时先建一个 routeColorPicker 复用。 */
-export function routeColorFor(dancer: Pick<FormationDancer, "id" | "color">, allDancers: Iterable<Pick<FormationDancer, "color">>): string {
+export function routeColorFor(dancer: Pick<FormationDancer, "id" | "color" | "unidentified">, allDancers: Iterable<Pick<FormationDancer, "color" | "unidentified">>): string {
   return routeColorPicker(allDancers)(dancer);
 }
 

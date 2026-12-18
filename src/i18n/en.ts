@@ -879,6 +879,7 @@ export const EN: Record<string, string> = {
   "左侧": "left",
   "右侧": "right",
   "中间": "centre",
+  "这时没认出来": "Not identified at this point",
   "未上场": "Not on stage",
   "上场：{0}": "Enters: {0}",
   "不动 · {0}": "Stays · {0}",

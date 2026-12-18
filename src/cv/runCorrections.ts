@@ -1,3 +1,4 @@
+import { anonymousIdRegistry } from "./anonymousIds";
 /**
  * 识别结果出来以后用户做的改动：对调两个编号、删掉一个队形、把此刻存成队形、换掉一个队形的站位。
  * 都是「旧结果 → 新结果」的纯函数；需要重新切队形时调用 holdSegmentation / identityAnalysis。
@@ -382,7 +383,8 @@ export interface IdentityCorrectionOutcome {
 export function withRenumberedReason(formation: Formation, dancerIds: number[], time: number): Formation {
   const others = (formation.reviewReasons ?? []).filter((reason) => reason.kind !== "renumbered");
   const previous = formation.reviewReasons?.find((reason) => reason.kind === "renumbered");
-  const ids = [...new Set([...(previous?.dancerIds ?? []), ...dancerIds])].sort((x, y) => x - y);
+  const ids = [...new Set([...(previous?.dancerIds ?? []), ...dancerIds])].filter(id => formation.dancers.some(d => !d.unidentified && d.id === id)).sort((x, y) => x - y);
+  if (!ids.length) return { ...formation, needsReview: true, reviewReasons: others };
   const at = previous?.time !== undefined ? Math.min(previous.time, time) : time;
   return { ...formation, needsReview: true, reviewReasons: [{ kind: "renumbered", dancerIds: ids, time: at }, ...others] };
 }
@@ -452,7 +454,23 @@ export function renumberedNear(before: AutoFormationAnalysisRun, after: AutoForm
 }
 
 const sameSpot = (p: Formation, q: Formation) => Math.abs(p.videoTime - q.videoTime) < 0.05 && p.dancers.length === q.dancers.length &&
-  p.dancers.every((d) => q.dancers.some((e) => e.id === d.id && Math.abs(e.x - d.x) < 0.5 && Math.abs(e.y - d.y) < 0.5));
+  samePlacements(p.dancers, q.dancers);
+function samePlacements(before: FormationDancer[], after: FormationDancer[]) {
+  const candidates = before.map(d => after.flatMap((e,i) =>
+    (d.unidentified ? e.unidentified : !e.unidentified && d.id === e.id) &&
+    Math.abs(e.x-d.x)<0.5 && Math.abs(e.y-d.y)<0.5 ? [i] : []));
+  const matched = new Map<number,number>();
+  function assign(i: number, seen: Set<number>): boolean {
+    for (const j of candidates[i]) {
+      if (seen.has(j)) continue;
+      seen.add(j);
+      const previous = matched.get(j);
+      if (previous === undefined || assign(previous,seen)) { matched.set(j,i); return true; }
+    }
+    return false;
+  }
+  return before.every((_,i)=>assign(i,new Set()));
+}
 
 /**
  * 改号后重建的结果（对调、补点名）合进作品：time 之前的队形原样；time 之后没手动改过的换成重建的
@@ -536,7 +554,9 @@ export function mergeRebuiltKeepingEdits(
       needsReview: true,
     });
   }
-  return { analysis: renameFormationIds(rebuilt, renamed), formations, transitions, keptManual };
+  const ids = anonymousIdRegistry();
+  const normalized = ids.formations(formations);
+  return { analysis: ids.analysis(renameFormationIds(rebuilt, renamed)), formations: normalized, transitions, keptManual };
 }
 
 /** 一个人在队形站定时段里有直接编号（不是排除法补的、也不是没看见）的帧少于这个比例，就算这个人的编号没把握。 */
