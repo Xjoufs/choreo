@@ -91,3 +91,21 @@ test('换色不改到别张卡同号的"?"位', () => {
   assert.equal(b.dancers[0].color, undefined);
   assert.equal(b.rawDancers?.[0].color, undefined);
 });
+
+// 新视频适配第二批：9 人以上点名上限 12 次，满额提示按实际上限说（主人 2026-12-19「放宽到12次」）。
+test("满额提示按这支舞的点名上限说", () => {
+  assert.match(describeAddNaming(10, { kind: "limit" }, 12)!, /点名已满 12 次/);
+  assert.match(describeAddNaming(10, { kind: "limit" })!, /点名已满 8 次/);
+  const card = { dancers: [{ id: -1, name: "?", x: 1, y: 1, unidentified: true }], isManuallyEdited: false };
+  assert.match(describeUnidentified(card, "limit", 12)!, /已满 12 次/);
+});
+
+// 新视频适配第二批：镜子那一侧的灰色区域（界面用）。
+import { mirrorSidePolygon } from "../src/components/workflow/mirrorShadeGeometry";
+test("镜子侧多边形覆盖线外那一侧，任意角度都行", () => {
+  const left = mirrorSidePolygon({ a: { x: 0.2, y: 0 }, b: { x: 0.2, y: 1 }, sidePoint: { x: 0, y: 0.5 } });
+  assert.ok(left.length >= 3);
+  assert.ok(left.every((p) => p.x <= 0.2 + 1e-9));
+  const top = mirrorSidePolygon({ a: { x: 0, y: 0.3 }, b: { x: 1, y: 0.35 }, sidePoint: { x: 0.5, y: 0 } });
+  assert.ok(top.every((p) => p.y <= 0.35 + 1e-9));
+});

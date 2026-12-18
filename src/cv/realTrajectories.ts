@@ -23,7 +23,7 @@
  *      全组走动段的并集（间隔 < 0.5 秒的合并，前后各留 0.2 秒，transitionActiveSpans）。
  *      短过渡（< 3 秒）里算不出走动段的人（S8，审查第 1 轮；第 2 轮 A1 / A2；收尾 F1）：起止实测位移 ≥ 0.5 人高、显示站位也动了
  *      （> 4 格、方向和实测一致）时，按投影进度取他自己离开（最后一次进度 < 10%）到到达（之后第一次进度 > 90%）的那一段当走动
- *      （shortTransitionMove），不是整段过渡。
+ *      （displacementMove），不是整段过渡。
  *      全组走动时段之间不到 0.3 秒的「原地」并掉（收尾 F2）；没有路线（没 activePoints）的人显示位移 ÷ 走动时段总长超过
  *      NO_ROUTE_MAX_SPEED 时，以全组时段为中心把走动时段扩到够长（收尾 F1）。
  *   8. 默认模式的路线（C-R4 / C-R6）：activePoints 覆盖 [leaveAt, arriveAt]，1 秒中位数 + 轻平滑；走动段之间的停顿保持在上一段结束的位置；
@@ -144,7 +144,7 @@ export const NO_ROUTE_MAX_SPEED = 20 / 0.4 / 1.5;
  * 审查第 1 轮 S8：短过渡（不到这么多秒）里，1 秒净速的窗口前后各 0.5 秒常出过渡范围、样本也不够，明明在走却算不出走动段
  * （ITZY 19 段过渡里 9 段、Ditto 18 段里 11 段，例如 ITZY 89.5–92.3、177.9–179.1、186.1–187.5，完整路线每秒走 10–27 格）。
  * 这时某人起止实测位移 ≥ SHORT_TRANSITION_MOVE_BODY 人高、两个队形里他的显示站位也动了（见 SHORT_TRANSITION_MIN_SHOWN_SHIFT），
- * 就取他自己离开和到达的时刻当一段走动（shortTransitionMove，收尾 F1 起按投影进度），路线和其他人一样平滑、接到站位上。
+ * 就取他自己离开和到达的时刻当一段走动（displacementMove，收尾 F1 起按投影进度），路线和其他人一样平滑、接到站位上。
  */
 export const SHORT_TRANSITION_SECONDS = 3;
 export const SHORT_TRANSITION_MOVE_BODY = 0.5;
@@ -603,7 +603,7 @@ export function activeRoute(
 
 /**
  * 审查第 1 轮 S8、第 2 轮 A1 / A2、收尾 F1：短过渡里 1 秒净速算不出走动段时，这个人自己的那一段走动；不算走动时返回 null。
- * 条件（都要满足）：过渡不到 SHORT_TRANSITION_SECONDS 秒；起止实测位移 ≥ SHORT_TRANSITION_MOVE_BODY 人高；
+ * 条件（都要满足）：起止实测位移 ≥ SHORT_TRANSITION_MOVE_BODY 人高；
  * 显示站位 shownStart → shownEnd 的位移 > SHORT_TRANSITION_MIN_SHOWN_SHIFT 格，且和实测首尾位移方向一致（点积 > 0）。
  * 区间（收尾 F1，按投影进度）：实测路线（已做 3 帧中位数 + 5 帧二项式平滑）每个点投到起点 → 终点方向上得进度
  * （起点 0、终点 1）；离开 = 最后一次进度 < SHORT_TRANSITION_PROGRESS_EDGE 的时刻（一直没低于时取过渡开头），
@@ -615,7 +615,7 @@ export function activeRoute(
  * 起点 / 终点取路线首尾 0.3 秒的中位位置，过渡首尾单帧偏一下不影响离开、到达的时刻。
  * 不在 activeRoute 那条 1 秒中位数的路线上找：短过渡里 1 秒中位数把首尾压扁，离开、到达都往中间缩（Ditto T11 5 号缩 0.6 秒）。
  */
-export function shortTransitionMove(
+export function displacementMove(
   measured: TrajectoryPath,
   shownStart: Point,
   shownEnd: Point,
@@ -624,7 +624,7 @@ export function shortTransitionMove(
   bodyUnits: number,
 ): { start: number; end: number } | null {
   const points = measured.points;
-  if (!(t1 - t0 < SHORT_TRANSITION_SECONDS - 1e-6) || points.length < 2) return null;
+  if (!(t1 > t0) || points.length < 2) return null;
   const real = { x: measured.end.x - measured.start.x, y: measured.end.y - measured.start.y };
   const shown = { x: shownEnd.x - shownStart.x, y: shownEnd.y - shownStart.y };
   if (Math.hypot(real.x, real.y) < SHORT_TRANSITION_MOVE_BODY * bodyUnits - 1e-9) return null;
@@ -825,9 +825,9 @@ export function dancerTrajectory(
   if (full.fallback) return full;
   const moves = moveSegments(measured.points, bodyUnits);
   if (moves.length === 0) {
-    // S8：短过渡里算不出走动段、可起止实测位移够大、显示站位也动了：取他自己离开和到达的那一段当走动（第 2 轮 A1 / A2），
+    // S8：速度窗口算不出走动段、可起止实测位移够大、显示站位也动了：取他自己离开和到达的那一段当走动（第 2 轮 A1 / A2），
     // 路线和有走动段的人一样（activeRoute：1 秒中位数 + 轻平滑，截出这一段，接到站位上）。
-    const own = shortTransitionMove(measured, start, end, t0, t1, bodyUnits);
+    const own = displacementMove(measured, start, end, t0, t1, bodyUnits);
     const active = own ? activeRoute(measured, [own], start, end, transforms) : undefined;
     if (own && active) return { ...full, moves: [own], leaveAt: own.start, arriveAt: own.end, activePoints: active };
     return full;

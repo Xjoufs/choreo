@@ -516,6 +516,7 @@ function free<T extends ShapePoint>(points: T[], templateId = "free"): Regulariz
 export const UNCERTAIN_WEIGHT = 0.25;
 
 export interface RegularizeOptions extends RegularizeRowOptions {
+  rejectColumn?: boolean;
   /** 每个人的配准权重（0..1，覆盖 uncertain 的缺省 0.25 / 1）：被挡、蹲下、交叠、框高矛盾降权。 */
   weight?: (point: ShapePoint) => number | undefined;
   /** 有手动舞台校准（前后比例可信）。 */
@@ -656,6 +657,7 @@ export function regularizeFormation<T extends ShapePoint>(
   const matchWithHysteresis = (pts: ReadonlyArray<{ x: number; y: number }>, byDepth: boolean, rescue = false) => {
     const rowLimit = sameRowDepthLimitFor(measuredRowGap(rowCands.measuredRows, pts.map((point) => point.y)));
     const baseOpts = {
+      rejectColumn: options?.rejectColumn,
       weights,
       primarySingleRow: rowCands.primary?.length === 1 && flatDepth,
       candidateDepthRescue: rescue,

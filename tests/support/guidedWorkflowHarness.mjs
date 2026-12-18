@@ -98,6 +98,8 @@ export function harness(initialState, overrides = {}) {
       PanResponder: { create: (config) => ({ panHandlers: config }) },
     },
     "@expo/vector-icons": { Feather: "Feather" },
+    // 点名画面的镜子线灰区（新视频适配第二批）用 react-native-svg 画。
+    "react-native-svg": { __esModule: true, default: "Svg", Line: "Line", Polygon: "Polygon", Rect: "Rect", G: "G", Circle: "Circle", Text: "SvgText" },
     "expo-router": {
       router: { push: (route) => { navigationPlayback.push(editor.isPlaying); routes.push(route); },
         dismissTo: (route) => { navigationPlayback.push(editor.isPlaying); routes.push(route); } },

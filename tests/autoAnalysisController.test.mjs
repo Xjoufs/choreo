@@ -416,3 +416,46 @@ test("A5: changeExpectedPeople failure keeps naming state and detection cache in
   after.cancel();
   await pending;
 });
+
+test("镜子线在点名中即时过滤，改人数保留镜面，清除后恢复缓存框", async () => {
+  const native = fakeDetectionNative();
+  const {h,hook,videoInfo} = makeHook(native);
+  const pending = h.render(hook).run(videoInfo);
+  (await until(()=>h.render(hook).peopleRequest,"人数")).submit(4);
+  await until(()=>h.render(hook).anchorNaming,"点名");
+  const line={a:{x:.25,y:0},b:{x:.25,y:1},sidePoint:{x:0,y:.5}};
+  assert.deepEqual(await h.render(hook).setMirrorExclusion(line), {removedMarks:1});
+  let api=h.render(hook);
+  assert.equal(api.mirrorTypicalCount,3);
+  assert.equal(api.anchorNaming.boxes.filter(b=>b.inMirror).length,1);
+  assert.deepEqual(api.anchorNaming.points.map(p=>p?.x),[700/1920,1100/1920,1500/1920,undefined]);
+  await api.changeExpectedPeople(3);
+  await until(()=>h.render(hook).anchorNaming?.expectedPeople===3,"改人后点名");
+  api=h.render(hook);
+  assert.equal(api.anchorNaming.boxes.filter(b=>b.inMirror).length,1);
+  assert.equal(api.mirrorTypicalCount,3);
+  await api.setMirrorExclusion(null);
+  assert.equal(h.render(hook).anchorNaming.boxes.filter(b=>!b.inMirror).length,4);
+  h.render(hook).cancel();
+  await pending;
+});
+
+test("已有识别结果改镜子线重算原点名，不占用补点名次数", async () => {
+  const native = fakeDetectionNative();
+  const {h,hook,videoInfo} = makeHook(native);
+  const pending = h.render(hook).run(videoInfo,4);
+  for(let i=0;i<3;i++){
+    const n=await until(()=>{const n=h.render(hook).anchorNaming;return n?.anchorIndex===i?n:null},"原点名");
+    if(!n.autoNumbered) for(const b of n.boxes) h.render(hook).placeNaming({x:(b.x1+b.x2)/2,y:(b.y1+b.y2)/2});
+    h.render(hook).confirmNamings();
+  }
+  await pending;
+  const line={a:{x:.25,y:0},b:{x:.25,y:1},sidePoint:{x:0,y:.5}};
+  assert.deepEqual(await h.render(hook).setMirrorExclusion(line),{removedMarks:3});
+  const saved=h.state.autoAnalysis ?? h.state.analysisPreview;
+  assert.deepEqual(saved.identity.mirrorExclusion,line);
+  assert.equal(saved.identity.clicks.length,3);
+  assert.ok(saved.identity.clicks.every(c=>c.points.length===3));
+  assert.ok(saved.frames.every(f=>f.rawDetectionCount===3));
+  assert.equal(native.detectCalls,1);
+});

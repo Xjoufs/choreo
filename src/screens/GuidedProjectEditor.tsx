@@ -50,6 +50,13 @@ export default function GuidedProjectEditor() {
   const { state: choreo, dispatch: choreoDispatch } = useChoreography();
   const { pickVideo, isLoading: isPickingVideo } = useVideoPicker();
   const analysis = useAutoFormationAnalysis();
+  // 镜子线（新视频适配设计稿第四节）：点名和补点名共用同一条线。
+  const mirrorProps = {
+    line: analysis.mirrorExclusion,
+    suggestion: analysis.mirrorSuggestion,
+    typicalCount: analysis.mirrorTypicalCount,
+    onSet: analysis.setMirrorExclusion,
+  };
   const projectActions = useProjectFileActions({ beforeProjectRestore: analysis.cancel });
   const { cancelPendingProjectChange } = projectActions;
   const latestChoreo = useRef(choreo);
@@ -517,6 +524,7 @@ export default function GuidedProjectEditor() {
           onCancelTargets={() => void cancelNaming()}
           expectedPeople={analysis.expectedPeople}
           onChangePeople={analysis.anchorNaming?.repair ? undefined : () => { setChangePeopleError(null); setChangingPeople(true); }}
+          mirror={mirrorProps}
           analysisError={analysis.error}
           calibrationMode={calibrationMode}
           calibrationPoints={calibrationPoints}
@@ -567,6 +575,7 @@ export default function GuidedProjectEditor() {
           onSelectDancer={analysis.selectDancer}
           onConfirm={analysis.confirmNamings}
           onCancel={() => analysis.cancel()}
+          mirror={mirrorProps}
         />
       ) : null}
       {phase === "review" ? (

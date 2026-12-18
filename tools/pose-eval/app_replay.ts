@@ -50,6 +50,7 @@ import {
   type FeaturePathParams,
 } from "../../src/cv/identity";
 import { SAMPLE_PLAN_BUDGETS } from "../../src/cv/identity/samplePlan";
+import { cleanClicks, filterMirrorDetections } from "../../src/cv/mirrorExclusion";
 import { ANALYSIS_SAMPLE_FPS, buildAnchoredAnalysisRun } from "../../src/cv/identityAnalysis";
 import {
   GUESSED_IDENTITY_CONFIDENCE,
@@ -335,7 +336,8 @@ function main(): void {
   const t0 = Date.now();
   const repoRoot = findRepoRoot();
   const rawDetection = readJson(detectionPath);
-  const detection = normalizeVideoDetectionResponse(rawDetection, "coreml");
+  let mirrorExclusion: import("../../src/types").MirrorExclusion | null = null;
+  let detection = normalizeVideoDetectionResponse(rawDetection, "coreml");
   const planArg = arg("--sample-plan") ?? "all";
   if (!["all", "A", "B", "C"].includes(planArg)) throw new Error(`--sample-plan 只能是 all / A / B / C：${planArg}`);
   const planOffset = Number(arg("--plan-offset") ?? "0");
@@ -380,6 +382,8 @@ function main(): void {
   if (clicksFrom) {
     const ref = readJson(clicksFrom);
     const refRun = ref.autoAnalysis ?? ref.analysisPreview;
+    mirrorExclusion = refRun?.identity?.mirrorExclusion ?? ref.mirrorExclusion ?? null;
+
     if (refRun?.identity?.clicks && Array.isArray(refRun.identity.clicks)) {
       clicks = refRun.identity.clicks as AnchorClicks[];
       clicksSource = "dance";
@@ -414,6 +418,9 @@ function main(): void {
       if (!Number.isFinite(K)) K = Number(loadedTruth.truth.K);
     }
   }
+
+  clicks = cleanClicks(clicks,detection,mirrorExclusion);
+  detection = filterMirrorDetections(detection, mirrorExclusion);
 
   if (arg("--calibration-from")) {
     const calRef = readJson(arg("--calibration-from")!);
@@ -498,7 +505,7 @@ function main(): void {
     : clicks.map((c) => c.pts);
   if (process.argv.includes("--identity-only") && loadedTruth) {
     const fps = ANALYSIS_SAMPLE_FPS;
-    const frames = fillUnlabelledByElimination(buildIdentityPoseFrames(detection, result.labels, K, fps), K, fps);
+    const frames = fillUnlabelledByElimination(buildIdentityPoseFrames(detection, result.labels, K, fps, result.excludedDetections), K, fps);
     const scoredFrames = poseFramesToScoredFrames(frames, detection.imageSize);
     const outcome = scoreSparseTruth(loadedTruth.truth, scoredFrames, result.anchorFrameTimes);
     fs.mkdirSync(path.dirname(path.resolve(outPath)), { recursive: true });
@@ -510,11 +517,12 @@ function main(): void {
   }
   const analysis: AutoFormationAnalysisRun = withMergeEvents(
     buildAnchoredAnalysisRun({
+      mirrorExclusion,
       unidentifiedHolds: arg("--unidentified-holds") === undefined ? undefined : arg("--unidentified-holds") !== "0",
       detection,
       inputUri: detectionPath,
       expectedPeople: K,
-      labels: result.labels,
+      labels: result.labels, excludedDetections: result.excludedDetections,
       anchorTimes,
       usableClicks: result.usableClicks,
       consistencyCuts: result.cuts,

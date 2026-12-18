@@ -571,6 +571,7 @@ export const ORDER_DY = 8;
 export const SURE_WEIGHT = 0.5;
 
 export interface MatchTemplateOptions {
+  rejectColumn?: boolean;
   /** 每个人的权重（0..1）：被挡 / 蹲下 0.6，丢失 / 整段兜底 0.25；缺省都是 1。 */
   weights?: number[];
   /** 有手动舞台校准（前后比例可信）时为 true，纵横比范围收窄。 */
@@ -1075,7 +1076,7 @@ export function matchTemplate(points: ReadonlyArray<{ x: number; y: number }>, o
   for (const id of ids) {
     const slots = generateTemplate(id, n);
     const info = slots ? templateInfo(id, n) : null;
-    if (!slots || !info) continue;
+    if (!slots || !info || (options.rejectColumn && info.shape === "column")) continue;
     const multiRow = info.shape === "rows" || info.shape === "triangle" || info.shape === "grid";
     const rowsKey = info.rows.join("-");
     const prior = priorKeys.has(rowsKey) ? -ROW_PRIOR_BONUS : variantKeys.has(rowsKey) ? -ROW_VARIANT_BONUS : 0;

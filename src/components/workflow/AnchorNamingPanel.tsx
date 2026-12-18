@@ -13,6 +13,9 @@ import {
 import { tx } from "../../i18n/tx";
 import { formatTime } from "../../utils/formatTime";
 import type { AnchorReason } from "../../cv/anchorChoice";
+import { inBoxes } from "../../cv/mirrorExclusion";
+import type { MirrorExclusion } from "../../types";
+import MirrorLineEditor, { MirrorShade } from "./MirrorLineEditor";
 
 export interface AnchorFrameProps {
   imageUri: string | null;
@@ -24,6 +27,8 @@ export interface AnchorFrameProps {
   accessibilityLabel: string;
   /** 正在双指缩放或拖动放大后的画面（外层的滚动要让开）。 */
   onGestureActive?: (active: boolean) => void;
+  /** 镜子线：镜子那一侧盖灰（新视频适配设计稿第四节）。 */
+  mirror?: MirrorExclusion | null;
 }
 
 /** 点落在哪个人的框里（落在多个框里取最小的那个）；不在任何框里返回 null。 */
@@ -136,7 +141,7 @@ export function DancerCrops({ reference, activeDancer, onSelect }: {
  * 点到的位置换回整幅画面上的归一化坐标，所以放大不影响记下来的点。
  * 全景下单指上下拖仍然是滚动页面；放大后或双指时由画面接手，并通过 onGestureActive 让外层停止滚动。
  */
-export function AnchorFrame({ imageUri, imageSize, boxes, points, onPoint, accessibilityLabel, onGestureActive }: AnchorFrameProps) {
+export function AnchorFrame({ imageUri, imageSize, boxes, points, onPoint, accessibilityLabel, onGestureActive, mirror }: AnchorFrameProps) {
   const [layout, setLayout] = useState({ width: 0, height: 0 });
   // 用户自己调过的视图，只对这一组人框（这一个时刻）有效；换了时刻回到自动对准。
   const [chosen, setChosen] = useState<{ boxes: NativePoseBBox[]; view: FrameView } | null>(null);
@@ -260,10 +265,11 @@ export function AnchorFrame({ imageUri, imageSize, boxes, points, onPoint, acces
           {imageUri ? (
             <Image source={{ uri: imageUri }} style={StyleSheet.absoluteFill} resizeMode="stretch" />
           ) : null}
+          {mirror ? <MirrorShade mirror={mirror} /> : null}
           {boxes.map((box, index) => (
             <View
               key={`box-${index}`}
-              style={[styles.box, {
+              style={[styles.box, (box as { inMirror?: boolean }).inMirror && styles.boxMirror, {
                 left: `${box.x1 * 100}%`, top: `${box.y1 * 100}%`,
                 width: `${Math.max(0, box.x2 - box.x1) * 100}%`, height: `${Math.max(0, box.y2 - box.y1) * 100}%`,
               }]}
@@ -352,6 +358,14 @@ export interface AnchorNamingPanelProps {
     /** 复核页「此处补点名」。 */
     repair?: boolean;
   };
+  /** 镜子线（新视频适配设计稿第四、七节）；不给时不出「标镜子」入口。 */
+  mirror?: {
+    line: MirrorExclusion | null;
+    suggestion: "left" | "right" | null;
+    /** 去掉镜子后画面里常见几个人。 */
+    typicalCount: number | null;
+    onSet: (mirror: MirrorExclusion | null) => Promise<{ removedMarks: number } | null>;
+  };
   /** 选择现在要标几号。 */
   onSelectDancer?: (dancer: number) => void;
   onPoint: (point: NativePosePoint) => void;
@@ -422,7 +436,21 @@ function NamingActions({ naming, onConfirm, onCancel, pinned }: Pick<AnchorNamin
   return pinned ? <View style={styles.pinnedActions}>{cancel}{confirm}</View> : <>{confirm}{cancel}</>;
 }
 
-export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onUndo, onSkip, onChangeAnchor, onClear, onConfirm, onCancel, onFrameGestureActive, actionsPinned, expectedPeople, onChangePeople, onFinishEarly }: AnchorNamingPanelProps) {
+export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onUndo, onSkip, onChangeAnchor, onClear, onConfirm, onCancel, onFrameGestureActive, actionsPinned, expectedPeople, onChangePeople, onFinishEarly, mirror }: AnchorNamingPanelProps) {
+  const [editingMirror, setEditingMirror] = useState(false);
+  const [mirrorNote, setMirrorNote] = useState<string | null>(null);
+  const mirrorBoxes = naming.boxes.filter((box) => (box as { inMirror?: boolean }).inMirror);
+  // 点到镜子侧的灰框：点不到，说一声（不然像是点了没反应）。
+  const placePoint = (point: NativePosePoint) => {
+    if (mirror?.line && inBoxes(point, mirrorBoxes)) { setMirrorNote(tx("这个人在镜子线里，点不到；线划歪了点「改镜子线」调整。")); return; }
+    setMirrorNote(null);
+    onPoint(point);
+  };
+  const setMirror = async (next: MirrorExclusion | null) => {
+    setEditingMirror(false);
+    const result = mirror ? await mirror.onSet(next) : null;
+    setMirrorNote(result && result.removedMarks > 0 ? tx("已去掉镜子里的编号。") : null);
+  };
   const numbers = Array.from({ length: naming.expectedPeople }, (_, index) => index + 1);
   const done = numbers.filter((id) => naming.points[id - 1] !== undefined).length;
   const complete = done === naming.expectedPeople;
@@ -477,15 +505,46 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
       {naming.hints.map((hint) => (
         <Text key={hint} style={styles.hint}>{tx("提示：")}{hint}</Text>
       ))}
-      <AnchorFrame
-        imageUri={naming.imageUri}
-        imageSize={naming.imageSize}
-        boxes={naming.boxes}
-        points={naming.points}
-        onPoint={onPoint}
-        onGestureActive={onFrameGestureActive}
-        accessibilityLabel={tx("在 {0} 的画面上点 {1} 号舞者", formatTime(naming.time), nextNumber)}
-      />
+      {editingMirror && mirror ? (
+        <MirrorLineEditor
+          imageUri={naming.imageUri}
+          imageSize={naming.imageSize}
+          boxes={naming.boxes}
+          current={mirror.line}
+          onUse={(line) => { void setMirror(line); }}
+          onCancel={() => setEditingMirror(false)}
+          onClear={mirror.line ? () => { void setMirror(null); } : undefined}
+          onGestureActive={onFrameGestureActive}
+        />
+      ) : (
+        <AnchorFrame
+          imageUri={naming.imageUri}
+          imageSize={naming.imageSize}
+          boxes={naming.boxes}
+          points={naming.points}
+          onPoint={placePoint}
+          onGestureActive={onFrameGestureActive}
+          mirror={mirror?.line ?? null}
+          accessibilityLabel={tx("在 {0} 的画面上点 {1} 号舞者", formatTime(naming.time), nextNumber)}
+        />
+      )}
+      {mirror && !editingMirror ? (
+        <View style={styles.mirrorRow}>
+          <Pressable accessibilityRole="button" accessibilityLabel={mirror.line ? tx("改镜子线") : tx("标镜子")}
+            onPress={() => { setMirrorNote(null); setEditingMirror(true); }} style={styles.secondaryButton}>
+            <Text style={styles.secondaryButtonText}>{mirror.line ? tx("改镜子线") : tx("标镜子")}</Text>
+          </Pressable>
+          {!mirror.line && mirror.suggestion ? (
+            <Text style={styles.mirrorHint}>{mirror.suggestion === "left"
+              ? tx("画面左边像有镜子倒影，点「标镜子」划掉。")
+              : tx("画面右边像有镜子倒影，点「标镜子」划掉。")}</Text>
+          ) : null}
+        </View>
+      ) : null}
+      {mirrorNote ? <Text accessibilityRole="alert" style={styles.mirrorHint}>{mirrorNote}</Text> : null}
+      {mirror?.line && typeof mirror.typicalCount === "number" && mirror.typicalCount < naming.expectedPeople && onChangePeople ? (
+        <Text style={styles.mirrorHint}>{tx("去掉镜子后画面里常见约 {0} 人，点右上角「改人数」可调小。", mirror.typicalCount)}</Text>
+      ) : null}
       <Text accessibilityLiveRegion="polite" style={styles.status}>
         {tx("已标")} {done}/{naming.expectedPeople} · {complete ? (picking ? tx("现在重点 {0} 号", nextNumber) : last ? tx("都点好了，可以开始推断编号") : tx("都点好了，点“下一个时刻”继续")) : tx("现在点 {0} 号", nextNumber)} {tx("· 画面时刻")} {formatTime(naming.time)}
         {typeof naming.coverage === "number" ? tx(" · 目前约 {0}% 的画面能确定每个人是谁", Math.round(naming.coverage * 100)) : ""}
@@ -557,6 +616,9 @@ export function AnchorNamingScroll({ style, contentContainerStyle, ...panel }: O
 
 const styles = StyleSheet.create({
   container: { gap: STUDIO_SPACE.sm },
+  mirrorRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: STUDIO_SPACE.xs },
+  mirrorHint: { flexShrink: 1, color: STUDIO_COLORS.warning, fontSize: STUDIO_TYPE.caption, lineHeight: 17 },
+  boxMirror: { borderStyle: "dashed", borderColor: "rgba(160,160,160,0.9)" },
   pinnedScroll: { flex: 1 },
   pinnedActions: {
     flexDirection: "row", gap: STUDIO_SPACE.xs, paddingHorizontal: STUDIO_SPACE.md, paddingTop: STUDIO_SPACE.xs, paddingBottom: STUDIO_SPACE.xs,

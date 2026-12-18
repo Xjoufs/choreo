@@ -45,3 +45,9 @@ export type {
   CalibrationMeta,
   EditorMeta,
 } from "./project";
+
+export interface MirrorExclusion {
+  a: { x: number; y: number };
+  b: { x: number; y: number };
+  sidePoint: { x: number; y: number };
+}

@@ -8,6 +8,7 @@ import { tx } from "../i18n/tx";
 
 /** 点名总次数上限（含初始点名与复核补点名，设计稿 2.2 / R-1 / R-2）。 */
 export const MAX_ANCHORS = 8;
+export function maxNamingsFor(expectedPeople: number): number { return expectedPeople >= 9 ? 12 : MAX_ANCHORS; }
 
 /**
  * 相邻点名最小间隔（秒）。
@@ -820,7 +821,10 @@ export function swapPartnerFor(
 export function autoNumberBoxes(
   boxes: Array<{ x1: number; y1: number; x2: number; y2: number }>,
   expectedPeople: number,
+  frames: ReadonlyArray<{ detections: readonly unknown[] }> = [],
 ): Array<{ x: number; y: number }> | null {
+  const crowded = frames.filter((frame) => frame.detections.length > expectedPeople).length;
+  if (crowded > frames.length * 0.15) return null;
   if (expectedPeople < 1 || boxes.length !== expectedPeople) return null;
   const order = [...boxes].sort((a, b) => (a.x1 + a.x2) - (b.x1 + b.x2) || a.y2 - b.y2);
   // 先试身体中间，再试偏上、偏下、偏左右：挑第一个只落在这一个框里的点。

@@ -4,7 +4,8 @@ import { tx } from "../../i18n/tx";
 import { formatTime } from "../../utils/formatTime";
 
 /** 补点名之后给用户看的一句话（设计稿 R-2）。取消时不说话。 */
-export function describeAddNaming(requested: number, outcome: AddNamingOutcome): string | null {
+/** maxNamings：这支舞的点名上限（9 人以上 12 次，否则 8 次，见 maxNamingsFor）。 */
+export function describeAddNaming(requested: number, outcome: AddNamingOutcome, maxNamings = 8): string | null {
   switch (outcome.kind) {
     case "done": {
       const moved = outcome.moved ? tx("{0} 有人挡住，已挪到 {1}。", formatTime(requested), formatTime(outcome.time)) : "";
@@ -13,7 +14,7 @@ export function describeAddNaming(requested: number, outcome: AddNamingOutcome):
     }
     case "no-moment": return tx("这一刻前后 3 秒都有人挡住，往前或往后挪一点再补。");
     case "stale": return tx("重新认人期间你改了队形，这次补点没有生效，请再点一次「此处补点名」。");
-    case "limit": return tx("已经补满 8 次点名了，不能再补；已编号的人串了还可以用对调。");
+    case "limit": return tx("点名已满 {0} 次，不能再补；编号串了还能用对调。", maxNamings);
     case "no-cache": return tx("这段视频的逐帧检测已被系统清掉，补点名要先重新识别视频。");
     case "unavailable": return tx("这个结果没有记下点名位置（旧版本识别的），不能补点名；可以用对调，或重新识别。");
     default: return null;

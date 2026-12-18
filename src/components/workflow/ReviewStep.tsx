@@ -25,7 +25,7 @@ import { tx } from "../../i18n/tx";
 import type { AddNamingOutcome } from "../../hooks/useAutoFormationAnalysis";
 import { describeAddNaming } from "./addNamingText";
 import { describeUnidentified, type UnidentifiedContext } from "./unidentifiedText";
-import { MAX_ANCHORS } from "../../cv/anchorChoice";
+import { maxNamingsFor } from "../../cv/anchorChoice";
 import { displayFormationName } from "../../i18n/displayNames";
 
 export interface ReviewStepProps {
@@ -301,7 +301,9 @@ export default function ReviewStep({
     return null;
   };
 
-  const namingFull = (identityAnalysis?.identity?.clicks?.length ?? 0) >= MAX_ANCHORS;
+  // 点名上限按人数：9 人以上 12 次，否则 8 次（主人 2026-12-19「放宽到12次」）。
+  const maxNamings = maxNamingsFor(identityAnalysis?.expectedPeople ?? 0);
+  const namingFull = (identityAnalysis?.identity?.clicks?.length ?? 0) >= maxNamings;
   const unidentifiedContext: UnidentifiedContext = !hasPlayableVideo ? "no-video" : namingFull ? "limit" : "review";
   /** 点舞台上的"?"：跳到这张卡的时刻，走现有的「此处补点名」（cards-snap 设计稿第三、六节）。 */
   const pressUnidentified = async (formation: Formation) => {
@@ -312,7 +314,7 @@ export default function ReviewStep({
     editorDispatch({ type: "SET_PLAYING", payload: false });
     editorDispatch({ type: "SET_CURRENT_TIME", payload: formation.videoTime });
     say(tx("把这一刻台上的人都点一遍，前后的\"?\"会一起补上。"));
-    const text = describeAddNaming(formation.videoTime, await onAddNamingAt(formation.videoTime));
+    const text = describeAddNaming(formation.videoTime, await onAddNamingAt(formation.videoTime), maxNamings);
     if (text) say(text); else setUnknownNote(null);
   };
 
@@ -610,7 +612,7 @@ export default function ReviewStep({
               large={area.width >= 700}
               lastKeptManual={lastSwapKeptManual}
               busyText={repairing ? tx("正在按补点重新认人…") : null}
-              onAddNaming={onAddNamingAt ? async (time) => describeAddNaming(time, await onAddNamingAt(time)) : undefined}
+              onAddNaming={onAddNamingAt ? async (time) => describeAddNaming(time, await onAddNamingAt(time), maxNamings) : undefined}
             />
           </View>
         ) : null}
@@ -652,8 +654,8 @@ export default function ReviewStep({
           ) : null}
           {/* 为什么待确认（被挡住、蹲下弯腰）：一行，确认后不再显示（设计稿 R-01、R-02）。 */}
           {/* 有"?"位的卡（cards-snap 设计稿第六节）：这句排在其它待确认原因前面；已确认的卡上"?"也照样能点。 */}
-          {selectedFormation && describeUnidentified(selectedFormation, unidentifiedContext) ? (
-            <Text numberOfLines={2} style={styles.reviewReason}>{describeUnidentified(selectedFormation, unidentifiedContext)}</Text>
+          {selectedFormation && describeUnidentified(selectedFormation, unidentifiedContext, maxNamings) ? (
+            <Text numberOfLines={2} style={styles.reviewReason}>{describeUnidentified(selectedFormation, unidentifiedContext, maxNamings)}</Text>
           ) : selectedFormation && selectedFormation.needsReview === true && describeReviewReason(selectedFormation.reviewReasons) ? (
             <Text numberOfLines={2} style={styles.reviewReason}>{describeReviewReason(selectedFormation.reviewReasons)}</Text>
           ) : null}

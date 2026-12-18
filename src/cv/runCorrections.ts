@@ -483,6 +483,7 @@ export function mergeRebuiltKeepingEdits(
   time: number,
   /** 补点名时为 true：原来不用复核、这次编号变了的自动队形退回待确认。对调是用户明确要换两人，不另外标。 */
   flagChangedConfirmed = false,
+  reviewAllManual = false,
 ): IdentityCorrectionOutcome {
   const autoIds = new Set(before.formations.map((formation) => formation.formationId));
   const isManual = (formation: Formation) => formation.isManuallyEdited === true || !autoIds.has(formation.formationId);
@@ -491,7 +492,11 @@ export function mergeRebuiltKeepingEdits(
   let keptManual = 0;
   const manualAfter = current.formations.filter((formation) => formation.videoTime >= at && isManual(formation)).map((formation) => {
     const changed = renumberedNear(before, rebuilt, formation.videoTime).filter((id) => formation.dancers.some((d) => d.id === id));
-    if (changed.length === 0) return formation;
+    if (changed.length === 0) {
+      if (!reviewAllManual) return formation;
+      keptManual += 1;
+      return { ...formation, needsReview: true };
+    }
     keptManual += 1;
     return withRenumberedReason(formation, changed, time);
   });

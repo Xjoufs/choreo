@@ -661,6 +661,9 @@ function normalizePersistedAutoAnalysis(
   }
   // 对调记录（可带终点 endTime）与并框事件（2026-11-30 起）：形状不对的条目丢掉；旧项目没有这两样照常打开。
   if (identity) {
+    const line = identity.mirrorExclusion;
+    const valid = line && [line.a,line.b,line.sidePoint].every(p => p && Number.isFinite(p.x) && Number.isFinite(p.y) && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1);
+    identity.mirrorExclusion = valid ? line : null;
     identity.corrections = normalizeStoredCorrections((identity as { corrections?: unknown }).corrections);
     const mergeEvents = normalizeStoredMergeEvents((identity as { mergeEvents?: unknown }).mergeEvents);
     if (mergeEvents) identity.mergeEvents = mergeEvents;

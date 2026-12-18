@@ -223,3 +223,30 @@ test("the naming page stops scrolling while the frame is being pinched or dragge
   frame().props.onPanResponderRelease(s.touch([100, 100]));
   assert.equal(scroll().props.scrollEnabled, true);
 });
+
+// 新视频适配第二批：镜子线（设计稿 .workflow/new-videos/20-design.md 第四、七节）。
+test("with a mirror line, a tap on a box behind it names nobody and says why; the button reads 改镜子线", () => {
+  const boxes = BOXES.map((box, i) => i === 0 ? { ...box, inMirror: true } : box);
+  const s = setup({ boxes });
+  s.props.mirror = {
+    line: { a: { x: 0.42, y: 0 }, b: { x: 0.42, y: 1 }, sidePoint: { x: 0, y: 0.5 } },
+    suggestion: null, typicalCount: null, onSet: async () => null,
+  };
+  assert.ok(find(s.render(), (node) => node.props?.accessibilityLabel === "改镜子线"));
+  s.press("看全景");
+  const box = boxes[0];
+  const before = s.taps.length;
+  s.tap(((box.x1 + box.x2) / 2) * FRAME.width, ((box.y1 + box.y2) / 2) * FRAME.height);
+  assert.equal(s.taps.length, before, "the box behind the mirror line is not named");
+  assert.match(text(s.render()), /这个人在镜子线里，点不到/);
+  const real = boxes[2];
+  assert.ok(s.tap(((real.x1 + real.x2) / 2) * FRAME.width, ((real.y1 + real.y2) / 2) * FRAME.height), "a real dancer is still named");
+});
+
+test("without a line, a suspected mirror side is pointed out next to 标镜子; without the mirror prop there is no button", () => {
+  const s = setup();
+  assert.equal(find(s.render(), (node) => node.props?.accessibilityLabel === "标镜子"), null);
+  s.props.mirror = { line: null, suggestion: "left", typicalCount: null, onSet: async () => null };
+  assert.ok(find(s.render(), (node) => node.props?.accessibilityLabel === "标镜子"));
+  assert.match(text(s.render()), /画面左边像有镜子倒影/);
+});
