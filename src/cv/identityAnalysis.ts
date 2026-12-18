@@ -286,6 +286,7 @@ export interface AnchoredRunInput {
   labels: IdentityLabel[];
   excludedDetections?: Array<{ pos: number; det: number }>;
   anchorTimes: number[];
+  referenceTime?: number;
   mirrorExclusion?: import("../types").MirrorExclusion | null;
   usableClicks: number[];
   consistencyCuts: number;
@@ -448,6 +449,7 @@ export function buildAnchoredAnalysisRun(input: AnchoredRunInput): AutoFormation
     colourCues: input.colourCues !== false,
     ...(input.tracking ? { tracking: input.tracking } : {}),
     anchorTimes: [...input.anchorTimes],
+    ...(input.referenceTime != null ? {referenceTime:input.referenceTime} : {}),
     ...(input.mirrorExclusion ? { mirrorExclusion: input.mirrorExclusion } : {}),
     usableClicks: [...input.usableClicks],
     ...(input.clicks ? { clicks: input.clicks.map((click) => ({ pts: click.pts, points: click.points.map((point) => ({ ...point })) })) } : {}),

@@ -1,3 +1,4 @@
+import { hitBoxes } from "./mirrorExclusion";
 import {
   anchorBoxesAt,
   anchorCandidateTimes,
@@ -818,13 +819,16 @@ export function swapPartnerFor(
  * 按从左到右（并排时从后到前）给 1…K 号，每个点放在只属于这个人的框里。
  * 人框数不等于 K、或有人框被别的框完全盖住找不到专属的点时返回 null，让用户自己点。
  */
+export function tooCrowdedToPrefill(frames: ReadonlyArray<{ detections: readonly unknown[] }>, expectedPeople: number) {
+  return frames.filter(frame=>frame.detections.length > expectedPeople).length > frames.length * 0.15;
+}
+
 export function autoNumberBoxes(
   boxes: Array<{ x1: number; y1: number; x2: number; y2: number }>,
   expectedPeople: number,
   frames: ReadonlyArray<{ detections: readonly unknown[] }> = [],
 ): Array<{ x: number; y: number }> | null {
-  const crowded = frames.filter((frame) => frame.detections.length > expectedPeople).length;
-  if (crowded > frames.length * 0.15) return null;
+  if (tooCrowdedToPrefill(frames, expectedPeople)) return null;
   if (expectedPeople < 1 || boxes.length !== expectedPeople) return null;
   const order = [...boxes].sort((a, b) => (a.x1 + a.x2) - (b.x1 + b.x2) || a.y2 - b.y2);
   // 先试身体中间，再试偏上、偏下、偏左右：挑第一个只落在这一个框里的点。
@@ -832,8 +836,7 @@ export function autoNumberBoxes(
   const points: Array<{ x: number; y: number }> = [];
   for (const box of order) {
     const point = tries.map(([fx, fy]) => ({ x: box.x1 + fx * (box.x2 - box.x1), y: box.y1 + fy * (box.y2 - box.y1) }))
-      .find((candidate) => boxes.filter((other) =>
-        other.x1 <= candidate.x && candidate.x <= other.x2 && other.y1 <= candidate.y && candidate.y <= other.y2).length === 1);
+      .find((candidate) => hitBoxes(candidate,boxes).length === 1);
     if (!point) return null;
     points.push(point);
   }

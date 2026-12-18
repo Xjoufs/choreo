@@ -15,8 +15,8 @@ import {
   type TrackingMode,
 } from "../cv/identity";
 import type { MirrorExclusion } from "../types";
-import { cleanClicks, mirrorBoxes, inBoxes, filterMirrorDetections, suggestMirrorSide } from "../cv/mirrorExclusion";
-import { maxNamingsFor, ANCHOR_CHOICE_MIN_GAP_S, autoNumberBoxes, describeClickProblems, initialAnchorCount, labelCoverage, MAX_ANCHORS, nearestClickableTime, pickAnchorBatch, pickNextAnchorChoice, pickNextAnchorTime, shouldSuggestExtraNaming, swapPartnerFor, type AnchorChoice, type AnchorReason } from "../cv/anchorChoice";
+import { cleanClicks, mirrorBoxes, onlyMirrorHit, filterMirrorDetections, suggestMirrorSide } from "../cv/mirrorExclusion";
+import { maxNamingsFor, ANCHOR_CHOICE_MIN_GAP_S, autoNumberBoxes, tooCrowdedToPrefill, describeClickProblems, initialAnchorCount, labelCoverage, MAX_ANCHORS, nearestClickableTime, pickAnchorBatch, pickNextAnchorChoice, pickNextAnchorTime, shouldSuggestExtraNaming, swapPartnerFor, type AnchorChoice, type AnchorReason } from "../cv/anchorChoice";
 import { describeAnalysisError } from "../utils/analysisErrorText";
 import { buildAnchoredAnalysisRun } from "../cv/identityAnalysis";
 import { detectionCacheKey, loadDetectionCache, saveDetectionCache } from "../services/detectionCache";
@@ -83,6 +83,7 @@ export interface AnchorNamingState {
   /** 这次点名有可以撤销的一步。 */
   canUndo?: boolean;
   /** 第一次点名的画面和编号，后两次对照着点。 */
+  repairMirror?: MirrorExclusion | null;
   reference: { imageUri: string | null; imageSize: { width: number; height: number };
     boxes: NativePoseBBox[]; points: Array<NativePosePoint | null | undefined> } | null;
   /** 为什么挑这一刻（第 2 次起，设计稿 R-5）。 */
@@ -415,7 +416,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   const latestState = useRef(choreo);
   const savedRun = choreo.reviewSource === "preview" ? choreo.analysisPreview : choreo.autoAnalysis;
   const [draftMirror, setDraftMirror] = useState<{revision:number; uri:string; value:MirrorExclusion | null} | null>(null);
-  const mirrorExclusion = draftMirror?.revision === choreo.sourceRevision && draftMirror.uri === choreo.videoInfo?.uri
+  const mirrorExclusion = anchorNaming?.repair ? anchorNaming.repairMirror ?? null : draftMirror?.revision === choreo.sourceRevision && draftMirror.uri === choreo.videoInfo?.uri
     ? draftMirror.value : savedRun?.identity?.mirrorExclusion ?? null;
   const mirrorRef = useRef(mirrorExclusion);
   mirrorRef.current = mirrorExclusion;
@@ -470,6 +471,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   }, [keepScreenOn]);
 
   const cancel = useCallback(() => {
+    setDraftMirror(null);
     finishEarlyRef.current = false;
     peopleRequestRef.current?.(null);
     peopleRequestRef.current = null;
@@ -656,7 +658,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         enterStage(null);
         setProgress(null);
         setLocalStatus("idle");
-        const answer = askPeople ? await askPeople(computeTypicalDetectedCount(detection)) : null;
+        const answer = askPeople ? await askPeople(computeTypicalDetectedCount(filterMirrorDetections(detection, mirrorRef.current))) : null;
         if (!isCurrent()) return;
         if (!answer) { cancel(); return; }
         expectedPeopleCount = answer;
@@ -711,6 +713,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       const chosen: number[] = [];
       const rejected: number[] = [];
       const firstPoints: Array<NativePosePoint | null> = Array.from({ length: expectedPeopleCount }, () => null);
+      let referenceTime: number | undefined;
       let reference: AnchorNamingState["reference"] = null;
       let interimLabels: IdentityLabel[] | null = null;
       // 上一次认人里出过同号矛盾的并框事件：补点名优先点在它们之后（修串号第 4 步）。
@@ -819,7 +822,12 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
             clicks.splice(0,clicks.length,...kept);
             firstPoints.fill(null);
             for (const click of clicks) for (const p of click.points) firstPoints[p.dancer-1] ??= p;
-            if (reference && clicks.length) reference = {...reference, boxes:normalizeBoxes(anchorBoxesAt(video,clicks[0].pts)?.boxes ?? [],detection.imageSize), points: firstPoints.map((_,i)=>clicks[0].points.find(p=>p.dancer===i+1)??null)};
+            const referenceClick = clicks.find(c=>c.pts===referenceTime);
+            if (reference && referenceClick) {
+              reference = referenceClick.points.length ? {...reference,
+                boxes:normalizeBoxes(anchorBoxesAt(video,referenceClick.pts)?.boxes ?? [], detection.imageSize),
+                points:Array.from({length:expectedPeopleCount}, (_,i)=>referenceClick.points.find(p=>p.dancer===i+1) ?? null)} : null;
+            }
             queue = []; interimLabels = null; interimConflicts = []; lastCoverage = null;
             boxes = normalizeBoxes(anchorBoxesAt(video,time)?.boxes ?? [],detection.imageSize);
             removed += refreshPrompt(boxes,mirrorBoxes(rawDetection,time,line),detection,reference);
@@ -869,6 +877,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         });
         answer.forEach((point, index) => { if (point && !firstPoints[index]) firstPoints[index] = point; });
         if (!reference && answer.some((point) => point)) {
+          referenceTime = time;
           reference = { imageUri, imageSize: detection.imageSize, boxes, points: answer };
         }
         if (finishEarly) {
@@ -958,7 +967,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         mirrorExclusion: mirrorRef.current, detection, inputUri: videoInfo.uri, expectedPeople: expectedPeopleCount, labels: result.labels, excludedDetections: result.excludedDetections,
         anchorTimes: result.anchorFrameTimes.length === clicks.length ? result.anchorFrameTimes : clicks.map((click) => click.pts),
         usableClicks: result.usableClicks, consistencyCuts: result.cuts, precheck, tier: verdict.tier, colourCues: usedColour, tracking,
-        targetPoints: firstPoints.map((point) => ({ ...(point as NativePosePoint) })),
+        referenceTime, targetPoints: reference?.points.flatMap(p=>p ? [p] : []) ?? [],
         calibration: latestState.current.calibration,
         clicks,
       }), result.mergeEvents);
@@ -1398,8 +1407,8 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     let boxes = normalizeBoxes(boxesAt?.boxes ?? [], detection.imageSize);
     // 对照小图用第一次点名（存的是按时间排的，第一次点名不一定最早；按 targetPoints 认出来）（审查 41-9）。
     const target = run.targetPoints ?? [];
-    const first = clicks.find((click) => click.points.length > 0 && click.points.every((point) =>
-      target[point.dancer - 1] && Math.abs(target[point.dancer - 1].x - point.x) < 1e-6 && Math.abs(target[point.dancer - 1].y - point.y) < 1e-6)) ?? clicks[0];
+    const first = clicks.find(c=>c.pts===identityMeta.referenceTime && c.points.length) ?? clicks.find((click) => click.points.length > 0 && click.points.every((point) =>
+      target[point.dancer - 1] && Math.abs(target[point.dancer - 1].x - point.x) < 1e-6 && Math.abs(target[point.dancer - 1].y - point.y) < 1e-6)) ?? clicks.find(c=>c.points.length) ?? clicks[0];
     const firstBoxes = normalizeBoxes(anchorBoxesAt(video, first.pts)?.boxes ?? [], detection.imageSize);
     const firstPoints = Array.from({ length: K }, (_, index) => {
       const point = first.points.find((item) => item.dancer === index + 1);
@@ -1415,7 +1424,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         imageUri, imageSize: detection.imageSize, boxes: decorated(boxes,mirrorBoxes(rawDetection,at,line)), points, activeDancer: 1,
         problems: describeClickProblems(boxes, points), hints: [],
         reference: { imageUri: firstImage, imageSize: detection.imageSize, boxes: firstBoxes, points: firstPoints },
-        canChangeAnchor: false, explicit: false, canUndo: false, repair: true,
+        canChangeAnchor: false, explicit: false, canUndo: false, repair: true, repairMirror: line,
       };
       updatePrompt.current = (nextLine) => {
         line = nextLine;
@@ -1427,7 +1436,12 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         const removed = clicks.reduce((n,c,i)=>n+c.points.length-kept[i].points.length,0);
         clicks = kept;
         boxes = normalizeBoxes(anchorBoxesAt(video,at)?.boxes ?? [],detection.imageSize);
-        return removed + refreshPrompt(boxes,mirrorBoxes(rawDetection,at,line),detection);
+        const marks = kept.find(c => c.pts === first.pts)?.points ?? [];
+        const reference = marks.length ? {imageUri:firstImage,imageSize:detection.imageSize,
+          boxes:normalizeBoxes(anchorBoxesAt(video,first.pts)?.boxes ?? [],detection.imageSize),
+          points:Array.from({length:K},(_,i)=>marks.find(p=>p.dancer===i+1) ?? null)} : null;
+        namingRef.current!.state = {...namingRef.current!.state, repairMirror:line};
+        return removed + refreshPrompt(boxes,mirrorBoxes(rawDetection,at,line),detection,reference);
       };
       namingRef.current = { state, history: [], explicit: false, resolve, isCurrent: stillHere };
       setAnchorNaming(state);
@@ -1458,12 +1472,13 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     const latest = latestState.current;
     if (latest.choreography.formations !== startedFrom.formations || latest.autoAnalysis !== startedFrom.auto ||
       latest.analysisPreview !== startedFrom.preview) return { kind: "stale" };
+    const nextReference = nextClicks.find(c=>c.pts===first.pts && c.points.length) ?? nextClicks.find(c=>c.points.length);
     const rebuilt = withMergeEvents(buildAnchoredAnalysisRun({
       mirrorExclusion: line, detection, inputUri: videoInfo.uri, expectedPeople: K, labels: result.labels, excludedDetections: result.excludedDetections,
       anchorTimes: result.anchorFrameTimes.length === allClicks.length ? result.anchorFrameTimes : allClicks.map((click) => click.pts),
       usableClicks: result.usableClicks, consistencyCuts: result.cuts,
       precheck: identityMeta.precheck, tier: identityMeta.precheck.tier, colourCues: identityMeta.colourCues, tracking,
-      targetPoints: line ? Array.from({length:K}, (_,i)=> nextClicks.flatMap(c=>c.points).find(p=>p.dancer===i+1) ?? {x:0.5,y:0.5}) : run.targetPoints ?? [], calibration: latest.calibration, clicks: nextClicks,
+      referenceTime: nextReference?.pts, targetPoints: nextReference?.points.map(({x,y})=>({x,y})) ?? [], calibration: latest.calibration, clicks: nextClicks,
     }), result.mergeEvents);
     // 用户删掉的队形不能因为补点名又回来；舞者名字和颜色带上（审查 41-3 / 41-5）。
     const kept = rebuilt.identity ? { ...rebuilt, identity: { ...rebuilt.identity, corrections: [...(identityMeta.corrections ?? [])] } } : rebuilt;
@@ -1496,10 +1511,12 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   function refreshPrompt(boxes: NativePoseBBox[], gray: NativePoseBBox[], data: VideoDetectionResult, reference?: AnchorNamingState["reference"]) {
     const current = namingRef.current!;
     const state = current.state;
-    const removed = state.points.filter(p => p && inBoxes(p,gray)).length;
-    const auto = state.autoNumbered && current.history.length === 0 && boxes.length > 0 && boxes.length <= state.expectedPeople
+    const candidates = decorated(boxes,gray);
+    const removed = state.points.filter(p => p && onlyMirrorHit(p,candidates)).length;
+    const crowded = tooCrowdedToPrefill(data.frames,state.expectedPeople);
+    const auto = !crowded && state.autoNumbered && current.history.length === 0 && boxes.length > 0 && boxes.length <= state.expectedPeople
       ? autoNumberBoxes(boxes,boxes.length) : null;
-    const points = auto ? Array.from({length:state.expectedPeople}, (_,i)=>auto[i]) : state.points.map(p => p && inBoxes(p,gray) ? undefined : p);
+    const points = auto ? Array.from({length:state.expectedPeople}, (_,i)=>auto[i]) : crowded && state.autoNumbered && !current.history.length ? Array(state.expectedPeople).fill(undefined) : state.points.map(p => p && onlyMirrorHit(p,candidates) ? undefined : p);
     current.history = [];
     current.state = {...state, points, boxes:decorated(boxes,gray), autoNumbered:!!auto, canUndo:false,
       ...(reference !== undefined ? {reference} : {}), problems:describeClickProblems(boxes,points)};
@@ -1527,7 +1544,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       } finally { repairBusyRef.current = false; setRepairing(false); }
     }
     mirrorRef.current = line;
-    setDraftMirror(namingRef.current ? {revision:current.sourceRevision,uri,value:line} : null);
+    if (!namingRef.current?.state.repair) setDraftMirror(namingRef.current ? {revision:current.sourceRevision,uri,value:line} : null);
     return {removedMarks};
   };
 
@@ -1537,7 +1554,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       if (![point.x, point.y].every((value) => Number.isFinite(value) && value >= 0 && value <= 1)) return;
       // 全部标完以后，随手碰到画面不改任何编号；要重点某个人，先选他的编号。
       if (naming.state.points.every((item) => item !== undefined) && !naming.explicit) return;
-      if (inBoxes(point,naming.state.boxes.filter(b=>b.inMirror))) return;
+      if (onlyMirrorHit(point,naming.state.boxes)) return;
       markActive({ x: point.x, y: point.y });
     }
   }, [markActive]);
@@ -1599,7 +1616,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     })(),
     anchorNaming, identityNotice, answerIdentityNotice, skipNaming, selectDancer, clearNaming, changeAnchor, progress, stage,
     peopleRequest, completion, interrupted, restart, hasDetectionCache, namingHistoryLength, namingIndex,
-    expectedPeople, typicalDetectedCount, changeExpectedPeople,
+    expectedPeople, typicalDetectedCount: mirrorTypicalCount ?? typicalDetectedCount, changeExpectedPeople,
     swapDancersFrom,
     lastSwapKeptManual,
     swapDancersInFormation,

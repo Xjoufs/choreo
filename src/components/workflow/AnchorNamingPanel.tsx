@@ -13,7 +13,7 @@ import {
 import { tx } from "../../i18n/tx";
 import { formatTime } from "../../utils/formatTime";
 import type { AnchorReason } from "../../cv/anchorChoice";
-import { inBoxes } from "../../cv/mirrorExclusion";
+import { onlyMirrorHit } from "../../cv/mirrorExclusion";
 import type { MirrorExclusion } from "../../types";
 import MirrorLineEditor, { MirrorShade } from "./MirrorLineEditor";
 
@@ -439,10 +439,9 @@ function NamingActions({ naming, onConfirm, onCancel, pinned }: Pick<AnchorNamin
 export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onUndo, onSkip, onChangeAnchor, onClear, onConfirm, onCancel, onFrameGestureActive, actionsPinned, expectedPeople, onChangePeople, onFinishEarly, mirror }: AnchorNamingPanelProps) {
   const [editingMirror, setEditingMirror] = useState(false);
   const [mirrorNote, setMirrorNote] = useState<string | null>(null);
-  const mirrorBoxes = naming.boxes.filter((box) => (box as { inMirror?: boolean }).inMirror);
   // 点到镜子侧的灰框：点不到，说一声（不然像是点了没反应）。
   const placePoint = (point: NativePosePoint) => {
-    if (mirror?.line && inBoxes(point, mirrorBoxes)) { setMirrorNote(tx("这个人在镜子线里，点不到；线划歪了点「改镜子线」调整。")); return; }
+    if (mirror?.line && onlyMirrorHit(point, naming.boxes)) { setMirrorNote(tx("这个人在镜子线里，点不到；线划歪了点「改镜子线」调整。")); return; }
     setMirrorNote(null);
     onPoint(point);
   };

@@ -52,24 +52,33 @@ export function mirrorCoversMost(boxes: NativePoseBBox[], size: {width:number;he
   return !boxes.length || boxes.filter(b=>boxInMirror(b,size,mirror)).length > boxes.length/2;
 }
 
-export function mirrorBoxes(raw: VideoDetectionResult, time: number, line: MirrorExclusion | null): NativePoseBBox[] {
+function classifiedBoxes(raw: VideoDetectionResult, time: number, line: MirrorExclusion | null) {
   if (!line || !raw.frames.length) return [];
   const frame = raw.frames.reduce((a,b) => Math.abs(a.timestamp-time) <= Math.abs(b.timestamp-time) ? a : b);
   const size = raw.imageSize;
-  return frame.detections.filter(d => boxInMirror(d.bbox,size,line)).map(({bbox:b}) => ({
+  return frame.detections.map(({bbox:b}) => ({ inMirror:boxInMirror(b,size,line),
     x1:b.x1/size.width, x2:b.x2/size.width, y1:b.y1/size.height, y2:b.y2/size.height
   }));
 }
 
-export function inBoxes(point: Point, boxes: NativePoseBBox[]) {
-  return boxes.some(b => point.x >= b.x1 && point.x <= b.x2 && point.y >= b.y1 && point.y <= b.y2);
+export function mirrorBoxes(raw: VideoDetectionResult, time: number, line: MirrorExclusion | null) {
+  return classifiedBoxes(raw,time,line).filter(b=>b.inMirror);
+}
+
+export function hitBoxes<T extends NativePoseBBox>(point: Point, boxes: T[]) {
+  return boxes.filter(b => point.x >= b.x1 && point.x <= b.x2 && point.y >= b.y1 && point.y <= b.y2);
+}
+
+export function onlyMirrorHit(point: Point, boxes: (NativePoseBBox & {inMirror?:boolean})[]) {
+  const hits = hitBoxes(point,boxes);
+  return hits.length>0 && hits.every(b=>b.inMirror);
 }
 
 export function cleanClicks(clicks: AnchorClicks[], raw: VideoDetectionResult, line: MirrorExclusion | null) {
   if (!line) return clicks;
   return clicks.map(c => {
-    const gray = mirrorBoxes(raw,c.pts,line);
-    return {...c,points:c.points.filter(p => !inBoxes(p,gray))};
+    const boxes = classifiedBoxes(raw,c.pts,line);
+    return {...c,points:c.points.filter(p => !onlyMirrorHit(p,boxes))};
   });
 }
 

@@ -673,13 +673,30 @@ export function mergeColourFallback(
 
 // 先完成分配，再否决具体框。提前删掉竞争轨迹会改变未被点名否决的其它候选的编号。
 function negativeDetections(video: IdentityVideo, run: FrozenResult, K: number) {
-  const chains = unnamedChainIds(video, run.chainSet, run.anchors, K, (g) =>
+  const chains = unnamedChainIds(video, run.finalSet, run.anchors, K, (g) =>
     video.score[g] >= SHOT_QUALITY.goodScore && coveredFraction(video, g) < SHOT_QUALITY.goodCover);
   const blocked = new Map<string, { pos: number; det: number }>();
+  const mergeBoundaries = new Set(run.mergeEvents.flatMap(event => event.dets.map(g => event.pos + "/" + video.trackletOf[g])));
+  const anchorPositions = new Set(run.anchors.filter(a=>a.labels.length===K).map(a=>a.pos));
   for (const chain of chains) {
-    for (const g of run.chainSet.tracks[chain]) {
-      const pos = video.detPos[g], det = video.detRawIndex[g];
-      blocked.set(pos + "/" + det, { pos, det });
+    const track = run.finalSet.tracks[chain];
+    let start = 0;
+    while (start < track.length) {
+      let end = start+1;
+      while (end < track.length) {
+        const g = track[end], pos = video.detPos[g], prev = video.detPos[track[end-1]];
+        if (mergeBoundaries.has(pos + "/" + video.trackletOf[g]) || !video.clean[g] || !video.clean[track[end-1]] || pos !== prev+1 || run.trackletOf[g] !== run.trackletOf[track[start]] ||
+          (video.frameStart[pos+1]-video.frameStart[pos] > K) !== (video.frameStart[prev+1]-video.frameStart[prev] > K)) break;
+        end++;
+      }
+      const piece = track.slice(start,end);
+      start = end;
+      if (!piece.some(g=>anchorPositions.has(video.detPos[g]) && video.clean[g] &&
+        video.score[g]>=SHOT_QUALITY.goodScore && coveredFraction(video,g)<SHOT_QUALITY.goodCover)) continue;
+      for (const g of piece) {
+        const pos = video.detPos[g], det = video.detRawIndex[g];
+        blocked.set(pos + "/" + det, { pos, det });
+      }
     }
   }
   return blocked;

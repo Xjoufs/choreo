@@ -32,6 +32,7 @@
  *   （只评测用，量结果对取样位置有多敏感）。输出 summary.osnet.planned / attached，不等就报错退出。
  * - --fp-*：特征路径（src/cv/identity/featurePath.ts）的开关和门槛，不给 = 用默认值。--fp-unified 0 = 派活单 D 的行为。
  */
+import { replayReviewRun } from "./replayReviewSource";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
@@ -381,8 +382,8 @@ function main(): void {
 
   if (clicksFrom) {
     const ref = readJson(clicksFrom);
-    const refRun = ref.autoAnalysis ?? ref.analysisPreview;
-    mirrorExclusion = refRun?.identity?.mirrorExclusion ?? ref.mirrorExclusion ?? null;
+    const refRun = replayReviewRun<AutoFormationAnalysisRun>(ref);
+    mirrorExclusion = (refRun ? refRun.identity?.mirrorExclusion : ref.mirrorExclusion) ?? null;
 
     if (refRun?.identity?.clicks && Array.isArray(refRun.identity.clicks)) {
       clicks = refRun.identity.clicks as AnchorClicks[];

@@ -187,6 +187,7 @@ export interface IdentityRunMeta {
   tracking?: "auto" | "tracker" | "conservative";
   /** 点名时刻（秒）与每个时刻有效的点击数。 */
   anchorTimes: number[];
+  referenceTime?: number;
   mirrorExclusion?: import("../types").MirrorExclusion | null;
   usableClicks: number[];
   /** 每次点名点的位置（归一化，按时刻）：复核时「此处补点名」要带上原来的点名重跑认人。旧项目没有。 */

@@ -454,8 +454,107 @@ test("已有识别结果改镜子线重算原点名，不占用补点名次数",
   assert.deepEqual(await h.render(hook).setMirrorExclusion(line),{removedMarks:3});
   const saved=h.state.autoAnalysis ?? h.state.analysisPreview;
   assert.deepEqual(saved.identity.mirrorExclusion,line);
+  assert.deepEqual(saved.targetPoints,saved.identity.clicks.find(c=>c.pts===saved.identity.referenceTime).points.map(({x,y})=>({x,y})));
   assert.equal(saved.identity.clicks.length,3);
   assert.ok(saved.identity.clicks.every(c=>c.points.length===3));
   assert.ok(saved.frames.every(f=>f.rawDetectionCount===3));
   assert.equal(native.detectCalls,1);
+});
+
+const reviewLine = {a:{x:.25,y:0}, b:{x:.25,y:1}, sidePoint:{x:0,y:.5}};
+
+test("取消补点后，叠加层与再次补点使用同一条已保存线", async () => {
+  const {h,hook,videoInfo} = makeHook(fakeDetectionNative());
+  const pending = h.render(hook).run(videoInfo,4);
+  for (let i=0; i<3; i++) {
+    const page=await until(()=>{const n=h.render(hook).anchorNaming; return n?.anchorIndex===i?n:null}, "原点名");
+    if (!page.autoNumbered) for (const b of page.boxes) h.render(hook).placeNaming({x:(b.x1+b.x2)/2,y:(b.y1+b.y2)/2});
+    h.render(hook).confirmNamings();
+  }
+  await pending;
+  const repair=h.render(hook).addNamingAt(5);
+  await until(()=>h.render(hook).anchorNaming?.repair,"补点");
+  await h.render(hook).setMirrorExclusion(reviewLine);
+  assert.equal(h.render(hook).anchorNaming.boxes.filter(b=>b.inMirror).length,1);
+  assert.equal(h.render(hook).anchorNaming.reference.points.filter(Boolean).length,3);
+  h.render(hook).cancel();
+  assert.equal((await repair).kind,"cancelled");
+  const again=h.render(hook).addNamingAt(5);
+  await until(()=>h.render(hook).anchorNaming?.repair,"再次补点");
+  const api=h.render(hook);
+
+  assert.deepEqual(api.mirrorExclusion,null);
+  assert.equal(api.anchorNaming.boxes.filter(b=>b.inMirror).length,0);
+  api.cancel();
+  await again;
+});
+
+test("镜像框重叠时，保留真人框中的合法点", () => {
+  const {load}=harness();
+  const {cleanClicks,filterMirrorDetections}=load("src/cv/mirrorExclusion.ts");
+  const {describeClickProblems}=load("src/cv/anchorChoice.ts");
+  const data={imageSize:{width:100,height:100},frames:[{timestamp:0,detections:[{bbox:{x1:17,x2:30,y1:10,y2:80}},{bbox:{x1:23,x2:39,y1:10,y2:80}}]}]};
+  const points=[{dancer:1,x:.28,y:.4}];
+  assert.equal(filterMirrorDetections(data,reviewLine).frames[0].detections.length,1);
+  assert.deepEqual(describeClickProblems([{x1:.23,x2:.39,y1:.1,y2:.8}],points),[null]);
+  assert.deepEqual(cleanClicks([{pts:0,points}],data,reviewLine)[0].points,points);
+});
+
+test("有镜子线重跑时，人数预填取过滤后的框", async () => {
+  const {h,hook,videoInfo} = makeHook(fakeDetectionNative());
+  const first = h.render(hook).run(videoInfo,4);
+  for (let i=0;i<3;i++) {
+    const page=await until(()=>{const n=h.render(hook).anchorNaming;return n?.anchorIndex===i?n:null},"点名");
+    if (!page.autoNumbered) for (const b of page.boxes) h.render(hook).placeNaming({x:(b.x1+b.x2)/2,y:(b.y1+b.y2)/2});
+    h.render(hook).confirmNamings();
+  }
+  await first;
+  await h.render(hook).setMirrorExclusion(reviewLine);
+  const pending=h.render(hook).run(videoInfo);
+  const req=await until(()=>h.render(hook).peopleRequest,"人数");
+  assert.equal(h.render(hook).mirrorTypicalCount,3);
+  assert.equal(req.initial,3);
+
+  h.render(hook).cancel();
+  await pending;
+});
+
+
+
+test("点名帧里的伴舞链在遮挡后接到真主舞，重新出现的框解除否决", async () => {
+  const {load}=harness();
+  const {runIdentity,runIdentityAsync,prepareIdentityVideo}=load("src/cv/identity/index.ts");
+  const box=x=>({bbox:[x-5,10,x+5,50],score:.99});
+  // 0–0.9 秒：左边是已点名的主舞，右边是没点的伴舞。
+  // 从 1 秒起：遮挡后右侧框实际属于主舞，伴舞退出。两人始终同框的部分只有点名以前。
+  const frames=Array.from({length:40},(_,pos)=>({pts:pos/10,detections:pos<10?[box(30),box(70)]:[box(70)]}));
+  const video=prepareIdentityVideo(frames,{width:100,height:100},{hz:10,colourCues:false});
+  const clicks=[{pts:.5,points:[{dancer:1,x:.3,y:.3}]}];
+  const colourFallback=prepareIdentityVideo(frames,{width:100,height:100},{hz:10});
+  const sync=runIdentity(video,1,clicks,{colourFallback});
+  const asyncResult=await runIdentityAsync(video,1,clicks,{pause:async()=>{},isCurrent:()=>true},{colourFallback});
+
+  assert.deepEqual(asyncResult.excludedDetections,sync.excludedDetections);
+  assert.ok(sync.excludedDetections.some(d=>d.pos===5));
+  assert.ok(!sync.excludedDetections?.some(d=>d.pos>=10));
+  const {buildIdentityPoseFrames}=load("src/cv/identityFrames.ts");
+  const data={imageSize:{width:100,height:100},frames:frames.map(f=>({timestamp:f.pts,detections:f.detections.map(d=>{
+    const [x1,y1,x2,y2]=d.bbox;
+    return {bbox:{x1,y1,x2,y2},score:d.score,footPoint:{x:(x1+x2)/2,y:y2}};
+  })}))};
+  const last=buildIdentityPoseFrames(data,sync.labels,1,10,sync.excludedDetections).at(-1);
+  assert.equal(last.detectionCandidates.length,1);
+
+});
+
+
+
+test("回放用复核页选择的同一份点名、人数和镜面", () => {
+  const {replayReviewRun}=harness().load("tools/pose-eval/replayReviewSource.ts");
+  const runs={autoAnalysis:{expectedPeople:2,identity:{clicks:[],mirrorExclusion:null}},
+    analysisPreview:{expectedPeople:1,identity:{clicks:[{pts:1}],mirrorExclusion:reviewLine}}};
+  assert.equal(replayReviewRun({...runs,reviewSource:"preview"}),runs.analysisPreview);
+  assert.equal(replayReviewRun({...runs,reviewSource:"current"}),runs.autoAnalysis);
+  assert.equal(replayReviewRun(runs),runs.analysisPreview);
+  assert.equal(replayReviewRun({clicks:[]}),undefined);
 });
