@@ -52,7 +52,19 @@ function DancerMarker({ dancer, isSelected, workspace = false, scale = 1 }: Danc
           opacity={0.22}
         />
       )}
-      {dancer.depthUncertain && (
+      {dancer.unidentified && (
+        // "?"位：一圈白色虚线，表示可以点它补点名（cards-snap 设计稿第六节）。
+        <Circle
+          cx={shown.x}
+          cy={shown.y}
+          r={r + baseR * 0.45}
+          fill="none"
+          stroke="rgba(255,255,255,0.85)"
+          strokeWidth={0.6 * baseR / 4}
+          strokeDasharray={`${1.2 * baseR / 4} ${1 * baseR / 4}`}
+        />
+      )}
+      {dancer.depthUncertain && !dancer.unidentified && (
         // 前后位置没把握的人：一圈橙色虚线，大小跟着圆点走（圆点半径的 1.75 倍，和复核页的舞台一致）。
         // 以前固定 r=7：编辑页的圆点只有 2.3，圈有三个圆点大，相邻的人圈圈相套、盖住别人的编号。
         <Circle

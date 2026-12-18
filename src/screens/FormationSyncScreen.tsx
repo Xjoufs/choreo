@@ -69,8 +69,11 @@ export default function FormationSyncScreen() {
   const layout = useScreenLayout();
   // 顶栏放不下镜像、原始站位、直线走位三个开关：手机宽度都收进「…」菜单（设计稿第四节）。
   const narrowHeader = layout.width > 0 && layout.width < 680;
-  const [rawView, setRawView] = useProjectViewFlag("raw", choreo.projectId);
-  const [straightPaths, setStraightPaths] = useProjectViewFlag("straight", choreo.projectId);
+  const [rawView, setRawView, rawLoaded] = useProjectViewFlag("raw", choreo.projectId);
+  const [straightPaths, setStraightPaths, straightLoaded] = useProjectViewFlag("straight", choreo.projectId);
+  // 「完整路线」（2026-12-14 主人拍板「另给一个看整段的开关」）：默认关，只画真正走动的那几秒。
+  // 和其他「怎么看」开关一样按项目记住。
+  const [fullPaths, setFullPaths] = useProjectViewFlag("fullPaths", choreo.projectId);
   const [focusId, setFocusId] = useState<number | null>(null);
   const [videoBodyHeight, setVideoBodyHeight] = useState(0);
   const [gridBox, setGridBox] = useState({ width: 0, height: 0 });
@@ -97,9 +100,19 @@ export default function FormationSyncScreen() {
   // 真实走位：从逐帧识别结果现算；手工项目没有逐帧数据，不出「直线走位」开关，照旧直线。
   const hasFrames = Boolean(run && Array.isArray(run.frames) && run.frames.length > 1);
   const realPaths = hasFrames && !straightPaths;
-  // 轨迹只按存着的队形算一次：切「原始站位」时端点由时间线重新分摊，切「镜像」只在外面翻一层（审查建议 2）。
-  const baseTrajectories = useMemo(() => (realPaths && run ? buildTrajectories(run, storedFormations, choreo.calibration) : undefined),
-    [realPaths, run, storedFormations, choreo.calibration]);
+  // 和「直线走位」互斥（页面保证打开一个就关掉另一个；万一两个都记成开，按直线走位）。
+  const fullPathsOn = realPaths && fullPaths;
+  // 两个都记成开（旧版本、别的页面同时改过）：把「完整路线」落盘改成关，免得之后关掉直线走位时它自己冒出来（审查第 1 轮建议 2）。
+  useEffect(() => { if (straightPaths && fullPaths) setFullPaths(false); }, [straightPaths, fullPaths, setFullPaths]);
+  // 轨迹和时间线用同一套端点（formationsForView 之后的队形）：开「原始站位」时按识别到的站位重算一次，
+  // 缩放、退直线的判断都对着原始站位；不开时就是存着的队形，引用不变不重算。手动改过的队形两边都用你改的。
+  // 切「镜像」只在外面翻一层（审查建议 2）。审查第 1 轮必须改 1：原先固定按标准队形算，切原始站位后
+  // 端点差被线性摊进等待区（站在原地的人漂移），差超过门槛还会把真走位退成直线。
+  // 审查第 2 轮 A7：「原始站位」「直线走位」两个开关都从本机读回来以后才算（读回来之前一律按关，先按标准队形算一遍、
+  // 读到原始站位开再算一遍，或者读到直线走位开就白算了）。打开这页只算一次；读回来之前那一下按直线画。
+  const viewFlagsLoaded = rawLoaded && straightLoaded;
+  const baseTrajectories = useMemo(() => (realPaths && run && viewFlagsLoaded ? buildTrajectories(run, formations, choreo.calibration) : undefined),
+    [realPaths, run, formations, choreo.calibration, viewFlagsLoaded]);
   const trajectories = useMemo(() => (baseTrajectories ? mirrorTrajectories(baseTrajectories, mirrored) : undefined),
     [baseTrajectories, mirrored]);
   // 只看一个人：一览和「跟视频看」共用同一个选择，切页签不清；换项目才清。
@@ -139,7 +152,12 @@ export default function FormationSyncScreen() {
   const speed = editor.playbackSpeed > 0 ? editor.playbackSpeed : 1;
 
   const time = linked ? linkedDisplayTime(editor.currentTime, pendingSeek.current, Date.now()) : stageTime;
-  const moment = useMemo(() => stageAtTime(timeline, time, trajectories), [timeline, time, trajectories]);
+  // 一览页签固定按默认（只画真正走动的那几秒）。
+  const fullPathsShown = fullPathsOn && tab === "sync";
+  const moment = useMemo(() => stageAtTime(timeline, time, trajectories, { fullPaths: fullPathsShown }),
+    [timeline, time, trajectories, fullPathsShown]);
+  // 这支舞里所有出现过的人：没设颜色的人取走位颜色时跳过其中手动选用的颜色。
+  const allDancers = useMemo(() => timeline.flatMap((block) => block.dancers), [timeline]);
 
   useEffect(() => {
     if (linked || !stagePlaying) return undefined;
@@ -308,7 +326,7 @@ export default function FormationSyncScreen() {
           ) : null}
           <View style={styles.sideTrack}>
             <FormationTrack label={tx("视频时间条")} timeline={timeline} duration={duration} time={editor.currentTime}
-              onSeek={videoPlayable ? seekVideo : undefined} trajectories={trajectories} />
+              onSeek={videoPlayable ? seekVideo : undefined} trajectories={trajectories} fullPaths={fullPathsShown} />
           </View>
         </View>
       ) : null}
@@ -335,27 +353,35 @@ export default function FormationSyncScreen() {
       {relinkButton}
     </View>
   ) : null;
-  // 顶栏 / 菜单里的"怎么看"开关（设计稿第四节）。一览页签不出「直线走位」；没有的东西不出开关。
-  const viewToggles: Array<{ key: string; label: string; on: boolean; set: (on: boolean) => void; icon: "columns" | "layers" | "minus"; a11yOn: string; a11yOff: string }> = [
+  // 「直线走位」和「完整路线」互斥：打开一个就关掉另一个，两个开关都一直显示（设计稿 21 审稿：不把另一个藏起来）。
+  const setStraight = (on: boolean) => { setStraightPaths(on); if (on) setFullPaths(false); };
+  const setFull = (on: boolean) => { setFullPaths(on); if (on) setStraightPaths(false); };
+  // 顶栏 / 菜单里的"怎么看"开关（设计稿第四节）。一览页签不出「直线走位」「完整路线」；没有的东西不出开关。
+  const viewToggles: Array<{ key: string; label: string; on: boolean; set: (on: boolean) => void; icon: "columns" | "layers" | "minus" | "activity"; a11yOn: string; a11yOff: string }> = [
     { key: "mirror", label: tx("镜像"), on: mirrored, set: setMirrored, icon: "columns",
       a11yOn: tx("镜像已打开：视频和队形左右翻转，点一下恢复"), a11yOff: tx("镜像已关闭：点一下把视频和队形一起左右翻转") },
     ...(hasRaw ? [{ key: "raw", label: tx("原始站位"), on: showRaw, set: setRawView, icon: "layers" as const,
       a11yOn: tx("原始站位已打开：正在显示识别到的原始站位，点一下切回标准队形"),
       a11yOff: tx("原始站位已关闭：正在显示标准队形，点一下看识别到的原始站位") }] : []),
-    ...(hasFrames && tab === "sync" ? [{ key: "straight", label: tx("直线走位"), on: straightPaths, set: setStraightPaths, icon: "minus" as const,
+    ...(hasFrames && tab === "sync" ? [{ key: "straight", label: tx("直线走位"), on: straightPaths, set: setStraight, icon: "minus" as const,
       a11yOn: tx("直线走位已打开：正在用直线显示走位，点一下切回实际走位"),
-      a11yOff: tx("直线走位已关闭：正在显示视频里的实际走位，点一下换成直线") }] : []),
+      a11yOff: tx("直线走位已关闭：正在显示视频里的实际走位，点一下换成直线") },
+    { key: "full", label: tx("完整路线"), on: fullPathsOn, set: setFull, icon: "activity" as const,
+      a11yOn: tx("完整路线已打开：正在显示两个队形之间的全部路线，点一下只看换位过程"),
+      a11yOff: tx("完整路线已关闭：只显示换位过程的路线，点一下看两个队形之间的全部路线") }] : []),
   ];
-  const badges = [
-    ...(mirrored ? [tx("镜像")] : []),
-    ...(showRaw ? [tx("原始站位")] : []),
-    ...(hasFrames && straightPaths && tab === "sync" ? [tx("直线走位")] : []),
+  // 舞台角上标出开着的开关；「直线走位」「完整路线」只管同步页签，一览里不标。
+  const badges: Array<{ key: string; label: string }> = [
+    ...(mirrored ? [{ key: "mirror", label: tx("镜像") }] : []),
+    ...(showRaw ? [{ key: "raw", label: tx("原始站位") }] : []),
+    ...(hasFrames && straightPaths && tab === "sync" ? [{ key: "straight", label: tx("直线走位") }] : []),
+    ...(fullPathsShown ? [{ key: "full", label: tx("完整路线") }] : []),
   ];
   const stageHalf = (
     <View style={styles.half}>
       <View style={styles.captionRow}>
         <Text accessibilityLiveRegion="polite" numberOfLines={2}
-          style={[styles.caption, styles.captionFlex, moment.phase !== "hold" && moment.phase !== "move" && styles.captionQuiet]}>
+          style={[styles.caption, styles.captionFlex, !["hold", "move", "pre", "arrived"].includes(moment.phase) && styles.captionQuiet]}>
           {describeMoment(moment)}
         </Text>
         {/* 还没到第一个队形（开场前）时改的是第 1 个。 */}
@@ -369,11 +395,11 @@ export default function FormationSyncScreen() {
       </View>
       {/* 舞台按父容器大小取边长（stageFit 是 flex: 1）：外面这层必须撑满，否则高度为 0、舞台整个不画（2026-11-28 起的 bug，主人 2026-12-01 在 iPad 上发现）。 */}
       <View testID="sync-stage-wrap" style={styles.stageWrap}>
-        <FormationMotionStage moment={moment} time={time} focusId={focusId} onFocus={setFocusId} />
-        {/* 开关收进 … 菜单以后容易忘：开着的在舞台角上并排标一下。 */}
+        <FormationMotionStage moment={moment} time={time} focusId={focusId} onFocus={setFocusId} allDancers={allDancers} />
+        {/* 开关收进 … 菜单以后容易忘：开着的在舞台角上并排标一下；放不下就换行，不伸到右上角「只看 X 号 ×」那里。 */}
         {badges.length > 0 ? (
-          <View pointerEvents="none" style={styles.badgeRow}>
-            {badges.map((label) => <View key={label} style={styles.mirrorBadge}><Text style={styles.mirrorBadgeText}>{label}</Text></View>)}
+          <View testID="sync-badge-row" pointerEvents="none" style={styles.badgeRow}>
+            {badges.map((badge) => <View key={badge.key} style={styles.mirrorBadge}><Text style={styles.mirrorBadgeText}>{badge.label}</Text></View>)}
           </View>
         ) : null}
       </View>
@@ -382,10 +408,10 @@ export default function FormationSyncScreen() {
           <ScrollView style={styles.helpScroll}>
             <Text style={styles.note}>
               {hasFrames
-                ? tx("识别出的常见队形会自动整理成标准队形（左右对称、间距相等、在舞台正中），手动改过的和自由队形保持原样；打开「原始站位」看识别到的原始站位。走位线是视频里每个人实际走的路：实线是看到的，虚线是被挡住时补的或不太确定的；点舞者只看他的线，点空白恢复。打开「直线走位」看简化的直线。「镜像」把视频和队形一起左右翻转。这些开关只改显示，这个项目会记住你的选择。")
+                ? tx("识别出的常见队形会自动整理成标准队形（左右对称、间距相等、在舞台正中），手动改过的和自由队形保持原样；打开「原始站位」看识别到的原始站位。走位线是视频里每个人实际走的路：实线是看到的，虚线是被挡住时补的或不太确定的；点舞者只看他的线，点空白恢复。默认只画换位过程；想看原地那段的路线，打开「完整路线」；走位线颜色按舞者编号区分，和圆点外的细圈同色。打开「直线走位」看简化的直线。「镜像」把视频和队形一起左右翻转。这些开关只改显示，这个项目会记住你的选择。")
                 : tx("队形之间的移动是按两个队形的站位算出来的直线走位（虚线是路径，带编号的空心圆是要去的位置），不是视频里每一步的实际轨迹。换位只画在下一个队形站定前的最后几秒；更早的空档里没有识别到站定的队形，舞台停在上一个队形。「镜像」把视频和队形一起左右翻转，像对着镜子跟跳；只改变显示，不改队形，这个项目会记住你的选择。")}
             </Text>
-            <FormationLegend timeline={timeline} realPaths={realPaths} />
+            <FormationLegend timeline={timeline} realPaths={realPaths} fullPaths={fullPathsShown} trajectories={trajectories} />
           </ScrollView>
           <Pressable accessibilityRole="button" accessibilityLabel={tx("收起说明")} onPress={() => setShowHelp(false)}
             style={({ pressed }) => [styles.helpClose, pressed && { opacity: 0.7 }]}>
@@ -476,7 +502,8 @@ export default function FormationSyncScreen() {
             <View style={styles.sideRow}>
               {hasVideoSource && !linked ? <Text style={styles.sideTag}>{tx("队形")}</Text> : null}
               <View style={styles.sideTrack}>
-                <FormationTrack label={tx("队形时间条")} timeline={timeline} duration={duration} time={time} onSeek={seek} onStep={step} trajectories={trajectories} />
+                <FormationTrack label={tx("队形时间条")} timeline={timeline} duration={duration} time={time} onSeek={seek} onStep={step}
+                  trajectories={trajectories} fullPaths={fullPathsShown} />
               </View>
             </View>
             <View style={styles.transport}>
@@ -561,11 +588,11 @@ export default function FormationSyncScreen() {
               ))}
             </ScrollView>
           ) : null}
-          {badges.length > 0 ? <View style={styles.badgeInline}>{badges.filter((label) => label !== tx("直线走位")).map((label) => (
-            <View key={label} style={styles.mirrorBadge}><Text style={styles.mirrorBadgeText}>{label}</Text></View>))}</View> : null}
+          {badges.length > 0 ? <View style={styles.badgeInline}>{badges.filter((badge) => badge.key !== "straight" && badge.key !== "full").map((badge) => (
+            <View key={badge.key} style={styles.mirrorBadge}><Text style={styles.mirrorBadgeText}>{badge.label}</Text></View>))}</View> : null}
           <FormationTrack label={tx("整支舞的时间条")} timeline={timeline} duration={duration} time={time} onSeek={seek} onStep={step} tall
             trajectories={trajectories} />
-          {showHelp || timeline.length === 0 ? null : <FormationLegend timeline={timeline} realPaths={realPaths} />}
+          {showHelp || timeline.length === 0 ? null : <FormationLegend timeline={timeline} realPaths={realPaths} trajectories={trajectories} />}
           {showHelp ? (
             <View style={styles.helpInline}>
               <Text style={styles.note}>
@@ -573,7 +600,7 @@ export default function FormationSyncScreen() {
                   ? tx("时间条上方的数字是队形编号，点一张小图跟视频看。打开「镜像」或「原始站位」时，小图也跟着变。")
                   : tx("时间条上方的数字是队形编号，点一张小图跟视频看。打开「镜像」时，小图也跟着变。")}
               </Text>
-              <FormationLegend timeline={timeline} realPaths={realPaths} />
+              <FormationLegend timeline={timeline} realPaths={realPaths} trajectories={trajectories} />
             </View>
           ) : null}
           {timeline.length === 0 ? <Text style={styles.note}>{tx("还没有队形。先在上一页识别或自己摆。")}</Text> : null}
@@ -584,12 +611,20 @@ export default function FormationSyncScreen() {
                 accessibilityLabel={tx("{0}，{1}{2}，点一下跟视频看", block.name, formatTimeRange(block.start, block.end), block.needsReview ? "，待确认" : "") +
                   (cardNotes[index] ? `，${cardNotes[index]}` : "")}
                 style={({ pressed }) => [styles.card, cardWidth > 0 ? { width: cardWidth } : styles.cardUnmeasured,
-                  moment.block?.formationId === block.formationId && moment.phase === "hold" && styles.cardCurrent, pressed && styles.pressed]}
+                  moment.block?.formationId === block.formationId && (moment.phase === "hold" || moment.phase === "arrived") && styles.cardCurrent, pressed && styles.pressed]}
                 onPress={() => openBlock(block)}>
                 <MiniFormationStage dancers={block.dancers} previous={index > 0 ? timeline[index - 1].dancers : undefined} focusId={focusId} />
-                <Text numberOfLines={1} style={[styles.cardName, layout.width >= 700 && styles.cardTextWide, block.needsReview && styles.cardNameReview]}>
-                  {block.name.replace(/^队形 (?=\d+ · )/, "")}{block.needsReview ? " ?" : ""}
-                </Text>
+                {/* 收尾 F5：名字单独截断，待确认的「?」放在旁边另一段字里，名字再长也看得见（「2-1-2（前后错开）」在手机竖屏 3 列时放不下）。 */}
+                <View style={styles.cardNameRow}>
+                  <Text numberOfLines={1} style={[styles.cardName, styles.cardNameText, layout.width >= 700 && styles.cardTextWide, block.needsReview && styles.cardNameReview]}>
+                    {block.name.replace(/^队形 (?=\d+ · )/, "")}
+                  </Text>
+                  {block.needsReview ? (
+                    <Text testID={`score-card-review-${block.index}`} style={[styles.cardName, styles.cardReviewMark, layout.width >= 700 && styles.cardTextWide, styles.cardNameReview]}>
+                      {" ?"}
+                    </Text>
+                  ) : null}
+                </View>
                 <Text numberOfLines={1} style={[styles.cardTime, layout.width >= 700 && styles.cardTextWide]}>
                   {columns >= 5 ? formatTime(block.start) : formatTimeRange(block.start, block.end)}
                 </Text>
@@ -613,7 +648,8 @@ const styles = StyleSheet.create({
   menuRow: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: STUDIO_SPACE.xs, paddingHorizontal: STUDIO_SPACE.sm },
   menuRowText: { flex: 1, color: STUDIO_COLORS.muted, fontSize: 14, fontWeight: "700" },
   menuRowState: { color: STUDIO_COLORS.muted, fontSize: 12, fontWeight: "700" },
-  badgeRow: { position: "absolute", top: 6, left: 6, flexDirection: "row", gap: 4 },
+  // 最多占舞台宽度的六成、放不下就换行：右上角留给「只看 X 号 ×」（FormationMotionStage 的 focusChip），两者不重叠。
+  badgeRow: { position: "absolute", top: 6, left: 6, maxWidth: "60%", flexDirection: "row", flexWrap: "wrap", gap: 4 },
   badgeInline: { flexDirection: "row", gap: 4 },
   captionRow: { flexDirection: "row", alignItems: "center", gap: STUDIO_SPACE.xs },
   captionFlex: { flex: 1, minWidth: 0 },
@@ -798,6 +834,10 @@ const styles = StyleSheet.create({
   cardCurrent: { borderColor: STUDIO_COLORS.accent },
   cardName: { paddingHorizontal: 3, color: STUDIO_COLORS.text, fontSize: STUDIO_TYPE.caption, lineHeight: 16, fontWeight: "800" },
   cardNameReview: { color: STUDIO_COLORS.warning },
+  // 名字一行：名字可以缩、截断；「?」不缩（收尾 F5）。左右留白挪到这一行上。
+  cardNameRow: { flexDirection: "row", alignItems: "center", paddingHorizontal: 3 },
+  cardNameText: { flexShrink: 1, paddingHorizontal: 0 },
+  cardReviewMark: { flexShrink: 0, paddingHorizontal: 0 },
   // 平板上看的距离远：卡片下面两行字放大（两行仍是 30 高，和卡片排版预留的一致）。
   cardTextWide: { fontSize: 12, lineHeight: 15 },
   cardTime: { paddingHorizontal: 3, color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, lineHeight: 16, fontWeight: "700" },

@@ -6,6 +6,7 @@ import { makeSamples, zScore } from "./appearance";
 import type { AppearanceContext } from "./appearance";
 import { mergeSamples } from "./combo";
 import { percentile } from "./numeric";
+import type { AnchorInfo } from "./anchors";
 import type { AnchorClickSet } from "./pipeline";
 import { resolveAnchors } from "./pipeline";
 import type { IdentityVideo } from "./prepare";
@@ -65,19 +66,21 @@ export interface SeparabilityResult {
 }
 
 /**
- * calib.py part 2: query = a dancer's clean samples within +-2 s of one anchor
- * (on the clicked tracklet), galleries = every dancer's samples at the other
- * anchors; margin = z(own gallery) - max z(other galleries).
+ * Leave-one-anchor-out clothing separability computed directly from already-resolved anchors.
+ * Shared by `clothingSeparability` (precheck) and `mergeColourFallback` (video-level S gate).
  */
-export function clothingSeparability(video: IdentityVideo, K: number, clicks: AnchorClickSet[]): SeparabilityResult {
+export function separabilityFromAnchors(
+  video: IdentityVideo,
+  numbers: number[],
+  anchors: AnchorInfo[],
+): SeparabilityResult {
   const ctx = video as AppearanceContext;
-  const anchors = resolveAnchors(video, clicks, K);
-  const numbers: number[] = [];
-  for (let d = 1; d <= K; d += 1) numbers.push(d);
   const entries: { anchor: number; dancer: number; refs: Int32Array }[] = [];
   anchors.forEach((anchor, i) => {
     for (const [det, dancer] of anchor.labels) {
-      const rows = video.tracklets[video.trackletOf[det]];
+      const tl = video.trackletOf[det];
+      if (tl < 0) continue;
+      const rows = video.tracklets[tl];
       const refs = rows.filter((g) => Math.abs(video.pts[video.detPos[g]] - anchor.time) <= PRECHECK_QUERY_RADIUS_S + 1e-9);
       entries.push({ anchor: i, dancer, refs });
     }
@@ -102,4 +105,16 @@ export function clothingSeparability(video: IdentityVideo, K: number, clicks: An
     margins.push(zSelf - (best as number));
   }
   return { S: margins.length ? percentile(margins, 10) : null, margins };
+}
+
+/**
+ * calib.py part 2: query = a dancer's clean samples within +-2 s of one anchor
+ * (on the clicked tracklet), galleries = every dancer's samples at the other
+ * anchors; margin = z(own gallery) - max z(other galleries).
+ */
+export function clothingSeparability(video: IdentityVideo, K: number, clicks: AnchorClickSet[]): SeparabilityResult {
+  const anchors = resolveAnchors(video, clicks, K);
+  const numbers: number[] = [];
+  for (let d = 1; d <= K; d += 1) numbers.push(d);
+  return separabilityFromAnchors(video, numbers, anchors);
 }

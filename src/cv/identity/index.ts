@@ -8,17 +8,19 @@
 import { SLACK, gridPts, nearestFramePos, selectAnchorTimesFrom } from "./anchors";
 import { makeSamples, zScore } from "./appearance";
 import type { AppearanceContext } from "./appearance";
-import { mergeSamples } from "./combo";
-import { clothingSeparability, precheckProxies } from "./precheck";
+import { drain, mergeSamples } from "./combo";
+import { resolveFeaturePath, runFeaturePathSteps } from "./featurePath";
+import type { FeaturePathParams, FeaturePathRun } from "./featurePath";
+import { PRECHECK_MIN_PAIRS, clothingSeparability, precheckProxies, separabilityFromAnchors } from "./precheck";
 import { eventsWithDancers, inferredMergeTimes } from "./crowding";
-import { prepareVideo, runFrozen, runFrozenSteps } from "./pipeline";
+import { prepareVideo, runFrozen, runFrozenSteps, unifyVideo } from "./pipeline";
 import type { FrozenResult } from "./pipeline";
 import type { AssignmentOptions } from "./ilp";
 import { IDENTITY_DEFAULTS, mainModelParams } from "./prepare";
-import type { IdentityParams, IdentityRawFrame, IdentityVideo, TrackingMode } from "./prepare";
+import type { AppearanceModeOption, IdentityParams, IdentityRawFrame, IdentityVideo, TrackingMode } from "./prepare";
 
-export { DEFAULT_TRACKING_MODE, HIST_BINS, HIST_REGIONS, IDENTITY_DEFAULTS, MAIN_MODEL_DEFAULTS, MAIN_MODEL_MOTION, mainModelParams } from "./prepare";
-export type { TrackingMode } from "./prepare";
+export { DEFAULT_FUSED_ALPHA, DEFAULT_TRACKING_MODE, HIST_BINS, HIST_REGIONS, IDENTITY_DEFAULTS, MAIN_MODEL_DEFAULTS, MAIN_MODEL_MOTION, mainModelParams } from "./prepare";
+export type { AppearanceMode, AppearanceModeOption, TrackingMode } from "./prepare";
 export type { MotionLinkParams } from "./prepare";
 export { TRACKER_DEFAULTS } from "./tracker";
 export type { TrackMergeEvent, TrackerParams } from "./tracker";
@@ -28,6 +30,10 @@ export { RECLAIM_DEFAULTS } from "./secondClaim";
 export { CUT_DEFAULTS } from "./combo";
 export { ANCHOR_COUNT, ANCHOR_MIN_GAP_S } from "./anchors";
 export type { FrozenResult } from "./pipeline";
+export { FEATURE_PATH_DEFAULTS } from "./featurePath";
+export type { FeaturePathParams } from "./featurePath";
+export { SAMPLE_PLAN_DEFAULTS, planAppearanceSamples } from "./samplePlan";
+export type { AppearanceSamplePlan, SamplePlanParams } from "./samplePlan";
 
 /**
  * Prepare detections (score >= 0.3, NMS 0.7), build tracklets and calibrate colour similarity.
@@ -36,24 +42,33 @@ export type { FrozenResult } from "./pipeline";
  * the pipeline takes its existing "no descriptor" path: no appearance z-scores, stitching by
  * motion only, no appearance assignment / residual-appearance rule, calibration falls back and
  * the precheck's clothing separability S is not computable. Default true (the frozen design).
+ *
+ * 派活单 D：检测带外观特征向量（IdentityRawDetection.embedding）时，外观自动改用特征余弦（osnet 模式）；
+ * `appearance` 可强制 "colour" / "fused"。`colourCues: false` 同时丢掉特征（主模型只看位置和动作）。
+ * 不带特征、不传 `appearance` 时与以前完全一样。
  */
 export function prepareIdentityVideo(
   frames: IdentityRawFrame[],
   imageSize: { width: number; height: number },
-  options?: { hz?: number; colourCues?: boolean; tracking?: TrackingMode; params?: IdentityParams },
+  options?: { hz?: number; colourCues?: boolean; tracking?: TrackingMode; params?: IdentityParams; appearance?: AppearanceModeOption },
 ): IdentityVideo {
   const mainModel = options?.colourCues === false;
   const input = mainModel ? withoutColour(frames) : frames;
   // 不用颜色时就是主模型，按 tracking 选跟踪方式（见 mainModelParams）；用颜色时保持冻结设计不变。
-  const params = options?.params ?? (mainModel ? mainModelParams(options?.tracking) : IDENTITY_DEFAULTS);
+  let params = options?.params ?? (mainModel ? mainModelParams(options?.tracking) : IDENTITY_DEFAULTS);
+  if (options?.appearance && !mainModel) params = { ...params, appearance: options.appearance };
   return prepareVideo(input, imageSize, options?.hz ?? 10, params);
 }
 
-/** Copy of the frames with every colour descriptor removed (boxes and scores unchanged). */
+/** Copy of the frames with every colour descriptor (and appearance embedding) removed (boxes and scores unchanged). */
 export function withoutColour(frames: IdentityRawFrame[]): IdentityRawFrame[] {
   return frames.map((frame) => ({
     ...frame,
-    detections: frame.detections.map((detection) => ({ ...detection, hist: null, valid: null })),
+    detections: frame.detections.map((detection) => {
+      if (detection.embedding === undefined) return { ...detection, hist: null, valid: null };
+      const { embedding: _dropped, ...rest } = detection;
+      return { ...rest, hist: null, valid: null };
+    }),
   }));
 }
 
@@ -104,6 +119,8 @@ export interface IdentityLabel {
    * 这个号经过的并框事件时刻（秒）：经过两人 / 多人挤成一团之后靠单侧点名传播或规则 1、2 推断出来、
    * 到下一次点名前没被另一侧点名证实的号才有（把握度记 0.8，见 identityFrames.INFERRED_IDENTITY_CONFIDENCE）。
    * 没有 = 点名直接传播且没经过并框事件（把握度 1）。
+   * 或（派活单 E 的特征路径）：整段外观对这个号存疑（原子段余量落在存疑区间），或同一时段有一段被外观否决后没人接手、
+   * 而它更像的正是这个号——这时值是那个原子段的开始时刻。
    */
   mergeTime?: number;
 }
@@ -140,8 +157,13 @@ export interface RunIdentityOptions {
    * prepared with `colourCues: false` (the main model: position / motion only), and this is the
    * same detections prepared with colour. The colour run is used only for detections the main
    * model left without a number, see mergeColourFallback.
+   *
+   * 派活单 E：这份 video 的外观是特征向量（appearanceMode === "osnet"）时改走特征路径（featurePath.ts）：
+   * 外观直接跑在 `video` 的跟踪段上一遍解完，不再跑两遍、不调 mergeColourFallback。颜色 / fused 模式不变。
    */
   colourFallback?: IdentityVideo;
+  /** 特征路径的开关和门槛（测试和评测工具用；App 不传，用 FEATURE_PATH_DEFAULTS）。 */
+  featurePath?: Partial<FeaturePathParams>;
 }
 
 export interface ColourCorrectionParams {
@@ -151,23 +173,38 @@ export interface ColourCorrectionParams {
   minZ: number;
   /** 矛盾子段对颜色方相对主模型方的 z 分领先余量（zColour - zMain >= minMargin）。 */
   minMargin: number;
-  /** 颜色补空片段（appearance）自身的最低次优余量 z(assigned) - max z(other)，低于此值说明外观更像别人、拒绝补空。 */
+  /** 颜色补空片段（非 hard 来源）自身的最低次优余量 z(assigned) - max z(other)，低于此值说明外观更像别人、拒绝补空。 */
   minFallbackMargin: number;
+  /**
+   * 视频级服装可分度 S 门禁（仅当可比对数 ≥ PRECHECK_MIN_PAIRS 且 S 可算时生效）：
+   * S < minSeparabilityForCorrection 时服装整体不可分，禁止颜色切开主模型；
+   * 补空余量门槛按视频级混淆幅度 (-S) 连续抬高：min(lowSeparabilityFallbackMarginCap, -S * lowSeparabilityMarginScale)。
+   */
+  minSeparabilityForCorrection: number;
+  /** 低可分度视频（S < 0）上，补空余量门槛随 -S 缩放的比例（与 S 同属 z 分余量量纲）。 */
+  lowSeparabilityMarginScale: number;
+  /** 低可分度视频上补空余量门槛上限。 */
+  lowSeparabilityFallbackMarginCap: number;
 }
 
 /**
- * 颜色纠错的保守标定参数（基于研究开发集 6 段标定）：
- * - studio-06/08/10 上所有颜色判对而主模型判错的矛盾子段（samples >= 3）：zColour ∈ [0.47, 1.08]，margin ∈ [+0.55, +1.16]；
- * - studio-08 上主模型判对而颜色判错的矛盾子段（cpid 90/95，共 13 个真值格）：margin ∈ [-0.24, -0.20]；
- * - 取 minSamples = 3、minZ = 0.45、minMargin = 0.50，落在 [-0.20, +0.55] 宽间隔中，开发集上 0 误改；
- * - minFallbackMargin = -0.10：过滤 ILP 因排他约束硬塞给外观更像其他舞者（差距 > 0.10）的弱补空片段，
- *   studio-06 错认再降 7 格且正确率保持高于基线。
+ * 颜色纠错的保守标定参数（2026-12-15 派活单 A 收紧）：
+ * - minSamples = 3、minZ = 0.45、minMargin = 0.50；
+ * - minFallbackMargin = -0.05：非 hard 的颜色补空片段（含 appearance、rule1/2/3）同样校验余量，
+ *   保留可分视频（如 studio-08 S=0.23）的合理补空，同时挡住明显更像他人的误补；
+ * - minSeparabilityForCorrection = 0.05：视频级 S < 0.05 时禁止颜色切开主模型；
+ * - lowSeparabilityMarginScale = 0.5、lowSeparabilityFallbackMarginCap = 0.35：
+ *   当 S < 0 时按同量纲的混淆幅度 (-S × 0.5) 连续抬高补空余量门槛（如 S=-0.12→0.06 保留大部分可分舞者，
+ *   S=-0.35→0.175、S=-0.81→0.35 挡住同款/倒挂错补）。
  */
 export const COLOUR_CORRECTION_DEFAULTS: Readonly<ColourCorrectionParams> = Object.freeze({
   minSamples: 3,
   minZ: 0.45,
   minMargin: 0.50,
-  minFallbackMargin: -0.10,
+  minFallbackMargin: -0.05,
+  minSeparabilityForCorrection: 0.05,
+  lowSeparabilityMarginScale: 0.5,
+  lowSeparabilityFallbackMarginCap: 0.35,
 });
 
 export interface MergeColourResult {
@@ -209,16 +246,26 @@ export function mergeColourFallback(
     }
   }
 
-  // 2) 从颜色模型的锚点种子构建每位舞者的颜色参考库
+  // 2) 从颜色模型的锚点种子构建每位舞者的颜色参考库，并按视频级服装可分度 S 设门禁
   const galleries = new Map<number, Int32Array>();
   for (const [dancer, lists] of colour.final.seeds) {
     if (lists.length > 0) galleries.set(dancer, mergeSamples(ctx, lists));
   }
-  const canCorrect = galleries.size >= 2;
+  const sep = separabilityFromAnchors(colourVideo, colour.numbers, colour.anchors);
+  const lowSeparability = sep.margins.length >= PRECHECK_MIN_PAIRS &&
+    sep.S !== null &&
+    sep.S < params.minSeparabilityForCorrection;
+  const canCorrect = galleries.size >= 2 && !lowSeparability;
   // 若视频级颜色标定因片段过少退回默认标定，抬高余量门槛到至少 1.0（相同服装余量为 0，不会误改）
   const effectiveMinMargin = colourVideo.calibration.source === "video"
     ? params.minMargin
     : Math.max(params.minMargin, 1.0);
+  const effectiveFallbackMargin = lowSeparability && sep.S !== null && sep.S < 0
+    ? Math.max(
+      params.minFallbackMargin,
+      Math.min(params.lowSeparabilityFallbackMarginCap, -sep.S * params.lowSeparabilityMarginScale),
+    )
+    : params.minFallbackMargin;
 
   // 3) 索引主模型当前结果与颜色帧里的全局检测下标（用于同帧一号矛盾时比较两框颜色）
   const mainOf = new Map<number, IdentityLabel>();
@@ -236,18 +283,39 @@ export function mergeColourFallback(
   const numCount = colour.numbers.length;
   const numberIndexOf = new Map<number, number>();
   colour.numbers.forEach((d, idx) => numberIndexOf.set(d, idx));
-  const appearanceFallbackMargin = (pid: number, dancer: number): number | null => {
-    if (colour.final.source.get(pid) !== "appearance") return null;
-    const c = candIndexOfPid.get(pid);
-    const k = numberIndexOf.get(dancer);
-    if (c === undefined || k === undefined || numCount < 2) return null;
-    const zSelf = colour.final.Z[c * numCount + k];
-    if (Number.isNaN(zSelf)) return null;
+  const fallbackPieceMargin = (pid: number, dancer: number, gs: number[]): number | null => {
+    const src = colour.final.source.get(pid);
+    // 点名直接硬传播（hard / propagation）直接放行；非 hard 来源（appearance / rule1 / rule2 / rule3）一律校验外观余量
+    if (src === "hard" || src === "propagation") return null;
+    if (src === "appearance") {
+      const c = candIndexOfPid.get(pid);
+      const k = numberIndexOf.get(dancer);
+      if (c !== undefined && k !== undefined && numCount >= 2) {
+        const zSelf = colour.final.Z[c * numCount + k];
+        if (!Number.isNaN(zSelf)) {
+          let bestOther = -Infinity;
+          for (let o = 0; o < numCount; o += 1) {
+            if (o === k) continue;
+            const z = colour.final.Z[c * numCount + o];
+            if (!Number.isNaN(z) && z > bestOther) bestOther = z;
+          }
+          if (Number.isFinite(bestOther)) return zSelf - bestOther;
+        }
+      }
+    }
+    // 非 appearance 来源（如颜色支路 rule1/rule2/rule3 或低 S 下的 hard）不再跳过余量检查：直接按该片段样本查各舞者库 z 分
+    if (galleries.size < 2) return null;
+    const ownGal = galleries.get(dancer);
+    if (!ownGal) return null;
+    const samples = makeSamples(ctx, gs, colourVideo.params.sampleMax);
+    if (samples.length < params.minSamples) return null;
+    const zSelf = zScore(ctx, samples, ownGal);
+    if (zSelf === null) return null;
     let bestOther = -Infinity;
-    for (let o = 0; o < numCount; o += 1) {
-      if (o === k) continue;
-      const z = colour.final.Z[c * numCount + o];
-      if (!Number.isNaN(z) && z > bestOther) bestOther = z;
+    for (const [other, gal] of galleries) {
+      if (other === dancer) continue;
+      const z = zScore(ctx, samples, gal);
+      if (z !== null && z > bestOther) bestOther = z;
     }
     return Number.isFinite(bestOther) ? zSelf - bestOther : null;
   };
@@ -496,8 +564,14 @@ export function mergeColourFallback(
   //      否则若冲突仅发生在边界短重叠（≤ SLACK = 0.5s），只跳过冲突帧、补齐干净部分；
   //      其余整段拒绝，维持保守边界。
   for (const piece of plainPieces) {
-    const fbMargin = appearanceFallbackMargin(piece.pid, piece.dancer);
-    if (fbMargin !== null && fbMargin < params.minFallbackMargin - 1e-9) {
+    const src = colour.final.source.get(piece.pid);
+    const fbMargin = fallbackPieceMargin(piece.pid, piece.dancer, piece.gs);
+    if (fbMargin !== null && fbMargin < effectiveFallbackMargin - 1e-9) {
+      rejectedPieces += 1;
+      continue;
+    }
+    // 低可分度视频上，非 hard 颜色片段若连足够干净颜色样本都凑不齐，也不盲补
+    if (lowSeparability && src !== "hard" && src !== "propagation" && fbMargin === null) {
       rejectedPieces += 1;
       continue;
     }
@@ -628,8 +702,8 @@ export async function runIdentityAsync(
   options?: RunIdentityOptions,
 ): Promise<IdentityResult | null> {
   let done = 0;
-  const drainAsync = async (target: IdentityVideo): Promise<FrozenResult | null> => {
-    const steps = runFrozenSteps(target, K, clicks, { ilp: options?.ilp });
+  // 写成函数声明而不是带泛型的箭头函数：测试里有按 TSX 转译这个文件的（`<T>(` 会被当成 JSX）。
+  async function drainStepsAsync<T>(steps: Generator<void, T, void>): Promise<T | null> {
     for (let step = steps.next(); ; step = steps.next()) {
       if (step.done) return step.value;
       done += 1;
@@ -637,14 +711,23 @@ export async function runIdentityAsync(
       await control.pause();
       if (control.isCurrent && !control.isCurrent()) return null;
     }
-  };
+  }
+  const drainAsync = (target: IdentityVideo): Promise<FrozenResult | null> =>
+    drainStepsAsync(runFrozenSteps(target, K, clicks, { ilp: options?.ilp }));
+  const fp = resolveFeaturePath(options?.featurePath);
+  const feature = featurePathVideo(video, options, fp);
+  if (feature.unified) {
+    const run = await drainStepsAsync(runFeaturePathSteps(feature.unified, K, clicks, fp, { ilp: options?.ilp }));
+    if (!run) return null;
+    return finishFeaturePath(feature.unified, run, options?.debug === true);
+  }
   const mainRun = await drainAsync(video);
   if (!mainRun) return null;
   const main = toIdentityResult(video, mainRun, options?.debug === true);
   if (!options?.colourFallback) return main;
   const colourRun = await drainAsync(options.colourFallback);
   if (!colourRun) return null;
-  return withColourFallback(main, options.colourFallback, colourRun);
+  return withFeatureFallbackStat(withColourFallback(main, options.colourFallback, colourRun), feature.fallback);
 }
 
 export function runIdentity(
@@ -653,14 +736,79 @@ export function runIdentity(
   clicks: AnchorClicks[],
   options?: RunIdentityOptions,
 ): IdentityResult {
+  const fp = resolveFeaturePath(options?.featurePath);
+  const feature = featurePathVideo(video, options, fp);
+  if (feature.unified) {
+    const run = drain(runFeaturePathSteps(feature.unified, K, clicks, fp, { ilp: options?.ilp }));
+    return finishFeaturePath(feature.unified, run, options?.debug === true);
+  }
   const result = runFrozen(video, K, clicks, { ilp: options?.ilp });
   const main = toIdentityResult(video, result, options?.debug === true);
   if (!options?.colourFallback) return main;
   const colourRun = runFrozen(options.colourFallback, K, clicks, { ilp: options?.ilp });
-  return withColourFallback(main, options.colourFallback, colourRun);
+  return withFeatureFallbackStat(withColourFallback(main, options.colourFallback, colourRun), feature.fallback);
 }
 
-export function toIdentityResult(video: IdentityVideo, result: FrozenResult, debug = false): IdentityResult {
+/**
+ * 特征路径用哪份 video（派活单 E）。只有外观 video 是 osnet 模式且开关开着才统一分段；
+ * 统一不了时退回旧路径，fallback 记原因：1 = 两份 video 的检测对不上，2 = 外观标定退回了备用值（样本太少）。
+ * 不传外观 video、颜色 / fused 模式：unified = null、fallback = 0，后面走的就是原来的代码。
+ */
+function featurePathVideo(
+  video: IdentityVideo,
+  options: RunIdentityOptions | undefined,
+  fp: FeaturePathParams,
+): { unified: IdentityVideo | null; fallback: number } {
+  const appearance = options?.colourFallback;
+  if (!appearance || !fp.unified || appearance.appearanceMode !== "osnet") return { unified: null, fallback: 0 };
+  const unified = unifyVideo(video, appearance);
+  if (!unified) return { unified: null, fallback: 1 };
+  if (unified.calibration.source !== "video") return { unified: null, fallback: 2 };
+  return { unified, fallback: 0 };
+}
+
+function withFeatureFallbackStat(result: IdentityResult, fallback: number): IdentityResult {
+  return fallback ? { ...result, stats: { ...result.stats, featurePathFallback: fallback } } : result;
+}
+
+/** 特征路径的结果 → IdentityResult：余量门去掉的片段不出标签，补上这条路径自己的统计。 */
+function finishFeaturePath(video: IdentityVideo, run: FeaturePathRun, debug: boolean): IdentityResult {
+  const result = toIdentityResult(video, run, debug, true);
+  const stats = result.stats;
+  stats.featurePath = 1;
+  const veto = run.veto;
+  if (veto) {
+    stats.vetoTested = veto.checks.filter((c) => c.verdict === "veto" || c.verdict === "doubt" || c.verdict === "ok").length;
+    stats.vetoCuts = veto.cut;
+    stats.vetoDoubts = veto.doubt;
+    stats.vetoReverted = veto.reverted;
+    stats.vetoUnresolved = veto.unresolved;
+  }
+  const dropped = run.marginDropped;
+  if (dropped) {
+    let removed = 0;
+    if (dropped.size) {
+      const key = (pos: number, det: number) => pos * 65536 + det;
+      const gone = new Set<number>();
+      const { pidOfDet } = run.final.pieces;
+      for (let g = 0; g < video.detectionCount; g += 1) {
+        if (pidOfDet[g] >= 0 && dropped.has(pidOfDet[g])) gone.add(key(video.detPos[g], video.detRawIndex[g]));
+      }
+      result.labels = result.labels.filter((label) => {
+        if (!gone.has(key(label.pos, label.det))) return true;
+        removed += 1;
+        if (label.source === "appearance") stats.labelledAppearance -= 1;
+        else if (label.source === "rule3") stats.labelledRule3 -= 1;
+        return false;
+      });
+      stats.labelledDetections = result.labels.length;
+    }
+    stats.assignMarginDropped = removed;
+  }
+  return result;
+}
+
+export function toIdentityResult(video: IdentityVideo, result: FrozenResult, debug = false, feature = false): IdentityResult {
   const { final } = result;
   const labels: IdentityLabel[] = [];
   const bySource: Record<string, number> = { hard: 0, appearance: 0, rule1: 0, rule2: 0, rule3: 0 };
@@ -674,8 +822,23 @@ export function toIdentityResult(video: IdentityVideo, result: FrozenResult, deb
   const tracklets = result.tracklets ?? video.tracklets;
   const trackletOf = result.trackletOf ?? video.trackletOf;
   const dancerEvents = eventsWithDancers(video, result.mergeEvents ?? [], dancerOfDet, tracklets, trackletOf);
-  const mergeTimes = inferredMergeTimes(video, result, dancerEvents, dancerOfDet);
+  const mergeTimes = inferredMergeTimes(video, result, dancerEvents, dancerOfDet, undefined, feature);
   let labelledAfterMerge = 0;
+  // 派活单 E（只有特征路径的结果带 veto）：存疑的原子段上仍是原号的硬标签、以及被否决后没人接手的原子段所在帧里
+  // 拿着「它更像的那个号」的标签，都标成没把握（mergeTime = 原子段开始时刻）：把握度 0.8，所在卡待确认，
+  // 这些帧里排除法不会把被否决的号补回去（identityFrames 的 peersConfident）。
+  const doubtOf = new Map<number, { label: number; start: number }>();
+  const hanging: { other: number; p0: number; p1: number; start: number }[] = [];
+  if (result.veto) {
+    for (const c of result.veto.checks) {
+      const refs = result.veto.atoms[c.atom];
+      if (c.verdict === "doubt") for (let i = 0; i < refs.length; i += 1) doubtOf.set(refs[i], c);
+      else if (c.verdict === "veto" && c.after === null && c.other) {
+        hanging.push({ other: c.other, p0: video.detPos[refs[0]], p1: video.detPos[refs[refs.length - 1]], start: c.start });
+      }
+    }
+  }
+  let labelledDoubt = 0;
   for (let g = 0; g < video.detectionCount; g += 1) {
     const dancer = dancerOfDet[g];
     if (!dancer) continue;
@@ -688,6 +851,18 @@ export function toIdentityResult(video: IdentityVideo, result: FrozenResult, deb
     if (!Number.isNaN(mergeTimes[g])) {
       label.mergeTime = mergeTimes[g];
       labelledAfterMerge += 1;
+    } else if (result.veto) {
+      const doubt = doubtOf.get(g);
+      if (doubt && doubt.label === dancer && source === "hard") label.mergeTime = doubt.start;
+      else {
+        for (const h of hanging) {
+          if (dancer === h.other && label.pos >= h.p0 && label.pos <= h.p1) {
+            label.mergeTime = h.start;
+            break;
+          }
+        }
+      }
+      if (label.mergeTime !== undefined) labelledDoubt += 1;
     }
     labels.push(label);
   }
@@ -741,6 +916,7 @@ export function toIdentityResult(video: IdentityVideo, result: FrozenResult, deb
     calibrationNeg: video.calibration.neg,
     calibrationFallback: video.calibration.source === "fallback" ? 1 : 0,
   };
+  if (result.veto) stats.labelledDoubt = labelledDoubt;
   return {
     labels,
     mergeEvents,

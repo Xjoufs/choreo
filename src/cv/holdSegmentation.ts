@@ -4,8 +4,8 @@
  */
 import type { AutoFormationSegment, NativePoseFrameDetection, NativePosePerson, NativePosePoint } from "../types/nativePose";
 import { median } from "../utils/collections";
-import { BODY_LENGTH_TO_HEIGHT_RATIO, bodyLengthOf, estimatedHeightOf } from "./bodyPoints";
-import { IDENTITY_MIN_DETECTION_SCORE, OVERLAP_FOOT_THRESHOLD, foregroundOverlapOf } from "./identityFrames";
+import { BODY_LENGTH_TO_HEIGHT_RATIO, KEYPOINT_MIN_SCORE, bodyLengthOf, estimatedHeightOf } from "./bodyPoints";
+import { IDENTITY_MIN_DETECTION_SCORE, OVERLAP_FOOT_THRESHOLD, boxIou, foregroundOverlapOf, samplingStepOf } from "./identityFrames";
 
 // ── 新增门限常量（按「人高 + 秒」归一，附 contemporary-piece.dance 标定依据） ──
 
@@ -80,7 +80,7 @@ export const LOOSE_MEAN_SHIFT_LIMIT = 0.35;
 export const LOOSE_DEPTH_SPREAD = 0.25;
 
 /** 一路纵队在高采样率（sampleStep < 0.5s）下的最小时长（秒，R-10）；1 Hz 旧单测仍允许 1 帧。 */
-const STACK_MIN_SECONDS = 0.5;
+const STACK_MIN_SECONDS = 0.8;
 
 /** 单框纵队前后检查走出 / 躲入的时间窗口（秒）与最少需要沿中线露面的隐藏舞者数（设计稿 2.4 + R-10）。 */
 const STACK_SINGLE_BOX_EMERGE_SECONDS = 2;
@@ -97,6 +97,18 @@ export function maxHeldDancersFor(expectedPeople: number): number {
   return expectedPeople < 3 ? 0 : Math.max(1, Math.floor(expectedPeople / 4));
 }
 
+/**
+ * 基础修复派活单 B-5：6 人以上的大组，缺的人都在 FRESH_HELD_SECONDS 秒内露过面（短时被挡 / 认人留空）时，
+ * 比 maxHeldDancersFor 多允许 1 位用「待确认」旧位置顶上（7 人 1 → 2，9 人 2 → 3，12 人 3 → 4）。
+ * 缺的人里有超过 3 秒没露面的，仍按 maxHeldDancersFor：不靠太旧的位置造卡。5 人以下不变。
+ */
+export const FRESH_HELD_SECONDS = 3;
+export const FRESH_HELD_MIN_PEOPLE = 6;
+export function maxFreshHeldDancersFor(expectedPeople: number): number {
+  const base = maxHeldDancersFor(expectedPeople);
+  return expectedPeople >= FRESH_HELD_MIN_PEOPLE ? base + 1 : base;
+}
+
 /** 纵队前后多少秒内露面才算「从纵队里走出来的」；离纵队线多远（按人高）以内。 */
 const COLUMN_EMERGE_SECONDS = 3;
 
@@ -105,55 +117,227 @@ const COLUMN_EMERGE_DISTANCE = 0.6;
 const COLUMN_EMERGE_WINDOW = 0.5;
 
 /**
+ * 派活单 D1：纵队期间可见帧占纵队帧数 ≥ 这个比例、框底最低（离镜头最近）的人是领头人；
+ * 纵队期间没露面、位置靠露面推出来的人不许排到他前面。
+ */
+export const COLUMN_LEADER_VISIBLE_SHARE = 0.5;
+/** D1：两人框底差小于这么多个中位框高算平手，平手时纵队期间可见帧多的排前面。 */
+export const COLUMN_TIE_HEIGHT_SHARE = 0.03;
+/**
+ * D1：露面推断不收和别的已编号人同帧框交叠（IoU）超过这个值的框（一人身上两个号）。放到 0.5 而不是 0.3：
+ * 刚从纵队里走出来的人框本来就和领头人重叠，合成纵队 8.0–8.3 秒 IoU 0.82 → 0.39（调查复核）。
+ */
+export const COLUMN_EMERGE_MAX_IOU = 0.5;
+/** 判「框是从邻帧借来的」：这一帧的候选框里没有和它几乎一样（IoU ≥ 这个值）的框。 */
+const BORROWED_BOX_IOU = 0.9;
+
+/**
+ * 这个编号的框是不是从邻帧借来的（identityFrames.ts buildIdentityPoseFrames：某号这一帧没有标签就借前后 0.25 秒内的框）。
+ * 这一帧没存候选框（旧数据）时分不出来，按不是借的算。
+ */
+export function isBorrowedBox(person: Pick<NativePosePerson, "bbox">, frame: Pick<NativePoseFrameDetection, "detectionCandidates">): boolean {
+  const candidates = frame.detectionCandidates ?? [];
+  if (candidates.length === 0 || !person.bbox) return false;
+  return !candidates.some((candidate) => candidate.bbox && boxIou(candidate.bbox, person.bbox) >= BORROWED_BOX_IOU);
+}
+
+export interface ColumnFeetEntry {
+  /** 脚底像素纵坐标（框底，越大越靠近镜头）。 */
+  feet: number;
+  /** 纵队期间（不含借来的框）露面的帧数。 */
+  visibleFrames: number;
+  /** true：纵队期间没露面，靠纵队前后露面推出来的。 */
+  inferred: boolean;
+}
+
+export interface ColumnFeetDetail {
+  entries: Map<number, ColumnFeetEntry>;
+  /** 纵队期间的帧数。 */
+  columnFrames: number;
+  /** 纵队期间看得见的人框高的中位数（像素）。 */
+  height: number;
+}
+
+/**
  * 纵队里每个人的脚底像素纵坐标（越大越靠近镜头），固定机位下不同时刻可以直接比。
  * 纵队期间露过面（包括探身）的人：纵队期间的中位数。从头到尾没露面的人：纵队结束后（不行再看开始前）几秒内第一次露面起 0.5 秒的中位数，
  * 且露面时离纵队线不超过 0.6 个人高；否则不给（推不出来）。
+ * D1：从邻帧借来的框（isBorrowedBox）不算露面；推断露面时也不收和别的已编号人同帧 IoU > COLUMN_EMERGE_MAX_IOU 的框
+ * （未命名编舞(5) 卡 3：15.0–15.5 秒的「2」框是借来的、或者就套在 3 号身上，量出来的其实是 3 号自己）。
+ * 审查第 2 轮 S9：纵队窗口按 ±半个采样间隔对齐帧（sampleFps 不传时按总时长 ÷ (帧数 − 1) 估，见 samplingStepOf）。
+ * 段的起止是 round2 过的，每秒 1 帧的旧文件帧时间是 7.007 这种三位小数，原来 ±1e-6 一帧都取不到，全员算「推不出」、按编号排。
+ * 纵队前后的露面窗口也从这半个间隔以外算起，和纵队窗口不重叠（inColumnEmergeWindow）。
  */
-export function columnFeet(frames: NativePoseFrameDetection[], start: number, end: number, ids: number[]): Map<number, number> {
-  const out = new Map<number, number>();
-  const inColumn = frames.filter((frame) => frame.timestamp >= start - 1e-6 && frame.timestamp <= end + 1e-6);
+export function columnFeetDetail(
+  frames: NativePoseFrameDetection[],
+  start: number,
+  end: number,
+  ids: number[],
+  sampleFps?: number,
+): ColumnFeetDetail {
+  const entries = new Map<number, ColumnFeetEntry>();
+  const half = 0.5 * samplingStepOf(frames, sampleFps);
+  const inColumn = frames.filter((frame) => frame.timestamp >= start - half && frame.timestamp <= end + half);
+  // 自己的框：不是借来的；也不收沿用旧框的 lost 人和没有框的人（不带候选框的旧格式帧里 isBorrowedBox 恒为 false，审查第 1 轮建议 5）。
+  const own = (frame: NativePoseFrameDetection, id: number) =>
+    frame.persons.filter((person) => person.targetDancerId === id && person.trackingState !== "lost" && Boolean(person.bbox) &&
+      !isBorrowedBox(person, frame));
   const xs: number[] = [];
   const heights: number[] = [];
   const hidden: number[] = [];
   for (const id of ids) {
-    const people = inColumn.flatMap((frame) => frame.persons.filter((person) => person.targetDancerId === id));
+    const people = inColumn.flatMap((frame) => own(frame, id));
     if (people.length === 0) {
       hidden.push(id);
       continue;
     }
-    out.set(id, median(people.map((person) => person.bbox.y2)));
+    const visibleFrames = inColumn.filter((frame) => own(frame, id).length > 0).length;
+    entries.set(id, { feet: median(people.map((person) => person.bbox.y2)), visibleFrames, inferred: false });
     xs.push(...people.map((person) => person.footPoint.x));
     heights.push(...people.map((person) => person.bbox.y2 - person.bbox.y1));
   }
-  if (xs.length === 0) return out;
+  if (xs.length === 0) return { entries, columnFrames: inColumn.length, height: 0 };
   const line = median(xs);
   const height = median(heights);
+  // 露面推断可用的框：不是借来的，也不和这一帧别的已编号人的框大面积重叠。
+  const usable = (frame: NativePoseFrameDetection, id: number) => own(frame, id).filter((person) =>
+    !frame.persons.some((other) => other.targetDancerId !== undefined && other.targetDancerId !== id && other.bbox &&
+      boxIou(other.bbox, person.bbox) > COLUMN_EMERGE_MAX_IOU));
   const emerge = (id: number, after: boolean) => {
-    const near = frames.filter((frame) => after
-      ? frame.timestamp > end && frame.timestamp <= end + COLUMN_EMERGE_SECONDS
-      : frame.timestamp < start && frame.timestamp >= start - COLUMN_EMERGE_SECONDS);
+    const near = frames.filter((frame) => inColumnEmergeWindow(frame.timestamp, start, end, half, after));
     if (!after) near.reverse();
-    const firstAt = near.findIndex((frame) => frame.persons.some((person) => person.targetDancerId === id));
+    const firstAt = near.findIndex((frame) => usable(frame, id).length > 0);
     if (firstAt < 0) return undefined;
     const t0 = near[firstAt].timestamp;
     const people = near.filter((frame) => Math.abs(frame.timestamp - t0) <= COLUMN_EMERGE_WINDOW)
-      .flatMap((frame) => frame.persons.filter((person) => person.targetDancerId === id));
+      .flatMap((frame) => usable(frame, id));
     const x = median(people.map((person) => person.footPoint.x));
     if (Math.abs(x - line) > COLUMN_EMERGE_DISTANCE * height) return undefined;
     return median(people.map((person) => person.bbox.y2));
   };
   for (const id of hidden) {
     const y = emerge(id, true) ?? emerge(id, false);
-    if (y !== undefined) out.set(id, y);
+    if (y !== undefined) entries.set(id, { feet: y, visibleFrames: 0, inferred: true });
   }
-  return out;
+  return { entries, columnFrames: inColumn.length, height };
 }
 
 /**
- * 每位舞者在这些抽样帧上「按人高归一的前后位置」：人框底边的像素纵坐标（取各帧中位数）÷ 所有人框高的中位数。
- * 越大越靠近镜头。用几帧的中位数是为了压掉单帧的抖动。
+ * 纵队后（after）/ 前的露面窗口：从纵队窗口（±half，半个采样间隔）的边上往外 COLUMN_EMERGE_SECONDS 秒，不含纵队窗口本身。
+ * 审查第 2 轮 S9 / 收尾 F3：每秒 1 帧时纵队那一帧（如 7.007，段起止 round2 成 7.01）落在纵队窗口里，不再同时落进「纵队前露面」窗口；
+ * 往外数的 3 秒也从纵队窗口的边上算起（7.01 − 0.5 − 3 = 3.51，4.007 那一帧还在窗口里）。
  */
-export function relativeDepths(frames: NativePoseFrameDetection[], timestamps: number[]): Map<number, number> {
+export function inColumnEmergeWindow(t: number, start: number, end: number, half: number, after: boolean): boolean {
+  return after
+    ? t > end + half && t <= end + half + COLUMN_EMERGE_SECONDS
+    : t < start - half && t >= start - half - COLUMN_EMERGE_SECONDS;
+}
+
+/** 纵队里每个人的脚底像素纵坐标（见 columnFeetDetail）。推不出来的人不在里面。 */
+export function columnFeet(
+  frames: NativePoseFrameDetection[], start: number, end: number, ids: number[], sampleFps?: number,
+): Map<number, number> {
+  return new Map([...columnFeetDetail(frames, start, end, ids, sampleFps).entries].map(([id, entry]) => [id, entry.feet]));
+}
+
+export interface ColumnOrder {
+  /** 从前（离镜头近）到后的编号。 */
+  order: number[];
+  /** 位置是推出来的人（纵队期间没露面）。 */
+  inferred: number[];
+  /** 推不出来、排在最后的人。 */
+  unknown: number[];
+  /** 领头人（没有满足条件的人时为 undefined）。 */
+  leader?: number;
+}
+
+/**
+ * 派活单 D1：一列的前后顺序。
+ * 1. 按框底从低（近）到高（远）排；两人框底差 < COLUMN_TIE_HEIGHT_SHARE × 中位框高算平手，平手时纵队期间可见帧多的排前面；
+ * 2. 领头人：纵队期间可见帧 ≥ COLUMN_LEADER_VISIBLE_SHARE、框底最低的人；推出来的人排在他前面的，挪到紧跟在他后面；
+ * 3. 推不出来的人按编号排在最后。
+ * sampleFps：纵队窗口按 ±半个采样间隔对齐帧（见 columnFeetDetail）。
+ */
+export function columnOrderOf(
+  frames: NativePoseFrameDetection[], start: number, end: number, ids: number[], sampleFps?: number,
+): ColumnOrder {
+  const { entries, columnFrames, height } = columnFeetDetail(frames, start, end, ids, sampleFps);
+  const known = ids.filter((id) => entries.has(id));
+  const unknown = ids.filter((id) => !entries.has(id)).sort((a, b) => a - b);
+  const feet = (id: number) => entries.get(id)!.feet;
+  const visible = (id: number) => entries.get(id)!.visibleFrames;
+  const order = [...known].sort((a, b) => feet(b) - feet(a) || a - b);
+  const tolerance = COLUMN_TIE_HEIGHT_SHARE * height;
+  // 平手的相邻两人按可见帧多少调换；反复扫到不再变（冒泡，人数 ≤ 15）。
+  for (let pass = 0; pass < order.length; pass += 1) {
+    let swapped = false;
+    for (let k = 0; k + 1 < order.length; k += 1) {
+      const a = order[k];
+      const b = order[k + 1];
+      if (Math.abs(feet(a) - feet(b)) < tolerance && visible(b) > visible(a)) {
+        order[k] = b;
+        order[k + 1] = a;
+        swapped = true;
+      }
+    }
+    if (!swapped) break;
+  }
+  const leaders = known.filter((id) => !entries.get(id)!.inferred && columnFrames > 0 &&
+    visible(id) >= COLUMN_LEADER_VISIBLE_SHARE * columnFrames - 1e-9);
+  const leader = leaders.length > 0 ? leaders.reduce((best, id) => (feet(id) > feet(best) ? id : best)) : undefined;
+  let finalOrder = order;
+  if (leader !== undefined) {
+    const at = order.indexOf(leader);
+    const ahead = order.slice(0, at).filter((id) => entries.get(id)!.inferred);
+    if (ahead.length > 0) {
+      const rest = order.filter((id) => !ahead.includes(id));
+      const leaderAt = rest.indexOf(leader);
+      finalOrder = [...rest.slice(0, leaderAt + 1), ...ahead, ...rest.slice(leaderAt + 1)];
+    }
+  }
+  return {
+    order: [...finalOrder, ...unknown],
+    inferred: known.filter((id) => entries.get(id)!.inferred).sort((a, b) => a - b),
+    unknown,
+    ...(leader !== undefined ? { leader } : {}),
+  };
+}
+
+/**
+ * 派活单 B1 第 4 条的开关：前后深度归一的「人高」改用髋到踝长度 × 2.1（true），还是仍用人框高（false，派活单 A 及以前）。
+ * 现在关着。实测（.workflow/formation-quality/31-backend-result-b.md「B1」）：髋到踝 × 2.1 在手机文件上比框高小 5–21%
+ * （未命名编舞(5) 各段中位 0.97–1.21 倍），深度整体被放大，前后反而更敏感；主人认可的卡 4（19.4–24.8 前 2 后 3）
+ * 在前 2 后 3 和 2-1-2 之间只差 0.002 的代价，翻成 2-1-2；卡 15 并进 16 的合并也被拆开（146.6–153.8 / 154.3–156.6）。
+ */
+export let DEPTH_NORM_BY_BODY_LENGTH = false;
+/** 测试 / 回放对照用：切换上面的开关，返回原值。 */
+export function setDepthNormByBodyLength(on: boolean): boolean {
+  const previous = DEPTH_NORM_BY_BODY_LENGTH;
+  DEPTH_NORM_BY_BODY_LENGTH = on;
+  return previous;
+}
+
+/**
+ * 前后深度归一用的「人高」（派活单 B1）：开关 DEPTH_NORM_BY_BODY_LENGTH 打开时用髋到踝长度 × 2.1（bodyPoints.ts estimatedHeightOf，
+ * 没有可信髋、踝关键点时用人框高），关着时用人框高。人框高会被甩头发、举手撑大（主人 2026-11-30：不能拿框高直接当身高）。
+ * relativeDepths、段内补位（autoFormationAnalysis analyzeSegmentDepths）和测量误差（estimateFootDepthError /
+ * segmentDancerDepthErrors）都用这一个口径，深度和误差才是同一把尺。
+ */
+export function depthNormHeightOf(person: Pick<NativePosePerson, "keypoints" | "bbox" | "footPoint">): number {
+  return DEPTH_NORM_BY_BODY_LENGTH ? estimatedHeightOf(person) : person.bbox.y2 - person.bbox.y1;
+}
+
+/**
+ * 每位舞者在这些抽样帧上「按人高归一的前后位置」：人框底边的像素纵坐标（取各帧中位数）÷ 所有人「人高」的中位数
+ * （depthNormHeightOf：髋到踝 × 2.1，没有关键点时用框高）。
+ * 越大越靠近镜头。用几帧的中位数是为了压掉单帧的抖动。分子仍用框底：头发和手臂几乎不影响框底。
+ */
+export function relativeDepths(
+  frames: NativePoseFrameDetection[],
+  timestamps: number[],
+  /** 派活单 C 第 1 条：给了就在全员蹲地时改用站立身高做分母（见 crouchedStandingHeight）。 */
+  tall?: ReferenceHeights,
+): Map<number, number> {
   const bottoms = new Map<number, number[]>();
   const heights: number[] = [];
   for (const frame of frames) {
@@ -163,14 +347,49 @@ export function relativeDepths(frames: NativePoseFrameDetection[], timestamps: n
       const list = bottoms.get(person.targetDancerId) ?? [];
       list.push(person.bbox.y2);
       bottoms.set(person.targetDancerId, list);
-      heights.push(person.bbox.y2 - person.bbox.y1);
+      heights.push(depthNormHeightOf(person));
     }
   }
   const out = new Map<number, number>();
-  const height = heights.length ? median(heights) : 0;
+  const height = crouchedStandingHeight(frames, timestamps, tall) ?? (heights.length ? median(heights) : 0);
   if (!(height > 0)) return out;
   for (const [dancer, list] of bottoms) out.set(dancer, median(list) / height);
   return out;
+}
+
+/**
+ * 派活单 C 第 1 条：蹲 / 坐 / 趴地时按人高归一深度的分母。给了 tall（referenceHeights，前后 5 秒的站立身高）而且这些帧里
+ * 全员中位「人高 ÷ 站立身高」（人高 = depthNormHeightOf，现在是框高）< CROUCH_RATIO 时，返回站立身高的中位数；
+ * 否则 undefined（照旧用人高中位数）。蹲下后框高缩到一半左右，同样几像素的前后差被放大一倍（tippytoes 175.4 秒全员趴地一横排
+ * 被吸成深 V）。比的是框高不是髋到踝：趴地、坐地时腿伸着，髋到踝几乎不短（那一段 0.6–0.75，crouchedDancers 有时认不出），
+ * 框高只剩 0.55–0.6；站着时框高 ÷ 站立身高 ≈ 1.0–1.2，远离门槛。
+ * relativeDepths 和段内补位（autoFormationAnalysis analyzeSegmentDepths）共用，深度才是同一把尺。
+ * 站立身高是髋到踝 × 2.1 的口径，比框高小 5–21%（见 DEPTH_NORM_BY_BODY_LENGTH），蹲地段的深度因此比站着时略大一点，远小于原来的一倍。
+ */
+export function crouchedStandingHeight(
+  frames: NativePoseFrameDetection[],
+  timestamps: number[],
+  tall?: ReferenceHeights,
+): number | undefined {
+  if (!tall) return undefined;
+  const postures: number[] = [];
+  const standing: number[] = [];
+  // tall 按帧对象存；清洗过的帧（cleanDepthFramesForSegment）是新对象，按时刻对回去。
+  const byTime = new Map([...tall].map(([frame, refs]) => [Math.round(frame.timestamp * 100), refs]));
+  for (const frame of frames) {
+    if (!timestamps.some((time) => Math.abs(time - frame.timestamp) < 0.02)) continue;
+    const refs = tall.get(frame) ?? byTime.get(Math.round(frame.timestamp * 100));
+    for (const person of frame.persons) {
+      if (person.targetDancerId === undefined) continue;
+      const refH = refs?.get(person.targetDancerId);
+      const own = depthNormHeightOf(person);
+      if (refH !== undefined && refH > 0 && own > 0) {
+        postures.push(own / refH);
+        standing.push(refH);
+      }
+    }
+  }
+  return postures.length > 0 && median(postures) < CROUCH_RATIO ? median(standing) : undefined;
 }
 
 function quantileOf(values: number[], q: number): number {
@@ -264,7 +483,7 @@ export function estimateFootDepthError(
     const heights = segFrames.flatMap((frame) =>
       frame.persons
         .filter((person) => person.trackingState !== "lost" && person.bbox)
-        .map((person) => person.bbox.y2 - person.bbox.y1)
+        .map((person) => depthNormHeightOf(person))
         .filter((h) => h > 0),
     );
     const medH = heights.length > 0 ? median(heights) : 0;
@@ -316,7 +535,7 @@ export function segmentDancerDepthErrors(
   const heights = (posFrames.length > 0 ? posFrames : segFrames).flatMap((frame) =>
     frame.persons
       .filter((person) => person.trackingState !== "lost" && person.bbox)
-      .map((person) => person.bbox.y2 - person.bbox.y1)
+      .map((person) => depthNormHeightOf(person))
       .filter((h) => h > 0),
   );
   const medH = heights.length > 0 ? median(heights) : 0;
@@ -504,11 +723,34 @@ function evenly<T>(items: T[], limit: number): T[] {
   return Array.from({ length: limit }, (_, index) => items[Math.round((index * (items.length - 1)) / (limit - 1))]);
 }
 
+/**
+ * 基础修复派活单 B-2：大组（在场 ≥ LARGE_GROUP_MIN_PEOPLE 人）里个别人的局部小动作不再一票否决「同一个队形」：
+ * 每 6 人里最多 1 人可以超过单人上限（ONE_DANCER_DISTANCE 等），但不能超过 LARGE_GROUP_OUTLIER_DISTANCE（7 人起 0.75 个人高，6 人仍为 1）。
+ * 走远了（> 1 人高）的照样切开。5 人以下和原来一样取最大值。
+ * 用在：core 段聚类与相邻 core 段并段（frameDistanceBetween.robustWorst）、独立宽松段首尾 1/3 校验、排法站定通道去平移后的单人残差。
+ * 实测只有排法站定通道这一处在全部视频上起作用（mascara 90–96、shootingstar 75.8–78.2 / 178.7–180.8 秒补回，都在人工列的漏卡时段里）；
+ * core 段卡在站定速度门限上，放宽单人上限不改变任何一段。宽松段（sameArrangement）试过同样放宽，studio-06 反而少一张卡，没用。
+ */
+export const LARGE_GROUP_MIN_PEOPLE = 6;
+export const LARGE_GROUP_OUTLIER_DISTANCE = 0.75;
+
+/** 见 LARGE_GROUP_MIN_PEOPLE：去掉允许的少数局部动作后的单人最大值（被去掉的人超过 LARGE_GROUP_OUTLIER_DISTANCE 时返回它）。 */
+export function robustWorstOf(values: number[]): number {
+  if (values.length === 0) return -Infinity;
+  const sorted = [...values].sort((a, b) => a - b);
+  const top = sorted[sorted.length - 1];
+  const allowed = sorted.length >= LARGE_GROUP_MIN_PEOPLE ? Math.floor(sorted.length / LARGE_GROUP_MIN_PEOPLE) : 0;
+  if (allowed === 0 || top > (values.length > LARGE_GROUP_MIN_PEOPLE ? LARGE_GROUP_OUTLIER_DISTANCE : 1) + 1e-9) return top;
+  return sorted[sorted.length - 1 - allowed];
+}
+
 export interface FrameLayoutDistance {
   displacement: number;
   shape: number;
   layout: number;
   worst: number;
+  /** 大组去掉个别局部小动作后的单人最大值（见 robustWorstOf）；5 人以下等于 worst。 */
+  robustWorst: number;
 }
 
 /**
@@ -539,10 +781,12 @@ export function frameDistanceBetween(
     moves.push({ dx: (footA.x - footB.x) / height, dy: (footA.y - footB.y) / height });
     shape.push((Math.abs((person.bbox.x2 - person.bbox.x1) - (other.bbox.x2 - other.bbox.x1)) + Math.abs(heightA - heightB)) / height);
   }
+  const dists = moves.map((move) => Math.hypot(move.dx, DEPTH_WEIGHT * move.dy));
   return displacement.length ? {
     displacement: Math.max(...displacement), shape: median(shape),
-    layout: moves.reduce((sum, move) => sum + Math.hypot(move.dx, DEPTH_WEIGHT * move.dy), 0) / moves.length,
-    worst: Math.max(...moves.map((move) => Math.hypot(move.dx, DEPTH_WEIGHT * move.dy))),
+    layout: dists.reduce((sum, value) => sum + value, 0) / dists.length,
+    worst: Math.max(...dists),
+    robustWorst: robustWorstOf(dists),
   } : null;
 }
 
@@ -831,7 +1075,7 @@ export function frameMotionOf(
     }
     const same = members.length > 0 && members.every((member) => {
       const distance = between(frame, member);
-      return distance !== null && distance.layout <= SAME_FORMATION_DISTANCE && distance.worst <= ONE_DANCER_DISTANCE;
+      return distance !== null && distance.layout <= SAME_FORMATION_DISTANCE && distance.robustWorst <= ONE_DANCER_DISTANCE;
     });
     if (!same) {
       hold += 1;
@@ -875,7 +1119,7 @@ export function frameMotionOf(
     // studio-08 第 86–88 秒 4 号从前排退回一排，这种只差前后的变化会被并掉，所以没有采用。
     if (spans(a) && gap <= maxCoreBridgeFrames &&
         median(pairs.map((pair) => pair?.layout ?? Infinity)) <= SAME_FORMATION_DISTANCE &&
-        median(pairs.map((pair) => pair?.worst ?? Infinity)) <= ONE_DANCER_DISTANCE) {
+        median(pairs.map((pair) => pair?.robustWorst ?? Infinity)) <= ONE_DANCER_DISTANCE) {
       // 中间的短暂晃动空档只桥接 hold 编号并记 loose=true（不塞进 a.frames，不参与算站位或代表帧）。
       for (let index = aEndIdx + 1; index < bStartIdx; index += 1) {
         const entry = out.get(sorted[index].timestamp)!;
@@ -1013,7 +1257,16 @@ export function frameMotionOf(
 
     for (const run of merged) {
       const duration = sorted[run.end].timestamp - sorted[run.start].timestamp;
-      if (highFps && duration + 1e-9 < STACK_MIN_SECONDS) continue;
+      if (highFps && duration + 1e-9 < STACK_MIN_SECONDS) {
+        // 单框叠站的原始检测可能长于能标出编号的区间，用连续原始单框补足时长证据。
+        let left = run.start;
+        let right = run.end;
+        while (left > 0 && sorted[left - 1].rawDetectionCount === 1 && sorted[left].rawDetectionCount === 1) left--;
+        while (right + 1 < sorted.length && sorted[right + 1].rawDetectionCount === 1 && sorted[right].rawDetectionCount === 1) right++;
+        if (sorted[right].timestamp - sorted[left].timestamp + 1e-9 < STACK_MIN_SECONDS) continue;
+      }
+      // 基础修复派活单 B-4：贴着画面左右边（排队下场 / 进场）或整簇在横扫（走位穿插）的不是纵队。
+      if (stackRunLeavingOrSweeping(sorted.slice(run.start, run.end + 1), highFps)) continue;
       const runCounts = boxCounts.slice(run.start, run.end + 1).filter((count) => count > 0);
       const isSingleBox = runCounts.length > 0 && median(runCounts) < 2;
       if (isSingleBox) {
@@ -1147,7 +1400,7 @@ export function frameMotionOf(
     const netSpeed = span > 0 ? layout / span : layout === 0 ? 0 : Infinity;
     return {
       layout,
-      worst: Math.max(...dists),
+      worst: robustWorstOf(dists),
       netSpeed,
     };
   };
@@ -1233,6 +1486,17 @@ const SWAY_MAX_SPLIT_DEPTH = 3;
 const SWAY_SHAPE_STABLE_SECONDS = 1;
 /** 合格帧之间允许的不合格空档（秒）：0.5 秒会把 147–156 秒拆成两段，0.8 秒能连上。 */
 const SWAY_MAX_GAP_SECONDS = 0.8;
+/** 基础修复派活单 B-3：第二轮逐帧比较（只补第一轮没收的帧）用的半窗长度（秒）。 */
+const SWAY_SHORT_HALF_WINDOW_SECONDS = 0.5;
+/**
+ * 第二轮补出的段，整段首 1/3 与末 1/3 去全组平移后的残差上限（均值 / 单人），是第一轮（SAME_FORMATION_DISTANCE、ONE_DANCER_DISTANCE）的一半：
+ * 半窗只比前后 0.5 秒，慢慢收拢 / 慢走在逐帧比较里看着也像站着（formationQualityOrderA「收拢过程 3.0–4.0 秒」首末 1/3 残差约 0.18），
+ * 只能靠整段首尾拦；真站着的段首尾几乎不变。
+ */
+const SWAY_SHORT_SEGMENT_RESIDUAL_MEAN = 0.11;
+const SWAY_SHORT_SEGMENT_RESIDUAL_MAX = 0.3;
+/** 第二轮只补离已有段（core / loose / 纵队 / 第一轮排法站定）至少这么远（秒）的帧。 */
+const SWAY_SHORT_KEEP_OFF_SECONDS = 1;
 /** 排法站定段的最短时长（秒），比 core 段的 1.5 秒严。 */
 const SWAY_MIN_SECONDS = 2;
 /** 整段首 1/3 与末 1/3 之间全组净平移上限（按人高，前后乘 5）：超过就是朝一个方向挪，不算站定。 */
@@ -1262,6 +1526,61 @@ const SWAY_ORDER_STABLE_SECONDS = 1;
 
 type SwayLayout = Map<number, { x: number; y: number; h: number }>;
 
+/**
+ * 排法站定通道判「i、j 两人换了左右」（派活单 A1）：比较两人时用两人平均身高去除 x 差，
+ * before = (x_i − x_j) / ((h_i + h_j) / 2)，after 同理；两边都超过 margin 且符号相反才算换。
+ * 不再各除各的身高（x_i / h_i − x_j / h_j）：两人参考身高差得多时，各除各的会把全组平移算成两人相对位置变了。
+ * 实测（未命名编舞(5)）：6.8 秒 1、2 号（参考身高 190 / 233 像素）真交叉，各除各的算漏了，卡 2 被补成站定段；
+ * 179.6–180.1 秒 1、4 号（242 / 301 像素）没有换，各除各的判成换位，把 179.1–186.1 秒切碎。
+ */
+export function pairSwappedLeftRight(
+  iBefore: { x: number; h: number },
+  jBefore: { x: number; h: number },
+  iAfter: { x: number; h: number },
+  jAfter: { x: number; h: number },
+  margin = ORDER_MARGIN,
+): boolean {
+  // 身高和不是正数（缺身高、坏数据）：除出来是 ±Infinity / NaN，不算换（审查第 1 轮建议 5）。
+  if (!(iBefore.h + jBefore.h > 0) || !(iAfter.h + jAfter.h > 0)) return false;
+  const before = (iBefore.x - jBefore.x) / ((iBefore.h + jBefore.h) / 2);
+  const after = (iAfter.x - jAfter.x) / ((iAfter.h + jAfter.h) / 2);
+  return Math.abs(before) > margin && Math.abs(after) > margin && before * after < 0;
+}
+
+/**
+ * 两只脚一样低时（踝高差 ≤ 这么多个参考身高），分不出哪只是支撑脚（派活单 A 返工 1）。
+ * 实测未命名编舞(4) 27 秒宽站时两踝高差 0–3 像素（参考身高约 240）；单脚点地、另一只抬起时高差远大于 12 像素。
+ */
+export const SWAY_FEET_LEVEL_RATIO = 0.05;
+
+/**
+ * 排法站定通道量「宽度变了」「两人间距单向变了」「首尾站位变了」时，每个人的左右位置（派活单 A 返工 1）。
+ * 脚点是支撑脚那只踝（画面里更靠下的那只，见 bodyPoints.ts groundPointOf）。宽弓步、开腿站时两只脚一样低，
+ * 脚点就在两只脚之间来回跳，一跳就是一个站距（未命名编舞(4) 27 秒 3 号 669 ↔ 765 像素，约 0.4 人高）；
+ * 1 秒中位数取到哪只脚全看比例，于是原地弓步被看成「两人间距从 +0.56 变到 −0.13 人高」「首尾有人左右反过来」，
+ * 26.5–31.0、66.5–70.0 秒的真站定被当成慢换位拆掉（Fable 看图：踝移只有 1–2%）。
+ * 所以两踝都可信、而且一样低（高差 ≤ SWAY_FEET_LEVEL_RATIO × 参考身高）时取两踝中点；其余情况仍用脚点（支撑脚分得清，不会来回跳）。
+ * 只用在排法站定通道的整段校验、宽度、间距这几处；逐帧合格、左右顺序、core 段速度门限和队形站位都不动
+ * （设计稿 B2：全局换脚点会把认可的卡 8 变成自由队形、卡 13 消失）。
+ */
+export function swayLateralX(person: Pick<NativePosePerson, "keypoints" | "footPoint">, referenceHeight: number): number {
+  const pick = (name: string) => {
+    let best: { x: number; y: number; score: number } | null = null;
+    for (const kp of person.keypoints ?? []) {
+      if (kp.name !== name || !Number.isFinite(kp.x) || !Number.isFinite(kp.y) || !Number.isFinite(kp.score) ||
+          kp.score < KEYPOINT_MIN_SCORE) continue;
+      if (!best || kp.score > best.score) best = kp;
+    }
+    return best;
+  };
+  const left = pick("left_ankle");
+  const right = pick("right_ankle");
+  if (left && right && referenceHeight > 0 && Math.abs(left.y - right.y) <= SWAY_FEET_LEVEL_RATIO * referenceHeight) {
+    return (left.x + right.x) / 2;
+  }
+  return person.footPoint.x;
+}
+
 interface SwayComparison {
   /** 全组平移（按人高，前后乘 5）。 */
   shift: number;
@@ -1286,7 +1605,9 @@ function addSwayHolds(
 ): void {
   if (sorted.length === 0) return;
   const need = expectedPeople === undefined ? LOOSE_MIN_PEOPLE
-    : Math.max(LOOSE_MIN_PEOPLE, expectedPeople - maxHeldDancersFor(expectedPeople));
+    // 基础修复派活单 B-5：大组按 maxFreshHeldDancersFor 少看 1 人也比（是否真能出卡由 buildTrackedFrames 按「缺的人 3 秒内露过面」把关）。
+    // 宽松段（frameMotionOf 里的 loosePeople）试过同样放宽：studio-11 161.8–164.5 秒那张卡被并没了，没改。
+    : Math.max(LOOSE_MIN_PEOPLE, expectedPeople - maxFreshHeldDancersFor(expectedPeople));
   const times = sorted.map((frame) => frame.timestamp);
   const firstAtOrAfter = (t: number) => {
     let lo = 0;
@@ -1298,7 +1619,11 @@ function addSwayHolds(
     }
     return lo;
   };
-  const layoutOf = (t0: number, t1: number): SwayLayout => {
+  // lateral：每人左右位置怎么取。逐帧合格、左右顺序仍用脚点；整段校验、宽度、相邻两人间距用 swayLateralX（返工 1）。
+  const footX = (person: NativePosePerson) => person.footPoint.x;
+  const layoutOf = (
+    t0: number, t1: number, lateral: (person: NativePosePerson, referenceHeight: number) => number = footX,
+  ): SwayLayout => {
     const acc = new Map<number, { x: number[]; y: number[]; h: number[] }>();
     for (let k = firstAtOrAfter(t0); k < sorted.length && times[k] <= t1 + 1e-6; k += 1) {
       const frame = sorted[k];
@@ -1308,7 +1633,7 @@ function addSwayHolds(
         const h = tall.get(frame)?.get(id);
         if (!(h !== undefined && h > 0)) continue;
         const item = acc.get(id) ?? { x: [], y: [], h: [] };
-        item.x.push(person.footPoint.x);
+        item.x.push(lateral(person, h));
         item.y.push(person.footPoint.y);
         item.h.push(h);
         acc.set(id, item);
@@ -1321,12 +1646,12 @@ function addSwayHolds(
     return layout;
   };
   const compare = (a: SwayLayout, b: SwayLayout): SwayComparison | null => {
-    const moves: Array<{ dx: number; dy: number; ax: number; bx: number }> = [];
+    const moves: Array<{ dx: number; dy: number; p: { x: number; h: number }; q: { x: number; h: number } }> = [];
     for (const [id, p] of a) {
       const q = b.get(id);
       if (!q) continue;
       const h = (p.h + q.h) / 2;
-      moves.push({ dx: (q.x - p.x) / h, dy: (q.y - p.y) / h, ax: p.x / h, bx: q.x / h });
+      moves.push({ dx: (q.x - p.x) / h, dy: (q.y - p.y) / h, p, q });
     }
     if (moves.length < need) return null;
     const sx = median(moves.map((move) => move.dx));
@@ -1335,9 +1660,8 @@ function addSwayHolds(
     let swap = false;
     for (let i = 0; i < moves.length && !swap; i += 1) {
       for (let j = i + 1; j < moves.length; j += 1) {
-        const before = moves[i].ax - moves[j].ax;
-        const after = moves[i].bx - moves[j].bx;
-        if (Math.abs(before) > ORDER_MARGIN && Math.abs(after) > ORDER_MARGIN && before * after < 0) {
+        // A1：两人平均身高去除 x 差（见 pairSwappedLeftRight）。
+        if (pairSwappedLeftRight(moves[i].p, moves[j].p, moves[i].q, moves[j].q)) {
           swap = true;
           break;
         }
@@ -1348,7 +1672,7 @@ function addSwayHolds(
       sx,
       sy,
       residualMean: residuals.reduce((sum, value) => sum + value, 0) / residuals.length,
-      residualMax: Math.max(...residuals),
+      residualMax: robustWorstOf(residuals),
       swap,
     };
   };
@@ -1362,8 +1686,9 @@ function addSwayHolds(
     const t = frame.timestamp;
     const before = layoutOf(t - SWAY_HALF_WINDOW_SECONDS, t);
     orderKey.push(orderKeyOf(before));
-    const xs = [...before.values()].map((p) => p.x);
-    const h = before.size > 0 ? median([...before.values()].map((p) => p.h)) : 0;
+    const steady = layoutOf(t - SWAY_HALF_WINDOW_SECONDS, t, swayLateralX);
+    const xs = [...steady.values()].map((p) => p.x);
+    const h = steady.size > 0 ? median([...steady.values()].map((p) => p.h)) : 0;
     widthOf.push(xs.length >= 2 && h > 0 ? (Math.max(...xs) - Math.min(...xs)) / h : NaN);
     const c = compare(before, layoutOf(t, t + SWAY_HALF_WINDOW_SECONDS));
     return c !== null && !c.swap &&
@@ -1408,25 +1733,29 @@ function addSwayHolds(
   });
 
   // 3. 合格帧连成段，允许 ≤ SWAY_MAX_GAP_SECONDS 的不合格空档；碰到已够格的段就断开。
-  const runs: Array<[number, number]> = [];
-  for (let i = 0; i < sorted.length;) {
-    if (!passes[i] || locked[i]) {
-      i += 1;
-      continue;
-    }
-    let j = i;
-    for (;;) {
-      let k = j + 1;
-      while (k < sorted.length && !passes[k] && !locked[k] && times[k] - times[j] <= SWAY_MAX_GAP_SECONDS + 1e-6) k += 1;
-      if (k < sorted.length && passes[k] && !locked[k] && times[k] - times[j] <= SWAY_MAX_GAP_SECONDS + 1e-6) {
-        j = k;
+  const runsOf = (ok: boolean[], taken: boolean[]): Array<[number, number]> => {
+    const found: Array<[number, number]> = [];
+    for (let i = 0; i < sorted.length;) {
+      if (!ok[i] || taken[i]) {
+        i += 1;
         continue;
       }
-      break;
+      let j = i;
+      for (;;) {
+        let k = j + 1;
+        while (k < sorted.length && !ok[k] && !taken[k] && times[k] - times[j] <= SWAY_MAX_GAP_SECONDS + 1e-6) k += 1;
+        if (k < sorted.length && ok[k] && !taken[k] && times[k] - times[j] <= SWAY_MAX_GAP_SECONDS + 1e-6) {
+          j = k;
+          continue;
+        }
+        break;
+      }
+      found.push([i, j]);
+      i = j + 1;
     }
-    runs.push([i, j]);
-    i = j + 1;
-  }
+    return found;
+  };
+  const runs = runsOf(passes, locked);
 
   // 4. 整段校验：够长、首尾 1/3 同一站位、没换左右、全组净平移小（只放来回摆）；不过时按左右顺序变化切开再试一层。
   const crossesInside = (first: SwayLayout, last: SwayLayout): boolean => {
@@ -1444,24 +1773,46 @@ function addSwayHolds(
     }
     return false;
   };
+  // 第二轮（半窗补检，见第 5 步）时整段首尾 1/3 的校验收严（SWAY_SHORT_SEGMENT_RESIDUAL_*）。
+  let halfWindowPass = false;
   const accept = (a: number, b: number): boolean => {
     const t0 = times[a];
     const t1 = times[b];
     if (t1 - t0 + 1e-9 < SWAY_MIN_SECONDS) return false;
     const third = (t1 - t0) / 3;
-    const c = compare(layoutOf(t0, t0 + third), layoutOf(t1 - third, t1));
+    const first = layoutOf(t0, t0 + third, swayLateralX);
+    const last = layoutOf(t1 - third, t1, swayLateralX);
+    const c = compare(first, last);
+    // 将段分成三截，以中位站位判断单人是否持续单向逼近邻居。
+    if ((expectedPeople ?? first.size) > LARGE_GROUP_MIN_PEOPLE && c) {
+      const middle = layoutOf(t0 + third, t1 - third, swayLateralX);
+      for (const [id, p] of first) {
+        const mid = middle.get(id);
+        const q = last.get(id);
+        if (!mid || !q) continue;
+        const dx = (q.x - p.x) / p.h - c.sx;
+        if (Math.abs(dx) < SWAY_PAIR_DRIFT || (mid.x - p.x) * (q.x - mid.x) < 0) continue;
+        for (const [other, neighbour] of first) {
+          const end = last.get(other);
+          if (other === id || !end) continue;
+          const gap = Math.abs(p.x - neighbour.x) / p.h;
+          const endGap = Math.abs(q.x - end.x) / q.h;
+          if (endGap < 2 * SWAY_PAIR_DRIFT && gap - endGap > SWAY_PAIR_DRIFT) return false;
+        }
+      }
+    }
     // 段首 1 秒和段尾 1 秒之间有两人左右反过来（各自相差 > SWAY_EDGE_ORDER_MARGIN 人高，比 ORDER_MARGIN 松）：
     // 短段里两人正好在中间交叉时，首 / 末 1/3 的中位站位都还挨着，过不了 ORDER_MARGIN（返工 2，慢换位扫参）。
-    if (crossesInside(layoutOf(t0, t0 + SWAY_HALF_WINDOW_SECONDS), layoutOf(t1 - SWAY_HALF_WINDOW_SECONDS, t1))) return false;
+    if (crossesInside(layoutOf(t0, t0 + SWAY_HALF_WINDOW_SECONDS, swayLateralX), layoutOf(t1 - SWAY_HALF_WINDOW_SECONDS, t1, swayLateralX))) return false;
     if (c === null || c.swap ||
-        c.residualMean > SAME_FORMATION_DISTANCE ||
-        c.residualMax > ONE_DANCER_DISTANCE ||
+        c.residualMean > (halfWindowPass ? SWAY_SHORT_SEGMENT_RESIDUAL_MEAN : SAME_FORMATION_DISTANCE) ||
+        c.residualMax > (halfWindowPass ? SWAY_SHORT_SEGMENT_RESIDUAL_MAX : ONE_DANCER_DISTANCE) ||
         c.shift > SWAY_MAX_NET_SHIFT) return false;
     const series = (): SwayComparison[] => {
-      const start = layoutOf(t0, t0 + SWAY_HALF_WINDOW_SECONDS);
+      const start = layoutOf(t0, t0 + SWAY_HALF_WINDOW_SECONDS, swayLateralX);
       const out: SwayComparison[] = [];
       for (let t = t0 + SWAY_HALF_WINDOW_SECONDS / 2; t <= t1 - SWAY_HALF_WINDOW_SECONDS / 2 + 1e-6; t += SWAY_PATH_STEP_SECONDS) {
-        const step = compare(start, layoutOf(t - SWAY_HALF_WINDOW_SECONDS / 2, t + SWAY_HALF_WINDOW_SECONDS / 2));
+        const step = compare(start, layoutOf(t - SWAY_HALF_WINDOW_SECONDS / 2, t + SWAY_HALF_WINDOW_SECONDS / 2, swayLateralX));
         if (step) out.push(step);
       }
       return out;
@@ -1522,6 +1873,14 @@ function addSwayHolds(
       let stable = k;
       while (stable + 1 <= b && differs(stable + 1)) stable += 1;
       if (times[stable] - times[k] < SWAY_SHAPE_STABLE_SECONDS - 1e-6) continue;
+      // 返工 1：变化前那一截自己不到 SWAY_SHAPE_STABLE_SECONDS 时，它还算不上一个「样子」（多半是刚换完位、还没站稳），不切：
+      // 参考改成变化后的样子接着往后看。和「变化要保持 1 秒才切」同一个口径。未命名编舞(4) 66.8–67.4 秒深弓步只有 0.6 秒，
+      // 原来在 67.5 切开、前一截太短被丢，后一截又被别的检查拒掉，66.5–70.0 秒的前 2 后 3 整段没了（Fable 看图判误伤）。
+      if (times[k - 1] - times[start] < SWAY_SHAPE_STABLE_SECONDS - 1e-6) {
+        refWidth = widthNear(k);
+        refUp = upright[k];
+        continue;
+      }
       // 宽度是慢慢变的：往回找到宽度开始偏离（超过门限的一半，按比例）的地方，中间这一截算变化过程，两边都不要。
       let end = k - 1;
       const half = Math.sqrt(SWAY_MAX_WIDTH_RATIO);
@@ -1546,19 +1905,20 @@ function addSwayHolds(
     return pieces;
   };
   // 左右相邻两人间距的单向变化（SWAY_PAIR_DRIFT）：返回变化最明显那一对的间距序列（每秒一个点）。
-  const driftingPair = (a: number, b: number): Array<{ t: number; s: number }> | null => {
+  // 返回变化最明显那一对：间距序列和这两人的编号（左、右）。
+  const driftingPair = (a: number, b: number): { series: Array<{ t: number; s: number }>; left: number; right: number } | null => {
     const t0 = times[a];
     const t1 = times[b];
     const half = SWAY_HALF_WINDOW_SECONDS / 2;
     const samples: Array<{ t: number; layout: SwayLayout }> = [];
     // 用互不重叠的 1 秒窗口取点：0.5 秒步长时相邻点共用一半帧，检测抖动会在长段里累积成「路程」，把单向变化的占比压低。
-    for (let t = t0 + half; t <= t1 - half + 1e-6; t += SWAY_HALF_WINDOW_SECONDS) samples.push({ t, layout: layoutOf(t - half, t + half) });
+    for (let t = t0 + half; t <= t1 - half + 1e-6; t += SWAY_HALF_WINDOW_SECONDS) samples.push({ t, layout: layoutOf(t - half, t + half, swayLateralX) });
     // 返工 3（审查第 3 轮 R1）：短段（不到 3 秒）取不满 3 个点时改用 0.5 秒步长（可重叠）；只有 2 个点时只看首尾净变化，
     // 不看占比（两点之间路程就等于净变化），但仍要求这两人在段外真的换了左右。
     const shortSegment = samples.length < 3;
     if (shortSegment) {
       samples.length = 0;
-      for (let t = t0 + half; t <= t1 - half + 1e-6; t += SWAY_PATH_STEP_SECONDS) samples.push({ t, layout: layoutOf(t - half, t + half) });
+      for (let t = t0 + half; t <= t1 - half + 1e-6; t += SWAY_PATH_STEP_SECONDS) samples.push({ t, layout: layoutOf(t - half, t + half, swayLateralX) });
     }
     if (samples.length < 2) return null;
     const first = [...samples[0].layout].sort((p, q) => p[1].x - q[1].x);
@@ -1569,7 +1929,7 @@ function addSwayHolds(
       return xs.length === ids.length && xs.length >= 2 ? Math.max(...xs) - Math.min(...xs) : NaN;
     };
     const width0 = widthAt(samples[0].layout);
-    let worst: Array<{ t: number; s: number }> | null = null;
+    let worst: { series: Array<{ t: number; s: number }>; left: number; right: number } | null = null;
     let worstNet = 0;
     for (let i = 0; i + 1 < first.length; i += 1) {
       const left = first[i][0];
@@ -1595,7 +1955,7 @@ function addSwayHolds(
       const crossedOutside = () => {
         for (let k = 0; k < SWAY_PAIR_CONTEXT_SECONDS; k += 1) {
           const lo = shrinkingAtEnd ? t1 + k : t0 - k - 1;
-          const layout = layoutOf(lo, lo + 1);
+          const layout = layoutOf(lo, lo + 1, swayLateralX);
           const p = layout.get(left);
           const q = layout.get(right);
           if (p && q && Math.sign(q.x - p.x) === -sign) return true;
@@ -1604,7 +1964,7 @@ function addSwayHolds(
       };
       const oneWayEnough = shortSegment || (path > 0 && net / path > SWAY_MAX_DRIFT_SHARE);
       if (net > SWAY_PAIR_DRIFT && oneWayEnough && net > worstNet && crossedOutside()) {
-        worst = series;
+        worst = { series, left, right };
         worstNet = net;
       }
     }
@@ -1620,19 +1980,71 @@ function addSwayHolds(
   // 1. 有相邻两人间距在单向变（慢换位）→ 剔掉变化过程，两边再试；
   // 2. 否则按左右顺序变化切开再各自试。审查 M2：orderKey 用 [t − 1, t] 的中位站位，顺序在 t 处变了，换位大致发生在
   //    [t − 1, t] 前后；变化点前 2 个半窗到后 1 个半窗之间的帧就是换位过程，剔掉，只试两边。
+  // 返工 1：慢换位拆开后剩下的一截不到 SWAY_MIN_SECONDS、但紧贴着一个本来就够格的段（中间不隔帧）时，可以并进那一段，
+  // 只延长它的起止（loose 帧不参与算站位）。三个条件都要：
+  // 1. 换位那两人在这一截里的间距，和紧挨着那一段相邻 1 秒里的间距差不到 SWAY_PAIR_DRIFT（driftingPair 里「这两人在挪」的量），
+  //    即已经走到位、不是还在走（未命名编舞(4) 166.3–167.6 对 167.7–168.7：−0.87 / −1.01，差 0.14）；
+  // 2. 连上那一段过整段校验（accept）；
+  // 3. 调用方另外要求两人在拆开的这一截里真的换完了左右（间距正负号变了）。
+  // 未命名编舞(4) 161.8–167.6：164.6–165.3 秒 3 号往左穿，拆开后后一截 166.3–167.6 只有 1.3 秒，原来被丢，
+  // 紧接着的 167.7 秒起已经是够格的段，Fable 看图判真正站定从 165.7–166.0 秒开始。
+  // 条件 1 拦的是换位还没走完、段就到头的（formationSwayHolds 慢换位扫参：8–12 秒换位里 10.8–11.2 那一截，−0.35 / −0.61，差 0.26）。
+  const pairSpacing = (t0: number, t1: number, left: number, right: number): number | null => {
+    const layout = layoutOf(t0, t1, swayLateralX);
+    const p = layout.get(left);
+    const q = layout.get(right);
+    return p && q ? (q.x - p.x) / ((p.h + q.h) / 2) : null;
+  };
+  const extendNeighbour = (a: number, b: number, pair: { left: number; right: number }): boolean => {
+    if (times[b] - times[a] + 1e-9 >= SWAY_MIN_SECONDS) return false;
+    const here = pairSpacing(times[a], times[b], pair.left, pair.right);
+    if (here === null) return false;
+    const settledNextTo = (t0: number, t1: number) => {
+      const there = pairSpacing(t0, t1, pair.left, pair.right);
+      return there !== null && Math.abs(there - here) < SWAY_PAIR_DRIFT;
+    };
+    const neighbourAt = (k: number): number | null => {
+      if (k < 0 || k >= sorted.length || !locked[k]) return null;
+      const entry = out.get(times[k])!;
+      return entry.stack || entry.hold === null ? null : entry.hold;
+    };
+    const join = (id: number, lo: number, hi: number): boolean => {
+      if (!accept(lo, hi)) return false;
+      for (let k = a; k <= b; k += 1) {
+        const entry = out.get(times[k])!;
+        entry.hold = id;
+        entry.loose = true;
+        entry.stack = false;
+        entry.sway = true;
+      }
+      return true;
+    };
+    const next = neighbourAt(b + 1);
+    if (next !== null && settledNextTo(times[b + 1], times[b + 1] + SWAY_HALF_WINDOW_SECONDS) &&
+        join(next, a, firstAtOrAfter(span.get(next)!.last))) return true;
+    const prev = neighbourAt(a - 1);
+    return prev !== null && settledNextTo(times[a - 1] - SWAY_HALF_WINDOW_SECONDS, times[a - 1]) &&
+      join(prev, firstAtOrAfter(span.get(prev)!.first), b);
+  };
   const tryRun = (a: number, b: number, depth = 0): void => {
     if (b <= a || times[b] - times[a] + 1e-9 < SWAY_MIN_SECONDS) return;
     const drift = driftingPair(a, b);
     if (drift) {
       if (depth >= SWAY_MAX_SPLIT_DEPTH) return;
-      const start = drift[0].s;
-      const end = drift[drift.length - 1].s;
-      const leave = drift.find((point) => Math.abs(point.s - start) > SWAY_PAIR_DRIFT / 2)?.t ?? times[b];
-      const arrive = [...drift].reverse().find((point) => Math.abs(point.s - end) > SWAY_PAIR_DRIFT / 2)?.t ?? times[a];
+      const series = drift.series;
+      const start = series[0].s;
+      const end = series[series.length - 1].s;
+      const leave = series.find((point) => Math.abs(point.s - start) > SWAY_PAIR_DRIFT / 2)?.t ?? times[b];
+      const arrive = [...series].reverse().find((point) => Math.abs(point.s - end) > SWAY_PAIR_DRIFT / 2)?.t ?? times[a];
       const before = indexRange(times[a], leave - SWAY_HALF_WINDOW_SECONDS, a, b);
       const after = indexRange(arrive + SWAY_HALF_WINDOW_SECONDS, times[b], a, b);
-      if (before) tryRun(before[0], before[1], depth + 1);
-      if (after && (!before || after[0] > before[1])) tryRun(after[0], after[1], depth + 1);
+      // 两人在这一截里真的换完了左右（间距正负号变了），换位前、换位后剩下的那一截才算站好了，才可能并进紧挨着的段；
+      // 只是两人越走越近、要到段外才交叉的（未命名编舞(5) 110.3–114.9 秒 0.44 → 0.14），剩下的那一截还在走，不并。
+      const crossedHere = start * end < 0;
+      if (before && !(crossedHere && extendNeighbour(before[0], before[1], drift))) tryRun(before[0], before[1], depth + 1);
+      if (after && (!before || after[0] > before[1]) && !(crossedHere && extendNeighbour(after[0], after[1], drift))) {
+        tryRun(after[0], after[1], depth + 1);
+      }
       return;
     }
     if (accept(a, b)) {
@@ -1649,6 +2061,32 @@ function addSwayHolds(
       if (times[stable] - times[k] < SWAY_ORDER_STABLE_SECONDS - 1e-6) continue;
       cuts.push(times[k]);
     }
+    // 返工 2：左右顺序没变、整段又不过时，再看全组宽度：相对段首 1 秒偏离超过 √SWAY_MAX_WIDTH_RATIO（「样子变了就切」里
+    // 「宽度开始偏离」的那个量）并保持 ≥ SWAY_SHAPE_STABLE_SECONDS 的第一处，当作一个切点，和左右顺序切点一样剔掉前后的变化过程。
+    // studio-04：2.8–8.9 秒前段一横排、4.0–4.8 秒收拢成菱形，左右顺序没变；宽度 1.65 → 1.34 人高（1.23 倍）不到
+    // 「样子变了就切」的 1.3 倍，整段又因为前后不是一个队形而不过，菱形 4.9–8.9 秒整段丢掉（Fable 看图判误伤）。
+    // 返工 1 之前靠脚点来回跳把宽度变化放大到 1.34 倍、碰巧切开；修正 A 去掉噪声后要明说这一步。
+    if (cuts.length === 0) {
+      const values: number[] = [];
+      for (let m = a; m <= b && times[m] <= times[a] + SWAY_SHAPE_STABLE_SECONDS + 1e-6; m += 1) {
+        if (Number.isFinite(widthOf[m]) && widthOf[m] > 0) values.push(widthOf[m]);
+      }
+      const refWidth = values.length > 0 ? median(values) : NaN;
+      const half = Math.sqrt(SWAY_MAX_WIDTH_RATIO);
+      const departed = (m: number) => Number.isFinite(refWidth) && Number.isFinite(widthOf[m]) && widthOf[m] > 0 &&
+        (widthOf[m] / refWidth > half || refWidth / widthOf[m] > half);
+      for (let k = a + 1; k <= b; k += 1) {
+        if (!departed(k)) continue;
+        let stable = k;
+        while (stable + 1 <= b && departed(stable + 1)) stable += 1;
+        if (times[stable] - times[k] < SWAY_SHAPE_STABLE_SECONDS - 1e-6) {
+          k = stable;
+          continue;
+        }
+        cuts.push(times[k]);
+        break;
+      }
+    }
     if (cuts.length === 0) return;
     let from = times[a];
     for (const cut of [...cuts, Infinity]) {
@@ -1658,6 +2096,40 @@ function addSwayHolds(
     }
   };
   for (const [a, b] of runs) {
+    for (const [pieceA, pieceB] of shapePieces(a, b)) tryRun(pieceA, pieceB);
+  }
+
+  // 5. 基础修复派活单 B-3：半窗补检。上面逐帧比的是前后各 1 秒，一个 2.5–4 秒的真站定两头各被走位混进去约 1 秒，剩下不到 2 秒就丢了；
+  //    片头 / 片尾也只有一侧有画面。只在还没进任何够格段（含上面刚补的）的帧上，改比前后各 SWAY_SHORT_HALF_WINDOW_SECONDS 秒；
+  //    片头 / 片尾那一侧不够半窗时，改比这一帧往里的两个相邻半窗。连成段后走同一套整段校验（tryRun：≥ 2 秒、慢换位、样子变了就切）。
+  const first = times[0];
+  const last = times[times.length - 1];
+  const half = SWAY_SHORT_HALF_WINDOW_SECONDS;
+  const framePasses = (a: SwayLayout, b: SwayLayout) => {
+    const c = compare(a, b);
+    return c !== null && !c.swap && c.residualMean <= SWAY_FRAME_RESIDUAL_MEAN && c.residualMax <= SWAY_FRAME_RESIDUAL_MAX;
+  };
+  const occupied = sorted.map((frame, i) => {
+    const entry = out.get(frame.timestamp)!;
+    return locked[i] || (entry.hold !== null && entry.sway === true);
+  });
+  // 离已有段不到 SWAY_SHORT_KEEP_OFF_SECONDS 的帧也不补：贴着已有段补出来的一截多半是那一段两头的换位过程，
+  // 补上就把已有段的起止往换位里拉（未命名编舞(5) 认可卡 8、15+16、18 的起止都会被拉长 0.6–0.7 秒）。
+  const taken = occupied.map((_, i) => {
+    for (let k = firstAtOrAfter(times[i] - SWAY_SHORT_KEEP_OFF_SECONDS); k < sorted.length && times[k] <= times[i] + SWAY_SHORT_KEEP_OFF_SECONDS + 1e-6; k += 1) {
+      if (occupied[k]) return true;
+    }
+    return false;
+  });
+  halfWindowPass = true;
+  const shortPasses = sorted.map((frame, i) => {
+    if (taken[i]) return false;
+    const t = frame.timestamp;
+    if (t - first < half - 1e-6) return framePasses(layoutOf(t, t + half), layoutOf(t + half, t + 2 * half));
+    if (last - t < half - 1e-6) return framePasses(layoutOf(t - 2 * half, t - half), layoutOf(t - half, t));
+    return framePasses(layoutOf(t - half, t), layoutOf(t, t + half));
+  });
+  for (const [a, b] of runsOf(shortPasses, taken)) {
     for (const [pieceA, pieceB] of shapePieces(a, b)) tryRun(pieceA, pieceB);
   }
 }
@@ -1861,6 +2333,75 @@ function stackedBoxCount(frame: NativePoseFrameDetection, expectedPeople: number
   const width = Math.max(...boxes.map((box) => box.x2)) - Math.min(...boxes.map((box) => box.x1));
   if (width > STACK_WIDTH * height) return 0;
   return Math.max(persons.length, strongCandidates.length);
+}
+
+/**
+ * 基础修复派活单 B-4：一路纵队候选段贴画面左右边、或在横扫时不算纵队。
+ * 实测（A 后 14 + 5 + ITZY 全部纵队候选段）：真纵队 edgeGap ≥ 0.86、每人横移中位 ≤ 0.22、整簇横移 ≤ 0.08 人高 / 秒；
+ * tippytoes 194.5 秒全员往左下场 edgeGap 0.0004、每人 0.35；aespa 48.8 秒四人穿插整簇 0.28；illit 7.0 秒整簇 0.33。
+ */
+export const STACK_EDGE_GAP_HEIGHTS = 0.25;
+export const STACK_MAX_DANCER_SWEEP = 0.3;
+export const STACK_MAX_CLUSTER_SWEEP = 0.2;
+
+/** 见 STACK_EDGE_GAP_HEIGHTS；横扫只在高采样率（一段有好几帧）时看。 */
+export function stackRunLeavingOrSweeping(runFrames: NativePoseFrameDetection[], highFps: boolean): boolean {
+  const evidence = stackRunEvidence(runFrames);
+  if (evidence.edgeGap < STACK_EDGE_GAP_HEIGHTS) return true;
+  return highFps && (evidence.sweep > STACK_MAX_DANCER_SWEEP || evidence.clusterSweep > STACK_MAX_CLUSTER_SWEEP);
+}
+
+/**
+ * 一路纵队候选段（连续帧）的「是不是在离场 / 横穿」证据（基础修复派活单 B-4）：
+ * - edgeGap：可见框（已编号 + 强候选框）并起来离画面左右边最近的距离，按框高中位数归一，取各帧中位数；
+ * - sweep：已编号的人在这一段里首末框中心左右净挪（按框高）÷ 时长，取各人中位数（人高 / 秒）；
+ * - clusterSweep：全部可见框中心中位数首末净挪 ÷ 时长（人高 / 秒）。
+ */
+export function stackRunEvidence(runFrames: NativePoseFrameDetection[]): { edgeGap: number; sweep: number; clusterSweep: number } {
+  const boxesOf = (frame: NativePoseFrameDetection) => [
+    ...frame.persons.filter((person) => person.targetDancerId !== undefined && person.bbox).map((person) => person.bbox),
+    ...(frame.detectionCandidates ?? [])
+      .filter((candidate) => candidate.bbox && candidate.confidence >= IDENTITY_MIN_DETECTION_SCORE)
+      .map((candidate) => candidate.bbox),
+  ];
+  const heights = runFrames.flatMap((frame) => boxesOf(frame).map((box) => box.y2 - box.y1)).filter((h) => h > 0);
+  const height = heights.length > 0 ? median(heights) : 0;
+  if (!(height > 0)) return { edgeGap: Infinity, sweep: 0, clusterSweep: 0 };
+  const gaps: number[] = [];
+  const centres: Array<{ t: number; x: number }> = [];
+  for (const frame of runFrames) {
+    const boxes = boxesOf(frame);
+    if (boxes.length === 0 || !(frame.imageSize.width > 0)) continue;
+    const left = Math.min(...boxes.map((box) => box.x1));
+    const right = Math.max(...boxes.map((box) => box.x2));
+    gaps.push(Math.min(left, frame.imageSize.width - right) / height);
+    centres.push({ t: frame.timestamp, x: median(boxes.map((box) => (box.x1 + box.x2) / 2)) });
+  }
+  const span = runFrames.length > 1 ? runFrames[runFrames.length - 1].timestamp - runFrames[0].timestamp : 0;
+  const clusterSweep = centres.length >= 2 && centres[centres.length - 1].t > centres[0].t
+    ? Math.abs(centres[centres.length - 1].x - centres[0].x) / height / (centres[centres.length - 1].t - centres[0].t)
+    : 0;
+  const tracks = new Map<number, Array<{ t: number; x: number }>>();
+  for (const frame of runFrames) {
+    for (const person of frame.persons) {
+      if (person.targetDancerId === undefined || !person.bbox) continue;
+      const list = tracks.get(person.targetDancerId) ?? [];
+      list.push({ t: frame.timestamp, x: (person.bbox.x1 + person.bbox.x2) / 2 });
+      tracks.set(person.targetDancerId, list);
+    }
+  }
+  const sweeps: number[] = [];
+  for (const list of tracks.values()) {
+    const dt = list[list.length - 1].t - list[0].t;
+    if (list.length >= 2 && dt >= Math.min(0.3, span) - 1e-6 && dt > 0) {
+      sweeps.push(Math.abs(list[list.length - 1].x - list[0].x) / height / dt);
+    }
+  }
+  return {
+    edgeGap: gaps.length > 0 ? median(gaps) : Infinity,
+    sweep: sweeps.length > 0 ? median(sweeps) : 0,
+    clusterSweep,
+  };
 }
 
 /** 两个站定段之间最多隔几秒的抽样帧还可以并成一段（每秒 1 帧时是 2 帧，每秒 10 帧时是 20 帧）。 */

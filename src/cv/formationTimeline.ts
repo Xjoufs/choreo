@@ -3,7 +3,8 @@ import { formatTime, formatTimeRange } from "../utils/formatTime";
 import { tx } from "../i18n/tx";
 import { displayFormationName } from "../i18n/displayNames";
 import {
-  MAX_ENDPOINT_SHIFT, anchoredPath, hasUsableTrajectory, pathSpan, samplePath, transitionKey,
+  MAX_ENDPOINT_SHIFT, MIN_OWN_MOVE_SECONDS, anchoredPath, hasUsableTrajectory, ownMoveWindow, pathSpan, samplePath,
+  transitionActiveSpans, transitionKey,
   type TrajectoryMap, type TrajectoryPath, type TrajectoryPoint,
 } from "./realTrajectories";
 
@@ -17,15 +18,39 @@ function drawnPath(path: TrajectoryPath, from: { x: number; y: number }, to: { x
   const hit = drawnCache.get(path);
   if (hit && hit.key === key) return hit;
   const points = anchoredPath(path, from, to).points;
-  const travelled = points.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - points[i].x, p.y - points[i].y), 0);
+  const travelled = travelOf(points);
   const entry = { key, points, travelled };
   drawnCache.set(path, entry);
   return entry;
 }
 
+function travelOf(points: TrajectoryPoint[]): number {
+  return points.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - points[i].x, p.y - points[i].y), 0);
+}
+
+/**
+ * 默认模式画的路线（activePoints，只覆盖这个人自己走动的那几秒）接到时间线的实际站位上，按轨迹缓存，做法同 drawnPath。
+ * 没有 activePoints、退直线、或端点差太多（anchoredPath 退回直线）时是 null：这个人按直线在走动区间里挪。
+ */
+const activeCache = new WeakMap<TrajectoryPath, { key: string; route: { points: TrajectoryPoint[]; travelled: number } | null }>();
+function drawnActivePath(path: TrajectoryPath, from: { x: number; y: number }, to: { x: number; y: number }): { points: TrajectoryPoint[]; travelled: number } | null {
+  if (path.fallback || !path.activePoints || path.activePoints.length < 2) return null;
+  const key = `${from.x},${from.y},${to.x},${to.y}`;
+  const hit = activeCache.get(path);
+  if (hit && hit.key === key) return hit.route;
+  const anchored = anchoredPath(path, from, to);
+  const points = anchored.fallback ? undefined : anchored.activePoints;
+  const route = points && points.length >= 2 ? { points, travelled: travelOf(points) } : null;
+  activeCache.set(path, { key, route });
+  return route;
+}
+
 /**
  * 队形时间线：每个队形在哪一段时间里站定（hold）。两段之间先停在上一个队形（gap：这段没有识别到站定的队形），
  * 到下一段开始前的最后一小段才换位（move）。给同步播放、位移动画和全曲一览共用。
+ * 有真实轨迹时（2026-12-14 主人拍板「走位线只画真正走动的那几秒、另给一个看整段的开关」）：
+ * - 默认只在真正走动的时段里换位：之前停在上一个队形（pre，「未换位」），之后已经到位（arrived，「已到位」）；
+ * - 打开「完整路线」（TimelineViewOptions.fullPaths）：两个队形之间整段都是换位，人按完整路线走（以前的做法）。
  */
 
 /** 换位最多占用下一个队形站定前的这么多秒；更早的空档停在上一个队形，不做慢速平移。 */
@@ -116,9 +141,65 @@ function transitionPaths(trajectories: TrajectoryMap | undefined, previous: Time
   return paths && hasUsableTrajectory(paths) ? paths : null;
 }
 
-/** 有真实轨迹时两个队形之间整段都是换位（没有空档）；没有轨迹（或全部退回直线）时照旧只占最后 MAX_MOVE_SECONDS 秒。 */
-export function transitionStartTime(previous: TimelineBlock, current: TimelineBlock, trajectories?: TrajectoryMap): number {
-  return transitionPaths(trajectories, previous, current) ? previous.end : moveStartTime(previous, current);
+/** 「怎么看」的选项。 */
+export interface TimelineViewOptions {
+  /**
+   * true：「完整路线」——有真实轨迹的过渡，两个队形之间整段都是换位，人按完整路线（points）走（以前的做法）。
+   * 默认 false：只在真正走动的时段里换位（见 transitionPlan）。
+   */
+  fullPaths?: boolean;
+}
+
+/**
+ * 某人自己的走动区间不足这么多秒时，以中点为中心扩到这么长，不会 0.4 秒冲 25 格（= realTrajectories.MIN_OWN_MOVE_SECONDS）。
+ * 审查第 2 轮 A4：全组走动时段（transitionActiveSpans）已经把扩出来的这一秒包进去，所以扩完一定落在一段走动时段里、
+ * 不会扩进时间条上的「原地」（收尾 F3：原来 activeMoment 里另按 spansAround 夹一层，和这一条重复、撤掉也不变，已删）。
+ */
+export const MIN_DANCER_MOVE_SECONDS = MIN_OWN_MOVE_SECONDS;
+
+type Span = { start: number; end: number };
+
+/**
+ * 一段过渡怎么播：
+ * - linear：没有可用的真实轨迹，或默认模式下没人有走动段——空档 + 最后 MAX_MOVE_SECONDS 秒直线换位（原来的做法）；
+ * - full：「完整路线」——整段都是换位，有轨迹的人按完整路线走；
+ * - active（默认）：全组走动区间 window 里换位；spans 是其中真正有人在走的几段（时间条画换位线，段与段之间画「原地」）。
+ */
+type TransitionPlan =
+  | { mode: "linear"; moveStart: number }
+  | { mode: "full"; paths: ReadonlyMap<number, TrajectoryPath> }
+  | { mode: "active"; paths: ReadonlyMap<number, TrajectoryPath>; window: Span; spans: Span[] };
+
+/** 同一段过渡的走动时段按轨迹表缓存：播放中每 0.1 秒算一次舞台，不重复合并。 */
+const spansCache = new WeakMap<ReadonlyMap<number, TrajectoryPath>, { key: string; spans: Span[] }>();
+function activeSpans(paths: ReadonlyMap<number, TrajectoryPath>, start: number, end: number): Span[] {
+  const key = `${start},${end}`;
+  const hit = spansCache.get(paths);
+  if (hit && hit.key === key) return hit.spans;
+  // 走动时段来自 realTrajectories.transitionActiveSpans（返工 2：多段走动，中间夹着原地停顿）。长度为 0 的段不算。
+  const spans = transitionActiveSpans(paths, start, end).filter((span) => span.end > span.start);
+  spansCache.set(paths, { key, spans });
+  return spans;
+}
+
+function transitionPlan(previous: TimelineBlock, current: TimelineBlock, trajectories?: TrajectoryMap, options?: TimelineViewOptions): TransitionPlan {
+  const paths = transitionPaths(trajectories, previous, current);
+  if (paths && options?.fullPaths) return { mode: "full", paths };
+  if (paths) {
+    const spans = activeSpans(paths, previous.end, current.start);
+    // 全组走动区间 W = 第一段开始到最后一段结束（同 transitionActiveWindow）。
+    if (spans.length > 0) return { mode: "active", paths, window: { start: spans[0].start, end: spans[spans.length - 1].end }, spans };
+  }
+  return { mode: "linear", moveStart: moveStartTime(previous, current) };
+}
+
+/**
+ * 换位从哪一刻开始：「完整路线」下有真实轨迹的过渡整段都是换位；默认模式是全组走动区间的开始；
+ * 没有轨迹（或全部退回直线、没人有走动段）时照旧只占最后 MAX_MOVE_SECONDS 秒。
+ */
+export function transitionStartTime(previous: TimelineBlock, current: TimelineBlock, trajectories?: TrajectoryMap, options?: TimelineViewOptions): number {
+  const plan = transitionPlan(previous, current, trajectories, options);
+  return plan.mode === "full" ? previous.end : plan.mode === "active" ? plan.window.start : plan.moveStart;
 }
 
 /**
@@ -139,21 +220,27 @@ export function positionOnPath(path: TrajectoryPath, from: { x: number; y: numbe
   };
 }
 
-export type TimelineSegmentKind = "before" | "hold" | "gap" | "move" | "after";
+export type TimelineSegmentKind = "before" | "hold" | "gap" | "still" | "move" | "after";
 
 export interface TimelineSegment {
-  /** before：第一个队形之前；hold：站定；gap：没有识别到站定的队形，停在上一个；move：换位；after：最后一个队形之后。 */
+  /**
+   * before：第一个队形之前；hold：站定；gap：没有识别到站定的队形，停在上一个；move：换位；
+   * still：原地——默认模式下过渡里没人在走的时段（还没换位、几次走动之间的停顿、已经到位）；after：最后一个队形之后。
+   */
   kind: TimelineSegmentKind;
   start: number;
   end: number;
-  /** hold 是站定的队形；gap / move 是出发的队形；after 是最后一个队形。 */
+  /** hold 是站定的队形；gap / move 是出发的队形；still 在最后一次走动之前是出发的队形、之后（已到位）是要到的队形；after 是最后一个队形。 */
   block: TimelineBlock | null;
-  /** gap / move / before 时要去的队形。 */
+  /** gap / move / before、还没到位的 still 时要去的队形。 */
   next: TimelineBlock | null;
 }
 
-/** 把整段时长切成首尾相接的几种时段（长度为 0 的不列），时间条和统计共用。给了真实轨迹时，有轨迹的过渡整段都是 move。 */
-export function timelineSegments(timeline: TimelineBlock[], duration: number, trajectories?: TrajectoryMap): TimelineSegment[] {
+/**
+ * 把整段时长切成首尾相接的几种时段（长度为 0 的不列），时间条和统计共用。
+ * 给了真实轨迹时：默认只有真正走动的几段是 move，其余是 still；「完整路线」下有轨迹的过渡整段都是 move。
+ */
+export function timelineSegments(timeline: TimelineBlock[], duration: number, trajectories?: TrajectoryMap, options?: TimelineViewOptions): TimelineSegment[] {
   if (timeline.length === 0) return [];
   const segments: TimelineSegment[] = [];
   const push = (kind: TimelineSegmentKind, start: number, end: number, block: TimelineBlock | null, next: TimelineBlock | null) => {
@@ -163,9 +250,20 @@ export function timelineSegments(timeline: TimelineBlock[], duration: number, tr
   timeline.forEach((block, i) => {
     if (i > 0) {
       const previous = timeline[i - 1];
-      const moveStart = transitionStartTime(previous, block, trajectories);
-      push("gap", previous.end, moveStart, previous, block);
-      push("move", moveStart, block.start, previous, block);
+      const plan = transitionPlan(previous, block, trajectories, options);
+      if (plan.mode === "active") {
+        let cursor = previous.end;
+        plan.spans.forEach((span) => {
+          push("still", cursor, span.start, previous, block);
+          push("move", span.start, span.end, previous, block);
+          cursor = span.end;
+        });
+        push("still", cursor, block.start, block, null);
+      } else {
+        const moveStart = plan.mode === "full" ? previous.end : plan.moveStart;
+        push("gap", previous.end, moveStart, previous, block);
+        push("move", moveStart, block.start, previous, block);
+      }
     }
     push("hold", block.start, block.end, block, null);
   });
@@ -174,10 +272,24 @@ export function timelineSegments(timeline: TimelineBlock[], duration: number, tr
   return segments;
 }
 
+/**
+ * 图例里和时间条有关的两项要不要列（审查第 2 轮 A6）：按时间条同一套时段（timelineSegments，同样的 fullPaths）看实际有没有。
+ * 「完整路线」开着时，没有轨迹（或全退直线）的过渡照样是「空档 + 最后 3 秒换位」，空档也要列。
+ * 不用真实轨迹（直线走位、手工项目）时照旧列「空档」、不列「原地」。
+ */
+export function legendTrackKinds(
+  timeline: TimelineBlock[],
+  options: { realPaths: boolean; fullPaths?: boolean; trajectories?: TrajectoryMap },
+): { still: boolean; gap: boolean } {
+  if (!options.realPaths) return { still: false, gap: true };
+  const kinds = new Set(timelineSegments(timeline, 0, options.trajectories, { fullPaths: options.fullPaths }).map((segment) => segment.kind));
+  return { still: kinds.has("still"), gap: kinds.has("gap") };
+}
+
 /** 每种时段一共多少秒。 */
-export function phaseTotals(timeline: TimelineBlock[], duration: number, trajectories?: TrajectoryMap): Record<TimelineSegmentKind, number> {
-  const totals: Record<TimelineSegmentKind, number> = { hold: 0, move: 0, gap: 0, before: 0, after: 0 };
-  timelineSegments(timeline, duration, trajectories).forEach((segment) => { totals[segment.kind] += segment.end - segment.start; });
+export function phaseTotals(timeline: TimelineBlock[], duration: number, trajectories?: TrajectoryMap, options?: TimelineViewOptions): Record<TimelineSegmentKind, number> {
+  const totals: Record<TimelineSegmentKind, number> = { hold: 0, move: 0, gap: 0, still: 0, before: 0, after: 0 };
+  timelineSegments(timeline, duration, trajectories, options).forEach((segment) => { totals[segment.kind] += segment.end - segment.start; });
   return totals;
 }
 
@@ -192,13 +304,14 @@ export interface DancerMove {
 export interface StageMoment {
   /**
    * hold：站定在某个队形；move：正在从 block 换到 next；gap：停在 block，这段没有识别到站定的队形；
+   * pre：有真实轨迹、还没开始走（停在 block，「未换位」）；arrived：已经走到 block、还没到它的站定段（「已到位」）；
    * before：还没到第一个队形（舞台上预先摆着它）；after：最后一个队形已经结束；empty：没有队形。
    */
-  phase: "hold" | "move" | "gap" | "before" | "after" | "empty";
+  phase: "hold" | "move" | "gap" | "pre" | "arrived" | "before" | "after" | "empty";
   dancers: FormationDancer[];
-  /** hold 时是当前队形；move / gap 时是出发的队形；after 时是最后一个队形；before 时没有。 */
+  /** hold 时是当前队形；move / gap / pre 时是出发的队形；arrived 时是已经到了的（后一个）队形；after 时是最后一个队形；before 时没有。 */
   block: TimelineBlock | null;
-  /** move / gap 时要去的队形；before 时是第一个队形。 */
+  /** move / gap / pre 时要去的队形；before 时是第一个队形。 */
   next: TimelineBlock | null;
   /** move 的进度 0..1（按时间线性；位置另按缓动计算）。 */
   progress: number;
@@ -216,10 +329,12 @@ export function easeInOut(t: number): number {
 export const TIME_EPSILON = 1e-3;
 
 /**
- * 时刻 t 舞台上每个人在哪。给了真实轨迹（realTrajectories.buildTrajectories；镜像时先 mirrorTrajectories）时，
- * 有轨迹的过渡整段都是换位、人按轨迹走；某人退回直线时他按原来的「最后 3 秒直线换位」走。不给时与原来完全一样。
+ * 时刻 t 舞台上每个人在哪。不给真实轨迹时与原来完全一样（空档 + 最后 3 秒直线换位）。
+ * 给了真实轨迹（realTrajectories.buildTrajectories；镜像时先 mirrorTrajectories）时：
+ * - 默认：只在全组走动区间里换位（activeMoment）；没人有走动段的过渡照旧。
+ * - options.fullPaths（「完整路线」）：有轨迹的过渡整段都是换位、人按完整路线走；某人退回直线时他按「最后 3 秒直线换位」走。
  */
-export function stageAtTime(timeline: TimelineBlock[], time: number, trajectories?: TrajectoryMap): StageMoment {
+export function stageAtTime(timeline: TimelineBlock[], time: number, trajectories?: TrajectoryMap, options?: TimelineViewOptions): StageMoment {
   if (timeline.length === 0) {
     return { phase: "empty", dancers: [], block: null, next: null, progress: 0, moves: [] };
   }
@@ -242,7 +357,9 @@ export function stageAtTime(timeline: TimelineBlock[], time: number, trajectorie
       if (t <= current.end) return still("hold", current, current, null);
       continue;
     }
-    const paths = transitionPaths(trajectories, previous, current);
+    const plan = transitionPlan(previous, current, trajectories, options);
+    if (plan.mode === "active") return activeMoment(previous, current, plan.paths, plan.window, plan.spans, t);
+    const paths = plan.mode === "full" ? plan.paths : null;
     const linearStart = moveStartTime(previous, current);
     const moveStart = paths ? previous.end : linearStart;
     if (t < moveStart) return still("gap", previous, previous, current);
@@ -255,7 +372,7 @@ export function stageAtTime(timeline: TimelineBlock[], time: number, trajectorie
     const moves: DancerMove[] = [];
     const dancers = current.dancers.map((dancer) => {
       const origin = before.get(dancer.id);
-      if (!origin) return dancer;
+      if (!origin || dancer.unidentified || origin.unidentified) return dancer;
       const path = paths?.get(dancer.id);
       const onPath = path ? positionOnPath(path, origin, dancer, t) : null;
       if (onPath && path) {
@@ -275,6 +392,91 @@ export function stageAtTime(timeline: TimelineBlock[], time: number, trajectorie
   return still("after", last, last, null);
 }
 
+/**
+ * 某人自己走的那几秒：他的 activePoints 的起止（= leaveAt / arriveAt）；
+ * 不足 MIN_DANCER_MOVE_SECONDS 秒的以中点为中心扩到这么长，再夹进 range（range 更短时就是整个 range）。
+ * range 传全组走动区间：扩出来的这一秒 transitionActiveSpans 已经包进走动时段（审查第 2 轮 A4），不会落进「原地」。
+ */
+export function dancerMoveWindow(own: Span, range: Span): Span {
+  return ownMoveWindow(own, range);
+}
+
+/** 路线上时刻 t 的位置（相邻两点线性插值；超出范围取端点）。 */
+function sampleRoute(points: TrajectoryPoint[], t: number): { x: number; y: number } {
+  return samplePath({ points, start: points[0], end: points[points.length - 1] }, t);
+}
+
+/**
+ * 默认模式下两个队形之间的时刻 t（有真实轨迹、有人有走动段）：
+ * - t 在全组走动区间 window 之前：pre，舞台停在上一个队形；之后：arrived，已经是下一个队形的站位；
+ * - window 里：每人按自己的走动区间（dancerMoveWindow：不足 1 秒的扩到 1 秒，扩出的这一秒在走动时段里）沿 activePoints 按时间走，
+ *   之前停在起点、之后停在终点；
+ *   没有 activePoints 的人（原地不动、退直线、端点差太多）起止不同就只在 spans（真正有人在走的几段）里直线挪过去，
+ *   几段走动之间的停顿（时间条上的「原地」）不动（审查第 1 轮建议 1），每段各自缓入缓出（easedSpanProgress，第 2 轮 A5）；
+ *   spans 已经够长，不会快过 NO_ROUTE_MAX_SPEED（收尾 F1，transitionActiveSpans）。
+ *   画线：有 activePoints 的人画他自己的那段路线（从头到尾），其余要挪的人画直线。
+ * 停顿时舞台上方仍写「换位中」：人还在两个队形之间。
+ */
+function activeMoment(previous: TimelineBlock, current: TimelineBlock, paths: ReadonlyMap<number, TrajectoryPath>, window: Span, spans: readonly Span[], t: number): StageMoment {
+  if (t < window.start) return { phase: "pre", dancers: previous.dancers, block: previous, next: current, progress: 0, moves: [] };
+  if (t > window.end) return { phase: "arrived", dancers: current.dancers, block: current, next: null, progress: 0, moves: [] };
+  const span = window.end - window.start;
+  const progress = span > 0 ? (t - window.start) / span : 1;
+  const eased = easedSpanProgress(spans, t);
+  const before = new Map(previous.dancers.map((dancer) => [dancer.id, dancer]));
+  const moves: DancerMove[] = [];
+  const dancers = current.dancers.map((dancer) => {
+    const origin = before.get(dancer.id);
+    if (!origin || dancer.unidentified || origin.unidentified) return dancer;
+    const path = paths.get(dancer.id);
+    const route = path ? drawnActivePath(path, origin, dancer) : null;
+    if (route) {
+      const points = route.points;
+      const own = { start: points[0].t, end: points[points.length - 1].t };
+      const mine = dancerMoveWindow(own, window);
+      if (Math.hypot(dancer.x - origin.x, dancer.y - origin.y) > MOVE_EPSILON || route.travelled > 1.5 * MOVE_EPSILON) {
+        moves.push({ id: dancer.id, from: { x: origin.x, y: origin.y }, to: { x: dancer.x, y: dancer.y }, path: points });
+      }
+      if (t <= mine.start) return { ...dancer, x: points[0].x, y: points[0].y };
+      if (t >= mine.end) return { ...dancer, x: points[points.length - 1].x, y: points[points.length - 1].y };
+      const u = (t - mine.start) / (mine.end - mine.start);
+      // 扩过区间的人把自己的路线按时间均匀拉长到扩后的区间里；没扩的人 tau 就是 t。
+      const at = own.end > own.start
+        ? sampleRoute(points, own.start + u * (own.end - own.start))
+        : { x: points[0].x + (points[points.length - 1].x - points[0].x) * u, y: points[0].y + (points[points.length - 1].y - points[0].y) * u };
+      return { ...dancer, x: at.x, y: at.y };
+    }
+    if (Math.hypot(dancer.x - origin.x, dancer.y - origin.y) > MOVE_EPSILON) {
+      moves.push({ id: dancer.id, from: { x: origin.x, y: origin.y }, to: { x: dancer.x, y: dancer.y } });
+    }
+    return { ...dancer, x: origin.x + (dancer.x - origin.x) * eased, y: origin.y + (dancer.y - origin.y) * eased };
+  });
+  return { phase: "move", dancers, block: previous, next: current, progress, moves };
+}
+
+/**
+ * 没有 activePoints 的人在时刻 t 的位置进度（0..1，已缓动；审查第 2 轮 A5）：
+ * - 按段长累计的进度 c（停顿不计时）：第 k 段走完时 c = 前 k 段时长之和 ÷ 总时长；
+ * - 每段的起止取 easeInOut(c)，所以停顿时停的位置和以前（easeInOut 套在累计进度上）完全一样；
+ * - 段内各自 easeInOut，段首段尾速度都是 0，不再「最快的速度一下子停住、下一段一下子以最快的速度起步」；
+ * - 段与段之间的停顿一律不动。不到 0.3 秒的停顿 transitionActiveSpans 已经并掉（收尾 F2：realTrajectories.MIN_PAUSE_SECONDS），
+ *   缓动和时间条用同一套时段（原来在这里把短停顿和前后两段合成一段缓动，时间条却仍标「原地」，舞台上有人在挪）。
+ * spans 总长为 0 时为 1。
+ */
+export function easedSpanProgress(spans: readonly Span[], t: number): number {
+  const total = spans.reduce((sum, item) => sum + Math.max(0, item.end - item.start), 0);
+  if (!(total > 0)) return 1;
+  let done = 0;
+  for (const item of spans) {
+    const length = Math.max(0, item.end - item.start);
+    const from = easeInOut(done / total);
+    if (t <= item.start) return from;
+    done += length;
+    if (t < item.end) return from + (easeInOut(done / total) - from) * easeInOut((t - item.start) / length);
+  }
+  return 1;
+}
+
 /** 时间线的总时长（给进度条用）：视频时长，或最后一个队形结束的时刻。 */
 export function timelineDuration(timeline: TimelineBlock[], videoDuration?: number): number {
   const last = timeline.length ? timeline[timeline.length - 1].end : 0;
@@ -289,6 +491,8 @@ export function describeMoment(moment: StageMoment): string {
     return tx("换位中：队形 {0} → 队形 {1}", moment.block.index, moment.next.index);
   }
   if (moment.phase === "gap") return tx("空档：队形 {0} 之后，这段没有识别到站定的队形", moment.block.index);
+  if (moment.phase === "pre") return tx("队形 {0}（未换位）", moment.block.index);
+  if (moment.phase === "arrived") return tx("队形 {0}（已到位）", moment.block.index);
   if (moment.phase === "after") return tx("最后一个队形之后（队形 {0} 到 {1} 结束）", moment.block.index, formatTime(moment.block.end));
   const block = moment.block;
   return block.end > block.start ? `${block.name}　${formatTimeRange(block.start, block.end)}` : block.name;
@@ -305,16 +509,22 @@ export function describePlayheadAway(moment: StageMoment, canSnapshot = false): 
   if (moment.phase === "move" && moment.next) return tx("视频此刻正在换位（队形 {0} → 队形 {1}），下面仍是队形 {2}", moment.block.index, moment.next.index, moment.block.index);
   // 能「存此刻」时提示一句（审查 C-13：短到小屏一行放得下；不能存的项目不提不存在的按钮）。
   if (moment.phase === "gap") return canSnapshot ? tx("此刻没有站定的队形，可点「存此刻」记下") : tx("视频此刻没有站定的队形，下面仍是队形 {0}", moment.block.index);
+  // pre / arrived 只在给了真实轨迹时出现（复核页现在不给），这里也给一句，不漏分支。
+  if (moment.phase === "pre") return tx("视频此刻还没开始换位，下面仍是队形 {0}", moment.block.index);
+  if (moment.phase === "arrived") return tx("视频此刻已经换到队形 {0}，还没站定", moment.block.index);
   return tx("视频已经在最后一个队形之后，下面仍是队形 {0}", moment.block.index);
 }
 
-/** 上一个 / 下一个队形：换位或空档途中，"上一个"回到出发的队形，"下一个"去要到的队形。 */
+/**
+ * 上一个 / 下一个队形：换位、空档、未换位途中，"上一个"回到出发的队形，"下一个"去要到的队形；
+ * 已到位（arrived）时 block 已经是要到的队形，和站定在它上面一样按编号前后找。
+ */
 export function neighbourBlock(timeline: TimelineBlock[], moment: StageMoment, direction: -1 | 1): TimelineBlock | null {
   if (timeline.length === 0) return null;
   if (moment.phase === "before") return timeline[0];
   if (!moment.block) return null;
   if (moment.phase === "after") return moment.block;
-  if (moment.phase === "move" || moment.phase === "gap") return direction === 1 ? moment.next : moment.block;
+  if (moment.phase === "move" || moment.phase === "gap" || moment.phase === "pre") return direction === 1 ? moment.next : moment.block;
   const index = moment.block.index - 1 + direction;
   return timeline[Math.max(0, Math.min(timeline.length - 1, index))];
 }
@@ -334,8 +544,15 @@ export function trackPointerX(nativeEvent: { locationX?: number; clientX?: numbe
   return typeof nativeEvent.locationX === "number" ? nativeEvent.locationX : Number.NaN;
 }
 
-/** 点在队形块里就留在原处；点在块外、离最近的块不超过 tolerance 秒，就落到那个队形的代表时刻。 */
-export function snapTimeToBlock(timeline: TimelineBlock[], time: number, tolerance: number): number {
+/**
+ * 点在队形块里就留在原处；点在块外、离最近的块不超过 tolerance 秒，就落到那个队形的代表时刻。
+ * 给了时间条的时段时，点在换位线（move 段）上也留在原处，方便停下来看一次两秒的换位；
+ * 点在同一段过渡里两段走动之间的「原地」（前后都是 move 的 still 段）也留在原处（审查第 1 轮建议 1）。
+ */
+export function snapTimeToBlock(timeline: TimelineBlock[], time: number, tolerance: number, segments?: readonly TimelineSegment[]): number {
+  const inside = (segment: TimelineSegment) => time >= segment.start && time <= segment.end;
+  if (segments?.some((segment, i) => inside(segment) && (segment.kind === "move" ||
+      (segment.kind === "still" && segments[i - 1]?.kind === "move" && segments[i + 1]?.kind === "move")))) return time;
   let best: TimelineBlock | null = null;
   let bestDistance = Number.POSITIVE_INFINITY;
   for (const block of timeline) {

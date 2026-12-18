@@ -155,7 +155,7 @@ export default function FormationEditor({
   const finishRefitRef = useRef(refit.finish);
   finishRefitRef.current = refit.finish;
   /** 这次重排加的 / 去掉的是谁，换摆法、改范围时的提示还要用。 */
-  const refitWho = useRef({ who: "", many: false });
+  const refitWho = useRef({ who: "", many: false, unknown: false });
 
   const {
     selectedFormation,
@@ -880,7 +880,9 @@ export default function FormationEditor({
       x: kind === "column" ? 50 : kind === "line" ? 20 + i * 60 / Math.max(1, selection.length - 1) : 50 + Math.cos(i * 2 * Math.PI / selection.length) * 25,
       y: kind === "line" ? 50 : kind === "column" ? 20 + i * 60 / Math.max(1, selection.length - 1) : 50 + Math.sin(i * 2 * Math.PI / selection.length) * 35,
     }); });
-    const dancerLabel = (d: Pick<FormationDancer, "id" | "name">) => d.name === String(d.id) ? tx("{0} 号", d.id) : tx("{0} 号 {1}", d.id, d.name);
+    // "?"位的 id 只是占位，提示里不能露出来（cards-snap 设计稿第六节）。
+    const dancerLabel = (d: Pick<FormationDancer, "id" | "name" | "unidentified">) => d.unidentified ? tx("\"?\"") : d.name === String(d.id) ? tx("{0} 号", d.id) : tx("{0} 号 {1}", d.id, d.name);
+    const selectionHasUnknown = selection.some(d => d.unidentified);
     // 重排后说一声改成了什么（设计稿 3.1 / 3.2）。who：加的是谁 / 去掉的是谁（多人时给人数）。
     const refitNotice = (session: RefitSession, who: string, many: boolean): string => {
       const option = session.options.find(item => item.key === session.chosenKey) ?? session.options[0];
@@ -906,7 +908,7 @@ export default function FormationEditor({
       const joining = editor.nextDancer;
       const started = refit.startAdd(joining);
       if (!started) return;
-      refitWhoRef.current = { who: dancerLabel(joining), many: false };
+      refitWhoRef.current = { who: dancerLabel(joining), many: false, unknown: false };
       setSelectedIds([joining.id]);
       closeIfNothingToChoose(started);
       onNotice?.(refitNotice(started, dancerLabel(joining), false), true);
@@ -919,7 +921,7 @@ export default function FormationEditor({
       const started = refit.startRemove(selection.map(d => d.id));
       setSelectedIds([]); setTool(null);
       if (!started) return;
-      refitWhoRef.current = { who, many: selection.length > 1 };
+      refitWhoRef.current = { who, many: selection.length > 1, unknown: selectionHasUnknown };
       closeIfNothingToChoose(started);
       onNotice?.(refitNotice(started, who, selection.length > 1), true);
     };
@@ -927,12 +929,15 @@ export default function FormationEditor({
       setTool(null);
       const started = refit.startRearrange();
       if (!started) { onNotice?.(tx("没有别的摆法可换。"), false); return; }
-      refitWhoRef.current = { who: "", many: false };
+      refitWhoRef.current = { who: "", many: false, unknown: false };
       onNotice?.(refitNotice(started, "", false), true);
     };
     // 换摆法、改范围：结果换掉上一次的，撤销仍是一步回到重排之前。
     const chooseRefit = (key: string) => { const next = refit.choose(key); if (next) onNotice?.(refitNotice(next, refitWhoRef.current.who, refitWhoRef.current.many), false); };
-    const scopeRefit = (scope: RefitScope) => { const next = refit.setScope(scope); if (next) onNotice?.(refitNotice(next, refitWhoRef.current.who, refitWhoRef.current.many), false); };
+    const scopeRefit = (scope: RefitScope) => {
+      // 去掉的人里有"?"位：它的 id 是占位，别的队形里同号的是真舞者，只能在这一张里去掉。
+      if (scope !== "this" && refitWhoRef.current.unknown) { onNotice?.(tx("没认出来的人只能在这一个队形里去掉。"), false); return; }
+      const next = refit.setScope(scope); if (next) onNotice?.(refitNotice(next, refitWhoRef.current.who, refitWhoRef.current.many), false); };
     const startAdding = () => { cancelGesture(); refit.finish(); setAdding(true); setSelectedIds([]); setTool(null); };
     pencilActionsRef.current = {
       // 双击笔杆：在「放舞者」和平常的点选 / 拖动之间切换（相当于换工具，不改任何站位）。
@@ -941,7 +946,7 @@ export default function FormationEditor({
       squeeze: () => setTool(current => current ? null : "dancers"),
     };
     const hoverLabel = hoverDancer && !adding && !selection.length && !selectionBox
-      ? `${hoverDancer.name === String(hoverDancer.id) ? tx("{0} 号", hoverDancer.id) : tx("{0} 号 {1}", hoverDancer.id, hoverDancer.name)} · X ${hoverDancer.x.toFixed(1)} · Y ${hoverDancer.y.toFixed(1)}`
+      ? `${hoverDancer.unidentified ? "?" : hoverDancer.name === String(hoverDancer.id) ? tx("{0} 号", hoverDancer.id) : tx("{0} 号 {1}", hoverDancer.id, hoverDancer.name)} · X ${hoverDancer.x.toFixed(1)} · Y ${hoverDancer.y.toFixed(1)}`
       : null;
     const next = editor.nextDancer;
     const nextLabel = next.name === String(next.id) ? tx("{0} 号", next.id) : tx("{0} 号 {1}", next.id, next.name);
@@ -971,13 +976,14 @@ export default function FormationEditor({
       <View style={workspaceStyles.main}>
       <View style={workspaceStyles.selectionRow}>
         <Text style={[workspaceStyles.selectionBadge, !adding && !selection.length && !selectionBox && !hoverLabel && { opacity: 0 }]}>
-          {adding ? tx("点舞台放下 {0}", nextLabel) : selectionBox ? tx("拖动框选舞者") : hoverLabel ?? tx("{0} 人已选", selection.length)}
+          {adding ? tx("点舞台放下 {0}", nextLabel) : selectionBox ? tx("拖动框选舞者") : hoverLabel ?? (selectionHasUnknown ? tx("还没编号，要补号请回到检查编号那一步。") : tx("{0} 人已选", selection.length))}
         </Text>
         {/* 「结束添加」放在舞台上方这一行（高度固定）：以前加在舞台下面，一进添加模式舞台就被挤着上移。 */}
         {adding && <Pressable accessibilityRole="button" accessibilityLabel={tx("结束添加")} onPress={() => { setAdding(false); cancelGesture(); }} style={workspaceStyles.done}><Text style={workspaceStyles.doneText}>{tx("结束添加")}</Text></Pressable>}
         {!!selection.length && !adding && <View testID="formation-selection-actions" style={workspaceStyles.selectionActions}>
-          {selection.length === 1 && selectionAction(tx("编辑名称"), "edit-3", () => { setEditingDancerId(selection[0].id); setEditName(selection[0].name); setTool(null); })}
-          {selectionAction(tx("选中舞者颜色"), "droplet", () => setTool("colors"))}
+          {/* "?"位不能改名、改色：改色按编号改全曲，会改到同号的真舞者（cards-snap 设计稿第六节）。 */}
+          {selection.length === 1 && !selectionHasUnknown && selectionAction(tx("编辑名称"), "edit-3", () => { setEditingDancerId(selection[0].id); setEditName(selection[0].name); setTool(null); })}
+          {!selectionHasUnknown && selectionAction(tx("选中舞者颜色"), "droplet", () => setTool("colors"))}
           {selectionAction(tx("去掉选中"), "trash-2", removeSelection)}
         </View>}
       </View>
@@ -1183,10 +1189,11 @@ export default function FormationEditor({
           <Pressable
             accessibilityRole="button"
             style={styles.nameButton}
+            disabled={selectedDancer.unidentified === true}
             onPress={() => beginRename(selectedDancer)}
           >
             <Text style={styles.depthLabel}>
-              {selectedDancer.name || selectedDancer.id}
+              {selectedDancer.unidentified ? tx("还没编号，要补号请回到检查编号那一步。") : selectedDancer.name || selectedDancer.id}
               {selectedDancer.depthUncertain ? tx(" · 深度待定") : ""}
             </Text>
           </Pressable>
@@ -1208,7 +1215,7 @@ export default function FormationEditor({
               <Text style={styles.depthBtnText}>{direction} 0.5</Text>
             </Pressable>
           ))}
-          <View style={styles.colorChoices}>
+          {selectedDancer.unidentified ? null : <View style={styles.colorChoices}>
             {DANCER_COLOR_PALETTE.map((color) => (
               <Pressable
                 key={color}
@@ -1221,7 +1228,7 @@ export default function FormationEditor({
                 <View style={[styles.colorSwatch, { backgroundColor: color }]} />
               </Pressable>
             ))}
-          </View>
+          </View>}
           {(["back", "middle", "front"] as const).map((layer) => (
             <Pressable
               key={layer}

@@ -314,7 +314,10 @@ test("C-04: mergeSimilarNeighbours prefers clean segment over slightly calmer se
   assert.equal(merged.segments.length, 1);
   assert.equal(merged.segments[0].representativeTime, 1.2, "clean segment must win over calmer anomalous segment");
   assert.equal(merged.segments[0].dancers[1].x, 35, "clean dancer position must be kept");
-  assert.equal(merged.segments[0].reviewReasons, undefined, "clean winner has no reviewReasons");
+  // 审查第 2 轮 S8：待确认两段取或，原因也跟着合并（原来只留胜者的，合并后「需确认却没有原因」）。
+  // 收尾 F4：败者的被挡（2 号）显示的这一刻（胜者）没有，记成 nearby（不指具体时刻、不降配准权重），不再原样记 occluded。
+  assert.deepEqual(merged.segments[0].reviewReasons, [{ kind: "nearby", dancerIds: [2] }], "the loser's reason comes along with its needsReview");
+  assert.deepEqual(merged.formations[0].reviewReasons, [{ kind: "nearby", dancerIds: [2] }]);
   assert.equal(merged.segments[0].needsReview, true, "merged needsReview remains OR of both segments");
 });
 

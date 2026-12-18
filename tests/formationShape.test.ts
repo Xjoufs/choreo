@@ -46,7 +46,8 @@ test("49 秒：前三后二，其中 3 号靠旧位置顶上，不参与定形�
 test("labels and row splitting", () => {
   assert.equal(describeRows([5]), "一排");
   assert.equal(describeRows([2, 3]), "前 2 后 3");
-  assert.equal(describeRows([2, 1, 2]), "2-1-2");
+  // 审查第 2 轮 C1：2-1-2 按主人原话叫「2-1-2（前后错开）」。
+  assert.equal(describeRows([2, 1, 2]), "2-1-2（前后错开）");
   assert.deepEqual(splitIntoRows([50, 51, 49, 50.5]).map((row) => row.length), [4]);
   // 小间隔在大间隔面前不算分排：8 不分，14 和 10 分。
   assert.deepEqual(splitIntoRows([72, 64, 50, 40, 40]).map((row) => row.length), [2, 1, 2]);
@@ -131,9 +132,12 @@ test("a 2-1-2 is drawn symmetric: pairs mirrored about the centre line, the sing
   assert.equal(d1.y, d5.y);
   assert.equal(d3.y, d4.y);
   assert.ok(Math.abs((d1.y - d2.y) - (d2.y - d3.y)) < 0.01, "the three rows are evenly spaced front to back");
-  // 2026-11-30 改（原断言「前排比后排宽」是各排各自拉匀的旧规格）：所有排共用一个步距，前后两对同宽，中间一人在中线 50。
-  assert.equal(d1.x, d3.x);
-  assert.equal(d5.x, d4.x);
+  // 2026-12-14 D2 改：2-1-2 改为前后错开（本例前排宽 53、后排宽 20，命中前宽后窄 rows-2-1-2-outer），前后两对各自对称且错开在五列上。
+  assert.equal(out.templateId, "rows-2-1-2-outer");
+  assert.equal(d1.x, 26);
+  assert.equal(d5.x, 74);
+  assert.equal(d3.x, 38);
+  assert.equal(d4.x, 62);
   assert.equal(centre, 50);
 });
 
@@ -150,7 +154,7 @@ test("three in a line: slight middle protrusion stays front-2 back-3, clear prot
   const clearDepth = new Map([[1, 2.119], [2, 2.02], [3, 2.076], [4, 2.01], [5, 2.129]]);
   const clear = regularizeFormation(pts([[26.4, 54.1], [43.9, 40.7], [54.5, 49.5], [67.1, 41.5], [79.9, 58.8]]), undefined, (p) => clearDepth.get(p.id));
   assert.deepEqual(clear.rows, [2, 1, 2]);
-  assert.equal(clear.label, "2-1-2");
+  assert.equal(clear.label, "2-1-2（前后错开）");
   // 靠前的是边上的人（不是中间那个）时，仍是一排三个人：第二段视频 45 秒，前 2 后 3。
   const edge = new Map([[1, 2.0], [2, 2.0], [3, 2.086], [4, 2.064], [5, 2.022]]);
   const row = regularizeFormation(pts([[17, 32], [43, 31], [33, 49], [62, 44], [79, 37]]), undefined, (p) => edge.get(p.id));

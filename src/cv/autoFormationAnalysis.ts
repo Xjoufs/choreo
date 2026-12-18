@@ -16,17 +16,22 @@ import type {
   NativePosePoint,
 } from "../types/nativePose";
 import { getDepthLayerForStageY } from "../utils/depthUncertainty";
+import { KEYPOINT_MIN_SCORE, estimatedHeightOf } from "./bodyPoints";
 import { calibratedStageProjection, videoToStagePoint } from "../utils/stageCoords";
 import { estimateGroundPlane, groundDepths, groundPosition, groundToStage, type GroundPlane } from "./groundPlane";
 import { RELATIVE_ROW_GAP, ROW_ERROR_K, rowStructureOf, type RegularizeRowOptions } from "./formationShape";
 import {
   CROUCH_RATIO,
+  crouchedStandingHeight,
   DEPTH_WEIGHT,
+  FRESH_HELD_SECONDS,
   HEIGHT_DEPTH_DISAGREE_LIMIT,
   crouchedDancers,
+  depthNormHeightOf,
   estimateFootDepthError,
   frameMotionOf,
   hasOrderSwap,
+  maxFreshHeldDancersFor,
   referenceHeights,
   relativeDepths,
   segmentDancerDepthErrors,
@@ -99,8 +104,30 @@ export const MERGE_NEIGHBOUR_IMAGE_SHIFT_LIMIT = 0.5;
 const ARRANGEMENT_ORDER_WINDOW_SECONDS = 1;
 const ARRANGEMENT_ORDER_STEP_SECONDS = 0.5;
 const ARRANGEMENT_MIN_SAMPLES = 3;
+/**
+ * 第 2 轮收尾 F6：排法不变就合并（sameArrangementThrough）时，中间有几个窗口里一个人认不出来（没编号、排除法也没补上），
+ * 那几个窗口的左右顺序串少了他。只要缺的始终是同一个人、其余人的顺序和两头一样、连着不超过这么多个窗口（步长 0.5 秒，
+ * 约 1.5 秒的认人空档），就当排法没变。只是不因短的认人空档拆段，不补号（排除法的防误补门槛不动）。
+ * 例：未命名编舞(1)（Ditto）72.4–84.8 前 3 后 2：1 号 76.0–77.2 秒站在 5 号身后、只露出一半，框分数 0.67–0.85（门槛 0.8）、
+ * 76.5–76.7 秒连框都没有，排除法不补；原来中间两个窗口少了 1 号，拆成 72.4–75.3、79.9–84.8 两张一样的前 3 后 2。
+ */
+const ARRANGEMENT_IDENTITY_GAP_MAX_WINDOWS = 3;
 /** 放宽 rows 锁时两段排数最多差几排（2-1-2 ↔ 2-3 可以，一排 ↔ 多排永远不行）。 */
 const ARRANGEMENT_MAX_ROW_COUNT_DIFF = 1;
+/**
+ * A2 + A3（派活单 A）：相邻同站位段直接合并。两段间隔 ≤ ADJACENT_MERGE_MAX_GAP_SECONDS、中间左右顺序一路不变（sameArrangementThrough）、
+ * 没人换前后排（每人两段的相对深度差，各段先减去全员中位数，≤ min(ADJACENT_MERGE_MAX_DEPTH_DIFF, ROW_ERROR_K × 两段测量误差的合成)）时，
+ * rows 锁（含一排 ↔ 多排）和 stage 锁里「去平移后残差大」的部分都不拦（整组平移超过 MERGE_NEIGHBOUR_STAGE_SHIFT_LIMIT 仍拦）。
+ */
+const ADJACENT_MERGE_MAX_GAP_SECONDS = 0.3;
+/**
+ * 每人相对深度差的硬上限。派活单写的是 0.035（静态分排底限 RELATIVE_ROW_GAP.min），实测 0.035 并不上主人要并的两处，所以放到 0.045：
+ * - 要并（未命名编舞(5)）：卡 9 → 10（92.3–93.8 → 93.9–99.0）最大 0.0395（5 号），卡 15 → 16 前半（146.6–151.5 → 151.6–153.8）最大 0.0365（5 号）；
+ * - 不该并、靠这条上限拦住的（噪声上限都更大）：studio-10 50.4–52.5 倒 V → 52.6–55.3 前 1 中 2 后 2 为 0.0551（5 号，噪声上限 0.131）、
+ *   23.3–27.0 → 27.1–29.3 为 0.0694（3 号）；本文件单测「5 号后撤 0.056 人高」。
+ * 余量小（0.0395 / 0.0551），以后有新视频先看这一项。
+ */
+const ADJACENT_MERGE_MAX_DEPTH_DIFF = 0.045;
 /**
  * 返工 1（审查 M1）：放宽只放宽左右方向。两段去整体平移后，每人画面前后残差（按人高、乘 DEPTH_WEIGHT）仍要 ≤ 0.3
  * （单人前后约 0.06 人高），否则就是有人进出了一排（合成例「3 号从后排走到两排中间」0.375、「中间的人再往前 0.08 人高变箭头」0.40）。
@@ -155,7 +182,15 @@ export interface BuildAutoFormationAnalysisOptions {
    * null（或查不到）表示在换位，不进任何队形；calmness 越小越稳，队形的代表画面取段内最稳的一帧。
    */
   frameMotion: (timestamp: number) => { hold: number | null; calmness: number; loose?: boolean; stack?: boolean; sway?: boolean; standing?: boolean; heightChangeRate?: number } | undefined;
+  /**
+   * 派活单 B2：逐帧舞台坐标的左右取哪个点。"body"（缺省）：两髋中点，髋不可信用两踝中点，都不可信用脚点（stagePositionX）；
+   * "foot"：脚点（支撑脚，派活单 A 及以前的口径）。切段不看这个；合并相邻段（站位锁、挑代表段认形状）用 "foot" 那一份，
+   * 队形站位用 "body" 那一份（identityAnalysis assembleFormationRunFromFrames）。
+   */
+  stageLateral?: StageLateral;
 }
+
+export type StageLateral = "body" | "foot";
 
 interface TrackedFrame {
   /** 这一帧里靠上一次位置顶上的舞者数。 */
@@ -167,6 +202,10 @@ interface TrackedFrame {
    * 但队形要标待确认（2026-11-30 修串号第 2 步）。
    */
   inferredDancers: number;
+  /** heldDancers / guessedDancers / inferredDancers 各是哪几个人（审查第 2 轮 S7、S8：待确认要写得出原因）。 */
+  heldIds: number[];
+  guessedIds: number[];
+  inferredIds: number[];
   /** 所属站定段；null = 正在换位（不进任何队形）。 */
   hold: number | null;
   /** 越小越稳。 */
@@ -181,6 +220,11 @@ interface TrackedFrame {
   standing: boolean;
   /** ±0.5 秒窗口内全员中位框高变化率（人高 / 秒，派活单 D2）。 */
   heightChangeRate: number;
+  /**
+   * 全员中位「腿直不直」：髋到踝长度 × 2.1 ÷ 参考身高（bodyPoints.ts estimatedHeightOf；没有关键点的人退回框高）。
+   * 宽弓步、半蹲时明显变小，举手不会让它变大（框高会）。排法站定段挑代表帧时判「站直」用（派活单 A 返工 1）。
+   */
+  standRatio: number;
   /** 这一帧被前景框挡住的舞者编号（R-07，交叠 > 0.6）。 */
   occludedIds: Set<number>;
   /** 这一帧被前景框中度交叠的舞者编号（派活单 D1.3，交叠 > 0.25）。 */
@@ -230,6 +274,7 @@ export function buildAutoFormationAnalysisRun(
     maxHeldDancers: options.maxHeldDancers,
     clampToStage: options.clampToStage,
     frameMotion: options.frameMotion,
+    stageLateral: options.stageLateral ?? "body",
   });
   // 分段完全由站定段决定；不再按舞台坐标合并相邻段（那样会把「只是前后换了人」的两个队形并成一个）。
   const segments = buildStableSegments({
@@ -477,7 +522,8 @@ export function analyzeSegmentDepths(
   videoDepthError = 0,
 ): SegmentDepthAnalysis {
   const { frames: cleanFrames, timestamps: cleanTs } = cleanDepthFramesForSegment(sortedFrames, segment, tall);
-  const relDepths = relativeDepths(cleanFrames, cleanTs);
+  // 派活单 C 第 1 条：全员蹲地时分母用站立身高（crouchedStandingHeight），段内补位的 medH 同一把尺。
+  const relDepths = relativeDepths(cleanFrames, cleanTs, tall);
   const gDepths = ground ? groundDepths(ground, cleanFrames, cleanTs) : new Map<number, number>();
 
   const primaryTs = Array.isArray(segment.positionFrameTimestamps) && segment.positionFrameTimestamps.length > 0
@@ -489,11 +535,14 @@ export function analyzeSegmentDepths(
   const segFrames = sortedFrames.filter(
     (frame) => frame.timestamp >= segment.startTime - 0.02 && frame.timestamp <= segment.endTime + 0.02,
   );
+  // B1：和 relativeDepths 同一个「人高」口径（髋到踝 × 2.1，没有关键点时框高），补位算出来的深度才和其余人同一把尺。
   const medH = (() => {
+    const standing = crouchedStandingHeight(cleanFrames, cleanTs, tall);
+    if (standing !== undefined) return standing;
     const hs = (cleanFrames.length > 0 ? cleanFrames : posFrames).flatMap((frame) =>
       frame.persons
         .filter((p) => p.trackingState !== "lost" && p.bbox)
-        .map((p) => p.bbox.y2 - p.bbox.y1)
+        .map((p) => depthNormHeightOf(p))
         .filter((h) => h > 0),
     );
     return hs.length > 0 ? median(hs) : 0;
@@ -667,6 +716,8 @@ export function unclampedStagePositionsForSegment(
   ground: GroundPlane | null,
   rawDancers: ReadonlyArray<Pick<FormationDancer, "id" | "x" | "y">>,
   tall: ReferenceHeights,
+  /** B2：左右取哪个点，要和 rawDancers 的来源一致（缺省 "body"）。 */
+  lateral: StageLateral = "body",
 ): Array<{ x: number; y: number }> {
   const atEdge = (value: number) => value <= 0.01 || value >= 99.99;
   const clampedIds = new Set(rawDancers.filter((dancer) => atEdge(dancer.x) || atEdge(dancer.y)).map((dancer) => dancer.id));
@@ -680,7 +731,9 @@ export function unclampedStagePositionsForSegment(
     for (const person of frame.persons) {
       const id = person.targetDancerId;
       if (id === undefined || !clampedIds.has(id) || person.trackingState === "lost" || !person.bbox) continue;
-      const fx = person.footPoint?.x ?? (person.bbox.x1 + person.bbox.x2) / 2;
+      // B2：左右和逐帧舞台坐标同一个口径（髋中点 / 两踝中点，都不可信才用脚点）。
+      const fx = (person.footPoint && lateral === "body" ? stagePositionX(person) : undefined) ??
+        person.footPoint?.x ?? (person.bbox.x1 + person.bbox.x2) / 2;
       const fy = person.footPoint?.y ?? person.bbox.y2;
       if (!Number.isFinite(fx) || !Number.isFinite(fy)) continue;
       let sx: number;
@@ -813,6 +866,8 @@ interface NeighbourMergeAnalysis {
   /** 两段各自的分排结构（每排人数，前到后）。 */
   rowsA: number[];
   rowsB: number[];
+  /** A2 + A3：每人两段相对深度差是否都 ≤ min(ADJACENT_MERGE_MAX_DEPTH_DIFF, ROW_ERROR_K × 两段测量误差的合成)，即没人换前后排。 */
+  withinStrictDepthNoise: boolean;
   /** stage 锁是否因整体平移超过 MERGE_NEIGHBOUR_STAGE_SHIFT_LIMIT 而触发（整组挪到舞台别处，不放宽）。 */
   stageShiftExceeded: boolean;
   /**
@@ -892,6 +947,24 @@ function neighbourMergeAnalysis(
     ctx.ground ? (dancer) => anB.groundDepths.get(dancer.id) : undefined,
     anB.rowOptions,
   );
+  let withinStrictDepthNoise = false;
+  if (anA.relDepths.size >= 2 && anB.relDepths.size >= 2) {
+    const commonIds = a.dancers
+      .map((d) => d.id)
+      .filter((id) => anA.relDepths.has(id) && anB.relDepths.has(id));
+    if (commonIds.length >= 2 && commonIds.length === a.dancers.length && commonIds.length === b.dancers.length) {
+      const medA = median(commonIds.map((id) => anA.relDepths.get(id)!));
+      const medB = median(commonIds.map((id) => anB.relDepths.get(id)!));
+      withinStrictDepthNoise = commonIds.every((id) => {
+        const diff = Math.abs((anA.relDepths.get(id)! - medA) - (anB.relDepths.get(id)! - medB));
+        const errA = anA.dancerErrors.get(id) ?? ctx.videoDepthError;
+        const errB = anB.dancerErrors.get(id) ?? ctx.videoDepthError;
+        const limit = Math.min(ADJACENT_MERGE_MAX_DEPTH_DIFF, ROW_ERROR_K * Math.hypot(errA, errB));
+        return diff <= limit + 1e-9;
+      });
+    }
+  }
+
   const rowsMatch =
     rowsA.length > 0 &&
     rowsA.length === rowsB.length &&
@@ -925,6 +998,7 @@ function neighbourMergeAnalysis(
     locks,
     rowsA,
     rowsB,
+    withinStrictDepthNoise,
     stageShiftExceeded: !stageMetrics || stageMetrics.shift > MERGE_NEIGHBOUR_STAGE_SHIFT_LIMIT + 1e-9,
     ...(() => {
       const window = windowDepthResidual(a, b, ctx);
@@ -1021,6 +1095,7 @@ const ARRANGEMENT_MAX_WIDTH_RATIO = 1.4;
 /**
  * 排法不变就合并的判据（见 ARRANGEMENT_* 常量）：a、b 代表时刻 ±0.5 秒的左右顺序相同且看得到的人够多，
  * 从 a 结尾到 b 开头每 0.5 秒取的 1 秒中位左右顺序都和它一样（中间没换过排法），且两段代表时刻的全组宽度相差不超过 ARRANGEMENT_MAX_WIDTH_RATIO 倍。
+ * 收尾 F6：中间的窗口里只少了同一个人（认不出来）、其余人顺序不变、连着不超过 ARRANGEMENT_IDENTITY_GAP_MAX_WINDOWS 个窗口的，也算一样。
  */
 export function sameArrangementThrough(
   a: Pick<AutoFormationSegment, "representativeTime" | "endTime">,
@@ -1039,16 +1114,100 @@ export function sameArrangementThrough(
       (other.width / base.width > ARRANGEMENT_MAX_WIDTH_RATIO || base.width / other.width > ARRANGEMENT_MAX_WIDTH_RATIO)) {
     return false;
   }
+  const baseIds = base.key.split(",");
+  let gapId: string | null = null;
+  let gapWindows = 0;
   for (let t = a.endTime; t <= b.startTime + 1e-6; t += ARRANGEMENT_ORDER_STEP_SECONDS) {
-    if (at(t).key !== base.key) return false;
+    const key = at(t).key;
+    if (key === base.key) {
+      gapId = null;
+      gapWindows = 0;
+      continue;
+    }
+    // 收尾 F6：只少了一个人、其余人顺序和两头一样，算认人空档；空档里缺的始终是同一个人，连着不超过上限。
+    const ids = key === "" ? [] : key.split(",");
+    const lacking = baseIds.filter((id) => !ids.includes(id));
+    const othersSame = lacking.length === 1 && ids.length === baseIds.length - 1 &&
+      ids.length >= Math.max(3, expectedPeople - 1) && baseIds.filter((id) => id !== lacking[0]).join(",") === key;
+    if (!othersSame || (gapId !== null && gapId !== lacking[0])) return false;
+    gapId = lacking[0];
+    gapWindows += 1;
+    if (gapWindows > ARRANGEMENT_IDENTITY_GAP_MAX_WINDOWS) return false;
   }
   return at(b.startTime).key === base.key;
+}
+
+/**
+ * 审查第 2 轮 S8：把两段的待确认原因按 kind 合并——同一种原因的 dancerIds 取并集；whole / wholeDancerIds 一起合并
+ * （任一边整段兜底就算，wholeDancerIds 取并集）；renumbered 的 time 取早的。顺序按 a 里出现的先后、a 没有的种类接在后面，
+ * shape 始终排最后（describeReviewReason 只显示一条，shape 优先级最低）。都没有原因时返回空数组。
+ */
+export function mergeReviewReasons(
+  a: FormationReviewReason[] | undefined,
+  b: FormationReviewReason[] | undefined,
+): FormationReviewReason[] {
+  const byKind = new Map<FormationReviewReason["kind"], FormationReviewReason>();
+  const wholeIdsOf = (reason: FormationReviewReason) =>
+    Array.isArray(reason.wholeDancerIds) ? reason.wholeDancerIds : reason.whole ? reason.dancerIds : [];
+  for (const reason of [...(a ?? []), ...(b ?? [])]) {
+    const seen = byKind.get(reason.kind);
+    if (!seen) {
+      byKind.set(reason.kind, { ...reason, dancerIds: [...new Set(reason.dancerIds)].sort((x, y) => x - y) });
+      continue;
+    }
+    const merged: FormationReviewReason = {
+      ...seen,
+      dancerIds: [...new Set([...seen.dancerIds, ...reason.dancerIds])].sort((x, y) => x - y),
+    };
+    const whole = [...new Set([...wholeIdsOf(seen), ...wholeIdsOf(reason)])].sort((x, y) => x - y);
+    if (seen.whole === true || reason.whole === true || whole.length > 0) {
+      merged.whole = true;
+      if (whole.length > 0) merged.wholeDancerIds = whole;
+    }
+    if (seen.time !== undefined || reason.time !== undefined) {
+      merged.time = Math.min(seen.time ?? Infinity, reason.time ?? Infinity);
+    }
+    byKind.set(reason.kind, merged);
+  }
+  const list = [...byKind.values()];
+  return [...list.filter((reason) => reason.kind !== "shape"), ...list.filter((reason) => reason.kind === "shape")];
+}
+
+/**
+ * 第 2 轮收尾 F4：相邻几段合并后段上的原因。
+ * - 胜者（代表时刻、站位取自它）自己的原因原样留着；配准降权只看 occluded / posture，所以降权只用胜者自己的原因（withRegularShapes）。
+ * - 组里各段的 identity / shape / renumbered 照 mergeReviewReasons 合并（认人没把握说的是整段，不指某一刻）。
+ * - 败者的 occluded / posture：这个人在胜者里也被挡 / 蹲下的，不另记（胜者自己的原因已经说了显示的这一刻）；
+ *   胜者那一刻他没问题的，改记一条 nearby——复核页说「在前后几秒里被挡住或蹲下过，这里显示的是看得清的那一刻」，
+ *   不说「当时在蹲下」，免得配着他站着那一刻的站位。nearby 不降权、不算异常人数。
+ * members 是组里各段（含胜者）自己原因的并集（mergeReviewReasons）。都没有原因时返回空数组；nearby 排在 shape 前面。
+ */
+export function mergedSegmentReasons(
+  winner: FormationReviewReason[] | undefined,
+  members: FormationReviewReason[] | undefined,
+): FormationReviewReason[] {
+  const atMoment = (reason: FormationReviewReason) => reason.kind === "occluded" || reason.kind === "posture";
+  const own = (winner ?? []).filter((reason) => reason.kind !== "nearby");
+  const flagged = new Set(own.filter(atMoment).flatMap((reason) => reason.dancerIds));
+  const nearbyIds = [...new Set((members ?? [])
+    .filter((reason) => atMoment(reason) || reason.kind === "nearby")
+    .flatMap((reason) => reason.dancerIds))]
+    .filter((id) => !flagged.has(id))
+    .sort((a, b) => a - b);
+  const merged = mergeReviewReasons(own, (members ?? []).filter((reason) => !atMoment(reason) && reason.kind !== "nearby"));
+  if (nearbyIds.length === 0) return merged;
+  const nearby: FormationReviewReason = { kind: "nearby", dancerIds: nearbyIds };
+  const shapeAt = merged.findIndex((reason) => reason.kind === "shape");
+  return shapeAt >= 0 ? [...merged.slice(0, shapeAt), nearby, ...merged.slice(shapeAt)] : [...merged, nearby];
 }
 
 function reviewAnomalyCounts(reasons: FormationReviewReason[] | undefined): { total: number; whole: number } {
   const total = new Set<number>();
   const whole = new Set<number>();
   for (const reason of reasons ?? []) {
+    // identity（认人没把握）只是把原来就有的待确认写出原因，不算站位异常，不改合并挑胜者（审查第 2 轮 S8）。
+    // nearby（收尾 F4）说的是并进来的别的段，不是这一段自己的站位。
+    if (reason.kind === "identity" || reason.kind === "nearby") continue;
     for (const id of reason.dancerIds) total.add(id);
     if (Array.isArray(reason.wholeDancerIds)) {
       for (const id of reason.wholeDancerIds) whole.add(id);
@@ -1060,15 +1219,26 @@ function reviewAnomalyCounts(reasons: FormationReviewReason[] | undefined): { to
 }
 
 /**
- * C-04：合并选胜者：core 优先于 loose；同来源时，代表时刻离合并后段首尾不到 REP_EDGE_MARGIN_SECONDS 的让位（2026-12-01，
- * 只在高采样率下比：宽松段的代表帧有时退到段尾最后一帧，并上排法站定段后仍贴着合并后的段尾，如 itzy 153.8 秒甩头那一帧）；
- * 再先选无 reviewReasons 且不待确认（或异常人数更少）的段，同级再比 calmness。
+ * A4 + C-04：合并选胜者：
+ * 1. 代表帧稳不稳（±0.5 秒框高变化率 ≤ REP_HEIGHT_CHANGE_RATE_LIMIT = 0.20）；
+ * 2. 认不认得出标准形状（模板不是 free）；
+ * 3. core 优先于 loose；
+ * 4. 同级时，代表时刻离合并后段首尾不到 REP_EDGE_MARGIN_SECONDS 的让位（高采样率下），
+ *    再先选无 reviewReasons 且不待确认（或异常人数更少）的段，最后比 calmness。
  */
 function prefersMergedCandidate(
-  prev: { segment: AutoFormationSegment; ownNeedsReview: boolean; calmness: number; shape?: string },
-  curr: { segment: AutoFormationSegment; ownNeedsReview: boolean; calmness: number; shape?: string },
+  prev: { segment: AutoFormationSegment; ownNeedsReview: boolean; calmness: number; heightChangeRate: number; shape?: string },
+  curr: { segment: AutoFormationSegment; ownNeedsReview: boolean; calmness: number; heightChangeRate: number; shape?: string },
   merged?: { startTime: number; endTime: number },
 ): boolean {
+  const prevUnstable = prev.heightChangeRate > REP_HEIGHT_CHANGE_RATE_LIMIT + 1e-9 ? 1 : 0;
+  const currUnstable = curr.heightChangeRate > REP_HEIGHT_CHANGE_RATE_LIMIT + 1e-9 ? 1 : 0;
+  if (currUnstable !== prevUnstable) return currUnstable < prevUnstable;
+  if (prev.shape !== undefined && curr.shape !== undefined) {
+    const prevFree = prev.shape === "free" ? 1 : 0;
+    const currFree = curr.shape === "free" ? 1 : 0;
+    if (currFree !== prevFree) return currFree < prevFree;
+  }
   const prevSource = (prev.segment.holdSource ?? "core") === "core" ? 0 : 1;
   const currSource = (curr.segment.holdSource ?? "core") === "core" ? 0 : 1;
   if (currSource !== prevSource) return currSource < prevSource;
@@ -1085,13 +1255,6 @@ function prefersMergedCandidate(
   const prevTier = !prev.ownNeedsReview && prevAnom.total === 0 ? 0 : 1;
   const currTier = !curr.ownNeedsReview && currAnom.total === 0 ? 0 : 1;
   if (currTier !== prevTier) return currTier < prevTier;
-  // 返工 1：能认出确定形状（模板不是 free）的段优先于认不出的。返工 2（审查第 2 轮建议 2）挪到待确认档之后：
-  // 只在两段待确认档相同时才比，免得一个带待确认、偶然吸附上模板的段压过干净的段。
-  if (prev.shape !== undefined && curr.shape !== undefined) {
-    const prevFree = prev.shape === "free" ? 1 : 0;
-    const currFree = curr.shape === "free" ? 1 : 0;
-    if (currFree !== prevFree) return currFree < prevFree;
-  }
   if (currAnom.total !== prevAnom.total) return currAnom.total < prevAnom.total;
   if (currAnom.whole !== prevAnom.whole) return currAnom.whole < prevAnom.whole;
   return curr.calmness < prev.calmness;
@@ -1125,6 +1288,11 @@ export function mergeSimilarNeighbours(
     const frame = nearestPoseFrame(sortedFrames, timestamp);
     return frame ? (motion.get(frame.timestamp)?.calmness ?? Infinity) : Infinity;
   };
+  const heightChangeRateAt = (timestamp: number): number => {
+    if (!motion) motion = frameMotionOf(sortedFrames, run.expectedPeople);
+    const frame = nearestPoseFrame(sortedFrames, timestamp);
+    return frame ? (motion.get(frame.timestamp)?.heightChangeRate ?? 0) : 0;
+  };
 
   const validTransitionKeys = new Set(
     run.formationTransitions.map((transition) => `${transition.fromFormationId}->${transition.toFormationId}`),
@@ -1137,7 +1305,12 @@ export function mergeSimilarNeighbours(
     firstOldFormationId: string;
     lastOldFormationId: string;
     representativeCalmness: number | undefined;
+    representativeHeightChangeRate: number | undefined;
     winnerNeedsReview: boolean;
+    /** 胜者自己的 reviewReasons（挑下一个胜者用）；segment.reviewReasons 是按 mergedSegmentReasons 合并后的（显示用，收尾 F4）。 */
+    winnerReviewReasons: FormationReviewReason[] | undefined;
+    /** 组内各段自己的 reviewReasons 的并集（mergeReviewReasons，没区分胜败；mergedSegmentReasons 的输入）。 */
+    memberReviewReasons: FormationReviewReason[];
   }
 
   const mergedGroups: MergedGroup[] = [];
@@ -1147,11 +1320,24 @@ export function mergeSimilarNeighbours(
 
   // 排法不变就合并（ARRANGEMENT_* 常量）：没有锁直接可并；只有 gap / stage / 多排间差 1 排的 rows 锁时，左右顺序一路没变也可并。
   const RELAXABLE: ReadonlySet<NeighbourMergeLock> = new Set<NeighbourMergeLock>(["gap", "stage", "rows"]);
+  const ADJACENT_RELAXABLE: ReadonlySet<NeighbourMergeLock> = new Set<NeighbourMergeLock>(["rows", "stage"]);
   const mayMerge = (x: AutoFormationSegment, y: AutoFormationSegment, gapOnlyIsEnough = false): boolean => {
     const analysis = neighbourMergeAnalysis(x, y, sortedFrames, context);
     if (analysis.locks.length === 0) return true;
     // 和组内首段比较时只有 gap 锁也可以（C-05 原规则）。
     if (gapOnlyIsEnough && analysis.locks.every((lock) => lock === "gap")) return true;
+    // A2 + A3（ADJACENT_MERGE_* 常量）：相邻（≤ 0.3 秒）、中间左右顺序一路不变、没人换前后排时，
+    // 不受 rows 锁（含一排 ↔ 多排）和 stage 锁阻挡，直接合并；整组平移超过上限仍不并。和组内首段比较时不看间隔。
+    const adjacentGap = y.startTime - x.endTime <= ADJACENT_MERGE_MAX_GAP_SECONDS + 1e-6;
+    if (
+      (adjacentGap || gapOnlyIsEnough) &&
+      analysis.withinStrictDepthNoise &&
+      analysis.locks.every((lock) => ADJACENT_RELAXABLE.has(lock) || (gapOnlyIsEnough && lock === "gap")) &&
+      (!analysis.locks.includes("stage") || !analysis.stageShiftExceeded) &&
+      sameArrangementThrough(x, y, sortedFrames, run.expectedPeople)
+    ) {
+      return true;
+    }
     if (!analysis.locks.every((lock) => RELAXABLE.has(lock))) return false;
     // stage 锁只放宽「去平移后残差大」（如 itzy 168.9/177.7：1 号右移约 120 像素，单人残差 11.4 > 10，整体平移 13.6 < 15）；
     // 整组挪到舞台别处（整体平移 > 15）仍算不同站位（formationAccuracyOrderD D-05 用例）。
@@ -1159,7 +1345,11 @@ export function mergeSimilarNeighbours(
     // 前后残差：看得到的人用两段代表时刻 ±0.5 秒的画面中位脚点；看不到的人（被挡）用舞台 y 残差（≤ 单人上限 10 格）兜底。
     if (analysis.windowDepthResidualMax > ARRANGEMENT_MAX_IMAGE_DEPTH_RESIDUAL + 1e-9 ||
         analysis.missingStageDepthResidualMax > ARRANGEMENT_MAX_MISSING_STAGE_DEPTH + 1e-9) return false;
+    // 一排 ↔ 多排、差 2 排以上不放宽；但每人前后差都在噪声内（没人换前后排）时照 A2 + A3 放过。为的是连着并：
+    // 未命名编舞(5) 146.6–151.5 并上 151.6–153.8 后胜者仍是前一段（被误差压成一排），和 154.3–156.6 隔 0.5 秒，不放过就并不上。
+    // 8 个手机文件里只有这一处用到这条（去掉它只多拆出 154.3–156.6 这一段）。
     if (analysis.locks.includes("rows") &&
+        !analysis.withinStrictDepthNoise &&
         (analysis.rowsA.length < 2 || analysis.rowsB.length < 2 ||
           Math.abs(analysis.rowsA.length - analysis.rowsB.length) > ARRANGEMENT_MAX_ROW_COUNT_DIFF)) {
       return false;
@@ -1182,19 +1372,35 @@ export function mergeSimilarNeighbours(
       didMerge = true;
       const prevCalm = previous.representativeCalmness ?? calmnessAt(previous.segment.representativeTime);
       const currCalm = calmnessAt(current.representativeTime);
+      const prevHeightRate = previous.representativeHeightChangeRate ?? heightChangeRateAt(previous.segment.representativeTime);
+      const currHeightRate = heightChangeRateAt(current.representativeTime);
       const shapeOf = (segment: AutoFormationSegment) => {
         if (!options.shapeOf) return undefined;
         if (!shapeCache.has(segment.linkedFormationId)) shapeCache.set(segment.linkedFormationId, options.shapeOf(segment));
         return shapeCache.get(segment.linkedFormationId);
       };
       const pickCurrent = prefersMergedCandidate(
-        { segment: previous.segment, ownNeedsReview: previous.winnerNeedsReview, calmness: prevCalm, shape: shapeOf(previous.segment) },
-        { segment: current, ownNeedsReview: current.needsReview, calmness: currCalm, shape: shapeOf(current) },
+        {
+          segment: { ...previous.segment, reviewReasons: previous.winnerReviewReasons },
+          ownNeedsReview: previous.winnerNeedsReview,
+          calmness: prevCalm,
+          heightChangeRate: prevHeightRate,
+          shape: shapeOf(previous.segment),
+        },
+        {
+          segment: current,
+          ownNeedsReview: current.needsReview,
+          calmness: currCalm,
+          heightChangeRate: currHeightRate,
+          shape: shapeOf(current),
+        },
         run.sampleFps > 2 ? { startTime: previous.segment.startTime, endTime: current.endTime } : undefined,
       );
       const winner = pickCurrent ? current : previous.segment;
       const winnerCalm = pickCurrent ? currCalm : prevCalm;
+      const winnerHeightRate = pickCurrent ? currHeightRate : prevHeightRate;
       const winnerNeedsReview = pickCurrent ? current.needsReview : previous.winnerNeedsReview;
+      const winnerReviewReasons = pickCurrent ? current.reviewReasons : previous.winnerReviewReasons;
       const needsReview = previous.segment.needsReview || current.needsReview;
       // 胜者是站定核心（core）段时，并进来的宽松段（loose，含排法站定段）只延长起止，不把它的帧算进来源帧：
       // 和 groupToSegment「段里有站定帧时，站位、画面只看站定帧」同一口径，也让 estimateFootDepthError 不被来回摆的帧放大（2026-12-01）。
@@ -1216,8 +1422,12 @@ export function mergeSimilarNeighbours(
         detectedPeople: Math.max(previous.segment.detectedPeople, current.detectedPeople),
         sourceFrameTimestamps,
       };
-      if (winner.reviewReasons && winner.reviewReasons.length > 0) {
-        combined.reviewReasons = winner.reviewReasons;
+      // 审查第 2 轮 S8：待确认两段取或，原因也跟着合并（原来只留胜者的，会出现「需确认却没有原因」）。
+      // 收尾 F4：败者的被挡 / 蹲下不再原样并进来——配准只按胜者自己的降权，显示改成不指具体时刻的 nearby（mergedSegmentReasons）。
+      const memberReviewReasons = mergeReviewReasons(previous.memberReviewReasons, current.reviewReasons);
+      const reasons = mergedSegmentReasons(winnerReviewReasons, memberReviewReasons);
+      if (reasons.length > 0) {
+        combined.reviewReasons = reasons;
       } else {
         delete combined.reviewReasons;
       }
@@ -1226,7 +1436,10 @@ export function mergeSimilarNeighbours(
       previous.lastSegment = current;
       previous.lastOldFormationId = current.linkedFormationId;
       previous.representativeCalmness = winnerCalm;
+      previous.representativeHeightChangeRate = winnerHeightRate;
       previous.winnerNeedsReview = winnerNeedsReview;
+      previous.winnerReviewReasons = winnerReviewReasons;
+      previous.memberReviewReasons = memberReviewReasons;
     } else {
       mergedGroups.push({
         firstSegment: current,
@@ -1235,7 +1448,10 @@ export function mergeSimilarNeighbours(
         firstOldFormationId: current.linkedFormationId,
         lastOldFormationId: current.linkedFormationId,
         representativeCalmness: undefined,
+        representativeHeightChangeRate: undefined,
         winnerNeedsReview: current.needsReview,
+        winnerReviewReasons: current.reviewReasons,
+        memberReviewReasons: mergeReviewReasons(current.reviewReasons, undefined),
       });
     }
   }
@@ -1286,13 +1502,14 @@ function buildTrackedFrames(options: {
   maxHeldDancers?: number;
   clampToStage?: boolean;
   frameMotion: BuildAutoFormationAnalysisOptions["frameMotion"];
+  stageLateral: StageLateral;
 }): TrackedFrame[] {
   const sortedFrames = [...options.frames].sort((a, b) => a.timestamp - b.timestamp);
   const tall = referenceHeights(sortedFrames);
   const stableInputFrames: StableDancerInputFrame[] = sortedFrames.map((frame) => ({
     timestamp: frame.timestamp,
     detections: frame.persons
-      .map((person) => nativePersonToStableDetection(person, frame, options.calibration, options.ground))
+      .map((person) => nativePersonToStableDetection(person, frame, options.calibration, options.ground, options.stageLateral))
       .filter((item): item is StableCandidate => item !== null),
   }));
   const stableFrames = buildStableDancerFrames(
@@ -1302,19 +1519,25 @@ function buildTrackedFrames(options: {
   );
   let previous: FormationDancer[] = [];
   const seen = new Set<number>();
+  const lastSeenAt = new Map<number, number>();
   const maxHeld = Math.max(0, options.maxHeldDancers ?? 0);
+  // 基础修复派活单 B-5：大组缺的人都是刚被挡（FRESH_HELD_SECONDS 内露过面）时多容 1 人；没开缺人容忍（maxHeld = 0）时不放宽。
+  const maxFreshHeld = maxHeld > 0 ? Math.max(maxHeld, maxFreshHeldDancersFor(options.expectedPeople)) : 0;
   return stableFrames.map((stableFrame, frameIndex) => {
     const frame = sortedFrames[frameIndex];
     const motion = options.frameMotion(stableFrame.timestamp);
     let heldDancers = 0;
     let heldWithoutPosition = false;
+    const heldIds: number[] = [];
     const dancers = stableFrame.slots.map((slot) => {
       if (slot.detection) {
         seen.add(slot.dancerId);
+        lastSeenAt.set(slot.dancerId, stableFrame.timestamp);
         const dancer = stableDetectionToDancer(slot.dancerId, slot.detection);
         return options.clampToStage ? clampDancerToStage(dancer) : dancer;
       }
       heldDancers += 1;
+      heldIds.push(slot.dancerId);
       if (!seen.has(slot.dancerId)) heldWithoutPosition = true;
       const prior = previous.find((dancer) => dancer.id === slot.dancerId);
       return prior
@@ -1331,9 +1554,15 @@ function buildTrackedFrames(options: {
     const assignedDetections = stableFrame.slots.flatMap(
       (slot) => slot.detection ? [slot.detection] : [],
     );
+    const guessedIds = maxHeld > 0
+      ? stableFrame.slots.filter((slot) => slot.detection && slot.detection.identityConfidence <= GUESSED_IDENTITY_CONFIDENCE + 1e-6)
+        .map((slot) => slot.dancerId) : [];
+    const inferredIds = maxHeld > 0
+      ? stableFrame.slots.filter((slot) => slot.detection && slot.detection.identityConfidence < 1).map((slot) => slot.dancerId) : [];
 
     const overlaps = new Map<number, number>();
     const postureRatios = new Map<number, number>();
+    const standRatios: number[] = [];
     const frameRefHeights = tall.get(frame);
     for (const person of frame.persons) {
       const id = person.targetDancerId;
@@ -1342,6 +1571,8 @@ function buildTrackedFrames(options: {
       const h = person.bbox.y2 - person.bbox.y1;
       const refH = frameRefHeights?.get(id) ?? h;
       if (h > 0 && refH > 0) postureRatios.set(id, h / refH);
+      const legH = estimatedHeightOf(person);
+      if (legH > 0 && refH > 0) standRatios.push(legH / refH);
     }
 
     return {
@@ -1354,10 +1585,11 @@ function buildTrackedFrames(options: {
             assignedDetections.length
           : 0,
       heldDancers,
-      guessedDancers: maxHeld > 0
-        ? stableFrame.slots.filter((slot) => slot.detection && slot.detection.identityConfidence <= GUESSED_IDENTITY_CONFIDENCE + 1e-6).length : 0,
-      inferredDancers: maxHeld > 0
-        ? stableFrame.slots.filter((slot) => slot.detection && slot.detection.identityConfidence < 1).length : 0,
+      guessedDancers: guessedIds.length,
+      inferredDancers: inferredIds.length,
+      heldIds,
+      guessedIds,
+      inferredIds,
       hold: motion?.hold ?? null,
       calmness: motion?.calmness ?? Infinity,
       loose: motion?.loose,
@@ -1369,10 +1601,12 @@ function buildTrackedFrames(options: {
       overlappedIds: overlappedDancers(frame),
       overlaps,
       postureRatios,
+      standRatio: standRatios.length > 0 ? median(standRatios) : NaN,
       crouchedIds: crouchedDancers(frame, frameRefHeights),
       // 一路纵队里看不见的人是被挡住了，这一帧照样用。
       needsReview: motion?.stack ? false : maxHeld > 0
-        ? heldDancers > maxHeld || heldWithoutPosition
+        ? heldWithoutPosition || (heldDancers > maxHeld && !(heldDancers <= maxFreshHeld && heldIds.every((id) =>
+          stableFrame.timestamp - (lastSeenAt.get(id) ?? -Infinity) <= FRESH_HELD_SECONDS + 1e-6)))
         : assignedDetections.length < options.expectedPeople,
     };
   });
@@ -1460,8 +1694,11 @@ function groupToSegment(
   // 这种段里只有偶尔几帧过得了站定速度门限（多半是段尾那一下停顿），所以在整段干净帧里挑，不先限定 standing。
   if (!stacked && steady.length === 0 && group.every((frame) => frame.sway)) {
     const margin = Math.max(SWAY_REP_EDGE_MIN_SECONDS, SWAY_REP_EDGE_SHARE * (segEnd - segStart));
-    const upright = (pool: TrackedFrame[]) => pool.filter((frame) =>
-      frame.postureRatios.size > 0 && median([...frame.postureRatios.values()]) >= SWAY_REP_UPRIGHT_RATIO);
+    // 返工 1：「站直」改看腿（standRatio），不看框高。未命名编舞(5) 181.8 秒五人宽弓步，框高比 0.95 算站直、腿只有 0.79，
+    // 代表帧选在这里，4 号的脚点被拉到和前排一样深，认不出 2-1-2；183.0 秒腿 1.00（举手，框高比 1.20）。
+    const upright = (pool: TrackedFrame[]) => pool.filter((frame) => Number.isFinite(frame.standRatio)
+      ? frame.standRatio >= SWAY_REP_UPRIGHT_RATIO
+      : frame.postureRatios.size > 0 && median([...frame.postureRatios.values()]) >= SWAY_REP_UPRIGHT_RATIO);
     // 先在干净帧（没人靠旧位置顶上）里挑；干净帧全挤在段边上时（studio-07 66.4–70.0 秒只有最后 0.3 秒全员有编号），
     // 宁可用段中间有人顶位的帧，也不让代表时刻落到段边。
     for (const pool of basePool === group ? [group] : [basePool, group]) {
@@ -1518,12 +1755,25 @@ function groupToSegment(
   const confidence =
     group.reduce((sum, frame) => sum + frame.meanConfidence, 0) / group.length;
   const detectedPeople = Math.max(...group.map((frame) => frame.detectedPeople));
+  // 挤成一团后推断的编号（0.8）：和改错条「没把握」同一口径，超过一半的帧才标待确认（审查 2026-11-30 建议 1）。
+  const inferredDoubt = group.filter((frame) => frame.inferredDancers > 0).length > group.length * IDENTITY_DOUBT_SHARE;
   const needsReview =
     group.some((frame) => frame.needsReview || frame.heldDancers > 0 || frame.guessedDancers > 0) ||
-    // 挤成一团后推断的编号（0.8）：和改错条「没把握」同一口径，超过一半的帧才标待确认（审查 2026-11-30 建议 1）。
-    group.filter((frame) => frame.inferredDancers > 0).length > group.length * IDENTITY_DOUBT_SHARE ||
+    inferredDoubt ||
     stacked ||
     reviewReasons.length > 0;
+  // 审查第 2 轮 S7、S8：上面这几种待确认原来不写原因，复核页没有原因行。认人没把握的人记成 identity 原因：
+  // 靠旧位置顶上（held，一路纵队里看不见的人除外——那是被前面的人挡住，一列归整时另记 occluded）、排除法补号（guessed）、
+  // 挤成一团后推断的编号超过一半的帧（inferred）。identity 只用来显示和合并原因：不降配准权重、不参与合并挑胜者。
+  const identityIds = new Set<number>();
+  for (const frame of group) {
+    if (!stacked) for (const id of frame.heldIds) identityIds.add(id);
+    for (const id of frame.guessedIds) identityIds.add(id);
+    if (inferredDoubt) for (const id of frame.inferredIds) identityIds.add(id);
+  }
+  const segmentReasons: FormationReviewReason[] = identityIds.size > 0
+    ? [...reviewReasons, { kind: "identity", dancerIds: [...identityIds].sort((a, b) => a - b) }]
+    : reviewReasons;
 
   return {
     segmentId: `auto-segment-${index}`,
@@ -1538,7 +1788,7 @@ function groupToSegment(
       group.some((frame) => frame.detectedPeople < expectedPeople) ||
       needsReview,
     needsReview,
-    ...(reviewReasons.length > 0 ? { reviewReasons } : {}),
+    ...(segmentReasons.length > 0 ? { reviewReasons: segmentReasons } : {}),
     expectedPeople,
     detectedPeople,
     sourceFrameTimestamps: sourceFrames.map((frame) => round2(frame.timestamp)),
@@ -1734,11 +1984,41 @@ function buildFormationTransitions(
   return transitions;
 }
 
-function nativePersonToCandidate(person: NativePosePerson): Candidate | null {
+/**
+ * 派活单 B2：算队形站位时每个人的左右位置（画面像素 x）。脚点是支撑脚那只踝（画面里更靠下的那只），宽步律动时
+ * 偏离身体中线 ±25–70 像素，而且有人偏左有人偏右（未命名编舞(5) 卡 9：1 号 +32、2 号 −39，两人算成站在同一列）。
+ * - 两髋都可信（≥ KEYPOINT_MIN_SCORE）：两髋中点；
+ * - 否则两踝都可信：两踝中点；
+ * - 都不可信：返回 undefined，调用方用原来的脚点。
+ * 只用在算队形站位（nativePersonToCandidate → 逐帧舞台坐标、unclampedStagePositionsForSegment）；
+ * 切段用的 footPoint 不动（调查实测：全局换会把认可的卡 8 变成自由队形、卡 13 消失）。前后（y）仍用脚点。
+ */
+export function stagePositionX(person: Pick<NativePosePerson, "keypoints">): number | undefined {
+  const pick = (name: string) => {
+    let best: { x: number; score: number } | null = null;
+    for (const kp of person.keypoints ?? []) {
+      if (kp.name !== name || !Number.isFinite(kp.x) || !Number.isFinite(kp.y) || !Number.isFinite(kp.score) ||
+          kp.score < KEYPOINT_MIN_SCORE) continue;
+      if (!best || kp.score > best.score) best = kp;
+    }
+    return best;
+  };
+  const leftHip = pick("left_hip");
+  const rightHip = pick("right_hip");
+  if (leftHip && rightHip) return (leftHip.x + rightHip.x) / 2;
+  const leftAnkle = pick("left_ankle");
+  const rightAnkle = pick("right_ankle");
+  if (leftAnkle && rightAnkle) return (leftAnkle.x + rightAnkle.x) / 2;
+  return undefined;
+}
+
+function nativePersonToCandidate(person: NativePosePerson, lateral: StageLateral = "body"): Candidate | null {
   if (person.trackingState === "lost") return null;
   if (person.footPoint && isFinitePoint(person.footPoint)) {
+    const lateralX = lateral === "body" ? stagePositionX(person) : undefined;
     return {
-      point: person.footPoint,
+      // B2：左右用髋中点（或两踝中点），前后仍用脚点。
+      point: lateralX !== undefined ? { x: lateralX, y: person.footPoint.y } : person.footPoint,
       confidence: person.confidence,
       source: "foot",
       trackId: person.trackId,
@@ -1791,8 +2071,9 @@ function nativePersonToStableDetection(
   frame: NativePoseFrameDetection,
   calibration: StageCalibration | null,
   ground: GroundPlane | null = null,
+  lateral: StageLateral = "body",
 ): StableCandidate | null {
-  const candidate = nativePersonToCandidate(person);
+  const candidate = nativePersonToCandidate(person, lateral);
   if (
     !candidate ||
     frame.imageSize.width <= 0 ||

@@ -10,13 +10,14 @@ export { formationsForView } from "../cv/viewOptions";
  * 默认关；读取还没回来时先按关显示。
  * - `raw`：看识别到的原始站位（关 = 标准队形）。复核页和同步播放页共用。
  * - `straight`：走位画成直线（关 = 视频里的实际走位）。
+ * - `fullPaths`：「完整路线」，两个队形之间整段画走位（关 = 只画真正走动的那几秒）。和 `straight` 互斥，由页面保证。
  * - `tierSeen`：编排谱里「这段视频可能认不太准」的提醒已经点过「知道了」，这个作品不再出。
  * - `scoreHintSeen`：编排谱第一次进来的那条用法提示已经关掉。不分作品，项目编号传 ALL_PROJECTS。
  *
  * 返回的第三项是「读到了没有」：读取回来之前开关一律是关，拿它决定出不出提示的地方要等读到再出，
  * 否则关掉过的提示每次进来都会闪一下（审查 42 建议 5）。
  */
-export type ProjectViewFlag = "raw" | "straight" | "tierSeen" | "scoreHintSeen";
+export type ProjectViewFlag = "raw" | "straight" | "fullPaths" | "tierSeen" | "scoreHintSeen";
 
 /** 不分作品的开关用这个当项目编号。 */
 export const ALL_PROJECTS = "*";
@@ -24,6 +25,7 @@ export const ALL_PROJECTS = "*";
 const STORAGE_KEYS: Record<ProjectViewFlag, string> = {
   raw: "choreostage.view.raw.v1",
   straight: "choreostage.view.straight.v1",
+  fullPaths: "choreostage.view.full-paths.v1",
   tierSeen: "choreostage.view.tier-seen.v1",
   scoreHintSeen: "choreostage.view.score-hint-seen.v1",
 };

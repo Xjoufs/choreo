@@ -422,6 +422,7 @@ export function propagatePieces(
   }
   const pidOfDet = new Int32Array(video.detectionCount).fill(-1);
   for (let g = 0; g < video.detectionCount; g += 1) {
+    if (trackOf[g] < 0) continue;
     const w = windowOf(windows, pts[detPos[g]]);
     const pid = pidKey.get(w * trackCount + trackOf[g]);
     pidOfDet[g] = pid === undefined ? -1 : pid;

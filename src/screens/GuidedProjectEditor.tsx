@@ -248,8 +248,9 @@ export default function GuidedProjectEditor() {
   const rejectFormation = (formationId: string) => {
     const preview = choreo.reviewSource === "preview" ? choreo.analysisPreview : null;
     const inPreview = Boolean(preview && preview.applicationStatus === "preview");
-    const name = (inPreview ? preview!.formations : choreo.choreography.formations)
-      .find((formation) => formation.formationId === formationId)?.name ?? tx("这个队形");
+    const storedName = (inPreview ? preview!.formations : choreo.choreography.formations)
+      .find((formation) => formation.formationId === formationId)?.name;
+    const name = displayFormationName(storedName) || tx("这个队形");
     const remove = () => {
       if (inPreview) {
         const next = withoutFormation(preview!, formationId);
@@ -326,7 +327,7 @@ export default function GuidedProjectEditor() {
       };
       Alert.alert(
         tx("用此刻的站位替换这个队形？"),
-        tx("视频停在 {0}，这一刻属于「{1}」。替换后它的站位改成此刻识别到的位置，名字和颜色不变。", formatTime(time), target.name) +
+        tx("视频停在 {0}，这一刻属于「{1}」。替换后它的站位改成此刻识别到的位置，名字和颜色不变。", formatTime(time), displayFormationName(target.name)) +
           tx("要另加一个队形，请先把视频拖到时间条上两个队形之间的空档。"),
         [{ text: tx("取消"), style: "cancel" }, { text: tx("替换"), onPress: replace }],
       );
@@ -367,7 +368,7 @@ export default function GuidedProjectEditor() {
     // 已经有队形：新队形放在视频此刻，带上时间上最近的那个队形的全部舞者和站位（同一批人，改位置即可）。
     const clash = existing.find((formation) => Math.abs(formation.videoTime - videoTime) < FORMATION_MIN_GAP);
     if (clash) {
-      Alert.alert(tx("这个时刻已经有队形了"), tx("{0} 就在这个时刻。要改它请直接编辑；要另加一个，请先把视频拖到别的时刻。", clash.name), [
+      Alert.alert(tx("这个时刻已经有队形了"), tx("{0} 就在这个时刻。要改它请直接编辑；要另加一个，请先把视频拖到别的时刻。", displayFormationName(clash.name)), [
         { text: tx("知道了"), style: "cancel" },
         { text: tx("编辑这个队形"), onPress: () => openFormation(clash.formationId) },
       ]);

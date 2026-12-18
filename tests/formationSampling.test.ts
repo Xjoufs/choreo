@@ -166,7 +166,8 @@ test("hidden dancers in a column are placed from where they show up as the colum
   const column = columns[0];
   const y = (id: number) => column.dancers.find((dancer) => dancer.id === id)!.y;
   assert.ok(y(1) > y(2) && y(2) > y(3) && y(3) > y(4), `front to back 1,2,3,4: ${column.dancers.map((d) => `${d.id}:${d.y}`).join(" ")}`);
-  assert.equal(column.needsReview, false, "everyone's place in the file could be worked out");
+  // 派活单 D1（2026-12-14）：2、4 号纵队期间没露面，位置是从散开时露面推出来的，一列标待确认（原来推得出来就不标）。
+  assert.equal(column.needsReview, true, "2 and 4 are placed from where they showed up, so the user confirms the column");
 });
 
 test("a hidden dancer who never shows up near the column is put at the back and the column is flagged to confirm", () => {

@@ -1271,6 +1271,14 @@ test("a formation can be called wrong: fix it or delete it, and deleting from a 
   assert.deepEqual(current.state.choreography.formations.map((formation) => formation.formationId), ["manual-1", "manual-2"],
     "undo brings the deleted formation back");
 
+  // 第 2 轮收尾：旧项目里存着的自动名「队形 N · 2-1-2」，删掉后的提示也按现在的名字显示「2-1-2（前后错开）」，和复核页标题一致。
+  current.dispatch({ type: "ADD_FORMATION", payload: { formationId: "old-212", name: "队形 2 · 2-1-2", videoTime: 15,
+    dancers: [{ id: 1, name: "One", x: 50, y: 50 }], isAIGenerated: true, isManuallyEdited: false } });
+  find(current.render(currentScreen), (node) => node.type === "ReviewStep").props.onRejectFormation("old-212");
+  current.alerts.at(-1)[2][2].onPress();
+  assert.equal(current.alerts.at(-1)[0], "已删掉“队形 2 · 2-1-2（前后错开）”", "an old stored auto name shows with the current 2-1-2 name");
+  assert.deepEqual(current.state.choreography.formations.map((formation) => formation.formationId), ["manual-1", "manual-2"]);
+
   // 作品里只剩一个队形：不给「删掉」，否则项目会被送回「准备舞蹈视频」页，舞者全丢。
   find(current.render(currentScreen), (node) => node.type === "ReviewStep").props.onRejectFormation("manual-1");
   find(current.render(currentScreen), (node) => node.type === "ReviewStep").props.onRejectFormation("manual-2");

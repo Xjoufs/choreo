@@ -7,12 +7,12 @@ import Svg, { Circle, Line, Polyline, Rect, Text as SvgText } from "react-native
 
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TYPE } from "../constants/theme";
 import {
-  assignLabelLanes, isTimeJump, snapTimeToBlock, spreadDancers, stageTweenMs, timelineSegments, trackPointerX, trackTimeAt,
+  assignLabelLanes, isTimeJump, legendTrackKinds, snapTimeToBlock, spreadDancers, stageTweenMs, timelineSegments, trackPointerX, trackTimeAt,
   type StageMoment, type TimelineBlock,
   MOVE_EPSILON,
 } from "../cv/formationTimeline";
 import type { FormationDancer } from "../types/formation";
-import { dancerDisplayColor, dancerMarkerLabel } from "../utils/dancerAppearance";
+import { dancerDisplayColor, dancerMarkerLabel, routeColorKey, routeColorPicker, UNIDENTIFIED_DANCER_COLOR } from "../utils/dancerAppearance";
 import { formatTime } from "../utils/formatTime";
 import type { TrajectoryMap } from "../cv/realTrajectories";
 import { dancerAtPoint, trajectoryRuns } from "../cv/viewOptions";
@@ -26,18 +26,27 @@ const LOST_OPACITY = 0.45;
 const DOT_RADIUS_RATIO = 0.04;
 /** 网页上没有原生动画驱动。 */
 const USE_NATIVE_DRIVER = Platform.OS !== "web";
+/** 「只看某人」时别人的走位线、终点圈和编号牌淡到这么多。 */
+const FOCUS_FADED = 0.15;
 
 interface StageDancerProps {
   dancer: FormationDancer;
   position: Animated.ValueXY;
   side: number;
   dim: boolean;
+  /** 圆点外一圈细实线描边的颜色：和这个人的走位线、终点圈同色，一眼连上（圆点填色不变）。 */
+  ring: string;
 }
 
 /** 舞台上的一个人：位置由 Animated 驱动，时间每跳一格只改动画目标，圆点本身不重画。 */
-const StageDancer = memo(function StageDancer({ dancer, position, side, dim }: StageDancerProps) {
+const StageDancer = memo(function StageDancer({ dancer, position, side, dim, ring }: StageDancerProps) {
   const radius = side * DOT_RADIUS_RATIO;
   const edge = DOT_RADIUS_RATIO * 100;
+  const border = Math.max(1, side * 0.012);
+  // 描边圈：贴着圆点外面一小圈，比前后不确定的橙色虚线环（直径 3.5 个半径）小得多，实线，两者一眼分得开。
+  const ringGap = Math.max(1.5, radius * 0.3);
+  const ringWidth = Math.max(1, side * 0.006);
+  const ringSize = radius * 2 + ringGap * 2;
   const transform = useMemo(() => [
     // 站在舞台最边上的人圆点整个露出来：位置换算不变，只在离边不到一个半径时停在边里面。
     { translateX: position.x.interpolate({ inputRange: [0, edge, 100 - edge, 100], outputRange: [0, 0, side - 2 * radius, side - 2 * radius] }) },
@@ -47,9 +56,14 @@ const StageDancer = memo(function StageDancer({ dancer, position, side, dim }: S
   const label = dancerMarkerLabel(dancer);
   return (
     <Animated.View pointerEvents="none" style={[styles.dancer, {
-      width: radius * 2, height: radius * 2, borderRadius: radius, borderWidth: Math.max(1, side * 0.012),
+      width: radius * 2, height: radius * 2, borderRadius: radius, borderWidth: border,
       backgroundColor: dancerDisplayColor(dancer), opacity: (lost ? LOST_OPACITY : 1) * (dim ? 0.45 : 1), transform,
     }]}>
+      {/* 绝对定位的子视图从边框内侧算起：圈心对准圆点中心（radius − border）。 */}
+      <View testID={`route-ring-${dancer.id}`} style={[styles.routeRing, {
+        top: radius - border - ringSize / 2, left: radius - border - ringSize / 2,
+        width: ringSize, height: ringSize, borderRadius: ringSize / 2, borderWidth: ringWidth, borderColor: ring,
+      }]} />
       {dancer.depthUncertain ? (
         <View style={[styles.depthRing, { top: -radius * 0.75 - 1, left: -radius * 0.75 - 1, width: radius * 3.5, height: radius * 3.5, borderRadius: radius * 1.75 }]} />
       ) : null}
@@ -66,7 +80,7 @@ const StageDancer = memo(function StageDancer({ dancer, position, side, dim }: S
       ) : null}
     </Animated.View>
   );
-}, (a, b) => a.position === b.position && a.side === b.side && a.dim === b.dim && a.dancer.id === b.dancer.id &&
+}, (a, b) => a.position === b.position && a.side === b.side && a.dim === b.dim && a.ring === b.ring && a.dancer.id === b.dancer.id &&
   a.dancer.name === b.dancer.name && a.dancer.color === b.dancer.color &&
   a.dancer.trackingState === b.dancer.trackingState && a.dancer.depthUncertain === b.dancer.depthUncertain);
 
@@ -75,27 +89,39 @@ const StageDancer = memo(function StageDancer({ dancer, position, side, dim }: S
  * 同时画出位移路径（虚线）和要去的位置（带编号的空心圆，画在最上层）。
  * 时间大约每 0.1 秒更新一次；两次更新之间用 Animated 补间，所以人是连续移动的。
  * 舞台是正方形，取所在区域里放得下的最大边长。
+ * 走位线、终点圈和圆点外的细描边用同一个「走位颜色」（routeColorPicker：设了颜色用设的，没设的按编号从 8 色里取）。
  */
-export function FormationMotionStage({ moment, time, focusId = null, onFocus }: {
+export function FormationMotionStage({ moment, time, focusId = null, onFocus, allDancers }: {
   moment: StageMoment;
   time: number;
   /** 只看这个人的走位线（点舞台上的人选中，点空白恢复）。 */
   focusId?: number | null;
   onFocus?: (id: number | null) => void;
+  /** 这支舞里所有出现过的舞者：没设颜色的人取色时跳过其中手动选用的颜色。不给时只看此刻台上的人。 */
+  allDancers?: FormationDancer[];
 }) {
+  // 按用到的颜色缓存（routeColorKey）：没传 allDancers 时台上的人每帧是新数组，也不每帧重建。
+  const colorSource = allDancers ?? moment.dancers;
+  const colorKey = routeColorKey(colorSource);
+  const routeColor = useMemo(() => routeColorPicker(colorSource), [colorKey]);
   // 只看一个人：从一览带过来的选择一直有效，他站定时也调淡别人（.workflow/dec-delivery/20-design.md 2.3）。
   // 这一刻台上没有他（未上场）时不调淡、不挂标签。标签和圆点上写的一致。
   const focusDancer = focusId !== null ? moment.dancers.find((dancer) => dancer.id === focusId) : undefined;
   const focusMoving = focusDancer !== undefined;
   const focusLabel = focusDancer ? dancerMarkerLabel(focusDancer).inside : String(focusId);
+  /** 某个要挪的人的走位颜色：按此刻台上的他取（设了颜色用他的）；台上找不到时按编号取。 */
+  const moveColour = (id: number) => routeColor(moment.dancers.find((dancer) => dancer.id === id) ?? { id });
   const [box, setBox] = useState({ width: 0, height: 0 });
   const side = Math.floor(Math.min(box.width, box.height));
   const reduceMotion = useReducedMotion();
   const positions = useRef(new Map<number, Animated.ValueXY>()).current;
+  // "?"位的 id 只是占位：用负号单独记它的动画位置，不能从同号真舞者的位置滑过来（等于暗示"?"是他）。
+  const keyOf = (dancer: FormationDancer) => dancer.unidentified ? -dancer.id : dancer.id;
+  const allUnknown = moment.dancers.length > 0 && moment.dancers.every((dancer) => dancer.unidentified);
   const tick = useRef({ from: time, fromAt: 0, to: time, toAt: 0 });
   // 新出现的人直接放在自己的位置上。
   moment.dancers.forEach((dancer) => {
-    if (!positions.has(dancer.id)) positions.set(dancer.id, new Animated.ValueXY({ x: dancer.x, y: dancer.y }));
+    if (!positions.has(keyOf(dancer))) positions.set(keyOf(dancer), new Animated.ValueXY({ x: dancer.x, y: dancer.y }));
   });
 
   useEffect(() => {
@@ -106,10 +132,10 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus }: 
     const { from, fromAt, to, toAt } = tick.current;
     const duration = reduceMotion ? 0 : stageTweenMs(from, to, toAt - fromAt);
     const easing = isTimeJump(from, to) ? Easing.out(Easing.cubic) : Easing.linear;
-    const present = new Set(moment.dancers.map((dancer) => dancer.id));
+    const present = new Set(moment.dancers.map((dancer) => keyOf(dancer)));
     positions.forEach((_, id) => { if (!present.has(id)) positions.delete(id); });
     moment.dancers.forEach((dancer) => {
-      const value = positions.get(dancer.id);
+      const value = positions.get(keyOf(dancer));
       if (!value) return;
       if (duration <= 0) { value.stopAnimation(); value.setValue({ x: dancer.x, y: dancer.y }); return; }
       Animated.timing(value, { toValue: { x: dancer.x, y: dancer.y }, duration, easing, useNativeDriver: USE_NATIVE_DRIVER }).start();
@@ -126,21 +152,25 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus }: 
             <FormationStageBackdrop />
             {moment.moves.map((move) => {
               const faded = focusMoving && focusId !== move.id;
-              // 真实轨迹：每人用自己的颜色，看到的段实线、补的 / 可疑的段虚线；没有轨迹就是原来的蓝色虚直线。
+              const colour = moveColour(move.id);
+              // 真实轨迹：看到的段实线、补的 / 可疑的段虚线；没有轨迹就是虚直线。都用这个人的走位颜色。
               if (move.path && move.path.length > 1) {
-                const owner = moment.dancers.find((dancer) => dancer.id === move.id);
-                const colour = owner ? dancerDisplayColor(owner) : STUDIO_COLORS.accent;
                 return trajectoryRuns(move.path).map((run, index) => (
                   <Polyline key={`path-${move.id}-${index}`} points={run.points} fill="none" stroke={colour}
                     strokeWidth={run.seen ? "0.8" : "0.5"} strokeDasharray={run.seen ? undefined : "1.2 1.2"}
-                    strokeLinejoin="round" strokeLinecap="round" opacity={faded ? 0.15 : 0.85} />
+                    strokeLinejoin="round" strokeLinecap="round" opacity={faded ? FOCUS_FADED : 0.85} />
                 ));
               }
               return (
                 <Line key={`path-${move.id}`} x1={move.from.x} y1={move.from.y} x2={move.to.x} y2={move.to.y}
-                  stroke={STUDIO_COLORS.accent} strokeWidth="0.6" strokeDasharray="1.6 1.4" opacity={faded ? 0.15 : 0.75} />
+                  stroke={colour} strokeWidth="0.6" strokeDasharray="1.6 1.4" opacity={faded ? FOCUS_FADED : 0.75} />
               );
             })}
+            {allUnknown ? (
+              <SvgText x="50" y="96" fontSize="3.2" fill={STUDIO_COLORS.muted} textAnchor="middle" fontWeight="600">
+                {tx("这段还没编号，暂不画走位线")}
+              </SvgText>
+            ) : null}
             {moment.phase === "empty" ? (
               <SvgText x="50" y="50" fontSize="4" fill={STUDIO_COLORS.muted} textAnchor="middle" fontWeight="600">
                 {tx("还没有队形")}
@@ -148,7 +178,7 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus }: 
             ) : null}
           </Svg>
           {moment.dancers.map((dancer) => (
-            <StageDancer key={dancer.id} dancer={dancer} position={positions.get(dancer.id)!} side={side}
+            <StageDancer key={keyOf(dancer)} dancer={dancer} position={positions.get(keyOf(dancer))!} side={side} ring={dancer.unidentified ? UNIDENTIFIED_DANCER_COLOR : routeColor(dancer)}
               dim={moment.phase === "before" || (focusMoving && dancer.id !== focusId)} />
           ))}
           {onFocus ? (
@@ -158,7 +188,8 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus }: 
               onPress={(event) => {
                 const x = (event.nativeEvent.locationX / side) * 100;
                 const y = (event.nativeEvent.locationY / side) * 100;
-                const hit = dancerAtPoint(moment.dancers, x, y, side, DOT_RADIUS_RATIO * 100);
+                // "?"位不能"只看他的走位"：没有编号，也没有走位线。
+                const hit = dancerAtPoint(moment.dancers.filter((dancer) => !dancer.unidentified), x, y, side, DOT_RADIUS_RATIO * 100);
                 // 点谁就只看谁（别人调淡，所以站定时也看得出选中了谁）；再点他或点空白恢复。
                 onFocus(hit === null || hit === focusId ? null : hit);
               }} />
@@ -175,13 +206,16 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus }: 
               {moment.moves.map((move) => {
                 const labelX = Math.max(3, Math.min(97, move.to.x + 4.4));
                 const labelY = Math.max(3, Math.min(97, move.to.y - 4.4));
+                const colour = moveColour(move.id);
+                // 「只看某人」时别人的终点圈和编号牌跟走位线一样淡下去。
+                const opacity = focusMoving && focusId !== move.id ? FOCUS_FADED : 1;
                 return [
                   <Circle key={`target-${move.id}`} cx={move.to.x} cy={move.to.y} r="5" fill="none"
-                    stroke={STUDIO_COLORS.accent} strokeWidth="0.8" />,
+                    stroke={colour} strokeWidth="0.8" opacity={opacity} />,
                   <Circle key={`target-badge-${move.id}`} cx={labelX} cy={labelY} r="2.2" fill={STUDIO_COLORS.background}
-                    stroke={STUDIO_COLORS.accent} strokeWidth="0.4" />,
+                    stroke={colour} strokeWidth="0.4" opacity={opacity} />,
                   <SvgText key={`target-number-${move.id}`} x={labelX} y={labelY + 1} fontSize="2.8" fill={STUDIO_COLORS.text}
-                    textAnchor="middle" fontWeight="700">{move.id}</SvgText>,
+                    textAnchor="middle" fontWeight="700" opacity={opacity}>{move.id}</SvgText>,
                 ];
               })}
             </Svg>
@@ -263,14 +297,25 @@ export const MiniFormationStage = memo(function MiniFormationStage({ dancers, pr
   );
 });
 
-/** 图例：时间条上的几种颜色，以及半透明的人是什么意思。只列当前用得上的。 */
-export function FormationLegend({ timeline, realPaths = false }: { timeline: TimelineBlock[]; realPaths?: boolean }) {
+/**
+ * 图例：时间条上的几种颜色，以及半透明的人是什么意思。只列当前用得上的。
+ * 真实轨迹时「原地」「空档」按时间条同一套时段判断（legendTrackKinds，传同样的 fullPaths）：默认只把真正走动的几秒画成换位，
+ * 其余画成"原地"；没人有走动段的过渡、以及「完整路线」下没有轨迹（或全退直线）的过渡，照样有空档（审查第 2 轮 A6）。
+ */
+export function FormationLegend({ timeline, realPaths = false, fullPaths = false, trajectories }: {
+  timeline: TimelineBlock[];
+  realPaths?: boolean;
+  fullPaths?: boolean;
+  trajectories?: TrajectoryMap;
+}) {
+  const kinds = useMemo(() => legendTrackKinds(timeline, { realPaths, fullPaths, trajectories }),
+    [realPaths, fullPaths, timeline, trajectories]);
   const items: Array<[string, object]> = [[tx("站定"), { backgroundColor: STUDIO_COLORS.accentFill }]];
   if (timeline.some((block) => block.estimated)) items.push([tx("按时间推算的站定（手工队形）"), styles.blockEstimated]);
   if (timeline.some((block) => block.needsReview)) items.push([tx("待确认"), styles.blockReview]);
-  // 真实轨迹时两个队形之间整段都是换位，不再有"空档"。
   items.push([tx("换位"), styles.legendMove]);
-  if (!realPaths) items.push([tx("空档：没有识别到站定的队形"), styles.legendGap]);
+  if (kinds.still) items.push([tx("原地：这几秒没人在走"), styles.legendStill]);
+  if (kinds.gap) items.push([tx("空档：没有识别到站定的队形"), styles.legendGap]);
   const hasLost = timeline.some((block) => block.dancers.some((dancer) => dancer.trackingState === "lost"));
   return (
     <View style={styles.legend}>
@@ -301,8 +346,10 @@ export interface FormationTrackProps {
   tall?: boolean;
   /** 读屏用的名字，区分"视频"和"队形"两条。 */
   label?: string;
-  /** 有真实轨迹时，两个队形之间整段算换位（不显示空档）。 */
+  /** 有真实轨迹时：默认只把真正走动的几秒画成换位，其余画成"原地"；fullPaths（「完整路线」）时两个队形之间整段算换位。 */
   trajectories?: TrajectoryMap;
+  /** 「完整路线」开着。一览的时间条固定按默认画，不传。 */
+  fullPaths?: boolean;
 }
 
 /** 队形块在屏幕上至少这么宽，再短的站定也看得见。 */
@@ -317,14 +364,15 @@ const LABEL_LANE_PX = 16;
 const LABEL_LANES = 3;
 
 /**
- * 全曲时间条：蓝色块是站定的队形，块前面的细线是换位，深色空白是没有识别到站定队形的空档；竖线是当前时刻。
- * 点一下跳到那里（点在块旁边会落到那个队形上），也可以按住拖动。
+ * 全曲时间条：蓝色块是站定的队形，块前面的粗线是换位，更细更淡的线是原地（还没换位或已经到位），
+ * 深色空白是没有识别到站定队形的空档；竖线是当前时刻。
+ * 点一下跳到那里（点在块旁边会落到那个队形上；点在换位线上就停在那里），也可以按住拖动。
  */
-export function FormationTrack({ timeline, duration, time, onSeek, onStep, tall = false, label = tx("队形时间条"), trajectories }: FormationTrackProps) {
+export function FormationTrack({ timeline, duration, time, onSeek, onStep, tall = false, label = tx("队形时间条"), trajectories, fullPaths = false }: FormationTrackProps) {
   const [width, setWidth] = useState(0);
   const trackRef = useRef<ViewInstance | null>(null);
   const drag = useRef({ startX: 0, moved: false });
-  const segments = useMemo(() => timelineSegments(timeline, duration, trajectories), [timeline, duration, trajectories]);
+  const segments = useMemo(() => timelineSegments(timeline, duration, trajectories, { fullPaths }), [timeline, duration, trajectories, fullPaths]);
   const px = (value: number) => (duration > 0 ? Math.max(0, Math.min(1, value / duration)) * width : 0);
   const lanes = useMemo(() => (tall && width > 0
     ? assignLabelLanes(timeline.map((block) => px((block.start + block.end) / 2)), LABEL_WIDTH_PX, LABEL_LANES) : []),
@@ -347,7 +395,7 @@ export function FormationTrack({ timeline, duration, time, onSeek, onStep, tall 
   const handleRelease = (event: GestureResponderEvent) => {
     const target = trackTimeAt(pointerX(event), width, duration);
     if (target === null) return;
-    onSeek?.(drag.current.moved ? target : snapTimeToBlock(timeline, target, (SNAP_PX / width) * duration));
+    onSeek?.(drag.current.moved ? target : snapTimeToBlock(timeline, target, (SNAP_PX / width) * duration, segments));
   };
   const handleAccessibilityAction = (event: AccessibilityActionEvent) => {
     if (event.nativeEvent.actionName === "increment") onStep?.(1);
@@ -378,9 +426,11 @@ export function FormationTrack({ timeline, duration, time, onSeek, onStep, tall 
         onResponderTerminationRequest={() => false}
         onResponderGrant={handleGrant} onResponderMove={handleMove} onResponderRelease={handleRelease}>
         {width > 0 ? segments.map((segment) => {
-          if (segment.kind === "move") {
-            return <View key={`move-${segment.next?.formationId}`} pointerEvents="none"
-              style={[styles.moveBar, { left: px(segment.start), width: Math.max(1, px(segment.end) - px(segment.start)) }]} />;
+          // 一段过渡里可能有好几次走动：key 带上开始时刻。
+          if (segment.kind === "move" || segment.kind === "still") {
+            return <View key={`${segment.kind}-${segment.block?.formationId}-${segment.start}`} pointerEvents="none"
+              style={[segment.kind === "move" ? styles.moveBar : styles.stillBar,
+                { left: px(segment.start), width: Math.max(1, px(segment.end) - px(segment.start)) }]} />;
           }
           if (segment.kind !== "hold" || !segment.block) return null;
           const block = segment.block;
@@ -412,6 +462,7 @@ const styles = StyleSheet.create({
   dancerText: { color: "#FFFFFF", fontWeight: "800", textAlign: "center" },
   dancerCaption: { position: "absolute", color: "#FFFFFF", fontWeight: "800", textAlign: "center", textShadowColor: "#090A0F", textShadowRadius: 3, textShadowOffset: { width: 0, height: 0 } },
   depthRing: { position: "absolute", borderWidth: 1, borderStyle: "dashed", borderColor: "#f2a122" },
+  routeRing: { position: "absolute", borderStyle: "solid" },
   stage: {
     borderWidth: 1,
     borderColor: STUDIO_COLORS.hairline,
@@ -438,6 +489,8 @@ const styles = StyleSheet.create({
   blockEstimated: { backgroundColor: STUDIO_COLORS.accentLine },
   blockReview: { backgroundColor: "#8A6D1F" },
   moveBar: { position: "absolute", top: "50%", height: 4, marginTop: -2, borderRadius: 2, backgroundColor: STUDIO_COLORS.accent, opacity: 0.6 },
+  // 原地：比换位线细、颜色淡，看得出"这里人没在走"。
+  stillBar: { position: "absolute", top: "50%", height: 2, marginTop: -1, borderRadius: 1, backgroundColor: STUDIO_COLORS.muted, opacity: 0.35 },
   laneLabel: {
     position: "absolute",
     width: LABEL_WIDTH_PX,
@@ -455,6 +508,7 @@ const styles = StyleSheet.create({
   legendItem: { flexDirection: "row", alignItems: "center", gap: 4 },
   legendSwatch: { width: 12, height: 10, borderRadius: 2 },
   legendMove: { height: 4, backgroundColor: STUDIO_COLORS.accent, opacity: 0.6 },
+  legendStill: { height: 2, backgroundColor: STUDIO_COLORS.muted, opacity: 0.35 },
   legendGap: { backgroundColor: STUDIO_COLORS.raised, borderWidth: 1, borderColor: STUDIO_COLORS.hairline },
   legendDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: STUDIO_COLORS.accent },
   legendText: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, lineHeight: 16 },

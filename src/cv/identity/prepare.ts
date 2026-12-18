@@ -43,7 +43,22 @@ export interface IdentityParams {
   motion?: MotionLinkParams;
   /** 设了就用 tracker.ts 的逐帧多人跟踪器代替 buildTracklets（主模型用）。 */
   tracker?: TrackerParams;
+  /**
+   * 外观模式（2026-12-16 派活单 D，电脑端对比用）。不设 / "auto" = 按输入自动选：检测带外观特征向量
+   * （IdentityRawDetection.embedding）就用 "osnet"（余弦相似度），没有就是 "colour"（颜色直方图，冻结设计原样）。
+   * "fused" = 两者 z 分按 fusedAlpha 加权（t1_identity Appearance.z 的 fused 模式）。没有特征时一律退回 "colour"。
+   */
+  appearance?: AppearanceModeOption;
+  /** fused 模式里 OSNet z 的权重（t1_identity 网格 alpha，锁定值 0.5）。 */
+  fusedAlpha?: number;
 }
+
+/** 外观模式：colour = 关键点分区颜色直方图；osnet = 外观特征向量余弦；fused = 两者 z 分加权。 */
+export type AppearanceMode = "colour" | "osnet" | "fused";
+export type AppearanceModeOption = AppearanceMode | "auto";
+
+/** fused 模式默认的 OSNet 权重（t1_identity 网格 alpha，T1_LOCK 里 0.5）。 */
+export const DEFAULT_FUSED_ALPHA = 0.5;
 
 export interface MotionLinkParams {
   /** 最长能接上的断开（秒） */
@@ -148,6 +163,11 @@ export interface IdentityRawDetection {
   valid: [boolean, boolean, boolean] | null;
   /** 髋、膝、踝关键点（可选）；缺失时退回低分位框高 */
   keypoints?: NativePoseKeypoint[];
+  /**
+   * 外观特征向量（可选，派活单 D：电脑端 OSNet 旁路文件）。长度不限（OSNet x0.25 为 512），
+   * 进 prepareFrames 时再做一次 L2 归一化；零向量 / 长度不一致的当作没有。没有这个字段时行为与以前完全一样。
+   */
+  embedding?: Float32Array | null;
 }
 
 export interface IdentityRawFrame {
@@ -164,9 +184,15 @@ export interface IdentityCalibration {
   positive: number;
   negative: number;
   source: "video" | "fallback";
+  /** 这份标定属于哪种外观（不设 = colour）。fused 时顶层是 osnet 的，colour 的在 colourPart。 */
+  mode?: "colour" | "osnet";
+  /** fused 模式下颜色那一路的标定。 */
+  colourPart?: IdentityCalibration;
 }
 
 export interface IdentityVideo {
+  /** Quality grades are only present on the unified feature path. */
+  shotGrade?: Uint8Array;
   hz: number;
   imageSize: { width: number; height: number };
   params: IdentityParams;
@@ -191,6 +217,14 @@ export interface IdentityVideo {
   hist: (Float32Array | null)[];
   /** 每条检测的髋到踝像素长度（bodyLengthOf）；无关键点或不可信时为 NaN */
   bodyLength: Float64Array;
+  /** 外观模式；不设 = colour（没有特征向量时 prepareFrames 不设这几项，对象与以前相同） */
+  appearanceMode?: AppearanceMode;
+  /** 1 = 这条检测有外观特征向量 */
+  hasEmbedding?: Uint8Array;
+  /** L2 归一化后的特征向量；没有为 null */
+  embedding?: (Float32Array | null)[];
+  /** fused：有特征或有颜色；osnet：同 hasEmbedding（makeSamples 用它筛样本） */
+  hasAppearance?: Uint8Array;
   /** tracklets as ascending global detection ids */
   tracklets: Int32Array[];
   trackletOf: Int32Array;
@@ -255,6 +289,37 @@ export interface PreparedFrames {
   hist: (Float32Array | null)[];
   /** 每条检测的髋到踝像素长度（bodyLengthOf）；无关键点或不可信时为 NaN */
   bodyLength: Float64Array;
+  appearanceMode?: AppearanceMode;
+  hasEmbedding?: Uint8Array;
+  embedding?: (Float32Array | null)[];
+  hasAppearance?: Uint8Array;
+  /**
+   * 截图质量档（派活单 E 返工）：0 好 / 1 一般 / 2 差 / 3 不干净，见 appearance.shotGrades。
+   * 只有特征路径统一分段后的 video 带（pipeline.unifyVideo）；有足够好图时，取样与标定优先使用好图。
+   */
+  shotGrade?: Uint8Array;
+}
+
+/** 特征向量 L2 归一化（t1_identity.prepare_frames 的 emb 处理）；零向量 / 长度不对 / 非有限值返回 null。 */
+export function normalizedEmbedding(v: ArrayLike<number> | null | undefined, dim: number): Float32Array | null {
+  if (!v || v.length === 0 || (dim > 0 && v.length !== dim)) return null;
+  let s = 0;
+  for (let i = 0; i < v.length; i += 1) {
+    const x = v[i];
+    if (!Number.isFinite(x)) return null;
+    s += x * x;
+  }
+  const n = Math.sqrt(s);
+  if (!(n > 0)) return null;
+  const out = new Float32Array(v.length);
+  for (let i = 0; i < v.length; i += 1) out[i] = v[i] / n;
+  return out;
+}
+
+/** 外观模式：显式的 osnet / fused 只在至少一条检测有特征时生效；auto 有特征就 osnet。 */
+export function resolveAppearanceMode(option: AppearanceModeOption | undefined, anyEmbedding: boolean): AppearanceMode {
+  if (!anyEmbedding || option === "colour") return "colour";
+  return option === "fused" ? "fused" : "osnet";
 }
 
 /** t1_identity.prepare_frames. Frames must be in strictly ascending pts order. */
@@ -273,6 +338,8 @@ export function prepareFrames(frames: IdentityRawFrame[], P: IdentityParams): Pr
   const validMask: number[] = [];
   const hist: (Float32Array | null)[] = [];
   const bodyLength: number[] = [];
+  const embedding: (Float32Array | null)[] = [];
+  const dimensionCounts = new Map<number, number>();
   for (let pos = 0; pos < frameCount; pos += 1) {
     const raw = frames[pos];
     if (pos > 0 && !(raw.pts > frames[pos - 1].pts)) {
@@ -322,7 +389,30 @@ export function prepareFrames(frames: IdentityRawFrame[], P: IdentityParams): Pr
       hist.push(d.hist && mask !== 0 ? d.hist : null);
       const bl = d.keypoints && d.keypoints.length > 0 ? bodyLengthOf({ keypoints: d.keypoints }) : null;
       bodyLength.push(bl !== null ? bl : NaN);
+      const vector = normalizedEmbedding(d.embedding, 0);
+      embedding.push(vector);
+      if (vector) dimensionCounts.set(vector.length, (dimensionCounts.get(vector.length) ?? 0) + 1);
     }
+  }
+  let embDim = 0;
+  let most = 0;
+  for (const [dim, count] of dimensionCounts) {
+    if (count > most) { embDim = dim; most = count; }
+  }
+  if (dimensionCounts.size > 1) {
+    for (let g = 0; g < embedding.length; g += 1) {
+      if (embedding[g]?.length !== embDim) embedding[g] = null;
+    }
+  }
+  const anyEmbedding = most > 0;
+  const mode = resolveAppearanceMode(P.appearance, anyEmbedding);
+  let appearanceFields: Pick<PreparedFrames, "appearanceMode" | "hasEmbedding" | "embedding" | "hasAppearance"> = {};
+  if (mode !== "colour") {
+    const hasEmbedding = Uint8Array.from(embedding, (e) => (e ? 1 : 0));
+    const hasAppearance = mode === "fused"
+      ? Uint8Array.from(hasEmbedding, (v, g) => (v || hasColour[g] ? 1 : 0))
+      : hasEmbedding;
+    appearanceFields = { appearanceMode: mode, hasEmbedding, embedding, hasAppearance };
   }
   frameStart[frameCount] = rawIndex.length;
   return {
@@ -341,6 +431,7 @@ export function prepareFrames(frames: IdentityRawFrame[], P: IdentityParams): Pr
     validMask: Uint8Array.from(validMask),
     hist,
     bodyLength: Float64Array.from(bodyLength),
+    ...appearanceFields,
   };
 }
 

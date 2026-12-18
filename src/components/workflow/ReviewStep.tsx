@@ -24,6 +24,8 @@ import { buildReviewVideoLabels, type ReviewVideoLabel } from "./reviewVideoOver
 import { tx } from "../../i18n/tx";
 import type { AddNamingOutcome } from "../../hooks/useAutoFormationAnalysis";
 import { describeAddNaming } from "./addNamingText";
+import { describeUnidentified, type UnidentifiedContext } from "./unidentifiedText";
+import { MAX_ANCHORS } from "../../cv/anchorChoice";
 import { displayFormationName } from "../../i18n/displayNames";
 
 export interface ReviewStepProps {
@@ -170,6 +172,8 @@ export default function ReviewStep({
   const [detailsExpanded, setDetailsExpanded] = useState(false);
   // 「几号是谁」里选中的编号：视频上的编号牌和队形图里的圆点跟着标出来。
   const [pickedIds, setPickedIds] = useState<number[]>([]);
+  /** 从舞台点"?"补点名之后的提示：显示在舞台下面（页面可滚时上方对照条可能已经滚出屏幕）。 */
+  const [unknownNote, setUnknownNote] = useState<{ formationId: string; text: string } | null>(null);
   const [area, setArea] = useState({ width: 0, height: 0 });
   const emptyPreview = state.analysisPreview != null && state.analysisPreview.formations.length === 0;
   const previewAnalysis = state.reviewSource === "preview" && !emptyPreview
@@ -295,6 +299,21 @@ export default function ReviewStep({
       if (item.type === "formation" && isPending(item.formation)) return item;
     }
     return null;
+  };
+
+  const namingFull = (identityAnalysis?.identity?.clicks?.length ?? 0) >= MAX_ANCHORS;
+  const unidentifiedContext: UnidentifiedContext = !hasPlayableVideo ? "no-video" : namingFull ? "limit" : "review";
+  /** 点舞台上的"?"：跳到这张卡的时刻，走现有的「此处补点名」（cards-snap 设计稿第三、六节）。 */
+  const pressUnidentified = async (formation: Formation) => {
+    const say = (text: string) => setUnknownNote({ formationId: formation.formationId, text });
+    if (!hasPlayableVideo) { say(tx("重新选原视频后可以补点名。")); return; }
+    if (!onAddNamingAt) { say(tx("这个结果不能补点名，可以重新识别后再补。")); return; }
+    if (repairing) return;
+    editorDispatch({ type: "SET_PLAYING", payload: false });
+    editorDispatch({ type: "SET_CURRENT_TIME", payload: formation.videoTime });
+    say(tx("把这一刻台上的人都点一遍，前后的\"?\"会一起补上。"));
+    const text = describeAddNaming(formation.videoTime, await onAddNamingAt(formation.videoTime));
+    if (text) say(text); else setUnknownNote(null);
   };
 
   const confirmCurrentFormation = () => {
@@ -632,7 +651,10 @@ export default function ReviewStep({
             <Text numberOfLines={2} style={styles.viewSwitchNote}>{tx("这个队形手动改过，显示的是你改的站位。")}</Text>
           ) : null}
           {/* 为什么待确认（被挡住、蹲下弯腰）：一行，确认后不再显示（设计稿 R-01、R-02）。 */}
-          {selectedFormation && selectedFormation.needsReview === true && describeReviewReason(selectedFormation.reviewReasons) ? (
+          {/* 有"?"位的卡（cards-snap 设计稿第六节）：这句排在其它待确认原因前面；已确认的卡上"?"也照样能点。 */}
+          {selectedFormation && describeUnidentified(selectedFormation, unidentifiedContext) ? (
+            <Text numberOfLines={2} style={styles.reviewReason}>{describeUnidentified(selectedFormation, unidentifiedContext)}</Text>
+          ) : selectedFormation && selectedFormation.needsReview === true && describeReviewReason(selectedFormation.reviewReasons) ? (
             <Text numberOfLines={2} style={styles.reviewReason}>{describeReviewReason(selectedFormation.reviewReasons)}</Text>
           ) : null}
           {hasPlayableVideo && formations.length > 0 ? <PlayheadNote timeline={timeline} canSnapshot={canSnapshot} /> : null}
@@ -644,10 +666,14 @@ export default function ReviewStep({
               selectedItemId={selectedItemId}
               onSelect={selectItem}
               highlightIds={pickedIds}
+              onPressUnidentified={pressUnidentified}
             />
           ) : (
             <View style={styles.emptyStage}><Text style={styles.emptyText}>{tx("还没有识别出队形")}</Text></View>
           )}
+          {unknownNote && unknownNote.formationId === selectedFormation?.formationId ? (
+            <Text numberOfLines={3} style={styles.reviewReason} accessibilityLiveRegion="polite">{unknownNote.text}</Text>
+          ) : null}
           {tight ? null : detailsPanel}
         </View>
 

@@ -61,6 +61,12 @@ export interface ComboOptions {
   gate?: PropagationGate;
   ilp?: AssignmentOptions;
   keepProblems?: boolean;
+  /**
+   * 禁号（派活单 E 的原子段否决）：链号（trackSet 的下标）→ 这条链不许拿的号。
+   * 外观分配（mask）、规则 1（h1Ok）、规则 2 / 3（poolOf）都不许把这些号给这条链的片段。不传 = 原样。
+   */
+  banned?: Map<number, readonly number[]>;
+  rosterSupport?: Int32Array;
 }
 
 function concat(lists: Int32Array[]): Int32Array {
@@ -108,6 +114,7 @@ export function maskedSolve(
   coactive: number[][],
   options?: AssignmentOptions,
   previous?: { galleries: (Int32Array | null)[]; Z: Float64Array },
+  excludeCompetitors?: (z: Float64Array) => ReadonlySet<number>,
 ): SolveResult {
   const K = numbers.length;
   const tau = ctx.params.tau;
@@ -134,9 +141,13 @@ export function maskedSolve(
       const z = zScore(ctx, rec.samples, gallery);
       if (z !== null) Z[c * K + k] = z;
     }
+  }
+  const competitors = excludeCompetitors?.(Z);
+  for (let c = 0; c < recs.length; c += 1) {
+    const rec = recs[c];
     for (let k = 0; k < K; k += 1) {
       const z = Z[c * K + k];
-      if (mask.has(c * K + k) || Number.isNaN(z) || z < tau) continue;
+      if (mask.has(c * K + k) || competitors?.has(c * K + k) || Number.isNaN(z) || z < tau) continue;
       varCand.push(c);
       varNumber.push(k);
       weight.push(rec.length * (z - tau));
@@ -173,6 +184,34 @@ export function maskedSolve(
     varCand,
     varNumber,
   };
+}
+
+/**
+ * An appearance-only duplicate cannot outbid another candidate just by
+ * lasting longer when that candidate also has a separate path to a click.
+ */
+export function competingAppearance(
+  z: Float64Array, numbers: number[], coactive: number[][], support: number[],
+  mask: ReadonlySet<number>, eligible: number,
+): Set<number> {
+  const out = new Set<number>();
+  const K = numbers.length;
+  const best = support.map((_, c) => {
+    let id = -1;
+    let score = eligible;
+    for (let k = 0; k < K; k += 1) {
+      const value = z[c * K + k];
+      if (value > score && !mask.has(c * K + k)) { score = value; id = k; }
+    }
+    return id;
+  });
+  for (let c = 0; c < support.length; c += 1) {
+    const k = best[c];
+    if (k < 0 || support[c] === numbers[k]) continue;
+    if (coactive[c].some((other) => best[other] === k && support[other] === numbers[k] &&
+      z[other * K + k] >= z[c * K + k] - 0.2)) out.add(c * K + k);
+  }
+  return out;
 }
 
 /** t1_anchor_combo.run_combo, variant r3-on (scoring left out). */
@@ -278,6 +317,17 @@ export function* runComboSteps(
       }
     }
   }
+  // 禁号：被否决的链的候选片段不许由外观分配拿回被否决的号
+  if (options.banned) {
+    for (let c = 0; c < candIds.length; c += 1) {
+      const list = options.banned.get(pieces.pidTrack[candIds[c]]);
+      if (!list) continue;
+      for (const d of list) {
+        const k = numberIndex.get(d);
+        if (k !== undefined) mask.add(c * K + k);
+      }
+    }
+  }
   // candidates co-active in a frame
   const candOfPid = new Int32Array(pieces.pieceCount).fill(-1);
   candIds.forEach((pid, c) => {
@@ -299,6 +349,14 @@ export function* runComboSteps(
     }
   }
   const coactive = coSets.map((s) => Array.from(s).sort((x, y) => x - y));
+  const roster = options.rosterSupport;
+  const supported = roster ? recs.map(({ refs }) => {
+    const votes = new Map<number, number>();
+    for (const g of refs) if (roster[g]) votes.set(roster[g], (votes.get(roster[g]) ?? 0) + 1);
+    for (const [id, n] of votes) if (n * 2 > refs.length) return id;
+    return 0;
+  }) : [];
+  let competitors = new Set<number>();
 
   const galleryOf = (extra: Map<number, Int32Array[]> | null): (Int32Array | null)[] =>
     numbers.map((d) => {
@@ -314,7 +372,8 @@ export function* runComboSteps(
   const problems: ComboResult["problems"] = options.keepProblems ? [] : undefined;
   for (let it = 0; it < P.iterations; it += 1) {
     yield;
-    solved = maskedSolve(ctx, recs, numbers, galleries, mask, coactive, options.ilp, previous);
+    solved = maskedSolve(ctx, recs, numbers, galleries, mask, coactive, options.ilp, previous,
+      roster ? (z) => (competitors = competingAppearance(z, numbers, coactive, supported, mask, Math.max(0.5, P.tau))) : undefined);
     previous = { galleries, Z: solved.Z };
     ilp.push(solved.stats);
     if (problems) {
@@ -359,6 +418,12 @@ export function* runComboSteps(
     source.set(pid, "appearance");
   }
   const chains: ClaimChain[] = [];
+  const bannedOf = (pid: number, c: number): readonly number[] | undefined => {
+    const banned = options.banned?.get(pieces.pidTrack[pid]);
+    if (!competitors.size || c < 0) return banned;
+    const both = numbers.filter((_, k) => competitors.has(c * K + k));
+    return both.length ? [...(banned ?? []), ...both] : banned;
+  };
   for (let pid = 0; pid < pieces.pieceCount; pid += 1) {
     const e = extents.get(pid);
     if (!e || conflicts.has(pid)) continue;
@@ -368,6 +433,7 @@ export function* runComboSteps(
       z = [];
       for (let k = 0; k < K; k += 1) z.push(Number.isNaN(Z[c * K + k]) ? null : Z[c * K + k]);
     }
+    const banned = bannedOf(pid, c);
     chains.push({
       id: pid,
       start: e.start,
@@ -376,6 +442,7 @@ export function* runComboSteps(
       firstBox: bbox.subarray(e.firstDet * 4, e.firstDet * 4 + 4),
       lastBox: bbox.subarray(e.lastDet * 4, e.lastDet * 4 + 4),
       z,
+      ...(banned ? { banned } : {}),
     });
   }
   yield;

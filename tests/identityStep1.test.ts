@@ -23,7 +23,6 @@ import {
 } from "../src/cv/identity";
 import { runFrozen } from "../src/cv/identity/pipeline";
 import {
-  ELIMINATION_WINDOW_SECONDS,
   GUESSED_IDENTITY_CONFIDENCE,
   fillUnlabelledByElimination,
 } from "../src/cv/identityFrames";
@@ -261,34 +260,39 @@ function makePoseFrame(
   };
 }
 
-test("fillUnlabelledByElimination fills only single missing dancer within +-1s plausible speed and never cascades", () => {
-  assert.equal(ELIMINATION_WINDOW_SECONDS, 1.0);
-  // 3 个人（人高 300px）：
+test("fillUnlabelledByElimination fills a single missing dancer unless a real known place contradicts it, and never uses a guess as known", () => {
+  // 3 个人（人高 300px）。审查第 1 轮必须改 2 起：一条补号链至少 5 帧；首尾矛盾不再只看前后 1 秒。
   // t=0.0：全员已知（1@200, 2@500, 3@800）
-  // t=0.5：缺 2 号，空框在 x=550（距 t=0.0 仅 50px <= (0.2+1.2*0.5)*300=240px）-> 应补
-  // t=1.2：缺 2 号，空框在 x=550（距已知 t=0.0 为 1.2s > 1.0s，且 t=0.5 是补的不能当已知）-> 不应补
-  // t=3.0：缺 2 号，空框在 x=920（距后方已知 t=3.5 的 x=200 达 720px > 240px）-> 步速超限，不应补
+  // t=0.5–1.4：缺 2 号，空框一直在 x=550（链首离 t=0.0 的 2 号 50px）-> 整条补上（包括离真实编号超过 1 秒的帧）
+  // t=3.0–3.4：缺 2 号，空框在 x=920（链尾离 t=3.5 的 2 号 x=200 达 720px > (0.5+2.5×0.1)×300=225px）-> 走不过去，整条不补
+  //   （0.5–1.4 补的不当已知位置：不拿它去判 3.0 那一条）
   // t=3.5：全员已知（1@450, 2@200, 3@800）
-  // t=4.0：缺 2、3 两人 -> 缺 >= 2 人，不应补
+  // t=4.5–4.7：缺 2 号，空框在 x=210，只有 3 帧 -> 成不了链，不补
+  // t=5.0：缺 2、3 两人 -> 缺 >= 2 人，不应补
+  const all = (t: number, two: number) => makePoseFrame(t, [{ id: 1, x: t < 3.45 ? 200 : 450 }, { id: 2, x: two }, { id: 3, x: 800 }],
+    [{ x: t < 3.45 ? 200 : 450 }, { x: two }, { x: 800 }]);
+  const missing2 = (t: number, box: number) => makePoseFrame(t, [{ id: 1, x: t < 3.45 ? 200 : 450 }, { id: 3, x: 800 }],
+    [{ x: t < 3.45 ? 200 : 450 }, { x: box }, { x: 800 }]);
+  const range = (from: number, to: number) => Array.from({ length: Math.round((to - from) * 10) + 1 }, (_, k) => Math.round((from + k / 10) * 10) / 10);
   const frames: NativePoseFrameDetection[] = [
-    makePoseFrame(0.0, [{ id: 1, x: 200 }, { id: 2, x: 500 }, { id: 3, x: 800 }], [{ x: 200 }, { x: 500 }, { x: 800 }]),
-    makePoseFrame(0.5, [{ id: 1, x: 200 }, { id: 3, x: 800 }], [{ x: 200 }, { x: 550 }, { x: 800 }]),
-    makePoseFrame(1.2, [{ id: 1, x: 200 }, { id: 3, x: 800 }], [{ x: 200 }, { x: 550 }, { x: 800 }]),
-    makePoseFrame(3.0, [{ id: 1, x: 450 }, { id: 3, x: 800 }], [{ x: 450 }, { x: 920 }, { x: 800 }]),
-    makePoseFrame(3.5, [{ id: 1, x: 450 }, { id: 2, x: 200 }, { id: 3, x: 800 }], [{ x: 450 }, { x: 200 }, { x: 800 }]),
-    makePoseFrame(4.0, [{ id: 1, x: 450 }], [{ x: 450 }, { x: 200 }, { x: 800 }]),
+    all(0.0, 500),
+    ...range(0.5, 1.4).map((t) => missing2(t, 550)),
+    ...range(3.0, 3.4).map((t) => missing2(t, 920)),
+    all(3.5, 200),
+    ...range(4.5, 4.7).map((t) => missing2(t, 210)),
+    makePoseFrame(5.0, [{ id: 1, x: 450 }], [{ x: 450 }, { x: 200 }, { x: 800 }]),
   ];
-
-  const out = fillUnlabelledByElimination(frames, 3);
-  // t=0.5 补上了 2 号
-  const f05 = out[1].persons.find((p) => p.targetDancerId === 2);
-  assert.ok(f05, "t=0.5 should be filled from t=0.0");
+  // 帧是每秒 10 帧抽的、中间有空档：传 sampleFps = 10（审查第 2 轮 S3 起采样间隔按 1 / sampleFps 算；不传时按总时长 ÷ (帧数 − 1)
+  // 估成 0.25 秒，最少帧数就成了 3）。
+  const out = fillUnlabelledByElimination(frames, 3, 10);
+  const at = (t: number) => out.find((frame) => Math.abs(frame.timestamp - t) < 1e-6)!;
+  const two = (t: number) => at(t).persons.find((p) => p.targetDancerId === 2);
+  const f05 = two(0.5);
+  assert.ok(f05, "t=0.5 should be filled");
   assert.equal(f05.identityConfidence, GUESSED_IDENTITY_CONFIDENCE);
   assert.equal(f05.footPoint.x, 550);
-  // t=1.2 不能把 t=0.5 的补号当已知位置级联
-  assert.equal(out[2].persons.find((p) => p.targetDancerId === 2), undefined, "t=1.2 must not cascade from guessed t=0.5");
-  // t=3.0 步速超限不补
-  assert.equal(out[3].persons.find((p) => p.targetDancerId === 2), undefined, "t=3.0 exceeds plausible step speed");
-  // t=4.0 缺 2 人不补
-  assert.equal(out[5].persons.length, 1, "t=4.0 missing 2 dancers must not be filled");
+  assert.equal(two(1.4)?.identityConfidence, GUESSED_IDENTITY_CONFIDENCE, "t=1.4 is filled: the whole chain, more than 1 s after the last real label");
+  for (const t of range(3.0, 3.4)) assert.equal(two(t), undefined, `t=${t}: the chain cannot reach 2's next real place`);
+  for (const t of range(4.5, 4.7)) assert.equal(two(t), undefined, `t=${t}: 3 frames are too short to be a chain`);
+  assert.equal(at(5.0).persons.length, 1, "t=5.0 missing 2 dancers must not be filled");
 });

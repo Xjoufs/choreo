@@ -501,6 +501,7 @@ function evaluateDevAsset(
     const poseFrames = fillUnlabelledByElimination(
       buildIdentityPoseFrames(detection, result.labels, K, hz),
       K,
+      hz,
     );
     totalFrames = poseFrames.length;
     guessedFrames = poseFrames.filter((f) =>
@@ -672,6 +673,7 @@ function evaluateDanceFile(
   const poseFrames = fillUnlabelledByElimination(
     buildIdentityPoseFrames(detection, result.labels, K, hz),
     K,
+    hz,
   );
   const guessedFrames = poseFrames.filter((f) =>
     f.persons.some((p) => p.identityConfidence <= GUESSED_IDENTITY_CONFIDENCE + 1e-6),

@@ -14,6 +14,10 @@ export interface ClaimChain {
   lastBox: ArrayLike<number>;
   /** z per number (same order as `numbers`), null entries = no appearance; null = none at all */
   z: (number | null)[] | null;
+  /**
+   * 这条链不许拿的号（派活单 E：外观否决过的号，规则 1 / 2 / 3 都不许给回去）。不设 = 没有限制（原样）。
+   */
+  banned?: readonly number[];
 }
 
 export interface ReclaimParams {
@@ -96,10 +100,14 @@ export function secondClaim(
     }
     return best;
   };
-  const h1Ok = (u: number, d: number): boolean => overlapOf(u, d) <= slack + 1e-9;
+  const isBanned = (u: number, d: number): boolean => {
+    const banned = (byId.get(u) as ClaimChain).banned;
+    return banned !== undefined && banned.includes(d);
+  };
+  const h1Ok = (u: number, d: number): boolean => !isBanned(u, d) && overlapOf(u, d) <= slack + 1e-9;
   const poolOf = (u: number): number[] => {
     const pool: number[] = [];
-    for (const k of numbers) if (!(overlapOf(u, k) > slack + 1e-9)) pool.push(k);
+    for (const k of numbers) if (!isBanned(u, k) && !(overlapOf(u, k) > slack + 1e-9)) pool.push(k);
     return pool;
   };
   const longEnough = (u: number): boolean => {

@@ -23,6 +23,8 @@ interface FormationReviewSequenceProps {
   onSelect: (item: ReviewSequenceItem) => void;
   /** 要在队形图里标出来的编号。 */
   highlightIds?: number[];
+  /** 点到某个队形里的"?"位时调用（复核页补点名）。 */
+  onPressUnidentified?: (formation: Formation) => void;
 }
 
 /**
@@ -36,6 +38,7 @@ export default function FormationReviewSequence({
   selectedItemId,
   onSelect,
   highlightIds,
+  onPressUnidentified,
 }: FormationReviewSequenceProps) {
   const [box, setBox] = useState({ width: 0, height: 0 });
   const sequence = useMemo(
@@ -79,7 +82,8 @@ export default function FormationReviewSequence({
         {item.type === "formation" ? (
           side > 0 ? (
             <View style={{ width: side, height: side }}>
-              <FormationViewerStage dancers={item.formation.dancers} highlightIds={highlightIds} />
+              <FormationViewerStage dancers={item.formation.dancers} highlightIds={highlightIds} side={side}
+                onPressUnidentified={onPressUnidentified ? () => onPressUnidentified(item.formation) : undefined} />
             </View>
           ) : null
         ) : (

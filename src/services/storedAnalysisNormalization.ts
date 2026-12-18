@@ -329,6 +329,7 @@ export function normalizeReviewReasons(value: unknown): FormationReviewReason[] 
     hasExplicitWholeIds: boolean;
     anyWholeFlag: boolean;
     entryCount: number;
+    unidentifiedCount?: number;
     /** 仅 renumbered：最早的改号时刻。 */
     time?: number;
   };
@@ -336,7 +337,8 @@ export function normalizeReviewReasons(value: unknown): FormationReviewReason[] 
 
   for (const item of value) {
     const rec = asRecord(item);
-    if (rec.kind !== "occluded" && rec.kind !== "posture" && rec.kind !== "renumbered" && rec.kind !== "shape") continue;
+    if (rec.kind !== "occluded" && rec.kind !== "posture" && rec.kind !== "renumbered" && rec.kind !== "identity" && rec.kind !== "shape" &&
+      rec.kind !== "nearby") continue;
     if (!Array.isArray(rec.dancerIds)) continue;
     const ids = [...new Set(rec.dancerIds.filter(isValidId))];
     if (ids.length === 0) continue;
@@ -353,8 +355,10 @@ export function normalizeReviewReasons(value: unknown): FormationReviewReason[] 
       byKind.set(rec.kind, bucket);
     }
     bucket.entryCount += 1;
+    if (rec.kind === "identity" && isValidId(rec.unidentifiedCount)) bucket.unidentifiedCount = Math.min(ids.length, rec.unidentifiedCount);
     for (const id of ids) bucket.dancerIds.add(id);
-    if (rec.kind === "shape") continue;
+    // shape、identity（审查第 2 轮 S7、S8：认人没把握）、nearby（收尾 F4：合并进来的相邻几段里被挡 / 蹲下）只有编号，没有 whole / time。
+    if (rec.kind === "shape" || rec.kind === "identity" || rec.kind === "nearby") continue;
     if (rec.kind === "renumbered") {
       if (typeof rec.time === "number" && Number.isFinite(rec.time) && rec.time >= 0) {
         bucket.time = bucket.time === undefined ? rec.time : Math.min(bucket.time, rec.time);
@@ -383,8 +387,8 @@ export function normalizeReviewReasons(value: unknown): FormationReviewReason[] 
     const wholeDancerIds = [...bucket.wholeDancerIds]
       .filter((id) => bucket.dancerIds.has(id))
       .sort((a, b) => a - b);
-    const reason: FormationReviewReason = { kind, dancerIds };
-    if (kind === "renumbered" || kind === "shape") {
+    const reason: FormationReviewReason = { kind, dancerIds, ...(bucket.unidentifiedCount ? { unidentifiedCount: bucket.unidentifiedCount } : {}) };
+    if (kind === "renumbered" || kind === "identity" || kind === "shape" || kind === "nearby") {
       if (bucket.time !== undefined) reason.time = bucket.time;
       out.push(reason);
       continue;

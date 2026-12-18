@@ -413,7 +413,12 @@ export function trackDetections(
     // （test2-b 85.1 秒，2 号的轨迹接走了 4 号的框，之后 12 秒 2 号被认成 4 号）。
     const blocked = new Set<number>();
 
-    const matchRound = (rows: number[], pool: number[]) => {
+    const matchRound = (
+      rows: number[],
+      pool: number[],
+      extraRivalRows: number[] = [],
+      extraRivalCols: number[] = [],
+    ) => {
       if (!pool.length || !rows.length) return;
       const C = new Float64Array(rows.length * pool.length);
       const pairs: number[] = [];
@@ -424,6 +429,39 @@ export function trackDetections(
           if (Number.isFinite(v)) pairs.push(r * pool.length + c);
         }
       }
+      // 跨轮歧义对手代价（不参与本轮直接配对，仅用于触发歧义封锁）：
+      // - extraRivalRows（近期丢失的轨迹）对本轮框的恢复代价：仅当丢失轨迹本身至少与当前活跃轨迹一样近（lostCost <= C[p]）
+      //   时才判活跃轨迹有歧义，避免前景清晰活跃轨迹被身后久丢轨迹误打断；
+      // - extraRivalCols（低分有效框）对本轮轨迹的代价：仅当“另一条未匹配活跃轨迹也对该低分框有有限代价”
+      //   （确实是两条轨迹交叉且一方掉进低分框，而非单人旁边的低分重影框）时纳入竞争，拦住 aespa 104.44s 这类交叉降分互换。
+      const extraRowBest = new Float64Array(pool.length).fill(Infinity);
+      const extraRowWho = new Int32Array(pool.length).fill(-1);
+      if (extraRivalRows.length > 0) {
+        for (let c = 0; c < pool.length; c += 1) {
+          let best = Infinity;
+          let who = -1;
+          for (let er = 0; er < extraRivalRows.length; er += 1) {
+            const v = cost(tracks[extraRivalRows[er]], pool[c], t);
+            if (v < best) {
+              best = v;
+              who = extraRivalRows[er];
+            }
+          }
+          extraRowBest[c] = best;
+          extraRowWho[c] = who;
+        }
+      }
+      const extraColCosts = extraRivalCols.length > 0 && rows.length >= 2
+        ? new Float64Array(rows.length * extraRivalCols.length)
+        : null;
+      if (extraColCosts) {
+        for (let r = 0; r < rows.length; r += 1) {
+          for (let ec = 0; ec < extraRivalCols.length; ec += 1) {
+            extraColCosts[r * extraRivalCols.length + ec] = cost(tracks[rows[r]], extraRivalCols[ec], t);
+          }
+        }
+      }
+
       pairs.sort((a, b) => C[a] - C[b] || a - b);
       const rowDone = new Uint8Array(rows.length);
       const colDone = new Uint8Array(pool.length);
@@ -431,18 +469,57 @@ export function trackDetections(
         const r = Math.floor(p / pool.length);
         const c = p - r * pool.length;
         if (rowDone[r] || colDone[c]) continue;
-        // 歧义：同一个框的其他未匹配候选轨迹（含本轮刚因歧义被拦下的轨迹，防止次优轨迹反抢合并框）、
-        // 同一条轨迹的其他候选框（含已被别人拿走的）
+        // 歧义：同一个框的其他未匹配候选轨迹（含本轮刚因歧义被拦下的轨迹）、
+        // 同一条轨迹的其他候选框（含已被别人拿走的，以及与另一条未匹配轨迹共争的低分框）
         let rival = Infinity;
         for (let o = 0; o < rows.length; o += 1) {
           if (o === r || usedTrack.has(rows[o])) continue;
           rival = Math.min(rival, C[o * pool.length + c]);
         }
         for (let o = 0; o < pool.length; o += 1) if (o !== c) rival = Math.min(rival, C[r * pool.length + o]);
-        if (rival - C[p] < T.margin) {
+        const sharedLowCols: number[] = [];
+        if (extraColCosts) {
+          const pc = pool[c];
+          const pcx1 = bbox[pc * 4], pcy1 = bbox[pc * 4 + 1], pcx2 = bbox[pc * 4 + 2], pcy2 = bbox[pc * 4 + 3];
+          for (let ec = 0; ec < extraRivalCols.length; ec += 1) {
+            const v = extraColCosts[r * extraRivalCols.length + ec];
+            if (!Number.isFinite(v)) continue;
+            const eg = extraRivalCols[ec];
+            const egx1 = bbox[eg * 4], egy1 = bbox[eg * 4 + 1], egx2 = bbox[eg * 4 + 2], egy2 = bbox[eg * 4 + 3];
+            // 仅当另一条尚未匹配的轨迹也在当前交叉区域内（对低分框有有限代价，或上一帧框与高/低分框明显重叠）时，
+            // 才把该低分框当作真交叉竞争对手，避免单人旁边的低分重影框误打断正常轨迹。
+            let sharedWithOther = false;
+            for (let o = 0; o < rows.length; o += 1) {
+              if (o === r || usedTrack.has(rows[o])) continue;
+              if (Number.isFinite(extraColCosts[o * extraRivalCols.length + ec])) {
+                sharedWithOther = true;
+                break;
+              }
+              const tr = tracks[rows[o]];
+              const ox1 = tr.cx - tr.w / 2, oy1 = tr.cy - tr.h / 2, ox2 = tr.cx + tr.w / 2, oy2 = tr.cy + tr.h / 2;
+              if (iouBox(ox1, oy1, ox2, oy2, egx1, egy1, egx2, egy2) > 0.2 ||
+                  iouBox(ox1, oy1, ox2, oy2, pcx1, pcy1, pcx2, pcy2) > 0.2) {
+                sharedWithOther = true;
+                break;
+              }
+            }
+            if (sharedWithOther) {
+              rival = Math.min(rival, v);
+              sharedLowCols.push(ec);
+            }
+          }
+        }
+        const lostBeats = extraRowBest[c] <= C[p] + 1e-9;
+        if (rival - C[p] < T.margin || lostBeats) {
           rowDone[r] = 1;
           ambiguous.add(rows[r]);
+          if (lostBeats && extraRowWho[c] >= 0) ambiguous.add(extraRowWho[c]);
           for (let o = 0; o < pool.length; o += 1) if (C[r * pool.length + o] - C[p] < T.margin) blocked.add(pool[o]);
+          if (extraColCosts) {
+            for (const ec of sharedLowCols) {
+              if (extraColCosts[r * extraRivalCols.length + ec] - C[p] < T.margin) blocked.add(extraRivalCols[ec]);
+            }
+          }
           blocked.add(pool[c]);
           continue;
         }
@@ -455,7 +532,7 @@ export function trackDetections(
     };
 
     // 级联匹配（ByteTrack / OC-SORT）：
-    // 1. 活跃轨迹（上一帧刚匹配）先配高分框，再配低分框——不被已遮挡的丢失轨迹打断；
+    // 1. 活跃轨迹（上一帧刚匹配）先配高分框（并把近期丢失轨迹与低分框纳入歧义对手），再配低分框；
     // 2. ORU 恢复阶段：遮挡丢失（dt > 1.5 step）轨迹只在剩余未匹配框里按遮挡前速度外推接回。
     const isActive = (k: number) => t - tracks[k].last <= step * 1.5 + 1e-9;
     const activeRows = () => open.filter((k) => !usedTrack.has(k) && !ambiguous.has(k) && isActive(k));
@@ -463,12 +540,12 @@ export function trackDetections(
 
     const free = (high: boolean) => dets.filter((g) => !usedDet.has(g) && !blocked.has(g) && (score[g] >= T.highScore) === high);
     if (oruRecovery) {
-      matchRound(activeRows(), free(true));
-      matchRound(activeRows(), free(false));
-      matchRound(lostRows(), free(true));
+      matchRound(activeRows(), free(true), lostRows(), free(false));
+      matchRound(activeRows(), free(false), lostRows());
+      matchRound(lostRows(), free(true), [], free(false));
       matchRound(lostRows(), free(false));
     } else {
-      matchRound(open.filter((k) => !usedTrack.has(k) && !ambiguous.has(k)), free(true));
+      matchRound(open.filter((k) => !usedTrack.has(k) && !ambiguous.has(k)), free(true), [], free(false));
       matchRound(open.filter((k) => !usedTrack.has(k) && !ambiguous.has(k)), free(false));
     }
 

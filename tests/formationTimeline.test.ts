@@ -111,7 +111,7 @@ test("segments name every stretch of the show and add up to its length", () => {
   assert.deepEqual(segments.map((segment) => [segment.kind, segment.start, segment.end]), [
     ["before", 0, 10], ["hold", 10, 15], ["gap", 15, 17], ["move", 17, 20], ["hold", 20, 30],
     ["gap", 30, 35], ["move", 35, 38], ["hold", 38, 44], ["after", 44, 60]]);
-  assert.deepEqual(phaseTotals(timeline, 60), { hold: 21, move: 6, gap: 7, before: 10, after: 16 });
+  assert.deepEqual(phaseTotals(timeline, 60), { hold: 21, move: 6, gap: 7, still: 0, before: 10, after: 16 });
   assert.deepEqual(timelineSegments([], 60), []);
   assert.ok(segments.every((segment) => segment.kind !== "move" || segment.end - segment.start <= MAX_MOVE_SECONDS));
 });

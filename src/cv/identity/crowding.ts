@@ -106,6 +106,7 @@ export function inferredMergeTimes(
   events: DancerMergeEvent[],
   dancerOfDet: Int32Array,
   rule: InferenceRule = INFERENCE_RULE,
+  independentlyAssigned = false,
 ): Float64Array {
   const out = new Float64Array(video.detectionCount).fill(Number.NaN);
   if (!events.length) return out;
@@ -164,6 +165,9 @@ export function inferredMergeTimes(
     }
     if (hard && fwd) out[g] = before;
     else if (hard && bwd) out[g] = after;
+    // A feature assignment is not propagated backwards from a post-merge anchor.
+    // A recovery event can cast doubt on its aftermath, not on observations before it.
+    else if (independentlyAssigned && source === "appearance") out[g] = before;
     else out[g] = Number.isNaN(before) ? after : before;
   }
   return out;

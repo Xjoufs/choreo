@@ -213,7 +213,7 @@ export default function FormationEditorScreen() {
       }
       if (clash) {
         if (!videoExpanded) { session.videoCollapsed = false; setVideoExpanded(true); }
-        setTimeError(tx("视频现在停在 {0}，这个时刻已经有队形“{1}”了。请把视频拖到要补队形的时刻，再点“添加”。", clockLabel(time), clash.name));
+        setTimeError(tx("视频现在停在 {0}，这个时刻已经有队形“{1}”了。请把视频拖到要补队形的时刻，再点“添加”。", clockLabel(time), displayFormationName(clash.name)));
         return;
       }
       const inserted: Formation = {
@@ -296,7 +296,7 @@ export default function FormationEditorScreen() {
       showNotice(tx("已删除“{0}”", displayFormationName(target.name)), historyDepth + 1);
       navigateToFormation(neighbour);
     };
-    const message = tx("删除“{0}”（{1}，{2} 人）？删除后可以撤销。", target.name, clockLabel(target.videoTime), target.dancers.length);
+    const message = tx("删除“{0}”（{1}，{2} 人）？删除后可以撤销。", displayFormationName(target.name), clockLabel(target.videoTime), target.dancers.length);
     if (Platform.OS === "web") { if (window.confirm(message)) remove(); }
     else Alert.alert(tx("删除这个队形"), message, [{ text: tx("取消"), style: "cancel" }, { text: tx("删除"), style: "destructive", onPress: remove }]);
   };
@@ -390,7 +390,7 @@ export default function FormationEditorScreen() {
     <View style={styles.header}>
       <Pressable accessibilityRole="button" accessibilityLabel={tx("返回")} style={styles.button} onPress={goBack}><Feather name="arrow-left" size={25} color="white" /></Pressable>
       <View style={styles.titleBlock}>
-        <Text accessibilityRole="header" numberOfLines={1} style={[styles.title, styles.titleCompact]}>{displayProjectTitle(choreo.choreography.title) || currentFormation.name}</Text>
+        <Text accessibilityRole="header" numberOfLines={1} style={[styles.title, styles.titleCompact]}>{displayProjectTitle(choreo.choreography.title) || displayFormationName(currentFormation.name)}</Text>
         {projectActions.saveStatus === "error"
           ? <Pressable accessibilityRole="button" accessibilityLabel={tx("未能保存到本机，点此重试")} hitSlop={8} onPress={() => void projectActions.save()}>
             <Text accessibilityLiveRegion="polite" style={[styles.saveStatus, styles.saveError]}>{tx("未能保存 · 点此重试")}</Text>

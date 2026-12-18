@@ -605,6 +605,28 @@ test("换一种摆法：候选按钮的名字不重复", () => {
   }
 });
 
+// 审查第 2 轮 C2（S10）：前宽后窄的 2-1-2 换得到前窄后宽；同名的两种摆法用「前宽后窄 / 前窄后宽」区分，不用「2-1-2 2」这样的序号。
+test("换一种摆法：2-1-2（前后错开）能换到另一种错开，按钮写「前窄后宽」，提示也写", () => {
+  const notices = [];
+  // 前宽后窄：前排 1、2 号在两边，3 号在中间，后排 4、5 号在里面。
+  const outer = [
+    { id: 1, name: "1", x: 26, y: 68 }, { id: 2, name: "2", x: 74, y: 68 }, { id: 3, name: "3", x: 50, y: 50 },
+    { id: 4, name: "4", x: 38, y: 32 }, { id: 5, name: "5", x: 62, y: 32 },
+  ];
+  const h = harness({ workspace: true, dancers: outer, onNotice: (text) => notices.push(text) });
+  press(h, "队形"); press(h, "给这个队形换一种摆法");
+  const names = refitOptions(h).map(n => n.props.accessibilityLabel);
+  assert.ok(names.includes("摆法：2-1-2（前后错开） · 前窄后宽"), names.join(" / "));
+  assert.equal(new Set(names).size, names.length);
+  assert.ok(!names.some(name => name.includes("2-1-2") && /\s\d+$/.test(name)), `不加序号：${names.join(" / ")}`);
+  pressId(h, "formation-refit-option-rows-2-1-2-inner");
+  const after = h.state.choreography.formations[0].dancers;
+  const width = (front) => { const xs = after.filter(d => (front ? d.y > 55 : d.y < 45)).map(d => d.x); return Math.max(...xs) - Math.min(...xs); };
+  assert.ok(width(true) < width(false), `换成前窄后宽：${spots(h)}`);
+  assert.deepEqual(after.filter(d => d.y > 55).map(d => d.id).sort(), [1, 2], "前排还是 1、2 号");
+  assert.match(notices.at(-1), /2-1-2（前后错开） · 前窄后宽/);
+});
+
 test("换一种摆法：人数不变换站法，不给范围选项；只有一个人时不能点", () => {
   const notices = [];
   const h = harness({ workspace: true, dancers: threeTwo(), onNotice: (text) => notices.push(text) });

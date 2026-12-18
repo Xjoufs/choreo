@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { HIST_BINS, HIST_REGIONS, type IdentityLabel } from "../src/cv/identity";
 import { buildAnchoredAnalysisRun } from "../src/cv/identityAnalysis";
-import { buildIdentityPoseFrames } from "../src/cv/identityFrames";
+import { buildIdentityPoseFrames, fillUnlabelledByElimination } from "../src/cv/identityFrames";
 import { deriveIdentityHints, deriveIdentityPrecheckTier, isShortVideo } from "../src/cv/precheckVerdict";
 import { rebuildWithSwap, swapDancersFrom, swapInFormation, identityDoubts } from "../src/cv/runCorrections";
 import {
@@ -441,41 +441,70 @@ test("row splitting uses depth relative to body height, so it does not depend on
 import { GUESSED_IDENTITY_CONFIDENCE } from "../src/cv/identityFrames";
 
 const rowScene = (seconds: number) => scene(seconds, () => XS.map((x) => [x, 860]));
-const runWith = (detection: VideoDetectionResult, labels: IdentityLabel[]) => buildAnchoredAnalysisRun({ sampleFps: 1,
+// sampleFps 缺省 1（快）。排除法按采样间隔折算（审查第 2 轮 S19 改正注释）：每秒 1 帧时中断上限 1.5 秒、一条至少 2 帧，
+// 连着 2 帧以上有同一个没编号的强框就补；只有 1 帧的不补。10 帧 / 秒（App）时中断上限 0.3 秒、至少 5 帧。
+const runWith = (detection: VideoDetectionResult, labels: IdentityLabel[], sampleFps = 1) => buildAnchoredAnalysisRun({ sampleFps,
   detection, inputUri: "file:///a.mov", expectedPeople: 5, labels, anchorTimes: [0], usableClicks: [5],
   consistencyCuts: 0, precheck: { S: null, C: 0, U: 0, X: 0, comparablePairs: 0 }, tier: "fair",
   targetPoints: [1, 2, 3, 4, 5].map((n) => ({ x: n / 6, y: 0.5 })), calibration: null,
 });
 
-test("five clear boxes with one number missing: the unnumbered box gets the missing number within +-1s of known place, never cascading", () => {
+test("five clear boxes with one number missing: the unnumbered box gets the missing number along its whole track (C1), but never for a single frame; a guess never counts as a known place", () => {
   const detection = rowScene(6);
-  // 2 号在 0..1.9s 和 4.1..5.9s 有编号（抽样帧 t=0,1,2,4,5 已知；仅 t=3 缺 1 人，距前后已知位置均为 1.0s）。
-  // 2026-11-30 收紧排除法：只在前后 1 秒内有真实已知位置且步速合理时补，且补出的帧不传给下一帧。
+  // 每秒抽 1 帧。2 号在 0..1.9s 和 4.1..5.9s 有编号（抽样帧 t=0,1,2,4,5 已知；只有 t=3 缺 1 人）。
+  // 审查第 1 轮必须改 2（2026-12-14）：一条补号链至少约 0.5 秒（10 帧 / 秒时 5 帧；每秒 1 帧时至少 2 帧），只缺一帧的不补。
   const labels = everyone(detection).filter((label) => {
     const t = detection.frames[label.pos].timestamp;
     return label.dancer !== 2 || t < 1.95 || t >= 3.95;
   });
   const run = runWith(detection, labels);
   assert.deepEqual(run.segments.map((segment) => [segment.startTime, segment.endTime]), [[0, 5]]);
-  const two = run.frames[3].persons.find((person) => person.targetDancerId === 2)!;
-  assert.equal(two.identityConfidence, GUESSED_IDENTITY_CONFIDENCE);
-  assert.ok(Math.abs((two.bbox.x1 + two.bbox.x2) / 2 - XS[1]) < 1, "it is the box the real dancer 2 stands in");
+  assert.equal(run.frames[3].persons.find((person) => person.targetDancerId === 2), undefined, "a single frame is not a chain");
   assert.ok(run.formations[0].dancers.every((dancer) => dancer.trackingState !== "lost"), "nobody is held at a stale place");
-  assert.equal(run.formations[0].needsReview, true, "a number given by elimination must be checked by the user");
+  assert.equal(run.formations[0].needsReview, true, "a number missing inside the hold still has to be checked");
   assert.deepEqual([run.targetCoverage?.usableFrameCount, run.targetCoverage?.completeFrameCount], [6, 5],
     "only the frames where identity itself numbered everyone count as complete");
 
-  // 若 2 号从 t=2 起永久失联：仅 t=3（距已知 t=2 为 1.0s）能补，t=4/5（> 1.0s）不再级联补号。
+  // 若 2 号从 t=2 起永久失联：派活单 C1（2026-12-14）起整段补号，那个没编号的框一直在、前后没有矛盾的真实编号，t=3/4/5 都补上
+  // （原来只补到最后一个真实编号后 1 秒，t=4/5 不补）。补出来的号不当已知位置。
   const lostForever = everyone(detection).filter((label) => label.dancer !== 2 || detection.frames[label.pos].timestamp < 1.95);
   const runLost = runWith(detection, lostForever);
-  assert.equal(runLost.frames[3].persons.find((p) => p.targetDancerId === 2)?.identityConfidence, GUESSED_IDENTITY_CONFIDENCE);
-  assert.equal(runLost.frames[4].persons.find((p) => p.targetDancerId === 2), undefined, "guessed frame at t=3 does not cascade to t=4");
+  for (const k of [3, 4, 5]) {
+    const two = runLost.frames[k].persons.find((p) => p.targetDancerId === 2);
+    assert.equal(two?.identityConfidence, GUESSED_IDENTITY_CONFIDENCE, `t=${k}`);
+    assert.ok(Math.abs((two!.bbox.x1 + two!.bbox.x2) / 2 - XS[1]) < 1, "it is the box the real dancer 2 stands in");
+  }
+  assert.equal(runLost.formations[0].needsReview, true, "a number given by elimination must be checked by the user");
+});
+
+// 收尾 F3（审查第 2 轮 B 块核实建议 3）：App（buildAnchoredAnalysisRun）把 sampleFps 传给排除法。帧有空档时，不传就按
+// 总时长 ÷ (帧数 − 1) 估间隔，估大了最少帧数跟着变少，短链就补上了。
+test("the app passes its sample rate to elimination: with a gap in the frames, a 4-frame track is not filled at 10 frames / second", () => {
+  // 0–2.9 秒和 9.0–11.9 秒两段（中间 6 秒没检测帧），10 帧 / 秒。2 号 1.0–1.7 秒没编号：前后各借 0.25 秒内的旧框，
+  // 中间剩 3–4 帧有他自己的框、没编号。传 10：间隔 0.1 秒，一条至少 5 帧，不补；不传：间隔估成 0.2 秒，至少 3 帧，补上。
+  const whole = rowScene(12);
+  const detection = { ...whole, frames: whole.frames.filter((frame) => frame.timestamp < 2.95 || frame.timestamp > 8.95) };
+  const labels = everyone(detection).filter((label) => {
+    const t = detection.frames[label.pos].timestamp;
+    return label.dancer !== 2 || t < 0.95 || t > 1.75;
+  });
+  const sampled = buildIdentityPoseFrames(detection, labels, 5, 10);
+  const missing = sampled.filter((frame) => !frame.persons.some((person) => person.targetDancerId === 2)).length;
+  assert.ok(missing >= 3 && missing <= 4, `前提：2 号没编号、也借不到旧框的帧 ${missing} 个`);
+  const guessedTwo = (frames: typeof sampled) =>
+    frames.filter((frame) => frame.persons.some((person) => person.targetDancerId === 2 && person.identityConfidence === GUESSED_IDENTITY_CONFIDENCE)).length;
+  assert.equal(guessedTwo(fillUnlabelledByElimination(sampled, 5)), missing, "前提：不传采样率就补上");
+  assert.equal(guessedTwo(fillUnlabelledByElimination(sampled, 5, 10)), 0);
+  assert.equal(guessedTwo(runWith(detection, labels, 10).frames), 0, "App 按 10 帧 / 秒补：不补");
 });
 
 test("two numbers missing with two unnumbered boxes: neither is filled by elimination (2026-11-30 tightened rule)", () => {
   const detection = rowScene(6);
   const run = runWith(detection, everyone(detection).filter((label) => label.dancer !== 2 && label.dancer !== 4));
-  assert.equal(run.formations.length, 0);
+  assert.equal(run.formations.length, 1);
+  const placeholders = run.formations[0].dancers.filter((dancer) => dancer.unidentified);
+  assert.deepEqual(placeholders.map((dancer) => dancer.id).sort(), [2, 4]);
+  assert.ok(placeholders.every((dancer) => dancer.identityConfidence === 0 && dancer.name === "?"));
   assert.ok(run.frames.every((frame) =>
     !frame.persons.some((p) => p.targetDancerId === 2 || p.targetDancerId === 4)));
   assert.equal(run.targetCoverage?.completeFrameCount, 0);
@@ -518,9 +547,9 @@ test("a swap keeps what the user confirmed and deleted before the swap time", ()
   assert.equal(swapped.identity?.corrections.length, 1);
 
   const deleted = withoutFormation(run, run.formations[0].formationId);
-  // 2026-11-30 收紧排除法后：2 号在 0..2.9s 缺号，仅 t=2（距已知 t=3 为 1.0s）被排除法补上，
-  // t=0,1 留空不再级联补号，因此队形 1 跨度为 [2, 6]。
-  assert.deepEqual(deleted.identity?.removedSpans, [{ start: 2, end: 6 }]);
+  // 2 号在 0..2.9s 缺号。派活单 C1（2026-12-14）起整段排除法把 t=0..2 都补上（原来只补 t=2，跨度 [2, 6]），
+  // 因此队形 1 跨度为 [0, 6]。
+  assert.deepEqual(deleted.identity?.removedSpans, [{ start: 0, end: 6 }]);
   const afterSwap = rebuildWithSwap(deleted, null, 12, 1, 5);
   // 12 秒起 1、5 对调，第二个队形从 12 秒重新开始；被删的第一个队形（0–6 秒）不再回来。
   assert.deepEqual(afterSwap.segments.map((segment) => segment.startTime), [12], "the deleted formation does not come back");

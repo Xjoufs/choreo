@@ -146,7 +146,8 @@ test("新形状名的中英映射", () => {
     assert.equal(displayFormationName("队形 3 · 弧形"), "Formation 3 · arc");
     assert.equal(displayFormationName("队形 3 · 倒弧形"), "Formation 3 · inverted arc");
     assert.equal(displayFormationName("队形 3 · 圆形"), "Formation 3 · circle");
-    assert.equal(displayFormationName("队形 3 · 2-1-2"), "Formation 3 · 2-1-2");
+    // 收尾 F5：C1 以前存的自动名后缀「2-1-2」显示时换成现在的名字「2-1-2（前后错开）」。
+    assert.equal(displayFormationName("队形 3 · 2-1-2"), "Formation 3 · 2-1-2 (staggered)");
   } finally {
     setTxLocale("zh");
   }

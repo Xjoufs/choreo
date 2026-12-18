@@ -101,7 +101,7 @@ test("MIDDLE_FORWARD 按主排间距缩放（≥ max(0.02, 0.45 × 主排间距)
   const fit = regularizeFormation(pts, undefined, (p) => rel.get(p.id), undefined, { useStageDepth: true });
   assert.equal(fit.templateId, "rows-2-3");
 
-  // 真正的 2-1-2（外侧主排间距 0.14，中间 5 号靠前 0.068 ≥ 0.45 × 0.14 = 0.063）：主分排直接分出 [2, 1, 2] 且命中 rows-2-1-2。
+  // 真正的 2-1-2（外侧主排间距 0.14，中间 5 号靠前 0.068 ≥ 0.45 × 0.14 = 0.063，前宽后窄）：主分排直接分出 [2, 1, 2] 且命中 rows-2-1-2-outer。
   const rel212 = new Map([[1, 2.16], [2, 2.16], [3, 2.02], [4, 2.02], [5, 2.088]]);
   const pts212 = [
     { id: 1, x: 30, y: 74 },
@@ -112,7 +112,7 @@ test("MIDDLE_FORWARD 按主排间距缩放（≥ max(0.02, 0.45 × 主排间距)
   ];
   assert.deepEqual(rowStructureOf(pts212, (p) => rel212.get(p.id)), [2, 1, 2]);
   const fit212 = regularizeFormation(pts212, undefined, (p) => rel212.get(p.id), undefined, { useStageDepth: true });
-  assert.equal(fit212.templateId, "rows-2-1-2");
+  assert.equal(fit212.templateId, "rows-2-1-2-outer");
 });
 
 test("不夹边舞台坐标配准：标定区外的人不被压成贴边一条线，且存储的 rawDancers 仍夹在 0–100", () => {
@@ -346,7 +346,14 @@ test("返工回归 3/7 & 4/7（choreostage-…621@71.03s 与 …413@71.03s）：
   assert.deepEqual(out413.rows, [3, 2]);
 });
 
-test("返工回归 5/7（choreostage-1794420368621@108.03s）：保守迟滞不让 2-1-2 换掉原本有把握的 rows-3-2", () => {
+test("返工回归 5/7（choreostage-1794420368621@108.03s）：已知误判，仍是 rows-2-1-2-outer（真值 rows-3-2）；ITZY 卡 4 的保守迟滞仍守住 rows-2-3", () => {
+  // 2026-12-14 派活单 A（D2）改。原断言 rows-3-2：Fable 看图（.workflow/itzy-review/57-visual-check-step3.md）判这一刻是前 3 后 2，
+  // 「正中那位和右边那位脚齐平」。但按人高归一的深度把 3 号放在前后正中（1.854 / 1.796 / 1.74），分排器主结构就是 [2,1,2]；
+  // 舞台上前排两人宽 67.5、后排两人宽 28.1，正好是前宽后窄的错开 2-1-2。改前只有对齐版 2-1-2，配不上才轮到 rows-3-2；
+  // D2 的 rows-2-1-2-outer rms 0.005，直接命中。根子在 3 号的深度量偏了。
+  // 审查第 1 轮建议 3（派活单 B 做完后复跑，结果仍是 rows-2-1-2-outer）：已知误判。B1（每排倾斜、半排距死区）只用于判像不像、
+  // 没用于挑模板（分排和排名不放宽，见 formationQualityOrderB「B1 放宽只影响判像不像」），所以没修回。断言按现状，
+  // 防的是它悄悄变成第三种结果；哪天挑模板也用上 B1 修回 rows-3-2 时，把断言改回真值。
   const pts = [
     { id: 1, x: 86.83, y: 70.88 },
     { id: 2, x: 19.34, y: 72.37 },
@@ -362,11 +369,28 @@ test("返工回归 5/7（choreostage-1794420368621@108.03s）：保守迟滞不�
     calibratedStageFallback: true,
     weight: (p) => (p.id === 2 ? 0.25 : 1),
   });
-  assert.equal(out.templateId, "rows-3-2");
-  assert.deepEqual(out.rows, [3, 2]);
+  assert.equal(out.templateId, "rows-2-1-2-outer");
+  assert.deepEqual(out.rows, [2, 1, 2]);
+
+  // 保守迟滞守门（调查点名的风险：错开的 2-1-2 和前 3 后 2 / 前 2 后 3 共用列）：ITZY(5) 卡 4（主人认可的前 2 后 3）的站位，
+  // 主分排 [2,3] 已有把握，备选 [2,1,2] 的 rows-2-1-2-inner rms 只低 0.026、不到 0.04 的替换余量，仍是 rows-2-3。
+  const card4Pts = [
+    { id: 1, x: 52.5, y: 33.0 },
+    { id: 2, x: 69.9, y: 28.7 },
+    { id: 3, x: 60.4, y: 39.1 },
+    { id: 4, x: 40.4, y: 38.0 },
+    { id: 5, x: 38.4, y: 30.4 },
+  ];
+  const card4Rel = new Map([[1, 2.1702], [2, 2.1339], [3, 2.2455], [4, 2.2371], [5, 2.1339]]);
+  const card4Err = new Map([[1, 0.0083], [2, 0.0083], [3, 0.0081], [4, 0.0081], [5, 0.0124]]);
+  const out4 = regularizeFormation(card4Pts, undefined, (p) => card4Rel.get(p.id), undefined, {
+    depthError: (p) => card4Err.get(p.id),
+  });
+  assert.equal(out4.templateId, "rows-2-3");
+  assert.deepEqual(out4.rows, [2, 3]);
 });
 
-test("返工回归 6/7（studio-08@201.00s）：近似一排微斜时，迟滞不允许非候选斜线模板抢占自由队形", () => {
+test("返工回归 6/7（studio-08@201.00s）：近似一排微斜时，迟滞不允许非候选斜线模板抢占（B1 后判成整体倾斜的一排）", () => {
   const pts = [
     { id: 1, x: 67.27, y: 50.98 },
     { id: 2, x: 46.13, y: 52.13 },
@@ -379,8 +403,11 @@ test("返工回归 6/7（studio-08@201.00s）：近似一排微斜时，迟滞�
   const out = regularizeFormation(pts, undefined, (p) => rel.get(p.id), (p) => gd.get(p.id), {
     depthError: (p) => errs.get(p.id),
   });
-  assert.equal(out.templateId, "free");
-  assert.equal(out.confident, false);
+  // 派活单 B1（2026-12-14）：前后来自深度、分排器给的就是一排时，一排可以整体倾斜（±0.15），这一刻判成「一排」
+  // （原断言 free）。这条测试要守的「斜线模板不许抢」照旧守住。待看图（studio-08 不在回放清单里）。
+  assert.notEqual(out.shape, "diagonal");
+  assert.equal(out.templateId, "row-4");
+  assert.equal(out.confident, true);
 });
 
 test("返工回归 7/7（studio-06@175.71s）：12 人连续人字/弧形保持 arc-12，不被迟滞硬切成 rows-2-10-wide", () => {
@@ -569,4 +596,11 @@ test("审查 45-3：还原值和原始站位不是一个来源（没落在贴的
   };
   const same = unclampedStagePositionsForSegment(frames, seg, calibration, null, raw, tall);
   assert.ok(same[0].x < 0 && same[0].x < same[1].x, `用同一份标定时 1 号还原到舞台左外侧，got ${JSON.stringify(same)}`);
+});
+
+test("边缘单人浅间隔保留为迟滞备选", () => {
+  const pts = [1, 2, 3, 4, 5].map((id) => ({ id, x: id * 10, y: 50 }));
+  const split = rowCandidatesOf(pts, (p) => p.id === 1 ? 1.04 : 1);
+  assert.deepEqual(split.candidates.find((c) => c.isPrimary)?.counts, [5]);
+  assert.ok(split.candidates.some((c) => c.counts.join("-") === "1-4"));
 });

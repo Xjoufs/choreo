@@ -127,3 +127,8 @@ id_ed25519
 
 /*.identity-truth.sparse.draft*
 .workflow/
+
+# RTMO 训练和导出的本地输出（含训练组真实画面的叠加图，绝不能进公开仓库）
+tools/rtmo-train/.out/
+tools/pose-eval/.pytest-tmp/
+tools/pose-eval/.build/

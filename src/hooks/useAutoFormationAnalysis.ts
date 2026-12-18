@@ -14,7 +14,7 @@ import {
   type IdentityResult,
   type TrackingMode,
 } from "../cv/identity";
-import { ANCHOR_CHOICE_MIN_GAP_S, autoNumberBoxes, describeClickProblems, initialAnchorCount, labelCoverage, MAX_ANCHORS, nearestClickableTime, pickAnchorBatch, pickNextAnchorChoice, pickNextAnchorTime, swapPartnerFor, type AnchorChoice, type AnchorReason } from "../cv/anchorChoice";
+import { ANCHOR_CHOICE_MIN_GAP_S, autoNumberBoxes, describeClickProblems, initialAnchorCount, labelCoverage, MAX_ANCHORS, nearestClickableTime, pickAnchorBatch, pickNextAnchorChoice, pickNextAnchorTime, shouldSuggestExtraNaming, swapPartnerFor, type AnchorChoice, type AnchorReason } from "../cv/anchorChoice";
 import { describeAnalysisError } from "../utils/analysisErrorText";
 import { buildAnchoredAnalysisRun } from "../cv/identityAnalysis";
 import { detectionCacheKey, loadDetectionCache, saveDetectionCache } from "../services/detectionCache";
@@ -865,7 +865,14 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         enterStage(null);
         wentBackgroundRef.current = false;
         setLocalStatus("idle");
-        if (coverage !== null && coverage < EXTRA_NAMING_COVERAGE) {
+        const extraDecision = coverage !== null
+          ? shouldSuggestExtraNaming(video, expectedPeopleCount, chosen, coverage, {
+            minCoverage: EXTRA_NAMING_COVERAGE,
+            conflictEvents: interimConflicts,
+            rejected,
+          })
+          : null;
+        if (extraDecision?.suggest && coverage !== null) {
           const extra = Math.min(2, MAX_NAMINGS - plannedCount);
           const answer = await new Promise<"infer" | "more">((resolve) => Alert.alert(
             tx("建议再补点 {0} 次", extra),

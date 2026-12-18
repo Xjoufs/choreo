@@ -17,7 +17,7 @@ const PEOPLE = 2;
 /** 身份阶段的替身：frames 帧里前 n 帧两个人都有编号。 */
 const labelsFor = (n) => Array.from({ length: n }, (_, pos) => [1, 2].map((dancer) => ({ pos, det: dancer - 1, dancer, source: "hard" }))).flat();
 
-async function start({ separability, mainFrames, colourFrames }) {
+async function start({ separability, mainFrames, colourFrames, conflictEvents = [] }) {
   const calls = { prepared: [], runs: [], final: false };
   const boxes = [{ det: 0, bbox: [100, 100, 200, 400] }, { det: 1, bbox: [400, 100, 500, 400] }];
   const identity = {
@@ -39,7 +39,8 @@ async function start({ separability, mainFrames, colourFrames }) {
       calls.runs.push({ namings: clicks.length, colour: Boolean(options?.colourFallback), final: calls.final });
       // 最后一次的结果要交给真实的队形生成：给空编号（生成不出队形），只看它带的记录。
       return { labels: calls.final ? [] : labelsFor(options?.colourFallback ? colourFrames : mainFrames),
-        anchorFrameTimes: clicks.map((click) => click.pts), usableClicks: clicks.map(() => PEOPLE), cuts: 0 };
+        anchorFrameTimes: clicks.map((click) => click.pts), usableClicks: clicks.map(() => PEOPLE), cuts: 0,
+        conflictEvents };
     },
   };
   const h = harness(undefined, { platform: "ios", stubs: {
@@ -109,6 +110,17 @@ test("enough coverage after the planned namings: nothing is asked", () => withMo
   s.calls.final = true;
   await s.pending;
   assert.deepEqual(s.h.alerts.filter((alert) => !/未生成队形|识别完成/.test(alert[0])), [], "no suggestion to tap more");
+}));
+
+test("enough coverage but unresolved conflictEvent still suggests two more namings", () => withMockDetection(async () => {
+  const s = await start({ separability: 0.6, mainFrames: 9, colourFrames: 10, conflictEvents: [{ time: 100, dancers: [1, 2] }] });
+  for (const index of [0, 1, 2, 3]) await s.name(index);
+  const alert = await s.until(() => s.h.alerts.find((item) => /建议再补点 2 次/.test(item[0])), "conflict-triggered suggestion");
+  assert.deepEqual(alert[2].map((button) => button.text), ["直接推断", "再点 2 次"]);
+  alert[2][0].onPress();
+  await s.until((api) => api.stage === "identifying", "user chooses infer directly");
+  s.calls.final = true;
+  await s.pending;
 }));
 
 test("from the third naming a finished page can start inferring with what was tapped, and nothing more is asked", () => withMockDetection(async () => {

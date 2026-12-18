@@ -24,7 +24,7 @@ export type TemplateShape =
 export interface TemplateInfo {
   id: string;
   shape: TemplateShape;
-  /** 中文形状名（队形名「队形 3 · 前 3 后 2」的后缀）。 */
+  /** 中文形状名（队形名「队形 3 · 前 3 后 2」的后缀；2-1-2 叫「2-1-2（前后错开）」）。 */
   label: string;
   /** 每排人数，从离镜头近的一排数起（按槽位的前后位置分）。 */
   rows: number[];
@@ -134,6 +134,27 @@ function diamond8(): TemplatePoint[] {
   return [at(0, a), at(-a / 2, a / 2), at(a / 2, a / 2), at(-a, 0), at(a, 0), at(-a / 2, -a / 2), at(a / 2, -a / 2), at(0, -a)];
 }
 
+/**
+ * D2：2-1-2 前后错开（五列等距 26/38/50/62/74，和前 3 后 2 共用列）：
+ * - outer（前宽后窄）：前 (26,68)(74,68) / 中 (50,50) / 后 (38,32)(62,32)
+ * - inner（前窄后宽）：前 (38,68)(62,68) / 中 (50,50) / 后 (26,32)(74,32)
+ */
+function twoOneTwoPoints(variant: "outer" | "inner"): TemplatePoint[] {
+  const frontHalf = variant === "outer" ? 24 : 12;
+  const backHalf = variant === "outer" ? 12 : 24;
+  return [
+    at(-frontHalf, 18),
+    at(frontHalf, 18),
+    at(0, 0),
+    at(-backHalf, -18),
+    at(backHalf, -18),
+  ];
+}
+
+function isTwoOneTwoCounts(counts: readonly number[] | undefined): boolean {
+  return counts !== undefined && counts.length === 3 && counts[0] === 2 && counts[1] === 1 && counts[2] === 2;
+}
+
 /* ─── 模板编号 ─────────────────────────────────────────── */
 
 interface ParsedTemplate {
@@ -142,6 +163,8 @@ interface ParsedTemplate {
   counts?: number[];
   stagger?: "l" | "r";
   wide?: boolean;
+  /** D2：2-1-2 前后错开版本（outer = 前宽后窄，inner = 前窄后宽）。 */
+  zigzag?: "outer" | "inner";
   n?: number;
   columns?: number;
   rowCount?: number;
@@ -162,13 +185,14 @@ function parseTemplateIdUnchecked(id: string): ParsedTemplate | null {
   if (match) return { family: match[1] as ParsedTemplate["family"], n: Number(match[2]) };
   match = /^grid-(\d+)x(\d+)$/.exec(id);
   if (match) return { family: "grid", columns: Number(match[1]), rowCount: Number(match[2]) };
-  match = /^(rows|triangle)-(\d+(?:-\d+)+)(?:-stagger-(l|r)|-(wide))?$/.exec(id);
+  match = /^(rows|triangle)-(\d+(?:-\d+)+)(?:-stagger-(l|r)|-(wide)|-(outer|inner))?$/.exec(id);
   if (match) {
     return {
       family: match[1] as "rows" | "triangle",
       counts: match[2].split("-").map(Number),
       ...(match[3] ? { stagger: match[3] as "l" | "r" } : {}),
       ...(match[4] ? { wide: true } : {}),
+      ...(match[5] ? { zigzag: match[5] as "outer" | "inner" } : {}),
     };
   }
   return null;
@@ -178,6 +202,41 @@ function staggerShift(rowCount: number, side: "l" | "r"): number[] {
   // 前排往 side 那边挪 1/4 步，下一排反向，依次交替（整体仍以中线对称）。
   const sign = side === "l" ? -1 : 1;
   return Array.from({ length: rowCount }, (_, row) => (row % 2 === 0 ? sign : -sign) * 0.25);
+}
+
+/**
+ * 派活单 C 第 5 条：三排、各排人数不全相同、正好有一对相邻排人数相同（≥ 2 人）、而且另一排人更多时，这一对排的第一排下标
+ * （0 = 前两排，1 = 后两排）；否则 null。错开版只挪这两排（前一排往 side 挪 1/4 步、后一排反向），另一排居中不动。
+ */
+function partialStaggerRun(counts: readonly number[]): number | null {
+  if (counts.length !== 3 || counts.every((value) => value === counts[0])) return null;
+  const runs = [0, 1].filter((row) => counts[row] === counts[row + 1] && counts[row] >= 2);
+  if (runs.length !== 1) return null;
+  // 只给「一宽排 + 两窄排」（3-2-2、2-2-3、4-3-3 …）出：两窄排各自站在宽排的空当里，常见的是两窄排前后错开。
+  // 窄排 + 两宽排（1-3-3、1-2-2）错开以后多出来的自由度会把别的排法吃掉（mascara 75.8 秒 1-2-4 被 1-3-3 错开版抢走）。
+  const other = counts[runs[0] === 0 ? 2 : 0];
+  return other > counts[runs[0]] ? runs[0] : null;
+}
+
+/** 错开版每排的横向偏移（步距的倍数）：每排人数都相同时全部交替（staggerShift），否则只挪相同人数的那一对相邻排。 */
+function staggerShiftFor(counts: readonly number[], side: "l" | "r"): number[] | null {
+  if (counts.every((value) => value === counts[0])) return staggerShift(counts.length, side);
+  const run = partialStaggerRun(counts);
+  if (run === null) return null;
+  const sign = side === "l" ? -1 : 1;
+  return counts.map((_, row) => (row === run ? sign * 0.25 : row === run + 1 ? -sign * 0.5 : 0));
+}
+
+/** 派活单 C 第 4 条：前 2 后 2 的梯形，和 2-1-2 共用列（outer 前 ±24 后 ±12，inner 反过来），两排排距 22。 */
+function twoTwoTrapezoidPoints(variant: "outer" | "inner"): TemplatePoint[] {
+  const frontHalf = variant === "outer" ? 24 : 12;
+  const backHalf = variant === "outer" ? 12 : 24;
+  const halfGap = rowGap(2) / 2;
+  return [at(-frontHalf, halfGap), at(frontHalf, halfGap), at(-backHalf, -halfGap), at(backHalf, -halfGap)];
+}
+
+function isTwoTwoCounts(counts: readonly number[] | undefined): boolean {
+  return counts !== undefined && counts.length === 2 && counts[0] === 2 && counts[1] === 2;
 }
 
 /** 按编号生成标准槽位（居中到 (50, 50)）；编号不认识或人数对不上时返回 null。 */
@@ -223,17 +282,70 @@ export function generateTemplate(id: string, count: number): TemplatePoint[] | n
       const counts = parsed.counts!;
       if (counts.reduce((sum, value) => sum + value, 0) !== count || counts.some((value) => value < 1)) return null;
       if (parsed.wide && !hasWideVariant(counts)) return null;
-      return rowsPoints(counts, parsed.stagger ? staggerShift(counts.length, parsed.stagger) : [], undefined, undefined, parsed.wide === true);
+      const is212 = parsed.family === "rows" && isTwoOneTwoCounts(counts);
+      if (parsed.zigzag) {
+        if (is212) return twoOneTwoPoints(parsed.zigzag);
+        return parsed.family === "rows" && isTwoTwoCounts(counts) ? twoTwoTrapezoidPoints(parsed.zigzag) : null;
+      }
+      // 旧数据里的 rows-2-1-2 照常解析、显示，标准样子按 outer（前宽后窄）画。
+      if (is212 && !parsed.stagger && !parsed.wide) {
+        return twoOneTwoPoints("outer");
+      }
+      const shift = parsed.stagger ? staggerShiftFor(counts, parsed.stagger) : [];
+      if (!shift) return null;
+      return rowsPoints(counts, shift, undefined, undefined, parsed.wide === true);
     }
     default:
       return null;
   }
 }
 
+/**
+ * 审查第 2 轮 C1：2-1-2 的名字按主人 12-14 拍板原话「19 号叫"2-1-2（前后错开）"」。
+ * 模板库里只有前后错开的两种（outer / inner），旧数据的 rows-2-1-2 也按 outer 画，所以三个编号都叫这个名字。
+ * 英文 "2-1-2 (staggered)"（i18n/displayNames.ts）。两种错开方式在换摆法的候选条上用 templateVariantLabel 区分。
+ */
+export const TWO_ONE_TWO_LABEL = "2-1-2（前后错开）";
+/** C1 以前自动起的名字后缀（「队形 3 · 2-1-2」）：旧项目里存着的名字，手动改站位时仍认作自动名、跟着换。 */
+export const LEGACY_TWO_ONE_TWO_LABEL = "2-1-2";
+
 export function describeRowCounts(rows: number[]): string {
   if (rows.length === 1) return "一排";
   if (rows.length === 2) return `前 ${rows[0]} 后 ${rows[1]}`;
+  if (isTwoOneTwoCounts(rows)) return TWO_ONE_TWO_LABEL;
   return rows.join("-");
+}
+
+/**
+ * 审查第 2 轮 C2：同一个名字下的两种摆法怎么区分（换摆法候选条上跟在名字后面）。
+ * - 2-1-2：outer「前宽后窄」、inner「前窄后宽」（旧编号 rows-2-1-2 按 outer 画，也是前宽后窄）；
+ * - 每排人数相同的错开（stagger）：-l 前排往左挪 1/4 步、下一排往右，叫「前排偏左」；-r 反过来「前排偏右」。
+ * 别的模板没有姊妹变体，返回 undefined。
+ */
+export function templateVariantLabel(id: string): string | undefined {
+  const parsed = parseTemplateId(id);
+  if (!parsed || parsed.family !== "rows" || !parsed.counts) return undefined;
+  if ((isTwoOneTwoCounts(parsed.counts) && !parsed.stagger && !parsed.wide) || parsed.zigzag) {
+    return (parsed.zigzag ?? "outer") === "outer" ? "前宽后窄" : "前窄后宽";
+  }
+  if (parsed.stagger) {
+    // 派活单 C：三排里只错开后两排（如 3-2-2）时挪的是中间一排，叫「中排偏左 / 偏右」。
+    const middle = partialStaggerRun(parsed.counts) === 1;
+    return `${middle ? "中排" : "前排"}${parsed.stagger === "l" ? "偏左" : "偏右"}`;
+  }
+  return undefined;
+}
+
+/** 审查第 2 轮 C2：同族姊妹变体（rows-2-1-2-outer ↔ -inner、…-stagger-l ↔ -stagger-r）；旧编号 rows-2-1-2 按 outer 算。没有时返回 undefined。 */
+export function siblingTemplateId(id: string): string | undefined {
+  const parsed = parseTemplateId(id);
+  if (!parsed || parsed.family !== "rows" || !parsed.counts) return undefined;
+  if ((isTwoOneTwoCounts(parsed.counts) && !parsed.stagger && !parsed.wide) || parsed.zigzag) {
+    const base = `rows-${parsed.counts.join("-")}`;
+    return (parsed.zigzag ?? "outer") === "outer" ? `${base}-inner` : `${base}-outer`;
+  }
+  if (parsed.stagger) return `rows-${parsed.counts.join("-")}-stagger-${parsed.stagger === "l" ? "r" : "l"}`;
+  return undefined;
 }
 
 /** 槽位按前后位置分排（从前到后每排几人）。 */
@@ -277,10 +389,30 @@ export function templateInfo(id: string, count?: number): TemplateInfo | null {
     case "rows": {
       const counts = parsed.counts!;
       const base = counts.length === 2 ? 0.02 : counts.length === 3 ? 0.04 : 0.08;
-      return info("rows", describeRowCounts(counts), base + (parsed.stagger || parsed.wide ? 0.01 : 0));
+      return info("rows", describeRowCounts(counts),
+        base + (parsed.stagger || parsed.wide || parsed.zigzag ? 0.01 : 0) + rowCountJumpPenalty(counts));
     }
     default: return null;
   }
+}
+
+/**
+ * 派活单 C 第 5 条「复杂度分级」：三排以上相邻排人数差超过 2 的（1-4-2、2-1-4 …）每多差 1 人多扣 ROW_JUMP_PENALTY，
+ * 同样像时选人数差小的排法。原来这些直接不出（随机散点误吸靠它压着），现在出、但排在后面。
+ */
+export const ROW_JUMP_PENALTY = 0.03;
+/**
+ * 相邻排人数差 > 2 的排法只给这么多人以内、而且人数差不超过 MAX_ROW_JUMP 的出（7 人的 1-4-2、2-1-4、4-1-2、2-4-1，6 人的 1-4-1）。
+ * 人更多时这种排法（10 人 1-4-5、13 人 7-5-1）不常见，放出来只多出散点误吸（formationRowHysteresis 散点测试 3.5% → 4.0%）；
+ * 8 人也不放：8 人的 1-2-5 加一人该成 2-2-5，9 人没有这种排法，增减人重排对不上（formationRefit「全模板库加一人」）。
+ * 人数差 4 的（7 人 1-5-1）同理：加一人后的 2-5-1 没有。
+ */
+export const MAX_PEOPLE_ROW_JUMP = 7;
+export const MAX_ROW_JUMP = 3;
+function rowCountJumpPenalty(counts: readonly number[]): number {
+  if (counts.length < 3) return 0;
+  const jump = Math.max(...counts.slice(1).map((value, index) => Math.abs(value - counts[index])));
+  return jump > 2 ? ROW_JUMP_PENALTY * (jump - 2) : 0;
 }
 
 /** 一组人数（从前排数起）是不是逐排加一 / 减一的金字塔（1-2、2-1、1-2-3、3-2-1 …，从 1 开始或到 1 结束）。 */
@@ -328,19 +460,30 @@ export function templateLibrary(n: number): string[] {
     for (let parts = 2; parts <= Math.min(maxRows, n - 1); parts += 1) {
       for (const counts of compositions(n, parts)) {
         // 连着两排都只有 1 个人的不当多排（那是一列的一段）。
+        // 派活单 C 第 5 条：原来三排以上相邻排人数差 > 2 的一律删掉，7 人常见的 1-4-2、2-1-4、4-1-2 都没了；
+        // 现在 MAX_PEOPLE_ROW_JUMP 人以内只删连着两排 1 人的，人数差大的按 rowCountJumpPenalty 多扣分（同样像时选人数差小的）。
         if (counts.some((value, index) => index > 0 && value === 1 && counts[index - 1] === 1)) continue;
-        // 三排以上相邻排人数差太多的不是常见队形。
-        if (parts >= 3 && counts.some((value, index) => index > 0 && Math.abs(value - counts[index - 1]) > 2)) continue;
+        const rowJump = Math.max(0, ...counts.slice(1).map((value, index) => Math.abs(value - counts[index])));
+        if (parts >= 3 && rowJump > 2 && (n > MAX_PEOPLE_ROW_JUMP || rowJump > MAX_ROW_JUMP)) continue;
         // 1-2-1 就是 4 人菱形，单独出。
         if (counts.join("-") === "1-2-1") continue;
         const allEqual = counts.every((value) => value === counts[0]);
         if (allEqual && counts[0] >= 2) {
           ids.push(`grid-${counts[0]}x${parts}`);
           if (parts <= 3) ids.push(`rows-${counts.join("-")}-stagger-l`, `rows-${counts.join("-")}-stagger-r`);
+          // 派活单 C 第 4 条：前 2 后 2 的梯形（前宽后窄 / 前窄后宽）单独出，方阵不再靠大梯形吃掉它。
+          if (counts.join("-") === "2-2") ids.push("rows-2-2-outer", "rows-2-2-inner");
+          continue;
+        }
+        if (counts.join("-") === "2-1-2") {
+          ids.push("rows-2-1-2-outer", "rows-2-1-2-inner");
           continue;
         }
         ids.push(`${isPyramid(counts) ? "triangle" : "rows"}-${counts.join("-")}`);
         if (!isPyramid(counts) && hasWideVariant(counts)) ids.push(`rows-${counts.join("-")}-wide`);
+        // 派活单 C 第 5 条：三排里有相邻两排人数相同（≥ 2 人，如 3-2-2 后两排、2-2-3 前两排）时，这两排前后错开的版本。
+        // 和人数差大的排法一样只给 MAX_PEOPLE_ROW_JUMP 人以内出（11 人 3-3-5 错开版只多出散点误吸）。
+        if (n <= MAX_PEOPLE_ROW_JUMP && partialStaggerRun(counts) !== null) ids.push(`rows-${counts.join("-")}-stagger-l`, `rows-${counts.join("-")}-stagger-r`);
       }
     }
     // 15 人 5 排金字塔、10 人 4 排金字塔已在上面（4 排）；15 人 1-2-3-4-5 单独补。
@@ -358,6 +501,35 @@ export function templateLibrary(n: number): string[] {
  */
 export const TAU_RMS = 0.1;
 export const TAU_MAX = 0.2;
+/**
+ * 派活单 B3：有条件放宽的 rms 门槛。模板的排结构就是分排器给的主结构或备选结构时（rowPriors / rowVariants 里有它），
+ * rms 门槛用 TAU_RMS_ROW_CONFIRMED，否则仍是 TAU_RMS。开关 RELAX_TAU_FOR_CONFIRMED_ROWS 关掉时一律用 TAU_RMS。
+ * 开不开、数字多少，见 .workflow/formation-quality/31-backend-result-b.md「B3」。
+ */
+export const TAU_RMS_ROW_CONFIRMED = 0.12;
+export let RELAX_TAU_FOR_CONFIRMED_ROWS = false;
+/** 测试 / 回放对照用：切换 B3 开关，返回原值。 */
+export function setRelaxTauForConfirmedRows(on: boolean): boolean {
+  const previous = RELAX_TAU_FOR_CONFIRMED_ROWS;
+  RELAX_TAU_FOR_CONFIRMED_ROWS = on;
+  return previous;
+}
+/**
+ * 派活单 B1：每排整体倾斜（前后 ÷ 左右）的上限。配准里每排一个剪切参数，夹在 ±ROW_TILT_LIMIT：
+ * 前排一头稍靠前、一头稍靠后（未命名编舞(5) 卡 9：前排 4、5 号框底差 11 像素）不再全算进偏差。
+ */
+export const ROW_TILT_LIMIT = 0.15;
+/**
+ * 派活单 B1：同排每人前后偏差先扣掉 ROW_DEPTH_DEADBAND_SHARE × 本模板排距（按配准缩放到原始站位），不足的记 0，再算 rms。
+ * 同排里稍靠前、稍靠后一点（卡 20 的 1 号靠前约三分之一排距、卡 16 的 3 号框底高 12 像素）不算偏差。
+ */
+export const ROW_DEPTH_DEADBAND_SHARE = 0.5;
+/**
+ * 派活单 B4 返工 1：排除靠旧位置顶上的人以后，剩下的有把握的人（权重 ≥ SURE_WEIGHT）至少要这么多个，才排除他。
+ * 不够时剩下的点太少，什么都配得像（studio-01 12.0–14.1 秒：排除 1 号后 2、4、3 三点一配就是斜线，1 号被放到最前左端挪了 41 格），
+ * 这一组按派活单 A 的规矩处理：不排除、判像不像不放宽。
+ */
+export const B4_MIN_SURE_KEPT = 4;
 /** 主跨度下限（舞台坐标）：人挤成一团时不按团的大小算相对偏差。 */
 const MIN_SPAN = 20;
 /**
@@ -412,19 +584,63 @@ export interface MatchTemplateOptions {
    * （否则会把明显靠后的人拉到前排）。不给时不查。
    */
   sameRowDepthLimit?: number;
+  primarySingleRow?: boolean;
+  measuredGapRescue?: boolean;
+  candidateDepthRescue?: boolean;
   /** 只在这些模板里选（测试 / 编辑器用）。 */
   templateIds?: string[];
+  /**
+   * 派活单 B4：不参与配准的人（下标）。靠旧位置顶上太久，位置不可信：不参与拟合、不计偏差、不查顺序，
+   * 其余人配好以后，放进离他（旧位置）最近的空槽位。
+   */
+  excluded?: number[];
+  /**
+   * 派活单 B1 / B3：前后位置来自按人高归一的深度（formationShape matchingPoints 的 byDepth）时给 true。
+   * 这时排结构就是分排器的主结构或备选结构（rowPriors / rowVariants）的模板，判「像不像」用 judgedRms
+   * （每排加倾斜、同排前后偏差扣掉半个排距），B3 开关打开时门槛还放到 TAU_RMS_ROW_CONFIRMED。
+   * 不给（缺省）时和派活单 A 一样：rms ≤ TAU_RMS。只在这种情况下放宽，是因为前后噪声主要来自深度换算（框底 12 像素就是 7 格）；
+   * 无条件放宽的话随机散点的误吸率从 4.2% 涨到 6.7%（只加倾斜）–15.8%（再扣半个排距），见 tests/formationTemplates.test.ts。
+   */
+  lenientDepthJudgment?: boolean;
+  /**
+   * 派活单 C 第 3 条：前后几乎没有纵深（formationShape flatDepthOf：地面换算的前后跨度相对左右跨度很扁，实际纵深也小）时给 true。
+   * 这时 V 字、倒 V、斜线、弧线、倒弧线不要（rejected = "depth"）：配准能把前后缩放压到很扁，一横排也配得上 45° 斜线 / 深 V，
+   * 吸附后被拉成纵跨半个舞台。
+   */
+  flatDepth?: boolean;
+  /**
+   * 派活单 C（过吸，和第 3 条同类）：前后来自按人高归一的深度时给（配准坐标的前后格，= 分排器最小排距）。多排模板（多排、三角、方阵）的
+   * 排结构不是分排器的主结构时，按配对量相邻两排有把握的人前后均值的距离：不是备选结构的要 ≥ minRowGap，是备选结构的要
+   * ≥ VARIANT_ROW_GAP_SHARE × minRowGap，不够就不要（rejected = "rows"）——分排器看不出来的排，模板不能凭空造出来
+   * （aespa 70.7 秒一横排前后只差 0.025 人高，被吸成前 2 后 2）。某一排里没有有把握的人时这一对不量。
+   */
+  minRowGap?: number;
+  /** 派活单 C 第 7 条：迟滞配准时给 true，rowVariants 里的多排也按「排结构已确认」放宽纵横比、判像不像（见 matchTemplate）。 */
+  confirmVariants?: boolean;
 }
+
+/** 派活单 C 第 3 条：flatDepth 时不要的形状。 */
+const FLAT_REJECT_SHAPES = new Set<TemplateShape>(["v", "inverted-v", "diagonal", "arc"]);
+
+/** 派活单 C 第 7 条：备选结构（分排器门槛 ±ROW_HYSTERESIS 迟滞带里的另一种分法）的排距下限按主门槛的这么多倍（= 1 − ROW_HYSTERESIS）。 */
+export const VARIANT_ROW_GAP_SHARE = 0.6;
 
 export interface TemplateCandidateScore {
   templateId: string;
   cost: number;
+  /** 配准偏差（参与排名）。 */
   rms: number;
+  /** B1：判「像不像」用的 rms（同排前后偏差扣掉半个本模板排距）；不是多排模板时等于 rms。 */
+  judgedRms: number;
   max: number;
+  /** 派活单 C 第 6 条：和 judgedRms 同一套残差（每排倾斜、同排扣半个排距）算的有把握的人单人最大偏差。 */
+  judgedMax: number;
   aspect: number;
   /** 梯形 k（前后排宽窄差）。 */
   taper: number;
-  rejected?: "order" | "rows";
+  /** B1：每排的倾斜（前后 ÷ 左右，从前排数起）；不允许倾斜的模板没有这一项。 */
+  tilt?: number[];
+  rejected?: "order" | "rows" | "depth";
 }
 
 export interface TemplateMatch {
@@ -436,6 +652,8 @@ export interface TemplateMatch {
   cost: number;
   /** 相对主跨度的加权均方根偏差 / 有把握的人单人最大偏差。 */
   rms: number;
+  /** B1：判像不像用的 rms（同排前后偏差扣掉半个本模板排距），confident 按它和 TAU_RMS 比。 */
+  judgedRms: number;
   max: number;
   confident: boolean;
   /** 分最低的几个候选（调试 / 报告用）。 */
@@ -486,11 +704,30 @@ export function hungarian(cost: number[][]): number[] {
  * 配准：槽位 (u, v)（相对 50 的偏移）→ 原始站位
  *   x = cx + sx · u · (1 + k · v / 50)，y = cy + sy · v。
  * k 是「梯形」：前后排宽窄不同（地面估计的透视误差，或者站得前宽后窄）。只取有限范围并扣分。
+ * B1：允许倾斜的模板（排类）每排再加一个倾斜 t_r：y 再加 t_r ×（这个槽位相对本排中心的左右距离，按配准缩放后），|t_r| ≤ ROW_TILT_LIMIT。
  */
-interface Fit { sx: number; sy: number; cx: number; cy: number; k: number }
+interface Fit { sx: number; sy: number; cx: number; cy: number; k: number; tilt?: number[] }
+
+/** 模板的排划分（B1）：每个槽位在第几排（从前排数起）、每排槽位的左右中心（相对 50）、相邻排的最小排距。 */
+interface SlotRows { rowOf: number[]; centreU: number[]; gap: number }
+
+function slotRowsOf(slots: TemplatePoint[]): SlotRows {
+  const levels = [...new Set(slots.map((slot) => Math.round(slot.y * 10) / 10))].sort((a, b) => b - a);
+  const rowOf = slots.map((slot) => levels.indexOf(Math.round(slot.y * 10) / 10));
+  const centreU = levels.map((_, row) => {
+    const us = slots.filter((_, j) => rowOf[j] === row).map((slot) => slot.x - 50);
+    return us.reduce((sum, value) => sum + value, 0) / us.length;
+  });
+  const gaps = levels.slice(1).map((level, i) => levels[i] - level);
+  return { rowOf, centreU, gap: gaps.length > 0 ? Math.min(...gaps) : 0 };
+}
 
 const predictX = (fit: Fit, slot: TemplatePoint) => fit.cx + fit.sx * (slot.x - 50) * (1 + fit.k * (slot.y - 50) / 50);
-const predictY = (fit: Fit, slot: TemplatePoint) => fit.cy + fit.sy * (slot.y - 50);
+/** 槽位相对本排中心的左右距离（按配准缩放、含梯形）：倾斜项乘它。 */
+const tiltLever = (fit: Fit, slot: TemplatePoint, centreU: number) => fit.sx * (slot.x - 50 - centreU) * (1 + fit.k * (slot.y - 50) / 50);
+const predictY = (fit: Fit, slot: TemplatePoint, row?: number, rows?: SlotRows) =>
+  fit.cy + fit.sy * (slot.y - 50) +
+  (fit.tilt && rows && row !== undefined && row >= 0 ? (fit.tilt[row] ?? 0) * tiltLever(fit, slot, rows.centreU[row]) : 0);
 
 const weightedMean = (values: number[], weights: number[]) => {
   let sum = 0;
@@ -505,6 +742,13 @@ function rangeOf(values: number[]): number {
 
 /** 允许的梯形 k（网格取值）：三排时前排宽度 ÷ 后排宽度约 0.3–3.3。 */
 const TAPER_GRID = [0, -0.3, 0.3, -0.6, 0.6, -0.9, 0.9, -1.2, 1.2, -1.5, 1.5];
+/** D2：2-1-2 已有 outer / inner 两种前后错开模板，梯形范围收到 ±0.5，不靠大梯形吃掉宽窄差。前 2 后 2 的梯形（派活单 C）同。 */
+const TAPER_GRID_2_1_2 = [0, -0.25, 0.25, -0.5, 0.5];
+/**
+ * 派活单 C 第 4 条：方阵（grid）的梯形收到 ±0.3（两排时前后排宽度比约 0.75–1.35）。原来 ±1.5 时前后排宽度可差 2.5 倍，
+ * 明显前窄后宽的 4 人（aespa 62.8 秒，后排宽是前排的 2.5 倍）也叫方阵；前 2 后 2 的梯形另有 rows-2-2-outer / inner。
+ */
+const TAPER_GRID_GRID = [0, -0.15, 0.15, -0.3, 0.3];
 const TAPER_PENALTY = 0.03;
 
 /** 加权一元回归 p ≈ c + s · q（q 无变化时返回 null）。 */
@@ -520,13 +764,15 @@ function regress(p: number[], q: number[], w: number[]): { s: number; c: number 
 
 /** 给定配对，按加权最小二乘求缩放、梯形与平移（缩放只取正，不能翻转），纵横比、梯形夹在范围里。 */
 function fitTransform(
-  px: number[], py: number[], slots: TemplatePoint[], w: number[], aspect: [number, number], allowTaper: boolean,
+  px: number[], py: number[], slots: TemplatePoint[], w: number[], aspect: [number, number], taperGridCandidate: readonly number[],
+  /** B1：给了就每排加一个倾斜；rowOfPerson[i] = 第 i 个人所配槽位在第几排。 */
+  tiltRows?: { rows: SlotRows; rowOfPerson: number[] },
 ): Fit {
   const u = slots.map((slot) => slot.x - 50);
   const v = slots.map((slot) => slot.y - 50);
   const yFit = regress(py, v, w);
   // 先按梯形 k 网格（粗）找左右缩放，取误差最小的 k（k 只有一个参数，网格足够）。
-  const taperGrid = allowTaper && regress(v, v, w) ? TAPER_GRID : [0];
+  const taperGrid = taperGridCandidate.length > 1 && regress(v, v, w) ? taperGridCandidate : [0];
   let best: { k: number; s: number; c: number; err: number } | null = null;
   for (const k of taperGrid) {
     const q = u.map((value, i) => value * (1 + k * v[i] / 50));
@@ -562,11 +808,26 @@ function fitTransform(
     }
   }
   const qx = u.map((value, i) => value * (1 + k * v[i] / 50));
-  return {
-    sx, sy, k,
-    cx: weightedMean(px.map((x, i) => x - sx * qx[i]), w),
-    cy: weightedMean(py.map((y, i) => y - sy * v[i]), w),
-  };
+  const cx = weightedMean(px.map((x, i) => x - sx * qx[i]), w);
+  let cy = weightedMean(py.map((y, i) => y - sy * v[i]), w);
+  if (!tiltRows) return { sx, sy, k, cx, cy };
+  // B1：每排一个倾斜，按本排的前后残差对「相对本排中心的左右距离」做加权回归，夹在 ±ROW_TILT_LIMIT；再重算前后平移。
+  const base: Fit = { sx, sy, k, cx, cy };
+  const lever = slots.map((slot, i) => tiltLever(base, slot, tiltRows.rows.centreU[tiltRows.rowOfPerson[i]] ?? 0));
+  const tilt = tiltRows.rows.centreU.map((_, row) => {
+    let num = 0;
+    let den = 0;
+    let members = 0;
+    slots.forEach((slot, i) => {
+      if (tiltRows.rowOfPerson[i] !== row || !(w[i] > 0)) return;
+      members += 1;
+      num += w[i] * lever[i] * (py[i] - cy - sy * (slot.y - 50));
+      den += w[i] * lever[i] * lever[i];
+    });
+    return members >= 2 && den > 1e-6 ? Math.max(-ROW_TILT_LIMIT, Math.min(ROW_TILT_LIMIT, num / den)) : 0;
+  });
+  cy = weightedMean(py.map((y, i) => y - sy * v[i] - tilt[tiltRows.rowOfPerson[i]] * lever[i]), w);
+  return { sx, sy, k, cx, cy, tilt };
 }
 
 interface EvaluatedCandidate extends TemplateCandidateScore { assignment: number[] }
@@ -580,16 +841,28 @@ function evaluateTemplate(
   complexity: number,
   prior: number,
   sameRowDepthLimit: number,
-  /** 多排类（rows / triangle / grid / diamond）才允许梯形：V 字、弧线、圆加了梯形会互相混淆。 */
-  taperable: boolean,
+  /** 多排类（rows / triangle / grid / diamond）才允许梯形：2-1-2 收到 ±0.5，V 字、弧线、圆不允许。 */
+  taperGrid: readonly number[],
+  /** B1：排类模板（一排、多排）的排划分：每排加倾斜；两排以上时同排前后偏差扣掉半个排距。其它形状不给。 */
+  slotRows: SlotRows | null = null,
+  /** B4：不参与配准的人（w 已是 0）：其余人配好后放进离他最近的空槽位。 */
+  excluded: boolean[] = [],
+  /** B1：前后来自深度（lenientDepthJudgment）时，一排模板排名也允许整体倾斜。 */
+  tiltSingleRow = false,
+  /**
+   * 派活单 C：flat = 这个模板因前后太扁直接不要（第 3 条）；rowGapMin = 相邻两排有把握的人前后均值至少差这么多，0 = 不查（minRowGap）。
+   */
+  extra: { flat: boolean; rowGapMin: number; candidateDepthRescue?: boolean; singleRowDeadband?: number } = { flat: false, rowGapMin: 0 },
 ): EvaluatedCandidate {
   const sx0 = rangeOf(slots.map((slot) => slot.x));
   const sy0 = rangeOf(slots.map((slot) => slot.y));
   const hasBoth = sx0 > 1e-6 && sy0 > 1e-6;
   let fit: Fit;
   {
-    let sx = sx0 > 1e-6 ? rangeOf(px) / sx0 : NaN;
-    let sy = sy0 > 1e-6 ? rangeOf(py) / sy0 : NaN;
+    const keptX = px.filter((_, i) => !excluded[i]);
+    const keptY = py.filter((_, i) => !excluded[i]);
+    let sx = sx0 > 1e-6 ? rangeOf(keptX) / sx0 : NaN;
+    let sy = sy0 > 1e-6 ? rangeOf(keptY) / sy0 : NaN;
     if (!Number.isFinite(sx) && !Number.isFinite(sy)) { sx = 1; sy = 1; }
     else if (!Number.isFinite(sx)) sx = sy;
     else if (!Number.isFinite(sy)) sy = sx;
@@ -601,31 +874,139 @@ function evaluateTemplate(
     const mv = slots.reduce((sum, slot) => sum + slot.y - 50, 0) / slots.length;
     fit = { sx, sy, k: 0, cx: weightedMean(px, w) - sx * mu, cy: weightedMean(py, w) - sy * mv };
   }
-  let assignment: number[] = [];
-  for (let iteration = 0; iteration < 6; iteration += 1) {
-    const qx = slots.map((slot) => predictX(fit, slot));
-    const qy = slots.map((slot) => predictY(fit, slot));
-    const cost = px.map((x, i) => qx.map((_, j) => (x - qx[j]) ** 2 + (py[i] - qy[j]) ** 2));
-    const next = hungarian(cost);
-    const same = next.every((slot, i) => slot === assignment[i]);
-    assignment = next;
-    fit = fitTransform(px, py, assignment.map((j) => slots[j]), w, aspectRange, hasBoth && taperable);
-    if (same) break;
+  const anyExcluded = excluded.some(Boolean);
+  // B1：一排（只有一排的模板）排名时也允许整体倾斜：一排斜着站（机位不正）不该输给 V 字、弧线。
+  // 多排模板排名不倾斜（见下面 judgedRms 的说明）。
+  const rankTilt = tiltSingleRow && slotRows !== null && slotRows.centreU.length === 1;
+  const rankRow = (j: number) => (rankTilt ? 0 : undefined);
+  /** 配对 + 配准交替迭代；pin 给了时那个人固定在那个槽位（B4 逐个试空位用）。 */
+  const solve = (start: Fit, pin?: { person: number; slot: number }): { fit: Fit; assignment: number[] } => {
+    let current = start;
+    let assignment: number[] = [];
+    for (let iteration = 0; iteration < 6; iteration += 1) {
+      const qx = slots.map((slot) => predictX(current, slot));
+      const qy = slots.map((slot, j) => predictY(current, slot, rankRow(j), slotRows ?? undefined));
+      // B4：不参与配准的人这一行代价全是 0（固定了槽位时只有那一格可选），只占一个其余人用剩的槽位。
+      const cost = px.map((x, i) => qx.map((_, j) => {
+        if (pin && i === pin.person) return j === pin.slot ? 0 : 1e12;
+        if (pin && j === pin.slot) return 1e12;
+        return excluded[i] ? 0 : (x - qx[j]) ** 2 + (py[i] - qy[j]) ** 2;
+      }));
+      let next = hungarian(cost);
+      if (anyExcluded && !pin) next = nearestEmptySlots(next, excluded, px, py, qx, qy);
+      const same = next.every((slot, i) => slot === assignment[i]);
+      assignment = next;
+      current = fitTransform(px, py, assignment.map((j) => slots[j]), w, aspectRange, hasBoth ? taperGrid : [0],
+        rankTilt ? { rows: slotRows!, rowOfPerson: assignment.map(() => 0) } : undefined);
+      if (same) break;
+    }
+    return { fit: current, assignment };
+  };
+  let { fit: solvedFit, assignment } = solve(fit);
+  const excludedPeople = excluded.map((value, i) => (value ? i : -1)).filter((i) => i >= 0);
+  // B4 返工 1：被排除的人放进空槽位后，和有把握的人之间原来明显的左右顺序（≥ ORDER_DX）、前后顺序（≥ ORDER_DY）不能颠倒。
+  // 未命名编舞 151.9–156.7 秒：2 号旧位置 x 63.2 在 5 号（75.7）左边，只按「离旧位置最近」被放进了 5 号右边的空槽。
+  const sureKept = w.map((value, i) => (!excluded[i] && value >= SURE_WEIGHT ? i : -1)).filter((i) => i >= 0);
+  const keepsOrder = (person: number, slotOf: number[]) => sureKept.every((i) => {
+    const rawDx = px[person] - px[i];
+    const slotDx = slots[slotOf[person]].x - slots[slotOf[i]].x;
+    if (Math.abs(rawDx) >= ORDER_DX && Math.abs(slotDx) > 0.5 && rawDx * slotDx < 0) return false;
+    const rawDy = py[person] - py[i];
+    const slotDy = slots[slotOf[person]].y - slots[slotOf[i]].y;
+    return !(Math.abs(rawDy) >= ORDER_DY && Math.abs(slotDy) > 0.5 && rawDy * slotDy < 0);
+  });
+  let excludedOutOfOrder = false;
+  if (excludedPeople.length === 1) {
+    // B4：只排除了一个人时，「其余人配出最好的模板」逐个试他占哪一格（其余人整组能平移时，交替迭代会停在空位不对的那一边，
+    // studio-01 15.8–27.0 秒 3 人等距、4 个槽位，空位在左在右几乎一样好）。先只留下他和有把握的人左右 / 前后顺序没颠倒的那几种
+    // （返工 1），其中其余人偏差最小的那几种（差不到 1%）里，挑空位离他旧位置最近的。一种都留不下时这个模板按顺序约束拒掉。
+    const person = excludedPeople[0];
+    const sse = (trial: { fit: Fit; assignment: number[] }) => px.reduce((sum, x, i) => {
+      if (excluded[i]) return sum;
+      const slot = slots[trial.assignment[i]];
+      return sum + w[i] * ((x - predictX(trial.fit, slot)) ** 2 + (py[i] - predictY(trial.fit, slot, rankRow(trial.assignment[i]), slotRows ?? undefined)) ** 2);
+    }, 0);
+    const distance = (trial: { fit: Fit; assignment: number[] }) => {
+      const slot = slots[trial.assignment[person]];
+      return Math.hypot(px[person] - predictX(trial.fit, slot), py[person] - predictY(trial.fit, slot, rankRow(trial.assignment[person]), slotRows ?? undefined));
+    };
+    const allTrials = slots.map((_, j) => solve(fit, { person, slot: j })).map((trial) => ({ trial, sse: sse(trial), distance: distance(trial) }));
+    const ordered = allTrials.filter((item) => keepsOrder(person, item.trial.assignment));
+    const trials = ordered.length > 0 ? ordered : allTrials;
+    excludedOutOfOrder = ordered.length === 0;
+    const bestSse = Math.min(...trials.map((item) => item.sse));
+    const chosen = trials.filter((item) => item.sse <= bestSse * 1.01 + 1e-6).sort((a, b) => a.distance - b.distance)[0];
+    solvedFit = chosen.trial.fit;
+    assignment = chosen.trial.assignment;
+  } else if (excludedPeople.length > 1) {
+    excludedOutOfOrder = excludedPeople.some((person) => !keepsOrder(person, assignment));
   }
-  const residuals = px.map((x, i) => Math.hypot(x - predictX(fit, slots[assignment[i]]), py[i] - predictY(fit, slots[assignment[i]])));
+  fit = solvedFit;
+  const residuals = px.map((x, i) => Math.hypot(x - predictX(fit, slots[assignment[i]]),
+    py[i] - predictY(fit, slots[assignment[i]], rankRow(assignment[i]), slotRows ?? undefined)));
+  // B1：判「像不像」另做一次配准：同样的配对，每排加一个整体倾斜（±ROW_TILT_LIMIT）；两排以上的模板同排前后偏差
+  // 再扣掉半个本模板排距（按配准缩放到原始站位），不足的记 0。得到 judgedRms，confident 按它判。
+  // 排名（cost）仍按不倾斜、不扣的配准：2-1-2 和前 3 后 2 / 前 2 后 3 只差中间那人的前后，排名也扣的话两排模板会把中间那人
+  // 整个吞进死区（实测未命名编舞(5) 183.0 秒的 2-1-2 变前 3 后 2、115.6 秒的 V 字变 2-2-1）；排名也倾斜的话，188.1 秒
+  // 主人要的前 2 后 3 被 2-1-2 以 0.008 的代价差抢走。
+  let judged = residuals;
+  // 派活单 C 第 2 条：一排模板（row-n）的同排前后差硬拒（sameRowDepthLimit）也看扣掉整排倾斜以后的前后差，两者取小：
+  // 一排整体斜着站（机位不正）时两头前后差可以很大，但扣掉倾斜就在一条线上。取小是因为扣倾斜会让个别一对的差变大
+  // （中间靠前的人和右边的人），倾斜只该帮忙、不该多拒（identityAnalysis 测试「前后排换人不合并」）。
+  // 多排模板不扣：每排倾斜 ±0.15 能把 12 格的硬拒抵掉一半，被挡的后排会被吞进前排（formationRowHysteresis 两阶段配准）。
+  let depthForRows = py;
+  if (slotRows) {
+    const rowOfPerson = assignment.map((j) => slotRows.rowOf[j]);
+    const judgeFit = fitTransform(px, py, assignment.map((j) => slots[j]), w, aspectRange, hasBoth ? taperGrid : [0],
+      { rows: slotRows, rowOfPerson });
+    const deadband = slotRows.gap > 0 ? ROW_DEPTH_DEADBAND_SHARE * slotRows.gap * judgeFit.sy : (extra.singleRowDeadband ?? 0);
+    judged = px.map((x, i) => {
+      const slot = slots[assignment[i]];
+      const dy = py[i] - predictY(judgeFit, slot, rowOfPerson[i], slotRows);
+      return Math.hypot(x - predictX(judgeFit, slot), Math.sign(dy) * Math.max(0, Math.abs(dy) - deadband));
+    });
+    if (slotRows.centreU.length === 1) {
+      depthForRows = py.map((y, i) => y - (judgeFit.tilt?.[rowOfPerson[i]] ?? 0) *
+        tiltLever(judgeFit, slots[assignment[i]], slotRows.centreU[rowOfPerson[i]] ?? 0));
+    }
+    fit = { ...fit, tilt: judgeFit.tilt };
+  }
   // 偏差主要看有把握的人：丢失 / 整段兜底的人位置是旧的，按权重的平方计入（只参与配准、占一个槽位）。
   const sureIdx = w.map((value, i) => (value >= SURE_WEIGHT ? i : -1)).filter((i) => i >= 0);
-  const maxIdx = sureIdx.length >= 2 ? sureIdx : w.map((_, i) => i);
+  const maxIdx = sureIdx.length >= 2 ? sureIdx : w.map((value, i) => (value > 0 ? i : -1)).filter((i) => i >= 0);
   const w2 = w.map((value) => value * value);
   const totalW = w2.reduce((sum, value) => sum + value, 0);
-  const rms = Math.sqrt(residuals.reduce((sum, r, i) => sum + w2[i] * r * r, 0) / Math.max(1e-9, totalW)) / span;
+  const rmsOf = (values: number[]) => Math.sqrt(values.reduce((sum, r, i) => sum + w2[i] * r * r, 0) / Math.max(1e-9, totalW)) / span;
+  const rms = rmsOf(residuals);
+  const judgedRms = rmsOf(judged);
   const max = Math.max(...maxIdx.map((i) => residuals[i])) / span;
+  const judgedMax = Math.max(...maxIdx.map((i) => judged[i])) / span;
   const aspect = fit.sy / fit.sx;
   const cost = rms + 0.35 * max + (hasBoth ? aspectPenalty * Math.abs(Math.log(aspect)) + TAPER_PENALTY * Math.abs(fit.k) : 0) +
     complexity + prior;
   // 顺序约束：有把握的两个人，原始明显一左一右 / 一前一后，吸附后不能颠倒。
-  let rejected: "order" | "rows" | undefined;
-  outer: for (let a = 0; a < sureIdx.length; a += 1) {
+  let rejected: "order" | "rows" | "depth" | undefined;
+  // 派活单 C 第 3 条：前后太扁，V 字 / 斜线 / 弧线不要。
+  if (extra.flat) rejected = "depth";
+  // 派活单 C（过吸）：分排器没确认的排，相邻两排有把握的人前后均值至少要差 rowGapMin。
+  if (!rejected && (extra.rowGapMin > 0 || extra.candidateDepthRescue) && slotRows && slotRows.centreU.length >= 2) {
+    const rowMeans = slotRows.centreU.map((_, row) => {
+      const members = sureIdx.filter((i) => slotRows.rowOf[assignment[i]] === row);
+      return members.length > 0 ? members.reduce((sum, i) => sum + py[i], 0) / members.length : undefined;
+    });
+    if (extra.candidateDepthRescue && rowMeans.every((v) => v !== undefined)) {
+      const gaps = rowMeans.slice(1).map((v, i) => rowMeans[i]! - v!);
+      sameRowDepthLimit = Math.max(sameRowDepthLimit, Math.min(18, Math.min(...gaps)));
+    }
+    for (let row = 1; row < rowMeans.length; row += 1) {
+      const front = rowMeans[row - 1];
+      const back = rowMeans[row];
+      if (front !== undefined && back !== undefined && front - back < extra.rowGapMin) { rejected = "rows"; break; }
+    }
+  }
+  // B4 返工 1：被排除的人怎么放都会和有把握的人颠倒顺序时，这个模板不要。
+  if (!rejected && excludedOutOfOrder) rejected = "order";
+  outer: for (let a = 0; a < sureIdx.length && !rejected; a += 1) {
     for (let b = a + 1; b < sureIdx.length; b += 1) {
       const i = sureIdx[a];
       const j = sureIdx[b];
@@ -637,10 +1018,28 @@ function evaluateTemplate(
       const rawDy = py[i] - py[j];
       const slotDy = slots[assignment[i]].y - slots[assignment[j]].y;
       if (Math.abs(rawDy) >= ORDER_DY && Math.abs(slotDy) > 0.5 && rawDy * slotDy < 0) { rejected = "order"; break outer; }
-      if (Math.abs(rawDy) >= sameRowDepthLimit && Math.abs(slotDy) <= 0.5) { rejected = "rows"; break outer; }
+      if (Math.min(Math.abs(rawDy), Math.abs(depthForRows[i] - depthForRows[j])) >= sameRowDepthLimit + 2 * (extra.singleRowDeadband ?? 0) && Math.abs(slotDy) <= 0.5) { rejected = "rows"; break outer; }
     }
   }
-  return { templateId: id, cost, rms, max, aspect, taper: fit.k, assignment, ...(rejected ? { rejected } : {}) };
+  return {
+    templateId: id, cost, rms, judgedRms, max, judgedMax, aspect, taper: fit.k, assignment,
+    ...(fit.tilt ? { tilt: fit.tilt.map((value) => Math.round(value * 1000) / 1000) } : {}),
+    ...(rejected ? { rejected } : {}),
+  };
+}
+
+/**
+ * B4：其余人已经配好；不参与配准的人占着的那些槽位（空槽位）重新分给他们，按到各自旧位置的距离最小（人多时用匈牙利）。
+ */
+function nearestEmptySlots(
+  assignment: number[], excluded: boolean[], px: number[], py: number[], qx: number[], qy: number[],
+): number[] {
+  const people = assignment.map((_, i) => i).filter((i) => excluded[i]);
+  const empty = people.map((i) => assignment[i]);
+  const pick = hungarian(people.map((i) => empty.map((j) => (px[i] - qx[j]) ** 2 + (py[i] - qy[j]) ** 2)));
+  const out = [...assignment];
+  people.forEach((i, k) => { out[i] = empty[pick[k]]; });
+  return out;
 }
 
 /**
@@ -649,16 +1048,25 @@ function evaluateTemplate(
  */
 export function matchTemplate(points: ReadonlyArray<{ x: number; y: number }>, options: MatchTemplateOptions = {}): TemplateMatch {
   const n = points.length;
-  const none: TemplateMatch = { templateId: "free", assignment: points.map((_, i) => i), cost: Infinity, rms: Infinity, max: Infinity, confident: false, ranking: [] };
+  const none: TemplateMatch = { templateId: "free", assignment: points.map((_, i) => i), cost: Infinity, rms: Infinity, judgedRms: Infinity, max: Infinity, confident: false, ranking: [] };
   if (n < MIN_TEMPLATE_PEOPLE || n > MAX_TEMPLATE_PEOPLE ||
     points.some((point) => !Number.isFinite(point.x) || !Number.isFinite(point.y))) return none;
   const px = points.map((point) => point.x);
   const py = points.map((point) => point.y);
-  const w = points.map((_, i) => {
+  const givenWeight = (i: number) => {
     const value = options.weights?.[i];
     return typeof value === "number" && Number.isFinite(value) ? Math.min(1, Math.max(0.05, value)) : 1;
-  });
-  const span = Math.max(MIN_SPAN, rangeOf(px), rangeOf(py));
+  };
+  // B4：不参与配准的人权重 0。B 返工 1：排除后剩下的有把握的人（权重 ≥ SURE_WEIGHT）不到 B4_MIN_SURE_KEPT 个时不排除，
+  // 而且这一组判像不像也不放宽（lenientDepthJudgment 不生效），整个按派活单 A 的规矩处理。
+  const excludedSet = new Set((options.excluded ?? []).filter((i) => Number.isInteger(i) && i >= 0 && i < n));
+  const keptSure = points.filter((_, i) => !excludedSet.has(i) && givenWeight(i) >= SURE_WEIGHT).length;
+  const tooFewKept = excludedSet.size > 0 && keptSure < B4_MIN_SURE_KEPT;
+  const excluded = points.map((_, i) => excludedSet.size > 0 && !tooFewKept && excludedSet.has(i));
+  const lenientDepth = options.lenientDepthJudgment === true && !tooFewKept;
+  const w = points.map((_, i) => (excluded[i] ? 0 : givenWeight(i)));
+  const kept = points.map((_, i) => i).filter((i) => !excluded[i]);
+  const span = Math.max(MIN_SPAN, rangeOf(kept.map((i) => px[i])), rangeOf(kept.map((i) => py[i])));
   const aspectRange = options.calibrated ? ASPECT_RANGE_CALIBRATED : ASPECT_RANGE_UNCALIBRATED;
   const priorKeys = new Set((options.rowPriors ?? []).map((rows) => rows.join("-")));
   const variantKeys = new Set((options.rowVariants ?? []).map((rows) => rows.join("-")));
@@ -672,24 +1080,51 @@ export function matchTemplate(points: ReadonlyArray<{ x: number; y: number }>, o
     const rowsKey = info.rows.join("-");
     const prior = priorKeys.has(rowsKey) ? -ROW_PRIOR_BONUS : variantKeys.has(rowsKey) ? -ROW_VARIANT_BONUS : 0;
     const rowLike = multiRow || info.shape === "diamond";
-    const confirmedRow = rowLike && priorKeys.has(rowsKey) && info.rows.length >= 2;
+    // 派活单 C 第 7 条：迟滞配准（confirmVariants）时，排结构是备选结构的也算排结构已确认。原来只看 priorKeys：迟滞候选里只要
+    // 有一个一排（如 [7]），全部候选都进了备选，多排候选的纵横比下限卡在 0.4（mascara 48 秒前 3 后 4 判不像）。
+    // 只在迟滞配准时放：主配准也放的话，备选（2-1-2、1-4）拿到宽纵横比会抢走主人认可的卡（ITZY 卡 4 前 2 后 3、Ditto 94.9 秒 1-2-2）。
+    // 备选结构另有排距下限（minRowGap × VARIANT_ROW_GAP_SHARE）防平排吸成两排。
+    const confirmedRow = rowLike && (priorKeys.has(rowsKey) || (options.confirmVariants === true && variantKeys.has(rowsKey))) && info.rows.length >= 2;
     const range = info.shape === "circle" ? [Math.max(aspectRange[0], ASPECT_RANGE_RING[0]), Math.min(aspectRange[1], ASPECT_RANGE_RING[1])] as [number, number]
       : confirmedRow ? ASPECT_RANGE_CONFIRMED_ROWS
       : !options.calibrated && rowLike ? ASPECT_RANGE_UNCALIBRATED_ROWS : aspectRange;
     const aspectPenalty = confirmedRow ? ASPECT_PENALTY * CONFIRMED_ROW_ASPECT_PENALTY_SCALE : ASPECT_PENALTY;
+    const zigzagLike = info.shape === "rows" && (isTwoOneTwoCounts(info.rows) || /-(outer|inner)$/.test(id));
+    const taperGrid = !rowLike ? [0] : zigzagLike ? TAPER_GRID_2_1_2 : info.shape === "grid" ? TAPER_GRID_GRID : TAPER_GRID;
+    // B1：一排和多排类（多排、三角、方阵、菱形）每排可以整体倾斜；V 字、弧线、圆、斜线、一列不加。
+    const slotRows = rowLike || info.shape === "row" ? slotRowsOf(slots) : null;
+    const flat = options.flatDepth === true && FLAT_REJECT_SHAPES.has(info.shape);
+    const rowGapMin = !multiRow || !(options.minRowGap! > 0) || priorKeys.has(rowsKey) ? 0
+      : variantKeys.has(rowsKey) && !options.primarySingleRow ? VARIANT_ROW_GAP_SHARE * options.minRowGap! : options.minRowGap! * (options.primarySingleRow ? 1.6 : 1);
+    const judgedRowSupport = info.rows.some((count) => count >= 3);
     evaluated.push(evaluateTemplate(id, slots, px, py, w, span, range, aspectPenalty, info.complexity, prior,
-      options.sameRowDepthLimit ?? Number.POSITIVE_INFINITY, rowLike));
+      options.sameRowDepthLimit ?? Number.POSITIVE_INFINITY, taperGrid, slotRows, excluded, lenientDepth, { flat, rowGapMin,
+        candidateDepthRescue: options.measuredGapRescue && multiRow && judgedRowSupport,
+        singleRowDeadband: options.candidateDepthRescue && options.primarySingleRow && options.flatDepth && info.shape === "row"
+          ? (options.minRowGap ?? 0) * 0.65 : 0,
+      }));
   }
   const ranked = [...evaluated].sort((a, b) => a.cost - b.cost);
   const best = ranked.find((candidate) => !candidate.rejected);
   const ranking = ranked.slice(0, 5).map(({ assignment: _assignment, ...rest }) => rest);
   if (!best) return { ...none, ranking };
-  const confident = best.rms <= TAU_RMS && best.max <= TAU_MAX;
+  // B1 / B3（见 lenientDepthJudgment）：前后来自深度、排结构就是分排器的主结构或备选结构时，判像不像用 judgedRms；
+  // B3 开关打开时门槛再放到 TAU_RMS_ROW_CONFIRMED。否则和派活单 A 一样。
+  const bestRows = templateInfo(best.templateId, n)?.rows.join("-");
+  const rowConfirmed = bestRows !== undefined && (priorKeys.has(bestRows) || variantKeys.has(bestRows));
+  const lenient = lenientDepth && rowConfirmed;
+  const tauRms = RELAX_TAU_FOR_CONFIRMED_ROWS && lenient ? TAU_RMS_ROW_CONFIRMED : TAU_RMS;
+  const judgedRms = lenient ? best.judgedRms : best.rms;
+  // 派活单 C 第 6 条：单人最大偏差也和 judgedRms 同一口径（排倾斜 + 同排扣半个排距）。原来 rms 已经扣了，单人最大偏差还用原始残差，
+  // 7 人里一个人前后微偏就整张掉回自由队形（shootingstar 152.6 秒前 3 后 4：judgedRms 0.024、原始单人最大 0.212）。
+  const judgedMax = lenient ? best.judgedMax : best.max;
+  const confident = judgedRms <= tauRms && judgedMax <= TAU_MAX;
   return {
     templateId: best.templateId,
     assignment: best.assignment,
     cost: best.cost,
     rms: best.rms,
+    judgedRms,
     max: best.max,
     confident,
     ranking,

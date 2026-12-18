@@ -16,8 +16,10 @@ import {
   MIN_TEMPLATE_PEOPLE,
   ORDER_DX,
   ORDER_DY,
+  siblingTemplateId,
   templateInfo,
   templateLibrary,
+  templateVariantLabel,
   type TemplatePoint,
 } from "./formationTemplates";
 
@@ -28,6 +30,11 @@ export interface RefitOption {
   templateId?: string;
   /** 形状名，取 templateInfo(...).label；"free-even" 给 "自由队形"，"keep-gap" 给 "留着空位"。界面会自己翻译，不要拼句子。 */
   label: string;
+  /**
+   * 审查第 2 轮 C2：同名的两种摆法怎么区分，取 templateVariantLabel(...)：2-1-2「前宽后窄 / 前窄后宽」，
+   * 每排人数相同的错开「前排偏左 / 前排偏右」。别的模板没有。候选条显示在名字后面，界面会自己翻译。
+   */
+  variant?: string;
   /** 重排后的站位。原有舞者保持传入顺序，新加的人排在最后。id / name / color 等原字段原样带上，只改 x、y、depthLayer。 */
   dancers: FormationDancer[];
   /** 原有舞者位移之和（舞台单位），用来排序。 */
@@ -627,13 +634,74 @@ function evaluateTemplateCandidate(
   const matched = matchOrderPreserving(kept, placedSlots, upperBound, orderDx, orderDy);
   if (!matched) return null;
   const dancers = buildDancersFromAssignment(kept, placedSlots, matched.assignment, added);
+  const variant = templateVariantLabel(templateId);
   return {
     option: {
       key: templateId,
       templateId,
       label: info.label,
+      ...(variant ? { variant } : {}),
       dancers,
       totalMove: round2(matched.totalMove),
+    },
+    family: templateFamilyOf(templateId),
+    rowCount: info.rows.length,
+    complexity: info.complexity,
+  };
+}
+
+/**
+ * 审查第 2 轮 C2：姊妹变体之间只能「前后两排左右交错着换位」——前宽后窄换成前窄后宽时，前排左边那人要从后排左边那人的
+ * 左边换到右边（错开的 -l ↔ -r 同理）。全局的左右顺序约束因此一定拒掉它（实测原来从来给不出）。
+ * 配对不另找：每人先对上当前模板里的槽位，再换到姊妹模板里同一排、同一个名次的槽位（两种变体的槽位生成顺序一样：
+ * 2-1-2 是前左、前右、中、后左、后右，错开是逐排从左到右）。取总位移最小的话，前后排挤得近时会让前后两排对调（实测约 1/4）。
+ * 最后只查：所有人前后不颠倒（ORDER_DY），排在同一排（槽位前后相同）的人左右不颠倒（ORDER_DX）。
+ * 同一排按槽位认、不按原始前后差：前后压得扁时两排的人原始前后差也可能不到 ORDER_DY（实测约 1/30 的加噪样本）。
+ */
+function siblingOrderKept(
+  kept: ReadonlyArray<{ x: number; y: number }>,
+  slots: ReadonlyArray<TemplatePoint>,
+  assignment: ReadonlyArray<number>,
+): boolean {
+  for (let i = 0; i < kept.length; i += 1) {
+    const si = slots[assignment[i]];
+    for (let j = i + 1; j < kept.length; j += 1) {
+      const sj = slots[assignment[j]];
+      const rawDy = kept[i].y - kept[j].y;
+      const slotDy = si.y - sj.y;
+      if (Math.abs(rawDy) >= ORDER_DY && Math.abs(slotDy) > SLOT_ALIGN_EPS && rawDy * slotDy < 0) return false;
+      if (Math.abs(slotDy) > SLOT_ALIGN_EPS) continue;
+      const rawDx = kept[i].x - kept[j].x;
+      const slotDx = si.x - sj.x;
+      if (Math.abs(rawDx) >= ORDER_DX && Math.abs(slotDx) > SLOT_ALIGN_EPS && rawDx * slotDx < 0) return false;
+    }
+  }
+  return true;
+}
+
+function evaluateSiblingCandidate(
+  templateId: string,
+  currentTemplateId: string,
+  kept: ReadonlyArray<FormationDancer>,
+  transform: { cx: number; cy: number; scaleX: number; scaleY: number },
+): EvaluatedTemplateOption | null {
+  const rawSlots = generateTemplate(templateId, kept.length);
+  const currentSlots = generateTemplate(currentTemplateId, kept.length);
+  const info = rawSlots ? templateInfo(templateId, kept.length) : null;
+  if (!rawSlots || !currentSlots || !info || currentSlots.length !== rawSlots.length) return null;
+  const placedSlots = placeTemplateSlots(rawSlots, transform);
+  // 每人在当前模板里的槽位下标，原样用到姊妹模板上（同一排、同一个名次）。
+  const assignment = hungarian(buildCostMatrix(kept, placeTemplateSlots(currentSlots, transform)));
+  if (!siblingOrderKept(kept, placedSlots, assignment)) return null;
+  const variant = templateVariantLabel(templateId);
+  return {
+    option: {
+      key: templateId,
+      templateId,
+      label: info.label,
+      ...(variant ? { variant } : {}),
+      dancers: buildDancersFromAssignment(kept, placedSlots, assignment),
+      totalMove: round2(computeTotalMove(kept, placedSlots, assignment)),
     },
     family: templateFamilyOf(templateId),
     rowCount: info.rows.length,
@@ -717,11 +785,13 @@ function finishPrecheckCandidate(
   }
   if (!matched) return null;
   const dancers = buildDancersFromAssignment(kept, pre.placedSlots, matched.assignment, added);
+  const variant = templateVariantLabel(pre.id);
   return {
     option: {
       key: pre.id,
       templateId: pre.id,
       label: pre.label,
+      ...(variant ? { variant } : {}),
       dancers,
       totalMove: round2(matched.totalMove),
     },
@@ -1350,7 +1420,10 @@ export function refitAfterRemove(
   return [freeEven, keepGap];
 }
 
-/** 人数不变换一种摆法。返回 0–3 个候选，不含和当前站位相同的那个。少于 2 人或多于 15 人返回 []。 */
+/**
+ * 人数不变换一种摆法。返回 0–3 个候选，不含和当前站位相同的那个。少于 2 人或多于 15 人返回 []。
+ * 当前是 2-1-2 或每排人数相同的错开时，另一种错开方式（姊妹变体）固定占最后一个名额（审查第 2 轮 C2）。
+ */
 export function rearrangeOptions(dancers: ReadonlyArray<FormationDancer>): RefitOption[] {
   const n = dancers.length;
   if (n < MIN_TEMPLATE_PEOPLE || n > MAX_TEMPLATE_PEOPLE) return [];
@@ -1364,10 +1437,17 @@ export function rearrangeOptions(dancers: ReadonlyArray<FormationDancer>): Refit
     const curFamily = templateFamilyOf(recognized.templateId);
     const curLabel = recognized.label;
     const library = templateLibrary(n);
+    // 审查第 2 轮 C2（S10）：同族的姊妹变体（2-1-2 的前宽后窄 ↔ 前窄后宽、每排人数相同的错开 -l ↔ -r）和当前同名，
+    // 下面按同名过滤时总被别的形状占满名额，全局左右顺序约束也一定拒掉它，永远轮不到。单独算一次（只守前后顺序和同排左右顺序），
+    // 固定给它留一个名额（排在最后，前面几个和原来一样）；候选条上用 variant（「前窄后宽」等）和当前的区分。
+    const siblingId = siblingTemplateId(recognized.templateId);
+    const siblingItem = siblingId !== undefined && library.includes(siblingId)
+      ? evaluateSiblingCandidate(siblingId, recognized.templateId, dancers, transform) : null;
+    const sibling = siblingItem && !sameFormationPositions(siblingItem.option.dancers, dancers) ? siblingItem : null;
 
     const prechecked: RootPrecheck[] = [];
     for (const id of library) {
-      if (id === recognized.templateId) continue;
+      if (id === recognized.templateId || id === siblingId) continue;
       const pre = precheckTemplate(id, n, dancers, transform);
       if (pre) prechecked.push(pre);
     }
@@ -1425,8 +1505,8 @@ export function rearrangeOptions(dancers: ReadonlyArray<FormationDancer>): Refit
     const chosen: RefitOption[] = [];
     const usedLabels = new Set<string>();
 
-    const tryPush = (item: EvaluatedTemplateOption, allowSameLabel: boolean, allowCurLabel: boolean): boolean => {
-      if (chosen.length >= limit) return false;
+    const tryPush = (item: EvaluatedTemplateOption, cap: number, allowSameLabel: boolean, allowCurLabel: boolean): boolean => {
+      if (chosen.length >= cap) return false;
       if (!allowCurLabel && item.option.label === curLabel) return false;
       if (!allowSameLabel && usedLabels.has(item.option.label)) return false;
       if (chosen.some((existing) => sameFormationPositions(existing.dancers, item.option.dancers))) {
@@ -1437,34 +1517,40 @@ export function rearrangeOptions(dancers: ReadonlyArray<FormationDancer>): Refit
       return true;
     };
 
-    for (const item of primaryPool) {
-      if (chosen.length >= limit) break;
-      tryPush(item, false, false);
-    }
-    if (chosen.length < limit) {
+    const fillUpTo = (cap: number) => {
       for (const item of primaryPool) {
-        if (chosen.length >= limit) break;
-        tryPush(item, false, true);
+        if (chosen.length >= cap) break;
+        tryPush(item, cap, false, false);
       }
-    }
-    if (chosen.length < limit) {
-      for (const item of primaryPool) {
-        if (chosen.length >= limit) break;
-        tryPush(item, true, true);
+      if (chosen.length < cap) {
+        for (const item of primaryPool) {
+          if (chosen.length >= cap) break;
+          tryPush(item, cap, false, true);
+        }
       }
-    }
-    if (chosen.length < limit) {
-      for (const item of leftoverOther) {
-        if (chosen.length >= limit) break;
-        tryPush(item, false, false);
+      if (chosen.length < cap) {
+        for (const item of primaryPool) {
+          if (chosen.length >= cap) break;
+          tryPush(item, cap, true, true);
+        }
       }
-    }
-    if (chosen.length < limit) {
-      for (const item of leftoverOther) {
-        if (chosen.length >= limit) break;
-        tryPush(item, true, true);
+      if (chosen.length < cap) {
+        for (const item of leftoverOther) {
+          if (chosen.length >= cap) break;
+          tryPush(item, cap, false, false);
+        }
       }
-    }
+      if (chosen.length < cap) {
+        for (const item of leftoverOther) {
+          if (chosen.length >= cap) break;
+          tryPush(item, cap, true, true);
+        }
+      }
+    };
+
+    fillUpTo(sibling ? limit - 1 : limit);
+    // 姊妹变体放最后一个（点「换一种摆法」先换上的仍是第一个）；和已选的站位重了就照原规则补满。
+    if (sibling && !tryPush(sibling, limit, true, true)) fillUpTo(limit);
 
     return chosen;
   }

@@ -2,16 +2,23 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  generateTemplate, hungarian, matchTemplate, snapToTemplate, templateInfo, templateLibrary,
+  describeRowCounts, generateTemplate, hungarian, LEGACY_TWO_ONE_TWO_LABEL, matchTemplate, snapToTemplate, templateInfo, templateLibrary,
+  TWO_ONE_TWO_LABEL,
 } from "../src/cv/formationTemplates";
+import { regularizeFormation, shapeLabelOf, withShapeOfDancers } from "../src/cv/formationShape";
+import { displayFormationName, displayShapeLabel } from "../src/i18n/displayNames";
+import { setTxLocale } from "../src/i18n/tx";
+import type { Formation } from "../src/types/formation";
 import { noisyTemplate, representativeTemplates, sameGeometry, scatter, seededRandom } from "../tools/replay/templateSynthetic";
 
 const sorted = (points: Array<{ x: number; y: number }>) => [...points].sort((a, b) => b.y - a.y || a.x - b.x).map((p) => [p.x, p.y]);
 
 test("规格：前 3 后 2 前排 26 / 50 / 74、后排 38 / 62 正好在前排空隙；两排 y = 61 / 39", () => {
   assert.deepEqual(sorted(generateTemplate("rows-3-2", 5)!), [[26, 61], [50, 61], [74, 61], [38, 39], [62, 39]]);
-  // 2-1-2：前后两人同宽，中间一人在中线。
-  assert.deepEqual(sorted(generateTemplate("rows-2-1-2", 5)!), [[36, 68], [64, 68], [50, 50], [36, 32], [64, 32]]);
+  // D2：2-1-2 改为前后错开（outer 前宽后窄 / inner 前窄后宽），旧编号 rows-2-1-2 兼容按 outer 画。
+  assert.deepEqual(sorted(generateTemplate("rows-2-1-2-outer", 5)!), [[26, 68], [74, 68], [50, 50], [38, 32], [62, 32]]);
+  assert.deepEqual(sorted(generateTemplate("rows-2-1-2-inner", 5)!), [[38, 68], [62, 68], [50, 50], [26, 32], [74, 32]]);
+  assert.deepEqual(sorted(generateTemplate("rows-2-1-2", 5)!), [[26, 68], [74, 68], [50, 50], [38, 32], [62, 32]]);
   // 一排：5 人步距 17；≥6 人铺满 [8, 92]。
   assert.deepEqual(generateTemplate("row-5", 5)!.map((p) => p.x), [16, 33, 50, 67, 84]);
   const fifteen = generateTemplate("row-15", 15)!.map((p) => p.x);
@@ -163,12 +170,28 @@ test("分排器的排结构作为先验：两种分法都给时，几何上更�
   const stepped = [{ x: 20, y: 50 }, { x: 35, y: 50 }, { x: 50, y: 59 }, { x: 65, y: 50 }, { x: 80, y: 50 }];
   assert.equal(matchTemplate(stepped).templateId, "row-5");
   assert.notEqual(matchTemplate(stepped, { sameRowDepthLimit: 8 }).templateId, "row-5");
-  // 几何上两可时（中间那位离前排 7、离后排 9），按分排器的结构：2-1-2。
+  // 几何上两可时（中间那位离前排 7、离后排 9，前宽后窄），按分排器的先验分别选前 3 后 2 或 2-1-2-outer。
   const ambiguous = [{ x: 26, y: 57 }, { x: 54, y: 50 }, { x: 44, y: 41 }, { x: 64, y: 41 }, { x: 79, y: 57 }];
-  assert.equal(matchTemplate(ambiguous).templateId, "rows-3-2");
-  assert.equal(matchTemplate(ambiguous, { rowPriors: [[2, 1, 2]] }).templateId, "rows-2-1-2");
+  assert.equal(matchTemplate(ambiguous, { rowPriors: [[3, 2]] }).templateId, "rows-3-2");
+  assert.equal(matchTemplate(ambiguous, { rowPriors: [[2, 1, 2]] }).templateId, "rows-2-1-2-outer");
+  // 审查第 2 轮 C3（S20）：不带先验时现在是 rows-2-1-2-outer（D2 以前是 rows-3-2）。这是 D2 有意改的：前排宽 53、后排宽 20，
+  // 中间那位明显在两排之间，正是前宽后窄的错开 2-1-2（tests/formationShape.test.ts「真机队形 3」同一种几何）。
+  // 核过主人认可的卡（未命名编舞(5) 1、4、6、7、8、11–14、17、18）没有因此从前三后二翻成 2-1-2；8 份手机文件里 D2 翻成 2-1-2 的
+  // 只有 test2 136.8 秒（用户亲口说过 138 秒是 2-1-2）和 Ditto 41–49 秒（看图认可），见 43-review-2-fix-result-C.md「C3」。
+  // 这一例正好压在分界上：中间那位离前排 7 格是 outer，6 格就是前 3 后 2（D2 以前分界在 8 / 9 格之间）。所以另取离分界远的点守两边。
+  assert.equal(matchTemplate(ambiguous).templateId, "rows-2-1-2-outer", "不带先验：D2 有意从前 3 后 2 改成前宽后窄的 2-1-2");
+  const middleAt = (y: number) => [{ x: 26, y: 57 }, { x: 54, y }, { x: 44, y: 41 }, { x: 64, y: 41 }, { x: 79, y: 57 }];
+  for (const y of [57, 56, 55, 54, 53]) {
+    assert.equal(matchTemplate(middleAt(y)).templateId, "rows-3-2", `中间那位离前排 ${57 - y} 格：真正的前 3 后 2，D2 没误伤`);
+  }
+  for (const y of [48, 47]) {
+    assert.equal(matchTemplate(middleAt(y)).templateId, "rows-2-1-2-outer", `中间那位离前排 ${57 - y} 格：前宽后窄的 2-1-2`);
+  }
   assert.equal(templateInfo("rows-3-2")!.label, "前 3 后 2");
-  assert.equal(templateInfo("rows-2-1-2")!.label, "2-1-2");
+  // 审查第 2 轮 C1：主人原话「19 号叫"2-1-2（前后错开）"」，两种错开和旧编号都叫这个名字。
+  assert.equal(templateInfo("rows-2-1-2-outer")!.label, "2-1-2（前后错开）");
+  assert.equal(templateInfo("rows-2-1-2-inner")!.label, "2-1-2（前后错开）");
+  assert.equal(templateInfo("rows-2-1-2")!.label, "2-1-2（前后错开）");
   assert.equal(templateInfo("grid-3x2")!.label, "方阵");
   assert.equal(templateInfo("triangle-1-2")!.label, "三角形");
   assert.equal(templateInfo("v-5")!.shape, "v");
@@ -183,4 +206,88 @@ test("少于 2 人、坐标无效时判不出（free，confident = false）", ()
   assert.equal(matchTemplate([{ x: Number.NaN, y: 1 }, { x: 2, y: 3 }]).templateId, "free");
   // 两个人前后左右都错开：不当斜线（留自由队形）。
   assert.equal(matchTemplate([{ x: 30, y: 20 }, { x: 70, y: 80 }]).confident, false);
+});
+
+// ── 审查第 2 轮 C1：2-1-2 的名字按主人原话「19 号叫"2-1-2（前后错开）"」──
+
+test("审查 2-C1：2-1-2 叫「2-1-2（前后错开）」（英文 2-1-2 (staggered)），只改 2-1-2、别的形状名字不动", () => {
+  assert.equal(TWO_ONE_TWO_LABEL, "2-1-2（前后错开）");
+  assert.equal(describeRowCounts([2, 1, 2]), "2-1-2（前后错开）");
+  assert.equal(describeRowCounts([5]), "一排");
+  assert.equal(describeRowCounts([3, 2]), "前 3 后 2");
+  assert.equal(describeRowCounts([2, 3, 2]), "2-3-2");
+  assert.equal(describeRowCounts([1, 2, 2]), "1-2-2");
+  assert.equal(describeRowCounts([3, 3, 3]), "3-3-3");
+  // 模板库里只有 2-1-2 那两种带「前后错开」；别的模板名字里都没有。
+  for (let n = 2; n <= 15; n += 1) {
+    for (const id of templateLibrary(n)) {
+      const label = templateInfo(id, n)!.label;
+      assert.equal(label === TWO_ONE_TWO_LABEL, /^rows-2-1-2-(outer|inner)$/.test(id), `${id}: ${label}`);
+      assert.ok(!label.includes("前后错开") || label === TWO_ONE_TWO_LABEL, `${id}: ${label}`);
+    }
+  }
+  // 归整（队形卡片、复核页的名字「队形 N · …」由它而来）、旧数据的形状名都用新名字。
+  const outer = generateTemplate("rows-2-1-2-outer", 5)!.map((p, i) => ({ id: i + 1, x: p.x, y: p.y }));
+  assert.equal(regularizeFormation(outer).label, "2-1-2（前后错开）");
+  assert.equal(shapeLabelOf({ templateId: "rows-2-1-2" }), "2-1-2（前后错开）", "旧编号 rows-2-1-2 同样显示");
+  assert.equal(shapeLabelOf({ shape: "rows", shapeRows: [2, 1, 2] }), "2-1-2（前后错开）", "更旧的没有模板编号的项目");
+  // 英文界面。C1 以前存进项目的「队形 3 · 2-1-2」显示时也换成新名字（收尾 F5，见下一条）。
+  setTxLocale("en");
+  try {
+    assert.equal(displayShapeLabel("2-1-2（前后错开）"), "2-1-2 (staggered)");
+    assert.equal(displayFormationName("队形 19 · 2-1-2（前后错开）"), "Formation 19 · 2-1-2 (staggered)");
+    assert.equal(displayFormationName("新队形 3:05 · 2-1-2（前后错开）"), "New formation 3:05 · 2-1-2 (staggered)");
+    assert.equal(displayFormationName("队形 3 · 2-1-2"), "Formation 3 · 2-1-2 (staggered)");
+  } finally {
+    setTxLocale("zh");
+  }
+  assert.equal(displayFormationName("队形 19 · 2-1-2（前后错开）"), "队形 19 · 2-1-2（前后错开）");
+});
+
+test("收尾 F5：旧项目里存着的自动名「队形 N · 2-1-2」显示时换成「2-1-2（前后错开）」——只换自动名后缀，存着的名字和用户起的名字不动", () => {
+  assert.equal(LEGACY_TWO_ONE_TWO_LABEL, "2-1-2");
+  // 中文界面：自动名、新加的队形、副本都换后缀。
+  assert.equal(displayFormationName("队形 19 · 2-1-2"), "队形 19 · 2-1-2（前后错开）");
+  assert.equal(displayFormationName("新队形 3:05 · 2-1-2"), "新队形 3:05 · 2-1-2（前后错开）");
+  assert.equal(displayFormationName("队形 19 · 2-1-2 (副本)"), "队形 19 · 2-1-2（前后错开） (副本)");
+  // 别的自动名、没有后缀的、用户自己起的名字原样（包括名字里带 2-1-2 但不是自动名后缀的）。
+  for (const name of ["队形 3 · 前 3 后 2", "队形 3 · 2-3-2", "队形 4", "新队形 3:05", "2-1-2", "我的 2-1-2", "队形 3 · 2-1-2 变体", "副歌 · 2-1-2"]) {
+    assert.equal(displayFormationName(name), name, name);
+  }
+  // 存着的名字不改写：显示是现算的。
+  const stored = { name: "队形 19 · 2-1-2" };
+  displayFormationName(stored.name);
+  assert.equal(stored.name, "队形 19 · 2-1-2");
+  setTxLocale("en");
+  try {
+    assert.equal(displayFormationName("队形 19 · 2-1-2"), "Formation 19 · 2-1-2 (staggered)");
+    assert.equal(displayFormationName("新队形 3:05 · 2-1-2"), "New formation 3:05 · 2-1-2 (staggered)");
+    assert.equal(displayFormationName("队形 19 · 2-1-2 (副本)"), "Formation 19 · 2-1-2 (staggered) (copy)");
+    assert.equal(displayFormationName("我的 2-1-2"), "我的 2-1-2");
+  } finally {
+    setTxLocale("zh");
+  }
+});
+
+test("审查 2-C1：改站位时自动名跟着换——新名字、C1 以前存的「· 2-1-2」都认作自动名；用户改过的名字不动", () => {
+  const outerSpots = generateTemplate("rows-2-1-2-outer", 5)!.map((p, i) => ({ id: i + 1, name: String(i + 1), x: p.x, y: p.y }));
+  const line = outerSpots.map((d, i) => ({ ...d, x: 16 + i * 17, y: 50 }));
+  const base = (name: string, extra: Partial<Formation>): Formation => ({
+    formationId: "f", name, videoTime: 1, isAIGenerated: true, isManuallyEdited: false, dancers: outerSpots, ...extra,
+  });
+  // 一排 → 2-1-2：后缀换成新名字。
+  const fromLine = withShapeOfDancers(base("队形 3 · 一排", { dancers: line, shape: "row", shapeRows: [5], templateId: "row-5" }), outerSpots);
+  assert.equal(fromLine.name, "队形 3 · 2-1-2（前后错开）");
+  assert.equal(fromLine.templateId, "rows-2-1-2-outer");
+  // 新名字 → 一排。
+  assert.equal(withShapeOfDancers(base("队形 19 · 2-1-2（前后错开）", { shape: "rows", shapeRows: [2, 1, 2], templateId: "rows-2-1-2-outer" }), line).name,
+    "队形 19 · 一排");
+  // C1 以前存的名字（旧编号 rows-2-1-2 / 新编号 / 没有编号）→ 一排：仍认作自动名，跟着换。
+  for (const templateId of ["rows-2-1-2", "rows-2-1-2-outer", undefined]) {
+    const legacy = base("队形 19 · 2-1-2", { shape: "rows", shapeRows: [2, 1, 2], ...(templateId ? { templateId } : {}) });
+    assert.equal(withShapeOfDancers(legacy, line).name, "队形 19 · 一排", `旧名字（${templateId}）`);
+  }
+  // 用户自己改的名字不动。
+  assert.equal(withShapeOfDancers(base("副歌 · 我的 2-1-2", { shape: "rows", shapeRows: [2, 1, 2], templateId: "rows-2-1-2-outer" }), line).name,
+    "副歌 · 我的 2-1-2");
 });

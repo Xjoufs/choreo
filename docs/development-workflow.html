@@ -239,6 +239,15 @@ npm.cmd run test:verification-runner</code></pre>
     <section id="latest" aria-labelledby="latest-heading">
       <h2 id="latest-heading"><span>07</span>最新验证记录</h2>
 
+      <h3>2026-12-18 · 编号第 1 步返工</h3>
+      <p>同一批 1159 题完成四模型全因子消融。保留的单独标定逐题排名持平，开发组全帧比计划 C 少认对 6 格、多漏 5 格，候选默认关闭。TypeScript、1106 项测试和固定流程 7 项通过；两条冻结回放分别 40/40 文件一致。浏览器与 iPhone 未验证。<a href="../.workflow/identity-redesign/31-backend-result.md">返工报告与逐题证据</a> · <a href="../.tmp-tests/verification/2026-12-18T06-28-28-769Z-workflow-38230362/report.json">工作流报告</a></p>
+
+      <h3>2026-12-18 · 外观分段原型候选</h3>
+      <p>基于 ac8afdf6 的工作树。TypeScript、1105 项测试和固定流程 7 项通过。无特征及关闭候选的回放分别 40/40 文件一致。开发组全帧比少截图多错 4 格，四模型区分力目标未达成，实验开关默认关闭。浏览器与 iPhone 未验证。<a href="../.workflow/identity-redesign/31-backend-result.md">完整评测与回归清单</a> · <a href="../.tmp-tests/verification/2026-12-18T06-19-34-690Z-workflow-a482fb55/report.json">工作流报告</a></p>
+
+      <h3>2026-12-18 · 编号窗口查找与异常外观特征</h3>
+      <p>opus/hci-fixes，基于 ac8afdf6 的工作树。TypeScript 通过，1101 项测试通过，0 失败、0 跳过。固定流程 7 项通过。20 段无特征回放与冻结输出一致，x0.25 的 20 次扰动已记录。浏览器与 iPhone 未验证。<a href="../.workflow/identity-redesign/31-backend-result.md">结果与逐段证据</a> · <a href="../.tmp-tests/verification/2026-12-18T06-06-24-579Z-workflow-d88c94ec/report.json">工作流报告</a></p>
+
 <!-- record:2026-11-28-hci-fixes -->
       <h3>2026-11-28 · 真机交互问题修复 4 批（分支 opus/hci-fixes，基于 PR 16 的 3128019d）</h3>
       <p>时间：2026-11-28。范围：按已拍板的方案与设计稿修 40 余条交互问题——深色外观与安全区、填人数页内卡片、分析时保持亮屏（ChoreoPoseModule.swift 新增 setIdleTimerDisabled）、切后台被打断提示、返回 / 取消分析 / 取消点名确认、点名页改人数、选视频异步拷贝与统一失败弹框、校准撤销、全 App 统一倍速键、编辑页放大平移与键盘收起、同步页小屏菜单与原地重新关联、44pt 触控与 12pt 字号下限、存储改为每个作品一个键（v1→v2 全有或全无迁移）、全局单一自动保存与孤儿视频清理、示例只看不存、app.json 声明 .dance 文档类型并用 +native-intent 接收外部打开。两轮代码审查意见已全部处理。</p>
@@ -771,6 +780,16 @@ npm.cmd run test:verification-runner</code></pre>
         <li><strong>尚未验证：</strong>没有新 EAS 构建 / 上传，手机已安装版未变；首帧静止、切页无声、点击 OK 后退出、编辑器手感均需真机复测。没有崩溃日志，不能声称闪退已修。原生跟踪仍是阻断项，下一步检查跟踪采样连续性，不靠降置信阈值制造成功。</li>
       </ul>
       <!-- LATEST_VERIFICATION_START: update only from actual command and UI/device evidence. -->
+      <h3>2026-12-18 · 缺号补卡站定返工</h3>
+      <p>20 段重放，原有 250 张全字段逐张保持，补卡 48 → 38。上次画面核对判错的 10 个时段去掉 6 个，原判基本对的时段去掉 4 个。studio-13 仍命中 9/18，误出 0。代表帧已重新选择，实际新错率、浏览器、真机均未验证。类型检查通过，全量测试 1108 项通过、0 跳过，工作流通过。<a href="../.workflow/cards-snap/31-backend-result-2.md">算法与逐卡对照</a>，<a href="../.tmp-tests/verification/2026-12-18T09-39-46-105Z-workflow-8e37ca45/report.json">工作流报告</a>。</p>
+      <h3>2026-12-18 · 编号实验收尾，产品恢复 E</h3>
+      <p>已撤除外观实验代码与开关，保留第 0 步两处输入处理修复。指定范围 24 个产品源码文件及身份回归测试文件与第 0 步指纹一致。无特征与 x0.25 计划 C 各 20 段回放，共 80 个输出与对应冻结基线一致。类型检查通过，1101 项测试通过、0 失败、0 跳过。固定工作流最终 7 项通过，源码指纹稳定；浏览器和 iPhone 未验证。<a href="../.workflow/identity-redesign/31-backend-result.md">收尾记录</a> · <a href="../.tmp-tests/verification/2026-12-18T08-37-14-813Z-workflow-cf55e555/report.json">工作流证据</a></p>
+      <h3>2026-12-18 · 跟踪为主的交叉检验</h3>
+      <p>最终实验未超过 E，保留 E。开发组 20 次扰动的错认 7.35、对调 5.35、认对 752.75、漏号 56.15 均与 E 持平。20 段名义回放逐框编号无变化。类型检查通过，1112 项测试全过、0 跳过；浏览器和 iPhone 未验证。<a href="../.workflow/identity-redesign/31-backend-result.md">分布和逐窗证据</a> · <a href="../.tmp-tests/verification/2026-12-18T08-26-31-945Z-workflow-ff76b300/report.json">固定工作流报告</a></p>
+      <h3>2026-12-18 · 整体分配保覆盖返工</h3>
+      <p>实验验收未通过，默认关闭。开发组 20 次扰动中，漏号 58.35、认对 753.35 达标；错认 9.00、对调 8.00 未达标。无特征和关闭实验各 40 个冻结文件通过对拍。类型检查通过，npm test 1110 项全过、0 跳过。浏览器和 iPhone 未验证。<a href="../.workflow/identity-redesign/31-backend-result.md">逐窗记录</a> · <a href="../.tmp-tests/verification/2026-12-18T07-19-05-203Z-workflow-be7a2997/report.json">固定工作流报告</a></p>
+      <h3>2026-12-18 · 并框原子段整体分配实验</h3>
+      <p>本地类型检查通过，npm test 共 1108 项通过、0 失败、0 跳过。固定工作流 7 项通过，执行前后源码指纹一致。开发组 20 次扰动错认 / 对调均值 5.05 / 4.40，漏号均值从 56.15 增至 134.25。开关默认关闭。无特征 20 段回放与冻结基线一致；浏览器、iPhone 未验证。<a href="../.workflow/identity-redesign/31-backend-result.md">分组分布和逐窗复核</a> · <a href="../.tmp-tests/verification/2026-12-18T07-06-30-189Z-workflow-29ab20df/report.json">工作流证据</a></p>
       <h3>2026-10-20 · studio-10 可见交换 / 报警校准与 studio-06 检测诊断</h3>
       <p><strong>目标未通过。</strong>逐次读取22处事件的原始画面及setup参照：缺深弯腰图库样本2次、真值身份不连续17次、当前基线已不复现3次。仅在隔离候选修改 <code>CONFIG.verified_gallery_samples / build_galleries</code>，加入一个已目视确认的姿态样本。真实 BASELINE / MODIFIED / ROLLBACK 全片 IDSW 为55 / 53 / 55，原事件仍计分数19 / 17 / 19；固定窗口所有编号为29 / 27 / 29。冻结v2未改，不把真值争议删除后宣称达标。</p>
       <p>冻结589项报警分数后用v2选择阈值 <code>&gt;=17.738095238095</code>，必须复核445项、可选144项，覆盖冻结v2计分事件55/55，包含84.2秒2号；149.33项/分钟、采样保持口径覆盖94.30%，仍超过50项。缺失输出跨度只是物理遮挡时长代理。留出60-120秒测试漏84.2秒，泛化未验证；本阈值对应55次旧候选，不冒充新53次候选结果。</p>

@@ -15,12 +15,14 @@ import { regularizeFormation } from "../src/cv/formationShape";
 import {
   generateTemplate,
   MAX_TEMPLATE_PEOPLE,
+  siblingTemplateId,
   templateInfo,
   templateLibrary,
+  templateVariantLabel,
 } from "../src/cv/formationTemplates";
 import type { Formation, FormationDancer } from "../src/types/formation";
 import { getDepthLayerForStageY } from "../src/utils/depthUncertainty";
-import { scatter, seededRandom } from "../tools/replay/templateSynthetic";
+import { noisyTemplate, scatter, seededRandom } from "../tools/replay/templateSynthetic";
 
 function makeDancers(points: ReadonlyArray<{ x: number; y: number }>, startId = 1): FormationDancer[] {
   return points.map((p, index) => ({
@@ -877,4 +879,99 @@ test("坐标不是有限数时不重排", () => {
   assert.deepEqual(refitAfterRemove(broken, [2]), []);
   const infinite = makeDancers([{ x: 20, y: Number.POSITIVE_INFINITY }, { x: 40, y: 30 }, { x: 60, y: 30 }]);
   assert.deepEqual(rearrangeOptions(infinite), []);
+});
+
+// ── 审查第 2 轮 C2（S10）：换一种摆法能换到另一种 2-1-2 / 另一种错开 ──
+
+test("审查 2-C2：姊妹变体（2-1-2 前宽后窄 ↔ 前窄后宽、错开 -l ↔ -r）的编号和区分说法", () => {
+  assert.equal(siblingTemplateId("rows-2-1-2-outer"), "rows-2-1-2-inner");
+  assert.equal(siblingTemplateId("rows-2-1-2-inner"), "rows-2-1-2-outer");
+  assert.equal(siblingTemplateId("rows-2-1-2"), "rows-2-1-2-inner", "旧编号按 outer 算");
+  assert.equal(siblingTemplateId("rows-3-3-stagger-l"), "rows-3-3-stagger-r");
+  assert.equal(siblingTemplateId("rows-3-3-3-stagger-r"), "rows-3-3-3-stagger-l");
+  for (const id of ["rows-3-2", "rows-2-3-wide", "grid-3x2", "row-5", "triangle-1-2", "v-5", "free"]) {
+    assert.equal(siblingTemplateId(id), undefined, id);
+    assert.equal(templateVariantLabel(id), undefined, id);
+  }
+  assert.equal(templateVariantLabel("rows-2-1-2-outer"), "前宽后窄");
+  assert.equal(templateVariantLabel("rows-2-1-2"), "前宽后窄");
+  assert.equal(templateVariantLabel("rows-2-1-2-inner"), "前窄后宽");
+  assert.equal(templateVariantLabel("rows-2-2-stagger-l"), "前排偏左");
+  assert.equal(templateVariantLabel("rows-4-4-stagger-r"), "前排偏右");
+  // 「前排偏左」：前排比后排靠左（x 小）。
+  const left = generateTemplate("rows-3-3-stagger-l", 6)!;
+  const meanX = (pts: ReadonlyArray<{ x: number; y: number }>) => pts.reduce((sum, p) => sum + p.x, 0) / pts.length;
+  assert.ok(meanX(left.filter((p) => p.y > 50)) < meanX(left.filter((p) => p.y < 50)));
+});
+
+test("审查 2-C2：2-1-2 前宽后窄点「换一种摆法」能换到前窄后宽（反过来也行），固定占最后一个名额，前面的候选不变", () => {
+  for (const [id, other, variant] of [
+    ["rows-2-1-2-outer", "rows-2-1-2-inner", "前窄后宽"],
+    ["rows-2-1-2-inner", "rows-2-1-2-outer", "前宽后窄"],
+    ["rows-2-1-2", "rows-2-1-2-inner", "前窄后宽"],
+  ] as const) {
+    const dancers = makeTemplateDancers(id, 5);
+    const opts = rearrangeOptions(dancers);
+    assert.equal(opts.length, 3, id);
+    assertDistinctOptions(opts, `C2 ${id}`);
+    const sibling = opts[2];
+    assert.equal(sibling.templateId, other, `${id}: ${opts.map((o) => o.templateId).join(" / ")}`);
+    assert.equal(sibling.label, "2-1-2（前后错开）");
+    assert.equal(sibling.variant, variant);
+    // 前面两个和原来一样（点「换一种摆法」先换上的仍是第一个）。
+    assert.deepEqual(opts.slice(0, 2).map((o) => o.templateId),
+      id.endsWith("inner") ? ["rows-2-3", "rows-3-2-wide"] : ["rows-3-2", "rows-2-3-wide"]);
+    // 站位：每人留在原来那一排、同一排左右顺序不变，前后两排左右交错着换位（前排两人往里 / 往外，后排反过来）。
+    assertValidOptionGeometry(sibling, dancers, `C2 ${id}`, true);
+    const byId = new Map(sibling.dancers.map((d) => [d.id, d]));
+    for (const a of dancers) {
+      for (const b of dancers) {
+        if (a.y - b.y >= 8) assert.ok(byId.get(a.id)!.y > byId.get(b.id)!.y, `${id}: ${a.id} 号仍在 ${b.id} 号前面`);
+        if (Math.abs(a.y - b.y) < 0.5 && a.x - b.x >= 5) assert.ok(byId.get(a.id)!.x > byId.get(b.id)!.x, `${id}: 同排左右不翻`);
+      }
+    }
+    const width = (pts: ReadonlyArray<{ x: number; y: number }>, front: boolean) => {
+      const row = pts.filter((p) => (front ? p.y > 55 : p.y < 45)).map((p) => p.x);
+      return Math.max(...row) - Math.min(...row);
+    };
+    assert.equal(width(sibling.dancers, true) > width(sibling.dancers, false), variant === "前宽后窄", `${id}: ${variant}`);
+  }
+});
+
+test("审查 2-C2：每排人数相同的错开（-l ↔ -r）同样换得到；标准站位和加噪站位认成自身时都给得出姊妹变体", () => {
+  for (const [id, n] of [["rows-3-3-stagger-l", 6], ["rows-3-3-stagger-r", 6], ["rows-2-2-stagger-l", 4], ["rows-4-4-stagger-r", 8], ["rows-3-3-3-stagger-l", 9]] as const) {
+    const opts = rearrangeOptions(makeTemplateDancers(id, n));
+    const sibling = opts.find((o) => o.templateId === siblingTemplateId(id));
+    assert.ok(sibling, `${id}: ${opts.map((o) => o.templateId).join(" / ")}`);
+    assert.equal(sibling!.variant, id.endsWith("-l") ? "前排偏右" : "前排偏左");
+    assert.equal(opts.indexOf(sibling!), opts.length - 1, "固定排在最后");
+  }
+  // 加噪（整体缩放、前后压扁、梯形、抖动、一人丢失）：认成 2-1-2 / 错开自身的，都给得出姊妹变体。
+  // 只去掉同名过滤、仍用全局左右顺序约束时一个都给不出；姊妹变体按总位移最小配对时，前后压扁的错开约 1/4 会让两排对调而给不出。
+  for (const [id, n] of [["rows-2-1-2-outer", 5], ["rows-2-1-2-inner", 5], ["rows-3-3-stagger-l", 6], ["rows-2-2-stagger-r", 4]] as const) {
+    const random = seededRandom(20261214);
+    let recognised = 0;
+    for (let k = 0; k < 120; k += 1) {
+      const dancers = makeDancers(noisyTemplate(id, n, random).points);
+      if (regularizeFormation(dancers.map((d) => ({ ...d }))).templateId !== id) continue;
+      recognised += 1;
+      const opts = rearrangeOptions(dancers);
+      assert.ok(opts.some((o) => o.templateId === siblingTemplateId(id)), `${id} #${k}: ${opts.map((o) => o.templateId).join(" / ")}`);
+    }
+    assert.ok(recognised >= 80, `${id}: 认成自身 ${recognised}`);
+  }
+});
+
+test("审查 2-C2：别的形状不受影响——没有姊妹变体的不留名额、候选不带区分说法；增减人出的 2-1-2 也带区分说法", () => {
+  for (const [id, n] of [["row-5", 5], ["rows-3-2", 5], ["grid-3x2", 6], ["v-6", 6]] as const) {
+    const opts = rearrangeOptions(makeTemplateDancers(id, n));
+    for (const o of opts) assert.equal(o.variant, o.templateId ? templateVariantLabel(o.templateId) : undefined, `${id}: ${o.key}`);
+    assert.equal(siblingTemplateId(id), undefined, id);
+    assert.equal(opts.length, 3, `${id}: 没有姊妹变体，三个名额照旧`);
+  }
+  const sixGrid = makeTemplateDancers("grid-2x3", 6);
+  const middleId = sixGrid.find((d) => d.y === 50)!.id;
+  const fromSix = refitAfterRemove(sixGrid, [middleId]);
+  assert.ok(fromSix[0].templateId?.startsWith("rows-2-1-2-"));
+  assert.equal(fromSix[0].variant, templateVariantLabel(fromSix[0].templateId!));
 });

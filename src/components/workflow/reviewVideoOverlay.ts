@@ -37,7 +37,8 @@ export function buildReviewVideoLabels(input: {
 
   const dancerByTrack = new Map(
     input.dancers.flatMap((dancer) =>
-      dancer.trackId ? [[dancer.trackId, dancer.id] as const] : [],
+      // "?"位的 id 只是占位，不能贴到画面上（cards-snap 设计稿第六节）。
+      dancer.trackId && !dancer.unidentified ? [[dancer.trackId, dancer.id] as const] : [],
     ),
   );
   const labels = frame.persons.flatMap((person): ReviewVideoLabel[] => {

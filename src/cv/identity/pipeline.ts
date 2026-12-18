@@ -2,10 +2,12 @@
 // click labels -> seeded stitching -> run_combo -> consistency cuts -> rerun
 // (+ 2026-11-30: split at crowding events and run once more when the first pass has same-number clashes).
 
-import { buildSparseHistograms, calibrate } from "./appearance";
+import { buildSparseHistograms, calibrate, shotGrades } from "./appearance";
 import type { AppearanceContext } from "./appearance";
 import { labelAnchor, nearestFramePos } from "./anchors";
 import type { AnchorInfo, AnchorPoint, PropagationGate } from "./anchors";
+import type { VetoOutcome } from "./atoms";
+import { buildAtoms } from "./atoms";
 import { CUT_DEFAULTS, consistencyCutsSteps, drain, runComboSteps } from "./combo";
 import type { ComboResult, CutCheck, CutParams, CutRecord } from "./combo";
 import type { AssignmentOptions } from "./ilp";
@@ -48,6 +50,29 @@ export function prepareVideo(
   return video;
 }
 
+/**
+ * 统一分段（2026-12-17 派活单 E）：外观那份 video 换上主模型跟踪器的跟踪段和并框事件，一遍解完。
+ * 两份 video 必须来自同一批检测（帧数、检测数、每个检测的帧位置和原始下标都相同），否则返回 null。
+ * 标定用同一批有外观的框在主模型的跟踪段上重算（标定必须和样本同口径）。
+ */
+export function unifyVideo(main: IdentityVideo, appearance: IdentityVideo): IdentityVideo | null {
+  if (main.frameCount !== appearance.frameCount || main.detectionCount !== appearance.detectionCount) return null;
+  for (let g = 0; g < main.detectionCount; g += 1) {
+    if (main.detPos[g] !== appearance.detPos[g] || main.detRawIndex[g] !== appearance.detRawIndex[g]) return null;
+  }
+  const params: IdentityParams = { ...main.params };
+  if (appearance.params.appearance !== undefined) params.appearance = appearance.params.appearance;
+  const graded = { ...appearance, shotGrade: shotGrades(main, buildAtoms(main, []).atoms) };
+  return {
+    ...graded,
+    params,
+    tracklets: main.tracklets,
+    trackletOf: main.trackletOf,
+    mergeEvents: main.mergeEvents,
+    calibration: calibrate(graded, main.tracklets, params),
+  };
+}
+
 export interface AnchorClickSet {
   pts: number;
   points: AnchorPoint[];
@@ -80,6 +105,9 @@ export interface FrozenOptions {
    * false = 只跑一遍（与 2026-11-30 之前相同）。没有并框事件（保守 / 颜色模式）时本来就只跑一遍。
    */
   splitOnConflict?: boolean;
+  /** 传给 stitch：false = 拼接只按动作（派活单 E 的统一分段用）。不传 = 原样。 */
+  stitchAppearance?: boolean;
+  rosterEvidence?: boolean;
 }
 
 export interface FrozenResult {
@@ -105,6 +133,9 @@ export interface FrozenResult {
   splitEvents: TrackMergeEvent[];
   /** 跑了几遍（1 或 2） */
   passes: number;
+  /** 特征路径的原子段否决结果（派活单 E，见 featurePath.ts / atoms.ts）；别的路径没有 */
+  veto?: VetoOutcome;
+  rosterSupport?: Int32Array;
 }
 
 export function runFrozen(
@@ -117,6 +148,25 @@ export function runFrozen(
 }
 
 type PassResult = Omit<FrozenResult, "tracklets" | "trackletOf" | "mergeEvents" | "splitEvents" | "passes">;
+
+/** A fully and unambiguously named frame supplies negative evidence for its other strong boxes. */
+export function excludeUnnamedChains(video: IdentityVideo, set: TrackSet, anchors: AnchorInfo[], K: number): TrackSet {
+  const positive = new Set<number>();
+  const negative = new Set<number>();
+  for (const a of anchors) {
+    const picked = new Set(a.labels.map(([g]) => g));
+    for (const g of picked) positive.add(set.trackOf[g]);
+    if (a.pos < 0 || picked.size !== K) continue;
+    for (let g = video.frameStart[a.pos]; g < video.frameStart[a.pos + 1]; g += 1) {
+      const chain = set.trackOf[g];
+      if (chain >= 0 && !picked.has(g) && video.clean[g]) negative.add(chain);
+    }
+  }
+  for (const chain of positive) negative.delete(chain);
+  if (!negative.size) return set;
+  const tracks = set.tracks.filter((_, i) => !negative.has(i));
+  return chainTrackSet(tracks, tracks.map((_, i) => [i]), video.detectionCount);
+}
 
 function* runPass(
   video: IdentityVideo,
@@ -136,10 +186,29 @@ function* runPass(
   for (const anchor of anchors) for (const [det, dancer] of anchor.labels) selections.push({ dancer, det });
   const { seeds, missing } = mapSeeds(ctx, trackletOf, selections);
   yield;
-  const stitched = stitch(ctx, tracklets, seeds);
+  const stitched = options.stitchAppearance === undefined
+    ? stitch(ctx, tracklets, seeds)
+    : stitch(ctx, tracklets, seeds, { appearance: options.stitchAppearance });
   yield;
-  const chainSet = chainTrackSet(tracklets, stitched.chains, video.detectionCount);
-  const comboOptions = { gate: options.gate, ilp: options.ilp, keepProblems: options.keepProblems };
+  const stitchedSet = chainTrackSet(tracklets, stitched.chains, video.detectionCount);
+  const chainSet = options.rosterEvidence ? excludeUnnamedChains(video, stitchedSet, anchors, K) : stitchedSet;
+  let rosterSupport: Int32Array | undefined;
+  if (options.rosterEvidence && options.stitchAppearance === false && seeds.size) {
+    // Keep motion as the primary partition. Independently anchored appearance
+    // links are only a second opinion when two pieces compete for one ID.
+    const alternative = stitch(ctx, tracklets, seeds, { appearance: true });
+    const alternateSet = chainTrackSet(tracklets, alternative.chains, video.detectionCount);
+    rosterSupport = new Int32Array(video.detectionCount);
+    for (const refs of alternateSet.tracks) {
+      const ids = new Set(refs.map((g) => seeds.get(trackletOf[g]) ?? 0));
+      ids.delete(0);
+      if (ids.size === 1) {
+        const [id] = ids;
+        for (const g of refs) rosterSupport[g] = id;
+      }
+    }
+  }
+  const comboOptions = { gate: options.gate, ilp: options.ilp, keepProblems: options.keepProblems, rosterSupport };
   const base = yield* runComboSteps(video, chainSet, anchors, numbers, reclaim, video.medianHeight, comboOptions);
   yield;
   const cut = yield* consistencyCutsSteps(video, chainSet, base, numbers, video.medianHeight, options.cut || CUT_DEFAULTS);
@@ -161,6 +230,7 @@ function* runPass(
     cutChecked: cut.checked,
     finalSet: cut.cuts.length ? cut.trackSet : chainSet,
     final,
+    ...(rosterSupport ? { rosterSupport } : {}),
   };
 }
 

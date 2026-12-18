@@ -54,3 +54,19 @@ export function dancerAtPoint(
   }
   return best ? best.id : null;
 }
+
+/**
+ * 复核舞台上点到的是不是"?"位（没认出来的人，cards-snap 设计稿第六节）。
+ * locX / locY 是在舞台方框里的点（点），side 是方框边长；inset 是舞台 0 / 100 离方框边的画布单位。
+ * 只拿"?"位来比，点到有编号的人不算（复核舞台只读，只有"?"可点）。
+ */
+export function unidentifiedHitAt(
+  dancers: Array<{ id: number; x: number; y: number; unidentified?: boolean }>,
+  locX: number, locY: number, side: number, inset: number, dotRadius = 4,
+): boolean {
+  if (side <= 0) return false;
+  const scale = (100 - 2 * inset) / 100;
+  const x = ((locX / side) * 100 - inset) / scale;
+  const y = ((locY / side) * 100 - inset) / scale;
+  return dancerAtPoint(dancers.filter((dancer) => dancer.unidentified), x, y, side * scale, dotRadius) !== null;
+}

@@ -181,7 +181,7 @@ export function rebuildWithSwap(
 export function swapDancerPlacement(dancers: FormationDancer[], a: number, b: number): FormationDancer[] {
   const da = dancers.find((d) => d.id === a);
   const db = dancers.find((d) => d.id === b);
-  if (!da || !db) return dancers;
+  if (!da || !db || da.unidentified || db.unidentified) return dancers;
   const placement = (d: FormationDancer) => ({
     x: d.x, y: d.y, depthLayer: d.depthLayer, depthUncertain: d.depthUncertain,
     trackId: d.trackId, trackingState: d.trackingState, identityConfidence: d.identityConfidence,
@@ -225,7 +225,7 @@ export function swapReviewReasons(
  */
 export function swapInFormation(run: AutoFormationAnalysisRun, formationId: string, a: number, b: number): AutoFormationAnalysisRun {
   const formation = run.formations.find((item) => item.formationId === formationId);
-  if (a === b || !formation || !formation.dancers.some((d) => d.id === a) || !formation.dancers.some((d) => d.id === b)) return run;
+  if (a === b || !formation || !formation.dancers.some((d) => d.id === a && !d.unidentified) || !formation.dancers.some((d) => d.id === b && !d.unidentified)) return run;
   const segment = run.segments.find((item) => item.linkedFormationId === formationId);
   const frames = segment
     ? swapDancersFrom(run.frames, segment.startTime, a, b).map((frame, index) =>
@@ -322,13 +322,14 @@ export function withDancerLooks(formations: Formation[], current: Formation[]): 
   const looks = new Map<number, { name?: string; color?: string }>();
   for (const formation of current) {
     for (const dancer of formation.dancers) {
-      if (!looks.has(dancer.id) && (dancer.name !== undefined || dancer.color !== undefined)) {
+      if (!dancer.unidentified && !looks.has(dancer.id) && (dancer.name !== undefined || dancer.color !== undefined)) {
         looks.set(dancer.id, { name: dancer.name, color: dancer.color });
       }
     }
   }
   if (looks.size === 0) return formations;
   const withLook = (dancer: FormationDancer) => {
+    if (dancer.unidentified) return dancer;
     const look = looks.get(dancer.id);
     if (!look) return dancer;
     return { ...dancer, ...(look.name !== undefined ? { name: look.name } : {}), ...(look.color !== undefined ? { color: look.color } : {}) };
@@ -827,7 +828,7 @@ export function planMomentSave(
   const dancers = [
     ...made.formation.dancers.map((dancer) => {
       const before = previous.get(dancer.id);
-      return before ? { ...dancer, name: before.name, ...(before.color ? { color: before.color } : {}) } : dancer;
+      return before && !before.unidentified && !dancer.unidentified ? { ...dancer, name: before.name, ...(before.color ? { color: before.color } : {}) } : dancer;
     }),
     ...target.dancers.filter((dancer) => !fresh.has(dancer.id)),
   ];

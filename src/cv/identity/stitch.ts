@@ -91,12 +91,23 @@ export interface StitchResult {
   motionLinks: number;
 }
 
+export interface StitchOptions {
+  /**
+   * false = 拼接不看外观：不取边缘样本，所有候选的 z 都是 null，于是全部走运动预测接续
+   * （2026-12-17 派活单 E 的统一分段：链与不带外观的主模型完全相同，不随取到哪些截图而变）。
+   * 不传 / true = 原样（有外观 z 的候选只按外观接）。
+   */
+  appearance?: boolean;
+}
+
 /** t1_identity.stitch. */
 export function stitch(
   ctx: AppearanceContext,
   tracklets: Int32Array[],
   seeds: Map<number, number>,
+  options?: StitchOptions,
 ): StitchResult {
+  const useAppearance = options?.appearance !== false;
   const P = ctx.params;
   const { pts, detPos, bbox } = ctx;
   const n = tracklets.length;
@@ -146,17 +157,20 @@ export function stitch(
       const dy = (bbox[be + 1] + bbox[be + 3]) / 2.0 - (bbox[bs + 1] + bbox[bs + 3]) / 2.0;
       const dist = Math.sqrt(dx * dx + dy * dy);
       if (dist > (0.5 + 1.5 * gap) * height) continue;
-      let a = endCache.get(e);
-      if (!a) {
-        a = edgeSamples(e, true);
-        endCache.set(e, a);
+      let z: number | null = null;
+      if (useAppearance) {
+        let a = endCache.get(e);
+        if (!a) {
+          a = edgeSamples(e, true);
+          endCache.set(e, a);
+        }
+        let b = startCache.get(s);
+        if (!b) {
+          b = edgeSamples(s, false);
+          startCache.set(s, b);
+        }
+        z = zScore(ctx, a, b);
       }
-      let b = startCache.get(s);
-      if (!b) {
-        b = edgeSamples(s, false);
-        startCache.set(s, b);
-      }
-      const z = zScore(ctx, a, b);
       const score = (z !== null ? z : 0.0) - (0.1 * dist) / height;
       byE[e].push(cands.length);
       byS[s].push(cands.length);

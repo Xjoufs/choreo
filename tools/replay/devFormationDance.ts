@@ -28,7 +28,7 @@ function main(): void {
     const mainVideo = prepareIdentityVideo(frames, imageSize, { hz, colourCues: false, tracking: "auto" });
     const colourVideo = prepareIdentityVideo(frames, imageSize, { hz });
     const result = runIdentity(mainVideo, K, fixture.clicks as AnchorClicks[], { colourFallback: colourVideo });
-    const poseFrames = fillUnlabelledByElimination(buildIdentityPoseFrames(detection, result.labels, K, hz), K)
+    const poseFrames = fillUnlabelledByElimination(buildIdentityPoseFrames(detection, result.labels, K, hz), K, hz)
       .map((frame) => ({ ...frame, imageSize: frame.imageSize ?? imageSize }));
     const dance = {
       calibration: null,

@@ -12,14 +12,19 @@ import { tx } from "../i18n/tx";
  * 第一行候选摆法，第二行范围（只有增减人时有）和「完成」。不自动消失。
  */
 
-export function refitOptionLabel(option: { key: string; label: string }): string {
+/**
+ * 候选的名字。审查第 2 轮 C2：同名的两种摆法（2-1-2 的前宽后窄 / 前窄后宽、错开的前排偏左 / 偏右）把区分写在名字后面，
+ * 如「2-1-2（前后错开）· 前窄后宽」，不用序号；换摆法时另一种 2-1-2 和当前队形同名，也靠它分得出。
+ */
+export function refitOptionLabel(option: { key: string; label: string; variant?: string }): string {
   if (option.key === "keep-gap") return tx("留着空位");
   if (option.key === "free-even") return tx("重新排匀");
-  return displayShapeLabel(option.label);
+  const shape = displayShapeLabel(option.label);
+  return option.variant ? `${shape} · ${displayShapeLabel(option.variant)}` : shape;
 }
 
 /** 一排候选的名字；方向不同但同名的摆法（两种斜线、两种三角形）从第二个起加序号，免得出现两个一样的按钮。 */
-export function refitOptionLabels(options: ReadonlyArray<{ key: string; label: string }>): string[] {
+export function refitOptionLabels(options: ReadonlyArray<{ key: string; label: string; variant?: string }>): string[] {
   const seen = new Map<string, number>();
   return options.map((option) => {
     const label = refitOptionLabel(option);

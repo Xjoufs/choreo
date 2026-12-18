@@ -7,11 +7,18 @@
 
 /** 队形待确认的具体原因（遮挡 / 蹲伏弯腰），按种类汇总涉及的舞者编号。 */
 export interface FormationReviewReason {
+  unidentifiedCount?: number;
   /**
    * renumbered：编号在 time 秒被改过（对调 / 补点名），这个手动改过的队形没有跟着重算，请用户核对 dancerIds。
-   * shape：站位不太像常见的标准队形，按识别到的原样显示（形状待确认，优先级最低）。
+   * identity：这几个人在这段里有时没认准——没认出来、靠旧位置顶上，或者编号是排除法补的、挤成一团后推断的
+   * （审查第 2 轮 S7、S8：这些待确认原来不写原因）。只用来显示，不降配准权重、不参与合并挑胜者。
+   * shape：站位不太像常见的标准队形，按识别到的原样显示（形状待确认）。
+   * nearby：相邻几段合并成这一段时，并进来的段里这几个人被挡住或在蹲下，而显示的这一刻（胜者的代表时刻）他们没有这类问题
+   * （第 2 轮收尾 F4：原来把并进来的被挡 / 蹲下原样合并，复核页说「5 号当时在蹲下」，显示的却是 5 号站着那一刻的站位）。
+   * 只用来显示（「在前后几秒里被挡住或蹲下过」，不指具体时刻），不降配准权重、不参与合并挑胜者；优先级最低。
+   * occluded / posture 只记显示的这一刻（胜者自己）的人，配准按它们降权。
    */
-  kind: "occluded" | "posture" | "renumbered" | "shape";
+  kind: "occluded" | "posture" | "renumbered" | "identity" | "shape" | "nearby";
   dancerIds: number[];
   /** 是否存在整段找不到干净帧、只能用原始检测兜底的舞者（为 true 时不应表述为「按相邻时刻补的」）。 */
   whole?: boolean;
@@ -60,6 +67,7 @@ export type DancerDepthLayer = "back" | "middle" | "front";
 
 /** 队形中的单个舞者 */
 export interface FormationDancer {
+  unidentified?: boolean;
   id: number;
   name: string;              // 舞者名称/编号
   color?: string;            // 全曲统一显示颜色（#RRGGBB）

@@ -849,3 +849,78 @@ export function labelCoverage(labels: Array<{ pos: number; dancer: number }>, fr
   for (const set of perFrame.values()) total += Math.min(set.size, expectedPeople);
   return total / (expectedPeople * frameCount);
 }
+
+/** 片头或片尾连续无锚空窗超过这么多秒（且该区段存在可点画面）时，即使覆盖率达 85% 也建议再补点。 */
+export const EXTRA_NAMING_EDGE_GAP_S = 40;
+
+export interface ExtraNamingDecision {
+  suggest: boolean;
+  reason: "coverage" | "conflict" | "edge-gap" | null;
+  unanchoredHeadS: number;
+  unanchoredTailS: number;
+  unresolvedConflicts: number;
+}
+
+/**
+ * 决定一轮点名后是否建议用户再补点（2026-12-15 派活单 A）：
+ * 不再只看 85% 覆盖率——满足以下任一条即建议补点（调用方负责不超 MAX_ANCHORS）：
+ * 1. coverage < minCoverage（默认 0.85）；
+ * 2. 存在尚未被后续 15 秒内锚点确认过的同号矛盾事件（conflictEvents）；
+ * 3. 片头或片尾连续无锚空窗超过 edgeGapS（默认 40 秒）且该空窗内存在可点帧（非黑屏/离画）。
+ */
+export function shouldSuggestExtraNaming(
+  video: IdentityVideo,
+  expectedPeople: number,
+  chosen: number[],
+  coverage: number,
+  options?: {
+    minCoverage?: number;
+    conflictEvents?: ReadonlyArray<{ time: number }>;
+    edgeGapS?: number;
+    rejected?: number[];
+    minGapS?: number;
+  },
+): ExtraNamingDecision {
+  const minCoverage = options?.minCoverage ?? 0.85;
+  const edgeGapS = options?.edgeGapS ?? EXTRA_NAMING_EDGE_GAP_S;
+  const minGapS = options?.minGapS ?? ANCHOR_CHOICE_MIN_GAP_S;
+  const rejected = options?.rejected ?? [];
+  const conflicts = options?.conflictEvents ?? [];
+
+  const sortedChosen = [...chosen].sort((a, b) => a - b);
+  const startPts = video.frameCount > 0 ? video.pts[0] : 0;
+  const endPts = video.frameCount > 0 ? video.pts[video.frameCount - 1] : 0;
+  const unanchoredHeadS = sortedChosen.length > 0 ? Math.max(0, sortedChosen[0] - startPts) : Math.max(0, endPts - startPts);
+  const unanchoredTailS = sortedChosen.length > 0 ? Math.max(0, endPts - sortedChosen[sortedChosen.length - 1]) : 0;
+
+  let unresolvedConflicts = 0;
+  for (const event of conflicts) {
+    const covered = sortedChosen.some(
+      (c) => c >= event.time - 1e-6 && c <= event.time + AFTER_SEGMENT_SEARCH_S + 1e-6,
+    );
+    if (!covered) unresolvedConflicts += 1;
+  }
+
+  if (coverage < minCoverage) {
+    return { suggest: true, reason: "coverage", unanchoredHeadS, unanchoredTailS, unresolvedConflicts };
+  }
+  if (unresolvedConflicts > 0) {
+    return { suggest: true, reason: "conflict", unanchoredHeadS, unanchoredTailS, unresolvedConflicts };
+  }
+  if (sortedChosen.length > 0 && hasFullFrameData(video) && (unanchoredHeadS > edgeGapS + 1e-6 || unanchoredTailS > edgeGapS + 1e-6)) {
+    const first = sortedChosen[0];
+    const last = sortedChosen[sortedChosen.length - 1];
+    const hasClickableInEdge = anchorCandidateTimes(video).some((time) => {
+      const inHead = unanchoredHeadS > edgeGapS + 1e-6 && time <= first - minGapS + 1e-9;
+      const inTail = unanchoredTailS > edgeGapS + 1e-6 && time >= last + minGapS - 1e-9;
+      if (!inHead && !inTail) return false;
+      if (rejected.some((other) => Math.abs(other - time) < 1e-6)) return false;
+      const at = anchorBoxesAt(video, time);
+      return Boolean(at && at.boxes.length > 0 && assessBoxes(at.boxes.map((b) => b.bbox), expectedPeople).clickable);
+    });
+    if (hasClickableInEdge) {
+      return { suggest: true, reason: "edge-gap", unanchoredHeadS, unanchoredTailS, unresolvedConflicts };
+    }
+  }
+  return { suggest: false, reason: null, unanchoredHeadS, unanchoredTailS, unresolvedConflicts };
+}

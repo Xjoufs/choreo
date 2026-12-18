@@ -20,6 +20,11 @@ export interface VideoDetection {
   valid: [boolean, boolean, boolean] | null;
   /** 髋、膝、踝 6 个关键点（像素，分数 0–1）；原生包没导出时没有这个字段。 */
   keypoints?: NativePoseKeypoint[];
+  /**
+   * 外观特征向量（可选）。原生 detectVideo 不出这个字段；目前只有电脑端评测（tools/pose-eval/app_replay.ts
+   * 读 OSNet 旁路文件）会填。有它时认人外观改用特征余弦，见 src/cv/identity/appearance.ts。
+   */
+  embedding?: Float32Array;
 }
 
 export interface VideoDetectionFrame {
@@ -209,6 +214,8 @@ export function toIdentityFrames(result: VideoDetectionResult): IdentityRawFrame
       score: detection.score,
       hist: detection.hist,
       valid: detection.valid,
+      ...(detection.keypoints && detection.keypoints.length > 0 ? { keypoints: detection.keypoints } : {}),
+      ...(detection.embedding && detection.embedding.length > 0 ? { embedding: detection.embedding } : {}),
     })),
   }));
 }

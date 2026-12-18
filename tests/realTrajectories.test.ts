@@ -85,7 +85,9 @@ test("绕行弧线：中间的弯保留（中点偏离真值 ≤ 3 格），不�
   assert.ok(Math.abs(mid.y - 75) <= 3 && Math.abs(mid.x - 50) <= 3, `mid ${mid.x},${mid.y}`);
 });
 
-test("遮挡洞：0.5 秒平滑补、1.5 秒直线补（都标 filled），4 秒整段退回直线", () => {
+// 派活单 C（E3）改了这条：原来「4 秒整段退回直线」编码的是「洞 > 3 秒就退直线」。现在长洞照样补上（见 formationQualityOrderC
+// 的 E3 用例），只有看到的帧 < 35% 才退直线。下面这个 3–7.1 秒的洞只剩 34% 的帧看得到，所以仍退直线，断言的理由改成「看到的帧太少」。
+test("遮挡洞：0.5 秒平滑补、1.5 秒直线补（都标 filled）；4 秒的洞看到的帧只剩 34%（< 35%）整段退回直线", () => {
   const holed = (from: number, to: number) => (t: number) => (t > from && t < to ? null : straight(t));
   const short = scene([{ id: 1, at: holed(4, 4.5) }], { a: [dancer(1, 20, 50)], b: [dancer(1, 80, 50)] }).path(1)!;
   assert.equal(short.fallback, undefined);
@@ -142,7 +144,7 @@ test("端点与标准队形差 12 格：偏差沿整段线性分摊，端点零�
   assert.ok(Math.abs(samplePath(raw, 5).x - 50) < 1);
 });
 
-test("时间线：有轨迹时两个队形之间整段都是换位（没有空档），人按轨迹走；没有轨迹时和原来完全一样", () => {
+test("时间线（「完整路线」）：有轨迹时两个队形之间整段都是换位（没有空档），人按轨迹走；没有轨迹时和原来完全一样", () => {
   const arc = (t: number) => {
     const k = Math.max(0, Math.min(1, (t - 2) / 6));
     return { x: 20 + 60 * k, y: 50 + 25 * Math.sin(Math.PI * k) };
@@ -151,10 +153,13 @@ test("时间线：有轨迹时两个队形之间整段都是换位（没有空�
   const timeline = buildFormationTimeline(formations, run.segments);
   const plain = timelineSegments(timeline, 10);
   assert.deepEqual(plain.map((s) => s.kind), ["hold", "gap", "move", "hold"]);
-  const real = timelineSegments(timeline, 10, trajectories);
+  // 默认只画真正走动的那几秒（见 formationTimelineActive.test.ts）；这里测「完整路线」开关打开时的老做法。
+  const full = { fullPaths: true };
+  const real = timelineSegments(timeline, 10, trajectories, full);
   assert.deepEqual(real.map((s) => [s.kind, s.start, s.end]), [["hold", 0, 2], ["move", 2, 8], ["hold", 8, 10]]);
-  assert.equal(phaseTotals(timeline, 10, trajectories).gap, 0);
-  const moment = stageAtTime(timeline, 5, trajectories);
+  assert.equal(phaseTotals(timeline, 10, trajectories, full).gap, 0);
+  assert.equal(phaseTotals(timeline, 10, trajectories).gap, 0, "默认模式也没有空档（走动以外是原地）");
+  const moment = stageAtTime(timeline, 5, trajectories, full);
   assert.equal(moment.phase, "move");
   assert.ok(Math.abs(moment.dancers[0].y - 75) < 3, `on the arc: ${moment.dancers[0].y}`);
   assert.ok(moment.moves[0].path && moment.moves[0].path.length > 10, "moves carry the path to draw");
