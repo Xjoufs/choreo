@@ -1,54 +1,314 @@
-/** T-019: Project storage service — save, load, export, import. */
+import { anonymousIdRegistry } from "../cv/anonymousIds";
+/** T-019: Project storage service — save, load, export, import (v2 per-project keys + v1 all-or-nothing migration). */
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { DanceProjectFile } from "../types/project";
 import type { ChoreographyState } from "../state/ChoreographyContext";
 import type { EditorState } from "../types";
-import type { Formation, FormationReviewIssue } from "../types/formation";
+import type { Formation } from "../types/formation";
 import { getProjectDancerCount } from "../utils/formationLayout";
-import { normalizeNativePoseAnalysisResponse } from "../native/ChoreoPose";
+import { normalizeNativePoseAnalysisResponse, normalizeReviewReasons, normalizeStoredCorrections, normalizeStoredMergeEvents } from "./storedAnalysisNormalization";
 import type { AutoFormationAnalysisRun, NativePoseEngine } from "../types/nativePose";
 import { isSafeProjectVideoMediaPath } from "./projectVideoReference";
+import { getOrphanVideoCleaner } from "../state/activeDraftMedia";
+
+async function runOrphanVideoCleanup(referencedMediaPaths: Iterable<string>): Promise<string[]> {
+  let cleaner = getOrphanVideoCleaner();
+  if (!cleaner) {
+    try {
+      // Lazy load so pure-Node tests importing serialization helpers do not load expo-file-system.
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const mod = require("./projectVideoStorage") as {
+        cleanupOrphanProjectVideos?: (paths: Iterable<string>) => Promise<string[]>;
+      };
+      cleaner = mod.cleanupOrphanProjectVideos ?? getOrphanVideoCleaner();
+    } catch {
+      return [];
+    }
+  }
+  return cleaner ? cleaner(referencedMediaPaths) : [];
+}
 
 /* ─── Storage backend ────────────────────────────────────── */
 
-const STORAGE_KEY = "choreostage.projects.v1";
+const LEGACY_STORAGE_KEY = "choreostage.projects.v1";
+const PROJECT_INDEX_KEY = "choreostage.projects.index.v2";
+const PROJECT_RECORD_KEY_PREFIX = "choreostage.project.";
+const PROJECT_RECORD_KEY_SUFFIX = ".v2";
 
-const projectStore: Map<string, string> = new Map();
-const projectList: SavedProjectEntry[] = [];
-let hydrated = false;
-let hydratePromise: Promise<void> | null = null;
-let writeQueue: Promise<void> = Promise.resolve();
+export type StorageMigrationStatus = "none" | "migrated" | "pending-retry";
+
+function projectRecordKey(id: string): string {
+  return `${PROJECT_RECORD_KEY_PREFIX}${id}${PROJECT_RECORD_KEY_SUFFIX}`;
+}
 
 interface PersistedProjectStore {
   entries: SavedProjectEntry[];
   records: Record<string, string>;
 }
 
-async function hydrateStore() {
+interface PersistedV2IndexEntry extends SavedProjectEntry {
+  formationCount: number;
+  thumbnailPath: string | null;
+  mediaPath?: string | null;
+  summary: SavedProjectListEntry["summary"];
+}
+
+interface PersistedV2Index {
+  version: 2;
+  entries: PersistedV2IndexEntry[];
+}
+
+const projectIndex: PersistedV2IndexEntry[] = [];
+const legacyRecords: Map<string, string> = new Map();
+let activeMode: "v2" | "v1" = "v2";
+let migrationStatus: StorageMigrationStatus = "none";
+let hydrated = false;
+let hydratePromise: Promise<void> | null = null;
+let writeQueue: Promise<void> = Promise.resolve();
+
+function extractSafeMediaPath(file: DanceProjectFile | null, rawJson?: string): string | null {
+  const fromFile = file?.video?.mediaPath;
+  if (typeof fromFile === "string" && isSafeProjectVideoMediaPath(fromFile)) {
+    return fromFile;
+  }
+  if (!file && typeof rawJson === "string") {
+    const match = rawJson.match(/choreostage-media\/video-\d+\.(?:mp4|mov|m4v)/i);
+    if (match && isSafeProjectVideoMediaPath(match[0])) {
+      return match[0];
+    }
+  }
+  return null;
+}
+
+function buildIndexEntryFromFile(
+  id: string,
+  file: DanceProjectFile | null,
+  fallback?: SavedProjectEntry,
+  rawJson?: string,
+): PersistedV2IndexEntry {
+  if (!file) {
+    return {
+      id,
+      title: fallback?.title ?? "",
+      savedAt: fallback?.savedAt ?? new Date().toISOString(),
+      dancerCount: fallback?.dancerCount ?? 0,
+      hasVideo: fallback?.hasVideo ?? false,
+      hasCalibration: fallback?.hasCalibration ?? false,
+      formationCount: 0,
+      thumbnailPath: null,
+      mediaPath: extractSafeMediaPath(null, rawJson),
+      summary: {
+        formation: null,
+        hasFormations: false,
+        hasPreview: false,
+        unreadable: true,
+      },
+    };
+  }
+
+  const current = file.formations ?? [];
+  const preview = file.analysisPreview?.formations ?? [];
+  const formations = current.length > 0 ? current : preview;
+  const formation = [...formations].sort((a, b) => a.videoTime - b.videoTime)[0] ?? null;
+
+  return {
+    id,
+    title: file.project.title,
+    savedAt: file.modifiedAt ?? fallback?.savedAt ?? new Date().toISOString(),
+    dancerCount: getProjectDancerCount({ formations }),
+    hasVideo: file.video !== null,
+    hasCalibration: file.calibration?.calibrated ?? false,
+    formationCount: formations.length,
+    thumbnailPath: null,
+    mediaPath: extractSafeMediaPath(file),
+    summary: {
+      formation,
+      hasFormations: current.length > 0,
+      hasPreview: preview.length > 0,
+      unreadable: false,
+    },
+  };
+}
+
+function buildIndexEntryFromRaw(entry: SavedProjectEntry, rawJson: string | undefined): PersistedV2IndexEntry {
+  const file = typeof rawJson === "string" ? importProjectJSON(rawJson) : null;
+  if (!file) {
+    return buildIndexEntryFromFile(entry.id, null, entry, rawJson);
+  }
+  const built = buildIndexEntryFromFile(entry.id, file, entry, rawJson);
+  return {
+    ...built,
+    title: entry.title || built.title,
+    savedAt: entry.savedAt ?? built.savedAt,
+  };
+}
+
+function toLegacyEntry(entry: PersistedV2IndexEntry): SavedProjectEntry {
+  return {
+    id: entry.id,
+    title: entry.title,
+    savedAt: entry.savedAt,
+    dancerCount: entry.dancerCount,
+    hasVideo: entry.hasVideo,
+    hasCalibration: entry.hasCalibration,
+  };
+}
+
+function toPublicListEntry(entry: PersistedV2IndexEntry): SavedProjectListEntry {
+  return {
+    id: entry.id,
+    title: entry.title,
+    savedAt: entry.savedAt,
+    dancerCount: entry.dancerCount,
+    hasVideo: entry.hasVideo,
+    hasCalibration: entry.hasCalibration,
+    formationCount: entry.formationCount,
+    thumbnailPath: entry.thumbnailPath,
+    summary: {
+      formation: entry.summary.formation,
+      hasFormations: entry.summary.hasFormations,
+      hasPreview: entry.summary.hasPreview,
+      unreadable: entry.summary.unreadable,
+    },
+  };
+}
+
+function parseLegacyStore(raw: string): PersistedProjectStore {
+  const data = JSON.parse(raw) as PersistedProjectStore;
+  if (
+    !data || typeof data !== "object" ||
+    !Array.isArray(data.entries) ||
+    !data.entries.every((entry) => entry && typeof entry === "object" &&
+      typeof entry.id === "string" && typeof entry.title === "string") ||
+    !data.records || typeof data.records !== "object" || Array.isArray(data.records) ||
+    !Object.values(data.records).every((json) => typeof json === "string")
+  ) {
+    throw new Error("Saved project storage is invalid; existing data has been preserved.");
+  }
+  return data;
+}
+
+function parseV2Index(raw: string): PersistedV2Index {
+  const data = JSON.parse(raw) as PersistedV2Index;
+  if (
+    !data || typeof data !== "object" ||
+    data.version !== 2 ||
+    !Array.isArray(data.entries) ||
+    !data.entries.every((entry) =>
+      entry && typeof entry === "object" &&
+      typeof entry.id === "string" &&
+      typeof entry.title === "string" &&
+      entry.summary && typeof entry.summary === "object")
+  ) {
+    throw new Error("Saved project storage is invalid; existing data has been preserved.");
+  }
+  return data;
+}
+
+function serializeV2Index(entries: PersistedV2IndexEntry[]): string {
+  const payload: PersistedV2Index = { version: 2, entries };
+  return JSON.stringify(payload);
+}
+
+async function removeStorageKey(key: string): Promise<void> {
+  if (typeof AsyncStorage.removeItem === "function") {
+    await AsyncStorage.removeItem(key);
+  }
+}
+
+async function attemptMigrateV1ToV2(
+  legacyData: PersistedProjectStore,
+): Promise<{ ok: true; entries: PersistedV2IndexEntry[] } | { ok: false }> {
+  const entries = legacyData.entries.map((entry) =>
+    buildIndexEntryFromRaw(entry, legacyData.records[entry.id]),
+  );
+  const writtenKeys: string[] = [];
+
+  try {
+    for (const [id, rawJson] of Object.entries(legacyData.records)) {
+      const key = projectRecordKey(id);
+      await AsyncStorage.setItem(key, rawJson);
+      writtenKeys.push(key);
+      const readBack = await AsyncStorage.getItem(key);
+      if (readBack !== rawJson) {
+        throw new Error(`Migration verification failed for project ${id}`);
+      }
+    }
+
+    const indexJson = serializeV2Index(entries);
+    await AsyncStorage.setItem(PROJECT_INDEX_KEY, indexJson);
+    writtenKeys.push(PROJECT_INDEX_KEY);
+    const verifiedIndex = await AsyncStorage.getItem(PROJECT_INDEX_KEY);
+    if (verifiedIndex !== indexJson) {
+      throw new Error("Migration verification failed for project index");
+    }
+
+    if (typeof AsyncStorage.removeItem !== "function") {
+      throw new Error("AsyncStorage.removeItem is unavailable");
+    }
+    await AsyncStorage.removeItem(LEGACY_STORAGE_KEY);
+    return { ok: true, entries };
+  } catch {
+    for (const key of writtenKeys) {
+      try {
+        await removeStorageKey(key);
+      } catch {
+        // Best-effort rollback; v1 remains authoritative on next boot.
+      }
+    }
+    return { ok: false };
+  }
+}
+
+async function hydrateStore(): Promise<void> {
   if (hydrated) return;
   if (hydratePromise) return hydratePromise;
 
   hydratePromise = (async () => {
     try {
-      const raw = await AsyncStorage.getItem(STORAGE_KEY);
-      const data = (raw === null ? { entries: [], records: {} } : JSON.parse(raw)) as PersistedProjectStore;
-      if (
-        !data || typeof data !== "object" ||
-        !Array.isArray(data.entries) ||
-        !data.entries.every((entry) => entry && typeof entry === "object" &&
-          typeof entry.id === "string" && typeof entry.title === "string") ||
-        !data.records || typeof data.records !== "object" || Array.isArray(data.records) ||
-        !Object.values(data.records).every((json) => typeof json === "string")
-      ) {
-        throw new Error("Saved project storage is invalid; existing data has been preserved.");
+      const legacyRaw = await AsyncStorage.getItem(LEGACY_STORAGE_KEY);
+      if (legacyRaw !== null) {
+        const legacyData = parseLegacyStore(legacyRaw);
+        const migrated = await attemptMigrateV1ToV2(legacyData);
+        if (migrated.ok) {
+          projectIndex.splice(0, projectIndex.length, ...migrated.entries);
+          legacyRecords.clear();
+          activeMode = "v2";
+          migrationStatus = "migrated";
+          hydrated = true;
+          return;
+        }
+
+        const fallbackEntries = legacyData.entries.map((entry) =>
+          buildIndexEntryFromRaw(entry, legacyData.records[entry.id]),
+        );
+        projectIndex.splice(0, projectIndex.length, ...fallbackEntries);
+        legacyRecords.clear();
+        Object.entries(legacyData.records).forEach(([id, json]) => {
+          legacyRecords.set(id, json);
+        });
+        activeMode = "v1";
+        migrationStatus = "pending-retry";
+        hydrated = true;
+        return;
       }
 
-      projectList.splice(0, projectList.length, ...data.entries);
-      projectStore.clear();
-      Object.entries(data.records).forEach(([id, json]) => {
-        projectStore.set(id, json);
-      });
+      const indexRaw = await AsyncStorage.getItem(PROJECT_INDEX_KEY);
+      if (indexRaw === null) {
+        projectIndex.splice(0, projectIndex.length);
+        legacyRecords.clear();
+        activeMode = "v2";
+        migrationStatus = "none";
+        hydrated = true;
+        return;
+      }
+
+      const parsedIndex = parseV2Index(indexRaw);
+      projectIndex.splice(0, projectIndex.length, ...parsedIndex.entries);
+      legacyRecords.clear();
+      activeMode = "v2";
+      migrationStatus = "none";
       hydrated = true;
     } finally {
       hydratePromise = null;
@@ -58,17 +318,79 @@ async function hydrateStore() {
   return hydratePromise;
 }
 
-async function persistStore(data: PersistedProjectStore) {
-  await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-  projectList.splice(0, projectList.length, ...data.entries);
-  projectStore.clear();
-  Object.entries(data.records).forEach(([id, json]) => projectStore.set(id, json));
-}
-
 function enqueueWrite<T>(write: () => Promise<T>): Promise<T> {
   const result = writeQueue.then(write);
   writeQueue = result.then(() => undefined, () => undefined);
   return result;
+}
+
+function collectReferencedVideoMediaPathsLocked(): Set<string> {
+  const referenced = new Set<string>();
+  for (const entry of projectIndex) {
+    if (typeof entry.mediaPath === "string" && isSafeProjectVideoMediaPath(entry.mediaPath)) {
+      referenced.add(entry.mediaPath);
+    }
+  }
+  return referenced;
+}
+
+export function getStorageMigrationStatus(): StorageMigrationStatus {
+  return migrationStatus;
+}
+
+export async function retryStorageMigration(): Promise<boolean> {
+  return enqueueWrite(async () => {
+    try {
+      if (!hydrated) {
+        await hydrateStore();
+      }
+      if (migrationStatus !== "pending-retry" || activeMode !== "v1") {
+        return true;
+      }
+      const legacyRaw = await AsyncStorage.getItem(LEGACY_STORAGE_KEY);
+      if (legacyRaw === null) {
+        activeMode = "v2";
+        migrationStatus = "migrated";
+        legacyRecords.clear();
+        return true;
+      }
+      const legacyData = parseLegacyStore(legacyRaw);
+      const migrated = await attemptMigrateV1ToV2(legacyData);
+      if (!migrated.ok) {
+        return false;
+      }
+      projectIndex.splice(0, projectIndex.length, ...migrated.entries);
+      legacyRecords.clear();
+      activeMode = "v2";
+      migrationStatus = "migrated";
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
+export async function getAllReferencedVideoMediaPaths(): Promise<Set<string>> {
+  await hydrateStore();
+  return collectReferencedVideoMediaPathsLocked();
+}
+
+export async function cleanupUnusedProjectVideos(
+  extraKeepMediaPaths?: Iterable<string>,
+): Promise<string[]> {
+  const extraKeep = extraKeepMediaPaths ? [...extraKeepMediaPaths] : undefined;
+  return enqueueWrite(async () => {
+    await hydrateStore();
+    const referenced = collectReferencedVideoMediaPathsLocked();
+    if (extraKeep) {
+      for (const path of extraKeep) {
+        if (typeof path === "string" && isSafeProjectVideoMediaPath(path)) {
+          referenced.add(path);
+        }
+      }
+    }
+    return runOrphanVideoCleanup(referenced);
+  });
 }
 
 /* ─── Serialization ─────────────────────────────────────── */
@@ -77,14 +399,31 @@ export interface ProjectSerializationOptions {
   portable?: boolean;
 }
 
+/**
+ * 轨迹时代留在 0.1.0 文件格式里的字段：现在没有任何功能，写文件时填这些固定值，读文件时不看。
+ * 保留它们只为旧版 App 还能打开新存的文件；升文件格式时删掉。
+ */
+const LEGACY_EDITOR_FIELDS = {
+  confirmedIds: [] as number[],
+  correctionPointsMap: {},
+  correctedPathsMap: {},
+  beatMarkers: [] as number[],
+  lastBeat: 32,
+  lastSegment: "Stage",
+  selectedId: 4,
+  editMode: "Select",
+  pathStrength: 80,
+  visible: true,
+  solo: false,
+};
+
 export function stateToProjectFile(
   state: ChoreographyState,
   editor: EditorState,
   options: ProjectSerializationOptions = {},
 ): DanceProjectFile {
   const now = new Date().toISOString();
-  const { choreography, confirmedIds, correctionPointsMap, correctedPathsMap,
-    videoInfo, calibration, autoAnalysis, formationTransitions } = state;
+  const { choreography, videoInfo, calibration, autoAnalysis, formationTransitions } = state;
   const analysisPreview = state.analysisPreview ??
     (autoAnalysis?.applicationStatus === "preview" ? autoAnalysis : null);
 
@@ -95,13 +434,9 @@ export function stateToProjectFile(
     modifiedAt: now,
     project: {
       title: choreography.title,
-      bpm: choreography.bpm,
-      timeSignature: choreography.timeSignature,
-      dancerCount: getProjectDancerCount({
-        formations: choreography.formations,
-        formationMarkers: choreography.formationMarkers,
-        choreographyDancerCount: choreography.dancers.length,
-      }),
+      bpm: 120,
+      timeSignature: "4/4",
+      dancerCount: getProjectDancerCount({ formations: choreography.formations }),
     },
     video: videoInfo ? (() => {
       const mediaPath = !options.portable &&
@@ -141,7 +476,6 @@ export function stateToProjectFile(
       ...f,
       name: typeof f.name === 'string' ? f.name : `队形 (已修复)`,
     })),
-    formationMarkers: choreography.formationMarkers,
     autoAnalysis: serializeAutoAnalysis(
       autoAnalysis?.applicationStatus === "preview" ? null : autoAnalysis,
       options.portable === true,
@@ -150,17 +484,7 @@ export function stateToProjectFile(
     reviewSource: state.reviewSource === "current" || !analysisPreview ? "current" : "preview",
     formationTransitions: formationTransitions ?? [],
     editor: {
-      confirmedIds,
-      correctionPointsMap,
-      correctedPathsMap,
-      beatMarkers: choreography.beatMarkers,
-      lastBeat: editor.beat,
-      lastSegment: editor.segment,
-      selectedId: editor.selectedId,
-      editMode: editor.editMode,
-      pathStrength: editor.pathStrength,
-      visible: editor.visible,
-      solo: editor.solo,
+      ...LEGACY_EDITOR_FIELDS,
       currentTime: editor.currentTime,
       playbackSpeed: editor.playbackSpeed,
     },
@@ -244,51 +568,21 @@ export function importProjectJSON(
       ? parsed.editor
       : {};
     parsed.editor = {
-      confirmedIds: Array.isArray(importedEditor.confirmedIds) ? importedEditor.confirmedIds : [],
-      correctionPointsMap: importedEditor.correctionPointsMap ?? {},
-      correctedPathsMap: importedEditor.correctedPathsMap ?? {},
-      beatMarkers: Array.isArray(importedEditor.beatMarkers) ? importedEditor.beatMarkers : [],
-      lastBeat: importedEditor.lastBeat ?? 32,
-      lastSegment: importedEditor.lastSegment ?? "Stage",
-      selectedId: importedEditor.selectedId ?? 4,
-      editMode: importedEditor.editMode ?? "Select",
-      pathStrength: importedEditor.pathStrength ?? 80,
-      visible: importedEditor.visible ?? true,
-      solo: importedEditor.solo ?? false,
+      ...LEGACY_EDITOR_FIELDS,
       currentTime: importedEditor.currentTime ?? 0,
       playbackSpeed: importedEditor.playbackSpeed ?? 1,
     };
     if (Array.isArray(parsed.formations)) {
-      parsed.formations = parsed.formations.map((formation) => normalizeReviewable({
+      parsed.formations = parsed.formations.map((formation) => normalizeReviewable(withTemplateFields({
         ...formation,
         name: typeof formation.name === "string" ? formation.name : "队形 (已修复)",
-        dancers: (formation.dancers || []).filter((dancer) =>
-          typeof dancer.x === "number" && dancer.x >= 0 && dancer.x <= 100 &&
-          typeof dancer.y === "number" && dancer.y >= 0 && dancer.y <= 100
-        ),
-      }, persistedReviewIssuesForFormation(formation)));
+        dancers: keepDancersOnStage(formation.dancers),
+      })));
     } else {
       parsed.formations = [];
     }
-    if (!Array.isArray(parsed.formationMarkers)) {
-      parsed.formationMarkers = [];
-    }
-    parsed.formationMarkers = parsed.formationMarkers
-      .filter((marker) =>
-        marker &&
-        typeof marker.markerId === "string" &&
-        typeof marker.time === "number" &&
-        Number.isFinite(marker.time),
-      )
-      .map((marker) => ({
-        ...marker,
-        label: typeof marker.label === "string" ? marker.label : "Marker",
-        status: marker.status ?? "new",
-        expectedPeople:
-          typeof marker.expectedPeople === "number" && marker.expectedPeople > 0
-            ? marker.expectedPeople
-            : 4,
-      }));
+    // 旧文件里的时间条标记（formationMarkers）早就没有界面了，读进来直接丢掉。
+    delete (parsed as { formationMarkers?: unknown }).formationMarkers;
     const autoAnalysis = parsed.autoAnalysis && typeof parsed.autoAnalysis === "object"
       ? normalizePersistedAutoAnalysis(parsed.autoAnalysis)
       : null;
@@ -314,268 +608,152 @@ export function importProjectJSON(
         Number.isFinite(transition.startTime) &&
         Number.isFinite(transition.endTime),
     );
+    const ids = anonymousIdRegistry();
+    parsed.formations = ids.formations(parsed.formations);
+    if (parsed.autoAnalysis) parsed.autoAnalysis = ids.analysis(parsed.autoAnalysis);
+    if (parsed.analysisPreview) parsed.analysisPreview = ids.analysis(parsed.analysisPreview);
     return parsed;
   } catch {
     return null;
   }
 }
 
+function normalizeStoredClicks(value: unknown): NonNullable<NonNullable<AutoFormationAnalysisRun["identity"]>["clicks"]> | null {
+  if (!Array.isArray(value)) return null;
+  const out = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") return null;
+    const { pts, points } = item as { pts?: unknown; points?: unknown };
+    if (typeof pts !== "number" || !Number.isFinite(pts) || !Array.isArray(points)) return null;
+    const clean = points.flatMap((point) => {
+      const { dancer, x, y } = (point ?? {}) as { dancer?: unknown; x?: unknown; y?: unknown };
+      return typeof dancer === "number" && Number.isInteger(dancer) && dancer >= 1 &&
+        typeof x === "number" && Number.isFinite(x) && typeof y === "number" && Number.isFinite(y) ? [{ dancer, x, y }] : [];
+    });
+    out.push({ pts, points: clean });
+  }
+  return out.length > 0 ? out : null;
+}
+
 function normalizePersistedAutoAnalysis(
   analysis: AutoFormationAnalysisRun,
 ): AutoFormationAnalysisRun {
-  const engine: NativePoseEngine = analysis.engine === "vision-2d" ||
-    analysis.model?.toLowerCase().includes("vision")
+  // 2026-11 起只有 coreml 和 vision-2d；更早的 MediaPipe 记录不再支持，按正式引擎标。
+  const engine: NativePoseEngine = analysis.engine === "vision-2d" || analysis.model?.toLowerCase().includes("vision")
     ? "vision-2d"
-    : "mediapipe";
+    : "coreml";
   const normalizedResponse = normalizeNativePoseAnalysisResponse(analysis, engine);
   const segments = Array.isArray(analysis.segments)
-    ? analysis.segments.map((segment) => normalizeReviewable(segment, persistedReviewIssuesForSegment(segment)))
+    ? analysis.segments.map(normalizePersistedSegment)
     : [];
   const formations = Array.isArray(analysis.formations)
-    ? analysis.formations.map((formation) => normalizeReviewable(formation, persistedReviewIssuesForFormation(formation)))
+    ? analysis.formations.map((formation) => normalizeReviewable(withTemplateFields({ ...formation, dancers: keepDancersOnStage(formation.dancers) })))
     : [];
 
+  // 旧存档的分析里还带着时间条标记（formationMarkers），丢掉。
+  const { formationMarkers: _droppedMarkers, ...rest } = analysis as AutoFormationAnalysisRun & { formationMarkers?: unknown };
+  // 点名记录（补点名用）：形状不对的整条丢掉，补点名就不可用，但不会读坏（审查 41 建议 9）。
+  const identity = rest.identity ? { ...rest.identity } : undefined;
+  if (identity && identity.clicks !== undefined) {
+    const clicks = normalizeStoredClicks(identity.clicks);
+    if (clicks) identity.clicks = clicks;
+    else delete identity.clicks;
+  }
+  // 对调记录（可带终点 endTime）与并框事件（2026-11-30 起）：形状不对的条目丢掉；旧项目没有这两样照常打开。
+  if (identity) {
+    identity.corrections = normalizeStoredCorrections((identity as { corrections?: unknown }).corrections);
+    const mergeEvents = normalizeStoredMergeEvents((identity as { mergeEvents?: unknown }).mergeEvents);
+    if (mergeEvents) identity.mergeEvents = mergeEvents;
+    else delete identity.mergeEvents;
+  }
   return {
-    ...analysis,
+    ...rest,
+    ...(identity ? { identity } : {}),
     engine,
     applicationStatus: analysis.applicationStatus ?? "applied",
     frames: normalizedResponse.frames,
     segments,
     formations,
-    formationMarkers: Array.isArray(analysis.formationMarkers)
-      ? analysis.formationMarkers
-      : [],
     formationTransitions: Array.isArray(analysis.formationTransitions)
       ? analysis.formationTransitions
       : [],
   };
 }
 
-function uniqueLegacyTrackIds(item: {
-  identityBreaks?: Array<{ trackId: string }>;
-  unassignedTracks?: Array<{ trackId: string }>;
-}): string[] {
-  return Array.from(new Set([
-    ...(Array.isArray(item.identityBreaks)
-      ? item.identityBreaks.map((event) => event.trackId)
-      : []),
-    ...(Array.isArray(item.unassignedTracks)
-      ? item.unassignedTracks.map((candidate) => candidate.trackId)
-      : []),
-  ].filter((trackId) => typeof trackId === "string" && trackId.length > 0))).sort();
-}
-
-const REVIEW_REASONS = new Set<FormationReviewIssue["reason"]>([
-  "missing-dancer",
-  "identity-ambiguous",
-  "low-confidence",
-  "extra-detection",
-  "legacy",
-]);
-
-function normalizePersistedReviewIssues(value: unknown): FormationReviewIssue[] {
-  if (!Array.isArray(value)) return [];
-
-  const validated = value.flatMap((candidate) => {
-    if (!candidate || typeof candidate !== "object") return [];
-    const issue = candidate as Record<string, unknown>;
-    if (
-      typeof issue.issueId !== "string" || issue.issueId.length === 0 ||
-      typeof issue.startTime !== "number" || !Number.isFinite(issue.startTime) ||
-      typeof issue.endTime !== "number" || !Number.isFinite(issue.endTime) ||
-      typeof issue.confidence !== "number" || !Number.isFinite(issue.confidence) ||
-      typeof issue.reason !== "string" ||
-      !REVIEW_REASONS.has(issue.reason as FormationReviewIssue["reason"]) ||
-      (issue.status !== "open" && issue.status !== "resolved") ||
-      !Array.isArray(issue.sourceTrackIds)
-    ) {
-      return [];
-    }
-
-    const dancerId = Number.isInteger(issue.dancerId) &&
-      (issue.dancerId as number) >= 1 &&
-      (issue.dancerId as number) <= 8
-      ? issue.dancerId as number
-      : undefined;
-    const candidateDancerIds = Array.isArray(issue.candidateDancerIds)
-      ? Array.from(new Set(issue.candidateDancerIds.filter(
-          (id): id is number => Number.isInteger(id) && id >= 1 && id <= 8,
-        ))).sort((a, b) => a - b)
-      : undefined;
-    const sourceTrackIds = Array.from(new Set(issue.sourceTrackIds.filter(
-      (trackId): trackId is string => typeof trackId === "string" && trackId.length > 0,
-    ))).sort();
-
-    return [{
-      issueId: issue.issueId,
-      ...(dancerId === undefined ? {} : { dancerId }),
-      startTime: Math.min(issue.startTime, issue.endTime),
-      endTime: Math.max(issue.startTime, issue.endTime),
-      reason: issue.reason as FormationReviewIssue["reason"],
-      confidence: Math.max(0, Math.min(1, issue.confidence)),
-      ...(candidateDancerIds === undefined ? {} : { candidateDancerIds }),
-      sourceTrackIds,
-      status: issue.status,
-    } satisfies FormationReviewIssue];
-  });
-
-  const merged = new Map<string, FormationReviewIssue>();
-  for (const issue of validated) {
-    const existing = merged.get(issue.issueId);
-    if (!existing) {
-      merged.set(issue.issueId, issue);
-      continue;
-    }
-
-    const semanticSource = existing.status === "open"
-      ? existing
-      : issue.status === "open"
-        ? issue
-        : existing;
-    const candidateDancerIds = existing.candidateDancerIds || issue.candidateDancerIds
-      ? Array.from(new Set([
-          ...(existing.candidateDancerIds ?? []),
-          ...(issue.candidateDancerIds ?? []),
-        ])).sort((a, b) => a - b)
-      : undefined;
-    merged.set(issue.issueId, {
-      issueId: existing.issueId,
-      ...(semanticSource.dancerId === undefined
-        ? {}
-        : { dancerId: semanticSource.dancerId }),
-      startTime: Math.min(existing.startTime, issue.startTime),
-      endTime: Math.max(existing.endTime, issue.endTime),
-      reason: semanticSource.reason,
-      confidence: Math.min(existing.confidence, issue.confidence),
-      ...(candidateDancerIds === undefined ? {} : { candidateDancerIds }),
-      sourceTrackIds: Array.from(new Set([
-        ...existing.sourceTrackIds,
-        ...issue.sourceTrackIds,
-      ])).sort(),
-      status: existing.status === "open" || issue.status === "open"
-        ? "open"
-        : "resolved",
+/**
+ * 存档里的舞者位置收到舞台范围内（0–100）。旧版本识别出的人可以落在舞台外：画不出来、点不到，
+ * 用户看到的是一块空舞台。收到边上并标成「前后位置不确定」，人一个都不少；只有读不出数字的才丢。
+ */
+function keepDancersOnStage(dancers: Formation["dancers"] | undefined): Formation["dancers"] {
+  return (Array.isArray(dancers) ? dancers : [])
+    .filter((dancer) => dancer && Number.isFinite(dancer.x) && Number.isFinite(dancer.y))
+    .map((dancer) => {
+      const x = Math.min(100, Math.max(0, dancer.x));
+      const y = Math.min(100, Math.max(0, dancer.y));
+      return x === dancer.x && y === dancer.y ? dancer : { ...dancer, x, y, depthUncertain: true };
     });
-  }
-
-  return Array.from(merged.values());
-}
-
-/** Fields a persisted formation or analysis segment may carry for review. */
-interface PersistedReviewable {
-  identityBreaks?: unknown;
-  unassignedTracks?: unknown;
-  reviewIssues?: unknown;
-  needsReview?: boolean;
-}
-
-function hasRawDiagnostics(item: PersistedReviewable): boolean {
-  return (Array.isArray(item.identityBreaks) && item.identityBreaks.length > 0) ||
-    (Array.isArray(item.unassignedTracks) && item.unassignedTracks.length > 0);
 }
 
 /**
- * Coerce the review fields of a stored formation/segment to the in-memory shape:
- * arrays are always arrays, and needsReview is derived from the open issues.
+ * 标准队形的两个字段（2026-11-30）：rawDancers（归整前的原始站位）同样收进舞台、丢掉读不出数字的人；
+ * 不是数组或清洗后一个人都没有就去掉（视为与 dancers 相同）。templateId 不是非空字符串就去掉（按 shape 推）。
+ * 旧项目没有这两个字段，原样打开。
  */
-function normalizeReviewable<T extends PersistedReviewable>(
+function withTemplateFields<T extends Formation>(formation: T): T {
+  const out = { ...formation } as T & Record<string, unknown>;
+  const raw = (formation as { rawDancers?: unknown }).rawDancers;
+  if (Array.isArray(raw)) {
+    const clean = keepDancersOnStage(raw as Formation["dancers"]);
+    if (clean.length > 0) out.rawDancers = clean;
+    else delete out.rawDancers;
+  } else {
+    delete out.rawDancers;
+  }
+  const templateId = (formation as { templateId?: unknown }).templateId;
+  if (typeof templateId !== "string" || templateId.length === 0) delete out.templateId;
+  return out;
+}
+
+/**
+ * 存档里的队形 / 分析段：needsReview 总是布尔；已确认（needsReview !== true）的项清空 reviewReasons（C-10）。
+ * 已删掉的字段读进来时丢掉，不再随项目存回去：复核问题（reviewIssues、unassignedTracks，2026-11-19）
+ * 和旧跟踪器的身份断裂记录（identityBreaks，2026-11-25）。
+ */
+function normalizeReviewable<T extends { needsReview?: unknown; reviewReasons?: unknown }>(
   item: T,
-  reviewIssues: FormationReviewIssue[],
-): T & {
-  identityBreaks: NonNullable<Formation["identityBreaks"]>;
-  unassignedTracks: NonNullable<Formation["unassignedTracks"]>;
-  reviewIssues: FormationReviewIssue[];
-  needsReview: boolean;
-} {
-  return {
+): T & { needsReview: boolean } {
+  const needsReview = item.needsReview === true;
+  const reviewReasons = needsReview ? normalizeReviewReasons(item.reviewReasons) : undefined;
+  const normalized: Record<string, unknown> = {
     ...item,
-    identityBreaks: Array.isArray(item.identityBreaks)
-      ? (item.identityBreaks as NonNullable<Formation["identityBreaks"]>)
-      : [],
-    unassignedTracks: Array.isArray(item.unassignedTracks)
-      ? (item.unassignedTracks as NonNullable<Formation["unassignedTracks"]>)
-      : [],
-    reviewIssues,
-    needsReview: reviewIssues.some((issue) => issue.status === "open"),
+    needsReview,
   };
+  if (reviewReasons) normalized.reviewReasons = reviewReasons;
+  else delete normalized.reviewReasons;
+  delete normalized.reviewIssues;
+  delete normalized.unassignedTracks;
+  delete normalized.identityBreaks;
+  return normalized as T & { needsReview: boolean };
 }
 
-/**
- * Stored review issues, falling back to one synthesized "legacy" issue when the
- * file predates reviewIssues but still carries review flags or raw diagnostics.
- */
-function persistedReviewIssues<T extends PersistedReviewable>(
-  item: T,
-  legacyFlag: boolean,
-  legacyIssues: (item: T) => FormationReviewIssue[],
-): FormationReviewIssue[] {
-  const normalized = normalizePersistedReviewIssues(item.reviewIssues);
-  const needsFallback = normalized.length === 0 && (
-    item.needsReview === true || legacyFlag || hasRawDiagnostics(item)
-  );
-  return needsFallback ? [...normalized, ...legacyIssues(item)] : normalized;
-}
-
-function persistedReviewIssuesForSegment(
-  segment: AutoFormationAnalysisRun["segments"][number],
-): FormationReviewIssue[] {
-  return persistedReviewIssues(segment, segment.lowConfidence === true, legacyReviewIssuesForSegment);
-}
-
-function persistedReviewIssuesForFormation(formation: Formation): FormationReviewIssue[] {
-  return persistedReviewIssues(formation, false, legacyReviewIssuesForFormation);
-}
-
-function legacyReviewIssuesForSegment(
-  segment: AutoFormationAnalysisRun["segments"][number],
-): FormationReviewIssue[] {
-  const hasLegacyReview =
-    segment.needsReview === true ||
-    segment.lowConfidence === true ||
-    (Array.isArray(segment.identityBreaks) && segment.identityBreaks.length > 0) ||
-    (Array.isArray(segment.unassignedTracks) && segment.unassignedTracks.length > 0);
-  if (!hasLegacyReview) return [];
-
-  return [{
-    issueId: segment.linkedFormationId
-      ? `legacy-review-${segment.linkedFormationId}`
-      : `legacy-segment-${segment.segmentId}`,
-    startTime: segment.startTime,
-    endTime: segment.endTime,
-    reason: "legacy",
-    confidence: Number.isFinite(segment.confidence) ? segment.confidence : 0,
-    sourceTrackIds: uniqueLegacyTrackIds(segment),
-    status: "open",
-  }];
-}
-
-function legacyReviewIssuesForFormation(formation: Formation): FormationReviewIssue[] {
-  const identityBreaks = Array.isArray(formation.identityBreaks)
-    ? formation.identityBreaks
-    : [];
-  const unassignedTracks = Array.isArray(formation.unassignedTracks)
-    ? formation.unassignedTracks
-    : [];
-  if (!formation.needsReview && identityBreaks.length === 0 && unassignedTracks.length === 0) {
-    return [];
+/** 清洗存档里的站定段：除了复核字段外，还校验 positionFrameTimestamps（仅留有限数值数组）与 holdSource（C-10）。 */
+function normalizePersistedSegment<
+  T extends { needsReview?: unknown; reviewReasons?: unknown; positionFrameTimestamps?: unknown; holdSource?: unknown },
+>(segment: T): T & { needsReview: boolean } {
+  const normalized = normalizeReviewable(segment) as Record<string, unknown>;
+  const rawPos = normalized.positionFrameTimestamps;
+  if (Array.isArray(rawPos)) {
+    const cleanPos = rawPos.filter((ts): ts is number => typeof ts === "number" && Number.isFinite(ts));
+    if (cleanPos.length > 0) normalized.positionFrameTimestamps = cleanPos;
+    else delete normalized.positionFrameTimestamps;
+  } else {
+    delete normalized.positionFrameTimestamps;
   }
-
-  const timestamps = identityBreaks
-    .map((event) => event.timestamp)
-    .filter((timestamp) => Number.isFinite(timestamp));
-  const confidence = unassignedTracks.reduce(
-    (lowest, candidate) => Math.min(lowest, candidate.identityConfidence),
-    1,
-  );
-  return [{
-    issueId: `legacy-review-${formation.formationId}`,
-    startTime: timestamps.length > 0 ? Math.min(...timestamps) : formation.videoTime,
-    endTime: timestamps.length > 0 ? Math.max(...timestamps) : formation.videoTime,
-    reason: "legacy",
-    confidence: unassignedTracks.length > 0 ? confidence : 0,
-    sourceTrackIds: uniqueLegacyTrackIds(formation),
-    status: "open",
-  }];
+  const rawHoldSource = normalized.holdSource;
+  if (rawHoldSource !== "core" && rawHoldSource !== "loose" && rawHoldSource !== "stack") {
+    delete normalized.holdSource;
+  }
+  return normalized as T & { needsReview: boolean };
 }
 
 /* ─── Persistence ────────────────────────────────────────── */
@@ -587,6 +765,8 @@ export interface SavedProjectEntry {
   dancerCount: number;
   hasVideo: boolean;
   hasCalibration: boolean;
+  formationCount?: number;
+  thumbnailPath?: string | null;
 }
 
 export interface SavedProjectListEntry extends SavedProjectEntry {
@@ -608,23 +788,63 @@ export async function saveProject(
   return enqueueWrite(async () => {
     await hydrateStore();
     const projectFile = JSON.parse(snapshot) as DanceProjectFile;
-    const existing = projectStore.get(id);
-    if (existing) {
-      const previous = JSON.parse(existing) as DanceProjectFile;
-      projectFile.createdAt = previous.createdAt ?? projectFile.createdAt;
+    const previousEntry = projectIndex.find((project) => project.id === id);
+    const previousMediaPath = previousEntry?.mediaPath ?? null;
+
+    const existingRaw = activeMode === "v1"
+      ? (legacyRecords.get(id) ?? null)
+      : await AsyncStorage.getItem(projectRecordKey(id));
+    if (existingRaw) {
+      try {
+        const previous = JSON.parse(existingRaw) as DanceProjectFile;
+        projectFile.createdAt = previous.createdAt ?? projectFile.createdAt;
+      } catch {
+        // Previous record was unreadable; keep current createdAt.
+      }
     }
-    const entry: SavedProjectEntry = {
-      id,
-      title: projectFile.project.title,
-      savedAt: projectFile.modifiedAt,
-      dancerCount: projectFile.project.dancerCount,
-      hasVideo: projectFile.video !== null,
-      hasCalibration: projectFile.calibration?.calibrated ?? false,
-    };
-    await persistStore({
-      entries: [entry, ...projectList.filter((project) => project.id !== id)],
-      records: { ...Object.fromEntries(projectStore), [id]: JSON.stringify(projectFile) },
-    });
+
+    const finalJson = JSON.stringify(projectFile);
+    const indexEntry = buildIndexEntryFromFile(id, projectFile);
+    const nextEntries = [indexEntry, ...projectIndex.filter((project) => project.id !== id)];
+
+    if (activeMode === "v1") {
+      const nextRecords = { ...Object.fromEntries(legacyRecords), [id]: finalJson };
+      const payload: PersistedProjectStore = {
+        entries: nextEntries.map(toLegacyEntry),
+        records: nextRecords,
+      };
+      await AsyncStorage.setItem(LEGACY_STORAGE_KEY, JSON.stringify(payload));
+      projectIndex.splice(0, projectIndex.length, ...nextEntries);
+      legacyRecords.set(id, finalJson);
+    } else {
+      const recKey = projectRecordKey(id);
+      await AsyncStorage.setItem(recKey, finalJson);
+      try {
+        await AsyncStorage.setItem(PROJECT_INDEX_KEY, serializeV2Index(nextEntries));
+      } catch (error) {
+        try {
+          if (existingRaw !== null) {
+            await AsyncStorage.setItem(recKey, existingRaw);
+          } else {
+            await removeStorageKey(recKey);
+          }
+        } catch {
+          // Best-effort rollback of per-project record.
+        }
+        throw error;
+      }
+      projectIndex.splice(0, projectIndex.length, ...nextEntries);
+    }
+
+    const nextMediaPath = indexEntry.mediaPath ?? null;
+    if (previousMediaPath && previousMediaPath !== nextMediaPath) {
+      try {
+        await runOrphanVideoCleanup(collectReferencedVideoMediaPathsLocked());
+      } catch {
+        // Never fail a completed save due to orphan cleanup.
+      }
+    }
+
     return id;
   });
 }
@@ -632,41 +852,52 @@ export async function saveProject(
 export async function loadProject(id: string): Promise<DanceProjectFile | null> {
   await hydrateStore();
 
-  const json = projectStore.get(id);
+  const json = activeMode === "v1"
+    ? (legacyRecords.get(id) ?? null)
+    : await AsyncStorage.getItem(projectRecordKey(id));
   if (!json) return null;
   return importProjectJSON(json);
 }
 
 export async function getProjectList(): Promise<SavedProjectListEntry[]> {
   await hydrateStore();
-  return projectList.map((entry) => {
-    const json = projectStore.get(entry.id);
-    const file = json ? importProjectJSON(json) : null;
-    const current = file?.formations ?? [];
-    const preview = file?.analysisPreview?.formations ?? [];
-    const formations = current.length > 0 ? current : preview;
-    const formation = [...formations].sort((a, b) => a.videoTime - b.videoTime)[0] ?? null;
-    return {
-      ...entry,
-      dancerCount: file ? getProjectDancerCount({ formations }) : entry.dancerCount,
-      summary: {
-        formation,
-        hasFormations: current.length > 0,
-        hasPreview: preview.length > 0,
-        unreadable: file === null,
-      },
-    };
-  });
+  return projectIndex.map(toPublicListEntry);
 }
 
 export async function deleteProject(id: string): Promise<void> {
   return enqueueWrite(async () => {
     await hydrateStore();
-    const records = Object.fromEntries(projectStore);
-    delete records[id];
-    await persistStore({
-      entries: projectList.filter((project) => project.id !== id),
-      records,
-    });
+    const nextEntries = projectIndex.filter((project) => project.id !== id);
+
+    if (activeMode === "v1") {
+      const records = Object.fromEntries(legacyRecords);
+      delete records[id];
+      const payload: PersistedProjectStore = {
+        entries: nextEntries.map(toLegacyEntry),
+        records,
+      };
+      await AsyncStorage.setItem(LEGACY_STORAGE_KEY, JSON.stringify(payload));
+      projectIndex.splice(0, projectIndex.length, ...nextEntries);
+      legacyRecords.delete(id);
+    } else {
+      await AsyncStorage.setItem(PROJECT_INDEX_KEY, serializeV2Index(nextEntries));
+      try {
+        await removeStorageKey(projectRecordKey(id));
+      } catch (error) {
+        try {
+          await AsyncStorage.setItem(PROJECT_INDEX_KEY, serializeV2Index(projectIndex));
+        } catch {
+          // Best-effort rollback of index on record removal failure.
+        }
+        throw error;
+      }
+      projectIndex.splice(0, projectIndex.length, ...nextEntries);
+    }
+
+    try {
+      await runOrphanVideoCleanup(collectReferencedVideoMediaPathsLocked());
+    } catch {
+      // Never fail deleteProject due to orphan video cleanup.
+    }
   });
 }

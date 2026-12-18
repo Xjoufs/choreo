@@ -1,0 +1,308 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import test from "node:test";
+
+const sourceRoot = process.env.CHOREO_SOURCE_ROOT ?? process.cwd();
+let harnessSource = readFileSync(path.join(sourceRoot, "tests/projectLifecycle.test.mjs"), "utf8")
+  .replace('import test from "node:test";', 'const test = () => {};')
+  .replace('createRequire(import.meta.url)', `createRequire(${JSON.stringify(pathToFileURL(path.join(sourceRoot, "package.json")).href)})`)
+  .replace('const filename = path.resolve(file);', `const filename = path.resolve(${JSON.stringify(sourceRoot)}, file);`)
+  .replace('load, actions, editorActions, alerts, routes, importJSON: "",', 'load, stubs, actions, editorActions, alerts, routes, importJSON: "",');
+harnessSource += "\nexport { harness, projectState, editorState, formation, find, deferred, tick };\n";
+const { harness, projectState, editorState, formation, find, deferred, tick } = await import(`data:text/javascript;base64,${Buffer.from(harnessSource).toString("base64")}`);
+
+function dirtyState() {
+  const state = projectState();
+  state.revision = 1;
+  state.savedRevision = null;
+  state.choreography.formations = [formation("f1", 0)];
+  state.choreography.formations[0].dancers[0].x = 99;
+  return state;
+}
+
+function choice(h, text) {
+  const button = h.alerts.at(-1)?.[2]?.find((item) => item.text === text);
+  assert.ok(button, `Expected visible choice: ${text}`);
+  return button.onPress?.();
+}
+
+async function home(h) {
+  const component = h.load("app/index.tsx").default;
+  h.render(component); h.focus(); await tick();
+  return h.render(component);
+}
+
+// 项目始终自动保存：离开当前项目前先把最后的改动存上，存上了就直接继续，不再弹窗。
+// 只有存不上时才问「取消 / 不保存继续 / 保存并继续（重试）」。
+async function waitFor(predicate, label) {
+  for (let i = 0; i < 200 && !predicate(); i += 1) await tick();
+  assert.ok(predicate(), label);
+}
+function failNextWrite(h) {
+  const write = h.gateNextWrite();
+  write.reject(new Error("disk full"));
+  write.promise.catch(() => {});
+  return write;
+}
+const restores = (h) => h.actions.filter((action) => action.type === "RESTORE_PROJECT_DATA").length;
+
+test("F01 reopening a saved project first saves the current draft, without asking", async () => {
+  const h = harness();
+  const original = dirtyState(); original.choreography.formations[0].dancers[0].x = 20;
+  await h.storage.saveProject(original, editorState());
+  h.state = dirtyState();
+  const tree = await home(h);
+  await find(tree, (node) => node.props?.accessibilityLabel === "打开项目 First project").props.onPress();
+  assert.equal(h.alerts.length, 0, "a successful save needs no confirmation");
+  assert.equal(restores(h), 1);
+  assert.notEqual(h.disk, null);
+});
+
+for (const label of ["手工创建项目", "打开群舞队形示例项目", "导入舞蹈视频并创建项目"]) {
+  test(`F01 ${label} asks only when the draft cannot be saved, and cancel performs no picker or restore`, async () => {
+    const h = harness(); h.state = dirtyState();
+    let pickerCalls = 0;
+    h.stubs.useVideoPicker.useVideoPicker = () => ({ isRealPickerAvailable: true, isLoading: false,
+      pickVideo: async () => { pickerCalls += 1; return { status: "cancelled" }; } });
+    const tree = await home(h);
+    failNextWrite(h);
+    const pending = find(tree, (node) => node.props?.accessibilityLabel === label).props.onPress();
+    await waitFor(() => h.alerts.length > 0, "a failed save must ask before replacing the draft");
+    assert.equal(h.alerts.at(-1)[0], "未能保存");
+    assert.equal(restores(h), 0);
+    choice(h, "取消"); await pending;
+    assert.equal(pickerCalls, 0);
+    assert.equal(h.routes.length, 0);
+  });
+}
+
+test("F01 a failed save prevents new project creation and preserves the dirty data", async () => {
+  const h = harness(); h.state = dirtyState();
+  const tree = await home(h);
+  failNextWrite(h);
+  const pending = find(tree, (node) => node.props?.accessibilityLabel === "手工创建项目").props.onPress();
+  await waitFor(() => h.alerts.length > 0, "the failed automatic save must be visible");
+  const retry = h.gateNextWrite();
+  choice(h, "保存并继续"); await tick(); retry.reject(new Error("disk full"));
+  await pending; await tick();
+  assert.equal(restores(h), 0);
+  assert.equal(h.routes.length, 0);
+  assert.equal(h.disk, null);
+  assert.ok(h.alerts.some((alert) => alert[0] === "保存失败"));
+});
+
+test("F01 after a failed save, discard explicitly permits replacement and a retry saves the draft first", async () => {
+  for (const decision of ["不保存继续", "保存并继续"]) {
+    const h = harness(); h.state = dirtyState();
+    const tree = await home(h);
+    failNextWrite(h);
+    const pending = find(tree, (node) => node.props?.accessibilityLabel === "手工创建项目").props.onPress();
+    await waitFor(() => h.alerts.length > 0, "dialog after failed save");
+    choice(h, decision); await pending; await tick();
+    assert.equal(restores(h), 1);
+    if (decision === "保存并继续") {
+      const saved = await h.storage.loadProject("project-a");
+      assert.equal(saved.formations[0].dancers[0].x, 99);
+    } else {
+      assert.equal(h.disk, null);
+    }
+  }
+});
+
+test("F01 .dance import saves the draft before opening the picker; a failed save can cancel it", async () => {
+  const h = harness(); h.state = dirtyState();
+  let calls = 0;
+  h.stubs["expo-document-picker"].getDocumentAsync = async () => { calls += 1; return { canceled: true }; };
+  const hook = h.load("src/hooks/useProjectFileActions.ts").useProjectFileActions;
+  failNextWrite(h);
+  const pending = h.render(hook).importProject();
+  await waitFor(() => h.alerts.length > 0, "dialog after failed save");
+  assert.equal(calls, 0); choice(h, "取消"); await pending;
+  assert.equal(calls, 0);
+});
+
+for (const lifecycle of ["switch", "unmount", "cancel", "new-request"]) {
+  test(`F02 a late import is ignored after ${lifecycle}`, async () => {
+    const h = harness();
+    const read = deferred();
+    let reads = 0;
+    const older = h.storage.exportProjectJSON(projectState("older", "Older import"), editorState());
+    const newer = h.storage.exportProjectJSON(projectState("newer", "Newer import"), editorState());
+    h.stubs["expo-file-system"].File = class { async text() { return ++reads === 1 ? read.promise : newer; } };
+    const hook = h.load("src/hooks/useProjectFileActions.ts").useProjectFileActions;
+    const actions = h.render(hook);
+    const pending = actions.importProject(); await tick();
+    if (lifecycle === "switch") { h.state = projectState("other", "Other project"); h.render(hook); }
+    if (lifecycle === "unmount") h.unmount();
+    if (lifecycle === "cancel") {
+      assert.equal(typeof actions.cancelPendingImport, "function");
+      actions.cancelPendingImport();
+    }
+    if (lifecycle === "new-request") await actions.importProject();
+    read.resolve(older); await pending;
+    const restores = h.actions.filter((action) => action.type === "RESTORE_PROJECT_DATA");
+    assert.deepEqual(restores.map((action) => action.payload.project.title), lifecycle === "new-request" ? ["Newer import"] : []);
+    // 2026-11-28（设计稿 M-10）：不带视频的作品导入后直接打开，不再弹"请重新选择原视频"。
+    assert.equal(h.alerts.length, 0);
+  });
+}
+
+test("F02 a picker result cannot start a read after project switch", async () => {
+  const h = harness(); const picker = deferred(); let reads = 0;
+  h.stubs["expo-document-picker"].getDocumentAsync = () => picker.promise;
+  h.stubs["expo-file-system"].File = class { async text() { reads += 1; return h.importJSON; } };
+  const hook = h.load("src/hooks/useProjectFileActions.ts").useProjectFileActions;
+  const pending = h.render(hook).importProject(); await tick();
+  h.state = projectState("other"); h.render(hook);
+  picker.resolve({ canceled: false, assets: [{ uri: "old.dance" }] }); await pending;
+  assert.equal(reads, 0); assert.equal(h.alerts.length, 0);
+});
+
+test("F04 missing video metadata survives import save and local reopen with relink error", async () => {
+  const h = harness(); const original = projectState();
+  original.videoInfo = { uri: "file:///video.mov", mediaPath: "choreostage-media/video-1.mov", duration: 120,
+    format: "mov", selectedAt: 1, fileSize: 512, width: 1920, height: 1080 };
+  original.choreography.formations = [formation("f1", 50)];
+  h.importJSON = h.storage.exportProjectJSON(original, editorState());
+  await h.render(h.load("src/hooks/useProjectFileActions.ts").useProjectFileActions).importProject();
+  const { choreographyReducer, initialChoreographyState } = h.load("src/state/ChoreographyContext.tsx");
+  const restored = h.actions.reduce(choreographyReducer, initialChoreographyState);
+  assert.equal(restored.videoInfo, null); assert.equal(restored.videoStatus, "error");
+  await h.storage.saveProject(restored, editorState());
+  const file = await h.storage.loadProject(restored.projectId);
+  assert.deepEqual(file.video, JSON.parse(h.importJSON).video);
+  const next = harness(h.disk);
+  await find(await home(next), (node) => node.props?.accessibilityLabel === "打开项目 First project").props.onPress();
+  const reopened = next.actions.find((action) => action.type === "RESTORE_PROJECT_DATA");
+  assert.equal(reopened.payload.videoStatus, "error");
+  assert.equal(reopened.payload.videoMetadata.duration, 120);
+  assert.equal(reopened.payload.videoError.code, "VIDEO_MISSING");
+  assert.equal(file.formations[0].videoTime, 50);
+});
+
+test("F01 saved draft baseline survives hook remount and playback does not dirty it", async () => {
+  const h = harness(); h.state = dirtyState();
+  const hook = h.load("src/hooks/useProjectFileActions.ts").useProjectFileActions;
+  assert.equal(await h.render(hook).save(), true);
+  const { choreographyReducer } = h.load("src/state/ChoreographyContext.tsx");
+  const saved = h.actions.reduce(choreographyReducer, dirtyState());
+  h.unmount();
+  const next = harness(); next.state = saved;
+  const playedEditor = { ...editorState(), currentTime: 117, isPlaying: false };
+  next.stubs.useEditor.useEditor = () => ({ state: playedEditor, dispatch() {} });
+  next.stubs.useEditor.useEditorStateRef = () => ({ current: playedEditor });
+  const actions = next.render(next.load("src/hooks/useProjectFileActions.ts").useProjectFileActions);
+  assert.equal(actions.hasUnsavedChanges, false);
+  assert.equal(await actions.confirmProjectChange(), true);
+  assert.equal(next.alerts.length, 0);
+  const edited = choreographyReducer(saved, {
+    type: "UPDATE_FORMATION_DANCERS",
+    payload: {
+      formationId: saved.choreography.formations[0].formationId,
+      dancers: saved.choreography.formations[0].dancers.map((d, i) => (i === 0 ? { ...d, x: 75 } : d)),
+    },
+  });
+  next.state = edited;
+  assert.equal(next.render(next.load("src/hooks/useProjectFileActions.ts").useProjectFileActions).hasUnsavedChanges, true);
+});
+
+test("F01 edits while saving remain dirty rather than marking a newer snapshot saved", async () => {
+  const h = harness(); h.state = dirtyState();
+  const { choreographyReducer } = h.load("src/state/ChoreographyContext.tsx");
+  const hook = h.load("src/hooks/useProjectFileActions.ts").useProjectFileActions;
+  const gate = h.gateNextWrite(); const pending = h.render(hook).save(); await tick();
+  const newer = choreographyReducer(dirtyState(), {
+    type: "UPDATE_FORMATION_DANCERS",
+    payload: {
+      formationId: "f1",
+      dancers: dirtyState().choreography.formations[0].dancers.map((d, i) => (i === 0 ? { ...d, x: 75 } : d)),
+    },
+  });
+  h.state = newer; h.render(hook); gate.resolve();
+  assert.equal(await pending, true);
+  h.state = h.actions.reduce(choreographyReducer, newer);
+  assert.equal(h.render(hook).hasUnsavedChanges, true);
+  assert.equal((await h.storage.loadProject("project-a")).formations[0].dancers[0].x, 99);
+});
+
+test("F01 saving before new video selection survives the save acknowledgement render", async () => {
+  const h = harness(); h.state = dirtyState(); const picker = deferred();
+  h.stubs.useVideoPicker.useVideoPicker = () => ({ isRealPickerAvailable: true, isLoading: false, pickVideo: () => picker.promise });
+  const component = h.load("app/index.tsx").default;
+  const pending = find(await home(h), (node) => node.props?.accessibilityLabel === "导入舞蹈视频并创建项目").props.onPress();
+  await waitFor(() => h.disk !== null, "the draft is saved automatically before picking a new video");
+  assert.equal(h.alerts.length, 0);
+  const { choreographyReducer } = h.load("src/state/ChoreographyContext.tsx");
+  h.state = h.actions.reduce(choreographyReducer, dirtyState()); h.render(component);
+  picker.resolve({ status: "success", videoInfo: { uri: "file:///new.mov", duration: 5, format: "mov", selectedAt: 1 } });
+  await pending;
+  assert.equal(restores(h), 1);
+  assert.equal((await h.storage.loadProject("project-a")).formations[0].dancers[0].x, 99);
+});
+
+test("F02 editing the active project while import reads prevents an unapproved overwrite", async () => {
+  const h = harness(); const gate = deferred();
+  h.stubs["expo-file-system"].File = class { async text() { return gate.promise; } };
+  const hook = h.load("src/hooks/useProjectFileActions.ts").useProjectFileActions;
+  const pending = h.render(hook).importProject(); await tick();
+  h.state = dirtyState(); h.render(hook);
+  gate.resolve(h.storage.exportProjectJSON(projectState("older"), editorState())); await pending;
+  assert.equal(h.actions.filter((action) => action.type === "RESTORE_PROJECT_DATA").length, 0);
+  assert.equal(h.alerts.length, 0);
+});
+
+test("F04 local missing references remain intact while portable exports redact local references", () => {
+  const h = harness();
+  const { projectFileToRestoreData } = h.load("src/services/projectRestore.ts");
+  const { choreographyReducer, initialChoreographyState } = h.load("src/state/ChoreographyContext.tsx");
+  const video = { uri: "file:///private/old.mov", mediaPath: "choreostage-media/video-1.mov", duration: 120, format: "mov", width: 1920, selectedAt: "2026-01-01T00:00:00.000Z" };
+  const restored = projectFileToRestoreData({ project: { title: "Missing", bpm: 120, timeSignature: "4/4", dancerCount: 0 }, video },
+    { projectId: "local", videoInfo: null, videoStatus: "error" });
+  const state = choreographyReducer(initialChoreographyState, { type: "RESTORE_PROJECT_DATA", payload: restored.choreography });
+  const local = h.storage.stateToProjectFile(state, editorState());
+  assert.deepEqual(local.video, { ...video, requiresRelink: true });
+  const portable = JSON.parse(h.storage.exportProjectJSON(state, editorState()));
+  assert.equal(portable.video.duration, 120);
+  assert.equal(portable.video.uri, undefined); assert.equal(portable.video.mediaPath, undefined);
+  assert.equal(portable.video.requiresRelink, true);
+});
+
+test("F01 metadata-only imports are unsaved while a pristine launch remains clean", async () => {
+  const h = harness();
+  const { choreographyReducer, initialChoreographyState } = h.load("src/state/ChoreographyContext.tsx");
+  const { projectFileToRestoreData } = h.load("src/services/projectRestore.ts");
+  const hook = h.load("src/hooks/useProjectFileActions.ts").useProjectFileActions;
+  h.state = initialChoreographyState;
+  assert.equal(h.render(hook).hasUnsavedChanges, false);
+  const restored = projectFileToRestoreData({
+    project: { title: "Imported empty choreography", bpm: 90, timeSignature: "3/4", dancerCount: 0 },
+    editor: { ...editorState(), lastBeat: 32, lastSegment: "Stage", beatMarkers: [1, 4, 8],
+      confirmedIds: [2], correctionPointsMap: {}, correctedPathsMap: {} },
+  }, { videoInfo: null, videoStatus: "none" });
+  const imported = choreographyReducer(initialChoreographyState, { type: "RESTORE_PROJECT_DATA", payload: restored.choreography });
+  h.state = imported;
+  assert.equal(h.render(hook).hasUnsavedChanges, true);
+  failNextWrite(h);
+  const pending = h.render(hook).confirmProjectChange();
+  await waitFor(() => h.alerts.length > 0, "dialog after failed save");
+  choice(h, "取消"); assert.equal(await pending, false);
+  assert.equal(imported.choreography.title, "Imported empty choreography");
+  assert.equal(await h.render(hook).save(), true);
+  const saved = h.actions.reduce(choreographyReducer, imported);
+  h.state = saved;
+  assert.equal(h.render(hook).hasUnsavedChanges, false);
+  h.state = choreographyReducer(saved, { type: "RENAME_PROJECT", payload: "Edited title" });
+  assert.equal(h.render(hook).hasUnsavedChanges, true, "title alone is an edit");
+});
+
+// 审查 C-02：找视频（旧项目还要拷贝）之后再核对一次请求还算不算数；打开作品时入口不能连点。
+test("opening a saved work re-checks the request after the video is resolved and blocks double taps", () => {
+  const source = readFileSync("app/index.tsx", "utf8");
+  const body = source.slice(source.indexOf("const loadProjectById"), source.indexOf("const featuredProject"));
+  const afterResolve = body.slice(body.indexOf("await resolveProjectVideo("));
+  assert.match(afterResolve.slice(0, afterResolve.indexOf("const videoInfo")), /request !== projectRequest\.current/);
+  assert.match(source, /const handleLoadProject = async \(id: string\) => \{\s*if \(opening\) return;/);
+  assert.equal((source.match(/disabled=\{opening\}/g) ?? []).length, 3);
+});

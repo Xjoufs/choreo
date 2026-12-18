@@ -1,50 +1,17 @@
 import type {
   Formation,
   FormationDancer,
-  FormationReviewIssue,
-  FormationTrackCandidate,
+  FormationReviewReason,
 } from "./formation";
-import type { FormationMarker } from "./formationMarker";
 
-export type NativePoseEngine = "vision-2d" | "mediapipe" | "yolo";
+/** coreml 是正式引擎（打包的 pose-960 模型）；vision-2d 是后备（系统自带的 Apple Vision）。 */
+export type NativePoseEngine = "vision-2d" | "coreml";
 
 export type NativePoseTrackingState =
   | "new"
   | "tracked"
   | "reacquired"
   | "lost";
-
-export type NativePoseIdentityBreakReason =
-  | "lost"
-  | "reacquired"
-  | "identity-switch"
-  | "low-confidence"
-  | "ambiguous-match"
-  | "no-confident-match"
-  | "legacy-track-id";
-
-export interface NativePoseIdentityBreak {
-  trackId: string;
-  timestamp: number;
-  reason: NativePoseIdentityBreakReason;
-}
-
-export interface NativePoseAnalysisRequest {
-  uri: string;
-  engine: NativePoseEngine;
-  expectedPeople: number;
-  sampleFps: number;
-  maxFormations: number;
-  minStableSeconds: number;
-  /** First-frame torso points in normalized, top-left video coordinates. */
-  targetPoints?: NativePosePoint[];
-  /**
-   * Bridge per-person keypoint arrays from the native module. Defaults to false:
-   * the formation pipeline only consumes footPoint/bbox, and keypoints dominate
-   * the bridged and persisted payload size.
-   */
-  includeKeypoints?: boolean;
-}
 
 export interface NativePosePoint {
   x: number;
@@ -90,7 +57,6 @@ export interface NativePoseFrameDetection {
   detectionCandidates?: NativePoseDetectionCandidate[];
   matchingDiagnostics?: NativePoseMatchingDiagnostic[];
   persons: NativePosePerson[];
-  identityBreaks: NativePoseIdentityBreak[];
   needsReview: boolean;
 }
 
@@ -151,6 +117,8 @@ export interface NativePoseAnalysisResponse {
   frames: NativePoseFrameDetection[];
 }
 
+export type AutoFormationHoldSource = "core" | "loose" | "stack";
+
 export interface AutoFormationSegment {
   segmentId: string;
   startTime: number;
@@ -159,14 +127,19 @@ export interface AutoFormationSegment {
   confidence: number;
   lowConfidence: boolean;
   needsReview: boolean;
-  identityBreaks: NativePoseIdentityBreak[];
-  reviewIssues: FormationReviewIssue[];
   expectedPeople: number;
   detectedPeople: number;
   sourceFrameTimestamps: number[];
+  /** 算站位与前后深度实际使用的稳态干净帧时间戳（代表时刻前后 ±0.5 秒子窗口）。 */
+  positionFrameTimestamps?: number[];
   dancers: FormationDancer[];
-  unassignedTracks?: FormationTrackCandidate[];
   linkedFormationId: string;
+  /** 一路纵队：镜头里的人前后叠在一起，被挡住的人的前后次序是猜的。 */
+  stacked?: boolean;
+  /** 站定段来源：core（站定核心）/ loose（原地律动宽松段）/ stack（一路纵队）。 */
+  holdSource?: AutoFormationHoldSource;
+  /** 待确认的具体原因（遮挡 / 蹲伏弯腰等），用户确认后清空。 */
+  reviewReasons?: FormationReviewReason[];
 }
 
 export interface FormationTransition {
@@ -178,12 +151,76 @@ export interface FormationTransition {
   duration: number;
   confidence: number;
   needsReview?: boolean;
-  identityBreaks?: NativePoseIdentityBreak[];
+}
+
+/**
+ * 3 次点名 + 离线身份阶段的运行记录（Beta）。随项目保存：预检量和改错次数是以后调预检阈值唯一的数据来源。
+ */
+/** 一次对调：从 time 起 a 号与 b 号互换；有 endTime 时只换到 endTime 之前（不含）。 */
+export interface IdentityCorrection {
+  time: number;
+  a: number;
+  b: number;
+  endTime?: number;
+}
+
+/** 存进项目的并框事件：time 时刻 dancers（升序、≥ 2 人）挤到了一起。 */
+export interface IdentityMergeEventRecord {
+  time: number;
+  dancers: number[];
+}
+
+/** IdentityRunMeta.mergeEvents 最多存这么多条。 */
+export const IDENTITY_MERGE_EVENT_LIMIT = 200;
+
+export interface IdentityRunMeta {
+  method: "anchored-offline-colour-v1";
+  detectionSource: "native" | "mock";
+  detectionFps: number;
+  /**
+   * 这次推断有没有用服装颜色（分析入口的测试开关）。主模型（位置和动作）永远优先；
+   * true 时颜色只给主模型没编上号的检测补号，false 时完全不用颜色。
+   * 旧项目没有这个字段：当时颜色和动作一起参与推断（颜色优先），也记为 true。
+   */
+  colourCues?: boolean;
+  /** 主模型的跟踪方式（分析入口的选项）：自动 / 积极 / 保守。旧项目没有这个字段，当时都是保守。 */
+  tracking?: "auto" | "tracker" | "conservative";
+  /** 点名时刻（秒）与每个时刻有效的点击数。 */
+  anchorTimes: number[];
+  usableClicks: number[];
+  /** 每次点名点的位置（归一化，按时刻）：复核时「此处补点名」要带上原来的点名重跑认人。旧项目没有。 */
+  clicks?: Array<{ pts: number; points: Array<{ dancer: number; x: number; y: number }> }>;
+  /** 服装可分度 S（算不出来为 null）、遮挡 C、缺人 U、多人 X 与分档。 */
+  precheck: { S: number | null; C: number; U: number; X: number; comparablePairs: number; tier: "good" | "fair" | "poor" };
+  /** 逐帧编号按来源计数：hard（你点的）/ appearance / rule1–3（推断的）。 */
+  labelsBySource: Record<string, number>;
+  consistencyCuts: number;
+  /**
+   * 用户在复核页做过的对调：从 time 起 a 号与 b 号互换；有 endTime 时只换 [time, endTime)（2026-11-30 起，
+   * 默认换到这两人下一次被确认为止）。同一对人可以有多条首尾相接（「一直改到结尾」= 从终点起再加一条不带终点的）。
+   * 旧项目没有 endTime，都是换到结尾。
+   */
+  corrections: Array<IdentityCorrection>;
+  /**
+   * 认人时记下的并框事件（2026-11-30 起；旧项目没有）：time 时刻 dancers 这几个人挤到了一起（只存涉及 ≥ 2 个有号的人的，
+   * 按时间排序，最多 IDENTITY_MERGE_EVENT_LIMIT 条）。复核时用来说明「编号是推断的」和算对调的终点。
+   */
+  mergeEvents?: Array<IdentityMergeEventRecord>;
+  /** 用户在预览里删掉的队形所占的时段；改错重建时这些时段不再出队形。 */
+  removedSpans?: Array<{ start: number; end: number }>;
 }
 
 export interface AutoFormationAnalysisRun {
+  /** 只在 3 次点名的离线身份阶段产出的结果上存在。 */
+  identity?: IdentityRunMeta;
   targetPoints?: NativePosePoint[];
-  targetCoverage?: { usableFrameCount: number; totalFrameCount: number; firstRejectedTime?: number };
+  targetCoverage?: {
+    usableFrameCount: number; totalFrameCount: number; firstRejectedTime?: number;
+    /** usableFrameCount 里有多少帧靠"上一次的位置"顶上了没有编号的人。 */
+    heldFrameCount?: number;
+    /** usableFrameCount 里每个人的编号都来自识别本身（没有沿用旧位置、没有排除法补号）的帧数。 */
+    completeFrameCount?: number;
+  };
   engine: NativePoseEngine;
   platform: string;
   model: string;
@@ -198,7 +235,6 @@ export interface AutoFormationAnalysisRun {
   frames: NativePoseFrameDetection[];
   segments: AutoFormationSegment[];
   formations: Formation[];
-  formationMarkers: FormationMarker[];
   formationTransitions: FormationTransition[];
 }
 

@@ -1,7 +1,0 @@
-Traceback (most recent call last):
-  File "C:\Users\zhou_\.codex\visualizations\2026\10\12\01a13127-bf86-73d3-bbe8-e1f3e44c61db\switch69-diagnosis-20261018\diagnose_switches.py", line 400, in <module>
-    main()
-  File "C:\Users\zhou_\.codex\visualizations\2026\10\12\01a13127-bf86-73d3-bbe8-e1f3e44c61db\switch69-diagnosis-20261018\diagnose_switches.py", line 211, in main
-    assert original["frame_index"] == index and original["dancer_id"] == dancer
-           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-AssertionError

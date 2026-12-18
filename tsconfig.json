@@ -3,6 +3,8 @@
   "compilerOptions": {
     "strict": true,
     "noEmit": true,
-    "allowImportingTsExtensions": true
+    "allowImportingTsExtensions": true,
+    // TypeScript 6 默认不再自动带上全部 @types；测试和脚本要 node 的类型（node:test、node:fs 等）。
+    "types": ["node"]
   }
 }

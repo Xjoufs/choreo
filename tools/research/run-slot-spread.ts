@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import {prepareLocalSlotInput} from '../../src/analysis/v2/localSlotInput.ts';
-import {analyzeLocalSlotSpread} from '../../src/analysis/v2/localSlotSpread.ts';
+import {prepareLocalSlotInput} from './analysis-v2/localSlotInput.ts';
+import {analyzeLocalSlotSpread} from './analysis-v2/localSlotSpread.ts';
 import {authorizeCase,authorizePath} from './funnel-policy.ts';
 
 const args=process.argv.slice(2),value=(key:string)=>args[args.indexOf(key)+1];

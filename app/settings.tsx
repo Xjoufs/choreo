@@ -2,16 +2,18 @@
  * T-022: Settings page — language preference toggle.
  */
 
-import { router } from "expo-router";
-import { Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
-import { INK, LINE, MUTED, TEAL } from "../src/constants/theme";
-import { useLanguage, type LanguagePreference } from "../src/i18n/LanguageContext";
+import { STUDIO_COLORS } from "../src/constants/theme";
+import { ENGLISH_READY, useLanguage, type LanguagePreference } from "../src/i18n/LanguageContext";
+import { READABLE_MAX_WIDTH } from "../src/utils/screenLayout";
+import { tx, txMark } from "../src/i18n/tx";
 
-const OPTIONS: { value: LanguagePreference; tKey: string }[] = [
-  { value: "system", tKey: "option_system" },
-  { value: "zh", tKey: "option_zh" },
-  { value: "en", tKey: "option_en" },
+const OPTIONS: { value: LanguagePreference; label: string }[] = [
+  { value: "system", label: txMark("跟随系统") },
+  { value: "zh", label: txMark("简体中文") },
+  { value: "en", label: txMark("English") },
 ];
 
 function LanguageRow({
@@ -27,6 +29,9 @@ function LanguageRow({
 }) {
   return (
     <Pressable
+      accessibilityRole="radio"
+      accessibilityLabel={label}
+      accessibilityState={{ selected }}
       style={[styles.option, selected && styles.optionSelected]}
       onPress={() => onSelect(value)}
     >
@@ -41,7 +46,7 @@ function LanguageRow({
 }
 
 export default function SettingsScreen() {
-  const { preference, setPreference, t } = useLanguage();
+  const { preference, setPreference } = useLanguage();
 
   const handleSelect = async (value: LanguagePreference) => {
     await setPreference(value);
@@ -51,13 +56,21 @@ export default function SettingsScreen() {
     <SafeAreaView style={styles.safeArea}>
       <ScrollView contentContainerStyle={styles.content}>
         {/* Language section */}
-        <Text style={styles.sectionTitle}>{t("settings", "language")}</Text>
-        <View style={styles.card}>
-          {OPTIONS.map((opt) => (
+        <Text style={styles.sectionTitle}>{tx("语言")}</Text>
+        {ENGLISH_READY ? null : (
+          // 英文还没翻译完：不摆一个选了也基本没变化的开关，只说明现在的语言。
+          <View style={styles.card}>
+            <View style={styles.option}>
+              <Text style={styles.optionText}>{tx("简体中文")}</Text>
+            </View>
+          </View>
+        )}
+        <View style={[styles.card, !ENGLISH_READY && styles.hidden]}>
+          {(ENGLISH_READY ? OPTIONS : []).map((opt) => (
             <LanguageRow
               key={opt.value}
               value={opt.value}
-              label={t("settings", opt.tKey)}
+              label={tx(opt.label)}
               selected={preference === opt.value}
               onSelect={handleSelect}
             />
@@ -66,7 +79,7 @@ export default function SettingsScreen() {
 
         {/* Footer */}
         <Text style={styles.footer}>
-          {t("settings", "option_system")}: {preference === "system" ? "✓" : ""}
+          {ENGLISH_READY ? "" : tx("英文界面还在翻译，完成后会在这里提供选择。")}
         </Text>
       </ScrollView>
     </SafeAreaView>
@@ -76,9 +89,12 @@ export default function SettingsScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: "#f7f8f7",
+    backgroundColor: STUDIO_COLORS.background,
   },
   content: {
+    width: "100%",
+    maxWidth: READABLE_MAX_WIDTH,
+    alignSelf: "center",
     paddingHorizontal: 18,
     paddingTop: 24,
     paddingBottom: 40,
@@ -86,16 +102,16 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 14,
     fontWeight: "600",
-    color: MUTED,
+    color: STUDIO_COLORS.muted,
     marginBottom: 10,
     textTransform: "uppercase",
     letterSpacing: 0.5,
   },
   card: {
-    backgroundColor: "#ffffff",
+    backgroundColor: STUDIO_COLORS.surface,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: LINE,
+    borderColor: STUDIO_COLORS.hairline,
     overflow: "hidden",
   },
   option: {
@@ -104,18 +120,19 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingHorizontal: 16,
     paddingVertical: 14,
+    minHeight: 48,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: LINE,
+    borderBottomColor: STUDIO_COLORS.hairline,
   },
   optionSelected: {
-    backgroundColor: "#f0fdfa",
+    backgroundColor: STUDIO_COLORS.accentSoft,
   },
   radioOuter: {
     width: 20,
     height: 20,
     borderRadius: 10,
     borderWidth: 2,
-    borderColor: MUTED,
+    borderColor: STUDIO_COLORS.muted,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -123,22 +140,24 @@ const styles = StyleSheet.create({
     width: 10,
     height: 10,
     borderRadius: 5,
-    backgroundColor: TEAL,
+    backgroundColor: STUDIO_COLORS.accent,
   },
   optionText: {
     flex: 1,
     fontSize: 16,
-    color: INK,
+    color: STUDIO_COLORS.text,
     fontWeight: "500",
   },
   optionTextSelected: {
-    color: TEAL,
+    color: STUDIO_COLORS.accent,
     fontWeight: "700",
   },
+  hidden: { display: "none" },
   footer: {
     marginTop: 16,
     fontSize: 12,
-    color: MUTED,
+    lineHeight: 18,
+    color: STUDIO_COLORS.muted,
     textAlign: "center",
   },
 });

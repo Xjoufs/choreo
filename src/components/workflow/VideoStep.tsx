@@ -1,5 +1,6 @@
+import { useState } from "react";
 import { Feather } from "@expo/vector-icons";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 
 import {
   STUDIO_COLORS,
@@ -9,37 +10,89 @@ import {
 import { useChoreography } from "../../state/useChoreography";
 import type { StagePoint } from "../../types";
 import VideoPanel from "../VideoPanel";
+import { AnchorNamingScroll, type AnchorNamingPanelProps } from "./AnchorNamingPanel";
+import { tx, txMark } from "../../i18n/tx";
+
+export type TrackingModeChoice = "auto" | "tracker" | "conservative";
+
+/** 分析入口「怎么跟人」三个选项的名字和说明。 */
+export const TRACKING_MODE_TEXT: Record<TrackingModeChoice, { label: string; text: string }> = {
+  auto: { label: txMark("自动"), text: txMark("人分得开时按位置和速度接得更远，挤在一起或交叉时改成保守。推荐。") },
+  tracker: { label: txMark("积极"), text: txMark("一律按位置和速度往下接，没编号的最少；人挤在一起时更容易认错。") },
+  conservative: { label: txMark("保守"), text: txMark("人一靠近就断开，认错最少，但没编号的时段最多。") },
+};
+
+/** 视频太短（文案见 docs/video-identity-import.md 2.2）。点完名后的预检不再拦，改在编排谱顶部提示。 */
+export type IdentityNoticeCard = { kind: "short-video"; durationSeconds: number };
+
+export function describeIdentityNotice(notice: IdentityNoticeCard): {
+  title: string; text: string; proceedLabel: string; declineLabel: string;
+} {
+  return {
+    title: tx("视频太短"),
+    text: tx("这段视频不到 20 秒，只放得下一个点名时刻，识别后无法自查。直接自己摆队形更快：在舞台上摆出每个人。"),
+    proceedLabel: tx("仍要识别"),
+    declineLabel: tx("我自己摆队形"),
+  };
+}
 
 export interface VideoStepProps {
-  targetSelection?: { expectedPeople: number; points: StagePoint[] } | null;
-  onSelectTarget?: (point: StagePoint) => void;
-  onUndoTarget?: () => void;
-  onConfirmTargets?: () => void;
+  anchorNaming?: AnchorNamingPanelProps["naming"] | null;
+  onSkipNaming?: () => void;
+  onChangeAnchor?: () => void;
+  onClearNaming?: () => void;
+  onSelectDancer?: (dancer: number) => void;
+  identityNotice?: IdentityNoticeCard | null;
+  onAnswerIdentityNotice?: (proceed: boolean) => void;
+  onPlaceNaming?: (point: StagePoint) => void;
+  onUndoNaming?: () => void;
+  onConfirmNamings?: () => void;
+  /** 第 3 次起这一页点完后就用已点的几次开始推断。 */
+  onFinishNamingsEarly?: () => void;
   onCancelTargets?: () => void;
+  /** 点名页"改人数"：当前人数与打开改人数卡片。 */
+  expectedPeople?: number | null;
+  onChangePeople?: () => void;
   analysisError: string | null;
   calibrationMode: boolean;
   calibrationPoints: StagePoint[];
   onStartAnalysis: () => void;
+  /** 测试选项：身份推断时用服装颜色辅助认人。不传 onToggleColourCues 时不显示开关。 */
+  colourCues?: boolean;
+  onToggleColourCues?: (value: boolean) => void;
+  /** 主模型的跟踪方式（测试选项）。不传 onChangeTracking 时不显示。 */
+  tracking?: TrackingModeChoice;
+  onChangeTracking?: (mode: TrackingModeChoice) => void;
   onCreateManually: () => void;
   onReviewFormations?: () => void;
   onRelinkVideo: () => void;
   onToggleCalibration: () => void;
   onClearCalibration: () => void;
   onCalibrationPoint: (point: StagePoint) => void;
+  /** 校准时撤销上一点、全部重来。 */
+  onUndoCalibrationPoint?: () => void;
+  onResetCalibrationPoints?: () => void;
 }
 
 export default function VideoStep({
-  targetSelection, onSelectTarget, onUndoTarget, onConfirmTargets, onCancelTargets,
+  anchorNaming, onSkipNaming, onChangeAnchor, onClearNaming, onSelectDancer, identityNotice, onAnswerIdentityNotice,
+  onPlaceNaming, onUndoNaming, onConfirmNamings, onFinishNamingsEarly, onCancelTargets, expectedPeople = null, onChangePeople,
   analysisError,
   calibrationMode,
   calibrationPoints,
   onStartAnalysis,
+  colourCues = false,
+  onToggleColourCues,
+  tracking = "auto",
+  onChangeTracking,
   onCreateManually,
   onReviewFormations,
   onRelinkVideo,
   onToggleCalibration,
   onClearCalibration,
   onCalibrationPoint,
+  onUndoCalibrationPoint,
+  onResetCalibrationPoints,
 }: VideoStepProps) {
   const { state } = useChoreography();
   const hasPlayableVideo = Boolean(
@@ -49,6 +102,64 @@ export default function VideoStep({
   );
   const hasCalibration = state.calibration?.calibrated === true;
   const hasVideoError = state.videoStatus === "error";
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  // 标地面是可选的一行入口，不再弹卡拦在「开始识别」前面（.workflow/dec-delivery/20-design.md 1.2）。
+  const advancedSummary = [
+    colourCues ? tx("已开服装颜色") : null,
+    tracking !== "auto" ? tx(TRACKING_MODE_TEXT[tracking].label) : null,
+  ].filter(Boolean).join(" · ");
+
+  if (anchorNaming && onPlaceNaming && onUndoNaming && onSkipNaming && onConfirmNamings && onCancelTargets) {
+    return (
+      <AnchorNamingScroll
+        style={styles.scroll}
+        contentContainerStyle={styles.content}
+        naming={anchorNaming}
+        onPoint={onPlaceNaming}
+        onUndo={onUndoNaming}
+        onSkip={onSkipNaming}
+        onChangeAnchor={onChangeAnchor}
+        onClear={onClearNaming}
+        onSelectDancer={onSelectDancer}
+        onConfirm={onConfirmNamings}
+        onFinishEarly={onFinishNamingsEarly}
+        onCancel={onCancelTargets}
+        expectedPeople={expectedPeople}
+        onChangePeople={onChangePeople}
+      />
+    );
+  }
+
+  if (identityNotice && onAnswerIdentityNotice) {
+    const copy = describeIdentityNotice(identityNotice);
+    return (
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <View accessibilityRole="alert" style={styles.noticeCard}>
+          <Text style={styles.title}>{copy.title}</Text>
+          <Text style={styles.subtitle}>{copy.text}</Text>
+        </View>
+        <View style={styles.actions}>
+          <Pressable accessibilityRole="button" accessibilityLabel={copy.proceedLabel}
+            style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+            onPress={() => onAnswerIdentityNotice(true)}>
+            <Text style={styles.primaryButtonText}>{copy.proceedLabel}</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={copy.declineLabel}
+            style={({ pressed }) => [styles.manualButton, pressed && styles.pressed]}
+            onPress={() => {
+              onAnswerIdentityNotice(false); onCreateManually();
+            }}>
+            <Text style={styles.manualButtonText}>{copy.declineLabel}</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={tx("换一段视频")}
+            style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
+            onPress={() => { onAnswerIdentityNotice(false); onRelinkVideo(); }}>
+            <Text style={styles.secondaryButtonText}>{tx("换一段视频")}</Text>
+          </Pressable>
+        </View>
+      </ScrollView>
+    );
+  }
 
   return (
     <ScrollView
@@ -57,14 +168,13 @@ export default function VideoStep({
       keyboardShouldPersistTaps="handled"
     >
       <View style={styles.intro}>
-        <Text style={styles.eyebrow}>视频</Text>
-        <Text style={styles.title}>准备舞蹈视频</Text>
-        <Text style={styles.subtitle}>确认画面可播放，再开始识别队形。</Text>
+        <Text style={styles.eyebrow}>{tx("视频")}</Text>
+        <Text style={styles.title}>{tx("准备舞蹈视频")}</Text>
+        <Text style={styles.subtitle}>{tx("确认画面可播放，再开始识别队形。")}</Text>
       </View>
 
       <View style={styles.videoCard}>
         <VideoPanel
-          targetSelection={targetSelection && onSelectTarget ? { points: targetSelection.points, onPoint: onSelectTarget } : undefined}
           calibrationMode={calibrationMode}
           calibrationPoints={calibrationPoints}
           onCalibrationPoint={onCalibrationPoint}
@@ -81,49 +191,32 @@ export default function VideoStep({
           />
           <View style={styles.mediaCopy}>
             <Text style={styles.mediaTitle}>
-              {hasVideoError ? "视频需要重新关联" : "还没有选择视频"}
+              {hasVideoError ? tx("视频需要重新选") : tx("还没有选择视频")}
             </Text>
             <Text style={styles.mediaText}>
               {hasVideoError
-                ? state.videoError?.message ?? "原视频不可用，请重新选择。"
-                : "从照片图库选择一段完整舞台视频。"}
+                ? state.videoError?.message ?? tx("原视频不可用，请重新选择。")
+                : tx("从照片图库选择一段完整舞台视频。")}
             </Text>
           </View>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={hasVideoError ? "重新关联视频" : "选择视频"}
+            accessibilityLabel={hasVideoError ? tx("重新选视频") : tx("选择视频")}
             style={({ pressed }) => [styles.smallButton, pressed && styles.pressed]}
             onPress={onRelinkVideo}
           >
             <Text style={styles.smallButtonText}>
-              {hasVideoError ? "重新关联" : "选择视频"}
+              {hasVideoError ? tx("重新选") : tx("选择视频")}
             </Text>
           </Pressable>
         </View>
       ) : null}
 
-      {targetSelection ? (
-        <View style={styles.actions}>
-          <Text style={styles.mediaTitle}>首帧选人：{targetSelection.points.length}/{targetSelection.expectedPeople}</Text>
-          <Text style={styles.mediaText}>点身体中间，每人只点一次。数字就是之后的舞者编号。跟丢的片段不会拿旁观者补位，也不会自动恢复跟踪。</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="撤销上一位舞者" onPress={onUndoTarget} style={styles.secondaryButton}>
-            <Text style={styles.secondaryButtonText}>撤销上一人</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="确认舞者并分析"
-            disabled={!hasPlayableVideo || targetSelection.points.length !== targetSelection.expectedPeople}
-            style={[styles.primaryButton, (!hasPlayableVideo || targetSelection.points.length !== targetSelection.expectedPeople) && styles.disabled]}
-            onPress={onConfirmTargets}><Text style={styles.primaryButtonText}>确认舞者并分析</Text></Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="取消选人" onPress={onCancelTargets} style={styles.secondaryButton}>
-            <Text style={styles.secondaryButtonText}>取消选人</Text>
-          </Pressable>
-        </View>
-      ) : null}
-
-      {hasPlayableVideo && !targetSelection ? (
+      {hasPlayableVideo ? (
         <View style={styles.calibrationRow}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={calibrationMode ? "取消校准" : "校准舞台"}
+            accessibilityLabel={calibrationMode ? tx("取消标地面") : hasCalibration ? tx("重标地面") : tx("标地面四角")}
             accessibilityState={{ selected: calibrationMode }}
             style={({ pressed }) => [
               styles.secondaryButton,
@@ -134,42 +227,75 @@ export default function VideoStep({
           >
             <Feather name="maximize" size={16} color={STUDIO_COLORS.text} />
             <Text style={styles.secondaryButtonText}>
-              {calibrationMode ? "取消校准" : "校准舞台"}
+              {calibrationMode ? tx("取消标地面") : hasCalibration ? tx("重标") : tx("标地面四角")}
             </Text>
           </Pressable>
           {hasCalibration ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="清除校准"
+              accessibilityLabel={tx("清除标地面")}
               style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
               onPress={onClearCalibration}
             >
-              <Text style={styles.secondaryButtonText}>清除校准</Text>
+              <Text style={styles.secondaryButtonText}>{tx("清除标地面")}</Text>
+            </Pressable>
+          ) : null}
+          {calibrationMode && onUndoCalibrationPoint ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={tx("撤销上一点")}
+              accessibilityState={{ disabled: calibrationPoints.length === 0 }}
+              disabled={calibrationPoints.length === 0}
+              style={({ pressed }) => [styles.secondaryButton, calibrationPoints.length === 0 && styles.disabledButton, pressed && styles.pressed]}
+              onPress={onUndoCalibrationPoint}
+            >
+              <Text style={styles.secondaryButtonText}>{tx("撤销上一点")}</Text>
+            </Pressable>
+          ) : null}
+          {calibrationMode && onResetCalibrationPoints && calibrationPoints.length > 1 ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={tx("全部重来")}
+              style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
+              onPress={onResetCalibrationPoints}
+            >
+              <Text style={styles.secondaryButtonText}>{tx("全部重来")}</Text>
             </Pressable>
           ) : null}
           {calibrationMode ? (
-            <Text style={styles.calibrationHint}>已选 {calibrationPoints.length}/4 个角点</Text>
+            <Text style={styles.calibrationHint}>{tx("已选")} {calibrationPoints.length}{tx("/4 个角点")}</Text>
+          ) : hasCalibration ? (
+            <Text style={styles.calibrationDone}>{tx("已标地面")}</Text>
           ) : null}
         </View>
+      ) : null}
+      {hasPlayableVideo ? (
+        <Text style={styles.calibrationNote}>
+          {calibrationMode
+            ? tx("按视频画面的方向点舞台地面 4 个角：左后（远处左边）→ 右后 → 右前 → 左前（近处左边）。点错了可以撤销上一点；看不清地面时可先拖动进度条。")
+            : hasCalibration
+            ? tx("已标好地面，可以开始识别。队形的前后左右按你点的四个角换算。")
+            : tx("标一下舞台地面，前后排更准（点 4 个角，约 10 秒）。可以不做。")}
+        </Text>
       ) : null}
 
       {analysisError ? (
         <View accessibilityRole="alert" style={styles.analysisError}>
-          <Text style={styles.analysisErrorTitle}>上次分析未完成</Text>
+          <Text style={styles.analysisErrorTitle}>{tx("上次识别未完成")}</Text>
           <Text style={styles.analysisErrorText}>{analysisError}</Text>
         </View>
       ) : null}
 
-      {!targetSelection && <View style={styles.actions}>
+      <View style={styles.actions}>
         {onReviewFormations ? (
-          <Pressable accessibilityRole="button" accessibilityLabel="返回队形"
+          <Pressable accessibilityRole="button" accessibilityLabel={tx("返回队形")}
             style={styles.secondaryButton} onPress={onReviewFormations}>
-            <Text style={styles.secondaryButtonText}>返回队形</Text>
+            <Text style={styles.secondaryButtonText}>{tx("返回队形")}</Text>
           </Pressable>
         ) : null}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="开始分析"
+          accessibilityLabel={tx("开始识别")}
           accessibilityState={{ disabled: !hasPlayableVideo }}
           disabled={!hasPlayableVideo}
           style={({ pressed }) => [
@@ -180,25 +306,101 @@ export default function VideoStep({
           onPress={onStartAnalysis}
         >
           <Feather name="activity" size={18} color={STUDIO_COLORS.text} />
-          <Text style={styles.primaryButtonText}>开始分析</Text>
+          <Text style={styles.primaryButtonText}>{tx("开始识别")}</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="手动创建队形"
+          accessibilityLabel={tx("我自己摆队形")}
           style={({ pressed }) => [styles.manualButton, pressed && styles.pressed]}
           onPress={onCreateManually}
         >
           <Feather name="plus" size={18} color={STUDIO_COLORS.accent} />
-          <Text style={styles.manualButtonText}>手动创建队形</Text>
+          <Text style={styles.manualButtonText}>{tx("我自己摆队形")}</Text>
         </Pressable>
-      </View>}
+      </View>
+
+      {/* 说明和测试选项放在最后：进来先看到自己的视频和「开始分析」，要调选项的人再往下翻。 */}
+      {hasPlayableVideo ? (
+        <View style={styles.noticeCard}>
+          <View style={styles.betaRow}>
+            <Text style={styles.mediaTitle}>{tx("从视频识别队形")}</Text>
+            <Text style={styles.betaTag}>Beta</Text>
+          </View>
+          <Text style={styles.mediaText}>{tx("你在几个关键时刻点出每位舞者（一般 3–5 次），其余时间的位置和编号自动推断。")}</Text>
+          <Text style={styles.mediaText}>{tx("效果最好的视频：舞者 5 人以内、服装容易区分、手机固定、画面明亮、20 秒以上。")}</Text>
+          <Text style={styles.mediaText}>{tx("识别结果可以逐段修改。")}</Text>
+          {onChangeTracking || onToggleColourCues ? (
+            // 测试用的识别选项默认收起，第一次用不用管（设计稿 L-04）；改过默认值时标题旁写出来，收起也看得到。
+            <Pressable accessibilityRole="button" accessibilityState={{ expanded: advancedOpen }}
+              accessibilityLabel={advancedSummary ? tx("高级选项（{0}）", advancedSummary) : tx("高级选项")}
+              onPress={() => setAdvancedOpen((open) => !open)} style={styles.advancedToggle}>
+              <Feather name={advancedOpen ? "chevron-down" : "chevron-right"} size={16} color={STUDIO_COLORS.muted} />
+              <Text style={styles.optionTitle}>{tx("高级选项")}</Text>
+              {advancedSummary ? <Text numberOfLines={1} style={styles.advancedSummary}>{advancedSummary}</Text> : null}
+            </Pressable>
+          ) : null}
+          {advancedOpen && onChangeTracking ? (
+            <View style={styles.optionBlock}>
+              <View style={styles.betaRow}>
+                <Text style={styles.optionTitle}>{tx("怎么跟人")}</Text>
+                <Text style={styles.betaTag}>{tx("测试")}</Text>
+              </View>
+              <View accessibilityRole="radiogroup" style={styles.segmentRow}>
+                {(["auto", "tracker", "conservative"] as const).map((mode) => (
+                  <Pressable
+                    key={mode}
+                    accessibilityRole="radio"
+                    accessibilityLabel={tx("跟人方式：{0}", tx(TRACKING_MODE_TEXT[mode].label))}
+                    accessibilityState={{ checked: tracking === mode }}
+                    style={[styles.segment, tracking === mode && styles.segmentActive]}
+                    onPress={() => onChangeTracking(mode)}
+                  >
+                    <Text style={[styles.segmentText, tracking === mode && styles.segmentTextActive]}>
+                      {tx(TRACKING_MODE_TEXT[mode].label)}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+              <Text style={styles.mediaText}>{tx(TRACKING_MODE_TEXT[tracking].text)}{tx("点名时尽量选每个人都看得清的时刻，编号会更准。")}</Text>
+            </View>
+          ) : null}
+          {advancedOpen && onToggleColourCues ? (
+            <View style={styles.optionRow}>
+              <View style={styles.optionCopy}>
+                <View style={styles.betaRow}>
+                  <Text style={styles.optionTitle}>{tx("用服装颜色辅助认人")}</Text>
+                  <Text style={styles.betaTag}>{tx("测试")}</Text>
+                </View>
+                <Text style={styles.mediaText}>
+                  {colourCues
+                    ? tx("已开启：按位置和动作认人，衣服颜色帮着补上认不出来的时段，并纠正跟错的人。服装相近时，颜色帮不上多少。")
+                    : tx("已关闭：只按位置和动作认人。认错的少，但人被挡住或走散后接不回来，那些时段没有编号。")}
+                </Text>
+              </View>
+              <Switch
+                accessibilityLabel={tx("用服装颜色辅助认人（测试）")}
+                accessibilityState={{ checked: colourCues }}
+                value={colourCues}
+                onValueChange={onToggleColourCues}
+                trackColor={{ false: STUDIO_COLORS.hairline, true: STUDIO_COLORS.accent }}
+              />
+            </View>
+          ) : null}
+        </View>
+      ) : null}
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
+  advancedToggle: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 6 },
+  advancedSummary: { flexShrink: 1, color: STUDIO_COLORS.warning, fontSize: 12, fontWeight: "700" },
   scroll: { flex: 1 },
   content: {
+    // iPad 上不铺满：和视频面板一样最多 960 宽、居中。
+    width: "100%",
+    maxWidth: 960,
+    alignSelf: "center",
     gap: STUDIO_SPACE.md,
     padding: STUDIO_SPACE.md,
     paddingBottom: STUDIO_SPACE.xl,
@@ -225,9 +427,59 @@ const styles = StyleSheet.create({
     borderRadius: STUDIO_RADIUS.compact,
     backgroundColor: STUDIO_COLORS.surface,
   },
+  noticeCard: {
+    gap: STUDIO_SPACE.xs,
+    padding: STUDIO_SPACE.sm,
+    borderWidth: 1,
+    borderColor: STUDIO_COLORS.hairline,
+    borderRadius: STUDIO_RADIUS.compact,
+    backgroundColor: STUDIO_COLORS.surface,
+  },
+  betaRow: { flexDirection: "row", alignItems: "center", gap: STUDIO_SPACE.xs },
+  optionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: STUDIO_SPACE.sm,
+    marginTop: STUDIO_SPACE.xs,
+    paddingTop: STUDIO_SPACE.sm,
+    borderTopWidth: 1,
+    borderTopColor: STUDIO_COLORS.hairline,
+  },
+  optionCopy: { flex: 1, gap: STUDIO_SPACE.xxs },
+  optionBlock: {
+    gap: STUDIO_SPACE.xs,
+    marginTop: STUDIO_SPACE.xs,
+    paddingTop: STUDIO_SPACE.sm,
+    borderTopWidth: 1,
+    borderTopColor: STUDIO_COLORS.hairline,
+  },
+  segmentRow: { flexDirection: "row", gap: STUDIO_SPACE.xs },
+  segment: {
+    flex: 1,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: STUDIO_COLORS.hairline,
+    borderRadius: STUDIO_RADIUS.control,
+  },
+  segmentActive: { borderColor: STUDIO_COLORS.accent, backgroundColor: STUDIO_COLORS.accentSoft },
+  segmentText: { color: STUDIO_COLORS.muted, fontSize: 13, fontWeight: "700" },
+  segmentTextActive: { color: STUDIO_COLORS.text },
+  optionTitle: { color: STUDIO_COLORS.text, fontSize: 13, fontWeight: "800" },
+  betaTag: {
+    overflow: "hidden",
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 4,
+    color: STUDIO_COLORS.text,
+    backgroundColor: STUDIO_COLORS.accentFill,
+    fontSize: 12,
+    fontWeight: "800",
+  },
   mediaCopy: { flex: 1, gap: STUDIO_SPACE.xxs },
   mediaTitle: { color: STUDIO_COLORS.text, fontSize: 13, fontWeight: "800" },
-  mediaText: { color: STUDIO_COLORS.muted, fontSize: 11, lineHeight: 16 },
+  mediaText: { color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 16 },
   smallButton: {
     minHeight: 44,
     justifyContent: "center",
@@ -236,6 +488,7 @@ const styles = StyleSheet.create({
     backgroundColor: STUDIO_COLORS.accentFill,
   },
   smallButtonText: { color: STUDIO_COLORS.text, fontSize: 12, fontWeight: "800" },
+  disabledButton: { opacity: 0.4 },
   calibrationRow: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -256,7 +509,9 @@ const styles = StyleSheet.create({
   },
   secondaryButtonActive: { borderColor: STUDIO_COLORS.warning },
   secondaryButtonText: { color: STUDIO_COLORS.text, fontSize: 13, fontWeight: "700" },
-  calibrationHint: { color: STUDIO_COLORS.warning, fontSize: 11, fontWeight: "700" },
+  calibrationHint: { color: STUDIO_COLORS.warning, fontSize: 12, fontWeight: "700" },
+  calibrationDone: { color: STUDIO_COLORS.success, fontSize: 12, fontWeight: "800" },
+  calibrationNote: { color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 17 },
   analysisError: {
     gap: STUDIO_SPACE.xxs,
     padding: STUDIO_SPACE.sm,

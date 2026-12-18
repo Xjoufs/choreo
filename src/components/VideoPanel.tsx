@@ -14,7 +14,7 @@
  */
 
 import { Feather } from "@expo/vector-icons";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Pressable,
   StyleSheet,
@@ -23,53 +23,72 @@ import {
   useWindowDimensions,
   type GestureResponderEvent,
   type LayoutChangeEvent,
+  type ViewInstance,
 } from "react-native";
 
 import { useChoreography } from "../state/useChoreography";
 import { useEditor } from "../state/useEditor";
-import { useTranslation } from "../i18n/LanguageContext";
 import type { StagePoint, VideoInfo } from "../types";
-import type { FormationMarker } from "../types/formationMarker";
+import type { NativePoseFrameDetection } from "../types/nativePose";
 import { MOCK_VIDEO_INFO } from "../types";
 
+import CompactScrubber from "./video/CompactScrubber";
 import PlayerControls from "./video/PlayerControls";
 import VideoPlayer, { type VideoPlaybackState } from "./video/VideoPlayer";
 import { createRetryRequest, type RetryRequest } from "./video/videoPlaybackState";
+import { dancerFocusRegion, focusTransform } from "./video/videoFocus";
 import ReviewPersonOverlay from "./workflow/ReviewPersonOverlay";
 import type { ReviewVideoLabel } from "./workflow/reviewVideoOverlay";
 import { formatTime } from "../utils/formatTime";
+import { tx, txMark } from "../i18n/tx";
 
 interface VideoPanelProps {
   variant?: "full" | "compact";
   calibrationMode?: boolean;
   calibrationPoints?: StagePoint[];
   onCalibrationPoint?: (point: StagePoint) => void;
-  formationMarkers?: FormationMarker[];
-  onAddFormationMarker?: (time: number) => void;
-  onFormationMarkerPress?: (marker: FormationMarker) => void;
-  onDeleteFormationMarker?: (markerId: string) => void;
   onRelinkVideo?: () => void;
   reviewLabels?: ReviewVideoLabel[];
-  targetSelection?: { points: StagePoint[]; onPoint: (point: StagePoint) => void };
+  /** 同步播放页：画面区用外面量好的高度（占半屏），不按窗口比例自己算。不传时行为不变。 */
+  fillHeight?: number;
+  /** 同步播放页自己画播放控制：不显示这里的控制栏。默认显示。 */
+  hideControls?: boolean;
+  /**
+   * 镜像看：只翻转视频画面。叠在画面上的标注（改错标签、校准点）不跟着翻，
+   * 所以只在没有这些标注的同步播放页使用。默认不翻。
+   */
+  mirrored?: boolean;
+  /**
+   * 编辑页「对准舞者」：暂停时把画面放大到这一刻认出来的所有人所在的那一块（videoFocus.ts）。
+   * 播放时回到全景（人会走出那一块）；这一刻没有识别结果、或放大不了多少时也是全景。
+   * 给了 frames 就在小控制栏里显示开关；叠在画面上的标注不跟着缩放，所以有改错标签或在校准时不放大。
+   */
+  dancerFocus?: {
+    frames: readonly NativePoseFrameDetection[];
+    sampleFps: number;
+    enabled: boolean;
+    onToggle: () => void;
+  };
+  /** 小控制栏（compact）最右边的附加按钮，例如编辑页的「放大 / 缩小」。 */
+  compactTrailing?: ReactNode;
 }
 
-const CALIBRATION_POINT_LABELS = ["左后", "右后", "右前", "左前"] as const;
-const CALIBRATION_ORDER_HINT = "1 左后 / 2 右后 / 3 右前 / 4 左前";
+const CALIBRATION_POINT_LABELS = [txMark("左后"), txMark("右后"), txMark("右前"), txMark("左前")] as const;
+const CALIBRATION_ORDER_HINT = txMark("1 左后 / 2 右后 / 3 右前 / 4 左前");
 
 export default function VideoPanel({
   variant = "full",
   calibrationMode = false,
   calibrationPoints = [],
   onCalibrationPoint,
-  formationMarkers = [],
-  onAddFormationMarker,
-  onFormationMarkerPress,
-  onDeleteFormationMarker,
   onRelinkVideo,
   reviewLabels = [],
-  targetSelection,
+  fillHeight,
+  hideControls = false,
+  mirrored = false,
+  dancerFocus,
+  compactTrailing,
 }: VideoPanelProps) {
-  const { t } = useTranslation();
   const { state: editor, dispatch: editorDispatch } = useEditor();
   const { state: choreo, dispatch: choreoDispatch } = useChoreography();
 
@@ -79,13 +98,11 @@ export default function VideoPanel({
   const [playbackError, setPlaybackError] = useState<{ message: string } | null>(null);
   const [reloadRequest, setReloadRequest] = useState<RetryRequest | null>(null);
   const retryRequestIdRef = useRef(0);
-  const videoAreaRef = useRef<View | null>(null);
+  const videoAreaRef = useRef<ViewInstance | null>(null);
 
   const videoInfo: VideoInfo | null = choreo.videoInfo;
   const videoStatus = choreo.videoStatus;
-  const videoPlayerKey = `${videoInfo?.uri ?? "no-video"}${targetSelection ? ":select-first-frame" : ""}`;
-  const [selectionFrameReady, setSelectionFrameReady] = useState(false);
-  useEffect(() => { setSelectionFrameReady(false); }, [videoPlayerKey]);
+  const videoPlayerKey = videoInfo?.uri ?? "no-video";
 
   // Derive duration from videoInfo or mock default
   const duration = videoInfo?.duration ?? MOCK_VIDEO_INFO.duration;
@@ -125,14 +142,17 @@ export default function VideoPanel({
 
   const handleTimeUpdate = useCallback(
     (time: number) => {
-      if (targetSelection) return;
       const clamped = Math.min(time, duration);
       editorDispatch({ type: "SET_PLAYBACK_TIME", payload: clamped });
     },
-    [editorDispatch, duration, Boolean(targetSelection)],
+    [editorDispatch, duration],
   );
 
   // T-047C: On video end → stop playing + clamp currentTime to duration
+  const handleNativePause = useCallback(() => {
+    editorDispatch({ type: "SET_PLAYING", payload: false });
+  }, [editorDispatch]);
+
   const handleEnd = useCallback(() => {
     editorDispatch({ type: "SET_PLAYBACK_TIME", payload: duration });
     editorDispatch({ type: "SET_PLAYING", payload: false });
@@ -141,13 +161,11 @@ export default function VideoPanel({
   const handlePlaybackStateChange = useCallback(
     (playbackState: VideoPlaybackState) => {
       if (playbackState.status === "loading") {
-        setSelectionFrameReady(false);
         choreoDispatch({ type: "SET_VIDEO_STATUS", payload: "loading" });
         return;
       }
 
       if (playbackState.status === "ready") {
-        setSelectionFrameReady(true);
         setPlaybackError(null);
         choreoDispatch({ type: "SET_VIDEO_STATUS", payload: "loaded" });
         choreoDispatch({ type: "SET_VIDEO_ERROR", payload: undefined });
@@ -155,7 +173,6 @@ export default function VideoPanel({
       }
 
       const error = { code: "PLAYBACK_FAILED" as const, message: playbackState.message };
-      setSelectionFrameReady(false);
       setPlaybackError(error);
       editorDispatch({ type: "SET_PLAYING", payload: false });
       choreoDispatch({ type: "SET_VIDEO_STATUS", payload: "error" });
@@ -200,7 +217,8 @@ export default function VideoPanel({
   const maxVideoHeight = Math.min(480, windowHeight * 0.45);
   const naturalHeight = containerWidth / videoAspectRatio;
   const videoHeight = Math.min(naturalHeight, maxVideoHeight);
-  const videoDisplayHeight = variant === "compact" ? Math.min(videoHeight, 96) : videoHeight;
+  const videoDisplayHeight = fillHeight && fillHeight > 0 ? fillHeight
+    : variant === "compact" ? Math.min(videoHeight, 96) : videoHeight;
 
   // T-047D: Contain-mode video rect for overlay coordinate mapping
   const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
@@ -211,6 +229,21 @@ export default function VideoPanel({
       setContainerSize({ width, height });
     }
   }, []);
+
+  // 对准舞者：只在暂停时放大。播放中每 0.1 秒换一次位置会晃，而且人会走出这一块。
+  const focusFrames = dancerFocus?.enabled && !editor.isPlaying && !calibrationMode && reviewLabels.length === 0
+    ? dancerFocus.frames : null;
+  const focusSampleFps = dancerFocus?.sampleFps;
+  const focusRegion = useMemo(
+    () => focusFrames ? dancerFocusRegion(focusFrames, editor.currentTime, focusSampleFps) : null,
+    [focusFrames, editor.currentTime, focusSampleFps],
+  );
+  const videoZoom = useMemo(
+    () => videoInfo?.width && videoInfo?.height
+      ? focusTransform(containerSize, { width: videoInfo.width, height: videoInfo.height }, focusRegion)
+      : null,
+    [containerSize, focusRegion, videoInfo?.width, videoInfo?.height],
+  );
 
   const videoRect = useMemo(() => {
     const vw = videoInfo?.width;
@@ -227,12 +260,11 @@ export default function VideoPanel({
   const handleCalibrationPress = useCallback(
     (event: GestureResponderEvent) => {
       if (
-        (!calibrationMode && !targetSelection) ||
+        !calibrationMode ||
         !videoRect ||
         !videoInfo?.width ||
         !videoInfo.height ||
-        (!onCalibrationPoint && !targetSelection) ||
-        (targetSelection && !selectionFrameReady)
+        !onCalibrationPoint
       ) {
         return;
       }
@@ -272,16 +304,12 @@ export default function VideoPanel({
         return;
       }
 
-      if (targetSelection) {
-        targetSelection.onPoint({ x: videoXInView / videoRect.renderedW, y: videoYInView / videoRect.renderedH });
-        return;
-      }
-      onCalibrationPoint?.({
+      onCalibrationPoint({
         x: Math.round((videoXInView / videoRect.renderedW) * videoInfo.width * 100) / 100,
         y: Math.round((videoYInView / videoRect.renderedH) * videoInfo.height * 100) / 100,
       });
     },
-    [calibrationMode, onCalibrationPoint, videoInfo?.height, videoInfo?.width, videoRect, targetSelection, selectionFrameReady],
+    [calibrationMode, onCalibrationPoint, videoInfo?.height, videoInfo?.width, videoRect],
   );
 
   const calibrationSourceSize =
@@ -295,8 +323,8 @@ export default function VideoPanel({
   const calibrationStepLabel = CALIBRATION_POINT_LABELS[calibrationStepIndex];
   const calibrationPromptText =
     calibrationPoints.length < CALIBRATION_POINT_LABELS.length
-      ? `点击第 ${calibrationPoints.length + 1} 点：${calibrationStepLabel}（${CALIBRATION_ORDER_HINT}）`
-      : `四点已完成（${CALIBRATION_ORDER_HINT}）`;
+      ? tx("现在点「{0}」（第 {1}/4 点）", tx(calibrationStepLabel), calibrationPoints.length + 1)
+      : tx("四点已完成（{0}）", tx(CALIBRATION_ORDER_HINT));
 
   /* ── Video status banner ─────────────────────────────── */
 
@@ -313,7 +341,7 @@ export default function VideoPanel({
       return (
         <View style={styles.loadingBanner}>
           <Feather name="loader" size={14} color="#54e0d5" />
-          <Text style={styles.loadingText}>{t("editor", "loading_video")}</Text>
+          <Text style={styles.loadingText}>{tx("正在加载视频...")}</Text>
         </View>
       );
     }
@@ -322,7 +350,7 @@ export default function VideoPanel({
   const compactRecoveryMessage =
     playbackError?.message ??
     (videoStatus === "error"
-      ? choreo.videoError?.message ?? "视频需要重新关联。"
+      ? choreo.videoError?.message ?? tx("视频需要重新选。")
       : null);
 
   return (
@@ -337,10 +365,10 @@ export default function VideoPanel({
         <VideoPlayer
           key={videoPlayerKey}
           uri={videoInfo?.uri ?? null}
-          isPlaying={targetSelection ? false : editor.isPlaying}
+          isPlaying={editor.isPlaying}
           playbackSpeed={editor.playbackSpeed}
-          currentTime={targetSelection ? 0 : editor.currentTime}
-          seekRequestId={targetSelection ? undefined : editor.seekRequestId}
+          currentTime={editor.currentTime}
+          seekRequestId={editor.seekRequestId}
           onTimeUpdate={handleTimeUpdate}
           onEnd={handleEnd}
           onSeek={handleSeek}
@@ -349,57 +377,45 @@ export default function VideoPanel({
           reloadRequest={reloadRequest}
           onPlaybackStateChange={handlePlaybackStateChange}
           onDurationChange={handleDurationChange}
+          onNativePause={handleNativePause}
+          mirrored={mirrored && !calibrationMode}
+          zoom={videoZoom}
         />
 
         <ReviewPersonOverlay labels={reviewLabels} videoRect={videoRect} />
 
         {variant === "full" && playbackError ? (
           <View accessibilityRole="alert" style={styles.playbackError}>
-            <Text style={styles.playbackErrorTitle}>视频无法播放</Text>
+            <Text style={styles.playbackErrorTitle}>{tx("视频无法播放")}</Text>
             <Text style={styles.playbackErrorMessage}>{playbackError.message}</Text>
             <View style={styles.playbackErrorActions}>
               <Pressable accessibilityRole="button" style={styles.playbackRetryButton} onPress={handleRetryPlayback}>
-                <Text style={styles.playbackRetryText}>重试</Text>
+                <Text style={styles.playbackRetryText}>{tx("重试")}</Text>
               </Pressable>
               {onRelinkVideo ? (
                 <Pressable accessibilityRole="button" style={styles.playbackRelinkButton} onPress={onRelinkVideo}>
-                  <Text style={styles.playbackRelinkText}>重新关联视频</Text>
+                  <Text style={styles.playbackRelinkText}>{tx("重新选视频")}</Text>
                 </Pressable>
               ) : null}
             </View>
           </View>
         ) : null}
 
-        {targetSelection && (
-          <Pressable accessibilityLabel="在首帧选择舞者" style={styles.calibrationHitArea} onPress={handleCalibrationPress}>
-            <View pointerEvents="none" style={styles.calibrationPrompt}>
-              <Text style={styles.calibrationPromptText}>{selectionFrameReady
-                ? "按编号依次点每个人的身体，不要选旁观者"
-                : "正在准备首帧，请等待画面出现"}</Text>
-            </View>
-            {videoRect && targetSelection.points.map((point, index) => (
-              <View pointerEvents="none" key={index} style={[styles.calibrationPoint, {
-                left: videoRect.offsetX + point.x * videoRect.renderedW - 10,
-                top: videoRect.offsetY + point.y * videoRect.renderedH - 10,
-              }]}><Text style={styles.calibrationPointText}>{index + 1}</Text></View>
-            ))}
-          </Pressable>
-        )}
-
-        {calibrationMode && !targetSelection && (
+        {calibrationMode && (
           <Pressable
             style={styles.calibrationHitArea}
             onPress={handleCalibrationPress}
           >
             {!videoRect || !calibrationSourceSize ? (
-              <View style={styles.calibrationPrompt}>
+              <View pointerEvents="none" style={styles.calibrationPrompt}>
                 <Text style={styles.calibrationPromptText}>
-                  等待视频尺寸，重新上传视频后可校准
+                  {tx("等待视频尺寸，重新上传视频后可标地面")}
                 </Text>
               </View>
             ) : (
               <>
-                <View style={styles.calibrationPrompt}>
+                {/* 提示条和已点的角不接收点击：点到它们上面也按画面位置算（以前会算成相对提示条的坐标）。 */}
+                <View pointerEvents="none" style={styles.calibrationPrompt}>
                   <Text style={styles.calibrationPromptText}>
                     {calibrationPromptText}
                   </Text>
@@ -407,6 +423,7 @@ export default function VideoPanel({
                 {calibrationPoints.map((point, index) => (
                   <View
                     key={`${point.x}-${point.y}-${index}`}
+                    pointerEvents="none"
                     style={[
                       styles.calibrationPoint,
                       {
@@ -423,7 +440,7 @@ export default function VideoPanel({
                   >
                     <Text style={styles.calibrationPointText}>{index + 1}</Text>
                     <Text style={styles.calibrationPointLabel}>
-                      {CALIBRATION_POINT_LABELS[index]}
+                      {tx(CALIBRATION_POINT_LABELS[index])}
                     </Text>
                   </View>
                 ))}
@@ -432,14 +449,14 @@ export default function VideoPanel({
           </Pressable>
         )}
 
-        {/* Video info chip */}
-        {hasRealVideoSource && videoInfo && (
+        {/* 画面角上的标签只给示例视频用；真实视频不再显示机器生成的文件名（设计稿 L-02）。对准舞者放大时也不显示。 */}
+        {hasRealVideoSource && videoInfo && !hasVideo && !videoZoom && (
           <View pointerEvents="none" style={styles.videoChip}>
             <Feather name="video" size={12} color="#54e0d5" />
             <Text style={styles.videoChipText} numberOfLines={1}>
               {hasVideo
                 ? videoInfo.uri.split("/").pop() ?? "video.mp4"
-                : t("editor", "mock_video")}
+                : tx("示例视频")}
             </Text>
           </View>
         )}
@@ -452,7 +469,7 @@ export default function VideoPanel({
           <Feather name="alert-triangle" size={16} color="#ff6b6b" />
           <View style={styles.compactRecoveryContent}>
             <Text style={styles.compactRecoveryTitle}>
-              {playbackError ? "视频无法播放" : "视频需要重新关联"}
+              {playbackError ? tx("视频无法播放") : tx("视频需要重新选")}
             </Text>
             <Text style={styles.compactRecoveryMessage} numberOfLines={2}>
               {compactRecoveryMessage}
@@ -462,7 +479,7 @@ export default function VideoPanel({
             {playbackError && videoInfo?.uri ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="重试播放视频"
+                accessibilityLabel={tx("重试播放视频")}
                 style={({ pressed }) => [
                   styles.compactRecoveryButton,
                   styles.compactRetryButton,
@@ -470,13 +487,13 @@ export default function VideoPanel({
                 ]}
                 onPress={handleRetryPlayback}
               >
-                <Text style={styles.compactRetryText}>重试</Text>
+                <Text style={styles.compactRetryText}>{tx("重试")}</Text>
               </Pressable>
             ) : null}
             {onRelinkVideo ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="返回项目重新关联视频"
+                accessibilityLabel={tx("返回项目重新选视频")}
                 style={({ pressed }) => [
                   styles.compactRecoveryButton,
                   styles.compactRelinkButton,
@@ -484,7 +501,7 @@ export default function VideoPanel({
                 ]}
                 onPress={onRelinkVideo}
               >
-                <Text style={styles.compactRelinkText}>返回项目重新关联</Text>
+                <Text style={styles.compactRelinkText}>{tx("返回项目重新选")}</Text>
               </Pressable>
             ) : null}
           </View>
@@ -492,12 +509,16 @@ export default function VideoPanel({
       ) : null}
 
       {/* Controls */}
-      {hasRealVideoSource && !targetSelection ? (
+      {hasRealVideoSource && !hideControls ? (
         variant === "compact" ? (
         <View style={styles.compactControls}>
+          {/* 进度条骑在画面和控制栏的交界上，不另占一行高度（手机编辑页的高度是算好的）。 */}
+          <View style={styles.compactScrub}>
+            <CompactScrubber time={editor.currentTime} duration={duration} onSeek={handleSeek} />
+          </View>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={editor.isPlaying ? "暂停视频" : "播放视频"}
+            accessibilityLabel={editor.isPlaying ? tx("暂停视频") : tx("播放视频")}
             style={({ pressed }) => [
               styles.compactPlayButton,
               pressed && styles.compactPlayButtonPressed,
@@ -515,6 +536,25 @@ export default function VideoPanel({
             {" / "}
             {formatTime(duration)}
           </Text>
+          <View style={styles.compactSpacer} />
+          {dancerFocus && dancerFocus.frames.length > 0 ? (
+            <Pressable
+              accessibilityRole="switch"
+              accessibilityLabel={tx("对准舞者")}
+              accessibilityHint={tx("暂停时把画面放大到舞者所在的那一块；关掉看全景")}
+              accessibilityState={{ checked: dancerFocus.enabled }}
+              style={({ pressed }) => [
+                styles.compactChip,
+                dancerFocus.enabled && styles.compactChipOn,
+                pressed && styles.compactPlayButtonPressed,
+              ]}
+              onPress={dancerFocus.onToggle}
+            >
+              <Feather name={dancerFocus.enabled ? "zoom-in" : "zoom-out"} size={15} color="#ffffff" />
+              <Text style={styles.compactChipText}>{dancerFocus.enabled ? tx("对准舞者") : tx("全景")}</Text>
+            </Pressable>
+          ) : null}
+          {compactTrailing}
         </View>
         ) : (
         <PlayerControls
@@ -527,10 +567,6 @@ export default function VideoPanel({
           onSeek={handleSeek}
           onSpeedChange={handleSpeedChange}
           onToggleMute={handleToggleMute}
-          markers={formationMarkers}
-          onAddMarker={onAddFormationMarker}
-          onMarkerPress={onFormationMarkerPress}
-          onDeleteMarker={onDeleteFormationMarker}
         />
         )
       ) : null}
@@ -549,9 +585,14 @@ const styles = StyleSheet.create({
     position: "relative",
     width: "100%",
     backgroundColor: "#121516",
+    // 「对准舞者」放大后的画面比这一块大，出界的部分裁掉。
+    overflow: "hidden",
   },
+  // 进度条 36pt 高，骑在画面下沿；底边离下面的播放键留 8pt，点播放键不会误拖进度（审查 D-05）。
+  compactScrub: { position: "absolute", left: 8, right: 8, top: -32, zIndex: 2 },
   compactControls: {
-    minHeight: 44,
+    minHeight: 50,
+    paddingTop: 12,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
@@ -565,6 +606,18 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: 12,
   },
+  compactSpacer: { flex: 1 },
+  compactChip: {
+    height: 44,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 10,
+    borderRadius: 18,
+    backgroundColor: "rgba(255,255,255,0.10)",
+  },
+  compactChipOn: { backgroundColor: "#1F6FD6" },
+  compactChipText: { color: "#ffffff", fontSize: 12, fontWeight: "700" },
   compactPlayButtonPressed: {
     backgroundColor: "rgba(255,255,255,0.12)",
   },
@@ -595,8 +648,8 @@ const styles = StyleSheet.create({
   compactRecoveryMessage: {
     marginTop: 2,
     color: "#ffffff",
-    fontSize: 11,
-    lineHeight: 15,
+    fontSize: 12,
+    lineHeight: 16,
   },
   compactRecoveryActions: {
     flexDirection: "row",
@@ -627,11 +680,15 @@ const styles = StyleSheet.create({
   },
   compactRelinkText: {
     color: "#54e0d5",
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: "800",
   },
   calibrationHitArea: {
-    ...StyleSheet.absoluteFillObject,
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     zIndex: 20,
   },
   calibrationPrompt: {
@@ -661,7 +718,7 @@ const styles = StyleSheet.create({
   },
   calibrationPointText: {
     color: "#121516",
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: "800",
   },
   calibrationPointLabel: {
@@ -673,7 +730,7 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     overflow: "hidden",
     color: "#ffffff",
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: "800",
     backgroundColor: "rgba(0,0,0,0.72)",
   },
@@ -692,7 +749,7 @@ const styles = StyleSheet.create({
   },
   videoChipText: {
     color: "#54e0d5",
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: "600",
   },
   errorBanner: {
@@ -757,6 +814,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   playbackRetryButton: {
+    minHeight: 44,
     borderRadius: 6,
     backgroundColor: "#54e0d5",
     paddingHorizontal: 12,
@@ -768,6 +826,7 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   playbackRelinkButton: {
+    minHeight: 44,
     borderWidth: 1,
     borderColor: "#54e0d5",
     borderRadius: 6,

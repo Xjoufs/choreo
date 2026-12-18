@@ -1,6 +1,6 @@
 import { Feather } from "@expo/vector-icons";
-import { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Dimensions, Modal, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import {
   STUDIO_COLORS,
@@ -8,6 +8,7 @@ import {
   STUDIO_SPACE,
 } from "../../constants/theme";
 import type { ProjectFileActions } from "../../hooks/useProjectFileActions";
+import { tx } from "../../i18n/tx";
 
 interface ProjectOverflowMenuProps {
   actions: ProjectFileActions;
@@ -17,46 +18,88 @@ export default function ProjectOverflowMenu({
   actions,
 }: ProjectOverflowMenuProps) {
   const [expanded, setExpanded] = useState(false);
+  // 菜单画在自己的一层（Modal）里：点菜单以外的任何地方都只是关菜单，下面的按钮不会被点到。
+  // 位置按「…」按钮在窗口里的位置算，贴在它的右下方。
+  // RN 0.88 新架构和网页上 ref 都有 getBoundingClientRect（相对窗口）；老的 measureInWindow 留作后备。
+  const trigger = useRef<any>(null);
+  const [anchor, setAnchor] = useState({ top: 56, right: 16 });
+  // 分享 / 打开文件进行中：菜单已经收起，"…"按钮本身转圈并且不能再点（设计稿 L-05、R-25）。
+  const [busy, setBusy] = useState(false);
+  // 菜单开着时转屏或分屏改了窗口大小：位置已经不对了，直接收起（设计稿 L-05）。
+  useEffect(() => {
+    const subscription = Dimensions.addEventListener?.("change", () => setExpanded(false));
+    return () => subscription?.remove?.();
+  }, []);
+  const toggle = () => {
+    if (expanded) { setExpanded(false); return; }
+    const place = (x: number, y: number, width: number, height: number) => {
+      if ([x, y, width, height].every(Number.isFinite) && width > 0) setAnchor({ top: y + height + 4, right: Math.max(8, windowWidth() - (x + width)) });
+    };
+    const rect = trigger.current?.getBoundingClientRect?.();
+    if (rect) place(rect.left ?? rect.x, rect.top ?? rect.y, rect.width, rect.height);
+    else trigger.current?.measureInWindow?.(place);
+    setExpanded(true);
+  };
 
   const runAction = async (action: () => Promise<unknown>) => {
     setExpanded(false);
-    await action();
+    setBusy(true);
+    try {
+      // iOS 上这一层还在收起时弹不出系统的分享面板 / 文件选择器：等它收完。
+      if (Platform.OS === "ios") await new Promise((resolve) => setTimeout(resolve, 350));
+      await action();
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
     <View style={styles.container}>
       <Pressable
+        ref={trigger}
         accessibilityRole="button"
-        accessibilityLabel="项目菜单"
-        accessibilityState={{ expanded }}
+        accessibilityLabel={tx("项目菜单")}
+        accessibilityState={{ expanded, busy, disabled: busy }}
+        disabled={busy}
         style={({ pressed }) => [styles.trigger, pressed && styles.pressed]}
-        onPress={() => setExpanded((value) => !value)}
+        onPress={toggle}
       >
-        <Feather name="more-horizontal" size={22} color={STUDIO_COLORS.text} />
+        {busy ? <ActivityIndicator color={STUDIO_COLORS.text} /> : <Feather name="more-horizontal" size={22} color={STUDIO_COLORS.text} />}
       </Pressable>
 
       {expanded ? (
-        <View style={styles.menu} accessibilityRole="menu">
-          <MenuAction
-            icon="save"
-            label={actions.saveStatus === "saving" ? "保存中…" : "保存项目"}
-            disabled={actions.saveStatus === "saving"}
-            onPress={() => void runAction(actions.save)}
-          />
+        <Modal visible transparent animationType="none" onRequestClose={() => setExpanded(false)}>
+        <Pressable accessibilityRole="button" accessibilityLabel={tx("关闭项目菜单")} style={styles.backdrop} onPress={() => setExpanded(false)} />
+        <View style={[styles.menu, anchor]} accessibilityRole="menu">
+          <Text style={styles.menuNote} accessibilityRole="text">
+            {actions.saveStatus === "error" ? tx("未能自动保存，请重试") : tx("项目会自动保存在本机")}
+          </Text>
+          {actions.saveStatus === "error" ? (
+            <MenuAction
+              icon="save"
+              label={tx("重试保存")}
+              onPress={() => void runAction(actions.save)}
+            />
+          ) : null}
           <MenuAction
             icon="upload"
-            label="导出 .dance"
+            label={tx("分享项目副本（.dance）")}
             onPress={() => void runAction(actions.exportProject)}
           />
           <MenuAction
             icon="download"
-            label="导入 .dance"
+            label={tx("打开 .dance 副本")}
             onPress={() => void runAction(actions.importProject)}
           />
         </View>
+        </Modal>
       ) : null}
     </View>
   );
+}
+
+function windowWidth(): number {
+  return Dimensions.get("window").width;
 }
 
 interface MenuActionProps {
@@ -99,11 +142,12 @@ const styles = StyleSheet.create({
     borderRadius: STUDIO_RADIUS.control,
     backgroundColor: STUDIO_COLORS.raised,
   },
+  backdrop: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 },
   menu: {
     position: "absolute",
     top: 48,
     right: 0,
-    width: 184,
+    width: 220,
     padding: STUDIO_SPACE.xs,
     borderWidth: 1,
     borderColor: STUDIO_COLORS.hairline,
@@ -117,6 +161,12 @@ const styles = StyleSheet.create({
     gap: STUDIO_SPACE.sm,
     paddingHorizontal: STUDIO_SPACE.sm,
     borderRadius: STUDIO_RADIUS.control,
+  },
+  menuNote: {
+    color: STUDIO_COLORS.muted,
+    fontSize: 12,
+    paddingHorizontal: STUDIO_SPACE.sm,
+    paddingVertical: STUDIO_SPACE.xs,
   },
   menuText: {
     color: STUDIO_COLORS.text,

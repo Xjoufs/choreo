@@ -34,9 +34,20 @@ local-evaluation-assets/
 
 # Tests, design evidence, and local debugging artifacts are not app inputs.
 tests/
+# docs/ is not an app input. The Core ML model manifest that the eas-build-pre-install hook
+# (scripts/check-coreml-model.mjs) checks lives in modules/choreo-pose/ios/pose-960.manifest.json.
 docs/
 tasks/
 _debug_check.mjs
 cmd_1785218599389_00000000_52beec/
 .tmp-t108-session3-focus-video-390x844.png
 .tmp-t108-session3-home-390x844.png
+
+# Research tooling, ground-truth fixtures, eval runs, and local agent config are
+# not app inputs (nothing under src/, app/ or scripts/ imports tools/).
+# Keep plugins/: app.json loads ./plugins/withIntegritySnapshot.
+/tools
+/runs
+/.claude
+/*.identity-truth.sparse.draft.json
+/design-qa.md

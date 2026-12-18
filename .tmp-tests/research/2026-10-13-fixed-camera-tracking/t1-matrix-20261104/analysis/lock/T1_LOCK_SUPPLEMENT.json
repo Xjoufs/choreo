@@ -1,0 +1,209 @@
+{
+  "schema": "choreostage-t1-lock-supplement-v1",
+  "kind": "validation_setup",
+  "created_at": "2026-11-08T15:39:32+0900",
+  "lock": {
+    "path": ".tmp-tests/research/2026-10-13-fixed-camera-tracking/t1-matrix-20261104/analysis/lock/T1_LOCK.json",
+    "lock_commit": "d7d81eded09cd1c04e3171934dab2e1c350cad74",
+    "sha256": "d13c7b21780fe444682971b8fd1f0f16f6765153ff693b42819aa78edb2f9bd7",
+    "sha256_lf": "d13c7b21780fe444682971b8fd1f0f16f6765153ff693b42819aa78edb2f9bd7",
+    "bytes": 22118,
+    "locked_code_verified": true
+  },
+  "note": "只登记验证集 setup 输入（K、起止、分辨率、舞者种子）；T1_LOCK.json 与锁定代码一个字节没改。setup 写定于验证集真值标完、任何身份输出被查看、任何评分之前。完整真值冻结后，其前缀检查点必须与 truth_prefix 快照完全相同（prefix_differences 为空）。",
+  "rule": {
+    "text": "开发集的种子是 derive_setup 在**全量**冻结真值上推出的：主帧 = 可选主舞数最多的检查点（并列取最早），\n其余主舞各取最早可选的检查点补选。验证集要在真值标完之前把 setup 写定，所以只用前缀：\n从第一个检查点起按时间顺序标，直到出现第一个「K 位主舞全部可选」的检查点为止（含）。\n这个检查点就是全量规则下的主帧（K 是可选数的上限，并列取最早），之后不会再补选，\n所以前缀推出的 setup 与全量规则推出的逐字节相同（test_t1_validation_setup 覆盖）。\n若整段都没有这样的检查点，只能等全量真值标完再按原规则推（basis = full_truth_...）。",
+    "derive_setup": {
+      "path": ".tmp-tests/research/2026-10-13-fixed-camera-tracking/t1-matrix-20261104/t1_setup.py",
+      "sha256": "85f9a870616ce456e0c6d7d2f3946213b56354366adf7c3a41ebbae25fca252a",
+      "sha256_lf": "85f9a870616ce456e0c6d7d2f3946213b56354366adf7c3a41ebbae25fca252a",
+      "bytes": 13860,
+      "function_sha256": "6f513b9d4b19b953d55a544ecac94842d56767878df7f77e153ecc5c2c3ff75e"
+    },
+    "generator": {
+      "path": ".tmp-tests/research/2026-10-13-fixed-camera-tracking/t1-validation-20261108/t1_validation_setup.py",
+      "sha256": "619c33bed4dc148ddc4824dac1432bf8dd76de5660155b29c493ad9ed3711686",
+      "sha256_lf": "619c33bed4dc148ddc4824dac1432bf8dd76de5660155b29c493ad9ed3711686",
+      "bytes": 13832
+    },
+    "annotator": {
+      "path": "tools/research/fixed-camera/sparse_annotate.py",
+      "sha256": "5d1b3f7ef037f4c3d67661b70462ae5f8b5ed222d80ae274aded7a2604a87513",
+      "sha256_lf": "b05e5e6ae04bcab13ece97e92a3c2a5cc617064c4b517393d0438841b41dcbcf",
+      "bytes": 59863
+    }
+  },
+  "assets": {
+    "studio-01": {
+      "asset_id": "studio-01",
+      "source_sha256": "a0c51a2e41ef3f1e7cbbfc4321f5cb2b0489aae2cd3c644fe75ac9381a09c207",
+      "K": 4,
+      "image_size": [
+        2560,
+        1440
+      ],
+      "start_pts": 0.0,
+      "end_pts": 34.150144,
+      "video_fps": 59.9997469996027,
+      "checkpoint_interval_seconds": 5.0,
+      "checkpoints_total": 8,
+      "setup": {
+        "path": ".tmp-tests/research/2026-10-13-fixed-camera-tracking/t1-validation-20261108/controls/studio-01-setup.json",
+        "sha256": "741afb2260c7d0aec9d877aa610f9c7588e06dc578821129f5e2abea85fea3b0",
+        "sha256_lf": "741afb2260c7d0aec9d877aa610f9c7588e06dc578821129f5e2abea85fea3b0",
+        "bytes": 960
+      },
+      "derivation": {
+        "path": ".tmp-tests/research/2026-10-13-fixed-camera-tracking/t1-validation-20261108/controls/studio-01-setup.derivation.json",
+        "sha256": "55ba2beca05d3573f481ed579aa1ada160b7c8be355c50584223a9d32728d095",
+        "sha256_lf": "55ba2beca05d3573f481ed579aa1ada160b7c8be355c50584223a9d32728d095",
+        "bytes": 1541
+      },
+      "truth_prefix": {
+        "path": ".tmp-tests/research/2026-10-13-fixed-camera-tracking/t1-validation-20261108/controls/studio-01-setup.truth-prefix.json",
+        "sha256": "9596f552eca6aa1d156070fffc2acce4d062211e951e16b4f2468deda280a421",
+        "sha256_lf": "9596f552eca6aa1d156070fffc2acce4d062211e951e16b4f2468deda280a421",
+        "bytes": 1315
+      },
+      "basis": "first_checkpoint_with_all_k_seedable",
+      "prefix_checkpoint_pts": [
+        0.0
+      ],
+      "primary_checkpoint_pts": 0.0,
+      "selections": 4,
+      "draft_at_derivation": {
+        "path": "studio-01.identity-truth.sparse.draft.json",
+        "sha256": "1f3739f6c5d610b53e96f9fdae2738dd4f2a06273428dcf246ade114016d840b",
+        "sha256_lf": "1f3739f6c5d610b53e96f9fdae2738dd4f2a06273428dcf246ade114016d840b",
+        "bytes": 8957
+      },
+      "annotation_bundle": {
+        "path": ".tmp-tests/research/2026-10-13-fixed-camera-tracking/t1-validation-20261108/annotation/studio-01/BUNDLE.json",
+        "sha256": "cc935fbab0a900abcbdcae80133477311a69b70500dc4328e8df3beca841f947"
+      },
+      "pilot_bundle": {
+        "path": ".tmp-tests/research/2026-10-13-fixed-camera-tracking/t1-validation-20261108/pilots/studio-01/BUNDLE.json",
+        "sha256": "ae706cdf243ee0a87bb5068d6e9887ceed0276d1b0c250e8109038ceedcecc17"
+      },
+      "schedule": {
+        "path": ".tmp-tests/research/2026-10-13-fixed-camera-tracking/t1-validation-20261108/controls/studio-01-schedule.json",
+        "sha256": "e457b9e70aa353a46311baa4d9b216e847cfb55abef1bab8a241b1f3fcad83c4"
+      }
+    },
+    "studio-03": {
+      "asset_id": "studio-03",
+      "source_sha256": "d625d329b5ac53010e1f1937ba4941c821dc0cc402c32b060a6f9298de08a99e",
+      "K": 5,
+      "image_size": [
+        2560,
+        1440
+      ],
+      "start_pts": 0.0,
+      "end_pts": 30.350456,
+      "video_fps": 59.9990985308425,
+      "checkpoint_interval_seconds": 5.0,
+      "checkpoints_total": 8,
+      "setup": {
+        "path": ".tmp-tests/research/2026-10-13-fixed-camera-tracking/t1-validation-20261108/controls/studio-03-setup.json",
+        "sha256": "8466d1f2d3f3b0f7e6a374d43f085606d577140c661687096ac27c7fbb280510",
+        "sha256_lf": "8466d1f2d3f3b0f7e6a374d43f085606d577140c661687096ac27c7fbb280510",
+        "bytes": 1168
+      },
+      "derivation": {
+        "path": ".tmp-tests/research/2026-10-13-fixed-camera-tracking/t1-validation-20261108/controls/studio-03-setup.derivation.json",
+        "sha256": "9ceb1d2f43ff90dc93dfa80af753c2cceb2fd0f6152f042c6a5d95de38c33fd7",
+        "sha256_lf": "9ceb1d2f43ff90dc93dfa80af753c2cceb2fd0f6152f042c6a5d95de38c33fd7",
+        "bytes": 1637
+      },
+      "truth_prefix": {
+        "path": ".tmp-tests/research/2026-10-13-fixed-camera-tracking/t1-validation-20261108/controls/studio-03-setup.truth-prefix.json",
+        "sha256": "b5c1395b6ccd9562bbe4cdb0cbb23883dea09197fa71f4002decf3b5b183c1bb",
+        "sha256_lf": "b5c1395b6ccd9562bbe4cdb0cbb23883dea09197fa71f4002decf3b5b183c1bb",
+        "bytes": 1537
+      },
+      "basis": "first_checkpoint_with_all_k_seedable",
+      "prefix_checkpoint_pts": [
+        0.0
+      ],
+      "primary_checkpoint_pts": 0.0,
+      "selections": 5,
+      "draft_at_derivation": {
+        "path": "studio-03.identity-truth.sparse.draft.json",
+        "sha256": "6b310c8604aa095348ec3832d27885afd9b40c6b894ab1c3fc5dc87cb10ab1dc",
+        "sha256_lf": "6b310c8604aa095348ec3832d27885afd9b40c6b894ab1c3fc5dc87cb10ab1dc",
+        "bytes": 10880
+      },
+      "annotation_bundle": {
+        "path": ".tmp-tests/research/2026-10-13-fixed-camera-tracking/t1-validation-20261108/annotation/studio-03/BUNDLE.json",
+        "sha256": "a145d3a7959ac83d61787b8f88fe9a3e5bfb20549d7d36aeec9bf2d1f4618f21"
+      },
+      "pilot_bundle": {
+        "path": ".tmp-tests/research/2026-10-13-fixed-camera-tracking/t1-validation-20261108/pilots/studio-03/BUNDLE.json",
+        "sha256": "d55a3adb141ec23ac8968460df7506374e78a04a5913ce1b1af01a4d1df83c96"
+      },
+      "schedule": {
+        "path": ".tmp-tests/research/2026-10-13-fixed-camera-tracking/t1-validation-20261108/controls/studio-03-schedule.json",
+        "sha256": "37c11a07b45ee0cf85a0165fcf5e0f4cb0054369469bcc91d6d17cbadf6bd670"
+      }
+    },
+    "studio-11": {
+      "asset_id": "studio-11",
+      "source_sha256": "93f689464ffa8268a6f9570fca6c26f75c536b49caea1292655628a8b3f1cfd9",
+      "K": 6,
+      "image_size": [
+        1920,
+        1080
+      ],
+      "start_pts": 0.007,
+      "end_pts": 171.212,
+      "video_fps": 29.969919102829945,
+      "checkpoint_interval_seconds": 5.0,
+      "checkpoints_total": 36,
+      "setup": {
+        "path": ".tmp-tests/research/2026-10-13-fixed-camera-tracking/t1-validation-20261108/controls/studio-11-setup.json",
+        "sha256": "a9e15697a646aea7954a0067fb00069e39b90dc04ab405176a0dd6e57358197e",
+        "sha256_lf": "a9e15697a646aea7954a0067fb00069e39b90dc04ab405176a0dd6e57358197e",
+        "bytes": 1412
+      },
+      "derivation": {
+        "path": ".tmp-tests/research/2026-10-13-fixed-camera-tracking/t1-validation-20261108/controls/studio-11-setup.derivation.json",
+        "sha256": "e07fd882de88154c5b620545731984eb0d79cc1256cbeb61456e5a3e038d9e31",
+        "sha256_lf": "e07fd882de88154c5b620545731984eb0d79cc1256cbeb61456e5a3e038d9e31",
+        "bytes": 2044
+      },
+      "truth_prefix": {
+        "path": ".tmp-tests/research/2026-10-13-fixed-camera-tracking/t1-validation-20261108/controls/studio-11-setup.truth-prefix.json",
+        "sha256": "4af46b6cc5da276db30c8e0ed0fbac68913b93f83830bc2693c524be2d3b4c84",
+        "sha256_lf": "4af46b6cc5da276db30c8e0ed0fbac68913b93f83830bc2693c524be2d3b4c84",
+        "bytes": 5418
+      },
+      "basis": "first_checkpoint_with_all_k_seedable",
+      "prefix_checkpoint_pts": [
+        0.007,
+        5.007,
+        10.007,
+        15.007
+      ],
+      "primary_checkpoint_pts": 15.007,
+      "selections": 6,
+      "draft_at_derivation": {
+        "path": "studio-11.identity-truth.sparse.draft.json",
+        "sha256": "746b64b7df60b04a1ff1f236a616845fbf09f19299882d3fc6ee20dcd6c9892f",
+        "sha256_lf": "746b64b7df60b04a1ff1f236a616845fbf09f19299882d3fc6ee20dcd6c9892f",
+        "bytes": 50102
+      },
+      "annotation_bundle": {
+        "path": ".tmp-tests/research/2026-10-13-fixed-camera-tracking/t1-validation-20261108/annotation/studio-11/BUNDLE.json",
+        "sha256": "de38f4a73afeea4419225c2256997902c5244cddfea58551b7ad41122c6edaa0"
+      },
+      "pilot_bundle": {
+        "path": ".tmp-tests/research/2026-10-13-fixed-camera-tracking/t1-validation-20261108/pilots/studio-11/BUNDLE.json",
+        "sha256": "041763f5362799f7f6ad94b97a4c6b5e128a28891769a8d861183949f0868221"
+      },
+      "schedule": {
+        "path": ".tmp-tests/research/2026-10-13-fixed-camera-tracking/t1-validation-20261108/controls/studio-11-schedule.json",
+        "sha256": "f31835f3cb5e4d7090f6253992dcee81dfae744a8566f3885f89d86c3c12eef1"
+      }
+    }
+  }
+}

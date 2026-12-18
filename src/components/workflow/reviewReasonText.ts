@@ -1,0 +1,65 @@
+/**
+ * 队形为什么待确认（设计稿 R-01、R-02）：复核页在队形标题下方显示一行。
+ * 多条原因时编号改过最优先（人号错了比站位略偏更要紧），其次被挡、蹲下，再其次形状待确认（自由队形「按原样显示」的说明），
+ * 再其次认人没把握（identity，审查第 2 轮 S7、S8：原来这类待确认没有原因行），最后是合并进来的相邻几段里被挡 / 蹲下过（nearby，
+ * 收尾 F4）。只显示一条；确认后原因清空，不再显示。
+ * 收尾 F4：identity 原来排在形状前面，自由队形同时带 shape 和 identity 时「按原样显示」那一行被换掉了（phone-1 146.5–153.8、
+ * phone-5 144.6–155.53、phone-6 144.02–157.03）；改成形状在前，原来有原因行的队形，显示的那一行和第 2 轮以前一样。
+ */
+import type { FormationReviewReason } from "../../types/formation";
+import { tx } from "../../i18n/tx";
+
+function whoText(ids: number[]): string | null {
+  const sorted = [...new Set(ids)].sort((a, b) => a - b);
+  if (sorted.length === 0 || sorted.length > 2) return null;
+  return sorted.length === 2 ? tx("{0}、{1}", sorted[0], sorted[1]) : String(sorted[0]);
+}
+
+/** 原因里的 `wholeDancerIds` 是整段找不到没被挡时刻、站位只能用原始检测估计的人（审查 C-12，后端标记）。 */
+export function describeReviewReason(reasons: FormationReviewReason[] | undefined): string | null {
+  if (!reasons || reasons.length === 0) return null;
+  const renumbered = reasons.find((reason) => reason.kind === "renumbered");
+  if (renumbered) {
+    const who = whoText(renumbered.dancerIds);
+    return who
+      ? tx("编号改过，这个手动改的队形没有自动更新，请核对 {0} 号。", who)
+      : tx("编号重新认过，这个手动改的队形没有自动更新，请核对各人编号。");
+  }
+  const occluded = reasons.find((reason) => reason.kind === "occluded" && reason.dancerIds.length > 0);
+  if (occluded) {
+    // 有人整段都被挡（whole）时绝不说"按相邻时刻补的"（审查 D-02）：只说整段被挡的那几位。
+    const wholeIds = occluded.wholeDancerIds ?? (occluded.whole ? occluded.dancerIds : []);
+    const whole = occluded.whole === true || wholeIds.length > 0;
+    const who = whoText(whole && wholeIds.length > 0 ? wholeIds : occluded.dancerIds);
+    if (!who) return tx("多名舞者当时被挡住了，站位可能不准，请核对一下。");
+    return whole
+      ? tx("{0} 号一直被挡住，站位可能不准，请核对一下。", who)
+      : tx("{0} 号当时被挡住了，位置是按相邻时刻补的，请核对一下。", who);
+  }
+  const posture = reasons.find((reason) => reason.kind === "posture" && reason.dancerIds.length > 0);
+  if (posture) {
+    const who = whoText(posture.dancerIds);
+    return who
+      ? tx("{0} 号当时在蹲下或弯腰，站位可能偏，请核对一下。", who)
+      : tx("多名舞者当时在蹲下或弯腰，站位可能偏，请核对一下。");
+  }
+  // 最像的标准队形也不够像：没有整理，按识别到的原样显示（设计稿第四节）。排在认人没把握前面（收尾 F4）。
+  if (reasons.some((reason) => reason.kind === "shape")) return tx("站位不太像常见队形，按原样显示，请核对一下。");
+  // 认人没把握：没认出来、靠旧位置顶上，或者编号是排除法补的、挤成一团后推断的。
+  const identity = reasons.find((reason) => reason.kind === "identity" && reason.dancerIds.length > 0);
+  if (identity) {
+    const who = whoText(identity.dancerIds);
+    return who
+      ? tx("{0} 号当时没认准，编号或站位是推断的，请核对一下。", who)
+      : tx("多名舞者当时没认准，编号或站位是推断的，请核对一下。");
+  }
+  // 合并进来的相邻几段里被挡 / 蹲下过，显示的这一刻没问题（收尾 F4）：不说「当时」，免得和显示的站位对不上。
+  const nearby = reasons.find((reason) => reason.kind === "nearby" && reason.dancerIds.length > 0);
+  if (nearby) {
+    const who = whoText(nearby.dancerIds);
+    return who
+      ? tx("{0} 号在前后几秒里被挡住或蹲下过，这里显示的是看得清的那一刻，请核对一下。", who)
+      : tx("多名舞者在前后几秒里被挡住或蹲下过，这里显示的是看得清的那一刻，请核对一下。");
+  }
+  return null;
+}

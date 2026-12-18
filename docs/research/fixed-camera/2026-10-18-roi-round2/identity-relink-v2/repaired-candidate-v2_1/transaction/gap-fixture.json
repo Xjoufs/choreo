@@ -1,1 +1,0 @@
-{"setup":{"selections":[{"dancer_id":1,"frame_index":0,"pts":0,"bbox":[0,0,10,40]}]},"frames":[{"frame_index":0,"pts":0,"detections":[{"detection_id":"a0","bbox":[0,0,10,40],"score":0.95,"embedding":[1,0]}]},{"frame_index":3,"pts":0.1,"detections":[]},{"frame_index":6,"pts":0.2,"detections":[{"detection_id":"teleport","bbox":[10000,0,10010,40],"score":0.95,"embedding":[1,0]}]}]}

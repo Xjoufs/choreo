@@ -1,35 +1,157 @@
 import { Feather } from "@expo/vector-icons";
+import { takeEditorEntryNotice } from "./editorEntryNotice";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import FormationEditor from "../components/FormationEditor";
+import FadeInView from "../components/motion/FadeInView";
 import VideoPanel from "../components/VideoPanel";
-import { STUDIO_COLORS } from "../constants/theme";
+import { STUDIO_COLORS, STUDIO_TOUCH, STUDIO_TYPE } from "../constants/theme";
 import { useProjectFileActions } from "../hooks/useProjectFileActions";
+import { useScreenLayout } from "../hooks/useScreenLayout";
+import { phoneEditorVideoHeights } from "../utils/screenLayout";
+import { FORMATION_MIN_GAP } from "../state/ChoreographyContext";
 import { useChoreography } from "../state/useChoreography";
-import { useEditorDispatch } from "../state/useEditor";
+import { useEditorDispatch, useEditorStateRef } from "../state/useEditor";
 import type { Formation } from "../types/formation";
+import { tx } from "../i18n/tx";
+import { displayFormationName, displayProjectTitle } from "../i18n/displayNames";
+
+interface Notice { id: number; text: string; /** 这条提示对应的那一步编辑完成后的历史深度；还停在这里时才给“撤销”。 */ undoDepth?: number }
+
+/**
+ * 一次编辑会话里要跨队形切换保留的界面状态。
+ * 切换队形走 router.replace，页面可能被重新挂载，所以放在模块级；从别处重新进入时重置。
+ */
+const editSession = {
+  projectId: null as string | null,
+  /** 进入本页时的撤销历史深度；本页的撤销不越过它。 */
+  historyFloor: 0,
+  videoCollapsed: false,
+  /** 手机上把视频参考放大（队形名和时间两行收起来，高度让给视频）。 */
+  videoLarge: false,
+  /** 暂停时把视频画面放大到舞者所在的那一块。 */
+  focusDancers: true,
+  notice: null as Notice | null,
+  /** 本页自己发起的队形切换，下一次挂载沿用会话。 */
+  carry: false,
+};
+
+const round2 = (value: number) => Math.round(value * 100) / 100;
+/** 竖着的 iPad 上视频参考最多占窗口高度的这么多（手机上是 96 的小条）。 */
+const REGULAR_VIDEO_HEIGHT_SHARE = 0.22;
+/**
+ * 横屏大屏（iPad 横屏、Duo 打开横拿）左右两栏：左边一张卡片放「这个队形」——名字、时间、视频参考、全部队形列表，
+ * 从顶到底铺满；右边整栏是舞台画布（舞台在画布里居中，撤销 / 吸附 / 缩放贴底），最右是工具竖栏。
+ * 两栏上下边对齐，左栏下面不再空出一大块（2026-11-22 用户反馈 iPad 编辑页左右没对齐、空白太大）。
+ * 左栏宽度：窗口宽的这么多，限制在 [SIDE_PANEL_MIN, SIDE_PANEL_MAX] 点之间（够放一行时间输入和两个按钮）。
+ */
+const SIDE_PANEL_SHARE = 0.34;
+const SIDE_PANEL_MIN = 340;
+const SIDE_PANEL_MAX = 440;
+/** 左栏里视频最多占这一栏高度的这么多（竖拍的视频也不会把队形列表挤没）。 */
+const SIDE_VIDEO_HEIGHT_SHARE = 0.42;
+/** 左栏队形列表每一行的高度（点）；自动滚到当前队形时按它算位置。 */
+const LIST_ROW_HEIGHT = 48;
+
+/** 2:14 / 0:34.5：和别处一样的“分:秒”，保留到百分之一秒。 */
+function clockLabel(seconds: number): string {
+  const safe = Number.isFinite(seconds) ? Math.max(0, round2(seconds)) : 0;
+  const minutes = Math.floor(safe / 60);
+  const rest = safe - minutes * 60;
+  const whole = Math.min(59, Math.floor(rest));
+  const hundredths = Math.round((rest - whole) * 100);
+  const fraction = hundredths ? `.${String(hundredths).padStart(2, "0").replace(/0$/, "")}` : "";
+  return `${minutes}:${String(whole).padStart(2, "0")}${fraction}`;
+}
+
+/** 认 “2:14”“2:14.5”（全角冒号也行）和纯秒数 “134.5”；其余返回 null。 */
+function parseClock(text: string): number | null {
+  const value = text.trim().replace(/：/g, ":");
+  if (/^\d+(\.\d+)?$/.test(value)) return round2(Number(value));
+  const match = /^(\d+):(\d{1,2}(?:\.\d+)?)$/.exec(value);
+  if (!match || Number(match[2]) >= 60) return null;
+  return round2(Number(match[1]) * 60 + Number(match[2]));
+}
 
 export default function FormationEditorScreen() {
   const params = useLocalSearchParams<{ formationId?: string | string[] }>();
   const formationId = Array.isArray(params.formationId) ? params.formationId[0] : params.formationId;
   const { state: choreo, dispatch } = useChoreography();
   const editorDispatch = useEditorDispatch();
+  const editorStateRef = useEditorStateRef();
   const projectActions = useProjectFileActions();
-  const [videoExpanded, setVideoExpanded] = useState(false);
-  const stripRef = useRef<ScrollView>(null);
+  const layout = useScreenLayout();
+  const [sidePane, setSidePane] = useState({ width: 0, height: 0 });
+  const historyDepth = choreo.formationEditHistoryPast.length;
+  const [session] = useState(() => {
+    if (!editSession.carry || editSession.projectId !== choreo.projectId) {
+      Object.assign(editSession, { projectId: choreo.projectId, historyFloor: historyDepth, videoCollapsed: false, videoLarge: false, focusDancers: true, notice: null });
+      // 从别的页面带进来的一句话（例如复核页替用户采用了识别结果）。
+      const entry = takeEditorEntryNotice();
+      if (entry) editSession.notice = { id: 1, text: entry };
+    }
+    return editSession;
+  });
+  // 历史被别处清空 / 缩短后，底线跟着降，不会卡成永远不能撤销之外的状态。
+  if (historyDepth < session.historyFloor) session.historyFloor = historyDepth;
+  const undoEnabled = historyDepth > session.historyFloor;
+  const [videoExpanded, setVideoExpanded] = useState(!session.videoCollapsed);
+  const [videoLarge, setVideoLargeState] = useState(session.videoLarge);
+  const [focusDancers, setFocusDancersState] = useState(session.focusDancers);
+  const [notice, setNoticeState] = useState<Notice | null>(session.notice);
+  const stripRef = useRef<ScrollViewInstance>(null);
+  const listRef = useRef<ScrollViewInstance>(null);
   const synchronizedFormationId = useRef<string | null>(null);
   const formations = [...choreo.choreography.formations].sort((a, b) => a.videoTime - b.videoTime);
   const currentIndex = formations.findIndex(item => item.formationId === formationId);
   const currentFormation = formations[currentIndex];
-  const [timeInput, setTimeInput] = useState("");
-  const [timeError, setTimeError] = useState("");
+  // 草稿和报错都记着是给哪个队形、哪个时间的，换队形或时间变了就自动作废。
+  const [metaHeight, setMetaHeight] = useState(0);
+  const [timeDraft, setTimeDraft] = useState<{ formationId: string; videoTime: number; text: string } | null>(null);
+  const [problem, setProblem] = useState<{ formationId: string; text: string } | null>(null);
+  const [nameDraft, setNameDraft] = useState<{ formationId: string; text: string } | null>(null);
   const videoDuration = choreo.videoInfo?.duration ?? choreo.videoMetadata?.duration;
+  const videoUri = choreo.videoInfo?.uri;
+  const hasVideo = Boolean(videoUri && !videoUri.startsWith("mock://"));
+  const timeInput = currentFormation && timeDraft?.formationId === currentFormation.formationId && timeDraft.videoTime === currentFormation.videoTime
+    ? timeDraft.text : currentFormation ? clockLabel(currentFormation.videoTime) : "";
+  const timeError = problem && problem.formationId === currentFormation?.formationId ? problem.text : "";
+  const renaming = Boolean(currentFormation && nameDraft?.formationId === currentFormation.formationId);
+  const setTimeInput = (text: string) => {
+    if (currentFormation) setTimeDraft({ formationId: currentFormation.formationId, videoTime: currentFormation.videoTime, text });
+  };
+  const clearNotice = () => { session.notice = null; setNoticeState(null); };
+  const setTimeError = (text: string) => {
+    // 报错时把上一条「已改好」收掉，免得一条报错和一条成功同时挂着。
+    if (text) clearNotice();
+    setProblem(text && currentFormation ? { formationId: currentFormation.formationId, text } : null);
+  };
+  const showNotice = (text: string, undoDepth?: number) => {
+    session.notice = { id: (session.notice?.id ?? 0) + 1, text, undoDepth };
+    setNoticeState(session.notice);
+  };
+
+  useEffect(() => { editSession.carry = false; }, [formationId]);
+
+  // 带「撤销」的横幅只属于它说的那一次操作：历史一往前或往后走（撤销了、又改了别的），就收起，
+  // 否则横幅还写着「已删除」，点它的撤销撤掉的却是后来的操作。
+  const noticeStale = notice?.undoDepth !== undefined && notice.undoDepth !== historyDepth;
+  useEffect(() => {
+    if (!noticeStale) return;
+    if (session.notice?.id === notice?.id) session.notice = null;
+    setNoticeState(current => current?.id === notice?.id ? null : current);
+  }, [noticeStale, notice, session]);
 
   useEffect(() => {
-    setTimeInput(currentFormation ? String(currentFormation.videoTime) : "");
-    setTimeError("");
-  }, [currentFormation?.formationId, currentFormation?.videoTime]);
+    if (!notice) return;
+    const timer = setTimeout(() => {
+      if (session.notice?.id === notice.id) session.notice = null;
+      setNoticeState(current => current?.id === notice.id ? null : current);
+    }, notice.undoDepth === undefined ? 4000 : 8000);
+    return () => clearTimeout(timer);
+  }, [notice, session]);
 
   useEffect(() => {
     if (!currentFormation || synchronizedFormationId.current === currentFormation.formationId) return;
@@ -44,35 +166,81 @@ export default function FormationEditorScreen() {
   }, [choreo.selectedFormationId, currentFormation, dispatch]);
 
   useEffect(() => () => { editorDispatch({ type: "SET_PLAYING", payload: false }); }, [editorDispatch]);
-  useEffect(() => { stripRef.current?.scrollTo?.({ x: Math.max(0, currentIndex * 116 - 116), animated: true }); }, [currentIndex]);
+  useEffect(() => {
+    stripRef.current?.scrollTo?.({ x: Math.max(0, currentIndex * 116 - 116), animated: true });
+    listRef.current?.scrollTo?.({ y: Math.max(0, (currentIndex - 1) * LIST_ROW_HEIGHT), animated: true });
+  }, [currentIndex, layout.sideBySide]);
 
   const returnToVideoRelink = () => {
     editorDispatch({ type: "SET_PLAYING", payload: false });
-    router.replace("/editor");
+    // 复核页就在栈里：退回到它，而不是再叠一份。
+    router.dismissTo("/editor");
+  };
+  // 返回：回到来的那一页（从编排谱来就回编排谱，从检查编号来就回检查编号）。切换队形用的是 replace，栈里只有这一层。
+  const goBack = () => {
+    editorDispatch({ type: "SET_PLAYING", payload: false });
+    if (router.canGoBack?.()) router.back();
+    else router.dismissTo("/editor");
+  };
+  const openFormationRoute = (targetId: string) => {
+    if (targetId === formationId) return;
+    editSession.carry = true;
+    router.replace({ pathname: "/formation/[formationId]", params: { formationId: targetId } });
   };
   const navigateToFormation = (formation: Formation) => {
     synchronizedFormationId.current = formation.formationId;
     editorDispatch({ type: "SET_PLAYING", payload: false });
     editorDispatch({ type: "SET_CURRENT_TIME", payload: formation.videoTime });
     dispatch({ type: "SET_SELECTED_FORMATION_ID", payload: formation.formationId });
-    router.replace({ pathname: "/formation/[formationId]", params: { formationId: formation.formationId } });
+    openFormationRoute(formation.formationId);
   };
   const handleVideoDisclosure = () => {
     if (videoExpanded) editorDispatch({ type: "SET_PLAYING", payload: false });
+    session.videoCollapsed = videoExpanded;
     setVideoExpanded(!videoExpanded);
   };
+  const toggleVideoLarge = () => { session.videoLarge = !videoLarge; setVideoLargeState(!videoLarge); };
+  const toggleFocusDancers = () => { session.focusDancers = !focusDancers; setFocusDancersState(!focusDancers); };
   const addFormation = () => {
     if (!currentFormation) return;
+    if (hasVideo) {
+      // 对着视频补漏掉的队形：加在视频现在停的时刻，按时间排进去。
+      const time = round2(editorStateRef.current.currentTime);
+      const clash = formations.find(f => Math.abs(f.videoTime - time) < FORMATION_MIN_GAP);
+      if (!Number.isFinite(time) || time < 0 || (Number.isFinite(videoDuration) && time > videoDuration!)) {
+        setTimeError(tx("视频当前的时刻不在视频范围内，请先把视频拖到要加队形的位置。"));
+        return;
+      }
+      if (clash) {
+        if (!videoExpanded) { session.videoCollapsed = false; setVideoExpanded(true); }
+        setTimeError(tx("视频现在停在 {0}，这个时刻已经有队形“{1}”了。请把视频拖到要补队形的时刻，再点“添加”。", clockLabel(time), displayFormationName(clash.name)));
+        return;
+      }
+      const inserted: Formation = {
+        formationId: `f-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+        name: `新队形 ${clockLabel(time)}`,
+        videoTime: time,
+        dancers: currentFormation.dancers.map(d => ({ ...d })),
+        isAIGenerated: false,
+        isManuallyEdited: true,
+      };
+      dispatch({ type: "INSERT_FORMATION", payload: inserted });
+      setTimeError("");
+      showNotice(tx("已在 {0} 添加队形，站位复制自“{1}”", clockLabel(time), displayFormationName(currentFormation.name)));
+      navigateToFormation(inserted);
+      return;
+    }
     const lastTime = Math.max(0, ...formations.map(f => f.videoTime));
     const maximum = Number.isFinite(videoDuration) ? videoDuration! : Number.POSITIVE_INFINITY;
     if (lastTime >= maximum) {
-      setTimeError("末尾已到视频终点，请先调早末尾队形的时间，再添加新时间点。");
+      setTimeError(tx("末尾已到视频终点，请先调早末尾队形的时间，再添加新时间点。"));
       return;
     }
     const copy: Formation = {
       formationId: `f-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
       name: `队形 ${formations.length + 1}`,
-      videoTime: Math.min(lastTime + 1, lastTime + (maximum - lastTime) / 2),
+      // 默认比末尾晚 4 秒（常见速度下约一个八拍）：晚 1 秒的话时间轴上挤成一团，几乎每次都要手改。
+      videoTime: Math.min(lastTime + 4, lastTime + (maximum - lastTime) / 2),
       dancers: currentFormation.dancers.map(d => ({ ...d })),
       isAIGenerated: false,
       isManuallyEdited: true,
@@ -80,21 +248,61 @@ export default function FormationEditorScreen() {
     dispatch({ type: "ADD_FORMATION", payload: copy });
     navigateToFormation(copy);
   };
-  const applyFormationTime = () => {
+  const applyFormationTime = (requested?: number) => {
     if (!currentFormation) return;
-    const time = Number(timeInput);
-    const previousTime = formations[currentIndex - 1]?.videoTime ?? -1;
-    const nextTime = formations[currentIndex + 1]?.videoTime ?? Number.POSITIVE_INFINITY;
-    if (!timeInput.trim() || !Number.isFinite(time) || time < 0 || time <= previousTime || time >= nextTime || (Number.isFinite(videoDuration) && time > videoDuration!)) {
-      setTimeError("请输入视频范围内的秒数，且不能与相邻队形重合或跨过它，以保留原有过渡。");
+    const time = requested ?? parseClock(timeInput);
+    const previous = formations[currentIndex - 1];
+    const next = formations[currentIndex + 1];
+    if (time === null || !Number.isFinite(time) || time < 0) {
+      setTimeError(tx("没看懂这个时间。可以填 2:14（分:秒），也可以填 134.5（秒）。"));
       return;
     }
+    if (Number.isFinite(videoDuration) && time > videoDuration!) {
+      setTimeError(tx("超出了视频长度（{0}）。", clockLabel(videoDuration!)));
+      return;
+    }
+    if ((previous && time <= previous.videoTime) || (next && time >= next.videoTime)) {
+      setTimeError(tx("这个队形要排在前后两个队形之间：{0}{1}{2}。", previous ? tx("晚于 {0}", clockLabel(previous.videoTime)) : "", previous && next ? "、" : "", next ? tx("早于 {0}", clockLabel(next.videoTime)) : ""));
+      return;
+    }
+    setTimeError("");
+    setTimeDraft(null);
+    if (time === currentFormation.videoTime) return;
     dispatch({ type: "SET_FORMATION_TIME", payload: { formationId: currentFormation.formationId, videoTime: time } });
     editorDispatch({ type: "SET_PLAYING", payload: false });
     editorDispatch({ type: "SET_CURRENT_TIME", payload: time });
-    setTimeError("");
+    showNotice(tx("时间已改为 {0}", clockLabel(time)));
+  };
+  const cancelNameRef = useRef(false);
+  const saveFormationName = () => {
+    if (currentFormation && nameDraft) dispatch({ type: "RENAME_FORMATION", payload: { formationId: currentFormation.formationId, name: nameDraft.text } });
+    setNameDraft(null);
+  };
+  const deleteFormation = () => {
+    if (!currentFormation) return;
+    const target = currentFormation;
+    const neighbour = formations[currentIndex + 1] ?? formations[currentIndex - 1];
+    if (!neighbour) {
+      // 最后一个队形不删：删了以后作品是空的，会被送回「准备舞蹈视频」页，这一页连同撤销一起没了。
+      const title = tx("这是最后一个队形");
+      const reason = tx("作品里至少留一个队形，所以这个删不了。想重新摆，可以删掉里面的舞者，或者先加一个新队形再删它。");
+      if (Platform.OS === "web") window.alert(`${title}\n${reason}`);
+      else Alert.alert(title, reason, [{ text: tx("知道了"), style: "cancel" }]);
+      return;
+    }
+    const remove = () => {
+      editorDispatch({ type: "SET_PLAYING", payload: false });
+      dispatch({ type: "DELETE_FORMATION", payload: target.formationId });
+      showNotice(tx("已删除“{0}”", displayFormationName(target.name)), historyDepth + 1);
+      navigateToFormation(neighbour);
+    };
+    const message = tx("删除“{0}”（{1}，{2} 人）？删除后可以撤销。", displayFormationName(target.name), clockLabel(target.videoTime), target.dancers.length);
+    if (Platform.OS === "web") { if (window.confirm(message)) remove(); }
+    else Alert.alert(tx("删除这个队形"), message, [{ text: tx("取消"), style: "cancel" }, { text: tx("删除"), style: "destructive", onPress: remove }]);
   };
   const restoreHistory = (direction: "undo" | "redo") => {
+    // 撤销不越过进入本页时的位置：再往前是“采用分析结果”之类不属于本页的操作。
+    if (direction === "undo" && !undoEnabled) return;
     const snapshot = direction === "undo" ? choreo.formationEditHistoryPast.at(-1) : choreo.formationEditHistoryFuture[0];
     if (!snapshot) return;
     editorDispatch({ type: "SET_PLAYING", payload: false });
@@ -105,52 +313,146 @@ export default function FormationEditorScreen() {
       synchronizedFormationId.current = restoredFormation.formationId;
       editorDispatch({ type: "SET_CURRENT_TIME", payload: restoredFormation.videoTime });
     }
-    if (!restoredId) router.replace("/editor");
-    else if (restoredId !== formationId) router.replace({ pathname: "/formation/[formationId]", params: { formationId: restoredId } });
+    if (!restoredId) router.dismissTo("/editor");
+    else openFormationRoute(restoredId);
   };
 
   if (!currentFormation) return <SafeAreaView style={styles.root}>
-    <View style={styles.invalidState}><Text style={styles.title}>队形不存在</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel="返回复核" onPress={returnToVideoRelink} style={styles.button}><Text style={styles.text}>返回复核</Text></Pressable>
+    <View style={styles.invalidState}><Text style={styles.title}>{tx("队形不存在")}</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel={tx("返回")} onPress={goBack} style={styles.button}><Text style={styles.text}>{tx("返回")}</Text></Pressable>
     </View>
   </SafeAreaView>;
 
-  const formationStrip = <ScrollView ref={stripRef} horizontal showsHorizontalScrollIndicator={false} style={styles.strip} contentContainerStyle={styles.stripContent}>
-    {formations.map((formation, index) => <Pressable key={formation.formationId} accessibilityRole="button" accessibilityLabel={`切换到队形 ${index + 1}：${formation.name}`} accessibilityState={{ selected: formation.formationId === formationId }}
+  // 横屏大屏：左卡片（这个队形 + 视频 + 全部队形）| 舞台画布 | 工具竖栏。其余（手机、竖着的 iPad）上下排，和以前一样。
+  const side = layout.sideBySide;
+  const formationStrip = side ? null : <ScrollView ref={stripRef} horizontal showsHorizontalScrollIndicator={false} style={styles.strip} contentContainerStyle={styles.stripContent}>
+    {formations.map((formation, index) => <Pressable key={formation.formationId} accessibilityRole="button" accessibilityLabel={tx("切换到队形 {0}：{1}", index + 1, displayFormationName(formation.name))} accessibilityState={{ selected: formation.formationId === formationId }}
       onPress={() => navigateToFormation(formation)} style={[styles.pill, formation.formationId === formationId && styles.pillSelected]}>
-      <Text numberOfLines={1} style={[styles.pillText, formation.formationId === formationId && styles.pillTextSelected]}>{formation.name || `队形 ${index + 1}`}</Text>
+      <Text numberOfLines={1} style={[styles.pillText, formation.formationId === formationId && styles.pillTextSelected]}>{displayFormationName(formation.name) || tx("队形 {0}", index + 1)}</Text>
     </Pressable>)}
-    <Pressable accessibilityRole="button" accessibilityLabel="添加队形" onPress={addFormation} style={[styles.pill, styles.addPill]}><Feather name="plus" size={15} color={STUDIO_COLORS.accent} /><Text style={styles.pillText}>添加队形</Text></Pressable>
   </ScrollView>;
+  const formationList = side ? <View testID="formation-side-list" style={styles.list}>
+    <Text style={styles.listTitle}>{tx("全部队形 ·")} {formations.length}</Text>
+    <ScrollView ref={listRef} showsVerticalScrollIndicator={false} style={styles.listScroll} contentContainerStyle={styles.listContent}>
+      {formations.map((formation, index) => {
+        const selected = formation.formationId === formationId;
+        return <Pressable key={formation.formationId} accessibilityRole="button" accessibilityLabel={tx("切换到队形 {0}：{1}", index + 1, displayFormationName(formation.name))} accessibilityState={{ selected }}
+          onPress={() => navigateToFormation(formation)} style={({ pressed }) => [styles.listRow, selected && styles.listRowSelected, pressed && styles.pressed]}>
+          <Text style={[styles.listIndex, selected && styles.listTextSelected]}>{index + 1}</Text>
+          <Text numberOfLines={1} style={[styles.listName, selected && styles.listTextSelected]}>{displayFormationName(formation.name) || tx("队形 {0}", index + 1)}</Text>
+          {formation.needsReview ? <View accessibilityLabel={tx("待确认")} style={styles.listPending} /> : null}
+          <Text style={[styles.listTime, selected && styles.listTextSelected]}>{clockLabel(formation.videoTime)}</Text>
+        </Pressable>;
+      })}
+    </ScrollView>
+  </View> : null;
+  const noticeUndoable = notice?.undoDepth !== undefined && notice.undoDepth === historyDepth && undoEnabled;
+  const videoAspect = choreo.videoInfo?.width && choreo.videoInfo?.height ? choreo.videoInfo.width / choreo.videoInfo.height : 16 / 9;
+  const showVideo = videoExpanded && hasVideo;
+  // 报错和提示。上下排又有视频时浮在视频上沿（不占排版高度）：以前它们一出现，下面的视频和舞台整体下移，
+  // 手指正要点的人挪了位置。左右并排时它们在左栏里，本来就不影响舞台，照旧排在名字和时间下面。
+  const floatNotices = !layout.sideBySide && showVideo;
+  const notices = <>
+    {Boolean(timeError) && <Text accessibilityRole="alert" style={floatNotices ? [styles.timeError, styles.timeErrorFloating] : styles.timeError}>{timeError}</Text>}
+    {notice && !noticeStale && <FadeInView key={notice.id} offset={-6} style={styles.notice}>
+      <Feather name="check-circle" size={14} color={STUDIO_COLORS.success} />
+      <Text accessibilityLiveRegion="polite" numberOfLines={2} style={styles.noticeText}>{notice.text}</Text>
+            {noticeUndoable && <Pressable accessibilityRole="button" accessibilityLabel={tx("撤销这次修改")} onPress={() => restoreHistory("undo")} style={({ pressed }) => [styles.noticeUndo, pressed && styles.pressed]}><Text style={styles.applyText}>{tx("撤销")}</Text></Pressable>}
+    </FadeInView>}
+  </>;
+  const sideWidth = Math.round(Math.min(SIDE_PANEL_MAX, Math.max(SIDE_PANEL_MIN, layout.width * SIDE_PANEL_SHARE)));
+  // 手机（上下排的窄窗口）：视频按窗口高度给两档，点「放大」时把队形名和时间两行收起来、高度让给视频，舞台大小不变。
+  const phone = !side && !layout.regular;
+  const phoneVideo = phoneEditorVideoHeights(layout.width, layout.height, videoAspect);
+  const canEnlargeVideo = phone && showVideo && phoneVideo.large - phoneVideo.standard >= 24;
+  const videoEnlarged = canEnlargeVideo && videoLarge;
+  // 左栏里视频铺满卡片宽度（竖拍的视频按高度封顶）；竖着的 iPad 视频放大一些。
+  const videoFillHeight = side
+    ? (sidePane.width > 0 ? Math.round(Math.min(sidePane.width / videoAspect, sidePane.height * SIDE_VIDEO_HEIGHT_SHARE)) : undefined)
+    : layout.regular ? Math.round(Math.min(layout.width / videoAspect, layout.height * REGULAR_VIDEO_HEIGHT_SHARE))
+    : videoEnlarged ? phoneVideo.large : phoneVideo.standard;
+  // 暂停时把画面放大到舞者所在的那一块：用采用后的识别结果里每一帧的人框；手工项目没有，就不显示这个开关。
+  const focusFrames = choreo.autoAnalysis?.frames;
+  const dancerFocus = focusFrames?.length && choreo.autoAnalysis?.sampleFps
+    ? { frames: focusFrames, sampleFps: choreo.autoAnalysis.sampleFps, enabled: focusDancers, onToggle: toggleFocusDancers } : undefined;
+  const videoSizeToggle = canEnlargeVideo ? <Pressable accessibilityRole="button" accessibilityLabel={videoEnlarged ? tx("缩小视频") : tx("放大视频")}
+    accessibilityHint={videoEnlarged ? tx("恢复队形名和时间两行") : tx("把队形名和时间两行收起来，高度让给视频")}
+    onPress={toggleVideoLarge} style={({ pressed }) => [styles.videoSizeToggle, pressed && styles.pressed]}>
+    <Feather name={videoEnlarged ? "minimize-2" : "maximize-2"} size={15} color="white" />
+    <Text style={styles.videoSizeToggleText}>{videoEnlarged ? tx("缩小") : tx("放大")}</Text>
+  </Pressable> : null;
+  const videoPanel = <VideoPanel variant="compact" fillHeight={videoFillHeight && videoFillHeight > 0 ? videoFillHeight : undefined} onRelinkVideo={returnToVideoRelink} dancerFocus={dancerFocus} compactTrailing={videoSizeToggle} />;
+  const editorPane = choreo.selectedFormationId === currentFormation.formationId && <FormationEditor workspace showToolbar={false} showFooter={false} formationStrip={formationStrip} transitionScope={choreo.projectId ?? "unsaved"} onNotice={(text, undoable) => showNotice(text, undoable ? historyDepth + 1 : undefined)} onVideoPress={hasVideo ? handleVideoDisclosure : undefined} undoEnabled={undoEnabled} onUndo={() => restoreHistory("undo")} onRedo={() => restoreHistory("redo")}
+      onPreviousFormation={currentIndex > 0 ? () => navigateToFormation(formations[currentIndex - 1]) : undefined}
+      onNextFormation={currentIndex < formations.length - 1 ? () => navigateToFormation(formations[currentIndex + 1]) : undefined} />;
 
   return <SafeAreaView style={styles.root}>
     <View style={styles.header}>
-      <Pressable accessibilityRole="button" accessibilityLabel="返回复核" style={styles.button} onPress={returnToVideoRelink}><Feather name="arrow-left" size={25} color="white" /></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={tx("返回")} style={styles.button} onPress={goBack}><Feather name="arrow-left" size={25} color="white" /></Pressable>
       <View style={styles.titleBlock}>
-        <Text accessibilityRole="header" numberOfLines={1} style={[styles.title, styles.titleCompact]}>{choreo.choreography.title || currentFormation.name}</Text>
-        <Text accessibilityLiveRegion="polite" style={[styles.saveStatus, projectActions.saveStatus === "error" && styles.saveError]}>{({ idle: `队形 ${currentIndex + 1} / ${formations.length}`, saving: "保存中…", saved: "已保存", error: "保存失败，请重试" })[projectActions.saveStatus]}</Text>
+        <Text accessibilityRole="header" numberOfLines={1} style={[styles.title, styles.titleCompact]}>{displayProjectTitle(choreo.choreography.title) || displayFormationName(currentFormation.name)}</Text>
+        {projectActions.saveStatus === "error"
+          ? <Pressable accessibilityRole="button" accessibilityLabel={tx("未能保存到本机，点此重试")} hitSlop={8} onPress={() => void projectActions.save()}>
+            <Text accessibilityLiveRegion="polite" style={[styles.saveStatus, styles.saveError]}>{tx("未能保存 · 点此重试")}</Text>
+          </Pressable>
+          : <Text accessibilityLiveRegion="polite" style={styles.saveStatus}>{({ idle: tx("队形 {0} / {1}", currentIndex + 1, formations.length), saving: tx("保存中…"), saved: tx("已自动保存到本机") })[projectActions.saveStatus]}</Text>}
       </View>
-      <Pressable accessibilityRole="button" accessibilityLabel={videoExpanded ? "收起视频参考" : "展开视频参考"} accessibilityState={{ expanded: videoExpanded }} style={styles.button} onPress={handleVideoDisclosure}><Feather name="video" size={21} color={videoExpanded ? STUDIO_COLORS.accent : "white"} /></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="保存项目" disabled={projectActions.saveStatus === "saving"} style={styles.button} onPress={() => void projectActions.save()}><Feather name="save" size={21} color="white" /></Pressable>
+      {hasVideo && <Pressable accessibilityRole="button" accessibilityLabel={videoExpanded ? tx("收起视频参考") : tx("展开视频参考")} accessibilityState={{ expanded: videoExpanded }} style={styles.button} onPress={handleVideoDisclosure}><Feather name={videoExpanded ? "video-off" : "video"} size={21} color={videoExpanded ? STUDIO_COLORS.accent : "white"} /></Pressable>}
     </View>
-    <View style={styles.timeRow}>
-      <View style={styles.timeField}>
-        <Feather name="clock" size={14} color={STUDIO_COLORS.muted} />
-        <Text style={styles.timeLabel}>时间</Text>
-        <TextInput accessibilityLabel="队形时间（秒）" keyboardType="decimal-pad" value={timeInput} onChangeText={setTimeInput} onSubmitEditing={applyFormationTime} style={styles.timeInput} />
-        <Text style={styles.timeLabel}>秒</Text>
+    {/* 所有排法用同一套节点，只换方向和样式：旋转、分屏、折叠屏开合时视频播放器和编辑区不重建（播放位置、缩放、选中都还在）。 */}
+    <View testID={side ? "formation-editor-split" : undefined} style={side ? styles.split : styles.stack}>
+      <View testID={side ? "formation-side-panel" : undefined} style={side ? [styles.sidePanel, { width: sideWidth }] : styles.stackTop}
+        onLayout={event => {
+          const { width, height } = event.nativeEvent.layout;
+          setSidePane(current => current.width === width && current.height === height ? current : { width, height });
+        }}>
+        <View testID="formation-meta" onLayout={event => { const { height } = event.nativeEvent.layout; setMetaHeight(current => current === height ? current : height); }}>
+          {/* 手机上放大视频时这两行收起来（点「缩小」回来）；报错和提示照常显示。 */}
+          {videoEnlarged ? null : <View style={[styles.formationRow, side && styles.formationRowSide]}>
+            {renaming ? <>
+              <TextInput accessibilityLabel={tx("队形名称")} value={nameDraft!.text} onChangeText={text => setNameDraft({ formationId: currentFormation.formationId, text })}
+                onSubmitEditing={saveFormationName} autoFocus selectTextOnFocus maxLength={40} returnKeyType="done" style={styles.nameInput}
+                // 点舞台收起键盘也算保存（审查 C-09）；按下"×"取消时先记一笔，失焦就不存。
+                onBlur={() => { if (cancelNameRef.current) { cancelNameRef.current = false; return; } if (nameDraft?.text.trim()) saveFormationName(); }} />
+              <Pressable accessibilityRole="button" accessibilityLabel={tx("保存队形名称")} onPress={saveFormationName} style={({ pressed }) => [styles.applyButton, pressed && styles.pressed]}><Text style={styles.applyText}>{tx("保存")}</Text></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={tx("取消修改队形名称")} onPressIn={() => { cancelNameRef.current = true; }} onPress={() => { cancelNameRef.current = false; setNameDraft(null); }} style={styles.button}><Feather name="x" size={20} color={STUDIO_COLORS.muted} /></Pressable>
+            </> : <>
+              <Pressable accessibilityRole="button" accessibilityLabel={tx("修改队形名称")} accessibilityHint={tx("当前名称：{0}", displayFormationName(currentFormation.name))}
+                onPress={() => setNameDraft({ formationId: currentFormation.formationId, text: currentFormation.name })} style={({ pressed }) => [styles.nameButton, pressed && styles.pressed]}>
+                <Text numberOfLines={1} style={styles.nameText}>{displayFormationName(currentFormation.name) || tx("队形 {0}", currentIndex + 1)}</Text>
+                <Feather name="edit-2" size={14} color={STUDIO_COLORS.muted} />
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={tx("添加队形")}
+                accessibilityHint={hasVideo ? tx("在视频当前时刻插入一个队形，复制当前站位") : tx("复制当前站位，加到末尾")}
+                onPress={addFormation} style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}>
+                <Feather name="plus" size={15} color={STUDIO_COLORS.accent} /><Text style={styles.applyText}>{hasVideo ? tx("在视频此刻添加") : tx("添加队形")}</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={tx("删除这个队形")} onPress={deleteFormation} style={styles.button}><Feather name="trash-2" size={19} color={STUDIO_COLORS.muted} /></Pressable>
+            </>}
+          </View>}
+          {videoEnlarged ? null : <View style={[styles.timeRow, side && styles.timeRowSide]}>
+            <View style={styles.timeField}>
+              <Feather name="clock" size={14} color={STUDIO_COLORS.muted} />
+              <TextInput accessibilityLabel={tx("队形时间（分:秒）")} keyboardType="numbers-and-punctuation" returnKeyType="done" value={timeInput} onChangeText={setTimeInput} onSubmitEditing={() => applyFormationTime()}
+                // 改完去点别处也算数：以前不点「应用」就悄悄作废，输入框里却还留着新值。
+                onBlur={() => { if (timeDraft && timeDraft.formationId === currentFormation.formationId && timeDraft.videoTime === currentFormation.videoTime) applyFormationTime(); }}
+                selectTextOnFocus style={styles.timeInput} />
+            </View>
+            <Pressable accessibilityRole="button" accessibilityLabel={tx("确定队形时间")} onPress={() => applyFormationTime()} style={({ pressed }) => [styles.applyButton, pressed && styles.pressed]}><Text style={styles.applyText}>{tx("确定")}</Text></Pressable>
+            {hasVideo && <Pressable accessibilityRole="button" accessibilityLabel={tx("取视频当前时刻")} accessibilityHint={tx("把这个队形的时间改成视频现在停的位置")}
+              onPress={() => applyFormationTime(round2(editorStateRef.current.currentTime))} style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}>
+              <Feather name="crosshair" size={15} color={STUDIO_COLORS.accent} /><Text style={styles.applyText}>{tx("取视频此刻")}</Text>
+            </Pressable>}
+            <Text style={[styles.timeNote, side && styles.timeNoteSide]} numberOfLines={side ? 1 : 2}>{side ? tx("时间可填 2:14 或 134.5 秒") : tx("可填 2:14\n或 134.5 秒")}</Text>
+          </View>}
+          {floatNotices ? null : notices}
+        </View>
+        {showVideo ? <View style={side ? styles.sideVideo : styles.video}>{videoPanel}</View> : null}
+        {formationList}
+        {floatNotices ? <View testID="formation-floating-notices" pointerEvents="box-none" style={[styles.floatingNotices, { top: metaHeight }]}>{notices}</View> : null}
       </View>
-      <Pressable accessibilityRole="button" accessibilityLabel="应用队形时间" onPress={applyFormationTime} style={({ pressed }) => [styles.applyButton, pressed && styles.pressed]}><Text style={styles.applyText}>应用</Text></Pressable>
-      <Text style={styles.timeNote} numberOfLines={2}>调时后相邻过渡需复核；“添加队形”复制站位到末尾。</Text>
+      <View style={side ? styles.splitEditor : styles.stackEditor}>{editorPane}</View>
     </View>
-    {Boolean(timeError) && <Text accessibilityRole="alert" style={styles.timeError}>{timeError}</Text>}
-    {videoExpanded && <Modal visible animationType="slide" onRequestClose={handleVideoDisclosure}><SafeAreaView style={styles.root}>
-      <View style={styles.header}><Text style={styles.title}>视频参考</Text><Pressable accessibilityRole="button" accessibilityLabel="关闭视频参考" onPress={handleVideoDisclosure} style={styles.button}><Feather name="x" size={24} color="white" /></Pressable></View>
-      <ScrollView contentContainerStyle={styles.video}><VideoPanel onRelinkVideo={returnToVideoRelink} /></ScrollView>
-    </SafeAreaView></Modal>}
-    {choreo.selectedFormationId === currentFormation.formationId && <FormationEditor workspace showToolbar={false} showFooter={false} formationStrip={formationStrip} transitionScope={choreo.projectId ?? "unsaved"} onVideoPress={handleVideoDisclosure} onUndo={() => restoreHistory("undo")} onRedo={() => restoreHistory("redo")}
-      onPreviousFormation={currentIndex > 0 ? () => navigateToFormation(formations[currentIndex - 1]) : undefined}
-      onNextFormation={currentIndex < formations.length - 1 ? () => navigateToFormation(formations[currentIndex + 1]) : undefined} />}
   </SafeAreaView>;
 }
 
@@ -163,23 +465,55 @@ const styles = StyleSheet.create({
   title: { flex: 1, fontSize: 17, color: STUDIO_COLORS.text, textAlign: "center", fontWeight: "700" },
   text: { fontSize: 15, color: STUDIO_COLORS.text },
   invalidState: { flex: 1, alignItems: "center", justifyContent: "center", gap: 16 },
-  saveStatus: { color: STUDIO_COLORS.muted, textAlign: "center", fontSize: 11, marginTop: 1 },
+  saveStatus: { color: STUDIO_COLORS.muted, textAlign: "center", fontSize: STUDIO_TYPE.caption, marginTop: 1 },
   saveError: { color: STUDIO_COLORS.error },
-  timeRow: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingTop: 10 },
-  timeField: { flexDirection: "row", alignItems: "center", gap: 4, height: 44, paddingHorizontal: 12, borderRadius: 12, backgroundColor: STUDIO_COLORS.surface, borderWidth: 1, borderColor: STUDIO_COLORS.hairline },
-  timeLabel: { color: STUDIO_COLORS.muted, fontSize: 12 },
-  timeInput: { width: 48, minHeight: 40, color: STUDIO_COLORS.text, fontSize: 15, fontWeight: "700", textAlign: "center", fontVariant: ["tabular-nums"] },
-  applyButton: { minWidth: 56, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 12, backgroundColor: STUDIO_COLORS.accentSoft },
+  formationRow: { flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 12, paddingRight: 4, paddingTop: 6 },
+  nameButton: { flex: 1, minHeight: 44, flexDirection: "row", alignItems: "center", gap: 6 },
+  nameText: { flexShrink: 1, color: STUDIO_COLORS.text, fontSize: 16, fontWeight: "700" },
+  nameInput: { flex: 1, height: 44, paddingHorizontal: 12, borderRadius: 12, backgroundColor: STUDIO_COLORS.surface, borderWidth: 1, borderColor: STUDIO_COLORS.accentLine, color: STUDIO_COLORS.text, fontSize: 16, fontWeight: "700" },
+  addButton: { height: 44, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: STUDIO_COLORS.accentLine },
+  timeRow: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingTop: 4 },
+  timeField: { flexDirection: "row", alignItems: "center", gap: 4, height: 44, paddingHorizontal: 10, borderRadius: 12, backgroundColor: STUDIO_COLORS.surface, borderWidth: 1, borderColor: STUDIO_COLORS.hairline },
+  timeInput: { width: 68, minHeight: 40, color: STUDIO_COLORS.text, fontSize: 15, fontWeight: "700", textAlign: "center", fontVariant: ["tabular-nums"] },
+  applyButton: { minWidth: 52, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 12, paddingHorizontal: 10, backgroundColor: STUDIO_COLORS.accentSoft },
+  notice: { flexDirection: "row", alignItems: "center", gap: 6, marginHorizontal: 12, marginTop: 6, paddingLeft: 10, paddingRight: 4, minHeight: 36, borderRadius: 10, backgroundColor: STUDIO_COLORS.surface, borderWidth: 1, borderColor: STUDIO_COLORS.hairline },
+  noticeText: { flex: 1, color: STUDIO_COLORS.text, fontSize: 12, lineHeight: 16, paddingVertical: 4 },
+  noticeUndo: { minWidth: 52, minHeight: 44, alignItems: "center", justifyContent: "center" },
   applyText: { color: STUDIO_COLORS.accent, fontSize: 14, fontWeight: "700" },
   pressed: { opacity: 0.7 },
-  timeNote: { flex: 1, color: STUDIO_COLORS.muted, fontSize: 11, lineHeight: 15 },
+  timeNote: { flex: 1, color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, lineHeight: 16 },
   timeError: { color: STUDIO_COLORS.warning, fontSize: 12, paddingHorizontal: 12, paddingTop: 6 },
-  video: { flexGrow: 1, justifyContent: "center" },
+  floatingNotices: { position: "absolute", left: 0, right: 0, zIndex: 5 },
+  timeErrorFloating: { marginHorizontal: 12, marginTop: 6, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 10, backgroundColor: STUDIO_COLORS.surface, borderWidth: 1, borderColor: STUDIO_COLORS.warning, overflow: "hidden" },
+  video: { flexShrink: 0, marginTop: 6 },
+  videoSizeToggle: { height: STUDIO_TOUCH.min, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 10, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.10)" },
+  videoSizeToggleText: { color: "#ffffff", fontSize: 12, fontWeight: "700" },
+  stack: { flex: 1, minHeight: 0 },
+  stackTop: { flexShrink: 0 },
+  stackEditor: { flex: 1, minHeight: 0 },
+  // 横屏大屏：左卡片和右边的舞台画布从同一条线开始、到同一条线结束。
+  split: { flex: 1, minHeight: 0, flexDirection: "row", gap: 12, paddingTop: 12, paddingLeft: 12 },
+  sidePanel: { flexShrink: 0, minHeight: 0, marginBottom: 12, borderRadius: 18, overflow: "hidden", backgroundColor: STUDIO_COLORS.surface, borderWidth: 1, borderColor: STUDIO_COLORS.hairline },
+  splitEditor: { flex: 1, minWidth: 0 },
+  formationRowSide: { paddingTop: 8, paddingLeft: 14 },
+  timeRowSide: { flexWrap: "wrap", paddingHorizontal: 14, paddingBottom: 10, rowGap: 4 },
+  timeNoteSide: { flexBasis: "100%", paddingLeft: 2 },
+  sideVideo: { flexShrink: 0, borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: STUDIO_COLORS.hairline },
+  list: { flex: 1, minHeight: 0, paddingTop: 10 },
+  listTitle: { color: STUDIO_COLORS.muted, fontSize: 12, fontWeight: "700", paddingHorizontal: 16, paddingBottom: 6 },
+  listScroll: { flex: 1 },
+  listContent: { paddingHorizontal: 8, paddingBottom: 8 },
+  listRow: { height: LIST_ROW_HEIGHT, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 10, borderRadius: 12 },
+  listRowSelected: { backgroundColor: STUDIO_COLORS.accentFill },
+  listIndex: { width: 24, color: STUDIO_COLORS.muted, fontSize: 13, fontWeight: "700", textAlign: "right", fontVariant: ["tabular-nums"] },
+  listName: { flex: 1, color: STUDIO_COLORS.text, fontSize: 14, fontWeight: "600" },
+  listPending: { width: 8, height: 8, borderRadius: 4, backgroundColor: STUDIO_COLORS.warning },
+  listTime: { color: STUDIO_COLORS.muted, fontSize: 12, fontWeight: "600", fontVariant: ["tabular-nums"] },
+  listTextSelected: { color: STUDIO_COLORS.onAccent },
   strip: { flexGrow: 0, marginVertical: 8 },
   stripContent: { paddingHorizontal: 12, gap: 8 },
   pill: { width: 108, minHeight: 44, borderRadius: 22, backgroundColor: STUDIO_COLORS.raised, borderWidth: 1, borderColor: STUDIO_COLORS.hairline, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 4, paddingHorizontal: 10 },
   pillSelected: { backgroundColor: STUDIO_COLORS.accentFill, borderColor: STUDIO_COLORS.accentFill },
-  addPill: { borderWidth: 1, borderColor: STUDIO_COLORS.accentLine, borderStyle: "dashed", backgroundColor: "transparent" },
   pillText: { color: STUDIO_COLORS.muted, fontSize: 13, fontWeight: "600", flexShrink: 1 },
   pillTextSelected: { color: STUDIO_COLORS.onAccent },
 });

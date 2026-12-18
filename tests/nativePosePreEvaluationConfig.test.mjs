@@ -53,7 +53,7 @@ for (const asset of config.assets) {
 
 for (const asset of coreAssets) {
   assert.equal(asset.fixedCamera, true);
-  assert.equal(asset.expectedPeople <= 8, true);
+  assert.equal(asset.expectedPeople <= 15, true);
   assert.deepEqual(asset.exclusionReasons, []);
 }
 

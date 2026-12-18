@@ -1,5 +1,7 @@
 # ChoreoStage
 
+New here? Start with [the one-page architecture overview](docs/architecture.md): the six-step pipeline, what each directory owns, the vocabulary, and the known traps.
+
 Development and verification follow [the fixed workflow](docs/development-workflow.html), the single offline reference for required steps, acceptance criteria, commands, and the latest evidence. Read it before making changes.
 
 ChoreoStage is an iPhone-first formation-analysis app for fixed-camera dance videos. The retained product loop is intentionally small:
@@ -10,13 +12,13 @@ ChoreoStage is an iPhone-first formation-analysis app for fixed-camera dance vid
 4. Edit formations and timeline markers.
 5. Save, share, import, and reopen a `.dance` project while keeping the source video outside the project file.
 
-The browser build is a Windows layout and state-flow preview, not a product target. Android and iPad-specific delivery are outside the current milestone.
+The browser build is a Windows layout and state-flow preview, not a product target. The layout also adapts to iPad (with Apple Pencil) and the foldable iPhone; Android is outside the current milestone.
 
 ## Current status
 
 The JavaScript/TypeScript app, native-module source, native resources, EAS inputs, and retained regression suites are verifiable on Windows. The remaining delivery milestone is the signed physical-iPhone T-104 evidence gate described in [docs/product-status.md](docs/product-status.md).
 
-Automatic formation analysis is experimental. Apple Vision 2D and MediaPipe remain explicit build profiles until paired real-video device evidence selects a production default.
+Automatic formation analysis is experimental. The Core ML engine (`coreml`, the in-house `pose-960` model) is the production default; Apple Vision 2D (`vision-2d`) stays as the fallback build profile until physical-iPhone T-104 evidence confirms Core ML.
 
 The complete pre-consolidation repository is recoverable from checkpoint commit `89d70f9`.
 
@@ -40,33 +42,33 @@ To verify the production Web bundle used for this preview:
 npx.cmd expo export --platform web --output-dir .tmp-web-export
 ```
 
-This preview exercises the shared editor, formation generation, timeline, persistence, and `.dance` flow. It does not execute Swift, Apple Vision, MediaPipe iOS, code signing, or real-device media behavior.
+This preview exercises the shared editor, formation generation, timeline, persistence, and `.dance` flow. It does not execute Swift, Core ML, Apple Vision, code signing, or real-device media behavior.
 
 ## iOS development build
 
-The local `choreo-pose` Expo module requires a custom native build; Expo Go cannot load it. The `development` profile is a development client for Metro-driven development sessions, while the standalone `preview` profile embeds the app bundle for installation without Metro or a connected development computer. The default development profile embeds Apple Vision 2D explicitly:
+The local `choreo-pose` Expo module requires a custom native build; Expo Go cannot load it. The `development` profile is a development client for Metro-driven development sessions, while the standalone `preview` profile embeds the app bundle for installation without Metro or a connected development computer. The default development profile embeds the Apple Vision 2D fallback explicitly:
 
 ```powershell
 npx.cmd eas-cli build --platform ios --profile development
 ```
 
-Use the paired profile for a separate MediaPipe evidence build:
+Use the Core ML profile for the production engine:
 
 ```powershell
-npx.cmd eas-cli build --platform ios --profile development-mediapipe
+npx.cmd eas-cli build --platform ios --profile development-coreml
 ```
 
 An internal iOS device build requires Apple signing and a registered device. After installation, enable Developer Mode when iOS requests it.
 
-The MediaPipe model must remain present and non-empty at:
+The Core ML model is not tracked in git. It must be present before any build, and `scripts/check-coreml-model.mjs` (run as `eas-build-pre-install`) checks its bytes and SHA-256 against the recorded manifest:
 
 ```text
-modules/choreo-pose/ios/Resources/pose_landmarker_lite.task
+modules/choreo-pose/ios/Resources/pose-960.mlpackage
 ```
 
 ## iPhone preview build
 
-Use the Vision preview profile for a signed internal build that runs without Metro or a connected development computer:
+Use the Core ML preview profile for a signed internal build that runs without Metro or a connected development computer:
 
 ```powershell
 npx.cmd eas-cli build --platform ios --profile preview
@@ -88,6 +90,8 @@ npm.cmd run verify:ios-input
 `verify:ios-input` includes `verify:workflow`. Timestamped logs and JSON reports are written under `.tmp-tests/verification/`. Passing these commands proves repository and Windows-verifiable build inputs only. It does not complete T-104.
 
 ## Reference
+
+Research records (`docs/research`, fixed-camera identity study 2026-10-13 to 2026-11-11, T1/T2 results and the Core ML export record) left the main branch on 2026-11-19 and are kept in tag `research-archive-2026-11-19`. Read one file with `git show research-archive-2026-11-19:docs/research/fixed-camera/STATUS.md`, or check out the whole tree with `git worktree add ../choreo-research research-archive-2026-11-19`. The research tools in `tools/research` and the identity-port reference dumper stay on the main branch.
 
 - [Product status and next gate](docs/product-status.md)
 - [iOS native auto-formation operator guide](docs/ios-native-auto-formation.md)

@@ -8,6 +8,9 @@ const require = createRequire(import.meta.url);
 const ts = require("typescript");
 const sourceRoot = path.resolve(process.env.CHOREO_SOURCE_ROOT || process.cwd());
 const tick = () => new Promise((resolve) => setImmediate(resolve));
+// 项目自动保存：confirmProjectChange 先静默存一次，存不上才弹这个对话框。
+// 这些用例默认让那一次自动保存失败，好测对话框本身。
+const settle = async () => { for (let i = 0; i < 20; i += 1) await tick(); };
 const deferred = () => {
   let resolve;
   let reject;
@@ -18,9 +21,10 @@ const deferred = () => {
 // Run the production hook, reducer, persistence and dialog; stub only platform APIs.
 function harness(t, platform = "web") {
   let state;
-  let disk = null;
+  const store = new Map();
   let gate = null;
   let writes = 0;
+  let failWrites = 1;
   let cursor = 0;
   let effects = [];
   let focus;
@@ -65,20 +69,23 @@ function harness(t, platform = "web") {
   const stubs = {
     react,
     "react/jsx-runtime": { jsx: element, jsxs: element, Fragment: "Fragment" },
+    "react-native-safe-area-context": { SafeAreaView: "SafeAreaView", SafeAreaProvider: "SafeAreaProvider", useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) },
     "react-native": {
       ...Object.fromEntries(["ActivityIndicator", "Modal", "Pressable", "SafeAreaView", "ScrollView", "Text", "View"].map((name) => [name, name])),
       Alert: { alert: (...args) => alerts.push(args) },
       StyleSheet: { create: (styles) => styles }, Platform: { OS: platform },
     },
     "@react-native-async-storage/async-storage": {
-      async getItem() { return disk; },
-      async setItem(_key, value) {
+      async getItem(key) { return store.has(key) ? store.get(key) : null; },
+      async setItem(key, value) {
+        if (failWrites > 0) { failWrites -= 1; throw new Error("disk full"); }
         writes += 1;
         const pending = gate;
         gate = null;
         if (pending) await pending.promise;
-        disk = value;
+        store.set(key, value);
       },
+      async removeItem(key) { store.delete(key); },
     },
     "expo-document-picker": {},
     "expo-file-system": { File: class {}, Paths: {} },
@@ -87,14 +94,15 @@ function harness(t, platform = "web") {
     "expo-linear-gradient": { LinearGradient: "LinearGradient" },
     "expo-router": { router: { push: (route) => routes.push(route), dismissTo: (route) => routes.push(route) },
       useFocusEffect: (callback) => { focus = callback; } },
-    ...Object.fromEntries(["StageArtwork", "FormationViewerStage", "AnalysisStep", "ProjectOverflowMenu", "ReviewStep", "VideoStep", "WorkflowProgress"]
+    ...Object.fromEntries(["StageArtwork", "FormationViewerStage", "AnalysisStep", "ProjectOverflowMenu", "ReviewStep", "VideoStep", "WorkflowProgress", "PoseDebugBar"]
       .map((name) => [name, { __esModule: true, default: name }])),
     // Motion wrappers are presentation only: a scaling Pressable and a plain entry container.
     PressableScale: { __esModule: true, default: "Pressable" },
     FadeInView: { __esModule: true, default: "FadeInView" },
+    useLeaveGuard: { useLeaveGuard: () => () => {} },
     useVideoPicker: { useVideoPicker: () => ({ pickVideo: async () => ({ status: "cancelled" }), isRealPickerAvailable: false, isLoading: false }) },
-    useAutoFormationAnalysis: { useAutoFormationAnalysis: () => ({ status: "idle", targetSelection: null, cancel: () => {} }) },
-    LanguageContext: { useTranslation: () => ({ t: (_group, key) => key }) },
+    useAutoFormationAnalysis: { useAutoFormationAnalysis: () => ({ status: "idle", cancel: () => {} }) },
+    LanguageContext: { },
     useChoreography: { useChoreography: () => ({ state, dispatch: (action) => { state = reducer(state, action); } }) },
     useEditor: {
       useEditor: () => ({ state: editor, dispatch: () => {} }),
@@ -126,6 +134,8 @@ function harness(t, platform = "web") {
   const { choreographyReducer: reducer, initialChoreographyState } = load("src/state/ChoreographyContext.tsx");
   state = structuredClone(initialChoreographyState);
   state.choreography.title = "Unsaved project";
+  state.revision = 1;
+  state.savedRevision = null;
   state.savedDraftFingerprint = null;
   const editor = { beat: 6, segment: "Video", selectedId: 2, editMode: "Move", pathStrength: 60, visible: true,
     solo: false, currentTime: 3, playbackSpeed: 1, isPlaying: false, selectedPointIndex: null };
@@ -144,7 +154,8 @@ function harness(t, platform = "web") {
     get state() { return state; },
     set state(value) { state = value; },
     get writes() { return writes; },
-    get disk() { return disk; },
+    set failWrites(value) { failWrites = value; },
+    get disk() { return store.size === 0 ? null : JSON.stringify(Object.fromEntries(store)); },
     focus() { blur?.(); blur = focus?.(); },
     blur() { blur?.(); blur = null; },
     gateWrite() { gate = deferred(); return gate; },
@@ -179,12 +190,12 @@ async function settled(promise) {
 
 test("web dirty request stays pending without invoking either browser confirm", async (t) => {
   const h = harness(t);
-  const request = h.render().confirmProjectChange();
+  const request = h.render().confirmProjectChange(); await settle();
   assert.deepEqual(h.confirms, [], "One three-choice dialog must replace both browser confirms");
   assert.equal(await settled(request), "pending");
   const tree = h.dialog();
   assert.equal(all(tree, (node) => node.type === "Modal" && node.props.visible).length, 1);
-  assert.equal(all(tree, (node) => node.type === "Modal")[0].props.accessibilityLabel, "未保存的修改");
+  assert.equal(all(tree, (node) => node.type === "Modal")[0].props.accessibilityLabel, "未能保存");
   assert.deepEqual(all(tree, (node) => node.type === "Pressable").map((node) => node.props.accessibilityLabel),
     ["取消", "不保存继续", "保存并继续"]);
   button(h, "取消").props.onPress();
@@ -196,7 +207,7 @@ test("web dirty request stays pending without invoking either browser confirm", 
 test("discard callback allows the project action without writing storage", async (t) => {
   const h = harness(t);
   const before = structuredClone(h.state);
-  const request = h.render().confirmProjectChange();
+  const request = h.render().confirmProjectChange(); await settle();
   button(h, "不保存继续").props.onPress();
   assert.equal(await request, true);
   assert.deepEqual(h.state, before);
@@ -204,9 +215,9 @@ test("discard callback allows the project action without writing storage", async
   assert.equal(h.render().pendingProjectChange, false);
 });
 
-test("the save choice has at least 4.5:1 text contrast against its actual button background", (t) => {
+test("the save choice has at least 4.5:1 text contrast against its actual button background", async (t) => {
   const h = harness(t);
-  void h.render().confirmProjectChange();
+  void h.render().confirmProjectChange(); await settle();
   const save = button(h, "保存并继续");
   const label = all(save, (node) => node.type === "Text")[0];
   const flatten = (style) => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
@@ -223,7 +234,7 @@ test("the save choice has at least 4.5:1 text contrast against its actual button
 test("save callback waits for persistence, disables all choices and ignores duplicate save", async (t) => {
   const h = harness(t);
   const gate = h.gateWrite();
-  const request = h.render().confirmProjectChange();
+  const request = h.render().confirmProjectChange(); await settle();
   const save = button(h, "保存并继续");
   save.props.onPress();
   save.props.onPress();
@@ -242,7 +253,7 @@ test("failed save resolves false and leaves visible feedback on the unchanged pr
   const h = harness(t);
   const before = structuredClone(h.state);
   const gate = h.gateWrite();
-  const request = h.render().confirmProjectChange();
+  const request = h.render().confirmProjectChange(); await settle();
   button(h, "保存并继续").props.onPress();
   await tick(); gate.reject(new Error("disk full"));
   assert.equal(await request, false);
@@ -255,7 +266,7 @@ test("failed save resolves false and leaves visible feedback on the unchanged pr
 
 test("Modal close request (Escape) cancels without editing or saving", async (t) => {
   const h = harness(t);
-  const request = h.render().confirmProjectChange();
+  const request = h.render().confirmProjectChange(); await settle();
   all(h.dialog(), (node) => node.type === "Modal")[0].props.onRequestClose();
   assert.equal(await request, false);
   assert.equal(h.writes, 0);
@@ -264,12 +275,12 @@ test("Modal close request (Escape) cancels without editing or saving", async (t)
 for (const kind of ["project", "sourceRevision", "fingerprint"]) {
   test(`pending request is rejected when ${kind} changes`, async (t) => {
     const h = harness(t);
-    const request = h.render().confirmProjectChange();
+    const request = h.render().confirmProjectChange(); await settle();
     const discard = button(h, "不保存继续");
     h.state = { ...h.state,
       ...(kind === "project" ? { projectId: "different-project" } : {}),
       ...(kind === "sourceRevision" ? { sourceRevision: h.state.sourceRevision + 1 } : {}),
-      ...(kind === "fingerprint" ? { choreography: { ...h.state.choreography, title: "Newer edit" } } : {}),
+      ...(kind === "fingerprint" ? { revision: h.state.revision + 1, choreography: { ...h.state.choreography, title: "Newer edit" } } : {}),
     };
     h.render();
     discard.props.onPress();
@@ -281,7 +292,7 @@ for (const kind of ["project", "sourceRevision", "fingerprint"]) {
 
 test("unmount immediately settles an open request false", async (t) => {
   const h = harness(t);
-  const request = h.render().confirmProjectChange();
+  const request = h.render().confirmProjectChange(); await settle();
   h.unmount();
   assert.equal(await settled(request), false);
   assert.equal(h.writes, 0);
@@ -289,8 +300,9 @@ test("unmount immediately settles an open request false", async (t) => {
 
 test("a new request cancels the previous request and owns its own decision", async (t) => {
   const h = harness(t);
-  const first = h.render().confirmProjectChange();
-  const second = h.render().confirmProjectChange();
+  h.failWrites = 2;
+  const first = h.render().confirmProjectChange(); await settle();
+  const second = h.render().confirmProjectChange(); await settle();
   assert.equal(await settled(first), false);
   assert.equal(await settled(second), "pending");
   button(h, "不保存继续").props.onPress();
@@ -300,7 +312,7 @@ test("a new request cancels the previous request and owns its own decision", asy
 test("switching projects while saving cannot authorize leaving the new project", async (t) => {
   const h = harness(t);
   const gate = h.gateWrite();
-  const request = h.render().confirmProjectChange();
+  const request = h.render().confirmProjectChange(); await settle();
   button(h, "保存并继续").props.onPress();
   await tick();
   h.state = { ...h.state, projectId: "different-project" };
@@ -314,7 +326,7 @@ test("switching projects while saving cannot authorize leaving the new project",
 
 test("iPhone retains the original three Alert choices and does not open the web dialog", async (t) => {
   const h = harness(t, "ios");
-  const request = h.render().confirmProjectChange();
+  const request = h.render().confirmProjectChange(); await settle();
   assert.deepEqual(h.confirms, []);
   assert.deepEqual(h.alerts[0][2].map(({ text, style }) => ({ text, style })), [
     { text: "取消", style: "cancel" }, { text: "不保存继续", style: "destructive" }, { text: "保存并继续", style: undefined },
@@ -332,7 +344,7 @@ for (const [file, label] of [["app/index.tsx", "手工创建项目"], ["src/scre
     h.focus(); await tick();
     const action = all(tree, (node) => node.type === "Pressable" && node.props.accessibilityLabel === label)[0];
     assert.ok(action);
-    const navigation = action.props.onPress();
+    const navigation = action.props.onPress(); await settle();
     assert.equal(all(h.render(), (node) => node.type === "Modal" && node.props.visible).length, 1);
     h.blur();
     assert.notEqual(await settled(navigation), "pending");
@@ -344,6 +356,7 @@ for (const [file, label] of [["app/index.tsx", "手工创建项目"], ["src/scre
 
 test("an unchanged draft continues immediately without rendering a dialog", async (t) => {
   const h = harness(t);
+  h.state.savedRevision = h.state.revision;
   h.state.savedDraftFingerprint = h.load("src/state/projectDraft.ts").projectDraftFingerprint(h.state);
   assert.equal(await h.render().confirmProjectChange(), true);
   assert.equal(h.render().pendingProjectChange, false);
@@ -355,7 +368,7 @@ for (const close of ["unmount", "Escape"]) {
   test(`${close} during save cancels leaving, not the already authorized storage write`, async (t) => {
     const h = harness(t);
     const gate = h.gateWrite();
-    const request = h.render().confirmProjectChange();
+    const request = h.render().confirmProjectChange(); await settle();
     button(h, "保存并继续").props.onPress();
     await tick();
     if (close === "unmount") h.unmount();

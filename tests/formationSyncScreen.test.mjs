@@ -1,0 +1,820 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import test from "node:test";
+
+const require = createRequire(import.meta.url);
+const ts = require("typescript");
+const sourceRoot = path.resolve(process.env.CHOREO_SOURCE_ROOT ?? ".");
+
+// 和 guidedWorkflowInteractions.test.mjs 同一种写法：原生控件当宿主节点，真正执行同步播放页和它的回调。
+// 时间线（src/cv/formationTimeline.ts）用真实实现；视频面板和舞台画法是宿主节点，只看传给它们的属性。
+// layout：窗口排法（iPhone 竖屏默认；iPad 横屏时 sideBySide）。
+const PHONE = { width: 390, height: 844, regular: false, sideBySide: false };
+const IPAD_LANDSCAPE = { width: 1180, height: 820, regular: true, sideBySide: true };
+let viewOptionsModule = null;
+const viewOptions = () => viewOptionsModule();
+function harness(choreo, editorOverrides = {}, layout = PHONE) {
+  let cursor = 0;
+  const slots = [];
+  let effects = [];
+  let focusCleanup;
+  const routes = [];
+  const element = (type, props) => typeof type === "function" ? type(props ?? {}) : { type, props: props ?? {} };
+  const memo = (factory, deps) => {
+    const i = cursor++;
+    const prior = slots[i];
+    if (!prior || !deps || deps.some((dep, j) => !Object.is(dep, prior.deps?.[j]))) slots[i] = { value: factory(), deps };
+    return slots[i].value;
+  };
+  const react = {
+    ...require("react"),
+    useState(initial) {
+      const i = cursor++;
+      if (!(i in slots)) slots[i] = typeof initial === "function" ? initial() : initial;
+      return [slots[i], (value) => { slots[i] = typeof value === "function" ? value(slots[i]) : value; }];
+    },
+    useRef: (value) => memo(() => ({ current: value }), []),
+    useMemo: memo,
+    useCallback: (callback, deps) => memo(() => callback, deps),
+    useEffect(callback, deps) {
+      const i = cursor++;
+      const prior = slots[i];
+      if (!prior || !deps || deps.length !== prior.deps?.length || deps.some((dep, j) => !Object.is(dep, prior.deps[j]))) {
+        const slot = { deps, cleanup: prior?.cleanup };
+        slots[i] = slot;
+        effects.push({ slot, callback });
+      }
+    },
+  };
+  const editor = { currentTime: 0, isPlaying: false, playbackSpeed: 1, seekRequestId: 0, ...editorOverrides };
+  const editorDispatch = (action) => {
+    if (action.type === "SET_CURRENT_TIME") { editor.currentTime = action.payload; editor.seekRequestId += 1; }
+    if (action.type === "SET_PLAYBACK_TIME") editor.currentTime = action.payload;
+    if (action.type === "SET_PLAYING") editor.isPlaying = action.payload;
+    if (action.type === "SET_PLAYBACK_SPEED") editor.playbackSpeed = action.payload;
+  };
+  const host = (...names) => Object.fromEntries(names.map((name) => [name, name]));
+  const stubs = {
+    react,
+    "react/jsx-runtime": { jsx: element, jsxs: element, Fragment: "Fragment" },
+    "react-native": { ...host("Pressable", "ScrollView", "Text", "View"), StyleSheet: { create: (styles) => styles, absoluteFill: {} }, Platform: { OS: "ios" } },
+    "react-native-safe-area-context": host("SafeAreaView"),
+    "@expo/vector-icons": host("Feather"),
+    "expo-router": {
+      router: {
+        back: () => routes.push("back"), push: (route) => routes.push(route),
+        canGoBack: () => editorOverrides.noBack !== true, replace: (route) => routes.push({ replace: route }),
+      },
+      useLocalSearchParams: () => editorOverrides.params ?? {},
+      useFocusEffect: (callback) => react.useEffect(() => {
+        const cleanup = callback();
+        let active = true;
+        focusCleanup = () => { if (active) { active = false; cleanup?.(); } };
+        return focusCleanup;
+      }, [callback]),
+    },
+    useChoreography: { useChoreography: () => ({ state: choreo, dispatch() {} }) },
+    useEditor: { useEditor: () => ({ state: editor, dispatch: editorDispatch }) },
+    useVideoPicker: { useVideoPicker: () => ({ pickVideo: async () => ({ status: "cancel", videoInfo: null }), isLoading: false }) },
+    VideoPanel: { __esModule: true, default: "VideoPanel" },
+    // 镜像开关的读写在本机存储里；测试里就是一个普通的 state。
+    useMirrorView: { useMirrorView: () => react.useState(false) },
+    // 「原始站位」「直线走位」同理；formationsForView 是纯函数，用真的（src/cv/viewOptions.ts）。
+    // editorOverrides.flags 给某个开关一个读回来的值（例如两个互斥的开关都记成开）；editorOverrides.flagsLoading 为真时
+    // 和真的 hook 一样还没读回来：值一律是关、第三项是 false。测试里把 flagsLoading 改回 false 就是「读回来了」。
+    useProjectViewFlag: {
+      ALL_PROJECTS: "*",
+      useProjectViewFlag: (flag) => {
+        const [on, set] = react.useState(editorOverrides.flags?.[flag] ?? false);
+        const loading = editorOverrides.flagsLoading === true;
+        return [loading ? false : on, set, !loading];
+      },
+      formationsForView: (...args) => viewOptions().formationsForView(...args),
+    },
+    useScreenLayout: { useScreenLayout: () => layout },
+    FormationMotionStage: host("FormationMotionStage", "FormationTrack", "MiniFormationStage", "FormationLegend"),
+  };
+  const cache = new Map();
+  function load(file) {
+    const filename = path.resolve(sourceRoot, file);
+    if (cache.has(filename)) return cache.get(filename).exports;
+    const module = { exports: {} };
+    cache.set(filename, module);
+    const output = ts.transpileModule(readFileSync(filename, "utf8"), {
+      compilerOptions: { esModuleInterop: true, jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+    }).outputText;
+    const localRequire = (specifier) => {
+      if (specifier in stubs) return stubs[specifier];
+      const name = path.basename(specifier);
+      if (name in stubs) return stubs[name];
+      if (!specifier.startsWith(".")) return require(specifier);
+      const base = path.resolve(path.dirname(filename), specifier);
+      const target = [base + ".ts", base + ".tsx", path.join(base, "index.ts")].find(existsSync);
+      assert.ok(target, `Missing test dependency ${base}`);
+      return load(target);
+    };
+    new Function("require", "module", "exports", output)(localRequire, module, module.exports);
+    return module.exports;
+  }
+  viewOptionsModule = () => load("src/cv/viewOptions.ts");
+  const screen = load("src/screens/FormationSyncScreen.tsx").default;
+  return {
+    editor, routes, choreo, load,
+    blur() { focusCleanup?.(); },
+    render() {
+      cursor = 0;
+      effects = [];
+      const result = screen({});
+      effects.forEach(({ slot }) => slot.cleanup?.());
+      effects.forEach(({ slot, callback }) => { slot.cleanup = callback(); });
+      return result;
+    },
+  };
+}
+
+function all(node, predicate, found = []) {
+  if (!node || typeof node !== "object") return found;
+  if (Array.isArray(node)) { node.forEach((child) => all(child, predicate, found)); return found; }
+  if (predicate(node)) found.push(node);
+  all(node.props?.children, predicate, found);
+  return found;
+}
+const find = (node, predicate) => all(node, predicate)[0] ?? null;
+const button = (tree, label) => find(tree, (node) => node.type === "Pressable" && node.props.accessibilityLabel === label);
+const labels = (tree) => all(tree, (node) => node.type === "Pressable").map((node) => node.props.accessibilityLabel);
+const text = (node) => all(node, (child) => child.type === "Text").map((child) => [child.props.children].flat(Infinity).join("")).join(" | ");
+const tracks = (tree) => all(tree, (node) => node.type === "FormationTrack");
+const stageTrack = (tree) => tracks(tree).at(-1);
+
+const dancers = (x) => [{ id: 1, name: "1", x, y: 50 }, { id: 2, name: "2", x: 80, y: 50 }];
+const formation = (id, time, x) => ({
+  formationId: id, name: `队形 ${id}`, videoTime: time, dancers: dancers(x), isAIGenerated: false, isManuallyEdited: true,
+});
+// 手工项目：两个队形在 2 秒和 6 秒，没有分段信息 → 站定 2–4、换位 4–6、站定 6–7。
+const project = (extra = {}) => ({
+  reviewSource: "applied", analysisPreview: null, autoAnalysis: null,
+  choreography: { formations: [formation("a", 2, 20), formation("b", 6, 60)] },
+  videoInfo: null, videoMetadata: null, videoStatus: "none", ...extra,
+});
+const video = { uri: "file:///clip.mp4", duration: 30, width: 1080, height: 1920, format: "mp4" };
+
+test("without a playable video the stage runs on its own clock: play moves, jumps stay where they land", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"] });
+  const h = harness(project());
+  let tree = h.render();
+  assert.equal(find(tree, (node) => node.type === "VideoPanel"), null, "no video panel when there is nothing to play");
+  assert.match(text(tree), /没有可播放的视频/);
+  assert.ok(button(tree, "播放队形"), `main button plays the formations, got ${labels(tree)}`);
+  assert.equal(button(tree, "一起播放"), null);
+  assert.equal(tracks(tree).length, 1);
+  assert.equal(stageTrack(tree).props.duration, 7, "the bar ends where the last formation ends");
+
+  button(tree, "下一个队形").props.onPress();
+  tree = h.render();
+  assert.equal(stageTrack(tree).props.time, 2, "first jump lands on formation 1");
+  button(tree, "下一个队形").props.onPress();
+  tree = h.render();
+  tree = h.render();
+  assert.equal(stageTrack(tree).props.time, 6, "and the next one on formation 2, without bouncing back to 0:00");
+  assert.equal(h.editor.currentTime, 0, "the (absent) video's clock is not what moved");
+
+  button(tree, "上一个队形").props.onPress();
+  tree = h.render();
+  assert.equal(stageTrack(tree).props.time, 2);
+  button(tree, "播放队形").props.onPress();
+  tree = h.render();
+  assert.ok(button(tree, "暂停队形"));
+  for (let i = 0; i < 1000 / 100; i += 1) t.mock.timers.tick(100); // 计时器 100 ms 一跳；单步有上限，所以按真实节奏一跳一跳走
+  tree = h.render();
+  assert.ok(Math.abs(stageTrack(tree).props.time - 3) < 1e-6, `one second later the stage is at 3s, got ${stageTrack(tree).props.time}`);
+  assert.equal(find(tree, (node) => node.type === "FormationMotionStage").props.moment.phase, "hold");
+  assert.equal(h.editor.isPlaying, false);
+
+  for (let i = 0; i < 60000 / 100; i += 1) t.mock.timers.tick(100); // 计时器 100 ms 一跳；单步有上限，所以按真实节奏一跳一跳走
+  tree = h.render();
+  tree = h.render();
+  assert.equal(stageTrack(tree).props.time, 7, "stops at the end");
+  assert.ok(button(tree, "播放队形"));
+});
+
+test("own clock follows the playback speed setting, which the speed button changes", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"] });
+  const h = harness(project(), { playbackSpeed: 2 });
+  let tree = h.render();
+  button(tree, "播放队形").props.onPress();
+  tree = h.render();
+  for (let i = 0; i < 1000 / 100; i += 1) t.mock.timers.tick(100); // 计时器 100 ms 一跳；单步有上限，所以按真实节奏一跳一跳走
+  tree = h.render();
+  assert.ok(Math.abs(stageTrack(tree).props.time - 2) < 1e-6, `2× for one second is 2s, got ${stageTrack(tree).props.time}`);
+  const speed = find(tree, (node) => node.type === "Pressable" && /播放速度/.test(node.props.accessibilityLabel ?? ""));
+  assert.ok(speed, "there is a speed button");
+  speed.props.onPress();
+  assert.notEqual(h.editor.playbackSpeed, 2);
+});
+
+test("the bar's length falls back to the saved video's duration when the video itself is not attached", () => {
+  const h = harness(project({ videoMetadata: { duration: 90, format: "mp4", requiresRelink: true } }));
+  const tree = h.render();
+  assert.equal(stageTrack(tree).props.duration, 90);
+  assert.equal(find(tree, (node) => node.type === "VideoPanel"), null);
+});
+
+test("linked: one set of controls drives the video, and a jump shows at once even while the video reports stale time", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"] });
+  const h = harness(project({ videoInfo: video, videoStatus: "loaded" }));
+  let tree = h.render();
+  const panel = find(tree, (node) => node.type === "VideoPanel");
+  assert.ok(panel);
+  assert.equal(panel.props.hideControls, true, "the video panel's own controls are hidden: one play button, one bar");
+  assert.equal(tracks(tree).length, 1);
+  assert.equal(stageTrack(tree).props.duration, 30);
+  assert.equal(find(tree, (node) => node.type === "ScrollView"), null, "the sync tab is two fixed halves, not a scrolling page");
+
+  button(tree, "一起播放").props.onPress();
+  assert.equal(h.editor.isPlaying, true);
+  tree = h.render();
+  assert.ok(button(tree, "暂停"));
+
+  button(tree, "下一个队形").props.onPress();
+  assert.equal(h.editor.currentTime, 2, "the jump seeks the video");
+  h.editor.currentTime = 0.4; // 播放器在跳转生效前又回报了一次旧时间
+  tree = h.render();
+  assert.equal(stageTrack(tree).props.time, 2, "the stage does not bounce back");
+  assert.equal(find(tree, (node) => node.type === "FormationMotionStage").props.time, 2);
+  h.editor.currentTime = 2.3;
+  t.mock.timers.tick(300);
+  tree = h.render();
+  assert.equal(stageTrack(tree).props.time, 2.3, "then follows the video again");
+});
+
+test("unlinked: video and formations each get a labelled bar, and the link bar says where linking will take the stage", () => {
+  const h = harness(project({ videoInfo: video, videoStatus: "loaded" }), { currentTime: 83 });
+  let tree = h.render();
+  const link = find(tree, (node) => node.type === "Pressable" && node.props.accessibilityRole === "switch" && !/镜像/.test(node.props.accessibilityLabel));
+  assert.equal(link.props.accessibilityState.checked, true);
+  link.props.onPress();
+  tree = h.render();
+  assert.equal(tracks(tree).length, 2);
+  assert.deepEqual(tracks(tree).map((track) => track.props.label), ["视频时间条", "队形时间条"]);
+  assert.match(text(tree), /视频/);
+  assert.ok(button(tree, "播放视频") && button(tree, "播放队形"), `two play buttons, each named: ${labels(tree)}`);
+  const bar = find(tree, (node) => node.type === "Pressable" && node.props.accessibilityRole === "switch" && !/镜像/.test(node.props.accessibilityLabel));
+  assert.match(text(bar), /回到视频的 1:23/, "re-linking moves the stage to the video's time, and says so");
+
+  stageTrack(tree).props.onSeek(6);
+  tree = h.render();
+  assert.equal(stageTrack(tree).props.time, 6);
+  assert.equal(h.editor.currentTime, 83, "moving the stage leaves the video alone");
+  tracks(tree)[0].props.onSeek(10);
+  assert.equal(h.editor.currentTime, 10);
+});
+
+test("a video that cannot play does not hold the stage hostage", () => {
+  const h = harness(project({ videoInfo: video, videoStatus: "error" }));
+  const tree = h.render();
+  assert.ok(find(tree, (node) => node.type === "VideoPanel"), "the panel stays so the user can retry");
+  assert.ok(button(tree, "播放队形"));
+  assert.equal(button(tree, "一起播放"), null);
+});
+
+test("leaving the screen pauses both clocks, swipe-back included", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"] });
+  const playing = harness(project({ videoInfo: video, videoStatus: "loaded" }), { isPlaying: true });
+  playing.render();
+  playing.blur();
+  assert.equal(playing.editor.isPlaying, false, "the video stops when the screen loses focus or unmounts");
+
+  const h = harness(project());
+  let tree = h.render();
+  button(tree, "播放队形").props.onPress();
+  tree = h.render();
+  h.blur();
+  tree = h.render();
+  const before = stageTrack(tree).props.time;
+  t.mock.timers.tick(2000);
+  tree = h.render();
+  assert.equal(stageTrack(tree).props.time, before, "the stage clock stops too");
+  assert.ok(button(tree, "播放队形"));
+});
+
+test("overview: cards jump into the sync tab at that formation, with a legend for the bar", () => {
+  const h = harness(project());
+  let tree = h.render();
+  find(tree, (node) => node.type === "Pressable" && node.props.accessibilityLabel === "一览").props.onPress();
+  tree = h.render();
+  assert.ok(find(tree, (node) => node.type === "FormationLegend"));
+  assert.equal(all(tree, (node) => node.type === "MiniFormationStage").length, 2);
+  const card = find(tree, (node) => node.type === "Pressable" && /^队形 b/.test(node.props.accessibilityLabel ?? ""));
+  card.props.onPress();
+  tree = h.render();
+  assert.equal(stageTrack(tree).props.time, 6);
+  assert.equal(find(tree, (node) => node.type === "FormationMotionStage").props.moment.block.formationId, "b");
+});
+
+test("landscape iPad: video and formations sit side by side, with one link bar and one transport under both", () => {
+  const h = harness(project({ videoInfo: video, videoStatus: "loaded" }), {}, IPAD_LANDSCAPE);
+  const tree = h.render();
+  const panes = find(tree, (node) => node.props?.testID === "sync-side-by-side");
+  assert.ok(panes, "wide landscape window puts the two halves in one row");
+  assert.ok(find(panes, (node) => node.type === "VideoPanel"), "video is one of the panes");
+  assert.ok(find(panes, (node) => node.type === "FormationMotionStage"), "the moving stage is the other pane");
+  assert.equal(find(panes, (node) => node.props?.accessibilityRole === "switch" && node.props.accessibilityLabel?.startsWith("已联动")), null,
+    "the link bar spans both panes instead of sitting inside one");
+  assert.ok(find(tree, (node) => node.props?.accessibilityRole === "switch" && node.props.accessibilityLabel?.startsWith("已联动")));
+  assert.equal(tracks(tree).length, 1, "still one bar and one set of controls while linked");
+  assert.ok(button(tree, "一起播放"));
+
+  assert.equal(find(harness(project({ videoInfo: video, videoStatus: "loaded" })).render(), (node) => node.props?.testID === "sync-side-by-side"), null,
+    "phones keep the two stacked halves");
+  assert.equal(find(harness(project(), {}, IPAD_LANDSCAPE).render(), (node) => node.props?.testID === "sync-side-by-side"), null,
+    "without a video there is only the stage, so nothing to put side by side");
+});
+
+test("mirror switch flips the video and the stage together, and only the display", () => {
+  const h = harness(project({ videoInfo: video, videoStatus: "loaded" }));
+  let tree = h.render();
+  // 窄屏（< 400pt）时"镜像"收在右上角 … 菜单里（设计稿 M-08）：先打开菜单。
+  const openMenu = () => { const more = button(tree, "更多"); if (more && !find(tree, (node) => node.props?.accessibilityRole === "switch" && /镜像/.test(node.props.accessibilityLabel ?? ""))) { more.props.onPress(); tree = h.render(); } };
+  const mirror = () => { openMenu(); return find(tree, (node) => node.type === "Pressable" && node.props.accessibilityRole === "switch" && /镜像/.test(node.props.accessibilityLabel)); };
+  assert.ok(mirror(), `there is a mirror switch, got ${labels(tree)}`);
+  assert.equal(mirror().props.accessibilityState.checked, false, "off by default");
+  assert.equal(find(tree, (node) => node.type === "VideoPanel").props.mirrored, false);
+  const stage = () => find(tree, (node) => node.type === "FormationMotionStage").props.moment;
+  button(tree, "下一个队形").props.onPress();
+  tree = h.render();
+  tree = h.render();
+  assert.deepEqual(stage().dancers.map((dancer) => dancer.x), [20, 80]);
+
+  mirror().props.onPress();
+  tree = h.render();
+  assert.equal(mirror().props.accessibilityState.checked, true);
+  assert.equal(find(tree, (node) => node.type === "VideoPanel").props.mirrored, true, "video flips");
+  assert.deepEqual(stage().dancers.map((dancer) => dancer.x), [80, 20], "stage left and right swap");
+  assert.deepEqual(stage().dancers.map((dancer) => dancer.y), [50, 50], "front and back stay");
+  assert.equal(h.choreo.choreography.formations[0].dancers[0].x, 20, "saved formations are not touched");
+
+  button(tree, "一览").props.onPress();
+  tree = h.render();
+  const minis = all(tree, (node) => node.type === "MiniFormationStage");
+  assert.deepEqual(minis[1].props.dancers.map((dancer) => dancer.x), [40, 20], "overview thumbnails are mirrored too");
+});
+
+// React 只在节点留在树里同一位置时才保留组件（以及里面的视频播放器、缩放和选中）；换位置就会拆掉重建。
+function placeOf(node, predicate, trail = "") {
+  if (Array.isArray(node)) {
+    for (let i = 0; i < node.length; i += 1) {
+      const found = placeOf(node[i], predicate, `${trail}[${i}]`);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (!node || typeof node !== "object") return null;
+  const here = `${trail}/${String(node.type)}`;
+  return predicate(node) ? here : placeOf(node.props?.children, predicate, here);
+}
+
+test("turning the iPad or opening / closing an iPhone Duo keeps the same video player and stage instead of rebuilding them", () => {
+  const loaded = () => project({ videoInfo: video, videoStatus: "loaded" });
+  const phone = harness(loaded()).render();
+  const wide = harness(loaded(), {}, IPAD_LANDSCAPE).render();
+  for (const type of ["VideoPanel", "FormationMotionStage"]) {
+    const place = placeOf(phone, (node) => node.type === type);
+    assert.ok(place, type);
+    assert.equal(placeOf(wide, (node) => node.type === type), place, `${type} stays at the same place in the tree`);
+  }
+});
+
+// 设计稿 M-08 / R-24：项目带视频但现在放不了（例如导入 .dance 后还没关联）时，原地给"重新选视频"；
+// 手工项目没有视频，不给这个按钮。镜像开着时舞台角上有"镜像"角标。
+test("a project whose video cannot play offers relinking in place; a manual project does not", () => {
+  const waiting = harness(project({ videoMetadata: { duration: 90, format: "mp4", requiresRelink: true } }));
+  assert.ok(button(waiting.render(), "重新选视频"), "relink is offered");
+  const manual = harness(project());
+  assert.equal(button(manual.render(), "重新选视频"), null);
+});
+
+// 标准队形 + 真实走位（2026-11-30，设计稿第四节）。
+test("recognised projects get Detected and Straight paths switches in the … menu; the overview tab hides Straight paths", () => {
+  const raw = [{ id: 1, name: "1", x: 10, y: 70 }, { id: 2, name: "2", x: 90, y: 30 }];
+  const auto = (id, time, x) => ({ ...formation(id, time, x), isAIGenerated: true, isManuallyEdited: false, rawDancers: raw });
+  const frame = (timestamp) => ({ timestamp, imageSize: { width: 1080, height: 1920 }, persons: [] });
+  const run = { formations: [], segments: [], frames: [frame(0), frame(0.1)], sampleFps: 10, formationTransitions: [] };
+  const h = harness(project({
+    videoInfo: video, videoStatus: "loaded", autoAnalysis: run, calibration: null,
+    choreography: { formations: [auto("a", 2, 20), auto("b", 6, 60)] },
+  }));
+  let tree = h.render();
+  const openMenu = () => { if (!find(tree, (node) => node.props?.accessibilityRole === "switch" && /镜像/.test(node.props.accessibilityLabel ?? ""))) { button(tree, "更多").props.onPress(); tree = h.render(); } };
+  const toggle = (name) => { openMenu(); return find(tree, (node) => node.type === "Pressable" && node.props.accessibilityRole === "switch" && node.props.accessibilityLabel.startsWith(name)); };
+  assert.ok(toggle("原始站位已关闭"), `there is a Detected switch, got ${labels(tree)}`);
+  assert.ok(toggle("直线走位已关闭"), "Straight paths is off by default: real paths are shown");
+  const stage = () => find(tree, (node) => node.type === "FormationMotionStage");
+  assert.deepEqual(stage().props.moment.dancers.map((dancer) => dancer.x), [20, 80]);
+  assert.equal(typeof stage().props.onFocus, "function", "tapping a dancer focuses their path while real paths are on");
+
+  toggle("原始站位已关闭").props.onPress();
+  tree = h.render();
+  assert.deepEqual(stage().props.moment.dancers.map((dancer) => dancer.x), [10, 90], "the stage shows the detected positions");
+  assert.match(text(tree), /原始站位/, "a badge says Detected is on");
+  assert.equal(h.choreo.choreography.formations[0].dancers[0].x, 20, "saved formations are not touched");
+
+  toggle("直线走位已关闭").props.onPress();
+  tree = h.render();
+  assert.ok(toggle("直线走位已打开"));
+  // 2026-12-04：只看一个人不再限于真实走位，直线走位时也能点（别人调淡）。
+  assert.equal(typeof stage().props.onFocus, "function", "straight lines keep the per-dancer focus");
+
+  button(tree, "一览").props.onPress();
+  tree = h.render();
+  assert.equal(toggle("直线走位"), null, "the overview has no Straight paths switch");
+  assert.ok(toggle("原始站位已打开"));
+});
+
+// 审查第 1 轮必须改 1：开「原始站位」时走位线也按原始站位算（和时间线同一套端点），不再固定按存着的标准队形算。
+test("with Detected on, real paths are built on the detected positions, the same endpoints the stage uses", () => {
+  const raw = [{ id: 1, name: "1", x: 10, y: 70 }, { id: 2, name: "2", x: 90, y: 30 }];
+  const auto = (id, time, x) => ({ ...formation(id, time, x), isAIGenerated: true, isManuallyEdited: false, rawDancers: raw });
+  const frame = (timestamp) => ({ timestamp, imageSize: { width: 1080, height: 1920 }, persons: [] });
+  const frames = Array.from({ length: 71 }, (_, k) => frame(k / 10));
+  const segments = [{ linkedFormationId: "a", startTime: 1, endTime: 3 }, { linkedFormationId: "b", startTime: 5, endTime: 7 }];
+  const run = { formations: [], segments, frames, sampleFps: 10, formationTransitions: [] };
+  const h = harness(project({
+    videoInfo: video, videoStatus: "loaded", autoAnalysis: run, calibration: null,
+    choreography: { formations: [auto("a", 2, 20), auto("b", 6, 60)] },
+  }));
+  let tree = h.render();
+  const firstPath = () => [...stageTrack(tree).props.trajectories.values()][0].get(1);
+  assert.deepEqual([firstPath().start.x, firstPath().start.y], [20, 50], "standard view: built on the saved formations");
+  if (!find(tree, (node) => node.props?.accessibilityRole === "switch" && /镜像/.test(node.props.accessibilityLabel ?? ""))) { button(tree, "更多").props.onPress(); tree = h.render(); }
+  find(tree, (node) => node.type === "Pressable" && node.props.accessibilityRole === "switch" && node.props.accessibilityLabel.startsWith("原始站位已关闭")).props.onPress();
+  tree = h.render();
+  assert.deepEqual([firstPath().start.x, firstPath().start.y], [10, 70], "Detected view: built on the detected positions");
+  assert.deepEqual([firstPath().end.x, firstPath().end.y], [10, 70]);
+});
+
+// 审查第 2 轮 A7：记着「原始站位」开的项目，打开这页只算一次轨迹——两个开关都读回来以后、按原始站位算；
+// 读回来之前不算（原来先按标准队形算一遍、读到原始站位开再算一遍）。记着「直线走位」开的项目一次都不算。
+test("real paths are built once, after Detected and Straight paths are read back: on the detected positions, never on the defaults first", () => {
+  const raw = [{ id: 1, name: "1", x: 10, y: 70 }, { id: 2, name: "2", x: 90, y: 30 }];
+  const auto = (id, time, x) => ({ ...formation(id, time, x), isAIGenerated: true, isManuallyEdited: false, rawDancers: raw });
+  const frame = (timestamp) => ({ timestamp, imageSize: { width: 1080, height: 1920 }, persons: [] });
+  const run = {
+    formations: [], frames: Array.from({ length: 71 }, (_, k) => frame(k / 10)), sampleFps: 10, formationTransitions: [],
+    segments: [{ linkedFormationId: "a", startTime: 1, endTime: 3 }, { linkedFormationId: "b", startTime: 5, endTime: 7 }],
+  };
+  const open = (flags) => {
+    const overrides = { flags, flagsLoading: true };
+    const h = harness(project({
+      videoInfo: video, videoStatus: "loaded", autoAnalysis: run, calibration: null,
+      choreography: { formations: [auto("a", 2, 20), auto("b", 6, 60)] },
+    }), overrides);
+    const trajectories = h.load("src/cv/realTrajectories.ts");
+    const original = trajectories.buildTrajectories;
+    const calls = [];
+    trajectories.buildTrajectories = (...args) => { calls.push(args[1].map((f) => f.dancers[0].x)); return original(...args); };
+    return { h, overrides, calls };
+  };
+
+  const detected = open({ raw: true });
+  let tree = detected.h.render();
+  assert.equal(stageTrack(tree).props.trajectories, undefined, "nothing is built before the switches are read back");
+  assert.equal(detected.calls.length, 0);
+  detected.overrides.flagsLoading = false;
+  tree = detected.h.render();
+  tree = detected.h.render();
+  assert.deepEqual(detected.calls, [[10, 10]], "built once, on the detected positions");
+  const first = [...stageTrack(tree).props.trajectories.values()][0].get(1);
+  assert.deepEqual([first.start.x, first.start.y], [10, 70]);
+
+  const straight = open({ straight: true });
+  straight.h.render();
+  straight.overrides.flagsLoading = false;
+  tree = straight.h.render();
+  tree = straight.h.render();
+  assert.equal(straight.calls.length, 0, "Straight paths remembered on: never built");
+  assert.equal(stageTrack(tree).props.trajectories, undefined);
+});
+
+// 「完整路线」（2026-12-14 主人拍板「另给一个看整段的开关」，设计稿 formation-quality/20-design.md 第 3 节）：
+// 默认关；和「直线走位」互斥（打开一个就关掉另一个），两个开关都一直显示；只在同步页签出；开着时舞台角上标出来。
+test("Full paths and Straight paths are mutually exclusive switches that both stay visible; Full paths reaches the stage and its track", () => {
+  const frame = (timestamp) => ({ timestamp, imageSize: { width: 1080, height: 1920 }, persons: [] });
+  const run = { formations: [], segments: [], frames: [frame(0), frame(0.1)], sampleFps: 10, formationTransitions: [] };
+  const h = harness(project({
+    videoInfo: video, videoStatus: "loaded", autoAnalysis: run, calibration: null,
+    choreography: { formations: [formation("a", 2, 20), formation("b", 6, 60)] },
+  }));
+  let tree = h.render();
+  const openMenu = () => { if (!find(tree, (node) => node.props?.accessibilityRole === "switch" && /镜像/.test(node.props.accessibilityLabel ?? ""))) { button(tree, "更多").props.onPress(); tree = h.render(); } };
+  const toggle = (name) => { openMenu(); return find(tree, (node) => node.type === "Pressable" && node.props.accessibilityRole === "switch" && node.props.accessibilityLabel.startsWith(name)); };
+  const press = (name) => { toggle(name).props.onPress(); tree = h.render(); };
+  const badgeText = () => text(find(tree, (node) => node.props?.testID === "sync-badge-row"));
+  assert.ok(toggle("完整路线已关闭：只显示换位过程的路线，点一下看两个队形之间的全部路线"), `Full paths is off by default, got ${labels(tree)}`);
+  assert.ok(toggle("直线走位已关闭"));
+  assert.equal(stageTrack(tree).props.fullPaths, false);
+
+  press("完整路线已关闭");
+  assert.ok(toggle("完整路线已打开：正在显示两个队形之间的全部路线，点一下只看换位过程"));
+  assert.ok(toggle("直线走位已关闭"), "Straight paths stays visible and off");
+  assert.equal(stageTrack(tree).props.fullPaths, true, "the stage track draws whole transitions as moves");
+  assert.match(badgeText(), /完整路线/, "a badge says Full paths is on");
+
+  press("直线走位已关闭");
+  assert.ok(toggle("直线走位已打开"));
+  assert.ok(toggle("完整路线已关闭"), "turning Straight paths on turns Full paths off");
+  assert.equal(stageTrack(tree).props.fullPaths, false);
+  assert.doesNotMatch(badgeText(), /完整路线/);
+
+  press("完整路线已关闭");
+  assert.ok(toggle("完整路线已打开"));
+  assert.ok(toggle("直线走位已关闭"), "turning Full paths on turns Straight paths off");
+
+  // 一览固定按默认画：没有这个开关，时间条不按完整路线画，也不标角标。
+  button(tree, "一览").props.onPress();
+  tree = h.render();
+  assert.equal(toggle("完整路线"), null, "the overview has no Full paths switch");
+  assert.ok(tracks(tree).every((track) => !track.props.fullPaths), "the overview track is always drawn the default way");
+  assert.doesNotMatch(text(tree), /完整路线/);
+});
+
+// 审查第 1 轮建议 2：存着的值里「直线走位」「完整路线」都是开（旧版本、别的页面同时改过）：页面把「完整路线」落盘改成关，
+// 之后关掉直线走位时完整路线不会自己冒出来。
+test("when Straight paths and Full paths were both saved as on, Full paths is saved off, so turning Straight off does not bring it back", () => {
+  const frame = (timestamp) => ({ timestamp, imageSize: { width: 1080, height: 1920 }, persons: [] });
+  const run = { formations: [], segments: [], frames: [frame(0), frame(0.1)], sampleFps: 10, formationTransitions: [] };
+  const h = harness(project({
+    videoInfo: video, videoStatus: "loaded", autoAnalysis: run, calibration: null,
+    choreography: { formations: [formation("a", 2, 20), formation("b", 6, 60)] },
+  }), { flags: { straight: true, fullPaths: true } });
+  let tree = h.render();
+  tree = h.render();
+  const openMenu = () => { if (!find(tree, (node) => node.props?.accessibilityRole === "switch" && /镜像/.test(node.props.accessibilityLabel ?? ""))) { button(tree, "更多").props.onPress(); tree = h.render(); } };
+  const toggle = (name) => { openMenu(); return find(tree, (node) => node.type === "Pressable" && node.props.accessibilityRole === "switch" && node.props.accessibilityLabel.startsWith(name)); };
+  assert.ok(toggle("直线走位已打开"));
+  assert.ok(toggle("完整路线已关闭"));
+  toggle("直线走位已打开").props.onPress();
+  tree = h.render();
+  assert.ok(toggle("直线走位已关闭"));
+  assert.ok(toggle("完整路线已关闭"), "Full paths stays off after turning Straight paths off");
+  assert.equal(stageTrack(tree).props.fullPaths, false);
+});
+
+// 主人 2026-12-01 的教训：界面测试不做真排版。角标那一行靠结构断言守住：贴左上、最多六成宽、放不下就换行，
+// 右上角留给舞台里的「只看 X 号 ×」（FormationMotionStage 的 focusChip，贴右上）。
+test("the stage badge row wraps inside the left part of the stage, away from the focus chip in the top-right corner", () => {
+  const h = harness(project({ videoInfo: video, videoStatus: "loaded" }));
+  let tree = h.render();
+  button(tree, "更多").props.onPress();
+  tree = h.render();
+  find(tree, (node) => node.props?.accessibilityRole === "switch" && /^镜像已关闭/.test(node.props.accessibilityLabel ?? "")).props.onPress();
+  tree = h.render();
+  const row = find(tree, (node) => node.props?.testID === "sync-badge-row");
+  assert.ok(row, "the badge row is shown while a switch is on");
+  const style = [row.props.style].flat(Infinity).reduce((merged, part) => ({ ...merged, ...(part ?? {}) }), {});
+  assert.equal(style.position, "absolute");
+  assert.equal(style.flexDirection, "row");
+  assert.equal(style.flexWrap, "wrap", "badges wrap instead of running under the focus chip");
+  assert.equal(typeof style.left, "number");
+  assert.equal(style.right, undefined, "anchored to the left only");
+  assert.match(String(style.maxWidth), /^\d+%$/, "the width is capped");
+  assert.ok(parseFloat(style.maxWidth) <= 60, `at most 60% of the stage, got ${style.maxWidth}`);
+  // 舞台在同一个外框（sync-stage-wrap）里，角标行和舞台是兄弟节点。
+  const wrap = find(tree, (node) => node.props?.testID === "sync-stage-wrap");
+  assert.ok(find(wrap, (node) => node.type === "FormationMotionStage") && find(wrap, (node) => node.props?.testID === "sync-badge-row"));
+  const stageSource = readFileSync(path.resolve(sourceRoot, "src/components/FormationMotionStage.tsx"), "utf8");
+  assert.match(stageSource, /focusChip: \{ position: "absolute", top: 6, right: 6,/, "the focus chip sits in the top-right corner");
+});
+
+test("manual projects (no detected positions, no frames) keep only the mirror switch", () => {
+  const h = harness(project({ videoInfo: video, videoStatus: "loaded" }));
+  let tree = h.render();
+  button(tree, "更多").props.onPress();
+  tree = h.render();
+  const menu = find(tree, (node) => node.type === "View" && Array.isArray(node.props.children) && all(node, (child) => child.props?.accessibilityLabel === "看说明").length > 0 && all(node, (child) => child.props?.accessibilityRole === "switch").length > 0);
+  const switches = all(menu, (node) => node.type === "Pressable" && node.props.accessibilityRole === "switch").map((node) => node.props.accessibilityLabel);
+  assert.equal(switches.length, 1, `only mirror, got ${switches}`);
+  assert.match(switches[0], /镜像/);
+});
+
+// 2026-12-01 主人在 iPad 上发现同步播放的舞台是空的：舞台按父容器取边长（stageFit flex: 1），
+// 2026-11-28 给它套了一层没有大小的 View，高度为 0，舞台整个不画。测试里没有真排版，所以检查这条链上每层都撑满。
+test("every container between the stage pane and the stage stretches, so the stage gets a size", () => {
+  for (const layout of [PHONE, IPAD_LANDSCAPE]) {
+    const h = harness(project({ videoInfo: video, videoStatus: "loaded" }), {}, layout);
+    const tree = h.render();
+    const chain = [];
+    const walk = (node, trail) => {
+      if (!node || typeof node !== "object") return false;
+      if (Array.isArray(node)) return node.some((child) => walk(child, trail));
+      if (node.type === "FormationMotionStage") { chain.push(...trail); return true; }
+      return walk(node.props?.children, [...trail, node]);
+    };
+    walk(tree, []);
+    const half = chain.findIndex((node) => node.type === "View" && [node.props.style].flat(Infinity).some((style) => style && style.flex === 1 && style.gap !== undefined));
+    assert.ok(half >= 0, "found the stage pane");
+    for (const node of chain.slice(half + 1)) {
+      const styles = [node.props.style].flat(Infinity).filter(Boolean);
+      assert.ok(styles.some((style) => style.flex === 1), `${node.type} ${node.props.testID ?? ""} between the pane and the stage must stretch (flex: 1)`);
+    }
+  }
+});
+
+/* ── 编排谱（2026-12-04，.workflow/dec-delivery/20-design.md 第二节）──────────── */
+
+const openOverview = (h) => { button(h.render(), "一览").props.onPress(); return h.render(); };
+const cardNote = (tree, index) => text(find(tree, (node) => node.props?.testID === `score-card-note-${index}`));
+
+test("score: each card says how this formation differs from the one before", () => {
+  const h = harness(project());
+  const tree = openOverview(h);
+  assert.equal(cardNote(tree, 1), "开场");
+  assert.match(cardNote(tree, 2), /1 号/, "the only dancer who moved is named");
+  assert.doesNotMatch(cardNote(tree, 2), /2 号/);
+  const minis = all(tree, (node) => node.type === "MiniFormationStage");
+  assert.equal(minis[0].props.previous, undefined, "the first card has nowhere to come from");
+  assert.deepEqual(minis[1].props.previous.map((dancer) => dancer.x), [20, 80], "later cards know the positions before");
+  assert.match(text(tree), /2 个队形/);
+});
+
+// 收尾 F5（审查第 2 轮 C 块核实建议 2）：「19 · 2-1-2（前后错开） ?」在手机竖屏 3 列时一行放不下，单行截断把待确认的「?」截掉了。
+// 「?」从会被截断的名字里拿出来单独一段字、不缩；名字那段可以缩、截断。旧项目存着的「队形 19 · 2-1-2」卡片上也显示新名字。
+test("overview card: the review mark sits outside the truncated name, so a long name never hides it", () => {
+  const reviewed = { ...formation("b", 6, 60), name: "队形 19 · 2-1-2", needsReview: true };
+  const h = harness(project({ choreography: { formations: [formation("a", 2, 20), reviewed] } }));
+  const tree = openOverview(h);
+  const card = find(tree, (node) => node.type === "Pressable" && /^队形 19 · 2-1-2（前后错开）/.test(node.props.accessibilityLabel ?? ""));
+  assert.ok(card, `card for the reviewed formation, got ${labels(tree)}`);
+  assert.match(card.props.accessibilityLabel, /待确认/);
+  const mark = find(card, (node) => node.props?.testID === "score-card-review-2");
+  assert.ok(mark, "the review mark is its own text");
+  assert.equal(text(mark), " ?");
+  const name = find(card, (node) => node.type === "Text" && node.props.numberOfLines === 1 && /2-1-2/.test(text(node)));
+  assert.equal(text(name), "19 · 2-1-2（前后错开）", "the name alone is truncated, without the mark; old projects show the new name");
+  const flat = (node) => Object.assign({}, ...[node.props.style].flat(Infinity).filter(Boolean));
+  assert.equal(mark.props.numberOfLines, undefined, "the mark is never truncated");
+  assert.equal(flat(mark).flexShrink, 0, "the mark does not shrink");
+  assert.equal(flat(name).flexShrink, 1, "the name gives way first");
+  const row = find(card, (node) => node.type === "View" && all(node, (child) => child === mark).length > 0 && all(node, (child) => child === name).length > 0);
+  assert.equal(flat(row).flexDirection, "row", "name and mark share one line");
+  // 不待确认的卡片没有「?」。
+  assert.equal(find(tree, (node) => node.props?.testID === "score-card-review-1"), null);
+});
+
+test("score: following one dancer changes every card's line, fades the others, and survives switching tabs", () => {
+  const h = harness(project());
+  let tree = openOverview(h);
+  find(tree, (node) => node.props?.testID === "score-cast-1").props.onPress();
+  tree = h.render();
+  assert.match(cardNote(tree, 1), /^上场：/);
+  assert.notEqual(cardNote(tree, 2), "", "the line now describes dancer 1 only");
+  assert.ok(all(tree, (node) => node.type === "MiniFormationStage").every((node) => node.props.focusId === 1));
+  assert.equal(find(tree, (node) => node.props?.testID === "score-cast-1").props.accessibilityState.checked, true);
+
+  find(tree, (node) => node.props?.testID === "score-cast-2").props.onPress();
+  tree = h.render();
+  assert.match(cardNote(tree, 2), /^不动/, "dancer 2 does not move between the two formations");
+
+  button(tree, "跟视频看").props.onPress();
+  tree = h.render();
+  assert.equal(find(tree, (node) => node.type === "FormationMotionStage").props.focusId, 2, "the choice carries over to the other tab");
+  button(tree, "一览").props.onPress();
+  tree = h.render();
+  button(tree, "看全部").props.onPress();
+  tree = h.render();
+  assert.equal(cardNote(tree, 1), "开场");
+  assert.ok(all(tree, (node) => node.type === "MiniFormationStage").every((node) => node.props.focusId === null));
+});
+
+test("score: the menu leads to editing, checking numbers and recognising again", () => {
+  const h = harness(project({ videoInfo: video, videoStatus: "loaded" }));
+  let tree = h.render();
+  assert.equal(find(tree, (node) => node.props?.testID === "score-menu"), null);
+  button(tree, "更多").props.onPress();
+  tree = h.render();
+  const menu = find(tree, (node) => node.props?.testID === "score-menu");
+  assert.deepEqual(labels(menu).slice(0, 3), ["改队形", "检查编号", "重新识别"]);
+  button(menu, "改队形").props.onPress();
+  assert.deepEqual(h.routes.at(-1), { pathname: "/formation/[formationId]", params: { formationId: "a" } }, "opens the formation on stage now");
+  tree = h.render();
+  assert.equal(find(tree, (node) => node.props?.testID === "score-menu"), null, "the menu closes");
+  button(tree, "更多").props.onPress();
+  button(find(h.render(), (node) => node.props?.testID === "score-menu"), "检查编号").props.onPress();
+  assert.equal(h.routes.at(-1), "back", "checking numbers is the page underneath");
+  assert.ok(button(h.render(), "改这个队形"), "the sync tab offers editing the formation on stage");
+
+  // 手工项目没有视频：没有「重新识别」。
+  const manual = harness(project());
+  button(manual.render(), "更多").props.onPress();
+  assert.equal(button(manual.render(), "重新识别"), null);
+
+  // 新识别的结果还没换上（先看再换）：这里只看不改。
+  const preview = { processedAt: "p", expectedPeople: 2, applicationStatus: "preview", formations: [formation("n", 1, 30)], segments: [], frames: [] };
+  const pending = harness(project({ reviewSource: "preview", analysisPreview: preview }));
+  button(pending.render(), "更多").props.onPress();
+  assert.equal(button(pending.render(), "改队形"), null);
+  assert.equal(button(pending.render(), "改这个队形"), null);
+});
+
+// 设计稿 2.4：第一次进编排谱出一次用法提示，关了不再出；本机记的开关读回来之前不出（否则关过的每次闪一下）。
+test("score: a one-line hint explains the overview until it is dismissed, and waits for the stored choice", () => {
+  const h = harness(project());
+  let tree = openOverview(h);
+  const hint = find(tree, (node) => node.props?.testID === "score-hint");
+  assert.match(text(hint), /点卡片跟视频看；点编号只看一个人。/);
+  button(hint, "知道了").props.onPress();
+  assert.equal(find(h.render(), (node) => node.props?.testID === "score-hint"), null);
+
+  const loading = harness(project(), { flagsLoading: true });
+  assert.equal(find(openOverview(loading), (node) => node.props?.testID === "score-hint"), null, "not before the stored choice is read");
+});
+
+// 设计稿 2.2：去检查待确认的队形，过去就停在第一个待确认的队形上（检查编号页跟着视频时间走）。
+test("score: going to check pending formations puts the playhead on the first one", () => {
+  const pending = project();
+  pending.choreography.formations[1] = { ...pending.choreography.formations[1], needsReview: true };
+  const h = harness(pending);
+  const tree = openOverview(h);
+  button(tree, "1 个队形待确认，去检查").props.onPress();
+  assert.equal(h.editor.currentTime, 6, "the second formation starts at 6s");
+  assert.equal(h.routes.at(-1), "back");
+});
+
+// 审查 41-1a 建议 1：从作品库打开时可能直接落到这一页，看的是还没换上的新识别结果就要说清楚。
+test("score: a new result that has not replaced the formations yet says so and offers no editing", () => {
+  const preview = { processedAt: "p", expectedPeople: 2, applicationStatus: "preview", formations: [formation("n", 1, 30)], segments: [], frames: [],
+    identity: { colourCues: true, precheck: { S: 0.01, C: 0, U: 0, X: 0, comparablePairs: 12, tier: "poor" } } };
+  const h = harness(project({ reviewSource: "preview", analysisPreview: preview }));
+  const tree = openOverview(h);
+  const notice = find(tree, (node) => node.props?.testID === "score-preview-notice");
+  assert.match(text(notice), /还没换上/);
+  assert.equal(find(tree, (node) => node.props?.testID === "score-tier-notice"), null, "one notice at a time");
+  button(notice, "去检查").props.onPress();
+  assert.equal(h.routes.at(-1), "back");
+  assert.equal(find(openOverview(harness(project())), (node) => node.props?.testID === "score-preview-notice"), null);
+});
+
+// 审查 41-1a 建议 6：这一页在编辑器下面一直挂着，只看的那个人被去掉以后要回到看全部。
+test("score: following a dancer who is then removed from the piece goes back to showing everyone", () => {
+  const h = harness(project());
+  let tree = openOverview(h);
+  find(tree, (node) => node.props?.testID === "score-cast-1").props.onPress();
+  tree = h.render();
+  assert.match(cardNote(tree, 1), /^上场：/);
+  const only2 = (item) => ({ ...item, dancers: item.dancers.filter((dancer) => dancer.id === 2) });
+  h.choreo.choreography = { formations: h.choreo.choreography.formations.map(only2) };
+  h.render();
+  tree = h.render();
+  assert.equal(cardNote(tree, 1), "开场", "no card is stuck on a dancer who is gone");
+  assert.ok(all(tree, (node) => node.type === "MiniFormationStage").every((node) => node.props.focusId === null));
+});
+
+// 主人 2026-12-05 定：自动打开的编排谱（作品库打开已有队形的作品、第一次识别完），返回键直接回作品库；
+// 存盘和收尾交给压在下面的向导页。从检查编号页点进来的照旧回检查编号页，「检查编号」「去检查」也照旧。
+test("score: back goes straight to the library when the score opened by itself, and to checking numbers otherwise", () => {
+  const auto = harness(project(), { params: { tab: "overview", entry: "auto" } });
+  let left = 0;
+  const release = auto.load("src/state/pendingFormationOpen.ts").setWizardLeaveHandler(() => { left += 1; });
+  button(auto.render(), "返回").props.onPress();
+  assert.equal(left, 1, "the wizard underneath is asked to leave for the library");
+  assert.deepEqual(auto.routes, [], "this page does not navigate by itself");
+  button(auto.render(), "更多").props.onPress();
+  button(find(auto.render(), (node) => node.props?.testID === "score-menu"), "检查编号").props.onPress();
+  assert.equal(auto.routes.at(-1), "back", "checking numbers is still one step back");
+  assert.equal(left, 1);
+  release();
+  button(auto.render(), "返回").props.onPress();
+  assert.equal(auto.routes.at(-1), "back", "no wizard underneath: plain back");
+
+  const manual = harness(project(), { params: { tab: "overview" } });
+  let other = 0;
+  const releaseOther = manual.load("src/state/pendingFormationOpen.ts").setWizardLeaveHandler(() => { other += 1; });
+  button(manual.render(), "返回").props.onPress();
+  assert.equal(other, 0, "opened from checking numbers: back returns there");
+  assert.equal(manual.routes.at(-1), "back");
+  releaseOther();
+});
+
+// 审查 41-1a 建议 10：网页版刷新后直接落在这一页，没有上一页可回时退到向导页。
+test("score: leaving with nothing underneath goes to the wizard instead of doing nothing", () => {
+  const h = harness(project(), { noBack: true });
+  button(h.render(), "返回").props.onPress();
+  assert.deepEqual(h.routes.at(-1), { replace: "/editor" });
+});
+
+test("score: a video that is likely to be recognised badly says so once, and points at checking numbers", () => {
+  const run = { processedAt: "t1", expectedPeople: 2, applicationStatus: "applied", segments: [], frames: [],
+    identity: { colourCues: true, precheck: { S: 0.01, C: 0, U: 0, X: 0, comparablePairs: 12, tier: "poor" } } };
+  const h = harness(project({ autoAnalysis: run }));
+  let tree = openOverview(h);
+  const notice = find(tree, (node) => node.props?.testID === "score-tier-notice");
+  assert.ok(notice);
+  assert.match(text(notice), /这段视频可能认不太准/);
+  button(notice, "知道了").props.onPress();
+  tree = h.render();
+  assert.equal(find(tree, (node) => node.props?.testID === "score-tier-notice"), null);
+
+  const good = harness(project({ autoAnalysis: { ...run, identity: { ...run.identity, precheck: { ...run.identity.precheck, S: 0.9, tier: "good" } } } }));
+  assert.equal(find(openOverview(good), (node) => node.props?.testID === "score-tier-notice"), null);
+});

@@ -1,0 +1,11 @@
+{
+  "model": "pose-960.mlpackage",
+  "installPath": "modules/choreo-pose/ios/Resources/pose-960.mlpackage",
+  "exportedOn": "2026-12-12",
+  "source": "rtmo-l ft-e12, Core ML mlprogram FP16, input 960x960 RGB, output (1, 300, 57).",
+  "files": [
+    { "path": "Manifest.json", "bytes": 617, "sha256": "746c2452885b31f3f88d989b3a9a13f2bff3264151f14301895245e33cff8bf4" },
+    { "path": "Data/com.apple.CoreML/model.mlmodel", "bytes": 425536, "sha256": "630d46699499c5870e1aac393f6133779677f73f39c2281004b0c4ecb44483f7" },
+    { "path": "Data/com.apple.CoreML/weights/weight.bin", "bytes": 89734996, "sha256": "423d81a8d95eb64f1ce0e4f07bf0729905c464a7f9d2f6c59d0177d837ad980e" }
+  ]
+}

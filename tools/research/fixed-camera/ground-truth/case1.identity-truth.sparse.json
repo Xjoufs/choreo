@@ -1,0 +1,228 @@
+{
+  "schema": "choreostage-sparse-identity-truth-v1",
+  "source_id": "case1",
+  "source_sha256": "bac59af3758ebd89c5be36a08d50365b88cd877d486e29ae722674e72641a687",
+  "image_size": [
+    1920,
+    1080
+  ],
+  "K": 4,
+  "setup_pts": 0.0,
+  "formal_start_pts": null,
+  "checkpoint_interval_seconds": 5.0,
+  "detection_hz": 10.0,
+  "video_fps": 30.00000160427816,
+  "checkpoints": [
+    {
+      "pts": 0.0,
+      "source_frame_index": 0,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.29669,
+            0.497651
+          ],
+          "point_xy_px": [
+            569.645,
+            537.463
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.403027,
+            0.485082
+          ],
+          "point_xy_px": [
+            773.811,
+            523.889
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.531294,
+            0.470427
+          ],
+          "point_xy_px": [
+            1020.085,
+            508.061
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.682499,
+            0.489595
+          ],
+          "point_xy_px": [
+            1310.398,
+            528.763
+          ]
+        }
+      }
+    },
+    {
+      "pts": 5.0,
+      "source_frame_index": 150,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.31597,
+            0.427574
+          ],
+          "point_xy_px": [
+            606.663,
+            461.78
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.414403,
+            0.420935
+          ],
+          "point_xy_px": [
+            795.653,
+            454.609
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.595038,
+            0.422728
+          ],
+          "point_xy_px": [
+            1142.473,
+            456.546
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.747294,
+            0.419419
+          ],
+          "point_xy_px": [
+            1434.804,
+            452.973
+          ]
+        }
+      }
+    },
+    {
+      "pts": 6.233333,
+      "source_frame_index": 187,
+      "origin": "grid",
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.316744,
+            0.498798
+          ],
+          "point_xy_px": [
+            608.149,
+            538.701
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.416936,
+            0.500733
+          ],
+          "point_xy_px": [
+            800.517,
+            540.791
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.595244,
+            0.486607
+          ],
+          "point_xy_px": [
+            1142.869,
+            525.535
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.732881,
+            0.495514
+          ],
+          "point_xy_px": [
+            1407.132,
+            535.155
+          ]
+        }
+      }
+    }
+  ],
+  "events": [],
+  "non_targets": [
+    {
+      "pts": 5.0,
+      "source_frame_index": 150,
+      "label": "side_dancer",
+      "point_xy_norm": [
+        0.979013,
+        0.480472
+      ],
+      "point_xy_px": [
+        1879.706,
+        518.909
+      ]
+    },
+    {
+      "pts": 6.233333,
+      "source_frame_index": 187,
+      "label": "side_dancer",
+      "point_xy_norm": [
+        0.018467,
+        0.502052
+      ],
+      "point_xy_px": [
+        35.458,
+        542.217
+      ]
+    },
+    {
+      "pts": 6.233333,
+      "source_frame_index": 187,
+      "label": "side_dancer",
+      "point_xy_norm": [
+        0.977987,
+        0.471174
+      ],
+      "point_xy_px": [
+        1877.736,
+        508.868
+      ]
+    }
+  ],
+  "review_status": "frozen",
+  "provenance": {
+    "tool": "sparse_annotate.py",
+    "schema": "choreostage-sparse-identity-truth-v1",
+    "created_at": "2026-11-03T17:50:29.986248+00:00",
+    "note": "NOT human truth. Identities judged by an AI agent from rendered frames; visible points are the torso of the chosen detection box (x centre, 40% box height) or an eyeballed pixel when no box existed. Low-confidence checkpoints are listed in low_confidence_pts.",
+    "bundle_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\case1-pilot\\BUNDLE.json",
+    "bundle_sha256": "831a89013cca71592a7ef1e43b84629d603c97e2eb21d138d299ea239135f5a6",
+    "authority": "agent_visual_review",
+    "annotator": "Claude (claude-opus-5-5) visual annotation, 2026-11-04, at the user's request",
+    "appearance_legend": "1=灰背心+黑帽 2=卡其上衣+黑毛线帽 3=黑短T+长裤/工装裤 4=浅蓝衬衫+白条长裤+黄鞋；画面左右边缘半身者为伴舞（非跟踪对象）",
+    "low_confidence_pts": [],
+    "user_review": "user reviewed every checkpoint in the sparse annotation window on 2026-11-04 and confirmed without changes; frozen at the user's request with the same freeze() as Ctrl+E",
+    "frozen_at": "2026-11-04T13:36:21.650849+00:00",
+    "previous_draft_archived_to": ".tmp-tests/research/2026-10-13-fixed-camera-tracking/sparse-drafts-archive/case1.identity-truth.sparse.draft.20261104T133621Z.json"
+  }
+}

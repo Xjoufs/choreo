@@ -3,6 +3,7 @@ import { Animated, Easing, Platform, StyleSheet, Text, View } from "react-native
 
 import { STUDIO_COLORS } from "../constants/theme";
 import { useReducedMotion } from "./motion/useReducedMotion";
+import { tx } from "../i18n/tx";
 
 interface StageArtworkProps {
   compact?: boolean;
@@ -83,7 +84,7 @@ export default function StageArtwork({
         </Animated.View>
       ))}
       <View style={styles.frontLine} />
-      {!compact && <Text style={styles.frontLabel}>舞台前方</Text>}
+      {!compact && <Text style={styles.frontLabel}>{tx("舞台前方")}</Text>}
     </View>
   );
 }

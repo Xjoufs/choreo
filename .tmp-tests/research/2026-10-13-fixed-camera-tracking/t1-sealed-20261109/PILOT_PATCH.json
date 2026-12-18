@@ -1,0 +1,13 @@
+{
+ "source": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\prepare_pilot.py",
+ "source_sha256": "cdcd9ef42642a78dd4ea3bcbe1b184bf2b2e6de7741c2b5ef621020292a4293f",
+ "patched": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-sealed-20261109\\runners\\prepare_pilot.py",
+ "patched_sha256": "df16956363405710392853b162deba9d39ddc0ab74c7081e970302f00bace03d",
+ "old": "        candidates = frame['detections']\n",
+ "new": "        candidates = [d for d in frame['detections'] if d['bbox'][2] > d['bbox'][0] and d['bbox'][3] > d['bbox'][1]]  # 封存集补丁：宽或高为 0 的框不送 ByteTrack（BoxMOT 拒收）\n",
+ "used_for": [
+  "studio-07",
+  "studio-09"
+ ],
+ "note": "studio-02 / 04 / 13 的 pilot-track 已用仓库原版跑成（没有这类框时两者输出相同）"
+}

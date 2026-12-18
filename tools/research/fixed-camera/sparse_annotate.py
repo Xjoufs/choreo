@@ -587,15 +587,23 @@ def reference_boxes(dense, pts):
     return sorted(boxes, key=lambda pair: pair[0])
 
 
-def display_size(canvas_width, configured_width, image_width, image_height, max_width=1200):
-    """画布映射前的兜底尺寸：winfo_width() 返回 1 时不能拿它算高度（会得 0 让 PIL 报错）。"""
+def display_size(canvas_width, configured_width, image_width, image_height, max_width=1200, canvas_height=None):
+    """画面在画布上的显示尺寸（保持宽高比）。
+
+    - 画布映射前 winfo_width() 返回 1，不能拿它算高度（会得 0 让 PIL 报错），退回配置宽度或封顶的原图宽度；
+    - 画布已映射时同时受宽、高约束：全屏时画布又宽又矮，只按宽度缩放会把画面下半截裁掉（2026-11-08 studio-11）。
+    """
     if canvas_width and canvas_width > 1:
         width = int(canvas_width)
     elif configured_width and configured_width > 1:
         width = int(configured_width)
     else:
         width = min(int(image_width), int(max_width))
-    return width, max(1, int(int(image_height) * (width / float(image_width))))
+    height = max(1, int(int(image_height) * (width / float(image_width))))
+    if canvas_height and canvas_height > 1 and height > int(canvas_height):
+        height = int(canvas_height)
+        width = max(1, int(int(image_width) * (height / float(image_height))))
+    return width, height
 
 
 VALUE_LABELS = {'visible': '可见', 'occluded': '遮挡', 'out_of_view': '出画', 'uncertain': '不确定'}
@@ -749,6 +757,7 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
         self.canvas = tk.Canvas(left, bg='#111111', height=350, highlightthickness=0, cursor='crosshair')
         self.canvas.pack(fill='both', expand=True, pady=(6, 0))
         self.canvas.bind('<Button-1>', self.click)
+        self.canvas.bind('<Configure>', self.on_canvas_configure)
 
         actions = ttk.Frame(root, padding=(20, 8, 20, 2))
         actions.pack(fill='x')
@@ -864,14 +873,30 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
             self.counter.set(self.counter.get() + '   无历史编号：1..%d 由你这次定义（R 无参照可切）' % int(self.truth['K']))
         if summary:
             self.say('本点已标：' + summary)
-        image = self.reader.get(row['source_frame_index']).convert('RGB')
-        self.current_image = image
-        width = self.canvas.winfo_width()
+        self.current_image = self.reader.get(row['source_frame_index']).convert('RGB')
+        self.draw_canvas()
+        try:
+            self.jump_box.set('%d: %.2fs' % (self.index + 1, row['pts']))
+        except Exception:
+            pass
+        self.draw_strip()
+        if self.anchor_pts is None and self.index == self.anchor_index and self.suggestion:
+            self.say('建议起点 pts=%.2fs：检出 %d 人、最大重叠 %.2f；把这一帧 %d 个人点完即定稿' % (
+                self.suggestion['pts'], self.suggestion['count'], self.suggestion['max_iou'], int(self.truth['K'])))
+
+    def draw_canvas(self):
+        """按画布当前尺寸重画画面与点位（不重读帧、不动提示与当前编号）；点击换算用同一个 self.display。"""
+        image = self.current_image
+        if image is None:
+            return
+        row = self.current()
+        done = row['dancers']
         try:
             configured = int(self.canvas['width'])
         except (TypeError, ValueError):
             configured = 0
-        width, height = display_size(width, configured, image.width, image.height, max_width=1240)
+        width, height = display_size(self.canvas.winfo_width(), configured, image.width, image.height,
+                                     max_width=1240, canvas_height=self.canvas.winfo_height())
         self.display = (width, height)
         self.photo = self.ImageTk.PhotoImage(image.resize((width, height)))
         self.canvas.delete('all')
@@ -896,14 +921,21 @@ class SparseAnnotationApp:  # pragma: no cover - 需要 Tk 与真实视频
             gx, gy = point[0] * width, point[1] * height
             self.canvas.create_text(gx + 12, gy - 14, text='%s号(上一点)' % dancer,
                                     fill=ghost_fill(dancer, self.dancer), font=('Microsoft YaHei UI', 11))
-        try:
-            self.jump_box.set('%d: %.2fs' % (self.index + 1, row['pts']))
-        except Exception:
-            pass
-        self.draw_strip()
-        if self.anchor_pts is None and self.index == self.anchor_index and self.suggestion:
-            self.say('建议起点 pts=%.2fs：检出 %d 人、最大重叠 %.2f；把这一帧 %d 个人点完即定稿' % (
-                self.suggestion['pts'], self.suggestion['count'], self.suggestion['max_iou'], int(self.truth['K'])))
+
+    def on_canvas_configure(self, event):
+        """画布尺寸变了（窗口 / 全屏切换、拖动边框）就防抖后只重画画面；尺寸没变不动。"""
+        size = (int(event.width), int(event.height))
+        if size == getattr(self, '_canvas_size', None):
+            return
+        self._canvas_size = size
+        job = getattr(self, '_redraw_job', None)
+        if job is not None:
+            self.root.after_cancel(job)
+        self._redraw_job = self.root.after(60, self._redraw_after_resize)
+
+    def _redraw_after_resize(self):
+        self._redraw_job = None
+        self.draw_canvas()
 
     def draw_strip(self):
         for child in self.strip_frame.winfo_children():

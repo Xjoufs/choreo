@@ -1,15 +1,10 @@
 export type {
   StagePoint,
   StageCalibration,
-  Dancer,
-  BeatTimeline,
-  WaveformData,
   Choreography,
 } from "./choreography";
 
 export type {
-  Segment,
-  EditMode,
   EditorState,
 } from "./editor";
 
@@ -27,20 +22,11 @@ export {
 export type {
   Formation,
   FormationDancer,
-  FormationTrackCandidate,
 } from "./formation";
-
-export type {
-  FormationMarker,
-  FormationMarkerStatus,
-  MarkerAIRunSummary,
-} from "./formationMarker";
 
 export type {
   NativePoseEngine,
   NativePoseTrackingState,
-  NativePoseIdentityBreak,
-  NativePoseAnalysisRequest,
   NativePosePoint,
   NativePoseBBox,
   NativePoseKeypoint,
@@ -57,8 +43,5 @@ export type {
   ProjectMeta,
   VideoMeta,
   CalibrationMeta,
-  RecognitionMeta,
-  DancerRecognitionSnapshot,
-  FrameSnapshot,
   EditorMeta,
 } from "./project";

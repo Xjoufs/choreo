@@ -11,7 +11,7 @@ const input = {
   sampleFps: 2,
   maxFormations: 16,
   minStableSeconds: 1.5,
-  engine: "yolo26-pose",
+  engine: "coreml-pose",
   targetPoints: [{ x: .2, y: .8 }, { x: .5, y: .8 }, { x: .8, y: .8 }],
 };
 

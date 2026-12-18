@@ -1,12 +1,16 @@
 import type { FormationDancer } from "../../types/formation";
 import type { NativePoseFrameDetection } from "../../types/nativePose";
+import type { VideoRect } from "../../types/video";
 
 export interface ReviewVideoLabel {
   dancerId: number;
   trackId: string;
   normalizedX: number;
   normalizedY: number;
-  highlighted: boolean;
+  /** 人框底边（脚下）的纵向位置；编号贴在这里，不挡脸。 */
+  normalizedFootY: number;
+  /** 用户在「几号是谁」里选中了这个编号：画面上的编号牌放大、换色。 */
+  highlighted?: boolean;
 }
 
 export function buildReviewVideoLabels(input: {
@@ -14,8 +18,6 @@ export function buildReviewVideoLabels(input: {
   dancers: FormationDancer[];
   currentTime: number;
   sampleFps: number;
-  highlightedTrackIds?: string[];
-  reviewTrackLabels?: ReadonlyMap<string, number>;
 }): ReviewVideoLabel[] {
   if (!Number.isFinite(input.currentTime)) return [];
   if (!Number.isFinite(input.sampleFps) || input.sampleFps <= 0) return [];
@@ -35,16 +37,15 @@ export function buildReviewVideoLabels(input: {
 
   const dancerByTrack = new Map(
     input.dancers.flatMap((dancer) =>
-      dancer.trackId ? [[dancer.trackId, dancer.id] as const] : [],
+      // "?"位的 id 只是占位，不能贴到画面上（cards-snap 设计稿第六节）。
+      dancer.trackId && !dancer.unidentified ? [[dancer.trackId, dancer.id] as const] : [],
     ),
   );
-  const highlightedTracks = new Set(input.highlightedTrackIds ?? []);
   const labels = frame.persons.flatMap((person): ReviewVideoLabel[] => {
     if (person.trackingState === "lost" ||
         !Number.isFinite(person.confidence) || person.confidence <= 0 ||
         !Number.isFinite(person.identityConfidence) || person.identityConfidence <= 0) return [];
-    const dancerId = dancerByTrack.get(person.trackId) ??
-      input.reviewTrackLabels?.get(person.trackId);
+    const dancerId = dancerByTrack.get(person.trackId);
     if (dancerId === undefined) return [];
 
     const { x1, y1, x2, y2 } = person.bbox;
@@ -59,7 +60,7 @@ export function buildReviewVideoLabels(input: {
       trackId: person.trackId,
       normalizedX: ((x1 + x2) / 2) / frame.imageSize.width,
       normalizedY: y1 / frame.imageSize.height,
-      highlighted: highlightedTracks.has(person.trackId),
+      normalizedFootY: y2 / frame.imageSize.height,
     }];
   });
 
@@ -84,3 +85,30 @@ function nearestFrame(
   }
   return nearest;
 }
+
+/** 编号牌的边长。小一点：手机上一个人只有几十像素高。 */
+export const REVIEW_TAG_SIZE = 20;
+const TAG_GAP = 2;
+
+/**
+ * 编号牌贴在哪：这个人的脚下（人框底边之下），不挡脸和身体。
+ * 脚已经贴着画面底边、下面放不下时，改贴在头顶上方；再放不下就压在画面边缘以内。
+ */
+export function reviewTagPosition(
+  label: Pick<ReviewVideoLabel, "normalizedX" | "normalizedY" | "normalizedFootY">,
+  videoRect: VideoRect,
+): { left: number; top: number } {
+  const centreX = videoRect.offsetX + label.normalizedX * videoRect.renderedW;
+  const foot = videoRect.offsetY + label.normalizedFootY * videoRect.renderedH;
+  const head = videoRect.offsetY + label.normalizedY * videoRect.renderedH;
+  const bottomEdge = videoRect.offsetY + videoRect.renderedH;
+  const below = foot + TAG_GAP;
+  const above = head - TAG_GAP - REVIEW_TAG_SIZE;
+  const top = below + REVIEW_TAG_SIZE <= bottomEdge ? below
+    : above >= videoRect.offsetY ? above
+    : bottomEdge - REVIEW_TAG_SIZE;
+  const left = Math.max(videoRect.offsetX,
+    Math.min(videoRect.offsetX + videoRect.renderedW - REVIEW_TAG_SIZE, centreX - REVIEW_TAG_SIZE / 2));
+  return { left, top };
+}
+

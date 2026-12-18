@@ -1,0 +1,267 @@
+{
+  "schema": "choreostage-t1-validation-setup-prefix-v1",
+  "source_id": "studio-11",
+  "source_sha256": "93f689464ffa8268a6f9570fca6c26f75c536b49caea1292655628a8b3f1cfd9",
+  "image_size": [
+    1920,
+    1080
+  ],
+  "K": 6,
+  "setup_pts": 0.007,
+  "video_fps": 29.969919102829945,
+  "checkpoint_interval_seconds": 5.0,
+  "checkpoints": [
+    {
+      "pts": 0.007,
+      "source_frame_index": 0,
+      "dancers": {
+        "1": {
+          "state": "uncertain",
+          "point_xy_norm": null,
+          "point_xy_px": null
+        },
+        "2": {
+          "state": "uncertain",
+          "point_xy_norm": null,
+          "point_xy_px": null
+        },
+        "3": {
+          "state": "uncertain",
+          "point_xy_norm": null,
+          "point_xy_px": null
+        },
+        "4": {
+          "state": "uncertain",
+          "point_xy_norm": null,
+          "point_xy_px": null
+        },
+        "5": {
+          "state": "uncertain",
+          "point_xy_norm": null,
+          "point_xy_px": null
+        },
+        "6": {
+          "state": "uncertain",
+          "point_xy_norm": null,
+          "point_xy_px": null
+        }
+      }
+    },
+    {
+      "pts": 5.007,
+      "source_frame_index": 150,
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.247582,
+            0.869416
+          ],
+          "point_xy_px": [
+            475.358,
+            938.969
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.353965,
+            0.819588
+          ],
+          "point_xy_px": [
+            679.613,
+            885.155
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.448743,
+            0.797251
+          ],
+          "point_xy_px": [
+            861.586,
+            861.031
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.511605,
+            0.768041
+          ],
+          "point_xy_px": [
+            982.282,
+            829.485
+          ]
+        },
+        "5": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.574468,
+            0.752577
+          ],
+          "point_xy_px": [
+            1102.979,
+            812.784
+          ]
+        },
+        "6": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.643133,
+            0.728522
+          ],
+          "point_xy_px": [
+            1234.816,
+            786.804
+          ]
+        }
+      }
+    },
+    {
+      "pts": 10.007,
+      "source_frame_index": 300,
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.246615,
+            0.742268
+          ],
+          "point_xy_px": [
+            473.501,
+            801.649
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.316248,
+            0.733677
+          ],
+          "point_xy_px": [
+            607.195,
+            792.371
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.412959,
+            0.707904
+          ],
+          "point_xy_px": [
+            792.882,
+            764.536
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.503868,
+            0.682131
+          ],
+          "point_xy_px": [
+            967.427,
+            736.701
+          ]
+        },
+        "5": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.562863,
+            0.664948
+          ],
+          "point_xy_px": [
+            1080.696,
+            718.144
+          ]
+        },
+        "6": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.651838,
+            0.654639
+          ],
+          "point_xy_px": [
+            1251.528,
+            707.01
+          ]
+        }
+      }
+    },
+    {
+      "pts": 15.007,
+      "source_frame_index": 450,
+      "dancers": {
+        "1": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.186654,
+            0.706186
+          ],
+          "point_xy_px": [
+            358.375,
+            762.68
+          ]
+        },
+        "2": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.301741,
+            0.678694
+          ],
+          "point_xy_px": [
+            579.342,
+            732.99
+          ]
+        },
+        "3": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.401354,
+            0.664948
+          ],
+          "point_xy_px": [
+            770.6,
+            718.144
+          ]
+        },
+        "4": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.467118,
+            0.642612
+          ],
+          "point_xy_px": [
+            896.867,
+            694.021
+          ]
+        },
+        "5": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.532882,
+            0.635739
+          ],
+          "point_xy_px": [
+            1023.133,
+            686.598
+          ]
+        },
+        "6": {
+          "state": "visible",
+          "point_xy_norm": [
+            0.597679,
+            0.606529
+          ],
+          "point_xy_px": [
+            1147.544,
+            655.052
+          ]
+        }
+      }
+    }
+  ]
+}

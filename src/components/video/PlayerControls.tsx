@@ -6,10 +6,9 @@
  */
 
 import { Feather } from "@expo/vector-icons";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   PanResponder,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -18,11 +17,10 @@ import {
   type LayoutChangeEvent,
 } from "react-native";
 
-import type { FormationMarker } from "../../types/formationMarker";
-import { getMarkerTimeFromClientX } from "../../utils/formationMarkers";
 import { formatTime } from "../../utils/formatTime";
+import { tx } from "../../i18n/tx";
+import { nextPlaybackSpeed, playbackSpeedLabel, playbackSpeedText } from "../../utils/playbackSpeed";
 
-const SPEED_OPTIONS = [0.5, 1, 1.5, 2] as const;
 
 /** 格式化秒数为 mm:ss */
 export interface PlayerControlsProps {
@@ -35,10 +33,6 @@ export interface PlayerControlsProps {
   onSeek: (time: number) => void;
   onSpeedChange: (speed: number) => void;
   onToggleMute: () => void;
-  markers?: FormationMarker[];
-  onAddMarker?: (time: number) => void;
-  onMarkerPress?: (marker: FormationMarker) => void;
-  onDeleteMarker?: (markerId: string) => void;
 }
 
 export default function PlayerControls({
@@ -51,14 +45,9 @@ export default function PlayerControls({
   onSeek,
   onSpeedChange,
   onToggleMute,
-  markers = [],
-  onAddMarker,
-  onMarkerPress,
-  onDeleteMarker,
 }: PlayerControlsProps) {
   const progress = duration > 0 ? Math.min(currentTime / duration, 1) : 0;
   const [progressWidth, setProgressWidth] = useState(1);
-  const progressRef = useRef<View | null>(null);
 
   const handleProgressLayout = useCallback((e: LayoutChangeEvent) => {
     setProgressWidth(Math.max(1, e.nativeEvent.layout.width));
@@ -105,33 +94,12 @@ export default function PlayerControls({
     [seekFromLocationX],
   );
 
-  useEffect(() => {
-    if (Platform.OS !== "web" || !onAddMarker) return;
-    const el = progressRef.current as unknown as HTMLElement | null;
-    if (!el?.addEventListener || !el.getBoundingClientRect) return;
-
-    const onContextMenu = (event: MouseEvent) => {
-      event.preventDefault();
-      const rect = el.getBoundingClientRect();
-      onAddMarker(
-        getMarkerTimeFromClientX(
-          event.clientX,
-          { left: rect.left, width: rect.width },
-          duration,
-        ),
-      );
-    };
-
-    el.addEventListener("contextmenu", onContextMenu);
-    return () => el.removeEventListener("contextmenu", onContextMenu);
-  }, [duration, onAddMarker]);
-
   return (
     <View style={styles.container}>
       {/* Main controls row */}
       <View style={styles.controlsRow}>
         {/* Play / Pause */}
-        <Pressable style={styles.playButton} onPress={onTogglePlay}>
+        <Pressable accessibilityRole="button" accessibilityLabel={isPlaying ? tx("暂停") : tx("播放")} style={styles.playButton} onPress={onTogglePlay}>
           <Feather
             name={isPlaying ? "pause" : "play"}
             size={22}
@@ -146,31 +114,14 @@ export default function PlayerControls({
 
         <View style={styles.spacer} />
 
-        {/* Speed selector */}
-        <View style={styles.speedGroup}>
-          {SPEED_OPTIONS.map((speed) => {
-            const isActive = Math.abs(playbackSpeed - speed) < 0.01;
-            return (
-              <Pressable
-                key={speed}
-                style={[styles.speedChip, isActive && styles.speedChipActive]}
-                onPress={() => onSpeedChange(speed)}
-              >
-                <Text
-                  style={[
-                    styles.speedText,
-                    isActive && styles.speedTextActive,
-                  ]}
-                >
-                  {speed}x
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        {/* 播放速度：全 App 同一个循环键（设计稿 M-09）。 */}
+        <Pressable accessibilityRole="button" accessibilityLabel={playbackSpeedLabel(playbackSpeed)}
+          style={styles.speedButton} onPress={() => onSpeedChange(nextPlaybackSpeed(playbackSpeed))}>
+          <Text style={styles.speedText}>{playbackSpeedText(playbackSpeed)}</Text>
+        </Pressable>
 
         {/* Mute toggle */}
-        <Pressable style={styles.muteButton} onPress={onToggleMute}>
+        <Pressable accessibilityRole="button" accessibilityLabel={isMuted ? tx("取消静音") : tx("静音")} style={styles.muteButton} onPress={onToggleMute}>
           <Feather
             name={isMuted ? "volume-x" : "volume-2"}
             size={20}
@@ -181,7 +132,8 @@ export default function PlayerControls({
 
       {/* Progress bar — PanResponder handles both tap and drag */}
       <View
-        ref={progressRef}
+        accessibilityRole="adjustable"
+        accessibilityLabel={tx("视频进度")}
         style={styles.progressHitArea}
         onLayout={handleProgressLayout}
         {...panResponder.panHandlers}
@@ -197,21 +149,6 @@ export default function PlayerControls({
             { left: `${progress * 100}%` },
           ]}
         />
-        {markers.map((marker) => {
-          const left = duration > 0
-            ? Math.max(0, Math.min(100, (marker.time / duration) * 100))
-            : 0;
-          return (
-            <Pressable
-              key={marker.markerId}
-              style={[styles.markerTick, { left: `${left}%` }]}
-              onPress={() => onMarkerPress?.(marker)}
-              onLongPress={() => onDeleteMarker?.(marker.markerId)}
-            >
-              <Text style={styles.markerTickText}>{marker.label}</Text>
-            </Pressable>
-          );
-        })}
       </View>
     </View>
   );
@@ -229,8 +166,8 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   playButton: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
     alignItems: "center",
     justifyContent: "center",
     marginRight: 8,
@@ -255,37 +192,30 @@ const styles = StyleSheet.create({
   spacer: {
     flex: 1,
   },
-  speedGroup: {
-    flexDirection: "row",
-    gap: 4,
-  },
-  speedChip: {
+  speedButton: {
+    minWidth: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
     paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 6,
+    borderRadius: 8,
     backgroundColor: "rgba(255,255,255,0.15)",
   },
-  speedChipActive: {
-    backgroundColor: "#54e0d5",
-  },
   speedText: {
-    color: "rgba(255,255,255,0.7)",
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  speedTextActive: {
-    color: "#000000",
+    color: "#ffffff",
+    fontSize: 13,
+    fontWeight: "700",
   },
   muteButton: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
     alignItems: "center",
     justifyContent: "center",
     marginLeft: 4,
   },
   progressHitArea: {
     position: "relative",
-    height: 24,
+    height: 44,
     marginHorizontal: 12,
     marginTop: 2,
     justifyContent: "center",
@@ -294,7 +224,7 @@ const styles = StyleSheet.create({
     position: "absolute",
     left: 0,
     right: 0,
-    top: 9,
+    top: 19,
     height: 6,
     borderRadius: 3,
     backgroundColor: "rgba(255,255,255,0.25)",
@@ -310,27 +240,11 @@ const styles = StyleSheet.create({
   },
   progressThumb: {
     position: "absolute",
-    top: 5,
+    top: 15,
     width: 14,
     height: 14,
     borderRadius: 7,
     backgroundColor: "#54e0d5",
     marginLeft: -7,
-  },
-  markerTick: {
-    position: "absolute",
-    top: 0,
-    width: 28,
-    height: 24,
-    marginLeft: -14,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 6,
-    backgroundColor: "#a855f7",
-  },
-  markerTickText: {
-    color: "#ffffff",
-    fontSize: 10,
-    fontWeight: "800",
   },
 });

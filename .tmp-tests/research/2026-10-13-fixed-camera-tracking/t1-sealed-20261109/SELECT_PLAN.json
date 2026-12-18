@@ -1,0 +1,62 @@
+{
+ "schema": "choreostage-sealed-select-plan-v1",
+ "created_at": "2026-11-09T22:50:33+0900",
+ "prep_sha256": "3af5328330d7f2f5d68165784eaa9f52685a4a1d05751da9986797142a710d13",
+ "assets": [
+  {
+   "asset_id": "studio-02",
+   "K": 5,
+   "annotation_bundle_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-sealed-20261109\\annotation\\studio-02\\BUNDLE.json",
+   "schedule_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-sealed-20261109\\controls\\studio-02-schedule.json",
+   "reuse": {
+    "features_dir": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-sealed-20261109\\features"
+   },
+   "features_sha256": "10b1e9932a83e586546ca2902ca1b5400c0c9f46e052c66e2bc597765d450503",
+   "colour_sha256": "a80546b43d1d125ceb5ca32fe58a5f586694c1ee79b3f7a63cfa60d601e8f454"
+  },
+  {
+   "asset_id": "studio-04",
+   "K": 4,
+   "annotation_bundle_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-sealed-20261109\\annotation\\studio-04\\BUNDLE.json",
+   "schedule_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-sealed-20261109\\controls\\studio-04-schedule.json",
+   "reuse": {
+    "features_dir": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-sealed-20261109\\features"
+   },
+   "features_sha256": "02e901e6ad444d8154c616a2188a9dd6f3b0303b1937471807b6c6a038e7259f",
+   "colour_sha256": "db2798d06e65deaeb005d6885c573d3196edfd589b89e235740709d4f3acf959"
+  },
+  {
+   "asset_id": "studio-07",
+   "K": 4,
+   "annotation_bundle_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-sealed-20261109\\annotation\\studio-07\\BUNDLE.json",
+   "schedule_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-sealed-20261109\\controls\\studio-07-schedule.json",
+   "reuse": {
+    "features_dir": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-sealed-20261109\\features"
+   },
+   "features_sha256": "046dd6c461a186d307c131b21ab03baace145b6ee14ec2d69473e9a0738546e4",
+   "colour_sha256": "3c52cfa0048b25b54dd38d5ab378812162402d92917257d8360566b76bdc9e9e"
+  },
+  {
+   "asset_id": "studio-09",
+   "K": 5,
+   "annotation_bundle_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-sealed-20261109\\annotation\\studio-09\\BUNDLE.json",
+   "schedule_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-sealed-20261109\\controls\\studio-09-schedule.json",
+   "reuse": {
+    "features_dir": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-sealed-20261109\\features"
+   },
+   "features_sha256": "0821baeaa9d438c9932fba9e53dc629777bd4eea94747831fc3608ae9ffbac37",
+   "colour_sha256": "d6070b14d1fbfe136270497cc7fbf71a7e2048dfc9416bc1db31b1e1e08e1933"
+  },
+  {
+   "asset_id": "studio-13",
+   "K": 9,
+   "annotation_bundle_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-sealed-20261109\\annotation\\studio-13\\BUNDLE.json",
+   "schedule_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-sealed-20261109\\controls\\studio-13-schedule.json",
+   "reuse": {
+    "features_dir": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-sealed-20261109\\features"
+   },
+   "features_sha256": "7db58a4787cdaf8efa931fffca9bbd029a349d775af7ae2a1b1b0b225f44eeb0",
+   "colour_sha256": "ce525211e4b14b28abd1dd2939244e1ef37e5360d08c465ab85ad85dfb8876a0"
+  }
+ ]
+}

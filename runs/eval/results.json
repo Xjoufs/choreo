@@ -1,0 +1,280 @@
+{
+  "weights": "D:\\karpose-data\\runs\\ft4-s\\last.pt",
+  "use": "ema",
+  "split": "val",
+  "imgsz": 320,
+  "recalibrate_bn": {
+    "batches": 0,
+    "split": null
+  },
+  "training": {
+    "ema_decay": null,
+    "ema_decay_effective": 0.9807321772639692,
+    "recalibrate_bn": 0,
+    "epochs": 3,
+    "scale": "s",
+    "seed": 0
+  },
+  "definitions": {
+    "pck_normalisation": "ground-truth person box diagonal sqrt(w^2 + h^2)",
+    "pck_counts": "keypoints with v != 0 only; unmatched persons count as misses",
+    "oks": "COCO OKS with karpose.ops.SIGMAS, area = box area x 0.53",
+    "oks_ap": "COCO 101-point AP averaged over OKS 0.50:0.05:0.95",
+    "far": "person box height < 0.25 x frame height",
+    "occlusion": "share of labelled keypoints with v == 1; none = 0, light <= 0.3, heavy > 0.3"
+  },
+  "groups": {
+    "all": {
+      "pck@0.05": 0.0022848274524173906,
+      "pck@0.1": 0.004009225529713534,
+      "oks_ap": 9.816845707233613e-07,
+      "oks_ap50": 2.103609794407203e-06,
+      "oks_ap75": 7.012032648024009e-07,
+      "persons": 2729,
+      "keypoints": 46393,
+      "images": 722,
+      "per_keypoint": [
+        {
+          "name": "nose",
+          "labelled": 2729,
+          "matched": 1647,
+          "err_px_mean": 231.59721062496192,
+          "err_px_std": 101.82344545122638,
+          "err_rel_mean": 0.7232062542191636,
+          "err_rel_std": 0.2785040549887507,
+          "pck@0.05": 0.004030780505679736
+        },
+        {
+          "name": "l_eye",
+          "labelled": 2729,
+          "matched": 1647,
+          "err_px_mean": 235.16370993053678,
+          "err_px_std": 105.92918475230505,
+          "err_rel_mean": 0.7330697033352491,
+          "err_rel_std": 0.289147811313268,
+          "pck@0.05": 0.004030780505679736
+        },
+        {
+          "name": "r_eye",
+          "labelled": 2729,
+          "matched": 1647,
+          "err_px_mean": 230.6665084530091,
+          "err_px_std": 103.70383575436287,
+          "err_rel_mean": 0.7204506631978677,
+          "err_rel_std": 0.2860018590904166,
+          "pck@0.05": 0.004030780505679736
+        },
+        {
+          "name": "l_ear",
+          "labelled": 2729,
+          "matched": 1647,
+          "err_px_mean": 238.45437983010694,
+          "err_px_std": 105.69706414204018,
+          "err_rel_mean": 0.7432706795022632,
+          "err_rel_std": 0.2866300063474805,
+          "pck@0.05": 0.003297911322828875
+        },
+        {
+          "name": "r_ear",
+          "labelled": 2729,
+          "matched": 1647,
+          "err_px_mean": 229.05201232526215,
+          "err_px_std": 101.8486795768485,
+          "err_rel_mean": 0.7165728428554065,
+          "err_rel_std": 0.282461632601022,
+          "pck@0.05": 0.003664345914254306
+        },
+        {
+          "name": "l_shoulder",
+          "labelled": 2729,
+          "matched": 1647,
+          "err_px_mean": 246.73895510965087,
+          "err_px_std": 102.74310878560718,
+          "err_rel_mean": 0.769541043687289,
+          "err_rel_std": 0.2720281306700785,
+          "pck@0.05": 0.003297911322828875
+        },
+        {
+          "name": "r_shoulder",
+          "labelled": 2729,
+          "matched": 1647,
+          "err_px_mean": 235.92870032266734,
+          "err_px_std": 97.10956165779625,
+          "err_rel_mean": 0.739499954789415,
+          "err_rel_std": 0.27061916191208746,
+          "pck@0.05": 0.002565042139978014
+        },
+        {
+          "name": "l_elbow",
+          "labelled": 2729,
+          "matched": 1647,
+          "err_px_mean": 260.60984076549187,
+          "err_px_std": 109.22983265781657,
+          "err_rel_mean": 0.8117537187167523,
+          "err_rel_std": 0.28671367933187225,
+          "pck@0.05": 0.0010993037742762918
+        },
+        {
+          "name": "r_elbow",
+          "labelled": 2729,
+          "matched": 1647,
+          "err_px_mean": 238.9081468624683,
+          "err_px_std": 98.0032064021706,
+          "err_rel_mean": 0.7519331571803768,
+          "err_rel_std": 0.27992505274348006,
+          "pck@0.05": 0.001832172957127153
+        },
+        {
+          "name": "l_wrist",
+          "labelled": 2729,
+          "matched": 1647,
+          "err_px_mean": 277.69074194472563,
+          "err_px_std": 130.3916970868361,
+          "err_rel_mean": 0.8632234592635256,
+          "err_rel_std": 0.3555796051540869,
+          "pck@0.05": 0.001832172957127153
+        },
+        {
+          "name": "r_wrist",
+          "labelled": 2729,
+          "matched": 1647,
+          "err_px_mean": 239.65932687849224,
+          "err_px_std": 104.79463374621615,
+          "err_rel_mean": 0.7540993064140485,
+          "err_rel_std": 0.3000747677561323,
+          "pck@0.05": 0.005130084279956028
+        },
+        {
+          "name": "l_hip",
+          "labelled": 2729,
+          "matched": 1647,
+          "err_px_mean": 280.36539132294166,
+          "err_px_std": 102.63748460394923,
+          "err_rel_mean": 0.870945345506218,
+          "err_rel_std": 0.2587471157073432,
+          "pck@0.05": 0.0010993037742762918
+        },
+        {
+          "name": "r_hip",
+          "labelled": 2729,
+          "matched": 1647,
+          "err_px_mean": 274.1371674503758,
+          "err_px_std": 99.63586143971258,
+          "err_rel_mean": 0.8538113793033509,
+          "err_rel_std": 0.2608886962501206,
+          "pck@0.05": 0.0010993037742762918
+        },
+        {
+          "name": "l_knee",
+          "labelled": 2729,
+          "matched": 1647,
+          "err_px_mean": 324.5119263443935,
+          "err_px_std": 114.98748969741852,
+          "err_rel_mean": 1.002124091840877,
+          "err_rel_std": 0.273155841461293,
+          "pck@0.05": 0.00036643459142543056
+        },
+        {
+          "name": "r_knee",
+          "labelled": 2729,
+          "matched": 1647,
+          "err_px_mean": 317.3075066847667,
+          "err_px_std": 108.8404897408296,
+          "err_rel_mean": 0.9815905911470603,
+          "err_rel_std": 0.2615222617040923,
+          "pck@0.05": 0.0007328691828508611
+        },
+        {
+          "name": "l_ankle",
+          "labelled": 2729,
+          "matched": 1647,
+          "err_px_mean": 364.3926280289364,
+          "err_px_std": 125.95682897035401,
+          "err_rel_mean": 1.1233989022683053,
+          "err_rel_std": 0.29464334674380316,
+          "pck@0.05": 0.00036643459142543056
+        },
+        {
+          "name": "r_ankle",
+          "labelled": 2729,
+          "matched": 1647,
+          "err_px_mean": 354.6947258652256,
+          "err_px_std": 118.63327243708171,
+          "err_rel_mean": 1.0955361892331006,
+          "err_rel_std": 0.27961413099279725,
+          "pck@0.05": 0.00036643459142543056
+        }
+      ]
+    },
+    "single": {
+      "pck@0.05": 0.006787330316742082,
+      "pck@0.1": 0.00904977375565611,
+      "oks_ap": 0.0,
+      "oks_ap50": 0.0,
+      "oks_ap75": 0.0,
+      "persons": 26,
+      "keypoints": 442,
+      "images": 26
+    },
+    "double": {
+      "pck@0.05": 0.0,
+      "pck@0.1": 0.0,
+      "oks_ap": 0.0,
+      "oks_ap50": 0.0,
+      "oks_ap75": 0.0,
+      "persons": 98,
+      "keypoints": 1666,
+      "images": 49
+    },
+    "crowd": {
+      "pck@0.05": 0.0023258439652252454,
+      "pck@0.1": 0.004109743705543638,
+      "oks_ap": 1.17240853747897e-06,
+      "oks_ap50": 2.5123040088835072e-06,
+      "oks_ap75": 8.374346696278356e-07,
+      "persons": 2605,
+      "keypoints": 44285,
+      "images": 592
+    },
+    "far": {
+      "pck@0.05": 0.007785467128027681,
+      "pck@0.1": 0.020761245674740483,
+      "oks_ap": 0.0,
+      "oks_ap50": 0.0,
+      "oks_ap75": 0.0,
+      "persons": 68,
+      "keypoints": 1156,
+      "images": 722
+    },
+    "occ_none": {
+      "pck@0.05": 0.0022848274524173906,
+      "pck@0.1": 0.004009225529713534,
+      "oks_ap": 9.816845707233613e-07,
+      "oks_ap50": 2.103609794407203e-06,
+      "oks_ap75": 7.012032648024009e-07,
+      "persons": 2729,
+      "keypoints": 46393,
+      "images": 722
+    },
+    "occ_light": {
+      "pck@0.05": NaN,
+      "pck@0.1": NaN,
+      "oks_ap": NaN,
+      "oks_ap50": NaN,
+      "oks_ap75": NaN,
+      "persons": 0,
+      "keypoints": 0,
+      "images": 722
+    },
+    "occ_heavy": {
+      "pck@0.05": NaN,
+      "pck@0.1": NaN,
+      "oks_ap": NaN,
+      "oks_ap50": NaN,
+      "oks_ap75": NaN,
+      "persons": 0,
+      "keypoints": 0,
+      "images": 722
+    }
+  }
+}

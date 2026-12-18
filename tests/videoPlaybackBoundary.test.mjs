@@ -7,13 +7,18 @@ import { join } from "node:path";
 
 import { checkVideoPlaybackBoundary } from "../scripts/check-video-playback.mjs";
 
-const playerSource = readFileSync("src/components/video/VideoPlayer.tsx", "utf8");
-const panelSource = readFileSync("src/components/VideoPanel.tsx", "utf8");
-const guidedSource = readFileSync("src/screens/GuidedProjectEditor.tsx", "utf8");
-const videoStepSource = readFileSync("src/components/workflow/VideoStep.tsx", "utf8");
-const formationScreenSource = readFileSync("src/screens/FormationEditorScreen.tsx", "utf8");
-const storageSource = readFileSync("src/services/projectVideoStorage.ts", "utf8");
-const homeSource = readFileSync("app/index.tsx", "utf8");
+/** 2026-11-25：界面文字接上了翻译入口（tx("中文")）。看结构的断言仍按原来的写法匹配，所以先把 tx 包装去掉。 */
+const untx = (source) => source
+  .replace(/>\{tx\("([^"]*)"\)\}</g, ">$1<")
+  .replace(/=\{tx\("([^"]*)"\)\}/g, '="$1"')
+  .replace(/\btx\("([^"]*)"\)/g, '"$1"');
+const playerSource = untx(readFileSync("src/components/video/VideoPlayer.tsx", "utf8"));
+const panelSource = untx(readFileSync("src/components/VideoPanel.tsx", "utf8"));
+const guidedSource = untx(readFileSync("src/screens/GuidedProjectEditor.tsx", "utf8"));
+const videoStepSource = untx(readFileSync("src/components/workflow/VideoStep.tsx", "utf8"));
+const formationScreenSource = untx(readFileSync("src/screens/FormationEditorScreen.tsx", "utf8"));
+const storageSource = untx(readFileSync("src/services/projectVideoStorage.ts", "utf8"));
+const homeSource = untx(readFileSync("app/index.tsx", "utf8"));
 
 async function createFixture() {
   const root = await mkdtemp(join(tmpdir(), "choreostage-playback-"));
@@ -87,7 +92,7 @@ test("video player handles each URI-bound retry once", () => {
 });
 
 test("video panel keys the player by URI and retry cleanup runs in a layout effect", () => {
-  assert.match(panelSource, /const videoPlayerKey = `\$\{videoInfo\?\.uri \?\? "no-video"\}\$\{targetSelection \? ":select-first-frame" : ""\}`;/);
+  assert.match(panelSource, /const videoPlayerKey = videoInfo\?\.uri \?\? "no-video";/);
   assert.match(panelSource, /<VideoPlayer\s+key=\{videoPlayerKey\}/);
   assert.match(playerSource, /import \{ useEffect, useLayoutEffect, useMemo, useRef \} from "react";/);
   assert.match(
@@ -98,7 +103,7 @@ test("video panel keys the player by URI and retry cleanup runs in a layout effe
 
 test("video panel renders playback recovery that reloads the source", () => {
   assert.match(panelSource, /PLAYBACK_FAILED/);
-  assert.match(panelSource, /重新关联视频/);
+  assert.match(panelSource, /重新选视频/);
   assert.match(panelSource, /reloadRequest/);
   assert.match(playerSource, /replaceAsync\(\{ uri \}\)/);
 });
@@ -113,20 +118,22 @@ test("missing video recovery is reachable in both editor layouts", () => {
   const rejectedSelection = relink.slice(relink.indexOf('if (result.status !== "success")'), relink.indexOf("analysis.cancel()"));
   assert.match(rejectedSelection, /return;\s*\}/);
   assert.doesNotMatch(rejectedSelection, /choreoDispatch/);
-  assert.match(rejectedSelection, /permission_denied/);
-  assert.match(rejectedSelection, /load_failed/);
-  assert.match(rejectedSelection, /unsupported/);
+  // 2026-11-28（设计稿 P-M7 / R-14 / R-20）：没选成时统一弹框（权限被拒带"去设置"），不再挂顶部红条。
+  assert.match(rejectedSelection, /if \(result\.status !== "cancel"\) await showPickFailure\(result\);/);
   assert.doesNotMatch(relink.slice(0, relink.indexOf("if (result.status")), /choreoDispatch/);
-  assert.match(videoStepSource, /hasVideoError \? "重新关联视频" : "选择视频"/);
+  assert.match(videoStepSource, /hasVideoError \? "重新选视频" : "选择视频"/);
   assert.match(videoStepSource, /onPress=\{onRelinkVideo\}/);
-  assert.match(formationScreenSource, /videoExpanded && <Modal[\s\S]*?<VideoPanel onRelinkVideo=\{returnToVideoRelink\}\s*\/>[\s\S]*?<\/Modal>/);
-  assert.match(formationScreenSource, /router\.replace\("\/editor"\)/);
+  // 视频参考（手机和竖着的 iPad 在编辑区上方，横屏 iPad 在左栏）都带着「返回项目重新选」。
+  assert.match(formationScreenSource, /const videoPanel = <VideoPanel variant="compact" fillHeight=\{[^}]*\} onRelinkVideo=\{returnToVideoRelink\}[^\n]*\/>;/);
+  // 2026-11-22：横屏大屏时视频在左侧卡片里（sideVideo），其余排法仍是上面的视频条；同一个节点，只换样式。
+  assert.match(formationScreenSource, /showVideo \? <View style=\{side \? styles\.sideVideo : styles\.video\}>\{videoPanel\}<\/View> : null/);
+  assert.match(formationScreenSource, /router\.dismissTo\("\/editor"\)/);
 });
 
 test("legacy supported video is copied before it is restored and its media path persists", () => {
   assert.match(storageSource, /legacyFormat\?: string/);
   assert.match(storageSource, /getLegacyVideoExtension/);
-  assert.match(storageSource, /source\.copy\(destination\)/);
+  assert.match(storageSource, /await source\.copy\(destination\)/);
   assert.match(storageSource, /mediaPath/);
   assert.match(homeSource, /resolveProjectVideo\(\s*projectFile\.video\?\.mediaPath,\s*projectFile\.video\?\.uri,\s*projectFile\.video\?\.format,\s*\)/);
   assert.match(homeSource, /mediaPath: resolved\.mediaPath/);

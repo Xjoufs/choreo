@@ -1,0 +1,2777 @@
+{
+ "checks": {
+  "case1": {
+   "chains": 6,
+   "default_path_matches_recorded": true,
+   "identity_output_sha256": "553efc0063a0783080ca7b7d95934c87d0f421ba8ed8c4662f26a469b8937ef1",
+   "same_partition": true,
+   "solve_equal": true
+  },
+  "case3": {
+   "chains": 5,
+   "default_path_matches_recorded": true,
+   "identity_output_sha256": "e46a9081337cc185e50d1bbd622a13b14724f6cf64de52d2e788ba067bcf853a",
+   "same_partition": true,
+   "solve_equal": true
+  },
+  "studio-01": {
+   "chains": 93,
+   "default_path_matches_recorded": true,
+   "identity_output_sha256": "ebb9a18450cc1250ce6a6c5a91addd99df501cc99f9480ecdcf66eef7e03cad5",
+   "same_partition": true,
+   "solve_equal": true
+  },
+  "studio-03": {
+   "chains": 35,
+   "default_path_matches_recorded": true,
+   "identity_output_sha256": "8548668101e288f7d85871389e821c041c68d0db60bcf87fb32290ba4b60c62b",
+   "same_partition": true,
+   "solve_equal": true
+  },
+  "studio-05": {
+   "chains": 4,
+   "default_path_matches_recorded": true,
+   "identity_output_sha256": "b86987bdbc019622905d4baaebf79b074cd1405e632bef745e0a63270d856f8c",
+   "same_partition": true,
+   "solve_equal": true
+  },
+  "studio-06": {
+   "chains": 1283,
+   "default_path_matches_recorded": true,
+   "identity_output_sha256": "41ba0bd8023feb7d98752650373b550c91bee6f45b7bf414ee3f690ed8bdf834",
+   "same_partition": true,
+   "solve_equal": true
+  },
+  "studio-08": {
+   "chains": 140,
+   "default_path_matches_recorded": null,
+   "identity_output_sha256": "ea86931c915c708412c51bb5065db4a3d0559752c7dd0638fe8e8c04b7ffcf0b",
+   "same_partition": true,
+   "solve_equal": true
+  },
+  "studio-10": {
+   "chains": 267,
+   "default_path_matches_recorded": true,
+   "identity_output_sha256": "23f0ae2bac324ccc9e63b7618773e1f1c3a837c4bd3172c9bf3aeb58143ffaec",
+   "same_partition": true,
+   "solve_equal": true
+  },
+  "studio-11": {
+   "chains": 486,
+   "default_path_matches_recorded": true,
+   "identity_output_sha256": "28130955d97ba4a03430ba7ae35132aebc4218e03eb005e03c72edd3c790113f",
+   "same_partition": true,
+   "solve_equal": true
+  }
+ },
+ "details": {
+  "case1": {
+   "K": 4,
+   "checkpoints": 3,
+   "duration_s": 6.2
+  },
+  "case3": {
+   "K": 5,
+   "checkpoints": 4,
+   "duration_s": 11.3
+  },
+  "studio-01": {
+   "K": 4,
+   "checkpoints": 8,
+   "duration_s": 34.100056
+  },
+  "studio-03": {
+   "K": 5,
+   "checkpoints": 8,
+   "duration_s": 30.3004
+  },
+  "studio-05": {
+   "K": 4,
+   "checkpoints": 4,
+   "duration_s": 10.516244
+  },
+  "studio-06": {
+   "K": 12,
+   "checkpoints": 41,
+   "duration_s": 198.932
+  },
+  "studio-08": {
+   "K": 4,
+   "checkpoints": 45,
+   "duration_s": 217.7
+  },
+  "studio-10": {
+   "K": 5,
+   "checkpoints": 37,
+   "duration_s": 178.8
+  },
+  "studio-11": {
+   "K": 6,
+   "checkpoints": 36,
+   "duration_s": 171.205
+  }
+ },
+ "lock_commit": "d7d81eded09cd1c04e3171934dab2e1c350cad74",
+ "plan_sha256": "35077c6804912c218292641eb63ceb3d6cb0859d9f6d5a278b19ea77b030e465",
+ "schema": "choreostage-anchor-combo-results-v1",
+ "table": [
+  {
+   "asset": "studio-05",
+   "attribution": {
+    "r3-off": {
+     "gained": {},
+     "labeled": {
+      "hard": 7.0
+     },
+     "new_errors": {}
+    },
+    "r3-on": {
+     "gained": {},
+     "labeled": {
+      "hard": 7.0
+     },
+     "new_errors": {}
+    }
+   },
+   "columns": {
+    "appearance_only": {
+     "cells": 12.0,
+     "conflict": 0.0,
+     "correct": 12.0,
+     "errors": 0.0,
+     "missing": 0.0,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 4,
+     "rate": 1.0
+    },
+    "position_only": {
+     "cells": 12.0,
+     "conflict": 0.0,
+     "correct": 12.0,
+     "errors": 0.0,
+     "missing": 0.0,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 4,
+     "rate": 1.0
+    },
+    "r3-off": {
+     "cells": 12.0,
+     "conflict": 0.0,
+     "correct": 12.0,
+     "errors": 0.0,
+     "missing": 0.0,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 4,
+     "rate": 1.0
+    },
+    "r3-on": {
+     "cells": 12.0,
+     "conflict": 0.0,
+     "correct": 12.0,
+     "errors": 0.0,
+     "missing": 0.0,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 4,
+     "rate": 1.0
+    }
+   },
+   "phases": 4,
+   "position_only_equals_previous_round": true,
+   "setting": "A"
+  },
+  {
+   "B": {
+    "anchor_index": [
+     0
+    ],
+    "anchor_pts": [
+     0.0
+    ],
+    "clicks_per_minute": 22.821836,
+    "not_visible_at_anchor": [
+     0
+    ],
+    "unusable_at_anchor": [
+     0
+    ],
+    "usable_at_anchor": [
+     4
+    ]
+   },
+   "asset": "studio-05",
+   "attribution": {
+    "r3-off": {
+     "gained": {},
+     "labeled": {
+      "hard": 4.0
+     },
+     "new_errors": {}
+    },
+    "r3-on": {
+     "gained": {},
+     "labeled": {
+      "hard": 4.0
+     },
+     "new_errors": {}
+    }
+   },
+   "columns": {
+    "appearance_only": {
+     "cells": 12.0,
+     "conflict": 0.0,
+     "correct": 12.0,
+     "errors": 0.0,
+     "missing": 0.0,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 1,
+     "rate": 1.0
+    },
+    "position_only": {
+     "cells": 12.0,
+     "conflict": 0.0,
+     "correct": 12.0,
+     "errors": 0.0,
+     "missing": 0.0,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 1,
+     "rate": 1.0
+    },
+    "r3-off": {
+     "cells": 12.0,
+     "conflict": 0.0,
+     "correct": 12.0,
+     "errors": 0.0,
+     "missing": 0.0,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 1,
+     "rate": 1.0
+    },
+    "r3-on": {
+     "cells": 12.0,
+     "conflict": 0.0,
+     "correct": 12.0,
+     "errors": 0.0,
+     "missing": 0.0,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 1,
+     "rate": 1.0
+    }
+   },
+   "phases": 1,
+   "setting": "B"
+  },
+  {
+   "asset": "studio-05",
+   "attribution": {
+    "r3-off": {
+     "gained": {},
+     "labeled": {
+      "hard": 8.0
+     },
+     "new_errors": {}
+    },
+    "r3-on": {
+     "gained": {},
+     "labeled": {
+      "hard": 8.0
+     },
+     "new_errors": {}
+    }
+   },
+   "columns": {
+    "appearance_only": {
+     "cells": 10.666667,
+     "conflict": 0.0,
+     "correct": 10.666667,
+     "errors": 0.0,
+     "missing": 0.0,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 3,
+     "rate": 1.0
+    },
+    "position_only": {
+     "cells": 10.666667,
+     "conflict": 0.0,
+     "correct": 10.666667,
+     "errors": 0.0,
+     "missing": 0.0,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 3,
+     "rate": 1.0
+    },
+    "r3-off": {
+     "cells": 10.666667,
+     "conflict": 0.0,
+     "correct": 10.666667,
+     "errors": 0.0,
+     "missing": 0.0,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 3,
+     "rate": 1.0
+    },
+    "r3-on": {
+     "cells": 10.666667,
+     "conflict": 0.0,
+     "correct": 10.666667,
+     "errors": 0.0,
+     "missing": 0.0,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 3,
+     "rate": 1.0
+    }
+   },
+   "phases": 3,
+   "position_only_equals_previous_round": true,
+   "setting": "C"
+  },
+  {
+   "asset": "studio-06",
+   "attribution": {
+    "r3-off": {
+     "gained": {
+      "appearance": 191.0,
+      "rule1": 8.333333,
+      "rule2": 5.666667
+     },
+     "labeled": {
+      "appearance": 351.0,
+      "hard": 96.5,
+      "propagation": 22.0,
+      "rule1": 164.666667,
+      "rule2": 3.5
+     },
+     "new_errors": {
+      "appearance": 2.5,
+      "rule1": 0.666667,
+      "rule2": 0.666667
+     }
+    },
+    "r3-on": {
+     "gained": {
+      "appearance": 191.0,
+      "rule1": 7.333333,
+      "rule2": 5.833333,
+      "rule3": 7.833333
+     },
+     "labeled": {
+      "appearance": 351.0,
+      "hard": 96.5,
+      "propagation": 22.0,
+      "rule1": 165.666667,
+      "rule2": 3.666667,
+      "rule3": 7.166667
+     },
+     "new_errors": {
+      "appearance": 2.5,
+      "rule1": 0.666667,
+      "rule2": 0.833333,
+      "rule3": 0.333333
+     }
+    }
+   },
+   "columns": {
+    "appearance_only": {
+     "cells": 410.0,
+     "conflict": 0.0,
+     "correct": 261.666667,
+     "errors": 0.833333,
+     "missing": 116.666667,
+     "non_target": 0.0,
+     "overlap": 29.166667,
+     "phantom": 1.666667,
+     "phases": 6,
+     "rate": 0.638211
+    },
+    "position_only": {
+     "cells": 410.0,
+     "conflict": 0.0,
+     "correct": 104.833333,
+     "errors": 4.166667,
+     "missing": 293.666667,
+     "non_target": 0.0,
+     "overlap": 6.333333,
+     "phantom": 1.0,
+     "phases": 6,
+     "rate": 0.255691
+    },
+    "r3-off": {
+     "cells": 410.0,
+     "conflict": 0.0,
+     "correct": 307.666667,
+     "errors": 7.333333,
+     "missing": 59.833333,
+     "non_target": 0.0,
+     "overlap": 32.0,
+     "phantom": 3.166667,
+     "phases": 6,
+     "rate": 0.750407
+    },
+    "r3-on": {
+     "cells": 410.0,
+     "conflict": 0.0,
+     "correct": 314.333333,
+     "errors": 7.833333,
+     "missing": 51.833333,
+     "non_target": 0.0,
+     "overlap": 32.5,
+     "phantom": 3.5,
+     "phases": 6,
+     "rate": 0.766667
+    }
+   },
+   "phases": 6,
+   "position_only_equals_previous_round": true,
+   "setting": "A"
+  },
+  {
+   "B": {
+    "anchor_index": [
+     0,
+     17,
+     24
+    ],
+    "anchor_pts": [
+     0.0,
+     85.0,
+     120.0
+    ],
+    "clicks_per_minute": 10.857982,
+    "not_visible_at_anchor": [
+     1,
+     0,
+     1
+    ],
+    "unusable_at_anchor": [
+     0,
+     0,
+     0
+    ],
+    "usable_at_anchor": [
+     11,
+     12,
+     11
+    ]
+   },
+   "asset": "studio-06",
+   "attribution": {
+    "r3-off": {
+     "gained": {
+      "appearance": 224.0,
+      "rule1": 12.0,
+      "rule2": 4.0
+     },
+     "labeled": {
+      "appearance": 348.0,
+      "hard": 55.0,
+      "propagation": 19.0,
+      "rule1": 156.0,
+      "rule2": 3.0
+     },
+     "new_errors": {
+      "appearance": 3.0,
+      "rule1": 1.0
+     }
+    },
+    "r3-on": {
+     "gained": {
+      "appearance": 224.0,
+      "rule1": 11.0,
+      "rule2": 4.0,
+      "rule3": 15.0
+     },
+     "labeled": {
+      "appearance": 348.0,
+      "hard": 55.0,
+      "propagation": 19.0,
+      "rule1": 162.0,
+      "rule2": 3.0,
+      "rule3": 13.0
+     },
+     "new_errors": {
+      "appearance": 3.0,
+      "rule1": 1.0
+     }
+    }
+   },
+   "columns": {
+    "appearance_only": {
+     "cells": 456.0,
+     "conflict": 0.0,
+     "correct": 286.0,
+     "errors": 1.0,
+     "missing": 132.0,
+     "non_target": 0.0,
+     "overlap": 35.0,
+     "phantom": 2.0,
+     "phases": 1,
+     "rate": 0.627193
+    },
+    "position_only": {
+     "cells": 456.0,
+     "conflict": 0.0,
+     "correct": 97.0,
+     "errors": 5.0,
+     "missing": 347.0,
+     "non_target": 0.0,
+     "overlap": 6.0,
+     "phantom": 1.0,
+     "phases": 1,
+     "rate": 0.212719
+    },
+    "r3-off": {
+     "cells": 456.0,
+     "conflict": 0.0,
+     "correct": 334.0,
+     "errors": 7.0,
+     "missing": 74.0,
+     "non_target": 0.0,
+     "overlap": 37.0,
+     "phantom": 4.0,
+     "phases": 1,
+     "rate": 0.732456
+    },
+    "r3-on": {
+     "cells": 456.0,
+     "conflict": 0.0,
+     "correct": 348.0,
+     "errors": 7.0,
+     "missing": 58.0,
+     "non_target": 0.0,
+     "overlap": 39.0,
+     "phantom": 4.0,
+     "phases": 1,
+     "rate": 0.763158
+    }
+   },
+   "phases": 1,
+   "setting": "B"
+  },
+  {
+   "asset": "studio-06",
+   "attribution": {
+    "r3-off": {
+     "gained": {
+      "appearance": 118.0,
+      "rule1": 5.333333,
+      "rule2": 2.333333
+     },
+     "labeled": {
+      "appearance": 318.666667,
+      "hard": 187.333333,
+      "propagation": 40.666667,
+      "rule1": 159.0,
+      "rule2": 1.666667
+     },
+     "new_errors": {
+      "appearance": 1.666667,
+      "rule1": 0.666667
+     }
+    },
+    "r3-on": {
+     "gained": {
+      "appearance": 118.0,
+      "rule1": 5.333333,
+      "rule2": 2.333333,
+      "rule3": 3.0
+     },
+     "labeled": {
+      "appearance": 318.666667,
+      "hard": 187.333333,
+      "propagation": 40.666667,
+      "rule1": 162.333333,
+      "rule2": 1.666667,
+      "rule3": 3.333333
+     },
+     "new_errors": {
+      "appearance": 1.666667,
+      "rule1": 0.666667
+     }
+    }
+   },
+   "columns": {
+    "appearance_only": {
+     "cells": 328.0,
+     "conflict": 0.0,
+     "correct": 209.333333,
+     "errors": 0.666667,
+     "missing": 93.333333,
+     "non_target": 0.0,
+     "overlap": 23.333333,
+     "phantom": 1.333333,
+     "phases": 3,
+     "rate": 0.638211
+    },
+    "position_only": {
+     "cells": 328.0,
+     "conflict": 1.333333,
+     "correct": 125.666667,
+     "errors": 3.0,
+     "missing": 189.333333,
+     "non_target": 0.0,
+     "overlap": 9.0,
+     "phantom": 1.0,
+     "phases": 3,
+     "rate": 0.38313
+    },
+    "r3-off": {
+     "cells": 328.0,
+     "conflict": 1.333333,
+     "correct": 249.333333,
+     "errors": 4.666667,
+     "missing": 45.0,
+     "non_target": 0.0,
+     "overlap": 26.0,
+     "phantom": 3.0,
+     "phases": 3,
+     "rate": 0.760163
+    },
+    "r3-on": {
+     "cells": 328.0,
+     "conflict": 1.333333,
+     "correct": 252.333333,
+     "errors": 4.666667,
+     "missing": 42.0,
+     "non_target": 0.0,
+     "overlap": 26.0,
+     "phantom": 3.0,
+     "phases": 3,
+     "rate": 0.769309
+    }
+   },
+   "phases": 3,
+   "position_only_equals_previous_round": true,
+   "setting": "C"
+  },
+  {
+   "asset": "studio-10",
+   "attribution": {
+    "r3-off": {
+     "gained": {
+      "appearance": 54.666667,
+      "rule1": 0.333333,
+      "rule2": 2.0
+     },
+     "labeled": {
+      "appearance": 67.666667,
+      "hard": 50.666667,
+      "propagation": 10.5,
+      "rule1": 19.833333,
+      "rule2": 1.5
+     },
+     "new_errors": {
+      "rule2": 1.0
+     }
+    },
+    "r3-on": {
+     "gained": {
+      "appearance": 54.666667,
+      "rule1": 0.333333,
+      "rule2": 2.0
+     },
+     "labeled": {
+      "appearance": 67.666667,
+      "hard": 50.666667,
+      "propagation": 10.5,
+      "rule1": 19.833333,
+      "rule2": 1.5
+     },
+     "new_errors": {
+      "rule2": 1.0
+     }
+    }
+   },
+   "columns": {
+    "appearance_only": {
+     "cells": 154.166667,
+     "conflict": 0.0,
+     "correct": 120.833333,
+     "errors": 0.0,
+     "missing": 30.0,
+     "non_target": 0.0,
+     "overlap": 3.333333,
+     "phantom": 0.0,
+     "phases": 6,
+     "rate": 0.783784
+    },
+    "position_only": {
+     "cells": 154.166667,
+     "conflict": 0.0,
+     "correct": 91.333333,
+     "errors": 1.0,
+     "missing": 60.833333,
+     "non_target": 0.0,
+     "overlap": 1.0,
+     "phantom": 0.0,
+     "phases": 6,
+     "rate": 0.592432
+    },
+    "r3-off": {
+     "cells": 154.166667,
+     "conflict": 0.0,
+     "correct": 148.333333,
+     "errors": 2.0,
+     "missing": 3.833333,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 6,
+     "rate": 0.962162
+    },
+    "r3-on": {
+     "cells": 154.166667,
+     "conflict": 0.0,
+     "correct": 148.333333,
+     "errors": 2.0,
+     "missing": 3.833333,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 6,
+     "rate": 0.962162
+    }
+   },
+   "phases": 6,
+   "position_only_equals_previous_round": true,
+   "setting": "A"
+  },
+  {
+   "B": {
+    "anchor_index": [
+     3,
+     10,
+     18
+    ],
+    "anchor_pts": [
+     15.0,
+     50.0,
+     90.0
+    ],
+    "clicks_per_minute": 5.033557,
+    "not_visible_at_anchor": [
+     0,
+     0,
+     0
+    ],
+    "unusable_at_anchor": [
+     0,
+     0,
+     0
+    ],
+    "usable_at_anchor": [
+     5,
+     5,
+     5
+    ]
+   },
+   "asset": "studio-10",
+   "attribution": {
+    "r3-off": {
+     "gained": {
+      "appearance": 92.0
+     },
+     "labeled": {
+      "appearance": 81.0,
+      "hard": 30.0,
+      "propagation": 7.0,
+      "rule1": 20.0,
+      "rule2": 1.0
+     },
+     "new_errors": {
+      "rule2": 1.0
+     }
+    },
+    "r3-on": {
+     "gained": {
+      "appearance": 92.0
+     },
+     "labeled": {
+      "appearance": 81.0,
+      "hard": 30.0,
+      "propagation": 7.0,
+      "rule1": 20.0,
+      "rule2": 1.0
+     },
+     "new_errors": {
+      "rule2": 1.0
+     }
+    }
+   },
+   "columns": {
+    "appearance_only": {
+     "cells": 170.0,
+     "conflict": 0.0,
+     "correct": 132.0,
+     "errors": 0.0,
+     "missing": 34.0,
+     "non_target": 0.0,
+     "overlap": 4.0,
+     "phantom": 0.0,
+     "phases": 1,
+     "rate": 0.776471
+    },
+    "position_only": {
+     "cells": 170.0,
+     "conflict": 0.0,
+     "correct": 73.0,
+     "errors": 1.0,
+     "missing": 95.0,
+     "non_target": 0.0,
+     "overlap": 1.0,
+     "phantom": 0.0,
+     "phases": 1,
+     "rate": 0.429412
+    },
+    "r3-off": {
+     "cells": 170.0,
+     "conflict": 0.0,
+     "correct": 165.0,
+     "errors": 2.0,
+     "missing": 3.0,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 1,
+     "rate": 0.970588
+    },
+    "r3-on": {
+     "cells": 170.0,
+     "conflict": 0.0,
+     "correct": 165.0,
+     "errors": 2.0,
+     "missing": 3.0,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 1,
+     "rate": 0.970588
+    }
+   },
+   "phases": 1,
+   "setting": "B"
+  },
+  {
+   "asset": "studio-10",
+   "attribution": {
+    "r3-off": {
+     "gained": {
+      "appearance": 22.666667,
+      "rule2": 1.0
+     },
+     "labeled": {
+      "appearance": 52.333333,
+      "hard": 90.666667,
+      "propagation": 12.666667,
+      "rule1": 20.0,
+      "rule2": 1.333333
+     },
+     "new_errors": {
+      "rule2": 0.666667
+     }
+    },
+    "r3-on": {
+     "gained": {
+      "appearance": 22.666667,
+      "rule2": 1.0
+     },
+     "labeled": {
+      "appearance": 52.333333,
+      "hard": 90.666667,
+      "propagation": 12.666667,
+      "rule1": 20.0,
+      "rule2": 1.333333
+     },
+     "new_errors": {
+      "rule2": 0.666667
+     }
+    }
+   },
+   "columns": {
+    "appearance_only": {
+     "cells": 123.333333,
+     "conflict": 0.0,
+     "correct": 96.666667,
+     "errors": 0.0,
+     "missing": 24.0,
+     "non_target": 0.0,
+     "overlap": 2.666667,
+     "phantom": 0.0,
+     "phases": 3,
+     "rate": 0.783784
+    },
+    "position_only": {
+     "cells": 123.333333,
+     "conflict": 0.666667,
+     "correct": 95.666667,
+     "errors": 0.666667,
+     "missing": 26.0,
+     "non_target": 0.0,
+     "overlap": 1.0,
+     "phantom": 0.0,
+     "phases": 3,
+     "rate": 0.775676
+    },
+    "r3-off": {
+     "cells": 123.333333,
+     "conflict": 0.666667,
+     "correct": 119.333333,
+     "errors": 1.333333,
+     "missing": 2.666667,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 3,
+     "rate": 0.967568
+    },
+    "r3-on": {
+     "cells": 123.333333,
+     "conflict": 0.666667,
+     "correct": 119.333333,
+     "errors": 1.333333,
+     "missing": 2.666667,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 3,
+     "rate": 0.967568
+    }
+   },
+   "phases": 3,
+   "position_only_equals_previous_round": true,
+   "setting": "C"
+  },
+  {
+   "asset": "case1",
+   "attribution": {
+    "r3-off": {
+     "gained": {},
+     "labeled": {
+      "hard": 6.666667
+     },
+     "new_errors": {}
+    },
+    "r3-on": {
+     "gained": {},
+     "labeled": {
+      "hard": 6.666667
+     },
+     "new_errors": {}
+    }
+   },
+   "columns": {
+    "appearance_only": {
+     "cells": 8.0,
+     "conflict": 0.0,
+     "correct": 8.0,
+     "errors": 0.0,
+     "missing": 0.0,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 3,
+     "rate": 1.0
+    },
+    "position_only": {
+     "cells": 8.0,
+     "conflict": 0.0,
+     "correct": 8.0,
+     "errors": 0.0,
+     "missing": 0.0,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 3,
+     "rate": 1.0
+    },
+    "r3-off": {
+     "cells": 8.0,
+     "conflict": 0.0,
+     "correct": 8.0,
+     "errors": 0.0,
+     "missing": 0.0,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 3,
+     "rate": 1.0
+    },
+    "r3-on": {
+     "cells": 8.0,
+     "conflict": 0.0,
+     "correct": 8.0,
+     "errors": 0.0,
+     "missing": 0.0,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 3,
+     "rate": 1.0
+    }
+   },
+   "phases": 3,
+   "position_only_equals_previous_round": true,
+   "setting": "A"
+  },
+  {
+   "B": {
+    "anchor_index": [
+     0
+    ],
+    "anchor_pts": [
+     0.0
+    ],
+    "clicks_per_minute": 38.709677,
+    "not_visible_at_anchor": [
+     0
+    ],
+    "unusable_at_anchor": [
+     0
+    ],
+    "usable_at_anchor": [
+     4
+    ]
+   },
+   "asset": "case1",
+   "attribution": {
+    "r3-off": {
+     "gained": {},
+     "labeled": {
+      "hard": 4.0
+     },
+     "new_errors": {}
+    },
+    "r3-on": {
+     "gained": {},
+     "labeled": {
+      "hard": 4.0
+     },
+     "new_errors": {}
+    }
+   },
+   "columns": {
+    "appearance_only": {
+     "cells": 8.0,
+     "conflict": 0.0,
+     "correct": 8.0,
+     "errors": 0.0,
+     "missing": 0.0,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 1,
+     "rate": 1.0
+    },
+    "position_only": {
+     "cells": 8.0,
+     "conflict": 0.0,
+     "correct": 8.0,
+     "errors": 0.0,
+     "missing": 0.0,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 1,
+     "rate": 1.0
+    },
+    "r3-off": {
+     "cells": 8.0,
+     "conflict": 0.0,
+     "correct": 8.0,
+     "errors": 0.0,
+     "missing": 0.0,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 1,
+     "rate": 1.0
+    },
+    "r3-on": {
+     "cells": 8.0,
+     "conflict": 0.0,
+     "correct": 8.0,
+     "errors": 0.0,
+     "missing": 0.0,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 1,
+     "rate": 1.0
+    }
+   },
+   "phases": 1,
+   "setting": "B"
+  },
+  {
+   "asset": "case1",
+   "attribution": {
+    "r3-off": {
+     "gained": {},
+     "labeled": {
+      "hard": 6.666667
+     },
+     "new_errors": {}
+    },
+    "r3-on": {
+     "gained": {},
+     "labeled": {
+      "hard": 6.666667
+     },
+     "new_errors": {}
+    }
+   },
+   "columns": {
+    "appearance_only": {
+     "cells": 8.0,
+     "conflict": 0.0,
+     "correct": 8.0,
+     "errors": 0.0,
+     "missing": 0.0,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 3,
+     "rate": 1.0
+    },
+    "position_only": {
+     "cells": 8.0,
+     "conflict": 0.0,
+     "correct": 8.0,
+     "errors": 0.0,
+     "missing": 0.0,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 3,
+     "rate": 1.0
+    },
+    "r3-off": {
+     "cells": 8.0,
+     "conflict": 0.0,
+     "correct": 8.0,
+     "errors": 0.0,
+     "missing": 0.0,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 3,
+     "rate": 1.0
+    },
+    "r3-on": {
+     "cells": 8.0,
+     "conflict": 0.0,
+     "correct": 8.0,
+     "errors": 0.0,
+     "missing": 0.0,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 3,
+     "rate": 1.0
+    }
+   },
+   "phases": 3,
+   "position_only_equals_previous_round": true,
+   "setting": "C"
+  },
+  {
+   "asset": "case3",
+   "attribution": {
+    "r3-off": {
+     "gained": {
+      "rule2": 0.75
+     },
+     "labeled": {
+      "hard": 8.5,
+      "rule2": 0.25
+     },
+     "new_errors": {}
+    },
+    "r3-on": {
+     "gained": {
+      "rule2": 0.75
+     },
+     "labeled": {
+      "hard": 8.5,
+      "rule2": 0.25
+     },
+     "new_errors": {}
+    }
+   },
+   "columns": {
+    "appearance_only": {
+     "cells": 15.0,
+     "conflict": 0.0,
+     "correct": 14.25,
+     "errors": 0.0,
+     "missing": 0.75,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 4,
+     "rate": 0.95
+    },
+    "position_only": {
+     "cells": 15.0,
+     "conflict": 0.0,
+     "correct": 13.5,
+     "errors": 0.0,
+     "missing": 1.5,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 4,
+     "rate": 0.9
+    },
+    "r3-off": {
+     "cells": 15.0,
+     "conflict": 0.0,
+     "correct": 14.25,
+     "errors": 0.0,
+     "missing": 0.75,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 4,
+     "rate": 0.95
+    },
+    "r3-on": {
+     "cells": 15.0,
+     "conflict": 0.0,
+     "correct": 14.25,
+     "errors": 0.0,
+     "missing": 0.75,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 4,
+     "rate": 0.95
+    }
+   },
+   "phases": 4,
+   "position_only_equals_previous_round": true,
+   "setting": "A"
+  },
+  {
+   "B": {
+    "anchor_index": [
+     1
+    ],
+    "anchor_pts": [
+     5.0
+    ],
+    "clicks_per_minute": 26.548673,
+    "not_visible_at_anchor": [
+     0
+    ],
+    "unusable_at_anchor": [
+     0
+    ],
+    "usable_at_anchor": [
+     5
+    ]
+   },
+   "asset": "case3",
+   "attribution": {
+    "r3-off": {
+     "gained": {},
+     "labeled": {
+      "hard": 10.0
+     },
+     "new_errors": {}
+    },
+    "r3-on": {
+     "gained": {},
+     "labeled": {
+      "hard": 10.0
+     },
+     "new_errors": {}
+    }
+   },
+   "columns": {
+    "appearance_only": {
+     "cells": 15.0,
+     "conflict": 0.0,
+     "correct": 14.0,
+     "errors": 0.0,
+     "missing": 1.0,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 1,
+     "rate": 0.933333
+    },
+    "position_only": {
+     "cells": 15.0,
+     "conflict": 0.0,
+     "correct": 14.0,
+     "errors": 0.0,
+     "missing": 1.0,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 1,
+     "rate": 0.933333
+    },
+    "r3-off": {
+     "cells": 15.0,
+     "conflict": 0.0,
+     "correct": 14.0,
+     "errors": 0.0,
+     "missing": 1.0,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 1,
+     "rate": 0.933333
+    },
+    "r3-on": {
+     "cells": 15.0,
+     "conflict": 0.0,
+     "correct": 14.0,
+     "errors": 0.0,
+     "missing": 1.0,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 1,
+     "rate": 0.933333
+    }
+   },
+   "phases": 1,
+   "setting": "B"
+  },
+  {
+   "asset": "case3",
+   "attribution": {
+    "r3-off": {
+     "gained": {},
+     "labeled": {
+      "hard": 10.0
+     },
+     "new_errors": {}
+    },
+    "r3-on": {
+     "gained": {},
+     "labeled": {
+      "hard": 10.0
+     },
+     "new_errors": {}
+    }
+   },
+   "columns": {
+    "appearance_only": {
+     "cells": 13.333333,
+     "conflict": 0.0,
+     "correct": 12.666667,
+     "errors": 0.0,
+     "missing": 0.666667,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 3,
+     "rate": 0.95
+    },
+    "position_only": {
+     "cells": 13.333333,
+     "conflict": 0.0,
+     "correct": 12.666667,
+     "errors": 0.0,
+     "missing": 0.666667,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 3,
+     "rate": 0.95
+    },
+    "r3-off": {
+     "cells": 13.333333,
+     "conflict": 0.0,
+     "correct": 12.666667,
+     "errors": 0.0,
+     "missing": 0.666667,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 3,
+     "rate": 0.95
+    },
+    "r3-on": {
+     "cells": 13.333333,
+     "conflict": 0.0,
+     "correct": 12.666667,
+     "errors": 0.0,
+     "missing": 0.666667,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 3,
+     "rate": 0.95
+    }
+   },
+   "phases": 3,
+   "position_only_equals_previous_round": true,
+   "setting": "C"
+  },
+  {
+   "asset": "studio-08",
+   "attribution": {
+    "r3-off": {
+     "gained": {
+      "appearance": 27.0
+     },
+     "labeled": {
+      "appearance": 26.166667,
+      "hard": 40.333333,
+      "propagation": 5.666667,
+      "rule1": 14.166667,
+      "rule2": 2.5
+     },
+     "new_errors": {
+      "hard": 0.5,
+      "rule2": 0.5
+     }
+    },
+    "r3-on": {
+     "gained": {
+      "appearance": 27.0
+     },
+     "labeled": {
+      "appearance": 26.166667,
+      "hard": 40.333333,
+      "propagation": 5.666667,
+      "rule1": 14.166667,
+      "rule2": 2.5
+     },
+     "new_errors": {
+      "hard": 0.5,
+      "rule2": 0.5
+     }
+    }
+   },
+   "columns": {
+    "appearance_only": {
+     "cells": 150.0,
+     "conflict": 0.0,
+     "correct": 78.333333,
+     "errors": 0.0,
+     "missing": 70.833333,
+     "non_target": 0.0,
+     "overlap": 0.833333,
+     "phantom": 0.0,
+     "phases": 6,
+     "rate": 0.522222
+    },
+    "position_only": {
+     "cells": 150.0,
+     "conflict": 2.0,
+     "correct": 114.333333,
+     "errors": 1.0,
+     "missing": 31.666667,
+     "non_target": 0.0,
+     "overlap": 2.0,
+     "phantom": 1.0,
+     "phases": 6,
+     "rate": 0.762222
+    },
+    "r3-off": {
+     "cells": 150.0,
+     "conflict": 2.0,
+     "correct": 137.833333,
+     "errors": 2.0,
+     "missing": 4.5,
+     "non_target": 0.0,
+     "overlap": 1.166667,
+     "phantom": 4.5,
+     "phases": 6,
+     "rate": 0.918889
+    },
+    "r3-on": {
+     "cells": 150.0,
+     "conflict": 2.0,
+     "correct": 137.833333,
+     "errors": 2.0,
+     "missing": 4.5,
+     "non_target": 0.0,
+     "overlap": 1.166667,
+     "phantom": 4.5,
+     "phases": 6,
+     "rate": 0.918889
+    }
+   },
+   "phases": 6,
+   "position_only_equals_previous_round": true,
+   "setting": "A"
+  },
+  {
+   "B": {
+    "anchor_index": [
+     4,
+     8,
+     12
+    ],
+    "anchor_pts": [
+     20.0,
+     40.0,
+     60.0
+    ],
+    "clicks_per_minute": 3.307304,
+    "not_visible_at_anchor": [
+     0,
+     0,
+     0
+    ],
+    "unusable_at_anchor": [
+     0,
+     0,
+     0
+    ],
+    "usable_at_anchor": [
+     4,
+     4,
+     4
+    ]
+   },
+   "asset": "studio-08",
+   "attribution": {
+    "r3-off": {
+     "gained": {
+      "appearance": 97.0
+     },
+     "labeled": {
+      "appearance": 37.0,
+      "hard": 22.0,
+      "propagation": 1.0,
+      "rule1": 15.0,
+      "rule2": 2.0
+     },
+     "new_errors": {
+      "rule2": 3.0
+     }
+    },
+    "r3-on": {
+     "gained": {
+      "appearance": 97.0
+     },
+     "labeled": {
+      "appearance": 37.0,
+      "hard": 22.0,
+      "propagation": 1.0,
+      "rule1": 15.0,
+      "rule2": 2.0
+     },
+     "new_errors": {
+      "rule2": 3.0
+     }
+    }
+   },
+   "columns": {
+    "appearance_only": {
+     "cells": 168.0,
+     "conflict": 0.0,
+     "correct": 86.0,
+     "errors": 0.0,
+     "missing": 81.0,
+     "non_target": 0.0,
+     "overlap": 1.0,
+     "phantom": 0.0,
+     "phases": 1,
+     "rate": 0.511905
+    },
+    "position_only": {
+     "cells": 168.0,
+     "conflict": 0.0,
+     "correct": 63.0,
+     "errors": 0.0,
+     "missing": 105.0,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 1,
+     "rate": 0.375
+    },
+    "r3-off": {
+     "cells": 168.0,
+     "conflict": 0.0,
+     "correct": 154.0,
+     "errors": 3.0,
+     "missing": 3.0,
+     "non_target": 0.0,
+     "overlap": 2.0,
+     "phantom": 6.0,
+     "phases": 1,
+     "rate": 0.916667
+    },
+    "r3-on": {
+     "cells": 168.0,
+     "conflict": 0.0,
+     "correct": 154.0,
+     "errors": 3.0,
+     "missing": 3.0,
+     "non_target": 0.0,
+     "overlap": 2.0,
+     "phantom": 6.0,
+     "phases": 1,
+     "rate": 0.916667
+    }
+   },
+   "phases": 1,
+   "setting": "B"
+  },
+  {
+   "asset": "studio-08",
+   "attribution": {
+    "r3-off": {
+     "gained": {
+      "appearance": 8.666667
+     },
+     "labeled": {
+      "appearance": 19.333333,
+      "hard": 69.666667,
+      "propagation": 7.0,
+      "rule1": 12.666667,
+      "rule2": 2.333333
+     },
+     "new_errors": {
+      "hard": 0.666667
+     }
+    },
+    "r3-on": {
+     "gained": {
+      "appearance": 8.666667
+     },
+     "labeled": {
+      "appearance": 19.333333,
+      "hard": 69.666667,
+      "propagation": 7.0,
+      "rule1": 12.666667,
+      "rule2": 2.333333
+     },
+     "new_errors": {
+      "hard": 0.666667
+     }
+    }
+   },
+   "columns": {
+    "appearance_only": {
+     "cells": 120.0,
+     "conflict": 0.0,
+     "correct": 62.666667,
+     "errors": 0.0,
+     "missing": 56.666667,
+     "non_target": 0.0,
+     "overlap": 0.666667,
+     "phantom": 0.0,
+     "phases": 3,
+     "rate": 0.522222
+    },
+    "position_only": {
+     "cells": 120.0,
+     "conflict": 0.666667,
+     "correct": 107.333333,
+     "errors": 0.0,
+     "missing": 11.333333,
+     "non_target": 0.0,
+     "overlap": 1.333333,
+     "phantom": 0.0,
+     "phases": 3,
+     "rate": 0.894444
+    },
+    "r3-off": {
+     "cells": 120.0,
+     "conflict": 0.666667,
+     "correct": 113.0,
+     "errors": 0.666667,
+     "missing": 2.666667,
+     "non_target": 0.0,
+     "overlap": 0.666667,
+     "phantom": 3.0,
+     "phases": 3,
+     "rate": 0.941667
+    },
+    "r3-on": {
+     "cells": 120.0,
+     "conflict": 0.666667,
+     "correct": 113.0,
+     "errors": 0.666667,
+     "missing": 2.666667,
+     "non_target": 0.0,
+     "overlap": 0.666667,
+     "phantom": 3.0,
+     "phases": 3,
+     "rate": 0.941667
+    }
+   },
+   "phases": 3,
+   "position_only_equals_previous_round": true,
+   "setting": "C"
+  },
+  {
+   "asset": "studio-01",
+   "attribution": {
+    "r3-off": {
+     "gained": {
+      "appearance": 8.0
+     },
+     "labeled": {
+      "appearance": 5.833333,
+      "hard": 6.833333,
+      "propagation": 1.166667,
+      "rule1": 2.5
+     },
+     "new_errors": {
+      "rule1": 0.833333
+     }
+    },
+    "r3-on": {
+     "gained": {
+      "appearance": 8.0
+     },
+     "labeled": {
+      "appearance": 5.833333,
+      "hard": 6.833333,
+      "propagation": 1.166667,
+      "rule1": 2.5
+     },
+     "new_errors": {
+      "rule1": 0.833333
+     }
+    }
+   },
+   "columns": {
+    "appearance_only": {
+     "cells": 26.666667,
+     "conflict": 0.0,
+     "correct": 20.0,
+     "errors": 0.833333,
+     "missing": 4.166667,
+     "non_target": 0.0,
+     "overlap": 1.666667,
+     "phantom": 0.0,
+     "phases": 6,
+     "rate": 0.75
+    },
+    "position_only": {
+     "cells": 26.666667,
+     "conflict": 0.0,
+     "correct": 9.333333,
+     "errors": 0.0,
+     "missing": 16.5,
+     "non_target": 0.0,
+     "overlap": 0.833333,
+     "phantom": 0.0,
+     "phases": 6,
+     "rate": 0.35
+    },
+    "r3-off": {
+     "cells": 26.666667,
+     "conflict": 0.0,
+     "correct": 17.333333,
+     "errors": 0.833333,
+     "missing": 7.666667,
+     "non_target": 0.0,
+     "overlap": 0.833333,
+     "phantom": 0.0,
+     "phases": 6,
+     "rate": 0.65
+    },
+    "r3-on": {
+     "cells": 26.666667,
+     "conflict": 0.0,
+     "correct": 17.333333,
+     "errors": 0.833333,
+     "missing": 7.666667,
+     "non_target": 0.0,
+     "overlap": 0.833333,
+     "phantom": 0.0,
+     "phases": 6,
+     "rate": 0.65
+    }
+   },
+   "phases": 6,
+   "position_only_equals_previous_round": true,
+   "setting": "A"
+  },
+  {
+   "B": {
+    "anchor_index": [
+     0,
+     5
+    ],
+    "anchor_pts": [
+     0.0,
+     25.0
+    ],
+    "clicks_per_minute": 14.076223,
+    "not_visible_at_anchor": [
+     0,
+     0
+    ],
+    "unusable_at_anchor": [
+     0,
+     0
+    ],
+    "usable_at_anchor": [
+     4,
+     4
+    ]
+   },
+   "asset": "studio-01",
+   "attribution": {
+    "r3-off": {
+     "gained": {
+      "appearance": 1.0
+     },
+     "labeled": {
+      "appearance": 3.0,
+      "hard": 11.0,
+      "propagation": 3.0,
+      "rule1": 2.0
+     },
+     "new_errors": {
+      "rule1": 1.0
+     }
+    },
+    "r3-on": {
+     "gained": {
+      "appearance": 1.0
+     },
+     "labeled": {
+      "appearance": 3.0,
+      "hard": 11.0,
+      "propagation": 3.0,
+      "rule1": 2.0
+     },
+     "new_errors": {
+      "rule1": 1.0
+     }
+    }
+   },
+   "columns": {
+    "appearance_only": {
+     "cells": 24.0,
+     "conflict": 0.0,
+     "correct": 16.0,
+     "errors": 1.0,
+     "missing": 5.0,
+     "non_target": 0.0,
+     "overlap": 2.0,
+     "phantom": 0.0,
+     "phases": 1,
+     "rate": 0.666667
+    },
+    "position_only": {
+     "cells": 24.0,
+     "conflict": 0.0,
+     "correct": 16.0,
+     "errors": 0.0,
+     "missing": 6.0,
+     "non_target": 0.0,
+     "overlap": 2.0,
+     "phantom": 0.0,
+     "phases": 1,
+     "rate": 0.666667
+    },
+    "r3-off": {
+     "cells": 24.0,
+     "conflict": 0.0,
+     "correct": 17.0,
+     "errors": 1.0,
+     "missing": 5.0,
+     "non_target": 0.0,
+     "overlap": 1.0,
+     "phantom": 0.0,
+     "phases": 1,
+     "rate": 0.708333
+    },
+    "r3-on": {
+     "cells": 24.0,
+     "conflict": 0.0,
+     "correct": 17.0,
+     "errors": 1.0,
+     "missing": 5.0,
+     "non_target": 0.0,
+     "overlap": 1.0,
+     "phantom": 0.0,
+     "phases": 1,
+     "rate": 0.708333
+    }
+   },
+   "phases": 1,
+   "setting": "B"
+  },
+  {
+   "asset": "studio-01",
+   "attribution": {
+    "r3-off": {
+     "gained": {
+      "appearance": 3.333333
+     },
+     "labeled": {
+      "appearance": 4.666667,
+      "hard": 13.333333,
+      "propagation": 2.666667,
+      "rule1": 2.0
+     },
+     "new_errors": {
+      "rule1": 0.666667
+     }
+    },
+    "r3-on": {
+     "gained": {
+      "appearance": 3.333333
+     },
+     "labeled": {
+      "appearance": 4.666667,
+      "hard": 13.333333,
+      "propagation": 2.666667,
+      "rule1": 2.0
+     },
+     "new_errors": {
+      "rule1": 0.666667
+     }
+    }
+   },
+   "columns": {
+    "appearance_only": {
+     "cells": 21.333333,
+     "conflict": 0.0,
+     "correct": 16.0,
+     "errors": 0.666667,
+     "missing": 3.333333,
+     "non_target": 0.0,
+     "overlap": 1.333333,
+     "phantom": 0.0,
+     "phases": 3,
+     "rate": 0.75
+    },
+    "position_only": {
+     "cells": 21.333333,
+     "conflict": 0.0,
+     "correct": 13.333333,
+     "errors": 0.0,
+     "missing": 6.666667,
+     "non_target": 0.0,
+     "overlap": 1.333333,
+     "phantom": 0.0,
+     "phases": 3,
+     "rate": 0.625
+    },
+    "r3-off": {
+     "cells": 21.333333,
+     "conflict": 0.0,
+     "correct": 16.666667,
+     "errors": 0.666667,
+     "missing": 3.333333,
+     "non_target": 0.0,
+     "overlap": 0.666667,
+     "phantom": 0.0,
+     "phases": 3,
+     "rate": 0.78125
+    },
+    "r3-on": {
+     "cells": 21.333333,
+     "conflict": 0.0,
+     "correct": 16.666667,
+     "errors": 0.666667,
+     "missing": 3.333333,
+     "non_target": 0.0,
+     "overlap": 0.666667,
+     "phantom": 0.0,
+     "phases": 3,
+     "rate": 0.78125
+    }
+   },
+   "phases": 3,
+   "position_only_equals_previous_round": true,
+   "setting": "C"
+  },
+  {
+   "asset": "studio-03",
+   "attribution": {
+    "r3-off": {
+     "gained": {
+      "appearance": 5.666667,
+      "rule1": 1.0,
+      "rule2": 3.5
+     },
+     "labeled": {
+      "appearance": 3.833333,
+      "hard": 9.666667,
+      "propagation": 1.0,
+      "rule1": 6.333333,
+      "rule2": 2.333333
+     },
+     "new_errors": {
+      "hard": 0.166667
+     }
+    },
+    "r3-on": {
+     "gained": {
+      "appearance": 5.666667,
+      "rule1": 1.0,
+      "rule2": 3.5
+     },
+     "labeled": {
+      "appearance": 3.833333,
+      "hard": 9.666667,
+      "propagation": 1.0,
+      "rule1": 6.333333,
+      "rule2": 2.333333
+     },
+     "new_errors": {
+      "hard": 0.166667
+     }
+    }
+   },
+   "columns": {
+    "appearance_only": {
+     "cells": 33.333333,
+     "conflict": 0.0,
+     "correct": 25.0,
+     "errors": 0.0,
+     "missing": 8.333333,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 6,
+     "rate": 0.75
+    },
+    "position_only": {
+     "cells": 33.333333,
+     "conflict": 0.0,
+     "correct": 13.166667,
+     "errors": 0.0,
+     "missing": 19.333333,
+     "non_target": 0.0,
+     "overlap": 0.833333,
+     "phantom": 0.0,
+     "phases": 6,
+     "rate": 0.395
+    },
+    "r3-off": {
+     "cells": 33.333333,
+     "conflict": 0.0,
+     "correct": 23.333333,
+     "errors": 0.166667,
+     "missing": 9.833333,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 6,
+     "rate": 0.7
+    },
+    "r3-on": {
+     "cells": 33.333333,
+     "conflict": 0.0,
+     "correct": 23.333333,
+     "errors": 0.166667,
+     "missing": 9.833333,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 6,
+     "rate": 0.7
+    }
+   },
+   "phases": 6,
+   "position_only_equals_previous_round": true,
+   "setting": "A"
+  },
+  {
+   "B": {
+    "anchor_index": [
+     0,
+     4
+    ],
+    "anchor_pts": [
+     0.0,
+     20.0
+    ],
+    "clicks_per_minute": 19.801719,
+    "not_visible_at_anchor": [
+     0,
+     0
+    ],
+    "unusable_at_anchor": [
+     0,
+     0
+    ],
+    "usable_at_anchor": [
+     5,
+     5
+    ]
+   },
+   "asset": "studio-03",
+   "attribution": {
+    "r3-off": {
+     "gained": {
+      "appearance": 5.0,
+      "rule2": 2.0
+     },
+     "labeled": {
+      "appearance": 5.0,
+      "hard": 13.0,
+      "propagation": 1.0,
+      "rule1": 2.0,
+      "rule2": 1.0
+     },
+     "new_errors": {}
+    },
+    "r3-on": {
+     "gained": {
+      "appearance": 5.0,
+      "rule2": 2.0
+     },
+     "labeled": {
+      "appearance": 5.0,
+      "hard": 13.0,
+      "propagation": 1.0,
+      "rule1": 2.0,
+      "rule2": 1.0
+     },
+     "new_errors": {}
+    }
+   },
+   "columns": {
+    "appearance_only": {
+     "cells": 30.0,
+     "conflict": 0.0,
+     "correct": 21.0,
+     "errors": 0.0,
+     "missing": 9.0,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 1,
+     "rate": 0.7
+    },
+    "position_only": {
+     "cells": 30.0,
+     "conflict": 0.0,
+     "correct": 14.0,
+     "errors": 0.0,
+     "missing": 15.0,
+     "non_target": 0.0,
+     "overlap": 1.0,
+     "phantom": 0.0,
+     "phases": 1,
+     "rate": 0.466667
+    },
+    "r3-off": {
+     "cells": 30.0,
+     "conflict": 0.0,
+     "correct": 21.0,
+     "errors": 0.0,
+     "missing": 8.0,
+     "non_target": 0.0,
+     "overlap": 1.0,
+     "phantom": 0.0,
+     "phases": 1,
+     "rate": 0.7
+    },
+    "r3-on": {
+     "cells": 30.0,
+     "conflict": 0.0,
+     "correct": 21.0,
+     "errors": 0.0,
+     "missing": 8.0,
+     "non_target": 0.0,
+     "overlap": 1.0,
+     "phantom": 0.0,
+     "phases": 1,
+     "rate": 0.7
+    }
+   },
+   "phases": 1,
+   "setting": "B"
+  },
+  {
+   "asset": "studio-03",
+   "attribution": {
+    "r3-off": {
+     "gained": {
+      "appearance": 1.666667,
+      "rule1": 0.666667,
+      "rule2": 3.666667
+     },
+     "labeled": {
+      "appearance": 2.666667,
+      "hard": 17.333333,
+      "propagation": 1.333333,
+      "rule1": 5.333333,
+      "rule2": 2.666667
+     },
+     "new_errors": {}
+    },
+    "r3-on": {
+     "gained": {
+      "appearance": 1.666667,
+      "rule1": 0.666667,
+      "rule2": 3.666667
+     },
+     "labeled": {
+      "appearance": 2.666667,
+      "hard": 17.333333,
+      "propagation": 1.333333,
+      "rule1": 5.333333,
+      "rule2": 2.666667
+     },
+     "new_errors": {}
+    }
+   },
+   "columns": {
+    "appearance_only": {
+     "cells": 26.666667,
+     "conflict": 0.0,
+     "correct": 20.0,
+     "errors": 0.0,
+     "missing": 6.666667,
+     "non_target": 0.0,
+     "overlap": 0.0,
+     "phantom": 0.0,
+     "phases": 3,
+     "rate": 0.75
+    },
+    "position_only": {
+     "cells": 26.666667,
+     "conflict": 0.0,
+     "correct": 15.0,
+     "errors": 0.0,
+     "missing": 11.0,
+     "non_target": 0.0,
+     "overlap": 0.666667,
+     "phantom": 0.0,
+     "phases": 3,
+     "rate": 0.5625
+    },
+    "r3-off": {
+     "cells": 26.666667,
+     "conflict": 0.0,
+     "correct": 21.0,
+     "errors": 0.0,
+     "missing": 5.333333,
+     "non_target": 0.0,
+     "overlap": 0.333333,
+     "phantom": 0.0,
+     "phases": 3,
+     "rate": 0.7875
+    },
+    "r3-on": {
+     "cells": 26.666667,
+     "conflict": 0.0,
+     "correct": 21.0,
+     "errors": 0.0,
+     "missing": 5.333333,
+     "non_target": 0.0,
+     "overlap": 0.333333,
+     "phantom": 0.0,
+     "phases": 3,
+     "rate": 0.7875
+    }
+   },
+   "phases": 3,
+   "position_only_equals_previous_round": true,
+   "setting": "C"
+  },
+  {
+   "asset": "studio-11",
+   "attribution": {
+    "r3-off": {
+     "gained": {
+      "appearance": 50.666667,
+      "rule1": 6.333333,
+      "rule2": 4.5
+     },
+     "labeled": {
+      "appearance": 55.166667,
+      "hard": 46.833333,
+      "propagation": 9.0,
+      "rule1": 26.5,
+      "rule2": 2.666667
+     },
+     "new_errors": {
+      "appearance": 0.5,
+      "rule1": 1.0,
+      "rule2": 0.166667
+     }
+    },
+    "r3-on": {
+     "gained": {
+      "appearance": 50.666667,
+      "rule1": 7.0,
+      "rule2": 4.833333,
+      "rule3": 8.833333
+     },
+     "labeled": {
+      "appearance": 55.166667,
+      "hard": 46.833333,
+      "propagation": 9.0,
+      "rule1": 29.833333,
+      "rule2": 2.833333,
+      "rule3": 8.833333
+     },
+     "new_errors": {
+      "appearance": 0.5,
+      "rule1": 0.333333,
+      "rule2": 0.166667
+     }
+    }
+   },
+   "columns": {
+    "appearance_only": {
+     "cells": 170.0,
+     "conflict": 0.0,
+     "correct": 40.0,
+     "errors": 4.166667,
+     "missing": 119.166667,
+     "non_target": 0.0,
+     "overlap": 5.833333,
+     "phantom": 0.833333,
+     "phases": 6,
+     "rate": 0.235294
+    },
+    "position_only": {
+     "cells": 170.0,
+     "conflict": 0.0,
+     "correct": 48.666667,
+     "errors": 2.666667,
+     "missing": 115.0,
+     "non_target": 0.0,
+     "overlap": 3.0,
+     "phantom": 0.666667,
+     "phases": 6,
+     "rate": 0.286275
+    },
+    "r3-off": {
+     "cells": 170.0,
+     "conflict": 0.0,
+     "correct": 110.166667,
+     "errors": 4.0,
+     "missing": 47.5,
+     "non_target": 0.0,
+     "overlap": 7.666667,
+     "phantom": 0.666667,
+     "phases": 6,
+     "rate": 0.648039
+    },
+    "r3-on": {
+     "cells": 170.0,
+     "conflict": 0.0,
+     "correct": 120.0,
+     "errors": 3.333333,
+     "missing": 37.333333,
+     "non_target": 0.0,
+     "overlap": 8.666667,
+     "phantom": 0.666667,
+     "phases": 6,
+     "rate": 0.705882
+    }
+   },
+   "phases": 6,
+   "position_only_equals_previous_round": true,
+   "setting": "A"
+  },
+  {
+   "B": {
+    "anchor_index": [
+     3,
+     7,
+     19
+    ],
+    "anchor_pts": [
+     15.007,
+     35.007,
+     95.007
+    ],
+    "clicks_per_minute": 6.308227,
+    "not_visible_at_anchor": [
+     0,
+     0,
+     0
+    ],
+    "unusable_at_anchor": [
+     0,
+     0,
+     0
+    ],
+    "usable_at_anchor": [
+     6,
+     6,
+     6
+    ]
+   },
+   "asset": "studio-11",
+   "attribution": {
+    "r3-off": {
+     "gained": {
+      "appearance": 72.0,
+      "rule1": 12.0,
+      "rule2": 7.0
+     },
+     "labeled": {
+      "appearance": 65.0,
+      "hard": 36.0,
+      "propagation": 2.0,
+      "rule1": 34.0,
+      "rule2": 4.0
+     },
+     "new_errors": {
+      "rule1": 2.0
+     }
+    },
+    "r3-on": {
+     "gained": {
+      "appearance": 72.0,
+      "rule1": 13.0,
+      "rule2": 5.0,
+      "rule3": 10.0
+     },
+     "labeled": {
+      "appearance": 65.0,
+      "hard": 36.0,
+      "propagation": 2.0,
+      "rule1": 37.0,
+      "rule2": 3.0,
+      "rule3": 8.0
+     },
+     "new_errors": {}
+    }
+   },
+   "columns": {
+    "appearance_only": {
+     "cells": 186.0,
+     "conflict": 0.0,
+     "correct": 40.0,
+     "errors": 5.0,
+     "missing": 133.0,
+     "non_target": 0.0,
+     "overlap": 7.0,
+     "phantom": 1.0,
+     "phases": 1,
+     "rate": 0.215054
+    },
+    "position_only": {
+     "cells": 186.0,
+     "conflict": 0.0,
+     "correct": 40.0,
+     "errors": 0.0,
+     "missing": 144.0,
+     "non_target": 0.0,
+     "overlap": 2.0,
+     "phantom": 0.0,
+     "phases": 1,
+     "rate": 0.215054
+    },
+    "r3-off": {
+     "cells": 186.0,
+     "conflict": 0.0,
+     "correct": 131.0,
+     "errors": 2.0,
+     "missing": 42.0,
+     "non_target": 0.0,
+     "overlap": 11.0,
+     "phantom": 0.0,
+     "phases": 1,
+     "rate": 0.704301
+    },
+    "r3-on": {
+     "cells": 186.0,
+     "conflict": 0.0,
+     "correct": 140.0,
+     "errors": 0.0,
+     "missing": 35.0,
+     "non_target": 0.0,
+     "overlap": 11.0,
+     "phantom": 0.0,
+     "phases": 1,
+     "rate": 0.752688
+    }
+   },
+   "phases": 1,
+   "setting": "B"
+  },
+  {
+   "asset": "studio-11",
+   "attribution": {
+    "r3-off": {
+     "gained": {
+      "appearance": 22.0,
+      "rule1": 2.0,
+      "rule2": 1.666667
+     },
+     "labeled": {
+      "appearance": 45.666667,
+      "hard": 91.333333,
+      "propagation": 14.666667,
+      "rule1": 24.333333,
+      "rule2": 2.0
+     },
+     "new_errors": {}
+    },
+    "r3-on": {
+     "gained": {
+      "appearance": 22.0,
+      "rule1": 2.666667,
+      "rule2": 1.666667,
+      "rule3": 4.333333
+     },
+     "labeled": {
+      "appearance": 45.666667,
+      "hard": 91.333333,
+      "propagation": 14.666667,
+      "rule1": 28.0,
+      "rule2": 2.0,
+      "rule3": 5.666667
+     },
+     "new_errors": {}
+    }
+   },
+   "columns": {
+    "appearance_only": {
+     "cells": 136.0,
+     "conflict": 0.0,
+     "correct": 32.0,
+     "errors": 3.333333,
+     "missing": 95.333333,
+     "non_target": 0.0,
+     "overlap": 4.666667,
+     "phantom": 0.666667,
+     "phases": 3,
+     "rate": 0.235294
+    },
+    "position_only": {
+     "cells": 136.0,
+     "conflict": 1.0,
+     "correct": 67.0,
+     "errors": 2.666667,
+     "missing": 61.666667,
+     "non_target": 0.0,
+     "overlap": 4.0,
+     "phantom": 0.666667,
+     "phases": 3,
+     "rate": 0.492647
+    },
+    "r3-off": {
+     "cells": 136.0,
+     "conflict": 1.0,
+     "correct": 92.666667,
+     "errors": 2.666667,
+     "missing": 33.666667,
+     "non_target": 0.0,
+     "overlap": 6.333333,
+     "phantom": 0.666667,
+     "phases": 3,
+     "rate": 0.681373
+    },
+    "r3-on": {
+     "cells": 136.0,
+     "conflict": 1.0,
+     "correct": 97.666667,
+     "errors": 2.666667,
+     "missing": 28.0,
+     "non_target": 0.0,
+     "overlap": 7.0,
+     "phantom": 0.666667,
+     "phases": 3,
+     "rate": 0.718137
+    }
+   },
+   "phases": 3,
+   "position_only_equals_previous_round": true,
+   "setting": "C"
+  }
+ ],
+ "verdict": {
+  "overall": "不通过",
+  "passing_variants": [],
+  "per_variant": {
+   "r3-off": {
+    "failing_assets": [
+     "studio-06",
+     "studio-10",
+     "studio-08",
+     "studio-01",
+     "studio-03",
+     "studio-11"
+    ],
+    "pass": false,
+    "predictions": [
+     {
+      "asset": "studio-05",
+      "hit": true,
+      "op": ">=",
+      "rate": 1.0,
+      "value": 0.92
+     },
+     {
+      "asset": "case1",
+      "hit": true,
+      "op": ">=",
+      "rate": 1.0,
+      "value": 0.92
+     },
+     {
+      "asset": "case3",
+      "hit": true,
+      "op": ">=",
+      "rate": 0.933333,
+      "value": 0.92
+     },
+     {
+      "asset": "studio-08",
+      "hit": false,
+      "op": ">=",
+      "rate": 0.916667,
+      "value": 0.92
+     },
+     {
+      "asset": "studio-10",
+      "hit": false,
+      "op": "between",
+      "rate": 0.970588,
+      "value": [
+       0.7,
+       0.8
+      ]
+     },
+     {
+      "asset": "studio-06",
+      "hit": true,
+      "op": "between",
+      "rate": 0.732456,
+      "value": [
+       0.7,
+       0.8
+      ]
+     },
+     {
+      "asset": "studio-11",
+      "hit": false,
+      "op": "<",
+      "rate": 0.704301,
+      "value": 0.7
+     },
+     {
+      "asset": "studio-01",
+      "hit": true,
+      "op": "<",
+      "rate": 0.708333,
+      "value": 0.85
+     },
+     {
+      "asset": "studio-03",
+      "hit": true,
+      "op": "<",
+      "rate": 0.7,
+      "value": 0.85
+     }
+    ]
+   },
+   "r3-on": {
+    "failing_assets": [
+     "studio-06",
+     "studio-10",
+     "studio-08",
+     "studio-01",
+     "studio-03",
+     "studio-11"
+    ],
+    "pass": false,
+    "predictions": [
+     {
+      "asset": "studio-05",
+      "hit": true,
+      "op": ">=",
+      "rate": 1.0,
+      "value": 0.92
+     },
+     {
+      "asset": "case1",
+      "hit": true,
+      "op": ">=",
+      "rate": 1.0,
+      "value": 0.92
+     },
+     {
+      "asset": "case3",
+      "hit": true,
+      "op": ">=",
+      "rate": 0.933333,
+      "value": 0.92
+     },
+     {
+      "asset": "studio-08",
+      "hit": false,
+      "op": ">=",
+      "rate": 0.916667,
+      "value": 0.92
+     },
+     {
+      "asset": "studio-10",
+      "hit": false,
+      "op": "between",
+      "rate": 0.970588,
+      "value": [
+       0.7,
+       0.8
+      ]
+     },
+     {
+      "asset": "studio-06",
+      "hit": true,
+      "op": "between",
+      "rate": 0.763158,
+      "value": [
+       0.7,
+       0.8
+      ]
+     },
+     {
+      "asset": "studio-11",
+      "hit": false,
+      "op": "<",
+      "rate": 0.752688,
+      "value": 0.7
+     },
+     {
+      "asset": "studio-01",
+      "hit": true,
+      "op": "<",
+      "rate": 0.708333,
+      "value": 0.85
+     },
+     {
+      "asset": "studio-03",
+      "hit": true,
+      "op": "<",
+      "rate": 0.7,
+      "value": 0.85
+     }
+    ]
+   }
+  }
+ }
+}

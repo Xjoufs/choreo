@@ -4,17 +4,19 @@ import {
   STUDIO_COLORS,
   STUDIO_RADIUS,
   STUDIO_SPACE,
+  STUDIO_TYPE,
 } from "../../constants/theme";
 import type { GuidedProjectPhase } from "../../workflow/guidedProjectFlow";
+import { tx, txMark } from "../../i18n/tx";
 
 interface WorkflowProgressProps {
   phase: GuidedProjectPhase;
 }
 
 const STEPS: Array<{ phase: GuidedProjectPhase; label: string }> = [
-  { phase: "video", label: "视频" },
-  { phase: "analysis", label: "分析" },
-  { phase: "review", label: "复核" },
+  { phase: "video", label: txMark("视频") },
+  { phase: "analysis", label: txMark("识别") },
+  { phase: "review", label: txMark("检查") },
 ];
 
 export default function WorkflowProgress({ phase }: WorkflowProgressProps) {
@@ -23,12 +25,12 @@ export default function WorkflowProgress({ phase }: WorkflowProgressProps) {
   return (
     <View
       accessibilityRole="progressbar"
-      accessibilityLabel="项目进度"
+      accessibilityLabel={tx("项目进度")}
       accessibilityValue={{
         min: 1,
         max: 3,
         now: currentIndex + 1,
-        text: `第 ${currentIndex + 1} 步，共 3 步：${STEPS[currentIndex].label}`,
+        text: tx("第 {0} 步，共 3 步：{1}", currentIndex + 1, tx(STEPS[currentIndex].label)),
       }}
       style={styles.container}
     >
@@ -40,20 +42,22 @@ export default function WorkflowProgress({ phase }: WorkflowProgressProps) {
             <View
               style={[
                 styles.marker,
-                (isCurrent || isComplete) && styles.markerActive,
+                isComplete && styles.markerDone,
+                isCurrent && styles.markerActive,
               ]}
             >
               <Text
                 style={[
                   styles.markerText,
-                  (isCurrent || isComplete) && styles.markerTextActive,
+                  isComplete && styles.markerTextDone,
+                  isCurrent && styles.markerTextActive,
                 ]}
               >
-                {index + 1}
+                {isComplete ? "✓" : index + 1}
               </Text>
             </View>
             <Text style={[styles.label, isCurrent && styles.labelActive]}>
-              {step.label}
+              {tx(step.label)}
             </Text>
             {index < STEPS.length - 1 ? (
               <View style={[styles.line, isComplete && styles.lineActive]} />
@@ -83,8 +87,8 @@ const styles = StyleSheet.create({
     gap: STUDIO_SPACE.xs,
   },
   marker: {
-    width: 24,
-    height: 24,
+    width: 20,
+    height: 20,
     borderRadius: STUDIO_RADIUS.control,
     alignItems: "center",
     justifyContent: "center",
@@ -92,13 +96,17 @@ const styles = StyleSheet.create({
     borderColor: STUDIO_COLORS.hairline,
     backgroundColor: STUDIO_COLORS.raised,
   },
+  // 这是进度，不是按钮：走过的步骤只留一个描边的小勾，只有当前这一步是实心的。
+  // 以前三步都是实心蓝圆，和页面上的按钮一个样，点了却没反应（2026-11 盲审）。
+  markerDone: { borderColor: STUDIO_COLORS.accentLine, backgroundColor: "transparent" },
+  markerTextDone: { color: STUDIO_COLORS.accent },
   markerActive: {
     borderColor: STUDIO_COLORS.accent,
     backgroundColor: STUDIO_COLORS.accentFill,
   },
   markerText: {
     color: STUDIO_COLORS.muted,
-    fontSize: 11,
+    fontSize: STUDIO_TYPE.caption,
     fontWeight: "800",
   },
   markerTextActive: {

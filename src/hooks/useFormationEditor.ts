@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, type RefObject } from "react";
-import { Platform, View } from "react-native";
+import { Platform, type ViewInstance } from "react-native";
 
 import type { Formation, FormationDancer } from "../types/formation";
 import type { StageLayout } from "../utils/stageCoords";
 import { nativePagePointToNormalizedStage } from "../utils/stageCoords";
 import { applyDancerDepthLayer, type DancerDepthLayer } from "../utils/depthUncertainty";
 import { useChoreography } from "../state/useChoreography";
+import { tx } from "../i18n/tx";
 
 /* ─── Hook ────────────────────────────────────────────── */
 
@@ -21,7 +22,7 @@ import { useChoreography } from "../state/useChoreography";
  * - 屏幕坐标 → viewBox 坐标转换
  */
 export function useFormationEditor(
-  stageRef: RefObject<View | HTMLDivElement | null>,
+  stageRef: RefObject<ViewInstance | HTMLDivElement | null>,
   shortcuts?: { onUndo?: () => void; onRedo?: () => void },
 ) {
   const { state, dispatch } = useChoreography();
@@ -52,7 +53,7 @@ export function useFormationEditor(
     (name?: string) => {
       const formation: Formation = {
         formationId: generateFormationId(),
-        name: (typeof name === 'string' && name.trim()) ? name.trim() : `队形 ${formations.length + 1}`,
+        name: (typeof name === 'string' && name.trim()) ? name.trim() : tx("队形 {0}", formations.length + 1),
         videoTime: 0,
         dancers: [],
         isAIGenerated: false,
@@ -68,6 +69,34 @@ export function useFormationEditor(
     [dispatch, generateFormationId, formations.length],
   );
 
+  /* ── 下一个要加的舞者 ────────────────────────────────── */
+
+  // 项目里已经有的舞者（编号 → 名字 / 颜色）。当前队形缺谁就先补谁，都齐了才新建编号。
+  const ordered = [...formations].sort((a, b) => a.videoTime - b.videoTime);
+  const selectedIndex = ordered.findIndex((f) => f.formationId === selectedFormationId);
+  const knownDancers = new Map<number, FormationDancer>();
+  // 离当前队形近的优先：名字是按队形存的，取最近一次出现的写法。
+  [...ordered]
+    .sort((a, b) => Math.abs(ordered.indexOf(a) - selectedIndex) - Math.abs(ordered.indexOf(b) - selectedIndex))
+    // "?"位（没认出来的人）不是项目里的舞者：它的 id 只属于它那一张卡（审查第 1 轮必须改 2）。
+    .forEach((f) => f.dancers.forEach((d) => { if (!d.unidentified && !knownDancers.has(d.id)) knownDancers.set(d.id, d); }));
+  const presentIds = new Set(selectedFormation?.dancers.filter((d) => !d.unidentified).map((d) => d.id));
+  const missingId = [...knownDancers.keys()].filter((id) => !presentIds.has(id)).sort((a, b) => a - b)[0];
+  // 新编号取最小的空号：1 号被删掉以后，新来的人补 1 号，而不是接在最大编号后面。
+  let newId = 1;
+  while (knownDancers.has(newId)) newId += 1;
+  const missing = missingId === undefined ? undefined : knownDancers.get(missingId)!;
+  const nextDancer: Pick<FormationDancer, "id" | "name" | "color"> = missing
+    ? { id: missing.id, name: missing.name, ...(missing.color ? { color: missing.color } : {}) }
+    : { id: newId, name: String(newId) };
+
+  // 空队形“带入全部舞者”的来源：时间上的上一个队形，没有就用下一个。
+  const sourceFormation = [ordered[selectedIndex - 1], ordered[selectedIndex + 1]]
+    .find((f) => f && f.dancers.length > 0);
+  const adjacentSource = selectedIndex >= 0 && sourceFormation
+    ? { formation: sourceFormation, relation: sourceFormation === ordered[selectedIndex - 1] ? "previous" as const : "next" as const }
+    : null;
+
   /* ── 在舞台空白处添加舞者 ────────────────────────────── */
 
   const addDancer = useCallback(
@@ -76,17 +105,9 @@ export function useFormationEditor(
       if (!Number.isFinite(nx) || !Number.isFinite(ny)) return;
       if (nx < 0 || nx > 1 || ny < 0 || ny > 1) return;
 
-      // 计算全局唯一舞者 ID
-      const maxId = formations.reduce(
-        (max, f) => Math.max(max, ...f.dancers.map((d) => d.id)),
-        0,
-      );
-      const newId = maxId + 1;
-
       // 归一化 (0–1) → viewBox (0–100)
       const newDancer: FormationDancer = {
-        id: newId,
-        name: String(newId),
+        ...nextDancer,
         x: Math.round(nx * 100 * 100) / 100,
         y: Math.round(ny * 100 * 100) / 100,
       };
@@ -97,8 +118,24 @@ export function useFormationEditor(
         payload: { formationId: selectedFormationId, dancers: updatedDancers },
       });
     },
-    [selectedFormationId, selectedFormation, formations, dispatch],
+    [selectedFormationId, selectedFormation, nextDancer, dispatch],
   );
+
+  /* ── 把相邻队形的舞者带进当前队形 ─────────────────────── */
+
+  const addDancersFromAdjacent = useCallback(() => {
+    if (!selectedFormationId || !selectedFormation || !adjacentSource) return;
+    const present = new Set(selectedFormation.dancers.map((d) => d.id));
+    // 不带"?"位：它是那一张卡那一刻没认出来的人，搬到别的卡上就成了凭空的人（审查第 1 轮必须改 2）。
+    const incoming = adjacentSource.formation.dancers
+      .filter((d) => !d.unidentified && !present.has(d.id))
+      .map((d) => ({ ...d }));
+    if (!incoming.length) return;
+    dispatch({
+      type: "UPDATE_FORMATION_DANCERS",
+      payload: { formationId: selectedFormationId, dancers: [...selectedFormation.dancers, ...incoming] },
+    });
+  }, [selectedFormationId, selectedFormation, adjacentSource, dispatch]);
 
   /* ── 拖动舞者 ────────────────────────────────────────── */
 
@@ -150,14 +187,7 @@ export function useFormationEditor(
     (dancerId: number, name: string) => {
       if (!selectedFormationId || !selectedFormation) return;
 
-      const trimmed = name.trim();
-      const updatedDancers = selectedFormation.dancers.map((d) =>
-        d.id === dancerId ? { ...d, name: trimmed || String(d.id) } : d,
-      );
-      dispatch({
-        type: "UPDATE_FORMATION_DANCERS",
-        payload: { formationId: selectedFormationId, dancers: updatedDancers },
-      });
+      dispatch({ type: "RENAME_DANCER", payload: { dancerId, name } });
     },
     [selectedFormationId, selectedFormation, dispatch],
   );
@@ -248,7 +278,11 @@ export function useFormationEditor(
    * 将客户端视口坐标（clientX/clientY）映射到 viewBox (0–100) 空间。
    *
    * Web：使用 getBoundingClientRect（document-relative → viewport-relative 一致）。
-   * Native：降级使用 measureInWindow + screenToStage。
+   * Native：用触点相对舞台的 locationX/Y；没有时退回 measureInWindow 量到的位置。
+   *
+   * 按 Platform.OS 分，不能按“有没有 getBoundingClientRect”分：RN 0.82 起（Expo SDK 58 = RN 0.88）
+   * 原生视图的 ref 也有 getBoundingClientRect，而原生触摸事件没有 clientX、全局 window 没有 scrollX，
+   * 走网页分支会算出 NaN、每一下触摸都被当成落在舞台外面，舞者一个都拖不动。
    */
   const screenToViewBox = useCallback(
     (
@@ -261,7 +295,7 @@ export function useFormationEditor(
       const el = stageRef.current;
 
       // Web: getBoundingClientRect
-      if (el && typeof (el as any).getBoundingClientRect === 'function') {
+      if (Platform.OS === 'web' && el && typeof (el as any).getBoundingClientRect === 'function') {
         const rect = (el as any).getBoundingClientRect() as DOMRect;
         if (rect.width <= 0 || rect.height <= 0) return null;
 
@@ -339,7 +373,19 @@ export function useFormationEditor(
 
   /* ── API ──────────────────────────────────────────────── */
 
+  /** 对调两个编号的站位：只此队形，或从此队形起往后的所有队形。编号、名字、颜色不动。 */
+  const swapDancers = useCallback((a: number, b: number, scope: "formation" | "fromHere") => {
+    if (!selectedFormation) return;
+    dispatch({
+      type: "SWAP_DANCERS_FROM",
+      payload: scope === "formation"
+        ? { time: selectedFormation.videoTime, a, b, formationId: selectedFormation.formationId }
+        : { time: selectedFormation.videoTime, a, b },
+    });
+  }, [dispatch, selectedFormation]);
+
   return {
+    swapDancers,
     /** 当前选中的 Formation 对象，无选中时 null */
     selectedFormation,
     /** 当前选中的 formationId */
@@ -361,6 +407,11 @@ export function useFormationEditor(
     addFormation,
     /** 在舞台空白处添加舞者 */
     addDancer,
+    /** 下一次添加会放下的舞者：先补当前队形缺的已有编号，都齐了才是新编号 */
+    nextDancer,
+    /** 可以整队带入的相邻队形（上一个优先），没有时 null */
+    adjacentSource,
+    addDancersFromAdjacent,
     /** 拖动舞者到新位置 */
     moveDancer,
     updateDancers,

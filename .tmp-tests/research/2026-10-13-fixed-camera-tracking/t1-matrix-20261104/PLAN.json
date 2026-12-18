@@ -1,0 +1,217 @@
+{
+  "schema": "choreostage-t1-matrix-plan-v1",
+  "status": "INPUTS_FROZEN",
+  "created_at": "2026-11-04",
+  "protocol": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\T1_PROTOCOL.json",
+  "protocol_sha256": "b2ba1304349911c94d52b931c72ba8797e1bbb9ba76fccf3cbc4ceb0992340d0",
+  "scorer": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\sparse_metrics.py",
+  "scorer_sha256": "0e9e81721aa10dfc8d14aed10d0902a1bb924c237a580c8a79395cfecbc5e7dd",
+  "assets": [
+    {
+      "asset_id": "studio-05",
+      "partition": "development",
+      "truth_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\ground-truth\\studio-05.truth-10hz.frozen.json",
+      "truth_sha256": "b37e194fed434e7b5c473151c2855128a3a178de2343b2d64661653fd96a3617",
+      "truth_kind": "dense-10hz-frozen (sparse derived at scoring time)",
+      "truth_registry_key": "studio-05",
+      "source_sha256": "78b4d4f978d579a2a6153b59a81af6950a11cf30a4d0b7734850a28285c22cf5",
+      "image_size": [
+        2560,
+        1440
+      ],
+      "bundle_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\studio-05-pilot\\BUNDLE.json",
+      "bundle_sha256": "094d2b4baaba63e0f85032a4bb0708fad6c3b0204c9d2561940404d67c13d83b",
+      "setup_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\controls\\studio-05-setup.json",
+      "setup_sha256": "847a377facf3384b6370f89741b28e73887d7997d307268af87d0adc1f4796f3",
+      "setup_note": "copied byte-for-byte from formal-baseline-20261017/controls (user setup selections)",
+      "schedule_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\controls\\studio-05-schedule.json",
+      "schedule_sha256": "a76ca6e01fe591ad690b66c669c0810bcdf48bbf3b7418d6189a65119d4a5373",
+      "schedule_frames": 106,
+      "reuse": {
+        "detections_dir": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\formal-baseline-20261017\\detections",
+        "features_dir": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\formal-baseline-20261017\\features",
+        "predictions_dir": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\formal-baseline-20261017\\predictions",
+        "signals_dir": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\formal-baseline-20261017\\signals",
+        "note": "ROI-off predictions and frozen review signals of formal-baseline-20261017 are reused unchanged; only the T1 sparse scoring is new"
+      }
+    },
+    {
+      "asset_id": "studio-10",
+      "partition": "development",
+      "truth_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\ground-truth\\studio-10.identity-truth.sparse.json",
+      "truth_sha256": "29441a265e657a445d3e1ec39fa40a5af040bcfb909cae58797701c4af63493d",
+      "truth_kind": "sparse-identity-truth-v1",
+      "truth_registry_key": "studio-10.sparse",
+      "source_sha256": "bb12049d388657dc87f17a2e1066dc8ace8bb3916c2cec601a37ca1a80cdcfdb",
+      "image_size": [
+        1920,
+        1080
+      ],
+      "bundle_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\studio-10-pilot\\BUNDLE.json",
+      "bundle_sha256": "03a27e6d161d70aa3cdadc53a39ee5ab8a05042041049e079a6337e7ce029f91",
+      "setup_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\controls\\studio-10-setup.json",
+      "setup_sha256": "2800c479631726bd0df84441e7425f877b809080ee5ca3f9b507feeccdb01f24",
+      "setup_note": "copied byte-for-byte from formal-baseline-20261017/controls (user setup selections)",
+      "schedule_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\controls\\studio-10-schedule.json",
+      "schedule_sha256": "40a65c2d1f37aecb06704d30e8366556f38fa850925c8578265d6a54d05bd777",
+      "schedule_frames": 1789,
+      "reuse": {
+        "detections_dir": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\formal-baseline-20261017\\detections",
+        "features_dir": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\formal-baseline-20261017\\features",
+        "predictions_dir": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\formal-baseline-20261017\\predictions",
+        "signals_dir": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\formal-baseline-20261017\\signals",
+        "note": "ROI-off predictions and frozen review signals of formal-baseline-20261017 are reused unchanged; only the T1 sparse scoring is new"
+      }
+    },
+    {
+      "asset_id": "studio-06",
+      "partition": "development",
+      "truth_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\ground-truth\\studio-06.identity-truth.sparse.json",
+      "truth_sha256": "6084b3196f9d49b423323a3bd11be12b722bc61974820a8d86714786c11c0f8c",
+      "truth_kind": "sparse-identity-truth-v1",
+      "truth_registry_key": "studio-06",
+      "source_sha256": "fc7f661cab1a6d43092321c960518db1b0e4963d7c9691a02f4165ea29911308",
+      "image_size": [
+        1920,
+        1080
+      ],
+      "bundle_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\studio-06-pilot\\BUNDLE.json",
+      "bundle_sha256": "c2dcc9fcd80beef461c104b0a12b47c053077fd7cee837e8df520df82a70c7e1",
+      "setup_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\controls\\studio-06-setup.json",
+      "setup_sha256": "60bbd672dc354080c2c6cc46d3381fa1d03f1503dfa3de2b6d88ec568a964cd4",
+      "setup_note": "derived from frozen sparse truth + bundle detections; primary checkpoint 0.0 s; unseeded []",
+      "schedule_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\controls\\studio-06-schedule.json",
+      "schedule_sha256": "ccb90a46c194ac2bead8cf4c6694d8b6718cf6a0dfee73d95d746714adc2d7c1",
+      "schedule_frames": 1990,
+      "reuse": null
+    },
+    {
+      "asset_id": "studio-08",
+      "partition": "developmentLowResolution",
+      "truth_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\ground-truth\\studio-08.identity-truth.sparse.json",
+      "truth_sha256": "f4418fbfd968df7cba7861a3102a3d42d28af4c80fb01e9fb6c217506ecf806a",
+      "truth_kind": "sparse-identity-truth-v1",
+      "truth_registry_key": "studio-08",
+      "source_sha256": "6df74a779dbd8328a72e6c6dee7a709f642997514d67f5e9033fe1a888e8ef4b",
+      "image_size": [
+        640,
+        360
+      ],
+      "bundle_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\studio-08-pilot\\BUNDLE.json",
+      "bundle_sha256": "2e2bb3c69a9498769eaea949610598b7d747e446ef8223368d375f2e6042e92d",
+      "setup_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\controls\\studio-08-setup.json",
+      "setup_sha256": "a5fda80e2d469ed7b67a6840f3cd15f2ec3e592a493071b01a6ae393b8c50b88",
+      "setup_note": "derived from frozen sparse truth + bundle detections; primary checkpoint 20.0 s; unseeded []",
+      "schedule_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\controls\\studio-08-schedule.json",
+      "schedule_sha256": "e40611f6daa5916cd1c13ca294c83573fc377ce5568ae45df0a6dc2e707cf8f4",
+      "schedule_frames": 2178,
+      "reuse": null
+    },
+    {
+      "asset_id": "case1",
+      "partition": "development",
+      "truth_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\ground-truth\\case1.identity-truth.sparse.json",
+      "truth_sha256": "3f57541ed48e3ff8e4f692a910529be36a91229c21d708934eee1f3ab15f74b6",
+      "truth_kind": "sparse-identity-truth-v1",
+      "truth_registry_key": "case1",
+      "source_sha256": "bac59af3758ebd89c5be36a08d50365b88cd877d486e29ae722674e72641a687",
+      "image_size": [
+        1920,
+        1080
+      ],
+      "bundle_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\case1-pilot\\BUNDLE.json",
+      "bundle_sha256": "831a89013cca71592a7ef1e43b84629d603c97e2eb21d138d299ea239135f5a6",
+      "setup_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\controls\\case1-setup.json",
+      "setup_sha256": "c8301c9e98933ed4ff11333cdadcca37997830b9fb17b698324f3f7b5b7dc8e7",
+      "setup_note": "derived from frozen sparse truth + bundle detections; primary checkpoint 0.0 s; unseeded []",
+      "schedule_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\controls\\case1-schedule.json",
+      "schedule_sha256": "60efeea7bdf7c74ed88594ad7a65e65ec667f040f68befad4ee1a7ea45c5b347",
+      "schedule_frames": 63,
+      "reuse": null
+    },
+    {
+      "asset_id": "case3",
+      "partition": "development",
+      "truth_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\ground-truth\\case3.identity-truth.sparse.json",
+      "truth_sha256": "4697efb77a85f4bedaa65a90089ba467bda22cc4c967e66618d1146e1068a4e1",
+      "truth_kind": "sparse-identity-truth-v1",
+      "truth_registry_key": "case3",
+      "source_sha256": "aef6129c11e33d8fa65b86b81b54634ba20a29b668254e59e53ab0aeed1df398",
+      "image_size": [
+        1920,
+        1080
+      ],
+      "bundle_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\case3-pilot\\BUNDLE.json",
+      "bundle_sha256": "9d0078641d2cb1b2832faf5e6145127b9257cc676cf51ac95bcb7f76a3ab7f6d",
+      "setup_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\controls\\case3-setup.json",
+      "setup_sha256": "aeed79b0d9b44121523b417067a3243aa9197f8ccbef095ee49a16f5a11afb63",
+      "setup_note": "derived from frozen sparse truth + bundle detections; primary checkpoint 5.0 s; unseeded []",
+      "schedule_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\controls\\case3-schedule.json",
+      "schedule_sha256": "537273fd16bddfc13a2d748caa6c8d3c7483dec520e8d4e6cc3f5b341a542594",
+      "schedule_frames": 114,
+      "reuse": null
+    }
+  ],
+  "trackers": [
+    "bytetrack",
+    "ocsort",
+    "botsort",
+    "deepocsort"
+  ],
+  "resolutions": [
+    640,
+    960,
+    1280
+  ],
+  "detection_hz": [
+    10,
+    15
+  ],
+  "roi_modes": [
+    "off"
+  ],
+  "roi_on_note": "ROI-on needs a user-drawn stage polygon per video; only studio-05/10 have one (roi-on-20261018). Worst-video selection must compare every configuration on every development video, so ROI-on is out of this matrix.",
+  "selection_rule": "worst-video on the development split by unflagged_identity_errors, then identity_error_checkpoints; studio-08 (developmentLowResolution) is reported only",
+  "review_budget": {
+    "average_items_per_minute_max": 3,
+    "any_60s_window_items_max": 6
+  },
+  "pins": {
+    "policy_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\SUITE_POLICY.json",
+    "policy_sha256": "44d64eb26a81c46a0cb182c652d89cf114391daffc5ac5ae9b0dc44f1ca13ded",
+    "policy_code_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\policy.py",
+    "policy_code_sha256": "2642f21753106bc43a45c770cf8c079a2900d314359aae07b75820b500d67343",
+    "config_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\observations.config.json",
+    "config_sha256": "c8cca8bf8459eb11954293aee989f97c36565f9eb6091af5cf9fe94045a4dd85",
+    "raw_observations_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\raw-observations.py",
+    "raw_observations_sha256": "158a910a49effc4f0fd9839950380e204f496a33e2d0299ddea2082cc0b31d23",
+    "weights_path": "C:\\Users\\zhou_\\.codex\\worktrees\\2842\\Visualizing Dance Choreography\\.tmp-tests\\ten-hour-evaluation-20261007\\yolo-runtime\\yolo26s-pose.github.pt",
+    "loader_path": "C:\\Users\\zhou_\\.codex\\worktrees\\51e2\\Visualizing Dance Choreography\\.tmp-tests\\mainline-20261007\\reid-runtime\\infer_embeddings.py",
+    "crop_module_path": "C:\\Users\\zhou_\\.codex\\worktrees\\2842\\Visualizing Dance Choreography\\.tmp-tests\\ten-hour-evaluation-20261007\\identity-runtime\\body-crop-runtime\\body-crop.mjs",
+    "detector_python_wsl": "/mnt/c/Users/zhou_/.codex/worktrees/2842/Visualizing Dance Choreography/.tmp-tests/ten-hour-evaluation-20261007/model-runtime/venv/bin/python",
+    "tracker_python_wsl": "/mnt/c/Users/zhou_/Documents/Visualizing Dance Choreography/.tmp-tests/research/2026-10-13-fixed-camera-tracking/runtime/boxmot-venv/bin/python",
+    "features_python_windows": "C:\\Users\\zhou_\\.codex\\worktrees\\51e2\\Visualizing Dance Choreography\\.tmp-tests\\mainline-20261007\\reid-runtime\\.venv\\Scripts\\python.exe",
+    "wsl_distro": "Ubuntu-24.04",
+    "research_command_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\research-command.mjs",
+    "research_command_sha256": "429e0f947d00525bb670def5de5fcf53596cc59840b1f818990b440cb53568c8"
+  },
+  "runner_lock": {
+    "baseline_detector.py": "edc1b68347f6565c57ce83bbdf02de85304e2cdd21892fad1fb45fb6bb796424",
+    "baseline_runner.py": "e7cb47c45f31d154b7319750edb2461a1b0f628c46df7d33f3426270623612ea",
+    "body_geometry.mjs": "f0cc59b9168e28abc4f008319fc98d51f57de10cb7bda5a1871db01bf852ac1e",
+    "freeze_review_signals.py": "376dc7bea72e16925b92cf16785e0ba4330f89538ad4172f99db760fb6a1f1d6"
+  },
+  "unseeded_rows_policy": "tracks without a dancer_id (unseeded_predictions) are scored as persons with dancer_id null; a null box covering a truth point is MISSING (counted separately as missing_with_unnumbered_box), not an identity_error — user decision 2026-11-04 (按漏检算)",
+  "revisions": [
+    {
+      "at": "2026-11-04T23:30:39+0900",
+      "what": "scorer rule: unnumbered box covering a truth point = missing (was identity_error wrong=null)",
+      "why": "with raw causal trackers every seeded track breaks within 10-45 s on studio-10, so 120-150 of 185 checkpoints were null-box \"errors\"; a lost number is not a wrong number; the primary metric targets silent wrong numbers",
+      "decided_by": "user, 2026-11-04, answer 按漏检算",
+      "results_seen_before_decision": "ROI-off scores of studio-05 (24), studio-10 (24) and case1-640 (8) under the old rule; no validation data read",
+      "scorer_sha256_before": "65e4e4ba4df9a2312d90a9a9d35642404dd2e4e00fd98596791bcb8f25c4b966",
+      "scorer_sha256_after": "0e9e81721aa10dfc8d14aed10d0902a1bb924c237a580c8a79395cfecbc5e7dd",
+      "also_added": "metric missing_with_unnumbered_box_checkpoints; report column review_coverage_fraction (report only)"
+    }
+  ]
+}

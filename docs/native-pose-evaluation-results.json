@@ -7,6 +7,6 @@
   "decision": {
     "status": "insufficient-evidence",
     "selectedEngine": null,
-    "reason": "Both engines require complete paired results for all ten external videos and a physical iOS device run."
+    "reason": "Core ML needs complete results for all ten external videos from a physical iPhone run; Apple Vision results are needed only if Core ML misses a threshold."
   }
 }

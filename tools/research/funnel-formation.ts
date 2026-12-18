@@ -148,7 +148,7 @@ export async function analyzeFormation({ archivePath, response, input, outDir }:
   const cameraFrames = camera.cameraReferenceFrames(frames).sort((a: Json, b: Json) => a.timestamp - b.timestamp);
   const tracked = pipeline.buildTrackedFrames({ frames: cameraFrames, expectedPeople: input.expectedPeople,
     sampleFps: input.sampleFps, calibration: options.calibration, useNativeTargets: input.targetPoints !== undefined,
-    requireStrictEvidence: strict, honorFrameReview: input.engine === "yolo26-pose" || strict });
+    requireStrictEvidence: strict, honorFrameReview: input.engine === "coreml-pose" || strict });
   const counts: Record<string, number> = {};
   const drops: Json[] = [];
   for (const frame of cameraFrames) for (const person of frame.persons) {
@@ -207,7 +207,7 @@ export async function selfTestFormation(archivePath: string) {
   const frames = Array.from({ length: 10 }, (_, i) => ({ timestamp: i * .5,
     imageSize: { width: 100, height: 100 }, persons: [person(1, 20), person(2, 50), person(3, 80)],
     identityBreaks: [], identityNeedsReview: false, needsReview: false }));
-  const input = { expectedPeople: 3, sampleFps: 2, maxFormations: 16, minStableSeconds: 1.5, engine: "yolo26-pose",
+  const input = { expectedPeople: 3, sampleFps: 2, maxFormations: 16, minStableSeconds: 1.5, engine: "coreml-pose",
     targetPoints: [{ x: .2, y: .8 }, { x: .5, y: .8 }, { x: .8, y: .8 }] };
   const full = await analyzeFormation({ archivePath, response: { frames }, input });
   assert.equal(full.baseline.formationCount, 1);

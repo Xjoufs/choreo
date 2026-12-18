@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {authorizeCase,authorizePath} from './funnel-policy.ts';
-import {scoreResearchBoundaries,pickCandidate} from '../../src/analysis/v2/researchBoundaryScoring.ts';
+import {scoreResearchBoundaries,pickCandidate} from './analysis-v2/researchBoundaryScoring.ts';
 
 const args=process.argv.slice(2);
 if(args.some(a=>a.startsWith('--sealed')))throw Error('Sealed data forbidden');
@@ -124,6 +124,6 @@ for(const cfg of ordered)rows.push([cfg.mode,cfg.family,cfg.linkDistance,cfg.sca
   return [m.combined.f1??'N/A',m.formationCountSignedError,m.combined.falsePositive,m.combined.falseNegative,m.structuralShortGT.length];})]);
 fs.writeFileSync(path.join(out,'ALL_COMBINATIONS.csv'),'\uFEFF'+rows.map(row=>row.join(',')).join('\n')+'\n');
 write('EVALUATION_RUN.json',{command:[process.execPath,...process.argv.slice(1)],exitCode:0,evaluationPath,configSHA256:replay.configSHA256,
-  codeSHA256:Object.fromEntries(['tools/research/evaluate-roi-drift.ts','src/analysis/v2/researchBoundaryScoring.ts'].map(p=>[path.resolve(p),hash(p)])),
+  codeSHA256:Object.fromEntries(['tools/research/evaluate-roi-drift.ts','tools/research/analysis-v2/researchBoundaryScoring.ts'].map(p=>[path.resolve(p),hash(p)])),
   inputs:[{path:resultsPath,sha256:hash(resultsPath)},...cases.map(c=>({path:c.gt.path,sha256:c.gt.sha256}))]});
 console.log(JSON.stringify({event:'EVALUATION_COMPLETE',evaluationPath,candidateId:pooled.chosenCandidateId,exitCode:0}));

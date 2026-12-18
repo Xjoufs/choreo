@@ -1,0 +1,195 @@
+{
+ "schema": "choreostage-anchor-sim-plan-v1",
+ "written_at": "2026-11-08T21:54:15+0900",
+ "written_before_running": true,
+ "question": "用户每隔 Δ 秒在画面上点一次 K 个人，机器只靠轨迹和位置续接把中间接起来，能接对多少",
+ "not_t1": "不是 T1 排名；不改 T1_PROTOCOL.json，不动锁定代码；T1 验证失败原样记录。检测与特征不重跑，封存集不读。",
+ "validation_note": "用户本轮明确要求九段含 studio-01 / 03 / 11（验证集已于 2026-11-08 读过一次且 T1 未通过）。本模拟不用于 T1 的任何选择或调参，结果只回答锚点产品形态的可行性。",
+ "verdict_rule": {
+  "pass": "step 2（每 10 秒一个锚点）在九段视频上每段正确率 ≥ 90% 且每段错认 ≤ 1",
+  "fail": "step 2 达不到上述条件",
+  "marginal": "取消：step 1（每 5 秒）时稀疏真值的每个检查点都是锚点，没有非锚点检查点可评；用户 2026-11-08 选择 step 1 不评分、只报成本与锚点不可用率",
+  "per_combination": "层 0 / 层 1 × 锁定 / 放松门限共 4 个组合，各自给出判定；总判定 = 任一组合通过即「通过」（写明是哪个组合），否则「不通过」",
+  "next_step": {
+   "通过": "定产品形态",
+   "不通过": "这条路也停"
+  },
+  "report_rule": "报告只写落在哪一档，不解释成「接近」",
+  "rate_definition": "每段正确率 = 各 φ 合计正确格 / 各 φ 合计计分格（只算非锚点检查点，口径同 v3：非跳过检查点上的全部主舞格）",
+  "errors_definition": "每段错认 = 各 φ 错认格数的平均（错认 = v3 的 identity_error，重叠格另计）",
+  "phase_rule": "某段视频里一个锚点都没有的 φ 不是有效放置，不参与该段的平均，单独列出"
+ },
+ "layers": {
+  "layer0-bytetrack": "BoxMOT 1280 · 10 Hz · ByteTrack 原始轨迹（用户 2026-11-08 选定；只用运动，不含外观）；predictions + unseeded_predictions，按 track_id 分轨迹，不看 dancer_id",
+  "layer1-locked-chains": "锁定配置 1280 osnet-t60-ax-l60（含外观拼接）的链划分与框：run_identity 重放（锁定提交 d7d81ede，二次认领参数同行 1，只影响编号不影响划分），只取划分，不取编号；与已有记录的身份输出 SHA 核对"
+ },
+ "anchors": {
+  "steps": [
+   1,
+   2,
+   3,
+   6
+  ],
+  "scored_steps": [
+   2,
+   3,
+   6
+  ],
+  "phase": "φ = 0 … step−1，结果对 φ 平均",
+  "attribution": "v3 点归属：±1/(2·Hz) 内最近帧，真值点在框内（含边界）",
+  "unusable": "可见舞者的真值点不在任何框里、同时落在 ≥ 2 个框里、或一个框里落了两人的点；不可用率 = 不可用 / 可见锚点格，不可见舞者另计",
+  "clicks_per_minute": "K × 60 / (5 × step)"
+ },
+ "propagation": {
+  "rule": "前向从锚 k、后向从锚 k+1，都只在两锚点之间的窗口内；沿轨迹本身传播 + second_claim 规则 1 续接（关闭规则 2、3 后原样调用）",
+  "gates": {
+   "locked": {
+    "gap_t": 1.0,
+    "gap_d": 0.75
+   },
+   "relaxed": {
+    "gap_t": 2.0,
+    "gap_d": 1.5
+   }
+  },
+  "overlap_max_s": 0.5,
+  "ambiguity_s": 0.5,
+  "median_height": "该层该视频全部框高的中位数",
+  "merge": "两边一致采用、不一致冲突留空、单边采用；合并后同号时间重叠 > 0.5 s：跳数大的停下，跳数相同都停下"
+ },
+ "scoring": {
+  "function": "FastScorerV2（sparse_metrics_v2.score_v2，v3 点归属与重叠格判定）",
+  "cells": "只评非锚点检查点",
+  "comparisons": {
+   "row_1": "锁定行 1280 osnet-t60-ax-l60 · t1-d0.75-r30 · τh 0.3",
+   "row_3": "v3 历史第 1 名 1280 osnet-t60-a30-l30 · 关闭 · τh 0"
+  },
+  "comparison_note": "studio-08 不在锁定评分的开发集里：行 1 取 v6 重放的同配置结果（与 t1_lock_devcheck 同法），行 3 取 v2 重放的 a30-l30 链 + v6 置信度 + τh 0；该取法先在开发集上与锁定评分逐格比对"
+ },
+ "checks": [
+  "传播规则单元测试",
+  "同一输入跑两次输出逐字节一致",
+  "锁定代码校验（代码文件 0 处不一致）",
+  "7 个 Tk 测试跳过"
+ ],
+ "assets": [
+  {
+   "asset_id": "studio-05",
+   "split": "development",
+   "truth_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\ground-truth\\studio-05.truth-10hz.frozen.json",
+   "truth_sha256": "b37e194fed434e7b5c473151c2855128a3a178de2343b2d64661653fd96a3617",
+   "truth_kind": "dense-10hz-frozen (sparse derived at scoring time)",
+   "truth_registry_status": "ACCEPTED_FOR_BASELINE",
+   "layer0_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\formal-baseline-20261017\\predictions\\studio-05-1280-10-bytetrack-roi-off.json",
+   "layer0_sha256": "efe6b2f41503e21809536efbd15373db3b8c67f44454b47171f7f55dbed39497",
+   "comparison_sources": {
+    "rows_1_3": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\analysis\\lock\\locked_eval_development.json"
+   }
+  },
+  {
+   "asset_id": "studio-06",
+   "split": "development",
+   "truth_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\ground-truth\\studio-06.identity-truth.sparse.json",
+   "truth_sha256": "6084b3196f9d49b423323a3bd11be12b722bc61974820a8d86714786c11c0f8c",
+   "truth_kind": "sparse-identity-truth-v1",
+   "truth_registry_status": "FROZEN_2026-11-03",
+   "layer0_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\predictions\\studio-06-1280-10-bytetrack-roi-off.json",
+   "layer0_sha256": "496bf41d653004c7d8f0e6214d5afe60bae84f552040060f655264a0d1d3d3a1",
+   "comparison_sources": {
+    "rows_1_3": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\analysis\\lock\\locked_eval_development.json"
+   }
+  },
+  {
+   "asset_id": "studio-10",
+   "split": "development",
+   "truth_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\ground-truth\\studio-10.identity-truth.sparse.json",
+   "truth_sha256": "29441a265e657a445d3e1ec39fa40a5af040bcfb909cae58797701c4af63493d",
+   "truth_kind": "sparse-identity-truth-v1",
+   "truth_registry_status": "FROZEN_2026-11-04",
+   "layer0_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\formal-baseline-20261017\\predictions\\studio-10-1280-10-bytetrack-roi-off.json",
+   "layer0_sha256": "42d2a3b33ef86aff2139d3a7beca343cc2164c170deca8672e6f12152d524e81",
+   "comparison_sources": {
+    "rows_1_3": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\analysis\\lock\\locked_eval_development.json"
+   }
+  },
+  {
+   "asset_id": "case1",
+   "split": "development",
+   "truth_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\ground-truth\\case1.identity-truth.sparse.json",
+   "truth_sha256": "3f57541ed48e3ff8e4f692a910529be36a91229c21d708934eee1f3ab15f74b6",
+   "truth_kind": "sparse-identity-truth-v1",
+   "truth_registry_status": "FROZEN_2026-11-04",
+   "layer0_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\predictions\\case1-1280-10-bytetrack-roi-off.json",
+   "layer0_sha256": "f4e05e699ce310531a7cf3a7bbebda5e20bc59f304e7e7dd8d7224dead379115",
+   "comparison_sources": {
+    "rows_1_3": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\analysis\\lock\\locked_eval_development.json"
+   }
+  },
+  {
+   "asset_id": "case3",
+   "split": "development",
+   "truth_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\ground-truth\\case3.identity-truth.sparse.json",
+   "truth_sha256": "4697efb77a85f4bedaa65a90089ba467bda22cc4c967e66618d1146e1068a4e1",
+   "truth_kind": "sparse-identity-truth-v1",
+   "truth_registry_status": "FROZEN_2026-11-04",
+   "layer0_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\predictions\\case3-1280-10-bytetrack-roi-off.json",
+   "layer0_sha256": "fc8c3160bf90bc3aa6f51ac70ec2ed143239f732920734b8f6a3f268fdda608c",
+   "comparison_sources": {
+    "rows_1_3": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\analysis\\lock\\locked_eval_development.json"
+   }
+  },
+  {
+   "asset_id": "studio-08",
+   "split": "developmentLowResolution",
+   "truth_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\ground-truth\\studio-08.identity-truth.sparse.json",
+   "truth_sha256": "f4418fbfd968df7cba7861a3102a3d42d28af4c80fb01e9fb6c217506ecf806a",
+   "truth_kind": "sparse-identity-truth-v1",
+   "truth_registry_status": "FROZEN_2026-11-04",
+   "layer0_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\predictions\\studio-08-1280-10-bytetrack-roi-off.json",
+   "layer0_sha256": "53955729d975a552c3a3a85bd565b796620197b711e240ca9687e5f9d80ad7c0",
+   "comparison_sources": {
+    "row_1": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\analysis\\v6\\replay\\studio-08.json",
+    "row_3": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\analysis\\replay\\studio-08-1280.osnet-t60-a30-l30.json"
+   }
+  },
+  {
+   "asset_id": "studio-01",
+   "split": "validation",
+   "truth_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\ground-truth\\studio-01.identity-truth.sparse.json",
+   "truth_sha256": "1f3739f6c5d610b53e96f9fdae2738dd4f2a06273428dcf246ade114016d840b",
+   "truth_kind": "sparse-identity-truth-v1",
+   "truth_registry_status": "FROZEN_2026-11-08",
+   "layer0_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\predictions\\studio-01-1280-10-bytetrack-roi-off.json",
+   "layer0_sha256": "252277382d0fd63766f118215b65016337970a4581b8b5278acbdcfb068e9fd6",
+   "comparison_sources": {
+    "rows_1_3": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\analysis\\lock\\locked_eval_validation.json"
+   }
+  },
+  {
+   "asset_id": "studio-03",
+   "split": "validation",
+   "truth_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\ground-truth\\studio-03.identity-truth.sparse.json",
+   "truth_sha256": "6b310c8604aa095348ec3832d27885afd9b40c6b894ab1c3fc5dc87cb10ab1dc",
+   "truth_kind": "sparse-identity-truth-v1",
+   "truth_registry_status": "FROZEN_2026-11-08",
+   "layer0_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\predictions\\studio-03-1280-10-bytetrack-roi-off.json",
+   "layer0_sha256": "e48ed180d5f67938369866004e59a6b8f8506350e1fba3a3f7d631aa0957e6ce",
+   "comparison_sources": {
+    "rows_1_3": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\analysis\\lock\\locked_eval_validation.json"
+   }
+  },
+  {
+   "asset_id": "studio-11",
+   "split": "validation",
+   "truth_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\tools\\research\\fixed-camera\\ground-truth\\studio-11.identity-truth.sparse.json",
+   "truth_sha256": "746b64b7df60b04a1ff1f236a616845fbf09f19299882d3fc6ee20dcd6c9892f",
+   "truth_kind": "sparse-identity-truth-v1",
+   "truth_registry_status": "FROZEN_2026-11-08",
+   "layer0_path": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-validation-20261108\\predictions\\studio-11-1280-10-bytetrack-roi-off.json",
+   "layer0_sha256": "a6f78f325ea3e439f52d655fef2640ab45c9df163f2921b81e3fa1654adbbf0c",
+   "comparison_sources": {
+    "rows_1_3": "C:\\Users\\zhou_\\Documents\\Visualizing Dance Choreography\\.tmp-tests\\research\\2026-10-13-fixed-camera-tracking\\t1-matrix-20261104\\analysis\\lock\\locked_eval_validation.json"
+   }
+  }
+ ]
+}

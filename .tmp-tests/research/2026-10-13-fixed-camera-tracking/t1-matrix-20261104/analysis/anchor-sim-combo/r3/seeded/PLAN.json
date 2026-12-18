@@ -1,0 +1,21 @@
+{
+ "schema": "choreostage-anchor-combo-r3-seeded-plan-v1",
+ "written_at": "2026-11-09T01:41:36+0900",
+ "written_before_running": true,
+ "user_decision": "用户 2026-11-09 选定：层 1 链划分拼接时用用户的锚点作种子（替代锁定流程里由真值推出的 setup 种子）",
+ "purpose": "只测量冻结设计本身的表现；不改设计、不做任何采纳判断；结果只报告，与 r3（setup 种子拼接）并列",
+ "inputs": {
+  "r3_plan": "64475b55f9fce2cbe47b455841e8ae6a265054d9d4ccefdaa0ec9eb1160a803d",
+  "r3_results": "50529c583a259546ba8c131308e889c450a9d13e3a4a73114b0ecabfd3addc19"
+ },
+ "seeds": "锚点 = r3 同一套不用真值选法的 n = 3 时刻（只看检测框，与链划分无关，所以与 r3 相同）；每个锚点上每位可用舞者的点击框（真值点恰好落在一个框里且不与他人同框，同 r3）作为一条 selection {dancer_id, frame_index, pts, bbox}；交给锁定的 map_seeds（IoU ≥ 0.5 认领短轨迹，同一短轨迹两个编号则都丢）→ stitch → chain_records，其余参数全按锁定",
+ "pipeline_after_partition": "与 r3 变体 1 完全相同：硬锚 → 锚定链一致性切分 → 外观全局分配 → 二次认领 t1-d0.75-r30（规则 2 开），无传播续接、不分档",
+ "report": "九段 正确率 / 错认 / 漏检（切分前、切分后），与 r3 并列；切分刀数与位置；链条数与 setup 种子拼接时的差",
+ "checks": [
+  "单元测试：由锚点生成 selection（可用才生成、帧号与框取自锚点帧、同轨迹两编号由 map_seeds 丢弃）",
+  "两次运行逐字节一致",
+  "锁定校验除 validationRead 外 0 处",
+  "7 个 Tk 测试跳过",
+  "封存集未读"
+ ]
+}

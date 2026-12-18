@@ -1,8 +1,8 @@
-import { createContext, useReducer, type Dispatch, type ReactNode } from "react";
+import { anonymousIdRegistry } from "../cv/anonymousIds";
+import { createContext, useEffect, useReducer, type Dispatch, type ReactNode } from "react";
 
-import type { Choreography, StagePoint, StageCalibration, VideoInfo, VideoStatus, VideoError } from "../types";
+import type { Choreography, StageCalibration, VideoInfo, VideoStatus, VideoError } from "../types";
 import type { Formation, FormationDancer } from "../types/formation";
-import type { FormationMarker } from "../types/formationMarker";
 import type { AutoFormationAnalysisRun, FormationTransition } from "../types/nativePose";
 import {
   applyDancerColor,
@@ -13,15 +13,13 @@ import {
   takeFormationEditSnapshot,
   type FormationEditSnapshot,
 } from "./formationEditHistory";
-import {
-  resolveAllReviewIssues,
-  resolveFormationReviewIssue,
-  resolveReviewIssue,
-  type ResolveFormationReviewIssuePayload,
-} from "./formationReview";
 import { createLocalProjectIdentity } from "./projectIdentity";
 import type { VideoMeta } from "../types/project";
-import { projectDraftFingerprint } from "./projectDraft";
+import { withShapeOfDancers } from "../cv/formationShape";
+import { swapDancerPlacement, swapReviewReasons, withoutFormation } from "../cv/runCorrections";
+import { mediaPathsOfDraftState, setActiveDraftMediaPaths } from "./activeDraftMedia";
+
+export { swapDancerPlacement };
 
 export type ReviewSource = "current" | "preview";
 export interface AnalysisTicket {
@@ -32,27 +30,40 @@ export interface ReviewTarget {
   source: ReviewSource;
   processedAt?: string;
 }
+export interface SavedAsCopyEvent {
+  projectId: string;
+  title: string;
+  seq: number;
+}
+export interface SavedAsCopyPayload {
+  projectId: string;
+  projectCreatedAt: string;
+  title: string;
+  originalTitle: string;
+}
 
-type EditablePatch = Partial<
-  Pick<ChoreographyState, "confirmedIds" | "correctionPointsMap" | "correctedPathsMap" | "calibration">
->;
+type EditablePatch = Partial<Pick<ChoreographyState, "calibration">>;
 
 /* ─── State ───────────────────────────────────────────── */
 
 export interface ChoreographyState {
   projectId: string;
   projectCreatedAt: string;
+  /** 项目内容版本号：每个修改项目内容的 action 递增 1；选中、播放状态等非内容 action 不递增。 */
+  revision: number;
+  /** 最近一次成功存盘对应的版本号；null 表示尚未保存。 */
+  savedRevision: number | null;
+  /** 当前草稿是否来自尚未另存的示例模板；首次修改保存后另存为新作品并置为 false。 */
+  isDemo?: boolean;
+  /** 示例首次修改另存为新作品时的一次性事件，供前端据此提示「已另存为你的作品」。 */
+  savedAsCopyEvent?: SavedAsCopyEvent | null;
+  /** @deprecated Kept optional only for backward compatibility with legacy test stubs. */
   savedDraftFingerprint?: string | null;
   sourceRevision: number;
   activeAnalysisRequestId: string | null;
   analysisPreview: AutoFormationAnalysisRun | null;
   reviewSource: ReviewSource;
   choreography: Choreography;
-  confirmedIds: number[];
-  /** Per-dancer editable correction points (overrides dancer.correctionPoints). */
-  correctionPointsMap: Record<number, StagePoint[]>;
-  /** Per-dancer multi-segment corrected paths (for Split mode). */
-  correctedPathsMap: Record<number, string[]>;
 
   /** 视频元数据 */
   videoInfo: VideoInfo | null;
@@ -78,40 +89,24 @@ export interface ChoreographyState {
   formationEditHistoryFuture: FormationEditSnapshot[];
 }
 
-/** 初始节拍标记（非识别数据，直接硬编码） */
-const INITIAL_BEAT_MARKERS: number[] = [24, 28, 32, 36, 40];
-
-/** 初始波形数据（非识别数据，直接硬编码） */
-const INITIAL_WAVEFORM: number[] = [
-  24, 32, 18, 42, 28, 36, 22, 48, 30, 26, 44, 34, 20, 38, 46, 24, 31, 40,
-  27, 35, 50, 29, 21, 37, 45, 33, 25, 41, 30, 23, 47, 36, 28, 39, 44, 32,
-  19, 43, 26, 34, 49, 31, 22, 38, 46, 29, 24, 40, 35, 27, 42, 30, 21, 37,
-];
-
 const initialChoreography: Choreography = {
-  title: "Contemporary Piece",
-  bpm: 120,
-  timeSignature: "4/4",
-  dancers: [],
-  beatMarkers: INITIAL_BEAT_MARKERS,
-  waveform: INITIAL_WAVEFORM,
+  title: "未命名编舞",
   formations: [],
-  formationMarkers: [],
 };
 
 export const initialChoreographyState: ChoreographyState = {
   ...createLocalProjectIdentity(),
+  revision: 0,
+  savedRevision: 0,
+  isDemo: false,
+  savedAsCopyEvent: null,
   sourceRevision: 0,
   activeAnalysisRequestId: null,
   analysisPreview: null,
   reviewSource: "current",
   choreography: initialChoreography,
-  confirmedIds: [],
-  correctionPointsMap: {},
-  correctedPathsMap: {},
   videoInfo: null,
   videoMetadata: null,
-  savedDraftFingerprint: null,
   videoStatus: "none",
   videoError: undefined,
   calibration: null,
@@ -121,12 +116,21 @@ export const initialChoreographyState: ChoreographyState = {
   formationEditHistoryPast: [],
   formationEditHistoryFuture: [],
 };
-initialChoreographyState.savedDraftFingerprint = projectDraftFingerprint(initialChoreographyState);
 
 /* ─── Actions ──────────────────────────────────────────── */
 
 export type ChoreographyAction =
-  | { type: "MARK_PROJECT_SAVED"; payload: { projectId: string; fingerprint: string } }
+  | {
+      type: "MARK_PROJECT_SAVED";
+      payload: {
+        projectId: string;
+        revision?: number;
+        fingerprint?: string;
+        savedAsCopy?: SavedAsCopyPayload;
+      };
+    }
+  | { type: "CLEAR_SAVED_AS_COPY_EVENT" }
+  | { type: "RENAME_PROJECT"; payload: string }
   | { type: "REPLACE_VIDEO"; payload: VideoInfo }
   | { type: "RELINK_VIDEO"; payload: VideoInfo }
   | { type: "SET_VIDEO_DURATION"; payload: { uri: string; duration: number } }
@@ -136,8 +140,25 @@ export type ChoreographyAction =
   | { type: "CLEAR_CALIBRATION" }
   | { type: "APPLY_EDIT_PATCH"; payload: EditablePatch }
   | { type: "ADD_FORMATION"; payload: Formation }
+  /** 按时间插入一个队形；离已有队形不到 FORMATION_MIN_GAP 秒时不插入。 */
+  | { type: "INSERT_FORMATION"; payload: Formation }
+  | { type: "RENAME_FORMATION"; payload: { formationId: string; name: string } }
   | { type: "UPDATE_FORMATION_DANCERS"; payload: { formationId: string; dancers: FormationDancer[] } }
+  /**
+   * 增减人 / 换摆法后的重排：一次换掉若干个队形的站位，算一步可撤销的修改。
+   * replaceLast：先退回上一步修改之前再套这次的（同一次重排里换摆法、改范围，撤销时一步回到重排之前）。
+   * 只有上一步就是同一次重排时才能传 true，由 useFormationRefit 保证。
+   */
+  | { type: "REFIT_FORMATIONS"; payload: { patches: Array<{ formationId: string; dancers: FormationDancer[] }>; replaceLast?: boolean } }
+  /**
+   * 对调两个编号：从 time 起的所有队形（或只对 formationId 这一个队形），a 号与 b 号互换站位。
+   * 只换位置相关的字段，编号、名字、颜色留在原编号上；其他手动改动都保留。可用 UNDO_FORMATION_EDIT 撤销。
+   */
+  | { type: "SWAP_DANCERS_FROM"; payload: { time: number; a: number; b: number; formationId?: string } }
+  /** 采用后改号（对调 / 补点名）：换掉采用的分析（逐帧编号已改），作品里的队形和过渡按给定的来；可撤销。 */
+  | { type: "APPLY_IDENTITY_CORRECTION"; payload: { analysis: AutoFormationAnalysisRun; formations: Formation[]; transitions: FormationTransition[] } }
   | { type: "SET_FORMATION_TIME"; payload: { formationId: string; videoTime: number } }
+  | { type: "RENAME_DANCER"; payload: { dancerId: number; name: string } }
   | { type: "SET_DANCER_COLOR"; payload: { dancerId: number; color: string } }
   | { type: "SET_DANCER_COLORS"; payload: { dancerIds: number[]; color: string } }
   | { type: "DELETE_FORMATION"; payload: string }
@@ -154,11 +175,6 @@ export type ChoreographyAction =
       expectedPreview?: AutoFormationAnalysisRun;
     }
   | { type: "CONFIRM_FORMATION_REVIEW"; payload: string; target?: ReviewTarget }
-  | {
-      type: "RESOLVE_FORMATION_REVIEW_ISSUE";
-      payload: ResolveFormationReviewIssuePayload;
-      target?: ReviewTarget;
-    }
   | { type: "CONFIRM_TRANSITION_REVIEW"; payload: string; target?: ReviewTarget }
   | { type: "SET_SELECTED_FORMATION_ID"; payload: string | null }
   | { type: "UNDO_FORMATION_EDIT" }
@@ -169,8 +185,8 @@ export type ChoreographyAction =
         projectId?: string;
         projectCreatedAt?: string;
         isSaved?: boolean;
-        project?: Pick<Choreography, "title" | "bpm" | "timeSignature">;
-        beatMarkers?: number[];
+        isDemo?: boolean;
+        project?: Pick<Choreography, "title">;
         analysisPreview?: AutoFormationAnalysisRun | null;
         reviewSource?: ReviewSource;
         videoInfo: VideoInfo | null;
@@ -179,16 +195,19 @@ export type ChoreographyAction =
         /** Set when the project's video is known to be missing at restore time. */
         videoError?: VideoError;
         calibration: StageCalibration | null;
-        confirmedIds: number[];
-        correctionPointsMap: Record<number, StagePoint[]>;
-        correctedPathsMap: Record<number, string[]>;
         formations: Formation[];
-        formationMarkers: FormationMarker[];
         autoAnalysis?: AutoFormationAnalysisRun | null;
         formationTransitions?: FormationTransition[];
         selectedFormationId: string | null;
       };
     };
+
+/** 两个队形的时间至少相差这么多秒；更近就当作同一时刻。 */
+export const FORMATION_MIN_GAP = 0.5;
+
+function nextRevision(state: ChoreographyState): number {
+  return (typeof state.revision === "number" ? state.revision : 0) + 1;
+}
 
 function withFormationEditHistory(
   state: ChoreographyState,
@@ -197,6 +216,7 @@ function withFormationEditHistory(
   return {
     ...state,
     ...patch,
+    revision: nextRevision(state),
     formationEditHistoryPast: [
       ...state.formationEditHistoryPast,
       { ...takeFormationEditSnapshot(state), previewOnly: Object.keys(patch).every((key) => key === "analysisPreview") },
@@ -211,6 +231,20 @@ export function choreographyReducer(
   state: ChoreographyState,
   action: ChoreographyAction,
 ): ChoreographyState {
+  const next = reduceChoreography(state, action);
+  if (!["RESTORE_PROJECT_DATA", "ADD_FORMATION", "INSERT_FORMATION", "APPLY_EDIT_PATCH",
+    "SET_AUTO_FORMATION_ANALYSIS", "APPLY_AUTO_FORMATION_ANALYSIS", "APPLY_IDENTITY_CORRECTION"].includes(action.type)) return next;
+  if (next === state || (next.choreography.formations === state.choreography.formations &&
+      next.autoAnalysis === state.autoAnalysis && next.analysisPreview === state.analysisPreview)) return next;
+  const ids = anonymousIdRegistry();
+  const formations = ids.formations(next.choreography.formations);
+  const autoAnalysis = next.autoAnalysis && ids.analysis(next.autoAnalysis);
+  const analysisPreview = next.analysisPreview && ids.analysis(next.analysisPreview);
+  if (formations === next.choreography.formations && autoAnalysis === next.autoAnalysis && analysisPreview === next.analysisPreview) return next;
+  return { ...next, choreography: { ...next.choreography, formations }, autoAnalysis, analysisPreview };
+}
+
+function reduceChoreography(state: ChoreographyState, action: ChoreographyAction): ChoreographyState {
   // Reuse the linked-analysis edits against exactly one selected data set.
   if ("target" in action && action.target) {
     const analysis = action.target.source === "preview" ? state.analysisPreview : state.autoAnalysis;
@@ -219,7 +253,7 @@ export function choreographyReducer(
       if (!analysis) return state;
       const previewState = {
         ...state,
-        choreography: { ...state.choreography, formations: analysis.formations, formationMarkers: analysis.formationMarkers },
+        choreography: { ...state.choreography, formations: analysis.formations },
         autoAnalysis: analysis,
         analysisPreview: null,
         formationTransitions: analysis.formationTransitions,
@@ -230,9 +264,16 @@ export function choreographyReducer(
     }
   }
   switch (action.type) {
+    case "RENAME_PROJECT": {
+      const title = action.payload.trim().slice(0, 40);
+      return title && title !== state.choreography.title
+        ? { ...state, revision: nextRevision(state), choreography: { ...state.choreography, title } }
+        : state;
+    }
     case "REPLACE_VIDEO":
       return {
         ...state,
+        revision: nextRevision(state),
         videoInfo: action.payload,
         videoMetadata: null,
         videoStatus: "loading",
@@ -249,6 +290,7 @@ export function choreographyReducer(
     case "RELINK_VIDEO":
       return {
         ...state,
+        revision: nextRevision(state),
         videoInfo: action.payload,
         videoMetadata: null,
         videoStatus: "loading",
@@ -267,6 +309,7 @@ export function choreographyReducer(
       }
       return {
         ...state,
+        revision: nextRevision(state),
         videoInfo: { ...state.videoInfo, duration: action.payload.duration },
       };
     case "SET_VIDEO_STATUS":
@@ -274,11 +317,13 @@ export function choreographyReducer(
     case "SET_VIDEO_ERROR":
       return { ...state, videoError: action.payload };
     case "SET_CALIBRATION":
-      return { ...state, calibration: action.payload };
+      return { ...state, revision: nextRevision(state), calibration: action.payload };
     case "CLEAR_CALIBRATION":
-      return { ...state, calibration: null };
+      return state.calibration === null
+        ? state
+        : { ...state, revision: nextRevision(state), calibration: null };
     case "APPLY_EDIT_PATCH":
-      return { ...state, ...action.payload };
+      return { ...state, ...action.payload, revision: nextRevision(state) };
     case "ADD_FORMATION":
       return withFormationEditHistory(state, {
         choreography: {
@@ -286,6 +331,33 @@ export function choreographyReducer(
           formations: [...state.choreography.formations, action.payload],
         },
       });
+    case "INSERT_FORMATION": {
+      const { videoTime, formationId } = action.payload;
+      const duration = state.videoInfo?.duration ?? state.videoMetadata?.duration;
+      const existing = state.choreography.formations;
+      if (!Number.isFinite(videoTime) || videoTime < 0 ||
+        (duration != null && duration > 0 && videoTime > duration) ||
+        existing.some((formation) => formation.formationId === formationId ||
+          Math.abs(formation.videoTime - videoTime) < FORMATION_MIN_GAP)) return state;
+      return withFormationEditHistory(state, {
+        choreography: {
+          ...state.choreography,
+          formations: [...existing, action.payload].sort((a, b) => a.videoTime - b.videoTime),
+        },
+      });
+    }
+    case "RENAME_FORMATION": {
+      const name = action.payload.name.trim();
+      const target = state.choreography.formations.find((formation) => formation.formationId === action.payload.formationId);
+      if (!name || !target || target.name === name) return state;
+      return withFormationEditHistory(state, {
+        choreography: {
+          ...state.choreography,
+          formations: state.choreography.formations.map((formation) =>
+            formation === target ? { ...formation, name, isManuallyEdited: true } : formation),
+        },
+      });
+    }
     case "SET_FORMATION_TIME": {
       const { formationId, videoTime } = action.payload;
       const ordered = [...state.choreography.formations].sort((a, b) => a.videoTime - b.videoTime);
@@ -325,9 +397,83 @@ export function choreographyReducer(
           ...state.choreography,
           formations: state.choreography.formations.map((f) =>
             f.formationId === formationId
-              ? { ...f, dancers, isManuallyEdited: true }
+              ? withShapeOfDancers(f, dancers)
               : f,
           ),
+        },
+      });
+    }
+    case "REFIT_FORMATIONS": {
+      const { patches, replaceLast } = action.payload;
+      const last = state.formationEditHistoryPast[state.formationEditHistoryPast.length - 1];
+      const base: ChoreographyState = replaceLast && last
+        ? { ...applyFormationEditSnapshot(state, last), formationEditHistoryPast: state.formationEditHistoryPast.slice(0, -1) }
+        : state;
+      const byId = new Map(patches.map((patch) => [patch.formationId, patch.dancers]));
+      if (!base.choreography.formations.some((f) => byId.has(f.formationId))) return state;
+      return withFormationEditHistory({ ...base, revision: state.revision }, {
+        choreography: {
+          ...base.choreography,
+          formations: base.choreography.formations.map((f) => {
+            const dancers = byId.get(f.formationId);
+            return dancers ? withShapeOfDancers(f, dancers) : f;
+          }),
+        },
+      });
+    }
+    case "SWAP_DANCERS_FROM": {
+      const { time, a, b, formationId } = action.payload;
+      if (a === b) return state;
+      let changed = false;
+      const formations = state.choreography.formations.map((formation) => {
+        const inScope = formationId !== undefined
+          ? formation.formationId === formationId
+          : formation.videoTime >= time - 0.02;
+        if (!inScope) return formation;
+        const swapped = swapDancerPlacement(formation.dancers, a, b);
+        if (swapped === formation.dancers) return formation;
+        changed = true;
+        // 待确认原因里的编号跟着对调（审查 C-09）。
+        // 原始站位里的两人也对调（和复核页的对调一致），否则「恢复原始站位」会悄悄撤掉这次对调（审查 2026-11-30 必须改 1）。
+        return { ...formation, dancers: swapped, ...(formation.rawDancers ? { rawDancers: swapDancerPlacement(formation.rawDancers, a, b) } : {}), isManuallyEdited: true, ...(formation.reviewReasons ? { reviewReasons: swapReviewReasons(formation.reviewReasons, a, b) } : {}) };
+      });
+      if (!changed) return state;
+      return withFormationEditHistory(state, {
+        choreography: { ...state.choreography, formations },
+      });
+    }
+    case "APPLY_IDENTITY_CORRECTION": {
+      const { analysis, formations, transitions } = action.payload;
+      if (!state.autoAnalysis || state.autoAnalysis.applicationStatus !== "applied") return state;
+      const selected = formations.some((formation) => formation.formationId === state.selectedFormationId)
+        ? state.selectedFormationId
+        : formations[0]?.formationId ?? null;
+      return withFormationEditHistory(state, {
+        choreography: { ...state.choreography, formations },
+        autoAnalysis: { ...analysis, applicationStatus: "applied" },
+        formationTransitions: transitions,
+        selectedFormationId: selected,
+      });
+    }
+    case "RENAME_DANCER": {
+      // 名字跟着人走：同一个编号在每个队形里都是这个名字（和颜色一样），算一次可撤销的修改。
+      const { dancerId } = action.payload;
+      const name = action.payload.name.trim() || String(dancerId);
+      // "?"位（没认出来的人）不跟着改：它的 id 只属于它那一张卡（审查第 1 轮必须改 3）。
+      const sameDancer = (dancer: FormationDancer) => dancer.id === dancerId && !dancer.unidentified;
+      if (!state.choreography.formations.some((formation) => formation.dancers.some((dancer) => sameDancer(dancer) && dancer.name !== name))) return state;
+      return withFormationEditHistory(state, {
+        choreography: {
+          ...state.choreography,
+          formations: state.choreography.formations.map((formation) =>
+            formation.dancers.some((dancer) => sameDancer(dancer) && dancer.name !== name)
+              ? {
+                ...formation,
+                dancers: formation.dancers.map((dancer) => sameDancer(dancer) ? { ...dancer, name } : dancer),
+                // 原始站位里的同一个人也改名（看「原始站位」时名字一致）。
+                ...(formation.rawDancers ? { rawDancers: formation.rawDancers.map((dancer) => sameDancer(dancer) ? { ...dancer, name } : dancer) } : {}),
+              }
+              : formation),
         },
       });
     }
@@ -350,7 +496,7 @@ export function choreographyReducer(
       const analysisSegments = state.autoAnalysis?.segments.map((segment) => {
         let dancerChanged = false;
         const dancers = segment.dancers.map((dancer) => {
-          if (!dancerIds.includes(dancer.id) || dancer.color === normalizedColor) return dancer;
+          if (dancer.unidentified || !dancerIds.includes(dancer.id) || dancer.color === normalizedColor) return dancer;
           dancerChanged = true;
           segmentChanged = true;
           return { ...dancer, color: normalizedColor };
@@ -389,8 +535,18 @@ export function choreographyReducer(
             ? filtered[filtered.length - 1].formationId
             : null
           : state.selectedFormationId;
+      // 连同进出它的过渡一起去掉，否则会留下一段永远确认不掉的过渡；
+      // 「队形 N · 形状」这种自动起的名字按顺序重排。
+      const renumbered = filtered.map((formation, index) => /^队形 \d+ · /.test(formation.name)
+        ? { ...formation, name: formation.name.replace(/^队形 \d+/, `队形 ${index + 1}`) } : formation);
       return withFormationEditHistory(state, {
-        choreography: { ...state.choreography, formations: filtered },
+        choreography: {
+          ...state.choreography,
+          formations: renumbered,
+        },
+        formationTransitions: state.formationTransitions.filter((transition) =>
+          transition.fromFormationId !== action.payload && transition.toFormationId !== action.payload),
+        autoAnalysis: state.autoAnalysis ? withoutFormation(state.autoAnalysis, action.payload) : state.autoAnalysis,
         selectedFormationId: nextSelected,
       });
     }
@@ -409,14 +565,17 @@ export function choreographyReducer(
       )) return state;
       if (action.payload && action.payload.formations.length === 0 && !action.payload.targetCoverage) return state;
       if (action.payload?.applicationStatus === "applied") {
-        return { ...state, autoAnalysis: action.payload };
+        return { ...state, revision: nextRevision(state), autoAnalysis: action.payload };
       }
       // New candidates supersede previous preview edits, while current-work undo stays usable.
       const rebaseHistory = (history: FormationEditSnapshot[]) => history
         .filter((snapshot) => !snapshot.previewOnly)
         .map((snapshot) => ({ ...snapshot, analysisPreview: action.payload }));
       return {
-        ...state, analysisPreview: action.payload, reviewSource: action.payload ? "preview" : "current",
+        ...state,
+        revision: nextRevision(state),
+        analysisPreview: action.payload,
+        reviewSource: action.payload ? "preview" : "current",
         activeAnalysisRequestId: null,
         formationEditHistoryPast: rebaseHistory(state.formationEditHistoryPast),
         formationEditHistoryFuture: rebaseHistory(state.formationEditHistoryFuture),
@@ -425,7 +584,7 @@ export function choreographyReducer(
       return action.payload === "preview" && !state.analysisPreview
         ? state : { ...state, reviewSource: action.payload };
     case "SET_FORMATION_TRANSITIONS":
-      return { ...state, formationTransitions: action.payload };
+      return { ...state, revision: nextRevision(state), formationTransitions: action.payload };
     case "APPLY_AUTO_FORMATION_ANALYSIS": {
       if (action.sourceRevision !== undefined && action.sourceRevision !== state.sourceRevision) return state;
       if (action.expectedPreview && action.expectedPreview !== state.analysisPreview) return state;
@@ -436,6 +595,7 @@ export function choreographyReducer(
       ) {
         return {
           ...state,
+          revision: nextRevision(state),
           reviewSource: "preview",
           analysisPreview: {
             ...action.payload,
@@ -451,7 +611,6 @@ export function choreographyReducer(
         choreography: {
           ...state.choreography,
           formations: appliedAnalysis.formations,
-          formationMarkers: appliedAnalysis.formationMarkers,
         },
         selectedFormationId:
           appliedAnalysis.formations[0]?.formationId ?? null,
@@ -461,114 +620,29 @@ export function choreographyReducer(
         formationTransitions: appliedAnalysis.formationTransitions,
       });
     }
-    case "RESOLVE_FORMATION_REVIEW_ISSUE": {
-      const { formationId } = action.payload;
-      const formations = resolveFormationReviewIssue(
-        state.choreography.formations,
-        action.payload,
-      );
-      const analysisFormations = state.autoAnalysis
-        ? resolveFormationReviewIssue(state.autoAnalysis.formations, action.payload)
-        : null;
-      let segmentChanged = false;
-      const mappedSegments = state.autoAnalysis?.segments.map((segment) => {
-        if (segment.linkedFormationId !== formationId) return segment;
-        const next = resolveReviewIssue(segment, action.payload);
-        segmentChanged ||= next !== segment;
-        return next;
-      }) ?? null;
-      const analysisSegments = segmentChanged
-        ? mappedSegments
-        : state.autoAnalysis?.segments ?? null;
-      const changed =
-        formations !== state.choreography.formations ||
-        (state.autoAnalysis !== null &&
-          (analysisFormations !== state.autoAnalysis.formations || segmentChanged));
-      if (!changed) return state;
-
-      const reviewables = [
-        formations.find((formation) => formation.formationId === formationId),
-        analysisFormations?.find((formation) => formation.formationId === formationId),
-        ...(analysisSegments?.filter(
-          (segment) => segment.linkedFormationId === formationId,
-        ) ?? []),
-      ].filter((item) => item !== undefined);
-      const hasOpenReview = reviewables.some(
-        (item) =>
-          item.needsReview === true ||
-          item.reviewIssues?.some((issue) => issue.status === "open") === true,
-      );
-      const updateMarker = (marker: FormationMarker): FormationMarker =>
-        marker.linkedFormationId === formationId
-          ? {
-              ...marker,
-              status: hasOpenReview
-                ? marker.status === "done" ? "draft" as const : marker.status
-                : "done" as const,
-              lastRun: marker.lastRun
-                ? { ...marker.lastRun, needsReview: hasOpenReview }
-                : marker.lastRun,
-            }
-          : marker;
-      const formationMarkers = state.choreography.formationMarkers.map(updateMarker);
-      const analysisFormationMarkers = state.autoAnalysis?.formationMarkers.map(
-        updateMarker,
-      ) ?? null;
-
-      return withFormationEditHistory(state, {
-        choreography: {
-          ...state.choreography,
-          formations,
-          formationMarkers,
-        },
-        autoAnalysis: state.autoAnalysis
-          ? {
-              ...state.autoAnalysis,
-              formations: analysisFormations!,
-              segments: analysisSegments!,
-              formationMarkers: analysisFormationMarkers!,
-            }
-          : null,
-      });
-    }
     case "CONFIRM_FORMATION_REVIEW": {
       const formationId = action.payload;
       const resolveFormation = (formation: Formation): Formation =>
         formation.formationId === formationId
-          ? resolveAllReviewIssues(formation)
+          // 确认了就不再提示为什么待确认（设计稿 R-01）。
+          ? { ...formation, needsReview: false, reviewReasons: undefined }
           : formation;
       const formations = state.choreography.formations.map(resolveFormation);
-      const resolveMarker = (marker: FormationMarker): FormationMarker =>
-        marker.linkedFormationId === formationId
-          ? {
-              ...marker,
-              status: "done" as const,
-              lastRun: marker.lastRun
-                ? { ...marker.lastRun, needsReview: false }
-                : marker.lastRun,
-            }
-          : marker;
-      const formationMarkers = state.choreography.formationMarkers.map(resolveMarker);
-      const analysisFormationMarkers = state.autoAnalysis?.formationMarkers.map(
-        resolveMarker,
-      ) ?? null;
       const autoAnalysis = state.autoAnalysis
         ? {
             ...state.autoAnalysis,
             formations: state.autoAnalysis.formations.map(resolveFormation),
             segments: state.autoAnalysis.segments.map((segment) =>
               segment.linkedFormationId === formationId
-                ? resolveAllReviewIssues(segment)
+                ? { ...segment, needsReview: false, reviewReasons: undefined }
                 : segment,
             ),
-            formationMarkers: analysisFormationMarkers!,
           }
         : null;
       return withFormationEditHistory(state, {
         choreography: {
           ...state.choreography,
           formations,
-          formationMarkers,
         },
         autoAnalysis,
       });
@@ -603,6 +677,7 @@ export function choreographyReducer(
       const restored = applyFormationEditSnapshot(state, previous);
       return {
         ...restored,
+        revision: nextRevision(state),
         formationEditHistoryPast:
           state.formationEditHistoryPast.slice(0, -1),
         formationEditHistoryFuture: [
@@ -617,6 +692,7 @@ export function choreographyReducer(
       const restored = applyFormationEditSnapshot(state, next);
       return {
         ...restored,
+        revision: nextRevision(state),
         formationEditHistoryPast: [
           ...state.formationEditHistoryPast,
           { ...takeFormationEditSnapshot(state), previewOnly: next.previewOnly },
@@ -625,35 +701,68 @@ export function choreographyReducer(
           state.formationEditHistoryFuture.slice(1),
       };
     }
-    case "MARK_PROJECT_SAVED":
-      return action.payload.projectId === state.projectId
-        ? { ...state, savedDraftFingerprint: action.payload.fingerprint }
-        : state;
+    case "MARK_PROJECT_SAVED": {
+      if (action.payload.projectId !== state.projectId) return state;
+      const nextSavedRevision =
+        typeof action.payload.revision === "number"
+          ? action.payload.revision
+          : typeof state.revision === "number"
+            ? state.revision
+            : state.savedRevision;
+      const copy = action.payload.savedAsCopy;
+      if (copy) {
+        const nextTitle =
+          state.choreography.title === copy.originalTitle
+            ? copy.title
+            : state.choreography.title;
+        return {
+          ...state,
+          projectId: copy.projectId,
+          projectCreatedAt: copy.projectCreatedAt,
+          isDemo: false,
+          savedRevision: nextSavedRevision,
+          savedDraftFingerprint: action.payload.fingerprint ?? state.savedDraftFingerprint,
+          savedAsCopyEvent: {
+            projectId: copy.projectId,
+            title: copy.title,
+            seq: (state.savedAsCopyEvent?.seq ?? 0) + 1,
+          },
+          choreography:
+            nextTitle === state.choreography.title
+              ? state.choreography
+              : { ...state.choreography, title: nextTitle },
+        };
+      }
+      return {
+        ...state,
+        savedRevision: nextSavedRevision,
+        savedDraftFingerprint: action.payload.fingerprint ?? state.savedDraftFingerprint,
+      };
+    }
+    case "CLEAR_SAVED_AS_COPY_EVENT":
+      return state.savedAsCopyEvent ? { ...state, savedAsCopyEvent: null } : state;
     case "RESTORE_PROJECT_DATA": {
-      const restored: ChoreographyState = {
+      return {
         ...state,
         ...createLocalProjectIdentity(),
         ...(action.payload.projectId ? { projectId: action.payload.projectId } : {}),
         ...(action.payload.projectCreatedAt ? { projectCreatedAt: action.payload.projectCreatedAt } : {}),
+        revision: 0,
+        savedRevision: action.payload.isSaved ? 0 : null,
+        isDemo: action.payload.isDemo === true,
+        savedAsCopyEvent: null,
+        savedDraftFingerprint: undefined,
         sourceRevision: state.sourceRevision + 1,
         activeAnalysisRequestId: null,
         videoError: action.payload.videoError,
         videoInfo: action.payload.videoInfo,
         videoMetadata: action.payload.videoMetadata ?? null,
-        savedDraftFingerprint: null,
         videoStatus: action.payload.videoStatus,
         calibration: action.payload.calibration,
-        confirmedIds: action.payload.confirmedIds,
-        correctionPointsMap: action.payload.correctionPointsMap,
-        correctedPathsMap: action.payload.correctedPathsMap,
         choreography: {
           ...initialChoreography,
           ...action.payload.project,
-          beatMarkers: action.payload.beatMarkers ?? [],
-          waveform: [],
-          dancers: [],
           formations: action.payload.formations,
-          formationMarkers: action.payload.formationMarkers,
         },
         selectedFormationId: action.payload.selectedFormationId,
         autoAnalysis: action.payload.autoAnalysis?.applicationStatus === "preview" ? null : action.payload.autoAnalysis ?? null,
@@ -663,9 +772,6 @@ export function choreographyReducer(
         formationEditHistoryPast: [],
         formationEditHistoryFuture: [],
       };
-      return action.payload.isSaved
-        ? { ...restored, savedDraftFingerprint: projectDraftFingerprint(restored) }
-        : restored;
     }
     default:
       return state;
@@ -686,6 +792,19 @@ export function ChoreographyProvider({ children }: { children: ReactNode }) {
     choreographyReducer,
     initialChoreographyState,
   );
+
+  // Keep the active draft's video mediaPath registered so orphan video cleanup never deletes it.
+  const activeVideoMediaPath = state.videoInfo?.mediaPath;
+  const activeMetaMediaPath = state.videoMetadata?.mediaPath;
+  useEffect(() => {
+    setActiveDraftMediaPaths(mediaPathsOfDraftState({
+      videoInfo: activeVideoMediaPath ? { mediaPath: activeVideoMediaPath } : null,
+      videoMetadata: activeMetaMediaPath ? { mediaPath: activeMetaMediaPath } : null,
+    }));
+  }, [activeVideoMediaPath, activeMetaMediaPath]);
+  useEffect(() => () => {
+    setActiveDraftMediaPaths([]);
+  }, []);
 
   return (
     <ChoreographyContext.Provider value={{ state, dispatch }}>

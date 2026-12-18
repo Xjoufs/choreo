@@ -8,27 +8,33 @@
  * Web 平台无 expo-image-picker 时直接返回 unsupported。
  */
 
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { Platform } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 
 import type { VideoInfo } from "../types";
 import { preparePickedVideo } from "../services/projectVideoStorage";
 
+export type PickVideoErrorKind =
+  | "permission-denied"
+  | "copy-failed"
+  | "unsupported"
+  | "load-failed";
+
 /** 视频选择结果 — 区分性联合类型 */
 export type PickVideoResult =
   | { status: "success"; videoInfo: VideoInfo }
   | { status: "cancel"; videoInfo: null }
-  | { status: "permission_denied"; videoInfo: null }
-  | { status: "unsupported"; videoInfo: null }
-  | { status: "load_failed"; videoInfo: null };
+  | { status: "permission_denied"; kind: "permission-denied"; videoInfo: null }
+  | { status: "unsupported"; kind: "unsupported"; videoInfo: null }
+  | { status: "load_failed"; kind: "copy-failed" | "load-failed"; videoInfo: null };
 
 export interface UseVideoPickerResult {
   /** 是否可使用真实视频选择器 */
   isRealPickerAvailable: boolean;
   /** 触发视频选择（只在真实 picker 可用时有效；不可用时返回 unsupported） */
   pickVideo: () => Promise<PickVideoResult>;
-  /** 是否正在请求权限或选择中 */
+  /** 是否正在请求权限、选择或异步拷贝视频中 */
   isLoading: boolean;
 }
 
@@ -54,14 +60,15 @@ async function checkPickerAvailability(): Promise<boolean> {
 export function useVideoPicker(): UseVideoPickerResult {
   const [isLoading, setIsLoading] = useState(false);
   const [pickerAvailable, setPickerAvailable] = useState<boolean | null>(null);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
-    let mounted = true;
+    mountedRef.current = true;
     checkPickerAvailability().then((available) => {
-      if (mounted) setPickerAvailable(available);
+      if (mountedRef.current) setPickerAvailable(available);
     });
     return () => {
-      mounted = false;
+      mountedRef.current = false;
     };
   }, []);
 
@@ -71,15 +78,13 @@ export function useVideoPicker(): UseVideoPickerResult {
       const available = await checkPickerAvailability();
 
       if (!available) {
-        setIsLoading(false);
-        return { status: "unsupported", videoInfo: null };
+        return { status: "unsupported", kind: "unsupported", videoInfo: null };
       }
 
       const permissionResult =
         await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permissionResult.granted) {
-        setIsLoading(false);
-        return { status: "permission_denied", videoInfo: null };
+        return { status: "permission_denied", kind: "permission-denied", videoInfo: null };
       }
 
       const result = await ImagePicker.launchImageLibraryAsync({
@@ -90,24 +95,27 @@ export function useVideoPicker(): UseVideoPickerResult {
           : { videoExportPreset: ImagePicker.VideoExportPreset.Passthrough }),
       });
 
-      setIsLoading(false);
-
       if (result.canceled) {
         return { status: "cancel", videoInfo: null };
       }
 
       const asset = result.assets?.[0];
       if (!asset) {
-        return { status: "load_failed", videoInfo: null };
+        return { status: "load_failed", kind: "load-failed", videoInfo: null };
       }
 
-      const videoInfo = preparePickedVideo(asset, Date.now());
-
-      return { status: "success", videoInfo };
+      try {
+        const videoInfo = await preparePickedVideo(asset, Date.now());
+        return { status: "success", videoInfo };
+      } catch (copyErr) {
+        console.error("useVideoPicker copy error:", copyErr);
+        return { status: "load_failed", kind: "copy-failed", videoInfo: null };
+      }
     } catch (err) {
-      setIsLoading(false);
       console.error("useVideoPicker error:", err);
-      return { status: "load_failed", videoInfo: null };
+      return { status: "load_failed", kind: "load-failed", videoInfo: null };
+    } finally {
+      if (mountedRef.current) setIsLoading(false);
     }
   }, []);
 

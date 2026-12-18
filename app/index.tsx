@@ -6,14 +6,16 @@ import {
   ActivityIndicator,
   Alert,
   Platform,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 import StageArtwork from "../src/components/StageArtwork";
+import { showPickFailure } from "../src/utils/videoPickAlerts";
+import { setPendingFormationOpen, setPendingWizardAction } from "../src/state/pendingFormationOpen";
 import FadeInView from "../src/components/motion/FadeInView";
 import PressableScale from "../src/components/motion/PressableScale";
 import FormationViewerStage from "../src/components/FormationViewerStage";
@@ -22,11 +24,11 @@ import {
   STUDIO_COLORS,
   STUDIO_RADIUS,
   STUDIO_SPACE,
+  STUDIO_TYPE,
 } from "../src/constants/theme";
 import { useVideoPicker } from "../src/hooks/useVideoPicker";
 import { useProjectFileActions } from "../src/hooks/useProjectFileActions";
-import { useTranslation } from "../src/i18n/LanguageContext";
-import { getProjectList, loadProject } from "../src/services/projectStorage";
+import { deleteProject, getProjectList, getStorageMigrationStatus, loadProject, retryStorageMigration } from "../src/services/projectStorage";
 import type { SavedProjectListEntry } from "../src/services/projectStorage";
 import { createEditableProject, projectFileToRestoreData } from "../src/services/projectRestore";
 import { resolveProjectVideo } from "../src/services/projectVideoStorage";
@@ -34,6 +36,9 @@ import { useChoreography } from "../src/state/useChoreography";
 import { useEditorDispatch } from "../src/state/useEditor";
 import { projectDraftFingerprint } from "../src/state/projectDraft";
 import type { VideoInfo } from "../src/types/video";
+import { READABLE_MAX_WIDTH } from "../src/utils/screenLayout";
+import { getTxLocale, tx } from "../src/i18n/tx";
+import { displayProjectTitle } from "../src/i18n/displayNames";
 
 function parseSavedTimestamp(value: string | undefined): number {
   if (!value) return Date.now();
@@ -45,19 +50,20 @@ function parseSavedTimestamp(value: string | undefined): number {
 
 function formatSavedDate(value: string): string {
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "最近编辑";
-  return date.toLocaleDateString("zh-CN", {
+  if (Number.isNaN(date.getTime())) return tx("最近编辑");
+  // 日期跟着界面语言（设计稿 L-03）。
+  return date.toLocaleDateString(getTxLocale() === "en" ? "en-US" : "zh-CN", {
     month: "numeric",
     day: "numeric",
   });
 }
 
 function projectStatus(project: SavedProjectListEntry): string {
-  if (project.summary.unreadable) return "无法读取项目";
+  if (project.summary.unreadable) return tx("无法读取项目");
   if (project.summary.hasFormations) {
-    return project.summary.hasPreview ? "可继续编辑 · 有待采用预览" : "可继续编辑";
+    return project.summary.hasPreview ? tx("可继续编辑 · 有新识别结果") : tx("可继续编辑");
   }
-  return project.summary.hasPreview ? "待采用预览" : "尚未创建队形";
+  return project.summary.hasPreview ? tx("有新识别结果") : tx("尚未创建队形");
 }
 
 function ProjectThumbnail({ project }: { project: SavedProjectListEntry }) {
@@ -65,7 +71,7 @@ function ProjectThumbnail({ project }: { project: SavedProjectListEntry }) {
     <FormationViewerStage dancers={project.summary.formation.dancers} />
   ) : (
     <View style={styles.emptyThumbnail}>
-      <Text style={styles.emptyText}>{project.summary.unreadable ? "无法读取" : "暂无队形"}</Text>
+      <Text style={styles.emptyText}>{project.summary.unreadable ? tx("无法读取") : tx("暂无队形")}</Text>
     </View>
   );
 }
@@ -76,10 +82,12 @@ export default function HomeScreen() {
   const { cancelPendingProjectChange } = projectActions;
   const editorDispatch = useEditorDispatch();
   const { pickVideo, isRealPickerAvailable, isLoading } = useVideoPicker();
-  const { t } = useTranslation();
   const [savedProjects, setSavedProjects] = useState<SavedProjectListEntry[]>([]);
   const [projectsLoading, setProjectsLoading] = useState(true);
   const [projectsError, setProjectsError] = useState(false);
+  const [migrationPending, setMigrationPending] = useState(false);
+  // 正在打开作品或 .dance 文件：入口转圈、不能连点（设计稿 L-01、审查 C-02）。
+  const [opening, setOpening] = useState(false);
   const listRequest = useRef(0);
   const projectRequest = useRef(0);
   const currentState = useRef(state);
@@ -91,7 +99,11 @@ export default function HomeScreen() {
     setProjectsError(false);
     try {
       const projects = await getProjectList();
-      if (request === listRequest.current) setSavedProjects(projects);
+      if (request === listRequest.current) {
+        setSavedProjects(projects);
+        // 旧版存储没升级成功：首页提示一下，原内容还在（设计稿 H-10、R-26）。
+        setMigrationPending(getStorageMigrationStatus() === "pending-retry");
+      }
     } catch {
       if (request === listRequest.current) setProjectsError(true);
     } finally {
@@ -115,11 +127,7 @@ export default function HomeScreen() {
         videoInfo,
         videoStatus: "loaded",
         calibration: null,
-        confirmedIds: [],
-        correctionPointsMap: {},
-        correctedPathsMap: {},
         formations: [],
-        formationMarkers: [],
         autoAnalysis: null,
         formationTransitions: [],
         selectedFormationId: null,
@@ -128,17 +136,9 @@ export default function HomeScreen() {
     editorDispatch({
       type: "RESTORE_EDITOR",
       payload: {
-        beat: 32,
-        segment: "Stage",
-        selectedId: 1,
-        editMode: "Select",
-        pathStrength: 80,
-        visible: true,
-        solo: false,
         currentTime: 0,
         playbackSpeed: 1,
         isPlaying: false,
-        selectedPointIndex: null,
       },
     });
   };
@@ -153,14 +153,40 @@ export default function HomeScreen() {
       projectDraftFingerprint(currentState.current) !== fingerprint) return;
     if (result.status === "success") {
       resetProjectForVideo(result.videoInfo);
-      router.push({ pathname: "/editor", params: { autoAnalyze: "1" } });
+      // 选好视频就直接开始识别（先逐帧找人，找完问人数），不用到下一页再点一次。
+      setPendingWizardAction("start-recognition");
+      router.push("/editor");
       return;
     }
-    if (result.status === "permission_denied") {
-      Alert.alert("需要相册权限", "请在 iPhone 设置中允许 ChoreoStage 读取视频。");
-    } else if (result.status === "load_failed") {
-      Alert.alert("视频读取失败", "请重新选择一个本地视频。");
+    if (result.status === "permission_denied" || result.status === "load_failed") await showPickFailure(result);
+  };
+
+  /** 删除一个存着的项目：先问清楚（删了找不回来），删完留在首页，列表当场更新。 */
+  const handleDeleteProject = async (project: SavedProjectListEntry) => {
+    const title = tx("删除“{0}”？", project.title);
+    const detail = tx("项目里的队形和识别结果会一起删掉，删除后找不回来。相册里的原视频不受影响。");
+    const confirmed = Platform.OS === "web"
+      ? Boolean(globalThis.confirm?.(`${title}\n${detail}`))
+      : await new Promise<boolean>((resolve) => Alert.alert(title, detail, [
+          { text: tx("取消"), style: "cancel", onPress: () => resolve(false) },
+          { text: tx("删除"), style: "destructive", onPress: () => resolve(true) },
+        ], { cancelable: true, onDismiss: () => resolve(false) }));
+    if (!confirmed) return;
+    projectRequest.current += 1;
+    try {
+      await deleteProject(project.id);
+      // 内存里还开着的正是这个项目：换成一个空的新项目，免得之后切换项目时又被自动存回去。
+      if (currentState.current.projectId === project.id) {
+        dispatch({ type: "RESTORE_PROJECT_DATA", payload: {
+          isSaved: true, videoInfo: null, videoStatus: "none", calibration: null,
+          formations: [],
+          autoAnalysis: null, formationTransitions: [], selectedFormationId: null,
+        } });
+      }
+    } catch {
+      Alert.alert(tx("删除失败"), tx("项目没有删掉，请再试一次。"));
     }
+    await refreshProjects();
   };
 
   const handleCreateEditableProject = (kind: "demo" | "manual") => {
@@ -170,17 +196,20 @@ export default function HomeScreen() {
       const restored = createEditableProject(kind);
       dispatch({ type: "RESTORE_PROJECT_DATA", payload: restored.choreography });
       editorDispatch({ type: "RESTORE_EDITOR", payload: restored.editor });
+      // 只推一次 /editor，由向导页挂载后再进编辑页（审查 C-07、D-01）。
+      setPendingFormationOpen(restored.choreography.formations[0].formationId);
       router.push("/editor");
-      router.push({
-        pathname: "/formation/[formationId]",
-        params: { formationId: restored.choreography.formations[0].formationId },
-      });
     };
     if (!projectActions.hasUnsavedChanges) return create();
     return projectActions.confirmProjectChange().then((allowed) => { if (allowed) create(); });
   };
 
   const handleLoadProject = async (id: string) => {
+    if (opening) return;
+    setOpening(true);
+    try { await loadProjectById(id); } finally { setOpening(false); }
+  };
+  const loadProjectById = async (id: string) => {
     const request = ++projectRequest.current;
     if (!(await projectActions.confirmProjectChange()) || request !== projectRequest.current) return;
     const acceptedState = currentState.current;
@@ -191,15 +220,19 @@ export default function HomeScreen() {
       currentState.current.sourceRevision !== acceptedState.sourceRevision ||
       projectDraftFingerprint(currentState.current) !== fingerprint) return;
     if (!projectFile) {
-      Alert.alert(t("settings", "error"), t("settings", "project_not_found"));
+      Alert.alert(tx("错误"), tx("未找到项目"));
       return;
     }
 
-    const resolved = resolveProjectVideo(
+    const resolved = await resolveProjectVideo(
       projectFile.video?.mediaPath,
       projectFile.video?.uri,
       projectFile.video?.format,
     );
+    // 找视频（旧项目还要拷贝）可能要一会儿：这期间用户点了别的作品或新建了作品，就不要再用这个迟到的结果（审查 C-02）。
+    if (request !== projectRequest.current || currentState.current.projectId !== acceptedState.projectId ||
+      currentState.current.sourceRevision !== acceptedState.sourceRevision ||
+      projectDraftFingerprint(currentState.current) !== fingerprint) return;
     const videoInfo = resolved.status === "ready" && projectFile.video
       ? {
           uri: resolved.uri,
@@ -223,10 +256,12 @@ export default function HomeScreen() {
 
     dispatch({ type: "RESTORE_PROJECT_DATA", payload: restored.choreography });
     editorDispatch({ type: "RESTORE_EDITOR", payload: restored.editor });
+    // 已经有队形的项目直接看编排谱；没有队形的进向导。
+    setPendingWizardAction(restored.choreography.formations.length > 0 ? "open-score" : null);
     router.push("/editor");
     } catch {
       if (request !== projectRequest.current) return;
-      Alert.alert("项目读取失败", "项目内容未更改，请返回首页重试。");
+      Alert.alert(tx("项目读取失败"), tx("项目内容未更改，请返回首页重试。"));
     }
   };
 
@@ -245,11 +280,11 @@ export default function HomeScreen() {
         <View style={styles.topBar}>
           <View>
             <Text style={styles.brand}>ChoreoStage</Text>
-            <Text style={styles.brandHint}>iPhone 编舞工作室</Text>
+            <Text style={styles.brandHint}>{tx("编舞工作室")}</Text>
           </View>
           <PressableScale
             accessibilityRole="button"
-            accessibilityLabel="打开设置"
+            accessibilityLabel={tx("打开设置")}
             onPress={() => router.push("/settings")}
             style={styles.iconButton}
           >
@@ -266,14 +301,14 @@ export default function HomeScreen() {
         >
           <StageArtwork />
           <View style={styles.heroCopy}>
-            <Text style={styles.heroTitle}>把视频变成队形</Text>
+            <Text style={styles.heroTitle}>{tx("把视频变成队形")}</Text>
             <Text style={styles.heroSubtitle}>
-              自动拆解关键队形与过渡，再由你确认和调整。
+              {tx("自动拆解关键队形与过渡，再由你确认和调整。")}
             </Text>
           </View>
           <PressableScale
             accessibilityRole="button"
-            accessibilityLabel="导入舞蹈视频并创建项目"
+            accessibilityLabel={tx("导入舞蹈视频并创建项目")}
             disabled={importDisabled}
             onPress={handleNewProject}
             style={[styles.primaryButton, importDisabled && styles.primaryButtonDisabled]}
@@ -284,7 +319,7 @@ export default function HomeScreen() {
               <Feather name="plus" size={19} color={STUDIO_COLORS.onAccent} />
             )}
             <Text style={styles.primaryButtonText}>
-              {isLoading ? "正在打开相册…" : "导入舞蹈视频"}
+              {isLoading ? tx("正在准备视频…") : tx("导入舞蹈视频")}
             </Text>
             {!isLoading && (
               <Feather name="arrow-up-right" size={18} color={STUDIO_COLORS.onAccent} />
@@ -292,12 +327,30 @@ export default function HomeScreen() {
           </PressableScale>
           <PressableScale
             accessibilityRole="button"
-            accessibilityLabel="手工创建项目"
+            accessibilityLabel={tx("手工创建项目")}
             onPress={() => handleCreateEditableProject("manual")}
             style={styles.manualButton}
           >
             <Feather name="edit-3" size={17} color={STUDIO_COLORS.text} />
-            <Text style={styles.manualButtonText}>手工创建</Text>
+            <Text style={styles.manualButtonText}>{tx("手工创建")}</Text>
+          </PressableScale>
+          {/* 别人发来的 .dance：在首页直接打开，不用先建一个项目再从它的菜单里找。 */}
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel={tx("打开 .dance 项目文件")}
+            disabled={opening}
+            onPress={async () => {
+              if (opening) return;
+              setOpening(true);
+              try {
+                // 和从作品库打开一样：有队形就直接看编排谱（向导页自己看有没有队形）。
+                if (await projectActions.importProject()) { setPendingWizardAction("open-score"); router.push("/editor"); }
+              } finally { setOpening(false); }
+            }}
+            style={styles.manualButton}
+          >
+            <Feather name="download" size={17} color={STUDIO_COLORS.text} />
+            <Text style={styles.manualButtonText}>{opening ? tx("正在打开…") : tx("打开 .dance 文件")}</Text>
           </PressableScale>
         </LinearGradient>
         </FadeInView>
@@ -305,21 +358,33 @@ export default function HomeScreen() {
         <FadeInView index={1}>
 
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>最近项目</Text>
+          <Text style={styles.sectionTitle}>{tx("最近项目")}</Text>
           {savedProjects.length > 0 && (
-            <Text style={styles.sectionCount}>{savedProjects.length} 个</Text>
+            <Text style={styles.sectionCount}>{savedProjects.length} {tx("个")}</Text>
           )}
         </View>
 
-        {projectsLoading && <ActivityIndicator accessibilityLabel="正在加载项目" color={STUDIO_COLORS.accent} />}
+        {/* 列表已经有东西时，回到首页刷新不再插一个加载圈把整页顶跳（设计稿 L-01）。 */}
+        {projectsLoading && savedProjects.length === 0 && <ActivityIndicator accessibilityLabel={tx("正在加载项目")} color={STUDIO_COLORS.accent} />}
+        {migrationPending ? (
+          <View accessibilityRole="alert" style={styles.emptyProjects}>
+            <View style={styles.emptyCopy}>
+              <Text style={styles.emptyTitle}>{tx("有些旧作品还没整理好，原内容都在。")}</Text>
+            </View>
+            <PressableScale accessibilityRole="button" accessibilityLabel={tx("重试整理旧作品")} style={styles.manualButton}
+              onPress={async () => { await retryStorageMigration(); await refreshProjects(); }}>
+              <Text style={styles.manualButtonText}>{tx("重试")}</Text>
+            </PressableScale>
+          </View>
+        ) : null}
         {projectsError && (
           <View style={styles.emptyProjects}>
             <View style={styles.emptyCopy}>
-              <Text style={styles.emptyTitle}>项目列表读取失败</Text>
-              <Text style={styles.emptyText}>已保存的项目没有被更改。</Text>
+              <Text style={styles.emptyTitle}>{tx("项目列表读取失败")}</Text>
+              <Text style={styles.emptyText}>{tx("已保存的项目没有被更改。")}</Text>
             </View>
-            <PressableScale accessibilityRole="button" accessibilityLabel="重试加载项目" onPress={refreshProjects} style={styles.manualButton}>
-              <Text style={styles.manualButtonText}>重试</Text>
+            <PressableScale accessibilityRole="button" accessibilityLabel={tx("重试加载项目")} onPress={refreshProjects} style={styles.manualButton}>
+              <Text style={styles.manualButtonText}>{tx("重试")}</Text>
             </PressableScale>
           </View>
         )}
@@ -327,7 +392,8 @@ export default function HomeScreen() {
           <>
             <PressableScale
               accessibilityRole="button"
-              accessibilityLabel={`打开项目 ${featuredProject.title}`}
+              accessibilityLabel={tx("打开项目 {0}", featuredProject.title)}
+              disabled={opening}
               onPress={() => handleLoadProject(featuredProject.id)}
               pressedScale={0.98}
             style={styles.featuredProject}
@@ -346,13 +412,16 @@ export default function HomeScreen() {
                   </Text>
                 </View>
                 <Text style={styles.featuredProjectTitle} numberOfLines={1}>
-                  {featuredProject.title}
+                  {displayProjectTitle(featuredProject.title)}
                 </Text>
                 <View style={styles.featuredMetaRow}>
                   <Text style={styles.featuredMeta}>
-                    {featuredProject.dancerCount} 人 · {formatSavedDate(featuredProject.savedAt)}
+                    {featuredProject.dancerCount} {tx("人 ·")} {formatSavedDate(featuredProject.savedAt)}
                   </Text>
-                  <Feather name="arrow-up-right" size={17} color={STUDIO_COLORS.text} />
+                  <PressableScale accessibilityRole="button" accessibilityLabel={tx("删除项目 {0}", featuredProject.title)}
+                    onPress={() => handleDeleteProject(featuredProject)} style={styles.projectDelete}>
+                    <Feather name="trash-2" size={17} color={STUDIO_COLORS.muted} />
+                  </PressableScale>
                 </View>
               </View>
             </PressableScale>
@@ -364,7 +433,8 @@ export default function HomeScreen() {
                   <PressableScale
                     pressedScale={0.98}
                     accessibilityRole="button"
-                    accessibilityLabel={`打开项目 ${project.title}`}
+                    accessibilityLabel={tx("打开项目 {0}", project.title)}
+                    disabled={opening}
                     onPress={() => handleLoadProject(project.id)}
                     style={styles.projectRow}
                   >
@@ -373,14 +443,17 @@ export default function HomeScreen() {
                     </View>
                     <View style={styles.projectCopy}>
                       <Text style={styles.projectTitle} numberOfLines={1}>
-                        {project.title}
+                        {displayProjectTitle(project.title)}
                       </Text>
                       <Text style={styles.projectMeta}>
-                        {project.dancerCount} 人 · {formatSavedDate(project.savedAt)}
+                        {project.dancerCount} {tx("人 ·")} {formatSavedDate(project.savedAt)}
                       </Text>
                       <Text style={styles.projectMeta}>{projectStatus(project)}</Text>
                     </View>
-                    <Feather name="chevron-right" size={19} color={STUDIO_COLORS.muted} />
+                    <PressableScale accessibilityRole="button" accessibilityLabel={tx("删除项目 {0}", project.title)}
+                      onPress={() => handleDeleteProject(project)} style={styles.projectDelete}>
+                      <Feather name="trash-2" size={17} color={STUDIO_COLORS.muted} />
+                    </PressableScale>
                   </PressableScale>
                   </FadeInView>
                 ))}
@@ -390,7 +463,7 @@ export default function HomeScreen() {
         ) : !projectsLoading && !projectsError ? (
           <PressableScale
             accessibilityRole="button"
-            accessibilityLabel="导入第一段舞蹈视频"
+            accessibilityLabel={tx("导入第一段舞蹈视频")}
             disabled={importDisabled}
             onPress={handleNewProject}
             style={[styles.emptyProjects, importDisabled && styles.emptyProjectsDisabled]}
@@ -399,8 +472,8 @@ export default function HomeScreen() {
               <Feather name="film" size={20} color={STUDIO_COLORS.accent} />
             </View>
             <View style={styles.emptyCopy}>
-              <Text style={styles.emptyTitle}>还没有保存的项目</Text>
-              <Text style={styles.emptyText}>导入第一段视频，开始标记队形。</Text>
+              <Text style={styles.emptyTitle}>{tx("还没有保存的项目")}</Text>
+              <Text style={styles.emptyText}>{tx("导入第一段视频，开始标记队形。")}</Text>
             </View>
             <Feather name="plus" size={20} color={STUDIO_COLORS.muted} />
           </PressableScale>
@@ -409,11 +482,11 @@ export default function HomeScreen() {
 
         <FadeInView index={2}>
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>先看看怎么用</Text>
+          <Text style={styles.sectionTitle}>{tx("先看看怎么用")}</Text>
         </View>
         <PressableScale
           accessibilityRole="button"
-          accessibilityLabel="打开群舞队形示例项目"
+          accessibilityLabel={tx("打开群舞队形示例项目")}
           onPress={() => handleCreateEditableProject("demo")}
           pressedScale={0.98}
             style={styles.demoCard}
@@ -423,12 +496,12 @@ export default function HomeScreen() {
           </View>
           <View style={styles.projectCopy}>
             <View style={styles.demoTitleRow}>
-              <Text style={styles.projectTitle}>群舞队形练习</Text>
+              <Text style={styles.projectTitle}>{tx("群舞队形练习")}</Text>
               <View style={styles.demoBadge}>
-                <Text style={styles.demoBadgeText}>示例</Text>
+                <Text style={styles.demoBadgeText}>{tx("示例")}</Text>
               </View>
             </View>
-            <Text style={styles.projectMeta}>6 人 · 可直接拖动和编辑</Text>
+            <Text style={styles.projectMeta}>{tx("6 人 · 可直接拖动和编辑")}</Text>
           </View>
           <Feather name="arrow-up-right" size={19} color={STUDIO_COLORS.muted} />
         </PressableScale>
@@ -436,8 +509,8 @@ export default function HomeScreen() {
 
         <Text style={styles.footerText}>
           {Platform.OS === "web"
-            ? "Windows 仅用于检查共享界面布局"
-            : "适合固定机位、全舞台基本可见的视频"}
+            ? tx("Windows 仅用于检查共享界面布局")
+            : tx("适合固定机位、全舞台基本可见的视频")}
         </Text>
       </ScrollView>
     </SafeAreaView>
@@ -448,6 +521,10 @@ const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: STUDIO_COLORS.background },
   screen: { flex: 1, backgroundColor: STUDIO_COLORS.background },
   content: {
+    width: "100%",
+    // iPad 上一列内容不铺满整屏：居中、限宽。
+    maxWidth: READABLE_MAX_WIDTH,
+    alignSelf: "center",
     paddingHorizontal: 16,
     paddingTop: 12,
     paddingBottom: 44,
@@ -467,7 +544,7 @@ const styles = StyleSheet.create({
   },
   brandHint: {
     color: STUDIO_COLORS.muted,
-    fontSize: 11,
+    fontSize: STUDIO_TYPE.caption,
     marginTop: 2,
   },
   iconButton: {
@@ -547,7 +624,7 @@ const styles = StyleSheet.create({
   },
   sectionCount: {
     color: STUDIO_COLORS.muted,
-    fontSize: 11,
+    fontSize: STUDIO_TYPE.caption,
   },
   featuredProject: {
     minHeight: 164,
@@ -587,7 +664,7 @@ const styles = StyleSheet.create({
   projectStatusText: {
     flexShrink: 1,
     color: STUDIO_COLORS.text,
-    fontSize: 11,
+    fontSize: STUDIO_TYPE.caption,
     fontWeight: "800",
   },
   featuredProjectTitle: {
@@ -606,6 +683,7 @@ const styles = StyleSheet.create({
     color: STUDIO_COLORS.muted,
     fontSize: 12,
   },
+  projectDelete: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   projectList: { gap: 9, marginTop: 9 },
   projectRow: {
     minHeight: 72,
@@ -696,12 +774,12 @@ const styles = StyleSheet.create({
   },
   demoBadgeText: {
     color: STUDIO_COLORS.success,
-    fontSize: 10,
+    fontSize: STUDIO_TYPE.caption,
     fontWeight: "900",
   },
   footerText: {
     color: STUDIO_COLORS.muted,
-    fontSize: 11,
+    fontSize: STUDIO_TYPE.caption,
     textAlign: "center",
     marginTop: STUDIO_SPACE.lg,
   },

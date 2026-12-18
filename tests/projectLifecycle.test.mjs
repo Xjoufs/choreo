@@ -14,8 +14,40 @@ const deferred = () => {
   return { promise, resolve, reject };
 };
 
+const LEGACY_KEY = "choreostage.projects.v1";
+const PROJECT_KEY_PREFIX = "choreostage.project.";
+const PROJECT_KEY_SUFFIX = ".v2";
+
+function storedProjectIds(h) {
+  return [...h.store.keys()]
+    .filter((key) => key.startsWith(PROJECT_KEY_PREFIX) && key.endsWith(PROJECT_KEY_SUFFIX))
+    .map((key) => key.slice(PROJECT_KEY_PREFIX.length, -PROJECT_KEY_SUFFIX.length))
+    .sort();
+}
+
 function harness(initialDisk = null) {
-  let disk = initialDisk;
+  const store = new Map();
+  const loadDisk = (value) => {
+    store.clear();
+    if (value == null) return;
+    if (value instanceof Map) {
+      for (const [k, v] of value.entries()) store.set(k, v);
+      return;
+    }
+    if (typeof value === "string") {
+      try {
+        const parsed = JSON.parse(value);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && parsed.__v2Store && typeof parsed.__v2Store === "object") {
+          for (const [k, v] of Object.entries(parsed.__v2Store)) store.set(k, v);
+          return;
+        }
+      } catch {
+        // Invalid or raw v1 storage payload
+      }
+      store.set(LEGACY_KEY, value);
+    }
+  };
+  loadDisk(initialDisk);
   let readError = null;
   let writeGate = null;
   let state = projectState();
@@ -63,21 +95,25 @@ function harness(initialDisk = null) {
     react,
     "react/jsx-runtime": { jsx: element, jsxs: element, Fragment: "Fragment" },
     "@react-native-async-storage/async-storage": {
-      async getItem() {
+      async getItem(key) {
         if (readError) {
           const error = readError;
           readError = null;
           throw error;
         }
-        return disk;
+        return store.has(key) ? store.get(key) : null;
       },
-      async setItem(_key, value) {
+      async setItem(key, value) {
         const gate = writeGate;
         writeGate = null;
         if (gate) await gate.promise;
-        disk = value;
+        store.set(key, value);
+      },
+      async removeItem(key) {
+        store.delete(key);
       },
     },
+    "react-native-safe-area-context": { SafeAreaView: "SafeAreaView", SafeAreaProvider: "SafeAreaProvider", useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) },
     "react-native": {
       ...Object.fromEntries(["ActivityIndicator", "Pressable", "SafeAreaView", "ScrollView", "Text", "View"].map((name) => [name, name])),
       Alert: { alert: (...args) => alerts.push(args) },
@@ -94,7 +130,7 @@ function harness(initialDisk = null) {
     "expo-document-picker": { getDocumentAsync: async () => ({ canceled: false, assets: [{ uri: "import.dance" }] }) },
     "expo-file-system": { File: class { async text() { return h.importJSON; } }, Paths: {} },
     "expo-sharing": {},
-    LanguageContext: { useTranslation: () => ({ t: (_group, key) => key }) },
+    LanguageContext: { },
     useChoreography: { useChoreography: () => ({ state, dispatch: (action) => actions.push(action) }) },
     useEditor: {
       useEditor: () => ({ state: editorState(), dispatch: (action) => editorActions.push(action) }),
@@ -126,8 +162,13 @@ function harness(initialDisk = null) {
   }
   const h = {
     load, actions, editorActions, alerts, routes, importJSON: "",
-    get disk() { return disk; },
-    set disk(value) { disk = value; },
+    store,
+    get disk() {
+      if (store.size === 0) return null;
+      if (store.size === 1 && store.has(LEGACY_KEY)) return store.get(LEGACY_KEY);
+      return JSON.stringify({ __v2Store: Object.fromEntries(store) });
+    },
+    set disk(value) { loadDisk(value); },
     set state(value) { state = value; },
     failNextRead(error) { readError = error; },
     gateNextWrite() { writeGate = deferred(); return writeGate; },
@@ -169,9 +210,10 @@ test("list summaries use actual earliest current formations and preserve old rec
   state.choreography.formations = [formation("late", 9), formation("first", 1)];
   state.analysisPreview = { ...analysis("preview"), formations: [formation("preview", 0, 6)] };
   await h.storage.saveProject(state, editorState());
-  const disk = JSON.parse(h.disk);
-  disk.entries[0].dancerCount = 99;
-  const reopened = harness(JSON.stringify(disk));
+  const savedRecord = h.store.get(`${PROJECT_KEY_PREFIX}project-a${PROJECT_KEY_SUFFIX}`);
+  assert.equal(JSON.parse(savedRecord).summary, undefined);
+
+  const reopened = harness(h.disk);
   const before = reopened.disk;
   const [entry] = await reopened.storage.getProjectList();
   assert.equal(entry.summary?.formation?.formationId, "first");
@@ -179,7 +221,17 @@ test("list summaries use actual earliest current formations and preserve old rec
   assert.equal(entry.summary.hasPreview, true);
   assert.equal(entry.dancerCount, 2);
   assert.equal(reopened.disk, before);
-  assert.equal(JSON.parse(disk.records[entry.id]).summary, undefined);
+
+  // Stale v1 metadata (dancerCount = 99) is recomputed from actual formations on migration
+  const staleV1 = JSON.stringify({
+    entries: [{ id: "project-a", title: "First project", savedAt: "2026-01-02T03:04:05.000Z", dancerCount: 99, hasVideo: false, hasCalibration: false }],
+    records: { "project-a": savedRecord },
+  });
+  const migrated = harness(staleV1);
+  const [migratedEntry] = await migrated.storage.getProjectList();
+  assert.equal(migratedEntry.summary?.formation?.formationId, "first");
+  assert.equal(migratedEntry.dancerCount, 2);
+  assert.equal(migrated.store.get(`${PROJECT_KEY_PREFIX}project-a${PROJECT_KEY_SUFFIX}`), savedRecord);
 });
 
 test("preview-only, empty and corrupt projects retain honest list summaries", async () => {
@@ -188,10 +240,17 @@ test("preview-only, empty and corrupt projects retain honest list summaries", as
   state.analysisPreview = { ...analysis("preview"), formations: [formation("preview", 2, 3)] };
   await h.storage.saveProject(state, editorState());
   await h.storage.saveProject(projectState("empty"), editorState());
-  const disk = JSON.parse(h.disk);
-  disk.entries.push({ id: "bad", title: "Broken", savedAt: "2026-01-01", dancerCount: 6, hasVideo: false, hasCalibration: false });
-  disk.records.bad = "not JSON";
-  const reopened = harness(JSON.stringify(disk));
+  const previewRecord = h.store.get(`${PROJECT_KEY_PREFIX}project-a${PROJECT_KEY_SUFFIX}`);
+  const emptyRecord = h.store.get(`${PROJECT_KEY_PREFIX}empty${PROJECT_KEY_SUFFIX}`);
+  const v1WithCorrupt = JSON.stringify({
+    entries: [
+      { id: "empty", title: "First project", savedAt: "2026-01-02T03:04:05.000Z", dancerCount: 0, hasVideo: false, hasCalibration: false },
+      { id: "project-a", title: "First project", savedAt: "2026-01-02T03:04:05.000Z", dancerCount: 3, hasVideo: false, hasCalibration: false },
+      { id: "bad", title: "Broken", savedAt: "2026-01-01", dancerCount: 6, hasVideo: false, hasCalibration: false },
+    ],
+    records: { empty: emptyRecord, "project-a": previewRecord, bad: "not JSON" },
+  });
+  const reopened = harness(v1WithCorrupt);
   const entries = await reopened.storage.getProjectList();
   assert.equal(entries.length, 3);
   assert.equal(entries[0].summary?.formation, null);
@@ -215,6 +274,53 @@ test("home renders actual dancers and editable state without calibration", async
   assert.match(visibleText(card), /可继续编辑/);
   assert.doesNotMatch(visibleText(card), /等待校正/);
   assert.deepEqual(find(card, (node) => node.type === "FormationViewerStage")?.props.dancers, state.choreography.formations[0].dancers);
+});
+
+// 2026-11-24 盲审：别人发来的 .dance 只能先建一个项目、再从它的菜单里打开，原来那个项目成了空壳留在列表里。
+test("home opens a .dance copy directly and goes to the project; cancelling the picker stays on home", async () => {
+  const h = harness();
+  h.importJSON = h.storage.exportProjectJSON(projectState(), editorState());
+  const screen = h.load("app/index.tsx").default;
+  h.render(screen); h.focus(); await tick();
+  const open = find(h.render(screen), (node) => node.props?.accessibilityLabel === "打开 .dance 项目文件");
+  assert.ok(open, "home offers it");
+  await open.props.onPress(); await tick();
+  assert.ok(h.actions.some((action) => action.type === "RESTORE_PROJECT_DATA"));
+  assert.deepEqual(h.routes.at(-1), "/editor");
+  const bad = harness();
+  bad.importJSON = "not a project";
+  const badScreen = bad.load("app/index.tsx").default;
+  bad.render(badScreen); bad.focus(); await tick();
+  await find(bad.render(badScreen), (node) => node.props?.accessibilityLabel === "打开 .dance 项目文件").props.onPress(); await tick();
+  assert.equal(bad.routes.length, 0, "a file that is not a project does not navigate anywhere");
+});
+
+// 2026-11-23 盲审：项目删不掉，试手的空项目和同名项目只增不减。
+test("home can delete a saved project after a confirmation, and cancelling keeps it", async () => {
+  const h = harness();
+  const first = projectState();
+  first.choreography.formations = [formation("manual", 0)];
+  await h.storage.saveProject(first, editorState());
+  const second = { ...projectState(), projectId: "project-second", choreography: { ...projectState().choreography, title: "Second project", formations: [formation("other", 0)] } };
+  await h.storage.saveProject(second, editorState());
+  const screen = h.load("app/index.tsx").default;
+  h.render(screen); h.focus(); await tick();
+  const remove = () => find(h.render(screen), (node) => node.props?.accessibilityLabel === "删除项目 First project");
+  assert.ok(remove(), "every saved project offers delete");
+  const asked = [];
+  const priorConfirm = globalThis.confirm;
+  try {
+    globalThis.confirm = (message) => { asked.push(message); return false; };
+    await remove().props.onPress(); await tick();
+    assert.match(asked[0], /First project/);
+    assert.equal((await h.storage.getProjectList()).length, 2, "cancel keeps the project");
+    globalThis.confirm = () => true;
+    await remove().props.onPress(); await tick();
+  } finally { globalThis.confirm = priorConfirm; }
+  assert.deepEqual((await h.storage.getProjectList()).map((entry) => entry.title), ["Second project"]);
+  const after = h.render(screen);
+  assert.equal(find(after, (node) => node.props?.accessibilityLabel === "打开项目 First project"), null, "the card is gone without leaving the page");
+  assert.ok(find(after, (node) => node.props?.accessibilityLabel === "打开项目 Second project"));
 });
 
 test("home distinguishes read failure from empty and retry restores saved cards", async () => {
@@ -246,7 +352,9 @@ test("demo and manual entries restore independent editable projects without mock
   assert.equal(first.analysisPreview, null);
   assert.equal(first.formations[0].isAIGenerated, false);
   assert.equal(first.project.title, "群舞队形练习");
-  assert.deepEqual(h.routes.slice(-2), ["/editor", { pathname: "/formation/[formationId]", params: { formationId: first.formations[0].formationId } }]);
+  // 审查 D-01：首页只推一次 /editor，要打开的队形交给向导页挂载后再进。
+  assert.deepEqual(h.routes.slice(-1), ["/editor"]);
+  assert.equal(h.load("src/state/pendingFormationOpen.ts").takePendingFormationOpen(), first.formations[0].formationId);
   const { choreographyReducer, initialChoreographyState } = h.load("src/state/ChoreographyContext.tsx");
   const restored = choreographyReducer(initialChoreographyState, { type: "RESTORE_PROJECT_DATA", payload: first });
   assert.equal(restored.choreography.formations[0].dancers.length, 6);
@@ -271,10 +379,14 @@ function projectState(id = "project-a", title = "First project") {
   return {
     projectId: id,
     projectCreatedAt: "2026-01-02T03:04:05.000Z",
-    choreography: { title, bpm: 98, timeSignature: "3/4", dancers: [], formations: [], formationMarkers: [], beatMarkers: [1, 2.5], waveform: [] },
+    revision: 0,
+    savedRevision: 0,
+    sourceRevision: 0,
+    choreography: { title, bpm: 98, timeSignature: "3/4", dancers: [], formations: [], beatMarkers: [1, 2.5], waveform: [] },
     confirmedIds: [2], correctionPointsMap: {}, correctedPathsMap: {},
     videoInfo: null, calibration: null, autoAnalysis: null, analysisPreview: null,
     reviewSource: "current", formationTransitions: [],
+    formationEditHistoryPast: [], formationEditHistoryFuture: [],
   };
 }
 
@@ -284,9 +396,9 @@ function editorState() {
 
 function analysis(applicationStatus) {
   return {
-    engine: "mediapipe", platform: "ios", model: "mediapipe-pose-landmarker", sampleFps: 1, expectedPeople: 1,
+    engine: "coreml", platform: "ios", model: "pose-960-coreml", sampleFps: 1, expectedPeople: 1,
     processedAt: "2026-01-03T00:00:00.000Z", applicationStatus,
-    frames: [], segments: [], formations: [], formationMarkers: [], formationTransitions: [],
+    frames: [], segments: [], formations: [], formationTransitions: [],
     nativeDiagnostics: { source: "native", inputUri: "file:///private/container/video.mov" },
   };
 }
@@ -317,7 +429,6 @@ test("overlapping saves serialize immutable call-time snapshots and newest save 
   const secondState = projectState("project-a", "Newest requested");
   const second = h.storage.saveProject(secondState, editorState());
   secondState.choreography.title = "Mutation after save call";
-  secondState.choreography.beatMarkers.push(99);
   await tick();
   gate.resolve();
   await Promise.all([first, second]);
@@ -325,7 +436,7 @@ test("overlapping saves serialize immutable call-time snapshots and newest save 
   const file = await reopened.storage.loadProject("project-a");
   assert.ok(file, "The stable local ID must address the saved project");
   assert.equal(file.project.title, "Newest requested");
-  assert.deepEqual(file.editor.beatMarkers, [1, 2.5]);
+  assert.deepEqual(file.editor.beatMarkers, []);
   assert.equal((await reopened.storage.getProjectList()).length, 1);
 });
 
@@ -359,7 +470,7 @@ test("failed initial read rejects the save and a retry preserves existing projec
   assert.equal(await h.storage.saveProject(projectState(), editorState()), "project-a");
   assert.deepEqual((await h.storage.getProjectList()).map((entry) => entry.id), ["project-a", "existing-project"]);
   assert.equal((await h.storage.loadProject("existing-project")).project.title, "Saved work");
-  assert.deepEqual(Object.keys(JSON.parse(h.disk).records).sort(), ["existing-project", "project-a"]);
+  assert.deepEqual(storedProjectIds(h), ["existing-project", "project-a"]);
 });
 
 test("invalid persisted stores reject reads and writes without replacing disk or caching partial data", async () => {
@@ -379,7 +490,7 @@ test("invalid persisted stores reject reads and writes without replacing disk or
     h.disk = JSON.stringify({ entries: [], records: {} });
     await h.storage.saveProject(projectState(), editorState());
     assert.deepEqual((await h.storage.getProjectList()).map((entry) => entry.id), ["project-a"]);
-    assert.deepEqual(Object.keys(JSON.parse(h.disk).records), ["project-a"]);
+    assert.deepEqual(storedProjectIds(h), ["project-a"]);
   }
 });
 
@@ -396,7 +507,7 @@ test("failed insertion and deletion leave the saved project list unchanged", asy
     gate.reject(new Error("storage unavailable"));
     await rejection;
     assert.deepEqual((await h.storage.getProjectList()).map((entry) => entry.id), ["project-a"]);
-    assert.deepEqual(Object.keys(JSON.parse(h.disk).records), ["project-a"]);
+    assert.deepEqual(storedProjectIds(h), ["project-a"]);
   }
   await h.storage.deleteProject("project-a");
   assert.deepEqual(await h.storage.getProjectList(), []);
@@ -406,7 +517,7 @@ test("existing saved snapshots survive updates to a different project", async ()
   const legacyJSON = JSON.stringify({ version: "0.1.0", project: { title: "Old snapshot" } });
   const h = harness(JSON.stringify({ entries: [{ id: "proj_123", title: "Old snapshot" }], records: { proj_123: legacyJSON } }));
   await h.storage.saveProject(projectState(), editorState());
-  assert.equal(JSON.parse(h.disk).records.proj_123, legacyJSON);
+  assert.equal(h.store.get(`${PROJECT_KEY_PREFIX}proj_123${PROJECT_KEY_SUFFIX}`), legacyJSON);
   assert.deepEqual((await h.storage.getProjectList()).map((entry) => entry.id), ["project-a", "proj_123"]);
 });
 
@@ -442,7 +553,7 @@ test("old-format previews normalize native frames when imported into the pending
   }));
   assert.equal(file.autoAnalysis, null);
   assert.equal(file.reviewSource, "preview");
-  assert.equal(file.analysisPreview.engine, "mediapipe");
+  assert.equal(file.analysisPreview.engine, "coreml");
   assert.equal(file.analysisPreview.frames[0].persons[0].trackId, "legacy-track");
   assert.equal(file.analysisPreview.frames[0].persons[0].bbox.x2, 40);
   assert.equal(file.analysisPreview.frames[0].needsReview, true);
@@ -454,12 +565,10 @@ test("import restores project metadata and editor state with a fresh local ident
   const hook = h.load("src/hooks/useProjectFileActions.ts").useProjectFileActions;
   await h.render(hook).importProject();
   const restored = h.actions.find((action) => action.type === "RESTORE_PROJECT_DATA").payload;
-  assert.deepEqual(restored.project, { title: "First project", bpm: 98, timeSignature: "3/4" });
-  assert.deepEqual(restored.beatMarkers, [1, 2.5]);
+  assert.deepEqual(restored.project, { title: "First project" });
   assert.ok(restored.projectId);
   assert.notEqual(restored.projectId, "project-a");
   assert.equal(h.editorActions[0].payload.isPlaying, false);
-  assert.equal(h.editorActions[0].payload.selectedPointIndex, null);
   assert.equal(h.editorActions[0].payload.currentTime, 3);
   await h.render(hook).importProject();
   assert.notEqual(h.actions.filter((action) => action.type === "RESTORE_PROJECT_DATA")[1].payload.projectId, restored.projectId);
@@ -494,12 +603,12 @@ test("save failure after switching projects does not show an unrelated error", a
   assert.deepEqual(h.alerts, []);
 });
 
-test("saving the current project reports success and unmounted saves stay quiet", async () => {
+test("saving shows its status in place without a popup and unmounted saves stay quiet", async () => {
   const h = harness();
   const hook = h.load("src/hooks/useProjectFileActions.ts").useProjectFileActions;
   await h.render(hook).save();
   assert.equal(h.render(hook).saveStatus, "saved");
-  assert.equal(h.alerts.length, 1);
+  assert.equal(h.alerts.length, 0, "saving is automatic: success is shown in place, never as a popup");
   h.unmount();
 
   const late = harness();
@@ -530,11 +639,9 @@ test("home focus refreshes saved cards and reopening retains identity and metada
   const restored = h.actions.find((action) => action.type === "RESTORE_PROJECT_DATA").payload;
   assert.equal(restored.projectId, "project-a");
   assert.equal(restored.projectCreatedAt, "2026-01-02T03:04:05.000Z");
-  assert.deepEqual(restored.project, { title: "First project", bpm: 98, timeSignature: "3/4" });
-  assert.deepEqual(restored.beatMarkers, [1, 2.5]);
+  assert.deepEqual(restored.project, { title: "First project" });
   assert.equal(restored.videoStatus, "none");
   assert.equal(h.editorActions[0].payload.isPlaying, false);
-  assert.equal(h.editorActions[0].payload.selectedPointIndex, null);
   assert.deepEqual(h.routes, ["/editor"]);
 });
 
@@ -543,11 +650,6 @@ test("legacy imports use fixed project and editor defaults instead of the previo
   h.importJSON = JSON.stringify({ version: "0.1.0", project: {}, formations: [] });
   await h.render(h.load("src/hooks/useProjectFileActions.ts").useProjectFileActions).importProject();
   const restored = h.actions.find((action) => action.type === "RESTORE_PROJECT_DATA").payload;
-  assert.deepEqual(restored.project, { title: "Contemporary Piece", bpm: 120, timeSignature: "4/4" });
-  assert.deepEqual(restored.beatMarkers, []);
-  assert.deepEqual(h.editorActions[0].payload, {
-    beat: 32, segment: "Stage", selectedId: 4, editMode: "Select", pathStrength: 80,
-    visible: true, solo: false, currentTime: 0, playbackSpeed: 1,
-    isPlaying: false, selectedPointIndex: null,
-  });
+  assert.deepEqual(restored.project, { title: "未命名编舞" });
+  assert.deepEqual(h.editorActions[0].payload, { currentTime: 0, playbackSpeed: 1, isPlaying: false });
 });

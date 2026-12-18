@@ -1,5 +1,5 @@
 import { useEventListener } from "expo";
-import { useIsFocused } from "@react-navigation/native";
+import { useIsFocused } from "expo-router";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { StyleSheet, View } from "react-native";
 import { useVideoPlayer, VideoView } from "expo-video";
@@ -18,6 +18,7 @@ import {
   type VideoPlaybackEvent,
   type VideoPlaybackState,
 } from "./videoPlaybackState";
+import { tx } from "../../i18n/tx";
 
 export type { VideoPlaybackState } from "./videoPlaybackState";
 
@@ -35,6 +36,12 @@ interface VideoPlayerProps {
   reloadRequest?: RetryRequest | null;
   onPlaybackStateChange?: (state: VideoPlaybackState) => void;
   onDurationChange?: (duration: number) => void;
+  /** 原生播放器自己停下（系统打断）时通知外面把"正在播放"改成暂停。 */
+  onNativePause?: () => void;
+  /** 镜像看：画面左右翻转（只是显示，不改视频文件，也不影响时间和识别）。 */
+  mirrored?: boolean;
+  /** 放大画面的一块（编辑页「对准舞者」，见 videoFocus.ts）；只是显示上的缩放和平移，外层负责裁掉出界的部分。 */
+  zoom?: { scale: number; translateX: number; translateY: number } | null;
 }
 
 export default function VideoPlayer({
@@ -50,6 +57,9 @@ export default function VideoPlayer({
   reloadRequest,
   onPlaybackStateChange,
   onDurationChange,
+  mirrored = false,
+  zoom = null,
+  onNativePause,
 }: VideoPlayerProps) {
   const isFocused = useIsFocused();
   const focusedRef = useRef(isFocused);
@@ -92,6 +102,22 @@ export default function VideoPlayer({
     onTimeUpdate(nextTime);
   });
 
+  // 原生播放器自己停了（拔耳机、来电、系统音频打断，App 仍在前台）：我们这边还以为在播，
+  // 按钮会卡在"暂停"。停了半秒还没恢复（不是缓冲的一下）就同步成暂停（设计稿 H-08、审查 C-11）。
+  const nativeStopTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wantPlayingRef = useRef(isPlaying);
+  wantPlayingRef.current = isPlaying;
+  useEventListener(player, "playingChange", ({ isPlaying: nativePlaying }) => {
+    if (nativeStopTimer.current) { clearTimeout(nativeStopTimer.current); nativeStopTimer.current = null; }
+    // 用户自己点了暂停也会收到这个事件：那不是系统打断，不用管（审查 D-06）。
+    if (nativePlaying || !onNativePause || !wantPlayingRef.current) return;
+    nativeStopTimer.current = setTimeout(() => {
+      nativeStopTimer.current = null;
+      if (retryLifecycle.mounted && focusedRef.current && wantPlayingRef.current && !player.playing) onNativePause();
+    }, 500);
+  });
+  useEffect(() => () => { if (nativeStopTimer.current) clearTimeout(nativeStopTimer.current); }, []);
+
   useEventListener(player, "playToEnd", () => {
     if (!retryLifecycle.mounted || !focusedRef.current) return;
     onEnd();
@@ -105,7 +131,7 @@ export default function VideoPlayer({
     } else if (status === "error") {
       applyPlaybackEvent({
         type: "error",
-        message: error?.message ?? "视频无法解码，请重新关联或转换视频。",
+        message: error?.message ?? tx("视频无法解码，请重新选视频或转换视频。"),
       });
     }
   });
@@ -134,7 +160,7 @@ export default function VideoPlayer({
       if (!shouldReportRetryFailure(retryLifecycle, retryAttempt)) return;
       onPlaybackStateChange?.({
         status: "error",
-        message: error instanceof Error ? error.message : "视频重新加载失败，请重新关联视频。",
+        message: error instanceof Error ? error.message : tx("视频重新加载失败，请重新选视频。"),
       });
     });
   }, [hasVideo, onPlaybackStateChange, player, reloadRequest, retryLifecycle, uri]);
@@ -179,15 +205,23 @@ export default function VideoPlayer({
     );
   }
 
+  // 缩放放在外面这层普通 View 上（一直存在，开关缩放时播放器不重建）：原生上父视图的变换会带着视频图层一起动，
+  // 网页上 expo-video 把样式原样交给 <video>，数组形式的 transform 会被丢掉，所以不能直接写在 VideoView 上。
   return (
-    <VideoView
-      player={player}
-      style={styles.video}
-      contentFit="contain"
-      nativeControls={false}
-      playsInline
-      onFirstFrameRender={() => applyPlaybackEvent({ type: "firstFrameRender" })}
-    />
+    <View
+      style={zoom
+        ? [styles.zoomLayer, { transform: [{ translateX: zoom.translateX }, { translateY: zoom.translateY }, { scale: zoom.scale }] }]
+        : styles.zoomLayer}
+    >
+      <VideoView
+        player={player}
+        style={mirrored ? [styles.video, styles.mirrored] : styles.video}
+        contentFit="contain"
+        nativeControls={false}
+        playsInline
+        onFirstFrameRender={() => applyPlaybackEvent({ type: "firstFrameRender" })}
+      />
+    </View>
   );
 }
 
@@ -196,8 +230,14 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: "#121516",
   },
+  zoomLayer: {
+    flex: 1,
+  },
   video: {
     flex: 1,
+    // 网页上 <video> 是替换元素，不写这一条就不会缩到比自身比例更矮，矮的视频区里画面被裁掉一截。
+    minHeight: 0,
     backgroundColor: "#000000",
   },
+  mirrored: { transform: [{ scaleX: -1 }] },
 });
