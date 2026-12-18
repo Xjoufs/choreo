@@ -493,11 +493,11 @@ test("镜像框重叠时，保留真人框中的合法点", () => {
   const {load}=harness();
   const {cleanClicks,filterMirrorDetections}=load("src/cv/mirrorExclusion.ts");
   const {describeClickProblems}=load("src/cv/anchorChoice.ts");
-  const data={imageSize:{width:100,height:100},frames:[{timestamp:0,detections:[{bbox:{x1:17,x2:30,y1:10,y2:80}},{bbox:{x1:23,x2:39,y1:10,y2:80}}]}]};
+  const data={imageSize:{width:100,height:100},frames:[{timestamp:0,detections:[{score:.9,bbox:{x1:17,x2:30,y1:10,y2:80}},{score:.9,bbox:{x1:23,x2:39,y1:10,y2:80}}]}]};
   const points=[{dancer:1,x:.28,y:.4}];
   assert.equal(filterMirrorDetections(data,reviewLine).frames[0].detections.length,1);
   assert.deepEqual(describeClickProblems([{x1:.23,x2:.39,y1:.1,y2:.8}],points),[null]);
-  assert.deepEqual(cleanClicks([{pts:0,points}],data,reviewLine)[0].points,points);
+  assert.deepEqual(cleanClicks([{pts:0,points}],data,reviewLine,load("src/cv/identity/index.ts").prepareIdentityVideo(load("src/native/videoDetection.ts").toIdentityFrames(filterMirrorDetections(data,reviewLine)),data.imageSize,{hz:10}))[0].points,points);
 });
 
 test("有镜子线重跑时，人数预填取过滤后的框", async () => {
@@ -557,4 +557,102 @@ test("回放用复核页选择的同一份点名、人数和镜面", () => {
   assert.equal(replayReviewRun({...runs,reviewSource:"current"}),runs.autoAnalysis);
   assert.equal(replayReviewRun(runs),runs.analysisPreview);
   assert.equal(replayReviewRun({clicks:[]}),undefined);
+});
+
+test("人数不符弹窗的改人数重跑保留首次划的线", async () => {
+  const {h,hook,videoInfo}=makeHook(fakeDetectionNative());
+  const pending=h.render(hook).run(videoInfo,4);
+  await until(()=>h.render(hook).anchorNaming,"首次点名");
+  await h.render(hook).setMirrorExclusion(reviewLine);
+  assert.equal(h.render(hook).anchorNaming.boxes.filter(b=>b.inMirror).length,1);
+  h.render(hook).selectDancer(4);
+  h.render(hook).skipNaming();
+  h.render(hook).confirmNamings();
+  const alert=await until(()=>h.alerts.find(x=>x[0].includes("是不是只有")),"人数不符弹窗");
+  alert[2][1].onPress();
+  await pending;
+  await until(()=>h.render(hook).anchorNaming?.expectedPeople===3,"三人重跑");
+  const api=h.render(hook);
+
+  assert.deepEqual(api.mirrorExclusion,reviewLine);
+  assert.equal(api.anchorNaming.boxes.filter(b=>!b.inMirror).length,3);
+  api.cancel();
+});
+
+test("超员状态未变时，负证据不跨采样缺口传播", async () => {
+  const {load}=harness();
+  const {runIdentity,runIdentityAsync,prepareIdentityVideo}=load("src/cv/identity/index.ts");
+  const box=x=>({bbox:[x-5,10,x+5,50],score:.99});
+  // 0–0.9 秒，左主舞右伴舞；1 秒起，左边换成另一伴舞，右边为重现的主舞。
+  const frames=Array.from({length:40},(_,pos)=>({pts:pos/10+(pos>=10?.2:0),detections:[box(30),box(70)]}));
+  const video=prepareIdentityVideo(frames,{width:100,height:100},{hz:10,colourCues:false});
+  const clicks=[{pts:.5,points:[{dancer:1,x:.3,y:.3}]}];
+  const colourFallback=prepareIdentityVideo(frames,{width:100,height:100},{hz:10});
+  const opts={colourFallback};
+  const sync=runIdentity(video,1,clicks,opts);
+  const asyncResult=await runIdentityAsync(video,1,clicks,{pause:async()=>{},isCurrent:()=>true},opts);
+  assert.deepEqual(asyncResult.excludedDetections,sync.excludedDetections);
+  assert.equal(sync.excludedDetections.length,10);
+  assert.deepEqual(sync.excludedDetections.at(-1),{pos:9,det:1});
+
+});
+
+test("历史点清理把经候选去重删除的蓝框不当作有效命中", () => {
+  const {load}=harness();
+  const {cleanClicks,filterMirrorDetections,mirrorBoxes,onlyMirrorHit}=load("src/cv/mirrorExclusion.ts");
+  const {toIdentityFrames}=load("src/native/videoDetection.ts");
+  const {anchorBoxesAt, prepareIdentityVideo}=load("src/cv/identity/index.ts");
+  const data={imageSize:{width:100,height:100},detectionFps:10,frames:[{timestamp:0,detections:[
+    {bbox:{x1:17,x2:32,y1:10,y2:80},score:.99},{bbox:{x1:24,x2:44,y1:10,y2:80},score:.5},{bbox:{x1:26,x2:46,y1:10,y2:80},score:.9}
+  ]}]};
+  const point={dancer:1,x:.245,y:.4};
+  const filtered=prepareIdentityVideo(toIdentityFrames(filterMirrorDetections(data,reviewLine)),data.imageSize,{hz:10});
+  assert.equal(anchorBoxesAt(filtered,0).boxes.length,1);
+  assert.equal(anchorBoxesAt(filtered,0).boxes[0].bbox[0],26);
+  assert.equal(onlyMirrorHit(point,mirrorBoxes(data,0,reviewLine)),true);
+  assert.deepEqual(cleanClicks([{pts:0,points:[point]}],data,reviewLine,filtered)[0].points,[]);
+});
+
+
+test("改线清空原参考帧后，存档重开仍用后续有效帧的小图与缺号", async () => {
+  let cache;
+  const native = fakeDetectionNative({lanes:[300,700,1100,1500,1800]});
+  const stubs = {
+    detectionCache: {detectionCacheKey: uri=>uri, saveDetectionCache: (_key,data)=>{cache=data}, loadDetectionCache: async()=>cache},
+    "@react-native-async-storage/async-storage": {},
+  };
+  const {h, hook, videoInfo} = makeHook(native,{stubs});
+  const pending = h.render(hook).run(videoInfo,4);
+  for (let i=0;i<3;i++) {
+    const page = await until(()=>{const n=h.render(hook).anchorNaming;return n?.anchorIndex===i?n:null},"完整点名");
+    if (!page.autoNumbered) for (const b of page.boxes.slice(0,4)) h.render(hook).placeNaming({x:(b.x1+b.x2)/2,y:(b.y1+b.y2)/2});
+    h.render(hook).confirmNamings();
+  }
+  await pending;
+  const source = h.state.autoAnalysis ?? h.state.analysisPreview;
+  const [first, second] = source.identity.clicks.slice().sort((a,b)=>a.pts-b.pts);
+  const clicks = [
+    {...first,points:first.points.filter(p=>p.dancer===1)},
+    {...second,points:second.points.filter(p=>p.dancer===2 || p.dancer===4)},
+  ];
+  const run = {...source,identity:{...source.identity,referenceTime:first.pts,clicks}};
+  const reopen = state => {
+    const session = harness({...h.state,...state},{platform:"ios",stubs:{...stubs,"expo-modules-core":{requireNativeModule:()=>native}}});
+    const controller=session.load("src/hooks/useAutoFormationAnalysis.ts").useAutoFormationAnalysis;
+    return {session,api:()=>session.render(controller)};
+  };
+  const firstOpen = reopen({autoAnalysis:run,analysisPreview:null,reviewSource:"current"});
+  assert.deepEqual(await firstOpen.api().setMirrorExclusion(reviewLine),{removedMarks:1});
+  const {exportProjectJSON,importProjectJSON}=firstOpen.session.load("src/services/projectStorage.ts");
+  const file=importProjectJSON(exportProjectJSON(firstOpen.session.state,firstOpen.session.editor));
+  assert.equal(file.autoAnalysis.identity.referenceTime,second.pts);
+  assert.equal(file.autoAnalysis.identity.clicks[0].points.length,0);
+  const again=reopen({autoAnalysis:file.autoAnalysis,analysisPreview:null,reviewSource:"current"});
+  const repair=again.api().addNamingAt(5);
+  const page=await until(()=>again.api().anchorNaming,"重开后补点");
+  assert.equal(page.reference.imageUri,`file:///anchor-${second.pts}.jpg`);
+  assert.deepEqual(page.reference.boxes.map(b=>(b.x1+b.x2)/2),[700,1100,1500,1800].map(x=>x/1920));
+  assert.deepEqual(page.reference.points.map(p=>p?.x ?? null),[null,700/1920,null,1500/1920]);
+  again.api().cancel();
+  await repair;
 });

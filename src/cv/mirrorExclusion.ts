@@ -1,5 +1,5 @@
 import type { MirrorExclusion, NativePoseBBox, NativePosePoint as Point } from "../types";
-import type { AnchorClicks } from "./identity";
+import { anchorBoxesAt, type IdentityVideo, type AnchorClicks } from "./identity";
 import type { VideoDetectionResult } from "../native/videoDetection";
 
 const corners = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }];
@@ -74,10 +74,22 @@ export function onlyMirrorHit(point: Point, boxes: (NativePoseBBox & {inMirror?:
   return hits.length>0 && hits.every(b=>b.inMirror);
 }
 
-export function cleanClicks(clicks: AnchorClicks[], raw: VideoDetectionResult, line: MirrorExclusion | null) {
+export function normalizeBoxes(
+  boxes: Array<{ bbox: [number, number, number, number] }>,
+  imageSize: { width: number; height: number },
+): NativePoseBBox[] {
+  if (!(imageSize.width > 0) || !(imageSize.height > 0)) return [];
+  return boxes.map(({ bbox }) => ({
+    x1: bbox[0] / imageSize.width, y1: bbox[1] / imageSize.height,
+    x2: bbox[2] / imageSize.width, y2: bbox[3] / imageSize.height,
+  }));
+}
+
+export function cleanClicks(clicks: AnchorClicks[], raw: VideoDetectionResult, line: MirrorExclusion | null, video: IdentityVideo) {
   if (!line) return clicks;
   return clicks.map(c => {
-    const boxes = classifiedBoxes(raw,c.pts,line);
+    const frame = anchorBoxesAt(video,c.pts);
+    const boxes = [...normalizeBoxes(frame?.boxes ?? [],raw.imageSize), ...mirrorBoxes(raw,frame?.pts ?? c.pts,line)];
     return {...c,points:c.points.filter(p => !onlyMirrorHit(p,boxes))};
   });
 }

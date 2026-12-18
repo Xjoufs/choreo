@@ -362,6 +362,7 @@ function main(): void {
   } | null = null;
   const osnetStride = Math.max(1, Number(arg("--osnet-stride") ?? "1"));
   const sidecar = osnetDir && appearanceArg !== "colour" ? loadOsnetSidecar(osnetDir, videoId) : null;
+
   if (sidecar && planArg === "all") {
     const ts = Date.now();
     const r = attachEmbeddings(detection, rawDetection.frames, sidecar, osnetStride);
@@ -420,7 +421,7 @@ function main(): void {
     }
   }
 
-  clicks = cleanClicks(clicks,detection,mirrorExclusion);
+  const unfilteredDetection = detection;
   detection = filterMirrorDetections(detection, mirrorExclusion);
 
   if (arg("--calibration-from")) {
@@ -466,6 +467,7 @@ function main(): void {
     colourCues: false,
     tracking: "auto",
   });
+  clicks = cleanClicks(clicks,unfilteredDetection,mirrorExclusion,video);
   if (sidecar && planArg !== "all") {
     // 派活单 E：按取样计划挂特征。计划只看主模型 video 和点名（不碰特征）；计划外的框不挂。
     const ts = Date.now();

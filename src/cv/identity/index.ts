@@ -685,7 +685,8 @@ function negativeDetections(video: IdentityVideo, run: FrozenResult, K: number) 
       let end = start+1;
       while (end < track.length) {
         const g = track[end], pos = video.detPos[g], prev = video.detPos[track[end-1]];
-        if (mergeBoundaries.has(pos + "/" + video.trackletOf[g]) || !video.clean[g] || !video.clean[track[end-1]] || pos !== prev+1 || run.trackletOf[g] !== run.trackletOf[track[start]] ||
+        if (mergeBoundaries.has(pos + "/" + video.trackletOf[g]) || !video.clean[g] || !video.clean[track[end-1]] || pos !== prev+1 ||
+          video.pts[pos]-video.pts[prev] > 1.5/video.hz || run.trackletOf[g] !== run.trackletOf[track[start]] ||
           (video.frameStart[pos+1]-video.frameStart[pos] > K) !== (video.frameStart[prev+1]-video.frameStart[prev] > K)) break;
         end++;
       }

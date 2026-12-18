@@ -15,7 +15,7 @@ import {
   type TrackingMode,
 } from "../cv/identity";
 import type { MirrorExclusion } from "../types";
-import { cleanClicks, mirrorBoxes, onlyMirrorHit, filterMirrorDetections, suggestMirrorSide } from "../cv/mirrorExclusion";
+import { normalizeBoxes, cleanClicks, mirrorBoxes, onlyMirrorHit, filterMirrorDetections, suggestMirrorSide } from "../cv/mirrorExclusion";
 import { maxNamingsFor, ANCHOR_CHOICE_MIN_GAP_S, autoNumberBoxes, tooCrowdedToPrefill, describeClickProblems, initialAnchorCount, labelCoverage, MAX_ANCHORS, nearestClickableTime, pickAnchorBatch, pickNextAnchorChoice, pickNextAnchorTime, shouldSuggestExtraNaming, swapPartnerFor, type AnchorChoice, type AnchorReason } from "../cv/anchorChoice";
 import { describeAnalysisError } from "../utils/analysisErrorText";
 import { buildAnchoredAnalysisRun } from "../cv/identityAnalysis";
@@ -54,7 +54,7 @@ export type { AutoAnalysisStatus } from "../workflow/guidedProjectFlow";
 /** 3 次点名中的一次：在这个时刻的画面上按编号顺序点每个人；null = 这个人看不见。 */
 /** 补点名的结果：done 时 time 是实际点名的时刻（原时刻有人挡住会挪到附近），keptManual 同对调。 */
 export type AddNamingOutcome =
-  | { kind: "done"; time: number; moved: boolean; keptManual: number }
+  | { kind: "done"; time: number; moved: boolean; keptManual: number; removedMarks?: number }
   | { kind: "cancelled" | "unavailable" | "limit" | "no-cache" | "no-moment" | "stale" };
 
 export interface AnchorNamingState {
@@ -328,16 +328,6 @@ function decorated(boxes: NativePoseBBox[], gray: NativePoseBBox[]) {
   return [...boxes.map(b => ({...b,inMirror:false})), ...gray.map(b => ({...b,inMirror:true}))];
 }
 
-function normalizeBoxes(
-  boxes: Array<{ bbox: [number, number, number, number] }>,
-  imageSize: { width: number; height: number },
-): NativePoseBBox[] {
-  if (!(imageSize.width > 0) || !(imageSize.height > 0)) return [];
-  return boxes.map(({ bbox }) => ({
-    x1: bbox[0] / imageSize.width, y1: bbox[1] / imageSize.height,
-    x2: bbox[2] / imageSize.width, y2: bbox[3] / imageSize.height,
-  }));
-}
 
 /** 这一步对调 / 补点名还能不能撤：之后作品又被改过（存此刻、确认、编辑），或结果已经换掉，就不能了。 */
 function swapUndoStillApplies(
@@ -803,7 +793,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
           const points: AnchorNamingState["points"] = auto ?? Array.from({ length: expectedPeopleCount }, () => undefined);
           const state: AnchorNamingState = {
             expectedPeople: expectedPeopleCount, anchorIndex: chosen.length, anchorCount: plannedCount, time,
-            imageUri, imageSize: detection.imageSize, boxes: decorated(boxes, mirrorBoxes(rawDetection,time,mirrorRef.current)),
+            imageUri, imageSize: detection.imageSize, boxes: decorated(boxes, mirrorBoxes(rawDetection,at?.pts ?? time,mirrorRef.current)),
             points, activeDancer: 1, autoNumbered: auto !== null,
             problems: describeClickProblems(boxes, points),
             hints, reference, canChangeAnchor, explicit: false, canUndo: false,
@@ -817,7 +807,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
             identityFrames = toIdentityFrames(detection);
             video = prepareIdentityVideo(identityFrames,detection.imageSize,{hz:detection.detectionFps,colourCues:false,tracking});
             colourVideo = usedColour ? prepareIdentityVideo(identityFrames,detection.imageSize,{hz:detection.detectionFps}) : undefined;
-            const kept = cleanClicks(clicks,rawDetection,line);
+            const kept = cleanClicks(clicks,rawDetection,line,video);
             let removed = clicks.reduce((n,c,i)=>n+c.points.length-kept[i].points.length,0);
             clicks.splice(0,clicks.length,...kept);
             firstPoints.fill(null);
@@ -829,8 +819,9 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
                 points:Array.from({length:expectedPeopleCount}, (_,i)=>referenceClick.points.find(p=>p.dancer===i+1) ?? null)} : null;
             }
             queue = []; interimLabels = null; interimConflicts = []; lastCoverage = null;
-            boxes = normalizeBoxes(anchorBoxesAt(video,time)?.boxes ?? [],detection.imageSize);
-            removed += refreshPrompt(boxes,mirrorBoxes(rawDetection,time,line),detection,reference);
+            const nextFrame = anchorBoxesAt(video,time);
+            boxes = normalizeBoxes(nextFrame?.boxes ?? [],detection.imageSize);
+            removed += refreshPrompt(boxes,mirrorBoxes(rawDetection,nextFrame?.pts ?? time,line),detection,reference);
             return removed;
           };
           setAnchorNaming(state);
@@ -864,7 +855,6 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
             ));
             if (!isCurrent()) return;
             if (choice === "fewer") {
-              cancel();
               void runRef.current?.(videoInfo, fewer);
               return;
             }
@@ -1385,13 +1375,15 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     let detection = filterMirrorDetections(rawDetection, line);
     detectionCacheRef.current = { uri: videoInfo.uri, sourceRevision: revision, detection: rawDetection };
     if (cachedNow?.detection !== rawDetection) setCachedMeta({uri,sourceRevision:revision,typicalDetectedCount:computeTypicalDetectedCount(rawDetection)});
-    if (mirrorOnly) clicks = cleanClicks(clicks,rawDetection,line);
+    const initialMarks = clicks.reduce((n,c)=>n+c.points.length,0);
     const K = run.expectedPeople;
     let identityFrames = toIdentityFrames(detection);
     const tracking = identityMeta.tracking ?? "auto";
     let video = prepareIdentityVideo(identityFrames, detection.imageSize, { hz: detection.detectionFps, colourCues: false, tracking });
     let colourVideo = identityMeta.colourCues !== false
       ? prepareIdentityVideo(identityFrames, detection.imageSize, { hz: detection.detectionFps }) : undefined;
+    if (mirrorOnly) clicks = cleanClicks(clicks,rawDetection,line,video);
+    const removedMarks = initialMarks-clicks.reduce((n,c)=>n+c.points.length,0);
     const at = mirrorOnly ? time : nearestClickableTime(video, K, time, 3);
     if (at === null) return { kind: "no-moment" };
     const token = runTokenRef.current;
@@ -1421,7 +1413,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       const points: AnchorNamingState["points"] = Array.from({ length: K }, () => undefined);
       const state: AnchorNamingState = {
         expectedPeople: K, anchorIndex: clicks.length, anchorCount: clicks.length + 1, time: at,
-        imageUri, imageSize: detection.imageSize, boxes: decorated(boxes,mirrorBoxes(rawDetection,at,line)), points, activeDancer: 1,
+        imageUri, imageSize: detection.imageSize, boxes: decorated(boxes,mirrorBoxes(rawDetection,boxesAt?.pts ?? at,line)), points, activeDancer: 1,
         problems: describeClickProblems(boxes, points), hints: [],
         reference: { imageUri: firstImage, imageSize: detection.imageSize, boxes: firstBoxes, points: firstPoints },
         canChangeAnchor: false, explicit: false, canUndo: false, repair: true, repairMirror: line,
@@ -1432,16 +1424,17 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         identityFrames = toIdentityFrames(detection);
         video = prepareIdentityVideo(identityFrames,detection.imageSize,{hz:detection.detectionFps,colourCues:false,tracking});
         colourVideo = identityMeta.colourCues !== false ? prepareIdentityVideo(identityFrames,detection.imageSize,{hz:detection.detectionFps}) : undefined;
-        const kept = cleanClicks(clicks,rawDetection,line);
+        const kept = cleanClicks(clicks,rawDetection,line,video);
         const removed = clicks.reduce((n,c,i)=>n+c.points.length-kept[i].points.length,0);
         clicks = kept;
-        boxes = normalizeBoxes(anchorBoxesAt(video,at)?.boxes ?? [],detection.imageSize);
+        const nextFrame = anchorBoxesAt(video,at);
+        boxes = normalizeBoxes(nextFrame?.boxes ?? [],detection.imageSize);
         const marks = kept.find(c => c.pts === first.pts)?.points ?? [];
         const reference = marks.length ? {imageUri:firstImage,imageSize:detection.imageSize,
           boxes:normalizeBoxes(anchorBoxesAt(video,first.pts)?.boxes ?? [],detection.imageSize),
           points:Array.from({length:K},(_,i)=>marks.find(p=>p.dancer===i+1) ?? null)} : null;
         namingRef.current!.state = {...namingRef.current!.state, repairMirror:line};
-        return removed + refreshPrompt(boxes,mirrorBoxes(rawDetection,at,line),detection,reference);
+        return removed + refreshPrompt(boxes,mirrorBoxes(rawDetection,nextFrame?.pts ?? at,line),detection,reference);
       };
       namingRef.current = { state, history: [], explicit: false, resolve, isCurrent: stillHere };
       setAnchorNaming(state);
@@ -1456,7 +1449,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     // 重新认人后不会把对调冲掉（审查 42-2）。不占点名次数，也不存进 clicks。
     const fromCorrections = correctionsAsClicks(run, identityMeta.corrections ?? [], detection.imageSize, step, nextClicks.map((click) => click.pts))
       .filter((click) => nextClicks.every((other) => Math.abs(other.pts - click.pts) > step / 2));
-    const allClicks = [...nextClicks, ...cleanClicks(fromCorrections,rawDetection,line)].sort((p, q) => p.pts - q.pts);
+    const allClicks = [...nextClicks, ...cleanClicks(fromCorrections,rawDetection,line,video)].sort((p, q) => p.pts - q.pts);
     // 推断要几秒：这期间复核页上又改了东西（删、对调、确认、存此刻），结果就不再套上去（审查 42-1）。
     const before = latestState.current;
     const startedFrom = { formations: before.choreography.formations, auto: before.autoAnalysis, preview: before.analysisPreview };
@@ -1495,7 +1488,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: next });
       swapUndoRef.current = [...swapUndoRef.current, { kind: "preview", before: preview, after: next }];
       setSwapUndoCount(swapUndoRef.current.length);
-      return { kind: "done", time: at, moved: Math.abs(at - time) > 0.05, keptManual: merged.keptManual };
+      return { kind: "done", ...(mirrorOnly ? {removedMarks} : {}), time: at, moved: Math.abs(at - time) > 0.05, keptManual: merged.keptManual };
     }
     const applied = latest.autoAnalysis;
     if (!applied) return { kind: "cancelled" };
@@ -1505,7 +1498,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     swapUndoRef.current = [...swapUndoRef.current, { kind: "direct", before: applied, after: outcome.analysis, past: pastAfterEdit() }];
     setSwapUndoCount(swapUndoRef.current.length);
     lastSwapKeptManualRef.current = outcome.keptManual;
-    return { kind: "done", time: at, moved: Math.abs(at - time) > 0.05, keptManual: outcome.keptManual };
+    return { kind: "done", ...(mirrorOnly ? {removedMarks} : {}), time: at, moved: Math.abs(at - time) > 0.05, keptManual: outcome.keptManual };
   };
 
   function refreshPrompt(boxes: NativePoseBBox[], gray: NativePoseBBox[], data: VideoDetectionResult, reference?: AnchorNamingState["reference"]) {
@@ -1539,8 +1532,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       try {
         const outcome = await addNamingInner(clicks[0].pts,current,run,clicks,uri,line,true);
         if (outcome.kind !== "done") return null;
-        const raw = detectionCacheRef.current?.detection;
-        if (raw) removedMarks = cleanClicks(clicks,raw,line).reduce((n,c,i)=>n+clicks[i].points.length-c.points.length,0);
+        removedMarks = outcome.removedMarks ?? 0;
       } finally { repairBusyRef.current = false; setRepairing(false); }
     }
     mirrorRef.current = line;
