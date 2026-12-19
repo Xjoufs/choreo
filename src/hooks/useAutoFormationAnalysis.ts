@@ -15,7 +15,7 @@ import {
   type TrackingMode,
 } from "../cv/identity";
 import type { MirrorExclusion } from "../types";
-import { normalizeBoxes, cleanClicks, mirrorBoxes, onlyMirrorHit, filterMirrorDetections, suggestMirrorSide } from "../cv/mirrorExclusion";
+import { normalizeBoxes, cleanClicks, mirrorBoxes, onlyMirrorHit, filterMirrorDetections, suggestMirrorSide, ownAnchorBoxes } from "../cv/mirrorExclusion";
 import { maxNamingsFor, ANCHOR_CHOICE_MIN_GAP_S, autoNumberBoxes, tooCrowdedToPrefill, describeClickProblems, initialAnchorCount, labelCoverage, MAX_ANCHORS, nearestClickableTime, pickAnchorBatch, pickNextAnchorChoice, pickNextAnchorTime, shouldSuggestExtraNaming, swapPartnerFor, type AnchorChoice, type AnchorReason } from "../cv/anchorChoice";
 import { describeAnalysisError } from "../utils/analysisErrorText";
 import { buildAnchoredAnalysisRun } from "../cv/identityAnalysis";
@@ -1427,11 +1427,12 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         const kept = cleanClicks(clicks,rawDetection,line,video);
         const removed = clicks.reduce((n,c,i)=>n+c.points.length-kept[i].points.length,0);
         clicks = kept;
-        const nextFrame = anchorBoxesAt(video,at);
+        // 当前截图那一帧的框全被划掉时不借邻帧的框（截图不会跟着换，坐标会对不上人）。
+        const nextFrame = ownAnchorBoxes(video,rawDetection,at);
         boxes = normalizeBoxes(nextFrame?.boxes ?? [],detection.imageSize);
         const marks = kept.find(c => c.pts === first.pts)?.points ?? [];
         const reference = marks.length ? {imageUri:firstImage,imageSize:detection.imageSize,
-          boxes:normalizeBoxes(anchorBoxesAt(video,first.pts)?.boxes ?? [],detection.imageSize),
+          boxes:normalizeBoxes(ownAnchorBoxes(video,rawDetection,first.pts)?.boxes ?? [],detection.imageSize),
           points:Array.from({length:K},(_,i)=>marks.find(p=>p.dancer===i+1) ?? null)} : null;
         namingRef.current!.state = {...namingRef.current!.state, repairMirror:line};
         return removed + refreshPrompt(boxes,mirrorBoxes(rawDetection,nextFrame?.pts ?? at,line),detection,reference);

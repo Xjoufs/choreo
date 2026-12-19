@@ -85,10 +85,24 @@ export function normalizeBoxes(
   }));
 }
 
+/**
+ * 某个点名时刻（原截图那一帧）过滤后还剩的框。原帧的框全被镜子线划掉时，不就近借用半个采样周期内的邻帧
+ * （那一帧是另一张画面，坐标会落到别人身上，审查第 3 轮必须改 1），返回 null。
+ */
+export function ownAnchorBoxes(video: IdentityVideo, raw: VideoDetectionResult, pts: number) {
+  const own = raw.frames.length ? raw.frames.reduce((x,y) => Math.abs(x.timestamp-pts) <= Math.abs(y.timestamp-pts) ? x : y) : null;
+  const frame = anchorBoxesAt(video,pts);
+  if (!frame || (own && Math.abs(frame.pts-own.timestamp) > 1e-6)) return null;
+  return frame;
+}
+
 export function cleanClicks(clicks: AnchorClicks[], raw: VideoDetectionResult, line: MirrorExclusion | null, video: IdentityVideo) {
   if (!line) return clicks;
   return clicks.map(c => {
-    const frame = anchorBoxesAt(video,c.pts);
+    // 历史点绑定它原来的采样帧：原帧的框全被镜子线划掉时，认人会就近借用邻帧（半个采样周期内），
+    // 点会落到另一个人身上（审查第 3 轮必须改 1）。这时这次点名在原帧已没有可点的人，整组点都作废。
+    const frame = ownAnchorBoxes(video,raw,c.pts);
+    if (!frame) return {...c,points:[]};
     const boxes = [...normalizeBoxes(frame?.boxes ?? [],raw.imageSize), ...mirrorBoxes(raw,frame?.pts ?? c.pts,line)];
     return {...c,points:c.points.filter(p => !onlyMirrorHit(p,boxes))};
   });

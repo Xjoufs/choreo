@@ -614,6 +614,22 @@ test("历史点清理把经候选去重删除的蓝框不当作有效命中", ()
 });
 
 
+test("原点名帧的框全被镜子线划掉时，历史点不迁到半个周期内的邻帧（审查第 3 轮）", () => {
+  const {load}=harness();
+  const {cleanClicks,filterMirrorDetections}=load("src/cv/mirrorExclusion.ts");
+  const {toIdentityFrames}=load("src/native/videoDetection.ts");
+  const {prepareIdentityVideo}=load("src/cv/identity/index.ts");
+  const data={imageSize:{width:100,height:100},detectionFps:10,frames:[
+    {timestamp:0.96,detections:[{bbox:{x1:17,x2:32,y1:10,y2:80},score:.99}]},
+    {timestamp:1.0,detections:[{bbox:{x1:20,x2:40,y1:10,y2:80},score:.99}]},
+  ]};
+  const point={dancer:1,x:.245,y:.4};
+  const filtered=prepareIdentityVideo(toIdentityFrames(filterMirrorDetections(data,reviewLine)),data.imageSize,{hz:10});
+  assert.deepEqual(cleanClicks([{pts:0.96,points:[point]}],data,reviewLine,filtered)[0].points,[]);
+  // 原帧还有保留的框时照旧：点命中保留框就留下。
+  assert.deepEqual(cleanClicks([{pts:1.0,points:[point]}],data,reviewLine,filtered)[0].points,[point]);
+});
+
 test("改线清空原参考帧后，存档重开仍用后续有效帧的小图与缺号", async () => {
   let cache;
   const native = fakeDetectionNative({lanes:[300,700,1100,1500,1800]});
