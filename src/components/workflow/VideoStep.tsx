@@ -53,6 +53,8 @@ export interface VideoStepProps {
   /** 点名页"改人数"：当前人数与打开改人数卡片。 */
   expectedPeople?: number | null;
   onChangePeople?: () => void;
+  /** 镜子线（新视频适配设计稿第四节）。 */
+  mirror?: AnchorNamingPanelProps["mirror"];
   analysisError: string | null;
   calibrationMode: boolean;
   calibrationPoints: StagePoint[];
@@ -76,7 +78,7 @@ export interface VideoStepProps {
 
 export default function VideoStep({
   anchorNaming, onSkipNaming, onChangeAnchor, onClearNaming, onSelectDancer, identityNotice, onAnswerIdentityNotice,
-  onPlaceNaming, onUndoNaming, onConfirmNamings, onFinishNamingsEarly, onCancelTargets, expectedPeople = null, onChangePeople,
+  onPlaceNaming, onUndoNaming, onConfirmNamings, onFinishNamingsEarly, onCancelTargets, expectedPeople = null, onChangePeople, mirror,
   analysisError,
   calibrationMode,
   calibrationPoints,
@@ -126,6 +128,7 @@ export default function VideoStep({
         onCancel={onCancelTargets}
         expectedPeople={expectedPeople}
         onChangePeople={onChangePeople}
+        mirror={mirror}
       />
     );
   }

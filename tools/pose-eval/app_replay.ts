@@ -32,6 +32,7 @@
  *   （只评测用，量结果对取样位置有多敏感）。输出 summary.osnet.planned / attached，不等就报错退出。
  * - --fp-*：特征路径（src/cv/identity/featurePath.ts）的开关和门槛，不给 = 用默认值。--fp-unified 0 = 派活单 D 的行为。
  */
+import { replayReviewRun } from "./replayReviewSource";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
@@ -50,6 +51,7 @@ import {
   type FeaturePathParams,
 } from "../../src/cv/identity";
 import { SAMPLE_PLAN_BUDGETS } from "../../src/cv/identity/samplePlan";
+import { cleanClicks, filterMirrorDetections } from "../../src/cv/mirrorExclusion";
 import { ANALYSIS_SAMPLE_FPS, buildAnchoredAnalysisRun } from "../../src/cv/identityAnalysis";
 import {
   GUESSED_IDENTITY_CONFIDENCE,
@@ -335,7 +337,8 @@ function main(): void {
   const t0 = Date.now();
   const repoRoot = findRepoRoot();
   const rawDetection = readJson(detectionPath);
-  const detection = normalizeVideoDetectionResponse(rawDetection, "coreml");
+  let mirrorExclusion: import("../../src/types").MirrorExclusion | null = null;
+  let detection = normalizeVideoDetectionResponse(rawDetection, "coreml");
   const planArg = arg("--sample-plan") ?? "all";
   if (!["all", "A", "B", "C"].includes(planArg)) throw new Error(`--sample-plan 只能是 all / A / B / C：${planArg}`);
   const planOffset = Number(arg("--plan-offset") ?? "0");
@@ -359,6 +362,7 @@ function main(): void {
   } | null = null;
   const osnetStride = Math.max(1, Number(arg("--osnet-stride") ?? "1"));
   const sidecar = osnetDir && appearanceArg !== "colour" ? loadOsnetSidecar(osnetDir, videoId) : null;
+
   if (sidecar && planArg === "all") {
     const ts = Date.now();
     const r = attachEmbeddings(detection, rawDetection.frames, sidecar, osnetStride);
@@ -379,7 +383,9 @@ function main(): void {
 
   if (clicksFrom) {
     const ref = readJson(clicksFrom);
-    const refRun = ref.autoAnalysis ?? ref.analysisPreview;
+    const refRun = replayReviewRun<AutoFormationAnalysisRun>(ref);
+    mirrorExclusion = (refRun ? refRun.identity?.mirrorExclusion : ref.mirrorExclusion) ?? null;
+
     if (refRun?.identity?.clicks && Array.isArray(refRun.identity.clicks)) {
       clicks = refRun.identity.clicks as AnchorClicks[];
       clicksSource = "dance";
@@ -414,6 +420,9 @@ function main(): void {
       if (!Number.isFinite(K)) K = Number(loadedTruth.truth.K);
     }
   }
+
+  const unfilteredDetection = detection;
+  detection = filterMirrorDetections(detection, mirrorExclusion);
 
   if (arg("--calibration-from")) {
     const calRef = readJson(arg("--calibration-from")!);
@@ -458,6 +467,7 @@ function main(): void {
     colourCues: false,
     tracking: "auto",
   });
+  clicks = cleanClicks(clicks,unfilteredDetection,mirrorExclusion,video);
   if (sidecar && planArg !== "all") {
     // 派活单 E：按取样计划挂特征。计划只看主模型 video 和点名（不碰特征）；计划外的框不挂。
     const ts = Date.now();
@@ -498,7 +508,7 @@ function main(): void {
     : clicks.map((c) => c.pts);
   if (process.argv.includes("--identity-only") && loadedTruth) {
     const fps = ANALYSIS_SAMPLE_FPS;
-    const frames = fillUnlabelledByElimination(buildIdentityPoseFrames(detection, result.labels, K, fps), K, fps);
+    const frames = fillUnlabelledByElimination(buildIdentityPoseFrames(detection, result.labels, K, fps, result.excludedDetections), K, fps);
     const scoredFrames = poseFramesToScoredFrames(frames, detection.imageSize);
     const outcome = scoreSparseTruth(loadedTruth.truth, scoredFrames, result.anchorFrameTimes);
     fs.mkdirSync(path.dirname(path.resolve(outPath)), { recursive: true });
@@ -510,11 +520,12 @@ function main(): void {
   }
   const analysis: AutoFormationAnalysisRun = withMergeEvents(
     buildAnchoredAnalysisRun({
+      mirrorExclusion,
       unidentifiedHolds: arg("--unidentified-holds") === undefined ? undefined : arg("--unidentified-holds") !== "0",
       detection,
       inputUri: detectionPath,
       expectedPeople: K,
-      labels: result.labels,
+      labels: result.labels, excludedDetections: result.excludedDetections,
       anchorTimes,
       usableClicks: result.usableClicks,
       consistencyCuts: result.cuts,

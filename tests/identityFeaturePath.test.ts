@@ -288,7 +288,9 @@ test("标定正例按有特征的框平分，不按整条长轨迹平分", () =>
 });
 
 test("完整点名拒绝额外强框的整条链；不完整或另有正点名则不排除", () => {
-  const { main } = buildScene(16, () => [{ cx: 200, who: 0 }, { cx: 580, who: 1 }, { cx: 840, who: 2 }]);
+  const { main } = buildScene(16, () => [{ cx: 200, who: 0 }, { cx: 580, who: 1 }, { cx: 840, who: 2, score: 0.99 }]);
+  const named = [{ pts: 0, points: [{ dancer: 1, x: 0.2, y: 0.7 }, { dancer: 2, x: 0.58, y: 0.7 }] }];
+  assert.deepEqual(runIdentity(main, 2, named).excludedDetections, Array.from({ length: 16 }, (_, pos) => ({ pos, det: 2 })));
   const set = chainTrackSet(main.tracklets, [[0], [1], [2]], main.detectionCount);
   const full = resolveAnchors(main, [{ pts: 0, points: [{ dancer: 1, x: 0.2, y: 0.7 }, { dancer: 2, x: 0.58, y: 0.7 }] }], 2);
   const partial = resolveAnchors(main, [{ pts: 0, points: [{ dancer: 1, x: 0.2, y: 0.7 }] }], 2);

@@ -150,7 +150,7 @@ export function runFrozen(
 type PassResult = Omit<FrozenResult, "tracklets" | "trackletOf" | "mergeEvents" | "splitEvents" | "passes">;
 
 /** A fully and unambiguously named frame supplies negative evidence for its other strong boxes. */
-export function excludeUnnamedChains(video: IdentityVideo, set: TrackSet, anchors: AnchorInfo[], K: number): TrackSet {
+export function unnamedChainIds(video: IdentityVideo, set: TrackSet, anchors: AnchorInfo[], K: number, eligible?: (g: number) => boolean): Set<number> {
   const positive = new Set<number>();
   const negative = new Set<number>();
   for (const a of anchors) {
@@ -159,10 +159,15 @@ export function excludeUnnamedChains(video: IdentityVideo, set: TrackSet, anchor
     if (a.pos < 0 || picked.size !== K) continue;
     for (let g = video.frameStart[a.pos]; g < video.frameStart[a.pos + 1]; g += 1) {
       const chain = set.trackOf[g];
-      if (chain >= 0 && !picked.has(g) && video.clean[g]) negative.add(chain);
+      if (chain >= 0 && !picked.has(g) && video.clean[g] && (!eligible || eligible(g))) negative.add(chain);
     }
   }
   for (const chain of positive) negative.delete(chain);
+  return negative;
+}
+
+export function excludeUnnamedChains(video: IdentityVideo, set: TrackSet, anchors: AnchorInfo[], K: number): TrackSet {
+  const negative = unnamedChainIds(video, set, anchors, K);
   if (!negative.size) return set;
   const tracks = set.tracks.filter((_, i) => !negative.has(i));
   return chainTrackSet(tracks, tracks.map((_, i) => [i]), video.detectionCount);

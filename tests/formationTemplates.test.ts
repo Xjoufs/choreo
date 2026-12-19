@@ -11,6 +11,13 @@ import { setTxLocale } from "../src/i18n/tx";
 import type { Formation } from "../src/types/formation";
 import { noisyTemplate, representativeTemplates, sameGeometry, scatter, seededRandom } from "../tools/replay/templateSynthetic";
 
+test("原片横向散开时，一列不能靠纵深放大挤进候选", () => {
+  const points = generateTemplate("column-5", 5)!;
+  const options = { templateIds: ["column-5"] };
+  assert.equal(matchTemplate(points, options).templateId, "column-5");
+  assert.equal(matchTemplate(points, { ...options, rejectColumn: true }).templateId, "free");
+});
+
 const sorted = (points: Array<{ x: number; y: number }>) => [...points].sort((a, b) => b.y - a.y || a.x - b.x).map((p) => [p.x, p.y]);
 
 test("规格：前 3 后 2 前排 26 / 50 / 74、后排 38 / 62 正好在前排空隙；两排 y = 61 / 39", () => {

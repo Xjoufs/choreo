@@ -106,6 +106,23 @@ export function withOccludedReason(reasons: FormationReviewReason[] | undefined,
   return list;
 }
 
+/** 原画框中心的横向跨度，按同帧中位框高归一，避开舞台深度估计和模板缩放的影响。 */
+function hasWideObservedFormation(frames: NativePoseFrameDetection[], segment: AutoFormationSegment): boolean {
+  let wide = 0, observed = 0;
+  for (const frame of frames) {
+    if (frame.timestamp < segment.startTime - 0.005 || frame.timestamp > segment.endTime + 0.005) continue;
+    const people = frame.persons.filter((p) => p.targetDancerId !== undefined && p.bbox.y2 > p.bbox.y1);
+    if (people.length < 2) continue;
+    const heights = people.map((p) => p.bbox.y2 - p.bbox.y1).sort((a, b) => a - b);
+    const mid = Math.floor(heights.length / 2);
+    const height = (heights[mid] + heights[Math.floor((heights.length - 1) / 2)]) / 2;
+    const xs = people.map((p) => (p.bbox.x1 + p.bbox.x2) / 2);
+    if (Math.max(...xs) - Math.min(...xs) > 1.5 * height) wide++;
+    observed++;
+  }
+  return wide > observed / 2;
+}
+
 /**
  * 把每个队形吸附到标准队形模板上（formationTemplates.ts，居中到舞台正中）并写上形状名；只动位置，不动编号。
  * 先把原始站位存进 rawDancers，再写吸附后的 dancers。最好的模板也不像的：dancers 保持原样，记作自由队形，
@@ -206,6 +223,7 @@ export function withRegularShapes(
       raw, isUncertain, (dancer) => depth.get(dancer.id),
       (dancer) => far.get(dancer.id), {
         ...(analyzed?.rowOptions ?? {}),
+        rejectColumn: !!segment && hasWideObservedFormation(sortedFrames, segment),
         ...(matchPoints ? { matchPoints } : {}),
         ...(calibration?.calibrated ? { calibratedStageFallback: true } : {}),
         weight: (dancer) => isUncertain(dancer as Formation["dancers"][number]) ? UNCERTAIN_WEIGHT
@@ -266,7 +284,10 @@ export interface AnchoredRunInput {
   inputUri: string;
   expectedPeople: number;
   labels: IdentityLabel[];
+  excludedDetections?: Array<{ pos: number; det: number }>;
   anchorTimes: number[];
+  referenceTime?: number;
+  mirrorExclusion?: import("../types").MirrorExclusion | null;
   usableClicks: number[];
   consistencyCuts: number;
   precheck: IdentityPrecheck;
@@ -420,7 +441,7 @@ export function assembleFormationRunFromFrames(
 export function buildAnchoredAnalysisRun(input: AnchoredRunInput): AutoFormationAnalysisRun {
   const sampleFps = input.sampleFps ?? ANALYSIS_SAMPLE_FPS;
   const frames = fillUnlabelledByElimination(
-    buildIdentityPoseFrames(input.detection, input.labels, input.expectedPeople, sampleFps), input.expectedPeople, sampleFps);
+    buildIdentityPoseFrames(input.detection, input.labels, input.expectedPeople, sampleFps, input.excludedDetections), input.expectedPeople, sampleFps);
   const identity: IdentityRunMeta = {
     method: IDENTITY_METHOD,
     detectionSource: input.detection.source,
@@ -428,6 +449,8 @@ export function buildAnchoredAnalysisRun(input: AnchoredRunInput): AutoFormation
     colourCues: input.colourCues !== false,
     ...(input.tracking ? { tracking: input.tracking } : {}),
     anchorTimes: [...input.anchorTimes],
+    ...(input.referenceTime != null ? {referenceTime:input.referenceTime} : {}),
+    ...(input.mirrorExclusion ? { mirrorExclusion: input.mirrorExclusion } : {}),
     usableClicks: [...input.usableClicks],
     ...(input.clicks ? { clicks: input.clicks.map((click) => ({ pts: click.pts, points: click.points.map((point) => ({ ...point })) })) } : {}),
     precheck: {

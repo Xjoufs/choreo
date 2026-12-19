@@ -91,6 +91,7 @@ function harness(t, platform = "web") {
     "expo-file-system": { File: class {}, Paths: {} },
     "expo-sharing": {},
     "@expo/vector-icons": { Feather: "Feather" },
+    "react-native-svg": { __esModule: true, default: "Svg", Line: "Line", Polygon: "Polygon", Rect: "Rect", G: "G", Circle: "Circle", Text: "SvgText" },
     "expo-linear-gradient": { LinearGradient: "LinearGradient" },
     "expo-router": { router: { push: (route) => routes.push(route), dismissTo: (route) => routes.push(route) },
       useFocusEffect: (callback) => { focus = callback; } },

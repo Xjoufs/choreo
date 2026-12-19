@@ -45,6 +45,17 @@ function labelsWhere(detection: VideoDetectionResult, keep: (pos: number, dancer
   return labels;
 }
 
+test("否决的伴舞框不能由排除法或邻帧借号补回", () => {
+  const detection = twoPeople(2);
+  const labels = labelsWhere(detection, (pos, dancer) => dancer === 1 || pos === 0);
+  const denied = detection.frames.slice(1).map((_, i) => ({ pos: i + 1, det: 1 }));
+  const frames = buildIdentityPoseFrames(detection, labels, 2, 10, denied);
+  const filled = fillUnlabelledByElimination(frames, 2, 10);
+  assert.ok(filled.slice(1).every(f => f.persons.length === 1 && f.detectionCandidates?.length === 1));
+  const control = fillUnlabelledByElimination(buildIdentityPoseFrames(detection, labels, 2, 10), 2, 10);
+  assert.ok(control[control.length - 1].persons.some(p => p.targetDancerId === 2));
+});
+
 test("every sampled frame carries the labelled dancers with their own boxes", () => {
   const detection = twoPeople(4);
   const frames = buildIdentityPoseFrames(detection, labelsWhere(detection, () => true), 2, 1);
@@ -893,6 +904,15 @@ test("10 fps short hold of 1.7 seconds between walks still produces a core forma
   assert.ok(run.segments[0].startTime <= 2.2, `startTime=${run.segments[0].startTime}`);
   assert.ok(run.segments[0].endTime >= 3.5, `endTime=${run.segments[0].endTime}`);
   assert.equal(run.segments[0].holdSource, "core");
+});
+
+test("两翼舞者消失而中央留有双框时，拒绝纵队", () => {
+  const detect = (left: number, right: number) => scene(6, (t) => {
+    const core: Array<[number, number]> = [[985, 860], [1015, 850]];
+    return t >= 2 && t <= 4 ? core : [...core, [left, 860], [right, 860], [1200, 870]];
+  });
+  assert.ok(fiveRunAt(detect(730, 1270), 10).segments.some((s) => s.stacked));
+  assert.ok(!fiveRunAt(detect(250, 1750), 10).segments.some((s) => s.stacked));
 });
 
 test("single-box stack without midline emergence is rejected, while true single-box and >=0.5s multi-box stacks are kept", () => {

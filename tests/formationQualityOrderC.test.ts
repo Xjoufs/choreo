@@ -523,9 +523,9 @@ test("审查 1-S8：短过渡（< 3 秒）算不出走动段、起止实测位�
   assert.equal(mid.phase, "move");
   assert.ok(near(mid.dancers.find((d) => d.id === 1)!, 27.5, 50, 1.5), JSON.stringify(mid.dancers.find((d) => d.id === 1)));
 
-  // 过渡 ≥ 3 秒时不兜底：2.0–8.0 秒慢慢挪 8 格（1 秒净速 < 0.5 人高 / 秒），照旧没有走动段。
+  // 长过渡同样按实际位移截出走动段。
   const slow = scene([{ id: 1, at: (t) => ({ x: lerp(20, 28, (t - 2) / 6), y: 50 }) }], { a: [dancer(1, 20, 50)], b: [dancer(1, 28, 50)] });
-  assert.equal(slow.path(1).moves, undefined);
+  assert.equal(slow.path(1).moves?.length, 1);
 });
 
 test("审查 2-A1（D0）：S8 还要两个队形里这个人的显示站位动了（> 4 格）、且实测首尾位移方向和显示位移一致", () => {

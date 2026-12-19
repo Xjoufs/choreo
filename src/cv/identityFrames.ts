@@ -100,11 +100,19 @@ export function buildIdentityPoseFrames(
   labels: IdentityLabel[],
   expectedPeople: number,
   sampleFps: number,
+  excludedDetections: ReadonlyArray<{ pos: number; det: number }> = [],
 ): NativePoseFrameDetection[] {
+  const blocked = new Map<number, Set<number>>();
+  for (const { pos, det } of excludedDetections) {
+    const indices = blocked.get(pos) ?? new Set<number>();
+    indices.add(det);
+    blocked.set(pos, indices);
+  }
   const byFrame = new Map<number, Map<number, number>>();
   // 经过并框事件后推断得来的号（label.mergeTime 有值）：帧 → 这些号
   const inferred = new Map<number, Set<number>>();
   for (const label of labels) {
+    if (blocked.get(label.pos)?.has(label.det)) continue;
     if (!Number.isInteger(label.dancer) || label.dancer < 1 || label.dancer > expectedPeople) continue;
     let dancers = byFrame.get(label.pos);
     if (!dancers) {
@@ -133,6 +141,7 @@ export function buildIdentityPoseFrames(
     const frame = frames[pos];
     if (frame.timestamp + 1e-6 < nextSampleTime) continue;
     nextSampleTime = (Math.floor(frame.timestamp * sampleFps + 1e-6) + 1) / sampleFps;
+    const denied = [...(blocked.get(pos) ?? [])].flatMap((det) => frame.detections[det] ?? []);
     const persons: NativePosePerson[] = [];
     for (let dancer = 1; dancer <= expectedPeople; dancer += 1) {
       let found = lookup(pos, dancer);
@@ -144,7 +153,7 @@ export function buildIdentityPoseFrames(
         if (!beforeOk && !afterOk) break;
         found = (beforeOk ? lookup(before, dancer) : undefined) ?? (afterOk ? lookup(after, dancer) : undefined);
       }
-      if (found) {
+      if (found && (found.pos === pos || !denied.some((d) => boxIou(d.bbox, found.found.bbox) > FILL_SAME_BOX_IOU))) {
         const confidence = inferred.get(found.pos)?.has(dancer) ? INFERRED_IDENTITY_CONFIDENCE : 1;
         persons.push(personOf(dancer, found.found, confidence));
       }
@@ -154,7 +163,7 @@ export function buildIdentityPoseFrames(
       imageSize: { ...detection.imageSize },
       detectionCount: frame.detections.length,
       rawDetectionCount: frame.detections.length,
-      detectionCandidates: frame.detections.filter((item) => !ghost(item.bbox)).map((item) => ({
+      detectionCandidates: frame.detections.filter((item, det) => !blocked.get(pos)?.has(det) && !ghost(item.bbox)).map((item) => ({
         confidence: item.score, keypoints: item.keypoints ? item.keypoints.map((point) => ({ ...point })) : [],
         bbox: { ...item.bbox }, footPoint: { ...item.footPoint },
       })),

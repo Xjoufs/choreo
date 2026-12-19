@@ -1199,6 +1199,26 @@ export function frameMotionOf(
       return false;
     };
 
+    // 同一侧的上下文中，缺席者最近一次露面分居两翼。
+    const hiddenOnBothWings = (boundary: number, dir: -1 | 1, line: { x: number; height: number }) => {
+      const seen = new Set(sorted[boundary].persons.map((person) => person.targetDancerId));
+      let left = false;
+      let right = false;
+      for (let i = boundary + dir; i >= 0 && i < sorted.length; i += dir) {
+        if (Math.abs(sorted[i].timestamp - sorted[boundary].timestamp) > STACK_CONTEXT_SECONDS) break;
+        for (const person of sorted[i].persons) {
+          const id = person.targetDancerId;
+          if (id === undefined || seen.has(id)) continue;
+          seen.add(id);
+          const offset = person.footPoint.x - line.x;
+          if (offset < -line.height) left = true;
+          if (offset > line.height) right = true;
+        }
+        if (left && right) return true;
+      }
+      return false;
+    };
+
     const singleBoxHasMidlineEmergence = (run: { start: number; end: number }) => {
       const line = lineOf(run);
       if (!(line.height > 0)) return false;
@@ -1274,6 +1294,8 @@ export function frameMotionOf(
       } else {
         // 视频一开头（或到结尾）就是多框纵队、之前（之后）画面里一个人都没有时，那一侧不要求见过整组人：
         // studio-08 开场 4–12 秒四个人排成一路纵队站在中间，以前因为「之前没见过整组人」被当成了过渡。
+        const line = lineOf(run);
+        if (hiddenOnBothWings(run.start, -1, line) || hiddenOnBothWings(run.end, 1, line)) continue;
         const emptyBefore = sorted.slice(0, run.start).every((frame) => labelledCount(frame) === 0);
         const emptyAfter = sorted.slice(run.end + 1).every((frame) => labelledCount(frame) === 0);
         if (!(emptyBefore || everyoneNear(run.start, -1)) || !(emptyAfter || everyoneNear(run.end, 1))) continue;

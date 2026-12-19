@@ -6,14 +6,14 @@
 // at each anchor) -> runIdentity. No React / RN / Node imports.
 
 import { SLACK, gridPts, nearestFramePos, selectAnchorTimesFrom } from "./anchors";
-import { makeSamples, zScore } from "./appearance";
+import { coveredFraction, makeSamples, SHOT_QUALITY, zScore } from "./appearance";
 import type { AppearanceContext } from "./appearance";
 import { drain, mergeSamples } from "./combo";
 import { resolveFeaturePath, runFeaturePathSteps } from "./featurePath";
 import type { FeaturePathParams, FeaturePathRun } from "./featurePath";
 import { PRECHECK_MIN_PAIRS, clothingSeparability, precheckProxies, separabilityFromAnchors } from "./precheck";
 import { eventsWithDancers, inferredMergeTimes } from "./crowding";
-import { prepareVideo, runFrozen, runFrozenSteps, unifyVideo } from "./pipeline";
+import { prepareVideo, runFrozen, runFrozenSteps, unnamedChainIds, unifyVideo } from "./pipeline";
 import type { FrozenResult } from "./pipeline";
 import type { AssignmentOptions } from "./ilp";
 import { IDENTITY_DEFAULTS, mainModelParams } from "./prepare";
@@ -134,6 +134,7 @@ export interface MergeEvent {
 }
 
 export interface IdentityResult {
+  excludedDetections?: Array<{ pos: number; det: number }>;
   labels: IdentityLabel[];
   /** 跟踪时记下的并框事件，按时间排序；dancers 按认人结果对上编号 */
   mergeEvents?: MergeEvent[];
@@ -670,6 +671,52 @@ export function mergeColourFallback(
   return { labels, added, corrected, cutMainSegments, acceptedPieces, rejectedPieces };
 }
 
+// 先完成分配，再否决具体框。提前删掉竞争轨迹会改变未被点名否决的其它候选的编号。
+function negativeDetections(video: IdentityVideo, run: FrozenResult, K: number) {
+  const chains = unnamedChainIds(video, run.finalSet, run.anchors, K, (g) =>
+    video.score[g] >= SHOT_QUALITY.goodScore && coveredFraction(video, g) < SHOT_QUALITY.goodCover);
+  const blocked = new Map<string, { pos: number; det: number }>();
+  const mergeBoundaries = new Set(run.mergeEvents.flatMap(event => event.dets.map(g => event.pos + "/" + video.trackletOf[g])));
+  const anchorPositions = new Set(run.anchors.filter(a=>a.labels.length===K).map(a=>a.pos));
+  for (const chain of chains) {
+    const track = run.finalSet.tracks[chain];
+    let start = 0;
+    while (start < track.length) {
+      let end = start+1;
+      while (end < track.length) {
+        const g = track[end], pos = video.detPos[g], prev = video.detPos[track[end-1]];
+        if (mergeBoundaries.has(pos + "/" + video.trackletOf[g]) || !video.clean[g] || !video.clean[track[end-1]] || pos !== prev+1 ||
+          video.pts[pos]-video.pts[prev] > 1.5/video.hz || run.trackletOf[g] !== run.trackletOf[track[start]] ||
+          (video.frameStart[pos+1]-video.frameStart[pos] > K) !== (video.frameStart[prev+1]-video.frameStart[prev] > K)) break;
+        end++;
+      }
+      const piece = track.slice(start,end);
+      start = end;
+      if (!piece.some(g=>anchorPositions.has(video.detPos[g]) && video.clean[g] &&
+        video.score[g]>=SHOT_QUALITY.goodScore && coveredFraction(video,g)<SHOT_QUALITY.goodCover)) continue;
+      for (const g of piece) {
+        const pos = video.detPos[g], det = video.detRawIndex[g];
+        blocked.set(pos + "/" + det, { pos, det });
+      }
+    }
+  }
+  return blocked;
+}
+
+function applyRosterVeto(result: IdentityResult, video: IdentityVideo, main: FrozenResult, K: number,
+  colourVideo?: IdentityVideo, colour?: FrozenResult): IdentityResult {
+  const blocked = negativeDetections(video, main, K);
+  if (colourVideo && colour && blocked.size) {
+    // 编号和颜色采用不同连框方式，只否决两条支路都能追溯到负证据的框。
+    const corroborated = negativeDetections(colourVideo, colour, K);
+    for (const key of blocked.keys()) if (!corroborated.has(key)) blocked.delete(key);
+  }
+  if (!blocked.size) return result;
+  const labels = result.labels.filter((label) => !blocked.has(label.pos + "/" + label.det));
+  return { ...result, labels, excludedDetections: [...blocked.values()],
+    stats: { ...result.stats, labelledDetections: labels.length, rosterVetoedLabels: result.labels.length - labels.length } };
+}
+
 function withColourFallback(main: IdentityResult, colourVideo: IdentityVideo, colour: FrozenResult): IdentityResult {
   const merged = mergeColourFallback(main, colourVideo, colour);
   return {
@@ -721,13 +768,14 @@ export async function runIdentityAsync(
     if (!run) return null;
     return finishFeaturePath(feature.unified, run, options?.debug === true);
   }
-  const mainRun = await drainAsync(video);
-  if (!mainRun) return null;
-  const main = toIdentityResult(video, mainRun, options?.debug === true);
-  if (!options?.colourFallback) return main;
+  const mainFrozen = await drainAsync(video);
+  if (!mainFrozen) return null;
+  const main = toIdentityResult(video, mainFrozen, options?.debug === true);
+  if (!options?.colourFallback) return applyRosterVeto(main, video, mainFrozen, K);
   const colourRun = await drainAsync(options.colourFallback);
   if (!colourRun) return null;
-  return withFeatureFallbackStat(withColourFallback(main, options.colourFallback, colourRun), feature.fallback);
+  const merged = withFeatureFallbackStat(withColourFallback(main, options.colourFallback, colourRun), feature.fallback);
+  return applyRosterVeto(merged, video, mainFrozen, K, options.colourFallback, colourRun);
 }
 
 export function runIdentity(
@@ -742,11 +790,12 @@ export function runIdentity(
     const run = drain(runFeaturePathSteps(feature.unified, K, clicks, fp, { ilp: options?.ilp }));
     return finishFeaturePath(feature.unified, run, options?.debug === true);
   }
-  const result = runFrozen(video, K, clicks, { ilp: options?.ilp });
-  const main = toIdentityResult(video, result, options?.debug === true);
-  if (!options?.colourFallback) return main;
+  const mainFrozen = runFrozen(video, K, clicks, { ilp: options?.ilp });
+  const main = toIdentityResult(video, mainFrozen, options?.debug === true);
+  if (!options?.colourFallback) return applyRosterVeto(main, video, mainFrozen, K);
   const colourRun = runFrozen(options.colourFallback, K, clicks, { ilp: options?.ilp });
-  return withFeatureFallbackStat(withColourFallback(main, options.colourFallback, colourRun), feature.fallback);
+  const merged = withFeatureFallbackStat(withColourFallback(main, options.colourFallback, colourRun), feature.fallback);
+  return applyRosterVeto(merged, video, mainFrozen, K, options.colourFallback, colourRun);
 }
 
 /**

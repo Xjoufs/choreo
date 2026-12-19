@@ -10,6 +10,9 @@ test("第一次点名自动编号：从左到右 1…K，每个点只落在自�
     { x1: 0.35, y1: 0.2, x2: 0.45, y2: 0.8 },
   ];
   const points = autoNumberBoxes(boxes, 3);
+  const frames = Array.from({ length: 20 }, (_, i) => ({ detections: i < 3 ? [...boxes, boxes[0]] : boxes }));
+  assert.deepEqual(autoNumberBoxes(boxes, 3, frames), points);
+  assert.equal(autoNumberBoxes(boxes, 3, [...frames, { detections: [...boxes, boxes[0]] }]), null);
   assert.ok(points);
   assert.deepEqual(points.map((point) => Math.round(point.x * 100)), [15, 40, 65]);
   assert.ok(describeClickProblems(boxes, points).every((problem) => problem === null));

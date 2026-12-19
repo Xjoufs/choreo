@@ -81,8 +81,8 @@ export default function ExpectedPeopleSheet({
     <BottomSheet visible={visible} title={mode === "start" ? tx("几位舞者？") : tx("要编号的舞者有几位？")} onCancel={onCancel}>
       <Text style={sheetStyles.body}>
         {prefilled
-          ? tx("画面里大多是 {0} 人，已帮你填好，不对可以改。只算要排进队形的舞者，路过的人不算。", initial)
-          : tx("只算要排进队形图的舞者（1–{0} 人），不排队形的伴舞和路过的人不算。点名时也能改。", max)}
+          ? tx("画面里常见 {0} 人，不对可以改。只数主舞，伴舞、路人和镜子里的不算。", initial)
+          : tx("只数要排队形的主舞（1–{0} 人），伴舞、路人和镜子里的不算。点名时也能改。", max)}
       </Text>
       <View style={styles.row}>
         <Stepper icon="minus" label={tx("减少一人")} disabled={!stepper.canDecrement} onPress={() => setText(stepPeopleInput(text, -1, max))} />
