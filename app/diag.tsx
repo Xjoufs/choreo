@@ -11,6 +11,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { useVideoPicker } from "../src/hooks/useVideoPicker";
 import { PROJECT_MEDIA_DIRECTORY } from "../src/services/projectVideoReference";
 
 declare const require: (name: string) => unknown;
@@ -109,8 +110,9 @@ export default function DiagScreen() {
   const [busy, setBusy] = useState<string | null>(null);
   const [log, setLog] = useState<string[]>([]);
   const add = useCallback((text: string) => setLog((lines) => [...lines, text]), []);
+  const { pickVideo } = useVideoPicker();
 
-  useEffect(() => {
+  const refresh = useCallback(() => {
     try {
       setCaches(listFiles(new Directory(Paths.cache)).filter((row) => row.name.startsWith("choreo-detect-")));
       const media = listFiles(new Directory(Paths.document, PROJECT_MEDIA_DIRECTORY)).sort((a, b) => (b.modified ?? 0) - (a.modified ?? 0));
@@ -119,6 +121,18 @@ export default function DiagScreen() {
       add(`列文件失败：${String(error)}`);
     }
   }, [add]);
+
+  useEffect(() => { refresh(); }, [refresh]);
+
+  // 删掉旧 App 重装后项目视频没了：用和正式导入同一条路径（同样的系统导出预设）从相册导入一份。
+  const importVideo = () => run("导入视频", async () => {
+    const result = await pickVideo();
+    if (result.status !== "success") { add(`导入没成功：${result.status}`); return; }
+    const info = result.videoInfo;
+    refresh();
+    setVideo({ name: info.uri.split("/").pop() ?? info.uri, uri: info.uri, size: info.fileSize ?? 0, modified: Date.now() });
+    add(`已导入：${info.width ?? "?"}×${info.height ?? "?"}，${Number(info.duration).toFixed(1)} 秒，${mb(info.fileSize ?? 0)}`);
+  });
 
   const run = useCallback(async (label: string, task: () => Promise<void>) => {
     setBusy(label);
@@ -154,7 +168,8 @@ export default function DiagScreen() {
           </View>
         ))}
 
-        <Text style={styles.section}>第 2 步：选视频（项目里保存的视频）</Text>
+        <Text style={styles.section}>第 2 步：选视频（项目里保存的视频，或从相册导入）</Text>
+        <Button label="从相册导入 MASCARA" onPress={importVideo} />
         {videos.map((row) => (
           <Pressable key={row.uri} onPress={() => setVideo(row)} style={[styles.row, video?.uri === row.uri && styles.selected]}>
             <Text style={styles.item}>{row.name}  {mb(row.size)}  {when(row.modified)}</Text>
