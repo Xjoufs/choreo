@@ -34,6 +34,7 @@ on:
         options:
           - development-coreml
           - preview
+          - diag
           - production
           - development
 

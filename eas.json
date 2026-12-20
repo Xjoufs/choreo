@@ -43,6 +43,13 @@
         "simulator": true
       }
     },
+    "diag": {
+      "extends": "preview",
+      "env": {
+        "EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE": "coreml",
+        "EXPO_PUBLIC_CHOREO_DIAG": "1"
+      }
+    },
     "production": {
       "autoIncrement": true,
       "env": {

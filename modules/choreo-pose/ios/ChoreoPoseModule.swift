@@ -55,6 +55,15 @@ public class ChoreoPoseModule: Module {
       RuntimeIntegrity.evaluate(denyAttach: options["denyAttach"] as? Bool ?? false).asDictionary
     }
 
+    // 诊断包（diag/ipad-coreml 分支）：同一输入、不同计算配置对照；整段汇总。都不写检测缓存。
+    AsyncFunction("diagProbeFrames") { (request: [String: Any]) -> [String: Any] in
+      try DiagnosticProbe.probeFrames(request)
+    }
+
+    AsyncFunction("diagSummarizeWholeVideo") { (request: [String: Any]) -> [String: Any] in
+      try DiagnosticProbe.summarizeWholeVideo(request)
+    }
+
     // 临时调试：同步读取最近一次分析的调试快照（分析在后台队列运行，这里不排队等它）。
     Function("getPoseDebugSnapshot") { () -> [String: Any] in
       PoseDebugRecorder.shared.currentSnapshot()

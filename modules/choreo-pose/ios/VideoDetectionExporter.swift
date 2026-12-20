@@ -272,7 +272,7 @@ final class DetectionProgress {
 }
 
 /// 连续解码；只有需要检测的帧才转成 CGImage。
-private final class DetectionFrameReader {
+final class DetectionFrameReader {
   private let reader: AVAssetReader
   private let output: AVAssetReaderTrackOutput
   private let transform: CGAffineTransform

@@ -3,6 +3,7 @@
  */
 
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { router } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { STUDIO_COLORS } from "../src/constants/theme";
@@ -76,6 +77,14 @@ export default function SettingsScreen() {
             />
           ))}
         </View>
+
+        {process.env.EXPO_PUBLIC_CHOREO_DIAG === "1" ? (
+          <Pressable style={styles.card} onPress={() => router.push("/diag")}>
+            <View style={styles.option}>
+              <Text style={styles.optionText}>识别诊断（诊断包）</Text>
+            </View>
+          </Pressable>
+        ) : null}
 
         {/* Footer */}
         <Text style={styles.footer}>

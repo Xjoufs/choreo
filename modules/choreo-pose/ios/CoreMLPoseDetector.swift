@@ -78,7 +78,7 @@ final class CoreMLPoseDetector: NativePoseDetector {
     )
   }
 
-  private static func modelURL(in moduleBundle: Bundle) -> URL? {
+  static func modelURL(in moduleBundle: Bundle) -> URL? {
     if let compiled = moduleBundle.url(forResource: resourceName, withExtension: "mlmodelc") {
       return compiled
     }
@@ -202,7 +202,7 @@ final class CoreMLPoseDetector: NativePoseDetector {
   }
 
   /// 把原图按 letterbox 画进 960×960 BGRA 像素缓冲（灰边 114），RGB 由 Core ML 的 ImageType 转换。
-  private static func letterboxedBuffer(_ cgImage: CGImage, letterbox: Letterbox) -> CVPixelBuffer? {
+  static func letterboxedBuffer(_ cgImage: CGImage, letterbox: Letterbox) -> CVPixelBuffer? {
     let size = inputSize
     var buffer: CVPixelBuffer?
     let attributes: [CFString: Any] = [
