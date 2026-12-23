@@ -21,7 +21,7 @@ import { getFormationStageSize, WORKSPACE_GRID_DIVISIONS, WORKSPACE_STAGE_ASPECT
 import Svg, { Circle, G, Rect, Text as SvgText } from "react-native-svg";
 
 import type { FormationDancer } from "../types/formation";
-import { MUTED, STUDIO_COLORS, STUDIO_TYPE, TEAL } from "../constants/theme";
+import { STUDIO_COLORS, STUDIO_TYPE } from "../constants/theme";
 import DancerMarker from "./DancerMarker";
 import FormationStageBackdrop from "./FormationStageBackdrop";
 import { useFormationEditor } from "../hooks/useFormationEditor";
@@ -48,7 +48,7 @@ import { tx } from "../i18n/tx";
 import { displayShapeLabel } from "../text/displayNames";
 import { regularizeFormation } from "../cv/formationShape";
 import { MAX_TEMPLATE_PEOPLE } from "../cv/formationTemplates";
-import BottomSheet, { sheetButtonStyles, sheetStyles } from "./BottomSheet";
+import BottomSheet, { SheetActions, sheetStyles } from "./BottomSheet";
 import { clampStagePan, zoomOutPan } from "./stagePan";
 
 /* ─── 常量 ──────────────────────────────────────────────── */
@@ -806,16 +806,8 @@ export default function FormationEditor({
         onSubmitEditing={submitRename} autoFocus selectTextOnFocus maxLength={12} returnKeyType="done"
         placeholder={editingDancerId !== null ? String(editingDancerId) : undefined} placeholderTextColor={STUDIO_COLORS.muted} />
       <Text style={sheetStyles.note}>{tx("留空则显示编号")}</Text>
-      <View style={sheetButtonStyles.actions}>
-        <Pressable accessibilityRole="button" accessibilityLabel={tx("取消改名")} onPress={cancelRename}
-          style={({ pressed }) => [sheetButtonStyles.button, sheetButtonStyles.secondary, pressed && sheetButtonStyles.pressed]}>
-          <Text style={sheetButtonStyles.secondaryText}>{tx("取消")}</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel={tx("保存名称")} onPress={submitRename}
-          style={({ pressed }) => [sheetButtonStyles.button, sheetButtonStyles.primary, pressed && sheetButtonStyles.pressed]}>
-          <Text style={sheetButtonStyles.primaryText}>{tx("保存")}</Text>
-        </Pressable>
-      </View>
+      <SheetActions cancelText={tx("取消")} cancelLabel={tx("取消改名")} confirmText={tx("保存")} confirmLabel={tx("保存名称")}
+        onCancel={cancelRename} onConfirm={submitRename} />
     </BottomSheet>
   );
 
@@ -1310,7 +1302,7 @@ interface EmptyStateProps {
 function EmptyState({ message, onAction, actionLabel }: EmptyStateProps) {
   return (
     <View style={styles.emptyState}>
-      <Feather name="users" size={40} color={MUTED} />
+      <Feather name="users" size={40} color={STUDIO_COLORS.muted} />
       <Text style={styles.emptyText}>{message}</Text>
       <Pressable style={styles.createBtn} onPress={() => onAction()}>
         <Feather name="plus" size={18} color="#fff" />

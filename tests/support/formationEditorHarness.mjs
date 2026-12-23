@@ -7,9 +7,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
+import { animatedStub, HOOKLESS_UI, uiStubs } from "./uiStubs.mjs";
+
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
-const HOOKLESS_COMPONENTS = new Set(["RefitBar"]);
+const HOOKLESS_COMPONENTS = new Set(["RefitBar", ...HOOKLESS_UI]);
 const sourceRoot = process.env.FORMATION_EDITOR_SOURCE_ROOT || path.resolve(process.env.CHOREO_SOURCE_ROOT ?? process.cwd());
 
 // Run the production component, hook and reducer. Only React scheduling and
@@ -81,8 +83,9 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
     "react/jsx-runtime": { jsx: element, jsxs: element },
     "react-native-safe-area-context": { SafeAreaView: "SafeAreaView", SafeAreaProvider: "SafeAreaProvider", useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) },
     "react-native": {
-      ...Object.fromEntries(["View", "Text", "TextInput", "Pressable", "ScrollView"].map((name) => [name, name])),
+      ...Object.fromEntries(["ActivityIndicator", "Modal", "View", "Text", "TextInput", "Pressable", "ScrollView"].map((name) => [name, name])),
       StyleSheet: { create: (value) => value, absoluteFill: {}, hairlineWidth: 1 },
+      ...animatedStub(),
       Platform: { OS: platform }, useWindowDimensions: () => windowSize,
       PanResponder: { create(value) { handlers = value; creations++; return { panHandlers: value }; } },
       Alert: { alert: (...args) => alerts.push(args) },
@@ -90,6 +93,7 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
     "@expo/vector-icons": { Feather: "Feather", MaterialCommunityIcons: "MaterialCommunityIcons" },
     "expo-haptics": { async selectionAsync() { haptics.push("selection"); if (hapticError) throw hapticError; }, async impactAsync() { haptics.push("impact"); }, ImpactFeedbackStyle: { Light: "light" } },
     "expo-router": { useLocalSearchParams: () => ({ formationId: routeId }), router: { ...(extendedRouter ? { dismissTo(value) { routes.push({ dismissTo: value }); }, back() { routes.push({ back: true }); }, canGoBack: () => true } : {}), replace(value) { routes.push(value); if (value.params) routeId = value.params.formationId; } } },
+    ...uiStubs(element),
     useEditor: liveEditor
       ? (() => { const send = (action) => { editorActions.push(action);
           if (action.type === "SET_CURRENT_TIME" || action.type === "SET_PLAYBACK_TIME") editorState.currentTime = action.payload;
@@ -150,7 +154,7 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
   function nodes(node = tree) {
     if (Array.isArray(node)) return node.filter(child => child != null).flatMap((child) => nodes(child));
     if (!node || typeof node !== "object") return [];
-    // 没有 hook 的纯展示组件直接展开，测试才能点到里面的按钮；带 hook 的组件（如 BottomSheet）不在这里展开。
+    // 没有 hook 的纯展示组件直接展开，测试才能点到里面的按钮；带 hook 的公共组件用 uiStubs 里的替身。
     if (typeof node.type === "function" && HOOKLESS_COMPONENTS.has(node.type.name)) return [node, ...nodes(node.type(node.props))];
     return [node, ...nodes(node.props?.children ?? null), ...nodes(node.props?.formationStrip ?? null)];
   }

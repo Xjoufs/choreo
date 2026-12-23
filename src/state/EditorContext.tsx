@@ -15,6 +15,7 @@ import type { EditorState } from "../types/editor";
 const initialEditorState: EditorState = {
   isPlaying: false,
   playbackSpeed: 1,
+  isMuted: false,
   currentTime: 0,
   seekRequestId: 0,
 };
@@ -24,6 +25,7 @@ const initialEditorState: EditorState = {
 export type EditorAction =
   | { type: "SET_PLAYING"; payload: boolean }
   | { type: "SET_PLAYBACK_SPEED"; payload: number }
+  | { type: "SET_MUTED"; payload: boolean }
   | { type: "SET_CURRENT_TIME"; payload: number }
   | { type: "SET_PLAYBACK_TIME"; payload: number }
   | { type: "RESTORE_EDITOR"; payload: Partial<EditorState> };
@@ -36,6 +38,8 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
       return { ...state, isPlaying: action.payload };
     case "SET_PLAYBACK_SPEED":
       return { ...state, playbackSpeed: action.payload };
+    case "SET_MUTED":
+      return { ...state, isMuted: action.payload };
     case "SET_CURRENT_TIME":
       return { ...state, currentTime: action.payload, seekRequestId: (state.seekRequestId ?? 0) + 1 };
     case "SET_PLAYBACK_TIME":

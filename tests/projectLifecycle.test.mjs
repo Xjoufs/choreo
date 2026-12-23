@@ -3,6 +3,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
+import { pathToFileURL } from "node:url";
+
+// 别的测试会把这个文件当文本改写后再加载（data: 地址），相对路径在那里解析不了，所以用绝对地址。
+const { animatedStub, uiStubs } = await import(pathToFileURL(path.resolve(process.env.CHOREO_SOURCE_ROOT ?? process.cwd(), "tests/support/uiStubs.mjs")).href);
 
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
@@ -117,15 +121,14 @@ function harness(initialDisk = null) {
     "react-native": {
       ...Object.fromEntries(["ActivityIndicator", "Pressable", "SafeAreaView", "ScrollView", "Text", "View"].map((name) => [name, name])),
       Alert: { alert: (...args) => alerts.push(args) },
-      StyleSheet: { create: (styles) => styles }, Platform: { OS: "web" },
+      StyleSheet: { create: (styles) => styles }, Platform: { OS: "web" }, ...animatedStub(),
     },
     "@expo/vector-icons": { Feather: "Feather" },
     "expo-linear-gradient": { LinearGradient: "LinearGradient" },
     "expo-router": { router: { push: (route) => routes.push(route) }, useFocusEffect: (callback) => { focus = callback; } },
     StageArtwork: { __esModule: true, default: "StageArtwork" },
-    // Motion wrappers are presentation only: a scaling Pressable and a plain entry container.
-    PressableScale: { __esModule: true, default: "Pressable" },
-    FadeInView: { __esModule: true, default: "FadeInView" },
+    // 公共组件的动效是呈现，替身见 support/uiStubs.mjs。
+    ...uiStubs(element),
     FormationViewerStage: { __esModule: true, default: "FormationViewerStage" },
     "expo-document-picker": { getDocumentAsync: async () => ({ canceled: false, assets: [{ uri: "import.dance" }] }) },
     "expo-file-system": { File: class { async text() { return h.importJSON; } }, Paths: {} },
