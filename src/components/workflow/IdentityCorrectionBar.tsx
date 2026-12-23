@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TOUCH, STUDIO_TYPE } from "../../constants/theme";
@@ -40,7 +40,17 @@ export interface IdentityCorrectionBarProps {
   onAddNaming?: (time: number) => Promise<string | null>;
   /** 正在做的事（例如补点名后重新认人）；有时代替结果那一行。 */
   busyText?: string | null;
+  /**
+   * 手机排法：把队形图放在小图左边并排（小图改成两列竖着排），提示和按钮排在这一行下面。
+   * 看画面、看人、看站位在一屏里，不用上下翻。不给时是原来的横条。
+   */
+  beside?: ReactNode;
+  /** 并排那一行的高度（队形图的边长）。 */
+  besideHeight?: number;
 }
+
+/** 并排时小图那一栏的宽度：两列 44 宽的小图。 */
+export const BESIDE_PEOPLE_WIDTH = 108;
 
 const CROP_HEIGHT = 52;
 
@@ -51,8 +61,9 @@ const CROP_HEIGHT = 52;
  */
 export default function IdentityCorrectionBar({
   expectedPeople, correctionCount, onSwap, onUndo, canUndo, reference, lockedReason, onSwapInFormation, doubtful = [], onPick, large = false, lastKeptManual, onAddNaming, busyText = null,
-  endFor, doubtEvents = [], onSeek,
+  endFor, doubtEvents = [], onSeek, beside, besideHeight,
 }: IdentityCorrectionBarProps) {
+  const stacked = beside != null;
   const cropHeight = large ? 76 : CROP_HEIGHT;
   const cropWidth = large ? 64 : 44;
   const { state: editor } = useEditor();
@@ -131,82 +142,104 @@ export default function IdentityCorrectionBar({
     : first === null && doubtful.length > 0 ? (canAdd ? tx("{0} 号没把握：点两人对调，或补点名", doubtful.join("、")) : tx("{0} 号编号没把握，看一眼；不对就点两个人对调", doubtful.join("、")))
     : first === null ? (canAdd ? tx("编号不对？停在出错处，点两人对调或补点名") : tx("编号串了？停在出错处，点两个人对调"))
     : second === null ? tx("{0} 号和谁对调？再点一个人", first) : null;
+  const hintLine = crowdHint ? (
+    <Text style={styles.message}>
+      {crowdHint.map((event, index) => (
+        <Text key={event.time}>
+          {index > 0 ? tx("、") : ""}{tx("{0} 号在 ", event.dancers.join(tx("、")))}
+          <Text accessibilityRole="link" accessibilityLabel={tx("跳到 {0}", formatTime(event.time + 0.5))}
+            onPress={onSeek ? () => onSeek(event.time + 0.5) : undefined} style={styles.timeLink}>{formatTime(event.time)}</Text>
+        </Text>
+      ))}
+      {canAdd ? tx(" 挤到一起过，之后编号可能串了：看一眼，不对就点两人对调或补点名")
+        : tx(" 挤到一起过，之后编号可能串了：看一眼，不对就点两人对调")}
+      {/* 没把握、但没有挤到一起记录的人补在后面（审查建议 9）。 */}
+      {(() => {
+        const named = new Set(crowdHint.flatMap((event) => event.dancers));
+        const others = doubtful.filter((id) => !named.has(id));
+        return others.length > 0 ? tx("；{0} 号也没把握", others.join(tx("、"))) : null;
+      })()}
+    </Text>
+  ) : canAdd && first === null && hint ? <Text style={styles.message}>{hint}</Text> : null;
+  const people = (
+  <View accessibilityRole="radiogroup" style={stacked ? styles.peopleGrid : styles.people}>
+    {Array.from({ length: expectedPeople }, (_, index) => index + 1).map((id) => {
+      const selected = first === id || second === id;
+      const doubt = doubtful.includes(id);
+      const uri = reference?.imageUris[id - 1] ?? null;
+      const box = uri ? reference?.dancerBoxes[id - 1] ?? null : null;
+      const layout = box && reference ? cropLayout(box, reference.imageSize, cropHeight) : null;
+      return (
+        <Pressable key={id} accessibilityRole="button" accessibilityLabel={tx("选择 {0} 号{1}", id, doubt ? "（编号没把握）" : "")}
+          accessibilityState={{ selected }} onPress={() => choose(id)}
+          style={[styles.person, doubt && styles.personDoubt, selected && styles.personSelected]}>
+          {layout && uri ? (
+            <View style={[styles.crop, { height: cropHeight, width: Math.min(layout.cropWidth, cropWidth) }]}>
+              <Image source={{ uri }} resizeMode="stretch" style={{
+                position: "absolute", width: layout.imageWidth, height: layout.imageHeight,
+                left: layout.left - (layout.cropWidth - Math.min(layout.cropWidth, cropWidth)) / 2, top: layout.top,
+              }} />
+            </View>
+          ) : null}
+          <Text allowFontScaling={false} style={[styles.number, large && styles.textLarge, !layout && styles.numberOnly]}>{id}{doubt ? "?" : ""}</Text>
+        </Pressable>
+      );
+    })}
+  </View>
+  );
+  const buttons = (
+  <View style={stacked ? styles.buttonsRow : styles.buttons}>
+    {ready && onSwapInFormation ? (
+      <Pressable accessibilityRole="button" accessibilityLabel={tx("只在这个队形里对调 {0} 号和 {1} 号", first, second)}
+        onPress={swapHere} style={[styles.button, styles.buttonSecondary]}>
+        <Text style={styles.buttonSecondaryText}>{tx("只改这个队形\n{0} ↔ {1}", first, second)}</Text>
+      </Pressable>
+    ) : null}
+    {canAdd && first === null ? (
+      <Pressable accessibilityRole="button" accessibilityLabel={tx("此处补点名")} onPress={() => { void addNaming(); }}
+        style={styles.button}>
+        <Text style={[styles.buttonText, large && styles.textLarge]}>{tx("此处补点名")}</Text>
+      </Pressable>
+    ) : (
+    <Pressable accessibilityRole="button"
+      accessibilityLabel={!ready ? tx("从这里起对调两个编号")
+        : end ? tx("从 {0} 秒到 {1} 秒对调 {2} 号和 {3} 号", time.toFixed(1), end.time.toFixed(1), first, second)
+        : tx("从 {0} 秒到结尾对调 {1} 号和 {2} 号", time.toFixed(1), first, second)}
+      disabled={!ready} onPress={swap} style={[styles.button, !ready && styles.buttonIdle]}>
+      <Text style={[ready ? styles.buttonText : styles.hintText, large && styles.textLarge]}>
+        {!ready ? hint
+          : end ? tx("{0}–{1}\n对调 {2} ↔ {3}", formatTime(time), formatTime(end.time), first, second)
+          : tx("从 {0} 到结尾\n对调 {1} ↔ {2}", formatTime(time), first, second)}
+      </Text>
+    </Pressable>
+    )}
+  </View>
+  );
   return (
     <View style={styles.card}>
-      {crowdHint ? (
-        <Text style={styles.message}>
-          {crowdHint.map((event, index) => (
-            <Text key={event.time}>
-              {index > 0 ? tx("、") : ""}{tx("{0} 号在 ", event.dancers.join(tx("、")))}
-              <Text accessibilityRole="link" accessibilityLabel={tx("跳到 {0}", formatTime(event.time + 0.5))}
-                onPress={onSeek ? () => onSeek(event.time + 0.5) : undefined} style={styles.timeLink}>{formatTime(event.time)}</Text>
-            </Text>
-          ))}
-          {canAdd ? tx(" 挤到一起过，之后编号可能串了：看一眼，不对就点两人对调或补点名")
-            : tx(" 挤到一起过，之后编号可能串了：看一眼，不对就点两人对调")}
-          {/* 没把握、但没有挤到一起记录的人补在后面（审查建议 9）。 */}
-          {(() => {
-            const named = new Set(crowdHint.flatMap((event) => event.dancers));
-            const others = doubtful.filter((id) => !named.has(id));
-            return others.length > 0 ? tx("；{0} 号也没把握", others.join(tx("、"))) : null;
-          })()}
-        </Text>
-      ) : canAdd && first === null && hint ? <Text style={styles.message}>{hint}</Text> : null}
-      <View style={styles.row}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.strip}
-          contentContainerStyle={styles.people}>
-          <View accessibilityRole="radiogroup" style={styles.people}>
-            {Array.from({ length: expectedPeople }, (_, index) => index + 1).map((id) => {
-              const selected = first === id || second === id;
-              const doubt = doubtful.includes(id);
-              const uri = reference?.imageUris[id - 1] ?? null;
-              const box = uri ? reference?.dancerBoxes[id - 1] ?? null : null;
-              const layout = box && reference ? cropLayout(box, reference.imageSize, cropHeight) : null;
-              return (
-                <Pressable key={id} accessibilityRole="button" accessibilityLabel={tx("选择 {0} 号{1}", id, doubt ? "（编号没把握）" : "")}
-                  accessibilityState={{ selected }} onPress={() => choose(id)}
-                  style={[styles.person, doubt && styles.personDoubt, selected && styles.personSelected]}>
-                  {layout && uri ? (
-                    <View style={[styles.crop, { height: cropHeight, width: Math.min(layout.cropWidth, cropWidth) }]}>
-                      <Image source={{ uri }} resizeMode="stretch" style={{
-                        position: "absolute", width: layout.imageWidth, height: layout.imageHeight,
-                        left: layout.left - (layout.cropWidth - Math.min(layout.cropWidth, cropWidth)) / 2, top: layout.top,
-                      }} />
-                    </View>
-                  ) : null}
-                  <Text allowFontScaling={false} style={[styles.number, large && styles.textLarge, !layout && styles.numberOnly]}>{id}{doubt ? "?" : ""}</Text>
-                </Pressable>
-              );
-            })}
+      {stacked ? (
+        <>
+          <View style={[styles.besideRow, besideHeight ? { height: besideHeight } : null]}>
+            <View style={styles.besideMain}>{beside}</View>
+            <ScrollView showsVerticalScrollIndicator={false} style={styles.besidePeople}>{people}</ScrollView>
           </View>
-        </ScrollView>
-        <View style={styles.buttons}>
-          {ready && onSwapInFormation ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={tx("只在这个队形里对调 {0} 号和 {1} 号", first, second)}
-              onPress={swapHere} style={[styles.button, styles.buttonSecondary]}>
-              <Text style={styles.buttonSecondaryText}>{tx("只改这个队形\n{0} ↔ {1}", first, second)}</Text>
-            </Pressable>
-          ) : null}
-          {canAdd && first === null ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={tx("此处补点名")} onPress={() => { void addNaming(); }}
-              style={styles.button}>
-              <Text style={[styles.buttonText, large && styles.textLarge]}>{tx("此处补点名")}</Text>
-            </Pressable>
-          ) : (
-          <Pressable accessibilityRole="button"
-            accessibilityLabel={!ready ? tx("从这里起对调两个编号")
-              : end ? tx("从 {0} 秒到 {1} 秒对调 {2} 号和 {3} 号", time.toFixed(1), end.time.toFixed(1), first, second)
-              : tx("从 {0} 秒到结尾对调 {1} 号和 {2} 号", time.toFixed(1), first, second)}
-            disabled={!ready} onPress={swap} style={[styles.button, !ready && styles.buttonIdle]}>
-            <Text style={[ready ? styles.buttonText : styles.hintText, large && styles.textLarge]}>
-              {!ready ? hint
-                : end ? tx("{0}–{1}\n对调 {2} ↔ {3}", formatTime(time), formatTime(end.time), first, second)
-                : tx("从 {0} 到结尾\n对调 {1} ↔ {2}", formatTime(time), first, second)}
-            </Text>
-          </Pressable>
-          )}
-        </View>
-      </View>
+          <View style={styles.row}>
+            {hintLine ?? <View style={styles.strip} />}
+            {buttons}
+          </View>
+        </>
+      ) : (
+        <>
+          {hintLine}
+          <View style={styles.row}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.strip}
+              contentContainerStyle={styles.people}>
+              {people}
+            </ScrollView>
+            {buttons}
+          </View>
+        </>
+      )}
       {ready ? (
         // 事先说清两个按钮的区别：以前只写「对调 2↔4」，点完后面的队形整批重算，用户以为出错了。
         <Text style={styles.message}>
@@ -271,6 +304,11 @@ const styles = StyleSheet.create({
   },
   buttonIdle: { backgroundColor: "transparent" },
   buttons: { gap: STUDIO_SPACE.xxs },
+  buttonsRow: { flexDirection: "row", alignItems: "stretch", gap: STUDIO_SPACE.xs },
+  besideRow: { flexDirection: "row", alignItems: "stretch", gap: STUDIO_SPACE.xs },
+  besideMain: { flex: 1, minWidth: 0 },
+  besidePeople: { width: BESIDE_PEOPLE_WIDTH, flexGrow: 0 },
+  peopleGrid: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-end", gap: STUDIO_SPACE.xxs },
   buttonSecondary: { backgroundColor: "transparent", borderWidth: 1, borderColor: STUDIO_COLORS.accent },
   buttonSecondaryText: { color: STUDIO_COLORS.accent, fontSize: 13, lineHeight: 17, fontWeight: "800", textAlign: "center" },
   buttonText: { color: STUDIO_COLORS.onAccent, fontSize: 13, lineHeight: 17, fontWeight: "800", textAlign: "center" },

@@ -497,10 +497,9 @@ export default function GuidedProjectEditor() {
         </Pressable>
       ) : null}
       <PoseDebugBar />
-      {/* 手工 / 示例项目没有视频也没有识别：「视频 → 分析 → 复核」不是它走的路，不显示三步进度。 */}
-      {phase === "review" && choreo.videoStatus === "none" && !choreo.videoInfo && !choreo.videoMetadata && !choreo.videoError &&
-        !choreo.autoAnalysis && !choreo.analysisPreview &&
-        choreo.choreography.formations.every((formation) => !formation.isAIGenerated && !formation.needsReview)
+      {/* 三步进度只在走「视频 → 识别」这段路时出现。到了检查页这条路已经走完（识别完先到编排谱，检查是用户自己点进来的），
+          不再占一行：手机上这 45 点留给视频和队形图（2026-12-23 走查）。手工 / 示例项目本来就不走这条路。 */}
+      {phase === "review" && !analysis.anchorNaming && !analysis.identityNotice
         ? null
         // 点名和预检卡属于「分析」这一步：以前这时进度条退回到「1 视频」，分析中途来回跳。
         : <WorkflowProgress phase={analysis.anchorNaming || analysis.identityNotice ? "analysis" : phase} />}

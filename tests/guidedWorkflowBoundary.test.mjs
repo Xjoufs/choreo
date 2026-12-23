@@ -359,7 +359,8 @@ test("review is video first and keeps one continuous read-only sequence", () => 
   // 2026-11-14：复核改成一屏的工作台，从上到下是视频 → 播放条 → 编号对照 → 队形图 → 操作，整页不再上下滚动。
   const video = source.indexOf("<VideoPanel");
   const transport = source.indexOf("<ReviewTransport");
-  const sequence = source.indexOf("<FormationReviewSequence");
+  // 2026-12-23：队形图单独定义（手机上和编号小图左右并排），这里看它放进页面的位置。
+  const sequence = source.indexOf("besideStage ? correctionBar(stageView)");
   // 2026-11-24：操作按钮这一排单独定义（手机上可滚时固定在底部），这里看它放进页面的位置。
   const actions = source.indexOf("{pinActions ? null : actions}");
   assert.match(source, /\{pinActions \? <View style=\{styles\.pinnedActions\}>\{actions\}<\/View> : null\}/);

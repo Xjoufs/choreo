@@ -115,8 +115,10 @@ test("a hand-made project with no video is not asked to import or re-link one, a
   const lostTree = lost.render(lostStep, { pendingApplication: false, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {},
     onConfirmFormationReview() {}, onConfirmTransitionReview() {}, onRelinkVideo() {}, onRejectFormation() {} });
   assert.ok(find(lostTree, (node) => node.props?.accessibilityLabel === "重新选视频"));
+  // 2026-12-23：三步进度只在走「视频 → 识别」那段路时出现。到了检查页这条路已经走完（识别完先到编排谱，检查是从那里自己点进来的），
+  // 不再占一行；手机上这一行的高度留给视频和队形图。
   const lostPage = harness({ ...manualProject(), videoStatus: "error", videoMetadata: { duration: 30, format: "mp4" } });
-  assert.ok(find(lostPage.render(lostPage.load("src/screens/GuidedProjectEditor.tsx").default), (node) => node.type === "WorkflowProgress"));
+  assert.equal(find(lostPage.render(lostPage.load("src/screens/GuidedProjectEditor.tsx").default), (node) => node.type === "WorkflowProgress"), null);
 });
 
 test("reopened manual project opens its existing formation without a video", () => {
@@ -1667,8 +1669,17 @@ test("turning the iPad or opening / closing an iPhone Duo keeps the same review 
   layoutTo(951, 600);
   const openDuo = look();
   assert.ok(find(render(), (n) => n.props?.testID === "review-side-by-side"), "open Duo held sideways: two columns");
-  assert.deepEqual(openDuo.places, phone.places, "the video and stage are not rebuilt when the layout changes");
+  // 2026-12-23：手机上队形图和编号小图左右并排（在对照条里面），从手机排法换到宽屏排法时队形图会换位置重画一次；
+  // 它只是一张只读的图，没有要保住的状态。视频播放器必须还是同一个，不能重新载入。
+  assert.equal(openDuo.places[0], phone.places[0], "the video player is not rebuilt when the layout changes");
   assert.equal(openDuo.scrolls, false);
+  // 平板横竖转（都不是手机排法）：视频和队形图都还在原位。
+  layoutTo(834, 1100);
+  const tall = look();
+  layoutTo(1194, 800);
+  const wide = look();
+  assert.deepEqual(wide.places, tall.places, "turning the iPad rebuilds neither the video nor the stage");
+  assert.deepEqual(wide.places, openDuo.places);
 });
 
 // 2026-11-24 盲审（严重，5/5）：手机复核页的队形图小到看不清。
@@ -1690,7 +1701,14 @@ test("on a phone with a video the stage gets a readable height, the page scrolls
   const phone = render();
   const page = find(phone, (n) => n.type === "ScrollView" && !n.props.horizontal);
   assert.equal(page.props.scrollEnabled, true);
-  assert.ok(stageHeight(phone) >= 280, `stage area height ${stageHeight(phone)}`);
+  // 2026-12-23：以前量的是整块队形区（含标题行、开关、说明），里面的图实际只有 173–195pt，而且在屏幕外面。
+  // 现在量图自己：箭头挪到标题行、编号小图并排到右边，图按「和视频同屏放得下」来定边长，最小 180。
+  assert.ok(stageHeight(phone) >= 200, `stage height ${stageHeight(phone)}`);
+  assert.equal(find(phone, (n) => n.type === "FormationReviewSequence").props.hideArrows, true, "the arrows moved to the title row");
+  assert.ok(find(phone, (n) => n.props?.accessibilityLabel === "下一个队形或过渡"), "and are still there");
+  layoutTo(375, 562);
+  assert.equal(stageHeight(render()), 180, "the smallest phone still gets a stage it can read");
+  layoutTo(390, 700);
   assert.equal(find(page, (n) => n.props?.accessibilityLabel === "这个队形不对" || n.props?.accessibilityLabel?.endsWith?.("正确")), null,
     "the action row is not inside the scrolling part");
   assert.ok(find(phone, (n) => n.props?.accessibilityLabel?.endsWith?.("正确")), "it is still on the page, pinned");

@@ -25,6 +25,8 @@ interface FormationReviewSequenceProps {
   highlightIds?: number[];
   /** 点到某个队形里的"?"位时调用（复核页补点名）。 */
   onPressUnidentified?: (formation: Formation) => void;
+  /** 不画左右两个翻页箭头（手机上箭头挪到标题行，整行宽度留给舞台）。 */
+  hideArrows?: boolean;
 }
 
 /**
@@ -39,6 +41,7 @@ export default function FormationReviewSequence({
   onSelect,
   highlightIds,
   onPressUnidentified,
+  hideArrows = false,
 }: FormationReviewSequenceProps) {
   const [box, setBox] = useState({ width: 0, height: 0 });
   const sequence = useMemo(
@@ -67,7 +70,7 @@ export default function FormationReviewSequence({
 
   return (
     <View style={styles.container}>
-      <Pressable
+      {hideArrows ? null : <Pressable
         accessibilityRole="button"
         accessibilityLabel={tx("上一个队形或过渡")}
         accessibilityState={{ disabled: atStart }}
@@ -77,7 +80,7 @@ export default function FormationReviewSequence({
         onPress={() => selectIndex(selectedIndex - 1)}
       >
         <Feather name="chevron-left" size={22} color={STUDIO_COLORS.text} />
-      </Pressable>
+      </Pressable>}
       <View style={styles.stageBox} onLayout={handleLayout}>
         {item.type === "formation" ? (
           side > 0 ? (
@@ -100,7 +103,7 @@ export default function FormationReviewSequence({
           </View>
         )}
       </View>
-      <Pressable
+      {hideArrows ? null : <Pressable
         accessibilityRole="button"
         accessibilityLabel={tx("下一个队形或过渡")}
         accessibilityState={{ disabled: atEnd }}
@@ -110,7 +113,7 @@ export default function FormationReviewSequence({
         onPress={() => selectIndex(selectedIndex + 1)}
       >
         <Feather name="chevron-right" size={22} color={STUDIO_COLORS.text} />
-      </Pressable>
+      </Pressable>}
     </View>
   );
 }

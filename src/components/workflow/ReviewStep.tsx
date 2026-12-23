@@ -18,7 +18,7 @@ import { formatTime } from "../../utils/formatTime";
 import { WIDE_MAX_WIDTH, screenLayout } from "../../utils/screenLayout";
 import VideoPanel from "../VideoPanel";
 import FormationReviewSequence from "./FormationReviewSequence";
-import IdentityCorrectionBar from "./IdentityCorrectionBar";
+import IdentityCorrectionBar, { BESIDE_PEOPLE_WIDTH } from "./IdentityCorrectionBar";
 import ReviewTransport from "./ReviewTransport";
 import { buildReviewSequence, type ReviewSequenceItem } from "./reviewSequenceModel";
 import { buildReviewVideoLabels, type ReviewVideoLabel } from "./reviewVideoOverlay";
@@ -29,6 +29,7 @@ import { describeUnidentified, type UnidentifiedContext } from "./unidentifiedTe
 import { maxNamingsFor } from "../../cv/anchorChoice";
 import { displayFormationName } from "../../text/displayNames";
 import { hapticSelect, hapticSuccess } from "../motion/haptics";
+import IconButton from "../ui/IconButton";
 
 export interface ReviewStepProps {
   pendingApplication: boolean;
@@ -93,6 +94,15 @@ const SPLIT_MEDIA_FLEX = 1.25;
 const SPLIT_STAGE_FLEX = 1;
 const SPLIT_VIDEO_HEIGHT_SHARE = 0.62;
 const SPLIT_MIN_ONE_SCREEN_HEIGHT = 420;
+
+/**
+ * 手机排法（窄的上下排）里队形图的边长范围。队形图和编号小图左右并排，翻页箭头在标题行里，
+ * 这样视频、队形图和底部的「正确」能同时看得到（2026-12-23 走查：以前队形图在屏幕外面，「正确」却就在手指下）。
+ */
+const PHONE_STAGE_MIN = 180;
+/** 手机上除视频和队形图以外固定要占的高度：标题一行、播放条、队形标题行、两行说明、固定在底部的操作和各处间距。 */
+const PHONE_STAGE_CHROME = 272;
+const PHONE_STAGE_MAX = 280;
 
 type ReviewLabelSource = Omit<Parameters<typeof buildReviewVideoLabels>[0], "currentTime">;
 
@@ -453,7 +463,17 @@ export default function ReviewStep({
   const short = area.height > 0 && area.height < (sideBySide ? SPLIT_MIN_ONE_SCREEN_HEIGHT : MIN_ONE_SCREEN_HEIGHT);
   // 手机上有视频：一屏里留给队形图的地方不够看清，改成可滚。
   const crowded = !sideBySide && hasPlayableVideo && area.height > 0 && area.height - videoHeight < STACK_REST_MIN;
-  const tight = short || crowded;
+  // 手机（窄的上下排）：视频、队形图、操作要同时看得到，别的让路。整页可滚、操作固定在底部，队形图给固定边长。
+  const phone = !sideBySide && area.width > 0 && area.width < 600;
+  const showCorrection = Boolean(identityAnalysis && hasPlayableVideo);
+  /** 队形图和编号小图左右并排。 */
+  const besideStage = phone && showCorrection;
+  // 边长先看宽度（并排时扣掉小图那一栏），再看高度：视频、播放条、标题行、两行说明和底部操作之外还剩多少。
+  // 放得下就整个露出来；实在放不下（SE）给最小边长，往上滑一点能看全。
+  const phoneStageSide = Math.round(Math.max(PHONE_STAGE_MIN, Math.min(PHONE_STAGE_MAX,
+    contentWidth - STUDIO_SPACE.sm * 2 - (besideStage ? BESIDE_PEOPLE_WIDTH + STUDIO_SPACE.xs : 0),
+    area.height - videoHeight - PHONE_STAGE_CHROME)));
+  const tight = short || crowded || phone;
   // 可滚时队形图的高度：手机上跟着屏宽走（图是方的，两边各有一个翻页箭头），不再被上面的东西挤小。
   const tightStageHeight = sideBySide ? TIGHT_STAGE_HEIGHT
     : Math.max(short && !crowded ? TIGHT_STAGE_HEIGHT : READABLE_STAGE_MIN, Math.min(READABLE_STAGE_MAX, contentWidth - 100));
@@ -541,11 +561,12 @@ export default function ReviewStep({
       <Text style={styles.detailText}>{coverageInfo.detail}</Text>
     </View>
   ) : null;
-  const wrapShortcuts = !sideBySide && area.width > 0 && area.width < 600;
-  const shortcuts = (
+  const hasSourceControls = Boolean((state.analysisPreview && onSelectReviewSource) || canApplyAnalysis);
+  /** 看哪一份（现在的 / 新识别的）和「换成新的」：决定眼前是什么，一直放在最上面。 */
+  const sourceControls = (
     <>
           {state.analysisPreview && onSelectReviewSource ? (
-            <View accessibilityRole="tablist" style={[styles.tabs, wrapShortcuts && styles.tabsOwnRow]}>
+            <View accessibilityRole="tablist" style={styles.tabs}>
               {(["current", "preview"] as const).map((source) => (
                 <Pressable key={source} accessibilityRole="tab"
                   accessibilityLabel={source === "current" ? tx("现在的") : tx("新识别的")}
@@ -567,6 +588,11 @@ export default function ReviewStep({
               <Text style={styles.chipFilledText}>{tx("换成新的")}</Text>
             </Pressable>
           ) : null}
+    </>
+  );
+  /** 去别处、看说明的入口：手机上排在队形图下面，不占视频上方的地方。 */
+  const links = (
+    <>
           {onOpenSync && formations.length > 0 ? (
             <>
               <Pressable accessibilityRole="button" accessibilityLabel={tx("跟视频看")}
@@ -606,8 +632,77 @@ export default function ReviewStep({
           ) : null}
     </>
   );
+  /** 「几号是谁」对照条。手机上把队形图包在里面（左右并排），其余排法是视频下面的一条。 */
+  const correctionBar = (beside?: ReactNode) => identityAnalysis ? (
+    <IdentityCorrectionBar
+      expectedPeople={identityAnalysis.expectedPeople}
+      correctionCount={identityAnalysis.identity?.corrections?.length ?? 0}
+      onSwap={onSwapDancers ?? (() => false)}
+      onUndo={onUndoSwap}
+      canUndo={canUndoSwap}
+      reference={reference}
+      lockedReason={correctableRun && onSwapDancers ? undefined : tx("现在不能对调编号。")}
+      onSwapInFormation={selectedFormation && onSwapDancersInFormation
+        ? (a, b) => onSwapDancersInFormation(selectedFormation.formationId, a, b) : undefined}
+      doubtful={doubtful}
+      doubtEvents={doubtEvents}
+      endFor={correctableRun ? (time, a, b) => nextConfirmationTime(correctableRun, time, a, b) : undefined}
+      onSeek={(time) => {
+        editorDispatch({ type: "SET_PLAYING", payload: false });
+        editorDispatch({ type: "SET_CURRENT_TIME", payload: time });
+      }}
+      onPick={setPickedIds}
+      large={area.width >= 700}
+      lastKeptManual={lastSwapKeptManual}
+      busyText={repairing ? tx("正在按补点重新认人…") : null}
+      onAddNaming={onAddNamingAt ? async (time) => describeAddNaming(time, await onAddNamingAt(time), maxNamings) : undefined}
+      beside={beside}
+      besideHeight={beside ? phoneStageSide : undefined}
+    />
+  ) : null;
+  // 标准队形 / 原始站位。手机上排在队形图下面（少用，不占视频和队形图之间的地方）；其余排法在标题行下面独立一行。
+  // 这个队形没有原始站位（手工、旧项目）时不出；原始站位和标准站位一样（自由队形、形状待确认）时切了也没变化，也不出（审查建议 8）。
+  // 用存着的队形来比：切到「原始站位」后眼前这份的站位已经换成原始的，拿它比永远「一样」，开关会自己消失、切不回来（2026-12-23 盲审）。
+  const viewSwitch = (
+    <>
+    {selectedStored?.rawDancers && rawDiffers(selectedStored) ? (
+      <View style={styles.viewSwitch} accessibilityRole="radiogroup">
+        {([false, true] as const).map((raw) => (
+          <Pressable key={raw ? "raw" : "standard"} accessibilityRole="radio" accessibilityState={{ selected: rawView === raw }}
+            accessibilityLabel={raw ? tx("显示识别到的原始站位") : tx("显示标准队形")}
+            style={[styles.viewSwitchItem, rawView === raw && styles.viewSwitchItemOn]} onPress={() => setRawView(raw)}>
+            <Text style={[styles.viewSwitchText, rawView === raw && styles.viewSwitchTextOn]}>{raw ? tx("原始站位") : tx("标准队形")}</Text>
+          </Pressable>
+        ))}
+      </View>
+    ) : null}
+    {selectedFormation && rawView && selectedFormation.isManuallyEdited && selectedFormation.rawDancers ? (
+      <Text numberOfLines={2} style={styles.viewSwitchNote}>{tx("这个队形手动改过，显示的是你改的站位。")}</Text>
+    ) : null}
+    </>
+  );
+  const stageView = (
+    <FormationReviewSequence
+      formations={formations}
+      transitions={NO_TRANSITION_CARDS}
+      videoDuration={videoDuration}
+      selectedItemId={selectedItemId}
+      onSelect={selectItem}
+      highlightIds={pickedIds}
+      onPressUnidentified={pressUnidentified}
+      hideArrows={phone}
+    />
+  );
   const body = (
       <View style={[styles.column, sideBySide && styles.columnWide, tight && styles.columnTight]}>
+        {phone ? (
+          // 手机：标题只留一行；副标题不写，入口按钮排到队形图下面。
+          <>
+            <Text numberOfLines={1} style={styles.phoneTitle}>{title}</Text>
+            {hasSourceControls ? <View style={styles.toolbarWrap}>{sourceControls}</View> : null}
+          </>
+        ) : (
+          <>
         <View style={styles.heading}>
           <View style={styles.headingText}>
             <Text numberOfLines={1} style={styles.title}>{title}</Text>
@@ -617,12 +712,12 @@ export default function ReviewStep({
             ) : null}
           </View>
         </View>
-        {/* 手机上一行放不下七个按钮：换行排（页签一行，其余一行），不再藏在屏幕右边外面。宽屏照旧一行。 */}
-        {wrapShortcuts ? <View style={styles.toolbarWrap}>{shortcuts}</View> : (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.toolbarScroll}
           contentContainerStyle={styles.toolbar}>
-          {shortcuts}
+          {sourceControls}
+          {links}
         </ScrollView>
+          </>
         )}
 
         {analysisError ? (
@@ -679,43 +774,22 @@ export default function ReviewStep({
           </View>
         ) : null}
 
-        {identityAnalysis && hasPlayableVideo ? (
-          <View style={styles.padded}>
-            <IdentityCorrectionBar
-              expectedPeople={identityAnalysis.expectedPeople}
-              correctionCount={identityAnalysis.identity?.corrections?.length ?? 0}
-              onSwap={onSwapDancers ?? (() => false)}
-              onUndo={onUndoSwap}
-              canUndo={canUndoSwap}
-              reference={reference}
-              lockedReason={correctableRun && onSwapDancers ? undefined : tx("现在不能对调编号。")}
-              onSwapInFormation={selectedFormation && onSwapDancersInFormation
-                ? (a, b) => onSwapDancersInFormation(selectedFormation.formationId, a, b) : undefined}
-              doubtful={doubtful}
-              doubtEvents={doubtEvents}
-              endFor={correctableRun ? (time, a, b) => nextConfirmationTime(correctableRun, time, a, b) : undefined}
-              onSeek={(time) => {
-                editorDispatch({ type: "SET_PLAYING", payload: false });
-                editorDispatch({ type: "SET_CURRENT_TIME", payload: time });
-              }}
-              onPick={setPickedIds}
-              large={area.width >= 700}
-              lastKeptManual={lastSwapKeptManual}
-              busyText={repairing ? tx("正在按补点重新认人…") : null}
-              onAddNaming={onAddNamingAt ? async (time) => describeAddNaming(time, await onAddNamingAt(time), maxNamings) : undefined}
-            />
-          </View>
-        ) : null}
+        {showCorrection && !besideStage ? <View style={styles.padded}>{correctionBar()}</View> : null}
         {/* 页面可滚时「详情」排在视频这一组下面，不再盖住队形标题和舞台。 */}
         {tight ? detailsPanel : null}
         </>, <>
-        <View style={[styles.stageArea, tight && styles.stageAreaTight, tight && { height: tightStageHeight }]}>
+        <View style={[styles.stageArea, phone ? styles.stageAreaPhone : tight && styles.stageAreaTight, !phone && tight && { height: tightStageHeight }]}>
           {selectedFormation ? (
             <View style={styles.caption}>
+              {/* 手机上翻页箭头在这一行两头，队形图两边不再各占 52 点。 */}
+              {phone ? (
+                <IconButton icon="chevron-left" variant="raised" accessibilityLabel={tx("上一个队形或过渡")}
+                  disabled={selectedIndex <= 0} onPress={() => stepFormation(-1)} />
+              ) : null}
               <Text numberOfLines={1} style={styles.captionName}>
                 {selectedIndex + 1}/{sequence.length} · {displayFormationName(selectedFormation.name)}
               </Text>
-              {selectedFormation.dancers.some((dancer) => dancer.depthUncertain) ? (
+              {!phone && selectedFormation.dancers.some((dancer) => dancer.depthUncertain) ? (
                 <Text numberOfLines={1} style={styles.captionLegend}>{tx("橙色虚线圈＝前后位置没把握")}</Text>
               ) : null}
               <Text style={styles.captionTime}>{formatTime(selectedItem?.time ?? 0)}</Text>
@@ -724,25 +798,17 @@ export default function ReviewStep({
                   {isPending(selectedFormation) ? tx("待确认") : tx("已确认")}
                 </Text>
               </View>}
+              {phone ? (
+                <IconButton icon="chevron-right" variant="raised" accessibilityLabel={tx("下一个队形或过渡")}
+                  disabled={selectedIndex >= sequence.length - 1} onPress={() => stepFormation(1)} />
+              ) : null}
             </View>
           ) : null}
-          {/* 标准队形 / 原始站位：标题行下方独立一行；这个队形没有原始站位（手工、旧项目）时不出。 */}
-          {/* 原始站位和标准站位一样（自由队形、形状待确认）时切了也没变化，不出开关（审查建议 8）。 */}
-          {/* 用存着的队形来比：切到「原始站位」后眼前这份的站位已经换成原始的，拿它比永远「一样」，开关会自己消失、切不回来（2026-12-23 盲审）。 */}
-          {selectedStored?.rawDancers && rawDiffers(selectedStored) ? (
-            <View style={styles.viewSwitch} accessibilityRole="radiogroup">
-              {([false, true] as const).map((raw) => (
-                <Pressable key={raw ? "raw" : "standard"} accessibilityRole="radio" accessibilityState={{ selected: rawView === raw }}
-                  accessibilityLabel={raw ? tx("显示识别到的原始站位") : tx("显示标准队形")}
-                  style={[styles.viewSwitchItem, rawView === raw && styles.viewSwitchItemOn]} onPress={() => setRawView(raw)}>
-                  <Text style={[styles.viewSwitchText, rawView === raw && styles.viewSwitchTextOn]}>{raw ? tx("原始站位") : tx("标准队形")}</Text>
-                </Pressable>
-              ))}
-            </View>
+          {/* 手机上图例不挤在标题行里（以前把队形名挤成「队形 2 · …」），单独一行。 */}
+          {phone && selectedFormation?.dancers.some((dancer) => dancer.depthUncertain) ? (
+            <Text numberOfLines={1} style={styles.captionLegend}>{tx("橙色虚线圈＝前后位置没把握")}</Text>
           ) : null}
-          {selectedFormation && rawView && selectedFormation.isManuallyEdited && selectedFormation.rawDancers ? (
-            <Text numberOfLines={2} style={styles.viewSwitchNote}>{tx("这个队形手动改过，显示的是你改的站位。")}</Text>
-          ) : null}
+          {phone ? null : viewSwitch}
           {/* 为什么待确认（被挡住、蹲下弯腰）：一行，确认后不再显示（设计稿 R-01、R-02）。 */}
           {/* 有"?"位的卡（cards-snap 设计稿第六节）：这句排在其它待确认原因前面；已确认的卡上"?"也照样能点。 */}
           {selectedFormation && describeUnidentified(selectedFormation, unidentifiedContext, maxNamings) ? (
@@ -752,15 +818,8 @@ export default function ReviewStep({
           ) : null}
           {hasPlayableVideo && formations.length > 0 ? <PlayheadNote timeline={timeline} canSnapshot={canSnapshot} confirmed={confirmedNote} onUndoConfirm={undoConfirm} /> : null}
           {formations.length > 0 ? (
-            <FormationReviewSequence
-              formations={formations}
-              transitions={NO_TRANSITION_CARDS}
-              videoDuration={videoDuration}
-              selectedItemId={selectedItemId}
-              onSelect={selectItem}
-              highlightIds={pickedIds}
-              onPressUnidentified={pressUnidentified}
-            />
+            besideStage ? correctionBar(stageView)
+              : phone ? <View style={{ height: phoneStageSide }}>{stageView}</View> : stageView
           ) : (
             <View style={styles.emptyStage}><Text style={styles.emptyText}>{tx("还没有识别出队形")}</Text></View>
           )}
@@ -768,6 +827,8 @@ export default function ReviewStep({
             <Text numberOfLines={3} style={styles.reviewReason} accessibilityLiveRegion="polite">{unknownNote.text}</Text>
           ) : null}
           {tight ? null : detailsPanel}
+          {phone ? viewSwitch : null}
+          {phone ? <View style={styles.phoneLinks}>{links}</View> : null}
         </View>
 
         {pinActions ? null : actions}
@@ -928,6 +989,9 @@ const styles = StyleSheet.create({
   // 放得下时内容区就是一屏高（不是 flexGrow），里面的队形图照旧按剩下的高度收放。
   fillContent: { flex: 1 },
   stageAreaTight: { flexGrow: 0, flexShrink: 0, flexBasis: "auto", height: TIGHT_STAGE_HEIGHT },
+  stageAreaPhone: { flexGrow: 0, flexShrink: 0, flexBasis: "auto" },
+  phoneTitle: { paddingHorizontal: STUDIO_SPACE.sm, color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.label, lineHeight: 18, fontWeight: STUDIO_WEIGHT.medium },
+  phoneLinks: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: STUDIO_SPACE.xs, paddingTop: STUDIO_SPACE.sm },
   padded: { paddingHorizontal: STUDIO_SPACE.sm },
   heading: { flexDirection: "row", alignItems: "center", gap: STUDIO_SPACE.xs, paddingHorizontal: STUDIO_SPACE.sm },
   headingText: { flex: 1, gap: 2 },
@@ -937,7 +1001,6 @@ const styles = StyleSheet.create({
   toolbarScroll: { flexGrow: 0, flexShrink: 0 },
   toolbar: { alignItems: "center", gap: STUDIO_SPACE.xs, paddingHorizontal: STUDIO_SPACE.sm },
   toolbarWrap: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: STUDIO_SPACE.xs, paddingHorizontal: STUDIO_SPACE.sm },
-  tabsOwnRow: { width: "100%" },
   tabs: { flexDirection: "row", gap: STUDIO_SPACE.xxs },
   tab: {
     minHeight: STUDIO_TOUCH.min,
