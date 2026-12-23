@@ -101,3 +101,14 @@ test("successful commands cannot pass a run whose source changed during verifica
   assert.equal(report.exitCode, 1);
   assert.match(report.error, /source changed/i);
 });
+
+test("CI shards exactly the files that npm test runs", async () => {
+  const nodeTestGlobs = (text) => {
+    const line = text.split(/\n|&&/).find((part) => part.includes("node --test "));
+    return line.match(/"[^"]+"/g);
+  };
+  const { scripts } = JSON.parse(await readFile(join(ROOT, "package.json"), "utf8"));
+  const ci = await readFile(join(ROOT, ".github", "workflows", "ci.yml"), "utf8");
+  assert.deepEqual(nodeTestGlobs(scripts.test), ['".tmp-tests/build/tests/*.test.js"', '"tests/*.test.mjs"']);
+  assert.deepEqual(nodeTestGlobs(ci.replace(/^\s*#.*$/gm, "")), nodeTestGlobs(scripts.test));
+});
