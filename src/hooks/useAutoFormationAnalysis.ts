@@ -19,6 +19,7 @@ import { normalizeBoxes, cleanClicks, mirrorBoxes, onlyMirrorHit, filterMirrorDe
 import { maxNamingsFor, ANCHOR_CHOICE_MIN_GAP_S, autoNumberBoxes, tooCrowdedToPrefill, describeClickProblems, initialAnchorCount, labelCoverage, MAX_ANCHORS, nearestClickableTime, pickAnchorBatch, pickNextAnchorChoice, pickNextAnchorTime, shouldSuggestExtraNaming, swapPartnerFor, type AnchorChoice, type AnchorReason } from "../cv/anchorChoice";
 import { describeAnalysisError } from "../utils/analysisErrorText";
 import { buildAnchoredAnalysisRun } from "../cv/identityAnalysis";
+import { toIdentityFrames } from "../cv/identityFrames";
 import { detectionCacheKey, loadDetectionCache, saveDetectionCache } from "../services/detectionCache";
 import { deriveIdentityHints, deriveIdentityPrecheckTier, IDENTITY_HINT_TEXT, isShortVideo, type IdentityPrecheckTier, describeIdentityCoverage, describeStagePositions, EXTRA_NAMING_COVERAGE } from "../cv/precheckVerdict";
 import { rebuildWithSwap, swapInFormation, canSwapAppliedAnalysis, correctAppliedKeepingEdits, mergeRebuiltKeepingEdits, withDancerLooks, withoutRemovedSpans, correctionsAsClicks, withMergeEvents, nextConfirmationTime } from "../cv/runCorrections";
@@ -33,9 +34,7 @@ import {
   normalizeVideoFrameImage,
   readDetectionProgress,
   supportsVideoDetection,
-  toIdentityFrames,
   type VideoDetectionNativeModule,
-  type VideoDetectionResult,
 } from "../native/videoDetection";
 import { useChoreography } from "../state/useChoreography";
 import type { VideoInfo } from "../types";
@@ -46,6 +45,7 @@ import type {
   NativePoseEngine,
   NativePosePoint,
 } from "../types/nativePose";
+import type { VideoDetectionResult } from "../types/videoDetection";
 import type { AutoAnalysisStatus } from "../workflow/guidedProjectFlow";
 import { tx, txMark } from "../i18n/tx";
 

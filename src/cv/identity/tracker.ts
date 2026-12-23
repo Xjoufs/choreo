@@ -9,7 +9,7 @@
 // 不属于冻结设计；参数只在开发集上看过，没有留出数据验证。
 
 import { BODY_LENGTH_TO_HEIGHT_RATIO } from "../bodyPoints";
-import type { PreparedFrames } from "./prepare";
+import type { PreparedFrames } from "./preparedFrames";
 
 /**
  * 并框事件（跟踪层，2026-11-30 修串号）：当帧刚丢的轨迹（lost）上一帧的框，与一条继续存在的轨迹（kept）

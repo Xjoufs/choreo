@@ -9,8 +9,6 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import {
-  HIST_BINS,
-  HIST_REGIONS,
   anchorBoxesAt,
   anchorCandidateTimes,
   identityPrecheck,
@@ -31,6 +29,7 @@ import { runFrozen } from "../src/cv/identity/pipeline";
 import type { FrozenResult } from "../src/cv/identity/pipeline";
 import { secondClaim } from "../src/cv/identity/secondClaim";
 import type { ClaimChain, ReclaimParams } from "../src/cv/identity/secondClaim";
+import { HIST_BINS, HIST_REGIONS } from "../src/types/videoDetection";
 
 const ASSETS = ["case1", "case3", "studio-05", "studio-10", "studio-08", "studio-06"];
 const HIST_WIDTH = HIST_REGIONS + HIST_REGIONS * HIST_BINS;

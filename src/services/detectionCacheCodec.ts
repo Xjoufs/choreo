@@ -1,5 +1,5 @@
 /** 检测缓存的编码 / 解码（纯函数，不碰文件系统；测试直接用）。 */
-import type { VideoDetectionFrame, VideoDetectionResult } from "../native/videoDetection";
+import type { VideoDetectionFrame, VideoDetectionResult } from "../types/videoDetection";
 
 // 2：每行带髋、膝、踝关键点（认人第 2 步）。旧缓存没有关键点，当作没命中、重新检测一次。
 const VERSION = 2;

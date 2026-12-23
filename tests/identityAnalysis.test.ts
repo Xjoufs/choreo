@@ -1,19 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { HIST_BINS, HIST_REGIONS, type IdentityLabel } from "../src/cv/identity";
+import type { IdentityLabel } from "../src/cv/identity";
 import { buildAnchoredAnalysisRun } from "../src/cv/identityAnalysis";
-import { buildIdentityPoseFrames, fillUnlabelledByElimination } from "../src/cv/identityFrames";
+import { buildIdentityPoseFrames, fillUnlabelledByElimination, toIdentityFrames } from "../src/cv/identityFrames";
 import { deriveIdentityHints, deriveIdentityPrecheckTier, isShortVideo } from "../src/cv/precheckVerdict";
 import { rebuildWithSwap, swapDancersFrom, swapInFormation, identityDoubts } from "../src/cv/runCorrections";
 import {
   createMockVideoDetection,
   decodeBase64,
   normalizeVideoDetectionResponse,
-  toIdentityFrames,
-  type VideoDetectionResult,
 } from "../src/native/videoDetection";
 import { exportProjectJSON, importProjectJSON } from "../src/services/projectStorage";
+import { HIST_BINS, HIST_REGIONS, type VideoDetectionResult } from "../src/types/videoDetection";
 
 const WIDTH = 1000;
 const HEIGHT = 500;

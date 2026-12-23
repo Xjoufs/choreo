@@ -1,6 +1,6 @@
 import type { MirrorExclusion, NativePoseBBox, NativePosePoint as Point } from "../types";
 import { anchorBoxesAt, type IdentityVideo, type AnchorClicks } from "./identity";
-import type { VideoDetectionResult } from "../native/videoDetection";
+import type { VideoDetectionResult } from "../types/videoDetection";
 
 const corners = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }];
 function cross(a: Point, b: Point, p: Point) {

@@ -8,7 +8,7 @@ import { estimateGroundPlane, groundPosition } from "../src/cv/groundPlane";
 import { buildAnchoredAnalysisRun } from "../src/cv/identityAnalysis";
 import { rebuildWithSwap } from "../src/cv/runCorrections";
 import type { IdentityLabel } from "../src/cv/identity";
-import type { VideoDetectionResult } from "../src/native/videoDetection";
+import type { VideoDetectionResult } from "../src/types/videoDetection";
 
 const WIDTH = 1280;
 const HEIGHT = 720;

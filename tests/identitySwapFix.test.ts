@@ -6,7 +6,7 @@ import test from "node:test";
 import { pickNextAnchorChoice } from "../src/cv/anchorChoice";
 import { prepareIdentityVideo, runIdentity } from "../src/cv/identity";
 import type { IdentityLabel, IdentityRawFrame } from "../src/cv/identity";
-import { splitTrackletsAt } from "../src/cv/identity/pipeline";
+import { splitTrackletsAt } from "../src/cv/identity/atoms";
 import { mainModelParams, prepareFrames } from "../src/cv/identity/prepare";
 import { trackDetections } from "../src/cv/identity/tracker";
 import { buildAnchoredAnalysisRun } from "../src/cv/identityAnalysis";
@@ -21,7 +21,7 @@ import {
   swapDancersFrom,
   withMergeEvents,
 } from "../src/cv/runCorrections";
-import type { VideoDetectionResult } from "../src/native/videoDetection";
+import type { VideoDetectionResult } from "../src/types/videoDetection";
 import { importProjectJSON } from "../src/services/projectStorage";
 import { normalizeStoredCorrections, normalizeStoredMergeEvents } from "../src/services/storedAnalysisNormalization";
 import type { AutoFormationAnalysisRun, NativePoseFrameDetection } from "../src/types/nativePose";

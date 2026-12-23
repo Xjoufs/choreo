@@ -19,8 +19,9 @@ import type { AssignmentOptions } from "./ilp";
 import { IDENTITY_DEFAULTS, mainModelParams } from "./prepare";
 import type { AppearanceModeOption, IdentityParams, IdentityRawFrame, IdentityVideo, TrackingMode } from "./prepare";
 
-export { DEFAULT_FUSED_ALPHA, DEFAULT_TRACKING_MODE, HIST_BINS, HIST_REGIONS, IDENTITY_DEFAULTS, MAIN_MODEL_DEFAULTS, MAIN_MODEL_MOTION, mainModelParams } from "./prepare";
-export type { AppearanceMode, AppearanceModeOption, TrackingMode } from "./prepare";
+export { DEFAULT_FUSED_ALPHA, DEFAULT_TRACKING_MODE, IDENTITY_DEFAULTS, MAIN_MODEL_DEFAULTS, MAIN_MODEL_MOTION, mainModelParams } from "./prepare";
+export type { AppearanceModeOption, TrackingMode } from "./prepare";
+export type { AppearanceMode } from "./preparedFrames";
 export type { MotionLinkParams } from "./prepare";
 export { TRACKER_DEFAULTS } from "./tracker";
 export type { TrackMergeEvent, TrackerParams } from "./tracker";
@@ -857,7 +858,7 @@ function finishFeaturePath(video: IdentityVideo, run: FeaturePathRun, debug: boo
   return result;
 }
 
-export function toIdentityResult(video: IdentityVideo, result: FrozenResult, debug = false, feature = false): IdentityResult {
+export function toIdentityResult(video: IdentityVideo, result: FeaturePathRun, debug = false, feature = false): IdentityResult {
   const { final } = result;
   const labels: IdentityLabel[] = [];
   const bySource: Record<string, number> = { hard: 0, appearance: 0, rule1: 0, rule2: 0, rule3: 0 };

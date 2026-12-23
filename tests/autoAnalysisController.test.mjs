@@ -497,7 +497,7 @@ test("镜像框重叠时，保留真人框中的合法点", () => {
   const points=[{dancer:1,x:.28,y:.4}];
   assert.equal(filterMirrorDetections(data,reviewLine).frames[0].detections.length,1);
   assert.deepEqual(describeClickProblems([{x1:.23,x2:.39,y1:.1,y2:.8}],points),[null]);
-  assert.deepEqual(cleanClicks([{pts:0,points}],data,reviewLine,load("src/cv/identity/index.ts").prepareIdentityVideo(load("src/native/videoDetection.ts").toIdentityFrames(filterMirrorDetections(data,reviewLine)),data.imageSize,{hz:10}))[0].points,points);
+  assert.deepEqual(cleanClicks([{pts:0,points}],data,reviewLine,load("src/cv/identity/index.ts").prepareIdentityVideo(load("src/cv/identityFrames.ts").toIdentityFrames(filterMirrorDetections(data,reviewLine)),data.imageSize,{hz:10}))[0].points,points);
 });
 
 test("有镜子线重跑时，人数预填取过滤后的框", async () => {
@@ -600,7 +600,7 @@ test("超员状态未变时，负证据不跨采样缺口传播", async () => {
 test("历史点清理把经候选去重删除的蓝框不当作有效命中", () => {
   const {load}=harness();
   const {cleanClicks,filterMirrorDetections,mirrorBoxes,onlyMirrorHit}=load("src/cv/mirrorExclusion.ts");
-  const {toIdentityFrames}=load("src/native/videoDetection.ts");
+  const {toIdentityFrames}=load("src/cv/identityFrames.ts");
   const {anchorBoxesAt, prepareIdentityVideo}=load("src/cv/identity/index.ts");
   const data={imageSize:{width:100,height:100},detectionFps:10,frames:[{timestamp:0,detections:[
     {bbox:{x1:17,x2:32,y1:10,y2:80},score:.99},{bbox:{x1:24,x2:44,y1:10,y2:80},score:.5},{bbox:{x1:26,x2:46,y1:10,y2:80},score:.9}
@@ -617,7 +617,7 @@ test("历史点清理把经候选去重删除的蓝框不当作有效命中", ()
 test("原点名帧的框全被镜子线划掉时，历史点不迁到半个周期内的邻帧（审查第 3 轮）", () => {
   const {load}=harness();
   const {cleanClicks,filterMirrorDetections}=load("src/cv/mirrorExclusion.ts");
-  const {toIdentityFrames}=load("src/native/videoDetection.ts");
+  const {toIdentityFrames}=load("src/cv/identityFrames.ts");
   const {prepareIdentityVideo}=load("src/cv/identity/index.ts");
   const data={imageSize:{width:100,height:100},detectionFps:10,frames:[
     {timestamp:0.96,detections:[{bbox:{x1:17,x2:32,y1:10,y2:80},score:.99}]},

@@ -7,11 +7,8 @@
  */
 import * as fs from "node:fs";
 
-import {
-  EXPORTED_KEYPOINTS,
-  normalizeVideoDetectionResponse,
-  toIdentityFrames,
-} from "../../src/native/videoDetection";
+import { toIdentityFrames } from "../../src/cv/identityFrames";
+import { EXPORTED_KEYPOINTS, normalizeVideoDetectionResponse } from "../../src/native/videoDetection";
 
 function main(): void {
   const inputPath = process.argv[2];

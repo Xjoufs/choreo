@@ -11,12 +11,12 @@ const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BUILD = path.join(__dirname, ".build", "src");
 
-const { normalizeVideoDetectionResponse, toIdentityFrames } = require(path.join(BUILD, "native", "videoDetection.js"));
+const { normalizeVideoDetectionResponse } = require(path.join(BUILD, "native", "videoDetection.js"));
 const { prepareIdentityVideo, runIdentity, identityPrecheck, mergeColourFallback, toIdentityResult } = require(path.join(BUILD, "cv", "identity", "index.js"));
 const { runFrozen } = require(path.join(BUILD, "cv", "identity", "pipeline.js"));
 const { makeSamples, zScore } = require(path.join(BUILD, "cv", "identity", "appearance.js"));
 const { mergeSamples } = require(path.join(BUILD, "cv", "identity", "combo.js"));
-const { buildIdentityPoseFrames, fillUnlabelledByElimination, GUESSED_IDENTITY_CONFIDENCE } = require(path.join(BUILD, "cv", "identityFrames.js"));
+const { buildIdentityPoseFrames, fillUnlabelledByElimination, GUESSED_IDENTITY_CONFIDENCE, toIdentityFrames } = require(path.join(BUILD, "cv", "identityFrames.js"));
 const { buildAnchoredAnalysisRun } = require(path.join(BUILD, "cv", "identityAnalysis.js"));
 const { deriveIdentityPrecheckTier } = require(path.join(BUILD, "cv", "precheckVerdict.js"));
 const { withMergeEvents } = require(path.join(BUILD, "cv", "runCorrections.js"));

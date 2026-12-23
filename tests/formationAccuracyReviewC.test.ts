@@ -11,7 +11,7 @@ import type { IdentityLabel } from "../src/cv/identity";
 import { frameMotionOf } from "../src/cv/holdSegmentation";
 import { buildAnchoredAnalysisRun, withRegularShapes } from "../src/cv/identityAnalysis";
 import { swapInFormation, swapReviewReasons } from "../src/cv/runCorrections";
-import type { VideoDetectionResult } from "../src/native/videoDetection";
+import type { VideoDetectionResult } from "../src/types/videoDetection";
 import { exportProjectJSON, importProjectJSON } from "../src/services/projectStorage";
 import type { StageCalibration } from "../src/types";
 import type { FormationDancer, FormationReviewReason } from "../src/types/formation";

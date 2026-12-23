@@ -6,8 +6,7 @@ import { buildSparseHistograms, calibrate, shotGrades } from "./appearance";
 import type { AppearanceContext } from "./appearance";
 import { labelAnchor, nearestFramePos } from "./anchors";
 import type { AnchorInfo, AnchorPoint, PropagationGate } from "./anchors";
-import type { VetoOutcome } from "./atoms";
-import { buildAtoms } from "./atoms";
+import { buildAtoms, splitTrackletsAt } from "./atoms";
 import { CUT_DEFAULTS, consistencyCutsSteps, drain, runComboSteps } from "./combo";
 import type { ComboResult, CutCheck, CutParams, CutRecord } from "./combo";
 import type { AssignmentOptions } from "./ilp";
@@ -133,8 +132,6 @@ export interface FrozenResult {
   splitEvents: TrackMergeEvent[];
   /** 跑了几遍（1 或 2） */
   passes: number;
-  /** 特征路径的原子段否决结果（派活单 E，见 featurePath.ts / atoms.ts）；别的路径没有 */
-  veto?: VetoOutcome;
   rosterSupport?: Int32Array;
 }
 
@@ -265,53 +262,6 @@ export function conflictMergeEvents(pass: PassResult, mergeEvents: TrackMergeEve
     if (hit) out.push(e);
   }
   return out;
-}
-
-/** 把事件里继续存在的轨迹在事件那一帧切开（那一帧起是新轨迹），返回新的轨迹划分（按第一条检测排序）。 */
-export function splitTrackletsAt(
-  video: IdentityVideo,
-  tracklets: Int32Array[],
-  events: TrackMergeEvent[],
-): { tracklets: Int32Array[]; trackletOf: Int32Array } {
-  const cutsOf = new Map<number, number[]>();
-  for (const e of events) {
-    for (let i = 0; i < e.kept.length; i += 1) {
-      const det = e.dets[e.lost.length + i];
-      if (det < 0) continue;
-      const t = video.trackletOf[det];
-      if (t < 0) continue;
-      const list = cutsOf.get(t);
-      if (list) list.push(e.pos);
-      else cutsOf.set(t, [e.pos]);
-    }
-  }
-  const parts: Int32Array[] = [];
-  tracklets.forEach((refs, t) => {
-    const cuts = cutsOf.get(t);
-    if (!cuts) {
-      parts.push(refs);
-      return;
-    }
-    const sorted = Array.from(new Set(cuts)).sort((a, b) => a - b);
-    let current: number[] = [];
-    let k = 0;
-    for (let i = 0; i < refs.length; i += 1) {
-      const pos = video.detPos[refs[i]];
-      while (k < sorted.length && pos >= sorted[k]) {
-        if (current.length) parts.push(Int32Array.from(current));
-        current = [];
-        k += 1;
-      }
-      current.push(refs[i]);
-    }
-    if (current.length) parts.push(Int32Array.from(current));
-  });
-  parts.sort((a, b) => a[0] - b[0]);
-  const trackletOf = new Int32Array(video.detectionCount).fill(-1);
-  parts.forEach((refs, id) => {
-    for (let i = 0; i < refs.length; i += 1) trackletOf[refs[i]] = id;
-  });
-  return { tracklets: parts, trackletOf };
 }
 
 /**

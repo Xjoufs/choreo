@@ -17,7 +17,7 @@ import { generateTemplate } from "./formationTemplates";
 import { estimateGroundPlane } from "./groundPlane";
 import { getDepthLayerForStageY } from "../utils/depthUncertainty";
 import type { IdentityLabel, IdentityPrecheck } from "./identity";
-import type { VideoDetectionResult } from "../native/videoDetection";
+import type { VideoDetectionResult } from "../types/videoDetection";
 import type { StageCalibration } from "../types";
 import type { Formation, FormationReviewReason } from "../types/formation";
 import type { AutoFormationAnalysisRun, AutoFormationSegment, IdentityRunMeta, NativePoseAnalysisDiagnostics, NativePoseFrameDetection, NativePosePoint } from "../types/nativePose";

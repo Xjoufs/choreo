@@ -58,17 +58,15 @@ import {
   buildIdentityPoseFrames,
   fillUnlabelledByElimination,
   staticEdgeGhosts,
+  toIdentityFrames,
 } from "../../src/cv/identityFrames";
 import { frameMotionOf, maxHeldDancersFor } from "../../src/cv/holdSegmentation";
 import { deriveIdentityPrecheckTier } from "../../src/cv/precheckVerdict";
 import { withMergeEvents } from "../../src/cv/runCorrections";
-import {
-  normalizeVideoDetectionResponse,
-  toIdentityFrames,
-  type VideoDetectionResult,
-} from "../../src/native/videoDetection";
+import { normalizeVideoDetectionResponse } from "../../src/native/videoDetection";
 import type { StageCalibration } from "../../src/types";
 import type { AutoFormationAnalysisRun, NativePosePoint } from "../../src/types/nativePose";
+import type { VideoDetectionResult } from "../../src/types/videoDetection";
 import { computeTruthMetrics, representativesInTransition, type HoldTruth } from "../replay/metrics";
 import {
   accuracyOf,
