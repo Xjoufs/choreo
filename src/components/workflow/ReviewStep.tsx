@@ -2,7 +2,7 @@ import { Feather } from "@expo/vector-icons";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
 
-import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TOUCH, STUDIO_TYPE } from "../../constants/theme";
+import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TOUCH, STUDIO_TYPE, STUDIO_WEIGHT } from "../../constants/theme";
 import { buildFormationTimeline, stageAtTime, timelineDuration, type TimelineBlock } from "../../cv/formationTimeline";
 import { describeIdentityCoverage, describeStagePositions } from "../../text/identityText";
 import { describePlayheadAway } from "../../text/stageMomentText";
@@ -28,6 +28,7 @@ import { describeAddNaming } from "./addNamingText";
 import { describeUnidentified, type UnidentifiedContext } from "./unidentifiedText";
 import { maxNamingsFor } from "../../cv/anchorChoice";
 import { displayFormationName } from "../../text/displayNames";
+import { hapticSelect, hapticSuccess } from "../motion/haptics";
 
 export interface ReviewStepProps {
   pendingApplication: boolean;
@@ -122,9 +123,44 @@ function ReviewVideo({
 }
 
 /** 视频此刻不在站定的队形上时的一句提醒。单独订阅播放位置；这一行始终占位，出现和消失都不挤动队形图。 */
-function PlayheadNote({ timeline, canSnapshot = false }: { timeline: TimelineBlock[]; canSnapshot?: boolean }) {
+interface JustConfirmed {
+  itemId: string;
+  /** 确认后页面停在哪个队形上（自动跳到的下一个待确认的；没有下一个就是它自己）。 */
+  landedItemId: string;
+  name: string;
+  /** 这次确认在编辑历史里占了几步（队形一步、换位一步）。 */
+  steps: number;
+  /** 确认之前编辑历史有多深。 */
+  depth: number;
+}
+/** 确认后自动跳到下一个队形：这么久之内「正确」不接第二下。比有意的下一次判断短，比手指连点长。 */
+const CONFIRM_SETTLE_MS = 400;
+
+/**
+ * 标题下面固定的一行（一直占着这一行的高度，出现和消失都不推动舞台）：
+ * 视频不在这个队形的时刻上时说明这一点；否则刚确认过的话留一句「已确认 · 撤销」，留到用户做下一件事为止。
+ */
+function PlayheadNote({ timeline, canSnapshot = false, confirmed = null, onUndoConfirm }: {
+  timeline: TimelineBlock[];
+  canSnapshot?: boolean;
+  confirmed?: JustConfirmed | null;
+  onUndoConfirm?: () => void;
+}) {
   const { state: editor } = useEditor();
   const note = describePlayheadAway(stageAtTime(timeline, editor.currentTime), canSnapshot);
+  if (!note && confirmed && onUndoConfirm) {
+    return (
+      <View style={styles.confirmedNote} accessibilityLiveRegion="polite">
+        <Feather name="check" size={12} color={STUDIO_COLORS.success} />
+        <Text numberOfLines={1} style={styles.confirmedText}>{tx("{0} 已确认", confirmed.name)}</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={tx("撤销刚才的确认")}
+          hitSlop={{ top: 14, bottom: 14, left: 12, right: 12 }}
+          style={({ pressed }) => pressed && styles.pressed} onPress={onUndoConfirm}>
+          <Text style={styles.confirmedUndo}>{tx("撤销")}</Text>
+        </Pressable>
+      </View>
+    );
+  }
   return <Text accessibilityLiveRegion="polite" numberOfLines={1} style={styles.playheadNote}>{note ?? ""}</Text>;
 }
 
@@ -167,9 +203,13 @@ export default function ReviewStep({
   onConfirmTransitionReview,
   onRelinkVideo,
 }: ReviewStepProps) {
-  const { state } = useChoreography();
+  const { state, dispatch } = useChoreography();
   const editorDispatch = useEditorDispatch();
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+  /** 刚点「正确」确认的那个队形：标题下面留一句「队形 2 已确认 · 撤销」，页面自动跳走以后也看得见刚才确认了谁。 */
+  const [justConfirmed, setJustConfirmed] = useState<JustConfirmed | null>(null);
+  /** 确认后自动跳到下一个队形，这之前「正确」不接第二下（毫秒时间戳）。 */
+  const confirmLockUntil = useRef(0);
   const [detailsExpanded, setDetailsExpanded] = useState(false);
   // 「几号是谁」里选中的编号：视频上的编号牌和队形图里的圆点跟着标出来。
   const [pickedIds, setPickedIds] = useState<number[]>([]);
@@ -338,15 +378,48 @@ export default function ReviewStep({
       if (selectedItem.transition.needsReview) onConfirmTransitionReview(selectedItem.transition.transitionId);
       return;
     }
-    if (!selectedFormation) return;
+    if (!selectedFormation || !selectedItem) return;
+    // 手指连点两下时，第二下会落在刚自动跳过来、还没看过的队形上：这一下不算（2026-12-23 走查）。
+    if (Date.now() < confirmLockUntil.current) return;
+    let steps = 0;
     // 队形本身已经确认过、只剩过渡待确认时，只处理过渡。
     if (selectedFormation.needsReview || !inboundTransition) {
       onConfirmFormationReview(selectedFormation.formationId);
+      steps += 1;
     }
-    if (inboundTransition) onConfirmTransitionReview(inboundTransition.transitionId);
+    if (inboundTransition) {
+      onConfirmTransitionReview(inboundTransition.transitionId);
+      steps += 1;
+    }
     // 少点一下：确认完直接去下一个待确认的队形。
     const next = nextPendingItem();
-    if (next) selectItem(next);
+    setJustConfirmed({
+      itemId: selectedItem.id, landedItemId: next?.id ?? selectedItem.id, name: displayFormationName(selectedFormation.name),
+      steps, depth: state.formationEditHistoryPast.length,
+    });
+    if (next) {
+      confirmLockUntil.current = Date.now() + CONFIRM_SETTLE_MS;
+      hapticSelect();
+      selectItem(next);
+    } else {
+      hapticSuccess();
+    }
+  };
+
+  // 这句话不计时消失（不用赶着看），留到用户做下一件事：再改了别的、或者自己换到别的队形，就不再提。
+  const confirmedNote = justConfirmed && selectedItemId === justConfirmed.landedItemId &&
+    state.formationEditHistoryPast.length === justConfirmed.depth + justConfirmed.steps ? justConfirmed : null;
+  useEffect(() => {
+    if (justConfirmed && selectedItemId !== justConfirmed.landedItemId) setJustConfirmed(null);
+  }, [justConfirmed, selectedItemId]);
+  const undoConfirm = () => {
+    if (!confirmedNote) return;
+    for (let step = 0; step < confirmedNote.steps; step += 1) dispatch({ type: "UNDO_FORMATION_EDIT" });
+    // 原路回去：回到刚才那个队形，视频也拨回它的时刻。
+    const item = sequence.find((entry) => entry.id === confirmedNote.itemId);
+    if (item) selectItem(item);
+    confirmLockUntil.current = 0;
+    setJustConfirmed(null);
   };
 
   const stepFormation = (direction: -1 | 1) => {
@@ -673,7 +746,7 @@ export default function ReviewStep({
           ) : selectedFormation && selectedFormation.needsReview === true && describeReviewReason(selectedFormation.reviewReasons) ? (
             <Text numberOfLines={2} style={styles.reviewReason}>{describeReviewReason(selectedFormation.reviewReasons)}</Text>
           ) : null}
-          {hasPlayableVideo && formations.length > 0 ? <PlayheadNote timeline={timeline} canSnapshot={canSnapshot} /> : null}
+          {hasPlayableVideo && formations.length > 0 ? <PlayheadNote timeline={timeline} canSnapshot={canSnapshot} confirmed={confirmedNote} onUndoConfirm={undoConfirm} /> : null}
           {formations.length > 0 ? (
             <FormationReviewSequence
               formations={formations}
@@ -921,6 +994,9 @@ const styles = StyleSheet.create({
   stageArea: { flex: 1, minHeight: 96, gap: STUDIO_SPACE.xxs, paddingHorizontal: STUDIO_SPACE.sm },
   caption: { flexDirection: "row", alignItems: "center", gap: STUDIO_SPACE.xs },
   playheadNote: { minHeight: 16, color: STUDIO_COLORS.warning, fontSize: 12, lineHeight: 16, fontWeight: "700" },
+  confirmedNote: { height: 16, flexDirection: "row", alignItems: "center", gap: STUDIO_SPACE.xxs },
+  confirmedText: { flexShrink: 1, color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, lineHeight: 16 },
+  confirmedUndo: { color: STUDIO_COLORS.accentText, fontSize: STUDIO_TYPE.caption, lineHeight: 16, fontWeight: STUDIO_WEIGHT.strong, marginLeft: STUDIO_SPACE.xs },
   captionName: { flex: 1, color: STUDIO_COLORS.text, fontSize: 14, fontWeight: "800" },
   captionTime: { color: STUDIO_COLORS.muted, fontSize: 12, fontWeight: "700" },
   reviewReason: { color: STUDIO_COLORS.warning, fontSize: STUDIO_TYPE.caption, lineHeight: 17 },

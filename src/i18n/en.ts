@@ -346,6 +346,8 @@ export const EN: Record<string, string> = {
   "现在不能对调编号。": "Numbers can't be swapped right now.",
   "橙色虚线圈＝前后位置没把握": "Orange dashed ring = front/back position uncertain",
   "已确认": "Confirmed",
+  "{0} 已确认": "{0} confirmed",
+  "撤销刚才的确认": "Undo the last confirmation",
   "还没有识别出队形": "No formations to preview yet",
   "把视频此刻存成一个队形": "Save this moment of the video as a formation",
   "存此刻": "Save",

@@ -389,7 +389,7 @@ test("formation confirmation also accepts its inbound transition", () => {
   assert.match(review, /onConfirmFormationReview\(selectedFormation\.formationId\)/);
   // 过渡不再单独成卡（2026-11-12）：按 toFormationId 找到走向这个队形的那段过渡，在队形卡上一并确认。
   assert.match(review, /transition\.toFormationId === selectedFormation\.formationId && transition\.needsReview/);
-  assert.match(review, /if \(inboundTransition\) onConfirmTransitionReview\(inboundTransition\.transitionId\)/);
+  assert.match(review, /if \(inboundTransition\) \{\s*onConfirmTransitionReview\(inboundTransition\.transitionId\);/);
   assert.match(review, /队形正确/);
   assert.match(review, /编辑这个队形/);
   assert.doesNotMatch(review, /TransitionGroups|确认过渡/);

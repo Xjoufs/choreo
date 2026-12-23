@@ -1403,7 +1403,8 @@ function reviewWorkbench(ids = ["auto-form-1", "auto-form-2", "auto-form-3"]) {
   return { h, render, selected, preview };
 }
 
-test("confirming a formation moves straight to the next one still waiting, with the video on it", () => {
+test("confirming a formation moves straight to the next one still waiting, with the video on it", (t) => {
+  t.mock.timers.enable({ apis: ["Date"] });
   const { h, render, selected } = reviewWorkbench();
   assert.equal(selected(), "auto-form-1");
   find(render(), (n) => n.props?.accessibilityLabel === "队形正确").props.onPress();
@@ -1412,12 +1413,54 @@ test("confirming a formation moves straight to the next one still waiting, with 
   assert.equal(h.editor.currentTime, 15, "the video is on the next formation's moment");
   assert.equal(h.editor.isPlaying, false);
 
+  // 手指连点的第二下落在刚跳过来、还没看过的队形上：不算。
+  find(render(), (n) => n.props?.accessibilityLabel === "队形与过渡正确").props.onPress();
+  assert.equal(selected(), "auto-form-2", "a double tap does not confirm the formation nobody has looked at");
+  assert.equal(h.state.analysisPreview.formations[1].needsReview, true);
+  assert.match(renderedText(render()), /队形 1.*已确认 撤销/, "what was just confirmed stays readable after the jump");
+
+  t.mock.timers.tick(500);
   find(render(), (n) => n.props?.accessibilityLabel === "队形与过渡正确").props.onPress();
   assert.equal(selected(), "auto-form-3");
+  t.mock.timers.tick(500);
   find(render(), (n) => n.props?.accessibilityLabel === "队形与过渡正确").props.onPress();
   assert.equal(selected(), "auto-form-3", "nothing left to confirm: stay where we are");
   assert.equal(find(render(), (n) => n.props?.accessibilityLabel?.endsWith?.("正确")), null);
   assert.match(renderedText(render()), /新识别的结果/);
+});
+
+test("a confirmation can be taken back from the line under the title, and the page returns to that formation", (t) => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  const { h, render, selected } = reviewWorkbench();
+  const undo = () => find(render(), (n) => n.props?.accessibilityLabel === "撤销刚才的确认");
+  assert.equal(undo(), null, "nothing to take back yet");
+  find(render(), (n) => n.props?.accessibilityLabel === "队形正确").props.onPress();
+  assert.equal(selected(), "auto-form-2");
+  undo().props.onPress();
+  assert.equal(h.state.analysisPreview.formations[0].needsReview, true, "waiting for a check again");
+  assert.equal(selected(), "auto-form-1", "back on the formation it was about");
+  assert.equal(h.editor.currentTime, h.state.analysisPreview.formations[0].videoTime, "and the video is back on its moment");
+  assert.equal(undo(), null);
+  // 撤销后马上能重新确认，不被防连点挡住。
+  find(render(), (n) => n.props?.accessibilityLabel === "队形正确").props.onPress();
+  assert.equal(h.state.analysisPreview.formations[0].needsReview, false);
+
+  // 换位也一起确认时是两步改动，撤销要两步都退回。
+  t.mock.timers.tick(500);
+  const transitionsBefore = h.state.analysisPreview.formationTransitions;
+  find(render(), (n) => n.props?.accessibilityLabel === "队形与过渡正确").props.onPress();
+  assert.equal(selected(), "auto-form-3");
+  undo().props.onPress();
+  assert.equal(selected(), "auto-form-2");
+  assert.equal(h.state.analysisPreview.formations[1].needsReview, true);
+  assert.equal(h.state.analysisPreview.formationTransitions, transitionsBefore);
+
+  // 自己换到别的队形以后，这句话不再跟着。
+  find(render(), (n) => n.props?.accessibilityLabel === "队形与过渡正确").props.onPress();
+  assert.ok(undo());
+  const sequence = find(render(), (n) => n.type === "FormationReviewSequence");
+  sequence.props.onSelect({ id: "auto-form-1", type: "formation", time: h.state.analysisPreview.formations[0].videoTime, formation: h.state.analysisPreview.formations[0] });
+  assert.equal(undo(), null);
 });
 
 test("the stage follows the video: reaching another formation's time shows that formation without pausing or seeking", () => {
