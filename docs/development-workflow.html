@@ -169,35 +169,29 @@ npm.cmd run verify:workflow
 npm.cmd run verify:ios-input
 
 # 修改验证执行器时，先运行它自身的行为测试
-npm.cmd run test:verification-runner</code></pre>
+node --test tests/verificationRunner.test.mjs</code></pre>
       <table>
         <thead><tr><th scope="col">改动类型</th><th scope="col">必跑自动化</th><th scope="col">仍需手动验收</th></tr></thead>
         <tbody>
           <tr><th scope="row">纯文档</th><td data-label="必跑自动化">无应用回归要求；核对链接与内容。</td><td data-label="仍需手动验收">桌面、窄屏和打印显示。</td></tr>
           <tr><th scope="row">应用行为 / 状态 / 存储 / 视频</th><td data-label="必跑自动化"><code>verify:workflow</code></td><td data-label="仍需手动验收">实际界面上的原始复现与对应完整路径；平台特有行为增加 iPhone 验收。</td></tr>
           <tr><th scope="row">原生 / 配置 / 依赖 / iOS 输入</th><td data-label="必跑自动化"><code>verify:ios-input</code>，已包含整个 <code>verify:workflow</code>。</td><td data-label="仍需手动验收">对应签名构建、实际安装与 iPhone 运行证据。</td></tr>
-          <tr><th scope="row">验证执行器</th><td data-label="必跑自动化"><code>test:verification-runner</code>，再实际运行被修改的验证入口。</td><td data-label="仍需手动验收">读取生成日志和 JSON，核对命令、失败码、跳过项与证据范围。</td></tr>
+          <tr><th scope="row">验证执行器</th><td data-label="必跑自动化"><code>node --test tests/verificationRunner.test.mjs</code>，再实际运行被修改的验证入口。</td><td data-label="仍需手动验收">读取生成日志和 JSON，核对命令、失败码、跳过项与证据范围。</td></tr>
         </tbody>
       </table>
       <h3><code>verify:workflow</code> 的固定顺序</h3>
       <ol>
         <li><code>typecheck</code> — TypeScript 类型检查。</li>
-        <li><code>test:product-boundary</code> — 保留产品入口与边界。</li>
-        <li><code>test:recognition-evaluation</code> — 识别转换、身份与复核逻辑回归。</li>
-        <li><code>test:guided-workflow</code> — 引导流程状态、交互与组件边界。</li>
-        <li><code>test:video-reference</code> — 视频引用与持久化。</li>
-        <li><code>test:video-playback</code> — 播放同步、替换与可靠性。</li>
-        <li><code>test:project-lifecycle</code> — 项目保存、恢复、导入与重开。</li>
+        <li><code>test</code> — 编译并运行全部测试（<code>tests/*.test.ts</code> 与 <code>tests/*.test.mjs</code>，按通配路径取文件，新测试自动包含），再跑产品边界与视频播放边界检查。</li>
       </ol>
       <h3><code>verify:ios-input</code> 追加的固定顺序</h3>
-      <ol start="8">
-        <li><code>test:native-evaluation-config</code></li>
-        <li><code>test:ios-native-check</code></li>
+      <ol start="3">
         <li><code>check:ios-native</code></li>
-        <li><code>test:metro-hermes</code></li>
         <li><code>expo config --type public</code></li>
         <li><code>expo export --platform web --output-dir .tmp-tests/verification/web-export</code></li>
       </ol>
+      <p>开发中只想跑一部分时，先 <code>npm.cmd run build:tests</code>，再用 <code>node --test</code> 指定文件（<code>.ts</code> 测试在 <code>.tmp-tests/build/tests/*.test.js</code>）；这不能代替上面的入口。PR 和 <code>main</code> 推送由 <code>.github/workflows/ci.yml</code> 自动跑类型检查、边界检查和分片后的全部测试。</p>
+      <p>目录分层、import 环和没人用的导出由 <code>tests/architecture.test.mjs</code> 检查：分层表在文件顶部，已有违例的名单只能变短。</p>
       <p class="small">执行器通过本地 Expo CLI 执行最后两步，不安装新依赖。现有结构检查仍保留为补充门禁；它们不能代替第 2 步的行为复现。自动化通过的含义仅限每个检查实际执行的层级。</p>
     </section>
 

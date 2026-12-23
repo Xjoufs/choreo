@@ -35,13 +35,5 @@ T-104 remains incomplete until those device results exist. Additional Windows ch
 ## Verification commands
 
 ```powershell
-npm.cmd run test:product-boundary
-npm.cmd run test:video-playback
-npm.cmd run typecheck
-npm.cmd run test:recognition-evaluation
-npm.cmd run test:native-evaluation-config
-npm.cmd run test:ios-native-check
-npm.cmd run check:ios-native
-npx.cmd expo config --type public
-npx.cmd expo export --platform web --output-dir .tmp-web-export
+npm.cmd run verify:ios-input
 ```

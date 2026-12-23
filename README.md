@@ -87,7 +87,7 @@ npm.cmd run verify:workflow
 npm.cmd run verify:ios-input
 ```
 
-`verify:ios-input` includes `verify:workflow`. Timestamped logs and JSON reports are written under `.tmp-tests/verification/`. Passing these commands proves repository and Windows-verifiable build inputs only. It does not complete T-104.
+`verify:workflow` runs the type check and the whole test suite (`npm test`), including the architecture guard in `tests/architecture.test.mjs`; `verify:ios-input` includes `verify:workflow`. Pull requests and pushes to `main` run the same checks in `.github/workflows/ci.yml`. Timestamped logs and JSON reports are written under `.tmp-tests/verification/`. Passing these commands proves repository and Windows-verifiable build inputs only. It does not complete T-104.
 
 ## Reference
 
