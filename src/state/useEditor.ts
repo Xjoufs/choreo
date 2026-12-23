@@ -5,8 +5,8 @@ import {
   EditorDispatchContext,
   EditorStateRefContext,
   type EditorAction,
-  type EditorState,
 } from "./EditorContext";
+import type { EditorState } from "../types/editor";
 
 /**
  * Subscribes to the whole editor state. Re-renders on every playback tick, so

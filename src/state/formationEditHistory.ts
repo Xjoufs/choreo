@@ -3,6 +3,7 @@ import type {
   AutoFormationAnalysisRun,
   FormationTransition,
 } from "../types/nativePose";
+import type { ReviewSource } from "../types/project";
 
 export interface FormationEditSnapshot {
   previewOnly?: boolean;
@@ -10,7 +11,7 @@ export interface FormationEditSnapshot {
   selectedFormationId: string | null;
   autoAnalysis: AutoFormationAnalysisRun | null;
   analysisPreview?: AutoFormationAnalysisRun | null;
-  reviewSource?: "current" | "preview";
+  reviewSource?: ReviewSource;
   formationTransitions: FormationTransition[];
 }
 
@@ -21,7 +22,7 @@ export interface FormationEditStateSlice {
   selectedFormationId: string | null;
   autoAnalysis: AutoFormationAnalysisRun | null;
   analysisPreview?: AutoFormationAnalysisRun | null;
-  reviewSource?: "current" | "preview";
+  reviewSource?: ReviewSource;
   formationTransitions: FormationTransition[];
 }
 

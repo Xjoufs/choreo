@@ -3,7 +3,53 @@
 import type { StagePoint, StageCalibration, Choreography } from "./choreography";
 import type { Formation } from "./formation";
 import type { AutoFormationAnalysisRun, FormationTransition } from "./nativePose";
-import type { VideoInfo } from "./video";
+import type { VideoError, VideoInfo, VideoStatus } from "./video";
+
+/** 复核页看的是哪一份：已采用的（current）还是还没采用的识别结果（preview）。 */
+export type ReviewSource = "current" | "preview";
+
+/**
+ * 内存里的项目草稿：会写进项目文件的那部分内容。
+ * ChoreographyState 在它上面加版本号、选中、撤销历史等只在内存里的东西。
+ */
+export interface ProjectDraft {
+  projectId: string;
+  projectCreatedAt: string;
+  choreography: Choreography;
+  /** 视频元数据 */
+  videoInfo: VideoInfo | null;
+  /** Persistent description retained when the playable video is unavailable. */
+  videoMetadata?: VideoMeta | null;
+  /** 舞台校准数据（视频→舞台坐标映射，T-018） */
+  calibration: StageCalibration | null;
+  /** Last offline native auto-analysis run used to create formations. */
+  autoAnalysis: AutoFormationAnalysisRun | null;
+  analysisPreview: AutoFormationAnalysisRun | null;
+  reviewSource: ReviewSource;
+  /** Transition intervals between adjacent generated formations. */
+  formationTransitions: FormationTransition[];
+}
+
+/** 从项目文件（或新建模板）换进内存的一份内容：RESTORE_PROJECT_DATA 的 payload。 */
+export interface ProjectRestoreData {
+  projectId?: string;
+  projectCreatedAt?: string;
+  isSaved?: boolean;
+  isDemo?: boolean;
+  project?: Pick<Choreography, "title">;
+  analysisPreview?: AutoFormationAnalysisRun | null;
+  reviewSource?: ReviewSource;
+  videoInfo: VideoInfo | null;
+  videoMetadata?: VideoMeta | null;
+  videoStatus: VideoStatus;
+  /** Set when the project's video is known to be missing at restore time. */
+  videoError?: VideoError;
+  calibration: StageCalibration | null;
+  formations: Formation[];
+  autoAnalysis?: AutoFormationAnalysisRun | null;
+  formationTransitions?: FormationTransition[];
+  selectedFormationId: string | null;
+}
 
 /** Top-level project file (versioned JSON, .dance). */
 export interface DanceProjectFile {
@@ -33,7 +79,7 @@ export interface DanceProjectFile {
   /** Pending analysis that has not replaced the applied formation sequence. */
   analysisPreview?: AutoFormationAnalysisRun | null;
   /** Sequence selected for review when reopening the project. */
-  reviewSource?: "current" | "preview";
+  reviewSource?: ReviewSource;
   /** Transition intervals between adjacent generated formations. */
   formationTransitions?: FormationTransition[];
 }

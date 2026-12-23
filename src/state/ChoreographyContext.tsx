@@ -1,5 +1,5 @@
 import { anonymousIdRegistry } from "../cv/anonymousIds";
-import { createContext, useEffect, useReducer, type Dispatch, type ReactNode } from "react";
+import { createContext, useReducer, type Dispatch, type ReactNode } from "react";
 
 import type { Choreography, StageCalibration, VideoInfo, VideoStatus, VideoError } from "../types";
 import type { Formation, FormationDancer } from "../types/formation";
@@ -13,15 +13,11 @@ import {
   takeFormationEditSnapshot,
   type FormationEditSnapshot,
 } from "./formationEditHistory";
-import { createLocalProjectIdentity } from "./projectIdentity";
-import type { VideoMeta } from "../types/project";
+import { createLocalProjectIdentity, DEFAULT_PROJECT_TITLE } from "../services/projectIdentity";
+import type { ProjectDraft, ProjectRestoreData, ReviewSource } from "../types/project";
 import { withShapeOfDancers } from "../cv/formationShape";
 import { swapDancerPlacement, swapReviewReasons, withoutFormation } from "../cv/runCorrections";
-import { mediaPathsOfDraftState, setActiveDraftMediaPaths } from "./activeDraftMedia";
 
-export { swapDancerPlacement };
-
-export type ReviewSource = "current" | "preview";
 export interface AnalysisTicket {
   sourceRevision: number;
   requestId: string;
@@ -46,9 +42,7 @@ type EditablePatch = Partial<Pick<ChoreographyState, "calibration">>;
 
 /* ─── State ───────────────────────────────────────────── */
 
-export interface ChoreographyState {
-  projectId: string;
-  projectCreatedAt: string;
+export interface ChoreographyState extends ProjectDraft {
   /** 项目内容版本号：每个修改项目内容的 action 递增 1；选中、播放状态等非内容 action 不递增。 */
   revision: number;
   /** 最近一次成功存盘对应的版本号；null 表示尚未保存。 */
@@ -61,28 +55,14 @@ export interface ChoreographyState {
   savedDraftFingerprint?: string | null;
   sourceRevision: number;
   activeAnalysisRequestId: string | null;
-  analysisPreview: AutoFormationAnalysisRun | null;
-  reviewSource: ReviewSource;
-  choreography: Choreography;
 
-  /** 视频元数据 */
-  videoInfo: VideoInfo | null;
-  /** Persistent description retained when the playable video is unavailable. */
-  videoMetadata?: VideoMeta | null;
   /** 视频加载状态 */
   videoStatus: VideoStatus;
   /** 错误详情 */
   videoError: VideoError | undefined;
 
-  /** 舞台校准数据（视频→舞台坐标映射，T-018） */
-  calibration: StageCalibration | null;
-
   /** 当前选中的队形 ID（T-051） */
   selectedFormationId: string | null;
-  /** Last offline native auto-analysis run used to create formations. */
-  autoAnalysis: AutoFormationAnalysisRun | null;
-  /** Transition intervals between adjacent generated formations. */
-  formationTransitions: FormationTransition[];
   /** Undo history for formation edits (snapshots of formations array). */
   formationEditHistoryPast: FormationEditSnapshot[];
   /** Redo history for formation edits. */
@@ -90,7 +70,7 @@ export interface ChoreographyState {
 }
 
 const initialChoreography: Choreography = {
-  title: "未命名编舞",
+  title: DEFAULT_PROJECT_TITLE,
   formations: [],
 };
 
@@ -179,28 +159,7 @@ export type ChoreographyAction =
   | { type: "SET_SELECTED_FORMATION_ID"; payload: string | null }
   | { type: "UNDO_FORMATION_EDIT" }
   | { type: "REDO_FORMATION_EDIT" }
-  | {
-      type: "RESTORE_PROJECT_DATA";
-      payload: {
-        projectId?: string;
-        projectCreatedAt?: string;
-        isSaved?: boolean;
-        isDemo?: boolean;
-        project?: Pick<Choreography, "title">;
-        analysisPreview?: AutoFormationAnalysisRun | null;
-        reviewSource?: ReviewSource;
-        videoInfo: VideoInfo | null;
-        videoMetadata?: VideoMeta | null;
-        videoStatus: VideoStatus;
-        /** Set when the project's video is known to be missing at restore time. */
-        videoError?: VideoError;
-        calibration: StageCalibration | null;
-        formations: Formation[];
-        autoAnalysis?: AutoFormationAnalysisRun | null;
-        formationTransitions?: FormationTransition[];
-        selectedFormationId: string | null;
-      };
-    };
+  | { type: "RESTORE_PROJECT_DATA"; payload: ProjectRestoreData };
 
 /** 两个队形的时间至少相差这么多秒；更近就当作同一时刻。 */
 export const FORMATION_MIN_GAP = 0.5;
@@ -792,19 +751,6 @@ export function ChoreographyProvider({ children }: { children: ReactNode }) {
     choreographyReducer,
     initialChoreographyState,
   );
-
-  // Keep the active draft's video mediaPath registered so orphan video cleanup never deletes it.
-  const activeVideoMediaPath = state.videoInfo?.mediaPath;
-  const activeMetaMediaPath = state.videoMetadata?.mediaPath;
-  useEffect(() => {
-    setActiveDraftMediaPaths(mediaPathsOfDraftState({
-      videoInfo: activeVideoMediaPath ? { mediaPath: activeVideoMediaPath } : null,
-      videoMetadata: activeMetaMediaPath ? { mediaPath: activeMetaMediaPath } : null,
-    }));
-  }, [activeVideoMediaPath, activeMetaMediaPath]);
-  useEffect(() => () => {
-    setActiveDraftMediaPaths([]);
-  }, []);
 
   return (
     <ChoreographyContext.Provider value={{ state, dispatch }}>

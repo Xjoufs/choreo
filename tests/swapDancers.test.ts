@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { choreographyReducer, initialChoreographyState, swapDancerPlacement, type ChoreographyState } from "../src/state/ChoreographyContext";
+import { swapDancerPlacement } from "../src/cv/runCorrections";
+import { choreographyReducer, initialChoreographyState, type ChoreographyState } from "../src/state/ChoreographyContext";
 import type { Formation } from "../src/types/formation";
 
 const formation = (id: string, time: number, edited = false): Formation => ({

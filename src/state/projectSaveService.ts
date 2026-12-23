@@ -1,7 +1,6 @@
 import type { ChoreographyState, SavedAsCopyPayload } from "./ChoreographyContext";
 import type { EditorState } from "../types";
-import { createLocalProjectIdentity } from "./projectIdentity";
-import { DEMO_COPY_TITLE, DEMO_PROJECT_TITLE } from "./projectDraft";
+import { createLocalProjectIdentity, DEMO_COPY_TITLE, DEMO_PROJECT_TITLE } from "../services/projectIdentity";
 import { saveProject } from "../services/projectStorage";
 
 export type ProjectSaveStatus = "idle" | "saving" | "saved" | "error";

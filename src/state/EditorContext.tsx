@@ -10,8 +10,6 @@ import {
 
 import type { EditorState } from "../types/editor";
 
-export type { EditorState } from "../types/editor";
-
 /* ─── State ───────────────────────────────────────────── */
 
 const initialEditorState: EditorState = {
