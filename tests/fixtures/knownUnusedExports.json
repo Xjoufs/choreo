@@ -43,8 +43,6 @@
     "TrackState"
   ],
   "src/components/workflow/AnalysisStep.tsx": [
-    "AnalysisInterruption",
-    "AnalysisStage",
     "AnalysisStepProps",
     "PhaseState"
   ],
@@ -282,7 +280,6 @@
     "CROWDING_END_MIN_GAP_SECONDS",
     "ConfirmationPoint",
     "IDENTITY_DOUBT_SHARE",
-    "IdentityCorrectionOutcome",
     "MomentSave",
     "cleanMergeEvents",
     "evenlyKept",
@@ -295,9 +292,7 @@
   ],
   "src/hooks/useAutoFormationAnalysis.ts": [
     "AnalysisCompletion",
-    "AnalysisInterruption",
     "AnalysisRunOptions",
-    "AnalysisStage",
     "AnchorNamingState",
     "AutoAnalysisLifecycleReset",
     "AutoAnalysisStatus",
@@ -395,7 +390,6 @@
     "CalibrationMeta",
     "DanceProjectFile",
     "EditorMeta",
-    "Formation",
     "FormationDancer",
     "FormationTransition",
     "NativePoseAnalysisResponse",

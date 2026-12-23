@@ -136,7 +136,13 @@ export function nextConfirmationTime(
   return naming <= crowding + 1e-6 ? { time: naming, kind: "naming" } : { time: crowding, kind: "crowding" };
 }
 
-/** 在预览结果上做一次对调并重新生成队形；不是身份阶段产出的结果或编号无效时原样返回。 */
+/** 能不能对调：是身份阶段产出的结果，两个编号有效且不同。重算很慢，界面先用它当场回答。 */
+export function canSwapDancers(run: AutoFormationAnalysisRun, time: number, a: number, b: number): boolean {
+  const valid = (id: number) => Number.isInteger(id) && id >= 1 && id <= run.expectedPeople;
+  return Boolean(run.identity && run.targetPoints) && valid(a) && valid(b) && a !== b && Number.isFinite(time);
+}
+
+/** 在识别结果上做一次对调并重新生成队形；不能对调（canSwapDancers）时原样返回。 */
 export function rebuildWithSwap(
   run: AutoFormationAnalysisRun,
   calibration: StageCalibration | null,
@@ -151,8 +157,7 @@ export function rebuildWithSwap(
     endTime?: number;
   } = {},
 ): AutoFormationAnalysisRun {
-  const valid = (id: number) => Number.isInteger(id) && id >= 1 && id <= run.expectedPeople;
-  if (!run.identity || !run.targetPoints || !valid(a) || !valid(b) || a === b || !Number.isFinite(time)) return run;
+  if (!run.identity || !run.targetPoints || !canSwapDancers(run, time, a, b)) return run;
   const endTime = validEndTime(time, options.endTime);
   const swapped = swapDancersFrom(run.frames, time, a, b, endTime);
   return carryReviewState(
@@ -379,6 +384,20 @@ export interface IdentityCorrectionOutcome {
   keptManual: number;
 }
 
+/** 改号的结果放回「新识别的」预览：队形和过渡就是预览自己的，「队形 N」按时间重排。 */
+export function previewFromOutcome(outcome: IdentityCorrectionOutcome): AutoFormationAnalysisRun {
+  return { ...outcome.analysis, formations: renumberAutoNames(outcome.formations),
+    formationTransitions: outcome.transitions, applicationStatus: "preview" };
+}
+
+/** 自动名「队形 N · 形状」里的 N 按现在的次序重排；用户起的名字不动。 */
+function renumberAutoNames(formations: Formation[]): Formation[] {
+  return formations.map((formation, index) => ({
+    ...formation,
+    name: /^队形 \d+ · /.test(formation.name) ? formation.name.replace(/^队形 \d+/, `队形 ${index + 1}`) : formation.name,
+  }));
+}
+
 /** 给手动改过的队形加上「编号改过」的待确认原因（同类合并，时刻取最早）。 */
 export function withRenumberedReason(formation: Formation, dancerIds: number[], time: number): Formation {
   const others = (formation.reviewReasons ?? []).filter((reason) => reason.kind !== "renumbered");
@@ -390,15 +409,14 @@ export function withRenumberedReason(formation: Formation, dancerIds: number[], 
 }
 
 /**
- * 采用后、作品里有手动改过的队形时改号（主人 2026-11-30：「点两个人对调，但并没有对调」）。
- * 以前这种情况只交换已有队形里两人的站位、逐帧编号不动，视频上的编号圆点一个都不变。现在：
+ * 对调两个编号，写回眼下看的那一份（作品，或还没采用的「新识别的」；主人 2026-11-30：「点两个人对调，但并没有对调」）：
  * - 逐帧编号照样从 time 起对调（视频上马上看得到），time 之后没手动改过的队形按新编号重算；
  * - 手动改过（或用户自己加的）队形不重算、原样保留；其中有这两个人的标「编号改过」待确认；
  * - time 之前的队形一律不动。
  * scope 给了队形 id 时只改这个队形的站定时段（「只改这个队形」），其余队形和逐帧编号不动。
  */
-export function correctAppliedKeepingEdits(
-  applied: AutoFormationAnalysisRun,
+export function swapKeepingEdits(
+  run: AutoFormationAnalysisRun,
   calibration: StageCalibration | null,
   current: { formations: Formation[]; transitions: FormationTransition[] },
   time: number,
@@ -408,13 +426,12 @@ export function correctAppliedKeepingEdits(
   /** 对调的终点（不含）；不给 = 换到结尾。只对「从此刻起」有用，scope 给了时不看。 */
   options: { endTime?: number } = {},
 ): IdentityCorrectionOutcome | null {
-  if (a === b || !applied.identity) return null;
-  const autoIds = new Set(applied.formations.map((formation) => formation.formationId));
-  const isManual = (formation: Formation) => formation.isManuallyEdited === true || !autoIds.has(formation.formationId);
+  if (a === b || !run.identity) return null;
+  const autoIds = new Set(run.formations.map((formation) => formation.formationId));
   if (scope) {
     const target = current.formations.find((formation) => formation.formationId === scope.formationId);
     if (!target || !target.dancers.some((d) => d.id === a) || !target.dancers.some((d) => d.id === b)) return null;
-    const analysis = autoIds.has(scope.formationId) ? swapInFormation(applied, scope.formationId, a, b) : applied;
+    const analysis = autoIds.has(scope.formationId) ? swapInFormation(run, scope.formationId, a, b) : run;
     const formations = current.formations.map((formation) => formation.formationId !== scope.formationId ? formation : {
       ...formation,
       dancers: swapDancerPlacement(formation.dancers, a, b),
@@ -424,9 +441,9 @@ export function correctAppliedKeepingEdits(
     });
     return { analysis, formations, transitions: current.transitions, keptManual: 0 };
   }
-  const rebuilt = rebuildWithSwap(applied, calibration, time, a, b, { current, endTime: options.endTime });
-  if (rebuilt === applied) return null;
-  return mergeRebuiltKeepingEdits(applied, rebuilt, current, time);
+  const rebuilt = rebuildWithSwap(run, calibration, time, a, b, { current, endTime: options.endTime });
+  if (rebuilt === run) return null;
+  return mergeRebuiltKeepingEdits(run, rebuilt, current, time);
 }
 
 /** 两次结果在 time 附近（±0.3 秒）逐帧编号变了的人（同一批检测框，按框对上）。 */
@@ -473,6 +490,44 @@ function samePlacements(before: FormationDancer[], after: FormationDancer[]) {
 }
 
 /**
+ * 重建出来的队形按次序编号（auto-form-N），多切或少切一段，后面的编号就全部错开。
+ * 留下来的卡片在 before 里有站定段的，重建后含它那一刻的段改用它的 id；其余和它们撞上的换一个没用过的，
+ * 这样「只改这个队形」、删除、时间条按 id 找到的始终是这张卡自己的那一段。
+ * ownHold：重建的这一段是不是要以自己的队形进作品（要就不让给留下来的卡片）。
+ */
+function idsForRebuilt(
+  before: AutoFormationAnalysisRun,
+  rebuilt: AutoFormationAnalysisRun,
+  staying: Formation[],
+  ownHold: (formationId: string) => boolean,
+): Map<string, string> {
+  const hadHold = new Set(before.segments.map((segment) => segment.linkedFormationId));
+  const cards = staying.filter((formation) => hadHold.has(formation.formationId));
+  const renamed = new Map<string, string>();
+  const taken = new Set(staying.map((formation) => formation.formationId));
+  const claimed = new Set<string>();
+  for (const segment of rebuilt.segments) {
+    if (ownHold(segment.linkedFormationId)) continue;
+    const inside = cards.filter((card) => !claimed.has(card.formationId) &&
+      card.videoTime >= segment.startTime - 0.02 && card.videoTime <= segment.endTime + 0.02);
+    const card = inside.find((item) => item.formationId === segment.linkedFormationId) ??
+      inside.sort((x, y) => Math.abs(x.videoTime - segment.representativeTime) - Math.abs(y.videoTime - segment.representativeTime))[0];
+    if (!card) continue;
+    claimed.add(card.formationId);
+    renamed.set(segment.linkedFormationId, card.formationId);
+  }
+  for (const { formationId } of rebuilt.formations) {
+    if (renamed.has(formationId)) continue;
+    let id = formationId;
+    for (let n = 2; taken.has(id); n += 1) id = `${formationId}-r${n}`;
+    taken.add(id);
+    renamed.set(formationId, id);
+  }
+  for (const [from, to] of renamed) if (from === to) renamed.delete(from);
+  return renamed;
+}
+
+/**
  * 改号后重建的结果（对调、补点名）合进作品：time 之前的队形原样；time 之后没手动改过的换成重建的
  * （和原来一模一样、原来已确认的照旧算确认）；手动改过或用户加的队形原样保留，附近编号变了的标「编号改过」。
  */
@@ -486,7 +541,9 @@ export function mergeRebuiltKeepingEdits(
   reviewAllManual = false,
 ): IdentityCorrectionOutcome {
   const autoIds = new Set(before.formations.map((formation) => formation.formationId));
-  const isManual = (formation: Formation) => formation.isManuallyEdited === true || !autoIds.has(formation.formationId);
+  // 用户手动改过的、自己加的（含预览里「存此刻」存下的）都不重算。
+  const isManual = (formation: Formation) => formation.isManuallyEdited === true || !autoIds.has(formation.formationId) ||
+    formation.formationId.startsWith(SAVED_MOMENT_ID);
   const at = time - 0.02;
   const kept = current.formations.filter((formation) => formation.videoTime < at);
   let keptManual = 0;
@@ -508,29 +565,25 @@ export function mergeRebuiltKeepingEdits(
       ? manual.videoTime >= segment.startTime - 0.02 && manual.videoTime <= segment.endTime + 0.02
       : Math.abs(manual.videoTime - formation.videoTime) < 0.5;
   });
-  const takenIds = new Set([...kept, ...manualAfter].map((formation) => formation.formationId));
-  const renamed = new Map<string, string>();
-  const fresh = rebuilt.formations
-    .filter((formation) => formation.videoTime >= at && !coveredByManual(formation))
-    .map((formation) => {
-      let id = formation.formationId;
-      for (let n = 2; takenIds.has(id); n += 1) id = `${formation.formationId}-r${n}`;
-      takenIds.add(id);
-      if (id !== formation.formationId) renamed.set(formation.formationId, id);
-      const looks = withDancerLooks([formation], current.formations)[0];
-      const wasConfirmed = confirmedAuto.find((old) => Math.abs(old.videoTime - formation.videoTime) < 0.5);
-      let base: Formation = looks;
-      if (wasConfirmed && sameSpot(wasConfirmed, formation)) {
-        const { reviewReasons: _cleared, ...rest } = looks;
-        base = { ...rest, needsReview: false };
-      } else if (wasConfirmed && flagChangedConfirmed) {
-        // 原来已确认、这次编号变了：退回待确认，说清是哪几号（设计稿 R-2，审查 41-6）。
-        const changed = renumberedNear(before, rebuilt, formation.videoTime);
-        keptManual += 1;
-        base = withRenumberedReason(looks, changed.length ? changed : looks.dancers.map((d) => d.id), time);
-      }
-      return id === formation.formationId ? base : { ...base, formationId: id };
-    });
+  const entering = rebuilt.formations.filter((formation) => formation.videoTime >= at && !coveredByManual(formation));
+  const enteringIds = new Set(entering.map((formation) => formation.formationId));
+  const renamed = idsForRebuilt(before, rebuilt, [...kept, ...manualAfter], (id) => enteringIds.has(id));
+  const fresh = entering.map((formation) => {
+    const looks = withDancerLooks([formation], current.formations)[0];
+    const wasConfirmed = confirmedAuto.find((old) => Math.abs(old.videoTime - formation.videoTime) < 0.5);
+    let base: Formation = looks;
+    if (wasConfirmed && sameSpot(wasConfirmed, formation)) {
+      const { reviewReasons: _cleared, ...rest } = looks;
+      base = { ...rest, needsReview: false };
+    } else if (wasConfirmed && flagChangedConfirmed) {
+      // 原来已确认、这次编号变了：退回待确认，说清是哪几号（设计稿 R-2，审查 41-6）。
+      const changed = renumberedNear(before, rebuilt, formation.videoTime);
+      keptManual += 1;
+      base = withRenumberedReason(looks, changed.length ? changed : looks.dancers.map((d) => d.id), time);
+    }
+    const id = renamed.get(formation.formationId);
+    return id === undefined ? base : { ...base, formationId: id };
+  });
   const formations = [...kept, ...manualAfter, ...fresh].sort((x, y) => x.videoTime - y.videoTime);
   const known = [
     ...current.transitions,
@@ -635,21 +688,6 @@ export function identityDoubtEvents(
   return Array.from(picked.values()).sort((x, y) => x.time - y.time);
 }
 
-/**
- * 采用之后还能不能对调编号：采用的是身份识别的结果，作品里的队形还是它生成的那些、一个都没手动改过。
- * 手动改过以后再对调会把改动冲掉，所以不允许。
- */
-export function canSwapAppliedAnalysis(state: {
-  autoAnalysis: AutoFormationAnalysisRun | null;
-  choreography: { formations: Formation[] };
-}): boolean {
-  const applied = state.autoAnalysis;
-  if (!applied?.identity || !applied.targetPoints || applied.applicationStatus !== "applied") return false;
-  const ids = new Set(applied.formations.map((formation) => formation.formationId));
-  return state.choreography.formations.length > 0 && state.choreography.formations.length === ids.size &&
-    state.choreography.formations.every((formation) => ids.has(formation.formationId) && !formation.isManuallyEdited);
-}
-
 const sameTime = (a: number, b: number) => Math.abs(a - b) < 0.02;
 
 /**
@@ -715,12 +753,7 @@ function carryReviewState(
  */
 export function withoutFormation(run: AutoFormationAnalysisRun, formationId: string): AutoFormationAnalysisRun {
   if (!run.formations.some((formation) => formation.formationId === formationId)) return run;
-  const formations = run.formations
-    .filter((formation) => formation.formationId !== formationId)
-    .map((formation, index) => ({
-      ...formation,
-      name: /^队形 \d+ · /.test(formation.name) ? formation.name.replace(/^队形 \d+/, `队形 ${index + 1}`) : formation.name,
-    }));
+  const formations = renumberAutoNames(run.formations.filter((formation) => formation.formationId !== formationId));
   const gone = run.segments.find((segment) => segment.linkedFormationId === formationId);
   return {
     ...run,
@@ -749,6 +782,9 @@ export function formationGaps(
   }
   return gaps;
 }
+
+/** 预览里「存此刻」存下的队形，id 以它开头。 */
+const SAVED_MOMENT_ID = "auto-form-snap-";
 
 export type SnapshotFailure = "not-identity" | "not-everyone-visible";
 
@@ -790,7 +826,7 @@ function formationFromMoment(
   const made = mini.formations[0];
   if (!made || !mini.segments[0]) return { failure: "not-everyone-visible" };
   const key = Math.round(frame.timestamp * 100);
-  const formationId = `auto-form-snap-${key}`;
+  const formationId = `${SAVED_MOMENT_ID}${key}`;
   const timestamp = Math.round(frame.timestamp * 100) / 100;
   return {
     formation: { ...made, formationId, videoTime: timestamp },
@@ -804,11 +840,7 @@ function formationFromMoment(
 
 /** 把 planMomentSave 的 insert 结果按时间插进一次识别结果（预览）里，并重排「队形 N」。 */
 export function withMomentInserted(run: AutoFormationAnalysisRun, snapshot: MomentFormation): { run: AutoFormationAnalysisRun; formationId: string } {
-  const formations = [...run.formations, snapshot.formation].sort((a, b) => a.videoTime - b.videoTime)
-    .map((formation, index) => ({
-      ...formation,
-      name: /^队形 \d+ · /.test(formation.name) ? formation.name.replace(/^队形 \d+/, `队形 ${index + 1}`) : formation.name,
-    }));
+  const formations = renumberAutoNames([...run.formations, snapshot.formation].sort((a, b) => a.videoTime - b.videoTime));
   return {
     formationId: snapshot.formation.formationId,
     run: {

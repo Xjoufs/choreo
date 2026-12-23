@@ -545,6 +545,7 @@ test("three namings drive the offline identity stage into a preview that can be 
   assert.equal(native.cancelCalls, 0);
 
   assert.equal(h.render(hook).swapDancersFrom(10, 1, 2), true);
+  await until(() => !h.render(hook).repairing, "the swap to be worked out");
   const corrected = h.state.analysisPreview;
   assert.deepEqual(corrected.identity.corrections, [{ time: 10, a: 1, b: 2 }]);
   const at = (run, time) => Object.fromEntries(run.frames.find((frame) => frame.timestamp === time)
@@ -700,7 +701,8 @@ test("a failed detection keeps existing work, and a cancelled one ignores its la
   assert.match(failed.error, /decode failed/);
   assert.deepEqual(h.state, state);
   assert.equal(h.actions.some((action) => action.type === "SET_AUTO_FORMATION_ANALYSIS"), false);
-  assert.deepEqual(h.alerts.map((args) => args[0]), ["识别没有完成"]);
+  // 失败只在页面的红卡里说一次（status + error），不再另弹系统框让人多点一下。
+  assert.deepEqual(h.alerts, []);
 
   const lateNative = fakeDetectionNative({ hold: true });
   const late = anchoredHarness(lateNative, state);

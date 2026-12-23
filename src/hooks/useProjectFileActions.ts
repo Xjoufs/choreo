@@ -9,7 +9,7 @@ import {
   exportProjectJSON,
   importProjectJSON,
 } from "../services/projectStorage";
-import type { SavedAsCopyEvent } from "../state/ChoreographyContext";
+import type { ChoreographyState, SavedAsCopyEvent } from "../state/ChoreographyContext";
 import { useChoreography } from "../state/useChoreography";
 import { useEditorDispatch, useEditorStateRef } from "../state/useEditor";
 import {
@@ -79,6 +79,7 @@ export function useProjectFileActions({
   const [saveStatus, setSaveStatus] = useState<ProjectSaveStatus>(() => getProjectSaveStatus(choreography.projectId));
   const [pendingProjectChange, setPendingProjectChange] = useState(false);
   const pendingChange = useRef<PendingProjectChange | null>(null);
+  const confirming = useRef<{ state: ChoreographyState; promise: Promise<boolean> } | null>(null);
   const currentProject = useRef(choreography.projectId);
   const lastSavedProjectId = useRef<string | null>(null);
   const saveRequest = useRef(0);
@@ -164,7 +165,13 @@ export function useProjectFileActions({
     }
     try {
       const result = await persistProjectDraft(choreography, editor);
-      if (!isCurrent()) return { ok: false, savedProjectId: null };
+      if (!isCurrent()) {
+        // 存上了，只是期间同一个项目又来了更新的保存请求：如实报「存上了」，标记和状态留给后来那次。
+        // 项目本身换了才算这次保存作废。
+        return currentProject.current === projectId
+          ? { ok: true, savedProjectId: result.savedProjectId }
+          : { ok: false, savedProjectId: null };
+      }
       if (result.savedProjectId !== projectId) {
         currentProject.current = result.savedProjectId;
         lastSavedProjectId.current = result.savedProjectId;
@@ -219,10 +226,7 @@ export function useProjectFileActions({
     finishProjectChange(request, saved && request.isCurrent());
   }, [finishProjectChange, save]);
 
-  const confirmProjectChange = useCallback(async () => {
-    cancelPendingProjectChange();
-    const state = latest.current.choreography;
-    if (!hasUnsavedProjectChanges(state) || !hasProjectContent(state)) return true;
+  const confirmUnsavedChange = useCallback(async (state: ChoreographyState, saveSettled: () => void) => {
     const fallbackFingerprint = typeof state.revision === "number"
       ? undefined
       : projectDraftFingerprint(state);
@@ -232,7 +236,7 @@ export function useProjectFileActions({
       isSameDraftRevision(state, latest.current.choreography, expectedProjectId, fallbackFingerprint);
     // 项目是自动保存的：离开前先把最后这点改动存上，存上了就直接走，不打扰用户。
     // 只有存不上（磁盘满、存储损坏）才问：重试，还是不保存离开。
-    const firstAttempt = await saveWithDetails({ silent: true });
+    const firstAttempt = await saveWithDetails({ silent: true }).finally(saveSettled);
     if (firstAttempt.ok) {
       if (firstAttempt.savedProjectId) expectedProjectId = firstAttempt.savedProjectId;
       return isCurrent();
@@ -260,7 +264,23 @@ export function useProjectFileActions({
       if (retry.savedProjectId) expectedProjectId = retry.savedProjectId;
     }
     return isCurrent();
-  }, [cancelPendingProjectChange, saveWithDetails]);
+  }, [saveWithDetails]);
+
+  const confirmProjectChange = useCallback(async () => {
+    const state = latest.current.choreography;
+    // 上一次确认还在存盘、草稿也没再变：连点的这一次跟着它走（同一个结果），不另存一遍、不另问一遍。
+    // 已经在问「未能保存」时再来的请求照旧：取消前一个，自己重新走一遍。
+    const running = confirming.current;
+    if (running && isSameDraftRevision(running.state, state)) return running.promise;
+    cancelPendingProjectChange();
+    if (!hasUnsavedProjectChanges(state) || !hasProjectContent(state)) return true;
+    const entry: { state: ChoreographyState; promise: Promise<boolean> } = {
+      state,
+      promise: confirmUnsavedChange(state, () => { if (confirming.current === entry) confirming.current = null; }),
+    };
+    confirming.current = entry;
+    return entry.promise;
+  }, [cancelPendingProjectChange, confirmUnsavedChange]);
 
   const exportProject = useCallback(async () => {
     try {
