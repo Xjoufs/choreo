@@ -1,5 +1,5 @@
 import { Feather } from "@expo/vector-icons";
-import { useCallback, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
 
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TOUCH, STUDIO_TYPE } from "../../constants/theme";
@@ -245,17 +245,30 @@ export default function ReviewStep({
     editorDispatch({ type: "SET_CURRENT_TIME", payload: item.time });
   }, [editorDispatch]);
 
+  /** 上一次确实停在的那个队形的时刻；它被删掉时用来找时间上最近的邻居。 */
+  const lastSelectedTime = useRef<number | null>(null);
   useEffect(() => {
     if (sequence.length === 0) return;
-    if (selectedItemId && sequence.some((item) => item.id === selectedItemId)) return;
-    const initialItem = sequence.find((item) => item.id === preferredItemId) ?? sequence[0];
+    const current = selectedItemId ? sequence.find((item) => item.id === selectedItemId) : undefined;
+    if (current) { lastSelectedTime.current = current.time; return; }
+    // 停着的队形不在了（被删掉、换了识别结果）：停到时间上最近的那个，不跳回开头、视频也不跳走。
+    // 只有还没选过任何队形时，才从第一个待确认的开始。
+    const from = selectedItemId !== null ? lastSelectedTime.current : null;
+    const initialItem = from !== null
+      ? sequence.reduce((best, item) => Math.abs(item.time - from) < Math.abs(best.time - from) ? item : best)
+      : sequence.find((item) => item.id === preferredItemId) ?? sequence[0];
     selectItem(initialItem);
   }, [preferredItemId, selectItem, selectedItemId, sequence]);
 
   // 从编辑页回来：编辑页里最后停在哪个队形，这里就显示哪个。没有视频的项目没有播放头带着队形图走，
   // 以前回来后时间条停在刚编辑的队形上，标题和队形图却还是进编辑页之前的那个。
   const editedFormationId = state.selectedFormationId;
+  const followedEdit = useRef(editedFormationId);
   useEffect(() => {
+    // 第一次挂载只记下、不跟：这时的「选中队形」是打开项目时默认的第一个，不是用户刚在编辑页改的那个。
+    // 以前挂载时也跟，结果页面停在队形 1、视频却已经拨到第一个待确认的队形（2026-12-23 走查）。
+    if (followedEdit.current === editedFormationId) return;
+    followedEdit.current = editedFormationId;
     if (!editedFormationId) return;
     setSelectedItemId((current) =>
       current !== null && current !== editedFormationId && sequence.some((item) => item.id === editedFormationId)
