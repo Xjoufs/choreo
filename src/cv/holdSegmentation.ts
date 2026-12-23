@@ -233,13 +233,6 @@ export function inColumnEmergeWindow(t: number, start: number, end: number, half
     : t < start - half && t >= start - half - COLUMN_EMERGE_SECONDS;
 }
 
-/** 纵队里每个人的脚底像素纵坐标（见 columnFeetDetail）。推不出来的人不在里面。 */
-export function columnFeet(
-  frames: NativePoseFrameDetection[], start: number, end: number, ids: number[], sampleFps?: number,
-): Map<number, number> {
-  return new Map([...columnFeetDetail(frames, start, end, ids, sampleFps).entries].map(([id, entry]) => [id, entry.feet]));
-}
-
 export interface ColumnOrder {
   /** 从前（离镜头近）到后的编号。 */
   order: number[];
@@ -304,32 +297,19 @@ export function columnOrderOf(
 }
 
 /**
- * 派活单 B1 第 4 条的开关：前后深度归一的「人高」改用髋到踝长度 × 2.1（true），还是仍用人框高（false，派活单 A 及以前）。
- * 现在关着。实测（.workflow/formation-quality/31-backend-result-b.md「B1」）：髋到踝 × 2.1 在手机文件上比框高小 5–21%
- * （未命名编舞(5) 各段中位 0.97–1.21 倍），深度整体被放大，前后反而更敏感；主人认可的卡 4（19.4–24.8 前 2 后 3）
+ * 前后深度归一用的「人高」：人框高。relativeDepths、段内补位（autoFormationAnalysis analyzeSegmentDepths）和测量误差
+ * （estimateFootDepthError / segmentDancerDepthErrors）都用这一个口径，深度和误差才是同一把尺。
+ * 不用髋到踝 × 2.1（bodyPoints.ts estimatedHeightOf），虽然它不会被甩头发、举手撑大：实测（.workflow/formation-quality/31-backend-result-b.md「B1」）
+ * 它在手机文件上比框高小 5–21%（未命名编舞(5) 各段中位 0.97–1.21 倍），深度整体被放大，前后反而更敏感；主人认可的卡 4（19.4–24.8 前 2 后 3）
  * 在前 2 后 3 和 2-1-2 之间只差 0.002 的代价，翻成 2-1-2；卡 15 并进 16 的合并也被拆开（146.6–153.8 / 154.3–156.6）。
  */
-export let DEPTH_NORM_BY_BODY_LENGTH = false;
-/** 测试 / 回放对照用：切换上面的开关，返回原值。 */
-export function setDepthNormByBodyLength(on: boolean): boolean {
-  const previous = DEPTH_NORM_BY_BODY_LENGTH;
-  DEPTH_NORM_BY_BODY_LENGTH = on;
-  return previous;
-}
-
-/**
- * 前后深度归一用的「人高」（派活单 B1）：开关 DEPTH_NORM_BY_BODY_LENGTH 打开时用髋到踝长度 × 2.1（bodyPoints.ts estimatedHeightOf，
- * 没有可信髋、踝关键点时用人框高），关着时用人框高。人框高会被甩头发、举手撑大（主人 2026-11-30：不能拿框高直接当身高）。
- * relativeDepths、段内补位（autoFormationAnalysis analyzeSegmentDepths）和测量误差（estimateFootDepthError /
- * segmentDancerDepthErrors）都用这一个口径，深度和误差才是同一把尺。
- */
-export function depthNormHeightOf(person: Pick<NativePosePerson, "keypoints" | "bbox" | "footPoint">): number {
-  return DEPTH_NORM_BY_BODY_LENGTH ? estimatedHeightOf(person) : person.bbox.y2 - person.bbox.y1;
+export function depthNormHeightOf(person: Pick<NativePosePerson, "bbox">): number {
+  return person.bbox.y2 - person.bbox.y1;
 }
 
 /**
  * 每位舞者在这些抽样帧上「按人高归一的前后位置」：人框底边的像素纵坐标（取各帧中位数）÷ 所有人「人高」的中位数
- * （depthNormHeightOf：髋到踝 × 2.1，没有关键点时用框高）。
+ * （depthNormHeightOf：人框高）。
  * 越大越靠近镜头。用几帧的中位数是为了压掉单帧的抖动。分子仍用框底：头发和手臂几乎不影响框底。
  */
 export function relativeDepths(
@@ -359,12 +339,12 @@ export function relativeDepths(
 
 /**
  * 派活单 C 第 1 条：蹲 / 坐 / 趴地时按人高归一深度的分母。给了 tall（referenceHeights，前后 5 秒的站立身高）而且这些帧里
- * 全员中位「人高 ÷ 站立身高」（人高 = depthNormHeightOf，现在是框高）< CROUCH_RATIO 时，返回站立身高的中位数；
+ * 全员中位「人高 ÷ 站立身高」（人高 = depthNormHeightOf，即框高）< CROUCH_RATIO 时，返回站立身高的中位数；
  * 否则 undefined（照旧用人高中位数）。蹲下后框高缩到一半左右，同样几像素的前后差被放大一倍（tippytoes 175.4 秒全员趴地一横排
  * 被吸成深 V）。比的是框高不是髋到踝：趴地、坐地时腿伸着，髋到踝几乎不短（那一段 0.6–0.75，crouchedDancers 有时认不出），
  * 框高只剩 0.55–0.6；站着时框高 ÷ 站立身高 ≈ 1.0–1.2，远离门槛。
  * relativeDepths 和段内补位（autoFormationAnalysis analyzeSegmentDepths）共用，深度才是同一把尺。
- * 站立身高是髋到踝 × 2.1 的口径，比框高小 5–21%（见 DEPTH_NORM_BY_BODY_LENGTH），蹲地段的深度因此比站着时略大一点，远小于原来的一倍。
+ * 站立身高是髋到踝 × 2.1 的口径，比框高小 5–21%（见 depthNormHeightOf），蹲地段的深度因此比站着时略大一点，远小于原来的一倍。
  */
 export function crouchedStandingHeight(
   frames: NativePoseFrameDetection[],
@@ -593,11 +573,6 @@ export const SAME_FORMATION_DISTANCE = 0.22;
  * 只看平均值时，一个人走到新位置、其余人不动，会被摊薄成很小的站位差而算成同一个队形；所以每个人也要各自在这个范围内。
  */
 export const ONE_DANCER_DISTANCE = 0.6;
-
-/**
- * 历史常量：2026-11-18 曾用于 gap === 0 的 core-merge 放宽，2026-11-29 按 R-05 已取消放宽，保留导出避免破坏外部引用。
- */
-export const ADJACENT_FORMATION_DISTANCE = 0.3;
 
 /** 比较站位时每个人的脚点先取前后这么多秒内的中位数，压掉检测抖动和起跳（每秒 10 帧时是前后各 2 帧，每秒 1 帧时不起作用）。 */
 const POSITION_SMOOTH_SECONDS = 0.2;

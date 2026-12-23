@@ -172,7 +172,6 @@
     "MAX_UNITS_PER_BODY"
   ],
   "src/cv/holdSegmentation.ts": [
-    "ADJACENT_FORMATION_DISTANCE",
     "BOX_HEIGHT_MAX_ASPECT",
     "BOX_HEIGHT_MAX_REF_RATIO",
     "BOX_HEIGHT_QUANTILE",
@@ -199,7 +198,6 @@
     "STACK_EDGE_GAP_HEIGHTS",
     "STACK_MAX_CLUSTER_SWEEP",
     "STACK_MAX_DANCER_SWEEP",
-    "columnFeet",
     "frameDistanceBetween",
     "stackRunEvidence"
   ],
