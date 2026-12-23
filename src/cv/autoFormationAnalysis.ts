@@ -36,6 +36,7 @@ import {
   type ReferenceHeights,
 } from "./holdSegmentation";
 import { GUESSED_IDENTITY_CONFIDENCE, IDENTITY_DOUBT_SHARE, IDENTITY_SLOT_THRESHOLD, OVERLAP_FOOT_THRESHOLD, foregroundOverlapOf, occludedDancers, overlappedDancers } from "./identityFrames";
+import { alignToAnchors, enoughCleanSamples, pickRepairSamples } from "./overlapRepair";
 import { stageProjectorOf, type StageProjector } from "./stageProjector";
 import { median, round2, round3 } from "../utils/collections";
 
@@ -936,7 +937,7 @@ function medianDancersWithQuality(options: {
       const lowOv = detected.filter(
         (entry) => !entry.frame.overlappedIds.has(id) && !entry.frame.crouchedIds.has(id),
       );
-      if (lowOv.length >= 2 || (lowOv.length > 0 && detected.length <= 2)) {
+      if (enoughCleanSamples(lowOv.length, detected.length)) {
         cleanAnchorStageY.set(id, median(lowOv.map((entry) => entry.dancer.y)));
       }
     }
@@ -965,7 +966,7 @@ function medianDancersWithQuality(options: {
         // 派活单 D1.3：虽未达强遮挡（0.6），但站位窗口内中度交叠（> 0.25）导致框底偏短/偏偏时，
         // 用同段内部（距段首尾 ≥ 0.3s）低交叠帧相对锚点舞者修补舞台 y（左右 x 仍保持代表窗口）。
         const lowOvInWindow = cleanInWindow.filter((entry) => !entry.frame.overlappedIds.has(dancerId));
-        if (lowOvInWindow.length < 2 && !(lowOvInWindow.length > 0 && cleanInWindow.length <= 2)) {
+        if (!enoughCleanSamples(lowOvInWindow.length, cleanInWindow.length)) {
           const interiorLowOv = entriesFor(wholeGroup, dancerId).filter(
             (entry) =>
               entry.dancer.trackingState !== "lost" &&
@@ -974,26 +975,17 @@ function medianDancersWithQuality(options: {
               !entry.frame.overlappedIds.has(dancerId) &&
               !entry.frame.crouchedIds.has(dancerId),
           );
-          if (interiorLowOv.length >= 3) {
-            const upright = interiorLowOv.filter((entry) => (entry.frame.postureRatios.get(dancerId) ?? 1) >= 0.85);
-            const pool = upright.length >= 3 ? upright : interiorLowOv;
-            const picked = [...pool]
-              .sort(
-                (a, b) =>
-                  (a.frame.overlaps.get(dancerId) ?? 0) - (b.frame.overlaps.get(dancerId) ?? 0) ||
-                  Math.abs(a.frame.timestamp - representativeTime) - Math.abs(b.frame.timestamp - representativeTime),
-              )
-              .slice(0, POSITION_FALLBACK_MAX_FRAMES);
-            const anchoredYs = picked.map((entry) => {
-              const shifts: number[] = [];
-              for (const [aid, anchorY] of cleanAnchorStageY) {
-                const ad = entry.frame.dancers.find((item) => item.id === aid && item.trackingState !== "lost");
-                if (ad) shifts.push(anchorY - ad.y);
-              }
-              const shift = shifts.length > 0 ? median(shifts) : 0;
-              return Math.min(100, Math.max(0, entry.dancer.y + shift));
-            });
-            repairedStageY = median(anchoredYs);
+          const picked = pickRepairSamples(interiorLowOv, POSITION_FALLBACK_MAX_FRAMES, representativeTime, ({ frame }) => ({
+            time: frame.timestamp,
+            overlap: frame.overlaps.get(dancerId) ?? 0,
+            uprightRatio: frame.postureRatios.get(dancerId) ?? 1,
+          }));
+          if (picked.length > 0) {
+            repairedStageY = median(picked.map(({ frame, dancer }) => {
+              const y = alignToAnchors(dancer.y, cleanAnchorStageY, (id) =>
+                frame.dancers.find((item) => item.id === id && item.trackingState !== "lost")?.y);
+              return Math.min(100, Math.max(0, y));
+            }));
           }
         }
       } else {
