@@ -99,7 +99,7 @@ export const initialChoreographyState: ChoreographyState = {
 
 /* ─── Actions ──────────────────────────────────────────── */
 
-export type ChoreographyAction =
+type ChoreographyAction =
   | {
       type: "MARK_PROJECT_SAVED";
       payload: {
