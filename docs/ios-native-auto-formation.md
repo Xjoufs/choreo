@@ -25,7 +25,7 @@ Both engines return the same normalized contract. Each frame carries rows `[x1, 
 
 `NativePoseEngine` is `coreml | vision-2d`, chosen at build time by `EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE` (see `eas.json`).
 
-- `coreml` is the production default. It needs `modules/choreo-pose/ios/Resources/pose-960.mlpackage`, which is not tracked in git; `scripts/check-coreml-model.mjs` (run as `eas-build-pre-install`) checks its bytes and SHA-256 against `modules/choreo-pose/ios/pose-960.manifest.json` before every build. When the compiled model is missing from the bundle the engine fails with an explicit error; it does not fall back to Vision on its own.
+- `coreml` is the production default. It needs `pose-960.mlpackage` in `modules/choreo-pose/ios/Resources/`, which is not tracked in git; `scripts/check-coreml-model.mjs` (run as `eas-build-pre-install`) checks its bytes and SHA-256 against `modules/choreo-pose/ios/pose-960.manifest.json` before every build. When the compiled model is missing from the bundle the engine fails with an explicit error; it does not fall back to Vision on its own.
 - `vision-2d` (Apple Vision) is the fallback: no bundled model, used only if Core ML misses the evaluation thresholds.
 
 ## Builds

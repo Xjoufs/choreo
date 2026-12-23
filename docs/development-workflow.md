@@ -64,7 +64,7 @@
 
 ## 记录
 
-执行器把每次结果写到 `.tmp-tests/verification/<UTC时间>-<模式>-<运行ID>/`：逐步 `.log` 和 `report.json`（命令、退出码、跳过项、运行前后的 HEAD、工作树状态和差异指纹）；`latest-workflow.json` / `latest-ios-input.json` 指向最近一次。报告里浏览器和 iPhone 固定为 `not-run`，人工结果写进验证记录，不能由脚本改成通过。分享前核对日志里的素材路径。
+执行器把每次结果写到 `.tmp-tests/verification/<UTC时间>-<模式>-<运行ID>/`：逐步 `.log` 和 `report.json`（命令、退出码、跳过项、运行前后的 HEAD、工作树状态和差异指纹）；`latest-workflow.json` / `latest-ios-input.json` 指向最近一次。报告里浏览器和 iPhone 固定为 `not-run`，人工结果写进验证记录，不能由脚本改成通过。报告不含环境变量全集；分享前仍要核对日志里的素材路径。
 
 验证记录按月放在 [verification-log/](verification-log/)，新的一条写在当月文件最上面：
 

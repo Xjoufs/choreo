@@ -166,7 +166,7 @@ test("every export of src is used by another file", (t) => {
   assertExactly(unused, known, "没人用的导出（去掉 export 或删掉死代码；名单可用 node tests/architecture.test.mjs --prune 自动缩短）");
 });
 
-test("the architecture page names every layer and tool, and links between documents resolve", () => {
+test("the architecture page names every layer and tool, and links and code paths in the documents exist", () => {
   const page = readFileSync(path.join(ROOT, "docs/architecture.md"), "utf8");
   const tools = readdirSync(path.join(ROOT, "tools"), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map(({ name }) => `tools/${name}`);
   const layers = Object.keys(LAYERS).map((dir) => (dir.startsWith("modules/") ? path.posix.dirname(dir) : dir));
@@ -179,6 +179,13 @@ test("the architecture page names every layer and tool, and links between docume
     .filter(([, target]) => !existsSync(path.join(ROOT, path.dirname(file), target)))
     .map(([, target]) => `${file} -> ${target}`));
   assert.deepEqual(broken, []);
+
+  // 反引号里写全的代码路径也要在；文件搬家时说明跟着改。video-identity-import.md 是原始设计，提到的旧文件不查。
+  const missing = pages.filter((file) => file !== "docs/video-identity-import.md").flatMap((file) => (
+    [...readFileSync(path.join(ROOT, file), "utf8").matchAll(/`((?:src|app|modules|plugins|scripts|tests|tools|docs|\.github)\/[^`\s*<>]+\.[a-z]+)`/g)]
+      .filter(([, target]) => !existsSync(path.join(ROOT, target)))
+      .map(([, target]) => `${file} -> ${target}`)));
+  assert.deepEqual(missing, []);
 });
 
 // ── 检查器自检：内存里的小例子，确认违例真的会被抓到 ──

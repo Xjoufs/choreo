@@ -56,7 +56,7 @@
 
 - 特征向量在检测过滤后逐框校验，用有效向量里最常见的维度（打平时取先出现的）；维度不同的只算这个框缺特征，不让整段作废。
 - 带特征时 `appearance.ts` 改用特征余弦（`appearanceMode = "osnet"`，正负例同一套，备用标定 `FALLBACK_CALIBRATION_OSNET`）；`{ appearance: "fused" }` 按 `DEFAULT_FUSED_ALPHA` 加权两路。主模型（`colourCues: false`）连特征一起丢掉。
-- 特征由 `tools/pose-eval/osnet_features.py` 生成旁路文件，`app_replay.ts --osnet-dir --appearance` 读入。
+- 特征由电脑端脚本 `osnet_features.py`（不在仓库里）写成旁路文件，`app_replay.ts --osnet-dir --appearance` 读入。
 
 **特征路径**（`featurePath.ts`，开关和门槛 `FEATURE_PATH_DEFAULTS`）：`osnet` 模式下不再「主模型一遍 + 外观一遍 + 合并」，改成一遍解完：
 
