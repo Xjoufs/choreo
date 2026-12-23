@@ -13,15 +13,8 @@ import { displayProjectTitle } from "../../text/displayNames";
 import { tx } from "../../i18n/tx";
 import { formatTime } from "../../utils/formatTime";
 import { confirmAsync } from "../../utils/confirm";
-
-export type AnalysisStage = "detecting" | "preparing" | "identifying";
-
-/** 分析被系统打断（App 进过后台、原生检测停了）。 */
-export interface AnalysisInterruption {
-  stage: AnalysisStage;
-  /** 逐帧找人的结果还在：重新开始时直接点名，不重跑逐帧找人。 */
-  hasDetectionCache: boolean;
-}
+// 阶段和「被打断」的形状只在识别的 hook 里定义一处，这里照着显示。
+import type { AnalysisInterruption, AnalysisStage } from "../../hooks/useAutoFormationAnalysis";
 
 export interface AnalysisStepProps {
   /** 识别引擎名（调试信息，页面上不再显示；留着给日志和设置页）。 */
@@ -45,6 +38,7 @@ export function describeAnalysisProgress(
       : tx("正在逐帧找人…");
   }
   if (stage === "preparing") return tx("正在准备点名画面…");
+  if (stage === "checking") return tx("正在核对这几次点名够不够，通常十几秒");
   if (stage === "identifying") return tx("正在推断每个人的编号，通常十几秒");
   return tx("识别进行中");
 }
@@ -57,7 +51,7 @@ export type PhaseState = "done" | "active" | "todo";
 
 /** 三段进度条：逐帧找人 → 点名 → 推断编号。准备点名画面时，第 1 段已完成、第 2 段进行中。 */
 export function analysisPhases(stage: AnalysisStepProps["stage"]): Array<{ label: string; state: PhaseState }> {
-  const active = stage === "identifying" ? 2 : stage === "preparing" ? 1 : 0;
+  const active = stage === "identifying" ? 2 : stage === "preparing" || stage === "checking" ? 1 : 0;
   return [tx("逐帧找人"), tx("点名"), tx("推断编号")].map((label, index) => ({
     label,
     state: index < active ? "done" : index === active ? "active" : "todo",
@@ -66,7 +60,7 @@ export function analysisPhases(stage: AnalysisStepProps["stage"]): Array<{ label
 
 /** "取消识别"前确认框的说明（设计稿第七节确认表）。 */
 export function cancelAnalysisMessage(stage: AnalysisStepProps["stage"], progress: number | null | undefined): string {
-  if (stage === "preparing" || stage === "identifying") {
+  if (stage === "preparing" || stage === "checking" || stage === "identifying") {
     return tx("已经点好的编号不会保留。留在这一页重新开始，不用再等逐帧找人。");
   }
   return typeof progress === "number" && Number.isFinite(progress)

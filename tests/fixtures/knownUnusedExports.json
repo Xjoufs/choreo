@@ -43,8 +43,6 @@
     "TrackState"
   ],
   "src/components/workflow/AnalysisStep.tsx": [
-    "AnalysisInterruption",
-    "AnalysisStage",
     "AnalysisStepProps",
     "PhaseState"
   ],
@@ -294,9 +292,7 @@
   ],
   "src/hooks/useAutoFormationAnalysis.ts": [
     "AnalysisCompletion",
-    "AnalysisInterruption",
     "AnalysisRunOptions",
-    "AnalysisStage",
     "AnchorNamingState",
     "AutoAnalysisLifecycleReset",
     "AutoAnalysisStatus",

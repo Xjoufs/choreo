@@ -105,11 +105,32 @@ test("low coverage after the planned namings suggests two more, never colour, an
 test("enough coverage after the planned namings: nothing is asked", () => withMockDetection(async () => {
   const s = await start({ separability: 0.6, mainFrames: 9, colourFrames: 10 });
   for (const index of [0, 1, 2, 3]) await s.name(index);
+  // 点完一轮先核对这几次够不够：页面这时说的是「正在核对」，不是「正在准备点名画面」。
+  await s.until((api) => api.stage === "checking", "the check after the round");
   // 2026-12-04：不再停在预检卡上，直接做最后一次推断。
   await s.until((api) => api.stage === "identifying", "the final inference");
   s.calls.final = true;
   await s.pending;
   assert.deepEqual(s.h.alerts.filter((alert) => !/未生成队形|识别完成/.test(alert[0])), [], "no suggestion to tap more");
+  // 核对时已经推断过一遍，输入没变就直接用那次的结果：同样的十几秒不让用户等两遍。
+  assert.deepEqual(s.calls.runs.map((run) => run.namings), [4], "the check's result is the final result");
+  const stored = s.h.actions.find((action) => action.type === "SET_AUTO_FORMATION_ANALYSIS").payload;
+  assert.equal(stored.identity.anchorTimes.length, 4);
+}));
+
+test("namings added after a check are inferred again: an older check is never reused", () => withMockDetection(async () => {
+  const s = await start({ separability: 0.6, mainFrames: 4, colourFrames: 4 });
+  for (const index of [0, 1, 2, 3]) await s.name(index);
+  const first = await s.until(() => s.h.alerts.find((item) => /建议再补点 2 次/.test(item[0])), "the first suggestion");
+  first[2][1].onPress();
+  for (const index of [4, 5]) await s.name(index);
+  // 6 次点完又核对一遍（还没到上限），仍然不够，再建议一次；这回直接推断。
+  const second = await s.until(() => s.h.alerts.filter((item) => /建议再补点 2 次/.test(item[0]))[1], "the second suggestion");
+  second[2][0].onPress();
+  await s.pending;
+  assert.deepEqual(s.calls.runs.map((run) => run.namings), [4, 6], "one inference per round, none repeated at the end");
+  const stored = s.h.actions.find((action) => action.type === "SET_AUTO_FORMATION_ANALYSIS").payload;
+  assert.equal(stored.identity.anchorTimes.length, 6, "the result comes from all six namings, not from the first check");
 }));
 
 test("enough coverage but unresolved conflictEvent still suggests two more namings", () => withMockDetection(async () => {
@@ -121,6 +142,7 @@ test("enough coverage but unresolved conflictEvent still suggests two more namin
   await s.until((api) => api.stage === "identifying", "user chooses infer directly");
   s.calls.final = true;
   await s.pending;
+  assert.deepEqual(s.calls.runs.map((run) => run.namings), [4], "「直接推断」uses the inference that produced the suggestion");
 }));
 
 test("from the third naming a finished page can start inferring with what was tapped, and nothing more is asked", () => withMockDetection(async () => {
@@ -138,4 +160,5 @@ test("from the third naming a finished page can start inferring with what was ta
   assert.deepEqual(s.h.alerts.filter((alert) => !/未生成队形|识别完成/.test(alert[0])), [], "stopping early is not followed by a suggestion to tap more");
   const stored = s.h.actions.find((action) => action.type === "SET_AUTO_FORMATION_ANALYSIS").payload;
   assert.equal(stored.identity.anchorTimes.length, 3);
+  assert.deepEqual(s.calls.runs.map((run) => run.namings), [3], "stopping early skips the check, so this is the only inference");
 }));

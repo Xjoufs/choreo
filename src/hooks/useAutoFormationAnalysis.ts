@@ -117,7 +117,11 @@ export type IdentityNotice = { kind: "short-video"; durationSeconds: number };
 /** 一次识别做完：作品里原本没有队形时结果已直接写进作品（applied），页面据此打开编排谱。 */
 export interface AnalysisCompletion { processedAt: string | number; applied: boolean; formations: number }
 
-export type AnalysisStage = "detecting" | "preparing" | "identifying";
+/**
+ * 识别走到哪一步。checking：一轮点名点完，正在看这几次够不够认出每个人（要等十几秒，之后可能建议再补点）。
+ * 页面上的文字和进度条由 AnalysisStep 按这个值显示。
+ */
+export type AnalysisStage = "detecting" | "preparing" | "checking" | "identifying";
 
 export interface ExpectedPeopleRequest {
   initial: number | null;
@@ -126,8 +130,10 @@ export interface ExpectedPeopleRequest {
   cancel: () => void;
 }
 
+/** 分析被系统打断（App 进过后台、原生检测停了）。 */
 export interface AnalysisInterruption {
   stage: AnalysisStage;
+  /** 逐帧找人的结果还在：重新开始时直接点名，不重跑逐帧找人。 */
   hasDetectionCache: boolean;
 }
 
@@ -614,9 +620,9 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       const message = describeAnalysisError(caught);
       enterStage(null);
       setProgress(null);
+      // 不再另弹系统框：页面上的红卡会显示这段话和下一步，弹框只是多点一次（界面那条线 2026-12-23 约定）。
       setLocalStatus("failed");
       setError(message);
-      Alert.alert(tx("识别没有完成"), message);
     };
     try {
       const engine = getConfiguredNativePoseEngine();
@@ -735,6 +741,8 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       let referenceTime: number | undefined;
       let reference: AnchorNamingState["reference"] = null;
       let interimLabels: IdentityLabel[] | null = null;
+      // 核对时那一遍推断的完整结果：之后没有再点名、镜子线也没动，最后就直接用它，不再等第二遍。
+      let checked: { result: IdentityResult; video: typeof video; colourVideo: typeof colourVideo; namings: number } | null = null;
       // 上一次认人里出过同号矛盾的并框事件：补点名优先点在它们之后（修串号第 4 步）。
       let interimConflicts: NonNullable<IdentityResult["conflictEvents"]> = [];
       let frameFailures = 0;
@@ -908,7 +916,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       // 以前开了服装颜色就不提示，主人 2026-11-30 的视频因此只点了 3 次）。用户选「直接推断」或提前结束就不再问。
       if (!stopAsking && clicks.length > 0 && clicks.length === plannedCount && plannedCount < maxNamings) {
         wentBackgroundRef.current = false;
-        enterStage("preparing");
+        enterStage("checking");
         setLocalStatus("running");
         await pause(30);
         if (!isCurrent()) return;
@@ -917,6 +925,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
           const interim = await runIdentityAsync(video, expectedPeopleCount, clicks, { pause: () => pause(0), isCurrent },
             { colourFallback: colourVideo });
           if (!interim) return;
+          checked = { result: interim, video, colourVideo, namings: clicks.length };
           interimLabels = interim.labels;
           interimConflicts = interim.conflictEvents ?? [];
           coverage = labelCoverage(interim.labels, video.frameCount, expectedPeopleCount);
@@ -978,7 +987,11 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       setLocalStatus("running");
       await pause(50);
       if (!isCurrent()) return;
-      const result = await runIdentityAsync(video, expectedPeopleCount, clicks, { pause: () => pause(0), isCurrent },
+      // 点名只会往后加；镜子线一动 video 就换成新的。所以「同一份 video、同样多次点名」就是和核对时一模一样的输入，
+      // 结果也一样（推断是纯计算），直接用，不让用户把同样的十几秒再等一遍。
+      const reusable = checked && checked.video === video && checked.colourVideo === colourVideo && checked.namings === clicks.length
+        ? checked.result : null;
+      const result = reusable ?? await runIdentityAsync(video, expectedPeopleCount, clicks, { pause: () => pause(0), isCurrent },
         { colourFallback: colourVideo });
       if (!result || !isCurrent()) return;
       // 并框事件存进结果：对调终点、待确认原因要用（修串号第 2、3 步）。

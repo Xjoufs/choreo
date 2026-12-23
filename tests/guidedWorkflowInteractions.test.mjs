@@ -701,7 +701,8 @@ test("a failed detection keeps existing work, and a cancelled one ignores its la
   assert.match(failed.error, /decode failed/);
   assert.deepEqual(h.state, state);
   assert.equal(h.actions.some((action) => action.type === "SET_AUTO_FORMATION_ANALYSIS"), false);
-  assert.deepEqual(h.alerts.map((args) => args[0]), ["识别没有完成"]);
+  // 失败只在页面的红卡里说一次（status + error），不再另弹系统框让人多点一下。
+  assert.deepEqual(h.alerts, []);
 
   const lateNative = fakeDetectionNative({ hold: true });
   const late = anchoredHarness(lateNative, state);
