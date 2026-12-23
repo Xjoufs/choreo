@@ -1,39 +1,18 @@
 # Product Status
 
-Updated: 2026-11-19
-
 ## Product boundary
 
 ChoreoStage has one active milestone: ship the retained formation-analysis loop on iPhone. The app imports a fixed-camera video, runs offline native pose analysis, produces reviewable formations and transitions, supports editing, and persists the result as a `.dance` project with an external video reference.
 
-The complete repository state before consolidation is recoverable from checkpoint commit `89d70f9`. Retired directions are not copied into an archive folder.
+Retired directions (the separate focused-video product, browser recognition, MediaPipe) are not copied into an archive folder; they are recoverable from git.
 
-## Consolidation evidence
+## Open milestone: T-104, physical-iPhone evidence
 
-- `b684877`: removed the separate video-processing product and workflow ledger.
-- `d202c25`: removed inactive browser recognition and kept native formation analysis.
-- `5cbdd6d`: replaced split playback implementations with one Expo Video adapter.
-- Product-boundary, playback-boundary, TypeScript, native-recognition, and iOS-readiness checks pass on Windows.
-- EAS configuration resolves the iOS bundle identifier `com.choreostage.app`, internal non-simulator Vision (fallback) and Core ML development profiles (the MediaPipe profile was removed on 2026-11-19), and the existing EAS project ID.
-- EAS build `832e725a-8aa1-4675-8cff-1c819765214b` finished successfully from commit `47d3d70` with the Vision profile, remote Apple signing, and the registered iPhone in its provisioning profile.
-- EAS build `42e30efa-a527-448e-b8b8-9ed8b0b8fb55` finished successfully from commit `8ada1da0b205c0af5ff8f3b54676378c2dffb2d4` with the standalone internal `preview` profile, remote Apple signing, registered-iPhone provisioning, and its [EAS build/Install page](https://expo.dev/accounts/wwwwwinter/projects/choreo-stage/builds/42e30efa-a527-448e-b8b8-9ed8b0b8fb55).
+T-104 is complete only when all of this exists for a current signed build (`preview` or `development-coreml`):
 
-The successful EAS build proves Swift compilation, archive creation, and remote signing for that commit. The signed IPA has been generated, but physical-iPhone installation and real-media behavior remain unverified; neither installation, recognition quality, memory, heat, energy, interruptions, nor physical-device persistence is proven.
+1. The build is installed on the registered physical iPhone. A build from before the `detectVideo` path (August 2026 and earlier) is not evidence.
+2. Import, Core ML analysis, review, formation edit, save/share, import, video reselection, and project reopen succeed on that phone.
+3. The real-video evaluation cases have run with `coreml` and are recorded in `docs/native-pose-evaluation-results.json`. Only if Core ML misses a threshold, the same cases have also run with `vision-2d` (`development` profile). The cases, thresholds and decision rule are in [ios-native-auto-formation.md](ios-native-auto-formation.md#engine-evaluation).
+4. Failures are recorded honestly; analysis stays experimental if neither engine clears the thresholds.
 
-## Single next milestone: T-104
-
-Do not start another feature. Complete this evidence package instead:
-
-1. Install a current Core ML build (`preview` or `development-coreml`, built with `modules/choreo-pose/ios/Resources/pose-960.mlpackage` present) on the registered physical iPhone. Enable Developer Mode if requested. The August preview build above predates the current analysis path and is not T-104 evidence.
-2. Complete import, Core ML analysis, review, formation edit, save/share, import, video reselection, and project reopen.
-3. Run the real-video evaluation cases with `coreml` and record results in `docs/native-pose-evaluation-results.json`.
-4. Only if Core ML misses a threshold, build the `development` (Apple Vision fallback) profile, run the same cases with `vision-2d`, and record them too.
-5. Record failures honestly; keep analysis experimental if neither engine clears the configured thresholds.
-
-T-104 remains incomplete until those device results exist. Additional Windows checks are not a substitute.
-
-## Verification commands
-
-```powershell
-npm.cmd run verify:ios-input
-```
+A successful EAS build proves Swift compilation, archive creation and signing for its commit. Windows checks and mock output cannot close this gate. What has been tried on real devices so far is in the [verification log](development-workflow.html#latest).

@@ -3,6 +3,8 @@
 更新：2026-11-11
 依据：固定机位身份研究 2026-10-13 至 2026-11-11，14 段视频（开发集 5、studio-08、验证集 3、封存集 5）。结论见 `docs/research/fixed-camera/STATUS.md`（2026-11-19 起只在 tag `research-archive-2026-11-19` 里）与长期记忆。
 
+> 这是识别上线时的**原始冻结设计**和随后几轮修复的依据，正文里的「3 个时刻」是当时的定案。现在点几次由 `src/cv/anchorChoice.ts` 的 `initialAnchorCount`（第一轮）和 `maxNamingsFor`（总上限）决定；现行规则看 [architecture.md](architecture.md)。
+
 ## 0. 定位
 
 - 功能保留，标 **Beta**，由用户自行选择是否使用。
