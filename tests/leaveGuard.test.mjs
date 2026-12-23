@@ -99,6 +99,36 @@ test("going back with unsaved edits saves quietly, then actually leaves once", a
   assert.deepEqual(h.alerts, []);
 });
 
+// KW-2：存盘还没完又划了一次返回——不再另存一遍、另问一遍，存完只离开一次。
+test("a second back request while the first is still saving is ignored", async () => {
+  let finish;
+  const h = harness({ saveResult: new Promise((resolve) => { finish = resolve; }) });
+  h.render();
+  h.router.tryLeave();
+  h.router.tryLeave();
+  await tick();
+  assert.equal(h.saves.length, 1, "one save for one departure");
+  finish(true);
+  await tick();
+  assert.equal(h.router.left, 1);
+  assert.deepEqual(h.alerts, []);
+});
+
+test("after staying on a failed save, the next back request is handled again", async () => {
+  const h = harness({ saveResult: false });
+  h.render();
+  h.router.tryLeave();
+  await tick();
+  h.router.tryLeave();
+  assert.equal(h.alerts.length, 1, "while the question is open a second request does not ask again");
+  press(h, "留下");
+  await settle();
+  h.router.tryLeave();
+  await tick();
+  assert.equal(h.alerts.length, 2);
+  assert.equal(h.saves.length, 2);
+});
+
 test("when saving fails the person can stay, or leave without the edits", async () => {
   const h = harness({ saveResult: false });
   h.render();
