@@ -84,12 +84,46 @@ export function prepareProjectForSave(state: ChoreographyState): {
   return { stateToSave, savedAsCopy };
 }
 
-export async function persistProjectDraft(
+/**
+ * 正在写盘的那一次保存。同一份草稿的同一个修订号再来请求（自动保存、返回、重试按钮同时到）就共用它：
+ * 只写一次盘，几个请求拿到同一个结果，不会有谁因为「被后来的请求顶掉」而报失败。
+ */
+let inFlightSave: {
+  projectId: string;
+  sourceRevision: number;
+  revision: number;
+  promise: Promise<PersistProjectDraftResult>;
+} | null = null;
+
+export function persistProjectDraft(
   state: ChoreographyState,
   editor: EditorState,
 ): Promise<PersistProjectDraftResult> {
-  const originalProjectId = state.projectId;
   const revision = typeof state.revision === "number" ? state.revision : undefined;
+  if (
+    revision !== undefined && inFlightSave &&
+    inFlightSave.projectId === state.projectId &&
+    inFlightSave.sourceRevision === state.sourceRevision &&
+    inFlightSave.revision === revision
+  ) {
+    return inFlightSave.promise;
+  }
+  const promise = writeProjectDraft(state, editor, revision);
+  if (revision !== undefined) {
+    const entry = { projectId: state.projectId, sourceRevision: state.sourceRevision, revision, promise };
+    inFlightSave = entry;
+    const release = () => { if (inFlightSave === entry) inFlightSave = null; };
+    promise.then(release, release);
+  }
+  return promise;
+}
+
+async function writeProjectDraft(
+  state: ChoreographyState,
+  editor: EditorState,
+  revision: number | undefined,
+): Promise<PersistProjectDraftResult> {
+  const originalProjectId = state.projectId;
   const { stateToSave, savedAsCopy } = prepareProjectForSave(state);
 
   try {

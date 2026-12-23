@@ -24,6 +24,7 @@ export interface LeaveGuardOptions {
 export function useLeaveGuard({ save, busyMessage = null }: LeaveGuardOptions): () => void {
   const { state } = useChoreography();
   const allowed = useRef(false);
+  const leaving = useRef(false);
   const unsaved = hasUnsavedProjectChanges(state) && hasProjectContent(state);
   const prevent = !allowed.current && (unsaved || Boolean(busyMessage));
   const latest = useRef({ save, busyMessage, state });
@@ -38,6 +39,9 @@ export function useLeaveGuard({ save, busyMessage = null }: LeaveGuardOptions): 
       repeat();
       return;
     }
+    // 上一次返回还在存盘或等回答：再划一次、再点一次都不另起一遍（否则多存一次、多问一次）。
+    if (leaving.current) return;
+    leaving.current = true;
     const flushThenLeave = async () => {
       const current = latest.current.state;
       const dirty = hasUnsavedProjectChanges(current) && hasProjectContent(current);
@@ -55,17 +59,18 @@ export function useLeaveGuard({ save, busyMessage = null }: LeaveGuardOptions): 
       })) leave();
     };
     const busy = latest.current.busyMessage;
-    if (busy) {
-      void confirmAsync({
+    const run = async () => {
+      if (busy && !(await confirmAsync({
         title: tx("放弃这次识别？"),
         message: busy,
         cancelText: tx("继续识别"),
         confirmText: tx("放弃并离开"),
         destructive: true,
-      }).then((proceed) => { if (proceed) void flushThenLeave(); });
-      return;
-    }
-    void flushThenLeave();
+      }))) return;
+      await flushThenLeave();
+    };
+    const done = () => { leaving.current = false; };
+    void run().then(done, done);
   });
 
   return useCallback(() => {

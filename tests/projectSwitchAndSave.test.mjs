@@ -296,6 +296,71 @@ test("F01 metadata-only imports are unsaved while a pristine launch remains clea
   assert.equal(h.render(hook).hasUnsavedChanges, true, "title alone is an edit");
 });
 
+// KW-2：存盘期间又来一次保存 / 返回，不能把「存上了」说成「未能保存」；同一个修订号只写一次盘。
+const recordWrites = (h) => {
+  const storage = h.stubs["@react-native-async-storage/async-storage"];
+  const setItem = storage.setItem; const keys = [];
+  storage.setItem = async (key, value) => { if (key.startsWith("choreostage.project.")) keys.push(key); return setItem(key, value); };
+  return keys;
+};
+
+test("KW-2 two overlapping leave confirmations with a working disk give no alert and share one write", async () => {
+  const h = harness(); h.state = dirtyState();
+  const writes = recordWrites(h);
+  const actions = h.render(h.load("src/hooks/useProjectFileActions.ts").useProjectFileActions);
+  const gate = h.gateNextWrite();
+  const first = actions.confirmProjectChange(); await tick();
+  const second = actions.confirmProjectChange(); await tick();
+  gate.resolve();
+  assert.deepEqual(await Promise.all([first, second]), [true, true]);
+  assert.equal(h.alerts.length, 0, "a save that reached the disk is never reported as a failure");
+  assert.equal(writes.length, 1, "the same revision is written once");
+  assert.equal(h.actions.filter((action) => action.type === "MARK_PROJECT_SAVED").length, 1);
+  assert.equal((await h.storage.loadProject("project-a")).formations[0].dancers[0].x, 99);
+});
+
+test("KW-2 two overlapping saves of one revision both report success", async () => {
+  const h = harness(); h.state = dirtyState();
+  const writes = recordWrites(h);
+  const actions = h.render(h.load("src/hooks/useProjectFileActions.ts").useProjectFileActions);
+  const gate = h.gateNextWrite();
+  const first = actions.save({ silent: true }); await tick();
+  const second = actions.save({ silent: true }); await tick();
+  gate.resolve();
+  assert.deepEqual(await Promise.all([first, second]), [true, true]);
+  assert.equal(writes.length, 1);
+  assert.equal(h.alerts.length, 0);
+});
+
+test("KW-2 an edit between two saves writes both revisions and neither is reported as failed", async () => {
+  const h = harness(); h.state = dirtyState();
+  const { choreographyReducer } = h.load("src/state/ChoreographyContext.tsx");
+  const hook = h.load("src/hooks/useProjectFileActions.ts").useProjectFileActions;
+  const gate = h.gateNextWrite();
+  const first = h.render(hook).save({ silent: true }); await tick();
+  h.state = choreographyReducer(dirtyState(), { type: "RENAME_PROJECT", payload: "Newer title" });
+  const second = h.render(hook).save({ silent: true }); await tick();
+  gate.resolve();
+  assert.deepEqual(await Promise.all([first, second]), [true, true]);
+  assert.equal(h.alerts.length, 0);
+  assert.equal((await h.storage.loadProject("project-a")).project.title, "Newer title");
+  assert.deepEqual(h.actions.filter((action) => action.type === "MARK_PROJECT_SAVED").map((action) => action.payload.revision), [2],
+    "only the newest revision is marked saved");
+});
+
+test("KW-2 two overlapping leave confirmations with a failing disk ask exactly once", async () => {
+  const h = harness(); h.state = dirtyState();
+  const actions = h.render(h.load("src/hooks/useProjectFileActions.ts").useProjectFileActions);
+  failNextWrite(h);
+  const first = actions.confirmProjectChange();
+  const second = actions.confirmProjectChange();
+  await waitFor(() => h.alerts.length > 0, "the failed save must ask");
+  await tick(); await tick();
+  assert.equal(h.alerts.length, 1, "one failed save, one question");
+  choice(h, "取消");
+  assert.deepEqual(await Promise.all([first, second]), [false, false]);
+});
+
 // 审查 C-02：找视频（旧项目还要拷贝）之后再核对一次请求还算不算数；打开作品时入口不能连点。
 test("opening a saved work re-checks the request after the video is resolved and blocks double taps", () => {
   const source = readFileSync("app/index.tsx", "utf8");
