@@ -56,17 +56,12 @@ const LAYERS = {
 /** 现有违例。修好一条就删掉对应的一行；不要往里加。 */
 const KNOWN_VIOLATIONS = {
   cycles: [
-    "src/cv/identity/atoms.ts <-> src/cv/identity/featurePath.ts <-> src/cv/identity/pipeline.ts",
-    "src/cv/identity/prepare.ts <-> src/cv/identity/tracker.ts",
     "src/types/index.ts <-> src/types/nativePose.ts <-> src/types/project.ts",
   ],
   layers: [
     "src/cv/anchorChoice.ts -> src/i18n/tx.ts",
     "src/cv/formationTimeline.ts -> src/i18n/displayNames.ts",
     "src/cv/formationTimeline.ts -> src/i18n/tx.ts",
-    "src/cv/identityAnalysis.ts -> src/native/videoDetection.ts",
-    "src/cv/identityFrames.ts -> src/native/videoDetection.ts",
-    "src/cv/mirrorExclusion.ts -> src/native/videoDetection.ts",
     "src/cv/precheckVerdict.ts -> src/i18n/tx.ts",
     "src/i18n/displayNames.ts -> src/cv/formationTemplates.ts",
     "src/services/projectRestore.ts -> src/state/ChoreographyContext.tsx",

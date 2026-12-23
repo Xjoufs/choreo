@@ -291,7 +291,6 @@
     "SeparabilityResult"
   ],
   "src/cv/identity/prepare.ts": [
-    "HIST_LENGTH",
     "nms",
     "resolveAppearanceMode"
   ],
@@ -437,7 +436,6 @@
     "normalizeRuntimeIntegrityReport"
   ],
   "src/native/videoDetection.ts": [
-    "VideoDetection",
     "VideoFrameImage"
   ],
   "src/screens/FormationSyncScreen.tsx": [
