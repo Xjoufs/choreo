@@ -15,6 +15,7 @@ import { UNCERTAIN_WEIGHT, regularizeFormation } from "./formationShape";
 import { generateTemplate } from "./formationTemplates";
 import { estimateGroundPlane } from "./groundPlane";
 import { mergeSimilarNeighbours } from "./neighbourMerge";
+import { wholeIdsOf, withOccludedReason } from "./reviewReasons";
 import { getDepthLayerForStageY } from "../utils/depthUncertainty";
 import type { IdentityLabel, IdentityPrecheck } from "./identity";
 import type { VideoDetectionResult } from "../native/videoDetection";
@@ -70,40 +71,6 @@ function lastSeenBefore(sortedFrames: NativePoseFrameDetection[], dancerId: numb
     }
   }
   return -Infinity;
-}
-
-/**
- * reviewReasons 里 occluded 那一条加上这些人（没有就新加一条），shape 那一条仍排最后。
- * wholeIds：其中一直看不见、站位只能估的人（记进 whole / wholeDancerIds，复核页说「一直被挡住」）。
- * 这些人显示的这一刻就有问题，从 nearby（合并进来的相邻几段里被挡 / 蹲下过，收尾 F4）里拿掉，那一条空了就去掉。
- */
-export function withOccludedReason(reasons: FormationReviewReason[] | undefined, ids: number[], wholeIds: number[] = []): FormationReviewReason[] {
-  const now = new Set(ids);
-  const list = (reasons ?? []).flatMap((reason) => {
-    if (reason.kind !== "nearby") return [reason];
-    const rest = reason.dancerIds.filter((id) => !now.has(id));
-    return rest.length > 0 ? [{ ...reason, dancerIds: rest }] : [];
-  });
-  const sorted = (values: number[]) => [...new Set(values)].sort((a, b) => a - b);
-  const at = list.findIndex((reason) => reason.kind === "occluded");
-  if (at >= 0) {
-    const previous = list[at];
-    list[at] = { ...previous, dancerIds: sorted([...previous.dancerIds, ...ids]) };
-    if (wholeIds.length > 0) {
-      const previousWhole = Array.isArray(previous.wholeDancerIds) ? previous.wholeDancerIds : previous.whole ? previous.dancerIds : [];
-      list[at] = { ...list[at], whole: true, wholeDancerIds: sorted([...previousWhole, ...wholeIds]) };
-    }
-    return list;
-  }
-  const reason: FormationReviewReason = {
-    kind: "occluded",
-    dancerIds: sorted(ids),
-    ...(wholeIds.length > 0 ? { whole: true, wholeDancerIds: sorted(wholeIds) } : {}),
-  };
-  const shapeAt = list.findIndex((item) => item.kind === "shape" || item.kind === "nearby");
-  if (shapeAt >= 0) list.splice(shapeAt, 0, reason);
-  else list.push(reason);
-  return list;
 }
 
 /** 原画框中心的横向跨度，按同帧中位框高归一，避开舞台深度估计和模板缩放的影响。 */
@@ -203,11 +170,7 @@ export function withRegularShapes(
     for (const reason of segment?.reviewReasons ?? []) {
       if (reason.kind !== "occluded" && reason.kind !== "posture") continue;
       for (const id of reason.dancerIds) shakyIds.add(id);
-      if (Array.isArray(reason.wholeDancerIds)) {
-        for (const id of reason.wholeDancerIds) flaggedIds.add(id);
-      } else if (reason.whole) {
-        for (const id of reason.dancerIds) flaggedIds.add(id);
-      }
+      for (const id of wholeIdsOf(reason)) flaggedIds.add(id);
     }
     const isUncertain = (dancer: Formation["dancers"][number]) =>
       dancer.trackingState === "lost" || flaggedIds.has(dancer.id);

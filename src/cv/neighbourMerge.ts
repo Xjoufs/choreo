@@ -12,9 +12,6 @@ import {
   analyzeSegmentDepths,
   buildFormationTransitions,
   formationsOfSegments,
-  mergeReviewReasons,
-  mergedSegmentReasons,
-  reviewAnomalyCounts,
   type SegmentDepthAnalysis,
 } from "./autoFormationAnalysis";
 import { RELATIVE_ROW_GAP, ROW_ERROR_K, rowStructureOf } from "./formationShape";
@@ -28,6 +25,7 @@ import {
   type FrameMotion,
   type ReferenceHeights,
 } from "./holdSegmentation";
+import { mergeReviewReasons, mergedSegmentReasons, reviewAnomalyCounts } from "./reviewReasons";
 
 /**
  * 合并相邻几乎相同队形的五道锁门限（设计稿第四节 + R-04 / R-11 + 派活单 E）。
