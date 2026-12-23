@@ -206,6 +206,19 @@ test("A2: keep-screen-on tracks active foreground analysis stages and always tur
   await p2;
 });
 
+// 独立复查 2026-12-23：核对阶段（一轮点名点完后那十几秒）没有点名页也没有触摸，以前不在亮屏名单里，
+// 屏幕会自己锁上，识别被当成切后台打断。现在每个阶段都亮屏。
+test("A2: the screen stays on in every stage, including the check after a naming round", () => {
+  const { shouldKeepScreenOn } = harness().load("src/hooks/useAutoFormationAnalysis.ts");
+  const base = { appState: "active", stage: null, anchorNaming: null, identityNotice: null, interrupted: null };
+  for (const stage of ["detecting", "preparing", "checking", "identifying"]) {
+    assert.equal(shouldKeepScreenOn({ ...base, stage }), true, stage);
+    assert.equal(shouldKeepScreenOn({ ...base, stage, appState: "background" }), false, `${stage} in background`);
+  }
+  assert.equal(shouldKeepScreenOn(base), false, "idle");
+  assert.equal(shouldKeepScreenOn({ ...base, anchorNaming: {} }), true, "naming page");
+});
+
 // ── A3: background interruption & restart (I-2) ─────────────────────────────
 
 test("A3: brief inactive state does not trigger interruption", async () => {

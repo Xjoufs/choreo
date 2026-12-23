@@ -89,7 +89,10 @@ test("F01 a failed save prevents new project creation and preserves the dirty da
   assert.equal(restores(h), 0);
   assert.equal(h.routes.length, 0);
   assert.equal(h.disk, null);
-  assert.ok(h.alerts.some((alert) => alert[0] === "保存失败"));
+  // 2026-12-23 盲审：只说「项目保存失败」，不说原因也不说怎么办。认得出是空间不够就明说，并说明修改还在。
+  const failure = h.alerts.find((alert) => alert[0] === "保存失败");
+  assert.match(failure[1], /存储空间不够/);
+  assert.match(failure[1], /修改还在/);
 });
 
 test("F01 after a failed save, discard explicitly permits replacement and a retry saves the draft first", async () => {

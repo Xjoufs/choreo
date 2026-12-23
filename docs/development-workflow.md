@@ -48,6 +48,7 @@
 - `verify:workflow`：`typecheck` → `test`（编译并按通配路径跑全部测试，新测试自动包含）。
 - `verify:ios-input` 再加：`check:ios-native` → `expo config --type public` → `expo export --platform web`。
 - 分层、import 环、路由清单、禁用的 npm 包、没人用的导出由 `tests/architecture.test.mjs` 检查（为什么这样做见 [ADR 0001](adr/0001-layers-and-enforcement.md)）。
+- 识别管线每一步在真实素材上的输出由 `tests/pipelineSnapshot.test.ts` 和记下的指纹比（[ADR 0003](adr/0003-pipeline-snapshot.md)）。重构不该让它变；有意改规则时用 `UPDATE_PIPELINE_SNAPSHOT=1` 刷新，并在提交说明里写清哪一步变了。认人内核那一段只在有本机素材（`.tmp-tests/identity-port/fixtures`）的电脑上比。
 - 只想跑一部分时先 `npm.cmd run build:tests`，再用 `node --test` 指定文件（`.ts` 测试在 `.tmp-tests/build/tests/*.test.js`）；这不能代替上面的入口。
 - PR 和 `main` 推送由 `.github/workflows/ci.yml` 自动跑同样的检查。
 

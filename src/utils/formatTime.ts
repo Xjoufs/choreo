@@ -13,3 +13,16 @@ export function formatTime(seconds: number, options?: { padMinutes?: boolean }):
 export function formatTimeRange(startTime: number, endTime: number): string {
   return `${formatTime(startTime)}–${formatTime(endTime)}`;
 }
+
+export const roundToHundredths = (value: number) => Math.round(value * 100) / 100;
+
+/** 2:14 / 0:34.5：可以手改的时刻用的“分:秒”，保留到百分之一秒（formatTime 只到整秒）。 */
+export function clockLabel(seconds: number): string {
+  const safe = Number.isFinite(seconds) ? Math.max(0, roundToHundredths(seconds)) : 0;
+  const minutes = Math.floor(safe / 60);
+  const rest = safe - minutes * 60;
+  const whole = Math.min(59, Math.floor(rest));
+  const hundredths = Math.round((rest - whole) * 100);
+  const fraction = hundredths ? `.${String(hundredths).padStart(2, "0").replace(/0$/, "")}` : "";
+  return `${minutes}:${String(whole).padStart(2, "0")}${fraction}`;
+}

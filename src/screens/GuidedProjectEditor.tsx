@@ -1,4 +1,4 @@
-import { FORMATION_MIN_GAP } from "../state/ChoreographyContext";
+import { FORMATION_MIN_GAP, planAddedFormation } from "../utils/addFormation";
 import { planMomentSave, withFormationDancers, withMomentInserted, type SnapshotFailure } from "../cv/runCorrections";
 import { formatTime } from "../utils/formatTime";
 import { Feather } from "@expo/vector-icons";
@@ -32,7 +32,6 @@ import ProjectChangeDialog from "../components/workflow/ProjectChangeDialog";
 import { useVideoPicker } from "../hooks/useVideoPicker";
 import { useChoreography } from "../state/useChoreography";
 import { useEditorDispatch, useEditorStateRef } from "../state/useEditor";
-import type { Formation } from "../types/formation";
 import type { StagePoint } from "../types";
 import { withoutFormation } from "../cv/runCorrections";
 import { deriveGuidedProjectPhase } from "../workflow/guidedProjectFlow";
@@ -361,39 +360,33 @@ export default function GuidedProjectEditor() {
   const createManualFormation = () => {
     analysis.cancel();
     setIsPreparingVideo(false);
-    const existing = choreo.choreography.formations;
-    const videoTime = editorState.current.currentTime;
-    const formationId = `form-${Date.now()}`;
-    if (existing.length === 0) {
-      const formation: Formation = {
-        formationId, name: "队形 1", videoTime, dancers: [], isAIGenerated: false, isManuallyEdited: true,
-      };
-      choreoDispatch({ type: "ADD_FORMATION", payload: formation });
-      openFormation(formationId);
-      return;
-    }
-    // 已经有队形：新队形放在视频此刻，带上时间上最近的那个队形的全部舞者和站位（同一批人，改位置即可）。
-    const clash = existing.find((formation) => Math.abs(formation.videoTime - videoTime) < FORMATION_MIN_GAP);
-    if (clash) {
+    // 放在哪、叫什么由 planAddedFormation 定，和编辑器的「添加队形」是同一套：有视频加在视频此刻，
+    // 带上时间上最近那个队形的舞者和站位；没有视频（手工项目）接在末尾。
+    const plan = planAddedFormation({
+      formations: choreo.choreography.formations,
+      videoUri: choreo.videoInfo?.uri,
+      videoTime: editorState.current.currentTime,
+      videoDuration: choreo.videoInfo?.duration ?? choreo.videoMetadata?.duration,
+      formationId: `form-${Date.now()}`,
+    });
+    if (plan.kind === "clash") {
+      const clash = plan.clash;
       Alert.alert(tx("这个时刻已经有队形了"), tx("{0} 就在这个时刻。要改它请直接编辑；要另加一个，请先把视频拖到别的时刻。", displayFormationName(clash.name)), [
         { text: tx("知道了"), style: "cancel" },
         { text: tx("编辑这个队形"), onPress: () => openFormation(clash.formationId) },
       ]);
       return;
     }
-    const source = existing.reduce((best, formation) =>
-      Math.abs(formation.videoTime - videoTime) < Math.abs(best.videoTime - videoTime) ? formation : best);
-    const minutes = Math.floor(videoTime / 60);
-    const formation: Formation = {
-      formationId,
-      name: `新队形 ${minutes}:${String(Math.floor(videoTime - minutes * 60)).padStart(2, "0")}`,
-      videoTime,
-      dancers: source.dancers.map((dancer) => ({ ...dancer })),
-      isAIGenerated: false,
-      isManuallyEdited: true,
-    };
-    choreoDispatch({ type: "INSERT_FORMATION", payload: formation });
-    openFormation(formationId);
+    if (plan.kind === "out-of-range") {
+      Alert.alert(tx("这里加不了队形"), tx("视频当前的时刻不在视频范围内，请先把视频拖到要加队形的位置。"));
+      return;
+    }
+    if (plan.kind === "at-end") {
+      Alert.alert(tx("这里加不了队形"), tx("末尾已到视频终点，请先调早末尾队形的时间，再添加新时间点。"));
+      return;
+    }
+    choreoDispatch({ type: plan.placement === "insert" ? "INSERT_FORMATION" : "ADD_FORMATION", payload: plan.formation });
+    openFormation(plan.formation.formationId);
   };
 
   const relinkVideo = async () => {

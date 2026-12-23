@@ -138,14 +138,31 @@ test("对调先显示正在重算再动手，期间再点什么都不理，算�
   // 重算占住主线程时又点的那一下，这时才送到；按钮可能已经换成「此处补点名」。
   assert.deepEqual(await api().addNamingAt(7), { kind: "busy" });
   assert.equal(api().anchorNaming, null, "a late tap must not open the naming page");
+  assert.equal(api().lastSwap, null, "the outcome is not known while it is still being computed");
   await idle(api);
   assert.equal(api().busyText, null);
+  // 独立复查 2026-12-23：改错条在点下去的那一刻就读结果，读到的总是「0 个手动改过的」，没换成时也写着已对调。
+  // 结果要等算完才有，和「不忙了」同时到。
+  assert.deepEqual(api().lastSwap, { applied: true, keptManual: 0 });
   assert.equal(h.actions.length, sent + 1, "one swap only");
   assert.equal(h.state.autoAnalysis.identity.corrections.length, 1);
   assert.equal(api().canUndoSwap, true);
   assert.deepEqual(h.alerts, []);
   assert.equal(api().swapDancersFrom(3, 1, 1), false, "nothing to swap is still told at once");
   assert.equal(api().repairing, false);
+});
+
+test("对调算完才知道有几个手动改过的队形没动", async () => {
+  const { h, api, run } = open(adopted);
+  // 手动改过第二个队形（8–14 秒）：对调时它原样保留、标待确认，改错条要说「手动改过的 1 个队形没动」。
+  const edited = run.formations[1];
+  h.dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: edited.formationId,
+    dancers: edited.dancers.map((d) => ({ ...d, y: d.y + 5 })) } });
+  assert.equal(api().swapDancersFrom(7, 1, 2), true);
+  assert.equal(api().lastSwapKeptManual(), 0, "read at the tap, the old getter cannot know yet");
+  await idle(api);
+  assert.deepEqual(api().lastSwap, { applied: true, keptManual: 1 });
+  assert.deepEqual(h.alerts, []);
 });
 
 test("对调还没算就改了队形：不套上去，并说清楚", async () => {
@@ -157,6 +174,7 @@ test("对调还没算就改了队形：不套上去，并说清楚", async () =>
   await idle(api);
   assert.equal(h.state, edited);
   assert.match(h.alerts.at(-1).join(" "), /对调没有生效.*改了队形/);
+  assert.deepEqual(api().lastSwap, { applied: false, keptManual: 0 }, "the page is told that nothing was swapped");
 });
 
 /** 点名页上每个人点一下自己的框，确认。 */

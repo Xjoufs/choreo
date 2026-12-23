@@ -306,8 +306,7 @@
     "isInterruptionError",
     "nativeEngineDisplayName",
     "nextUnmarkedDancer",
-    "resolveEngineLabel",
-    "shouldKeepScreenOn"
+    "resolveEngineLabel"
   ],
   "src/hooks/useFormationRefit.ts": [
     "RefitKind"

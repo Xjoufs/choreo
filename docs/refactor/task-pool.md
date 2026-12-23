@@ -1,0 +1,88 @@
+# 架构整理：任务池
+
+2026-12-23 的 8 份审计和 4 条用户路径走查共约 130 条发现，逐条核实后的去向。每条的完整说明（涉及的文件、建议做法、核实意见）不放进仓库，在项目文件夹的 `architecture-refactor/audit-findings-full.json` 和 `user-journey-findings-full.json` 里，按下面括号里的编号查。
+
+状态：**已完成**的见 [progress.md](progress.md) 和提交记录，这里只列还没做的。
+
+## 一、等主人决定（不要自己动手）
+
+| 事 | 现状 | 建议 |
+| --- | --- | --- |
+| 项目进 iPhone 备份（KW-1） | 项目存在 AsyncStorage 里，默认不进 iCloud / 电脑备份，换手机后全部作品没有了 | 进备份 |
+| 识别或点名途中退出，项目没了（2026-12-23 盲审） | 只导入了视频的项目按老规则不入库（`tests/demoAndEmptyProject.test.mjs` 的 B3）；逐帧找人跑完、点名点到一半时仍被当成空项目 | 逐帧找人一完成就算有内容；点过的名落盘（analyse-4） |
+| 自动识别保留真实站位还是吸附到标准队形 | V 字被整理成两竖列，圆形被整理成方阵（盲审 5 人都撞到）；12-22 已有「保留真实站位、轻微整理」的方案在等批准 | 随队形质量主线定 |
+| 重新关联的视频长度不一样时要不要提醒（KW-6） | 不提醒，队形时间会对不上 | 提醒 |
+| 默认项目名怎么区分（KW-7） | 都叫同一个名字 | 带上日期或视频名 |
+| 编辑器「从此起对调编号」要不要连逐帧结果一起改（correct-5） | 只改卡片 | 一起改 |
+| 插入或删除队形后自动编号（auto-number-drift-on-insert） | 删除时重排，手动插入时不重排，时间条和卡片编号会错位 | 统一重排 |
+| 有认不出的人的卡片叫什么（unidentified-card-name） | 只有形状名，英文界面显示中文 | 也叫「队形 N」 |
+| 采用之后队形存两份（applied-run-second-copy） | 只有一份在用 | 去掉第二份，要迁移旧文件 |
+| 预览里的修改能不能撤销（preview-edit-action） | 不能 | 能 |
+| 「动没动」的门槛（moved-threshold-disagreement） | 舞台上用 4，卡片文字用 5 | 统一成一个 |
+| 「是不是蹲着」的量法（posture-ratio-two-measures） | 同一个 0.75 用在两种高度上 | 统一 |
+| 采样间隔的两种算法（sampling-step-two-definitions） | 切队形仍按帧间隔中位数估 | 用存下的采样率 |
+| 「圆形」预设其实是椭圆（circle-preset-is-an-ellipse） | 半径 25 × 35 | 改成圆 |
+| 打开 `.dance` 落在哪一页（dance-open-landing-page） | 三个入口落在不同页面 | 统一 |
+| 按钮和分段控件的统一样式、视频区的旧配色 | 归界面那条线提方案 | — |
+| 网页版「未能保存」对话框另有一份（web-save-dialog-twin） | 两份 | 合成一份 |
+| 点几次名由谁定（anchor-plan-policy） | 在 hook 里，回放工具另抄了一份 | 收进算法层 |
+| 只在电脑上用的 OSNet 外观特征代码（feature-path-out-of-app） | 约 700 行打进了 App | 搬到 `tools/` |
+| 没人用的评测工具和三个 tsconfig（dead-eval-tools-and-tsconfigs） | 文档提到的文件不在仓库里 | 删 |
+| 历史文档（docs/superpowers、迁移流水、design-qa.md） | 约 420 KB，上一轮整理曾删掉，已恢复 | 主人说删再删 |
+| 流程规则从 HTML 改成了 Markdown | `tools/research/funnel.ts` 还记着旧 HTML 的指纹 | 确认可以，或改回去 |
+| 认人内核的逐位对照测试在干净的克隆上全部跳过（identity-parity-skips-on-clean-clone） | 素材 77 MB，只在主人电脑上 | 放一小段进仓库，或接受 |
+| 记录 T-104 真机结果会让一条测试失败（t104-results-test-blocks-recording） | 测试要求结果文件为空 | 改测试 |
+| `ENGLISH_READY` 永远为真（english-ready-flag） | 分支和注释描述的是不存在的状态 | 删掉开关 |
+| `tools/research/funnel-formation*.ts` 引用了已删除的 `stableDancerSlots.ts` | 研究工具，约定不动 | 主人说修再修 |
+| `docs/product-status.md` | 写的仍是 T-104；12-20 起实际主线是队形质量 | 主人更新 |
+
+## 二、可以直接做（按用户感受到的程度排）
+
+用户直接感觉到的：
+
+1. **重开项目后重新识别，不用再等逐帧找人（analyse-3）。** 逐帧结果已经存在缓存目录里，但开始识别时不读。直接读有风险：模型更新后旧结果会被悄悄沿用，而原生返回的模型名不带版本。先让原生返回模型指纹（`pose-960.manifest.json` 的权重 SHA），缓存里记下它，对得上才用。要改 Swift。
+2. **有人每个时刻都被标成「看不见」（analyse-1）。** 现在全部点完才报错，几轮点名全丢。改成再点一个时刻，点不上才报错。
+3. **相册权限被拒之后（analyse-6）。** 提示怎么去设置里打开，回来后能继续。测试替身已经在 `tests/videoPickerAsyncCopy.test.mjs` 的思路里试过，正式修改没写。
+4. **分享进来的 `.dance` 只有一个入口（KW-4）；存下的逐帧数据有几种坏法会让打开崩溃（stored-frames-normaliser）。**
+5. **地面四角和识别用的画面尺寸可能不一致（盲审，只从代码看到）。** 四角按 `videoInfo` 的尺寸存，识别按解码后的尺寸算，`sourceSize` 存了没用。要先在真机上确认会不会出现。
+6. 小的：短视频提示会问两次；「换一个时刻」有时在没有可换的时候也能点（change-anchor-check-mismatch）；第一次点名时画镜子线会借到别的帧（mirror-line-own-frame-first-run）；补点名的第三种失败（correct-3）；保存失败后选「不保存继续」首页红条还在；「在视频此刻添加」复制的队形直接算已确认。
+
+结构上的（都不改行为，做之前先跑 `tests/pipelineSnapshot.test.ts`）：
+
+- **拆 `useAutoFormationAnalysis.ts`（1,627 行）。** 四步：认人输入的准备链收成一个对象（identity-session-ssot、identity-inputs-module）；一次识别的流程从 React 状态里分出来（run-controller-split）；点名页的编辑规则独立（naming-prompt-module、naming-readiness-rule）；「现在看的是新结果还是现有作品」只判断一处（review-target-and-corrections）。
+- **保存只留一条路。** 自动保存和手动保存是两份完整实现（one-draft-saver、save-transaction-single）；脏标记留一套（dirty-tracking-one-rule）；`projectStorage.ts`（1,013 行）拆成文件格式、规整、存取三块（project-file-codec、video-reference-codec）；示例项目第一次保存会换编号，三处界面当成换了项目（demo-fork-treated-as-project-switch）。
+- **「手工建一个队形」还有几处各写各的（new-formation-factory、formation-name-grammar、auto-formation-name-ssot）。** 今天已有 `src/utils/addFormation.ts`，其余几处迁过去，名字的写法和识别规则放在一起。
+- **「是不是真视频」。** `hasWatchableVideo` 已在 `src/utils/addFormation.ts`，另有 6 个文件自己判断 `mock://`（video-uri-and-frame-grab）；重新关联视频有两份（relink-video-single-flow）；进向导要设两个全局槽（wizard-entry-and-routes、wizard-entry-slot）；首页自己实现了一遍「安全地换项目」（project-open-flow）。
+- **问用户问题的五种写法收成一种（one-dialog-entry、web-confirm-branches、one-confirm-path）；** 错误能不能给用户看靠猜中文字符（user-facing-error-type）。
+- **翻译检查的漏洞（i18n-gate-hole-nested-args）和 116 条已经没有原文的英文（en-stale-keys）。**
+- **状态层：** 没人发的 action（reducer-dead-actions）、预览 / 已采用记了两遍（run-status-by-slot）、reducer 和算法各有一份队形修改（formation-edit-primitives）、类型整理（types-cleanup、native-pose-types-split）、镜像开关并进通用的视图开关（mirror-view-into-view-flags、project-view-flag-one-store）、存下的过渡没有校验（stored-transitions-two-rules）。
+- **原生边界：** 四个手写的模块加载器（single-native-loader、native-config-one-place）；Swift 行格式和 JS 解码没有契约测试（swift-js-contract-test）；模型版本写在两处（model-release-tag-ssot）。
+- **认人内核外围（不动冻结的数值）：** 产品合并层从内核入口文件里搬出来（extract-product-merge-layer）；同步和异步两份编排（one-identity-driver）；兼容用的重载（anchor-picker-compat-layer）；没人设的实验开关（identity-dead-knobs）。
+- **测试：** 手写的假 React 抄了约 11 份（one-fake-react-and-loader）；约 120 条断言匹配源码文字（source-regex-tests）；只有测试在用的正式代码（test-only-production-code，分层检查每次会列出清单）；中位数和分位数抄了好几份（numeric-helpers、quantile-median-copies、small-helpers-one-home）。
+
+## 三、等队形质量主线定了再做
+
+这些都在主线要改的文件里，现在动只会制造冲突：
+
+- `holdSegmentation.ts` 按通道拆开（hold-channels-split）。
+- 时间线和路线里重复的规则（timeline-move-duplication、timeline-trajectory-shared-rules）。
+- 舞台坐标的取整、限幅、单应矩阵准备（stage-coordinate-primitives）。
+- `runCorrections` 内部重复的规则（run-corrections-internal-rules）；`mergeSimilarNeighbours` 里没人读的选项（merge-options-dead）；为测试留着的旧代码（dead-legacy-removal 剩下的部分）。
+
+## 四、归界面那条线
+
+- 编辑器里走不到的旧布局和只有它在用的代码（delete-classic-editor-layout、dead-legacy-editor-mode、editor-unreachable-empty-state、`useFormationEditor.ts` 里 8 个没人调的函数），以及只测旧布局的约 20 条手势测试（gesture-tests-cover-dead-mode）。
+- 舞台的触摸处理从 1,594 行的 `FormationEditor.tsx` 里分出来（stage-gesture-engine-hook）；队形运算搬出 JSX（formation-edit-operations-to-domain）；`VideoPanel` 不该认识校准和复核（video-panel-overlay-slot）。
+- 颜色和字号不许写死的检查（token-enforcement），等页面迁完再加。
+- 播放 / 暂停的规则写了三遍（one-transport-rule）；走不到的过渡卡片（remove-transition-cards）；真视频加载时显示「示例视频」（demo-chip-on-real-video）；「此刻画面上是哪一帧」（frame-at-time-rule）；改名弹层（rename-sheet-uses-sheet-actions）；首页删除确认里的项目名没走显示函数（home-raw-project-title）。
+- 盲审：重开后点「去检查」视频和卡片对不上；检查页点了「原始站位」后切换条消失（界面线已在自己的分支上修）。
+- 独立复查（2026-12-23）：改错条在点下对调的那一刻就写「已对调」并读「手动改过的几个没动」，这时还没算，数字总是 0，没换成时也照写。hook 已经给出算完才更新的 `lastSwap`；改错条改用它之后，删掉 hook 里的旧读法 `lastSwapKeptManual`。
+- 独立复查：检查页不管在忙什么都写「正在按补点重新认人…」。hook 的 `busyText` 已经是对的句子，页面没有把它传给检查页。
+
+## 五、核实后决定不做
+
+| 事 | 为什么 |
+| --- | --- |
+| 测试里的造帧函数合成一个（ts-test-frame-builders） | 名字一样、含义不同（框宽、候选框有无、时间取整各不相同），合起来是一串开关，反而看不出每条测试喂了什么 |
+| 放置舞者时自动重算前后层（depth-layer-placement-rule） | 前 / 中 / 后按钮只在走不到的旧布局里，这个值现在没有人读；随旧布局一起处理，存盘字段保留 |
+| 把排序后的帧、参考身高、地面做成一个 `PoseTimeline` 对象（pose-timeline） | 要改 9 个文件的函数签名而输出不变，还会把三种不同的查找和两套帧混在一起 |
