@@ -8,8 +8,7 @@ const sourceRoot = process.env.CHOREO_SOURCE_ROOT ?? process.cwd();
 let harnessSource = readFileSync(path.join(sourceRoot, "tests/projectLifecycle.test.mjs"), "utf8")
   .replace('import test from "node:test";', 'const test = () => {};')
   .replace('createRequire(import.meta.url)', `createRequire(${JSON.stringify(pathToFileURL(path.join(sourceRoot, "package.json")).href)})`)
-  .replace('const filename = path.resolve(file);', `const filename = path.resolve(${JSON.stringify(sourceRoot)}, file);`)
-  .replace('load, actions, editorActions, alerts, routes, importJSON: "",', 'load, stubs, actions, editorActions, alerts, routes, importJSON: "",');
+  .replace('const filename = path.resolve(file);', `const filename = path.resolve(${JSON.stringify(sourceRoot)}, file);`);
 harnessSource += "\nexport { harness, projectState, editorState, formation, find, deferred, tick };\n";
 const { harness, projectState, editorState, formation, find, deferred, tick } = await import(`data:text/javascript;base64,${Buffer.from(harnessSource).toString("base64")}`);
 

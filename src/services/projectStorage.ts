@@ -7,7 +7,7 @@ import type { EditorState } from "../types";
 import type { Formation } from "../types/formation";
 import { getProjectDancerCount } from "../utils/formationLayout";
 import { normalizeNativePoseAnalysisResponse, normalizeReviewReasons, normalizeStoredCorrections, normalizeStoredMergeEvents } from "./storedAnalysisNormalization";
-import type { AutoFormationAnalysisRun, NativePoseEngine } from "../types/nativePose";
+import type { AutoFormationAnalysisRun, NativePoseEngine, NativePoseFrameDetection } from "../types/nativePose";
 import { isSafeProjectVideoMediaPath } from "./projectVideoReference";
 
 async function runOrphanVideoCleanup(referencedMediaPaths: Iterable<string>): Promise<string[]> {
@@ -411,10 +411,22 @@ const LEGACY_EDITOR_FIELDS = {
   solo: false,
 };
 
+/** 文件里「逐帧数据」这一格放什么：真正的帧（补好帧号），或者拼文本时用的占位记号。 */
+type FramesWriter = (frames: NativePoseFrameDetection[], fps: number | null) => NativePoseFrameDetection[];
+
 export function stateToProjectFile(
   state: ProjectDraft,
   editor: EditorState,
   options: ProjectSerializationOptions = {},
+): DanceProjectFile {
+  return buildProjectFile(state, editor, options, framesWithExplicitIndices);
+}
+
+function buildProjectFile(
+  state: ProjectDraft,
+  editor: EditorState,
+  options: ProjectSerializationOptions,
+  writeFrames: FramesWriter,
 ): DanceProjectFile {
   const now = new Date().toISOString();
   const { choreography, videoInfo, calibration, autoAnalysis, formationTransitions } = state;
@@ -473,8 +485,9 @@ export function stateToProjectFile(
     autoAnalysis: serializeAutoAnalysis(
       autoAnalysis?.applicationStatus === "preview" ? null : autoAnalysis,
       options.portable === true,
+      writeFrames,
     ),
-    analysisPreview: serializeAutoAnalysis(analysisPreview, options.portable === true),
+    analysisPreview: serializeAutoAnalysis(analysisPreview, options.portable === true, writeFrames),
     reviewSource: state.reviewSource === "current" || !analysisPreview ? "current" : "preview",
     formationTransitions: formationTransitions ?? [],
     editor: {
@@ -485,6 +498,96 @@ export function stateToProjectFile(
   };
 }
 
+/**
+ * 逐帧数据的 JSON 文本，按帧数组本身记住。存档里 99% 是这一段，而改队形、改名、挪人都不换这个数组：
+ * 一份帧数组只序列化一次，之后每次保存直接拼进去，普通修改的保存只花几毫秒。
+ * 帧数组被丢掉（换项目、重新识别）时文本跟着回收。
+ */
+const framesJsonByArray = new WeakMap<object, { fps: number | null; json: string }>();
+
+/** 一份存档：json 是写盘的全文；outline 是同一份内容去掉逐帧数据后的独立副本（列表摘要从它取，不再碰调用方的对象）。 */
+interface ProjectRecord {
+  json: string;
+  outline: DanceProjectFile;
+}
+
+function serializeProjectFile(
+  state: ProjectDraft,
+  editor: EditorState,
+  options: ProjectSerializationOptions,
+): { json: string; outlineJson: string; slots: string[] } {
+  const nonce = `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
+  const slots: Array<{ token: string; json: string }> = [];
+  const file = buildProjectFile(state, editor, options, (frames, fps) => {
+    let cached = framesJsonByArray.get(frames);
+    if (!cached || cached.fps !== fps) {
+      cached = { fps, json: JSON.stringify(framesWithExplicitIndices(frames, fps)) };
+      framesJsonByArray.set(frames, cached);
+    }
+    const token = `choreo-frames:${nonce}:${slots.length}`;
+    slots.push({ token, json: cached.json });
+    return token as unknown as NativePoseFrameDetection[];
+  });
+  // 先把去帧的小文件序列化（帧的位置是带引号的记号），再把记住的帧文本拼到记号的位置上：
+  // 结果和整份直接 JSON.stringify 逐字节相同。
+  const outlineJson = JSON.stringify(file);
+  const parts: string[] = [];
+  let from = 0;
+  for (const slot of slots) {
+    const quoted = `"${slot.token}"`;
+    const at = outlineJson.indexOf(quoted, from);
+    // 记号必须按顺序各出现一次；不是这样（项目内容里恰好有同样的字）就老老实实整份序列化。
+    if (at < 0 || outlineJson.indexOf(quoted, at + quoted.length) >= 0) {
+      const json = JSON.stringify(stateToProjectFile(state, editor, options));
+      return { json, outlineJson: json, slots: [] };
+    }
+    parts.push(outlineJson.slice(from, at), slot.json);
+    from = at + quoted.length;
+  }
+  parts.push(outlineJson.slice(from));
+  return { json: parts.join(""), outlineJson, slots: slots.map((slot) => slot.token) };
+}
+
+/** 调用当时的项目内容定稿成一份存档：全程只序列化一次，之后调用方再改 state 也不影响它。 */
+export function serializeProjectRecord(
+  state: ProjectDraft,
+  editor: EditorState,
+  options: ProjectSerializationOptions = {},
+): ProjectRecord {
+  const { json, outlineJson, slots } = serializeProjectFile(state, editor, options);
+  const outline = JSON.parse(outlineJson) as DanceProjectFile;
+  for (const analysis of [outline.autoAnalysis, outline.analysisPreview]) {
+    if (analysis && slots.includes(analysis.frames as unknown as string)) analysis.frames = [];
+  }
+  return { json, outline };
+}
+
+/** 本 App 写的存档开头固定是这三个字段：创建时间不用解析整份存档就能读、能换。 */
+const RECORD_HEAD = /^(\{"version":"[^"\\]*","appVersion":"[^"\\]*","createdAt":)"([^"\\]*)"/;
+const RECORD_HEAD_SCAN = 256;
+
+/** 存档原文里的创建时间；读不出来返回 undefined。开头不是本 App 的写法才整份解析。 */
+function readStoredCreatedAt(json: string): unknown {
+  const head = json.slice(0, RECORD_HEAD_SCAN).match(RECORD_HEAD);
+  if (head) return head[2];
+  try {
+    return (JSON.parse(json) as { createdAt?: unknown } | null)?.createdAt ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** 把存档全文里的创建时间换成 createdAt（同一个作品反复保存，创建时间以第一次存下的为准）。 */
+function recordJsonWithCreatedAt(json: string, createdAt: unknown): string {
+  const head = json.slice(0, RECORD_HEAD_SCAN).match(RECORD_HEAD);
+  if (!head) {
+    const file = JSON.parse(json) as { createdAt?: unknown };
+    file.createdAt = createdAt;
+    return JSON.stringify(file);
+  }
+  return head[2] === createdAt ? json : head[1] + JSON.stringify(createdAt) + json.slice(head[0].length);
+}
+
 export function exportProjectJSON(
   state: ProjectDraft,
   editor: EditorState,
@@ -492,37 +595,50 @@ export function exportProjectJSON(
   return JSON.stringify(stateToProjectFile(state, editor, { portable: true }), null, 2);
 }
 
+/** 有效的导出帧率（优先 sampleFps）；不可用返回 null。 */
+function explicitFps(analysis: AutoFormationAnalysisRun): number | null {
+  const fps = Number.isFinite(analysis.sampleFps) && analysis.sampleFps > 0
+    ? analysis.sampleFps
+    : analysis.fps;
+  return typeof fps === "number" && Number.isFinite(fps) && fps > 0 ? fps : null;
+}
+
+const framesWithExplicitIndices: FramesWriter = (frames, fps) => fps === null
+  ? frames
+  : frames.map((frame) => {
+      if (Number.isFinite(frame.frameIndex)) return frame;
+      // 时间戳不是有限数时不写，避免序列化出 null 帧号。
+      if (!Number.isFinite(frame.timestamp)) return frame;
+      return { ...frame, frameIndex: Math.round(frame.timestamp * fps) };
+    });
+
+function analysisWithFrames(
+  analysis: AutoFormationAnalysisRun,
+  writeFrames: FramesWriter,
+): AutoFormationAnalysisRun {
+  const fps = explicitFps(analysis);
+  const frames = Array.isArray(analysis.frames) ? writeFrames(analysis.frames, fps) : analysis.frames;
+  // fps 不可用时两个字段都不写：缺字段由研究侧按设计报错，绝不用数组下标冒充帧号。
+  if (fps === null) return frames === analysis.frames ? analysis : { ...analysis, frames };
+  return { ...analysis, fps, frames };
+}
+
 /** 导出时补每帧 `frameIndex` 与顶层 `fps`（T1-4 一致性实验要求，研究侧 `convert_iphone_export()` 直接读这两个字段）。 */
 export function withExplicitFrameIndices(
   analysis: AutoFormationAnalysisRun,
 ): AutoFormationAnalysisRun {
-  const fps = Number.isFinite(analysis.sampleFps) && analysis.sampleFps > 0
-    ? analysis.sampleFps
-    : analysis.fps;
-  const validFps = typeof fps === "number" && Number.isFinite(fps) && fps > 0;
-  // fps 不可用时两个字段都不写：缺字段由研究侧按设计报错，绝不用数组下标冒充帧号。
-  if (!validFps) {
-    return analysis;
-  }
-  const frames = Array.isArray(analysis.frames)
-    ? analysis.frames.map((frame) => {
-        if (Number.isFinite(frame.frameIndex)) return frame;
-        // 时间戳不是有限数时不写，避免序列化出 null 帧号。
-        if (!Number.isFinite(frame.timestamp)) return frame;
-        return { ...frame, frameIndex: Math.round(frame.timestamp * fps) };
-      })
-    : analysis.frames;
-  return { ...analysis, fps, frames };
+  return analysisWithFrames(analysis, framesWithExplicitIndices);
 }
 
 function serializeAutoAnalysis(
   analysis: AutoFormationAnalysisRun | null,
   portable: boolean,
+  writeFrames: FramesWriter,
 ): AutoFormationAnalysisRun | null {
   if (!analysis) {
     return null;
   }
-  const withIndices = withExplicitFrameIndices(analysis);
+  const withIndices = analysisWithFrames(analysis, writeFrames);
   if (!portable || !withIndices.nativeDiagnostics) {
     return withIndices;
   }
@@ -780,27 +896,22 @@ export async function saveProject(
   editor: EditorState,
 ): Promise<string> {
   const id = state.projectId;
-  // Freeze nested editor/formation data before hydration or another write can yield.
-  const snapshot = JSON.stringify(stateToProjectFile(state, editor));
+  // 调用当时就定稿（唯一一次序列化）：之后排队、读盘期间调用方再改 state 也不影响这次保存。
+  const record = serializeProjectRecord(state, editor);
   return enqueueWrite(async () => {
     await hydrateStore();
-    const projectFile = JSON.parse(snapshot) as DanceProjectFile;
+    const projectFile = record.outline;
     const previousEntry = projectIndex.find((project) => project.id === id);
     const previousMediaPath = previousEntry?.mediaPath ?? null;
 
+    // 旧存档只留原文：索引写失败时原样放回去，创建时间从它的开头读，不解析。
     const existingRaw = activeMode === "v1"
       ? (legacyRecords.get(id) ?? null)
       : await AsyncStorage.getItem(projectRecordKey(id));
-    if (existingRaw) {
-      try {
-        const previous = JSON.parse(existingRaw) as DanceProjectFile;
-        projectFile.createdAt = previous.createdAt ?? projectFile.createdAt;
-      } catch {
-        // Previous record was unreadable; keep current createdAt.
-      }
-    }
-
-    const finalJson = JSON.stringify(projectFile);
+    const storedCreatedAt = existingRaw ? readStoredCreatedAt(existingRaw) : undefined;
+    const finalJson = storedCreatedAt === undefined
+      ? record.json
+      : recordJsonWithCreatedAt(record.json, storedCreatedAt);
     const indexEntry = buildIndexEntryFromFile(id, projectFile);
     const nextEntries = [indexEntry, ...projectIndex.filter((project) => project.id !== id)];
 
