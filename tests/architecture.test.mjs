@@ -1,4 +1,4 @@
-// 架构守门：文件级 import 环、目录分层、npm 依赖边界、没人用的导出。解析在 tests/support/importGraph.mjs。
+// 架构守门：文件级 import 环、目录分层、npm 依赖边界、路由清单、没人用的导出。解析在 tests/support/importGraph.mjs。
 // 规则写在下面的 LAYERS；已有的违例逐条列在 KNOWN_VIOLATIONS 和 knownUnusedExports.json 里：
 // 新增一条会失败，修掉一条却没从名单里删也会失败，所以名单只会变短。
 import assert from "node:assert/strict";
@@ -108,6 +108,40 @@ test("every relative import resolves to a source file", () => {
   // 解析不到的边会让上面两条检查漏掉它；目前 src / app 也不从源码里 require 图片等资源。
   const unresolved = [...appModules].flatMap(([file, { imports }]) => imports.filter(({ asset }) => asset).map(({ asset }) => `${file} -> ${asset}`));
   assert.deepEqual(unresolved, []);
+});
+
+/** 产品边界：路由逐个列出，新加一页要先改这里；这些包各有替代，不许装回来。 */
+const ROUTES = [
+  "app/+native-intent.ts",
+  "app/_layout.tsx",
+  "app/editor.tsx",
+  "app/formation-sync.tsx",
+  "app/formation/[formationId].tsx",
+  "app/index.tsx",
+  "app/settings.tsx",
+];
+const BANNED_PACKAGES = {
+  "expo-av": "视频播放只用 expo-video",
+  "@mediapipe/tasks-vision": "识别只走原生 Core ML / Vision",
+  "react-native-webview": "识别和播放都不经过网页",
+  "choreo-video-focus": "已并入 choreo-pose 和 expo-video",
+};
+const VIDEO_ADAPTER = "src/components/video/VideoPlayer.tsx";
+
+test("app holds exactly the known routes", () => {
+  assert.deepEqual([...appModules.keys()].filter((file) => file.startsWith("app/")).sort(), ROUTES);
+});
+
+test("banned packages are neither installed nor imported, and only the player adapter uses expo-video", () => {
+  const { dependencies, devDependencies } = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8"));
+  const { packages: locked } = JSON.parse(readFileSync(path.join(ROOT, "package-lock.json"), "utf8"));
+  const importersOf = (name) => [...appModules].filter(([, { imports }]) => imports.some(({ pkg }) => pkg === name)).map(([file]) => file);
+  const isLocked = (name) => Object.keys(locked).some((key) => key === `modules/${name}` || key.endsWith(`node_modules/${name}`));
+  for (const [name, reason] of Object.entries(BANNED_PACKAGES)) {
+    assert.ok(!(name in dependencies) && !(name in devDependencies) && !isLocked(name), `${name} 不许安装：${reason}`);
+    assert.deepEqual(importersOf(name), [], `${name} 不许引用：${reason}`);
+  }
+  assert.deepEqual(importersOf("expo-video"), [VIDEO_ADAPTER], "播放器只有一个，都经过它");
 });
 
 test("every export of src is used by another file", (t) => {

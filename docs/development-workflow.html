@@ -182,7 +182,7 @@ node --test tests/verificationRunner.test.mjs</code></pre>
       <h3><code>verify:workflow</code> 的固定顺序</h3>
       <ol>
         <li><code>typecheck</code> — TypeScript 类型检查。</li>
-        <li><code>test</code> — 编译并运行全部测试（<code>tests/*.test.ts</code> 与 <code>tests/*.test.mjs</code>，按通配路径取文件，新测试自动包含），再跑产品边界与视频播放边界检查。</li>
+        <li><code>test</code> — 编译并运行全部测试（<code>tests/*.test.ts</code> 与 <code>tests/*.test.mjs</code>，按通配路径取文件，新测试自动包含）。</li>
       </ol>
       <h3><code>verify:ios-input</code> 追加的固定顺序</h3>
       <ol start="3">
@@ -190,8 +190,8 @@ node --test tests/verificationRunner.test.mjs</code></pre>
         <li><code>expo config --type public</code></li>
         <li><code>expo export --platform web --output-dir .tmp-tests/verification/web-export</code></li>
       </ol>
-      <p>开发中只想跑一部分时，先 <code>npm.cmd run build:tests</code>，再用 <code>node --test</code> 指定文件（<code>.ts</code> 测试在 <code>.tmp-tests/build/tests/*.test.js</code>）；这不能代替上面的入口。PR 和 <code>main</code> 推送由 <code>.github/workflows/ci.yml</code> 自动跑类型检查、边界检查和分片后的全部测试。</p>
-      <p>目录分层、import 环和没人用的导出由 <code>tests/architecture.test.mjs</code> 检查：分层表在文件顶部，已有违例的名单只能变短。</p>
+      <p>开发中只想跑一部分时，先 <code>npm.cmd run build:tests</code>，再用 <code>node --test</code> 指定文件（<code>.ts</code> 测试在 <code>.tmp-tests/build/tests/*.test.js</code>）；这不能代替上面的入口。PR 和 <code>main</code> 推送由 <code>.github/workflows/ci.yml</code> 自动跑类型检查、iOS 输入检查和分片后的全部测试。</p>
+      <p>目录分层、import 环、路由清单、禁用的 npm 包和没人用的导出由 <code>tests/architecture.test.mjs</code> 检查：分层表在文件顶部，已有违例的名单只能变短。</p>
       <p class="small">执行器通过本地 Expo CLI 执行最后两步，不安装新依赖。现有结构检查仍保留为补充门禁；它们不能代替第 2 步的行为复现。自动化通过的含义仅限每个检查实际执行的层级。</p>
     </section>
 
