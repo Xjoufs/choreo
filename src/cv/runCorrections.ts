@@ -390,8 +390,7 @@ export function withRenumberedReason(formation: Formation, dancerIds: number[], 
 }
 
 /**
- * 采用后、作品里有手动改过的队形时改号（主人 2026-11-30：「点两个人对调，但并没有对调」）。
- * 以前这种情况只交换已有队形里两人的站位、逐帧编号不动，视频上的编号圆点一个都不变。现在：
+ * 在已经采用的结果上改号（主人 2026-11-30：「点两个人对调，但并没有对调」）：
  * - 逐帧编号照样从 time 起对调（视频上马上看得到），time 之后没手动改过的队形按新编号重算；
  * - 手动改过（或用户自己加的）队形不重算、原样保留；其中有这两个人的标「编号改过」待确认；
  * - time 之前的队形一律不动。
@@ -633,21 +632,6 @@ export function identityDoubtEvents(
     if (latest) picked.set(latest.time, { time: latest.time, dancers: [...latest.dancers] });
   }
   return Array.from(picked.values()).sort((x, y) => x.time - y.time);
-}
-
-/**
- * 采用之后还能不能对调编号：采用的是身份识别的结果，作品里的队形还是它生成的那些、一个都没手动改过。
- * 手动改过以后再对调会把改动冲掉，所以不允许。
- */
-export function canSwapAppliedAnalysis(state: {
-  autoAnalysis: AutoFormationAnalysisRun | null;
-  choreography: { formations: Formation[] };
-}): boolean {
-  const applied = state.autoAnalysis;
-  if (!applied?.identity || !applied.targetPoints || applied.applicationStatus !== "applied") return false;
-  const ids = new Set(applied.formations.map((formation) => formation.formationId));
-  return state.choreography.formations.length > 0 && state.choreography.formations.length === ids.size &&
-    state.choreography.formations.every((formation) => ids.has(formation.formationId) && !formation.isManuallyEdited);
 }
 
 const sameTime = (a: number, b: number) => Math.abs(a - b) < 0.02;

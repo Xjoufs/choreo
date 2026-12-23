@@ -537,7 +537,7 @@ test("one formation interrupted by a one-second wobble is one formation, not two
 });
 
 // ---- 2026-11-13：对调后保留确认与删除；采用后删队形清干净；采用后还能不能对调 ----
-import { canSwapAppliedAnalysis, withoutFormation } from "../src/cv/runCorrections";
+import { withoutFormation } from "../src/cv/runCorrections";
 import { choreographyReducer, initialChoreographyState, type ChoreographyState } from "../src/state/ChoreographyContext";
 
 function twoFormationRun() {
@@ -581,17 +581,12 @@ test("deleting an adopted formation also removes its transitions, and renumbers 
     formationTransitions: run.formationTransitions.map((transition) => ({ ...transition, needsReview: true })),
   };
   assert.equal(adopted.formationTransitions.length, 1);
-  assert.equal(canSwapAppliedAnalysis(adopted), true);
   const next = choreographyReducer(adopted, { type: "DELETE_FORMATION", payload: run.formations[0].formationId });
   // 2026-11-30 改（原「队形 1 · 2-1-2」）：剩下的是歪的 2-1-2，判不出标准队形 → 自由队形；重排编号照旧。
   assert.deepEqual(next.choreography.formations.map((formation) => formation.name), ["队形 1 · 自由队形"]);
   assert.equal(next.formationTransitions.length, 0, "no transition is left pointing at a formation that is gone");
   assert.equal(next.autoAnalysis?.formations.length, 1);
   assert.equal(choreographyReducer(next, { type: "UNDO_FORMATION_EDIT" }).formationTransitions.length, 1, "undo brings all of it back");
-
-  const edited = { ...adopted, choreography: { ...adopted.choreography,
-    formations: adopted.choreography.formations.map((formation, index) => index ? formation : { ...formation, isManuallyEdited: true }) } };
-  assert.equal(canSwapAppliedAnalysis(edited), false, "after a manual edit a whole-run swap would overwrite it");
 });
 
 // ---- 2026-11-13：点歪了当场提示；覆盖数字怎么说；报错说中文 ----

@@ -22,7 +22,7 @@ import { buildAnchoredAnalysisRun } from "../cv/identityAnalysis";
 import { toIdentityFrames } from "../cv/identityFrames";
 import { detectionCacheKey, loadDetectionCache, saveDetectionCache } from "../services/detectionCache";
 import { deriveIdentityHints, deriveIdentityPrecheckTier, IDENTITY_HINT_TEXT, isShortVideo, type IdentityPrecheckTier, describeIdentityCoverage, describeStagePositions, EXTRA_NAMING_COVERAGE } from "../cv/precheckVerdict";
-import { rebuildWithSwap, swapInFormation, canSwapAppliedAnalysis, correctAppliedKeepingEdits, mergeRebuiltKeepingEdits, withDancerLooks, withoutRemovedSpans, correctionsAsClicks, withMergeEvents, nextConfirmationTime } from "../cv/runCorrections";
+import { rebuildWithSwap, swapInFormation, correctAppliedKeepingEdits, mergeRebuiltKeepingEdits, withDancerLooks, withoutRemovedSpans, correctionsAsClicks, withMergeEvents, nextConfirmationTime } from "../cv/runCorrections";
 import { getConfiguredNativePoseEngine } from "../native/ChoreoPose";
 import { setKeepScreenOn } from "../native/idleTimer";
 import { MAX_EXPECTED_PEOPLE } from "../cv/stableDancerSlots";
@@ -331,16 +331,13 @@ function decorated(boxes: NativePoseBBox[], gray: NativePoseBBox[]) {
 
 /** 这一步对调 / 补点名还能不能撤：之后作品又被改过（存此刻、确认、编辑），或结果已经换掉，就不能了。 */
 function swapUndoStillApplies(
-  last: { kind: "preview" | "applied" | "direct"; after: AutoFormationAnalysisRun; past?: number } | undefined,
+  last: { source: "preview" | "current"; after: AutoFormationAnalysisRun; past?: number } | undefined,
   current: { formationEditHistoryPast: unknown[]; autoAnalysis: AutoFormationAnalysisRun | null; analysisPreview: AutoFormationAnalysisRun | null },
 ): boolean {
   if (!last) return false;
-  if (last.kind === "preview") return current.analysisPreview === last.after;
+  if (last.source === "preview") return current.analysisPreview === last.after;
   if (last.past !== undefined && current.formationEditHistoryPast.length !== last.past) return false;
-  if (current.autoAnalysis?.identity !== last.after.identity) return false;
-  // 和 undoSwap 的 applied 分支同口径（审查 2026-12-01 建议 7）。
-  return last.kind !== "applied" || (current.autoAnalysis?.processedAt === last.after.processedAt &&
-    current.autoAnalysis?.identity?.corrections.length === last.after.identity?.corrections.length);
+  return current.autoAnalysis?.identity === last.after.identity;
 }
 
 export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
@@ -1240,7 +1237,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   const [repairing, setRepairing] = useState(false);
   const lastSwapKeptManual = useCallback(() => lastSwapKeptManualRef.current, []);
   /** past：改完后作品编辑历史的长度；之后又有别的修改（确认、存此刻、编辑……）就不能再用这条撤销（审查 41-4）。 */
-  const swapUndoRef = useRef<Array<{ kind: "preview" | "applied" | "direct"; before: AutoFormationAnalysisRun; after: AutoFormationAnalysisRun; past?: number }>>([]);
+  const swapUndoRef = useRef<Array<{ source: "preview" | "current"; before: AutoFormationAnalysisRun; after: AutoFormationAnalysisRun; past?: number }>>([]);
   const pastAfterEdit = () => latestState.current.formationEditHistoryPast.length + 1;
   const [swapUndoCount, setSwapUndoCount] = useState(0);
   /** endTime：对调的终点（不含）；不给 = 换到结尾（修串号第 3 步）。 */
@@ -1251,35 +1248,20 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       const rebuilt = rebuildWithSwap(preview, current.calibration, time, a, b, { endTime });
       if (rebuilt === preview) return false;
       dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: rebuilt });
-      swapUndoRef.current = [...swapUndoRef.current, { kind: "preview", before: preview, after: rebuilt }];
+      swapUndoRef.current = [...swapUndoRef.current, { source: "preview", before: preview, after: rebuilt }];
       setSwapUndoCount(swapUndoRef.current.length);
       return true;
     }
-    // 已经采用：没手动改过队形时，在采用的结果上对调并整体换掉作品里的队形（可在编辑页撤销）。
+    // 已经采用：逐帧编号从 time 起对调（视频上马上看得到），没手动改过的队形按新编号重算，
+    // 手动改过的队形原样保留并标「编号改过」（主人 2026-11-30）。等着看的「新识别的」结果不受影响。
     const applied = current.autoAnalysis;
     if (!applied?.identity || applied.applicationStatus !== "applied") return false;
-    if (!canSwapAppliedAnalysis(current)) {
-      // 手动改过：逐帧编号照样对调（视频上马上看得到），没手动改过的队形按新编号重算，
-      // 手动改过的队形原样保留并标「编号改过」（主人 2026-11-30：以前只换已有队形，视频上什么都不变）。
-      const outcome = correctAppliedKeepingEdits(applied, current.calibration,
-        { formations: current.choreography.formations, transitions: current.formationTransitions }, time, a, b, undefined, { endTime });
-      if (!outcome) return false;
-      lastSwapKeptManualRef.current = outcome.keptManual;
-      dispatch({ type: "APPLY_IDENTITY_CORRECTION", payload: outcome });
-      swapUndoRef.current = [...swapUndoRef.current, { kind: "direct", before: applied, after: outcome.analysis, past: pastAfterEdit() }];
-      setSwapUndoCount(swapUndoRef.current.length);
-      return true;
-    }
-    lastSwapKeptManualRef.current = 0;
-    const rebuiltRaw = rebuildWithSwap(applied, current.calibration, time, a, b, {
-      current: { formations: current.choreography.formations, transitions: current.formationTransitions },
-      endTime,
-    });
-    if (rebuiltRaw === applied) return false;
-    // 舞者的名字和颜色跟着人走，重建的队形要带上（审查 41-5）。
-    const rebuilt = { ...rebuiltRaw, formations: withDancerLooks(rebuiltRaw.formations, current.choreography.formations) };
-    dispatch({ type: "APPLY_AUTO_FORMATION_ANALYSIS", payload: rebuilt, replaceExisting: true, sourceRevision: current.sourceRevision });
-    swapUndoRef.current = [...swapUndoRef.current, { kind: "applied", before: applied, after: rebuilt, past: pastAfterEdit() }];
+    const outcome = correctAppliedKeepingEdits(applied, current.calibration,
+      { formations: current.choreography.formations, transitions: current.formationTransitions }, time, a, b, undefined, { endTime });
+    if (!outcome) return false;
+    lastSwapKeptManualRef.current = outcome.keptManual;
+    dispatch({ type: "APPLY_IDENTITY_CORRECTION", payload: outcome });
+    swapUndoRef.current = [...swapUndoRef.current, { source: "current", before: applied, after: outcome.analysis, past: pastAfterEdit() }];
     setSwapUndoCount(swapUndoRef.current.length);
     return true;
   }, [dispatch]);
@@ -1291,7 +1273,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       const swapped = swapInFormation(preview, formationId, a, b);
       if (swapped === preview) return false;
       dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: swapped });
-      swapUndoRef.current = [...swapUndoRef.current, { kind: "preview", before: preview, after: swapped }];
+      swapUndoRef.current = [...swapUndoRef.current, { source: "preview", before: preview, after: swapped }];
       setSwapUndoCount(swapUndoRef.current.length);
       return true;
     }
@@ -1305,7 +1287,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       formation.videoTime, a, b, { formationId });
     if (!outcome) return false;
     dispatch({ type: "APPLY_IDENTITY_CORRECTION", payload: outcome });
-    swapUndoRef.current = [...swapUndoRef.current, { kind: "direct", before: applied, after: outcome.analysis, past: pastAfterEdit() }];
+    swapUndoRef.current = [...swapUndoRef.current, { source: "current", before: applied, after: outcome.analysis, past: pastAfterEdit() }];
     setSwapUndoCount(swapUndoRef.current.length);
     return true;
   }, [dispatch]);
@@ -1317,18 +1299,8 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     swapUndoRef.current = swapUndoRef.current.slice(0, -1);
     setSwapUndoCount(swapUndoRef.current.length);
     if (!swapUndoStillApplies(last, current)) return false;
-    if (last.kind === "direct") {
-      dispatch({ type: "UNDO_FORMATION_EDIT" });
-      return true;
-    }
-    if (last.kind === "preview") {
-      if (current.analysisPreview !== last.after) return false;
-      dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: last.before });
-      return true;
-    }
-    if (current.autoAnalysis?.processedAt !== last.after.processedAt ||
-      current.autoAnalysis?.identity?.corrections.length !== last.after.identity?.corrections.length) return false;
-    dispatch({ type: "UNDO_FORMATION_EDIT" });
+    dispatch(last.source === "preview"
+      ? { type: "SET_AUTO_FORMATION_ANALYSIS", payload: last.before } : { type: "UNDO_FORMATION_EDIT" });
     return true;
   }, [dispatch]);
 
@@ -1487,7 +1459,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       const next: AutoFormationAnalysisRun = { ...merged.analysis, formations: merged.formations,
         formationTransitions: merged.transitions, applicationStatus: "preview" };
       dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: next });
-      swapUndoRef.current = [...swapUndoRef.current, { kind: "preview", before: preview, after: next }];
+      swapUndoRef.current = [...swapUndoRef.current, { source: "preview", before: preview, after: next }];
       setSwapUndoCount(swapUndoRef.current.length);
       return { kind: "done", ...(mirrorOnly ? {removedMarks} : {}), time: at, moved: Math.abs(at - time) > 0.05, keptManual: merged.keptManual };
     }
@@ -1496,7 +1468,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     const outcome = mergeRebuiltKeepingEdits(applied, withSpans,
       { formations: latest.choreography.formations, transitions: latest.formationTransitions }, 0, true, mirrorOnly || line !== identityMeta.mirrorExclusion && !!(line || identityMeta.mirrorExclusion));
     dispatch({ type: "APPLY_IDENTITY_CORRECTION", payload: outcome });
-    swapUndoRef.current = [...swapUndoRef.current, { kind: "direct", before: applied, after: outcome.analysis, past: pastAfterEdit() }];
+    swapUndoRef.current = [...swapUndoRef.current, { source: "current", before: applied, after: outcome.analysis, past: pastAfterEdit() }];
     setSwapUndoCount(swapUndoRef.current.length);
     lastSwapKeptManualRef.current = outcome.keptManual;
     return { kind: "done", ...(mirrorOnly ? {removedMarks} : {}), time: at, moved: Math.abs(at - time) > 0.05, keptManual: outcome.keptManual };
