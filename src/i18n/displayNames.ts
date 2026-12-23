@@ -30,6 +30,8 @@ const SHAPES_EN: Record<string, string> = {
   "前窄后宽": "narrow front, wide back",
   "前排偏左": "front row to the left",
   "前排偏右": "front row to the right",
+  "中排偏左": "middle row to the left",
+  "中排偏右": "middle row to the right",
 };
 
 function shapeInEnglish(shape: string): string {
