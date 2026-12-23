@@ -49,6 +49,7 @@ test("a matching analyzed box produces one normalized label", () => {
       normalizedX: 0.5,
       normalizedY: 0.2,
       normalizedFootY: 0.8,
+      normalizedHalfWidth: 0.1,
     }],
   );
 });
@@ -141,6 +142,28 @@ test("a front dancer's tag stays on the front dancer when someone stands right b
   assert.ok(frontTag.top + REVIEW_TAG_SIZE <= rect.renderedH);
   assert.ok(backTag.top >= backBody.bottom, "back tag sits at the back dancer's own feet");
   assert.ok(backTag.top + REVIEW_TAG_SIZE <= frontTag.top, "the two tags do not overlap");
+});
+
+// 2026-12-23 盲审：后排的人脚被前排挡住时，脚下的牌子正好压在前排的人胸口，看起来像认错了人。
+test("a back dancer hidden behind the front row gets the tag above their own head; the front row keeps theirs at the feet", () => {
+  const rect = { renderedW: 390, renderedH: 220, offsetX: 0, offsetY: 0 };
+  const front = { normalizedX: 0.5, normalizedY: 0.4, normalizedFootY: 0.9, normalizedHalfWidth: 0.06 };
+  const back = { normalizedX: 0.52, normalizedY: 0.2, normalizedFootY: 0.62, normalizedHalfWidth: 0.05 };
+  const [frontTag, backTag] = reviewTagPositions([front, back], rect);
+  assert.ok(frontTag.top >= front.normalizedFootY * rect.renderedH, "front tag under the front dancer's feet");
+  assert.ok(backTag.top + REVIEW_TAG_SIZE <= back.normalizedY * rect.renderedH, "back tag above the back dancer's head");
+  assert.ok(backTag.top >= 0, "and still inside the picture");
+  assert.deepEqual(reviewTagPositions([back, front], rect), [backTag, frontTag], "whatever order they arrive in");
+
+  // 后排的人站在前排两人之间的空当里，脚露在外面：牌子照旧在脚下。
+  const gapBack = { normalizedX: 0.7, normalizedY: 0.2, normalizedFootY: 0.62, normalizedHalfWidth: 0.05 };
+  const [, gapTag] = reviewTagPositions([front, gapBack], rect);
+  assert.ok(gapTag.top >= gapBack.normalizedFootY * rect.renderedH, "feet in the open: tag stays at the feet");
+
+  // 三排：中间的人脚被前排挡住，头顶又是最后一排的人。两头都不干净，留在脚下，不挪到更后面的人身上。
+  const last = { normalizedX: 0.52, normalizedY: 0.02, normalizedFootY: 0.45, normalizedHalfWidth: 0.05 };
+  const [, middleTag] = reviewTagPositions([front, back, last], rect);
+  assert.ok(middleTag.top >= back.normalizedFootY * rect.renderedH, "the middle dancer's tag stays at their own feet");
 });
 
 test("tags that would overlap move aside, keep to their own side, and stay inside the picture", () => {

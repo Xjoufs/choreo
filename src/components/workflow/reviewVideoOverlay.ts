@@ -9,6 +9,8 @@ export interface ReviewVideoLabel {
   normalizedY: number;
   /** 人框底边（脚下）的纵向位置；编号贴在这里，不挡脸。 */
   normalizedFootY: number;
+  /** 人框的半宽（占画面宽度的比例）：用来判断一块牌子会不会落在别人身上。旧数据没有时按「不知道」处理。 */
+  normalizedHalfWidth?: number;
   /** 用户在「几号是谁」里选中了这个编号：画面上的编号牌放大、换色。 */
   highlighted?: boolean;
 }
@@ -61,6 +63,7 @@ export function buildReviewVideoLabels(input: {
       normalizedX: ((x1 + x2) / 2) / frame.imageSize.width,
       normalizedY: y1 / frame.imageSize.height,
       normalizedFootY: y2 / frame.imageSize.height,
+      normalizedHalfWidth: ((x2 - x1) / 2) / frame.imageSize.width,
     }];
   });
 
@@ -92,10 +95,11 @@ const TAG_GAP = 2;
 /** 两块牌子之间至少留的缝。 */
 const TAG_CLEARANCE = 1;
 
+type TagLabel = Pick<ReviewVideoLabel, "normalizedX" | "normalizedFootY"> & Partial<Pick<ReviewVideoLabel, "normalizedY" | "normalizedHalfWidth">>;
+
 /**
  * 一块编号牌自己该在哪：这个人的脚下（人框底边之下），不挡脸和身体。
  * 脚贴着画面底边、下面放不下时，压在画面底边以内（盖住一点脚面），仍然在自己脚边。
- * 不挪到头顶：前排的人头顶正好是后排的人，牌子挪上去就像贴在了别人身上（2026-12-23 走查）。
  */
 export function reviewTagPosition(
   label: Pick<ReviewVideoLabel, "normalizedX" | "normalizedFootY">,
@@ -111,12 +115,15 @@ export function reviewTagPosition(
 }
 
 /**
- * 一帧里所有编号牌的位置，顺序和 labels 一致。
- * 先各自放在自己脚下；两块牌子叠在一起时，靠前的人（脚更低）不动，靠后的那块在同一排横着让开，
- * 这一排放不下才往上让一排。牌子始终挨着自己的脚，不会跑到别人身上。
+ * 一帧里所有编号牌的位置，顺序和 labels 一致。规则只有一条：牌子不能看起来贴在别人身上。
+ * - 平时在自己脚下。前排的人脚下总是空的，牌子永远在脚下；不往头顶挪（前排的头顶正好是后排的人）。
+ * - 后排的人脚被前排挡住时，脚下那个位置正好是前排的人的胸口或脸：这时改贴在自己头顶上方（后排的头顶露在外面）。
+ *   头顶那里又是更后面一排的人时（三排），两边都不干净，留在脚下。
+ * - 两块牌子叠在一起时，靠前的人（脚更低）不动，靠后的那块在同一排横着让开，这一排放不下才往上让一排。
+ * （2026-12-23 走查和盲审：脚下的牌子压在前排胸口、头顶的牌子压在后排身上，两种都被看成「编号认错了」。）
  */
 export function reviewTagPositions(
-  labels: ReadonlyArray<Pick<ReviewVideoLabel, "normalizedX" | "normalizedFootY">>,
+  labels: ReadonlyArray<TagLabel>,
   videoRect: VideoRect,
 ): Array<{ left: number; top: number }> {
   const minLeft = videoRect.offsetX;
@@ -126,13 +133,38 @@ export function reviewTagPositions(
   const result: Array<{ left: number; top: number }> = labels.map(() => ({ left: 0, top: 0 }));
   const overlaps = (a: { left: number; top: number }, b: { left: number; top: number }) =>
     Math.abs(a.left - b.left) < step && Math.abs(a.top - b.top) < step;
+  // 每个人在画面上占的那一块（整个人框，手臂也算：牌子的中心落在里面，看起来就像贴在这个人身上）。不知道框多宽的旧数据没有。
+  const bodies = labels.map((label) => {
+    if (label.normalizedHalfWidth === undefined || label.normalizedY === undefined) return null;
+    const half = label.normalizedHalfWidth * videoRect.renderedW;
+    const centre = videoRect.offsetX + label.normalizedX * videoRect.renderedW;
+    return {
+      left: centre - half, right: centre + half,
+      top: videoRect.offsetY + label.normalizedY * videoRect.renderedH,
+      bottom: videoRect.offsetY + label.normalizedFootY * videoRect.renderedH,
+    };
+  });
+  /** 牌子放在 spot 时，中心是不是落在别人身上；onlyInFront 时只看站得比自己靠前的人。 */
+  const onSomeoneElse = (spot: { left: number; top: number }, self: number, onlyInFront: boolean) => {
+    const x = spot.left + REVIEW_TAG_SIZE / 2;
+    const y = spot.top + REVIEW_TAG_SIZE / 2;
+    return bodies.some((body, other) => body !== null && other !== self &&
+      (!onlyInFront || labels[other].normalizedFootY > labels[self].normalizedFootY) &&
+      // 横向只要牌子有一点压到人框就算（半块牌子的余量），纵向看牌子中心。
+      x > body.left - REVIEW_TAG_SIZE / 2 && x < body.right + REVIEW_TAG_SIZE / 2 && y > body.top && y < body.bottom);
+  };
   // 靠前的人先放：脚更低的在前；一样低时按横向位置，结果不随输入顺序变。
   const order = labels.map((label, index) => ({ label, index }))
     .sort((a, b) => b.label.normalizedFootY - a.label.normalizedFootY || a.label.normalizedX - b.label.normalizedX || a.index - b.index);
   for (const { label, index } of order) {
-    const base = reviewTagPosition(label, videoRect);
+    let base = reviewTagPosition(label, videoRect);
+    const own = bodies[index];
+    if (own && onSomeoneElse(base, index, true)) {
+      const overHead = { left: base.left, top: Math.max(videoRect.offsetY, own.top - TAG_GAP - REVIEW_TAG_SIZE) };
+      if (!onSomeoneElse(overHead, index, false)) base = overHead;
+    }
     let spot = base;
-    // 先在自己脚下这一排找空位（紧挨着挡路的牌子，离自己最近的优先）；这一排满了才往上一排。
+    // 先在这一排找空位（紧挨着挡路的牌子，离自己最近的优先）；这一排满了才往上一排。
     search: for (let row = 0; row <= placed.length; row++) {
       const top = Math.max(videoRect.offsetY, base.top - row * step);
       const beside = placed.filter((other) => Math.abs(other.top - top) < step).flatMap((other) => [other.left + step, other.left - step]);
