@@ -619,6 +619,7 @@ export const EN: Record<string, string> = {
   "新队形 {0}:{1}{2}": "New formation {0}:{1}{2}",
   "队形 1": "Formation 1",
   "这个时刻已经有队形了": "There is already a formation at this moment",
+  "这里加不了队形": "A formation cannot be added here",
   "{0} 就在这个时刻。要改它请直接编辑；要另加一个，请先把视频拖到别的时刻。": "{0} is at this moment. To change it, edit it directly; to add another, drag the video to a different moment first.",
   "新队形 {0}:{1}": "New formation {0}:{1}",
   "没有视频访问权限，请在 iPhone 设置中允许照片访问后重试。": "No access to videos. Allow photo access in iPhone Settings and try again.",

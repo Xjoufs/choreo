@@ -11,7 +11,8 @@ import { STUDIO_COLORS, STUDIO_TOUCH, STUDIO_TYPE } from "../constants/theme";
 import { useProjectFileActions } from "../hooks/useProjectFileActions";
 import { useScreenLayout } from "../hooks/useScreenLayout";
 import { phoneEditorVideoHeights } from "../utils/screenLayout";
-import { FORMATION_MIN_GAP } from "../state/ChoreographyContext";
+import { hasWatchableVideo, planAddedFormation } from "../utils/addFormation";
+import { clockLabel, roundToHundredths as round2 } from "../utils/formatTime";
 import { useChoreography } from "../state/useChoreography";
 import { useEditorDispatch, useEditorStateRef } from "../state/useEditor";
 import type { Formation } from "../types/formation";
@@ -38,7 +39,6 @@ const editSession = {
   carry: false,
 };
 
-const round2 = (value: number) => Math.round(value * 100) / 100;
 /** 竖着的 iPad 上视频参考最多占窗口高度的这么多（手机上是 96 的小条）。 */
 const REGULAR_VIDEO_HEIGHT_SHARE = 0.22;
 /**
@@ -54,17 +54,6 @@ const SIDE_PANEL_MAX = 440;
 const SIDE_VIDEO_HEIGHT_SHARE = 0.42;
 /** 左栏队形列表每一行的高度（点）；自动滚到当前队形时按它算位置。 */
 const LIST_ROW_HEIGHT = 48;
-
-/** 2:14 / 0:34.5：和别处一样的“分:秒”，保留到百分之一秒。 */
-function clockLabel(seconds: number): string {
-  const safe = Number.isFinite(seconds) ? Math.max(0, round2(seconds)) : 0;
-  const minutes = Math.floor(safe / 60);
-  const rest = safe - minutes * 60;
-  const whole = Math.min(59, Math.floor(rest));
-  const hundredths = Math.round((rest - whole) * 100);
-  const fraction = hundredths ? `.${String(hundredths).padStart(2, "0").replace(/0$/, "")}` : "";
-  return `${minutes}:${String(whole).padStart(2, "0")}${fraction}`;
-}
 
 /** 认 “2:14”“2:14.5”（全角冒号也行）和纯秒数 “134.5”；其余返回 null。 */
 function parseClock(text: string): number | null {
@@ -114,7 +103,7 @@ export default function FormationEditorScreen() {
   const [nameDraft, setNameDraft] = useState<{ formationId: string; text: string } | null>(null);
   const videoDuration = choreo.videoInfo?.duration ?? choreo.videoMetadata?.duration;
   const videoUri = choreo.videoInfo?.uri;
-  const hasVideo = Boolean(videoUri && !videoUri.startsWith("mock://"));
+  const hasVideo = hasWatchableVideo(videoUri);
   const timeInput = currentFormation && timeDraft?.formationId === currentFormation.formationId && timeDraft.videoTime === currentFormation.videoTime
     ? timeDraft.text : currentFormation ? clockLabel(currentFormation.videoTime) : "";
   const timeError = problem && problem.formationId === currentFormation?.formationId ? problem.text : "";
@@ -203,50 +192,30 @@ export default function FormationEditorScreen() {
   const toggleFocusDancers = () => { session.focusDancers = !focusDancers; setFocusDancersState(!focusDancers); };
   const addFormation = () => {
     if (!currentFormation) return;
-    if (hasVideo) {
-      // 对着视频补漏掉的队形：加在视频现在停的时刻，按时间排进去。
-      const time = round2(editorStateRef.current.currentTime);
-      const clash = formations.find(f => Math.abs(f.videoTime - time) < FORMATION_MIN_GAP);
-      if (!Number.isFinite(time) || time < 0 || (Number.isFinite(videoDuration) && time > videoDuration!)) {
-        setTimeError(tx("视频当前的时刻不在视频范围内，请先把视频拖到要加队形的位置。"));
-        return;
-      }
-      if (clash) {
-        if (!videoExpanded) { session.videoCollapsed = false; setVideoExpanded(true); }
-        setTimeError(tx("视频现在停在 {0}，这个时刻已经有队形“{1}”了。请把视频拖到要补队形的时刻，再点“添加”。", clockLabel(time), displayFormationName(clash.name)));
-        return;
-      }
-      const inserted: Formation = {
-        formationId: `f-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
-        name: `新队形 ${clockLabel(time)}`,
-        videoTime: time,
-        dancers: currentFormation.dancers.map(d => ({ ...d })),
-        isAIGenerated: false,
-        isManuallyEdited: true,
-      };
-      dispatch({ type: "INSERT_FORMATION", payload: inserted });
-      setTimeError("");
-      showNotice(tx("已在 {0} 添加队形，站位复制自“{1}”", clockLabel(time), displayFormationName(currentFormation.name)));
-      navigateToFormation(inserted);
+    // 放在哪、叫什么由 planAddedFormation 定（有视频加在视频此刻，没有就接在末尾）；这里只管怎么告诉用户。
+    const plan = planAddedFormation({
+      formations, videoUri, videoTime: editorStateRef.current.currentTime, videoDuration, copyFrom: currentFormation,
+      formationId: `f-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+    });
+    if (plan.kind === "out-of-range") {
+      setTimeError(tx("视频当前的时刻不在视频范围内，请先把视频拖到要加队形的位置。"));
       return;
     }
-    const lastTime = Math.max(0, ...formations.map(f => f.videoTime));
-    const maximum = Number.isFinite(videoDuration) ? videoDuration! : Number.POSITIVE_INFINITY;
-    if (lastTime >= maximum) {
+    if (plan.kind === "clash") {
+      if (!videoExpanded) { session.videoCollapsed = false; setVideoExpanded(true); }
+      setTimeError(tx("视频现在停在 {0}，这个时刻已经有队形“{1}”了。请把视频拖到要补队形的时刻，再点“添加”。", clockLabel(plan.time), displayFormationName(plan.clash.name)));
+      return;
+    }
+    if (plan.kind === "at-end") {
       setTimeError(tx("末尾已到视频终点，请先调早末尾队形的时间，再添加新时间点。"));
       return;
     }
-    const copy: Formation = {
-      formationId: `f-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
-      name: `队形 ${formations.length + 1}`,
-      // 默认比末尾晚 4 秒（常见速度下约一个八拍）：晚 1 秒的话时间轴上挤成一团，几乎每次都要手改。
-      videoTime: Math.min(lastTime + 4, lastTime + (maximum - lastTime) / 2),
-      dancers: currentFormation.dancers.map(d => ({ ...d })),
-      isAIGenerated: false,
-      isManuallyEdited: true,
-    };
-    dispatch({ type: "ADD_FORMATION", payload: copy });
-    navigateToFormation(copy);
+    dispatch({ type: plan.placement === "insert" ? "INSERT_FORMATION" : "ADD_FORMATION", payload: plan.formation });
+    if (plan.placement === "insert") {
+      setTimeError("");
+      showNotice(tx("已在 {0} 添加队形，站位复制自“{1}”", clockLabel(plan.formation.videoTime), displayFormationName(currentFormation.name)));
+    }
+    navigateToFormation(plan.formation);
   };
   const applyFormationTime = (requested?: number) => {
     if (!currentFormation) return;

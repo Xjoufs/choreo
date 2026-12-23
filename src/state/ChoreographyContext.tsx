@@ -17,6 +17,7 @@ import { createLocalProjectIdentity, DEFAULT_PROJECT_TITLE } from "../services/p
 import type { ProjectDraft, ProjectRestoreData, ReviewSource } from "../types/project";
 import { withShapeOfDancers } from "../cv/formationShape";
 import { swapDancerPlacement, swapReviewReasons, withoutFormation } from "../cv/runCorrections";
+import { FORMATION_MIN_GAP } from "../utils/addFormation";
 
 export interface AnalysisTicket {
   sourceRevision: number;
@@ -160,9 +161,6 @@ type ChoreographyAction =
   | { type: "UNDO_FORMATION_EDIT" }
   | { type: "REDO_FORMATION_EDIT" }
   | { type: "RESTORE_PROJECT_DATA"; payload: ProjectRestoreData };
-
-/** 两个队形的时间至少相差这么多秒；更近就当作同一时刻。 */
-export const FORMATION_MIN_GAP = 0.5;
 
 function nextRevision(state: ChoreographyState): number {
   return (typeof state.revision === "number" ? state.revision : 0) + 1;

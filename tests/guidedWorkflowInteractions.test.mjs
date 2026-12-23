@@ -140,9 +140,24 @@ test("a work created from the home page opens its formation once the guided page
   assert.equal(h.state.selectedFormationId, "manual-1");
 });
 
+// 2026-12-23 盲审：手工项目（没有视频）在检查页点「加队形」，被拦在「请先把视频拖到别的时刻」，加不了第二个队形。
+test("adding a formation to a project without a video appends it instead of asking to move a video that is not there", () => {
+  const h = harness(manualProject());
+  const screen = h.load("src/screens/GuidedProjectEditor.tsx").default;
+  find(h.render(screen), (node) => node.type === "ReviewStep").props.onCreateFormation();
+  assert.deepEqual(h.alerts, []);
+  assert.deepEqual(h.state.choreography.formations.map((formation) => formation.videoTime), [2, 6]);
+  const added = h.state.choreography.formations[1];
+  assert.equal(added.name, "队形 2");
+  assert.deepEqual(added.dancers, [{ id: 1, name: "One", x: 20, y: 80 }]);
+  assert.deepEqual(h.routes.at(-1), { pathname: "/formation/[formationId]", params: { formationId: added.formationId } });
+});
+
 test("opening, creating and leaving formations pause before navigation", async () => {
   for (const action of ["onOpenFormation", "onCreateFormation", "home"]) {
-    const h = harness(manualProject(), { editor: { isPlaying: true, currentTime: 13 } });
+    // 有视频的项目：新队形加在视频此刻。
+    const project = { ...manualProject(), videoStatus: "loaded", videoInfo: { uri: "file:///video.mov", duration: 60, width: 1280, height: 720 } };
+    const h = harness(project, { editor: { isPlaying: true, currentTime: 13 } });
     const screen = h.load("src/screens/GuidedProjectEditor.tsx").default;
     const tree = h.render(screen);
     if (action === "home") await find(tree, (node) => node.props?.accessibilityLabel === "返回首页").props.onPress();

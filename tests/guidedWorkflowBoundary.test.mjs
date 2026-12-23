@@ -451,9 +451,11 @@ test("manual creation delegates the single selection and navigation sequence", (
 
   assert.ok(openStart >= 0 && createStart > openStart && createEnd > createStart);
   assert.ok(open.indexOf("SET_SELECTED_FORMATION_ID") < open.indexOf("router.push"));
-  assert.match(creation, /isManuallyEdited:\s*true/);
+  // 放在哪、叫什么只在 planAddedFormation 里定（tests/addFormation.test.ts 管它的行为）；这一页不自己拼队形。
+  assert.match(creation, /planAddedFormation\(/);
+  assert.doesNotMatch(creation, /isManuallyEdited|dancers:/);
   assert.doesNotMatch(creation, /SET_SELECTED_FORMATION_ID/);
-  assert.ok(creation.indexOf("ADD_FORMATION") < creation.indexOf("openFormation"));
+  assert.ok(creation.indexOf("ADD_FORMATION") < creation.indexOf("openFormation(plan.formation.formationId)"));
 });
 
 test("dedicated formation route is thin and registered without a native header", () => {
