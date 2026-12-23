@@ -25,7 +25,7 @@ import {
 } from "../constants/theme";
 import { DEFAULT_COLOUR_CUES, useAutoFormationAnalysis } from "../hooks/useAutoFormationAnalysis";
 import { DEFAULT_TRACKING_MODE, type TrackingMode } from "../cv/identity";
-import { MAX_EXPECTED_PEOPLE } from "../cv/stableDancerSlots";
+import { MAX_EXPECTED_PEOPLE } from "../types/nativePose";
 import { useLeaveGuard } from "../hooks/useLeaveGuard";
 import { useProjectFileActions } from "../hooks/useProjectFileActions";
 import ProjectChangeDialog from "../components/workflow/ProjectChangeDialog";

@@ -15,6 +15,7 @@ import { matchTemplate } from "../src/cv/formationTemplates";
 import { referenceHeights } from "../src/cv/holdSegmentation";
 import { withRegularShapes } from "../src/cv/identityAnalysis";
 import type { StageCalibration } from "../src/types";
+import { stageProjectorOf } from "../src/cv/stageProjector";
 import { calibratedStageProjection } from "../src/utils/stageCoords";
 import type { FormationDancer } from "../src/types/formation";
 import type { AutoFormationAnalysisRun, NativePoseFrameDetection } from "../src/types/nativePose";
@@ -165,7 +166,7 @@ test("不夹边舞台坐标配准：标定区外的人不被压成贴边一条�
     dancers: rawClamped,
   };
   const tall = referenceHeights(frames);
-  const unclamped = unclampedStagePositionsForSegment(frames, seg, calibration, null, rawClamped, tall);
+  const unclamped = unclampedStagePositionsForSegment(frames, seg, stageProjectorOf(calibration, null), rawClamped, tall);
   assert.ok(unclamped[1].y < 0 && unclamped[2].y < 0 && unclamped[4].y < 0, `expected negative y outside stage, got ${JSON.stringify(unclamped)}`);
   assert.equal(unclamped[0].y, 8, "未贴边的点保留原 rawDancer 坐标");
 
@@ -568,7 +569,7 @@ test("审查 45-2：低机位标定下，消失线附近和另一侧的点不给
   ];
   const ts = frames.map((f) => f.timestamp);
   const seg = { representativeTime: 0.5, sourceFrameTimestamps: ts, positionFrameTimestamps: ts, dancers: raw };
-  const out = unclampedStagePositionsForSegment(frames, seg, calibration, null, raw, referenceHeights(frames));
+  const out = unclampedStagePositionsForSegment(frames, seg, stageProjectorOf(calibration, null), raw, referenceHeights(frames));
   assert.equal(out[2].y, UNCLAMPED_STAGE_RANGE[0], "远处的人最多还原到下限，不是 -271");
   assert.deepEqual(out[3], { x: 45, y: 100 }, "消失线另一侧的人保留夹边站位");
   assert.deepEqual(out[0], { x: 39, y: 68 });
@@ -587,14 +588,14 @@ test("审查 45-3：还原值和原始站位不是一个来源（没落在贴的
   const ts = frames.map((f) => f.timestamp);
   const seg = { representativeTime: 0.5, sourceFrameTimestamps: ts, positionFrameTimestamps: ts, dancers: raw };
   const tall = referenceHeights(frames);
-  const mixed = unclampedStagePositionsForSegment(frames, seg, null, null, raw, tall);
+  const mixed = unclampedStagePositionsForSegment(frames, seg, stageProjectorOf(null, null), raw, tall);
   assert.deepEqual(mixed[0], { x: 0, y: 50 }, "1 号不能跑到 2 号右边");
   const calibration: StageCalibration = {
     calibrated: true,
     corners: [{ x: 600, y: 500 }, { x: 1800, y: 500 }, { x: 1800, y: 1000 }, { x: 600, y: 1000 }],
     sourceSize: { width: 1920, height: 1080 },
   };
-  const same = unclampedStagePositionsForSegment(frames, seg, calibration, null, raw, tall);
+  const same = unclampedStagePositionsForSegment(frames, seg, stageProjectorOf(calibration, null), raw, tall);
   assert.ok(same[0].x < 0 && same[0].x < same[1].x, `用同一份标定时 1 号还原到舞台左外侧，got ${JSON.stringify(same)}`);
 });
 

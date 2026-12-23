@@ -1207,7 +1207,7 @@ test("rebuildWithSwap uses the same step 4-5 pipeline as buildAnchoredAnalysisRu
 
 
 // ---- 2026-11-29：队形准确度第 2 批（合并相邻几乎相同的队形 R-04 / R-11，测试 R-13） ----
-import { neighbourMergeLocks } from "../src/cv/autoFormationAnalysis";
+import { neighbourMergeLocks } from "../src/cv/neighbourMerge";
 
 /** 0–3 秒站定；3–4.5 秒单号右、双号左各快步走开 160 px 再回来（不经任何站定）；4.5–8 秒再站定。changeAt 之后用 after 的站位。 */
 function stepOutAndBack(before: number[], after: number[], afterXs: number[] = XS) {

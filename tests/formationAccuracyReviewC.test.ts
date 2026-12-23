@@ -1,15 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {
-  buildAutoFormationAnalysisRun,
-  mergeSimilarNeighbours,
-  neighbourMergeLocks,
-} from "../src/cv/autoFormationAnalysis";
+import { buildAutoFormationAnalysisRun } from "../src/cv/autoFormationAnalysis";
 import { regularizeFormation } from "../src/cv/formationShape";
 import type { IdentityLabel } from "../src/cv/identity";
 import { frameMotionOf } from "../src/cv/holdSegmentation";
 import { buildAnchoredAnalysisRun, withRegularShapes } from "../src/cv/identityAnalysis";
+import { mergeSimilarNeighbours, neighbourMergeLocks } from "../src/cv/neighbourMerge";
 import { swapInFormation, swapReviewReasons } from "../src/cv/runCorrections";
 import type { VideoDetectionResult } from "../src/types/videoDetection";
 import { exportProjectJSON, importProjectJSON } from "../src/services/projectStorage";

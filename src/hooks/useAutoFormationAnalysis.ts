@@ -26,7 +26,6 @@ import { describeClickProblems, describeIdentityCoverage, describePrecheckReason
 import { rebuildWithSwap, swapInFormation, canSwapAppliedAnalysis, correctAppliedKeepingEdits, mergeRebuiltKeepingEdits, withDancerLooks, withoutRemovedSpans, correctionsAsClicks, withMergeEvents, nextConfirmationTime } from "../cv/runCorrections";
 import { getConfiguredNativePoseEngine } from "../native/ChoreoPose";
 import { setKeepScreenOn } from "../native/idleTimer";
-import { MAX_EXPECTED_PEOPLE } from "../cv/stableDancerSlots";
 import {
   createMockVideoDetection,
   isMockVideoDetectionEnabled,
@@ -39,12 +38,13 @@ import {
 } from "../native/videoDetection";
 import { useChoreography } from "../state/useChoreography";
 import type { VideoInfo } from "../types";
-import type {
-  AutoFormationAnalysisRun,
-  IdentityRunMeta,
-  NativePoseBBox,
-  NativePoseEngine,
-  NativePosePoint,
+import {
+  MAX_EXPECTED_PEOPLE,
+  type AutoFormationAnalysisRun,
+  type IdentityRunMeta,
+  type NativePoseBBox,
+  type NativePoseEngine,
+  type NativePosePoint,
 } from "../types/nativePose";
 import type { VideoDetectionResult } from "../types/videoDetection";
 import type { AutoAnalysisStatus } from "../workflow/guidedProjectFlow";
