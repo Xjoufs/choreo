@@ -159,7 +159,7 @@ test("对调算完才知道有几个手动改过的队形没动", async () => {
   h.dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: edited.formationId,
     dancers: edited.dancers.map((d) => ({ ...d, y: d.y + 5 })) } });
   assert.equal(api().swapDancersFrom(7, 1, 2), true);
-  assert.equal(api().lastSwapKeptManual(), 0, "read at the tap, the old getter cannot know yet");
+  assert.equal(api().lastSwap, null, "not known at the tap");
   await idle(api);
   assert.deepEqual(api().lastSwap, { applied: true, keptManual: 1 });
   assert.deepEqual(h.alerts, []);

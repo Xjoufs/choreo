@@ -793,6 +793,7 @@ export const EN: Record<string, string> = {
   "正在按镜子线重新认人…": "Re-recognising with the mirror line…",
   "正在按对调重算队形…": "Updating the formations after the swap…",
   "对调没有生效": "The swap was not applied",
+  "对调没有生效，编号没有变。": "The swap was not applied. The numbers did not change.",
   "重算之前你又改了队形，请再对调一次。": "You changed a formation before the swap was worked out. Please swap again.",
   "这次对调没有算完，编号没有变，请再试一次。": "The swap could not be worked out, so the numbers did not change. Please try again.",
   "手动改过或已确认的 {0} 个队形编号有变，已标待确认。": "{0} formations you edited or confirmed have changed numbers and are marked to confirm.",

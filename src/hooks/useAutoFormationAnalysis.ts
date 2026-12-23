@@ -115,7 +115,7 @@ export function nextUnmarkedDancer(points: Array<unknown>, expectedPeople: numbe
 export type IdentityNotice = { kind: "short-video"; durationSeconds: number };
 
 /** 一次对调算完：applied 换没换成；keptManual 是因为手动改过而没有重算、标了「编号改过」的队形数。 */
-interface SwapSettled { applied: boolean; keptManual: number }
+export interface SwapSettled { applied: boolean; keptManual: number }
 
 /** 一次识别做完：作品里原本没有队形时结果已直接写进作品（applied），页面据此打开编排谱。 */
 export interface AnalysisCompletion { processedAt: string | number; applied: boolean; formations: number }
@@ -252,8 +252,6 @@ export interface AutoFormationAnalysisController {
    * 点下去的时候还没算，说早了会在没换成时仍写着已对调（独立复查 2026-12-23）。
    */
   lastSwap: SwapSettled | null;
-  /** 旧读法：对调刚点下去时读到的总是 0。改错条改用 lastSwap 之后删掉。 */
-  lastSwapKeptManual: () => number;
   /** 第一次点名不用自动编好的号，清空后自己点。 */
   clearNaming: () => void;
   /** 只在一个队形里对调两人（复核时「只改这个队形」）。 */
@@ -1282,12 +1280,10 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   }, []);
   const answerIdentityNotice = useCallback((proceed: boolean) => { noticeRef.current?.(proceed); }, []);
   // 对调可以撤销：记下每次对调之前和之后的结果，只有眼下的结果还是那次对调产出的才允许撤。
-  const lastSwapKeptManualRef = useRef(0);
   /** 正在改号（对调、补点名、改镜子线）：同一时间只做一件，再点一次不理（审查 41-8）。 */
   const correctingRef = useRef(false);
   /** 正在做的事，直接给用户看；空闲、或在等用户点名时为 null。 */
   const [busyText, setBusyText] = useState<string | null>(null);
-  const lastSwapKeptManual = useCallback(() => lastSwapKeptManualRef.current, []);
   const [lastSwap, setLastSwap] = useState<SwapSettled | null>(null);
   /** past：改完后作品编辑历史的长度；之后又有别的修改（确认、存此刻、编辑……）就不能再用这条撤销（审查 41-4）。 */
   const swapUndoRef = useRef<Array<{ source: "preview" | "current"; before: AutoFormationAnalysisRun; after: AutoFormationAnalysisRun; past?: number }>>([]);
@@ -1317,7 +1313,6 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       dispatch({ type: "APPLY_IDENTITY_CORRECTION", payload: outcome });
       swapUndoRef.current = [...swapUndoRef.current, { source: "current", before: target.run, after: outcome.analysis, past }];
     }
-    lastSwapKeptManualRef.current = outcome.keptManual;
     setSwapUndoCount(swapUndoRef.current.length);
   };
   /**
@@ -1329,7 +1324,6 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     const started = latestState.current;
     const target = correctionTargetOf(started);
     if (!target || correctingRef.current || !canSwapDancers(target.run, time, a, b)) return false;
-    lastSwapKeptManualRef.current = 0;
     const token = runTokenRef.current;
     const notDone = (reason: string) => Alert.alert(tx("对调没有生效"), reason);
     const settled: SwapSettled = { applied: false, keptManual: 0 };
@@ -1634,7 +1628,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     peopleRequest, completion, interrupted, restart, hasDetectionCache, namingHistoryLength, namingIndex,
     expectedPeople, typicalDetectedCount: mirrorTypicalCount ?? typicalDetectedCount, changeExpectedPeople,
     swapDancersFrom,
-    lastSwapKeptManual, lastSwap,
+    lastSwap,
     swapDancersInFormation,
     undoSwap, canUndoSwap: busyText === null && swapUndoCount > 0 && swapUndoStillApplies(swapUndoRef.current[swapUndoRef.current.length - 1], choreo) };
 }
