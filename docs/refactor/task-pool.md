@@ -75,7 +75,9 @@
 - 舞台的触摸处理从 1,594 行的 `FormationEditor.tsx` 里分出来（stage-gesture-engine-hook）；队形运算搬出 JSX（formation-edit-operations-to-domain）；`VideoPanel` 不该认识校准和复核（video-panel-overlay-slot）。
 - 颜色和字号不许写死的检查（token-enforcement），等页面迁完再加。
 - 播放 / 暂停的规则写了三遍（one-transport-rule）；走不到的过渡卡片（remove-transition-cards）；真视频加载时显示「示例视频」（demo-chip-on-real-video）；「此刻画面上是哪一帧」（frame-at-time-rule）；改名弹层（rename-sheet-uses-sheet-actions）；首页删除确认里的项目名没走显示函数（home-raw-project-title）。
-- 盲审：重开后点「去检查」视频和卡片对不上；检查页点了「原始站位」后切换条消失。
+- 盲审：重开后点「去检查」视频和卡片对不上；检查页点了「原始站位」后切换条消失（界面线已在自己的分支上修）。
+- 独立复查（2026-12-23）：改错条在点下对调的那一刻就写「已对调」并读「手动改过的几个没动」，这时还没算，数字总是 0，没换成时也照写。hook 已经给出算完才更新的 `lastSwap`；改错条改用它之后，删掉 hook 里的旧读法 `lastSwapKeptManual`。
+- 独立复查：检查页不管在忙什么都写「正在按补点重新认人…」。hook 的 `busyText` 已经是对的句子，页面没有把它传给检查页。
 
 ## 五、核实后决定不做
 

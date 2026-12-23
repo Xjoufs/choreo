@@ -114,6 +114,9 @@ export function nextUnmarkedDancer(points: Array<unknown>, expectedPeople: numbe
  */
 export type IdentityNotice = { kind: "short-video"; durationSeconds: number };
 
+/** 一次对调算完：applied 换没换成；keptManual 是因为手动改过而没有重算、标了「编号改过」的队形数。 */
+interface SwapSettled { applied: boolean; keptManual: number }
+
 /** 一次识别做完：作品里原本没有队形时结果已直接写进作品（applied），页面据此打开编排谱。 */
 export interface AnalysisCompletion { processedAt: string | number; applied: boolean; formations: number }
 
@@ -154,7 +157,7 @@ export function computeTypicalDetectedCount(detection: VideoDetectionResult | nu
     : Math.round((counts[mid - 1] + counts[mid]) / 2);
 }
 
-/** 仅当 App 在前台且处于逐帧找人、准备点名画面、点名、推断编号时保持亮屏。 */
+/** 仅当 App 在前台、识别正处在某个阶段（逐帧找人、准备点名画面、核对、推断编号）或在点名时保持亮屏。 */
 export function shouldKeepScreenOn(input: {
   appState: string;
   stage: AnalysisStage | null;
@@ -165,10 +168,8 @@ export function shouldKeepScreenOn(input: {
   if (input.appState !== "active") return false;
   if (input.interrupted !== null) return false;
   if (input.identityNotice !== null) return false;
-  return input.stage === "detecting" ||
-    input.stage === "preparing" ||
-    input.stage === "identifying" ||
-    input.anchorNaming !== null;
+  // 每个阶段用户都在等，都不能让屏幕自己锁上：不逐个列阶段，以后加阶段不会漏（核对阶段就漏过一次）。
+  return input.stage !== null || input.anchorNaming !== null;
 }
 
 /** 原生层返回的切后台/系统暂停类中断错误。 */
@@ -243,10 +244,15 @@ export interface AutoFormationAnalysisController {
   changeExpectedPeople: (n: number) => Promise<ChangeExpectedPeopleResult>;
   /**
    * 改错：从 time 起对调 a 号与 b 号，到 endTime（不含；不给 = 到结尾）。
-   * 当场返回能不能换；能换的先显示 busyText 再重算，算完写回，没生效时会弹窗说明。
+   * 当场只返回「开始算了没有」；重算要几秒，期间显示 busyText。换没换成要等 lastSwap 更新才知道。
    */
   swapDancersFrom: (time: number, a: number, b: number, endTime?: number) => boolean;
-  /** 上一次对调里，因为手动改过而没有重算、标了「编号改过」的队形数；repairing 变回 false 之后才准。 */
+  /**
+   * 上一次对调算完的结果，算完的那一刻换成新对象。界面要等它才能说「已对调」：
+   * 点下去的时候还没算，说早了会在没换成时仍写着已对调（独立复查 2026-12-23）。
+   */
+  lastSwap: SwapSettled | null;
+  /** 旧读法：对调刚点下去时读到的总是 0。改错条改用 lastSwap 之后删掉。 */
   lastSwapKeptManual: () => number;
   /** 第一次点名不用自动编好的号，清空后自己点。 */
   clearNaming: () => void;
@@ -1282,6 +1288,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   /** 正在做的事，直接给用户看；空闲、或在等用户点名时为 null。 */
   const [busyText, setBusyText] = useState<string | null>(null);
   const lastSwapKeptManual = useCallback(() => lastSwapKeptManualRef.current, []);
+  const [lastSwap, setLastSwap] = useState<SwapSettled | null>(null);
   /** past：改完后作品编辑历史的长度；之后又有别的修改（确认、存此刻、编辑……）就不能再用这条撤销（审查 41-4）。 */
   const swapUndoRef = useRef<Array<{ source: "preview" | "current"; before: AutoFormationAnalysisRun; after: AutoFormationAnalysisRun; past?: number }>>([]);
   const [swapUndoCount, setSwapUndoCount] = useState(0);
@@ -1325,13 +1332,19 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     lastSwapKeptManualRef.current = 0;
     const token = runTokenRef.current;
     const notDone = (reason: string) => Alert.alert(tx("对调没有生效"), reason);
+    const settled: SwapSettled = { applied: false, keptManual: 0 };
     void correcting(tx("正在按对调重算队形…"), async () => {
       // 换了项目或重新开始识别：这次对调的对象已经不在了。
       if (runTokenRef.current !== token) return;
       if (!untouchedSince(started, latestState.current)) { notDone(tx("重算之前你又改了队形，请再对调一次。")); return; }
       const outcome = swapKeepingEdits(target.run, started.calibration, target.current, time, a, b, undefined, { endTime });
-      if (outcome) commitCorrection(target, outcome);
-    }).catch(() => notDone(tx("这次对调没有算完，编号没有变，请再试一次。")));
+      if (!outcome) return;
+      commitCorrection(target, outcome);
+      settled.applied = true;
+      settled.keptManual = outcome.keptManual;
+    }).catch(() => notDone(tx("这次对调没有算完，编号没有变，请再试一次。")))
+      // 和 busyText 收起是同一拍：界面看到「不忙了」的时候，结果已经在这里。
+      .finally(() => { if (runTokenRef.current === token) setLastSwap({ ...settled }); });
     return true;
   }, [dispatch]);
   /** 只在一个队形里对调两人（复核时「只改这个队形」）。 */
@@ -1621,7 +1634,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     peopleRequest, completion, interrupted, restart, hasDetectionCache, namingHistoryLength, namingIndex,
     expectedPeople, typicalDetectedCount: mirrorTypicalCount ?? typicalDetectedCount, changeExpectedPeople,
     swapDancersFrom,
-    lastSwapKeptManual,
+    lastSwapKeptManual, lastSwap,
     swapDancersInFormation,
     undoSwap, canUndoSwap: busyText === null && swapUndoCount > 0 && swapUndoStillApplies(swapUndoRef.current[swapUndoRef.current.length - 1], choreo) };
 }

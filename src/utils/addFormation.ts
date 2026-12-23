@@ -48,8 +48,11 @@ export function planAddedFormation(input: {
   };
   if (hasWatchableVideo(input.videoUri)) {
     // 对着视频补队形：加在视频现在停的时刻。
-    const time = roundToHundredths(input.videoTime);
-    if (!Number.isFinite(time) || time < 0 || (duration !== null && time > duration)) return { kind: "out-of-range" };
+    // 先拿没取整的时刻和视频长度比，再取整，并且不超过视频长度：视频播到头时时刻正好等于长度，
+    // 取整可能比长度大出一点点，那不算出界（reducer 也拒收比长度大的时刻）。
+    const raw = input.videoTime;
+    if (!Number.isFinite(raw) || raw < 0 || (duration !== null && raw > duration)) return { kind: "out-of-range" };
+    const time = duration === null ? roundToHundredths(raw) : Math.min(roundToHundredths(raw), duration);
     const clash = formations.find((formation) => Math.abs(formation.videoTime - time) < FORMATION_MIN_GAP);
     if (clash) return { kind: "clash", time, clash };
     return formations.length === 0

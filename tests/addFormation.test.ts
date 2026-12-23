@@ -54,6 +54,20 @@ test("with a video, a moment that already has a formation or lies outside the vi
   assert.deepEqual(planAddedFormation({ ...base, videoTime: Number.NaN }), { kind: "out-of-range" });
 });
 
+test("a video played to its very end still takes a formation there", () => {
+  // 视频播到头，时刻正好等于长度；长度取整后变大的那些（183.467 → 183.47）以前被说成「不在视频范围内」。
+  for (const duration of [183.467, 12.3456, 60.005, 183.462]) {
+    for (const formations of [[], [formation("a", 5)]]) {
+      const plan = planAddedFormation({ formations, videoUri: "file:///v.mov", videoTime: duration, videoDuration: duration, formationId: "new" });
+      assert.equal(plan.kind, "add", `duration ${duration}`);
+      assert.ok(plan.kind === "add" && plan.formation.videoTime <= duration, "never later than the video, or the reducer refuses it");
+      assert.ok(plan.kind === "add" && duration - plan.formation.videoTime < 0.01);
+    }
+  }
+  assert.deepEqual(planAddedFormation({ formations: [], videoUri: "file:///v.mov", videoTime: 183.468, videoDuration: 183.467, formationId: "new" }),
+    { kind: "out-of-range" });
+});
+
 test("the first formation of an empty project is 队形 1 with nobody on stage", () => {
   const withVideo = planAddedFormation({ formations: [], videoUri: "file:///v.mov", videoTime: 12, formationId: "new" });
   assert.deepEqual(withVideo, { kind: "add", placement: "append", formation: {
