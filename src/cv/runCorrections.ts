@@ -472,6 +472,44 @@ function samePlacements(before: FormationDancer[], after: FormationDancer[]) {
 }
 
 /**
+ * 重建出来的队形按次序编号（auto-form-N），多切或少切一段，后面的编号就全部错开。
+ * 留下来的卡片在 before 里有站定段的，重建后含它那一刻的段改用它的 id；其余和它们撞上的换一个没用过的，
+ * 这样「只改这个队形」、删除、时间条按 id 找到的始终是这张卡自己的那一段。
+ * ownHold：重建的这一段是不是要以自己的队形进作品（要就不让给留下来的卡片）。
+ */
+function idsForRebuilt(
+  before: AutoFormationAnalysisRun,
+  rebuilt: AutoFormationAnalysisRun,
+  staying: Formation[],
+  ownHold: (formationId: string) => boolean,
+): Map<string, string> {
+  const hadHold = new Set(before.segments.map((segment) => segment.linkedFormationId));
+  const cards = staying.filter((formation) => hadHold.has(formation.formationId));
+  const renamed = new Map<string, string>();
+  const taken = new Set(staying.map((formation) => formation.formationId));
+  const claimed = new Set<string>();
+  for (const segment of rebuilt.segments) {
+    if (ownHold(segment.linkedFormationId)) continue;
+    const inside = cards.filter((card) => !claimed.has(card.formationId) &&
+      card.videoTime >= segment.startTime - 0.02 && card.videoTime <= segment.endTime + 0.02);
+    const card = inside.find((item) => item.formationId === segment.linkedFormationId) ??
+      inside.sort((x, y) => Math.abs(x.videoTime - segment.representativeTime) - Math.abs(y.videoTime - segment.representativeTime))[0];
+    if (!card) continue;
+    claimed.add(card.formationId);
+    renamed.set(segment.linkedFormationId, card.formationId);
+  }
+  for (const { formationId } of rebuilt.formations) {
+    if (renamed.has(formationId)) continue;
+    let id = formationId;
+    for (let n = 2; taken.has(id); n += 1) id = `${formationId}-r${n}`;
+    taken.add(id);
+    renamed.set(formationId, id);
+  }
+  for (const [from, to] of renamed) if (from === to) renamed.delete(from);
+  return renamed;
+}
+
+/**
  * 改号后重建的结果（对调、补点名）合进作品：time 之前的队形原样；time 之后没手动改过的换成重建的
  * （和原来一模一样、原来已确认的照旧算确认）；手动改过或用户加的队形原样保留，附近编号变了的标「编号改过」。
  */
@@ -507,29 +545,25 @@ export function mergeRebuiltKeepingEdits(
       ? manual.videoTime >= segment.startTime - 0.02 && manual.videoTime <= segment.endTime + 0.02
       : Math.abs(manual.videoTime - formation.videoTime) < 0.5;
   });
-  const takenIds = new Set([...kept, ...manualAfter].map((formation) => formation.formationId));
-  const renamed = new Map<string, string>();
-  const fresh = rebuilt.formations
-    .filter((formation) => formation.videoTime >= at && !coveredByManual(formation))
-    .map((formation) => {
-      let id = formation.formationId;
-      for (let n = 2; takenIds.has(id); n += 1) id = `${formation.formationId}-r${n}`;
-      takenIds.add(id);
-      if (id !== formation.formationId) renamed.set(formation.formationId, id);
-      const looks = withDancerLooks([formation], current.formations)[0];
-      const wasConfirmed = confirmedAuto.find((old) => Math.abs(old.videoTime - formation.videoTime) < 0.5);
-      let base: Formation = looks;
-      if (wasConfirmed && sameSpot(wasConfirmed, formation)) {
-        const { reviewReasons: _cleared, ...rest } = looks;
-        base = { ...rest, needsReview: false };
-      } else if (wasConfirmed && flagChangedConfirmed) {
-        // 原来已确认、这次编号变了：退回待确认，说清是哪几号（设计稿 R-2，审查 41-6）。
-        const changed = renumberedNear(before, rebuilt, formation.videoTime);
-        keptManual += 1;
-        base = withRenumberedReason(looks, changed.length ? changed : looks.dancers.map((d) => d.id), time);
-      }
-      return id === formation.formationId ? base : { ...base, formationId: id };
-    });
+  const entering = rebuilt.formations.filter((formation) => formation.videoTime >= at && !coveredByManual(formation));
+  const enteringIds = new Set(entering.map((formation) => formation.formationId));
+  const renamed = idsForRebuilt(before, rebuilt, [...kept, ...manualAfter], (id) => enteringIds.has(id));
+  const fresh = entering.map((formation) => {
+    const looks = withDancerLooks([formation], current.formations)[0];
+    const wasConfirmed = confirmedAuto.find((old) => Math.abs(old.videoTime - formation.videoTime) < 0.5);
+    let base: Formation = looks;
+    if (wasConfirmed && sameSpot(wasConfirmed, formation)) {
+      const { reviewReasons: _cleared, ...rest } = looks;
+      base = { ...rest, needsReview: false };
+    } else if (wasConfirmed && flagChangedConfirmed) {
+      // 原来已确认、这次编号变了：退回待确认，说清是哪几号（设计稿 R-2，审查 41-6）。
+      const changed = renumberedNear(before, rebuilt, formation.videoTime);
+      keptManual += 1;
+      base = withRenumberedReason(looks, changed.length ? changed : looks.dancers.map((d) => d.id), time);
+    }
+    const id = renamed.get(formation.formationId);
+    return id === undefined ? base : { ...base, formationId: id };
+  });
   const formations = [...kept, ...manualAfter, ...fresh].sort((x, y) => x.videoTime - y.videoTime);
   const known = [
     ...current.transitions,
