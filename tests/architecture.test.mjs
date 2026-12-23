@@ -14,7 +14,7 @@ const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const KNOWN_UNUSED_FILE = path.join(ROOT, "tests", "fixtures", "knownUnusedExports.json");
 
 const DATA = ["src/types", "src/constants", "src/utils", "src/i18n"];
-const LOGIC = [...DATA, "src/cv/identity", "src/cv", "src/native", "src/workflow", "src/services", "src/state"];
+const LOGIC = [...DATA, "src/cv/identity", "src/cv", "src/native", "src/workflow", "src/services", "src/state", "src/text"];
 
 /**
  * 分层表，从底到顶。uses：可以依赖的层（写到单个文件的只许依赖那个文件）；usesTypesOf：只许 import type；
@@ -27,12 +27,14 @@ const LAYERS = {
   "src/constants": { uses: [] },
   // 没有业务状态的小工具；提示文字要翻译，所以能用 i18n。
   "src/utils": { uses: ["src/types", "src/constants", "src/i18n"] },
-  // 翻译和显示名。
+  // 翻译入口，不认识任何业务目录。
   "src/i18n": { uses: ["src/types", "src/utils"] },
   // 冻结的身份内核，数值要和 Python 逐位一致，只碰骨架几何和基础层。
   "src/cv/identity": { uses: ["src/types", "src/utils", "src/cv/bodyPoints.ts"], packages: false },
   // 纯算法：不认识 React、Expo、语言、原生模块和项目状态，Node 里就能重放。
   "src/cv": { uses: ["src/types", "src/utils", "src/cv/identity"], packages: false },
+  // 把算法的结构化结果写成给用户看的话；算法那边不许拼句子。
+  "src/text": { uses: ["src/types", "src/utils", "src/i18n", "src/cv", "src/cv/identity"], packages: false },
   // 原生模块的 JS 边界；归一化检测结果时要用人数上限。
   "src/native": { uses: ["src/types", "src/utils", "src/cv/stableDancerSlots.ts"] },
   // 引导流程处于哪一步，纯函数。
@@ -59,12 +61,6 @@ const KNOWN_VIOLATIONS = {
     "src/types/index.ts <-> src/types/nativePose.ts <-> src/types/project.ts",
   ],
   layers: [
-    "src/cv/anchorChoice.ts -> src/i18n/tx.ts",
-    "src/cv/formationTimeline.ts -> src/i18n/displayNames.ts",
-    "src/cv/formationTimeline.ts -> src/i18n/tx.ts",
-    "src/cv/precheckVerdict.ts -> src/i18n/tx.ts",
-    "src/i18n/displayNames.ts -> src/cv/formationTemplates.ts",
-    "src/utils/transitionText.ts -> src/cv/transitionSummary.ts",
   ],
 };
 

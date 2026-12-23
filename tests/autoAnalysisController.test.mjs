@@ -492,7 +492,7 @@ test("取消补点后，叠加层与再次补点使用同一条已保存线", as
 test("镜像框重叠时，保留真人框中的合法点", () => {
   const {load}=harness();
   const {cleanClicks,filterMirrorDetections}=load("src/cv/mirrorExclusion.ts");
-  const {describeClickProblems}=load("src/cv/anchorChoice.ts");
+  const {describeClickProblems}=load("src/text/identityText.ts");
   const data={imageSize:{width:100,height:100},frames:[{timestamp:0,detections:[{score:.9,bbox:{x1:17,x2:30,y1:10,y2:80}},{score:.9,bbox:{x1:23,x2:39,y1:10,y2:80}}]}]};
   const points=[{dancer:1,x:.28,y:.4}];
   assert.equal(filterMirrorDetections(data,reviewLine).frames[0].detections.length,1);

@@ -7,7 +7,7 @@ import { normalizeReviewReasons } from "../src/services/storedAnalysisNormalizat
 import { addUnidentifiedHolds } from "../src/cv/unidentifiedHolds";
 import { mergeRebuiltKeepingEdits } from "../src/cv/runCorrections";
 import { importProjectJSON } from "../src/services/projectStorage";
-import { dancerMoveText } from "../src/utils/transitionText";
+import { dancerMoveText } from "../src/text/transitionText";
 import { routeColorPicker, routeColorKey, ROUTE_COLOR_PALETTE } from "../src/utils/dancerAppearance";
 import { choreographyReducer, initialChoreographyState } from "../src/state/ChoreographyContext";
 import { refitAcrossFormations } from "../src/cv/formationRefit";

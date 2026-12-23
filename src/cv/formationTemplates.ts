@@ -303,7 +303,7 @@ export function generateTemplate(id: string, count: number): TemplatePoint[] | n
 /**
  * 审查第 2 轮 C1：2-1-2 的名字按主人 12-14 拍板原话「19 号叫"2-1-2（前后错开）"」。
  * 模板库里只有前后错开的两种（outer / inner），旧数据的 rows-2-1-2 也按 outer 画，所以三个编号都叫这个名字。
- * 英文 "2-1-2 (staggered)"（i18n/displayNames.ts）。两种错开方式在换摆法的候选条上用 templateVariantLabel 区分。
+ * 英文 "2-1-2 (staggered)"（text/displayNames.ts）。两种错开方式在换摆法的候选条上用 templateVariantLabel 区分。
  */
 export const TWO_ONE_TWO_LABEL = "2-1-2（前后错开）";
 /** C1 以前自动起的名字后缀（「队形 3 · 2-1-2」）：旧项目里存着的名字，手动改站位时仍认作自动名、跟着换。 */

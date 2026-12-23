@@ -5,7 +5,6 @@ import {
   type IdentityLabel,
   type IdentityVideo,
 } from "./identity";
-import { tx } from "../i18n/tx";
 
 /** 点名总次数上限（含初始点名与复核补点名，设计稿 2.2 / R-1 / R-2）。 */
 export const MAX_ANCHORS = 8;
@@ -769,24 +768,27 @@ export function pickNextAnchorTimeLegacy(
   return pickNextAnchorTime(video, expectedPeople, chosen, rejected, labels);
 }
 
+/** 一个点会在识别时被丢掉的原因；dancer 是点在同一个人身上的另一个编号（从 1 起）。 */
+export type ClickProblem = { kind: "no-person" } | { kind: "overlap" } | { kind: "same-person"; dancer: number };
+
 /**
  * 点名时每个点有没有问题（按编号排列，没问题为 null）。规则和识别用的 labelAnchor 一致：
  * 一个点必须正好落在一个人框里，而且这个框不能同时被另一个编号点中；否则这次点击在识别时会被丢掉。
  * 坐标都是归一化的。
  */
-export function describeClickProblems(
+export function clickProblems(
   boxes: Array<{ x1: number; y1: number; x2: number; y2: number }>,
   points: Array<{ x: number; y: number } | null | undefined>,
-): Array<string | null> {
+): Array<ClickProblem | null> {
   const hits = points.map((point) => point
     ? boxes.flatMap((box, index) => box.x1 <= point.x && point.x <= box.x2 && box.y1 <= point.y && point.y <= box.y2 ? [index] : [])
     : null);
   return hits.map((hit, index) => {
     if (!hit) return null;
-    if (hit.length === 0) return tx("没有点在人身上（要点在蓝框里）；这个人没有蓝框的话请标“看不见”");
-    if (hit.length > 1) return tx("点在了两个人重叠的地方，请点只属于这个人的部位");
+    if (hit.length === 0) return { kind: "no-person" };
+    if (hit.length > 1) return { kind: "overlap" };
     const other = hits.findIndex((item, at) => at !== index && item?.length === 1 && item[0] === hit[0]);
-    return other >= 0 ? tx("和 {0} 号点在了同一个人身上", other + 1) : null;
+    return other >= 0 ? { kind: "same-person", dancer: other + 1 } : null;
   });
 }
 

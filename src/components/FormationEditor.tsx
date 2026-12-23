@@ -45,7 +45,7 @@ import {
   type PointerPhase,
 } from "./stagePen";
 import { tx } from "../i18n/tx";
-import { displayShapeLabel } from "../i18n/displayNames";
+import { displayShapeLabel } from "../text/displayNames";
 import { regularizeFormation } from "../cv/formationShape";
 import { MAX_TEMPLATE_PEOPLE } from "../cv/formationTemplates";
 import BottomSheet, { sheetButtonStyles, sheetStyles } from "./BottomSheet";
