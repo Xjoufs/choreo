@@ -875,12 +875,15 @@ test("naming panel turns a tap on the frame into a normalised point and gates th
   find(tree, (n) => n.props?.accessibilityLabel === "看全景")?.props.onPress();
   tree = h.render(step, props);
   const target = find(tree, (n) => n.props?.accessibilityLabel === "在 0:05 的画面上点 1 号舞者");
-  for (const locationX of [100, 500]) {
-    const touch = { nativeEvent: { locationX, locationY: 45, pageX: locationX, pageY: 45, touches: [{ pageX: locationX, pageY: 45 }] } };
+  // 60：点在人框里；300：离谁都远，不算（2026-12-23，以前照样落一个编号）；500：画框外面。
+  for (const locationX of [60, 300, 500]) {
+    const touch = { nativeEvent: { locationX, locationY: 90, pageX: locationX, pageY: 90, touches: [{ pageX: locationX, pageY: 90 }] } };
     target.props.onPanResponderGrant(touch);
     target.props.onPanResponderRelease(touch);
   }
-  assert.deepEqual(calls, [["point", { x: 0.25, y: 0.2 }]], "a tap outside the frame is ignored");
+  assert.equal(calls.length, 1, "only the tap on a dancer is recorded");
+  assert.equal(calls[0][0], "point");
+  assert.ok(Math.abs(calls[0][1].x - 0.15) < 1e-9 && Math.abs(calls[0][1].y - 0.4) < 1e-9);
   assert.equal(find(tree, (n) => n.props?.accessibilityLabel === "下一个时刻").props.disabled, true);
   assert.equal(find(tree, (n) => n.props?.accessibilityLabel === "撤销上一位舞者").props.disabled, true);
   find(tree, (n) => n.props?.accessibilityLabel === "1 号这个时刻看不见").props.onPress();

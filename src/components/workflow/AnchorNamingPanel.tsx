@@ -7,7 +7,7 @@ import {
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TYPE } from "../../constants/theme";
 import type { NativePoseBBox, NativePosePoint } from "../../types/nativePose";
 import {
-  fitBoxes, framePointToImage, FULL_FRAME, MAX_FRAME_ZOOM, panBy, pinchView, TAP_SLOP, zoomAbout, ZOOM_STEP,
+  fitBoxes, framePointToImage, snapTapToBox, FULL_FRAME, MAX_FRAME_ZOOM, panBy, pinchView, TAP_SLOP, zoomAbout, ZOOM_STEP,
   type FramePoint, type FrameView,
 } from "./anchorFrameZoom";
 import { tx } from "../../i18n/tx";
@@ -24,6 +24,8 @@ export interface AnchorFrameProps {
   points: Array<NativePosePoint | null | undefined>;
   /** 给了就可以点；不给是只读的对照图。 */
   onPoint?: (point: NativePosePoint) => void;
+  /** 这一下离谁都远，没算数（不落编号、不跳到下一位）：外面据此说一句「没点到人」。 */
+  onMiss?: () => void;
   accessibilityLabel: string;
   /** 正在双指缩放或拖动放大后的画面（外层的滚动要让开）。 */
   onGestureActive?: (active: boolean) => void;
@@ -141,15 +143,15 @@ export function DancerCrops({ reference, activeDancer, onSelect }: {
  * 点到的位置换回整幅画面上的归一化坐标，所以放大不影响记下来的点。
  * 全景下单指上下拖仍然是滚动页面；放大后或双指时由画面接手，并通过 onGestureActive 让外层停止滚动。
  */
-export function AnchorFrame({ imageUri, imageSize, boxes, points, onPoint, accessibilityLabel, onGestureActive, mirror }: AnchorFrameProps) {
+export function AnchorFrame({ imageUri, imageSize, boxes, points, onPoint, onMiss, accessibilityLabel, onGestureActive, mirror }: AnchorFrameProps) {
   const [layout, setLayout] = useState({ width: 0, height: 0 });
   // 用户自己调过的视图，只对这一组人框（这一个时刻）有效；换了时刻回到自动对准。
   const [chosen, setChosen] = useState<{ boxes: NativePoseBBox[]; view: FrameView } | null>(null);
   const fitted = useMemo(() => (onPoint ? fitBoxes(boxes) : FULL_FRAME), [boxes, onPoint]);
   const view = chosen && chosen.boxes === boxes ? chosen.view : fitted;
   const aspectRatio = imageSize.width > 0 && imageSize.height > 0 ? imageSize.width / imageSize.height : 16 / 9;
-  const live = useRef({ view, layout, boxes, onPoint, onGestureActive });
-  live.current = { view, layout, boxes, onPoint, onGestureActive };
+  const live = useRef({ view, layout, boxes, onPoint, onMiss, onGestureActive });
+  live.current = { view, layout, boxes, onPoint, onMiss, onGestureActive };
   const gesture = useRef<{
     origin: FramePoint; startPage: FramePoint; startLocation: FramePoint; startView: FrameView;
     moved: boolean; pinch: { view: FrameView; distance: number; focus: FramePoint } | null;
@@ -225,9 +227,13 @@ export function AnchorFrame({ imageUri, imageSize, boxes, points, onPoint, acces
         const current = gesture.current;
         const { width, height } = live.current.layout;
         if (current && !current.moved && width > 0 && height > 0) {
-          const point = framePointToImage(live.current.view,
+          const { view: shown, boxes: people } = live.current;
+          const point = framePointToImage(shown,
             { x: current.startLocation.x / width, y: current.startLocation.y / height });
-          if (point) live.current.onPoint?.(point);
+          // 点偏一点算点中最近的人；离谁都远就不算，不落编号也不跳号。
+          const hit = point ? snapTapToBox(point, people, { x: width * shown.zoom, y: height * shown.zoom }) : null;
+          if (hit) live.current.onPoint?.(hit);
+          else if (point) live.current.onMiss?.();
         }
         end();
       },
@@ -412,18 +418,24 @@ export function describeAnchorReason(reason: AnchorReason | undefined): string |
 function namingActionState(naming: AnchorNamingPanelProps["naming"]) {
   const complete = naming.points.slice(0, naming.expectedPeople).length === naming.expectedPeople &&
     Array.from({ length: naming.expectedPeople }, (_, index) => naming.points[index]).every((point) => point !== undefined);
-  const hasProblem = (naming.problems ?? []).some((problem) => problem !== null);
+  const problems = (naming.problems ?? []).filter((problem) => problem !== null).length;
   const last = naming.anchorIndex + 1 === naming.anchorCount;
-  return { canConfirm: complete && !hasProblem, last };
+  const missing = Array.from({ length: naming.expectedPeople }, (_, index) => naming.points[index]).filter((point) => point === undefined).length;
+  // 还不能往下走时，按钮上直接写差什么（以前只是灰着，原因在屏幕下方的小字里）。先说要重点的，再说还差几人。
+  const blocked = problems > 0 ? tx("有 {0} 处要重点", problems) : missing > 0 ? tx("还差 {0} 人没点", missing) : null;
+  return { canConfirm: complete && problems === 0, last, blocked };
 }
 
 function NamingActions({ naming, onConfirm, onCancel, pinned }: Pick<AnchorNamingPanelProps, "naming" | "onConfirm" | "onCancel"> & { pinned: boolean }) {
-  const { canConfirm, last } = namingActionState(naming);
+  const { canConfirm, last, blocked } = namingActionState(naming);
   const confirm = (
     <Pressable accessibilityRole="button" accessibilityLabel={last ? tx("开始推断编号") : tx("下一个时刻")}
+      accessibilityHint={canConfirm ? undefined : blocked ?? undefined} accessibilityState={{ disabled: !canConfirm }}
       disabled={!canConfirm} onPress={onConfirm}
-      style={[styles.primaryButton, pinned && styles.pinnedPrimary, !canConfirm && styles.disabled]}>
-      <Text numberOfLines={1} style={styles.primaryButtonText}>{last ? tx("开始推断编号") : tx("下一个时刻")}</Text>
+      style={({ pressed }) => [styles.primaryButton, pinned && styles.pinnedPrimary, !canConfirm && styles.primaryButtonOff, pressed && canConfirm && styles.primaryButtonPressed]}>
+      <Text numberOfLines={1} style={[styles.primaryButtonText, !canConfirm && styles.primaryButtonTextOff]}>
+        {!canConfirm && blocked ? blocked : last ? tx("开始推断编号") : tx("下一个时刻")}
+      </Text>
     </Pressable>
   );
   const cancel = (
@@ -445,6 +457,8 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
     setMirrorNote(null);
     onPoint(point);
   };
+  // 这句话留到下一次点中为止（不计时消失）。
+  const missed = () => setMirrorNote(tx("没点到人：点蓝框里的人。"));
   const setMirror = async (next: MirrorExclusion | null) => {
     setEditingMirror(false);
     const result = mirror ? await mirror.onSet(next) : null;
@@ -522,6 +536,7 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
           boxes={naming.boxes}
           points={naming.points}
           onPoint={placePoint}
+          onMiss={missed}
           onGestureActive={onFrameGestureActive}
           mirror={mirror?.line ?? null}
           accessibilityLabel={tx("在 {0} 的画面上点 {1} 号舞者", formatTime(naming.time), nextNumber)}
@@ -740,5 +755,9 @@ const styles = StyleSheet.create({
     backgroundColor: STUDIO_COLORS.accentFill,
   },
   primaryButtonText: { color: STUDIO_COLORS.text, fontSize: 15, fontWeight: "800" },
+  // 不能点时不用整体变透明（字和底一起淡，对比只有 2:1）：换成灰底灰字，字读得清。
+  primaryButtonOff: { backgroundColor: STUDIO_COLORS.raised },
+  primaryButtonTextOff: { color: STUDIO_COLORS.muted },
+  primaryButtonPressed: { opacity: 0.72 },
   disabled: { opacity: 0.38 },
 });

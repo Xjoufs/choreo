@@ -107,7 +107,9 @@ test("the full view is one press away, taps there still map one to one, and the 
   const s = setup();
   s.press("看全景");
   assert.equal(s.zoom(), 1);
-  assert.deepEqual(s.tap(180, 101.25), { x: 0.5, y: 0.5 });
+  // 点在 3 号身上（全景下画框位置就是画面位置）。
+  const full = s.tap(180, 0.61 * FRAME.height);
+  assert.ok(Math.abs(full.x - 0.5) < 1e-9 && Math.abs(full.y - 0.61) < 1e-9);
   assert.equal(find(s.render(), (node) => node.props?.accessibilityLabel === "看全景"), null);
   assert.equal(find(s.render(), (node) => node.props?.accessibilityLabel === "缩小画面").props.disabled, true);
   s.press("对准舞者");
@@ -155,16 +157,16 @@ test("one finger drags a zoomed picture without naming anyone; in the full view 
   assert.ok(Math.abs(nx - (x + 30)) < 1e-6 && Math.abs(ny - (y - 12)) < 1e-6, "the picture follows the finger");
   s.frame().props.onPanResponderRelease(s.touch([x + 30, y - 12]));
   assert.deepEqual(s.taps, []);
+  // 手指抖了几个点仍然算点击（点在人身上）。
+  s.frame().props.onPanResponderGrant(s.touch([nx, ny]));
+  s.frame().props.onPanResponderMove(s.touch([nx + 3, ny + 2]));
+  s.frame().props.onPanResponderRelease(s.touch([nx + 3, ny + 2]));
+  assert.equal(s.taps.length, 1);
   // 拖到头就停，不露出画面外面。
   s.frame().props.onPanResponderGrant(s.touch([10, 10]));
   s.frame().props.onPanResponderMove(s.touch([5000, 5000]));
   s.frame().props.onPanResponderRelease(s.touch([5000, 5000]));
   assert.ok(Math.abs(onScreen(s, { x: 0, y: 0 })[0]) < 1e-6 && Math.abs(onScreen(s, { x: 0, y: 0 })[1]) < 1e-6);
-  // 手指抖了几个点仍然算点击。
-  s.frame().props.onPanResponderGrant(s.touch([100, 100]));
-  s.frame().props.onPanResponderMove(s.touch([103, 102]));
-  s.frame().props.onPanResponderRelease(s.touch([103, 102]));
-  assert.equal(s.taps.length, 1);
 
   s.press("看全景");
   s.locks.length = 0;
@@ -197,10 +199,33 @@ test("dancers who already fill the picture are not zoomed, and frames without bo
   const near = setup({ boxes: [0.1, 0.4, 0.7].map((x1) => ({ x1, y1: 0.1, x2: x1 + 0.2, y2: 0.95 })) });
   assert.equal(near.zoom(), 1);
   assert.equal(find(near.render(), (node) => node.props?.accessibilityLabel === "对准舞者"), null, "nothing to offer");
-  const corner = near.tap(36, 20.25);
-  assert.ok(Math.abs(corner.x - 0.1) < 1e-9 && Math.abs(corner.y - 0.1) < 1e-9, "full view: frame position is picture position");
+  const inside = near.tap(72, 60.75);
+  assert.ok(Math.abs(inside.x - 0.2) < 1e-9 && Math.abs(inside.y - 0.3) < 1e-9, "full view: frame position is picture position");
   const empty = setup({ boxes: [] });
   assert.equal(empty.zoom(), 1);
+  // 这一刻一个人框都没有：点哪里都照旧交出去，不拦。
+  assert.ok(empty.tap(180, 100));
+});
+
+// 2026-12-23 走查：点偏了照样落一个编号、跳到下一位，编号牌飘在半空，报错在屏幕下方。
+test("a near miss counts as the nearest dancer; a tap far from everyone places nothing and says so", () => {
+  const s = setup();
+  s.press("看全景");
+  const first = BOXES[0];
+  // 全景下人框只有约 16 点宽：点在框左边 10 点处，算点中他，点被夹进框里。
+  const near = s.tap(first.x1 * FRAME.width - 10, 0.6 * FRAME.height);
+  assert.ok(near && s.insideBox(near, first), "ten points off still names that dancer");
+  assert.equal(BOXES.filter((box) => s.insideBox(near, box)).length, 1);
+  assert.doesNotMatch(text(s.render()), /没点到人/);
+  // 离谁都远（画面左上角）：不算，不落编号。
+  const before = s.taps.length;
+  s.tap(20, 20);
+  assert.equal(s.taps.length, before, "nothing is placed");
+  assert.match(text(s.render()), /没点到人/, "and the page says why nothing happened");
+  // 下一次点中，这句话就收起。
+  s.tap(...onScreen(s, { x: 0.5, y: 0.61 }));
+  assert.equal(s.taps.length, before + 1);
+  assert.doesNotMatch(text(s.render()), /没点到人/);
 });
 
 test("the naming page stops scrolling while the frame is being pinched or dragged", () => {
