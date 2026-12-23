@@ -787,6 +787,7 @@ export const EN: Record<string, string> = {
   "这个结果没有记下点名位置（旧版本识别的），不能补点名；可以用对调，或重新识别。": "This result (from an older version) didn't save where you tapped, so you can't tap more; swap numbers or analyse again.",
   "补点这一刻的舞者（{0}）": "Tap the dancers at this moment ({0})",
   "正在按补点重新认人…": "Re-recognising with the extra tapping…",
+  "正在准备补点名的画面…": "Getting the picture ready for tapping…",
   "正在按镜子线重新认人…": "Re-recognising with the mirror line…",
   "正在按对调重算队形…": "Updating the formations after the swap…",
   "对调没有生效": "The swap was not applied",

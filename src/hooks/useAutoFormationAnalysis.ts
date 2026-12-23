@@ -54,10 +54,10 @@ import { tx, txMark } from "../i18n/tx";
 export type { AutoAnalysisStatus } from "../workflow/guidedProjectFlow";
 
 /** 3 次点名中的一次：在这个时刻的画面上按编号顺序点每个人；null = 这个人看不见。 */
-/** 补点名的结果：done 时 time 是实际点名的时刻（原时刻有人挡住会挪到附近），keptManual 同对调。 */
+/** 补点名的结果：done 时 time 是实际点名的时刻（原时刻有人挡住会挪到附近），keptManual 同对调；busy = 上一次还没做完，这一次没理。 */
 export type AddNamingOutcome =
   | { kind: "done"; time: number; moved: boolean; keptManual: number; removedMarks?: number }
-  | { kind: "cancelled" | "unavailable" | "limit" | "no-cache" | "no-moment" | "stale" };
+  | { kind: "busy" | "cancelled" | "unavailable" | "limit" | "no-cache" | "no-moment" | "stale" };
 
 export interface AnchorNamingState {
   expectedPeople: number;
@@ -1357,12 +1357,13 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
    * 加上原来的点名重跑认人；这一刻前后的编号都会跟着变。手动改过的队形保留、编号变了的标待确认；可撤销（同对调）。
    */
   const addNamingAt = useCallback(async (time: number): Promise<AddNamingOutcome> => {
+    if (namingRef.current || correctingRef.current) return { kind: "busy" };
     const target = correctionTargetOf(latestState.current);
     const clicks = target?.run.identity?.clicks;
     const uri = latestState.current.videoInfo?.uri;
-    if (!target || !clicks?.length || !uri || namingRef.current || correctingRef.current) return { kind: "unavailable" };
+    if (!target || !clicks?.length || !uri) return { kind: "unavailable" };
     if (clicks.length >= maxNamingsFor(target.run.expectedPeople)) return { kind: "limit" };
-    return correcting(tx("正在按补点重新认人…"), () => addNamingInner(time, target, clicks, uri));
+    return correcting(tx("正在准备补点名的画面…"), () => addNamingInner(time, target, clicks, uri));
   }, []);
   // 拆出来是为了让上面的锁（审查 41-8）包住整个过程，包括取帧和推断。
   const addNamingInner = async (
@@ -1450,6 +1451,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       };
       namingRef.current = { state, history: [], explicit: false, resolve, isCurrent: stillHere };
       setAnchorNaming(state);
+      setBusyText(null);
     });
     updatePrompt.current = null;
     if (!answer || answer === "change" || !stillHere()) return { kind: "cancelled" };
@@ -1465,6 +1467,8 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     // 推断要几秒：这期间复核页上又改了东西（删、对调、确认、存此刻），结果就不再套上去（审查 42-1）。
     const started = latestState.current;
     // 不改分析状态：复核页一直挂着，只在改错条上显示「正在重新认人」（审查 41-7 / 41-8）。
+    // 「正在按补点重新认人」在确认那一下就挂上了（confirmNamings）；这里停一下让它画出来。
+    if (!mirrorOnly) await pause(30);
     let result: Awaited<ReturnType<typeof runIdentityAsync>>;
     try {
       result = await runIdentityAsync(video, K, allClicks, { pause: () => pause(0), isCurrent: stillHere }, { colourFallback: colourVideo });
@@ -1564,6 +1568,8 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         naming.state.problems.some((problem) => problem !== null)) return;
       namingRef.current = null;
       setAnchorNaming(null);
+      // 补点名：点名页一收起就接着重新认人，中间不留一帧看不出在忙的复核页。
+      if (naming.state.repair) setBusyText(tx("正在按补点重新认人…"));
       naming.resolve(naming.state.points.map((point) => point ?? null));
     }
   }, []);

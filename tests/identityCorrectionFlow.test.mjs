@@ -136,7 +136,7 @@ test("对调先显示正在重算再动手，期间再点什么都不理，算�
   assert.equal(api().canUndoSwap, false);
   await until(() => h.actions.length > sent, "the swap to be applied");
   // 重算占住主线程时又点的那一下，这时才送到；按钮可能已经换成「此处补点名」。
-  await api().addNamingAt(7);
+  assert.deepEqual(await api().addNamingAt(7), { kind: "busy" });
   assert.equal(api().anchorNaming, null, "a late tap must not open the naming page");
   await idle(api);
   assert.equal(api().busyText, null);
@@ -157,4 +157,28 @@ test("对调还没算就改了队形：不套上去，并说清楚", async () =>
   await idle(api);
   assert.equal(h.state, edited);
   assert.match(h.alerts.at(-1).join(" "), /对调没有生效.*改了队形/);
+});
+
+/** 点名页上每个人点一下自己的框，确认。 */
+function nameEveryone(api) {
+  for (const box of api().anchorNaming.boxes) api().placeNaming({ x: (box.x1 + box.x2) / 2, y: (box.y1 + box.y2) / 2 });
+  api().confirmNamings();
+}
+
+test("补点名从点下去就显示在忙；准备画面时再点一次不说「旧版本」，点名页照常打开", async () => {
+  const { h, api } = open(adopted);
+  const { describeAddNaming } = h.load("src/components/workflow/addNamingText.ts");
+  const first = api().addNamingAt(10);
+  assert.equal(api().repairing, true, "busy from the tap itself");
+  assert.match(api().busyText, /准备/);
+  const second = await api().addNamingAt(10);
+  assert.deepEqual(second, { kind: "busy" });
+  assert.equal(describeAddNaming(10, second), null);
+  await until(() => api().anchorNaming, "the naming page");
+  assert.equal(api().busyText, null, "waiting for the user is not busy");
+  nameEveryone(api);
+  assert.match(api().busyText, /重新认人/);
+  assert.equal((await first).kind, "done");
+  assert.equal(api().repairing, false);
+  assert.equal(h.state.autoAnalysis.identity.clicks.length, 2);
 });
