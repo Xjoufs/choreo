@@ -268,6 +268,9 @@ export default function ReviewStep({
   const selectedItem = sequence.find((item) => item.id === selectedItemId) ??
     sequence.find((item) => item.id === preferredItemId) ?? sequence[0] ?? null;
   const selectedFormation = formationForItem(selectedItem);
+  /** 选中队形存着的那一份（不随「原始站位」开关换站位）。 */
+  const selectedStored = selectedFormation
+    ? storedFormations.find((formation) => formation.formationId === selectedFormation.formationId) ?? null : null;
   const selectedIndex = selectedItem ? sequence.indexOf(selectedItem) : -1;
   // 走到选中队形的那段过渡（仍待确认时）：不单独成卡，在这个队形上一并确认。
   const inboundTransition = selectedFormation
@@ -725,7 +728,8 @@ export default function ReviewStep({
           ) : null}
           {/* 标准队形 / 原始站位：标题行下方独立一行；这个队形没有原始站位（手工、旧项目）时不出。 */}
           {/* 原始站位和标准站位一样（自由队形、形状待确认）时切了也没变化，不出开关（审查建议 8）。 */}
-          {selectedFormation && hasRaw && selectedFormation.rawDancers && rawDiffers(selectedFormation) ? (
+          {/* 用存着的队形来比：切到「原始站位」后眼前这份的站位已经换成原始的，拿它比永远「一样」，开关会自己消失、切不回来（2026-12-23 盲审）。 */}
+          {selectedStored?.rawDancers && rawDiffers(selectedStored) ? (
             <View style={styles.viewSwitch} accessibilityRole="radiogroup">
               {([false, true] as const).map((raw) => (
                 <Pressable key={raw ? "raw" : "standard"} accessibilityRole="radio" accessibilityState={{ selected: rawView === raw }}

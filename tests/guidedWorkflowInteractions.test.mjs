@@ -1465,6 +1465,19 @@ test("a confirmation can be taken back from the line under the title, and the pa
   assert.equal(undo(), null);
 });
 
+test("switching to the raw positions keeps the switch on screen so the user can switch back", () => {
+  const { h, render } = reviewWorkbench();
+  const first = h.state.analysisPreview.formations[0];
+  first.rawDancers = first.dancers.map((dancer) => ({ ...dancer, x: dancer.x + 6 }));
+  const radio = (label) => find(render(), (n) => n.props?.accessibilityLabel === label);
+  assert.ok(radio("显示识别到的原始站位"), "the formation was tidied, so both views are offered");
+  radio("显示识别到的原始站位").props.onPress();
+  assert.equal(radio("显示识别到的原始站位").props.accessibilityState.selected, true);
+  assert.ok(radio("显示标准队形"), "the way back is still there");
+  radio("显示标准队形").props.onPress();
+  assert.equal(radio("显示标准队形").props.accessibilityState.selected, true);
+});
+
 test("the stage follows the video: reaching another formation's time shows that formation without pausing or seeking", () => {
   const { h, render, selected } = reviewWorkbench();
   render();
