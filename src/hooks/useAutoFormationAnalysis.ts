@@ -23,7 +23,7 @@ import { toIdentityFrames } from "../cv/identityFrames";
 import { detectionCacheKey, loadDetectionCache, saveDetectionCache } from "../services/detectionCache";
 import { deriveIdentityHints, deriveIdentityPrecheckTier, isShortVideo, type IdentityPrecheckTier, EXTRA_NAMING_COVERAGE } from "../cv/precheckVerdict";
 import { describeClickProblems, describeIdentityCoverage, describePrecheckReason, describeStagePositions } from "../text/identityText";
-import { rebuildWithSwap, swapInFormation, correctAppliedKeepingEdits, mergeRebuiltKeepingEdits, withDancerLooks, withoutRemovedSpans, correctionsAsClicks, withMergeEvents } from "../cv/runCorrections";
+import { swapInFormation, swapKeepingEdits, mergeRebuiltKeepingEdits, previewFromOutcome, withDancerLooks, withoutRemovedSpans, correctionsAsClicks, withMergeEvents } from "../cv/runCorrections";
 import { getConfiguredNativePoseEngine } from "../native/ChoreoPose";
 import { setKeepScreenOn } from "../native/idleTimer";
 import { MAX_EXPECTED_PEOPLE } from "../cv/stableDancerSlots";
@@ -1246,8 +1246,11 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     const current = latestState.current;
     const preview = current.analysisPreview;
     if (current.reviewSource === "preview" && preview && preview.applicationStatus === "preview" && preview.identity) {
-      const rebuilt = rebuildWithSwap(preview, current.calibration, time, a, b, { endTime });
-      if (rebuilt === preview) return false;
+      const outcome = swapKeepingEdits(preview, current.calibration,
+        { formations: preview.formations, transitions: preview.formationTransitions }, time, a, b, undefined, { endTime });
+      if (!outcome) return false;
+      const rebuilt = previewFromOutcome(outcome);
+      lastSwapKeptManualRef.current = outcome.keptManual;
       dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: rebuilt });
       swapUndoRef.current = [...swapUndoRef.current, { source: "preview", before: preview, after: rebuilt }];
       setSwapUndoCount(swapUndoRef.current.length);
@@ -1257,7 +1260,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     // 手动改过的队形原样保留并标「编号改过」（主人 2026-11-30）。等着看的「新识别的」结果不受影响。
     const applied = current.autoAnalysis;
     if (!applied?.identity || applied.applicationStatus !== "applied") return false;
-    const outcome = correctAppliedKeepingEdits(applied, current.calibration,
+    const outcome = swapKeepingEdits(applied, current.calibration,
       { formations: current.choreography.formations, transitions: current.formationTransitions }, time, a, b, undefined, { endTime });
     if (!outcome) return false;
     lastSwapKeptManualRef.current = outcome.keptManual;
@@ -1283,7 +1286,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     if (!applied?.identity || applied.applicationStatus !== "applied" || a === b || !formation ||
       !formation.dancers.some((d) => d.id === a) || !formation.dancers.some((d) => d.id === b)) return false;
     // 这个队形站定时段里的逐帧编号也一起换，视频上的编号圆点跟着变。
-    const outcome = correctAppliedKeepingEdits(applied, current.calibration,
+    const outcome = swapKeepingEdits(applied, current.calibration,
       { formations: current.choreography.formations, transitions: current.formationTransitions },
       formation.videoTime, a, b, { formationId });
     if (!outcome) return false;
@@ -1457,8 +1460,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       // 预览也按同一套合并：编号没变的已确认队形照旧算确认，变了的才退回（审查 42-3）。
       const merged = mergeRebuiltKeepingEdits(preview, withSpans,
         { formations: preview.formations, transitions: preview.formationTransitions }, 0, true, mirrorOnly || line !== (identityMeta.mirrorExclusion ?? null));
-      const next: AutoFormationAnalysisRun = { ...merged.analysis, formations: merged.formations,
-        formationTransitions: merged.transitions, applicationStatus: "preview" };
+      const next = previewFromOutcome(merged);
       dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: next });
       swapUndoRef.current = [...swapUndoRef.current, { source: "preview", before: preview, after: next }];
       setSwapUndoCount(swapUndoRef.current.length);

@@ -6,7 +6,7 @@ import test from "node:test";
 import type { VideoDetectionResult } from "../src/types/videoDetection";
 import type { IdentityLabel } from "../src/cv/identity";
 import { buildAnchoredAnalysisRun } from "../src/cv/identityAnalysis";
-import { correctAppliedKeepingEdits } from "../src/cv/runCorrections";
+import { swapKeepingEdits } from "../src/cv/runCorrections";
 import { describeReviewReason } from "../src/components/workflow/reviewReasonText";
 import { normalizeReviewReasons } from "../src/services/storedAnalysisNormalization";
 import type { AutoFormationAnalysisRun } from "../src/types/nativePose";
@@ -46,7 +46,7 @@ test("a swap after manual edits changes the per-frame numbers and keeps the edit
   const [first, second] = run.formations;
   const edited = { ...second, isManuallyEdited: true, dancers: second.dancers.map((d) => ({ ...d, y: d.y + 1 })) };
   const current = { formations: [first, edited], transitions: run.formationTransitions };
-  const outcome = correctAppliedKeepingEdits(run, null, current, 4, 1, 2);
+  const outcome = swapKeepingEdits(run, null, current, 4, 1, 2);
   assert.ok(outcome);
   // 视频上的编号（逐帧）从 4 秒起换了，之前不变。
   assert.equal(idAt(outcome.analysis, 2, 200), 1);
@@ -69,7 +69,7 @@ test("a swap after manual edits rebuilds the later formations that were not edit
   const run = twoHolds();
   const [first, second] = run.formations;
   const current = { formations: [{ ...first, isManuallyEdited: true }, second], transitions: run.formationTransitions };
-  const outcome = correctAppliedKeepingEdits(run, null, current, 4, 1, 2);
+  const outcome = swapKeepingEdits(run, null, current, 4, 1, 2);
   assert.ok(outcome);
   assert.equal(outcome.keptManual, 0);
   const later = outcome.formations[1];
@@ -82,7 +82,7 @@ test("swapping inside one formation also swaps that formation's per-frame number
   const run = twoHolds();
   const [first, second] = run.formations;
   const current = { formations: [first, { ...second, isManuallyEdited: true }], transitions: run.formationTransitions };
-  const outcome = correctAppliedKeepingEdits(run, null, current, second.videoTime, 1, 2, { formationId: second.formationId });
+  const outcome = swapKeepingEdits(run, null, current, second.videoTime, 1, 2, { formationId: second.formationId });
   assert.ok(outcome);
   assert.equal(idAt(outcome.analysis, 7, 600), 2);
   assert.equal(idAt(outcome.analysis, 2, 200), 1, "other formations' frames stay");
@@ -97,7 +97,7 @@ test("renumbered review reasons survive save and reopen", () => {
 
 // ── 复核页「此处补点名」（设计稿 R-2） ──
 import { encodeDetection, decodeDetection } from "../src/services/detectionCacheCodec";
-import { mergeRebuiltKeepingEdits, renumberedNear } from "../src/cv/runCorrections";
+import { mergeRebuiltKeepingEdits, planMomentSave, renumberedNear, withMomentInserted } from "../src/cv/runCorrections";
 import { describeAddNaming } from "../src/components/workflow/addNamingText";
 
 test("the detection cache round-trips boxes, feet and colour descriptors", () => {
@@ -242,7 +242,7 @@ test("an earlier swap that adds a formation leaves every hand-edited card tied t
   const edited = run.formations.map((formation, index) => index === 0 ? formation
     : { ...formation, isManuallyEdited: true, dancers: formation.dancers.map((d) => ({ ...d, y: d.y + 1 })) });
   // 只换 3 秒到 6 秒：第一段站定被切成两段，后面的自动编号全部加一。
-  const outcome = correctAppliedKeepingEdits(run, null, { formations: edited, transitions: run.formationTransitions }, 3, 1, 2, undefined, { endTime: 6.1 });
+  const outcome = swapKeepingEdits(run, null, { formations: edited, transitions: run.formationTransitions }, 3, 1, 2, undefined, { endTime: 6.1 });
   assert.ok(outcome);
   assert.equal(outcome.analysis.formations.length, 4, "fixture: the swap splits the first hold");
   const ids = outcome.analysis.segments.map((segment) => segment.linkedFormationId);
@@ -255,7 +255,7 @@ test("an earlier swap that adds a formation leaves every hand-edited card tied t
   // 「只改这个队形」只换这张卡自己那一段的视频编号。
   const card = edited[2];
   const current = { formations: outcome.formations, transitions: outcome.transitions };
-  const here = correctAppliedKeepingEdits(outcome.analysis, null, current, card.videoTime, 1, 2, { formationId: card.formationId });
+  const here = swapKeepingEdits(outcome.analysis, null, current, card.videoTime, 1, 2, { formationId: card.formationId });
   const hold = outcome.analysis.segments.find((segment) => segment.linkedFormationId === card.formationId)!;
   const changed = here!.analysis.frames.filter((frame, index) => JSON.stringify(frame) !== JSON.stringify(outcome.analysis.frames[index])).map((frame) => frame.timestamp);
   assert.ok(changed.length > 0 && changed.every((time) => time >= hold.startTime - 1e-6 && time <= hold.endTime + 1e-6));
@@ -263,4 +263,16 @@ test("an earlier swap that adds a formation leaves every hand-edited card tied t
   const deleted = withoutFormation(outcome.analysis, card.formationId);
   const again = withoutRemovedSpans(threeHolds(), deleted.identity!.removedSpans ?? []);
   assert.deepEqual(again.formations.map((f) => f.videoTime), run.formations.slice(0, 2).map((f) => f.videoTime));
+});
+
+test("a moment saved into the preview survives re-recognising after an extra naming", () => {
+  const run = threeHolds();
+  const plan = planMomentSave(run, run.formations, null, 7, 0.5);
+  assert.ok("kind" in plan && plan.kind === "insert");
+  if (!("kind" in plan) || plan.kind !== "insert") return;
+  const preview = withMomentInserted(run, plan);
+  const outcome = mergeRebuiltKeepingEdits(preview.run, threeHolds(),
+    { formations: preview.run.formations, transitions: preview.run.formationTransitions }, 0, true);
+  assert.deepEqual(outcome.formations.map((f) => f.videoTime), preview.run.formations.map((f) => f.videoTime));
+  assert.ok(outcome.formations.some((f) => f.formationId === preview.formationId));
 });

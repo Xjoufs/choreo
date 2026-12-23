@@ -12,7 +12,7 @@ import { trackDetections } from "../src/cv/identity/tracker";
 import { buildAnchoredAnalysisRun } from "../src/cv/identityAnalysis";
 import { INFERRED_IDENTITY_CONFIDENCE, buildIdentityPoseFrames } from "../src/cv/identityFrames";
 import {
-  correctAppliedKeepingEdits,
+  swapKeepingEdits,
   correctionsAsClicks,
   identityDoubtEvents,
   identityDoubts,
@@ -191,7 +191,7 @@ test("1.6 swapDancersFrom：给了终点只换 [time, endTime)，不给照旧换
   assert.deepEqual(swapDancersFrom(run.frames, 1, 1, 2, Number.NaN), open);
 });
 
-test("1.6 rebuildWithSwap / correctAppliedKeepingEdits 带终点：记进 corrections，终点之后的编号不变", () => {
+test("1.6 rebuildWithSwap / swapKeepingEdits 带终点：记进 corrections，终点之后的编号不变", () => {
   const run = twoHolds();
   const rebuilt = rebuildWithSwap(run, null, 1, 1, 2, { endTime: 4 });
   assert.deepEqual(rebuilt.identity?.corrections, [{ time: 1, a: 1, b: 2, endTime: 4 }]);
@@ -201,7 +201,7 @@ test("1.6 rebuildWithSwap / correctAppliedKeepingEdits 带终点：记进 correc
   const legacy = rebuildWithSwap(run, null, 1, 1, 2);
   assert.deepEqual(legacy.identity?.corrections, [{ time: 1, a: 1, b: 2 }]);
   assert.equal(idAt(legacy.frames, 7, 600), 2);
-  const outcome = correctAppliedKeepingEdits(run, null, { formations: run.formations, transitions: run.formationTransitions }, 1, 1, 2, undefined, { endTime: 4 });
+  const outcome = swapKeepingEdits(run, null, { formations: run.formations, transitions: run.formationTransitions }, 1, 1, 2, undefined, { endTime: 4 });
   assert.ok(outcome);
   assert.deepEqual(outcome.analysis.identity?.corrections, [{ time: 1, a: 1, b: 2, endTime: 4 }]);
   assert.equal(idAt(outcome.analysis.frames, 7, 600), 1);

@@ -74,3 +74,40 @@ test("在「现在的」里对调，等着看的新识别结果和选中的队�
   assert.equal(h.state.autoAnalysis, before.autoAnalysis);
   assert.equal(h.state.analysisPreview, waiting);
 });
+
+/** 预览里在走位途中（7 秒）存一刻，再把最后一个队形换成 23 秒的站位。 */
+function withSavedMoments(h, run) {
+  const { planMomentSave, withFormationDancers, withMomentInserted } = h.load("src/cv/runCorrections.ts");
+  const plan = planMomentSave(run, run.formations, null, 7, 0.5);
+  assert.equal(plan.kind, "insert", "fixture: 7 s belongs to no formation");
+  const added = withMomentInserted(run, plan);
+  const last = added.run.formations.at(-1);
+  const moved = last.dancers.map((d) => ({ ...d, y: d.y + 5 }));
+  return { savedId: added.formationId, replacedId: last.formationId, moved, run: withFormationDancers(added.run, last.formationId, moved) };
+}
+
+test("预览里存下的此刻和换过站位的队形，之后对调别处仍在", () => {
+  const { h, api, run } = open((built) => ({ formations: [], formationTransitions: [], autoAnalysis: null,
+    analysisPreview: { ...built, applicationStatus: "preview" }, reviewSource: "preview" }));
+  const saved = withSavedMoments(h, h.state.analysisPreview);
+  h.dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: saved.run });
+  h.dispatch({ type: "CONFIRM_FORMATION_REVIEW", payload: run.formations[1].formationId, target: { source: "preview" } });
+  const before = h.state.analysisPreview;
+  // 只换 3 秒到 5 秒：都在存下的 7 秒之前。
+  assert.equal(api().swapDancersFrom(3, 1, 2, 5), true);
+  const after = h.state.analysisPreview;
+  assert.equal(after.applicationStatus, "preview");
+  assert.deepEqual(after.identity.corrections, [{ time: 3, a: 1, b: 2, endTime: 5 }]);
+  const kept = after.formations.find((f) => f.formationId === saved.savedId);
+  assert.ok(kept, "the saved moment is still there");
+  assert.deepEqual(kept.dancers, before.formations.find((f) => f.formationId === saved.savedId).dancers);
+  assert.deepEqual(after.formations.find((f) => f.formationId === saved.replacedId)?.dancers.map((d) => d.y), saved.moved.map((d) => d.y));
+  assert.equal(after.formations.find((f) => Math.abs(f.videoTime - run.formations[1].videoTime) < 0.05).needsReview, false,
+    "a confirmed formation outside the swapped part stays confirmed");
+  assert.deepEqual(after.formations.map((f) => /^队形 (\d+)/.exec(f.name)[1]), after.formations.map((_, i) => String(i + 1)), "numbers follow the order");
+  // 过渡跟着作品里真正相邻的队形走。
+  assert.deepEqual(after.formationTransitions.map((t) => [t.fromFormationId, t.toFormationId]),
+    after.formations.slice(1).map((f, i) => [after.formations[i].formationId, f.formationId]));
+  assert.equal(api().undoSwap(), true);
+  assert.equal(h.state.analysisPreview, before);
+});
