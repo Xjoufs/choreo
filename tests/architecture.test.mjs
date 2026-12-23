@@ -173,9 +173,11 @@ test("the architecture page names every layer and tool, and links and code paths
   assert.deepEqual(broken, []);
 
   // 反引号里写全的代码路径也要在；文件搬家时说明跟着改。video-identity-import.md 是原始设计，提到的旧文件不查。
+  // 模型文件故意不进 git（构建前由 scripts/check-coreml-model.mjs 核对），文档里提到它不算断链。
+  const untracked = ["modules/choreo-pose/ios/Resources/pose-960.mlpackage"];
   const missing = pages.filter((file) => file !== "docs/video-identity-import.md").flatMap((file) => (
     [...readFileSync(path.join(ROOT, file), "utf8").matchAll(/`((?:src|app|modules|plugins|scripts|tests|tools|docs|\.github)\/[^`\s*<>]+\.[a-z]+)`/g)]
-      .filter(([, target]) => !existsSync(path.join(ROOT, target)))
+      .filter(([, target]) => !untracked.includes(target) && !existsSync(path.join(ROOT, target)))
       .map(([, target]) => `${file} -> ${target}`)));
   assert.deepEqual(missing, []);
 });
