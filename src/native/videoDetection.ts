@@ -1,6 +1,5 @@
 import { HIST_BINS, HIST_REGIONS, type IdentityRawFrame } from "../cv/identity";
-import { MAX_EXPECTED_PEOPLE } from "../cv/stableDancerSlots";
-import type { NativePoseBBox, NativePoseEngine, NativePoseKeypoint, NativePosePoint } from "../types/nativePose";
+import { MAX_EXPECTED_PEOPLE, type NativePoseBBox, type NativePoseEngine, type NativePoseKeypoint, type NativePosePoint } from "../types/nativePose";
 
 declare const require: (name: string) => unknown;
 

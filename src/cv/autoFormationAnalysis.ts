@@ -4,16 +4,17 @@ import type {
   FormationDancer,
   FormationReviewReason,
 } from "../types/formation";
-import type {
-  AutoFormationAnalysisRun,
-  AutoFormationHoldSource,
-  AutoFormationSegment,
-  FormationTransition,
-  IdentityRunMeta,
-  NativePoseFrameDetection,
-  NativePoseAnalysisDiagnostics,
-  NativePosePerson,
-  NativePosePoint,
+import {
+  MAX_EXPECTED_PEOPLE,
+  type AutoFormationAnalysisRun,
+  type AutoFormationHoldSource,
+  type AutoFormationSegment,
+  type FormationTransition,
+  type IdentityRunMeta,
+  type NativePoseFrameDetection,
+  type NativePoseAnalysisDiagnostics,
+  type NativePosePerson,
+  type NativePosePoint,
 } from "../types/nativePose";
 import { getDepthLayerForStageY } from "../utils/depthUncertainty";
 import { KEYPOINT_MIN_SCORE, estimatedHeightOf } from "./bodyPoints";
@@ -35,13 +36,7 @@ import {
   type FrameMotion,
   type ReferenceHeights,
 } from "./holdSegmentation";
-import { GUESSED_IDENTITY_CONFIDENCE, IDENTITY_DOUBT_SHARE, OVERLAP_FOOT_THRESHOLD, foregroundOverlapOf, occludedDancers, overlappedDancers } from "./identityFrames";
-import {
-  buildStableDancerFrames,
-  MAX_EXPECTED_PEOPLE,
-  type StableDancerDetection,
-  type StableDancerInputFrame,
-} from "./stableDancerSlots";
+import { GUESSED_IDENTITY_CONFIDENCE, IDENTITY_DOUBT_SHARE, IDENTITY_SLOT_THRESHOLD, OVERLAP_FOOT_THRESHOLD, foregroundOverlapOf, occludedDancers, overlappedDancers } from "./identityFrames";
 import { median, round2, round3 } from "../utils/collections";
 
 /** 算站位时围绕代表时刻前后取干净帧的窗口半径（秒，设计稿第三节）。 */
@@ -162,18 +157,13 @@ interface TrackedFrame {
   needsReview: boolean;
 }
 
-interface Candidate {
-  point: NativePosePoint;
-  confidence: number;
-  source: "foot" | "bbox" | "keypoint";
-  trackId: string;
-  trackingState: NativePosePerson["trackingState"];
-  identityConfidence: number;
-  needsReview: boolean;
-}
-
-interface StableCandidate extends StableDancerDetection {
-  source: Candidate["source"];
+/** 一帧里的一个人和他的落点。 */
+interface PlacedPerson {
+  person: NativePosePerson;
+  /** 舞台坐标（0–100；没有夹边）。 */
+  stage: { x: number; y: number };
+  /** 落点来自脚点；否则是框底中点，前后只是估计。 */
+  fromFoot: boolean;
 }
 
 export function buildAutoFormationAnalysisRun(
@@ -654,40 +644,36 @@ function buildTrackedFrames(options: {
 }): TrackedFrame[] {
   const sortedFrames = [...options.frames].sort((a, b) => a.timestamp - b.timestamp);
   const tall = referenceHeights(sortedFrames);
-  const stableInputFrames: StableDancerInputFrame[] = sortedFrames.map((frame) => ({
-    timestamp: frame.timestamp,
-    detections: frame.persons
-      .map((person) => nativePersonToStableDetection(person, frame, options.calibration, options.ground, options.stageLateral))
-      .filter((item): item is StableCandidate => item !== null),
-  }));
-  const stableFrames = buildStableDancerFrames(
-    stableInputFrames,
-    options.expectedPeople,
-    options.targetMinimumConfidence,
-  );
+  const dancerIds = Array.from({ length: options.expectedPeople }, (_, index) => index + 1);
+  const minimumConfidence = options.targetMinimumConfidence ?? 0.5;
   let previous: FormationDancer[] = [];
   const seen = new Set<number>();
   const lastSeenAt = new Map<number, number>();
   const maxHeld = Math.max(0, options.maxHeldDancers ?? 0);
   // 基础修复派活单 B-5：大组缺的人都是刚被挡（FRESH_HELD_SECONDS 内露过面）时多容 1 人；没开缺人容忍（maxHeld = 0）时不放宽。
   const maxFreshHeld = maxHeld > 0 ? Math.max(maxHeld, maxFreshHeldDancersFor(options.expectedPeople)) : 0;
-  return stableFrames.map((stableFrame, frameIndex) => {
-    const frame = sortedFrames[frameIndex];
-    const motion = options.frameMotion(stableFrame.timestamp);
+  return sortedFrames.map((frame) => {
+    const placed = frame.persons
+      .map((person) => placePerson(person, frame, options.calibration, options.ground, options.stageLateral))
+      .filter((item): item is PlacedPerson => item !== null);
+    const motion = options.frameMotion(frame.timestamp);
     let heldDancers = 0;
     let heldWithoutPosition = false;
     const heldIds: number[] = [];
-    const dancers = stableFrame.slots.map((slot) => {
-      if (slot.detection) {
-        seen.add(slot.dancerId);
-        lastSeenAt.set(slot.dancerId, stableFrame.timestamp);
-        const dancer = stableDetectionToDancer(slot.dancerId, slot.detection);
+    const assigned: Array<{ dancerId: number; person: NativePosePerson }> = [];
+    const dancers = dancerIds.map((dancerId) => {
+      const found = soleReliable(placed, dancerId, minimumConfidence);
+      if (found) {
+        assigned.push({ dancerId, person: found.person });
+        seen.add(dancerId);
+        lastSeenAt.set(dancerId, frame.timestamp);
+        const dancer = placedDancer(dancerId, found);
         return options.clampToStage ? clampDancerToStage(dancer) : dancer;
       }
       heldDancers += 1;
-      heldIds.push(slot.dancerId);
-      if (!seen.has(slot.dancerId)) heldWithoutPosition = true;
-      const prior = previous.find((dancer) => dancer.id === slot.dancerId);
+      heldIds.push(dancerId);
+      if (!seen.has(dancerId)) heldWithoutPosition = true;
+      const prior = previous.find((dancer) => dancer.id === dancerId);
       return prior
         ? {
             ...prior,
@@ -695,18 +681,14 @@ function buildTrackedFrames(options: {
             identityConfidence: 0,
             depthUncertain: true,
           }
-        : createPlaceholderDancer(slot.dancerId, options.expectedPeople);
+        : createPlaceholderDancer(dancerId, options.expectedPeople);
     });
     previous = dancers;
 
-    const assignedDetections = stableFrame.slots.flatMap(
-      (slot) => slot.detection ? [slot.detection] : [],
-    );
     const guessedIds = maxHeld > 0
-      ? stableFrame.slots.filter((slot) => slot.detection && slot.detection.identityConfidence <= GUESSED_IDENTITY_CONFIDENCE + 1e-6)
-        .map((slot) => slot.dancerId) : [];
+      ? assigned.filter(({ person }) => person.identityConfidence <= GUESSED_IDENTITY_CONFIDENCE + 1e-6).map(({ dancerId }) => dancerId) : [];
     const inferredIds = maxHeld > 0
-      ? stableFrame.slots.filter((slot) => slot.detection && slot.detection.identityConfidence < 1).map((slot) => slot.dancerId) : [];
+      ? assigned.filter(({ person }) => person.identityConfidence < 1).map(({ dancerId }) => dancerId) : [];
 
     const overlaps = new Map<number, number>();
     const postureRatios = new Map<number, number>();
@@ -724,13 +706,12 @@ function buildTrackedFrames(options: {
     }
 
     return {
-      timestamp: stableFrame.timestamp,
+      timestamp: frame.timestamp,
       dancers,
-      detectedPeople: assignedDetections.length,
+      detectedPeople: assigned.length,
       meanConfidence:
-        assignedDetections.length > 0
-          ? assignedDetections.reduce((sum, detection) => sum + detection.confidence, 0) /
-            assignedDetections.length
+        assigned.length > 0
+          ? assigned.reduce((sum, { person }) => sum + person.confidence, 0) / assigned.length
           : 0,
       heldDancers,
       guessedDancers: guessedIds.length,
@@ -754,8 +735,8 @@ function buildTrackedFrames(options: {
       // 一路纵队里看不见的人是被挡住了，这一帧照样用。
       needsReview: motion?.stack ? false : maxHeld > 0
         ? heldWithoutPosition || (heldDancers > maxHeld && !(heldDancers <= maxFreshHeld && heldIds.every((id) =>
-          stableFrame.timestamp - (lastSeenAt.get(id) ?? -Infinity) <= FRESH_HELD_SECONDS + 1e-6)))
-        : assignedDetections.length < options.expectedPeople,
+          frame.timestamp - (lastSeenAt.get(id) ?? -Infinity) <= FRESH_HELD_SECONDS + 1e-6)))
+        : assigned.length < options.expectedPeople,
     };
   });
 }
@@ -1154,7 +1135,7 @@ export function buildFormationTransitions(
  * - 两髋都可信（≥ KEYPOINT_MIN_SCORE）：两髋中点；
  * - 否则两踝都可信：两踝中点；
  * - 都不可信：返回 undefined，调用方用原来的脚点。
- * 只用在算队形站位（nativePersonToCandidate → 逐帧舞台坐标、unclampedStagePositionsForSegment）；
+ * 只用在算队形站位（placePerson → 逐帧舞台坐标、unclampedStagePositionsForSegment）；
  * 切段用的 footPoint 不动（调查实测：全局换会把认可的卡 8 变成自由队形、卡 13 消失）。前后（y）仍用脚点。
  */
 export function stagePositionX(person: Pick<NativePosePerson, "keypoints">): number | undefined {
@@ -1176,123 +1157,54 @@ export function stagePositionX(person: Pick<NativePosePerson, "keypoints">): num
   return undefined;
 }
 
-function nativePersonToCandidate(person: NativePosePerson, lateral: StageLateral = "body"): Candidate | null {
-  if (person.trackingState === "lost") return null;
-  if (person.footPoint && isFinitePoint(person.footPoint)) {
-    const lateralX = lateral === "body" ? stagePositionX(person) : undefined;
-    return {
-      // B2：左右用髋中点（或两踝中点），前后仍用脚点。
-      point: lateralX !== undefined ? { x: lateralX, y: person.footPoint.y } : person.footPoint,
-      confidence: person.confidence,
-      source: "foot",
-      trackId: person.trackId,
-      trackingState: person.trackingState,
-      identityConfidence: person.identityConfidence,
-      needsReview: person.needsReview,
-    };
-  }
-
-  if (person.bbox && isFiniteBBox(person.bbox)) {
-    return {
-      point: {
-        x: (person.bbox.x1 + person.bbox.x2) / 2,
-        y: person.bbox.y2,
-      },
-      confidence: person.confidence,
-      source: "bbox",
-      trackId: person.trackId,
-      trackingState: person.trackingState,
-      identityConfidence: person.identityConfidence,
-      needsReview: person.needsReview,
-    };
-  }
-
-  const visibleKeypoints = (person.keypoints ?? []).filter(isFinitePoint);
-  if (visibleKeypoints.length > 0) {
-    return {
-      point: {
-        x:
-          visibleKeypoints.reduce((sum, keypoint) => sum + keypoint.x, 0) /
-          visibleKeypoints.length,
-        y:
-          visibleKeypoints.reduce((sum, keypoint) => sum + keypoint.y, 0) /
-          visibleKeypoints.length,
-      },
-      confidence: person.confidence,
-      source: "keypoint",
-      trackId: person.trackId,
-      trackingState: person.trackingState,
-      identityConfidence: person.identityConfidence,
-      needsReview: person.needsReview,
-    };
-  }
-
-  return null;
-}
-
-function nativePersonToStableDetection(
+/** 这个人这一帧站在舞台哪里；丢了、没有可用的框或画面尺寸不对时返回 null。 */
+function placePerson(
   person: NativePosePerson,
-  frame: NativePoseFrameDetection,
+  { imageSize }: NativePoseFrameDetection,
   calibration: StageCalibration | null,
-  ground: GroundPlane | null = null,
-  lateral: StageLateral = "body",
-): StableCandidate | null {
-  const candidate = nativePersonToCandidate(person, lateral);
-  if (
-    !candidate ||
-    frame.imageSize.width <= 0 ||
-    frame.imageSize.height <= 0 ||
-    !isFiniteBBox(person.bbox)
-  ) {
-    return null;
-  }
-  const stagePoint = ground
-    ? groundToStage(ground, candidate.point.x, candidate.point.y, frame.imageSize.height)
-    : videoToStagePoint(
-      candidate.point.x,
-      candidate.point.y,
-      frame.imageSize.width,
-      frame.imageSize.height,
-      calibration,
-    );
+  ground: GroundPlane | null,
+  lateral: StageLateral,
+): PlacedPerson | null {
+  if (person.trackingState === "lost" || !person.bbox || !isFiniteBBox(person.bbox)) return null;
+  if (imageSize.width <= 0 || imageSize.height <= 0) return null;
+  const foot = person.footPoint && isFinitePoint(person.footPoint) ? person.footPoint : undefined;
+  // B2：左右用髋中点（或两踝中点），前后仍用脚点。
+  const x = foot
+    ? (lateral === "body" ? stagePositionX(person) : undefined) ?? foot.x
+    : (person.bbox.x1 + person.bbox.x2) / 2;
+  const y = foot ? foot.y : person.bbox.y2;
   return {
-    trackId: candidate.trackId,
-    targetDancerId: person.targetDancerId,
-    x: stagePoint.x,
-    y: stagePoint.y,
-    bbox: {
-      x1: person.bbox.x1 / frame.imageSize.width,
-      y1: person.bbox.y1 / frame.imageSize.height,
-      x2: person.bbox.x2 / frame.imageSize.width,
-      y2: person.bbox.y2 / frame.imageSize.height,
-    },
-    confidence: candidate.confidence,
-    identityConfidence: candidate.identityConfidence,
-    trackingState: candidate.trackingState,
-    needsReview: candidate.needsReview,
-    source: candidate.source,
+    person,
+    stage: ground
+      ? groundToStage(ground, x, y, imageSize.height)
+      : videoToStagePoint(x, y, imageSize.width, imageSize.height, calibration),
+    fromFoot: foot !== undefined,
   };
 }
 
-function stableDetectionToDancer(
-  dancerId: number,
-  detection: StableDancerDetection,
-): FormationDancer {
-  const source = (detection as StableCandidate).source;
+/**
+ * 这一帧里 dancerId 号是谁：恰好一个人带这个编号、分数够、身份把握 ≥ IDENTITY_SLOT_THRESHOLD 才算，否则当这一帧没有他。
+ * 两个人带同一个编号时不猜是哪一个。
+ */
+function soleReliable(placed: PlacedPerson[], dancerId: number, minimumConfidence: number): PlacedPerson | undefined {
+  const matches = placed.filter(({ person }) => person.targetDancerId === dancerId);
+  if (matches.length !== 1) return undefined;
+  const { person } = matches[0];
+  return person.confidence >= minimumConfidence && person.identityConfidence >= IDENTITY_SLOT_THRESHOLD && !person.needsReview
+    ? matches[0] : undefined;
+}
+
+function placedDancer(dancerId: number, { person, stage, fromFoot }: PlacedPerson): FormationDancer {
   return {
     id: dancerId,
     name: String(dancerId),
-    x: round2(detection.x),
-    y: round2(detection.y),
-    depthLayer: getDepthLayerForStageY(detection.y),
-    depthUncertain:
-      source !== "foot" ||
-      detection.confidence < 0.5 ||
-      detection.identityConfidence < 0.55 ||
-      detection.needsReview,
-    trackId: detection.trackId,
-    trackingState: detection.trackingState,
-    identityConfidence: detection.identityConfidence,
+    x: round2(stage.x),
+    y: round2(stage.y),
+    depthLayer: getDepthLayerForStageY(stage.y),
+    depthUncertain: !fromFoot || person.confidence < 0.5,
+    trackId: person.trackId,
+    trackingState: person.trackingState,
+    identityConfidence: person.identityConfidence,
   };
 }
 

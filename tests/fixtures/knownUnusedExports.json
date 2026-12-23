@@ -363,10 +363,6 @@
     "withCorrection",
     "withRenumberedReason"
   ],
-  "src/cv/stableDancerSlots.ts": [
-    "StableDancerOutputFrame",
-    "StableDancerSlotSample"
-  ],
   "src/cv/transitionSummary.ts": [
     "StageRow",
     "StageSide"

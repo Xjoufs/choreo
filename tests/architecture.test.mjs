@@ -33,8 +33,8 @@ const LAYERS = {
   "src/cv/identity": { uses: ["src/types", "src/utils", "src/cv/bodyPoints.ts"], packages: false },
   // 纯算法：不认识 React、Expo、语言、原生模块和项目状态，Node 里就能重放。
   "src/cv": { uses: ["src/types", "src/utils", "src/cv/identity"], packages: false },
-  // 原生模块的 JS 边界；归一化检测结果时要用算法约定的常量（人数上限、直方图尺寸）。
-  "src/native": { uses: ["src/types", "src/utils", "src/cv/stableDancerSlots.ts", "src/cv/identity/index.ts"] },
+  // 原生模块的 JS 边界；归一化检测结果时要用算法约定的直方图尺寸。
+  "src/native": { uses: ["src/types", "src/utils", "src/cv/identity/index.ts"] },
   // 引导流程处于哪一步，纯函数。
   "src/workflow": { uses: ["src/types"] },
   // 存取和格式转换：项目文件、视频文件、检测缓存；不知道谁在用它。

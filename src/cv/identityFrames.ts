@@ -176,6 +176,11 @@ export function buildIdentityPoseFrames(
 
 /** 靠排除法补上的编号用这个身份置信度标记（识别阶段给出的编号是 1）。 */
 export const GUESSED_IDENTITY_CONFIDENCE = 0.6;
+/**
+ * 身份置信度低于它的人不进队形、读档时标待确认。现在给出的几种编号（1、INFERRED 0.8、GUESSED 0.6）都在它之上，
+ * 改其中任何一个数都要一起看；更低的只会来自旧存档。
+ */
+export const IDENTITY_SLOT_THRESHOLD = 0.55;
 /** 一个人在队形站定时段里没把握的帧超过这个比例，就算这个人的编号没把握（改错条和队形待确认同一口径）。 */
 export const IDENTITY_DOUBT_SHARE = 0.5;
 

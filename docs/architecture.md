@@ -143,7 +143,7 @@
 
 1. **数据结构还带着已删除的跟踪器的形状。** `NativePosePerson` 里的 `trackId`、`trackingState`、
    `identityConfidence` 现在由 `identityFrames.ts` 的 `personOf` 填固定值（点名认出的人 1，并框后推断的 0.8，排除法补的 0.6），
-   `stableDancerSlots.ts` 的 0.55 门槛只是让这几种都通过。注意 `autoFormationAnalysis.ts` 把 `identityConfidence < 1` 都算成「猜的」（guessedDancers）。旧存档里的 `identityBreaks`、`formationMarkers`
+   `identityFrames.ts` 的 `IDENTITY_SLOT_THRESHOLD`（0.55）只是让这几种都通过。注意 `autoFormationAnalysis.ts` 把 `identityConfidence < 1` 都算成「猜的」（guessedDancers）。旧存档里的 `identityBreaks`、`formationMarkers`
    读入时丢掉，代码里已经没有这两个概念。
 2. **轨迹时代的字段还在。** `Choreography` 的 `bpm`、`beatMarkers`、`waveform`、`dancers`，
    `EditorState` 的 `segment`、`beat`、`editMode` 等只是为了旧 `.dance` 格式留着的常量，没有功能。

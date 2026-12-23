@@ -14,12 +14,10 @@ import type {
   NativePosePoint,
   NativePoseTrackingState,
 } from "../types/nativePose";
-import { MAX_EXPECTED_PEOPLE } from "../cv/stableDancerSlots";
-import { IDENTITY_MERGE_EVENT_LIMIT } from "../types/nativePose";
+import { IDENTITY_SLOT_THRESHOLD } from "../cv/identityFrames";
+import { IDENTITY_MERGE_EVENT_LIMIT, MAX_EXPECTED_PEOPLE } from "../types/nativePose";
 import type { IdentityCorrection, IdentityMergeEventRecord } from "../types/nativePose";
 
-/** Identity confidence below which a stored person is flagged for review (the stable-slot gate is the same 0.55). */
-const IDENTITY_REVIEW_THRESHOLD = 0.55;
 
 export function normalizeNativePoseAnalysisResponse(
   value: unknown,
@@ -203,7 +201,7 @@ function normalizePerson(
   const needsReview =
     !hasNativeTrackId ||
     person.needsReview === true ||
-    identityConfidence < IDENTITY_REVIEW_THRESHOLD ||
+    identityConfidence < IDENTITY_SLOT_THRESHOLD ||
     trackingState === "reacquired" ||
     trackingState === "lost";
 
