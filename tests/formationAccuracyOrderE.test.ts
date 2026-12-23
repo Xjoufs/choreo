@@ -6,7 +6,7 @@ import {
   MERGE_NEIGHBOUR_STAGE_SHIFT_LIMIT,
   mergeSimilarNeighbours,
   neighbourMergeLocks,
-} from "../src/cv/autoFormationAnalysis";
+} from "../src/cv/neighbourMerge";
 import type { FormationDancer } from "../src/types/formation";
 import type {
   AutoFormationAnalysisRun,

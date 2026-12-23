@@ -1,13 +1,12 @@
 /**
  * 身份结果 → 队形分析结果（预览）的总入口 buildAnchoredAnalysisRun。
  * 各步在旁边的文件里：identityFrames.ts（拼帧、补号）→ holdSegmentation.ts（切队形）→
- * autoFormationAnalysis.ts（换算舞台坐标、出队形）→ 本文件的 withRegularShapes（归整形状）。
+ * autoFormationAnalysis.ts（换算舞台坐标、出队形）→ neighbourMerge.ts（合并相邻几乎相同的段）→ 本文件的 withRegularShapes（归整形状）。
  * 预览出来以后的改错在 runCorrections.ts，预检分档在 precheckVerdict.ts。
  */
 import {
   analyzeSegmentDepths,
   buildAutoFormationAnalysisRun,
-  mergeSimilarNeighbours,
   unclampedStagePositionsForSegment,
   type StageLateral,
 } from "./autoFormationAnalysis";
@@ -15,6 +14,7 @@ import { addUnidentifiedHolds, ENABLE_UNIDENTIFIED_HOLDS } from "./unidentifiedH
 import { UNCERTAIN_WEIGHT, regularizeFormation } from "./formationShape";
 import { generateTemplate } from "./formationTemplates";
 import { estimateGroundPlane } from "./groundPlane";
+import { mergeSimilarNeighbours } from "./neighbourMerge";
 import { getDepthLayerForStageY } from "../utils/depthUncertainty";
 import type { IdentityLabel, IdentityPrecheck } from "./identity";
 import type { VideoDetectionResult } from "../native/videoDetection";
@@ -417,7 +417,6 @@ export function assembleFormationRunStages(options: AssembleFormationRunOptions)
   const footMerged = mergeSimilarNeighbours(rawRun, options.frames, {
     maxFormations,
     motion,
-    calibration: options.calibration,
     shapeOf: segmentShapeOf(rawRun, options.calibration),
   });
   const mergedRun = withBodyLateralPositions(footMerged, buildRun("body"));

@@ -16,7 +16,7 @@ import * as path from "node:path";
 import test from "node:test";
 
 import {
-  buildAutoFormationAnalysisRun, mergeReviewReasons, mergeSimilarNeighbours, mergedSegmentReasons, sameArrangementThrough, stagePositionX,
+  buildAutoFormationAnalysisRun, mergeReviewReasons, mergedSegmentReasons, stagePositionX,
 } from "../src/cv/autoFormationAnalysis";
 import { measuredRowGap, regularizeFormation, sameRowDepthLimitFor, SAME_ROW_DEPTH_LIMIT } from "../src/cv/formationShape";
 import {
@@ -41,6 +41,7 @@ import {
 import {
   LOST_EXCLUDE_SECONDS, MAX_FORMATIONS, assembleFormationRunStages, withBodyLateralPositions, withOccludedReason, withRegularShapes,
 } from "../src/cv/identityAnalysis";
+import { mergeSimilarNeighbours, sameArrangementThrough } from "../src/cv/neighbourMerge";
 import { describeReviewReason } from "../src/components/workflow/reviewReasonText";
 import {
   ELIMINATION_TRACK_MIN_FRAMES,

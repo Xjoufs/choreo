@@ -97,18 +97,8 @@
     "PickNextAnchorOptions"
   ],
   "src/cv/autoFormationAnalysis.ts": [
-    "MERGE_NEIGHBOUR_IMAGE_LAYOUT_LIMIT",
-    "MERGE_NEIGHBOUR_IMAGE_WORST_LIMIT",
-    "MERGE_NEIGHBOUR_MAX_GAP_SECONDS",
-    "MERGE_NEIGHBOUR_STAGE_MAX_LIMIT",
-    "MERGE_NEIGHBOUR_STAGE_MEAN_LIMIT",
-    "MergeSimilarNeighboursOptions",
-    "NeighbourMergeLock",
-    "REP_EDGE_MARGIN_SECONDS",
-    "REP_HEIGHT_CHANGE_RATE_LIMIT",
     "SWAY_REP_EDGE_MIN_SECONDS",
-    "SWAY_REP_EDGE_SHARE",
-    "SegmentDepthAnalysis"
+    "SWAY_REP_EDGE_SHARE"
   ],
   "src/cv/bodyPoints.ts": [
     "BodyLengthInput",
