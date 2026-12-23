@@ -170,6 +170,12 @@ export interface IdentityMergeEventRecord {
   dancers: number[];
 }
 
+/**
+ * 一次分析最多给几位舞者编号。2026-11-19 由 8 放到 15（研究目标「15 人 / 5 分钟」）；
+ * 9 人以上只在桌面研究里跑过一段 12 人视频（studio-06），15 人没有验证过。
+ */
+export const MAX_EXPECTED_PEOPLE = 15;
+
 /** IdentityRunMeta.mergeEvents 最多存这么多条。 */
 export const IDENTITY_MERGE_EVENT_LIMIT = 200;
 

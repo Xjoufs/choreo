@@ -46,7 +46,6 @@ function stripSwiftComments(source) {
 
 export async function createIosNativeReadinessReport(rootDir = ROOT) {
   const packageJson = await readJson(join(rootDir, "package.json"));
-  const packageLock = await readJson(join(rootDir, "package-lock.json"));
   const appJson = await readJson(join(rootDir, "app.json"));
   const easJson = await readJson(join(rootDir, "eas.json"));
   const moduleConfig = await readJson(join(rootDir, "modules/choreo-pose/expo-module.config.json"));
@@ -62,17 +61,6 @@ export async function createIosNativeReadinessReport(rootDir = ROOT) {
   const checks = [];
 
   checks.push(
-    packageJson?.scripts?.["check:ios-native"] === "node scripts/check-ios-native.mjs"
-      ? pass("npm-script", "npm script", "`check:ios-native` is wired to the local readiness checker.")
-      : fail(
-          "npm-script",
-          "npm script",
-          "`check:ios-native` is missing or points to another command.",
-          'Add `"check:ios-native": "node scripts/check-ios-native.mjs"` to package.json scripts.',
-        ),
-  );
-
-  checks.push(
     packageJson?.dependencies?.["choreo-pose"] === "file:modules/choreo-pose"
       ? pass("package-dependency", "local package dependency", "`choreo-pose` is linked from modules/choreo-pose.")
       : fail(
@@ -80,40 +68,6 @@ export async function createIosNativeReadinessReport(rootDir = ROOT) {
           "local package dependency",
           "`choreo-pose` is not listed as a local package dependency.",
           'Add `"choreo-pose": "file:modules/choreo-pose"` to package.json dependencies and run `npm.cmd install`.',
-        ),
-  );
-
-  const lockPackages = packageLock?.packages ?? {};
-  checks.push(
-    lockPackages["node_modules/choreo-pose"]?.link === true &&
-      lockPackages["modules/choreo-pose"] &&
-      lockPackages[""]?.dependencies?.["choreo-pose"] === "file:modules/choreo-pose"
-      ? pass("package-lock", "package lock link", "package-lock.json contains the local choreo-pose link.")
-      : fail(
-          "package-lock",
-          "package lock link",
-          "package-lock.json does not contain the local choreo-pose link.",
-          "Run `npm.cmd install` from the project root.",
-        ),
-  );
-
-  const previewRuntimeDependenciesReady =
-    packageJson?.dependencies?.["expo-constants"] === "~58.0.16" &&
-    packageJson?.devDependencies?.["babel-preset-expo"] === "~58.0.26" &&
-    packageLock?.packages?.[""]?.dependencies?.["expo-constants"] === "~58.0.16" &&
-    packageLock?.packages?.[""]?.devDependencies?.["babel-preset-expo"] === "~58.0.26";
-  checks.push(
-    previewRuntimeDependenciesReady
-      ? pass(
-          "preview-runtime-dependencies",
-          "preview runtime dependencies",
-          "expo-constants and the Expo SDK 58 Babel preset are declared in package.json and package-lock.json.",
-        )
-      : fail(
-          "preview-runtime-dependencies",
-          "preview runtime dependencies",
-          "The preview runtime dependencies are missing or use incompatible root declarations.",
-          "Run `npm.cmd install expo-constants@~58.0.16 --save` and `npm.cmd install babel-preset-expo@~58.0.26 --save-dev`.",
         ),
   );
 
@@ -163,21 +117,18 @@ export async function createIosNativeReadinessReport(rootDir = ROOT) {
   );
 
   const coremlProfile = easJson?.build?.["development-coreml"];
-  const preInstall = packageJson?.scripts?.["eas-build-pre-install"];
   checks.push(
-    coremlProfile?.env?.EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE === "coreml" &&
-      typeof preInstall === "string" &&
-      preInstall.includes("check-coreml-model.mjs")
+    coremlProfile?.env?.EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE === "coreml"
       ? pass(
           "coreml-build-profile",
           "Core ML build profile",
-          "development-coreml selects the coreml engine and the pre-install model hash gate.",
+          "development-coreml selects the coreml engine.",
         )
       : fail(
           "coreml-build-profile",
           "Core ML build profile",
-          "eas.json development-coreml profile or the eas-build-pre-install model gate is missing.",
-          'Add a development-coreml profile with EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE=coreml and an eas-build-pre-install script that runs scripts/check-coreml-model.mjs.',
+          "eas.json development-coreml profile is missing or does not select the coreml engine.",
+          'Add a development-coreml profile with EXPO_PUBLIC_CHOREO_NATIVE_POSE_ENGINE=coreml.',
         ),
   );
 

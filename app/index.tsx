@@ -38,7 +38,7 @@ import { projectDraftFingerprint } from "../src/state/projectDraft";
 import type { VideoInfo } from "../src/types/video";
 import { READABLE_MAX_WIDTH } from "../src/utils/screenLayout";
 import { getTxLocale, tx } from "../src/i18n/tx";
-import { displayProjectTitle } from "../src/i18n/displayNames";
+import { displayProjectTitle } from "../src/text/displayNames";
 
 function parseSavedTimestamp(value: string | undefined): number {
   if (!value) return Date.now();

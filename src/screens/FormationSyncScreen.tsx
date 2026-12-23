@@ -10,7 +10,6 @@ import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TOUCH, STUDIO_TYPE }
 import {
   OVERVIEW_CARD_GAP,
   buildFormationTimeline,
-  describeMoment,
   linkedDisplayTime,
   neighbourBlock,
   overviewColumns,
@@ -21,10 +20,12 @@ import {
 import { mirrorTimeline } from "../cv/mirrorView";
 import { deriveIdentityPrecheckTier } from "../cv/precheckVerdict";
 import { summarizeDancerMove } from "../cv/transitionSummary";
-import { displayProjectTitle } from "../i18n/displayNames";
+import { displayFormationName, displayProjectTitle } from "../text/displayNames";
+import { describePrecheckReason } from "../text/identityText";
+import { describeMoment } from "../text/stageMomentText";
 import { leaveWizardToLibrary, setPendingWizardAction } from "../state/pendingFormationOpen";
 import { dancerDisplayColor } from "../utils/dancerAppearance";
-import { dancerMoveText, transitionLine } from "../utils/transitionText";
+import { dancerMoveText, transitionLine } from "../text/transitionText";
 import { buildTrajectories, mirrorTrajectories } from "../cv/realTrajectories";
 import { ALL_PROJECTS, formationsForView, useProjectViewFlag } from "../hooks/useProjectViewFlag";
 import { useMirrorView } from "../hooks/useMirrorView";
@@ -552,7 +553,7 @@ export default function FormationSyncScreen() {
           ) : tierNotice ? (
             <View accessibilityRole="alert" testID="score-tier-notice" style={styles.notice}>
               <Text style={styles.noticeText}>
-                {tierNotice.reason ? tx("这段视频可能认不太准：{0}。到「检查编号」对着视频看一遍。", tierNotice.reason) : tx("这段视频可能认不太准。到「检查编号」对着视频看一遍。")}
+                {tierNotice.reason ? tx("这段视频可能认不太准：{0}。到「检查编号」对着视频看一遍。", describePrecheckReason(tierNotice.reason)) : tx("这段视频可能认不太准。到「检查编号」对着视频看一遍。")}
               </Text>
               <View style={styles.noticeActions}>
                 <Pressable accessibilityRole="button" accessibilityLabel={tx("去检查")} style={styles.noticeButton} onPress={openReview}>
@@ -609,7 +610,7 @@ export default function FormationSyncScreen() {
             onLayout={(event) => setGridBox({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })}>
             {cardWidth > 0 || gridBox.width === 0 ? timeline.map((block, index) => (
               <Pressable key={block.formationId} accessibilityRole="button"
-                accessibilityLabel={tx("{0}，{1}{2}，点一下跟视频看", block.name, formatTimeRange(block.start, block.end), block.needsReview ? "，待确认" : "") +
+                accessibilityLabel={tx("{0}，{1}{2}，点一下跟视频看", displayFormationName(block.name), formatTimeRange(block.start, block.end), block.needsReview ? "，待确认" : "") +
                   (cardNotes[index] ? `，${cardNotes[index]}` : "")}
                 style={({ pressed }) => [styles.card, cardWidth > 0 ? { width: cardWidth } : styles.cardUnmeasured,
                   moment.block?.formationId === block.formationId && (moment.phase === "hold" || moment.phase === "arrived") && styles.cardCurrent, pressed && styles.pressed]}
@@ -618,7 +619,7 @@ export default function FormationSyncScreen() {
                 {/* 收尾 F5：名字单独截断，待确认的「?」放在旁边另一段字里，名字再长也看得见（「2-1-2（前后错开）」在手机竖屏 3 列时放不下）。 */}
                 <View style={styles.cardNameRow}>
                   <Text numberOfLines={1} style={[styles.cardName, styles.cardNameText, layout.width >= 700 && styles.cardTextWide, block.needsReview && styles.cardNameReview]}>
-                    {block.name.replace(/^队形 (?=\d+ · )/, "")}
+                    {displayFormationName(block.name).replace(/^队形 (?=\d+ · )/, "")}
                   </Text>
                   {block.needsReview ? (
                     <Text testID={`score-card-review-${block.index}`} style={[styles.cardName, styles.cardReviewMark, layout.width >= 700 && styles.cardTextWide, styles.cardNameReview]}>

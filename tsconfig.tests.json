@@ -23,9 +23,8 @@
     "skipLibCheck": true,
     "noEmit": false,
     "rootDir": ".",
-    "outDir": ".tmp-tests/build",
-    "incremental": true,
-    "tsBuildInfoFile": ".tmp-tests/build/.tsbuildinfo"
+    // 不做增量：增量编译会留下已删除文件的旧产物，坏掉的引用照样能跑通。
+    "outDir": ".tmp-tests/build"
   },
   "include": [
     "tests/**/*.test.ts",

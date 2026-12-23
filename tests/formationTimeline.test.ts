@@ -129,7 +129,8 @@ test("a dancer who only exists in the next formation appears in place; an empty 
   assert.equal(easeInOut(2), 1);
 });
 
-import { describeMoment, neighbourBlock, trackTimeAt } from "../src/cv/formationTimeline";
+import { neighbourBlock, trackTimeAt } from "../src/cv/formationTimeline";
+import { describeMoment } from "../src/text/stageMomentText";
 
 test("caption, previous / next and the time bar follow the moment on stage", () => {
   const timeline = buildFormationTimeline([A, B, C], holds);
@@ -252,7 +253,7 @@ test("a moment that still belongs to a formation's own hold is not handed to the
 
 // 2026-11-24 盲审：复核页把时间条拖到空档或换位途中，下面仍是上一个队形的标题和站位，
 // 视频里却是另一批站位，页面上没有任何「此刻没有队形」的说法。
-import { describePlayheadAway } from "../src/cv/formationTimeline";
+import { describePlayheadAway } from "../src/text/stageMomentText";
 test("the review page says so when the video is not on a formation, and stays quiet when it is", () => {
   const timeline = buildFormationTimeline([A, B, C], holds);
   assert.equal(describePlayheadAway(stageAtTime(timeline, 12)), null, "standing in a formation: nothing to add");

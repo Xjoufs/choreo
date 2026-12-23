@@ -265,7 +265,7 @@ function loadAnalysisStepExports() {
       STUDIO_TOUCH: {},
       STUDIO_TYPE: {},
     },
-    "../../i18n/displayNames": { displayProjectTitle: (title) => title || "未命名编舞" },
+    "../../text/displayNames": { displayProjectTitle: (title) => title || "未命名编舞" },
     "../../utils/formatTime": { formatTime: (seconds) => String(seconds) },
     "../../utils/confirm": { confirmAsync: async () => false },
     "../../state/useChoreography": {

@@ -97,62 +97,12 @@
     "PickNextAnchorOptions"
   ],
   "src/cv/autoFormationAnalysis.ts": [
-    "MERGE_NEIGHBOUR_IMAGE_LAYOUT_LIMIT",
-    "MERGE_NEIGHBOUR_IMAGE_WORST_LIMIT",
-    "MERGE_NEIGHBOUR_MAX_GAP_SECONDS",
-    "MERGE_NEIGHBOUR_STAGE_MAX_LIMIT",
-    "MERGE_NEIGHBOUR_STAGE_MEAN_LIMIT",
-    "MergeSimilarNeighboursOptions",
-    "NeighbourMergeLock",
-    "REP_EDGE_MARGIN_SECONDS",
-    "REP_HEIGHT_CHANGE_RATE_LIMIT",
     "SWAY_REP_EDGE_MIN_SECONDS",
-    "SWAY_REP_EDGE_SHARE",
-    "SegmentDepthAnalysis"
+    "SWAY_REP_EDGE_SHARE"
   ],
   "src/cv/bodyPoints.ts": [
     "BodyLengthInput",
     "BodyPointInput"
-  ],
-  "src/cv/formationRefit.ts": [
-    "RefitBatchResult"
-  ],
-  "src/cv/formationShape.ts": [
-    "FLAT_GROUND_DEPTH",
-    "FLAT_REL_DEPTH",
-    "FormationShape",
-    "GROUND_ROW_GAP",
-    "HEIGHT_DISAGREE_MULT",
-    "MIDDLE_FORWARD",
-    "OVERLAP_THRESHOLD_MULT",
-    "ROW_RESIDUAL_MAX_LIMIT",
-    "ROW_RESIDUAL_RMS_LIMIT",
-    "RegularizeOptions",
-    "RegularizedFormation",
-    "RowCandidate",
-    "RowSplitResult",
-    "SAME_ROW_DEPTH_GAP_SHARE"
-  ],
-  "src/cv/formationTemplates.ts": [
-    "ASPECT_RANGE_CALIBRATED",
-    "ASPECT_RANGE_CONFIRMED_ROWS",
-    "ASPECT_RANGE_RING",
-    "ASPECT_RANGE_UNCALIBRATED",
-    "ASPECT_RANGE_UNCALIBRATED_ROWS",
-    "MAX_ROW_JUMP",
-    "MatchTemplateOptions",
-    "ROW_DEPTH_DEADBAND_SHARE",
-    "ROW_JUMP_PENALTY",
-    "ROW_TILT_LIMIT",
-    "SURE_WEIGHT",
-    "TAU_MAX",
-    "TemplateCandidateScore",
-    "TemplateInfo",
-    "TemplateMatch",
-    "TemplateShape",
-    "VARIANT_ROW_GAP_SHARE",
-    "horizontalStep",
-    "rowGap"
   ],
   "src/cv/formationTimeline.ts": [
     "DancerMove",
@@ -168,40 +118,7 @@
     "transitionStartTime"
   ],
   "src/cv/groundPlane.ts": [
-    "ASSUMED_FOCAL_RATIO",
-    "MAX_UNITS_PER_BODY"
-  ],
-  "src/cv/holdSegmentation.ts": [
-    "ADJACENT_FORMATION_DISTANCE",
-    "BOX_HEIGHT_MAX_ASPECT",
-    "BOX_HEIGHT_MAX_REF_RATIO",
-    "BOX_HEIGHT_QUANTILE",
-    "BOX_HEIGHT_STABLE_STEP",
-    "CALM_WINDOW_SECONDS",
-    "COLUMN_EMERGE_MAX_IOU",
-    "COLUMN_LEADER_VISIBLE_SHARE",
-    "CROUCH_RAW_SPEED_LIMIT",
-    "ColumnFeetDetail",
-    "ColumnFeetEntry",
-    "ColumnOrder",
-    "DEPTH_MARGIN",
-    "FRESH_HELD_MIN_PEOPLE",
-    "FrameLayoutDistance",
-    "LARGE_GROUP_MIN_PEOPLE",
-    "LARGE_GROUP_OUTLIER_DISTANCE",
-    "LOOSE_DEPTH_SPREAD",
-    "LOOSE_MEAN_SHIFT_LIMIT",
-    "NET_SPEED_LIMIT",
-    "ONE_DANCER_DISTANCE",
-    "ORDER_MARGIN",
-    "RAW_SPEED_LIMIT",
-    "SAME_FORMATION_DISTANCE",
-    "STACK_EDGE_GAP_HEIGHTS",
-    "STACK_MAX_CLUSTER_SWEEP",
-    "STACK_MAX_DANCER_SWEEP",
-    "columnFeet",
-    "frameDistanceBetween",
-    "stackRunEvidence"
+    "ASSUMED_FOCAL_RATIO"
   ],
   "src/cv/identity/anchors.ts": [
     "AMBIGUITY",
@@ -371,10 +288,6 @@
     "evenlyKept",
     "withCorrection",
     "withRenumberedReason"
-  ],
-  "src/cv/stableDancerSlots.ts": [
-    "StableDancerOutputFrame",
-    "StableDancerSlotSample"
   ],
   "src/cv/transitionSummary.ts": [
     "StageRow",

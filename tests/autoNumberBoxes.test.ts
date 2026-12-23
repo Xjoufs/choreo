@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { autoNumberBoxes, describeClickProblems, swapPartnerFor } from "../src/cv/anchorChoice";
+import { autoNumberBoxes, clickProblems, swapPartnerFor } from "../src/cv/anchorChoice";
 
 test("第一次点名自动编号：从左到右 1…K，每个点只落在自己的框里", () => {
   const boxes = [
@@ -15,7 +15,7 @@ test("第一次点名自动编号：从左到右 1…K，每个点只落在自�
   assert.equal(autoNumberBoxes(boxes, 3, [...frames, { detections: [...boxes, boxes[0]] }]), null);
   assert.ok(points);
   assert.deepEqual(points.map((point) => Math.round(point.x * 100)), [15, 40, 65]);
-  assert.ok(describeClickProblems(boxes, points).every((problem) => problem === null));
+  assert.ok(clickProblems(boxes, points).every((problem) => problem === null));
 });
 
 test("框有重叠时换一个只属于这个人的点；人框数不对或被完全盖住时不自动编号", () => {
@@ -25,7 +25,7 @@ test("框有重叠时换一个只属于这个人的点；人框数不对或被�
   ];
   const points = autoNumberBoxes(overlapping, 2);
   assert.ok(points);
-  assert.ok(describeClickProblems(overlapping, points).every((problem) => problem === null));
+  assert.ok(clickProblems(overlapping, points).every((problem) => problem === null));
   assert.equal(autoNumberBoxes(overlapping, 3), null);
   const covered = [
     { x1: 0.1, y1: 0.1, x2: 0.9, y2: 0.9 },
@@ -53,5 +53,5 @@ test("选了编号再点一个已经有别的编号的人：返回要对调的�
   const swapped = [...points];
   swapped[0] = points[2];
   swapped[2] = { x: 0.15, y: 0.5 };
-  assert.ok(describeClickProblems(boxes, swapped).every((problem) => problem === null));
+  assert.ok(clickProblems(boxes, swapped).every((problem) => problem === null));
 });

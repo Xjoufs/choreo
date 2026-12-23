@@ -16,16 +16,16 @@ import {
 } from "../cv/identity";
 import type { MirrorExclusion } from "../types";
 import { normalizeBoxes, cleanClicks, mirrorBoxes, onlyMirrorHit, filterMirrorDetections, suggestMirrorSide, ownAnchorBoxes } from "../cv/mirrorExclusion";
-import { maxNamingsFor, ANCHOR_CHOICE_MIN_GAP_S, autoNumberBoxes, tooCrowdedToPrefill, describeClickProblems, initialAnchorCount, labelCoverage, MAX_ANCHORS, nearestClickableTime, pickAnchorBatch, pickNextAnchorChoice, pickNextAnchorTime, shouldSuggestExtraNaming, swapPartnerFor, type AnchorChoice, type AnchorReason } from "../cv/anchorChoice";
-import { describeAnalysisError } from "../utils/analysisErrorText";
+import { maxNamingsFor, ANCHOR_CHOICE_MIN_GAP_S, autoNumberBoxes, tooCrowdedToPrefill, initialAnchorCount, labelCoverage, MAX_ANCHORS, nearestClickableTime, pickAnchorBatch, pickNextAnchorChoice, pickNextAnchorTime, shouldSuggestExtraNaming, swapPartnerFor, type AnchorChoice, type AnchorReason } from "../cv/anchorChoice";
+import { describeAnalysisError } from "../text/analysisErrorText";
 import { buildAnchoredAnalysisRun } from "../cv/identityAnalysis";
 import { toIdentityFrames } from "../cv/identityFrames";
 import { detectionCacheKey, loadDetectionCache, saveDetectionCache } from "../services/detectionCache";
-import { deriveIdentityHints, deriveIdentityPrecheckTier, IDENTITY_HINT_TEXT, isShortVideo, type IdentityPrecheckTier, describeIdentityCoverage, describeStagePositions, EXTRA_NAMING_COVERAGE } from "../cv/precheckVerdict";
+import { deriveIdentityHints, deriveIdentityPrecheckTier, isShortVideo, type IdentityPrecheckTier, EXTRA_NAMING_COVERAGE } from "../cv/precheckVerdict";
+import { describeClickProblems, describeIdentityCoverage, describePrecheckReason, describeStagePositions } from "../text/identityText";
 import { rebuildWithSwap, swapInFormation, canSwapAppliedAnalysis, correctAppliedKeepingEdits, mergeRebuiltKeepingEdits, withDancerLooks, withoutRemovedSpans, correctionsAsClicks, withMergeEvents, nextConfirmationTime } from "../cv/runCorrections";
 import { getConfiguredNativePoseEngine } from "../native/ChoreoPose";
 import { setKeepScreenOn } from "../native/idleTimer";
-import { MAX_EXPECTED_PEOPLE } from "../cv/stableDancerSlots";
 import {
   createMockVideoDetection,
   isMockVideoDetectionEnabled,
@@ -38,12 +38,13 @@ import {
 } from "../native/videoDetection";
 import { useChoreography } from "../state/useChoreography";
 import type { VideoInfo } from "../types";
-import type {
-  AutoFormationAnalysisRun,
-  IdentityRunMeta,
-  NativePoseBBox,
-  NativePoseEngine,
-  NativePosePoint,
+import {
+  MAX_EXPECTED_PEOPLE,
+  type AutoFormationAnalysisRun,
+  type IdentityRunMeta,
+  type NativePoseBBox,
+  type NativePoseEngine,
+  type NativePosePoint,
 } from "../types/nativePose";
 import type { VideoDetectionResult } from "../types/videoDetection";
 import type { AutoAnalysisStatus } from "../workflow/guidedProjectFlow";
@@ -685,7 +686,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         throw new Error(tx("没有找到能看清舞者的画面，无法点名。请换一段视频，或自己摆队形。"));
       }
       const hints = deriveIdentityHints(expectedPeopleCount, identityPrecheck(video, expectedPeopleCount))
-        .map((hint) => tx(IDENTITY_HINT_TEXT[hint]));
+        .map((hint) => describePrecheckReason(hint));
 
       enterStage(null);
       wentBackgroundRef.current = false;

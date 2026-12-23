@@ -12,11 +12,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import test from "node:test";
 
-import {
-  buildAutoFormationAnalysisRun,
-  mergeSimilarNeighbours,
-  neighbourMergeLocks,
-} from "../src/cv/autoFormationAnalysis";
+import { buildAutoFormationAnalysisRun } from "../src/cv/autoFormationAnalysis";
 import { rearrangeOptions, refitAfterAdd, refitAfterRemove } from "../src/cv/formationRefit";
 import { regularizeFormation } from "../src/cv/formationShape";
 import {
@@ -26,6 +22,7 @@ import {
   templateLibrary,
 } from "../src/cv/formationTemplates";
 import { frameMotionOf, pairSwappedLeftRight, swayLateralX, SWAY_FEET_LEVEL_RATIO, type FrameMotion } from "../src/cv/holdSegmentation";
+import { mergeSimilarNeighbours, neighbourMergeLocks } from "../src/cv/neighbourMerge";
 import type { FormationDancer } from "../src/types/formation";
 import type {
   AutoFormationAnalysisRun,

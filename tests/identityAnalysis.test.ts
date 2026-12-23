@@ -96,7 +96,8 @@ test("precheck tiers follow the calibrated rule", () => {
   const base = { C: 0.04, U: 0.04, X: 0.02, comparablePairs: 12 };
   assert.equal(deriveIdentityPrecheckTier(5, { ...base, S: 0.38 }).tier, "good");
   assert.equal(deriveIdentityPrecheckTier(5, { ...base, S: 0.2 }).tier, "good");
-  assert.deepEqual(deriveIdentityPrecheckTier(6, { ...base, S: -0.17 }), { tier: "poor", reason: "服装相近" });
+  assert.deepEqual(deriveIdentityPrecheckTier(6, { ...base, S: -0.17 }), { tier: "poor", reason: "similarClothes" });
+  assert.equal(describePrecheckReason("similarClothes"), "服装相近");
   assert.equal(deriveIdentityPrecheckTier(5, { ...base, S: null }).tier, "fair");
   assert.equal(deriveIdentityPrecheckTier(5, { ...base, S: 0.9, comparablePairs: 3 }).tier, "fair", "少于 4 对时 S 不算数");
   assert.equal(deriveIdentityPrecheckTier(5, { ...base, C: 0.2, S: null }).tier, "poor");
@@ -365,7 +366,8 @@ test("formations from the identity stage are snapped to a named regular shape", 
 
 // ── 2026-11-12 真机反馈：队形取在换位过程中、代表画面不稳、前后分排受校准影响 ──────────
 
-import { frameMotionOf, relativeDepths } from "../src/cv/holdSegmentation";
+import { frameMotionOf } from "../src/cv/holdSegmentation";
+import { relativeDepths } from "../src/cv/segmentDepth";
 
 /** 5 个人、每秒一帧；layout(t) 给出每个人脚的像素位置 [x, 框底 y]，人高 400。 */
 function scene(seconds: number, layout: (t: number) => Array<[number, number]>, wobble: (t: number, i: number) => number = () => 0): VideoDetectionResult {
@@ -595,9 +597,9 @@ test("deleting an adopted formation also removes its transitions, and renumbers 
 });
 
 // ---- 2026-11-13：点歪了当场提示；覆盖数字怎么说；报错说中文 ----
-import { describeClickProblems } from "../src/cv/anchorChoice";
-import { describeIdentityCoverage } from "../src/cv/precheckVerdict";
-import { describeAnalysisError } from "../src/utils/analysisErrorText";
+import { countIdentityCoverage } from "../src/cv/precheckVerdict";
+import { describeAnalysisError } from "../src/text/analysisErrorText";
+import { describeClickProblems, describeIdentityCoverage, describePrecheckReason } from "../src/text/identityText";
 
 test("a click that identity would throw away is reported at once, by the same rule", () => {
   const boxes = [{ x1: 0.1, y1: 0.2, x2: 0.3, y2: 0.8 }, { x1: 0.25, y1: 0.2, x2: 0.45, y2: 0.8 }, { x1: 0.6, y1: 0.2, x2: 0.8, y2: 0.8 }];
@@ -618,12 +620,13 @@ test("a click that identity would throw away is reported at once, by the same ru
 });
 
 test("coverage is told as fully recognised / patched / blank, never counting patched frames as recognised", () => {
-  const told = describeIdentityCoverage({ totalFrameCount: 167, usableFrameCount: 148, heldFrameCount: 20, completeFrameCount: 81 });
+  const coverage = { totalFrameCount: 167, usableFrameCount: 148, heldFrameCount: 20, completeFrameCount: 81 };
+  const told = describeIdentityCoverage(coverage);
   assert.equal(told.headline, "81/167 个抽样画面里每个人都认出来了");
-  assert.deepEqual([told.complete, told.patched, told.blank], [81, 67, 19]);
+  assert.deepEqual(countIdentityCoverage(coverage), { complete: 81, patched: 67, blank: 19 });
   assert.match(told.detail, /另有 67 个画面.*待确认；19 个画面没有把握，留空了/);
   // 旧结果没有 completeFrameCount：按 usable − held 估。
-  assert.equal(describeIdentityCoverage({ totalFrameCount: 133, usableFrameCount: 110, heldFrameCount: 43 }).complete, 67);
+  assert.equal(countIdentityCoverage({ totalFrameCount: 133, usableFrameCount: 110, heldFrameCount: 43 }).complete, 67);
   assert.equal(describeIdentityCoverage({ totalFrameCount: 10, usableFrameCount: 10, completeFrameCount: 10 }).detail, "");
 });
 
@@ -1205,7 +1208,7 @@ test("rebuildWithSwap uses the same step 4-5 pipeline as buildAnchoredAnalysisRu
 
 
 // ---- 2026-11-29：队形准确度第 2 批（合并相邻几乎相同的队形 R-04 / R-11，测试 R-13） ----
-import { neighbourMergeLocks } from "../src/cv/autoFormationAnalysis";
+import { neighbourMergeLocks } from "../src/cv/neighbourMerge";
 
 /** 0–3 秒站定；3–4.5 秒单号右、双号左各快步走开 160 px 再回来（不经任何站定）；4.5–8 秒再站定。changeAt 之后用 after 的站位。 */
 function stepOutAndBack(before: number[], after: number[], afterXs: number[] = XS) {

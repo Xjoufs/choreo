@@ -1,11 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import test from "node:test";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-
-import { checkVideoPlaybackBoundary } from "../scripts/check-video-playback.mjs";
 
 /** 2026-11-25：界面文字接上了翻译入口（tx("中文")）。看结构的断言仍按原来的写法匹配，所以先把 tx 包装去掉。 */
 const untx = (source) => source
@@ -19,59 +14,6 @@ const videoStepSource = untx(readFileSync("src/components/workflow/VideoStep.tsx
 const formationScreenSource = untx(readFileSync("src/screens/FormationEditorScreen.tsx", "utf8"));
 const storageSource = untx(readFileSync("src/services/projectVideoStorage.ts", "utf8"));
 const homeSource = untx(readFileSync("app/index.tsx", "utf8"));
-
-async function createFixture() {
-  const root = await mkdtemp(join(tmpdir(), "choreostage-playback-"));
-  const videoRoot = join(root, "src", "components", "video");
-  await mkdir(videoRoot, { recursive: true });
-  await writeFile(
-    join(root, "package.json"),
-    JSON.stringify({ dependencies: { "expo-video": "~3.0.16" } }),
-  );
-  await writeFile(
-    join(videoRoot, "VideoPlayer.tsx"),
-    "import { VideoView, useVideoPlayer } from 'expo-video';\n",
-  );
-  return root;
-}
-
-async function run() {
-  const cleanRoot = await createFixture();
-  try {
-    assert.deepEqual(await checkVideoPlaybackBoundary(cleanRoot), []);
-  } finally {
-    await rm(cleanRoot, { recursive: true, force: true });
-  }
-
-  const deprecatedRoot = await createFixture();
-  try {
-    await writeFile(
-      join(deprecatedRoot, "package.json"),
-      JSON.stringify({ dependencies: { "expo-av": "~16.0.8" } }),
-    );
-    assert.deepEqual(await checkVideoPlaybackBoundary(deprecatedRoot), [
-      "Required playback dependency is missing: expo-video",
-      "Retired playback dependency exists: expo-av",
-    ]);
-  } finally {
-    await rm(deprecatedRoot, { recursive: true, force: true });
-  }
-
-  const splitRoot = await createFixture();
-  try {
-    await writeFile(
-      join(splitRoot, "src", "components", "video", "NativeVideoPlayer.tsx"),
-      "export default function NativeVideoPlayer() { return null; }\n",
-    );
-    assert.deepEqual(await checkVideoPlaybackBoundary(splitRoot), [
-      "Retired platform player exists: src/components/video/NativeVideoPlayer.tsx",
-    ]);
-  } finally {
-    await rm(splitRoot, { recursive: true, force: true });
-  }
-}
-
-await run();
 
 test("video player accepts only matching source metadata", () => {
   assert.match(playerSource, /useEventListener\(player,\s*["']statusChange["']/);

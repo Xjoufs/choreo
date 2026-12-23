@@ -1,13 +1,13 @@
 import type { StageCalibration } from "../types";
 import type { Formation, FormationDancer } from "../types/formation";
 import type { AutoFormationAnalysisRun, AutoFormationSegment, NativePoseDetectionCandidate as Box, NativePoseFrameDetection as Frame } from "../types/nativePose";
-import { calibratedStageProjection, videoToStagePoint } from "../utils/stageCoords";
-import { estimateGroundPlane, groundToStage } from "./groundPlane";
+import { calibratedStageProjection } from "../utils/stageCoords";
 import { maxFreshHeldDancersFor, FRESH_HELD_SECONDS, type FrameMotion } from "./holdSegmentation";
 import { hungarian } from "./formationTemplates";
 import { regularizeFormation } from "./formationShape";
 import { buildFormationTransitions } from "./autoFormationAnalysis";
 import { IDENTITY_MIN_DETECTION_SCORE } from "./identityFrames";
+import { stageProjectorOf, type StageProjector } from "./stageProjector";
 
 /** 全仓缺省开关；单次重放可用 unidentifiedHolds 覆盖。 */
 export const ENABLE_UNIDENTIFIED_HOLDS = true;
@@ -77,7 +77,8 @@ export function addUnidentifiedHolds(run: AutoFormationAnalysisRun, calibration:
   maxFormations: number, minSeconds: number, motion?: ReadonlyMap<number, FrameMotion>): AutoFormationAnalysisRun {
   const additions: Formation[] = [];
   const segments: AutoFormationSegment[] = [];
-  let ground: ReturnType<typeof estimateGroundPlane> | undefined;
+  // 多数视频一张都不补，真要补时才估地面。
+  let projector: StageProjector | undefined;
   const count = run.expectedPeople;
 
   type ObservedFrame = Frame & { heldIds?: number[] };
@@ -115,15 +116,12 @@ export function addUnidentifiedHolds(run: AutoFormationAnalysisRun, calibration:
     const ids = labels.flatMap(p => p?.targetDancerId !== undefined ? [p.targetDancerId] : []);
     if (ids.length === count || new Set(ids).size !== ids.length || ids.some(id => !Number.isInteger(id) || id < 1 || id > count)) return;
     const vacant = Array.from({ length: count }, (_, i) => i + 1).filter(id => !ids.includes(id));
-    if (ground === undefined) ground = calibration?.calibrated ? null : estimateGroundPlane(run.frames);
+    const { toStage } = projector ??= stageProjectorOf(calibration, run.frames);
     const places = boxes.filter((_,i) => !labels[i]?.targetDancerId).sort((a,b) =>
       center(a)-center(b) || a.footPoint.y-b.footPoint.y || a.bbox.y1-b.bbox.y1);
     const rawDancers: FormationDancer[] = boxes.map((box, i) => {
       const p = labels[i], id = p?.targetDancerId ?? -(Math.round(frame.timestamp * 1000000) * 64 + places.indexOf(box) + 1);
-      const { x, y } = box.footPoint;
-      const point = ground ? groundToStage(ground, x, y, frame.imageSize.height)
-        : videoToStagePoint(x, y, frame.imageSize.width, frame.imageSize.height, calibration);
-      return { ...point, id, ...(frame.heldIds?.includes(id) ? { trackingState: "lost" as const } : {}), name: p?.targetDancerId ? String(id) : "?", identityConfidence: p?.targetDancerId && !frame.heldIds?.includes(id) ? p.identityConfidence : 0,
+      return { ...toStage(box.footPoint.x, box.footPoint.y, frame.imageSize), id, ...(frame.heldIds?.includes(id) ? { trackingState: "lost" as const } : {}), name: p?.targetDancerId ? String(id) : "?", identityConfidence: p?.targetDancerId && !frame.heldIds?.includes(id) ? p.identityConfidence : 0,
         ...(p?.targetDancerId ? { trackId: p.trackId } : { unidentified: true }) };
     });
     const shape = regularizeFormation(rawDancers);

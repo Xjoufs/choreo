@@ -3,8 +3,9 @@ import { useCallback, useEffect, useMemo, useState, type ComponentProps, type Re
 import { Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
 
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TOUCH, STUDIO_TYPE } from "../../constants/theme";
-import { buildFormationTimeline, describePlayheadAway, stageAtTime, timelineDuration, type TimelineBlock } from "../../cv/formationTimeline";
-import { describeIdentityCoverage, describeStagePositions } from "../../cv/precheckVerdict";
+import { buildFormationTimeline, stageAtTime, timelineDuration, type TimelineBlock } from "../../cv/formationTimeline";
+import { describeIdentityCoverage, describeStagePositions } from "../../text/identityText";
+import { describePlayheadAway } from "../../text/stageMomentText";
 import { identityDoubtEvents, identityDoubts, nextConfirmationTime } from "../../cv/runCorrections";
 import { describeReviewReason } from "./reviewReasonText";
 import { useDancerReference } from "../../hooks/useDancerReference";
@@ -26,7 +27,7 @@ import type { AddNamingOutcome } from "../../hooks/useAutoFormationAnalysis";
 import { describeAddNaming } from "./addNamingText";
 import { describeUnidentified, type UnidentifiedContext } from "./unidentifiedText";
 import { maxNamingsFor } from "../../cv/anchorChoice";
-import { displayFormationName } from "../../i18n/displayNames";
+import { displayFormationName } from "../../text/displayNames";
 
 export interface ReviewStepProps {
   pendingApplication: boolean;

@@ -25,7 +25,7 @@ import {
 } from "../constants/theme";
 import { DEFAULT_COLOUR_CUES, useAutoFormationAnalysis } from "../hooks/useAutoFormationAnalysis";
 import { DEFAULT_TRACKING_MODE, type TrackingMode } from "../cv/identity";
-import { MAX_EXPECTED_PEOPLE } from "../cv/stableDancerSlots";
+import { MAX_EXPECTED_PEOPLE } from "../types/nativePose";
 import { useLeaveGuard } from "../hooks/useLeaveGuard";
 import { useProjectFileActions } from "../hooks/useProjectFileActions";
 import ProjectChangeDialog from "../components/workflow/ProjectChangeDialog";
@@ -39,7 +39,7 @@ import { deriveGuidedProjectPhase } from "../workflow/guidedProjectFlow";
 import { queueEditorEntryNotice } from "./editorEntryNotice";
 import { areValidCalibrationCorners } from "../utils/stageCoords";
 import { tx, txMark } from "../i18n/tx";
-import { displayFormationName, displayProjectTitle } from "../i18n/displayNames";
+import { displayFormationName, displayProjectTitle } from "../text/displayNames";
 
 /** 手动改过的队形之后对调时不会被自动重算（只标待确认），所以进编辑之前提醒一次。 */
 const SWAP_BEFORE_EDIT = txMark("如果后面一整段编号串了，建议先用「对调」或「补点名」改好再手动编辑。手动改过的队形之后不会被自动重算，编号一变会标成待确认。");
