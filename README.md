@@ -17,7 +17,9 @@ Automatic formation analysis is experimental until the physical-iPhone gate in [
 | Question | Document |
 | --- | --- |
 | How is the code organised? Start here. | [docs/architecture.md](docs/architecture.md) |
-| How do I make, verify and record a change? | [docs/development-workflow.html](docs/development-workflow.html) |
+| How do I make, verify and record a change? | [docs/development-workflow.md](docs/development-workflow.md) |
+| What was verified, when, on what? | [docs/verification-log/](docs/verification-log/) |
+| Why is the architecture guarded this way? | [docs/adr/](docs/adr/) |
 | What is the current milestone? | [docs/product-status.md](docs/product-status.md) |
 | Native module, engines, iOS builds, engine evaluation | [docs/ios-native-auto-formation.md](docs/ios-native-auto-formation.md) |
 | Original frozen design of naming and the precheck | [docs/video-identity-import.md](docs/video-identity-import.md) |

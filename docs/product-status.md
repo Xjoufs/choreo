@@ -15,4 +15,4 @@ T-104 is complete only when all of this exists for a current signed build (`prev
 3. The real-video evaluation cases have run with `coreml` and are recorded in `docs/native-pose-evaluation-results.json`. Only if Core ML misses a threshold, the same cases have also run with `vision-2d` (`development` profile). The cases, thresholds and decision rule are in [ios-native-auto-formation.md](ios-native-auto-formation.md#engine-evaluation).
 4. Failures are recorded honestly; analysis stays experimental if neither engine clears the thresholds.
 
-A successful EAS build proves Swift compilation, archive creation and signing for its commit. Windows checks and mock output cannot close this gate. What has been tried on real devices so far is in the [verification log](development-workflow.html#latest).
+A successful EAS build proves Swift compilation, archive creation and signing for its commit. Windows checks and mock output cannot close this gate. What has been tried on real devices so far is in the [verification log](verification-log/).

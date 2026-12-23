@@ -157,7 +157,7 @@
 
 ## 其他文档
 
-- 开发步骤、验收标准、验证命令和历次验证记录：`docs/development-workflow.html`
+- 开发步骤、验收标准、验证命令：`docs/development-workflow.md`；历次验证记录：`docs/verification-log/`
 - 当前里程碑（真机验收 T-104）：`docs/product-status.md`
 - 点名与预检规则的设计：`docs/video-identity-import.md`
 - 研究阶段的记录：tag `research-archive-2026-11-19`
