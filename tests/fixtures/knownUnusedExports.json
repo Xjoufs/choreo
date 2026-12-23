@@ -114,44 +114,6 @@
     "BodyLengthInput",
     "BodyPointInput"
   ],
-  "src/cv/formationRefit.ts": [
-    "RefitBatchResult"
-  ],
-  "src/cv/formationShape.ts": [
-    "FLAT_GROUND_DEPTH",
-    "FLAT_REL_DEPTH",
-    "GROUND_ROW_GAP",
-    "HEIGHT_DISAGREE_MULT",
-    "MIDDLE_FORWARD",
-    "OVERLAP_THRESHOLD_MULT",
-    "ROW_RESIDUAL_MAX_LIMIT",
-    "ROW_RESIDUAL_RMS_LIMIT",
-    "RegularizeOptions",
-    "RegularizedFormation",
-    "RowCandidate",
-    "RowSplitResult",
-    "SAME_ROW_DEPTH_GAP_SHARE"
-  ],
-  "src/cv/formationTemplates.ts": [
-    "ASPECT_RANGE_CALIBRATED",
-    "ASPECT_RANGE_CONFIRMED_ROWS",
-    "ASPECT_RANGE_RING",
-    "ASPECT_RANGE_UNCALIBRATED",
-    "ASPECT_RANGE_UNCALIBRATED_ROWS",
-    "MAX_ROW_JUMP",
-    "MatchTemplateOptions",
-    "ROW_DEPTH_DEADBAND_SHARE",
-    "ROW_JUMP_PENALTY",
-    "ROW_TILT_LIMIT",
-    "SURE_WEIGHT",
-    "TAU_MAX",
-    "TemplateCandidateScore",
-    "TemplateInfo",
-    "TemplateMatch",
-    "VARIANT_ROW_GAP_SHARE",
-    "horizontalStep",
-    "rowGap"
-  ],
   "src/cv/formationTimeline.ts": [
     "DancerMove",
     "HoldSpan",

@@ -53,7 +53,7 @@ export type RefitChange =
   | { kind: "add"; dancer: Pick<FormationDancer, "id" | "name" | "color" | "unidentified"> }
   | { kind: "remove"; ids: ReadonlyArray<number> };
 
-export interface RefitBatchResult {
+interface RefitBatchResult {
   /** 每个被改的队形的新站位（没改的队形不出现）。 */
   patches: Array<{ formationId: string; dancers: FormationDancer[]; option: RefitOption }>;
   /** 因为已满 15 人没加的队形数。 */

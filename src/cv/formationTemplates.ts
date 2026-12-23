@@ -19,7 +19,7 @@ import type { FormationShape } from "../types/formation";
 
 export interface TemplatePoint { x: number; y: number }
 
-export interface TemplateInfo {
+interface TemplateInfo {
   id: string;
   shape: FormationShape;
   /** 中文形状名（队形名「队形 3 · 前 3 后 2」的后缀；2-1-2 叫「2-1-2（前后错开）」）。 */
@@ -41,13 +41,13 @@ const ROW_GAP_BY_ROWS: Record<number, number> = { 1: 0, 2: 22, 3: 18, 4: 15, 5: 
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
-export function horizontalStep(maxPerRow: number, staggered = false): number {
+function horizontalStep(maxPerRow: number, staggered = false): number {
   const base = STEP_BY_COUNT[maxPerRow] ?? FULL_WIDTH / Math.max(1, maxPerRow - 1);
   const width = (maxPerRow - 1 + (staggered ? 0.5 : 0)) * base;
   return width > FULL_WIDTH ? FULL_WIDTH / (maxPerRow - 1 + (staggered ? 0.5 : 0)) : base;
 }
 
-export function rowGap(rowCount: number): number {
+function rowGap(rowCount: number): number {
   return ROW_GAP_BY_ROWS[rowCount] ?? 60 / Math.max(1, rowCount - 1);
 }
 
@@ -441,7 +441,7 @@ export function resolveTemplate(id: string, count: number): ResolvedTemplate | n
  * 派活单 C 第 5 条「复杂度分级」：三排以上相邻排人数差超过 2 的（1-4-2、2-1-4 …）每多差 1 人多扣 ROW_JUMP_PENALTY，
  * 同样像时选人数差小的排法。原来这些直接不出（随机散点误吸靠它压着），现在出、但排在后面。
  */
-export const ROW_JUMP_PENALTY = 0.03;
+const ROW_JUMP_PENALTY = 0.03;
 /**
  * 相邻排人数差 > 2 的排法只给这么多人以内、而且人数差不超过 MAX_ROW_JUMP 的出（7 人的 1-4-2、2-1-4、4-1-2、2-4-1，6 人的 1-4-1）。
  * 人更多时这种排法（10 人 1-4-5、13 人 7-5-1）不常见，放出来只多出散点误吸（formationRowHysteresis 散点测试 3.5% → 4.0%）；
@@ -449,7 +449,7 @@ export const ROW_JUMP_PENALTY = 0.03;
  * 人数差 4 的（7 人 1-5-1）同理：加一人后的 2-5-1 没有。
  */
 export const MAX_PEOPLE_ROW_JUMP = 7;
-export const MAX_ROW_JUMP = 3;
+const MAX_ROW_JUMP = 3;
 function rowCountJumpPenalty(counts: readonly number[]): number {
   if (counts.length < 3) return 0;
   const jump = Math.max(...counts.slice(1).map((value, index) => Math.abs(value - counts[index])));
@@ -541,7 +541,7 @@ export function templateLibrary(n: number): string[] {
  * 加权均方根偏差 ≤ TAU_RMS × 主跨度，且有把握的人单人最大偏差 ≤ TAU_MAX × 主跨度。
  */
 export const TAU_RMS = 0.1;
-export const TAU_MAX = 0.2;
+const TAU_MAX = 0.2;
 /**
  * 派活单 B3：有条件放宽的 rms 门槛。模板的排结构就是分排器给的主结构或备选结构时（rowPriors / rowVariants 里有它），
  * rms 门槛用 TAU_RMS_ROW_CONFIRMED，否则仍是 TAU_RMS。开关 RELAX_TAU_FOR_CONFIRMED_ROWS 关掉时一律用 TAU_RMS。
@@ -559,12 +559,12 @@ export function setRelaxTauForConfirmedRows(on: boolean): boolean {
  * 派活单 B1：每排整体倾斜（前后 ÷ 左右）的上限。配准里每排一个剪切参数，夹在 ±ROW_TILT_LIMIT：
  * 前排一头稍靠前、一头稍靠后（未命名编舞(5) 卡 9：前排 4、5 号框底差 11 像素）不再全算进偏差。
  */
-export const ROW_TILT_LIMIT = 0.15;
+const ROW_TILT_LIMIT = 0.15;
 /**
  * 派活单 B1：同排每人前后偏差先扣掉 ROW_DEPTH_DEADBAND_SHARE × 本模板排距（按配准缩放到原始站位），不足的记 0，再算 rms。
  * 同排里稍靠前、稍靠后一点（卡 20 的 1 号靠前约三分之一排距、卡 16 的 3 号框底高 12 像素）不算偏差。
  */
-export const ROW_DEPTH_DEADBAND_SHARE = 0.5;
+const ROW_DEPTH_DEADBAND_SHARE = 0.5;
 /**
  * 派活单 B4 返工 1：排除靠旧位置顶上的人以后，剩下的有把握的人（权重 ≥ SURE_WEIGHT）至少要这么多个，才排除他。
  * 不够时剩下的点太少，什么都配得像（studio-01 12.0–14.1 秒：排除 1 号后 2、4、3 三点一配就是斜线，1 号被放到最前左端挪了 41 格），
@@ -574,22 +574,21 @@ export const B4_MIN_SURE_KEPT = 4;
 /** 主跨度下限（舞台坐标）：人挤成一团时不按团的大小算相对偏差。 */
 const MIN_SPAN = 20;
 /**
- * 没有校准 / 有校准时允许的纵横比（前后缩放 ÷ 左右缩放）范围。没有校准时多排类下限放到 0.4（三排的排距常被地面估计压扁，
+ * 允许的纵横比（前后缩放 ÷ 左右缩放）范围。多排类下限放到 0.4（三排的排距常被地面估计压扁，
  * test2-b、2026-11-12 真机的 2-1-2 都在 0.45 左右）；斜线、V 字等其它形状 0.55（再扁就成了别的角度）。
  */
-export const ASPECT_RANGE_UNCALIBRATED: [number, number] = [0.55, 1.8];
-export const ASPECT_RANGE_UNCALIBRATED_ROWS: [number, number] = [0.4, 1.8];
+const ASPECT_RANGE: [number, number] = [0.55, 1.8];
+const ASPECT_RANGE_ROWS: [number, number] = [0.4, 1.8];
 /**
  * 排结构与分排器一致的多排模板：前后分排已经由按人高归一的深度确认过（低机位、远机位时舞台坐标的前后距离被压得很扁，
  * 两排可能只差 2–3 格），纵横比下限放到 0.08，只要求「排得开」，不要求舞台上前后距离像模板。
  */
-export const ASPECT_RANGE_CONFIRMED_ROWS: [number, number] = [0.08, 4];
-export const ASPECT_RANGE_CALIBRATED: [number, number] = [0.75, 1.35];
+const ASPECT_RANGE_CONFIRMED_ROWS: [number, number] = [0.08, 4];
 /**
  * 圆形的纵横比单独收紧（2026-11-30 Fable 核对 test2-b 队形 10）：前 4 后 1 的松散一排被压扁的圆配上了，
  * 吸附后前排两人被拉到后半场。圆形压扁超过这个范围就不算圆。
  */
-export const ASPECT_RANGE_RING: [number, number] = [0.7, 1.45];
+const ASPECT_RANGE_RING: [number, number] = [0.7, 1.45];
 const ASPECT_PENALTY = 0.03;
 /**
  * 排结构已由分排器（含迟滞候选）确认的多排模板，纵横比下限放宽到 ASPECT_RANGE_CONFIRMED_ROWS；
@@ -615,14 +614,12 @@ export function orderFlipped(rawDelta: number, slotDelta: number, limit: number)
   return Math.abs(rawDelta) >= limit && Math.abs(slotDelta) > SLOT_ALIGN_EPS && rawDelta * slotDelta < 0;
 }
 /** 权重 ≥ 这个值才算「有把握的人」（参与单人最大偏差和顺序约束）。 */
-export const SURE_WEIGHT = 0.5;
+const SURE_WEIGHT = 0.5;
 
-export interface MatchTemplateOptions {
+interface MatchTemplateOptions {
   rejectColumn?: boolean;
   /** 每个人的权重（0..1）：被挡 / 蹲下 0.6，丢失 / 整段兜底 0.25；缺省都是 1。 */
   weights?: number[];
-  /** 有手动舞台校准（前后比例可信）时为 true，纵横比范围收窄。 */
-  calibrated?: boolean;
   /** 分排器给出的排结构（每排人数，从前排数起）；排结构与之一致的模板加分。 */
   rowPriors?: number[][];
   /** 门槛附近另一种分法（分开 / 合并）给出的排结构；一致的模板加一半分。 */
@@ -635,7 +632,7 @@ export interface MatchTemplateOptions {
   primarySingleRow?: boolean;
   measuredGapRescue?: boolean;
   candidateDepthRescue?: boolean;
-  /** 只在这些模板里选（测试 / 编辑器用）。 */
+  /** 只在这些模板里选（测试用）。 */
   templateIds?: string[];
   /**
    * 派活单 B4：不参与配准的人（下标）。靠旧位置顶上太久，位置不可信：不参与拟合、不计偏差、不查顺序，
@@ -671,9 +668,9 @@ export interface MatchTemplateOptions {
 const FLAT_REJECT_SHAPES = new Set<FormationShape>(["v", "inverted-v", "diagonal", "arc"]);
 
 /** 派活单 C 第 7 条：备选结构（分排器门槛 ±ROW_HYSTERESIS 迟滞带里的另一种分法）的排距下限按主门槛的这么多倍（= 1 − ROW_HYSTERESIS）。 */
-export const VARIANT_ROW_GAP_SHARE = 0.6;
+const VARIANT_ROW_GAP_SHARE = 0.6;
 
-export interface TemplateCandidateScore {
+interface TemplateCandidateScore {
   templateId: string;
   cost: number;
   /** 配准偏差（参与排名）。 */
@@ -691,7 +688,7 @@ export interface TemplateCandidateScore {
   rejected?: "order" | "rows" | "depth";
 }
 
-export interface TemplateMatch {
+interface TemplateMatch {
   /** 命中的模板；confident = false 时仍是分最低的那个（上层按自由队形处理）。 */
   templateId: string;
   /** assignment[i] = 第 i 个人对应的槽位下标。 */
@@ -1109,7 +1106,6 @@ export function matchTemplate(points: ReadonlyArray<{ x: number; y: number }>, o
   const w = points.map((_, i) => (excluded[i] ? 0 : givenWeight(i)));
   const kept = points.map((_, i) => i).filter((i) => !excluded[i]);
   const span = Math.max(MIN_SPAN, rangeOf(kept.map((i) => px[i])), rangeOf(kept.map((i) => py[i])));
-  const aspectRange = options.calibrated ? ASPECT_RANGE_CALIBRATED : ASPECT_RANGE_UNCALIBRATED;
   const priorKeys = new Set((options.rowPriors ?? []).map((rows) => rows.join("-")));
   const variantKeys = new Set((options.rowVariants ?? []).map((rows) => rows.join("-")));
   const ids = options.templateIds ?? templateLibrary(n);
@@ -1126,9 +1122,9 @@ export function matchTemplate(points: ReadonlyArray<{ x: number; y: number }>, o
     // 只在迟滞配准时放：主配准也放的话，备选（2-1-2、1-4）拿到宽纵横比会抢走主人认可的卡（ITZY 卡 4 前 2 后 3、Ditto 94.9 秒 1-2-2）。
     // 备选结构另有排距下限（minRowGap × VARIANT_ROW_GAP_SHARE）防平排吸成两排。
     const confirmedRow = rowLike && (priorKeys.has(rowsKey) || (options.confirmVariants === true && variantKeys.has(rowsKey))) && info.rows.length >= 2;
-    const range = info.shape === "circle" ? [Math.max(aspectRange[0], ASPECT_RANGE_RING[0]), Math.min(aspectRange[1], ASPECT_RANGE_RING[1])] as [number, number]
+    const range = info.shape === "circle" ? ASPECT_RANGE_RING
       : confirmedRow ? ASPECT_RANGE_CONFIRMED_ROWS
-      : !options.calibrated && rowLike ? ASPECT_RANGE_UNCALIBRATED_ROWS : aspectRange;
+      : rowLike ? ASPECT_RANGE_ROWS : ASPECT_RANGE;
     const aspectPenalty = confirmedRow ? ASPECT_PENALTY * CONFIRMED_ROW_ASPECT_PENALTY_SCALE : ASPECT_PENALTY;
     const zigzagLike = info.shape === "rows" && (isTwoOneTwoCounts(info.rows) || /-(outer|inner)$/.test(id));
     const taperGrid = !rowLike ? [0] : zigzagLike ? TAPER_GRID_2_1_2 : info.shape === "grid" ? TAPER_GRID_GRID : TAPER_GRID;

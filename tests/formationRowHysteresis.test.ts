@@ -73,8 +73,8 @@ test("分排迟滞（±40%）：离分排门槛 ±40% 以内标为排位模糊�
   const keys = res.candidates.map((c) => c.counts.join("-"));
   assert.ok(keys.includes("5"), `expected [5] candidate, got ${JSON.stringify(keys)}`);
   assert.ok(keys.includes("2-3"), `expected [2,3] candidate, got ${JSON.stringify(keys)}`);
-  // 几何上就是标准前 2 后 3（两排差 16 格），使用舞台坐标配准时应直接命中 rows-2-3 而非被一刀切压成一排。
-  const fit = regularizeFormation(pts, undefined, (p) => rel.get(p.id), undefined, { useStageDepth: true });
+  // 几何上就是标准前 2 后 3，迟滞备选要让它命中 rows-2-3 而非被一刀切压成一排。
+  const fit = regularizeFormation(pts, undefined, (p) => rel.get(p.id));
   assert.equal(fit.templateId, "rows-2-3");
   assert.deepEqual(fit.rows, [2, 3]);
 });
@@ -98,7 +98,7 @@ test("MIDDLE_FORWARD 按主排间距缩放（≥ max(0.02, 0.45 × 主排间距)
   assert.equal(cands.ambiguous, true);
   assert.ok(cands.ambiguousIds.has(5));
   assert.ok(cands.candidates.some((c) => c.counts.join("-") === "2-2-1"));
-  const fit = regularizeFormation(pts, undefined, (p) => rel.get(p.id), undefined, { useStageDepth: true });
+  const fit = regularizeFormation(pts, undefined, (p) => rel.get(p.id));
   assert.equal(fit.templateId, "rows-2-3");
 
   // 真正的 2-1-2（外侧主排间距 0.14，中间 5 号靠前 0.068 ≥ 0.45 × 0.14 = 0.063，前宽后窄）：主分排直接分出 [2, 1, 2] 且命中 rows-2-1-2-outer。
@@ -111,7 +111,7 @@ test("MIDDLE_FORWARD 按主排间距缩放（≥ max(0.02, 0.45 × 主排间距)
     { id: 5, x: 50, y: 58 },
   ];
   assert.deepEqual(rowStructureOf(pts212, (p) => rel212.get(p.id)), [2, 1, 2]);
-  const fit212 = regularizeFormation(pts212, undefined, (p) => rel212.get(p.id), undefined, { useStageDepth: true });
+  const fit212 = regularizeFormation(pts212, undefined, (p) => rel212.get(p.id));
   assert.equal(fit212.templateId, "rows-2-1-2-outer");
 });
 
