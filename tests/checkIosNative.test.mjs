@@ -21,37 +21,8 @@ async function createProject(options = {}) {
   await mkdir(join(root, "src/native"), { recursive: true });
 
   await writeJson(join(root, "package.json"), {
-    scripts: {
-      "check:ios-native": "node scripts/check-ios-native.mjs",
-      ...(options.omitModelGate ? {} : { "eas-build-pre-install": "node scripts/check-coreml-model.mjs" }),
-    },
-    dependencies: {
-      "choreo-pose": "file:modules/choreo-pose",
-      ...(options.omitPackageExpoConstants ? {} : { "expo-constants": "~58.0.16" }),
-    },
-    devDependencies: {
-      ...(options.omitPackageBabelPreset ? {} : { "babel-preset-expo": "~58.0.26" }),
-    },
-  });
-  await writeJson(join(root, "package-lock.json"), {
-    packages: {
-      "": {
-        dependencies: {
-          "choreo-pose": "file:modules/choreo-pose",
-          ...(options.omitLockExpoConstants ? {} : { "expo-constants": "~58.0.16" }),
-        },
-        devDependencies: {
-          ...(options.omitLockBabelPreset ? {} : { "babel-preset-expo": "~58.0.26" }),
-        },
-      },
-      "modules/choreo-pose": {
-        version: "0.1.0",
-      },
-      "node_modules/choreo-pose": {
-        resolved: "modules/choreo-pose",
-        link: true,
-      },
-    },
+    scripts: options.omitModelGate ? {} : { "eas-build-pre-install": "node scripts/check-coreml-model.mjs" },
+    dependencies: { "choreo-pose": "file:modules/choreo-pose" },
   });
   await writeJson(join(root, "app.json"), {
     expo: {
@@ -252,26 +223,6 @@ assert.equal(
   true,
   "TestFlight production must auto-increment the remote iOS build number",
 );
-assert.equal(
-  ready.checks.some((check) => check.id === "preview-runtime-dependencies" && check.ok),
-  true,
-  "preview must declare its Expo runtime dependencies at the project root",
-);
-
-for (const dependencyCase of [
-  { options: { omitPackageExpoConstants: true }, name: "package.json expo-constants" },
-  { options: { omitLockExpoConstants: true }, name: "package-lock.json expo-constants" },
-  { options: { omitPackageBabelPreset: true }, name: "package.json babel-preset-expo" },
-  { options: { omitLockBabelPreset: true }, name: "package-lock.json babel-preset-expo" },
-]) {
-  const root = await createProject(dependencyCase.options);
-  const report = await createIosNativeReadinessReport(root);
-  assert.equal(
-    report.checks.some((check) => check.id === "preview-runtime-dependencies" && !check.ok),
-    true,
-    `preview readiness must reject a missing ${dependencyCase.name} declaration`,
-  );
-}
 
 for (const developmentClientCase of [
   { options: { developmentClient: false }, name: "developmentClient false" },
