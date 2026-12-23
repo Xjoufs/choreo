@@ -32,7 +32,7 @@
 - 点完名不再出预检卡拦一下。预检分档仍存在结果里（`identity.precheck.tier`）；「一般 / 差」时编排谱顶部提示去检查编号。只剩「视频太短」这一张要用户决定的卡。
 - 第一次识别做完，hook 给出 `completion`（`applied: true`），向导页据此打开编排谱，不弹「识别完成」。
 
-**编排谱**（`src/screens/FormationSyncScreen.tsx`，路由 `/formation-sync`）：页签「一览 / 跟视频看」。一览的每张卡片下面一行是换位摘要：结构化结果来自 `src/cv/transitionSummary.ts`（`summarizeTransition`、`summarizeDancerMove`），写成中文在 `src/utils/transitionText.ts`。页头一排编号是「只看一个人」，两个页签共用同一个选择。「更多」里有改队形、检查编号（就是栈里下面那页向导）、重新识别。镜像时摘要按翻过来的站位算，左右和小图一致。
+**编排谱**（`src/screens/FormationSyncScreen.tsx`，路由 `/formation-sync`）：页签「一览 / 跟视频看」。一览的每张卡片下面一行是换位摘要：结构化结果来自 `src/cv/transitionSummary.ts`（`summarizeTransition`、`summarizeDancerMove`），写成中文在 `src/text/transitionText.ts`。页头一排编号是「只看一个人」，两个页签共用同一个选择。「更多」里有改队形、检查编号（就是栈里下面那页向导）、重新识别。镜像时摘要按翻过来的站位算，左右和小图一致。
 
 **增减人自动重排**（编辑器）：`src/cv/formationRefit.ts` 给出候选摆法（`refitAfterAdd`、`refitAfterRemove`、`rearrangeOptions`）和按范围批量重排（`refitAcrossFormations`）。换一种摆法时，当前是 2-1-2 或每排人数相同的错开，另一种错开方式（姊妹变体 `siblingTemplateId`：outer ↔ inner、stagger-l ↔ -r）固定占最后一个名额：每人换到姊妹模板里同一排、同一名次的槽位，只守前后顺序和同排左右顺序（前后两排左右交错换位是这种换法本身要的，全局左右顺序约束会把它整个拒掉）。候选的 `variant`（`templateVariantLabel`：前宽后窄 / 前窄后宽、前排偏左 / 前排偏右）在候选条和提示里写在名字后面，同名摆法不再靠序号区分（审查第 2 轮 C2）。`src/hooks/useFormationRefit.ts` 管一次重排的会话，`src/components/RefitBar.tsx` 是舞台下方的「换摆法」条。写回用 `REFIT_FORMATIONS`：`replaceLast` 为真时先退回上一步再写，所以从加人到点「完成」不管换了几次摆法、改了几次范围，撤销都是一步。
 
@@ -99,11 +99,12 @@
 | `app/` | 路由（expo-router），每个文件只是把对应的 screen 挂上去 | `/` 作品库，`/editor` 三步向导（也是「检查编号」页），`/formation/[id]` 队形编辑，`/formation-sync` 编排谱（一览 / 跟视频看），`/settings` |
 | `src/screens/` | 整页 | `GuidedProjectEditor` 是「视频 → 识别 → 检查」三步向导，不是编辑器；编辑器是 `FormationEditorScreen` |
 | `src/components/` | 页面里的部件 | `workflow/` 是三步向导专用，`video/` 是播放器 |
-| `src/cv/` | 识别相关的纯函数，不依赖 React | `identity/` 是研究代码的逐位移植，当黑盒用，见下 |
+| `src/cv/` | 识别相关的纯函数，不依赖 React；只返回结构化结果，不拼给用户看的句子（不引用 `i18n/`、`text/`） | `identity/` 是研究代码的逐位移植，当黑盒用，见下 |
 | `src/state/` | 两个全局状态 | `ChoreographyContext`（项目内容，会存盘）、`EditorContext`（播放位置，不存盘） |
 | `src/services/` | 存盘、读盘、`.dance` 导入导出、视频文件引用 | |
 | `src/native/` | 调原生模块的薄封装 | |
-| `src/i18n/` | 界面文字 | 源码里写中文，`tx("中文")` 在英文界面下查 `en.ts` |
+| `src/i18n/` | 翻译入口 | 源码里写中文，`tx("中文")` 在英文界面下查 `en.ts`；不引用别的业务目录 |
+| `src/text/` | 把 `src/cv/` 的结构化结果写成给用户看的句子 | 点名和预检 `identityText.ts`、时间线 `stageMomentText.ts`、换位摘要 `transitionText.ts`、识别报错 `analysisErrorText.ts`、存着的名字换语言 `displayNames.ts` |
 | `modules/choreo-pose/` | 本地 Expo 原生模块（Swift） | Core ML 模型文件不进 git，构建前要放好 |
 | `tests/` | `.test.ts` 测纯函数；`.test.mjs` 用手写的假 React 执行真实组件 | |
 | `tools/research/`、`.tmp-tests/research/` | 研究阶段的工具和封存的 T1 实验记录 | App 不引用，可以不读。`.tmp-tests/research/` 里的文件被冻结的真值和锁文件按路径和哈希引用，所以没有搬家 |

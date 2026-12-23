@@ -14,7 +14,7 @@ import {
   type IdentityRawFrame,
 } from "../src/cv/identity";
 import { buildAnchoredAnalysisRun } from "../src/cv/identityAnalysis";
-import { COLOUR_OFF_REASON, deriveIdentityPrecheckTier } from "../src/cv/precheckVerdict";
+import { deriveIdentityPrecheckTier } from "../src/cv/precheckVerdict";
 import type { VideoDetectionResult } from "../src/native/videoDetection";
 
 const hist = (bin: number): Float32Array => {
@@ -90,14 +90,14 @@ test("precheck tier with colour cues off ignores clothing separability", () => {
   const base = { C: 0, U: 0, X: 0, comparablePairs: 10 };
   // 颜色打开时服装相近（S 很低）会判「差」
   assert.equal(deriveIdentityPrecheckTier(3, { ...base, S: -1 }).tier, "poor");
-  assert.deepEqual(deriveIdentityPrecheckTier(3, { ...base, S: -1 }, { colourCues: false }), { tier: "fair", reason: COLOUR_OFF_REASON });
+  assert.deepEqual(deriveIdentityPrecheckTier(3, { ...base, S: -1 }, { colourCues: false }), { tier: "fair", reason: "colourOff" });
   assert.deepEqual(deriveIdentityPrecheckTier(3, { ...base, S: null, comparablePairs: 0 }, { colourCues: false }),
-    { tier: "fair", reason: COLOUR_OFF_REASON });
+    { tier: "fair", reason: "colourOff" });
   // 遮挡仍然判「差」
   assert.equal(deriveIdentityPrecheckTier(3, { ...base, C: 0.9, S: null }, { colourCues: false }).tier, "poor");
   // 不传选项时行为不变
   assert.deepEqual(deriveIdentityPrecheckTier(3, { ...base, S: null, comparablePairs: 0 }),
-    { tier: "fair", reason: "可比较的样本太少，无法预估" });
+    { tier: "fair", reason: "tooFewSamples" });
 });
 
 test("the analysis run records whether colour cues were used (absent = used, as before)", () => {

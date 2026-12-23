@@ -9,7 +9,7 @@ import {
   STUDIO_TYPE,
 } from "../../constants/theme";
 import { useChoreography } from "../../state/useChoreography";
-import { displayProjectTitle } from "../../i18n/displayNames";
+import { displayProjectTitle } from "../../text/displayNames";
 import { tx } from "../../i18n/tx";
 import { formatTime } from "../../utils/formatTime";
 import { confirmAsync } from "../../utils/confirm";

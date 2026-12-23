@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { summarizeDancerMove, summarizeTransition } from "../src/cv/transitionSummary";
 import type { FormationDancer } from "../src/types/formation";
-import { castChangeText, dancerMoveText, stagePositionText, transitionLine, transitionSummaryText } from "../src/utils/transitionText";
+import { castChangeText, dancerMoveText, stagePositionText, transitionLine, transitionSummaryText } from "../src/text/transitionText";
 
 // 编排谱卡片上的那行字（.workflow/dec-delivery/20-design.md 2.2、2.3）。y 越大越靠前（观众在下方）。
 const d = (id: number, x: number, y: number): FormationDancer => ({ id, name: String(id), x, y });

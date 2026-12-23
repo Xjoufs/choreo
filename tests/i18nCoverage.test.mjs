@@ -35,8 +35,8 @@ const placeholders = (text) => (text.match(/\{\d+\}/g) ?? []).sort().join(",");
 
 /** 不走 tx 的中文：存进项目的名字（显示时由 displayNames 换语言），以及只在调试条里出现的文字。 */
 // 2026-11-30 加 formationTemplates.ts：标准队形的形状名（一排、前 3 后 2、方阵…）和 formationShape.ts 一样是存进项目的名字，
-// 显示时由 displayNames.ts 换语言。
-const DATA_FILES = new Set(["src/cv/formationShape.ts", "src/cv/formationTemplates.ts", "src/native/poseDebugFormat.ts"]);
+// 显示时由 displayNames.ts 换语言；displayNames.ts 自己就是那张对照表。
+const DATA_FILES = new Set(["src/text/displayNames.ts", "src/cv/formationShape.ts", "src/cv/formationTemplates.ts", "src/native/poseDebugFormat.ts"]);
 const DATA_TEXT = /^(新)?队形 |^`(新)?队形 | \(副本\)`?$|^未命名编舞$|^群舞队形练习$|^群舞队形练习（副本）$|^手工示例队形$|^队形 \(已修复\)$/;
 
 test("every sentence shown to the user goes through tx(), so the English interface has no stray Chinese", () => {
@@ -59,6 +59,11 @@ test("every sentence has an English counterpart with the same placeholders", () 
   assert.deepEqual(mismatched, [], "placeholders differ between the Chinese and the English");
 });
 
+test("src/cv returns structured data and leaves the wording to src/text", () => {
+  const worded = scans.filter(({ file, keys, dynamic }) => file.startsWith("src/cv/") && keys.length + dynamic.length > 0).map(({ file }) => file);
+  assert.deepEqual(worded, []);
+});
+
 test("tx() is never called while a module loads: the language is not known yet at that point", () => {
   const early = scans.flatMap(({ file, toplevel }) => toplevel.map((item) => `${file}:${item.line}: ${item.text}`));
   assert.deepEqual(early, []);
@@ -72,7 +77,7 @@ test("tx fills placeholders, falls back to the Chinese source, and stored names 
   assert.equal(tx("已删除“{0}”", "Intro"), "Deleted “Intro”");
   assert.equal(tx("从 {0} 秒起对调 {1} 号和 {2} 号", 39, 2, 4), "Swap No. 2 and No. 4 from 39 s on", "English may reorder the values");
   assert.equal(tx("一句没有英文的话"), "一句没有英文的话", "a missing sentence shows the Chinese rather than nothing");
-  const names = loadModule("src/i18n/displayNames.ts", (specifier) => specifier === "./tx" ? { getTxLocale } : {});
+  const names = loadModule("src/text/displayNames.ts", (specifier) => specifier === "../i18n/tx" ? { getTxLocale } : {});
   assert.equal(names.displayFormationName("队形 3 · 一排"), "Formation 3 · row");
   assert.equal(names.displayFormationName("队形 2 · 前 3 后 2"), "Formation 2 · 3 front, 2 back");
   assert.equal(names.displayFormationName("新队形 0:08 · 一列"), "New formation 0:08 · column");

@@ -16,7 +16,7 @@ import { useChoreography } from "../state/useChoreography";
 import { useEditorDispatch, useEditorStateRef } from "../state/useEditor";
 import type { Formation } from "../types/formation";
 import { tx } from "../i18n/tx";
-import { displayFormationName, displayProjectTitle } from "../i18n/displayNames";
+import { displayFormationName, displayProjectTitle } from "../text/displayNames";
 
 interface Notice { id: number; text: string; /** 这条提示对应的那一步编辑完成后的历史深度；还停在这里时才给“撤销”。 */ undoDepth?: number }
 
