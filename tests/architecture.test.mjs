@@ -1,8 +1,8 @@
-// 架构守门：文件级 import 环、目录分层、npm 依赖边界、没人用的导出。解析在 tests/support/importGraph.mjs。
+// 架构守门：文件级 import 环、目录分层、npm 依赖边界、路由清单、没人用的导出。解析在 tests/support/importGraph.mjs。
 // 规则写在下面的 LAYERS；已有的违例逐条列在 KNOWN_VIOLATIONS 和 knownUnusedExports.json 里：
 // 新增一条会失败，修掉一条却没从名单里删也会失败，所以名单只会变短。
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -95,6 +95,40 @@ test("every relative import resolves to a source file", () => {
   assert.deepEqual(unresolved, []);
 });
 
+/** 产品边界：路由逐个列出，新加一页要先改这里；这些包各有替代，不许装回来。 */
+const ROUTES = [
+  "app/+native-intent.ts",
+  "app/_layout.tsx",
+  "app/editor.tsx",
+  "app/formation-sync.tsx",
+  "app/formation/[formationId].tsx",
+  "app/index.tsx",
+  "app/settings.tsx",
+];
+const BANNED_PACKAGES = {
+  "expo-av": "视频播放只用 expo-video",
+  "@mediapipe/tasks-vision": "识别只走原生 Core ML / Vision",
+  "react-native-webview": "识别和播放都不经过网页",
+  "choreo-video-focus": "已并入 choreo-pose 和 expo-video",
+};
+const VIDEO_ADAPTER = "src/components/video/VideoPlayer.tsx";
+
+test("app holds exactly the known routes", () => {
+  assert.deepEqual([...appModules.keys()].filter((file) => file.startsWith("app/")).sort(), ROUTES);
+});
+
+test("banned packages are neither installed nor imported, and only the player adapter uses expo-video", () => {
+  const { dependencies, devDependencies } = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8"));
+  const { packages: locked } = JSON.parse(readFileSync(path.join(ROOT, "package-lock.json"), "utf8"));
+  const importersOf = (name) => [...appModules].filter(([, { imports }]) => imports.some(({ pkg }) => pkg === name)).map(([file]) => file);
+  const isLocked = (name) => Object.keys(locked).some((key) => key === `modules/${name}` || key.endsWith(`node_modules/${name}`));
+  for (const [name, reason] of Object.entries(BANNED_PACKAGES)) {
+    assert.ok(!(name in dependencies) && !(name in devDependencies) && !isLocked(name), `${name} 不许安装：${reason}`);
+    assert.deepEqual(importersOf(name), [], `${name} 不许引用：${reason}`);
+  }
+  assert.deepEqual(importersOf("expo-video"), [VIDEO_ADAPTER], "播放器只有一个，都经过它");
+});
+
 test("every export of src is used by another file", (t) => {
   const everything = parseModules(
     readSources(ROOT, ["src", "app", "modules", "tests", "tools"], { pattern: /\.(tsx?|[mc]?js)$/, exclude: ["tools/research"] }),
@@ -115,6 +149,28 @@ test("every export of src is used by another file", (t) => {
     return;
   }
   assertExactly(unused, known, "没人用的导出（去掉 export 或删掉死代码；名单可用 node tests/architecture.test.mjs --prune 自动缩短）");
+});
+
+test("the architecture page names every layer and tool, and links and code paths in the documents exist", () => {
+  const page = readFileSync(path.join(ROOT, "docs/architecture.md"), "utf8");
+  const tools = readdirSync(path.join(ROOT, "tools"), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map(({ name }) => `tools/${name}`);
+  const layers = Object.keys(LAYERS).map((dir) => (dir.startsWith("modules/") ? path.posix.dirname(dir) : dir));
+  assert.deepEqual([...layers, ...tools].filter((dir) => !page.includes(`\`${dir}/\``)), [], "docs/architecture.md 的目录表缺这些目录");
+
+  // 验证记录、迁移流水和 docs/superpowers 是历史，里面的链接和路径指向当时的文件，不查。
+  const pages = ["README.md", "AGENTS.md", ...["docs", "docs/algorithms", "docs/adr"].flatMap((dir) => (
+    readdirSync(path.join(ROOT, dir)).filter((name) => name.endsWith(".md") && !name.startsWith("github-migration")).map((name) => `${dir}/${name}`)))];
+  const broken = pages.flatMap((file) => [...readFileSync(path.join(ROOT, file), "utf8").matchAll(/\]\((?!https?:|#)([^)#\s]+)(?:#[^)]*)?\)/g)]
+    .filter(([, target]) => !existsSync(path.join(ROOT, path.dirname(file), target)))
+    .map(([, target]) => `${file} -> ${target}`));
+  assert.deepEqual(broken, []);
+
+  // 反引号里写全的代码路径也要在；文件搬家时说明跟着改。video-identity-import.md 是原始设计，提到的旧文件不查。
+  const missing = pages.filter((file) => file !== "docs/video-identity-import.md").flatMap((file) => (
+    [...readFileSync(path.join(ROOT, file), "utf8").matchAll(/`((?:src|app|modules|plugins|scripts|tests|tools|docs|\.github)\/[^`\s*<>]+\.[a-z]+)`/g)]
+      .filter(([, target]) => !existsSync(path.join(ROOT, target)))
+      .map(([, target]) => `${file} -> ${target}`)));
+  assert.deepEqual(missing, []);
 });
 
 // ── 检查器自检：内存里的小例子，确认违例真的会被抓到 ──

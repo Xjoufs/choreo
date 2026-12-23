@@ -1,4 +1,4 @@
-# 每个 PR 和 main 的每次推送：类型检查、边界检查、全部测试。
+# 每个 PR 和 main 的每次推送：类型检查、iOS 输入检查、全部测试（含架构边界）。
 # 测试按文件分成几份并行跑；分片由 node --test 自己切，新加的测试文件自动进来，不用改这里。
 # 两个通配路径要和 package.json 的 test 一致，tests/verificationRunner.test.mjs 会核对。
 
@@ -36,10 +36,6 @@ jobs:
       - run: npm ci
 
       - run: npm run typecheck
-
-      - run: npm run check:product-boundary
-
-      - run: npm run check:video-playback
 
       - run: npm run check:ios-native
 
