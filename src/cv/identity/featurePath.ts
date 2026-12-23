@@ -10,7 +10,7 @@
 
 import { appearanceMargins, buildAtoms, cutVetoed, majorityLabel, vetoChecks } from "./atoms";
 import { MIN_CALIBRATION_GAP } from "./appearance";
-import type { VetoOutcome } from "./atoms";
+import type { VetoOutcome, VetoParams } from "./atoms";
 import { runComboSteps } from "./combo";
 import type { AssignmentOptions } from "./ilp";
 import { runFrozenSteps } from "./pipeline";
@@ -18,21 +18,13 @@ import type { AnchorClickSet, FrozenResult } from "./pipeline";
 import type { IdentityVideo } from "./prepare";
 import { RECLAIM_DEFAULTS } from "./secondClaim";
 
-export interface FeaturePathParams {
+export interface FeaturePathParams extends VetoParams {
   /** 总开关。false = 派活单 D 的行为（两路 + 合并层）。 */
   unified: boolean;
   /** 统一分段下拼接是否用外观。false = 只按动作（链与主模型相同）。 */
   stitchAppearance: boolean;
-  /** 原子段否决。 */
+  /** 原子段否决（门槛见 VetoParams）。 */
   veto: boolean;
-  /** 否决门槛：max z(别的号) − z(传来的号) ≥ vetoBeta（z 分余量，按视频、按模型各自标定过）。 */
-  vetoBeta: number;
-  /** 存疑下限：vetoWeak ≤ 余量 < vetoBeta 时号保留，但标成没把握（IdentityLabel.mergeTime）。 */
-  vetoWeak: number;
-  /** 原子段至少这么长（秒）才验：框数 ≥ round(vetoMinSeconds × hz)。 */
-  vetoMinSeconds: number;
-  /** 原子段至少有这么多张外观样本才验。 */
-  vetoMinSamples: number;
   /** 外观 / 规则 3 给的号的最低余量 z(给的号) − max z(别的号)；null = 不设。 */
   assignMargin: number | null;
 }
@@ -60,6 +52,8 @@ export function resolveFeaturePath(overrides?: Partial<FeaturePathParams>): Feat
 }
 
 export interface FeaturePathRun extends FrozenResult {
+  /** 原子段否决的结果（派活单 E，见 atoms.ts）；没开否决或外观分不开时没有 */
+  veto?: VetoOutcome;
   /** 余量门去掉号的片段（片段编号），见 appearanceMargins */
   marginDropped?: Set<number>;
 }

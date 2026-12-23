@@ -9,7 +9,7 @@ declare const require: (name: string) => unknown;
 /** 用到时才加载文件系统模块：认人的钩子在测试 / 网页里也要能加载，那里没有它。 */
 const fs = () => require("expo-file-system") as typeof FileSystem;
 
-import type { VideoDetectionResult } from "../native/videoDetection";
+import type { VideoDetectionResult } from "../types/videoDetection";
 import { decodeDetection, encodeDetection, hash } from "./detectionCacheCodec";
 
 export { detectionCacheKey } from "./detectionCacheCodec";

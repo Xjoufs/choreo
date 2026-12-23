@@ -22,8 +22,6 @@ import {
   pickNextAnchorChoice,
 } from "../../../src/cv/anchorChoice";
 import {
-  HIST_BINS,
-  HIST_REGIONS,
   anchorBoxesAt,
   anchorCandidateTimes,
   prepareIdentityVideo,
@@ -38,8 +36,8 @@ import {
   buildIdentityPoseFrames,
   fillUnlabelledByElimination,
 } from "../../../src/cv/identityFrames";
-import type { VideoDetectionResult } from "../../../src/native/videoDetection";
 import type { AutoFormationAnalysisRun, NativePoseFrameDetection } from "../../../src/types/nativePose";
+import { HIST_BINS, HIST_REGIONS, type VideoDetectionResult } from "../../../src/types/videoDetection";
 import { round2 } from "../../../src/utils/collections";
 import {
   SCORING_OPTIONS,

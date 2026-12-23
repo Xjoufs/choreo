@@ -9,7 +9,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import type { VideoDetectionResult } from "../../src/native/videoDetection";
+import type { VideoDetectionResult } from "../../src/types/videoDetection";
 
 export interface OsnetSidecar {
   dim: number;

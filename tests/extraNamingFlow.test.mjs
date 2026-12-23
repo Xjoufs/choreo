@@ -22,7 +22,7 @@ async function start({ separability, mainFrames, colourFrames, conflictEvents = 
   const boxes = [{ det: 0, bbox: [100, 100, 200, 400] }, { det: 1, bbox: [400, 100, 500, 400] }];
   const identity = {
     __esModule: true,
-    ANCHOR_MIN_GAP_S: 20, DEFAULT_TRACKING_MODE: "auto", PRECHECK_MIN_PAIRS: 4, HIST_BINS: 8, HIST_REGIONS: 3,
+    ANCHOR_MIN_GAP_S: 20, DEFAULT_TRACKING_MODE: "auto", PRECHECK_MIN_PAIRS: 4,
     prepareIdentityVideo: (_frames, _size, options) => {
       // 挑时刻要读的字段给空的（没有检测框），新挑法这时按"隔得最久"挑。
       const video = { colour: options?.colourCues !== false, frameCount: FRAMES, pts: Array.from({ length: FRAMES }, (_, i) => i * 20),

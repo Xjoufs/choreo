@@ -8,8 +8,6 @@ import test from "node:test";
 
 import { EXTRA_NAMING_EDGE_GAP_S, shouldSuggestExtraNaming } from "../src/cv/anchorChoice";
 import {
-  HIST_BINS,
-  HIST_REGIONS,
   mergeColourFallback,
   prepareIdentityVideo,
   type AnchorClicks,
@@ -24,9 +22,10 @@ import {
   GUESSED_IDENTITY_CONFIDENCE,
   INFERRED_IDENTITY_CONFIDENCE,
   fillUnlabelledByElimination,
+  toIdentityFrames,
 } from "../src/cv/identityFrames";
-import { toIdentityFrames, type VideoDetectionResult } from "../src/native/videoDetection";
 import type { NativePoseFrameDetection } from "../src/types/nativePose";
+import { HIST_BINS, HIST_REGIONS, type VideoDetectionResult } from "../src/types/videoDetection";
 
 const SIZE = { width: 1920, height: 1080 };
 

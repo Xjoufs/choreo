@@ -5,13 +5,11 @@
 // is g = frameStart[pos] + n.
 
 import type { NativePoseKeypoint } from "../../types/nativePose";
+import { HIST_REGIONS } from "../../types/videoDetection";
 import { bodyLengthOf } from "../bodyPoints";
+import type { AppearanceMode, PreparedFrames } from "./preparedFrames";
 import { TRACKER_DEFAULTS } from "./tracker";
 import type { TrackMergeEvent, TrackerParams } from "./tracker";
-
-export const HIST_REGIONS = 3;
-export const HIST_BINS = 136;
-export const HIST_LENGTH = HIST_REGIONS * HIST_BINS;
 
 export interface IdentityParams {
   minScore: number;
@@ -53,8 +51,7 @@ export interface IdentityParams {
   fusedAlpha?: number;
 }
 
-/** 外观模式：colour = 关键点分区颜色直方图；osnet = 外观特征向量余弦；fused = 两者 z 分加权。 */
-export type AppearanceMode = "colour" | "osnet" | "fused";
+/** 外观模式选项：auto = 有特征向量就用 osnet，没有就用 colour。 */
 export type AppearanceModeOption = AppearanceMode | "auto";
 
 /** fused 模式默认的 OSNet 权重（t1_identity 网格 alpha，T1_LOCK 里 0.5）。 */
@@ -190,41 +187,11 @@ export interface IdentityCalibration {
   colourPart?: IdentityCalibration;
 }
 
-export interface IdentityVideo {
-  /** Quality grades are only present on the unified feature path. */
-  shotGrade?: Uint8Array;
+/** 整理后的检测 + 跟踪段、标定等，由 pipeline.prepareVideo 组装。 */
+export interface IdentityVideo extends PreparedFrames {
   hz: number;
   imageSize: { width: number; height: number };
   params: IdentityParams;
-  frameCount: number;
-  detectionCount: number;
-  frameIndex: Int32Array;
-  pts: Float64Array;
-  /** length frameCount + 1 */
-  frameStart: Int32Array;
-  /** per prepared detection */
-  detPos: Int32Array;
-  /** index of the detection in the raw frame it came from */
-  detRawIndex: Int32Array;
-  bbox: Float64Array;
-  score: Float64Array;
-  overlapped: Uint8Array;
-  clean: Uint8Array;
-  /** 1 when the detection has a usable colour descriptor (python `col is not None`) */
-  hasColour: Uint8Array;
-  /** bit r set = region r valid */
-  validMask: Uint8Array;
-  hist: (Float32Array | null)[];
-  /** 每条检测的髋到踝像素长度（bodyLengthOf）；无关键点或不可信时为 NaN */
-  bodyLength: Float64Array;
-  /** 外观模式；不设 = colour（没有特征向量时 prepareFrames 不设这几项，对象与以前相同） */
-  appearanceMode?: AppearanceMode;
-  /** 1 = 这条检测有外观特征向量 */
-  hasEmbedding?: Uint8Array;
-  /** L2 归一化后的特征向量；没有为 null */
-  embedding?: (Float32Array | null)[];
-  /** fused：有特征或有颜色；osnet：同 hasEmbedding（makeSamples 用它筛样本） */
-  hasAppearance?: Uint8Array;
   /** tracklets as ascending global detection ids */
   tracklets: Int32Array[];
   trackletOf: Int32Array;
@@ -270,34 +237,6 @@ export function nms(boxes: ArrayLike<number>, scores: ArrayLike<number>, thresho
     order = rest;
   }
   return keep.sort((p, q) => p - q);
-}
-
-export interface PreparedFrames {
-  frameCount: number;
-  detectionCount: number;
-  frameIndex: Int32Array;
-  pts: Float64Array;
-  frameStart: Int32Array;
-  detPos: Int32Array;
-  detRawIndex: Int32Array;
-  bbox: Float64Array;
-  score: Float64Array;
-  overlapped: Uint8Array;
-  clean: Uint8Array;
-  hasColour: Uint8Array;
-  validMask: Uint8Array;
-  hist: (Float32Array | null)[];
-  /** 每条检测的髋到踝像素长度（bodyLengthOf）；无关键点或不可信时为 NaN */
-  bodyLength: Float64Array;
-  appearanceMode?: AppearanceMode;
-  hasEmbedding?: Uint8Array;
-  embedding?: (Float32Array | null)[];
-  hasAppearance?: Uint8Array;
-  /**
-   * 截图质量档（派活单 E 返工）：0 好 / 1 一般 / 2 差 / 3 不干净，见 appearance.shotGrades。
-   * 只有特征路径统一分段后的 video 带（pipeline.unifyVideo）；有足够好图时，取样与标定优先使用好图。
-   */
-  shotGrade?: Uint8Array;
 }
 
 /** 特征向量 L2 归一化（t1_identity.prepare_frames 的 emb 处理）；零向量 / 长度不对 / 非有限值返回 null。 */

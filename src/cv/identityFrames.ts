@@ -1,9 +1,10 @@
 /**
+ * 检测结果与认人管线之间的转换：检测 → 认人的输入帧（toIdentityFrames）；
  * 逐帧编号 → 队形分析用的抽样帧：有编号的检测变成「几号舞者」，过滤画面边上的假人，
  * 一帧里只差一两个人没编号时用排除法补上。
  */
-import type { IdentityLabel } from "./identity";
-import type { VideoDetectionResult } from "../native/videoDetection";
+import type { IdentityLabel, IdentityRawFrame } from "./identity";
+import type { VideoDetectionResult } from "../types/videoDetection";
 import type { NativePoseFrameDetection, NativePosePerson, NativePosePoint } from "../types/nativePose";
 import { median } from "../utils/collections";
 import { groundPointOf } from "./bodyPoints";
@@ -19,6 +20,22 @@ const NEIGHBOUR_SECONDS = 0.25;
  * （2026-11-30 修串号第 2 步）。点名直接传播、没经过并框事件的号是 1；排除法补的是 GUESSED_IDENTITY_CONFIDENCE。
  */
 export const INFERRED_IDENTITY_CONFIDENCE = 0.8;
+
+/** 检测结果 → 认人管线的输入帧；关键点和外观特征有才带。 */
+export function toIdentityFrames(result: VideoDetectionResult): IdentityRawFrame[] {
+  return result.frames.map((frame, frameIndex) => ({
+    frameIndex,
+    pts: frame.timestamp,
+    detections: frame.detections.map((detection) => ({
+      bbox: [detection.bbox.x1, detection.bbox.y1, detection.bbox.x2, detection.bbox.y2],
+      score: detection.score,
+      hist: detection.hist,
+      valid: detection.valid,
+      ...(detection.keypoints && detection.keypoints.length > 0 ? { keypoints: detection.keypoints } : {}),
+      ...(detection.embedding && detection.embedding.length > 0 ? { embedding: detection.embedding } : {}),
+    })),
+  }));
+}
 
 function personOf(
   dancer: number,

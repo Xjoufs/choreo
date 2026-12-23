@@ -4,8 +4,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  HIST_BINS,
-  HIST_REGIONS,
   identityPrecheck,
   prepareIdentityVideo,
   runIdentity,
@@ -15,7 +13,7 @@ import {
 } from "../src/cv/identity";
 import { buildAnchoredAnalysisRun } from "../src/cv/identityAnalysis";
 import { COLOUR_OFF_REASON, deriveIdentityPrecheckTier } from "../src/cv/precheckVerdict";
-import type { VideoDetectionResult } from "../src/native/videoDetection";
+import { HIST_BINS, HIST_REGIONS, type VideoDetectionResult } from "../src/types/videoDetection";
 
 const hist = (bin: number): Float32Array => {
   const h = new Float32Array(HIST_REGIONS * HIST_BINS);
