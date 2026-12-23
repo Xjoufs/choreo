@@ -115,15 +115,55 @@ test("the number tag sits under the dancer's feet, clear of the whole body", () 
   assert.equal(tag.left + REVIEW_TAG_SIZE / 2, rect.offsetX + 0.5 * rect.renderedW, "centred under the person");
 });
 
-test("with no room under the feet the tag goes above the head, and never leaves the picture", () => {
+test("with no room under the feet the tag stays at the dancer's own feet and never leaves the picture", () => {
   const rect = { renderedW: 400, renderedH: 400, offsetX: 0, offsetY: 0 };
-  // 脚贴着画面底边：改贴头顶上方，仍然不压在人身上。
-  const low = reviewTagPosition({ normalizedX: 0.5, normalizedY: 0.4, normalizedFootY: 0.99 }, rect);
-  assert.ok(low.top + REVIEW_TAG_SIZE <= 0.4 * 400, `tag bottom ${low.top + REVIEW_TAG_SIZE} must be above the head at 160`);
-  // 人占满整个画面高度：只能压在画面底边以内。
-  const full = reviewTagPosition({ normalizedX: 0.999, normalizedY: 0, normalizedFootY: 1 }, rect);
+  // 脚贴着画面底边：压在底边以内，仍在自己脚边；不挪到头顶（头顶是后排的人）。
+  const low = reviewTagPosition({ normalizedX: 0.5, normalizedFootY: 0.99 }, rect);
+  assert.equal(low.top, 400 - REVIEW_TAG_SIZE);
+  assert.ok(low.top > 0.4 * 400, "below the head, on the dancer's own legs");
+  // 人占满整个画面高度：同样压在画面底边以内。
+  const full = reviewTagPosition({ normalizedX: 0.999, normalizedFootY: 1 }, rect);
   assert.equal(full.top, 400 - REVIEW_TAG_SIZE);
   assert.ok(full.left + REVIEW_TAG_SIZE <= 400);
+});
+
+// ---- 2026-12-23：前后站的时候，前排的牌子不能贴到后排的人身上 ----
+import { reviewTagPositions } from "../src/components/workflow/reviewVideoOverlay";
+
+test("a front dancer's tag stays on the front dancer when someone stands right behind", () => {
+  const rect = { renderedW: 390, renderedH: 220, offsetX: 0, offsetY: 0 };
+  // 前排：脚在画面底边；后排：正后方，头在前排头顶上方、脚在前排腰的位置。
+  const front = { normalizedX: 0.5, normalizedY: 0.45, normalizedFootY: 0.99 };
+  const back = { normalizedX: 0.5, normalizedY: 0.2, normalizedFootY: 0.7 };
+  const [frontTag, backTag] = reviewTagPositions([front, back], rect);
+  const backBody = { top: back.normalizedY * rect.renderedH, bottom: back.normalizedFootY * rect.renderedH };
+  assert.ok(frontTag.top >= backBody.bottom, "front tag is below the back dancer's feet, not on their body");
+  assert.ok(frontTag.top + REVIEW_TAG_SIZE <= rect.renderedH);
+  assert.ok(backTag.top >= backBody.bottom, "back tag sits at the back dancer's own feet");
+  assert.ok(backTag.top + REVIEW_TAG_SIZE <= frontTag.top, "the two tags do not overlap");
+});
+
+test("tags that would overlap move aside, keep to their own side, and stay inside the picture", () => {
+  const rect = { renderedW: 300, renderedH: 200, offsetX: 10, offsetY: 5 };
+  const boxes = (positions: Array<{ left: number; top: number }>) => positions.map((p) => ({ ...p, right: p.left + REVIEW_TAG_SIZE, bottom: p.top + REVIEW_TAG_SIZE }));
+  const disjoint = (positions: Array<{ left: number; top: number }>) => boxes(positions).every((a, i, all) =>
+    all.every((b, j) => i === j || a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top));
+  // 两个人肩并肩，脚一样低，中心只差 6 像素。
+  const pair = [{ normalizedX: 0.5, normalizedFootY: 0.8 }, { normalizedX: 0.52, normalizedFootY: 0.8 }];
+  const [left, right] = reviewTagPositions(pair, rect);
+  assert.ok(disjoint([left, right]));
+  assert.ok(left.left < right.left, "each tag stays on its own dancer's side");
+  assert.equal(left.top, right.top, "side by side, not stacked");
+  // 输入顺序反过来，结果一样。
+  assert.deepEqual(reviewTagPositions([pair[1], pair[0]], rect), [right, left]);
+  // 六个人挤在右下角：全部不重叠、不出画面。
+  const crowd = Array.from({ length: 6 }, (_, i) => ({ normalizedX: 0.97 + i * 0.005, normalizedFootY: 0.99 }));
+  const placed = reviewTagPositions(crowd, rect);
+  assert.ok(disjoint(placed), JSON.stringify(placed));
+  for (const tag of boxes(placed)) {
+    assert.ok(tag.left >= rect.offsetX && tag.right <= rect.offsetX + rect.renderedW, JSON.stringify(tag));
+    assert.ok(tag.top >= rect.offsetY && tag.bottom <= rect.offsetY + rect.renderedH, JSON.stringify(tag));
+  }
 });
 
 // ---- 2026-11-22：编辑页视频参考「对准舞者」——全景里人只占中间一小块，手机上看不清 ----
