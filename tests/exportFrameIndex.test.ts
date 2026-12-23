@@ -100,7 +100,8 @@ assertEqual(nanOut.frames[1].frameIndex, 10, "其余帧照常写 frameIndex");
 
 // KW-3 / smooth-1：保存时把记住的帧文本拼进去，写下去的字节必须和整份直接 JSON.stringify 一模一样，
 // 现在的读取器读出来也一样。真实手机片段（带关键点、候选框）逐个核对，本机存档和分享副本两种写法都核对。
-const withoutClock = (json: string) => json.replace(/"modifiedAt":"[^"]*"/, '"modifiedAt":""');
+// 两次序列化之间时钟可能跳 1 毫秒：修改时间总是「现在」，创建时间在没存过的项目上也是「现在」，比较前都抹掉。
+const withoutClock = (json: string) => json.replace(/"(createdAt|modifiedAt)":"[^"]*"/g, '"$1":""');
 const realFixtureNames = fs.readdirSync(fixturePath(".")).filter((name) => name.endsWith(".json.gz"));
 assertEqual(realFixtureNames.length > 0, true, "真实片段在仓库里");
 for (const name of realFixtureNames) {
