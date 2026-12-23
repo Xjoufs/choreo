@@ -102,24 +102,38 @@ const CROP_HEIGHT = 120;
  * 第一次点名时每个编号对应的人：一人一张裁出来的小图，编号写在图的下面，不挡人。
  * 后两次点名时对照着认人；当前要点的编号会高亮。
  */
-export function DancerCrops({ reference, activeDancer, onSelect }: {
+export function DancerCrops({ reference, activeDancer, onSelect, marks, problems, cropHeight = CROP_HEIGHT }: {
   reference: { imageUri: string | null; imageSize: { width: number; height: number };
     boxes: NativePoseBBox[]; points: Array<NativePosePoint | null | undefined> };
   activeDancer?: number;
   onSelect?: (dancer: number) => void;
+  /**
+   * 这一刻每个编号点了没有（undefined 没点、null 看不见、有点＝已点）。给了它，这排小图同时就是选编号的那排按钮：
+   * 编号后面带 ✓ × !，点过的蓝边，正在点的白边蓝底。
+   */
+  marks?: Array<NativePosePoint | null | undefined>;
+  problems?: Array<string | null | undefined>;
+  cropHeight?: number;
 }) {
   return (
-    <View style={styles.crops}>
+    <View accessibilityRole={marks ? "radiogroup" : undefined} style={styles.crops}>
       {reference.points.map((point, index) => {
         const dancer = index + 1;
         const box = point ? boxForPoint(reference.boxes, point) : null;
-        const layout = box ? cropLayout(box, reference.imageSize, CROP_HEIGHT) : null;
+        const layout = box ? cropLayout(box, reference.imageSize, cropHeight) : null;
+        const mark = marks?.[index];
+        const problem = Boolean(problems?.[index]);
+        const active = dancer === activeDancer;
+        const state = !marks || mark === undefined ? "" : mark === null ? " ×" : problem ? " !" : " ✓";
         return (
           <Pressable key={dancer} accessibilityRole="button"
             accessibilityLabel={tx("{0} 号第一次的样子{1}，点一下现在标 {2} 号", dancer, point ? "" : "（第一次没看见）", dancer)}
+            accessibilityState={marks ? { selected: active } : undefined}
+            accessibilityValue={marks ? { text: mark === undefined ? tx("还没点") : mark === null ? tx("已标看不见") : tx("已点") } : undefined}
             onPress={() => onSelect?.(dancer)}
-            style={[styles.crop, dancer === activeDancer && styles.cropActive]}>
-            <View style={[styles.cropImage, { width: layout?.cropWidth ?? 48, height: CROP_HEIGHT }]}>
+            style={[styles.crop, marks && styles.cropPick, marks && mark !== undefined && styles.cropDone, problem && styles.cropProblem,
+              active && (marks ? styles.cropPicking : styles.cropActive)]}>
+            <View style={[styles.cropImage, { width: layout?.cropWidth ?? 48, height: cropHeight }]}>
               {layout && reference.imageUri ? (
                 <Image source={{ uri: reference.imageUri }} resizeMode="stretch"
                   style={{ position: "absolute", width: layout.imageWidth, height: layout.imageHeight, left: layout.left, top: layout.top }} />
@@ -127,13 +141,16 @@ export function DancerCrops({ reference, activeDancer, onSelect }: {
                 <Text style={styles.cropMissing}>{point ? "?" : "×"}</Text>
               )}
             </View>
-            <Text style={styles.cropNumber}>{dancer}</Text>
+            <Text style={styles.cropNumber}>{dancer}{state}</Text>
           </Pressable>
         );
       })}
     </View>
   );
 }
+
+/** 点名页里和画面放在一起的对照小图的高度：比单独看时矮，画面和小图能在一屏里。 */
+const PICK_CROP_HEIGHT = 80;
 
 /**
  * 一个点名时刻的画面：底图是被检测的那一帧，叠检测框（提示）和已点的编号。
@@ -499,8 +516,16 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
           ? tx("已按从左到右编好号。编号只是角色代号，不用和真人对应，直接点「下一个时刻」就行；想换某人的编号，先选编号，再点这个人。")
           : naming.anchorIndex === 0
           ? tx("已挑好画面清楚的时刻。先选编号，再点这个人的身体中间；可以从任意编号开始，点错了选回那个编号重点。")
-          : tx("对照下方小图选号再点人，顺序随意。")}
+          : naming.reference
+          ? tx("照着第一次的样子认人：点小图选编号，再点画面里的这个人。顺序随意。")
+          : tx("先选编号，再点这个人；顺序随意。")}
       </Text>
+      {/* 第二次起：选编号的那排按钮直接带上第一次的人像，紧贴在画面上面，认人不用上下翻。
+          以前人像排在画面、缩放、镜子、状态之后，小屏上在屏幕外面（2026-12-23 走查）。 */}
+      {naming.reference ? (
+        <DancerCrops reference={naming.reference} activeDancer={picking ? nextNumber : undefined} onSelect={onSelectDancer}
+          marks={numbers.map((id) => naming.points[id - 1])} problems={naming.problems} cropHeight={PICK_CROP_HEIGHT} />
+      ) : (
       <View accessibilityRole="radiogroup" style={styles.chips}>
         {numbers.map((id) => {
           const mark = naming.points[id - 1];
@@ -515,6 +540,7 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
           );
         })}
       </View>
+      )}
       {naming.hints.map((hint) => (
         <Text key={hint} style={styles.hint}>{tx("提示：")}{hint}</Text>
       ))}
@@ -572,12 +598,6 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
       {(naming.problems ?? []).map((problem, index) => problem ? (
         <Text key={index} accessibilityRole="alert" style={styles.problem}>{tx("{0} 号：{1}。选 {0} 号重新点。", index + 1, problem)}</Text>
       ) : null)}
-      {naming.reference ? (
-        <View style={styles.reference}>
-          <Text style={styles.referenceLabel}>{tx("第一次你标的每个人（点小图可以直接选这个编号）")}</Text>
-          <DancerCrops reference={naming.reference} activeDancer={picking ? nextNumber : undefined} onSelect={onSelectDancer} />
-        </View>
-      ) : null}
       <View style={styles.row}>
         <Pressable accessibilityRole="button" accessibilityLabel={tx("撤销上一位舞者")}
           accessibilityState={{ disabled: !canUndo }} disabled={!canUndo} onPress={onUndo}
@@ -714,6 +734,11 @@ const styles = StyleSheet.create({
     backgroundColor: STUDIO_COLORS.surface,
   },
   cropActive: { borderColor: STUDIO_COLORS.accent },
+  // 兼作选编号按钮时：够 44 点宽；点过的蓝边，有问题的黄边，正在点的白边蓝底（和没有人像时的编号按钮一个样）。
+  cropPick: { minWidth: 44 },
+  cropDone: { borderColor: STUDIO_COLORS.accent },
+  cropProblem: { borderColor: STUDIO_COLORS.warning },
+  cropPicking: { borderWidth: 2, borderColor: STUDIO_COLORS.text, backgroundColor: STUDIO_COLORS.accentFill },
   cropImage: { overflow: "hidden", borderRadius: 6, alignItems: "center", justifyContent: "center", backgroundColor: STUDIO_COLORS.raised },
   cropMissing: { color: STUDIO_COLORS.muted, fontSize: 18, fontWeight: "800" },
   cropNumber: { color: STUDIO_COLORS.text, fontSize: 13, fontWeight: "800" },
@@ -732,8 +757,6 @@ const styles = StyleSheet.create({
   chipDone: { borderColor: STUDIO_COLORS.accent },
   chipActive: { borderWidth: 2, borderColor: STUDIO_COLORS.text, backgroundColor: STUDIO_COLORS.accentFill },
   chipText: { color: STUDIO_COLORS.text, fontSize: 14, fontWeight: "800" },
-  reference: { gap: STUDIO_SPACE.xxs },
-  referenceLabel: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, fontWeight: "700" },
   row: { flexDirection: "row", gap: STUDIO_SPACE.xs },
   secondaryButton: {
     flexGrow: 1,
