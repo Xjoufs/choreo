@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { UNCLAMPED_STAGE_RANGE, analyzeSegmentDepths, unclampedStagePositionsForSegment } from "../src/cv/autoFormationAnalysis";
+import { UNCLAMPED_STAGE_RANGE, unclampedStagePositionsForSegment } from "../src/cv/autoFormationAnalysis";
 import {
   HYSTERESIS_SWITCH_RMS_MARGIN,
   MIDDLE_FORWARD_ROW_GAP_RATIO,
@@ -14,6 +14,7 @@ import {
 import { matchTemplate } from "../src/cv/formationTemplates";
 import { referenceHeights } from "../src/cv/groupLayout";
 import { withRegularShapes } from "../src/cv/identityAnalysis";
+import { analyzeSegmentDepths } from "../src/cv/segmentDepth";
 import type { StageCalibration } from "../src/types";
 import { calibratedStageProjection } from "../src/utils/stageCoords";
 import type { FormationDancer } from "../src/types/formation";

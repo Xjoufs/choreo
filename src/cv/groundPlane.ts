@@ -15,6 +15,7 @@
  */
 
 import type { NativePoseFrameDetection } from "../types/nativePose";
+import { quantile } from "../utils/collections";
 
 export interface GroundPlane {
   /** 地平线的像素纵坐标。 */
@@ -51,14 +52,6 @@ const SLOPE_RANGE = { min: 0.25, max: 2.5 };
 const MIN_BELOW_HORIZON = 0.02;
 
 interface Sample { x: number; y: number; height: number }
-
-function quantile(values: number[], q: number): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  const at = (sorted.length - 1) * q;
-  const low = Math.floor(at);
-  const high = Math.ceil(at);
-  return sorted[low] + (sorted[high] - sorted[low]) * (at - low);
-}
 
 function samplesOf(frames: NativePoseFrameDetection[]): { samples: Sample[]; width: number; height: number } {
   const samples: Sample[] = [];

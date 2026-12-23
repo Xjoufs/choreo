@@ -1,15 +1,15 @@
 /**
  * 切队形：从带编号的抽样帧里找出「大家都站定」的时段（hold），每个时段之后成为一个队形。
- * 入口是 frameMotionOf；同一文件里还有比较站位要用的前后深度估计。不看舞台坐标，只看画面里的人框。
+ * 入口是 frameMotionOf。不看舞台坐标，只看画面里的人框。
  */
-import type { AutoFormationSegment, NativePoseFrameDetection, NativePosePerson, NativePosePoint } from "../types/nativePose";
+import type { NativePoseFrameDetection, NativePosePerson, NativePosePoint } from "../types/nativePose";
 import { median } from "../utils/collections";
-import { BODY_LENGTH_TO_HEIGHT_RATIO, KEYPOINT_MIN_SCORE, bodyLengthOf, estimatedHeightOf } from "./bodyPoints";
+import { estimatedHeightOf, reliableKeypoint } from "./bodyPoints";
 import {
   CROUCH_RATIO, DEPTH_WEIGHT, LARGE_GROUP_MIN_PEOPLE, LOOSE_MIN_PEOPLE, ONE_DANCER_DISTANCE, ORDER_MARGIN, SAME_FORMATION_DISTANCE,
   frameDistanceBetween, hasOrderSwap, pairHeight, referenceHeights, robustWorstOf, smoothFootPoints, type ReferenceHeights,
 } from "./groupLayout";
-import { IDENTITY_MIN_DETECTION_SCORE, OVERLAP_FOOT_THRESHOLD, boxIou, foregroundOverlapOf, samplingStepOf } from "./identityFrames";
+import { IDENTITY_MIN_DETECTION_SCORE, boxIou, samplingStepOf } from "./identityFrames";
 
 // ── 新增门限常量（按「人高 + 秒」归一，附 contemporary-piece.dance 标定依据） ──
 
@@ -45,20 +45,6 @@ const POSTURE_CALMNESS_WEIGHT = 2;
 
 /** 稳度分中 ±0.5 秒框高变化率权重（派活单 D2）：压低起身 / 下蹲 / 举手途中帧的稳度排名。 */
 const HEIGHT_RATE_CALMNESS_WEIGHT = 1;
-
-/**
- * 框高辅助深度筛选门限（派活单 D1.1）：防举手、甩发、张开手臂、蹲下或被挡把框高撑大/截短。
- * - 相邻帧框高变化 < 5% 才视为"稳"帧；
- * - 框高不超过参考身高的 1.08 倍（举手、甩发时往往跳到 1.10–1.30 倍）；
- * - 宽高比 w/h ≤ 0.65（张开手臂大跨步时 > 0.65）；
- * - 取窗口内稳帧框高的 25% 分位数（低分位去向上撑大）。
- */
-const BOX_HEIGHT_STABLE_STEP = 0.05;
-const BOX_HEIGHT_MAX_REF_RATIO = 1.08;
-const BOX_HEIGHT_MAX_ASPECT = 0.65;
-const BOX_HEIGHT_QUANTILE = 0.25;
-/** 脚点深度与稳态框高换算深度不一致的判定门槛（按人高归一，容忍舞者间约 ±6–8% 自然身高差）。 */
-export const HEIGHT_DEPTH_DISAGREE_LIMIT = 0.08;
 
 /**
  * 独立宽松段（原地律动）用的 2 秒宽窗净速上限（人高 / 秒，C-01）。
@@ -290,269 +276,6 @@ export function columnOrderOf(
     inferred: known.filter((id) => entries.get(id)!.inferred).sort((a, b) => a - b),
     unknown,
     ...(leader !== undefined ? { leader } : {}),
-  };
-}
-
-/**
- * 前后深度归一用的「人高」：人框高。relativeDepths、段内补位（autoFormationAnalysis analyzeSegmentDepths）和测量误差
- * （estimateFootDepthError / segmentDancerDepthErrors）都用这一个口径，深度和误差才是同一把尺。
- * 不用髋到踝 × 2.1（bodyPoints.ts estimatedHeightOf），虽然它不会被甩头发、举手撑大：实测（.workflow/formation-quality/31-backend-result-b.md「B1」）
- * 它在手机文件上比框高小 5–21%（未命名编舞(5) 各段中位 0.97–1.21 倍），深度整体被放大，前后反而更敏感；主人认可的卡 4（19.4–24.8 前 2 后 3）
- * 在前 2 后 3 和 2-1-2 之间只差 0.002 的代价，翻成 2-1-2；卡 15 并进 16 的合并也被拆开（146.6–153.8 / 154.3–156.6）。
- */
-export function depthNormHeightOf(person: Pick<NativePosePerson, "bbox">): number {
-  return person.bbox.y2 - person.bbox.y1;
-}
-
-/**
- * 每位舞者在这些抽样帧上「按人高归一的前后位置」：人框底边的像素纵坐标（取各帧中位数）÷ 所有人「人高」的中位数
- * （depthNormHeightOf：人框高）。
- * 越大越靠近镜头。用几帧的中位数是为了压掉单帧的抖动。分子仍用框底：头发和手臂几乎不影响框底。
- */
-export function relativeDepths(
-  frames: NativePoseFrameDetection[],
-  timestamps: number[],
-  /** 派活单 C 第 1 条：给了就在全员蹲地时改用站立身高做分母（见 crouchedStandingHeight）。 */
-  tall?: ReferenceHeights,
-): Map<number, number> {
-  const bottoms = new Map<number, number[]>();
-  const heights: number[] = [];
-  for (const frame of frames) {
-    if (!timestamps.some((time) => Math.abs(time - frame.timestamp) < 0.02)) continue;
-    for (const person of frame.persons) {
-      if (person.targetDancerId === undefined) continue;
-      const list = bottoms.get(person.targetDancerId) ?? [];
-      list.push(person.bbox.y2);
-      bottoms.set(person.targetDancerId, list);
-      heights.push(depthNormHeightOf(person));
-    }
-  }
-  const out = new Map<number, number>();
-  const height = crouchedStandingHeight(frames, timestamps, tall) ?? (heights.length ? median(heights) : 0);
-  if (!(height > 0)) return out;
-  for (const [dancer, list] of bottoms) out.set(dancer, median(list) / height);
-  return out;
-}
-
-/**
- * 派活单 C 第 1 条：蹲 / 坐 / 趴地时按人高归一深度的分母。给了 tall（referenceHeights，前后 5 秒的站立身高）而且这些帧里
- * 全员中位「人高 ÷ 站立身高」（人高 = depthNormHeightOf，即框高）< CROUCH_RATIO 时，返回站立身高的中位数；
- * 否则 undefined（照旧用人高中位数）。蹲下后框高缩到一半左右，同样几像素的前后差被放大一倍（tippytoes 175.4 秒全员趴地一横排
- * 被吸成深 V）。比的是框高不是髋到踝：趴地、坐地时腿伸着，髋到踝几乎不短（那一段 0.6–0.75，crouchedDancers 有时认不出），
- * 框高只剩 0.55–0.6；站着时框高 ÷ 站立身高 ≈ 1.0–1.2，远离门槛。
- * relativeDepths 和段内补位（autoFormationAnalysis analyzeSegmentDepths）共用，深度才是同一把尺。
- * 站立身高是髋到踝 × 2.1 的口径，比框高小 5–21%（见 depthNormHeightOf），蹲地段的深度因此比站着时略大一点，远小于原来的一倍。
- */
-export function crouchedStandingHeight(
-  frames: NativePoseFrameDetection[],
-  timestamps: number[],
-  tall?: ReferenceHeights,
-): number | undefined {
-  if (!tall) return undefined;
-  const postures: number[] = [];
-  const standing: number[] = [];
-  // tall 按帧对象存；清洗过的帧（cleanDepthFramesForSegment）是新对象，按时刻对回去。
-  const byTime = new Map([...tall].map(([frame, refs]) => [Math.round(frame.timestamp * 100), refs]));
-  for (const frame of frames) {
-    if (!timestamps.some((time) => Math.abs(time - frame.timestamp) < 0.02)) continue;
-    const refs = tall.get(frame) ?? byTime.get(Math.round(frame.timestamp * 100));
-    for (const person of frame.persons) {
-      if (person.targetDancerId === undefined) continue;
-      const refH = refs?.get(person.targetDancerId);
-      const own = depthNormHeightOf(person);
-      if (refH !== undefined && refH > 0 && own > 0) {
-        postures.push(own / refH);
-        standing.push(refH);
-      }
-    }
-  }
-  return postures.length > 0 && median(postures) < CROUCH_RATIO ? median(standing) : undefined;
-}
-
-function quantileOf(values: number[], q: number): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  const at = (sorted.length - 1) * q;
-  const lo = Math.floor(at);
-  const hi = Math.ceil(at);
-  return sorted[lo] + (sorted[hi] - sorted[lo]) * (at - lo);
-}
-
-/**
- * 派活单 D1.1：稳态低分位框高（像素），作为前后深度的第二辅助信号。
- * 只保留满足以下全部条件的帧，再取 25% 分位数（至少 2 个稳帧才输出）：
- * 1. 未丢失、未被前景框交叠超过 OVERLAP_FOOT_THRESHOLD (0.25)、未蹲下（h / refH ≥ CROUCH_RATIO）；
- * 2. 框高不超过 BOX_HEIGHT_MAX_REF_RATIO × 参考身高（剔除举手、甩发撑大）；
- * 3. 宽高比 w / h ≤ BOX_HEIGHT_MAX_ASPECT（剔除张开手臂）；
- * 4. 窗口内相邻帧框高变化 < BOX_HEIGHT_STABLE_STEP (5%)。
- */
-export function stableBoxHeightDepths(
-  frames: NativePoseFrameDetection[],
-  timestamps: number[],
-  tall?: ReferenceHeights,
-): Map<number, number> {
-  const windowFrames = frames
-    .filter((frame) => timestamps.some((time) => Math.abs(time - frame.timestamp) < 0.02))
-    .sort((a, b) => a.timestamp - b.timestamp);
-  const series = new Map<number, Array<{ h: number; eligible: boolean }>>();
-  for (const frame of windowFrames) {
-    for (const person of frame.persons) {
-      const id = person.targetDancerId;
-      if (id === undefined || person.trackingState === "lost" || !person.bbox) continue;
-      const bodyLen = bodyLengthOf(person);
-      const boxH = person.bbox.y2 - person.bbox.y1;
-      const w = person.bbox.x2 - person.bbox.x1;
-      const h = bodyLen !== null ? bodyLen * BODY_LENGTH_TO_HEIGHT_RATIO : boxH;
-      if (!(h > 0) || !(w > 0)) continue;
-      const refH = tall?.get(frame)?.get(id) ?? h;
-      const ov = foregroundOverlapOf(person, frame);
-      const aspectOk = bodyLen !== null ? true : w / h <= BOX_HEIGHT_MAX_ASPECT;
-      const eligible =
-        ov <= OVERLAP_FOOT_THRESHOLD &&
-        h / refH >= CROUCH_RATIO &&
-        h <= BOX_HEIGHT_MAX_REF_RATIO * refH &&
-        aspectOk;
-      const list = series.get(id) ?? [];
-      list.push({ h, eligible });
-      series.set(id, list);
-    }
-  }
-  const out = new Map<number, number>();
-  for (const [id, list] of series) {
-    const stable: number[] = [];
-    for (let i = 0; i < list.length; i += 1) {
-      if (!list[i].eligible) continue;
-      const cur = list[i].h;
-      const prev = i > 0 ? list[i - 1].h : null;
-      const next = i + 1 < list.length ? list[i + 1].h : null;
-      const okPrev = prev !== null && Math.abs(cur - prev) / Math.max(cur, prev) < BOX_HEIGHT_STABLE_STEP;
-      const okNext = next !== null && Math.abs(cur - next) / Math.max(cur, next) < BOX_HEIGHT_STABLE_STEP;
-      if (okPrev || okNext) stable.push(cur);
-    }
-    if (stable.length >= 2) {
-      out.set(id, quantileOf(stable, BOX_HEIGHT_QUANTILE));
-    }
-  }
-  return out;
-}
-
-/**
- * 派活单 D1.2：用视频里真正站定（core）段内部非蹲伏帧中同一人框底 y2 的抖动（1.4826 × MAD ÷ 框高中位数）
- * 估测全片站定脚点前后测量误差（按人高归一）。样本不足时返回 0（保持静态分排门槛）。
- */
-export function estimateFootDepthError(
-  sortedFrames: NativePoseFrameDetection[],
-  segments: ReadonlyArray<Pick<AutoFormationSegment, "startTime" | "endTime" | "holdSource" | "stacked" | "dancers"> &
-    Partial<Pick<AutoFormationSegment, "sourceFrameTimestamps">>>,
-  tall?: ReferenceHeights,
-): number {
-  const sigmas: number[] = [];
-  for (const seg of segments) {
-    if (seg.stacked || (seg.holdSource && seg.holdSource !== "core")) continue;
-    const innerStart = seg.startTime + 0.3 - 0.02;
-    const innerEnd = seg.endTime - 0.3 + 0.02;
-    // 只用段的来源帧（站定核心帧）：合并进来的宽松段 / 排法站定段只延长了起止，来回摆的帧不该放大测量误差（2026-12-01）。
-    const sources = seg.sourceFrameTimestamps;
-    const isSource = sourceMatcher(sources);
-    const segFrames = sortedFrames.filter(
-      (frame) => frame.timestamp >= innerStart && frame.timestamp <= innerEnd && isSource(frame.timestamp),
-    );
-    if (segFrames.length < 5) continue;
-    const heights = segFrames.flatMap((frame) =>
-      frame.persons
-        .filter((person) => person.trackingState !== "lost" && person.bbox)
-        .map((person) => depthNormHeightOf(person))
-        .filter((h) => h > 0),
-    );
-    const medH = heights.length > 0 ? median(heights) : 0;
-    if (!(medH > 0)) continue;
-    const ids = new Set<number>(seg.dancers.map((d) => d.id));
-    for (const id of ids) {
-      const y2s: number[] = [];
-      for (const frame of segFrames) {
-        const person = frame.persons.find((p) => p.targetDancerId === id && p.trackingState !== "lost" && p.bbox);
-        if (!person) continue;
-        const h = person.bbox.y2 - person.bbox.y1;
-        const refH = tall?.get(frame)?.get(id) ?? h;
-        if (!(h > 0) || !(refH > 0) || h / refH < CROUCH_RATIO) continue;
-        y2s.push(person.bbox.y2);
-      }
-      if (y2s.length >= 5) {
-        const m = median(y2s);
-        sigmas.push((1.4826 * median(y2s.map((v) => Math.abs(v - m)))) / medH);
-      }
-    }
-  }
-  return sigmas.length >= 5 ? median(sigmas) : 0;
-}
-
-/**
- * 派活单 D1.2：计算单个站定段内每位舞者的站定脚点前后测量误差（按人高归一），
- * 取 max(videoFloor, 站位子窗口 MADσ, 段内非蹲伏帧 MADσ)。
- */
-export function segmentDancerDepthErrors(
-  sortedFrames: NativePoseFrameDetection[],
-  segment: Pick<AutoFormationSegment, "startTime" | "endTime" | "positionFrameTimestamps" | "sourceFrameTimestamps" | "dancers">,
-  tall: ReferenceHeights | undefined,
-  videoFloor: number,
-): Map<number, number> {
-  const out = new Map<number, number>();
-  const primaryTs = Array.isArray(segment.positionFrameTimestamps) && segment.positionFrameTimestamps.length > 0
-    ? segment.positionFrameTimestamps
-    : segment.sourceFrameTimestamps;
-  const posFrames = sortedFrames.filter((frame) =>
-    primaryTs.some((time) => Math.abs(time - frame.timestamp) < 0.02),
-  );
-  // 只用段的来源帧（同 estimateFootDepthError，2026-12-01）：合并进来的宽松段 / 排法站定段只延长了起止，来回摆的帧不算测量误差。
-  const sources = segment.sourceFrameTimestamps;
-  const isSource = sourceMatcher(sources);
-  const segFrames = sortedFrames.filter(
-    (frame) => frame.timestamp >= segment.startTime - 0.02 && frame.timestamp <= segment.endTime + 0.02 &&
-      isSource(frame.timestamp),
-  );
-  const heights = (posFrames.length > 0 ? posFrames : segFrames).flatMap((frame) =>
-    frame.persons
-      .filter((person) => person.trackingState !== "lost" && person.bbox)
-      .map((person) => depthNormHeightOf(person))
-      .filter((h) => h > 0),
-  );
-  const medH = heights.length > 0 ? median(heights) : 0;
-  for (const dancer of segment.dancers) {
-    if (!(medH > 0)) {
-      out.set(dancer.id, videoFloor);
-      continue;
-    }
-    const collectY2 = (pool: NativePoseFrameDetection[]) =>
-      pool.flatMap((frame) => {
-        const p = frame.persons.find((item) => item.targetDancerId === dancer.id && item.trackingState !== "lost" && item.bbox);
-        if (!p) return [];
-        const h = p.bbox.y2 - p.bbox.y1;
-        const refH = tall?.get(frame)?.get(dancer.id) ?? h;
-        return h > 0 && refH > 0 && h / refH >= CROUCH_RATIO ? [p.bbox.y2] : [];
-      });
-    const posY2 = collectY2(posFrames);
-    const segY2 = collectY2(segFrames);
-    // 中位数先算好再求 MAD（返工 2：原来在 map 里每个元素都重算一次中位数，排法站定段并进来后一段可达上千帧，变成 O(n² log n)）。
-    const madSigma = (values: number[]) => {
-      const center = median(values);
-      return (1.4826 * median(values.map((v) => Math.abs(v - center)))) / medH;
-    };
-    const winSig = posY2.length >= 3 ? madSigma(posY2) : 0;
-    const segSig = segY2.length >= 5 ? madSigma(segY2) : 0;
-    out.set(dancer.id, Math.max(videoFloor, winSig, segSig));
-  }
-  return out;
-}
-
-/**
- * 「这一帧是不是段的来源帧」：来源帧时间戳是 round2 过的，按 0.01 秒取整放进 Set，查本帧和相邻 ±0.01 秒（审查建议 5：
- * 原来每帧对整串来源帧线性比较，180 秒的段约 1800 × 1800 次）。没有来源帧时全部算。
- */
-function sourceMatcher(sources: readonly number[] | undefined): (time: number) => boolean {
-  if (!sources || sources.length === 0) return () => true;
-  const keys = new Set(sources.map((t) => Math.round(t * 100)));
-  return (time) => {
-    const key = Math.round(time * 100);
-    return keys.has(key) || keys.has(key - 1) || keys.has(key + 1);
   };
 }
 
@@ -1380,17 +1103,8 @@ export const SWAY_FEET_LEVEL_RATIO = 0.05;
  * （设计稿 B2：全局换脚点会把认可的卡 8 变成自由队形、卡 13 消失）。
  */
 export function swayLateralX(person: Pick<NativePosePerson, "keypoints" | "footPoint">, referenceHeight: number): number {
-  const pick = (name: string) => {
-    let best: { x: number; y: number; score: number } | null = null;
-    for (const kp of person.keypoints ?? []) {
-      if (kp.name !== name || !Number.isFinite(kp.x) || !Number.isFinite(kp.y) || !Number.isFinite(kp.score) ||
-          kp.score < KEYPOINT_MIN_SCORE) continue;
-      if (!best || kp.score > best.score) best = kp;
-    }
-    return best;
-  };
-  const left = pick("left_ankle");
-  const right = pick("right_ankle");
+  const left = reliableKeypoint(person.keypoints, "left_ankle");
+  const right = reliableKeypoint(person.keypoints, "right_ankle");
   if (left && right && referenceHeight > 0 && Math.abs(left.y - right.y) <= SWAY_FEET_LEVEL_RATIO * referenceHeight) {
     return (left.x + right.x) / 2;
   }
@@ -1578,13 +1292,7 @@ function addSwayHolds(
     const ids = [...first.keys()].filter((id) => last.has(id));
     for (let i = 0; i < ids.length; i += 1) {
       for (let j = i + 1; j < ids.length; j += 1) {
-        const p0 = first.get(ids[i])!;
-        const q0 = first.get(ids[j])!;
-        const p1 = last.get(ids[i])!;
-        const q1 = last.get(ids[j])!;
-        const before = (p0.x - q0.x) / ((p0.h + q0.h) / 2);
-        const after = (p1.x - q1.x) / ((p1.h + q1.h) / 2);
-        if (Math.abs(before) > SWAY_EDGE_ORDER_MARGIN && Math.abs(after) > SWAY_EDGE_ORDER_MARGIN && before * after < 0) return true;
+        if (pairSwappedLeftRight(first.get(ids[i])!, first.get(ids[j])!, last.get(ids[i])!, last.get(ids[j])!, SWAY_EDGE_ORDER_MARGIN)) return true;
       }
     }
     return false;

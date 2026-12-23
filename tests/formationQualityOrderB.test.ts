@@ -34,8 +34,8 @@ import {
   columnOrderOf,
   inColumnEmergeWindow,
   isBorrowedBox,
-  relativeDepths,
 } from "../src/cv/holdSegmentation";
+import { relativeDepths } from "../src/cv/segmentDepth";
 import {
   LOST_EXCLUDE_SECONDS, MAX_FORMATIONS, assembleFormationRunStages, withBodyLateralPositions, withOccludedReason, withRegularShapes,
 } from "../src/cv/identityAnalysis";

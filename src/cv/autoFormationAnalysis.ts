@@ -18,10 +18,9 @@ import type {
 import { getDepthLayerForStageY } from "../utils/depthUncertainty";
 import { KEYPOINT_MIN_SCORE, estimatedHeightOf } from "./bodyPoints";
 import { calibratedStageProjection, videoToStagePoint } from "../utils/stageCoords";
-import { estimateGroundPlane, groundDepths, groundPosition, groundToStage, type GroundPlane } from "./groundPlane";
-import { RELATIVE_ROW_GAP, ROW_ERROR_K, rowStructureOf, type RegularizeRowOptions } from "./formationShape";
+import { estimateGroundPlane, groundPosition, groundToStage, type GroundPlane } from "./groundPlane";
+import { RELATIVE_ROW_GAP, ROW_ERROR_K, rowStructureOf } from "./formationShape";
 import {
-  CROUCH_RATIO,
   DEPTH_WEIGHT,
   crouchedDancers,
   hasOrderSwap,
@@ -30,19 +29,19 @@ import {
   type ReferenceHeights,
 } from "./groupLayout";
 import {
-  crouchedStandingHeight,
   FRESH_HELD_SECONDS,
-  HEIGHT_DEPTH_DISAGREE_LIMIT,
-  depthNormHeightOf,
-  estimateFootDepthError,
   frameMotionOf,
   maxFreshHeldDancersFor,
-  relativeDepths,
-  segmentDancerDepthErrors,
-  stableBoxHeightDepths,
   type FrameMotion,
 } from "./holdSegmentation";
-import { GUESSED_IDENTITY_CONFIDENCE, IDENTITY_DOUBT_SHARE, OVERLAP_FOOT_THRESHOLD, foregroundOverlapOf, occludedDancers, overlappedDancers } from "./identityFrames";
+import { GUESSED_IDENTITY_CONFIDENCE, IDENTITY_DOUBT_SHARE, foregroundOverlapOf, occludedDancers, overlappedDancers } from "./identityFrames";
+import {
+  POSITION_FALLBACK_MAX_FRAMES,
+  REP_EDGE_MARGIN_SECONDS,
+  analyzeSegmentDepths,
+  cleanDepthFramesForSegment,
+  estimateFootDepthError,
+} from "./segmentDepth";
 import {
   buildStableDancerFrames,
   MAX_EXPECTED_PEOPLE,
@@ -55,7 +54,6 @@ import { median, round2, round3 } from "../utils/collections";
 const POSITION_WINDOW_SECONDS = 0.5;
 /** 站位子窗口内至少这么多帧才直接用窗口，不足时按稳度分取至多 POSITION_FALLBACK_MAX_FRAMES 帧。 */
 const POSITION_MIN_WINDOW_FRAMES = 3;
-const POSITION_FALLBACK_MAX_FRAMES = 5;
 
 /**
  * 代表帧候选的 ±0.5 秒框高变化率上限（人高 / 秒，派活单 D2）。
@@ -63,8 +61,6 @@ const POSITION_FALLBACK_MAX_FRAMES = 5;
  * 而 f20（152.0–154.6s）起身途中帧为 0.245–0.638（站直后回落到 0.045–0.126）。
  */
 export const REP_HEIGHT_CHANGE_RATE_LIMIT = 0.20;
-/** 代表帧离段首尾的最小距离（秒，派活单 D2）：避免踩在刚到位或即将离开的边缘帧。 */
-export const REP_EDGE_MARGIN_SECONDS = 0.3;
 /**
  * 排法站定段（整组来回摆，见 holdSegmentation.ts addSwayHolds）的代表帧离边规则（设计稿 20-design.md，2026-12-01）：
  * 离段首尾 ≥ max(SWAY_REP_EDGE_MIN_SECONDS, 段长 × SWAY_REP_EDGE_SHARE)，在这个范围里挑站直（全员中位姿态比 ≥ SWAY_REP_UPRIGHT_RATIO）、稳的帧。
@@ -383,317 +379,6 @@ function nearestPoseFrame(
     }
   }
   return best && bestDiff <= 0.05 + 1e-6 ? best : undefined;
-}
-
-/**
- * 算分排深度（relativeDepths / groundDepths）用的帧筛选（C-07）：
- * 1. 在 positionFrameTimestamps（回退 sourceFrameTimestamps）内按舞者剔除被挡 / 蹲下 / lost 的样本；
- * 2. 若某舞者在窗口内全部样本被剔除，先尝试用同段 sourceFrameTimestamps 里离代表时刻最近的干净帧补位，
- *    全段仍无干净帧则回退保留该舞者在窗口内的原始检测样本。
- */
-export function cleanDepthFramesForSegment(
-  sortedFrames: NativePoseFrameDetection[],
-  segment: Pick<AutoFormationSegment, "positionFrameTimestamps" | "sourceFrameTimestamps" | "representativeTime"> & {
-    dancers?: ReadonlyArray<Pick<FormationDancer, "id">>;
-  },
-  tall: ReferenceHeights,
-): { frames: NativePoseFrameDetection[]; timestamps: number[] } {
-  const primaryTs = Array.isArray(segment.positionFrameTimestamps) && segment.positionFrameTimestamps.length > 0
-    ? segment.positionFrameTimestamps
-    : segment.sourceFrameTimestamps;
-  const matches = (tsList: number[], timestamp: number) =>
-    tsList.some((time) => Math.abs(time - timestamp) < 0.02);
-  const windowFrames = sortedFrames.filter((frame) => matches(primaryTs, frame.timestamp));
-  if (windowFrames.length === 0) return { frames: [], timestamps: primaryTs };
-
-  const windowMeta = windowFrames.map((frame) => ({
-    frame,
-    occluded: occludedDancers(frame),
-    crouched: crouchedDancers(frame, tall.get(frame)),
-  }));
-
-  // D-04：先把 segment.dancers 的全部编号加入 allIds，避免子窗口内完全缺框的舞者漏走同段补帧。
-  const allIds = new Set<number>();
-  for (const dancer of segment.dancers ?? []) {
-    allIds.add(dancer.id);
-  }
-  const cleanIdsInWindow = new Set<number>();
-  const nonLostIdsInWindow = new Set<number>();
-  for (const { frame, occluded, crouched } of windowMeta) {
-    for (const person of frame.persons) {
-      const id = person.targetDancerId;
-      if (id === undefined) continue;
-      allIds.add(id);
-      if (person.trackingState !== "lost") {
-        nonLostIdsInWindow.add(id);
-        if (!occluded.has(id) && !crouched.has(id)) cleanIdsInWindow.add(id);
-      }
-    }
-  }
-
-  const missingCleanIds = [...allIds].filter((id) => !cleanIdsInWindow.has(id));
-  const fallbackPersonByFrame = new Map<NativePoseFrameDetection, Set<number>>();
-  const repairedFromSegment = new Set<number>();
-  if (missingCleanIds.length > 0 && Array.isArray(segment.sourceFrameTimestamps) && segment.sourceFrameTimestamps.length > 0) {
-    const sourceFrames = sortedFrames.filter(
-      (frame) => matches(segment.sourceFrameTimestamps, frame.timestamp) && !windowFrames.includes(frame),
-    );
-    if (sourceFrames.length > 0) {
-      const sourceMeta = sourceFrames.map((frame) => ({
-        frame,
-        occluded: occludedDancers(frame),
-        crouched: crouchedDancers(frame, tall.get(frame)),
-      }));
-      for (const id of missingCleanIds) {
-        const cleanElsewhere = sourceMeta
-          .filter(({ frame, occluded, crouched }) =>
-            !occluded.has(id) && !crouched.has(id) &&
-            frame.persons.some((person) => person.targetDancerId === id && person.trackingState !== "lost"))
-          .sort((a, b) =>
-            Math.abs(a.frame.timestamp - segment.representativeTime) -
-            Math.abs(b.frame.timestamp - segment.representativeTime))
-          .slice(0, POSITION_FALLBACK_MAX_FRAMES);
-        if (cleanElsewhere.length > 0) {
-          repairedFromSegment.add(id);
-          for (const { frame } of cleanElsewhere) {
-            const set = fallbackPersonByFrame.get(frame) ?? new Set<number>();
-            set.add(id);
-            fallbackPersonByFrame.set(frame, set);
-          }
-        }
-      }
-    }
-  }
-
-  const outFrames: NativePoseFrameDetection[] = [];
-  const outTimestamps: number[] = [];
-  for (const { frame, occluded, crouched } of windowMeta) {
-    const persons = frame.persons.filter((person) => {
-      const id = person.targetDancerId;
-      if (id === undefined) return false;
-      if (cleanIdsInWindow.has(id)) {
-        return person.trackingState !== "lost" && !occluded.has(id) && !crouched.has(id);
-      }
-      if (repairedFromSegment.has(id)) return false;
-      return nonLostIdsInWindow.has(id) ? person.trackingState !== "lost" : true;
-    });
-    if (persons.length > 0) {
-      outFrames.push({ ...frame, persons });
-      outTimestamps.push(frame.timestamp);
-    }
-  }
-  for (const [frame, ids] of fallbackPersonByFrame) {
-    const persons = frame.persons.filter(
-      (person) => person.targetDancerId !== undefined && ids.has(person.targetDancerId) && person.trackingState !== "lost",
-    );
-    if (persons.length > 0) {
-      outFrames.push({ ...frame, persons });
-      outTimestamps.push(frame.timestamp);
-    }
-  }
-  return { frames: outFrames, timestamps: outTimestamps };
-}
-
-export interface SegmentDepthAnalysis {
-  relDepths: Map<number, number>;
-  groundDepths: Map<number, number>;
-  boxHeights: Map<number, number>;
-  dancerErrors: Map<number, number>;
-  overlappedIds: Set<number>;
-  heightDisagreeIds: Set<number>;
-  rowOptions: RegularizeRowOptions;
-}
-
-/**
- * 派活单 D1.1–D1.3 统一的段级前后深度分析（供 withRegularShapes 与 mergeSimilarNeighbours 第 5 道锁共用）：
- * 1. 先按 cleanDepthFramesForSegment 清洗强遮挡 / 蹲下 / 缺框；
- * 2. 对站位窗口内前景交叠 > OVERLAP_FOOT_THRESHOLD (0.25) 的舞者，优先用同段内部（距段首尾 ≥ 0.3s）
- *    低交叠站直帧做“相对清洁锚点对齐”的脚点修补，并记入 overlappedIds（分排降权）；
- * 3. 提取稳态 25% 分位框高（stableBoxHeightDepths），与脚点深度比对：不一致者标入 heightDisagreeIds（depthUncertain），
- *    框高仅作辅助不单独分排；
- * 4. 计算每位舞者的站定脚点测量误差 dancerErrors，构造 RegularizeRowOptions。
- */
-export function analyzeSegmentDepths(
-  sortedFrames: NativePoseFrameDetection[],
-  segment: Pick<
-    AutoFormationSegment,
-    "startTime" | "endTime" | "representativeTime" | "positionFrameTimestamps" | "sourceFrameTimestamps" | "dancers"
-  >,
-  tall: ReferenceHeights,
-  ground: GroundPlane | null,
-  videoDepthError = 0,
-): SegmentDepthAnalysis {
-  const { frames: cleanFrames, timestamps: cleanTs } = cleanDepthFramesForSegment(sortedFrames, segment, tall);
-  // 派活单 C 第 1 条：全员蹲地时分母用站立身高（crouchedStandingHeight），段内补位的 medH 同一把尺。
-  const relDepths = relativeDepths(cleanFrames, cleanTs, tall);
-  const gDepths = ground ? groundDepths(ground, cleanFrames, cleanTs) : new Map<number, number>();
-
-  const primaryTs = Array.isArray(segment.positionFrameTimestamps) && segment.positionFrameTimestamps.length > 0
-    ? segment.positionFrameTimestamps
-    : segment.sourceFrameTimestamps;
-  const posFrames = sortedFrames.filter((frame) =>
-    primaryTs.some((time) => Math.abs(time - frame.timestamp) < 0.02),
-  );
-  const segFrames = sortedFrames.filter(
-    (frame) => frame.timestamp >= segment.startTime - 0.02 && frame.timestamp <= segment.endTime + 0.02,
-  );
-  // B1：和 relativeDepths 同一个「人高」口径（髋到踝 × 2.1，没有关键点时框高），补位算出来的深度才和其余人同一把尺。
-  const medH = (() => {
-    const standing = crouchedStandingHeight(cleanFrames, cleanTs, tall);
-    if (standing !== undefined) return standing;
-    const hs = (cleanFrames.length > 0 ? cleanFrames : posFrames).flatMap((frame) =>
-      frame.persons
-        .filter((p) => p.trackingState !== "lost" && p.bbox)
-        .map((p) => depthNormHeightOf(p))
-        .filter((h) => h > 0),
-    );
-    return hs.length > 0 ? median(hs) : 0;
-  })();
-
-  const overlappedIds = new Set<number>();
-  if (medH > 0 && posFrames.length > 0) {
-    // 先找出站位窗口内干净、低交叠的锚点舞者，用于把同段其他时刻补来的 y2 对齐到当前窗口（避免混入整组前后微移）。
-    const cleanAnchorY2 = new Map<number, number>();
-    const cleanAnchorGd = new Map<number, number>();
-    for (const dancer of segment.dancers) {
-      const id = dancer.id;
-      const obs = posFrames.flatMap((frame) => {
-        const person = frame.persons.find((p) => p.targetDancerId === id && p.trackingState !== "lost" && p.bbox);
-        if (!person) return [];
-        const h = person.bbox.y2 - person.bbox.y1;
-        const refH = tall.get(frame)?.get(id) ?? h;
-        const ov = foregroundOverlapOf(person, frame);
-        return h > 0 && refH > 0 ? [{ frame, person, ov, ratio: h / refH }] : [];
-      });
-      const clean = obs.filter((o) => o.ov <= OVERLAP_FOOT_THRESHOLD && o.ratio >= CROUCH_RATIO);
-      if (clean.length >= 2 || (clean.length > 0 && obs.length <= 2)) {
-        cleanAnchorY2.set(id, median(clean.map((o) => o.person.bbox.y2)));
-        if (ground) {
-          cleanAnchorGd.set(
-            id,
-            median(
-              clean.map((o) => {
-                const y = Math.max(o.person.footPoint?.y ?? o.person.bbox.y2, o.person.bbox.y2);
-                const x = o.person.footPoint?.x ?? (o.person.bbox.x1 + o.person.bbox.x2) / 2;
-                return -groundPosition(ground, x, y, o.frame.imageSize.height).z;
-              }),
-            ),
-          );
-        }
-      }
-    }
-
-    for (const dancer of segment.dancers) {
-      const id = dancer.id;
-      if (cleanAnchorY2.has(id)) continue;
-      const posObs = posFrames.flatMap((frame) => {
-        const person = frame.persons.find((p) => p.targetDancerId === id && p.trackingState !== "lost" && p.bbox);
-        if (!person) return [];
-        const h = person.bbox.y2 - person.bbox.y1;
-        const refH = tall.get(frame)?.get(id) ?? h;
-        const ov = foregroundOverlapOf(person, frame);
-        return h > 0 && refH > 0 ? [{ frame, person, ov, ratio: h / refH }] : [];
-      });
-      if (!posObs.some((o) => o.ov > OVERLAP_FOOT_THRESHOLD)) continue;
-      overlappedIds.add(id);
-
-      const interiorClean = segFrames.flatMap((frame) => {
-        if (
-          frame.timestamp < segment.startTime + REP_EDGE_MARGIN_SECONDS - 1e-6 ||
-          frame.timestamp > segment.endTime - REP_EDGE_MARGIN_SECONDS + 1e-6
-        ) {
-          return [];
-        }
-        const person = frame.persons.find((p) => p.targetDancerId === id && p.trackingState !== "lost" && p.bbox);
-        if (!person) return [];
-        const h = person.bbox.y2 - person.bbox.y1;
-        const refH = tall.get(frame)?.get(id) ?? h;
-        const ov = foregroundOverlapOf(person, frame);
-        return h > 0 && refH > 0 && ov <= OVERLAP_FOOT_THRESHOLD && h / refH >= CROUCH_RATIO
-          ? [{ frame, person, ov, ratio: h / refH }]
-          : [];
-      });
-
-      if (interiorClean.length >= 3) {
-        const upright = interiorClean.filter((o) => o.ratio >= 0.85);
-        const pool = upright.length >= 3 ? upright : interiorClean;
-        const picked = [...pool]
-          .sort(
-            (a, b) =>
-              a.ov - b.ov ||
-              Math.abs(a.frame.timestamp - segment.representativeTime) -
-                Math.abs(b.frame.timestamp - segment.representativeTime),
-          )
-          .slice(0, POSITION_FALLBACK_MAX_FRAMES);
-        const anchoredY2 = picked.map((o) => {
-          const shifts: number[] = [];
-          for (const [aid, anchorY] of cleanAnchorY2) {
-            const ap = o.frame.persons.find((p) => p.targetDancerId === aid && p.trackingState !== "lost" && p.bbox);
-            if (ap) shifts.push(anchorY - ap.bbox.y2);
-          }
-          return o.person.bbox.y2 + (shifts.length > 0 ? median(shifts) : 0);
-        });
-        relDepths.set(id, median(anchoredY2) / medH);
-        if (ground) {
-          const anchoredGd = picked.map((o) => {
-            const y = Math.max(o.person.footPoint?.y ?? o.person.bbox.y2, o.person.bbox.y2);
-            const x = o.person.footPoint?.x ?? (o.person.bbox.x1 + o.person.bbox.x2) / 2;
-            const gVal = -groundPosition(ground, x, y, o.frame.imageSize.height).z;
-            const shifts: number[] = [];
-            for (const [aid, anchorG] of cleanAnchorGd) {
-              const ap = o.frame.persons.find((p) => p.targetDancerId === aid && p.trackingState !== "lost" && p.bbox);
-              if (!ap) continue;
-              const ay = Math.max(ap.footPoint?.y ?? ap.bbox.y2, ap.bbox.y2);
-              const ax = ap.footPoint?.x ?? (ap.bbox.x1 + ap.bbox.x2) / 2;
-              shifts.push(anchorG - -groundPosition(ground, ax, ay, o.frame.imageSize.height).z);
-            }
-            return gVal + (shifts.length > 0 ? median(shifts) : 0);
-          });
-          gDepths.set(id, median(anchoredGd));
-        }
-      }
-    }
-  }
-
-  const boxHeights = stableBoxHeightDepths(sortedFrames, primaryTs, tall);
-  const heightDisagreeIds = new Set<number>();
-  // 只在同时具备稳态框高与脚点深度的公共舞者子集上取中位数，避免把「仅前排两人有稳态框高」与「全员 5 人脚点中位数」错配比较；
-  // 且只在稳态框高与脚点深度方向确实矛盾（df * dh <= 0）时标为框高矛盾，防止手臂/头发或地面坡度误差误伤同向站位。
-  const commonHeightIds = [...boxHeights.keys()].filter((id) => relDepths.has(id));
-  if (commonHeightIds.length >= 2) {
-    const medRel = median(commonHeightIds.map((id) => relDepths.get(id)!));
-    const medBoxH = median(commonHeightIds.map((id) => boxHeights.get(id)!));
-    const slope = ground && ground.slope > 0 ? ground.slope : 1;
-    if (medBoxH > 0) {
-      for (const id of commonHeightIds) {
-        const rd = relDepths.get(id)!;
-        const hQ25 = boxHeights.get(id)!;
-        const df = rd - medRel;
-        const dh = (hQ25 - medBoxH) / (slope * medBoxH);
-        if (Math.abs(df - dh) > HEIGHT_DEPTH_DISAGREE_LIMIT && df * dh <= 0) {
-          heightDisagreeIds.add(id);
-        }
-      }
-    }
-  }
-
-  const dancerErrors = segmentDancerDepthErrors(sortedFrames, segment, tall, videoDepthError);
-  const rowOptions: RegularizeRowOptions = {
-    depthError: (point) => dancerErrors.get(point.id),
-    videoDepthError,
-    boxHeight: (point) => boxHeights.get(point.id),
-    isOverlapped: (point) => overlappedIds.has(point.id),
-  };
-
-  return {
-    relDepths,
-    groundDepths: gDepths,
-    boxHeights,
-    dancerErrors,
-    overlappedIds,
-    heightDisagreeIds,
-    rowOptions,
-  };
 }
 
 /** 不夹边舞台坐标最多还原到舞台外半个舞台；再远的投影被透视放大，不可信，还会把整组的尺度撑大。 */

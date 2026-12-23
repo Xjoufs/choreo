@@ -20,7 +20,7 @@ import {
   generateTemplate, matchTemplate, MAX_PEOPLE_ROW_JUMP, siblingTemplateId, templateInfo, templateLibrary, templateVariantLabel,
 } from "../src/cv/formationTemplates";
 import { referenceHeights } from "../src/cv/groupLayout";
-import { crouchedStandingHeight, relativeDepths } from "../src/cv/holdSegmentation";
+import { crouchedStandingHeight, relativeDepths } from "../src/cv/segmentDepth";
 import type { NativePoseFrameDetection } from "../src/types/nativePose";
 import { scatter, seededRandom } from "../tools/replay/templateSynthetic";
 
