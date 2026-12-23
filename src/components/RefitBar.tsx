@@ -4,7 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { STUDIO_COLORS } from "../constants/theme";
 import type { RefitScope } from "../cv/formationRefit";
 import type { RefitSession } from "../hooks/useFormationRefit";
-import { displayShapeLabel } from "../i18n/displayNames";
+import { displayShapeLabel } from "../text/displayNames";
 import { tx } from "../i18n/tx";
 
 /**

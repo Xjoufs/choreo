@@ -2,31 +2,25 @@ import { anonymousIdRegistry } from "../cv/anonymousIds";
 /** T-019: Project storage service — save, load, export, import (v2 per-project keys + v1 all-or-nothing migration). */
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import type { DanceProjectFile } from "../types/project";
-import type { ChoreographyState } from "../state/ChoreographyContext";
+import type { DanceProjectFile, ProjectDraft } from "../types/project";
 import type { EditorState } from "../types";
 import type { Formation } from "../types/formation";
 import { getProjectDancerCount } from "../utils/formationLayout";
 import { normalizeNativePoseAnalysisResponse, normalizeReviewReasons, normalizeStoredCorrections, normalizeStoredMergeEvents } from "./storedAnalysisNormalization";
 import type { AutoFormationAnalysisRun, NativePoseEngine } from "../types/nativePose";
 import { isSafeProjectVideoMediaPath } from "./projectVideoReference";
-import { getOrphanVideoCleaner } from "../state/activeDraftMedia";
 
 async function runOrphanVideoCleanup(referencedMediaPaths: Iterable<string>): Promise<string[]> {
-  let cleaner = getOrphanVideoCleaner();
-  if (!cleaner) {
-    try {
-      // Lazy load so pure-Node tests importing serialization helpers do not load expo-file-system.
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const mod = require("./projectVideoStorage") as {
-        cleanupOrphanProjectVideos?: (paths: Iterable<string>) => Promise<string[]>;
-      };
-      cleaner = mod.cleanupOrphanProjectVideos ?? getOrphanVideoCleaner();
-    } catch {
-      return [];
-    }
+  // 类型只写用到的这一个函数；typeof import(...) 会把 expo-file-system 带进测试和回放的编译。
+  let videoStorage: { cleanupOrphanProjectVideos: (paths: Iterable<string>) => Promise<string[]> };
+  try {
+    // Lazy load so pure-Node tests importing serialization helpers do not load expo-file-system.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    videoStorage = require("./projectVideoStorage");
+  } catch {
+    return [];
   }
-  return cleaner ? cleaner(referencedMediaPaths) : [];
+  return videoStorage.cleanupOrphanProjectVideos(referencedMediaPaths);
 }
 
 /* ─── Storage backend ────────────────────────────────────── */
@@ -418,7 +412,7 @@ const LEGACY_EDITOR_FIELDS = {
 };
 
 export function stateToProjectFile(
-  state: ChoreographyState,
+  state: ProjectDraft,
   editor: EditorState,
   options: ProjectSerializationOptions = {},
 ): DanceProjectFile {
@@ -492,7 +486,7 @@ export function stateToProjectFile(
 }
 
 export function exportProjectJSON(
-  state: ChoreographyState,
+  state: ProjectDraft,
   editor: EditorState,
 ): string {
   return JSON.stringify(stateToProjectFile(state, editor, { portable: true }), null, 2);
@@ -782,7 +776,7 @@ export interface SavedProjectListEntry extends SavedProjectEntry {
 }
 
 export async function saveProject(
-  state: ChoreographyState,
+  state: ProjectDraft,
   editor: EditorState,
 ): Promise<string> {
   const id = state.projectId;

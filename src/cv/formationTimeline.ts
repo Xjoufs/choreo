@@ -1,7 +1,4 @@
 import type { Formation, FormationDancer } from "../types/formation";
-import { formatTime, formatTimeRange } from "../utils/formatTime";
-import { tx } from "../i18n/tx";
-import { displayFormationName } from "../i18n/displayNames";
 import {
   MAX_ENDPOINT_SHIFT, MIN_OWN_MOVE_SECONDS, anchoredPath, hasUsableTrajectory, ownMoveWindow, pathSpan, samplePath,
   transitionActiveSpans, transitionKey,
@@ -66,6 +63,7 @@ export interface TimelineBlock {
   formationId: string;
   /** 从 1 开始的序号。 */
   index: number;
+  /** 存着的名字原样带出；显示时用 displayFormationName 换成当前界面语言。 */
   name: string;
   /** 站定的起止时间（秒）。 */
   start: number;
@@ -94,8 +92,7 @@ export function buildFormationTimeline(
       return {
         formationId: formation.formationId,
         index: 0,
-        // 时间线只用来显示：名字在这里换成当前界面语言（存着的名字不动）。
-        name: displayFormationName(formation.name),
+        name: formation.name,
         // 没有可用的站定段（手工队形，或手动改过时间、已经不在原来的站定段里）：先只认它自己的时刻，下面再推算。
         start: valid ? span.startTime : formation.videoTime,
         end: valid ? span.endTime : formation.videoTime,
@@ -481,38 +478,6 @@ export function easedSpanProgress(spans: readonly Span[], t: number): number {
 export function timelineDuration(timeline: TimelineBlock[], videoDuration?: number): number {
   const last = timeline.length ? timeline[timeline.length - 1].end : 0;
   return Math.max(Number.isFinite(videoDuration) && videoDuration ? videoDuration : 0, last, 0);
-}
-
-/** 舞台上方那一行字：站定时是队形名和起止时间；换位、空档、开场前、结束后各有各的说法。 */
-export function describeMoment(moment: StageMoment): string {
-  if (moment.phase === "before" && moment.next) return tx("还没到第一个队形（{0} 开始）", formatTime(moment.next.start));
-  if (moment.phase === "empty" || !moment.block) return tx("还没有队形");
-  if (moment.phase === "move" && moment.next) {
-    return tx("换位中：队形 {0} → 队形 {1}", moment.block.index, moment.next.index);
-  }
-  if (moment.phase === "gap") return tx("空档：队形 {0} 之后，这段没有识别到站定的队形", moment.block.index);
-  if (moment.phase === "pre") return tx("队形 {0}（未换位）", moment.block.index);
-  if (moment.phase === "arrived") return tx("队形 {0}（已到位）", moment.block.index);
-  if (moment.phase === "after") return tx("最后一个队形之后（队形 {0} 到 {1} 结束）", moment.block.index, formatTime(moment.block.end));
-  const block = moment.block;
-  return block.end > block.start ? `${block.name}　${formatTimeRange(block.start, block.end)}` : block.name;
-}
-
-/**
- * 复核页队形图上方的一句提醒：视频此刻不在任何一个站定的队形上时，说明下面画的是哪个队形、为什么和画面对不上。
- * 站定在队形里（或没有队形）时返回 null。
- */
-export function describePlayheadAway(moment: StageMoment, canSnapshot = false): string | null {
-  if (moment.phase === "hold" || moment.phase === "empty") return null;
-  if (moment.phase === "before") return moment.next ? tx("视频还没到第一个队形（{0} 开始），下面先显示它", formatTime(moment.next.start)) : null;
-  if (!moment.block) return null;
-  if (moment.phase === "move" && moment.next) return tx("视频此刻正在换位（队形 {0} → 队形 {1}），下面仍是队形 {2}", moment.block.index, moment.next.index, moment.block.index);
-  // 能「存此刻」时提示一句（审查 C-13：短到小屏一行放得下；不能存的项目不提不存在的按钮）。
-  if (moment.phase === "gap") return canSnapshot ? tx("此刻没有站定的队形，可点「存此刻」记下") : tx("视频此刻没有站定的队形，下面仍是队形 {0}", moment.block.index);
-  // pre / arrived 只在给了真实轨迹时出现（复核页现在不给），这里也给一句，不漏分支。
-  if (moment.phase === "pre") return tx("视频此刻还没开始换位，下面仍是队形 {0}", moment.block.index);
-  if (moment.phase === "arrived") return tx("视频此刻已经换到队形 {0}，还没站定", moment.block.index);
-  return tx("视频已经在最后一个队形之后，下面仍是队形 {0}", moment.block.index);
 }
 
 /**

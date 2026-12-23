@@ -6,7 +6,7 @@ import {
   TWO_ONE_TWO_LABEL,
 } from "../src/cv/formationTemplates";
 import { regularizeFormation, shapeLabelOf, withShapeOfDancers } from "../src/cv/formationShape";
-import { displayFormationName, displayShapeLabel } from "../src/i18n/displayNames";
+import { displayFormationName, displayShapeLabel } from "../src/text/displayNames";
 import { setTxLocale } from "../src/i18n/tx";
 import type { Formation } from "../src/types/formation";
 import { noisyTemplate, representativeTemplates, sameGeometry, scatter, seededRandom } from "../tools/replay/templateSynthetic";

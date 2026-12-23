@@ -1,11 +1,9 @@
 /**
- * 点名前后的预检：把预检量（服装可分度、遮挡、缺人、多人）变成「好 / 一般 / 差」三档和给用户看的原因。
- * 只有判断和文案，不碰逐帧数据。
+ * 点名前后的预检：把预检量（服装可分度、遮挡、缺人、多人）变成「好 / 一般 / 差」三档和原因代码。
+ * 只有判断，不碰逐帧数据；写成句子在 src/text/identityText.ts。
  */
-import { estimateGroundPlane } from "./groundPlane";
 import { PRECHECK_MIN_PAIRS, type IdentityPrecheck } from "./identity";
-import type { AutoFormationAnalysisRun, NativePoseFrameDetection } from "../types/nativePose";
-import { tx, txMark } from "../i18n/tx";
+import type { AutoFormationAnalysisRun } from "../types/nativePose";
 
 /** 不到 20 秒只放得下 1 个点名时刻，一致性检查无法运行。 */
 export const SHORT_VIDEO_SECONDS = 20;
@@ -22,13 +20,17 @@ const LARGE_GROUP = 9;
 
 export type IdentityPrecheckTier = "good" | "fair" | "poor";
 
-export const IDENTITY_HINT_TEXT = {
-  occlusion: txMark("舞者经常互相遮挡"),
-  extraPeople: txMark("画面里有不参与的人，点名时只点主舞"),
-  largeGroup: txMark("人数较多"),
-} as const;
+/** 导入后就能提示的问题：经常互相遮挡、画面里有不参与的人、人数较多。 */
+export type IdentityHint = "occlusion" | "extraPeople" | "largeGroup";
 
-export type IdentityHint = keyof typeof IDENTITY_HINT_TEXT;
+/** 分档的原因；colourOff = 没开颜色、也没有别的问题。 */
+export type IdentityPrecheckReason =
+  | IdentityHint
+  | "mostlyOccluded"
+  | "colourOff"
+  | "tooFewSamples"
+  | "similarClothes"
+  | "largeGroupSimilarClothes";
 
 export function isShortVideo(durationSeconds: number): boolean {
   return Number.isFinite(durationSeconds) && durationSeconds < SHORT_VIDEO_SECONDS;
@@ -49,22 +51,7 @@ export function deriveIdentityHints(
 export interface IdentityPrecheckVerdict {
   tier: IdentityPrecheckTier;
   /** 「一般」「差」两档要写的原因；「好」为空。 */
-  reason: string | null;
-}
-
-/** 没开颜色、也没有别的问题时「一般」档写的原因。 */
-export const COLOUR_OFF_REASON = txMark("未使用服装颜色，只按位置和动作推断编号；人被挡住或走散后接不回来，那些时段不会有编号");
-
-/**
- * 队形图上的站位是怎么来的，给用户的一句说明（手动校准过就不用说）。
- * 没校准时站位由 groundPlane.ts 从舞者的远近大小估算；估算不出来才是按画面比例的投影。
- */
-export function describeStagePositions(calibrated: boolean, frames: NativePoseFrameDetection[]): string {
-  if (calibrated) return "";
-  const ground = estimateGroundPlane(frames);
-  if (!ground) return tx("还没有标地面，位置仅为视频画面投影，不是准确的俯视队形。");
-  return tx("没有标地面：站位是按舞者在画面里的远近大小自动估算的俯视位置，前后间距可能整体偏大或偏小。") +
-    (ground.source === "assumed" ? tx("这段视频里舞者前后移动很少，估算时假设镜头是水平的。") : "");
+  reason: IdentityPrecheckReason | null;
 }
 
 /** 每轮点名后能确定每人编号的时间低于这个比例就建议再补点（主人 2026-11-30 起不论是否开颜色）。 */
@@ -81,43 +68,36 @@ export function deriveIdentityPrecheckTier(
   const large = expectedPeople >= LARGE_GROUP;
   // 没开颜色时服装可分度 S 与这次推断无关（也算不出来），只按遮挡 / 多人 / 人数分档。
   if (options?.colourCues === false) {
-    if (occluded) return { tier: "poor", reason: tx("舞者大部分时间互相遮挡") };
-    if (hints.length > 0) return { tier: "fair", reason: tx(IDENTITY_HINT_TEXT[hints[0]]) };
-    return { tier: "fair", reason: tx(COLOUR_OFF_REASON) };
+    if (occluded) return { tier: "poor", reason: "mostlyOccluded" };
+    if (hints.length > 0) return { tier: "fair", reason: hints[0] };
+    return { tier: "fair", reason: "colourOff" };
   }
   // 可比的（时刻, 舞者）对少于 4 时 S 视为算不出来（预检规则 3.5）。
   if (precheck.S === null || precheck.comparablePairs < PRECHECK_MIN_PAIRS) {
     return occluded
-      ? { tier: "poor", reason: tx("舞者大部分时间互相遮挡") }
+      ? { tier: "poor", reason: "mostlyOccluded" }
       : hints.length === 0
-        ? { tier: "fair", reason: tx("可比较的样本太少，无法预估") }
-        : { tier: "fair", reason: tx(IDENTITY_HINT_TEXT[hints[0]]) };
+        ? { tier: "fair", reason: "tooFewSamples" }
+        : { tier: "fair", reason: hints[0] };
   }
   if (precheck.S < SEPARABILITY_THRESHOLD) {
-    return { tier: "poor", reason: large ? tx("人数较多且服装相近") : tx("服装相近") };
+    return { tier: "poor", reason: large ? "largeGroupSimilarClothes" : "similarClothes" };
   }
-  if (large) return { tier: "fair", reason: tx(IDENTITY_HINT_TEXT.largeGroup) };
+  if (large) return { tier: "fair", reason: "largeGroup" };
   return { tier: "good", reason: null };
 }
 
 /**
- * 编号覆盖怎么跟用户说：只把「识别本身给每个人都编了号」的画面算作认出来了；
- * 靠排除法补号或沿用上一次位置的另算，留空的再另算。旧结果没有 completeFrameCount 时按 usable − held 估。
+ * 编号覆盖的三类画面数：只把「识别本身给每个人都编了号」的画面算作认出来了（complete）；
+ * 靠排除法补号或沿用上一次位置的另算（patched），留空的再另算（blank）。旧结果没有 completeFrameCount 时按 usable − held 估。
  */
-export function describeIdentityCoverage(coverage: NonNullable<AutoFormationAnalysisRun["targetCoverage"]>): {
-  complete: number; patched: number; blank: number; headline: string; detail: string;
+export function countIdentityCoverage(coverage: NonNullable<AutoFormationAnalysisRun["targetCoverage"]>): {
+  complete: number; patched: number; blank: number;
 } {
-  const total = coverage.totalFrameCount;
   const complete = coverage.completeFrameCount ?? Math.max(0, coverage.usableFrameCount - (coverage.heldFrameCount ?? 0));
-  const patched = Math.max(0, coverage.usableFrameCount - complete);
-  const blank = Math.max(0, total - coverage.usableFrameCount);
-  const parts = [
-    patched > 0 ? tx("另有 {0} 个画面里有人没认出来，是按排除法补的编号或沿用了上一次的位置，这些队形标成了待确认", patched) : "",
-    blank > 0 ? tx("{0} 个画面没有把握，留空了，没有生成队形", blank) : "",
-  ].filter(Boolean);
   return {
-    complete, patched, blank,
-    headline: tx("{0}/{1} 个抽样画面里每个人都认出来了", complete, total),
-    detail: parts.length ? `${parts.join("；")}。` : "",
+    complete,
+    patched: Math.max(0, coverage.usableFrameCount - complete),
+    blank: Math.max(0, coverage.totalFrameCount - coverage.usableFrameCount),
   };
 }

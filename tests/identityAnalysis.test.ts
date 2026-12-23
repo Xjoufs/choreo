@@ -96,7 +96,8 @@ test("precheck tiers follow the calibrated rule", () => {
   const base = { C: 0.04, U: 0.04, X: 0.02, comparablePairs: 12 };
   assert.equal(deriveIdentityPrecheckTier(5, { ...base, S: 0.38 }).tier, "good");
   assert.equal(deriveIdentityPrecheckTier(5, { ...base, S: 0.2 }).tier, "good");
-  assert.deepEqual(deriveIdentityPrecheckTier(6, { ...base, S: -0.17 }), { tier: "poor", reason: "服装相近" });
+  assert.deepEqual(deriveIdentityPrecheckTier(6, { ...base, S: -0.17 }), { tier: "poor", reason: "similarClothes" });
+  assert.equal(describePrecheckReason("similarClothes"), "服装相近");
   assert.equal(deriveIdentityPrecheckTier(5, { ...base, S: null }).tier, "fair");
   assert.equal(deriveIdentityPrecheckTier(5, { ...base, S: 0.9, comparablePairs: 3 }).tier, "fair", "少于 4 对时 S 不算数");
   assert.equal(deriveIdentityPrecheckTier(5, { ...base, C: 0.2, S: null }).tier, "poor");
@@ -590,9 +591,9 @@ test("deleting an adopted formation also removes its transitions, and renumbers 
 });
 
 // ---- 2026-11-13：点歪了当场提示；覆盖数字怎么说；报错说中文 ----
-import { describeClickProblems } from "../src/cv/anchorChoice";
-import { describeIdentityCoverage } from "../src/cv/precheckVerdict";
-import { describeAnalysisError } from "../src/utils/analysisErrorText";
+import { countIdentityCoverage } from "../src/cv/precheckVerdict";
+import { describeAnalysisError } from "../src/text/analysisErrorText";
+import { describeClickProblems, describeIdentityCoverage, describePrecheckReason } from "../src/text/identityText";
 
 test("a click that identity would throw away is reported at once, by the same rule", () => {
   const boxes = [{ x1: 0.1, y1: 0.2, x2: 0.3, y2: 0.8 }, { x1: 0.25, y1: 0.2, x2: 0.45, y2: 0.8 }, { x1: 0.6, y1: 0.2, x2: 0.8, y2: 0.8 }];
@@ -613,12 +614,13 @@ test("a click that identity would throw away is reported at once, by the same ru
 });
 
 test("coverage is told as fully recognised / patched / blank, never counting patched frames as recognised", () => {
-  const told = describeIdentityCoverage({ totalFrameCount: 167, usableFrameCount: 148, heldFrameCount: 20, completeFrameCount: 81 });
+  const coverage = { totalFrameCount: 167, usableFrameCount: 148, heldFrameCount: 20, completeFrameCount: 81 };
+  const told = describeIdentityCoverage(coverage);
   assert.equal(told.headline, "81/167 个抽样画面里每个人都认出来了");
-  assert.deepEqual([told.complete, told.patched, told.blank], [81, 67, 19]);
+  assert.deepEqual(countIdentityCoverage(coverage), { complete: 81, patched: 67, blank: 19 });
   assert.match(told.detail, /另有 67 个画面.*待确认；19 个画面没有把握，留空了/);
   // 旧结果没有 completeFrameCount：按 usable − held 估。
-  assert.equal(describeIdentityCoverage({ totalFrameCount: 133, usableFrameCount: 110, heldFrameCount: 43 }).complete, 67);
+  assert.equal(countIdentityCoverage({ totalFrameCount: 133, usableFrameCount: 110, heldFrameCount: 43 }).complete, 67);
   assert.equal(describeIdentityCoverage({ totalFrameCount: 10, usableFrameCount: 10, completeFrameCount: 10 }).detail, "");
 });
 

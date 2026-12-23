@@ -10,7 +10,7 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "check:product-boundary": "node scripts/check-product-boundary.mjs",
-    "build:tests": "tsc -p tsconfig.tests.json",
+    "build:tests": "node -e \"require('node:fs').rmSync('.tmp-tests/build', { recursive: true, force: true })\" && tsc -p tsconfig.tests.json",
     "test": "npm run build:tests && node --test \".tmp-tests/build/tests/*.test.js\" \"tests/*.test.mjs\" && npm run check:product-boundary && npm run check:video-playback",
     "check:video-playback": "node scripts/check-video-playback.mjs",
     "check:ios-native": "node scripts/check-ios-native.mjs",

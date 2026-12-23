@@ -13,9 +13,8 @@ import {
   addCopyingMediaPath,
   getActiveDraftMediaPaths,
   getCopyingMediaPaths,
-  registerOrphanVideoCleaner,
   removeCopyingMediaPath,
-} from "../state/activeDraftMedia";
+} from "./activeDraftMedia";
 import { tx } from "../i18n/tx";
 
 export type ResolvedProjectVideo =
@@ -197,5 +196,3 @@ export async function cleanupOrphanProjectVideos(
 
   return deleted;
 }
-
-registerOrphanVideoCleaner(cleanupOrphanProjectVideos);

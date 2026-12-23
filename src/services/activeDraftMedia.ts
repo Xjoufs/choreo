@@ -1,16 +1,12 @@
 /**
- * Pure-TS registry for active draft video mediaPaths and the orphan video cleaner.
- * Kept free of React Native / Expo imports so pure Node tests importing ChoreographyContext
- * or projectStorage never pull in native modules at module-load time.
+ * 清理孤儿视频时不能删的文件：当前草稿引用的（由 ProjectAutoSaver 登记）和正在拷贝的（由 projectVideoStorage 登记）。
+ * 不引用 React Native / Expo，纯 Node 测试也能加载。
  */
-
-export type OrphanVideoCleaner = (referencedMediaPaths: Iterable<string>) => Promise<string[]>;
 
 let activeDraftMediaPaths: ReadonlySet<string> = new Set();
 const copyingMediaPathCounts = new Map<string, number>();
-let orphanVideoCleaner: OrphanVideoCleaner | null = null;
 
-export function setActiveDraftMediaPaths(paths: Iterable<string>): void {
+export function setActiveDraftMediaPaths(paths: Iterable<string | undefined>): void {
   const next = new Set<string>();
   for (const path of paths) {
     if (typeof path === "string" && path.length > 0) {
@@ -42,22 +38,4 @@ export function removeCopyingMediaPath(mediaPath: string): void {
 
 export function getCopyingMediaPaths(): ReadonlySet<string> {
   return new Set(copyingMediaPathCounts.keys());
-}
-
-export function registerOrphanVideoCleaner(cleaner: OrphanVideoCleaner): void {
-  orphanVideoCleaner = cleaner;
-}
-
-export function getOrphanVideoCleaner(): OrphanVideoCleaner | null {
-  return orphanVideoCleaner;
-}
-
-export function mediaPathsOfDraftState(state: {
-  videoInfo?: { mediaPath?: string } | null;
-  videoMetadata?: { mediaPath?: string } | null;
-}): string[] {
-  const paths: string[] = [];
-  if (state.videoInfo?.mediaPath) paths.push(state.videoInfo.mediaPath);
-  if (state.videoMetadata?.mediaPath) paths.push(state.videoMetadata.mediaPath);
-  return paths;
 }

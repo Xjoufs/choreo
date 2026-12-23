@@ -458,14 +458,10 @@
   ],
   "src/state/ChoreographyContext.tsx": [
     "AnalysisTicket",
-    "ReviewSource",
     "ReviewTarget"
   ],
   "src/state/ProjectAutoSaver.tsx": [
     "AUTO_SAVE_DELAY_MS"
-  ],
-  "src/state/activeDraftMedia.ts": [
-    "OrphanVideoCleaner"
   ],
   "src/state/pendingFormationOpen.ts": [
     "WizardEntryAction"

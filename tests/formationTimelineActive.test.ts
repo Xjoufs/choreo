@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  MIN_DANCER_MOVE_SECONDS, buildFormationTimeline, dancerMoveWindow, describeMoment, describePlayheadAway,
+  MIN_DANCER_MOVE_SECONDS, buildFormationTimeline, dancerMoveWindow,
   easeInOut, easedSpanProgress, legendTrackKinds, neighbourBlock, phaseTotals, snapTimeToBlock, stageAtTime,
   timelineSegments,
 } from "../src/cv/formationTimeline";
+import { describeMoment, describePlayheadAway } from "../src/text/stageMomentText";
 import {
   MIN_PAUSE_SECONDS, samplePath, transitionActiveSpans, transitionKey,
   type TrajectoryMap, type TrajectoryPath, type TrajectoryPoint,
