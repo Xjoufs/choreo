@@ -6,26 +6,13 @@ import type {
   NativePosePoint,
 } from "../types/nativePose";
 import { median } from "../utils/collections";
-import {
-  REP_EDGE_MARGIN_SECONDS,
-  REP_HEIGHT_CHANGE_RATE_LIMIT,
-  analyzeSegmentDepths,
-  buildFormationTransitions,
-  formationsOfSegments,
-  type SegmentDepthAnalysis,
-} from "./autoFormationAnalysis";
+import { REP_HEIGHT_CHANGE_RATE_LIMIT, buildFormationTransitions, formationsOfSegments } from "./autoFormationAnalysis";
 import { RELATIVE_ROW_GAP, ROW_ERROR_K, rowStructureOf } from "./formationShape";
 import { estimateGroundPlane, type GroundPlane } from "./groundPlane";
-import {
-  DEPTH_WEIGHT,
-  estimateFootDepthError,
-  hasOrderSwap,
-  referenceHeights,
-  smoothFootPoints,
-  type FrameMotion,
-  type ReferenceHeights,
-} from "./holdSegmentation";
+import { type FrameMotion } from "./holdSegmentation";
 import { mergeReviewReasons, mergedSegmentReasons, reviewAnomalyCounts } from "./reviewReasons";
+import { DEPTH_WEIGHT, hasOrderSwap, referenceHeights, type ReferenceHeights, smoothFootPoints } from "./groupLayout";
+import { analyzeSegmentDepths, type SegmentDepthAnalysis, estimateFootDepthError, REP_EDGE_MARGIN_SECONDS } from "./segmentDepth";
 
 /**
  * 合并相邻几乎相同队形的五道锁门限（设计稿第四节 + R-04 / R-11 + 派活单 E）。

@@ -5,7 +5,6 @@
  * 预览出来以后的改错在 runCorrections.ts，预检分档在 precheckVerdict.ts。
  */
 import {
-  analyzeSegmentDepths,
   buildAutoFormationAnalysisRun,
   unclampedStagePositionsForSegment,
   type StageLateral,
@@ -24,8 +23,10 @@ import type { StageCalibration } from "../types";
 import type { Formation, FormationReviewReason } from "../types/formation";
 import type { AutoFormationAnalysisRun, AutoFormationSegment, IdentityRunMeta, NativePoseAnalysisDiagnostics, NativePoseFrameDetection, NativePosePoint } from "../types/nativePose";
 import { type IdentityPrecheckTier } from "./precheckVerdict";
+import { analyzeSegmentDepths, estimateFootDepthError } from "./segmentDepth";
 import { IDENTITY_MIN_DETECTION_SCORE, buildIdentityPoseFrames, countLabelsBySource, fillUnlabelledByElimination } from "./identityFrames";
-import { columnOrderOf, estimateFootDepthError, frameMotionOf, maxHeldDancersFor, referenceHeights, type FrameMotion } from "./holdSegmentation";
+import { referenceHeights } from "./groupLayout";
+import { columnOrderOf, frameMotionOf, maxHeldDancersFor, type FrameMotion } from "./holdSegmentation";
 
 /** 识别设计的名称；颜色描述子替代了研究里的 OSNet，见 docs/video-identity-import.md。 */
 export const IDENTITY_METHOD = "anchored-offline-colour-v1" as const;

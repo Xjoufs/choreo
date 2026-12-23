@@ -366,7 +366,8 @@ test("formations from the identity stage are snapped to a named regular shape", 
 
 // ── 2026-11-12 真机反馈：队形取在换位过程中、代表画面不稳、前后分排受校准影响 ──────────
 
-import { frameMotionOf, relativeDepths } from "../src/cv/holdSegmentation";
+import { frameMotionOf } from "../src/cv/holdSegmentation";
+import { relativeDepths } from "../src/cv/segmentDepth";
 
 /** 5 个人、每秒一帧；layout(t) 给出每个人脚的像素位置 [x, 框底 y]，人高 400。 */
 function scene(seconds: number, layout: (t: number) => Array<[number, number]>, wobble: (t: number, i: number) => number = () => 0): VideoDetectionResult {

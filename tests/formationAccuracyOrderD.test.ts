@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { cleanDepthFramesForSegment } from "../src/cv/autoFormationAnalysis";
 import { regularizeFormation, rowStructureOf } from "../src/cv/formationShape";
 import type { IdentityLabel } from "../src/cv/identity";
-import { frameMotionOf, referenceHeights, relativeDepths, stableBoxHeightDepths } from "../src/cv/holdSegmentation";
+import { referenceHeights } from "../src/cv/groupLayout";
+import { frameMotionOf } from "../src/cv/holdSegmentation";
+import { cleanDepthFramesForSegment, relativeDepths, stableBoxHeightDepths } from "../src/cv/segmentDepth";
 import { buildAnchoredAnalysisRun, withRegularShapes } from "../src/cv/identityAnalysis";
 import { mergeSimilarNeighbours, neighbourMergeLocks } from "../src/cv/neighbourMerge";
 import type { VideoDetectionResult } from "../src/types/videoDetection";

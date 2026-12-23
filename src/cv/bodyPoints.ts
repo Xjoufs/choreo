@@ -24,17 +24,17 @@ export interface BodyLengthInput {
   keypoints?: ReadonlyArray<NativePoseKeypoint> | null;
 }
 
-function reliableKeypoint(
+/** 这个名字的关键点里坐标有效、分数 ≥ KEYPOINT_MIN_SCORE 且最高的那个；没有可信的返回 null。 */
+export function reliableKeypoint(
   keypoints: ReadonlyArray<NativePoseKeypoint> | null | undefined,
   name: string,
-  minScore = KEYPOINT_MIN_SCORE,
 ): NativePoseKeypoint | null {
   if (!keypoints || keypoints.length === 0) return null;
   let best: NativePoseKeypoint | null = null;
   for (const kp of keypoints) {
     if (kp.name !== name) continue;
     if (!Number.isFinite(kp.x) || !Number.isFinite(kp.y) || !Number.isFinite(kp.score)) continue;
-    if (kp.score < minScore) continue;
+    if (kp.score < KEYPOINT_MIN_SCORE) continue;
     if (!best || kp.score > best.score) best = kp;
   }
   return best;
