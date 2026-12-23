@@ -26,6 +26,7 @@ import {
   type ProjectSaveStatus,
 } from "../state/projectSaveService";
 import { tx } from "../i18n/tx";
+import { describeSaveError } from "../text/saveErrorText";
 
 export type ProjectChangeDecision = "cancel" | "discard" | "save";
 
@@ -194,12 +195,12 @@ export function useProjectFileActions({
         }
       }, 2000);
       return { ok: true, savedProjectId: result.savedProjectId };
-    } catch {
+    } catch (caught) {
       if (!isCurrent()) return { ok: false, savedProjectId: null };
       // 自动保存失败不弹窗打断，但一定要让界面看得到（saveStatus = "error"，可点重试）。
       setSaveStatus("error");
       setProjectSaveStatus("error", projectId);
-      if (!silent) Alert.alert(tx("保存失败"), tx("项目保存失败"));
+      if (!silent) Alert.alert(tx("保存失败"), describeSaveError(caught));
       return { ok: false, savedProjectId: null };
     }
   }, [dispatch, editorState]);
