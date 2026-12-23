@@ -158,8 +158,7 @@
     "transitionStartTime"
   ],
   "src/cv/groundPlane.ts": [
-    "ASSUMED_FOCAL_RATIO",
-    "MAX_UNITS_PER_BODY"
+    "ASSUMED_FOCAL_RATIO"
   ],
   "src/cv/holdSegmentation.ts": [
     "ADJACENT_FORMATION_DISTANCE",

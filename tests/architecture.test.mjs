@@ -104,6 +104,13 @@ test("every import follows the layer table", () => {
   assert.deepEqual(unusedFilePermits, [], "LAYERS 里这些单文件许可已经没人用，请删掉");
 });
 
+test("only stageProjector turns video points into stage points", () => {
+  // 「先校准、再地面估计、最后画面比例」只在 stageProjector.ts 里选；别处自己换算，同一个人会落在两个地方。
+  const PROJECTION = ["groundToStage", "groundToStageUnclamped", "videoToStagePoint"];
+  const users = [...appModules].filter(([, { imports }]) => imports.some(({ names }) => names?.some((name) => PROJECTION.includes(name))));
+  assert.deepEqual(users.map(([file]) => file), ["src/cv/stageProjector.ts"]);
+});
+
 test("every relative import resolves to a source file", () => {
   // 解析不到的边会让上面两条检查漏掉它；目前 src / app 也不从源码里 require 图片等资源。
   const unresolved = [...appModules].flatMap(([file, { imports }]) => imports.filter(({ asset }) => asset).map(({ asset }) => `${file} -> ${asset}`));

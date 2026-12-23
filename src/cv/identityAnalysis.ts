@@ -16,6 +16,7 @@ import { generateTemplate } from "./formationTemplates";
 import { estimateGroundPlane } from "./groundPlane";
 import { mergeSimilarNeighbours } from "./neighbourMerge";
 import { wholeIdsOf, withOccludedReason } from "./reviewReasons";
+import { stageProjectorOf } from "./stageProjector";
 import { getDepthLayerForStageY } from "../utils/depthUncertainty";
 import type { IdentityLabel, IdentityPrecheck } from "./identity";
 import type { VideoDetectionResult } from "../native/videoDetection";
@@ -115,7 +116,9 @@ export function withRegularShapes(
   const segmentOf = new Map(run.segments.map((segment) => [segment.linkedFormationId, segment]));
   const sortedFrames = [...run.frames].sort((a, b) => a.timestamp - b.timestamp);
   const tall = referenceHeights(sortedFrames);
+  // 分前后排一直用地面估计，有手动校准时也一样（C-06）；换算站位时手动校准优先。
   const ground = estimateGroundPlane(groundFrames ?? sortedFrames);
+  const projector = stageProjectorOf(calibration, ground);
   const videoDepthError = estimateFootDepthError(sortedFrames, run.segments, tall);
   const formations = run.formations.map((formation, index) => {
     if (formation.rawDancers?.some(dancer => dancer.unidentified)) {
@@ -180,7 +183,7 @@ export function withRegularShapes(
         segment.representativeTime - lastSeenBefore(sortedFrames, dancer.id, segment.representativeTime) > LOST_EXCLUDE_SECONDS + 1e-6)
       .map((dancer) => dancer.id));
     const matchPoints = segment
-      ? unclampedStagePositionsForSegment(sortedFrames, segment, calibration, ground, raw, tall, strict ? "foot" : "body")
+      ? unclampedStagePositionsForSegment(sortedFrames, segment, projector, raw, tall, strict ? "foot" : "body")
       : undefined;
     const { shape, rows, label, points, templateId, confident } = regularizeFormation(
       raw, isUncertain, (dancer) => depth.get(dancer.id),

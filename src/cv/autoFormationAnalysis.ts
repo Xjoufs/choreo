@@ -1,4 +1,4 @@
-import type { StageCalibration } from "../types";
+import type { StageCalibration, StagePoint } from "../types";
 import type {
   Formation,
   FormationDancer,
@@ -18,8 +18,7 @@ import {
 } from "../types/nativePose";
 import { getDepthLayerForStageY } from "../utils/depthUncertainty";
 import { KEYPOINT_MIN_SCORE, estimatedHeightOf } from "./bodyPoints";
-import { calibratedStageProjection, videoToStagePoint } from "../utils/stageCoords";
-import { estimateGroundPlane, groundDepths, groundPosition, groundToStage, type GroundPlane } from "./groundPlane";
+import { groundDepths, groundPosition, type GroundPlane } from "./groundPlane";
 import type { RegularizeRowOptions } from "./formationShape";
 import {
   CROUCH_RATIO,
@@ -37,6 +36,7 @@ import {
   type ReferenceHeights,
 } from "./holdSegmentation";
 import { GUESSED_IDENTITY_CONFIDENCE, IDENTITY_DOUBT_SHARE, IDENTITY_SLOT_THRESHOLD, OVERLAP_FOOT_THRESHOLD, foregroundOverlapOf, occludedDancers, overlappedDancers } from "./identityFrames";
+import { stageProjectorOf, type StageProjector } from "./stageProjector";
 import { median, round2, round3 } from "../utils/collections";
 
 /** 算站位时围绕代表时刻前后取干净帧的窗口半径（秒，设计稿第三节）。 */
@@ -160,8 +160,7 @@ interface TrackedFrame {
 /** 一帧里的一个人和他的落点。 */
 interface PlacedPerson {
   person: NativePosePerson;
-  /** 舞台坐标（0–100；没有夹边）。 */
-  stage: { x: number; y: number };
+  stage: StagePoint;
   /** 落点来自脚点；否则是框底中点，前后只是估计。 */
   fromFoot: boolean;
 }
@@ -173,13 +172,10 @@ export function buildAutoFormationAnalysisRun(
     throw new Error(`Native auto-formation analysis supports an integer dancer count from 1 to ${MAX_EXPECTED_PEOPLE}.`);
   }
   const expectedPeople = options.expectedPeople;
-  // 手动校准优先；没有校准就从舞者自己估计地面透视；估计不出来（样本太少）才退回按画面比例。
-  const ground = options.calibration?.calibrated ? null : estimateGroundPlane(options.groundFrames ?? options.frames);
   const trackedFrames = buildTrackedFrames({
     frames: options.frames,
     expectedPeople,
-    calibration: options.calibration,
-    ground,
+    projector: stageProjectorOf(options.calibration, options.groundFrames ?? options.frames),
     targetMinimumConfidence: options.targetMinimumConfidence,
     maxHeldDancers: options.maxHeldDancers,
     clampToStage: options.clampToStage,
@@ -559,8 +555,7 @@ export const UNCLAMPED_STAGE_RANGE: readonly [number, number] = [-50, 150];
  * 让站在标定区外（例如 y < 0 或 x 超出 0–100）的人保持真实投影位置、不被夹成贴边一条线；
  * 存储与显示的原始站位仍由 buildAutoFormationAnalysisRun 夹在 0–100，不改界面。
  *
- * 只还原贴边的那根轴，而且必须和原始站位同一个来源：有手动标定用标定投影，没有才用地面估计
- * （传 calibration = null）。还原值限制在 UNCLAMPED_STAGE_RANGE 内；脚点落在标定地面消失线上
+ * 只还原贴边的那根轴，而且必须和原始站位同一个来源（同一份 calibration 和地面做出来的 projector）。还原值限制在 UNCLAMPED_STAGE_RANGE 内；脚点落在标定地面消失线上
  * 或另一侧的帧不用（审查 45 必须改 2）；还原出来的值如果没有落在贴的那条边外侧，保留原值。
  */
 export function unclampedStagePositionsForSegment(
@@ -569,8 +564,7 @@ export function unclampedStagePositionsForSegment(
     AutoFormationSegment,
     "representativeTime" | "positionFrameTimestamps" | "sourceFrameTimestamps" | "dancers"
   >,
-  calibration: StageCalibration | null,
-  ground: GroundPlane | null,
+  projector: StageProjector,
   rawDancers: ReadonlyArray<Pick<FormationDancer, "id" | "x" | "y">>,
   tall: ReferenceHeights,
   /** B2：左右取哪个点，要和 rawDancers 的来源一致（缺省 "body"）。 */
@@ -582,7 +576,6 @@ export function unclampedStagePositionsForSegment(
   const { frames: cleanFrames } = cleanDepthFramesForSegment(sortedFrames, segment, tall);
   const xsById = new Map<number, number[]>();
   const ysById = new Map<number, number[]>();
-  const useCalibration = Boolean(calibration?.calibrated);
   for (const frame of cleanFrames) {
     if (!(frame.imageSize.width > 0) || !(frame.imageSize.height > 0)) continue;
     for (const person of frame.persons) {
@@ -593,26 +586,12 @@ export function unclampedStagePositionsForSegment(
         person.footPoint?.x ?? (person.bbox.x1 + person.bbox.x2) / 2;
       const fy = person.footPoint?.y ?? person.bbox.y2;
       if (!Number.isFinite(fx) || !Number.isFinite(fy)) continue;
-      let sx: number;
-      let sy: number;
-      if (useCalibration) {
-        const pt = calibratedStageProjection(fx, fy, calibration);
-        if (!pt) continue;
-        sx = pt.x;
-        sy = pt.y;
-      } else if (ground) {
-        const at = groundPosition(ground, fx, fy, frame.imageSize.height);
-        sx = 50 + at.x * ground.unitsPerBody;
-        sy = 50 - (at.z - ground.middleDepth) * ground.unitsPerBody;
-      } else {
-        sx = (fx / frame.imageSize.width) * 100;
-        sy = (fy / frame.imageSize.height) * 100;
-      }
-      if (!Number.isFinite(sx) || !Number.isFinite(sy)) continue;
+      const at = projector.toStageUnclamped(fx, fy, frame.imageSize);
+      if (!at || !Number.isFinite(at.x) || !Number.isFinite(at.y)) continue;
       const xs = xsById.get(id) ?? [];
       const ys = ysById.get(id) ?? [];
-      xs.push(sx);
-      ys.push(sy);
+      xs.push(at.x);
+      ys.push(at.y);
       xsById.set(id, xs);
       ysById.set(id, ys);
     }
@@ -634,8 +613,7 @@ export function unclampedStagePositionsForSegment(
 function buildTrackedFrames(options: {
   frames: NativePoseFrameDetection[];
   expectedPeople: number;
-  calibration: StageCalibration | null;
-  ground: GroundPlane | null;
+  projector: StageProjector;
   targetMinimumConfidence?: number;
   maxHeldDancers?: number;
   clampToStage?: boolean;
@@ -654,7 +632,7 @@ function buildTrackedFrames(options: {
   const maxFreshHeld = maxHeld > 0 ? Math.max(maxHeld, maxFreshHeldDancersFor(options.expectedPeople)) : 0;
   return sortedFrames.map((frame) => {
     const placed = frame.persons
-      .map((person) => placePerson(person, frame, options.calibration, options.ground, options.stageLateral))
+      .map((person) => placePerson(person, frame, options.projector, options.stageLateral))
       .filter((item): item is PlacedPerson => item !== null);
     const motion = options.frameMotion(frame.timestamp);
     let heldDancers = 0;
@@ -1161,8 +1139,7 @@ export function stagePositionX(person: Pick<NativePosePerson, "keypoints">): num
 function placePerson(
   person: NativePosePerson,
   { imageSize }: NativePoseFrameDetection,
-  calibration: StageCalibration | null,
-  ground: GroundPlane | null,
+  projector: StageProjector,
   lateral: StageLateral,
 ): PlacedPerson | null {
   if (person.trackingState === "lost" || !person.bbox || !isFiniteBBox(person.bbox)) return null;
@@ -1175,9 +1152,7 @@ function placePerson(
   const y = foot ? foot.y : person.bbox.y2;
   return {
     person,
-    stage: ground
-      ? groundToStage(ground, x, y, imageSize.height)
-      : videoToStagePoint(x, y, imageSize.width, imageSize.height, calibration),
+    stage: projector.toStage(x, y, imageSize),
     fromFoot: foot !== undefined,
   };
 }
