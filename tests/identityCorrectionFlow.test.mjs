@@ -55,15 +55,26 @@ function open(build, options = {}) {
 /** 识别结果已经是作品里的队形。 */
 const adopted = (run) => ({ formations: run.formations, formationTransitions: run.formationTransitions,
   autoAnalysis: { ...run, applicationStatus: "applied" } });
+/** 等到 read 有值；改号要先让忙碌状态画出来再算，所以都是等结果。 */
+async function until(read, label) {
+  for (let i = 0; i < 1000; i += 1) {
+    const value = read();
+    if (value) return value;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  assert.fail(`timed out waiting for ${label}`);
+}
+const idle = (api) => until(() => !api().repairing, "the correction to finish");
 const placesOf = (formation) => formation.dancers.map((d) => [d.id, Math.round(d.x)]);
 
-test("在「现在的」里对调，等着看的新识别结果和选中的队形都还在，撤销回到原样", () => {
+test("在「现在的」里对调，等着看的新识别结果和选中的队形都还在，撤销回到原样", async () => {
   const { h, api, run } = open((built) => ({ ...adopted(built),
     analysisPreview: { ...built, processedAt: "2026-12-23T10:00:00Z", applicationStatus: "preview" } }));
   h.dispatch({ type: "SET_SELECTED_FORMATION_ID", payload: run.formations[2].formationId });
   const waiting = h.state.analysisPreview;
   const before = h.state;
   assert.equal(api().swapDancersFrom(7, 1, 2), true);
+  await idle(api);
   assert.notDeepEqual(placesOf(h.state.choreography.formations[1]), placesOf(before.choreography.formations[1]), "the swap itself happened");
   assert.equal(h.state.analysisPreview, waiting, "the new recognition is still waiting");
   assert.equal(h.state.reviewSource, "current");
@@ -86,7 +97,7 @@ function withSavedMoments(h, run) {
   return { savedId: added.formationId, replacedId: last.formationId, moved, run: withFormationDancers(added.run, last.formationId, moved) };
 }
 
-test("预览里存下的此刻和换过站位的队形，之后对调别处仍在", () => {
+test("预览里存下的此刻和换过站位的队形，之后对调别处仍在", async () => {
   const { h, api, run } = open((built) => ({ formations: [], formationTransitions: [], autoAnalysis: null,
     analysisPreview: { ...built, applicationStatus: "preview" }, reviewSource: "preview" }));
   const saved = withSavedMoments(h, h.state.analysisPreview);
@@ -95,6 +106,7 @@ test("预览里存下的此刻和换过站位的队形，之后对调别处仍�
   const before = h.state.analysisPreview;
   // 只换 3 秒到 5 秒：都在存下的 7 秒之前。
   assert.equal(api().swapDancersFrom(3, 1, 2, 5), true);
+  await idle(api);
   const after = h.state.analysisPreview;
   assert.equal(after.applicationStatus, "preview");
   assert.deepEqual(after.identity.corrections, [{ time: 3, a: 1, b: 2, endTime: 5 }]);
@@ -110,4 +122,39 @@ test("预览里存下的此刻和换过站位的队形，之后对调别处仍�
     after.formations.slice(1).map((f, i) => [after.formations[i].formationId, f.formationId]));
   assert.equal(api().undoSwap(), true);
   assert.equal(h.state.analysisPreview, before);
+});
+
+test("对调先显示正在重算再动手，期间再点什么都不理，算完才放开", async () => {
+  const { h, api } = open(adopted);
+  const before = h.state;
+  const sent = h.actions.length;
+  assert.equal(api().swapDancersFrom(3, 1, 2, 5), true);
+  assert.equal(api().repairing, true, "busy from the tap itself");
+  assert.match(api().busyText, /对调/);
+  assert.equal(h.state, before, "nothing is computed before the busy state is on screen");
+  assert.equal(api().swapDancersFrom(9, 1, 2), false);
+  assert.equal(api().canUndoSwap, false);
+  await until(() => h.actions.length > sent, "the swap to be applied");
+  // 重算占住主线程时又点的那一下，这时才送到；按钮可能已经换成「此处补点名」。
+  await api().addNamingAt(7);
+  assert.equal(api().anchorNaming, null, "a late tap must not open the naming page");
+  await idle(api);
+  assert.equal(api().busyText, null);
+  assert.equal(h.actions.length, sent + 1, "one swap only");
+  assert.equal(h.state.autoAnalysis.identity.corrections.length, 1);
+  assert.equal(api().canUndoSwap, true);
+  assert.deepEqual(h.alerts, []);
+  assert.equal(api().swapDancersFrom(3, 1, 1), false, "nothing to swap is still told at once");
+  assert.equal(api().repairing, false);
+});
+
+test("对调还没算就改了队形：不套上去，并说清楚", async () => {
+  const { h, api, run } = open(adopted);
+  api().swapDancersFrom(3, 1, 2, 5);
+  h.dispatch({ type: "DELETE_FORMATION", payload: run.formations[2].formationId });
+  const edited = h.state;
+  api();
+  await idle(api);
+  assert.equal(h.state, edited);
+  assert.match(h.alerts.at(-1).join(" "), /对调没有生效.*改了队形/);
 });

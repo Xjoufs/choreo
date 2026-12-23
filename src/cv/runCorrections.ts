@@ -136,7 +136,13 @@ export function nextConfirmationTime(
   return naming <= crowding + 1e-6 ? { time: naming, kind: "naming" } : { time: crowding, kind: "crowding" };
 }
 
-/** 在预览结果上做一次对调并重新生成队形；不是身份阶段产出的结果或编号无效时原样返回。 */
+/** 能不能对调：是身份阶段产出的结果，两个编号有效且不同。重算很慢，界面先用它当场回答。 */
+export function canSwapDancers(run: AutoFormationAnalysisRun, time: number, a: number, b: number): boolean {
+  const valid = (id: number) => Number.isInteger(id) && id >= 1 && id <= run.expectedPeople;
+  return Boolean(run.identity && run.targetPoints) && valid(a) && valid(b) && a !== b && Number.isFinite(time);
+}
+
+/** 在识别结果上做一次对调并重新生成队形；不能对调（canSwapDancers）时原样返回。 */
 export function rebuildWithSwap(
   run: AutoFormationAnalysisRun,
   calibration: StageCalibration | null,
@@ -151,8 +157,7 @@ export function rebuildWithSwap(
     endTime?: number;
   } = {},
 ): AutoFormationAnalysisRun {
-  const valid = (id: number) => Number.isInteger(id) && id >= 1 && id <= run.expectedPeople;
-  if (!run.identity || !run.targetPoints || !valid(a) || !valid(b) || a === b || !Number.isFinite(time)) return run;
+  if (!run.identity || !run.targetPoints || !canSwapDancers(run, time, a, b)) return run;
   const endTime = validEndTime(time, options.endTime);
   const swapped = swapDancersFrom(run.frames, time, a, b, endTime);
   return carryReviewState(
