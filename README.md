@@ -58,6 +58,7 @@ npm.cmd run verify:ios-input
 ## What left the main branch
 
 - The repository before the 2026-08 consolidation: commit `89d70f9`.
+- Finished plans, specs, audits and QA notes (`docs/superpowers`, `docs/github-migration*`, `design-qa.md`): commit `bd7fb7f`, for example `git show bd7fb7f:design-qa.md`.
 - Research records (`docs/research`, fixed-camera identity study 2026-10-13 to 2026-11-11, T1/T2 results and the Core ML export record): tag `research-archive-2026-11-19`. Read one file with `git show research-archive-2026-11-19:docs/research/fixed-camera/STATUS.md`, or check out the whole tree with `git worktree add ../choreo-research research-archive-2026-11-19`. The research tools in `tools/research` and the identity-port reference dumper stay on the main branch.
 
 ## License
