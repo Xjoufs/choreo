@@ -1,8 +1,5 @@
+import { DEFAULT_PROJECT_TITLE } from "../services/projectIdentity";
 import type { ChoreographyState } from "./ChoreographyContext";
-
-export const DEFAULT_PROJECT_TITLE = "未命名编舞";
-export const DEMO_PROJECT_TITLE = "群舞队形练习";
-export const DEMO_COPY_TITLE = "群舞队形练习（副本）";
 
 /**
  * Legacy structural fingerprint retained for callers outside the reducer (e.g. app/index.tsx)

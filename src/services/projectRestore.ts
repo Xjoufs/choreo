@@ -1,8 +1,6 @@
-import type { ChoreographyAction } from "../state/ChoreographyContext";
-import { createLocalProjectIdentity } from "../state/projectIdentity";
-import { DEFAULT_PROJECT_TITLE, DEMO_PROJECT_TITLE } from "../state/projectDraft";
+import { createLocalProjectIdentity, DEFAULT_PROJECT_TITLE, DEMO_PROJECT_TITLE } from "./projectIdentity";
 import type { EditorState, VideoError, VideoInfo, VideoStatus } from "../types";
-import type { DanceProjectFile } from "../types/project";
+import type { DanceProjectFile, ProjectRestoreData } from "../types/project";
 import type { Formation } from "../types/formation";
 import { tx } from "../i18n/tx";
 
@@ -22,7 +20,7 @@ export function projectFileToRestoreData(
   file: Pick<DanceProjectFile, "project"> & Partial<Omit<DanceProjectFile, "project">>,
   options: ProjectRestoreOptions,
 ): {
-  choreography: Extract<ChoreographyAction, { type: "RESTORE_PROJECT_DATA" }>["payload"];
+  choreography: ProjectRestoreData;
   editor: EditorState;
 } {
   const identity = createLocalProjectIdentity();
