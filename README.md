@@ -17,6 +17,7 @@ Automatic formation analysis is experimental until the physical-iPhone gate in [
 | Question | Document |
 | --- | --- |
 | How is the code organised? Start here. | [docs/architecture.md](docs/architecture.md) |
+| What are the rules of each pipeline step, and why? | [docs/algorithms/](docs/algorithms/) |
 | How do I make, verify and record a change? | [docs/development-workflow.md](docs/development-workflow.md) |
 | What was verified, when, on what? | [docs/verification-log/](docs/verification-log/) |
 | Why is the architecture guarded this way? | [docs/adr/](docs/adr/) |

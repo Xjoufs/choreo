@@ -1,0 +1,52 @@
+# 第 6 步 · 编排谱、检查与编辑
+
+代码：改动的纯函数 `src/cv/runCorrections.ts`、`formationRefit.ts`；轨迹和时间线 `realTrajectories.ts`、`formationTimeline.ts`、`mirrorView.ts`；换位摘要 `transitionSummary.ts`（文字在 `src/utils/transitionText.ts`）。界面在 `FormationSyncScreen.tsx`（编排谱）、`ReviewStep.tsx`（检查）、`FormationEditor.tsx`（编辑）。
+
+## 结果写到哪
+
+- **第一次识别**（作品里还没有队形）直接写进项目并打开编排谱；**重新识别**先看「新识别的」，决定「换成新的」才替换，不会悄悄盖掉用户改过的东西。
+- 检查编号页可以对调编号、删队形、存此刻；重建后，对调之前已确认的队形保持已确认，删掉的（`identity.removedSpans`）不再回来。
+
+## 编排谱
+
+- 页签「一览 / 跟视频看」。一览每张卡片下面是换位摘要：结构化结果 `summarizeTransition` / `summarizeDancerMove`，写成文字在 `transitionText.ts`。镜像时按翻过来的站位算，左右和小图一致。
+- 页头一排编号是「只看一个人」，两个页签共用同一个选择。
+- 手机竖屏的总览卡片上名字单独截断，待确认的「?」另起一段、不缩，名字再长也看得见。
+- 「更多」里有改队形、检查编号（栈里下面那页向导）、重新识别。
+
+## 对调编号（`runCorrections.ts`）
+
+- `swapDancersFrom(…, endTime?)` 只换 `[time, endTime)`；`corrections[].endTime` 可选，同一对人可以有多条首尾相接。
+- 对调到哪为止：`nextConfirmationTime` 返回下一次点名，或两人中任一人的下一次并框事件；都没有就是到结尾。号只可能在这些时刻换人。
+- 再识别时对调变成点名（`correctionsAsClicks`）：有终点的只在终点前找两人已经分开的帧。
+- 读档清洗在 `storedAnalysisNormalization.ts`（`normalizeStoredCorrections`、`normalizeStoredMergeEvents`）。
+
+## 增减人和换摆法
+
+- `formationRefit.ts` 给候选摆法（`refitAfterAdd`、`refitAfterRemove`、`rearrangeOptions`）和按范围批量重排（`refitAcrossFormations`）；`useFormationRefit.ts` 管一次重排的会话，`RefitBar.tsx` 是舞台下方的条。
+- 当前是 2-1-2 或每排人数相同的错开时，另一种错开方式（`siblingTemplateId`）固定占最后一个名额：每人换到同一排、同一名次的槽位，只守前后顺序和同排左右顺序。前后两排左右交错本来就是这种换法要的，全局左右约束会把它整个拒掉。
+- 同名摆法用 `templateVariantLabel`（前宽后窄 / 前窄后宽、前排偏左 / 偏右）区分，不靠序号。
+- 写回用 `REFIT_FORMATIONS`：`replaceLast` 为真时先退回上一步再写。所以从加人到点「完成」，不管换了几次摆法、改了几次范围，撤销都是一步。
+
+## 真实走位轨迹（`realTrajectories.ts`）
+
+不存盘，从逐帧编号和脚点现算。一段过渡 = 上一队形站定段结束 → 下一队形站定段开始。
+
+- 丢失、低分、被挡多、蹲跳的帧先去掉。画面里和舞台上各按步速切段，挑最长的一串：很短的落选段是尖刺、按短洞补，更长的是中途串号，标 `suspect` 直线连（`SPIKE_MAX_FRAMES`）。
+- 短洞用 Hermite 补，长洞缓入缓出补（`filled`），不整段退直线；看到的或可信的比例太低（`MIN_SEEN_SHARE`、`MIN_TRUSTED_SHARE`）才整段 `fallback: "linear"`。
+- 脚点 `routeGroundPointOf`：两踝都可信且差不多高时取中点，支撑脚换边不会被切成串号。
+- **接到显示的站位上**：每个队形用站定段的实测站位拟合一个「实测 → 显示」变换（横纵缩放夹在 `FIT_SCALE_RANGE`，加平移；站定时没看到的人用原始站位），过渡里按时间插值，个人残差线性摊开；残差超过 `MAX_RESIDUAL_SHIFT` 退直线。端点和轨迹不一致时按差值摊一次，超过 `MAX_ENDPOINT_SHIFT` 退直线。
+- **走动段**（`moveSegments`）：净速够快的帧连成段（`MOVE_*`），原地小步去掉。
+- **短过渡取他自己离开和到达的那一段**（`displacementMove`，`SHORT_TRANSITION_*`）：过渡很短、算不出走动段，但实测和显示都确实挪了、方向一致时，把平滑路线投到起点 → 终点方向上，按投影进度取离开和到达。不用「离起点 / 终点多远」的圈：起止很近时圈会截掉大半条路线。另外，离开前在起点附近站住过的，从站完那一刻算起；到达前已经在终点附近站住的，取站住的那一刻——先挪一小步又站住的人不会被算成早早出发。
+- `activePoints` 只在走动段里动，停顿是平的；退直线时也按走动钟在每段走动的起止各放一个点（`clockLine`）。
+- **全组走动时段**（`transitionActiveSpans`）= 各人走动段的并集，前后留 `ACTIVE_PADDING_SECONDS`。自己走动不足 `MIN_OWN_MOVE_SECONDS` 的人扩成这么久，扩出来的也包进去（`ownMoveWindow`）；短于 `MIN_PAUSE_SECONDS` 的「原地」并掉，时间条和缓动用同一套时段。
+- **没有路线的人不许冲**：按位移最大的那个人和 `NO_ROUTE_MAX_SPEED` 算出需要多久，不够就以全组时段中点为中心往两边扩（夹在过渡里），他只在走动时段里挪。过渡本身比需要的还短时没法再扩，仍可能偏快。
+
+## 时间线（`formationTimeline.ts`）
+
+- **一段过渡分三段**（主人拍板：走位线只画真正走动的那几秒，另给一个看整段的开关）：「未换位」停在上一个队形，「换位中」是第一段走动开始到最后一段结束（中间的停顿仍是换位中，时间条画「原地」），「已到位」已经是下一个队形。
+- 换位中每人沿自己的 `activePoints` 走；没有路线的人只在走动的几段里直线挪，停顿时不动，每段各自缓入缓出（`easedSpanProgress`）。时间条标「原地」的地方谁都不动。
+- 点时间条落在换位线上、或同一段过渡里两段走动之间的「原地」上，不吸到队形块；还没换位、已经到位的「原地」照旧吸。
+- 图例的「原地」「空档」和时间条用同一套时段（`legendTrackKinds`）。全组都没有走动段的过渡是「空档 + 最后一小段直线」（`MAX_MOVE_SECONDS`）。
+- 「完整路线」（`TimelineViewOptions.fullPaths`）和「直线走位」互斥，按项目记住；两个都记成开时，页面把完整路线改成关。开着时，有轨迹的过渡整段都是换位，没有轨迹（或全退直线）的照样列空档。
+- 同步页等「原始站位」「直线走位」都从本机读回来才算轨迹，打开页面只算一次。开「原始站位」时按 `formationsForView` 之后的队形重算，和时间线同一套端点。镜像用 `mirrorTrajectories` 翻 x。

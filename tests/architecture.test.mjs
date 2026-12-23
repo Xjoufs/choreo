@@ -2,7 +2,7 @@
 // 规则写在下面的 LAYERS；已有的违例逐条列在 KNOWN_VIOLATIONS 和 knownUnusedExports.json 里：
 // 新增一条会失败，修掉一条却没从名单里删也会失败，所以名单只会变短。
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -164,6 +164,21 @@ test("every export of src is used by another file", (t) => {
     return;
   }
   assertExactly(unused, known, "没人用的导出（去掉 export 或删掉死代码；名单可用 node tests/architecture.test.mjs --prune 自动缩短）");
+});
+
+test("the architecture page names every layer and tool, and links between documents resolve", () => {
+  const page = readFileSync(path.join(ROOT, "docs/architecture.md"), "utf8");
+  const tools = readdirSync(path.join(ROOT, "tools"), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map(({ name }) => `tools/${name}`);
+  const layers = Object.keys(LAYERS).map((dir) => (dir.startsWith("modules/") ? path.posix.dirname(dir) : dir));
+  assert.deepEqual([...layers, ...tools].filter((dir) => !page.includes(`\`${dir}/\``)), [], "docs/architecture.md 的目录表缺这些目录");
+
+  // 验证记录是历史，里面的链接指向当时的本机目录，不查。
+  const pages = ["README.md", "AGENTS.md", ...["docs", "docs/algorithms", "docs/adr"].flatMap((dir) => (
+    readdirSync(path.join(ROOT, dir)).filter((name) => name.endsWith(".md")).map((name) => `${dir}/${name}`)))];
+  const broken = pages.flatMap((file) => [...readFileSync(path.join(ROOT, file), "utf8").matchAll(/\]\((?!https?:|#)([^)#\s]+)(?:#[^)]*)?\)/g)]
+    .filter(([, target]) => !existsSync(path.join(ROOT, path.dirname(file), target)))
+    .map(([, target]) => `${file} -> ${target}`));
+  assert.deepEqual(broken, []);
 });
 
 // ── 检查器自检：内存里的小例子，确认违例真的会被抓到 ──
