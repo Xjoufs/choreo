@@ -584,9 +584,10 @@ export default function GuidedProjectEditor() {
           onPrepareVideo={() => setIsPreparingVideo(true)}
           onApplyAnalysis={analysis.apply}
           onSwapDancers={analysis.swapDancersFrom}
-          lastSwapKeptManual={analysis.lastSwapKeptManual}
+          lastSwap={analysis.lastSwap}
           onAddNamingAt={analysis.canAddNaming ? analysis.addNamingAt : undefined}
           repairing={analysis.repairing}
+          busyText={analysis.busyText}
           onSwapDancersInFormation={analysis.swapDancersInFormation}
           onUndoSwap={analysis.undoSwap}
           canUndoSwap={analysis.canUndoSwap}

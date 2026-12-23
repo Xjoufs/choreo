@@ -972,14 +972,60 @@ test("the swap button shows where the swap stops, and the swap can be extended t
   assert.match(renderedText(action), /0:12–0:20/);
   action.props.onPress();
   assert.deepEqual(swaps, [[12.34, 2, 3, 20]]);
-  tree = h.render(bar, props);
+  // 对调是后台算的：还没算完时不说「已对调」，也不给「一直改到结尾」。
+  tree = h.render(bar, { ...props, busyText: "正在按对调重算队形…" });
+  assert.match(renderedText(tree), /正在按对调重算队形…/);
+  assert.doesNotMatch(renderedText(tree), /已对调/);
+  assert.equal(find(tree, (n) => n.props?.accessibilityLabel === "后面也错？一直改到结尾"), null);
+  const first = { ...props, lastSwap: { applied: true, keptManual: 0 } };
+  tree = h.render(bar, first);
   assert.match(renderedText(tree), /已对调 0:12 到 0:20 的 2 号和 3 号/);
   assert.match(renderedText(tree), /0:20 他俩又挤到一起，后面请另看。/);
   find(tree, (n) => n.props?.accessibilityLabel === "后面也错？一直改到结尾").props.onPress();
   assert.deepEqual(swaps.at(-1), [20, 2, 3], "extending swaps again from the end point, with no end");
-  tree = h.render(bar, props);
+  tree = h.render(bar, first);
+  assert.doesNotMatch(renderedText(tree), /已对调|延到结尾/, "the first result does not stand in for the extension");
+  tree = h.render(bar, { ...props, lastSwap: { applied: true, keptManual: 0 } });
   assert.match(renderedText(tree), /已把 2 号和 3 号的对调延到结尾/);
   assert.equal(find(tree, (n) => n.props?.accessibilityLabel === "后面也错？一直改到结尾"), null);
+});
+
+// 独立复查 2026-12-23：对调点下去就写「已对调」，可它是后台算的；没换成（算的时候作品变了、出错）时也照写。
+test("a swap that did not go through is not reported as done", () => {
+  const h = harness(manualProject(), { editor: { currentTime: 12.34 } });
+  const bar = h.load("src/components/workflow/IdentityCorrectionBar.tsx").default;
+  const earlier = { applied: true, keptManual: 0 };
+  const props = { expectedPeople: 4, correctionCount: 1, onSwap: () => true, lastSwap: earlier,
+    endFor: () => ({ time: 20, kind: "naming" }) };
+  let tree = h.render(bar, props);
+  find(tree, (n) => n.props?.accessibilityLabel === "选择 2 号").props.onPress();
+  tree = h.render(bar, props);
+  find(tree, (n) => n.props?.accessibilityLabel === "选择 3 号").props.onPress();
+  tree = h.render(bar, props);
+  find(tree, (n) => n.props?.accessibilityLabel === "从 12.3 秒到 20.0 秒对调 2 号和 3 号").props.onPress();
+  tree = h.render(bar, props);
+  assert.doesNotMatch(renderedText(tree), /已对调 0:12/, "the result of an earlier swap is not this one's");
+  // 还在算的时候又点了一个人：结果到了照样要说。
+  find(tree, (n) => n.props?.accessibilityLabel === "选择 1 号").props.onPress();
+  tree = h.render(bar, { ...props, lastSwap: { applied: false, keptManual: 0 } });
+  assert.match(renderedText(tree), /对调没有生效，编号没有变。/);
+  assert.doesNotMatch(renderedText(tree), /已对调 0:12/);
+  assert.equal(find(tree, (n) => n.props?.accessibilityLabel === "后面也错？一直改到结尾"), null, "nothing to extend");
+});
+
+test("a swap that cannot start says so at once", () => {
+  const h = harness(manualProject(), { editor: { currentTime: 12.34 } });
+  const bar = h.load("src/components/workflow/IdentityCorrectionBar.tsx").default;
+  const props = { expectedPeople: 4, correctionCount: 0, onSwap: () => false };
+  let tree = h.render(bar, props);
+  find(tree, (n) => n.props?.accessibilityLabel === "选择 2 号").props.onPress();
+  tree = h.render(bar, props);
+  find(tree, (n) => n.props?.accessibilityLabel === "选择 3 号").props.onPress();
+  tree = h.render(bar, props);
+  find(tree, (n) => n.props?.accessibilityLabel?.includes?.("到结尾对调")).props.onPress();
+  tree = h.render(bar, props);
+  assert.match(renderedText(tree), /没有可对调的识别结果。/);
+  assert.equal(find(tree, (n) => n.props?.accessibilityState?.selected === true)?.props.accessibilityLabel, "选择 2 号", "the pick is kept for another try");
 });
 
 test("doubtful dancers who bunched up get the reason, with a tappable time that jumps past the crowd", () => {
@@ -999,7 +1045,7 @@ test("doubtful dancers who bunched up get the reason, with a tappable time that 
 test("after manual edits the correction bar says the video numbers changed and how many edited formations were kept", () => {
   const h = harness(manualProject(), { editor: { currentTime: 63 } });
   const bar = h.load("src/components/workflow/IdentityCorrectionBar.tsx").default;
-  const props = { expectedPeople: 4, correctionCount: 0, lastKeptManual: () => 2, onSwap: () => true };
+  const props = { expectedPeople: 4, correctionCount: 0, onSwap: () => true };
   let tree = h.render(bar, props);
   find(tree, (n) => n.props?.accessibilityLabel === "选择 1 号").props.onPress();
   tree = h.render(bar, props);
@@ -1009,6 +1055,9 @@ test("after manual edits the correction bar says the video numbers changed and h
   assert.doesNotMatch(renderedText(tree), /只交换这一刻起已有队形/);
   find(tree, (n) => n.props?.accessibilityLabel?.includes?.("从 63.0 秒到结尾对调")).props.onPress();
   tree = h.render(bar, props);
+  assert.doesNotMatch(renderedText(tree), /已从 1:03 起对调/, "not before it has been worked out");
+  // 几个手动改过的队形没动，要等算完才知道（以前点下去就读，读到的总是 0）。
+  tree = h.render(bar, { ...props, lastSwap: { applied: true, keptManual: 2 } });
   assert.match(renderedText(tree), /已从 1:03 起对调 1 号和 2 号，视频编号和到结尾的队形已更新；手动改过的 2 个队形没动，已标待确认。/);
   assert.doesNotMatch(renderedText(tree), /只交换了已有队形里两人的站位/);
 });
@@ -1760,6 +1809,28 @@ test("picking people in the who-is-who strip highlights the same numbers on the 
   assert.deepEqual(sequence().props.highlightIds, [2, 4]);
   bar().props.onPick([]);
   assert.deepEqual(sequence().props.highlightIds, []);
+});
+
+// 独立复查 2026-12-23：检查页不管在算什么都写「正在按补点重新认人…」，对调时用户看到的是补点名的话；
+// 对调算完的结果也没有传到改错条。两样都来自识别流程，页面只管原样往下传。
+test("the correction strip is told what is being worked out and how the last swap ended", () => {
+  const settled = { applied: true, keptManual: 1 };
+  const page = harness(manualProject(), { analysis: { repairing: true, busyText: "正在按对调重算队形…", lastSwap: settled } });
+  const review = find(page.render(page.load("src/screens/GuidedProjectEditor.tsx").default), (n) => n.type === "ReviewStep");
+  assert.equal(review.props.busyText, "正在按对调重算队形…");
+  assert.equal(review.props.lastSwap, settled);
+
+  const h = harness({ ...manualProject(), videoStatus: "loaded", videoInfo: { uri: "file:///dance.mov", duration: 16, width: 1920, height: 1080 } }, { platform: "ios", stubs: { IdentityCorrectionBar: { __esModule: true, default: "IdentityCorrectionBar" } } });
+  h.dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: { ...fivePeopleRun(h), applicationStatus: "preview" } });
+  const step = h.load("src/components/workflow/ReviewStep.tsx").default;
+  const props = { pendingApplication: true, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {}, onRelinkVideo() {},
+    onConfirmFormationReview() {}, onConfirmTransitionReview() {}, onSwapDancers: () => true };
+  const bar = (extra) => { h.render(step, { ...props, ...extra }); return find(h.render(step, { ...props, ...extra }), (n) => n.type === "IdentityCorrectionBar"); };
+  assert.equal(bar().props.busyText, null, "idle: nothing is being worked out");
+  assert.equal(bar().props.lastSwap, null);
+  const busy = bar({ repairing: true, busyText: "正在按对调重算队形…", lastSwap: settled });
+  assert.equal(busy.props.busyText, "正在按对调重算队形…", "the sentence comes from what is actually running");
+  assert.equal(busy.props.lastSwap, settled);
 });
 
 // 2026-11-24 盲审（5/5）：手机上快捷按钮排成一行横向溢出，「一览 / 视频与分析 / 详情」在屏幕外，没有可滑的提示。

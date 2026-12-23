@@ -23,7 +23,7 @@ import ReviewTransport from "./ReviewTransport";
 import { buildReviewSequence, type ReviewSequenceItem } from "./reviewSequenceModel";
 import { buildReviewVideoLabels, type ReviewVideoLabel } from "./reviewVideoOverlay";
 import { tx } from "../../i18n/tx";
-import type { AddNamingOutcome } from "../../hooks/useAutoFormationAnalysis";
+import type { AddNamingOutcome, SwapSettled } from "../../hooks/useAutoFormationAnalysis";
 import { describeAddNaming } from "./addNamingText";
 import { describeUnidentified, type UnidentifiedContext } from "./unidentifiedText";
 import { maxNamingsFor } from "../../cv/anchorChoice";
@@ -40,12 +40,14 @@ export interface ReviewStepProps {
   onApplyAnalysis: () => void;
   /** 改错：从 time 起对调两个编号（只对 3 次点名的识别预览有效）。 */
   onSwapDancers?: (time: number, a: number, b: number, endTime?: number) => boolean;
-  /** 上一次对调里手动改过、没重算的队形数。 */
-  lastSwapKeptManual?: () => number;
+  /** 上一次对调算完的结果（改错条等它才说「已对调」）。 */
+  lastSwap?: SwapSettled | null;
   /** 「此处补点名」（设计稿 R-2）；不能补时不传。 */
   onAddNamingAt?: (time: number) => Promise<AddNamingOutcome>;
   /** 补点名后正在重新认人。 */
   repairing?: boolean;
+  /** 对调或补点名正在算时写给用户看的那句话；null = 没在算。 */
+  busyText?: string | null;
   /** 只在一个队形里对调两人。 */
   onSwapDancersInFormation?: (formationId: string, a: number, b: number) => boolean;
   onUndoSwap?: () => boolean;
@@ -197,9 +199,10 @@ export default function ReviewStep({
   onPrepareVideo,
   onApplyAnalysis,
   onSwapDancers,
-  lastSwapKeptManual,
+  lastSwap = null,
   onAddNamingAt,
   repairing = false,
+  busyText = null,
   onSwapDancersInFormation,
   onUndoSwap,
   canUndoSwap,
@@ -653,8 +656,8 @@ export default function ReviewStep({
       }}
       onPick={setPickedIds}
       large={area.width >= 700}
-      lastKeptManual={lastSwapKeptManual}
-      busyText={repairing ? tx("正在按补点重新认人…") : null}
+      lastSwap={lastSwap}
+      busyText={busyText}
       onAddNaming={onAddNamingAt ? async (time) => describeAddNaming(time, await onAddNamingAt(time), maxNamings) : undefined}
       beside={beside}
       besideHeight={beside ? phoneStageSide : undefined}
