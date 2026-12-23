@@ -16,10 +16,8 @@
 
 import type { Formation, FormationDancer, FormationShape } from "../types/formation";
 import {
-  describeRowCounts, LEGACY_TWO_ONE_TWO_LABEL, matchTemplate, snapToTemplate, templateFamilyOf, templateInfo, TWO_ONE_TWO_LABEL,
+  describeRowCounts, LEGACY_TWO_ONE_TWO_LABEL, matchTemplate, SHAPE_LABELS, snapToTemplate, templateFamilyOf, templateInfo, TWO_ONE_TWO_LABEL,
 } from "./formationTemplates";
-
-export type { FormationShape } from "../types/formation";
 
 export interface ShapePoint {
   id: number;
@@ -117,10 +115,6 @@ export function splitIntoRows(ys: number[], gap: { min: number; ratio: number } 
     rows[rows.length - 1].push(order[rank]);
   }
   return rows;
-}
-
-export function describeRows(rows: number[]): string {
-  return describeRowCounts(rows);
 }
 
 /**
@@ -509,7 +503,7 @@ export function flatDepthOf<T extends ShapePoint>(
 }
 
 function free<T extends ShapePoint>(points: T[], templateId = "free"): RegularizedFormation<T> {
-  return { shape: "free", rows: [], label: "自由队形", points, templateId, confident: false };
+  return { shape: "free", rows: [], label: SHAPE_LABELS.free, points, templateId, confident: false };
 }
 
 /** 位置不可靠（丢失 / 整段兜底）的人的配准权重：只占一个槽位，几乎不影响判形状。 */
@@ -749,17 +743,13 @@ export function regularizeFormation<T extends ShapePoint>(
   };
 }
 
-const SHAPE_LABELS: Partial<Record<FormationShape, string>> = {
-  row: "一排", column: "一列", diagonal: "斜线", triangle: "三角形", v: "V 字形", "inverted-v": "倒 V 字形",
-  grid: "方阵", diamond: "菱形", arc: "弧形", circle: "圆形", free: "自由队形",
-};
 const NAME_SHAPE_SEPARATOR = " · ";
 
 /** 队形名里 " · " 后面自动写上的形状名（按模板编号，旧项目没有编号时按 shape / shapeRows）。 */
 export function shapeLabelOf(formation: Pick<Formation, "shape" | "shapeRows" | "templateId">): string | undefined {
   const fromTemplate = formation.templateId ? templateInfo(formation.templateId)?.label : undefined;
   if (fromTemplate) return fromTemplate;
-  if (formation.shape === "rows") return describeRows(formation.shapeRows ?? []);
+  if (formation.shape === "rows") return describeRowCounts(formation.shapeRows ?? []);
   return formation.shape ? SHAPE_LABELS[formation.shape] : undefined;
 }
 
@@ -775,7 +765,7 @@ export function withShapeOfDancers(formation: Formation, dancers: FormationDance
   // 手动改过的站位只认形状、改名字，不吸附（位置是用户摆的）。
   const fitted = regularizeFormation(dancers);
   const previousLabel = shapeLabelOf(formation);
-  const candidates = new Set([previousLabel, formation.shape === "rows" ? describeRows(formation.shapeRows ?? []) : undefined]);
+  const candidates = new Set([previousLabel, formation.shape === "rows" ? describeRowCounts(formation.shapeRows ?? []) : undefined]);
   if (candidates.has(TWO_ONE_TWO_LABEL)) candidates.add(LEGACY_TWO_ONE_TWO_LABEL);
   const separator = formation.name.lastIndexOf(NAME_SHAPE_SEPARATOR);
   const automaticName = separator >= 0 &&

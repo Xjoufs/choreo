@@ -120,7 +120,6 @@
   "src/cv/formationShape.ts": [
     "FLAT_GROUND_DEPTH",
     "FLAT_REL_DEPTH",
-    "FormationShape",
     "GROUND_ROW_GAP",
     "HEIGHT_DISAGREE_MULT",
     "MIDDLE_FORWARD",
@@ -149,7 +148,6 @@
     "TemplateCandidateScore",
     "TemplateInfo",
     "TemplateMatch",
-    "TemplateShape",
     "VARIANT_ROW_GAP_SHARE",
     "horizontalStep",
     "rowGap"

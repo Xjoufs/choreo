@@ -9,7 +9,7 @@ import { getDepthLayerForStageY } from "../utils/depthUncertainty";
 import { regularizeFormation, rowCandidatesOf } from "./formationShape";
 import {
   hungarian,
-  keepGapLabel,
+  KEEP_GAP_LABEL,
   matchTemplate,
   MAX_TEMPLATE_PEOPLE,
   MIN_TEMPLATE_PEOPLE,
@@ -17,11 +17,11 @@ import {
   ORDER_DY,
   orderFlipped,
   resolveTemplate,
+  SHAPE_LABELS,
   siblingTemplateId,
   SLOT_ALIGN_EPS,
   slotRowGroups,
   templateFamilyOf,
-  templateInfo,
   templateLibrary,
   templateVariantLabel,
   type ResolvedTemplate,
@@ -34,7 +34,7 @@ export interface RefitOption {
   key: string;
   /** 命中标准队形时的模板编号；"free-even" / "keep-gap" 没有。 */
   templateId?: string;
-  /** 形状名，取 templateInfo(...).label；"free-even" 给 "自由队形"，"keep-gap" 给 "留着空位"。界面会自己翻译，不要拼句子。 */
+  /** 形状名，和 templateInfo(...).label 同一份；"free-even" 给 "自由队形"，"keep-gap" 给 "留着空位"。界面会自己翻译，不要拼句子。 */
   label: string;
   /**
    * 审查第 2 轮 C2：同名的两种摆法怎么区分，取 templateVariantLabel(...)：2-1-2「前宽后窄 / 前窄后宽」，
@@ -73,8 +73,6 @@ const FORBIDDEN_COST = 1e9;
 const MAX_BNB_NODES = 16;
 const MAX_GREEDY_REPAIR_STEPS = 40;
 const DEFAULT_FREE_STEP = 20;
-
-const FREE_LABEL = () => templateInfo("free")!.label;
 
 function isRowDescribedFamily(family: TemplateFamily): boolean {
   return family === "rows" || family === "grid" || family === "triangle";
@@ -969,7 +967,7 @@ function refitFreeAdd(
 
   return {
     key: "free-even",
-    label: FREE_LABEL(),
+    label: SHAPE_LABELS.free,
     dancers: outDancers,
     totalMove: round2(totalMove),
   };
@@ -1021,7 +1019,7 @@ function refitFreeRemove(
 
   return {
     key: "free-even",
-    label: FREE_LABEL(),
+    label: SHAPE_LABELS.free,
     dancers: outDancers,
     totalMove: round2(totalMove),
   };
@@ -1030,7 +1028,7 @@ function refitFreeRemove(
 function makeKeepGapOption(kept: ReadonlyArray<FormationDancer>): RefitOption {
   return {
     key: "keep-gap",
-    label: keepGapLabel(),
+    label: KEEP_GAP_LABEL,
     dancers: kept.map((dancer) => ({
       ...dancer,
       depthLayer: getDepthLayerForStageY(dancer.y),
@@ -1058,7 +1056,7 @@ export function refitAfterAdd(
     return [
       {
         key: "free-even",
-        label: FREE_LABEL(),
+        label: SHAPE_LABELS.free,
         dancers: [
           {
             ...added,

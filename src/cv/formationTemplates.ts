@@ -15,15 +15,13 @@
  *   弧线张角 160°、半径 min(36, 20 + 1.6n)；圆 半径 min(36, max(24, 20 + 1.2n))，有一个顶点在正后方。
  */
 
-export interface TemplatePoint { x: number; y: number }
+import type { FormationShape } from "../types/formation";
 
-export type TemplateShape =
-  | "row" | "column" | "diagonal" | "triangle" | "v" | "inverted-v" | "rows"
-  | "grid" | "diamond" | "arc" | "circle" | "free";
+export interface TemplatePoint { x: number; y: number }
 
 export interface TemplateInfo {
   id: string;
-  shape: TemplateShape;
+  shape: FormationShape;
   /** 中文形状名（队形名「队形 3 · 前 3 后 2」的后缀；2-1-2 叫「2-1-2（前后错开）」）。 */
   label: string;
   /** 每排人数，从离镜头近的一排数起（按槽位的前后位置分）。 */
@@ -318,8 +316,16 @@ export const TWO_ONE_TWO_LABEL = "2-1-2（前后错开）";
 /** C1 以前自动起的名字后缀（「队形 3 · 2-1-2」）：旧项目里存着的名字，手动改站位时仍认作自动名、跟着换。 */
 export const LEGACY_TWO_ONE_TWO_LABEL = "2-1-2";
 
+/** 形状的中文名（存进队形名的后缀，显示时由 displayNames 换语言）；多排按每排人数另起名，见 describeRowCounts。 */
+export const SHAPE_LABELS: Record<Exclude<FormationShape, "rows">, string> = {
+  row: "一排", column: "一列", diagonal: "斜线", triangle: "三角形", v: "V 字形", "inverted-v": "倒 V 字形",
+  grid: "方阵", diamond: "菱形", arc: "弧形", circle: "圆形", free: "自由队形",
+};
+/** 减人后不重排的候选叫什么（formationRefit）。 */
+export const KEEP_GAP_LABEL = "留着空位";
+
 export function describeRowCounts(rows: number[]): string {
-  if (rows.length === 1) return "一排";
+  if (rows.length === 1) return SHAPE_LABELS.row;
   if (rows.length === 2) return `前 ${rows[0]} 后 ${rows[1]}`;
   if (isTwoOneTwoCounts(rows)) return TWO_ONE_TWO_LABEL;
   return rows.join("-");
@@ -375,35 +381,36 @@ export function slotRowGroups(points: ReadonlyArray<{ y: number }>): number[][] 
 export function templateInfo(id: string, count?: number): TemplateInfo | null {
   const parsed = parseTemplateId(id);
   if (!parsed) return null;
-  if (parsed.family === "free") return { id, shape: "free", label: "自由队形", rows: [], complexity: 0 };
+  if (parsed.family === "free") return { id, shape: "free", label: SHAPE_LABELS.free, rows: [], complexity: 0 };
   const n = parsed.n ?? (parsed.counts ? parsed.counts.reduce((sum, value) => sum + value, 0)
     : (parsed.columns ?? 0) * (parsed.rowCount ?? 0));
   const points = generateTemplate(id, count ?? n);
   if (!points) return null;
   const rows = slotRowGroups(points).map((row) => row.length);
-  const info = (shape: TemplateShape, label: string, complexity: number): TemplateInfo => ({ id, shape, label, rows, complexity });
+  const info = (shape: Exclude<FormationShape, "rows">, complexity: number, label = SHAPE_LABELS[shape]): TemplateInfo =>
+    ({ id, shape, label, rows, complexity });
   switch (parsed.family) {
-    case "row": return info("row", "一排", 0);
-    case "column": return info("column", "一列", 0);
+    case "row": return info("row", 0);
+    case "column": return info("column", 0);
     case "diagonal-l":
-    case "diagonal-r": return info("diagonal", "斜线", 0.02);
-    case "v": return info("v", "V 字形", 0.04);
-    case "inverted-v": return info("inverted-v", "倒 V 字形", 0.04);
-    case "arc": return info("arc", "弧形", 0.05);
-    case "inverted-arc": return info("arc", "倒弧形", 0.05);
-    case "circle": return info("circle", "圆形", 0.06);
-    case "circle-center": return info("circle", "圆形", 0.08);
-    case "diamond": return info("diamond", "菱形", n === 4 ? 0.04 : 0.08);
-    case "grid": return info("grid", "方阵", parsed.rowCount === 2 ? 0.03 : parsed.rowCount === 3 ? 0.04 : 0.08);
+    case "diagonal-r": return info("diagonal", 0.02);
+    case "v": return info("v", 0.04);
+    case "inverted-v": return info("inverted-v", 0.04);
+    case "arc": return info("arc", 0.05);
+    case "inverted-arc": return info("arc", 0.05, "倒弧形");
+    case "circle": return info("circle", 0.06);
+    case "circle-center": return info("circle", 0.08);
+    case "diamond": return info("diamond", n === 4 ? 0.04 : 0.08);
+    case "grid": return info("grid", parsed.rowCount === 2 ? 0.03 : parsed.rowCount === 3 ? 0.04 : 0.08);
     case "triangle": {
       const counts = parsed.counts!;
-      return info("triangle", "三角形", counts.length <= 2 ? 0.02 : counts.length === 3 ? 0.04 : 0.08);
+      return info("triangle", counts.length <= 2 ? 0.02 : counts.length === 3 ? 0.04 : 0.08);
     }
     case "rows": {
       const counts = parsed.counts!;
       const base = counts.length === 2 ? 0.02 : counts.length === 3 ? 0.04 : 0.08;
-      return info("rows", describeRowCounts(counts),
-        base + (parsed.stagger || parsed.wide || parsed.zigzag ? 0.01 : 0) + rowCountJumpPenalty(counts));
+      const complexity = base + (parsed.stagger || parsed.wide || parsed.zigzag ? 0.01 : 0) + rowCountJumpPenalty(counts);
+      return { id, shape: "rows", label: describeRowCounts(counts), rows, complexity };
     }
     default: return null;
   }
@@ -661,7 +668,7 @@ export interface MatchTemplateOptions {
 }
 
 /** 派活单 C 第 3 条：flatDepth 时不要的形状。 */
-const FLAT_REJECT_SHAPES = new Set<TemplateShape>(["v", "inverted-v", "diagonal", "arc"]);
+const FLAT_REJECT_SHAPES = new Set<FormationShape>(["v", "inverted-v", "diagonal", "arc"]);
 
 /** 派活单 C 第 7 条：备选结构（分排器门槛 ±ROW_HYSTERESIS 迟滞带里的另一种分法）的排距下限按主门槛的这么多倍（= 1 − ROW_HYSTERESIS）。 */
 export const VARIANT_ROW_GAP_SHARE = 0.6;
@@ -1173,9 +1180,4 @@ export function snapToTemplate<T extends { x: number; y: number }>(dancers: T[],
     const slot = slots[match.assignment[i]];
     return slot ? { ...dancer, x: slot.x, y: slot.y } : dancer;
   });
-}
-
-/** 减人后不重排（留着空位）候选的中文形状名，供 formationRefit 使用，界面层负责翻译。 */
-export function keepGapLabel(): string {
-  return "留着空位";
 }
