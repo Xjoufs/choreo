@@ -141,3 +141,11 @@ const refps = { ...(state as object), autoAnalysis: { ...run, sampleFps: 20 } } 
 serializeProjectRecord(state, editor);
 assertEqual(JSON.parse(serializeProjectRecord(refps, editor).json).autoAnalysis.frames[1].frameIndex, 20, "同一份帧换了帧率要重新写帧号");
 assertEqual(JSON.parse(serializeProjectRecord(state, editor).json).autoAnalysis.frames[1].frameIndex, 10, "换回来也对");
+
+// KW-8 / smooth-8：分享出去的 .dance 不带缩进（带缩进时文件大一倍多）；带缩进的旧文件照常读。
+const shared = exportProjectJSON(state, editor);
+assertEqual(shared, JSON.stringify(JSON.parse(shared)), "分享文件是紧凑 JSON");
+assertEqual(/\n/.test(shared), false, "分享文件里没有换行");
+assertEqual(JSON.stringify(importProjectJSON(JSON.stringify(JSON.parse(shared), null, 2))), JSON.stringify(importProjectJSON(shared)),
+  "带缩进的旧分享文件和紧凑的新文件读出来一样");
+assertEqual(withoutClock(shared), withoutClock(JSON.stringify(stateToProjectFile(state, editor, { portable: true }))), "分享文件的内容没变");

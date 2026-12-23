@@ -592,7 +592,8 @@ export function exportProjectJSON(
   state: ProjectDraft,
   editor: EditorState,
 ): string {
-  return JSON.stringify(stateToProjectFile(state, editor, { portable: true }), null, 2);
+  // 不带缩进：文件几乎全是逐帧数字，带缩进会大一倍多，分享、上传、对方打开都跟着变慢。
+  return serializeProjectFile(state, editor, { portable: true }).json;
 }
 
 /** 有效的导出帧率（优先 sampleFps）；不可用返回 null。 */
