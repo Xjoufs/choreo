@@ -567,6 +567,12 @@ export const ORDER_DX = 5;
 const ORDER_COLLAPSE_DX = 15;
 /** 原始前后差 ≥ 这么多的两个有把握的人，吸附后不能前后颠倒。 */
 export const ORDER_DY = 8;
+/** 两个槽位左右 / 前后差不到这么多算同一列 / 同一排，谈不上谁左谁右、谁前谁后。 */
+export const SLOT_ALIGN_EPS = 0.5;
+/** 顺序约束的唯一判法：原来差 rawDelta（≥ limit 才算明显一左一右 / 一前一后）的两人，槽位差 slotDelta 换了边。 */
+export function orderFlipped(rawDelta: number, slotDelta: number, limit: number): boolean {
+  return Math.abs(rawDelta) >= limit && Math.abs(slotDelta) > SLOT_ALIGN_EPS && rawDelta * slotDelta < 0;
+}
 /** 权重 ≥ 这个值才算「有把握的人」（参与单人最大偏差和顺序约束）。 */
 export const SURE_WEIGHT = 0.5;
 
@@ -908,14 +914,9 @@ function evaluateTemplate(
   // B4 返工 1：被排除的人放进空槽位后，和有把握的人之间原来明显的左右顺序（≥ ORDER_DX）、前后顺序（≥ ORDER_DY）不能颠倒。
   // 未命名编舞 151.9–156.7 秒：2 号旧位置 x 63.2 在 5 号（75.7）左边，只按「离旧位置最近」被放进了 5 号右边的空槽。
   const sureKept = w.map((value, i) => (!excluded[i] && value >= SURE_WEIGHT ? i : -1)).filter((i) => i >= 0);
-  const keepsOrder = (person: number, slotOf: number[]) => sureKept.every((i) => {
-    const rawDx = px[person] - px[i];
-    const slotDx = slots[slotOf[person]].x - slots[slotOf[i]].x;
-    if (Math.abs(rawDx) >= ORDER_DX && Math.abs(slotDx) > 0.5 && rawDx * slotDx < 0) return false;
-    const rawDy = py[person] - py[i];
-    const slotDy = slots[slotOf[person]].y - slots[slotOf[i]].y;
-    return !(Math.abs(rawDy) >= ORDER_DY && Math.abs(slotDy) > 0.5 && rawDy * slotDy < 0);
-  });
+  const keepsOrder = (person: number, slotOf: number[]) => sureKept.every((i) =>
+    !orderFlipped(px[person] - px[i], slots[slotOf[person]].x - slots[slotOf[i]].x, ORDER_DX) &&
+    !orderFlipped(py[person] - py[i], slots[slotOf[person]].y - slots[slotOf[i]].y, ORDER_DY));
   let excludedOutOfOrder = false;
   if (excludedPeople.length === 1) {
     // B4：只排除了一个人时，「其余人配出最好的模板」逐个试他占哪一格（其余人整组能平移时，交替迭代会停在空位不对的那一边，
@@ -1013,13 +1014,13 @@ function evaluateTemplate(
       const j = sureIdx[b];
       const rawDx = px[i] - px[j];
       const slotDx = slots[assignment[i]].x - slots[assignment[j]].x;
-      if (Math.abs(rawDx) >= ORDER_DX && Math.abs(slotDx) > 0.5 && rawDx * slotDx < 0) { rejected = "order"; break outer; }
+      if (orderFlipped(rawDx, slotDx, ORDER_DX)) { rejected = "order"; break outer; }
       // 左右明显分开、前后差不多的两个人，吸附后不能叠进同一列（test2-b 队形 10：最左两人被排成一前一后）。
-      if (Math.abs(rawDx) >= ORDER_COLLAPSE_DX && Math.abs(py[i] - py[j]) < ORDER_DY && Math.abs(slotDx) <= 0.5) { rejected = "order"; break outer; }
+      if (Math.abs(rawDx) >= ORDER_COLLAPSE_DX && Math.abs(py[i] - py[j]) < ORDER_DY && Math.abs(slotDx) <= SLOT_ALIGN_EPS) { rejected = "order"; break outer; }
       const rawDy = py[i] - py[j];
       const slotDy = slots[assignment[i]].y - slots[assignment[j]].y;
-      if (Math.abs(rawDy) >= ORDER_DY && Math.abs(slotDy) > 0.5 && rawDy * slotDy < 0) { rejected = "order"; break outer; }
-      if (Math.min(Math.abs(rawDy), Math.abs(depthForRows[i] - depthForRows[j])) >= sameRowDepthLimit + 2 * (extra.singleRowDeadband ?? 0) && Math.abs(slotDy) <= 0.5) { rejected = "rows"; break outer; }
+      if (orderFlipped(rawDy, slotDy, ORDER_DY)) { rejected = "order"; break outer; }
+      if (Math.min(Math.abs(rawDy), Math.abs(depthForRows[i] - depthForRows[j])) >= sameRowDepthLimit + 2 * (extra.singleRowDeadband ?? 0) && Math.abs(slotDy) <= SLOT_ALIGN_EPS) { rejected = "rows"; break outer; }
     }
   }
   return {

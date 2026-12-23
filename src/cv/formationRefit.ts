@@ -16,7 +16,9 @@ import {
   MIN_TEMPLATE_PEOPLE,
   ORDER_DX,
   ORDER_DY,
+  orderFlipped,
   siblingTemplateId,
+  SLOT_ALIGN_EPS,
   templateInfo,
   templateLibrary,
   templateVariantLabel,
@@ -73,10 +75,12 @@ export type TemplateFamily =
 const STAGE_MIN = 0;
 const STAGE_MAX = 100;
 const STAGE_CENTER = 50;
-const SLOT_ALIGN_EPS = 0.5;
 const SAME_POS_EPS = 0.25;
-const RELAXED_ORDER_DX = 10;
-const RELAXED_ORDER_DY = 12;
+/** 原来左右 / 前后差多少才算「明显」，算明显的两个人重排后不能换边。 */
+interface OrderLimits { dx: number; dy: number }
+const STRICT_ORDER: OrderLimits = { dx: ORDER_DX, dy: ORDER_DY };
+/** 严格门槛下一个候选都没有时才用。 */
+const RELAXED_ORDER: OrderLimits = { dx: 10, dy: 12 };
 const FORBIDDEN_COST = 1e9;
 const MAX_BNB_NODES = 16;
 const MAX_GREEDY_REPAIR_STEPS = 40;
@@ -239,11 +243,14 @@ function boundsOf(points: ReadonlyArray<{ x: number; y: number }>): Bounds {
   };
 }
 
+/** 标准槽位怎么摆到舞台上：中心与缩放。 */
+interface FrameTransform { cx: number; cy: number; scaleX: number; scaleY: number }
+
 /** 计算当前队形相对认出模板的中心与缩放比例。 */
 function frameTransformOf(
   currentDancers: ReadonlyArray<{ x: number; y: number }>,
   recognizedTemplateId?: string,
-): { cx: number; cy: number; scaleX: number; scaleY: number } {
+): FrameTransform {
   const cur = boundsOf(currentDancers);
   let scaleX = 1;
   let scaleY = 1;
@@ -275,7 +282,7 @@ function frameTransformOf(
 /** 把标准槽位按中心与缩放摆放，再整体平移（必要时整体等比缩小）回 [0, 100] 内，不逐人夹边。 */
 function placeTemplateSlots(
   slots: ReadonlyArray<TemplatePoint>,
-  transform: { cx: number; cy: number; scaleX: number; scaleY: number },
+  transform: FrameTransform,
 ): TemplatePoint[] {
   const raw = slots.map((s) => ({
     x: transform.cx + (s.x - STAGE_CENTER) * transform.scaleX,
@@ -308,28 +315,33 @@ function placeTemplateSlots(
   }));
 }
 
+/** 第 i、j 两人配到各自槽位后，左右、前后各有没有换边。 */
+function pairFlips(
+  kept: ReadonlyArray<{ x: number; y: number }>,
+  slots: ReadonlyArray<TemplatePoint>,
+  assignment: ReadonlyArray<number>,
+  i: number,
+  j: number,
+  order: OrderLimits,
+): { leftRight: boolean; frontBack: boolean } {
+  const si = slots[assignment[i]];
+  const sj = slots[assignment[j]];
+  return {
+    leftRight: orderFlipped(kept[i].x - kept[j].x, si.x - sj.x, order.dx),
+    frontBack: orderFlipped(kept[i].y - kept[j].y, si.y - sj.y, order.dy),
+  };
+}
+
 function findOrderViolation(
   kept: ReadonlyArray<{ x: number; y: number }>,
   slots: ReadonlyArray<TemplatePoint>,
   assignment: ReadonlyArray<number>,
-  orderDx: number,
-  orderDy: number,
+  order: OrderLimits,
 ): [number, number] | null {
-  const k = kept.length;
-  for (let i = 0; i < k; i += 1) {
-    const si = slots[assignment[i]];
-    for (let j = i + 1; j < k; j += 1) {
-      const sj = slots[assignment[j]];
-      const rawDx = kept[i].x - kept[j].x;
-      const slotDx = si.x - sj.x;
-      if (Math.abs(rawDx) >= orderDx && Math.abs(slotDx) > SLOT_ALIGN_EPS && rawDx * slotDx < 0) {
-        return [i, j];
-      }
-      const rawDy = kept[i].y - kept[j].y;
-      const slotDy = si.y - sj.y;
-      if (Math.abs(rawDy) >= orderDy && Math.abs(slotDy) > SLOT_ALIGN_EPS && rawDy * slotDy < 0) {
-        return [i, j];
-      }
+  for (let i = 0; i < kept.length; i += 1) {
+    for (let j = i + 1; j < kept.length; j += 1) {
+      const { leftRight, frontBack } = pairFlips(kept, slots, assignment, i, j, order);
+      if (leftRight || frontBack) return [i, j];
     }
   }
   return null;
@@ -339,25 +351,14 @@ function countOrderViolations(
   kept: ReadonlyArray<{ x: number; y: number }>,
   slots: ReadonlyArray<TemplatePoint>,
   assignment: ReadonlyArray<number>,
-  orderDx: number,
-  orderDy: number,
+  order: OrderLimits,
 ): number {
-  const k = kept.length;
   let count = 0;
-  for (let i = 0; i < k; i += 1) {
-    const si = slots[assignment[i]];
-    for (let j = i + 1; j < k; j += 1) {
-      const sj = slots[assignment[j]];
-      const rawDx = kept[i].x - kept[j].x;
-      const slotDx = si.x - sj.x;
-      if (Math.abs(rawDx) >= orderDx && Math.abs(slotDx) > SLOT_ALIGN_EPS && rawDx * slotDx < 0) {
-        count += 1;
-      }
-      const rawDy = kept[i].y - kept[j].y;
-      const slotDy = si.y - sj.y;
-      if (Math.abs(rawDy) >= orderDy && Math.abs(slotDy) > SLOT_ALIGN_EPS && rawDy * slotDy < 0) {
-        count += 1;
-      }
+  for (let i = 0; i < kept.length; i += 1) {
+    for (let j = i + 1; j < kept.length; j += 1) {
+      const { leftRight, frontBack } = pairFlips(kept, slots, assignment, i, j, order);
+      if (leftRight) count += 1;
+      if (frontBack) count += 1;
     }
   }
   return count;
@@ -400,30 +401,21 @@ function greedyRepairAssignment(
   kept: ReadonlyArray<{ x: number; y: number }>,
   slots: ReadonlyArray<TemplatePoint>,
   initial: ReadonlyArray<number>,
-  orderDx: number,
-  orderDy: number,
+  order: OrderLimits,
 ): { assignment: number[]; totalMove: number } | null {
   const k = kept.length;
   const m = slots.length;
   const assign = [...initial];
-  let curViol = countOrderViolations(kept, slots, assign, orderDx, orderDy);
+  let curViol = countOrderViolations(kept, slots, assign, order);
   if (curViol === 0) return { assignment: assign, totalMove: computeTotalMove(kept, slots, assign) };
 
   for (let step = 0; step < MAX_GREEDY_REPAIR_STEPS && curViol > 0; step += 1) {
     // 只尝试涉及当前违例的舞者做交换，大幅减少无谓搜索。
     const bad = new Set<number>();
     for (let i = 0; i < k; i += 1) {
-      const si = slots[assign[i]];
       for (let j = i + 1; j < k; j += 1) {
-        const sj = slots[assign[j]];
-        const rawDx = kept[i].x - kept[j].x;
-        const slotDx = si.x - sj.x;
-        const rawDy = kept[i].y - kept[j].y;
-        const slotDy = si.y - sj.y;
-        if (
-          (Math.abs(rawDx) >= orderDx && Math.abs(slotDx) > SLOT_ALIGN_EPS && rawDx * slotDx < 0) ||
-          (Math.abs(rawDy) >= orderDy && Math.abs(slotDy) > SLOT_ALIGN_EPS && rawDy * slotDy < 0)
-        ) {
+        const { leftRight, frontBack } = pairFlips(kept, slots, assign, i, j, order);
+        if (leftRight || frontBack) {
           bad.add(i);
           bad.add(j);
         }
@@ -440,7 +432,7 @@ function greedyRepairAssignment(
         const tmp = assign[i];
         assign[i] = assign[j];
         assign[j] = tmp;
-        const v = countOrderViolations(kept, slots, assign, orderDx, orderDy);
+        const v = countOrderViolations(kept, slots, assign, order);
         if (v < bestViol) {
           bestViol = v;
           bestMove = computeTotalMove(kept, slots, assign);
@@ -477,28 +469,20 @@ interface MatchedTemplateResult {
 }
 
 /**
- * 在不翻转左右 / 前后顺序（ORDER_DX / ORDER_DY）的约束下，求原有舞者到目标槽位的最小总位移配对。
- * 先跑一次无约束匈牙利（绝大部分情况一步即得全局最优）；有翻转时再结合贪心修复与有限分支定界求解。
+ * 在不翻转左右 / 前后顺序（order）的约束下，求原有舞者到目标槽位的最小总位移配对。
+ * 无约束的匈牙利配对（precheckTemplate 已算好的 rootAssign）有翻转 rootViol 时才用：先贪心修复，再有限分支定界。
  */
 function matchOrderPreserving(
   kept: ReadonlyArray<{ x: number; y: number }>,
   slots: ReadonlyArray<TemplatePoint>,
-  upperBound = Infinity,
-  orderDx = ORDER_DX,
-  orderDy = ORDER_DY,
+  rootAssign: number[],
+  rootMove: number,
+  rootViol: [number, number],
+  upperBound: number,
+  order: OrderLimits,
 ): MatchedTemplateResult | null {
   const k = kept.length;
-  const baseCost = buildCostMatrix(kept, slots);
-  const rootAssign = hungarian(baseCost);
-  const rootMove = computeTotalMove(kept, slots, rootAssign);
-  if (rootMove >= upperBound) return null;
-
-  const rootViol = findOrderViolation(kept, slots, rootAssign, orderDx, orderDy);
-  if (!rootViol) {
-    return { assignment: rootAssign, totalMove: rootMove };
-  }
-
-  let bestValid = greedyRepairAssignment(kept, slots, rootAssign, orderDx, orderDy);
+  let bestValid = greedyRepairAssignment(kept, slots, rootAssign, order);
   if (bestValid && bestValid.totalMove >= upperBound) {
     bestValid = null;
   }
@@ -546,7 +530,7 @@ function matchOrderPreserving(
       const curLimit = bestValid ? Math.min(upperBound, bestValid.totalMove) : upperBound;
       if (nextMove >= curLimit - 1e-6) continue;
 
-      const nextViol = findOrderViolation(kept, slots, nextAssign, orderDx, orderDy);
+      const nextViol = findOrderViolation(kept, slots, nextAssign, order);
       if (!nextViol) {
         bestValid = { assignment: nextAssign, totalMove: nextMove };
       } else {
@@ -617,39 +601,6 @@ interface EvaluatedTemplateOption {
   complexity: number;
 }
 
-function evaluateTemplateCandidate(
-  templateId: string,
-  targetCount: number,
-  kept: ReadonlyArray<FormationDancer>,
-  transform: { cx: number; cy: number; scaleX: number; scaleY: number },
-  added?: Pick<FormationDancer, "id" | "name" | "color">,
-  upperBound = Infinity,
-  orderDx = ORDER_DX,
-  orderDy = ORDER_DY,
-): EvaluatedTemplateOption | null {
-  const rawSlots = generateTemplate(templateId, targetCount);
-  const info = rawSlots ? templateInfo(templateId, targetCount) : null;
-  if (!rawSlots || !info) return null;
-  const placedSlots = placeTemplateSlots(rawSlots, transform);
-  const matched = matchOrderPreserving(kept, placedSlots, upperBound, orderDx, orderDy);
-  if (!matched) return null;
-  const dancers = buildDancersFromAssignment(kept, placedSlots, matched.assignment, added);
-  const variant = templateVariantLabel(templateId);
-  return {
-    option: {
-      key: templateId,
-      templateId,
-      label: info.label,
-      ...(variant ? { variant } : {}),
-      dancers,
-      totalMove: round2(matched.totalMove),
-    },
-    family: templateFamilyOf(templateId),
-    rowCount: info.rows.length,
-    complexity: info.complexity,
-  };
-}
-
 /**
  * 审查第 2 轮 C2：姊妹变体之间只能「前后两排左右交错着换位」——前宽后窄换成前窄后宽时，前排左边那人要从后排左边那人的
  * 左边换到右边（错开的 -l ↔ -r 同理）。全局的左右顺序约束因此一定拒掉它（实测原来从来给不出）。
@@ -664,49 +615,29 @@ function siblingOrderKept(
   assignment: ReadonlyArray<number>,
 ): boolean {
   for (let i = 0; i < kept.length; i += 1) {
-    const si = slots[assignment[i]];
     for (let j = i + 1; j < kept.length; j += 1) {
-      const sj = slots[assignment[j]];
-      const rawDy = kept[i].y - kept[j].y;
-      const slotDy = si.y - sj.y;
-      if (Math.abs(rawDy) >= ORDER_DY && Math.abs(slotDy) > SLOT_ALIGN_EPS && rawDy * slotDy < 0) return false;
-      if (Math.abs(slotDy) > SLOT_ALIGN_EPS) continue;
-      const rawDx = kept[i].x - kept[j].x;
-      const slotDx = si.x - sj.x;
-      if (Math.abs(rawDx) >= ORDER_DX && Math.abs(slotDx) > SLOT_ALIGN_EPS && rawDx * slotDx < 0) return false;
+      const { leftRight, frontBack } = pairFlips(kept, slots, assignment, i, j, STRICT_ORDER);
+      if (frontBack) return false;
+      const sameRow = Math.abs(slots[assignment[i]].y - slots[assignment[j]].y) <= SLOT_ALIGN_EPS;
+      if (sameRow && leftRight) return false;
     }
   }
   return true;
 }
 
 function evaluateSiblingCandidate(
-  templateId: string,
+  siblingId: string,
   currentTemplateId: string,
   kept: ReadonlyArray<FormationDancer>,
-  transform: { cx: number; cy: number; scaleX: number; scaleY: number },
+  transform: FrameTransform,
 ): EvaluatedTemplateOption | null {
-  const rawSlots = generateTemplate(templateId, kept.length);
-  const currentSlots = generateTemplate(currentTemplateId, kept.length);
-  const info = rawSlots ? templateInfo(templateId, kept.length) : null;
-  if (!rawSlots || !currentSlots || !info || currentSlots.length !== rawSlots.length) return null;
-  const placedSlots = placeTemplateSlots(rawSlots, transform);
+  const current = precheckTemplate(currentTemplateId, kept.length, kept, transform);
+  const sibling = precheckTemplate(siblingId, kept.length, kept, transform);
+  if (!current || !sibling) return null;
   // 每人在当前模板里的槽位下标，原样用到姊妹模板上（同一排、同一个名次）。
-  const assignment = hungarian(buildCostMatrix(kept, placeTemplateSlots(currentSlots, transform)));
-  if (!siblingOrderKept(kept, placedSlots, assignment)) return null;
-  const variant = templateVariantLabel(templateId);
-  return {
-    option: {
-      key: templateId,
-      templateId,
-      label: info.label,
-      ...(variant ? { variant } : {}),
-      dancers: buildDancersFromAssignment(kept, placedSlots, assignment),
-      totalMove: round2(computeTotalMove(kept, placedSlots, assignment)),
-    },
-    family: templateFamilyOf(templateId),
-    rowCount: info.rows.length,
-    complexity: info.complexity,
-  };
+  const assignment = current.rootAssign;
+  if (!siblingOrderKept(kept, sibling.placedSlots, assignment)) return null;
+  return toTemplateOption(sibling, kept, { assignment, totalMove: computeTotalMove(kept, sibling.placedSlots, assignment) });
 }
 
 function compareByMoveThenMeta(a: EvaluatedTemplateOption, b: EvaluatedTemplateOption): number {
@@ -734,7 +665,7 @@ function precheckTemplate(
   templateId: string,
   targetCount: number,
   kept: ReadonlyArray<FormationDancer>,
-  transform: { cx: number; cy: number; scaleX: number; scaleY: number },
+  transform: FrameTransform,
 ): RootPrecheck | null {
   const meta = getTemplateMeta(templateId, targetCount);
   if (!meta) return null;
@@ -753,38 +684,13 @@ function precheckTemplate(
   };
 }
 
-function finishPrecheckCandidate(
+/** 按配对把人放到 pre 的槽位上，做成候选条上的一项。 */
+function toTemplateOption(
   pre: RootPrecheck,
   kept: ReadonlyArray<FormationDancer>,
+  matched: MatchedTemplateResult,
   added?: Pick<FormationDancer, "id" | "name" | "color">,
-  upperBound = Infinity,
-  orderDx = ORDER_DX,
-  orderDy = ORDER_DY,
-  skipOrderCheck = false,
-): EvaluatedTemplateOption | null {
-  if (pre.rootMove >= upperBound) return null;
-  let matched: MatchedTemplateResult | null;
-  if (skipOrderCheck) {
-    matched = { assignment: pre.rootAssign, totalMove: pre.rootMove };
-  } else {
-    const rootViol = findOrderViolation(kept, pre.placedSlots, pre.rootAssign, orderDx, orderDy);
-    if (!rootViol) {
-      matched = { assignment: pre.rootAssign, totalMove: pre.rootMove };
-    } else {
-      matched = matchOrderPreservingFromRoot(
-        kept,
-        pre.placedSlots,
-        pre.rootAssign,
-        pre.rootMove,
-        rootViol,
-        upperBound,
-        orderDx,
-        orderDy,
-      );
-    }
-  }
-  if (!matched) return null;
-  const dancers = buildDancersFromAssignment(kept, pre.placedSlots, matched.assignment, added);
+): EvaluatedTemplateOption {
   const variant = templateVariantLabel(pre.id);
   return {
     option: {
@@ -792,7 +698,7 @@ function finishPrecheckCandidate(
       templateId: pre.id,
       label: pre.label,
       ...(variant ? { variant } : {}),
-      dancers,
+      dancers: buildDancersFromAssignment(kept, pre.placedSlots, matched.assignment, added),
       totalMove: round2(matched.totalMove),
     },
     family: pre.family,
@@ -801,75 +707,20 @@ function finishPrecheckCandidate(
   };
 }
 
-function matchOrderPreservingFromRoot(
-  kept: ReadonlyArray<{ x: number; y: number }>,
-  slots: ReadonlyArray<TemplatePoint>,
-  rootAssign: number[],
-  rootMove: number,
-  rootViol: [number, number],
-  upperBound: number,
-  orderDx: number,
-  orderDy: number,
-): MatchedTemplateResult | null {
-  const k = kept.length;
-  let bestValid = greedyRepairAssignment(kept, slots, rootAssign, orderDx, orderDy);
-  if (bestValid && bestValid.totalMove >= upperBound) {
-    bestValid = null;
-  }
-
-  interface BnbNode {
-    forbidden: Array<[number, number]>;
-    assign: number[];
-    cost: number;
-    viol: [number, number];
-  }
-
-  const queue: BnbNode[] = [{ forbidden: [], assign: rootAssign, cost: rootMove, viol: rootViol }];
-  let expanded = 0;
-
-  while (queue.length > 0 && expanded < MAX_BNB_NODES) {
-    let bestIdx = 0;
-    for (let i = 1; i < queue.length; i += 1) {
-      if (queue[i].cost < queue[bestIdx].cost) bestIdx = i;
-    }
-    const node = queue.splice(bestIdx, 1)[0];
-    const limit = bestValid ? Math.min(upperBound, bestValid.totalMove) : upperBound;
-    if (node.cost >= limit - 1e-6) break;
-
-    expanded += 1;
-    const [vi, vj] = node.viol;
-    const branches: Array<[number, number]> = [
-      [vi, node.assign[vi]],
-      [vj, node.assign[vj]],
-    ];
-
-    for (const edge of branches) {
-      if (node.forbidden.some(([r, c]) => r === edge[0] && c === edge[1])) continue;
-      const nextForbidden: Array<[number, number]> = [...node.forbidden, edge];
-      const costMatrix = buildCostMatrix(kept, slots, nextForbidden);
-      const nextAssign = hungarian(costMatrix);
-      let feasible = true;
-      for (let i = 0; i < k; i += 1) {
-        if (costMatrix[i][nextAssign[i]] >= FORBIDDEN_COST / 2) {
-          feasible = false;
-          break;
-        }
-      }
-      if (!feasible) continue;
-      const nextMove = computeTotalMove(kept, slots, nextAssign);
-      const curLimit = bestValid ? Math.min(upperBound, bestValid.totalMove) : upperBound;
-      if (nextMove >= curLimit - 1e-6) continue;
-
-      const nextViol = findOrderViolation(kept, slots, nextAssign, orderDx, orderDy);
-      if (!nextViol) {
-        bestValid = { assignment: nextAssign, totalMove: nextMove };
-      } else {
-        queue.push({ forbidden: nextForbidden, assign: nextAssign, cost: nextMove, viol: nextViol });
-      }
-    }
-  }
-
-  return bestValid;
+/** 总位移到了 upperBound 或守不住 order 时返回 null；order = null 不管左右 / 前后顺序，直接取最小总位移。 */
+function finishPrecheckCandidate(
+  pre: RootPrecheck,
+  kept: ReadonlyArray<FormationDancer>,
+  added?: Pick<FormationDancer, "id" | "name" | "color">,
+  upperBound = Infinity,
+  order: OrderLimits | null = STRICT_ORDER,
+): EvaluatedTemplateOption | null {
+  if (pre.rootMove >= upperBound) return null;
+  const rootViol = order && findOrderViolation(kept, pre.placedSlots, pre.rootAssign, order);
+  const matched = order && rootViol
+    ? matchOrderPreserving(kept, pre.placedSlots, pre.rootAssign, pre.rootMove, rootViol, upperBound, order)
+    : { assignment: pre.rootAssign, totalMove: pre.rootMove };
+  return matched && toTemplateOption(pre, kept, matched, added);
 }
 
 /**
@@ -944,14 +795,7 @@ function selectNamedRefitOptions(
     }
     if (evaluatedPreferred.length === 0) {
       for (const entry of preferredPre) {
-        const item = finishPrecheckCandidate(
-          entry.pre,
-          kept,
-          added,
-          Infinity,
-          RELAXED_ORDER_DX,
-          RELAXED_ORDER_DY,
-        );
+        const item = finishPrecheckCandidate(entry.pre, kept, added, Infinity, RELAXED_ORDER);
         if (item && !isForbidden(item.option.dancers)) {
           evaluatedPreferred.push({ item, tieRowIndex: entry.tieRowIndex });
         }
@@ -995,7 +839,7 @@ function selectNamedRefitOptions(
       continue;
     }
     // 返工 1 第 3 条：圆形到圆形不受左右 / 前后不翻转约束，直接取最小总位移配对。
-    const item = finishPrecheckCandidate(pre, kept, added, Infinity, ORDER_DX, ORDER_DY, isCircleSource);
+    const item = finishPrecheckCandidate(pre, kept, added, Infinity, isCircleSource ? null : STRICT_ORDER);
     if (item && !isForbidden(item.option.dancers)) {
       sameEvaluated.push(item);
       if (isSameRowTier) sameHasPreferredRow = true;
@@ -1009,7 +853,7 @@ function selectNamedRefitOptions(
   // 极端情况下同族在严格门槛无解时，放宽到 (10, 12) 再试一次（仍严格保证 ≥10 / ≥12 不翻转）。
   if (!isCircleSource && !preferredDefault && sameEvaluated.length === 0 && samePre.length > 0) {
     for (const pre of samePre) {
-      const item = finishPrecheckCandidate(pre, kept, added, Infinity, RELAXED_ORDER_DX, RELAXED_ORDER_DY);
+      const item = finishPrecheckCandidate(pre, kept, added, Infinity, RELAXED_ORDER);
       if (item && !isForbidden(item.option.dancers)) {
         sameEvaluated.push(item);
       }
@@ -1305,12 +1149,12 @@ function makeKeepGapOption(kept: ReadonlyArray<FormationDancer>): RefitOption {
   };
 }
 
-/** 加一个人。返回 1–3 个候选，第 0 个是默认（原有舞者总位移最小的那个"同一种队形"，见规则）。满 15 人或 id 已在场返回 []。0 人时返回一个候选：新人放 (50, 50)。 */
 /** 坐标不是有限数（读坏的数据）时三个入口都不算：配对算法遇到 NaN 会跳不出循环（审查 41-1b 建议 6）。 */
 function hasFinitePositions(dancers: ReadonlyArray<Pick<FormationDancer, "x" | "y">>): boolean {
   return dancers.every((d) => Number.isFinite(d.x) && Number.isFinite(d.y));
 }
 
+/** 加一个人。返回 1–3 个候选，第 0 个是默认（原有舞者总位移最小的那个"同一种队形"，见规则）。满 15 人或 id 已在场返回 []。0 人时返回一个候选：新人放 (50, 50)。 */
 export function refitAfterAdd(
   dancers: ReadonlyArray<FormationDancer>,
   added: Pick<FormationDancer, "id" | "name" | "color">,
@@ -1564,7 +1408,8 @@ export function rearrangeOptions(dancers: ReadonlyArray<FormationDancer>): Refit
   const tryTemplateId = (id: string): void => {
     if (chosen.length >= limit || triedIds.has(id)) return;
     triedIds.add(id);
-    const item = evaluateTemplateCandidate(id, n, dancers, transform);
+    const pre = precheckTemplate(id, n, dancers, transform);
+    const item = pre && finishPrecheckCandidate(pre, dancers);
     if (!item) return;
     if (sameFormationPositions(item.option.dancers, dancers)) return;
     if (chosen.some((existing) => sameFormationPositions(existing.dancers, item.option.dancers))) {
@@ -1583,7 +1428,8 @@ export function rearrangeOptions(dancers: ReadonlyArray<FormationDancer>): Refit
     const rest: EvaluatedTemplateOption[] = [];
     for (const id of templateLibrary(n)) {
       if (triedIds.has(id)) continue;
-      const item = evaluateTemplateCandidate(id, n, dancers, transform);
+      const pre = precheckTemplate(id, n, dancers, transform);
+      const item = pre && finishPrecheckCandidate(pre, dancers);
       if (!item) continue;
       if (sameFormationPositions(item.option.dancers, dancers)) continue;
       rest.push(item);
