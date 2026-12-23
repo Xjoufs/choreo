@@ -12,7 +12,7 @@ import {
   rowStructureOf,
 } from "../src/cv/formationShape";
 import { matchTemplate } from "../src/cv/formationTemplates";
-import { referenceHeights } from "../src/cv/holdSegmentation";
+import { referenceHeights } from "../src/cv/groupLayout";
 import { withRegularShapes } from "../src/cv/identityAnalysis";
 import type { StageCalibration } from "../src/types";
 import { calibratedStageProjection } from "../src/utils/stageCoords";

@@ -8,7 +8,8 @@ import {
 } from "../src/cv/autoFormationAnalysis";
 import { regularizeFormation, rowStructureOf } from "../src/cv/formationShape";
 import type { IdentityLabel } from "../src/cv/identity";
-import { frameMotionOf, referenceHeights, relativeDepths, stableBoxHeightDepths } from "../src/cv/holdSegmentation";
+import { referenceHeights } from "../src/cv/groupLayout";
+import { frameMotionOf, relativeDepths, stableBoxHeightDepths } from "../src/cv/holdSegmentation";
 import { buildAnchoredAnalysisRun, withRegularShapes } from "../src/cv/identityAnalysis";
 import type { VideoDetectionResult } from "../src/native/videoDetection";
 import { normalizeReviewReasons } from "../src/services/storedAnalysisNormalization";

@@ -22,23 +22,25 @@ import { estimateGroundPlane, groundDepths, groundPosition, groundToStage, type 
 import { RELATIVE_ROW_GAP, ROW_ERROR_K, rowStructureOf, type RegularizeRowOptions } from "./formationShape";
 import {
   CROUCH_RATIO,
-  crouchedStandingHeight,
   DEPTH_WEIGHT,
+  crouchedDancers,
+  hasOrderSwap,
+  referenceHeights,
+  smoothFootPoints,
+  type ReferenceHeights,
+} from "./groupLayout";
+import {
+  crouchedStandingHeight,
   FRESH_HELD_SECONDS,
   HEIGHT_DEPTH_DISAGREE_LIMIT,
-  crouchedDancers,
   depthNormHeightOf,
   estimateFootDepthError,
   frameMotionOf,
-  hasOrderSwap,
   maxFreshHeldDancersFor,
-  referenceHeights,
   relativeDepths,
   segmentDancerDepthErrors,
-  smoothFootPoints,
   stableBoxHeightDepths,
   type FrameMotion,
-  type ReferenceHeights,
 } from "./holdSegmentation";
 import { GUESSED_IDENTITY_CONFIDENCE, IDENTITY_DOUBT_SHARE, OVERLAP_FOOT_THRESHOLD, foregroundOverlapOf, occludedDancers, overlappedDancers } from "./identityFrames";
 import {
