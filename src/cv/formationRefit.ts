@@ -8,7 +8,6 @@ import type { Formation, FormationDancer } from "../types/formation";
 import { getDepthLayerForStageY } from "../utils/depthUncertainty";
 import { regularizeFormation, rowCandidatesOf } from "./formationShape";
 import {
-  generateTemplate,
   hungarian,
   keepGapLabel,
   matchTemplate,
@@ -17,11 +16,16 @@ import {
   ORDER_DX,
   ORDER_DY,
   orderFlipped,
+  resolveTemplate,
   siblingTemplateId,
   SLOT_ALIGN_EPS,
+  slotRowGroups,
+  templateFamilyOf,
   templateInfo,
   templateLibrary,
   templateVariantLabel,
+  type ResolvedTemplate,
+  type TemplateFamily,
   type TemplatePoint,
 } from "./formationTemplates";
 
@@ -56,22 +60,6 @@ export interface RefitBatchResult {
   skippedFull: number;
 }
 
-export type TemplateFamily =
-  | "row"
-  | "column"
-  | "diagonal-l"
-  | "diagonal-r"
-  | "v"
-  | "inverted-v"
-  | "arc"
-  | "inverted-arc"
-  | "circle"
-  | "diamond"
-  | "triangle"
-  | "grid"
-  | "rows"
-  | "free";
-
 const STAGE_MIN = 0;
 const STAGE_MAX = 100;
 const STAGE_CENTER = 50;
@@ -88,82 +76,25 @@ const DEFAULT_FREE_STEP = 20;
 
 const FREE_LABEL = () => templateInfo("free")!.label;
 
-interface CachedTemplateMeta {
-  id: string;
-  family: TemplateFamily;
-  rows: number[];
-  rowsKey: string;
-  rowCount: number;
-  complexity: number;
-  label: string;
-  slots: TemplatePoint[];
-}
-
-const templateMetaCache = new Map<string, CachedTemplateMeta | null>();
-
-function getTemplateMeta(templateId: string, count: number): CachedTemplateMeta | null {
-  const cacheKey = `${templateId}@${count}`;
-  if (templateMetaCache.has(cacheKey)) {
-    return templateMetaCache.get(cacheKey)!;
-  }
-  const slots = generateTemplate(templateId, count);
-  const info = slots ? templateInfo(templateId, count) : null;
-  if (!slots || !info) {
-    templateMetaCache.set(cacheKey, null);
-    return null;
-  }
-  const meta: CachedTemplateMeta = {
-    id: templateId,
-    family: templateFamilyOf(templateId),
-    rows: info.rows,
-    rowsKey: info.rows.join("-"),
-    rowCount: info.rows.length,
-    complexity: info.complexity,
-    label: info.label,
-    slots,
-  };
-  templateMetaCache.set(cacheKey, meta);
-  return meta;
-}
-
 function isRowDescribedFamily(family: TemplateFamily): boolean {
   return family === "rows" || family === "grid" || family === "triangle";
 }
 
-function isRowTargetTemplate(meta: CachedTemplateMeta, targetCounts: ReadonlyArray<number>): boolean {
-  if (meta.rows.length !== targetCounts.length) return false;
-  for (let i = 0; i < targetCounts.length; i += 1) {
-    if (meta.rows[i] !== targetCounts[i]) return false;
-  }
-  if (meta.family === "rows" || meta.family === "grid" || meta.family === "triangle") return true;
-  if (targetCounts.length === 1 && meta.family === "row") return true;
-  if (targetCounts.every((c) => c === 1) && meta.family === "column") return true;
-  // 1-2-1 在模板库里单独归为 diamond-4（rowsPoints([1, 2, 1])）
-  if (meta.id === "diamond-4" && meta.rowsKey === "1-2-1") return true;
-  return false;
+function isRowTargetTemplate(template: ResolvedTemplate, targetCounts: ReadonlyArray<number>): boolean {
+  if (template.rows.join("-") !== targetCounts.join("-")) return false;
+  // 1-2-1 在模板库里单独归为 diamond-4；目标只剩一排或每排一人时就是一排、一列。
+  return isRowDescribedFamily(template.family) || template.family === "row" || template.family === "column" ||
+    template.id === "diamond-4";
 }
 
-/** 根据认出模板的吸附点 y（从前到后）计算删人后每排剩余人数（减到 0 的排移除）。 */
+/** 根据认出模板的吸附点计算删人后每排剩余人数（从前到后，减到 0 的排移除）。 */
 function remainingRowCountsAfterRemove(
   snappedPoints: ReadonlyArray<{ id: number; y: number }>,
   removedSet: ReadonlySet<number>,
 ): number[] {
-  const buckets = new Map<number, number[]>();
-  for (const p of snappedPoints) {
-    const key = Math.round(p.y * 10) / 10;
-    const list = buckets.get(key);
-    if (list) list.push(p.id);
-    else buckets.set(key, [p.id]);
-  }
-  const orderedRows = [...buckets.entries()]
-    .sort((a, b) => b[0] - a[0])
-    .map(([, ids]) => ids);
-  const nextCounts: number[] = [];
-  for (const ids of orderedRows) {
-    const rem = ids.filter((id) => !removedSet.has(id)).length;
-    if (rem > 0) nextCounts.push(rem);
-  }
-  return nextCounts;
+  return slotRowGroups(snappedPoints)
+    .map((row) => row.filter((index) => !removedSet.has(snappedPoints[index].id)).length)
+    .filter((count) => count > 0);
 }
 
 interface PreferredRowTarget {
@@ -181,24 +112,6 @@ const clampStage = (value: number): number => {
   const clamped = Math.min(STAGE_MAX, Math.max(STAGE_MIN, value));
   return round2(clamped);
 };
-
-/** 从模板编号提取「同一族」标识（斜线按方向分，弧/倒弧、V/倒V 分开，circle 与 circle-center 归为 circle）。 */
-export function templateFamilyOf(templateId: string): TemplateFamily {
-  if (templateId.startsWith("row-")) return "row";
-  if (templateId.startsWith("column-")) return "column";
-  if (templateId.startsWith("diagonal-l-")) return "diagonal-l";
-  if (templateId.startsWith("diagonal-r-")) return "diagonal-r";
-  if (templateId.startsWith("v-")) return "v";
-  if (templateId.startsWith("inverted-v-")) return "inverted-v";
-  if (templateId.startsWith("arc-")) return "arc";
-  if (templateId.startsWith("inverted-arc-")) return "inverted-arc";
-  if (templateId.startsWith("circle-center-") || templateId.startsWith("circle-")) return "circle";
-  if (templateId.startsWith("diamond-")) return "diamond";
-  if (templateId.startsWith("triangle-")) return "triangle";
-  if (templateId.startsWith("grid-")) return "grid";
-  if (templateId.startsWith("rows-")) return "rows";
-  return "free";
-}
 
 /** 按前后位置分排（与 rowStructureOf 同口径，返回每排的下标，从前排到后排）。 */
 export function splitDancerRows(dancers: ReadonlyArray<Pick<FormationDancer, "id" | "x" | "y">>): number[][] {
@@ -255,9 +168,9 @@ function frameTransformOf(
   let scaleX = 1;
   let scaleY = 1;
   if (recognizedTemplateId) {
-    const origSlots = generateTemplate(recognizedTemplateId, currentDancers.length);
-    if (origSlots && origSlots.length > 0) {
-      const orig = boundsOf(origSlots);
+    const template = resolveTemplate(recognizedTemplateId, currentDancers.length);
+    if (template) {
+      const orig = boundsOf(template.slots);
       const hasW = orig.width > 1e-6;
       const hasH = orig.height > 1e-6;
       if (hasW && hasH) {
@@ -650,12 +563,8 @@ function compareByMoveThenMeta(a: EvaluatedTemplateOption, b: EvaluatedTemplateO
   return a.option.key.localeCompare(b.option.key);
 }
 
-interface RootPrecheck {
-  id: string;
-  family: TemplateFamily;
-  rowCount: number;
-  complexity: number;
-  label: string;
+/** 一个候选模板摆到舞台上以后，不管顺序约束的最小总位移配对（总位移的下界）。 */
+interface RootPrecheck extends ResolvedTemplate {
   placedSlots: TemplatePoint[];
   rootAssign: number[];
   rootMove: number;
@@ -667,21 +576,11 @@ function precheckTemplate(
   kept: ReadonlyArray<FormationDancer>,
   transform: FrameTransform,
 ): RootPrecheck | null {
-  const meta = getTemplateMeta(templateId, targetCount);
-  if (!meta) return null;
-  const placedSlots = placeTemplateSlots(meta.slots, transform);
+  const template = resolveTemplate(templateId, targetCount);
+  if (!template) return null;
+  const placedSlots = placeTemplateSlots(template.slots, transform);
   const rootAssign = hungarian(buildCostMatrix(kept, placedSlots));
-  const rootMove = computeTotalMove(kept, placedSlots, rootAssign);
-  return {
-    id: templateId,
-    family: meta.family,
-    rowCount: meta.rowCount,
-    complexity: meta.complexity,
-    label: meta.label,
-    placedSlots,
-    rootAssign,
-    rootMove,
-  };
+  return { ...template, placedSlots, rootAssign, rootMove: computeTotalMove(kept, placedSlots, rootAssign) };
 }
 
 /** 按配对把人放到 pre 的槽位上，做成候选条上的一项。 */
@@ -702,7 +601,7 @@ function toTemplateOption(
       totalMove: round2(matched.totalMove),
     },
     family: pre.family,
-    rowCount: pre.rowCount,
+    rowCount: pre.rows.length,
     complexity: pre.complexity,
   };
 }
@@ -757,17 +656,8 @@ function selectNamedRefitOptions(
     if (pre.family === curFamily) samePre.push(pre);
     else otherPre.push(pre);
 
-    if (preferredRowTargets && preferredRowTargets.length > 0) {
-      const meta = getTemplateMeta(id, targetCount);
-      if (meta) {
-        for (const target of preferredRowTargets) {
-          if (isRowTargetTemplate(meta, target.counts)) {
-            preferredPre.push({ pre, tieRowIndex: target.tieRowIndex });
-            break;
-          }
-        }
-      }
-    }
+    const target = preferredRowTargets?.find(({ counts }) => isRowTargetTemplate(pre, counts));
+    if (target) preferredPre.push({ pre, tieRowIndex: target.tieRowIndex });
   }
 
   const isForbidden = (dancers: ReadonlyArray<Pick<FormationDancer, "x" | "y">>): boolean =>
@@ -816,8 +706,8 @@ function selectNamedRefitOptions(
   // 先按（rows 排数不变优先，再按无约束下界 rootMove）排序，仅在必要时才展开分支定界。
   samePre.sort((a, b) => {
     if (curFamily === "rows") {
-      const aKeep = a.rowCount === recognizedRowCount ? 0 : 1;
-      const bKeep = b.rowCount === recognizedRowCount ? 0 : 1;
+      const aKeep = a.rows.length === recognizedRowCount ? 0 : 1;
+      const bKeep = b.rows.length === recognizedRowCount ? 0 : 1;
       if (aKeep !== bKeep) return aKeep - bKeep;
     }
     return a.rootMove - b.rootMove || a.complexity - b.complexity || a.id.localeCompare(b.id);
@@ -830,7 +720,7 @@ function selectNamedRefitOptions(
 
   for (const pre of samePre) {
     if (preferredDefault && pre.id === preferredDefault.option.key) continue;
-    const isSameRowTier = curFamily === "rows" && pre.rowCount === recognizedRowCount;
+    const isSameRowTier = curFamily === "rows" && pre.rows.length === recognizedRowCount;
     if (
       sameDistinctLabels.size >= limit &&
       (!isSameRowTier || sameHasPreferredRow || preferredDefault !== null) &&

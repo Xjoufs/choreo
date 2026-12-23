@@ -157,9 +157,12 @@ function isTwoOneTwoCounts(counts: readonly number[] | undefined): boolean {
 
 /* ─── 模板编号 ─────────────────────────────────────────── */
 
+/** 「同一种队形」的口径：斜线按方向分，弧 / 倒弧、V / 倒 V 分开，圆中间有没有人都算圆形。 */
+export type TemplateFamily = "row" | "column" | "diagonal-l" | "diagonal-r" | "v" | "inverted-v" | "rows" | "triangle" | "grid"
+  | "diamond" | "arc" | "inverted-arc" | "circle" | "free";
+
 interface ParsedTemplate {
-  family: "row" | "column" | "diagonal-l" | "diagonal-r" | "v" | "inverted-v" | "rows" | "triangle" | "grid"
-    | "diamond" | "arc" | "inverted-arc" | "circle" | "circle-center" | "free";
+  family: TemplateFamily | "circle-center";
   counts?: number[];
   stagger?: "l" | "r";
   wide?: boolean;
@@ -196,6 +199,12 @@ function parseTemplateIdUnchecked(id: string): ParsedTemplate | null {
     };
   }
   return null;
+}
+
+/** 模板编号属于哪一种队形；不认识的编号算 "free"。 */
+export function templateFamilyOf(id: string): TemplateFamily {
+  const family = parseTemplateId(id)?.family ?? "free";
+  return family === "circle-center" ? "circle" : family;
 }
 
 function staggerShift(rowCount: number, side: "l" | "r"): number[] {
@@ -348,14 +357,18 @@ export function siblingTemplateId(id: string): string | undefined {
   return undefined;
 }
 
-/** 槽位按前后位置分排（从前到后每排几人）。 */
-function rowsOfPoints(points: TemplatePoint[]): number[] {
-  const levels = new Map<number, number>();
-  for (const point of points) {
-    const key = Math.round(point.y * 10) / 10;
-    levels.set(key, (levels.get(key) ?? 0) + 1);
-  }
-  return [...levels.entries()].sort((a, b) => b[0] - a[0]).map(([, count]) => count);
+/** 同一排的槽位前后相同，取一位小数当排的位置。 */
+const rowLevelOf = (point: { y: number }) => Math.round(point.y * 10) / 10;
+
+/** 站在模板槽位上的点按前后位置分排：每排是点的下标，从前排到后排。 */
+export function slotRowGroups(points: ReadonlyArray<{ y: number }>): number[][] {
+  const levels = new Map<number, number[]>();
+  points.forEach((point, index) => {
+    const row = levels.get(rowLevelOf(point));
+    if (row) row.push(index);
+    else levels.set(rowLevelOf(point), [index]);
+  });
+  return [...levels.entries()].sort((a, b) => b[0] - a[0]).map(([, row]) => row);
 }
 
 /** 模板的形状、中文名、每排人数、复杂度。编号不认识时返回 null。 */
@@ -367,7 +380,7 @@ export function templateInfo(id: string, count?: number): TemplateInfo | null {
     : (parsed.columns ?? 0) * (parsed.rowCount ?? 0));
   const points = generateTemplate(id, count ?? n);
   if (!points) return null;
-  const rows = rowsOfPoints(points);
+  const rows = slotRowGroups(points).map((row) => row.length);
   const info = (shape: TemplateShape, label: string, complexity: number): TemplateInfo => ({ id, shape, label, rows, complexity });
   switch (parsed.family) {
     case "row": return info("row", "一排", 0);
@@ -394,6 +407,27 @@ export function templateInfo(id: string, count?: number): TemplateInfo | null {
     }
     default: return null;
   }
+}
+
+/** 一个模板在给定人数下的全部信息。槽位是缓存里的同一份，只读。 */
+export interface ResolvedTemplate extends TemplateInfo {
+  family: TemplateFamily;
+  slots: ReadonlyArray<TemplatePoint>;
+}
+
+const resolvedCache = new Map<string, ResolvedTemplate | null>();
+
+/** 编号 + 人数 → 槽位、名字、排数、复杂度；编号不认识、人数对不上或自由队形时返回 null。编号要来自模板库或匹配结果（按编号缓存）。 */
+export function resolveTemplate(id: string, count: number): ResolvedTemplate | null {
+  const key = `${id}@${count}`;
+  let resolved = resolvedCache.get(key);
+  if (resolved === undefined) {
+    const slots = generateTemplate(id, count);
+    const info = slots && templateInfo(id, count);
+    resolved = slots && info ? { ...info, family: templateFamilyOf(id), slots } : null;
+    resolvedCache.set(key, resolved);
+  }
+  return resolved;
 }
 
 /**
@@ -718,13 +752,12 @@ interface Fit { sx: number; sy: number; cx: number; cy: number; k: number; tilt?
 /** 模板的排划分（B1）：每个槽位在第几排（从前排数起）、每排槽位的左右中心（相对 50）、相邻排的最小排距。 */
 interface SlotRows { rowOf: number[]; centreU: number[]; gap: number }
 
-function slotRowsOf(slots: TemplatePoint[]): SlotRows {
-  const levels = [...new Set(slots.map((slot) => Math.round(slot.y * 10) / 10))].sort((a, b) => b - a);
-  const rowOf = slots.map((slot) => levels.indexOf(Math.round(slot.y * 10) / 10));
-  const centreU = levels.map((_, row) => {
-    const us = slots.filter((_, j) => rowOf[j] === row).map((slot) => slot.x - 50);
-    return us.reduce((sum, value) => sum + value, 0) / us.length;
-  });
+function slotRowsOf(slots: ReadonlyArray<TemplatePoint>): SlotRows {
+  const groups = slotRowGroups(slots);
+  const rowOf = new Array<number>(slots.length).fill(0);
+  groups.forEach((group, row) => group.forEach((j) => { rowOf[j] = row; }));
+  const centreU = groups.map((group) => group.reduce((sum, j) => sum + (slots[j].x - 50), 0) / group.length);
+  const levels = groups.map((group) => rowLevelOf(slots[group[0]]));
   const gaps = levels.slice(1).map((level, i) => levels[i] - level);
   return { rowOf, centreU, gap: gaps.length > 0 ? Math.min(...gaps) : 0 };
 }
@@ -841,7 +874,7 @@ interface EvaluatedCandidate extends TemplateCandidateScore { assignment: number
 
 function evaluateTemplate(
   id: string,
-  slots: TemplatePoint[],
+  slots: ReadonlyArray<TemplatePoint>,
   px: number[], py: number[], w: number[], span: number,
   aspectRange: [number, number],
   aspectPenalty: number,
@@ -1075,9 +1108,8 @@ export function matchTemplate(points: ReadonlyArray<{ x: number; y: number }>, o
   const ids = options.templateIds ?? templateLibrary(n);
   const evaluated: EvaluatedCandidate[] = [];
   for (const id of ids) {
-    const slots = generateTemplate(id, n);
-    const info = slots ? templateInfo(id, n) : null;
-    if (!slots || !info || (options.rejectColumn && info.shape === "column")) continue;
+    const info = resolveTemplate(id, n);
+    if (!info || (options.rejectColumn && info.shape === "column")) continue;
     const multiRow = info.shape === "rows" || info.shape === "triangle" || info.shape === "grid";
     const rowsKey = info.rows.join("-");
     const prior = priorKeys.has(rowsKey) ? -ROW_PRIOR_BONUS : variantKeys.has(rowsKey) ? -ROW_VARIANT_BONUS : 0;
@@ -1094,12 +1126,12 @@ export function matchTemplate(points: ReadonlyArray<{ x: number; y: number }>, o
     const zigzagLike = info.shape === "rows" && (isTwoOneTwoCounts(info.rows) || /-(outer|inner)$/.test(id));
     const taperGrid = !rowLike ? [0] : zigzagLike ? TAPER_GRID_2_1_2 : info.shape === "grid" ? TAPER_GRID_GRID : TAPER_GRID;
     // B1：一排和多排类（多排、三角、方阵、菱形）每排可以整体倾斜；V 字、弧线、圆、斜线、一列不加。
-    const slotRows = rowLike || info.shape === "row" ? slotRowsOf(slots) : null;
+    const slotRows = rowLike || info.shape === "row" ? slotRowsOf(info.slots) : null;
     const flat = options.flatDepth === true && FLAT_REJECT_SHAPES.has(info.shape);
     const rowGapMin = !multiRow || !(options.minRowGap! > 0) || priorKeys.has(rowsKey) ? 0
       : variantKeys.has(rowsKey) && !options.primarySingleRow ? VARIANT_ROW_GAP_SHARE * options.minRowGap! : options.minRowGap! * (options.primarySingleRow ? 1.6 : 1);
     const judgedRowSupport = info.rows.some((count) => count >= 3);
-    evaluated.push(evaluateTemplate(id, slots, px, py, w, span, range, aspectPenalty, info.complexity, prior,
+    evaluated.push(evaluateTemplate(id, info.slots, px, py, w, span, range, aspectPenalty, info.complexity, prior,
       options.sameRowDepthLimit ?? Number.POSITIVE_INFINITY, taperGrid, slotRows, excluded, lenientDepth, { flat, rowGapMin,
         candidateDepthRescue: options.measuredGapRescue && multiRow && judgedRowSupport,
         singleRowDeadband: options.candidateDepthRescue && options.primarySingleRow && options.flatDepth && info.shape === "row"
@@ -1112,7 +1144,7 @@ export function matchTemplate(points: ReadonlyArray<{ x: number; y: number }>, o
   if (!best) return { ...none, ranking };
   // B1 / B3（见 lenientDepthJudgment）：前后来自深度、排结构就是分排器的主结构或备选结构时，判像不像用 judgedRms；
   // B3 开关打开时门槛再放到 TAU_RMS_ROW_CONFIRMED。否则和派活单 A 一样。
-  const bestRows = templateInfo(best.templateId, n)?.rows.join("-");
+  const bestRows = resolveTemplate(best.templateId, n)?.rows.join("-");
   const rowConfirmed = bestRows !== undefined && (priorKeys.has(bestRows) || variantKeys.has(bestRows));
   const lenient = lenientDepth && rowConfirmed;
   const tauRms = RELAX_TAU_FOR_CONFIRMED_ROWS && lenient ? TAU_RMS_ROW_CONFIRMED : TAU_RMS;

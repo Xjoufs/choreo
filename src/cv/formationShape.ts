@@ -16,7 +16,7 @@
 
 import type { Formation, FormationDancer, FormationShape } from "../types/formation";
 import {
-  describeRowCounts, LEGACY_TWO_ONE_TWO_LABEL, matchTemplate, snapToTemplate, templateInfo, TWO_ONE_TWO_LABEL,
+  describeRowCounts, LEGACY_TWO_ONE_TWO_LABEL, matchTemplate, snapToTemplate, templateFamilyOf, templateInfo, TWO_ONE_TWO_LABEL,
 } from "./formationTemplates";
 
 export type { FormationShape } from "../types/formation";
@@ -733,7 +733,7 @@ export function regularizeFormation<T extends ShapePoint>(
       const width = Math.max(...coords.map((p) => p.x)) - Math.min(...coords.map((p) => p.x));
       // 首尾两个测量位置各留一次脚点测深误差；换算成队形宽度占比，仍须先通过原有 RMS 和单人最大误差门限。
       const noiseBudget = 2 * noise * DEPTH_TO_STAGE / Math.max(1, width);
-      if (rescued.confident && (rescued.templateId.startsWith("row-") || rescued.judgedRms <= 0.02 + noiseBudget)) match = rescued;
+      if (rescued.confident && (templateFamilyOf(rescued.templateId) === "row" || rescued.judgedRms <= 0.02 + noiseBudget)) match = rescued;
     }
   }
   if (!match.confident) return free(points);
