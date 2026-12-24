@@ -55,6 +55,30 @@ test('a transition-only review requirement remains visible and can be confirmed 
   assert.equal(h.state.formationTransitions[0].needsReview, true);
 });
 
+// 2026-12-24 盲审第三轮 1.20：句子写「1、6 号…站位可能偏」，队形图上只有 1 号有橙色虚线圈。
+// 句子点到的人和「前后位置没把握」的人画同一个圈；只加在显示上，存着的队形不动；确认以后跟着句子一起没了。
+test('the dancers the hint names get the same ring on the stage as the ones marked depth-uncertain', () => {
+  const state = project();
+  const dancers = [1, 2, 6].map((id) => ({ id, x: id * 10, y: 50, name: String(id), ...(id === 1 ? { depthUncertain: true } : {}) }));
+  state.choreography.formations = state.choreography.formations.map((formation, index) => index === 1
+    ? { ...formation, dancers, needsReview: true, reviewReasons: [{ kind: 'posture', dancerIds: [1, 6] }] }
+    : { ...formation, dancers: dancers.map(({ depthUncertain, ...dancer }) => dancer) });
+  state.formationTransitions = [];
+  const { h, render, select } = reviewHarness(state);
+  select('f1');
+  const ringed = () => find(render(), node => node.type === 'FormationReviewSequence').props.formations
+    .map(formation => formation.dancers.filter(dancer => dancer.depthUncertain).map(dancer => dancer.id));
+
+  assert.match(text(render()), /1、6 号当时在画面里明显变矮/);
+  assert.match(text(render()), /橙色虚线圈＝位置没把握/);
+  assert.deepEqual(ringed(), [[], [1, 6]], 'both named dancers are ringed; the other formation is untouched');
+  assert.deepEqual(h.state.choreography.formations[1].dancers.map(dancer => Boolean(dancer.depthUncertain)), [true, false, false], 'the stored formation is not changed');
+
+  find(render(), node => node.props?.accessibilityLabel === '队形正确').props.onPress();
+  select('f1');
+  assert.deepEqual(ringed(), [[], [1]], 'once confirmed the sentence is gone and so are the rings it brought');
+});
+
 // 2026-12-24 盲审第三轮（2.3、4.4、3.12）：标题写「5 个队形、1 段过渡」，下一行又写「6 段过渡需要你确认」；
 // 只差过渡的卡上徽标写「待确认」，正下面却写「队形已确认」。
 test('the review page gives one count only, and the badge says which thing is waiting', () => {

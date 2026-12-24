@@ -5,7 +5,7 @@ import test from "node:test";
 import { dancerAtPoint, formationsForView, trajectoryRuns } from "../src/cv/viewOptions";
 import { generateTemplate, matchTemplate, templateInfo } from "../src/cv/formationTemplates";
 import { withShapeOfDancers } from "../src/cv/formationShape";
-import { describeReviewReason } from "../src/components/workflow/reviewReasonText";
+import { describeReviewReason, positionDoubtDancerIds } from "../src/components/workflow/reviewReasonText";
 import { choreographyReducer, initialChoreographyState } from "../src/state/ChoreographyContext";
 import { applyDancerColor } from "../src/utils/dancerAppearance";
 import type { Formation } from "../src/types/formation";
@@ -90,4 +90,20 @@ test("改到能认出标准队形后「形状待确认」原因去掉；导入�
   assert.equal(generateTemplate("row-100000000", 5), null);
   assert.equal(generateTemplate("grid-100000x100000", 5), null);
   assert.equal(templateInfo("row-100000000"), null);
+});
+
+// 2026-12-24 盲审第三轮 1.20：句子点到谁，队形图上就给谁画圈。选哪一条原因要和句子一致。
+test("the dancers ringed for a position-doubt hint are the ones the sentence is about", () => {
+  assert.deepEqual(positionDoubtDancerIds(undefined), []);
+  assert.deepEqual(positionDoubtDancerIds([{ kind: "posture", dancerIds: [6, 1, 6] }]), [6, 1]);
+  assert.match(describeReviewReason([{ kind: "posture", dancerIds: [6, 1, 6] }]) ?? "", /^1、6 号/);
+  // 三个人以上句子只说「多名舞者」，图上照样一个个圈出来。
+  assert.deepEqual(positionDoubtDancerIds([{ kind: "posture", dancerIds: [1, 2, 3] }]), [1, 2, 3]);
+  assert.match(describeReviewReason([{ kind: "posture", dancerIds: [1, 2, 3] }]) ?? "", /^多名舞者/);
+  // 被挡住排在变矮前面；有人整段被挡时句子只说那几位。
+  assert.deepEqual(positionDoubtDancerIds([{ kind: "posture", dancerIds: [2] }, { kind: "occluded", dancerIds: [4, 5] }]), [4, 5]);
+  assert.deepEqual(positionDoubtDancerIds([{ kind: "occluded", dancerIds: [4, 5], wholeDancerIds: [5] }]), [5]);
+  assert.match(describeReviewReason([{ kind: "occluded", dancerIds: [4, 5], wholeDancerIds: [5] }]) ?? "", /^5 号一直被挡住/);
+  // 编号改过时句子说的是编号，不是站位：不画圈。
+  assert.deepEqual(positionDoubtDancerIds([{ kind: "renumbered", dancerIds: [3] }, { kind: "posture", dancerIds: [1] }]), []);
 });

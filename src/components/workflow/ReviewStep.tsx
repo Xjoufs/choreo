@@ -7,7 +7,7 @@ import { buildFormationTimeline, stageAtTime, timelineDuration, type TimelineBlo
 import { describeIdentityCoverage, describeStagePositions } from "../../text/identityText";
 import { describePlayheadAway } from "../../text/stageMomentText";
 import { identityDoubtEvents, identityDoubts, nextConfirmationTime } from "../../cv/runCorrections";
-import { describeReviewReason } from "./reviewReasonText";
+import { describeReviewReason, positionDoubtDancerIds } from "./reviewReasonText";
 import { useDancerReference } from "../../hooks/useDancerReference";
 import { formationsForView, useProjectViewFlag } from "../../hooks/useProjectViewFlag";
 import { useChoreography } from "../../state/useChoreography";
@@ -294,6 +294,17 @@ export default function ReviewStep({
   const selectedItem = sequence.find((item) => item.id === selectedItemId) ??
     sequence.find((item) => item.id === preferredItemId) ?? sequence[0] ?? null;
   const selectedFormation = formationForItem(selectedItem);
+  // 那句「N 号…站位可能偏 / 被挡住」点到的人，队形图上也画橙色虚线圈，和「前后位置没把握」的人同一个记号：
+  // 都是「这个人的位置没把握，重点看」。只加在显示用的这一份上，存着的队形不动；确认以后句子没了，这些圈也没了。
+  const stageFormations = useMemo(() => formations.map((formation) => {
+    if (formation.needsReview !== true) return formation;
+    const doubted = positionDoubtDancerIds(formation.reviewReasons);
+    if (doubted.length === 0) return formation;
+    return { ...formation, dancers: formation.dancers.map((dancer) =>
+      doubted.includes(dancer.id) && !dancer.depthUncertain && !dancer.unidentified ? { ...dancer, depthUncertain: true } : dancer) };
+  }), [formations]);
+  const selectedHasRing = Boolean(selectedFormation && stageFormations
+    .find((formation) => formation.formationId === selectedFormation.formationId)?.dancers.some((dancer) => dancer.depthUncertain));
   /** 选中队形存着的那一份（不随「原始站位」开关换站位）。 */
   const selectedStored = selectedFormation
     ? storedFormations.find((formation) => formation.formationId === selectedFormation.formationId) ?? null : null;
@@ -728,7 +739,7 @@ export default function ReviewStep({
   );
   const stageView = (
     <FormationReviewSequence
-      formations={formations}
+      formations={stageFormations}
       transitions={NO_TRANSITION_CARDS}
       videoDuration={videoDuration}
       selectedItemId={selectedItemId}
@@ -831,8 +842,8 @@ export default function ReviewStep({
               <Text numberOfLines={1} style={styles.captionName}>
                 {selectedIndex + 1}/{sequence.length} · {displayFormationName(selectedFormation.name, selectedIndex + 1)}
               </Text>
-              {!phone && selectedFormation.dancers.some((dancer) => dancer.depthUncertain) ? (
-                <Text numberOfLines={1} style={styles.captionLegend}>{tx("橙色虚线圈＝前后位置没把握")}</Text>
+              {!phone && selectedHasRing ? (
+                <Text numberOfLines={1} style={styles.captionLegend}>{tx("橙色虚线圈＝位置没把握")}</Text>
               ) : null}
               <Text style={styles.captionTime}>{formatTime(selectedItem?.time ?? 0)}</Text>
               {noVideoProject ? null : <View style={[styles.statePill, isPending(selectedFormation) ? styles.statePending : styles.stateDone]}>
@@ -848,8 +859,8 @@ export default function ReviewStep({
             </View>
           ) : null}
           {/* 手机上图例不挤在标题行里（以前把队形名挤成「队形 2 · …」），单独一行。 */}
-          {phone && selectedFormation?.dancers.some((dancer) => dancer.depthUncertain) ? (
-            <Text numberOfLines={1} style={styles.captionLegend}>{tx("橙色虚线圈＝前后位置没把握")}</Text>
+          {phone && selectedHasRing ? (
+            <Text numberOfLines={1} style={styles.captionLegend}>{tx("橙色虚线圈＝位置没把握")}</Text>
           ) : null}
           {phone ? null : viewSwitch}
           {/* 为什么待确认（被挡住、蹲下弯腰）：一行，确认后不再显示（设计稿 R-01、R-02）。 */}

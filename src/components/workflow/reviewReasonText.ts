@@ -15,6 +15,24 @@ function whoText(ids: number[]): string | null {
   return sorted.length === 2 ? tx("{0}、{1}", sorted[0], sorted[1]) : String(sorted[0]);
 }
 
+/**
+ * describeReviewReason 那句话说的是「站位没把握」时，句子指的是哪几位（被挡住、明显变矮）。
+ * 检查页在队形图上给这些人画上和「前后位置没把握」同一个橙色虚线圈：以前句子点了「1、6 号」，图上只有 1 号有圈
+ *（圈只看舞者自己的 depthUncertain），用户对不上（2026-12-24 盲审第三轮 1.20）。
+ * 选哪一条原因和 describeReviewReason 一致：编号改过排最前，那时句子说的是编号，不画圈。
+ */
+export function positionDoubtDancerIds(reasons: FormationReviewReason[] | undefined): number[] {
+  if (!reasons || reasons.length === 0) return [];
+  if (reasons.some((reason) => reason.kind === "renumbered")) return [];
+  const occluded = reasons.find((reason) => reason.kind === "occluded" && reason.dancerIds.length > 0);
+  if (occluded) {
+    const wholeIds = occluded.wholeDancerIds ?? (occluded.whole ? occluded.dancerIds : []);
+    return [...new Set(wholeIds.length > 0 ? wholeIds : occluded.dancerIds)];
+  }
+  const posture = reasons.find((reason) => reason.kind === "posture" && reason.dancerIds.length > 0);
+  return posture ? [...new Set(posture.dancerIds)] : [];
+}
+
 /** 原因里的 `wholeDancerIds` 是整段找不到没被挡时刻、站位只能用原始检测估计的人（审查 C-12，后端标记）。 */
 export function describeReviewReason(reasons: FormationReviewReason[] | undefined): string | null {
   if (!reasons || reasons.length === 0) return null;
