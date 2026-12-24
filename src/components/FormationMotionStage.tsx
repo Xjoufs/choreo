@@ -19,6 +19,7 @@ import { dancerAtPoint, trajectoryRuns } from "../cv/viewOptions";
 import FormationStageBackdrop from "./FormationStageBackdrop";
 import { useReducedMotion } from "./motion/useReducedMotion";
 import { tx } from "../i18n/tx";
+import { pressPoint } from "../utils/pressPoint";
 
 /** 没认出来、沿用上次位置的人画成半透明（舞台、小图、图例共用）。 */
 const LOST_OPACITY = 0.45;
@@ -186,8 +187,10 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
             <Pressable accessibilityRole="button" accessibilityLabel={tx("点舞台上的人只看他的走位线")}
               style={StyleSheet.absoluteFill}
               onPress={(event) => {
-                const x = (event.nativeEvent.locationX / side) * 100;
-                const y = (event.nativeEvent.locationY / side) * 100;
+                const point = pressPoint(event);
+                if (!point || !(side > 0)) return;
+                const x = (point.x / side) * 100;
+                const y = (point.y / side) * 100;
                 // "?"位不能"只看他的走位"：没有编号，也没有走位线。
                 const hit = dancerAtPoint(moment.dancers.filter((dancer) => !dancer.unidentified), x, y, side, DOT_RADIUS_RATIO * 100);
                 // 点谁就只看谁（别人调淡，所以站定时也看得出选中了谁）；再点他或点空白恢复。

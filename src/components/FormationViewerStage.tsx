@@ -9,6 +9,7 @@ import FormationStageBackdrop from "./FormationStageBackdrop";
 import { tx } from "../i18n/tx";
 import { unidentifiedHitAt } from "../cv/viewOptions";
 import { viewerMarkerScale } from "./stageMarks";
+import { pressPoint } from "../utils/pressPoint";
 
 interface FormationViewerStageProps {
   dancers: FormationDancer[];
@@ -33,7 +34,8 @@ export default function FormationViewerStage({ dancers, highlightIds, side = 0, 
   const labels = !compact && (side === 0 || side >= LABEL_MIN_SIDE);
   const unknown = onPressUnidentified ? dancers.filter((dancer) => dancer.unidentified) : [];
   const handlePress = (event: GestureResponderEvent) => {
-    if (onPressUnidentified && unidentifiedHitAt(unknown, event.nativeEvent.locationX, event.nativeEvent.locationY, side, STAGE_INSET)) onPressUnidentified();
+    const point = pressPoint(event);
+    if (onPressUnidentified && point && unidentifiedHitAt(unknown, point.x, point.y, side, STAGE_INSET)) onPressUnidentified();
   };
   const stage = (
     <View style={[styles.wrapper, compact && styles.compact]}>
