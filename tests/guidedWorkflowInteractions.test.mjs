@@ -1098,9 +1098,11 @@ test("a failed change of dancer count after confirming goes back to the number f
 });
 
 // 审查 41-1a 建议 3：找完人、等填人数时离开，找人的结果（只在内存里）就白做了：这一步也算识别进行中。
+// 2026-12-24：「识别进行中」改看作品里记着的请求号（识别 hook 从开始到结束一直留着它，等人数时也在；
+// 真 hook 的这一段见 recognitionStepFlow.test.mjs），不再由页面按「在不在等人数」单独判断。
 test("waiting for the dancer count counts as recognition in progress", () => {
   const request = { initial: 5, max: 15, submit() {}, cancel() {} };
-  const h = harness(manualProject(), { analysis: { status: "idle", peopleRequest: request } });
+  const h = harness({ ...manualProject(), activeAnalysisRequestId: "run-1" }, { analysis: { status: "idle", peopleRequest: request } });
   const screen = h.load("src/screens/GuidedProjectEditor.tsx").default;
   h.render(screen);
   h.render(screen);

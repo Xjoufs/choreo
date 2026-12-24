@@ -428,6 +428,9 @@ test("analysis page shows three phases instead of placeholder metrics", () => {
   assert.equal(analysisPhases("detecting").map((phase) => phase.state).join(","), "active,todo,todo");
   assert.equal(analysisPhases("preparing").map((phase) => phase.state).join(","), "done,active,todo");
   assert.equal(analysisPhases("identifying").map((phase) => phase.state).join(","), "done,done,active");
+  // 2026-12-24：人找完了、在等用户回答（没有阶段）时，这一页还在后面：第 1 段是完成的，不画回「逐帧找人」。
+  assert.equal(analysisPhases(null, true).map((phase) => phase.state).join(","), "done,active,todo");
+  assert.equal(analysisPhases(null).map((phase) => phase.state).join(","), "active,todo,todo");
   assert.equal(describeAnalysisProgress("detecting", null), "正在逐帧找人…");
   assert.equal(describeAnalysisProgress("detecting", 0.426), "正在逐帧找人 43%");
   assert.match(cancelAnalysisMessage("detecting", 0.5), /50%/);

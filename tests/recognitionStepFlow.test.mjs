@@ -1,0 +1,272 @@
+// 步骤条和页面在一次识别里只往前走（2026-12 盲审 2.10 / 3.7 / 4.1）：
+// 逐帧找人做完问「几位舞者？」、点名、点名之间的提示都属于第 2 步「识别」，页面不退回「准备舞蹈视频」。
+// 这里跑真实的页面、真实的 useAutoFormationAnalysis 和 reducer，原生检测用替身。
+import assert from "node:assert/strict";
+import test from "node:test";
+import { harness } from "./support/guidedWorkflowHarness.mjs";
+
+const LANES = [300, 700, 1100, 1500];
+const VIDEO = { uri: "file:///dance.mov", duration: 45 };
+
+/** 假的原生检测：4 个人各站一道。hold：检测挂着，直到测试调用 release()。 */
+function fakeDetectionNative({ duration = 45, hold = false } = {}) {
+  const width = 3 + 3 * 136;
+  const words = new Uint16Array(width * LANES.length);
+  LANES.forEach((_x, person) => {
+    words.set([1, 1, 1], person * width);
+    for (let region = 0; region < 3; region += 1) {
+      words[person * width + 3 + region * 136 + 8 + person * 20 + region] = 52428;
+      words[person * width + 3 + region * 136 + person] = 13107;
+    }
+  });
+  const frames = [];
+  for (let step = 0; step < duration * 10; step += 1) {
+    frames.push({ t: step / 10, d: LANES.map((x, person) => [x - 60, 300, x + 60, 700, 0.9, x, 700, person]) });
+  }
+  const response = {
+    engine: "coreml", platform: "ios", model: "pose-960-coreml", detectionFps: 10, durationSeconds: duration,
+    imageSize: { width: 1920, height: 1080 }, frames,
+    descriptors: Buffer.from(new Uint8Array(words.buffer)).toString("base64"), descriptorRowWidth: width,
+  };
+  const native = {
+    release: null,
+    detectVideo: () => hold ? new Promise((resolve) => { native.release = () => resolve(response); }) : Promise.resolve(response),
+    extractVideoFrame: async ({ time }) => ({ uri: `file:///anchor-${time}.jpg`, timestamp: time, imageSize: { width: 1920, height: 1080 } }),
+    getDetectionProgress: () => ({ processed: 5, expected: 10, running: true }),
+    cancelDetection() {}, setIdleTimerDisabled() {},
+  };
+  return native;
+}
+
+function find(node, predicate) {
+  if (!node || typeof node !== "object") return null;
+  if (predicate(node)) return node;
+  return [node.props?.children].flat(Infinity).map((child) => find(child, predicate)).find(Boolean) ?? null;
+}
+const labelled = (tree, label) => find(tree, (node) => node.props?.accessibilityLabel === label);
+
+/** 真实的页面套真实的识别 hook。 */
+function openProject(native, state) {
+  const holder = {};
+  const base = harness().state;
+  const h = harness(state ?? { ...base, videoStatus: "loaded", videoInfo: VIDEO }, {
+    platform: "ios",
+    // 每次渲染都给同一组函数，页面的焦点 effect 才不会跟着重跑。
+    projectActions: { confirmProjectChange: async () => true, cancelPendingImport() {}, cancelPendingProjectChange() {} },
+    stubs: {
+      "expo-modules-core": { requireNativeModule: () => native },
+      useAutoFormationAnalysis: { get useAutoFormationAnalysis() { return holder.hook; } },
+    },
+  });
+  holder.hook = h.load("src/hooks/useAutoFormationAnalysis.ts").useAutoFormationAnalysis;
+  const screen = h.load("src/screens/GuidedProjectEditor.tsx").default;
+  /** 页面现在的样子：步骤条亮哪一步、主体是哪一页。 */
+  const look = () => {
+    const tree = h.render(screen);
+    const body = ["VideoStep", "AnalysisStep", "ReviewStep"].filter((type) => find(tree, (node) => node.type === type));
+    return { tree, step: find(tree, (node) => node.type === "WorkflowProgress")?.props.phase ?? null, body: body.join("+"),
+      video: find(tree, (node) => node.type === "VideoStep"), analysis: find(tree, (node) => node.type === "AnalysisStep") };
+  };
+  const until = async (probe, what) => {
+    for (let i = 0; i < 600; i += 1) {
+      const value = probe(look());
+      if (value) return value;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    assert.fail(`never happened: ${what}`);
+  };
+  return { h, look, until };
+}
+
+/** 把眼前这一次点名点完（第一次是自动编好的，直接确认）。 */
+async function nameOnce(page, index) {
+  const video = await page.until((now) => now.video?.props.anchorNaming?.anchorIndex === index && now.video, `naming ${index + 1}`);
+  if (!video.props.anchorNaming.autoNumbered) {
+    for (const x of LANES) page.look().video.props.onPlaceNaming({ x: x / 1920, y: 500 / 1080 });
+  }
+  const seen = page.look();
+  seen.video.props.onConfirmNamings();
+  return seen;
+}
+
+test("第一次识别：找完人问人数、点名，步骤条一直停在「识别」，页面不变回「准备舞蹈视频」", async () => {
+  const native = fakeDetectionNative({ hold: true });
+  const page = openProject(native);
+  const start = page.look();
+  assert.deepEqual([start.step, start.body], ["video", "VideoStep"], "a new project starts on step 1");
+  start.video.props.onStartAnalysis();
+  const steps = [];
+  const note = (now) => { steps.push(now.step); return now; };
+
+  const finding = note(await page.until((now) => now.analysis?.props.stage === "detecting" && now, "frame-by-frame detection"));
+  assert.deepEqual([finding.step, finding.body], ["analysis", "AnalysisStep"]);
+
+  native.release();
+  // 找完人：弹出「几位舞者？」（人数已填好，按钮写「开始点名」）。
+  const asking = note(await page.until((now) => labelled(now.tree, "开始点名") && now, "the dancer-count sheet"));
+  assert.equal(asking.step, "analysis", "asking how many dancers is part of step 2");
+  assert.equal(asking.body, "AnalysisStep", "the page behind the sheet is still the recognition page, not 准备舞蹈视频 with 开始识别");
+  assert.equal(asking.analysis.props.detected, true, "the recognition page knows finding people is done");
+  // 找人的结果只在内存里：这时离开要先问（审查 41-1a 建议 3），根布局收到外部 .dance 时也据此先问。
+  assert.equal(page.h.load("src/state/analysisBusy.ts").isAnalysisBusy(), true, "waiting for the count is recognition in progress");
+
+  // 卡片露出来的那一次渲染里数字还没填进去（effect 在渲染之后才跑）：按钮要取下一次渲染的。
+  labelled(page.look().tree, "开始点名").props.onPress();
+  for (const index of [0, 1, 2]) {
+    const naming = note(await nameOnce(page, index));
+    assert.equal(naming.step, "analysis", `naming ${index + 1} is part of step 2`);
+    assert.equal(naming.body, "VideoStep", "the naming panel is shown on the video component");
+  }
+  // 点完名直接出结果：第一次识别的结果就是作品，页面到「检查」。
+  const done = note(await page.until((now) => page.h.state.choreography.formations.length > 0 && now, "the result"));
+  assert.equal(done.body, "ReviewStep");
+  assert.equal(page.h.state.activeAnalysisRequestId, null);
+  page.look();
+  assert.equal(page.h.load("src/state/analysisBusy.ts").isAnalysisBusy(), false, "with the result there, nothing is in progress");
+  assert.equal(steps.includes("video"), false, `steps only move forward: ${steps.join(" → ")}`);
+});
+
+test("每一次渲染都看：从点「开始识别」到出结果，步骤条没有一刻回到「视频」", async () => {
+  const page = openProject(fakeDetectionNative());
+  page.look().video.props.onStartAnalysis();
+  const seen = [];
+  const watch = (now) => { seen.push(`${now.step}/${now.body}`); return now; };
+  await page.until((now) => watch(now) && labelled(now.tree, "开始点名"), "the dancer-count sheet");
+  labelled(watch(page.look()).tree, "开始点名").props.onPress();
+  for (const index of [0, 1, 2]) {
+    const video = await page.until((now) => watch(now) && now.video?.props.anchorNaming?.anchorIndex === index && now.video, `naming ${index + 1}`);
+    if (!video.props.anchorNaming.autoNumbered) {
+      for (const x of LANES) watch(page.look()).video.props.onPlaceNaming({ x: x / 1920, y: 500 / 1080 });
+    }
+    watch(page.look()).video.props.onConfirmNamings();
+  }
+  await page.until((now) => watch(now) && page.h.state.choreography.formations.length > 0, "the result");
+  const backwards = seen.filter((entry) => entry.startsWith("video/"));
+  assert.deepEqual(backwards, [], `the page went back: ${[...new Set(seen)].join(" → ")}`);
+  assert.ok(seen.includes("analysis/AnalysisStep") && seen.includes("analysis/VideoStep"), "it passed through waiting and naming");
+});
+
+test("在「几位舞者？」上点取消是真的取消：回到第 1 步，可以重新开始", async () => {
+  const page = openProject(fakeDetectionNative());
+  page.look().video.props.onStartAnalysis();
+  const asking = await page.until((now) => labelled(now.tree, "开始点名") && now, "the dancer-count sheet");
+  assert.equal(asking.step, "analysis");
+  labelled(asking.tree, "取消").props.onPress();
+  const after = await page.until((now) => page.h.state.activeAnalysisRequestId === null && now, "the run to be cancelled");
+  assert.deepEqual([after.step, after.body], ["video", "VideoStep"]);
+  assert.equal(labelled(after.tree, "开始点名"), null, "the sheet is gone");
+});
+
+test("第一次识别时从人数卡去标地面：借视频页标，步骤条仍是「识别」，标完卡片回来", async () => {
+  const page = openProject(fakeDetectionNative());
+  page.look().video.props.onStartAnalysis();
+  const asking = await page.until((now) => labelled(now.tree, "标一下舞台地面") && now, "the floor entry in the sheet");
+  labelled(asking.tree, "标一下舞台地面").props.onPress();
+  const marking = page.look();
+  assert.deepEqual([marking.step, marking.body], ["analysis", "VideoStep"]);
+  assert.equal(marking.video.props.calibrationMode, true);
+  assert.equal(labelled(marking.tree, "开始点名"), null, "the sheet steps aside while marking");
+  marking.video.props.onToggleCalibration();
+  const back = page.look();
+  assert.deepEqual([back.step, back.body], ["analysis", "AnalysisStep"]);
+  assert.ok(labelled(back.tree, "开始点名"), "the sheet is back");
+  labelled(back.tree, "取消").props.onPress();
+});
+
+test("已有队形的项目重新识别：找完人问人数时不跳到检查页，也不把标地面塞进人数卡", async () => {
+  const base = harness().state;
+  const state = { ...base, videoStatus: "loaded", videoInfo: VIDEO, choreography: { ...base.choreography, formations: [{
+    formationId: "manual-1", name: "Manual", videoTime: 2, dancers: [{ id: 1, name: "One", x: 20, y: 80 }],
+    isAIGenerated: false, isManuallyEdited: true,
+  }] } };
+  const page = openProject(fakeDetectionNative(), state);
+  const review = page.look();
+  assert.deepEqual([review.step, review.body], ["review", "ReviewStep"]);
+  find(review.tree, (node) => node.type === "ReviewStep").props.onPrepareVideo();
+  const prepare = page.look();
+  assert.equal(prepare.body, "VideoStep");
+  assert.equal(prepare.step, "review", "a project that already has formations is not shown as if it were at step 1");
+  prepare.video.props.onStartAnalysis();
+  const asking = await page.until((now) => labelled(now.tree, "开始点名") && now, "the dancer-count sheet");
+  assert.deepEqual([asking.step, asking.body], ["analysis", "AnalysisStep"], "not the review page with a sheet on top");
+  assert.equal(labelled(asking.tree, "标一下舞台地面"), null, "marking the floor from the sheet is for a first recognition only");
+  labelled(asking.tree, "取消").props.onPress();
+  const after = await page.until((now) => page.h.state.activeAnalysisRequestId === null && now, "the run to be cancelled");
+  assert.deepEqual([after.step, after.body], ["review", "ReviewStep"], "cancelling goes back to the formations that were there");
+  assert.equal(page.h.state.choreography.formations[0].formationId, "manual-1");
+});
+
+// 点完一轮、核对出「还不够」时弹系统框问要不要再补点：这时没有点名页也没有在算，页面以前会掉回视频页。
+test("点完一轮问「建议再补点」时，提示框后面仍是识别这一步", async () => {
+  const FRAMES = 10;
+  const calls = { final: false };
+  const boxes = [{ det: 0, bbox: [100, 100, 200, 400] }, { det: 1, bbox: [400, 100, 500, 400] }];
+  /** 身份阶段的替身：10 帧里只有前 4 帧两个人都有编号（覆盖 40%，会建议再补点）。 */
+  const identity = {
+    __esModule: true,
+    ANCHOR_MIN_GAP_S: 20, DEFAULT_TRACKING_MODE: "auto", PRECHECK_MIN_PAIRS: 4,
+    prepareIdentityVideo: (_frames, _size, options) => ({ colour: options?.colourCues !== false, frameCount: FRAMES,
+      pts: Array.from({ length: FRAMES }, (_, i) => i * 20), frameStart: new Int32Array(FRAMES + 1),
+      bbox: new Float32Array(0), detRawIndex: new Int32Array(0), medianHeight: 300 }),
+    selectAnchorTimes: () => [5, 30, 60],
+    anchorCandidateTimes: () => [5, 30, 60, 90, 120, 150],
+    anchorBoxesAt: (_video, time) => ({ pts: time, pos: Math.round(time / 20), boxes }),
+    identityPrecheck: () => ({ C: 0, U: 0, X: 0, S: null, comparablePairs: 0 }),
+    runIdentityAsync: async (_video, _people, clicks) => ({
+      labels: calls.final ? [] : Array.from({ length: 4 }, (_, pos) => [1, 2].map((dancer) => ({ pos, det: dancer - 1, dancer, source: "hard" }))).flat(),
+      anchorFrameTimes: clicks.map((click) => click.pts), usableClicks: clicks.map(() => 2), cuts: 0, conflictEvents: [] }),
+  };
+  const previous = process.env.EXPO_PUBLIC_CHOREO_MOCK_NATIVE_POSE;
+  process.env.EXPO_PUBLIC_CHOREO_MOCK_NATIVE_POSE = "1";
+  try {
+    const holder = {};
+    const base = harness().state;
+    const h = harness({ ...base, videoStatus: "loaded", videoInfo: { uri: "file:///stage.mov", duration: 170, width: 1280, height: 720 } }, {
+      platform: "ios",
+      projectActions: { confirmProjectChange: async () => true, cancelPendingImport() {}, cancelPendingProjectChange() {} },
+      stubs: {
+        identity,
+        "expo-modules-core": { requireNativeModule: () => { throw new Error("Cannot find native module 'ChoreoPose'"); } },
+        useAutoFormationAnalysis: { get useAutoFormationAnalysis() { return holder.hook; } },
+      },
+    });
+    holder.hook = h.load("src/hooks/useAutoFormationAnalysis.ts").useAutoFormationAnalysis;
+    const screen = h.load("src/screens/GuidedProjectEditor.tsx").default;
+    const look = () => {
+      const tree = h.render(screen);
+      return { tree, step: find(tree, (node) => node.type === "WorkflowProgress")?.props.phase ?? null,
+        video: find(tree, (node) => node.type === "VideoStep"), analysis: find(tree, (node) => node.type === "AnalysisStep") };
+    };
+    const until = async (probe, what) => {
+      for (let i = 0; i < 600; i += 1) {
+        const value = probe(look());
+        if (value) return value;
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      assert.fail(`never happened: ${what}`);
+    };
+    look().video.props.onStartAnalysis();
+    // 模拟检测要先知道人数：这条路是先问人数再找人。
+    const asking = await until((now) => labelled(now.tree, "舞者人数") && now, "the dancer-count sheet");
+    assert.equal(asking.step, "analysis", "the count is asked inside step 2 on this path too");
+    labelled(asking.tree, "舞者人数").props.onChangeText("2");
+    labelled(look().tree, "开始识别").props.onPress();
+    for (const index of [0, 1, 2, 3]) {
+      const video = await until((now) => now.video?.props.anchorNaming?.anchorIndex === index && now.video, `naming ${index + 1}`);
+      if (!video.props.anchorNaming.autoNumbered) {
+        for (const box of video.props.anchorNaming.boxes) look().video.props.onPlaceNaming({ x: (box.x1 + box.x2) / 2, y: (box.y1 + box.y2) / 2 });
+      }
+      look().video.props.onConfirmNamings();
+    }
+    await until(() => h.alerts.find((item) => /建议再补点 2 次/.test(item[0])), "the suggestion to tap more");
+    const behind = look();
+    assert.equal(behind.step, "analysis", "the question belongs to step 2");
+    assert.ok(behind.analysis && !behind.video, "behind the question is the recognition page, not 准备舞蹈视频");
+    calls.final = true;
+    h.alerts.find((item) => /建议再补点 2 次/.test(item[0]))[2][0].onPress();
+    await until(() => h.state.activeAnalysisRequestId === null, "the run to end");
+  } finally {
+    if (previous === undefined) delete process.env.EXPO_PUBLIC_CHOREO_MOCK_NATIVE_POSE;
+    else process.env.EXPO_PUBLIC_CHOREO_MOCK_NATIVE_POSE = previous;
+  }
+});

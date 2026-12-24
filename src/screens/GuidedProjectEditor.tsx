@@ -34,7 +34,7 @@ import { useChoreography } from "../state/useChoreography";
 import { useEditorDispatch, useEditorStateRef } from "../state/useEditor";
 import type { StagePoint } from "../types";
 import { withoutFormation } from "../cv/runCorrections";
-import { deriveGuidedProjectPhase } from "../workflow/guidedProjectFlow";
+import { deriveGuidedProjectPhase, deriveGuidedProjectStep } from "../workflow/guidedProjectFlow";
 import { queueEditorEntryNotice } from "./editorEntryNotice";
 import { areValidCalibrationCorners } from "../utils/stageCoords";
 import { tx, txMark } from "../i18n/tx";
@@ -60,11 +60,13 @@ export default function GuidedProjectEditor() {
   const { cancelPendingProjectChange } = projectActions;
   const latestChoreo = useRef(choreo);
   latestChoreo.current = choreo;
+  // 这一次识别从开始到出结果 / 取消 / 失败 / 被打断之间，作品里一直记着它的请求号：等用户填人数、点名、
+  // 回答中途的提示时 analysis.status 是 idle，但识别没有结束。页面停在哪一步、离开要不要问，都看这一个值。
+  const recognitionInFlight = choreo.activeAnalysisRequestId !== null;
   // 右滑返回和左上角返回都要经过保存；分析、点名、停在预检卡时离开会全部作废，先问一句（两处用同一套文字）。
   // 已经被打断（提示卡上）时分析其实已经停了，离开不用再问一遍（审查 C-05）。
-  // 找完人、等填人数时状态是 idle，但找人的结果只在内存里，离开同样白做：也算进行中（审查 41-1a 建议 3）。
-  const analysisBusy = !analysis.interrupted &&
-    (analysis.status === "running" || Boolean(analysis.anchorNaming) || Boolean(analysis.peopleRequest));
+  // 找完人、等填人数时找人的结果只在内存里，离开同样白做：也算进行中（审查 41-1a 建议 3）。复核页补点名不算一次识别，单列。
+  const analysisBusy = recognitionInFlight || Boolean(analysis.anchorNaming);
   const leaveBusyMessage = tx("现在离开会中止识别，已经点好的编号不会保留。");
   // 根布局收到外部打开的 .dance 时据此先问一句（设计稿 R-28）。
   useEffect(() => { setAnalysisBusy(analysisBusy); return () => setAnalysisBusy(false); }, [analysisBusy]);
@@ -144,13 +146,24 @@ export default function GuidedProjectEditor() {
     processedAt: (choreo.reviewSource === "preview" ? choreo.analysisPreview : choreo.autoAnalysis)?.processedAt,
   };
 
-  const phase = deriveGuidedProjectPhase({
+  const projectProgress = {
     hasVideo: choreo.videoStatus === "loaded" && choreo.videoInfo !== null,
     analysisStatus: analysis.status,
+    recognitionInFlight,
     hasAnalysis: choreo.autoAnalysis !== null || choreo.analysisPreview !== null,
     hasFormations: choreo.choreography.formations.length > 0,
+  };
+  /** 项目里已经有识别结果或队形（不是第一次识别）。 */
+  const hasResult = projectProgress.hasAnalysis || projectProgress.hasFormations;
+  // 第一次识别时，人数卡里可以顺手去标地面：标的时候借视频页，卡片先收起。已有队形的项目在「视频与识别」页上标。
+  const canCalibrateFromSheet = Boolean(analysis.peopleRequest) && !hasResult;
+  // 步骤条只看项目走到哪一步；页面主体另外看要不要借视频页（见 guidedProjectFlow.ts）。
+  const step = deriveGuidedProjectStep(projectProgress);
+  const phase = deriveGuidedProjectPhase({
+    ...projectProgress,
     // 复核页「此处补点名」不离开复核页：点名页盖在上面，复核页一直挂着，回来还停在原处（审查 41-7）。
-    isPreparingVideo: isPreparingVideo || Boolean(analysis.anchorNaming && !analysis.anchorNaming.repair) || Boolean(analysis.identityNotice),
+    isPreparingVideo: isPreparingVideo || Boolean(analysis.anchorNaming && !analysis.anchorNaming.repair) || Boolean(analysis.identityNotice) ||
+      (calibrationMode && canCalibrateFromSheet),
   });
   const repairNaming = analysis.anchorNaming?.repair ? analysis.anchorNaming : null;
 
@@ -491,12 +504,12 @@ export default function GuidedProjectEditor() {
       ) : null}
       <PoseDebugBar />
       {/* 手工 / 示例项目没有视频也没有识别：「视频 → 分析 → 复核」不是它走的路，不显示三步进度。 */}
-      {phase === "review" && choreo.videoStatus === "none" && !choreo.videoInfo && !choreo.videoMetadata && !choreo.videoError &&
+      {step === "review" && choreo.videoStatus === "none" && !choreo.videoInfo && !choreo.videoMetadata && !choreo.videoError &&
         !choreo.autoAnalysis && !choreo.analysisPreview &&
         choreo.choreography.formations.every((formation) => !formation.isAIGenerated && !formation.needsReview)
         ? null
-        // 点名和预检卡属于「分析」这一步：以前这时进度条退回到「1 视频」，分析中途来回跳。
-        : <WorkflowProgress phase={analysis.anchorNaming || analysis.identityNotice ? "analysis" : phase} />}
+        // 亮哪一步只由 deriveGuidedProjectStep 定：以前这里按「在不在点名」另判一次，问人数和中途的提示漏在外面，进度条就退回「1 视频」。
+        : <WorkflowProgress phase={step} />}
       {inputError ? <View accessibilityRole="alert" style={styles.inputError}>
         <Text style={styles.inputErrorText}>{inputError}</Text>
       </View> : null}
@@ -526,9 +539,7 @@ export default function GuidedProjectEditor() {
           onToggleColourCues={setColourCues}
           tracking={tracking}
           onChangeTracking={setTracking}
-          onReviewFormations={choreo.autoAnalysis || choreo.analysisPreview || choreo.choreography.formations.length > 0
-            ? () => setIsPreparingVideo(false)
-            : undefined}
+          onReviewFormations={hasResult ? () => setIsPreparingVideo(false) : undefined}
           onCreateManually={createManualFormation}
           onRelinkVideo={() => void relinkVideo()}
           onToggleCalibration={() => {
@@ -551,6 +562,7 @@ export default function GuidedProjectEditor() {
           engineLabel={analysis.engineLabel}
           stage={analysis.stage}
           progress={analysis.progress}
+          detected={analysis.hasDetectionCache}
           onCancel={analysis.cancel}
           interrupted={analysis.interrupted}
           onRestart={analysis.restart}
@@ -633,8 +645,8 @@ export default function GuidedProjectEditor() {
         // 标地面只在视频页上做得完也取消得了：只有那时才把卡片收起，别处残留的标地面状态不挡卡片（审查 41-1a 建议 2）。
         visible={(Boolean(analysis.peopleRequest) && !(calibrationMode && phase === "video")) || changingPeople}
         requestKey={analysis.peopleRequest}
-        // 标地面挪到这里做次要入口：只有视频页在后面（第一次识别）时才给，标的时候这张卡先收起。
-        onCalibrate={analysis.peopleRequest && phase === "video" && choreo.videoStatus === "loaded"
+        // 标地面挪到这里做次要入口：只在第一次识别时给，标的时候这张卡先收起、借视频页来标。
+        onCalibrate={canCalibrateFromSheet && choreo.videoStatus === "loaded"
           ? () => { setInputError(null); setCalibrationPoints([]); setCalibrationMode(true); } : undefined}
         calibrated={choreo.calibration?.calibrated === true}
         mode={analysis.peopleRequest ? "start" : "change"}

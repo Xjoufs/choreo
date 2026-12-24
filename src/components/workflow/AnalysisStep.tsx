@@ -22,6 +22,11 @@ export interface AnalysisStepProps {
   stage?: AnalysisStage | null;
   /** 逐帧找人的进度 0..1；还没有时为 null。 */
   progress?: number | null;
+  /**
+   * 逐帧找人已经做完。识别停下来等用户回答（填人数、中途的提示）时没有阶段，
+   * 这一页仍在后面：靠它知道第 1 段已经完成，不把进度画回「逐帧找人」。
+   */
+  detected?: boolean;
   onCancel: () => void;
   interrupted?: AnalysisInterruption | null;
   onRestart?: () => void;
@@ -49,9 +54,9 @@ function percentOf(progress: number): number {
 
 export type PhaseState = "done" | "active" | "todo";
 
-/** 三段进度条：逐帧找人 → 点名 → 推断编号。准备点名画面时，第 1 段已完成、第 2 段进行中。 */
-export function analysisPhases(stage: AnalysisStepProps["stage"]): Array<{ label: string; state: PhaseState }> {
-  const active = stage === "identifying" ? 2 : stage === "preparing" || stage === "checking" ? 1 : 0;
+/** 三段进度条：逐帧找人 → 点名 → 推断编号。准备点名画面时，第 1 段已完成、第 2 段进行中；人找完了在等用户回答时也是。 */
+export function analysisPhases(stage: AnalysisStepProps["stage"], detected = false): Array<{ label: string; state: PhaseState }> {
+  const active = stage === "identifying" ? 2 : stage === "preparing" || stage === "checking" || (!stage && detected) ? 1 : 0;
   return [tx("逐帧找人"), tx("点名"), tx("推断编号")].map((label, index) => ({
     label,
     state: index < active ? "done" : index === active ? "active" : "todo",
@@ -81,6 +86,7 @@ export function interruptionCopy(interrupted: AnalysisInterruption): { message: 
 export default function AnalysisStep({
   stage,
   progress,
+  detected = false,
   onCancel,
   interrupted = null,
   onRestart,
@@ -124,7 +130,7 @@ export default function AnalysisStep({
     );
   }
 
-  const phases = analysisPhases(stage);
+  const phases = analysisPhases(stage, detected);
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <Text numberOfLines={1} style={styles.heading}>{heading}</Text>
@@ -148,7 +154,7 @@ export default function AnalysisStep({
         <ActivityIndicator color={STUDIO_COLORS.accent} />
         <View style={styles.progressCopy}>
           <Text style={styles.progressText}>{describeAnalysisProgress(stage, progress)}</Text>
-          {stage === "detecting" || !stage ? <Text style={styles.progressNote}>{tx("通常 1 分钟左右，视频越长越久")}</Text> : null}
+          {stage === "detecting" || (!stage && !detected) ? <Text style={styles.progressNote}>{tx("通常 1 分钟左右，视频越长越久")}</Text> : null}
         </View>
       </View>
 
