@@ -110,6 +110,9 @@ export default function AnalysisStep({
   }
 
   const phases = analysisPhases(stage, detected);
+  // 逐帧找人这一段按真实进度填：以前一开始就是整条蓝的，像已经做完，等的一分钟里它一动不动（2026-12-23 走查）。
+  // 还没有数字时是空的，不先画满再退回去。后两段没有百分比，进行中仍是整条蓝。
+  const detectShare = typeof progress === "number" && Number.isFinite(progress) ? percentOf(progress) : 0;
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <Text numberOfLines={1} style={styles.heading}>{heading}</Text>
@@ -118,7 +121,13 @@ export default function AnalysisStep({
       <View accessibilityRole="progressbar" accessibilityLabel={describeAnalysisProgress(stage, progress)} style={styles.phases}>
         {phases.map((phase, index) => (
           <View key={phase.label} style={styles.phase}>
-            <View style={[styles.phaseBar, phase.state === "done" && styles.phaseDone, phase.state === "active" && styles.phaseActive]} />
+            {index === 0 && phase.state === "active" ? (
+              <View style={styles.phaseBar}>
+                <View testID="detect-progress-fill" style={[styles.phaseFill, { width: `${detectShare}%` }]} />
+              </View>
+            ) : (
+              <View style={[styles.phaseBar, phase.state === "done" && styles.phaseDone, phase.state === "active" && styles.phaseActive]} />
+            )}
             <View style={styles.phaseLabelRow}>
               {phase.state === "done" ? <Feather name="check" size={14} color={STUDIO_COLORS.success} /> : null}
               <Text numberOfLines={1} style={[styles.phaseLabel, phase.state === "active" && styles.phaseLabelActive]}>
@@ -159,7 +168,8 @@ const styles = StyleSheet.create({
   subtitle: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.body, lineHeight: 21 },
   phases: { flexDirection: "row", gap: STUDIO_SPACE.xs },
   phase: { flex: 1, gap: STUDIO_SPACE.xxs },
-  phaseBar: { height: 6, borderRadius: 3, backgroundColor: STUDIO_COLORS.raised },
+  phaseBar: { height: 6, borderRadius: 3, overflow: "hidden", backgroundColor: STUDIO_COLORS.raised },
+  phaseFill: { height: 6, borderRadius: 3, backgroundColor: STUDIO_COLORS.accent },
   phaseDone: { backgroundColor: STUDIO_COLORS.success },
   phaseActive: { backgroundColor: STUDIO_COLORS.accent },
   phaseLabelRow: { flexDirection: "row", alignItems: "center", gap: 2 },
@@ -167,7 +177,8 @@ const styles = StyleSheet.create({
   phaseLabelActive: { color: STUDIO_COLORS.text },
   progressRow: { minHeight: STUDIO_TOUCH.min, flexDirection: "row", alignItems: "center", gap: STUDIO_SPACE.sm },
   progressCopy: { flex: 1, gap: 2 },
-  progressText: { color: STUDIO_COLORS.text, fontSize: STUDIO_TYPE.body, fontWeight: "700" },
+  // 百分比每半秒换一次：数字等宽，后面的字不跟着左右挪。
+  progressText: { color: STUDIO_COLORS.text, fontSize: STUDIO_TYPE.body, fontWeight: "700", fontVariant: ["tabular-nums"] },
   progressNote: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption },
   card: {
     gap: STUDIO_SPACE.sm, padding: STUDIO_SPACE.lg, borderRadius: STUDIO_RADIUS.compact,

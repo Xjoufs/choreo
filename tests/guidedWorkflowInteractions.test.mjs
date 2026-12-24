@@ -1568,6 +1568,19 @@ test("confirming a formation moves straight to the next one still waiting, with 
   assert.match(renderedText(render()), /新识别的结果/);
 });
 
+// 2026-12-23 走查：等识别的一分钟里，第 1 段进度条从一开始就是整条蓝的，像已经做完，也看不出在走。
+test("while people are being found the first segment fills with the real progress, starting empty", () => {
+  const h = harness(manualProject());
+  const step = h.load("src/components/workflow/AnalysisStep.tsx").default;
+  const fill = (props) => find(h.render(step, { onCancel() {}, ...props }), (n) => n.props?.testID === "detect-progress-fill");
+  const width = (node) => [node.props.style].flat(Infinity).filter(Boolean).reduce((all, part) => ({ ...all, ...part }), {}).width;
+  assert.equal(width(fill({ stage: "detecting", progress: null })), "0%", "no number yet: empty, not full");
+  assert.equal(width(fill({ stage: "detecting", progress: 0.426 })), "43%", "the same number the text shows");
+  assert.equal(width(fill({ stage: "detecting", progress: 7 })), "100%", "never past the end");
+  assert.equal(fill({ stage: "preparing", progress: 1 }), null, "once people are found the segment is simply done");
+  assert.equal(fill({ stage: null, detected: true }), null);
+});
+
 // 2026-12-23 走查（两处都记了）：全部检查完，标题还是「队形已经准备好」，主按钮变成灰着的「最后一个」，没有去处。
 test("when everything is confirmed the title says so and the main button leads to watching from the start", (t) => {
   t.mock.timers.enable({ apis: ["Date"] });
