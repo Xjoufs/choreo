@@ -15,6 +15,7 @@ import { useEditor, useEditorDispatch } from "../../state/useEditor";
 import type { Formation } from "../../types/formation";
 import type { FormationTransition } from "../../types/nativePose";
 import { formatTime } from "../../utils/formatTime";
+import { pendingReviewWork } from "../../utils/reviewPending";
 import { WIDE_MAX_WIDTH, screenLayout } from "../../utils/screenLayout";
 import VideoPanel from "../VideoPanel";
 import FormationReviewSequence from "./FormationReviewSequence";
@@ -274,7 +275,8 @@ export default function ReviewStep({
   const reference = useDancerReference(identityAnalysis, hasPlayableVideo ? state.videoInfo?.uri : null);
   const pendingTransitionCount = transitions.filter((transition) => transition.needsReview).length;
   // 识别出来、还没点「正确」的队形。
-  const pendingCount = formations.filter((formation) => formation.needsReview === true).length;
+  const pendingWork = pendingReviewWork(formations, transitions);
+  const pendingCount = pendingWork.formations;
   const preferredItemId = formations.find((formation) => formation.needsReview === true)?.formationId ??
     sequence[0]?.id ?? null;
   // 还没选过（第一次渲染）时先显示会被选中的那个，免得闪一下「没有队形」。
@@ -290,6 +292,14 @@ export default function ReviewStep({
     ? transitions.find((transition) =>
         transition.toFormationId === selectedFormation.formationId && transition.needsReview) ?? null
     : null;
+  const inboundFrom = inboundTransition ? formations.find((formation) => formation.formationId === inboundTransition.fromFormationId) : undefined;
+  const inboundFromName = inboundFrom ? displayFormationName(inboundFrom.name) : "";
+  const watchInboundTransition = () => {
+    if (!inboundTransition || !onOpenSync) return;
+    // 从这段过渡开始的那一刻看起；回来时还停在这张卡上，看完点「过渡正确」。
+    editorDispatch({ type: "SET_CURRENT_TIME", payload: inboundTransition.startTime });
+    onOpenSync("sync");
+  };
   const pendingInbound = useMemo(() => new Set(
     transitions.filter((transition) => transition.needsReview).map((transition) => transition.toFormationId),
   ), [transitions]);
@@ -498,9 +508,12 @@ export default function ReviewStep({
     ? pendingCount > 0
       ? tx("新识别的结果 · 还有 {0} 个队形待确认", pendingCount)
       : tx("新识别的结果")
+    // 只剩过渡待确认的卡一开始就一起报，不等队形都确认完了再冒出来。
+    : pendingCount > 0 && pendingWork.transitionsAlone > 0
+    ? tx("{0} 个队形、{1} 段过渡需要你确认", pendingCount, pendingWork.transitionsAlone)
     : pendingCount > 0
     ? tx("{0} 个队形需要你确认", pendingCount)
-    : pendingTransitionCount > 0 ? tx("{0} 段过渡需要你确认", pendingTransitionCount)
+    : pendingWork.transitionsAlone > 0 ? tx("{0} 段过渡需要你确认", pendingWork.transitionsAlone)
     : tx("队形已经准备好");
   const subtitle = state.reviewSource === "preview" && emptyPreview
     ? tx("没有找到大家同时站定 1.5 秒以上的片段，可以手动添加队形。原始记录和现有作品都已保留。")
@@ -818,6 +831,12 @@ export default function ReviewStep({
             <Text numberOfLines={2} style={styles.reviewReason}>{describeUnidentified(selectedFormation, unidentifiedContext, maxNamings)}</Text>
           ) : selectedFormation && selectedFormation.needsReview === true && describeReviewReason(selectedFormation.reviewReasons) ? (
             <Text numberOfLines={2} style={styles.reviewReason}>{describeReviewReason(selectedFormation.reviewReasons)}</Text>
+          ) : selectedFormation && !selectedFormation.needsReview && inboundTransition ? (
+            // 队形确认过、只差走到它的那段过渡：这一页的舞台是静止的，看不出路线。说清在问什么，并给一个去看的地方。
+            <Text numberOfLines={2} style={styles.reviewReason}>
+              {inboundFromName ? tx("队形已确认，只差从「{0}」走到这里的这段过渡。", inboundFromName) : tx("队形已确认，只差走到这里的这段过渡。")}
+              {onOpenSync ? <Text accessibilityRole="link" accessibilityLabel={tx("跟视频看这段过渡")} onPress={watchInboundTransition} style={styles.reasonLink}>{tx("跟视频看一遍")}</Text> : null}
+            </Text>
           ) : null}
           {hasPlayableVideo && formations.length > 0 ? <PlayheadNote timeline={timeline} canSnapshot={canSnapshot} confirmed={confirmedNote} onUndoConfirm={undoConfirm} /> : null}
           {formations.length > 0 ? (
@@ -1070,6 +1089,7 @@ const styles = StyleSheet.create({
   captionName: { flex: 1, color: STUDIO_COLORS.text, fontSize: 14, fontWeight: "800" },
   captionTime: { color: STUDIO_COLORS.muted, fontSize: 12, fontWeight: "700" },
   reviewReason: { color: STUDIO_COLORS.warning, fontSize: STUDIO_TYPE.caption, lineHeight: 17 },
+  reasonLink: { color: STUDIO_COLORS.accent, fontWeight: STUDIO_WEIGHT.strong, textDecorationLine: "underline" },
   viewSwitch: { flexDirection: "row", alignSelf: "flex-start", padding: 2, gap: 2, borderRadius: STUDIO_RADIUS.control, backgroundColor: STUDIO_COLORS.raised },
   viewSwitchItem: { minHeight: STUDIO_TOUCH.min, justifyContent: "center", paddingHorizontal: STUDIO_SPACE.sm, borderRadius: STUDIO_RADIUS.control },
   viewSwitchItemOn: { backgroundColor: STUDIO_COLORS.accentSoft },

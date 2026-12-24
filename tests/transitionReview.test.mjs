@@ -55,6 +55,34 @@ test('a transition-only review requirement remains visible and can be confirmed 
   assert.equal(h.state.formationTransitions[0].needsReview, true);
 });
 
+// 2026-12-24 盲审第二轮（3 位）：标题只数队形，确认完 5 个又冒出「1 段过渡需要你确认」；停在那张卡上，舞台是静止的，看不出这段过渡。
+test('transition-only cards are counted from the start, say what is being asked, and offer a place to watch it', () => {
+  const state = project();
+  state.choreography.formations.push({ formationId: 'f2', name: 'Formation 2', videoTime: 10, dancers: [{ id: 1, x: 40, y: 40, name: 'One' }], isAIGenerated: true, needsReview: true });
+  state.formationTransitions = [{ ...state.formationTransitions[0], startTime: 2 }];
+  const h = harness(state);
+  const component = h.load('src/components/workflow/ReviewStep.tsx').default;
+  const opened = [];
+  const props = { pendingApplication: false, onOpenSync: tab => opened.push([tab, h.editor.currentTime]),
+    onConfirmFormationReview: formationId => h.dispatch({ type: 'CONFIRM_FORMATION_REVIEW', payload: formationId, target: { source: state.reviewSource } }),
+    onConfirmTransitionReview: transitionId => h.dispatch({ type: 'CONFIRM_TRANSITION_REVIEW', payload: transitionId, target: { source: state.reviewSource } }) };
+  const render = () => h.render(component, props);
+  assert.match(text(render()), /1 个队形、1 段过渡需要你确认/, 'both kinds of work are announced up front');
+  const sequence = h.load('src/components/workflow/reviewSequenceModel.ts').buildReviewSequence(state.choreography.formations, state.formationTransitions, 20);
+  find(render(), node => node.type === 'FormationReviewSequence').props.onSelect(sequence.find(item => item.id === 'f1'));
+  assert.match(text(render()), /队形已确认，只差从「Formation 0」走到这里的这段过渡。/);
+  const link = find(render(), node => node.props?.accessibilityLabel === '跟视频看这段过渡');
+  assert.ok(link, 'the static stage cannot show a route, so the card points to where it can be watched');
+  link.props.onPress();
+  assert.deepEqual(opened, [['sync', 2]], 'the video is parked at the start of that transition before the sync view opens');
+
+  const pendingReviewWork = h.load('src/utils/reviewPending.ts').pendingReviewWork;
+  assert.deepEqual(pendingReviewWork(state.choreography.formations, state.formationTransitions), { formations: 1, transitionsAlone: 1, cards: 2 });
+  assert.deepEqual(pendingReviewWork(state.choreography.formations, [{ toFormationId: 'f2', needsReview: true }]), { formations: 1, transitionsAlone: 0, cards: 1 },
+    'a transition into a pending formation is confirmed with it and is not counted twice');
+  assert.deepEqual(pendingReviewWork(state.choreography.formations, [{ toFormationId: 'gone', needsReview: true }]), { formations: 1, transitionsAlone: 0, cards: 1 });
+});
+
 test('the rendered transition confirmation label has readable contrast on its button', () => {
   const { render, select } = reviewHarness();
   select('f1');
