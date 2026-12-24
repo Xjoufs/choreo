@@ -21,7 +21,7 @@ import VideoPanel from "../VideoPanel";
 import FormationReviewSequence from "./FormationReviewSequence";
 import IdentityCorrectionBar, { BESIDE_PEOPLE_WIDTH } from "./IdentityCorrectionBar";
 import ReviewTransport from "./ReviewTransport";
-import { buildReviewSequence, type ReviewSequenceItem } from "./reviewSequenceModel";
+import { buildReviewSequence, landingAfterRemoval, type ReviewSequenceItem } from "./reviewSequenceModel";
 import { buildReviewVideoLabels, type ReviewVideoLabel } from "./reviewVideoOverlay";
 import { tx } from "../../i18n/tx";
 import type { AddNamingOutcome, SwapSettled } from "../../hooks/useAutoFormationAnalysis";
@@ -333,20 +333,34 @@ export default function ReviewStep({
     editorDispatch({ type: "SET_CURRENT_TIME", payload: item.time });
   }, [editorDispatch]);
 
-  /** 上一次确实停在的那个队形的时刻；它被删掉时用来找时间上最近的邻居。 */
-  const lastSelectedTime = useRef<number | null>(null);
+  /** 上一次确实停在的那个队形、它的时刻和当时的队形顺序；它不在了时用来决定停到哪。 */
+  const lastSelected = useRef<{ id: string; time: number; ids: string[] } | null>(null);
+  /** 停着的队形被删掉后落到了哪个：撤销把它放回来时，只要人还停在落点上，就回到它身上。 */
+  const removedSelection = useRef<{ id: string; landedOn: string } | null>(null);
   useEffect(() => {
     if (sequence.length === 0) return;
     const current = selectedItemId ? sequence.find((item) => item.id === selectedItemId) : undefined;
-    if (current) { lastSelectedTime.current = current.time; return; }
+    if (current) {
+      const removed = removedSelection.current;
+      removedSelection.current = null;
+      if (removed && removed.landedOn === current.id) {
+        const restored = sequence.find((item) => item.id === removed.id);
+        // 撤销把刚删的队形放回来了：回到它身上，标题、视频时刻、队形图一起回去。
+        if (restored) { selectItem(restored); return; }
+        removedSelection.current = removed;
+      }
+      lastSelected.current = { id: current.id, time: current.time, ids: sequence.map((item) => item.id) };
+      return;
+    }
     // 盖在别的页下面、还没选过：先不选（画面上显示的已经是会被选中的那个），等露出来再选、再拨时间。
     if (inBackground && selectedItemId === null) return;
-    // 停着的队形不在了（被删掉、换了识别结果）：停到时间上最近的那个，不跳回开头、视频也不跳走。
-    // 只有还没选过任何队形时，才从第一个待确认的开始。
-    const from = selectedItemId !== null ? lastSelectedTime.current : null;
+    // 停着的队形不在了：只是它被删掉，就停到补上它位置的那个；整份识别结果换了，就停到时间上最近的那个。
+    // 都不跳回开头。只有还没选过任何队形时，才从第一个待确认的开始。
+    const from = selectedItemId !== null ? lastSelected.current : null;
     const initialItem = from !== null
-      ? sequence.reduce((best, item) => Math.abs(item.time - from) < Math.abs(best.time - from) ? item : best)
+      ? landingAfterRemoval(sequence, from)
       : sequence.find((item) => item.id === preferredItemId) ?? sequence[0];
+    removedSelection.current = from !== null ? { id: from.id, landedOn: initialItem.id } : null;
     selectItem(initialItem);
   }, [inBackground, preferredItemId, selectItem, selectedItemId, sequence]);
 
@@ -360,6 +374,9 @@ export default function ReviewStep({
     if (followedEdit.current === editedFormationId) return;
     followedEdit.current = editedFormationId;
     if (!editedFormationId) return;
+    // 这一页停着的队形刚被删掉时，作品里的「选中队形」也会跟着换一个（换成最后一个）。那不是用户在编辑页换的，不跟：
+    // 以前跟了，标题和队形图跳到最后一个队形，视频却停在别的时刻（2026-12-24 盲审第四轮 3.1）。停到哪由上面那一段定。
+    if (selectedItemId !== null && !sequence.some((item) => item.id === selectedItemId)) return;
     setSelectedItemId((current) =>
       current !== null && current !== editedFormationId && sequence.some((item) => item.id === editedFormationId)
         ? editedFormationId : current);

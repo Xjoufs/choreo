@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   buildReviewSequence,
+  landingAfterRemoval,
   type ReviewSequenceItem,
 } from "../src/components/workflow/reviewSequenceModel";
 import type { Formation } from "../src/types/formation";
@@ -84,4 +85,26 @@ test("transition midpoint is clamped and duplicate ids keep the first input", ()
 
 test("empty input returns an empty sequence", () => {
   assert.deepEqual(buildReviewSequence([], [], 36), []);
+});
+
+test("when the item the page is on is deleted, the page lands on the one that takes its place", () => {
+  const items = (ids: string[]) => ids.map((id) => ({ id, time: Number(id.slice(1)) * 10 }));
+  const all = ["f1", "f2", "f3", "f4", "f5"];
+  // 删中间一个：停在原来的下一个，哪怕前一个在时间上更近。
+  const closerBefore = [{ id: "f1", time: 10 }, { id: "f2", time: 28 }, { id: "f4", time: 60 }, { id: "f5", time: 70 }];
+  assert.equal(landingAfterRemoval(closerBefore, { id: "f3", time: 30, ids: all }).id, "f4");
+  // 删最后一个：停在前一个。
+  assert.equal(landingAfterRemoval(items(["f1", "f2", "f3", "f4"]), { id: "f5", time: 50, ids: all }).id, "f4");
+  // 删第一个：停在新的第一个。
+  assert.equal(landingAfterRemoval(items(["f2", "f3", "f4", "f5"]), { id: "f1", time: 10, ids: all }).id, "f2");
+  // 连它后面那个也一起没了：再往后找。
+  assert.equal(landingAfterRemoval(items(["f1", "f2", "f5"]), { id: "f3", time: 30, ids: all }).id, "f5");
+});
+
+test("when the whole result is replaced, the page lands on the item nearest in time", () => {
+  const fresh = [{ id: "n1", time: 4 }, { id: "n2", time: 29 }, { id: "n3", time: 41 }];
+  assert.equal(landingAfterRemoval(fresh, { id: "f3", time: 30, ids: ["f1", "f2", "f3"] }).id, "n2");
+  // 留下了一部分旧的、又多了新的：也按时间找，不按位置。
+  const mixed = [{ id: "f1", time: 10 }, { id: "n2", time: 31 }, { id: "f4", time: 60 }];
+  assert.equal(landingAfterRemoval(mixed, { id: "f3", time: 30, ids: ["f1", "f2", "f3", "f4"] }).id, "n2");
 });

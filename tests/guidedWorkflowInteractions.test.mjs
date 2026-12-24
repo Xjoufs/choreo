@@ -1323,6 +1323,54 @@ function previewWith(ids) {
   };
 }
 
+test("deleting the formation the review page is on keeps title, stage and video on one formation, and undo comes back to it", () => {
+  // 2026-12-24 盲审第四轮 3.1：在编辑页改过队形 3，回检查页把它删掉，标题和队形图跳到最后一个「6/6 · 队形 6」，
+  // 视频和时间条却停在 0:08。原因：删掉的正好是作品里「选中的队形」时，reducer 把选中换成最后一个，检查页把它当成
+  // 「用户在编辑页换了队形」跟了过去，而且只换了标题、没拨时间。
+  const state = manualProject();
+  const base = state.choreography.formations[0];
+  state.choreography.formations = [5, 15, 25, 35, 45].map((time, index) => ({ ...base, formationId: `f${index + 1}`,
+    name: `队形 ${index + 1} · 一排`, videoTime: time, needsReview: index > 0 }));
+  state.videoStatus = "loaded";
+  state.videoInfo = { uri: "file:///stage.mov", duration: 50 };
+  const h = harness(state);
+  const component = h.load("src/components/workflow/ReviewStep.tsx").default;
+  const props = { pendingApplication: false };
+  const page = () => { h.render(component, props); return h.render(component, props); };
+  const selected = () => find(page(), (node) => node.type === "FormationReviewSequence").props.selectedItemId;
+  const go = (id) => { const formation = h.state.choreography.formations.find((item) => item.formationId === id);
+    find(page(), (node) => node.type === "FormationReviewSequence").props.onSelect({ type: "formation", id, time: formation.videoTime, formation }); };
+
+  assert.equal(selected(), "f2", "the page opens on the first formation that needs review");
+  go("f3");
+  assert.equal(selected(), "f3");
+  assert.equal(h.editor.currentTime, 25);
+  // 进编辑页改它（编辑页打开时会把它记成作品里选中的队形），再回来。
+  h.dispatch({ type: "SET_SELECTED_FORMATION_ID", payload: "f3" });
+  assert.equal(selected(), "f3");
+
+  h.dispatch({ type: "DELETE_FORMATION", payload: "f3" });
+  assert.equal(h.state.selectedFormationId, "f5", "the store moves its own selection to the last formation");
+  assert.equal(selected(), "f4", "the page lands on the formation that took the deleted one's place, not on the last one");
+  assert.equal(h.editor.currentTime, 35, "and the video is on that formation's moment");
+  assert.match(renderedText(page()), /3 \/ 4\s+·\s+队形 3 · 一排\s+0:35/, "the title names the same formation and moment");
+
+  // 「撤销」：删掉的队形回来，页面回到它身上，时间也回去。
+  h.dispatch({ type: "UNDO_FORMATION_EDIT" });
+  assert.equal(selected(), "f3");
+  assert.equal(h.editor.currentTime, 25);
+
+  // 没进过编辑页的队形删掉也一样：停在补上来的那个；删最后一个停在前一个。
+  go("f4");
+  assert.equal(selected(), "f4");
+  h.dispatch({ type: "DELETE_FORMATION", payload: "f4" });
+  assert.equal(selected(), "f5");
+  assert.equal(h.editor.currentTime, 45);
+  h.dispatch({ type: "DELETE_FORMATION", payload: "f5" });
+  assert.equal(selected(), "f3");
+  assert.equal(h.editor.currentTime, 25);
+});
+
 test("a formation can be called wrong: fix it or delete it, and deleting from a preview leaves the project alone", () => {
   const preview = previewWith(["auto-form-1", "auto-form-2", "auto-form-3"]);
   const state = { ...manualProject(), analysisPreview: preview, reviewSource: "preview" };
