@@ -266,19 +266,37 @@ test("failed save resolves false and leaves visible feedback on the unchanged pr
 });
 
 // 盲测第 3 轮 4.8：选了「不保存继续」回到首页，顶上还挂着红字「保存失败，当前项目未离开…」，重开 App 才消失。
-// 存不上这件事用户已经知道并且放下了：红字跟着这个决定一起收掉，不跟到首页，也不跟到下次打开这个项目。
+// 红字说的是「眼前这份修改还没存上」：人真的离开、这份草稿作废以后就没有这回事了，不跟到首页，也不跟到下次打开。
+// 第 4 轮复查：选了不保存、接着的动作却没做成（关掉了选文件的窗口），人还在项目里、修改还在屏幕上，红字不能跟着消失。
 for (const platform of ["web", "ios"]) {
-  test(`${platform}: choosing to continue without saving clears the save error`, async (t) => {
+  test(`${platform}: the save error stays while the unsaved edits are still on screen, and goes once the person has left`, async (t) => {
     const h = harness(t, platform);
     const request = h.render().confirmProjectChange(); await settle();
     assert.equal(h.render().saveStatus, "error", "the silent save before leaving failed");
     if (platform === "web") button(h, "不保存继续").props.onPress();
     else h.alerts[0][2][1].onPress();
     assert.equal(await request, true);
+    assert.equal(h.render().saveStatus, "error", "chose not to save, but has not left yet");
+    if (platform === "web") assert.ok(all(h.dialog(), (node) => node.props.accessibilityRole === "alert")[0], "the strip is still there");
+    const { discardProjectDraft } = h.load("src/state/projectSaveService.ts");
+    const { choreographyReducer } = h.load("src/state/ChoreographyContext.tsx");
+    discardProjectDraft(h.state, (action) => { h.state = choreographyReducer(h.state, action); });
     assert.equal(h.render().saveStatus, "idle");
     if (platform === "web") assert.equal(h.dialog(), null, "no error strip is left on the page the user lands on");
   });
 }
+
+// 存盘服务里记着的「保存失败」是按项目记的：同一个项目重新从存储里读出来（没有没存的修改）时，不能把上一回的红字带回来。
+test("a project with nothing unsaved never shows a save error left over from earlier", async (t) => {
+  const h = harness(t);
+  h.failWrites = 1;
+  assert.equal(await h.render().save({ silent: true }), false);
+  assert.equal(h.render().saveStatus, "error");
+  h.state = { ...h.state, savedRevision: h.state.revision };
+  assert.equal(h.render().hasUnsavedChanges, false);
+  assert.equal(h.render().saveStatus, "idle");
+  assert.equal(h.dialog(), null);
+});
 
 // 盲测第 4 轮：「不保存继续」离开后回到首页，再点开同一个项目，又弹一次「未能保存」（做了两遍都一样）。
 // 离开时返回守卫会把这份草稿记成「不再算没存的修改」（tests/leaveGuard.test.mjs），这里用真的 reducer 和真的存盘服务走一遍后半段。
