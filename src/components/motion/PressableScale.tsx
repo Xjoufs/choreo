@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import {
   Animated,
   Platform,
@@ -38,6 +38,14 @@ export default function PressableScale({
   const pressed = useRef(new Animated.Value(0)).current;
   const go = (toValue: number, duration: number) =>
     Animated.timing(pressed, { toValue, duration, easing: easeEnter, useNativeDriver }).start();
+
+  // 按着的时候按钮被关掉（点下去页面进入「正在打开」、别的入口一起停用），松手那一下不会再送到：
+  // 不在这里放开的话，等它重新能点时还停在按下的样子，变暗、缩小，像被禁用了（2026-12-24 盲审第三轮 1.3、2.8）。
+  useEffect(() => {
+    if (!disabled) return;
+    pressed.stopAnimation();
+    pressed.setValue(0);
+  }, [disabled, pressed]);
 
   const pressIn = (event: GestureResponderEvent) => {
     go(1, STUDIO_MOTION.press);

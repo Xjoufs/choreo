@@ -1568,6 +1568,24 @@ test("confirming a formation moves straight to the next one still waiting, with 
   assert.match(renderedText(render()), /新识别的结果/);
 });
 
+// 2026-12-24 盲审第三轮 1.3、2.8：点首页的卡片，页面进入「正在打开」把入口都停用，松手那一下送不到，
+// 回来以后卡片一直是按下的样子（变暗、缩小）。
+test("a button switched off while it is held does not stay looking pressed when it comes back", () => {
+  const h = harness(manualProject());
+  const Button = h.load("src/components/motion/PressableScale.tsx").default;
+  const look = (props) => { const node = h.render(Button, { accessibilityLabel: "card", ...props });
+    return { node, style: [node.props.style].flat(Infinity).filter(Boolean).reduce((all, part) => ({ ...all, ...part }), {}) }; };
+  assert.equal(look({}).style.opacity, 1);
+  look({}).node.props.onPressIn({});
+  assert.equal(look({}).style.opacity, 0.72, "held: dimmed");
+  // 页面忙起来：按钮停用，松手事件不会来。
+  look({ disabled: true });
+  look({ disabled: true });
+  const back = look({ disabled: false });
+  assert.equal(back.style.opacity, 1, "enabled again: back to rest, not still pressed");
+  assert.deepEqual(back.style.transform, [{ scale: 1 }]);
+});
+
 // 2026-12-23 走查：等识别的一分钟里，第 1 段进度条从一开始就是整条蓝的，像已经做完，也看不出在走。
 test("while people are being found the first segment fills with the real progress, starting empty", () => {
   const h = harness(manualProject());
