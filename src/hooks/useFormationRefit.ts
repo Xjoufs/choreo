@@ -1,16 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
-  countOthersMoved,
   rearrangeOptions,
   refitAcrossFormations,
   refitAfterAdd,
   refitAfterRemove,
-  type OthersMoved,
   type RefitChange,
   type RefitOption,
   type RefitScope,
 } from "../cv/formationRefit";
+import { countOthersMoved, type OthersMoved } from "../cv/refitMoves";
 import { useChoreography } from "../state/useChoreography";
 import type { Formation, FormationDancer } from "../types/formation";
 
@@ -65,10 +64,14 @@ function patchesFor(active: Pick<ActiveRefit, "kind" | "change" | "base" | "form
   // 只有一种摆法时那不是用户选的：不传给别的队形，它们各用各的默认摆法。否则减到只剩「留着空位」一种时，
   // 别的队形也会被当成「用户选了留空位」而不收拢，条上又没有候选那一行可改（审查 42 必须改 1）。
   const batch = refitAcrossFormations(active.base, active.formationId, scope, active.change, active.options.length > 1 ? option.key : undefined);
+  // 提示要照实说原来的人动没动（盲测 3.1）：每个改到的队形拿改之前的站位来比。
+  const othersIn = (patch: { formationId: string; dancers: FormationDancer[] }) =>
+    countOthersMoved(active.base.find((formation) => formation.formationId === patch.formationId)?.dancers ?? [], patch.dancers);
+  const here = batch.patches.find((patch) => patch.formationId === active.formationId);
   return {
     patches: batch.patches.map(({ formationId, dancers }) => ({ formationId, dancers })), skippedFull: batch.skippedFull,
-    rearrangedCount: batch.patches.filter((patch) => patch.others.moved > 0).length,
-    othersHere: batch.patches.find((patch) => patch.formationId === active.formationId)?.others ?? { moved: 0, stayed: 0 },
+    rearrangedCount: batch.patches.filter((patch) => othersIn(patch).moved > 0).length,
+    othersHere: here ? othersIn(here) : { moved: 0, stayed: 0 },
   };
 }
 

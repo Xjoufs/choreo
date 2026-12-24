@@ -1,5 +1,6 @@
 import { MAX_TEMPLATE_PEOPLE } from "../cv/formationTemplates";
-import type { OthersMoved, RefitScope } from "../cv/formationRefit";
+import type { RefitScope } from "../cv/formationRefit";
+import type { OthersMoved } from "../cv/refitMoves";
 import { tx } from "../i18n/tx";
 
 /** 一次增减人 / 换摆法做完后的事实；句子只照这些说，不替算法猜。 */
