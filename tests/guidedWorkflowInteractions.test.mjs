@@ -1541,6 +1541,63 @@ test("confirming a formation moves straight to the next one still waiting, with 
   assert.match(renderedText(render()), /新识别的结果/);
 });
 
+// 2026-12-23 走查（两处都记了）：全部检查完，标题还是「队形已经准备好」，主按钮变成灰着的「最后一个」，没有去处。
+test("when everything is confirmed the title says so and the main button leads to watching from the start", (t) => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  const base = manualProject();
+  const formation = (id, time) => ({ formationId: id, name: `队形 ${id.slice(-1)} · 一排`, videoTime: time, needsReview: true,
+    dancers: [{ id: 1, name: "1", x: 40, y: 50 }], isAIGenerated: true, isManuallyEdited: false });
+  const state = { ...base, videoStatus: "loaded", videoInfo: { uri: "file:///dance.mov", duration: 40, width: 1280, height: 720 },
+    choreography: { ...base.choreography, formations: [formation("auto-form-1", 5), formation("auto-form-2", 15)] } };
+  const h = harness(state);
+  const step = h.load("src/components/workflow/ReviewStep.tsx").default;
+  const opened = [];
+  const props = { pendingApplication: false, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {}, onRelinkVideo() {}, onRejectFormation() {},
+    onOpenSync: (tab) => opened.push([tab, h.editor.currentTime]),
+    onConfirmFormationReview: (id) => h.dispatch({ type: "CONFIRM_FORMATION_REVIEW", target: { source: "saved" }, payload: id }),
+    onConfirmTransitionReview() {} };
+  const render = () => { h.render(step, props); return h.render(step, props); };
+  const labels = (tree) => { const out = []; find(tree, (n) => { if (n.props?.accessibilityRole === "button" && n.props.accessibilityLabel) out.push(n.props.accessibilityLabel); return false; }); return out; };
+  const watch = () => find(render(), (n) => n.props?.accessibilityLabel === "从头跟视频看");
+
+  assert.equal(watch(), null, "not offered while something still waits");
+  const before = labels(render());
+  find(render(), (n) => n.props?.accessibilityLabel === "队形正确").props.onPress();
+  t.mock.timers.tick(500);
+  find(render(), (n) => n.props?.accessibilityLabel === "队形正确").props.onPress();
+  assert.equal(h.state.choreography.formations.every((item) => item.needsReview !== true), true);
+
+  const done = render();
+  assert.match(renderedText(done), /都确认好了/);
+  assert.doesNotMatch(renderedText(done), /队形已经准备好|最后一个/);
+  assert.match(renderedText(done), /队形 2.*已确认 撤销/, "the last confirmation can still be taken back");
+  const after = labels(done);
+  assert.equal(after.indexOf("从头跟视频看") - after.indexOf("这个队形不对"), before.indexOf("队形正确") - before.indexOf("这个队形不对"),
+    "the way out sits where 正确 was, so 不对 does not slide under the thumb");
+
+  // 连点的第二下落在刚换上来的「从头看」上：不算，人还在这一页。
+  watch().props.onPress();
+  assert.deepEqual(opened, [], "a double tap does not carry the user away before the result is seen");
+  t.mock.timers.tick(500);
+  watch().props.onPress();
+  assert.deepEqual(opened, [["sync", 0]], "opens the score on the play-along tab with the video at the start");
+});
+
+// 本来就没有待确认的作品：不说「都确认好了」（没有确认过什么），但出口一样在。
+test("a work with nothing to confirm keeps its plain title and still offers the way to watch", () => {
+  const base = manualProject();
+  const state = { ...base, videoStatus: "loaded", videoInfo: { uri: "file:///dance.mov", duration: 40, width: 1280, height: 720 } };
+  const h = harness(state);
+  const step = h.load("src/components/workflow/ReviewStep.tsx").default;
+  const props = { pendingApplication: false, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {}, onRelinkVideo() {},
+    onOpenSync() {}, onConfirmFormationReview() {}, onConfirmTransitionReview() {} };
+  h.render(step, props);
+  const tree = h.render(step, props);
+  assert.match(renderedText(tree), /队形已经准备好/);
+  assert.doesNotMatch(renderedText(tree), /都确认好了/);
+  assert.ok(find(tree, (n) => n.props?.accessibilityLabel === "从头跟视频看"));
+});
+
 test("a confirmation can be taken back from the line under the title, and the page returns to that formation", (t) => {
   t.mock.timers.enable({ apis: ["Date"] });
   const { h, render, selected } = reviewWorkbench();

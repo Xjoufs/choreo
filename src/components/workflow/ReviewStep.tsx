@@ -231,6 +231,7 @@ export default function ReviewStep({
   const [justConfirmed, setJustConfirmed] = useState<JustConfirmed | null>(null);
   /** 确认后自动跳到下一个队形，这之前「正确」不接第二下（毫秒时间戳）。 */
   const confirmLockUntil = useRef(0);
+  const sawPending = useRef(false);
   const [detailsExpanded, setDetailsExpanded] = useState(false);
   // 「几号是谁」里选中的编号：视频上的编号牌和队形图里的圆点跟着标出来。
   const [pickedIds, setPickedIds] = useState<number[]>([]);
@@ -284,6 +285,10 @@ export default function ReviewStep({
   // 识别出来、还没点「正确」的队形。
   const pendingWork = pendingReviewWork(formations, transitions);
   const pendingCount = pendingWork.formations;
+  // 这一趟里见过待确认的东西：全部点完以后标题说「都确认好了」；本来就没有待确认的作品不这么说。
+  if (pendingWork.cards > 0) sawPending.current = true;
+  /** 没有要确认的了，而且有编排谱可看：主按钮换成出口，不再是灰着的「最后一个」（2026-12-23 走查：全部检查完没有去处）。 */
+  const allChecked = previewAnalysis === null && hasPlayableVideo && Boolean(onOpenSync) && formations.length > 0 && pendingWork.cards === 0;
   const preferredItemId = formations.find((formation) => formation.needsReview === true)?.formationId ??
     sequence[0]?.id ?? null;
   // 还没选过（第一次渲染）时先显示会被选中的那个，免得闪一下「没有队形」。
@@ -437,8 +442,16 @@ export default function ReviewStep({
       hapticSelect();
       selectItem(next);
     } else {
+      // 最后一个确认完，同一位置换成「从头看」：连点的第二下也不算，免得没看见结果就被带走。
+      confirmLockUntil.current = Date.now() + CONFIRM_SETTLE_MS;
       hapticSuccess();
     }
+  };
+  /** 都确认好了：去编排谱从头跟视频看一遍。上面的「跟视频看」小按钮仍然从视频此刻看。 */
+  const watchFromStart = () => {
+    if (!onOpenSync || Date.now() < confirmLockUntil.current) return;
+    editorDispatch({ type: "SET_CURRENT_TIME", payload: 0 });
+    onOpenSync("sync");
   };
 
   // 这句话不计时消失（不用赶着看），留到用户做下一件事：再改了别的、或者自己换到别的队形，就不再提。
@@ -523,6 +536,7 @@ export default function ReviewStep({
     : pendingCount > 0
     ? tx("{0} 个队形需要你确认", pendingCount)
     : pendingWork.transitionsAlone > 0 ? tx("{0} 段过渡需要你确认", pendingWork.transitionsAlone)
+    : allChecked && sawPending.current ? tx("都确认好了")
     : tx("队形已经准备好");
   const subtitle = state.reviewSource === "preview" && emptyPreview
     ? tx("没有找到大家同时站定 1.5 秒以上的片段，可以手动添加队形。原始记录和现有作品都已保留。")
@@ -572,6 +586,7 @@ export default function ReviewStep({
           hasNext={selectedIndex >= 0 && selectedIndex < sequence.length - 1}
           onConfirm={confirmCurrentFormation}
           onNext={() => stepFormation(1)}
+          onWatch={allChecked ? watchFromStart : undefined}
           onReject={onRejectFormation && selectedFormation
             ? () => onRejectFormation(selectedFormation.formationId) : undefined}
           onEdit={editSelected}
@@ -918,6 +933,7 @@ function ReviewActions({
   hasNext,
   onConfirm,
   onNext,
+  onWatch,
   onReject,
   onEdit,
   onSnapshot,
@@ -933,6 +949,8 @@ function ReviewActions({
   hasNext: boolean;
   onConfirm: () => void;
   onNext: () => void;
+  /** 都确认好了以后的出口：去编排谱从头看。给了它，主按钮的位置就是它。 */
+  onWatch?: () => void;
   onReject?: () => void;
   onEdit?: () => void;
   onSnapshot?: () => void;
@@ -945,6 +963,9 @@ function ReviewActions({
       label={hasFormations ? tx("在视频此刻加一个队形") : tx("我自己摆队形")}
       text={hasFormations ? tx("加队形") : tx("我自己摆队形")} icon="plus" onPress={onCreate} />
   ) : null;
+  const watchButton = onWatch ? (
+    <ActionButton label={tx("从头跟视频看")} text={tx("从头看")} icon="play" primary onPress={onWatch} />
+  ) : null;
 
   if (item?.type === "transition") {
     return (
@@ -952,7 +973,7 @@ function ReviewActions({
         <View style={styles.actionBar}>
           {canReviewVideo && item.transition.needsReview ? (
             <ActionButton label={tx("过渡正确")} text={tx("过渡正确")} icon="check" primary onPress={onConfirm} />
-          ) : null}
+          ) : watchButton}
           {addButton}
         </View>
       </View>
@@ -980,7 +1001,7 @@ function ReviewActions({
       <View style={styles.actionBar}>
         {needsConfirm ? (
           <ActionButton label={confirmLabel} text={formationPending ? tx("正确") : confirmLabel} icon="check" primary confirm onPress={onConfirm} />
-        ) : hasNext ? (
+        ) : watchButton ? watchButton : hasNext ? (
           <ActionButton label={tx("下一个队形")} text={tx("下一个")} icon="chevron-right" primary onPress={onNext} />
         ) : (
           // 最后一个队形：这个位置留着（关掉并写明原因），后面的「不对」不往前挪到手指下面。
