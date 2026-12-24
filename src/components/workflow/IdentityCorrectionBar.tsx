@@ -84,6 +84,11 @@ function describeSwap(swap: PendingSwap, result: SwapSettled): string {
 }
 
 const CROP_HEIGHT = 52;
+/** 小图下面那行编号的高度，和小图格子上下的留白加边框。 */
+const NUMBER_LINE = 16;
+const CELL_EDGE = 7;
+/** 再挤也不把小图缩到比这更矮：格子（小图 + 留白）仍有 44 点可点。 */
+const MIN_CROP_HEIGHT = 37;
 
 /**
  * 「几号是谁」对照条，兼改错（Beta）：一排小图是点名时每个编号对应的人，放在视频下面对着看。
@@ -95,8 +100,13 @@ export default function IdentityCorrectionBar({
   endFor, doubtEvents = [], onSeek, beside, besideHeight,
 }: IdentityCorrectionBarProps) {
   const stacked = beside != null;
-  const cropHeight = large ? 76 : CROP_HEIGHT;
-  const cropWidth = large ? 64 : 44;
+  // 小图排在舞台右边（手机）时，几排小图要正好装进舞台那么高：以前小屏上第三排被裁掉一半，5、6 号要在那一小列里
+  // 往下滑才看得到（2026-12-24 盲审第二轮）。装不下标准大小时，编号挪到小图右边，小图几乎不用缩。
+  const besideRows = Math.ceil(expectedPeople / 2);
+  const besideCell = stacked && besideHeight ? Math.floor((besideHeight - (besideRows - 1) * STUDIO_SPACE.xxs) / besideRows) : null;
+  const numberAside = besideCell !== null && besideCell < CROP_HEIGHT + NUMBER_LINE + CELL_EDGE;
+  const cropHeight = large ? 76 : numberAside ? Math.max(MIN_CROP_HEIGHT, Math.min(CROP_HEIGHT, besideCell! - CELL_EDGE)) : CROP_HEIGHT;
+  const cropWidth = large ? 64 : numberAside ? 28 : 44;
   const { state: editor } = useEditor();
   const [first, setFirst] = useState<number | null>(null);
   const [second, setSecond] = useState<number | null>(null);
@@ -204,7 +214,7 @@ export default function IdentityCorrectionBar({
       return (
         <Pressable key={id} accessibilityRole="button" accessibilityLabel={tx("选择 {0} 号{1}", id, doubt ? "（编号没把握）" : "")}
           accessibilityState={{ selected }} onPress={() => choose(id)}
-          style={[styles.person, doubt && styles.personDoubt, selected && styles.personSelected]}>
+          style={[styles.person, numberAside && styles.personAside, doubt && styles.personDoubt, selected && styles.personSelected]}>
           {layout && uri ? (
             <View style={[styles.crop, { height: cropHeight, width: Math.min(layout.cropWidth, cropWidth) }]}>
               <Image source={{ uri }} resizeMode="stretch" style={{
@@ -319,6 +329,7 @@ const styles = StyleSheet.create({
     borderRadius: STUDIO_RADIUS.control,
     backgroundColor: STUDIO_COLORS.raised,
   },
+  personAside: { width: 50, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 3 },
   personDoubt: { borderColor: STUDIO_COLORS.warning },
   personSelected: { borderColor: STUDIO_COLORS.accent, backgroundColor: STUDIO_COLORS.accentSoft },
   crop: { height: CROP_HEIGHT, overflow: "hidden", borderRadius: 8, backgroundColor: STUDIO_COLORS.background },

@@ -943,6 +943,9 @@ export default function FormationEditor({
       swapDancers(a.id, b.id, scope);
       onNotice?.(scope === "formation" ? tx("{0} 号和 {1} 号已交换位置，可撤销。", a.id, b.id) : tx("从这个队形起，{0} 号和 {1} 号已对调，可撤销。", a.id, b.id), true);
     };
+    // 工具栏被换摆法条盖着的时候，连着加人不用先点「完成」再回工具里找。
+    const refitBar = (session: RefitSession) => <RefitBar session={session} onChoose={chooseRefit} onScope={scopeRefit} onDone={refit.finish}
+      onAddAnother={session.kind === "add" && dancers.length < MAX_TEMPLATE_PEOPLE ? () => { refit.finish(); autoAddDancer(); } : undefined} />;
     const startAdding = () => { cancelGesture(); refit.finish(); setAdding(true); setSelectedIds([]); setTool(null); };
     pencilActionsRef.current = {
       // 双击笔杆：在「放舞者」和平常的点选 / 拖动之间切换（相当于换工具，不改任何站位）。
@@ -1064,7 +1067,8 @@ export default function FormationEditor({
       </View>
       {/* 工具面板锚在这个容器的顶部、和队形条一样高：只盖住队形条，盖不到上面的撤销 / 重做，也盖不到下面的工具栏。 */}
       <View testID="formation-tool-dock" style={[workspaceStyles.dock, toolRail && workspaceStyles.dockRail]}>
-      {refit.session && !adding ? <RefitBar session={refit.session} onChoose={chooseRefit} onScope={scopeRefit} onDone={refit.finish} /> : null}
+      {/* 侧栏布局（横着的 iPad）底部只有队形条，放不下两行的换摆法条，照旧排在队形条上面。 */}
+      {toolRail && refit.session && !adding ? refitBar(refit.session) : null}
       {formationStrip}
       {toolRail ? null : toolbar}
       {tool && <FadeInView key={activeTool ?? tool} offset={-10} testID="formation-tool-panel" style={workspaceStyles.toolPanel}>
@@ -1116,6 +1120,9 @@ export default function FormationEditor({
         {tool === "colors" && DANCER_COLOR_PALETTE.map(color => <Pressable key={color} accessibilityRole="button" accessibilityLabel={tx("设置选中颜色 {0}", color)} onPress={() => setDancerColors(selection.map(d => d.id), color)} style={workspaceStyles.panelClose}><View style={[styles.colorSwatch, { backgroundColor: color }]} /></Pressable>)}
         </ScrollView>
       </FadeInView>}
+      {/* 换摆法条顶替队形条和工具栏那一块，不再插进排版里：以前它一出现，舞台当场缩小三分之一、所有圆点换位置，
+          正要看「加进来以后站哪」的时候分不清是队形变了还是画面缩了（2026-12-24 盲审第二轮，3 位都报了）。 */}
+      {!toolRail && refit.session && !adding ? <View testID="formation-refit-cover" style={workspaceStyles.refitCover}>{refitBar(refit.session)}</View> : null}
       </View>
       </View>
       {toolRail ? toolbar : null}
@@ -1574,6 +1581,7 @@ const workspaceStyles = StyleSheet.create({
   frontLabel: { position: "absolute", bottom: 5, left: 10, zIndex: 1, color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, fontWeight: "600", opacity: 0.8 },
   hint: { flexShrink: 1, textAlign: "center", color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 16, paddingHorizontal: 16 },
   dock: { flexShrink: 0 },
+  refitCover: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, zIndex: 11, justifyContent: "center", backgroundColor: STUDIO_COLORS.background, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: STUDIO_COLORS.hairline },
   // 工具栏挪到侧边后，底部只剩提示和队形条；留够工具面板（约 90 高）的位置，面板不伸出屏幕。
   dockRail: { minHeight: 68 },
   snapToggle: { height: 44, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 12, borderRadius: 22, backgroundColor: WORKSPACE_CONTROL },

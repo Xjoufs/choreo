@@ -497,6 +497,33 @@ test("自动加一人：直接放进队形并重排，给出别的摆法，换�
   assert.equal(byTestId(h, "formation-refit-bar"), undefined, "撤销后换摆法条收起");
 });
 
+// 2026-12-24 盲审第二轮（3 位都报了）：换摆法条一出现，舞台当场缩小三分之一，缩放还写着 100%。
+test("换摆法条盖在队形条和工具栏上，不挤舞台；条上能连着再加一人", () => {
+  const h = harness({ workspace: true, dancers: threeTwo() });
+  const dock = () => byTestId(h, "formation-tool-dock");
+  const inFlow = () => [dock().props.children].flat(Infinity).filter(child => child && typeof child === "object")
+    .filter(child => Object.assign({}, ...[child.props?.style].flat().filter(Boolean)).position !== "absolute").length;
+  const before = inFlow();
+  press(h, "舞者"); press(h, "自动加一人");
+  const cover = byTestId(h, "formation-refit-cover");
+  assert.ok(cover && h.nodes(cover).some(n => n.props.testID === "formation-refit-bar"));
+  assert.equal(Object.assign({}, ...[cover.props.style].flat()).position, "absolute");
+  assert.equal(inFlow(), before, "舞台下面排版里的东西一件没多，舞台不会变小");
+  assert.equal(h.state.choreography.formations[0].dancers.length, 6);
+  pressId(h, "formation-refit-add-another");
+  assert.equal(h.state.choreography.formations[0].dancers.length, 7, "不用先点完成再回工具里找");
+  assert.ok(byTestId(h, "formation-refit-bar"), "新加的这一位也能选摆法");
+  assert.equal(h.state.formationEditHistoryPast.length, 2, "两次加人各是一步，可以一步一步撤销");
+  pressId(h, "formation-refit-done");
+  assert.equal(byTestId(h, "formation-refit-cover"), undefined);
+
+  // 去掉人、换摆法：没有「再加一人」。
+  tap(h, h.state.choreography.formations[0].dancers[0].x, h.state.choreography.formations[0].dancers[0].y);
+  press(h, "去掉选中");
+  assert.ok(byTestId(h, "formation-refit-bar"));
+  assert.equal(byTestId(h, "formation-refit-add-another"), undefined);
+});
+
 test("换摆法条：点「完成」或点舞台空白处收起，站位保留", () => {
   const h = harness({ workspace: true, dancers: threeTwo() });
   press(h, "舞者"); press(h, "自动加一人");

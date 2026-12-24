@@ -42,14 +42,22 @@ function scopeLabel(kind: RefitSession["kind"], scope: RefitScope): string {
 
 const SCOPES: RefitScope[] = ["this", "from-here", "all"];
 
-export default function RefitBar({ session, onChoose, onScope, onDone }: {
+export default function RefitBar({ session, onChoose, onScope, onDone, onAddAnother }: {
   session: RefitSession;
   onChoose: (key: string) => void;
   onScope: (scope: RefitScope) => void;
   onDone: () => void;
+  /** 刚自动加了一个人、还能再加时给：条上多一行「再加一人」，连着加人不用先点完成再回工具里找。 */
+  onAddAnother?: () => void;
 }) {
   const scoped = session.kind !== "rearrange";
   const labels = refitOptionLabels(session.options);
+  const doneButton = (
+    <Pressable testID="formation-refit-done" accessibilityRole="button" accessibilityLabel={tx("完成")} onPress={onDone}
+      style={({ pressed }) => [styles.done, pressed && styles.pressed]}>
+      <Text style={styles.doneText}>{tx("完成")}</Text>
+    </Pressable>
+  );
   return (
     <View testID="formation-refit-bar" style={styles.bar}>
       {/* 增减人只有一种摆法时没什么可换的，只留下面范围那一行；换摆法没有范围行，一种也照画，免得条上只剩「完成」。 */}
@@ -87,17 +95,24 @@ export default function RefitBar({ session, onChoose, onScope, onDone }: {
             })}
           </ScrollView>
         ) : <View style={styles.scopes} />}
-        <Pressable testID="formation-refit-done" accessibilityRole="button" accessibilityLabel={tx("完成")} onPress={onDone}
-          style={({ pressed }) => [styles.done, pressed && styles.pressed]}>
-          <Text style={styles.doneText}>{tx("完成")}</Text>
-        </Pressable>
+        {onAddAnother ? null : doneButton}
       </View>
+      {onAddAnother ? (
+        <View style={styles.row}>
+          <Pressable testID="formation-refit-add-another" accessibilityRole="button" accessibilityLabel={tx("再加一人")} onPress={onAddAnother}
+            style={({ pressed }) => [styles.another, pressed && styles.pressed]}>
+            <Text style={styles.anotherText}>{tx("＋ 再加一人")}</Text>
+          </Pressable>
+          <View style={styles.scopes} />
+          {doneButton}
+        </View>
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  // 高度由两行内容撑开（各 36 + 间距），不依赖父容器给高度。
+  // 高度由两三行内容撑开（各 36 + 间距），不依赖父容器给高度。手机上它盖在队形条和工具栏那一块（136 高）上，三行 132 正好放下。
   bar: { flexShrink: 0, gap: 6, paddingHorizontal: 12, paddingVertical: 6 },
   row: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 36 },
   chip: { height: 36, justifyContent: "center", paddingHorizontal: 14, borderRadius: 18, borderWidth: 1, borderColor: STUDIO_COLORS.hairline, backgroundColor: STUDIO_COLORS.raised },
@@ -111,6 +126,8 @@ const styles = StyleSheet.create({
   scopeText: { color: STUDIO_COLORS.muted, fontSize: 12 },
   scopeTextChosen: { color: STUDIO_COLORS.text, fontWeight: "600" },
   done: { height: 36, justifyContent: "center", paddingHorizontal: 16, borderRadius: 18, backgroundColor: STUDIO_COLORS.accentFill },
+  another: { height: 36, justifyContent: "center", paddingHorizontal: 14, borderRadius: 18, borderWidth: 1, borderColor: STUDIO_COLORS.accentLine },
+  anotherText: { color: STUDIO_COLORS.accent, fontSize: 14, fontWeight: "600" },
   doneText: { color: STUDIO_COLORS.onAccent, fontSize: 14, fontWeight: "700" },
   pressed: { opacity: 0.65 },
 });

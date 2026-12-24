@@ -550,6 +550,8 @@ export const EN: Record<string, string> = {
   "在视频当前时刻插入一个队形，复制当前站位": "Insert a formation at the video's current moment, copying the current positions",
   "复制当前站位，加到末尾": "Copy the current positions and add at the end",
   "在视频此刻添加": "Add at this moment",
+  "再加一人": "Add one more",
+  "＋ 再加一人": "+ One more",
   "可能是视频被删了、挪了位置，或者格式不支持。先点重试，不行就重新选。": "The video may have been deleted or moved, or its format is not supported. Try again first; if that fails, pick it again.",
   "添加": "Add",
   "修改队形时间": "Change formation time",
