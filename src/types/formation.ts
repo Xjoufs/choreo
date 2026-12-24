@@ -5,9 +5,6 @@
  * 每个 Formation 是一个时间点上的舞者站位快照。
  */
 
-/** 待确认原因的种类，含义见 FormationReviewReason.kind；存档里不在这张表里的种类读档时丢掉。 */
-export const FORMATION_REVIEW_REASON_KINDS = ["occluded", "posture", "renumbered", "identity", "shape", "nearby"] as const;
-
 /** 队形待确认的具体原因（遮挡 / 蹲伏弯腰），按种类汇总涉及的舞者编号。 */
 export interface FormationReviewReason {
   unidentifiedCount?: number;
@@ -21,7 +18,7 @@ export interface FormationReviewReason {
    * 只用来显示（「在前后几秒里被挡住或蹲下过」，不指具体时刻），不降配准权重、不参与合并挑胜者；优先级最低。
    * occluded / posture 只记显示的这一刻（胜者自己）的人，配准按它们降权。
    */
-  kind: (typeof FORMATION_REVIEW_REASON_KINDS)[number];
+  kind: "occluded" | "posture" | "renumbered" | "identity" | "shape" | "nearby";
   dancerIds: number[];
   /** 是否存在整段找不到干净帧、只能用原始检测兜底的舞者（为 true 时不应表述为「按相邻时刻补的」）。 */
   whole?: boolean;

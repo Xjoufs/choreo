@@ -1,6 +1,6 @@
 # 第 5 步 · 出结果
 
-代码：`src/cv/autoFormationAnalysis.ts`、`neighbourMerge.ts`（合并相邻几乎相同的段）、`reviewReasons.ts`（待确认原因的合并和计数）、`stageProjector.ts`（画面点换算舞台坐标的唯一入口：手动校准，否则估地面，否则画面比例）、`overlapRepair.ts`（被挡住一截的人怎么补帧）、`formationShape.ts`（分排、认形状）、`formationTemplates.ts`（模板库和配准）、`groundPlane.ts`、总入口 `identityAnalysis.ts` 的 `buildAnchoredAnalysisRun`。把每个 hold 变成一个队形，产出预览 `AutoFormationAnalysisRun`。App、对调重建（`rebuildWithSwap`）和回放共用 `assembleFormationRunFromFrames`，不会各算各的。
+代码：`src/cv/autoFormationAnalysis.ts`、`formationShape.ts`（分排、认形状）、`formationTemplates.ts`（模板库和配准）、`groundPlane.ts`、总入口 `identityAnalysis.ts` 的 `buildAnchoredAnalysisRun`。把每个 hold 变成一个队形，产出预览 `AutoFormationAnalysisRun`。App、对调重建（`rebuildWithSwap`）和回放共用 `assembleFormationRunFromFrames`，不会各算各的。
 
 ## 装配顺序（`assembleFormationRunStages`）
 

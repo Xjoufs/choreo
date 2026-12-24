@@ -15,7 +15,6 @@
  */
 
 import type { NativePoseFrameDetection } from "../types/nativePose";
-import { quantile } from "../utils/collections";
 
 export interface GroundPlane {
   /** 地平线的像素纵坐标。 */
@@ -52,6 +51,14 @@ const SLOPE_RANGE = { min: 0.25, max: 2.5 };
 const MIN_BELOW_HORIZON = 0.02;
 
 interface Sample { x: number; y: number; height: number }
+
+function quantile(values: number[], q: number): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const at = (sorted.length - 1) * q;
+  const low = Math.floor(at);
+  const high = Math.ceil(at);
+  return sorted[low] + (sorted[high] - sorted[low]) * (at - low);
+}
 
 function samplesOf(frames: NativePoseFrameDetection[]): { samples: Sample[]; width: number; height: number } {
   const samples: Sample[] = [];
@@ -158,15 +165,12 @@ export function groundPosition(plane: GroundPlane, x: number, y: number, imageHe
  * 前后左右用同一把尺（一个人高 = unitsPerBody 格），所以队形不会被压扁或拉长。
  */
 export function groundToStage(plane: GroundPlane, x: number, y: number, imageHeight: number): { x: number; y: number } {
-  const at = groundToStageUnclamped(plane, x, y, imageHeight);
-  const clamp = (value: number) => Math.round(Math.min(100, Math.max(0, value)) * 100) / 100;
-  return { x: clamp(at.x), y: clamp(at.y) };
-}
-
-/** 同 groundToStage，但不夹边、不取整。 */
-export function groundToStageUnclamped(plane: GroundPlane, x: number, y: number, imageHeight: number): { x: number; y: number } {
   const at = groundPosition(plane, x, y, imageHeight);
-  return { x: 50 + at.x * plane.unitsPerBody, y: 50 - (at.z - plane.middleDepth) * plane.unitsPerBody };
+  const clamp = (value: number) => Math.round(Math.min(100, Math.max(0, value)) * 100) / 100;
+  return {
+    x: clamp(50 + at.x * plane.unitsPerBody),
+    y: clamp(50 - (at.z - plane.middleDepth) * plane.unitsPerBody),
+  };
 }
 
 /**

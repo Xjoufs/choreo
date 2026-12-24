@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { mergeSimilarNeighbours, neighbourMergeLocks } from "../src/cv/neighbourMerge";
+import { mergeSimilarNeighbours, neighbourMergeLocks } from "../src/cv/autoFormationAnalysis";
 import { frameMotionOf } from "../src/cv/holdSegmentation";
 import { assembleFormationRunFromFrames } from "../src/cv/identityAnalysis";
 import type { FormationDancer } from "../src/types/formation";

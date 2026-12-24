@@ -3,7 +3,7 @@
  * 用于量化第 4–5 步（切队形、站位、归整）在真实 .dance 样本上的改前 / 改后表现。
  */
 import { IDENTITY_MIN_DETECTION_SCORE } from "../../src/cv/identityFrames";
-import { referenceHeights } from "../../src/cv/groupLayout";
+import { referenceHeights } from "../../src/cv/holdSegmentation";
 import type { Formation, FormationDancer, FormationReviewReason } from "../../src/types/formation";
 import type { AutoFormationAnalysisRun, AutoFormationSegment, NativePoseFrameDetection } from "../../src/types/nativePose";
 import { median, round2, round3 } from "../../src/utils/collections";

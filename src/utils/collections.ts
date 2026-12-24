@@ -18,15 +18,3 @@ export function median(values: number[]): number {
   const middle = sorted.length >> 1;
   return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 }
-
-/**
- * 分位数（q 取 0–1，落在两个值中间时线性插值）。空数组得到 NaN，调用处自己保证非空。
- * q = 0.5 和 median 的取整误差可能差最后一位，不要互相替换。
- */
-export function quantile(values: number[], q: number): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  const at = (sorted.length - 1) * q;
-  const low = Math.floor(at);
-  const high = Math.ceil(at);
-  return sorted[low] + (sorted[high] - sorted[low]) * (at - low);
-}

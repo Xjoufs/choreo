@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { UNCLAMPED_STAGE_RANGE, unclampedStagePositionsForSegment } from "../src/cv/autoFormationAnalysis";
+import { UNCLAMPED_STAGE_RANGE, analyzeSegmentDepths, unclampedStagePositionsForSegment } from "../src/cv/autoFormationAnalysis";
 import {
   HYSTERESIS_SWITCH_RMS_MARGIN,
   MIDDLE_FORWARD_ROW_GAP_RATIO,
@@ -12,11 +12,9 @@ import {
   rowStructureOf,
 } from "../src/cv/formationShape";
 import { matchTemplate } from "../src/cv/formationTemplates";
-import { referenceHeights } from "../src/cv/groupLayout";
+import { referenceHeights } from "../src/cv/holdSegmentation";
 import { withRegularShapes } from "../src/cv/identityAnalysis";
-import { analyzeSegmentDepths } from "../src/cv/segmentDepth";
 import type { StageCalibration } from "../src/types";
-import { stageProjectorOf } from "../src/cv/stageProjector";
 import { calibratedStageProjection } from "../src/utils/stageCoords";
 import type { FormationDancer } from "../src/types/formation";
 import type { AutoFormationAnalysisRun, NativePoseFrameDetection } from "../src/types/nativePose";
@@ -75,8 +73,8 @@ test("分排迟滞（±40%）：离分排门槛 ±40% 以内标为排位模糊�
   const keys = res.candidates.map((c) => c.counts.join("-"));
   assert.ok(keys.includes("5"), `expected [5] candidate, got ${JSON.stringify(keys)}`);
   assert.ok(keys.includes("2-3"), `expected [2,3] candidate, got ${JSON.stringify(keys)}`);
-  // 几何上就是标准前 2 后 3，迟滞备选要让它命中 rows-2-3 而非被一刀切压成一排。
-  const fit = regularizeFormation(pts, undefined, (p) => rel.get(p.id));
+  // 几何上就是标准前 2 后 3（两排差 16 格），使用舞台坐标配准时应直接命中 rows-2-3 而非被一刀切压成一排。
+  const fit = regularizeFormation(pts, undefined, (p) => rel.get(p.id), undefined, { useStageDepth: true });
   assert.equal(fit.templateId, "rows-2-3");
   assert.deepEqual(fit.rows, [2, 3]);
 });
@@ -100,7 +98,7 @@ test("MIDDLE_FORWARD 按主排间距缩放（≥ max(0.02, 0.45 × 主排间距)
   assert.equal(cands.ambiguous, true);
   assert.ok(cands.ambiguousIds.has(5));
   assert.ok(cands.candidates.some((c) => c.counts.join("-") === "2-2-1"));
-  const fit = regularizeFormation(pts, undefined, (p) => rel.get(p.id));
+  const fit = regularizeFormation(pts, undefined, (p) => rel.get(p.id), undefined, { useStageDepth: true });
   assert.equal(fit.templateId, "rows-2-3");
 
   // 真正的 2-1-2（外侧主排间距 0.14，中间 5 号靠前 0.068 ≥ 0.45 × 0.14 = 0.063，前宽后窄）：主分排直接分出 [2, 1, 2] 且命中 rows-2-1-2-outer。
@@ -113,7 +111,7 @@ test("MIDDLE_FORWARD 按主排间距缩放（≥ max(0.02, 0.45 × 主排间距)
     { id: 5, x: 50, y: 58 },
   ];
   assert.deepEqual(rowStructureOf(pts212, (p) => rel212.get(p.id)), [2, 1, 2]);
-  const fit212 = regularizeFormation(pts212, undefined, (p) => rel212.get(p.id));
+  const fit212 = regularizeFormation(pts212, undefined, (p) => rel212.get(p.id), undefined, { useStageDepth: true });
   assert.equal(fit212.templateId, "rows-2-1-2-outer");
 });
 
@@ -167,7 +165,7 @@ test("不夹边舞台坐标配准：标定区外的人不被压成贴边一条�
     dancers: rawClamped,
   };
   const tall = referenceHeights(frames);
-  const unclamped = unclampedStagePositionsForSegment(frames, seg, stageProjectorOf(calibration, null), rawClamped, tall);
+  const unclamped = unclampedStagePositionsForSegment(frames, seg, calibration, null, rawClamped, tall);
   assert.ok(unclamped[1].y < 0 && unclamped[2].y < 0 && unclamped[4].y < 0, `expected negative y outside stage, got ${JSON.stringify(unclamped)}`);
   assert.equal(unclamped[0].y, 8, "未贴边的点保留原 rawDancer 坐标");
 
@@ -570,7 +568,7 @@ test("审查 45-2：低机位标定下，消失线附近和另一侧的点不给
   ];
   const ts = frames.map((f) => f.timestamp);
   const seg = { representativeTime: 0.5, sourceFrameTimestamps: ts, positionFrameTimestamps: ts, dancers: raw };
-  const out = unclampedStagePositionsForSegment(frames, seg, stageProjectorOf(calibration, null), raw, referenceHeights(frames));
+  const out = unclampedStagePositionsForSegment(frames, seg, calibration, null, raw, referenceHeights(frames));
   assert.equal(out[2].y, UNCLAMPED_STAGE_RANGE[0], "远处的人最多还原到下限，不是 -271");
   assert.deepEqual(out[3], { x: 45, y: 100 }, "消失线另一侧的人保留夹边站位");
   assert.deepEqual(out[0], { x: 39, y: 68 });
@@ -589,14 +587,14 @@ test("审查 45-3：还原值和原始站位不是一个来源（没落在贴的
   const ts = frames.map((f) => f.timestamp);
   const seg = { representativeTime: 0.5, sourceFrameTimestamps: ts, positionFrameTimestamps: ts, dancers: raw };
   const tall = referenceHeights(frames);
-  const mixed = unclampedStagePositionsForSegment(frames, seg, stageProjectorOf(null, null), raw, tall);
+  const mixed = unclampedStagePositionsForSegment(frames, seg, null, null, raw, tall);
   assert.deepEqual(mixed[0], { x: 0, y: 50 }, "1 号不能跑到 2 号右边");
   const calibration: StageCalibration = {
     calibrated: true,
     corners: [{ x: 600, y: 500 }, { x: 1800, y: 500 }, { x: 1800, y: 1000 }, { x: 600, y: 1000 }],
     sourceSize: { width: 1920, height: 1080 },
   };
-  const same = unclampedStagePositionsForSegment(frames, seg, stageProjectorOf(calibration, null), raw, tall);
+  const same = unclampedStagePositionsForSegment(frames, seg, calibration, null, raw, tall);
   assert.ok(same[0].x < 0 && same[0].x < same[1].x, `用同一份标定时 1 号还原到舞台左外侧，got ${JSON.stringify(same)}`);
 });
 

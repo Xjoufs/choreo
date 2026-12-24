@@ -1,7 +1,7 @@
 /**
  * 派活单 B 单元测试：
  * - B1：判「像不像」时每排可以整体倾斜、同排前后偏差扣掉半个排距（只在前后来自深度、排结构被分排器确认时）；
- *   一排模板排名也可以倾斜；同排前后差硬拒按本段实测排距放大；深度分母用人框高。
+ *   一排模板排名也可以倾斜；同排前后差硬拒按本段实测排距放大；深度分母改髋到踝 × 2.1 的开关（默认关）。
  * - B2：队形站位左右用髋中点（髋不可信用两踝中点），切段、合并仍用脚点。
  * - B3：有条件放宽 rms 门槛的开关（默认关）。
  * - B4：靠旧位置顶上超过 1 秒的人不参与配对，放进离他旧位置最近的空槽位，队形标待确认（occluded）。
@@ -16,7 +16,7 @@ import * as path from "node:path";
 import test from "node:test";
 
 import {
-  buildAutoFormationAnalysisRun, stagePositionX,
+  buildAutoFormationAnalysisRun, mergeReviewReasons, mergeSimilarNeighbours, mergedSegmentReasons, sameArrangementThrough, stagePositionX,
 } from "../src/cv/autoFormationAnalysis";
 import { measuredRowGap, regularizeFormation, sameRowDepthLimitFor, SAME_ROW_DEPTH_LIMIT } from "../src/cv/formationShape";
 import {
@@ -30,17 +30,17 @@ import {
 } from "../src/cv/formationTemplates";
 import {
   COLUMN_TIE_HEIGHT_SHARE,
+  DEPTH_NORM_BY_BODY_LENGTH,
   columnFeetDetail,
   columnOrderOf,
   inColumnEmergeWindow,
   isBorrowedBox,
+  relativeDepths,
+  setDepthNormByBodyLength,
 } from "../src/cv/holdSegmentation";
-import { relativeDepths } from "../src/cv/segmentDepth";
 import {
-  LOST_EXCLUDE_SECONDS, MAX_FORMATIONS, assembleFormationRunStages, withBodyLateralPositions, withRegularShapes,
+  LOST_EXCLUDE_SECONDS, MAX_FORMATIONS, assembleFormationRunStages, withBodyLateralPositions, withOccludedReason, withRegularShapes,
 } from "../src/cv/identityAnalysis";
-import { mergeSimilarNeighbours, sameArrangementThrough } from "../src/cv/neighbourMerge";
-import { mergeReviewReasons, mergedSegmentReasons, withOccludedReason } from "../src/cv/reviewReasons";
 import { describeReviewReason } from "../src/components/workflow/reviewReasonText";
 import {
   ELIMINATION_TRACK_MIN_FRAMES,
@@ -165,14 +165,21 @@ test("B1 同排前后差硬拒按本段实测排距放大（不小于 12 格）"
   assert.equal(out.templateId, "rows-3-2");
 });
 
-test("B1 深度分母用人框高，不用髋到踝 × 2.1", () => {
+test("B1 深度分母开关：默认用人框高；打开后用髋到踝 × 2.1，举手撑大的框高不再把深度压小", () => {
   const raised = (id: number, x: number, bottom: number): NativePosePerson => ({
     ...personOf(id, { x, bottom, h: 360 }),
     // 髋到踝 150 像素（× 2.1 = 315），框高 360（举手撑大）。
     keypoints: [kp("left_hip", x - 10, bottom - 150), kp("right_hip", x + 10, bottom - 150), kp("left_ankle", x - 10, bottom), kp("right_ankle", x + 10, bottom)],
   });
   const frame: NativePoseFrameDetection = { timestamp: 0, imageSize: SIZE, persons: [raised(1, 500, 630), raised(2, 900, 630)], needsReview: false };
+  assert.equal(DEPTH_NORM_BY_BODY_LENGTH, false);
   assert.ok(Math.abs(relativeDepths([frame], [0]).get(1)! - 630 / 360) < 1e-9);
+  const previous = setDepthNormByBodyLength(true);
+  try {
+    assert.ok(Math.abs(relativeDepths([frame], [0]).get(1)! - 630 / 315) < 1e-6);
+  } finally {
+    setDepthNormByBodyLength(previous);
+  }
 });
 
 // ── B2 ─────────────────────────────────────────────────────────────

@@ -35,8 +35,8 @@ const LAYERS = {
   "src/cv": { uses: ["src/types", "src/utils", "src/cv/identity"], packages: false },
   // 把算法的结构化结果写成给用户看的话；算法那边不许拼句子。
   "src/text": { uses: ["src/types", "src/utils", "src/i18n", "src/cv", "src/cv/identity"], packages: false },
-  // 原生模块的 JS 边界。
-  "src/native": { uses: ["src/types", "src/utils"] },
+  // 原生模块的 JS 边界；归一化检测结果时要用算法约定的人数上限（这个常量挪进 src/types 的改动在重排识别算法文件的那个 PR 里）。
+  "src/native": { uses: ["src/types", "src/utils", "src/cv/stableDancerSlots.ts"] },
   // 引导流程处于哪一步，纯函数。
   "src/workflow": { uses: ["src/types"] },
   // 存取和格式转换：项目文件、视频文件、检测缓存；不知道谁在用它。
@@ -87,13 +87,6 @@ test("every import follows the layer table", () => {
   assert.deepEqual(unlayered, [], "新目录要先在 LAYERS 里写明属于哪一层");
   assertExactly(violations, KNOWN_VIOLATIONS.layers, "越层依赖");
   assert.deepEqual(unusedFilePermits, [], "LAYERS 里这些单文件许可已经没人用，请删掉");
-});
-
-test("only stageProjector turns video points into stage points", () => {
-  // 「先校准、再地面估计、最后画面比例」只在 stageProjector.ts 里选；别处自己换算，同一个人会落在两个地方。
-  const PROJECTION = ["groundToStage", "groundToStageUnclamped", "videoToStagePoint"];
-  const users = [...appModules].filter(([, { imports }]) => imports.some(({ names }) => names?.some((name) => PROJECTION.includes(name))));
-  assert.deepEqual(users.map(([file]) => file), ["src/cv/stageProjector.ts"]);
 });
 
 test("every relative import resolves to a source file", () => {
