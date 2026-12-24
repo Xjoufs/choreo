@@ -38,7 +38,7 @@ import { deriveGuidedProjectPhase } from "../workflow/guidedProjectFlow";
 import { queueEditorEntryNotice } from "./editorEntryNotice";
 import { areValidCalibrationCorners } from "../utils/stageCoords";
 import { tx, txMark } from "../i18n/tx";
-import { displayFormationName, displayProjectTitle } from "../text/displayNames";
+import { displayFormationNameIn, displayProjectTitle } from "../text/displayNames";
 
 /** 手动改过的队形之后对调时不会被自动重算（只标待确认），所以进编辑之前提醒一次。 */
 const SWAP_BEFORE_EDIT = txMark("如果后面一整段编号串了，建议先用「对调」或「补点名」改好再手动编辑。手动改过的队形之后不会被自动重算，编号一变会标成待确认。");
@@ -254,9 +254,9 @@ export default function GuidedProjectEditor() {
   const rejectFormation = (formationId: string) => {
     const preview = choreo.reviewSource === "preview" ? choreo.analysisPreview : null;
     const inPreview = Boolean(preview && preview.applicationStatus === "preview");
-    const storedName = (inPreview ? preview!.formations : choreo.choreography.formations)
-      .find((formation) => formation.formationId === formationId)?.name;
-    const name = displayFormationName(storedName) || tx("这个队形");
+    const shown = inPreview ? preview!.formations : choreo.choreography.formations;
+    const rejected = shown.find((formation) => formation.formationId === formationId);
+    const name = (rejected && displayFormationNameIn(rejected, shown)) || tx("这个队形");
     const remove = () => {
       if (inPreview) {
         const next = withoutFormation(preview!, formationId);
@@ -333,7 +333,7 @@ export default function GuidedProjectEditor() {
       };
       Alert.alert(
         tx("用此刻的站位替换这个队形？"),
-        tx("视频停在 {0}，这一刻属于「{1}」。替换后它的站位改成此刻识别到的位置，名字和颜色不变。", formatTime(time), displayFormationName(target.name)) +
+        tx("视频停在 {0}，这一刻属于「{1}」。替换后它的站位改成此刻识别到的位置，名字和颜色不变。", formatTime(time), displayFormationNameIn(target, preview ? preview.formations : choreo.choreography.formations)) +
           tx("要另加一个队形，请先把视频拖到时间条上两个队形之间的空档。"),
         [{ text: tx("取消"), style: "cancel" }, { text: tx("替换"), onPress: replace }],
       );
@@ -371,7 +371,7 @@ export default function GuidedProjectEditor() {
     });
     if (plan.kind === "clash") {
       const clash = plan.clash;
-      Alert.alert(tx("这个时刻已经有队形了"), tx("{0} 就在这个时刻。要改它请直接编辑；要另加一个，请先把视频拖到别的时刻。", displayFormationName(clash.name)), [
+      Alert.alert(tx("这个时刻已经有队形了"), tx("{0} 就在这个时刻。要改它请直接编辑；要另加一个，请先把视频拖到别的时刻。", displayFormationNameIn(clash, choreo.choreography.formations)), [
         { text: tx("知道了"), style: "cancel" },
         { text: tx("编辑这个队形"), onPress: () => openFormation(clash.formationId) },
       ]);

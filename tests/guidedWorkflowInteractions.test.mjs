@@ -1342,7 +1342,8 @@ test("a formation can be called wrong: fix it or delete it, and deleting from a 
     dancers: [{ id: 1, name: "One", x: 50, y: 50 }], isAIGenerated: true, isManuallyEdited: false } });
   find(current.render(currentScreen), (node) => node.type === "ReviewStep").props.onRejectFormation("old-212");
   current.alerts.at(-1)[2][2].onPress();
-  assert.equal(current.alerts.at(-1)[0], "已删掉“队形 2 · 2-1-2（前后错开）”", "an old stored auto name shows with the current 2-1-2 name");
+  // 它排第 3（前面有 manual-1、manual-2）：编号按位置显示（2026-12-23 盲审 2.5），存着的「队形 2」不改写。
+  assert.equal(current.alerts.at(-1)[0], "已删掉“队形 3 · 2-1-2（前后错开）”", "an old stored auto name shows with the current 2-1-2 name");
   assert.deepEqual(current.state.choreography.formations.map((formation) => formation.formationId), ["manual-1", "manual-2"]);
 
   // 作品里只剩一个队形：不给「删掉」，否则项目会被送回「准备舞蹈视频」页，舞者全丢。
@@ -1388,6 +1389,30 @@ test("the review list shows formations only, offers a wrong option, and confirmi
     "when the move into it is also pending, the button says so");
   find(tree, (n) => n.props?.accessibilityLabel === "队形与过渡正确").props.onPress();
   assert.deepEqual(calls, [["reject", "auto-form-2"], ["formation", "auto-form-2"], ["transition", "t-0"]]);
+});
+
+// 2026-12-23 盲审 2.5：中间「存此刻」插了一个队形以后，标题写「3/3 · 队形 2 · 一排」：前面按位置数，后面照存着的名字。
+test("the review title numbers an automatic name by the formation's place, so both halves of the title agree", () => {
+  const base = manualProject();
+  const auto = (id, name, videoTime, extra = {}) => ({ formationId: id, name, videoTime, dancers: [{ id: 1, name: "One", x: 60, y: 40 }], isAIGenerated: true, isManuallyEdited: false, ...extra });
+  const state = { ...base, choreography: { ...base.choreography, formations: [
+    auto("auto-1", "队形 1 · 一排", 2), auto("snap", "新队形 0:05 · 一排", 5, { isAIGenerated: false }), auto("auto-2", "队形 2 · 一排", 9, { needsReview: true }),
+  ] } };
+  const h = harness(state);
+  const step = h.load("src/components/workflow/ReviewStep.tsx").default;
+  const props = { pendingApplication: false, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {},
+    onConfirmFormationReview() {}, onConfirmTransitionReview() {}, onRelinkVideo() {}, onRejectFormation() {} };
+  h.render(step, props);
+  const title = find(h.render(step, props), (node) => node.type === "Text" && /^3 \/ ?3|^3\/3/.test(renderedText(node).replace(/ /g, "")));
+  assert.ok(title, "the pending third formation is the one shown");
+  assert.equal(renderedText(title).replace(/\s+/g, " ").trim(), "3 / 3 · 队形 3 · 一排");
+
+  // 删掉、存此刻替换时弹窗里的名字也是这个数。
+  const page = harness(state, { platform: "ios" });
+  const screen = page.load("src/screens/GuidedProjectEditor.tsx").default;
+  find(page.render(screen), (node) => node.type === "ReviewStep").props.onRejectFormation("auto-2");
+  page.alerts.at(-1)[2].find((button) => button.text === "删掉这个队形").onPress();
+  assert.equal(page.alerts.at(-1)[0], "已删掉“队形 3 · 一排”");
 });
 
 // 2026-11-23 盲审：到最后一个队形时「下一个」消失，「不对」顶到它的位置，连点的最后一下点中「不对」。

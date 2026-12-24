@@ -63,7 +63,7 @@ export interface TimelineBlock {
   formationId: string;
   /** 从 1 开始的序号。 */
   index: number;
-  /** 存着的名字原样带出；显示时用 displayFormationName 换成当前界面语言。 */
+  /** 存着的名字原样带出；显示时用 displayFormationName(name, index) 换成当前界面语言和现在的序号。 */
   name: string;
   /** 站定的起止时间（秒）。 */
   start: number;

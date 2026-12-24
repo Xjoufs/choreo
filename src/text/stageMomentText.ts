@@ -16,7 +16,7 @@ export function describeMoment(moment: StageMoment): string {
   if (moment.phase === "arrived") return tx("队形 {0}（已到位）", moment.block.index);
   if (moment.phase === "after") return tx("最后一个队形之后（队形 {0} 到 {1} 结束）", moment.block.index, formatTime(moment.block.end));
   const block = moment.block;
-  const name = displayFormationName(block.name);
+  const name = displayFormationName(block.name, block.index);
   return block.end > block.start ? `${name}　${formatTimeRange(block.start, block.end)}` : name;
 }
 

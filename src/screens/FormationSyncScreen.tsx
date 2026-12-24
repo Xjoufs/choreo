@@ -610,7 +610,7 @@ export default function FormationSyncScreen() {
             onLayout={(event) => setGridBox({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })}>
             {cardWidth > 0 || gridBox.width === 0 ? timeline.map((block, index) => (
               <Pressable key={block.formationId} accessibilityRole="button"
-                accessibilityLabel={tx("{0}，{1}{2}，点一下跟视频看", displayFormationName(block.name), formatTimeRange(block.start, block.end), block.needsReview ? "，待确认" : "") +
+                accessibilityLabel={tx("{0}，{1}{2}，点一下跟视频看", displayFormationName(block.name, block.index), formatTimeRange(block.start, block.end), block.needsReview ? "，待确认" : "") +
                   (cardNotes[index] ? `，${cardNotes[index]}` : "")}
                 style={({ pressed }) => [styles.card, cardWidth > 0 ? { width: cardWidth } : styles.cardUnmeasured,
                   moment.block?.formationId === block.formationId && (moment.phase === "hold" || moment.phase === "arrived") && styles.cardCurrent, pressed && styles.pressed]}
@@ -619,7 +619,7 @@ export default function FormationSyncScreen() {
                 {/* 收尾 F5：名字单独截断，待确认的「?」放在旁边另一段字里，名字再长也看得见（「2-1-2（前后错开）」在手机竖屏 3 列时放不下）。 */}
                 <View style={styles.cardNameRow}>
                   <Text numberOfLines={1} style={[styles.cardName, styles.cardNameText, layout.width >= 700 && styles.cardTextWide, block.needsReview && styles.cardNameReview]}>
-                    {displayFormationName(block.name).replace(/^队形 (?=\d+ · )/, "")}
+                    {displayFormationName(block.name, block.index).replace(/^队形 (?=\d+ · )/, "")}
                   </Text>
                   {block.needsReview ? (
                     <Text testID={`score-card-review-${block.index}`} style={[styles.cardName, styles.cardReviewMark, layout.width >= 700 && styles.cardTextWide, styles.cardNameReview]}>

@@ -644,14 +644,15 @@ test("overview card: the review mark sits outside the truncated name, so a long 
   const reviewed = { ...formation("b", 6, 60), name: "队形 19 · 2-1-2", needsReview: true };
   const h = harness(project({ choreography: { formations: [formation("a", 2, 20), reviewed] } }));
   const tree = openOverview(h);
-  const card = find(tree, (node) => node.type === "Pressable" && /^队形 19 · 2-1-2（前后错开）/.test(node.props.accessibilityLabel ?? ""));
+  // 存着的是「队形 19」，它排第 2：编号按位置显示（2026-12-23 盲审 2.5），后缀照旧换成现在的名字。
+  const card = find(tree, (node) => node.type === "Pressable" && /^队形 2 · 2-1-2（前后错开）/.test(node.props.accessibilityLabel ?? ""));
   assert.ok(card, `card for the reviewed formation, got ${labels(tree)}`);
   assert.match(card.props.accessibilityLabel, /待确认/);
   const mark = find(card, (node) => node.props?.testID === "score-card-review-2");
   assert.ok(mark, "the review mark is its own text");
   assert.equal(text(mark), " ?");
   const name = find(card, (node) => node.type === "Text" && node.props.numberOfLines === 1 && /2-1-2/.test(text(node)));
-  assert.equal(text(name), "19 · 2-1-2（前后错开）", "the name alone is truncated, without the mark; old projects show the new name");
+  assert.equal(text(name), "2 · 2-1-2（前后错开）", "the name alone is truncated, without the mark; old projects show the new name");
   const flat = (node) => Object.assign({}, ...[node.props.style].flat(Infinity).filter(Boolean));
   assert.equal(mark.props.numberOfLines, undefined, "the mark is never truncated");
   assert.equal(flat(mark).flexShrink, 0, "the mark does not shrink");
@@ -660,6 +661,23 @@ test("overview card: the review mark sits outside the truncated name, so a long 
   assert.equal(flat(row).flexDirection, "row", "name and mark share one line");
   // 不待确认的卡片没有「?」。
   assert.equal(find(tree, (node) => node.props?.testID === "score-card-review-1"), null);
+});
+
+// 2026-12-23 盲审 2.5：中间「存此刻」插了一个队形以后，时间条上方按位置数 1–4，卡片却照存着的名字写「2 · 一排」「3 · 一列」。
+test("overview card: an automatic name carries the formation's place in time, the same number the bar shows above it", () => {
+  const named = (id, time, name) => ({ ...formation(id, time, 20), name });
+  const h = harness(project({ choreography: { formations: [
+    named("a", 2, "队形 1 · 一排"), named("s", 4, "新队形 0:04 · 一排"), named("b", 6, "队形 2 · 一排"), named("c", 10, "队形 3 · 一列"), named("d", 14, "我的收尾"),
+  ] } }));
+  const tree = openOverview(h);
+  const cards = all(tree, (node) => node.type === "Pressable" && /点一下跟视频看/.test(node.props.accessibilityLabel ?? ""));
+  assert.deepEqual(cards.map((card) => card.props.accessibilityLabel.split("，")[0]),
+    ["队形 1 · 一排", "新队形 0:04 · 一排", "队形 3 · 一排", "队形 4 · 一列", "我的收尾"],
+    "the inserted formation and the name the user typed stay as stored; the automatic ones follow their place");
+  assert.deepEqual(cards.map((card) => text(all(card, (node) => node.type === "Text" && node.props.numberOfLines === 1)[0])),
+    ["1 · 一排", "新队形 0:04 · 一排", "3 · 一排", "4 · 一列", "我的收尾"]);
+  assert.deepEqual(h.choreo.choreography.formations.map((item) => item.name),
+    ["队形 1 · 一排", "新队形 0:04 · 一排", "队形 2 · 一排", "队形 3 · 一列", "我的收尾"], "stored names are not rewritten");
 });
 
 test("score: following one dancer changes every card's line, fades the others, and survives switching tabs", () => {

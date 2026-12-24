@@ -69,6 +69,27 @@ test("有视频时在视频当前时刻插入队形：按时间排到中间，�
   assert.deepEqual(times(h), [0, 20]);
 });
 
+// 2026-12-23 盲审 2.5：中间插了一个队形以后，页头写「队形 3 / 4」，标签和名字却还叫「队形 2 · 一排」。
+test("中间插入队形后，自动名里的编号跟着位置走：标签、名字、删除提示都和「队形 N / 总数」是同一个数", () => {
+  const h = harness({ screen: true });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "队形 2 · 一排", 20) });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f3", "队形 3 · 一列", 40) });
+  withVideo(h);
+  h.editorState.currentTime = 8;
+  press(h, "添加队形");
+  const strip = () => h.nodes(editorNode(h).props.formationStrip).filter(n => n.type === "Pressable").map(n => n.props.accessibilityLabel);
+  assert.deepEqual(strip(), ["切换到队形 1：Manual", "切换到队形 2：新队形 0:08", "切换到队形 3：队形 3 · 一排", "切换到队形 4：队形 4 · 一列"]);
+  assert.deepEqual(h.state.choreography.formations.map(f => f.name), ["Manual", "新队形 0:08", "队形 2 · 一排", "队形 3 · 一列"], "存着的名字不改写");
+  press(h, "切换到队形 3：队形 3 · 一排");
+  assert.equal(byLabel(h, "修改队形名称").props.accessibilityHint, "当前名称：队形 3 · 一排");
+  assert.ok(h.nodes(byLabel(h, "修改队形名称")).some(n => n.type === "Text" && flatText(n.props.children) === "队形 3 · 一排"));
+  press(h, "删除这个队形");
+  assert.match(h.alerts.at(-1)[1], /^删除“队形 3 · 一排”/);
+  confirmLastAlert(h);
+  assert.ok(texts(h).some(text => text === "已删除“队形 3 · 一排”"), `删除提示按删之前的位置叫它，实际：${texts(h).join(" | ")}`);
+  assert.deepEqual(strip(), ["切换到队形 1：Manual", "切换到队形 2：新队形 0:08", "切换到队形 3：队形 3 · 一列"]);
+});
+
 test("与已有队形相差不到 0.5 秒时不插入并说明原因", () => {
   const h = harness({ screen: true });
   h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 20) });
