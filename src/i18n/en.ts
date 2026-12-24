@@ -312,7 +312,6 @@ export const EN: Record<string, string> = {
   "导出调试日志": "Export debug log",
   "导出失败": "Export failed",
   "调试：读取快照失败 {0}": "Debug: could not read snapshot {0}",
-  "保存失败，当前项目未离开。请重试保存，或再次选择不保存继续。": "Saving failed, so you are still in this project. Retry saving, or choose to continue without saving again.",
   "未能保存": "Couldn't save",
   "正在保存，请稍候…": "Saving, please wait…",
   "最近的修改没能存到本机。可以重试保存；选择不保存继续会丢失这些修改。": "Your latest changes could not be saved to this device. You can retry saving; continuing without saving will lose them.",

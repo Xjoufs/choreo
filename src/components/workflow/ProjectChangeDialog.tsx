@@ -8,10 +8,13 @@ export default function ProjectChangeDialog({ actions }: { actions: ProjectFileA
   if (Platform.OS !== "web" || typeof window === "undefined") return null;
   const saving = actions.saveStatus === "saving";
   if (!actions.pendingProjectChange) {
+    // 和 iPhone 上项目页那一条说同一句话、同一个动作（GuidedProjectEditor）：自动保存失败时没有人要离开项目，
+    // 原来写「当前项目未离开…再次选择不保存继续」，上面也没有能点的东西（盲测第 3 轮 4.9）。
     return actions.saveStatus === "error" ? (
-      <View accessibilityRole="alert" style={styles.error}>
-        <Text style={styles.errorText}>{tx("保存失败，当前项目未离开。请重试保存，或再次选择不保存继续。")}</Text>
-      </View>
+      <Pressable accessibilityRole="alert" accessibilityLabel={tx("未能保存到本机，点此重试")} style={styles.error}
+        onPress={() => void actions.save()}>
+        <Text style={styles.errorText}>{tx("未能保存到本机：最近的修改还没存上。点此重试。")}</Text>
+      </Pressable>
     ) : null;
   }
   return (
