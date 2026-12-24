@@ -127,7 +127,7 @@ test("在「几位舞者？」上点取消是真的取消：回到第 1 步，�
   assert.equal(labelled(after.tree, "开始点名"), null, "the sheet is gone");
 });
 
-test("第一次识别时从人数卡去标地面：借视频页标，步骤条仍是「识别」，标完卡片回来", async () => {
+test("第一次识别时从人数卡去标地面：借视频页标，步骤条仍是「识别」，自己点了回去卡片才回来", async () => {
   const page = openProject(fakeDetectionNative());
   page.look().video.props.onStartAnalysis();
   const asking = await page.until((now) => labelled(now.tree, "标一下舞台地面") && now, "the floor entry in the sheet");
@@ -135,8 +135,15 @@ test("第一次识别时从人数卡去标地面：借视频页标，步骤条�
   const marking = page.look();
   assert.deepEqual([marking.step, marking.body], ["analysis", "VideoStep"]);
   assert.equal(marking.video.props.calibrationMode, true);
+  assert.ok(marking.video.props.floorOnly, "the borrowed page is told it only marks the floor");
   assert.equal(labelled(marking.tree, "开始点名"), null, "the sheet steps aside while marking");
+  // 标地面这个状态关掉（第 4 个角点完也是这样关的）页面先不走：留在这页看一眼标成什么样（盲审第四轮：
+  // 点完第 4 个角立刻跳回人数卡，没看到标的框）。点「标好了」或「不标了」才回人数卡。
   marking.video.props.onToggleCalibration();
+  const looking = page.look();
+  assert.deepEqual([looking.step, looking.body], ["analysis", "VideoStep"]);
+  assert.equal(labelled(looking.tree, "开始点名"), null, "still on the floor page");
+  looking.video.props.floorOnly.onCancel();
   const back = page.look();
   assert.deepEqual([back.step, back.body], ["analysis", "AnalysisStep"]);
   assert.ok(labelled(back.tree, "开始点名"), "the sheet is back");
