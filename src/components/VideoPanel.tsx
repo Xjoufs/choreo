@@ -715,8 +715,9 @@ const styles = StyleSheet.create({
     fontWeight: "800",
   },
   markedFloor: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 19 },
-  markedFloorEdge: { position: "absolute", height: 2, borderRadius: 1, backgroundColor: "rgba(240,195,107,0.85)" },
-  markedFloorCorner: { position: "absolute", width: 10, height: 10, borderRadius: 5, borderWidth: 1.5, borderColor: "#ffffff", backgroundColor: "#f0c36b" },
+  // 标好的地面用「已标地面」那行字的绿色；黄色只留给还在点的角（黄 = 还没定）。
+  markedFloorEdge: { position: "absolute", height: 2, borderRadius: 1, backgroundColor: "rgba(104,221,187,0.85)" },
+  markedFloorCorner: { position: "absolute", width: 10, height: 10, borderRadius: 5, borderWidth: 1.5, borderColor: "#ffffff", backgroundColor: "#68DDBB" },
   calibrationHitArea: {
     position: "absolute",
     top: 0,

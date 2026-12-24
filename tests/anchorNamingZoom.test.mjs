@@ -27,6 +27,7 @@ function setup({ boxes = BOXES, points, bare = false } = {}) {
     StyleSheet: { create: (styles) => styles, absoluteFill: {} },
     Alert: { alert() {} },
     Platform: { OS: "ios" },
+    useWindowDimensions: () => ({ width: 390, height: 844 }),
     // 原生的 PanResponder 把回调接到视图上；这里直接把回调交出来，由测试按触摸顺序调用。
     PanResponder: { create: (config) => ({ panHandlers: config }) },
   };

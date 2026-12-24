@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Feather } from "@expo/vector-icons";
-import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Switch, Text, useWindowDimensions, View } from "react-native";
 
 import {
   STUDIO_COLORS,
@@ -14,6 +14,9 @@ import { AnchorNamingScroll, type AnchorNamingPanelProps } from "./AnchorNamingP
 import { tx, txMark } from "../../i18n/tx";
 
 export type TrackingModeChoice = "auto" | "tracker" | "conservative";
+
+/** 窗口至少这么宽，底部按钮条才把「我自己摆队形」「返回队形」和主按钮排成一行。 */
+const WIDE_ACTIONS_MIN_WIDTH = 700;
 
 /** 分析入口「怎么跟人」三个选项的名字和说明。 */
 export const TRACKING_MODE_TEXT: Record<TrackingModeChoice, { label: string; text: string }> = {
@@ -105,6 +108,9 @@ export default function VideoStep({
   const hasCalibration = state.calibration?.calibrated === true;
   const hasVideoError = state.videoStatus === "error";
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const { width: windowWidth } = useWindowDimensions();
+  // 宽屏（iPad）底部一行放得下三个按钮；手机上只钉主按钮。
+  const wideActions = windowWidth >= WIDE_ACTIONS_MIN_WIDTH;
   // 标地面是可选的一行入口，不再弹卡拦在「开始识别」前面（.workflow/dec-delivery/20-design.md 1.2）。
   const advancedSummary = [
     colourCues ? tx("已开服装颜色") : null,
@@ -164,7 +170,44 @@ export default function VideoStep({
     );
   }
 
+  const backButton = onReviewFormations ? (
+    <Pressable accessibilityRole="button" accessibilityLabel={tx("返回队形")}
+      style={({ pressed }) => [styles.secondaryButton, wideActions && styles.barSecondary, pressed && styles.pressed]} onPress={onReviewFormations}>
+      <Text style={styles.secondaryButtonText}>{tx("返回队形")}</Text>
+    </Pressable>
+  ) : null;
+  const primaryButton = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={tx("开始识别")}
+      accessibilityState={{ disabled: !hasPlayableVideo }}
+      disabled={!hasPlayableVideo}
+      style={({ pressed }) => [
+        styles.primaryButton,
+        wideActions && styles.barPrimary,
+        !hasPlayableVideo && styles.disabled,
+        pressed && styles.pressed,
+      ]}
+      onPress={onStartAnalysis}
+    >
+      <Feather name="activity" size={18} color={STUDIO_COLORS.text} />
+      <Text style={styles.primaryButtonText}>{tx("开始识别")}</Text>
+    </Pressable>
+  );
+  const manualButton = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={tx("我自己摆队形")}
+      style={({ pressed }) => [styles.manualButton, wideActions && styles.barSecondary, pressed && styles.pressed]}
+      onPress={onCreateManually}
+    >
+      <Feather name="plus" size={18} color={STUDIO_COLORS.accent} />
+      <Text style={styles.manualButtonText}>{tx("我自己摆队形")}</Text>
+    </Pressable>
+  );
+
   return (
+    <View style={styles.page}>
     <ScrollView
       style={styles.scroll}
       contentContainerStyle={styles.content}
@@ -290,38 +333,12 @@ export default function VideoStep({
         </View>
       ) : null}
 
-      <View style={styles.actions}>
-        {onReviewFormations ? (
-          <Pressable accessibilityRole="button" accessibilityLabel={tx("返回队形")}
-            style={styles.secondaryButton} onPress={onReviewFormations}>
-            <Text style={styles.secondaryButtonText}>{tx("返回队形")}</Text>
-          </Pressable>
-        ) : null}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={tx("开始识别")}
-          accessibilityState={{ disabled: !hasPlayableVideo }}
-          disabled={!hasPlayableVideo}
-          style={({ pressed }) => [
-            styles.primaryButton,
-            !hasPlayableVideo && styles.disabled,
-            pressed && styles.pressed,
-          ]}
-          onPress={onStartAnalysis}
-        >
-          <Feather name="activity" size={18} color={STUDIO_COLORS.text} />
-          <Text style={styles.primaryButtonText}>{tx("开始识别")}</Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={tx("我自己摆队形")}
-          style={({ pressed }) => [styles.manualButton, pressed && styles.pressed]}
-          onPress={onCreateManually}
-        >
-          <Feather name="plus" size={18} color={STUDIO_COLORS.accent} />
-          <Text style={styles.manualButtonText}>{tx("我自己摆队形")}</Text>
-        </Pressable>
-      </View>
+      {wideActions ? null : (
+        <View style={styles.actions}>
+          {backButton}
+          {manualButton}
+        </View>
+      )}
 
       {/* 说明和测试选项放在最后：进来先看到自己的视频和「开始分析」，要调选项的人再往下翻。 */}
       {hasPlayableVideo ? (
@@ -393,6 +410,16 @@ export default function VideoStep({
         </View>
       ) : null}
     </ScrollView>
+    {/* 「开始识别」钉在页面底部：以前跟着内容排在视频下面，横屏 iPad 和小手机上被屏幕底边切掉，要滑一下才找得到
+        （2026-12-24 盲审第二轮）。宽屏上另外两条路排在它左边；手机上它们留在上面的内容里，底部只占一行。 */}
+    <View testID="video-step-actions" style={styles.actionsBar}>
+      <View style={[styles.actionsBarInner, wideActions && styles.actionsBarRow]}>
+        {primaryButton}
+        {wideActions ? manualButton : null}
+        {wideActions ? backButton : null}
+      </View>
+    </View>
+    </View>
   );
 }
 
@@ -527,6 +554,18 @@ const styles = StyleSheet.create({
   analysisErrorTitle: { color: STUDIO_COLORS.error, fontSize: 13, fontWeight: "800" },
   analysisErrorText: { color: STUDIO_COLORS.text, fontSize: 12, lineHeight: 18 },
   actions: { gap: STUDIO_SPACE.sm },
+  page: { flex: 1 },
+  actionsBar: {
+    paddingVertical: STUDIO_SPACE.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: STUDIO_COLORS.hairline,
+    backgroundColor: STUDIO_COLORS.background,
+  },
+  actionsBarInner: { width: "100%", maxWidth: 960, alignSelf: "center", paddingHorizontal: STUDIO_SPACE.md, gap: STUDIO_SPACE.sm },
+  // 主按钮写在最前（读屏先读到它），排出来在最右边。
+  actionsBarRow: { flexDirection: "row-reverse", alignItems: "center" },
+  barPrimary: { flex: 1 },
+  barSecondary: { minHeight: 52, paddingHorizontal: STUDIO_SPACE.md },
   primaryButton: {
     minHeight: 52,
     flexDirection: "row",

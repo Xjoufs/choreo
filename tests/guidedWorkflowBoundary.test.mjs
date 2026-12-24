@@ -43,7 +43,7 @@ function read(path) {
   return untx(readFileSync(path, "utf8"));
 }
 
-function renderVideoStep(videoInfo, videoStatus) {
+function renderVideoStep(videoInfo, videoStatus, windowSize = { width: 390, height: 844 }, extraProps = {}) {
   const ts = require("typescript");
   const filename = "src/components/workflow/VideoStep.tsx";
   const output = ts.transpileModule(read(filename), {
@@ -66,9 +66,10 @@ function renderVideoStep(videoInfo, videoStatus) {
     "react-native": {
       Pressable: "Pressable",
       ScrollView: "ScrollView",
-      StyleSheet: { create: (styles) => styles },
+      StyleSheet: { create: (styles) => styles, hairlineWidth: 1 },
       Text: "Text",
       View: "View",
+      useWindowDimensions: () => windowSize,
     },
     "../../constants/theme": {
       STUDIO_COLORS: {},
@@ -101,6 +102,7 @@ function renderVideoStep(videoInfo, videoStatus) {
     onRelinkVideo: () => {},
     onStartAnalysis: () => {},
     onToggleCalibration: () => {},
+    ...extraProps,
   });
 }
 
@@ -240,6 +242,21 @@ test("mock video keeps real-video recovery actions reachable", () => {
     findByAccessibilityLabel(tree, "开始识别")[0]?.props.accessibilityState.disabled,
     true,
   );
+});
+
+// 2026-12-24 盲审第二轮：横屏 iPad 上「开始识别」排在视频下面，被屏幕底边切掉一半，「我自己摆队形」完全看不到。
+test("the start button is pinned below the scrolling content; a wide screen puts the other ways beside it", () => {
+  const video = { duration: 48, height: 1080, uri: "file:///dance.mp4", width: 1920 };
+  const part = (tree, pick) => flattenRenderedTree(tree).find(pick);
+  const labelsIn = (node) => ["开始识别", "我自己摆队形", "返回队形"].filter((label) => findByAccessibilityLabel(node, label).length === 1);
+
+  const phone = renderVideoStep(video, "loaded", { width: 390, height: 844 }, { onReviewFormations: () => {} });
+  assert.deepEqual(labelsIn(part(phone, (node) => node.props?.testID === "video-step-actions")), ["开始识别"], "a phone pins one row: the main button");
+  assert.deepEqual(labelsIn(part(phone, (node) => node.type === "ScrollView")), ["我自己摆队形", "返回队形"], "the other ways stay in the content above");
+
+  const tablet = renderVideoStep(video, "loaded", { width: 1194, height: 834 }, { onReviewFormations: () => {} });
+  assert.deepEqual(labelsIn(part(tablet, (node) => node.props?.testID === "video-step-actions")), ["开始识别", "我自己摆队形", "返回队形"]);
+  assert.deepEqual(labelsIn(part(tablet, (node) => node.type === "ScrollView")), [], "nothing is left to scroll to");
 });
 
 function loadAnalysisStepExports() {

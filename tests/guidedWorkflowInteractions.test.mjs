@@ -142,6 +142,26 @@ test("a work created from the home page opens its formation once the guided page
   assert.equal(h.state.selectedFormationId, "manual-1");
 });
 
+// 2026-12-24 盲审第二轮：打开示例会先闪一下检查页（「队形已经准备好」），再进改队形页。
+test("the guided page draws nothing of its own while it only hands over, and has its content ready once covered", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = harness(manualProject());
+  h.load("src/state/pendingFormationOpen.ts").setPendingFormationOpen("manual-1");
+  const screen = h.load("src/screens/GuidedProjectEditor.tsx").default;
+  const first = h.render(screen);
+  assert.equal(first.props.testID, "guided-passing-through", "the first frame is an empty page in the app's background");
+  assert.ok(!find(first, (node) => node.type === "ReviewStep"), "the checking page is not flashed");
+  assert.equal(h.routes.length, 1, "the formation page is pushed straight away");
+  assert.equal(h.render(screen).props.testID, "guided-passing-through", "and stays empty while that page slides over it");
+  t.mock.timers.tick(500);
+  assert.ok(find(h.render(screen), (node) => node.type === "ReviewStep"), "underneath, the checking page is drawn for the way back");
+
+  // 没有要接着打开的页：第一帧就是自己的内容。
+  const plain = harness(manualProject());
+  const plainScreen = plain.load("src/screens/GuidedProjectEditor.tsx").default;
+  assert.ok(find(plain.render(plainScreen), (node) => node.type === "ReviewStep"));
+});
+
 // 2026-12-23 盲审：手工项目（没有视频）在检查页点「加队形」，被拦在「请先把视频拖到别的时刻」，加不了第二个队形。
 test("adding a formation to a project without a video appends it instead of asking to move a video that is not there", () => {
   const h = harness(manualProject());

@@ -11,7 +11,7 @@ import AnalysisStep from "../components/workflow/AnalysisStep";
 import ExpectedPeopleSheet from "../components/workflow/ExpectedPeopleSheet";
 import { confirmAsync } from "../utils/confirm";
 import { setAnalysisBusy } from "../state/analysisBusy";
-import { setWizardLeaveHandler, takePendingFormationOpen, takePendingWizardAction } from "../state/pendingFormationOpen";
+import { peekPendingHandover, setWizardLeaveHandler, takePendingFormationOpen, takePendingWizardAction } from "../state/pendingFormationOpen";
 import { showPickFailure } from "../utils/videoPickAlerts";
 import PoseDebugBar from "../components/workflow/PoseDebugBar";
 import ProjectOverflowMenu from "../components/workflow/ProjectOverflowMenu";
@@ -31,6 +31,7 @@ import { useProjectFileActions } from "../hooks/useProjectFileActions";
 import ProjectChangeDialog from "../components/workflow/ProjectChangeDialog";
 import { useVideoPicker } from "../hooks/useVideoPicker";
 import { useChoreography } from "../state/useChoreography";
+import type { ChoreographyState } from "../state/ChoreographyContext";
 import { useEditorDispatch, useEditorStateRef } from "../state/useEditor";
 import type { StagePoint } from "../types";
 import { withoutFormation } from "../cv/runCorrections";
@@ -42,6 +43,14 @@ import { displayFormationName, displayProjectTitle } from "../text/displayNames"
 
 /** 手动改过的队形之后对调时不会被自动重算（只标待确认），所以进编辑之前提醒一次。 */
 const SWAP_BEFORE_EDIT = txMark("如果后面一整段编号串了，建议先用「对调」或「补点名」改好再手动编辑。手动改过的队形之后不会被自动重算，编号一变会标成待确认。");
+
+/** 接着打开的那一页盖上来要多久（页面转场不超过 300 毫秒，留一点余量）；之后这一页才在底下画出自己的内容。 */
+const HANDOVER_COVER_MS = 500;
+
+/** 打开已有队形的作品时直接进编排谱；有还没换上的新识别结果时留在检查页。 */
+function canOpenScore(state: Pick<ChoreographyState, "choreography" | "reviewSource" | "analysisPreview">): boolean {
+  return state.choreography.formations.length > 0 && !(state.reviewSource === "preview" && state.analysisPreview);
+}
 
 export default function GuidedProjectEditor() {
   const editorDispatch = useEditorDispatch();
@@ -192,14 +201,27 @@ export default function GuidedProjectEditor() {
   // 回到这一页时用的是当时最新的函数，不是第一次渲染时的。
   const entryActions = useRef({ openFormation, startRecognition });
   entryActions.current = { openFormation, startRecognition };
+  // 这一页只是路过（马上接着打开编辑页 / 编排谱）时先不画自己的内容：以前打开示例会先闪一下检查页（2026-12-24 盲审第二轮）。
+  // 下一页盖上来之后再画，这样从那边滑回来时底下已经是检查页，不是空的。
+  const [passingThrough, setPassingThrough] = useState(() => {
+    const handover = peekPendingHandover();
+    return handover === "formation" || (handover === "score" && canOpenScore(choreo));
+  });
+  const coverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (coverTimer.current) clearTimeout(coverTimer.current); }, []);
+  const showOnceCovered = () => {
+    if (coverTimer.current) clearTimeout(coverTimer.current);
+    coverTimer.current = setTimeout(() => { coverTimer.current = null; setPassingThrough(false); }, HANDOVER_COVER_MS);
+  };
   onFocusRef.current = () => {
     const formationId = takePendingFormationOpen();
-    if (formationId) { takePendingWizardAction(); entryActions.current.openFormation(formationId); return; }
+    if (formationId) { takePendingWizardAction(); entryActions.current.openFormation(formationId); showOnceCovered(); return; }
     const action = takePendingWizardAction();
+    // 有还没换上的新识别结果：停在检查页，那里分得清「现在的 / 新识别的」（审查 41-1a 建议 1）。
+    if (action === "open-score" && canOpenScore(latestChoreo.current)) { openScore(); showOnceCovered(); return; }
+    if (coverTimer.current) { clearTimeout(coverTimer.current); coverTimer.current = null; }
+    setPassingThrough(false);
     if (action === "start-recognition") entryActions.current.startRecognition();
-    else if (action === "open-score" && latestChoreo.current.choreography.formations.length > 0 &&
-      // 有还没换上的新识别结果：停在检查页，那里分得清「现在的 / 新识别的」（审查 41-1a 建议 1）。
-      !(latestChoreo.current.reviewSource === "preview" && latestChoreo.current.analysisPreview)) openScore();
     else if (action === "prepare-video") setIsPreparingVideo(true);
     // 每次回到这一页取一次；取走即清空。
   };
@@ -460,6 +482,8 @@ export default function GuidedProjectEditor() {
     router.dismissTo("/");
   };
   leaveRef.current = () => { void leaveToLibrary(); };
+
+  if (passingThrough) return <SafeAreaView testID="guided-passing-through" style={styles.safeArea} />;
 
   return (
     <SafeAreaView style={styles.safeArea}>

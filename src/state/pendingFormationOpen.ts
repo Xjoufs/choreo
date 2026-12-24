@@ -35,6 +35,15 @@ export function takePendingWizardAction(): WizardEntryAction | null {
 }
 
 /**
+ * 只看不取：向导页这次挂载是不是只为了接着打开别的页（编辑页 / 编排谱）。
+ * 是的话它第一帧不画自己的内容，不然打开示例会先闪一下检查页（2026-12-24 盲审第二轮）。
+ */
+export function peekPendingHandover(): "formation" | "score" | null {
+  if (pending !== null) return "formation";
+  return pendingAction === "open-score" ? "score" : null;
+}
+
+/**
  * 向导页自己的「返回作品库」（要不要放弃识别、存盘、收尾都在里面）。
  * 编排谱是自动打开的（从作品库打开已有队形的作品、第一次识别完）时，它的返回键直接回作品库（主人 2026-12-05 定），
  * 走的就是压在下面的向导页登记的这一个，不另写一套存盘。
