@@ -101,6 +101,7 @@ export const initialChoreographyState: ChoreographyState = {
 /* ─── Actions ──────────────────────────────────────────── */
 
 type ChoreographyAction =
+  | { type: "DISCARD_UNSAVED_CHANGES"; payload: { projectId: string; revision: number } }
   | {
       type: "MARK_PROJECT_SAVED";
       payload: {
@@ -696,6 +697,13 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
         savedDraftFingerprint: action.payload.fingerprint ?? state.savedDraftFingerprint,
       };
     }
+    case "DISCARD_UNSAVED_CHANGES":
+      // 存不上、用户选了不保存并且离开了：这一版草稿不再算「还没存的修改」，之后再改会重新算。
+      // 只认说的就是眼前这一版（同一个项目、同一个 revision），迟到的决定不算数。
+      return action.payload.projectId !== state.projectId || action.payload.revision !== state.revision ||
+        state.savedRevision === state.revision
+        ? state
+        : { ...state, savedRevision: state.revision };
     case "CLEAR_SAVED_AS_COPY_EVENT":
       return state.savedAsCopyEvent ? { ...state, savedAsCopyEvent: null } : state;
     case "RESTORE_PROJECT_DATA": {
