@@ -185,6 +185,18 @@ test("presets tidy the selected dancers where they stand instead of re-ordering 
   assert.deepEqual([...h.state.choreography.formations[0].dancers].sort((a, b) => a.y - b.y).map(d => d.id), [4, 1, 2], "ties keep the order they were in");
 });
 
+// 盲测第 4 轮：点「圆形」摆出来是竖的椭圆（横半径 25、竖半径 35 是舞台还是宽矩形时留下的）。
+test("the circle preset puts the selected dancers on a round circle", () => {
+  const dancers = Array.from({ length: 6 }, (_, i) => ({ id: i + 1, name: String(i + 1), x: 20 + i * 12, y: 50 }));
+  const h = harness({ workspace: true, dancers });
+  press(h, "舞者"); press(h, "全选"); press(h, "队形"); press(h, "圆形");
+  const placed = h.state.choreography.formations[0].dancers;
+  const radii = placed.map(d => Math.hypot(d.x - 50, d.y - 50));
+  assert.ok(Math.max(...radii) - Math.min(...radii) < 1, `every dancer is the same distance from the centre: ${radii.map(r => r.toFixed(1))}`);
+  assert.ok(Math.min(...radii) > 20);
+  assert.equal(new Set(placed.map(d => `${d.x},${d.y}`)).size, 6);
+});
+
 // 2026-11-23 盲审：没选人时工具全灰，却不说为什么。
 test("tool panels whose buttons are switched off say what to select first", () => {
   const h = harness({ workspace: true, dancers: [{ id: 1, name: "1", x: 30, y: 40 }, { id: 2, name: "2", x: 50, y: 60 }] });
