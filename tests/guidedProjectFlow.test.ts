@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { deriveGuidedProjectPhase } from "../src/workflow/guidedProjectFlow";
+import { deriveGuidedProjectPhase, deriveGuidedProjectStep } from "../src/workflow/guidedProjectFlow";
 
 test("an empty project without a playable video stays on Video", () => {
   for (const input of [
@@ -93,4 +93,38 @@ test("a failed analysis returns to Video with recovery actions", () => {
     }),
     "video",
   );
+});
+
+// 2026-12 盲审 2.10 / 3.7 / 4.1：识别停下来等用户（填人数、点名之间的提示）时状态是 idle，
+// 但这一次识别还没结束：页面和步骤条都留在「识别」，不退回视频页，也不跳到检查页。
+test("a recognition waiting for the user stays on Analysis, with or without earlier results", () => {
+  for (const stored of [false, true]) {
+    for (const analysisStatus of ["idle", "success"] as const) {
+      const input = { hasVideo: true, analysisStatus, recognitionInFlight: true, hasAnalysis: stored, hasFormations: stored };
+      assert.equal(deriveGuidedProjectPhase(input), "analysis");
+      assert.equal(deriveGuidedProjectStep(input), "analysis");
+    }
+  }
+});
+
+test("naming borrows the Video page while the step stays on Analysis", () => {
+  const input = { hasVideo: true, analysisStatus: "idle", recognitionInFlight: true, hasAnalysis: false } as const;
+  assert.equal(deriveGuidedProjectPhase({ ...input, isPreparingVideo: true }), "video");
+  assert.equal(deriveGuidedProjectStep(input), "analysis");
+});
+
+test("once the recognition ends the step follows what the project has", () => {
+  const ended = { hasVideo: true, recognitionInFlight: false } as const;
+  assert.equal(deriveGuidedProjectStep({ ...ended, analysisStatus: "idle", hasAnalysis: false }), "video", "cancelled before any result");
+  assert.equal(deriveGuidedProjectStep({ ...ended, analysisStatus: "failed", hasAnalysis: false }), "video", "failed before any result");
+  assert.equal(deriveGuidedProjectStep({ ...ended, analysisStatus: "idle", hasAnalysis: false, hasFormations: true }), "review", "cancelled a re-run");
+  assert.equal(deriveGuidedProjectStep({ ...ended, analysisStatus: "success", hasAnalysis: true }), "review");
+});
+
+// 盲审 2.8：已经有队形的项目回「视频与识别」页，页面是视频页，进度仍是项目真实走到的第 3 步。
+test("visiting the Video page of a project with results does not reset its step", () => {
+  const input = { hasVideo: true, analysisStatus: "success", hasAnalysis: true, hasFormations: true } as const;
+  assert.equal(deriveGuidedProjectPhase({ ...input, isPreparingVideo: true }), "video");
+  assert.equal(deriveGuidedProjectStep(input), "review");
+  assert.equal(deriveGuidedProjectStep({ hasVideo: true, analysisStatus: "idle", hasAnalysis: false }), "video", "a new project is at step 1");
 });

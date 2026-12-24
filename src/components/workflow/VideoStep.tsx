@@ -59,6 +59,10 @@ export interface VideoStepProps {
   calibrationMode: boolean;
   calibrationPoints: StagePoint[];
   onStartAnalysis: () => void;
+  /** 这个项目识别过（有识别结果）：按钮写「重新识别」，没识别过写「开始识别」。 */
+  recognisedBefore?: boolean;
+  /** 项目里已经有队形或识别结果时，按钮上方的一句话：再识别一次，原有的队形会怎样。 */
+  existingWorkNote?: string;
   /** 测试选项：身份推断时用服装颜色辅助认人。不传 onToggleColourCues 时不显示开关。 */
   colourCues?: boolean;
   onToggleColourCues?: (value: boolean) => void;
@@ -83,6 +87,8 @@ export default function VideoStep({
   calibrationMode,
   calibrationPoints,
   onStartAnalysis,
+  recognisedBefore = false,
+  existingWorkNote,
   colourCues = false,
   onToggleColourCues,
   tracking = "auto",
@@ -289,6 +295,8 @@ export default function VideoStep({
         </View>
       ) : null}
 
+      {existingWorkNote ? <Text style={styles.calibrationNote}>{existingWorkNote}</Text> : null}
+
       <View style={styles.actions}>
         {onReviewFormations ? (
           <Pressable accessibilityRole="button" accessibilityLabel={tx("返回队形")}
@@ -298,7 +306,7 @@ export default function VideoStep({
         ) : null}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={tx("开始识别")}
+          accessibilityLabel={recognisedBefore ? tx("重新识别") : tx("开始识别")}
           accessibilityState={{ disabled: !hasPlayableVideo }}
           disabled={!hasPlayableVideo}
           style={({ pressed }) => [
@@ -309,7 +317,7 @@ export default function VideoStep({
           onPress={onStartAnalysis}
         >
           <Feather name="activity" size={18} color={STUDIO_COLORS.text} />
-          <Text style={styles.primaryButtonText}>{tx("开始识别")}</Text>
+          <Text style={styles.primaryButtonText}>{recognisedBefore ? tx("重新识别") : tx("开始识别")}</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
