@@ -87,7 +87,14 @@ export default function HomeScreen() {
   const [projectsError, setProjectsError] = useState(false);
   const [migrationPending, setMigrationPending] = useState(false);
   // 正在打开作品或 .dance 文件：入口转圈、不能连点（设计稿 L-01、审查 C-02）。
-  const [opening, setOpening] = useState(false);
+  // 记的是正在打开哪一个（作品 id，或 "file" = .dance 文件）：「正在打开」写在被点的那一个上，
+  // 以前点作品卡，这四个字却出现在「打开 .dance 文件」按钮上（走查 A-2）。
+  const [opening, setOpening] = useState<string | null>(null);
+  // 点了「导入舞蹈视频」到选完之间（先自动存盘、再开相册）：这段时间 isLoading 还没亮。
+  const [starting, setStarting] = useState(false);
+  // 正在准备视频、正在打开：这时别的入口都先不能点。以前还能点，点了刚选的视频就被悄悄丢掉，
+  // 没有任何提示（长视频要准备十几秒，很容易手痒去点别的；走查 A-9）。
+  const busy = isLoading || starting || opening !== null;
   const listRequest = useRef(0);
   const projectRequest = useRef(0);
   const currentState = useRef(state);
@@ -144,6 +151,11 @@ export default function HomeScreen() {
   };
 
   const handleNewProject = async () => {
+    if (starting) return;
+    setStarting(true);
+    try { await startNewProject(); } finally { setStarting(false); }
+  };
+  const startNewProject = async () => {
     const request = ++projectRequest.current;
     const fingerprint = projectDraftFingerprint(state);
     if (!(await projectActions.confirmProjectChange()) || request !== projectRequest.current) return;
@@ -205,9 +217,9 @@ export default function HomeScreen() {
   };
 
   const handleLoadProject = async (id: string) => {
-    if (opening) return;
-    setOpening(true);
-    try { await loadProjectById(id); } finally { setOpening(false); }
+    if (busy) return;
+    setOpening(id);
+    try { await loadProjectById(id); } finally { setOpening(null); }
   };
   const loadProjectById = async (id: string) => {
     const request = ++projectRequest.current;
@@ -267,7 +279,7 @@ export default function HomeScreen() {
 
   const featuredProject = savedProjects[0];
   const remainingProjects = savedProjects.slice(1);
-  const importDisabled = !isRealPickerAvailable || isLoading;
+  const importDisabled = !isRealPickerAvailable || busy;
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -285,8 +297,9 @@ export default function HomeScreen() {
           <PressableScale
             accessibilityRole="button"
             accessibilityLabel={tx("打开设置")}
+            disabled={busy}
             onPress={() => router.push("/settings")}
-            style={styles.iconButton}
+            style={[styles.iconButton, busy && styles.entryBusy]}
           >
             <Feather name="settings" size={19} color={STUDIO_COLORS.text} />
           </PressableScale>
@@ -325,11 +338,14 @@ export default function HomeScreen() {
               <Feather name="arrow-up-right" size={18} color={STUDIO_COLORS.onAccent} />
             )}
           </PressableScale>
+          {/* 准备长视频要十几秒：说一声要等，也说清楚这时离开这一页，刚选的视频就不算了。 */}
+          {isLoading ? <Text accessibilityLiveRegion="polite" style={styles.busyHint}>{tx("长视频要多等一会儿，先别离开这一页。")}</Text> : null}
           <PressableScale
             accessibilityRole="button"
             accessibilityLabel={tx("手工创建项目")}
+            disabled={busy}
             onPress={() => handleCreateEditableProject("manual")}
-            style={styles.manualButton}
+            style={[styles.manualButton, busy && styles.entryBusy]}
           >
             <Feather name="edit-3" size={17} color={STUDIO_COLORS.text} />
             <Text style={styles.manualButtonText}>{tx("手工创建")}</Text>
@@ -338,19 +354,22 @@ export default function HomeScreen() {
           <PressableScale
             accessibilityRole="button"
             accessibilityLabel={tx("打开 .dance 项目文件")}
-            disabled={opening}
+            accessibilityState={{ disabled: busy, busy: opening === "file" }}
+            disabled={busy}
             onPress={async () => {
-              if (opening) return;
-              setOpening(true);
+              if (busy) return;
+              setOpening("file");
               try {
                 // 和从作品库打开一样：有队形就直接看编排谱（向导页自己看有没有队形）。
                 if (await projectActions.importProject()) { setPendingWizardAction("open-score"); router.push("/editor"); }
-              } finally { setOpening(false); }
+              } finally { setOpening(null); }
             }}
-            style={styles.manualButton}
+            style={[styles.manualButton, busy && opening !== "file" && styles.entryBusy]}
           >
-            <Feather name="download" size={17} color={STUDIO_COLORS.text} />
-            <Text style={styles.manualButtonText}>{opening ? tx("正在打开…") : tx("打开 .dance 文件")}</Text>
+            {opening === "file"
+              ? <ActivityIndicator size="small" color={STUDIO_COLORS.text} />
+              : <Feather name="download" size={17} color={STUDIO_COLORS.text} />}
+            <Text style={styles.manualButtonText}>{opening === "file" ? tx("正在打开…") : tx("打开 .dance 文件")}</Text>
           </PressableScale>
         </LinearGradient>
         </FadeInView>
@@ -393,10 +412,11 @@ export default function HomeScreen() {
             <PressableScale
               accessibilityRole="button"
               accessibilityLabel={tx("打开项目 {0}", featuredProject.title)}
-              disabled={opening}
+              accessibilityState={{ disabled: busy, busy: opening === featuredProject.id }}
+              disabled={busy}
               onPress={() => handleLoadProject(featuredProject.id)}
               pressedScale={0.98}
-            style={styles.featuredProject}
+            style={[styles.featuredProject, busy && opening !== featuredProject.id && styles.entryBusy]}
             >
               <View style={styles.featuredThumbnail}><ProjectThumbnail project={featuredProject} /></View>
               <View style={styles.featuredProjectCopy}>
@@ -408,7 +428,7 @@ export default function HomeScreen() {
                     ]}
                   />
                   <Text style={styles.projectStatusText}>
-                    {projectStatus(featuredProject)}
+                    {opening === featuredProject.id ? tx("正在打开…") : projectStatus(featuredProject)}
                   </Text>
                 </View>
                 <Text style={styles.featuredProjectTitle} numberOfLines={1}>
@@ -418,10 +438,14 @@ export default function HomeScreen() {
                   <Text style={styles.featuredMeta}>
                     {featuredProject.dancerCount} {tx("人 ·")} {formatSavedDate(featuredProject.savedAt)}
                   </Text>
-                  <PressableScale accessibilityRole="button" accessibilityLabel={tx("删除项目 {0}", featuredProject.title)}
-                    onPress={() => handleDeleteProject(featuredProject)} style={styles.projectDelete}>
-                    <Feather name="trash-2" size={17} color={STUDIO_COLORS.muted} />
-                  </PressableScale>
+                  {opening === featuredProject.id ? (
+                    <View style={styles.projectDelete}><ActivityIndicator size="small" color={STUDIO_COLORS.text} /></View>
+                  ) : (
+                    <PressableScale accessibilityRole="button" accessibilityLabel={tx("删除项目 {0}", featuredProject.title)}
+                      disabled={busy} onPress={() => handleDeleteProject(featuredProject)} style={styles.projectDelete}>
+                      <Feather name="trash-2" size={17} color={STUDIO_COLORS.muted} />
+                    </PressableScale>
+                  )}
                 </View>
               </View>
             </PressableScale>
@@ -434,9 +458,10 @@ export default function HomeScreen() {
                     pressedScale={0.98}
                     accessibilityRole="button"
                     accessibilityLabel={tx("打开项目 {0}", project.title)}
-                    disabled={opening}
+                    accessibilityState={{ disabled: busy, busy: opening === project.id }}
+                    disabled={busy}
                     onPress={() => handleLoadProject(project.id)}
-                    style={styles.projectRow}
+                    style={[styles.projectRow, busy && opening !== project.id && styles.entryBusy]}
                   >
                     <View style={styles.projectThumbnail}>
                       <ProjectThumbnail project={project} />
@@ -448,12 +473,16 @@ export default function HomeScreen() {
                       <Text style={styles.projectMeta}>
                         {project.dancerCount} {tx("人 ·")} {formatSavedDate(project.savedAt)}
                       </Text>
-                      <Text style={styles.projectMeta}>{projectStatus(project)}</Text>
+                      <Text style={styles.projectMeta}>{opening === project.id ? tx("正在打开…") : projectStatus(project)}</Text>
                     </View>
-                    <PressableScale accessibilityRole="button" accessibilityLabel={tx("删除项目 {0}", project.title)}
-                      onPress={() => handleDeleteProject(project)} style={styles.projectDelete}>
-                      <Feather name="trash-2" size={17} color={STUDIO_COLORS.muted} />
-                    </PressableScale>
+                    {opening === project.id ? (
+                      <View style={styles.projectDelete}><ActivityIndicator size="small" color={STUDIO_COLORS.text} /></View>
+                    ) : (
+                      <PressableScale accessibilityRole="button" accessibilityLabel={tx("删除项目 {0}", project.title)}
+                        disabled={busy} onPress={() => handleDeleteProject(project)} style={styles.projectDelete}>
+                        <Feather name="trash-2" size={17} color={STUDIO_COLORS.muted} />
+                      </PressableScale>
+                    )}
                   </PressableScale>
                   </FadeInView>
                 ))}
@@ -487,9 +516,10 @@ export default function HomeScreen() {
         <PressableScale
           accessibilityRole="button"
           accessibilityLabel={tx("打开群舞队形示例项目")}
+          disabled={busy}
           onPress={() => handleCreateEditableProject("demo")}
           pressedScale={0.98}
-            style={styles.demoCard}
+            style={[styles.demoCard, busy && styles.entryBusy]}
         >
           <View style={styles.demoNumber}>
             <Feather name="play" size={16} color={STUDIO_COLORS.onAccent} />
@@ -599,6 +629,9 @@ const styles = StyleSheet.create({
     elevation: 6,
   },
   primaryButtonDisabled: { opacity: 0.42 },
+  // 正忙着别的事时暂时不能点的入口。
+  entryBusy: { opacity: 0.5 },
+  busyHint: { color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 17, textAlign: "center" },
   manualButton: { minHeight: 44, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
   manualButtonText: { color: STUDIO_COLORS.text, fontSize: 13, fontWeight: "700" },
   primaryButtonText: {

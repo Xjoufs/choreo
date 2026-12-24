@@ -267,6 +267,7 @@ export const EN: Record<string, string> = {
   "换一个时刻": "Another moment",
   "有人被挡住或不在画面里？换一个时刻": "Someone hidden or out of frame? Try another moment",
   "开始识别": "Start recognition",
+  "长视频要多等一会儿，先别离开这一页。": "Long videos take a while. Please stay on this page.",
   "下一个时刻": "Next moment",
   "取消点名": "Cancel naming",
   "上一个队形或过渡": "Previous formation or transition",

@@ -711,6 +711,32 @@ test("home focus refreshes saved cards and reopening retains identity and metada
   assert.deepEqual(h.routes, ["/editor"]);
 });
 
+// 2026-12-24 走查 A-2 / A-9：点作品卡，「正在打开」却出现在「打开 .dance 文件」按钮上；
+// 正忙的时候别的入口还能点，点了会把正在准备的视频悄悄丢掉。
+test("while a work is opening, the tapped card says so and every other entry waits", async () => {
+  const h = harness();
+  const screen = h.load("app/index.tsx").default;
+  h.render(screen);
+  await h.storage.saveProject(projectState(), editorState());
+  h.focus();
+  await tick();
+  const byLabel = (label) => find(h.render(screen), (node) => node.props?.accessibilityLabel === label);
+  const textOf = (node) => { const out = []; (function walk(n) { if (typeof n === "string") out.push(n); else if (n && typeof n === "object") [n.props?.children].flat(Infinity).forEach(walk); })(node); return out.join(""); };
+  assert.equal(byLabel("手工创建项目").props.disabled, false);
+  const opening = byLabel("打开项目 First project").props.onPress();
+  const card = byLabel("打开项目 First project");
+  assert.match(textOf(card), /正在打开…/, "the card that was tapped says it is opening");
+  assert.equal(card.props.accessibilityState.busy, true);
+  assert.doesNotMatch(textOf(byLabel("打开 .dance 项目文件")), /正在打开/, "not the button for .dance files");
+  for (const label of ["手工创建项目", "打开 .dance 项目文件", "打开群舞队形示例项目", "打开设置", "导入舞蹈视频并创建项目"]) {
+    assert.equal(byLabel(label).props.disabled, true, `${label} waits`);
+  }
+  assert.equal(byLabel("删除项目 First project"), null, "the bin of the opening card gives way to the spinner");
+  await opening;
+  assert.equal(byLabel("手工创建项目").props.disabled, false, "free again afterwards");
+  assert.doesNotMatch(textOf(byLabel("打开项目 First project")), /正在打开/);
+});
+
 test("legacy imports use fixed project and editor defaults instead of the previous editor", async () => {
   const h = harness();
   h.importJSON = JSON.stringify({ version: "0.1.0", project: {}, formations: [] });
