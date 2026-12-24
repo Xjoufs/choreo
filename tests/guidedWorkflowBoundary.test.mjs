@@ -350,7 +350,9 @@ test("review counts and confirms formations by their plain needsReview flag, nev
   assert.equal(existsSync("src/components/workflow/reviewPresentation.ts"), false);
   assert.equal(existsSync("src/state/formationReview.ts"), false);
   assert.doesNotMatch(source, /reviewIssues|onResolveIssue|diagnosticSummary/);
-  assert.match(source, /const pendingCount = formations\.filter\(\(formation\) => formation\.needsReview === true\)\.length;/);
+  // 2026-12-24：数法挪到 src/utils/reviewPending.ts（只剩过渡待确认的卡也一起数），规则没变：只看 needsReview。
+  assert.match(source, /const pendingWork = pendingReviewWork\(formations, transitions\);\s+const pendingCount = pendingWork\.formations;/);
+  assert.match(read("src/utils/reviewPending.ts"), /if \(formation\.needsReview === true\) pending \+= 1;/);
   assert.match(source, /const formationPending = formation\.needsReview === true;/);
 });
 
