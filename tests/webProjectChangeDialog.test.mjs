@@ -262,7 +262,48 @@ test("failed save resolves false and leaves visible feedback on the unchanged pr
   assert.equal(h.disk, null);
   assert.equal(h.render().pendingProjectChange, false);
   const error = all(h.dialog(), (node) => node.props.accessibilityRole === "alert")[0];
-  assert.match(text(error), /保存失败/);
+  assert.match(text(error), /未能保存/);
+});
+
+// 盲测第 3 轮 4.8：选了「不保存继续」回到首页，顶上还挂着红字「保存失败，当前项目未离开…」，重开 App 才消失。
+// 存不上这件事用户已经知道并且放下了：红字跟着这个决定一起收掉，不跟到首页，也不跟到下次打开这个项目。
+for (const platform of ["web", "ios"]) {
+  test(`${platform}: choosing to continue without saving clears the save error`, async (t) => {
+    const h = harness(t, platform);
+    const request = h.render().confirmProjectChange(); await settle();
+    assert.equal(h.render().saveStatus, "error", "the silent save before leaving failed");
+    if (platform === "web") button(h, "不保存继续").props.onPress();
+    else h.alerts[0][2][1].onPress();
+    assert.equal(await request, true);
+    assert.equal(h.render().saveStatus, "idle");
+    if (platform === "web") assert.equal(h.dialog(), null, "no error strip is left on the page the user lands on");
+  });
+}
+
+test("cancelling keeps the save error visible, because the changes are still unsaved", async (t) => {
+  const h = harness(t);
+  const request = h.render().confirmProjectChange(); await settle();
+  button(h, "取消").props.onPress();
+  assert.equal(await request, false);
+  assert.equal(h.render().saveStatus, "error");
+});
+
+// 盲测第 3 轮 4.9：自动保存失败时（没有人要离开项目）红字写「当前项目未离开。请重试保存，或再次选择不保存继续。」，
+// 上面没有任何能点的东西。网页上和 iPhone 上说同一句话，点一下就是重试。
+test("the web save-error strip says what happened and retries when pressed", async (t) => {
+  const h = harness(t);
+  h.failWrites = 1;
+  assert.equal(await h.render().save({ silent: true }), false);
+  const strip = all(h.dialog(), (node) => node.props.accessibilityRole === "alert")[0];
+  assert.equal(strip.type, "Pressable");
+  assert.equal(strip.props.accessibilityLabel, "未能保存到本机，点此重试");
+  assert.match(text(strip), /最近的修改还没存上/);
+  assert.doesNotMatch(text(strip), /未离开|不保存继续/);
+  assert.equal(h.writes, 0);
+  strip.props.onPress(); await settle();
+  assert.ok(h.writes > 0, "pressing the strip saves again");
+  assert.notEqual(h.render().saveStatus, "error");
+  assert.equal(h.dialog(), null);
 });
 
 test("Modal close request (Escape) cancels without editing or saving", async (t) => {
