@@ -33,7 +33,6 @@
 | 认人内核的逐位对照测试在干净的克隆上全部跳过（identity-parity-skips-on-clean-clone） | 素材 77 MB，只在主人电脑上 | 放一小段进仓库，或接受 |
 | 记录 T-104 真机结果会让一条测试失败（t104-results-test-blocks-recording） | 测试要求结果文件为空 | 改测试 |
 | `ENGLISH_READY` 永远为真（english-ready-flag） | 分支和注释描述的是不存在的状态 | 删掉开关 |
-| `tools/research/funnel-formation*.ts` 引用了已删除的 `stableDancerSlots.ts` | 研究工具，约定不动 | 主人说修再修 |
 | `docs/product-status.md` | 写的仍是 T-104；12-20 起实际主线是队形质量 | 主人更新 |
 
 ## 二、可以直接做（按用户感受到的程度排）
@@ -64,6 +63,7 @@
 
 这些都在主线要改的文件里，现在动只会制造冲突：
 
+- 已经做完、放在另一个 PR 里的识别算法文件重排（分支 `claude/project-thread-er3hhr-cv-reorg`）：主线做完后决定合不合。主线如果大改了这些文件，那个 PR 要照着重做，不要硬合。
 - `holdSegmentation.ts` 按通道拆开（hold-channels-split）。
 - 时间线和路线里重复的规则（timeline-move-duplication、timeline-trajectory-shared-rules）。
 - 舞台坐标的取整、限幅、单应矩阵准备（stage-coordinate-primitives）。
