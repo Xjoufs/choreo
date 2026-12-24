@@ -12,10 +12,10 @@ export type IconName = ComponentProps<typeof Feather>["name"];
  * secondary：别的常用操作。outline：次一级、但要看得出能点（例如「重新选视频」）。
  * plain：最轻，只有字（取消、知道了、撤销）。destructive：删除、清空，点了回不来。
  */
-export type ButtonVariant = "primary" | "secondary" | "outline" | "plain" | "destructive";
-export type ButtonSize = "sm" | "md" | "lg";
+type ButtonVariant = "primary" | "secondary" | "outline" | "plain" | "destructive";
+type ButtonSize = "sm" | "md" | "lg";
 
-export interface ButtonProps {
+interface ButtonProps {
   label: string;
   onPress?: () => void;
   variant?: ButtonVariant;

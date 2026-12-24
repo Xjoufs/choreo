@@ -5,7 +5,7 @@ import { STUDIO_COLORS, STUDIO_TOUCH } from "../../constants/theme";
 import PressableScale from "../motion/PressableScale";
 import type { IconName } from "./Button";
 
-export interface IconButtonProps {
+interface IconButtonProps {
   icon: IconName;
   /** 必填：图标按钮没有字，读屏全靠它。 */
   accessibilityLabel: string;

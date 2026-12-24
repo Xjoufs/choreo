@@ -42,20 +42,13 @@
 | 文字按钮 | `ui/Button.tsx`：`variant` primary / secondary / outline / plain / destructive；`size` sm（36 高，触区补到 44）/ md（44）/ lg（52，页面底部主操作）；`busy` 时图标换成转圈、宽度不变 |
 | 一排按钮 | `ButtonRow`（同文件）：左边是退路，右边往前走 |
 | 只有图标的按钮 | `ui/IconButton.tsx`：44 圆形触区；`variant` plain / raised / primary；必须给 `accessibilityLabel` |
-| 二选一、三选一 | `ui/SegmentedControl.tsx`：等宽，选中的底块滑过去 |
-| 一排里选一个的小块（编号、队形、摆法） | `ui/Chip.tsx` |
-| 页面顶上那一条 | `ui/ScreenHeader.tsx`：左返回（`chevron-left`，白色）、中间标题或分段、右边操作；左右等宽，标题不左右跳 |
-| 「…」菜单 | `ui/PopoverMenu.tsx`：从按钮那一角长出来，原路收回 |
-| 页面里的一条提示（出了什么事 + 能做什么） | `ui/Notice.tsx`：info / success / warning / error |
-| 做完一件事的回执（「已对调 2 号和 4 号 · 撤销」） | `ui/Toast.tsx`：浮着，不推内容；带撤销的停 8 秒，纯告知 3 秒，出错不自动走 |
-| 进度 | `ui/ProgressBar.tsx`：匀速走到新值 |
 | 从底部升起的卡片 | `BottomSheet.tsx` + `SheetActions`：蒙层淡入，卡片升起，原路退回；`dismissOnBackdrop={false}` 用在误点会丢东西的地方；`onClosed` 在收完之后调用 |
 | 按下反馈（做自定义的可点区域时） | `motion/PressableScale.tsx`：下沉 0.97、变暗、不回弹。卡片用 `pressedScale={0.985}`，图标 0.92，不想缩放传 1 |
-| 一块东西出现 / 收起 | `motion/Presence.tsx`：`from` fade / up / down / left / right / scale；收起走完才卸载，途中不挡点击 |
 | 挂载时淡入一次 | `motion/FadeInView.tsx`：`offset={0}` 只淡入；`ready={false}` 先占位不显示 |
-| 「刚放下的就是它」 | `motion/PopIn.tsx`：从 1.3 缩到 1，120ms |
-| 触感 | `motion/haptics.ts`：`hapticLight` 抓起放下、`hapticSelect` 选中落位、`hapticSuccess` 做成了、`hapticWarning` 做不了。普通按钮不震 |
+| 触感 | `motion/haptics.ts`：`hapticSelect` 选中落位、`hapticSuccess` 做成了。普通按钮不震 |
 | 减弱动态效果 | `motion/useReducedMotion.ts`：自己写 `Animated` 时必须读它 |
+
+还没有页面用到的几样先不放在代码里，免得留着没人用的东西：分段选择、小选块、页面顶条、「…」菜单、页面提示条、回执浮条、进度条、出现和收起的包装（`Presence`）、落下时缩一下（`PopIn`）、两头都缓的曲线（`easeMove`）、轻触感和警告触感。哪一页第一次要用，就从提交 `9873cdd` 的 `src/components/ui/` 和 `src/components/motion/` 里取回来，和用它的那一页一起提交。出现和收起现在用 `motion/usePresence.ts`。
 
 ## 动效：先回答「它帮用户知道了什么」
 
@@ -75,7 +68,7 @@
 | 高频操作（播放、换队形、选人、步进、微调） | 不做，或不超过 160 | |
 | 出现 | 220（`base`） | `easeEnter`，先快后慢 |
 | 收起 | 160（`fast`），比出现快 | `easeExit` |
-| 同一个控件里挪位置（分段底块） | 220 | `easeMove` |
+| 同一个控件里挪位置（分段底块） | 220 | 两头都缓（`easeMove`，第一次用到时加回 `easings.ts`） |
 | 整页级 | 不超过 300（`slow`） | |
 
 规矩：
@@ -101,4 +94,4 @@
 
 ## 写测试时
 
-公共组件在测试里的替身在 `tests/support/uiStubs.mjs`：动效立即到终点，`Presence` 和 `BottomSheet` 开着就在、关了就不在，`PopoverMenu` 把菜单项直接摆出来。没有 hook 的组件（`Button`、`IconButton`、`Chip`、`Notice`……）执行真实代码，测试点到的就是用户点到的那个按钮。
+公共组件在测试里的替身在 `tests/support/uiStubs.mjs`：动效立即到终点，`BottomSheet` 开着就在、关了就不在。没有 hook 的组件（`Button`、`IconButton`……）执行真实代码，测试点到的就是用户点到的那个按钮。

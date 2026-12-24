@@ -7,13 +7,11 @@ export const DOT_RADIUS = 4;
 /** 圆点里编号的字号是圆点半径的这么多倍：半径 10pt 的圆点里正好是 12 号字。 */
 export const DOT_LABEL_RATIO = 1.2;
 /** 只读舞台（检查、编排谱）的圆点在屏幕上至少这么大（半径，pt）。 */
-export const MIN_DOT_RADIUS_PT = 10;
+const MIN_DOT_RADIUS_PT = 10;
 /** 编辑页的画布更大，圆点画小一些，再按舞台实际大小放大（workspaceMarkerScale）。 */
 export const WORKSPACE_DOT_RADIUS = 2.3;
 /** 「前后位置没把握」的虚线圈半径是圆点半径的这么多倍。 */
 export const UNCERTAIN_RING_RATIO = 1.75;
-/** 没认出来、沿用上次位置的人画成半透明。 */
-export const LOST_OPACITY = 0.45;
 /** 小图（首页项目卡）：只画圆点，不写编号。 */
 export const COMPACT_DOT_RADIUS = 6.5;
 

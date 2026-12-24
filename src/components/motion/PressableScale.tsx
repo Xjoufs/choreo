@@ -16,7 +16,7 @@ import { useReducedMotion } from "./useReducedMotion";
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 const useNativeDriver = Platform.OS !== "web";
 
-export type PressableScaleProps = Omit<PressableProps, "style"> & {
+type PressableScaleProps = Omit<PressableProps, "style"> & {
   style?: StyleProp<ViewStyle>;
   /** 按下时缩到多少。越大的东西缩得越少：卡片 0.985、按钮 0.97、图标 0.92。 */
   pressedScale?: number;

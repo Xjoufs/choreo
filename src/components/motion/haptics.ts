@@ -10,11 +10,7 @@ const run = (play: () => Promise<unknown>) => {
   try { void play().catch(() => undefined); } catch { /* 没有触感硬件 */ }
 };
 
-/** 碰到东西：抓起来、放下、碰边。 */
-export const hapticLight = () => run(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light));
 /** 选中、落位、换档。 */
 export const hapticSelect = () => run(() => Haptics.selectionAsync());
 /** 一件事做成了：确认、对调完成、全部检查完。 */
 export const hapticSuccess = () => run(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success));
-/** 做不了：到头了、点错了。 */
-export const hapticWarning = () => run(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning));
