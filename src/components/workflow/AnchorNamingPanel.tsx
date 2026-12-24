@@ -13,7 +13,7 @@ import {
 import { tx } from "../../i18n/tx";
 import { formatTime } from "../../utils/formatTime";
 import type { AnchorReason } from "../../cv/anchorChoice";
-import { onlyMirrorHit } from "../../cv/mirrorExclusion";
+import { onlyMirrorHit, type NormalizedBox } from "../../cv/mirrorExclusion";
 import type { MirrorExclusion } from "../../types";
 import MirrorLineEditor, { MirrorShade } from "./MirrorLineEditor";
 
@@ -332,7 +332,7 @@ export interface AnchorNamingPanelProps {
     time: number;
     imageUri: string | null;
     imageSize: { width: number; height: number };
-    boxes: NativePoseBBox[];
+    boxes: NormalizedBox[];
     /** 按编号存放：点 = 已点，null = 看不见，undefined = 还没标。 */
     points: Array<NativePosePoint | null | undefined>;
     /** 现在要标的编号；缺省为第一个还没标的。 */
