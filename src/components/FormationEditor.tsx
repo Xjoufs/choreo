@@ -56,6 +56,8 @@ import { clampStagePan, zoomOutPan } from "./stagePan";
 
 /** 点击/触摸舞者点位的判定阈值（viewBox 坐标单位） */
 const HIT_THRESHOLD = 6;
+/** 两个人的位置差不到这么多（舞台格）就算叠在一起：圆点几乎完全盖住，看起来像少了一个人。 */
+const STACKED_DISTANCE = 2.5;
 /** 长按判定时间（ms） */
 const LONG_PRESS_DELAY = 600;
 /** 判定为拖拽的最小移动距离（viewBox 坐标单位） */
@@ -870,6 +872,25 @@ export default function FormationEditor({
       const result = selection.map(transform);
       if (result.every(d => Number.isFinite(d.x) && Number.isFinite(d.y) && d.x >= 0 && d.x <= 100 && d.y >= 0 && d.y <= 100)) updateDancers(result);
     };
+    /**
+     * 翻转：选了人只翻转选中的，没选人翻转整个队形。做完说一句翻的是谁。
+     * 以前选着一个人点「左右翻转」，只有他被翻到对面，正好压在对面那个人的位置上，舞台上像少了一个人，也没有任何说明
+     *（2026-12-24 盲审第三轮 1.1、3.5：照着排练就错了）。叠住时把是谁压在谁身上写出来。
+     */
+    const flip = (axis: "x" | "y") => {
+      const targets = selection.length ? selection : dancers;
+      if (!targets.length) return;
+      const flipped = targets.map(d => ({ ...d, [axis]: 100 - d[axis] }));
+      updateDancers(flipped);
+      const movedIds = new Set(flipped.map(d => d.id));
+      const stacked = selection.length ? flipped.flatMap(d => {
+        const under = dancers.find(other => !movedIds.has(other.id) && Math.hypot(other.x - d.x, other.y - d.y) < STACKED_DISTANCE);
+        return under ? [{ moved: d, under }] : [];
+      }) : [];
+      onNotice?.(!selection.length ? (axis === "x" ? tx("已把整个队形左右翻转，可撤销。") : tx("已把整个队形前后翻转，可撤销。"))
+        : stacked.length ? tx("只翻转了选中的 {0} 人：{1} 落在 {2} 的位置上，两个人叠在一起了。可撤销。", selection.length, dancerLabel(stacked[0].moved), dancerLabel(stacked[0].under))
+        : axis === "x" ? tx("只左右翻转了选中的 {0} 人，可撤销。", selection.length) : tx("只前后翻转了选中的 {0} 人，可撤销。", selection.length), true);
+    };
     // 预设是「把这几个人排整齐」，不是按编号重排：谁在左、谁在前，排完还是那样。圆形按各人现在围着中心的方位依次落位。
     const presetOrder = (kind: "line" | "column" | "circle") => {
       const cx = selection.reduce((sum, d) => sum + d.x, 0) / Math.max(1, selection.length);
@@ -1099,9 +1120,9 @@ export default function FormationEditor({
           {action(tx("横排"), "minus", () => preset("line"), selection.length < 2)}{action(tx("竖排"), "more-vertical", () => preset("column"), selection.length < 2)}{action(tx("圆形"), "circle", () => preset("circle"), selection.length < 2)}
         </>}
         {tool === "actions" && <>
-          {!selection.length && <Text style={workspaceStyles.panelNote}>{tx("先在舞台上点选舞者\n只翻转选中的人")}</Text>}
-          {action(tx("左右翻转"), "columns", () => changeSelection(d => ({ ...d, x: 100 - d.x })), !selection.length)}
-          {action(tx("前后翻转"), "sidebar", () => changeSelection(d => ({ ...d, y: 100 - d.y })), !selection.length)}
+          <Text style={workspaceStyles.panelNote}>{selection.length ? tx("只翻转选中的 {0} 人\n点空白取消选择后翻转整个队形", selection.length) : tx("翻转整个队形\n先选人就只翻转选中的")}</Text>
+          {action(tx("左右翻转"), "columns", () => flip("x"), !dancers.length)}
+          {action(tx("前后翻转"), "sidebar", () => flip("y"), !dancers.length)}
         </>}
         {tool === "ghosts" && <>
           {action(ghosts ? tx("隐藏上一队形") : tx("显示上一队形"), "copy", () => { setGhosts(!ghosts); setRawGhost(false); }, !previousFormation, ghosts)}

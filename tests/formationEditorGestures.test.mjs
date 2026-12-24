@@ -72,6 +72,41 @@ test("workspace formation actions mirror only selected dancers in one undoable e
   assert.equal(h.dancer().x, 25);
 });
 
+// 2026-12-24 盲审第三轮 1.1、3.5：选着一个人点「左右翻转」，只有他被翻到对面、压在对面那个人身上，舞台上像少了一个人，
+// 没有任何说明；用户以为是整个队形翻了。
+test("flip says whom it flipped, names the two who end up stacked, and flips the whole formation when nobody is selected", () => {
+  const notices = [];
+  const square = () => [{ id: 1, name: "1", x: 30, y: 40 }, { id: 2, name: "2", x: 70, y: 40 }, { id: 3, name: "3", x: 30, y: 70 }, { id: 4, name: "4", x: 70, y: 70 }];
+  const positions = (h) => h.state.choreography.formations[0].dancers.map(d => [d.id, d.x, d.y]);
+  const text = (h) => h.nodes().filter(n => n.type === "Text").map(n => [n.props.children].flat(Infinity).join("")).join(" | ");
+
+  // 选中 1 号：只翻他，他落在 2 号的位置上。要说出来，并且一步撤销。
+  let h = harness({ workspace: true, dancers: square(), onNotice: (text, undoable) => notices.push([text, undoable]) });
+  tap(h, 30, 40); press(h, "翻转");
+  assert.match(text(h), /只翻转选中的 1 人/, "the panel says what the buttons will act on before they are pressed");
+  press(h, "左右翻转");
+  assert.deepEqual(positions(h), [[1, 70, 40], [2, 70, 40], [3, 30, 70], [4, 70, 70]]);
+  assert.deepEqual(notices.at(-1), ["只翻转了选中的 1 人：1 号 落在 2 号 的位置上，两个人叠在一起了。可撤销。", true]);
+  press(h, "撤销");
+  assert.deepEqual(positions(h), [[1, 30, 40], [2, 70, 40], [3, 30, 70], [4, 70, 70]]);
+
+  // 没叠住的时候也说清只翻了谁。
+  h = harness({ workspace: true, dancers: [{ id: 1, name: "1", x: 25, y: 35 }, { id: 2, name: "2", x: 60, y: 55 }], onNotice: (text, undoable) => notices.push([text, undoable]) });
+  tap(h, 25, 35); press(h, "翻转"); press(h, "前后翻转");
+  assert.deepEqual(notices.at(-1), ["只前后翻转了选中的 1 人，可撤销。", true]);
+
+  // 没选人：翻转整个队形（镜像过去谁也压不到谁），一步撤销。
+  h = harness({ workspace: true, dancers: [{ id: 1, name: "1", x: 20, y: 40 }, { id: 2, name: "2", x: 70, y: 40 }, { id: 3, name: "3", x: 50, y: 80 }], onNotice: (text, undoable) => notices.push([text, undoable]) });
+  press(h, "翻转");
+  assert.match(text(h), /翻转整个队形/);
+  press(h, "左右翻转");
+  assert.deepEqual(positions(h), [[1, 80, 40], [2, 30, 40], [3, 50, 80]]);
+  assert.deepEqual(notices.at(-1), ["已把整个队形左右翻转，可撤销。", true]);
+  assert.equal(h.state.formationEditHistoryPast.length, 1, "one step");
+  press(h, "撤销");
+  assert.deepEqual(positions(h), [[1, 20, 40], [2, 70, 40], [3, 50, 80]]);
+});
+
 test("workspace ghost layer references the previous formation without editing or selecting it", () => {
   const h = harness({ workspace: true });
   press(h, "幽灵舞者");

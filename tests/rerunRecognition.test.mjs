@@ -297,3 +297,43 @@ test("项目里没有队形时，识别出的队形直接用上（和页面上�
   assert.equal(h.state.analysisPreview, null);
   assert.equal(h.state.autoAnalysis.applicationStatus, "applied");
 });
+
+// 2026-12-24 盲审第三轮 1.8：点名点到一半，点「换一个时刻」，已经点好的人直接没了，不问也回不去。
+test("点名页换一个时刻：这一刻点过人就先问一句，留下则一个都不丢；还没点过直接换", async () => {
+  const changed = [];
+  const naming = (extra) => ({ expectedPeople: 4, anchorIndex: 1, anchorCount: 3, time: 20, imageUri: null, imageSize: { width: 1920, height: 1080 },
+    boxes: [], points: [undefined, undefined, undefined, undefined], activeDancer: 1, problems: [null, null, null, null], hints: [],
+    canChangeAnchor: true, reference: null, ...extra });
+  const analysis = { status: "idle", anchorNaming: naming({ canUndo: false }), changeAnchor: () => changed.push("changed") };
+  const page = openProject({ analysis });
+  const asked = () => page.h.alerts.filter((alert) => alert[0] === "换一个时刻？");
+
+  // 还没点过人：不问，直接换。
+  page.look().video.props.onChangeAnchor();
+  await settle();
+  assert.deepEqual([asked().length, changed.length], [0, 1]);
+
+  // 点了 2 个人以后：先问。答「留在这一刻」就什么都不动。
+  page.h.controllers.anchorNaming = naming({ points: [{ x: 0.2, y: 0.5 }, { x: 0.4, y: 0.5 }, undefined, undefined], canUndo: true });
+  page.look().video.props.onChangeAnchor();
+  await settle();
+  assert.equal(asked().length, 1, "asks before dropping the marks");
+  assert.match(asked()[0][1], /已经点好的人不会带到新的时刻/);
+  assert.equal(changed.length, 1, "nothing happens until the question is answered");
+  asked()[0][2].find((button) => button.text === "留在这一刻").onPress();
+  await settle();
+  assert.equal(changed.length, 1, "staying keeps the moment and the marks");
+
+  // 再点一次，答「换一个时刻」才换。
+  page.look().video.props.onChangeAnchor();
+  await settle();
+  asked().at(-1)[2].find((button) => button.text === "换一个时刻").onPress();
+  await settle();
+  assert.equal(changed.length, 2);
+
+  // 补点名（检查页上的那一种）没有这个按钮，照旧。
+  page.h.controllers.anchorNaming = naming({ repair: { time: 20 }, canUndo: true });
+  const repair = page.look();
+  assert.equal(find(repair.tree, (node) => node.props?.onChangeAnchor)?.props.onChangeAnchor, undefined);
+});
+

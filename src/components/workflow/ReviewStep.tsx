@@ -281,7 +281,6 @@ export default function ReviewStep({
   const timeline = useMemo(() => buildFormationTimeline(formations, holds), [formations, holds]);
   const duration = timelineDuration(timeline, videoDuration);
   const reference = useDancerReference(identityAnalysis, hasPlayableVideo ? state.videoInfo?.uri : null);
-  const pendingTransitionCount = transitions.filter((transition) => transition.needsReview).length;
   // 识别出来、还没点「正确」的队形。
   const pendingWork = pendingReviewWork(formations, transitions);
   const pendingCount = pendingWork.formations;
@@ -527,8 +526,14 @@ export default function ReviewStep({
   const title = state.reviewSource === "preview" && emptyPreview ? tx("未生成可用队形")
     : formations.length === 0 ? tx("还没有队形")
     : previewAnalysis
-    ? pendingCount > 0
+    // 新识别的结果也只报一个数：要点几下。以前标题下面另有一行把所有过渡再数一遍，
+    // 「5 个队形、1 段过渡」下面写「6 段过渡」，两行对不上（2026-12-24 盲审第三轮 2.3、4.4）。
+    ? pendingCount > 0 && pendingWork.transitionsAlone > 0
+      ? tx("新识别的结果 · 还有 {0} 个队形、{1} 段过渡待确认", pendingCount, pendingWork.transitionsAlone)
+      : pendingCount > 0
       ? tx("新识别的结果 · 还有 {0} 个队形待确认", pendingCount)
+      : pendingWork.transitionsAlone > 0
+      ? tx("新识别的结果 · 还有 {0} 段过渡待确认", pendingWork.transitionsAlone)
       : tx("新识别的结果")
     // 只剩过渡待确认的卡一开始就一起报，不等队形都确认完了再冒出来。
     : pendingCount > 0 && pendingWork.transitionsAlone > 0
@@ -747,9 +752,6 @@ export default function ReviewStep({
           <View style={styles.headingText}>
             <Text numberOfLines={1} style={styles.title}>{title}</Text>
             {subtitle ? <Text numberOfLines={2} style={[styles.subtitle, area.width >= 700 && styles.subtitleWide]}>{subtitle}</Text> : null}
-            {pendingTransitionCount > 0 && (previewAnalysis || pendingCount > 0) ? (
-              <Text numberOfLines={1} style={styles.subtitle}>{pendingTransitionCount} {tx("段过渡需要你确认，在它走向的那个队形上一并确认。")}</Text>
-            ) : null}
           </View>
         </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.toolbarScroll}
@@ -835,7 +837,8 @@ export default function ReviewStep({
               <Text style={styles.captionTime}>{formatTime(selectedItem?.time ?? 0)}</Text>
               {noVideoProject ? null : <View style={[styles.statePill, isPending(selectedFormation) ? styles.statePending : styles.stateDone]}>
                 <Text style={isPending(selectedFormation) ? styles.statePendingText : styles.stateDoneText}>
-                  {isPending(selectedFormation) ? tx("待确认") : tx("已确认")}
+                  {/* 队形本身确认过、只差走到它的那段过渡时写明白，不和下面那句「队形已确认」打架（盲审第三轮 3.12）。 */}
+                  {selectedFormation.needsReview === true ? tx("待确认") : isPending(selectedFormation) ? tx("过渡待确认") : tx("已确认")}
                 </Text>
               </View>}
               {phone ? (

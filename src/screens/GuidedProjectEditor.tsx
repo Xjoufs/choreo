@@ -88,6 +88,8 @@ export default function GuidedProjectEditor() {
   const { cancelPendingProjectChange } = projectActions;
   const latestChoreo = useRef(choreo);
   latestChoreo.current = choreo;
+  const latestAnalysis = useRef(analysis);
+  latestAnalysis.current = analysis;
   // 这一次识别从开始到出结果 / 取消 / 失败 / 被打断之间，作品里一直记着它的请求号：等用户填人数、点名、
   // 回答中途的提示时 analysis.status 是 idle，但识别没有结束。页面停在哪一步、离开要不要问，都看这一个值。
   const recognitionInFlight = choreo.activeAnalysisRequestId !== null;
@@ -277,6 +279,25 @@ export default function GuidedProjectEditor() {
     } finally {
       askingRerun.current = false;
     }
+  };
+
+  /**
+   * 点名页「换一个时刻」：这一刻上已经点过人（有能撤销的一步）时先问一句。换了以后这一刻点的不会带过去，也回不来
+   *（2026-12-24 盲审第三轮 1.8：点到一半手滑，整屏重点）。还没点过就直接换，不多一步。
+   */
+  const changeNamingMoment = async () => {
+    if (analysis.anchorNaming?.canUndo) {
+      const proceed = await confirmAsync({
+        title: tx("换一个时刻？"),
+        message: tx("这一刻已经点好的人不会带到新的时刻，要在新画面上重新点。"),
+        cancelText: tx("留在这一刻"),
+        confirmText: tx("换一个时刻"),
+        destructive: true,
+      });
+      // 问的时候点名被打断或取消了：没有可换的了。
+      if (!proceed || !latestAnalysis.current.anchorNaming) return;
+    }
+    latestAnalysis.current.changeAnchor();
   };
 
   // 首页"手工创建 / 示例"进来：挂载后直接进那个队形的编辑页（审查 D-01）。
@@ -616,7 +637,7 @@ export default function GuidedProjectEditor() {
         <VideoStep
           anchorNaming={analysis.anchorNaming}
           onSkipNaming={analysis.skipNaming}
-          onChangeAnchor={analysis.anchorNaming?.repair ? undefined : analysis.changeAnchor}
+          onChangeAnchor={analysis.anchorNaming?.repair ? undefined : () => void changeNamingMoment()}
           onClearNaming={analysis.clearNaming}
           onSelectDancer={analysis.selectDancer}
           identityNotice={analysis.identityNotice}

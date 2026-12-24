@@ -55,6 +55,41 @@ test('a transition-only review requirement remains visible and can be confirmed 
   assert.equal(h.state.formationTransitions[0].needsReview, true);
 });
 
+// 2026-12-24 盲审第三轮（2.3、4.4、3.12）：标题写「5 个队形、1 段过渡」，下一行又写「6 段过渡需要你确认」；
+// 只差过渡的卡上徽标写「待确认」，正下面却写「队形已确认」。
+test('the review page gives one count only, and the badge says which thing is waiting', () => {
+  const base = project();
+  const formations = [0, 5, 10].map((videoTime, index) => ({
+    formationId: `f${index}`, name: `队形 ${index + 1} · 一排`, videoTime, dancers: [{ id: 1, x: 50, y: 50, name: 'One' }],
+    isAIGenerated: true, needsReview: index === 2,
+  }));
+  const transitions = [
+    { transitionId: 't01', fromFormationId: 'f0', toFormationId: 'f1', startTime: 0, endTime: 5, duration: 5, needsReview: true },
+    { transitionId: 't12', fromFormationId: 'f1', toFormationId: 'f2', startTime: 5, endTime: 10, duration: 5, needsReview: true },
+  ];
+  const state = { ...base, choreography: { ...base.choreography, formations }, formationTransitions: transitions };
+  const { render, select } = reviewHarness(state);
+  const shown = text(render());
+  assert.match(shown, /1 个队形、1 段过渡需要你确认/);
+  assert.doesNotMatch(shown, /2 段过渡|在它走向的那个队形上一并确认/, 'no second line counting the transitions another way');
+  select('f1');
+  assert.match(text(render()), /过渡待确认[\s\S]*队形已确认，只差/, 'formation done, transition waiting: the badge says so');
+  select('f2');
+  assert.doesNotMatch(text(render()), /过渡待确认/);
+  assert.match(text(render()), /待确认/, 'a formation that still waits keeps the plain badge');
+  select('f0');
+  assert.match(text(render()), /已确认/);
+  assert.doesNotMatch(text(render()), /待确认/);
+
+  // 新识别的结果同样只报一个数。
+  const preview = { applicationStatus: 'preview', processedAt: '2026-11-12T00:00:00.000Z', expectedPeople: 1, frames: [],
+    targetCoverage: { totalFrameCount: 30, usableFrameCount: 30 }, formations, formationTransitions: transitions,
+    segments: formations.map((formation) => ({ linkedFormationId: formation.formationId, startTime: formation.videoTime, endTime: formation.videoTime + 3 })) };
+  const fresh = text(reviewHarness({ ...base, analysisPreview: preview, reviewSource: 'preview' }).render());
+  assert.match(fresh, /新识别的结果 · 还有 1 个队形、1 段过渡待确认/);
+  assert.doesNotMatch(fresh, /2 段过渡/);
+});
+
 // 2026-12-24 盲审第二轮（3 位）：标题只数队形，确认完 5 个又冒出「1 段过渡需要你确认」；停在那张卡上，舞台是静止的，看不出这段过渡。
 test('transition-only cards are counted from the start, say what is being asked, and offer a place to watch it', () => {
   const state = project();

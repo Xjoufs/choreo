@@ -345,9 +345,10 @@ export default function FormationEditorScreen() {
   const noticeUndoable = notice?.undoDepth !== undefined && notice.undoDepth === historyDepth && undoEnabled;
   const videoAspect = choreo.videoInfo?.width && choreo.videoInfo?.height ? choreo.videoInfo.width / choreo.videoInfo.height : 16 / 9;
   const showVideo = videoExpanded && hasVideo;
-  // 报错和提示。上下排又有视频时浮在视频上沿（不占排版高度）：以前它们一出现，下面的视频和舞台整体下移，
-  // 手指正要点的人挪了位置。左右并排时它们在左栏里，本来就不影响舞台，照旧排在名字和时间下面。
-  const floatNotices = !layout.sideBySide && showVideo;
+  // 报错和提示。上下排时浮在名字和时间下面那一条的上沿（不占排版高度）：以前它们一出现，下面的视频和舞台整体下移，
+  // 手指正要点的人挪了位置。没有视频、或视频收起来时也一样浮着：那时候它们直接把舞台挤小，SE 上舞台从 321 缩到 279
+  //（2026-12-24 盲审第三轮 1.18）。左右并排时它们在左栏里，本来就不影响舞台，照旧排在名字和时间下面。
+  const floatNotices = !layout.sideBySide;
   const notices = <>
     {Boolean(timeError) && <Text accessibilityRole="alert" style={floatNotices ? [styles.timeError, styles.timeErrorFloating] : styles.timeError}>{timeError}</Text>}
     {notice && !noticeStale && <FadeInView key={notice.id} offset={-6} style={styles.notice}>
@@ -512,7 +513,8 @@ const styles = StyleSheet.create({
   videoSizeToggle: { height: STUDIO_TOUCH.min, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 10, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.10)" },
   videoSizeToggleText: { color: "#ffffff", fontSize: 12, fontWeight: "700" },
   stack: { flex: 1, minHeight: 0 },
-  stackTop: { flexShrink: 0 },
+  // zIndex：浮着的提示会伸到下面的舞台上沿，这一块要画在舞台那一块的上面。
+  stackTop: { flexShrink: 0, zIndex: 2 },
   stackEditor: { flex: 1, minHeight: 0 },
   // 横屏大屏：左卡片和右边的舞台画布从同一条线开始、到同一条线结束。
   split: { flex: 1, minHeight: 0, flexDirection: "row", gap: 12, paddingTop: 12, paddingLeft: 12 },

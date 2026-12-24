@@ -301,6 +301,23 @@ test("手机上带视频时，提示和报错浮在视频上沿，不再把视�
   assert.ok(h.nodes(floating()).some(n => /时间已改为 0:05/.test(flatText(n.props.children))));
 });
 
+// 2026-12-24 盲审第三轮 1.18：没有视频的手工作品，提示和报错排在排版流里，一出现就把舞台挤小（SE 上 321 → 279）。
+test("手机上没有视频时，提示和报错同样浮着，不把舞台挤小", () => {
+  const h = harness({ screen: true });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 20) });
+  h.render();
+  const meta = () => h.nodes().find(n => n.props.testID === "formation-meta");
+  const inMeta = pattern => h.nodes(meta()).some(n => n.type === "Text" && pattern.test(flatText(n.props.children)));
+  const floating = () => h.nodes().find(n => n.props.testID === "formation-floating-notices");
+  openTime(h);
+  byLabel(h, "队形时间（分:秒）").props.onChangeText("abc"); h.render(); press(h, "确定队形时间");
+  assert.equal(inMeta(/没看懂这个时间/), false, "报错不在排版流里");
+  assert.ok(floating() && h.nodes(floating()).some(n => /没看懂这个时间/.test(flatText(n.props.children))));
+  byLabel(h, "队形时间（分:秒）").props.onChangeText("0:05"); h.render(); press(h, "确定队形时间");
+  assert.equal(inMeta(/时间已改为/), false);
+  assert.ok(h.nodes(floating()).some(n => /时间已改为 0:05/.test(flatText(n.props.children))));
+});
+
 // 2026-11-23 盲审：删除横幅过期后还留着，点它的“撤销”撤掉的是后来的别的操作。
 test("删除队形的撤销横幅只对这一次删除有效：之后又改了别的，横幅就收起", () => {
   const h = harness({ screen: true });
