@@ -39,6 +39,7 @@ import { useChoreography } from "../state/useChoreography";
 import { useEditor } from "../state/useEditor";
 import { formatTime, formatTimeRange } from "../utils/formatTime";
 import { tx } from "../i18n/tx";
+import { pendingReviewWork } from "../utils/reviewPending";
 
 export type SyncTab = "sync" | "overview";
 
@@ -136,7 +137,17 @@ export default function FormationSyncScreen() {
       ? transitionLine(previous, block.dancers)
       : dancerMoveText(summarizeDancerMove(previous, block.dancers, focusId));
   }), [timeline, focusId]);
-  const reviewCount = timeline.filter((block) => block.needsReview).length;
+  // 还要点「正确」的东西，和检查编号页数的是同一个数：队形，加上队形确认过、只差走到它的那段过渡的卡。
+  // 以前这里只数队形：检查页写「5 个队形、1 段过渡」，这里写「5 个队形」；只剩过渡时这里干脆不提（2026-12-24 盲审第三轮）。
+  const pendingTransitions = preview ? preview.formationTransitions : choreo.formationTransitions;
+  const pendingWork = useMemo(() => pendingReviewWork(formations, pendingTransitions ?? []), [formations, pendingTransitions]);
+  const reviewLine = pendingWork.formations > 0 && pendingWork.transitionsAlone > 0
+    ? { text: tx("{0} 个队形、{1} 段过渡待确认", pendingWork.formations, pendingWork.transitionsAlone), label: tx("{0} 个队形、{1} 段过渡待确认，去检查", pendingWork.formations, pendingWork.transitionsAlone) }
+    : pendingWork.formations > 0
+    ? { text: tx("{0} 个队形待确认", pendingWork.formations), label: tx("{0} 个队形待确认，去检查", pendingWork.formations) }
+    : pendingWork.transitionsAlone > 0
+    ? { text: tx("{0} 段过渡待确认", pendingWork.transitionsAlone), label: tx("{0} 段过渡待确认，去检查", pendingWork.transitionsAlone) }
+    : null;
   // 点名后的预检不再拦：「一般 / 差」在这里提醒一次，引到检查编号（设计稿 1.3）。
   // 「知道了」按作品记在本机，下次进来不再出（设计稿：提醒一次）。
   const [tierSeen, setTierSeen, tierSeenLoaded] = useProjectViewFlag("tierSeen", choreo.projectId);
@@ -237,7 +248,9 @@ export default function FormationSyncScreen() {
   const openReview = () => { pauseAll(); setMenuOpen(false); leave(); };
   /** 去检查待确认的队形：检查编号页跟着视频时间走，先把时间放到第一个待确认的队形上，过去就停在它那里（设计稿 2.2）。 */
   const openPendingReview = () => {
-    const pending = sourceTimeline.find((block) => block.needsReview);
+    // 只差过渡的卡也算：检查编号页会停在第一张待确认的卡上，这里把时间放到同一张。
+    const inbound = new Set((pendingTransitions ?? []).filter((transition) => transition.needsReview).map((transition) => transition.toFormationId));
+    const pending = sourceTimeline.find((block) => block.needsReview || inbound.has(block.formationId));
     if (pending) editorDispatch({ type: "SET_CURRENT_TIME", payload: pending.time });
     openReview();
   };
@@ -575,9 +588,9 @@ export default function FormationSyncScreen() {
                 </Pressable>
               </View>
             </View>
-          ) : reviewCount > 0 ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={tx("{0} 个队形待确认，去检查", reviewCount)} style={styles.reviewLine} onPress={openPendingReview}>
-              <Text style={styles.reviewLineText}>{tx("{0} 个队形待确认", reviewCount)}</Text>
+          ) : reviewLine ? (
+            <Pressable accessibilityRole="button" accessibilityLabel={reviewLine.label} style={styles.reviewLine} onPress={openPendingReview}>
+              <Text style={styles.reviewLineText}>{reviewLine.text}</Text>
               <Text style={styles.noticeButtonText}>{tx("去检查")}</Text>
             </Pressable>
           ) : null}

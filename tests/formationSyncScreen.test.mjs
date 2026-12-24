@@ -781,6 +781,29 @@ test("score: going to check pending formations puts the playhead on the first on
   assert.equal(h.routes.at(-1), "back");
 });
 
+// 2026-12-24 盲审第三轮：检查编号页写「1 个队形、1 段过渡需要你确认」，这里只写「1 个队形待确认」；只剩过渡时这里干脆不提。
+// 两页数同一个数：待确认的队形，加上队形确认过、只差走到它的那段过渡的卡。
+test("score: the pending line counts what the review page counts, transitions included", () => {
+  const transition = (to, needsReview) => ({ fromFormationId: "a", toFormationId: to, startTime: 4, endTime: 6, needsReview });
+  const both = project({ formationTransitions: [transition("b", true)] });
+  both.choreography.formations[0] = { ...both.choreography.formations[0], needsReview: true };
+  assert.ok(button(openOverview(harness(both)), "1 个队形、1 段过渡待确认，去检查"));
+
+  // 走向待确认队形的过渡跟着那个队形一起确认，不另算。
+  const together = project({ formationTransitions: [transition("b", true)] });
+  together.choreography.formations[1] = { ...together.choreography.formations[1], needsReview: true };
+  assert.ok(button(openOverview(harness(together)), "1 个队形待确认，去检查"));
+
+  // 队形都确认了，只剩一段过渡：以前这一行不出现。点了以后停在那段过渡走到的队形上。
+  const h = harness(project({ formationTransitions: [transition("b", true)] }));
+  button(openOverview(h), "1 段过渡待确认，去检查").props.onPress();
+  assert.equal(h.editor.currentTime, 6, "the formation the pending transition leads to starts at 6s");
+  assert.equal(h.routes.at(-1), "back");
+
+  const none = openOverview(harness(project({ formationTransitions: [transition("b", false)] })));
+  assert.doesNotMatch(text(none), /待确认/);
+});
+
 // 审查 41-1a 建议 1：从作品库打开时可能直接落到这一页，看的是还没换上的新识别结果就要说清楚。
 test("score: a new result that has not replaced the formations yet says so and offers no editing", () => {
   const preview = { processedAt: "p", expectedPeople: 2, applicationStatus: "preview", formations: [formation("n", 1, 30)], segments: [], frames: [],
