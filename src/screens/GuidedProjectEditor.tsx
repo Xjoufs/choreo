@@ -30,6 +30,7 @@ import { useLeaveGuard } from "../hooks/useLeaveGuard";
 import { useProjectFileActions } from "../hooks/useProjectFileActions";
 import ProjectChangeDialog from "../components/workflow/ProjectChangeDialog";
 import { useVideoPicker } from "../hooks/useVideoPicker";
+import type { ChoreographyState } from "../state/ChoreographyContext";
 import { useChoreography } from "../state/useChoreography";
 import { useEditorDispatch, useEditorStateRef } from "../state/useEditor";
 import type { StagePoint } from "../types";
@@ -52,6 +53,14 @@ function cancelRecognitionMessage(stage: AnalysisStage | null): string {
     return tx("已经点好的编号不会保留。留在这一页重新开始，不用再等逐帧找人。");
   }
   return tx("正在逐帧找人，取消后要从头再来。");
+}
+
+/**
+ * 还没换上的新识别结果，而且里面有队形。再识别一次，出结果时它会被新的替换，在它上面确认、对调、删掉、补点名的都找不回来
+ * （reducer 的 SET_AUTO_FORMATION_ANALYSIS）。项目里现在的队形不在此列：新结果只放在一边，点「换成新的」才替换。
+ */
+function hasUnappliedResult(state: Pick<ChoreographyState, "analysisPreview">): boolean {
+  return state.analysisPreview?.applicationStatus === "preview" && state.analysisPreview.formations.length > 0;
 }
 
 export default function GuidedProjectEditor() {
@@ -188,6 +197,12 @@ export default function GuidedProjectEditor() {
   const hasResult = projectProgress.hasAnalysis || projectProgress.hasFormations;
   // 第一次识别时，人数卡里可以顺手去标地面：标的时候借视频页，卡片先收起。已有队形的项目在「视频与识别」页上标。
   const canCalibrateFromSheet = Boolean(analysis.peopleRequest) && !hasResult;
+  // 「视频与识别」页按钮上方的那句话：再识别一次，原有的队形会怎样。什么都还没有的新项目不说。
+  const formationCount = choreo.choreography.formations.length;
+  const existingWorkNote = !hasResult ? undefined
+    : formationCount === 0 ? tx("项目里还没有队形，识别出的队形会直接用上。")
+    : hasUnappliedResult(choreo) ? tx("现在的 {0} 个队形不会动。上一次新识别的结果还没换上，重新识别出结果后会替换它。", formationCount)
+    : tx("现在的 {0} 个队形不会动。新识别的结果先放在一边，对比后点「换成新的」才会替换。", formationCount);
   // 步骤条只看项目走到哪一步；页面主体另外看要不要借视频页（见 guidedProjectFlow.ts）。
   const step = deriveGuidedProjectStep(projectProgress);
   const phase = deriveGuidedProjectPhase({
@@ -229,6 +244,31 @@ export default function GuidedProjectEditor() {
     editorDispatch({ type: "SET_CURRENT_TIME", payload: 0 });
     setIsPreparingVideo(false);
     void analysis.run(videoInfo, undefined, { colourCues, tracking });
+  };
+  // 「丢掉还没换上的识别结果？」开着的时候再点，不排第二次起跑。
+  const askingRerun = useRef(false);
+  /**
+   * 页面上的「开始识别 / 重新识别」按钮都先过这里（2026-12 盲审 2.8，依据见 tests/rerunRecognition.test.mjs）。
+   * 只在有东西会被悄悄替换时才问（见 hasUnappliedResult）；其余时候再识别一次不动项目里的任何东西，直接开始。
+   */
+  const startFromButton = async (start: () => void) => {
+    if (!hasUnappliedResult(latestChoreo.current)) { start(); return; }
+    if (askingRerun.current) return;
+    askingRerun.current = true;
+    try {
+      const kept = latestChoreo.current.choreography.formations.length;
+      const proceed = await confirmAsync({
+        title: tx("丢掉还没换上的识别结果？"),
+        message: tx("上一次新识别的结果还没换上。重新识别出结果后会替换它，在它上面确认、对调、删掉、补点名的内容都找不回来。") +
+          (kept > 0 ? tx("现在的 {0} 个队形不受影响。", kept) : ""),
+        cancelText: tx("先不识别"),
+        confirmText: tx("重新识别"),
+        destructive: true,
+      });
+      if (proceed) start();
+    } finally {
+      askingRerun.current = false;
+    }
   };
 
   // 首页"手工创建 / 示例"进来：挂载后直接进那个队形的编辑页（审查 D-01）。
@@ -559,7 +599,9 @@ export default function GuidedProjectEditor() {
           analysisError={analysis.error}
           calibrationMode={calibrationMode}
           calibrationPoints={calibrationPoints}
-          onStartAnalysis={startRecognition}
+          onStartAnalysis={() => void startFromButton(startRecognition)}
+          recognisedBefore={projectProgress.hasAnalysis}
+          existingWorkNote={existingWorkNote}
           colourCues={colourCues}
           onToggleColourCues={setColourCues}
           tracking={tracking}
@@ -614,11 +656,11 @@ export default function GuidedProjectEditor() {
           pendingApplication={choreo.reviewSource === "preview" && choreo.analysisPreview !== null}
           onSelectReviewSource={(source) => choreoDispatch({ type: "SET_REVIEW_SOURCE", payload: source })}
           analysisError={analysis.error}
-          onRetryAnalysis={() => {
+          onRetryAnalysis={() => void startFromButton(() => {
             editorDispatch({ type: "SET_PLAYING", payload: false });
             editorDispatch({ type: "SET_CURRENT_TIME", payload: 0 });
             void analysis.retry();
-          }}
+          })}
           onPrepareVideo={() => setIsPreparingVideo(true)}
           onApplyAnalysis={analysis.apply}
           onSwapDancers={analysis.swapDancersFrom}
