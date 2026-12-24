@@ -17,7 +17,7 @@ import {
   type LayoutChangeEvent,
   type ViewInstance,
 } from "react-native";
-import { getFormationStageSize, WORKSPACE_GRID_DIVISIONS, WORKSPACE_STAGE_ASPECT, workspaceMarkerScale } from "./formationStageSizing";
+import { getFormationStageSize, WORKSPACE_GRID_DIVISIONS, WORKSPACE_STAGE_ASPECT, nearestDancerGap, workspaceMarkerScale } from "./formationStageSizing";
 import Svg, { Circle, G, Rect, Text as SvgText } from "react-native-svg";
 
 import type { FormationDancer } from "../types/formation";
@@ -188,6 +188,8 @@ export default function FormationEditor({
   const [nameInputPos, setNameInputPos] = useState({ x: 0, y: 0 });
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [tool, setTool] = useState<string | null>(null);
+  /** 因为被拖了一下才选中的那个人（见 begin）；点了别处就清掉。 */
+  const draggedSelectionRef = useRef<number | null>(null);
   const [adding, setAdding] = useState(false);
   // 提示行里临时顶替常规提示的一句话（例如「已结束添加」），几秒后自己消失。
   const [flash, setFlash] = useState<string | null>(null);
@@ -213,7 +215,6 @@ export default function FormationEditor({
   const [groupPreview, setGroupPreview] = useState<FormationDancer[] | null>(null);
   const [selectionBox, setSelectionBox] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
   const workspaceWidth = Math.max(100, Math.min(windowWidth - 24, viewport.width - 24, (viewport.height - STAGE_VERTICAL_MARGIN) * WORKSPACE_STAGE_ASPECT, 900));
-  const markerScale = workspaceMarkerScale(workspaceWidth * zoom);
   const pinchRef = useRef<{ distance: number; zoom: number; x: number; y: number; centerX: number; centerY: number; pan: typeof pan; baseWidth: number; baseHeight: number } | null>(null);
   /** 舞台上正接触 / 刚用过的笔、手指和鼠标（见 stagePen.ts）。没有 pointer 事件时一直是空的。 */
   const penRef = useRef(createPenTracker());
@@ -223,6 +224,8 @@ export default function FormationEditor({
   const pencilActionsRef = useRef<{ tap: () => void; squeeze: () => void }>({ tap: () => {}, squeeze: () => {} });
 
   const dancers = selectedFormation?.dancers ?? [];
+  // 圆点按存下来的站位定大小（拖动途中不跟着变），挤的队形自动小一点。
+  const markerScale = workspaceMarkerScale(workspaceWidth * zoom, nearestDancerGap(dancers));
   const stageDancers = useTweenedDancers(
     dancers.map(d => groupPreview?.find(preview => preview.id === d.id) ?? d),
     { animate: workspace && groupPreview === null, scope: transitionScope },
@@ -455,7 +458,11 @@ export default function FormationEditor({
         const pt = pointFrom(point);
         if (!pt || !current.selectedFormationId) return;
         const nearest = current.findNearestDancer(pt.x * 100, pt.y * 100, pen ? PEN_HIT_RADIUS : undefined);
-        const ids = nearest ? current.selectedIds.includes(nearest.id) ? current.selectedIds : [...current.selectedIds, nearest.id] : [];
+        // 拖了一下没选中的人，他只是「顺手选中」：接着点别人是换成那个人，不是两人一起选（以前想换 2 号和 5 号，刚拖过的 3 号也混进来）。
+        const dragged = draggedSelectionRef.current;
+        draggedSelectionRef.current = null;
+        const kept = nearest && dragged !== null && nearest.id !== dragged && current.selectedIds.length === 1 && current.selectedIds[0] === dragged ? [] : current.selectedIds;
+        const ids = nearest ? kept.includes(nearest.id) ? kept : [...kept, nearest.id] : [];
         const bounds = (stageRef.current as HTMLDivElement | null)?.getBoundingClientRect?.()
           ?? stageLayoutRef.current;
         dragRef.current = {
@@ -469,8 +476,8 @@ export default function FormationEditor({
           stageHeight: bounds.height,
           hasMoved: false,
           // 手指按在已选中的人上：整组一起拖。按在没选中的人上：只拖这一个，之前选中的人不动。
-          group: nearest && !current.selectedIds.includes(nearest.id) ? [nearest] : current.dancers.filter(d => ids.includes(d.id)),
-          wasSelected: nearest ? current.selectedIds.includes(nearest.id) : false,
+          group: nearest && !kept.includes(nearest.id) ? [nearest] : current.dancers.filter(d => ids.includes(d.id)),
+          wasSelected: nearest ? kept.includes(nearest.id) : false,
           box: false,
           consumed: false,
           touchId: point.identifier,
@@ -478,7 +485,8 @@ export default function FormationEditor({
         };
         setSelectedDancerId(nearest?.id ?? null);
         // 按在空白处先不清空选中：松手时没有平移、没有框选才清（放大后平移看旁边，选中不丢）。
-        if (current.workspace && nearest) { setSelectedIds(ids); setTool(null); }
+        // 点人不关工具面板：「位置」「翻转」「队形」都是先开面板、再点人，以前一点人面板就没了。
+        if (current.workspace && nearest) setSelectedIds(ids);
         if (current.workspace && !nearest && current.zoom > 1) dragRef.current!.startPan = current.pan;
         if (nearest) {
           if (current.workspace) {
@@ -548,7 +556,7 @@ export default function FormationEditor({
               dx = Math.round((drag.dancer.x + dx) / GRID_CELL) * GRID_CELL - drag.dancer.x;
               dy = Math.round((drag.dancer.y + dy) / GRID_CELL) * GRID_CELL - drag.dancer.y;
             }
-            if (!drag.wasSelected) setSelectedIds([drag.dancer.id]);
+            if (!drag.wasSelected) { setSelectedIds([drag.dancer.id]); draggedSelectionRef.current = drag.dancer.id; }
             // 整组里有人到了舞台边：大家一起停在边上，而不是这一下白拖。手指松在舞台外仍然算放弃。
             [dx, dy] = keepGroupOnStage(drag.group, dx, dy);
             const moved = drag.group.map(d => ({ ...d, x: Math.round((d.x + dx) * 100) / 100, y: Math.round((d.y + dy) * 100) / 100 }));
@@ -841,17 +849,15 @@ export default function FormationEditor({
       { id: "dancers", label: tx("舞者"), icon: "account-group" },
       { id: "positions", label: tx("位置"), icon: "map-marker-radius-outline" },
       { id: "presets", label: tx("队形"), icon: "circle-outline" },
-      { id: "actions", label: tx("编队动作"), icon: "dots-hexagon" },
+      { id: "actions", label: tx("翻转"), icon: "flip-horizontal" },
       { id: "ghosts", label: tx("幽灵舞者"), icon: "ghost" },
-      { id: "navigation", label: tx("导航"), icon: "chevron-right" },
       { id: "settings", label: tx("设置"), icon: "cog" },
-      { id: "stage", label: tx("舞台设置"), icon: "grid" },
     ] as const;
     const activeTool = tool;
     const action = (label: string, icon: string, onPress: () => void, disabled = false, active = false, a11yLabel = label) => (
       <Pressable key={label} accessibilityRole="button" accessibilityLabel={a11yLabel} accessibilityState={{ disabled, selected: active }} disabled={disabled} onPress={onPress}
         style={({ pressed }) => [workspaceStyles.action, disabled && { opacity: 0.3 }, pressed && { opacity: 0.65 }]}>
-        <View style={[workspaceStyles.actionIcon, active && workspaceStyles.actionIconActive]}><Feather name={icon as any} size={22} color="#FFFFFF" /></View>
+        <View style={[workspaceStyles.actionIcon, active && workspaceStyles.actionIconActive]}><Feather name={icon as any} size={18} color="#FFFFFF" /></View>
         <Text style={workspaceStyles.actionText}>{label}</Text>
       </Pressable>
     );
@@ -930,6 +936,13 @@ export default function FormationEditor({
       // 去掉的人里有"?"位：它的 id 是占位，别的队形里同号的是真舞者，只能在这一张里去掉。
       if (scope !== "this" && refitWhoRef.current.unknown) { onNotice?.(tx("没认出来的人只能在这一个队形里去掉。"), false); return; }
       const next = refit.setScope(scope); if (next) onNotice?.(refitNotice(next, refitWhoRef.current.who, refitWhoRef.current.many), false); };
+    // 交换完说一句是谁和谁换了：两个圆点同色时，光看舞台分不出换没换。
+    const swapSelected = (scope: "formation" | "fromHere") => {
+      if (selection.length !== 2) return;
+      const [a, b] = selection;
+      swapDancers(a.id, b.id, scope);
+      onNotice?.(scope === "formation" ? tx("{0} 号和 {1} 号已交换位置，可撤销。", a.id, b.id) : tx("从这个队形起，{0} 号和 {1} 号已对调，可撤销。", a.id, b.id), true);
+    };
     const startAdding = () => { cancelGesture(); refit.finish(); setAdding(true); setSelectedIds([]); setTool(null); };
     pencilActionsRef.current = {
       // 双击笔杆：在「放舞者」和平常的点选 / 拖动之间切换（相当于换工具，不改任何站位）。
@@ -948,16 +961,16 @@ export default function FormationEditor({
         <Feather name={icon as any} size={20} color="white" />
       </Pressable>
     );
-    const toolbar = <ScrollView testID="formation-main-toolbar" horizontal={!toolRail} style={toolRail ? workspaceStyles.toolsRail : workspaceStyles.tools} contentContainerStyle={toolRail ? workspaceStyles.toolsRailContent : [workspaceStyles.toolsContent, regular && workspaceStyles.toolsCentered]} showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={false}>
+    const toolbar = <ScrollView testID="formation-main-toolbar" horizontal={!toolRail} style={toolRail ? workspaceStyles.toolsRail : workspaceStyles.tools} contentContainerStyle={toolRail ? workspaceStyles.toolsRailContent : [workspaceStyles.toolbarContent, regular && workspaceStyles.toolsCentered]} showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={false}>
         {tools.map(item => {
           const active = activeTool === item.id;
           return <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={item.label}
             accessibilityHint={tx("打开工具面板")}
             accessibilityState={{ selected: active }}
             onPress={() => setTool(active ? null : item.id)}
-            style={({ pressed }) => [workspaceStyles.mainAction, toolRail && workspaceStyles.mainActionRail, pressed && { opacity: 0.65 }]}>
-            <View style={[workspaceStyles.actionIcon, active && workspaceStyles.actionIconActive]}>
-              <MaterialCommunityIcons name={item.icon} size={24} color="white" />
+            style={({ pressed }) => [workspaceStyles.mainAction, toolRail ? workspaceStyles.mainActionRail : regular ? workspaceStyles.mainActionFixed : workspaceStyles.mainActionShare, pressed && { opacity: 0.65 }]}>
+            <View style={[workspaceStyles.actionIcon, workspaceStyles.mainIcon, active && workspaceStyles.actionIconActive]}>
+              <MaterialCommunityIcons name={item.icon} size={22} color="white" />
             </View>
             <Text style={[workspaceStyles.actionText, active && workspaceStyles.actionTextActive]}>{item.label}</Text>
           </Pressable>;
@@ -966,22 +979,34 @@ export default function FormationEditor({
     return <View style={[workspaceStyles.root, toolRail && workspaceStyles.rootRail]}>
       {/* 舞台这一栏一直包在同一个容器里：工具栏换到侧边或换回底部时，舞台、缩放、选中都不重建。 */}
       <View style={workspaceStyles.main}>
-      <View style={workspaceStyles.selectionRow}>
-        <Text style={[workspaceStyles.selectionBadge, !adding && !selection.length && !selectionBox && !hoverLabel && { opacity: 0 }]}>
+      {/* 舞台上方这一行高度固定：选了人显示「N 人已选」和能做的事，添加中显示放谁，其余时候是一句操作提示或刚发生的事。
+          提示以前单独占舞台下面一行（24 点），手机上舞台因此更小。 */}
+      <View testID="formation-selection-row" style={workspaceStyles.selectionRow}>
+        {!adding && flash ? <Text accessibilityLiveRegion="polite" numberOfLines={2} style={[workspaceStyles.hint, workspaceStyles.hintFlash]}>{flash}</Text>
+          : !adding && !selection.length && !selectionBox && !hoverLabel ? <Text numberOfLines={2} style={[workspaceStyles.hint, windowWidth >= 700 && workspaceStyles.hintWide]}>
+            {dancers.length ? tx("点选 · 拖动 · 长按空白框选 · 双指缩放和平移") : tx("这个队形还没有人：点「舞者 → 自动加一人」开始放人")}</Text>
+          : <>
+        <Text style={workspaceStyles.selectionBadge}>
           {adding ? tx("点舞台放下 {0}", nextLabel) : selectionBox ? tx("拖动框选舞者") : hoverLabel ?? (selectionHasUnknown ? tx("还没编号，要补号请回到检查编号那一步。") : tx("{0} 人已选", selection.length))}
         </Text>
         {/* 「结束添加」放在舞台上方这一行（高度固定）：以前加在舞台下面，一进添加模式舞台就被挤着上移。 */}
         {adding && <Pressable accessibilityRole="button" accessibilityLabel={tx("结束添加")} onPress={() => { setAdding(false); cancelGesture(); }} style={workspaceStyles.done}><Text style={workspaceStyles.doneText}>{tx("结束添加")}</Text></Pressable>}
         {!!selection.length && !adding && <View testID="formation-selection-actions" style={workspaceStyles.selectionActions}>
+          {/* 正好选了两个人：交换位置就在手边，不用开「位置」面板再往右滑着找。 */}
+          {selection.length === 2 && <Pressable accessibilityRole="button" accessibilityLabel={tx("交换这两人的位置")} accessibilityHint={tx("只换这个队形里的站位")} onPress={() => swapSelected("formation")}
+            style={({ pressed }) => [workspaceStyles.selectionSwap, pressed && { opacity: 0.65 }]}>
+            <Feather name="shuffle" size={18} color="white" /><Text style={workspaceStyles.selectionSwapText}>{tx("交换位置")}</Text>
+          </Pressable>}
           {/* "?"位不能改名、改色：改色按编号改全曲，会改到同号的真舞者（cards-snap 设计稿第六节）。 */}
           {selection.length === 1 && !selectionHasUnknown && selectionAction(tx("编辑名称"), "edit-3", () => { setEditingDancerId(selection[0].id); setEditName(selection[0].name); setTool(null); })}
           {!selectionHasUnknown && selectionAction(tx("选中舞者颜色"), "droplet", () => setTool("colors"))}
           {selectionAction(tx("去掉选中"), "trash-2", removeSelection)}
         </View>}
+        </>}
       </View>
       <View testID="formation-workspace-viewport" style={workspaceStyles.viewport} onLayout={e => setViewport(e.nativeEvent.layout)}>
         <View testID="formation-stage-frame" style={{ width: workspaceWidth * zoom, height: workspaceWidth * zoom / WORKSPACE_STAGE_ASPECT, transform: [{ translateX: pan.x }, { translateY: pan.y }] }}>
-          <Text pointerEvents="none" style={workspaceStyles.backLabel}>{tx("舞台后方")}</Text>
+          <Text pointerEvents="none" numberOfLines={1} style={workspaceStyles.backLabel}>{workspaceWidth * zoom < 200 ? tx("后") : tx("舞台后方")}</Text>
           <View style={workspaceStyles.stage}>
             <Svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none" style={StyleSheet.absoluteFill}>
               <FormationStageBackdrop workspace grid={grid} />
@@ -1005,7 +1030,7 @@ export default function FormationEditor({
               onPointerDown={stagePointer("down")} onPointerMove={stagePointer("move")} onPointerUp={stagePointer("up")}
               onPointerCancel={stagePointer("cancel")} onPointerLeave={stagePointer("leave")} />
           </View>
-          <Text pointerEvents="none" style={workspaceStyles.frontLabel}>{tx("舞台前方（观众）")}</Text>
+          <Text pointerEvents="none" numberOfLines={1} style={workspaceStyles.frontLabel}>{workspaceWidth * zoom < 200 ? tx("前（观众）") : tx("舞台前方（观众）")}</Text>
         </View>
         {!dancers.length && !adding && <View testID="formation-empty-stage" pointerEvents="box-none" style={workspaceStyles.emptyStage}>
           <Text style={workspaceStyles.emptyTitle}>{tx("这个队形还没有舞者")}</Text>
@@ -1037,11 +1062,9 @@ export default function FormationEditor({
           <Pressable accessibilityRole="button" accessibilityLabel={tx("适合屏幕")} onPress={() => { setZoom(1); setPan({ x: 0, y: 0 }); }} style={workspaceStyles.iconButton}><Feather name="maximize" size={22} color="white" /></Pressable>
         </View>
       </View>
-      {/* 工具面板锚在这个容器的顶部向下展开：只会盖住提示和队形条，盖不到上面的撤销 / 重做。 */}
+      {/* 工具面板锚在这个容器的顶部、和队形条一样高：只盖住队形条，盖不到上面的撤销 / 重做，也盖不到下面的工具栏。 */}
       <View testID="formation-tool-dock" style={[workspaceStyles.dock, toolRail && workspaceStyles.dockRail]}>
       {refit.session && !adding ? <RefitBar session={refit.session} onChoose={chooseRefit} onScope={scopeRefit} onDone={refit.finish} /> : null}
-      <Text style={[workspaceStyles.hint, windowWidth >= 700 && workspaceStyles.hintWide, !adding && !!flash && workspaceStyles.hintFlash]} numberOfLines={1}>{adding ? tx("点舞台上的位置放下 {0}，放完点“结束添加”", nextLabel)
-        : flash ? flash : dancers.length ? tx("点选 · 拖动 · 长按空白框选 · 双指缩放和平移") : tx("这个队形还没有人：点「舞者 → 自动加一人」开始放人")}</Text>
       {formationStrip}
       {toolRail ? null : toolbar}
       {tool && <FadeInView key={activeTool ?? tool} offset={-10} testID="formation-tool-panel" style={workspaceStyles.toolPanel}>
@@ -1055,11 +1078,15 @@ export default function FormationEditor({
           {action(tx("去掉选中"), "user-minus", removeSelection, !selection.length)}
         </>}
         {tool === "positions" && <>
-          {selection.length !== 2 && <Text style={workspaceStyles.panelNote}>{selection.length ? tx("交换位置 / 对调编号\n要正好选 2 位舞者") : tx("先在舞台上点选舞者\n交换位置要正好选 2 位")}</Text>}
+          {!selection.length && <Text style={workspaceStyles.panelNote}>{tx("先在舞台上点选舞者\n选 1 人可以微调，选 2 人可以交换")}</Text>}
+          {selection.length === 2 && <>
+            {action(tx("交换位置（仅此队形）"), "shuffle", () => swapSelected("formation"))}
+            {action(tx("从此起对调编号"), "repeat", () => swapSelected("fromHere"))}
+            <View style={workspaceStyles.panelDivider} />
+          </>}
           {selection.length === 1 && <Text style={workspaceStyles.coordinates}>X {selection[0].x.toFixed(2)} · Y {selection[0].y.toFixed(2)}</Text>}
-          {([ [tx("左"), -0.5, 0, "arrow-left"], [tx("右"), 0.5, 0, "arrow-right"], [tx("上"), 0, -0.5, "arrow-up"], [tx("下"), 0, 0.5, "arrow-down"] ] as const).map(([label, dx, dy, icon]) => action(tx("向{0}微调 0.5", label), icon, () => changeSelection(d => ({ ...d, x: d.x + dx, y: d.y + dy })), !selection.length))}
-          {action(tx("交换位置（仅此队形）"), "shuffle", () => swapDancers(selection[0].id, selection[1].id, "formation"), selection.length !== 2)}
-          {action(tx("从此起对调编号"), "repeat", () => swapDancers(selection[0].id, selection[1].id, "fromHere"), selection.length !== 2)}
+          {!!selection.length && ([ [tx("左"), -0.5, 0, "arrow-left"], [tx("右"), 0.5, 0, "arrow-right"], [tx("上"), 0, -0.5, "arrow-up"], [tx("下"), 0, 0.5, "arrow-down"] ] as const).map(([label, dx, dy, icon]) => action(tx("向{0}微调 0.5", label), icon, () => changeSelection(d => ({ ...d, x: d.x + dx, y: d.y + dy }))))}
+          {!!selection.length && selection.length !== 2 && <Text style={workspaceStyles.panelNote}>{tx("交换位置 / 对调编号\n要正好选 2 位舞者")}</Text>}
         </>}
         {tool === "presets" && <>
           {/* 两组：整队整理（不用选人）｜把选中的人排成横排 / 竖排 / 圆形。 */}
@@ -1072,8 +1099,8 @@ export default function FormationEditor({
         </>}
         {tool === "actions" && <>
           {!selection.length && <Text style={workspaceStyles.panelNote}>{tx("先在舞台上点选舞者\n只翻转选中的人")}</Text>}
-          {action(tx("左右镜像"), "columns", () => changeSelection(d => ({ ...d, x: 100 - d.x })), !selection.length)}
-          {action(tx("前后镜像"), "sidebar", () => changeSelection(d => ({ ...d, y: 100 - d.y })), !selection.length)}
+          {action(tx("左右翻转"), "columns", () => changeSelection(d => ({ ...d, x: 100 - d.x })), !selection.length)}
+          {action(tx("前后翻转"), "sidebar", () => changeSelection(d => ({ ...d, y: 100 - d.y })), !selection.length)}
         </>}
         {tool === "ghosts" && <>
           {action(ghosts ? tx("隐藏上一队形") : tx("显示上一队形"), "copy", () => { setGhosts(!ghosts); setRawGhost(false); }, !previousFormation, ghosts)}
@@ -1081,16 +1108,11 @@ export default function FormationEditor({
           <Text style={workspaceStyles.panelNote}>{rawGhost && rawDancers ? tx("淡色显示识别到的原始站位\n不会修改舞者位置")
             : previousFormation ? tx("淡色参考上一队形\n不会修改舞者位置") : tx("当前是第一套队形\n还没有上一队形")}</Text>
         </>}
-        {tool === "navigation" && <>
-          {action(tx("上一队形"), "chevron-left", () => onPreviousFormation?.(), !onPreviousFormation)}
-          {action(tx("下一队形"), "chevron-right", () => onNextFormation?.(), !onNextFormation)}
-        </>}
         {tool === "settings" && <>
+          {action(grid ? tx("隐藏网格") : tx("显示网格"), "grid", () => setGrid(!grid), false, grid)}
           {action(hapticsEnabled ? tx("关闭选中震动") : tx("开启选中震动"), "smartphone", () => setHapticsEnabled(!hapticsEnabled), false, hapticsEnabled)}
-          {onVideoPress && action(tx("视频参考"), "video", onVideoPress)}
+          <Text style={workspaceStyles.panelNote}>{tx("对齐网格的开关在舞台下方\n打开后松手落到网格交点")}</Text>
         </>}
-        {tool === "stage" && <>{action(grid ? tx("隐藏网格") : tx("显示网格"), "grid", () => setGrid(!grid), false, grid)}
-          <Text style={workspaceStyles.panelNote}>{tx("对齐网格的开关在舞台下方\n打开后松手落到网格交点")}</Text></>}
         {tool === "colors" && DANCER_COLOR_PALETTE.map(color => <Pressable key={color} accessibilityRole="button" accessibilityLabel={tx("设置选中颜色 {0}", color)} onPress={() => setDancerColors(selection.map(d => d.id), color)} style={workspaceStyles.panelClose}><View style={[styles.colorSwatch, { backgroundColor: color }]} /></Pressable>)}
         </ScrollView>
       </FadeInView>}
@@ -1538,6 +1560,8 @@ const workspaceStyles = StyleSheet.create({
   selectionBadge: { color: STUDIO_COLORS.onAccent, backgroundColor: STUDIO_COLORS.accentFill, fontSize: 14, fontWeight: "700", paddingHorizontal: 14, paddingVertical: 5, borderRadius: 16, overflow: "hidden" },
   selectionActions: { flexDirection: "row", borderRadius: 22, backgroundColor: WORKSPACE_CONTROL },
   selectionAction: { width: 48, height: 44, alignItems: "center", justifyContent: "center" },
+  selectionSwap: { height: 44, flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 14, paddingRight: 10 },
+  selectionSwapText: { color: STUDIO_COLORS.text, fontSize: 14, fontWeight: "600" },
   emptyStage: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, alignItems: "center", justifyContent: "center", gap: 6, paddingHorizontal: 16 },
   emptyTitle: { color: STUDIO_COLORS.muted, fontSize: 13, fontWeight: "600" },
   emptyAction: { minHeight: 44, maxWidth: "100%", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingHorizontal: 16, borderRadius: 22, borderWidth: 1, borderColor: STUDIO_COLORS.accentLine, backgroundColor: STUDIO_COLORS.raised },
@@ -1548,10 +1572,10 @@ const workspaceStyles = StyleSheet.create({
   stage: { flex: 1, borderWidth: 1, borderColor: STUDIO_COLORS.accentLine, borderRadius: 14, overflow: "hidden" },
   backLabel: { position: "absolute", top: 5, left: 10, zIndex: 1, color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, fontWeight: "600", opacity: 0.8 },
   frontLabel: { position: "absolute", bottom: 5, left: 10, zIndex: 1, color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, fontWeight: "600", opacity: 0.8 },
-  hint: { textAlign: "center", color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 18, paddingTop: 2, paddingBottom: 4, paddingHorizontal: 16 },
+  hint: { flexShrink: 1, textAlign: "center", color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 16, paddingHorizontal: 16 },
   dock: { flexShrink: 0 },
   // 工具栏挪到侧边后，底部只剩提示和队形条；留够工具面板（约 90 高）的位置，面板不伸出屏幕。
-  dockRail: { minHeight: 96 },
+  dockRail: { minHeight: 68 },
   snapToggle: { height: 44, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 12, borderRadius: 22, backgroundColor: WORKSPACE_CONTROL },
   snapToggleOn: { backgroundColor: STUDIO_COLORS.accentFill },
   snapText: { color: STUDIO_COLORS.text, fontSize: 12, fontWeight: "600" },
@@ -1560,20 +1584,26 @@ const workspaceStyles = StyleSheet.create({
   zoomGroup: { flexDirection: "row", alignItems: "center", borderRadius: 22, backgroundColor: WORKSPACE_CONTROL },
   zoomText: { color: STUDIO_COLORS.text, fontSize: 12, width: 40, textAlign: "center", fontVariant: ["tabular-nums"] },
   iconButton: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
-  tools: { flexGrow: 0, flexShrink: 0, height: 92, backgroundColor: STUDIO_COLORS.surface, borderTopWidth: 1, borderTopColor: STUDIO_COLORS.hairline },
-  toolsContent: { paddingHorizontal: 6, paddingTop: 8, paddingBottom: 10, gap: 2 },
-  toolsCentered: { flexGrow: 1, justifyContent: "center" },
+  tools: { flexGrow: 0, flexShrink: 0, height: 76, backgroundColor: STUDIO_COLORS.surface, borderTopWidth: 1, borderTopColor: STUDIO_COLORS.hairline },
+  // 工具面板和队形条一样高（60）：按钮 50 高，触区够 44。
+  toolsContent: { paddingHorizontal: 6, paddingVertical: 4, gap: 2 },
+  toolbarContent: { flexGrow: 1, width: "100%", paddingHorizontal: 4, paddingTop: 6, paddingBottom: 6 },
+  toolsCentered: { flexGrow: 1, justifyContent: "center", gap: 2 },
   toolsRail: { flexGrow: 0, flexShrink: 0, width: 80, backgroundColor: STUDIO_COLORS.surface, borderLeftWidth: 1, borderLeftColor: STUDIO_COLORS.hairline },
   toolsRailContent: { flexGrow: 1, justifyContent: "center", alignItems: "center", paddingVertical: 8, gap: 2 },
   // 8 个工具竖排约 510 高：Duo 横拿时大致放得下，再矮就在侧栏里上下滑。
-  mainActionRail: { height: 60, gap: 4 },
-  mainAction: { width: 68, height: 74, alignItems: "center", justifyContent: "center", gap: 6 },
-  toolPanel: { position: "absolute", top: 0, left: 8, right: 8, zIndex: 10, backgroundColor: STUDIO_COLORS.raised, borderRadius: 18, borderWidth: 1, borderColor: STUDIO_COLORS.hairline, elevation: 8, shadowColor: "#000", shadowOpacity: 0.4, shadowRadius: 18, shadowOffset: { width: 0, height: 8 } },
+  mainActionRail: { width: 68, height: 60, gap: 4 },
+  mainAction: { height: 64, alignItems: "center", justifyContent: "center", gap: 4 },
+  mainActionFixed: { width: 68 },
+  // 手机：6 个工具平分宽度，不用左右滑着找。
+  mainActionShare: { flex: 1, minWidth: 52 },
+  toolPanel: { position: "absolute", top: 0, left: 8, right: 8, height: 60, zIndex: 10, backgroundColor: STUDIO_COLORS.raised, borderRadius: 18, borderWidth: 1, borderColor: STUDIO_COLORS.hairline, elevation: 8, shadowColor: "#000", shadowOpacity: 0.4, shadowRadius: 18, shadowOffset: { width: 0, height: 8 } },
   panelClose: { minWidth: 44, minHeight: 44, alignSelf: "center", alignItems: "center", justifyContent: "center" },
   panelDivider: { width: StyleSheet.hairlineWidth, alignSelf: "stretch", marginVertical: 8, marginHorizontal: 4, backgroundColor: STUDIO_COLORS.hairline },
   panelNote: { color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 18, alignSelf: "center", paddingHorizontal: 8 },
-  action: { minWidth: 65, minHeight: 70, alignItems: "center", justifyContent: "center", gap: 6, paddingHorizontal: 4 },
-  actionIcon: { width: 42, height: 42, borderRadius: 21, backgroundColor: WORKSPACE_CONTROL, alignItems: "center", justifyContent: "center" },
+  action: { minWidth: 65, minHeight: 50, alignItems: "center", justifyContent: "center", gap: 2, paddingHorizontal: 4 },
+  actionIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: WORKSPACE_CONTROL, alignItems: "center", justifyContent: "center" },
+  mainIcon: { width: 38, height: 38, borderRadius: 19 },
   actionIconActive: { backgroundColor: STUDIO_COLORS.accentFill },
   actionText: { color: STUDIO_COLORS.muted, fontSize: 12, textAlign: "center" },
   actionTextActive: { color: STUDIO_COLORS.text, fontWeight: "700" },

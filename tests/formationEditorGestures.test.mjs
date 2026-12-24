@@ -44,7 +44,7 @@ test("workspace toolbar lists only implemented tools in order", () => {
   assert.ok(row);
   assert.equal(row.props.horizontal, true);
   const buttons = h.nodes(row).filter(n => n.props.accessibilityRole === "button");
-  assert.deepEqual(buttons.map(n => n.props.accessibilityLabel), ["舞者", "位置", "队形", "编队动作", "幽灵舞者", "导航", "设置", "舞台设置"]);
+  assert.deepEqual(buttons.map(n => n.props.accessibilityLabel), ["舞者", "位置", "队形", "翻转", "幽灵舞者", "设置"]);
   assert.ok(buttons.every(n => n.props.disabled !== true));
 });
 
@@ -57,7 +57,7 @@ test("workspace tool panel floats above the persistent toolbar without resizing 
   assert.equal(panel.props.style.position, "absolute");
   assert.equal(h.nodes().find(n => n.props.accessibilityLabel === "舞者").props.accessibilityState.selected, true);
   assert.deepEqual(h.nodes().find(n => n.props.testID === "formation-stage-frame").props.style, before);
-  press(h, "舞台设置");
+  press(h, "设置");
   assert.ok(h.nodes().some(n => n.props.accessibilityLabel === "隐藏网格"));
   press(h, "关闭工具面板");
   assert.ok(!h.nodes().some(n => n.props.testID === "formation-tool-panel"));
@@ -65,7 +65,7 @@ test("workspace tool panel floats above the persistent toolbar without resizing 
 
 test("workspace formation actions mirror only selected dancers in one undoable edit", () => {
   const h = harness({ workspace: true, dancers: [{ id: 1, name: "1", x: 25, y: 35 }, { id: 2, name: "2", x: 60, y: 55 }] });
-  tap(h, 25, 35); press(h, "编队动作"); press(h, "左右镜像");
+  tap(h, 25, 35); press(h, "翻转"); press(h, "左右翻转");
   assert.deepEqual(h.state.choreography.formations[0].dancers.map(d => [d.x, d.y]), [[75, 35], [60, 55]]);
   assert.equal(h.state.formationEditHistoryPast.length, 1);
   press(h, "撤销");
@@ -96,7 +96,8 @@ test("workspace settings can mute selection haptics without disabling selection"
   press(h, "设置"); press(h, "关闭选中震动"); tap(h, 50, 50);
   assert.equal(h.haptics.length, 0);
   assert.equal(h.nodes().find(n => n.type === "DancerMarker").props.isSelected, true);
-  press(h, "设置"); press(h, "开启选中震动"); tap(h, 50, 50);
+  // 点人不再关面板：「设置」还开着，直接按。
+  press(h, "开启选中震动"); tap(h, 50, 50);
   assert.equal(h.haptics.length, 1);
 });
 
@@ -191,7 +192,7 @@ test("tool panels whose buttons are switched off say what to select first", () =
   const panelText = () => h.nodes(h.nodes().find((n) => n.props.testID === "formation-tool-panel")).filter((n) => n.type === "Text").map((n) => [n.props.children].flat().join("")).join(" ");
   press(h, "队形"); assert.match(panelText(), /先选/);
   press(h, "位置"); assert.match(panelText(), /先.*选/);
-  press(h, "编队动作"); assert.match(panelText(), /先.*选/);
+  press(h, "翻转"); assert.match(panelText(), /先.*选/);
   press(h, "舞者"); press(h, "全选"); press(h, "队形");
   assert.doesNotMatch(panelText(), /先选/, "the hint goes away once the buttons work");
 });
@@ -224,8 +225,10 @@ test("placing dancers does not resize the area under the stage, and ending it by
   assert.equal(h.state.choreography.formations[0].dancers.length, 2);
   tap(h, 50, 50);
   assert.equal(h.nodes().some((n) => n.props.accessibilityLabel === "结束添加"), false, "touching a dancer ends placing, as before");
-  const hint = h.nodes(dock()).filter((n) => n.type === "Text").map((n) => [n.props.children].flat().join("")).join(" ");
-  assert.match(hint, /已结束添加/, "and the hint line says it happened");
+  // 2026-12-23：提示从舞台下面挪到舞台上方那一行（高度固定），舞台下面少占一行。
+  const row = h.nodes().find((n) => n.props.testID === "formation-selection-row");
+  const hint = h.nodes(row).filter((n) => n.type === "Text").map((n) => [n.props.children].flat().join("")).join(" ");
+  assert.match(hint, /已结束添加/, "and the line above the stage says it happened");
 });
 
 // 2026-11-25：编辑页的舞台是 1.75:1 的宽矩形，复核、同步播放、一览是方的，同一个队形两处疏密不同。统一成方的。
@@ -236,7 +239,7 @@ test("the editor stage is square like every other stage: square frame, square gr
     assert.equal(frame.props.style.width, frame.props.style.height, `${windowSize.width}x${windowSize.height}`);
     assert.ok(frame.props.style.width >= 100);
     const marker = h.nodes().find((n) => n.type === "DancerMarker");
-    assert.ok(marker.props.scale >= 1 && marker.props.scale <= 2);
+    assert.ok(marker.props.scale >= 1 && marker.props.scale <= 3);
   }
   const sizing = harness({ workspace: true });
   const frame = () => sizing.nodes().find((n) => n.props.testID === "formation-stage-frame").props.style.width;
@@ -244,11 +247,12 @@ test("the editor stage is square like every other stage: square frame, square gr
   sizing.nodes().find((n) => n.props.testID === "formation-workspace-viewport").props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 270 } } });
   sizing.render();
   assert.equal(frame(), 262, "the stage takes the height it is given; its two labels sit inside it");
-  assert.ok(scale() > 1.4, `on a small stage the dots are drawn bigger so a finger can hit them (scale ${scale()})`);
+  assert.ok(scale() > 1.9, `on a small stage the dots are drawn bigger so a finger can hit them (scale ${scale()})`);
   sizing.nodes().find((n) => n.props.testID === "formation-workspace-viewport").props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 600 } } });
   sizing.render();
   assert.equal(frame(), 366);
-  assert.ok(scale() < 1.1);
+  // 2026-12-23：圆点希望的半径从 9 点加到 12 点（直径 24，里面的编号才够 12 号字）。
+  assert.ok(Math.abs(scale() * 366 * 0.023 - 12) < 0.01, `dots are 12pt in radius on a mid-size stage (scale ${scale()})`);
 });
 
 test("workspace long press opens dancer actions; blank long press box-selects", () => {
@@ -780,10 +784,12 @@ test("upright iPad and phones keep the stacked editor: name and time, then the v
     assert.ok(phone.nodes().find((node) => node.type === "VideoPanel").props.fillHeight >= 96);
     const places = order(phone, undefined,
       (node) => node.props.accessibilityLabel === "修改队形名称",
-      (node) => node.props.accessibilityLabel === "队形时间（分:秒）",
+      // 2026-12-23：手机上时间是名字行里的一个小按钮，点开才是输入框（省下一整行给舞台）。
+      (node) => node.props.accessibilityLabel === "修改队形时间",
       (node) => node.type === "VideoPanel",
       (node) => node.type === "FormationEditor");
     assert.ok(places.every((index, i) => index >= 0 && (i === 0 || index > places[i - 1])), `${windowSize.width}: order ${places}`);
+    assert.equal(phone.nodes().some((node) => node.props.accessibilityLabel === "队形时间（分:秒）"), false, "the time field is not open until asked for");
     const strip = phone.nodes().find((node) => node.type === "FormationEditor").props.formationStrip;
     assert.equal(phone.nodes(strip).filter((node) => node.props.accessibilityLabel?.startsWith("切换到队形")).length, 3, "the pills stay under the stage");
   }
@@ -889,28 +895,29 @@ const has = (h, label) => h.nodes().some((n) => n.props.accessibilityLabel === l
 const trailing = (h, label) => h.nodes(video(h).props.compactTrailing).find((n) => n.props.accessibilityLabel === label);
 
 for (const [name, windowSize, standard, large] of [
-  ["iPhone Pro Max 440x956", { width: 440, height: 956 }, 154, 248],
-  ["iPhone 390x844", { width: 390, height: 844 }, 109, 207],
-  ["small phone 375x667", { width: 375, height: 667 }, 96, 194],
+  // 2026-12-23：名字和时间并成一行、提示挪到舞台上方、工具栏矮了 16 点，省下的 88 点四成给视频、六成给舞台。
+  ["iPhone Pro Max 440x956", { width: 440, height: 956 }, 189, 239],
+  ["iPhone 390x844", { width: 390, height: 844 }, 144, 194],
+  ["small phone 375x667", { width: 375, height: 667 }, 96, 146],
 ]) {
-  test(`${name}: the reference video starts taller, and 放大 gives it the name and time rows without shrinking the stage`, () => {
+  test(`${name}: the reference video starts taller, and 放大 gives it the name row without shrinking the stage`, () => {
     const h = harness({ screen: true, windowSize, project: threeFormations() });
     assert.equal(video(h).props.fillHeight, standard);
-    assert.ok(has(h, "修改队形名称") && has(h, "队形时间（分:秒）"));
+    assert.ok(has(h, "修改队形名称") && has(h, "修改队形时间"));
     const editorPlace = placeOf(h.render(), (n) => n.type === "FormationEditor");
     const videoPlace = placeOf(h.render(), (n) => n.type === "VideoPanel");
 
     trailing(h, "放大视频").props.onPress(); h.render();
     assert.equal(video(h).props.fillHeight, large);
-    assert.ok(large - standard <= 98, "the video only takes the height the two hidden rows gave up, so the stage keeps its size");
-    assert.equal(has(h, "修改队形名称") || has(h, "队形时间（分:秒）") || has(h, "添加队形"), false, "name and time rows fold away");
+    assert.ok(large - standard <= 50, "the video only takes the height the hidden row gave up, so the stage keeps its size");
+    assert.equal(has(h, "修改队形名称") || has(h, "修改队形时间") || has(h, "添加队形"), false, "the name and time row folds away");
     assert.ok(has(h, "返回") && has(h, "收起视频参考"), "the header stays");
     assert.equal(placeOf(h.render(), (n) => n.type === "FormationEditor"), editorPlace, "the editor is not rebuilt (zoom and selection survive)");
     assert.equal(placeOf(h.render(), (n) => n.type === "VideoPanel"), videoPlace, "nor is the video player");
 
     trailing(h, "缩小视频").props.onPress(); h.render();
     assert.equal(video(h).props.fillHeight, standard);
-    assert.ok(has(h, "修改队形名称") && has(h, "队形时间（分:秒）"));
+    assert.ok(has(h, "修改队形名称") && has(h, "修改队形时间"));
   });
 }
 
@@ -919,7 +926,7 @@ test("the enlarged video stays enlarged when switching formations, and tablets d
   trailing(h, "放大视频").props.onPress(); h.render();
   press(h, "切换到队形 2：队形 2 · 一排");
   assert.equal(h.state.selectedFormationId, "f2");
-  assert.equal(video(h).props.fillHeight, 248, "still enlarged after switching formation");
+  assert.equal(video(h).props.fillHeight, 239, "still enlarged after switching formation");
 
   for (const windowSize of [{ width: 834, height: 1194 }, { width: 1194, height: 834 }]) {
     const tablet = harness({ screen: true, windowSize, project: threeFormations() });
@@ -1044,4 +1051,75 @@ test("the detected-positions underlay and the previous-formation underlay are on
   assert.deepEqual(layers(), ["formation-ghost-layer"], "turning one on turns the other off");
   pick("显示原始站位");
   assert.deepEqual(layers(), ["formation-raw-ghost-layer"]);
+});
+
+// ---- 2026-12-23：照着视频把草稿改对，是眼下最常走的一条路。下面几条都是这条路上会让人改错或白点的地方。 ----
+const SIX = [[1, 30, 30], [2, 30, 50], [3, 30, 70], [4, 70, 70], [5, 70, 50], [6, 70, 30]].map(([id, x, y]) => ({ id, name: String(id), x, y }));
+const selectedDots = (h) => h.nodes().filter((n) => n.type === "DancerMarker" && n.props.isSelected).map((n) => n.props.dancer.id).sort();
+const dragOn = (h, fromX, fromY, toX, toY) => {
+  h.handlers.onPanResponderGrant(h.point(fromX, fromY));
+  h.handlers.onPanResponderMove(h.point(toX, toY), {}); h.render();
+  h.handlers.onPanResponderRelease(h.point(toX, toY)); h.render();
+};
+
+test("a dancer who was only dragged does not join the next selection; tapped dancers still add up", () => {
+  const h = harness({ workspace: true, dancers: SIX });
+  dragOn(h, 30, 70, 35, 75);
+  assert.deepEqual(selectedDots(h), [3], "the dragged dancer is ringed, so it is clear who moved");
+  tap(h, 30, 50);
+  assert.deepEqual(selectedDots(h), [2], "tapping someone else swaps the ring over instead of piling up");
+  tap(h, 70, 50);
+  assert.deepEqual(selectedDots(h), [2, 5], "from here on taps add up as before");
+  assert.ok(h.nodes().some((n) => n.props.accessibilityLabel === "交换这两人的位置"), "which is what swapping two people needs");
+
+  const again = harness({ workspace: true, dancers: SIX });
+  dragOn(again, 30, 70, 35, 75);
+  tap(again, 35, 75);
+  assert.deepEqual(selectedDots(again), [], "tapping the dragged dancer himself takes the ring off, like any selected dancer");
+  tap(again, 30, 50); tap(again, 35, 75);
+  assert.deepEqual(selectedDots(again), [2, 3], "and he can still be picked together with someone else");
+});
+
+test("with exactly two dancers selected, swapping is one tap above the stage and says who was swapped", () => {
+  const notices = [];
+  const h = harness({ workspace: true, dancers: SIX, onNotice: (text, undoable) => notices.push([text, undoable]) });
+  const swap = () => h.nodes().find((n) => n.props.accessibilityLabel === "交换这两人的位置");
+  tap(h, 30, 50);
+  assert.equal(swap(), undefined, "one dancer: nothing to swap with");
+  tap(h, 70, 50);
+  assert.equal(h.nodes().some((n) => n.props.testID === "formation-tool-panel"), false, "no panel has to be opened first");
+  press(h, "交换这两人的位置");
+  const at = (id) => { const d = h.state.choreography.formations[0].dancers.find((x) => x.id === id); return [d.x, d.y]; };
+  assert.deepEqual([at(2), at(5)], [[70, 50], [30, 50]]);
+  assert.deepEqual(notices.at(-1), ["2 号和 5 号已交换位置，可撤销。", true]);
+  tap(h, 70, 30);
+  assert.equal(swap(), undefined, "three dancers: the button goes away rather than sitting there greyed out");
+});
+
+test("an open tool panel stays open while dancers are tapped, and the position panel leads with what the selection allows", () => {
+  const h = harness({ workspace: true, dancers: SIX });
+  const panel = () => h.nodes().find((n) => n.props.testID === "formation-tool-panel");
+  const buttons = () => h.nodes(panel()).filter((n) => n.props.accessibilityRole === "button").map((n) => n.props.accessibilityLabel);
+  press(h, "位置");
+  assert.deepEqual(buttons(), ["关闭工具面板"], "nobody selected: one sentence, not a wall of greyed-out buttons");
+  tap(h, 30, 50);
+  assert.ok(panel(), "tapping a dancer no longer closes the panel that was opened to work on him");
+  assert.deepEqual(buttons().slice(1, 3), ["向左微调 0.5", "向右微调 0.5"]);
+  tap(h, 70, 50);
+  assert.deepEqual(buttons().slice(1, 3), ["交换位置（仅此队形）", "从此起对调编号"], "two selected: swapping comes first, not off-screen behind the nudges");
+  tap(h, 5, 95);
+  assert.equal(panel(), undefined, "tapping empty stage still puts everything away");
+});
+
+test("dots grow to a 12pt radius on a phone stage, less when two dancers stand close, never under 9pt", () => {
+  const scaleOf = (dancers) => {
+    const h = harness({ workspace: true, dancers });
+    h.nodes().find((n) => n.props.testID === "formation-workspace-viewport").props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 270 } } });
+    h.render();
+    return h.nodes().find((n) => n.type === "DancerMarker").props.scale * 262 * 0.023;
+  };
+  assert.ok(Math.abs(scaleOf(SIX) - 12) < 0.01, `spread out: ${scaleOf(SIX)}`);
+  const close = scaleOf([{ id: 1, name: "1", x: 40, y: 50 }, { id: 2, name: "2", x: 49, y: 50 }]);
+  assert.ok(close < 12 && close > 9, `9 units apart: the two dots do not cover each other's numbers (${close})`);
+  assert.ok(Math.abs(scaleOf([{ id: 1, name: "1", x: 40, y: 50 }, { id: 2, name: "2", x: 42, y: 50 }]) - 9) < 0.01, "on top of each other: still big enough to hit");
 });

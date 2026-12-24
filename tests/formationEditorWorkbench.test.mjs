@@ -182,17 +182,23 @@ test("编辑页里可以改队形名，空名字不生效，改名可撤销", ()
 
 /* ── 8. 时间输入 ───────────────────────────────────────── */
 
+// 2026-12-23：手机上时间平时是名字行里的一个小按钮（省一整行给舞台），点开才是输入框；改成功或没改就离开，都收回去。
+const openTime = h => { if (!byLabel(h, "队形时间（分:秒）")) press(h, "修改队形时间"); };
+
 test("时间按“分:秒”显示和输入，也认纯秒数；成功后有反馈", () => {
   const h = harness({ screen: true });
   h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 134.5) });
   h.render();
   press(h, "切换到队形 2：Second");
   const input = () => byLabel(h, "队形时间（分:秒）");
-  assert.ok(input());
-  assert.equal(input().props.value, "2:14.5", "和别处一样按分:秒显示");
-  const apply = value => { input().props.onChangeText(value); h.render(); press(h, "确定队形时间"); };
+  assert.equal(input(), undefined, "手机上输入框平时不占地方");
+  assert.equal(byLabel(h, "修改队形时间").props.accessibilityHint, "当前时间：2:14.5", "和别处一样按分:秒显示");
+  openTime(h);
+  assert.equal(input().props.value, "2:14.5");
+  const apply = value => { openTime(h); input().props.onChangeText(value); h.render(); press(h, "确定队形时间"); };
   apply("1:05");
   assert.equal(h.state.choreography.formations.find(f => f.formationId === "f2").videoTime, 65);
+  assert.equal(input(), undefined, "改好了输入框收回去");
   assert.ok(texts(h).some(text => /时间已改为 1:05/.test(text)), "应用成功要有反馈");
   assert.deepEqual(alertsShown(h), []);
   apply("90.5");
@@ -214,13 +220,23 @@ test("改完时间离开输入框就生效，不用再点“应用”；填错�
   h.render();
   press(h, "切换到队形 2：Second");
   const input = () => byLabel(h, "队形时间（分:秒）");
+  openTime(h);
   input().props.onChangeText("1:30"); h.render();
   input().props.onBlur(); h.render();
   assert.equal(h.state.choreography.formations.find(f => f.formationId === "f2").videoTime, 90);
+  openTime(h);
+  input().props.onBlur(); h.render();
+  assert.equal(input(), undefined, "点开没改就去点别处：输入框收回去，时间不变");
+  assert.equal(h.state.choreography.formations.find(f => f.formationId === "f2").videoTime, 90);
+  openTime(h);
   input().props.onChangeText("abc"); h.render();
   input().props.onBlur(); h.render();
   assert.equal(h.state.choreography.formations.find(f => f.formationId === "f2").videoTime, 90);
   assert.ok(alertsShown(h).length > 0, "填错要有可见提示");
+  assert.ok(input(), "填错时输入框留着，等用户改");
+  press(h, "不改时间了");
+  assert.equal(input(), undefined);
+  assert.deepEqual(alertsShown(h), [], "不改了，报错也一起收掉");
   assert.ok(!texts(h).some(text => /时间已改为/.test(text)), "报错时不再同时挂着上一条“已改好”");
 });
 
@@ -232,6 +248,7 @@ test("手机上带视频时，提示和报错浮在视频上沿，不再把视�
   const meta = () => h.nodes().find(n => n.props.testID === "formation-meta");
   const inMeta = pattern => h.nodes(meta()).some(n => n.type === "Text" && pattern.test(flatText(n.props.children)));
   const floating = () => h.nodes().find(n => n.props.testID === "formation-floating-notices");
+  openTime(h);
   const input = byLabel(h, "队形时间（分:秒）");
   input.props.onChangeText("abc"); h.render(); press(h, "确定队形时间");
   assert.ok(alertsShown(h).length > 0);
@@ -262,15 +279,24 @@ test("删除队形的撤销横幅只对这一次删除有效：之后又改了�
 
 test("“取视频当前时刻”把队形时间设为视频现在的位置", () => {
   const h = harness({ screen: true });
+  openTime(h);
   assert.equal(byLabel(h, "取视频当前时刻"), undefined, "没有视频时不显示");
+  press(h, "不改时间了");
   h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 20) });
   h.render();
   press(h, "切换到队形 2：Second");
   withVideo(h);
   h.editorState.currentTime = 12.34;
+  openTime(h);
+  // 网页上手指一按按钮，输入框先失焦：这一下不能把框里没写完的字当成要存的时间。
+  byLabel(h, "队形时间（分:秒）").props.onChangeText("0:3"); h.render();
+  byLabel(h, "取视频当前时刻").props.onPressIn(); byLabel(h, "队形时间（分:秒）").props.onBlur(); h.render();
+  assert.equal(h.state.choreography.formations.find(f => f.formationId === "f2").videoTime, 20, "失焦没有抢先存下半截输入");
+  byLabel(h, "取视频当前时刻").props.onPressOut();
   press(h, "取视频当前时刻");
   assert.equal(h.state.choreography.formations.find(f => f.formationId === "f2").videoTime, 12.34);
-  assert.equal(byLabel(h, "队形时间（分:秒）").props.value, "0:12.34");
+  assert.equal(byLabel(h, "队形时间（分:秒）"), undefined, "取好了输入框收回去");
+  assert.equal(byLabel(h, "修改队形时间").props.accessibilityHint, "当前时间：0:12.34");
   assert.ok(texts(h).some(text => /时间已改为 0:12/.test(text)));
 });
 
@@ -383,7 +409,7 @@ test("工具栏不再列出未实现的功能", () => {
   const h = harness({ workspace: true });
   const row = h.nodes().find(n => n.props.testID === "formation-main-toolbar");
   const buttons = h.nodes(row).filter(n => n.props.accessibilityRole === "button");
-  assert.deepEqual(buttons.map(n => n.props.accessibilityLabel), ["舞者", "位置", "队形", "编队动作", "幽灵舞者", "导航", "设置", "舞台设置"]);
+  assert.deepEqual(buttons.map(n => n.props.accessibilityLabel), ["舞者", "位置", "队形", "翻转", "幽灵舞者", "设置"]);
   assert.ok(!texts(h).some(text => text === "未实现"));
   assert.ok(buttons.every(n => n.props.disabled !== true));
 });

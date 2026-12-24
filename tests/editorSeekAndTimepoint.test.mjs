@@ -133,6 +133,8 @@ test("F07 time can be edited and undone; invalid/crossing times do not erase adj
   const createdId = h.state.selectedFormationId;
   const originalTime = h.state.choreography.formations.find(f => f.formationId === createdId).videoTime;
   const changeTime = value => {
+    // 手机上时间是名字行里的小按钮，点开才是输入框（2026-12-23）。
+    if (!h.nodes().some(n => n.props.accessibilityLabel === "队形时间（分:秒）")) press(h, "修改队形时间");
     const input = h.nodes().find(n => n.props.accessibilityLabel === "队形时间（分:秒）");
     assert.ok(input, "new formation needs a usable time editor");
     input.props.onChangeText(value); h.render(); press(h, "确定队形时间");

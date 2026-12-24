@@ -101,6 +101,10 @@ export default function FormationEditorScreen() {
   const [timeDraft, setTimeDraft] = useState<{ formationId: string; videoTime: number; text: string } | null>(null);
   const [problem, setProblem] = useState<{ formationId: string; text: string } | null>(null);
   const [nameDraft, setNameDraft] = useState<{ formationId: string; text: string } | null>(null);
+  // 手机上时间收成名字行里的一个小按钮，点开才换成输入框（和改名一样占同一行，不挤舞台）。这里记是哪个队形开着。
+  const [timeOpenFor, setTimeOpenFor] = useState<string | null>(null);
+  /** 手指正按在「取视频此刻」上：网页上输入框会先失焦，这一下不能把框里没写完的字当成要存的时间。 */
+  const holdTimeRef = useRef(false);
   const videoDuration = choreo.videoInfo?.duration ?? choreo.videoMetadata?.duration;
   const videoUri = choreo.videoInfo?.uri;
   const hasVideo = hasWatchableVideo(videoUri);
@@ -236,6 +240,7 @@ export default function FormationEditorScreen() {
     }
     setTimeError("");
     setTimeDraft(null);
+    setTimeOpenFor(null);
     if (time === currentFormation.videoTime) return;
     dispatch({ type: "SET_FORMATION_TIME", payload: { formationId: currentFormation.formationId, videoTime: time } });
     editorDispatch({ type: "SET_PLAYING", payload: false });
@@ -335,6 +340,29 @@ export default function FormationEditorScreen() {
   const phoneVideo = phoneEditorVideoHeights(layout.width, layout.height, videoAspect);
   const canEnlargeVideo = phone && showVideo && phoneVideo.large - phoneVideo.standard >= 24;
   const videoEnlarged = canEnlargeVideo && videoLarge;
+  // 手机：名字、时间、添加、删除排成一行；时间平时只是个小按钮。平板和并排时地方够，时间照旧单独一行。
+  const compactMeta = phone;
+  const timeOpen = compactMeta && timeOpenFor === currentFormation.formationId;
+  const timeControls = <>
+    <View style={styles.timeField}>
+      <Feather name="clock" size={14} color={STUDIO_COLORS.muted} />
+      <TextInput accessibilityLabel={tx("队形时间（分:秒）")} keyboardType="numbers-and-punctuation" returnKeyType="done" value={timeInput} onChangeText={setTimeInput} onSubmitEditing={() => applyFormationTime()}
+        autoFocus={compactMeta}
+        // 改完去点别处也算数：以前不点「应用」就悄悄作废，输入框里却还留着新值。手机上没改就点了别处，把输入框收回去。
+        onBlur={() => {
+          if (holdTimeRef.current) return;
+          if (timeDraft && timeDraft.formationId === currentFormation.formationId && timeDraft.videoTime === currentFormation.videoTime) applyFormationTime();
+          else setTimeOpenFor(null);
+        }}
+        selectTextOnFocus style={styles.timeInput} />
+    </View>
+    <Pressable accessibilityRole="button" accessibilityLabel={tx("确定队形时间")} onPress={() => applyFormationTime()} style={({ pressed }) => [styles.applyButton, pressed && styles.pressed]}><Text style={styles.applyText}>{tx("确定")}</Text></Pressable>
+    {hasVideo && <Pressable accessibilityRole="button" accessibilityLabel={tx("取视频当前时刻")} accessibilityHint={tx("把这个队形的时间改成视频现在停的位置")}
+      onPressIn={() => { holdTimeRef.current = true; }} onPressOut={() => { holdTimeRef.current = false; }}
+      onPress={() => applyFormationTime(round2(editorStateRef.current.currentTime))} style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}>
+      <Feather name="crosshair" size={15} color={STUDIO_COLORS.accent} /><Text style={styles.applyText}>{tx("取视频此刻")}</Text>
+    </Pressable>}
+  </>;
   // 左栏里视频铺满卡片宽度（竖拍的视频按高度封顶）；竖着的 iPad 视频放大一些。
   const videoFillHeight = side
     ? (sidePane.width > 0 ? Math.round(Math.min(sidePane.width / videoAspect, sidePane.height * SIDE_VIDEO_HEIGHT_SHARE)) : undefined)
@@ -376,7 +404,7 @@ export default function FormationEditorScreen() {
           setSidePane(current => current.width === width && current.height === height ? current : { width, height });
         }}>
         <View testID="formation-meta" onLayout={event => { const { height } = event.nativeEvent.layout; setMetaHeight(current => current === height ? current : height); }}>
-          {/* 手机上放大视频时这两行收起来（点「缩小」回来）；报错和提示照常显示。 */}
+          {/* 手机上放大视频时名字和时间收起来（点「缩小」回来）；报错和提示照常显示。 */}
           {videoEnlarged ? null : <View style={[styles.formationRow, side && styles.formationRowSide]}>
             {renaming ? <>
               <TextInput accessibilityLabel={tx("队形名称")} value={nameDraft!.text} onChangeText={text => setNameDraft({ formationId: currentFormation.formationId, text })}
@@ -385,34 +413,32 @@ export default function FormationEditorScreen() {
                 onBlur={() => { if (cancelNameRef.current) { cancelNameRef.current = false; return; } if (nameDraft?.text.trim()) saveFormationName(); }} />
               <Pressable accessibilityRole="button" accessibilityLabel={tx("保存队形名称")} onPress={saveFormationName} style={({ pressed }) => [styles.applyButton, pressed && styles.pressed]}><Text style={styles.applyText}>{tx("保存")}</Text></Pressable>
               <Pressable accessibilityRole="button" accessibilityLabel={tx("取消修改队形名称")} onPressIn={() => { cancelNameRef.current = true; }} onPress={() => { cancelNameRef.current = false; setNameDraft(null); }} style={styles.button}><Feather name="x" size={20} color={STUDIO_COLORS.muted} /></Pressable>
+            </> : timeOpen ? <>
+              {timeControls}
+              <View style={styles.rowSpacer} />
+              <Pressable accessibilityRole="button" accessibilityLabel={tx("不改时间了")} onPressIn={() => { holdTimeRef.current = true; }} onPressOut={() => { holdTimeRef.current = false; }}
+                onPress={() => { setTimeDraft(null); setTimeError(""); setTimeOpenFor(null); }} style={styles.button}><Feather name="x" size={20} color={STUDIO_COLORS.muted} /></Pressable>
             </> : <>
               <Pressable accessibilityRole="button" accessibilityLabel={tx("修改队形名称")} accessibilityHint={tx("当前名称：{0}", displayFormationName(currentFormation.name))}
                 onPress={() => setNameDraft({ formationId: currentFormation.formationId, text: currentFormation.name })} style={({ pressed }) => [styles.nameButton, pressed && styles.pressed]}>
                 <Text numberOfLines={1} style={styles.nameText}>{displayFormationName(currentFormation.name) || tx("队形 {0}", currentIndex + 1)}</Text>
                 <Feather name="edit-2" size={14} color={STUDIO_COLORS.muted} />
               </Pressable>
+              {compactMeta && <Pressable accessibilityRole="button" accessibilityLabel={tx("修改队形时间")} accessibilityHint={tx("当前时间：{0}", clockLabel(currentFormation.videoTime))}
+                onPress={() => setTimeOpenFor(currentFormation.formationId)} style={({ pressed }) => [styles.timeChip, pressed && styles.pressed]}>
+                <Feather name="clock" size={14} color={STUDIO_COLORS.muted} /><Text style={styles.timeChipText}>{clockLabel(currentFormation.videoTime)}</Text>
+              </Pressable>}
               <Pressable accessibilityRole="button" accessibilityLabel={tx("添加队形")}
                 accessibilityHint={hasVideo ? tx("在视频当前时刻插入一个队形，复制当前站位") : tx("复制当前站位，加到末尾")}
                 onPress={addFormation} style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}>
-                <Feather name="plus" size={15} color={STUDIO_COLORS.accent} /><Text style={styles.applyText}>{hasVideo ? tx("在视频此刻添加") : tx("添加队形")}</Text>
+                <Feather name="plus" size={15} color={STUDIO_COLORS.accent} /><Text style={styles.applyText}>{compactMeta ? tx("添加") : hasVideo ? tx("在视频此刻添加") : tx("添加队形")}</Text>
               </Pressable>
               <Pressable accessibilityRole="button" accessibilityLabel={tx("删除这个队形")} onPress={deleteFormation} style={styles.button}><Feather name="trash-2" size={19} color={STUDIO_COLORS.muted} /></Pressable>
             </>}
           </View>}
-          {videoEnlarged ? null : <View style={[styles.timeRow, side && styles.timeRowSide]}>
-            <View style={styles.timeField}>
-              <Feather name="clock" size={14} color={STUDIO_COLORS.muted} />
-              <TextInput accessibilityLabel={tx("队形时间（分:秒）")} keyboardType="numbers-and-punctuation" returnKeyType="done" value={timeInput} onChangeText={setTimeInput} onSubmitEditing={() => applyFormationTime()}
-                // 改完去点别处也算数：以前不点「应用」就悄悄作废，输入框里却还留着新值。
-                onBlur={() => { if (timeDraft && timeDraft.formationId === currentFormation.formationId && timeDraft.videoTime === currentFormation.videoTime) applyFormationTime(); }}
-                selectTextOnFocus style={styles.timeInput} />
-            </View>
-            <Pressable accessibilityRole="button" accessibilityLabel={tx("确定队形时间")} onPress={() => applyFormationTime()} style={({ pressed }) => [styles.applyButton, pressed && styles.pressed]}><Text style={styles.applyText}>{tx("确定")}</Text></Pressable>
-            {hasVideo && <Pressable accessibilityRole="button" accessibilityLabel={tx("取视频当前时刻")} accessibilityHint={tx("把这个队形的时间改成视频现在停的位置")}
-              onPress={() => applyFormationTime(round2(editorStateRef.current.currentTime))} style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}>
-              <Feather name="crosshair" size={15} color={STUDIO_COLORS.accent} /><Text style={styles.applyText}>{tx("取视频此刻")}</Text>
-            </Pressable>}
-            <Text style={[styles.timeNote, side && styles.timeNoteSide]} numberOfLines={side ? 1 : 2}>{side ? tx("时间可填 2:14 或 134.5 秒") : tx("可填 2:14\n或 134.5 秒")}</Text>
+          {videoEnlarged || compactMeta ? null : <View style={[styles.timeRow, side && styles.timeRowSide]}>
+            {timeControls}
+            <Text style={[styles.timeNote, side && styles.timeNoteSide]} numberOfLines={1}>{tx("写成 分:秒，或只写秒数")}</Text>
           </View>}
           {floatNotices ? null : notices}
         </View>
@@ -441,6 +467,9 @@ const styles = StyleSheet.create({
   nameText: { flexShrink: 1, color: STUDIO_COLORS.text, fontSize: 16, fontWeight: "700" },
   nameInput: { flex: 1, height: 44, paddingHorizontal: 12, borderRadius: 12, backgroundColor: STUDIO_COLORS.surface, borderWidth: 1, borderColor: STUDIO_COLORS.accentLine, color: STUDIO_COLORS.text, fontSize: 16, fontWeight: "700" },
   addButton: { height: 44, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: STUDIO_COLORS.accentLine },
+  rowSpacer: { flex: 1 },
+  timeChip: { height: 44, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 10, borderRadius: 12, backgroundColor: STUDIO_COLORS.surface, borderWidth: 1, borderColor: STUDIO_COLORS.hairline },
+  timeChipText: { color: STUDIO_COLORS.text, fontSize: 15, fontWeight: "700", fontVariant: ["tabular-nums"] },
   timeRow: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingTop: 4 },
   timeField: { flexDirection: "row", alignItems: "center", gap: 4, height: 44, paddingHorizontal: 10, borderRadius: 12, backgroundColor: STUDIO_COLORS.surface, borderWidth: 1, borderColor: STUDIO_COLORS.hairline },
   timeInput: { width: 68, minHeight: 40, color: STUDIO_COLORS.text, fontSize: 15, fontWeight: "700", textAlign: "center", fontVariant: ["tabular-nums"] },

@@ -65,7 +65,7 @@ export function framePointToImage(view: FrameView, at: FramePoint): FramePoint |
 }
 
 /** 点偏了，离人框这么近（屏幕上的点数）还算点中他。 */
-export const TAP_REACH = 16;
+const TAP_REACH = 16;
 
 /**
  * 手指点在画面上的一下算谁的：

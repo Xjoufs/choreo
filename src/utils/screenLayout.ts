@@ -42,13 +42,15 @@ export function screenLayout(width: number, height: number): ScreenLayout {
 /**
  * 手机（上下排）编辑页的视频参考多高。以前固定 96 点：16:9 的全景只有屏幕三分之一宽，看不清真实队形（2026-11-22 用户反馈）。
  * - standard：约占「视频 + 舞台」可用高度的四成，不低于原来的 96，也不超过画面铺满屏幕宽度时的高度。
- * - large：点「放大」后的高度。放大时队形名和时间两行收起来，腾出的高度（PHONE_EDITOR_META_ROWS）全给视频，
+ * - large：点「放大」后的高度。放大时队形名那一行收起来，腾出的高度（PHONE_EDITOR_META_ROWS）全给视频，
  *   所以舞台和标准档一样大；同样不超过画面铺满屏幕宽度时的高度。
- * 可用高度 = 窗口高 − 其余固定占用（PHONE_EDITOR_CHROME：状态栏与底部安全区约 96、标题栏 56、名字行 50、时间行 48、
- * 视频控制栏 44、间距 6、选中提示行 44、撤销 / 缩放行 52、提示 24、队形条 60、工具栏 92，合计约 572）。
+ * 可用高度 = 窗口高 − 其余固定占用（PHONE_EDITOR_CHROME：状态栏与底部安全区约 96、标题栏 56、名字和时间一行 50、
+ * 视频控制栏 44、间距 6、选中 / 提示行 44、撤销 / 缩放行 52、队形条 60、工具栏 76，合计约 484）。
+ * 2026-12-23 以前是 572：时间单独一行（48）、舞台下面还有一行提示（24）、工具栏 92。那时 iPhone 上舞台只剩约 150 点见方，
+ * 圆点拖不准；这三处省下的 88 点按下面的比例分给视频和舞台。
  */
-export const PHONE_EDITOR_CHROME = 572;
-export const PHONE_EDITOR_META_ROWS = 98;
+export const PHONE_EDITOR_CHROME = 484;
+export const PHONE_EDITOR_META_ROWS = 50;
 export const PHONE_VIDEO_MIN_HEIGHT = 96;
 export const PHONE_VIDEO_STANDARD_SHARE = 0.4;
 
