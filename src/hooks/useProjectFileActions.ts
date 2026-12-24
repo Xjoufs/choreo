@@ -211,6 +211,16 @@ export function useProjectFileActions({
     return result.ok;
   }, [saveWithDetails]);
 
+  /**
+   * 用户选了「不保存继续」：存不上这件事他已经知道并且放下了，红字跟着这个决定收掉。
+   * 原来状态一直停在 error：回到首页还挂着「保存失败」，下次打开同一个项目也还在（盲测第 3 轮 4.8）。
+   */
+  const dismissSaveError = useCallback((projectId: string) => {
+    if (getProjectSaveStatus(projectId) !== "error") return;
+    if (mounted.current && currentProject.current === projectId) setSaveStatus("idle");
+    setProjectSaveStatus("idle", projectId);
+  }, []);
+
   const resolveProjectChange = useCallback(async (decision: ProjectChangeDecision) => {
     const request = pendingChange.current;
     if (!request) return;
@@ -220,13 +230,14 @@ export function useProjectFileActions({
     }
     if (request.saving) return;
     if (decision === "discard") {
+      dismissSaveError(latest.current.choreography.projectId);
       finishProjectChange(request, true);
       return;
     }
     request.saving = true;
     const saved = await save();
     finishProjectChange(request, saved && request.isCurrent());
-  }, [finishProjectChange, save]);
+  }, [dismissSaveError, finishProjectChange, save]);
 
   const confirmUnsavedChange = useCallback(async (state: ChoreographyState, saveSettled: () => void) => {
     const fallbackFingerprint = typeof state.revision === "number"
@@ -264,9 +275,11 @@ export function useProjectFileActions({
       const retry = await saveWithDetails();
       if (!retry.ok) return false;
       if (retry.savedProjectId) expectedProjectId = retry.savedProjectId;
+    } else {
+      dismissSaveError(expectedProjectId);
     }
     return isCurrent();
-  }, [saveWithDetails]);
+  }, [dismissSaveError, saveWithDetails]);
 
   const confirmProjectChange = useCallback(async () => {
     const state = latest.current.choreography;
