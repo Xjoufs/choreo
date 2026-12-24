@@ -180,6 +180,7 @@ export default function VideoStep({
         <VideoPanel
           calibrationMode={calibrationMode}
           calibrationPoints={calibrationPoints}
+          markedFloor={hasCalibration && state.calibration ? { corners: state.calibration.corners, sourceSize: state.calibration.sourceSize } : null}
           onCalibrationPoint={onCalibrationPoint}
           onRelinkVideo={onRelinkVideo}
         />

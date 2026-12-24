@@ -46,6 +46,8 @@ interface VideoPanelProps {
   variant?: "full" | "compact";
   calibrationMode?: boolean;
   calibrationPoints?: StagePoint[];
+  /** 已经标好的地面四角（按标的时候的画面尺寸）。不在标的过程中时画出来，让人看得到自己标的是哪一块。 */
+  markedFloor?: { corners: StagePoint[]; sourceSize: { width: number; height: number } } | null;
   onCalibrationPoint?: (point: StagePoint) => void;
   onRelinkVideo?: () => void;
   reviewLabels?: ReviewVideoLabel[];
@@ -80,6 +82,7 @@ export default function VideoPanel({
   variant = "full",
   calibrationMode = false,
   calibrationPoints = [],
+  markedFloor = null,
   onCalibrationPoint,
   onRelinkVideo,
   reviewLabels = [],
@@ -404,6 +407,31 @@ export default function VideoPanel({
           </View>
         ) : null}
 
+        {/* 标完第 4 个角以后四个角和连线留在画面上：以前点完最后一个角，角点全部消失，只剩一句「已标地面」，
+            看不到标的是哪一块，标错了也发现不了（2026-12-24 盲审第二轮）。不接触摸。 */}
+        {!calibrationMode && markedFloor && videoRect && markedFloor.sourceSize.width > 0 && markedFloor.sourceSize.height > 0 ? (
+          <View testID="video-marked-floor" pointerEvents="none" style={styles.markedFloor}>
+            {markedFloor.corners.map((corner, index) => {
+              const at = (point: StagePoint) => ({
+                x: videoRect.offsetX + (point.x / markedFloor.sourceSize.width) * videoRect.renderedW,
+                y: videoRect.offsetY + (point.y / markedFloor.sourceSize.height) * videoRect.renderedH,
+              });
+              const from = at(corner);
+              const to = at(markedFloor.corners[(index + 1) % markedFloor.corners.length]);
+              const length = Math.hypot(to.x - from.x, to.y - from.y);
+              return (
+                <View key={index} style={StyleSheet.absoluteFill}>
+                  <View style={[styles.markedFloorEdge, {
+                    left: (from.x + to.x) / 2 - length / 2, top: (from.y + to.y) / 2 - 1, width: length,
+                    transform: [{ rotate: `${Math.atan2(to.y - from.y, to.x - from.x)}rad` }],
+                  }]} />
+                  <View style={[styles.markedFloorCorner, { left: from.x - 5, top: from.y - 5 }]} />
+                </View>
+              );
+            })}
+          </View>
+        ) : null}
+
         {calibrationMode && (
           <Pressable
             style={styles.calibrationHitArea}
@@ -686,6 +714,9 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "800",
   },
+  markedFloor: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 19 },
+  markedFloorEdge: { position: "absolute", height: 2, borderRadius: 1, backgroundColor: "rgba(240,195,107,0.85)" },
+  markedFloorCorner: { position: "absolute", width: 10, height: 10, borderRadius: 5, borderWidth: 1.5, borderColor: "#ffffff", backgroundColor: "#f0c36b" },
   calibrationHitArea: {
     position: "absolute",
     top: 0,

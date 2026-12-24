@@ -222,7 +222,7 @@ function videoPanelHarness(width, height) {
     effects.splice(0).forEach((effect) => effect());
     return tree;
   };
-  return { render, points, actions };
+  return { render, points, actions, props };
 }
 function nodes(node) {
   if (!node || typeof node !== "object") return [];
@@ -240,6 +240,24 @@ test('VideoPanel distinguishes explicit seeks from playback feedback', () => {
   assert.equal(h.actions.at(-1).type, 'SET_PLAYBACK_TIME');
   player.props.onSeek(10.6);
   assert.deepEqual(h.actions.at(-1), {type:'SET_CURRENT_TIME',payload:10.6});
+});
+
+// 2026-12-24 盲审第二轮：点完第 4 个角，角点全部消失，只剩一句「已标地面」，看不到标的是哪一块。
+test('the marked floor stays on the picture after the fourth corner: four edges and four corners that take no touches', () => {
+  const h = videoPanelHarness(1000, 1000);
+  h.props.markedFloor = { corners: [{ x: 100, y: 100 }, { x: 900, y: 100 }, { x: 900, y: 800 }, { x: 100, y: 800 }], sourceSize: { width: 1000, height: 1000 } };
+  getNode(h.render(), node => typeof node.props?.onLayout === 'function').props.onLayout({ nativeEvent: { layout: { width: 400, height: 400 } } });
+  const floor = getNode(h.render(), node => node.props?.testID === 'video-marked-floor');
+  assert.ok(floor, 'drawn once the picture size is known');
+  assert.equal(floor.props.pointerEvents, 'none');
+  const flat = style => Object.assign({}, ...[style].flat().filter(Boolean));
+  const parts = nodes(floor).filter(node => node !== floor).map(node => flat(node.props.style));
+  const corners = parts.filter(style => style.width === 10 && style.height === 10).map(style => [style.left + 5, style.top + 5]);
+  assert.deepEqual(corners, [[40, 40], [360, 40], [360, 320], [40, 320]], 'the four corners sit where they were tapped');
+  const edges = parts.filter(style => style.height === 2).map(style => Math.round(style.width));
+  assert.deepEqual(edges, [320, 280, 320, 280], 'joined by the four sides of the floor');
+  h.props.calibrationMode = true;
+  assert.equal(getNode(h.render(), node => node.props?.testID === 'video-marked-floor'), undefined, 'while re-marking only the new corners show');
 });
 
 // 设计稿 M-04 / R-17：第 4 点无效时只拒绝第 4 点，前 3 点留着；可以撤销上一点、全部重来。
