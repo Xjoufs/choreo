@@ -623,8 +623,12 @@ test("选中一个舞者后就近给出改名 / 改色 / 去掉", () => {
   input.props.onChangeText("领舞"); h.render();
   press(h, "保存名称");
   assert.equal(h.state.choreography.formations[0].dancers[0].name, "领舞");
+  // 改完名再点别人，是去办下一个人的事：只选中他（盲审第四轮 2.5）。接着再点一个才是多选。
   tap(h, 20, 20);
-  assert.equal(h.nodes(h.nodes().find(n => n.props.testID === "formation-selection-actions")).some(n => n.props.accessibilityLabel === "编辑名称"), false, "多选时不给改名");
+  assert.deepEqual(h.nodes().filter(n => n.type === "DancerMarker" && n.props.isSelected).map(n => n.props.dancer.id), [2]);
+  tap(h, 50, 50);
+  const pencil = h.nodes(h.nodes().find(n => n.props.testID === "formation-selection-actions")).find(n => n.props.accessibilityLabel === "编辑名称");
+  assert.deepEqual([pencil.props.accessibilityState.disabled, pencil.props.onPress], [true, undefined], "多选时铅笔留在原位但不能点");
   const past = h.state.formationEditHistoryPast.length;
   press(h, "去掉选中");
   assert.equal(h.alerts.length, 0, "去掉人不弹确认框（可撤销）");

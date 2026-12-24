@@ -201,6 +201,82 @@ test("dragging a dancer that is not selected leaves the selected ones where they
   assert.deepEqual(h.state.choreography.formations[0].dancers.map(d => [d.x, d.y]), [[30, 40], [60, 70]]);
 });
 
+// 2026-12-24 盲审第四轮 2.5：给 5 号改完名点 6 号，成了「2 人已选」，铅笔原来的位置换成「交换位置」，一点两人就对调了。
+const fourDancers = () => [{ id: 1, name: "1", x: 30, y: 40 }, { id: 2, name: "2", x: 60, y: 60 }, { id: 3, name: "3", x: 70, y: 20 }, { id: 4, name: "4", x: 20, y: 80 }];
+const selectedIds = (h) => h.nodes().filter((n) => n.type === "DancerMarker" && n.props.isSelected).map((n) => n.props.dancer.id).sort();
+
+test("two plain taps select both dancers; after renaming, recolouring or swapping, a tap on someone else starts a new selection", () => {
+  const h = harness({ workspace: true, dancers: fourDancers() });
+  tap(h, 30, 40); tap(h, 60, 60);
+  assert.deepEqual(selectedIds(h), [1, 2], "tap, tap is still how two dancers get selected for a swap");
+  tap(h, 5, 5);
+  assert.deepEqual(selectedIds(h), []);
+
+  tap(h, 30, 40); press(h, "编辑名称");
+  h.nodes().find((n) => n.props.accessibilityLabel === "舞者名称").props.onChangeText("小红"); h.render();
+  press(h, "保存名称");
+  assert.deepEqual(selectedIds(h), [1], "the renamed dancer stays selected, so more can be done to them");
+  tap(h, 60, 60);
+  assert.deepEqual(selectedIds(h), [2], "tapping the next dancer after a rename selects only that dancer");
+
+  tap(h, 70, 20);
+  assert.deepEqual(selectedIds(h), [2, 3]);
+  press(h, "交换这两人的位置");
+  assert.deepEqual(selectedIds(h), [2, 3], "the two who swapped stay selected");
+  tap(h, 20, 80);
+  assert.deepEqual(selectedIds(h), [4], "after a swap the next tap starts over");
+
+  press(h, "选中舞者颜色");
+  const colour = h.nodes().find((n) => /^设置选中颜色/.test(n.props.accessibilityLabel ?? ""));
+  colour.props.onPress(); h.render();
+  tap(h, 30, 40);
+  assert.deepEqual(selectedIds(h), [1], "after a colour the next tap starts over");
+  tap(h, 60, 20);
+  assert.deepEqual(selectedIds(h), [1, 2], "and plain taps add again");
+});
+
+// 4.13：拖过的人显示「1 人已选」，开着「队形」面板凑人时点别人，他却被悄悄丢掉。
+test("a dragged dancer is replaced by the next tap, except while a panel that needs a group is open", () => {
+  const drag = (h, fromX, fromY, toX, toY) => {
+    h.handlers.onPanResponderGrant(h.point(fromX, fromY));
+    h.handlers.onPanResponderMove(h.point(toX, toY), {}); h.render();
+    h.handlers.onPanResponderRelease(h.point(toX, toY)); h.render();
+  };
+  const plain = harness({ workspace: true, dancers: fourDancers() });
+  drag(plain, 30, 40, 35, 45);
+  assert.deepEqual(selectedIds(plain), [1]);
+  tap(plain, 60, 60);
+  assert.deepEqual(selectedIds(plain), [2], "no panel: the dragged one was only picked up in passing");
+
+  for (const panel of ["队形", "位置", "翻转"]) {
+    const h = harness({ workspace: true, dancers: fourDancers() });
+    drag(h, 30, 40, 35, 45);
+    press(h, panel);
+    tap(h, 60, 60); tap(h, 70, 20);
+    assert.deepEqual(selectedIds(h), [1, 2, 3], `「${panel}」 open: every tap adds to the group`);
+  }
+});
+
+test("the selection toolbar keeps its three buttons in place; swap is added beside them and the pencil is switched off for two", () => {
+  const h = harness({ workspace: true, dancers: fourDancers() });
+  const capsule = () => h.nodes(h.nodes().find((n) => n.props.testID === "formation-selection-actions")).filter((n) => n.props.accessibilityRole === "button");
+  tap(h, 30, 40);
+  assert.deepEqual(capsule().map((n) => n.props.accessibilityLabel), ["编辑名称", "选中舞者颜色", "去掉选中"]);
+  assert.equal(h.nodes().some((n) => n.props.testID === "formation-selection-swap"), false);
+  tap(h, 60, 60);
+  assert.deepEqual(capsule().map((n) => n.props.accessibilityLabel), ["编辑名称", "选中舞者颜色", "去掉选中"], "same three, same order, with two selected");
+  const pencil = capsule()[0];
+  assert.deepEqual([pencil.props.disabled, pencil.props.accessibilityState.disabled], [true, true]);
+  assert.equal(pencil.props.onPress, undefined, "the switched-off pencil does nothing");
+  const row = h.nodes(h.nodes().find((n) => n.props.testID === "formation-selection-row"));
+  const order = row.filter((n) => ["formation-selection-swap", "formation-selection-actions"].includes(n.props.testID)).map((n) => n.props.testID);
+  assert.deepEqual(order, ["formation-selection-swap", "formation-selection-actions"], "swap sits to the left of the three, not in the pencil's place");
+  assert.equal(capsule().some((n) => n.props.accessibilityLabel === "交换这两人的位置"), false);
+  const before = h.state.choreography.formations[0].dancers.map((d) => [d.id, d.x, d.y]);
+  pencil.props.onPress?.(); h.render();
+  assert.deepEqual(h.state.choreography.formations[0].dancers.map((d) => [d.id, d.x, d.y]), before);
+});
+
 test("a selected group stops at the stage edge together instead of refusing to move", () => {
   const h = harness({ workspace: true, dancers: [{ id: 1, name: "1", x: 30, y: 40 }, { id: 2, name: "2", x: 90, y: 60 }] });
   tap(h, 30, 40); tap(h, 90, 60);
