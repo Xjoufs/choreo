@@ -12,7 +12,6 @@ import { useChoreography } from "../../state/useChoreography";
 import { displayProjectTitle } from "../../text/displayNames";
 import { tx } from "../../i18n/tx";
 import { formatTime } from "../../utils/formatTime";
-import { confirmAsync } from "../../utils/confirm";
 // 阶段和「被打断」的形状只在识别的 hook 里定义一处，这里照着显示。
 import type { AnalysisInterruption, AnalysisStage } from "../../hooks/useAutoFormationAnalysis";
 
@@ -27,6 +26,7 @@ export interface AnalysisStepProps {
    * 这一页仍在后面：靠它知道第 1 段已经完成，不把进度画回「逐帧找人」。
    */
   detected?: boolean;
+  /** 点了「取消识别」。要不要先问一句、问的时候识别又往前走了怎么办，由页面管（它还要管人数卡什么时候出）。 */
   onCancel: () => void;
   interrupted?: AnalysisInterruption | null;
   onRestart?: () => void;
@@ -63,16 +63,6 @@ export function analysisPhases(stage: AnalysisStepProps["stage"], detected = fal
   }));
 }
 
-/** "取消识别"前确认框的说明（设计稿第七节确认表）。 */
-export function cancelAnalysisMessage(stage: AnalysisStepProps["stage"], progress: number | null | undefined): string {
-  if (stage === "preparing" || stage === "checking" || stage === "identifying") {
-    return tx("已经点好的编号不会保留。留在这一页重新开始，不用再等逐帧找人。");
-  }
-  return typeof progress === "number" && Number.isFinite(progress)
-    ? tx("逐帧找人已完成 {0}%，取消后要从头再来。", percentOf(progress))
-    : tx("正在逐帧找人，取消后要从头再来。");
-}
-
 /** 被打断提示卡的说明和按钮。 */
 export function interruptionCopy(interrupted: AnalysisInterruption): { message: string; restartLabel: string } {
   const reason = tx("刚才切到别的 App、接电话或锁屏时，系统暂停了识别。");
@@ -96,17 +86,6 @@ export default function AnalysisStep({
   const title = displayProjectTitle(state.choreography.title);
   const duration = state.videoInfo?.duration;
   const heading = typeof duration === "number" && duration > 0 ? `${title} · ${formatTime(duration, { padMinutes: true })}` : title;
-
-  const askCancel = async () => {
-    const leave = await confirmAsync({
-      title: tx("放弃这次识别？"),
-      message: cancelAnalysisMessage(stage, progress),
-      cancelText: tx("继续识别"),
-      confirmText: tx("放弃识别"),
-      destructive: true,
-    });
-    if (leave) onCancel();
-  };
 
   if (interrupted) {
     const copy = interruptionCopy(interrupted);
@@ -164,7 +143,7 @@ export default function AnalysisStep({
         accessibilityRole="button"
         accessibilityLabel={tx("取消识别")}
         style={({ pressed }) => [styles.cancelButton, pressed && styles.pressed]}
-        onPress={() => void askCancel()}
+        onPress={onCancel}
       >
         <Text style={styles.cancelText}>{tx("取消识别")}</Text>
       </Pressable>

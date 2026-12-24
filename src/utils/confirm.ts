@@ -2,7 +2,7 @@
  * 二选一确认框（设计稿 G1）。
  *
  * - 取消键在左，写"继续…"/"留下"；执行键在右，写具体动作。会丢掉用户已做进度的动作用 destructive（红色）。
- * - 一次只开一个：前一个没关之前，后来的请求排队；同一时刻连点只会排一次相同的问题。
+ * - 一次只开一个：前一个没关之前，后来的请求排队；同一个问题正开着或已经在排队时再问，不另开一个，等同一个回答。
  * - 关闭后隔一拍（setTimeout 0）才交还结果，调用方 await 之后再弹下一个系统框不会被 iOS 吞掉。
  * - 网页上 Alert.alert 由 WebAlertHost 接管，行为一致。
  * - 不要在底部卡片（Modal）开着的时候调用：卡片里的二次确认在卡片内部切换视图。
@@ -28,7 +28,8 @@ interface Pending {
 }
 
 const queue: Pending[] = [];
-let showing = false;
+/** 正开着的那一个；没有为 null。 */
+let showing: Pending | null = null;
 
 function keyOf(options: ConfirmOptions): string {
   return `${options.title}\u0000${options.message ?? ""}\u0000${options.confirmText}`;
@@ -38,14 +39,14 @@ function showNext(): void {
   if (showing) return;
   const next = queue.shift();
   if (!next) return;
-  showing = true;
+  showing = next;
   let done = false;
   const finish = (value: boolean) => {
     if (done) return;
     done = true;
     // 让系统框的关闭动画先走完，再交还结果、再开下一个。
     setTimeout(() => {
-      showing = false;
+      showing = null;
       for (const resolve of next.resolvers) resolve(value);
       showNext();
     }, 0);
@@ -60,9 +61,11 @@ function showNext(): void {
 export function confirmAsync(options: ConfirmOptions): Promise<boolean> {
   return new Promise((resolve) => {
     const key = keyOf(options);
-    const queued = queue.find((item) => keyOf(item.options) === key);
-    if (queued) {
-      queued.resolvers.push(resolve);
+    // 正开着的那一个也算：它一显示就已经不在队列里，以前只查队列，系统框弹出来之前连点两下，
+    // 第一个答完后面又冒出一个一模一样的，要再点一次才消失（2026-12 盲审 2.9）。
+    const same = [showing, ...queue].find((item) => item !== null && keyOf(item.options) === key);
+    if (same) {
+      same.resolvers.push(resolve);
       return;
     }
     queue.push({ options, resolvers: [resolve] });
@@ -73,5 +76,5 @@ export function confirmAsync(options: ConfirmOptions): Promise<boolean> {
 /** 只给测试用：清空排队状态。 */
 export function resetConfirmQueueForTests(): void {
   queue.length = 0;
-  showing = false;
+  showing = null;
 }

@@ -23,7 +23,7 @@ import {
   STUDIO_COLORS,
   STUDIO_SPACE,
 } from "../constants/theme";
-import { DEFAULT_COLOUR_CUES, useAutoFormationAnalysis } from "../hooks/useAutoFormationAnalysis";
+import { DEFAULT_COLOUR_CUES, useAutoFormationAnalysis, type AnalysisStage } from "../hooks/useAutoFormationAnalysis";
 import { DEFAULT_TRACKING_MODE, type TrackingMode } from "../cv/identity";
 import { MAX_EXPECTED_PEOPLE } from "../types/nativePose";
 import { useLeaveGuard } from "../hooks/useLeaveGuard";
@@ -42,6 +42,17 @@ import { displayFormationName, displayProjectTitle } from "../text/displayNames"
 
 /** 手动改过的队形之后对调时不会被自动重算（只标待确认），所以进编辑之前提醒一次。 */
 const SWAP_BEFORE_EDIT = txMark("如果后面一整段编号串了，建议先用「对调」或「补点名」改好再手动编辑。手动改过的队形之后不会被自动重算，编号一变会标成待确认。");
+
+/**
+ * 「取消识别」前确认框的说明（设计稿第七节确认表）。
+ * 不写「逐帧找人已完成百分之几」：框开着的时候识别还在往下跑，系统框里的字改不了，数字一出来就是旧的。
+ */
+function cancelRecognitionMessage(stage: AnalysisStage | null): string {
+  if (stage === "preparing" || stage === "checking" || stage === "identifying") {
+    return tx("已经点好的编号不会保留。留在这一页重新开始，不用再等逐帧找人。");
+  }
+  return tx("正在逐帧找人，取消后要从头再来。");
+}
 
 export default function GuidedProjectEditor() {
   const editorDispatch = useEditorDispatch();
@@ -77,6 +88,26 @@ export default function GuidedProjectEditor() {
     save: projectActions.save,
     busyMessage: analysisBusy ? leaveBusyMessage : null,
   });
+  // 「放弃这次识别？」开着的时候识别照样往下跑，而系统框在 iPhone 上没法从代码里收掉（2026-12 盲审 2.9：
+  // 逐帧找人跑完，「几位舞者？」叠在了它上面）。所以它开着时人数卡先不出，答完再出；回答怎么算见 cancelRecognition。
+  // 记个数而不是真假：「取消识别」和左上角返回各问一句时，要两句都答完才算没在问。
+  const [abandonQuestions, setAbandonQuestions] = useState(0);
+  const askAbandon = async (message: string, confirmText: string) => {
+    setAbandonQuestions((open) => open + 1);
+    try {
+      return await confirmAsync({ title: tx("放弃这次识别？"), message, cancelText: tx("继续识别"), confirmText, destructive: true });
+    } finally {
+      setAbandonQuestions((open) => open - 1);
+    }
+  };
+  /** 「正在识别」页的「取消识别」：先问一句。 */
+  const cancelRecognition = async () => {
+    const asked = latestChoreo.current.activeAnalysisRequestId;
+    const abandon = await askAbandon(cancelRecognitionMessage(analysis.stage), tx("放弃识别"));
+    // 问的是点下去时的那一次识别。回答时它可能已经出了结果、失败、被打断，或者换成了另一次：那就什么都不做，
+    // 出来的结果不丢，也不误伤后来的那一次。它还在（比如逐帧找人跑完、正等着问人数）才放弃。
+    if (abandon && latestChoreo.current.activeAnalysisRequestId === asked) analysis.cancel();
+  };
   // 点名页改人数：卡片开着时为 true；提交失败的原因显示在卡片里。
   const [changingPeople, setChangingPeople] = useState(false);
   const [changePeopleError, setChangePeopleError] = useState<string | null>(null);
@@ -457,13 +488,7 @@ export default function GuidedProjectEditor() {
 
   /** 返回作品库：左上角返回用；编排谱自动打开时它的返回键也走这里。 */
   const leaveToLibrary = async () => {
-    if (analysisBusy && !(await confirmAsync({
-      title: tx("放弃这次识别？"),
-      message: leaveBusyMessage,
-      cancelText: tx("继续识别"),
-      confirmText: tx("放弃并离开"),
-      destructive: true,
-    }))) return;
+    if (analysisBusy && !(await askAbandon(leaveBusyMessage, tx("放弃并离开")))) return;
     if (!(await projectActions.confirmProjectChange())) return;
     allowLeave();
     projectActions.cancelPendingImport();
@@ -563,7 +588,7 @@ export default function GuidedProjectEditor() {
           stage={analysis.stage}
           progress={analysis.progress}
           detected={analysis.hasDetectionCache}
-          onCancel={analysis.cancel}
+          onCancel={() => void cancelRecognition()}
           interrupted={analysis.interrupted}
           onRestart={analysis.restart}
           onBackToVideo={analysis.cancel}
@@ -643,7 +668,7 @@ export default function GuidedProjectEditor() {
       {/* 填人数（点"开始识别"后）和点名页改人数共用一张底部卡片。 */}
       <ExpectedPeopleSheet
         // 标地面只在视频页上做得完也取消得了：只有那时才把卡片收起，别处残留的标地面状态不挡卡片（审查 41-1a 建议 2）。
-        visible={(Boolean(analysis.peopleRequest) && !(calibrationMode && phase === "video")) || changingPeople}
+        visible={(Boolean(analysis.peopleRequest) && abandonQuestions === 0 && !(calibrationMode && phase === "video")) || changingPeople}
         requestKey={analysis.peopleRequest}
         // 标地面挪到这里做次要入口：只在第一次识别时给，标的时候这张卡先收起、借视频页来标。
         onCalibrate={canCalibrateFromSheet && choreo.videoStatus === "loaded"

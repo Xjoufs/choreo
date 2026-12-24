@@ -654,7 +654,6 @@ export const EN: Record<string, string> = {
   "点名": "Number",
   "推断编号": "Work out numbers",
   "已经点好的编号不会保留。留在这一页重新开始，不用再等逐帧找人。": "The numbers you've marked won't be kept. Start again on this page and you won't have to wait for the frame-by-frame search.",
-  "逐帧找人已完成 {0}%，取消后要从头再来。": "Frame-by-frame search is {0}% done. If you cancel, it starts over.",
   "正在逐帧找人，取消后要从头再来。": "Searching frame by frame. If you cancel, it starts over.",
   "刚才切到别的 App、接电话或锁屏时，系统暂停了识别。": "The system paused the analysis when you left the app, took a call or locked the screen.",
   "已经点好的编号没有保留。": "The numbers you marked were not kept.",
