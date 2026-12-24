@@ -10,7 +10,7 @@ import {
   fitBoxes, framePointToImage, FULL_FRAME, MAX_FRAME_ZOOM, panBy, pinchView, TAP_SLOP, zoomAbout, ZOOM_STEP,
   type FramePoint, type FrameView,
 } from "./anchorFrameZoom";
-import { tx } from "../../i18n/tx";
+import { tx, txList } from "../../i18n/tx";
 import { formatTime } from "../../utils/formatTime";
 import type { AnchorReason } from "../../cv/anchorChoice";
 import { onlyMirrorHit, type NormalizedBox } from "../../cv/mirrorExclusion";
@@ -402,7 +402,7 @@ export function describeAnchorReason(reason: AnchorReason | undefined): string |
   if (reason.kind === "after-crowding") {
     // 同号矛盾来的候选：不一定是挤在一起，写"编号前后对不上"；知道是谁就写出来（修串号第 4 步）。
     if (reason.conflict) return tx("{0}–{1} 编号前后对不上，这一刻大家分开了，请确认谁是谁。", from, to);
-    if (reason.dancers && reason.dancers.length > 0) return tx("{0}–{1} 约 {2} 号挤在一起，这一刻大家分开了，请确认谁是谁。", from, to, reason.dancers.join(tx("、")));
+    if (reason.dancers && reason.dancers.length > 0) return tx("{0}–{1} 约 {2} 号挤在一起，这一刻大家分开了，请确认谁是谁。", from, to, txList(reason.dancers));
     return tx("{0}–{1} 有人挤在一起或被挡住，这一刻大家分开了，请确认谁是谁。", from, to);
   }
   return tx("{0}–{1} 隔得比较久还没点过名，点一下这一刻能减少后面认串。", from, to);

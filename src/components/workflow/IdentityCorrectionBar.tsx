@@ -7,7 +7,7 @@ import type { DancerReferenceImage } from "../../hooks/useDancerReference";
 import { useEditor } from "../../state/useEditor";
 import { formatTime } from "../../utils/formatTime";
 import { cropLayout } from "./AnchorNamingPanel";
-import { tx } from "../../i18n/tx";
+import { tx, txList } from "../../i18n/tx";
 
 export interface IdentityCorrectionBarProps {
   expectedPeople: number;
@@ -160,7 +160,7 @@ export default function IdentityCorrectionBar({
     ? doubtEvents.slice(-2) : null;
   const hint = lockedReason ? tx("点名时的每个人")
     : crowdHint ? tx("先点两个人")
-    : first === null && doubtful.length > 0 ? (canAdd ? tx("{0} 号没把握：点两人对调，或补点名", doubtful.join("、")) : tx("{0} 号编号没把握，看一眼；不对就点两个人对调", doubtful.join("、")))
+    : first === null && doubtful.length > 0 ? (canAdd ? tx("{0} 号没把握：点两人对调，或补点名", txList(doubtful)) : tx("{0} 号编号没把握，看一眼；不对就点两个人对调", txList(doubtful)))
     : first === null ? (canAdd ? tx("编号不对？停在出错处，点两人对调或补点名") : tx("编号串了？停在出错处，点两个人对调"))
     : second === null ? tx("{0} 号和谁对调？再点一个人", first) : null;
   return (

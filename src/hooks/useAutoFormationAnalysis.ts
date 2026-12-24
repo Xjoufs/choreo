@@ -49,7 +49,7 @@ import {
 } from "../types/nativePose";
 import type { VideoDetectionResult } from "../types/videoDetection";
 import type { AutoAnalysisStatus } from "../workflow/guidedProjectFlow";
-import { tx, txMark } from "../i18n/tx";
+import { tx, txList, txMark } from "../i18n/tx";
 
 export type { AutoAnalysisStatus } from "../workflow/guidedProjectFlow";
 
@@ -981,7 +981,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       }
       const neverNamed = firstPoints.flatMap((point, index) => point ? [] : [index + 1]);
       if (neverNamed.length > 0) {
-        throw new Error(tx("{0} 号在每个时刻都被标成了看不见，无法识别。请重新识别，每个人至少点到一次。", neverNamed.join("、")));
+        throw new Error(tx("{0} 号在每个时刻都被标成了看不见，无法识别。请重新识别，每个人至少点到一次。", txList(neverNamed)));
       }
 
       const precheck = identityPrecheck(colourVideo ?? video, expectedPeopleCount, clicks);

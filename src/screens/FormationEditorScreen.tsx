@@ -231,7 +231,7 @@ export default function FormationEditorScreen() {
       return;
     }
     if ((previous && time <= previous.videoTime) || (next && time >= next.videoTime)) {
-      setTimeError(tx("这个队形要排在前后两个队形之间：{0}{1}{2}。", previous ? tx("晚于 {0}", clockLabel(previous.videoTime)) : "", previous && next ? "、" : "", next ? tx("早于 {0}", clockLabel(next.videoTime)) : ""));
+      setTimeError(tx("这个队形要排在前后两个队形之间：{0}{1}{2}。", previous ? tx("晚于 {0}", clockLabel(previous.videoTime)) : "", previous && next ? tx("、") : "", next ? tx("早于 {0}", clockLabel(next.videoTime)) : ""));
       return;
     }
     setTimeError("");

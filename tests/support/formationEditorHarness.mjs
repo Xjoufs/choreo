@@ -158,6 +158,8 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
   (nodes().find((node) => node.props.testID === "formation-stage-touch") ?? nodes().find((node) => node.props.onLayout))?.props.onLayout({ nativeEvent: { layout: geometry } });
   return {
     render, nodes, dispatch, actions, alerts, haptics, routes, editorActions, editorState, geometry, window, listeners, pencil, stage,
+    // 测试要切界面语言时拿这一份宿主里的 tx 模块（每个宿主各有一份）。
+    load,
     get state() { return state; }, get handlers() { return handlers; }, get creations() { return creations; },
     dancer() { return state.choreography.formations.find((f) => f.formationId === state.selectedFormationId)?.dancers[0]; },
     marker() { return nodes().find((node) => node.type === "DancerMarker")?.props.dancer; },
