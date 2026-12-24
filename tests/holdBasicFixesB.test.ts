@@ -9,12 +9,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { buildAutoFormationAnalysisRun } from "../src/cv/autoFormationAnalysis";
+import { robustWorstOf } from "../src/cv/groupLayout";
 import {
   FRESH_HELD_SECONDS,
   frameMotionOf,
   maxFreshHeldDancersFor,
   maxHeldDancersFor,
-  robustWorstOf,
   stackRunLeavingOrSweeping,
 } from "../src/cv/holdSegmentation";
 import type { NativePoseFrameDetection } from "../src/types/nativePose";

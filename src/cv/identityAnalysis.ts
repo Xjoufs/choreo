@@ -1,13 +1,11 @@
 /**
  * 身份结果 → 队形分析结果（预览）的总入口 buildAnchoredAnalysisRun。
  * 各步在旁边的文件里：identityFrames.ts（拼帧、补号）→ holdSegmentation.ts（切队形）→
- * autoFormationAnalysis.ts（换算舞台坐标、出队形）→ 本文件的 withRegularShapes（归整形状）。
+ * autoFormationAnalysis.ts（换算舞台坐标、出队形）→ neighbourMerge.ts（合并相邻几乎相同的段）→ 本文件的 withRegularShapes（归整形状）。
  * 预览出来以后的改错在 runCorrections.ts，预检分档在 precheckVerdict.ts。
  */
 import {
-  analyzeSegmentDepths,
   buildAutoFormationAnalysisRun,
-  mergeSimilarNeighbours,
   unclampedStagePositionsForSegment,
   type StageLateral,
 } from "./autoFormationAnalysis";
@@ -15,6 +13,9 @@ import { addUnidentifiedHolds, ENABLE_UNIDENTIFIED_HOLDS } from "./unidentifiedH
 import { UNCERTAIN_WEIGHT, regularizeFormation } from "./formationShape";
 import { generateTemplate } from "./formationTemplates";
 import { estimateGroundPlane } from "./groundPlane";
+import { mergeSimilarNeighbours } from "./neighbourMerge";
+import { wholeIdsOf, withOccludedReason } from "./reviewReasons";
+import { stageProjectorOf } from "./stageProjector";
 import { getDepthLayerForStageY } from "../utils/depthUncertainty";
 import type { IdentityLabel, IdentityPrecheck } from "./identity";
 import type { VideoDetectionResult } from "../types/videoDetection";
@@ -22,8 +23,10 @@ import type { StageCalibration } from "../types";
 import type { Formation, FormationReviewReason } from "../types/formation";
 import type { AutoFormationAnalysisRun, AutoFormationSegment, IdentityRunMeta, NativePoseAnalysisDiagnostics, NativePoseFrameDetection, NativePosePoint } from "../types/nativePose";
 import { type IdentityPrecheckTier } from "./precheckVerdict";
+import { analyzeSegmentDepths, estimateFootDepthError } from "./segmentDepth";
 import { IDENTITY_MIN_DETECTION_SCORE, buildIdentityPoseFrames, countLabelsBySource, fillUnlabelledByElimination } from "./identityFrames";
-import { columnOrderOf, estimateFootDepthError, frameMotionOf, maxHeldDancersFor, referenceHeights, type FrameMotion } from "./holdSegmentation";
+import { referenceHeights } from "./groupLayout";
+import { columnOrderOf, frameMotionOf, maxHeldDancersFor, type FrameMotion } from "./holdSegmentation";
 
 /** 识别设计的名称；颜色描述子替代了研究里的 OSNet，见 docs/video-identity-import.md。 */
 export const IDENTITY_METHOD = "anchored-offline-colour-v1" as const;
@@ -72,40 +75,6 @@ function lastSeenBefore(sortedFrames: NativePoseFrameDetection[], dancerId: numb
   return -Infinity;
 }
 
-/**
- * reviewReasons 里 occluded 那一条加上这些人（没有就新加一条），shape 那一条仍排最后。
- * wholeIds：其中一直看不见、站位只能估的人（记进 whole / wholeDancerIds，复核页说「一直被挡住」）。
- * 这些人显示的这一刻就有问题，从 nearby（合并进来的相邻几段里被挡 / 蹲下过，收尾 F4）里拿掉，那一条空了就去掉。
- */
-export function withOccludedReason(reasons: FormationReviewReason[] | undefined, ids: number[], wholeIds: number[] = []): FormationReviewReason[] {
-  const now = new Set(ids);
-  const list = (reasons ?? []).flatMap((reason) => {
-    if (reason.kind !== "nearby") return [reason];
-    const rest = reason.dancerIds.filter((id) => !now.has(id));
-    return rest.length > 0 ? [{ ...reason, dancerIds: rest }] : [];
-  });
-  const sorted = (values: number[]) => [...new Set(values)].sort((a, b) => a - b);
-  const at = list.findIndex((reason) => reason.kind === "occluded");
-  if (at >= 0) {
-    const previous = list[at];
-    list[at] = { ...previous, dancerIds: sorted([...previous.dancerIds, ...ids]) };
-    if (wholeIds.length > 0) {
-      const previousWhole = Array.isArray(previous.wholeDancerIds) ? previous.wholeDancerIds : previous.whole ? previous.dancerIds : [];
-      list[at] = { ...list[at], whole: true, wholeDancerIds: sorted([...previousWhole, ...wholeIds]) };
-    }
-    return list;
-  }
-  const reason: FormationReviewReason = {
-    kind: "occluded",
-    dancerIds: sorted(ids),
-    ...(wholeIds.length > 0 ? { whole: true, wholeDancerIds: sorted(wholeIds) } : {}),
-  };
-  const shapeAt = list.findIndex((item) => item.kind === "shape" || item.kind === "nearby");
-  if (shapeAt >= 0) list.splice(shapeAt, 0, reason);
-  else list.push(reason);
-  return list;
-}
-
 /** 原画框中心的横向跨度，按同帧中位框高归一，避开舞台深度估计和模板缩放的影响。 */
 function hasWideObservedFormation(frames: NativePoseFrameDetection[], segment: AutoFormationSegment): boolean {
   let wide = 0, observed = 0;
@@ -148,7 +117,9 @@ export function withRegularShapes(
   const segmentOf = new Map(run.segments.map((segment) => [segment.linkedFormationId, segment]));
   const sortedFrames = [...run.frames].sort((a, b) => a.timestamp - b.timestamp);
   const tall = referenceHeights(sortedFrames);
+  // 分前后排一直用地面估计，有手动校准时也一样（C-06）；换算站位时手动校准优先。
   const ground = estimateGroundPlane(groundFrames ?? sortedFrames);
+  const projector = stageProjectorOf(calibration, ground);
   const videoDepthError = estimateFootDepthError(sortedFrames, run.segments, tall);
   const formations = run.formations.map((formation, index) => {
     if (formation.rawDancers?.some(dancer => dancer.unidentified)) {
@@ -203,11 +174,7 @@ export function withRegularShapes(
     for (const reason of segment?.reviewReasons ?? []) {
       if (reason.kind !== "occluded" && reason.kind !== "posture") continue;
       for (const id of reason.dancerIds) shakyIds.add(id);
-      if (Array.isArray(reason.wholeDancerIds)) {
-        for (const id of reason.wholeDancerIds) flaggedIds.add(id);
-      } else if (reason.whole) {
-        for (const id of reason.dancerIds) flaggedIds.add(id);
-      }
+      for (const id of wholeIdsOf(reason)) flaggedIds.add(id);
     }
     const isUncertain = (dancer: Formation["dancers"][number]) =>
       dancer.trackingState === "lost" || flaggedIds.has(dancer.id);
@@ -217,7 +184,7 @@ export function withRegularShapes(
         segment.representativeTime - lastSeenBefore(sortedFrames, dancer.id, segment.representativeTime) > LOST_EXCLUDE_SECONDS + 1e-6)
       .map((dancer) => dancer.id));
     const matchPoints = segment
-      ? unclampedStagePositionsForSegment(sortedFrames, segment, calibration, ground, raw, tall, strict ? "foot" : "body")
+      ? unclampedStagePositionsForSegment(sortedFrames, segment, projector, raw, tall, strict ? "foot" : "body")
       : undefined;
     const { shape, rows, label, points, templateId, confident } = regularizeFormation(
       raw, isUncertain, (dancer) => depth.get(dancer.id),
@@ -417,7 +384,6 @@ export function assembleFormationRunStages(options: AssembleFormationRunOptions)
   const footMerged = mergeSimilarNeighbours(rawRun, options.frames, {
     maxFormations,
     motion,
-    calibration: options.calibration,
     shapeOf: segmentShapeOf(rawRun, options.calibration),
   });
   const mergedRun = withBodyLateralPositions(footMerged, buildRun("body"));

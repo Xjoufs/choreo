@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  describeRowCounts, generateTemplate, hungarian, LEGACY_TWO_ONE_TWO_LABEL, matchTemplate, snapToTemplate, templateInfo, templateLibrary,
+  describeRowCounts, generateTemplate, hungarian, LEGACY_TWO_ONE_TWO_LABEL, matchTemplate, SHAPE_LABELS, snapToTemplate, templateInfo, templateLibrary,
   templateVariantLabel,
   TWO_ONE_TWO_LABEL,
 } from "../src/cv/formationTemplates";
@@ -262,6 +262,7 @@ test("英文界面：模板库每个模板的形状名和同名摆法的区分�
         }
       }
     }
+    for (const label of Object.values(SHAPE_LABELS)) assert.doesNotMatch(displayShapeLabel(label), /[\u4e00-\u9fff]/, label);
   } finally {
     setTxLocale("zh");
   }
