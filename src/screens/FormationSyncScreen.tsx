@@ -1,7 +1,7 @@
 import { Feather } from "@expo/vector-icons";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { AppState, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { FormationLegend, FormationMotionStage, FormationTrack, MiniFormationStage } from "../components/FormationMotionStage";
@@ -311,9 +311,19 @@ export default function FormationSyncScreen() {
   const cardWidth = gridBox.width > 0 ? Math.floor((gridBox.width - OVERVIEW_CARD_GAP * (columns - 1)) / columns) : 0;
   // 没有视频时只有队形一栏，用不着并排。
   const sideBySide = layout.sideBySide && hasVideoSource;
+  // 上下排时，视频那一半最高只到画面自己的高度，多出来的给队形图。以前两半死板对半分：横拍的视频上下各留一条黑边，
+  // 手机上白占一百多点，舞台只有 285 见方（2026-12-23 走查）。竖拍的视频算出来超过一半，仍然对半。
+  // 宽度用窗口宽减两边的留白，第一帧就是对的，不等量完再跳一下。只限高度，不动节点，视频不重建。
+  const { width: windowWidth } = useWindowDimensions();
+  const videoWidth = choreo.videoInfo?.width ?? 0;
+  const videoHeight = choreo.videoInfo?.height ?? 0;
+  const videoAspect = videoWidth > 0 && videoHeight > 0 ? videoWidth / videoHeight : 16 / 9;
+  const videoHalfCap = sideBySide || !hasVideoSource || !(windowWidth > 0) ? undefined
+    // +2 是视频框上下两条边线；拆开时下面多一行视频自己的时间条。
+    : Math.ceil((windowWidth - 2 * STUDIO_SPACE.md) / videoAspect) + 2 + (linked ? 0 : STUDIO_TOUCH.min + STUDIO_SPACE.xxs);
 
   const videoHalf = hasVideoSource ? (
-    <View style={styles.half}>
+    <View testID="sync-video-half" style={[styles.half, videoHalfCap !== undefined && { maxHeight: videoHalfCap }]}>
       <View style={styles.videoBody} onLayout={(event) => setVideoBodyHeight(event.nativeEvent.layout.height)}>
         <VideoPanel fillHeight={videoBodyHeight} hideControls mirrored={mirrored} />
       </View>

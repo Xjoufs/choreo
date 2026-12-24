@@ -59,7 +59,8 @@ function harness(choreo, editorOverrides = {}, layout = PHONE) {
   const stubs = {
     react,
     "react/jsx-runtime": { jsx: element, jsxs: element, Fragment: "Fragment" },
-    "react-native": { ...host("Pressable", "ScrollView", "Text", "View"), StyleSheet: { create: (styles) => styles, absoluteFill: {} }, Platform: { OS: "ios" } },
+    "react-native": { ...host("Pressable", "ScrollView", "Text", "View"), StyleSheet: { create: (styles) => styles, absoluteFill: {} }, Platform: { OS: "ios" },
+      useWindowDimensions: () => ({ width: layout.width, height: layout.height }) },
     "react-native-safe-area-context": host("SafeAreaView"),
     "@expo/vector-icons": host("Feather"),
     "expo-router": {
@@ -311,6 +312,27 @@ test("overview: cards jump into the sync tab at that formation, with a legend fo
   tree = h.render();
   assert.equal(stageTrack(tree).props.time, 6);
   assert.equal(find(tree, (node) => node.type === "FormationMotionStage").props.moment.block.formationId, "b");
+});
+
+// 2026-12-23 走查：上下排时两半死板对半分，横拍的视频上下各一条黑边，手机上舞台只有 285 见方。
+test("stacked layout: the video half is no taller than the picture itself, so the stage gets the rest", () => {
+  const cap = (tree) => [find(tree, (node) => node.props?.testID === "sync-video-half").props.style].flat(Infinity).filter(Boolean)
+    .reduce((all, part) => ({ ...all, ...part }), {}).maxHeight;
+  const wide = { ...video, width: 1280, height: 720 };
+  const h = harness(project({ videoInfo: wide, videoStatus: "loaded" }));
+  let tree = h.render();
+  // 390 宽的手机：两边各留 16，画面 358 × 201.4，向上取整再加上下两条边线。
+  assert.equal(cap(tree), 204, "a landscape video takes only the height of its own picture");
+  find(tree, (node) => node.props?.accessibilityRole === "switch" && node.props.accessibilityLabel?.startsWith("已联动")).props.onPress();
+  tree = h.render();
+  assert.equal(cap(tree), 204 + 48, "taken apart, the video's own time bar row fits under it");
+
+  // 竖拍的视频：算出来比半屏还高，上限不起作用，仍然对半分。
+  assert.ok(cap(harness(project({ videoInfo: video, videoStatus: "loaded" })).render()) > 600);
+  // 尺寸读不到时按 16:9 算，不留成没有上限。
+  assert.equal(cap(harness(project({ videoInfo: { ...video, width: 0, height: 0 }, videoStatus: "loaded" })).render()), 204);
+  // 左右并排时不限高。
+  assert.equal(cap(harness(project({ videoInfo: wide, videoStatus: "loaded" }), {}, IPAD_LANDSCAPE).render()), undefined);
 });
 
 test("landscape iPad: video and formations sit side by side, with one link bar and one transport under both", () => {
