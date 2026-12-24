@@ -26,7 +26,7 @@ export function describeClickProblems(
 
 const PRECHECK_REASON_TEXT: Record<IdentityPrecheckReason, string> = {
   occlusion: txMark("舞者经常互相遮挡"),
-  extraPeople: txMark("画面里有不参与的人，点名时只点主舞"),
+  extraPeople: txMark("画面里有不参与的人，点名时只点要排队形的人"),
   largeGroup: txMark("人数较多"),
   mostlyOccluded: txMark("舞者大部分时间互相遮挡"),
   colourOff: txMark("未使用服装颜色，只按位置和动作推断编号；人被挡住或走散后接不回来，那些时段不会有编号"),
