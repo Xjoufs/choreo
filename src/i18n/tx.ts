@@ -29,6 +29,14 @@ export function tx(zh: string, ...values: Array<string | number>): string {
 }
 
 /**
+ * 并列的几个编号或名字（「2、4」「1、2、5」）：中文用顿号，英文用逗号加空格。
+ * 盲测 2.12：句子各自 join("、")，英文界面里就露出「No. 2、3 to the front row」；分隔只写在这一处。
+ */
+export function txList(items: ReadonlyArray<string | number>): string {
+  return items.join(tx("、"));
+}
+
+/**
  * 模块顶层的常量用这个标记原文：原样返回中文，真正显示时再 tx(常量)。
  * 模块加载时语言还没定，在顶层直接 tx(...) 会永远得到中文；标记只是让覆盖检查认得这句原文。
  */

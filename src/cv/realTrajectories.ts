@@ -31,8 +31,8 @@
  *      残差太大退直线时也按走动钟走（每段走动起止各一个点，停顿是平的；第 2 轮 A3）。
  */
 import { KEYPOINT_MIN_SCORE, groundPointOf } from "./bodyPoints";
-import type { GroundPlane } from "./groundPlane";
-import { stageProjectorOf } from "./stageProjector";
+import { estimateGroundPlane, groundToStage, type GroundPlane } from "./groundPlane";
+import { videoToStagePoint } from "../utils/stageCoords";
 import type { StageCalibration } from "../types";
 import type { Formation, FormationDancer } from "../types/formation";
 import type { AutoFormationAnalysisRun, NativePoseFrameDetection, NativePosePerson } from "../types/nativePose";
@@ -174,6 +174,8 @@ export const SHORT_TRANSITION_STAND_SECONDS = 0.5;
 export const SHORT_TRANSITION_STAND_SPREAD_BODY = 0.05;
 export const SHORT_TRANSITION_STAND_NEAR_BODY = 0.25;
 export const SHORT_TRANSITION_STAND_NEAR_SHARE = 0.4;
+/** 舞台上一个人高约多少格（与 groundPlane.MAX_UNITS_PER_BODY 同值），没有地面估计时舞台坐标里去尖刺用。 */
+export const STAGE_BODY_UNITS = 16;
 /** 蹲下 / 起跳：框高不到参考人高的这个比例、且脚点比邻近帧往上跳超过 0.08 人高的帧不用。 */
 const CROUCH_RATIO = 0.75;
 const CROUCH_JUMP = 0.08;
@@ -813,8 +815,8 @@ export function dancerTrajectory(
   rawEnd: { x: number; y: number },
   start: { x: number; y: number },
   end: { x: number; y: number },
-  /** 舞台上一个人高多少格（StageProjector.unitsPerBody）：舞台坐标里再按步速去一次尖刺、算走动区间用。 */
-  bodyUnits: number,
+  /** 舞台上一个人高多少格（地面估计的 unitsPerBody；没有时 16）：舞台坐标里再按步速去一次尖刺、算走动区间用。 */
+  bodyUnits = STAGE_BODY_UNITS,
   transforms: TransitionTransforms = { from: IDENTITY_TRANSFORM, to: IDENTITY_TRANSFORM },
 ): TrajectoryPath {
   const measured = measuredTrajectory(frames, dancerId, t0, t1, step, toStage, imageSize, rawStart, rawEnd, bodyUnits);
@@ -850,7 +852,7 @@ export function measuredTrajectory(
   imageSize: { width: number; height: number },
   rawStart: { x: number; y: number },
   rawEnd: { x: number; y: number },
-  bodyUnits: number,
+  bodyUnits = STAGE_BODY_UNITS,
 ): TrajectoryPath {
   const start = rawStart;
   const end = rawEnd;
@@ -1024,13 +1026,14 @@ export function buildTrajectories(
   const step = 1 / (run.sampleFps > 0 ? run.sampleFps : 10);
   const spans = new Map((run.segments ?? []).map((segment) => [segment.linkedFormationId, segment]));
   const ordered = formations.filter((formation) => Number.isFinite(formation.videoTime)).sort((a, b) => a.videoTime - b.videoTime);
-  const projector = stageProjectorOf(calibration, options.ground !== undefined ? options.ground : frames);
+  const ground = options.ground !== undefined ? options.ground
+    : calibration?.calibrated ? null : estimateGroundPlane(frames);
   const toStage = (x: number, y: number, size: { width: number; height: number }) => {
-    const p = projector.toStage(x, y, size);
+    const p = ground ? groundToStage(ground, x, y, size.height) : videoToStagePoint(x, y, size.width, size.height, calibration);
     return { x: clamp100(p.x), y: clamp100(p.y) };
   };
   const imageSize = frames[0].imageSize;
-  const bodyUnits = projector.unitsPerBody;
+  const bodyUnits = ground?.unitsPerBody && ground.unitsPerBody > 0 ? ground.unitsPerBody : STAGE_BODY_UNITS;
   const useRaw = options.useRaw === true;
   const holdOf = (formation: Formation) => {
     const span = spans.get(formation.formationId);

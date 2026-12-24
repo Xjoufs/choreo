@@ -7,6 +7,7 @@ import { STUDIO_COLORS, STUDIO_SPACE } from "../../constants/theme";
 import { isPoseDebugEnabled, readPoseDebugSnapshot } from "../../native/ChoreoPose";
 import { formatPoseDebugLine, poseDebugFilePath } from "../../native/poseDebugFormat";
 import { tx } from "../../i18n/tx";
+import { describeShareError } from "../../text/shareErrorText";
 
 const POLL_MS = 500;
 
@@ -53,7 +54,7 @@ function PoseDebugBarInner() {
         UTI: "public.json",
       });
     } catch (error) {
-      Alert.alert(tx("导出失败"), error instanceof Error ? error.message : String(error));
+      Alert.alert(tx("导出失败"), describeShareError(error));
     }
   };
 

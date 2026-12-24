@@ -18,7 +18,6 @@ import * as path from "node:path";
 import test from "node:test";
 
 import { MOVE_EPSILON, buildFormationTimeline, stageAtTime } from "../src/cv/formationTimeline";
-import { MAX_UNITS_PER_BODY } from "../src/cv/groundPlane";
 import {
   ACTIVE_PADDING_SECONDS,
   FIT_SCALE_RANGE,
@@ -34,6 +33,7 @@ import {
   SHORT_TRANSITION_STAND_NEAR_SHARE,
   SHORT_TRANSITION_STAND_SECONDS,
   SHORT_TRANSITION_STAND_SPREAD_BODY,
+  STAGE_BODY_UNITS,
   anchoredPath,
   applyTransform,
   buildTrajectories,
@@ -356,39 +356,39 @@ const series = (fx: (t: number) => number, fy: (t: number) => number = () => 0, 
 const near01 = (a: number, b: number) => Math.abs(a - b) <= 0.15;
 
 test("C-R5 moveSegments：1 秒走 1 人高算一段（1 秒净速 > 0.5 人高 / 秒）；走得太慢（0.4 人高 / 秒）不算", () => {
-  const moves = moveSegments(series((t) => lerp(0, 16, t - 4)), MAX_UNITS_PER_BODY);
+  const moves = moveSegments(series((t) => lerp(0, 16, t - 4)), STAGE_BODY_UNITS);
   assert.equal(moves.length, 1, JSON.stringify(moves));
   assert.ok(near01(moves[0].start, 4.1) && near01(moves[0].end, 4.9), JSON.stringify(moves));
   // 2.5 秒挪 1 人高（0.4 人高 / 秒，原地慢慢漂）：不算走动。
-  assert.deepEqual(moveSegments(series((t) => lerp(0, 16, (t - 4) / 2.5)), MAX_UNITS_PER_BODY), []);
+  assert.deepEqual(moveSegments(series((t) => lerp(0, 16, (t - 4) / 2.5)), STAGE_BODY_UNITS), []);
 });
 
 test("C-R5 moveSegments：走—原地跳 2 秒—再走，是两段；走出去又回来（中间停住）也是两段，不因净位移为零漏掉", () => {
   // 3–4 秒走 16 格，4–6 秒原地跳（脚点 ±3 格乱晃），6–7 秒再走 16 格。
   const jitter = (t: number) => (Math.round(t * 10) % 3 === 0 ? 3 : Math.round(t * 10) % 3 === 1 ? -3 : 0);
-  const two = moveSegments(series((t) => (t < 3 ? 0 : t < 4 ? 16 * (t - 3) : t < 6 ? 16 + jitter(t) : t < 7 ? 16 + 16 * (t - 6) : 32)), MAX_UNITS_PER_BODY);
+  const two = moveSegments(series((t) => (t < 3 ? 0 : t < 4 ? 16 * (t - 3) : t < 6 ? 16 + jitter(t) : t < 7 ? 16 + 16 * (t - 6) : 32)), STAGE_BODY_UNITS);
   assert.equal(two.length, 2, JSON.stringify(two));
   assert.ok(two[0].end < 4.3 && two[1].start > 5.7, JSON.stringify(two));
   // 出去 1 人高（3–3.8 秒），外面待到 5.5 秒，再回来（5.5–6.3 秒）：首尾净位移为零，但两段各自都算。
   const out = (t: number) => (t < 3 ? 0 : t < 3.8 ? 20 * (t - 3) : t < 5.5 ? 16 : t < 6.3 ? 16 - 20 * (t - 5.5) : 0);
-  assert.equal(moveSegments(series(out), MAX_UNITS_PER_BODY).length, 2);
+  assert.equal(moveSegments(series(out), STAGE_BODY_UNITS).length, 2);
 });
 
 test("C-R5 moveSegments：间隔 < 0.5 秒的走动帧连成一段；净位移 < 0.4 人高的段丢掉（原地晃一下）", () => {
   // 1.5 人高 / 秒走 16 格，停 0.68 秒，再走 16 格：中间有几帧 1 秒净速不够（不算在走），但走动帧之间的间隔不到 0.5 秒，连成一段。
   const w = 16 / 24;
-  const joined = moveSegments(series((t) => (t < 3 ? 0 : t < 3 + w ? 24 * (t - 3) : t < 3.68 + w ? 16 : t < 3.68 + 2 * w ? 16 + 24 * (t - 3.68 - w) : 32)), MAX_UNITS_PER_BODY);
+  const joined = moveSegments(series((t) => (t < 3 ? 0 : t < 3 + w ? 24 * (t - 3) : t < 3.68 + w ? 16 : t < 3.68 + 2 * w ? 16 + 24 * (t - 3.68 - w) : 32)), STAGE_BODY_UNITS);
   assert.equal(joined.length, 1, JSON.stringify(joined));
   // 往前冲 0.5 秒 20 格又马上冲回来：中间几帧 1 秒净速过了，但这一段首尾净位移不到 0.4 人高，算原地晃。
   const lunge = (t: number) => (t < 4 ? 0 : t < 4.5 ? 40 * (t - 4) : t < 5 ? 20 - 40 * (t - 4.5) : 0);
-  assert.deepEqual(moveSegments(series(lunge), MAX_UNITS_PER_BODY), []);
+  assert.deepEqual(moveSegments(series(lunge), STAGE_BODY_UNITS), []);
   // 4–5 秒真走 16 格，5.5–5.6 秒脚点闪到 20 格外两帧：1 秒中位数压掉这一下，走动段不被拖长到 5 秒以后。
   const glitch = (t: number) => (t < 4 ? 0 : t < 5 ? 16 * (t - 4) : 16) + (t >= 5.45 && t <= 5.65 ? 20 : 0);
-  const withGlitch = moveSegments(series(glitch), MAX_UNITS_PER_BODY);
+  const withGlitch = moveSegments(series(glitch), STAGE_BODY_UNITS);
   assert.ok(withGlitch.length === 1 && withGlitch[0].end <= 5, JSON.stringify(withGlitch));
   // 一直站着、脚点抖 ±2 格；3 帧闪到 20 格外：都不算。
-  assert.deepEqual(moveSegments(series((t) => (Math.round(t * 10) % 2 ? 2 : -2)), MAX_UNITS_PER_BODY), []);
-  assert.deepEqual(moveSegments(series((t) => (t >= 4.95 && t <= 5.25 ? 20 : 0)), MAX_UNITS_PER_BODY), []);
+  assert.deepEqual(moveSegments(series((t) => (Math.round(t * 10) % 2 ? 2 : -2)), STAGE_BODY_UNITS), []);
+  assert.deepEqual(moveSegments(series((t) => (t >= 4.95 && t <= 5.25 ? 20 : 0)), STAGE_BODY_UNITS), []);
 });
 
 test("C-R7 transitionActiveSpans：全组走动段的并集，间隔 < 0.5 秒合并，每段前后各留 0.2 秒、夹在过渡里；退直线的不算；transitionActiveWindow = 第一段开始到最后一段结束", () => {
@@ -505,7 +505,7 @@ test("审查 1-S8：短过渡（< 3 秒）算不出走动段、起止实测位�
     { id: 1, at: walk(20, 35) }, { id: 2, at: walk(60, 64) }, { id: 3, at: () => ({ x: 80, y: 30 }) },
   ], 2, 3.2, [dancer(1, 20, 50), dancer(2, 60, 50), dancer(3, 80, 30)], [dancer(1, 35, 50), dancer(2, 64, 50), dancer(3, 80, 30)]);
   const p1 = path(1);
-  assert.equal(moveSegments(p1.points, MAX_UNITS_PER_BODY).length, 0, "前提：1 秒净速算不出走动段");
+  assert.equal(moveSegments(p1.points, STAGE_BODY_UNITS).length, 0, "前提：1 秒净速算不出走动段");
   assert.equal(p1.moves?.length, 1, JSON.stringify(p1.moves));
   assert.ok(p1.moves![0].start >= 2 && p1.moves![0].end <= 3.2 && p1.moves![0].end > p1.moves![0].start, JSON.stringify(p1.moves));
   assert.equal(p1.leaveAt, p1.moves![0].start);
@@ -538,8 +538,7 @@ test("审查 2-A1（D0）：S8 还要两个队形里这个人的显示站位动�
   };
   // 实测路线（还没接到站位）的首尾差：画面 1000×1000、不校准 → 舞台坐标 = 像素 ÷ 10。
   const firstLast = (s: { run: { frames: NativePoseFrameDetection[] } }, id: number) => {
-    const m = measuredTrajectory(s.run.frames, id, 2, 3.2, 0.1, (x, y) => ({ x: x / 10, y: y / 10 }), { width: 1000, height: 1000 }, { x: 0, y: 0 }, { x: 0, y: 0 },
-      MAX_UNITS_PER_BODY);
+    const m = measuredTrajectory(s.run.frames, id, 2, 3.2, 0.1, (x, y) => ({ x: x / 10, y: y / 10 }), { width: 1000, height: 1000 }, { x: 0, y: 0 }, { x: 0, y: 0 });
     return Math.hypot(m.end.x - m.start.x, m.end.y - m.start.y);
   };
   // ① 前后队形站位相同、原地站着，过渡首帧和末帧脚点各往两边偏 5 格（实测首尾差 10 格 ≥ 0.5 人高）：不算走动。
@@ -585,7 +584,7 @@ test("审查 2-A2（S14）/ 收尾 F1：S8 的走动段取这个人自己离开�
   const x = (t: number) => (t <= 2.4 ? 20 : t >= 3.6 ? 28.4 : 20 + 7 * (t - 2.4));
   const { path, paths, formations, run } = shortScene([{ id: 1, at: (t) => ({ x: x(t), y: 50 }) }], 2, 3.8, [dancer(1, 20, 50)], [dancer(1, 28.4, 50)]);
   const p = path(1);
-  assert.equal(moveSegments(p.points, MAX_UNITS_PER_BODY).length, 0, "前提：1 秒净速算不出走动段");
+  assert.equal(moveSegments(p.points, STAGE_BODY_UNITS).length, 0, "前提：1 秒净速算不出走动段");
   assert.equal(p.moves?.length, 1, JSON.stringify(p.moves));
   const own = p.moves![0];
   assert.ok(own.start >= 2.4 && own.end <= 3.6 && own.end > own.start, `走动段落在真正走的那几秒里：${JSON.stringify(own)}`);
@@ -616,7 +615,7 @@ test("审查 2-A2（S14）/ 收尾 F1：S8 的走动段取这个人自己离开�
 function shortWalk(x: (t: number) => number) {
   const s = shortScene([{ id: 1, at: (t) => ({ x: x(t), y: 50 }) }], 2, 4.5, [dancer(1, 20, 50)], [dancer(1, 29.6, 50)]);
   const p = s.path(1);
-  assert.equal(moveSegments(p.points, MAX_UNITS_PER_BODY).length, 0, "前提：1 秒净速算不出走动段（走 S8）");
+  assert.equal(moveSegments(p.points, STAGE_BODY_UNITS).length, 0, "前提：1 秒净速算不出走动段（走 S8）");
   assert.equal(p.moves?.length, 1, `S8：${JSON.stringify(p.moves)}`);
   return { ...s, p, own: p.moves![0] };
 }
@@ -657,7 +656,7 @@ test("收尾 F1：起止只有 0.5 人高时，走到一半停一会儿再走完
   const x = (t: number) => (t < 2.3 ? 20 : t < 2.8 ? lerp(20, 24.5, (t - 2.3) / 0.5) : t < 3.6 ? 24.5 : t < 4.1 ? lerp(24.5, 28.2, (t - 3.6) / 0.5) : 28.2);
   const { path } = shortScene([{ id: 1, at: (t) => ({ x: x(t), y: 50 }) }], 2, 4.5, [dancer(1, 20, 50)], [dancer(1, 28.2, 50)]);
   const p = path(1);
-  assert.equal(moveSegments(p.points, MAX_UNITS_PER_BODY).length, 0, "前提：1 秒净速算不出走动段（走 S8）");
+  assert.equal(moveSegments(p.points, STAGE_BODY_UNITS).length, 0, "前提：1 秒净速算不出走动段（走 S8）");
   const own = p.moves![0];
   assert.ok(own.start <= 2.5 && own.end >= 3.8, `走动段包住两次走动和中间的停顿：${JSON.stringify(own)}`);
 });

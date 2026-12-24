@@ -62,6 +62,10 @@ export interface VideoStepProps {
   calibrationMode: boolean;
   calibrationPoints: StagePoint[];
   onStartAnalysis: () => void;
+  /** 这个项目识别过（有识别结果）：按钮写「重新识别」，没识别过写「开始识别」。 */
+  recognisedBefore?: boolean;
+  /** 项目里已经有队形或识别结果时，按钮上方的一句话：再识别一次，原有的队形会怎样。 */
+  existingWorkNote?: string;
   /** 测试选项：身份推断时用服装颜色辅助认人。不传 onToggleColourCues 时不显示开关。 */
   colourCues?: boolean;
   onToggleColourCues?: (value: boolean) => void;
@@ -86,6 +90,8 @@ export default function VideoStep({
   calibrationMode,
   calibrationPoints,
   onStartAnalysis,
+  recognisedBefore = false,
+  existingWorkNote,
   colourCues = false,
   onToggleColourCues,
   tracking = "auto",
@@ -179,7 +185,7 @@ export default function VideoStep({
   const primaryButton = (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={tx("开始识别")}
+      accessibilityLabel={recognisedBefore ? tx("重新识别") : tx("开始识别")}
       accessibilityState={{ disabled: !hasPlayableVideo }}
       disabled={!hasPlayableVideo}
       style={({ pressed }) => [
@@ -191,7 +197,7 @@ export default function VideoStep({
       onPress={onStartAnalysis}
     >
       <Feather name="activity" size={18} color={STUDIO_COLORS.text} />
-      <Text style={styles.primaryButtonText}>{tx("开始识别")}</Text>
+      <Text style={styles.primaryButtonText}>{recognisedBefore ? tx("重新识别") : tx("开始识别")}</Text>
     </Pressable>
   );
   const manualButton = (
@@ -413,6 +419,8 @@ export default function VideoStep({
     {/* 「开始识别」钉在页面底部：以前跟着内容排在视频下面，横屏 iPad 和小手机上被屏幕底边切掉，要滑一下才找得到
         （2026-12-24 盲审第二轮）。宽屏上另外两条路排在它左边；手机上它们留在上面的内容里，底部只占一行。 */}
     <View testID="video-step-actions" style={styles.actionsBar}>
+      {/* 再识别一次原有的队形会怎样：跟着按钮一起钉在底部，按下去之前看得到。 */}
+      {existingWorkNote ? <Text style={[styles.calibrationNote, styles.actionsBarNote]}>{existingWorkNote}</Text> : null}
       <View style={[styles.actionsBarInner, wideActions && styles.actionsBarRow]}>
         {primaryButton}
         {wideActions ? manualButton : null}
@@ -564,6 +572,7 @@ const styles = StyleSheet.create({
   actionsBarInner: { width: "100%", maxWidth: 960, alignSelf: "center", paddingHorizontal: STUDIO_SPACE.md, gap: STUDIO_SPACE.sm },
   // 主按钮写在最前（读屏先读到它），排出来在最右边。
   actionsBarRow: { flexDirection: "row-reverse", alignItems: "center" },
+  actionsBarNote: { width: "100%", maxWidth: 960, alignSelf: "center", paddingHorizontal: STUDIO_SPACE.md, paddingBottom: STUDIO_SPACE.sm },
   barPrimary: { flex: 1 },
   barSecondary: { minHeight: 52, paddingHorizontal: STUDIO_SPACE.md },
   primaryButton: {

@@ -8,24 +8,18 @@ import type { Formation, FormationDancer } from "../types/formation";
 import { getDepthLayerForStageY } from "../utils/depthUncertainty";
 import { regularizeFormation, rowCandidatesOf } from "./formationShape";
 import {
+  generateTemplate,
   hungarian,
-  KEEP_GAP_LABEL,
+  keepGapLabel,
   matchTemplate,
   MAX_TEMPLATE_PEOPLE,
   MIN_TEMPLATE_PEOPLE,
   ORDER_DX,
   ORDER_DY,
-  orderFlipped,
-  resolveTemplate,
-  SHAPE_LABELS,
   siblingTemplateId,
-  SLOT_ALIGN_EPS,
-  slotRowGroups,
-  templateFamilyOf,
+  templateInfo,
   templateLibrary,
   templateVariantLabel,
-  type ResolvedTemplate,
-  type TemplateFamily,
   type TemplatePoint,
 } from "./formationTemplates";
 
@@ -34,7 +28,7 @@ export interface RefitOption {
   key: string;
   /** 命中标准队形时的模板编号；"free-even" / "keep-gap" 没有。 */
   templateId?: string;
-  /** 形状名，和 templateInfo(...).label 同一份；"free-even" 给 "自由队形"，"keep-gap" 给 "留着空位"。界面会自己翻译，不要拼句子。 */
+  /** 形状名，取 templateInfo(...).label；"free-even" 给 "自由队形"，"keep-gap" 给 "留着空位"。界面会自己翻译，不要拼句子。 */
   label: string;
   /**
    * 审查第 2 轮 C2：同名的两种摆法怎么区分，取 templateVariantLabel(...)：2-1-2「前宽后窄 / 前窄后宽」，
@@ -53,46 +47,119 @@ export type RefitChange =
   | { kind: "add"; dancer: Pick<FormationDancer, "id" | "name" | "color" | "unidentified"> }
   | { kind: "remove"; ids: ReadonlyArray<number> };
 
-interface RefitBatchResult {
+export interface RefitBatchResult {
   /** 每个被改的队形的新站位（没改的队形不出现）。 */
   patches: Array<{ formationId: string; dancers: FormationDancer[]; option: RefitOption }>;
   /** 因为已满 15 人没加的队形数。 */
   skippedFull: number;
 }
 
+export type TemplateFamily =
+  | "row"
+  | "column"
+  | "diagonal-l"
+  | "diagonal-r"
+  | "v"
+  | "inverted-v"
+  | "arc"
+  | "inverted-arc"
+  | "circle"
+  | "diamond"
+  | "triangle"
+  | "grid"
+  | "rows"
+  | "free";
+
 const STAGE_MIN = 0;
 const STAGE_MAX = 100;
 const STAGE_CENTER = 50;
+const SLOT_ALIGN_EPS = 0.5;
 const SAME_POS_EPS = 0.25;
-/** 原来左右 / 前后差多少才算「明显」，算明显的两个人重排后不能换边。 */
-interface OrderLimits { dx: number; dy: number }
-const STRICT_ORDER: OrderLimits = { dx: ORDER_DX, dy: ORDER_DY };
-/** 严格门槛下一个候选都没有时才用。 */
-const RELAXED_ORDER: OrderLimits = { dx: 10, dy: 12 };
+const RELAXED_ORDER_DX = 10;
+const RELAXED_ORDER_DY = 12;
 const FORBIDDEN_COST = 1e9;
 const MAX_BNB_NODES = 16;
 const MAX_GREEDY_REPAIR_STEPS = 40;
 const DEFAULT_FREE_STEP = 20;
 
+const FREE_LABEL = () => templateInfo("free")!.label;
+
+interface CachedTemplateMeta {
+  id: string;
+  family: TemplateFamily;
+  rows: number[];
+  rowsKey: string;
+  rowCount: number;
+  complexity: number;
+  label: string;
+  slots: TemplatePoint[];
+}
+
+const templateMetaCache = new Map<string, CachedTemplateMeta | null>();
+
+function getTemplateMeta(templateId: string, count: number): CachedTemplateMeta | null {
+  const cacheKey = `${templateId}@${count}`;
+  if (templateMetaCache.has(cacheKey)) {
+    return templateMetaCache.get(cacheKey)!;
+  }
+  const slots = generateTemplate(templateId, count);
+  const info = slots ? templateInfo(templateId, count) : null;
+  if (!slots || !info) {
+    templateMetaCache.set(cacheKey, null);
+    return null;
+  }
+  const meta: CachedTemplateMeta = {
+    id: templateId,
+    family: templateFamilyOf(templateId),
+    rows: info.rows,
+    rowsKey: info.rows.join("-"),
+    rowCount: info.rows.length,
+    complexity: info.complexity,
+    label: info.label,
+    slots,
+  };
+  templateMetaCache.set(cacheKey, meta);
+  return meta;
+}
+
 function isRowDescribedFamily(family: TemplateFamily): boolean {
   return family === "rows" || family === "grid" || family === "triangle";
 }
 
-function isRowTargetTemplate(template: ResolvedTemplate, targetCounts: ReadonlyArray<number>): boolean {
-  if (template.rows.join("-") !== targetCounts.join("-")) return false;
-  // 1-2-1 在模板库里单独归为 diamond-4；目标只剩一排或每排一人时就是一排、一列。
-  return isRowDescribedFamily(template.family) || template.family === "row" || template.family === "column" ||
-    template.id === "diamond-4";
+function isRowTargetTemplate(meta: CachedTemplateMeta, targetCounts: ReadonlyArray<number>): boolean {
+  if (meta.rows.length !== targetCounts.length) return false;
+  for (let i = 0; i < targetCounts.length; i += 1) {
+    if (meta.rows[i] !== targetCounts[i]) return false;
+  }
+  if (meta.family === "rows" || meta.family === "grid" || meta.family === "triangle") return true;
+  if (targetCounts.length === 1 && meta.family === "row") return true;
+  if (targetCounts.every((c) => c === 1) && meta.family === "column") return true;
+  // 1-2-1 在模板库里单独归为 diamond-4（rowsPoints([1, 2, 1])）
+  if (meta.id === "diamond-4" && meta.rowsKey === "1-2-1") return true;
+  return false;
 }
 
-/** 根据认出模板的吸附点计算删人后每排剩余人数（从前到后，减到 0 的排移除）。 */
+/** 根据认出模板的吸附点 y（从前到后）计算删人后每排剩余人数（减到 0 的排移除）。 */
 function remainingRowCountsAfterRemove(
   snappedPoints: ReadonlyArray<{ id: number; y: number }>,
   removedSet: ReadonlySet<number>,
 ): number[] {
-  return slotRowGroups(snappedPoints)
-    .map((row) => row.filter((index) => !removedSet.has(snappedPoints[index].id)).length)
-    .filter((count) => count > 0);
+  const buckets = new Map<number, number[]>();
+  for (const p of snappedPoints) {
+    const key = Math.round(p.y * 10) / 10;
+    const list = buckets.get(key);
+    if (list) list.push(p.id);
+    else buckets.set(key, [p.id]);
+  }
+  const orderedRows = [...buckets.entries()]
+    .sort((a, b) => b[0] - a[0])
+    .map(([, ids]) => ids);
+  const nextCounts: number[] = [];
+  for (const ids of orderedRows) {
+    const rem = ids.filter((id) => !removedSet.has(id)).length;
+    if (rem > 0) nextCounts.push(rem);
+  }
+  return nextCounts;
 }
 
 interface PreferredRowTarget {
@@ -110,6 +177,24 @@ const clampStage = (value: number): number => {
   const clamped = Math.min(STAGE_MAX, Math.max(STAGE_MIN, value));
   return round2(clamped);
 };
+
+/** 从模板编号提取「同一族」标识（斜线按方向分，弧/倒弧、V/倒V 分开，circle 与 circle-center 归为 circle）。 */
+export function templateFamilyOf(templateId: string): TemplateFamily {
+  if (templateId.startsWith("row-")) return "row";
+  if (templateId.startsWith("column-")) return "column";
+  if (templateId.startsWith("diagonal-l-")) return "diagonal-l";
+  if (templateId.startsWith("diagonal-r-")) return "diagonal-r";
+  if (templateId.startsWith("v-")) return "v";
+  if (templateId.startsWith("inverted-v-")) return "inverted-v";
+  if (templateId.startsWith("arc-")) return "arc";
+  if (templateId.startsWith("inverted-arc-")) return "inverted-arc";
+  if (templateId.startsWith("circle-center-") || templateId.startsWith("circle-")) return "circle";
+  if (templateId.startsWith("diamond-")) return "diamond";
+  if (templateId.startsWith("triangle-")) return "triangle";
+  if (templateId.startsWith("grid-")) return "grid";
+  if (templateId.startsWith("rows-")) return "rows";
+  return "free";
+}
 
 /** 按前后位置分排（与 rowStructureOf 同口径，返回每排的下标，从前排到后排）。 */
 export function splitDancerRows(dancers: ReadonlyArray<Pick<FormationDancer, "id" | "x" | "y">>): number[][] {
@@ -154,21 +239,18 @@ function boundsOf(points: ReadonlyArray<{ x: number; y: number }>): Bounds {
   };
 }
 
-/** 标准槽位怎么摆到舞台上：中心与缩放。 */
-interface FrameTransform { cx: number; cy: number; scaleX: number; scaleY: number }
-
 /** 计算当前队形相对认出模板的中心与缩放比例。 */
 function frameTransformOf(
   currentDancers: ReadonlyArray<{ x: number; y: number }>,
   recognizedTemplateId?: string,
-): FrameTransform {
+): { cx: number; cy: number; scaleX: number; scaleY: number } {
   const cur = boundsOf(currentDancers);
   let scaleX = 1;
   let scaleY = 1;
   if (recognizedTemplateId) {
-    const template = resolveTemplate(recognizedTemplateId, currentDancers.length);
-    if (template) {
-      const orig = boundsOf(template.slots);
+    const origSlots = generateTemplate(recognizedTemplateId, currentDancers.length);
+    if (origSlots && origSlots.length > 0) {
+      const orig = boundsOf(origSlots);
       const hasW = orig.width > 1e-6;
       const hasH = orig.height > 1e-6;
       if (hasW && hasH) {
@@ -193,7 +275,7 @@ function frameTransformOf(
 /** 把标准槽位按中心与缩放摆放，再整体平移（必要时整体等比缩小）回 [0, 100] 内，不逐人夹边。 */
 function placeTemplateSlots(
   slots: ReadonlyArray<TemplatePoint>,
-  transform: FrameTransform,
+  transform: { cx: number; cy: number; scaleX: number; scaleY: number },
 ): TemplatePoint[] {
   const raw = slots.map((s) => ({
     x: transform.cx + (s.x - STAGE_CENTER) * transform.scaleX,
@@ -226,33 +308,28 @@ function placeTemplateSlots(
   }));
 }
 
-/** 第 i、j 两人配到各自槽位后，左右、前后各有没有换边。 */
-function pairFlips(
-  kept: ReadonlyArray<{ x: number; y: number }>,
-  slots: ReadonlyArray<TemplatePoint>,
-  assignment: ReadonlyArray<number>,
-  i: number,
-  j: number,
-  order: OrderLimits,
-): { leftRight: boolean; frontBack: boolean } {
-  const si = slots[assignment[i]];
-  const sj = slots[assignment[j]];
-  return {
-    leftRight: orderFlipped(kept[i].x - kept[j].x, si.x - sj.x, order.dx),
-    frontBack: orderFlipped(kept[i].y - kept[j].y, si.y - sj.y, order.dy),
-  };
-}
-
 function findOrderViolation(
   kept: ReadonlyArray<{ x: number; y: number }>,
   slots: ReadonlyArray<TemplatePoint>,
   assignment: ReadonlyArray<number>,
-  order: OrderLimits,
+  orderDx: number,
+  orderDy: number,
 ): [number, number] | null {
-  for (let i = 0; i < kept.length; i += 1) {
-    for (let j = i + 1; j < kept.length; j += 1) {
-      const { leftRight, frontBack } = pairFlips(kept, slots, assignment, i, j, order);
-      if (leftRight || frontBack) return [i, j];
+  const k = kept.length;
+  for (let i = 0; i < k; i += 1) {
+    const si = slots[assignment[i]];
+    for (let j = i + 1; j < k; j += 1) {
+      const sj = slots[assignment[j]];
+      const rawDx = kept[i].x - kept[j].x;
+      const slotDx = si.x - sj.x;
+      if (Math.abs(rawDx) >= orderDx && Math.abs(slotDx) > SLOT_ALIGN_EPS && rawDx * slotDx < 0) {
+        return [i, j];
+      }
+      const rawDy = kept[i].y - kept[j].y;
+      const slotDy = si.y - sj.y;
+      if (Math.abs(rawDy) >= orderDy && Math.abs(slotDy) > SLOT_ALIGN_EPS && rawDy * slotDy < 0) {
+        return [i, j];
+      }
     }
   }
   return null;
@@ -262,14 +339,25 @@ function countOrderViolations(
   kept: ReadonlyArray<{ x: number; y: number }>,
   slots: ReadonlyArray<TemplatePoint>,
   assignment: ReadonlyArray<number>,
-  order: OrderLimits,
+  orderDx: number,
+  orderDy: number,
 ): number {
+  const k = kept.length;
   let count = 0;
-  for (let i = 0; i < kept.length; i += 1) {
-    for (let j = i + 1; j < kept.length; j += 1) {
-      const { leftRight, frontBack } = pairFlips(kept, slots, assignment, i, j, order);
-      if (leftRight) count += 1;
-      if (frontBack) count += 1;
+  for (let i = 0; i < k; i += 1) {
+    const si = slots[assignment[i]];
+    for (let j = i + 1; j < k; j += 1) {
+      const sj = slots[assignment[j]];
+      const rawDx = kept[i].x - kept[j].x;
+      const slotDx = si.x - sj.x;
+      if (Math.abs(rawDx) >= orderDx && Math.abs(slotDx) > SLOT_ALIGN_EPS && rawDx * slotDx < 0) {
+        count += 1;
+      }
+      const rawDy = kept[i].y - kept[j].y;
+      const slotDy = si.y - sj.y;
+      if (Math.abs(rawDy) >= orderDy && Math.abs(slotDy) > SLOT_ALIGN_EPS && rawDy * slotDy < 0) {
+        count += 1;
+      }
     }
   }
   return count;
@@ -312,21 +400,30 @@ function greedyRepairAssignment(
   kept: ReadonlyArray<{ x: number; y: number }>,
   slots: ReadonlyArray<TemplatePoint>,
   initial: ReadonlyArray<number>,
-  order: OrderLimits,
+  orderDx: number,
+  orderDy: number,
 ): { assignment: number[]; totalMove: number } | null {
   const k = kept.length;
   const m = slots.length;
   const assign = [...initial];
-  let curViol = countOrderViolations(kept, slots, assign, order);
+  let curViol = countOrderViolations(kept, slots, assign, orderDx, orderDy);
   if (curViol === 0) return { assignment: assign, totalMove: computeTotalMove(kept, slots, assign) };
 
   for (let step = 0; step < MAX_GREEDY_REPAIR_STEPS && curViol > 0; step += 1) {
     // 只尝试涉及当前违例的舞者做交换，大幅减少无谓搜索。
     const bad = new Set<number>();
     for (let i = 0; i < k; i += 1) {
+      const si = slots[assign[i]];
       for (let j = i + 1; j < k; j += 1) {
-        const { leftRight, frontBack } = pairFlips(kept, slots, assign, i, j, order);
-        if (leftRight || frontBack) {
+        const sj = slots[assign[j]];
+        const rawDx = kept[i].x - kept[j].x;
+        const slotDx = si.x - sj.x;
+        const rawDy = kept[i].y - kept[j].y;
+        const slotDy = si.y - sj.y;
+        if (
+          (Math.abs(rawDx) >= orderDx && Math.abs(slotDx) > SLOT_ALIGN_EPS && rawDx * slotDx < 0) ||
+          (Math.abs(rawDy) >= orderDy && Math.abs(slotDy) > SLOT_ALIGN_EPS && rawDy * slotDy < 0)
+        ) {
           bad.add(i);
           bad.add(j);
         }
@@ -343,7 +440,7 @@ function greedyRepairAssignment(
         const tmp = assign[i];
         assign[i] = assign[j];
         assign[j] = tmp;
-        const v = countOrderViolations(kept, slots, assign, order);
+        const v = countOrderViolations(kept, slots, assign, orderDx, orderDy);
         if (v < bestViol) {
           bestViol = v;
           bestMove = computeTotalMove(kept, slots, assign);
@@ -380,20 +477,28 @@ interface MatchedTemplateResult {
 }
 
 /**
- * 在不翻转左右 / 前后顺序（order）的约束下，求原有舞者到目标槽位的最小总位移配对。
- * 无约束的匈牙利配对（precheckTemplate 已算好的 rootAssign）有翻转 rootViol 时才用：先贪心修复，再有限分支定界。
+ * 在不翻转左右 / 前后顺序（ORDER_DX / ORDER_DY）的约束下，求原有舞者到目标槽位的最小总位移配对。
+ * 先跑一次无约束匈牙利（绝大部分情况一步即得全局最优）；有翻转时再结合贪心修复与有限分支定界求解。
  */
 function matchOrderPreserving(
   kept: ReadonlyArray<{ x: number; y: number }>,
   slots: ReadonlyArray<TemplatePoint>,
-  rootAssign: number[],
-  rootMove: number,
-  rootViol: [number, number],
-  upperBound: number,
-  order: OrderLimits,
+  upperBound = Infinity,
+  orderDx = ORDER_DX,
+  orderDy = ORDER_DY,
 ): MatchedTemplateResult | null {
   const k = kept.length;
-  let bestValid = greedyRepairAssignment(kept, slots, rootAssign, order);
+  const baseCost = buildCostMatrix(kept, slots);
+  const rootAssign = hungarian(baseCost);
+  const rootMove = computeTotalMove(kept, slots, rootAssign);
+  if (rootMove >= upperBound) return null;
+
+  const rootViol = findOrderViolation(kept, slots, rootAssign, orderDx, orderDy);
+  if (!rootViol) {
+    return { assignment: rootAssign, totalMove: rootMove };
+  }
+
+  let bestValid = greedyRepairAssignment(kept, slots, rootAssign, orderDx, orderDy);
   if (bestValid && bestValid.totalMove >= upperBound) {
     bestValid = null;
   }
@@ -441,7 +546,7 @@ function matchOrderPreserving(
       const curLimit = bestValid ? Math.min(upperBound, bestValid.totalMove) : upperBound;
       if (nextMove >= curLimit - 1e-6) continue;
 
-      const nextViol = findOrderViolation(kept, slots, nextAssign, order);
+      const nextViol = findOrderViolation(kept, slots, nextAssign, orderDx, orderDy);
       if (!nextViol) {
         bestValid = { assignment: nextAssign, totalMove: nextMove };
       } else {
@@ -512,6 +617,39 @@ interface EvaluatedTemplateOption {
   complexity: number;
 }
 
+function evaluateTemplateCandidate(
+  templateId: string,
+  targetCount: number,
+  kept: ReadonlyArray<FormationDancer>,
+  transform: { cx: number; cy: number; scaleX: number; scaleY: number },
+  added?: Pick<FormationDancer, "id" | "name" | "color">,
+  upperBound = Infinity,
+  orderDx = ORDER_DX,
+  orderDy = ORDER_DY,
+): EvaluatedTemplateOption | null {
+  const rawSlots = generateTemplate(templateId, targetCount);
+  const info = rawSlots ? templateInfo(templateId, targetCount) : null;
+  if (!rawSlots || !info) return null;
+  const placedSlots = placeTemplateSlots(rawSlots, transform);
+  const matched = matchOrderPreserving(kept, placedSlots, upperBound, orderDx, orderDy);
+  if (!matched) return null;
+  const dancers = buildDancersFromAssignment(kept, placedSlots, matched.assignment, added);
+  const variant = templateVariantLabel(templateId);
+  return {
+    option: {
+      key: templateId,
+      templateId,
+      label: info.label,
+      ...(variant ? { variant } : {}),
+      dancers,
+      totalMove: round2(matched.totalMove),
+    },
+    family: templateFamilyOf(templateId),
+    rowCount: info.rows.length,
+    complexity: info.complexity,
+  };
+}
+
 /**
  * 审查第 2 轮 C2：姊妹变体之间只能「前后两排左右交错着换位」——前宽后窄换成前窄后宽时，前排左边那人要从后排左边那人的
  * 左边换到右边（错开的 -l ↔ -r 同理）。全局的左右顺序约束因此一定拒掉它（实测原来从来给不出）。
@@ -526,29 +664,49 @@ function siblingOrderKept(
   assignment: ReadonlyArray<number>,
 ): boolean {
   for (let i = 0; i < kept.length; i += 1) {
+    const si = slots[assignment[i]];
     for (let j = i + 1; j < kept.length; j += 1) {
-      const { leftRight, frontBack } = pairFlips(kept, slots, assignment, i, j, STRICT_ORDER);
-      if (frontBack) return false;
-      const sameRow = Math.abs(slots[assignment[i]].y - slots[assignment[j]].y) <= SLOT_ALIGN_EPS;
-      if (sameRow && leftRight) return false;
+      const sj = slots[assignment[j]];
+      const rawDy = kept[i].y - kept[j].y;
+      const slotDy = si.y - sj.y;
+      if (Math.abs(rawDy) >= ORDER_DY && Math.abs(slotDy) > SLOT_ALIGN_EPS && rawDy * slotDy < 0) return false;
+      if (Math.abs(slotDy) > SLOT_ALIGN_EPS) continue;
+      const rawDx = kept[i].x - kept[j].x;
+      const slotDx = si.x - sj.x;
+      if (Math.abs(rawDx) >= ORDER_DX && Math.abs(slotDx) > SLOT_ALIGN_EPS && rawDx * slotDx < 0) return false;
     }
   }
   return true;
 }
 
 function evaluateSiblingCandidate(
-  siblingId: string,
+  templateId: string,
   currentTemplateId: string,
   kept: ReadonlyArray<FormationDancer>,
-  transform: FrameTransform,
+  transform: { cx: number; cy: number; scaleX: number; scaleY: number },
 ): EvaluatedTemplateOption | null {
-  const current = precheckTemplate(currentTemplateId, kept.length, kept, transform);
-  const sibling = precheckTemplate(siblingId, kept.length, kept, transform);
-  if (!current || !sibling) return null;
+  const rawSlots = generateTemplate(templateId, kept.length);
+  const currentSlots = generateTemplate(currentTemplateId, kept.length);
+  const info = rawSlots ? templateInfo(templateId, kept.length) : null;
+  if (!rawSlots || !currentSlots || !info || currentSlots.length !== rawSlots.length) return null;
+  const placedSlots = placeTemplateSlots(rawSlots, transform);
   // 每人在当前模板里的槽位下标，原样用到姊妹模板上（同一排、同一个名次）。
-  const assignment = current.rootAssign;
-  if (!siblingOrderKept(kept, sibling.placedSlots, assignment)) return null;
-  return toTemplateOption(sibling, kept, { assignment, totalMove: computeTotalMove(kept, sibling.placedSlots, assignment) });
+  const assignment = hungarian(buildCostMatrix(kept, placeTemplateSlots(currentSlots, transform)));
+  if (!siblingOrderKept(kept, placedSlots, assignment)) return null;
+  const variant = templateVariantLabel(templateId);
+  return {
+    option: {
+      key: templateId,
+      templateId,
+      label: info.label,
+      ...(variant ? { variant } : {}),
+      dancers: buildDancersFromAssignment(kept, placedSlots, assignment),
+      totalMove: round2(computeTotalMove(kept, placedSlots, assignment)),
+    },
+    family: templateFamilyOf(templateId),
+    rowCount: info.rows.length,
+    complexity: info.complexity,
+  };
 }
 
 function compareByMoveThenMeta(a: EvaluatedTemplateOption, b: EvaluatedTemplateOption): number {
@@ -561,8 +719,12 @@ function compareByMoveThenMeta(a: EvaluatedTemplateOption, b: EvaluatedTemplateO
   return a.option.key.localeCompare(b.option.key);
 }
 
-/** 一个候选模板摆到舞台上以后，不管顺序约束的最小总位移配对（总位移的下界）。 */
-interface RootPrecheck extends ResolvedTemplate {
+interface RootPrecheck {
+  id: string;
+  family: TemplateFamily;
+  rowCount: number;
+  complexity: number;
+  label: string;
   placedSlots: TemplatePoint[];
   rootAssign: number[];
   rootMove: number;
@@ -572,22 +734,57 @@ function precheckTemplate(
   templateId: string,
   targetCount: number,
   kept: ReadonlyArray<FormationDancer>,
-  transform: FrameTransform,
+  transform: { cx: number; cy: number; scaleX: number; scaleY: number },
 ): RootPrecheck | null {
-  const template = resolveTemplate(templateId, targetCount);
-  if (!template) return null;
-  const placedSlots = placeTemplateSlots(template.slots, transform);
+  const meta = getTemplateMeta(templateId, targetCount);
+  if (!meta) return null;
+  const placedSlots = placeTemplateSlots(meta.slots, transform);
   const rootAssign = hungarian(buildCostMatrix(kept, placedSlots));
-  return { ...template, placedSlots, rootAssign, rootMove: computeTotalMove(kept, placedSlots, rootAssign) };
+  const rootMove = computeTotalMove(kept, placedSlots, rootAssign);
+  return {
+    id: templateId,
+    family: meta.family,
+    rowCount: meta.rowCount,
+    complexity: meta.complexity,
+    label: meta.label,
+    placedSlots,
+    rootAssign,
+    rootMove,
+  };
 }
 
-/** 按配对把人放到 pre 的槽位上，做成候选条上的一项。 */
-function toTemplateOption(
+function finishPrecheckCandidate(
   pre: RootPrecheck,
   kept: ReadonlyArray<FormationDancer>,
-  matched: MatchedTemplateResult,
   added?: Pick<FormationDancer, "id" | "name" | "color">,
-): EvaluatedTemplateOption {
+  upperBound = Infinity,
+  orderDx = ORDER_DX,
+  orderDy = ORDER_DY,
+  skipOrderCheck = false,
+): EvaluatedTemplateOption | null {
+  if (pre.rootMove >= upperBound) return null;
+  let matched: MatchedTemplateResult | null;
+  if (skipOrderCheck) {
+    matched = { assignment: pre.rootAssign, totalMove: pre.rootMove };
+  } else {
+    const rootViol = findOrderViolation(kept, pre.placedSlots, pre.rootAssign, orderDx, orderDy);
+    if (!rootViol) {
+      matched = { assignment: pre.rootAssign, totalMove: pre.rootMove };
+    } else {
+      matched = matchOrderPreservingFromRoot(
+        kept,
+        pre.placedSlots,
+        pre.rootAssign,
+        pre.rootMove,
+        rootViol,
+        upperBound,
+        orderDx,
+        orderDy,
+      );
+    }
+  }
+  if (!matched) return null;
+  const dancers = buildDancersFromAssignment(kept, pre.placedSlots, matched.assignment, added);
   const variant = templateVariantLabel(pre.id);
   return {
     option: {
@@ -595,29 +792,84 @@ function toTemplateOption(
       templateId: pre.id,
       label: pre.label,
       ...(variant ? { variant } : {}),
-      dancers: buildDancersFromAssignment(kept, pre.placedSlots, matched.assignment, added),
+      dancers,
       totalMove: round2(matched.totalMove),
     },
     family: pre.family,
-    rowCount: pre.rows.length,
+    rowCount: pre.rowCount,
     complexity: pre.complexity,
   };
 }
 
-/** 总位移到了 upperBound 或守不住 order 时返回 null；order = null 不管左右 / 前后顺序，直接取最小总位移。 */
-function finishPrecheckCandidate(
-  pre: RootPrecheck,
-  kept: ReadonlyArray<FormationDancer>,
-  added?: Pick<FormationDancer, "id" | "name" | "color">,
-  upperBound = Infinity,
-  order: OrderLimits | null = STRICT_ORDER,
-): EvaluatedTemplateOption | null {
-  if (pre.rootMove >= upperBound) return null;
-  const rootViol = order && findOrderViolation(kept, pre.placedSlots, pre.rootAssign, order);
-  const matched = order && rootViol
-    ? matchOrderPreserving(kept, pre.placedSlots, pre.rootAssign, pre.rootMove, rootViol, upperBound, order)
-    : { assignment: pre.rootAssign, totalMove: pre.rootMove };
-  return matched && toTemplateOption(pre, kept, matched, added);
+function matchOrderPreservingFromRoot(
+  kept: ReadonlyArray<{ x: number; y: number }>,
+  slots: ReadonlyArray<TemplatePoint>,
+  rootAssign: number[],
+  rootMove: number,
+  rootViol: [number, number],
+  upperBound: number,
+  orderDx: number,
+  orderDy: number,
+): MatchedTemplateResult | null {
+  const k = kept.length;
+  let bestValid = greedyRepairAssignment(kept, slots, rootAssign, orderDx, orderDy);
+  if (bestValid && bestValid.totalMove >= upperBound) {
+    bestValid = null;
+  }
+
+  interface BnbNode {
+    forbidden: Array<[number, number]>;
+    assign: number[];
+    cost: number;
+    viol: [number, number];
+  }
+
+  const queue: BnbNode[] = [{ forbidden: [], assign: rootAssign, cost: rootMove, viol: rootViol }];
+  let expanded = 0;
+
+  while (queue.length > 0 && expanded < MAX_BNB_NODES) {
+    let bestIdx = 0;
+    for (let i = 1; i < queue.length; i += 1) {
+      if (queue[i].cost < queue[bestIdx].cost) bestIdx = i;
+    }
+    const node = queue.splice(bestIdx, 1)[0];
+    const limit = bestValid ? Math.min(upperBound, bestValid.totalMove) : upperBound;
+    if (node.cost >= limit - 1e-6) break;
+
+    expanded += 1;
+    const [vi, vj] = node.viol;
+    const branches: Array<[number, number]> = [
+      [vi, node.assign[vi]],
+      [vj, node.assign[vj]],
+    ];
+
+    for (const edge of branches) {
+      if (node.forbidden.some(([r, c]) => r === edge[0] && c === edge[1])) continue;
+      const nextForbidden: Array<[number, number]> = [...node.forbidden, edge];
+      const costMatrix = buildCostMatrix(kept, slots, nextForbidden);
+      const nextAssign = hungarian(costMatrix);
+      let feasible = true;
+      for (let i = 0; i < k; i += 1) {
+        if (costMatrix[i][nextAssign[i]] >= FORBIDDEN_COST / 2) {
+          feasible = false;
+          break;
+        }
+      }
+      if (!feasible) continue;
+      const nextMove = computeTotalMove(kept, slots, nextAssign);
+      const curLimit = bestValid ? Math.min(upperBound, bestValid.totalMove) : upperBound;
+      if (nextMove >= curLimit - 1e-6) continue;
+
+      const nextViol = findOrderViolation(kept, slots, nextAssign, orderDx, orderDy);
+      if (!nextViol) {
+        bestValid = { assignment: nextAssign, totalMove: nextMove };
+      } else {
+        queue.push({ forbidden: nextForbidden, assign: nextAssign, cost: nextMove, viol: nextViol });
+      }
+    }
+  }
+
+  return bestValid;
 }
 
 /**
@@ -654,8 +906,17 @@ function selectNamedRefitOptions(
     if (pre.family === curFamily) samePre.push(pre);
     else otherPre.push(pre);
 
-    const target = preferredRowTargets?.find(({ counts }) => isRowTargetTemplate(pre, counts));
-    if (target) preferredPre.push({ pre, tieRowIndex: target.tieRowIndex });
+    if (preferredRowTargets && preferredRowTargets.length > 0) {
+      const meta = getTemplateMeta(id, targetCount);
+      if (meta) {
+        for (const target of preferredRowTargets) {
+          if (isRowTargetTemplate(meta, target.counts)) {
+            preferredPre.push({ pre, tieRowIndex: target.tieRowIndex });
+            break;
+          }
+        }
+      }
+    }
   }
 
   const isForbidden = (dancers: ReadonlyArray<Pick<FormationDancer, "x" | "y">>): boolean =>
@@ -683,7 +944,14 @@ function selectNamedRefitOptions(
     }
     if (evaluatedPreferred.length === 0) {
       for (const entry of preferredPre) {
-        const item = finishPrecheckCandidate(entry.pre, kept, added, Infinity, RELAXED_ORDER);
+        const item = finishPrecheckCandidate(
+          entry.pre,
+          kept,
+          added,
+          Infinity,
+          RELAXED_ORDER_DX,
+          RELAXED_ORDER_DY,
+        );
         if (item && !isForbidden(item.option.dancers)) {
           evaluatedPreferred.push({ item, tieRowIndex: entry.tieRowIndex });
         }
@@ -704,8 +972,8 @@ function selectNamedRefitOptions(
   // 先按（rows 排数不变优先，再按无约束下界 rootMove）排序，仅在必要时才展开分支定界。
   samePre.sort((a, b) => {
     if (curFamily === "rows") {
-      const aKeep = a.rows.length === recognizedRowCount ? 0 : 1;
-      const bKeep = b.rows.length === recognizedRowCount ? 0 : 1;
+      const aKeep = a.rowCount === recognizedRowCount ? 0 : 1;
+      const bKeep = b.rowCount === recognizedRowCount ? 0 : 1;
       if (aKeep !== bKeep) return aKeep - bKeep;
     }
     return a.rootMove - b.rootMove || a.complexity - b.complexity || a.id.localeCompare(b.id);
@@ -718,7 +986,7 @@ function selectNamedRefitOptions(
 
   for (const pre of samePre) {
     if (preferredDefault && pre.id === preferredDefault.option.key) continue;
-    const isSameRowTier = curFamily === "rows" && pre.rows.length === recognizedRowCount;
+    const isSameRowTier = curFamily === "rows" && pre.rowCount === recognizedRowCount;
     if (
       sameDistinctLabels.size >= limit &&
       (!isSameRowTier || sameHasPreferredRow || preferredDefault !== null) &&
@@ -727,7 +995,7 @@ function selectNamedRefitOptions(
       continue;
     }
     // 返工 1 第 3 条：圆形到圆形不受左右 / 前后不翻转约束，直接取最小总位移配对。
-    const item = finishPrecheckCandidate(pre, kept, added, Infinity, isCircleSource ? null : STRICT_ORDER);
+    const item = finishPrecheckCandidate(pre, kept, added, Infinity, ORDER_DX, ORDER_DY, isCircleSource);
     if (item && !isForbidden(item.option.dancers)) {
       sameEvaluated.push(item);
       if (isSameRowTier) sameHasPreferredRow = true;
@@ -741,7 +1009,7 @@ function selectNamedRefitOptions(
   // 极端情况下同族在严格门槛无解时，放宽到 (10, 12) 再试一次（仍严格保证 ≥10 / ≥12 不翻转）。
   if (!isCircleSource && !preferredDefault && sameEvaluated.length === 0 && samePre.length > 0) {
     for (const pre of samePre) {
-      const item = finishPrecheckCandidate(pre, kept, added, Infinity, RELAXED_ORDER);
+      const item = finishPrecheckCandidate(pre, kept, added, Infinity, RELAXED_ORDER_DX, RELAXED_ORDER_DY);
       if (item && !isForbidden(item.option.dancers)) {
         sameEvaluated.push(item);
       }
@@ -967,7 +1235,7 @@ function refitFreeAdd(
 
   return {
     key: "free-even",
-    label: SHAPE_LABELS.free,
+    label: FREE_LABEL(),
     dancers: outDancers,
     totalMove: round2(totalMove),
   };
@@ -1019,7 +1287,7 @@ function refitFreeRemove(
 
   return {
     key: "free-even",
-    label: SHAPE_LABELS.free,
+    label: FREE_LABEL(),
     dancers: outDancers,
     totalMove: round2(totalMove),
   };
@@ -1028,7 +1296,7 @@ function refitFreeRemove(
 function makeKeepGapOption(kept: ReadonlyArray<FormationDancer>): RefitOption {
   return {
     key: "keep-gap",
-    label: KEEP_GAP_LABEL,
+    label: keepGapLabel(),
     dancers: kept.map((dancer) => ({
       ...dancer,
       depthLayer: getDepthLayerForStageY(dancer.y),
@@ -1037,12 +1305,12 @@ function makeKeepGapOption(kept: ReadonlyArray<FormationDancer>): RefitOption {
   };
 }
 
+/** 加一个人。返回 1–3 个候选，第 0 个是默认（原有舞者总位移最小的那个"同一种队形"，见规则）。满 15 人或 id 已在场返回 []。0 人时返回一个候选：新人放 (50, 50)。 */
 /** 坐标不是有限数（读坏的数据）时三个入口都不算：配对算法遇到 NaN 会跳不出循环（审查 41-1b 建议 6）。 */
 function hasFinitePositions(dancers: ReadonlyArray<Pick<FormationDancer, "x" | "y">>): boolean {
   return dancers.every((d) => Number.isFinite(d.x) && Number.isFinite(d.y));
 }
 
-/** 加一个人。返回 1–3 个候选，第 0 个是默认（原有舞者总位移最小的那个"同一种队形"，见规则）。满 15 人或 id 已在场返回 []。0 人时返回一个候选：新人放 (50, 50)。 */
 export function refitAfterAdd(
   dancers: ReadonlyArray<FormationDancer>,
   added: Pick<FormationDancer, "id" | "name" | "color">,
@@ -1056,7 +1324,7 @@ export function refitAfterAdd(
     return [
       {
         key: "free-even",
-        label: SHAPE_LABELS.free,
+        label: FREE_LABEL(),
         dancers: [
           {
             ...added,
@@ -1296,8 +1564,7 @@ export function rearrangeOptions(dancers: ReadonlyArray<FormationDancer>): Refit
   const tryTemplateId = (id: string): void => {
     if (chosen.length >= limit || triedIds.has(id)) return;
     triedIds.add(id);
-    const pre = precheckTemplate(id, n, dancers, transform);
-    const item = pre && finishPrecheckCandidate(pre, dancers);
+    const item = evaluateTemplateCandidate(id, n, dancers, transform);
     if (!item) return;
     if (sameFormationPositions(item.option.dancers, dancers)) return;
     if (chosen.some((existing) => sameFormationPositions(existing.dancers, item.option.dancers))) {
@@ -1316,8 +1583,7 @@ export function rearrangeOptions(dancers: ReadonlyArray<FormationDancer>): Refit
     const rest: EvaluatedTemplateOption[] = [];
     for (const id of templateLibrary(n)) {
       if (triedIds.has(id)) continue;
-      const pre = precheckTemplate(id, n, dancers, transform);
-      const item = pre && finishPrecheckCandidate(pre, dancers);
+      const item = evaluateTemplateCandidate(id, n, dancers, transform);
       if (!item) continue;
       if (sameFormationPositions(item.option.dancers, dancers)) continue;
       rest.push(item);

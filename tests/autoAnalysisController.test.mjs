@@ -685,3 +685,35 @@ test("改线清空原参考帧后，存档重开仍用后续有效帧的小图�
   again.api().cancel();
   await repair;
 });
+
+// 盲测第 2 轮 2.12：并列的编号在英文界面里用逗号隔开，不露出中文顿号。
+test("有人每次点名都被标成看不见：报错里的编号中文用顿号、英文用逗号", async () => {
+  for (const [locale, expected] of [
+    ["zh", /^2、3 号在每个时刻都被标成了看不见，无法识别。/],
+    ["en", /No\. 2, 3 was marked not visible at every moment/],
+  ]) {
+    const { h, hook, videoInfo } = makeHook(fakeDetectionNative({ duration: 45 }));
+    h.load("src/i18n/tx.ts").setTxLocale(locale);
+    const pending = h.render(hook).run(videoInfo, 4);
+    for (let round = 0; ; round += 1) {
+      const page = await until(() => {
+        // 点完三次认出来的画面太少，会问要不要再补点：选「直接推断」。
+        h.alerts.splice(0).forEach(([, , buttons]) => buttons.find((button) => button.style === "cancel").onPress());
+        const api = h.render(hook);
+        return api.error ? { error: api.error } : api.anchorNaming?.anchorIndex === round ? api.anchorNaming : null;
+      }, `naming ${round + 1} or the error`);
+      if (page.error) break;
+      const others = [[1, 0], [4, 3]];
+      // 第 2 次起不预填：1、4 号照点，2、3 号每次都标看不见。
+      for (const [dancer, lane] of others) {
+        if (h.render(hook).anchorNaming.points[dancer - 1] === undefined) { h.render(hook).selectDancer(dancer); h.render(hook).placeNaming({ x: LANES[lane] / 1920, y: 500 / 1080 }); }
+      }
+      for (const dancer of [2, 3]) { h.render(hook).selectDancer(dancer); h.render(hook).skipNaming(); }
+      h.render(hook).confirmNamings();
+    }
+    await pending;
+    const message = h.render(hook).error;
+    assert.match(message, expected);
+    if (locale === "en") assert.doesNotMatch(message, /、/);
+  }
+});

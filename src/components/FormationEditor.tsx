@@ -46,6 +46,7 @@ import {
 } from "./stagePen";
 import { tx } from "../i18n/tx";
 import { displayShapeLabel } from "../text/displayNames";
+import { describeRefit } from "../text/refitNoticeText";
 import { regularizeFormation } from "../cv/formationShape";
 import { MAX_TEMPLATE_PEOPLE } from "../cv/formationTemplates";
 import BottomSheet, { SheetActions, sheetStyles } from "./BottomSheet";
@@ -888,15 +889,7 @@ export default function FormationEditor({
     // 重排后说一声改成了什么（设计稿 3.1 / 3.2）。who：加的是谁 / 去掉的是谁（多人时给人数）。
     const refitNotice = (session: RefitSession, who: string, many: boolean): string => {
       const option = session.options.find(item => item.key === session.chosenKey) ?? session.options[0];
-      const added = session.kind === "add";
-      if (session.kind === "rearrange") return tx("已换成「{0}」，可撤销。", refitOptionLabel(option));
-      if (session.scope !== "this") {
-        const base = added ? tx("已给 {0} 个队形加上 {1}，可撤销。", session.changedCount, who) : tx("已从 {0} 个队形去掉 {1}，可撤销。", session.changedCount, who);
-        return session.skippedFull > 0 ? base + tx("有 {0} 个队形已满 {1} 人，没加。", session.skippedFull, MAX_TEMPLATE_PEOPLE) : base;
-      }
-      if (option.key === "keep-gap") return tx("已去掉 {0}，留着空位。", who);
-      if (option.key === "free-even") return added ? tx("已加 {0}，已重新排匀。", who) : tx("已去掉 {0}，已重新排匀。", who);
-      return added ? tx("已加 {0}，队形变成「{1}」。", who, refitOptionLabel(option)) : tx("已去掉 {0}，队形变成「{1}」。", who, refitOptionLabel(option));
+      return describeRefit({ ...session, optionKey: option.key, optionLabel: refitOptionLabel(option) }, who);
     };
     // 只有一个候选、又没有别的队形可以一起改时，没什么可选的，不出换摆法条。
     // 还有别的队形就照出：自由站位、只剩一两个人时候选只有一个，但「从此往后 / 整支舞」那一行要用（审查 41-1b 必须改 2）。

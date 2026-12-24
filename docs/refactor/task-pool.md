@@ -14,7 +14,10 @@
 | 重新关联的视频长度不一样时要不要提醒（KW-6） | 不提醒，队形时间会对不上 | 提醒 |
 | 默认项目名怎么区分（KW-7） | 都叫同一个名字 | 带上日期或视频名 |
 | 编辑器「从此起对调编号」要不要连逐帧结果一起改（correct-5） | 只改卡片 | 一起改 |
-| 插入或删除队形后自动编号（auto-number-drift-on-insert） | 删除时重排，手动插入时不重排，时间条和卡片编号会错位 | 统一重排 |
+| 「整支舞都加」要不要重排别的队形（盲审第二轮 3.1） | 会把别的队形也重排成标准队形，这是写明的设计（`docs/algorithms/6-review-and-editing.md`，`tests/formationRefit.test.ts` 守着）；提示已改成说清有几个队形里原来的人被挪了 | 草稿版先保留；要改成只加人，得先定新人站哪、站不下怎么办 |
+| 亲手改过的队形算不算已确认（盲审第二轮 4.19、1.17） | 不算：只有在检查页对着视频点「正确」才清掉待确认（`tests/reviewConfirmation.test.mjs` 的 F13：没有视频时不许确认；只改一个队形里的对调，待确认原因跟着人走）；手动拖过的人「位置没把握」的圈也还在 | 主人定。要改的话，哪几种修改算数、没有视频时算不算要一起定 |
+| 问「放弃这次识别？」时要不要先暂停识别（盲审第二轮 2.9） | 不暂停，识别照跑；这一问答的时候那次识别已经结束就什么都不做 | 要暂停得改原生检测 |
+| 进编辑页时清不清「重做」（盲审第二轮 3.3） | 不清；重做删掉或加回队形时会说出是哪个 | 保持 |
 | 有认不出的人的卡片叫什么（unidentified-card-name） | 只有形状名，英文界面显示中文 | 也叫「队形 N」 |
 | 采用之后队形存两份（applied-run-second-copy） | 只有一份在用 | 去掉第二份，要迁移旧文件 |
 | 预览里的修改能不能撤销（preview-edit-action） | 不能 | 能 |
@@ -33,7 +36,6 @@
 | 认人内核的逐位对照测试在干净的克隆上全部跳过（identity-parity-skips-on-clean-clone） | 素材 77 MB，只在主人电脑上 | 放一小段进仓库，或接受 |
 | 记录 T-104 真机结果会让一条测试失败（t104-results-test-blocks-recording） | 测试要求结果文件为空 | 改测试 |
 | `ENGLISH_READY` 永远为真（english-ready-flag） | 分支和注释描述的是不存在的状态 | 删掉开关 |
-| `tools/research/funnel-formation*.ts` 引用了已删除的 `stableDancerSlots.ts` | 研究工具，约定不动 | 主人说修再修 |
 | `docs/product-status.md` | 写的仍是 T-104；12-20 起实际主线是队形质量 | 主人更新 |
 
 ## 二、可以直接做（按用户感受到的程度排）
@@ -64,6 +66,7 @@
 
 这些都在主线要改的文件里，现在动只会制造冲突：
 
+- 已经做完、放在另一个 PR 里的识别算法文件重排（分支 `claude/project-thread-er3hhr-cv-reorg`）：主线做完后决定合不合。主线如果大改了这些文件，那个 PR 要照着重做，不要硬合。
 - `holdSegmentation.ts` 按通道拆开（hold-channels-split）。
 - 时间线和路线里重复的规则（timeline-move-duplication、timeline-trajectory-shared-rules）。
 - 舞台坐标的取整、限幅、单应矩阵准备（stage-coordinate-primitives）。

@@ -10,6 +10,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { estimateGroundPlane } from "../../src/cv/groundPlane";
 import {
   buildTrajectories, cleanImageTrack, observationsOf, transitionKey,
 } from "../../src/cv/realTrajectories";
@@ -23,10 +24,11 @@ function main(): void {
   const segmentOf = new Map(run.segments.map((segment) => [segment.linkedFormationId, segment]));
   const formations = [...run.formations].sort((a, b) => a.videoTime - b.videoTime);
 
+  const ground = calibration?.calibrated ? null : estimateGroundPlane(frames);
   const started = Date.now();
-  const trajectories = buildTrajectories(run, formations, calibration);
+  const trajectories = buildTrajectories(run, formations, calibration, { ground });
   const elapsedMs = Date.now() - started;
-  const rawTrajectories = buildTrajectories(run, formations, calibration, { useRaw: true });
+  const rawTrajectories = buildTrajectories(run, formations, calibration, { ground, useRaw: true });
   const step = 1 / (run.sampleFps || 10);
 
   const transitions = formations.slice(1).flatMap((to, index) => {

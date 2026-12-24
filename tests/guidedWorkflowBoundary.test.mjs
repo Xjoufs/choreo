@@ -444,14 +444,17 @@ test("analysis progress does not present a fabricated completion percentage", ()
 });
 
 test("analysis page shows three phases instead of placeholder metrics", () => {
-  const { analysisPhases, describeAnalysisProgress, cancelAnalysisMessage, interruptionCopy } = loadAnalysisStepExports();
+  const { analysisPhases, describeAnalysisProgress, interruptionCopy } = loadAnalysisStepExports();
   assert.equal(analysisPhases("detecting").map((phase) => phase.state).join(","), "active,todo,todo");
   assert.equal(analysisPhases("preparing").map((phase) => phase.state).join(","), "done,active,todo");
   assert.equal(analysisPhases("identifying").map((phase) => phase.state).join(","), "done,done,active");
+  // 2026-12-24：人找完了、在等用户回答（没有阶段）时，这一页还在后面：第 1 段是完成的，不画回「逐帧找人」。
+  assert.equal(analysisPhases(null, true).map((phase) => phase.state).join(","), "done,active,todo");
+  assert.equal(analysisPhases(null).map((phase) => phase.state).join(","), "active,todo,todo");
   assert.equal(describeAnalysisProgress("detecting", null), "正在逐帧找人…");
   assert.equal(describeAnalysisProgress("detecting", 0.426), "正在逐帧找人 43%");
-  assert.match(cancelAnalysisMessage("detecting", 0.5), /50%/);
-  assert.match(cancelAnalysisMessage("identifying", null), /已经点好的编号不会保留/);
+  // 2026-12-24：「取消识别」前的那一问连同它的说明挪到页面（它还要管人数卡什么时候出、过期的回答怎么算），
+  // 说明里不再写百分比；见 cancelRecognitionQuestion.test.mjs。
   assert.doesNotMatch(interruptionCopy({ stage: "detecting", hasDetectionCache: false }).message, /编号/);
   assert.match(interruptionCopy({ stage: "preparing", hasDetectionCache: true }).message, /编号没有保留/);
   assert.equal(interruptionCopy({ stage: "preparing", hasDetectionCache: true }).restartLabel, "重新点名");
@@ -695,7 +698,9 @@ test("formation screen gates both history availability and dispatch by route own
   assert.match(editor, /onUndo \? canUndo : editor\.canUndoHere/);
   assert.match(editor, /onRedo \? canRedo : editor\.canRedoHere/);
   const screen = read("src/screens/FormationEditorScreen.tsx");
-  assert.match(screen, /const restoredId = snapshot\.selectedFormationId/);
+  // 撤销 / 重做后停在哪由 formationHistoryStep 定：撤销回到做那一步时所在的队形，重做不看快照里记的选中（2026-12-23 盲审 3.3）。
+  assert.match(screen, /formationHistoryStep\(direction, formations, snapshot, formationId\)/);
+  assert.match(read("src/state/formationEditHistory.ts"), /direction === "undo"\s+\? find\(after, snapshot\.selectedFormationId\)\s+: restored\.length === 1/);
   assert.match(screen, /onUndo=\{\(\) => restoreHistory\("undo"\)\}/);
   assert.match(editor, /disabled=\{!enabled\} onPress=\{\(\) => \{ if \(enabled\)/);
 });

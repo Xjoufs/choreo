@@ -28,7 +28,7 @@ import type { AddNamingOutcome, SwapSettled } from "../../hooks/useAutoFormation
 import { describeAddNaming } from "./addNamingText";
 import { describeUnidentified, type UnidentifiedContext } from "./unidentifiedText";
 import { maxNamingsFor } from "../../cv/anchorChoice";
-import { displayFormationName } from "../../text/displayNames";
+import { displayFormationName, displayFormationNameIn } from "../../text/displayNames";
 import { hapticSelect, hapticSuccess } from "../motion/haptics";
 import IconButton from "../ui/IconButton";
 
@@ -305,7 +305,7 @@ export default function ReviewStep({
         transition.toFormationId === selectedFormation.formationId && transition.needsReview) ?? null
     : null;
   const inboundFrom = inboundTransition ? formations.find((formation) => formation.formationId === inboundTransition.fromFormationId) : undefined;
-  const inboundFromName = inboundFrom ? displayFormationName(inboundFrom.name) : "";
+  const inboundFromName = inboundFrom ? displayFormationNameIn(inboundFrom, formations) : "";
   const watchInboundTransition = () => {
     if (!inboundTransition || !onOpenSync) return;
     // 从这段过渡开始的那一刻看起；回来时还停在这张卡上，看完点「过渡正确」。
@@ -434,7 +434,7 @@ export default function ReviewStep({
     // 少点一下：确认完直接去下一个待确认的队形。
     const next = nextPendingItem();
     setJustConfirmed({
-      itemId: selectedItem.id, landedItemId: next?.id ?? selectedItem.id, name: displayFormationName(selectedFormation.name),
+      itemId: selectedItem.id, landedItemId: next?.id ?? selectedItem.id, name: displayFormationNameIn(selectedFormation, formations),
       steps, depth: state.formationEditHistoryPast.length,
     });
     if (next) {
@@ -827,7 +827,7 @@ export default function ReviewStep({
                   disabled={selectedIndex <= 0} onPress={() => stepFormation(-1)} />
               ) : null}
               <Text numberOfLines={1} style={styles.captionName}>
-                {selectedIndex + 1}/{sequence.length} · {displayFormationName(selectedFormation.name)}
+                {selectedIndex + 1}/{sequence.length} · {displayFormationName(selectedFormation.name, selectedIndex + 1)}
               </Text>
               {!phone && selectedFormation.dancers.some((dancer) => dancer.depthUncertain) ? (
                 <Text numberOfLines={1} style={styles.captionLegend}>{tx("橙色虚线圈＝前后位置没把握")}</Text>

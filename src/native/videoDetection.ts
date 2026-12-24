@@ -1,4 +1,5 @@
-import { MAX_EXPECTED_PEOPLE, type NativePoseEngine } from "../types/nativePose";
+import { MAX_EXPECTED_PEOPLE } from "../cv/stableDancerSlots";
+import type { NativePoseEngine } from "../types/nativePose";
 import {
   HIST_BINS,
   HIST_REGIONS,

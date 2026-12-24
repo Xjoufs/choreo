@@ -1123,9 +1123,11 @@ test("a failed change of dancer count after confirming goes back to the number f
 });
 
 // 审查 41-1a 建议 3：找完人、等填人数时离开，找人的结果（只在内存里）就白做了：这一步也算识别进行中。
+// 2026-12-24：「识别进行中」改看作品里记着的请求号（识别 hook 从开始到结束一直留着它，等人数时也在；
+// 真 hook 的这一段见 recognitionStepFlow.test.mjs），不再由页面按「在不在等人数」单独判断。
 test("waiting for the dancer count counts as recognition in progress", () => {
   const request = { initial: 5, max: 15, submit() {}, cancel() {} };
-  const h = harness(manualProject(), { analysis: { status: "idle", peopleRequest: request } });
+  const h = harness({ ...manualProject(), activeAnalysisRequestId: "run-1" }, { analysis: { status: "idle", peopleRequest: request } });
   const screen = h.load("src/screens/GuidedProjectEditor.tsx").default;
   h.render(screen);
   h.render(screen);
@@ -1367,7 +1369,8 @@ test("a formation can be called wrong: fix it or delete it, and deleting from a 
     dancers: [{ id: 1, name: "One", x: 50, y: 50 }], isAIGenerated: true, isManuallyEdited: false } });
   find(current.render(currentScreen), (node) => node.type === "ReviewStep").props.onRejectFormation("old-212");
   current.alerts.at(-1)[2][2].onPress();
-  assert.equal(current.alerts.at(-1)[0], "已删掉“队形 2 · 2-1-2（前后错开）”", "an old stored auto name shows with the current 2-1-2 name");
+  // 它排第 3（前面有 manual-1、manual-2）：编号按位置显示（2026-12-23 盲审 2.5），存着的「队形 2」不改写。
+  assert.equal(current.alerts.at(-1)[0], "已删掉“队形 3 · 2-1-2（前后错开）”", "an old stored auto name shows with the current 2-1-2 name");
   assert.deepEqual(current.state.choreography.formations.map((formation) => formation.formationId), ["manual-1", "manual-2"]);
 
   // 作品里只剩一个队形：不给「删掉」，否则项目会被送回「准备舞蹈视频」页，舞者全丢。
@@ -1413,6 +1416,30 @@ test("the review list shows formations only, offers a wrong option, and confirmi
     "when the move into it is also pending, the button says so");
   find(tree, (n) => n.props?.accessibilityLabel === "队形与过渡正确").props.onPress();
   assert.deepEqual(calls, [["reject", "auto-form-2"], ["formation", "auto-form-2"], ["transition", "t-0"]]);
+});
+
+// 2026-12-23 盲审 2.5：中间「存此刻」插了一个队形以后，标题写「3/3 · 队形 2 · 一排」：前面按位置数，后面照存着的名字。
+test("the review title numbers an automatic name by the formation's place, so both halves of the title agree", () => {
+  const base = manualProject();
+  const auto = (id, name, videoTime, extra = {}) => ({ formationId: id, name, videoTime, dancers: [{ id: 1, name: "One", x: 60, y: 40 }], isAIGenerated: true, isManuallyEdited: false, ...extra });
+  const state = { ...base, choreography: { ...base.choreography, formations: [
+    auto("auto-1", "队形 1 · 一排", 2), auto("snap", "新队形 0:05 · 一排", 5, { isAIGenerated: false }), auto("auto-2", "队形 2 · 一排", 9, { needsReview: true }),
+  ] } };
+  const h = harness(state);
+  const step = h.load("src/components/workflow/ReviewStep.tsx").default;
+  const props = { pendingApplication: false, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {},
+    onConfirmFormationReview() {}, onConfirmTransitionReview() {}, onRelinkVideo() {}, onRejectFormation() {} };
+  h.render(step, props);
+  const title = find(h.render(step, props), (node) => node.type === "Text" && /^3 \/ ?3|^3\/3/.test(renderedText(node).replace(/ /g, "")));
+  assert.ok(title, "the pending third formation is the one shown");
+  assert.equal(renderedText(title).replace(/\s+/g, " ").trim(), "3 / 3 · 队形 3 · 一排");
+
+  // 删掉、存此刻替换时弹窗里的名字也是这个数。
+  const page = harness(state, { platform: "ios" });
+  const screen = page.load("src/screens/GuidedProjectEditor.tsx").default;
+  find(page.render(screen), (node) => node.type === "ReviewStep").props.onRejectFormation("auto-2");
+  page.alerts.at(-1)[2].find((button) => button.text === "删掉这个队形").onPress();
+  assert.equal(page.alerts.at(-1)[0], "已删掉“队形 3 · 一排”");
 });
 
 // 2026-11-23 盲审：到最后一个队形时「下一个」消失，「不对」顶到它的位置，连点的最后一下点中「不对」。
@@ -2050,6 +2077,25 @@ test("save-this-moment on a moment that already has a formation asks to replace 
   saveThisMoment(3);
   pressAlert("取消");
   assert.equal(h.state.choreography.formations, before);
+});
+
+// 2026-12-23 盲审 2.4：给 1 号起名「欧阳娜娜小美」以后，在两个队形之间点「存此刻」，
+// 新队形里 1 号圆点下面没有名字（标准队形、原始站位、编辑页都没有），别的队形里都有。
+test("save-this-moment in a gap: the new formation's dancers keep the names and colours the user gave them", () => {
+  const { h, saveThisMoment } = appliedReview();
+  h.dispatch({ type: "RENAME_DANCER", payload: { dancerId: 1, name: "欧阳娜娜小美" } });
+  h.dispatch({ type: "SET_DANCER_COLOR", payload: { dancerId: 2, color: "#EB5757" } });
+  const others = h.state.choreography.formations[0].dancers.filter((dancer) => dancer.id > 2).map((dancer) => [dancer.id, dancer.name, dancer.color]);
+  saveThisMoment(8.2);
+  assert.equal(h.state.choreography.formations.length, 3);
+  const added = h.state.choreography.formations[1];
+  assert.equal(added.videoTime, 8);
+  for (const [view, dancers] of [["标准队形", added.dancers], ["原始站位", added.rawDancers ?? added.dancers]]) {
+    assert.equal(dancers.find((dancer) => dancer.id === 1).name, "欧阳娜娜小美", `${view}：名字跟着人走`);
+    assert.equal(dancers.find((dancer) => dancer.id === 2).color, "#EB5757", `${view}：颜色跟着人走`);
+  }
+  assert.deepEqual(added.dancers.filter((dancer) => dancer.id > 2).map((dancer) => [dancer.id, dancer.name, dancer.color]), others,
+    "没改过的人和别的队形里一样");
 });
 
 test("save-this-moment in a preview replaces the preview's formation and leaves the work alone", () => {

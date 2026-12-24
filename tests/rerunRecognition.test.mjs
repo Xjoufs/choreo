@@ -1,0 +1,299 @@
+// 已有队形的项目再识别一次（2026-12 盲审 2.8）：「视频与识别」页上的按钮写着「开始识别」，一点就重跑，没有任何说明。
+// 这里先把「重跑到底动了什么」钉住，再守页面上的说法：
+// - 项目里现在的队形（确认过的、手改的站位、舞者名字）、上一次的识别结果、能撤销的步数都不动；新结果放在「新识别的」里，
+//   要用户自己点「换成新的」才替换。所以平时不用拦，按钮写「重新识别」、旁边一句话说清楚就够。
+// - 会被悄悄顶掉的只有上一次「还没换上」的新识别结果，连同在它上面确认过的东西：只在这时先问一句。
+// 前两条跑真实的页面、真实的 useAutoFormationAnalysis 和 reducer，原生检测用替身。
+import assert from "node:assert/strict";
+import test from "node:test";
+import { LANES, fakeDetectionNative } from "./support/fakeDetectionNative.mjs";
+import { harness } from "./support/guidedWorkflowHarness.mjs";
+
+const VIDEO = { uri: "file:///dance.mov", duration: 45 };
+const QUESTION = "丢掉还没换上的识别结果？";
+// confirmAsync 在确认框关掉后隔一拍（setTimeout 0）才交还结果。
+const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+function find(node, predicate) {
+  if (!node || typeof node !== "object") return null;
+  if (predicate(node)) return node;
+  return [node.props?.children].flat(Infinity).map((child) => find(child, predicate)).find(Boolean) ?? null;
+}
+const labelled = (tree, label) => find(tree, (node) => node.props?.accessibilityLabel === label);
+function renderedText(node) {
+  if (node == null || typeof node === "boolean") return "";
+  if (typeof node !== "object") return String(node);
+  if (Array.isArray(node)) return node.map(renderedText).join(" ");
+  return renderedText(node.props?.children);
+}
+
+/** 真实的页面。native：识别 hook 也用真的（配假的原生检测）；否则用 analysis 给的替身。 */
+function openProject({ native, state, analysis, editor } = {}) {
+  const holder = {};
+  const base = harness().state;
+  const h = harness(state ?? { ...base, videoStatus: "loaded", videoInfo: VIDEO }, {
+    platform: "ios", analysis, editor,
+    projectActions: { confirmProjectChange: async () => true, cancelPendingImport() {}, cancelPendingProjectChange() {} },
+    stubs: native ? {
+      "expo-modules-core": { requireNativeModule: () => native },
+      useAutoFormationAnalysis: { get useAutoFormationAnalysis() { return holder.hook; } },
+    } : {},
+  });
+  if (native) holder.hook = h.load("src/hooks/useAutoFormationAnalysis.ts").useAutoFormationAnalysis;
+  const screen = h.load("src/screens/GuidedProjectEditor.tsx").default;
+  const look = () => {
+    const tree = h.render(screen);
+    return { tree, video: find(tree, (node) => node.type === "VideoStep"), review: find(tree, (node) => node.type === "ReviewStep") };
+  };
+  const until = async (probe, what) => {
+    for (let i = 0; i < 600; i += 1) {
+      const value = probe(look());
+      if (value) return value;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    assert.fail(`never happened: ${what}`);
+  };
+  /** 到「视频与识别」页（已有队形的项目从检查页过去）。 */
+  const videoPage = () => {
+    const now = look();
+    if (now.video) return now.video;
+    now.review.props.onPrepareVideo();
+    return look().video;
+  };
+  const questions = () => h.alerts.filter((alert) => alert[0] === QUESTION);
+  const answer = async (question, text) => {
+    question[2].find((button) => button.text === text).onPress();
+    await settle();
+  };
+  return { h, look, until, videoPage, questions, answer };
+}
+
+/** 从点按钮到出结果，把一次识别走完：填好的人数直接用，三次点名照着 4 条道点。问「丢掉还没换上的识别结果？」就答要。 */
+async function recogniseOnce(page, done) {
+  const asked = page.questions().length;
+  page.videoPage().props.onStartAnalysis();
+  await settle();
+  if (page.questions().length > asked) await page.answer(page.questions().at(-1), "重新识别");
+  await page.until((now) => labelled(now.tree, "开始点名"), "the dancer-count sheet");
+  // 卡片露出来的那一次渲染里数字还没填进去：按钮要取下一次渲染的。
+  labelled(page.look().tree, "开始点名").props.onPress();
+  for (const index of [0, 1, 2]) {
+    const video = await page.until((now) => now.video?.props.anchorNaming?.anchorIndex === index && now.video, `naming ${index + 1}`);
+    if (!video.props.anchorNaming.autoNumbered) {
+      for (const x of LANES) page.look().video.props.onPlaceNaming({ x: x / 1920, y: 500 / 1080 });
+    }
+    page.look().video.props.onConfirmNamings();
+  }
+  await page.until(() => done(page.h.state), "the result");
+  return page.h.state;
+}
+
+/** 项目里属于用户的东西：现在的队形（含确认、手改、名字）、过渡、上一次识别的结果、还能撤销几步。 */
+const kept = (state) => JSON.parse(JSON.stringify({
+  formations: state.choreography.formations, transitions: state.formationTransitions,
+  autoAnalysis: state.autoAnalysis, undoSteps: state.formationEditHistoryPast.length,
+}));
+
+test("重新识别不动项目里已有的东西：确认过的队形、手改的站位、舞者名字、上一次的结果都在，新结果放在一边等用户换", async () => {
+  const page = openProject({ native: fakeDetectionNative() });
+  const first = await recogniseOnce(page, (state) => state.choreography.formations.length > 0);
+  assert.equal(first.analysisPreview, null, "a first recognition is the project itself");
+  // 用户在结果上做的事：确认一个队形、给 1 号起名、把 1 号拖到别处。
+  const formation = first.choreography.formations[0];
+  page.h.dispatch({ type: "CONFIRM_FORMATION_REVIEW", payload: formation.formationId });
+  page.h.dispatch({ type: "RENAME_DANCER", payload: { dancerId: 1, name: "小林" } });
+  const moved = page.h.state.choreography.formations[0].dancers.map((dancer) => dancer.id === 1 ? { ...dancer, x: 12.5, y: 34.5 } : dancer);
+  page.h.dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: formation.formationId, dancers: moved } });
+  const mine = kept(page.h.state);
+  const one = mine.formations[0].dancers.find((dancer) => dancer.id === 1);
+  assert.deepEqual([one.name, one.x, one.y, mine.formations[0].needsReview], ["小林", 12.5, 34.5, false]);
+  assert.ok(mine.undoSteps >= 3);
+
+  // 点下去那一刻：只是多了一次在跑的识别。
+  const alerts = page.h.alerts.length;
+  page.videoPage().props.onStartAnalysis();
+  await page.until(() => page.h.state.activeAnalysisRequestId !== null, "the second run to start");
+  assert.equal(page.questions().length, 0, "nothing can be lost here, so nothing is asked");
+  assert.deepEqual(kept(page.h.state), mine, "starting again changes nothing in the project");
+  // 中途取消：原样。
+  await page.until((now) => labelled(now.tree, "开始点名"), "the dancer-count sheet");
+  labelled(page.look().tree, "取消").props.onPress();
+  await page.until(() => page.h.state.activeAnalysisRequestId === null, "the run to be cancelled");
+  assert.deepEqual(kept(page.h.state), mine, "cancelling the second run changes nothing in the project");
+  assert.equal(page.h.state.analysisPreview, null);
+
+  // 这一次跑完。
+  const after = await recogniseOnce(page, (state) => state.analysisPreview !== null);
+  assert.deepEqual(kept(after), mine, "the finished second run left the formations, names, hand edits, earlier result and undo steps alone");
+  assert.equal(after.analysisPreview.applicationStatus, "preview", "the new result waits aside");
+  assert.equal(after.reviewSource, "preview");
+  assert.ok(after.analysisPreview.formations.length > 0);
+  const told = page.h.alerts.slice(alerts).find((alert) => alert[0] === "识别完成，请检查编号");
+  assert.match(told[1], /原队形尚未替换。/);
+  // 换不换由用户说了算：检查页上点「换成新的」还要再答一次。
+  page.look().review.props.onApplyAnalysis();
+  const replace = page.h.alerts.at(-1);
+  assert.equal(replace[0], "替换现有队形？");
+  assert.deepEqual(kept(page.h.state), mine, "asking is not replacing");
+});
+
+test("上一次还没换上的新识别结果，下一次识别出结果时会被替换，在它上面确认过的找不回来", async () => {
+  const page = openProject({ native: fakeDetectionNative() });
+  await recogniseOnce(page, (state) => state.choreography.formations.length > 0);
+  const waiting = (await recogniseOnce(page, (state) => state.analysisPreview !== null)).analysisPreview;
+  // 在「新识别的」那一份上确认一个队形。
+  const target = { source: "preview", processedAt: waiting.processedAt };
+  const reviewed = waiting.formations.find((formation) => formation.needsReview) ?? waiting.formations[0];
+  page.h.dispatch({ type: "CONFIRM_FORMATION_REVIEW", payload: reviewed.formationId, target });
+  const worked = page.h.state.analysisPreview;
+  assert.notEqual(worked, waiting, "the confirmation is stored in the waiting result");
+  assert.ok(page.h.state.formationEditHistoryPast.some((step) => step.previewOnly), "and can be undone while that result is there");
+  const mine = kept(page.h.state);
+
+  const after = await recogniseOnce(page, (state) => state.analysisPreview !== null && state.analysisPreview !== worked &&
+    state.activeAnalysisRequestId === null);
+  assert.notEqual(after.analysisPreview.processedAt, worked.processedAt, "the waiting result was replaced by the newer one");
+  assert.equal(after.formationEditHistoryPast.some((step) => step.previewOnly), false, "the steps done on it cannot be undone back");
+  assert.equal([...after.formationEditHistoryPast, ...after.formationEditHistoryFuture].some((step) => step.analysisPreview === worked), false,
+    "nothing in the undo history still holds it");
+  assert.deepEqual({ ...kept(after), undoSteps: 0 }, { ...mine, undoSteps: 0 }, "the project's own formations are still untouched");
+});
+
+function manualFormation(id, time) {
+  return { formationId: id, name: `Manual ${id}`, videoTime: time, dancers: [{ id: 1, name: "One", x: 20, y: 80 }],
+    isAIGenerated: false, isManuallyEdited: true };
+}
+/** 一份还没换上的新识别结果（ids 为空：没识别出队形）。 */
+function waitingResult(ids) {
+  const formation = (id, time) => ({ formationId: id, name: `队形 ${id.slice(-1)} · 一排`, videoTime: time, needsReview: true,
+    dancers: [{ id: 1, name: "1", x: 40, y: 50 }], isAIGenerated: true, isManuallyEdited: false });
+  return {
+    applicationStatus: "preview", processedAt: "2026-12-20T00:00:00.000Z", expectedPeople: 1, frames: [],
+    targetCoverage: { totalFrameCount: 30, usableFrameCount: 30 },
+    formations: ids.map((id, index) => formation(id, 5 + index * 10)),
+    segments: ids.map((id, index) => ({ linkedFormationId: id, startTime: 3 + index * 10, endTime: 8 + index * 10 })),
+    formationTransitions: [],
+  };
+}
+function projectWith({ formations = 0, recognised = false, waiting = null } = {}) {
+  const base = harness().state;
+  return { ...base, videoStatus: "loaded", videoInfo: VIDEO,
+    choreography: { ...base.choreography, formations: Array.from({ length: formations }, (_, index) => manualFormation(`manual-${index + 1}`, 2 + index * 10)) },
+    // recognised：项目识别过，已经换上的那一份结果。
+    autoAnalysis: recognised ? { ...waitingResult([]), applicationStatus: "applied", processedAt: "2026-12-01T00:00:00.000Z" } : null,
+    analysisPreview: waiting, reviewSource: waiting ? "preview" : "current" };
+}
+
+test("有还没换上的结果时点「重新识别」：先问清楚会丢什么；「先不识别」什么都不发生，连点只问一次，答「重新识别」才开始", async () => {
+  const runs = [];
+  const state = projectWith({ formations: 2, waiting: waitingResult(["auto-form-1", "auto-form-2"]) });
+  const page = openProject({ state, analysis: { run: async (...args) => { runs.push(args); } } });
+  // 连点两下落在同一个按钮上。
+  const button = page.videoPage();
+  button.props.onStartAnalysis();
+  button.props.onStartAnalysis();
+  await settle();
+  assert.equal(runs.length, 0, "the run must not start before the answer");
+  assert.equal(page.questions().length, 1, "two taps ask once");
+  const [, message, buttons] = page.questions()[0];
+  assert.match(message, /上一次新识别的结果还没换上/);
+  assert.match(message, /重新识别出结果后会替换它/);
+  assert.match(message, /找不回来/);
+  assert.match(message, /现在的 2 个队形不受影响/);
+  assert.deepEqual(buttons.map((button) => button.text), ["先不识别", "重新识别"]);
+
+  await page.answer(page.questions()[0], "先不识别");
+  assert.equal(runs.length, 0);
+  assert.equal(page.h.state.analysisPreview, state.analysisPreview, "the waiting result is still there");
+  assert.ok(page.look().video, "still on the 视频与识别 page");
+
+  page.look().video.props.onStartAnalysis();
+  await settle();
+  assert.equal(page.questions().length, 2, "it asks again the next time");
+  await page.answer(page.questions()[1], "重新识别");
+  assert.equal(runs.length, 1, "one run after one yes");
+  assert.equal(runs[0][0], VIDEO);
+});
+
+test("检查页「上次识别未完成」旁的「重新识别」也走同一句问话", async () => {
+  let retries = 0;
+  let observed = null;
+  const state = projectWith({ formations: 1, waiting: waitingResult(["auto-form-1"]) });
+  const page = openProject({ state, editor: { isPlaying: true, currentTime: 13 },
+    analysis: { error: "识别被打断了", retry: async () => { retries += 1; observed = { ...page.h.editor }; } } });
+  page.look().review.props.onRetryAnalysis();
+  await settle();
+  assert.equal(retries, 0);
+  assert.equal(page.questions().length, 1);
+  assert.match(page.questions()[0][1], /现在的 1 个队形不受影响/);
+  await page.answer(page.questions()[0], "重新识别");
+  assert.equal(retries, 1);
+  assert.deepEqual([observed.isPlaying, observed.currentTime], [false, 0], "the retry still pauses and rewinds first");
+});
+
+test("没有东西会丢时不问：新项目、自己摆的队形、识别过但没有等着换的结果、上一次没识别出队形，点了直接开始", async () => {
+  for (const [what, state] of [
+    ["a new project", projectWith()],
+    ["formations made by hand", projectWith({ formations: 2 })],
+    ["a recognised project with no waiting result", projectWith({ formations: 2, recognised: true })],
+    ["a waiting result without formations", projectWith({ formations: 2, recognised: true, waiting: waitingResult([]) })],
+  ]) {
+    const runs = [];
+    const page = openProject({ state, analysis: { run: async (...args) => { runs.push(args); } } });
+    page.videoPage().props.onStartAnalysis();
+    await settle();
+    assert.equal(page.h.alerts.length, 0, `${what}: no question`);
+    assert.equal(runs.length, 1, `${what}: starts at once`);
+  }
+});
+
+/** 页面交给视频页的两样东西，和真的视频页拿到以后画出来的按钮与文字。 */
+function videoPageOf(state) {
+  const { recognisedBefore, existingWorkNote: note } = openProject({ state }).videoPage().props;
+  // 另开一个 harness 画真的视频页：同一个 harness 里换组件画，hook 的格子会串。
+  const h = harness(state);
+  const tree = h.render(h.load("src/components/workflow/VideoStep.tsx").default, {
+    analysisError: null, calibrationMode: false, calibrationPoints: [], onStartAnalysis() {}, onCreateManually() {}, onRelinkVideo() {},
+    onToggleCalibration() {}, onClearCalibration() {}, onCalibrationPoint() {}, recognisedBefore, existingWorkNote: note,
+  });
+  return { note, text: renderedText(tree), start: labelled(tree, "开始识别"), again: labelled(tree, "重新识别") };
+}
+
+test("识别过的项目，视频页的按钮写「重新识别」；已有队形时旁边说清它们会怎样；新项目还是「开始识别」", () => {
+  const aside = "现在的 2 个队形不会动。新识别的结果先放在一边，对比后点「换成新的」才会替换。";
+  const fresh = videoPageOf(projectWith());
+  assert.equal(fresh.note, undefined);
+  assert.ok(fresh.start && !fresh.again, "a new project starts recognition");
+  assert.doesNotMatch(fresh.text, /现在的|重新识别/);
+
+  const finished = videoPageOf(projectWith({ formations: 2, recognised: true }));
+  assert.equal(finished.note, aside);
+  assert.ok(finished.again && !finished.start, "a project that was recognised before recognises again");
+  assert.equal(renderedText(finished.again).trim(), "重新识别");
+  assert.ok(finished.text.includes(finished.note), "the sentence is on the page");
+
+  // 自己摆的队形、没识别过：这是第一次识别，按钮不说「重新」，但队形会怎样照样要说。
+  const manual = videoPageOf(projectWith({ formations: 2 }));
+  assert.equal(manual.note, aside);
+  assert.ok(manual.start && !manual.again && manual.text.includes(manual.note));
+
+  const pending = videoPageOf(projectWith({ formations: 2, recognised: true, waiting: waitingResult(["auto-form-1"]) }));
+  assert.equal(pending.note, "现在的 2 个队形不会动。上一次新识别的结果还没换上，重新识别出结果后会替换它。");
+  assert.ok(pending.again && pending.text.includes(pending.note));
+
+  // 上一次没识别出队形（项目里也没有队形）：再识别出来的队形直接就是作品，见下一条。
+  const empty = videoPageOf(projectWith({ waiting: waitingResult([]) }));
+  assert.equal(empty.note, "项目里还没有队形，识别出的队形会直接用上。");
+  assert.ok(empty.again && !empty.start);
+});
+
+test("项目里没有队形时，识别出的队形直接用上（和页面上那句话说的一样）", () => {
+  const h = harness(projectWith({ waiting: waitingResult([]) }));
+  h.load("src/screens/GuidedProjectEditor.tsx");
+  const result = waitingResult(["auto-form-1", "auto-form-2"]);
+  h.dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: result });
+  h.dispatch({ type: "APPLY_AUTO_FORMATION_ANALYSIS", payload: h.state.analysisPreview, expectedPreview: h.state.analysisPreview });
+  assert.equal(h.state.choreography.formations.length, 2);
+  assert.equal(h.state.analysisPreview, null);
+  assert.equal(h.state.autoAnalysis.applicationStatus, "applied");
+});

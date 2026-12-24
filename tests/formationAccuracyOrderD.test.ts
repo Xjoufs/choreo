@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import {
+  cleanDepthFramesForSegment,
+  mergeSimilarNeighbours,
+  neighbourMergeLocks,
+} from "../src/cv/autoFormationAnalysis";
 import { regularizeFormation, rowStructureOf } from "../src/cv/formationShape";
 import type { IdentityLabel } from "../src/cv/identity";
-import { referenceHeights } from "../src/cv/groupLayout";
-import { frameMotionOf } from "../src/cv/holdSegmentation";
-import { cleanDepthFramesForSegment, relativeDepths, stableBoxHeightDepths } from "../src/cv/segmentDepth";
+import { frameMotionOf, referenceHeights, relativeDepths, stableBoxHeightDepths } from "../src/cv/holdSegmentation";
 import { buildAnchoredAnalysisRun, withRegularShapes } from "../src/cv/identityAnalysis";
-import { mergeSimilarNeighbours, neighbourMergeLocks } from "../src/cv/neighbourMerge";
 import type { VideoDetectionResult } from "../src/types/videoDetection";
 import { normalizeReviewReasons } from "../src/services/storedAnalysisNormalization";
 import type { FormationDancer } from "../src/types/formation";
@@ -244,7 +246,7 @@ test("D4 (D-05): mergeSimilarNeighbours checks immediate previous raw segment (l
     })),
     formationTransitions: [],
   };
-  const merged = mergeSimilarNeighbours(run, frames, { motion: frameMotionOf(frames, run.expectedPeople) });
+  const merged = mergeSimilarNeighbours(run, frames);
   assert.equal(merged.segments.length, 2, `A+B should merge, but C (shift 18 > 15 from B) must stay separate; got ${merged.segments.length}`);
   assert.equal(merged.segments[0].endTime, 5);
   assert.equal(merged.segments[1].startTime, 6);

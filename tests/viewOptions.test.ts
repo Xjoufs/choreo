@@ -61,7 +61,7 @@ test("改名、改颜色时原始站位里的同一个人一起改（看「原�
 test("形状待确认的原因：最低优先，只在没有编号、被挡、蹲下原因时显示", () => {
   assert.equal(describeReviewReason([{ kind: "shape", dancerIds: [] }]), "站位不太像常见队形，按原样显示，请核对一下。");
   assert.equal(describeReviewReason([{ kind: "shape", dancerIds: [] }, { kind: "posture", dancerIds: [3] }]),
-    "3 号当时在蹲下或弯腰，站位可能偏，请核对一下。");
+    "3 号当时在画面里明显变矮（可能是蹲下、退到后面或被挡住一部分），站位可能偏，请核对一下。");
 });
 
 test("吸附不把左右明显分开、前后差不多的两个人叠进同一列，也不把压扁的一排当成圆（test2-b 队形 10）", () => {

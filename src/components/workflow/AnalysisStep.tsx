@@ -12,7 +12,6 @@ import { useChoreography } from "../../state/useChoreography";
 import { displayProjectTitle } from "../../text/displayNames";
 import { tx } from "../../i18n/tx";
 import { formatTime } from "../../utils/formatTime";
-import { confirmAsync } from "../../utils/confirm";
 // 阶段和「被打断」的形状只在识别的 hook 里定义一处，这里照着显示。
 import type { AnalysisInterruption, AnalysisStage } from "../../hooks/useAutoFormationAnalysis";
 
@@ -22,6 +21,12 @@ export interface AnalysisStepProps {
   stage?: AnalysisStage | null;
   /** 逐帧找人的进度 0..1；还没有时为 null。 */
   progress?: number | null;
+  /**
+   * 逐帧找人已经做完。识别停下来等用户回答（填人数、中途的提示）时没有阶段，
+   * 这一页仍在后面：靠它知道第 1 段已经完成，不把进度画回「逐帧找人」。
+   */
+  detected?: boolean;
+  /** 点了「取消识别」。要不要先问一句、问的时候识别又往前走了怎么办，由页面管（它还要管人数卡什么时候出）。 */
   onCancel: () => void;
   interrupted?: AnalysisInterruption | null;
   onRestart?: () => void;
@@ -49,23 +54,13 @@ function percentOf(progress: number): number {
 
 export type PhaseState = "done" | "active" | "todo";
 
-/** 三段进度条：逐帧找人 → 点名 → 推断编号。准备点名画面时，第 1 段已完成、第 2 段进行中。 */
-export function analysisPhases(stage: AnalysisStepProps["stage"]): Array<{ label: string; state: PhaseState }> {
-  const active = stage === "identifying" ? 2 : stage === "preparing" || stage === "checking" ? 1 : 0;
+/** 三段进度条：逐帧找人 → 点名 → 推断编号。准备点名画面时，第 1 段已完成、第 2 段进行中；人找完了在等用户回答时也是。 */
+export function analysisPhases(stage: AnalysisStepProps["stage"], detected = false): Array<{ label: string; state: PhaseState }> {
+  const active = stage === "identifying" ? 2 : stage === "preparing" || stage === "checking" || (!stage && detected) ? 1 : 0;
   return [tx("逐帧找人"), tx("点名"), tx("推断编号")].map((label, index) => ({
     label,
     state: index < active ? "done" : index === active ? "active" : "todo",
   }));
-}
-
-/** "取消识别"前确认框的说明（设计稿第七节确认表）。 */
-export function cancelAnalysisMessage(stage: AnalysisStepProps["stage"], progress: number | null | undefined): string {
-  if (stage === "preparing" || stage === "checking" || stage === "identifying") {
-    return tx("已经点好的编号不会保留。留在这一页重新开始，不用再等逐帧找人。");
-  }
-  return typeof progress === "number" && Number.isFinite(progress)
-    ? tx("逐帧找人已完成 {0}%，取消后要从头再来。", percentOf(progress))
-    : tx("正在逐帧找人，取消后要从头再来。");
 }
 
 /** 被打断提示卡的说明和按钮。 */
@@ -81,6 +76,7 @@ export function interruptionCopy(interrupted: AnalysisInterruption): { message: 
 export default function AnalysisStep({
   stage,
   progress,
+  detected = false,
   onCancel,
   interrupted = null,
   onRestart,
@@ -90,17 +86,6 @@ export default function AnalysisStep({
   const title = displayProjectTitle(state.choreography.title);
   const duration = state.videoInfo?.duration;
   const heading = typeof duration === "number" && duration > 0 ? `${title} · ${formatTime(duration, { padMinutes: true })}` : title;
-
-  const askCancel = async () => {
-    const leave = await confirmAsync({
-      title: tx("放弃这次识别？"),
-      message: cancelAnalysisMessage(stage, progress),
-      cancelText: tx("继续识别"),
-      confirmText: tx("放弃识别"),
-      destructive: true,
-    });
-    if (leave) onCancel();
-  };
 
   if (interrupted) {
     const copy = interruptionCopy(interrupted);
@@ -124,7 +109,7 @@ export default function AnalysisStep({
     );
   }
 
-  const phases = analysisPhases(stage);
+  const phases = analysisPhases(stage, detected);
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <Text numberOfLines={1} style={styles.heading}>{heading}</Text>
@@ -148,7 +133,7 @@ export default function AnalysisStep({
         <ActivityIndicator color={STUDIO_COLORS.accent} />
         <View style={styles.progressCopy}>
           <Text style={styles.progressText}>{describeAnalysisProgress(stage, progress)}</Text>
-          {stage === "detecting" || !stage ? <Text style={styles.progressNote}>{tx("通常 1 分钟左右，视频越长越久")}</Text> : null}
+          {stage === "detecting" || (!stage && !detected) ? <Text style={styles.progressNote}>{tx("通常 1 分钟左右，视频越长越久")}</Text> : null}
         </View>
       </View>
 
@@ -158,7 +143,7 @@ export default function AnalysisStep({
         accessibilityRole="button"
         accessibilityLabel={tx("取消识别")}
         style={({ pressed }) => [styles.cancelButton, pressed && styles.pressed]}
-        onPress={() => void askCancel()}
+        onPress={onCancel}
       >
         <Text style={styles.cancelText}>{tx("取消识别")}</Text>
       </Pressable>

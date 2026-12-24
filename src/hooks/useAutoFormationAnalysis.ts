@@ -15,7 +15,7 @@ import {
   type TrackingMode,
 } from "../cv/identity";
 import type { MirrorExclusion } from "../types";
-import { normalizeBoxes, cleanClicks, mirrorBoxes, onlyMirrorHit, filterMirrorDetections, suggestMirrorSide, ownAnchorBoxes } from "../cv/mirrorExclusion";
+import { normalizeBoxes, cleanClicks, mirrorBoxes, onlyMirrorHit, filterMirrorDetections, suggestMirrorSide, ownAnchorBoxes, type NormalizedBox } from "../cv/mirrorExclusion";
 import { maxNamingsFor, ANCHOR_CHOICE_MIN_GAP_S, autoNumberBoxes, tooCrowdedToPrefill, initialAnchorCount, labelCoverage, MAX_ANCHORS, nearestClickableTime, pickAnchorBatch, pickNextAnchorChoice, pickNextAnchorTime, shouldSuggestExtraNaming, swapPartnerFor, type AnchorChoice, type AnchorReason } from "../cv/anchorChoice";
 import { describeAnalysisError } from "../text/analysisErrorText";
 import { buildAnchoredAnalysisRun } from "../cv/identityAnalysis";
@@ -26,6 +26,7 @@ import { describeClickProblems, describeIdentityCoverage, describePrecheckReason
 import { canSwapDancers, swapInFormation, swapKeepingEdits, mergeRebuiltKeepingEdits, previewFromOutcome, type IdentityCorrectionOutcome, withDancerLooks, withoutRemovedSpans, correctionsAsClicks, withMergeEvents } from "../cv/runCorrections";
 import { getConfiguredNativePoseEngine } from "../native/ChoreoPose";
 import { setKeepScreenOn } from "../native/idleTimer";
+import { MAX_EXPECTED_PEOPLE } from "../cv/stableDancerSlots";
 import {
   createMockVideoDetection,
   isMockVideoDetectionEnabled,
@@ -38,18 +39,17 @@ import {
 } from "../native/videoDetection";
 import { useChoreography } from "../state/useChoreography";
 import type { Formation, VideoInfo } from "../types";
-import {
-  MAX_EXPECTED_PEOPLE,
-  type AutoFormationAnalysisRun,
-  type FormationTransition,
-  type IdentityRunMeta,
-  type NativePoseBBox,
-  type NativePoseEngine,
-  type NativePosePoint,
+import type {
+  AutoFormationAnalysisRun,
+  FormationTransition,
+  IdentityRunMeta,
+  NativePoseBBox,
+  NativePoseEngine,
+  NativePosePoint,
 } from "../types/nativePose";
 import type { VideoDetectionResult } from "../types/videoDetection";
 import type { AutoAnalysisStatus } from "../workflow/guidedProjectFlow";
-import { tx, txMark } from "../i18n/tx";
+import { tx, txList, txMark } from "../i18n/tx";
 
 export type { AutoAnalysisStatus } from "../workflow/guidedProjectFlow";
 
@@ -67,7 +67,7 @@ export interface AnchorNamingState {
   imageUri: string | null;
   imageSize: { width: number; height: number };
   /** 这一帧的检测框（归一化），只作提示。 */
-  boxes: Array<NativePoseBBox & { inMirror?: boolean }>;
+  boxes: Array<NormalizedBox & { inMirror?: boolean }>;
   /** 按编号存放（下标 = 编号 − 1）：点 = 已点，null = 看不见，undefined = 还没标。 */
   points: Array<NativePosePoint | null | undefined>;
   /** 现在要标的编号；用户可以自己选先标几号。 */
@@ -341,7 +341,7 @@ export function resolveEngineLabel(
 
 const pause = (milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
 
-function decorated(boxes: NativePoseBBox[], gray: NativePoseBBox[]) {
+function decorated(boxes: NormalizedBox[], gray: NormalizedBox[]) {
   return [...boxes.map(b => ({...b,inMirror:false})), ...gray.map(b => ({...b,inMirror:true}))];
 }
 
@@ -981,7 +981,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       }
       const neverNamed = firstPoints.flatMap((point, index) => point ? [] : [index + 1]);
       if (neverNamed.length > 0) {
-        throw new Error(tx("{0} 号在每个时刻都被标成了看不见，无法识别。请重新识别，每个人至少点到一次。", neverNamed.join("、")));
+        throw new Error(tx("{0} 号在每个时刻都被标成了看不见，无法识别。请重新识别，每个人至少点到一次。", txList(neverNamed)));
       }
 
       const precheck = identityPrecheck(colourVideo ?? video, expectedPeopleCount, clicks);
@@ -1520,7 +1520,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     return { kind: "done", ...(mirrorOnly ? {removedMarks} : {}), time: at, moved: Math.abs(at - time) > 0.05, keptManual: outcome.keptManual };
   };
 
-  function refreshPrompt(boxes: NativePoseBBox[], gray: NativePoseBBox[], data: VideoDetectionResult, reference?: AnchorNamingState["reference"]) {
+  function refreshPrompt(boxes: NormalizedBox[], gray: NormalizedBox[], data: VideoDetectionResult, reference?: AnchorNamingState["reference"]) {
     const current = namingRef.current!;
     const state = current.state;
     const candidates = decorated(boxes,gray);

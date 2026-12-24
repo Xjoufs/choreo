@@ -27,6 +27,7 @@ import {
 } from "../state/projectSaveService";
 import { tx } from "../i18n/tx";
 import { describeSaveError } from "../text/saveErrorText";
+import { describeShareError } from "../text/shareErrorText";
 
 export type ProjectChangeDecision = "cancel" | "discard" | "save";
 
@@ -285,6 +286,9 @@ export function useProjectFileActions({
 
   const exportProject = useCallback(async () => {
     try {
+      // 网页上 expo-file-system 是空壳，写不出要分享的文件，一定失败：照「这里用不了分享」说，
+      // 不让它抛出一句看不懂的技术报错（盲测 3.28 的弹窗就是这么来的）。
+      if (Platform.OS === "web") throw Object.assign(new Error("Sharing a file is not available on web"), { code: "ERR_UNAVAILABLE" });
       const json = exportProjectJSON(choreography, editorState.current);
       const file = new File(Paths.cache, `${shareFileName(choreography.choreography.title)}.dance`);
       file.create({ overwrite: true });
@@ -299,8 +303,8 @@ export function useProjectFileActions({
         mimeType: "application/json",
         UTI: "com.choreostage.dance",
       });
-    } catch {
-      Alert.alert(tx("错误"), tx("导出失败"));
+    } catch (caught) {
+      Alert.alert(tx("项目副本没有分享出去"), describeShareError(caught));
     }
   }, [choreography, editorState]);
 

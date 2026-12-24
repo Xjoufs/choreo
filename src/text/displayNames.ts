@@ -2,6 +2,7 @@
  * 存进项目里的名字（自动起的「队形 3 · 一排」、默认的「队形 2」）不随界面语言改写：
  * 项目可以在两种语言之间来回打开，重排编号也按中文原样匹配。只在显示的那一刻换成当前语言。
  * 用户自己起的名字不符合这些样子，原样显示。
+ * 自动名里的编号同理，只在显示的那一刻定：按队形现在排第几显示，不照存着的那个数（见 displayFormationName）。
  * 收尾 F5：审查第 2 轮 C1 以前自动起的名字后缀「2-1-2」（存进旧项目的「队形 19 · 2-1-2」）显示时也换成现在的名字
  * 「2-1-2（前后错开）」，中英文都是；存着的名字不改写（改站位时 formationShape.withShapeOfDancers 照旧认作自动名）。
  * 只换自动名（「队形 N · …」「新队形 … · …」及其副本）的后缀，用户自己起的名字不动。
@@ -51,17 +52,24 @@ function currentShapeLabel(shape: string): string {
   return shape === LEGACY_TWO_ONE_TWO_LABEL ? TWO_ONE_TWO_LABEL : shape;
 }
 
-export function displayFormationName(name: string | null | undefined): string {
+/**
+ * position：这个队形在它那一份队形里按时间排第几（从 1 起），就是时间条上方的数字、编辑页的「队形 5 / 8」。
+ * 自动名「队形 N」「队形 N · 形状」里的 N 按 position 显示，不照存着的数：中间插入队形、改时间以后，存着的 N
+ * 不再是它的位置（2026-12-23 盲审：时间条标 6 的那段，卡片和标签还叫「队形 5 · 斜线」）。存着的名字不改写。
+ * 用户自己起的名字、「新队形 0:27」不带位置，原样。哪些名字算自动名只在这里认。
+ * 不给 position（这个名字不在哪一份队形里）或它不是正整数时，照存着的数显示。
+ */
+export function displayFormationName(name: string | null | undefined, position?: number): string {
   const text = name ?? "";
   const en = getTxLocale() === "en";
   const shape = (part: string) => (en ? shapeInEnglish(currentShapeLabel(part)) : currentShapeLabel(part));
   // 副本先认：「队形 3 · 一排 (副本)」的后缀不是「一排 (副本)」（收尾 F5 顺手改：原来英文显示成「Formation 3 · 一排 (副本)」）。
   const copy = /^(.*) \(副本\)$/.exec(text);
-  if (copy) return `${displayFormationName(copy[1])} ${en ? "(copy)" : "(副本)"}`;
+  if (copy) return `${displayFormationName(copy[1], position)} ${en ? "(copy)" : "(副本)"}`;
   const auto = /^队形 (\d+)(?: · (.+))?$/.exec(text);
   if (auto) {
-    if (!auto[2]) return en ? `Formation ${auto[1]}` : text;
-    return `${en ? "Formation" : "队形"} ${auto[1]} · ${shape(auto[2])}`;
+    const head = `${en ? "Formation" : "队形"} ${position !== undefined && Number.isInteger(position) && position > 0 ? position : auto[1]}`;
+    return auto[2] ? `${head} · ${shape(auto[2])}` : head;
   }
   const added = /^新队形 (.+)$/.exec(text);
   if (added) {
@@ -71,6 +79,17 @@ export function displayFormationName(name: string | null | undefined): string {
   if (text === "队形 (已修复)") return "Formation (repaired)";
   if (text === "手工示例队形") return "Sample formation";
   return text;
+}
+
+/**
+ * 手里只有队形和它所在的那一份队形（没有现成的序号）时用：位置按时间先后数，不看数组顺序
+ * （ADD_FORMATION 接在数组末尾，数组顺序不一定是时间顺序）。
+ */
+export function displayFormationNameIn(
+  formation: { name: string; videoTime: number },
+  formations: ReadonlyArray<{ videoTime: number }>,
+): string {
+  return displayFormationName(formation.name, 1 + formations.filter((other) => other.videoTime < formation.videoTime).length);
 }
 
 /** 默认的项目名同理：存的是中文，显示时换。 */
