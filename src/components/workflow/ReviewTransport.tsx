@@ -13,6 +13,11 @@ export interface ReviewTransportProps {
   timeline: TimelineBlock[];
   duration: number;
   canPlay: boolean;
+  /**
+   * 手工 / 示例作品没有视频：不摆一个点不动的播放键和用不上的倍速（三轮盲审都有人以为「这个作品不能播放」）。
+   * 只留时间条；看队形怎么换，由复核页底部的「播放队形」去编排谱。
+   */
+  timelineOnly?: boolean;
   /** 视频走到（或被拖到）另一个队形的时段时通知一次，复核页据此换下面的队形图。 */
   onPlayheadFormation?: (formationId: string) => void;
   /** 读屏的"增加 / 减少"：下一个 / 上一个队形。 */
@@ -24,7 +29,7 @@ export interface ReviewTransportProps {
  * 点一下或拖动就跳过去，漏掉的队形一眼看得出在哪。
  * 整个复核页只有这里和视频标签跟着播放头每秒刷新十次。
  */
-export default function ReviewTransport({ timeline, duration, canPlay, onPlayheadFormation, onStep }: ReviewTransportProps) {
+export default function ReviewTransport({ timeline, duration, canPlay, timelineOnly = false, onPlayheadFormation, onStep }: ReviewTransportProps) {
   const { state: editor, dispatch } = useEditor();
   const time = editor.currentTime;
   const currentId = blockAtTime(timeline, time)?.formationId ?? null;
@@ -42,6 +47,7 @@ export default function ReviewTransport({ timeline, duration, canPlay, onPlayhea
 
   return (
     <View style={styles.row}>
+      {timelineOnly ? null : <>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={editor.isPlaying ? tx("暂停视频") : tx("播放视频")}
@@ -61,6 +67,7 @@ export default function ReviewTransport({ timeline, duration, canPlay, onPlayhea
       >
         <Text style={styles.speedText}>{playbackSpeedText(editor.playbackSpeed)}</Text>
       </Pressable>
+      </>}
       <View style={styles.track}>
         <FormationTrack
           timeline={timeline}
@@ -68,7 +75,7 @@ export default function ReviewTransport({ timeline, duration, canPlay, onPlayhea
           time={time}
           onSeek={(target) => dispatch({ type: "SET_CURRENT_TIME", payload: target })}
           onStep={onStep}
-          label={tx("视频与队形时间条")}
+          label={timelineOnly ? tx("队形时间条") : tx("视频与队形时间条")}
         />
       </View>
     </View>

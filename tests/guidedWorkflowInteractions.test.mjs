@@ -1301,7 +1301,8 @@ test("the review page offers sync playback, the overview and an edit button for 
     onConfirmFormationReview() {}, onConfirmTransitionReview() {}, onRelinkVideo() {},
     onOpenSync: (tab) => calls.push(["sync", tab]), onEditFormation: (id) => calls.push(["edit", id]),
   });
-  find(tree, (n) => n.props?.accessibilityLabel === "跟视频看").props.onPress();
+  // 手工作品没有视频：去编排谱的入口是底部的「播放队形」，不叫「跟视频看」（见下面那条测试）。
+  find(tree, (n) => n.props?.accessibilityLabel === "去编排谱播放队形").props.onPress();
   find(tree, (n) => n.props?.accessibilityLabel === "一览").props.onPress();
   find(tree, (n) => n.props?.accessibilityLabel === "编辑这个队形").props.onPress();
   assert.deepEqual(calls, [["sync", "sync"], ["sync", "overview"], ["edit", "manual-1"]]);
@@ -1443,8 +1444,33 @@ test("the review title numbers an automatic name by the formation's place, so bo
 });
 
 // 2026-11-23 盲审：到最后一个队形时「下一个」消失，「不对」顶到它的位置，连点的最后一下点中「不对」。
+// 2026-12-24：三轮盲审都有人在手工作品上卡住（第一轮 1.20、2.19、5.11、6.8，第二轮 4.24，第三轮 1.22、3.13、4.13）：
+// 从编辑页返回落在给视频用的检查页，播放键是灰的、不说为什么，按钮叫「跟视频看」「视频与识别」，还有问识别结果的「不对」。
+test("a project with no video gets a page without video controls: its way to play is 播放队形", () => {
+  const h = harness(manualProject());
+  const step = h.load("src/components/workflow/ReviewStep.tsx").default;
+  const opened = [];
+  const tree = h.render(step, {
+    pendingApplication: false, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {},
+    onConfirmFormationReview() {}, onConfirmTransitionReview() {}, onRelinkVideo() {}, onRejectFormation() {}, onPrepareVideo() {},
+    onOpenSync: (tab) => opened.push(tab),
+  });
+  const labelled = (label) => find(tree, (n) => n.props?.accessibilityLabel === label);
+  assert.equal(find(tree, (n) => n.type === "ReviewTransport").props.timelineOnly, true, "no dead play button, no speed button");
+  assert.equal(labelled("这个队形不对"), null, "不对 asks about a recognition result; there is none here");
+  assert.equal(labelled("跟视频看"), null);
+  assert.equal(labelled("视频与识别"), null);
+  assert.ok(labelled("导入视频来识别队形"), "the video entry says what it does for this project");
+  assert.equal(labelled("下一个队形"), null);
+  assert.equal(labelled("已经是最后一个队形"), null);
+  labelled("去编排谱播放队形").props.onPress();
+  assert.deepEqual(opened, ["sync"]);
+  assert.equal(h.editor.currentTime, 0, "it plays from the start");
+});
+
 test("on the last formation the next button stays in its place, switched off, so 不对 never slides under the thumb", () => {
-  const base = manualProject();
+  // 有视频的作品（没有视频的作品没有「不对」，见上一条）。
+  const base = { ...manualProject(), videoStatus: "loaded", videoInfo: { uri: "file:///stage.mov", duration: 20 } };
   const state = { ...base, choreography: { ...base.choreography, formations: [...base.choreography.formations, {
     formationId: "manual-2", name: "Second", videoTime: 9, dancers: [{ id: 1, name: "One", x: 60, y: 40 }], isAIGenerated: false, isManuallyEdited: true }] } };
   const h = harness(state);

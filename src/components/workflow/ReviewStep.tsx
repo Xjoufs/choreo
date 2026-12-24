@@ -590,6 +590,9 @@ export default function ReviewStep({
       : previewAnalysis === null ? () => onOpenFormation(selectedFormation.formationId) : undefined
     : undefined;
 
+  // 手工 / 示例作品：这一页的舞台是静止的，看队形怎么换要去编排谱。主按钮就叫「播放队形」，
+  // 不再是一个灰着的播放键加「下一个」（盲审三轮：以为手工作品不能播放）。
+  const playsFormationsOnly = noVideoProject && Boolean(onOpenSync) && formations.length > 0 && previewAnalysis === null;
   const actions = (
         <ReviewActions
           item={selectedItem}
@@ -602,8 +605,10 @@ export default function ReviewStep({
           hasNext={selectedIndex >= 0 && selectedIndex < sequence.length - 1}
           onConfirm={confirmCurrentFormation}
           onNext={() => stepFormation(1)}
-          onWatch={allChecked ? watchFromStart : undefined}
-          onReject={onRejectFormation && selectedFormation
+          onWatch={allChecked || playsFormationsOnly ? watchFromStart : undefined}
+          watchFormationsOnly={playsFormationsOnly}
+          // 「不对」问的是识别结果（重认、换一个队形）；自己手摆的队形没有这回事。
+          onReject={!noVideoProject && onRejectFormation && selectedFormation
             ? () => onRejectFormation(selectedFormation.formationId) : undefined}
           onEdit={editSelected}
           onSnapshot={canSnapshot ? () => onSnapshotFormation?.(showSaved) : undefined}
@@ -651,12 +656,13 @@ export default function ReviewStep({
     <>
           {onOpenSync && formations.length > 0 ? (
             <>
-              <Pressable accessibilityRole="button" accessibilityLabel={tx("跟视频看")}
+              {/* 没有视频的作品不提「跟视频看」：底部主按钮「播放队形」去的是同一页。 */}
+              {noVideoProject ? null : <Pressable accessibilityRole="button" accessibilityLabel={tx("跟视频看")}
                 hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
                 style={({ pressed }) => [styles.chip, pressed && styles.pressed]} onPress={() => onOpenSync("sync")}>
                 <Feather name="play-circle" size={14} color={STUDIO_COLORS.accent} />
                 <Text style={styles.chipText}>{tx("跟视频看")}</Text>
-              </Pressable>
+              </Pressable>}
               <Pressable accessibilityRole="button" accessibilityLabel={tx("一览")}
                 hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
                 style={({ pressed }) => [styles.chip, pressed && styles.pressed]} onPress={() => onOpenSync("overview")}>
@@ -666,11 +672,11 @@ export default function ReviewStep({
             </>
           ) : null}
           {onPrepareVideo ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={tx("视频与识别")}
+            <Pressable accessibilityRole="button" accessibilityLabel={noVideoProject ? tx("导入视频来识别队形") : tx("视频与识别")}
               hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
               style={({ pressed }) => [styles.chip, pressed && styles.pressed]} onPress={onPrepareVideo}>
               <Feather name="film" size={14} color={STUDIO_COLORS.accent} />
-              <Text style={styles.chipText}>{tx("视频与识别")}</Text>
+              <Text style={styles.chipText}>{noVideoProject ? tx("导入视频") : tx("视频与识别")}</Text>
             </Pressable>
           ) : null}
           {coverageInfo ? (
@@ -821,6 +827,7 @@ export default function ReviewStep({
               timeline={timeline}
               duration={duration}
               canPlay={hasPlayableVideo}
+              timelineOnly={noVideoProject}
               onPlayheadFormation={hasPlayableVideo ? followPlayhead : undefined}
               onStep={stepFormation}
             />
@@ -948,6 +955,7 @@ function ReviewActions({
   onConfirm,
   onNext,
   onWatch,
+  watchFormationsOnly = false,
   onReject,
   onEdit,
   onSnapshot,
@@ -965,6 +973,8 @@ function ReviewActions({
   onNext: () => void;
   /** 都确认好了以后的出口：去编排谱从头看。给了它，主按钮的位置就是它。 */
   onWatch?: () => void;
+  /** 没有视频的作品：出口叫「播放队形」，和编排谱上那个播放键同名。 */
+  watchFormationsOnly?: boolean;
   onReject?: () => void;
   onEdit?: () => void;
   onSnapshot?: () => void;
@@ -977,9 +987,11 @@ function ReviewActions({
       label={hasFormations ? tx("在视频此刻加一个队形") : tx("我自己摆队形")}
       text={hasFormations ? tx("加队形") : tx("我自己摆队形")} icon="plus" onPress={onCreate} />
   ) : null;
-  const watchButton = onWatch ? (
+  const watchButton = !onWatch ? null : watchFormationsOnly ? (
+    <ActionButton label={tx("去编排谱播放队形")} text={tx("播放队形")} icon="play" primary onPress={onWatch} />
+  ) : (
     <ActionButton label={tx("从头跟视频看")} text={tx("从头看")} icon="play" primary onPress={onWatch} />
-  ) : null;
+  );
 
   if (item?.type === "transition") {
     return (
