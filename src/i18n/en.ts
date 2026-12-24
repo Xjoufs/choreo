@@ -7,7 +7,6 @@ export const EN: Record<string, string> = {
   "设置": "Settings",
   "返回": "Back",
   "正在加载视频...": "Loading video...",
-  "示例视频": "Mock video",
   "错误": "Error",
   "已导出": "Exported",
   "语言": "Language",

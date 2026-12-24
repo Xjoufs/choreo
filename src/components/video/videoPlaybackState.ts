@@ -23,6 +23,12 @@ export interface PlaybackEventState {
   uri: string | null;
   trackState: TrackState;
   firstFrameRendered: boolean;
+  /**
+   * 这段视频已经出过画面，之后播放器又报了一次「加载中」，还不知道是哪一种：
+   * 同一段视频在缓冲（播完重播、跳到很远的地方），还是真的重新载入（重试）。
+   * 接下来先到 readyToPlay 就是缓冲完了；先到 sourceLoad 就是重新载入，要等新的第一帧。
+   */
+  loadingAfterFrame: boolean;
 }
 
 export type VideoPlaybackEvent =
@@ -47,7 +53,7 @@ export interface PlaybackTransition {
 const NO_VIDEO_TRACK_MESSAGE = txMark("视频文件没有可播放的画面轨道。");
 
 export function createPlaybackEventState(uri: string | null): PlaybackEventState {
-  return { uri, trackState: "pending", firstFrameRendered: false };
+  return { uri, trackState: "pending", firstFrameRendered: false, loadingAfterFrame: false };
 }
 
 export function transitionPlaybackEvent(
@@ -56,19 +62,28 @@ export function transitionPlaybackEvent(
 ): PlaybackTransition {
   switch (event.type) {
     case "loading":
+      // 已经出过画面的同一段视频又报「加载中」：多半是播完重播、跳远了在缓冲。同一段视频不会再来第二次「第一帧」，
+      // 以前这里把「出过画面」清掉，「正在加载视频...」就一直挂着（2026-12-24 盲审第三轮 2.6）。
+      // 画面还在，不对外报加载；记一笔，等下一个事件说明是哪一种。
+      if (state.firstFrameRendered && state.trackState === "present") {
+        return { state: { ...state, loadingAfterFrame: true }, playbackState: null };
+      }
       return {
         state: { ...state, trackState: "pending", firstFrameRendered: false },
         playbackState: { status: "loading" },
       };
     case "error":
       return { state, playbackState: { status: "error", message: event.message } };
-    case "readyToPlay":
-      return { state, playbackState: playbackStateForEventState(state) };
+    case "readyToPlay": {
+      const nextState = state.loadingAfterFrame ? { ...state, loadingAfterFrame: false } : state;
+      return { state: nextState, playbackState: playbackStateForEventState(nextState) };
+    }
     case "firstFrameRender": {
       const nextState = {
         ...state,
         trackState: "present" as const,
         firstFrameRendered: true,
+        loadingAfterFrame: false,
       };
       return { state: nextState, playbackState: playbackStateForEventState(nextState) };
     }
@@ -77,7 +92,10 @@ export function transitionPlaybackEvent(
         return { state, playbackState: null };
       }
       const trackState: TrackState = event.availableVideoTracks.length > 0 ? "present" : "missing";
-      const nextState = { ...state, trackState };
+      // 「加载中」之后来的是 sourceLoad：视频真的重新载入了（重试），旧画面不算数，等新的第一帧。
+      const nextState = state.loadingAfterFrame
+        ? { ...state, trackState, firstFrameRendered: false, loadingAfterFrame: false }
+        : { ...state, trackState };
       return {
         state: nextState,
         playbackState: playbackStateForEventState(nextState),

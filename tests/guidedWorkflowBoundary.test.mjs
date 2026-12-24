@@ -215,7 +215,7 @@ test("mock VideoPanel renders only the approved import prompt", () => {
   assert.equal(flattenRenderedTree(tree).some((item) => item.type === "PlayerControls"), false);
 });
 
-test("real VideoPanel sources retain the chip and controls in every playback state", () => {
+test("real VideoPanel sources keep the controls in every playback state and are never labelled a sample", () => {
   for (const videoStatus of ["loaded", "loading", "error"]) {
     const tree = renderVideoPanel(
       { duration: 120, height: 1080, uri: "file:///clip.mp4", width: 1920 },
@@ -225,7 +225,9 @@ test("real VideoPanel sources retain the chip and controls in every playback sta
 
     // 2026-11-28（设计稿 L-02）：真实视频不再在画面角上显示机器生成的文件名。
     assert.equal(text.includes("clip.mp4"), false);
-    assert.equal(text.includes("示例视频"), videoStatus !== "loaded");
+    // 2026-12-24（盲审第三轮 2.6）：以前真实视频一进入加载或出错，角上就冒出「示例视频」，用户以为视频被换掉了。
+    // 示例作品没有视频，这个标签没有说得对的时候，整个去掉。
+    assert.equal(text.includes("示例视频"), false);
     assert.equal(flattenRenderedTree(tree).some((item) => item.type === "PlayerControls"), true);
   }
 });

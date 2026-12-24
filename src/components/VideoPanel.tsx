@@ -480,18 +480,6 @@ export default function VideoPanel({
           </Pressable>
         )}
 
-        {/* 画面角上的标签只给示例视频用；真实视频不再显示机器生成的文件名（设计稿 L-02）。对准舞者放大时也不显示。 */}
-        {hasRealVideoSource && videoInfo && !hasVideo && !videoZoom && (
-          <View pointerEvents="none" style={styles.videoChip}>
-            <Feather name="video" size={12} color="#54e0d5" />
-            <Text style={styles.videoChipText} numberOfLines={1}>
-              {hasVideo
-                ? videoInfo.uri.split("/").pop() ?? "video.mp4"
-                : tx("示例视频")}
-            </Text>
-          </View>
-        )}
-
         {variant === "full" || videoStatus === "loading" ? statusBanner : null}
       </View>
 
@@ -768,24 +756,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "800",
     backgroundColor: "rgba(0,0,0,0.72)",
-  },
-  videoChip: {
-    position: "absolute",
-    top: 8,
-    right: 8,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    backgroundColor: "rgba(0,0,0,0.6)",
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 6,
-    maxWidth: 160,
-  },
-  videoChipText: {
-    color: "#54e0d5",
-    fontSize: 12,
-    fontWeight: "600",
   },
   errorBanner: {
     position: "absolute",
