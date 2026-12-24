@@ -593,6 +593,33 @@ test("认不出标准队形的站位加人：还有别的队形时照出范围�
   assert.equal(Boolean(byTestId(alone, "formation-refit-bar")), !single, "只有这一个队形、又只有一种摆法：没什么可选，不出条");
 });
 
+// 盲测第 2 轮 3.1：「整支舞都加」把别的队形里原有的人重排了，提示只说「已给 N 个队形加上 X 号」；
+// 当前队形没人动，提示却说「已重新排匀」。
+test("加人的提示照实说：当前队形没人动不说排匀，别的队形里原来的人被挪了要说有几个", () => {
+  const notices = [];
+  const scattered = () => [{ id: 1, name: "1", x: 12, y: 80 }, { id: 2, name: "2", x: 47, y: 21 }, { id: 3, name: "3", x: 88, y: 55 }, { id: 4, name: "4", x: 30, y: 44 }];
+  // 2×2 的方阵：加到 5 人排不成方阵，原来的四个人会被挪开。
+  const square = () => [{ id: 1, name: "1", x: 40, y: 40 }, { id: 2, name: "2", x: 60, y: 40 }, { id: 3, name: "3", x: 40, y: 60 }, { id: 4, name: "4", x: 60, y: 60 }];
+  const h = harness({ workspace: true, dancers: scattered(), onNotice: (text) => notices.push(text), before: (ctx) => {
+    ctx.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "After", 20, square()) });
+    ctx.dispatch({ type: "ADD_FORMATION", payload: formation("f3", "Last", 30, scattered()) });
+  } });
+  const where = (id) => h.state.choreography.formations.find(f => f.formationId === id).dancers.filter(d => d.id !== 5).map(d => `${d.id}:${d.x},${d.y}`).join(" ");
+  const before = { f1: where("f1"), f2: where("f2"), f3: where("f3") };
+  press(h, "舞者"); press(h, "自动加一人");
+  assert.equal(where("f1"), before.f1, "当前队形里原来的四个人没动");
+  assert.equal(notices.at(-1), "已加 5 号，其他人没动。");
+
+  pressId(h, "formation-refit-scope-all");
+  assert.equal(where("f1"), before.f1);
+  assert.notEqual(where("f2"), before.f2, "方阵加到 5 人，原来的人被重排");
+  assert.equal(where("f3"), before.f3, "另一个散开的队形里原来的人没动");
+  assert.equal(notices.at(-1), "已给 3 个队形加上 5 号，其中 1 个队形里原来的人也被挪了位置，可撤销。");
+
+  pressId(h, "formation-refit-scope-this");
+  assert.equal(notices.at(-1), "已加 5 号，其他人没动。");
+});
+
 // 审查 41-1b 建议 4：方向不同但同名的摆法（两种斜线、两种三角形）不能出现两个一样的按钮。
 test("换一种摆法：候选按钮的名字不重复", () => {
   for (const people of [3, 4, 5, 6, 7]) {

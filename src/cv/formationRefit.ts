@@ -53,9 +53,15 @@ export type RefitChange =
   | { kind: "add"; dancer: Pick<FormationDancer, "id" | "name" | "color" | "unidentified"> }
   | { kind: "remove"; ids: ReadonlyArray<number> };
 
+/** 重排前就在场、重排后还在的人里：挪了位置的几个、没动的几个（新加的人、被去掉的人都不算）。 */
+export interface OthersMoved {
+  moved: number;
+  stayed: number;
+}
+
 interface RefitBatchResult {
-  /** 每个被改的队形的新站位（没改的队形不出现）。 */
-  patches: Array<{ formationId: string; dancers: FormationDancer[]; option: RefitOption }>;
+  /** 每个被改的队形的新站位（没改的队形不出现）。others：这个队形里原来的人动没动，提示照它说话。 */
+  patches: Array<{ formationId: string; dancers: FormationDancer[]; option: RefitOption; others: OthersMoved }>;
   /** 因为已满 15 人没加的队形数。 */
   skippedFull: number;
 }
@@ -1037,6 +1043,27 @@ function makeKeepGapOption(kept: ReadonlyArray<FormationDancer>): RefitOption {
   };
 }
 
+/**
+ * 一次重排把原来的人挪了几个（按编号对前后两份站位）。
+ * 盲测 3.1：「整支舞都加」重排了别的队形里原有的人，提示只说「已加上」；当前队形没人动，却说「已重新排匀」。
+ * 位移不超过 SAME_POS_EPS 算没动，和「两个候选是不是同一种摆法」同一个门槛（取整带来的零头不算挪动）。
+ */
+export function countOthersMoved(
+  before: ReadonlyArray<Pick<FormationDancer, "id" | "x" | "y">>,
+  after: ReadonlyArray<Pick<FormationDancer, "id" | "x" | "y">>,
+): OthersMoved {
+  const was = new Map(before.map((dancer) => [dancer.id, dancer]));
+  let moved = 0;
+  let stayed = 0;
+  for (const dancer of after) {
+    const from = was.get(dancer.id);
+    if (!from) continue;
+    if (Math.hypot(dancer.x - from.x, dancer.y - from.y) > SAME_POS_EPS) moved += 1;
+    else stayed += 1;
+  }
+  return { moved, stayed };
+}
+
 /** 坐标不是有限数（读坏的数据）时三个入口都不算：配对算法遇到 NaN 会跳不出循环（审查 41-1b 建议 6）。 */
 function hasFinitePositions(dancers: ReadonlyArray<Pick<FormationDancer, "x" | "y">>): boolean {
   return dancers.every((d) => Number.isFinite(d.x) && Number.isFinite(d.y));
@@ -1393,6 +1420,8 @@ export function refitAcrossFormations(
         formationId: formation.formationId,
         dancers: picked.dancers,
         option: picked,
+        // 和改过占位编号的那份比：旧档里借用同一个正编号的"?"位不会被当成新加的这个人。
+        others: countOthersMoved(dancers, picked.dancers),
       });
     } else {
       const ids = formation.formationId === formationId ? change.ids : change.ids.filter(id =>
@@ -1407,6 +1436,7 @@ export function refitAcrossFormations(
         formationId: formation.formationId,
         dancers: picked.dancers,
         option: picked,
+        others: countOthersMoved(formation.dancers, picked.dancers),
       });
     }
   }

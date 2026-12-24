@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  countOthersMoved,
   rearrangeOptions,
   refitAcrossFormations,
   refitAfterAdd,
@@ -974,4 +975,45 @@ test("审查 2-C2：别的形状不受影响——没有姊妹变体的不留名
   const fromSix = refitAfterRemove(sixGrid, [middleId]);
   assert.ok(fromSix[0].templateId?.startsWith("rows-2-1-2-"));
   assert.equal(fromSix[0].variant, templateVariantLabel(fromSix[0].templateId!));
+});
+
+// 盲测第 2 轮 3.1：「整支舞都加」把别的队形里原有的人重排了，提示只说「已给 7 个队形加上 7 号」；
+// 当前队形没人动，提示却说「已重新排匀」。提示要照前后站位说话，数在这里数。
+test("盲测 3.1：重排前后原来的人挪了几个——新加的、去掉的不算，取整的零头不算", () => {
+  const before = makeDancers([{ x: 20, y: 50 }, { x: 40, y: 50 }, { x: 60, y: 50 }]);
+  const same = before.map((d) => ({ ...d }));
+  assert.deepEqual(countOthersMoved(before, [...same, { id: 9, x: 80, y: 50 }]), { moved: 0, stayed: 3 }, "只多了一个人");
+  assert.deepEqual(countOthersMoved(before, same.slice(0, 2)), { moved: 0, stayed: 2 }, "只少了一个人");
+  assert.deepEqual(countOthersMoved(before, same.map((d) => (d.id === 2 ? { ...d, x: 45 } : d))), { moved: 1, stayed: 2 });
+  assert.deepEqual(countOthersMoved(before, same.map((d) => ({ ...d, x: d.x + 0.004, y: d.y - 0.004 }))), { moved: 0, stayed: 3 }, "取整的零头不算挪动");
+  assert.deepEqual(countOthersMoved([], [{ id: 1, x: 50, y: 50 }]), { moved: 0, stayed: 0 }, "空队形里放第一个人");
+});
+
+test("盲测 3.1：refitAcrossFormations 逐个队形报出原来的人动没动", () => {
+  const mk = (id: string, videoTime: number, dancers: FormationDancer[]): Formation => ({
+    formationId: id, name: id, videoTime, dancers, isAIGenerated: false, isManuallyEdited: true,
+  });
+  // 当前队形：一排等距的四个人，认不出标准队形时新人接在边上，原来的人不动。
+  const loose = mk("here", 10, makeDancers([{ x: 12, y: 80 }, { x: 47, y: 21 }, { x: 88, y: 55 }, { x: 30, y: 44 }]));
+  // 别的队形：方阵 3×2，加第 7 个人后换成别的排法，原来的人被挪开。
+  const grid = mk("grid", 20, makeTemplateDancers("grid-2x3", 6));
+  const added = { id: 7, name: "7号" };
+  const all = refitAcrossFormations([loose, grid], "here", "all", { kind: "add", dancer: added });
+  assert.deepEqual(all.patches.map((p) => p.formationId), ["here", "grid"]);
+  for (const patch of all.patches) {
+    const source = patch.formationId === "here" ? loose : grid;
+    const byId = new Map(source.dancers.map((d) => [d.id, d]));
+    const moved = patch.dancers.filter((d) => byId.has(d.id) && Math.hypot(d.x - byId.get(d.id)!.x, d.y - byId.get(d.id)!.y) > 0.25).length;
+    assert.deepEqual(patch.others, { moved, stayed: source.dancers.length - moved }, patch.formationId);
+  }
+  assert.equal(all.patches[0].others.moved, 0, "当前队形里没人动");
+  assert.ok(all.patches[1].others.moved > 0, "方阵里原来的人被挪了");
+
+  // 减人同理：留着空位没人动；默认收拢时同排剩下的人被挪。
+  const row = mk("row", 30, makeTemplateDancers("row-5", 5));
+  const keep = refitAcrossFormations([row], "row", "this", { kind: "remove", ids: [3] }, "keep-gap");
+  assert.deepEqual(keep.patches[0].others, { moved: 0, stayed: 4 });
+  const close = refitAcrossFormations([row], "row", "this", { kind: "remove", ids: [3] });
+  assert.ok(close.patches[0].others.moved > 0);
+  assert.equal(close.patches[0].others.moved + close.patches[0].others.stayed, 4);
 });
