@@ -1892,6 +1892,25 @@ test("save-this-moment on a moment that already has a formation asks to replace 
   assert.equal(h.state.choreography.formations, before);
 });
 
+// 2026-12-23 盲审 2.4：给 1 号起名「欧阳娜娜小美」以后，在两个队形之间点「存此刻」，
+// 新队形里 1 号圆点下面没有名字（标准队形、原始站位、编辑页都没有），别的队形里都有。
+test("save-this-moment in a gap: the new formation's dancers keep the names and colours the user gave them", () => {
+  const { h, saveThisMoment } = appliedReview();
+  h.dispatch({ type: "RENAME_DANCER", payload: { dancerId: 1, name: "欧阳娜娜小美" } });
+  h.dispatch({ type: "SET_DANCER_COLOR", payload: { dancerId: 2, color: "#EB5757" } });
+  const others = h.state.choreography.formations[0].dancers.filter((dancer) => dancer.id > 2).map((dancer) => [dancer.id, dancer.name, dancer.color]);
+  saveThisMoment(8.2);
+  assert.equal(h.state.choreography.formations.length, 3);
+  const added = h.state.choreography.formations[1];
+  assert.equal(added.videoTime, 8);
+  for (const [view, dancers] of [["标准队形", added.dancers], ["原始站位", added.rawDancers ?? added.dancers]]) {
+    assert.equal(dancers.find((dancer) => dancer.id === 1).name, "欧阳娜娜小美", `${view}：名字跟着人走`);
+    assert.equal(dancers.find((dancer) => dancer.id === 2).color, "#EB5757", `${view}：颜色跟着人走`);
+  }
+  assert.deepEqual(added.dancers.filter((dancer) => dancer.id > 2).map((dancer) => [dancer.id, dancer.name, dancer.color]), others,
+    "没改过的人和别的队形里一样");
+});
+
 test("save-this-moment in a preview replaces the preview's formation and leaves the work alone", () => {
   const h = harness({ ...manualProject(), videoStatus: "loaded", videoInfo: { uri: "file:///dance.mov", duration: 16, width: 1920, height: 1080 } }, { platform: "ios" });
   const run = fivePeopleRun(h);

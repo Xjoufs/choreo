@@ -856,8 +856,8 @@ export function withMomentInserted(run: AutoFormationAnalysisRun, snapshot: Mome
  * 这一刻已经属于某个队形：这时不能再新建（会和它撞在同一时刻），改成用这一刻的站位替换它。
  * - insert：这一刻还不属于任何队形，新建一个（formation 之外带上它的站定段，预览里要一起插）。
  * - replace：这一刻落在 target 的站定段里（前后各宽 0.5 秒），或离 target 的时刻不到 minGap 秒。
- *   dancers 是替换后的舞者：位置取这一刻识别到的，名字、颜色沿用 target 里同号的人；
- *   这一刻没有的人（手动加的）留在原位。
+ *   dancers 是替换后的舞者：位置取这一刻识别到的；这一刻没有的人（手动加的）留在原位。
+ * 两种情形里，舞者的名字、颜色都按编号沿用作品里已有的（withDancerLooks；替换时 target 里的优先）。
  * 这一刻有人没认出来时仍然存不了（not-everyone-visible）。
  */
 export type MomentSave =
@@ -876,20 +876,15 @@ export function planMomentSave(
   const target = formationOwningMoment(formations, run.segments, time, minGap);
   const made = formationFromMoment(run, calibration, time);
   if ("failure" in made) return made;
+  // 这一刻识别出来的人只有编号。名字和颜色跟人走，新建和替换都按编号从作品里带上，先看被替换的那个队形；
+  // 以前只有替换带，新建的队形里用户起的名字就没了（2026-12-23 盲审 2.4）。
+  const formation = withDancerLooks([made.formation], target ? [target, ...formations] : formations)[0];
   if (!target) {
     // 这一刻在一个已经删掉的队形的站定段里：没有队形会被撞上，照常新建。
-    return { kind: "insert", ...made };
+    return { kind: "insert", ...made, formation };
   }
-  const previous = new Map(target.dancers.map((dancer) => [dancer.id, dancer]));
-  const fresh = new Set(made.formation.dancers.map((dancer) => dancer.id));
-  const dancers = [
-    ...made.formation.dancers.map((dancer) => {
-      const before = previous.get(dancer.id);
-      return before && !before.unidentified && !dancer.unidentified ? { ...dancer, name: before.name, ...(before.color ? { color: before.color } : {}) } : dancer;
-    }),
-    ...target.dancers.filter((dancer) => !fresh.has(dancer.id)),
-  ];
-  return { kind: "replace", target, dancers };
+  const fresh = new Set(formation.dancers.map((dancer) => dancer.id));
+  return { kind: "replace", target, dancers: [...formation.dancers, ...target.dancers.filter((dancer) => !fresh.has(dancer.id))] };
 }
 
 /** time 属于哪个队形：先看识别出来的站定段（前后各宽 0.5 秒），再看离哪个队形的时刻不到 minGap 秒；都不是时 null。 */
