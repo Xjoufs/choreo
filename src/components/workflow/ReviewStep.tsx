@@ -627,7 +627,7 @@ export default function ReviewStep({
           {selectedFormation ? (
             <View style={styles.caption}>
               <Text numberOfLines={1} style={styles.captionName}>
-                {selectedIndex + 1}/{sequence.length} · {displayFormationName(selectedFormation.name)}
+                {selectedIndex + 1}/{sequence.length} · {displayFormationName(selectedFormation.name, selectedIndex + 1)}
               </Text>
               {selectedFormation.dancers.some((dancer) => dancer.depthUncertain) ? (
                 <Text numberOfLines={1} style={styles.captionLegend}>{tx("橙色虚线圈＝前后位置没把握")}</Text>

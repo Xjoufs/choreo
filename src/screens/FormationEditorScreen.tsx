@@ -13,11 +13,12 @@ import { useScreenLayout } from "../hooks/useScreenLayout";
 import { phoneEditorVideoHeights } from "../utils/screenLayout";
 import { hasWatchableVideo, planAddedFormation } from "../utils/addFormation";
 import { clockLabel, roundToHundredths as round2 } from "../utils/formatTime";
+import { formationHistoryStep } from "../state/formationEditHistory";
 import { useChoreography } from "../state/useChoreography";
 import { useEditorDispatch, useEditorStateRef } from "../state/useEditor";
 import type { Formation } from "../types/formation";
 import { tx } from "../i18n/tx";
-import { displayFormationName, displayProjectTitle } from "../text/displayNames";
+import { displayFormationName, displayFormationNameIn, displayProjectTitle } from "../text/displayNames";
 
 interface Notice { id: number; text: string; /** 这条提示对应的那一步编辑完成后的历史深度；还停在这里时才给“撤销”。 */ undoDepth?: number }
 
@@ -203,7 +204,7 @@ export default function FormationEditorScreen() {
     }
     if (plan.kind === "clash") {
       if (!videoExpanded) { session.videoCollapsed = false; setVideoExpanded(true); }
-      setTimeError(tx("视频现在停在 {0}，这个时刻已经有队形“{1}”了。请把视频拖到要补队形的时刻，再点“添加”。", clockLabel(plan.time), displayFormationName(plan.clash.name)));
+      setTimeError(tx("视频现在停在 {0}，这个时刻已经有队形“{1}”了。请把视频拖到要补队形的时刻，再点“添加”。", clockLabel(plan.time), displayFormationName(plan.clash.name, formations.indexOf(plan.clash) + 1)));
       return;
     }
     if (plan.kind === "at-end") {
@@ -213,7 +214,7 @@ export default function FormationEditorScreen() {
     dispatch({ type: plan.placement === "insert" ? "INSERT_FORMATION" : "ADD_FORMATION", payload: plan.formation });
     if (plan.placement === "insert") {
       setTimeError("");
-      showNotice(tx("已在 {0} 添加队形，站位复制自“{1}”", clockLabel(plan.formation.videoTime), displayFormationName(currentFormation.name)));
+      showNotice(tx("已在 {0} 添加队形，站位复制自“{1}”", clockLabel(plan.formation.videoTime), displayFormationName(currentFormation.name, currentIndex + 1)));
     }
     navigateToFormation(plan.formation);
   };
@@ -262,10 +263,10 @@ export default function FormationEditorScreen() {
     const remove = () => {
       editorDispatch({ type: "SET_PLAYING", payload: false });
       dispatch({ type: "DELETE_FORMATION", payload: target.formationId });
-      showNotice(tx("已删除“{0}”", displayFormationName(target.name)), historyDepth + 1);
+      showNotice(tx("已删除“{0}”", displayFormationName(target.name, currentIndex + 1)), historyDepth + 1);
       navigateToFormation(neighbour);
     };
-    const message = tx("删除“{0}”（{1}，{2} 人）？删除后可以撤销。", displayFormationName(target.name), clockLabel(target.videoTime), target.dancers.length);
+    const message = tx("删除“{0}”（{1}，{2} 人）？删除后可以撤销。", displayFormationName(target.name, currentIndex + 1), clockLabel(target.videoTime), target.dancers.length);
     if (Platform.OS === "web") { if (window.confirm(message)) remove(); }
     else Alert.alert(tx("删除这个队形"), message, [{ text: tx("取消"), style: "cancel" }, { text: tx("删除"), style: "destructive", onPress: remove }]);
   };
@@ -276,14 +277,25 @@ export default function FormationEditorScreen() {
     if (!snapshot) return;
     editorDispatch({ type: "SET_PLAYING", payload: false });
     dispatch({ type: direction === "undo" ? "UNDO_FORMATION_EDIT" : "REDO_FORMATION_EDIT" });
-    const restoredId = snapshot.selectedFormationId ?? snapshot.formations[0]?.formationId;
-    const restoredFormation = snapshot.formations.find(item => item.formationId === restoredId);
-    if (restoredFormation) {
-      synchronizedFormationId.current = restoredFormation.formationId;
-      editorDispatch({ type: "SET_CURRENT_TIME", payload: restoredFormation.videoTime });
+    const { removed, restored, landing } = formationHistoryStep(direction, formations, snapshot, formationId);
+    // 这一步让队形没了或回来了，要说出是哪个：不说的话用户只看到舞台变了，以为是眼前的队形被改坏了（2026-12-23 盲审 3.3）。
+    if (removed.length + restored.length > 0) {
+      const undo = direction === "undo";
+      const name = restored.length ? displayFormationNameIn(restored[0], snapshot.formations) : displayFormationNameIn(removed[0], formations);
+      const text = removed.length + restored.length > 1
+        ? (undo ? tx("已撤销，队形少了 {0} 个，多了 {1} 个", removed.length, restored.length) : tx("已重做，队形少了 {0} 个，多了 {1} 个", removed.length, restored.length))
+        : restored.length
+          ? (undo ? tx("已撤销，“{0}”回来了", name) : tx("已重做，“{0}”回来了", name))
+          : (undo ? tx("已撤销，“{0}”删掉了", name) : tx("已重做，“{0}”删掉了", name));
+      // 重做出来的可以在横幅上直接撤销；撤销出来的不带这个按钮，再点一次撤销撤的是更早的一步。
+      showNotice(text, undo ? undefined : historyDepth + 1);
     }
-    if (!restoredId) router.dismissTo("/editor");
-    else openFormationRoute(restoredId);
+    if (!landing) { router.dismissTo("/editor"); return; }
+    synchronizedFormationId.current = landing.formationId;
+    editorDispatch({ type: "SET_CURRENT_TIME", payload: landing.videoTime });
+    // reducer 把「选中的队形」恢复成了快照里记的那个；停的不是它时当场改过来，否则舞台先被卸掉，等下一轮同步才装回来。
+    if (landing.formationId !== snapshot.selectedFormationId) dispatch({ type: "SET_SELECTED_FORMATION_ID", payload: landing.formationId });
+    openFormationRoute(landing.formationId);
   };
 
   if (!currentFormation) return <SafeAreaView style={styles.root}>
@@ -295,9 +307,9 @@ export default function FormationEditorScreen() {
   // 横屏大屏：左卡片（这个队形 + 视频 + 全部队形）| 舞台画布 | 工具竖栏。其余（手机、竖着的 iPad）上下排，和以前一样。
   const side = layout.sideBySide;
   const formationStrip = side ? null : <ScrollView ref={stripRef} horizontal showsHorizontalScrollIndicator={false} style={styles.strip} contentContainerStyle={styles.stripContent}>
-    {formations.map((formation, index) => <Pressable key={formation.formationId} accessibilityRole="button" accessibilityLabel={tx("切换到队形 {0}：{1}", index + 1, displayFormationName(formation.name))} accessibilityState={{ selected: formation.formationId === formationId }}
+    {formations.map((formation, index) => <Pressable key={formation.formationId} accessibilityRole="button" accessibilityLabel={tx("切换到队形 {0}：{1}", index + 1, displayFormationName(formation.name, index + 1))} accessibilityState={{ selected: formation.formationId === formationId }}
       onPress={() => navigateToFormation(formation)} style={[styles.pill, formation.formationId === formationId && styles.pillSelected]}>
-      <Text numberOfLines={1} style={[styles.pillText, formation.formationId === formationId && styles.pillTextSelected]}>{displayFormationName(formation.name) || tx("队形 {0}", index + 1)}</Text>
+      <Text numberOfLines={1} style={[styles.pillText, formation.formationId === formationId && styles.pillTextSelected]}>{displayFormationName(formation.name, index + 1) || tx("队形 {0}", index + 1)}</Text>
     </Pressable>)}
   </ScrollView>;
   const formationList = side ? <View testID="formation-side-list" style={styles.list}>
@@ -305,10 +317,10 @@ export default function FormationEditorScreen() {
     <ScrollView ref={listRef} showsVerticalScrollIndicator={false} style={styles.listScroll} contentContainerStyle={styles.listContent}>
       {formations.map((formation, index) => {
         const selected = formation.formationId === formationId;
-        return <Pressable key={formation.formationId} accessibilityRole="button" accessibilityLabel={tx("切换到队形 {0}：{1}", index + 1, displayFormationName(formation.name))} accessibilityState={{ selected }}
+        return <Pressable key={formation.formationId} accessibilityRole="button" accessibilityLabel={tx("切换到队形 {0}：{1}", index + 1, displayFormationName(formation.name, index + 1))} accessibilityState={{ selected }}
           onPress={() => navigateToFormation(formation)} style={({ pressed }) => [styles.listRow, selected && styles.listRowSelected, pressed && styles.pressed]}>
           <Text style={[styles.listIndex, selected && styles.listTextSelected]}>{index + 1}</Text>
-          <Text numberOfLines={1} style={[styles.listName, selected && styles.listTextSelected]}>{displayFormationName(formation.name) || tx("队形 {0}", index + 1)}</Text>
+          <Text numberOfLines={1} style={[styles.listName, selected && styles.listTextSelected]}>{displayFormationName(formation.name, index + 1) || tx("队形 {0}", index + 1)}</Text>
           {formation.needsReview ? <View accessibilityLabel={tx("待确认")} style={styles.listPending} /> : null}
           <Text style={[styles.listTime, selected && styles.listTextSelected]}>{clockLabel(formation.videoTime)}</Text>
         </Pressable>;
@@ -359,7 +371,7 @@ export default function FormationEditorScreen() {
     <View style={styles.header}>
       <Pressable accessibilityRole="button" accessibilityLabel={tx("返回")} style={styles.button} onPress={goBack}><Feather name="arrow-left" size={25} color="white" /></Pressable>
       <View style={styles.titleBlock}>
-        <Text accessibilityRole="header" numberOfLines={1} style={[styles.title, styles.titleCompact]}>{displayProjectTitle(choreo.choreography.title) || displayFormationName(currentFormation.name)}</Text>
+        <Text accessibilityRole="header" numberOfLines={1} style={[styles.title, styles.titleCompact]}>{displayProjectTitle(choreo.choreography.title) || displayFormationName(currentFormation.name, currentIndex + 1)}</Text>
         {projectActions.saveStatus === "error"
           ? <Pressable accessibilityRole="button" accessibilityLabel={tx("未能保存到本机，点此重试")} hitSlop={8} onPress={() => void projectActions.save()}>
             <Text accessibilityLiveRegion="polite" style={[styles.saveStatus, styles.saveError]}>{tx("未能保存 · 点此重试")}</Text>
@@ -386,9 +398,9 @@ export default function FormationEditorScreen() {
               <Pressable accessibilityRole="button" accessibilityLabel={tx("保存队形名称")} onPress={saveFormationName} style={({ pressed }) => [styles.applyButton, pressed && styles.pressed]}><Text style={styles.applyText}>{tx("保存")}</Text></Pressable>
               <Pressable accessibilityRole="button" accessibilityLabel={tx("取消修改队形名称")} onPressIn={() => { cancelNameRef.current = true; }} onPress={() => { cancelNameRef.current = false; setNameDraft(null); }} style={styles.button}><Feather name="x" size={20} color={STUDIO_COLORS.muted} /></Pressable>
             </> : <>
-              <Pressable accessibilityRole="button" accessibilityLabel={tx("修改队形名称")} accessibilityHint={tx("当前名称：{0}", displayFormationName(currentFormation.name))}
+              <Pressable accessibilityRole="button" accessibilityLabel={tx("修改队形名称")} accessibilityHint={tx("当前名称：{0}", displayFormationName(currentFormation.name, currentIndex + 1))}
                 onPress={() => setNameDraft({ formationId: currentFormation.formationId, text: currentFormation.name })} style={({ pressed }) => [styles.nameButton, pressed && styles.pressed]}>
-                <Text numberOfLines={1} style={styles.nameText}>{displayFormationName(currentFormation.name) || tx("队形 {0}", currentIndex + 1)}</Text>
+                <Text numberOfLines={1} style={styles.nameText}>{displayFormationName(currentFormation.name, currentIndex + 1) || tx("队形 {0}", currentIndex + 1)}</Text>
                 <Feather name="edit-2" size={14} color={STUDIO_COLORS.muted} />
               </Pressable>
               <Pressable accessibilityRole="button" accessibilityLabel={tx("添加队形")}

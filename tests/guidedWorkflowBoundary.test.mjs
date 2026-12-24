@@ -663,7 +663,9 @@ test("formation screen gates both history availability and dispatch by route own
   assert.match(editor, /onUndo \? canUndo : editor\.canUndoHere/);
   assert.match(editor, /onRedo \? canRedo : editor\.canRedoHere/);
   const screen = read("src/screens/FormationEditorScreen.tsx");
-  assert.match(screen, /const restoredId = snapshot\.selectedFormationId/);
+  // 撤销 / 重做后停在哪由 formationHistoryStep 定：撤销回到做那一步时所在的队形，重做不看快照里记的选中（2026-12-23 盲审 3.3）。
+  assert.match(screen, /formationHistoryStep\(direction, formations, snapshot, formationId\)/);
+  assert.match(read("src/state/formationEditHistory.ts"), /direction === "undo"\s+\? find\(after, snapshot\.selectedFormationId\)\s+: restored\.length === 1/);
   assert.match(screen, /onUndo=\{\(\) => restoreHistory\("undo"\)\}/);
   assert.match(editor, /disabled=\{!enabled\} onPress=\{\(\) => \{ if \(enabled\)/);
 });

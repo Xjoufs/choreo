@@ -832,6 +832,39 @@ test("save-this-moment at a hand-added formation's time (no recognised hold) rep
   assert.equal(plan.dancers.length, 5);
 });
 
+// 2026-12-23 盲审 2.4：改过名字的舞者，在「存此刻」新建的队形里名字没了。名字和颜色是跟人走的，新建和替换按同一条带。
+test("save-this-moment in a gap gives the new formation each dancer's name and colour from the piece", () => {
+  const run = rowThenMoveThenTwoOneTwo();
+  const named = run.formations.map((formation) => ({
+    ...formation,
+    dancers: formation.dancers.map((dancer) => dancer.id === 1 ? { ...dancer, name: "欧阳娜娜小美", color: "#EB5757" } : dancer),
+  }));
+  const plan = planMomentSave(run, named, null, 8.2, 0.5);
+  assert.ok("kind" in plan && plan.kind === "insert");
+  if (!("kind" in plan) || plan.kind !== "insert") return;
+  for (const dancers of [plan.formation.dancers, plan.formation.rawDancers ?? []]) {
+    for (const dancer of dancers.filter((item) => item.id === 1)) {
+      assert.equal(dancer.name, "欧阳娜娜小美");
+      assert.equal(dancer.color, "#EB5757");
+    }
+  }
+  const untouched = named[0].dancers.find((dancer) => dancer.id === 3)!;
+  const fresh = plan.formation.dancers.find((dancer) => dancer.id === 3)!;
+  assert.deepEqual([fresh.name, fresh.color], [untouched.name, untouched.color], "a dancer nobody renamed looks as in the other formations");
+  // 预览里插入用的是同一个 plan，名字一起进去。
+  const inserted = withMomentInserted({ ...run, formations: named }, plan).run.formations[1];
+  assert.equal(inserted.dancers.find((dancer) => dancer.id === 1)!.name, "欧阳娜娜小美");
+
+  // 替换：被替换的那个队形里的名字优先（弹窗写着「名字和颜色不变」），它没有的人按作品里别的队形带。
+  const target = { ...named[0], dancers: named[0].dancers.filter((dancer) => dancer.id !== 1).map((dancer) => dancer.id === 2 ? { ...dancer, name: "小雨" } : dancer) };
+  const elsewhere = { ...named[1], dancers: named[1].dancers.map((dancer) => dancer.id === 2 ? { ...dancer, name: "别处的名字" } : dancer) };
+  const replace = planMomentSave(run, [target, elsewhere], null, 3, 0.5);
+  assert.ok("kind" in replace && replace.kind === "replace");
+  if (!("kind" in replace) || replace.kind !== "replace") return;
+  assert.equal(replace.dancers.find((dancer) => dancer.id === 2)!.name, "小雨");
+  assert.equal(replace.dancers.find((dancer) => dancer.id === 1)!.name, "欧阳娜娜小美");
+});
+
 test("save-this-moment in a gap still inserts a new formation; an unrecognised moment still refuses with a reason", () => {
   const run = rowThenMoveThenTwoOneTwo();
   const plan = planMomentSave(run, run.formations, null, 8.2, 0.5);
