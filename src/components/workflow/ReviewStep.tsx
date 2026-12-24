@@ -33,6 +33,12 @@ import { hapticSelect, hapticSuccess } from "../motion/haptics";
 import IconButton from "../ui/IconButton";
 
 export interface ReviewStepProps {
+  /**
+   * 这一页正被别的页盖着（打开作品直接进了编排谱、刚识别完进了编排谱）。
+   * 盖着时不替用户选队形、不动播放时间；露出来时再选第一个待确认的。
+   * 以前它在底下把时间拨到第一个待确认的队形，编排谱一打开就不在开头，「一起播放」从 0:08 放起。
+   */
+  inBackground?: boolean;
   pendingApplication: boolean;
   onSelectReviewSource?: (source: "current" | "preview") => void;
   analysisError?: string | null;
@@ -208,6 +214,7 @@ export default function ReviewStep({
   onUndoSwap,
   canUndoSwap,
   onOpenSync,
+  inBackground = false,
   onEditFormation,
   onRejectFormation,
   onOpenFormation,
@@ -317,6 +324,8 @@ export default function ReviewStep({
     if (sequence.length === 0) return;
     const current = selectedItemId ? sequence.find((item) => item.id === selectedItemId) : undefined;
     if (current) { lastSelectedTime.current = current.time; return; }
+    // 盖在别的页下面、还没选过：先不选（画面上显示的已经是会被选中的那个），等露出来再选、再拨时间。
+    if (inBackground && selectedItemId === null) return;
     // 停着的队形不在了（被删掉、换了识别结果）：停到时间上最近的那个，不跳回开头、视频也不跳走。
     // 只有还没选过任何队形时，才从第一个待确认的开始。
     const from = selectedItemId !== null ? lastSelectedTime.current : null;
@@ -324,7 +333,7 @@ export default function ReviewStep({
       ? sequence.reduce((best, item) => Math.abs(item.time - from) < Math.abs(best.time - from) ? item : best)
       : sequence.find((item) => item.id === preferredItemId) ?? sequence[0];
     selectItem(initialItem);
-  }, [preferredItemId, selectItem, selectedItemId, sequence]);
+  }, [inBackground, preferredItemId, selectItem, selectedItemId, sequence]);
 
   // 从编辑页回来：编辑页里最后停在哪个队形，这里就显示哪个。没有视频的项目没有播放头带着队形图走，
   // 以前回来后时间条停在刚编辑的队形上，标题和队形图却还是进编辑页之前的那个。
@@ -858,7 +867,9 @@ export default function ReviewStep({
       </View>
   );
   return (
-    <View style={styles.root} onLayout={handleAreaLayout}>
+    // 还没量到这块区域多大时先不显示：以前第一帧按「不知道多大」排一遍（大标题、头像横排一行），
+    // 量到之后整页跳成手机或左右两栏的排法，每次进来都闪一下（2026-12-24 盲审第二轮）。
+    <View style={[styles.root, area.width === 0 && area.height === 0 && styles.unmeasured]} onLayout={handleAreaLayout}>
       {/* 一直是同一个 ScrollView，放得下时不滚、内容正好一屏；放不下（矮屏、Duo 合上）才能滚。
           折叠屏开合、旋转时不换外层节点，视频不重新载入。 */}
       <ScrollView scrollEnabled={tight} bounces={tight} contentContainerStyle={tight ? styles.tightContent : styles.fillContent}>{body}</ScrollView>
@@ -993,6 +1004,7 @@ function formationForItem(
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
+  unmeasured: { opacity: 0 },
   column: { flex: 1, width: "100%", maxWidth: 960, alignSelf: "center", gap: STUDIO_SPACE.xs, paddingBottom: STUDIO_SPACE.xs },
   columnWide: { maxWidth: WIDE_MAX_WIDTH },
   split: { flex: 1, minHeight: 0, gap: STUDIO_SPACE.xs },

@@ -606,7 +606,8 @@ export default function FormationSyncScreen() {
             </View>
           ) : null}
           {timeline.length === 0 ? <Text style={styles.note}>{tx("还没有队形。先在上一页识别或自己摆。")}</Text> : null}
-          <ScrollView style={styles.gridScroll} contentContainerStyle={styles.grid}
+          {/* 还没量到这块多宽时先不显示：以前第一帧按没量过的大小排成 3 列大卡，下一帧整页重排，每次进来都闪一下。 */}
+          <ScrollView style={styles.gridScroll} contentContainerStyle={[styles.grid, gridBox.width === 0 && styles.gridUnmeasured]}
             onLayout={(event) => setGridBox({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })}>
             {cardWidth > 0 || gridBox.width === 0 ? timeline.map((block, index) => (
               <Pressable key={block.formationId} accessibilityRole="button"
@@ -822,6 +823,7 @@ const styles = StyleSheet.create({
   transportText: { color: STUDIO_COLORS.text, fontSize: 14, fontWeight: "800" },
   note: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, lineHeight: 16 },
   sectionTitle: { color: STUDIO_COLORS.text, fontSize: 16, fontWeight: "800" },
+  gridUnmeasured: { opacity: 0 },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: OVERVIEW_CARD_GAP },
   // 卡片 = 正方形小图 + 两行字（两行各 13 高，加上下留白一共 OVERVIEW_CARD_EXTRA）；列数按屏幕放得下来定。
   card: {

@@ -53,6 +53,34 @@ test('a late video pick cannot relink a different project', async () => {
   assert.equal(h.state.videoInfo.uri, 'file:///new.mp4');
 });
 
+// 走查 H-4：编排谱一打开白线就在第一个待确认的队形上（0:08），「一起播放」不从头放。
+// 原因是垫在下面的检查页一挂上就拨时间；现在盖着的时候它不动时间，刚识别完的编排谱从头看起。
+test('the review page under an automatically opened score stays quiet, and a freshly recognised score starts at 0:00', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const waiting = { formationId: 'f1', name: 'One', videoTime: 8, needsReview: true, dancers: [{ id: 1, name: '1', x: 50, y: 50 }], isAIGenerated: true, isManuallyEdited: false };
+  const score = { pathname: '/formation-sync', params: { tab: 'overview', entry: 'auto' } };
+
+  const opened = harness(undefined, { editor: { currentTime: 30 } });
+  opened.dispatch({ type: 'ADD_FORMATION', payload: waiting });
+  opened.load('src/state/pendingFormationOpen.ts').setPendingWizardAction('open-score');
+  const screen = opened.load('src/screens/GuidedProjectEditor.tsx').default;
+  opened.render(screen);
+  assert.deepEqual(opened.routes.at(-1), score);
+  t.mock.timers.tick(500);
+  // 测试里的「回到这一页」每次渲染后都会再触发一次（真机上只在真的回来时触发），所以只看盖上之后的第一次渲染。
+  assert.equal(find(opened.render(screen), node => node.type === 'ReviewStep').props.inBackground, true, 'drawn under the score, told it is covered');
+  assert.equal(opened.editor.currentTime, 30, 'the time the work was saved at is kept');
+
+  const fresh = harness(undefined, { editor: { currentTime: 21 } });
+  fresh.dispatch({ type: 'ADD_FORMATION', payload: waiting });
+  Object.assign(fresh.controllers, { completion: { applied: true, formations: 1, processedAt: 'p1' } });
+  const freshScreen = fresh.load('src/screens/GuidedProjectEditor.tsx').default;
+  const first = fresh.render(freshScreen);
+  assert.equal(find(first, node => node.type === 'ReviewStep').props.inBackground, true, 'covered from the very render that opens the score');
+  assert.deepEqual(fresh.routes.at(-1), score);
+  assert.equal(fresh.editor.currentTime, 0, 'the first look at a new score starts at the beginning, not at the last naming moment');
+});
+
 // 2026-12-04：首页 / 编排谱交代给向导页的事，回到这一页时取走做掉（src/state/pendingFormationOpen.ts）。
 test('a project opened from the library with formations goes straight to the score; without formations it stays', async () => {
   const withFormations = harness();

@@ -1494,6 +1494,27 @@ function reviewWorkbench(ids = ["auto-form-1", "auto-form-2", "auto-form-3"]) {
   return { h, render, selected, preview };
 }
 
+// 走查 H-4：检查页垫在编排谱下面时，把全 App 共用的播放时间拨到了第一个待确认的队形，
+// 编排谱一打开白线就在 0:08，「一起播放」不从头放。盖着的时候不选、不拨；露出来再选。
+test("under another page the review page leaves the playback time alone; once shown it lands on the first one waiting", () => {
+  const preview = previewWith(["auto-form-1", "auto-form-2", "auto-form-3"]);
+  preview.formations[0].needsReview = false;
+  const state = { ...manualProject(), analysisPreview: preview, reviewSource: "preview",
+    videoStatus: "loaded", videoInfo: { uri: "file:///dance.mov", duration: 40, width: 1280, height: 720 } };
+  const h = harness(state);
+  const step = h.load("src/components/workflow/ReviewStep.tsx").default;
+  const props = { pendingApplication: true, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {}, onRelinkVideo() {},
+    onConfirmFormationReview() {}, onConfirmTransitionReview() {} };
+  const render = (extra) => { h.render(step, { ...props, ...extra }); return h.render(step, { ...props, ...extra }); };
+  h.editor.currentTime = 2;
+  const covered = render({ inBackground: true });
+  assert.equal(h.editor.currentTime, 2, "the time the other page is showing is not touched");
+  assert.equal(find(covered, (n) => n.type === "FormationReviewSequence").props.selectedItemId, null, "nothing is picked on the user's behalf yet");
+  const shown = render({ inBackground: false });
+  assert.equal(find(shown, (n) => n.type === "FormationReviewSequence").props.selectedItemId, "auto-form-2");
+  assert.equal(h.editor.currentTime, 15, "and the video goes to that formation");
+});
+
 test("confirming a formation moves straight to the next one still waiting, with the video on it", (t) => {
   t.mock.timers.enable({ apis: ["Date"] });
   const { h, render, selected } = reviewWorkbench();
@@ -1767,6 +1788,16 @@ test("turning the iPad or opening / closing an iPhone Duo keeps the same review 
   const wide = look();
   assert.deepEqual(wide.places, tall.places, "turning the iPad rebuilds neither the video nor the stage");
   assert.deepEqual(wide.places, openDuo.places);
+});
+
+// 2026-12-24 盲审第二轮：进检查页先闪一下另一套排版（还不知道屏幕多大时排的那一遍），再跳成正式排版。
+test("the review page stays invisible until its area is measured, so the unmeasured arrangement is never seen", () => {
+  const { render } = reviewWorkbench();
+  const flat = (style) => [style].flat(Infinity).filter(Boolean).reduce((merged, part) => ({ ...merged, ...part }), {});
+  const root = () => find(render(), (n) => n.props?.onLayout);
+  assert.equal(flat(root().props.style).opacity, 0, "nothing to see before the first measurement");
+  root().props.onLayout({ nativeEvent: { layout: { width: 390, height: 700 } } });
+  assert.equal(flat(root().props.style).opacity, undefined, "shown as soon as the size is known");
 });
 
 // 2026-11-24 盲审（严重，5/5）：手机复核页的队形图小到看不清。

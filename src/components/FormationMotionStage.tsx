@@ -404,7 +404,8 @@ export function FormationTrack({ timeline, duration, time, onSeek, onStep, tall 
   };
 
   return (
-    <View>
+    // 还没量到宽度时整条先不显示：以前第一帧是一条空的灰条，下一帧才涂上色段，每次切过来都闪一下。
+    <View style={width > 0 ? undefined : styles.trackUnmeasured}>
       {laneCount > 0 ? (
         <View pointerEvents="none" style={{ height: laneCount * LABEL_LANE_PX }}>
           {timeline.map((block, index) => (lanes[index] >= 0 ? (
@@ -452,6 +453,7 @@ export function FormationTrack({ timeline, duration, time, onSeek, onStep, tall 
 
 const styles = StyleSheet.create({
   stageFit: { flex: 1, alignSelf: "stretch", alignItems: "center", justifyContent: "center" },
+  trackUnmeasured: { opacity: 0 },
   dancer: {
     position: "absolute",
     left: 0,

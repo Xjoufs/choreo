@@ -207,13 +207,18 @@ export default function GuidedProjectEditor() {
     const handover = peekPendingHandover();
     return handover === "formation" || (handover === "score" && canOpenScore(choreo));
   });
+  // 这一页正被自己打开的下一页盖着（上面两种，还有刚识别完进编排谱）。盖着时检查页不选队形、不动播放时间，
+  // 不然编排谱一打开时间就被拨到第一个待确认的队形，「一起播放」不从头放（走查 H-4）。回到这一页时解除。
+  const [covered, setCovered] = useState(false);
   const coverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (coverTimer.current) clearTimeout(coverTimer.current); }, []);
   const showOnceCovered = () => {
+    setCovered(true);
     if (coverTimer.current) clearTimeout(coverTimer.current);
     coverTimer.current = setTimeout(() => { coverTimer.current = null; setPassingThrough(false); }, HANDOVER_COVER_MS);
   };
   onFocusRef.current = () => {
+    setCovered(false);
     const formationId = takePendingFormationOpen();
     if (formationId) { takePendingWizardAction(); entryActions.current.openFormation(formationId); showOnceCovered(); return; }
     const action = takePendingWizardAction();
@@ -232,8 +237,14 @@ export default function GuidedProjectEditor() {
     const done = analysis.completion;
     if (!done || !done.applied || done.formations === 0 || openedCompletion.current === done.processedAt) return;
     openedCompletion.current = done.processedAt;
+    // 第一次看到这份编排谱：从头看起（时间还停在最后一次点名的那一刻）。
+    setCovered(true);
+    editorDispatch({ type: "SET_CURRENT_TIME", payload: 0 });
     openScore();
-  }, [analysis.completion, openScore]);
+  }, [analysis.completion, editorDispatch, openScore]);
+  // 上面那个 effect 要等这次渲染之后才跑；检查页在这次渲染里就挂上了，所以这里先算出「马上要被盖住」。
+  const completionOpening = Boolean(analysis.completion?.applied && analysis.completion.formations > 0 &&
+    openedCompletion.current !== analysis.completion.processedAt);
 
   /**
    * 编辑一个队形。识别结果还只是预览时，队形还不属于作品：
@@ -597,6 +608,7 @@ export default function GuidedProjectEditor() {
       {phase === "review" ? (
         <View style={[styles.reviewWrap, repairNaming && styles.hiddenStep]}>
         <ReviewStep
+          inBackground={covered || completionOpening}
           pendingApplication={choreo.reviewSource === "preview" && choreo.analysisPreview !== null}
           onSelectReviewSource={(source) => choreoDispatch({ type: "SET_REVIEW_SOURCE", payload: source })}
           analysisError={analysis.error}
