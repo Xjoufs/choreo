@@ -749,7 +749,8 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "800",
   },
-  calibrationPointLabelLeft: { left: undefined, right: 22 },
+  // 用 "auto" 盖掉下面的 left：网页版把 undefined 的样式值跳过，left 还在，名字就还在右边。
+  calibrationPointLabelLeft: { left: "auto", right: 22 },
   calibrationPointLabel: {
     position: "absolute",
     left: 22,

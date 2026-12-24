@@ -300,7 +300,8 @@ test('corner names stay inside the picture, and a picture that is only not laid 
   const names = nodes(h.render()).filter(node => node.type === 'Text' && ['左后', '右后', '右前'].includes(node.props.children))
     .map(node => [node.props.children, flat(node.props.style)]);
   assert.deepEqual(names.map(([name, style]) => [name, style.left, style.right]),
-    [['左后', 22, undefined], ['右后', 22, undefined], ['右前', undefined, 22]], 'a corner within the last 96 points of the picture has its name on the left');
+    // left 要写成 'auto'：网页版会跳过 undefined 的样式值，原来的 left 还在，名字就留在右边被切掉（在网页版里看到过）。
+    [['左后', 22, undefined], ['右后', 22, undefined], ['右前', 'auto', 22]], 'a corner within the last 96 points of the picture has its name on the left');
 });
 
 // 2026-12-24 盲审第四轮 3.7 / 3.8：识别途中从「几位舞者？」卡片去标地面。
