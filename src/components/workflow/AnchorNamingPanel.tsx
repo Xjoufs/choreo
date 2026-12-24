@@ -505,7 +505,8 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
   const firstUnmarked = numbers.find((id) => naming.points[id - 1] === undefined) ?? naming.expectedPeople;
   const nextNumber = naming.activeDancer ?? firstUnmarked;
   const last = naming.anchorIndex + 1 === naming.anchorCount;
-  const hasProblem = (naming.problems ?? []).some((problem) => problem !== null);
+  const problemCount = (naming.problems ?? []).filter((problem) => problem !== null).length;
+  const hasProblem = problemCount > 0;
   // 全部标完、用户也没主动选编号时，不高亮任何编号，"看不见"也不能点（免得把已点好的人误标成看不见）。
   const picking = !complete || naming.explicit === true;
   const canUndo = naming.canUndo ?? done > 0;
@@ -604,7 +605,12 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
         <Text style={styles.mirrorHint}>{tx("去掉镜子后画面里常见约 {0} 人，点右上角「改人数」可调小。", mirror.typicalCount)}</Text>
       ) : null}
       <Text accessibilityLiveRegion="polite" style={styles.status}>
-        {tx("已标")} {done}/{naming.expectedPeople} · {complete ? (picking ? tx("现在重点 {0} 号", nextNumber) : last ? tx("都点好了，可以开始推断编号") : tx("都点好了，点“下一个时刻”继续")) : tx("现在点 {0} 号", nextNumber)} {tx("· 画面时刻")} {formatTime(naming.time)}
+        {/* 有要重点的编号时不说「都点好了」：以前这句下面紧跟着两行「点在了同一个人身上」，按钮又是灰的（盲审第四轮 1.2）。 */}
+        {tx("已标")} {done}/{naming.expectedPeople} · {complete
+          ? (picking ? tx("现在重点 {0} 号", nextNumber)
+            : hasProblem ? tx("有 {0} 处要重点：先点上面带「!」的编号，再在画面上点对的人", problemCount)
+            : last ? tx("都点好了，可以开始推断编号") : tx("都点好了，点“下一个时刻”继续"))
+          : tx("现在点 {0} 号", nextNumber)} {tx("· 画面时刻")} {formatTime(naming.time)}
         {typeof naming.coverage === "number" ? tx(" · 目前约 {0}% 的画面能确定每个人是谁", Math.round(naming.coverage * 100)) : ""}
       </Text>
       {onFinishEarly && naming.canFinishEarly && complete && !hasProblem && !last ? (

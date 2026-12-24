@@ -881,6 +881,28 @@ test("marking the floor is an optional one-line entry, never a card in front of 
   assert.doesNotMatch(renderedText(tree), /校准/);
 });
 
+test("the naming status line never says all done while two numbers sit on the same dancer", () => {
+  // 2026-12-24 盲审第四轮 1.2：状态行写「已标 6/6 · 都点好了，点“下一个时刻”继续」，下面紧跟着两行「点在了同一个人身上」，
+  // 底部按钮是灰的「有 2 处要重点」。三处说的要是同一件事。
+  const h = harness(manualProject());
+  const step = h.load("src/components/workflow/VideoStep.tsx").default;
+  const both = [{ x: .15, y: .5 }, { x: .15, y: .5 }];
+  const clash = videoStepProps({ anchorNaming: { ...namingProps(both), activeDancer: null, explicit: false,
+    problems: ["和 2 号点在了同一个人身上", "和 1 号点在了同一个人身上"] } });
+  let tree = h.render(step, clash.props);
+  assert.doesNotMatch(renderedText(tree), /都点好了/);
+  assert.match(renderedText(tree), /有 2 处要重点：先点上面带「!」的编号，再在画面上点对的人/);
+  assert.equal(find(tree, (n) => n.props?.accessibilityLabel === "下一个时刻").props.disabled, true);
+  assert.match(renderedText(find(tree, (n) => n.props?.accessibilityLabel === "下一个时刻")), /有 2 处要重点/, "the button gives the same reason");
+
+  // 选了要重点的编号：说现在重点几号。
+  tree = h.render(step, videoStepProps({ anchorNaming: { ...clash.props.anchorNaming, activeDancer: 2, explicit: true } }).props);
+  assert.match(renderedText(tree), /现在重点\s*2\s*号/);
+  // 没有问题时还是原来那句。
+  tree = h.render(step, videoStepProps({ anchorNaming: { ...namingProps([{ x: .15, y: .5 }, { x: .6, y: .5 }]), activeDancer: null, explicit: false } }).props);
+  assert.match(renderedText(tree), /都点好了，点“下一个时刻”继续/);
+});
+
 test("naming panel turns a tap on the frame into a normalised point and gates the buttons", () => {
   const h = harness(manualProject());
   const step = h.load("src/components/workflow/VideoStep.tsx").default;

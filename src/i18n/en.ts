@@ -1016,6 +1016,7 @@ export const EN: Record<string, string> = {
   "清除镜子线": "Remove mirror line",
   "这个人在镜子线里，点不到；线划歪了点「改镜子线」调整。": "This person is behind the mirror line and can't be tapped. If the line is off, tap \"Edit mirror line\".",
   "有 {0} 处要重点": "{0} to redo",
+  "有 {0} 处要重点：先点上面带「!」的编号，再在画面上点对的人": "{0} to redo: tap a number marked “!” above, then tap the right person in the picture",
   "还差 {0} 人没点": "{0} more to mark",
   "没点到人：点蓝框里的人。": "That tap missed. Tap a dancer inside a blue box.",
   "已去掉镜子里的编号。": "Removed numbers placed in the mirror.",
