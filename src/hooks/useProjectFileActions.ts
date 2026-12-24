@@ -211,16 +211,6 @@ export function useProjectFileActions({
     return result.ok;
   }, [saveWithDetails]);
 
-  /**
-   * 用户选了「不保存继续」：存不上这件事他已经知道并且放下了，红字跟着这个决定收掉。
-   * 原来状态一直停在 error：回到首页还挂着「保存失败」，下次打开同一个项目也还在（盲测第 3 轮 4.8）。
-   */
-  const dismissSaveError = useCallback((projectId: string) => {
-    if (getProjectSaveStatus(projectId) !== "error") return;
-    if (mounted.current && currentProject.current === projectId) setSaveStatus("idle");
-    setProjectSaveStatus("idle", projectId);
-  }, []);
-
   const resolveProjectChange = useCallback(async (decision: ProjectChangeDecision) => {
     const request = pendingChange.current;
     if (!request) return;
@@ -230,14 +220,13 @@ export function useProjectFileActions({
     }
     if (request.saving) return;
     if (decision === "discard") {
-      dismissSaveError(latest.current.choreography.projectId);
       finishProjectChange(request, true);
       return;
     }
     request.saving = true;
     const saved = await save();
     finishProjectChange(request, saved && request.isCurrent());
-  }, [dismissSaveError, finishProjectChange, save]);
+  }, [finishProjectChange, save]);
 
   const confirmUnsavedChange = useCallback(async (state: ChoreographyState, saveSettled: () => void) => {
     const fallbackFingerprint = typeof state.revision === "number"
@@ -275,11 +264,9 @@ export function useProjectFileActions({
       const retry = await saveWithDetails();
       if (!retry.ok) return false;
       if (retry.savedProjectId) expectedProjectId = retry.savedProjectId;
-    } else {
-      dismissSaveError(expectedProjectId);
     }
     return isCurrent();
-  }, [dismissSaveError, saveWithDetails]);
+  }, [saveWithDetails]);
 
   const confirmProjectChange = useCallback(async () => {
     const state = latest.current.choreography;
@@ -397,7 +384,10 @@ export function useProjectFileActions({
   }, [beginImportGuard, restoreProjectFromUri]);
 
   return {
-    saveStatus,
+    // 「保存失败」说的是眼前这份修改还没存上：没有没存的修改，就没有这回事。
+    // 存盘服务按项目记着上一回的状态：人选了不保存并离开（草稿作废）、或者同一个项目重新从存储里读出来以后，
+    // 不能把那一回的红字带到首页或带回项目里（盲测第 3 轮 4.8）。选了不保存却没走成的，修改还在屏幕上，红字照旧留着。
+    saveStatus: saveStatus === "error" && !hasUnsavedChanges ? "idle" : saveStatus,
     save,
     hasUnsavedChanges,
     lastSaveCreatedCopy: choreography.savedAsCopyEvent ?? null,
