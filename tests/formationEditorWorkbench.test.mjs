@@ -180,6 +180,27 @@ test("编辑页里可以改队形名，空名字不生效，改名可撤销", ()
   assert.equal(h.state.choreography.formations[0].name, "Manual");
 });
 
+// 2026-12-24 盲审第二轮：切换队形时舞台、工具条整块空一帧，下一帧视频变黑、舞台按没量过的大小闪一下。
+// 原因是换队形用 replace 换了一页（整页重建），而且选中的队形被来回改了一次。
+test("换队形原地换：页面参数晚一拍到，舞台也不拆，选中的队形不被改回去", () => {
+  const h = harness({ screen: true, lazyRoute: true });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 10) });
+  h.render();
+  const stage = () => editorNode(h);
+  assert.ok(stage(), "进来时舞台在");
+  press(h, "切换到队形 2：Second");
+  assert.deepEqual(h.routes.at(-1), { pathname: "/formation/[formationId]", params: { formationId: "f2" } }, "只改这一页的参数");
+  assert.equal(h.state.selectedFormationId, "f2");
+  assert.ok(stage(), "页面参数还没到：舞台照样画着");
+  h.render(); h.render();
+  assert.equal(h.state.selectedFormationId, "f2", "没有被改回旧队形");
+  assert.ok(stage());
+  h.flushRoute(); h.render(); h.render();
+  assert.equal(h.state.selectedFormationId, "f2");
+  assert.ok(stage());
+  assert.equal(byLabel(h, "切换到队形 2：Second").props.accessibilityState.selected, true);
+});
+
 /* ── 8. 时间输入 ───────────────────────────────────────── */
 
 // 2026-12-23：手机上时间平时是名字行里的一个小按钮（省一整行给舞台），点开才是输入框；改成功或没改就离开，都收回去。

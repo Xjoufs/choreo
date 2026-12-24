@@ -329,13 +329,17 @@ export default function FormationEditor({
     pinchRef.current = null;
   }, [clearLongPress]);
 
+  // 换队形是原地换的（页面不重建）：上一个队形里选中的人、做到一半的手势、加人状态和开着的面板不带到下一个队形。
+  // 对齐网格、幽灵舞者这些开关和缩放留着，不用每换一个队形重开一次。
   useEffect(() => {
     cancelGesture();
     setSelectedDancerId(null);
     setEditingDancerId(null);
     setSelectedIds([]);
+    draggedSelectionRef.current = null;
     setAdding(false);
     setTool(null);
+    setHover(null);
   }, [selectedFormationId, cancelGesture]);
 
   // 选中的人已经不在这个队形里了（撤销了刚加的人、被别处去掉）：编号不留在选中里。

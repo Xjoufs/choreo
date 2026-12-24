@@ -23,7 +23,8 @@ interface Notice { id: number; text: string; /** 这条提示对应的那一步�
 
 /**
  * 一次编辑会话里要跨队形切换保留的界面状态。
- * 切换队形走 router.replace，页面可能被重新挂载，所以放在模块级；从别处重新进入时重置。
+ * 放在模块级：这一页被重新挂载（比如从别处再进来）时还找得到；从别处重新进入时重置。
+ * 切换队形是原地换（router.setParams），页面和视频都不重建。
  */
 const editSession = {
   projectId: null as string | null,
@@ -93,6 +94,8 @@ export default function FormationEditorScreen() {
   const stripRef = useRef<ScrollViewInstance>(null);
   const listRef = useRef<ScrollViewInstance>(null);
   const synchronizedFormationId = useRef<string | null>(null);
+  /** 这一页自己刚发起、页面参数还没跟上的那次换队形（见 navigateToFormation）。 */
+  const pendingSwitch = useRef<string | null>(null);
   const formations = [...choreo.choreography.formations].sort((a, b) => a.videoTime - b.videoTime);
   const currentIndex = formations.findIndex(item => item.formationId === formationId);
   const currentFormation = formations[currentIndex];
@@ -126,7 +129,7 @@ export default function FormationEditorScreen() {
     setNoticeState(session.notice);
   };
 
-  useEffect(() => { editSession.carry = false; }, [formationId]);
+  useEffect(() => { editSession.carry = false; pendingSwitch.current = null; }, [formationId]);
 
   // 带「撤销」的横幅只属于它说的那一次操作：历史一往前或往后走（撤销了、又改了别的），就收起，
   // 否则横幅还写着「已删除」，点它的撤销撤掉的却是后来的操作。
@@ -155,6 +158,9 @@ export default function FormationEditorScreen() {
 
   useEffect(() => {
     if (!currentFormation || choreo.selectedFormationId === currentFormation.formationId) return;
+    // 自己发起的换队形：选中的队形先变，页面参数随后才到。这时不能把选中的改回旧队形，
+    // 不然来回倒一次，舞台整块空一帧（2026-12-24 盲审第二轮）。
+    if (pendingSwitch.current !== null && pendingSwitch.current === choreo.selectedFormationId) return;
     dispatch({ type: "SET_SELECTED_FORMATION_ID", payload: currentFormation.formationId });
   }, [choreo.selectedFormationId, currentFormation, dispatch]);
 
@@ -178,10 +184,14 @@ export default function FormationEditorScreen() {
   const openFormationRoute = (targetId: string) => {
     if (targetId === formationId) return;
     editSession.carry = true;
-    router.replace({ pathname: "/formation/[formationId]", params: { formationId: targetId } });
+    // 原地换：只改这一页的参数。以前用 replace 换一页，整页连视频一起重建，
+    // 每切一次舞台先空一帧、再按没量过的大小闪一帧，视频也要重新载入（2026-12-24 盲审第二轮）。
+    // 栈里还是只有这一层，返回键的去向不变。
+    router.setParams({ formationId: targetId });
   };
   const navigateToFormation = (formation: Formation) => {
     synchronizedFormationId.current = formation.formationId;
+    pendingSwitch.current = formation.formationId;
     editorDispatch({ type: "SET_PLAYING", payload: false });
     editorDispatch({ type: "SET_CURRENT_TIME", payload: formation.videoTime });
     dispatch({ type: "SET_SELECTED_FORMATION_ID", payload: formation.formationId });
@@ -379,7 +389,10 @@ export default function FormationEditorScreen() {
     <Text style={styles.videoSizeToggleText}>{videoEnlarged ? tx("缩小") : tx("放大")}</Text>
   </Pressable> : null;
   const videoPanel = <VideoPanel variant="compact" fillHeight={videoFillHeight && videoFillHeight > 0 ? videoFillHeight : undefined} onRelinkVideo={returnToVideoRelink} dancerFocus={dancerFocus} compactTrailing={videoSizeToggle} />;
-  const editorPane = choreo.selectedFormationId === currentFormation.formationId && <FormationEditor workspace showToolbar={false} showFooter={false} formationStrip={formationStrip} transitionScope={choreo.projectId ?? "unsaved"} onNotice={(text, undoable) => showNotice(text, undoable ? historyDepth + 1 : undefined)} onVideoPress={hasVideo ? handleVideoDisclosure : undefined} undoEnabled={undoEnabled} onUndo={() => restoreHistory("undo")} onRedo={() => restoreHistory("redo")}
+  // 页面参数还没跟上自己发起的换队形时照样画着（舞台已经是新队形），不拆掉重来。
+  const editorInStep = choreo.selectedFormationId === currentFormation.formationId ||
+    (pendingSwitch.current !== null && pendingSwitch.current === choreo.selectedFormationId);
+  const editorPane = editorInStep && <FormationEditor workspace showToolbar={false} showFooter={false} formationStrip={formationStrip} transitionScope={choreo.projectId ?? "unsaved"} onNotice={(text, undoable) => showNotice(text, undoable ? historyDepth + 1 : undefined)} onVideoPress={hasVideo ? handleVideoDisclosure : undefined} undoEnabled={undoEnabled} onUndo={() => restoreHistory("undo")} onRedo={() => restoreHistory("redo")}
       onPreviousFormation={currentIndex > 0 ? () => navigateToFormation(formations[currentIndex - 1]) : undefined}
       onNextFormation={currentIndex < formations.length - 1 ? () => navigateToFormation(formations[currentIndex + 1]) : undefined} />;
 

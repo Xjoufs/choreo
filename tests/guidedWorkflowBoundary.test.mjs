@@ -534,7 +534,9 @@ test("dedicated workspace keeps the stage primary and navigates a continuous for
   assert.match(source, /const formationStrip = side \? null : <ScrollView[^>]*horizontal/);
   assert.match(source, /const formationList = side \? <View testID="formation-side-list"/);
   assert.match(source, /formations\.map/);
-  assert.match(source, /router\.replace\(\{\s*pathname:\s*"\/formation\/\[formationId\]"/);
+  // 2026-12-24：换队形原地换（只改页面参数），不再 replace 换一页：整页连视频一起重建，每切一次闪两帧。
+  assert.match(source, /router\.setParams\(\{ formationId: targetId \}\)/);
+  assert.doesNotMatch(source, /router\.replace\(/);
   assert.doesNotMatch(
     source,
     /ProjectOverflowMenu|AnalysisStep|ReviewStep|identityBreaks|unassignedTracks|FormationTimeline/,

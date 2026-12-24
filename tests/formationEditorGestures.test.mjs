@@ -268,6 +268,26 @@ test("workspace long press opens dancer actions; blank long press box-selects", 
   assert.equal(h.actions.length, 0);
 });
 
+// 2026-12-24：换队形改成原地换（页面不重建）。上一个队形里选中的人和开着的面板不带过去；
+// 对齐网格这类开关留着（以前整页重建，每换一个队形都被重置，要重新开）。
+test("switching formation in place clears the selection and closes the panel but keeps the snap switch", () => {
+  const two = [{ id: 1, name: "1", x: 30, y: 50 }, { id: 2, name: "2", x: 70, y: 50 }];
+  const h = harness({ workspace: true, dancers: two });
+  h.dispatch({ type: "ADD_FORMATION", payload: { formationId: "f2", name: "Second", videoTime: 10, dancers: two.map((d) => ({ ...d, y: 20 })), isManuallyEdited: true, isAIGenerated: false } });
+  h.dispatch({ type: "SET_SELECTED_FORMATION_ID", payload: "f1" });
+  h.render();
+  const selected = () => h.nodes().filter((n) => n.type === "DancerMarker" && n.props.isSelected).map((n) => n.props.dancer.id);
+  press(h, "开启对齐网格");
+  press(h, "位置");
+  tap(h, 30, 50);
+  assert.deepEqual(selected(), [1]);
+  h.dispatch({ type: "SET_SELECTED_FORMATION_ID", payload: "f2" });
+  h.render(); h.render();
+  assert.deepEqual(selected(), [], "the dancer picked in the other formation is not carried over");
+  assert.ok(h.nodes().some((n) => n.props.accessibilityLabel === "关闭对齐网格"), "snapping stays on");
+  assert.equal(h.nodes().find((n) => n.props.accessibilityLabel === "位置").props.accessibilityState.selected, false, "the tool panel closes with the selection it was for");
+});
+
 test("workspace snapping happens on release only; outside drop restores original", () => {
   const h = harness({ workspace: true });
   press(h, "开启对齐网格");
