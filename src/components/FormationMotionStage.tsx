@@ -7,7 +7,7 @@ import Svg, { Circle, Line, Polyline, Rect, Text as SvgText } from "react-native
 
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TYPE } from "../constants/theme";
 import {
-  assignLabelLanes, isTimeJump, legendTrackKinds, snapTimeToBlock, spreadDancers, stageTweenMs, timelineSegments, trackPointerX, trackTimeAt,
+  assignLabelLanes, isTimeJump, legendTrackKinds, snapTimeToBlock, spreadDancers, timelineSegments, trackPointerX, trackTimeAt,
   type StageMoment, type TimelineBlock,
   MOVE_EPSILON,
 } from "../cv/formationTimeline";
@@ -20,6 +20,7 @@ import FormationStageBackdrop from "./FormationStageBackdrop";
 import { useReducedMotion } from "./motion/useReducedMotion";
 import { tx } from "../i18n/tx";
 import { pressPoint } from "../utils/pressPoint";
+import { stageGlideMs } from "./stageFollow";
 
 /** 没认出来、沿用上次位置的人画成半透明（舞台、小图、图例共用）。 */
 const LOST_OPACITY = 0.45;
@@ -131,7 +132,8 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
 
   useEffect(() => {
     const { from, fromAt, to, toAt } = tick.current;
-    const duration = reduceMotion ? 0 : stageTweenMs(from, to, toAt - fromAt);
+    // 手指拖着时间走（两次更新挨得很近）时不滑，人跟着手指；见 stageGlideMs。
+    const duration = reduceMotion ? 0 : stageGlideMs(from, to, toAt - fromAt);
     const easing = isTimeJump(from, to) ? Easing.out(Easing.cubic) : Easing.linear;
     const present = new Set(moment.dancers.map((dancer) => keyOf(dancer)));
     positions.forEach((_, id) => { if (!present.has(id)) positions.delete(id); });
