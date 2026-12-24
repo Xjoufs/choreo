@@ -4,6 +4,7 @@ import test from "node:test";
 import { summarizeDancerMove, summarizeTransition } from "../src/cv/transitionSummary";
 import type { FormationDancer } from "../src/types/formation";
 import { castChangeText, dancerMoveText, stagePositionText, transitionLine, transitionSummaryText } from "../src/text/transitionText";
+import { setTxLocale, txList } from "../src/i18n/tx";
 
 // 编排谱卡片上的那行字（.workflow/dec-delivery/20-design.md 2.2、2.3）。y 越大越靠前（观众在下方）。
 const d = (id: number, x: number, y: number): FormationDancer => ({ id, name: String(id), x, y });
@@ -75,4 +76,35 @@ test("someone who only moved sideways is not said to have changed rows", () => {
   // 真的往前走了的人照旧写「换到前排」。
   const forward = threeTwo.map((dancer) => dancer.id === 2 ? { ...dancer, y: 65 } : dancer);
   assert.equal(transitionLine(threeTwo, forward), "2 号换到前排");
+});
+
+// 盲测第 2 轮 2.12：英文界面的编排谱卡片写「No. 2、3 to the front row」，并列的编号之间是中文顿号。
+test("in English the numbers in a list are separated by a comma and a space, never by 「、」", () => {
+  assert.equal(txList([2, 3]), "2、3");
+  setTxLocale("en");
+  try {
+    assert.equal(txList([2, 3]), "2, 3");
+    assert.equal(transitionSummaryText({ kind: "to-row", row: "front", ids: [3, 2] }), "No. 2, 3 to the front row");
+    assert.equal(transitionSummaryText({ kind: "to-row", row: "back", ids: [4, 2] }), "No. 2, 4 to the back row");
+    const lines = [
+      transitionSummaryText({ kind: "to-row", row: "front", ids: [5, 1, 3, 2] }),
+      transitionSummaryText({ kind: "to-row", row: "back", ids: [5, 1, 3, 2] }),
+      transitionSummaryText({ kind: "sides", ids: [1, 3] }),
+      transitionSummaryText({ kind: "sides", ids: [1, 3, 4, 6, 7] }),
+      transitionSummaryText({ kind: "adjust", ids: [5, 1, 2] }),
+      transitionSummaryText({ kind: "swap", a: 5, b: 2 }),
+      transitionSummaryText({ kind: "side", id: 3, side: "left" }),
+      castChangeText({ entered: [6, 7], exited: [2, 1, 3, 4] }),
+      transitionLine(threeTwo, [d(1, 30, 65), d(2, 50, 65), d(3, 70, 35), d(4, 40, 35), d(6, 60, 35), d(7, 80, 35)]),
+    ];
+    for (const line of lines) {
+      assert.ok(line.length > 0);
+      assert.doesNotMatch(line, /、/, line);
+    }
+    assert.match(lines[0], /^dancers 1, 2 and others \(4 in all\)/);
+    assert.match(lines[7], /^No\. 6, 7 enter, /);
+  } finally {
+    setTxLocale("zh");
+  }
+  assert.equal(transitionSummaryText({ kind: "to-row", row: "front", ids: [3, 2] }), "2、3 号换到前排", "中文照旧用顿号");
 });

@@ -887,7 +887,7 @@ test("收尾 F4：两段合并，段上的被挡 / 蹲下只有胜者的（withR
   assert.equal(describeReviewReason(merged.formations[0].reviewReasons), "3 号当时被挡住了，位置是按相邻时刻补的，请核对一下。");
   // 只有败者有原因：复核页那一行不指具体时刻。
   const clean = sameSpotRun([undefined, [{ kind: "posture", dancerIds: [5] }]], [0.08, 0.01]);
-  assert.equal(describeReviewReason(clean.formations[0].reviewReasons), "5 号在前后几秒里被挡住或蹲下过，这里显示的是看得清的那一刻，请核对一下。");
+  assert.equal(describeReviewReason(clean.formations[0].reviewReasons), "5 号在前后几秒里被挡住或在画面里明显变矮过，这里显示的是看得清的那一刻，请核对一下。");
 });
 
 test("审查 2-B3（S8）：8 个手机文件里没有「需确认却没有原因」的队形", (t) => {

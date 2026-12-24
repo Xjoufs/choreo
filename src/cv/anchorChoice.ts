@@ -1,3 +1,4 @@
+import type { NativePoseBBox } from "../types/nativePose";
 import { hitBoxes } from "./mirrorExclusion";
 import {
   anchorBoxesAt,
@@ -106,6 +107,21 @@ function maxOverlap(boxes: Array<[number, number, number, number]>): number {
     }
   }
   return best;
+}
+
+/** 框两两不相叠：「挤在一起之后人已分开」的口径。 */
+function apart(boxes: Array<[number, number, number, number]>): boolean {
+  return maxOverlap(boxes) <= 1e-6;
+}
+
+/**
+ * 点名页能不能说「这一刻大家分开了」（盲测第 2 轮 4.7）：该到的人都有框，而且框两两不相叠。
+ * 挑时刻用的「可点」（assessBoxes.clickable）保证不了这一点：交并比不超过 CLICKABLE_MAX_OVERLAP、谁的中心都不在别人框里就算可点，
+ * 一前一后叠着小半个身子的两个人也过得了；全片没有可点时刻时还会退到不可点的候选。
+ * 这里只管那半句话说不说，不参与挑时刻。只比相叠与否，框用归一化还是像素都行；镜子里的框由调用方先去掉。
+ */
+export function everyoneApart(boxes: ReadonlyArray<NativePoseBBox>, expectedPeople: number): boolean {
+  return boxes.length >= expectedPeople && apart(boxes.map((box) => [box.x1, box.y1, box.x2, box.y2]));
 }
 
 /** 统计有多少个框的中心落在另一个框内部（纵队 / 强遮挡特征）。 */
@@ -442,7 +458,7 @@ function crowdingCandidates(
       if (e.near) {
         const { cx, cy, h } = e.near;
         const local = boxes.filter((b) => Math.hypot((b[0] + b[2]) / 2 - cx, (b[1] + b[3]) / 2 - cy) <= 1.5 * h);
-        if (local.length >= e.size && maxOverlap(local) <= 1e-6) { sep = pos; break; }
+        if (local.length >= e.size && apart(local)) { sep = pos; break; }
       } else if (assessBoxes(boxes, expectedPeople).clickable) {
         sep = pos;
         break;

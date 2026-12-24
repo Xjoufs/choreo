@@ -1,7 +1,7 @@
 import { summarizeCastChange, summarizeTransition } from "../cv/transitionSummary";
 import type { CastChange, DancerMove, StagePosition, TransitionSummary } from "../cv/transitionSummary";
 import type { FormationDancer } from "../types/formation";
-import { tx } from "../i18n/tx";
+import { tx, txList } from "../i18n/tx";
 
 /**
  * 编排谱卡片上的换位摘要（.workflow/dec-delivery/20-design.md 2.2、2.3）：把 transitionSummary.ts 的结构化结果写成一行字。
@@ -12,8 +12,8 @@ import { tx } from "../i18n/tx";
 function who(ids: ReadonlyArray<number>): string {
   const sorted = [...ids].sort((a, b) => a - b);
   return sorted.length > 3
-    ? tx("{0} 号等 {1} 人", sorted.slice(0, 2).join("、"), sorted.length)
-    : tx("{0} 号", sorted.join("、"));
+    ? tx("{0} 号等 {1} 人", txList(sorted.slice(0, 2)), sorted.length)
+    : tx("{0} 号", txList(sorted));
 }
 
 /** 这个队形相对上一个队形怎么换的；没人动返回空字符串。 */
