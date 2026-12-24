@@ -555,6 +555,17 @@ test("compact video reuses one player and replaces the full control surface", ()
   assert.match(source, /compactPlayButton:\s*\{[\s\S]*?width:\s*44[\s\S]*?height:\s*44/);
 });
 
+// 2026-12-23 审查 G-3：真机上 locationX 是相对「手指最先碰到的最里层视图」算的。把手接触摸时，按住它一拖视频就跳回开头。
+test("the prep-page progress bar reads touches from the track, never from the knob, and keeps the drag when the page could scroll", () => {
+  const source = read("src/components/video/PlayerControls.tsx");
+  const at = source.indexOf("视频进度");
+  assert.ok(at > 0);
+  const track = source.slice(at);
+  assert.match(track, /<View pointerEvents="none" style=\{styles\.progressBar\}>/);
+  assert.match(track, /pointerEvents="none"\s+style=\{\[\s*styles\.progressThumb/);
+  assert.match(source, /onPanResponderTerminationRequest: \(\) => false/);
+});
+
 test("formation stage scales to the viewport within its margins", () => {
   const source = read("src/components/FormationEditor.tsx");
 

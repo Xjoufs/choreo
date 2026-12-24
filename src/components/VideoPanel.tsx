@@ -172,7 +172,10 @@ export default function VideoPanel({
         return;
       }
 
-      const error = { code: "PLAYBACK_FAILED" as const, message: playbackState.message };
+      // 播放器给的原文（AVFoundation / 浏览器的英文报错，如 DEMUXER_ERROR_COULD_NOT_OPEN）用户看不懂、也帮不上忙：
+      // 屏幕上只说能做什么，原文留在日志里（2026-12-23 审查 G-1）。
+      if (playbackState.message) console.warn("[video] playback failed:", playbackState.message);
+      const error = { code: "PLAYBACK_FAILED" as const, message: tx("可能是视频被删了、挪了位置，或者格式不支持。先点重试，不行就重新选。") };
       setPlaybackError(error);
       editorDispatch({ type: "SET_PLAYING", payload: false });
       choreoDispatch({ type: "SET_VIDEO_STATUS", payload: "error" });

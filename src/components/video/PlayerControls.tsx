@@ -53,17 +53,6 @@ export default function PlayerControls({
     setProgressWidth(Math.max(1, e.nativeEvent.layout.width));
   }, []);
 
-  const handleProgressPress = useCallback(
-    (e: { nativeEvent: { locationX: number } }) => {
-      const ratio = Math.max(
-        0,
-        Math.min(1, e.nativeEvent.locationX / progressWidth),
-      );
-      onSeek(ratio * duration);
-    },
-    [duration, onSeek, progressWidth],
-  );
-
   /** Seek to a position calculated from touch locationX. */
   const seekFromLocationX = useCallback(
     (locationX: number) => {
@@ -78,6 +67,8 @@ export default function PlayerControls({
       PanResponder.create({
         onStartShouldSetPanResponder: () => true,
         onMoveShouldSetPanResponder: () => true,
+        // 准备页在可滚动的页面里：手指稍微上下一偏，拖动不能被页面滚动抢走。
+        onPanResponderTerminationRequest: () => false,
         onPanResponderGrant: (evt: GestureResponderEvent) => {
           seekFromLocationX(evt.nativeEvent.locationX);
         },
@@ -130,7 +121,9 @@ export default function PlayerControls({
         </Pressable>
       </View>
 
-      {/* Progress bar — PanResponder handles both tap and drag */}
+      {/* Progress bar — PanResponder handles both tap and drag.
+          里面的线和把手都不接触摸：真机上 locationX 是相对「手指最先碰到的最里层视图」算的，
+          按在 14 点宽的把手上会得到 0–14，换算成开头一两秒，一拖视频就跳回开头（2026-12-23 审查 G-3）。 */}
       <View
         accessibilityRole="adjustable"
         accessibilityLabel={tx("视频进度")}
@@ -138,12 +131,13 @@ export default function PlayerControls({
         onLayout={handleProgressLayout}
         {...panResponder.panHandlers}
       >
-        <View style={styles.progressBar}>
+        <View pointerEvents="none" style={styles.progressBar}>
           <View
             style={[styles.progressFill, { width: `${progress * 100}%` }]}
           />
         </View>
         <View
+          pointerEvents="none"
           style={[
             styles.progressThumb,
             { left: `${progress * 100}%` },
