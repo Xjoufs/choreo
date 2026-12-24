@@ -219,6 +219,66 @@ export default function VideoStep({
     </Pressable>
   );
 
+  // 标地面用的那一行（重标 / 清除 / 撤销上一点 / 全部重来 / 已选几个角）。平常跟在视频下面；
+  // 只标地面的那一页把它钉在底部按钮上面：矮屏和横屏 iPad 上这一行原来被底栏压住一半，
+  // 「撤销上一点」点不到（盲审第四轮 1.13 / 4.11）。
+  const floorTools = hasPlayableVideo ? (
+        <View testID="video-step-floor-tools" style={[styles.calibrationRow, floorOnly && wideActions && styles.floorToolsWide]}>
+          {floorOnly && calibrationMode ? null : <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={calibrationMode ? tx("取消标地面") : hasCalibration ? tx("重标地面") : tx("标地面四角")}
+            accessibilityState={{ selected: calibrationMode }}
+            style={({ pressed }) => [
+              styles.secondaryButton,
+              calibrationMode && styles.secondaryButtonActive,
+              pressed && styles.pressed,
+            ]}
+            onPress={onToggleCalibration}
+          >
+            <Feather name="maximize" size={16} color={STUDIO_COLORS.text} />
+            <Text style={styles.secondaryButtonText}>
+              {calibrationMode ? tx("取消标地面") : hasCalibration ? tx("重标") : tx("标地面四角")}
+            </Text>
+          </Pressable>}
+          {hasCalibration ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={tx("清除标地面")}
+              style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
+              onPress={onClearCalibration}
+            >
+              <Text style={styles.secondaryButtonText}>{tx("清除标地面")}</Text>
+            </Pressable>
+          ) : null}
+          {calibrationMode && onUndoCalibrationPoint ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={tx("撤销上一点")}
+              accessibilityState={{ disabled: calibrationPoints.length === 0 }}
+              disabled={calibrationPoints.length === 0}
+              style={({ pressed }) => [styles.secondaryButton, calibrationPoints.length === 0 && styles.disabledButton, pressed && styles.pressed]}
+              onPress={onUndoCalibrationPoint}
+            >
+              <Text style={styles.secondaryButtonText}>{tx("撤销上一点")}</Text>
+            </Pressable>
+          ) : null}
+          {calibrationMode && onResetCalibrationPoints && calibrationPoints.length > 1 ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={tx("全部重来")}
+              style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
+              onPress={onResetCalibrationPoints}
+            >
+              <Text style={styles.secondaryButtonText}>{tx("全部重来")}</Text>
+            </Pressable>
+          ) : null}
+          {calibrationMode ? (
+            <Text style={styles.calibrationHint}>{tx("已选")} {calibrationPoints.length}{tx("/4 个角点")}</Text>
+          ) : hasCalibration ? (
+            <Text style={styles.calibrationDone}>{tx("已标地面")}</Text>
+          ) : null}
+        </View>
+  ) : null;
   return (
     <View style={styles.page}>
     <ScrollView
@@ -280,63 +340,7 @@ export default function VideoStep({
         </View>
       ) : null}
 
-      {hasPlayableVideo ? (
-        <View style={styles.calibrationRow}>
-          {floorOnly && calibrationMode ? null : <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={calibrationMode ? tx("取消标地面") : hasCalibration ? tx("重标地面") : tx("标地面四角")}
-            accessibilityState={{ selected: calibrationMode }}
-            style={({ pressed }) => [
-              styles.secondaryButton,
-              calibrationMode && styles.secondaryButtonActive,
-              pressed && styles.pressed,
-            ]}
-            onPress={onToggleCalibration}
-          >
-            <Feather name="maximize" size={16} color={STUDIO_COLORS.text} />
-            <Text style={styles.secondaryButtonText}>
-              {calibrationMode ? tx("取消标地面") : hasCalibration ? tx("重标") : tx("标地面四角")}
-            </Text>
-          </Pressable>}
-          {hasCalibration ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={tx("清除标地面")}
-              style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
-              onPress={onClearCalibration}
-            >
-              <Text style={styles.secondaryButtonText}>{tx("清除标地面")}</Text>
-            </Pressable>
-          ) : null}
-          {calibrationMode && onUndoCalibrationPoint ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={tx("撤销上一点")}
-              accessibilityState={{ disabled: calibrationPoints.length === 0 }}
-              disabled={calibrationPoints.length === 0}
-              style={({ pressed }) => [styles.secondaryButton, calibrationPoints.length === 0 && styles.disabledButton, pressed && styles.pressed]}
-              onPress={onUndoCalibrationPoint}
-            >
-              <Text style={styles.secondaryButtonText}>{tx("撤销上一点")}</Text>
-            </Pressable>
-          ) : null}
-          {calibrationMode && onResetCalibrationPoints && calibrationPoints.length > 1 ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={tx("全部重来")}
-              style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
-              onPress={onResetCalibrationPoints}
-            >
-              <Text style={styles.secondaryButtonText}>{tx("全部重来")}</Text>
-            </Pressable>
-          ) : null}
-          {calibrationMode ? (
-            <Text style={styles.calibrationHint}>{tx("已选")} {calibrationPoints.length}{tx("/4 个角点")}</Text>
-          ) : hasCalibration ? (
-            <Text style={styles.calibrationDone}>{tx("已标地面")}</Text>
-          ) : null}
-        </View>
-      ) : null}
+      {floorOnly ? null : floorTools}
       {hasPlayableVideo ? (
         <Text style={styles.calibrationNote}>
           {calibrationMode
@@ -437,6 +441,8 @@ export default function VideoStep({
     {floorOnly ? (
       <View testID="video-step-actions" style={styles.actionsBar}>
         <View style={[styles.actionsBarInner, wideActions && styles.actionsBarRow]}>
+          {/* 手机上工具一行在按钮上面；宽屏上按钮在最右，工具排在它左边（这一行是反着排的）。 */}
+          {wideActions ? null : floorTools}
           {hasCalibration && !calibrationMode ? (
             <Pressable accessibilityRole="button" accessibilityLabel={tx("标好了，回到几位舞者")}
               style={({ pressed }) => [styles.primaryButton, wideActions && styles.barPrimary, pressed && styles.pressed]}
@@ -451,6 +457,7 @@ export default function VideoStep({
               <Text style={styles.secondaryButtonText}>{calibrationPoints.length > 0 ? tx("不标了，回去") : tx("先不标，回去")}</Text>
             </Pressable>
           )}
+          {wideActions ? floorTools : null}
         </View>
       </View>
     ) : (
@@ -614,6 +621,7 @@ const styles = StyleSheet.create({
   barSecondary: { minHeight: 52, paddingHorizontal: STUDIO_SPACE.md },
   // 只标地面时底部唯一的按钮：和主按钮一样高、一样宽，免得标完换成「标好了，继续」时底栏跳一下。
   floorCancel: { minHeight: 52, justifyContent: "center" },
+  floorToolsWide: { flex: 1 },
   primaryButton: {
     minHeight: 52,
     flexDirection: "row",

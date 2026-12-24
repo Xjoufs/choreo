@@ -374,6 +374,14 @@ test('the floor-only page says what it is for and offers no way to start recogni
   tree = h.render(step, { ...props, calibrationPoints: [{ x: 1, y: 1 }] });
   assert.match(text(label(tree, '不标地面了，回到几位舞者')), /不标了，回去/);
   assert.ok(label(tree, '撤销上一点'));
+  // 盲审第四轮 1.13 / 4.11：「撤销上一点」这一行跟着内容排在视频下面，矮屏和横屏 iPad 上被底栏压住。只标地面时它钉在底栏里。
+  const pinned = find(tree, node => node.props?.testID === 'video-step-actions');
+  assert.ok(find(pinned, node => node.props?.accessibilityLabel === '撤销上一点'), 'undo is in the pinned bar on the floor-only page');
+  assert.match(text(pinned), /已选\s+1\s*\/4 个角点/);
+  const ordinary = h.render(step, { ...props, floorOnly: undefined, calibrationPoints: [{ x: 1, y: 1 }] });
+  assert.equal(find(find(ordinary, node => node.props?.testID === 'video-step-actions'), node => node.props?.accessibilityLabel === '撤销上一点'), null,
+    'on the ordinary page the row stays under the video');
+  assert.ok(label(ordinary, '撤销上一点'));
 
   // 四个角标完：能看到结果，可以重标，主按钮是「标好了，继续」。
   h.dispatch({ type: 'SET_CALIBRATION', payload: { calibrated: true, corners: [{x:0,y:0},{x:100,y:0},{x:100,y:100},{x:0,y:100}], sourceSize: {width:100,height:100} } });
