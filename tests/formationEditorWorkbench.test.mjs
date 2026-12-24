@@ -322,6 +322,122 @@ test("编辑页的撤销停在进入本页时的历史位置", () => {
   assert.equal(h.state.choreography.formations[0].dancers[0].x, 10, "重做不受影响");
 });
 
+/* ── 9b. 撤销 / 重做让队形没了或回来了：说出是哪个，人不被甩到别处 ── */
+
+// 2026-12-23 盲审 3.3：检查页删掉队形 6 又点了弹窗里的撤销，再进编辑页，「重做」是亮的；点一下队形 6 又被删掉，
+// 没有任何提示，标题从「队形 5 / 7」跳成「队形 1 / 6」，用户以为是眼前的队形 5 被改坏了。
+const reviewedPiece = ({ dispatch }) => {
+  ["两排", "V 形", "方阵", "斜线", "三角形", "方阵"].forEach((label, i) =>
+    dispatch({ type: "ADD_FORMATION", payload: formation(`f${i + 2}`, `队形 ${i + 2} · ${label}`, (i + 1) * 10) }));
+};
+const formationIds = h => h.state.choreography.formations.map(f => f.formationId);
+
+test("重做删掉了别的队形：人留在眼前的队形，横幅说出删的是哪个，点横幅上的撤销能拿回来", () => {
+  const h = harness({ screen: true, before: (store) => {
+    reviewedPiece(store);
+    // 检查页：删掉队形 6，再点「撤销」。检查页不改「选中的队形」，它一直是队形 1。
+    store.dispatch({ type: "DELETE_FORMATION", payload: "f6" });
+    store.dispatch({ type: "UNDO_FORMATION_EDIT" });
+  } });
+  press(h, "切换到队形 5：队形 5 · 斜线"); h.render();
+  assert.equal(byLabel(h, "切换到队形 5：队形 5 · 斜线").props.accessibilityState.selected, true);
+  const moves = h.routes.length;
+
+  editorNode(h).props.onRedo(); h.render();
+  assert.deepEqual(formationIds(h), ["f1", "f2", "f3", "f4", "f5", "f7"], "重做把队形 6 再删掉");
+  assert.equal(h.routes.length, moves, "不换页：人还在队形 5");
+  assert.equal(h.state.selectedFormationId, "f5");
+  assert.ok(editorNode(h), "舞台不因为这一步被卸掉重来");
+  assert.equal(byLabel(h, "切换到队形 5：队形 5 · 斜线").props.accessibilityState.selected, true, "眼前还是队形 5，不是队形 1");
+  assert.ok(texts(h).includes("已重做，“队形 6 · 三角形”删掉了"), `要说出删的是哪个队形：${texts(h).join(" | ")}`);
+
+  press(h, "撤销这次修改");
+  assert.equal(h.state.choreography.formations.length, 7, "横幅上的撤销把它拿回来");
+  assert.equal(h.routes.length, moves, "撤销回到做这一步时所在的队形，也就是队形 5");
+  assert.equal(h.state.selectedFormationId, "f5");
+  assert.ok(texts(h).includes("已撤销，“队形 6 · 三角形”回来了"), `要说出回来的是哪个队形：${texts(h).join(" | ")}`);
+  assert.equal(byLabel(h, "撤销这次修改"), undefined, "「回来了」这一条不带撤销：再点撤销撤掉的是更早的一步");
+});
+
+test("重做删掉的正是眼前的队形：停在和当初删除时一样的相邻队形，横幅同样说出删了哪个", () => {
+  const h = harness({ screen: true, before: reviewedPiece });
+  press(h, "切换到队形 3：队形 3 · V 形");
+  press(h, "删除这个队形"); confirmLastAlert(h);
+  const afterDelete = h.routes.at(-1).params.formationId;
+  assert.equal(afterDelete, "f4", "删除后停在后一个队形");
+  editorNode(h).props.onUndo(); h.render();
+  assert.equal(h.routes.at(-1).params.formationId, "f3", "撤销后回到被删的队形");
+  assert.ok(texts(h).includes("已撤销，“队形 3 · V 形”回来了"), texts(h).join(" | "));
+
+  editorNode(h).props.onRedo(); h.render();
+  assert.equal(formationIds(h).includes("f3"), false);
+  assert.equal(h.routes.at(-1).params.formationId, afterDelete, "重做和当初的删除停在同一个队形");
+  assert.equal(h.state.selectedFormationId, afterDelete);
+  assert.ok(texts(h).includes("已重做，“队形 3 · V 形”删掉了"), texts(h).join(" | "));
+
+  // 眼前是最后一个队形时后面没有了，停在前一个。
+  editorNode(h).props.onUndo(); h.render();
+  press(h, "切换到队形 7：队形 7 · 方阵");
+  press(h, "删除这个队形"); confirmLastAlert(h);
+  editorNode(h).props.onUndo(); h.render();
+  assert.equal(h.routes.at(-1).params.formationId, "f7");
+  editorNode(h).props.onRedo(); h.render();
+  assert.equal(h.routes.at(-1).params.formationId, "f6", "后面没有队形时停在前一个");
+});
+
+test("撤销添加、重做添加也说出是哪个队形；重做把它加回来时和当初「添加」一样打开它", () => {
+  const h = harness({ screen: true, before: reviewedPiece });
+  withVideo(h, 120);
+  h.editorState.currentTime = 27;
+  press(h, "添加队形");
+  const created = h.state.selectedFormationId;
+  press(h, "切换到队形 1：Manual");
+  editorNode(h).props.onUndo(); h.render();
+  assert.equal(formationIds(h).includes(created), false);
+  assert.equal(h.routes.at(-1).params.formationId, "f1", "撤销回到点「添加」时所在的队形");
+  assert.ok(texts(h).includes("已撤销，“新队形 0:27”删掉了"), texts(h).join(" | "));
+
+  // 按下撤销时人在队形 1（快照里记的就是它），之后又走到了队形 5：重做打开加回来的那个，不回队形 1。
+  press(h, "切换到队形 5：队形 5 · 斜线");
+  editorNode(h).props.onRedo(); h.render();
+  assert.equal(formationIds(h).includes(created), true);
+  assert.equal(h.routes.at(-1).params.formationId, created, "重做打开加回来的队形");
+  assert.equal(h.state.selectedFormationId, created);
+  assert.ok(editorNode(h), "舞台不因为这一步被卸掉重来");
+  assert.ok(texts(h).includes("已重做，“新队形 0:27”回来了"), texts(h).join(" | "));
+});
+
+test("一步里队形换了好几个（检查页撤销过的对调再重做）：说少了几个、多了几个，人留在还在的队形", () => {
+  const h = harness({ screen: true, before: reviewedPiece });
+  press(h, "切换到队形 5：队形 5 · 斜线");
+  const kept = h.state.choreography.formations.slice(0, 5);
+  h.state.formationEditHistoryFuture = [{
+    formations: [...kept, formation("n1", "队形 6 · 圆形", 55)], selectedFormationId: "f1", autoAnalysis: null, formationTransitions: [],
+  }];
+  h.render();
+  const moves = h.routes.length;
+  editorNode(h).props.onRedo(); h.render();
+  assert.deepEqual(formationIds(h), ["f1", "f2", "f3", "f4", "f5", "n1"]);
+  assert.equal(h.routes.length, moves);
+  assert.equal(h.state.selectedFormationId, "f5");
+  assert.ok(texts(h).includes("已重做，队形少了 2 个，多了 1 个"), texts(h).join(" | "));
+});
+
+test("只改站位的撤销 / 重做不提队形增减：撤销回到改的那个队形，重做留在眼前", () => {
+  const h = harness({ screen: true, before: reviewedPiece });
+  h.dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: "f1", dancers: [{ id: 1, name: "1", x: 10, y: 10 }] } });
+  h.render();
+  press(h, "切换到队形 2：队形 2 · 两排");
+  editorNode(h).props.onUndo(); h.render();
+  assert.equal(h.routes.at(-1).params.formationId, "f1", "撤销回到改的那个队形，改回去的站位就在眼前");
+  const moves = h.routes.length;
+  editorNode(h).props.onRedo(); h.render();
+  assert.equal(h.state.choreography.formations[0].dancers[0].x, 10);
+  assert.equal(h.routes.length, moves, "重做的改动就在眼前的队形 1 上，不换页");
+  assert.equal(h.state.selectedFormationId, "f1");
+  assert.equal(texts(h).some(text => /已撤销|已重做/.test(text)), false, "队形没有增减，不出这条横幅");
+});
+
 /* ── 10. 返回 ─────────────────────────────────────── */
 
 test("返回回到来的那一页（编排谱或检查编号），不再叠一份", () => {

@@ -13,11 +13,12 @@ import { useScreenLayout } from "../hooks/useScreenLayout";
 import { phoneEditorVideoHeights } from "../utils/screenLayout";
 import { hasWatchableVideo, planAddedFormation } from "../utils/addFormation";
 import { clockLabel, roundToHundredths as round2 } from "../utils/formatTime";
+import { formationHistoryStep } from "../state/formationEditHistory";
 import { useChoreography } from "../state/useChoreography";
 import { useEditorDispatch, useEditorStateRef } from "../state/useEditor";
 import type { Formation } from "../types/formation";
 import { tx } from "../i18n/tx";
-import { displayFormationName, displayProjectTitle } from "../text/displayNames";
+import { displayFormationName, displayFormationNameIn, displayProjectTitle } from "../text/displayNames";
 
 interface Notice { id: number; text: string; /** 这条提示对应的那一步编辑完成后的历史深度；还停在这里时才给“撤销”。 */ undoDepth?: number }
 
@@ -276,14 +277,25 @@ export default function FormationEditorScreen() {
     if (!snapshot) return;
     editorDispatch({ type: "SET_PLAYING", payload: false });
     dispatch({ type: direction === "undo" ? "UNDO_FORMATION_EDIT" : "REDO_FORMATION_EDIT" });
-    const restoredId = snapshot.selectedFormationId ?? snapshot.formations[0]?.formationId;
-    const restoredFormation = snapshot.formations.find(item => item.formationId === restoredId);
-    if (restoredFormation) {
-      synchronizedFormationId.current = restoredFormation.formationId;
-      editorDispatch({ type: "SET_CURRENT_TIME", payload: restoredFormation.videoTime });
+    const { removed, restored, landing } = formationHistoryStep(direction, formations, snapshot, formationId);
+    // 这一步让队形没了或回来了，要说出是哪个：不说的话用户只看到舞台变了，以为是眼前的队形被改坏了（2026-12-23 盲审 3.3）。
+    if (removed.length + restored.length > 0) {
+      const undo = direction === "undo";
+      const name = restored.length ? displayFormationNameIn(restored[0], snapshot.formations) : displayFormationNameIn(removed[0], formations);
+      const text = removed.length + restored.length > 1
+        ? (undo ? tx("已撤销，队形少了 {0} 个，多了 {1} 个", removed.length, restored.length) : tx("已重做，队形少了 {0} 个，多了 {1} 个", removed.length, restored.length))
+        : restored.length
+          ? (undo ? tx("已撤销，“{0}”回来了", name) : tx("已重做，“{0}”回来了", name))
+          : (undo ? tx("已撤销，“{0}”删掉了", name) : tx("已重做，“{0}”删掉了", name));
+      // 重做出来的可以在横幅上直接撤销；撤销出来的不带这个按钮，再点一次撤销撤的是更早的一步。
+      showNotice(text, undo ? undefined : historyDepth + 1);
     }
-    if (!restoredId) router.dismissTo("/editor");
-    else openFormationRoute(restoredId);
+    if (!landing) { router.dismissTo("/editor"); return; }
+    synchronizedFormationId.current = landing.formationId;
+    editorDispatch({ type: "SET_CURRENT_TIME", payload: landing.videoTime });
+    // reducer 把「选中的队形」恢复成了快照里记的那个；停的不是它时当场改过来，否则舞台先被卸掉，等下一轮同步才装回来。
+    if (landing.formationId !== snapshot.selectedFormationId) dispatch({ type: "SET_SELECTED_FORMATION_ID", payload: landing.formationId });
+    openFormationRoute(landing.formationId);
   };
 
   if (!currentFormation) return <SafeAreaView style={styles.root}>
