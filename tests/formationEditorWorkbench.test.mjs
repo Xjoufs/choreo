@@ -882,6 +882,83 @@ test("换一种摆法：2-1-2（前后错开）能换到另一种错开，按钮
   assert.match(notices.at(-1), /2-1-2（前后错开） · 前窄后宽/);
 });
 
+// 2026-12-24 盲审第四轮 3.12 / 2.14：换摆法条上再换一种、改范围以后，提示还写着「可撤销」，提示条上的「撤销」却没了。
+test("换摆法条上再换一种、改范围：提示仍然带撤销（撤的还是那一步）", () => {
+  const notices = [];
+  const h = harness({ workspace: true, dancers: threeTwo(), onNotice: (text, undoable) => notices.push([text, undoable]) });
+  press(h, "舞者"); press(h, "自动加一人");
+  assert.equal(notices.at(-1)[1], true, "第一步：新记了一步历史");
+  refitOptions(h)[1].props.onPress(); h.render();
+  assert.equal(notices.at(-1)[1], "same-step", "再换一种：换掉的是上一步的结果，历史没有多一步，但照样能撤销");
+  assert.equal(h.state.formationEditHistoryPast.length, 1);
+  pressId(h, "formation-refit-scope-all");
+  assert.match(notices.at(-1)[0], /可撤销/);
+  assert.equal(notices.at(-1)[1], "same-step");
+
+  // 编辑页把它变成提示条上的按钮：历史深度没变，按钮在；点了撤掉的就是这一步。
+  const page = harness({ screen: true });
+  page.dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: page.state.selectedFormationId, dancers: [{ id: 1, name: "1", x: 20, y: 20 }] } });
+  page.render();
+  editorNode(page).props.onNotice("已换成「圆形」，可撤销。", "same-step"); page.render();
+  assert.ok(byLabel(page, "撤销这次修改"), "写着可撤销的提示带撤销按钮");
+  press(page, "撤销这次修改");
+  assert.equal(page.state.choreography.formations[0].dancers[0].x, 50, "撤掉的是刚才那一步");
+  editorNode(page).props.onNotice("站位不太像常见队形，没有整理。", false); page.render();
+  assert.equal(byLabel(page, "撤销这次修改"), undefined, "没有可撤销的事就没有按钮");
+});
+
+// 2026-12-24 盲审第四轮 1.6：「换一种摆法」一点就换了，候选里没有原来那种，想回去只能去找撤销。
+test("换一种摆法：条上第一个是「原来的」，点了回到换之前并收起条；加人、减人的条上没有它", () => {
+  const notices = [];
+  let h;
+  const undo = () => { h.dispatch({ type: "UNDO_FORMATION_EDIT" }); };
+  h = harness({ workspace: true, dancers: threeTwo(), onUndo: undo, undoEnabled: true, onNotice: (text, undoable) => notices.push([text, undoable]) });
+  const before = spots(h);
+  press(h, "队形"); press(h, "给这个队形换一种摆法");
+  assert.notEqual(spots(h), before);
+  const restore = byTestId(h, "formation-refit-restore");
+  assert.equal(restore.props.accessibilityLabel, "换回原来的摆法");
+  assert.equal(h.nodes(byTestId(h, "formation-refit-bar")).map(n => String(n.props.testID ?? "")).filter(id => id === "formation-refit-restore" || id.startsWith("formation-refit-option-"))[0],
+    "formation-refit-restore", "排在候选前面");
+  pressId(h, "formation-refit-restore");
+  assert.equal(spots(h), before, "回到换之前的站位");
+  assert.equal(h.state.formationEditHistoryPast.length, 0, "就是撤销了这一步");
+  assert.equal(byTestId(h, "formation-refit-bar"), undefined, "条收起");
+  assert.deepEqual(notices.at(-1), ["已换回原来的摆法。", false]);
+
+  press(h, "舞者"); press(h, "自动加一人");
+  assert.ok(byTestId(h, "formation-refit-bar"));
+  assert.equal(byTestId(h, "formation-refit-restore"), undefined, "加人以后「原来的」意思是把人去掉，不放这个按钮");
+
+  // 外层没给撤销（或这一步不让撤）时不放。
+  const plain = harness({ workspace: true, dancers: threeTwo() });
+  press(plain, "队形"); press(plain, "给这个队形换一种摆法");
+  assert.equal(byTestId(plain, "formation-refit-restore"), undefined);
+});
+
+// 2026-12-24 盲审第四轮 1.14 / 2.15 / 3.11：提示条盖住「1 人已选」和它的按钮；有视频时盖住参考视频里后排的人。
+test("提示条摆在舞台那一块的上沿，在「N 人已选」那一行下面，不盖选中工具，也不占排版位置", () => {
+  const marker = { type: "View", props: { testID: "notice-under-test" } };
+  const h = harness({ workspace: true, dancers: threeTwo(), stageNotices: marker });
+  const inside = (testID) => h.nodes(byTestId(h, testID)).some(n => n.props.testID === "notice-under-test");
+  assert.equal(inside("formation-workspace-viewport"), true, "在舞台这一块里");
+  assert.equal(inside("formation-selection-row"), false, "不在「N 人已选」那一行里");
+  assert.equal(inside("formation-stage-frame"), false, "不跟着舞台缩放、平移");
+  const layer = h.nodes(byTestId(h, "formation-workspace-viewport")).find(n => [n.props.children].flat().includes(marker));
+  const style = Object.assign({}, ...[layer.props.style].flat().filter(Boolean));
+  assert.equal(style.position, "absolute");
+  assert.equal(style.top, 0);
+  assert.equal(layer.props.pointerEvents, "box-none", "提示条以外的地方照样能点到舞台");
+
+  // 编辑页（上下排）把提示交给编辑器去摆；自己那一栏里不再有浮层。
+  const page = harness({ screen: true });
+  editorNode(page).props.onNotice("已经是「一排」了。", false); page.render();
+  const handed = editorNode(page).props.stageNotices;
+  assert.ok(handed && page.nodes(handed).some(n => /已经是「一排」了/.test(flatText(n.props.children))));
+  const meta = byTestId(page, "formation-meta");
+  assert.equal(page.nodes(meta).some(n => /已经是「一排」了/.test(flatText(n.props.children))), false);
+});
+
 test("换一种摆法：人数不变换站法，不给范围选项；只有一个人时不能点", () => {
   const notices = [];
   const h = harness({ workspace: true, dancers: threeTwo(), onNotice: (text) => notices.push(text) });

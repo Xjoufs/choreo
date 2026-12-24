@@ -101,7 +101,6 @@ export default function FormationEditorScreen() {
   const currentIndex = formations.findIndex(item => item.formationId === formationId);
   const currentFormation = formations[currentIndex];
   // 草稿和报错都记着是给哪个队形、哪个时间的，换队形或时间变了就自动作废。
-  const [metaHeight, setMetaHeight] = useState(0);
   const [timeDraft, setTimeDraft] = useState<{ formationId: string; videoTime: number; text: string } | null>(null);
   const [problem, setProblem] = useState<{ formationId: string; text: string } | null>(null);
   const [nameDraft, setNameDraft] = useState<{ formationId: string; text: string } | null>(null);
@@ -345,9 +344,11 @@ export default function FormationEditorScreen() {
   const noticeUndoable = notice?.undoDepth !== undefined && notice.undoDepth === historyDepth && undoEnabled;
   const videoAspect = choreo.videoInfo?.width && choreo.videoInfo?.height ? choreo.videoInfo.width / choreo.videoInfo.height : 16 / 9;
   const showVideo = videoExpanded && hasVideo;
-  // 报错和提示。上下排时浮在名字和时间下面那一条的上沿（不占排版高度）：以前它们一出现，下面的视频和舞台整体下移，
-  // 手指正要点的人挪了位置。没有视频、或视频收起来时也一样浮着：那时候它们直接把舞台挤小，SE 上舞台从 321 缩到 279
-  //（2026-12-24 盲审第三轮 1.18）。左右并排时它们在左栏里，本来就不影响舞台，照旧排在名字和时间下面。
+  // 报错和提示。上下排时浮在舞台上沿（不占排版高度）：以前它们排在名字和时间下面，一出现下面的视频和舞台整体下移，
+  // 手指正要点的人挪了位置；没有视频时直接把舞台挤小，SE 上舞台从 321 缩到 279（2026-12-24 盲审第三轮 1.18）。
+  // 浮在哪：舞台那一块的最上面、「N 人已选」那一行的下面（由 FormationEditor 摆）。之前浮在名字和时间那一条的下沿，
+  // 盖住了「N 人已选」和它的按钮，有视频时盖住参考视频里后排的人（盲审第四轮 1.14 / 2.15 / 3.11）。
+  // 左右并排时它们在左栏里，本来就不影响舞台，照旧排在名字和时间下面。
   const floatNotices = !layout.sideBySide;
   const notices = <>
     {Boolean(timeError) && <Text accessibilityRole="alert" style={floatNotices ? [styles.timeError, styles.timeErrorFloating] : styles.timeError}>{timeError}</Text>}
@@ -405,7 +406,8 @@ export default function FormationEditorScreen() {
   // 页面参数还没跟上自己发起的换队形时照样画着（舞台已经是新队形），不拆掉重来。
   const editorInStep = choreo.selectedFormationId === currentFormation.formationId ||
     (pendingSwitch.current !== null && pendingSwitch.current === choreo.selectedFormationId);
-  const editorPane = editorInStep && <FormationEditor workspace showToolbar={false} showFooter={false} formationStrip={formationStrip} transitionScope={choreo.projectId ?? "unsaved"} onNotice={(text, undoable) => showNotice(text, undoable ? historyDepth + 1 : undefined)} onVideoPress={hasVideo ? handleVideoDisclosure : undefined} undoEnabled={undoEnabled} onUndo={() => restoreHistory("undo")} onRedo={() => restoreHistory("redo")}
+  const editorPane = editorInStep && <FormationEditor workspace showToolbar={false} showFooter={false} formationStrip={formationStrip} transitionScope={choreo.projectId ?? "unsaved"} onNotice={(text, undoable) => showNotice(text, undoable === "same-step" ? historyDepth : undoable ? historyDepth + 1 : undefined)}
+      stageNotices={floatNotices ? <View testID="formation-floating-notices" pointerEvents="box-none">{notices}</View> : undefined} onVideoPress={hasVideo ? handleVideoDisclosure : undefined} undoEnabled={undoEnabled} onUndo={() => restoreHistory("undo")} onRedo={() => restoreHistory("redo")}
       onPreviousFormation={currentIndex > 0 ? () => navigateToFormation(formations[currentIndex - 1]) : undefined}
       onNextFormation={currentIndex < formations.length - 1 ? () => navigateToFormation(formations[currentIndex + 1]) : undefined} />;
 
@@ -429,7 +431,7 @@ export default function FormationEditorScreen() {
           const { width, height } = event.nativeEvent.layout;
           setSidePane(current => current.width === width && current.height === height ? current : { width, height });
         }}>
-        <View testID="formation-meta" onLayout={event => { const { height } = event.nativeEvent.layout; setMetaHeight(current => current === height ? current : height); }}>
+        <View testID="formation-meta">
           {/* 手机上放大视频时名字和时间收起来（点「缩小」回来）；报错和提示照常显示。 */}
           {videoEnlarged ? null : <View style={[styles.formationRow, side && styles.formationRowSide]}>
             {renaming ? <>
@@ -470,7 +472,6 @@ export default function FormationEditorScreen() {
         </View>
         {showVideo ? <View style={side ? styles.sideVideo : styles.video}>{videoPanel}</View> : null}
         {formationList}
-        {floatNotices ? <View testID="formation-floating-notices" pointerEvents="box-none" style={[styles.floatingNotices, { top: metaHeight }]}>{notices}</View> : null}
       </View>
       <View style={side ? styles.splitEditor : styles.stackEditor}>{editorPane}</View>
     </View>
@@ -507,7 +508,6 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.7 },
   timeNote: { flex: 1, color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, lineHeight: 16 },
   timeError: { color: STUDIO_COLORS.warning, fontSize: 12, paddingHorizontal: 12, paddingTop: 6 },
-  floatingNotices: { position: "absolute", left: 0, right: 0, zIndex: 5 },
   timeErrorFloating: { marginHorizontal: 12, marginTop: 6, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 10, backgroundColor: STUDIO_COLORS.surface, borderWidth: 1, borderColor: STUDIO_COLORS.warning, overflow: "hidden" },
   video: { flexShrink: 0, marginTop: 6 },
   videoSizeToggle: { height: STUDIO_TOUCH.min, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 10, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.10)" },

@@ -42,11 +42,13 @@ function scopeLabel(kind: RefitSession["kind"], scope: RefitScope): string {
 
 const SCOPES: RefitScope[] = ["this", "from-here", "all"];
 
-export default function RefitBar({ session, onChoose, onScope, onDone, onAddAnother }: {
+export default function RefitBar({ session, onChoose, onScope, onDone, onAddAnother, onRestore }: {
   session: RefitSession;
   onChoose: (key: string) => void;
   onScope: (scope: RefitScope) => void;
   onDone: () => void;
+  /** 换摆法时给：候选前面多一个「原来的」，点了回到换之前的摆法（撤销这一步）并收起这一条。 */
+  onRestore?: () => void;
   /** 刚自动加了一个人、还能再加时给：条上多一行「再加一人」，连着加人不用先点完成再回工具里找。 */
   onAddAnother?: () => void;
 }) {
@@ -64,6 +66,12 @@ export default function RefitBar({ session, onChoose, onScope, onDone, onAddAnot
       {session.options.length > 1 || session.kind === "rearrange" ? (
       <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.row} accessibilityRole="radiogroup" accessibilityLabel={tx("换摆法")}>
+        {onRestore ? (
+          <Pressable testID="formation-refit-restore" accessibilityRole="button" accessibilityLabel={tx("换回原来的摆法")}
+            onPress={onRestore} style={({ pressed }) => [styles.chip, pressed && styles.pressed]}>
+            <Text style={styles.chipText} numberOfLines={1}>{tx("原来的")}</Text>
+          </Pressable>
+        ) : null}
         {session.options.map((option, index) => {
           const chosen = option.key === session.chosenKey;
           const label = labels[index];

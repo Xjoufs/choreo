@@ -113,8 +113,16 @@ interface FormationEditorProps {
   onNextFormation?: () => void;
   /** Dancers animate from the last stage shown in the same scope (project), even across remounts. */
   transitionScope?: string;
-  /** 整队操作的结果提示（编辑页顶部横幅）；undoable 时横幅带「撤销」。 */
-  onNotice?: (text: string, undoable: boolean) => void;
+  /**
+   * 整队操作的结果提示（编辑页的提示条）；undoable 时提示条带「撤销」。
+   * "same-step"：这次改动换掉了上一步的结果（增减人 / 换摆法之后再换一种、改范围），撤销仍是那一步。
+   */
+  onNotice?: (text: string, undoable: boolean | "same-step") => void;
+  /**
+   * 浮在舞台上沿的提示条（外层给内容）。放在舞台这一块里、「N 人已选」那一行下面：
+   * 以前由外层浮在这一栏最上面，正好盖住「N 人已选」和改名、换色、去掉那几个按钮；有视频时盖住参考视频里后排的人（盲审第四轮 1.14 / 2.15 / 3.11）。
+   */
+  stageNotices?: React.ReactNode;
 }
 
 /** 一组人一起平移时，把位移收到「谁都不出舞台」为止（舞台坐标 0–100）。本来就在舞台外的人不卡住别人。 */
@@ -144,6 +152,7 @@ export default function FormationEditor({
   onNextFormation,
   transitionScope,
   onNotice,
+  stageNotices,
 }: FormationEditorProps) {
   const stageRef = useRef<ViewInstance | HTMLDivElement | null>(null);
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
@@ -949,11 +958,12 @@ export default function FormationEditor({
       onNotice?.(refitNotice(started, "", false), true);
     };
     // 换摆法、改范围：结果换掉上一次的，撤销仍是一步回到重排之前。
-    const chooseRefit = (key: string) => { const next = refit.choose(key); if (next) onNotice?.(refitNotice(next, refitWhoRef.current.who, refitWhoRef.current.many), false); };
+    // 提示写着「可撤销」，提示条上就要有「撤销」：这一步换掉的是上一步的结果，历史深度没变（盲审第四轮 3.12 / 2.14）。
+    const chooseRefit = (key: string) => { const next = refit.choose(key); if (next) onNotice?.(refitNotice(next, refitWhoRef.current.who, refitWhoRef.current.many), "same-step"); };
     const scopeRefit = (scope: RefitScope) => {
       // 去掉的人里有"?"位：它的 id 是占位，别的队形里同号的是真舞者，只能在这一张里去掉。
       if (scope !== "this" && refitWhoRef.current.unknown) { onNotice?.(tx("没认出来的人只能在这一个队形里去掉。"), false); return; }
-      const next = refit.setScope(scope); if (next) onNotice?.(refitNotice(next, refitWhoRef.current.who, refitWhoRef.current.many), false); };
+      const next = refit.setScope(scope); if (next) onNotice?.(refitNotice(next, refitWhoRef.current.who, refitWhoRef.current.many), "same-step"); };
     // 交换完说一句是谁和谁换了：两个圆点同色时，光看舞台分不出换没换。
     const swapSelected = (scope: "formation" | "fromHere") => {
       if (selection.length !== 2) return;
@@ -962,7 +972,10 @@ export default function FormationEditor({
       onNotice?.(scope === "formation" ? tx("{0} 号和 {1} 号已交换位置，可撤销。", a.id, b.id) : tx("从这个队形起，{0} 号和 {1} 号已对调，可撤销。", a.id, b.id), true);
     };
     // 工具栏被换摆法条盖着的时候，连着加人不用先点「完成」再回工具里找。
+    // 「换一种摆法」一点就换了，候选里没有原来那种，想回去只能找撤销（盲审第四轮 1.6）。条上第一个放「原来的」：撤销这一步、收起条。
+    const restoreArrangement = onUndo && undoEnabled !== false ? () => { refit.finish(); onUndo(); onNotice?.(tx("已换回原来的摆法。"), false); } : undefined;
     const refitBar = (session: RefitSession) => <RefitBar session={session} onChoose={chooseRefit} onScope={scopeRefit} onDone={refit.finish}
+      onRestore={session.kind === "rearrange" ? restoreArrangement : undefined}
       onAddAnother={session.kind === "add" && dancers.length < MAX_TEMPLATE_PEOPLE ? () => { refit.finish(); autoAddDancer(); } : undefined} />;
     const startAdding = () => { cancelGesture(); refit.finish(); setAdding(true); setSelectedIds([]); setTool(null); };
     pencilActionsRef.current = {
@@ -1026,6 +1039,7 @@ export default function FormationEditor({
         </>}
       </View>
       <View testID="formation-workspace-viewport" style={workspaceStyles.viewport} onLayout={e => setViewport(e.nativeEvent.layout)}>
+        {stageNotices ? <View pointerEvents="box-none" style={workspaceStyles.stageNotices}>{stageNotices}</View> : null}
         <View testID="formation-stage-frame" style={{ width: workspaceWidth * zoom, height: workspaceWidth * zoom / WORKSPACE_STAGE_ASPECT, transform: [{ translateX: pan.x }, { translateY: pan.y }] }}>
           <Text pointerEvents="none" numberOfLines={1} style={workspaceStyles.backLabel}>{workspaceWidth * zoom < 200 ? tx("后") : tx("舞台后方")}</Text>
           <View style={workspaceStyles.stage}>
@@ -1594,6 +1608,8 @@ const workspaceStyles = StyleSheet.create({
   emptyActionPrimaryText: { color: STUDIO_COLORS.onAccent, fontSize: 14, fontWeight: "700" },
   emptyActionText: { color: STUDIO_COLORS.text, fontSize: 13, fontWeight: "600", flexShrink: 1 },
   viewport: { flex: 1, minHeight: 80, alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  // 提示条：盖在舞台上沿，不占排版位置（出现、消失时舞台不动）。
+  stageNotices: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 6 },
   stage: { flex: 1, borderWidth: 1, borderColor: STUDIO_COLORS.accentLine, borderRadius: 14, overflow: "hidden" },
   backLabel: { position: "absolute", top: 5, left: 10, zIndex: 1, color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, fontWeight: "600", opacity: 0.8 },
   frontLabel: { position: "absolute", bottom: 5, left: 10, zIndex: 1, color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, fontWeight: "600", opacity: 0.8 },

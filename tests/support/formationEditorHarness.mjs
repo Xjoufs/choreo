@@ -16,7 +16,7 @@ const sourceRoot = process.env.FORMATION_EDITOR_SOURCE_ROOT || path.resolve(proc
 
 // Run the production component, hook and reducer. Only React scheduling and
 // native/DOM host surfaces are substituted; no gesture or history logic is mocked.
-export function harness({ platform = "ios", workspace = false, screen = false, before = null, liveEditor = false, extendedRouter = false, lazyRoute = false, onUndo, onRedo, hapticError = null, dancers = [{ id: 1, name: "1", x: 50, y: 50 }], rawDancers, onNotice, windowSize = { width: 390, height: 844 }, project = {} } = {}) {
+export function harness({ platform = "ios", workspace = false, screen = false, before = null, liveEditor = false, extendedRouter = false, lazyRoute = false, onUndo, onRedo, hapticError = null, dancers = [{ id: 1, name: "1", x: 50, y: 50 }], rawDancers, onNotice, undoEnabled, stageNotices, windowSize = { width: 390, height: 844 }, project = {} } = {}) {
   let cursor = 0;
   const slots = [];
   let effects = [];
@@ -150,7 +150,7 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
   const component = load(screen ? "src/screens/FormationEditorScreen.tsx" : "src/components/FormationEditor.tsx").default;
   function render() {
     cursor = 0; effects = [];
-    tree = component({ showToolbar: false, showFooter: false, workspace, onUndo, onRedo, onNotice });
+    tree = component({ showToolbar: false, showFooter: false, workspace, onUndo, onRedo, onNotice, undoEnabled, stageNotices });
     effects.forEach(({ slot }) => slot.cleanup?.());
     effects.forEach(({ slot, callback }) => { slot.cleanup = callback(); });
     return tree;
@@ -160,7 +160,8 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
     if (!node || typeof node !== "object") return [];
     // 没有 hook 的纯展示组件直接展开，测试才能点到里面的按钮；带 hook 的公共组件用 uiStubs 里的替身。
     if (typeof node.type === "function" && HOOKLESS_COMPONENTS.has(node.type.name)) return [node, ...nodes(node.type(node.props))];
-    return [node, ...nodes(node.props?.children ?? null), ...nodes(node.props?.formationStrip ?? null)];
+    // 外层交给编辑器去摆的内容（队形条、浮在舞台上沿的提示条）也算在页面里。
+    return [node, ...nodes(node.props?.children ?? null), ...nodes(node.props?.formationStrip ?? null), ...nodes(node.props?.stageNotices ?? null)];
   }
   render();
   (nodes().find((node) => node.props.testID === "formation-stage-touch") ?? nodes().find((node) => node.props.onLayout))?.props.onLayout({ nativeEvent: { layout: geometry } });
