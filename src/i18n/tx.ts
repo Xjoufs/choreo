@@ -3,6 +3,8 @@
  * 没有对应就原样返回中文（宁可露出一句中文，也不要空白或报错）。
  *
  * 带变量的句子写成位置占位：tx("已删除“{0}”", name)。英文里可以调换占位的顺序。
+ * 英文的单复数写成 {0|单数的写法|复数的写法}：按第 0 个值是不是 1 选一种，只出文字、不出数字，
+ * 例如 "{0} {0|formation needs|formations need} your confirmation"（盲审第四轮 1.18：「1 transitions」）。
  * 当前语言由 LanguageProvider 设置；语言一变，根布局会整体重建界面，所以这里不需要订阅。
  */
 import { EN } from "./en";
@@ -22,9 +24,10 @@ export function getTxLocale(): TxLocale {
 export function tx(zh: string, ...values: Array<string | number>): string {
   const template = current === "en" ? EN[zh] ?? zh : zh;
   if (values.length === 0) return template;
-  return template.replace(/\{(\d+)\}/g, (whole, index) => {
+  return template.replace(/\{(\d+)(?:\|([^|{}]*)\|([^{}]*))?\}/g, (whole, index, one, other) => {
     const value = values[Number(index)];
-    return value === undefined ? whole : String(value);
+    if (value === undefined) return whole;
+    return one === undefined ? String(value) : Number(value) === 1 ? one : other;
   });
 }
 
