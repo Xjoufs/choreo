@@ -81,6 +81,12 @@ export interface VideoStepProps {
   /** 校准时撤销上一点、全部重来。 */
   onUndoCalibrationPoint?: () => void;
   onResetCalibrationPoints?: () => void;
+  /**
+   * 这一页现在只用来标地面（识别途中从「几位舞者？」卡片进来，标完回卡片）。传了就只留视频和标地面的东西：
+   * 不写「准备舞蹈视频」、不放「开始识别」「我自己摆队形」。以前照搬整页，看上去像识别作废、要从头来（2026-12-24 盲审第四轮 3.7）。
+   * 第 4 个角点完不马上走：先看到围出来的地面，不对可以重标，点「标好了，继续」才回去（同轮 3.8）。
+   */
+  floorOnly?: { onDone: () => void; onCancel: () => void };
 }
 
 export default function VideoStep({
@@ -104,6 +110,7 @@ export default function VideoStep({
   onCalibrationPoint,
   onUndoCalibrationPoint,
   onResetCalibrationPoints,
+  floorOnly,
 }: VideoStepProps) {
   const { state } = useChoreography();
   const hasPlayableVideo = Boolean(
@@ -219,11 +226,19 @@ export default function VideoStep({
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
     >
-      <View style={styles.intro}>
-        <Text style={styles.eyebrow}>{tx("视频")}</Text>
-        <Text style={styles.title}>{tx("准备舞蹈视频")}</Text>
-        <Text style={styles.subtitle}>{tx("确认画面可播放，再开始识别队形。")}</Text>
-      </View>
+      {floorOnly ? (
+        <View style={styles.intro}>
+          <Text style={styles.eyebrow}>{tx("识别")}</Text>
+          <Text style={styles.title}>{tx("标舞台地面")}</Text>
+          <Text style={styles.subtitle}>{tx("在画面上点出地面的 4 个角。标完回到「几位舞者？」，已经找到的人不用重找。")}</Text>
+        </View>
+      ) : (
+        <View style={styles.intro}>
+          <Text style={styles.eyebrow}>{tx("视频")}</Text>
+          <Text style={styles.title}>{tx("准备舞蹈视频")}</Text>
+          <Text style={styles.subtitle}>{tx("确认画面可播放，再开始识别队形。")}</Text>
+        </View>
+      )}
 
       <View style={styles.videoCard}>
         <VideoPanel
@@ -267,7 +282,7 @@ export default function VideoStep({
 
       {hasPlayableVideo ? (
         <View style={styles.calibrationRow}>
-          <Pressable
+          {floorOnly && calibrationMode ? null : <Pressable
             accessibilityRole="button"
             accessibilityLabel={calibrationMode ? tx("取消标地面") : hasCalibration ? tx("重标地面") : tx("标地面四角")}
             accessibilityState={{ selected: calibrationMode }}
@@ -282,7 +297,7 @@ export default function VideoStep({
             <Text style={styles.secondaryButtonText}>
               {calibrationMode ? tx("取消标地面") : hasCalibration ? tx("重标") : tx("标地面四角")}
             </Text>
-          </Pressable>
+          </Pressable>}
           {hasCalibration ? (
             <Pressable
               accessibilityRole="button"
@@ -327,19 +342,20 @@ export default function VideoStep({
           {calibrationMode
             ? tx("按视频画面的方向点舞台地面 4 个角：左后（远处左边）→ 右后 → 右前 → 左前（近处左边）。点错了可以撤销上一点；看不清地面时可先拖动进度条。")
             : hasCalibration
-            ? tx("已标好地面，可以开始识别。队形的前后左右按你点的四个角换算。")
+            ? floorOnly ? tx("绿色的框就是你标的地面，队形的前后左右按它换算。不对可以重标。")
+            : tx("已标好地面，可以开始识别。队形的前后左右按你点的四个角换算。")
             : tx("标一下舞台地面，前后排更准（点 4 个角，约 10 秒）。可以不做。")}
         </Text>
       ) : null}
 
-      {analysisError ? (
+      {analysisError && !floorOnly ? (
         <View accessibilityRole="alert" style={styles.analysisError}>
           <Text style={styles.analysisErrorTitle}>{tx("上次识别未完成")}</Text>
           <Text style={styles.analysisErrorText}>{analysisError}</Text>
         </View>
       ) : null}
 
-      {wideActions ? null : (
+      {wideActions || floorOnly ? null : (
         <View style={styles.actions}>
           {backButton}
           {manualButton}
@@ -347,7 +363,7 @@ export default function VideoStep({
       )}
 
       {/* 说明和测试选项放在最后：进来先看到自己的视频和「开始分析」，要调选项的人再往下翻。 */}
-      {hasPlayableVideo ? (
+      {hasPlayableVideo && !floorOnly ? (
         <View style={styles.noticeCard}>
           <View style={styles.betaRow}>
             <Text style={styles.mediaTitle}>{tx("从视频识别队形")}</Text>
@@ -418,6 +434,26 @@ export default function VideoStep({
     </ScrollView>
     {/* 「开始识别」钉在页面底部：以前跟着内容排在视频下面，横屏 iPad 和小手机上被屏幕底边切掉，要滑一下才找得到
         （2026-12-24 盲审第二轮）。宽屏上另外两条路排在它左边；手机上它们留在上面的内容里，底部只占一行。 */}
+    {floorOnly ? (
+      <View testID="video-step-actions" style={styles.actionsBar}>
+        <View style={[styles.actionsBarInner, wideActions && styles.actionsBarRow]}>
+          {hasCalibration && !calibrationMode ? (
+            <Pressable accessibilityRole="button" accessibilityLabel={tx("标好了，回到几位舞者")}
+              style={({ pressed }) => [styles.primaryButton, wideActions && styles.barPrimary, pressed && styles.pressed]}
+              onPress={floorOnly.onDone}>
+              <Feather name="check" size={18} color={STUDIO_COLORS.text} />
+              <Text style={styles.primaryButtonText}>{tx("标好了，继续")}</Text>
+            </Pressable>
+          ) : (
+            <Pressable accessibilityRole="button" accessibilityLabel={tx("不标地面了，回到几位舞者")}
+              style={({ pressed }) => [styles.secondaryButton, styles.floorCancel, wideActions && styles.barSecondary, pressed && styles.pressed]}
+              onPress={floorOnly.onCancel}>
+              <Text style={styles.secondaryButtonText}>{calibrationPoints.length > 0 ? tx("不标了，回去") : tx("先不标，回去")}</Text>
+            </Pressable>
+          )}
+        </View>
+      </View>
+    ) : (
     <View testID="video-step-actions" style={styles.actionsBar}>
       {/* 再识别一次原有的队形会怎样：跟着按钮一起钉在底部，按下去之前看得到。 */}
       {existingWorkNote ? <Text style={[styles.calibrationNote, styles.actionsBarNote]}>{existingWorkNote}</Text> : null}
@@ -427,6 +463,7 @@ export default function VideoStep({
         {wideActions ? backButton : null}
       </View>
     </View>
+    )}
     </View>
   );
 }
@@ -575,6 +612,8 @@ const styles = StyleSheet.create({
   actionsBarNote: { width: "100%", maxWidth: 960, alignSelf: "center", paddingHorizontal: STUDIO_SPACE.md, paddingBottom: STUDIO_SPACE.sm },
   barPrimary: { flex: 1 },
   barSecondary: { minHeight: 52, paddingHorizontal: STUDIO_SPACE.md },
+  // 只标地面时底部唯一的按钮：和主按钮一样高、一样宽，免得标完换成「标好了，继续」时底栏跳一下。
+  floorCancel: { minHeight: 52, justifyContent: "center" },
   primaryButton: {
     minHeight: 52,
     flexDirection: "row",

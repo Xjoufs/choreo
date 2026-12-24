@@ -169,6 +169,8 @@ export default function GuidedProjectEditor() {
   };
   const [calibrationMode, setCalibrationMode] = useState(false);
   const [calibrationPoints, setCalibrationPoints] = useState<StagePoint[]>([]);
+  /** 识别途中从「几位舞者？」卡片去标地面：借视频页来标，一直借到用户点「标好了，继续」或「不标了」。 */
+  const [sheetFloor, setSheetFloor] = useState(false);
   const [isPreparingVideo, setIsPreparingVideo] = useState(false);
   const [inputError, setInputError] = useState<string | null>(null);
   const [colourCues, setColourCues] = useState(DEFAULT_COLOUR_CUES);
@@ -188,6 +190,7 @@ export default function GuidedProjectEditor() {
   useEffect(() => {
     setIsPreparingVideo(false);
     setCalibrationMode(false);
+    setSheetFloor(false);
     setCalibrationPoints([]);
     setInputError(null);
   }, [choreo.sourceRevision]);
@@ -207,6 +210,13 @@ export default function GuidedProjectEditor() {
   const hasResult = projectProgress.hasAnalysis || projectProgress.hasFormations;
   // 第一次识别时，人数卡里可以顺手去标地面：标的时候借视频页，卡片先收起。已有队形的项目在「视频与识别」页上标。
   const canCalibrateFromSheet = Boolean(analysis.peopleRequest) && !hasResult;
+  // 人数卡没了（识别被取消、出了错）：借来标地面的页面一起还回去，下次人数卡出来不会直接落在标地面页上。
+  useEffect(() => {
+    if (!sheetFloor || canCalibrateFromSheet) return;
+    setSheetFloor(false);
+    setCalibrationMode(false);
+    setCalibrationPoints([]);
+  }, [sheetFloor, canCalibrateFromSheet]);
   // 「视频与识别」页按钮上方的那句话：再识别一次，原有的队形会怎样。什么都还没有的新项目不说。
   const formationCount = choreo.choreography.formations.length;
   const existingWorkNote = !hasResult ? undefined
@@ -219,7 +229,7 @@ export default function GuidedProjectEditor() {
     ...projectProgress,
     // 复核页「此处补点名」不离开复核页：点名页盖在上面，复核页一直挂着，回来还停在原处（审查 41-7）。
     isPreparingVideo: isPreparingVideo || Boolean(analysis.anchorNaming && !analysis.anchorNaming.repair) || Boolean(analysis.identityNotice) ||
-      (calibrationMode && canCalibrateFromSheet),
+      (sheetFloor && canCalibrateFromSheet),
   });
   const repairNaming = analysis.anchorNaming?.repair ? analysis.anchorNaming : null;
 
@@ -250,6 +260,7 @@ export default function GuidedProjectEditor() {
     const videoInfo = latestChoreo.current.videoInfo;
     if (!videoInfo) return;
     setCalibrationMode(false);
+    setSheetFloor(false);
     editorDispatch({ type: "SET_PLAYING", payload: false });
     editorDispatch({ type: "SET_CURRENT_TIME", payload: 0 });
     setIsPreparingVideo(false);
@@ -676,6 +687,11 @@ export default function GuidedProjectEditor() {
           onCalibrationPoint={handleCalibrationPoint}
           onUndoCalibrationPoint={() => { setInputError(null); setCalibrationPoints((points) => points.slice(0, -1)); }}
           onResetCalibrationPoints={() => { setInputError(null); setCalibrationPoints([]); }}
+          floorOnly={sheetFloor && canCalibrateFromSheet ? {
+            onDone: () => { setInputError(null); setSheetFloor(false); },
+            // 标到一半不标了：点过的角不留；以前标好的地面不动。
+            onCancel: () => { setInputError(null); setSheetFloor(false); setCalibrationMode(false); setCalibrationPoints([]); },
+          } : undefined}
         />
       ) : null}
       {phase === "analysis" ? (
@@ -765,11 +781,11 @@ export default function GuidedProjectEditor() {
       {/* 填人数（点"开始识别"后）和点名页改人数共用一张底部卡片。 */}
       <ExpectedPeopleSheet
         // 标地面只在视频页上做得完也取消得了：只有那时才把卡片收起，别处残留的标地面状态不挡卡片（审查 41-1a 建议 2）。
-        visible={(Boolean(analysis.peopleRequest) && abandonQuestions === 0 && !(calibrationMode && phase === "video")) || changingPeople}
+        visible={(Boolean(analysis.peopleRequest) && abandonQuestions === 0 && !(sheetFloor && phase === "video")) || changingPeople}
         requestKey={analysis.peopleRequest}
         // 标地面挪到这里做次要入口：只在第一次识别时给，标的时候这张卡先收起、借视频页来标。
         onCalibrate={canCalibrateFromSheet && choreo.videoStatus === "loaded"
-          ? () => { setInputError(null); setCalibrationPoints([]); setCalibrationMode(true); } : undefined}
+          ? () => { setInputError(null); setCalibrationPoints([]); setCalibrationMode(true); setSheetFloor(true); } : undefined}
         calibrated={choreo.calibration?.calibrated === true}
         mode={analysis.peopleRequest ? "start" : "change"}
         initial={analysis.peopleRequest ? analysis.peopleRequest.initial : analysis.expectedPeople}

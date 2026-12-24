@@ -77,6 +77,8 @@ interface VideoPanelProps {
 
 const CALIBRATION_POINT_LABELS = [txMark("左后"), txMark("右后"), txMark("右前"), txMark("左前")] as const;
 const CALIBRATION_ORDER_HINT = txMark("1 左后 / 2 右后 / 3 右前 / 4 左前");
+/** 角点右边要留给名字的宽度（点的半径 + 间隙 + 名字，英文「Front right」最长）。不够就把名字写到点的左边。 */
+const CALIBRATION_LABEL_ROOM = 96;
 
 export default function VideoPanel({
   variant = "full",
@@ -440,7 +442,8 @@ export default function VideoPanel({
             {!videoRect || !calibrationSourceSize ? (
               <View pointerEvents="none" style={styles.calibrationPrompt}>
                 <Text style={styles.calibrationPromptText}>
-                  {tx("等待视频尺寸，重新上传视频后可标地面")}
+                  {/* 视频有尺寸、只是画面还没排好的那一下，不说「重新上传」（盲审第四轮 3.10：一进来闪过这句）。 */}
+                  {calibrationSourceSize ? tx("画面准备中…") : tx("等待视频尺寸，重新上传视频后可标地面")}
                 </Text>
               </View>
             ) : (
@@ -470,7 +473,9 @@ export default function VideoPanel({
                     ]}
                   >
                     <Text style={styles.calibrationPointText}>{index + 1}</Text>
-                    <Text style={styles.calibrationPointLabel}>
+                    {/* 靠画面右边的角，名字写在点的左边：以前「右前」被画面右边切掉（盲审第四轮 2.11 / 3.9）。 */}
+                    <Text style={[styles.calibrationPointLabel,
+                      (point.x / calibrationSourceSize.width) * videoRect.renderedW > videoRect.renderedW - CALIBRATION_LABEL_ROOM && styles.calibrationPointLabelLeft]}>
                       {tx(CALIBRATION_POINT_LABELS[index])}
                     </Text>
                   </View>
@@ -744,6 +749,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "800",
   },
+  calibrationPointLabelLeft: { left: undefined, right: 22 },
   calibrationPointLabel: {
     position: "absolute",
     left: 22,

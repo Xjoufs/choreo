@@ -288,6 +288,102 @@ test('the marked floor stays on the picture after the fourth corner: four edges 
   assert.equal(getNode(h.render(), node => node.props?.testID === 'video-marked-floor'), undefined, 'while re-marking only the new corners show');
 });
 
+// 2026-12-24 盲审第四轮 2.11 / 3.9：靠画面右边的角，名字「右前」被画面右边切掉。3.10：一进来闪过「重新上传视频后可标地面」。
+test('corner names stay inside the picture, and a picture that is only not laid out yet does not ask for a re-upload', () => {
+  const h = videoPanelHarness(1000, 1000);
+  h.props.calibrationMode = true;
+  h.props.calibrationPoints = [{ x: 100, y: 100 }, { x: 700, y: 100 }, { x: 950, y: 800 }];
+  assert.match(text(h.render()), /画面准备中…/, 'before the picture is laid out');
+  assert.doesNotMatch(text(h.render()), /重新上传/);
+  getNode(h.render(), node => typeof node.props?.onLayout === 'function').props.onLayout({ nativeEvent: { layout: { width: 400, height: 400 } } });
+  const flat = style => Object.assign({}, ...[style].flat().filter(Boolean));
+  const names = nodes(h.render()).filter(node => node.type === 'Text' && ['左后', '右后', '右前'].includes(node.props.children))
+    .map(node => [node.props.children, flat(node.props.style)]);
+  assert.deepEqual(names.map(([name, style]) => [name, style.left, style.right]),
+    [['左后', 22, undefined], ['右后', 22, undefined], ['右前', undefined, 22]], 'a corner within the last 96 points of the picture has its name on the left');
+});
+
+// 2026-12-24 盲审第四轮 3.7 / 3.8：识别途中从「几位舞者？」卡片去标地面。
+test('marking the floor from the people sheet has its own page and waits for a confirm before going back', () => {
+  const h = harness(undefined, { analysis: { status: 'processing', peopleRequest: { initial: 6, max: 15, submit() {}, cancel() {} } } });
+  const screen = h.load('src/screens/GuidedProjectEditor.tsx').default;
+  h.dispatch({ type: 'RELINK_VIDEO', payload: { uri: 'file:///stage.mov', duration: 30, width: 1000, height: 1000 } });
+  h.dispatch({ type: 'SET_VIDEO_STATUS', payload: 'loaded' });
+  // 找完人、等填人数：识别还在进行中（作品里记着这次的请求号）。
+  h.dispatch({ type: 'BEGIN_AUTO_FORMATION_ANALYSIS', payload: { requestId: 'run-1', sourceRevision: h.state.sourceRevision } });
+  const page = () => { h.render(screen); return h.render(screen); };
+  // 人数卡是真的组件：卡片在不在看它的「标一下舞台地面」入口在不在。
+  const floorEntry = () => find(page(), node => /^(标一下舞台地面|重标舞台地面)$/.test(node.props?.accessibilityLabel ?? ''));
+  const step = () => find(page(), node => node.type === 'VideoStep');
+
+  assert.ok(floorEntry(), 'the people sheet is up and offers floor marking');
+  assert.equal(step(), null, 'the recognition page is showing, not the video page');
+  floorEntry().props.onPress();
+  assert.equal(floorEntry(), null, 'the sheet steps aside while the floor is marked');
+  assert.equal(step().props.calibrationMode, true);
+  assert.ok(step().props.floorOnly, 'the borrowed video page is told it is only here for the floor');
+
+  for (const [x, y] of [[100, 100], [900, 100], [900, 800], [100, 800]]) step().props.onCalibrationPoint({ x, y });
+  assert.equal(h.state.calibration.calibrated, true);
+  assert.equal(step().props.calibrationMode, false, 'marking is over');
+  assert.ok(step().props.floorOnly, 'but the page stays so the marked floor can be looked at');
+  assert.equal(floorEntry(), null, 'the sheet does not come back by itself after the fourth corner');
+
+  // 不对：重标，页面还在。
+  step().props.onToggleCalibration();
+  assert.equal(step().props.calibrationMode, true);
+  assert.deepEqual(step().props.calibrationPoints, []);
+  step().props.onCalibrationPoint({ x: 120, y: 120 });
+  // 标到一半不标了：回到卡片，点过的角不留，以前标好的地面还在。
+  step().props.floorOnly.onCancel();
+  assert.equal(step(), null);
+  assert.equal(floorEntry().props.accessibilityLabel, '重标舞台地面', 'the sheet is back and says the floor is marked');
+  assert.equal(h.state.calibration.corners[0].x, 100, 'the floor marked before is untouched');
+
+  // 再进来标完，点「标好了，继续」才回卡片。
+  floorEntry().props.onPress();
+  assert.deepEqual(step().props.calibrationPoints, [], 'a new visit starts from the first corner');
+  for (const [x, y] of [[200, 100], [800, 100], [900, 800], [100, 800]]) step().props.onCalibrationPoint({ x, y });
+  step().props.floorOnly.onDone();
+  assert.equal(step(), null);
+  assert.ok(floorEntry());
+  assert.equal(h.state.calibration.corners[0].x, 200);
+});
+
+test('the floor-only page says what it is for and offers no way to start recognition again', () => {
+  const state = { videoStatus: 'loaded', videoInfo: { uri: 'file:///stage.mov', duration: 30, width: 1000, height: 1000 } };
+  const h = harness(state);
+  const step = h.load('src/components/workflow/VideoStep.tsx').default;
+  const calls = [];
+  const props = { analysisError: null, calibrationMode: true, calibrationPoints: [], onStartAnalysis() { calls.push('start'); },
+    onCreateManually() {}, onRelinkVideo() {}, onToggleCalibration() { calls.push('toggle'); }, onClearCalibration() {}, onCalibrationPoint() {},
+    onUndoCalibrationPoint() {}, onResetCalibrationPoints() {},
+    floorOnly: { onDone() { calls.push('done'); }, onCancel() { calls.push('cancel'); } } };
+  const label = (tree, name) => find(tree, node => node.props?.accessibilityLabel === name);
+
+  let tree = h.render(step, props);
+  assert.match(text(tree), /标舞台地面/);
+  assert.match(text(tree), /标完回到「几位舞者？」，已经找到的人不用重找/);
+  assert.doesNotMatch(text(tree), /准备舞蹈视频|开始识别|我自己摆队形|从视频识别队形/);
+  assert.equal(label(tree, '标好了，回到几位舞者'), null, 'nothing to confirm before four corners are marked');
+  assert.match(text(label(tree, '不标地面了，回到几位舞者')), /先不标，回去/);
+  label(tree, '不标地面了，回到几位舞者').props.onPress();
+  assert.deepEqual(calls, ['cancel']);
+
+  tree = h.render(step, { ...props, calibrationPoints: [{ x: 1, y: 1 }] });
+  assert.match(text(label(tree, '不标地面了，回到几位舞者')), /不标了，回去/);
+  assert.ok(label(tree, '撤销上一点'));
+
+  // 四个角标完：能看到结果，可以重标，主按钮是「标好了，继续」。
+  h.dispatch({ type: 'SET_CALIBRATION', payload: { calibrated: true, corners: [{x:0,y:0},{x:100,y:0},{x:100,y:100},{x:0,y:100}], sourceSize: {width:100,height:100} } });
+  tree = h.render(step, { ...props, calibrationMode: false });
+  assert.match(text(tree), /绿色的框就是你标的地面/);
+  assert.ok(label(tree, '重标地面'));
+  assert.equal(label(tree, '不标地面了，回到几位舞者'), null);
+  label(tree, '标好了，回到几位舞者').props.onPress();
+  assert.deepEqual(calls, ['cancel', 'done']);
+});
+
 // 设计稿 M-04 / R-17：第 4 点无效时只拒绝第 4 点，前 3 点留着；可以撤销上一点、全部重来。
 test('an invalid fourth corner keeps the first three and can be undone one point at a time', () => {
   const h = harness();
