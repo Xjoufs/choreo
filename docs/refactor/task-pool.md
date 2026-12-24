@@ -24,7 +24,6 @@
 | 「动没动」的门槛（moved-threshold-disagreement） | 舞台上用 4，卡片文字用 5 | 统一成一个 |
 | 「是不是蹲着」的量法（posture-ratio-two-measures） | 同一个 0.75 用在两种高度上 | 统一 |
 | 采样间隔的两种算法（sampling-step-two-definitions） | 切队形仍按帧间隔中位数估 | 用存下的采样率 |
-| 「圆形」预设其实是椭圆（circle-preset-is-an-ellipse） | 半径 25 × 35 | 改成圆 |
 | 打开 `.dance` 落在哪一页（dance-open-landing-page） | 三个入口落在不同页面 | 统一 |
 | 按钮和分段控件的统一样式、视频区的旧配色 | 归界面那条线提方案 | — |
 | 网页版「未能保存」对话框另有一份（web-save-dialog-twin） | 两份 | 合成一份 |

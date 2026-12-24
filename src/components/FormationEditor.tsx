@@ -47,6 +47,7 @@ import {
 import { tx } from "../i18n/tx";
 import { displayShapeLabel } from "../text/displayNames";
 import { describeRefit } from "../text/refitNoticeText";
+import { circlePresetPlacement } from "../cv/formationPresets";
 import { regularizeFormation } from "../cv/formationShape";
 import { MAX_TEMPLATE_PEOPLE } from "../cv/formationTemplates";
 import BottomSheet, { SheetActions, sheetStyles } from "./BottomSheet";
@@ -900,19 +901,20 @@ export default function FormationEditor({
         : stacked.length ? tx("只翻转了选中的 {0} 人：{1} 落在 {2} 的位置上，两个人叠在一起了。可撤销。", selection.length, dancerLabel(stacked[0].moved), dancerLabel(stacked[0].under))
         : axis === "x" ? tx("只左右翻转了选中的 {0} 人，可撤销。", selection.length) : tx("只前后翻转了选中的 {0} 人，可撤销。", selection.length), true);
     };
-    // 预设是「把这几个人排整齐」，不是按编号重排：谁在左、谁在前，排完还是那样。圆形按各人现在围着中心的方位依次落位。
-    const presetOrder = (kind: "line" | "column" | "circle") => {
-      const cx = selection.reduce((sum, d) => sum + d.x, 0) / Math.max(1, selection.length);
-      const cy = selection.reduce((sum, d) => sum + d.y, 0) / Math.max(1, selection.length);
-      const angle = (d: FormationDancer) => (Math.atan2(d.y - cy, d.x - cx) + 2 * Math.PI) % (2 * Math.PI);
-      const ordered = [...selection].sort((a, b) => kind === "line" ? a.x - b.x || a.y - b.y
-        : kind === "column" ? a.y - b.y || a.x - b.x : angle(a) - angle(b));
+    // 预设是「把这几个人排整齐」，不是按编号重排：谁在左、谁在前，排完还是那样。
+    const presetOrder = (kind: "line" | "column") => {
+      const ordered = [...selection].sort((a, b) => kind === "line" ? a.x - b.x || a.y - b.y : a.y - b.y || a.x - b.x);
       return new Map(ordered.map((d, index) => [d.id, index]));
     };
-    const preset = (kind: "line" | "column" | "circle", order = presetOrder(kind)) => changeSelection((d, at) => { const i = order.get(d.id) ?? at; return ({ ...d,
-      x: kind === "column" ? 50 : kind === "line" ? 20 + i * 60 / Math.max(1, selection.length - 1) : 50 + Math.cos(i * 2 * Math.PI / selection.length) * 25,
-      y: kind === "line" ? 50 : kind === "column" ? 20 + i * 60 / Math.max(1, selection.length - 1) : 50 + Math.sin(i * 2 * Math.PI / selection.length) * 35,
-    }); });
+    const preset = (kind: "line" | "column" | "circle") => {
+      // 圆形落到模板库的圆上（cv/formationPresets）：摆出来是圆的，名字也会是「圆形」。
+      if (kind === "circle") { const ring = circlePresetPlacement(selection); changeSelection((d) => ({ ...d, ...ring.get(d.id) })); return; }
+      const order = presetOrder(kind);
+      changeSelection((d, at) => { const i = order.get(d.id) ?? at; return ({ ...d,
+        x: kind === "column" ? 50 : 20 + i * 60 / Math.max(1, selection.length - 1),
+        y: kind === "line" ? 50 : 20 + i * 60 / Math.max(1, selection.length - 1),
+      }); });
+    };
     // "?"位的 id 只是占位，提示里不能露出来（cards-snap 设计稿第六节）。
     const dancerLabel = (d: Pick<FormationDancer, "id" | "name" | "unidentified">) => d.unidentified ? tx("\"?\"") : d.name === String(d.id) ? tx("{0} 号", d.id) : tx("{0} 号 {1}", d.id, d.name);
     const selectionHasUnknown = selection.some(d => d.unidentified);

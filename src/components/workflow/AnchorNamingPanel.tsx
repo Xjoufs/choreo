@@ -414,6 +414,8 @@ export interface AnchorNamingPanelProps {
  * 点名页"为什么是这一刻"（设计稿 R-5）。交叉的两人编号来自中间推断，可能已串号，所以写"约"。
  * 「这一刻刚分开 / 大家分开了」只在这一刻的框真的两两不相叠时才说（盲测第 2 轮 4.7：挑时刻只保证可点，
  * 一前一后叠着的两个人也会被挑中，页面却写着大家分开了）；frame 是这一页正画着的框和人数。
+ * 句首的时间段是出问题的那一段，画面停在它之后（anchorChoice 挑的时刻不早于 to）。原来接着写「请在这一刻确认」，
+ * 读起来像是说 0:33–0:35 这一刻，画面时刻却是 0:40（盲测第 4 轮）：分成两句，写明是这之后的画面。
  */
 export function describeAnchorReason(
   reason: AnchorReason | undefined,
@@ -427,8 +429,8 @@ export function describeAnchorReason(
     const pair = [...new Set(reason.dancers)].sort((a, b) => a - b);
     if (!apart) {
       return pair.length === 2
-        ? tx("{0}–{1} 刚有交叉（约 {2}、{3} 号），请在这一刻确认谁是谁；挨得近的人看准了再点。", from, to, pair[0], pair[1])
-        : tx("{0}–{1} 有舞者交叉走位，请在这一刻确认谁是谁；挨得近的人看准了再点。", from, to);
+        ? tx("{0}–{1} 刚有交叉（约 {2}、{3} 号）。请在这之后的画面里确认谁是谁；挨得近的人看准了再点。", from, to, pair[0], pair[1])
+        : tx("{0}–{1} 有舞者交叉走位。请在这之后的画面里确认谁是谁；挨得近的人看准了再点。", from, to);
     }
     return pair.length === 2
       ? tx("{0}–{1} 刚有交叉（约 {2}、{3} 号），这一刻刚分开，请确认谁是谁。", from, to, pair[0], pair[1])
@@ -438,9 +440,9 @@ export function describeAnchorReason(
   if (reason.kind === "after-crowding") {
     // 同号矛盾来的候选：不一定是挤在一起，写"编号前后对不上"；知道是谁就写出来（修串号第 4 步）。
     if (!apart) {
-      if (reason.conflict) return tx("{0}–{1} 编号前后对不上，请在这一刻确认谁是谁；挨得近的人看准了再点。", from, to);
-      if (reason.dancers && reason.dancers.length > 0) return tx("{0}–{1} 约 {2} 号挤在一起，请在这一刻确认谁是谁；挨得近的人看准了再点。", from, to, txList(reason.dancers));
-      return tx("{0}–{1} 有人挤在一起或被挡住，请在这一刻确认谁是谁；挨得近的人看准了再点。", from, to);
+      if (reason.conflict) return tx("{0}–{1} 编号前后对不上。请在这之后的画面里确认谁是谁；挨得近的人看准了再点。", from, to);
+      if (reason.dancers && reason.dancers.length > 0) return tx("{0}–{1} 约 {2} 号挤在一起。请在这之后的画面里确认谁是谁；挨得近的人看准了再点。", from, to, txList(reason.dancers));
+      return tx("{0}–{1} 有人挤在一起或被挡住。请在这之后的画面里确认谁是谁；挨得近的人看准了再点。", from, to);
     }
     if (reason.conflict) return tx("{0}–{1} 编号前后对不上，这一刻大家分开了，请确认谁是谁。", from, to);
     if (reason.dancers && reason.dancers.length > 0) return tx("{0}–{1} 约 {2} 号挤在一起，这一刻大家分开了，请确认谁是谁。", from, to, txList(reason.dancers));

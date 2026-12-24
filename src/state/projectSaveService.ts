@@ -30,6 +30,20 @@ export function subscribeProjectSaveStatus(listener: SaveStatusListener): () => 
   };
 }
 
+/**
+ * 存不上、用户选了不保存，并且真的离开了这个项目：这一版草稿不再算「还没存的修改」，保存失败的状态也收掉。
+ * 不这样的话它还留在内存里被当作没存的修改：回到首页再点开同一个项目会再问一遍「未能保存」（盲测第 4 轮），
+ * 切到后台时自动保存还会再试着把说好不存的修改写回去。
+ * 只在真的离开时调（useLeaveGuard）：选了不保存却没走成（比如接着取消了选文件），修改还在眼前，仍然算没存。
+ */
+export function discardProjectDraft(
+  state: Pick<ChoreographyState, "projectId" | "revision">,
+  dispatch: (action: { type: "DISCARD_UNSAVED_CHANGES"; payload: { projectId: string; revision: number } }) => void,
+): void {
+  dispatch({ type: "DISCARD_UNSAVED_CHANGES", payload: { projectId: state.projectId, revision: state.revision } });
+  if (getProjectSaveStatus(state.projectId) === "error") setProjectSaveStatus("idle", state.projectId);
+}
+
 export interface PersistProjectDraftResult {
   originalProjectId: string;
   savedProjectId: string;
