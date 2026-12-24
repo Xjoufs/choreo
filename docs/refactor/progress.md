@@ -4,7 +4,7 @@
 
 2026-12-24 主人决定拆成两个 PR：
 
-- **PR 19（分支 `claude/project-thread-er3hhr`）：护栏和修复，先合。** 这个 PR 里识别算法的文件和 `main` 一模一样，队形质量主线在它上面开工不会冲突。
+- **PR 19（分支 `claude/project-thread-er3hhr`）：护栏和修复，先合。** 这个 PR 里切队形、整理站位的那些文件（`autoFormationAnalysis`、`holdSegmentation`、`formationShape`、`formationRefit`、`unidentifiedHolds`、`bodyPoints`、`groundPlane`、`realTrajectories`、`stableDancerSlots`）和 `main` 一个字不差，`formationTemplates.ts` 只差一行注释，`identityAnalysis.ts` 只差一行 import，队形质量主线在它上面开工不会冲突。
 - **识别算法文件的重排（分支 `claude/project-thread-er3hhr-cv-reorg`）：等队形质量主线做完再决定合不合。** 内容见下面「另一个 PR 里的」一节。
 
 待办和待确认的事在 [task-pool.md](task-pool.md)，决定和理由在 [../adr/](../adr/)。
@@ -16,7 +16,7 @@
 | 自动检查 | 没有 CI；两个边界脚本只列着已删除的文件 | PR 和 `main` 推送自动跑类型检查和全部测试（4 份并行）；分层、import 环、路由清单、禁用包、没人用的导出、文档里的路径都由 `tests/architecture.test.mjs` 检查 |
 | import 环 | 认人内核 ↔ 原生层、存取 ↔ 状态、算法 ↔ 语言 | 只剩 `src/types` 里一个已登记的环 |
 | 算法里的界面文字 | `src/cv` 直接拼句子、调翻译 | `src/cv` 只返回代码和数字，文字集中在 `src/text` |
-| 识别算法的文件 | — | 和 `main` 一模一样（重排在另一个 PR） |
+| 切队形、整理站位的文件 | — | 和 `main` 一样（重排在另一个 PR） |
 | 重复实现 | 「加队形」2 份 | 1 份 |
 | 行为基准 | 没有 | `tests/pipelineSnapshot.test.ts`：12 段真实素材、228 个逐步指纹 |
 | 文档 | `architecture.md` 57 KB 流水账，流程规则在 370 KB 的 HTML 里 | 架构一页，算法细则按步骤在 `docs/algorithms/`，流程一页，验证记录按月 |
