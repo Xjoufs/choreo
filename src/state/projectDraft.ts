@@ -1,4 +1,4 @@
-import { DEFAULT_PROJECT_TITLE } from "../services/projectIdentity";
+import { isDefaultProjectTitle } from "../services/projectIdentity";
 import type { ChoreographyState } from "./ChoreographyContext";
 
 /**
@@ -61,7 +61,7 @@ export function isSameDraftRevision(
  */
 export function hasProjectContent(state: ChoreographyState): boolean {
   const title = state.choreography.title?.trim() ?? "";
-  const hasCustomTitle = title.length > 0 && title !== DEFAULT_PROJECT_TITLE;
+  const hasCustomTitle = title.length > 0 && !isDefaultProjectTitle(title);
   return Boolean(
     state.choreography.formations.length ||
     state.analysisPreview ||

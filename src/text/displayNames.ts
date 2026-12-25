@@ -144,11 +144,12 @@ export function formationShortName(name: string | null | undefined, position: nu
 }
 const SHORT_NAME_LENGTH = 12;
 
-/** 默认的项目名同理：存的是中文，显示时换。 */
+/** 默认的项目名同理：存的是中文，显示时换。自动编的号跟着走（projectIdentity.nextProjectTitle）。 */
 export function displayProjectTitle(title: string | null | undefined): string {
   const text = title ?? "";
   if (getTxLocale() !== "en") return text;
-  if (text === "未命名编舞") return "Untitled piece";
+  const untitled = /^未命名编舞( [1-9]\d*)?$/.exec(text);
+  if (untitled) return `Untitled piece${untitled[1] ?? ""}`;
   if (text === "群舞队形练习") return "Group formation practice";
   if (text === "群舞队形练习（副本）") return "Group formation practice (copy)";
   return text;

@@ -2,7 +2,6 @@ import { createLocalProjectIdentity, DEFAULT_PROJECT_TITLE, DEMO_PROJECT_TITLE }
 import type { EditorState, VideoError, VideoInfo, VideoStatus } from "../types";
 import type { DanceProjectFile, ProjectRestoreData } from "../types/project";
 import type { Formation } from "../types/formation";
-import { tx } from "../i18n/tx";
 
 export interface ProjectRestoreOptions {
   projectId?: string;
@@ -32,7 +31,7 @@ export function projectFileToRestoreData(
       isSaved: options.isSaved ?? Boolean(options.projectId),
       isDemo: options.isDemo === true,
       projectCreatedAt: options.projectId ? file.createdAt ?? identity.projectCreatedAt : identity.projectCreatedAt,
-      project: { title: file.project.title ?? tx("未命名编舞") },
+      project: { title: file.project.title ?? DEFAULT_PROJECT_TITLE },
       videoInfo: options.videoInfo,
       videoMetadata: file.video ?? null,
       videoStatus: options.videoStatus,
@@ -55,7 +54,7 @@ export function projectFileToRestoreData(
   };
 }
 
-export function createEditableProject(kind: "demo" | "manual") {
+export function createEditableProject(kind: "demo" | "manual", title = kind === "demo" ? DEMO_PROJECT_TITLE : DEFAULT_PROJECT_TITLE) {
   const formation: Formation = {
     formationId: `formation_${createLocalProjectIdentity().projectId}`,
     name: kind === "demo" ? "手工示例队形" : "队形 1",
@@ -71,7 +70,7 @@ export function createEditableProject(kind: "demo" | "manual") {
   };
   return projectFileToRestoreData({
     project: {
-      title: kind === "demo" ? DEMO_PROJECT_TITLE : DEFAULT_PROJECT_TITLE,
+      title,
       bpm: 120,
       timeSignature: "4/4",
       dancerCount: formation.dancers.length,

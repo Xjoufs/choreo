@@ -117,6 +117,12 @@ test("in English the piece-name box opens with the name shown in the title, and 
   assert.equal(box.props.value, "Untitled piece");
   box.props.onSubmitEditing(); h.render();
   assert.equal(h.state.choreography.title, "未命名编舞", "still the default name, which each language writes its own way");
+  // 自动带的号也一样（盲审第九轮 4.51）。
+  h.dispatch({ type: "RENAME_PROJECT", payload: "未命名编舞 2" }); h.render();
+  press(h, "Rename piece");
+  assert.equal(byLabel(h, "Piece name").props.value, "Untitled piece 2");
+  byLabel(h, "Piece name").props.onSubmitEditing(); h.render();
+  assert.equal(h.state.choreography.title, "未命名编舞 2");
   setTxLocale("zh");
 });
 
