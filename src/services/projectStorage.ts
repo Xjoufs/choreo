@@ -1,4 +1,5 @@
 import { anonymousIdRegistry } from "../cv/anonymousIds";
+import { ownRangeOf } from "../cv/formationTimeline";
 /** T-019: Project storage service — save, load, export, import (v2 per-project keys + v1 all-or-nothing migration). */
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -826,6 +827,8 @@ function withTemplateFields<T extends Formation>(formation: T): T {
   }
   const templateId = (formation as { templateId?: unknown }).templateId;
   if (typeof templateId !== "string" || templateId.length === 0) delete out.templateId;
+  // 亲手定的起止时间（2026-12-25）：两个都是数、结束晚于开始才留，否则一起去掉（按识别 / 推算的起止）。
+  if (!ownRangeOf(formation as Pick<Formation, "startTime" | "endTime">)) { delete out.startTime; delete out.endTime; }
   return out;
 }
 
