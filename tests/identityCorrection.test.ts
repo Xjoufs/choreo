@@ -88,6 +88,104 @@ test("swapping inside one formation also swaps that formation's per-frame number
   assert.equal(idAt(outcome.analysis, 2, 200), 1, "other formations' frames stay");
 });
 
+// ── 盲审第五轮第 1 条：只在一个队形里对调以后，队形图换了，视频上的编号在这一段里没换（段外反而换了），
+//    「几号是谁」的小图整支舞都换了。三处要一致：这一段里视频编号跟着队形图换，段外和小图都不变。 ──
+import { buildReviewVideoLabels } from "../src/components/workflow/reviewVideoOverlay";
+import { buildDancerReference } from "../src/cv/dancerReference";
+import { normalizeStoredCorrections } from "../src/services/storedAnalysisNormalization";
+
+/** 复核页此刻贴在视频上的编号：[编号, 这个人在画面里的横坐标]。 */
+const shownAt = (run: AutoFormationAnalysisRun, dancers: AutoFormationAnalysisRun["formations"][number]["dancers"], time: number) =>
+  buildReviewVideoLabels({ frames: run.frames, dancers, currentTime: time, sampleFps: run.sampleFps })
+    .map((label) => [label.dancerId, Math.round(label.normalizedX * WIDTH)]);
+
+test("只在一个队形里对调：视频上的编号在这个队形的时段里跟着队形图换，时段外不变", () => {
+  const run = twoHolds();
+  const [first, second] = run.formations;
+  const hold = run.segments.find((segment) => segment.linkedFormationId === second.formationId)!;
+  assert.ok(hold.startTime > 4 && hold.endTime >= 7, "fixture: 4 秒还在走位，7 秒已经站定");
+  assert.deepEqual(shownAt(run, second.dancers, 7), [[1, 600], [2, 850]]);
+  const outcome = swapKeepingEdits(run, null, { formations: [first, second], transitions: run.formationTransitions },
+    second.videoTime, 1, 2, { formationId: second.formationId })!;
+  const shown = outcome.formations[1].dancers;
+  assert.ok(shown.find((d) => d.id === 1)!.x > shown.find((d) => d.id === 2)!.x, "队形图：1 号现在是右边的人");
+  assert.deepEqual(shownAt(outcome.analysis, shown, 7), [[1, 850], [2, 600]], "视频：这个队形站定时，右边的人也是 1 号");
+  assert.deepEqual(shownAt(outcome.analysis, shown, 4), [[1, 400], [2, 675]], "还显示着这个队形、视频拖回它站定之前：编号没有对调");
+  assert.deepEqual(shownAt(outcome.analysis, outcome.formations[0].dancers, 2), [[1, 200], [2, 500]], "前一个队形不变");
+  // 识别结果里的那一份（还没采用的预览显示的是它）也一样。
+  assert.deepEqual(shownAt(outcome.analysis, outcome.analysis.formations[1].dancers, 7), [[1, 850], [2, 600]]);
+  assert.deepEqual(outcome.analysis.segments[1].dancers.map((d) => d.trackId), run.segments[1].dancers.map((d) => d.trackId));
+});
+
+test("只在一个队形里对调：「几号是谁」的小图是整支舞的，不跟着换，点名那一刻正好在这个队形里也一样", () => {
+  const run = twoHolds();
+  const [first, second] = run.formations;
+  const current = { formations: [first, second], transitions: run.formationTransitions };
+  const hold = run.segments.find((segment) => segment.linkedFormationId === first.formationId)!;
+  assert.ok(hold.startTime <= 0 && hold.endTime > 0, "fixture: 点名的 0 秒在第一个队形的站定段里");
+  const before = buildDancerReference(run)!;
+  assert.ok(before.dancerBoxes[0]!.x2 < before.dancerBoxes[1]!.x1, "fixture: 1 号的小图是左边的人");
+
+  const once = swapKeepingEdits(run, null, current, first.videoTime, 1, 2, { formationId: first.formationId })!;
+  assert.deepEqual(shownAt(once.analysis, once.formations[0].dancers, 2), [[1, 500], [2, 200]], "这个队形里视频编号换了");
+  assert.deepEqual(buildDancerReference(once.analysis), before, "小图没换");
+  // 存盘再打开，记录还在（形状不对的丢掉）。
+  assert.deepEqual(normalizeStoredCorrections(JSON.parse(JSON.stringify(once.analysis.identity!.scopedSwaps))), once.analysis.identity!.scopedSwaps);
+  assert.equal(once.analysis.identity!.corrections.length, 0, "不算整支舞的对调，重新认人时不带它");
+
+  // 再对调回来：回到原样，记录也清掉。
+  const back = swapKeepingEdits(once.analysis, null, { formations: once.formations, transitions: once.transitions },
+    first.videoTime, 1, 2, { formationId: first.formationId })!;
+  assert.deepEqual(buildDancerReference(back.analysis), before);
+  assert.deepEqual(back.analysis.identity!.scopedSwaps ?? [], []);
+  assert.deepEqual(back.analysis.frames, run.frames);
+
+  // 整支舞的对调照旧会换小图：从头起这两个人的编号都换了。
+  const whole = swapKeepingEdits(run, null, current, 0, 1, 2)!;
+  const swappedBoxes = [before.dancerBoxes[1], before.dancerBoxes[0]];
+  assert.deepEqual(buildDancerReference(whole.analysis)!.dancerBoxes, swappedBoxes);
+  // 先只在这个队形里对调，再从头整支舞对调：小图跟整支舞的走。
+  const both = swapKeepingEdits(once.analysis, null, { formations: once.formations, transitions: once.transitions }, 0, 1, 2)!;
+  assert.deepEqual(buildDancerReference(both.analysis)!.dancerBoxes, swappedBoxes);
+});
+
+/** 三个人原地站 6 秒（一个队形），0 秒点名。 */
+function threeStanding(): AutoFormationAnalysisRun {
+  const xs = [200, 500, 800];
+  const frames = [];
+  for (let step = 0; step <= 60; step += 1) {
+    frames.push({ timestamp: step / 10, detections: xs.map((x) => ({
+      bbox: { x1: x - 40, y1: 100, x2: x + 40, y2: 400 }, score: 0.9, footPoint: { x, y: 400 }, hist: null, valid: null })) });
+  }
+  const labels: IdentityLabel[] = frames.flatMap((_f, pos) => xs.map((_x, det) => ({ pos, det, dancer: det + 1, source: "appearance" as const })));
+  const run = buildAnchoredAnalysisRun({ sampleFps: 10,
+    detection: { source: "native", engine: "coreml", platform: "ios", model: "pose-960-coreml", detectionFps: 10, durationSeconds: 6, imageSize: { width: WIDTH, height: HEIGHT }, frames },
+    inputUri: "file:///a.mov", expectedPeople: 3, labels, anchorTimes: [0], usableClicks: [3], consistencyCuts: 0,
+    precheck: { S: null, C: 0, U: 0, X: 0, comparablePairs: 0 }, tier: "fair",
+    targetPoints: xs.map((x) => ({ x: x / WIDTH, y: 0.8 })), calibration: null,
+  });
+  return { ...run, applicationStatus: "applied" };
+}
+
+test("只在一个队形里对调之后，又整支舞对调另一对人：小图只跟整支舞的那次走", () => {
+  const run = threeStanding();
+  assert.equal(run.formations.length, 1, "fixture: 一个队形");
+  const only = run.formations[0];
+  const hold = run.segments[0];
+  assert.ok(hold.startTime <= 0 && hold.endTime >= 5, "fixture: 从 0 秒站到 5 秒以后，点名在 0 秒");
+  const current = { formations: run.formations, transitions: run.formationTransitions };
+  const scoped = swapKeepingEdits(run, null, current, only.videoTime, 1, 2, { formationId: only.formationId })!;
+  assert.deepEqual(buildDancerReference(scoped.analysis), buildDancerReference(run));
+  const after = { formations: scoped.formations, transitions: scoped.transitions };
+  // 从 0 秒起整支舞对调 2、3 号（盖住点名那一刻）：和没做过「只在这个队形里对调」时的小图一样。
+  const whole = swapKeepingEdits(run, null, current, 0, 2, 3)!;
+  const both = swapKeepingEdits(scoped.analysis, null, after, 0, 2, 3)!;
+  assert.deepEqual(buildDancerReference(both.analysis)!.dancerBoxes, buildDancerReference(whole.analysis)!.dancerBoxes);
+  // 从 3 秒起（站定到一半）整支舞对调：点名的 0 秒在它之前，小图和原来一样。
+  const late = swapKeepingEdits(scoped.analysis, null, after, 3, 2, 3)!;
+  assert.deepEqual(buildDancerReference(late.analysis)!.dancerBoxes, buildDancerReference(run)!.dancerBoxes);
+});
+
 test("renumbered review reasons survive save and reopen", () => {
   assert.deepEqual(normalizeReviewReasons([{ kind: "renumbered", dancerIds: [3, 1, 9], time: 65 }]),
     [{ kind: "renumbered", dancerIds: [1, 3, 9].filter((id) => id <= 15), time: 65 }]);

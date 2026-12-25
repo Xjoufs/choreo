@@ -224,3 +224,31 @@ test("guided confirmation clears a pending formation and a pending transition", 
   assert.match(guided, /type: "CONFIRM_FORMATION_REVIEW"/);
   assert.match(guided, /type: "CONFIRM_TRANSITION_REVIEW"/);
 });
+
+// 主人 2026-12-25（盲审第五轮 4.6）：亲手摆好并确认过的队形，1 号仍被标成「位置没把握」。
+// 人摆过并确认之后去掉这个圈；只摆过没确认、只确认没摆过的，圈都还在。
+test("位置没把握的圈：人亲手摆过、队形也确认了才去掉", () => {
+  const state = createState();
+  const ring = (next: ChoreographyState, id = 2) => next.choreography.formations[0].dancers.find((d) => d.id === id)!.depthUncertain === true;
+  const drag = (from: ChoreographyState, id: number, x: number, y: number) => choreographyReducer(from, { type: "UPDATE_FORMATION_DANCERS", payload: {
+    formationId: "f-1", dancers: from.choreography.formations[0].dancers.map((d) => d.id === id ? { ...d, x, y } : d) } });
+  const confirm = (from: ChoreographyState) => choreographyReducer(from, { type: "CONFIRM_FORMATION_REVIEW", payload: "f-1" });
+  assert.equal(ring(state), true, "fixture: 2 号带着圈，队形待确认");
+
+  // 只确认、没摆过：圈还在（识别对这个人的前后位置仍然没把握）。
+  assert.equal(ring(confirm(state)), true);
+  // 只摆过、没确认：圈还在（亲手改过不算确认）。
+  const dragged = drag(state, 2, 64, 52);
+  assert.equal(ring(dragged), true);
+  assert.equal(dragged.choreography.formations[0].needsReview, true);
+  // 摆过再确认：圈去掉。识别结果里的那一份不动（它记的是识别当时的把握）。
+  const settled = confirm(dragged);
+  assert.equal(ring(settled), false);
+  assert.equal(settled.autoAnalysis!.formations[0].dancers[1].depthUncertain, true);
+  // 先确认、后来又去摆这个人：也去掉。
+  assert.equal(ring(drag(confirm(state), 2, 64, 52)), false);
+  // 确认过的队形里拖的是别人：这个人的圈还在。
+  assert.equal(ring(drag(confirm(state), 1, 35, 78)), true);
+  // 撤销确认：圈回来。
+  assert.equal(ring(choreographyReducer(settled, { type: "UNDO_FORMATION_EDIT" })), true);
+});

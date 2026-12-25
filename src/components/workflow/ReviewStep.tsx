@@ -144,7 +144,7 @@ function ReviewVideo({
   return <VideoPanel reviewLabels={reviewLabels} onRelinkVideo={onRelinkVideo} fillHeight={height} hideControls />;
 }
 
-/** 视频此刻不在站定的队形上时的一句提醒。单独订阅播放位置；这一行始终占位，出现和消失都不挤动队形图。 */
+/** 刚点过「正确」的那一次：标题下面留一句「已确认 · 撤销」用。 */
 interface JustConfirmed {
   itemId: string;
   /** 确认后页面停在哪个队形上（自动跳到的下一个待确认的；没有下一个就是它自己）。 */
@@ -161,16 +161,18 @@ const CONFIRM_SETTLE_MS = 400;
 const HELD_NOTE_REACH_SECONDS = 0.3;
 
 /**
- * 标题下面固定的一行（一直占着这一行的高度，出现和消失都不推动舞台）：
+ * 标题下面固定的一行（一直占着这一行的高度，出现和消失都不推动舞台），单独订阅播放位置：
  * 视频不在这个队形的时刻上时说明这一点；否则刚确认过的话留一句「已确认 · 撤销」，留到用户做下一件事为止。
  */
-function PlayheadNote({ timeline, canSnapshot = false, confirmed = null, onUndoConfirm, heldAt = null }: {
+function PlayheadNote({ timeline, canSnapshot = false, confirmed = null, onUndoConfirm, heldAt = null, shownId }: {
   timeline: TimelineBlock[];
   canSnapshot?: boolean;
   confirmed?: JustConfirmed | null;
   onUndoConfirm?: () => void;
   /** 视频播到待确认队形的末尾自己停下的那一刻；人还停在那儿时说一句为什么停了。 */
   heldAt?: number | null;
+  /** 页面选中的那个队形（下面画的就是它）。 */
+  shownId?: string;
 }) {
   const { state: editor } = useEditor();
   // 停下以后再点播放、或者拖到别处，这句话就不再说。
@@ -179,7 +181,9 @@ function PlayheadNote({ timeline, canSnapshot = false, confirmed = null, onUndoC
       {tx("这个队形播完了，停在这儿等你确认；再点播放接着看")}
     </Text>;
   }
-  const note = describePlayheadAway(stageAtTime(timeline, editor.currentTime), canSnapshot);
+  // 下面画的是页面选中的那个队形：提示里的「下面是队形几」照它写，不自己另算。
+  const shown = timeline.find((block) => block.formationId === shownId)?.index ?? null;
+  const note = describePlayheadAway(stageAtTime(timeline, editor.currentTime), canSnapshot, shown);
   if (!note && confirmed && onUndoConfirm) {
     return (
       <View style={styles.confirmedNote} accessibilityLiveRegion="polite">
@@ -954,6 +958,7 @@ export default function ReviewStep({
             </Text>
           ) : null}
           {hasPlayableVideo && formations.length > 0 ? <PlayheadNote timeline={timeline} canSnapshot={canSnapshot} confirmed={confirmedNote} onUndoConfirm={undoConfirm}
+            shownId={selectedFormation?.formationId}
             heldAt={heldAtEnd && heldAtEnd.formationId === selectedFormation?.formationId ? heldAtEnd.time : null} /> : null}
           {formations.length > 0 ? (
             besideStage ? correctionBar(stageView)

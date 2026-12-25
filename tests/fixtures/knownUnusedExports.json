@@ -105,9 +105,6 @@
     "BodyLengthInput",
     "BodyPointInput"
   ],
-  "src/cv/formationRefit.ts": [
-    "RefitBatchResult"
-  ],
   "src/cv/formationShape.ts": [
     "FLAT_GROUND_DEPTH",
     "FLAT_REL_DEPTH",

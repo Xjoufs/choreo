@@ -36,6 +36,20 @@ test("仅此队形：有人被挪才说「已重新排匀」；没人动说没�
   assert.equal(describeRefit(outcome({ kind: "rearrange", optionKey: "v-5", optionLabel: "V 字形" }), ""), "已换成「V 字形」，可撤销。");
 });
 
+// 主人 2026-12-25：换队员时新来的人顶上走的人的位置。其他人回到原位不叫「被挪了位置」。
+test("顶上空位：说站在刚才去掉的人的位置；其他人回去了还是没动，照实说", () => {
+  const fill = (over: Partial<RefitOutcome>) => outcome({ optionKey: "fill-gap", optionLabel: "顶上空位", filledCount: 1, ...over });
+  assert.equal(describeRefit(fill({ othersHere: { moved: 4, stayed: 1 } }), "3 号"), "已加 3 号，站在刚才去掉的人的位置，其他人回到去掉之前的站位。");
+  assert.equal(describeRefit(fill({ othersHere: { moved: 0, stayed: 5 } }), "3 号"), "已加 3 号，站在刚才去掉的人的位置，其他人没动。");
+  assert.equal(describeRefit(fill({ scope: "all", changedCount: 7, filledCount: 7, rearrangedCount: 6 }), "3 号"),
+    "已给 7 个队形加上 3 号，站在刚才去掉的人的位置，其他人回到去掉之前的站位，可撤销。");
+  assert.equal(describeRefit(fill({ scope: "all", changedCount: 7, filledCount: 7, rearrangedCount: 0, skippedFull: 1 }), "3 号"),
+    "已给 7 个队形加上 3 号，站在刚才去掉的人的位置，其他人没动，可撤销。有 1 个队形已满 15 人，没加。");
+  // 只有一部分队形顶上（别的队形没去掉过人，照常重排）：用原来那句，数得出几个队形里的人动了。
+  assert.equal(describeRefit(fill({ scope: "all", changedCount: 7, filledCount: 5, rearrangedCount: 6 }), "3 号"),
+    "已给 7 个队形加上 3 号，其中 6 个队形里原来的人也被挪了位置，可撤销。");
+});
+
 test("英文界面也说同样的事", () => {
   setTxLocale("en");
   try {

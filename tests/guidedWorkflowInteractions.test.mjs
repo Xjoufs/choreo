@@ -1531,6 +1531,27 @@ test("the review title numbers an automatic name by the formation's place, so bo
   assert.equal(page.alerts.at(-1)[0], "已删掉“队形 3 · 一排”");
 });
 
+// 2026-12-25 盲审第五轮 4.4：视频停在队形 2 开始前 0.1 秒，标题和队形图已经是队形 2，提示却写「下面仍是队形 1」。
+test("the review note is told which formation is drawn below, so it cannot name another one", () => {
+  const base = manualProject();
+  const auto = (id, name, videoTime, extra = {}) => ({ formationId: id, name, videoTime, dancers: [{ id: 1, name: "One", x: 60, y: 40 }], isAIGenerated: true, isManuallyEdited: false, ...extra });
+  const state = { ...base, videoStatus: "loaded", videoInfo: { uri: "file:///dance.mov", duration: 16, width: 1920, height: 1080 },
+    choreography: { ...base.choreography, formations: [auto("a", "队形 1 · 一排", 2), auto("b", "队形 2 · 一排", 9, { needsReview: true })] } };
+  const h = harness(state);
+  const step = h.load("src/components/workflow/ReviewStep.tsx").default;
+  const props = { pendingApplication: false, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {},
+    onConfirmFormationReview() {}, onConfirmTransitionReview() {}, onRelinkVideo() {}, onRejectFormation() {} };
+  h.render(step, props);
+  h.editor.currentTime = 8.9;
+  const tree = h.render(step, props);
+  const text = renderedText(tree).replace(/\s+/g, " ");
+  assert.match(text, /2 ?\/ ?2 · 队形 2/, "the page shows formation 2");
+  assert.doesNotMatch(text, /下面仍是队形 1/);
+  // 视频拖回换位中途、页面还停在队形 2 上（没有跟过去的那一下）：照实写下面是队形 2，不写队形 1。
+  h.editor.currentTime = 7;
+  assert.doesNotMatch(renderedText(h.render(step, props)), /下面仍是队形 1/);
+});
+
 // 2026-11-23 盲审：到最后一个队形时「下一个」消失，「不对」顶到它的位置，连点的最后一下点中「不对」。
 // 2026-12-24：三轮盲审都有人在手工作品上卡住（第一轮 1.20、2.19、5.11、6.8，第二轮 4.24，第三轮 1.22、3.13、4.13）：
 // 从编辑页返回落在给视频用的检查页，播放键是灰的、不说为什么，按钮叫「跟视频看」「视频与识别」，还有问识别结果的「不对」。
@@ -2284,6 +2305,40 @@ test("save-this-moment on a moment that already has a formation asks to replace 
   saveThisMoment(3);
   pressAlert("取消");
   assert.equal(h.state.choreography.formations, before);
+});
+
+// 2026-12-25 盲审第五轮 3.7：手动摆好的队形，在检查页点「存此刻 → 替换」后摆的位置没了，
+// 页面上没有撤销，进编辑页撤销也是灰的（编辑页只撤这次进来以后的改动）。
+test("save-this-moment replace says hand-placed positions go too, and offers an undo right after", () => {
+  const { h, saveThisMoment, pressAlert } = appliedReview();
+  const first = h.state.choreography.formations[0];
+  const placed = first.dancers.map((dancer) => ({ ...dancer, x: 5, y: 5 }));
+  h.dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: first.formationId, dancers: placed } });
+  const positions = () => h.state.choreography.formations.find((formation) => formation.formationId === first.formationId)
+    .dancers.map((dancer) => [dancer.id, dancer.x, dancer.y]);
+
+  saveThisMoment(3);
+  assert.match(h.alerts.at(-1)[1], /手动摆过的位置也会换掉/, "the question says what is lost");
+  pressAlert("替换");
+  assert.notDeepEqual(positions(), placed.map((dancer) => [dancer.id, 5, 5]));
+  assert.match(h.alerts.at(-1)[0], /已换成此刻的站位/);
+  // 真机上替换完页面会重画一遍，撤销看到的是替换之后的作品。
+  const redraw = () => h.render(h.load("src/screens/GuidedProjectEditor.tsx").default);
+  redraw();
+  pressAlert("撤销");
+  assert.deepEqual(positions(), placed.map((dancer) => [dancer.id, 5, 5]), "undo brings the hand-placed positions back");
+
+  // 替换以后又改了别的：这条撤销不再动手（否则撤掉的是后来那一步）。
+  saveThisMoment(3);
+  pressAlert("替换");
+  const stale = h.alerts.at(-1)[2].find((item) => item.text === "撤销");
+  const replaced = positions();
+  h.dispatch({ type: "RENAME_FORMATION", payload: { formationId: first.formationId, name: "开场" } });
+  redraw();
+  const depth = h.state.formationEditHistoryPast.length;
+  stale.onPress();
+  assert.equal(h.state.formationEditHistoryPast.length, depth, "a later edit is not undone by the old offer");
+  assert.deepEqual(positions(), replaced);
 });
 
 // 2026-12-23 盲审 2.4：给 1 号起名「欧阳娜娜小美」以后，在两个队形之间点「存此刻」，
