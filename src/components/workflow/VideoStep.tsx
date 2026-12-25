@@ -69,6 +69,13 @@ export interface VideoStepProps {
   scanDone?: boolean;
   /** 上次找完人了，但那份结果已经被系统清掉：说清为什么又要从头找（首页的卡片写着「点开接着做」）。 */
   scanLost?: boolean;
+  /**
+   * 点名点到一半的那一份（每点完一次就存；主人 2026-12-25，盲审第七轮 1.4）：按钮写「接着点名」，旁边留一个「重新点名」。
+   * finished：上次说过「就用这几次」，接着就是推断，不再要人点。
+   */
+  savedNaming?: { rounds: number; people: number; finished: boolean } | null;
+  /** 丢掉点到一半的那一份，从填人数开始。 */
+  onRestartNaming?: () => void;
   /** 这个项目识别过（有识别结果）：按钮写「重新识别」，没识别过写「开始识别」。 */
   recognisedBefore?: boolean;
   /** 项目里已经有队形或识别结果时，按钮上方的一句话：再识别一次，原有的队形会怎样。 */
@@ -105,6 +112,8 @@ export default function VideoStep({
   onStartAnalysis,
   scanDone = false,
   scanLost = false,
+  savedNaming = null,
+  onRestartNaming,
   recognisedBefore = false,
   existingWorkNote,
   colourCues = false,
@@ -198,8 +207,15 @@ export default function VideoStep({
       <Text style={styles.secondaryButtonText}>{tx("返回队形")}</Text>
     </Pressable>
   ) : null;
-  const resuming = scanDone && !recognisedBefore;
-  const startLabel = recognisedBefore ? tx("重新识别") : resuming ? tx("接着填人数") : tx("开始识别");
+  const resuming = Boolean(savedNaming) || (scanDone && !recognisedBefore);
+  const startLabel = savedNaming ? savedNaming.finished ? tx("接着识别") : tx("接着点名")
+    : recognisedBefore ? tx("重新识别") : resuming ? tx("接着填人数") : tx("开始识别");
+  // 接着点的时候说清上次点到哪、还剩什么要做；找人的结果被系统清掉时要先等它重新找一遍，点过的不受影响。
+  const resumeText = savedNaming
+    ? scanLost ? tx("上次按 {0} 位舞者点完了 {1} 次，编号都留着。只是找人的结果已经不在这台设备上了，要先重新逐帧找一遍，再接着往下做。", savedNaming.people, savedNaming.rounds)
+      : savedNaming.finished ? tx("上次按 {0} 位舞者点完了 {1} 次，编号都留着。不用再点，接着就出结果。", savedNaming.people, savedNaming.rounds)
+        : tx("上次按 {0} 位舞者点完了 {1} 次，编号都留着。从下一次接着点就行。", savedNaming.people, savedNaming.rounds)
+    : tx("这段视频已经逐帧找完人了，不用再等。填上舞者人数，就接着点名。");
   const primaryButton = (
     <Pressable
       accessibilityRole="button"
@@ -218,6 +234,14 @@ export default function VideoStep({
       <Text style={styles.primaryButtonText}>{startLabel}</Text>
     </Pressable>
   );
+  const restartButton = savedNaming && onRestartNaming ? (
+    <Pressable accessibilityRole="button" accessibilityLabel={tx("重新点名")}
+      accessibilityState={{ disabled: !hasPlayableVideo }} disabled={!hasPlayableVideo}
+      style={({ pressed }) => [styles.secondaryButton, wideActions && styles.barSecondary, !hasPlayableVideo && styles.disabled, pressed && styles.pressed]}
+      onPress={onRestartNaming}>
+      <Text style={styles.secondaryButtonText}>{tx("重新点名")}</Text>
+    </Pressable>
+  ) : null;
   const manualButton = (
     <Pressable
       accessibilityRole="button"
@@ -307,7 +331,7 @@ export default function VideoStep({
         <View style={styles.intro}>
           <Text style={styles.eyebrow}>{tx("视频")}</Text>
           <Text style={styles.title}>{resuming ? tx("接着识别") : tx("准备舞蹈视频")}</Text>
-          <Text style={styles.subtitle}>{resuming ? tx("这段视频已经逐帧找完人了，不用再等。填上舞者人数，就接着点名。")
+          <Text style={styles.subtitle}>{resuming ? resumeText
             : scanLost && !recognisedBefore ? tx("上次找人的结果已经不在这台设备上了，要重新逐帧找一遍。确认画面可播放，再开始识别。")
               : tx("确认画面可播放，再开始识别队形。")}</Text>
         </View>
@@ -374,6 +398,7 @@ export default function VideoStep({
 
       {wideActions || floorOnly ? null : (
         <View style={styles.actions}>
+          {restartButton}
           {backButton}
           {manualButton}
         </View>
@@ -479,6 +504,7 @@ export default function VideoStep({
       {existingWorkNote ? <Text style={[styles.calibrationNote, styles.actionsBarNote]}>{existingWorkNote}</Text> : null}
       <View style={[styles.actionsBarInner, wideActions && styles.actionsBarRow]}>
         {primaryButton}
+        {wideActions ? restartButton : null}
         {wideActions ? manualButton : null}
         {wideActions ? backButton : null}
       </View>

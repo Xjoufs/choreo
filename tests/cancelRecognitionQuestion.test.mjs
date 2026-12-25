@@ -228,6 +228,16 @@ test("点完过几次点名：取消识别、离开时都说会留着；复核�
   void labelled(leaving.look(), "返回首页").props.onPress();
   assert.equal(leaving.questions()[0][1], "现在离开会中止识别。已经点完的 2 次点名会留着，下次打开可以接着做。");
 
+  // 停在点名页：正在点的这一次不留，说出来；这一次还没点就不问，直接走（盲审第七轮 1.4）。
+  const naming = { anchorNaming: { points: [] }, hasDetectionCache: true, savedNamings: 2, namingIndex: 3 };
+  const marking = runningPage("preparing", { ...naming, namingHistoryLength: 1 });
+  void labelled(marking.look(), "返回首页").props.onPress();
+  assert.equal(marking.questions()[0][1], "前面点完的 2 次点名会留着，下次打开接着点；这一次点的不留。");
+  const untouched = runningPage("preparing", { ...naming, namingHistoryLength: 0 });
+  void labelled(untouched.look(), "返回首页").props.onPress();
+  await settle();
+  assert.deepEqual(untouched.questions(), []);
+
   const none = runningPage("preparing");
   void labelled(none.look(), "返回首页").props.onPress();
   assert.match(none.questions()[0][1], /已经点好的编号不会保留/);

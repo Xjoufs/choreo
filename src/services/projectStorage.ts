@@ -126,6 +126,7 @@ function buildIndexEntryFromFile(
       // 「有新识别结果」只在人还没看过、没决定时提：选了「保留现在的」、停在现在的那一份上，就不再催（盲审第七轮 3.4）。
       hasPreview: preview.length > 0 && (current.length === 0 || file.reviewSource !== "current"),
       unreadable: false,
+      ...(file.unfinishedNaming ? { naming: { rounds: file.unfinishedNaming.clicks.length, people: file.unfinishedNaming.expectedPeople } } : {}),
     },
   };
 }
@@ -169,6 +170,7 @@ function toPublicListEntry(entry: PersistedV2IndexEntry): SavedProjectListEntry 
       hasFormations: entry.summary.hasFormations,
       hasPreview: entry.summary.hasPreview,
       unreadable: entry.summary.unreadable,
+      ...(entry.summary.naming ? { naming: entry.summary.naming } : {}),
     },
   };
 }
@@ -953,6 +955,8 @@ export interface SavedProjectListEntry extends SavedProjectEntry {
     hasFormations: boolean;
     hasPreview: boolean;
     unreadable: boolean;
+    /** 点名点到一半的作品：已经点完几次、按几位舞者点的。首页的卡片照着写「点开接着点」。 */
+    naming?: { rounds: number; people: number };
   };
 }
 

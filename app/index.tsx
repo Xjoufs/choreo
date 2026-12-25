@@ -60,7 +60,8 @@ function formatSavedDate(value: string): string {
 
 /**
  * 有视频，还没有队形，也没有识别结果：识别没做完就离开了。逐帧找完人以后作品就会存下来（主人 2026-12-25：识别一做完就存项目），
- * 点开接着填人数。以前这张卡写「暂无队形」「0 人」，看上去像空的、可以删。
+ * 点开接着填人数；点名点完一次存一次，点到一半的也从那里接着点（2026-12-25 盲审第七轮 1.4）。
+ * 以前这张卡写「暂无队形」「0 人」，看上去像空的、可以删。
  */
 function isUnfinished(project: SavedProjectListEntry): boolean {
   return project.hasVideo && !project.summary.unreadable && !project.summary.hasFormations && !project.summary.hasPreview;
@@ -68,8 +69,11 @@ function isUnfinished(project: SavedProjectListEntry): boolean {
 
 function projectStatus(project: SavedProjectListEntry): string {
   if (project.summary.unreadable) return tx("无法读取项目");
-  if (isUnfinished(project)) return tx("识别没做完，点开接着做");
+  const { naming } = project.summary;
+  if (isUnfinished(project)) return naming ? tx("点名点完了 {0} 次，点开接着点", naming.rounds) : tx("识别没做完，点开接着做");
   if (project.summary.hasFormations) {
+    // 已经有队形、又重新识别到一半：点开先到编排谱，「更多」里写着「接着点名」。
+    if (naming) return tx("可继续编辑 · 重新识别没做完");
     return project.summary.hasPreview ? tx("可继续编辑 · 有新识别结果") : tx("可继续编辑");
   }
   return project.summary.hasPreview ? tx("有新识别结果") : tx("尚未创建队形");
@@ -78,7 +82,8 @@ function projectStatus(project: SavedProjectListEntry): string {
 /** 卡片上的「几人 · 日期」。还不知道有几个人时只写日期：「0 人」读起来像里面没有东西。 */
 function projectMeta(project: SavedProjectListEntry): string {
   const date = formatSavedDate(project.savedAt);
-  return project.dancerCount > 0 ? `${project.dancerCount} ${tx("人 ·")} ${date}` : date;
+  const people = project.dancerCount || project.summary.naming?.people || 0;
+  return people > 0 ? `${people} ${tx("人 ·")} ${date}` : date;
 }
 
 function ProjectThumbnail({ project }: { project: SavedProjectListEntry }) {

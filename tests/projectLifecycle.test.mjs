@@ -340,6 +340,26 @@ test("home: a work left after its video was scanned says it is not finished, not
   assert.ok(find(card, (node) => node.props?.testID === "unfinished-thumbnail"));
 });
 
+// 主人 2026-12-25（盲审第七轮 1.4）：点名每点完一次就存，首页看得出点到哪了、点开能接着点。
+test("home: a work left in the middle of numbering says how many rounds are done", async () => {
+  const h = harness();
+  const naming = { expectedPeople: 4, clicks: [1, 5].map((pts) => ({ pts, points: [{ dancer: 1, x: .2, y: .5 }] })), skipped: [], mirrorExclusion: null, finished: false };
+  const video = { uri: "file:///dance.mov", duration: 45, format: "mov", width: 1920, height: 1080, scanned: true };
+  const bare = { ...projectState("bare", "Half numbered"), videoInfo: video, videoStatus: "loaded", unfinishedNaming: naming };
+  const dancers = [{ id: 1, name: "1", x: 50, y: 50 }];
+  const redo = { ...projectState("redo", "Numbered again"), videoInfo: video, videoStatus: "loaded", unfinishedNaming: naming };
+  redo.choreography = { ...redo.choreography, formations: [{ formationId: "a", name: "队形 1", videoTime: 1, dancers, isAIGenerated: true, isManuallyEdited: false }] };
+  await h.storage.saveProject(bare, editorState());
+  await h.storage.saveProject(redo, editorState());
+  const screen = h.load("app/index.tsx").default;
+  h.render(screen); h.focus(); await tick();
+  const card = (title) => visibleText(find(h.render(screen), (node) => node.props?.accessibilityLabel === `打开项目 ${title}`));
+  assert.match(card("Half numbered"), /点名点完了 2 次，点开接着点/);
+  assert.match(card("Half numbered"), /4 人/, "the count he already entered");
+  assert.match(card("Numbered again"), /可继续编辑 · 重新识别没做完/);
+  assert.match(card("Numbered again"), /1 人/, "the formations it has now, not the count of the unfinished recognition");
+});
+
 // 2026-11-24 盲审：别人发来的 .dance 只能先建一个项目、再从它的菜单里打开，原来那个项目成了空壳留在列表里。
 test("home opens a .dance copy directly and goes to the project; cancelling the picker stays on home", async () => {
   const h = harness();

@@ -835,6 +835,12 @@ test("score: the menu leads to editing, checking numbers and recognising again",
   assert.equal(h.load("src/state/pendingFormationOpen.ts").takeReviewAtPlayhead(), true, "and it opens the formation on stage now");
   assert.ok(button(h.render(), "改这个队形"), "the sync tab offers editing the formation on stage");
 
+  // 重新识别点名点到一半的作品：从这里回去接着点（盲审第七轮 1.4）。
+  const naming = { expectedPeople: 1, clicks: [{ pts: 1, points: [{ dancer: 1, x: .5, y: .5 }] }], skipped: [], mirrorExclusion: null, finished: false };
+  const half = harness(project({ videoInfo: video, videoStatus: "loaded", unfinishedNaming: naming }));
+  button(half.render(), "更多").props.onPress();
+  assert.deepEqual(labels(find(half.render(), (node) => node.props?.testID === "score-menu")).slice(0, 3), ["改队形", "检查编号", "接着点名"]);
+
   // 手工项目没有视频：没有「重新识别」。
   const manual = harness(project());
   button(manual.render(), "更多").props.onPress();

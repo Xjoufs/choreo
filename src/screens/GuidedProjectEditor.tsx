@@ -114,13 +114,19 @@ export default function GuidedProjectEditor() {
     (analysis.savedNamings > 0 || (choreo.autoAnalysis === null && choreo.analysisPreview === null));
   // 停在「几位舞者？」：没有东西在跑，也没有点过编号。找人的结果留得住（或者还没开始找）时离开什么都不丢，不用问。
   const waitingForPeople = Boolean(analysis.peopleRequest);
-  const leavingLoses = analysisBusy && !(waitingForPeople && (scanSurvives || !analysis.hasDetectionCache));
+  // 停在点名页、这一次还什么都没点：前面点完的都存好了，走了什么都不丢，也不用问。
+  const nothingMarkedYet = Boolean(analysis.anchorNaming) && !analysis.anchorNaming?.repair &&
+    analysis.namingHistoryLength === 0 && analysis.savedNamings >= analysis.namingIndex - 1;
+  const leavingLoses = analysisBusy && !(nothingMarkedYet && scanSurvives) &&
+    !(waitingForPeople && (scanSurvives || !analysis.hasDetectionCache));
   // 点完的每一次点名都已经存进作品（主人 2026-12-25）；复核页补的那一次没有。
   const leaveBusyMessage = analysis.anchorNaming?.repair ? tx("现在离开会中止识别，已经点好的编号不会保留。")
-    : analysis.savedNamings > 0 ? tx("现在离开会中止识别。已经点完的 {0} 次点名会留着，下次打开可以接着做。", analysis.savedNamings)
+    : analysis.savedNamings > 0
+      ? analysis.anchorNaming ? tx("前面点完的 {0} 次点名会留着，下次打开接着点；这一次点的不留。", analysis.savedNamings)
+        : tx("现在离开会中止识别。已经点完的 {0} 次点名会留着，下次打开可以接着做。", analysis.savedNamings)
       : analysis.stage === "detecting" && !analysis.hasDetectionCache ? tx("还在逐帧找人。现在离开会中止，下次要从头找。")
         : scanSurvives ? tx("已经点好的编号不会保留。找人的结果留着，下次打开接着填人数。")
-          : waitingForPeople ? tx("这次找人的结果不会保留，下次要从头找。作品里现在的队形不受影响。")
+          : waitingForPeople || nothingMarkedYet ? tx("这次找人的结果不会保留，下次要从头找。作品里现在的队形不受影响。")
             : tx("现在离开会中止识别，已经点好的编号不会保留。");
   // 根布局收到外部打开的 .dance 时据此先问一句（设计稿 R-28）。
   useEffect(() => { setAnalysisBusy(leavingLoses); return () => setAnalysisBusy(false); }, [leavingLoses]);
@@ -164,8 +170,8 @@ export default function GuidedProjectEditor() {
       analysis.cancel();
       return;
     }
-    // 第 1 次点名、自己一个都没改过：直接退出，不问。
-    if (analysis.namingIndex <= 1 && analysis.namingHistoryLength === 0) {
+    // 这一次一个都没点（前面点完的都存着）：直接退出，不问。
+    if (nothingMarkedYet) {
       analysis.cancel();
       return;
     }
@@ -281,7 +287,7 @@ export default function GuidedProjectEditor() {
   }, [editorDispatch]);
   // 这一页是从自动打开的编排谱点「去检查 / 检查编号 / 重新识别」过来的：记下是哪个页签，返回键回那里（见 takeReviewOrigin）。
   const [cameFromScore, setCameFromScore] = useState<ScoreTab | null>(null);
-  const startRecognition = () => {
+  const startRecognition = (naming?: "resume" | "restart") => {
     const videoInfo = latestChoreo.current.videoInfo;
     if (!videoInfo) return;
     setCalibrationMode(false);
@@ -289,7 +295,18 @@ export default function GuidedProjectEditor() {
     editorDispatch({ type: "SET_PLAYING", payload: false });
     editorDispatch({ type: "SET_CURRENT_TIME", payload: 0 });
     setIsPreparingVideo(false);
-    void analysis.run(videoInfo, undefined, { colourCues, tracking });
+    void analysis.run(videoInfo, undefined, { colourCues, tracking, ...(naming ? { naming } : {}) });
+  };
+  /** 「重新点名」：点完的那几次一按就没了，先问。 */
+  const restartNaming = async () => {
+    const proceed = await confirmAsync({
+      title: tx("从头点名？"),
+      message: tx("上次点完的 {0} 次会丢掉，从填舞者人数重新开始。", analysis.savedNamings),
+      cancelText: tx("先留着"),
+      confirmText: tx("重新点名"),
+      destructive: true,
+    });
+    if (proceed && !latestChoreo.current.activeAnalysisRequestId) startRecognition("restart");
   };
   // 「丢掉还没换上的识别结果？」开着的时候再点，不排第二次起跑。
   const askingRerun = useRef(false);
@@ -722,7 +739,12 @@ export default function GuidedProjectEditor() {
           analysisError={analysis.error}
           calibrationMode={calibrationMode}
           calibrationPoints={calibrationPoints}
-          onStartAnalysis={() => void startFromButton(startRecognition)}
+          // 接着上次的点名：会不会替换还没换上的结果，上次开始识别时已经问过，按钮上面那句话也写着，不再拦一道。
+          onStartAnalysis={() => { if (choreo.unfinishedNaming) startRecognition("resume"); else void startFromButton(startRecognition); }}
+          savedNaming={choreo.unfinishedNaming ? {
+            rounds: choreo.unfinishedNaming.clicks.length, people: choreo.unfinishedNaming.expectedPeople, finished: choreo.unfinishedNaming.finished,
+          } : null}
+          onRestartNaming={() => void restartNaming()}
           scanDone={scanSurvives}
           scanLost={analysis.scanLost}
           recognisedBefore={projectProgress.hasAnalysis}

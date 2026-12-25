@@ -776,4 +776,20 @@ test("a video whose people were already found offers to go on with the dancer co
   assert.equal(findByAccessibilityLabel(lost, "开始识别").length, 1);
   // 已经有识别结果的作品是另一回事：重新识别。
   assert.equal(findByAccessibilityLabel(renderVideoStep(video, "loaded", undefined, { scanDone: true, recognisedBefore: true }), "重新识别").length, 1);
+
+  // 点名点到一半的：接着点，或者从头点（盲审第七轮 1.4）。识别过的作品重新识别到一半也一样。
+  const savedNaming = { rounds: 2, people: 5, finished: false };
+  for (const recognisedBefore of [false, true]) {
+    const half = renderVideoStep(video, "loaded", undefined, { scanDone: true, savedNaming, onRestartNaming() {}, recognisedBefore });
+    assert.equal(findByAccessibilityLabel(half, "接着点名").length, 1);
+    assert.equal(findByAccessibilityLabel(half, "重新点名").length, 1);
+    assert.equal(findByAccessibilityLabel(half, "接着填人数").length + findByAccessibilityLabel(half, "重新识别").length, 0);
+    assert.match(text(half), /上次按 5 位舞者点完了 2 次，编号都留着。从下一次接着点就行/);
+  }
+  const wiped = renderVideoStep(video, "loaded", undefined, { scanLost: true, savedNaming, onRestartNaming() {} });
+  assert.equal(findByAccessibilityLabel(wiped, "接着点名").length, 1);
+  assert.match(text(wiped), /编号都留着。只是找人的结果已经不在这台设备上了，要先重新逐帧找一遍/);
+  const settled = renderVideoStep(video, "loaded", undefined, { scanDone: true, savedNaming: { ...savedNaming, finished: true }, onRestartNaming() {} });
+  assert.equal(findByAccessibilityLabel(settled, "接着识别").length, 1, "he said these rounds were enough: nothing left to mark");
+  assert.match(text(settled), /不用再点，接着就出结果/);
 });
