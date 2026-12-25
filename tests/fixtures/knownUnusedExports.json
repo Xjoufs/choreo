@@ -355,15 +355,12 @@
     "displacementMove"
   ],
   "src/cv/runCorrections.ts": [
-    "CORRECTION_CLICK_NAMING_GAP_SECONDS",
-    "CORRECTION_CLICK_SEARCH_SECONDS",
     "CROWDING_END_MIN_GAP_SECONDS",
     "ConfirmationPoint",
     "IDENTITY_DOUBT_SHARE",
     "MomentSave",
     "cleanMergeEvents",
     "evenlyKept",
-    "withCorrection",
     "withRenumberedReason"
   ],
   "src/cv/stableDancerSlots.ts": [

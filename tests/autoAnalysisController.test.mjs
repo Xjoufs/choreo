@@ -783,6 +783,38 @@ test("已有识别结果改镜子线重算原点名，不占用补点名次数",
 
 const reviewLine = {a:{x:.25,y:0}, b:{x:.25,y:1}, sidePoint:{x:0,y:.5}};
 
+// 盲审第九轮 4.1：换过号以后再把所有人点一遍，旧点名、对调、新点名互相打架，换过号的两人在前面几个队形里变成「?」。
+for (const [name, at, stillSwapped] of [["点的是对调以前的画面：对调照旧", 5, true], ["点名把对调换了回来：以这次点名为准", 30, false]]) {
+  test(`换过号再补点名，${name}，别处的编号不变`, async () => {
+    const { h, hook, videoInfo } = makeHook(fakeDetectionNative());
+    const pending = h.render(hook).run(videoInfo, 4);
+    for (let round = 0; round < 3; round += 1) {
+      await until(() => h.render(hook).anchorNaming?.anchorIndex === round, `点名 ${round + 1}`);
+      markEveryone(() => h.render(hook));
+    }
+    await pending;
+    assert.equal(h.render(hook).swapDancersFrom(20, 2, 3), true);
+    await until(() => h.render(hook).lastSwap?.applied && !h.render(hook).busyText, "对调");
+    const numbersAt = (time) => {
+      const run = h.state.autoAnalysis ?? h.state.analysisPreview;
+      const frame = run.frames.find((item) => Math.abs(item.timestamp - time) < 0.05);
+      return LANES.map((x) => frame.persons.find((person) => Math.abs((person.bbox.x1 + person.bbox.x2) / 2 - x) < 1)?.targetDancerId);
+    };
+    assert.deepEqual([5, 19, 21, 44].map(numbersAt), [[1, 2, 3, 4], [1, 2, 3, 4], [1, 3, 2, 4], [1, 3, 2, 4]]);
+    const repair = h.render(hook).addNamingAt(at);
+    await until(() => h.render(hook).anchorNaming?.repair, "补点");
+    markEveryone(() => h.render(hook));
+    const outcome = await repair;
+    assert.equal(outcome.kind, "done");
+    const after = stillSwapped ? [1, 3, 2, 4] : [1, 2, 3, 4];
+    assert.deepEqual([5, 19, 21, 44].map(numbersAt), [[1, 2, 3, 4], [1, 2, 3, 4], after, after]);
+    const run = h.state.autoAnalysis ?? h.state.analysisPreview;
+    assert.equal(run.identity.corrections.length, stillSwapped ? 1 : 0);
+    assert.deepEqual(outcome.withdrawnSwaps, stillSwapped ? undefined : [{ a: 2, b: 3 }]);
+    assert.ok(run.formations.every((formation) => formation.dancers.every((dancer) => !dancer.unidentified)));
+  });
+}
+
 test("取消补点后，叠加层与再次补点使用同一条已保存线", async () => {
   const {h,hook,videoInfo} = makeHook(fakeDetectionNative());
   const pending = h.render(hook).run(videoInfo,4);

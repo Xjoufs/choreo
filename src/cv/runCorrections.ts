@@ -14,6 +14,7 @@ import { GUESSED_IDENTITY_CONFIDENCE, IDENTITY_DOUBT_SHARE, IDENTITY_MIN_DETECTI
 import { maxHeldDancersFor } from "./holdSegmentation";
 import { assembleFormationRunFromFrames, MAX_FORMATIONS, withRegularShapes } from "./identityAnalysis";
 import { withRecognisedSize } from "./recognisedSize";
+import { validEndTime } from "./swapRecords";
 
 /**
  * 改错：从 time 起把 a 号和 b 号对调。其中一个编号在某帧没有人时，等于把另一个人改成这个编号。
@@ -43,11 +44,6 @@ export function swapDancersFrom(
       }),
     };
   });
-}
-
-/** endTime 有效（有限、晚于 time）时返回它，否则 undefined（= 到结尾）。 */
-function validEndTime(time: number, endTime: number | undefined): number | undefined {
-  return endTime !== undefined && Number.isFinite(endTime) && endTime > time + 1e-6 ? endTime : undefined;
 }
 
 /**
@@ -458,71 +454,6 @@ function withScopedSwap(meta: IdentityRunMeta, swap: IdentityCorrection): Identi
   const next = undoes ? scoped.slice(0, -1) : [...scoped, swap];
   const { scopedSwaps: _dropped, ...rest } = meta;
   return next.length > 0 ? { ...rest, scopedSwaps: next } : rest;
-}
-
-/**
- * 之前的「对调」变成只点了两个人的点名：对调那一刻（逐帧编号已改好）这两人框的中心，归一化（审查 42-2）。
- * 找不到这两人的帧就跳过。
- * 有终点的对调（2026-11-30）：点名时刻取 time 之后这两人已分开的第一帧（两人的框中心都只落在自己的框里、两框不相交），
- * 只在 [time, endTime) 里找，找不到就不转成点名（挤在一起时点名会因为点中多个框作废）。
- * 同一对人首尾相接的多条（「一直改到结尾」加的那条）各自照常转换；同一帧只出一次点名。
- */
-export function correctionsAsClicks(
-  run: AutoFormationAnalysisRun,
-  corrections: Array<IdentityCorrection>,
-  imageSize: { width: number; height: number },
-  step: number,
-  /** 已有点名的时刻：对调换算的点名不落在它们 step/2 以内（否则会被丢掉或和点名矛盾）。 */
-  avoid: number[] = [],
-): Array<{ pts: number; points: Array<{ dancer: number; x: number; y: number }> }> {
-  const out: Array<{ pts: number; points: Array<{ dancer: number; x: number; y: number }> }> = [];
-  // 离用户点过的名至少 1 秒：贴着点名换出相反的编号，认人时只会变成矛盾（审查 2026-11-30 第 2 轮）。
-  const taken = (time: number) => avoid.some((other) => Math.abs(other - time) < Math.max(step / 2, CORRECTION_CLICK_NAMING_GAP_SECONDS)) ||
-    out.some((click) => Math.abs(click.pts - time) < step / 2);
-  for (const correction of corrections) {
-    if (!correction || !Number.isFinite(correction.time)) continue;
-    const end = validEndTime(correction.time, correction.endTime);
-    // 取对调开始后两人已分开、又不和已有点名重叠的第一帧；不带终点的（含「一直改到结尾」从上一条终点起的那条，
-    // 起点常常正好是点名或两人挤在一起）最多往后找 CORRECTION_CLICK_SEARCH_SECONDS（审查 2026-11-30 必须改 1）。
-    const limit = end ?? correction.time + CORRECTION_CLICK_SEARCH_SECONDS;
-    const frame = run.frames.find((item) => item.timestamp + 1e-6 >= correction.time && item.timestamp + 1e-6 < limit &&
-      !taken(item.timestamp) && pairSeparated(item, correction.a, correction.b));
-    if (!frame) continue;
-    const points = [correction.a, correction.b].flatMap((dancer) => {
-      const person = frame.persons.find((item) => item.targetDancerId === dancer && item.trackingState !== "lost");
-      if (!person || !(imageSize.width > 0) || !(imageSize.height > 0)) return [];
-      return [{ dancer, x: (person.bbox.x1 + person.bbox.x2) / 2 / imageSize.width, y: (person.bbox.y1 + person.bbox.y2) / 2 / imageSize.height }];
-    });
-    if (points.length === 2) out.push({ pts: frame.timestamp, points });
-  }
-  return out;
-}
-
-/** 对调换算的点名离用户点过的名至少这么多秒。 */
-export const CORRECTION_CLICK_NAMING_GAP_SECONDS = 1;
-/** 不带终点的对调换算成点名时，最多往后找几秒去找两人分开的帧。 */
-export const CORRECTION_CLICK_SEARCH_SECONDS = 10;
-
-/** 这一帧 a、b 两人都在、两框不相交，且各自框中心不落在这一帧别的框里（点得准）。 */
-function pairSeparated(frame: NativePoseFrameDetection, a: number, b: number): boolean {
-  const pa = frame.persons.find((item) => item.targetDancerId === a && item.trackingState !== "lost");
-  const pb = frame.persons.find((item) => item.targetDancerId === b && item.trackingState !== "lost");
-  if (!pa?.bbox || !pb?.bbox) return false;
-  const intersects = (p: NativePosePerson["bbox"], q: NativePosePerson["bbox"]) =>
-    Math.min(p.x2, q.x2) > Math.max(p.x1, q.x1) && Math.min(p.y2, q.y2) > Math.max(p.y1, q.y1);
-  if (intersects(pa.bbox, pb.bbox)) return false;
-  const boxes = [
-    ...frame.persons.map((item) => item.bbox),
-    ...(frame.detectionCandidates ?? []).flatMap((item) => item.bbox ? [item.bbox] : []),
-  ];
-  const sameBox = (p: NativePosePerson["bbox"], q: NativePosePerson["bbox"]) =>
-    Math.abs(p.x1 - q.x1) < 0.5 && Math.abs(p.y1 - q.y1) < 0.5 && Math.abs(p.x2 - q.x2) < 0.5 && Math.abs(p.y2 - q.y2) < 0.5;
-  const centreOnlyIn = (own: NativePosePerson["bbox"]) => {
-    const x = (own.x1 + own.x2) / 2;
-    const y = (own.y1 + own.y2) / 2;
-    return boxes.every((box) => sameBox(box, own) || !(box.x1 <= x && x <= box.x2 && box.y1 <= y && y <= box.y2));
-  };
-  return centreOnlyIn(pa.bbox) && centreOnlyIn(pb.bbox);
 }
 
 /** 舞者的名字和颜色是跟人走的（改一次全片生效）：重建出来的队形按编号从作品里带上（审查 41-5）；原始站位 rawDancers 一起带。 */

@@ -10,7 +10,10 @@ export function describeAddNaming(requested: number, outcome: AddNamingOutcome, 
     case "done": {
       const moved = outcome.moved ? tx("{0} 有人挡住，已挪到 {1}。", formatTime(requested), formatTime(outcome.time)) : "";
       const kept = outcome.keptManual > 0 ? tx("手动改过或已确认的 {0} 个队形编号有变，已标待确认。", outcome.keptManual) : "";
-      return moved + tx("已按补点重新认人，前后的编号和队形都更新了。") + kept;
+      const undone = (outcome.withdrawnSwaps ?? []).map(({ a, b, from }) => from === undefined
+        ? tx("之前的对调（{0} ↔ {1}）和这次点的不一样，已撤回。", a, b)
+        : tx("之前的对调（{0} ↔ {1}）和这次点的不一样，{2} 以后的已撤回，前面的没动。", a, b, formatTime(from))).join("");
+      return moved + tx("已按补点重新认人，前后的编号和队形都更新了。") + undone + kept;
     }
     case "no-moment": return tx("这一刻前后 3 秒都有人挡住，往前或往后挪一点再补。");
     case "stale": return tx("重新认人期间你改了队形，这次补点没有生效，请再点一次「此处补点名」。");

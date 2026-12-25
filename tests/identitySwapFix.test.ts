@@ -13,7 +13,6 @@ import { buildAnchoredAnalysisRun } from "../src/cv/identityAnalysis";
 import { INFERRED_IDENTITY_CONFIDENCE, buildIdentityPoseFrames } from "../src/cv/identityFrames";
 import {
   swapKeepingEdits,
-  correctionsAsClicks,
   identityDoubtEvents,
   identityDoubts,
   nextConfirmationTime,
@@ -22,6 +21,7 @@ import {
   swapDancersFrom,
   withMergeEvents,
 } from "../src/cv/runCorrections";
+import { correctionsAsClicks } from "../src/cv/namingAfterSwaps";
 import type { VideoDetectionResult } from "../src/types/videoDetection";
 import { importProjectJSON } from "../src/services/projectStorage";
 import { normalizeStoredCorrections, normalizeStoredMergeEvents } from "../src/services/storedAnalysisNormalization";
@@ -227,18 +227,18 @@ test("1.6 correctionsAsClicks：有终点时取之后两人已分开的帧，范
   const run = twoHolds();
   const size = { width: WIDTH, height: HEIGHT };
   // 两人一直分得开：有终点时就是 time 那一帧
-  const bounded = correctionsAsClicks(run, [{ time: 1, a: 1, b: 2, endTime: 4 }], size, 0.1);
+  const bounded = correctionsAsClicks(run.frames, [{ time: 1, a: 1, b: 2, endTime: 4 }], size, 0.1);
   assert.equal(bounded.length, 1);
   assert.equal(bounded[0].pts, 1);
   // 首尾相接（「一直改到结尾」= 从终点再加一条不带终点的）
-  const chained = correctionsAsClicks(run, [{ time: 1, a: 1, b: 2, endTime: 4 }, { time: 4, a: 1, b: 2 }], size, 0.1);
+  const chained = correctionsAsClicks(run.frames, [{ time: 1, a: 1, b: 2, endTime: 4 }, { time: 4, a: 1, b: 2 }], size, 0.1);
   assert.deepEqual(chained.map((click) => click.pts), [1, 4]);
   // 两人挤在一起（框相交）的那段：找不到分开的帧就不转
   const crowded = run.frames.map((frame) => frame.timestamp >= 1 && frame.timestamp < 4
     ? { ...frame, persons: frame.persons.map((p) => ({ ...p, bbox: { x1: 300, y1: 100, x2: 400, y2: 400 } })) }
     : frame);
-  assert.deepEqual(correctionsAsClicks({ ...run, frames: crowded }, [{ time: 1, a: 1, b: 2, endTime: 4 }], size, 0.1), []);
-  const later = correctionsAsClicks({ ...run, frames: crowded }, [{ time: 1, a: 1, b: 2, endTime: 6 }], size, 0.1);
+  assert.deepEqual(correctionsAsClicks(crowded, [{ time: 1, a: 1, b: 2, endTime: 4 }], size, 0.1), []);
+  const later = correctionsAsClicks(crowded, [{ time: 1, a: 1, b: 2, endTime: 6 }], size, 0.1);
   assert.equal(later.length, 1);
   assert.ok(Math.abs(later[0].pts - 4) < 1e-6, "first separated frame after the crowding");
 });
@@ -250,14 +250,14 @@ test("延长出来的对调在终点恰好是点名或两人挤在一起时，�
   const size = { width: WIDTH, height: HEIGHT };
   const chain = [{ time: 1, a: 1, b: 2, endTime: 4 }, { time: 4, a: 1, b: 2 }];
   // 终点 4 秒正好是一次点名：延长那条落到离点名至少 1 秒的帧
-  const atNaming = correctionsAsClicks(run, chain, size, 0.1, [4]);
+  const atNaming = correctionsAsClicks(run.frames, chain, size, 0.1, [4]);
   assert.equal(atNaming.length, 2);
   assert.ok(atNaming[1].pts >= 5 - 1e-6 && atNaming[1].pts < 5.1 + 1e-6, `at least 1 s after the naming, got ${atNaming[1].pts}`);
   // 终点 4 秒起两人挤在一起到 4.5 秒：延长那条落到分开后的第一帧
   const crowded = run.frames.map((frame) => frame.timestamp >= 4 - 1e-6 && frame.timestamp < 4.5
     ? { ...frame, persons: frame.persons.map((p) => ({ ...p, bbox: { x1: 300, y1: 100, x2: 400, y2: 400 } })) }
     : frame);
-  const atCrowd = correctionsAsClicks({ ...run, frames: crowded }, chain, size, 0.1);
+  const atCrowd = correctionsAsClicks(crowded, chain, size, 0.1);
   assert.equal(atCrowd.length, 2);
   assert.ok(Math.abs(atCrowd[1].pts - 4.5) < 1e-6, `got ${atCrowd[1].pts}`);
 });

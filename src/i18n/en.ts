@@ -830,6 +830,8 @@ export const EN: Record<string, string> = {
   "{0} 有人挡住，已挪到 {1}。": "Someone was hidden at {0}, so it moved to {1}. ",
   "手动改过的 {0} 个队形编号有变，已标待确认。": "{0} formations you edited by hand have changed numbers and are marked to confirm.",
   "已按补点重新认人，前后的编号和队形都更新了。": "Recognised again with the extra tapping; numbers and formations before and after are updated. ",
+  "之前的对调（{0} ↔ {1}）和这次点的不一样，已撤回。": "The earlier swap ({0} ↔ {1}) didn't match what you just tapped, so it was undone. ",
+  "之前的对调（{0} ↔ {1}）和这次点的不一样，{2} 以后的已撤回，前面的没动。": "The earlier swap ({0} ↔ {1}) didn't match what you just tapped, so it was undone from {2} on; before that it stays. ",
   "这一刻前后 3 秒都有人挡住，往前或往后挪一点再补。": "Someone is hidden within 3 s of this moment; move a little earlier or later and try again.",
   "已经点满 8 次了，只能用对调。": "All 8 tappings are used; only swapping is available now.",
   "这段视频的逐帧检测已被系统清掉，补点名要先重新识别视频。": "The system cleared this video's frame-by-frame detection; analyse the video again before tapping more.",
