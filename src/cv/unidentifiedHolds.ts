@@ -185,9 +185,11 @@ export function addUnidentifiedHolds(run: AutoFormationAnalysisRun, calibration:
   }
   finish();
   if (!additions.length) return run;
-  const formations = [...run.formations, ...additions].sort((a, b) => a.videoTime - b.videoTime);
-  const sortedSegments = [...run.segments, ...segments].sort((a,b) => a.startTime - b.startTime);
   const addedIds = new Set(additions.map(f => f.formationId));
+  // 自动名都是「队形 N · 形状」：只写形状的话，标题上没有第几个，英文界面也认不出这是自动名，照原样显示成「方阵」（盲审第九轮 4.7）。
+  const formations = [...run.formations, ...additions].sort((a, b) => a.videoTime - b.videoTime)
+    .map((f, i) => addedIds.has(f.formationId) ? { ...f, name: `队形 ${i + 1} · ${f.name}` } : f);
+  const sortedSegments = [...run.segments, ...segments].sort((a,b) => a.startTime - b.startTime);
   const formationTransitions = sortedSegments.slice(1).flatMap((to,i) => {
     const from = sortedSegments[i];
     if (!addedIds.has(from.linkedFormationId) && !addedIds.has(to.linkedFormationId)) {

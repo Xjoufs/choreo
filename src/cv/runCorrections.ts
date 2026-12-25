@@ -1027,6 +1027,23 @@ export function withoutFormation(run: AutoFormationAnalysisRun, formationId: str
   };
 }
 
+/**
+ * 两个队形中间加进来一个以后，走到后一个的过渡改从新加的那个算起：人是从那里走过来的。
+ * 不改的话，检查页还说「只差从队形 3 走到这里的这段过渡」，中间明明有队形 4（盲审第九轮 3.14）。要不要确认照旧。没有要改的返回原数组。
+ */
+export function transitionsFromNeighbours(transitions: FormationTransition[], formations: readonly Formation[]): FormationTransition[] {
+  const ordered = [...formations].sort((a, b) => a.videoTime - b.videoTime);
+  const next = transitions.map((transition) => {
+    const to = ordered.findIndex((formation) => formation.formationId === transition.toFormationId);
+    const from = ordered.findIndex((formation) => formation.formationId === transition.fromFormationId);
+    if (from < 0 || to - from < 2) return transition;
+    const { formationId, videoTime } = ordered[to - 1];
+    return { ...transition, transitionId: `transition-${formationId}-${transition.toFormationId}`, fromFormationId: formationId,
+      startTime: videoTime, duration: transition.endTime - videoTime };
+  });
+  return next.some((transition, index) => transition !== transitions[index]) ? next : transitions;
+}
+
 /** 两个队形之间没有队形的时段（含开头到第一个队形、最后一个队形到结尾），只列不短于 minSeconds 的。 */
 export function formationGaps(
   run: Pick<AutoFormationAnalysisRun, "segments" | "nativeDiagnostics">,
@@ -1100,11 +1117,13 @@ function formationFromMoment(
 /** 把 planMomentSave 的 insert 结果按时间插进一次识别结果（预览）里，并重排「队形 N」。 */
 export function withMomentInserted(run: AutoFormationAnalysisRun, snapshot: MomentFormation): { run: AutoFormationAnalysisRun; formationId: string } {
   const formations = renumberAutoNames([...run.formations, snapshot.formation].sort((a, b) => a.videoTime - b.videoTime));
+  const formationTransitions = transitionsFromNeighbours(run.formationTransitions, formations);
   return {
     formationId: snapshot.formation.formationId,
     run: {
       ...run,
       formations,
+      ...(formationTransitions !== run.formationTransitions ? { formationTransitions } : {}),
       segments: [...run.segments, snapshot.segment].sort((a, b) => a.startTime - b.startTime),
     },
   };

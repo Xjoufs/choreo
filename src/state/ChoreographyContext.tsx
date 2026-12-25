@@ -16,7 +16,7 @@ import {
 import { createLocalProjectIdentity, DEFAULT_PROJECT_TITLE } from "../services/projectIdentity";
 import type { ProjectDraft, ProjectRestoreData, ReplacedWork, ReviewSource, UnfinishedNaming } from "../types/project";
 import { withShapeOfDancers } from "../cv/formationShape";
-import { confirmedFormation, formationWithSwap, reviewReasonsAmong, runRenumberedFrom, swapKeepingEdits, swappedBackHere, withoutFormation } from "../cv/runCorrections";
+import { confirmedFormation, formationWithSwap, reviewReasonsAmong, runRenumberedFrom, swapKeepingEdits, swappedBackHere, transitionsFromNeighbours, withoutFormation } from "../cv/runCorrections";
 import { FORMATION_MIN_GAP, nameAfterRetiming } from "../utils/addFormation";
 import { withoutSettledDepthDoubts } from "../utils/depthUncertainty";
 import { ownRangeOf } from "../cv/formationTimeline";
@@ -222,8 +222,8 @@ function withRetimedFormation(state: ChoreographyState, formations: Formation[],
 
 /** 一个队形换了先后：队形表按时间重排，它原来连着前后两个队形的过渡不再相邻，去掉。 */
 function withReorderedFormation(state: ChoreographyState, formations: Formation[], formationId: string): ChoreographyState {
-  const kept = (transitions: FormationTransition[]) =>
-    transitions.filter((transition) => transition.fromFormationId !== formationId && transition.toFormationId !== formationId);
+  const kept = (transitions: FormationTransition[]) => transitionsFromNeighbours(
+    transitions.filter((transition) => transition.fromFormationId !== formationId && transition.toFormationId !== formationId), formations);
   return withFormationEditHistory(state, {
     choreography: { ...state.choreography, formations: [...formations].sort((a, b) => a.videoTime - b.videoTime) },
     formationTransitions: kept(state.formationTransitions),
@@ -371,8 +371,10 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
         existing.some((formation) => formation.formationId === formationId ||
           Math.abs(formation.videoTime - videoTime) < FORMATION_MIN_GAP)) return state;
       // 前一个队形让出一点时间，和加队形是同一步：撤销一次，两件一起回去。
+      const formations = withFormationAdded(existing, action.payload, action.shorten);
       return withFormationEditHistory(state, {
-        choreography: { ...state.choreography, formations: withFormationAdded(existing, action.payload, action.shorten) },
+        choreography: { ...state.choreography, formations },
+        formationTransitions: transitionsFromNeighbours(state.formationTransitions, formations),
       });
     }
     case "RENAME_FORMATION": {

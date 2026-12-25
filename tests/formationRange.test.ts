@@ -367,3 +367,20 @@ test("改时间动到了别的队形，说得出是哪一个、改到几秒；�
   assert.deepEqual(rangesOf(added).slice(1, 3), [["f2", 6.8, 11.2], ["new", 12.2, 13]]);
   assert.deepEqual(rangesOf(choreographyReducer(added, { type: "UNDO_FORMATION_EDIT" })), rangesOf(state));
 });
+
+// 盲审第九轮 3.14：在队形 3 和 4 之间加了一个，检查页还说「只差从「队形 3」走到这里的这段过渡」。
+test("两个队形之间加进来、或挪进来一个：走到后一个的过渡从它算起，撤销后回到原来的", () => {
+  const steps = (state: ChoreographyState) => state.formationTransitions.map((item) => [item.fromFormationId, item.toFormationId, item.startTime, item.endTime, item.needsReview]);
+  const base = recognisedState();
+  const pending = { ...base, formationTransitions: base.formationTransitions.map((item) => ({ ...item, needsReview: item.toFormationId === "f3" })) };
+  const added = choreographyReducer(pending, { type: "INSERT_FORMATION", payload: formation("new", 13) });
+  assert.deepEqual(steps(added), [["f1", "f2", 4.1, 8.7, false], ["new", "f3", 13, 14.8, true]]);
+  assert.deepEqual(steps(choreographyReducer(added, { type: "UNDO_FORMATION_EDIT" })), steps(pending));
+  // 接在最后的不影响中间的过渡。
+  const coda = choreographyReducer(pending, { type: "INSERT_FORMATION", payload: formation("coda", 30) });
+  assert.deepEqual(steps(coda), steps(pending));
+  // 手工队形从最后挪到队形 2 和 3 之间，也一样。
+  const moved = setRange(coda, "coda", 12.4, 13.2);
+  assert.deepEqual(moved.choreography.formations.map((item) => item.formationId), ["f1", "f2", "coda", "f3"]);
+  assert.deepEqual(steps(moved), [["f1", "f2", 4.1, 8.7, false], ["coda", "f3", 12.4, 14.8, true]]);
+});
