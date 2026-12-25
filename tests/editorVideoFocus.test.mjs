@@ -125,3 +125,13 @@ test('zoom never applies where things are drawn on top of the picture, and the s
   const trailing = harness('compact', 4, false, { compactTrailing: { type: 'Trailing', props: {} } });
   assert.ok(trailing.render().some(n => n.type === 'Trailing'), 'the editor can add its own button to the small control row');
 });
+
+// 盲审第九轮 3.7：画面翻过来以后，放大的要是翻过来的那一块，不然放大的是没有人的那一边。
+test('mirrored, the zoom lands on where the dancers stand in the flipped picture', () => {
+  const left = [{ timestamp: 4, imageSize: { width: 1920, height: 1080 }, persons: [person(300, 420, 400, 720), person(480, 430, 580, 730), person(660, 420, 760, 730)] }];
+  const opened = (extra) => focusHarness(true, false, { dancerFocus: { frames: left, sampleFps: 10, enabled: true, onToggle() {} }, ...extra }).zoom();
+  const plain = opened({});
+  const flipped = opened({ mirrored: true });
+  assert.ok(plain.translateX > 0, `people on the left: the picture moves right (${JSON.stringify(plain)})`);
+  assert.deepEqual(flipped, { ...plain, translateX: -plain.translateX });
+});

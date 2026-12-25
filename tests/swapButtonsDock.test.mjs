@@ -265,3 +265,102 @@ test("the second tap of a double tap on × or on a swap button lands on nothing 
   assert.ok(save); save.props.onPress();
   assert.deepEqual(calls, []);
 });
+
+/** 整页里所有写着字的地方，每处一条（看不见、读屏不念的那几块不算）。 */
+function lines(node) {
+  if (!node || typeof node !== "object") return [];
+  if (node.props?.["aria-hidden"] === true) return [];
+  if (node.type === "Text") return [text(node)];
+  return [node.props?.children].flat(Infinity).flatMap(lines);
+}
+const undoButtons = (tree) => { const out = []; const walk = (node) => { if (!node || typeof node !== "object") return;
+  if (node.props?.accessibilityLabel === "撤销上一次对调或补点名") out.push(text(node)); [node.props?.children].flat(Infinity).forEach(walk); }; walk(tree); return out; };
+
+// 盲审第九轮 3.29：手机上同一句「已对调…」和「撤销」一屏上下各一份。
+test("on a phone what a swap did is said once, above the stage; below it stays only what the short line left out", () => {
+  const { h, draw } = phonePage(393, 699);
+  const swap = () => { for (const id of [1, 2]) labelled(draw(), `选择 ${id} 号`).props.onPress();
+    find(draw(), (n) => /^从 .*对调 1 号和 2 号$/.test(n.props?.accessibilityLabel ?? "")).props.onPress(); };
+  labelled(draw(), "上一个队形或过渡").props.onPress();
+  labelled(draw(), "选择 1 号").props.onPress();
+  assert.equal(lines(draw()).filter((line) => /和谁对调/.test(line)).length, 1, "one person picked: asked once");
+  labelled(draw(), "选择 1 号").props.onPress();
+  swap();
+  assert.equal(lines(draw({ busyText: "正在按对调重算队形…" })).filter((line) => /正在按对调/.test(line)).length, 1);
+  let tree = draw({ busyText: null, canUndoSwap: true, lastSwap: { applied: true, keptManual: 0 } });
+  assert.equal(lines(tree).filter((line) => /对调/.test(line) && /^已/.test(line)).length, 1, lines(tree).join(" | "));
+  assert.deepEqual(undoButtons(tree), ["撤销"]);
+  const said = text(find(tree, (n) => n.props?.testID === "review-say-note"));
+  assert.doesNotMatch(said, /已更新/, "short enough for the one line it has");
+  // 手动改过的没动：短句里没写的这件事写在下面，不重复短句。
+  swap();
+  draw({ lastSwap: { applied: true, keptManual: 2 } });
+  tree = draw();
+  assert.equal(lines(tree).filter((line) => /^已.*对调/.test(line)).length, 1);
+  assert.ok(lines(tree).includes("手动改过的 2 个队形没动，已标待确认。"), lines(tree).join(" | "));
+  assert.deepEqual(undoButtons(tree), ["撤销"]);
+  // 视频又走到空档：上面让给「视频此刻…」，这句话整句写在下面，「撤销」也在那里，还是只有一份。
+  h.editor.currentTime = 7.5;
+  tree = draw();
+  assert.equal(find(tree, (n) => n.props?.testID === "review-say-note"), null);
+  assert.equal(lines(tree).filter((line) => /^已.*对调.*手动改过的 2 个队形没动/.test(line)).length, 1);
+  assert.deepEqual(undoButtons(tree), ["撤销"]);
+});
+
+test("on a wide screen it is said once too, beside the people that were tapped", () => {
+  const { draw } = phonePage(1180, 700);
+  for (const id of [1, 2]) labelled(draw(), `选择 ${id} 号`).props.onPress();
+  labelled(draw(), "只在这个队形里对调 1 号和 2 号").props.onPress();
+  const tree = draw({ canUndoSwap: true });
+  assert.equal(lines(tree).filter((line) => /已在这个队形里对调/.test(line)).length, 1);
+  assert.deepEqual(undoButtons(tree), ["撤销"]);
+});
+
+// 盲审第九轮 4.2 的另一半：换了队形以后那句话收起来了，还能撤的话按钮自己说清撤的是什么。
+test("with no sentence beside it, the undo button says what it undoes", () => {
+  const { draw } = phonePage(1180, 700);
+  assert.deepEqual(undoButtons(draw({ canUndoSwap: true })), ["撤销上一次修改"]);
+  assert.deepEqual(undoButtons(draw({ canUndoSwap: false })), []);
+});
+
+// 盲审第九轮 4.12：选第一个人，头像上面那行提示没了，整排头像往上跳 20 点。
+test("the hint above the people keeps its line while people are picked; only the words change", () => {
+  for (const doubtEvents of [[], [{ time: 12, dancers: [1, 2] }]]) {
+    const h = harness(undefined, { editor: { currentTime: 15 } });
+    const Bar = h.load("src/components/workflow/IdentityCorrectionBar.tsx").default;
+    const props = { expectedPeople: 4, correctionCount: 0, onSwap: () => true, onAddNaming: async () => null, doubtful: doubtEvents.length > 0 ? [1, 2] : [], doubtEvents, large: true };
+    const draw = () => { h.render(Bar, props); return h.render(Bar, props); };
+    const holder = (tree) => find(tree, (n) => n.props?.testID === "identity-hint");
+    /** 撑着高度的那段话（选了人以后看不见）；它在不在、是哪几个字，决定头像行的位置。 */
+    const holding = (tree) => text(holder(tree).props.children[0]);
+    const idle = holding(draw());
+    assert.ok(idle.length > 0);
+    assert.equal(lines(holder(draw())).length > 0, true);
+    labelled(draw(), "选择 3 号").props.onPress();
+    assert.equal(holding(draw()), idle, "one picked: the same line still holds the place");
+    assert.deepEqual(lines(holder(draw())), ["3 号和谁对调？再点一个人"]);
+    const over = flat(find(draw(), (n) => n.props?.testID === "identity-picked-hint").props.style);
+    assert.equal(over.position, "absolute", "written over it, so it adds no height");
+    labelled(draw(), "选择 4 号").props.onPress();
+    assert.equal(holding(draw()), idle, "two picked");
+    assert.match(lines(holder(draw())).join(""), /已选 3 号和 4 号/);
+    // 先取消先选的那个：剩下的仍然是「选了一个人」，不会回到没选人的样子。
+    labelled(draw(), "选择 3 号").props.onPress();
+    assert.deepEqual(lines(holder(draw())), ["4 号和谁对调？再点一个人"]);
+    labelled(draw(), "选择 4 号").props.onPress();
+    assert.equal(lines(holder(draw())).join(""), idle);
+  }
+});
+
+// 第九轮网页预览里看到的：手机上补完点名回来，「已按补点重新认人」那句没了。补点名盖上来时这一页量到的大小是 0，
+// 页面照 0 重排了一遍，改错条整个重建。
+test("the page covered by the extra naming keeps its layout: the result is there when it comes back", () => {
+  const { draw } = phonePage(393, 699);
+  const layout = (width, height) => find(draw(), (n) => n.props?.onLayout).props.onLayout({ nativeEvent: { layout: { width, height } } });
+  const arrows = (tree) => find(tree, (n) => n.type === "FormationReviewSequence").props.hideArrows;
+  assert.equal(arrows(draw()), true);
+  layout(0, 0);
+  assert.equal(arrows(draw()), true, "still the phone layout");
+  layout(834, 1000);
+  assert.equal(arrows(draw()), false);
+});

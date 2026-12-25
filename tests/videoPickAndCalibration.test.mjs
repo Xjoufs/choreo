@@ -285,7 +285,14 @@ test('the marked floor stays on the picture after the fourth corner: four edges 
   assert.deepEqual(corners, [[40, 40], [360, 40], [360, 320], [40, 320]], 'the four corners sit where they were tapped');
   const edges = parts.filter(style => style.height === 2).map(style => Math.round(style.width));
   assert.deepEqual(edges, [320, 280, 320, 280], 'joined by the four sides of the floor');
+  // 盲审第九轮 3.7：画面翻过来时框也翻过来，仍然框着画面里的那块地。
+  h.props.markedFloor = { ...h.props.markedFloor, corners: [{ x: 100, y: 100 }, { x: 600, y: 100 }, { x: 600, y: 800 }, { x: 100, y: 800 }] };
+  h.props.mirrored = true;
+  const flipped = nodes(getNode(h.render(), node => node.props?.testID === 'video-marked-floor')).slice(1).map(node => flat(node.props.style))
+    .filter(style => style.width === 10 && style.height === 10).map(style => [style.left + 5, style.top + 5]);
+  assert.deepEqual(flipped, [[360, 40], [160, 40], [160, 320], [360, 320]]);
   h.props.calibrationMode = true;
+  assert.equal(getNode(h.render(), node => node.type === 'VideoPlayer').props.mirrored, false, 'marking the floor is always on the original picture');
   assert.equal(getNode(h.render(), node => node.props?.testID === 'video-marked-floor'), undefined, 'while re-marking only the new corners show');
 });
 

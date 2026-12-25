@@ -57,20 +57,26 @@ export function markerAnchor(boxes: NativePoseBBox[], point: NativePosePoint): {
 /**
  * 编号牌最终摆在哪（设计稿 M-03、R-16）：贴在头顶上方，但离画面顶边太近时改贴在人框顶边内侧，
  * 左右夹在画面里，两位数（10–15 号）也不会被画框切掉一半。返回归一化坐标。
+ *
+ * body：这个编号的人占的地方（点没落在谁的框里时就是那个点）。放大后整个人都在画面外时返回 null，不画他的牌子：
+ * 以前牌子照样夹在画面边上，看着像旁边那个人的号（盲审第九轮 4.4）。露出一部分的照旧夹在边内。
  */
 export function markerPlacement(
   anchor: { x: number; y: number; above: boolean },
   view: { zoom: number; cx: number; cy: number } = { zoom: 1, cx: 0.5, cy: 0.5 },
-): { x: number; y: number; inside: boolean } {
+  body: NativePoseBBox = { x1: anchor.x, y1: anchor.y, x2: anchor.x, y2: anchor.y },
+): { x: number; y: number; inside: boolean } | null {
   // 放大以后看得到的只是画面的一块：边界按这一块算（审查 C-10）。
   const zoom = view.zoom > 0 ? view.zoom : 1;
   const half = 0.5 / zoom;
   const top = view.cy - half;
   const left = view.cx - half;
   const right = view.cx + half;
+  if (body.x2 < left || body.x1 > right || body.y2 < top || body.y1 > view.cy + half) return null;
   const inside = anchor.above && anchor.y - top < MARKER_TOP_ROOM / zoom;
   const side = MARKER_SIDE_ROOM / zoom;
-  return { x: Math.max(left + side, Math.min(right - side, anchor.x)), y: anchor.y, inside };
+  // 头在画面上边以外、身子还看得见：牌子贴着画面顶边。
+  return { x: Math.max(left + side, Math.min(right - side, anchor.x)), y: inside ? Math.max(top, anchor.y) : anchor.y, inside };
 }
 /** 头顶上方放编号牌至少要留的高度（占画面高度的比例，约 28pt）。 */
 const MARKER_TOP_ROOM = 0.08;
@@ -284,6 +290,13 @@ export function AnchorFrame({ imageUri, imageSize, boxes, points, onPoint, onMis
     setLayout({ width, height });
   };
   const zoomed = view.zoom > 1.001;
+  const markers = points.map((point) => {
+    if (!point) return null;
+    const anchor = markerAnchor(boxes, point);
+    return { above: anchor.above, place: markerPlacement(anchor, view, boxForPoint(boxes, point) ?? undefined) };
+  });
+  /** 点过的编号里有几个人整个在画面外：说一声，不然像是编号丢了。 */
+  const outOfView = markers.filter((marker) => marker !== null && marker.place === null).length;
   return (
     <View style={styles.frameBlock}>
       <View
@@ -312,15 +325,14 @@ export function AnchorFrame({ imageUri, imageSize, boxes, points, onPoint, onMis
               }]}
             />
           ))}
-          {points.map((point, index) => {
-            if (!point) return null;
-            const anchor = markerAnchor(boxes, point);
-            const place = markerPlacement(anchor, view);
+          {markers.map((marker, index) => {
+            if (!marker?.place) return null;
+            const { above, place } = marker;
             return (
               <View
                 key={`point-${index}`}
                 pointerEvents="none"
-                style={[styles.marker, anchor.above && (place.inside ? styles.markerInside : styles.markerAbove),
+                style={[styles.marker, above && (place.inside ? styles.markerInside : styles.markerAbove),
                   { left: `${place.x * 100}%`, top: `${place.y * 100}%` }]}
               >
                 <Text numberOfLines={1} style={styles.markerText}>{index + 1}</Text>
@@ -353,7 +365,8 @@ export function AnchorFrame({ imageUri, imageSize, boxes, points, onPoint, onMis
             </Pressable>
           ) : null}
           <Text style={styles.zoomHint}>
-            {zoomed ? tx("已放大 {0} 倍 · 双指缩放，单指拖动画面", view.zoom.toFixed(1)) : tx("双指可放大画面")}
+            {zoomed && outOfView > 0 ? tx("已放大 {0} 倍 · {1} 个编号在画面外，单指拖动看", view.zoom.toFixed(1), outOfView)
+              : zoomed ? tx("已放大 {0} 倍 · 双指缩放，单指拖动画面", view.zoom.toFixed(1)) : tx("双指可放大画面")}
           </Text>
         </View>
       ) : null}
@@ -422,6 +435,10 @@ export interface AnchorNamingPanelProps {
   onChangePeople?: () => void;
   /** 第 3 次起这一页点完后，就用已点的几次开始推断。 */
   onFinishEarly?: () => void;
+  /** 这个作品开着镜像看（检查页、跟视频看都翻过来了）。点名的画面不翻，要说一声，免得左右认反。 */
+  viewMirrored?: boolean;
+  /** 开始、结束划镜子线：外层把底部固定的「取消点名 / 下一个时刻」收起来、放回去。 */
+  onDrawingMirror?: (drawing: boolean) => void;
 }
 
 /**
@@ -484,7 +501,7 @@ function NamingActions({ naming, onConfirm, onCancel, pinned }: Pick<AnchorNamin
       accessibilityHint={canConfirm ? undefined : blocked ?? undefined} accessibilityState={{ disabled: !canConfirm }}
       disabled={!canConfirm} onPress={onConfirm}
       style={({ pressed }) => [styles.primaryButton, pinned && styles.pinnedPrimary, !canConfirm && styles.primaryButtonOff, pressed && canConfirm && styles.primaryButtonPressed]}>
-      <Text numberOfLines={1} style={[styles.primaryButtonText, !canConfirm && styles.primaryButtonTextOff]}>
+      <Text numberOfLines={2} style={[styles.primaryButtonText, !canConfirm && styles.primaryButtonTextOff]}>
         {!canConfirm && blocked ? blocked : last ? tx("开始推断编号") : tx("下一个时刻")}
       </Text>
     </Pressable>
@@ -496,11 +513,18 @@ function NamingActions({ naming, onConfirm, onCancel, pinned }: Pick<AnchorNamin
     </Pressable>
   );
   // 固定在底部时排成一行（取消在左、主按钮在右），少占一行高度；在面板里时照旧上下排。
-  return pinned ? <View style={styles.pinnedActions}>{cancel}{confirm}</View> : <>{confirm}{cancel}</>;
+  return pinned ? <View style={styles.pinnedBar}><View style={styles.pinnedActions}>{cancel}{confirm}</View></View> : <>{confirm}{cancel}</>;
 }
 
-export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onUndo, onSkip, onChangeAnchor, onClear, onConfirm, onCancel, onFrameGestureActive, actionsPinned, expectedPeople, onChangePeople, onFinishEarly, mirror }: AnchorNamingPanelProps) {
-  const [editingMirror, setEditingMirror] = useState(false);
+/** 先收起来、但还占着地方的一块：看不见、点不到、读屏也不念。 */
+function setAside(on: boolean) {
+  return on ? { pointerEvents: "none" as const, "aria-hidden": true, accessibilityElementsHidden: true,
+    importantForAccessibility: "no-hide-descendants" as const } : {};
+}
+
+export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onUndo, onSkip, onChangeAnchor, onClear, onConfirm, onCancel, onFrameGestureActive, actionsPinned, expectedPeople, onChangePeople, onFinishEarly, mirror, viewMirrored, onDrawingMirror }: AnchorNamingPanelProps) {
+  const [editingMirror, setEditing] = useState(false);
+  const setEditingMirror = (editing: boolean) => { setEditing(editing); onDrawingMirror?.(editing); };
   const [mirrorNote, setMirrorNote] = useState<string | null>(null);
   // 点到镜子侧的灰框：点不到，说一声（不然像是点了没反应）。
   const placePoint = (point: NativePosePoint) => {
@@ -531,8 +555,13 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
   const frameMaxHeight = namingFrameMaxHeight(windowWidth, windowHeight);
   const frameWidth = frameMaxHeight === undefined ? undefined
     : Math.round(frameMaxHeight * (naming.imageSize.width > 0 && naming.imageSize.height > 0 ? naming.imageSize.width / naming.imageSize.height : 16 / 9));
+  // 划镜子线时只留和这条线有关的话和按钮：以前底部还有「取消点名」「撤销上一人」「看不见」，一屏两个「取消」
+  //（盲审第九轮 4.30）。收起来的几块照旧占着地方，画面在手指下面不动，页面也不会因为变短自己滚一下。
+  const drawing = editingMirror && Boolean(mirror);
+  const aside = setAside(drawing);
   return (
     <View style={styles.container}>
+      <View {...aside} style={[styles.container, drawing && styles.setAside]}>
       <View style={styles.titleRow}>
         <Text style={[styles.title, styles.titleText]}>{naming.repair
           ? tx("补点这一刻的舞者（{0}）", formatTime(naming.time))
@@ -583,11 +612,14 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
       {naming.hints.map((hint) => (
         <Text key={hint} style={styles.hint}>{tx("提示：")}{hint}</Text>
       ))}
+      {/* 点名的画面一律不翻：点到哪就记哪。检查页已经翻过来了，从那边过来补点名时左右是反的（盲审第九轮 3.7）。 */}
+      {viewMirrored ? <Text testID="naming-not-mirrored" style={styles.text}>{tx("这张画面没有镜像，左右和原视频一样。")}</Text> : null}
+      </View>
       {/* 画面和它下面的状态、出错说明、撤销。宽而矮的窗口（横屏 iPad）上画面限了高，右边空出来的地方放这几样，
           「点在了同一个人身上」就在画面旁边，不在屏幕外（盲审第四轮 4.6）。放不下时自己折到画面下面。 */}
       <View style={[styles.pictureArea, frameWidth !== undefined && styles.pictureAreaWide]}>
         <View style={frameWidth !== undefined ? { width: frameWidth, maxWidth: "100%" } : undefined}>
-          {editingMirror && mirror ? (
+          {drawing && mirror ? (
             <MirrorLineEditor
               imageUri={naming.imageUri}
               imageSize={naming.imageSize}
@@ -614,7 +646,7 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
             />
           )}
         </View>
-        <View testID="naming-under-picture" style={[styles.underPicture, frameWidth !== undefined && styles.besidePicture]}>
+        <View testID="naming-under-picture" {...aside} style={[styles.underPicture, frameWidth !== undefined && styles.besidePicture, drawing && styles.setAside]}>
           <Text accessibilityLiveRegion="polite" style={styles.status}>
             {/* 有要重点的编号时不说「都点好了」：以前这句下面紧跟着两行「点在了同一个人身上」，按钮又是灰的（盲审第四轮 1.2）。 */}
             {tx("已标")} {done}/{naming.expectedPeople} · {complete
@@ -636,16 +668,16 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
           <View style={styles.row}>
             <Pressable accessibilityRole="button" accessibilityLabel={tx("撤销上一位舞者")}
               accessibilityState={{ disabled: !canUndo }} disabled={!canUndo} onPress={onUndo}
-              style={[styles.secondaryButton, !canUndo && styles.disabled]}>
+              style={[styles.secondaryButton, styles.halfButton, !canUndo && styles.disabled]}>
               <Text style={styles.secondaryButtonText}>{tx("撤销上一人")}</Text>
             </Pressable>
             <Pressable accessibilityRole="button" accessibilityLabel={picking ? tx("{0} 号这个时刻看不见", nextNumber) : tx("先选编号再标看不见")}
               accessibilityState={{ disabled: !picking }} disabled={!picking} onPress={onSkip}
-              style={[styles.secondaryButton, !picking && styles.disabled]}>
+              style={[styles.secondaryButton, styles.halfButton, !picking && styles.disabled]}>
               <Text style={styles.secondaryButtonText}>{picking ? `${nextNumber} ${tx("号看不见")}` : tx("先选编号再标看不见")}</Text>
             </Pressable>
           </View>
-          {mirror && !editingMirror ? (
+          {mirror ? (
             <View style={styles.mirrorRow}>
               <Pressable accessibilityRole="button" accessibilityLabel={mirror.line ? tx("改镜子线") : tx("标镜子")}
                 onPress={() => { setMirrorNote(null); setEditingMirror(true); }} style={styles.secondaryButton}>
@@ -664,6 +696,7 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
           ) : null}
         </View>
       </View>
+      {(naming.autoNumbered && onClear) || onChangeAnchor ? <View {...aside} style={[styles.container, drawing && styles.setAside]}>
       {naming.autoNumbered && onClear ? (
         <Pressable accessibilityRole="button" accessibilityLabel={tx("清空编号，自己点")} onPress={onClear} style={styles.secondaryButton}>
           <Text style={styles.secondaryButtonText}>{tx("清空编号，自己点")}</Text>
@@ -676,7 +709,8 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
           <Text style={styles.secondaryButtonText}>{tx("有人被挡住或不在画面里？换一个时刻")}</Text>
         </Pressable>
       ) : null}
-      {actionsPinned ? null : <NamingActions naming={naming} onConfirm={onConfirm} onCancel={onCancel} pinned={false} />}
+      </View> : null}
+      {actionsPinned || drawing ? null : <NamingActions naming={naming} onConfirm={onConfirm} onCancel={onCancel} pinned={false} />}
     </View>
   );
 }
@@ -685,25 +719,33 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
  * 点名页：点名面板放在可滚动的页面里。点名画面在缩放 / 拖动时停住整页滚动，免得两边抢同一根手指。
  * 「下一个时刻 / 开始识别」和「取消」固定在底部不跟着滚：第二、三次点名多了一排对照小图，
  * 以前手机上主按钮在一屏之外，点完人要往下滚才找得到（2026-11-25 走查，用户同意固定）。
+ * 页边距和最大宽度也在这里定：第一次点名和「此处补点名」是同一页，以前由外面各给各的，补点名那边漏了，
+ * 内容全贴着屏幕边（盲审第九轮 4.48）。
  */
-export function AnchorNamingScroll({ style, contentContainerStyle, ...panel }: Omit<AnchorNamingPanelProps, "onFrameGestureActive"> & {
+export function AnchorNamingScroll({ style, ...panel }: Omit<AnchorNamingPanelProps, "onFrameGestureActive" | "onDrawingMirror" | "actionsPinned"> & {
   style?: StyleProp<ViewStyle>;
-  contentContainerStyle?: StyleProp<ViewStyle>;
 }) {
   const [frameGesture, setFrameGesture] = useState(false);
+  const [drawingMirror, setDrawingMirror] = useState(false);
+  const drawing = drawingMirror && Boolean(panel.mirror);
   return (
     <View style={style}>
-      <ScrollView style={styles.pinnedScroll} contentContainerStyle={contentContainerStyle} keyboardShouldPersistTaps="handled"
+      <ScrollView style={styles.pinnedScroll} contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled"
         scrollEnabled={!frameGesture}>
-        <AnchorNamingPanel {...panel} onFrameGestureActive={setFrameGesture} actionsPinned />
+        <AnchorNamingPanel {...panel} onFrameGestureActive={setFrameGesture} onDrawingMirror={setDrawingMirror} actionsPinned />
       </ScrollView>
-      <NamingActions naming={panel.naming} onConfirm={panel.onConfirm} onCancel={panel.onCancel} pinned />
+      <View {...setAside(drawing)} style={drawing && styles.setAside}>
+        <NamingActions naming={panel.naming} onConfirm={panel.onConfirm} onCancel={panel.onCancel} pinned />
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { gap: STUDIO_SPACE.sm },
+  setAside: { opacity: 0 },
+  // 和视频准备页（VideoStep 的 content）一样的边距和最大宽度。
+  page: { width: "100%", maxWidth: 960, alignSelf: "center", gap: STUDIO_SPACE.md, padding: STUDIO_SPACE.md, paddingBottom: STUDIO_SPACE.xl },
   pictureArea: { gap: STUDIO_SPACE.sm },
   pictureAreaWide: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: STUDIO_SPACE.md },
   underPicture: { gap: STUDIO_SPACE.sm },
@@ -712,9 +754,11 @@ const styles = StyleSheet.create({
   mirrorHint: { flexShrink: 1, color: STUDIO_COLORS.warning, fontSize: STUDIO_TYPE.caption, lineHeight: 17 },
   boxMirror: { borderStyle: "dashed", borderColor: "rgba(160,160,160,0.9)" },
   pinnedScroll: { flex: 1 },
+  pinnedBar: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: STUDIO_COLORS.hairline, backgroundColor: STUDIO_COLORS.background },
+  // 和上面的内容左右对齐。
   pinnedActions: {
+    width: "100%", maxWidth: 960, alignSelf: "center",
     flexDirection: "row", gap: STUDIO_SPACE.xs, paddingHorizontal: STUDIO_SPACE.md, paddingTop: STUDIO_SPACE.xs, paddingBottom: STUDIO_SPACE.xs,
-    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: STUDIO_COLORS.hairline, backgroundColor: STUDIO_COLORS.background,
   },
   pinnedCancel: { flex: 1 },
   pinnedPrimary: { flex: 2 },
@@ -827,7 +871,9 @@ const styles = StyleSheet.create({
     borderRadius: STUDIO_RADIUS.control,
     backgroundColor: STUDIO_COLORS.raised,
   },
-  secondaryButtonText: { color: STUDIO_COLORS.text, fontSize: 13, fontWeight: "700" },
+  // 一行两个按钮平分宽度，字长的那个折行，不把整行撑出屏幕（盲审第九轮 4.49）。
+  halfButton: { flexShrink: 1, flexBasis: 0, minWidth: 0 },
+  secondaryButtonText: { color: STUDIO_COLORS.text, fontSize: 13, fontWeight: "700", textAlign: "center" },
   primaryButton: {
     minHeight: 52,
     alignItems: "center",
@@ -835,7 +881,7 @@ const styles = StyleSheet.create({
     borderRadius: STUDIO_RADIUS.control,
     backgroundColor: STUDIO_COLORS.accentFill,
   },
-  primaryButtonText: { color: STUDIO_COLORS.text, fontSize: 15, fontWeight: "800" },
+  primaryButtonText: { color: STUDIO_COLORS.text, fontSize: 15, fontWeight: "800", textAlign: "center" },
   // 不能点时不用整体变透明（字和底一起淡，对比只有 2:1）：换成灰底灰字，字读得清。
   primaryButtonOff: { backgroundColor: STUDIO_COLORS.raised },
   primaryButtonTextOff: { color: STUDIO_COLORS.muted },

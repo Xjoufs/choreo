@@ -40,7 +40,7 @@ interface VideoPlayerProps {
   onNativePause?: () => void;
   /** 镜像看：画面左右翻转（只是显示，不改视频文件，也不影响时间和识别）。 */
   mirrored?: boolean;
-  /** 放大画面的一块（编辑页「对准舞者」，见 videoFocus.ts）；只是显示上的缩放和平移，外层负责裁掉出界的部分。 */
+  /** 放大画面的一块（编辑页「对准舞者」，见 videoFocus.ts）；只是显示上的缩放和平移，外层负责裁掉出界的部分。镜像时按翻过来以后的画面给。 */
   zoom?: { scale: number; translateX: number; translateY: number } | null;
 }
 
@@ -205,17 +205,19 @@ export default function VideoPlayer({
     );
   }
 
-  // 缩放放在外面这层普通 View 上（一直存在，开关缩放时播放器不重建）：原生上父视图的变换会带着视频图层一起动，
-  // 网页上 expo-video 把样式原样交给 <video>，数组形式的 transform 会被丢掉，所以不能直接写在 VideoView 上。
+  // 缩放和镜像都放在外面这层普通 View 上（一直存在，开关时播放器不重建）：原生上父视图的变换会带着视频图层一起动，
+  // 网页上 expo-video 把样式原样交给 <video>，数组形式的 transform 会被丢掉，所以不能直接写在 VideoView 上
+  //（镜像以前写在那上面，网页上只有编号翻、画面不翻，盲审第九轮 3.7）。
+  // 翻转写在最后 = 最先作用在画面上，平移和缩放按翻过来以后的画面算。
+  const transform = [
+    ...(zoom ? [{ translateX: zoom.translateX }, { translateY: zoom.translateY }, { scale: zoom.scale }] : []),
+    ...(mirrored ? [{ scaleX: -1 }] : []),
+  ];
   return (
-    <View
-      style={zoom
-        ? [styles.zoomLayer, { transform: [{ translateX: zoom.translateX }, { translateY: zoom.translateY }, { scale: zoom.scale }] }]
-        : styles.zoomLayer}
-    >
+    <View style={transform.length > 0 ? [styles.zoomLayer, { transform }] : styles.zoomLayer}>
       <VideoView
         player={player}
-        style={mirrored ? [styles.video, styles.mirrored] : styles.video}
+        style={styles.video}
         contentFit="contain"
         nativeControls={false}
         playsInline
@@ -239,5 +241,4 @@ const styles = StyleSheet.create({
     minHeight: 0,
     backgroundColor: "#000000",
   },
-  mirrored: { transform: [{ scaleX: -1 }] },
 });

@@ -60,7 +60,8 @@ interface VideoPanelProps {
   /** 同步播放页自己画播放控制：不显示这里的控制栏。默认显示。 */
   hideControls?: boolean;
   /**
-   * 镜像看：翻转视频画面，画面上的编号跟着换到翻过来的位置（字不翻）。校准点不跟着翻，标地面时不翻画面。默认不翻。
+   * 镜像看：翻转视频画面，画面上的编号、标好的地面四角和「对准舞者」放大的那一块都跟着换到翻过来的位置（字不翻）。
+   * 标地面（calibrationMode）时一律不翻：点到哪就记哪。默认不翻。
    */
   mirrored?: boolean;
   /**
@@ -312,6 +313,9 @@ export default function VideoPanel({
     }
   }, []);
 
+  // 标地面时画面不翻，叠在上面的东西也一律照原样。
+  const flipped = mirrored && !calibrationMode;
+
   // 对准舞者：只在暂停时放大。播放中每 0.1 秒换一次位置会晃，而且人会走出这一块。
   const focusFrames = dancerFocus?.enabled && !editor.isPlaying && !calibrationMode && reviewLabels.length === 0
     ? dancerFocus.frames : null;
@@ -320,12 +324,12 @@ export default function VideoPanel({
     () => focusFrames ? dancerFocusRegion(focusFrames, editor.currentTime, focusSampleFps) : null,
     [focusFrames, editor.currentTime, focusSampleFps],
   );
-  const videoZoom = useMemo(
-    () => videoInfo?.width && videoInfo?.height
-      ? focusTransform(containerSize, { width: videoInfo.width, height: videoInfo.height }, focusRegion)
-      : null,
-    [containerSize, focusRegion, videoInfo?.width, videoInfo?.height],
-  );
+  const videoZoom = useMemo(() => {
+    if (!videoInfo?.width || !videoInfo?.height) return null;
+    // 画面翻过来以后，人站在另一边：放大的也是另一边。
+    const region = flipped && focusRegion ? { ...focusRegion, x: 1 - focusRegion.x - focusRegion.width } : focusRegion;
+    return focusTransform(containerSize, { width: videoInfo.width, height: videoInfo.height }, region);
+  }, [containerSize, flipped, focusRegion, videoInfo?.width, videoInfo?.height]);
 
   const videoRect = useMemo(() => {
     const vw = videoInfo?.width;
@@ -341,8 +345,8 @@ export default function VideoPanel({
 
   // 画面左右翻过来时，编号也贴到翻过来的位置上（字不翻）。
   const shownLabels = useMemo(
-    () => mirrored ? reviewLabels.map((label) => ({ ...label, normalizedX: 1 - label.normalizedX })) : reviewLabels,
-    [mirrored, reviewLabels],
+    () => flipped ? reviewLabels.map((label) => ({ ...label, normalizedX: 1 - label.normalizedX })) : reviewLabels,
+    [flipped, reviewLabels],
   );
 
   const handleCalibrationPress = useCallback(
@@ -466,7 +470,7 @@ export default function VideoPanel({
           onPlaybackStateChange={handlePlaybackStateChange}
           onDurationChange={handleDurationChange}
           onNativePause={handleNativePause}
-          mirrored={mirrored && !calibrationMode}
+          mirrored={flipped}
           zoom={videoZoom}
         />
 
@@ -502,7 +506,7 @@ export default function VideoPanel({
           <View testID="video-marked-floor" pointerEvents="none" style={styles.markedFloor}>
             {markedFloor.corners.map((corner, index) => {
               const at = (point: StagePoint) => ({
-                x: videoRect.offsetX + (point.x / markedFloor.sourceSize.width) * videoRect.renderedW,
+                x: videoRect.offsetX + (flipped ? 1 - point.x / markedFloor.sourceSize.width : point.x / markedFloor.sourceSize.width) * videoRect.renderedW,
                 y: videoRect.offsetY + (point.y / markedFloor.sourceSize.height) * videoRect.renderedH,
               });
               const from = at(corner);

@@ -400,6 +400,11 @@ function untouchedSince(started: ChoreographyState, now: ChoreographyState): boo
     now.analysisPreview === started.analysisPreview;
 }
 
+/** 眼前看的是哪一份。看着「新识别的」时不给「现在的」那份上的撤销，反过来也一样：撤掉的东西不在眼前（盲审第九轮 4.2）。 */
+function viewedSource(state: { reviewSource: ChoreographyState["reviewSource"] }): "preview" | "current" {
+  return state.reviewSource === "preview" ? "preview" : "current";
+}
+
 /** 这一步对调 / 补点名还能不能撤：之后作品又被改过（存此刻、确认、编辑），或结果已经换掉，就不能了。 */
 function swapUndoStillApplies(
   last: { source: "preview" | "current"; after: AutoFormationAnalysisRun; past?: number } | undefined,
@@ -1541,7 +1546,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   const undoSwap = useCallback(() => {
     const last = swapUndoRef.current[swapUndoRef.current.length - 1];
     const current = latestState.current;
-    if (!last) return false;
+    if (!last || last.source !== viewedSource(current)) return false;
     swapUndoRef.current = swapUndoRef.current.slice(0, -1);
     setSwapUndoCount(swapUndoRef.current.length);
     if (!swapUndoStillApplies(last, current)) return false;
@@ -1798,6 +1803,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   const mirrorSuggestion = useMemo(()=> rawMirrorData && roster ? suggestMirrorSide(rawMirrorData,roster) : null,[rawMirrorData,roster]);
   const mirrorTypicalCount = useMemo(()=> rawMirrorData && mirrorExclusion ? computeTypicalDetectedCount(filterMirrorDetections(rawMirrorData,mirrorExclusion)) : null,[rawMirrorData,mirrorExclusion]);
   runRef.current = runInternal;
+  const lastUndo = swapUndoRef.current[swapUndoRef.current.length - 1];
   return { mirrorSuggestion, mirrorTypicalCount, mirrorExclusion, setMirrorExclusion, maxNamings:maxNamingsFor(roster), status, error, engineLabel, run, apply, replacedCount, bringBackReplaced, retry, cancel,
     placeNaming, undoNaming, confirmNamings, finishNamingsEarly, addNamingAt, repairing: busy !== null, busyText, rerecognising: busy?.rerecognising === true,
     canAddNaming: (() => {
@@ -1811,5 +1817,5 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     swapDancersFrom,
     lastSwap,
     swapDancersInFormation,
-    undoSwap, canUndoSwap: busyText === null && swapUndoCount > 0 && swapUndoStillApplies(swapUndoRef.current[swapUndoRef.current.length - 1], choreo) };
+    undoSwap, canUndoSwap: busyText === null && swapUndoCount > 0 && lastUndo?.source === viewedSource(choreo) && swapUndoStillApplies(lastUndo, choreo) };
 }

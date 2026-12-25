@@ -29,6 +29,7 @@ import { DEFAULT_COLOUR_CUES, useAutoFormationAnalysis, type AnalysisStage } fro
 import { DEFAULT_TRACKING_MODE, type TrackingMode } from "../cv/identity";
 import { MAX_EXPECTED_PEOPLE } from "../cv/stableDancerSlots";
 import { leaveQuestion, useLeaveGuard } from "../hooks/useLeaveGuard";
+import { useMirrorView } from "../hooks/useMirrorView";
 import { useProjectFileActions } from "../hooks/useProjectFileActions";
 import ProjectChangeDialog from "../components/workflow/ProjectChangeDialog";
 import { useVideoPicker } from "../hooks/useVideoPicker";
@@ -328,6 +329,7 @@ export default function GuidedProjectEditor() {
       (sheetFloor && canCalibrateFromSheet),
   });
   const repairNaming = analysis.anchorNaming?.repair ? analysis.anchorNaming : null;
+  const [viewMirrored] = useMirrorView(choreo.projectId);
 
   const titleEdit = useProjectTitleEdit();
 
@@ -676,6 +678,21 @@ export default function GuidedProjectEditor() {
     openFormation(plan.formation.formationId);
   };
 
+  /**
+   * 视频页的「我自己摆队形」：作品里已经有队形时只打开改队形页，停在视频此刻所在（或离得最近）的那个，什么都不加。
+   * 以前照样新建：视频停在一个队形里就塞进一个半秒的队形，还不说（盲审第九轮 4.9）。要加，改队形页里有「添加」。
+   */
+  const arrangeByHand = () => {
+    const time = editorState.current.currentTime;
+    const away = (block: { start: number; end: number }) => Math.max(block.start - time, time - block.end, 0);
+    const [nearest] = buildFormationTimeline(choreo.choreography.formations, choreo.autoAnalysis?.segments,
+      choreo.videoInfo?.duration ?? choreo.videoMetadata?.duration).sort((a, b) => away(a) - away(b));
+    if (!nearest) { createManualFormation(); return; }
+    analysis.cancel();
+    setIsPreparingVideo(false);
+    openFormation(nearest.formationId);
+  };
+
   // 问完再去的那几件事，照回答那一刻的作品做，不照点下去那一刻的：中间可能刚好重新认完人。
   const reviewPage = useRef({ editFormation, openFormation, createManualFormation });
   reviewPage.current = { editFormation, openFormation, createManualFormation };
@@ -833,7 +850,8 @@ export default function GuidedProjectEditor() {
           tracking={tracking}
           onChangeTracking={setTracking}
           onReviewFormations={hasResult ? () => setIsPreparingVideo(false) : undefined}
-          onCreateManually={() => createManualFormation()}
+          onCreateManually={arrangeByHand}
+          viewMirrored={viewMirrored}
           onRelinkVideo={() => void relinkVideo()}
           onToggleCalibration={() => {
             setInputError(null);
@@ -872,6 +890,7 @@ export default function GuidedProjectEditor() {
       {phase === "review" && repairNaming ? (
         <AnchorNamingScroll
           style={styles.repairNaming}
+          viewMirrored={viewMirrored}
           naming={repairNaming}
           onPoint={analysis.placeNaming}
           onUndo={analysis.undoNaming}

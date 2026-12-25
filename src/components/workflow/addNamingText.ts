@@ -23,3 +23,24 @@ export function describeAddNaming(requested: number, outcome: AddNamingOutcome, 
   }
 }
 
+/**
+ * 同一件事的短句：手机上写在队形图上面，那里只有一行，整句会变成「…」（盲审第九轮 3.29）。
+ * extra：短句里没说、又该知道的事，另写在队形图下面，不重复短句。
+ */
+export function briefAddNaming(requested: number, outcome: AddNamingOutcome, maxNamings = 8): { brief?: string; extra?: string } {
+  switch (outcome.kind) {
+    case "done": return {
+      brief: tx("已按补点重新认人"),
+      extra: ((outcome.moved ? tx("{0} 有人挡住，已挪到 {1}。", formatTime(requested), formatTime(outcome.time)) : "") +
+        (outcome.keptManual > 0 ? tx("手动改过或已确认的 {0} 个队形编号有变，已标待确认。", outcome.keptManual) : "")).trim(),
+    };
+    case "no-moment": return { brief: tx("前后 3 秒都有人挡住，挪一点再补") };
+    case "video-over": return { brief: tx("视频已放完，先拖回去再补") };
+    case "stale": return { brief: tx("队形中途改过，补点没生效，请再补一次") };
+    case "limit": return { brief: tx("点名已满 {0} 次，还能用对调", maxNamings) };
+    case "no-cache": return { brief: tx("要先重新识别视频，才能补点名") };
+    case "unavailable": return { brief: tx("这个结果不能补点名，可以用对调") };
+    case "busy":
+    case "cancelled": return {};
+  }
+}

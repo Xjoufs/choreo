@@ -98,3 +98,18 @@ test("a native stop that lasts reports a pause; a brief stall does not", async (
   assert.deepEqual(pauses, [true]);
   h.unmount();
 });
+
+// 盲审第九轮 3.7：镜像以前写在 <video> 自己身上，网页上 expo-video 把那种样式丢掉，编号翻了、画面没翻。
+test("mirrored, the picture is flipped on the layer that also zooms it, and the flip happens before the zoom", () => {
+  const h = harness();
+  const flat = (style) => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
+  const plain = h.render();
+  assert.equal(flat(plain.props.style).transform, undefined);
+  const layer = h.render({ mirrored: true });
+  assert.deepEqual(flat(layer.props.style).transform, [{ scaleX: -1 }]);
+  assert.equal(layer.props.children.type, "VideoView");
+  assert.equal(flat(layer.props.children.props.style).transform, undefined, "nothing on the video element itself: the web drops it there");
+  const zoom = { scale: 2, translateX: 30, translateY: -10 };
+  assert.deepEqual(flat(h.render({ zoom }).props.style).transform, [{ translateX: 30 }, { translateY: -10 }, { scale: 2 }, { scaleX: -1 }]);
+  assert.deepEqual(flat(h.render({ mirrored: false }).props.style).transform, [{ translateX: 30 }, { translateY: -10 }, { scale: 2 }]);
+});

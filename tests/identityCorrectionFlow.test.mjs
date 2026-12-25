@@ -86,6 +86,32 @@ test("在「现在的」里对调，等着看的新识别结果和选中的队�
   assert.equal(h.state.analysisPreview, waiting);
 });
 
+// 盲审第九轮 4.2：看着「新识别的」时有一个没说明的「撤销」，点了撤掉的是「现在的」那份作品里的换号。
+test("只有眼前这一份上做的对调能在这里撤：看着「新识别的」时不给「现在的」那份的撤销，反过来也一样", async () => {
+  const { h, api } = open((built) => ({ ...adopted(built),
+    analysisPreview: { ...built, processedAt: "2026-12-23T10:00:00Z", applicationStatus: "preview" } }));
+  assert.equal(api().swapDancersFrom(7, 1, 2), true);
+  await idle(api);
+  const swapped = h.state.autoAnalysis;
+  h.dispatch({ type: "SET_REVIEW_SOURCE", payload: "preview" });
+  assert.equal(api().canUndoSwap, false);
+  assert.equal(api().undoSwap(), false);
+  assert.equal(h.state.autoAnalysis, swapped, "the work itself is untouched");
+  // 就在这份预览里做的，照旧能撤。
+  const waiting = h.state.analysisPreview;
+  assert.equal(api().swapDancersFrom(7, 1, 2), true);
+  await idle(api);
+  assert.equal(api().canUndoSwap, true);
+  h.dispatch({ type: "SET_REVIEW_SOURCE", payload: "current" });
+  assert.equal(api().canUndoSwap, false);
+  h.dispatch({ type: "SET_REVIEW_SOURCE", payload: "preview" });
+  assert.equal(api().undoSwap(), true);
+  assert.equal(h.state.analysisPreview, waiting);
+  assert.equal(api().canUndoSwap, false, "what is left to undo was made on the other one");
+  h.dispatch({ type: "SET_REVIEW_SOURCE", payload: "current" });
+  assert.equal(api().canUndoSwap, true, "and it is offered there again");
+});
+
 /** 预览里在走位途中（7 秒）存一刻，再把最后一个队形换成 23 秒的站位。 */
 function withSavedMoments(h, run) {
   const { planMomentSave, withFormationDancers, withMomentInserted } = h.load("src/cv/runCorrections.ts");

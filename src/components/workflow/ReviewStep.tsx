@@ -10,6 +10,7 @@ import { describePlayheadAway } from "../../text/stageMomentText";
 import { dancersInDance, doubtsAmong, identityDoubtEvents, identityDoubts, swapRangeAt } from "../../cv/runCorrections";
 import { describeLastingRing, describeReviewReason, positionDoubtDancerIds } from "./reviewReasonText";
 import { useDancerReference } from "../../hooks/useDancerReference";
+import { useMirrorView } from "../../hooks/useMirrorView";
 import { formationsForView, useProjectViewFlag } from "../../hooks/useProjectViewFlag";
 import { takeReviewAtPlayhead } from "../../state/pendingFormationOpen";
 import { useChoreography } from "../../state/useChoreography";
@@ -30,10 +31,10 @@ import { buildReviewSequence, landingAfterRemoval, type ReviewSequenceItem } fro
 import { buildReviewVideoLabels, type ReviewVideoLabel } from "./reviewVideoOverlay";
 import { tx } from "../../i18n/tx";
 import type { AddNamingOutcome, SwapSettled } from "../../hooks/useAutoFormationAnalysis";
-import { describeAddNaming } from "./addNamingText";
+import { briefAddNaming, describeAddNaming } from "./addNamingText";
 import { describeUnidentified, type UnidentifiedContext } from "./unidentifiedText";
 import { maxNamingsFor } from "../../cv/anchorChoice";
-import { displayFormationName, displayFormationNameIn } from "../../text/displayNames";
+import { displayFormationName, displayFormationNameIn, numberedFormationName } from "../../text/displayNames";
 import { hapticSelect, hapticSuccess } from "../motion/haptics";
 import IconButton from "../ui/IconButton";
 
@@ -125,6 +126,9 @@ const PHONE_STAGE_MIN = 180;
 const PHONE_STAGE_CHROME = 272;
 const PHONE_STAGE_MAX = 280;
 
+/** 队形图那一栏窄于这个宽度时标题用短的写法（英文的长形状名写全要三百多点，还要留出时间和状态）。 */
+const CAPTION_FULL_NAME_WIDTH = 560;
+
 type ReviewLabelSource = Omit<Parameters<typeof buildReviewVideoLabels>[0], "currentTime">;
 
 /**
@@ -138,6 +142,7 @@ function ReviewVideo({
   height,
   highlightIds,
   timelineEnd,
+  mirrored,
 }: {
   labelSource: ReviewLabelSource | null;
   onRelinkVideo: () => void;
@@ -145,6 +150,7 @@ function ReviewVideo({
   highlightIds: number[];
   /** 最后一个队形的结束：队形排到视频之后时，视频放完接着只走队形到这里（下面的队形图跟着时间换）。 */
   timelineEnd: number;
+  mirrored: boolean;
 }) {
   const { state: editor } = useEditor();
   const currentTime = editor.currentTime;
@@ -153,7 +159,7 @@ function ReviewVideo({
       .map((label) => highlightIds.includes(label.dancerId) ? { ...label, highlighted: true } : label),
     [labelSource, currentTime, highlightIds],
   );
-  return <VideoPanel reviewLabels={reviewLabels} reviewFrames={labelSource?.frames} onRelinkVideo={onRelinkVideo} fillHeight={height} hideControls timelineEnd={timelineEnd} playsTail />;
+  return <VideoPanel reviewLabels={reviewLabels} reviewFrames={labelSource?.frames} onRelinkVideo={onRelinkVideo} fillHeight={height} hideControls mirrored={mirrored} timelineEnd={timelineEnd} playsTail />;
 }
 
 /** 刚点过「正确」的那一次：标题下面留一句「已确认 · 撤销」用。 */
@@ -171,6 +177,25 @@ interface JustConfirmed {
 const CONFIRM_SETTLE_MS = 400;
 /** 「播完了，停在这儿」那句话：视频离停下的那一刻不到这么远时才说。 */
 const HELD_NOTE_REACH_SECONDS = 0.3;
+
+/**
+ * 视频此刻的情形有没有话要说：held = 播到待确认队形的末尾自己停下了，note = 视频不在画着的那个队形上。
+ * 标题下面那一行和改错条都用它：做完一件事的那句话什么时候让位，两处算出来要一样，不然会一处都不写或者写两份。
+ */
+interface PlayheadSituation { timeline: TimelineBlock[]; canSnapshot: boolean; heldAt: number | null; shownId?: string }
+interface PlayheadNow { currentTime: number; isPlaying: boolean }
+function playheadSays({ timeline, canSnapshot, heldAt, shownId }: PlayheadSituation, now: PlayheadNow): { held: boolean; note: string | null } {
+  // 下面画的是页面选中的那个队形：提示里的「下面是队形几」照它写，不自己另算。
+  const shown = timeline.find((block) => block.formationId === shownId)?.index ?? null;
+  return {
+    held: heldAt !== null && !now.isPlaying && Math.abs(now.currentTime - heldAt) < HELD_NOTE_REACH_SECONDS,
+    note: describePlayheadAway(stageAtTime(timeline, now.currentTime), canSnapshot, shown),
+  };
+}
+/** 说的是在 at 那一刻做完的事：之后视频又动过、而且眼下有别的话要说，就让位。 */
+function givesWay(at: number | undefined, now: PlayheadNow, says: { held: boolean; note: string | null }): boolean {
+  return at !== undefined && Math.abs(now.currentTime - at) > HELD_NOTE_REACH_SECONDS && (says.held || says.note !== null);
+}
 
 /**
  * 标题下面固定的一行（一直占着这一行的高度，出现和消失都不推动舞台），单独订阅播放位置：
@@ -193,12 +218,9 @@ function PlayheadNote({ timeline, canSnapshot = false, confirmed = null, onUndoC
   say?: { text: string; undone?: boolean; onUndo?: () => void; onExtend?: () => void; at?: number } | null;
 }) {
   const { state: editor } = useEditor();
-  const held = heldAt !== null && !editor.isPlaying && Math.abs(editor.currentTime - heldAt) < HELD_NOTE_REACH_SECONDS;
-  // 下面画的是页面选中的那个队形：提示里的「下面是队形几」照它写，不自己另算。
-  const shown = timeline.find((block) => block.formationId === shownId)?.index ?? null;
-  const note = describePlayheadAway(stageAtTime(timeline, editor.currentTime), canSnapshot, shown);
-  const movedOn = say?.at !== undefined && Math.abs(editor.currentTime - say.at) > HELD_NOTE_REACH_SECONDS;
-  if (say && !(movedOn && (held || note))) {
+  const says = playheadSays({ timeline, canSnapshot, heldAt, shownId }, editor);
+  const { held, note } = says;
+  if (say && !givesWay(say.at, editor, says)) {
     return (
       <View testID="review-say-note" style={styles.confirmedNote} accessibilityLiveRegion="polite">
         <Text numberOfLines={1} style={styles.confirmedText}>{say.text}</Text>
@@ -333,6 +355,9 @@ export default function ReviewStep({
     : state.choreography.formations;
   // 「标准队形 | 原始站位」：和同步播放页共用同一个按项目记住的偏好（设计稿第四节）。
   const [rawPreference, setRawView] = useProjectViewFlag("raw", state.projectId);
+  // 在「跟视频看 / 一览」里开了镜像，这一页的视频和舞台也跟着翻（盲审第九轮 3.7：两页左右相反）。只翻显示：
+  // 确认、对调、存此刻用的都是没翻过的那一份。
+  const [mirrored] = useMirrorView(state.projectId);
   const hasRaw = storedFormations.some((formation) => Boolean(formation.rawDancers));
   const rawView = rawPreference && hasRaw;
   const formations = useMemo(() => formationsForView(storedFormations, rawView), [storedFormations, rawView]);
@@ -652,6 +677,9 @@ export default function ReviewStep({
 
   const handleAreaLayout = (event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
+    // 「此处补点名」盖在上面时这一页先藏起来，量到的是 0：不算。以前照 0 重排，手机上改错条整个重建，
+    // 补完回来「已按补点重新认人」那句没了，只剩一个不知道撤什么的「撤销」（第九轮网页预览里看到的）。
+    if (!(width > 0) || !(height > 0)) return;
     setArea((current) => current.width === width && current.height === height ? current : { width, height });
   };
   const videoAspect = state.videoInfo?.width && state.videoInfo?.height
@@ -662,6 +690,7 @@ export default function ReviewStep({
   const mediaWidth = sideBySide
     ? (contentWidth - STUDIO_SPACE.xs) * SPLIT_MEDIA_FLEX / (SPLIT_MEDIA_FLEX + SPLIT_STAGE_FLEX)
     : contentWidth;
+  const stageWidth = sideBySide ? contentWidth - STUDIO_SPACE.xs - mediaWidth : contentWidth;
   // 手工 / 示例项目从来没有视频：不留空的视频框，不提「重新关联」「人物身份」，那些都不是它的事。
   const noVideoProject = isManualProject(state);
   const videoHeight = noVideoProject ? 0 : !hasPlayableVideo && state.videoStatus !== "loading" ? VIDEO_PLACEHOLDER_HEIGHT
@@ -791,6 +820,11 @@ export default function ReviewStep({
     undoneAt.current = Date.now();
     swapDock.current?.undo();
   };
+  const heldAt = heldAtEnd && heldAtEnd.formationId === selectedFormation?.formationId ? heldAtEnd.time : null;
+  const situation: PlayheadSituation = { timeline, canSnapshot, heldAt, shownId: selectedFormation?.formationId };
+  /** 改错条说的这句话，队形图上面是不是正写着。刚换的一句要等改错条告诉这一页（下一拍）才写得上去，也算写着，免得下面闪一下。 */
+  const saidAbove = (text: string, now: PlayheadNow) => besideStage && !busyText && picks.length !== 1 &&
+    (said?.text !== text || !givesWay(said.at, now, playheadSays(situation, now)));
   const say = !besideStage || busyText ? null
     : picks.length === 1 ? { text: tx("{0} 号和谁对调？再点一个人", picks[0]) }
     : said ? { text: said.text, at: said.at, undone: said.undone, onUndo: (said.canUndo || said.undone) && canUndoSwap ? undoOnce : undefined,
@@ -926,12 +960,13 @@ export default function ReviewStep({
       onAddNaming={onAddNamingAt ? async (time) => {
         const outcome = await onAddNamingAt(time);
         const text = describeAddNaming(time, outcome, maxNamings);
-        return text ? { text, done: outcome.kind === "done" } : null;
+        return text ? { text, ...briefAddNaming(time, outcome, maxNamings), done: outcome.kind === "done" } : null;
       } : undefined}
       beside={beside}
       besideHeight={beside ? phoneStageSide : undefined}
       dock={beside ? swapDock : undefined}
       onSay={(line) => setSaid(line && { ...line, at: editorNow.current.currentTime })}
+      saidAbove={saidAbove}
     />
   ) : null;
   // 标准队形 / 原始站位。手机上排在队形图下面（少用，不占视频和队形图之间的地方）；其余排法在标题行下面独立一行。
@@ -957,8 +992,31 @@ export default function ReviewStep({
       highlightIds={pickedIds}
       onPressUnidentified={pressUnidentified}
       hideArrows={phone}
+      mirrored={mirrored}
     />
   );
+  // 图例不和队形名抢一行：以前夹在名字和时间中间，横着的 iPad 上每个待确认的队形名都只剩「…」（盲审第九轮 1.10 / 4.14）。
+  const legend = selectedHasRing ? <Text numberOfLines={1} style={styles.captionLegend}>{tx("橙色虚线圈＝位置没把握")}</Text> : null;
+  const captionTime = (
+    // 一个队形是从几秒到几秒的一段（Winter 2026-12-25），各页都这么写；以前这里只写代表画面的那一刻。
+    <Text testID="review-caption-time" style={styles.captionTime}>
+      {selectedBlock ? formatTimeRange(selectedBlock.start, selectedBlock.end) : formatTime(selectedItem?.time ?? 0)}
+    </Text>
+  );
+  const captionState = noVideoProject || !selectedFormation ? null : (
+    <View style={[styles.statePill, isPending(selectedFormation) ? styles.statePending : styles.stateDone]}>
+      <Text style={isPending(selectedFormation) ? styles.statePendingText : styles.stateDoneText}>
+        {/* 队形本身确认过、只差走到它的那段过渡时写明白，不和下面那句「队形已确认」打架（盲审第三轮 3.12）。 */}
+        {selectedFormation.needsReview === true ? tx("待确认") : isPending(selectedFormation) ? tx("过渡待确认") : tx("已确认")}
+      </Text>
+    </View>
+  );
+  const captionName = selectedFormation ? (
+    <Text testID="review-caption-name" numberOfLines={2} style={phone ? styles.captionNamePhone : styles.captionName}>
+      {selectedIndex + 1}/{sequence.length} · {phone || (stageWidth > 0 && stageWidth < CAPTION_FULL_NAME_WIDTH)
+        ? captionShortName(selectedFormation.name, selectedIndex + 1) : displayFormationName(selectedFormation.name, selectedIndex + 1)}
+    </Text>
+  ) : null;
   const body = (
       <View style={[styles.column, sideBySide && styles.columnWide, tight && styles.columnTight]}>
         {phone ? (
@@ -1008,6 +1066,7 @@ export default function ReviewStep({
             onRelinkVideo={onRelinkVideo}
             height={videoHeight}
             highlightIds={pickedIds}
+            mirrored={mirrored}
             timelineEnd={duration}
           />
         </View>}
@@ -1053,33 +1112,17 @@ export default function ReviewStep({
                 <IconButton icon="chevron-left" variant="raised" accessibilityLabel={tx("上一个队形或过渡")}
                   disabled={selectedIndex <= 0} onPress={() => stepFormation(-1)} />
               ) : null}
-              <Text numberOfLines={1} style={styles.captionName}>
-                {selectedIndex + 1}/{sequence.length} · {displayFormationName(selectedFormation.name, selectedIndex + 1)}
-              </Text>
-              {!phone && selectedHasRing ? (
-                <Text numberOfLines={1} style={styles.captionLegend}>{tx("橙色虚线圈＝位置没把握")}</Text>
-              ) : null}
-              {/* 一个队形是从几秒到几秒的一段（Winter 2026-12-25），各页都这么写；以前这里只写代表画面的那一刻。 */}
-              <Text testID="review-caption-time" style={styles.captionTime}>
-                {selectedBlock ? formatTimeRange(selectedBlock.start, selectedBlock.end) : formatTime(selectedItem?.time ?? 0)}
-              </Text>
-              {noVideoProject ? null : <View style={[styles.statePill, isPending(selectedFormation) ? styles.statePending : styles.stateDone]}>
-                <Text style={isPending(selectedFormation) ? styles.statePendingText : styles.stateDoneText}>
-                  {/* 队形本身确认过、只差走到它的那段过渡时写明白，不和下面那句「队形已确认」打架（盲审第三轮 3.12）。 */}
-                  {selectedFormation.needsReview === true ? tx("待确认") : isPending(selectedFormation) ? tx("过渡待确认") : tx("已确认")}
-                </Text>
-              </View>}
+              {/* 手机上名字自己占一行，时间和状态在它下面：两行加起来仍在箭头按钮的高度以内，队形图不往下挪。 */}
+              {phone ? (
+                <View style={styles.captionStack}>{captionName}<View style={styles.captionMeta}>{captionTime}{captionState}</View></View>
+              ) : <>{captionName}{captionTime}{captionState}</>}
               {phone ? (
                 <IconButton icon="chevron-right" variant="raised" accessibilityLabel={tx("下一个队形或过渡")}
                   disabled={selectedIndex >= sequence.length - 1} onPress={() => stepFormation(1)} />
               ) : null}
             </View>
           ) : null}
-          {/* 手机上图例不挤在标题行里（以前把队形名挤成「队形 2 · …」），单独一行。 */}
-          {phone && selectedHasRing ? (
-            <Text numberOfLines={1} style={styles.captionLegend}>{tx("橙色虚线圈＝位置没把握")}</Text>
-          ) : null}
-          {phone ? null : viewSwitch}
+          {phone ? legend : viewSwitch || legend ? <View style={styles.captionTools}>{viewSwitch}{legend}</View> : null}
           {/* 为什么待确认（被挡住、蹲下弯腰）：一行，确认后不再显示（设计稿 R-01、R-02）。 */}
           {/* 有"?"位的卡（cards-snap 设计稿第六节）：这句排在其它待确认原因前面；已确认的卡上"?"也照样能点。 */}
           {selectedFormation && describeUnidentified(selectedFormation, unidentifiedContext, maxNamings) ? (
@@ -1096,9 +1139,7 @@ export default function ReviewStep({
             // 不用确认的队形上带着的圈（点过「正确」的队形圈已经去掉了）：不是待办（不用黄色），是一句说明，圈是什么、要改怎么改。
             <Text testID="review-ring-note" numberOfLines={2} style={styles.ringNote}>{describeLastingRing(selectedFormation.dancers)}</Text>
           ) : null}
-          {hasPlayableVideo && formations.length > 0 ? <PlayheadNote timeline={timeline} canSnapshot={canSnapshot} confirmed={confirmedNote} onUndoConfirm={undoConfirm}
-            shownId={selectedFormation?.formationId} say={say}
-            heldAt={heldAtEnd && heldAtEnd.formationId === selectedFormation?.formationId ? heldAtEnd.time : null} /> : null}
+          {hasPlayableVideo && formations.length > 0 ? <PlayheadNote {...situation} confirmed={confirmedNote} onUndoConfirm={undoConfirm} say={say} /> : null}
           {formations.length > 0 ? (
             besideStage ? correctionBar(stageView)
               : phone ? <View style={{ height: phoneStageSide }}>{stageView}</View> : stageView
@@ -1152,9 +1193,18 @@ function ActionButton({
       onPress={onPress}
     >
       <Feather name={icon} size={16} color={tint} />
-      <Text numberOfLines={1} style={disabled ? styles.actionOffText : confirm ? styles.actionConfirmText : primary ? styles.actionPrimaryText : styles.actionText}>{text}</Text>
+      <Text numberOfLines={2} style={disabled ? styles.actionOffText : confirm ? styles.actionConfirmText : primary ? styles.actionPrimaryText : styles.actionText}>{text}</Text>
     </Pressable>
   );
+}
+
+/**
+ * 窄处的标题：前面已经写了「2/7」，名字里不再写「队形 2」，地方留给形状名（「2/7 · V 字形」）。
+ * 没有形状的「队形 2」和用户起的名字照原样。
+ */
+function captionShortName(name: string, position: number): string {
+  const numbered = numberedFormationName(name, position);
+  return numbered.startsWith(`${position} · `) ? numbered.slice(`${position} · `.length) : numbered;
 }
 
 /** 最下面固定的一排操作：对选中的队形，一下点完。 */
@@ -1362,6 +1412,10 @@ const styles = StyleSheet.create({
   confirmedUndo: { color: STUDIO_COLORS.accentText, fontSize: STUDIO_TYPE.caption, lineHeight: 16, fontWeight: STUDIO_WEIGHT.strong, marginLeft: STUDIO_SPACE.xs },
   sayExtend: { marginLeft: STUDIO_SPACE.sm },
   captionName: { flex: 1, color: STUDIO_COLORS.text, fontSize: 14, fontWeight: "800" },
+  captionNamePhone: { color: STUDIO_COLORS.text, fontSize: 14, lineHeight: 18, fontWeight: "800" },
+  captionStack: { flex: 1, minWidth: 0, gap: 2 },
+  captionMeta: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: STUDIO_SPACE.xs },
+  captionTools: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: STUDIO_SPACE.sm, rowGap: STUDIO_SPACE.xxs },
   captionTime: { color: STUDIO_COLORS.muted, fontSize: 12, fontWeight: "700" },
   reviewReason: { color: STUDIO_COLORS.warning, fontSize: STUDIO_TYPE.caption, lineHeight: 17 },
   ringNote: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, lineHeight: 17 },
@@ -1416,17 +1470,19 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 4,
-    paddingHorizontal: STUDIO_SPACE.xxs,
+    paddingHorizontal: 2,
     borderWidth: 1,
     borderColor: STUDIO_COLORS.accentLine,
     borderRadius: STUDIO_RADIUS.control,
   },
-  actionPrimary: { flexGrow: 1.3, borderColor: STUDIO_COLORS.accentFill, backgroundColor: STUDIO_COLORS.accentFill },
+  // 主按钮的字一个都不能少（盲审第九轮 1.10 / 4.15「过渡正…」）：按最长的一个英文词（Transition、formations）留宽，两个词就折成两行。
+  // 宽度不跟着字变：「正确」和「过渡正确」之间换来换去时，右边的「不对」「编辑」不挪地方。
+  actionPrimary: { flexBasis: 104, paddingHorizontal: 6, borderColor: STUDIO_COLORS.accentFill, backgroundColor: STUDIO_COLORS.accentFill },
   actionConfirm: { borderColor: STUDIO_COLORS.success, backgroundColor: STUDIO_COLORS.success },
   actionOff: { borderColor: STUDIO_COLORS.hairline, backgroundColor: "transparent" },
-  actionConfirmText: { color: STUDIO_COLORS.background, fontSize: 14, fontWeight: "800" },
-  actionOffText: { color: STUDIO_COLORS.muted, fontSize: 14, fontWeight: "800" },
-  actionText: { color: STUDIO_COLORS.accent, fontSize: 13, fontWeight: "800" },
-  actionPrimaryText: { color: STUDIO_COLORS.onAccent, fontSize: 14, fontWeight: "800" },
+  actionConfirmText: { flexShrink: 1, color: STUDIO_COLORS.background, fontSize: 14, lineHeight: 17, fontWeight: "800", textAlign: "center" },
+  actionOffText: { flexShrink: 1, color: STUDIO_COLORS.muted, fontSize: 14, lineHeight: 17, fontWeight: "800", textAlign: "center" },
+  actionText: { flexShrink: 1, color: STUDIO_COLORS.accent, fontSize: 13, lineHeight: 16, fontWeight: "800", textAlign: "center" },
+  actionPrimaryText: { flexShrink: 1, color: STUDIO_COLORS.onAccent, fontSize: 14, lineHeight: 17, fontWeight: "800", textAlign: "center" },
   pressed: { opacity: 0.74 },
 });
