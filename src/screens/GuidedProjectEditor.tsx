@@ -101,7 +101,7 @@ export default function GuidedProjectEditor() {
   const recognitionInFlight = choreo.activeAnalysisRequestId !== null;
   // 右滑返回和左上角返回都要经过保存；分析、点名、停在预检卡时离开会全部作废，先问一句（两处用同一套文字）。
   // 已经被打断（提示卡上）时分析其实已经停了，离开不用再问一遍（审查 C-05）。
-  // 找完人、等填人数时找人的结果只在内存里，离开同样白做：也算进行中（审查 41-1a 建议 3）。复核页补点名不算一次识别，单列。
+  // 停在「几位舞者？」也是这次识别还没做完（离开丢不丢东西另算，见 leavingLoses）。复核页补点名不算一次识别，单列。
   const analysisBusy = recognitionInFlight || Boolean(analysis.anchorNaming);
   /**
    * 找人的结果退出作品以后还在，下次打开能接着填人数（主人 2026-12-25：识别一做完就存项目）。

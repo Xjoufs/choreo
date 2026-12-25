@@ -1160,21 +1160,25 @@ test("a failed change of dancer count after confirming goes back to the number f
   assert.match(renderedText(tree), /没有找到能看清 6 个人的画面/);
 });
 
-// 审查 41-1a 建议 3：找完人、等填人数时离开，找人的结果（只在内存里）就白做了：这一步也算识别进行中。
-// 2026-12-24：「识别进行中」改看作品里记着的请求号（识别 hook 从开始到结束一直留着它，等人数时也在；
-// 真 hook 的这一段见 recognitionStepFlow.test.mjs），不再由页面按「在不在等人数」单独判断。
-test("waiting for the dancer count counts as recognition in progress", () => {
+// 审查 41-1a 建议 3 当时定的是：找完人、等填人数时离开也要先问，因为找人的结果只在内存里，离开就白做了。
+// 2026-12-25 起找人的结果跟着作品存下来（主人：识别一做完就存项目），第一次识别停在这里离开什么都不丢，不再问。
+// 留不住的两种照旧要问：已经有结果的作品重新识别（重开后不读回这一份），和点过编号以后。
+test("waiting for the dancer count asks before leaving only when the people found would be lost", () => {
   const request = { initial: 5, max: 15, submit() {}, cancel() {} };
-  const h = harness({ ...manualProject(), activeAnalysisRequestId: "run-1" }, { analysis: { status: "idle", peopleRequest: request } });
-  const screen = h.load("src/screens/GuidedProjectEditor.tsx").default;
-  h.render(screen);
-  h.render(screen);
-  assert.equal(h.load("src/state/analysisBusy.ts").isAnalysisBusy(), true);
-  const idle = harness(manualProject(), { analysis: { status: "idle", peopleRequest: null } });
-  const idleScreen = idle.load("src/screens/GuidedProjectEditor.tsx").default;
-  idle.render(idleScreen);
-  idle.render(idleScreen);
-  assert.equal(idle.load("src/state/analysisBusy.ts").isAnalysisBusy(), false);
+  const busy = (extra, analysis) => {
+    const h = harness({ ...manualProject(), ...extra }, { analysis: { status: "idle", peopleRequest: null, ...analysis } });
+    const screen = h.load("src/screens/GuidedProjectEditor.tsx").default;
+    h.render(screen);
+    h.render(screen);
+    return h.load("src/state/analysisBusy.ts").isAnalysisBusy();
+  };
+  const running = { activeAnalysisRequestId: "run-1" };
+  const earlier = { engine: "coreml", platform: "ios", model: "m", sampleFps: 2, expectedPeople: 1, processedAt: "2026-12-24T00:00:00Z", applicationStatus: "applied",
+    targetPoints: [], targetCoverage: { totalFrameCount: 1, usableFrameCount: 1 }, frames: [], segments: [], formations: [], formationTransitions: [] };
+  assert.equal(busy(running, { peopleRequest: request, hasDetectionCache: true }), false, "first recognition: the people found are saved with the work");
+  assert.equal(busy({ ...running, autoAnalysis: earlier }, { peopleRequest: request, hasDetectionCache: true }), true, "recognising again: this scan would be lost");
+  assert.equal(busy(running, { status: "running", stage: "identifying", hasDetectionCache: true }), true, "numbers were marked");
+  assert.equal(busy({}, {}), false, "nothing going on");
 });
 
 // 审查 41-1a 建议 4：从人数卡片去标地面再回来（同一次请求收起又露出），改过的人数不能变回默认值；新的一次请求才重填。
