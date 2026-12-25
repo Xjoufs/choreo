@@ -36,6 +36,7 @@
 **模板库**（`formationTemplates.ts`，`MIN_TEMPLATE_PEOPLE`–`MAX_TEMPLATE_PEOPLE` 人，按人数生成）：
 
 - 一排、一列、斜线、V / 倒 V、三角与金字塔、多排（居中交错 / 铺满 / 等排错开）、对齐方阵、菱形、弧 / 倒弧、圆。左右、前后都以舞台中心对称；所有排共用横向步距（`STEP_BY_COUNT`、`FULL_WIDTH`），排距随排数（`ROW_GAP_BY_ROWS`）。
+- **两种 V 照图上看到的叫**（主人 2026-12-25 定）：舞台图下边是观众，尖朝观众的画出来就是一个 V，叫「V 字形」（编号 `inverted-v`）；尖朝后台的叫「倒 V 字形」（编号 `v`）。编号是早先按相反的叫法起的，存在作品里，不改；旧作品里的自动名读档时按形状换成现在的叫法（`withPicturedWedgeName`），用户自己起的名字不动。
 - 小组也出相邻排人数差较大的三排（上限 `MAX_ROW_JUMP`），每多差 1 人加 `ROW_JUMP_PENALTY`；人数超过 `MAX_PEOPLE_ROW_JUMP` 不出：加减人后的排法对不上，只多出散点误吸。
 - 小组的「一宽排 + 两窄排」另出两窄排错开版（`-stagger-l/r`）；前 2 后 2 的梯形出 `rows-2-2-outer` / `-inner`；前 3 后 4 默认就是后排站在前排空当里，不另加。
 - **2-1-2 只有前后错开**：没有对齐版，只有 `rows-2-1-2-outer`（前宽后窄）和 `-inner`（前窄后宽），都叫 `TWO_ONE_TWO_LABEL`（主人要求的名字）。旧编号照常解析、按 outer 画；旧自动名 `LEGACY_TWO_ONE_TWO_LABEL` 存着的不改写，显示时换成新名（`displayFormationName` 只换自动名和副本后缀，用户自己起的名字不动），手动改站位时仍认作自动名（`withShapeOfDancers`）。不带分排先验时，中间那人明显离开前排的前 3 后 2 改判 2-1-2，是有意的（`tests/formationTemplates.test.ts`）。

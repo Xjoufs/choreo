@@ -1,4 +1,5 @@
 import { anonymousIdRegistry } from "../cv/anonymousIds";
+import { withPicturedWedgeName } from "../cv/formationTemplates";
 import { ownRangeOf } from "../cv/formationTimeline";
 import { normalizeVacated } from "../cv/vacatedSpots";
 /** T-019: Project storage service — save, load, export, import (v2 per-project keys + v1 all-or-nothing migration). */
@@ -841,7 +842,7 @@ function keepDancersOnStage(dancers: Formation["dancers"] | undefined): Formatio
 /**
  * 标准队形的两个字段（2026-11-30）：rawDancers（归整前的原始站位）同样收进舞台、丢掉读不出数字的人；
  * 不是数组或清洗后一个人都没有就去掉（视为与 dancers 相同）。templateId 不是非空字符串就去掉（按 shape 推）。
- * 旧项目没有这两个字段，原样打开。
+ * 旧项目没有这两个字段，原样打开。自动名里两种 V 的旧叫法顺手换成现在的（见 withPicturedWedgeName）。
  */
 function withTemplateFields<T extends Formation>(formation: T): T {
   const out = { ...formation } as T & Record<string, unknown>;
@@ -861,7 +862,7 @@ function withTemplateFields<T extends Formation>(formation: T): T {
   const vacated = normalizeVacated((formation as { vacated?: unknown }).vacated);
   if (vacated) out.vacated = vacated;
   else delete out.vacated;
-  return out;
+  return withPicturedWedgeName(out);
 }
 
 /**
