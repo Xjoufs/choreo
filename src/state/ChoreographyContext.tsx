@@ -2,7 +2,7 @@ import { anonymousIdRegistry } from "../cv/anonymousIds";
 import { createContext, useReducer, type Dispatch, type ReactNode } from "react";
 
 import type { Choreography, StageCalibration, VideoInfo, VideoStatus, VideoError } from "../types";
-import type { Formation, FormationDancer } from "../types/formation";
+import type { Formation, FormationDancer, VacatedSpots } from "../types/formation";
 import type { AutoFormationAnalysisRun, FormationTransition } from "../types/nativePose";
 import {
   applyDancerColor,
@@ -132,7 +132,7 @@ type ChoreographyAction =
    * replaceLast：先退回上一步修改之前再套这次的（同一次重排里换摆法、改范围，撤销时一步回到重排之前）。
    * 只有上一步就是同一次重排时才能传 true，由 useFormationRefit 保证。
    */
-  | { type: "REFIT_FORMATIONS"; payload: { patches: Array<{ formationId: string; dancers: FormationDancer[] }>; replaceLast?: boolean } }
+  | { type: "REFIT_FORMATIONS"; payload: { patches: Array<{ formationId: string; dancers: FormationDancer[]; vacated?: VacatedSpots }>; replaceLast?: boolean } }
   /**
    * 对调两个编号：从 time 起的所有队形（或只对 formationId 这一个队形），a 号与 b 号互换站位。
    * 只换位置相关的字段，编号、名字、颜色留在原编号上；其他手动改动都保留。可用 UNDO_FORMATION_EDIT 撤销。
@@ -396,14 +396,17 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
       const base: ChoreographyState = replaceLast && last
         ? { ...applyFormationEditSnapshot(state, last), formationEditHistoryPast: state.formationEditHistoryPast.slice(0, -1) }
         : state;
-      const byId = new Map(patches.map((patch) => [patch.formationId, patch.dancers]));
+      const byId = new Map(patches.map((patch) => [patch.formationId, patch]));
       if (!base.choreography.formations.some((f) => byId.has(f.formationId))) return state;
       return withFormationEditHistory({ ...base, revision: state.revision }, {
         choreography: {
           ...base.choreography,
           formations: base.choreography.formations.map((f) => {
-            const dancers = byId.get(f.formationId);
-            return dancers ? withShapeOfDancers(f, dancers) : f;
+            const patch = byId.get(f.formationId);
+            if (!patch) return f;
+            // 空位的记录跟着这次增减人走：去掉人时记下，加人顶上以后（或换了摆法）就不再留（cv/vacatedSpots）。
+            const { vacated: _used, ...next } = withShapeOfDancers(f, patch.dancers);
+            return patch.vacated ? { ...next, vacated: patch.vacated } : next;
           }),
         },
       });

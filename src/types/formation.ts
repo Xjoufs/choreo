@@ -71,6 +71,16 @@ export interface Formation {
   needsReview?: boolean;
   /** 待确认的具体原因（遮挡 / 蹲伏弯腰等），用户确认后清空。 */
   reviewReasons?: FormationReviewReason[];
+  /** 上一次去掉人时记下的站位：之后加人，新来的人顶上空位用（见 cv/vacatedSpots）。旧作品没有。 */
+  vacated?: VacatedSpots;
+}
+
+/** 去掉人时记下的站位（主人 2026-12-25：换队员时新来的人直接站到走的人的位置，其他人不动）。 */
+export interface VacatedSpots {
+  /** 去掉之前每个人（含被去掉的人）站在哪。 */
+  before: FormationDancer[];
+  /** 去掉之后剩下的人站在哪。之后只要有人不在这里了（被手动挪过、又增减过别的人），这份记录就作废。 */
+  after: Array<{ id: number; x: number; y: number }>;
 }
 
 export type DancerDepthLayer = "back" | "middle" | "front";
