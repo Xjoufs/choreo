@@ -70,6 +70,8 @@ export interface TimelineBlock {
   end: number;
   /** true：站定段不是识别出来的，是按相邻队形的时间推算的（手工队形，或时间被改到原站定段之外）。 */
   estimated: boolean;
+  /** true：起止是人亲手定的（Formation.startTime / endTime）。它的结束就是大家开始走的时刻（见 moveStartTime）。 */
+  ownRange?: boolean;
   /** 这个队形的代表画面时刻。 */
   time: number;
   dancers: FormationDancer[];
@@ -153,6 +155,7 @@ export function buildFormationTimeline(
         start: valid ? span.startTime : formation.videoTime,
         end: valid ? span.endTime : formation.videoTime,
         estimated: !valid,
+        ...(valid && own ? { ownRange: true } : {}),
         // 有分段记录但时间被改到段外的队形，只保留最短站定时长，不替识别结果多报站定时间。
         detached: !valid && span !== undefined,
         time: formation.videoTime,
@@ -190,9 +193,14 @@ export function buildFormationTimeline(
   return blocks.map(({ detached: _detached, ...block }, index) => ({ ...block, index: index + 1 }));
 }
 
-/** 从 previous 换到 current 的走位从哪一刻开始：只占 current 站定前的最后 MAX_MOVE_SECONDS 秒。 */
+/**
+ * 从 previous 换到 current 的走位从哪一刻开始（没有真实轨迹可用时）。
+ * - previous 的结束是人亲手定的：就从那一刻开始，一直走到 current 开始。一个队形是从几秒到几秒的一段（主人 2026-12-25），
+ *   人写的「到 0:08」就是大家开始走的时刻（盲审第六轮 2.4：原来人停到 0:17 才动，中间标成「空档…没有识别到站定的队形」）。
+ * - 否则（识别出来的站定段）：只占 current 站定前的最后 MAX_MOVE_SECONDS 秒，前面那一段是没识别到站定队形的空档。
+ */
 export function moveStartTime(previous: TimelineBlock, current: TimelineBlock): number {
-  return Math.max(previous.end, current.start - MAX_MOVE_SECONDS);
+  return previous.ownRange ? previous.end : Math.max(previous.end, current.start - MAX_MOVE_SECONDS);
 }
 
 /** 这段过渡的真实轨迹（有可用的才返回）。 */
@@ -335,15 +343,16 @@ export function timelineSegments(timeline: TimelineBlock[], duration: number, tr
 /**
  * 图例里和时间条有关的两项要不要列（审查第 2 轮 A6）：按时间条同一套时段（timelineSegments，同样的 fullPaths）看实际有没有。
  * 「完整路线」开着时，没有轨迹（或全退直线）的过渡照样是「空档 + 最后 3 秒换位」，空档也要列。
- * 不用真实轨迹（直线走位、手工项目）时照旧列「空档」、不列「原地」。
+ * 不用真实轨迹（直线走位、手工项目）时不列「原地」；「空档」也看时间条上实际有没有
+ *（盲审第六轮 2.4：手工项目的时间条上没有空档，图例却列着「空档：没有识别到站定的队形」）。
  */
 export function legendTrackKinds(
   timeline: TimelineBlock[],
   options: { realPaths: boolean; fullPaths?: boolean; trajectories?: TrajectoryMap },
 ): { still: boolean; gap: boolean } {
-  if (!options.realPaths) return { still: false, gap: true };
-  const kinds = new Set(timelineSegments(timeline, 0, options.trajectories, { fullPaths: options.fullPaths }).map((segment) => segment.kind));
-  return { still: kinds.has("still"), gap: kinds.has("gap") };
+  const kinds = new Set(timelineSegments(timeline, 0, options.realPaths ? options.trajectories : undefined, { fullPaths: options.fullPaths })
+    .map((segment) => segment.kind));
+  return { still: options.realPaths && kinds.has("still"), gap: kinds.has("gap") };
 }
 
 /** 每种时段一共多少秒。 */

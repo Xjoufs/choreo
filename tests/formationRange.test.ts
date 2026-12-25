@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { buildFormationTimeline, formationRangeProblem, ownRangeOf } from "../src/cv/formationTimeline";
+import { buildFormationTimeline, formationRangeProblem, legendTrackKinds, ownRangeOf, stageAtTime, timelineSegments } from "../src/cv/formationTimeline";
+import { describeMoment } from "../src/text/stageMomentText";
 import { importProjectJSON } from "../src/services/projectStorage";
 import { choreographyReducer, initialChoreographyState, type ChoreographyState } from "../src/state/ChoreographyContext";
 import type { Formation } from "../src/types/formation";
@@ -163,5 +164,40 @@ test("最后一个队形推算的结束不超过视频长度；原样确认不�
   assert.equal(formationRangeProblem(loose, "late", 47.2, 48.2, 48), null);
   assert.deepEqual(formationRangeProblem(loose, "late", 47.2, 48.5, 48), { kind: "past-video", limit: 48 });
   assert.deepEqual(formationRangeProblem(loose, "late", 47, 48.2, 48), { kind: "past-video", limit: 48 }, "动了一头，另一头照样要合规矩");
+});
+
+// 盲审第六轮 2.4：手工项目，队形 2 定成 0:04–0:08、队形 3 定成 0:20–0:30。0:11 时标题写「空档：队形 2 之后，这段没有识别到
+// 站定的队形」，人停在队形 2 的位置，0:17 才开始走；一览的图例也列着「空档」。人写的「到 0:08」就是大家开始走的时刻。
+test("人定了结束时间的队形：从那一刻起就是换位，一直走到下一个队形开始；手工项目里不出「空档」", () => {
+  const there = [{ id: 1, name: "1", x: 20, y: 30 }, { id: 2, name: "2", x: 80, y: 70 }];
+  const manual = [formation("a", 0), formation("b", 4, { startTime: 4, endTime: 8 }), formation("c", 20, { startTime: 20, endTime: 30, dancers: there })];
+  const timeline = buildFormationTimeline(manual, undefined);
+  assert.deepEqual(timeline.map((block) => [block.start, block.end]), [[0, 2], [4, 8], [20, 30]]);
+  const at = (time: number) => stageAtTime(timeline, time);
+  assert.deepEqual([at(11).phase, at(11).block?.formationId, at(11).next?.formationId], ["move", "b", "c"]);
+  assert.equal(describeMoment(at(11)), "换位中：队形 2 → 队形 3");
+  assert.equal(at(8.5).phase, "move", "0:08 一过就在走");
+  // 匀着走完这 12 秒：到一半（0:14）时正好走到一半。
+  assert.ok(Math.abs(at(14).dancers[0].x - (40 + 20) / 2) < 1e-6);
+  assert.equal(at(14).progress, 0.5);
+  /** 两个队形之间的时段（站定、最后一个队形之后的不列）。 */
+  const between = (blocks: typeof timeline) => timelineSegments(blocks, 30)
+    .filter((segment) => segment.kind !== "hold" && segment.kind !== "after").map((segment) => [segment.kind, segment.start, segment.end]);
+  assert.deepEqual(between(timeline), [["move", 2, 4], ["move", 8, 20]]);
+  assert.deepEqual(legendTrackKinds(timeline, { realPaths: false }), { still: false, gap: false }, "时间条上没有空档，图例也不列");
+
+  // 没定过起止的手工队形照旧：站到下一个队形前留出走位的时间（最多 3 秒），中间也没有空档。
+  const loose = buildFormationTimeline([formation("a", 0), formation("b", 4), formation("c", 20)], undefined);
+  assert.deepEqual(between(loose), [["move", 2, 4], ["move", 17, 20]]);
+  assert.deepEqual(legendTrackKinds(loose, { realPaths: false }), { still: false, gap: false });
+
+  // 识别出来的站定段后面照旧：没识别到站定的那一段是空档，最后 3 秒换位，图例列「空档」。
+  const recognised = buildFormationTimeline([F1, F3], holds);
+  assert.deepEqual(between(recognised), [["gap", 5.2, 10.8], ["move", 10.8, 13.8]]);
+  assert.equal(describeMoment(stageAtTime(recognised, 8)), "空档：队形 1 之后，这段没有识别到站定的队形");
+  assert.deepEqual(legendTrackKinds(recognised, { realPaths: false }), { still: false, gap: true });
+  // 识别的项目里人把队形 1 的结束定在 0:04：从 0:04 起就是换位。
+  const set = buildFormationTimeline([{ ...F1, videoTime: 3, startTime: 0, endTime: 4 }, F3], holds);
+  assert.deepEqual(between(set), [["move", 4, 13.8]]);
 });
 
