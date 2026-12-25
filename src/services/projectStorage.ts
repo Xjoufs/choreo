@@ -778,6 +778,10 @@ function normalizePersistedAutoAnalysis(
     const valid = line && [line.a,line.b,line.sidePoint].every(p => p && Number.isFinite(p.x) && Number.isFinite(p.y) && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1);
     identity.mirrorExclusion = valid ? line : null;
     identity.corrections = normalizeStoredCorrections((identity as { corrections?: unknown }).corrections);
+    // 「只在这个队形里对调」的记录（2026-12-25 起）：形状和对调记录一样；没有或清完为空就不留这个字段。
+    const scopedSwaps = normalizeStoredCorrections((identity as { scopedSwaps?: unknown }).scopedSwaps);
+    if (scopedSwaps.length > 0) identity.scopedSwaps = scopedSwaps;
+    else delete identity.scopedSwaps;
     const mergeEvents = normalizeStoredMergeEvents((identity as { mergeEvents?: unknown }).mergeEvents);
     if (mergeEvents) identity.mergeEvents = mergeEvents;
     else delete identity.mergeEvents;

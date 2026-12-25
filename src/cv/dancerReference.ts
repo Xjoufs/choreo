@@ -1,4 +1,4 @@
-import type { AutoFormationAnalysisRun, NativePoseBBox } from "../types/nativePose";
+import type { AutoFormationAnalysisRun, IdentityCorrection, NativePoseBBox } from "../types/nativePose";
 
 /**
  * 「几号是谁」的对照：每个编号一张小图，各自取自用户点名的某一刻，加上这个人在那一刻的人框。坐标都是 0–1。
@@ -47,6 +47,17 @@ function clearance(box: Box, others: Box[]): number {
 }
 
 /**
+ * 整支舞里的 dancer 号，在 time 这一帧的逐帧编号里写的是几号。只有「只在这个队形里对调」过的时段两者不同：
+ * 那是那一个队形自己的例外，小图是整支舞的，不跟着换（盲审第五轮第 1 条：点名那一刻正好落在被对调的队形里，
+ * 小图整支舞都换了）。
+ */
+function numberShownAt(scoped: ReadonlyArray<IdentityCorrection>, time: number, dancer: number): number {
+  return scoped.reduce((id, swap) =>
+    time + 1e-6 < swap.time || (swap.endTime !== undefined && time + 1e-6 >= swap.endTime) ? id
+      : id === swap.a ? swap.b : id === swap.b ? swap.a : id, dancer);
+}
+
+/**
  * 从识别结果里取出每个人的对照小图：在用户点名的各个时刻里（编号是用户自己点的，可靠），
  * 给每个人挑被别人挡得最少、离别人最远、框最完整（不贴画面边、个子最高）的那一刻。
  * 不是点名识别出来的结果、或者点名时刻都没有抽样帧时返回 null。
@@ -63,13 +74,15 @@ export function buildDancerReference(run: AutoFormationAnalysisRun | null | unde
     if (!frames.includes(frame)) frames.push(frame);
   }
   if (frames.length === 0) return null;
+  const scoped = run.identity?.scopedSwaps ?? [];
   const { width, height } = frames[0].imageSize;
   const dancerBoxes: Array<NativePoseBBox | null> = [];
   const dancerTimes: Array<number | null> = [];
   for (let dancer = 1; dancer <= run.expectedPeople; dancer += 1) {
     let best: { frame: Frame; box: Box; key: [number, number, number, number] } | null = null;
     for (const frame of frames) {
-      const person = frame.persons.find((item) => item.targetDancerId === dancer && item.trackingState !== "lost");
+      const shown = numberShownAt(scoped, frame.timestamp, dancer);
+      const person = frame.persons.find((item) => item.targetDancerId === shown && item.trackingState !== "lost");
       if (!person) continue;
       // 同一刻的所有检测框都算"别人"（包括没编号的伴舞），免得小图里混进人。
       const others = [...frame.persons.filter((item) => item !== person).map((item) => item.bbox),

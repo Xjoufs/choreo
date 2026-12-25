@@ -21,6 +21,7 @@
 - 对调到哪为止：`nextConfirmationTime` 返回下一次点名，或两人中任一人的下一次并框事件；都没有就是到结尾。号只可能在这些时刻换人。
 - 再识别时对调变成点名（`correctionsAsClicks`）：有终点的只在终点前找两人已经分开的帧。
 - 读档清洗在 `storedAnalysisNormalization.ts`（`normalizeStoredCorrections`、`normalizeStoredMergeEvents`）。
+- 「只在这个队形里对调」（`swapInFormation`）：换这个队形的站位，和它站定时段里的逐帧编号。三处要一致：这一段里视频上的编号跟着队形图换，段外不变；「几号是谁」的小图是整支舞的，不跟着换。做法：逐帧编号换过时队形里的 `trackId` 留在编号上（`swapDancerPlacement` 的第四个参数；用户自己加的队形没有站定段，逐帧编号不动，`trackId` 才跟着站位走）；这次对调记在 `identity.scopedSwaps`，`buildDancerReference` 读点名时刻的逐帧编号时先还原它。它不进 `corrections`：不带进再识别，不计入改错次数。之后整支舞的对调盖到这一段时，记录里的编号跟着换（`withCorrection`）。守着它的是 `tests/identityCorrection.test.ts`。
 
 ## 增减人和换摆法
 
