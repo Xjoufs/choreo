@@ -102,6 +102,50 @@ export function formationChangePart(before: Formation, after: Formation): Format
   return samePlaces ? "look" : "places";
 }
 
+/** 点「正确」会改的只有这几项：待确认、为什么待确认、「前后位置没把握」的圈（cv/runCorrections 的 confirmedFormation）。 */
+const CONFIRM_FIELDS = new Set(["needsReview", "reviewReasons", "depthUncertain"]);
+
+/** 除了确认会改的那几项，别的都一样。没动过的部分还是同一个对象，不会往里比。 */
+function sameButConfirmed(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  return [...new Set([...Object.keys(left), ...Object.keys(right)])]
+    .every((key) => CONFIRM_FIELDS.has(key) || sameButConfirmed(left[key], right[key]));
+}
+
+/**
+ * before 到 after 这一步是不是只在检查页点了「正确」：站位、时间、名字、编号、有哪些队形都没变。
+ * 是的话说出确认的是哪些队形、哪几段过渡（没采用的新结果里点的也算）；不是就返回 null。
+ * 当时选着哪个队形、看的是哪一份结果不算改动。
+ */
+export function confirmationStep(
+  before: FormationEditSnapshot,
+  after: FormationEditSnapshot,
+): { formations: Formation[]; transitions: FormationTransition[] } | null {
+  const sameRun = (a: AutoFormationAnalysisRun | null | undefined, b: AutoFormationAnalysisRun | null | undefined) =>
+    // 逐帧结果很大，换过就是重新识别或改过编号，不用往里比。
+    a?.frames === b?.frames && sameButConfirmed(a ?? null, b ?? null);
+  if (!sameButConfirmed(before.formations, after.formations) || !sameButConfirmed(before.formationTransitions, after.formationTransitions) ||
+    !sameRun(before.autoAnalysis, after.autoAnalysis) || !sameRun(before.analysisPreview, after.analysisPreview) ||
+    (before.replacedWork ?? null) !== (after.replacedWork ?? null)) return null;
+  const settled = <T extends { needsReview?: boolean }>(old: readonly T[], now: readonly T[]) =>
+    now.filter((item, index) => old[index].needsReview === true && item.needsReview !== true);
+  const formations = settled(before.formations, after.formations);
+  const transitions = settled(before.formationTransitions, after.formationTransitions);
+  return {
+    formations: formations.length ? formations : settled(before.analysisPreview?.formations ?? [], after.analysisPreview?.formations ?? []),
+    transitions: transitions.length ? transitions : settled(before.analysisPreview?.formationTransitions ?? [], after.analysisPreview?.formationTransitions ?? []),
+  };
+}
+
+/** 从第 depth 步起到现在（now）的每一步都只是点「正确」。一步都没有也算。 */
+export function onlyConfirmedSince(past: readonly FormationEditSnapshot[], depth: number, now: FormationEditSnapshot): boolean {
+  return past.slice(depth).every((before, index) => confirmationStep(before, past[depth + index + 1] ?? now) !== null);
+}
+
 export function applyFormationEditSnapshot<T extends FormationEditStateSlice>(
   state: T,
   snapshot: FormationEditSnapshot,

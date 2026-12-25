@@ -46,9 +46,7 @@ test("手指只抖了一下、还落在原来那条格线上：不算改动", ()
 
 test("斜着拖两个人：按住的那个落到格线交点上；只拖一个人时两个方向照旧都对齐", () => {
   const h = harness({ workspace: true, dancers: [{ id: 1, name: "1", x: 33, y: 42 }, { id: 2, name: "2", x: 53, y: 42 }] });
-  tap(h, 33, 42);
-  tap(h, 53, 42);
-  press(h, "开启对齐网格");
+  for (const label of ["舞者", "全选", "关闭工具面板", "开启对齐网格"]) press(h, label);
   drag(h, [33, 42], [44, 56]);
   assert.deepEqual(spots(h), [[40, 60], [60, 60]]);
   drag(h, [40, 60], [46, 82]);

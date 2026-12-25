@@ -159,9 +159,10 @@ test("workspace blank tap only clears selection; explicit addition mode adds", (
   assert.equal(h.state.choreography.formations[0].dancers.length, 2);
 });
 
+// 盲审第九轮 3.8 起，几个人一起挪要先成组（框选、全选、开着面板点）；逐个点选的见 editorDragOne.test.mjs。
 test("workspace multi-selection drag preserves spacing and commits one undo", () => {
   const h = harness({ workspace: true, dancers: [{ id: 1, name: "1", x: 30, y: 40 }, { id: 2, name: "2", x: 50, y: 60 }] });
-  tap(h, 30, 40); tap(h, 50, 60);
+  press(h, "舞者"); press(h, "全选"); press(h, "关闭工具面板");
   assert.equal(h.nodes().filter((n) => n.type === "DancerMarker" && n.props.isSelected).length, 2);
   h.handlers.onPanResponderGrant(h.point(30, 40));
   h.handlers.onPanResponderMove(h.point(40, 45), {}); h.render();
@@ -279,7 +280,7 @@ test("the selection toolbar keeps its three buttons in place; swap is added besi
 
 test("a selected group stops at the stage edge together instead of refusing to move", () => {
   const h = harness({ workspace: true, dancers: [{ id: 1, name: "1", x: 30, y: 40 }, { id: 2, name: "2", x: 90, y: 60 }] });
-  tap(h, 30, 40); tap(h, 90, 60);
+  press(h, "舞者"); press(h, "全选"); press(h, "关闭工具面板");
   h.handlers.onPanResponderGrant(h.point(30, 40));
   h.handlers.onPanResponderMove(h.point(50, 40), {}); h.render();
   h.handlers.onPanResponderRelease(h.point(50, 40)); h.render();

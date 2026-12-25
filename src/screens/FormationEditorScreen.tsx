@@ -16,7 +16,7 @@ import { phoneEditorVideoHeights } from "../utils/screenLayout";
 import { hasWatchableVideo, planAddedFormation } from "../utils/addFormation";
 import { clockLabel, formatTimeRange, roundToHundredths as round2, snapToTenth } from "../utils/formatTime";
 import { buildFormationTimeline, formationRangeProblem, timelineDuration } from "../cv/formationTimeline";
-import { formationChangePart, formationHistoryStep } from "../state/formationEditHistory";
+import { confirmationStep, formationChangePart, formationHistoryStep, onlyConfirmedSince, takeFormationEditSnapshot } from "../state/formationEditHistory";
 import { leaveWizardToLibrary, setPendingPlayFrom, takePendingEditTarget } from "../state/pendingFormationOpen";
 import { useChoreography } from "../state/useChoreography";
 import { useEditorDispatch, useEditorStateRef } from "../state/useEditor";
@@ -47,6 +47,7 @@ const editSession = {
   /**
    * 离开本页那一刻撤销历史的样子（多深、最上面是哪一步）。再进来时历史一点没变，说明中间没有别的页面改过东西，
    * 就接着用原来的底线：刚才在这一页做的改动还能撤销（盲审第六轮 1.5 / 2.19 / 3.6：改完返回再进来，「撤销」是灰的）。
+   * 中间只在检查页点过「正确」的也一样：那没有改排好的东西，一览用黄字催人去确认，照做了反而退不回去（盲审第九轮 3.9）。
    */
   left: null as { depth: number; top: unknown; redoDepth: number; redoTop: unknown } | null,
   videoCollapsed: false,
@@ -102,10 +103,12 @@ export default function FormationEditorScreen() {
   const [session] = useState(() => {
     if (!editSession.carry || editSession.projectId !== choreo.projectId) {
       // 同一个作品、离开后历史没动过：底线不动，上一次在这一页做的改动接着能撤销。
+      // 多出来的几步全是点「正确」也不动：撤到那几步时说出撤的是什么（见 restoreHistory）。
       // 中间别的页面改过东西（多了一步、少了一步、换了一批识别结果）就从现在算起：那些不是这一页的操作，在这里撤掉用户看不出撤的是什么。
       const left = editSession.left;
       const resumed = editSession.projectId === choreo.projectId && left !== null
-        && left.depth === historyDepth && left.top === historyTop && editSession.historyFloor <= historyDepth;
+        && left.depth <= historyDepth && left.top === choreo.formationEditHistoryPast[left.depth - 1] && editSession.historyFloor <= left.depth
+        && onlyConfirmedSince(choreo.formationEditHistoryPast, left.depth, takeFormationEditSnapshot(choreo));
       // 「重做」同一条：别的页面撤销过一步时「撤销」那边一点没变，所以要另外看。
       const redoResumed = resumed && left.redoDepth === redoDepth && left.redoTop === redoTop;
       // 上一页刚加好这个队形就把人带进来的，那一步在这里也能撤销。
@@ -570,6 +573,20 @@ export default function FormationEditorScreen() {
     return undo ? tx("已撤销“{0}”的{1}，“{2}”没动", nameOf(target), what, nameOf(currentFormation))
       : tx("已重做“{0}”的{1}，“{2}”没动", nameOf(target), what, nameOf(currentFormation));
   };
+  /**
+   * 撤销 / 重做的那一步是在检查页点的「正确」：舞台上一点变化也没有，要说出撤的是什么，
+   * 不然像是没撤动，再点一下才撤到自己拖的那一步（盲审第九轮 3.9）。
+   */
+  const confirmNoticeText = (direction: "undo" | "redo", confirmed: NonNullable<ReturnType<typeof confirmationStep>>, list: readonly Formation[]): string => {
+    const undo = direction === "undo";
+    if (confirmed.formations.length === 1) {
+      const [target] = confirmed.formations;
+      const name = formationShortName(target.name, 1 + list.filter(item => item.videoTime < target.videoTime).length);
+      return undo ? tx("已撤销“{0}”的确认", name) : tx("已重做“{0}”的确认", name);
+    }
+    if (confirmed.formations.length === 0 && confirmed.transitions.length > 0) return undo ? tx("已撤销刚才点的“过渡正确”") : tx("已重做刚才点的“过渡正确”");
+    return undo ? tx("已撤销刚才的确认") : tx("已重做刚才的确认");
+  };
   const restoreHistory = (direction: "undo" | "redo") => {
     // 撤销不越过进入本页时的位置：再往前是“采用分析结果”之类不属于本页的操作。
     // 重做也只重做在本页撤销过的（键盘的 Ctrl+Y 也走这里）。
@@ -581,6 +598,14 @@ export default function FormationEditorScreen() {
     clearNotice();
     if (problem?.passing) setProblem(null);
     dispatch({ type: direction === "undo" ? "UNDO_FORMATION_EDIT" : "REDO_FORMATION_EDIT" });
+    const now = takeFormationEditSnapshot(choreo);
+    const confirmed = direction === "undo" ? confirmationStep(snapshot, now) : confirmationStep(now, snapshot);
+    if (confirmed) {
+      // 只是确认，没有哪个队形的站位变了：人留在眼前的队形，视频也不动。
+      showNotice(confirmNoticeText(direction, confirmed, snapshot.formations), direction === "undo" ? undefined : historyDepth + 1);
+      if (snapshot.selectedFormationId !== currentFormation.formationId) dispatch({ type: "SET_SELECTED_FORMATION_ID", payload: currentFormation.formationId });
+      return;
+    }
     const { removed, restored, changed, landing } = formationHistoryStep(direction, formations, snapshot, formationId);
     // 这一步让队形没了或回来了，要说出是哪个：不说的话用户只看到舞台变了，以为是眼前的队形被改坏了（2026-12-23 盲审 3.3）。
     if (removed.length + restored.length > 0) {
@@ -710,14 +735,14 @@ export default function FormationEditorScreen() {
   </Pressable> : null;
   // timelineEnd：打开排在视频之后的队形时，时间停在那个队形上（回到一览还是它），画面写明视频已放完。
   // 这一页的舞台不跟时间走，所以不接着播（不给 playsTail）：视频放完就停，再点播放从头看。
-  const videoPanel = <VideoPanel variant="compact" fillHeight={videoFillHeight && videoFillHeight > 0 ? videoFillHeight : undefined} onRelinkVideo={returnToVideoRelink} dancerFocus={dancerFocus} compactTrailing={videoSizeToggle} timelineEnd={timelineDuration(timeline, videoDuration)} />;
+  const videoPanel = <VideoPanel variant="compact" fillHeight={videoFillHeight && videoFillHeight > 0 ? videoFillHeight : undefined} onRelinkVideo={returnToVideoRelink} mirrored={mirrored} dancerFocus={dancerFocus} compactTrailing={videoSizeToggle} timelineEnd={timelineDuration(timeline, videoDuration)} />;
   // 页面参数还没跟上自己发起的换队形时照样画着（舞台已经是新队形），不拆掉重来。
   const editorInStep = choreo.selectedFormationId === currentFormation.formationId ||
     (pendingSwitch.current !== null && pendingSwitch.current === choreo.selectedFormationId);
   const editorPane = editorInStep && <FormationEditor workspace showToolbar={false} showFooter={false} formationStrip={formationStrip} transitionScope={choreo.projectId ?? "unsaved"} onNotice={(text, undoable) => showNotice(text, undoable === "same-step" ? historyDepth : undoable === true ? historyDepth + 1 : undefined, undoable === false)}
       onStageRowBusy={setStageRowBusy}
-      // 「跟视频看」开着镜像时，这里的左右和刚才看到的是反的：说一声（盲审第七轮 4.19）。
-      idleHint={mirrored ? tx("这里按原来的左右，没有镜像（镜像只在「跟视频看」里）") : undefined}
+      // 「跟视频看」「一览」里开着镜像：这里的舞台和参考视频也是翻过来的左右，看到往哪边就往哪边拖（盲审第九轮 3.6）。
+      mirrored={mirrored}
       stageNotices={floatNotices && noticeAlive ? <View testID="formation-floating-notices" pointerEvents="box-none">{noticeNode("row")}</View> : undefined} onVideoPress={hasVideo ? handleVideoDisclosure : undefined} undoEnabled={undoEnabled} redoEnabled={redoEnabled} onUndo={() => restoreHistory("undo")} onRedo={() => restoreHistory("redo")}
       onPreviousFormation={currentIndex > 0 ? () => navigateToFormation(formations[currentIndex - 1]) : undefined}
       onNextFormation={currentIndex < formations.length - 1 ? () => navigateToFormation(formations[currentIndex + 1]) : undefined} />;

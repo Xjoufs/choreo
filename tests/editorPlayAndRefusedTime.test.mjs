@@ -1,4 +1,4 @@
-// 改队形页，盲审第七轮：填错的时间切走就没了（4.22）、镜像时左右反没说明（4.19）、手工作品看不了走位（4.3）、改不了名（2.16 / 4.4）。
+// 改队形页，盲审第七轮：填错的时间切走就没了（4.22）、镜像时左右反没说明（4.19；第九轮 3.6 起这一页自己就跟着镜像，见 editorMirrored.test.mjs）、手工作品看不了走位（4.3）、改不了名（2.16 / 4.4）。
 import assert from "node:assert/strict";
 import test from "node:test";
 import { harness as editorHarness, press } from "./support/formationEditorHarness.mjs";
@@ -67,10 +67,11 @@ test("a good time followed at once by a tap on another formation is kept", () =>
   assert.deepEqual(alertsShown(h), []);
 });
 
-test("with mirroring on in the watch page, the editor says that left and right are the original ones here", () => {
-  const hint = (h) => h.nodes().find((n) => n.type === "FormationEditor").props.idleHint;
-  assert.match(hint(three({ mirrored: true })), /没有镜像/);
-  assert.equal(hint(three()), undefined);
+test("with mirroring on in the watch page, the editor follows it instead of saying that it does not", () => {
+  const editor = (h) => h.nodes().find((n) => n.type === "FormationEditor").props;
+  assert.equal(editor(three({ mirrored: true })).mirrored, true);
+  assert.equal(editor(three({ mirrored: true })).idleHint, undefined);
+  assert.equal(editor(three()).mirrored, false);
 });
 
 test("a piece without video can be played from the editor, starting just before people walk into this formation", () => {
