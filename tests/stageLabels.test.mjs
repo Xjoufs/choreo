@@ -90,3 +90,16 @@ test("the legend under the time bar explains the orange dashed ring while someon
   const swatch = flat(find(ring(legend(true)), (n) => n.type === "View" && n.props.style && !n.props.testID).props.style);
   assert.deepEqual([swatch.borderStyle, swatch.borderColor], ["dashed", "#f2a122"], "drawn like the ring on the stage");
 });
+
+// 盲审第五轮（三个评审都报了）：「跟视频看」的舞台上，起的名字「小雨」显示成「小..」，还画在圆点左下方老远。
+// 原因在网页版：单行文字自带 max-width: 100%，而这里的 100% 是圆点自己的宽，名字框（本来有 10 个半径宽）被压成圆点那么窄。
+// 圆点由 Animated 驱动，测试环境里画不出来，这里按源码守住这一处写法；真正的样子在浏览器里核对（见核对记录第六批）。
+test("the name under a dot on the sync stage keeps its own width on the web", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync(new URL("../src/components/FormationMotionStage.tsx", import.meta.url), "utf8");
+  const caption = /style=\{\[styles\.dancerCaption, \{([^}]*)\}\]\}/.exec(source);
+  assert.ok(caption, "the caption style is where it was");
+  assert.match(caption[1], /width: radius \* 10\b/);
+  assert.match(caption[1], /maxWidth: radius \* 10\b/, "without an explicit max width the web build clamps it to the dot");
+  assert.match(caption[1], /left: -radius \* 4 - border\b/, "and it stays centred under the dot: 10r wide around a dot 2r wide, measured from inside the border");
+});

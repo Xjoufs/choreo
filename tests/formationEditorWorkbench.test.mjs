@@ -225,61 +225,177 @@ test("换队形原地换：页面参数晚一拍到，舞台也不拆，选中�
 /* ── 8. 时间输入 ───────────────────────────────────────── */
 
 // 2026-12-23：手机上时间平时是名字行里的一个小按钮（省一整行给舞台），点开才是输入框；改成功或没改就离开，都收回去。
-const openTime = h => { if (!byLabel(h, "队形时间（分:秒）")) press(h, "修改队形时间"); };
+// 2026-12-25（Winter：「一个队形应该是多少秒到多少秒，这不是摆pose，是在队形里跳舞」）：时间是起止两个框，写进 startTime / endTime。
+const START = "队形开始时间（分:秒）";
+const END = "队形结束时间（分:秒）";
+const openTime = h => { if (!byLabel(h, START)) press(h, "修改队形时间"); };
+const spanOf = (h, id) => { const found = h.state.choreography.formations.find(f => f.formationId === id); return [found.startTime, found.endTime]; };
+const typeTime = (h, label, value) => { openTime(h); byLabel(h, label).props.onChangeText(value); h.render(); };
+/** 离开输入框：先失焦，等那一小会儿过去（两个框之间来回点不算离开）。 */
+const leaveTime = (h, label) => { byLabel(h, label).props.onBlur(); h.flushLongPress(); h.render(); };
 
-test("时间按“分:秒”显示和输入，也认纯秒数；成功后有反馈", () => {
+test("队形时间是「从几秒到几秒」：两个框按“分:秒”显示和输入，也认纯秒数；成功后有反馈", () => {
   const h = harness({ screen: true });
   h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 134.5) });
   h.render();
   press(h, "切换到队形 2：Second");
-  const input = () => byLabel(h, "队形时间（分:秒）");
-  assert.equal(input(), undefined, "手机上输入框平时不占地方");
-  assert.equal(byLabel(h, "修改队形时间").props.accessibilityHint, "当前时间：2:14.5", "和别处一样按分:秒显示");
+  assert.equal(byLabel(h, START), undefined, "手机上输入框平时不占地方");
+  assert.equal(byLabel(h, "修改队形时间").props.accessibilityHint, "当前时间：2:14.5–2:15.5", "写的是这一段的起止，和别处一样按分:秒");
+  assert.ok(h.nodes(byLabel(h, "修改队形时间")).some(n => n.type === "Text" && flatText(n.props.children) === "2:14–2:15"), "小按钮上写整秒的起止");
   openTime(h);
-  assert.equal(input().props.value, "2:14.5");
-  const apply = value => { openTime(h); input().props.onChangeText(value); h.render(); press(h, "确定队形时间"); };
-  apply("1:05");
-  assert.equal(h.state.choreography.formations.find(f => f.formationId === "f2").videoTime, 65);
-  assert.equal(input(), undefined, "改好了输入框收回去");
-  assert.ok(texts(h).some(text => /时间已改为 1:05/.test(text)), "应用成功要有反馈");
+  assert.equal(byLabel(h, START).props.value, "2:14.5");
+  assert.equal(byLabel(h, END).props.value, "2:15.5");
+  const apply = (label, value) => { typeTime(h, label, value); press(h, "确定队形时间"); };
+  apply(START, "1:05");
+  assert.deepEqual(spanOf(h, "f2"), [65, 135.5], "只改了开始，结束原样");
+  assert.equal(byLabel(h, START), undefined, "改好了输入框收回去");
+  assert.ok(texts(h).some(text => /时间已改为 1:05–2:15.5/.test(text)), "应用成功要有反馈，写的是整段");
   assert.deepEqual(alertsShown(h), []);
-  apply("90.5");
-  assert.equal(h.state.choreography.formations.find(f => f.formationId === "f2").videoTime, 90.5);
-  apply("2：03.25");
-  assert.equal(h.state.choreography.formations.find(f => f.formationId === "f2").videoTime, 123.25, "全角冒号也认");
+  apply(START, "90.5");
+  assert.deepEqual(spanOf(h, "f2"), [90.5, 135.5]);
+  apply(START, "2：03.25");
+  assert.deepEqual(spanOf(h, "f2"), [123.25, 135.5], "全角冒号也认");
+  apply(END, "2:30");
+  assert.deepEqual(spanOf(h, "f2"), [123.25, 150], "只改结束，开始原样（没被悄悄取整）");
   for (const bad of ["1:75", "1:2:3", ":", "1:", "abc", "-0:30"]) {
-    apply(bad);
-    assert.equal(h.state.choreography.formations.find(f => f.formationId === "f2").videoTime, 123.25, `${bad} 不应生效`);
-    assert.ok(alertsShown(h).length > 0, `${bad} 需要可见提示`);
+    apply(START, bad);
+    assert.deepEqual(spanOf(h, "f2"), [123.25, 150], `${bad} 不应生效`);
+    assert.ok(alertsShown(h).some(text => /没看懂开始时间/.test(text)), `${bad} 需要可见提示，说的是哪个框`);
+    assert.ok(byLabel(h, START), "点了「确定」没改成：框留着接着改");
   }
+  typeTime(h, START, "2:03.25");
+  apply(END, "abc");
+  assert.ok(alertsShown(h).some(text => /没看懂结束时间/.test(text)));
+  apply(END, "2:00");
+  assert.ok(alertsShown(h).some(text => /结束（2:00）要比开始（2:03.25）晚。/.test(text)), "结束不晚于开始：说出两个数");
+  assert.deepEqual(spanOf(h, "f2"), [123.25, 150]);
   assert.ok(!texts(h).some(text => /相邻过渡需复核/.test(text)), "不再出现内部术语");
 });
 
+test("起止不能伸进前后两个队形：说出最早 / 最晚能到哪儿", () => {
+  const h = harness({ screen: true });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 20, undefined, { startTime: 20, endTime: 25 }) });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f3", "Third", 40) });
+  h.render();
+  press(h, "切换到队形 3：Third");
+  typeTime(h, START, "0:22"); press(h, "确定队形时间");
+  assert.ok(alertsShown(h).some(text => /最早只能从 0:25 开始：前一个队形站到那时。/.test(text)), alertsShown(h).join(" | "));
+  assert.equal(spanOf(h, "f3")[0], undefined);
+  press(h, "切换到队形 2：Second");
+  assert.deepEqual(alertsShown(h), [], "换了队形，上一个队形的报错不跟过来");
+  typeTime(h, END, "0:45"); press(h, "确定队形时间");
+  assert.ok(alertsShown(h).some(text => /最晚只能到 0:40：下一个队形从那时开始。/.test(text)), alertsShown(h).join(" | "));
+  assert.deepEqual(spanOf(h, "f2"), [20, 25]);
+  // 有视频时不能超出视频长度。
+  press(h, "切换到队形 3：Third");
+  withVideo(h, 60);
+  typeTime(h, END, "1:10"); press(h, "确定队形时间");
+  assert.ok(alertsShown(h).some(text => /超出了视频长度（1:00）。/.test(text)), alertsShown(h).join(" | "));
+});
+
+// 刚加的手工队形是「0:24–0:25」这样推算出来的一小段。想把它挪到 0:30，只改开始就该成：结束跟着走，不先拦一次。
+test("只把开始改到原来的结束之后：整段往后挪，长度不变；撞上下一个队形就停在它前面", () => {
+  const h = harness({ screen: true });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 20, undefined, { startTime: 20, endTime: 25 }) });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f3", "Third", 40) });
+  h.render();
+  press(h, "切换到队形 3：Third");
+  typeTime(h, START, "1:00"); press(h, "确定队形时间");
+  assert.deepEqual(spanOf(h, "f3"), [60, 61], "最后一个队形：整段挪过去");
+  assert.ok(texts(h).some(text => /时间已改为 1:00–1:01/.test(text)), "反馈里写出整段，看得到结束也跟着走了");
+  press(h, "切换到队形 2：Second");
+  typeTime(h, START, "0:30"); press(h, "确定队形时间");
+  assert.deepEqual(spanOf(h, "f2"), [30, 35], "中间的队形：放得下就原样挪");
+  typeTime(h, START, "0:58"); press(h, "确定队形时间");
+  assert.deepEqual(spanOf(h, "f2"), [58, 60], "放不下：结束停在下一个队形开始的地方");
+  typeTime(h, START, "1:00"); press(h, "确定队形时间");
+  assert.deepEqual(spanOf(h, "f2"), [58, 60], "开始已经顶到下一个队形：不改");
+  assert.ok(alertsShown(h).some(text => /最晚只能到 1:00：下一个队形从那时开始。/.test(text)), alertsShown(h).join(" | "));
+  press(h, "不改时间了");
+  // 结束框自己动过，就照写的来，不替人挪。
+  typeTime(h, START, "0:59.5"); typeTime(h, END, "0:59"); press(h, "确定队形时间");
+  assert.deepEqual(spanOf(h, "f2"), [58, 60]);
+  assert.ok(alertsShown(h).some(text => /结束（0:59）要比开始（0:59.5）晚。/.test(text)), alertsShown(h).join(" | "));
+});
+
 // 2026-11-23 盲审：改了时间没点「应用」就去点别处，输入框里是新值，实际还是旧值，没有任何提示。
-test("改完时间离开输入框就生效，不用再点“应用”；填错时离开会说明", () => {
+test("改完时间离开输入框就生效，不用再点“确定”；在两个框之间来回点不算离开", () => {
   const h = harness({ screen: true });
   h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 134.5) });
   h.render();
   press(h, "切换到队形 2：Second");
-  const input = () => byLabel(h, "队形时间（分:秒）");
+  typeTime(h, START, "1:30");
+  leaveTime(h, START);
+  assert.deepEqual(spanOf(h, "f2"), [90, 135.5]);
+  assert.equal(byLabel(h, START), undefined);
   openTime(h);
-  input().props.onChangeText("1:30"); h.render();
-  input().props.onBlur(); h.render();
-  assert.equal(h.state.choreography.formations.find(f => f.formationId === "f2").videoTime, 90);
+  leaveTime(h, START);
+  assert.equal(byLabel(h, START), undefined, "点开没改就去点别处：输入框收回去，时间不变");
+  assert.deepEqual(spanOf(h, "f2"), [90, 135.5]);
+  // 整段往后挪：先写开始（这时比结束还晚），再点到结束框去写。中间那一下不能当成「改完了」来报错或存下。
+  typeTime(h, START, "3:00");
+  byLabel(h, START).props.onBlur(); byLabel(h, END).props.onFocus(); h.flushLongPress(); h.render();
+  assert.deepEqual(spanOf(h, "f2"), [90, 135.5], "还在写，不存");
+  assert.deepEqual(alertsShown(h), [], "还在写，不报错");
+  assert.equal(byLabel(h, START).props.value, "3:00", "写了一半的开始留着");
+  typeTime(h, END, "3:20");
+  const undoDepth = h.state.formationEditHistoryPast.length;
+  leaveTime(h, END);
+  assert.deepEqual(spanOf(h, "f2"), [180, 200], "两个框都离开了：一次改成新的一段");
+  assert.equal(h.state.formationEditHistoryPast.length, undoDepth + 1, "只占一步撤销");
+});
+
+// 2026-12-25 盲审第五轮 2.1：时间框里填了「abc」再去点别处，框里一直是「abc」、提示一直挂着，这个队形真正的时间哪儿都看不到；
+// 切到别的队形再切回来还是这样。
+test("填错了就离开：框里恢复成真正的时间，说一句为什么没改，过几秒自己收起", () => {
+  const h = harness({ screen: true });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 134.5) });
+  h.render();
+  press(h, "切换到队形 2：Second");
+  typeTime(h, START, "abc");
+  leaveTime(h, START);
+  assert.equal(spanOf(h, "f2")[0], undefined);
+  assert.ok(alertsShown(h).some(text => /^时间没改：没看懂开始时间/.test(text)), alertsShown(h).join(" | "));
+  assert.equal(byLabel(h, START), undefined, "输入框收回去");
+  assert.equal(byLabel(h, "修改队形时间").props.accessibilityHint, "当前时间：2:14.5–2:15.5", "看到的是真正的时间");
   openTime(h);
-  input().props.onBlur(); h.render();
-  assert.equal(input(), undefined, "点开没改就去点别处：输入框收回去，时间不变");
-  assert.equal(h.state.choreography.formations.find(f => f.formationId === "f2").videoTime, 90);
-  openTime(h);
-  input().props.onChangeText("abc"); h.render();
-  input().props.onBlur(); h.render();
-  assert.equal(h.state.choreography.formations.find(f => f.formationId === "f2").videoTime, 90);
-  assert.ok(alertsShown(h).length > 0, "填错要有可见提示");
-  assert.ok(input(), "填错时输入框留着，等用户改");
+  assert.equal(byLabel(h, START).props.value, "2:14.5", "再点开：框里是真正的时间，不是「abc」");
   press(h, "不改时间了");
-  assert.equal(input(), undefined);
+  h.flushLongPress(); h.render();
+  assert.deepEqual(alertsShown(h), [], "那句话过几秒自己收起");
+  assert.ok(!texts(h).some(text => /时间已改为/.test(text)), "没改成就不说「已改好」");
+});
+
+test("点「确定」没改成的时间不跟到别的队形去：切走再切回来，框里是真正的时间", () => {
+  const h = harness({ screen: true });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 134.5) });
+  h.render();
+  press(h, "切换到队形 2：Second");
+  typeTime(h, START, "abc"); press(h, "确定队形时间");
+  assert.ok(alertsShown(h).length > 0, "填错要有可见提示");
+  assert.equal(byLabel(h, START).props.value, "abc", "点了确定没改成：留着等用户改");
+  press(h, "不改时间了");
+  assert.equal(byLabel(h, START), undefined);
   assert.deepEqual(alertsShown(h), [], "不改了，报错也一起收掉");
-  assert.ok(!texts(h).some(text => /时间已改为/.test(text)), "报错时不再同时挂着上一条“已改好”");
+  typeTime(h, START, "abc"); press(h, "确定队形时间");
+  press(h, "切换到队形 1：Manual");
+  assert.deepEqual(alertsShown(h), [], "队形 1 没有填错什么");
+  press(h, "切换到队形 2：Second");
+  assert.deepEqual(alertsShown(h), [], "切回来不再挂着上次的报错");
+  openTime(h);
+  assert.equal(byLabel(h, START).props.value, "2:14.5");
+});
+
+test("刚写完时间就去点别的队形：先把时间存下再换，不看手快手慢", () => {
+  const h = harness({ screen: true });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 134.5) });
+  h.render();
+  press(h, "切换到队形 2：Second");
+  typeTime(h, START, "1:30");
+  byLabel(h, START).props.onBlur();
+  press(h, "切换到队形 1：Manual");
+  assert.deepEqual(spanOf(h, "f2"), [90, 135.5], "还没等到那一小会儿过去就换了队形：时间也存下了");
+  assert.equal(h.state.selectedFormationId, "f1");
 });
 
 // 2026-11-24 盲审：提示条、报错一出现，下面的视频和舞台就整体下移，手指正要点的人挪了位置。
@@ -290,15 +406,13 @@ test("手机上带视频时，提示和报错浮在视频上沿，不再把视�
   const meta = () => h.nodes().find(n => n.props.testID === "formation-meta");
   const inMeta = pattern => h.nodes(meta()).some(n => n.type === "Text" && pattern.test(flatText(n.props.children)));
   const floating = () => h.nodes().find(n => n.props.testID === "formation-floating-notices");
-  openTime(h);
-  const input = byLabel(h, "队形时间（分:秒）");
-  input.props.onChangeText("abc"); h.render(); press(h, "确定队形时间");
+  typeTime(h, START, "abc"); press(h, "确定队形时间");
   assert.ok(alertsShown(h).length > 0);
-  assert.equal(inMeta(/没看懂这个时间/), false, "报错不在排版流里");
-  assert.ok(floating() && h.nodes(floating()).some(n => /没看懂这个时间/.test(flatText(n.props.children))));
-  byLabel(h, "队形时间（分:秒）").props.onChangeText("0:05"); h.render(); press(h, "确定队形时间");
+  assert.equal(inMeta(/没看懂开始时间/), false, "报错不在排版流里");
+  assert.ok(floating() && h.nodes(floating()).some(n => /没看懂开始时间/.test(flatText(n.props.children))));
+  typeTime(h, START, "0:05"); press(h, "确定队形时间");
   assert.equal(inMeta(/时间已改为/), false);
-  assert.ok(h.nodes(floating()).some(n => /时间已改为 0:05/.test(flatText(n.props.children))));
+  assert.ok(h.nodes(floating()).some(n => /时间已改为 0:05–0:17/.test(flatText(n.props.children))));
 });
 
 // 2026-12-24 盲审第三轮 1.18：没有视频的手工作品，提示和报错排在排版流里，一出现就把舞台挤小（SE 上 321 → 279）。
@@ -309,13 +423,12 @@ test("手机上没有视频时，提示和报错同样浮着，不把舞台挤�
   const meta = () => h.nodes().find(n => n.props.testID === "formation-meta");
   const inMeta = pattern => h.nodes(meta()).some(n => n.type === "Text" && pattern.test(flatText(n.props.children)));
   const floating = () => h.nodes().find(n => n.props.testID === "formation-floating-notices");
-  openTime(h);
-  byLabel(h, "队形时间（分:秒）").props.onChangeText("abc"); h.render(); press(h, "确定队形时间");
-  assert.equal(inMeta(/没看懂这个时间/), false, "报错不在排版流里");
-  assert.ok(floating() && h.nodes(floating()).some(n => /没看懂这个时间/.test(flatText(n.props.children))));
-  byLabel(h, "队形时间（分:秒）").props.onChangeText("0:05"); h.render(); press(h, "确定队形时间");
+  typeTime(h, START, "abc"); press(h, "确定队形时间");
+  assert.equal(inMeta(/没看懂开始时间/), false, "报错不在排版流里");
+  assert.ok(floating() && h.nodes(floating()).some(n => /没看懂开始时间/.test(flatText(n.props.children))));
+  typeTime(h, START, "0:05"); press(h, "确定队形时间");
   assert.equal(inMeta(/时间已改为/), false);
-  assert.ok(h.nodes(floating()).some(n => /时间已改为 0:05/.test(flatText(n.props.children))));
+  assert.ok(h.nodes(floating()).some(n => /时间已改为 0:05–0:17/.test(flatText(n.props.children))));
 });
 
 // 2026-11-23 盲审：删除横幅过期后还留着，点它的“撤销”撤掉的是后来的别的操作。
@@ -336,10 +449,11 @@ test("删除队形的撤销横幅只对这一次删除有效：之后又改了�
   assert.equal(byLabel(h, "撤销这次修改"), undefined, "后来的改动不归这条横幅管");
 });
 
-test("“取视频当前时刻”把队形时间设为视频现在的位置", () => {
+test("每个框旁边的「此刻」把这一头设为视频现在的位置", () => {
   const h = harness({ screen: true });
   openTime(h);
-  assert.equal(byLabel(h, "取视频当前时刻"), undefined, "没有视频时不显示");
+  assert.equal(byLabel(h, "开始取视频此刻"), undefined, "没有视频时不显示");
+  assert.equal(byLabel(h, "结束取视频此刻"), undefined);
   press(h, "不改时间了");
   h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 20) });
   h.render();
@@ -348,15 +462,26 @@ test("“取视频当前时刻”把队形时间设为视频现在的位置", ()
   h.editorState.currentTime = 12.34;
   openTime(h);
   // 网页上手指一按按钮，输入框先失焦：这一下不能把框里没写完的字当成要存的时间。
-  byLabel(h, "队形时间（分:秒）").props.onChangeText("0:3"); h.render();
-  byLabel(h, "取视频当前时刻").props.onPressIn(); byLabel(h, "队形时间（分:秒）").props.onBlur(); h.render();
-  assert.equal(h.state.choreography.formations.find(f => f.formationId === "f2").videoTime, 20, "失焦没有抢先存下半截输入");
-  byLabel(h, "取视频当前时刻").props.onPressOut();
-  press(h, "取视频当前时刻");
-  assert.equal(h.state.choreography.formations.find(f => f.formationId === "f2").videoTime, 12.34);
-  assert.equal(byLabel(h, "队形时间（分:秒）"), undefined, "取好了输入框收回去");
-  assert.equal(byLabel(h, "修改队形时间").props.accessibilityHint, "当前时间：0:12.34");
-  assert.ok(texts(h).some(text => /时间已改为 0:12/.test(text)));
+  byLabel(h, START).props.onChangeText("0:3"); h.render();
+  byLabel(h, "开始取视频此刻").props.onPressIn(); byLabel(h, START).props.onBlur(); h.flushLongPress(); h.render();
+  assert.equal(spanOf(h, "f2")[0], undefined, "失焦没有抢先存下半截输入");
+  byLabel(h, "开始取视频此刻").props.onPressOut();
+  press(h, "开始取视频此刻");
+  assert.deepEqual(spanOf(h, "f2"), [12.34, 21], "开始取了视频此刻，结束没动");
+  assert.equal(byLabel(h, START), undefined, "取好了输入框收回去");
+  assert.equal(byLabel(h, "修改队形时间").props.accessibilityHint, "当前时间：0:12.34–0:21");
+  assert.ok(texts(h).some(text => /时间已改为 0:12.34–0:21/.test(text)));
+  assert.ok(h.editorActions.some(a => a.type === "SET_CURRENT_TIME" && a.payload === 12.34), "视频停在刚改的那一头");
+  h.editorState.currentTime = 18.5;
+  openTime(h);
+  press(h, "结束取视频此刻");
+  assert.deepEqual(spanOf(h, "f2"), [12.34, 18.5]);
+  // 取来的时刻用不了（比开始还早）：说为什么，原来的不动。
+  h.editorState.currentTime = 5;
+  openTime(h);
+  press(h, "结束取视频此刻");
+  assert.deepEqual(spanOf(h, "f2"), [12.34, 18.5]);
+  assert.ok(alertsShown(h).some(text => /结束（0:05）要比开始（0:12.34）晚。/.test(text)), alertsShown(h).join(" | "));
 });
 
 /* ── 9. 撤销不越过进入本页时的位置 ─────────────────────── */
@@ -941,18 +1066,28 @@ test("换一种摆法：条上第一个是「原来的」，点了回到换之�
 });
 
 // 2026-12-24 盲审第四轮 1.14 / 2.15 / 3.11：提示条盖住「1 人已选」和它的按钮；有视频时盖住参考视频里后排的人。
-test("提示条摆在舞台那一块的上沿，在「N 人已选」那一行下面，不盖选中工具，也不占排版位置", () => {
+// 2026-12-25 盲审第五轮 1.6：一律压在舞台上沿，小手机上后排的人整个被盖住好几秒。
+test("提示条浮着不占位置：没选人时盖在舞台上方那句操作提示上，不挡舞台；选了人就让开，不盖选中工具", () => {
   const marker = { type: "View", props: { testID: "notice-under-test" } };
   const h = harness({ workspace: true, dancers: threeTwo(), stageNotices: marker });
   const inside = (testID) => h.nodes(byTestId(h, testID)).some(n => n.props.testID === "notice-under-test");
-  assert.equal(inside("formation-workspace-viewport"), true, "在舞台这一块里");
-  assert.equal(inside("formation-selection-row"), false, "不在「N 人已选」那一行里");
+  const layerStyle = () => Object.assign({}, ...[byTestId(h, "formation-notice-layer").props.style].flat().filter(Boolean));
+  const rowHeight = Object.assign({}, ...[byTestId(h, "formation-selection-row").props.style].flat().filter(Boolean)).height;
+  assert.equal(inside("formation-notice-layer"), true);
+  assert.equal(inside("formation-selection-row"), false, "不在「N 人已选」那一行里，那一行的高度不跟着变");
+  assert.equal(inside("formation-workspace-viewport"), false, "不在舞台那一块里（那一块会裁掉伸出去的部分）");
   assert.equal(inside("formation-stage-frame"), false, "不跟着舞台缩放、平移");
-  const layer = h.nodes(byTestId(h, "formation-workspace-viewport")).find(n => [n.props.children].flat().includes(marker));
-  const style = Object.assign({}, ...[layer.props.style].flat().filter(Boolean));
-  assert.equal(style.position, "absolute");
-  assert.equal(style.top, 0);
-  assert.equal(layer.props.pointerEvents, "box-none", "提示条以外的地方照样能点到舞台");
+  assert.equal(layerStyle().position, "absolute");
+  assert.equal(layerStyle().top, 0, "没选人：从舞台上方那一行的上沿起，盖住的是那句操作提示");
+  assert.equal(byTestId(h, "formation-notice-layer").props.pointerEvents, "box-none", "提示条以外的地方照样能点到舞台");
+  // 选了人：那一行是「1 人已选」和改名、颜色、去掉，提示条落到它下面（舞台上沿）。
+  tap(h, 30, 35);
+  assert.ok(texts(h).some(text => /1 人已选/.test(text)), texts(h).join(" | "));
+  assert.equal(layerStyle().top, rowHeight, "选了人：让开那一行");
+  // 正在加人：那一行有「结束添加」。
+  const adding = harness({ workspace: true, dancers: threeTwo(), stageNotices: marker });
+  press(adding, "舞者"); press(adding, "点舞台加人");
+  assert.equal(Object.assign({}, ...[byTestId(adding, "formation-notice-layer").props.style].flat().filter(Boolean)).top, rowHeight);
 
   // 编辑页（上下排）把提示交给编辑器去摆；自己那一栏里不再有浮层。
   const page = harness({ screen: true });

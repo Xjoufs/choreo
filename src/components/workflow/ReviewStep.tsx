@@ -15,7 +15,8 @@ import { useChoreography } from "../../state/useChoreography";
 import { useEditor, useEditorDispatch } from "../../state/useEditor";
 import type { Formation } from "../../types/formation";
 import type { FormationTransition } from "../../types/nativePose";
-import { formatTime } from "../../utils/formatTime";
+import { formatTime, formatTimeRange } from "../../utils/formatTime";
+import { isManualProject } from "../../utils/projectKind";
 import { pendingReviewWork } from "../../utils/reviewPending";
 import { WIDE_MAX_WIDTH, screenLayout } from "../../utils/screenLayout";
 import VideoPanel from "../VideoPanel";
@@ -61,7 +62,8 @@ export interface ReviewStepProps {
   onUndoSwap?: () => boolean;
   canUndoSwap?: boolean;
   /** 打开同步播放 / 队形一览。 */
-  onOpenSync?: (tab: "sync" | "overview") => void;
+  /** play：到了那一页就开始播放队形（只给没有视频的作品用）。 */
+  onOpenSync?: (tab: "sync" | "overview", options?: { play?: boolean }) => void;
   /** 编辑选中的队形（预览状态下由上层决定要不要先问一句）。 */
   onEditFormation?: (formationId: string) => void;
   /** 这个队形不对：由上层给出「去改 / 删掉」的选择。 */
@@ -309,6 +311,7 @@ export default function ReviewStep({
   const selectedItem = sequence.find((item) => item.id === selectedItemId) ??
     sequence.find((item) => item.id === preferredItemId) ?? sequence[0] ?? null;
   const selectedFormation = formationForItem(selectedItem);
+  const selectedBlock = selectedFormation ? timeline.find((block) => block.formationId === selectedFormation.formationId) : undefined;
   // 那句「N 号…站位可能偏 / 被挡住」点到的人，队形图上也画橙色虚线圈，和「前后位置没把握」的人同一个记号：
   // 都是「这个人的位置没把握，重点看」。只加在显示用的这一份上，存着的队形不动；确认以后句子没了，这些圈也没了。
   const stageFormations = useMemo(() => formations.map((formation) => {
@@ -521,7 +524,8 @@ export default function ReviewStep({
   const watchFromStart = () => {
     if (!onOpenSync || Date.now() < confirmLockUntil.current) return;
     editorDispatch({ type: "SET_CURRENT_TIME", payload: 0 });
-    onOpenSync("sync");
+    // 手工作品的按钮写的是「播放队形」：到了那一页就播，不用在那边再点一次同名的按钮（盲审第五轮 2.3）。
+    onOpenSync("sync", isManualProject(state) ? { play: true } : undefined);
   };
 
   // 这句话不计时消失（不用赶着看），留到用户做下一件事：再改了别的、或者自己换到别的队形，就不再提。
@@ -560,9 +564,7 @@ export default function ReviewStep({
     ? (contentWidth - STUDIO_SPACE.xs) * SPLIT_MEDIA_FLEX / (SPLIT_MEDIA_FLEX + SPLIT_STAGE_FLEX)
     : contentWidth;
   // 手工 / 示例项目从来没有视频：不留空的视频框，不提「重新关联」「人物身份」，那些都不是它的事。
-  const noVideoProject = state.videoStatus === "none" && !state.videoInfo && !state.videoMetadata && !state.videoError &&
-    !state.autoAnalysis && !state.analysisPreview &&
-    state.choreography.formations.every((formation) => !formation.isAIGenerated && !formation.needsReview);
+  const noVideoProject = isManualProject(state);
   const videoHeight = noVideoProject ? 0 : !hasPlayableVideo && state.videoStatus !== "loading" ? VIDEO_PLACEHOLDER_HEIGHT
     : mediaWidth > 0 && area.height > 0
       ? Math.round(Math.min(mediaWidth / videoAspect, area.height * (sideBySide ? SPLIT_VIDEO_HEIGHT_SHARE : VIDEO_HEIGHT_SHARE)))
@@ -917,7 +919,10 @@ export default function ReviewStep({
               {!phone && selectedHasRing ? (
                 <Text numberOfLines={1} style={styles.captionLegend}>{tx("橙色虚线圈＝位置没把握")}</Text>
               ) : null}
-              <Text style={styles.captionTime}>{formatTime(selectedItem?.time ?? 0)}</Text>
+              {/* 一个队形是从几秒到几秒的一段（Winter 2026-12-25），各页都这么写；以前这里只写代表画面的那一刻。 */}
+              <Text testID="review-caption-time" style={styles.captionTime}>
+                {selectedBlock ? formatTimeRange(selectedBlock.start, selectedBlock.end) : formatTime(selectedItem?.time ?? 0)}
+              </Text>
               {noVideoProject ? null : <View style={[styles.statePill, isPending(selectedFormation) ? styles.statePending : styles.stateDone]}>
                 <Text style={isPending(selectedFormation) ? styles.statePendingText : styles.stateDoneText}>
                   {/* 队形本身确认过、只差走到它的那段过渡时写明白，不和下面那句「队形已确认」打架（盲审第三轮 3.12）。 */}

@@ -890,7 +890,7 @@ test("iPad landscape: one full-height card on the left (this formation, video, e
     // 卡片里从上到下：队形名 → 时间 → 视频 → 全部队形；列表撑满剩下的高度（flex: 1），视频下面不留空。
     const places = order(h, panel,
       (node) => node.props.accessibilityLabel === "修改队形名称",
-      (node) => node.props.accessibilityLabel === "队形时间（分:秒）",
+      (node) => node.props.accessibilityLabel === "队形开始时间（分:秒）",
       (node) => node.type === "VideoPanel",
       (node) => node.props.testID === "formation-side-list");
     assert.ok(places.every((index) => index >= 0) && places.every((index, i) => i === 0 || index > places[i - 1]), `${label}: order ${places}`);
@@ -900,7 +900,7 @@ test("iPad landscape: one full-height card on the left (this formation, video, e
     assert.deepEqual(rows.map((row) => [row.props.accessibilityLabel, row.props.accessibilityState.selected]),
       [["切换到队形 1：Manual", true], ["切换到队形 2：队形 2 · 一排", false], ["切换到队形 3：队形 3 · 一列", false]]);
     assert.ok(rows.every((row) => Object.assign({}, ...[row.props.style({ pressed: false })].flat().filter(Boolean)).height >= 44), "rows are comfortable touch targets");
-    assert.match(JSON.stringify(h.nodes(list).filter((node) => node.type === "Text").map((node) => node.props.children)), /0:12\.5/, "each row shows its time");
+    assert.match(JSON.stringify(h.nodes(list).filter((node) => node.type === "Text").map((node) => node.props.children)), /"0:12–0:27"/, "each row shows the span it covers, from–to");
     // 队形列表只在左栏出现一次：舞台下面不再重复一条横向队形条。
     assert.equal(h.nodes().find((node) => node.type === "FormationEditor").props.formationStrip, null);
     assert.equal(h.nodes().filter((node) => node.props.accessibilityLabel === "切换到队形 2：队形 2 · 一排").length, 1);
@@ -948,7 +948,7 @@ test("upright iPad and phones keep the stacked editor: name and time, then the v
       (node) => node.type === "VideoPanel",
       (node) => node.type === "FormationEditor");
     assert.ok(places.every((index, i) => index >= 0 && (i === 0 || index > places[i - 1])), `${windowSize.width}: order ${places}`);
-    assert.equal(phone.nodes().some((node) => node.props.accessibilityLabel === "队形时间（分:秒）"), false, "the time field is not open until asked for");
+    assert.equal(phone.nodes().some((node) => node.props.accessibilityLabel === "队形开始时间（分:秒）"), false, "the time field is not open until asked for");
     const strip = phone.nodes().find((node) => node.type === "FormationEditor").props.formationStrip;
     assert.equal(phone.nodes(strip).filter((node) => node.props.accessibilityLabel?.startsWith("切换到队形")).length, 3, "the pills stay under the stage");
   }

@@ -131,22 +131,28 @@ test("F07 time can be edited and undone; invalid/crossing times do not erase adj
   h.render();
   press(h, "添加队形");
   const createdId = h.state.selectedFormationId;
-  const originalTime = h.state.choreography.formations.find(f => f.formationId === createdId).videoTime;
-  const changeTime = value => {
+  const created = () => h.state.choreography.formations.find(f => f.formationId === createdId);
+  const originalTime = created().videoTime;
+  // 2026-12-25：一个队形是从几秒到几秒的一段。时间是起止两个框，写进 startTime / endTime。
+  const changeStart = value => {
     // 手机上时间是名字行里的小按钮，点开才是输入框（2026-12-23）。
-    if (!h.nodes().some(n => n.props.accessibilityLabel === "队形时间（分:秒）")) press(h, "修改队形时间");
-    const input = h.nodes().find(n => n.props.accessibilityLabel === "队形时间（分:秒）");
-    assert.ok(input, "new formation needs a usable time editor");
-    input.props.onChangeText(value); h.render(); press(h, "确定队形时间");
+    const box = () => h.nodes().find(n => n.props.accessibilityLabel === "队形开始时间（分:秒）");
+    if (!box()) press(h, "修改队形时间");
+    assert.ok(box(), "new formation needs a usable time editor");
+    box().props.onChangeText(value); h.render(); press(h, "确定队形时间");
   };
-  changeTime("25");
-  assert.equal(h.state.choreography.formations.find(f => f.formationId === createdId).videoTime, 25);
+  changeStart("25");
+  assert.equal(created().startTime, 25);
+  assert.ok(created().videoTime >= 25 && created().videoTime <= created().endTime, "the representative frame stays inside the span");
   assert.ok(h.editorActions.some(a => a.type === "SET_CURRENT_TIME" && a.payload === 25));
   h.nodes().find(n => n.type === "FormationEditor").props.onUndo(); h.render();
-  assert.equal(h.state.choreography.formations.find(f => f.formationId === createdId).videoTime, originalTime);
+  assert.equal(created().startTime, undefined);
+  assert.equal(created().videoTime, originalTime);
+  // 20、10 伸进了前一个队形（它从 0:20 开始）。
   for (const value of ["", "abc", "-1", "20", "10"]) {
-    changeTime(value);
-    assert.equal(h.state.choreography.formations.find(f => f.formationId === createdId).videoTime, originalTime);
+    changeStart(value);
+    assert.equal(created().startTime, undefined, `${value} must not apply`);
+    assert.equal(created().videoTime, originalTime);
   }
   assert.ok(h.nodes().some(n => n.props.accessibilityRole === "alert"), "invalid input needs visible feedback");
   const { buildReviewSequence } = loadModule("src/components/workflow/reviewSequenceModel.ts");

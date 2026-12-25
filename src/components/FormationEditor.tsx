@@ -1025,6 +1025,8 @@ export default function FormationEditor({
           </Pressable>;
         })}
       </ScrollView>;
+    /** 舞台上方那一行现在只是一句操作提示（没有按钮，也没有刚发生的事要说）。 */
+    const rowIdle = !adding && !flash && !selection.length && !selectionBox && !hoverLabel;
     return <View style={[workspaceStyles.root, toolRail && workspaceStyles.rootRail]}>
       {/* 舞台这一栏一直包在同一个容器里：工具栏换到侧边或换回底部时，舞台、缩放、选中都不重建。 */}
       <View style={workspaceStyles.main}>
@@ -1064,7 +1066,6 @@ export default function FormationEditor({
         </>}
       </View>
       <View testID="formation-workspace-viewport" style={workspaceStyles.viewport} onLayout={e => setViewport(e.nativeEvent.layout)}>
-        {stageNotices ? <View pointerEvents="box-none" style={workspaceStyles.stageNotices}>{stageNotices}</View> : null}
         <View testID="formation-stage-frame" style={{ width: workspaceWidth * zoom, height: workspaceWidth * zoom / WORKSPACE_STAGE_ASPECT, transform: [{ translateX: pan.x }, { translateY: pan.y }] }}>
           <Text pointerEvents="none" numberOfLines={1} style={workspaceStyles.backLabel}>{workspaceWidth * zoom < 200 ? tx("后") : tx("舞台后方")}</Text>
           {/* 橙色虚线圈在这一页也要说是什么：以前只有检查页写了，这里看着像「已选中」（盲审第四轮 3.4）。 */}
@@ -1111,6 +1112,11 @@ export default function FormationEditor({
           </Pressable>}
         </View>}
       </View>
+      {/* 外层给的提示和报错：浮着，不占排版位置。舞台上方那一行只是一句操作提示时盖在那一行上，刚改完的结果马上能看全；
+          那一行有按钮（选了人、正在加人）或有话要说时让开，落到舞台上沿，「N 人已选」和它的按钮照样点得到。
+          以前一律压在舞台上沿，小手机上舞台只有 160 点高，后排的人整个被盖住好几秒（盲审第五轮 1.6）。 */}
+      {stageNotices ? <View testID="formation-notice-layer" pointerEvents="box-none"
+        style={[workspaceStyles.stageNotices, !rowIdle && workspaceStyles.stageNoticesOnStage]}>{stageNotices}</View> : null}
       <View style={workspaceStyles.transport}>
         <View style={workspaceStyles.undoGroup}>
           {[[tx("撤销"), "rotate-ccw", onUndo ?? undo, onUndo ? canUndo : editor.canUndoHere], [tx("重做"), "rotate-cw", onRedo ?? redo, onRedo ? canRedo : editor.canRedoHere]].map(([label, icon, callback, enabled]) => <Pressable key={String(label)} accessibilityRole="button" accessibilityLabel={String(label)} disabled={!enabled} onPress={() => { if (enabled) (callback as () => void)(); }} style={workspaceStyles.iconButton}><Feather name={icon as any} size={22} color={enabled ? "white" : "rgba(247,245,240,0.28)"} /></Pressable>)}
@@ -1629,11 +1635,14 @@ const styles = StyleSheet.create({
 
 const WORKSPACE_CONTROL = "#232633";
 
+/** 舞台上方那一行（操作提示 / 「N 人已选」）的固定高度。 */
+const SELECTION_ROW_HEIGHT = 44;
+
 const workspaceStyles = StyleSheet.create({
   root: { flex: 1, backgroundColor: STUDIO_COLORS.background, minHeight: 0 },
   rootRail: { flexDirection: "row" },
   main: { flex: 1, minWidth: 0, minHeight: 0 },
-  selectionRow: { height: 44, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
+  selectionRow: { height: SELECTION_ROW_HEIGHT, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
   selectionBadge: { color: STUDIO_COLORS.onAccent, backgroundColor: STUDIO_COLORS.accentFill, fontSize: 14, fontWeight: "700", paddingHorizontal: 14, paddingVertical: 5, borderRadius: 16, overflow: "hidden" },
   // 选了人的那一行：两头对齐，最宽 480（平板上不拉到整栏那么开）。
   selectionBar: { flex: 1, maxWidth: 480, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, paddingHorizontal: 8 },
@@ -1653,6 +1662,7 @@ const workspaceStyles = StyleSheet.create({
   viewport: { flex: 1, minHeight: 80, alignItems: "center", justifyContent: "center", overflow: "hidden" },
   // 提示条：盖在舞台上沿，不占排版位置（出现、消失时舞台不动）。
   stageNotices: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 6 },
+  stageNoticesOnStage: { top: SELECTION_ROW_HEIGHT },
   stage: { flex: 1, borderWidth: 1, borderColor: STUDIO_COLORS.accentLine, borderRadius: 14, overflow: "hidden" },
   ringLegend: { position: "absolute", top: 5, right: 10, zIndex: 1, color: STAGE_COLORS.uncertain, fontSize: STUDIO_TYPE.caption, fontWeight: "600", opacity: 0.9 },
   backLabel: { position: "absolute", top: 5, left: 10, zIndex: 1, color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, fontWeight: "600", opacity: 0.8 },

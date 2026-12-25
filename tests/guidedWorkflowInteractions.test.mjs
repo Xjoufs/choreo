@@ -1327,6 +1327,9 @@ test("every formation has an edit entry; editing a preview formation adopts the 
   review().props.onOpenSync("overview");
   assert.deepEqual(h.routes.at(-1), { pathname: "/formation-sync", params: { tab: "overview" } });
   assert.equal(h.navigationPlayback.at(-1), false, "playback is paused before leaving the page");
+  // 手工作品的「播放队形」：告诉那一页到了就播。
+  review().props.onOpenSync("sync", { play: true });
+  assert.deepEqual(h.routes.at(-1), { pathname: "/formation-sync", params: { tab: "sync", play: "1" } });
 });
 
 test("the review page offers sync playback, the overview and an edit button for the selected formation", () => {
@@ -1538,7 +1541,7 @@ test("a project with no video gets a page without video controls: its way to pla
   const tree = h.render(step, {
     pendingApplication: false, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {},
     onConfirmFormationReview() {}, onConfirmTransitionReview() {}, onRelinkVideo() {}, onRejectFormation() {}, onPrepareVideo() {},
-    onOpenSync: (tab) => opened.push(tab),
+    onOpenSync: (tab, options) => opened.push(options ? [tab, options] : tab),
   });
   const labelled = (label) => find(tree, (n) => n.props?.accessibilityLabel === label);
   assert.equal(find(tree, (n) => n.type === "ReviewTransport").props.timelineOnly, true, "no dead play button, no speed button");
@@ -1549,7 +1552,8 @@ test("a project with no video gets a page without video controls: its way to pla
   assert.equal(labelled("下一个队形"), null);
   assert.equal(labelled("已经是最后一个队形"), null);
   labelled("去编排谱播放队形").props.onPress();
-  assert.deepEqual(opened, ["sync"]);
+  // 盲审第五轮 2.3：按钮写的是「播放队形」，到了那一页就播，不是只换一页、再点一次同名的按钮。
+  assert.deepEqual(opened, [["sync", { play: true }]]);
   assert.equal(h.editor.currentTime, 0, "it plays from the start");
 });
 

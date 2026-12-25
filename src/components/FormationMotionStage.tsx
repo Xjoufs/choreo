@@ -78,7 +78,10 @@ const StageDancer = memo(function StageDancer({ dancer, position, side, dim, rin
       </Text>
       {label.below ? (
         <Text numberOfLines={1} allowFontScaling={false}
-          style={[styles.dancerCaption, { top: radius * 2 + 1, left: -radius * 4, width: radius * 10, fontSize: Math.max(9, radius * 0.85) }]}>
+          // left 要减掉边框：绝对定位从边框内侧算起，不减的话名字比圆点中心偏右一个边框宽。
+          // maxWidth 要写明：网页上单行文字自带 max-width: 100%（这里的 100% 是圆点的宽），名字框被压成圆点那么窄，
+          // 「小雨」显示成「小..」，还画在圆点左下方老远（盲审第五轮，三个评审都报了）。
+          style={[styles.dancerCaption, { top: radius * 2 + 1, left: -radius * 4 - border, width: radius * 10, maxWidth: radius * 10, fontSize: Math.max(9, radius * 0.85) }]}>
           {label.below}
         </Text>
       ) : null}

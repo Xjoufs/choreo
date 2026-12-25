@@ -1,8 +1,8 @@
 import { Feather } from "@expo/vector-icons";
 import { takeEditorEntryNotice } from "./editorEntryNotice";
 import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useRef, useState } from "react";
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from "react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance, type TextInputInstance } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import FormationEditor from "../components/FormationEditor";
 import FadeInView from "../components/motion/FadeInView";
@@ -12,7 +12,8 @@ import { useProjectFileActions } from "../hooks/useProjectFileActions";
 import { useScreenLayout } from "../hooks/useScreenLayout";
 import { phoneEditorVideoHeights } from "../utils/screenLayout";
 import { hasWatchableVideo, planAddedFormation } from "../utils/addFormation";
-import { clockLabel, roundToHundredths as round2 } from "../utils/formatTime";
+import { clockLabel, formatTimeRange, roundToHundredths as round2 } from "../utils/formatTime";
+import { buildFormationTimeline, formationRangeProblem } from "../cv/formationTimeline";
 import { formationHistoryStep } from "../state/formationEditHistory";
 import { useChoreography } from "../state/useChoreography";
 import { useEditorDispatch, useEditorStateRef } from "../state/useEditor";
@@ -100,9 +101,18 @@ export default function FormationEditorScreen() {
   const formations = [...choreo.choreography.formations].sort((a, b) => a.videoTime - b.videoTime);
   const currentIndex = formations.findIndex(item => item.formationId === formationId);
   const currentFormation = formations[currentIndex];
-  // 草稿和报错都记着是给哪个队形、哪个时间的，换队形或时间变了就自动作废。
-  const [timeDraft, setTimeDraft] = useState<{ formationId: string; videoTime: number; text: string } | null>(null);
-  const [problem, setProblem] = useState<{ formationId: string; text: string } | null>(null);
+  // 一个队形是从几秒到几秒的一段，不是一个时刻（Winter 2026-12-25）。起止取自时间线：人定过的以人定的为准，
+  // 否则是识别出来的站定段，手工队形按前后队形推算。存着的 videoTime 只是代表画面的那一刻，不当「这个队形的时间」写出来。
+  const timeline = useMemo(() => buildFormationTimeline(choreo.choreography.formations, choreo.autoAnalysis?.segments),
+    [choreo.choreography.formations, choreo.autoAnalysis?.segments]);
+  const rangeOf = (formation: Formation) => {
+    const block = timeline.find(item => item.formationId === formation.formationId);
+    return block ? { start: block.start, end: block.end } : { start: formation.videoTime, end: formation.videoTime };
+  };
+  // 草稿和报错都记着是给哪个队形、哪一段起止的，换队形或起止变了就自动作废。
+  const [timeDraft, setTimeDraft] = useState<{ formationId: string; base: string; start: string; end: string } | null>(null);
+  /** passing：人已经离开输入框、时间没改成时说的那一句，过几秒自己收起（框里已经恢复成真正的时间）。 */
+  const [problem, setProblem] = useState<{ formationId: string; text: string; passing?: boolean } | null>(null);
   const [nameDraft, setNameDraft] = useState<{ formationId: string; text: string } | null>(null);
   // 手机上时间收成名字行里的一个小按钮，点开才换成输入框（和改名一样占同一行，不挤舞台）。这里记是哪个队形开着。
   const [timeOpenFor, setTimeOpenFor] = useState<string | null>(null);
@@ -111,19 +121,58 @@ export default function FormationEditorScreen() {
   const videoDuration = choreo.videoInfo?.duration ?? choreo.videoMetadata?.duration;
   const videoUri = choreo.videoInfo?.uri;
   const hasVideo = hasWatchableVideo(videoUri);
-  const timeInput = currentFormation && timeDraft?.formationId === currentFormation.formationId && timeDraft.videoTime === currentFormation.videoTime
-    ? timeDraft.text : currentFormation ? clockLabel(currentFormation.videoTime) : "";
+  const range = currentFormation ? rangeOf(currentFormation) : { start: 0, end: 0 };
+  const rangeBase = `${range.start}:${range.end}`;
+  const liveDraft = currentFormation && timeDraft?.formationId === currentFormation.formationId && timeDraft.base === rangeBase ? timeDraft : null;
+  const startInput = liveDraft ? liveDraft.start : currentFormation ? clockLabel(range.start) : "";
+  const endInput = liveDraft ? liveDraft.end : currentFormation ? clockLabel(range.end) : "";
   const timeError = problem && problem.formationId === currentFormation?.formationId ? problem.text : "";
   const renaming = Boolean(currentFormation && nameDraft?.formationId === currentFormation.formationId);
-  const setTimeInput = (text: string) => {
-    if (currentFormation) setTimeDraft({ formationId: currentFormation.formationId, videoTime: currentFormation.videoTime, text });
+  const setRangeInput = (field: "start" | "end", text: string) => {
+    if (!currentFormation) return;
+    // 又开始写了：上一次「时间没改：…」那句不再挂着。
+    if (problem?.passing) setProblem(null);
+    setTimeDraft({ formationId: currentFormation.formationId, base: rangeBase, start: field === "start" ? text : startInput, end: field === "end" ? text : endInput });
   };
+  /** 光标在哪个时间框里；两个框之间来回点不算离开。 */
+  const focusedTimeField = useRef<"start" | "end" | null>(null);
+  const leaveTimeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const leaveTimeFieldsRef = useRef(() => {});
+  /**
+   * 离开时间框后的那一小会儿（见 onTimeFieldBlur）里就去换队形、加队形、删队形、返回：先把刚写的时间落定，再做后面的事。
+   * 不然点得快时刚改的时间悄悄丢掉、点得慢时又算数，同一个动作两种结果。
+   */
+  const settleTimeFields = () => {
+    if (!leaveTimeTimer.current) return;
+    clearTimeout(leaveTimeTimer.current);
+    leaveTimeTimer.current = null;
+    leaveTimeFieldsRef.current();
+  };
+  const startTimeRef = useRef<TextInputInstance>(null);
+  const endTimeRef = useRef<TextInputInstance>(null);
   const clearNotice = () => { session.notice = null; setNoticeState(null); };
-  const setTimeError = (text: string) => {
+  const setTimeError = (text: string, passing = false) => {
     // 报错时把上一条「已改好」收掉，免得一条报错和一条成功同时挂着。
     if (text) clearNotice();
-    setProblem(text && currentFormation ? { formationId: currentFormation.formationId, text } : null);
+    setProblem(text && currentFormation ? { formationId: currentFormation.formationId, text, passing } : null);
   };
+  useEffect(() => {
+    if (!problem?.passing) return;
+    const timer = setTimeout(() => setProblem(current => current === problem ? null : current), 6000);
+    return () => clearTimeout(timer);
+  }, [problem]);
+  // 换到别的队形：上一个队形没写完的时间和它的报错不留着。以前填了「abc」再切走、切回来，框里还是「abc」，
+  // 提示也还在，这个队形真正的时间哪儿都看不到（盲审第五轮 2.1）。
+  useEffect(() => {
+    setTimeDraft(null);
+    setProblem(null);
+    focusedTimeField.current = null;
+    if (leaveTimeTimer.current) { clearTimeout(leaveTimeTimer.current); leaveTimeTimer.current = null; }
+  }, [formationId]);
+  // 页面关掉时还没落定的时间也算数（返回手势不经过下面的 goBack）。
+  const settleTimeFieldsRef = useRef(settleTimeFields);
+  settleTimeFieldsRef.current = settleTimeFields;
+  useEffect(() => () => settleTimeFieldsRef.current(), []);
   const showNotice = (text: string, undoDepth?: number) => {
     session.notice = { id: (session.notice?.id ?? 0) + 1, text, undoDepth };
     setNoticeState(session.notice);
@@ -171,12 +220,14 @@ export default function FormationEditorScreen() {
   }, [currentIndex, layout.sideBySide]);
 
   const returnToVideoRelink = () => {
+    settleTimeFields();
     editorDispatch({ type: "SET_PLAYING", payload: false });
     // 复核页就在栈里：退回到它，而不是再叠一份。
     router.dismissTo("/editor");
   };
   // 返回：回到来的那一页（从编排谱来就回编排谱，从检查编号来就回检查编号）。切换队形用的是 replace，栈里只有这一层。
   const goBack = () => {
+    settleTimeFields();
     editorDispatch({ type: "SET_PLAYING", payload: false });
     if (router.canGoBack?.()) router.back();
     else router.dismissTo("/editor");
@@ -190,6 +241,7 @@ export default function FormationEditorScreen() {
     router.setParams({ formationId: targetId });
   };
   const navigateToFormation = (formation: Formation) => {
+    settleTimeFields();
     synchronizedFormationId.current = formation.formationId;
     pendingSwitch.current = formation.formationId;
     editorDispatch({ type: "SET_PLAYING", payload: false });
@@ -206,6 +258,7 @@ export default function FormationEditorScreen() {
   const toggleFocusDancers = () => { session.focusDancers = !focusDancers; setFocusDancersState(!focusDancers); };
   const addFormation = () => {
     if (!currentFormation) return;
+    settleTimeFields();
     // 放在哪、叫什么由 planAddedFormation 定（有视频加在视频此刻，没有就接在末尾）；这里只管怎么告诉用户。
     const plan = planAddedFormation({
       formations, videoUri, videoTime: editorStateRef.current.currentTime, videoDuration, copyFrom: currentFormation,
@@ -231,31 +284,90 @@ export default function FormationEditorScreen() {
     }
     navigateToFormation(plan.formation);
   };
-  const applyFormationTime = (requested?: number) => {
-    if (!currentFormation) return;
-    const time = requested ?? parseClock(timeInput);
-    const previous = formations[currentIndex - 1];
-    const next = formations[currentIndex + 1];
-    if (time === null || !Number.isFinite(time) || time < 0) {
-      setTimeError(tx("没看懂这个时间。可以填 2:14（分:秒），也可以填 134.5（秒）。"));
-      return;
+  /** 框里的字没动过（还是存着的那个值写出来的样子）就用存着的精确值，免得只改一头时另一头被悄悄取整。 */
+  const typedTime = (text: string, stored: number) => text.trim() === clockLabel(stored) ? stored : parseClock(text);
+  /** 这一段起止不能用时的一句话，和该回到哪个框去改；能用返回 null。 */
+  const rangeProblem = (start: number | null, end: number | null): { text: string; field: "start" | "end" } | null => {
+    if (start === null || !Number.isFinite(start) || start < 0) return { field: "start", text: tx("没看懂开始时间。可以填 2:14（分:秒），也可以填 134.5（秒）。") };
+    if (end === null || !Number.isFinite(end) || end < 0) return { field: "end", text: tx("没看懂结束时间。可以填 2:14（分:秒），也可以填 134.5（秒）。") };
+    const found = formationRangeProblem(timeline, currentFormation.formationId, start, end, videoDuration);
+    if (!found) return null;
+    if (found.kind === "too-short") return { field: "end", text: tx("结束（{0}）要比开始（{1}）晚。", clockLabel(end), clockLabel(start)) };
+    if (found.kind === "before-previous") return { field: "start", text: tx("最早只能从 {0} 开始：前一个队形站到那时。", clockLabel(found.limit)) };
+    if (found.kind === "after-next") return { field: "end", text: tx("最晚只能到 {0}：下一个队形从那时开始。", clockLabel(found.limit)) };
+    if (found.kind === "past-video") return { field: "end", text: tx("超出了视频长度（{0}）。", clockLabel(found.limit)) };
+    return { field: "start", text: tx("没看懂这个时间。可以填 2:14（分:秒），也可以填 134.5（秒）。") };
+  };
+  /**
+   * 把这个队形改成框里写的起止。take：「此刻」只改一头，另一头用框里写的（看不懂就用存着的）。
+   * leaving：人已经离开输入框。这时改不成不把看不懂的字留在框里：恢复成真正的时间，说一句为什么没改。
+   */
+  const applyFormationRange = (take?: { field: "start" | "end"; time: number }, leaving = false): boolean => {
+    if (!currentFormation) return false;
+    const typedStart = typedTime(startInput, range.start);
+    const typedEnd = typedTime(endInput, range.end);
+    const start = take?.field === "start" ? take.time : take ? typedStart ?? range.start : typedStart;
+    let end = take?.field === "end" ? take.time : take ? typedEnd ?? range.end : typedEnd;
+    // 只改了开始，而且改到了原来的结束之后：这是把这一段整个往后挪，结束跟着走（长度不变，不越过下一个队形和视频末尾）。
+    // 不然刚加的手工队形（0:24–0:25）想挪到 0:30，得先被拦一次、再去改结束。结束框自己动过就不替人挪。
+    const endTouched = take?.field === "end" || endInput.trim() !== clockLabel(range.end);
+    if (!endTouched && start !== null && Number.isFinite(start) && start >= 0 &&
+      formationRangeProblem(timeline, currentFormation.formationId, start, range.end, null)?.kind === "too-short") {
+      const next = timeline[timeline.findIndex(item => item.formationId === currentFormation.formationId) + 1];
+      const ceiling = Math.min(next ? next.start : Infinity, videoDuration && videoDuration > 0 ? videoDuration : Infinity);
+      const moved = start + (range.end - range.start);
+      const capped = Math.min(moved, ceiling);
+      // 挪过去以后连最短的一段都放不下：照没封顶的算，下面会说清是撞上了下一个队形还是视频末尾。
+      end = formationRangeProblem(timeline, currentFormation.formationId, start, capped, null) ? moved : capped;
     }
-    if (Number.isFinite(videoDuration) && time > videoDuration!) {
-      setTimeError(tx("超出了视频长度（{0}）。", clockLabel(videoDuration!)));
-      return;
-    }
-    if ((previous && time <= previous.videoTime) || (next && time >= next.videoTime)) {
-      setTimeError(tx("这个队形要排在前后两个队形之间：{0}{1}{2}。", previous ? tx("晚于 {0}", clockLabel(previous.videoTime)) : "", previous && next ? tx("、") : "", next ? tx("早于 {0}", clockLabel(next.videoTime)) : ""));
-      return;
+    const found = rangeProblem(start, end);
+    if (found || start === null || end === null) {
+      if (leaving) {
+        setTimeDraft(null);
+        setTimeOpenFor(null);
+        setTimeError(tx("时间没改：{0}", found?.text ?? ""), true);
+      } else {
+        setTimeError(found?.text ?? "");
+        // 光标回到要改的那个框里，接着改。
+        (found?.field === "end" ? endTimeRef : startTimeRef).current?.focus?.();
+      }
+      return false;
     }
     setTimeError("");
     setTimeDraft(null);
     setTimeOpenFor(null);
-    if (time === currentFormation.videoTime) return;
-    dispatch({ type: "SET_FORMATION_TIME", payload: { formationId: currentFormation.formationId, videoTime: time } });
+    const startMoved = Math.abs(start - range.start) > 1e-6;
+    if (!startMoved && Math.abs(end - range.end) <= 1e-6) return true;
+    dispatch({ type: "SET_FORMATION_RANGE", payload: { formationId: currentFormation.formationId, startTime: start, endTime: end } });
+    // 视频停到刚改的那一头：一眼看出这一刻是不是真的刚站好 / 刚要走。
     editorDispatch({ type: "SET_PLAYING", payload: false });
-    editorDispatch({ type: "SET_CURRENT_TIME", payload: time });
-    showNotice(tx("时间已改为 {0}", clockLabel(time)));
+    editorDispatch({ type: "SET_CURRENT_TIME", payload: startMoved ? start : end });
+    showNotice(tx("时间已改为 {0}", `${clockLabel(start)}–${clockLabel(end)}`));
+    return true;
+  };
+  const submitFormationRange = () => {
+    if (!applyFormationRange()) return;
+    startTimeRef.current?.blur?.();
+    endTimeRef.current?.blur?.();
+  };
+  leaveTimeFieldsRef.current = () => {
+    // 改完去点别处也算数；没改就点了别处，手机上把输入框收回去。
+    if (liveDraft) applyFormationRange(undefined, true);
+    else setTimeOpenFor(null);
+  };
+  const onTimeFieldFocus = (field: "start" | "end") => {
+    focusedTimeField.current = field;
+    if (leaveTimeTimer.current) { clearTimeout(leaveTimeTimer.current); leaveTimeTimer.current = null; }
+  };
+  const onTimeFieldBlur = () => {
+    focusedTimeField.current = null;
+    if (holdTimeRef.current) return;
+    // 从一个框点到另一个框，中间会先失焦一下：等一等，确实两个框都离开了才算数。
+    if (leaveTimeTimer.current) clearTimeout(leaveTimeTimer.current);
+    leaveTimeTimer.current = setTimeout(() => {
+      leaveTimeTimer.current = null;
+      if (focusedTimeField.current === null && !holdTimeRef.current) leaveTimeFieldsRef.current();
+    }, 120);
   };
   const cancelNameRef = useRef(false);
   const saveFormationName = () => {
@@ -264,6 +376,7 @@ export default function FormationEditorScreen() {
   };
   const deleteFormation = () => {
     if (!currentFormation) return;
+    settleTimeFields();
     const target = currentFormation;
     const neighbour = formations[currentIndex + 1] ?? formations[currentIndex - 1];
     if (!neighbour) {
@@ -280,7 +393,7 @@ export default function FormationEditorScreen() {
       showNotice(tx("已删除“{0}”", displayFormationName(target.name, currentIndex + 1)), historyDepth + 1);
       navigateToFormation(neighbour);
     };
-    const message = tx("删除“{0}”（{1}，{2} 人）？删除后可以撤销。", displayFormationName(target.name, currentIndex + 1), clockLabel(target.videoTime), target.dancers.length);
+    const message = tx("删除“{0}”（{1}，{2} 人）？删除后可以撤销。", displayFormationName(target.name, currentIndex + 1), formatTimeRange(rangeOf(target).start, rangeOf(target).end), target.dancers.length);
     if (Platform.OS === "web") { if (window.confirm(message)) remove(); }
     else Alert.alert(tx("删除这个队形"), message, [{ text: tx("取消"), style: "cancel" }, { text: tx("删除"), style: "destructive", onPress: remove }]);
   };
@@ -336,7 +449,7 @@ export default function FormationEditorScreen() {
           <Text style={[styles.listIndex, selected && styles.listTextSelected]}>{index + 1}</Text>
           <Text numberOfLines={1} style={[styles.listName, selected && styles.listTextSelected]}>{displayFormationName(formation.name, index + 1) || tx("队形 {0}", index + 1)}</Text>
           {formation.needsReview ? <View accessibilityLabel={tx("待确认")} style={styles.listPending} /> : null}
-          <Text style={[styles.listTime, selected && styles.listTextSelected]}>{clockLabel(formation.videoTime)}</Text>
+          <Text style={[styles.listTime, selected && styles.listTextSelected]}>{formatTimeRange(rangeOf(formation).start, rangeOf(formation).end)}</Text>
         </Pressable>;
       })}
     </ScrollView>
@@ -367,25 +480,27 @@ export default function FormationEditorScreen() {
   // 手机：名字、时间、添加、删除排成一行；时间平时只是个小按钮。平板和并排时地方够，时间照旧单独一行。
   const compactMeta = phone;
   const timeOpen = compactMeta && timeOpenFor === currentFormation.formationId;
+  const holdTimePress = { onPressIn: () => { holdTimeRef.current = true; }, onPressOut: () => { holdTimeRef.current = false; } };
+  const timeField = (field: "start" | "end") => {
+    const first = field === "start";
+    return <View style={styles.timeField}>
+      <Text style={styles.timeFieldLabel}>{first ? tx("从") : tx("到")}</Text>
+      <TextInput ref={first ? startTimeRef : endTimeRef} accessibilityLabel={first ? tx("队形开始时间（分:秒）") : tx("队形结束时间（分:秒）")}
+        keyboardType="numbers-and-punctuation" returnKeyType="done" submitBehavior="submit"
+        value={first ? startInput : endInput} onChangeText={text => setRangeInput(field, text)} onSubmitEditing={submitFormationRange}
+        autoFocus={compactMeta && first} onFocus={() => onTimeFieldFocus(field)} onBlur={onTimeFieldBlur} selectTextOnFocus style={styles.timeInput} />
+      {hasVideo && <Pressable accessibilityRole="button" accessibilityLabel={first ? tx("开始取视频此刻") : tx("结束取视频此刻")}
+        accessibilityHint={first ? tx("把这个队形的开始改成视频现在停的位置") : tx("把这个队形的结束改成视频现在停的位置")}
+        hitSlop={{ top: 0, bottom: 0, left: 0, right: 4 }} {...holdTimePress}
+        onPress={() => applyFormationRange({ field, time: round2(editorStateRef.current.currentTime) })} style={({ pressed }) => [styles.takeNow, pressed && styles.pressed]}>
+        <Text style={styles.takeNowText}>{tx("此刻")}</Text>
+      </Pressable>}
+    </View>;
+  };
   const timeControls = <>
-    <View style={styles.timeField}>
-      <Feather name="clock" size={14} color={STUDIO_COLORS.muted} />
-      <TextInput accessibilityLabel={tx("队形时间（分:秒）")} keyboardType="numbers-and-punctuation" returnKeyType="done" value={timeInput} onChangeText={setTimeInput} onSubmitEditing={() => applyFormationTime()}
-        autoFocus={compactMeta}
-        // 改完去点别处也算数：以前不点「应用」就悄悄作废，输入框里却还留着新值。手机上没改就点了别处，把输入框收回去。
-        onBlur={() => {
-          if (holdTimeRef.current) return;
-          if (timeDraft && timeDraft.formationId === currentFormation.formationId && timeDraft.videoTime === currentFormation.videoTime) applyFormationTime();
-          else setTimeOpenFor(null);
-        }}
-        selectTextOnFocus style={styles.timeInput} />
-    </View>
-    <Pressable accessibilityRole="button" accessibilityLabel={tx("确定队形时间")} onPress={() => applyFormationTime()} style={({ pressed }) => [styles.applyButton, pressed && styles.pressed]}><Text style={styles.applyText}>{tx("确定")}</Text></Pressable>
-    {hasVideo && <Pressable accessibilityRole="button" accessibilityLabel={tx("取视频当前时刻")} accessibilityHint={tx("把这个队形的时间改成视频现在停的位置")}
-      onPressIn={() => { holdTimeRef.current = true; }} onPressOut={() => { holdTimeRef.current = false; }}
-      onPress={() => applyFormationTime(round2(editorStateRef.current.currentTime))} style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}>
-      <Feather name="crosshair" size={15} color={STUDIO_COLORS.accent} /><Text style={styles.applyText}>{tx("取视频此刻")}</Text>
-    </Pressable>}
+    {timeField("start")}
+    {timeField("end")}
+    <Pressable accessibilityRole="button" accessibilityLabel={tx("确定队形时间")} {...holdTimePress} onPress={submitFormationRange} style={({ pressed }) => [styles.applyButton, pressed && styles.pressed]}><Text style={styles.applyText}>{tx("确定")}</Text></Pressable>
   </>;
   // 左栏里视频铺满卡片宽度（竖拍的视频按高度封顶）；竖着的 iPad 视频放大一些。
   const videoFillHeight = side
@@ -444,7 +559,7 @@ export default function FormationEditorScreen() {
             </> : timeOpen ? <>
               {timeControls}
               <View style={styles.rowSpacer} />
-              <Pressable accessibilityRole="button" accessibilityLabel={tx("不改时间了")} onPressIn={() => { holdTimeRef.current = true; }} onPressOut={() => { holdTimeRef.current = false; }}
+              <Pressable accessibilityRole="button" accessibilityLabel={tx("不改时间了")} {...holdTimePress}
                 onPress={() => { setTimeDraft(null); setTimeError(""); setTimeOpenFor(null); }} style={styles.button}><Feather name="x" size={20} color={STUDIO_COLORS.muted} /></Pressable>
             </> : <>
               <Pressable accessibilityRole="button" accessibilityLabel={tx("修改队形名称")} accessibilityHint={tx("当前名称：{0}", displayFormationName(currentFormation.name, currentIndex + 1))}
@@ -452,9 +567,9 @@ export default function FormationEditorScreen() {
                 <Text numberOfLines={1} style={styles.nameText}>{displayFormationName(currentFormation.name, currentIndex + 1) || tx("队形 {0}", currentIndex + 1)}</Text>
                 <Feather name="edit-2" size={14} color={STUDIO_COLORS.muted} />
               </Pressable>
-              {compactMeta && <Pressable accessibilityRole="button" accessibilityLabel={tx("修改队形时间")} accessibilityHint={tx("当前时间：{0}", clockLabel(currentFormation.videoTime))}
-                onPress={() => setTimeOpenFor(currentFormation.formationId)} style={({ pressed }) => [styles.timeChip, pressed && styles.pressed]}>
-                <Feather name="clock" size={14} color={STUDIO_COLORS.muted} /><Text style={styles.timeChipText}>{clockLabel(currentFormation.videoTime)}</Text>
+              {compactMeta && <Pressable accessibilityRole="button" accessibilityLabel={tx("修改队形时间")} accessibilityHint={tx("当前时间：{0}", `${clockLabel(range.start)}–${clockLabel(range.end)}`)}
+                onPress={() => { if (problem?.passing) setProblem(null); setTimeOpenFor(currentFormation.formationId); }} style={({ pressed }) => [styles.timeChip, pressed && styles.pressed]}>
+                <Feather name="clock" size={14} color={STUDIO_COLORS.muted} /><Text style={styles.timeChipText}>{formatTimeRange(range.start, range.end)}</Text>
               </Pressable>}
               <Pressable accessibilityRole="button" accessibilityLabel={tx("添加队形")}
                 accessibilityHint={hasVideo ? tx("在视频当前时刻插入一个队形，复制当前站位") : tx("复制当前站位，加到末尾")}
@@ -466,7 +581,7 @@ export default function FormationEditorScreen() {
           </View>}
           {videoEnlarged || compactMeta ? null : <View style={[styles.timeRow, side && styles.timeRowSide]}>
             {timeControls}
-            <Text style={[styles.timeNote, side && styles.timeNoteSide]} numberOfLines={1}>{tx("写成 分:秒，或只写秒数")}</Text>
+            <Text style={[styles.timeNote, side && styles.timeNoteSide]} numberOfLines={1}>{hasVideo ? tx("写成 分:秒，或只写秒数；「此刻」取视频现在停的位置") : tx("写成 分:秒，或只写秒数")}</Text>
           </View>}
           {floatNotices ? null : notices}
         </View>
@@ -498,8 +613,12 @@ const styles = StyleSheet.create({
   timeChip: { height: 44, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 10, borderRadius: 12, backgroundColor: STUDIO_COLORS.surface, borderWidth: 1, borderColor: STUDIO_COLORS.hairline },
   timeChipText: { color: STUDIO_COLORS.text, fontSize: 15, fontWeight: "700", fontVariant: ["tabular-nums"] },
   timeRow: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingTop: 4 },
-  timeField: { flexDirection: "row", alignItems: "center", gap: 4, height: 44, paddingHorizontal: 10, borderRadius: 12, backgroundColor: STUDIO_COLORS.surface, borderWidth: 1, borderColor: STUDIO_COLORS.hairline },
-  timeInput: { width: 68, minHeight: 40, color: STUDIO_COLORS.text, fontSize: 15, fontWeight: "700", textAlign: "center", fontVariant: ["tabular-nums"] },
+  // 一个框：「从 / 到」、时间、「此刻」。两个框加「确定」和「×」要在 375 点宽的手机上排成一行。
+  timeField: { flexDirection: "row", alignItems: "center", gap: 3, height: 44, paddingLeft: 8, paddingRight: 2, borderRadius: 12, backgroundColor: STUDIO_COLORS.surface, borderWidth: 1, borderColor: STUDIO_COLORS.hairline },
+  timeFieldLabel: { color: STUDIO_COLORS.muted, fontSize: 13 },
+  timeInput: { width: 54, minHeight: 40, color: STUDIO_COLORS.text, fontSize: 14, fontWeight: "700", textAlign: "center", fontVariant: ["tabular-nums"] },
+  takeNow: { height: 40, paddingHorizontal: 5, alignItems: "center", justifyContent: "center", borderRadius: 10 },
+  takeNowText: { color: STUDIO_COLORS.accent, fontSize: 12, fontWeight: "700" },
   applyButton: { minWidth: 52, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 12, paddingHorizontal: 10, backgroundColor: STUDIO_COLORS.accentSoft },
   notice: { flexDirection: "row", alignItems: "center", gap: 6, marginHorizontal: 12, marginTop: 6, paddingLeft: 10, paddingRight: 4, minHeight: 36, borderRadius: 10, backgroundColor: STUDIO_COLORS.surface, borderWidth: 1, borderColor: STUDIO_COLORS.hairline },
   noticeText: { flex: 1, color: STUDIO_COLORS.text, fontSize: 12, lineHeight: 16, paddingVertical: 4 },

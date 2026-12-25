@@ -38,6 +38,7 @@ import { useScreenLayout } from "../hooks/useScreenLayout";
 import { useChoreography } from "../state/useChoreography";
 import { useEditor } from "../state/useEditor";
 import { formatTime, formatTimeRange } from "../utils/formatTime";
+import { isManualProject } from "../utils/projectKind";
 import { tx } from "../i18n/tx";
 import { pendingReviewWork } from "../utils/reviewPending";
 
@@ -45,6 +46,9 @@ export type SyncTab = "sync" | "overview";
 
 /** 队形自己走时钟时多久更新一次时间；两次更新之间舞台用 Animated 补间。 */
 const STAGE_TICK_MS = 100;
+
+/** 一览的卡片至少这么宽才放得下「0:06–0:12」；再窄只写开始。 */
+const OVERVIEW_RANGE_MIN_CARD_WIDTH = 80;
 
 /**
  * 同步播放 + 全曲一览。
@@ -56,7 +60,7 @@ const STAGE_TICK_MS = 100;
  * - 横着的大窗口（iPad 横屏）：视频和队形左右并排，联动条和播放栏在下面横跨两边。
  */
 export default function FormationSyncScreen() {
-  const params = useLocalSearchParams<{ tab?: string; entry?: string }>();
+  const params = useLocalSearchParams<{ tab?: string; entry?: string; play?: string }>();
   const { state: choreo, dispatch: choreoDispatch } = useChoreography();
   const { pickVideo, isLoading: isPickingVideo } = useVideoPicker();
   const { state: editor, dispatch: editorDispatch } = useEditor();
@@ -197,6 +201,15 @@ export default function FormationSyncScreen() {
     if (stagePlaying && stageTime >= duration) setStagePlaying(false);
   }, [stagePlaying, stageTime, duration]);
 
+  // 从手工作品的「播放队形」进来：到了就播。以前只是换到这一页，舞台不动，底下又是一个同名的「播放队形」，
+  // 要再点一次（盲审第五轮 2.3）。只播一次：去改队形再回来不会自己又播起来。
+  const autoPlayed = useRef(false);
+  useEffect(() => {
+    if (autoPlayed.current || params.play !== "1" || linked || !(duration > 0)) return;
+    autoPlayed.current = true;
+    setStagePlaying(true);
+  }, [params.play, linked, duration]);
+
   // 离开这一页（返回键、iPhone 侧滑返回、切到别的页面）时两边都暂停。
   useFocusEffect(useCallback(() => () => {
     editorDispatch({ type: "SET_PLAYING", payload: false });
@@ -269,9 +282,11 @@ export default function FormationSyncScreen() {
     choreoDispatch({ type: "SET_SELECTED_FORMATION_ID", payload: target });
     router.push({ pathname: "/formation/[formationId]", params: { formationId: target } });
   };
+  const manualProject = isManualProject(choreo);
   const menuActions: Array<{ key: string; label: string; icon: "edit-3" | "user-check" | "refresh-cw"; run: () => void }> = [
     ...(canEdit ? [{ key: "edit", label: tx("改队形"), icon: "edit-3" as const, run: () => editFormationAt(moment.block?.formationId) }] : []),
-    { key: "review", label: tx("检查编号"), icon: "user-check", run: openReview },
+    // 手工作品的编号是自己摆的，没有可检查的：以前这一项点了只是回到作品页（盲审第五轮 2.7）。
+    ...(manualProject ? [] : [{ key: "review", label: tx("检查编号"), icon: "user-check" as const, run: openReview }]),
     ...(hasVideoSource ? [{ key: "again", label: tx("重新识别"), icon: "refresh-cw" as const, run: reRecognize }] : []),
   ];
 
@@ -495,8 +510,8 @@ export default function FormationSyncScreen() {
           <View testID="score-menu" style={styles.headerMenu}>
           {menuActions.map((item) => (
             <Pressable key={item.key} accessibilityRole="button" accessibilityLabel={item.label} style={styles.menuRow} onPress={item.run}>
-              <Feather name={item.icon} size={16} color={STUDIO_COLORS.muted} />
-              <Text style={styles.menuRowText}>{item.label}</Text>
+              <Feather name={item.icon} size={16} color={STUDIO_COLORS.text} />
+              <Text style={[styles.menuRowText, styles.menuRowAction]}>{item.label}</Text>
             </Pressable>
           ))}
           {/* 竖排列表：每项一行，图标 + 文字 + 开 / 关。 */}
@@ -512,8 +527,8 @@ export default function FormationSyncScreen() {
           {narrowHeader ? (
           <Pressable accessibilityRole="button" accessibilityLabel={showHelp ? tx("收起说明") : tx("看说明")}
             accessibilityState={{ expanded: showHelp }} style={styles.menuRow} onPress={() => { setShowHelp((value) => !value); setMenuOpen(false); }}>
-            <Feather name={showHelp ? "x" : "help-circle"} size={16} color={STUDIO_COLORS.muted} />
-            <Text style={styles.menuRowText}>{showHelp ? tx("收起说明") : tx("看说明")}</Text>
+            <Feather name={showHelp ? "x" : "help-circle"} size={16} color={STUDIO_COLORS.text} />
+            <Text style={[styles.menuRowText, styles.menuRowAction]}>{showHelp ? tx("收起说明") : tx("看说明")}</Text>
           </Pressable>
           ) : null}
           </View>
@@ -660,7 +675,8 @@ export default function FormationSyncScreen() {
                   ) : null}
                 </View>
                 <Text numberOfLines={1} style={[styles.cardTime, layout.width >= 700 && styles.cardTextWide]}>
-                  {columns >= 5 ? formatTime(block.start) : formatTimeRange(block.start, block.end)}
+                  {/* 一个队形是一段时间，卡片上写起止；只有窄到放不下（手机上 5 列）才只写开始。以前按列数算，平板上卡片很宽也只写开始。 */}
+                  {cardWidth > 0 && cardWidth < OVERVIEW_RANGE_MIN_CARD_WIDTH ? formatTime(block.start) : formatTimeRange(block.start, block.end)}
                 </Text>
                 <Text testID={`score-card-note-${block.index}`} numberOfLines={1}
                   style={[styles.cardNote, layout.width >= 700 && styles.cardTextWide]}>{cardNotes[index] || " "}</Text>
@@ -681,6 +697,8 @@ const styles = StyleSheet.create({
   },
   menuRow: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: STUDIO_SPACE.xs, paddingHorizontal: STUDIO_SPACE.sm },
   menuRowText: { flex: 1, color: STUDIO_COLORS.muted, fontSize: 14, fontWeight: "700" },
+  /** 点了就做事的项用正文色。以前和「关着的开关」一样是灰字，看着像不能点（盲审第五轮 2.7）。 */
+  menuRowAction: { color: STUDIO_COLORS.text },
   menuRowState: { color: STUDIO_COLORS.muted, fontSize: 12, fontWeight: "700" },
   // 最多占舞台宽度的六成、放不下就换行：右上角留给「只看 X 号 ×」（FormationMotionStage 的 focusChip），两者不重叠。
   badgeRow: { position: "absolute", top: 6, left: 6, maxWidth: "60%", flexDirection: "row", flexWrap: "wrap", gap: 4 },

@@ -11,7 +11,10 @@ export function formatTime(seconds: number, options?: { padMinutes?: boolean }):
 }
 
 export function formatTimeRange(startTime: number, endTime: number): string {
-  return `${formatTime(startTime)}–${formatTime(endTime)}`;
+  const start = formatTime(startTime);
+  const end = formatTime(endTime);
+  // 落在同一秒里的一段按整秒写是「0:14–0:14」，看着像没有长度：这时写到小数。
+  return start === end && endTime > startTime ? `${clockLabel(startTime)}–${clockLabel(endTime)}` : `${start}–${end}`;
 }
 
 export const roundToHundredths = (value: number) => Math.round(value * 100) / 100;

@@ -161,6 +161,26 @@ const project = (extra = {}) => ({
 });
 const video = { uri: "file:///clip.mp4", duration: 30, width: 1080, height: 1920, format: "mp4" };
 
+// 盲审第五轮 2.3：手工作品点「播放队形」只是换到这一页，舞台不动，底下又是一个同名的按钮，要再点一次。
+test("arriving from a hand-made piece's 「播放队形」 starts playing at once, and only once", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"] });
+  const h = harness(project(), { params: { tab: "sync", play: "1" } });
+  let tree = h.render();
+  tree = h.render();
+  assert.ok(button(tree, "暂停队形"), `already playing on arrival, got ${labels(tree)}`);
+  for (let i = 0; i < 10; i += 1) t.mock.timers.tick(100);
+  tree = h.render();
+  assert.ok(stageTrack(tree).props.time > 0.9, `the stage moved by itself, got ${stageTrack(tree).props.time}`);
+  button(tree, "暂停队形").props.onPress();
+  tree = h.render();
+  tree = h.render();
+  assert.ok(button(tree, "播放队形"), "pausing sticks: it does not start itself again");
+  // 不带这个参数进来（一览里点卡片、从别处打开）不自己播。
+  const quiet = harness(project(), { params: { tab: "sync" } });
+  quiet.render();
+  assert.ok(button(quiet.render(), "播放队形"));
+});
+
 test("without a playable video the stage runs on its own clock: play moves, jumps stay where they land", (t) => {
   t.mock.timers.enable({ apis: ["setInterval", "Date"] });
   const h = harness(project());
@@ -764,6 +784,19 @@ test("score: the menu leads to editing, checking numbers and recognising again",
   const manual = harness(project());
   button(manual.render(), "更多").props.onPress();
   assert.equal(button(manual.render(), "重新识别"), null);
+  // 盲审第五轮 2.7：手工作品的编号是自己摆的，「检查编号」点了只是回到作品页。这一项不再出现。
+  const manualMenu = find(manual.render(), (node) => node.props?.testID === "score-menu");
+  assert.equal(button(manualMenu, "检查编号"), null, "nothing to check in a hand-made piece");
+  assert.ok(button(manualMenu, "改队形"));
+  // 视频丢了、但识别过的作品还留着这一项（那一页能看能改队形）。
+  const lost = harness(project({ autoAnalysis: { segments: [] } }));
+  button(lost.render(), "更多").props.onPress();
+  assert.ok(button(find(lost.render(), (node) => node.props?.testID === "score-menu"), "检查编号"));
+  // 同一条：点了就做事的项用正文色，不和关着的开关一样是灰字（看着像不能点）。
+  const colourOf = (row) => Object.assign({}, ...[find(row, (node) => node.type === "Text").props.style].flat().filter(Boolean)).color;
+  const toggleRow = find(manualMenu, (node) => node.props?.accessibilityRole === "switch");
+  assert.ok(toggleRow, "the phone menu also holds the view switches");
+  assert.notEqual(colourOf(button(manualMenu, "改队形")), colourOf(toggleRow), "an action does not look like a switch that is off");
 
   // 新识别的结果还没换上（先看再换）：这里只看不改。
   const preview = { processedAt: "p", expectedPeople: 2, applicationStatus: "preview", formations: [formation("n", 1, 30)], segments: [], frames: [] };
@@ -852,7 +885,8 @@ test("score: following a dancer who is then removed from the piece goes back to 
 // 主人 2026-12-05 定：自动打开的编排谱（作品库打开已有队形的作品、第一次识别完），返回键直接回作品库；
 // 存盘和收尾交给压在下面的向导页。从检查编号页点进来的照旧回检查编号页，「检查编号」「去检查」也照旧。
 test("score: back goes straight to the library when the score opened by itself, and to checking numbers otherwise", () => {
-  const auto = harness(project(), { params: { tab: "overview", entry: "auto" } });
+  // 带视频识别出来的作品才有「检查编号」（手工作品没有，见下面单独的测试）。
+  const auto = harness(project({ videoInfo: video, videoStatus: "loaded" }), { params: { tab: "overview", entry: "auto" } });
   let left = 0;
   const release = auto.load("src/state/pendingFormationOpen.ts").setWizardLeaveHandler(() => { left += 1; });
   button(auto.render(), "返回").props.onPress();

@@ -742,9 +742,9 @@ export default function GuidedProjectEditor() {
           onSwapDancersInFormation={analysis.swapDancersInFormation}
           onUndoSwap={analysis.undoSwap}
           canUndoSwap={analysis.canUndoSwap}
-          onOpenSync={(tab) => {
+          onOpenSync={(tab, options) => {
             editorDispatch({ type: "SET_PLAYING", payload: false });
-            router.push({ pathname: "/formation-sync", params: { tab } });
+            router.push({ pathname: "/formation-sync", params: options?.play ? { tab, play: "1" } : { tab } });
           }}
           onEditFormation={editFormation}
           onRejectFormation={rejectFormation}
