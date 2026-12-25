@@ -113,6 +113,32 @@ test("when the positions change, the first picture still shows everyone where th
   }
 });
 
+// 盲审第九轮 3.6：开关镜像后改队形页左右翻过来，那是换了一种看法，不是人走过去了。
+test("switching the picture itself (mirrored or not) cuts; the next move in the new picture still walks", () => {
+  const frames = [];
+  const saved = globalThis.requestAnimationFrame;
+  globalThis.requestAnimationFrame = (callback) => { frames.push(callback); return frames.length; };
+  globalThis.cancelAnimationFrame = () => {};
+  try {
+    const h = harness(undefined, { stubs: { useReducedMotion: { useReducedMotion: () => false } } });
+    const { useTweenedDancers } = h.load("src/components/motion/useTweenedDancers.ts");
+    let given = { target: from, scope: "p:formations" };
+    const Probe = () => useTweenedDancers(given.target, { animate: true, scope: given.scope });
+    const shown = () => h.render(Probe).map((dancer) => dancer.x);
+    assert.deepEqual(shown(), [20, 80]);
+    given = { target: to, scope: "p:formations:mirrored" };
+    assert.deepEqual(shown(), [80, 20], "the very first picture is already the mirrored one");
+    assert.equal(frames.length, 0, "and nobody walks across the stage");
+    assert.deepEqual(shown(), [80, 20]);
+    given = { target: from, scope: "p:formations:mirrored" };
+    assert.deepEqual(shown(), [80, 20], "a real move inside the same picture starts from where they stand");
+    assert.equal(frames.length, 1);
+  } finally {
+    if (saved) globalThis.requestAnimationFrame = saved; else delete globalThis.requestAnimationFrame;
+    delete globalThis.cancelAnimationFrame;
+  }
+});
+
 // 盲审第七轮 1.3：只看一个人时，站定的几秒里先告诉他下一步去哪、几点走。
 const standing = { phase: "hold", block: block("a", 1, 0, 2, from), next: null, progress: 0, dancers: from, moves: [] };
 const goes = { kind: "move", at: 19.3, move: { id: 5, from: from[0], to: { x: 40, y: 80 } } };

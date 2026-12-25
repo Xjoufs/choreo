@@ -11,7 +11,7 @@ import { animatedStub, HOOKLESS_UI, uiStubs } from "./uiStubs.mjs";
 
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
-const HOOKLESS_COMPONENTS = new Set(["RefitBar", ...HOOKLESS_UI]);
+const HOOKLESS_COMPONENTS = new Set(["RefitBar", "PanelContent", ...HOOKLESS_UI]);
 const sourceRoot = process.env.FORMATION_EDITOR_SOURCE_ROOT || path.resolve(process.env.CHOREO_SOURCE_ROOT ?? process.cwd());
 
 // Run the production component, hook and reducer. Only React scheduling and
@@ -76,9 +76,9 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
       }
     },
   };
-  const element = (type, props) => {
+  const element = (type, props, key) => {
     if (props?.ref) props.ref.current = stage;
-    return { type, props: props ?? {} };
+    return { type, props: props ?? {}, key };
   };
   let reducer;
   const dispatch = (action) => { actions.push(action); state = reducer(state, action); };
@@ -156,7 +156,7 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
   const component = load(screen ? "src/screens/FormationEditorScreen.tsx" : "src/components/FormationEditor.tsx").default;
   function render() {
     cursor = 0; effects = [];
-    tree = component({ showToolbar: false, showFooter: false, workspace, onUndo, onRedo, onNotice, undoEnabled, stageNotices, onStageRowBusy: (busy) => { rowBusy.push(busy); } });
+    tree = component({ showToolbar: false, showFooter: false, workspace, onUndo, onRedo, onNotice, undoEnabled, stageNotices, mirrored, onStageRowBusy: (busy) => { rowBusy.push(busy); } });
     effects.forEach(({ slot }) => slot.cleanup?.());
     effects.forEach(({ slot, callback }) => { slot.cleanup = callback(); });
     return tree;

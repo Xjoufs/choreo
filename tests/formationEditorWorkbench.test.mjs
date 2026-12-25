@@ -845,6 +845,88 @@ test("离开编辑页期间别的页面改过东西：再进来从现在算起�
   assert.equal(editorNode(h).props.undoEnabled, false);
 });
 
+/* ── 9a. 离开时只在检查页点了「正确」：之前的改动照样能撤销（盲审第九轮 3.9） ── */
+
+const noticeTexts = (h) => texts(h).filter((text) => /^已(撤销|重做)/.test(text));
+const drafted = (id, name, videoTime, extra = {}) => ({ ...formation(id, name, videoTime), needsReview: true, reviewReasons: ["shape"], ...extra });
+const way = (transitionId, fromFormationId, toFormationId, startTime, endTime) =>
+  ({ transitionId, fromFormationId, toFormationId, startTime, endTime, duration: endTime - startTime, confidence: 0.5, needsReview: true });
+/** 队形 1 在 0 秒（没待确认）、队形 2 和 3 待确认，两段过渡也待确认。人先在编辑页把队形 1 的人拖到 (10, 10)。 */
+const draggedThenLeft = () => {
+  const h = harness({ screen: true, before: ({ dispatch }) => {
+    dispatch({ type: "ADD_FORMATION", payload: drafted("f2", "队形 2 · 两排", 10) });
+    dispatch({ type: "ADD_FORMATION", payload: drafted("f3", "队形 3", 20) });
+  }, project: { formationTransitions: [way("t1", "f1", "f2", 5, 10), way("t2", "f2", "f3", 15, 20)] } });
+  h.dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: "f1", dancers: [{ id: 1, name: "1", x: 10, y: 10 }] } });
+  h.render();
+  h.unmount();
+  return h;
+};
+const placeOf = (h) => h.state.choreography.formations[0].dancers.map((d) => [d.x, d.y])[0];
+const undoOnce = (h) => { editorNode(h).props.onUndo(); h.render(); };
+const redoOnce = (h) => { editorNode(h).props.onRedo(); h.render(); };
+
+test("在检查页点一次「过渡正确」再回来：先撤的是那一次确认（说出来），再撤一次才是拖动那一步", () => {
+  const h = draggedThenLeft();
+  h.dispatch({ type: "CONFIRM_TRANSITION_REVIEW", payload: "t1" });
+  h.remount();
+  assert.equal(editorNode(h).props.undoEnabled, true, "以前这里是灰的，刚才拖的那一步退不回去了");
+  undoOnce(h);
+  assert.deepEqual(noticeTexts(h), ["已撤销刚才点的“过渡正确”"]);
+  assert.deepEqual(placeOf(h), [10, 10], "站位还没动");
+  assert.equal(h.state.formationTransitions[0].needsReview, true, "那一段又是待确认");
+  undoOnce(h);
+  assert.deepEqual(placeOf(h), [50, 50]);
+  assert.equal(editorNode(h).props.undoEnabled, false, "再往前是进这一页之前的事");
+  redoOnce(h);
+  assert.deepEqual(placeOf(h), [10, 10]);
+  redoOnce(h);
+  assert.deepEqual(noticeTexts(h), ["已重做刚才点的“过渡正确”"]);
+  assert.equal(h.state.formationTransitions[0].needsReview, false);
+  assert.deepEqual(placeOf(h), [10, 10]);
+});
+
+test("确认的是队形：说出是哪个队形；人留在眼前的队形，不被带走", () => {
+  const h = draggedThenLeft();
+  // 检查页的「队形与过渡正确」一次记两步：队形一步、过渡一步。
+  h.dispatch({ type: "SET_SELECTED_FORMATION_ID", payload: "f2" });
+  h.dispatch({ type: "CONFIRM_FORMATION_REVIEW", payload: "f2" });
+  h.dispatch({ type: "CONFIRM_TRANSITION_REVIEW", payload: "t2" });
+  h.dispatch({ type: "SET_SELECTED_FORMATION_ID", payload: "f1" });
+  h.remount();
+  const pages = h.routes.length;
+  undoOnce(h);
+  assert.deepEqual(noticeTexts(h), ["已撤销刚才点的“过渡正确”"]);
+  undoOnce(h);
+  assert.deepEqual(noticeTexts(h), ["已撤销“队形 2”的确认"]);
+  assert.equal(h.state.choreography.formations[1].needsReview, true);
+  assert.equal(h.state.selectedFormationId, "f1");
+  assert.equal(h.routes.length, pages, "没有跳到别的队形");
+  assert.deepEqual(placeOf(h), [10, 10]);
+  undoOnce(h);
+  assert.deepEqual(placeOf(h), [50, 50]);
+  redoOnce(h); redoOnce(h);
+  assert.deepEqual(noticeTexts(h), ["已重做“队形 2”的确认"]);
+  assert.equal(h.state.choreography.formations[1].needsReview, false);
+});
+
+test("确认之外还真的改了东西：照旧从现在算起，不在这里撤别的页面的操作", () => {
+  for (const real of [
+    { type: "UPDATE_FORMATION_DANCERS", payload: { formationId: "f2", dancers: [{ id: 1, name: "1", x: 5, y: 5 }] } },
+    { type: "RENAME_FORMATION", payload: { formationId: "f2", name: "副歌" } },
+    { type: "DELETE_FORMATION", payload: "f3" },
+  ]) {
+    const h = draggedThenLeft();
+    const steps = h.state.formationEditHistoryPast.length;
+    h.dispatch({ type: "CONFIRM_TRANSITION_REVIEW", payload: "t1" });
+    h.dispatch(real);
+    assert.equal(h.state.formationEditHistoryPast.length, steps + 2, `${real.type} 记了一步`);
+    h.dispatch({ type: "CONFIRM_FORMATION_REVIEW", payload: "f2" });
+    h.remount();
+    assert.equal(editorNode(h).props.undoEnabled, false, real.type);
+  }
+});
+
 /* ── 9b. 撤销 / 重做让队形没了或回来了：说出是哪个，人不被甩到别处 ── */
 
 // 2026-12-23 盲审 3.3：检查页删掉队形 6 又点了弹窗里的撤销，再进编辑页，「重做」是亮的；点一下队形 6 又被删掉，

@@ -24,7 +24,9 @@ function positionSignature(dancers: FormationDancer[]): string {
 /**
  * Animates dancer positions toward `target` whenever they change (formation
  * switch, undo, presets, mirroring). Pass `animate: false` while a finger is
- * dragging so markers follow it exactly.
+ * dragging so markers follow it exactly. When `scope` itself changes the stage
+ * is a different picture (another project, or the same one seen mirrored):
+ * nobody walks across from the old picture, everyone is simply there.
  */
 export function useTweenedDancers(
   target: FormationDancer[],
@@ -35,6 +37,8 @@ export function useTweenedDancers(
   const shownRef = useRef<FormationDancer[]>(carried ?? target);
   const targetRef = useRef(target);
   targetRef.current = target;
+  const shownScope = useRef(scope);
+  const sameScope = shownScope.current === scope;
   const [frame, setFrame] = useState<FormationDancer[] | null>(
     () => typeof requestAnimationFrame === "function" && carried && hasDancerMovement(carried, target) ? carried : null,
   );
@@ -45,10 +49,12 @@ export function useTweenedDancers(
   useEffect(() => {
     const to = targetRef.current;
     settledSignature.current = signature;
+    const cut = shownScope.current !== scope;
+    shownScope.current = scope;
     if (scope) lastShown = { scope, dancers: to };
     const from = shownRef.current;
     const canAnimate = typeof requestAnimationFrame === "function";
-    if (!animate || reduceMotion || !canAnimate || !hasDancerMovement(from, to)) {
+    if (cut || !animate || reduceMotion || !canAnimate || !hasDancerMovement(from, to)) {
       shownRef.current = to;
       setFrame(null);
       return;
@@ -68,9 +74,9 @@ export function useTweenedDancers(
     return () => cancelAnimationFrame(handle);
   }, [signature, animate, reduceMotion, duration, scope]);
 
-  if (frame) return overlayDancerPositions(target, frame);
+  if (frame && sameScope) return overlayDancerPositions(target, frame);
   // 刚换目标的这一帧：人还留在原来的地方，下一帧开始走。以前这一帧直接画了终点，人先闪到终点、再弹回来重走一遍
   //（盲审第七轮 3.26 / 4.13：左右翻转、排成圆形）。
-  const aboutToMove = signature !== settledSignature.current && animate && !reduceMotion && typeof requestAnimationFrame === "function";
+  const aboutToMove = sameScope && signature !== settledSignature.current && animate && !reduceMotion && typeof requestAnimationFrame === "function";
   return aboutToMove && hasDancerMovement(shownRef.current, target) ? overlayDancerPositions(target, shownRef.current) : target;
 }
