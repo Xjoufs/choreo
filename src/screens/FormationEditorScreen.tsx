@@ -213,10 +213,6 @@ export default function FormationEditorScreen() {
         : tx("视频现在停在 {0}，这个时刻已经有队形“{1}”了。请把视频拖到要补队形的时刻，再点“添加”。", clockLabel(plan.time), taken));
       return;
     }
-    if (plan.kind === "at-end") {
-      setTimeError(tx("末尾已到视频终点，请先调早末尾队形的时间，再添加新时间点。"));
-      return;
-    }
     dispatch({ type: plan.placement === "insert" ? "INSERT_FORMATION" : "ADD_FORMATION", payload: plan.formation });
     if (plan.placement === "insert") {
       setTimeError("");
@@ -231,10 +227,6 @@ export default function FormationEditorScreen() {
     const next = formations[currentIndex + 1];
     if (time === null || !Number.isFinite(time) || time < 0) {
       setTimeError(tx("没看懂这个时间。可以填 2:14（分:秒），也可以填 134.5（秒）。"));
-      return;
-    }
-    if (Number.isFinite(videoDuration) && time > videoDuration!) {
-      setTimeError(tx("超出了视频长度（{0}）。", clockLabel(videoDuration!)));
       return;
     }
     if ((previous && time <= previous.videoTime) || (next && time >= next.videoTime)) {

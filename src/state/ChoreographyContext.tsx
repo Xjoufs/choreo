@@ -118,6 +118,8 @@ type ChoreographyAction =
   | { type: "REPLACE_VIDEO"; payload: VideoInfo }
   | { type: "RELINK_VIDEO"; payload: VideoInfo }
   | { type: "SET_VIDEO_DURATION"; payload: { uri: string; duration: number } }
+  /** 这段视频逐帧找完人了。见 VideoInfo.scanned。 */
+  | { type: "MARK_VIDEO_SCANNED"; payload: { uri: string } }
   | { type: "SET_VIDEO_STATUS"; payload: VideoStatus }
   | { type: "SET_VIDEO_ERROR"; payload: VideoError | undefined }
   | { type: "SET_CALIBRATION"; payload: StageCalibration }
@@ -305,6 +307,11 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
         revision: nextRevision(state),
         videoInfo: { ...state.videoInfo, duration: action.payload.duration },
       };
+    case "MARK_VIDEO_SCANNED": {
+      // 只动作品里的记号，不动 sourceRevision：那是「换了视频」的信号，识别那头会把手里的逐帧结果扔掉。
+      if (state.videoInfo?.uri !== action.payload.uri || state.videoInfo.scanned) return state;
+      return { ...state, revision: nextRevision(state), videoInfo: { ...state.videoInfo, scanned: true } };
+    }
     case "SET_VIDEO_STATUS":
       return { ...state, videoStatus: action.payload };
     case "SET_VIDEO_ERROR":
@@ -326,10 +333,9 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
       });
     case "INSERT_FORMATION": {
       const { videoTime, formationId } = action.payload;
-      const duration = state.videoInfo?.duration ?? state.videoMetadata?.duration;
       const existing = state.choreography.formations;
+      // 不拿视频长度拦：队形可以排到视频结束之后（主人 2026-12-25）。
       if (!Number.isFinite(videoTime) || videoTime < 0 ||
-        (duration != null && duration > 0 && videoTime > duration) ||
         existing.some((formation) => formation.formationId === formationId ||
           Math.abs(formation.videoTime - videoTime) < FORMATION_MIN_GAP)) return state;
       return withFormationEditHistory(state, {
@@ -355,12 +361,10 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
       const { formationId, videoTime } = action.payload;
       const ordered = [...state.choreography.formations].sort((a, b) => a.videoTime - b.videoTime);
       const index = ordered.findIndex((formation) => formation.formationId === formationId);
-      const duration = state.videoInfo?.duration ?? state.videoMetadata?.duration;
       if (index < 0 || !Number.isFinite(videoTime) || videoTime < 0 ||
         ordered[index].videoTime === videoTime ||
         (index > 0 && videoTime <= ordered[index - 1].videoTime) ||
-        (index < ordered.length - 1 && videoTime >= ordered[index + 1].videoTime) ||
-        (duration != null && duration > 0 && videoTime > duration)) return state;
+        (index < ordered.length - 1 && videoTime >= ordered[index + 1].videoTime)) return state;
       // 代表时刻挪出了亲手定的起止时间：那一段不再算数，回到按识别 / 推算的起止（起止时间总包含代表时刻）。
       const formations = ordered.map((formation) => {
         if (formation.formationId !== formationId) return formation;
@@ -376,7 +380,7 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
       const duration = state.videoInfo?.duration ?? state.videoMetadata?.duration;
       const timeline = buildFormationTimeline(state.choreography.formations, state.autoAnalysis?.segments, duration);
       const block = timeline.find((item) => item.formationId === formationId);
-      if (!block || formationRangeProblem(timeline, formationId, startTime, endTime, duration)) return state;
+      if (!block || formationRangeProblem(timeline, formationId, startTime, endTime)) return state;
       if (Math.abs(block.start - startTime) < 1e-9 && Math.abs(block.end - endTime) < 1e-9) return state;
       let moved = false;
       const formations = state.choreography.formations.map((formation) => {

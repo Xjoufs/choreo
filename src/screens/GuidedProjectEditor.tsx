@@ -490,10 +490,6 @@ export default function GuidedProjectEditor() {
       Alert.alert(tx("这里加不了队形"), tx("视频当前的时刻不在视频范围内，请先把视频拖到要加队形的位置。"));
       return;
     }
-    if (plan.kind === "at-end") {
-      Alert.alert(tx("这里加不了队形"), tx("末尾已到视频终点，请先调早末尾队形的时间，再添加新时间点。"));
-      return;
-    }
     choreoDispatch({ type: plan.placement === "insert" ? "INSERT_FORMATION" : "ADD_FORMATION", payload: plan.formation });
     openFormation(plan.formation.formationId);
   };

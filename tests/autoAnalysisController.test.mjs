@@ -145,6 +145,97 @@ test("A1: cancelling peopleRequest cancels the run before any naming", async () 
   assert.deepEqual(h.alerts, []);
 });
 
+// 主人 2026-12-25（盲审第六轮 4.1、4.2、4.5、4.6）：逐帧找人做完就把作品存下来，回来接着填人数，不用重新等。
+test("找完人就在作品上留记号（在问人数之前）；没找到人的不留", async () => {
+  const native = fakeDetectionNative();
+  const { h, hook, videoInfo } = makeHook(native);
+  const { hasProjectContent } = h.load("src/state/projectDraft.ts");
+  assert.equal(hasProjectContent(h.state), false, "只导入了视频：还是空作品");
+  const revision = h.state.sourceRevision;
+  const pending = h.render(hook).run(videoInfo);
+  const req = await until(() => h.render(hook).peopleRequest, "peopleRequest after detection");
+  assert.equal(h.state.videoInfo.scanned, true, "人数还没填，记号已经在了：这时退出也会存下来");
+  assert.equal(hasProjectContent(h.state), true);
+  assert.equal(h.state.sourceRevision, revision);
+  assert.equal(h.render(hook).hasDetectionCache, true, "留记号没有把手里的逐帧结果弄丢");
+  req.cancel();
+  await pending;
+  assert.equal(h.state.videoInfo.scanned, true, "在人数那一步取消，记号还在");
+
+  const nobody = makeHook(fakeDetectionNative({ lanes: [] }));
+  await nobody.h.render(nobody.hook).run(nobody.videoInfo);
+  assert.equal(nobody.h.render(nobody.hook).status, "failed");
+  assert.equal(nobody.h.state.videoInfo.scanned, undefined, "整段没找到人：没有值得留的结果");
+});
+
+test("重开没识别完的作品：读回本机存着的逐帧结果，直接问人数，不再找一遍人", async () => {
+  // 本机只留最近一段视频的一份，按 key 存取（和真的一样）。
+  const files = new Map();
+  const stubs = {
+    detectionCache: { __esModule: true, detectionCacheKey: (video) => video.mediaPath ?? video.uri,
+      saveDetectionCache: (key, data) => { files.clear(); files.set(key, data); }, loadDetectionCache: async (key) => files.get(key) ?? null },
+  };
+  const media = "choreostage-media/video-1.mov";
+  const open = (state, native) => {
+    const session = harness(state, { platform: "ios", stubs: { ...stubs, "expo-modules-core": { requireNativeModule: () => native } } });
+    const controller = session.load("src/hooks/useAutoFormationAnalysis.ts").useAutoFormationAnalysis;
+    return { session, native, api: () => session.render(controller) };
+  };
+  const first = open({ ...harness().state, videoStatus: "loaded",
+    videoInfo: { uri: `file:///container-1/${media}`, mediaPath: media, duration: 45 } }, fakeDetectionNative());
+  const leaving = first.api().run(first.session.state.videoInfo);
+  (await until(() => first.api().peopleRequest, "第一次问人数")).cancel();
+  await leaving;
+  assert.deepEqual([...files.keys()], [media], "逐帧结果存到了本机，按作品里的相对路径认");
+  const saved = first.session.state;
+  assert.equal(saved.videoInfo.scanned, true);
+
+  // 退出再打开：新的一次挂载，内存里什么都没有，作品上带着记号。应用升级过，完整路径变了。
+  const moved = { ...saved, videoInfo: { ...saved.videoInfo, uri: `file:///container-2/${media}` } };
+  const again = open(moved, fakeDetectionNative());
+  again.api();
+  await until(() => again.api().hasDetectionCache, "打开时读回逐帧结果");
+  assert.equal(again.api().typicalDetectedCount, 4, "页面可以直接说画面里大多是几个人");
+  const resumed = again.api().run(again.session.state.videoInfo);
+  const req = await until(() => again.api().peopleRequest, "重开后问人数");
+  assert.equal(again.native.detectCalls, 0, "没有重新逐帧找人");
+  assert.equal(req.initial, 4);
+  req.cancel();
+  await resumed;
+
+  // 还没读完就点了识别：等读完再决定，不白找一遍。
+  const hasty = open(moved, fakeDetectionNative());
+  const rushed = hasty.api().run(hasty.session.state.videoInfo);
+  (await until(() => hasty.api().peopleRequest, "抢着点识别后问人数")).cancel();
+  await rushed;
+  assert.equal(hasty.native.detectCalls, 0);
+
+  // 以前的版本按完整路径存：照样读得回来。
+  const detection = files.get(media);
+  files.clear();
+  files.set(saved.videoInfo.uri, detection);
+  const old = open(saved, fakeDetectionNative());
+  old.api();
+  await until(() => old.api().hasDetectionCache, "读回按完整路径存的那份");
+
+  // 已经有识别结果的作品不在打开时读：重新识别要重新找人，「此处补点名」用到时自己会读。
+  const done = open({ ...saved, autoAnalysis: { formations: [], segments: [], frames: [], processedAt: "x", applicationStatus: "applied" } }, fakeDetectionNative());
+  done.api();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(done.api().hasDetectionCache, false);
+
+  // 本机那份被系统清掉了：照常重新找人，不报错。
+  files.clear();
+  const evicted = open(moved, fakeDetectionNative());
+  evicted.api();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(evicted.api().hasDetectionCache, false);
+  const redo = evicted.api().run(evicted.session.state.videoInfo);
+  (await until(() => evicted.api().peopleRequest, "重新找完人后问人数")).cancel();
+  await redo;
+  assert.equal(evicted.native.detectCalls, 1);
+});
+
 // ── A2: keep screen on (I-5) ────────────────────────────────────────────────
 
 test("A2: keep-screen-on tracks active foreground analysis stages and always turns off on background, precheck, cancel, and unmount", async () => {

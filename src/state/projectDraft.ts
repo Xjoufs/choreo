@@ -56,6 +56,7 @@ export function isSameDraftRevision(
 
 /**
  * 有没有值得存的东西：只有「没有队形、没有分析预览、没有校准、没改过名」的纯空项目在退出时不入库。
+ * 视频逐帧找完人以后就不算空了（主人 2026-12-25）：那是等了几分钟换来的，退出再回来要能接着填人数和点名。
  */
 export function hasProjectContent(state: ChoreographyState): boolean {
   const title = state.choreography.title?.trim() ?? "";
@@ -65,6 +66,7 @@ export function hasProjectContent(state: ChoreographyState): boolean {
     state.analysisPreview ||
     state.autoAnalysis ||
     state.calibration ||
+    state.videoInfo?.scanned ||
     hasCustomTitle,
   );
 }

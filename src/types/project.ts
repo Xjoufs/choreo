@@ -103,6 +103,8 @@ export interface VideoMeta {
   width?: number;
   height?: number;
   selectedAt?: string;
+  /** 见 VideoInfo.scanned。只存在本机，不随 .dance 文件带走（逐帧结果不在文件里）。 */
+  scanned?: boolean;
 }
 
 export interface CalibrationMeta {

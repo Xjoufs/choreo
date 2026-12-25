@@ -124,17 +124,35 @@ test("视频停在别的队形站着的那段时间里：不插入，说清那�
   assert.deepEqual(times(h), [0, 12, 20]);
 });
 
-test("INSERT_FORMATION 自己也拒绝重合时刻与视频范围外的时刻", () => {
+test("INSERT_FORMATION 自己也拒绝重合时刻与不成立的时刻；视频结束之后的时刻照收", () => {
   const h = harness({ screen: true });
   h.state.videoInfo = { uri: "file:///clip.mp4", duration: 30 };
   h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 20) });
-  for (const time of [Number.NaN, -1, 0.49, 20.2, 31]) {
+  for (const time of [Number.NaN, -1, 0.49, 20.2]) {
     const before = h.state;
     h.dispatch({ type: "INSERT_FORMATION", payload: formation(`x-${time}`, "X", time) });
     assert.equal(h.state, before, `t=${time} 必须原样返回`);
   }
   h.dispatch({ type: "INSERT_FORMATION", payload: formation("mid", "Mid", 10) });
   assert.deepEqual(h.state.choreography.formations.map(f => f.formationId), ["f1", "mid", "f2"]);
+  // 主人 2026-12-25：队形可以排到视频结束之后（以前比视频长度大的时刻一律不收）。
+  h.dispatch({ type: "INSERT_FORMATION", payload: formation("coda", "Coda", 31) });
+  assert.deepEqual(h.state.choreography.formations.map(f => f.formationId), ["f1", "mid", "f2", "coda"]);
+});
+
+// 主人 2026-12-25（盲审第六轮 2.1）：视频放完后还能接着加队形。视频停在末尾、末尾那一刻又有队形时，
+// 以前只会报「这个时刻已经有队形」；现在新队形接在最后一个后面，排到视频之后。
+test("视频停在末尾再点“添加队形”：接在最后一个队形后面，排到视频结束之后", () => {
+  const h = harness({ screen: true });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 29.8) });
+  withVideo(h, 30);
+  h.editorState.currentTime = 30;
+  press(h, "添加队形");
+  assert.deepEqual(times(h), [0, 29.8, 33.8]);
+  assert.deepEqual(alertsShown(h), [], "不报错");
+  h.editorState.currentTime = 30;
+  press(h, "添加队形");
+  assert.deepEqual(times(h), [0, 29.8, 33.8, 37.8]);
 });
 
 // 2026-11-25 盲审：新队形默认只比上一个晚 1 秒，手工项目的时间轴是凭空的 0:00–0:02，几乎每次都要手改。

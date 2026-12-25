@@ -12,6 +12,8 @@ export const FORMATION_MIN_GAP = 0.5;
 const APPEND_AFTER_SECONDS = 4;
 /** 没有视频、末尾队形的结束时间是定好的：新队形在它结束之后留这么多秒走位再开始（和上面隔 4 秒时拿一半走位是同一个数）。 */
 const MOVE_AFTER_HOLD_SECONDS = 2;
+/** 视频停在离末尾这么近以内就算放完了（播放器停下的时刻常比标称长度早一点；一起播放页判「播到头」用的也是这个数）。 */
+const VIDEO_END_SLACK_SECONDS = 0.2;
 
 /**
  * 一个队形占着哪一段时间：就是 buildFormationTimeline 的结果（这里只写出用到的几项，本层不引用算法层）。
@@ -27,10 +29,8 @@ type AddFormationPlan =
    * 后一种带 within（那一段的起止）：要在这里另加一个，得先把它的起止改开。
    */
   | { kind: "clash"; time: number; clash: Formation; within?: { start: number; end: number } }
-  /** 视频此刻不在视频范围内。 */
-  | { kind: "out-of-range" }
-  /** 没有视频可对，而末尾队形已经在终点。 */
-  | { kind: "at-end" };
+  /** 视频此刻不是一个能用的时刻（不是数，或比 0 小）。 */
+  | { kind: "out-of-range" };
 
 /**
  * 对着视频加的队形叫什么：「新队形 0:47」，带形状时接在后面（「新队形 0:47 · 一排」）。
@@ -71,31 +71,38 @@ export function planAddedFormation(input: {
       isAIGenerated: false, isManuallyEdited: true,
     };
   };
+  // 接在最后一个队形后面的时刻。末尾队形定过结束时间的，从它结束之后留出走位的时间再开始，不落进它里面。
+  // 不拿视频长度拦：队形可以排到视频结束之后，视频放完以后只播队形（主人 2026-12-25，盲审第六轮 2.1）。
+  const afterLast = () => {
+    const lastStart = Math.max(0, ...formations.map((formation) => formation.videoTime));
+    const last = Math.max(lastStart, ...input.ranges.filter((span) => !span.estimated).map((span) => span.end));
+    return Math.max(lastStart + APPEND_AFTER_SECONDS, last + MOVE_AFTER_HOLD_SECONDS);
+  };
   if (hasWatchableVideo(input.videoUri)) {
     // 对着视频补队形：加在视频现在停的时刻。
-    // 先拿没取整的时刻和视频长度比，再取整，并且不超过视频长度：视频播到头时时刻正好等于长度，
-    // 取整可能比长度大出一点点，那不算出界（reducer 也拒收比长度大的时刻）。
     const raw = input.videoTime;
-    if (!Number.isFinite(raw) || raw < 0 || (duration !== null && raw > duration)) return { kind: "out-of-range" };
-    const time = duration === null ? roundToHundredths(raw) : Math.min(roundToHundredths(raw), duration);
+    if (!Number.isFinite(raw) || raw < 0) return { kind: "out-of-range" };
+    const time = roundToHundredths(raw);
     const near = formations.find((formation) => Math.abs(formation.videoTime - time) < FORMATION_MIN_GAP);
-    if (near) return { kind: "clash", time, clash: near };
     // 这一刻落在某个队形站着的那段时间里（识别出来的站定段，或人定的起止）：它已经有队形了。只是推算出来的那一段不算。
     const held = input.ranges.find((span) => !span.estimated && time >= span.start - 1e-6 && time <= span.end + 1e-6);
     const holder = held && formations.find((formation) => formation.formationId === held.formationId);
-    if (held && holder) return { kind: "clash", time, clash: holder, within: { start: held.start, end: held.end } };
+    if (near || (held && holder)) {
+      // 视频已经放完，这一刻又有队形了：新队形接在最后一个队形后面，排到视频结束之后。
+      if (duration !== null && raw >= duration - VIDEO_END_SLACK_SECONDS) {
+        const later = afterLast();
+        return { kind: "add", placement: "insert", formation: build(addedFormationName(later), later) };
+      }
+      return near ? { kind: "clash", time, clash: near }
+        : { kind: "clash", time, clash: holder!, within: { start: held!.start, end: held!.end } };
+    }
     return formations.length === 0
       ? { kind: "add", placement: "append", formation: build("队形 1", time) }
       : { kind: "add", placement: "insert", formation: build(addedFormationName(time), time) };
   }
   if (formations.length === 0) return { kind: "add", placement: "append", formation: build("队形 1", 0) };
-  // 没有视频：时间是凭空排的，接在末尾。末尾队形定过结束时间的，从它结束之后留出走位的时间再开始，不落进它里面。
-  const lastStart = Math.max(0, ...formations.map((formation) => formation.videoTime));
-  const last = Math.max(lastStart, ...input.ranges.filter((span) => !span.estimated).map((span) => span.end));
-  const maximum = duration ?? Number.POSITIVE_INFINITY;
-  if (last >= maximum) return { kind: "at-end" };
-  const time = Math.min(Math.max(lastStart + APPEND_AFTER_SECONDS, last + MOVE_AFTER_HOLD_SECONDS), last + (maximum - last) / 2);
-  return { kind: "add", placement: "append", formation: build(`队形 ${formations.length + 1}`, time) };
+  // 没有视频：时间是凭空排的，接在末尾。
+  return { kind: "add", placement: "append", formation: build(`队形 ${formations.length + 1}`, afterLast()) };
 }
 
 function nearestInTime(formations: readonly Formation[], time: number): Formation | undefined {

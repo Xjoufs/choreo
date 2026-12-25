@@ -162,14 +162,18 @@ test("F07 a full video tail reports why adding a new timepoint is unavailable", 
   assert.ok(h.nodes().some(n => n.props.accessibilityRole === "alert"));
 });
 
-test("F07 reducer rejects duplicate, crossing and out-of-media times and records one valid undo", () => {
+test("F07 reducer rejects duplicate, crossing and invalid times and records one valid undo; a time after the video is fine", () => {
   const h = harness({ screen: true });
   addSecond(h);
   h.state.videoInfo = { uri: "file:///clip.mp4", duration: 30 };
-  for (const value of [Number.NaN, -1, 0, 31]) {
+  for (const value of [Number.NaN, -1, 0]) {
     h.dispatch({ type: "SET_FORMATION_TIME", payload: { formationId: "f2", videoTime: value } });
     assert.equal(h.state.choreography.formations.find(f => f.formationId === "f2").videoTime, 20);
   }
+  // 主人 2026-12-25：队形可以排到视频结束之后（以前比视频长度大的时刻不收）。
+  h.dispatch({ type: "SET_FORMATION_TIME", payload: { formationId: "f2", videoTime: 31 } });
+  assert.equal(h.state.choreography.formations.find(f => f.formationId === "f2").videoTime, 31);
+  h.dispatch({ type: "UNDO_FORMATION_EDIT" });
   h.dispatch({ type: "SET_FORMATION_TIME", payload: { formationId: "f1", videoTime: 25 } });
   assert.equal(h.state.choreography.formations.find(f => f.formationId === "f1").videoTime, 0);
   h.dispatch({ type: "SET_FORMATION_TIME", payload: { formationId: "f2", videoTime: 25 } });
