@@ -13,7 +13,7 @@ import { useScreenLayout } from "../hooks/useScreenLayout";
 import { phoneEditorVideoHeights } from "../utils/screenLayout";
 import { hasWatchableVideo, planAddedFormation } from "../utils/addFormation";
 import { clockLabel, formatTimeRange, roundToHundredths as round2, snapToTenth } from "../utils/formatTime";
-import { buildFormationTimeline, formationRangeProblem } from "../cv/formationTimeline";
+import { buildFormationTimeline, formationRangeProblem, timelineDuration } from "../cv/formationTimeline";
 import { formationHistoryStep } from "../state/formationEditHistory";
 import { leaveWizardToLibrary } from "../state/pendingFormationOpen";
 import { useChoreography } from "../state/useChoreography";
@@ -572,7 +572,9 @@ export default function FormationEditorScreen() {
     <Feather name={videoEnlarged ? "minimize-2" : "maximize-2"} size={15} color="white" />
     <Text style={styles.videoSizeToggleText}>{videoEnlarged ? tx("缩小") : tx("放大")}</Text>
   </Pressable> : null;
-  const videoPanel = <VideoPanel variant="compact" fillHeight={videoFillHeight && videoFillHeight > 0 ? videoFillHeight : undefined} onRelinkVideo={returnToVideoRelink} dancerFocus={dancerFocus} compactTrailing={videoSizeToggle} />;
+  // timelineEnd：打开排在视频之后的队形时，时间停在那个队形上（回到一览还是它），画面写明视频已放完。
+  // 这一页的舞台不跟时间走，所以不接着播（不给 playsTail）：视频放完就停，再点播放从头看。
+  const videoPanel = <VideoPanel variant="compact" fillHeight={videoFillHeight && videoFillHeight > 0 ? videoFillHeight : undefined} onRelinkVideo={returnToVideoRelink} dancerFocus={dancerFocus} compactTrailing={videoSizeToggle} timelineEnd={timelineDuration(timeline, videoDuration)} />;
   // 页面参数还没跟上自己发起的换队形时照样画着（舞台已经是新队形），不拆掉重来。
   const editorInStep = choreo.selectedFormationId === currentFormation.formationId ||
     (pendingSwitch.current !== null && pendingSwitch.current === choreo.selectedFormationId);

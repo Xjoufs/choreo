@@ -301,7 +301,9 @@ export default function FormationSyncScreen() {
   };
 
   const toggleVideoPlay = () => {
-    const end = videoDuration && videoDuration > 0 ? videoDuration : duration;
+    // 到头了再点播放是从头来。联动时的「头」是最后一个队形的结束（视频放完后接着只走队形，不在视频结尾就从头重播）；
+    // 拆开时视频只播它自己，到它的结尾算到头。
+    const end = !linked && videoDuration && videoDuration > 0 ? videoDuration : duration;
     if (!editor.isPlaying && end > 0 && editor.currentTime >= end - 0.2) seekVideo(0);
     editorDispatch({ type: "SET_PLAYING", payload: !editor.isPlaying });
   };
@@ -357,7 +359,8 @@ export default function FormationSyncScreen() {
   const videoHalf = hasVideoSource ? (
     <View testID="sync-video-half" style={[styles.half, videoHalfCap !== undefined && { maxHeight: videoHalfCap }]}>
       <View style={styles.videoBody} onLayout={(event) => setVideoBodyHeight(event.nativeEvent.layout.height)}>
-        <VideoPanel fillHeight={videoBodyHeight} hideControls mirrored={mirrored} />
+        {/* 队形排到了视频之后：联动时视频放完接着只走队形到最后一个队形；拆开时视频只播它自己。 */}
+        <VideoPanel fillHeight={videoBodyHeight} hideControls mirrored={mirrored} timelineEnd={duration} playsTail={linked} />
       </View>
       {!linked ? (
         <View style={styles.sideRow}>

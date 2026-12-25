@@ -42,7 +42,8 @@ function summary(items: ReviewSequenceItem[]) {
   return items.map(({ type, id, time }) => ({ type, id, time }));
 }
 
-test("formations sort by clamped time and insert only an adjacent transition", () => {
+// 时刻不再压在视频长度以内：队形可以排在视频结束之后（Winter 2026-12-25），翻到它时视频时间就到那里。
+test("formations sort by time (never negative, not capped at the video's length) and insert only an adjacent transition", () => {
   const formations = [
     formation("f-2", 50),
     formation("f-1", -4),
@@ -55,16 +56,16 @@ test("formations sort by clamped time and insert only an adjacent transition", (
     transition("t-missing", "f-2", "missing", 0, 1),
   ];
 
-  assert.deepEqual(summary(buildReviewSequence(formations, transitions, 36)), [
+  assert.deepEqual(summary(buildReviewSequence(formations, transitions)), [
     { type: "formation", id: "f-1", time: 0 },
     { type: "transition", id: "t-13", time: 10 },
     { type: "formation", id: "f-3", time: 0 },
-    { type: "formation", id: "f-2", time: 36 },
+    { type: "formation", id: "f-2", time: 50 },
   ]);
   assert.deepEqual(formations.map((item) => item.formationId), ["f-2", "f-1", "f-3"]);
 });
 
-test("transition midpoint is clamped and duplicate ids keep the first input", () => {
+test("duplicate ids keep the first input", () => {
   const formations = [
     formation("f-2", 30),
     formation("f-1", 10),
@@ -76,15 +77,15 @@ test("transition midpoint is clamped and duplicate ids keep the first input", ()
     transition("t-2", "f-1", "f-2", 12, 18),
   ];
 
-  assert.deepEqual(summary(buildReviewSequence(formations, transitions, 24)), [
+  assert.deepEqual(summary(buildReviewSequence(formations, transitions)), [
     { type: "formation", id: "f-1", time: 10 },
-    { type: "transition", id: "t-1", time: 24 },
-    { type: "formation", id: "f-2", time: 24 },
+    { type: "transition", id: "t-1", time: 30 },
+    { type: "formation", id: "f-2", time: 30 },
   ]);
 });
 
 test("empty input returns an empty sequence", () => {
-  assert.deepEqual(buildReviewSequence([], [], 36), []);
+  assert.deepEqual(buildReviewSequence([], []), []);
 });
 
 test("when the item the page is on is deleted, the page lands on the one that takes its place", () => {

@@ -114,7 +114,7 @@ test("F07 new timepoint copies positions without copying the review flag or hidi
   const { buildReviewSequence } = loadModule("src/components/workflow/reviewSequenceModel.ts");
   press(h, "添加队形");
   const created = h.state.choreography.formations.find(f => !["f1", "f2"].includes(f.formationId));
-  const sequence = buildReviewSequence(h.state.choreography.formations, h.state.formationTransitions, 30);
+  const sequence = buildReviewSequence(h.state.choreography.formations, h.state.formationTransitions);
   console.log("NEW_FORMATION", JSON.stringify({ times: h.state.choreography.formations.map(f => f.videoTime), needsReview: created.needsReview, visibleTransitions: sequence.filter(i => i.type === "transition").map(i => i.id) }));
   assert.ok(created.videoTime > 20 && created.videoTime < 30);
   assert.deepEqual(created.dancers, original.dancers);
@@ -156,7 +156,7 @@ test("F07 time can be edited and undone; invalid/crossing times do not erase adj
   }
   assert.ok(h.nodes().some(n => n.props.accessibilityRole === "alert"), "invalid input needs visible feedback");
   const { buildReviewSequence } = loadModule("src/components/workflow/reviewSequenceModel.ts");
-  assert.deepEqual(buildReviewSequence(h.state.choreography.formations, h.state.formationTransitions, 30).filter(i => i.type === "transition").map(i => i.id), ["t1"]);
+  assert.deepEqual(buildReviewSequence(h.state.choreography.formations, h.state.formationTransitions).filter(i => i.type === "transition").map(i => i.id), ["t1"]);
 });
 
 test("F07 a full video tail reports why adding a new timepoint is unavailable", () => {

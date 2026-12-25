@@ -270,6 +270,41 @@ test("linked: one set of controls drives the video, and a jump shows at once eve
   assert.equal(stageTrack(tree).props.time, 2.3, "then follows the video again");
 });
 
+// Winter 2026-12-25「视频放完后还能接着加队形」：队形排到了视频之后，「一起播放」到视频结尾不能从头重播。
+test("linked, formations after the video: the bar covers them, play at the end of the video goes on, and only the end of the last formation starts over", () => {
+  const short = { ...video, duration: 5 };
+  const h = harness(project({ videoInfo: short, videoStatus: "loaded" }), { currentTime: 5 });
+  let tree = h.render();
+  const panel = () => find(h.render(), (node) => node.type === "VideoPanel");
+  assert.equal(stageTrack(tree).props.duration, 7, "the last formation ends at 7, two seconds after the video");
+  assert.equal(panel().props.timelineEnd, 7, "the video panel is told where the piece ends");
+  assert.equal(panel().props.playsTail, true, "and that this page goes on with the formations");
+  button(tree, "一起播放").props.onPress();
+  assert.equal(h.editor.currentTime, 5, "used to jump back to 0:00 and replay the video");
+  assert.equal(h.editor.isPlaying, true);
+  // 时间条点到视频之后：停在点的地方。
+  h.editor.isPlaying = false;
+  stageTrack(h.render()).props.onSeek(6.5);
+  assert.equal(h.editor.currentTime, 6.5);
+  assert.equal(find(h.render(), (node) => node.type === "FormationMotionStage").props.time, 6.5);
+  // 到了最后一个队形的结束：再点是从头来。
+  h.editor.currentTime = 7;
+  button(h.render(), "一起播放").props.onPress();
+  assert.equal(h.editor.currentTime, 0);
+  assert.equal(h.editor.isPlaying, true);
+});
+
+test("unlinked, formations after the video: the video plays only itself, so play at its end replays it", () => {
+  const short = { ...video, duration: 5 };
+  const h = harness(project({ videoInfo: short, videoStatus: "loaded" }), { currentTime: 5 });
+  find(h.render(), (node) => node.type === "Pressable" && node.props.accessibilityRole === "switch" && !/镜像/.test(node.props.accessibilityLabel)).props.onPress();
+  const tree = h.render();
+  assert.equal(find(tree, (node) => node.type === "VideoPanel").props.playsTail, false);
+  button(tree, "播放视频").props.onPress();
+  assert.equal(h.editor.currentTime, 0);
+  assert.equal(h.editor.isPlaying, true);
+});
+
 test("unlinked: video and formations each get a labelled bar, and the link bar says where linking will take the stage", () => {
   const h = harness(project({ videoInfo: video, videoStatus: "loaded" }), { currentTime: 83 });
   let tree = h.render();

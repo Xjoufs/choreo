@@ -131,11 +131,14 @@ function ReviewVideo({
   onRelinkVideo,
   height,
   highlightIds,
+  timelineEnd,
 }: {
   labelSource: ReviewLabelSource | null;
   onRelinkVideo: () => void;
   height: number;
   highlightIds: number[];
+  /** 最后一个队形的结束：队形排到视频之后时，视频放完接着只走队形到这里（下面的队形图跟着时间换）。 */
+  timelineEnd: number;
 }) {
   const { state: editor } = useEditor();
   const currentTime = editor.currentTime;
@@ -144,7 +147,7 @@ function ReviewVideo({
       .map((label) => highlightIds.includes(label.dancerId) ? { ...label, highlighted: true } : label),
     [labelSource, currentTime, highlightIds],
   );
-  return <VideoPanel reviewLabels={reviewLabels} onRelinkVideo={onRelinkVideo} fillHeight={height} hideControls />;
+  return <VideoPanel reviewLabels={reviewLabels} onRelinkVideo={onRelinkVideo} fillHeight={height} hideControls timelineEnd={timelineEnd} playsTail />;
 }
 
 /** 刚点过「正确」的那一次：标题下面留一句「已确认 · 撤销」用。 */
@@ -298,8 +301,8 @@ export default function ReviewStep({
   const sequence = useMemo(
     // 只列队形。队形之间的换位不单独成卡（用户反馈：23–24 秒那种一两秒的过渡卡是多余的）；
     // 换位在「同步播放」里看。
-    () => buildReviewSequence(formations, [], videoDuration),
-    [formations, videoDuration],
+    () => buildReviewSequence(formations, []),
+    [formations],
   );
   const holds = displayedAnalysis?.segments;
   const timeline = useMemo(() => buildFormationTimeline(formations, holds, videoDuration), [formations, holds, videoDuration]);
@@ -826,7 +829,6 @@ export default function ReviewStep({
     <FormationReviewSequence
       formations={stageFormations}
       transitions={NO_TRANSITION_CARDS}
-      videoDuration={videoDuration}
       selectedItemId={selectedItemId}
       onSelect={selectItem}
       highlightIds={pickedIds}
@@ -883,6 +885,7 @@ export default function ReviewStep({
             onRelinkVideo={onRelinkVideo}
             height={videoHeight}
             highlightIds={pickedIds}
+            timelineEnd={duration}
           />
         </View>}
         {!noVideoProject && !hasPlayableVideo && state.videoStatus !== "loading" ? (

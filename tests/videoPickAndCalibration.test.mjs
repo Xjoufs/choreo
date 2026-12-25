@@ -224,6 +224,7 @@ function videoPanelHarness(width, height) {
     "react-native-safe-area-context": { SafeAreaView: "SafeAreaView", SafeAreaProvider: "SafeAreaProvider", useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) },
     "react-native": { StyleSheet: { create: (s) => s }, View: "View", Text: "Text", Pressable: "Pressable", useWindowDimensions: () => ({ width: 390, height: 844 }) },
     "@expo/vector-icons": { Feather: "Feather" },
+    "expo-router": { useIsFocused: () => true },
     "../state/useChoreography": { useChoreography: () => ({ state: { videoStatus: "loaded", videoInfo: { uri: "file:///sample.mp4", width, height } }, dispatch: (action) => actions.push(action) }) },
     "../state/useEditor": { useEditor: () => ({ state: { isPlaying: true, currentTime: 29, playbackSpeed: 1, seekRequestId: 7 }, dispatch: (action) => actions.push(action) }) },
     "../i18n/LanguageContext": { },

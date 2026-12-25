@@ -18,7 +18,6 @@ export { buildReviewSequence, type ReviewSequenceItem } from "./reviewSequenceMo
 interface FormationReviewSequenceProps {
   formations: Formation[];
   transitions: FormationTransition[];
-  videoDuration?: number;
   selectedItemId: string | null;
   onSelect: (item: ReviewSequenceItem) => void;
   /** 要在队形图里标出来的编号。 */
@@ -36,7 +35,6 @@ interface FormationReviewSequenceProps {
 export default function FormationReviewSequence({
   formations,
   transitions,
-  videoDuration,
   selectedItemId,
   onSelect,
   highlightIds,
@@ -45,8 +43,8 @@ export default function FormationReviewSequence({
 }: FormationReviewSequenceProps) {
   const [box, setBox] = useState({ width: 0, height: 0 });
   const sequence = useMemo(
-    () => buildReviewSequence(formations, transitions, videoDuration),
-    [formations, transitions, videoDuration],
+    () => buildReviewSequence(formations, transitions),
+    [formations, transitions],
   );
   const names = useMemo(
     () => new Map(formations.map((formation) => [formation.formationId, formation.name])),

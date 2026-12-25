@@ -36,6 +36,7 @@ function harness(variant, currentTime, isPlaying, panelProps = {}) {
     react, 'react/jsx-runtime': { jsx, jsxs: jsx },
     'react-native': { View: 'View', Text: 'Text', Pressable: 'Pressable', StyleSheet: { create: s => s }, useWindowDimensions: () => ({ width: 390, height: 844 }) },
     '@expo/vector-icons': { Feather: 'Feather' },
+    'expo-router': { useIsFocused: () => true },
     '../state/useChoreography': { useChoreography: () => ({ state: { videoStatus: 'loaded', videoInfo: { uri: 'file:///clip.mp4', duration: 10, width: 1920, height: 1080 } }, dispatch() {} }) },
     '../state/useEditor': { useEditor: () => ({ state: editor, dispatch: action => { editor = editorReducer(editor, action); } }) },
     '../i18n/LanguageContext': { },

@@ -14,8 +14,10 @@
  */
 
 import { Feather } from "@expo/vector-icons";
-import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { useIsFocused } from "expo-router";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
+  AppState,
   Pressable,
   StyleSheet,
   Text,
@@ -73,12 +75,27 @@ interface VideoPanelProps {
   };
   /** 小控制栏（compact）最右边的附加按钮，例如编辑页的「放大 / 缩小」。 */
   compactTrailing?: ReactNode;
+  /**
+   * 这支舞排到哪一刻（最后一个队形的结束）。比视频长时，共用的时间可以停在视频之后（队形可以排到视频结束之后，
+   * Winter 2026-12-25）：画面停在最后一帧并写明「视频已放完」，播放器再报的时间不算数。不传时一切照旧。
+   */
+  timelineEnd?: number;
+  /**
+   * 视频放完后接着走到 timelineEnd（只播队形）。只给队形图跟着时间走的页面（跟视频看、检查页）；
+   * 改队形页的舞台不跟时间走，接着走没有东西可看，所以那里视频放完就停。
+   */
+  playsTail?: boolean;
 }
+
+/** 视频之后的队形不到这么长就当没有：时间取整留下的零头，不值得为它接着走一下。 */
+const TAIL_MIN_SECONDS = 0.2;
+const TAIL_TICK_MS = 100;
 
 const CALIBRATION_POINT_LABELS = [txMark("左后"), txMark("右后"), txMark("右前"), txMark("左前")] as const;
 const CALIBRATION_ORDER_HINT = txMark("1 左后 / 2 右后 / 3 右前 / 4 左前");
 /** 角点右边要留给名字的宽度（点的半径 + 间隙 + 名字，英文「Front right」最长）。不够就把名字写到点的左边。 */
 const CALIBRATION_LABEL_ROOM = 96;
+const NO_REVIEW_LABELS: ReviewVideoLabel[] = [];
 
 export default function VideoPanel({
   variant = "full",
@@ -93,6 +110,8 @@ export default function VideoPanel({
   mirrored = false,
   dancerFocus,
   compactTrailing,
+  timelineEnd,
+  playsTail = false,
 }: VideoPanelProps) {
   const { state: editor, dispatch: editorDispatch } = useEditor();
   const { state: choreo, dispatch: choreoDispatch } = useChoreography();
@@ -114,17 +133,58 @@ export default function VideoPanel({
 
   /* ── Handlers ─────────────────────────────────────────── */
 
+  // 视频之后还有队形时的那一段。时间到了视频末尾（含）以后归这里管：播放器停在最后一帧，
+  // 不再让它播（网页上对放完的视频调 play 会从 0 重放），它回报的时间也不算数。
+  const tailEnd = typeof timelineEnd === "number" && Number.isFinite(timelineEnd) && timelineEnd > duration + TAIL_MIN_SECONDS
+    ? timelineEnd : null;
+  const inTail = tailEnd !== null && editor.currentTime >= duration;
+  /** 播放到哪一刻算到头：这一页接着播队形就是最后一个队形的结束，否则是视频的结尾。 */
+  const playEnd = tailEnd !== null && playsTail ? tailEnd : duration;
+  const timeRef = useRef(editor.currentTime);
+  timeRef.current = editor.currentTime;
+  const playingRef = useRef(editor.isPlaying);
+  playingRef.current = editor.isPlaying;
+  // 上一页还挂在这一页下面，播放状态又是全 App 共用的：只有正被看着的那一页推时间。
+  const isFocused = useIsFocused();
+  const speed = editor.playbackSpeed > 0 ? editor.playbackSpeed : 1;
+  const tailRunning = tailEnd !== null && playsTail && inTail && editor.isPlaying && isFocused;
+
+  useEffect(() => {
+    if (!tailRunning || tailEnd === null) return undefined;
+    let last = Date.now();
+    const timer = setInterval(() => {
+      const now = Date.now();
+      // 单步有上限：计时器被系统挂起后回来，不会一下跳到很后面（和「跟视频看」自己走队形时一样）。
+      const step = Math.min(Math.max(0, (now - last) / 1000), 0.25) * speed;
+      last = now;
+      const next = Math.min(tailEnd, timeRef.current + step);
+      timeRef.current = next;
+      editorDispatch({ type: "SET_PLAYBACK_TIME", payload: next });
+      if (next >= tailEnd) editorDispatch({ type: "SET_PLAYING", payload: false });
+    }, TAIL_TICK_MS);
+    // 视频自己播的时候，App 一离开前台系统就把它停了；这一段没有播放器，自己停。
+    const subscription = AppState?.addEventListener?.("change", (next) => {
+      if (next !== "active") editorDispatch({ type: "SET_PLAYING", payload: false });
+    });
+    return () => { clearInterval(timer); subscription?.remove?.(); };
+  }, [tailRunning, tailEnd, speed, editorDispatch]);
+
+  // 这一页不接着播队形，时间却在视频之后被打开了播放：没有东西可播，关掉。
+  useEffect(() => {
+    if (inTail && !playsTail && editor.isPlaying && isFocused) editorDispatch({ type: "SET_PLAYING", payload: false });
+  }, [inTail, playsTail, editor.isPlaying, isFocused, editorDispatch]);
+
   // Explicit play/pause logic (no toggle action).
   // Replay from zero only when paused near the end; a pause must never rewind.
   const handleTogglePlay = useCallback(() => {
     const { currentTime, isPlaying } = editor;
-    if (!isPlaying && currentTime >= duration - 0.2) {
+    if (!isPlaying && currentTime >= playEnd - 0.2) {
       editorDispatch({ type: "SET_CURRENT_TIME", payload: 0 });
       editorDispatch({ type: "SET_PLAYING", payload: true });
     } else {
       editorDispatch({ type: "SET_PLAYING", payload: !isPlaying });
     }
-  }, [editor.currentTime, editor.isPlaying, editorDispatch, duration]);
+  }, [editor.currentTime, editor.isPlaying, editorDispatch, playEnd]);
 
   const handleSeek = useCallback(
     (time: number) => {
@@ -147,10 +207,15 @@ export default function VideoPanel({
 
   const handleTimeUpdate = useCallback(
     (time: number) => {
-      const clamped = Math.min(time, duration);
+      // 时间已经到了视频末尾之后（接着只走队形，或者人把它拖到了那里）：播放器停在最后一帧，它再报什么都不算数。
+      // 以前这里会把时间拉回视频的结尾，排在视频之后的队形点不到。
+      if (tailEnd !== null && timeRef.current >= duration) return;
+      // 播放器光报时间不能把人带到「视频放完」：刚从视频之后跳回前面时，它可能还会补报一次跳转前的末尾时刻，
+      // 那一下当真的话，后面报的时间就都不算数了，画面在 0:08、时间停在 0:48。放完只认它的「播完了」（handleEnd）。
+      const clamped = Math.min(time, tailEnd !== null ? duration - 0.01 : duration);
       editorDispatch({ type: "SET_PLAYBACK_TIME", payload: clamped });
     },
-    [editorDispatch, duration],
+    [editorDispatch, duration, tailEnd],
   );
 
   // T-047C: On video end → stop playing + clamp currentTime to duration
@@ -159,9 +224,14 @@ export default function VideoPanel({
   }, [editorDispatch]);
 
   const handleEnd = useCallback(() => {
+    // 时间本来就在视频之后，或者根本没在播：播放器是被拨到最后一帧的，不是刚播完。
+    if (tailEnd !== null && (timeRef.current > duration || !playingRef.current)) return;
+    timeRef.current = duration;
     editorDispatch({ type: "SET_PLAYBACK_TIME", payload: duration });
+    // 后面还有队形、这一页接着走：不停，上面的时钟接手。
+    if (tailEnd !== null && playsTail) return;
     editorDispatch({ type: "SET_PLAYING", payload: false });
-  }, [editorDispatch, duration]);
+  }, [editorDispatch, duration, tailEnd, playsTail]);
 
   const handlePlaybackStateChange = useCallback(
     (playbackState: VideoPlaybackState) => {
@@ -211,6 +281,8 @@ export default function VideoPanel({
   }, [choreoDispatch, videoInfo?.uri]);
 
   const hasVideo = videoStatus === "loaded" && videoInfo && !videoInfo.uri.startsWith("mock://");
+  /** 时间在视频之后（停在最后一帧的那一刻本身不算：那一帧就是这一刻）。 */
+  const videoOver = Boolean(hasVideo) && tailEnd !== null && editor.currentTime > duration + 0.05 && !calibrationMode;
   const hasRealVideoSource = Boolean(
     videoInfo?.uri && !videoInfo.uri.startsWith("mock://"),
   );
@@ -373,9 +445,9 @@ export default function VideoPanel({
         <VideoPlayer
           key={videoPlayerKey}
           uri={videoInfo?.uri ?? null}
-          isPlaying={editor.isPlaying}
+          isPlaying={editor.isPlaying && !inTail}
           playbackSpeed={editor.playbackSpeed}
-          currentTime={editor.currentTime}
+          currentTime={inTail ? duration : editor.currentTime}
           seekRequestId={editor.seekRequestId}
           onTimeUpdate={handleTimeUpdate}
           onEnd={handleEnd}
@@ -390,7 +462,14 @@ export default function VideoPanel({
           zoom={videoZoom}
         />
 
-        <ReviewPersonOverlay labels={reviewLabels} videoRect={videoRect} />
+        {/* 时间在视频之后：画面是最后一帧，不是这一刻。压暗并写明，免得照着它去摆后面的队形；标注也不画在上面。 */}
+        <ReviewPersonOverlay labels={videoOver ? NO_REVIEW_LABELS : reviewLabels} videoRect={videoRect} />
+        {videoOver ? (
+          <View testID="video-ended-note" pointerEvents="none" accessibilityRole="text" accessibilityLiveRegion="polite" style={styles.videoOver}>
+            <Feather name="video-off" size={14} color="#ffffff" />
+            <Text style={styles.videoOverText}>{tx("视频已放完，这里只有队形")}</Text>
+          </View>
+        ) : null}
 
         {variant === "full" && playbackError ? (
           <View accessibilityRole="alert" style={styles.playbackError}>
@@ -538,7 +617,7 @@ export default function VideoPanel({
         <View style={styles.compactControls}>
           {/* 进度条骑在画面和控制栏的交界上，不另占一行高度（手机编辑页的高度是算好的）。 */}
           <View style={styles.compactScrub}>
-            <CompactScrubber time={editor.currentTime} duration={duration} onSeek={handleSeek} />
+            <CompactScrubber time={Math.min(editor.currentTime, duration)} duration={duration} onSeek={handleSeek} />
           </View>
           <Pressable
             accessibilityRole="button"
@@ -556,7 +635,7 @@ export default function VideoPanel({
             />
           </Pressable>
           <Text style={styles.compactTime}>
-            {formatTime(editor.currentTime)}
+            {formatTime(Math.min(editor.currentTime, duration))}
             {" / "}
             {formatTime(duration)}
           </Text>
@@ -583,7 +662,7 @@ export default function VideoPanel({
         ) : (
         <PlayerControls
           isPlaying={editor.isPlaying}
-          currentTime={editor.currentTime}
+          currentTime={Math.min(editor.currentTime, duration)}
           duration={duration}
           playbackSpeed={editor.playbackSpeed}
           isMuted={isMuted}
@@ -708,6 +787,12 @@ const styles = StyleSheet.create({
     fontWeight: "800",
   },
   markedFloor: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 19 },
+  videoOver: {
+    position: "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 18,
+    flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingHorizontal: 12,
+    backgroundColor: "rgba(10, 12, 16, 0.62)",
+  },
+  videoOverText: { flexShrink: 1, color: "#ffffff", fontSize: 13, lineHeight: 18, fontWeight: "700", textAlign: "center" },
   // 标好的地面用「已标地面」那行字的绿色；黄色只留给还在点的角（黄 = 还没定）。
   markedFloorEdge: { position: "absolute", height: 2, borderRadius: 1, backgroundColor: "rgba(104,221,187,0.85)" },
   markedFloorCorner: { position: "absolute", width: 10, height: 10, borderRadius: 5, borderWidth: 1.5, borderColor: "#ffffff", backgroundColor: "#68DDBB" },

@@ -2332,6 +2332,17 @@ test("save-this-moment on a moment that already has a formation asks to replace 
   assert.equal(h.state.choreography.formations, before);
 });
 
+// 队形可以排到视频之后（Winter 2026-12-25）。停在那里点「存此刻」，以前说「不是每个人都认出来了」：根本没有画面。
+test("save-this-moment past the end of the video says there is no picture there, and changes nothing", () => {
+  const { h, selected, saveThisMoment } = appliedReview();
+  const before = h.state.choreography.formations;
+  saveThisMoment(18);
+  assert.match(h.alerts.at(-1)[1], /视频已放完，这一刻没有画面/);
+  assert.doesNotMatch(h.alerts.at(-1)[1], /认出来/);
+  assert.equal(h.state.choreography.formations, before);
+  assert.deepEqual(selected, []);
+});
+
 // 2026-12-25 盲审第五轮 3.7：手动摆好的队形，在检查页点「存此刻 → 替换」后摆的位置没了，
 // 页面上没有撤销，进编辑页撤销也是灰的（编辑页只撤这次进来以后的改动）。
 test("save-this-moment replace says hand-placed positions go too, and offers an undo right after", () => {

@@ -5,10 +5,14 @@ export type ReviewSequenceItem =
   | { type: "formation"; id: string; time: number; formation: Formation }
   | { type: "transition"; id: string; time: number; transition: FormationTransition };
 
+/**
+ * 检查页一项一项翻的顺序，和翻到每一项时视频跳到的时刻。
+ * 时刻不压在视频长度以内：队形可以排在视频结束之后（Winter 2026-12-25），压回视频结尾的话，
+ * 翻到那个队形时播放头落在前一个队形的时段里，页面又跟着跳回去。
+ */
 export function buildReviewSequence(
   formations: Formation[],
   transitions: FormationTransition[],
-  videoDuration?: number,
 ): ReviewSequenceItem[] {
   const uniqueFormations = new Map<string, { formation: Formation; index: number }>();
   formations.forEach((formation, index) => {
@@ -17,8 +21,7 @@ export function buildReviewSequence(
     }
   });
   const orderedFormations = [...uniqueFormations.values()].sort((left, right) => {
-    const timeDifference = navigationTime(left.formation.videoTime, videoDuration) -
-      navigationTime(right.formation.videoTime, videoDuration);
+    const timeDifference = navigationTime(left.formation.videoTime) - navigationTime(right.formation.videoTime);
     return timeDifference || left.index - right.index;
   });
   if (orderedFormations.length === 0) return [];
@@ -32,7 +35,7 @@ export function buildReviewSequence(
 
   const items: ReviewSequenceItem[] = [];
   orderedFormations.forEach(({ formation }, index) => {
-    items.push({ type: "formation", id: formation.formationId, time: navigationTime(formation.videoTime, videoDuration), formation });
+    items.push({ type: "formation", id: formation.formationId, time: navigationTime(formation.videoTime), formation });
     const nextFormation = orderedFormations[index + 1]?.formation;
     if (!nextFormation) return;
     const transition = [...uniqueTransitions.values()].find((candidate) =>
@@ -42,7 +45,7 @@ export function buildReviewSequence(
     if (!transition) return;
     const startTime = finiteOrZero(transition.startTime);
     const midpoint = startTime + (finiteOrZero(transition.endTime) - startTime) / 2;
-    items.push({ type: "transition", id: transition.transitionId, time: navigationTime(midpoint, videoDuration), transition });
+    items.push({ type: "transition", id: transition.transitionId, time: navigationTime(midpoint), transition });
   });
   return items;
 }
@@ -69,12 +72,8 @@ export function landingAfterRemoval<Item extends { id: string; time: number }>(
   return sequence.reduce((best, item) => Math.abs(item.time - last.time) < Math.abs(best.time - last.time) ? item : best);
 }
 
-function navigationTime(value: number, videoDuration?: number): number {
-  const time = finiteOrZero(value);
-  const maximum = Number.isFinite(videoDuration) && (videoDuration ?? 0) >= 0
-    ? videoDuration!
-    : Number.POSITIVE_INFINITY;
-  return Math.min(maximum, Math.max(0, time));
+function navigationTime(value: number): number {
+  return Math.max(0, finiteOrZero(value));
 }
 
 function finiteOrZero(value: number): number {

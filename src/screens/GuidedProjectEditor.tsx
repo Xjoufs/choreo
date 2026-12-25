@@ -477,6 +477,12 @@ export default function GuidedProjectEditor() {
         ? [{ text: tx("知道了"), style: "cancel" }, { text: tx("复制最近的站位手动摆"), onPress: createManualFormation }]
         : undefined,
     );
+    // 停在排到视频之后的队形上（Winter 2026-12-25 起可以）：没有画面，说「不是每个人都认出来了」是错的。
+    const videoEnd = choreo.videoInfo?.duration ?? 0;
+    if (videoEnd > 0 && time > videoEnd + 0.05) {
+      Alert.alert(tx("这一刻存不了"), tx("视频已放完，这一刻没有画面。先把视频拖回去再存；要排后面的队形，点「编辑」进去再点「添加」。"));
+      return;
+    }
     const run = preview ?? choreo.autoAnalysis;
     if (!run) { explain("not-identity"); return; }
     const plan = planMomentSave(run, preview ? preview.formations : choreo.choreography.formations, choreo.calibration, time, FORMATION_MIN_GAP);

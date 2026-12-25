@@ -155,6 +155,7 @@ function renderVideoPanel(videoInfo, videoStatus) {
       View: "View",
       useWindowDimensions: () => ({ height: 844, width: 390 }),
     },
+    "expo-router": { useIsFocused: () => true },
     "../state/useChoreography": {
       useChoreography: () => ({
         dispatch: () => {},

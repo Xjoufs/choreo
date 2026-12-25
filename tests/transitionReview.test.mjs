@@ -35,7 +35,7 @@ function reviewHarness(state = project()) {
   };
   const render = () => h.render(component, props);
   render();
-  const sequence = h.load('src/components/workflow/reviewSequenceModel.ts').buildReviewSequence(displayed.formations ?? displayed.choreography.formations, displayed.formationTransitions, 20);
+  const sequence = h.load('src/components/workflow/reviewSequenceModel.ts').buildReviewSequence(displayed.formations ?? displayed.choreography.formations, displayed.formationTransitions);
   const select = id => find(render(), node => node.type === 'FormationReviewSequence').props.onSelect(sequence.find(item => item.id === id));
   return { h, render, select };
 }
@@ -160,7 +160,7 @@ test('transition-only cards are counted from the start, say what is being asked,
     onConfirmTransitionReview: transitionId => h.dispatch({ type: 'CONFIRM_TRANSITION_REVIEW', payload: transitionId, target: { source: state.reviewSource } }) };
   const render = () => h.render(component, props);
   assert.match(text(render()), /1 个队形、1 段过渡需要你确认/, 'both kinds of work are announced up front');
-  const sequence = h.load('src/components/workflow/reviewSequenceModel.ts').buildReviewSequence(state.choreography.formations, state.formationTransitions, 20);
+  const sequence = h.load('src/components/workflow/reviewSequenceModel.ts').buildReviewSequence(state.choreography.formations, state.formationTransitions);
   find(render(), node => node.type === 'FormationReviewSequence').props.onSelect(sequence.find(item => item.id === 'f1'));
   assert.match(text(render()), /队形已确认，只差从「Formation 0」走到这里的这段过渡。/);
   const link = find(render(), node => node.props?.accessibilityLabel === '跟视频看这段过渡');
@@ -302,4 +302,26 @@ for (const [input, people] of [['3', 3], ['１２', 12], ['15', 15]]) test(`a va
     if (previous === undefined) delete process.env.EXPO_PUBLIC_CHOREO_MOCK_NATIVE_POSE;
     else process.env.EXPO_PUBLIC_CHOREO_MOCK_NATIVE_POSE = previous;
   }
+});
+
+// Winter 2026-12-25「视频放完后还能接着加队形」。以前检查页把每一项的时刻压在视频长度以内：
+// 翻到排在视频之后的队形，视频被拨到结尾，播放头落在前一个队形的时段里，页面又跳回前一个。
+test('a formation placed after the video can be stepped to: the time goes there, and the video panel is told to play on to the end of the piece', () => {
+  const state = project();
+  state.formationTransitions = [];
+  state.choreography = { ...state.choreography, formations: [...state.choreography.formations, {
+    formationId: 'f2', name: 'After the video', videoTime: 26, startTime: 26, endTime: 30,
+    dancers: [{ id: 1, x: 20, y: 50, name: 'One' }], isAIGenerated: false, isManuallyEdited: true, needsReview: false,
+  }] };
+  const { h, render } = reviewHarness(state);
+  const transport = () => find(render(), node => node.type === 'ReviewTransport');
+  assert.equal(transport().props.duration, 30, 'the bar covers the formation after the video (the video is 20 s long)');
+  const panel = find(render(), node => node.type === 'VideoPanel');
+  assert.equal(panel.props.timelineEnd, 30);
+  assert.equal(panel.props.playsTail, true, 'the stage under the video follows the time, so playback goes on after the video');
+  transport().props.onStep(1);
+  render();
+  transport().props.onStep(1);
+  assert.equal(h.editor.currentTime, 26, 'used to be pulled back to 20, the end of the video');
+  assert.match(text(render()), /After the video/);
 });
