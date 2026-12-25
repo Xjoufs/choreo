@@ -1,4 +1,5 @@
-import { FORMATION_MIN_GAP, planAddedFormation } from "../utils/addFormation";
+import { addedFormationName, FORMATION_MIN_GAP, planAddedFormation } from "../utils/addFormation";
+import { buildFormationTimeline } from "../cv/formationTimeline";
 import { planMomentSave, withFormationDancers, withMomentInserted, type SnapshotFailure } from "../cv/runCorrections";
 import { formatTime } from "../utils/formatTime";
 import { Feather } from "@expo/vector-icons";
@@ -38,7 +39,7 @@ import { withoutFormation } from "../cv/runCorrections";
 import { deriveGuidedProjectPhase, deriveGuidedProjectStep } from "../workflow/guidedProjectFlow";
 import { queueEditorEntryNotice } from "./editorEntryNotice";
 import { areValidCalibrationCorners } from "../utils/stageCoords";
-import { tx, txMark } from "../i18n/tx";
+import { tx, txList, txMark } from "../i18n/tx";
 import { displayFormationNameIn, displayProjectTitle } from "../text/displayNames";
 
 /** 手动改过的队形之后对调时不会被自动重算（只标待确认），所以进编辑之前提醒一次。 */
@@ -472,7 +473,7 @@ export default function GuidedProjectEditor() {
     const plan = planMomentSave(run, preview ? preview.formations : choreo.choreography.formations, choreo.calibration, time, FORMATION_MIN_GAP);
     if ("failure" in plan) { explain(plan.failure); return; }
     if (plan.kind === "replace") {
-      const { target, dancers } = plan;
+      const { target, dancers, omitted } = plan;
       const name = displayFormationNameIn(target, preview ? preview.formations : choreo.choreography.formations);
       const replace = () => {
         // 弹窗开着时结果可能已经变了（预览被重算、队形被删）：只改弹窗问的那一份。
@@ -500,7 +501,9 @@ export default function GuidedProjectEditor() {
       };
       Alert.alert(
         tx("用此刻的站位替换这个队形？"),
-        tx("视频停在 {0}，这一刻属于「{1}」。替换后它的站位改成此刻识别到的位置，手动摆过的位置也会换掉；名字和颜色不变。", formatTime(time), name) +
+        // 「名字和颜色」说的是舞者的：队形名字里的形状会跟着新站位变（盲审第六轮 3.2）。
+        tx("视频停在 {0}，这一刻属于「{1}」。替换后它的站位改成此刻识别到的位置，手动摆过的位置也会换掉；舞者的名字和颜色不变。", formatTime(time), name) +
+          (omitted.length > 0 ? tx("你去掉的 {0} 号不会加回来。", txList(omitted)) : "") +
           tx("要另加一个队形，请先把视频拖到时间条上两个队形之间的空档。"),
         [{ text: tx("取消"), style: "cancel" }, { text: tx("替换"), onPress: replace }],
       );
@@ -512,13 +515,11 @@ export default function GuidedProjectEditor() {
       select?.(result.formationId);
       return;
     }
-    const minutes = Math.floor(time / 60);
-    const label = plan.formation.name.split(" · ")[1];
     const formationId = `form-${Date.now()}`;
     choreoDispatch({ type: "INSERT_FORMATION", payload: {
       ...plan.formation,
       formationId,
-      name: `新队形 ${minutes}:${String(Math.floor(time - minutes * 60)).padStart(2, "0")}${label ? ` · ${label}` : ""}`,
+      name: addedFormationName(time, plan.formation.name.split(" · ")[1]),
     } });
     // 离已有队形不到 FORMATION_MIN_GAP 秒的时刻上面已经走了替换，reducer 不会再因为撞时刻而静默不收。
     select?.(formationId);
@@ -531,6 +532,8 @@ export default function GuidedProjectEditor() {
     // 带上时间上最近那个队形的舞者和站位；没有视频（手工项目）接在末尾。
     const plan = planAddedFormation({
       formations: choreo.choreography.formations,
+      ranges: buildFormationTimeline(choreo.choreography.formations, choreo.autoAnalysis?.segments,
+        choreo.videoInfo?.duration ?? choreo.videoMetadata?.duration),
       videoUri: choreo.videoInfo?.uri,
       videoTime: editorState.current.currentTime,
       videoDuration: choreo.videoInfo?.duration ?? choreo.videoMetadata?.duration,
@@ -538,7 +541,10 @@ export default function GuidedProjectEditor() {
     });
     if (plan.kind === "clash") {
       const clash = plan.clash;
-      Alert.alert(tx("这个时刻已经有队形了"), tx("{0} 就在这个时刻。要改它请直接编辑；要另加一个，请先把视频拖到别的时刻。", displayFormationNameIn(clash, choreo.choreography.formations)), [
+      const taken = displayFormationNameIn(clash, choreo.choreography.formations);
+      Alert.alert(tx("这个时刻已经有队形了"), plan.within
+        ? tx("{0} 从 {1} 站到 {2}，这一刻是它的。要改它请直接编辑；要另加一个，先把它的结束时间改早，或把视频拖到两个队形之间。", taken, formatTime(plan.within.start), formatTime(plan.within.end))
+        : tx("{0} 就在这个时刻。要改它请直接编辑；要另加一个，请先把视频拖到别的时刻。", taken), [
         { text: tx("知道了"), style: "cancel" },
         { text: tx("编辑这个队形"), onPress: () => openFormation(clash.formationId) },
       ]);

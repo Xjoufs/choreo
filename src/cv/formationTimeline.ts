@@ -70,6 +70,8 @@ export interface TimelineBlock {
   end: number;
   /** true：站定段不是识别出来的，是按相邻队形的时间推算的（手工队形，或时间被改到原站定段之外）。 */
   estimated: boolean;
+  /** true：起止是人亲手定的（Formation.startTime / endTime）。它的结束就是大家开始走的时刻（见 moveStartTime）。 */
+  ownRange?: boolean;
   /** 这个队形的代表画面时刻。 */
   time: number;
   dancers: FormationDancer[];
@@ -113,6 +115,8 @@ export function formationRangeProblem(
 ): FormationRangeProblem | null {
   const index = timeline.findIndex((block) => block.formationId === formationId);
   if (index < 0 || !Number.isFinite(start) || !Number.isFinite(end) || start < 0) return { kind: "invalid" };
+  // 原样确认不算改：页面自己给出的起止不该被拦下来（盲审第六轮 2.7：时间框不改直接点「确定」，报「超出了视频长度」）。
+  if (Math.abs(start - timeline[index].start) < 1e-6 && Math.abs(end - timeline[index].end) < 1e-6) return null;
   if (end - start < MIN_RANGE_SECONDS - 1e-9) return { kind: "too-short" };
   const previous = timeline[index - 1];
   const next = timeline[index + 1];
@@ -124,9 +128,14 @@ export function formationRangeProblem(
   return null;
 }
 
+/**
+ * duration：视频长度（知道的时候给）。最后一个队形推算出来的结束时间不超过它：视频拖到最后加的队形，
+ * 原来写成 0:47.87–0:48.87，比 0:48 的视频还长（盲审第六轮 2.7）。
+ */
 export function buildFormationTimeline(
   formations: Formation[],
   holds: HoldSpan[] | undefined,
+  duration?: number | null,
 ): TimelineBlock[] {
   const spans = new Map((holds ?? []).map((hold) => [hold.linkedFormationId, hold]));
   const blocks = formations
@@ -146,6 +155,7 @@ export function buildFormationTimeline(
         start: valid ? span.startTime : formation.videoTime,
         end: valid ? span.endTime : formation.videoTime,
         estimated: !valid,
+        ...(valid && own ? { ownRange: true } : {}),
         // 有分段记录但时间被改到段外的队形，只保留最短站定时长，不替识别结果多报站定时间。
         detached: !valid && span !== undefined,
         time: formation.videoTime,
@@ -158,7 +168,12 @@ export function buildFormationTimeline(
   blocks.forEach((block, i) => {
     if (!block.estimated) return;
     const next = blocks[i + 1];
-    if (!next) { block.end = block.start + MIN_HOLD_SECONDS; return; }
+    if (!next) {
+      // 后面没有队形了：站最短的一段；知道视频多长时不超过视频末尾（离末尾太近时也至少留出能成一段的长度）。
+      const limit = duration != null && duration > 0 ? Math.max(duration, block.start + MIN_RANGE_SECONDS) : Number.POSITIVE_INFINITY;
+      block.end = Math.min(block.start + MIN_HOLD_SECONDS, limit);
+      return;
+    }
     const gap = Math.max(0, next.start - block.start);
     const move = Math.min(MAX_MOVE_SECONDS, gap * MANUAL_MOVE_FRACTION);
     // 时刻被改到下一个队形的站定段里面时 gap 是 0：先给最短站定时长，下面「不重叠」那一步在两个代表时刻的中点分开，
@@ -178,9 +193,14 @@ export function buildFormationTimeline(
   return blocks.map(({ detached: _detached, ...block }, index) => ({ ...block, index: index + 1 }));
 }
 
-/** 从 previous 换到 current 的走位从哪一刻开始：只占 current 站定前的最后 MAX_MOVE_SECONDS 秒。 */
+/**
+ * 从 previous 换到 current 的走位从哪一刻开始（没有真实轨迹可用时）。
+ * - previous 的结束是人亲手定的：就从那一刻开始，一直走到 current 开始。一个队形是从几秒到几秒的一段（主人 2026-12-25），
+ *   人写的「到 0:08」就是大家开始走的时刻（盲审第六轮 2.4：原来人停到 0:17 才动，中间标成「空档…没有识别到站定的队形」）。
+ * - 否则（识别出来的站定段）：只占 current 站定前的最后 MAX_MOVE_SECONDS 秒，前面那一段是没识别到站定队形的空档。
+ */
 export function moveStartTime(previous: TimelineBlock, current: TimelineBlock): number {
-  return Math.max(previous.end, current.start - MAX_MOVE_SECONDS);
+  return previous.ownRange ? previous.end : Math.max(previous.end, current.start - MAX_MOVE_SECONDS);
 }
 
 /** 这段过渡的真实轨迹（有可用的才返回）。 */
@@ -323,15 +343,16 @@ export function timelineSegments(timeline: TimelineBlock[], duration: number, tr
 /**
  * 图例里和时间条有关的两项要不要列（审查第 2 轮 A6）：按时间条同一套时段（timelineSegments，同样的 fullPaths）看实际有没有。
  * 「完整路线」开着时，没有轨迹（或全退直线）的过渡照样是「空档 + 最后 3 秒换位」，空档也要列。
- * 不用真实轨迹（直线走位、手工项目）时照旧列「空档」、不列「原地」。
+ * 不用真实轨迹（直线走位、手工项目）时不列「原地」；「空档」也看时间条上实际有没有
+ *（盲审第六轮 2.4：手工项目的时间条上没有空档，图例却列着「空档：没有识别到站定的队形」）。
  */
 export function legendTrackKinds(
   timeline: TimelineBlock[],
   options: { realPaths: boolean; fullPaths?: boolean; trajectories?: TrajectoryMap },
 ): { still: boolean; gap: boolean } {
-  if (!options.realPaths) return { still: false, gap: true };
-  const kinds = new Set(timelineSegments(timeline, 0, options.trajectories, { fullPaths: options.fullPaths }).map((segment) => segment.kind));
-  return { still: kinds.has("still"), gap: kinds.has("gap") };
+  const kinds = new Set(timelineSegments(timeline, 0, options.realPaths ? options.trajectories : undefined, { fullPaths: options.fullPaths })
+    .map((segment) => segment.kind));
+  return { still: options.realPaths && kinds.has("still"), gap: kinds.has("gap") };
 }
 
 /** 每种时段一共多少秒。 */
@@ -564,11 +585,17 @@ export function trackPointerX(nativeEvent: { locationX?: number; clientX?: numbe
  * 点在队形块里就留在原处；点在块外、离最近的块不超过 tolerance 秒，就落到那个队形的代表时刻。
  * 给了时间条的时段时，点在换位线（move 段）上也留在原处，方便停下来看一次两秒的换位；
  * 点在同一段过渡里两段走动之间的「原地」（前后都是 move 的 still 段）也留在原处（审查第 1 轮建议 1）。
+ * 第一个队形之前、最后一个队形之后的空白里，点得离时间条那一头（开头 / 结尾）更近也留在原处：那是要回开头、去结尾
+ *（盲审第六轮 3.4：第一个队形从 0:02 开始时，这段空白只有十几个点宽，点最左端也被吸到 0:04）。结尾在哪要给了时段才知道。
  */
 export function snapTimeToBlock(timeline: TimelineBlock[], time: number, tolerance: number, segments?: readonly TimelineSegment[]): number {
   const inside = (segment: TimelineSegment) => time >= segment.start && time <= segment.end;
   if (segments?.some((segment, i) => inside(segment) && (segment.kind === "move" ||
       (segment.kind === "still" && segments[i - 1]?.kind === "move" && segments[i + 1]?.kind === "move")))) return time;
+  const first = timeline[0];
+  if (first && time < first.start && time < first.start - time) return time;
+  const after = segments?.find((segment) => segment.kind === "after" && inside(segment));
+  if (after && after.end - time < time - after.start) return time;
   let best: TimelineBlock | null = null;
   let bestDistance = Number.POSITIVE_INFINITY;
   for (const block of timeline) {

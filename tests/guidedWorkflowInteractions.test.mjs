@@ -2174,6 +2174,30 @@ test("picking people in the who-is-who strip highlights the same numbers on the 
   assert.deepEqual(sequence().props.highlightIds, []);
 });
 
+// 盲审第六轮 3.3：「整支舞都去掉」3 号以后，检查页「几号是谁」还列着 1–5 号的小图，点 3 号对调只得到「这个队形里没有这两个人」。
+test("the who-is-who strip drops a dancer who was removed from the whole dance", () => {
+  const h = harness({ ...harness().state, videoStatus: "loaded", videoInfo: { uri: "file:///dance.mov", duration: 16, width: 1920, height: 1080 } },
+    { platform: "ios", stubs: { IdentityCorrectionBar: { __esModule: true, default: "IdentityCorrectionBar" } } });
+  h.dispatch({ type: "APPLY_AUTO_FORMATION_ANALYSIS", payload: fivePeopleRun(h), replaceExisting: true });
+  const step = h.load("src/components/workflow/ReviewStep.tsx").default;
+  const props = { pendingApplication: false, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {}, onRelinkVideo() {},
+    onConfirmFormationReview() {}, onConfirmTransitionReview() {}, onSwapDancers: () => true };
+  const bar = () => { h.render(step, props); return find(h.render(step, props), (n) => n.type === "IdentityCorrectionBar"); };
+  assert.deepEqual(bar().props.people, [1, 2, 3, 4, 5]);
+  h.dispatch({ type: "REFIT_FORMATIONS", payload: { patches: h.state.choreography.formations.map((formation) => ({
+    formationId: formation.formationId, dancers: formation.dancers.filter((dancer) => dancer.id !== 3),
+  })) } });
+  assert.deepEqual(bar().props.people, [1, 2, 4, 5], "3 is no longer in the dance: no picture to tap");
+
+  // 改错条照给的名单画：没列的人没有小图。
+  const strip = harness(manualProject());
+  const tree = strip.render(strip.load("src/components/workflow/IdentityCorrectionBar.tsx").default,
+    { expectedPeople: 5, people: [1, 2, 4, 5], correctionCount: 0, onSwap: () => true });
+  const person = (id) => find(tree, (n) => n.props?.accessibilityLabel === `选择 ${id} 号`);
+  assert.ok(person(1) && person(2) && person(4) && person(5));
+  assert.equal(person(3), null);
+});
+
 // 独立复查 2026-12-23：检查页不管在算什么都写「正在按补点重新认人…」，对调时用户看到的是补点名的话；
 // 对调算完的结果也没有传到改错条。两样都来自识别流程，页面只管原样往下传。
 test("the correction strip is told what is being worked out and how the last swap ended", () => {
@@ -2339,6 +2363,33 @@ test("save-this-moment replace says hand-placed positions go too, and offers an 
   stale.onPress();
   assert.equal(h.state.formationEditHistoryPast.length, depth, "a later edit is not undone by the old offer");
   assert.deepEqual(positions(), replaced);
+});
+
+// 盲审第六轮 3.2：改队形页「整支舞都去掉」3 号，回检查页「存此刻 → 替换」，3 号又回到这个队形里，弹窗没说。
+test("save-this-moment replace leaves out a dancer removed from the whole dance, and the question says so", () => {
+  const { h, saveThisMoment, pressAlert } = appliedReview();
+  const members = () => h.state.choreography.formations.map((formation) => formation.dancers.map((dancer) => dancer.id).sort());
+  h.dispatch({ type: "REFIT_FORMATIONS", payload: { patches: h.state.choreography.formations.map((formation) => ({
+    formationId: formation.formationId, dancers: formation.dancers.filter((dancer) => dancer.id !== 3),
+  })) } });
+  assert.deepEqual(members(), [[1, 2, 4, 5], [1, 2, 4, 5]]);
+
+  saveThisMoment(3);
+  assert.match(h.alerts.at(-1)[1], /你去掉的 3 号不会加回来/);
+  assert.match(h.alerts.at(-1)[1], /舞者的名字和颜色不变/, "it is the dancers' names that stay; the formation's shape name may change");
+  pressAlert("替换");
+  assert.deepEqual(members(), [[1, 2, 4, 5], [1, 2, 4, 5]], "3 stays out");
+  // 两个队形之间新存一个：也没有 3 号。
+  saveThisMoment(8.2);
+  assert.deepEqual(members(), [[1, 2, 4, 5], [1, 2, 4, 5], [1, 2, 4, 5]]);
+  assert.doesNotMatch(h.state.choreography.formations[1].name, /\.\d/, "named by the whole second");
+});
+
+// 没人被去掉时弹窗里不提这件事。
+test("save-this-moment replace does not mention removed dancers when nobody was removed", () => {
+  const { h, saveThisMoment } = appliedReview();
+  saveThisMoment(3);
+  assert.doesNotMatch(h.alerts.at(-1)[1], /不会加回来/);
 });
 
 // 2026-12-23 盲审 2.4：给 1 号起名「欧阳娜娜小美」以后，在两个队形之间点「存此刻」，

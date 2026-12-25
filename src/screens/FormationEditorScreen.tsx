@@ -120,8 +120,10 @@ export default function FormationEditorScreen() {
   const currentFormation = formations[currentIndex];
   // 一个队形是从几秒到几秒的一段，不是一个时刻（Winter 2026-12-25）。起止取自时间线：人定过的以人定的为准，
   // 否则是识别出来的站定段，手工队形按前后队形推算。存着的 videoTime 只是代表画面的那一刻，不当「这个队形的时间」写出来。
-  const timeline = useMemo(() => buildFormationTimeline(choreo.choreography.formations, choreo.autoAnalysis?.segments),
-    [choreo.choreography.formations, choreo.autoAnalysis?.segments]);
+  // 视频多长也交给它：最后一个队形推算的结束不超过视频（架构线 13ea30f），这一页写的起止才和别的页、和存的时候查的是同一份。
+  const videoDuration = choreo.videoInfo?.duration ?? choreo.videoMetadata?.duration;
+  const timeline = useMemo(() => buildFormationTimeline(choreo.choreography.formations, choreo.autoAnalysis?.segments, videoDuration),
+    [choreo.choreography.formations, choreo.autoAnalysis?.segments, videoDuration]);
   const rangeOf = (formation: Formation) => {
     const block = timeline.find(item => item.formationId === formation.formationId);
     return block ? { start: block.start, end: block.end } : { start: formation.videoTime, end: formation.videoTime };
@@ -138,7 +140,6 @@ export default function FormationEditorScreen() {
   const [timeOpenFor, setTimeOpenFor] = useState<string | null>(null);
   /** 手指正按在「取视频此刻」上：网页上输入框会先失焦，这一下不能把框里没写完的字当成要存的时间。 */
   const holdTimeRef = useRef(false);
-  const videoDuration = choreo.videoInfo?.duration ?? choreo.videoMetadata?.duration;
   const videoUri = choreo.videoInfo?.uri;
   const hasVideo = hasWatchableVideo(videoUri);
   const range = currentFormation ? rangeOf(currentFormation) : { start: 0, end: 0 };
@@ -289,7 +290,8 @@ export default function FormationEditorScreen() {
     settleTimeFields();
     // 放在哪、叫什么由 planAddedFormation 定（有视频加在视频此刻，没有就接在末尾）；这里只管怎么告诉用户。
     const plan = planAddedFormation({
-      formations, videoUri, videoTime: editorStateRef.current.currentTime, videoDuration, copyFrom: currentFormation,
+      formations, ranges: timeline,
+      videoUri, videoTime: editorStateRef.current.currentTime, videoDuration, copyFrom: currentFormation,
       formationId: `f-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
     });
     if (plan.kind === "out-of-range") {
@@ -298,7 +300,11 @@ export default function FormationEditorScreen() {
     }
     if (plan.kind === "clash") {
       if (!videoExpanded) { session.videoCollapsed = false; setVideoExpanded(true); }
-      refuseAdd(tx("视频现在停在 {0}，这个时刻已经有队形“{1}”了。请把视频拖到要补队形的时刻，再点“添加”。", clockLabel(plan.time), displayFormationName(plan.clash.name, formations.indexOf(plan.clash) + 1)));
+      const taken = displayFormationName(plan.clash.name, formations.indexOf(plan.clash) + 1);
+      // 停在一个队形站着的那段时间里：说清它从几秒站到几秒，要在这里另加得先把它的起止改开（盲审第六轮 2.3）。
+      refuseAdd(plan.within
+        ? tx("视频现在停在 {0}，“{1}”从 {2} 站到 {3}，这一刻是它的。要在这里另加一个，先把它的结束时间改早，或把视频拖到两个队形之间。", clockLabel(plan.time), taken, clockLabel(plan.within.start), clockLabel(plan.within.end))
+        : tx("视频现在停在 {0}，这个时刻已经有队形“{1}”了。请把视频拖到要补队形的时刻，再点“添加”。", clockLabel(plan.time), taken));
       return;
     }
     if (plan.kind === "at-end") {

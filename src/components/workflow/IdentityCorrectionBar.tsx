@@ -11,6 +11,8 @@ import { tx, txList } from "../../i18n/tx";
 
 export interface IdentityCorrectionBarProps {
   expectedPeople: number;
+  /** 小图列哪些编号（从小到大）；不给就是 1…expectedPeople。用户「整支舞都去掉」的人不在里面，不再出小图。 */
+  people?: number[];
   correctionCount: number;
   /** 从 time 起对调 a 号与 b 号，到 endTime（不含；不给 = 到结尾）；返回是否已开始算（结果稍后从 lastSwap 来）。 */
   onSwap: (time: number, a: number, b: number, endTime?: number) => boolean;
@@ -101,13 +103,15 @@ const MIN_CROP_HEIGHT = 37;
  * 研究里的错认大多是交叉处互换，一次对调修一段；其中一个编号此刻没有人时，等于把另一个人改成这个编号。
  */
 export default function IdentityCorrectionBar({
-  expectedPeople, correctionCount, onSwap, onUndo, canUndo, reference, lockedReason, onSwapInFormation, doubtful = [], onPick, large = false, lastSwap = null, onAddNaming, busyText = null,
+  expectedPeople, people: peopleIds, correctionCount, onSwap, onUndo, canUndo, reference, lockedReason, onSwapInFormation, doubtful = [], onPick, large = false, lastSwap = null, onAddNaming, busyText = null,
   endFor, doubtEvents = [], onSeek, beside, besideHeight, resetKey,
 }: IdentityCorrectionBarProps) {
   const stacked = beside != null;
   // 小图排在舞台右边（手机）时，几排小图要正好装进舞台那么高：以前小屏上第三排被裁掉一半，5、6 号要在那一小列里
   // 往下滑才看得到（2026-12-24 盲审第二轮）。装不下标准大小时，编号挪到小图右边，小图几乎不用缩。
-  const besideRows = Math.ceil(expectedPeople / 2);
+  // 小图列哪些编号：用户「整支舞都去掉」的人不在里面（架构线 1efe86f），几排也按列出来的人数算。
+  const shownIds = peopleIds ?? Array.from({ length: expectedPeople }, (_, index) => index + 1);
+  const besideRows = Math.ceil(shownIds.length / 2);
   const besideCell = stacked && besideHeight ? Math.floor((besideHeight - (besideRows - 1) * STUDIO_SPACE.xxs) / besideRows) : null;
   const numberAside = besideCell !== null && besideCell < CROP_HEIGHT + NUMBER_LINE + CELL_EDGE;
   const cropHeight = large ? 76 : numberAside ? Math.max(MIN_CROP_HEIGHT, Math.min(CROP_HEIGHT, besideCell! - CELL_EDGE)) : CROP_HEIGHT;
@@ -211,7 +215,7 @@ export default function IdentityCorrectionBar({
   ) : canAdd && first === null && hint ? <Text style={styles.message}>{hint}</Text> : null;
   const people = (
   <View accessibilityRole="radiogroup" style={stacked ? styles.peopleGrid : styles.people}>
-    {Array.from({ length: expectedPeople }, (_, index) => index + 1).map((id) => {
+    {shownIds.map((id) => {
       const selected = first === id || second === id;
       const doubt = doubtful.includes(id);
       const uri = reference?.imageUris[id - 1] ?? null;
