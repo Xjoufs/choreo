@@ -150,7 +150,7 @@ function ReviewVideo({
       .map((label) => highlightIds.includes(label.dancerId) ? { ...label, highlighted: true } : label),
     [labelSource, currentTime, highlightIds],
   );
-  return <VideoPanel reviewLabels={reviewLabels} onRelinkVideo={onRelinkVideo} fillHeight={height} hideControls timelineEnd={timelineEnd} playsTail />;
+  return <VideoPanel reviewLabels={reviewLabels} reviewFrames={labelSource?.frames} onRelinkVideo={onRelinkVideo} fillHeight={height} hideControls timelineEnd={timelineEnd} playsTail />;
 }
 
 /** 刚点过「正确」的那一次：标题下面留一句「已确认 · 撤销」用。 */

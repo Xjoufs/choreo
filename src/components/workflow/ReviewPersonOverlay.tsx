@@ -9,14 +9,17 @@ export default function ReviewPersonOverlay({
   labels,
   videoRect,
   seekId,
+  frames,
 }: {
   labels: ReviewVideoLabel[];
   videoRect: VideoRect | null;
   /** 每跳转一次加一（EditorContext.seekRequestId）：跳到别处以后重新挑每块牌子贴哪一侧，接着播时沿用。 */
   seekId: number;
+  /** 编号是照哪一份逐帧结果画的：对调、补点名以后换了一份，号换了人，记着的哪一侧就不算了。 */
+  frames?: unknown;
 }) {
-  const kept = useRef<{ seekId: number; sides: TagSides }>({ seekId, sides: new Map() });
-  if (kept.current.seekId !== seekId) kept.current = { seekId, sides: new Map() };
+  const kept = useRef<{ seekId: number; frames: unknown; sides: TagSides }>({ seekId, frames, sides: new Map() });
+  if (kept.current.seekId !== seekId || kept.current.frames !== frames) kept.current = { seekId, frames, sides: new Map() };
   if (!videoRect || labels.length === 0) return null;
   const positions = reviewTagPositions(labels, videoRect, kept.current.sides);
 

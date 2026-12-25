@@ -155,3 +155,29 @@ test("on a phone a swap that stopped early offers going on to the end right abov
   labelled(draw(), "下一个队形或过渡").props.onPress();
   assert.equal(note(draw()), null, "moved on: gone");
 });
+
+// 网页预览里看到的：牌子贴哪一侧是按编号记的，1 号和 2 号一对调，记着的还是对调前那个人的那一侧，2 号的牌子落到了别人身上。
+test("after a swap the tags on the video are placed afresh, for whoever has the number now", () => {
+  const h = harness();
+  const Overlay = h.load("src/components/workflow/ReviewPersonOverlay.tsx").default;
+  const rect = { offsetX: 0, offsetY: 0, renderedW: 400, renderedH: 225 };
+  const front = { normalizedX: 0.3, normalizedY: 0.4, normalizedFootY: 0.9, normalizedHalfWidth: 0.05 };
+  const hidden = { normalizedX: 0.36, normalizedY: 0.2, normalizedFootY: 0.65, normalizedHalfWidth: 0.05 };
+  const label = (dancerId, person) => ({ dancerId, trackId: `dancer-${dancerId}`, ...person });
+  const tops = (labels, frames) => {
+    const tree = h.render(Overlay, { labels, videoRect: rect, seekId: 0, frames });
+    const found = {};
+    const walk = (node) => {
+      if (!node || typeof node !== "object") return;
+      const style = [node.props?.style].flat(Infinity).reduce((all, one) => ({ ...all, ...one }), {});
+      if (typeof style.top === "number" && /^\d$/.test(text(node))) found[text(node)] = style.top;
+      [node.props?.children].flat(Infinity).forEach(walk);
+    };
+    walk(tree);
+    return found;
+  };
+  const before = tops([label(1, front), label(2, hidden)], "first");
+  assert.ok(before[1] > before[2], "the one in front has the tag at the feet, the one behind above the head");
+  const after = tops([label(2, front), label(1, hidden)], "swapped");
+  assert.deepEqual([after[2], after[1]], [before[1], before[2]]);
+});

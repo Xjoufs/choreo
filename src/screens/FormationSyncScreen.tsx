@@ -430,7 +430,7 @@ export default function FormationSyncScreen() {
     <View testID="sync-video-half" style={[styles.half, videoHalfCap !== undefined && { maxHeight: videoHalfCap }]}>
       <View style={styles.videoBody} onLayout={(event) => setVideoBodyHeight(event.nativeEvent.layout.height)}>
         {/* 队形排到了视频之后：联动时视频放完接着只走队形到最后一个队形；拆开时视频只播它自己。 */}
-        <VideoPanel fillHeight={videoBodyHeight} hideControls mirrored={mirrored} timelineEnd={duration} playsTail={linked} reviewLabels={videoLabels} />
+        <VideoPanel fillHeight={videoBodyHeight} hideControls mirrored={mirrored} timelineEnd={duration} playsTail={linked} reviewLabels={videoLabels} reviewFrames={run?.frames} />
       </View>
       {!linked ? (
         <View style={styles.sideRow}>
