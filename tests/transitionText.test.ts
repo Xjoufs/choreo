@@ -108,3 +108,52 @@ test("in English the numbers in a list are separated by a comma and a space, nev
   }
   assert.equal(transitionSummaryText({ kind: "to-row", row: "front", ids: [3, 2] }), "2、3 号换到前排", "中文照旧用顿号");
 });
+
+// 盲审第八轮 4.3 到 4.5、2.8：只看一个人时的那行字和小图对得上。
+const saying = (prev: FormationDancer[], next: FormationDancer[], id: number, appearedBefore = false) =>
+  dancerMoveText(summarizeDancerMove(prev, next, id, appearedBefore));
+
+test("左右说的是舞台：站在中线左边就写左，不看在自己这一排里排第几", () => {
+  // 1 前中、2 左、3 右、4 中间偏左 → 3 号走到中线左边、2 号旁边，1、4 号也往左挪。原来写「后排右 → 右侧」。
+  const a = [d(1, 50, 70), d(2, 25, 45), d(3, 75, 45), d(4, 42, 45)];
+  const b = [d(1, 20, 45), d(2, 25, 45), d(3, 38, 45), d(4, 12, 45)];
+  assert.equal(saying(a, b, 3), "右侧 → 左侧");
+  // 整排都在舞台右半边：没有谁是「前排左」。
+  const right = [d(1, 60, 65), d(2, 70, 65), d(3, 80, 65), d(4, 50, 35), d(5, 58, 35)];
+  assert.equal(saying(threeTwo, right, 1), "后排左 → 前排右");
+});
+
+test("排的叫法变了、自己没往那边走：不写成走到前排 / 后排", () => {
+  // 开场大家站一排、2 号离观众最近；下一个是两排，2 号在前排，可他是往后退的。
+  const intro = [d(1, 30, 78), d(2, 20, 80), d(3, 70, 78)];
+  const verse = [d(1, 30, 35), d(2, 50, 65), d(3, 70, 35)];
+  assert.equal(saying(intro, verse, 2), "左侧 → 中间");
+  assert.equal(saying(intro, verse, 1), "左侧 → 后排左", "真的往后退到后排的照旧说");
+  assert.equal(saying(threeTwo, threeTwo.map((item) => item.id === 1 ? { ...item, y: 65 } : item), 1), "后排左 → 前排左");
+});
+
+test("走得远就说往哪边走，不叫「小幅调整」", () => {
+  const at = (x: number, y: number) => [d(1, x, y), d(2, 30, 35), d(3, 70, 35)];
+  assert.equal(saying(at(10, 65), at(32, 65), 1), "往右走 · 前排左");
+  assert.equal(saying(at(98, 65), at(70, 65), 1), "往左走 · 前排右");
+  assert.equal(saying(at(50, 60), at(50, 80), 1), "往前走 · 前排中");
+  assert.equal(saying(at(50, 80), at(50, 60), 1), "往后退 · 前排中");
+  assert.equal(saying(at(20, 65), at(28, 65), 1), "小幅调整 · 前排左");
+  // 左右只差一点、正好跨过「左」和「中」的分界：他是往前走的，不写「左 → 中」。
+  assert.equal(saying(at(44, 60), at(46, 80), 1), "往前走 · 前排中");
+  // 一个人往左挪了几步、还站在右边：不写「换到左边」。
+  assert.equal(transitionLine(at(90, 65), at(75, 65)), "1 号挪了位置");
+  assert.equal(transitionLine(at(70, 65), at(30, 65)), "1 号换到左边");
+});
+
+test("跳过了、已经下场的人写「已下场」，还没上过场的才写「未上场」", () => {
+  const without = threeTwo.filter((item) => item.id !== 3);
+  assert.equal(saying(threeTwo, without, 3, true), "下场");
+  assert.equal(saying(without, without, 3, true), "已下场");
+  assert.equal(saying(without, without, 3), "未上场");
+  setTxLocale("en");
+  try {
+    assert.equal(saying(without, without, 3, true), "Off stage");
+    assert.equal(saying(threeTwo, threeTwo.map((item) => item.id === 1 ? { ...item, y: 65 } : item), 1), "back row left → front row left");
+  } finally { setTxLocale("zh"); }
+});

@@ -136,7 +136,8 @@ export default function FormationSyncScreen() {
     const previous = index > 0 ? timeline[index - 1].dancers : null;
     return focusId === null
       ? transitionLine(previous, block.dancers)
-      : dancerMoveText(summarizeDancerMove(previous, block.dancers, focusId));
+      : dancerMoveText(summarizeDancerMove(previous, block.dancers, focusId,
+        timeline.slice(0, index).some((earlier) => earlier.dancers.some((dancer) => dancer.id === focusId && !dancer.unidentified))));
   }), [timeline, focusId]);
   const reviewCount = timeline.filter((block) => block.needsReview).length;
   // 点名后的预检不再拦：「一般 / 差」在这里提醒一次，引到检查编号（设计稿 1.3）。

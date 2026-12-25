@@ -64,12 +64,16 @@ export function dancerMoveText(move: DancerMove): string {
     case "unconfirmed": return tx("这时没认出来");
     case "absent": return tx("未上场");
     case "exit": return tx("下场");
+    // 不写「未上场」：读起来像还没出来、等会儿要上（盲审第八轮 2.8）。
+    case "gone": return tx("已下场");
     case "enter": return tx("上场：{0}", stagePositionText(move.to));
     case "still": return tx("不动 · {0}", stagePositionText(move.at));
     case "move": {
       const from = stagePositionText(move.from);
       const to = stagePositionText(move.to);
-      // 走了但还在同一块（比如前排左挪了一点）：不写成「前排左 → 前排左」。
+      // 走了但还在同一块：不写成「前排左 → 前排左」。走得远的说往哪边走，不叫小幅调整（盲审第八轮 4.5）。
+      if (move.toward) return move.toward === "left" ? tx("往左走 · {0}", to) : move.toward === "right" ? tx("往右走 · {0}", to)
+        : move.toward === "front" ? tx("往前走 · {0}", to) : tx("往后退 · {0}", to);
       return from === to ? tx("小幅调整 · {0}", to) : tx("{0} → {1}", from, to);
     }
   }
