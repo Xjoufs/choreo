@@ -21,13 +21,13 @@ const FRAME = { width: 360, height: 202.5 };
 // 画框在页面上的位置（上面还有标题和编号按钮）。
 const ORIGIN = { x: 14, y: 280 };
 
-function setup({ boxes = BOXES, points, bare = false } = {}) {
+function setup({ boxes = BOXES, points, bare = false, window = { width: 390, height: 844 } } = {}) {
   const reactNative = {
     ...Object.fromEntries(["Pressable", "ScrollView", "Text", "View", "SafeAreaView", "Image", "Switch"].map((name) => [name, name])),
     StyleSheet: { create: (styles) => styles, absoluteFill: {} },
     Alert: { alert() {} },
     Platform: { OS: "ios" },
-    useWindowDimensions: () => ({ width: 390, height: 844 }),
+    useWindowDimensions: () => window,
     // 原生的 PanResponder 把回调接到视图上；这里直接把回调交出来，由测试按触摸顺序调用。
     PanResponder: { create: (config) => ({ panHandlers: config }) },
   };
@@ -275,4 +275,26 @@ test("without a line, a suspected mirror side is pointed out next to 标镜子; 
   s.props.mirror = { line: null, suggestion: "left", typicalCount: null, onSet: async () => null };
   assert.ok(find(s.render(), (node) => node.props?.accessibilityLabel === "标镜子"));
   assert.match(text(s.render()), /画面左边像有镜子倒影/);
+});
+
+// 2026-12-24 盲审第四轮 4.6：横屏 iPad 上点名画面按宽度排满有 520 点高，前排的人下半身压在底栏下面，
+// 「点在了同一个人身上」的说明在屏幕外。宽而矮的窗口上画面限高，手机不限。
+test("on a wide, short window the naming picture is capped so the people, the status and the problem lines fit; phones are not capped", () => {
+  const flat = (node) => [node.props.style].flat(Infinity).filter(Boolean).reduce((merged, part) => ({ ...merged, ...part }), {});
+  const phone = setup();
+  assert.equal(flat(phone.frame()).maxWidth, undefined, "a phone keeps the full-width picture");
+  const tablet = setup({ window: { width: 1194, height: 834 } });
+  const capped = flat(tablet.frame());
+  assert.equal(capped.maxWidth, Math.round((834 - 506) * 1280 / 720), "landscape iPad: 328 points high at most");
+  assert.equal(capped.aspectRatio, 1280 / 720, "the picture keeps its shape");
+  const upright = setup({ window: { width: 834, height: 1194 } });
+  assert.ok(flat(upright.frame()).maxWidth >= 834, "an upright iPad has the height, so the cap does not bind");
+  const tiny = setup({ window: { width: 900, height: 500 } });
+  assert.equal(flat(tiny.frame()).maxWidth, Math.round(280 * 1280 / 720), "never smaller than 280 points high");
+  // 限了高，画面右边空出来：状态、出错说明、撤销排到画面旁边（放不下时自己折到下面）。手机上还是排在画面下面。
+  const under = (s) => find(s.render(), (node) => node.props?.testID === "naming-under-picture");
+  assert.equal(flat(under(tablet)).flexBasis, 280);
+  assert.equal(flat(under(phone)).flexBasis, undefined);
+  const labels = (node) => typeof node === "string" ? [node] : [node?.props?.children].flat(Infinity).filter((child) => child != null).flatMap(labels);
+  assert.match(labels(under(phone)).join(""), /已标/, "the status line is in the block under (or beside) the picture");
 });

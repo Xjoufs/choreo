@@ -38,13 +38,15 @@ export interface MirrorLineEditorProps {
   onClear?: () => void;
   /** 拖线时停住外层滚动（和点名画面同一个开关）。 */
   onGestureActive?: (active: boolean) => void;
+  /** 和点名画面同一个限高：进出划镜子线时画面不变大小。 */
+  maxHeight?: number;
 }
 
 /**
  * 划镜子线（新视频适配设计稿第四、七节）：全景画面上拖出一条线 → 点镜子在哪一边 → 「用这条线」。
  * 拖线时整块画框接手触摸、外层不滚；任意方向都能划，线自动延长贯穿画面；确认前点另一边直接换边。
  */
-export default function MirrorLineEditor({ imageUri, imageSize, boxes, current, onUse, onCancel, onClear, onGestureActive }: MirrorLineEditorProps) {
+export default function MirrorLineEditor({ imageUri, imageSize, boxes, current, onUse, onCancel, onClear, onGestureActive, maxHeight }: MirrorLineEditorProps) {
   const [layout, setLayout] = useState({ width: 0, height: 0 });
   const [line, setLine] = useState<{ a: Point; b: Point } | null>(current ? { a: current.a, b: current.b } : null);
   const [drag, setDrag] = useState<{ a: Point; b: Point } | null>(null);
@@ -115,7 +117,7 @@ export default function MirrorLineEditor({ imageUri, imageSize, boxes, current, 
     <View style={styles.block}>
       <Text accessibilityLiveRegion="polite" style={styles.prompt}>{prompt}</Text>
       <View
-        style={[styles.frame, { aspectRatio }]}
+        style={[styles.frame, { aspectRatio }, maxHeight ? { maxWidth: Math.round(maxHeight * aspectRatio) } : null]}
         onLayout={(event: LayoutChangeEvent) => setLayout(event.nativeEvent.layout)}
         accessible
         accessibilityLabel={tx("划镜子线的画面")}

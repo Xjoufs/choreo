@@ -23,6 +23,7 @@ const reactNative = {
   Alert: { alert() {} },
   Platform: { OS: "ios" },
   PanResponder: { create: (config) => ({ panHandlers: config }) },
+  useWindowDimensions: () => ({ width: 390, height: 844 }),
 };
 // 1280×720 的画面，6 个人站在下半幅（头顶在 0.45），上面是墙。
 const IMAGE = { width: 1280, height: 720 };

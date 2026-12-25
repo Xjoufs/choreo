@@ -19,6 +19,7 @@ const reactNative = {
   Alert: { alert() {} },
   Platform: { OS: "ios" },
   PanResponder: { create: (config) => ({ panHandlers: config }) },
+  useWindowDimensions: () => ({ width: 390, height: 844 }),
 };
 const box = (x1, y1, x2, y2, extra = {}) => ({ x1, y1, x2, y2, ...extra });
 // 按截图量的六个框：蓝、黄、紫、红、绿、白；紫在后、红在前，两个框上下叠了一段（交并比约 0.2，过得了「可点」的门槛）。
