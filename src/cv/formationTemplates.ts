@@ -1099,7 +1099,10 @@ export function matchTemplate(points: ReadonlyArray<{ x: number; y: number }>, o
     // 备选结构另有排距下限（minRowGap × VARIANT_ROW_GAP_SHARE）防平排吸成两排。
     const confirmedRow = rowLike && (priorKeys.has(rowsKey) || (options.confirmVariants === true && variantKeys.has(rowsKey))) && info.rows.length >= 2;
     const confirmedApex = !options.calibrated && APEX_SHAPES.has(info.shape) && priorKeys.has(rowsKey) && info.rows.length >= 2;
-    const range = info.shape === "circle" ? [Math.max(aspectRange[0], ASPECT_RANGE_RING[0]), Math.min(aspectRange[1], ASPECT_RANGE_RING[1])] as [number, number]
+    // 圆形：压扁那一侧照旧收紧（ASPECT_RANGE_RING）；每一排人数和分排结果一致、又没校准时，拉长那一侧和 V 字一样放宽。
+    const confirmedRing = !options.calibrated && info.shape === "circle" && priorKeys.has(rowsKey);
+    const range = info.shape === "circle" ? [Math.max(aspectRange[0], ASPECT_RANGE_RING[0]),
+      confirmedRing ? ASPECT_STRETCH_CONFIRMED_APEX : Math.min(aspectRange[1], ASPECT_RANGE_RING[1])] as [number, number]
       : confirmedRow ? ASPECT_RANGE_CONFIRMED_ROWS
       : confirmedApex ? [aspectRange[0], Math.max(aspectRange[1], ASPECT_STRETCH_CONFIRMED_APEX)] as [number, number]
       : !options.calibrated && rowLike ? ASPECT_RANGE_UNCALIBRATED_ROWS : aspectRange;
