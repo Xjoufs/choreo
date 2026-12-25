@@ -87,3 +87,18 @@ test("with real paths each dancer is given the moment he himself starts, and kee
   assert.ok(waiting?.kind === "move" && waiting.at === 5.9, "others are walking, he is not yet");
   assert.equal(ask(6, 1), null);
 });
+
+test("a walk shorter than a second is announced at the moment he really starts on the stage", () => {
+  const point = (t: number, x: number): TrajectoryPoint => ({ t, x, y: 50, kind: "seen" });
+  const points = [point(7.6, 20), point(7.8, 40)];
+  // 只看到 0.2 秒的走动，舞台上放慢到 1 秒走完，又不能晚于 8 秒到位：7 秒就得动身。
+  const short = buildFormationTimeline([formation("a", 0, 5, [[1, 20, 50]]), formation("b", 8, 12, [[1, 40, 50]])], undefined);
+  const trajectories: TrajectoryMap = new Map([[transitionKey("a", "b"), new Map([[1, { points, activePoints: points, start: points[0], end: points[1],
+    moves: [{ start: 7.6, end: 7.8 }], leaveAt: 7.6, arriveAt: 7.8 } as TrajectoryPath]])]]);
+  const step = nextStepFor(short, stageAtTime(short, 2, trajectories), 2, 1, trajectories);
+  assert.ok(step?.kind === "move");
+  assert.ok(Math.abs(step.at - 7) < 1e-9, String(step.at));
+  const x = (time: number) => stageAtTime(short, time, trajectories).dancers[0].x;
+  assert.equal(x(step.at - 0.01), 20);
+  assert.ok(x(step.at + 0.05) > 20);
+});

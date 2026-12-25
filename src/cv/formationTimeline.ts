@@ -367,8 +367,6 @@ export interface DancerMove {
   to: { x: number; y: number };
   /** 有真实轨迹时：这段过渡的整条路线（已接到 from / to），画线用；点的 kind 区分看到的 / 补的 / 可疑的。 */
   path?: TrajectoryPoint[];
-  /** 他自己起步的时刻：默认模式下各人按自己的走动区间走，不一定和大家同时。不写就是换位开始的那一刻。 */
-  leaveAt?: number;
 }
 
 export interface StageMoment {
@@ -505,7 +503,7 @@ function activeMoment(previous: TimelineBlock, current: TimelineBlock, paths: Re
       const own = { start: points[0].t, end: points[points.length - 1].t };
       const mine = dancerMoveWindow(own, window);
       if (Math.hypot(dancer.x - origin.x, dancer.y - origin.y) > MOVE_EPSILON || route.travelled > 1.5 * MOVE_EPSILON) {
-        moves.push({ id: dancer.id, from: { x: origin.x, y: origin.y }, to: { x: dancer.x, y: dancer.y }, path: points, leaveAt: mine.start });
+        moves.push({ id: dancer.id, from: { x: origin.x, y: origin.y }, to: { x: dancer.x, y: dancer.y }, path: points });
       }
       if (t <= mine.start) return { ...dancer, x: points[0].x, y: points[0].y };
       if (t >= mine.end) return { ...dancer, x: points[points.length - 1].x, y: points[points.length - 1].y };
