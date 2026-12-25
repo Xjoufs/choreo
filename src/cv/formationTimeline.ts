@@ -334,6 +334,26 @@ export function transitionStartTime(previous: TimelineBlock, current: TimelineBl
 }
 
 /**
+ * 这个人自己从哪一刻起步（画面上的时刻，人改过起止的已经换算好）。和 stageAtTime 走的一致：
+ * 走动段里按自己的走动区间走（太短的扩到 1 秒）；「完整路线」下按量到的速度走，从他真正离开的那一刻算；没有路线可走的跟着直线那一套。
+ */
+export function dancerLeaveTime(previous: TimelineBlock, current: TimelineBlock, id: number, trajectories?: TrajectoryMap, options?: TimelineViewOptions): number {
+  const plan = transitionPlan(previous, current, trajectories, options);
+  if (plan.mode === "linear") return plan.moveStart;
+  const { measured, shown } = plan.clock;
+  const origin = previous.dancers.find((dancer) => dancer.id === id);
+  const target = current.dancers.find((dancer) => dancer.id === id);
+  const path = origin && target ? plan.paths.get(id) : undefined;
+  if (plan.mode === "full") {
+    if (!path || !positionOnPath(path, origin!, target!, measured.start)) return moveStartTime(previous, current);
+    return mapTime(Math.max(measured.start, path.leaveAt ?? measured.start), measured, shown);
+  }
+  const points = path ? drawnActivePath(path, origin!, target!)?.points : undefined;
+  if (!points) return shown.start;
+  return mapTime(dancerMoveWindow({ start: points[0].t, end: points[points.length - 1].t }, measured).start, measured, shown);
+}
+
+/**
  * 按真实轨迹，时刻 t 这个人在哪：轨迹再分摊到时间线上的起点 / 终点（标准队形、原始站位、手动改过的都对得上）。
  * 轨迹退回直线、或端点差太多时返回 null（按直线走）。
  */

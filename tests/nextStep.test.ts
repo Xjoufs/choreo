@@ -102,3 +102,37 @@ test("a walk shorter than a second is announced at the moment he really starts o
   assert.equal(x(step.at - 0.01), 20);
   assert.ok(x(step.at + 0.05) > 20);
 });
+
+// 人改过起止以后，量到的走位换算到新的时间里走（盲审第七轮 2.2）。预告的那一刻要跟着换算，不能还报量到的时刻。
+test("whatever was done to the times, the announced moment is the one at which he starts to move on the stage", () => {
+  const measured = (id: string, time: number, spots: Spot[]): Formation => ({ ...formation(id, time, time, spots), startTime: undefined, endTime: undefined, isManuallyEdited: false });
+  const from: Spot[] = [[1, 20, 50], [2, 60, 60], [3, 30, 20]];
+  const to: Spot[] = [[1, 80, 50], [2, 70, 60], [3, 40, 20]];
+  const holds = [{ linkedFormationId: "a", startTime: 0, endTime: 2 }, { linkedFormationId: "b", startTime: 10, endTime: 12 }];
+  // 1 号 4–6 秒走；2 号 7.0–7.3 秒只走了 0.3 秒；3 号挪了位置但没有量到走动。
+  const walk = (x0: number, x1: number, y: number, start: number, end: number): TrajectoryPath => {
+    const x = (t: number) => x0 + (x1 - x0) * Math.max(0, Math.min(1, (t - start) / (end - start)));
+    const sampled = (a: number, b: number): TrajectoryPoint[] => Array.from({ length: Math.round((b - a) * 10) + 1 }, (_, index) => {
+      const t = Math.round((a + index / 10) * 1000) / 1000;
+      return { t, x: x(t), y, kind: "seen" };
+    });
+    return { points: sampled(2, 10), activePoints: sampled(start, end), start: { x: x0, y }, end: { x: x1, y }, moves: [{ start, end }], leaveAt: start, arriveAt: end };
+  };
+  const trajectories: TrajectoryMap = new Map([[transitionKey("a", "b"), new Map([[1, walk(20, 80, 50, 4, 6)], [2, walk(60, 70, 60, 7, 7.3)]])]]);
+  const own = (item: Formation, startTime: number, endTime: number): Formation => ({ ...item, startTime, endTime });
+  const [a, b] = [measured("a", 1, from), measured("b", 11, to)];
+  const cases: Array<[string, Formation[]]> = [
+    ["as measured", [a, b]], ["ends earlier", [own(a, 0, 1.2), b]], ["ends later", [own(a, 0, 5), b]], ["the next one starts earlier", [a, own({ ...b, videoTime: 8 }, 6.5, 12)]],
+  ];
+  for (const [name, formations] of cases) for (const options of [{}, { fullPaths: true }]) for (const id of [1, 2, 3]) {
+    const blocks = buildFormationTimeline(formations, holds);
+    const time = blocks[0].start;
+    const step = nextStepFor(blocks, stageAtTime(blocks, time, trajectories, options), time, id, trajectories, options);
+    assert.ok(step?.kind === "move", `${name} ${id}`);
+    const spot = (t: number) => stageAtTime(blocks, t, trajectories, options).dancers.find((dancer) => dancer.id === id)!;
+    const home = from.find((item) => item[0] === id)!;
+    const label = `${name} ${JSON.stringify(options)} ${id} at ${step.at.toFixed(2)}`;
+    assert.ok(Math.abs(spot(step.at - 0.02).x - home[1]) < 0.05, `${label}: still there just before, ${spot(step.at - 0.02).x}`);
+    assert.ok(Math.abs(spot(step.at + 0.4).x - home[1]) > 0.05, `${label}: on his way just after, ${spot(step.at + 0.4).x}`);
+  }
+});

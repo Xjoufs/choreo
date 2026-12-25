@@ -3,7 +3,7 @@
  * 跟着视频练的人在走之前就要知道去哪，等换位开始再画已经晚了。时刻和路线都从 stageAtTime 用的同一套算法来，
  * 预告的和一会儿真的走的是同一条线、同一刻。
  */
-import { MOVE_EPSILON, TIME_EPSILON, dancerMoveWindow, stageAtTime, transitionStartTime, type DancerMove, type StageMoment, type TimelineBlock, type TimelineViewOptions } from "./formationTimeline";
+import { MOVE_EPSILON, TIME_EPSILON, dancerLeaveTime, stageAtTime, transitionStartTime, type DancerMove, type StageMoment, type TimelineBlock, type TimelineViewOptions } from "./formationTimeline";
 import type { TrajectoryMap } from "./realTrajectories";
 
 export type NextStep =
@@ -16,16 +16,6 @@ export type NextStep =
   /** 已经是最后一个队形。 */
   | { kind: "last" };
 
-/**
- * 他自己起步的时刻。有真实路线的人按自己的走动区间走（太短的扩到 1 秒，和舞台上走的一样），不一定和大家同时；
- * 没有路线的人从换位开始就慢慢挪。
- */
-function leaveTime(move: DancerMove, start: number, previous: TimelineBlock, current: TimelineBlock): number {
-  if (!move.path || move.path.length === 0) return start;
-  const own = { start: move.path[0].t, end: move.path[move.path.length - 1].t };
-  return Math.max(start, dancerMoveWindow(own, { start: previous.end, end: current.start }).start);
-}
-
 /** 从第 index 个队形换到下一个时，他自己从哪一刻起步、走哪条线；这一次不用走时 null。 */
 function ownMove(timeline: TimelineBlock[], index: number, id: number, trajectories?: TrajectoryMap, options?: TimelineViewOptions): { at: number; move: DancerMove } | null {
   const previous = timeline[index];
@@ -34,7 +24,7 @@ function ownMove(timeline: TimelineBlock[], index: number, id: number, trajector
   // 每个要走的人在换位里的任何一刻都带着整条路线，取刚开始的那一刻；让开 previous 的结束，那一刻还算站定。
   const sample = Math.max(start, previous.end + 2 * TIME_EPSILON);
   const move = stageAtTime(timeline, sample, trajectories, options).moves.find((item) => item.id === id);
-  if (move) return { at: leaveTime(move, start, previous, current), move };
+  if (move) return { at: dancerLeaveTime(previous, current, id, trajectories, options), move };
   // 两个队形首尾相接、中间没有换位的时间：舞台上是一下子换过去的，照样要说一声。
   const from = previous.dancers.find((dancer) => dancer.id === id);
   const to = current.dancers.find((dancer) => dancer.id === id);
