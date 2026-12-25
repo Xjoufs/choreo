@@ -31,6 +31,7 @@
 - `swapDancersFrom(…, endTime?)` 只换 `[time, endTime)`；`corrections[].endTime` 可选，同一对人可以有多条首尾相接。
 - 对调到哪为止：`nextConfirmationTime` 返回下一次点名，或两人中任一人的下一次并框事件；都没有就是到结尾。号只可能在这些时刻换人。
 - 换到结尾时，最后一帧之后的手工队形也跟着换；播放头本来就停在那里的，从那一刻的队形换起，识别结果不重算（`swapRangeAt` 要传时间线，盲审第八轮 2.2）。已确认的队形被换了编号，退回待确认，原因写明编号改过（`FormationReviewReason.updated`，1.2）；识别出来的和片尾手工的一样。「几号是谁」的小图优先取没被对调换过的那次点名（`renumberedAt`，1.3）。
+- **对调只换号，不改画法**（`drawnAsBefore`，盲审第八轮复查）：对调后队形要重建，但识别到的站位和原来一样的（换过号的按换过的比，差半格以内），大小、形状、名字、代表画面都照原来的。没有这一步，以前识别的作品（标准队形画成固定大小）换两个号圆形就缩小一半，没换到的几段还是老大小；刚识别的作品也会因为看不清的人换了号，偶尔从「弧形」变成「前 2 后 3」。站位真的变了的（例如其中一人这时没被看见）照重建的。
 - 再识别时对调变成点名（`correctionsAsClicks`）：有终点的只在终点前找两人已经分开的帧。
 - 读档清洗在 `storedAnalysisNormalization.ts`（`normalizeStoredCorrections`、`normalizeStoredMergeEvents`）。
 - 「只在这个队形里对调」（`swapInFormation`）：换这个队形的站位，和它站定时段里的逐帧编号。三处要一致：这一段里视频上的编号跟着队形图换，段外不变；「几号是谁」的小图是整支舞的，不跟着换。做法：逐帧编号换过时队形里的 `trackId` 留在编号上（`swapDancerPlacement` 的第四个参数；用户自己加的队形没有站定段，逐帧编号不动，`trackId` 才跟着站位走）；这次对调记在 `identity.scopedSwaps`，`buildDancerReference` 读点名时刻的逐帧编号时先还原它。它不进 `corrections`：不带进再识别，不计入改错次数。之后整支舞的对调盖到这一段时，记录里的编号跟着换（`withCorrection`）。守着它的是 `tests/identityCorrection.test.ts`。
