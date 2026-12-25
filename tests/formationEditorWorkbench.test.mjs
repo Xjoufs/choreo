@@ -757,6 +757,55 @@ test("加人的提示照实说：当前队形没人动不说排匀，别的队�
   assert.equal(notices.at(-1), "已加 5 号，其他人没动。");
 });
 
+// 主人 2026-12-25（盲审第五轮 3.4）：换队员时，新来的人直接站到走的人的位置，其他人不动。
+test("换队员：整支舞去掉 3 号再整支舞加一人，新来的人站到 3 号的位置，其他人回到原来的站位，提示照实说", () => {
+  const notices = [];
+  // 前排 1 2 3、后排 4 5 6 的方阵；第二个队形是一横排。去掉 3 号时两个队形里剩下的人都会被收拢。
+  const grid = () => [20, 50, 80].flatMap((x, i) => [{ id: i + 1, name: String(i + 1), x, y: 65 }]).concat([20, 50, 80].map((x, i) => ({ id: i + 4, name: String(i + 4), x, y: 35 })));
+  const row = () => [10, 26, 42, 58, 74, 90].map((x, i) => ({ id: i + 1, name: String(i + 1), x, y: 50 }));
+  const h = harness({ workspace: true, dancers: grid(), onNotice: (text) => notices.push(text), before: (ctx) => {
+    ctx.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "After", 20, row()) });
+  } });
+  // 按编号排着比：新来的人在名单里排最后，站位才是要比的。
+  const placed = index => [...h.state.choreography.formations[index].dancers].sort((a, b) => a.id - b.id).map(d => `${d.id}:${Math.round(d.x)},${Math.round(d.y)}`).join(" ");
+  const all = () => [0, 1].map(placed).join(" | ");
+  const start = all();
+  const past = h.state.formationEditHistoryPast.length;
+
+  tap(h, 80, 65);
+  press(h, "去掉选中");
+  pressId(h, "formation-refit-scope-all");
+  assert.match(notices.at(-1), /^已从 2 个队形去掉 3 号/);
+  assert.deepEqual(h.state.choreography.formations.map(f => f.dancers.length), [5, 5]);
+  const without = all();
+  assert.notEqual(placed(1), row().filter(d => d.id !== 3).map(d => `${d.id}:${d.x},${d.y}`).join(" "), "fixture: 去掉时一横排剩下的人被收拢过");
+  pressId(h, "formation-refit-done");
+
+  press(h, "舞者"); press(h, "自动加一人");
+  assert.equal(chosenOption(h), "formation-refit-option-fill-gap", "默认就是顶上空位");
+  assert.equal(byTestId(h, "formation-refit-option-fill-gap").props.accessibilityLabel, "摆法：顶上空位");
+  assert.ok(refitOptions(h).length >= 2, "别的摆法还能选");
+  assert.equal(placed(0), start.split(" | ")[0], "当前队形：新来的 3 号站在原来 3 号的位置，其他人回到原位");
+  pressId(h, "formation-refit-scope-all");
+  assert.equal(all(), start, "两个队形都和去掉之前一样");
+  assert.equal(notices.at(-1), "已给 2 个队形加上 3 号，站在刚才去掉的人的位置，其他人回到去掉之前的站位，可撤销。");
+  assert.ok(h.state.choreography.formations.every(f => f.vacated === undefined), "空位顶上了，不再记");
+
+  // 改选别的摆法：两个队形都按摆法排，不顶上。
+  refitOptions(h)[1].props.onPress(); h.render();
+  assert.notEqual(all(), start);
+  assert.doesNotMatch(notices.at(-1), /刚才去掉的人的位置/);
+  pressId(h, "formation-refit-option-fill-gap");
+  assert.equal(all(), start, "换回顶上空位和第一次一样");
+
+  h.dispatch({ type: "UNDO_FORMATION_EDIT" }); h.render();
+  assert.equal(all(), without, "撤销一步回到加人之前（五个人、收拢着）");
+  assert.ok(h.state.choreography.formations.every(f => f.vacated), "撤销以后空位还记着，还能再顶上");
+  h.dispatch({ type: "UNDO_FORMATION_EDIT" }); h.render();
+  assert.equal(all(), start, "再撤销一步回到去掉之前");
+  assert.equal(h.state.formationEditHistoryPast.length, past);
+});
+
 // 审查 41-1b 建议 4：方向不同但同名的摆法（两种斜线、两种三角形）不能出现两个一样的按钮。
 test("换一种摆法：候选按钮的名字不重复", () => {
   for (const people of [3, 4, 5, 6, 7]) {

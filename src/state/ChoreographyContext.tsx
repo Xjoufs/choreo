@@ -2,7 +2,7 @@ import { anonymousIdRegistry } from "../cv/anonymousIds";
 import { createContext, useReducer, type Dispatch, type ReactNode } from "react";
 
 import type { Choreography, StageCalibration, VideoInfo, VideoStatus, VideoError } from "../types";
-import type { Formation, FormationDancer } from "../types/formation";
+import type { Formation, FormationDancer, VacatedSpots } from "../types/formation";
 import type { AutoFormationAnalysisRun, FormationTransition } from "../types/nativePose";
 import {
   applyDancerColor,
@@ -18,6 +18,7 @@ import type { ProjectDraft, ProjectRestoreData, ReviewSource } from "../types/pr
 import { withShapeOfDancers } from "../cv/formationShape";
 import { swapDancerPlacement, swapReviewReasons, withoutFormation } from "../cv/runCorrections";
 import { FORMATION_MIN_GAP } from "../utils/addFormation";
+import { withoutSettledDepthDoubts } from "../utils/depthUncertainty";
 import { buildFormationTimeline, formationRangeProblem, ownRangeOf } from "../cv/formationTimeline";
 
 export interface AnalysisTicket {
@@ -132,7 +133,7 @@ type ChoreographyAction =
    * replaceLast：先退回上一步修改之前再套这次的（同一次重排里换摆法、改范围，撤销时一步回到重排之前）。
    * 只有上一步就是同一次重排时才能传 true，由 useFormationRefit 保证。
    */
-  | { type: "REFIT_FORMATIONS"; payload: { patches: Array<{ formationId: string; dancers: FormationDancer[] }>; replaceLast?: boolean } }
+  | { type: "REFIT_FORMATIONS"; payload: { patches: Array<{ formationId: string; dancers: FormationDancer[]; vacated?: VacatedSpots }>; replaceLast?: boolean } }
   /**
    * 对调两个编号：从 time 起的所有队形（或只对 formationId 这一个队形），a 号与 b 号互换站位。
    * 只换位置相关的字段，编号、名字、颜色留在原编号上；其他手动改动都保留。可用 UNDO_FORMATION_EDIT 撤销。
@@ -207,6 +208,14 @@ function withRetimedFormation(state: ChoreographyState, formations: Formation[],
 }
 
 /* ─── Reducer ──────────────────────────────────────────── */
+
+/**
+ * 用户改了一个队形里的站位（拖动、预设、增减人、换摆法）。队形已经确认过时，这次被挪动的人不再标「前后位置没把握」：
+ * 人亲手摆过并且确认了（主人 2026-12-25）。还待确认的队形先不动，等确认那一下再去掉。
+ */
+function withPlacedDancers(formation: Formation, dancers: FormationDancer[]): Formation {
+  return withShapeOfDancers(formation, formation.needsReview === true ? dancers : withoutSettledDepthDoubts(dancers, formation.dancers));
+}
 
 export function choreographyReducer(
   state: ChoreographyState,
@@ -384,7 +393,7 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
           ...state.choreography,
           formations: state.choreography.formations.map((f) =>
             f.formationId === formationId
-              ? withShapeOfDancers(f, dancers)
+              ? withPlacedDancers(f, dancers)
               : f,
           ),
         },
@@ -396,14 +405,17 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
       const base: ChoreographyState = replaceLast && last
         ? { ...applyFormationEditSnapshot(state, last), formationEditHistoryPast: state.formationEditHistoryPast.slice(0, -1) }
         : state;
-      const byId = new Map(patches.map((patch) => [patch.formationId, patch.dancers]));
+      const byId = new Map(patches.map((patch) => [patch.formationId, patch]));
       if (!base.choreography.formations.some((f) => byId.has(f.formationId))) return state;
       return withFormationEditHistory({ ...base, revision: state.revision }, {
         choreography: {
           ...base.choreography,
           formations: base.choreography.formations.map((f) => {
-            const dancers = byId.get(f.formationId);
-            return dancers ? withShapeOfDancers(f, dancers) : f;
+            const patch = byId.get(f.formationId);
+            if (!patch) return f;
+            // 空位的记录跟着这次增减人走：去掉人时记下，加人顶上以后（或换了摆法）就不再留（cv/vacatedSpots）。
+            const { vacated: _used, ...next } = withPlacedDancers(f, patch.dancers);
+            return patch.vacated ? { ...next, vacated: patch.vacated } : next;
           }),
         },
       });
@@ -614,7 +626,11 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
           // 确认了就不再提示为什么待确认（设计稿 R-01）。
           ? { ...formation, needsReview: false, reviewReasons: undefined }
           : formation;
-      const formations = state.choreography.formations.map(resolveFormation);
+      // 作品里的这一份：人亲手摆过的人（位置和识别给的不一样），确认之后不再标「前后位置没把握」（主人 2026-12-25）。
+      const recognised = state.autoAnalysis?.formations.find((formation) => formation.formationId === formationId)?.dancers;
+      const formations = state.choreography.formations.map((formation) => formation.formationId === formationId
+        ? { ...resolveFormation(formation), dancers: withoutSettledDepthDoubts(formation.dancers, recognised) }
+        : formation);
       const autoAnalysis = state.autoAnalysis
         ? {
             ...state.autoAnalysis,

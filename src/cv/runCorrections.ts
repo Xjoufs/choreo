@@ -48,6 +48,26 @@ function validEndTime(time: number, endTime: number | undefined): number | undef
   return endTime !== undefined && Number.isFinite(endTime) && endTime > time + 1e-6 ? endTime : undefined;
 }
 
+/**
+ * 整支舞的对调盖到「只在这个队形里对调」的那一段时，那条记录里的编号跟着换（被盖住的部分；只盖住一部分就把记录切开）。
+ * 这样记录始终是「在整支舞的编号之上，这一段里又互换了谁」，还原时不用管两种对调的先后。
+ */
+function scopedSwapsAfter(
+  scoped: IdentityCorrection[] | undefined, time: number, end: number | undefined, swapId: (id: number) => number,
+): IdentityCorrection[] | undefined {
+  if (!Array.isArray(scoped) || scoped.length === 0) return undefined;
+  return scoped.flatMap((item) => {
+    const itemEnd = item.endTime ?? Number.POSITIVE_INFINITY;
+    const from = Math.max(item.time, time);
+    const to = Math.min(itemEnd, end ?? Number.POSITIVE_INFINITY);
+    if (!(to - from > 1e-6)) return [item];
+    const piece = (start: number, stop: number, covered: boolean): IdentityCorrection[] => stop - start > 1e-6
+      ? [{ time: start, a: covered ? swapId(item.a) : item.a, b: covered ? swapId(item.b) : item.b, ...(Number.isFinite(stop) ? { endTime: stop } : {}) }]
+      : [];
+    return [...piece(item.time, from, false), ...piece(from, to, true), ...piece(to, itemEnd, false)];
+  });
+}
+
 export function withCorrection(meta: IdentityRunMeta, time: number, a: number, b: number, endTime?: number): IdentityRunMeta {
   const end = validEndTime(time, endTime);
   const correction: IdentityCorrection = end !== undefined ? { time, a, b, endTime: end } : { time, a, b };
@@ -57,8 +77,10 @@ export function withCorrection(meta: IdentityRunMeta, time: number, a: number, b
     ? meta.mergeEvents.map((event) => event.time + 1e-6 >= time && (end === undefined || event.time < end - 1e-6)
       ? { ...event, dancers: event.dancers.map(swapId).sort((x, y) => x - y) } : event)
     : undefined;
+  const scopedSwaps = scopedSwapsAfter(meta.scopedSwaps, time, end, swapId);
   return {
     ...meta,
+    ...(scopedSwaps ? { scopedSwaps } : {}),
     corrections: [...(Array.isArray(meta.corrections) ? meta.corrections : []), correction],
     ...(mergeEvents ? { mergeEvents } : {}),
   };
@@ -183,14 +205,19 @@ export function rebuildWithSwap(
   );
 }
 
-/** a 号与 b 号互换站位（位置、前后层、跟踪信息）；编号、名字、颜色不动。两人缺一个时原样返回。 */
-export function swapDancerPlacement(dancers: FormationDancer[], a: number, b: number): FormationDancer[] {
+/**
+ * a 号与 b 号互换站位（位置、前后层、跟踪信息）；编号、名字、颜色不动。两人缺一个时原样返回。
+ * trackId 是这个编号在逐帧结果里对应哪条轨迹（复核页靠它把编号贴到视频里的人身上）。只换队形、逐帧编号没动时它跟着站位走；
+ * 这段时间的逐帧编号也一起换过（framesRenumbered）时，逐帧结果里的 trackId 已经跟着编号改了，这里就留在编号上，
+ * 不然等于换了两次：这一段视频上的编号看起来没换，段外反而换了（盲审第五轮第 1 条）。
+ */
+export function swapDancerPlacement(dancers: FormationDancer[], a: number, b: number, framesRenumbered = false): FormationDancer[] {
   const da = dancers.find((d) => d.id === a);
   const db = dancers.find((d) => d.id === b);
   if (!da || !db || da.unidentified || db.unidentified) return dancers;
   const placement = (d: FormationDancer) => ({
     x: d.x, y: d.y, depthLayer: d.depthLayer, depthUncertain: d.depthUncertain,
-    trackId: d.trackId, trackingState: d.trackingState, identityConfidence: d.identityConfidence,
+    ...(framesRenumbered ? {} : { trackId: d.trackId }), trackingState: d.trackingState, identityConfidence: d.identityConfidence,
   });
   const clean = (d: FormationDancer) => {
     const out = { ...d } as Record<string, unknown>;
@@ -232,30 +259,50 @@ export function swapReviewReasons(
 export function swapInFormation(run: AutoFormationAnalysisRun, formationId: string, a: number, b: number): AutoFormationAnalysisRun {
   const formation = run.formations.find((item) => item.formationId === formationId);
   if (a === b || !formation || !formation.dancers.some((d) => d.id === a && !d.unidentified) || !formation.dancers.some((d) => d.id === b && !d.unidentified)) return run;
-  const segment = run.segments.find((item) => item.linkedFormationId === formationId);
-  const frames = segment
-    ? swapDancersFrom(run.frames, segment.startTime, a, b).map((frame, index) =>
-        frame.timestamp - 1e-6 > segment.endTime ? run.frames[index] : frame)
-    : run.frames;
+  const span = scopedSwapSpan(run, formationId);
+  const renumbered = span !== null;
   return {
     ...run,
-    frames,
+    frames: span ? swapDancersFrom(run.frames, span.time, a, b, span.endTime) : run.frames,
+    ...(span && run.identity ? { identity: withScopedSwap(run.identity, { ...span, a, b }) } : {}),
     formations: run.formations.map((item) => item.formationId === formationId
       ? {
           ...item,
-          dancers: swapDancerPlacement(item.dancers, a, b),
-          ...(item.rawDancers ? { rawDancers: swapDancerPlacement(item.rawDancers, a, b) } : {}),
+          dancers: swapDancerPlacement(item.dancers, a, b, renumbered),
+          ...(item.rawDancers ? { rawDancers: swapDancerPlacement(item.rawDancers, a, b, renumbered) } : {}),
           ...(item.reviewReasons ? { reviewReasons: swapReviewReasons(item.reviewReasons, a, b) } : {}),
         }
       : item),
     segments: run.segments.map((item) => item.linkedFormationId === formationId
       ? {
           ...item,
-          dancers: swapDancerPlacement(item.dancers, a, b),
+          dancers: swapDancerPlacement(item.dancers, a, b, renumbered),
           ...(item.reviewReasons ? { reviewReasons: swapReviewReasons(item.reviewReasons, a, b) } : {}),
         }
       : item),
   };
+}
+
+/**
+ * 「只在这个队形里对调」换哪一段逐帧编号：这个队形的站定段，从它开始到它结束后的第一帧之前（没有后面的帧就到结尾）。
+ * 识别结果里没有这个队形的站定段（用户自己加的队形）时为 null：只换队形图，逐帧编号不动。
+ */
+function scopedSwapSpan(run: AutoFormationAnalysisRun, formationId: string): { time: number; endTime?: number } | null {
+  const segment = run.segments.find((item) => item.linkedFormationId === formationId);
+  if (!segment) return null;
+  const after = run.frames.find((frame) => frame.timestamp - 1e-6 > segment.endTime)?.timestamp;
+  return { time: segment.startTime, ...(after !== undefined ? { endTime: after } : {}) };
+}
+
+/** 记下一次「只在这个队形里对调」；紧接着把同一段、同一对人再对调一次就是撤回，两条一起去掉。 */
+function withScopedSwap(meta: IdentityRunMeta, swap: IdentityCorrection): IdentityRunMeta {
+  const scoped = Array.isArray(meta.scopedSwaps) ? meta.scopedSwaps : [];
+  const last = scoped[scoped.length - 1];
+  const undoes = last !== undefined && Math.abs(last.time - swap.time) < 1e-6 && last.endTime === swap.endTime &&
+    Math.min(last.a, last.b) === Math.min(swap.a, swap.b) && Math.max(last.a, last.b) === Math.max(swap.a, swap.b);
+  const next = undoes ? scoped.slice(0, -1) : [...scoped, swap];
+  const { scopedSwaps: _dropped, ...rest } = meta;
+  return next.length > 0 ? { ...rest, scopedSwaps: next } : rest;
 }
 
 /**
@@ -432,10 +479,12 @@ export function swapKeepingEdits(
     const target = current.formations.find((formation) => formation.formationId === scope.formationId);
     if (!target || !target.dancers.some((d) => d.id === a) || !target.dancers.some((d) => d.id === b)) return null;
     const analysis = autoIds.has(scope.formationId) ? swapInFormation(run, scope.formationId, a, b) : run;
+    // 这个队形站定时段的逐帧编号有没有跟着换（识别出来的队形有，用户自己加的没有）。
+    const renumbered = analysis.frames !== run.frames;
     const formations = current.formations.map((formation) => formation.formationId !== scope.formationId ? formation : {
       ...formation,
-      dancers: swapDancerPlacement(formation.dancers, a, b),
-      ...(formation.rawDancers ? { rawDancers: swapDancerPlacement(formation.rawDancers, a, b) } : {}),
+      dancers: swapDancerPlacement(formation.dancers, a, b, renumbered),
+      ...(formation.rawDancers ? { rawDancers: swapDancerPlacement(formation.rawDancers, a, b, renumbered) } : {}),
       isManuallyEdited: true,
       ...(formation.reviewReasons ? { reviewReasons: swapReviewReasons(formation.reviewReasons, a, b) } : {}),
     });

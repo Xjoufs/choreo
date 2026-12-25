@@ -117,7 +117,12 @@ test("重新识别不动项目里已有的东西：确认过的队形、手改�
   assert.deepEqual(kept(page.h.state), mine, "starting again changes nothing in the project");
   // 中途取消：原样。
   await page.until((now) => labelled(now.tree, "开始点名"), "the dancer-count sheet");
+  // 卡片上的「取消」只收起卡片（主人 2026-12-25），这一次识别还等着；放弃要点「取消识别」。
   labelled(page.look().tree, "取消").props.onPress();
+  assert.ok(page.h.state.activeAnalysisRequestId, "closing the sheet keeps the run waiting");
+  assert.deepEqual(kept(page.h.state), mine, "closing the sheet changes nothing in the project");
+  find(page.look().tree, (node) => node.type === "AnalysisStep").props.onCancel();
+  page.h.alerts.at(-1)[2].find((button) => button.text === "放弃识别").onPress();
   await page.until(() => page.h.state.activeAnalysisRequestId === null, "the run to be cancelled");
   assert.deepEqual(kept(page.h.state), mine, "cancelling the second run changes nothing in the project");
   assert.equal(page.h.state.analysisPreview, null);

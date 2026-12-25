@@ -90,6 +90,51 @@ function waitingForCount(page) {
     Boolean(labelled(tree, "开始点名"));
 }
 
+// 主人 2026-12-25（盲审第五轮 2.8）：识别完弹出「几位舞者？」时点「取消」，刚等完的识别整个作废、被送回第 1 步，没有一句说明。
+// 取消只把卡片收起：这次识别还等着，「正在识别」页上能再打开接着填；真要放弃，走「取消识别」。
+test("「几位舞者？」点取消：只收起卡片，识别留着；再打开填上人数就接着点名", async (t) => {
+  const native = fakeDetectionNative();
+  const page = await startDetecting(t, native);
+  await page.until((tree) => labelled(tree, "开始点名"), "the dancer-count sheet");
+  const request = page.h.state.activeAnalysisRequestId;
+  assert.ok(request);
+  assert.equal(labelled(page.look(), "填舞者人数"), null, "卡片开着的时候后面不用再放一个入口");
+
+  labelled(page.look(), "取消").props.onPress();
+  const closed = page.look();
+  assert.equal(labelled(closed, "开始点名"), null, "卡片收起了");
+  assert.equal(page.h.state.activeAnalysisRequestId, request, "这次识别没有被放弃");
+  assert.equal(find(closed, (node) => node.type === "VideoStep"), null, "没有被送回视频页");
+  assert.equal(native.cancelCalls, 0);
+  assert.ok(find(closed, (node) => typeof node.props?.children === "string" && /逐帧找人已经做完/.test(node.props.children)), "页面上说清楚停在哪");
+
+  labelled(closed, "填舞者人数").props.onPress();
+  await page.until((tree) => labelled(tree, "开始点名"), "the sheet again");
+  labelled(page.look(), "开始点名").props.onPress();
+  await page.until((tree) => !labelled(tree, "开始点名") && !labelled(tree, "填舞者人数"), "the run to move on to naming");
+  assert.equal(page.h.state.activeAnalysisRequestId, request, "接着同一次识别往下走，没有重新逐帧找人");
+
+  // 收尾：放弃这次识别。
+  page.h.dispatch({ type: "CANCEL_AUTO_FORMATION_ANALYSIS", payload: request });
+});
+
+test("「几位舞者？」收起以后点「取消识别」：问的那句说清逐帧找人的结果还留着；放弃后回到视频页", async (t) => {
+  const native = fakeDetectionNative();
+  const page = await startDetecting(t, native);
+  await page.until((tree) => labelled(tree, "开始点名"), "the dancer-count sheet");
+  labelled(page.look(), "取消").props.onPress();
+  labelled(page.look(), "取消识别").props.onPress();
+  const [question] = page.questions();
+  assert.ok(question);
+  assert.doesNotMatch(question[1], /从头再来/, "逐帧找人已经做完，不是从头再来");
+  assert.match(question[1], /不用重新等/);
+  await page.answer(question, "放弃识别");
+  const after = page.look();
+  assert.equal(page.h.state.activeAnalysisRequestId, null);
+  assert.ok(find(after, (node) => node.type === "VideoStep"), "back on the video page");
+  assert.equal(labelled(after, "开始点名"), null);
+});
+
 test("问的时候识别跑完了，点「放弃识别」：这一次识别被放弃，一下就够，人数卡不再出来", async (t) => {
   const native = fakeDetectionNative({ hold: true });
   const page = await startDetecting(t, native);

@@ -267,6 +267,30 @@ test("the review page says so when the video is not on a formation, and stays qu
   assert.equal(describePlayheadAway(stageAtTime([], 5)), null);
 });
 
+// 2026-12-25 盲审第五轮 4.4：检查页停在 0:28（队形 5 开始前 0.2 秒），标题和队形图已经是「队形 5」，
+// 提示却写「视频此刻正在换位（队形 4 → 队形 5），下面仍是队形 4」。页面跟视频用的是 blockAtTime（提前 0.25 秒算下一个），
+// 提示用的是 stageAtTime（到开始那一刻才算），两条规矩差的这 0.25 秒里各说各的。
+test("the review note names the formation that is really shown below, never another one", () => {
+  const timeline = buildFormationTimeline([A, B, C], holds);
+  const second = timeline[1];
+  const early = second.start - 0.2;
+  assert.equal(stageAtTime(timeline, early).phase, "move");
+  assert.equal(blockAtTime(timeline, early)?.index, 2, "the page already shows the formation being arrived at");
+  assert.equal(describePlayheadAway(stageAtTime(timeline, early), false, 2), null,
+    "title, stage and save-this-moment all say formation 2: no note claiming formation 1 is below");
+  assert.match(describePlayheadAway(stageAtTime(timeline, second.start - 1), false, 1) ?? "", /正在换位.*下面仍是队形 1/);
+  // 整条时间线扫一遍：页面按 blockAtTime 显示谁，提示里「下面仍是队形 N」的 N 就是谁。
+  for (let time = 0; time <= 60; time += 0.05) {
+    const shown = blockAtTime(timeline, time)!.index;
+    for (const canSnapshot of [false, true]) {
+      const below = /下面仍是队形 (\d+)/.exec(describePlayheadAway(stageAtTime(timeline, time), canSnapshot, shown) ?? "");
+      if (below) assert.equal(Number(below[1]), shown, `at ${time.toFixed(2)}s`);
+    }
+  }
+  // 页面显示的不是视频出发的那个队形（比如从别处回来）：照实写下面是谁。
+  assert.match(describePlayheadAway(stageAtTime(timeline, second.start - 1), false, 3) ?? "", /下面仍是队形 3/);
+});
+
 // 主人 2026-12-01 截图：停在「新队形 0:31」上（播放器报 31.099999999674），却显示"正在换位，下面仍是队形 5"。
 test("a playhead a hair before a formation's own time counts as that formation, not a move into it", () => {
   const formations = [

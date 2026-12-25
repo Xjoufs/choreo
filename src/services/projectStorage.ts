@@ -1,5 +1,6 @@
 import { anonymousIdRegistry } from "../cv/anonymousIds";
 import { ownRangeOf } from "../cv/formationTimeline";
+import { normalizeVacated } from "../cv/vacatedSpots";
 /** T-019: Project storage service — save, load, export, import (v2 per-project keys + v1 all-or-nothing migration). */
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -778,6 +779,10 @@ function normalizePersistedAutoAnalysis(
     const valid = line && [line.a,line.b,line.sidePoint].every(p => p && Number.isFinite(p.x) && Number.isFinite(p.y) && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1);
     identity.mirrorExclusion = valid ? line : null;
     identity.corrections = normalizeStoredCorrections((identity as { corrections?: unknown }).corrections);
+    // 「只在这个队形里对调」的记录（2026-12-25 起）：形状和对调记录一样；没有或清完为空就不留这个字段。
+    const scopedSwaps = normalizeStoredCorrections((identity as { scopedSwaps?: unknown }).scopedSwaps);
+    if (scopedSwaps.length > 0) identity.scopedSwaps = scopedSwaps;
+    else delete identity.scopedSwaps;
     const mergeEvents = normalizeStoredMergeEvents((identity as { mergeEvents?: unknown }).mergeEvents);
     if (mergeEvents) identity.mergeEvents = mergeEvents;
     else delete identity.mergeEvents;
@@ -829,6 +834,10 @@ function withTemplateFields<T extends Formation>(formation: T): T {
   if (typeof templateId !== "string" || templateId.length === 0) delete out.templateId;
   // 亲手定的起止时间（2026-12-25）：两个都是数、结束晚于开始才留，否则一起去掉（按识别 / 推算的起止）。
   if (!ownRangeOf(formation as Pick<Formation, "startTime" | "endTime">)) { delete out.startTime; delete out.endTime; }
+  // 去掉人时记下的站位（2026-12-25）：形状不对就不留，加人时按没有记录处理。
+  const vacated = normalizeVacated((formation as { vacated?: unknown }).vacated);
+  if (vacated) out.vacated = vacated;
+  else delete out.vacated;
   return out;
 }
 

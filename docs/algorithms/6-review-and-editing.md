@@ -6,6 +6,7 @@
 
 - **第一次识别**（作品里还没有队形）直接写进项目并打开编排谱；**重新识别**先看「新识别的」，决定「换成新的」才替换，不会悄悄盖掉用户改过的东西。
 - 检查编号页可以对调编号、删队形、存此刻；重建后，对调之前已确认的队形保持已确认，删掉的（`identity.removedSpans`）不再回来。
+- 「存此刻」停在一个已有队形的时刻上时是「替换」：站位换成此刻识别到的位置，手动摆过的也换掉（把摆坏的队形恢复成识别结果就靠这一下），名字和颜色不变。问的那一句写明这一点；换完当场给一条撤销（和删队形一样：之后又有别的改动就不再动手）。
 
 ## 编排谱
 
@@ -15,18 +16,22 @@
 - 手机竖屏的总览卡片上名字单独截断，待确认的「?」另起一段、不缩，名字再长也看得见。
 - 「更多」里有改队形、检查编号（栈里下面那页向导）、重新识别。
 
+- 「前后位置没把握」的橙色虚线圈（`depthUncertain`）什么时候去掉（主人 2026-12-25）：人亲手摆过这个人，队形也确认了。两头都在 `ChoreographyContext`：确认时（`CONFIRM_FORMATION_REVIEW`）把位置和识别给的不一样的人去掉圈；已确认的队形里再挪人（`withPlacedDancers`）把这次挪动的人去掉圈。只摆没确认、只确认没摆的，圈还在；识别结果里的那一份不动。规则本身在 `utils/depthUncertainty.ts` 的 `withoutSettledDepthDoubts`。
+
 ## 对调编号（`runCorrections.ts`）
 
 - `swapDancersFrom(…, endTime?)` 只换 `[time, endTime)`；`corrections[].endTime` 可选，同一对人可以有多条首尾相接。
 - 对调到哪为止：`nextConfirmationTime` 返回下一次点名，或两人中任一人的下一次并框事件；都没有就是到结尾。号只可能在这些时刻换人。
 - 再识别时对调变成点名（`correctionsAsClicks`）：有终点的只在终点前找两人已经分开的帧。
 - 读档清洗在 `storedAnalysisNormalization.ts`（`normalizeStoredCorrections`、`normalizeStoredMergeEvents`）。
+- 「只在这个队形里对调」（`swapInFormation`）：换这个队形的站位，和它站定时段里的逐帧编号。三处要一致：这一段里视频上的编号跟着队形图换，段外不变；「几号是谁」的小图是整支舞的，不跟着换。做法：逐帧编号换过时队形里的 `trackId` 留在编号上（`swapDancerPlacement` 的第四个参数；用户自己加的队形没有站定段，逐帧编号不动，`trackId` 才跟着站位走）；这次对调记在 `identity.scopedSwaps`，`buildDancerReference` 读点名时刻的逐帧编号时先还原它。它不进 `corrections`：不带进再识别，不计入改错次数。之后整支舞的对调盖到这一段时，记录里的编号跟着换（`withCorrection`）。守着它的是 `tests/identityCorrection.test.ts`。
 
 ## 增减人和换摆法
 
 - `formationRefit.ts` 给候选摆法（`refitAfterAdd`、`refitAfterRemove`、`rearrangeOptions`）和按范围批量重排（`refitAcrossFormations`）；`useFormationRefit.ts` 管一次重排的会话，`RefitBar.tsx` 是舞台下方的条。
 - 当前是 2-1-2 或每排人数相同的错开时，另一种错开方式（`siblingTemplateId`）固定占最后一个名额：每人换到同一排、同一名次的槽位，只守前后顺序和同排左右顺序。前后两排左右交错本来就是这种换法要的，全局左右约束会把它整个拒掉。
 - 同名摆法用 `templateVariantLabel`（前宽后窄 / 前窄后宽、前排偏左 / 偏右）区分，不靠序号。
+- 换队员（`vacatedSpots.ts`，主人 2026-12-25）：新来的人直接站到走的人的位置，其他人不动。去掉人时队形把去掉之前谁站在哪记在 `vacated` 里（剩下的人照旧收拢或留空位）；之后加人，只要剩下的人还站在去掉之后的位置上，第一个候选就是「顶上空位」（`fill-gap`）：新来的人站走的人的位置，其他人回到去掉之前的站位。中间有人被手动挪过、又增减过别的人，记录作废，照常按摆法加人，不拿旧站位盖掉手改。新来的人用的还是走的人的编号时 `trackId` 跟着，检查页视频上那个位置的人仍是这个编号。当前队形能顶上、用户却改选别的摆法时，别的队形也不顶上。候选怎么摆、按范围批量增减仍归 `formationRefit.ts`（没动），`useFormationRefit` 改成经 `addOptions` / `refitWithVacancies` 调它。守着它的是 `tests/vacatedSpots.test.ts` 和 `tests/formationEditorWorkbench.test.mjs` 的「换队员」。
 - 写回用 `REFIT_FORMATIONS`：`replaceLast` 为真时先退回上一步再写。所以从加人到点「完成」，不管换了几次摆法、改了几次范围，撤销都是一步。
 
 ## 真实走位轨迹（`realTrajectories.ts`）

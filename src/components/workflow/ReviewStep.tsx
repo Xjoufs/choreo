@@ -124,9 +124,11 @@ function ReviewVideo({
 }
 
 /** 视频此刻不在站定的队形上时的一句提醒。单独订阅播放位置；这一行始终占位，出现和消失都不挤动队形图。 */
-function PlayheadNote({ timeline, canSnapshot = false }: { timeline: TimelineBlock[]; canSnapshot?: boolean }) {
+function PlayheadNote({ timeline, canSnapshot = false, shownId }: { timeline: TimelineBlock[]; canSnapshot?: boolean; shownId?: string }) {
   const { state: editor } = useEditor();
-  const note = describePlayheadAway(stageAtTime(timeline, editor.currentTime), canSnapshot);
+  // 下面画的是页面选中的那个队形：提示里的「下面是队形几」照它写，不自己另算。
+  const shown = timeline.find((block) => block.formationId === shownId)?.index ?? null;
+  const note = describePlayheadAway(stageAtTime(timeline, editor.currentTime), canSnapshot, shown);
   return <Text accessibilityLiveRegion="polite" numberOfLines={1} style={styles.playheadNote}>{note ?? ""}</Text>;
 }
 
@@ -663,7 +665,7 @@ export default function ReviewStep({
           ) : selectedFormation && selectedFormation.needsReview === true && describeReviewReason(selectedFormation.reviewReasons) ? (
             <Text numberOfLines={2} style={styles.reviewReason}>{describeReviewReason(selectedFormation.reviewReasons)}</Text>
           ) : null}
-          {hasPlayableVideo && formations.length > 0 ? <PlayheadNote timeline={timeline} canSnapshot={canSnapshot} /> : null}
+          {hasPlayableVideo && formations.length > 0 ? <PlayheadNote timeline={timeline} canSnapshot={canSnapshot} shownId={selectedFormation?.formationId} /> : null}
           {formations.length > 0 ? (
             <FormationReviewSequence
               formations={formations}

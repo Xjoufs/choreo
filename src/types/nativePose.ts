@@ -210,6 +210,12 @@ export interface IdentityRunMeta {
    */
   corrections: Array<IdentityCorrection>;
   /**
+   * 「只在这个队形里对调」的记录（2026-12-25 起；旧项目没有）：这个队形站定的 [time, endTime) 里 a、b 的逐帧编号互换过。
+   * 这是这一个队形自己的例外，不是整支舞的编号：「几号是谁」的小图读点名时刻的逐帧编号时要先把它还原
+   * （cv/dancerReference）。不带进重新认人，也不计入改错次数。之后整支舞的对调盖到这一段时，记录里的编号跟着换。
+   */
+  scopedSwaps?: Array<IdentityCorrection>;
+  /**
    * 认人时记下的并框事件（2026-11-30 起；旧项目没有）：time 时刻 dancers 这几个人挤到了一起（只存涉及 ≥ 2 个有号的人的，
    * 按时间排序，最多 IDENTITY_MERGE_EVENT_LIMIT 条）。复核时用来说明「编号是推断的」和算对调的终点。
    */
