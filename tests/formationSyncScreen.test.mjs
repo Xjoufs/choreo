@@ -826,7 +826,7 @@ test("score: the menu leads to editing, checking numbers and recognising again",
   const menu = find(tree, (node) => node.props?.testID === "score-menu");
   assert.deepEqual(labels(menu).slice(0, 3), ["改队形", "检查编号", "重新识别"]);
   button(menu, "改队形").props.onPress();
-  assert.deepEqual(h.routes.at(-1), { pathname: "/formation/[formationId]", params: { formationId: "a", from: "score" } }, "opens the formation on stage now");
+  assert.deepEqual(h.routes.at(-1), { pathname: "/formation/[formationId]", params: { formationId: "a" } }, "opens the formation on stage now");
   tree = h.render();
   assert.equal(find(tree, (node) => node.props?.testID === "score-menu"), null, "the menu closes");
   button(tree, "更多").props.onPress();

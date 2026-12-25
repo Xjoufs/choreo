@@ -111,6 +111,7 @@ interface FormationEditorProps {
   onRedo?: () => void;
   /** 由外层决定撤销是否可用（编辑页不让撤销越过进入本页时的历史位置）；不传时按历史是否为空。 */
   undoEnabled?: boolean;
+  redoEnabled?: boolean;
   onPreviousFormation?: () => void;
   onNextFormation?: () => void;
   /** Dancers animate from the last stage shown in the same scope (project), even across remounts. */
@@ -159,6 +160,7 @@ export default function FormationEditor({
   onUndo,
   onRedo,
   undoEnabled,
+  redoEnabled,
   onPreviousFormation,
   onNextFormation,
   transitionScope,
@@ -186,7 +188,7 @@ export default function FormationEditor({
     selectedFormation,
     selectedFormationId,
     canUndo: historyCanUndo,
-    canRedo,
+    canRedo: historyCanRedo,
     stageLayoutRef,
     screenToViewBox,
     addDancer,
@@ -204,6 +206,7 @@ export default function FormationEditor({
   } = editor;
 
   const canUndo = undoEnabled ?? historyCanUndo;
+  const canRedo = redoEnabled ?? historyCanRedo;
 
   /* ── 本地状态 ────────────────────────────────────────── */
 

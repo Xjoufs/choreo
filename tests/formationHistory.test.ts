@@ -1,9 +1,11 @@
 import {
   applyFormationEditSnapshot,
   type FormationEditStateSlice,
+  formationChangePart,
   formationHistoryStep,
   takeFormationEditSnapshot,
 } from "../src/state/formationEditHistory";
+import type { Formation } from "../src/types/formation";
 
 function assertEqual<T>(actual: T, expected: T, message: string): void {
   if (actual !== expected) {
@@ -11,7 +13,7 @@ function assertEqual<T>(actual: T, expected: T, message: string): void {
   }
 }
 
-const manualFormation = {
+const manualFormation: Formation = {
   formationId: "manual-1",
   name: "Manual",
   videoTime: 0,
@@ -76,3 +78,14 @@ assertEqual(formationHistoryStep("redo", [a, b, d], shot([a, b, c, d], "a"), "d"
 const rebuilt = formationHistoryStep("redo", [a, b, c, d], shot([a, b, at("x", 21), at("y", 33)], "a"), "b");
 assertEqual(rebuilt.landing?.formationId, "b", "several changed at once: stay");
 assertEqual(`${ids(rebuilt.removed)}|${ids(rebuilt.restored)}`, "c,d|x,y", "reports both sides, in time order");
+
+// 只改了内容（盲审第八轮 3.3）：说得出是哪几个队形，停在改到的那个上。没动的队形是同一个对象。
+const moved = { ...c, dancers: [{ id: 1, name: "1", x: 10, y: 10 }] };
+const undoMove = formationHistoryStep("undo", [a, b, moved], shot([a, b, c], "c"), "b");
+assertEqual(`${ids(undoMove.changed)}|${undoMove.landing?.formationId}`, "c|c", "undo opens the formation it changed");
+assertEqual(formationHistoryStep("redo", [a, b, c], shot([a, b, moved], "a"), "b").landing?.formationId, "c", "redo opens the formation it changed");
+assertEqual(formationHistoryStep("undo", [a, b, moved], shot([a, b, c], "a"), "c").landing?.formationId, "c", "undoing a redone step stays on what it changed");
+assertEqual(formationChangePart(c, moved), "places", "positions");
+assertEqual(formationChangePart(moved, { ...moved, dancers: [{ ...moved.dancers[0], color: "#EB5757" }] }), "look", "colour only");
+assertEqual(formationChangePart(c, { ...c, name: "x" }), "name", "name");
+assertEqual(formationChangePart(c, { ...c, name: "x", endTime: 25 }), "time", "time, even when the automatic name follows");

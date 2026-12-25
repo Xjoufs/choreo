@@ -326,7 +326,7 @@ export default function FormationSyncScreen() {
     // 改队形页就在下面：退回去换到这个队形，不再叠一页（两个改队形页会抢着改「选中的队形」）。
     if (overEditor) { setPendingEditTarget(target); leave(); return; }
     choreoDispatch({ type: "SET_SELECTED_FORMATION_ID", payload: target });
-    router.push({ pathname: "/formation/[formationId]", params: { formationId: target, from: "score" } });
+    router.push({ pathname: "/formation/[formationId]", params: { formationId: target } });
   };
   // 名字还在输入框里就点了分享：先存下，等一拍，分享出去的才是新名字。
   const exportRef = useRef(projectActions.exportProject);

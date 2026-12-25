@@ -70,9 +70,10 @@ test("a piece without video can be played from the editor, starting just before 
   assert.equal(h.state.selectedFormationId, "f3");
   assert.equal(byLabel(h, "切换到队形 3：队形 3").props.accessibilityState.selected, true);
 
-  const below = three({ from: "score" });
-  press(below, "播放队形");
-  assert.deepEqual(below.routes.at(-1), { back: true }, "opened from the watch page: that page is right below, go back to it");
+  // 盲审第八轮 4.2：从编排谱进来的以前是退回去播，那一页的返回键回作品库，刚做的改动再也撤不回来。
+  const overScore = three();
+  press(overScore, "播放队形");
+  assert.deepEqual(overScore.routes.at(-1), { push: { pathname: "/formation-sync", params: { tab: "sync", from: "editor" } } }, "opened from the score: the editor stays below, so back returns to it");
 
   const video = three();
   video.state.videoInfo = { uri: "file:///clip.mp4", duration: 60, width: 1920, height: 1080 };

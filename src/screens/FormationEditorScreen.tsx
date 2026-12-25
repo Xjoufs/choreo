@@ -16,7 +16,7 @@ import { phoneEditorVideoHeights } from "../utils/screenLayout";
 import { hasWatchableVideo, planAddedFormation } from "../utils/addFormation";
 import { clockLabel, formatTimeRange, roundToHundredths as round2, snapToTenth } from "../utils/formatTime";
 import { buildFormationTimeline, formationRangeProblem, timelineDuration } from "../cv/formationTimeline";
-import { formationHistoryStep } from "../state/formationEditHistory";
+import { formationChangePart, formationHistoryStep } from "../state/formationEditHistory";
 import { leaveWizardToLibrary, setPendingPlayFrom, takePendingEditTarget } from "../state/pendingFormationOpen";
 import { useChoreography } from "../state/useChoreography";
 import { useEditorDispatch, useEditorStateRef } from "../state/useEditor";
@@ -42,11 +42,13 @@ const editSession = {
   projectId: null as string | null,
   /** 进入本页时的撤销历史深度；本页的撤销不越过它。 */
   historyFloor: 0,
+  /** 进入本页时「重做」里已经有几步：那是别的页面撤销过的（检查编号页的对调），本页不重做它们。本页撤销的排在它们前面。 */
+  redoFloor: 0,
   /**
    * 离开本页那一刻撤销历史的样子（多深、最上面是哪一步）。再进来时历史一点没变，说明中间没有别的页面改过东西，
    * 就接着用原来的底线：刚才在这一页做的改动还能撤销（盲审第六轮 1.5 / 2.19 / 3.6：改完返回再进来，「撤销」是灰的）。
    */
-  left: null as { depth: number; top: unknown } | null,
+  left: null as { depth: number; top: unknown; redoDepth: number; redoTop: unknown } | null,
   videoCollapsed: false,
   /** 手机上把视频参考放大（队形名和时间两行收起来，高度让给视频）。 */
   videoLarge: false,
@@ -83,7 +85,7 @@ function parseClock(text: string): number | null {
 }
 
 export default function FormationEditorScreen() {
-  const params = useLocalSearchParams<{ formationId?: string | string[]; entry?: string; from?: string }>();
+  const params = useLocalSearchParams<{ formationId?: string | string[]; entry?: string }>();
   const formationId = Array.isArray(params.formationId) ? params.formationId[0] : params.formationId;
   const { state: choreo, dispatch } = useChoreography();
   const editorDispatch = useEditorDispatch();
@@ -95,6 +97,8 @@ export default function FormationEditorScreen() {
   const [sidePane, setSidePane] = useState({ width: 0, height: 0 });
   const historyDepth = choreo.formationEditHistoryPast.length;
   const historyTop = choreo.formationEditHistoryPast[historyDepth - 1];
+  const redoDepth = choreo.formationEditHistoryFuture.length;
+  const redoTop = choreo.formationEditHistoryFuture[0];
   const [session] = useState(() => {
     if (!editSession.carry || editSession.projectId !== choreo.projectId) {
       // 同一个作品、离开后历史没动过：底线不动，上一次在这一页做的改动接着能撤销。
@@ -102,7 +106,9 @@ export default function FormationEditorScreen() {
       const left = editSession.left;
       const resumed = editSession.projectId === choreo.projectId && left !== null
         && left.depth === historyDepth && left.top === historyTop && editSession.historyFloor <= historyDepth;
-      Object.assign(editSession, { projectId: choreo.projectId, historyFloor: resumed ? editSession.historyFloor : historyDepth, videoCollapsed: false, videoLarge: false, focusDancers: true, notice: null });
+      // 「重做」同一条：别的页面撤销过一步时「撤销」那边一点没变，所以要另外看。
+      const redoResumed = resumed && left.redoDepth === redoDepth && left.redoTop === redoTop;
+      Object.assign(editSession, { projectId: choreo.projectId, historyFloor: resumed ? editSession.historyFloor : historyDepth, redoFloor: redoResumed ? editSession.redoFloor : redoDepth, videoCollapsed: false, videoLarge: false, focusDancers: true, notice: null });
       // 从别的页面带进来的一句话（例如复核页替用户采用了识别结果）。
       const entry = takeEditorEntryNotice();
       if (entry) editSession.notice = { id: 1, text: entry };
@@ -110,12 +116,15 @@ export default function FormationEditorScreen() {
     editSession.left = null;
     return editSession;
   });
-  const historyNow = useRef({ depth: historyDepth, top: historyTop as unknown });
-  historyNow.current = { depth: historyDepth, top: historyTop };
+  const historyNow = useRef<NonNullable<typeof editSession.left>>({ depth: historyDepth, top: historyTop, redoDepth, redoTop });
+  historyNow.current = { depth: historyDepth, top: historyTop, redoDepth, redoTop };
   useEffect(() => () => { editSession.left = historyNow.current; }, []);
   // 历史被别处清空 / 缩短后，底线跟着降，不会卡成永远不能撤销之外的状态。
   if (historyDepth < session.historyFloor) session.historyFloor = historyDepth;
   const undoEnabled = historyDepth > session.historyFloor;
+  // 本页改了东西，「重做」就清空了：底线跟着降，之后在本页撤销的照样能重做。
+  if (redoDepth < session.redoFloor) session.redoFloor = redoDepth;
+  const redoEnabled = redoDepth > session.redoFloor;
   const [videoExpanded, setVideoExpanded] = useState(!session.videoCollapsed);
   const [videoLarge, setVideoLargeState] = useState(session.videoLarge);
   const [focusDancers, setFocusDancersState] = useState(session.focusDancers);
@@ -128,7 +137,9 @@ export default function FormationEditorScreen() {
   /** 这一页自己刚发起、页面参数还没跟上的那次换队形（见 navigateToFormation）。 */
   const pendingSwitch = useRef<string | null>(null);
   const formations = [...choreo.choreography.formations].sort((a, b) => a.videoTime - b.videoTime);
-  const currentIndex = formations.findIndex(item => item.formationId === formationId);
+  // 眼前的队形刚没了（删掉、撤销添加），页面参数还没跟上：先按马上要换到的那个画，不整页换成「队形不存在」闪一下。
+  const routeIndex = formations.findIndex(item => item.formationId === formationId);
+  const currentIndex = routeIndex >= 0 ? routeIndex : formations.findIndex(item => item.formationId === pendingSwitch.current);
   const currentFormation = formations[currentIndex];
   // 一个队形是从几秒到几秒的一段，不是一个时刻（Winter 2026-12-25）。起止取自时间线：人定过的以人定的为准，
   // 否则是识别出来的站定段，手工队形按前后队形推算。存着的 videoTime 只是代表画面的那一刻，不当「这个队形的时间」写出来。
@@ -331,15 +342,15 @@ export default function FormationEditorScreen() {
   };
   /**
    * 没有视频的作品：在这里就能看大家怎么走（盲审第七轮 4.3：以前这一页没有播放，返回直接回首页，要再点一次作品才看得到）。
-   * 从走进眼前这个队形之前一点播起。从编排谱进来的退回去播；首页直接进来的打开编排谱盖在上面，它的返回键回到这里。
+   * 从走进眼前这个队形之前一点播起。一律把编排谱盖在上面，它的返回键回到这里，撤销还在。
+   * 以前从编排谱进来的是退回去播：那一页是自动打开的，再点返回就回了作品库，撤销历史跟着没了（盲审第八轮 4.2）。
    */
   const playFormations = () => {
     settleTimeFields();
     titleEdit.save();
     const before = timeline[currentIndex - 1];
     setPendingPlayFrom(before ? Math.max(before.start, before.end - 0.5) : range.start);
-    if (params.from === "score" && router.canGoBack?.()) router.back();
-    else router.push({ pathname: "/formation-sync", params: { tab: "sync", from: "editor" } });
+    router.push({ pathname: "/formation-sync", params: { tab: "sync", from: "editor" } });
   };
   // 从盖在上面的编排谱点「改这个队形」退回来：换到那个队形。
   const onFocusRef = useRef(() => {});
@@ -515,9 +526,29 @@ export default function FormationEditorScreen() {
     else Alert.alert(tx("删除这个队形"), message, [{ text: tx("取消"), style: "cancel" }, { text: tx("删除"), style: "destructive", onPress: remove }]);
   };
   latestActions.current = { add: addFormation, remove: deleteFormation };
+  /**
+   * 撤销 / 重做没有让队形增减时说的一句话。只有眼前这个队形的站位变了就不说：舞台上看得见。
+   * 变的在别的队形、是时间或名字、或者一次好几个队形，舞台上看不全，要说出动了哪里（盲审第八轮 3.3）。
+   */
+  const changeNoticeText = (direction: "undo" | "redo", changed: Formation[], next: readonly Formation[]): string | null => {
+    const undo = direction === "undo";
+    if (changed.length === 0) return null;
+    if (changed.length > 1) return undo ? tx("已撤销，{0} 个队形改回去了", changed.length) : tx("已重做，{0} 个队形又改了", changed.length);
+    const [target] = changed;
+    const here = target.formationId === formationId;
+    const old = formations.find(item => item.formationId === target.formationId);
+    const part = old ? formationChangePart(old, target) : "places";
+    if (here && part === "places") return null;
+    const what = { time: tx("时间"), name: tx("名字"), places: tx("站位"), look: tx("舞者的名字或颜色") }[part];
+    const nameOf = (formation: Formation) => formationShortName(formation.name, 1 + next.filter(item => item.videoTime < formation.videoTime).length);
+    if (here || !currentFormation) return undo ? tx("已撤销“{0}”的{1}", nameOf(target), what) : tx("已重做“{0}”的{1}", nameOf(target), what);
+    return undo ? tx("已撤销“{0}”的{1}，“{2}”没动", nameOf(target), what, nameOf(currentFormation))
+      : tx("已重做“{0}”的{1}，“{2}”没动", nameOf(target), what, nameOf(currentFormation));
+  };
   const restoreHistory = (direction: "undo" | "redo") => {
     // 撤销不越过进入本页时的位置：再往前是“采用分析结果”之类不属于本页的操作。
-    if (direction === "undo" && !undoEnabled) return;
+    // 重做也只重做在本页撤销过的（键盘的 Ctrl+Y 也走这里）。
+    if (!(direction === "undo" ? undoEnabled : redoEnabled)) return;
     const snapshot = direction === "undo" ? choreo.formationEditHistoryPast.at(-1) : choreo.formationEditHistoryFuture[0];
     if (!snapshot) return;
     editorDispatch({ type: "SET_PLAYING", payload: false });
@@ -525,7 +556,7 @@ export default function FormationEditorScreen() {
     clearNotice();
     if (problem?.passing) setProblem(null);
     dispatch({ type: direction === "undo" ? "UNDO_FORMATION_EDIT" : "REDO_FORMATION_EDIT" });
-    const { removed, restored, landing } = formationHistoryStep(direction, formations, snapshot, formationId);
+    const { removed, restored, changed, landing } = formationHistoryStep(direction, formations, snapshot, formationId);
     // 这一步让队形没了或回来了，要说出是哪个：不说的话用户只看到舞台变了，以为是眼前的队形被改坏了（2026-12-23 盲审 3.3）。
     if (removed.length + restored.length > 0) {
       const undo = direction === "undo";
@@ -537,8 +568,14 @@ export default function FormationEditorScreen() {
           : (undo ? tx("已撤销，“{0}”删掉了", name) : tx("已重做，“{0}”删掉了", name));
       // 重做出来的可以在横幅上直接撤销；撤销出来的不带这个按钮，再点一次撤销撤的是更早的一步。
       showNotice(text, undo ? undefined : historyDepth + 1);
+    } else {
+      const text = changeNoticeText(direction, changed, snapshot.formations);
+      if (text) showNotice(text, direction === "undo" ? undefined : historyDepth + 1);
     }
     if (!landing) { router.dismissTo("/editor"); return; }
+    // 和 navigateToFormation 一样先记下：页面参数晚一拍才到，这一拍里不把选中的队形改回去，也不拆掉舞台和队形条
+    //（拆掉重来，队形条从头排起，自动滚到当前队形的那一下也早过了：盲审第八轮 3.15）。
+    if (landing.formationId !== formationId) pendingSwitch.current = landing.formationId;
     synchronizedFormationId.current = landing.formationId;
     editorDispatch({ type: "SET_CURRENT_TIME", payload: landing.videoTime });
     // reducer 把「选中的队形」恢复成了快照里记的那个；停的不是它时当场改过来，否则舞台先被卸掉，等下一轮同步才装回来。
@@ -656,7 +693,7 @@ export default function FormationEditorScreen() {
       onStageRowBusy={setStageRowBusy}
       // 「跟视频看」开着镜像时，这里的左右和刚才看到的是反的：说一声（盲审第七轮 4.19）。
       idleHint={mirrored ? tx("这里按原来的左右，没有镜像（镜像只在「跟视频看」里）") : undefined}
-      stageNotices={floatNotices && noticeAlive ? <View testID="formation-floating-notices" pointerEvents="box-none">{noticeNode("row")}</View> : undefined} onVideoPress={hasVideo ? handleVideoDisclosure : undefined} undoEnabled={undoEnabled} onUndo={() => restoreHistory("undo")} onRedo={() => restoreHistory("redo")}
+      stageNotices={floatNotices && noticeAlive ? <View testID="formation-floating-notices" pointerEvents="box-none">{noticeNode("row")}</View> : undefined} onVideoPress={hasVideo ? handleVideoDisclosure : undefined} undoEnabled={undoEnabled} redoEnabled={redoEnabled} onUndo={() => restoreHistory("undo")} onRedo={() => restoreHistory("redo")}
       onPreviousFormation={currentIndex > 0 ? () => navigateToFormation(formations[currentIndex - 1]) : undefined}
       onNextFormation={currentIndex < formations.length - 1 ? () => navigateToFormation(formations[currentIndex + 1]) : undefined} />;
 

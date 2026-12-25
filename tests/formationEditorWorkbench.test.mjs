@@ -744,12 +744,11 @@ const reviewedPiece = ({ dispatch }) => {
 const formationIds = h => h.state.choreography.formations.map(f => f.formationId);
 
 test("重做删掉了别的队形：人留在眼前的队形，横幅说出删的是哪个，点横幅上的撤销能拿回来", () => {
-  const h = harness({ screen: true, before: (store) => {
-    reviewedPiece(store);
-    // 检查页：删掉队形 6，再点「撤销」。检查页不改「选中的队形」，它一直是队形 1。
-    store.dispatch({ type: "DELETE_FORMATION", payload: "f6" });
-    store.dispatch({ type: "UNDO_FORMATION_EDIT" });
-  } });
+  const h = harness({ screen: true, before: reviewedPiece });
+  // 在这一页删掉队形 6 又撤销（检查页撤销过的，这一页不重做：盲审第八轮 1.13）。
+  press(h, "切换到队形 6：队形 6 · 三角形");
+  press(h, "删除这个队形"); confirmLastAlert(h);
+  editorNode(h).props.onUndo(); h.render();
   press(h, "切换到队形 5：队形 5 · 斜线"); h.render();
   assert.equal(byLabel(h, "切换到队形 5：队形 5 · 斜线").props.accessibilityState.selected, true);
   const moves = h.routes.length;
@@ -847,6 +846,77 @@ test("只改站位的撤销 / 重做不提队形增减：撤销回到改的那�
   assert.equal(h.routes.length, moves, "重做的改动就在眼前的队形 1 上，不换页");
   assert.equal(h.state.selectedFormationId, "f1");
   assert.equal(texts(h).some(text => /已撤销|已重做/.test(text)), false, "队形没有增减，不出这条横幅");
+});
+
+// 盲审第八轮 1.13：在检查页对调又撤销，进这一页「重做」是亮的，点了把整段对调做了回来。
+test("进来之前别的页面撤销过的，这里不能重做；在这里撤销的才能", () => {
+  const h = harness({ screen: true, before: (store) => {
+    reviewedPiece(store);
+    store.dispatch({ type: "DELETE_FORMATION", payload: "f6" });
+    store.dispatch({ type: "UNDO_FORMATION_EDIT" });
+  } });
+  assert.equal(h.state.formationEditHistoryFuture.length, 1);
+  assert.equal(editorNode(h).props.redoEnabled, false);
+  editorNode(h).props.onRedo(); h.render();
+  assert.equal(h.state.choreography.formations.length, 7, "键盘的重做也走这里，同样不动");
+  h.dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: "f1", dancers: [{ id: 1, name: "1", x: 10, y: 10 }] } }); h.render();
+  editorNode(h).props.onUndo(); h.render();
+  assert.equal(editorNode(h).props.redoEnabled, true, "在这一页撤销的能重做");
+  h.remount();
+  assert.equal(editorNode(h).props.redoEnabled, true, "离开再进来，历史没动过：还能重做");
+  // 离开期间在别的页面做了一步又撤销：「撤销」那边看不出变化，「重做」里已经是别的页面的那一步。
+  h.unmount();
+  h.dispatch({ type: "DELETE_FORMATION", payload: "f6" }); h.dispatch({ type: "UNDO_FORMATION_EDIT" });
+  h.remount();
+  assert.equal(editorNode(h).props.redoEnabled, false);
+});
+
+// 盲审第八轮 3.3 / 3.15：在队形 6 点撤销，撤掉的是队形 7 的翻转，什么都不说；队形条被拆掉重来，停在队形 1–3。
+test("撤销 / 重做动的是别的队形：打开那个队形，说出动了哪里、眼前的没动；舞台和队形条不拆", () => {
+  const h = harness({ screen: true, before: reviewedPiece, lazyRoute: true });
+  const go = (label) => { press(h, label); h.flushRoute(); h.render(); h.render(); };
+  const x = (id) => h.state.choreography.formations.find(f => f.formationId === id).dancers[0].x;
+  go("切换到队形 7：队形 7 · 方阵");
+  h.dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: "f7", dancers: [{ id: 1, name: "1", x: 20, y: 50 }] } }); h.render();
+  go("切换到队形 6：队形 6 · 三角形");
+  editorNode(h).props.onUndo(); h.render();
+  assert.ok(editorNode(h), "页面参数还没到：舞台和队形条照样画着");
+  h.render();
+  assert.equal(h.state.selectedFormationId, "f7", "没有被改回队形 6");
+  assert.ok(editorNode(h));
+  h.flushRoute(); h.render(); h.render();
+  assert.equal(byLabel(h, "切换到队形 7：队形 7 · 方阵").props.accessibilityState.selected, true);
+  assert.ok(texts(h).includes("已撤销“队形 7”的站位，“队形 6”没动"), texts(h).join(" | "));
+
+  go("切换到队形 2：队形 2 · 两排");
+  editorNode(h).props.onRedo(); h.render(); h.flushRoute(); h.render(); h.render();
+  assert.equal(x("f7"), 20);
+  assert.equal(h.state.selectedFormationId, "f7", "重做也打开改到的那个队形，不在看不见的地方改");
+  assert.ok(texts(h).includes("已重做“队形 7”的站位，“队形 2”没动"), texts(h).join(" | "));
+  press(h, "撤销这次修改"); h.flushRoute(); h.render(); h.render();
+  assert.equal(x("f7"), 50);
+  assert.equal(h.state.selectedFormationId, "f7", "再撤销：快照里记的是按重做时的队形 2，但改到的是队形 7");
+  assert.equal(texts(h).some(text => /已撤销|已重做/.test(text)), false, "改的就是眼前的站位，舞台上看得见，不说");
+});
+
+test("撤销的是时间、或一次改了好几个队形：舞台上看不出来，说一句", () => {
+  const h = harness({ screen: true, before: reviewedPiece });
+  h.dispatch({ type: "SET_FORMATION_RANGE", payload: { formationId: "f1", startTime: 0, endTime: 6 } }); h.render();
+  editorNode(h).props.onUndo(); h.render();
+  assert.ok(texts(h).includes("已撤销“Manual”的时间"), texts(h).join(" | "));
+  h.dispatch({ type: "SET_DANCER_COLOR", payload: { dancerId: 1, color: "#EB5757" } }); h.render();
+  editorNode(h).props.onUndo(); h.render();
+  assert.ok(texts(h).includes("已撤销，7 个队形改回去了"), texts(h).join(" | "));
+});
+
+// 参数晚一拍到时，眼前的队形已经没了：以前整页（连视频）换成「队形不存在」闪一帧。
+test("删掉眼前的队形：等页面参数的那一拍不闪「队形不存在」", () => {
+  const h = harness({ screen: true, before: reviewedPiece, lazyRoute: true });
+  press(h, "删除这个队形"); confirmLastAlert(h);
+  assert.equal(texts(h).includes("队形不存在"), false);
+  assert.ok(editorNode(h));
+  h.flushRoute(); h.render(); h.render();
+  assert.equal(h.state.selectedFormationId, "f2");
 });
 
 /* ── 10. 返回 ─────────────────────────────────────── */

@@ -57,26 +57,49 @@ export function formationHistoryStep(
   before: readonly Formation[],
   snapshot: FormationEditSnapshot,
   viewingId: string | null | undefined,
-): { removed: Formation[]; restored: Formation[]; landing: Formation | undefined } {
+): { removed: Formation[]; restored: Formation[]; changed: Formation[]; landing: Formation | undefined } {
   const byTime = (a: Formation, b: Formation) => a.videoTime - b.videoTime;
   const find = (list: readonly Formation[], id: string | null | undefined) =>
     list.find((formation) => formation.formationId === id);
   const after = [...snapshot.formations].sort(byTime);
   const removed = [...before].sort(byTime).filter((formation) => !find(after, formation.formationId));
   const restored = after.filter((formation) => !find(before, formation.formationId));
+  // reducer 只换掉动过的队形，没动的还是同一个对象。
+  const changed = after.filter((formation) => {
+    const old = find(before, formation.formationId);
+    return old !== undefined && old !== formation;
+  });
   const viewing = find(before, viewingId);
   const owner = direction === "undo"
     ? find(after, snapshot.selectedFormationId)
     : restored.length === 1 && removed.length === 0 ? restored[0] : undefined;
+  // 队形没有增减、只是改了内容：一定停在改到的队形上。重做过的步骤再撤销时，快照里记的是按「重做」那一刻的选中，不一定是它。
+  const edited = removed.length + restored.length === 0 ? changed : [];
   return {
     removed,
     restored,
+    changed,
     landing:
+      find(edited, owner?.formationId) ??
+      find(edited, viewingId) ??
+      edited[0] ??
       owner ??
       find(after, viewingId) ??
       (viewing && after.find((formation) => formation.videoTime >= viewing.videoTime)) ??
       after[after.length - 1],
   };
+}
+
+/** 撤销 / 重做只动了一个队形时，动的是它的哪一样。改时间时自动起的名字会跟着变，所以先看时间。 */
+type FormationChangePart = "time" | "name" | "places" | "look";
+export function formationChangePart(before: Formation, after: Formation): FormationChangePart {
+  if (before.videoTime !== after.videoTime || before.startTime !== after.startTime || before.endTime !== after.endTime) return "time";
+  if (before.dancers === after.dancers) return "name";
+  const samePlaces = before.dancers.length === after.dancers.length && before.dancers.every((dancer, index) => {
+    const other = after.dancers[index];
+    return dancer.id === other.id && dancer.x === other.x && dancer.y === other.y;
+  });
+  return samePlaces ? "look" : "places";
 }
 
 export function applyFormationEditSnapshot<T extends FormationEditStateSlice>(
