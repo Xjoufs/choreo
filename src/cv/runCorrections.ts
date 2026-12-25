@@ -13,6 +13,7 @@ import { withoutDepthDoubts } from "../utils/depthUncertainty";
 import { GUESSED_IDENTITY_CONFIDENCE, IDENTITY_DOUBT_SHARE, IDENTITY_MIN_DETECTION_SCORE } from "./identityFrames";
 import { maxHeldDancersFor } from "./holdSegmentation";
 import { assembleFormationRunFromFrames, MAX_FORMATIONS, withRegularShapes } from "./identityAnalysis";
+import { withRecognisedSize } from "./recognisedSize";
 
 /**
  * 改错：从 time 起把 a 号和 b 号对调。其中一个编号在某帧没有人时，等于把另一个人改成这个编号。
@@ -953,7 +954,7 @@ function formationFromMoment(
     return { failure: "not-everyone-visible" };
   }
   // 借用正常的生成流程：把这一帧当成站定两帧的一段，得到舞台位置、形状和名字。
-  const mini = withRegularShapes(buildAutoFormationAnalysisRun({
+  const mini = withRecognisedSize(withRegularShapes(buildAutoFormationAnalysisRun({
     frames: [frame, { ...frame, timestamp: frame.timestamp + step }],
     expectedPeople: run.expectedPeople, sampleFps: run.sampleFps, maxFormations: 1, minStableSeconds: 0,
     calibration, platform: run.platform, model: run.model, engine: run.engine,
@@ -962,7 +963,7 @@ function formationFromMoment(
     frameMotion: () => ({ hold: 0, calmness: 0 }),
     // 位置用整段识别的地面透视和比例尺，和已有的队形对得上。
     groundFrames: run.frames,
-  }), run.frames, calibration ?? null);
+  }), run.frames, calibration ?? null));
   const made = mini.formations[0];
   if (!made || !mini.segments[0]) return { failure: "not-everyone-visible" };
   const key = Math.round(frame.timestamp * 100);
