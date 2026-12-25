@@ -1,0 +1,68 @@
+import { Feather } from "@expo/vector-icons";
+import { useRef, useState } from "react";
+import { Pressable, StyleSheet, Text, TextInput, type TextStyle } from "react-native";
+
+import { STUDIO_COLORS, STUDIO_SPACE } from "../../constants/theme";
+import { tx } from "../../i18n/tx";
+import { useChoreography } from "../../state/useChoreography";
+import { displayProjectTitle } from "../../text/displayNames";
+
+export interface ProjectTitleEdit {
+  title: string;
+  /** 正在改的那几个字；没在改是 null。 */
+  draft: string | null;
+  begin: () => void;
+  change: (text: string) => void;
+  /** 把写好的名字存下来（没在改就什么都不做）。离开页面前也要调一次：直接点返回时输入框不一定先失焦。 */
+  save: () => void;
+}
+
+/**
+ * 作品名就地改：点标题变成输入框，回车或点别处保存；空名字不保存（reducer 里拦）。
+ * 检查编号页、一览、改队形页共用。以前只有检查编号页能改，手工作品平常走不到那一页（盲审第七轮 2.16 / 4.4）。
+ */
+export function useProjectTitleEdit(): ProjectTitleEdit {
+  const { state, dispatch } = useChoreography();
+  const [draft, setDraft] = useState<string | null>(null);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const title = state.choreography.title;
+  return {
+    title,
+    draft,
+    begin: () => setDraft(title),
+    change: setDraft,
+    save: () => {
+      const text = draftRef.current;
+      if (text === null) return;
+      draftRef.current = null;
+      setDraft(null);
+      dispatch({ type: "RENAME_PROJECT", payload: text });
+    },
+  };
+}
+
+export default function ProjectTitle({ edit, fontSize = 17, centered = false }: { edit: ProjectTitleEdit; fontSize?: number; centered?: boolean }) {
+  const text: TextStyle = { fontSize, textAlign: centered ? "center" : "left" };
+  return edit.draft === null ? (
+    <Pressable accessibilityRole="button" accessibilityLabel={tx("修改作品名称")} accessibilityHint={edit.title}
+      style={({ pressed }) => [styles.button, centered ? styles.centered : styles.fill, pressed && styles.pressed]} onPress={edit.begin}>
+      <Text numberOfLines={1} style={[styles.title, text]}>{displayProjectTitle(edit.title)}</Text>
+      <Feather name="edit-2" size={13} color={STUDIO_COLORS.muted} />
+    </Pressable>
+  ) : (
+    <TextInput accessibilityLabel={tx("作品名称")} style={[styles.input, centered ? styles.inputCentered : styles.fill, text]} value={edit.draft} maxLength={40}
+      autoFocus selectTextOnFocus returnKeyType="done" placeholder={tx("作品名称")} placeholderTextColor={STUDIO_COLORS.muted}
+      onChangeText={edit.change} onSubmitEditing={edit.save} onBlur={edit.save} />
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  button: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 6 },
+  centered: { alignSelf: "stretch", justifyContent: "center", minHeight: 30 },
+  title: { flexShrink: 1, color: STUDIO_COLORS.text, fontWeight: "800" },
+  input: { minHeight: 44, paddingHorizontal: STUDIO_SPACE.sm, color: STUDIO_COLORS.text, fontWeight: "800", borderRadius: 10, borderWidth: 1, borderColor: STUDIO_COLORS.accent },
+  inputCentered: { alignSelf: "stretch" },
+  pressed: { opacity: 0.7 },
+});

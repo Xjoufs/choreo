@@ -1,0 +1,91 @@
+// 改队形页，盲审第七轮：填错的时间切走就没了（4.22）、镜像时左右反没说明（4.19）、手工作品看不了走位（4.3）、改不了名（2.16 / 4.4）。
+import assert from "node:assert/strict";
+import test from "node:test";
+import { harness as editorHarness, press } from "./support/formationEditorHarness.mjs";
+
+const harness = (options = {}) => editorHarness({ screen: true, liveEditor: true, extendedRouter: true, ...options });
+const byLabel = (h, label) => h.nodes().find((n) => n.props.accessibilityLabel === label);
+const flatText = (value) => Array.isArray(value) ? value.map(flatText).join("") : typeof value === "string" || typeof value === "number" ? String(value) : "";
+const alertsShown = (h) => h.nodes().filter((n) => n.props.accessibilityRole === "alert").map((n) => flatText(n.props.children));
+const formation = (id, name, startTime, endTime) => ({ formationId: id, name, videoTime: startTime, startTime, endTime,
+  dancers: [{ id: 1, name: "1", x: 50, y: 50 }], isManuallyEdited: true, isAIGenerated: false });
+const START = "队形开始时间（分:秒）";
+const END = "队形结束时间（分:秒）";
+/** 队形 1（Manual）0–8、队形 2（开场）10–11、队形 3（队形 3）20–24，停在队形 2。 */
+function three(options) {
+  const h = harness(options);
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "开场", 10, 11) });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f3", "队形 3", 20, 24) });
+  h.dispatch({ type: "SET_FORMATION_RANGE", payload: { formationId: "f1", startTime: 0, endTime: 8 } });
+  h.render();
+  if (byLabel(h, "切换到队形 2：开场").props.accessibilityState.selected !== true) press(h, "切换到队形 2：开场");
+  h.render();
+  return h;
+}
+const typeRange = (h, start, end) => {
+  if (!byLabel(h, START)) press(h, "修改队形时间");
+  byLabel(h, START).props.onFocus();
+  byLabel(h, START).props.onChangeText(start); h.render();
+  byLabel(h, END).props.onChangeText(end); h.render();
+};
+
+test("a refused time followed by a tap on another formation: the page says what was not saved and why", () => {
+  const h = three();
+  typeRange(h, "4", "20");
+  byLabel(h, END).props.onSubmitEditing(); h.render();
+  assert.match(alertsShown(h).join(), /最早只能从 0:08 开始/);
+  // 真机上点别处不一定让输入框先失焦：光标还在框里。
+  press(h, "切换到队形 1：Manual"); h.render();
+  assert.match(alertsShown(h).join(), /^开场 的时间没改成 4–20：最早只能从 0:08 开始/, "used to disappear without a word");
+  const second = h.state.choreography.formations.find((item) => item.formationId === "f2");
+  assert.deepEqual([second.startTime, second.endTime], [10, 11]);
+  press(h, "切换到队形 3：队形 3"); h.render();
+  assert.deepEqual(alertsShown(h), [], "said once");
+});
+
+test("a good time followed at once by a tap on another formation is kept", () => {
+  const h = three();
+  typeRange(h, "9", "12");
+  press(h, "切换到队形 1：Manual"); h.render();
+  const second = h.state.choreography.formations.find((item) => item.formationId === "f2");
+  assert.deepEqual([second.startTime, second.endTime], [9, 12], "the field had not lost focus yet");
+  assert.deepEqual(alertsShown(h), []);
+});
+
+test("with mirroring on in the watch page, the editor says that left and right are the original ones here", () => {
+  const hint = (h) => h.nodes().find((n) => n.type === "FormationEditor").props.idleHint;
+  assert.match(hint(three({ mirrored: true })), /没有镜像/);
+  assert.equal(hint(three()), undefined);
+});
+
+test("a piece without video can be played from the editor, starting just before people walk into this formation", () => {
+  const h = three({ entry: "auto" });
+  const hand = h.load("src/state/pendingFormationOpen.ts");
+  press(h, "播放队形");
+  assert.deepEqual(h.routes.at(-1), { push: { pathname: "/formation-sync", params: { tab: "sync", from: "editor" } } });
+  assert.equal(hand.takePendingPlayFrom(), 7.5, "formation 1 is held until 0:08");
+  // 在那边点了「改这个队形」退回来：换到那一个。
+  hand.setPendingEditTarget("f3");
+  h.focus(); h.render(); h.render();
+  assert.equal(h.state.selectedFormationId, "f3");
+  assert.equal(byLabel(h, "切换到队形 3：队形 3").props.accessibilityState.selected, true);
+
+  const below = three({ from: "score" });
+  press(below, "播放队形");
+  assert.deepEqual(below.routes.at(-1), { back: true }, "opened from the watch page: that page is right below, go back to it");
+
+  const video = three();
+  video.state.videoInfo = { uri: "file:///clip.mp4", duration: 60, width: 1920, height: 1080 };
+  video.render();
+  assert.equal(byLabel(video, "播放队形"), undefined, "with a video the video itself is on this page");
+  assert.equal(byLabel(harness(), "播放队形"), undefined, "one formation: nothing to walk between");
+});
+
+test("the piece can be renamed by tapping its name in the editor, and going back keeps a half-typed name", () => {
+  const h = three();
+  press(h, "修改作品名称");
+  byLabel(h, "作品名称").props.onChangeText("年会开场"); h.render();
+  press(h, "返回");
+  assert.equal(h.state.choreography.title, "年会开场");
+  assert.deepEqual(h.routes.at(-1), { back: true });
+});

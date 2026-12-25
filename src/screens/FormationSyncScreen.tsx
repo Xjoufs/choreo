@@ -20,10 +20,11 @@ import {
 import { mirrorTimeline } from "../cv/mirrorView";
 import { deriveIdentityPrecheckTier } from "../cv/precheckVerdict";
 import { summarizeDancerMove } from "../cv/transitionSummary";
-import { displayFormationName, displayProjectTitle } from "../text/displayNames";
+import { displayFormationName } from "../text/displayNames";
+import ProjectTitle, { useProjectTitleEdit } from "../components/ui/ProjectTitle";
 import { describePrecheckReason } from "../text/identityText";
 import { describeMoment } from "../text/stageMomentText";
-import { leaveWizardToLibrary, setPendingWizardAction, setReviewOrigin } from "../state/pendingFormationOpen";
+import { leaveWizardToLibrary, setPendingEditTarget, setPendingWizardAction, setReviewOrigin, takePendingPlayFrom } from "../state/pendingFormationOpen";
 import { dancerDisplayColor } from "../utils/dancerAppearance";
 import { dancerMoveText, transitionLine } from "../text/transitionText";
 import { buildTrajectories, mirrorTrajectories } from "../cv/realTrajectories";
@@ -33,6 +34,7 @@ import { WIDE_MAX_WIDTH } from "../utils/screenLayout";
 import { advanceStageClock } from "../utils/stageClock";
 import { nextPlaybackSpeed, playbackSpeedLabel, playbackSpeedText } from "../utils/playbackSpeed";
 import { useVideoPicker } from "../hooks/useVideoPicker";
+import { useProjectFileActions } from "../hooks/useProjectFileActions";
 import { showPickFailure } from "../utils/videoPickAlerts";
 import { useScreenLayout } from "../hooks/useScreenLayout";
 import { useChoreography } from "../state/useChoreography";
@@ -60,10 +62,14 @@ const OVERVIEW_RANGE_MIN_CARD_WIDTH = 80;
  * - 横着的大窗口（iPad 横屏）：视频和队形左右并排，联动条和播放栏在下面横跨两边。
  */
 export default function FormationSyncScreen() {
-  const params = useLocalSearchParams<{ tab?: string; entry?: string; play?: string }>();
+  const params = useLocalSearchParams<{ tab?: string; entry?: string; play?: string; from?: string }>();
   const { state: choreo, dispatch: choreoDispatch } = useChoreography();
   const { pickVideo, isLoading: isPickingVideo } = useVideoPicker();
   const { state: editor, dispatch: editorDispatch } = useEditor();
+  const projectActions = useProjectFileActions();
+  const titleEdit = useProjectTitleEdit();
+  /** 从改队形页点「播放队形」过来的：改队形页就在这一页下面。 */
+  const overEditor = params.from === "editor";
   const [tab, setTab] = useState<SyncTab>(params.tab === "overview" ? "overview" : "sync");
   const [wantLinked, setWantLinked] = useState(true);
   const [stageTime, setStageTime] = useState(editor.currentTime);
@@ -210,6 +216,15 @@ export default function FormationSyncScreen() {
     setStagePlaying(true);
   }, [params.play, linked, duration]);
 
+  // 从改队形页点「播放队形」过来：从走进那个队形之前播起（见 setPendingPlayFrom）。
+  useFocusEffect(useCallback(() => {
+    const from = takePendingPlayFrom();
+    if (from === null) return;
+    setTab("sync");
+    setStageTime(from);
+    setStagePlaying(true);
+  }, []));
+
   // 离开这一页（返回键、iPhone 侧滑返回、切到别的页面）时两边都暂停。
   useFocusEffect(useCallback(() => () => {
     editorDispatch({ type: "SET_PLAYING", payload: false });
@@ -264,7 +279,14 @@ export default function FormationSyncScreen() {
   /** 这一页下面压着向导页；网页版刷新后直接落在这里时没有上一页，退到向导页。 */
   const leave = () => { if (router.canGoBack?.()) router.back(); else router.replace("/editor"); };
   // 这一页是自动打开的：去检查编号是往里走一层，那一页的返回键要回到这里的这个页签（主人 2026-12-25 定，见 setReviewOrigin）。
-  const openReview = () => { pauseAll(); setMenuOpen(false); if (params.entry === "auto") setReviewOrigin(tab); leave(); };
+  // 下面压着的是改队形页（从那边点「播放队形」过来的）时，它和这一页一起收掉，向导页在它们下面。
+  const openReview = () => {
+    pauseAll();
+    setMenuOpen(false);
+    titleEdit.save();
+    if (params.entry === "auto" || overEditor) setReviewOrigin(tab);
+    if (overEditor) router.dismissTo("/editor"); else leave();
+  };
   /** 去检查待确认的队形：检查编号页跟着视频时间走，先把时间放到第一个待确认的队形上，过去就停在它那里（设计稿 2.2）。 */
   const openPendingReview = () => {
     // 只差过渡的卡也算：检查编号页会停在第一张待确认的卡上，这里把时间放到同一张。
@@ -277,7 +299,7 @@ export default function FormationSyncScreen() {
    * 左上角返回。这一页是自动打开的（作品库打开已有队形的作品、第一次识别完）时直接回作品库，不停在检查编号页
    *（主人 2026-12-05 定）；存盘和收尾由下面的向导页做。从检查编号页点进来的，照旧回检查编号页。
    */
-  const goBack = () => { pauseAll(); if (params.entry === "auto" && leaveWizardToLibrary()) return; leave(); };
+  const goBack = () => { pauseAll(); titleEdit.save(); if (params.entry === "auto" && leaveWizardToLibrary()) return; leave(); };
   const reRecognize = () => { setPendingWizardAction("prepare-video"); openReview(); };
   /** 改队形：进编辑器，停在当前这个队形；返回时回到这一页。 */
   const editFormationAt = (formationId: string | undefined) => {
@@ -285,11 +307,14 @@ export default function FormationSyncScreen() {
     if (!target) return;
     pauseAll();
     setMenuOpen(false);
+    titleEdit.save();
+    // 改队形页就在下面：退回去换到这个队形，不再叠一页（两个改队形页会抢着改「选中的队形」）。
+    if (overEditor) { setPendingEditTarget(target); leave(); return; }
     choreoDispatch({ type: "SET_SELECTED_FORMATION_ID", payload: target });
-    router.push({ pathname: "/formation/[formationId]", params: { formationId: target } });
+    router.push({ pathname: "/formation/[formationId]", params: { formationId: target, from: "score" } });
   };
   const manualProject = isManualProject(choreo);
-  const menuActions: Array<{ key: string; label: string; icon: "edit-3" | "user-check" | "refresh-cw" | "film"; run: () => void }> = [
+  const menuActions: Array<{ key: string; label: string; icon: "edit-3" | "user-check" | "refresh-cw" | "film" | "type" | "upload"; run: () => void }> = [
     ...(canEdit ? [{ key: "edit", label: tx("改队形"), icon: "edit-3" as const, run: () => editFormationAt(moment.block?.formationId) }] : []),
     // 手工作品的编号是自己摆的，没有可检查的：以前这一项点了只是回到作品页（盲审第五轮 2.7）。
     ...(manualProject ? [] : [{ key: "review", label: tx("检查编号"), icon: "user-check" as const, run: openReview }]),
@@ -297,6 +322,9 @@ export default function FormationSyncScreen() {
     // 手工作品要导入视频来识别，以前只有作品页上有入口；首页直接进编辑页、返回回作品库以后（2026-12-25），
     // 再打开作品先到的是这一页，那个作品页平常走不到了，入口放到这里。走的路和「重新识别」一样：到视频页。
     ...(manualProject ? [{ key: "import", label: tx("导入视频"), icon: "film" as const, run: reRecognize }] : []),
+    // 改名和分享以前只有检查编号页上有，手工作品要先点「导入视频」才看得到（盲审第七轮 2.16 / 4.4）。
+    { key: "rename", label: tx("改作品名"), icon: "type" as const, run: () => { setMenuOpen(false); selectTab("overview"); titleEdit.begin(); } },
+    { key: "share", label: tx("分享项目副本（.dance）"), icon: "upload" as const, run: () => { setMenuOpen(false); pauseAll(); void projectActions.exportProject(); } },
   ];
 
   const selectTab = (next: SyncTab) => {
@@ -590,7 +618,7 @@ export default function FormationSyncScreen() {
       ) : (
         <View style={styles.overview}>
           <View>
-            <Text numberOfLines={1} style={styles.sectionTitle}>{displayProjectTitle(choreo.choreography.title)}</Text>
+            <View style={styles.titleRow}><ProjectTitle edit={titleEdit} fontSize={16} /></View>
             <Text style={styles.note}>{duration > 0 ? tx("{0} 个队形 · {1}", timeline.length, formatTime(duration)) : tx("{0} 个队形", timeline.length)}</Text>
           </View>
           {hintSeenLoaded && !hintSeen && timeline.length > 0 ? (
@@ -889,7 +917,7 @@ const styles = StyleSheet.create({
   },
   transportText: { color: STUDIO_COLORS.text, fontSize: 14, fontWeight: "800" },
   note: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, lineHeight: 16 },
-  sectionTitle: { color: STUDIO_COLORS.text, fontSize: 16, fontWeight: "800" },
+  titleRow: { flexDirection: "row" },
   gridUnmeasured: { opacity: 0 },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: OVERVIEW_CARD_GAP },
   // 卡片 = 正方形小图 + 两行字（两行各 13 高，加上下留白一共 OVERVIEW_CARD_EXTRA）；列数按屏幕放得下来定。

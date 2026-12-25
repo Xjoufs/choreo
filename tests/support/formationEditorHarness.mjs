@@ -16,7 +16,7 @@ const sourceRoot = process.env.FORMATION_EDITOR_SOURCE_ROOT || path.resolve(proc
 
 // Run the production component, hook and reducer. Only React scheduling and
 // native/DOM host surfaces are substituted; no gesture or history logic is mocked.
-export function harness({ platform = "ios", workspace = false, screen = false, before = null, liveEditor = false, extendedRouter = false, lazyRoute = false, entry = null, onUndo, onRedo, hapticError = null, dancers = [{ id: 1, name: "1", x: 50, y: 50 }], rawDancers, onNotice, undoEnabled, stageNotices, windowSize = { width: 390, height: 844 }, project = {} } = {}) {
+export function harness({ platform = "ios", workspace = false, screen = false, before = null, liveEditor = false, extendedRouter = false, lazyRoute = false, entry = null, from = null, mirrored = false, onUndo, onRedo, hapticError = null, dancers = [{ id: 1, name: "1", x: 50, y: 50 }], rawDancers, onNotice, undoEnabled, stageNotices, windowSize = { width: 390, height: 844 }, project = {} } = {}) {
   let cursor = 0;
   const slots = [];
   let effects = [];
@@ -31,6 +31,7 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
   const haptics = [];
   const routes = []; const editorActions = []; const editorState = { currentTime: 0, isPlaying: false };
   let routeId = "f1";
+  let focusCallback = null;
   let lateRouteId = null;
   const timers = new Map();
   let timerId = 0;
@@ -95,7 +96,9 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
     },
     "@expo/vector-icons": { Feather: "Feather", MaterialCommunityIcons: "MaterialCommunityIcons" },
     "expo-haptics": { async selectionAsync() { haptics.push("selection"); if (hapticError) throw hapticError; }, async impactAsync() { haptics.push("impact"); }, ImpactFeedbackStyle: { Light: "light" } },
-    "expo-router": { useLocalSearchParams: () => ({ formationId: routeId, ...(entry ? { entry } : {}) }), router: { ...(extendedRouter ? { dismissTo(value) { routes.push({ dismissTo: value }); }, back() { routes.push({ back: true }); }, canGoBack: () => true } : {}), replace(value) { routes.push(value); if (value.params) routeId = value.params.formationId; },
+    "expo-router": { useLocalSearchParams: () => ({ formationId: routeId, ...(entry ? { entry } : {}), ...(from ? { from } : {}) }),
+      // 回到这一页时做的事：测试里挂载算一次，再要就调 focus()。
+      useFocusEffect: (callback) => { focusCallback = callback; react.useEffect(() => callback(), [callback]); }, router: { push(value) { routes.push({ push: value }); }, ...(extendedRouter ? { dismissTo(value) { routes.push({ dismissTo: value }); }, back() { routes.push({ back: true }); }, canGoBack: () => true } : {}), replace(value) { routes.push(value); if (value.params) routeId = value.params.formationId; },
       // 换队形是原地换（只改这一页的参数）。记成和以前一样的样子，断言不用分两种写。
       // lazyRoute：页面参数晚一拍才到（真机上路由和作品数据不一定同一帧更新），由测试调 flushRoute() 送达。
       setParams(params) { routes.push({ pathname: "/formation/[formationId]", params }); if (!params.formationId) return; if (lazyRoute) lateRouteId = params.formationId; else routeId = params.formationId; } } },
@@ -106,6 +109,7 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
           if (action.type === "SET_PLAYING") editorState.isPlaying = action.payload; };
           return { useEditor: () => ({ state: editorState, dispatch: send }), useEditorDispatch: () => send, useEditorStateRef: () => ({ current: editorState }) }; })()
       : { useEditor: () => ({ dispatch: (action) => { editorActions.push(action); } }), useEditorDispatch: () => (action) => { editorActions.push(action); }, useEditorStateRef: () => ({ current: { currentTime: 0, isPlaying: false } }) },
+    useMirrorView: { useMirrorView: () => [mirrored, () => {}] },
     useProjectFileActions: { useProjectFileActions: () => ({ save: async () => {}, saveStatus: "saved" }) },
     Header: { __esModule: true, default: "Header" },
     VideoPanel: { __esModule: true, default: "VideoPanel" },
@@ -183,6 +187,8 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
       } };
     },
     flushLongPress() { const callbacks = [...timers.values()]; timers.clear(); callbacks.forEach((callback) => callback()); },
+    /** 盖在上面的页收掉、回到这一页。 */
+    focus() { focusCallback?.(); },
     unmount() { slots.forEach((slot) => slot?.cleanup?.()); },
     /** 离开这一页再进来：清理跑一遍，页面自己的状态从头来；模块里记的东西（编辑会话）和作品数据都还在。 */
     remount() { slots.forEach((slot) => slot?.cleanup?.()); slots.length = 0; timers.clear(); return render(); },

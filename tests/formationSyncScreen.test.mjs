@@ -21,6 +21,8 @@ function harness(choreo, editorOverrides = {}, layout = PHONE) {
   let effects = [];
   let focusCleanup;
   const routes = [];
+  /** 派给作品的动作；点「分享」记成 "export"。 */
+  const actions = [];
   const element = (type, props) => typeof type === "function" ? type(props ?? {}) : { type, props: props ?? {} };
   const memo = (factory, deps) => {
     const i = cursor++;
@@ -59,13 +61,13 @@ function harness(choreo, editorOverrides = {}, layout = PHONE) {
   const stubs = {
     react,
     "react/jsx-runtime": { jsx: element, jsxs: element, Fragment: "Fragment" },
-    "react-native": { ...host("Pressable", "ScrollView", "Text", "View"), StyleSheet: { create: (styles) => styles, absoluteFill: {} }, Platform: { OS: "ios" },
+    "react-native": { ...host("Pressable", "ScrollView", "Text", "TextInput", "View"), StyleSheet: { create: (styles) => styles, absoluteFill: {} }, Platform: { OS: "ios" },
       useWindowDimensions: () => ({ width: layout.width, height: layout.height }) },
     "react-native-safe-area-context": host("SafeAreaView"),
     "@expo/vector-icons": host("Feather"),
     "expo-router": {
       router: {
-        back: () => routes.push("back"), push: (route) => routes.push(route),
+        back: () => routes.push("back"), dismissTo: (route) => routes.push({ dismissTo: route }), push: (route) => routes.push(route),
         canGoBack: () => editorOverrides.noBack !== true, replace: (route) => routes.push({ replace: route }),
       },
       useLocalSearchParams: () => editorOverrides.params ?? {},
@@ -76,7 +78,8 @@ function harness(choreo, editorOverrides = {}, layout = PHONE) {
         return focusCleanup;
       }, [callback]),
     },
-    useChoreography: { useChoreography: () => ({ state: choreo, dispatch() {} }) },
+    useChoreography: { useChoreography: () => ({ state: choreo, dispatch: (action) => { actions.push(action); } }) },
+    useProjectFileActions: { useProjectFileActions: () => ({ exportProject: async () => { actions.push("export"); } }) },
     useEditor: { useEditor: () => ({ state: editor, dispatch: editorDispatch }) },
     useVideoPicker: { useVideoPicker: () => ({ pickVideo: async () => ({ status: "cancel", videoInfo: null }), isLoading: false }) },
     VideoPanel: { __esModule: true, default: "VideoPanel" },
@@ -122,7 +125,7 @@ function harness(choreo, editorOverrides = {}, layout = PHONE) {
   viewOptionsModule = () => load("src/cv/viewOptions.ts");
   const screen = load("src/screens/FormationSyncScreen.tsx").default;
   return {
-    editor, routes, choreo, load,
+    editor, routes, actions, choreo, load,
     blur() { focusCleanup?.(); },
     render() {
       cursor = 0;
@@ -823,7 +826,7 @@ test("score: the menu leads to editing, checking numbers and recognising again",
   const menu = find(tree, (node) => node.props?.testID === "score-menu");
   assert.deepEqual(labels(menu).slice(0, 3), ["改队形", "检查编号", "重新识别"]);
   button(menu, "改队形").props.onPress();
-  assert.deepEqual(h.routes.at(-1), { pathname: "/formation/[formationId]", params: { formationId: "a" } }, "opens the formation on stage now");
+  assert.deepEqual(h.routes.at(-1), { pathname: "/formation/[formationId]", params: { formationId: "a", from: "score" } }, "opens the formation on stage now");
   tree = h.render();
   assert.equal(find(tree, (node) => node.props?.testID === "score-menu"), null, "the menu closes");
   button(tree, "更多").props.onPress();
@@ -1020,4 +1023,55 @@ test("score: a video that is likely to be recognised badly says so once, and poi
 
   const good = harness(project({ autoAnalysis: { ...run, identity: { ...run.identity, precheck: { ...run.identity.precheck, S: 0.9, tier: "good" } } } }));
   assert.equal(find(openOverview(good), (node) => node.props?.testID === "score-tier-notice"), null);
+});
+
+// 盲审第七轮 2.16 / 4.4：手工作品改名和分享只在「导入视频」那一页里有。
+test("the piece can be renamed and shared from the overview, manual pieces included", () => {
+  const h = harness(project({ choreography: { title: "未命名编舞", formations: project().choreography.formations } }));
+  let tree = openOverview(h);
+  button(tree, "修改作品名称").props.onPress();
+  const input = () => find(h.render(), (node) => node.type === "TextInput" && node.props.accessibilityLabel === "作品名称");
+  assert.equal(input().props.value, "未命名编舞");
+  input().props.onChangeText("年会开场");
+  input().props.onSubmitEditing();
+  assert.deepEqual(h.actions, [{ type: "RENAME_PROJECT", payload: "年会开场" }]);
+  assert.equal(input(), null);
+
+  // 在「跟视频看」页签里也点得到：菜单里选「改作品名」就到一览，输入框已经打开。
+  find(h.render(), (node) => node.type === "Pressable" && node.props.accessibilityLabel === "跟视频看").props.onPress();
+  button(h.render(), "更多").props.onPress();
+  button(h.render(), "改作品名").props.onPress();
+  assert.ok(input(), "the overview is open with the name ready to type");
+  input().props.onChangeText("写了一半就返回");
+  button(h.render(), "返回").props.onPress();
+  assert.deepEqual(h.actions.at(-1), { type: "RENAME_PROJECT", payload: "写了一半就返回" }, "leaving keeps what was typed");
+
+  button(h.render(), "更多").props.onPress();
+  button(h.render(), "分享项目副本（.dance）").props.onPress();
+  assert.equal(h.actions.at(-1), "export");
+  tree = h.render();
+  assert.equal(find(tree, (node) => node.props?.testID === "score-menu"), null, "the menu closes");
+});
+
+// 盲审第七轮 4.3：改队形页的「播放队形」过来的。
+test("opened from the editor to see the walk: it plays from the given moment, and editing goes back down to that editor", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"] });
+  const h = harness(project(), { params: { tab: "sync", from: "editor" } });
+  const hand = h.load("src/state/pendingFormationOpen.ts");
+  hand.setPendingPlayFrom(3.5);
+  h.render();
+  let tree = h.render();
+  assert.equal(stageTrack(tree).props.time, 3.5);
+  assert.ok(button(tree, "暂停队形"), "already playing");
+  assert.equal(hand.takePendingPlayFrom(), null, "taken once");
+  button(tree, "改这个队形").props.onPress();
+  assert.equal(h.routes.at(-1), "back", "no second editor on top of the first: the two would fight over the selected formation");
+  assert.equal(hand.takePendingEditTarget(), "a");
+  assert.deepEqual(h.actions, []);
+  // 「导入视频」要到向导页：中间那一页改队形一起收掉。
+  button(h.render(), "更多").props.onPress();
+  button(h.render(), "导入视频").props.onPress();
+  assert.deepEqual(h.routes.at(-1), { dismissTo: "/editor" });
+  assert.equal(hand.takePendingWizardAction(), "prepare-video");
+  assert.equal(hand.takeReviewOrigin(), "sync");
 });

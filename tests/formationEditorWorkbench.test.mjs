@@ -1368,7 +1368,7 @@ test("编辑页（上下排）：舞台上方那一行有按钮时，提示和�
   assert.ok(said(header(), /已交换位置/));
   // 作品名那一行不写 flex：它所在的那一格撑满标题栏（定高），网页上 flex: 0 的行放在里面会被压成 0 高，
   // 作品名整行不见（改这一处时在网页版上出过）。
-  const titleLine = page.nodes().find(n => n.props.accessibilityRole === "header");
+  const titleLine = byLabel(page, "修改作品名称");
   const titleLineStyle = Object.assign({}, ...[titleLine.props.style].flat().filter(Boolean));
   assert.deepEqual([titleLineStyle.flex, titleLineStyle.flexBasis, titleLineStyle.height], [undefined, undefined, undefined]);
   // 没有提示时标题上什么都不盖。

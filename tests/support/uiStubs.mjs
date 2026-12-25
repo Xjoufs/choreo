@@ -6,7 +6,7 @@
 /** 不带 hook、可以直接调用展开的组件名（含下面的替身）。 */
 export const HOOKLESS_UI = new Set([
   "Button", "ButtonRow", "IconButton", "SheetActions",
-  "BottomSheet", "SheetSurface",
+  "BottomSheet", "SheetSurface", "ProjectTitle",
 ]);
 
 const component = (fn) => ({ __esModule: true, default: fn });

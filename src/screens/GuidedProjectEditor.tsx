@@ -5,7 +5,7 @@ import { clockLabel, formatTime, snapToTenth } from "../utils/formatTime";
 import { Feather } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import AnalysisStep from "../components/workflow/AnalysisStep";
@@ -38,9 +38,10 @@ import type { StagePoint } from "../types";
 import { withoutFormation } from "../cv/runCorrections";
 import { deriveGuidedProjectPhase, deriveGuidedProjectStep } from "../workflow/guidedProjectFlow";
 import { queueEditorEntryNotice } from "./editorEntryNotice";
+import ProjectTitle, { useProjectTitleEdit } from "../components/ui/ProjectTitle";
 import { areValidCalibrationCorners } from "../utils/stageCoords";
 import { tx, txList, txMark } from "../i18n/tx";
-import { displayFormationNameIn, displayProjectTitle } from "../text/displayNames";
+import { displayFormationNameIn } from "../text/displayNames";
 
 /** 手动改过的队形之后对调时不会被自动重算（只标待确认），所以进编辑之前提醒一次。 */
 const SWAP_BEFORE_EDIT = txMark("如果后面一整段编号串了，建议先用「对调」或「补点名」改好再手动编辑。手动改过的队形之后不会被自动重算，编号一变会标成待确认。");
@@ -257,17 +258,7 @@ export default function GuidedProjectEditor() {
   });
   const repairNaming = analysis.anchorNaming?.repair ? analysis.anchorNaming : null;
 
-  // 作品名：点标题就地改，回车或点别处保存；空名字不保存。
-  const [titleDraft, setTitleDraft] = useState<string | null>(null);
-  const titleDraftRef = useRef(titleDraft);
-  titleDraftRef.current = titleDraft;
-  const saveTitle = () => {
-    const draft = titleDraftRef.current;
-    if (draft === null) return;
-    titleDraftRef.current = null;
-    setTitleDraft(null);
-    choreoDispatch({ type: "RENAME_PROJECT", payload: draft });
-  };
+  const titleEdit = useProjectTitleEdit();
 
   /**
    * direct：首页点「手工创建 / 示例」直接进编辑页，这一页只是路过、用户没见过。那时编辑页的返回键回作品库
@@ -684,17 +675,7 @@ export default function GuidedProjectEditor() {
           style={styles.headerIcon} onPress={goBack}>
           <Feather name="chevron-left" size={22} color={STUDIO_COLORS.accent} />
         </Pressable>
-        {titleDraft === null ? (
-          <Pressable accessibilityRole="button" accessibilityLabel={tx("修改作品名称")} accessibilityHint={choreo.choreography.title}
-            style={styles.titleButton} onPress={() => setTitleDraft(choreo.choreography.title)}>
-            <Text numberOfLines={1} style={styles.projectTitleText}>{displayProjectTitle(choreo.choreography.title)}</Text>
-            <Feather name="edit-2" size={13} color={STUDIO_COLORS.muted} />
-          </Pressable>
-        ) : (
-          <TextInput accessibilityLabel={tx("作品名称")} style={styles.titleInput} value={titleDraft} maxLength={40}
-            autoFocus selectTextOnFocus returnKeyType="done" placeholder={tx("作品名称")} placeholderTextColor={STUDIO_COLORS.muted}
-            onChangeText={setTitleDraft} onSubmitEditing={saveTitle} onBlur={saveTitle} />
-        )}
+        <ProjectTitle edit={titleEdit} />
         <ProjectOverflowMenu actions={projectActions} />
       </View>
 
@@ -908,18 +889,5 @@ const styles = StyleSheet.create({
     height: 44,
     alignItems: "center",
     justifyContent: "center",
-  },
-  titleButton: { flex: 1, minHeight: 44, flexDirection: "row", alignItems: "center", gap: 6 },
-  projectTitleText: { flexShrink: 1, color: STUDIO_COLORS.text, fontSize: 17, fontWeight: "800" },
-  titleInput: {
-    flex: 1,
-    minHeight: 44,
-    paddingHorizontal: STUDIO_SPACE.sm,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: STUDIO_COLORS.accent,
-    color: STUDIO_COLORS.text,
-    fontSize: 17,
-    fontWeight: "800",
   },
 });

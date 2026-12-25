@@ -9,6 +9,8 @@ import {
 const STORAGE_KEY = "choreostage.view.mirror.v1";
 
 let writeQueue: Promise<void> = Promise.resolve();
+/** 同时挂着的几页看的是同一个开关：一处改了，别处马上跟着变。 */
+const watchers = new Set<(projectId: string, mirrored: boolean) => void>();
 
 async function saveProjectMirrored(projectId: string, mirrored: boolean): Promise<void> {
   const raw = await AsyncStorage.getItem(STORAGE_KEY);
@@ -29,11 +31,14 @@ export function useMirrorView(projectId: string): [boolean, (mirrored: boolean) 
     AsyncStorage.getItem(STORAGE_KEY)
       .then((raw) => { if (active) setMirrored(isProjectMirrored(parseMirrorPreferences(raw), projectId)); })
       .catch(() => {});
-    return () => { active = false; };
+    const follow = (changed: string, next: boolean) => { if (changed === projectId) setMirrored(next); };
+    watchers.add(follow);
+    return () => { active = false; watchers.delete(follow); };
   }, [projectId]);
 
   const update = useCallback((next: boolean) => {
     setMirrored(next);
+    watchers.forEach((follow) => follow(projectId, next));
     writeQueue = writeQueue
       .then(() => saveProjectMirrored(projectId, next))
       .catch(() => {});

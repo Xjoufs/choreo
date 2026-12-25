@@ -64,6 +64,36 @@ export function takeReviewOrigin(): ScoreTab | null {
 }
 
 /**
+ * 改队形页和「跟视频看」之间来回时带的两句话（盲审第七轮 4.3：手工作品摆完队形，没有地方看大家怎么走）。
+ * 两页都读写「选中的队形」，改队形页同时只能挂着一个：从改队形页点「播放队形」过去的，在那边点「改这个队形」是退回来换队形，
+ * 不再叠一页；从那边进改队形页的，点「播放队形」是退回去播。
+ * - 播放：从哪一刻播起。编排谱回到前台时取走。
+ * - 改哪个队形：改队形页回到前台时取走。
+ */
+let playFrom: number | null = null;
+let editTarget: string | null = null;
+
+export function setPendingPlayFrom(time: number | null): void {
+  playFrom = time;
+}
+
+export function takePendingPlayFrom(): number | null {
+  const value = playFrom;
+  playFrom = null;
+  return value;
+}
+
+export function setPendingEditTarget(formationId: string | null): void {
+  editTarget = formationId;
+}
+
+export function takePendingEditTarget(): string | null {
+  const value = editTarget;
+  editTarget = null;
+  return value;
+}
+
+/**
  * 向导页自己的「返回作品库」（要不要放弃识别、存盘、收尾都在里面）。
  * 编排谱是自动打开的（从作品库打开已有队形的作品、第一次识别完）时，它的返回键直接回作品库（主人 2026-12-05 定），
  * 走的就是压在下面的向导页登记的这一个，不另写一套存盘。首页直接进的编辑页也走这一个（2026-12-25）。

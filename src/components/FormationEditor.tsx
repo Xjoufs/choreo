@@ -8,6 +8,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  type ScrollViewInstance,
   StyleSheet,
   Text,
   TextInput,
@@ -124,6 +125,8 @@ interface FormationEditorProps {
    * 有的时候这一行不能被盖，舞台也不能被盖：外层据此把提示条挪到自己的标题栏里。
    */
   onStageRowBusy?: (busy: boolean) => void;
+  /** 舞台上方那一行平时写操作提示；有更要紧的一句时由外层给。 */
+  idleHint?: string;
   /**
    * 浮在舞台上方那一行上的提示条（外层给内容）；那一行有按钮时这里不画（见 onStageRowBusy）。
    * 来历：放在舞台这一块里、「N 人已选」那一行下面：
@@ -160,6 +163,7 @@ export default function FormationEditor({
   transitionScope,
   onNotice,
   onStageRowBusy,
+  idleHint,
   stageNotices,
 }: FormationEditorProps) {
   const stageRef = useRef<ViewInstance | HTMLDivElement | null>(null);
@@ -210,6 +214,7 @@ export default function FormationEditor({
   const [tool, setTool] = useState<string | null>(null);
   /** 工具面板横向滚到哪了、能看到多宽、内容多宽：右边还有没露出来的就标一下。 */
   const [panelScroll, setPanelScroll] = useState({ x: 0, view: 0, content: 0 });
+  const panelScrollRef = useRef<ScrollViewInstance>(null);
   // 换一个工具，面板是重新挂上去的（从头排起、内容宽度重新量）：上一个面板的数不留着。
   useEffect(() => { setPanelScroll(current => current.x === 0 && current.content === 0 ? current : { x: 0, view: current.view, content: 0 }); }, [tool]);
   /**
@@ -1050,8 +1055,8 @@ export default function FormationEditor({
           提示以前单独占舞台下面一行（24 点），手机上舞台因此更小。 */}
       <View testID="formation-selection-row" style={workspaceStyles.selectionRow}>
         {!adding && flash ? <Text accessibilityLiveRegion="polite" numberOfLines={2} style={[workspaceStyles.hint, workspaceStyles.hintFlash]}>{flash}</Text>
-          : !adding && !selection.length && !selectionBox && !hoverLabel ? <Text numberOfLines={2} style={[workspaceStyles.hint, windowWidth >= 700 && workspaceStyles.hintWide]}>
-            {dancers.length ? tx("点选 · 拖动 · 长按空白框选 · 双指缩放和平移") : tx("点「点舞台加人」，再点舞台上要站的位置")}</Text>
+          : !adding && !selection.length && !selectionBox && !hoverLabel ? <Text numberOfLines={2} style={[workspaceStyles.hint, windowWidth >= 700 && workspaceStyles.hintWide, Boolean(idleHint) && workspaceStyles.hintNote]}>
+            {idleHint ? idleHint : dancers.length ? tx("点选 · 拖动 · 长按空白框选 · 双指缩放和平移") : tx("点「点舞台加人」，再点舞台上要站的位置")}</Text>
           : selection.length && !adding ? <View style={workspaceStyles.selectionBar}>
             {/* 左边是选了几个人，右边是能做的事。右边三个按钮的位置不随人数变：选了两个人时「交换位置」加在它们左边，
                 不占铅笔的位置（盲审第四轮 2.5：手指回到铅笔原来的地方，点到的是「交换位置」）。 */}
@@ -1155,7 +1160,7 @@ export default function FormationEditor({
       {formationStrip}
       {toolRail ? null : toolbar}
       {tool && <FadeInView key={activeTool ?? tool} offset={-10} testID="formation-tool-panel" style={workspaceStyles.toolPanel}>
-        <ScrollView horizontal contentContainerStyle={workspaceStyles.toolsContent} keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false}
+        <ScrollView ref={panelScrollRef} horizontal contentContainerStyle={workspaceStyles.toolsContent} keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false}
           onLayout={e => { const view = e.nativeEvent.layout.width; setPanelScroll(current => current.view === view ? current : { ...current, view }); }}
           onContentSizeChange={content => setPanelScroll(current => current.content === content ? current : { ...current, content })}
           onScroll={e => { const x = e.nativeEvent.contentOffset.x; setPanelScroll(current => Math.abs(current.x - x) < 4 ? current : { ...current, x }); }} scrollEventThrottle={48}>
@@ -1207,10 +1212,12 @@ export default function FormationEditor({
         </>}
         {tool === "colors" && DANCER_COLOR_PALETTE.map(color => <Pressable key={color} accessibilityRole="button" accessibilityLabel={tx("设置选中颜色 {0}", color)} onPress={() => { setDancerColors(selection.map(d => d.id), color); usedSelectionRef.current = selection.map(d => d.id); }} style={workspaceStyles.panelClose}><View style={[styles.colorSwatch, { backgroundColor: color }]} /></Pressable>)}
         </ScrollView>
-        {/* 右边还有内容没露出来：盖一条带箭头的边，不让最后一个按钮半截停在面板边上像是坏了（盲审第四轮 1.15 / 3.13）。 */}
-        {panelScroll.content - panelScroll.view - panelScroll.x > 12 && <View testID="formation-tool-panel-more" pointerEvents="none" style={workspaceStyles.panelMore}>
+        {/* 右边还有内容没露出来：盖一条带箭头的边，不让最后一个按钮半截停在面板边上像是坏了（盲审第四轮 1.15 / 3.13）。
+            箭头本身就能点，点了往后翻。以前它只是画上去的，点它点到的是压在下面的「向上微调」，人一次往后挪 0.5（盲审第七轮 3.7）。 */}
+        {panelScroll.content - panelScroll.view - panelScroll.x > 12 && <Pressable testID="formation-tool-panel-more" accessibilityRole="button" accessibilityLabel={tx("看后面的工具")}
+          onPress={() => panelScrollRef.current?.scrollTo?.({ x: Math.min(panelScroll.x + panelScroll.view * 0.7, panelScroll.content - panelScroll.view), animated: true })} style={workspaceStyles.panelMore}>
           <Feather name="chevron-right" size={18} color={STUDIO_COLORS.text} />
-        </View>}
+        </Pressable>}
       </FadeInView>}
       {/* 换摆法条顶替队形条和工具栏那一块，不再插进排版里：以前它一出现，舞台当场缩小三分之一、所有圆点换位置，
           正要看「加进来以后站哪」的时候分不清是队形变了还是画面缩了（2026-12-24 盲审第二轮，3 位都报了）。 */}
@@ -1712,7 +1719,7 @@ const workspaceStyles = StyleSheet.create({
   mainActionShare: { flex: 1, minWidth: 52 },
   toolPanel: { position: "absolute", top: 0, left: 0, right: 0, height: 60, zIndex: 10, backgroundColor: STUDIO_COLORS.raised, borderRadius: 18, borderWidth: 1, borderColor: STUDIO_COLORS.hairline, elevation: 8, shadowColor: "#000", shadowOpacity: 0.4, shadowRadius: 18, shadowOffset: { width: 0, height: 8 } },
   panelClose: { minWidth: 44, minHeight: 44, alignSelf: "center", alignItems: "center", justifyContent: "center" },
-  panelMore: { position: "absolute", top: 0, right: 0, bottom: 0, width: 28, alignItems: "center", justifyContent: "center", backgroundColor: STUDIO_COLORS.raised,
+  panelMore: { position: "absolute", top: 0, right: 0, bottom: 0, width: 44, alignItems: "center", justifyContent: "center", backgroundColor: STUDIO_COLORS.raised,
     borderTopRightRadius: 17, borderBottomRightRadius: 17, borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: STUDIO_COLORS.hairline },
   panelDivider: { width: StyleSheet.hairlineWidth, alignSelf: "stretch", marginVertical: 8, marginHorizontal: 4, backgroundColor: STUDIO_COLORS.hairline },
   panelNote: { color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 18, alignSelf: "center", paddingHorizontal: 8 },
@@ -1725,6 +1732,7 @@ const workspaceStyles = StyleSheet.create({
   coordinates: { width: 105, alignSelf: "center", textAlign: "center", color: STUDIO_COLORS.text, fontSize: 12 },
   done: { height: 36, justifyContent: "center", borderRadius: 18, paddingHorizontal: 18, backgroundColor: STUDIO_COLORS.accentFill },
   hintWide: { fontSize: 14, lineHeight: 20 },
+  hintNote: { color: STUDIO_COLORS.text, fontWeight: "700" },
   hintFlash: { color: STUDIO_COLORS.warning, fontWeight: "700" },
   doneText: { color: STUDIO_COLORS.onAccent, fontSize: 14, fontWeight: "700" },
   nameInput: { minHeight: 44, width: 180, padding: 10, color: STUDIO_COLORS.text, backgroundColor: WORKSPACE_CONTROL, borderRadius: 10, fontSize: 16 },

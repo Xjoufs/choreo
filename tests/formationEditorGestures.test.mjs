@@ -1324,6 +1324,23 @@ test("a tool panel wider than the screen shows an arrow at its right edge until 
   assert.equal(more(), true, "and a new panel starts from the left, whatever the last one was scrolled to");
 });
 
+// 盲审第七轮 3.7：箭头只是画上去的，点它点到的是压在下面的「向上微调 0.5」，人一次往后挪一点，面板不动。
+test("the arrow at the edge of a tool panel turns the page itself, instead of letting the tap through to the button under it", () => {
+  const h = harness({ workspace: true, dancers: SIX });
+  const scroller = () => h.nodes(toolPanel(h)).find((n) => n.type === "ScrollView");
+  press(h, "位置");
+  scroller().props.onLayout({ nativeEvent: { layout: { width: 377 } } }); h.render();
+  scroller().props.onContentSizeChange(480, 60); h.render();
+  const moves = [];
+  h.stage.scrollTo = (target) => moves.push(target);
+  const arrow = h.nodes().find((n) => n.props.testID === "formation-tool-panel-more");
+  assert.equal(arrow.type, "Pressable");
+  assert.notEqual(arrow.props.pointerEvents, "none");
+  assert.ok(flat(arrow.props.style).width >= 44);
+  arrow.props.onPress();
+  assert.deepEqual(moves, [{ x: 103, animated: true }], "to the end of the panel, not past it");
+});
+
 test("row / column / circle come before the sentence about them, so they are on screen even when they cannot be tapped yet", () => {
   const h = harness({ workspace: true, dancers: SIX });
   press(h, "队形");
