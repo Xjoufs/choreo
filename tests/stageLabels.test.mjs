@@ -109,7 +109,7 @@ test("the help sheet of the watch tab explains the orange dashed ring while some
 test("the help sheet says there is more below until it is scrolled to the end", () => {
   const h = harness(undefined, { platform: "ios", stubs: { "react-native-svg": SVG } });
   const StageHelpSheet = h.load("src/components/StageHelpSheet.tsx").default;
-  const draw = () => h.render(StageHelpSheet, { visible: true, onClose() {}, page: "sync", timeline: [], mirrored: false, tidied: true, realPaths: false, fullPaths: false, focused: false });
+  const draw = (visible = true) => h.render(StageHelpSheet, { visible, onClose() {}, page: "sync", timeline: [], mirrored: false, tidied: true, realPaths: false, fullPaths: false, focused: false });
   const more = () => find(draw(), (n) => n.props?.testID === "stage-help-more");
   const list = () => find(draw(), (n) => n.type === "ScrollView").props;
   assert.equal(more(), null, "not measured yet");
@@ -118,6 +118,10 @@ test("the help sheet says there is more below until it is scrolled to the end", 
   assert.match(text(more()), /往下滑还有/);
   list().onScroll({ nativeEvent: { contentOffset: { y: 288 } } });
   assert.equal(more(), null, "at the end");
+  draw(false); draw(true);
+  list().onLayout({ nativeEvent: { layout: { height: 300 } } });
+  list().onContentSizeChange(300, 436);
+  assert.match(text(more()), /往下滑还有/, "opened again: back at the top");
   list().onScroll({ nativeEvent: { contentOffset: { y: 0 } } });
   list().onContentSizeChange(300, 280);
   assert.equal(more(), null, "everything fits");

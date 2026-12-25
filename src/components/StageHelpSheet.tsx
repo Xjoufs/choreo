@@ -4,7 +4,7 @@
  * 以前是一整段小灰字，盖住它要解释的舞台，在一览里又几乎看不出有变化）。
  */
 import { Feather } from "@expo/vector-icons";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import Svg, { Circle, G, Line, Rect, Text as SvgText } from "react-native-svg";
 
@@ -133,6 +133,8 @@ export default function StageHelpSheet({ visible, onClose, ...props }: StageHelp
   // 小手机上正好露出整五条、下面就是「知道了」，看着像只有五条（盲审第九轮合并后复查）：没滑到底时，底边写一句下面还有。
   const box = useRef({ view: 0, content: 0, y: 0 });
   const [more, setMore] = useState(false);
+  // 关上就从头量起：再打开时又在最上面，不能还当它滑到了底。
+  useEffect(() => { if (!visible) { box.current = { view: 0, content: 0, y: 0 }; setMore(false); } }, [visible]);
   const measured = (part: Partial<typeof box.current>) => {
     Object.assign(box.current, part);
     const { view, content, y } = box.current;
@@ -168,7 +170,7 @@ export default function StageHelpSheet({ visible, onClose, ...props }: StageHelp
 
 const styles = StyleSheet.create({
   list: { gap: STUDIO_SPACE.sm, paddingBottom: STUDIO_SPACE.xs },
-  more: { position: "absolute", left: 0, right: 0, bottom: 0, height: 28, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, backgroundColor: STUDIO_COLORS.raised },
+  more: { position: "absolute", left: 0, right: 0, bottom: 0, height: 28, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, backgroundColor: STUDIO_COLORS.surface },
   moreText: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption },
   row: { flexDirection: "row", alignItems: "center", gap: STUDIO_SPACE.sm },
   sample: { width: 40, height: 28 },
