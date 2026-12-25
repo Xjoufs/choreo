@@ -132,7 +132,7 @@ export const EN: Record<string, string> = {
   "其他人回到去掉之前的站位": "everyone else is back where they stood before the removal",
   "其他人没动": "nobody else was moved",
   "已加 {0}，站在刚才去掉的人的位置，{1}。": "Added {0} in the spot of the dancer you removed; {1}.",
-  "已给 {0} 个队形加上 {1}，站在刚才去掉的人的位置，{2}，可撤销。": "Added {1} to {0} formations, in the spot of the dancer you removed; {2}. You can undo this.",
+  "已给 {0} 个队形加上 {1}，站在刚才去掉的人的位置，{2}，可撤销。": "Added {1} to {0} {0|formation|formations}, in the spot of the dancer you removed; {2}. You can undo this.",
   "重新排匀": "Even out",
   "仅此队形": "This formation only",
   "从此往后都加": "Add from here on",
