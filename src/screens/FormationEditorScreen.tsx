@@ -316,10 +316,6 @@ export default function FormationEditorScreen() {
         : tx("视频现在停在 {0}，这个时刻已经有队形“{1}”了。请把视频拖到要补队形的时刻，再点“添加”。", clockLabel(plan.time), taken));
       return;
     }
-    if (plan.kind === "at-end") {
-      refuseAdd(tx("末尾已到视频终点，请先调早末尾队形的时间，再添加新时间点。"));
-      return;
-    }
     dispatch({ type: plan.placement === "insert" ? "INSERT_FORMATION" : "ADD_FORMATION", payload: plan.formation });
     if (plan.placement === "insert") {
       setTimeError("");
@@ -333,12 +329,11 @@ export default function FormationEditorScreen() {
   const rangeProblem = (start: number | null, end: number | null): { text: string; field: "start" | "end" } | null => {
     if (start === null || !Number.isFinite(start) || start < 0) return { field: "start", text: tx("没看懂开始时间。可以填 2:14（分:秒），也可以填 134.5（秒）。") };
     if (end === null || !Number.isFinite(end) || end < 0) return { field: "end", text: tx("没看懂结束时间。可以填 2:14（分:秒），也可以填 134.5（秒）。") };
-    const found = formationRangeProblem(timeline, currentFormation.formationId, start, end, videoDuration);
+    const found = formationRangeProblem(timeline, currentFormation.formationId, start, end);
     if (!found) return null;
     if (found.kind === "too-short") return { field: "end", text: tx("结束（{0}）要比开始（{1}）晚。", clockLabel(end), clockLabel(start)) };
     if (found.kind === "before-previous") return { field: "start", text: tx("最早只能从 {0} 开始：前一个队形站到那时。", clockLabel(found.limit)) };
     if (found.kind === "after-next") return { field: "end", text: tx("最晚只能到 {0}：下一个队形从那时开始。", clockLabel(found.limit)) };
-    if (found.kind === "past-video") return { field: "end", text: tx("超出了视频长度（{0}）。", clockLabel(found.limit)) };
     return { field: "start", text: tx("没看懂这个时间。可以填 2:14（分:秒），也可以填 134.5（秒）。") };
   };
   /**
@@ -354,17 +349,18 @@ export default function FormationEditorScreen() {
     const typedEnd = typedTime(endInput, range.end);
     const start = take?.field === "start" ? take.time : take ? typedStart ?? range.start : typedStart;
     let end = take?.field === "end" ? take.time : take ? typedEnd ?? range.end : typedEnd;
-    // 只改了开始，而且改到了原来的结束之后：这是把这一段整个往后挪，结束跟着走（长度不变，不越过下一个队形和视频末尾）。
+    // 只改了开始，而且改到了原来的结束之后：这是把这一段整个往后挪，结束跟着走（长度不变，不越过下一个队形）。
+    // 视频多长不管：队形可以排到视频结束之后（主人 2026-12-25，盲审第六轮 2.1）。
     // 不然刚加的手工队形（0:24–0:25）想挪到 0:30，得先被拦一次、再去改结束。结束框自己动过就不替人挪。
     const endTouched = take?.field === "end" || endInput.trim() !== clockLabel(range.end);
     if (!endTouched && start !== null && Number.isFinite(start) && start >= 0 &&
-      formationRangeProblem(timeline, currentFormation.formationId, start, range.end, null)?.kind === "too-short") {
+      formationRangeProblem(timeline, currentFormation.formationId, start, range.end)?.kind === "too-short") {
       const next = timeline[timeline.findIndex(item => item.formationId === currentFormation.formationId) + 1];
-      const ceiling = Math.min(next ? next.start : Infinity, videoDuration && videoDuration > 0 ? videoDuration : Infinity);
+      const ceiling = next ? next.start : Infinity;
       const moved = start + (range.end - range.start);
       const capped = Math.min(moved, ceiling);
-      // 挪过去以后连最短的一段都放不下：照没封顶的算，下面会说清是撞上了下一个队形还是视频末尾。
-      end = formationRangeProblem(timeline, currentFormation.formationId, start, capped, null) ? moved : capped;
+      // 挪过去以后连最短的一段都放不下：照没封顶的算，下面会说清是撞上了下一个队形。
+      end = formationRangeProblem(timeline, currentFormation.formationId, start, capped) ? moved : capped;
     }
     const found = rangeProblem(start, end);
     if (found || start === null || end === null) {

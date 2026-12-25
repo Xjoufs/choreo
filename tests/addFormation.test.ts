@@ -28,10 +28,12 @@ test("a project without a video appends after the last formation instead of aski
   assert.equal(plan.formation.isManuallyEdited, true);
 });
 
-test("a mock video address counts as no video, and a known length caps where the new formation lands", () => {
+// 主人 2026-12-25：队形可以排到视频结束之后。以前知道视频多长就把新队形挤在末尾之前，挤不下就说「末尾已到视频终点」。
+test("a mock video address counts as no video, and a known length no longer caps where the new formation lands", () => {
   const plan = planAddedFormation({ formations: [formation("a", 9)], ranges: spans([formation("a", 9)]), videoUri: "mock://demo", videoTime: 3, videoDuration: 10, formationId: "new" });
-  assert.equal(plan.kind === "add" && plan.formation.videoTime, 9.5, "halfway to the end when four seconds do not fit");
-  assert.deepEqual(planAddedFormation({ formations: [formation("a", 10)], ranges: spans([formation("a", 10)]), videoTime: 0, videoDuration: 10, formationId: "new" }), { kind: "at-end" });
+  assert.equal(plan.kind === "add" && plan.formation.videoTime, 13, "four seconds after the last one, past the 10-second length");
+  const atEnd = planAddedFormation({ formations: [formation("a", 10)], ranges: spans([formation("a", 10)]), videoTime: 0, videoDuration: 10, formationId: "new" });
+  assert.equal(atEnd.kind === "add" && atEnd.formation.videoTime, 14);
 });
 
 test("with a video the new formation goes to the moment the video shows, named after that moment", () => {
@@ -50,15 +52,44 @@ test("with a video the new formation goes to the moment the video shows, named a
   assert.deepEqual(fromCurrent.kind === "add" && fromCurrent.formation.dancers, formations[0].dancers, "the editor copies the formation being edited");
 });
 
-test("with a video, a moment that already has a formation or lies outside the video is refused with the reason", () => {
+test("with a video, a moment that already has a formation is refused with the reason; a moment after the video is fine", () => {
   const formations = [formation("a", 5)];
   const base = { formations, ranges: spans(formations), videoUri: "file:///v.mov", videoDuration: 30, formationId: "new" };
   const clash = planAddedFormation({ ...base, videoTime: 5 + FORMATION_MIN_GAP - 0.01 });
   assert.equal(clash.kind, "clash");
   assert.equal(clash.kind === "clash" && clash.clash, formations[0]);
   assert.equal(planAddedFormation({ ...base, videoTime: 5 + FORMATION_MIN_GAP }).kind, "add");
-  assert.deepEqual(planAddedFormation({ ...base, videoTime: 31 }), { kind: "out-of-range" });
+  const after = planAddedFormation({ ...base, videoTime: 31 });
+  assert.equal(after.kind === "add" && after.formation.videoTime, 31, "the timeline may run past the 30-second video");
+  assert.equal(after.kind === "add" && after.formation.name, "新队形 0:31");
   assert.deepEqual(planAddedFormation({ ...base, videoTime: Number.NaN }), { kind: "out-of-range" });
+  assert.deepEqual(planAddedFormation({ ...base, videoTime: -1 }), { kind: "out-of-range" });
+});
+
+// 主人 2026-12-25（盲审第六轮 2.1）：视频放完后还能接着加队形。以前停在视频末尾、末尾又正好有队形时只会被拦：
+// 「这一刻是它的…先把它的结束时间改早」，视频比舞短的时候后面的队形加不进去。
+test("at the end of the video, a taken moment no longer refuses: the new formation goes after the last one, past the video", () => {
+  // 末尾队形从 44 秒站到视频结束（48 秒）。
+  const last: Formation = { ...formation("z", 46), startTime: 44, endTime: 48 };
+  const formations = [formation("a", 5), last];
+  const base = { formations, ranges: spans(formations), videoUri: "file:///v.mov", videoDuration: 48, formationId: "new" };
+  for (const videoTime of [48, 47.85]) {
+    const plan = planAddedFormation({ ...base, videoTime });
+    assert.equal(plan.kind === "add" && plan.placement, "insert");
+    assert.equal(plan.kind === "add" && plan.formation.videoTime, 50, "two seconds of walking after the last one ends");
+    assert.equal(plan.kind === "add" && plan.formation.name, "新队形 0:50");
+  }
+  // 还没到末尾：照旧说清这一刻是谁的。
+  const inside = planAddedFormation({ ...base, videoTime: 45 });
+  assert.equal(inside.kind === "clash" && inside.clash, last);
+  // 接着再加：每次都接在最后一个后面。
+  const more = [...formations, formation("y", 50)];
+  const next = planAddedFormation({ ...base, formations: more, ranges: spans(more), videoTime: 48 });
+  assert.equal(next.kind === "add" && next.formation.videoTime, 54);
+  // 末尾这一刻离一个没定起止的队形太近，也一样接到后面。
+  const near = [formation("a", 5), formation("b", 47.8)];
+  const beside = planAddedFormation({ ...base, formations: near, ranges: spans(near), videoTime: 48 });
+  assert.equal(beside.kind === "add" && beside.formation.videoTime, 51.8);
 });
 
 test("a video played to its very end still takes a formation there", () => {
@@ -67,12 +98,9 @@ test("a video played to its very end still takes a formation there", () => {
     for (const formations of [[], [formation("a", 5)]]) {
       const plan = planAddedFormation({ formations, ranges: spans(formations), videoUri: "file:///v.mov", videoTime: duration, videoDuration: duration, formationId: "new" });
       assert.equal(plan.kind, "add", `duration ${duration}`);
-      assert.ok(plan.kind === "add" && plan.formation.videoTime <= duration, "never later than the video, or the reducer refuses it");
-      assert.ok(plan.kind === "add" && duration - plan.formation.videoTime < 0.01);
+      assert.ok(plan.kind === "add" && Math.abs(duration - plan.formation.videoTime) < 0.01);
     }
   }
-  assert.deepEqual(planAddedFormation({ formations: [], ranges: [], videoUri: "file:///v.mov", videoTime: 183.468, videoDuration: 183.467, formationId: "new" }),
-    { kind: "out-of-range" });
 });
 
 test("the first formation of an empty project is 队形 1 with nobody on stage", () => {
@@ -101,9 +129,10 @@ test("without a video the new formation starts after the last one has ended, and
   const loose = [formation("a", 0), formation("b", 4)];
   const kept = planAddedFormation({ formations: loose, ranges: spans(loose), videoUri: null, videoTime: 0, formationId: "c" });
   assert.equal(kept.kind === "add" && kept.formation.videoTime, 8);
-  // 末尾队形的结束已经顶到给定的长度：加不了。
+  // 末尾队形的结束已经顶到给定的长度：照样接在后面（主人 2026-12-25：可以排到视频结束之后）。
   const full: Formation = { ...formation("a", 2), startTime: 2, endTime: 10 };
-  assert.deepEqual(planAddedFormation({ formations: [full], ranges: spans([full]), videoTime: 0, videoDuration: 10, formationId: "b" }), { kind: "at-end" });
+  const past = planAddedFormation({ formations: [full], ranges: spans([full]), videoTime: 0, videoDuration: 10, formationId: "b" });
+  assert.equal(past.kind === "add" && past.formation.videoTime, 12);
 });
 
 // 有视频时是同一件事：视频停在队形 7 的站定段里（42.2–47.9）点「添加」，以前照加，队形 7 被改短成 42.2–46.3。
@@ -111,9 +140,15 @@ test("with a video, a moment inside another formation's time is already taken; a
   const formations = [formation("a", 4.1), formation("b", 44.8)];
   const holds = [{ linkedFormationId: "a", startTime: 0, endTime: 5.2 }, { linkedFormationId: "b", startTime: 42.2, endTime: 47.9 }];
   const base = { formations, ranges: spans(formations, holds), videoUri: "file:///v.mov", videoDuration: 48, formationId: "new" };
-  const inside = planAddedFormation({ ...base, videoTime: 47.87 });
+  const inside = planAddedFormation({ ...base, videoTime: 45.5 });
   assert.equal(inside.kind, "clash");
   assert.deepEqual(inside.kind === "clash" && [inside.clash.formationId, inside.within], ["b", { start: 42.2, end: 47.9 }]);
+  // 视频拖到最后（播放器停在 47.87）是另一回事：视频放完了，新队形接在队形 7 后面、排到视频之后（主人 2026-12-25）。队形 7 不动。
+  const atEnd = planAddedFormation({ ...base, videoTime: 47.87 });
+  assert.equal(atEnd.kind === "add" && atEnd.formation.videoTime, 49.9);
+  if (atEnd.kind !== "add") return;
+  assert.deepEqual(spans([...formations, atEnd.formation], holds).map((span) => [span.formationId, span.start, span.end]),
+    [["a", 0, 5.2], ["b", 42.2, 47.9], ["new", 49.9, 50.9]]);
   assert.equal(planAddedFormation({ ...base, videoTime: 2 }).kind, "clash", "anywhere in the hold, not only near its moment");
   const between = planAddedFormation({ ...base, videoTime: 20 });
   assert.equal(between.kind, "add");

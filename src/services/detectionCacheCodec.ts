@@ -22,9 +22,12 @@ export function hash(text: string): string {
   return h.toString(36);
 }
 
-/** 按视频文件认（项目里的视频路径不变就是同一段）；不带内存里的版本号，重开项目也认得（审查 41-2）。 */
-export function detectionCacheKey(uri: string): string {
-  return uri;
+/**
+ * 按视频文件认；不带内存里的版本号，重开项目也认得（审查 41-2）。作品里的视频有相对路径（mediaPath）就按它认：
+ * 应用升级后完整路径会变，相对路径不变（和重开作品找视频是同一个道理）；没有相对路径的才按完整路径。
+ */
+export function detectionCacheKey(video: { uri: string; mediaPath?: string }): string {
+  return video.mediaPath ?? video.uri;
 }
 
 /** 编码成可存的形状（纯函数，测试用）。 */

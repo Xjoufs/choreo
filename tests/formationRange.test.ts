@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  buildFormationTimeline, formationRangeProblem, legendTrackKinds, ownRangeOf, snapTimeToBlock, stageAtTime, timelineSegments,
+  buildFormationTimeline, formationRangeProblem, legendTrackKinds, ownRangeOf, snapTimeToBlock, stageAtTime, timelineDuration, timelineSegments,
 } from "../src/cv/formationTimeline";
 import { describeMoment } from "../src/text/stageMomentText";
 import { importProjectJSON } from "../src/services/projectStorage";
@@ -84,20 +84,18 @@ test("改起止时间可以撤销", () => {
   assert.equal(ownRangeOf(undone.choreography.formations[1]), null);
 });
 
-test("不能伸进前后两个队形，也不能超出视频、不能比 0.1 秒还短；不收的时候什么都不变", () => {
+test("不能伸进前后两个队形、不能比 0.1 秒还短；不收的时候什么都不变", () => {
   const state = recognisedState();
   const timeline = buildFormationTimeline(state.choreography.formations, holds);
-  assert.deepEqual(formationRangeProblem(timeline, "f2", 5, 12, 48), { kind: "before-previous", limit: 5.2 });
-  assert.deepEqual(formationRangeProblem(timeline, "f2", 7, 14, 48), { kind: "after-next", limit: 13.8 });
-  assert.deepEqual(formationRangeProblem(timeline, "f3", 14, 50, 48), { kind: "past-video", limit: 48 });
-  assert.deepEqual(formationRangeProblem(timeline, "f2", 9, 9, 48), { kind: "too-short" });
-  assert.deepEqual(formationRangeProblem(timeline, "f2", 9, 8, 48), { kind: "too-short" });
-  assert.deepEqual(formationRangeProblem(timeline, "f2", Number.NaN, 8, 48), { kind: "invalid" });
-  assert.deepEqual(formationRangeProblem(timeline, "nobody", 1, 2, 48), { kind: "invalid" });
+  assert.deepEqual(formationRangeProblem(timeline, "f2", 5, 12), { kind: "before-previous", limit: 5.2 });
+  assert.deepEqual(formationRangeProblem(timeline, "f2", 7, 14), { kind: "after-next", limit: 13.8 });
+  assert.deepEqual(formationRangeProblem(timeline, "f2", 9, 9), { kind: "too-short" });
+  assert.deepEqual(formationRangeProblem(timeline, "f2", 9, 8), { kind: "too-short" });
+  assert.deepEqual(formationRangeProblem(timeline, "f2", Number.NaN, 8), { kind: "invalid" });
+  assert.deepEqual(formationRangeProblem(timeline, "nobody", 1, 2), { kind: "invalid" });
   // 正好顶到前后两个队形的边是可以的（中间不留换位时间，由人决定）。
-  assert.equal(formationRangeProblem(timeline, "f2", 5.2, 13.8, 48), null);
+  assert.equal(formationRangeProblem(timeline, "f2", 5.2, 13.8), null);
   for (const [start, end] of [[5, 12], [7, 14], [9, 9], [Number.NaN, 8]] as const) assert.equal(setRange(state, "f2", start, end), state);
-  assert.equal(setRange(state, "f3", 14, 50), state);
   assert.equal(setRange(state, "f2", 6.8, 12.2), state, "和现在的起止一样：不算改动");
 });
 
@@ -138,9 +136,26 @@ test("存下来再打开，起止时间还在；读不成一段的（只有一�
   assert.equal("startTime" in old.formations[0], false, "旧项目原样打开");
 });
 
+// 主人 2026-12-25（盲审第六轮 2.1）：带视频的项目里，队形可以排到视频结束之后，视频放完以后只播队形。
+// 以前结束时间一过视频长度就报「超出了视频长度」，视频比舞短的时候后面的队形排不进去。
+test("队形可以排到视频结束之后：最后一个队形能拉长到视频之外，也能整段排在视频之后", () => {
+  const state = recognisedState();   // 视频 48 秒，最后一个队形 f3 从 13.8 秒开始
+  const longer = setRange(state, "f3", 14, 55);
+  assert.deepEqual(rangesOf(longer)[2], ["f3", 14, 55], "结束时间过了视频末尾，照收");
+  const formations = [...state.choreography.formations, formation("coda", 52)];
+  const later = choreographyReducer(state, { type: "INSERT_FORMATION", payload: formation("coda", 52) });
+  assert.deepEqual(later.choreography.formations.map((item) => item.formationId), ["f1", "f2", "f3", "coda"], "视频之后的时刻也能加队形");
+  // 排在视频之后的队形，推算的站定时长和没有视频时一样（一秒），不被压成一小段。
+  const coda = buildFormationTimeline(formations, holds, 48)[3];
+  assert.deepEqual([coda.start, coda.end], [52, 53]);
+  const moved = setRange(later, "coda", 50, 58);
+  assert.deepEqual(rangesOf(moved)[3], ["coda", 50, 58]);
+  assert.equal(timelineDuration(buildFormationTimeline(moved.choreography.formations, holds, 48), 48), 58, "整条时间轴跟着变长");
+});
+
 // 盲审第六轮 2.7：视频（0:48）拖到最后点「添加」，新队形写成 0:47.87–0:48.87；打开时间框不改直接点「确定」，
 // 报「超出了视频长度（0:48）」。页面自己给出的起止被自己拦了。
-test("最后一个队形推算的结束不超过视频长度；原样确认不算改，不会被拦", () => {
+test("在视频里面开始的最后一个队形，推算的结束不超过视频末尾；原样确认不算改", () => {
   const late = formation("late", 47.2);
   const formations = [F1, F2, F3, late];
   assert.deepEqual(ranges(formations)[3], ["late", 47.2, 48.2], "不知道视频多长：站最短的一秒");
@@ -150,12 +165,13 @@ test("最后一个队形推算的结束不超过视频长度；原样确认不�
   // 离末尾不到最短的一段：仍然成一段（比视频长出一点点），原样确认照样通过。
   const edge = buildFormationTimeline([F1, formation("late", 47.95)], holds, 48);
   assert.ok(edge[1].end > edge[1].start);
-  assert.equal(formationRangeProblem(edge, "late", edge[1].start, edge[1].end, 48), null);
-  // 没传视频长度算出来的那一段（47.2–48.2）原样确认也通过；真把结束改到视频之外才拦。
+  assert.equal(formationRangeProblem(edge, "late", edge[1].start, edge[1].end), null);
+  // 正好在视频末尾开始的队形已经是「视频之后」的了：照常站一秒。
+  assert.deepEqual([block(48, 48).start, block(48, 48).end], [48, 49]);
+  // 没传视频长度算出来的那一段（47.2–48.2）原样确认通过；动了一头，另一头照样要合规矩。
   const loose = buildFormationTimeline(formations, holds);
-  assert.equal(formationRangeProblem(loose, "late", 47.2, 48.2, 48), null);
-  assert.deepEqual(formationRangeProblem(loose, "late", 47.2, 48.5, 48), { kind: "past-video", limit: 48 });
-  assert.deepEqual(formationRangeProblem(loose, "late", 47, 48.2, 48), { kind: "past-video", limit: 48 }, "动了一头，另一头照样要合规矩");
+  assert.equal(formationRangeProblem(loose, "late", 47.2, 48.2), null);
+  assert.deepEqual(formationRangeProblem(loose, "late", 13, 48.2), { kind: "before-previous", limit: loose[2].end });
 });
 
 // 盲审第六轮 2.4：手工项目，队形 2 定成 0:04–0:08、队形 3 定成 0:20–0:30。0:11 时标题写「空档：队形 2 之后，这段没有识别到

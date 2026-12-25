@@ -464,6 +464,8 @@ function buildProjectFile(
           : undefined,
         mediaPath,
         requiresRelink: options.portable || !mediaPath,
+        // 逐帧结果只在这台手机的缓存里，发给别人的文件不带这个记号。
+        ...(videoInfo.scanned && !options.portable ? { scanned: true } : {}),
       };
     })() : state.videoMetadata ? {
       ...state.videoMetadata,
@@ -472,6 +474,7 @@ function buildProjectFile(
         isSafeProjectVideoMediaPath(state.videoMetadata.mediaPath)
         ? state.videoMetadata.mediaPath : undefined,
       requiresRelink: true,
+      ...(options.portable ? { scanned: undefined } : {}),
     } : null,
     calibration: calibration ? {
       calibrated: calibration.calibrated,

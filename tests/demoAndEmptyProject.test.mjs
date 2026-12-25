@@ -266,3 +266,48 @@ test("B3 hasProjectContent excludes pure-empty video-only imports but includes f
   assert.equal(hasProjectContent(withFormation), true);
   h.unmount();
 });
+
+// 主人 2026-12-25（盲审第六轮 4.1、4.2、4.5）：逐帧找人做完就把作品存下来。以前只导入了视频的作品退出时不入库，
+// 等了几分钟的结果跟着没了，回来要重新导入、重新等。
+test("逐帧找完人的作品不算空：退出时存下来，存档带着记号，发给别人的文件不带", async () => {
+  const h = createHarness();
+  const { hasProjectContent } = h.load("src/state/projectDraft.ts");
+  const { useProjectFileActions } = h.load("src/hooks/useProjectFileActions.ts");
+  const storage = h.load("src/services/projectStorage.ts");
+  h.dispatch({
+    type: "RESTORE_PROJECT_DATA",
+    payload: {
+      videoInfo: { uri: "file:///video.mov", mediaPath: "choreostage-media/video-1.mov", duration: 30, format: "mov", selectedAt: 1 },
+      videoStatus: "loaded", calibration: null, formations: [], autoAnalysis: null, analysisPreview: null,
+      formationTransitions: [], selectedFormationId: null,
+    },
+  });
+  const empty = h.state;
+  h.dispatch({ type: "MARK_VIDEO_SCANNED", payload: { uri: "file:///another.mov" } });
+  assert.equal(h.state, empty, "别的视频的记号不算数");
+
+  h.dispatch({ type: "MARK_VIDEO_SCANNED", payload: { uri: "file:///video.mov" } });
+  assert.equal(h.state.videoInfo.scanned, true);
+  assert.equal(hasProjectContent(h.state), true);
+  assert.notEqual(h.state.revision, empty.revision, "算一次改动，自动保存才会动");
+  assert.equal(h.state.sourceRevision, empty.sourceRevision, "不算换了视频：识别手里的逐帧结果不能因此被扔掉");
+  const marked = h.state;
+  h.dispatch({ type: "MARK_VIDEO_SCANNED", payload: { uri: "file:///video.mov" } });
+  assert.equal(h.state, marked, "已经有记号就不再算改动");
+  h.dispatch({ type: "SET_VIDEO_DURATION", payload: { uri: "file:///video.mov", duration: 31 } });
+  assert.equal(h.state.videoInfo.scanned, true, "量出真实时长时记号还在");
+
+  const editor = { currentTime: 0, playbackSpeed: 1, isPlaying: false };
+  assert.equal(storage.stateToProjectFile(h.state, editor).video.scanned, true);
+  assert.equal("scanned" in JSON.parse(storage.exportProjectJSON(h.state, editor)).video, false,
+    "逐帧结果只在这台手机上，发给别人的文件不说「找完人了」");
+
+  assert.equal(await h.render(useProjectFileActions).confirmProjectChange(), true);
+  assert.equal(h.store.size > 0, true, "离开时存下来了");
+  assert.equal([...h.store.values()].some((value) => String(value).includes('"scanned":true')), true);
+
+  // 换了视频：新视频还没找过人
+  h.dispatch({ type: "REPLACE_VIDEO", payload: { uri: "file:///new.mov", duration: 20, format: "mov", selectedAt: 2 } });
+  assert.equal(h.state.videoInfo.scanned, undefined);
+  h.unmount();
+});

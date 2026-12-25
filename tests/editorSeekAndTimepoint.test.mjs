@@ -171,16 +171,20 @@ test("F07 a full video tail reports why adding a new timepoint is unavailable", 
 });
 
 // 队形的时间只有一条改法：SET_FORMATION_RANGE（起止两头）。老的「只改一个时刻」SET_FORMATION_TIME 已删。
-test("F07 reducer rejects invalid, crossing and out-of-media ranges and records one valid undo", () => {
+test("F07 reducer rejects invalid and crossing ranges and records one valid undo; a range after the video is fine", () => {
   const h = harness({ screen: true });
   addSecond(h);
   h.state.videoInfo = { uri: "file:///clip.mp4", duration: 30 };
   const f2 = () => h.state.choreography.formations.find(f => f.formationId === "f2");
-  // 不是数、开始为负、早过前一个队形、超过视频、结束不晚于开始：都不收。
-  for (const [startTime, endTime] of [[Number.NaN, 22], [-1, 22], [0, 22], [24, 31], [24, 24]]) {
+  // 不是数、开始为负、早过前一个队形、结束不晚于开始：都不收。
+  for (const [startTime, endTime] of [[Number.NaN, 22], [-1, 22], [0, 22], [24, 24]]) {
     h.dispatch({ type: "SET_FORMATION_RANGE", payload: { formationId: "f2", startTime, endTime } });
     assert.deepEqual([f2().videoTime, f2().startTime, f2().endTime], [20, undefined, undefined]);
   }
+  // 主人 2026-12-25：队形可以排到视频结束之后（以前结束比视频长度大就不收）。
+  h.dispatch({ type: "SET_FORMATION_RANGE", payload: { formationId: "f2", startTime: 24, endTime: 31 } });
+  assert.deepEqual([f2().startTime, f2().endTime], [24, 31]);
+  h.dispatch({ type: "UNDO_FORMATION_EDIT" });
   // 越过后一个队形的开始：不收。
   h.dispatch({ type: "SET_FORMATION_RANGE", payload: { formationId: "f1", startTime: 25, endTime: 26 } });
   assert.equal(h.state.choreography.formations.find(f => f.formationId === "f1").videoTime, 0);
