@@ -51,6 +51,13 @@
 5. **地面四角和识别用的画面尺寸可能不一致（盲审，只从代码看到）。** 四角按 `videoInfo` 的尺寸存，识别按解码后的尺寸算，`sourceSize` 存了没用。要先在真机上确认会不会出现。
 6. 小的：短视频提示会问两次；「换一个时刻」有时在没有可换的时候也能点（change-anchor-check-mismatch）；第一次点名时画镜子线会借到别的帧（mirror-line-own-frame-first-run）；补点名的第三种失败（correct-3）；保存失败后选「不保存继续」首页红条还在；「在视频此刻添加」复制的队形直接算已确认。
 
+7. **「手动改过」一个标记说了三件事（12-25，界面线第九轮引出）。** 改名字、改起止、挪人都把 `isManuallyEdited` 记成真，后面分不出是哪一种：
+   - 只改过名字或起止的队形，补点名、对调以后也按「站位是人摆的」留着不动，编号不跟着更新，只标「编号改过」（`runCorrections.ts` 的 `mergeRebuiltKeepingEdits`）。
+   - 「存此刻」存下的队形只改了名字，跟视频看时写「这一段你改过，照你改的画」。识别出来的队形没有这个问题：界面线拿识别结果比站位（`viewOptions.ts` 的 `handPlacedFormations`），存下的这种没有可比的。
+   - 加队形时前一个让出过时间，删掉以后时间还了，「改过」还留着。
+
+   做法：标记只说站位；名字和起止各自认得出来（起止看 `ownRangeOf`，名字看是不是自动取的），重建时带过去。不为其中一条单独多存一份站位。会改「手动改过的原样保留」这条规矩管到哪，做之前先说清。
+
 结构上的（都不改行为，做之前先跑 `tests/pipelineSnapshot.test.ts`）：
 
 - **拆 `useAutoFormationAnalysis.ts`（1,800 行上下）。** 四步：认人输入的准备链收成一个对象（identity-session-ssot、identity-inputs-module）；一次识别的流程从 React 状态里分出来（run-controller-split）；点名页的编辑规则独立（naming-prompt-module、naming-readiness-rule）；「现在看的是新结果还是现有作品」只判断一处（review-target-and-corrections）。
