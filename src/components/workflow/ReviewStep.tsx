@@ -224,7 +224,8 @@ export default function ReviewStep({
     [formations, videoDuration],
   );
   const holds = displayedAnalysis?.segments;
-  const timeline = useMemo(() => buildFormationTimeline(formations, holds, videoDuration), [formations, holds, videoDuration]);
+  const removed = displayedAnalysis?.identity?.removedSpans;
+  const timeline = useMemo(() => buildFormationTimeline(formations, holds, videoDuration, removed), [formations, holds, videoDuration, removed]);
   const duration = timelineDuration(timeline, videoDuration);
   const reference = useDancerReference(identityAnalysis, hasPlayableVideo ? state.videoInfo?.uri : null);
   const pendingTransitionCount = transitions.filter((transition) => transition.needsReview).length;

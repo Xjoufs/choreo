@@ -96,7 +96,8 @@ export default function FormationSyncScreen() {
   const showRaw = rawView && hasRaw;
   const formations = useMemo(() => formationsForView(storedFormations, showRaw), [storedFormations, showRaw]);
   const videoDuration = choreo.videoInfo?.duration ?? choreo.videoMetadata?.duration;
-  const sourceTimeline = useMemo(() => buildFormationTimeline(formations, holds, videoDuration), [formations, holds, videoDuration]);
+  const removed = run?.identity?.removedSpans;
+  const sourceTimeline = useMemo(() => buildFormationTimeline(formations, holds, videoDuration, removed), [formations, holds, videoDuration, removed]);
   // 镜像只翻这一处：舞台、换位路径、一览小图都从时间线来，左右就和翻过来的视频一致。
   const timeline = useMemo(() => mirrorTimeline(sourceTimeline, mirrored), [sourceTimeline, mirrored]);
   // 真实走位：从逐帧识别结果现算；手工项目没有逐帧数据，不出「直线走位」开关，照旧直线。
