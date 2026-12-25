@@ -58,7 +58,9 @@ export type { AutoAnalysisStatus } from "../workflow/guidedProjectFlow";
 /** 补点名的结果：done 时 time 是实际点名的时刻（原时刻有人挡住会挪到附近），keptManual 同对调；busy = 上一次还没做完，这一次没理。 */
 export type AddNamingOutcome =
   | { kind: "done"; time: number; moved: boolean; keptManual: number; removedMarks?: number }
-  | { kind: "busy" | "cancelled" | "unavailable" | "limit" | "no-cache" | "no-moment" | "stale" };
+  | { kind: "busy" | "cancelled" | "unavailable" | "limit" | "no-cache" | "no-moment" | "stale"
+    /** 这一刻在视频放完之后（队形可以排到那里），没有画面可点。 */
+    | "video-over" };
 
 export interface AnchorNamingState {
   expectedPeople: number;
@@ -1550,6 +1552,9 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     const clicks = target?.run.identity?.clicks;
     const uri = latestState.current.videoInfo?.uri;
     if (!target || !clicks?.length || !uri) return { kind: "unavailable" };
+    // 停在排到视频之后的队形上：没有画面。不查的话离结尾不到 3 秒会挪回最后几秒去点，再远就说「都有人挡住」（盲审第八轮 2.7）。
+    const videoEnd = latestState.current.videoInfo?.duration ?? 0;
+    if (videoEnd > 0 && time > videoEnd + 0.05) return { kind: "video-over" };
     if (clicks.length >= maxNamingsFor(target.run.expectedPeople)) return { kind: "limit" };
     return correcting(tx("正在准备补点名的画面…"), () => addNamingInner(time, target, clicks, uri));
   }, []);

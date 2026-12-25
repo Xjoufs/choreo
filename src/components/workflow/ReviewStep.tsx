@@ -22,7 +22,8 @@ import { pendingReviewWork } from "../../utils/reviewPending";
 import { WIDE_MAX_WIDTH, screenLayout } from "../../utils/screenLayout";
 import VideoPanel from "../VideoPanel";
 import FormationReviewSequence from "./FormationReviewSequence";
-import IdentityCorrectionBar, { BESIDE_PEOPLE_WIDTH } from "./IdentityCorrectionBar";
+import IdentityCorrectionBar, { BESIDE_PEOPLE_WIDTH, type SaidLine, type SwapHandlers } from "./IdentityCorrectionBar";
+import SwapButtons from "./SwapButtons";
 import ReviewTransport from "./ReviewTransport";
 import { landingAtTime } from "./reviewLanding";
 import { buildReviewSequence, landingAfterRemoval, type ReviewSequenceItem } from "./reviewSequenceModel";
@@ -172,7 +173,7 @@ const HELD_NOTE_REACH_SECONDS = 0.3;
  * 标题下面固定的一行（一直占着这一行的高度，出现和消失都不推动舞台），单独订阅播放位置：
  * 视频不在这个队形的时刻上时说明这一点；否则刚确认过的话留一句「已确认 · 撤销」，留到用户做下一件事为止。
  */
-function PlayheadNote({ timeline, canSnapshot = false, confirmed = null, onUndoConfirm, heldAt = null, shownId }: {
+function PlayheadNote({ timeline, canSnapshot = false, confirmed = null, onUndoConfirm, heldAt = null, shownId, say = null }: {
   timeline: TimelineBlock[];
   canSnapshot?: boolean;
   confirmed?: JustConfirmed | null;
@@ -181,8 +182,31 @@ function PlayheadNote({ timeline, canSnapshot = false, confirmed = null, onUndoC
   heldAt?: number | null;
   /** 页面选中的那个队形（下面画的就是它）。 */
   shownId?: string;
+  /** 用户刚在「几号是谁」里做的事要说的话（手机）：选了一个人、对调完了。说的是手上这件事，排在别的提示前面。 */
+  say?: { text: string; onUndo?: () => void; onExtend?: () => void } | null;
 }) {
   const { state: editor } = useEditor();
+  if (say) {
+    return (
+      <View testID="review-say-note" style={styles.confirmedNote} accessibilityLiveRegion="polite">
+        <Text numberOfLines={1} style={styles.confirmedText}>{say.text}</Text>
+        {say.onUndo ? (
+          <Pressable accessibilityRole="button" accessibilityLabel={tx("撤销上一次对调或补点名")}
+            hitSlop={{ top: 14, bottom: 14, left: 12, right: 12 }}
+            style={({ pressed }) => pressed && styles.pressed} onPress={say.onUndo}>
+            <Text style={styles.confirmedUndo}>{tx("撤销")}</Text>
+          </Pressable>
+        ) : null}
+        {say.onExtend ? (
+          <Pressable accessibilityRole="button" accessibilityLabel={tx("后面也错？一直改到结尾")}
+            hitSlop={{ top: 14, bottom: 14, left: 12, right: 12 }}
+            style={({ pressed }) => [styles.sayExtend, pressed && styles.pressed]} onPress={say.onExtend}>
+            <Text style={styles.confirmedUndo}>{tx("一直改到结尾")}</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    );
+  }
   // 停下以后再点播放、或者拖到别处，这句话就不再说。
   if (heldAt !== null && !editor.isPlaying && Math.abs(editor.currentTime - heldAt) < HELD_NOTE_REACH_SECONDS) {
     return <Text testID="review-held-note" accessibilityLiveRegion="polite" numberOfLines={1} style={styles.playheadNote}>
@@ -266,6 +290,9 @@ export default function ReviewStep({
   const [detailsExpanded, setDetailsExpanded] = useState(false);
   // 「几号是谁」里选中的编号：视频上的编号牌和队形图里的圆点跟着标出来。
   const [pickedIds, setPickedIds] = useState<number[]>([]);
+  /** 手机：对调按钮画在底部固定的一条里，按下去走改错条的这几件事；它说的话也在队形图上面写一遍。 */
+  const swapDock = useRef<SwapHandlers | null>(null);
+  const [said, setSaid] = useState<SaidLine | null>(null);
   /** 从舞台点"?"补点名之后的提示：显示在舞台下面（页面可滚时上方对照条可能已经滚出屏幕）。 */
   const [unknownNote, setUnknownNote] = useState<{ formationId: string; text: string } | null>(null);
   const [area, setArea] = useState({ width: 0, height: 0 });
@@ -718,7 +745,34 @@ export default function ReviewStep({
   // 手工 / 示例作品：这一页的舞台是静止的，看队形怎么换要去编排谱。主按钮就叫「播放队形」，
   // 不再是一个灰着的播放键加「下一个」（盲审三轮：以为手工作品不能播放）。
   const playsFormationsOnly = noVideoProject && Boolean(onOpenSync) && formations.length > 0 && previewAnalysis === null;
-  const actions = (
+  const swapStart = correctableRun ? (time: number, a: number, b: number) => swapRangeAt(correctableRun, time, a, b, timeline).start : undefined;
+  const swapEnd = correctableRun ? (time: number, a: number, b: number) => swapRangeAt(correctableRun, time, a, b, timeline).end : undefined;
+  /**
+   * 手机：对着小图选的人。选好两个，底部固定的一条从「正确」那一排换成两个对调按钮（同高，上面什么都不动）；正在算时写着在算什么。
+   * 以前按钮排在队形图下面，正好在底栏后面，点完两个人看着像没反应（盲审第八轮 1.5）。滚上来也不行：视频会滚走，小图从手指下面跑开。
+   */
+  const picks = besideStage && correctableRun && onSwapDancers ? pickedIds : NOBODY;
+  const swapDockRow = !besideStage ? null : busyText ? (
+    <View style={styles.decision}><View style={styles.dockBusy}>
+      <Text testID="review-dock-busy" numberOfLines={2} accessibilityLiveRegion="polite" style={styles.dockBusyText}>{busyText}</Text>
+    </View></View>
+  ) : picks.length === 2 ? (
+    <View style={styles.decision}>
+      <SwapButtons a={picks[0]} b={picks[1]} startFor={swapStart} endFor={swapEnd}
+        onSwap={(from, end) => swapDock.current?.swap(from, end)}
+        onSwapHere={selectedFormation && onSwapDancersInFormation ? () => {
+          // 按完这一下，同一位置换回「正确」：连点的第二下不算。
+          confirmLockUntil.current = Date.now() + CONFIRM_SETTLE_MS;
+          swapDock.current?.swapHere();
+        } : undefined}
+        onClear={() => swapDock.current?.clear()} />
+    </View>
+  ) : null;
+  const say = !besideStage || busyText ? null
+    : picks.length === 1 ? { text: tx("{0} 号和谁对调？再点一个人", picks[0]) }
+    : said ? { text: said.text, onUndo: canUndoSwap ? () => swapDock.current?.undo() : undefined,
+      onExtend: said.canExtend ? () => swapDock.current?.extend() : undefined } : null;
+  const actions = swapDockRow ?? (
         <ReviewActions
           item={selectedItem}
           formation={selectedFormation}
@@ -830,14 +884,14 @@ export default function ReviewStep({
       canUndo={canUndoSwap}
       reference={reference}
       lockedReason={correctableRun && onSwapDancers ? undefined : tx("现在不能对调编号。")}
-      resetKey={`${selectedItemId ?? ""}:${confirmCount.current}`}
+      resetKey={`${state.reviewSource}:${selectedItemId ?? ""}:${confirmCount.current}`}
       onSwapInFormation={selectedFormation && onSwapDancersInFormation
         ? (a, b) => onSwapDancersInFormation(selectedFormation.formationId, a, b) : undefined}
       presentHere={selectedFormation?.dancers.filter((dancer) => !dancer.unidentified).map((dancer) => dancer.id)}
       doubtful={doubtful}
       doubtEvents={doubtEvents}
-      startFor={correctableRun ? (time, a, b) => swapRangeAt(correctableRun, time, a, b, timeline).start : undefined}
-      endFor={correctableRun ? (time, a, b) => swapRangeAt(correctableRun, time, a, b, timeline).end : undefined}
+      startFor={swapStart}
+      endFor={swapEnd}
       onSeek={(time) => {
         editorDispatch({ type: "SET_PLAYING", payload: false });
         editorDispatch({ type: "SET_CURRENT_TIME", payload: time });
@@ -849,6 +903,8 @@ export default function ReviewStep({
       onAddNaming={onAddNamingAt ? async (time) => describeAddNaming(time, await onAddNamingAt(time), maxNamings) : undefined}
       beside={beside}
       besideHeight={beside ? phoneStageSide : undefined}
+      dock={beside ? swapDock : undefined}
+      onSay={setSaid}
     />
   ) : null;
   // 标准队形 / 原始站位。手机上排在队形图下面（少用，不占视频和队形图之间的地方）；其余排法在标题行下面独立一行。
@@ -1014,7 +1070,7 @@ export default function ReviewStep({
             <Text testID="review-ring-note" numberOfLines={2} style={styles.ringNote}>{describeLastingRing(selectedFormation.dancers)}</Text>
           ) : null}
           {hasPlayableVideo && formations.length > 0 ? <PlayheadNote timeline={timeline} canSnapshot={canSnapshot} confirmed={confirmedNote} onUndoConfirm={undoConfirm}
-            shownId={selectedFormation?.formationId}
+            shownId={selectedFormation?.formationId} say={say}
             heldAt={heldAtEnd && heldAtEnd.formationId === selectedFormation?.formationId ? heldAtEnd.time : null} /> : null}
           {formations.length > 0 ? (
             besideStage ? correctionBar(stageView)
@@ -1277,6 +1333,7 @@ const styles = StyleSheet.create({
   confirmedNote: { height: 16, flexDirection: "row", alignItems: "center", gap: STUDIO_SPACE.xxs },
   confirmedText: { flexShrink: 1, color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, lineHeight: 16 },
   confirmedUndo: { color: STUDIO_COLORS.accentText, fontSize: STUDIO_TYPE.caption, lineHeight: 16, fontWeight: STUDIO_WEIGHT.strong, marginLeft: STUDIO_SPACE.xs },
+  sayExtend: { marginLeft: STUDIO_SPACE.sm },
   captionName: { flex: 1, color: STUDIO_COLORS.text, fontSize: 14, fontWeight: "800" },
   captionTime: { color: STUDIO_COLORS.muted, fontSize: 12, fontWeight: "700" },
   reviewReason: { color: STUDIO_COLORS.warning, fontSize: STUDIO_TYPE.caption, lineHeight: 17 },
@@ -1320,6 +1377,8 @@ const styles = StyleSheet.create({
   detailsTitle: { color: STUDIO_COLORS.text, fontSize: 13, fontWeight: "800" },
   detailText: { color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 17 },
   decision: { gap: STUDIO_SPACE.xxs, paddingHorizontal: STUDIO_SPACE.sm },
+  dockBusy: { minHeight: 48, alignItems: "center", justifyContent: "center" },
+  dockBusyText: { color: STUDIO_COLORS.text, fontSize: 13, lineHeight: 17, fontWeight: "700", textAlign: "center" },
   decisionHint: { color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 16 },
   actionBar: { flexDirection: "row", flexWrap: "wrap", gap: STUDIO_SPACE.xs },
   action: {

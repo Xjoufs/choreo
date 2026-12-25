@@ -13,6 +13,7 @@ export function describeAddNaming(requested: number, outcome: AddNamingOutcome, 
       return moved + tx("已按补点重新认人，前后的编号和队形都更新了。") + kept;
     }
     case "no-moment": return tx("这一刻前后 3 秒都有人挡住，往前或往后挪一点再补。");
+    case "video-over": return tx("视频已放完，这一刻没有画面可以点名。先把视频拖回去再补。");
     case "stale": return tx("重新认人期间你改了队形，这次补点没有生效，请再点一次「此处补点名」。");
     case "limit": return tx("点名已满 {0} 次，不能再补；编号串了还能用对调。", maxNamings);
     case "no-cache": return tx("这段视频的逐帧检测已被系统清掉，补点名要先重新识别视频。");

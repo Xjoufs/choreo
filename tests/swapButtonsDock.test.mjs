@@ -1,0 +1,156 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { harness } from "./support/guidedWorkflowHarness.mjs";
+
+function find(node, predicate) {
+  if (!node || typeof node !== "object") return null;
+  if (predicate(node)) return node;
+  return [node.props?.children].flat(Infinity).map((child) => find(child, predicate)).find(Boolean) ?? null;
+}
+function text(node) {
+  if (node === null || node === undefined || typeof node === "boolean") return "";
+  if (typeof node !== "object") return String(node);
+  if (Array.isArray(node)) return node.map(text).join("");
+  return text(node.props?.children);
+}
+function fivePeopleRun(h) {
+  const { buildAnchoredAnalysisRun } = h.load("src/cv/identityAnalysis.ts");
+  const XS = [400, 700, 1000, 1300, 1600];
+  const lerp = (a, b, k) => a + (b - a) * Math.max(0, Math.min(1, k));
+  const frames = [];
+  for (let step = 0; step < 160; step++) {
+    const t = step / 10;
+    frames.push({ timestamp: t, detections: XS.map((x0, i) => {
+      const x = lerp(x0, x0 + (i % 2 ? -500 : 500), (t - 6) / 4);
+      const bottom = lerp(860, [880, 840, 860, 840, 880][i], (t - 6) / 4);
+      return { bbox: { x1: x - 60, y1: bottom - 400, x2: x + 60, y2: bottom }, score: 0.9, footPoint: { x, y: bottom - 12 }, hist: null, valid: null };
+    }) });
+  }
+  const detection = { source: "native", engine: "coreml", platform: "ios", model: "pose-960-coreml", detectionFps: 10,
+    durationSeconds: 16, imageSize: { width: 1920, height: 1080 }, frames };
+  return buildAnchoredAnalysisRun({ sampleFps: 1, detection, inputUri: "file:///dance.mov", expectedPeople: 5,
+    labels: frames.flatMap((frame, pos) => frame.detections.map((_d, det) => ({ pos, det, dancer: det + 1, source: "appearance" }))),
+    anchorTimes: [0], usableClicks: [5], consistencyCuts: 0, precheck: { S: null, C: 0, U: 0, X: 0, comparablePairs: 0 },
+    tier: "fair", targetPoints: [1, 2, 3, 4, 5].map((n) => ({ x: n / 6, y: 0.5 })), calibration: null });
+}
+const labelled = (tree, label) => find(tree, (n) => n.props?.accessibilityLabel === label);
+
+// 1.4
+test("what the last swap said, and its offer to go on to the end, go away once the page moves on or a formation is confirmed", () => {
+  const h = harness(undefined, { editor: { currentTime: 15 } });
+  const bar = h.load("src/components/workflow/IdentityCorrectionBar.tsx").default;
+  const swaps = [];
+  let props = { expectedPeople: 4, correctionCount: 1, onSwap: (...args) => { swaps.push(args); return true; },
+    startFor: () => 13, endFor: () => ({ time: 19, kind: "crowding" }), resetKey: "current:f3:0" };
+  const view = (extra = {}) => { props = { ...props, ...extra }; h.render(bar, props); return h.render(bar, props); };
+  const swap = () => {
+    for (const id of [1, 2]) labelled(view(), `选择 ${id} 号`).props.onPress();
+    labelled(view(), "从 13.0 秒到 19.0 秒对调 1 号和 2 号").props.onPress();
+  };
+  const offer = (tree) => labelled(tree, "后面也错？一直改到结尾");
+  swap();
+  const done = view({ lastSwap: { applied: true, keptManual: 0 } });
+  assert.match(text(done), /已对调 0:13 到 0:19/);
+  assert.ok(offer(done), "still on the formation it was made on: offered");
+  const next = view({ resetKey: "current:f4:1" });
+  assert.equal(offer(next), null, "confirmed and moved on: pressing it there would change what was just confirmed");
+  assert.doesNotMatch(text(next), /已对调 0:13/);
+  assert.equal(offer(view({ resetKey: "current:f3:1" })), null, "coming back does not bring it back");
+  swap();
+  // 还没算完就翻走：结果到了照样说，但不在别的队形上给「一直改到结尾」。
+  view({ resetKey: "current:f5:1" });
+  const late = view({ lastSwap: { applied: true, keptManual: 0 } });
+  assert.match(text(late), /已对调 0:13 到 0:19/);
+  assert.equal(offer(late), null);
+  assert.equal(swaps.length, 2);
+});
+
+function phonePage(width, height) {
+  const h = harness({ ...harness().state, videoStatus: "loaded", videoInfo: { uri: "file:///dance.mov", duration: 16, width: 1920, height: 1080 } }, { platform: "ios" });
+  h.dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: { ...fivePeopleRun(h), applicationStatus: "preview" } });
+  const step = h.load("src/components/workflow/ReviewStep.tsx").default;
+  const calls = [];
+  let props = { pendingApplication: true, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {}, onRelinkVideo() {},
+    onConfirmFormationReview(id) { calls.push(["confirm", id]); }, onConfirmTransitionReview() {}, onSwapDancers: (...args) => { calls.push(["swap", ...args]); return true; },
+    onSwapDancersInFormation: (...args) => { calls.push(["here", ...args]); return true; }, onUndoSwap: () => { calls.push(["undo"]); return true; } };
+  const draw = (extra = {}) => { props = { ...props, ...extra }; h.render(step, props); h.render(step, props); return h.render(step, props); };
+  find(draw(), (n) => n.props?.onLayout).props.onLayout({ nativeEvent: { layout: { width, height } } });
+  return { h, draw, calls, page: (tree) => find(tree, (n) => n.type === "ScrollView" && !n.props.horizontal) };
+}
+const flat = (style) => [style].flat(Infinity).filter(Boolean).reduce((merged, part) => ({ ...merged, ...part }), {});
+
+// 1.5
+for (const [name, width, height] of [["iPhone SE", 375, 587], ["iPhone 393", 393, 699]]) {
+  test(`${name}: the swap buttons take the pinned row the moment the second person is picked`, () => {
+    const { draw, calls, page } = phonePage(width, height);
+    const swapHere = (tree) => labelled(tree, "只在这个队形里对调 1 号和 2 号");
+    const swapOn = (tree) => find(tree, (n) => /对调 1 号和 2 号$/.test(n.props?.accessibilityLabel ?? "") && n.props.accessibilityLabel.startsWith("从"));
+    const confirm = (tree) => find(tree, (n) => /正确$/.test(n.props?.accessibilityLabel ?? ""));
+    const note = (tree) => find(tree, (n) => n.props?.testID === "review-say-note");
+    assert.ok(confirm(draw()));
+    const rowHeight = flat(confirm(draw()).props.style({ pressed: false })).minHeight;
+    labelled(draw(), "选择 1 号").props.onPress();
+    assert.match(text(note(draw())), /1 号和谁对调？再点一个人/, "said above the stage, not behind the bottom row");
+    assert.ok(confirm(draw()), "one person is just looking: 正确 stays");
+    labelled(draw(), "选择 2 号").props.onPress();
+    let tree = draw();
+    assert.ok(swapHere(tree) && swapOn(tree));
+    assert.equal(swapHere(page(tree)), null, "not in the scrolling part, where the pinned row covers them");
+    assert.equal(swapOn(page(tree)), null);
+    assert.equal(confirm(tree), null);
+    assert.equal(flat(swapOn(tree).props.style).minHeight, rowHeight, "same height: nothing above moves");
+    labelled(tree, "先不对调").props.onPress();
+    tree = draw();
+    assert.ok(confirm(tree)); assert.equal(swapHere(tree), null);
+    assert.equal(find(tree, (n) => /^选择 \d 号/.test(n.props?.accessibilityLabel ?? "") && n.props.accessibilityState.selected), null);
+    // 换：先写在算什么，再说结果和撤销。
+    for (const id of [1, 2]) labelled(draw(), `选择 ${id} 号`).props.onPress();
+    swapOn(draw()).props.onPress();
+    assert.equal(calls.at(-1)[0], "swap"); assert.deepEqual(calls.at(-1).slice(2, 4), [1, 2]);
+    tree = draw({ busyText: "正在按对调重算队形…" });
+    assert.match(text(find(tree, (n) => n.props?.testID === "review-dock-busy")), /正在按对调重算队形/);
+    assert.equal(confirm(tree), null, "no second tap on 正确 while it is being worked out");
+    tree = draw({ busyText: null, canUndoSwap: true, lastSwap: { applied: true, keptManual: 0 } });
+    assert.match(text(note(tree)), /已(从 .* 起)?对调/);
+    assert.equal(labelled(note(tree), "后面也错？一直改到结尾"), null, "this swap already went to the end");
+    labelled(note(tree), "撤销上一次对调或补点名").props.onPress();
+    assert.deepEqual(calls.at(-1), ["undo"]);
+    assert.match(text(note(draw({ canUndoSwap: false }))), /已撤销上一次修改/);
+    // 只改这个队形：连点的第二下落在换回来的「正确」上，不算。
+    for (const id of [1, 2]) labelled(draw(), `选择 ${id} 号`).props.onPress();
+    swapHere(draw()).props.onPress();
+    assert.equal(calls.at(-1)[0], "here");
+    confirm(draw()).props.onPress();
+    assert.equal(calls.at(-1)[0], "here", "the second tap of a double tap confirms nothing");
+  });
+}
+
+test("on a wide screen the swap buttons stay beside the strip", () => {
+  const { draw, page } = phonePage(1180, 700);
+  for (const id of [1, 2]) labelled(draw(), `选择 ${id} 号`).props.onPress();
+  const tree = draw();
+  assert.ok(labelled(page(tree), "只在这个队形里对调 1 号和 2 号"));
+  assert.ok(find(tree, (n) => /正确$/.test(n.props?.accessibilityLabel ?? "")));
+  assert.equal(labelled(tree, "先不对调"), null);
+});
+
+test("on a phone a swap that stopped early offers going on to the end right above the stage, until the page moves on", () => {
+  const { h, draw, calls } = phonePage(393, 699);
+  // 第二段站定时点过名：在第一个队形里对调，换到第二个队形开始之前。
+  const run = h.state.analysisPreview;
+  assert.ok(run.segments.length >= 2, "fixture: two held formations");
+  const second = run.segments[1];
+  h.dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: { ...run, identity: { ...run.identity, clicks: [{ pts: second.startTime + 1, points: [] }] } } });
+  const note = (tree) => find(tree, (n) => n.props?.testID === "review-say-note");
+  labelled(draw(), "上一个队形或过渡").props.onPress();
+  for (const id of [1, 2]) labelled(draw(), `选择 ${id} 号`).props.onPress();
+  find(draw(), (n) => /^从 .* 秒到 .* 秒对调 1 号和 2 号$/.test(n.props?.accessibilityLabel ?? "")).props.onPress();
+  const end = calls.at(-1)[4];
+  const tree = draw({ canUndoSwap: true, lastSwap: { applied: true, keptManual: 0 } });
+  labelled(note(tree), "后面也错？一直改到结尾").props.onPress();
+  assert.deepEqual(calls.at(-1), ["swap", end, 1, 2]);
+  draw({ lastSwap: { applied: true, keptManual: 0 } });
+  assert.match(text(note(draw())), /延到结尾/);
+  labelled(draw(), "下一个队形或过渡").props.onPress();
+  assert.equal(note(draw()), null, "moved on: gone");
+});

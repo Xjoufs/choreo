@@ -200,3 +200,12 @@ test("补点名从点下去就显示在忙；准备画面时再点一次不说�
   assert.equal(api().repairing, false);
   assert.equal(h.state.autoAnalysis.identity.clicks.length, 2);
 });
+
+test("停在视频放完之后点补点名：说没有画面，不说有人挡住，也不挪回最后几秒去点", async () => {
+  const { api } = open(adopted);
+  for (const time of [VIDEO.duration + 1, VIDEO.duration + 15]) {
+    assert.deepEqual(await api().addNamingAt(time), { kind: "video-over" });
+    assert.equal(api().repairing, false);
+    assert.equal(api().anchorNaming, null);
+  }
+});

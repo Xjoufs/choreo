@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TOUCH, STUDIO_TYPE } from "../../constants/theme";
@@ -7,6 +7,7 @@ import type { DancerReferenceImage } from "../../hooks/useDancerReference";
 import { useEditor } from "../../state/useEditor";
 import { formatTime } from "../../utils/formatTime";
 import { cropLayout } from "./AnchorNamingPanel";
+import SwapButtons, { type SwapEnd } from "./SwapButtons";
 import { tx, txList } from "../../i18n/tx";
 
 export interface IdentityCorrectionBarProps {
@@ -59,6 +60,25 @@ export interface IdentityCorrectionBarProps {
   beside?: ReactNode;
   /** 并排那一行的高度（队形图的边长）。 */
   besideHeight?: number;
+  /**
+   * 手机：两个对调按钮由页面画在底部固定的那一条里（以前排在队形图下面，选好两个人时它们正好在底栏后面，
+   * 盲审第八轮 1.5）。给了它，这里不画按钮，页面按下去走的还是这里的这几件事。
+   */
+  dock?: RefObject<SwapHandlers | null>;
+  /** 这里正说着的那句话（对调、撤销、补点名的结果）换了：手机上这一行也在底栏后面，页面在队形图上面再写一遍。 */
+  onSay?: (said: SaidLine | null) => void;
+}
+
+/** canExtend：这句话说的是一次有终点的对调，还可以「一直改到结尾」。 */
+export interface SaidLine { text: string; canExtend: boolean }
+
+/** 页面替这里画的按钮按下去要做的事。 */
+export interface SwapHandlers {
+  extend: () => void;
+  swap: (from: number, end: SwapEnd) => void;
+  swapHere: () => void;
+  clear: () => void;
+  undo: () => void;
 }
 
 /** 并排时小图那一栏的宽度：两列 44 宽的小图。 */
@@ -69,7 +89,9 @@ interface PendingSwap {
   a: number;
   b: number;
   time: number;
-  end: { time: number; kind: "naming" | "crowding" } | null;
+  end: SwapEnd;
+  /** 按下去的时候页面停在哪（resetKey）：换了地方以后不再给「一直改到结尾」。 */
+  at?: string;
   /** 这是「一直改到结尾」那一下（从上次的终点起再对调一次）。 */
   extending: boolean;
   since: SwapSettled | null;
@@ -108,7 +130,7 @@ const MIN_CROP_HEIGHT = 37;
  */
 export default function IdentityCorrectionBar({
   expectedPeople, roster, correctionCount, onSwap, onUndo, canUndo, reference, lockedReason, onSwapInFormation, presentHere, doubtful = [], onPick, large = false, lastSwap = null, onAddNaming, busyText = null,
-  endFor, startFor, doubtEvents = [], onSeek, beside, besideHeight, resetKey,
+  endFor, startFor, doubtEvents = [], onSeek, beside, besideHeight, resetKey, dock, onSay,
 }: IdentityCorrectionBarProps) {
   const stacked = beside != null;
   // 小图排在舞台右边（手机）时，几排小图要正好装进舞台那么高：以前小屏上第三排被裁掉一半，5、6 号要在那一小列里
@@ -124,25 +146,32 @@ export default function IdentityCorrectionBar({
   const [first, setFirst] = useState<number | null>(null);
   const [second, setSecond] = useState<number | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  useEffect(() => { setMessage(null); }, [resetKey]);
   // 对调是后台算的：按下去只记下这一次，等 lastSwap 换了对象再说结果（独立复查 2026-12-23：
   // 以前按下去就写「已对调」，没换成时也这么写，手动改过的队形数也总是 0）。
   const [pending, setPending] = useState<PendingSwap | null>(null);
   const settled = pending && lastSwap && lastSwap !== pending.since ? lastSwap : null;
+  // 换到别的队形、确认了一个队形：上一件事的话收起来，「一直改到结尾」跟着收（盲审第八轮 1.4：它一直跟到队形 6，
+  // 点下去从 0:19 改起，把刚确认的三个队形都换了）。还在算的那一次留着，它的结果还没说过。
+  useEffect(() => {
+    setMessage(null);
+    if (settled) setPending(null);
+  }, [resetKey]);
   const swapMessage = pending && settled ? describeSwap(pending, settled) : null;
   // 上一次有终点的对调：可以「一直改到结尾」（= 从终点起再对调一次，撤销时先撤延长）。
-  const extendable = pending && settled?.applied && pending.end && !pending.extending
+  const extendable = pending && settled?.applied && pending.end && !pending.extending && pending.at === resetKey
     ? { a: pending.a, b: pending.b, end: pending.end.time } : null;
   const onPickRef = useRef(onPick);
   onPickRef.current = onPick;
   useEffect(() => {
     onPickRef.current?.([first, second].filter((id): id is number => id !== null));
   }, [first, second]);
+  const said = busyText ? null : swapMessage ?? message;
+  const onSayRef = useRef(onSay);
+  onSayRef.current = onSay;
+  const canExtend = extendable !== null;
+  useEffect(() => { onSayRef.current?.(said ? { text: said, canExtend } : null); }, [said, canExtend]);
   const time = Math.max(0, editor.currentTime);
   const ready = !lockedReason && first !== null && second !== null && first !== second;
-  // 选好两人就算出从哪到哪，写在按钮上（设计稿第四节：点之前就看得到改到哪）。
-  const from = ready && startFor ? startFor(time, first!, second!) : time;
-  const end = ready && endFor ? endFor(time, first!, second!) : null;
   const choose = (id: number) => {
     if (lockedReason) { setMessage(lockedReason); return; }
     setMessage(null);
@@ -153,7 +182,7 @@ export default function IdentityCorrectionBar({
     if (first === null) setFirst(id);
     else setSecond(id);
   };
-  const swap = () => {
+  const swap = (from: number, end: SwapEnd) => {
     if (lockedReason || first === null || second === null || first === second) return;
     if (!onSwap(from, first, second, end?.time)) {
       setPending(null);
@@ -161,7 +190,7 @@ export default function IdentityCorrectionBar({
       return;
     }
     setMessage(null);
-    setPending({ a: first, b: second, time: from, end, extending: false, since: lastSwap });
+    setPending({ a: first, b: second, time: from, end, at: resetKey, extending: false, since: lastSwap });
     setFirst(null);
     setSecond(null);
   };
@@ -173,7 +202,7 @@ export default function IdentityCorrectionBar({
       return;
     }
     setMessage(null);
-    setPending({ a: extendable.a, b: extendable.b, time: extendable.end, end: null, extending: true, since: lastSwap });
+    setPending({ a: extendable.a, b: extendable.b, time: extendable.end, end: null, at: resetKey, extending: true, since: lastSwap });
   };
   const swapHere = () => {
     if (lockedReason || !onSwapInFormation || first === null || second === null || first === second) return;
@@ -185,6 +214,12 @@ export default function IdentityCorrectionBar({
     setMessage(done ? tx("已在这个队形里对调 {0} 号和 {1} 号，其余队形不变。", first, second) : tx("没有可对调的识别结果。"));
     if (done) { setFirst(null); setSecond(null); }
   };
+  const undo = () => {
+    if (!onUndo) return;
+    setPending(null);
+    setMessage(onUndo() ? tx("已撤销上一次修改。") : tx("这次修改之后结果又变过，不能撤销了。"));
+  };
+  if (dock) dock.current = { swap, extend, swapHere, clear: () => { setFirst(null); setSecond(null); }, undo };
   // 没选人时右边是「此处补点名」，提示挪到小图上方一行；选了人进入对调（两者互斥，设计稿 R-2）。
   const canAdd = Boolean(onAddNaming) && !lockedReason;
   const addNaming = async () => {
@@ -247,33 +282,18 @@ export default function IdentityCorrectionBar({
     })}
   </View>
   );
-  const buttons = (
-  <View style={stacked ? styles.buttonsRow : styles.buttons}>
-    {ready && onSwapInFormation ? (
-      <Pressable accessibilityRole="button" accessibilityLabel={tx("只在这个队形里对调 {0} 号和 {1} 号", first, second)}
-        onPress={swapHere} style={[styles.button, styles.buttonSecondary]}>
-        <Text style={styles.buttonSecondaryText}>{tx("只改这个队形\n{0} ↔ {1}", first, second)}</Text>
-      </Pressable>
-    ) : null}
-    {canAdd && first === null ? (
-      <Pressable accessibilityRole="button" accessibilityLabel={tx("此处补点名")} onPress={() => { void addNaming(); }}
-        style={styles.button}>
-        <Text style={[styles.buttonText, large && styles.textLarge]}>{tx("此处补点名")}</Text>
-      </Pressable>
-    ) : (
-    <Pressable accessibilityRole="button"
-      accessibilityLabel={!ready ? tx("从这里起对调两个编号")
-        : end ? tx("从 {0} 秒到 {1} 秒对调 {2} 号和 {3} 号", from.toFixed(1), end.time.toFixed(1), first, second)
-        : tx("从 {0} 秒到结尾对调 {1} 号和 {2} 号", from.toFixed(1), first, second)}
-      disabled={!ready} onPress={swap} style={[styles.button, !ready && styles.buttonIdle]}>
-      <Text style={[ready ? styles.buttonText : styles.hintText, large && styles.textLarge]}>
-        {!ready ? hint
-          : end ? tx("{0}–{1}\n对调 {2} ↔ {3}", formatTime(from), formatTime(end.time), first, second)
-          : tx("从 {0} 到结尾\n对调 {1} ↔ {2}", formatTime(from), first, second)}
-      </Text>
+  const buttons = ready ? (dock ? null : (
+    <SwapButtons a={first!} b={second!} startFor={startFor} endFor={endFor} onSwap={swap} onSwapHere={onSwapInFormation ? swapHere : undefined}
+      column={!stacked} large={large} />
+  )) : canAdd && first === null ? (
+    <Pressable accessibilityRole="button" accessibilityLabel={tx("此处补点名")} onPress={() => { void addNaming(); }}
+      style={styles.button}>
+      <Text style={[styles.buttonText, large && styles.textLarge]}>{tx("此处补点名")}</Text>
     </Pressable>
-    )}
-  </View>
+  ) : (
+    <Pressable accessibilityRole="button" accessibilityLabel={tx("从这里起对调两个编号")} disabled style={[styles.button, styles.buttonIdle]}>
+      <Text style={[styles.hintText, large && styles.textLarge]}>{hint}</Text>
+    </Pressable>
   );
   return (
     <View style={styles.card}>
@@ -319,7 +339,7 @@ export default function IdentityCorrectionBar({
           ) : null}
           {canUndo && onUndo ? (
             <Pressable accessibilityRole="button" accessibilityLabel={tx("撤销上一次对调或补点名")}
-              onPress={() => { setPending(null); setMessage(onUndo() ? tx("已撤销上一次修改。") : tx("这次修改之后结果又变过，不能撤销了。")); }}
+              onPress={undo}
               hitSlop={{ top: 6, bottom: 6, left: 8, right: 8 }} style={styles.undo}>
               <Text style={styles.undoText}>{tx("撤销")}</Text>
             </Pressable>
@@ -364,14 +384,10 @@ const styles = StyleSheet.create({
     backgroundColor: STUDIO_COLORS.accentFill,
   },
   buttonIdle: { backgroundColor: "transparent" },
-  buttons: { gap: STUDIO_SPACE.xxs },
-  buttonsRow: { flexDirection: "row", alignItems: "stretch", gap: STUDIO_SPACE.xs },
   besideRow: { flexDirection: "row", alignItems: "stretch", gap: STUDIO_SPACE.xs },
   besideMain: { flex: 1, minWidth: 0 },
   besidePeople: { width: BESIDE_PEOPLE_WIDTH, flexGrow: 0 },
   peopleGrid: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-end", gap: STUDIO_SPACE.xxs },
-  buttonSecondary: { backgroundColor: "transparent", borderWidth: 1, borderColor: STUDIO_COLORS.accent },
-  buttonSecondaryText: { color: STUDIO_COLORS.accent, fontSize: 13, lineHeight: 17, fontWeight: "800", textAlign: "center" },
   buttonText: { color: STUDIO_COLORS.onAccent, fontSize: 13, lineHeight: 17, fontWeight: "800", textAlign: "center" },
   hintText: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, lineHeight: 16, textAlign: "center" },
   footer: { flexDirection: "row", alignItems: "center", gap: STUDIO_SPACE.xs },
