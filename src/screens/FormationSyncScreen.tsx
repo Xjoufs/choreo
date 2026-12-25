@@ -1,11 +1,13 @@
 import { Feather } from "@expo/vector-icons";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AppState, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { AppState, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { DEPTH_RING_COLOR, FormationLegend, FormationMotionStage, FormationTrack, MiniFormationStage } from "../components/FormationMotionStage";
-import { thumbnailZoom } from "../components/stageMarks";
+import BottomSheet, { SheetActions, sheetStyles } from "../components/BottomSheet";
+import StageHelpSheet from "../components/StageHelpSheet";
+import { cardZoom, thumbnailZoom } from "../components/stageMarks";
 import VideoPanel from "../components/VideoPanel";
 import { buildReviewVideoLabels, type ReviewVideoLabel } from "../components/workflow/reviewVideoOverlay";
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TOUCH, STUDIO_TYPE } from "../constants/theme";
@@ -24,7 +26,7 @@ import { mirrorTimeline } from "../cv/mirrorView";
 import { deriveIdentityPrecheckTier } from "../cv/precheckVerdict";
 import { nextStepFor } from "../cv/nextStep";
 import { summarizeDancerMove } from "../cv/transitionSummary";
-import { numberedFormationName, spokenFormationName } from "../text/displayNames";
+import { displayProjectTitle, numberedFormationName, spokenFormationName } from "../text/displayNames";
 import ProjectTitle, { useProjectTitleEdit } from "../components/ui/ProjectTitle";
 import { describePrecheckReason } from "../text/identityText";
 import { describeMoment } from "../text/stageMomentText";
@@ -32,6 +34,7 @@ import { leaveWizardToLibrary, setPendingEditTarget, setPendingWizardAction, set
 import { dancerDisplayColor, dancerMarkerLabel } from "../utils/dancerAppearance";
 import { dancerMoveText, transitionLine } from "../text/transitionText";
 import { buildTrajectories, mirrorTrajectories } from "../cv/realTrajectories";
+import { editedAt, handPlacedFormations } from "../cv/viewOptions";
 import { ALL_PROJECTS, formationsForView, useProjectViewFlag } from "../hooks/useProjectViewFlag";
 import { useMirrorView } from "../hooks/useMirrorView";
 import { WIDE_MAX_WIDTH } from "../utils/screenLayout";
@@ -81,6 +84,8 @@ export default function FormationSyncScreen() {
   const [stageTime, setStageTime] = useState(editor.currentTime);
   const [stagePlaying, setStagePlaying] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
+  /** 「…→改作品名」底部卡片里写着的名字；没打开是 null。 */
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
   // 窄屏（< 680pt，手机都算）顶栏只留返回、页签和 …；开关和"看说明"收进 … 菜单（设计稿 M-08、R-24、第四节）。
   const [menuOpen, setMenuOpen] = useState(false);
   const [mirrored, setMirrored] = useMirrorView(choreo.projectId);
@@ -155,8 +160,9 @@ export default function FormationSyncScreen() {
   useEffect(() => {
     if (focusId !== null && !cast.some((dancer) => dancer.id === focusId)) setFocusId(null);
   }, [cast, focusId]);
+  // 小图放大几倍，整支舞一个档；每张卡再按自己那个队形收住，不出画（cardZoom）。
+  const workZoom = useMemo(() => thumbnailZoom(timeline.map((block) => block.dancers)), [timeline]);
   // 每张卡片下面那行：看全部时写这个队形相对上一个怎么换的；只看一个人时写他怎么走。
-  const cardZoom = useMemo(() => thumbnailZoom(timeline.map((block) => block.dancers)), [timeline]);
   const cardNotes = useMemo(() => timeline.map((block, index) => {
     const previous = index > 0 ? timeline[index - 1].dancers : null;
     return focusId === null
@@ -195,6 +201,12 @@ export default function FormationSyncScreen() {
   const fullPathsShown = fullPathsOn && tab === "sync";
   const moment = useMemo(() => stageAtTime(timeline, time, trajectories, { fullPaths: fullPathsShown }),
     [timeline, time, trajectories, fullPathsShown]);
+  // 视频和队形图对不上、而且是人改的：站位改过或自己加的队形，起止时间改过、中间删过队形的那几秒。
+  // 只和识别结果比：手工摆的作品没有视频可对；视频放完以后也没有。「原始站位」开着时画的是识别到的站位，不算人摆的。
+  const placedByHand = useMemo(() => handPlacedFormations(showRaw ? storedFormations.filter((formation) => !formation.rawDancers) : storedFormations, run?.formations ?? []),
+    [storedFormations, showRaw, run?.formations]);
+  const drawnAsEdited = linked && Boolean(run?.formations?.length) && !(videoDuration && time > videoDuration) &&
+    editedAt(moment, time, placedByHand, holds);
   // 只看一个人：站定时就告诉他下一步去哪、几点走（主人 2026-12-25 定）。
   const nextStep = useMemo(() => (focusId === null ? null : nextStepFor(timeline, moment, time, focusId, trajectories, { fullPaths: fullPathsShown })),
     [timeline, moment, time, focusId, trajectories, fullPathsShown]);
@@ -353,6 +365,21 @@ export default function FormationSyncScreen() {
   const exportRef = useRef(projectActions.exportProject);
   exportRef.current = projectActions.exportProject;
   const shareCopy = () => { setMenuOpen(false); pauseAll(); titleEdit.saveThen(() => { void exportRef.current(); }); };
+  /**
+   * 改作品名：在这一页弹底部卡片，存下以后还在这一页、这一刻。以前会跳到一览去改，改完也不回来（盲审第九轮 4.50）。
+   * 正在播就先停：打字时音乐还在响，键盘又挡着舞台。
+   */
+  const openRename = () => { setMenuOpen(false); pauseAll(); titleEdit.save(); setNameDraft(titleEdit.draft?.trim() || displayProjectTitle(choreo.choreography.title)); };
+  const cancelRename = () => setNameDraft(null);
+  const saveRename = () => {
+    const name = nameDraft?.trim();
+    if (!name) return;
+    // 没改过就不存：默认名在英文界面里显示成英文，存下去就成了用户起的名字。
+    if (name !== displayProjectTitle(choreo.choreography.title)) choreoDispatch({ type: "RENAME_PROJECT", payload: name });
+    setNameDraft(null);
+  };
+  /** 看说明：说的是这一页的图，换页就收起；底部卡片盖着舞台，正在播就先停。 */
+  const openHelp = () => { setMenuOpen(false); pauseAll(); setShowHelp(true); };
   const manualProject = isManualProject(choreo);
   const menuActions: Array<{ key: string; label: string; icon: "edit-3" | "user-check" | "refresh-cw" | "film" | "type" | "upload"; run: () => void }> = [
     ...(canEdit ? [{ key: "edit", label: tx("改队形"), icon: "edit-3" as const, run: () => editFormationAt(moment.block?.formationId) }] : []),
@@ -363,13 +390,13 @@ export default function FormationSyncScreen() {
     // 再打开作品先到的是这一页，那个作品页平常走不到了，入口放到这里。走的路和「重新识别」一样：到视频页。
     ...(manualProject ? [{ key: "import", label: tx("导入视频"), icon: "film" as const, run: reRecognize }] : []),
     // 改名和分享以前只有检查编号页上有，手工作品要先点「导入视频」才看得到（盲审第七轮 2.16 / 4.4）。
-    { key: "rename", label: tx("改作品名"), icon: "type" as const, run: () => { setMenuOpen(false); selectTab("overview"); titleEdit.begin(); } },
+    { key: "rename", label: tx("改作品名"), icon: "type" as const, run: openRename },
     { key: "share", label: tx("分享项目副本（.dance）"), icon: "upload" as const, run: shareCopy },
   ];
 
   const selectTab = (next: SyncTab) => {
     // 一览里没有视频画面：切过去时先停下，免得视频在看不见的地方继续走。
-    if (next !== tab) { pauseAll(); titleEdit.save(); }
+    if (next !== tab) { pauseAll(); titleEdit.save(); setShowHelp(false); }
     setTab(next);
   };
 
@@ -392,8 +419,6 @@ export default function FormationSyncScreen() {
   };
 
   const playing = linked ? editor.isPlaying : stagePlaying;
-  // 说明是看的时候才盖在舞台上的一页纸：一开始播放就自己收起，不挡着正在看的队形。
-  useEffect(() => { if (playing) setShowHelp(false); }, [playing]);
   const mainLabel = linked ? (playing ? tx("暂停") : tx("一起播放")) : (playing ? tx("暂停队形") : tx("播放队形"));
   // 项目带视频但现在放不了（失效，或导入 .dance 后还没关联）：原地选视频，选好留在这一页（设计稿 M-08）。
   const needsRelink = Boolean(choreo.videoMetadata || choreo.videoInfo) && !videoPlayable;
@@ -412,7 +437,8 @@ export default function FormationSyncScreen() {
   ) : null;
   const linkText = !hasVideoSource ? tx("没有可播放的视频：只播放队形")
     : !videoPlayable ? tx("视频现在放不了：只播放队形")
-      : linked ? tx("已联动：视频和队形一起走")
+      // 视频上的人和图上的圆点对不上时，在这里说清楚为什么（盲审第九轮 1.15、3.13）。用户多半是把认歪的人摆正，所以只说照谁的画，不说哪边对。
+      : linked ? (drawnAsEdited ? tx("已联动：这一段你改过，照你改的画") : tx("已联动：视频和队形一起走"))
         : tx("已拆开：各播各的。联动后队形回到视频的 {0}", formatTime(editor.currentTime));
   const columns = overviewColumns(timeline.length, gridBox.width, gridBox.height - 8);
   const cardWidth = gridBox.width > 0 ? Math.floor((gridBox.width - OVERVIEW_CARD_GAP * (columns - 1)) / columns) : 0;
@@ -462,6 +488,7 @@ export default function FormationSyncScreen() {
   );
   const linkBar = videoPlayable ? (
     <Pressable accessibilityRole="switch" accessibilityState={{ checked: linked }}
+      accessibilityHint={drawnAsEdited ? linkText : undefined}
       accessibilityLabel={linked ? tx("已联动，点一下拆开") : tx("已拆开，点一下联动，队形会回到视频的 {0}", formatTime(editor.currentTime))}
       style={[styles.linkBar, linked && styles.linkBarOn]} onPress={toggleLink}>
       <Feather name={linked ? "link-2" : "scissors"} size={16} color={linked ? STUDIO_COLORS.text : STUDIO_COLORS.warning} />
@@ -534,22 +561,6 @@ export default function FormationSyncScreen() {
           </View>
         ) : null}
       </View>
-      {showHelp ? (
-        <View style={styles.help}>
-          <ScrollView style={styles.helpScroll}>
-            <Text style={styles.note}>
-              {hasFrames
-                ? tx("识别出的常见队形会自动整理成标准队形（左右对称、间距相等、在舞台正中，大小照识别到的），手动改过的和自由队形保持原样；打开「原始站位」看识别到的原始站位。走位线是视频里每个人实际走的路：实线是看到的，虚线是被挡住时补的或不太确定的；点舞者只看他的线，站定时会淡淡画出他下一步去哪、写上几点走，点空白恢复。默认只画换位过程；想看原地那段的路线，打开「完整路线」；走位线颜色按舞者编号区分，和衣服颜色无关；正在走的人圆点外也套一圈同样的颜色。打开「直线走位」看简化的直线。「镜像」把视频和队形一起左右翻转。这些开关只改显示，这个项目会记住你的选择。")
-                : tx("队形之间的移动是按两个队形的站位算出来的直线走位（虚线是路径，带编号的空心圆是要去的位置），不是视频里每一步的实际轨迹。换位只画在下一个队形站定前的最后几秒；更早的空档里没有识别到站定的队形，舞台停在上一个队形。「镜像」把视频和队形一起左右翻转，像对着镜子跟跳；只改变显示，不改队形，这个项目会记住你的选择。")}
-            </Text>
-            <FormationLegend timeline={timeline} realPaths={realPaths} fullPaths={fullPathsShown} trajectories={trajectories} />
-          </ScrollView>
-          <Pressable accessibilityRole="button" accessibilityLabel={tx("收起说明")} onPress={() => setShowHelp(false)}
-            style={({ pressed }) => [styles.helpClose, pressed && { opacity: 0.7 }]}>
-            <Text style={styles.helpCloseText}>{tx("收起说明")}</Text>
-          </Pressable>
-        </View>
-      ) : null}
     </View>
   );
 
@@ -578,9 +589,8 @@ export default function FormationSyncScreen() {
             <Text style={[styles.mirrorText, toggle.on && styles.mirrorTextOn]}>{toggle.label}</Text>
           </Pressable>
         ))}
-        <Pressable accessibilityRole="button" accessibilityLabel={showHelp ? tx("收起说明") : tx("看说明")}
-          accessibilityState={{ expanded: showHelp }} style={styles.headerIcon} onPress={() => setShowHelp((value) => !value)}>
-          <Feather name={showHelp ? "x" : "help-circle"} size={20} color={STUDIO_COLORS.muted} />
+        <Pressable accessibilityRole="button" accessibilityLabel={tx("看说明")} style={styles.headerIcon} onPress={openHelp}>
+          <Feather name="help-circle" size={20} color={STUDIO_COLORS.muted} />
         </Pressable>
         </>}
         {/* 「更多」宽屏窄屏都有：改队形、检查编号、重新识别；窄屏上开关和说明也收在里面。 */}
@@ -608,10 +618,9 @@ export default function FormationSyncScreen() {
             </Pressable>
           ))}
           {narrowHeader ? (
-          <Pressable accessibilityRole="button" accessibilityLabel={showHelp ? tx("收起说明") : tx("看说明")}
-            accessibilityState={{ expanded: showHelp }} style={styles.menuRow} onPress={() => { setShowHelp((value) => !value); setMenuOpen(false); }}>
-            <Feather name={showHelp ? "x" : "help-circle"} size={16} color={STUDIO_COLORS.text} />
-            <Text style={[styles.menuRowText, styles.menuRowAction]}>{showHelp ? tx("收起说明") : tx("看说明")}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={tx("看说明")} style={styles.menuRow} onPress={openHelp}>
+            <Feather name="help-circle" size={16} color={STUDIO_COLORS.text} />
+            <Text style={[styles.menuRowText, styles.menuRowAction]}>{tx("看说明")}</Text>
           </Pressable>
           ) : null}
           </View>
@@ -731,17 +740,7 @@ export default function FormationSyncScreen() {
             <View key={badge.key} style={styles.mirrorBadge}><Text style={styles.mirrorBadgeText}>{badge.label}</Text></View>))}</View> : null}
           <FormationTrack label={tx("整支舞的时间条")} timeline={timeline} duration={duration} time={time} onSeek={seek} onStep={step} tall
             trajectories={trajectories} />
-          {showHelp || timeline.length === 0 ? null : <FormationLegend timeline={timeline} realPaths={realPaths} trajectories={trajectories} />}
-          {showHelp ? (
-            <View style={styles.helpInline}>
-              <Text style={styles.note}>
-                {hasRaw
-                  ? tx("时间条上方的数字是队形编号，点一张小图跟视频看。打开「镜像」或「原始站位」时，小图也跟着变。")
-                  : tx("时间条上方的数字是队形编号，点一张小图跟视频看。打开「镜像」时，小图也跟着变。")}
-              </Text>
-              <FormationLegend timeline={timeline} realPaths={realPaths} trajectories={trajectories} />
-            </View>
-          ) : null}
+          {timeline.length === 0 ? null : <FormationLegend timeline={timeline} realPaths={realPaths} trajectories={trajectories} />}
           {timeline.length === 0 ? <Text style={styles.note}>{tx("还没有队形。先在上一页识别或自己摆。")}</Text> : null}
           {/* 还没量到这块多宽时先不显示：以前第一帧按没量过的大小排成 3 列大卡，下一帧整页重排，每次进来都闪一下。 */}
           <ScrollView style={styles.gridScroll} contentContainerStyle={[styles.grid, gridBox.width === 0 && styles.gridUnmeasured]}
@@ -753,7 +752,7 @@ export default function FormationSyncScreen() {
                 style={({ pressed }) => [styles.card, cardWidth > 0 ? { width: cardWidth } : styles.cardUnmeasured,
                   moment.block?.formationId === block.formationId && (moment.phase === "hold" || moment.phase === "arrived") && styles.cardCurrent, pressed && styles.pressed]}
                 onPress={() => openBlock(block)}>
-                <MiniFormationStage dancers={block.dancers} previous={index > 0 ? timeline[index - 1].dancers : undefined} focusId={focusId} zoom={cardZoom} />
+                <MiniFormationStage dancers={block.dancers} previous={index > 0 ? timeline[index - 1].dancers : undefined} focusId={focusId} zoom={cardZoom(block.dancers, workZoom)} />
                 {/* 收尾 F5：名字单独截断，待确认的「?」放在旁边另一段字里，名字再长也看得见（「2-1-2（前后错开）」在手机竖屏 3 列时放不下）。 */}
                 <View style={styles.cardNameRow}>
                   <Text numberOfLines={1} style={[styles.cardName, styles.cardNameText, layout.width >= 700 && styles.cardTextWide, block.needsReview && styles.cardNameReview]}>
@@ -776,6 +775,15 @@ export default function FormationSyncScreen() {
           </ScrollView>
         </View>
       )}
+
+      <StageHelpSheet visible={showHelp} onClose={() => setShowHelp(false)} page={tab} timeline={timeline} mirrored={mirrored} tidied={hasRaw && !showRaw}
+        realPaths={realPaths} fullPaths={fullPathsShown} trajectories={trajectories} focused={focusId !== null} />
+      <BottomSheet visible={nameDraft !== null} title={tx("改作品名")} onCancel={cancelRename}>
+        <TextInput accessibilityLabel={tx("作品名称")} style={sheetStyles.input} value={nameDraft ?? ""} onChangeText={setNameDraft} onSubmitEditing={saveRename}
+          autoFocus selectTextOnFocus maxLength={40} returnKeyType="done" placeholder={tx("作品名称")} placeholderTextColor={STUDIO_COLORS.muted} />
+        <SheetActions cancelText={tx("取消")} cancelLabel={tx("取消改名")} confirmText={tx("保存")} confirmLabel={tx("保存名称")}
+          confirmDisabled={!nameDraft?.trim()} onCancel={cancelRename} onConfirm={saveRename} />
+      </BottomSheet>
     </SafeAreaView>
   );
 }
@@ -832,7 +840,6 @@ const styles = StyleSheet.create({
   castDotFaded: { opacity: 0.35 },
   castDotText: { color: "#FFFFFF", fontSize: 13, fontWeight: "800" },
   cardNote: { paddingHorizontal: 3, color: STUDIO_COLORS.accent, fontSize: STUDIO_TYPE.caption, lineHeight: 16, fontWeight: "700" },
-  helpScroll: { maxHeight: 220 },
   mirrorBadge: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: STUDIO_COLORS.accentSoft },
   mirrorBadgeText: { color: STUDIO_COLORS.text, fontSize: 12, fontWeight: "800" },
   relinkButton: {
@@ -918,21 +925,6 @@ const styles = StyleSheet.create({
   },
   sideTrack: { flex: 1 },
   bottomBar: { gap: STUDIO_SPACE.xxs },
-  helpClose: { alignSelf: "flex-end", minHeight: 44, justifyContent: "center", paddingHorizontal: STUDIO_SPACE.sm },
-  helpCloseText: { color: STUDIO_COLORS.accent, fontSize: 14, fontWeight: "800" },
-  help: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    gap: STUDIO_SPACE.xxs,
-    padding: STUDIO_SPACE.sm,
-    borderRadius: STUDIO_RADIUS.control,
-    borderWidth: 1,
-    borderColor: STUDIO_COLORS.hairline,
-    backgroundColor: "rgba(20,21,28,0.96)",
-  },
-  helpInline: { gap: STUDIO_SPACE.xxs },
   overview: { flex: 1, gap: STUDIO_SPACE.xs, paddingHorizontal: STUDIO_SPACE.md, paddingBottom: STUDIO_SPACE.xs },
   gridScroll: { flex: 1 },
   linkBar: {

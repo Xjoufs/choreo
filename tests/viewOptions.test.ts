@@ -2,7 +2,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { dancerAtPoint, formationsForView, trajectoryRuns } from "../src/cv/viewOptions";
+import { dancerAtPoint, editedAt, formationsForView, handPlacedFormations, stagePointAt, trajectoryRuns } from "../src/cv/viewOptions";
+import { buildFormationTimeline, stageAtTime } from "../src/cv/formationTimeline";
+import { MOTION_STAGE_INSET, cardZoom, thumbnailZoom, viewerInset, wingWidth, zoomedSpots } from "../src/components/stageMarks";
 import { generateTemplate, matchTemplate, templateInfo } from "../src/cv/formationTemplates";
 import { withShapeOfDancers } from "../src/cv/formationShape";
 import { describeReviewReason, positionDoubtDancerIds } from "../src/components/workflow/reviewReasonText";
@@ -128,4 +130,74 @@ test("the dancers ringed for a position-doubt hint are the ones the sentence is 
   assert.match(describeReviewReason([{ kind: "occluded", dancerIds: [4, 5], wholeDancerIds: [5] }]) ?? "", /^5 号一直被挡住/);
   // 编号改过时句子说的是编号，不是站位：不画圈。
   assert.deepEqual(positionDoubtDancerIds([{ kind: "renumbered", dancerIds: [3] }, { kind: "posture", dancerIds: [1] }]), []);
+});
+
+// ---- 盲审第九轮 1.15、3.13：视频上的人和图上的圆点对不上时，要说清楚是因为你改过 ----
+test("只有人站的地方真的改过才算「你改过」：改名、确认、从此起对调编号不算，挪人、仅此队形交换、加人、去掉人、自己加的队形算", () => {
+  const people = [{ id: 1, name: "1", x: 40, y: 60, trackId: "dancer-1" }, { id: 2, name: "2", x: 60, y: 60, trackId: "dancer-2" }];
+  const found = ["a", "b", "c"].map((id, i) => formation(id, { videoTime: i * 8, startTime: i * 8, endTime: i * 8 + 4, dancers: people }));
+  const run = { ...initialChoreographyState, choreography: { ...initialChoreographyState.choreography, formations: found } };
+  const after = (...actions: Array<Parameters<typeof choreographyReducer>[1]>) =>
+    [...handPlacedFormations(actions.reduce(choreographyReducer, run).choreography.formations, found)];
+  assert.deepEqual(after(), []);
+  assert.deepEqual(after({ type: "RENAME_FORMATION", payload: { formationId: "b", name: "开场" } }), [], "only the name");
+  assert.deepEqual(after({ type: "SWAP_DANCERS_FROM", payload: { time: 8, a: 1, b: 2 } }), [], "numbers corrected from here on");
+  assert.deepEqual(after({ type: "SWAP_DANCERS_FROM", payload: { time: 8, a: 1, b: 2, formationId: "b" } }), ["b"], "changed places in this formation only");
+  const edited = (dancers: Formation["dancers"]) => [...handPlacedFormations([formation("a", { isManuallyEdited: true, dancers })], [formation("a", { dancers: people })])];
+  assert.deepEqual(edited([{ ...people[0], x: 43 }, people[1]]), ["a"], "moved");
+  assert.deepEqual(edited([{ ...people[0], x: 40.2 }, people[1]]), [], "a hair's breadth is not a move");
+  assert.deepEqual(edited([{ ...people[1], id: 1 }, { ...people[0], id: 2 }]), [], "numbers corrected: the tags on the video follow");
+  assert.deepEqual(edited([people[0]]), ["a"], "somebody taken out");
+  assert.deepEqual(edited([...people, { id: 3, name: "3", x: 50, y: 30 }]), ["a"], "somebody added");
+  assert.deepEqual([...handPlacedFormations([formation("new", { isManuallyEdited: true })], found)], ["new"], "a formation the user added");
+});
+
+test("「你改过」说的是此刻：站定、走进、走出改过的队形都算，别的队形不算，改长了的那几秒算", () => {
+  const holds = [{ linkedFormationId: "a", startTime: 0, endTime: 4 }, { linkedFormationId: "b", startTime: 10, endTime: 14 }, { linkedFormationId: "c", startTime: 20, endTime: 24 }];
+  const list = (extra: Partial<Formation> = {}) => ["a", "b", "c"].map((id, i) => formation(id, { videoTime: i * 10 + 1, dancers: [{ id: 1, name: "1", x: 30 + i * 10, y: 50 }], ...(id === "b" ? extra : {}) }));
+  const at = (formations: Formation[], placed: string[], time: number) => editedAt(stageAtTime(buildFormationTimeline(formations, holds, 30), time), time, new Set(placed), holds);
+  const times = [2, 9, 12, 19, 22];
+  assert.deepEqual(times.map((t) => at(list(), [], t)), [false, false, false, false, false]);
+  assert.deepEqual(times.map((t) => at(list(), ["b"], t)), [false, true, true, true, false]);
+  const longer = list({ startTime: 10, endTime: 17, isManuallyEdited: true });
+  assert.deepEqual([12, 16, 19, 22].map((t) => at(longer, [], t)), [false, true, true, false], "the video has left the formation, the stage has not");
+  assert.equal(editedAt({ phase: "before", dancers: [], block: null, next: null, progress: 0, moves: [] } as never, 0, new Set(["a"]), holds), false);
+});
+
+// ---- 盲审第九轮 2.13：站到侧幕、台口的人被切掉一块 ----
+test("站在最边上的人整个在舞台框里，点他还点得中；侧幕和改队形页一样宽", () => {
+  for (const [side, inset, dot] of [[340, MOTION_STAGE_INSET, 0.04 * 340 * 1.3], [340, viewerInset(340), 0.05 * 340], [140, viewerInset(140), 0.05 * 140]] as const) {
+    const at = (value: number) => ((inset + value * (100 - 2 * inset) / 100) / 100) * side;
+    assert.ok(at(0) >= dot && at(100) <= side - dot, `the dot and its ring at the very edge fit, side ${side}`);
+    for (const spot of [{ x: 0, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 55 }, { x: 37, y: 81 }]) {
+      const back = stagePointAt(at(spot.x), at(spot.y), side, inset);
+      assert.ok(Math.abs(back.x - spot.x) < 1e-9 && Math.abs(back.y - spot.y) < 1e-9, "a tap lands where the dot is drawn");
+      const people = [{ id: 1, ...spot }, { id: 2, x: 50, y: 50 }];
+      assert.equal(dancerAtPoint(people, back.x, back.y, side, 4), 1);
+    }
+  }
+  assert.ok(viewerInset(340) < 10 && MOTION_STAGE_INSET < 7, "and the stage does not get visibly smaller");
+  assert.equal(wingWidth(), 10, "one square of the editor's floor");
+  assert.ok(wingWidth(MOTION_STAGE_INSET) > MOTION_STAGE_INSET, "the margin around the stage belongs to the wings");
+  assert.equal(wingWidth(0, 2), 0, "enlarged pictures leave the wings outside");
+});
+
+// ---- 盲审第九轮 2.3：改一个队形，没动过的小图也跟着变挤 ----
+test("小图的倍数只看站得多挤，取成几档；放不下时每张自己缩", () => {
+  const row = (gap: number, n = 5) => Array.from({ length: n }, (_, i) => ({ x: 50 + (i - (n - 1) / 2) * gap, y: 50 }));
+  const work = [row(9), row(9.5), row(10), row(8.5), row(9)];
+  const zoom = thumbnailZoom(work);
+  assert.ok(zoom > 1);
+  for (const [i] of work.entries()) {
+    const edited = work.map((spots, k) => k === i ? spots.map((spot, j) => j === 0 ? { x: 0, y: 100 } : spot) : spots);
+    assert.equal(thumbnailZoom(edited), zoom, "dragging one person to the edge of one formation");
+    assert.equal(cardZoom(edited[(i + 1) % 5], zoom), cardZoom(work[(i + 1) % 5], zoom), "leaves the others as they were");
+  }
+  const steps = new Set(Array.from({ length: 60 }, (_, k) => thumbnailZoom([row(3 + k * 0.5)])));
+  assert.ok(steps.size <= 4, `a few steps, not a sliding scale: ${[...steps]}`);
+  const sorted = [...steps].sort((a, b) => a - b);
+  sorted.slice(1).forEach((step, i) => assert.ok(step / sorted[i] >= 1.35, "far enough apart to stay put"));
+  for (const spots of [[{ x: 0, y: 0 }, { x: 100, y: 100 }], row(4), row(24)]) {
+    for (const spot of zoomedSpots(spots, cardZoom(spots, 2.8))) assert.ok(Math.min(spot.x, spot.y) >= 6 && Math.max(spot.x, spot.y) <= 94, "whole dots, always");
+  }
 });

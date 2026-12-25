@@ -21,9 +21,10 @@ export function routeLine(move: DancerMove, colour: string, strength: number) {
   );
 }
 
+/** to 是画布上的位置（舞台四边的留空已经算进去）。 */
 export function routeTarget(id: number, to: { x: number; y: number }, colour: string, opacity: number) {
-  const labelX = Math.max(3, Math.min(97, to.x + 4.4));
-  const labelY = Math.max(3, Math.min(97, to.y - 4.4));
+  const labelX = Math.min(97, to.x + 4.4);
+  const labelY = Math.max(3, to.y - 4.4);
   return [
     <Circle key={`target-${id}`} cx={to.x} cy={to.y} r="5" fill="none"
       stroke={colour} strokeWidth="0.8" opacity={opacity} />,

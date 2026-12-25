@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 // 第五批（盲审第四轮 2.12 / 4.8 / 3.4）：只读舞台上「舞台前方」几个字被前沿那道线从中间划穿；
-// 「跟视频看」那一页没有说橙色虚线圈是什么。这里执行真实的 FormationViewerStage / FormationStageBackdrop / FormationLegend。
+// 「跟视频看」那一页没有说橙色虚线圈是什么。这里执行真实的 FormationViewerStage / FormationStageBackdrop / FormationLegend / StageHelpSheet。
 import assert from "node:assert/strict";
 import test from "node:test";
 import { harness } from "./support/guidedWorkflowHarness.mjs";
@@ -83,21 +83,26 @@ test("the home page's project thumbnails are drawn as small cards: floor and dot
   for (const use of uses) assert.match(use, /\scompact\b/, use);
 });
 
-test("the legend under the time bar explains the orange dashed ring while someone has one", () => {
+// 一览的小图上不画这个圈，那一行图例也就不列它（盲审第九轮 1.22：只讲这一页真的看得到的）；「跟视频看」的说明里列。
+test("the help sheet of the watch tab explains the orange dashed ring while someone has one", () => {
   const h = harness(undefined, { platform: "ios", stubs: { "react-native-svg": SVG } });
   const { FormationLegend } = h.load("src/components/FormationMotionStage.tsx");
+  const StageHelpSheet = h.load("src/components/StageHelpSheet.tsx").default;
   const { buildFormationTimeline } = h.load("src/cv/formationTimeline.ts");
   const formations = (uncertain) => [
     { formationId: "a", name: "A", videoTime: 0, dancers: [{ id: 1, name: "1", x: 30, y: 50 }, { id: 2, name: "2", x: 70, y: 50, depthUncertain: uncertain }] },
     { formationId: "b", name: "B", videoTime: 6, dancers: [{ id: 1, name: "1", x: 40, y: 30 }, { id: 2, name: "2", x: 60, y: 70 }] },
   ];
-  const legend = (uncertain) => h.render(FormationLegend, { timeline: buildFormationTimeline(formations(uncertain),
-    [{ linkedFormationId: "a", startTime: 0, endTime: 4 }, { linkedFormationId: "b", startTime: 6, endTime: 10 }]) });
-  const ring = (tree) => find(tree, (n) => n.props?.testID === "sync-ring-legend");
-  assert.equal(ring(legend(false)), null);
-  assert.equal(text(ring(legend(true))), "橙色虚线圈＝位置没把握");
-  const swatch = flat(find(ring(legend(true)), (n) => n.type === "View" && n.props.style && !n.props.testID).props.style);
-  assert.deepEqual([swatch.borderStyle, swatch.borderColor], ["dashed", "#f2a122"], "drawn like the ring on the stage");
+  const timeline = (uncertain) => buildFormationTimeline(formations(uncertain),
+    [{ linkedFormationId: "a", startTime: 0, endTime: 4 }, { linkedFormationId: "b", startTime: 6, endTime: 10 }]);
+  const help = (uncertain, page = "sync") => h.render(StageHelpSheet, { visible: true, onClose() {}, page, timeline: timeline(uncertain), mirrored: false, tidied: false, realPaths: false, fullPaths: false, focused: false });
+  const ring = (tree) => find(tree, (n) => n.props?.testID === "stage-help-ring");
+  assert.equal(ring(help(false)), null);
+  assert.match(text(ring(help(true))), /橙色虚线圈：.*没把握/);
+  const swatch = find(ring(help(true)), (n) => n.type === "Circle" && n.props.strokeDasharray).props;
+  assert.equal(swatch.stroke, "#f2a122", "drawn like the ring on the stage");
+  assert.equal(ring(help(true, "overview")), null, "the small pictures have no ring");
+  assert.doesNotMatch(text(h.render(FormationLegend, { timeline: timeline(true) })), /橙色/);
 });
 
 // 盲审第五轮（三个评审都报了）：「跟视频看」的舞台上，起的名字「小雨」显示成「小..」，还画在圆点左下方老远。

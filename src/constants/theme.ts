@@ -52,7 +52,6 @@ export const STAGE_COLORS = {
   wing: "#181B24",
   grid: "#262A36",
   line: "rgba(255,255,255,0.09)",
-  edge: "rgba(255,255,255,0.16)",
   front: "rgba(247,245,240,0.54)",
   axis: "#2F80ED",
   label: "#9699A8",

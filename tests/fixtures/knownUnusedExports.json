@@ -10,9 +10,6 @@
     "MiniMoveMark",
     "miniMoveMarks"
   ],
-  "src/components/FormationViewerStage.tsx": [
-    "STAGE_INSET"
-  ],
   "src/components/RefitBar.tsx": [
     "refitOptionLabels"
   ],
@@ -143,7 +140,6 @@
     "rowGap"
   ],
   "src/cv/formationTimeline.ts": [
-    "HoldSpan",
     "MANUAL_MOVE_FRACTION",
     "OVERVIEW_CARD_EXTRA",
     "OVERVIEW_CARD_MIN_WIDTH",

@@ -249,16 +249,18 @@ test('without formations after the video nothing changes: the end stops playback
 });
 
 // 盲审第八轮 1.17 / 2.14：「跟视频看」的视频上也写编号；画面翻过来时编号跟着换到那个人身上。
-test('mirrored: the numbers move with the people, and the overlay is told about every jump', () => {
+test('mirrored: the numbers move with the people, and the overlay is told the moment and whether it is playing', () => {
   const label = { dancerId: 1, trackId: 'dancer-1', normalizedX: 0.2, normalizedY: 0.1, normalizedFootY: 0.8, normalizedHalfWidth: 0.05 };
   const h = harness({ hideControls: true, reviewLabels: [label] }, { currentTime: 4 });
   const overlay = () => h.render().find(n => n.type === 'ReviewPersonOverlay').props;
   assert.equal(overlay().labels[0], label);
   h.render({ mirrored: true });
   assert.deepEqual(overlay().labels, [{ ...label, normalizedX: 0.8 }]);
-  const before = overlay().seekId;
+  // 牌子贴哪一侧按整段视频和这一刻定（planTagSides），停下来才按这一刻重挑：叠层要知道现在几点、是不是在放。
+  assert.deepEqual([overlay().time, overlay().playing], [4, false]);
+  h.dispatch({ type: 'SET_PLAYING', payload: true });
   h.dispatch({ type: 'SET_PLAYBACK_TIME', payload: 4.1 });
-  assert.equal(overlay().seekId, before, 'playing on: each tag stays on its side');
+  assert.deepEqual([overlay().time, overlay().playing], [4.1, true]);
   h.dispatch({ type: 'SET_CURRENT_TIME', payload: 8 });
-  assert.notEqual(overlay().seekId, before);
+  assert.equal(overlay().time, 8);
 });

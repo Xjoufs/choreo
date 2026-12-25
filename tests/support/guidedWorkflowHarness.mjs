@@ -67,6 +67,7 @@ export function harness(initialState, overrides = {}) {
         effects.push({ slot, callback });
       }
     },
+    useLayoutEffect: (callback, deps) => react.useEffect(callback, deps),
   };
   const editor = { currentTime: 0, isPlaying: false, playbackSpeed: 1, ...overrides.editor };
   const editorDispatch = (action) => {

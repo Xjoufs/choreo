@@ -53,8 +53,8 @@ interface VideoPanelProps {
   onCalibrationPoint?: (point: StagePoint) => void;
   onRelinkVideo?: () => void;
   reviewLabels?: ReviewVideoLabel[];
-  /** 上面这些编号是照哪一份逐帧结果画的（换了一份就重新挑牌子贴哪一侧）。 */
-  reviewFrames?: unknown;
+  /** 上面这些编号是照哪一份逐帧结果画的：牌子贴脚下还是头顶按整段定（planTagSides）。 */
+  reviewFrames?: readonly NativePoseFrameDetection[];
   /** 同步播放页：画面区用外面量好的高度（占半屏），不按窗口比例自己算。不传时行为不变。 */
   fillHeight?: number;
   /** 同步播放页自己画播放控制：不显示这里的控制栏。默认显示。 */
@@ -471,7 +471,7 @@ export default function VideoPanel({
         />
 
         {/* 时间在视频之后：画面是最后一帧，不是这一刻。压暗并写明，免得照着它去摆后面的队形；标注也不画在上面。 */}
-        <ReviewPersonOverlay labels={videoOver ? NO_REVIEW_LABELS : shownLabels} videoRect={videoRect} seekId={editor.seekRequestId ?? 0} frames={reviewFrames} />
+        <ReviewPersonOverlay labels={videoOver ? NO_REVIEW_LABELS : shownLabels} videoRect={videoRect} time={editor.currentTime} playing={editor.isPlaying} frames={reviewFrames} />
         {videoOver ? (
           <View testID="video-ended-note" pointerEvents="none" accessibilityRole="text" accessibilityLiveRegion="polite" style={styles.videoOver}>
             <Feather name="video-off" size={14} color="#ffffff" />
