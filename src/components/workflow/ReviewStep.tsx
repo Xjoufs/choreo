@@ -305,7 +305,7 @@ export default function ReviewStep({
     () => doubtsAmong(selectedFormation?.dancers.map((dancer) => dancer.id) ?? [], recognisedDoubtful, recognisedDoubtEvents),
     [selectedFormation, recognisedDoubtful, recognisedDoubtEvents],
   );
-  const people = useMemo(() => identityAnalysis ? dancersInDance(identityAnalysis, storedFormations) : [], [identityAnalysis, storedFormations]);
+  const roster = useMemo(() => identityAnalysis ? dancersInDance(identityAnalysis, storedFormations) : [], [identityAnalysis, storedFormations]);
 
   /** 选中队形之后（转一圈）第一个还待确认的队形；没有就是 null。 */
   const nextPendingItem = (): ReviewSequenceItem | null => {
@@ -608,7 +608,7 @@ export default function ReviewStep({
           <View style={styles.padded}>
             <IdentityCorrectionBar
               expectedPeople={identityAnalysis.expectedPeople}
-              people={people}
+              roster={roster}
               correctionCount={identityAnalysis.identity?.corrections?.length ?? 0}
               onSwap={onSwapDancers ?? (() => false)}
               onUndo={onUndoSwap}

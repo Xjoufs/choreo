@@ -115,7 +115,7 @@
 
 - **3.4 第一个队形从 0:02 开始时，点时间条最左端跳到 0:04**（界面线转来，原因在 `snapTimeToBlock`）：点在队形块外、离块不到 14 点就吸到它的代表时刻，而这段开头的空白只有十几个点宽。第一个队形之前、最后一个队形之后的空白里，点得离时间条那一头更近就留在原处；紧挨着队形块的那一半照旧吸。
 
-这一批动到界面线的文件：`GuidedProjectEditor.tsx`（存此刻的弹窗和取名、手动加队形传时间线、撞上时的说法）、`FormationEditorScreen.tsx`（添加时传时间线、撞上时的说法）、`ReviewStep.tsx`（时间线传视频长度、小图名单和提示的过滤）、`FormationSyncScreen.tsx`（时间线传视频长度）、`IdentityCorrectionBar.tsx`（多一个可选的 `people`）。没复现、或要主人定的三条（V 和倒 V 的叫法、「添加」复制谁的站位、一览里换位说明跟着开关变）记在任务池。
+这一批动到界面线的文件：`GuidedProjectEditor.tsx`（存此刻的弹窗和取名、手动加队形传时间线、撞上时的说法）、`FormationEditorScreen.tsx`（添加时传时间线、撞上时的说法）、`ReviewStep.tsx`（时间线传视频长度、小图名单和提示的过滤）、`FormationSyncScreen.tsx`（时间线传视频长度）、`IdentityCorrectionBar.tsx`（多一个可选的 `roster`）。没复现、或要主人定的三条（V 和倒 V 的叫法、「添加」复制谁的站位、一览里换位说明跟着开关变）记在任务池。
 
 ## 另一个 PR 里的（识别算法文件的重排）
 
