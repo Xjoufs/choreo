@@ -1106,6 +1106,7 @@ export const EN: Record<string, string> = {
   "队形刚更新过": "The formations were just updated",
   "新识别的队形刚重新算过一遍。看一眼，再点一次「编辑」。": "The newly detected formations were just worked out again. Take a look, then tap “Edit” again.",
   "撤销上一次修改": "Undo the last change",
+  "再撤销一次": "Undo one more",
   "重标的 4 个角点了 {0} 个，标满才会换掉原来的。现在离开，还用以前标好的地面。": "You've marked {0} of the 4 new floor corners. The old floor is only replaced once all 4 are marked, so if you leave now it stays in use.",
   "重标的 4 个角点了 {0} 个，标满才会换掉原来的。现在开始，还用以前标好的地面。": "You've marked {0} of the 4 new floor corners. The old floor is only replaced once all 4 are marked, so if you start now it stays in use.",
   "地面的 4 个角标了 {0} 个，标满才会存下来。现在离开，这个作品不会留下，下次要重新选视频、重新标。": "You've marked {0} of the 4 floor corners. They are only saved once all 4 are marked, so if you leave now this project is not kept: next time you pick the video and mark them again.",

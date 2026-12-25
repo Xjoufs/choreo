@@ -360,6 +360,22 @@ test("home: a work left in the middle of numbering says how many rounds are done
   assert.match(card("Numbered again"), /1 人/, "the formations it has now, not the count of the unfinished recognition");
 });
 
+test("home in English: what is read out for a card uses the same name the card shows, also when deleting", async () => {
+  const h = harness();
+  await h.storage.saveProject(projectState("one", "未命名编舞"), editorState());
+  const { setTxLocale } = h.load("src/i18n/tx.ts");
+  setTxLocale("en");
+  try {
+    const screen = h.load("app/index.tsx").default;
+    h.render(screen); h.focus(); await tick();
+    const tree = h.render(screen);
+    const labels = []; find(tree, (node) => { if (node.props?.accessibilityLabel) labels.push(node.props.accessibilityLabel); return false; });
+    assert.ok(labels.includes("Open project Untitled piece"), labels.join(" | "));
+    assert.ok(labels.includes("Delete project Untitled piece"));
+    assert.deepEqual(labels.filter((label) => /[\u4e00-\u9fff]/.test(label)), []);
+  } finally { setTxLocale("zh"); }
+});
+
 // 2026-11-24 盲审：别人发来的 .dance 只能先建一个项目、再从它的菜单里打开，原来那个项目成了空壳留在列表里。
 test("home opens a .dance copy directly and goes to the project; cancelling the picker stays on home", async () => {
   const h = harness();

@@ -190,7 +190,7 @@ function PlayheadNote({ timeline, canSnapshot = false, confirmed = null, onUndoC
    * at：说的是已经做完的那件事，说的时候视频停在这一刻。之后视频又动过，就让给说「视频现在怎样」的话：
    * 不然对调完点播放核对，停下来没人说为什么停，拖到空档也没人说画面和队形图对不上。
    */
-  say?: { text: string; onUndo?: () => void; onExtend?: () => void; at?: number } | null;
+  say?: { text: string; undone?: boolean; onUndo?: () => void; onExtend?: () => void; at?: number } | null;
 }) {
   const { state: editor } = useEditor();
   const held = heldAt !== null && !editor.isPlaying && Math.abs(editor.currentTime - heldAt) < HELD_NOTE_REACH_SECONDS;
@@ -206,7 +206,7 @@ function PlayheadNote({ timeline, canSnapshot = false, confirmed = null, onUndoC
           <Pressable accessibilityRole="button" accessibilityLabel={tx("撤销上一次对调或补点名")}
             hitSlop={{ top: 14, bottom: 14, left: 12, right: 12 }}
             style={({ pressed }) => pressed && styles.pressed} onPress={say.onUndo}>
-            <Text style={styles.confirmedUndo}>{tx("撤销")}</Text>
+            <Text style={styles.confirmedUndo}>{say.undone ? tx("再撤销一次") : tx("撤销")}</Text>
           </Pressable>
         ) : null}
         {say.onExtend ? (
@@ -784,9 +784,16 @@ export default function ReviewStep({
         onClear={() => { lockDock(); swapDock.current?.clear(); }} />
     </View>
   ) : null;
+  // 撤完一次，同一个地方换成「再撤销一次」：连点的第二下不算，免得多撤了一次还没看见。
+  const undoneAt = useRef(0);
+  const undoOnce = () => {
+    if (Date.now() < undoneAt.current + CONFIRM_SETTLE_MS) return;
+    undoneAt.current = Date.now();
+    swapDock.current?.undo();
+  };
   const say = !besideStage || busyText ? null
     : picks.length === 1 ? { text: tx("{0} 号和谁对调？再点一个人", picks[0]) }
-    : said ? { text: said.text, at: said.at, onUndo: said.canUndo && canUndoSwap ? () => swapDock.current?.undo() : undefined,
+    : said ? { text: said.text, at: said.at, undone: said.undone, onUndo: (said.canUndo || said.undone) && canUndoSwap ? undoOnce : undefined,
       onExtend: said.canExtend ? () => swapDock.current?.extend() : undefined } : null;
   const actions = swapDockRow ?? (
         <ReviewActions

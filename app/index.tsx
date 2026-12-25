@@ -200,7 +200,7 @@ export default function HomeScreen() {
 
   /** 删除一个存着的项目：先问清楚（删了找不回来），删完留在首页，列表当场更新。 */
   const handleDeleteProject = async (project: SavedProjectListEntry) => {
-    const title = tx("删除“{0}”？", project.title);
+    const title = tx("删除“{0}”？", displayProjectTitle(project.title));
     const detail = tx("项目里的队形和识别结果会一起删掉，删除后找不回来。相册里的原视频不受影响。");
     const confirmed = Platform.OS === "web"
       ? Boolean(globalThis.confirm?.(`${title}\n${detail}`))
@@ -438,7 +438,7 @@ export default function HomeScreen() {
           <>
             <PressableScale
               accessibilityRole="button"
-              accessibilityLabel={tx("打开项目 {0}", featuredProject.title)}
+              accessibilityLabel={tx("打开项目 {0}", displayProjectTitle(featuredProject.title))}
               accessibilityState={{ disabled: busy, busy: opening === featuredProject.id }}
               disabled={busy}
               onPress={() => handleLoadProject(featuredProject.id)}
@@ -468,7 +468,7 @@ export default function HomeScreen() {
                   {opening === featuredProject.id ? (
                     <View style={styles.projectDelete}><ActivityIndicator size="small" color={STUDIO_COLORS.text} /></View>
                   ) : (
-                    <PressableScale accessibilityRole="button" accessibilityLabel={tx("删除项目 {0}", featuredProject.title)}
+                    <PressableScale accessibilityRole="button" accessibilityLabel={tx("删除项目 {0}", displayProjectTitle(featuredProject.title))}
                       disabled={busy} onPress={() => handleDeleteProject(featuredProject)} style={styles.projectDelete}>
                       <Feather name="trash-2" size={17} color={STUDIO_COLORS.muted} />
                     </PressableScale>
@@ -484,7 +484,7 @@ export default function HomeScreen() {
                   <PressableScale
                     pressedScale={0.98}
                     accessibilityRole="button"
-                    accessibilityLabel={tx("打开项目 {0}", project.title)}
+                    accessibilityLabel={tx("打开项目 {0}", displayProjectTitle(project.title))}
                     accessibilityState={{ disabled: busy, busy: opening === project.id }}
                     disabled={busy}
                     onPress={() => handleLoadProject(project.id)}
@@ -505,7 +505,7 @@ export default function HomeScreen() {
                     {opening === project.id ? (
                       <View style={styles.projectDelete}><ActivityIndicator size="small" color={STUDIO_COLORS.text} /></View>
                     ) : (
-                      <PressableScale accessibilityRole="button" accessibilityLabel={tx("删除项目 {0}", project.title)}
+                      <PressableScale accessibilityRole="button" accessibilityLabel={tx("删除项目 {0}", displayProjectTitle(project.title))}
                         disabled={busy} onPress={() => handleDeleteProject(project)} style={styles.projectDelete}>
                         <Feather name="trash-2" size={17} color={STUDIO_COLORS.muted} />
                       </PressableScale>

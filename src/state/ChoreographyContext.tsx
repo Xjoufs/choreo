@@ -17,7 +17,7 @@ import { createLocalProjectIdentity, DEFAULT_PROJECT_TITLE } from "../services/p
 import type { ProjectDraft, ProjectRestoreData, ReplacedWork, ReviewSource, UnfinishedNaming } from "../types/project";
 import { withShapeOfDancers } from "../cv/formationShape";
 import { confirmedFormation, reviewReasonsAmong, swapDancerPlacement, swapReviewReasons, withoutFormation } from "../cv/runCorrections";
-import { FORMATION_MIN_GAP, nameAfterRetiming } from "../utils/addFormation";
+import { ADDED_FORMATION_NAME, FORMATION_MIN_GAP, nameAfterRetiming } from "../utils/addFormation";
 import { withoutSettledDepthDoubts } from "../utils/depthUncertainty";
 import { buildFormationTimeline, formationRangeProblem } from "../cv/formationTimeline";
 
@@ -377,10 +377,13 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
       if (!Number.isFinite(videoTime) || videoTime < 0 ||
         existing.some((formation) => formation.formationId === formationId ||
           Math.abs(formation.videoTime - videoTime) < FORMATION_MIN_GAP)) return state;
+      // 站位是照旁边那个队形复制的，认得出形状的当场就把形状记上：不然一模一样的两个，一个叫「圆形」，一个叫「新加」（盲审第八轮复查）。
+      const added = action.payload.shape === undefined && ADDED_FORMATION_NAME.test(action.payload.name)
+        ? withShapeOfDancers(action.payload, action.payload.dancers) : action.payload;
       return withFormationEditHistory(state, {
         choreography: {
           ...state.choreography,
-          formations: [...existing, action.payload].sort((a, b) => a.videoTime - b.videoTime),
+          formations: [...existing, added].sort((a, b) => a.videoTime - b.videoTime),
         },
       });
     }

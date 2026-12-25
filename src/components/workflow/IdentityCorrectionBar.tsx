@@ -71,9 +71,10 @@ export interface IdentityCorrectionBarProps {
 
 /**
  * canExtend：这句话说的是一次有终点的对调，还可以「一直改到结尾」。
- * canUndo：这句话说的是一次真的改了的事。没改成、撤销完的话旁边不放「撤销」：那时撤掉的是更早的、改对了的一次。
+ * canUndo：这句话说的是一次真的改了的事。没改成的话旁边不放「撤销」：那时撤掉的是更早的、改对了的一次。
+ * undone：这句话说的是刚撤掉了一次；前面还有能撤的，旁边放「再撤销一次」。
  */
-export interface SaidLine { text: string; canExtend: boolean; canUndo: boolean }
+export interface SaidLine { text: string; canExtend: boolean; canUndo: boolean; undone: boolean }
 
 /** 页面替这里画的按钮按下去要做的事。 */
 export interface SwapHandlers {
@@ -171,10 +172,12 @@ export default function IdentityCorrectionBar({
   const said = busyText ? null : swapMessage ?? message?.text ?? null;
   /** 这句话说的那件事真的改了编号。 */
   const saidChanged = swapMessage ? settled?.applied === true : message?.changed === true;
+  /** 这句话说的是刚撤掉了一次：前面还有能撤的，就在旁边接着撤。 */
+  const undone = !swapMessage && message?.undone === true;
   const onSayRef = useRef(onSay);
   onSayRef.current = onSay;
   const canExtend = extendable !== null;
-  useEffect(() => { onSayRef.current?.(said ? { text: said, canExtend, canUndo: saidChanged } : null); }, [said, canExtend, saidChanged]);
+  useEffect(() => { onSayRef.current?.(said ? { text: said, canExtend, canUndo: saidChanged, undone } : null); }, [said, canExtend, saidChanged, undone]);
   const time = Math.max(0, editor.currentTime);
   const ready = !lockedReason && first !== null && second !== null && first !== second;
   const choose = (id: number) => {
@@ -222,7 +225,8 @@ export default function IdentityCorrectionBar({
   const undo = () => {
     if (!onUndo) return;
     setPending(null);
-    setMessage({ text: onUndo() ? tx("已撤销上一次修改。") : tx("这次修改之后结果又变过，不能撤销了。"), undone: true });
+    const done = onUndo();
+    setMessage({ text: done ? tx("已撤销上一次修改。") : tx("这次修改之后结果又变过，不能撤销了。"), undone: done });
   };
   if (dock) dock.current = { swap, extend, swapHere, clear: () => { setFirst(null); setSecond(null); setMessage(null); }, undo };
   // 没选人时右边是「此处补点名」，提示挪到小图上方一行；选了人进入对调（两者互斥，设计稿 R-2）。
@@ -348,7 +352,7 @@ export default function IdentityCorrectionBar({
               onPress={undo}
               hitSlop={{ top: 6, bottom: 6, left: 8, right: 8 }} style={styles.undo}>
               {/* 旁边那句说的是没改成的事：写明撤的是上一次改的，不然看着像撤这句话。 */}
-              <Text style={styles.undoText}>{said && !saidChanged && !message?.undone ? tx("撤销上一次修改") : tx("撤销")}</Text>
+              <Text style={styles.undoText}>{undone ? tx("再撤销一次") : said && !saidChanged ? tx("撤销上一次修改") : tx("撤销")}</Text>
             </Pressable>
           ) : null}
         </View>

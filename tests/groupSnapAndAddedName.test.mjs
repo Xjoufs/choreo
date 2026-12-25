@@ -59,6 +59,19 @@ test("斜着拖两个人：按住的那个落到格线交点上；只拖一个�
   assert.deepEqual(spots(one), [[30, 60]]);
 });
 
+test("照旁边的队形原样复制出来的，名字当场就带上形状，不写「新加」；认不出形状的不带", () => {
+  const h = harness({ screen: true });
+  const add = (formationId, videoTime, spot) => {
+    h.dispatch({ type: "INSERT_FORMATION", payload: { formationId, name: `新队形 0:${videoTime}`, videoTime, isAIGenerated: false, isManuallyEdited: true,
+      dancers: [1, 2, 3, 4, 5, 6].map((id) => ({ id, name: String(id), ...spot(id) })) } });
+    const { name, shape } = h.state.choreography.formations.find((formation) => formation.formationId === formationId);
+    return [name, shape];
+  };
+  const ring = h.load("src/cv/formationTemplates.ts").generateTemplate("circle-6", 6);
+  assert.deepEqual(add("ring", 48, (id) => ring[id - 1]), ["新队形 0:48 · 圆形", "circle"]);
+  assert.deepEqual(add("loose", 52, (id) => ({ x: id * 13, y: [20, 70, 45, 30, 80, 55][id - 1] })), ["新队形 0:52", undefined]);
+});
+
 test("对着视频加的队形，摆出认得的形状以后名字带上形状；改时间、撤销都跟着", () => {
   const six = (spot) => [1, 2, 3, 4, 5, 6].map((id) => ({ id, name: String(id), ...spot(id) }));
   const h = harness({ screen: true });

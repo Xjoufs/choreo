@@ -183,7 +183,8 @@ test("after a swap the tags on the video are placed afresh, for whoever has the 
 });
 
 // 第八轮推送前的复查：没改成的话旁边也有「撤销」，点下去撤掉的是更早的、改对了的一次。
-test("撤销 stands only beside a sentence about something that was changed; × also puts that sentence away", () => {
+test("撤销 stands only beside a sentence about something that was changed; × also puts that sentence away", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
   const { draw, calls } = phonePage(393, 699);
   const note = (tree) => find(tree, (n) => n.props?.testID === "review-say-note");
   const undo = (tree) => labelled(note(tree), "撤销上一次对调或补点名");
@@ -204,7 +205,15 @@ test("撤销 stands only beside a sentence about something that was changed; × 
   undo(draw()).props.onPress();
   assert.deepEqual(calls.at(-1), ["undo"]);
   assert.match(text(note(draw())), /已撤销上一次修改/);
-  assert.equal(undo(draw()), null);
+  // 对调以后又延到结尾：要撤两次。还能撤就在同一行接着撤；连点的第二下不算。
+  const count = calls.length;
+  assert.equal(text(undo(draw())), "再撤销一次");
+  undo(draw()).props.onPress();
+  assert.equal(calls.length, count, "the second tap of a double tap takes nothing more back");
+  t.mock.timers.tick(500);
+  undo(draw()).props.onPress();
+  assert.equal(calls.length, count + 1);
+  assert.equal(undo(draw({ canUndoSwap: false })), null, "nothing left to undo");
 });
 
 test("after a swap, playing on to check it: the page says why it stopped, or that the video is between formations, instead of the old result", () => {
