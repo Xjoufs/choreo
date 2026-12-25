@@ -559,7 +559,7 @@ export function withRenumberedReason(formation: Formation, dancerIds: number[], 
  * - 手动改过（或用户自己加的）队形不重算、原样保留；其中有这两个人的标「编号改过」待确认；
  * - time 之前的队形一律不动；
  * - 换到结尾时，视频放完以后的队形也跟着换两人的站位：那里没有画面可对，编号是照前面的队形排的（盲审第八轮 2.2：
- *   以前说「已对调」，台上一个没换）。
+ *   以前说「已对调」，台上一个没换）；其中已确认的退回待确认。
  * scope 给了队形 id 时只改这个队形的站定时段（「只改这个队形」），其余队形和逐帧编号不动。
  */
 export function swapKeepingEdits(
@@ -597,6 +597,8 @@ export function swapKeepingEdits(
     const dancers = swapDancerPlacement(formation.dancers, a, b);
     if (dancers === formation.dancers) return formation;
     tail.add(formation.formationId);
+    // 原来已确认的退回待确认，和识别出来的队形同一条规矩（见 mergeRebuiltKeepingEdits）；本来就待确认的，原因跟着换号。
+    if (formation.needsReview !== true) return withRenumberedReason({ ...formation, dancers }, [a, b], time, true);
     return { ...formation, dancers, ...(formation.reviewReasons ? { reviewReasons: swapReviewReasons(formation.reviewReasons, a, b) } : {}) };
   });
   // 从视频放完以后换起：没有逐帧编号要改，也不用重算。
