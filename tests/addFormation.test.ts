@@ -5,7 +5,7 @@ import test from "node:test";
 import { buildFormationTimeline } from "../src/cv/formationTimeline";
 import type { Formation } from "../src/types/formation";
 import { addedFormationEffect, withFormationAdded } from "../src/cv/planFormationRange";
-import { timeEffectText } from "../src/text/formationTimeText";
+import { addedFormationText, timeEffectText } from "../src/text/formationTimeText";
 import { addedFormationName, FORMATION_MIN_GAP, planAddedFormation } from "../src/utils/addFormation";
 
 /** 各个队形占着哪一段时间：页面上就是这么算了交给 planAddedFormation 的。 */
@@ -263,6 +263,25 @@ test("站在一个队形点「添加」：就加在它和下一个之间，放�
   // 站在最后一个上：接在它后面，排到视频之后也行。
   const last = planAddedFormation({ ...base, videoTime: 23, copyFrom: formations[1] });
   assert.deepEqual(last.kind === "add" && [last.formation.videoTime, last.shorten], [28.3, undefined]);
+});
+
+// 盲审第九轮复查：开着队形 3、视频停在队形 4 里点「添加」，说「已加在队形 4 后面」，摆的却是队形 3 的站位，也没说从哪来，看着像加错了。
+test("站位不是从它接着的那个队形复制来的：提示里总说清是哪一个；就是从它来的、又有别的要说，不重复", () => {
+  const formations = [formation("a", 16), formation("b", 23), formation("c", 30)];
+  const holds = [["a", 13.8, 19.1], ["b", 20.9, 26.3], ["c", 28, 32]].map(([id, start, end]) =>
+    ({ linkedFormationId: id as string, startTime: start as number, endTime: end as number }));
+  const ranges = spans(formations, holds);
+  const said = (open: number, videoTime: number) => {
+    const plan = planAddedFormation({ formations, ranges, videoUri: "file:///v.mov", videoDuration: 48, videoTime, copyFrom: formations[open], formationId: "new" });
+    if (plan.kind !== "add") throw new Error("not added");
+    assert.equal(plan.copiedFrom, formations[open]);
+    const effect = addedFormationEffect(ranges, withFormationAdded(formations, plan.formation, plan.shorten), holds, 48, "new");
+    return addedFormationText(plan, effect, (name) => name, formations[open].name);
+  };
+  assert.match(said(0, 23), /^已加在“b”后面（0:26），站位复制自“a”，b 跟着改到 0:25 结束。/);
+  assert.match(said(1, 23), /^已加在“b”后面（0:26），b 跟着改到 0:25 结束。/);
+  assert.match(said(0, 20), /^已在 0:20 添加队形，站位复制自“a”，a 跟着改到 0:19 结束。/);
+  assert.equal(said(2, 30), "已加在“c”后面（0:34），站位复制自“c”", "没别的要说：照旧说一句");
 });
 
 test("前一个太短、借不出时间：不加，说清和哪一个挨得太近", () => {
