@@ -1027,7 +1027,8 @@ test("score: a video that is likely to be recognised badly says so once, and poi
 });
 
 // 盲审第七轮 2.16 / 4.4：手工作品改名和分享只在「导入视频」那一页里有。
-test("the piece can be renamed and shared from the overview, manual pieces included", () => {
+test("the piece can be renamed and shared from the overview, manual pieces included", async () => {
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
   const h = harness(project({ choreography: { title: "未命名编舞", formations: project().choreography.formations } }));
   let tree = openOverview(h);
   button(tree, "修改作品名称").props.onPress();
@@ -1046,9 +1047,18 @@ test("the piece can be renamed and shared from the overview, manual pieces inclu
   input().props.onChangeText("写了一半就返回");
   button(h.render(), "返回").props.onPress();
   assert.deepEqual(h.actions.at(-1), { type: "RENAME_PROJECT", payload: "写了一半就返回" }, "leaving keeps what was typed");
+  await tick();
 
   button(h.render(), "更多").props.onPress();
   button(h.render(), "分享项目副本（.dance）").props.onPress();
+  assert.equal(h.actions.at(-1), "export");
+  // 名字还在框里就点分享：先存，分享出去的是新名字。
+  button(h.render(), "修改作品名称").props.onPress();
+  input().props.onChangeText("分享前改的");
+  button(h.render(), "更多").props.onPress();
+  button(h.render(), "分享项目副本（.dance）").props.onPress();
+  assert.deepEqual(h.actions.at(-1), { type: "RENAME_PROJECT", payload: "分享前改的" });
+  await tick();
   assert.equal(h.actions.at(-1), "export");
   tree = h.render();
   assert.equal(find(tree, (node) => node.props?.testID === "score-menu"), null, "the menu closes");
@@ -1075,4 +1085,35 @@ test("opened from the editor to see the walk: it plays from the given moment, an
   assert.deepEqual(h.routes.at(-1), { dismissTo: "/editor" });
   assert.equal(hand.takePendingWizardAction(), "prepare-video");
   assert.equal(hand.takeReviewOrigin(), "sync");
+});
+
+test("a new name typed in the overview is in the piece before the page below saves it and leaves", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = harness(project(), { params: { entry: "auto" } });
+  const left = [];
+  h.load("src/state/pendingFormationOpen.ts").setWizardLeaveHandler(() => left.push(h.actions.length));
+  let tree = openOverview(h);
+  button(tree, "修改作品名称").props.onPress();
+  find(h.render(), (node) => node.type === "TextInput" && node.props.accessibilityLabel === "作品名称").props.onChangeText("年会开场");
+  tree = h.render();
+  button(tree, "返回").props.onPress();
+  button(tree, "返回").props.onPress();
+  assert.deepEqual(h.actions, [{ type: "RENAME_PROJECT", payload: "年会开场" }]);
+  assert.deepEqual(left, [], "one tick later: the page below saves what it last rendered with");
+  t.mock.timers.tick(1);
+  assert.deepEqual(left, [1], "and only once");
+  button(h.render(), "返回").props.onPress();
+  assert.deepEqual(left, [1, 1], "nothing typed: at once");
+});
+
+test("检查编号 while the stage runs on its own time: the review page is told that moment", () => {
+  const h = harness(project({ videoInfo: null, videoStatus: "error", autoAnalysis: { frames: [], segments: [] } }), { editor: { currentTime: 1 } });
+  h.render();
+  const card = (tree) => find(tree, (node) => node.type === "FormationMotionStage")?.props.time;
+  button(h.render(), "下一个队形").props.onPress();
+  const shown = card(h.render());
+  assert.ok(shown > 1.5, String(shown));
+  button(h.render(), "更多").props.onPress();
+  button(h.render(), "检查编号").props.onPress();
+  assert.equal(h.editor.currentTime, shown);
 });

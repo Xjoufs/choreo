@@ -232,3 +232,11 @@ test("点时间条：第一个队形之前、最后一个队形之后的空白�
   assert.equal(snapTimeToBlock(timeline, 13.5, tolerance), 14.8);
 });
 
+
+test("two neighbouring formations that read the same are told apart by their numbers", () => {
+  const named = (id: string, name: string, startTime: number, endTime: number) => formation(id, startTime, { name, startTime, endTime });
+  const line = (first: string, second: string) => describeMoment(stageAtTime(buildFormationTimeline([named("a", first, 0, 2), named("b", second, 5, 8)], undefined), 3.5));
+  assert.equal(line("副歌", "副歌"), "换位中：队形 1 → 队形 2");
+  assert.equal(line("Second verse left", "Second verse right"), "换位中：队形 1 → 队形 2", "the same once shortened");
+  assert.equal(line("主歌", "副歌"), "换位中：主歌 → 副歌");
+});

@@ -89,3 +89,42 @@ test("the piece can be renamed by tapping its name in the editor, and going back
   assert.equal(h.state.choreography.title, "年会开场");
   assert.deepEqual(h.routes.at(-1), { back: true });
 });
+
+/* 推送前自己审出来的几处：光标一直没离开时间框（真机上点按钮不让输入框失焦）时。 */
+
+test("deleting right after typing a time: the time is kept, and the banner with 撤销 is there", () => {
+  // 手机上时间那一行打开时没有删除按钮；平板上两样一直都在。
+  const h = three({ windowSize: { width: 834, height: 1194 } });
+  typeRange(h, "9", "12");
+  press(h, "删除这个队形");
+  h.flushLongPress(); h.render();
+  h.alerts.at(-1)[2].find((item) => item.style === "destructive").onPress(); h.render(); h.render();
+  assert.equal(h.state.choreography.formations.some((item) => item.formationId === "f2"), false);
+  assert.match(h.nodes().filter((node) => node.type === "Text").map((node) => flatText(node.props.children)).join("|") + JSON.stringify(h.nodes().filter((node) => node.type === "NoticeBar" || node.props.text).map((node) => node.props.text)), /已删除“开场”/);
+  press(h, "撤销这次修改"); h.render();
+  const back = h.state.choreography.formations.find((item) => item.formationId === "f2");
+  assert.deepEqual([back.startTime, back.endTime], [9, 12]);
+});
+
+test("a second time typed without the cursor ever leaving the field is settled too", () => {
+  const h = three();
+  typeRange(h, "9", "12");
+  press(h, "切换到队形 3：队形 3"); h.render();
+  // 平板上时间那一行一直在，光标也一直在框里：不会再报一次 onFocus。
+  if (!byLabel(h, END)) press(h, "修改队形时间");
+  byLabel(h, END).props.onChangeText("30"); h.render();
+  press(h, "切换到队形 1：Manual"); h.render();
+  assert.equal(h.state.choreography.formations.find((item) => item.formationId === "f3").endTime, 30);
+});
+
+test("while an error covers the title, tapping it does not open the name field hidden underneath", () => {
+  const h = three();
+  const reach = () => {
+    const holder = h.nodes().find((node) => node.type === "View" && h.nodes(node.props.children).some((child) => child.props?.accessibilityLabel === "修改作品名称") && node.props.pointerEvents !== undefined && node.props.testID === undefined);
+    return holder.props.pointerEvents;
+  };
+  assert.equal(reach(), "auto");
+  typeRange(h, "4", "20");
+  byLabel(h, END).props.onSubmitEditing(); h.render();
+  assert.equal(reach(), "none");
+});

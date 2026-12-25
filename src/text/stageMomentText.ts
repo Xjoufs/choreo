@@ -12,7 +12,10 @@ export function describeMoment(moment: StageMoment): string {
   if (moment.phase === "before" && moment.next) return tx("还没到第一个队形（{0} 开始）", formatTime(moment.next.start));
   if (moment.phase === "empty" || !moment.block) return tx("还没有队形");
   if (moment.phase === "move" && moment.next) {
-    return tx("换位中：{0} → {1}", called(moment.block), called(moment.next));
+    const [from, to] = [called(moment.block), called(moment.next)];
+    // 两个队形同名，或者名字开头一样、截短以后分不开：写第几个。
+    if (from === to) return tx("换位中：{0} → {1}", formationShortName("", moment.block.index), formationShortName("", moment.next.index));
+    return tx("换位中：{0} → {1}", from, to);
   }
   if (moment.phase === "gap") return tx("空档：{0} 之后，这段没有识别到站定的队形", called(moment.block));
   if (moment.phase === "pre") return tx("{0}（未换位）", called(moment.block));

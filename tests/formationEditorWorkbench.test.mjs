@@ -366,7 +366,8 @@ test("起止不能伸进前后两个队形：说出最早 / 最晚能到哪儿",
   assert.ok(alertsShown(h).some(text => /最早只能从 0:25 开始：前一个队形站到那时。/.test(text)), alertsShown(h).join(" | "));
   assert.equal(spanOf(h, "f3")[0], undefined);
   press(h, "切换到队形 2：Second");
-  assert.deepEqual(alertsShown(h), [], "换了队形，上一个队形的报错不跟过来");
+  // 盲审第七轮 4.22：没存上的时间换队形时要说一声，点名是哪个队形的，不能一声不响就没了。
+  assert.match(alertsShown(h).join(" | "), /^Third 的时间没改成 0:22–0:41：最早只能从 0:25 开始/);
   typeTime(h, END, "0:45"); press(h, "确定队形时间");
   assert.ok(alertsShown(h).some(text => /最晚只能到 0:40：下一个队形从那时开始。/.test(text)), alertsShown(h).join(" | "));
   assert.deepEqual(spanOf(h, "f2"), [20, 25]);
@@ -464,7 +465,7 @@ test("点「确定」没改成的时间不跟到别的队形去：切走再切�
   assert.deepEqual(alertsShown(h), [], "不改了，报错也一起收掉");
   typeTime(h, START, "abc"); press(h, "确定队形时间");
   press(h, "切换到队形 1：Manual");
-  assert.deepEqual(alertsShown(h), [], "队形 1 没有填错什么");
+  assert.match(alertsShown(h).join(" | "), /^Second 的时间没改成 abc–/, "说的是队形 2，不是眼前的队形 1（盲审第七轮 4.22）");
   press(h, "切换到队形 2：Second");
   assert.deepEqual(alertsShown(h), [], "切回来不再挂着上次的报错");
   openTime(h);

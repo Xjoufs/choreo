@@ -287,21 +287,26 @@ export default function FormationSyncScreen() {
     if (params.entry === "auto" || overEditor) setReviewOrigin(tab);
     if (overEditor) router.dismissTo("/editor"); else leave();
   };
-  /** 检查编号：打开视频此刻的那个队形。 */
-  const checkNumbersHere = () => { setReviewAtPlayhead(); openReview(); };
+  /** 检查编号：打开舞台此刻的那个队形。拆开播放、视频放不了时舞台走的是自己的时间，要告诉那一页。 */
+  const checkNumbersHere = () => {
+    if (!linked) editorDispatch({ type: "SET_CURRENT_TIME", payload: time });
+    setReviewAtPlayhead();
+    openReview();
+  };
   /** 去检查待确认的队形：检查编号页跟着视频时间走，先把时间放到第一个待确认的队形上，过去就停在它那里（设计稿 2.2）。 */
   const openPendingReview = () => {
     // 只差过渡的卡也算：检查编号页会停在第一张待确认的卡上，这里把时间放到同一张。
     const inbound = new Set((pendingTransitions ?? []).filter((transition) => transition.needsReview).map((transition) => transition.toFormationId));
     const pending = sourceTimeline.find((block) => block.needsReview || inbound.has(block.formationId));
     if (pending) editorDispatch({ type: "SET_CURRENT_TIME", payload: pending.time });
-    checkNumbersHere();
+    setReviewAtPlayhead();
+    openReview();
   };
   /**
    * 左上角返回。这一页是自动打开的（作品库打开已有队形的作品、第一次识别完）时直接回作品库，不停在检查编号页
    *（主人 2026-12-05 定）；存盘和收尾由下面的向导页做。从检查编号页点进来的，照旧回检查编号页。
    */
-  const goBack = () => { pauseAll(); titleEdit.save(); if (params.entry === "auto" && leaveWizardToLibrary()) return; leave(); };
+  const goBack = () => { pauseAll(); titleEdit.saveThen(() => { if (params.entry === "auto" && leaveWizardToLibrary()) return; leave(); }); };
   const reRecognize = () => { setPendingWizardAction("prepare-video"); openReview(); };
   /** 改队形：进编辑器，停在当前这个队形；返回时回到这一页。 */
   const editFormationAt = (formationId: string | undefined) => {
@@ -315,6 +320,10 @@ export default function FormationSyncScreen() {
     choreoDispatch({ type: "SET_SELECTED_FORMATION_ID", payload: target });
     router.push({ pathname: "/formation/[formationId]", params: { formationId: target, from: "score" } });
   };
+  // 名字还在输入框里就点了分享：先存下，等一拍，分享出去的才是新名字。
+  const exportRef = useRef(projectActions.exportProject);
+  exportRef.current = projectActions.exportProject;
+  const shareCopy = () => { setMenuOpen(false); pauseAll(); titleEdit.saveThen(() => { void exportRef.current(); }); };
   const manualProject = isManualProject(choreo);
   const menuActions: Array<{ key: string; label: string; icon: "edit-3" | "user-check" | "refresh-cw" | "film" | "type" | "upload"; run: () => void }> = [
     ...(canEdit ? [{ key: "edit", label: tx("改队形"), icon: "edit-3" as const, run: () => editFormationAt(moment.block?.formationId) }] : []),
@@ -326,12 +335,12 @@ export default function FormationSyncScreen() {
     ...(manualProject ? [{ key: "import", label: tx("导入视频"), icon: "film" as const, run: reRecognize }] : []),
     // 改名和分享以前只有检查编号页上有，手工作品要先点「导入视频」才看得到（盲审第七轮 2.16 / 4.4）。
     { key: "rename", label: tx("改作品名"), icon: "type" as const, run: () => { setMenuOpen(false); selectTab("overview"); titleEdit.begin(); } },
-    { key: "share", label: tx("分享项目副本（.dance）"), icon: "upload" as const, run: () => { setMenuOpen(false); pauseAll(); void projectActions.exportProject(); } },
+    { key: "share", label: tx("分享项目副本（.dance）"), icon: "upload" as const, run: shareCopy },
   ];
 
   const selectTab = (next: SyncTab) => {
     // 一览里没有视频画面：切过去时先停下，免得视频在看不见的地方继续走。
-    if (next !== tab) pauseAll();
+    if (next !== tab) { pauseAll(); titleEdit.save(); }
     setTab(next);
   };
 

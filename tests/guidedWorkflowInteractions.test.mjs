@@ -184,7 +184,7 @@ test("opening, creating and leaving formations pause before navigation", async (
     const screen = h.load("src/screens/GuidedProjectEditor.tsx").default;
     const tree = h.render(screen);
     if (action === "home") await find(tree, (node) => node.props?.accessibilityLabel === "返回首页").props.onPress();
-    else find(tree, (node) => node.type === "ReviewStep").props[action]("manual-1");
+    else find(tree, (node) => node.type === "ReviewStep").props[action](action === "onCreateFormation" ? undefined : "manual-1");
     assert.deepEqual(h.navigationPlayback, [false], action);
     assert.equal(h.editor.isPlaying, false);
     if (action === "onCreateFormation") assert.equal(h.state.choreography.formations.at(-1).videoTime, 13);

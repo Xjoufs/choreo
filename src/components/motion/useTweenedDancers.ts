@@ -55,6 +55,8 @@ export function useTweenedDancers(
     }
     const start = Date.now();
     let handle = 0;
+    // 动画的第一步要等下一帧；这中间页面因为别的事又画一次（换队形时清掉选中的人），也得留在出发的地方。
+    setFrame(from);
     const step = () => {
       const progress = Math.min(1, (Date.now() - start) / duration);
       const next = interpolateDancers(from, to, easeOutCubic(progress));

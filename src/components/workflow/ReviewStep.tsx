@@ -73,7 +73,7 @@ export interface ReviewStepProps {
   /** 这个队形不对：由上层给出「去改 / 删掉」的选择。 */
   onRejectFormation?: (formationId: string) => void;
   onOpenFormation: (formationId: string) => void;
-  onCreateFormation: () => void;
+  onCreateFormation: (select: (formationId: string) => void) => void;
   /**
    * 「存此刻」：把视频此刻识别到的位置存成队形（这一刻已经属于某个队形时由上层问一句再替换它）。
    * 存好后上层调用 select(formationId)，复核页停到这个队形上。
@@ -380,12 +380,15 @@ export default function ReviewStep({
 
   const timelineRef = useRef(timeline);
   timelineRef.current = timeline;
+  const hasSelection = useRef(false);
+  hasSelection.current = selectedItemId !== null;
   // 从「跟视频看」返回：回到走之前停着的那个待确认的队形，视频也拨回它的时刻。
   // 在那边点的是「检查编号 / 去检查」：打开视频此刻的那个队形，视频不动。
   useFocusEffect(useCallback(() => {
     const id = returnToItemId.current;
     returnToItemId.current = null;
-    if (takeReviewAtPlayhead() && editorNow.current.currentTime > 0.05) {
+    // 还没选过任何队形时不在这里取：下面第一次选队形的那一步会用它（两处都选的话，后跑的那个会把视频拨走）。
+    if (hasSelection.current && takeReviewAtPlayhead() && editorNow.current.currentTime > 0.05) {
       const here = blockAtTime(timelineRef.current, editorNow.current.currentTime);
       if (here) { setSelectedItemId(here.formationId); setDetailsExpanded(false); return; }
     }
@@ -393,8 +396,6 @@ export default function ReviewStep({
     if (item) selectItem(item);
   }, [selectItem]));
 
-  /** 这一页第一次选队形之前，是不是被编排谱盖着的。 */
-  const wasCovered = useRef(false);
   /** 上一次确实停在的那个队形、它的时刻和当时的队形顺序；它不在了时用来决定停到哪。 */
   const lastSelected = useRef<{ id: string; time: number; ids: string[] } | null>(null);
   /**
@@ -403,8 +404,10 @@ export default function ReviewStep({
    */
   const switchSource = (source: "current" | "preview") => {
     if (source === state.reviewSource) return;
-    const shown = source === "preview" ? state.analysisPreview?.formations ?? [] : state.choreography.formations;
-    const segments = (source === "preview" ? state.analysisPreview : state.autoAnalysis)?.segments;
+    // 新的那份一个队形都没有时，这一页画的仍是现在的队形：按画出来的那份挑，不然视频会跳到第一个待确认的。
+    const preview = source === "preview" && !emptyPreview ? state.analysisPreview : null;
+    const shown = preview ? preview.formations : state.choreography.formations;
+    const segments = (preview ?? state.autoAnalysis)?.segments;
     const now = editorNow.current.currentTime;
     const landing = landingAtTime(buildFormationTimeline(shown, segments, videoDuration), now);
     editorDispatch({ type: "SET_PLAYING", payload: false });
@@ -432,13 +435,13 @@ export default function ReviewStep({
       return;
     }
     // 盖在别的页下面、还没选过：先不选（画面上显示的已经是会被选中的那个），等露出来再选、再拨时间。
-    if (inBackground && selectedItemId === null) { wasCovered.current = true; return; }
+    if (inBackground && selectedItemId === null) return;
     // 停着的队形不在了：只是它被删掉，就停到补上它位置的那个；整份识别结果换了，就停到时间上最近的那个。
     // 都不跳回开头。只有还没选过任何队形时，才从第一个待确认的开始。
     const from = selectedItemId !== null ? lastSelected.current : null;
-    // 刚从盖在上面的编排谱过来：人在那边停在哪一刻，这里就打开哪个队形，视频不动（盲审第七轮 2.14：停在 0:44 点「检查编号」，
+    // 在盖着这一页的编排谱里点了「检查编号」：那边停在哪一刻，这里就打开哪个队形，视频不动（盲审第七轮 2.14：停在 0:44 点过来，
     // 打开的是 0:10 的队形）。视频还在开头没动过，就照旧从第一个待确认的开始。
-    if (from === null && wasCovered.current && hasPlayableVideo && editorNow.current.currentTime > 0.05) {
+    if (from === null && takeReviewAtPlayhead() && editorNow.current.currentTime > 0.05) {
       const here = blockAtTime(timeline, editorNow.current.currentTime);
       if (here) { setSelectedItemId(here.formationId); return; }
     }
@@ -732,7 +735,7 @@ export default function ReviewStep({
             ? () => onRejectFormation(selectedFormation.formationId) : undefined}
           onEdit={editSelected}
           onSnapshot={canSnapshot ? () => onSnapshotFormation?.(showSaved) : undefined}
-          onCreate={canApplyAnalysis ? undefined : onCreateFormation}
+          onCreate={canApplyAnalysis ? undefined : () => onCreateFormation(showSaved)}
         />
   );
 

@@ -1,5 +1,5 @@
 import { Feather } from "@expo/vector-icons";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, type TextStyle } from "react-native";
 
 import { STUDIO_COLORS, STUDIO_SPACE } from "../../constants/theme";
@@ -7,7 +7,7 @@ import { tx } from "../../i18n/tx";
 import { useChoreography } from "../../state/useChoreography";
 import { displayProjectTitle } from "../../text/displayNames";
 
-export interface ProjectTitleEdit {
+interface ProjectTitleEdit {
   title: string;
   /** 正在改的那几个字；没在改是 null。 */
   draft: string | null;
@@ -15,6 +15,11 @@ export interface ProjectTitleEdit {
   change: (text: string) => void;
   /** 把写好的名字存下来（没在改就什么都不做）。离开页面前也要调一次：直接点返回时输入框不一定先失焦。 */
   save: () => void;
+  /**
+   * 存下名字再离开这一页。名字真的改了就等一拍再走：回作品库时存盘的是下面的向导页，它读的是自己上一次渲染时的作品，
+   * 不等的话存的是旧名字，看着像没改上。等的这一拍里再点一次不重复走。
+   */
+  saveThen: (leave: () => void) => void;
 }
 
 /**
@@ -27,17 +32,31 @@ export function useProjectTitleEdit(): ProjectTitleEdit {
   const draftRef = useRef(draft);
   draftRef.current = draft;
   const title = state.choreography.title;
+  const leaving = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (leaving.current) clearTimeout(leaving.current); }, []);
+  /** 返回名字是不是真的改了。 */
+  const save = (): boolean => {
+    const text = draftRef.current;
+    if (text === null) return false;
+    draftRef.current = null;
+    setDraft(null);
+    dispatch({ type: "RENAME_PROJECT", payload: text });
+    return text.trim() !== "" && text !== title;
+  };
+  // 不经过这一页的返回键就走了（返回手势、浏览器后退）：写了一半的名字也算数。
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  useEffect(() => () => { saveRef.current(); }, []);
   return {
     title,
     draft,
     begin: () => setDraft(title),
     change: setDraft,
-    save: () => {
-      const text = draftRef.current;
-      if (text === null) return;
-      draftRef.current = null;
-      setDraft(null);
-      dispatch({ type: "RENAME_PROJECT", payload: text });
+    save: () => { save(); },
+    saveThen: (leave) => {
+      if (leaving.current) return;
+      if (!save()) { leave(); return; }
+      leaving.current = setTimeout(() => { leaving.current = null; leave(); }, 0);
     },
   };
 }

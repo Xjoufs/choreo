@@ -158,6 +158,8 @@ export default function FormationEditorScreen() {
     if (!currentFormation) return;
     // 又开始写了：上一次「时间没改：…」那句不再挂着。
     if (problem?.passing) setProblem(null);
+    // 正在打字，光标就在这个框里：落定过一次以后光标没动过地方，不会再报一次「得到光标」，第二次写的时间就没人管了。
+    focusedTimeField.current = field;
     setTimeDraft({ formationId: currentFormation.formationId, base: rangeBase, start: field === "start" ? text : startInput, end: field === "end" ? text : endInput });
   };
   /** 光标在哪个时间框里；两个框之间来回点不算离开。 */
@@ -168,13 +170,29 @@ export default function FormationEditorScreen() {
    * 离开时间框后的那一小会儿（见 onTimeFieldBlur）里就去换队形、加队形、删队形、返回：先把刚写的时间落定，再做后面的事。
    * 不然点得快时刚改的时间悄悄丢掉、点得慢时又算数，同一个动作两种结果。
    * 真机上点按钮不一定让输入框先失焦：光标还在时间框里的也算。
+   * 返回框里是不是真有没落定的字（光标在里面但没改过，不算）。
    */
-  const settleTimeFields = () => {
-    if (!leaveTimeTimer.current && focusedTimeField.current === null) return;
+  const settleTimeFields = (): boolean => {
+    if (!leaveTimeTimer.current && focusedTimeField.current === null) return false;
     if (leaveTimeTimer.current) clearTimeout(leaveTimeTimer.current);
     leaveTimeTimer.current = null;
     focusedTimeField.current = null;
+    const typed = Boolean(liveDraft);
     leaveTimeFieldsRef.current();
+    return typed;
+  };
+  /**
+   * 加队形、删队形前先落定时间，落定过就等一拍再做：这两件都要看各队形现在的起止和撤销历史，
+   * 同一拍里看到的还是改之前的（新队形会放错地方，「已删除 · 撤销」那条出不来）。
+   */
+  const latestActions = useRef({ add: () => {}, remove: () => {} });
+  const againTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (againTimer.current) clearTimeout(againTimer.current); }, []);
+  const settledFirst = (action: "add" | "remove"): boolean => {
+    if (againTimer.current) return true;
+    if (!settleTimeFields()) return false;
+    againTimer.current = setTimeout(() => { againTimer.current = null; latestActions.current[action](); }, 0);
+    return true;
   };
   /**
    * 刚刚没改成的那一次时间：哪个队形、想改成什么、为什么不行。填错了就去点别的队形时，这句话跟到新队形上说；
@@ -207,7 +225,7 @@ export default function FormationEditorScreen() {
   // 页面关掉时还没落定的时间也算数（返回手势不经过下面的 goBack）。
   const settleTimeFieldsRef = useRef(settleTimeFields);
   settleTimeFieldsRef.current = settleTimeFields;
-  useEffect(() => () => settleTimeFieldsRef.current(), []);
+  useEffect(() => () => { settleTimeFieldsRef.current(); }, []);
   const showNotice = (text: string, undoDepth?: number) => {
     session.notice = { id: (session.notice?.id ?? 0) + 1, text, undoDepth };
     setNoticeState(session.notice);
@@ -332,8 +350,7 @@ export default function FormationEditorScreen() {
   const toggleVideoLarge = () => { session.videoLarge = !videoLarge; setVideoLargeState(!videoLarge); };
   const toggleFocusDancers = () => { session.focusDancers = !focusDancers; setFocusDancersState(!focusDancers); };
   const addFormation = () => {
-    if (!currentFormation) return;
-    settleTimeFields();
+    if (!currentFormation || settledFirst("add")) return;
     // 放在哪、叫什么由 planAddedFormation 定（有视频加在视频此刻，没有就接在末尾）；这里只管怎么告诉用户。
     const plan = planAddedFormation({
       formations, ranges: timeline,
@@ -431,6 +448,8 @@ export default function FormationEditorScreen() {
   };
   const submitFormationRange = () => {
     if (!applyFormationRange()) return;
+    // 改成了就算离开这两个框：手机上输入框随这一行一起收掉，不一定会报「失去光标」。
+    focusedTimeField.current = null;
     startTimeRef.current?.blur?.();
     endTimeRef.current?.blur?.();
   };
@@ -459,8 +478,7 @@ export default function FormationEditorScreen() {
     setNameDraft(null);
   };
   const deleteFormation = () => {
-    if (!currentFormation) return;
-    settleTimeFields();
+    if (!currentFormation || settledFirst("remove")) return;
     const target = currentFormation;
     const neighbour = formations[currentIndex + 1] ?? formations[currentIndex - 1];
     if (!neighbour) {
@@ -482,6 +500,7 @@ export default function FormationEditorScreen() {
     if (Platform.OS === "web") { if (window.confirm(message)) remove(); }
     else Alert.alert(tx("删除这个队形"), message, [{ text: tx("取消"), style: "cancel" }, { text: tx("删除"), style: "destructive", onPress: remove }]);
   };
+  latestActions.current = { add: addFormation, remove: deleteFormation };
   const restoreHistory = (direction: "undo" | "redo") => {
     // 撤销不越过进入本页时的位置：再往前是“采用分析结果”之类不属于本页的操作。
     if (direction === "undo" && !undoEnabled) return;
@@ -631,7 +650,8 @@ export default function FormationEditorScreen() {
     <View style={styles.header}>
       <Pressable accessibilityRole="button" accessibilityLabel={tx("返回")} style={styles.button} onPress={goBack}><Feather name="arrow-left" size={25} color="white" /></Pressable>
       <View style={styles.titleBlock}>
-        <ProjectTitle edit={titleEdit} centered />
+        {/* 报错盖在标题上、自己不挡手指（下面是别的按钮）：这时点它不能点到底下的作品名，看不见的输入框会接着收字。 */}
+        <View pointerEvents={errorInHeader ? "none" : "auto"} style={styles.titleLine}><ProjectTitle edit={titleEdit} centered /></View>
         {/* 正在改作品名时输入框占满标题栏：下面这一行先让开，不然输入框的上边会顶出屏幕。 */}
         {titleEdit.draft !== null ? null : projectActions.saveStatus === "error"
           ? <Pressable accessibilityRole="button" accessibilityLabel={tx("未能保存到本机，点此重试")} hitSlop={8} onPress={() => void projectActions.save()}>
@@ -706,6 +726,7 @@ const styles = StyleSheet.create({
   headerNotices: { position: "absolute", left: 0, right: 0, top: 0, minHeight: 56, justifyContent: "center", backgroundColor: STUDIO_COLORS.background },
   button: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
   // 撑满标题栏的高度（字照旧居中）：盖在标题上的提示从标题栏顶上算起。
+  titleLine: { alignSelf: "stretch" },
   titleBlock: { flex: 1, alignItems: "center", alignSelf: "stretch", justifyContent: "center" },
   title: { flex: 1, fontSize: 17, color: STUDIO_COLORS.text, textAlign: "center", fontWeight: "700" },
   text: { fontSize: 15, color: STUDIO_COLORS.text },

@@ -482,7 +482,7 @@ export default function GuidedProjectEditor() {
         : tx("这个项目没有可用的识别结果。"),
       // 已经是作品里的队形时，给一条不用再找的出路：复制最近的站位进编辑页手动摆。
       failure === "not-everyone-visible" && !preview
-        ? [{ text: tx("知道了"), style: "cancel" }, { text: tx("复制最近的站位手动摆"), onPress: createManualFormation }]
+        ? [{ text: tx("知道了"), style: "cancel" }, { text: tx("复制最近的站位手动摆"), onPress: () => createManualFormation() }]
         : undefined,
     );
     // 停在排到视频之后的队形上（Winter 2026-12-25 起可以）：没有画面，说「不是每个人都认出来了」是错的。
@@ -548,7 +548,8 @@ export default function GuidedProjectEditor() {
     select?.(formationId);
   };
 
-  const createManualFormation = () => {
+  /** select：从检查编号页加的，告诉它加了哪个，从改队形页回来就停在它身上。 */
+  const createManualFormation = (select?: (formationId: string) => void) => {
     analysis.cancel();
     setIsPreparingVideo(false);
     // 放在哪、叫什么由 planAddedFormation 定，和编辑器的「添加队形」是同一套：有视频加在视频此刻，
@@ -578,6 +579,7 @@ export default function GuidedProjectEditor() {
       return;
     }
     choreoDispatch({ type: plan.placement === "insert" ? "INSERT_FORMATION" : "ADD_FORMATION", payload: plan.formation });
+    select?.(plan.formation.formationId);
     openFormation(plan.formation.formationId);
   };
 
@@ -652,7 +654,7 @@ export default function GuidedProjectEditor() {
    * 编排谱重新打开时还是「自动打开」的那一个，它的返回键回作品库，和点过来之前一样。
    */
   const backTarget = cameFromScore && !analysisBusy && !analysis.identityNotice && !isPickingVideo && canOpenScore(choreo) ? cameFromScore : null;
-  const goBack = () => {
+  const goBack = () => titleEdit.saveThen(() => {
     if (!backTarget) { void leaveToLibrary(); return; }
     setCameFromScore(null);
     // 是点「重新识别」过来、停在视频页上的：收起视频页，下次点「去检查」过来看到的是检查编号页。
@@ -663,7 +665,7 @@ export default function GuidedProjectEditor() {
     // 和编排谱自动打开时一样：被它盖着的时候检查编号页不选队形、不动播放时间。
     setCovered(true);
     openScore(backTarget);
-  };
+  });
 
   if (passingThrough) return <SafeAreaView testID="guided-passing-through" style={styles.safeArea} />;
 
@@ -726,7 +728,7 @@ export default function GuidedProjectEditor() {
           tracking={tracking}
           onChangeTracking={setTracking}
           onReviewFormations={hasResult ? () => setIsPreparingVideo(false) : undefined}
-          onCreateManually={createManualFormation}
+          onCreateManually={() => createManualFormation()}
           onRelinkVideo={() => void relinkVideo()}
           onToggleCalibration={() => {
             setInputError(null);
