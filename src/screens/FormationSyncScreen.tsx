@@ -245,13 +245,18 @@ export default function FormationSyncScreen() {
     }
   };
 
+  /**
+   * 翻到一个队形、点它的卡片，都停在它刚站好的那一刻。以前停在它代表画面的那一刻，有的在开头后 1 秒，有的在 4 秒，
+   * 翻一遍忽前忽后（盲审第七轮 1.9）。往里收 0.05 秒：播放器报回来的时刻差半帧时不会算成还在换位。
+   */
+  const enterBlock = (block: TimelineBlock) => seek(Math.min(block.start + 0.05, block.end));
   const step = (direction: -1 | 1) => {
     const target = neighbourBlock(timeline, moment, direction);
-    if (target) seek(target.time);
+    if (target) enterBlock(target);
   };
 
   const openBlock = (block: TimelineBlock) => {
-    seek(block.time);
+    enterBlock(block);
     setTab("sync");
   };
 
@@ -372,7 +377,9 @@ export default function FormationSyncScreen() {
             </Pressable>
           ) : null}
           <View style={styles.sideTrack}>
-            <FormationTrack label={tx("视频时间条")} timeline={timeline} duration={duration} time={editor.currentTime}
+            {/* 拆开时视频只播它自己：这一条到视频结尾为止，不写最后一个队形的结束。 */}
+            <FormationTrack label={tx("视频时间条")} timeline={timeline} duration={videoDuration && videoDuration > 0 ? videoDuration : duration}
+              time={videoDuration && videoDuration > 0 ? Math.min(editor.currentTime, videoDuration) : editor.currentTime}
               onSeek={videoPlayable ? seekVideo : undefined} trajectories={trajectories} fullPaths={fullPathsShown} />
           </View>
         </View>
@@ -598,7 +605,7 @@ export default function FormationSyncScreen() {
             <View testID="score-preview-notice" style={styles.notice}>
               <Text style={styles.noticeText}>{tx("这是新识别的结果，还没换上，这里只能看。到「检查编号」比一比再换。")}</Text>
               <View style={styles.noticeActions}>
-                <Pressable accessibilityRole="button" accessibilityLabel={tx("去检查")} style={styles.noticeButton} onPress={openReview}>
+                <Pressable accessibilityRole="button" accessibilityLabel={tx("去检查")} style={styles.noticeButton} onPress={openPendingReview}>
                   <Text style={styles.noticeButtonText}>{tx("去检查")}</Text>
                 </Pressable>
               </View>
@@ -609,7 +616,7 @@ export default function FormationSyncScreen() {
                 {tierNotice.reason ? tx("这段视频可能认不太准：{0}。到「检查编号」对着视频看一遍。", describePrecheckReason(tierNotice.reason)) : tx("这段视频可能认不太准。到「检查编号」对着视频看一遍。")}
               </Text>
               <View style={styles.noticeActions}>
-                <Pressable accessibilityRole="button" accessibilityLabel={tx("去检查")} style={styles.noticeButton} onPress={openReview}>
+                <Pressable accessibilityRole="button" accessibilityLabel={tx("去检查")} style={styles.noticeButton} onPress={openPendingReview}>
                   <Text style={styles.noticeButtonText}>{tx("去检查")}</Text>
                 </Pressable>
                 <Pressable accessibilityRole="button" accessibilityLabel={tx("知道了")} style={styles.noticeButton}

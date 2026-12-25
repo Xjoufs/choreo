@@ -194,22 +194,22 @@ test("without a playable video the stage runs on its own clock: play moves, jump
 
   button(tree, "下一个队形").props.onPress();
   tree = h.render();
-  assert.equal(stageTrack(tree).props.time, 2, "first jump lands on formation 1");
+  assert.equal(stageTrack(tree).props.time, 2.05, "first jump lands on formation 1, just after it starts");
   button(tree, "下一个队形").props.onPress();
   tree = h.render();
   tree = h.render();
-  assert.equal(stageTrack(tree).props.time, 6, "and the next one on formation 2, without bouncing back to 0:00");
+  assert.equal(stageTrack(tree).props.time, 6.05, "and the next one on formation 2, without bouncing back to 0:00");
   assert.equal(h.editor.currentTime, 0, "the (absent) video's clock is not what moved");
 
   button(tree, "上一个队形").props.onPress();
   tree = h.render();
-  assert.equal(stageTrack(tree).props.time, 2);
+  assert.equal(stageTrack(tree).props.time, 2.05);
   button(tree, "播放队形").props.onPress();
   tree = h.render();
   assert.ok(button(tree, "暂停队形"));
   for (let i = 0; i < 1000 / 100; i += 1) t.mock.timers.tick(100); // 计时器 100 ms 一跳；单步有上限，所以按真实节奏一跳一跳走
   tree = h.render();
-  assert.ok(Math.abs(stageTrack(tree).props.time - 3) < 1e-6, `one second later the stage is at 3s, got ${stageTrack(tree).props.time}`);
+  assert.ok(Math.abs(stageTrack(tree).props.time - 3.05) < 1e-6, `one second later the stage is at 3.05s, got ${stageTrack(tree).props.time}`);
   assert.equal(find(tree, (node) => node.type === "FormationMotionStage").props.moment.phase, "hold");
   assert.equal(h.editor.isPlaying, false);
 
@@ -259,11 +259,11 @@ test("linked: one set of controls drives the video, and a jump shows at once eve
   assert.ok(button(tree, "暂停"));
 
   button(tree, "下一个队形").props.onPress();
-  assert.equal(h.editor.currentTime, 2, "the jump seeks the video");
+  assert.equal(h.editor.currentTime, 2.05, "the jump seeks the video");
   h.editor.currentTime = 0.4; // 播放器在跳转生效前又回报了一次旧时间
   tree = h.render();
-  assert.equal(stageTrack(tree).props.time, 2, "the stage does not bounce back");
-  assert.equal(find(tree, (node) => node.type === "FormationMotionStage").props.time, 2);
+  assert.equal(stageTrack(tree).props.time, 2.05, "the stage does not bounce back");
+  assert.equal(find(tree, (node) => node.type === "FormationMotionStage").props.time, 2.05);
   h.editor.currentTime = 2.3;
   t.mock.timers.tick(300);
   tree = h.render();
@@ -300,6 +300,8 @@ test("unlinked, formations after the video: the video plays only itself, so play
   find(h.render(), (node) => node.type === "Pressable" && node.props.accessibilityRole === "switch" && !/镜像/.test(node.props.accessibilityLabel)).props.onPress();
   const tree = h.render();
   assert.equal(find(tree, (node) => node.type === "VideoPanel").props.playsTail, false);
+  assert.deepEqual([tracks(tree)[0].props.label, tracks(tree)[0].props.duration], ["视频时间条", 5], "the video's own bar ends with the video, not with the last formation");
+  assert.ok(tracks(tree)[1].props.duration > 5);
   button(tree, "播放视频").props.onPress();
   assert.equal(h.editor.currentTime, 0);
   assert.equal(h.editor.isPlaying, true);
@@ -365,8 +367,22 @@ test("overview: cards jump into the sync tab at that formation, with a legend fo
   const card = find(tree, (node) => node.type === "Pressable" && /^队形 b/.test(node.props.accessibilityLabel ?? ""));
   card.props.onPress();
   tree = h.render();
-  assert.equal(stageTrack(tree).props.time, 6);
+  assert.ok(Math.abs(stageTrack(tree).props.time - 6) < 0.1);
   assert.equal(find(tree, (node) => node.type === "FormationMotionStage").props.moment.block.formationId, "b");
+});
+
+// 盲审第七轮 1.9：点卡片、点「下一个 / 上一个」落在开头之后 1 到 4 秒，忽前忽后（停的是那个队形代表画面的那一刻）。
+test("cards and previous / next all arrive just after the formation starts, wherever its recognised picture was", () => {
+  const spans = [[0, 5, 4], [7, 12, 8], [14, 19, 17]];
+  const h = harness(project({ videoInfo: video, videoStatus: "loaded",
+    choreography: { title: "", formations: spans.map(([startTime, endTime, videoTime], index) => ({ ...formation(`s${index + 1}`, videoTime, 20 + index * 10), startTime, endTime })) } }));
+  const near = (expected) => assert.ok(h.editor.currentTime >= expected && h.editor.currentTime <= expected + 0.1, `${h.editor.currentTime} for a formation starting at ${expected}`);
+  button(h.render(), "下一个队形").props.onPress(); near(7);
+  button(h.render(), "下一个队形").props.onPress(); near(14);
+  button(h.render(), "上一个队形").props.onPress(); near(7);
+  button(h.render(), "上一个队形").props.onPress(); near(0);
+  find(h.render(), (node) => node.type === "Pressable" && node.props.accessibilityLabel === "一览").props.onPress();
+  find(h.render(), (node) => node.type === "Pressable" && /^队形 s3/.test(node.props.accessibilityLabel ?? "")).props.onPress(); near(14);
 });
 
 // 2026-12-23 走查：上下排时两半死板对半分，横拍的视频上下各一条黑边，手机上舞台只有 285 见方。

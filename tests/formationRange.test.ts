@@ -183,7 +183,7 @@ test("人定了结束时间的队形：从那一刻起就是换位，一直走�
   assert.deepEqual(timeline.map((block) => [block.start, block.end]), [[0, 2], [4, 8], [20, 30]]);
   const at = (time: number) => stageAtTime(timeline, time);
   assert.deepEqual([at(11).phase, at(11).block?.formationId, at(11).next?.formationId], ["move", "b", "c"]);
-  assert.equal(describeMoment(at(11)), "换位中：队形 2 → 队形 3");
+  assert.equal(describeMoment(at(11)), "换位中：队形 b → 队形 c");
   assert.equal(at(8.5).phase, "move", "0:08 一过就在走");
   // 匀着走完这 12 秒：到一半（0:14）时正好走到一半。
   assert.ok(Math.abs(at(14).dancers[0].x - (40 + 20) / 2) < 1e-6);
@@ -202,7 +202,7 @@ test("人定了结束时间的队形：从那一刻起就是换位，一直走�
   // 识别出来的站定段后面照旧：没识别到站定的那一段是空档，最后 3 秒换位，图例列「空档」。
   const recognised = buildFormationTimeline([F1, F3], holds);
   assert.deepEqual(between(recognised), [["gap", 5.2, 10.8], ["move", 10.8, 13.8]]);
-  assert.equal(describeMoment(stageAtTime(recognised, 8)), "空档：队形 1 之后，这段没有识别到站定的队形");
+  assert.equal(describeMoment(stageAtTime(recognised, 8)), "空档：队形 f1 之后，这段没有识别到站定的队形");
   assert.deepEqual(legendTrackKinds(recognised, { realPaths: false }), { still: false, gap: true });
   // 识别的项目里人把队形 1 的结束定在 0:04：从 0:04 起就是换位。
   const set = buildFormationTimeline([{ ...F1, videoTime: 3, startTime: 0, endTime: 4 }, F3], holds);

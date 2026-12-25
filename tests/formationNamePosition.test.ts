@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { setTxLocale } from "../src/i18n/tx";
-import { displayFormationName, displayFormationNameIn } from "../src/text/displayNames";
+import { displayFormationName, displayFormationNameIn, formationShortName } from "../src/text/displayNames";
 
 // 2026-12-23 盲审 2.5：7 个识别出来的队形中间「存此刻」插了一个以后，时间条和「队形 5 / 8」按位置数 1–8，
 // 卡片、标签、标题却照存着的名字显示「队形 5 · 斜线」「队形 6 · 三角形」：时间条标 6 的那段，卡片写 5。
@@ -52,4 +52,20 @@ test("手里只有队形和它所在的那份队形时，位置按时间先后�
   ];
   assert.deepEqual(formations.map((formation) => displayFormationNameIn(formation, formations)),
     ["队形 1 · 一排", "队形 4 · 斜线", "队形 2 · 方阵", "新队形 0:27 · 方阵"]);
+});
+
+// 盲审第七轮 2.7 / 4.20：队形改名为「开场」「V字」，换位时标题还是「换位中：队形 1 → 队形 2」。
+test("一行里写两个队形时：起过名字的写名字，没起过的只写「队形 N」，太长的名字只留开头", () => {
+  assert.equal(formationShortName("开场", 1), "开场");
+  assert.equal(formationShortName("队形 7 · 倒 V 字形", 3), "队形 3");
+  assert.equal(formationShortName("队形 7 · 一排 (副本)", 3), "队形 3");
+  assert.equal(formationShortName("新队形 0:49 · 方阵", 8), "队形 8", "那是加进来时的时刻，不是它现在的时间");
+  assert.equal(formationShortName("", 2), "队形 2");
+  assert.equal(formationShortName("副歌第二遍大家往前冲的那一下", 2), "副歌第二遍大家往前冲的那…");
+  setTxLocale("en");
+  try {
+    assert.equal(formationShortName("队形 7 · 一排", 3), "Formation 3");
+  } finally {
+    setTxLocale("zh");
+  }
 });

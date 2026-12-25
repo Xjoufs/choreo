@@ -2,19 +2,22 @@
 import type { StageMoment } from "../cv/formationTimeline";
 import { tx } from "../i18n/tx";
 import { formatTime, formatTimeRange } from "../utils/formatTime";
-import { displayFormationName } from "./displayNames";
+import { displayFormationName, formationShortName } from "./displayNames";
+
+/** 队形改过名字就写名字：一览的卡片上写的是「开场」，这里写「队形 1」就对不上了（盲审第七轮 2.7 / 4.20）。 */
+const called = (block: { name: string; index: number }) => formationShortName(block.name, block.index);
 
 /** 舞台上方那一行字：站定时是队形名和起止时间；换位、空档、开场前、结束后各有各的说法。 */
 export function describeMoment(moment: StageMoment): string {
   if (moment.phase === "before" && moment.next) return tx("还没到第一个队形（{0} 开始）", formatTime(moment.next.start));
   if (moment.phase === "empty" || !moment.block) return tx("还没有队形");
   if (moment.phase === "move" && moment.next) {
-    return tx("换位中：队形 {0} → 队形 {1}", moment.block.index, moment.next.index);
+    return tx("换位中：{0} → {1}", called(moment.block), called(moment.next));
   }
-  if (moment.phase === "gap") return tx("空档：队形 {0} 之后，这段没有识别到站定的队形", moment.block.index);
-  if (moment.phase === "pre") return tx("队形 {0}（未换位）", moment.block.index);
-  if (moment.phase === "arrived") return tx("队形 {0}（已到位）", moment.block.index);
-  if (moment.phase === "after") return tx("最后一个队形之后（队形 {0} 到 {1} 结束）", moment.block.index, formatTime(moment.block.end));
+  if (moment.phase === "gap") return tx("空档：{0} 之后，这段没有识别到站定的队形", called(moment.block));
+  if (moment.phase === "pre") return tx("{0}（未换位）", called(moment.block));
+  if (moment.phase === "arrived") return tx("{0}（已到位）", called(moment.block));
+  if (moment.phase === "after") return tx("最后一个队形之后（{0} 到 {1} 结束）", called(moment.block), formatTime(moment.block.end));
   const block = moment.block;
   const name = displayFormationName(block.name, block.index);
   return block.end > block.start ? `${name}　${formatTimeRange(block.start, block.end)}` : name;

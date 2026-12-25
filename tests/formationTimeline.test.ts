@@ -140,10 +140,10 @@ test("caption, previous / next and the time bar follow the moment on stage", () 
   const before = stageAtTime(timeline, 3);
   const after = stageAtTime(timeline, 50);
   assert.equal(describeMoment(holding), "队形 b　0:20–0:30");
-  assert.equal(describeMoment(moving), "换位中：队形 2 → 队形 3");
-  assert.equal(describeMoment(waiting), "空档：队形 2 之后，这段没有识别到站定的队形");
+  assert.equal(describeMoment(moving), "换位中：队形 b → 队形 c");
+  assert.equal(describeMoment(waiting), "空档：队形 b 之后，这段没有识别到站定的队形");
   assert.equal(describeMoment(before), "还没到第一个队形（0:10 开始）");
-  assert.equal(describeMoment(after), "最后一个队形之后（队形 3 到 0:44 结束）");
+  assert.equal(describeMoment(after), "最后一个队形之后（队形 c 到 0:44 结束）");
   assert.equal(describeMoment(stageAtTime([], 0)), "还没有队形");
   assert.equal(describeMoment(stageAtTime(buildFormationTimeline([A], undefined), 12.5)), "队形 a　0:12–0:13");
 

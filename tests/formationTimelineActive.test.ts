@@ -88,13 +88,13 @@ test("默认模式：走动区间之前是「未换位」，区间里是「换�
   assert.equal(pre.next?.formationId, "B");
   assert.deepEqual(pre.moves, [], "pre 阶段不画线");
   assert.deepEqual(pre.dancers.map((d) => [d.x, d.y]), A.dancers.map((d) => [d.x, d.y]), "停在上一个队形");
-  assert.equal(describeMoment(pre), "队形 1（未换位）");
+  assert.equal(describeMoment(pre), "队形 A（未换位）");
 
   const moving = stageAtTime(timeline, 5, trajectories);
   assert.equal(moving.phase, "move");
   assert.equal(moving.block?.formationId, "A");
   assert.equal(moving.next?.formationId, "B");
-  assert.equal(describeMoment(moving), "换位中：队形 1 → 队形 2");
+  assert.equal(describeMoment(moving), "换位中：队形 A → 队形 B");
 
   const arrived = stageAtTime(timeline, W.end + 0.5, trajectories);
   assert.equal(arrived.phase, "arrived");
@@ -102,7 +102,7 @@ test("默认模式：走动区间之前是「未换位」，区间里是「换�
   assert.equal(arrived.next, null);
   assert.deepEqual(arrived.moves, [], "arrived 阶段不画线");
   assert.deepEqual(arrived.dancers.map((d) => [d.x, d.y]), B.dancers.map((d) => [d.x, d.y]));
-  assert.equal(describeMoment(arrived), "队形 2（已到位）");
+  assert.equal(describeMoment(arrived), "队形 B（已到位）");
   // 站定段照旧。
   assert.equal(stageAtTime(timeline, 11, trajectories).phase, "hold");
 });

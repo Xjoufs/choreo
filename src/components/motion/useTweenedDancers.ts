@@ -39,9 +39,12 @@ export function useTweenedDancers(
     () => typeof requestAnimationFrame === "function" && carried && hasDancerMovement(carried, target) ? carried : null,
   );
   const signature = positionSignature(target);
+  /** 舞台上已经画到的是哪一份站位；和 signature 不一样就是这一次渲染刚换了目标，动画要等画完才开始。 */
+  const settledSignature = useRef(signature);
 
   useEffect(() => {
     const to = targetRef.current;
+    settledSignature.current = signature;
     if (scope) lastShown = { scope, dancers: to };
     const from = shownRef.current;
     const canAnimate = typeof requestAnimationFrame === "function";
@@ -63,5 +66,9 @@ export function useTweenedDancers(
     return () => cancelAnimationFrame(handle);
   }, [signature, animate, reduceMotion, duration, scope]);
 
-  return frame ? overlayDancerPositions(target, frame) : target;
+  if (frame) return overlayDancerPositions(target, frame);
+  // 刚换目标的这一帧：人还留在原来的地方，下一帧开始走。以前这一帧直接画了终点，人先闪到终点、再弹回来重走一遍
+  //（盲审第七轮 3.26 / 4.13：左右翻转、排成圆形）。
+  const aboutToMove = signature !== settledSignature.current && animate && !reduceMotion && typeof requestAnimationFrame === "function";
+  return aboutToMove && hasDancerMovement(shownRef.current, target) ? overlayDancerPositions(target, shownRef.current) : target;
 }

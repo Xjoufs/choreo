@@ -63,13 +63,13 @@ const StageDancer = memo(function StageDancer({ dancer, position, side, dim, rin
       width: radius * 2, height: radius * 2, borderRadius: radius, borderWidth: border,
       backgroundColor: dancerDisplayColor(dancer), opacity: (lost ? LOST_OPACITY : 1) * (dim ? 0.45 : 1), transform,
     }]}>
-      {/* 绝对定位的子视图从边框内侧算起：圈心对准圆点中心（radius − border）。 */}
+      {/* 绝对定位的子视图从边框内侧算起：圈心对准圆点中心（radius − border）。橙色虚线圈也一样，以前少减了边框，偏右下 3 点（盲审第七轮 3.13）。 */}
       <View testID={`route-ring-${dancer.id}`} style={[styles.routeRing, {
         top: radius - border - ringSize / 2, left: radius - border - ringSize / 2,
         width: ringSize, height: ringSize, borderRadius: ringSize / 2, borderWidth: ringWidth, borderColor: ring,
       }]} />
       {dancer.depthUncertain ? (
-        <View style={[styles.depthRing, { top: -radius * 0.75 - 1, left: -radius * 0.75 - 1, width: radius * 3.5, height: radius * 3.5, borderRadius: radius * 1.75 }]} />
+        <View style={[styles.depthRing, { top: radius - border - radius * 1.75, left: radius - border - radius * 1.75, width: radius * 3.5, height: radius * 3.5, borderRadius: radius * 1.75 }]} />
       ) : null}
       {/* 和编辑页一样：圆点里是编号（或一两个字符的名字），起的名字写在圆点下面。 */}
       <Text numberOfLines={1} allowFontScaling={false}
@@ -93,7 +93,7 @@ const StageDancer = memo(function StageDancer({ dancer, position, side, dim, rin
 
 /**
  * 会动的舞台：站定时显示队形；换位时每个人沿直线从上一个队形走到下一个，
- * 同时画出位移路径（虚线）和要去的位置（带编号的空心圆，画在最上层）。
+ * 同时画出位移路径（虚线）和要去的位置（带编号的空心圆，画在人的下面）。
  * 时间大约每 0.1 秒更新一次；两次更新之间用 Animated 补间，所以人是连续移动的。
  * 舞台是正方形，取所在区域里放得下的最大边长。
  * 走位线、终点圈和圆点外的细描边用同一个「走位颜色」（routeColorPicker：设了颜色用设的，没设的按编号从 8 色里取）。
@@ -185,6 +185,27 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
               </SvgText>
             ) : null}
           </Svg>
+          {moment.moves.length > 0 ? (
+            // 要去的位置画在人的下面：圈比圆点大一圈，别人站在那里时照样露出边来。以前画在最上面，圈和小编号牌压在正走过去的人身上，
+            // 6 号身上盖着一块「5」，看着像有两个 5 号、没有 6 号（盲审第七轮 4.2）。
+            <Svg pointerEvents="none" viewBox="0 0 100 100" style={StyleSheet.absoluteFill}>
+              {moment.moves.map((move) => {
+                const labelX = Math.max(3, Math.min(97, move.to.x + 4.4));
+                const labelY = Math.max(3, Math.min(97, move.to.y - 4.4));
+                const colour = moveColour(move.id);
+                // 「只看某人」时别人的终点圈和编号牌跟走位线一样淡下去。
+                const opacity = focusMoving && focusId !== move.id ? FOCUS_FADED : 1;
+                return [
+                  <Circle key={`target-${move.id}`} cx={move.to.x} cy={move.to.y} r="5" fill="none"
+                    stroke={colour} strokeWidth="0.8" opacity={opacity} />,
+                  <Circle key={`target-badge-${move.id}`} cx={labelX} cy={labelY} r="2.2" fill={STUDIO_COLORS.background}
+                    stroke={colour} strokeWidth="0.4" opacity={opacity} />,
+                  <SvgText key={`target-number-${move.id}`} x={labelX} y={labelY + 1} fontSize="2.8" fill={STUDIO_COLORS.text}
+                    textAnchor="middle" fontWeight="700" opacity={opacity}>{move.id}</SvgText>,
+                ];
+              })}
+            </Svg>
+          ) : null}
           {moment.dancers.map((dancer) => (
             <StageDancer key={keyOf(dancer)} dancer={dancer} position={positions.get(keyOf(dancer))!} side={side} ring={dancer.unidentified ? UNIDENTIFIED_DANCER_COLOR : routeColor(dancer)}
               dim={moment.phase === "before" || (focusMoving && dancer.id !== focusId)} />
@@ -209,26 +230,6 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
               onPress={() => onFocus(null)} style={styles.focusChip} hitSlop={8}>
               <Text style={styles.focusChipText}>{tx("只看 {0} 号 ×", focusLabel)}</Text>
             </Pressable>
-          ) : null}
-          {moment.moves.length > 0 ? (
-            // 要去的位置画在圆点上面：别人站在那里时也看得见，旁边带编号。
-            <Svg pointerEvents="none" viewBox="0 0 100 100" style={StyleSheet.absoluteFill}>
-              {moment.moves.map((move) => {
-                const labelX = Math.max(3, Math.min(97, move.to.x + 4.4));
-                const labelY = Math.max(3, Math.min(97, move.to.y - 4.4));
-                const colour = moveColour(move.id);
-                // 「只看某人」时别人的终点圈和编号牌跟走位线一样淡下去。
-                const opacity = focusMoving && focusId !== move.id ? FOCUS_FADED : 1;
-                return [
-                  <Circle key={`target-${move.id}`} cx={move.to.x} cy={move.to.y} r="5" fill="none"
-                    stroke={colour} strokeWidth="0.8" opacity={opacity} />,
-                  <Circle key={`target-badge-${move.id}`} cx={labelX} cy={labelY} r="2.2" fill={STUDIO_COLORS.background}
-                    stroke={colour} strokeWidth="0.4" opacity={opacity} />,
-                  <SvgText key={`target-number-${move.id}`} x={labelX} y={labelY + 1} fontSize="2.8" fill={STUDIO_COLORS.text}
-                    textAnchor="middle" fontWeight="700" opacity={opacity}>{move.id}</SvgText>,
-                ];
-              })}
-            </Svg>
           ) : null}
         </View>
       ) : null}
@@ -446,6 +447,8 @@ export function FormationTrack({ timeline, duration, time, onSeek, onStep, tall 
         onResponderTerminationRequest={() => false}
         onResponderGrant={handleGrant} onResponderMove={handleMove} onResponderRelease={handleRelease}>
         {width > 0 ? segments.map((segment) => {
+          // 拆开时视频自己的时间条只到视频结尾：排在视频之后的队形不在这一条上。
+          if (segment.start >= duration) return null;
           // 一段过渡里可能有好几次走动：key 带上开始时刻。
           if (segment.kind === "move" || segment.kind === "still") {
             return <View key={`${segment.kind}-${segment.block?.formationId}-${segment.start}`} pointerEvents="none"

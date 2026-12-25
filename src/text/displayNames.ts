@@ -92,6 +92,18 @@ export function displayFormationNameIn(
   return displayFormationName(formation.name, 1 + formations.filter((other) => other.videoTime < formation.videoTime).length);
 }
 
+/**
+ * 一行里要写两个队形、只求认得出是哪个时用：用户起过名字的写名字（太长只留开头），没起过的写「队形 3」，不带形状。
+ * 「新队形 0:49」也算没起过名字：那是加进来那一刻的时间，改过起止以后容易看成它现在的时间。
+ */
+export function formationShortName(name: string | null | undefined, position: number): string {
+  const text = (name ?? "").replace(/ \(副本\)$/, "");
+  if (text === "" || /^队形 \d+(?: · .+)?$/.test(text) || /^新队形 .+$/.test(text)) return displayFormationName(`队形 ${position}`, position);
+  const shown = [...displayFormationName(name, position)];
+  return shown.length > SHORT_NAME_LENGTH ? `${shown.slice(0, SHORT_NAME_LENGTH).join("")}…` : shown.join("");
+}
+const SHORT_NAME_LENGTH = 12;
+
 /** 默认的项目名同理：存的是中文，显示时换。 */
 export function displayProjectTitle(title: string | null | undefined): string {
   const text = title ?? "";
