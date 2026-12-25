@@ -4,7 +4,7 @@ import test from "node:test";
 
 import { buildFormationTimeline } from "../src/cv/formationTimeline";
 import type { Formation } from "../src/types/formation";
-import { addedFormationEffect, withFormationAdded } from "../src/cv/planFormationRange";
+import { addedFormationEffect, withFormationAdded, withFormationRemoved } from "../src/cv/planFormationRange";
 import { addedFormationText, timeEffectText } from "../src/text/formationTimeText";
 import { addedFormationName, FORMATION_MIN_GAP, planAddedFormation } from "../src/utils/addFormation";
 
@@ -289,4 +289,30 @@ test("前一个太短、借不出时间：不加，说清和哪一个挨得太�
   const formations = [own("a", 0, 2), own("b", 3, 8)];
   const plan = planAddedFormation({ formations, ranges: spans(formations), videoUri: "file:///v.mov", videoDuration: 48, videoTime: 0, formationId: "new" });
   assert.deepEqual(plan.kind === "no-room" && [plan.previous.formationId, plan.next.formationId], ["a", "b"]);
+});
+
+// 第九轮合并后复查：加一个队形借走前一个 1 秒，又把它删掉，前一个还停在借走后的时间。
+test("删掉加进来的队形：借的时间还回去；借出去的那个后来改过、中间又隔了一个、存档里写坏了，都不动", () => {
+  const formations = [formation("a", 16), formation("b", 23)];
+  const lend = (list: Formation[]) => withFormationAdded(list, formation("new", 18.9), { formationId: "a", start: 13.8, end: 17.9 });
+  const of = (list: Formation[], id = "a") => { const f = list.find((item) => item.formationId === id)!; return [f.startTime, f.endTime]; };
+
+  const added = lend(formations);
+  assert.deepEqual(of(added), [13.8, 17.9]);
+  assert.deepEqual(withFormationRemoved(added, "new"), formations, "没定过起止的，又按识别出来的算");
+
+  const own = [{ ...formations[0], startTime: 13, endTime: 20 }, formations[1]];
+  assert.deepEqual(withFormationRemoved(lend(own), "new"), own, "人定过的起止照原样回来");
+
+  const edited = added.map((item) => item.formationId === "a" ? { ...item, startTime: 14, endTime: 17 } : item);
+  assert.deepEqual(of(withFormationRemoved(edited, "new")), [14, 17]);
+
+  const between = [...added, formation("mid", 18.2)].sort((a, b) => a.videoTime - b.videoTime);
+  assert.deepEqual(of(withFormationRemoved(between, "new")), [13.8, 17.9], "时间已经让给中间那个了");
+
+  for (const borrowed of [null, 3, {}, { from: "a" }, { from: "a", start: 13.8, end: 17.9 }, { from: "a", start: 13.8, end: 17.9, before: { videoTime: "16" } }]) {
+    const broken = added.map((item) => item.formationId === "new" ? { ...item, borrowed } as unknown as Formation : item);
+    assert.deepEqual(of(withFormationRemoved(broken, "new")), [13.8, 17.9], JSON.stringify(borrowed));
+  }
+  assert.deepEqual(withFormationRemoved(formations, "b"), [formations[0]], "没借过时间的照旧只是去掉");
 });
