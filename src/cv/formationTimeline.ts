@@ -72,6 +72,8 @@ export interface TimelineBlock {
   end: number;
   /** true：站定段不是识别出来的，是按相邻队形的时间推算的（手工队形，或时间被改到原站定段之外）。 */
   estimated: boolean;
+  /** true：没有识别出来的站定段（手工队形）：起止和排在第几都由人定，改时间可以越过别的队形（见 formationRangeProblem）。 */
+  byHand?: boolean;
   /** true：起止是人亲手定的（Formation.startTime / endTime）。它的结束就是大家开始走的时刻（见 moveStartTime）。 */
   ownRange?: boolean;
   /** 人把开始 / 结束改到了识别出来的站定段之外或之内（差得看得出来）：量出来的走位要跟着改（见 shownWindow）。 */
@@ -113,12 +115,15 @@ type FormationRangeProblem =
   | { kind: "after-next"; limit: number };
 
 /**
- * 这个队形能不能改成从 start 到 end：相邻队形的起止时间不动，所以不能伸进前后两个队形里（两个队形之间留出来的时间是换位）。
+ * 这个队形能不能改成从 start 到 end：别的队形的起止时间不动，所以不能和它们重叠（两个队形之间留出来的时间是换位）。
+ * - 识别出来的队形只能在前后两个队形之间改：它在视频里就是第几个，走位也是照着前后两个量的。
+ * - 手工队形（byHand）只要那一段空着就行，可以越过别的队形，先后跟着时间走
+ *   （盲审第八轮 4.1、2.1：填了一段空着的时间，却被「前一个队形站到那时」拦下来，想把两段对调只能删了重摆）。
  * 能改返回 null；不能改返回原因和界限（界面拿去写成一句话）。timeline 是改之前的 buildFormationTimeline 结果。
  * 视频多长不管：队形可以排到视频结束之后，视频放完以后只播队形（主人 2026-12-25，盲审第六轮 2.1）。
  */
 export function formationRangeProblem(
-  timeline: ReadonlyArray<Pick<TimelineBlock, "formationId" | "start" | "end" | "estimated">>,
+  timeline: ReadonlyArray<Pick<TimelineBlock, "formationId" | "start" | "end" | "estimated" | "byHand">>,
   formationId: string,
   start: number,
   end: number,
@@ -128,15 +133,27 @@ export function formationRangeProblem(
   // 原样确认不算改：页面自己给出的起止不该被拦下来（盲审第六轮 2.7：时间框不改直接点「确定」也报错）。
   if (Math.abs(start - timeline[index].start) < 1e-6 && Math.abs(end - timeline[index].end) < 1e-6) return null;
   if (end - start < MIN_RANGE_SECONDS - 1e-9) return { kind: "too-short" };
-  const previous = timeline[index - 1];
-  const next = timeline[index + 1];
-  // 前一个队形的结束时间如果只是推算的（手工队形），它会跟着让：只要不早过它自己的开始。
-  if (previous?.estimated && start < previous.start + MIN_RANGE_SECONDS - 1e-6) {
-    return { kind: "before-previous", limit: previous.start + MIN_RANGE_SECONDS, previousStart: previous.start };
+  // 别的队形至少要留住的那一段：结束时间只是推算的（手工队形）会跟着让，只要不早过它自己的开始。
+  const kept = (block: typeof timeline[number]) => block.estimated ? block.start + MIN_RANGE_SECONDS : block.end;
+  const beforePrevious = (block: typeof timeline[number]): FormationRangeProblem => block.estimated
+    ? { kind: "before-previous", limit: kept(block), previousStart: block.start }
+    : { kind: "before-previous", limit: block.end };
+  if (!timeline[index].byHand) {
+    const previous = timeline[index - 1];
+    const next = timeline[index + 1];
+    if (previous && start < kept(previous) - 1e-6) return beforePrevious(previous);
+    if (next && end > next.start + 1e-6) return { kind: "after-next", limit: next.start };
+    return null;
   }
-  if (previous && !previous.estimated && start < previous.end - 1e-6) return { kind: "before-previous", limit: previous.end };
-  if (next && end > next.start + 1e-6) return { kind: "after-next", limit: next.start };
-  return null;
+  // 按要改成的这一段说：开头落在谁里面，谁就是「前一个」；结尾伸进谁里面，谁就是「后一个」；
+  // 整个盖住（或整个落在里面）的，按它现在排在前面还是后面说。
+  const hit = timeline.findIndex((block, i) => i !== index && start < kept(block) - 1e-6 && end > block.start + 1e-6);
+  if (hit < 0) return null;
+  const block = timeline[hit];
+  const startsInside = start >= block.start - 1e-6;
+  const endsInside = end <= kept(block) + 1e-6;
+  return (startsInside === endsInside ? hit < index : startsInside)
+    ? beforePrevious(block) : { kind: "after-next", limit: block.start };
 }
 
 /**
@@ -170,6 +187,7 @@ export function buildFormationTimeline(
         start: valid ? span.startTime : formation.videoTime,
         end: valid ? span.endTime : formation.videoTime,
         estimated: !valid,
+        ...(recognised ? {} : { byHand: true }),
         ...(valid && own ? { ownRange: true } : {}),
         ...(valid && own && recognised && differs(own.start, recognised.startTime) ? { startMoved: true } : {}),
         ...(valid && own && recognised && differs(own.end, recognised.endTime) ? { endMoved: true } : {}),

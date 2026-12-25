@@ -163,3 +163,61 @@ test("with a video, a moment inside another formation's time is already taken; a
   const loose = [...formations, formation("c", 30)];
   assert.equal(planAddedFormation({ ...base, formations: loose, ranges: spans(loose, holds), videoTime: 35 }).kind, "add");
 });
+
+// 盲审第八轮 2.1 / 2.10：片尾加的第一个队形是 0:48–0:49，离上一个只有 0.1 秒；把它改到 0:50–0:54 以后再加一个，
+// 又落在 0:48、插到它前面，改时间也越不过去。
+test("片尾接着加：第一个也留出走位的时间，第二个接在第一个后面", () => {
+  const seven = formation("seven", 44.8);
+  const holds = [{ linkedFormationId: "seven", startTime: 42.2, endTime: 47.9 }];
+  const video = { videoUri: "file:///v.mov", videoDuration: 48, formationId: "new" };
+  const first = planAddedFormation({ ...video, formations: [seven], ranges: spans([seven], holds), videoTime: 48 });
+  assert.equal(first.kind === "add" && first.formation.videoTime, 49.9, "队形 7 站到 0:47.9，留两秒走位");
+  const tail: Formation = { ...formation("tail", 50), startTime: 50, endTime: 54 };
+  const formations = [seven, tail];
+  // 视频拖到最右（0:48），或者正停在片尾那个队形上（0:50）：都接在最后一个后面。
+  for (const videoTime of [48, 47.9, 50, 52, 54]) {
+    const next = planAddedFormation({ ...video, formations, ranges: spans(formations, holds), videoTime, copyFrom: tail });
+    assert.equal(next.kind === "add" && next.formation.videoTime, 56, `停在 ${videoTime}`);
+  }
+});
+
+// 盲审第八轮 4.7：手工编的舞比后来加的视频长，时间条停在 1:00 的空档里点「加队形」，加到了 0:48（视频末尾）。
+test("视频比舞短：播放头停在视频之后的空档里，新队形就加在那一刻", () => {
+  const own = (id: string, start: number, end: number): Formation => ({ ...formation(id, start), startTime: start, endTime: end });
+  const formations = [own("a", 0, 10), own("b", 20, 30), own("c", 90, 100), own("d", 110, 120)];
+  const at = (videoTime: number) => planAddedFormation({
+    formations, ranges: spans(formations), videoUri: "file:///v.mov", videoDuration: 48, videoTime, formationId: "new" });
+  const timeOf = (videoTime: number) => { const plan = at(videoTime); return plan.kind === "add" ? plan.formation.videoTime : plan.kind; };
+  assert.equal(timeOf(60), 60);
+  assert.equal(timeOf(48), 48, "视频末尾那一刻离前后都远：照放在那一刻");
+  assert.equal(timeOf(95), 102, "停在队形 c 里：接在它后面、d 之前，不排到整支舞最后");
+  assert.equal(timeOf(115), 122, "停在最后一个里：接在最后");
+  assert.equal(timeOf(25), "clash", "视频里面照旧说清这一刻是谁的");
+});
+
+// 盲审第八轮 4.1：A 0:00–0:10、B 0:20–0:30、C 1:00–1:10，选中 B 点「添加队形」，新队形排到最后（1:12）。
+test("没有视频：新队形接在正开着的那个后面；后面放不下才排到最后", () => {
+  const own = (id: string, start: number, end: number): Formation => ({ ...formation(id, start), startTime: start, endTime: end });
+  const formations = [own("a", 0, 10), own("b", 20, 30), own("c", 60, 70)];
+  const add = (list: Formation[], copyFrom?: Formation) => {
+    const plan = planAddedFormation({ formations: list, ranges: spans(list), videoTime: 0, copyFrom, formationId: "new" });
+    assert.equal(plan.kind, "add");
+    return plan.kind === "add" ? [plan.placement, plan.formation.videoTime] : [];
+  };
+  assert.deepEqual(add(formations, formations[1]), ["insert", 32]);
+  assert.deepEqual(add(formations, formations[2]), ["append", 72], "正开着最后一个：接在最后");
+  assert.deepEqual(add(formations), ["append", 72], "没说开着哪个：接在最后");
+  // 没定过起止的（每隔 4 秒一个）：挤在两个中间，三个各站一秒、各走一秒。
+  const loose = [formation("a", 0), formation("b", 4), formation("c", 8)];
+  assert.deepEqual(add(loose, loose[0]), ["insert", 2]);
+  const plan = planAddedFormation({ formations: loose, ranges: spans(loose), videoTime: 0, copyFrom: loose[0], formationId: "new" });
+  if (plan.kind !== "add") return;
+  const after = [...loose, plan.formation].sort((a, b) => a.videoTime - b.videoTime);
+  assert.deepEqual(spans(after).slice(0, 3).map((span) => [span.formationId, span.start, span.end]), [["a", 0, 1], ["new", 2, 3], ["b", 4, 6]]);
+  assert.deepEqual(plan.formation.dancers, loose[0].dancers);
+  // 再在 a 后面加一个就没地方了（只剩一秒）：排到最后，不把谁挤成一瞬间。
+  assert.deepEqual(add(after, after[0]), ["append", 12]);
+  // 前后两个定过起止、中间只留了两秒走位：也没地方。
+  const tight = [own("a", 0, 8), own("b", 10, 15)];
+  assert.deepEqual(add(tight, tight[0]), ["append", 17]);
+});
