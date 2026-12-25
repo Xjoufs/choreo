@@ -9,6 +9,7 @@ import type { StageCalibration } from "../types";
 import type { Formation, FormationDancer, FormationReviewReason } from "../types/formation";
 import type { AutoFormationAnalysisRun, FormationTransition, IdentityCorrection, NativePosePerson, IdentityMergeEventRecord, IdentityRunMeta, NativePoseFrameDetection } from "../types/nativePose";
 import { IDENTITY_MERGE_EVENT_LIMIT } from "../types/nativePose";
+import { withoutDepthDoubts } from "../utils/depthUncertainty";
 import { GUESSED_IDENTITY_CONFIDENCE, IDENTITY_DOUBT_SHARE, IDENTITY_MIN_DETECTION_SCORE } from "./identityFrames";
 import { maxHeldDancersFor } from "./holdSegmentation";
 import { assembleFormationRunFromFrames, MAX_FORMATIONS, withRegularShapes } from "./identityAnalysis";
@@ -603,6 +604,20 @@ function idsForRebuilt(
 }
 
 /**
+ * 一个队形确认以后的样子：不再待确认，不留待确认的原因，「前后位置没把握」的圈全部去掉
+ *（主人 2026-12-25；标准队形和原始站位两份站位都去）。点「正确」和「重算以后照旧算确认」都用它。
+ */
+export function confirmedFormation(formation: Formation): Formation {
+  return {
+    ...formation,
+    needsReview: false,
+    reviewReasons: undefined,
+    dancers: withoutDepthDoubts(formation.dancers),
+    ...(formation.rawDancers ? { rawDancers: withoutDepthDoubts(formation.rawDancers) } : {}),
+  };
+}
+
+/**
  * 改号后重建的结果（对调、补点名）合进作品：time 之前的队形原样；time 之后没手动改过的换成重建的
  * （和原来一模一样、原来已确认的照旧算确认）；手动改过或用户加的队形原样保留，附近编号变了的标「编号改过」。
  */
@@ -648,8 +663,7 @@ export function mergeRebuiltKeepingEdits(
     const wasConfirmed = confirmedAuto.find((old) => Math.abs(old.videoTime - formation.videoTime) < 0.5);
     let base: Formation = looks;
     if (wasConfirmed && sameSpot(wasConfirmed, formation)) {
-      const { reviewReasons: _cleared, ...rest } = looks;
-      base = { ...rest, needsReview: false };
+      base = confirmedFormation(looks);
     } else if (wasConfirmed && flagChangedConfirmed) {
       // 原来已确认、这次编号变了：退回待确认，说清是哪几号（设计稿 R-2，审查 41-6）。
       const changed = renumberedNear(before, rebuilt, formation.videoTime);

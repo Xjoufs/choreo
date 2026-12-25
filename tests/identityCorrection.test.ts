@@ -229,6 +229,14 @@ test("re-recognising after an extra naming keeps unchanged confirmed formations 
   assert.deepEqual(renumberedNear(run, swapped, 7), [1, 2]);
   const outcome = mergeRebuiltKeepingEdits(run, swapped, { formations: [confirmedFirst, editedSecond], transitions: run.formationTransitions }, 0);
   assert.equal(outcome.formations[0].needsReview, false, "the unchanged confirmed formation stays confirmed");
+  // 主人 2026-12-25：确认过的队形不标「位置没把握」。重算出来的站位又带着圈时，照旧算确认的这个队形也不带。
+  const ringedAgain = { ...swapped, formations: swapped.formations.map((formation, index) => index === 0
+    ? { ...formation, dancers: formation.dancers.map((d) => ({ ...d, depthUncertain: true })),
+        rawDancers: formation.dancers.map((d) => ({ ...d, depthUncertain: true })) }
+    : formation) };
+  const again = mergeRebuiltKeepingEdits(run, ringedAgain, { formations: [confirmedFirst, editedSecond], transitions: run.formationTransitions }, 0);
+  assert.equal(again.formations[0].needsReview, false);
+  assert.deepEqual([...again.formations[0].dancers, ...(again.formations[0].rawDancers ?? [])].filter((d) => d.depthUncertain), []);
   assert.equal(outcome.formations[1].formationId, editedSecond.formationId);
   assert.deepEqual(outcome.formations[1].reviewReasons?.[0], { kind: "renumbered", dancerIds: [1, 2], time: 0 });
   assert.equal(outcome.keptManual, 1);

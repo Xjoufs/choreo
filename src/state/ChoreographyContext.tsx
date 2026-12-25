@@ -16,7 +16,7 @@ import {
 import { createLocalProjectIdentity, DEFAULT_PROJECT_TITLE } from "../services/projectIdentity";
 import type { ProjectDraft, ProjectRestoreData, ReviewSource } from "../types/project";
 import { withShapeOfDancers } from "../cv/formationShape";
-import { reviewReasonsAmong, swapDancerPlacement, swapReviewReasons, withoutFormation } from "../cv/runCorrections";
+import { confirmedFormation, reviewReasonsAmong, swapDancerPlacement, swapReviewReasons, withoutFormation } from "../cv/runCorrections";
 import { FORMATION_MIN_GAP } from "../utils/addFormation";
 import { withoutSettledDepthDoubts } from "../utils/depthUncertainty";
 import { buildFormationTimeline, formationRangeProblem, ownRangeOf } from "../cv/formationTimeline";
@@ -210,8 +210,8 @@ function withRetimedFormation(state: ChoreographyState, formations: Formation[],
 /* ─── Reducer ──────────────────────────────────────────── */
 
 /**
- * 用户改了一个队形里的站位（拖动、预设、增减人、换摆法）。队形已经确认过时，这次被挪动的人不再标「前后位置没把握」：
- * 人亲手摆过并且确认了（主人 2026-12-25）。还待确认的队形先不动，等确认那一下再去掉。
+ * 用户改了一个队形里的站位（拖动、预设、增减人、换摆法）。不用确认的队形里，这次被挪动的人不再标「前后位置没把握」
+ *（主人 2026-12-25）。还待确认的队形先不动，等点「正确」那一下全部去掉（confirmedFormation）。
  */
 function withPlacedDancers(formation: Formation, dancers: FormationDancer[]): Formation {
   const placed = withShapeOfDancers(formation, formation.needsReview === true ? dancers : withoutSettledDepthDoubts(dancers, formation.dancers));
@@ -624,16 +624,11 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
     }
     case "CONFIRM_FORMATION_REVIEW": {
       const formationId = action.payload;
+      // 确认了就不再提示为什么待确认（设计稿 R-01），「前后位置没把握」的圈也全部去掉（主人 2026-12-25）。
+      // 作品里的和识别结果里的两份一样处理：还没采用时页面上看的就是识别结果那一份。
       const resolveFormation = (formation: Formation): Formation =>
-        formation.formationId === formationId
-          // 确认了就不再提示为什么待确认（设计稿 R-01）。
-          ? { ...formation, needsReview: false, reviewReasons: undefined }
-          : formation;
-      // 作品里的这一份：人亲手摆过的人（位置和识别给的不一样），确认之后不再标「前后位置没把握」（主人 2026-12-25）。
-      const recognised = state.autoAnalysis?.formations.find((formation) => formation.formationId === formationId)?.dancers;
-      const formations = state.choreography.formations.map((formation) => formation.formationId === formationId
-        ? { ...resolveFormation(formation), dancers: withoutSettledDepthDoubts(formation.dancers, recognised) }
-        : formation);
+        formation.formationId === formationId ? confirmedFormation(formation) : formation;
+      const formations = state.choreography.formations.map(resolveFormation);
       const autoAnalysis = state.autoAnalysis
         ? {
             ...state.autoAnalysis,
