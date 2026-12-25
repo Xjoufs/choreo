@@ -12,7 +12,7 @@ import { tx, txList } from "../../i18n/tx";
 export interface IdentityCorrectionBarProps {
   expectedPeople: number;
   /** 小图列哪些编号（从小到大）；不给就是 1…expectedPeople。用户「整支舞都去掉」的人不在里面，不再出小图。 */
-  people?: number[];
+  roster?: number[];
   correctionCount: number;
   /** 从 time 起对调 a 号与 b 号，到 endTime（不含；不给 = 到结尾）；返回是否已开始算（结果稍后从 lastSwap 来）。 */
   onSwap: (time: number, a: number, b: number, endTime?: number) => boolean;
@@ -83,7 +83,7 @@ const CROP_HEIGHT = 52;
  * 研究里的错认大多是交叉处互换，一次对调修一段；其中一个编号此刻没有人时，等于把另一个人改成这个编号。
  */
 export default function IdentityCorrectionBar({
-  expectedPeople, people, correctionCount, onSwap, onUndo, canUndo, reference, lockedReason, onSwapInFormation, doubtful = [], onPick, large = false, lastSwap = null, onAddNaming, busyText = null,
+  expectedPeople, roster, correctionCount, onSwap, onUndo, canUndo, reference, lockedReason, onSwapInFormation, doubtful = [], onPick, large = false, lastSwap = null, onAddNaming, busyText = null,
   endFor, doubtEvents = [], onSeek,
 }: IdentityCorrectionBarProps) {
   const cropHeight = large ? 76 : CROP_HEIGHT;
@@ -190,7 +190,7 @@ export default function IdentityCorrectionBar({
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.strip}
           contentContainerStyle={styles.people}>
           <View accessibilityRole="radiogroup" style={styles.people}>
-            {(people ?? Array.from({ length: expectedPeople }, (_, index) => index + 1)).map((id) => {
+            {(roster ?? Array.from({ length: expectedPeople }, (_, index) => index + 1)).map((id) => {
               const selected = first === id || second === id;
               const doubt = doubtful.includes(id);
               const uri = reference?.imageUris[id - 1] ?? null;
