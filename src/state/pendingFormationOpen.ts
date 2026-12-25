@@ -44,6 +44,25 @@ export function peekPendingHandover(): "formation" | "score" | null {
 }
 
 /**
+ * 检查编号页是从编排谱的哪个页签点过来的（主人 2026-12-25 定：返回回到来的那一页；盲审第六轮 4.26）。
+ * 编排谱是自动打开的时候，它的返回键回作品库，检查编号页压在它下面；从它点「去检查 / 检查编号 / 重新识别」
+ * 其实是往里走了一层。向导页回到前台时取走这个记号，之后它的返回键回编排谱的这个页签，不直接回作品库。
+ * 编排谱是从检查编号页点进来的就不记：那时回检查编号页本来就是「返回」。
+ */
+export type ScoreTab = "overview" | "sync";
+let reviewOrigin: ScoreTab | null = null;
+
+export function setReviewOrigin(tab: ScoreTab | null): void {
+  reviewOrigin = tab;
+}
+
+export function takeReviewOrigin(): ScoreTab | null {
+  const value = reviewOrigin;
+  reviewOrigin = null;
+  return value;
+}
+
+/**
  * 向导页自己的「返回作品库」（要不要放弃识别、存盘、收尾都在里面）。
  * 编排谱是自动打开的（从作品库打开已有队形的作品、第一次识别完）时，它的返回键直接回作品库（主人 2026-12-05 定），
  * 走的就是压在下面的向导页登记的这一个，不另写一套存盘。

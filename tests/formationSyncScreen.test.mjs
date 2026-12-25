@@ -909,6 +909,40 @@ test("score: back goes straight to the library when the score opened by itself, 
   releaseOther();
 });
 
+// 主人 2026-12-25 定：返回回到来的那一页（盲审第六轮 4.26）。这一页是自动打开的，从它去检查编号是往里走了一层：
+// 留一个记号说是从哪个页签去的，检查编号页的返回键照它回来（那一半见 tests/backToWhereYouCameFrom.test.mjs）。
+// 这一页是从检查编号页点进来的就不留：那时回检查编号页本来就是「返回」，留了两页会互相指着回不到首页。
+test("score: going to check numbers from a score that opened by itself leaves a note of the tab to come back to", () => {
+  const withVideo = project({ videoInfo: video, videoStatus: "loaded" });
+  const viaMenu = (h) => {
+    button(h.render(), "更多").props.onPress();
+    button(find(h.render(), (node) => node.props?.testID === "score-menu"), "检查编号").props.onPress();
+  };
+  const auto = harness(withVideo, { params: { tab: "overview", entry: "auto" } });
+  const origin = auto.load("src/state/pendingFormationOpen.ts");
+  viaMenu(auto);
+  assert.equal(auto.routes.at(-1), "back");
+  assert.equal(origin.takeReviewOrigin(), "overview");
+  assert.equal(origin.takeReviewOrigin(), null, "taken once");
+
+  const watching = harness(withVideo, { params: { tab: "sync", entry: "auto" } });
+  viaMenu(watching);
+  assert.equal(watching.load("src/state/pendingFormationOpen.ts").takeReviewOrigin(), "sync");
+
+  const fromReview = harness(withVideo, { params: { tab: "overview" } });
+  viaMenu(fromReview);
+  assert.equal(fromReview.routes.at(-1), "back");
+  assert.equal(fromReview.load("src/state/pendingFormationOpen.ts").takeReviewOrigin(), null, "opened from checking numbers: going there is just back");
+
+  // 「重新识别」也是从这一页往里走：视频页的返回键同样回来。
+  const again = harness(withVideo, { params: { tab: "overview", entry: "auto" } });
+  button(again.render(), "更多").props.onPress();
+  button(find(again.render(), (node) => node.props?.testID === "score-menu"), "重新识别").props.onPress();
+  const handover = again.load("src/state/pendingFormationOpen.ts");
+  assert.equal(handover.takePendingWizardAction(), "prepare-video");
+  assert.equal(handover.takeReviewOrigin(), "overview");
+});
+
 // 审查 41-1a 建议 10：网页版刷新后直接落在这一页，没有上一页可回时退到向导页。
 test("score: leaving with nothing underneath goes to the wizard instead of doing nothing", () => {
   const h = harness(project(), { noBack: true });

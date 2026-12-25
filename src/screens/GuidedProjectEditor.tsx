@@ -12,7 +12,7 @@ import AnalysisStep from "../components/workflow/AnalysisStep";
 import ExpectedPeopleSheet from "../components/workflow/ExpectedPeopleSheet";
 import { confirmAsync } from "../utils/confirm";
 import { setAnalysisBusy } from "../state/analysisBusy";
-import { peekPendingHandover, setWizardLeaveHandler, takePendingFormationOpen, takePendingWizardAction } from "../state/pendingFormationOpen";
+import { peekPendingHandover, setWizardLeaveHandler, takePendingFormationOpen, takePendingWizardAction, takeReviewOrigin, type ScoreTab } from "../state/pendingFormationOpen";
 import { showPickFailure } from "../utils/videoPickAlerts";
 import PoseDebugBar from "../components/workflow/PoseDebugBar";
 import ProjectOverflowMenu from "../components/workflow/ProjectOverflowMenu";
@@ -258,11 +258,13 @@ export default function GuidedProjectEditor() {
     router.push({ pathname: "/formation/[formationId]", params: { formationId } });
   };
 
-  const openScore = useCallback(() => {
+  const openScore = useCallback((tab: ScoreTab = "overview") => {
     editorDispatch({ type: "SET_PLAYING", payload: false });
     // entry=auto：这一页是自动打开的，它的返回键直接回作品库，不停在检查编号页。
-    router.push({ pathname: "/formation-sync", params: { tab: "overview", entry: "auto" } });
+    router.push({ pathname: "/formation-sync", params: { tab, entry: "auto" } });
   }, [editorDispatch]);
+  // 这一页是从自动打开的编排谱点「去检查 / 检查编号 / 重新识别」过来的：记下是哪个页签，返回键回那里（见 takeReviewOrigin）。
+  const [cameFromScore, setCameFromScore] = useState<ScoreTab | null>(null);
   const startRecognition = () => {
     const videoInfo = latestChoreo.current.videoInfo;
     if (!videoInfo) return;
@@ -341,6 +343,9 @@ export default function GuidedProjectEditor() {
   };
   onFocusRef.current = () => {
     setCovered(false);
+    // 每次回到这一页都取走（取走即清空）；没有新的就留着原来的：从这里进改队形页再回来，返回键还是回编排谱。
+    const origin = takeReviewOrigin();
+    if (origin) setCameFromScore(origin);
     const formationId = takePendingFormationOpen();
     if (formationId) { takePendingWizardAction(); entryActions.current.openFormation(formationId); showOnceCovered(); return; }
     const action = takePendingWizardAction();
@@ -627,6 +632,24 @@ export default function GuidedProjectEditor() {
     router.dismissTo("/");
   };
   leaveRef.current = () => { void leaveToLibrary(); };
+  /**
+   * 左上角返回。从编排谱点过来的，回编排谱的那个页签（主人 2026-12-25 定：返回回到来的那一页）；别的时候回作品库。
+   * 只在这一页安安静静的时候这样回：正在识别、点名、停在预检卡上时，离开就是放弃这一次，照旧问一句再回作品库。
+   * 编排谱重新打开时还是「自动打开」的那一个，它的返回键回作品库，和点过来之前一样。
+   */
+  const backTarget = cameFromScore && !analysisBusy && !analysis.identityNotice && !isPickingVideo && canOpenScore(choreo) ? cameFromScore : null;
+  const goBack = () => {
+    if (!backTarget) { void leaveToLibrary(); return; }
+    setCameFromScore(null);
+    // 是点「重新识别」过来、停在视频页上的：收起视频页，下次点「去检查」过来看到的是检查编号页。
+    setIsPreparingVideo(false);
+    setCalibrationMode(false);
+    setCalibrationPoints([]);
+    setSheetFloor(false);
+    // 和编排谱自动打开时一样：被它盖着的时候检查编号页不选队形、不动播放时间。
+    setCovered(true);
+    openScore(backTarget);
+  };
 
   if (passingThrough) return <SafeAreaView testID="guided-passing-through" style={styles.safeArea} />;
 
@@ -634,8 +657,8 @@ export default function GuidedProjectEditor() {
     <SafeAreaView style={styles.safeArea}>
       <ProjectChangeDialog actions={projectActions} />
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel={tx("返回首页")}
-          style={styles.headerIcon} onPress={() => { void leaveToLibrary(); }}>
+        <Pressable accessibilityRole="button" accessibilityLabel={backTarget ? tx("返回上一页") : tx("返回首页")}
+          style={styles.headerIcon} onPress={goBack}>
           <Feather name="chevron-left" size={22} color={STUDIO_COLORS.accent} />
         </Pressable>
         {titleDraft === null ? (

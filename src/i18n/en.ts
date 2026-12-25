@@ -699,6 +699,7 @@ export const EN: Record<string, string> = {
   "当前平台不支持导入视频，请在 iPhone 客户端中选择视频。": "Importing videos is not supported on this platform. Choose the video in the iPhone app.",
   "校准点无效：请按左上、右上、右下、左下重新选择四个不同的舞台角点，避免交叉或共线。": "Invalid calibration points: choose four different stage corners again in the order back left, back right, front right, front left, without crossing or lining up.",
   "返回首页": "Back to home",
+  "返回上一页": "Back to the previous page",
   "修改作品名称": "Rename piece",
   "作品名称": "Piece name",
   "未能保存到本机：最近的修改还没存上。点此重试。": "Couldn't save to this device: your latest changes are not saved yet. Tap to retry.",

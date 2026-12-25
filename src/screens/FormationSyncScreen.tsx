@@ -23,7 +23,7 @@ import { summarizeDancerMove } from "../cv/transitionSummary";
 import { displayFormationName, displayProjectTitle } from "../text/displayNames";
 import { describePrecheckReason } from "../text/identityText";
 import { describeMoment } from "../text/stageMomentText";
-import { leaveWizardToLibrary, setPendingWizardAction } from "../state/pendingFormationOpen";
+import { leaveWizardToLibrary, setPendingWizardAction, setReviewOrigin } from "../state/pendingFormationOpen";
 import { dancerDisplayColor } from "../utils/dancerAppearance";
 import { dancerMoveText, transitionLine } from "../text/transitionText";
 import { buildTrajectories, mirrorTrajectories } from "../cv/realTrajectories";
@@ -258,7 +258,8 @@ export default function FormationSyncScreen() {
   /** 检查编号（原复核页）就是下面压着的向导页。 */
   /** 这一页下面压着向导页；网页版刷新后直接落在这里时没有上一页，退到向导页。 */
   const leave = () => { if (router.canGoBack?.()) router.back(); else router.replace("/editor"); };
-  const openReview = () => { pauseAll(); setMenuOpen(false); leave(); };
+  // 这一页是自动打开的：去检查编号是往里走一层，那一页的返回键要回到这里的这个页签（主人 2026-12-25 定，见 setReviewOrigin）。
+  const openReview = () => { pauseAll(); setMenuOpen(false); if (params.entry === "auto") setReviewOrigin(tab); leave(); };
   /** 去检查待确认的队形：检查编号页跟着视频时间走，先把时间放到第一个待确认的队形上，过去就停在它那里（设计稿 2.2）。 */
   const openPendingReview = () => {
     // 只差过渡的卡也算：检查编号页会停在第一张待确认的卡上，这里把时间放到同一张。
