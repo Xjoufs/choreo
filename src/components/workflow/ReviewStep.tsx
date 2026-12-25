@@ -75,7 +75,7 @@ export interface ReviewStepProps {
   /** 这个队形不对：由上层给出「去改 / 删掉」的选择。 */
   onRejectFormation?: (formationId: string) => void;
   onOpenFormation: (formationId: string) => void;
-  onCreateFormation: (select: (formationId: string) => void) => void;
+  onCreateFormation: (select: (formationId: string) => void, shown?: Formation) => void;
   /**
    * 「存此刻」：把视频此刻识别到的位置存成队形（这一刻已经属于某个队形时由上层问一句再替换它）。
    * 存好后上层调用 select(formationId)，复核页停到这个队形上。
@@ -791,7 +791,7 @@ export default function ReviewStep({
             ? () => onRejectFormation(selectedFormation.formationId) : undefined}
           onEdit={editSelected}
           onSnapshot={canSnapshot ? () => onSnapshotFormation?.(showSaved) : undefined}
-          onCreate={canApplyAnalysis ? undefined : () => onCreateFormation(showSaved)}
+          onCreate={canApplyAnalysis ? undefined : () => onCreateFormation(showSaved, selectedFormation ?? undefined)}
         />
   );
 

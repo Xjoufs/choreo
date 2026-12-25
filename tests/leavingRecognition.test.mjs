@@ -1,4 +1,4 @@
-
+// 盲审第八轮 1.9（「取消识别」的框开着的时候识别做完了，框里的话就不对了）和 1.12（地面的四个角标到一半离开，一声不响没了）。
 import assert from "node:assert/strict";
 import test from "node:test";
 import { fakeDetectionNative } from "./support/fakeDetectionNative.mjs";
@@ -10,7 +10,9 @@ function find(node, predicate) {
   if (predicate(node)) return node;
   return [node.props?.children].flat(Infinity).map((child) => find(child, predicate)).find(Boolean) ?? null;
 }
+
 const labelled = (tree, label) => find(tree, (node) => node.props?.accessibilityLabel === label);
+
 function open({ native, formations = [] } = {}) {
   const holder = { guard: null };
   const base = harness().state;
@@ -29,6 +31,7 @@ function open({ native, formations = [] } = {}) {
   const answer = async (text) => { h.alerts.at(-1)[2].find((b) => b.text === text).onPress(); await settle(); };
   return { h, holder, look, video, answer };
 }
+
 for (const [button, dearer] of [["返回首页", "从头找"], ["取消识别", "从头再来"]]) {
   test(`1.9 ${button}: the open question is still true after the scan has finished behind it`, async (t) => {
     const native = fakeDetectionNative({ hold: true });
@@ -52,6 +55,7 @@ for (const [button, dearer] of [["返回首页", "从头找"], ["取消识别", 
     assert.equal(page.video().props.scanDone, true, "the scan is kept, as the question said");
   });
 }
+
 const corner = (x, y) => ({ x, y });
 test("1.12 floor corners half marked: asked before leaving; staying keeps them; none or all four ask nothing", async () => {
   const page = open();
@@ -80,6 +84,7 @@ test("1.12 floor corners half marked: asked before leaving; staying keeps them; 
   labelled(page.look(), "返回首页").props.onPress(); await settle();
   assert.equal(page.h.alerts.length, asked);
 });
+
 test("1.12 the way back to the score asks too", async () => {
   const f = (id, videoTime) => ({ formationId: id, name: id, videoTime, dancers: [{ id: 1, name: "1", x: 40, y: 50 }], isManuallyEdited: true, isAIGenerated: false });
   const page = open({ formations: [f("a", 2), f("b", 12)] });

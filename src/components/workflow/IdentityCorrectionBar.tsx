@@ -326,9 +326,10 @@ export default function IdentityCorrectionBar({
           {tx("「只改这个队形」只动眼前这个；「对调」改这段视频编号并重算这段队形（手动改过的保留、标待确认）。都能撤销。")}
         </Text>
       ) : null}
+      {/* 手机上这句话队形图上面已经写了一遍，读屏只在那边念。 */}
       {busyText || swapMessage || message || extendable || (canUndo && onUndo) ? (
         <View style={styles.footer}>
-          {busyText || swapMessage || message ? <Text accessibilityLiveRegion="polite" style={styles.message}>{busyText ?? swapMessage ?? message}</Text> : (
+          {busyText || swapMessage || message ? <Text accessibilityLiveRegion={dock ? "none" : "polite"} style={styles.message}>{busyText ?? swapMessage ?? message}</Text> : (
             <Text style={styles.message}>{correctionCount > 0 ? tx("已对调 {0} 次。", correctionCount) : ""}</Text>
           )}
           {extendable && !busyText ? (

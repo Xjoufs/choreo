@@ -1,5 +1,5 @@
 import { Feather } from "@expo/vector-icons";
-import { takeEditorEntryNotice } from "./editorEntryNotice";
+import { takeEditorEntryEdit, takeEditorEntryNotice } from "./editorEntryNotice";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance, type TextInputInstance } from "react-native";
@@ -108,7 +108,9 @@ export default function FormationEditorScreen() {
         && left.depth === historyDepth && left.top === historyTop && editSession.historyFloor <= historyDepth;
       // 「重做」同一条：别的页面撤销过一步时「撤销」那边一点没变，所以要另外看。
       const redoResumed = resumed && left.redoDepth === redoDepth && left.redoTop === redoTop;
-      Object.assign(editSession, { projectId: choreo.projectId, historyFloor: resumed ? editSession.historyFloor : historyDepth, redoFloor: redoResumed ? editSession.redoFloor : redoDepth, videoCollapsed: false, videoLarge: false, focusDancers: true, notice: null });
+      // 上一页刚加好这个队形就把人带进来的，那一步在这里也能撤销。
+      const entryFloor = Math.max(0, historyDepth - (takeEditorEntryEdit() ? 1 : 0));
+      Object.assign(editSession, { projectId: choreo.projectId, historyFloor: resumed ? editSession.historyFloor : entryFloor, redoFloor: redoResumed ? editSession.redoFloor : redoDepth, videoCollapsed: false, videoLarge: false, focusDancers: true, notice: null });
       // 从别的页面带进来的一句话（例如复核页替用户采用了识别结果）。
       const entry = takeEditorEntryNotice();
       if (entry) editSession.notice = { id: 1, text: entry };
@@ -425,14 +427,15 @@ export default function FormationEditorScreen() {
     const typedEnd = typedTime(endInput, range.end);
     const start = take?.field === "start" ? take.time : take ? typedStart ?? range.start : typedStart;
     let end = take?.field === "end" ? take.time : take ? typedEnd ?? range.end : typedEnd;
-    // 只改了开始，而且改到了原来的结束之后：这是把这一段整个往后挪，结束跟着走（长度不变，不越过下一个队形）。
+    // 只改了开始，而且改到了原来的结束之后，或者改到了前一个队形的前面：这是把这一段整个挪走，结束跟着走（长度不变，不伸进后一个队形）。
     // 视频多长不管：队形可以排到视频结束之后（主人 2026-12-25，盲审第六轮 2.1）。
     // 不然刚加的手工队形（0:24–0:25）想挪到 0:30，得先被拦一次、再去改结束。结束框自己动过就不替人挪。
     const endTouched = take?.field === "end" || endInput.trim() !== clockLabel(range.end);
+    const others = timeline.filter(item => item.formationId !== currentFormation.formationId);
+    const passed = start === null ? undefined : others.find(item => item.start > start && item.start < range.start);
     if (!endTouched && start !== null && Number.isFinite(start) && start >= 0 &&
-      formationRangeProblem(timeline, currentFormation.formationId, start, range.end)?.kind === "too-short") {
-      const next = timeline[timeline.findIndex(item => item.formationId === currentFormation.formationId) + 1];
-      const ceiling = next ? next.start : Infinity;
+      (passed || formationRangeProblem(timeline, currentFormation.formationId, start, range.end)?.kind === "too-short")) {
+      const ceiling = others.find(item => item.start > start)?.start ?? Infinity;
       const moved = start + (range.end - range.start);
       const capped = Math.min(moved, ceiling);
       // 挪过去以后连最短的一段都放不下：照没封顶的算，下面会说清是撞上了下一个队形。
@@ -464,7 +467,10 @@ export default function FormationEditorScreen() {
     // 视频停到刚改的那一头：一眼看出这一刻是不是真的刚站好 / 刚要走。
     editorDispatch({ type: "SET_PLAYING", payload: false });
     editorDispatch({ type: "SET_CURRENT_TIME", payload: startMoved ? start : end });
-    showNotice(tx("时间已改为 {0}", `${clockLabel(start)}–${clockLabel(end)}`));
+    const span = `${clockLabel(start)}–${clockLabel(end)}`;
+    // 手工队形可以挪到别的队形前面或后面：标题上的序号跟着变，说一声现在是第几个。
+    const place = 1 + others.filter(item => item.start < start).length;
+    showNotice(place === currentIndex + 1 ? tx("时间已改为 {0}", span) : tx("时间已改为 {0}，现在是第 {1} 个队形", span, place));
     return true;
   };
   const submitFormationRange = () => {

@@ -367,7 +367,7 @@ test("overview: cards jump into the sync tab at that formation, with a legend fo
   tree = h.render();
   assert.ok(find(tree, (node) => node.type === "FormationLegend"));
   assert.equal(all(tree, (node) => node.type === "MiniFormationStage").length, 2);
-  const card = find(tree, (node) => node.type === "Pressable" && /^队形 b/.test(node.props.accessibilityLabel ?? ""));
+  const card = find(tree, (node) => node.type === "Pressable" && /^队形 2 · 队形 b/.test(node.props.accessibilityLabel ?? ""));
   card.props.onPress();
   tree = h.render();
   assert.ok(Math.abs(stageTrack(tree).props.time - 6) < 0.1);
@@ -385,7 +385,7 @@ test("cards and previous / next all arrive just after the formation starts, wher
   button(h.render(), "上一个队形").props.onPress(); near(7);
   button(h.render(), "上一个队形").props.onPress(); near(0);
   find(h.render(), (node) => node.type === "Pressable" && node.props.accessibilityLabel === "一览").props.onPress();
-  find(h.render(), (node) => node.type === "Pressable" && /^队形 s3/.test(node.props.accessibilityLabel ?? "")).props.onPress(); near(14);
+  find(h.render(), (node) => node.type === "Pressable" && /^队形 3 · 队形 s3/.test(node.props.accessibilityLabel ?? "")).props.onPress(); near(14);
 });
 
 // 2026-12-23 走查：上下排时两半死板对半分，横拍的视频上下各一条黑边，手机上舞台只有 285 见方。
@@ -784,10 +784,10 @@ test("overview card: an automatic name carries the formation's place in time, th
   const tree = openOverview(h);
   const cards = all(tree, (node) => node.type === "Pressable" && /点一下跟视频看/.test(node.props.accessibilityLabel ?? ""));
   assert.deepEqual(cards.map((card) => card.props.accessibilityLabel.split("，")[0]),
-    ["队形 1 · 一排", "新队形 0:04 · 一排", "队形 3 · 一排", "队形 4 · 一列", "我的收尾"],
-    "the inserted formation and the name the user typed stay as stored; the automatic ones follow their place");
+    ["队形 1 · 一排", "队形 2 · 一排", "队形 3 · 一排", "队形 4 · 一列", "队形 5 · 我的收尾"],
+    "every card says which one it is, also the inserted formation and the one the user named");
   assert.deepEqual(cards.map((card) => text(all(card, (node) => node.type === "Text" && node.props.numberOfLines === 1)[0])),
-    ["1 · 一排", "新队形 0:04 · 一排", "3 · 一排", "4 · 一列", "我的收尾"]);
+    ["1 · 一排", "2 · 一排", "3 · 一排", "4 · 一列", "5 · 我的收尾"]);
   assert.deepEqual(h.choreo.choreography.formations.map((item) => item.name),
     ["队形 1 · 一排", "新队形 0:04 · 一排", "队形 2 · 一排", "队形 3 · 一列", "我的收尾"], "stored names are not rewritten");
 });

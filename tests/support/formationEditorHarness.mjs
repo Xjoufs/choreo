@@ -1,7 +1,7 @@
 // 队形编辑页界面测试共用的宿主：执行真实的 FormationEditor / FormationEditorScreen、hook 和 reducer，
 // 只把 React 调度、原生控件、路由和播放器状态换成替身。
 // 选项：liveEditor（播放器状态可读可写）、extendedRouter（路由带 dismissTo / back / canGoBack）、
-// before（加载组件之前先派发动作）。所有派给播放器的动作都记在 editorActions 里。
+// before（加载组件之前先派发动作，也能先加载别的模块）。所有派给播放器的动作都记在 editorActions 里。
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -152,7 +152,7 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
     ...stateModule.initialChoreographyState.choreography,
     formations: [{ formationId: "f1", name: "Manual", videoTime: 0, dancers, isManuallyEdited: true, isAIGenerated: false, ...(rawDancers ? { rawDancers } : {}) }],
   }, ...project };
-  if (before) before({ dispatch, get state() { return state; } });
+  if (before) before({ dispatch, load, get state() { return state; } });
   const component = load(screen ? "src/screens/FormationEditorScreen.tsx" : "src/components/FormationEditor.tsx").default;
   function render() {
     cursor = 0; effects = [];

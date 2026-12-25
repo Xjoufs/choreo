@@ -1,4 +1,4 @@
-import { addedFormationName, FORMATION_MIN_GAP, planAddedFormation } from "../utils/addFormation";
+import { addedFormationName, FORMATION_MIN_GAP, hasWatchableVideo, planAddedFormation } from "../utils/addFormation";
 import { buildFormationTimeline } from "../cv/formationTimeline";
 import { planMomentSave, withFormationDancers, withMomentInserted, type SnapshotFailure } from "../cv/runCorrections";
 import { clockLabel, formatTime, snapToTenth } from "../utils/formatTime";
@@ -35,9 +35,10 @@ import type { ChoreographyState } from "../state/ChoreographyContext";
 import { useChoreography } from "../state/useChoreography";
 import { useEditorDispatch, useEditorStateRef } from "../state/useEditor";
 import type { StagePoint } from "../types";
+import type { Formation } from "../types/formation";
 import { withoutFormation } from "../cv/runCorrections";
 import { deriveGuidedProjectPhase, deriveGuidedProjectStep } from "../workflow/guidedProjectFlow";
-import { queueEditorEntryNotice } from "./editorEntryNotice";
+import { markEditorEntryEdit, queueEditorEntryNotice } from "./editorEntryNotice";
 import ProjectTitle, { useProjectTitleEdit } from "../components/ui/ProjectTitle";
 import { hasRecognisedFormation } from "../utils/projectKind";
 import { areValidCalibrationCorners } from "../utils/stageCoords";
@@ -582,12 +583,12 @@ export default function GuidedProjectEditor() {
     select?.(formationId);
   };
 
-  /** select：从检查编号页加的，告诉它加了哪个，从改队形页回来就停在它身上。 */
-  const createManualFormation = (select?: (formationId: string) => void) => {
+  /** select：从检查编号页加的，告诉它加了哪个，从改队形页回来就停在它身上。shown：那一页正开着的队形。 */
+  const createManualFormation = (select?: (formationId: string) => void, shown?: Formation) => {
     analysis.cancel();
     setIsPreparingVideo(false);
     // 放在哪、叫什么由 planAddedFormation 定，和编辑器的「添加队形」是同一套：有视频加在视频此刻，
-    // 带上时间上最近那个队形的舞者和站位；没有视频（手工项目）接在末尾。
+    // 带上时间上最近那个队形的舞者和站位；没有视频（手工项目）接在正开着的那个后面，站位也从它复制。
     const plan = planAddedFormation({
       formations: choreo.choreography.formations,
       ranges: buildFormationTimeline(choreo.choreography.formations, choreo.autoAnalysis?.segments,
@@ -595,6 +596,7 @@ export default function GuidedProjectEditor() {
       videoUri: choreo.videoInfo?.uri,
       videoTime: snapToTenth(editorState.current.currentTime, choreo.videoInfo?.duration ?? choreo.videoMetadata?.duration),
       videoDuration: choreo.videoInfo?.duration ?? choreo.videoMetadata?.duration,
+      copyFrom: hasWatchableVideo(choreo.videoInfo?.uri) ? undefined : shown,
       formationId: `form-${Date.now()}`,
     });
     if (plan.kind === "clash") {
@@ -613,6 +615,8 @@ export default function GuidedProjectEditor() {
       return;
     }
     choreoDispatch({ type: plan.placement === "insert" ? "INSERT_FORMATION" : "ADD_FORMATION", payload: plan.formation });
+    // 作品里的第一个队形不算：撤掉它，编辑页就没有东西可改了。
+    if (choreo.choreography.formations.length > 0) markEditorEntryEdit();
     select?.(plan.formation.formationId);
     openFormation(plan.formation.formationId);
   };

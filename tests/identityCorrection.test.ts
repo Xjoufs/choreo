@@ -248,6 +248,7 @@ test("what the user is told after tapping everyone here", () => {
   assert.equal(describeAddNaming(64, { kind: "done", time: 64, moved: false, keptManual: 0 }), "已按补点重新认人，前后的编号和队形都更新了。");
   assert.match(describeAddNaming(64, { kind: "no-moment" }) ?? "", /前后 3 秒都有人挡住/);
   assert.match(describeAddNaming(64, { kind: "no-cache" }) ?? "", /重新识别视频/);
+  assert.match(describeAddNaming(64, { kind: "video-over" }) ?? "", /视频已放完/);
   assert.equal(describeAddNaming(64, { kind: "cancelled" }), null);
 });
 

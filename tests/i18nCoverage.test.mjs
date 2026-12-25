@@ -77,7 +77,8 @@ test("tx fills placeholders, falls back to the Chinese source, and stored names 
   assert.equal(tx("已删除“{0}”", "Intro"), "Deleted “Intro”");
   assert.equal(tx("从 {0} 秒起对调 {1} 号和 {2} 号", 39, 2, 4), "Swap No. 2 and No. 4 from 39 s on", "English may reorder the values");
   assert.equal(tx("一句没有英文的话"), "一句没有英文的话", "a missing sentence shows the Chinese rather than nothing");
-  const names = loadModule("src/text/displayNames.ts", (specifier) => specifier === "../i18n/tx" ? { getTxLocale } : {});
+  const names = loadModule("src/text/displayNames.ts", (specifier) => specifier === "../i18n/tx" ? { getTxLocale }
+    : specifier === "../utils/addFormation" ? loadModule("src/utils/addFormation.ts") : {});
   assert.equal(names.displayFormationName("队形 3 · 一排"), "Formation 3 · row");
   assert.equal(names.displayFormationName("队形 2 · 前 3 后 2"), "Formation 2 · 3 front, 2 back");
   assert.equal(names.displayFormationName("新队形 0:08 · 一列"), "New formation 0:08 · column");

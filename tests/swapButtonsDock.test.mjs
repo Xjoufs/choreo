@@ -1,3 +1,4 @@
+// 盲审第八轮 1.4、1.5、2.7：对调说过的话和「一直改到结尾」什么时候收、手机上对调按钮放在哪、视频放完以后不能补点名。
 import assert from "node:assert/strict";
 import test from "node:test";
 import { harness } from "./support/guidedWorkflowHarness.mjs";

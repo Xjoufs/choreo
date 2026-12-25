@@ -25,7 +25,7 @@ test("界面代码里每一处 displayFormationName 都给了队形的位置", (
     const source = ts.createSourceFile(file, readFileSync(path.join(sourceRoot, file), "utf8"), ts.ScriptTarget.Latest, true,
       file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
     const visit = (node) => {
-      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && ["displayFormationName", "numberedFormationName"].includes(node.expression.text)) {
+      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && ["displayFormationName", "numberedFormationName", "spokenFormationName"].includes(node.expression.text)) {
         calls += 1;
         if (node.arguments.length < 2) missing.push(`${file}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`);
       }

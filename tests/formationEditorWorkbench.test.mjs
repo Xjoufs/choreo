@@ -78,17 +78,17 @@ test("中间插入队形后，自动名里的编号跟着位置走：标签、�
   h.editorState.currentTime = 8;
   press(h, "添加队形");
   const strip = () => h.nodes(editorNode(h).props.formationStrip).filter(n => n.type === "Pressable").map(n => n.props.accessibilityLabel);
-  assert.deepEqual(strip(), ["切换到队形 1：Manual", "切换到队形 2：新队形 0:08", "切换到队形 3：队形 3 · 一排", "切换到队形 4：队形 4 · 一列"]);
+  assert.deepEqual(strip(), ["切换到队形 1：Manual", "切换到队形 2：队形 2 · 新加", "切换到队形 3：队形 3 · 一排", "切换到队形 4：队形 4 · 一列"]);
   assert.deepEqual(h.state.choreography.formations.map(f => f.name), ["Manual", "新队形 0:08", "队形 2 · 一排", "队形 3 · 一列"], "存着的名字不改写");
   press(h, "切换到队形 3：队形 3 · 一排");
   assert.equal(byLabel(h, "修改队形名称").props.accessibilityHint, "当前名称：队形 3 · 一排");
   assert.ok(h.nodes(byLabel(h, "修改队形名称")).some(n => n.type === "Text" && flatText(n.props.children) === "3 · 一排"), "地方窄，「队形」两个字不写，形状露得出来");
-  assert.deepEqual(h.nodes(editorNode(h).props.formationStrip).filter(n => n.type === "Text").map(n => flatText(n.props.children)), ["Manual", "新队形 0:08", "3 · 一排", "4 · 一列"]);
+  assert.deepEqual(h.nodes(editorNode(h).props.formationStrip).filter(n => n.type === "Text").map(n => flatText(n.props.children)), ["1 · Manual", "2 · 新加", "3 · 一排", "4 · 一列"]);
   press(h, "删除这个队形");
   assert.match(h.alerts.at(-1)[1], /^删除“队形 3 · 一排”/);
   confirmLastAlert(h);
   assert.ok(texts(h).some(text => text === "已删除“队形 3 · 一排”"), `删除提示按删之前的位置叫它，实际：${texts(h).join(" | ")}`);
-  assert.deepEqual(strip(), ["切换到队形 1：Manual", "切换到队形 2：新队形 0:08", "切换到队形 3：队形 3 · 一列"]);
+  assert.deepEqual(strip(), ["切换到队形 1：Manual", "切换到队形 2：队形 2 · 新加", "切换到队形 3：队形 3 · 一列"]);
 });
 
 test("与已有队形相差不到 0.5 秒时不插入并说明原因", () => {
@@ -422,6 +422,42 @@ test("只把开始改到原来的结束之后：整段往后挪，长度不变�
   typeTime(h, START, "0:59.5"); typeTime(h, END, "0:59"); press(h, "确定队形时间");
   assert.deepEqual(spanOf(h, "f2"), [58, 60]);
   assert.ok(alertsShown(h).some(text => /结束（0:59）要比开始（0:59.5）晚。/.test(text)), alertsShown(h).join(" | "));
+});
+
+// 2026-12-25 盲审第八轮 4.1 之后手工队形可以换先后：往后挪时结束跟着走，往前挪到别的队形前面也一样，不用先挨一句「不能」再去改结束。
+test("只把开始改到前面队形的前面：整段挪过去，说一声现在是第几个；撤销回到原来的位置", () => {
+  const h = harness({ screen: true });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 20, undefined, { startTime: 20, endTime: 25 }) });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f3", "Third", 40, undefined, { startTime: 40, endTime: 44 }) });
+  h.render();
+  press(h, "切换到队形 3：Third");
+  typeTime(h, START, "0:10"); press(h, "确定队形时间");
+  assert.deepEqual(spanOf(h, "f3"), [10, 14]);
+  assert.ok(texts(h).some(text => /时间已改为 0:10–0:14，现在是第 2 个队形/.test(text)), texts(h).join(" | "));
+  assert.ok(byLabel(h, "切换到队形 2：Third"));
+  editorNode(h).props.onUndo(); h.render();
+  assert.deepEqual(spanOf(h, "f3"), [40, 44]);
+  typeTime(h, START, "0:17"); press(h, "确定队形时间");
+  assert.deepEqual(spanOf(h, "f3"), [17, 20], "放不下：结束停在后一个队形开始的地方");
+  // 落在前一个队形站着的那段里：照旧说最早能从几点开始。
+  typeTime(h, START, "0:22"); press(h, "确定队形时间");
+  assert.deepEqual(spanOf(h, "f3"), [17, 20]);
+  assert.ok(alertsShown(h).length > 0);
+});
+
+// 2026-12-25：检查编号页点「加队形」就是加好一个马上打开它。编辑页以前从打开那一刻起算，刚加错的队形「撤销」是灰的。
+test("上一页刚加好这个队形就进来：那一步在这里能撤销，再往前的不行；只管这一次", () => {
+  const h = harness({ screen: true, before: ({ dispatch, load }) => {
+    dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: "f1", dancers: [{ id: 1, name: "1", x: 10, y: 10 }] } });
+    dispatch({ type: "ADD_FORMATION", payload: formation("f2", "新队形 0:20", 20) });
+    load("src/screens/editorEntryNotice.ts").markEditorEntryEdit();
+  } });
+  assert.equal(editorNode(h).props.undoEnabled, true);
+  editorNode(h).props.onUndo(); h.render();
+  assert.deepEqual(h.state.choreography.formations.map(f => f.formationId), ["f1"]);
+  assert.deepEqual(h.state.choreography.formations[0].dancers.map(d => [d.x, d.y]), [[10, 10]]);
+  assert.equal(editorNode(h).props.undoEnabled, false, "进来以前别的改动不归这一页撤");
+  assert.equal(h.load("src/screens/editorEntryNotice.ts").takeEditorEntryEdit(), false);
 });
 
 // 2026-11-23 盲审：改了时间没点「应用」就去点别处，输入框里是新值，实际还是旧值，没有任何提示。
@@ -805,7 +841,7 @@ test("撤销添加、重做添加也说出是哪个队形；重做把它加回�
   editorNode(h).props.onUndo(); h.render();
   assert.equal(formationIds(h).includes(created), false);
   assert.equal(h.routes.at(-1).params.formationId, "f1", "撤销回到点「添加」时所在的队形");
-  assert.ok(texts(h).includes("已撤销，“新队形 0:27”删掉了"), texts(h).join(" | "));
+  assert.ok(texts(h).includes("已撤销，“队形 4 · 新加”删掉了"), texts(h).join(" | "));
 
   // 按下撤销时人在队形 1（快照里记的就是它），之后又走到了队形 5：重做打开加回来的那个，不回队形 1。
   press(h, "切换到队形 5：队形 5 · 斜线");
@@ -814,7 +850,7 @@ test("撤销添加、重做添加也说出是哪个队形；重做把它加回�
   assert.equal(h.routes.at(-1).params.formationId, created, "重做打开加回来的队形");
   assert.equal(h.state.selectedFormationId, created);
   assert.ok(editorNode(h), "舞台不因为这一步被卸掉重来");
-  assert.ok(texts(h).includes("已重做，“新队形 0:27”回来了"), texts(h).join(" | "));
+  assert.ok(texts(h).includes("已重做，“队形 4 · 新加”回来了"), texts(h).join(" | "));
 });
 
 test("一步里队形换了好几个（检查页撤销过的对调再重做）：说少了几个、多了几个，人留在还在的队形", () => {

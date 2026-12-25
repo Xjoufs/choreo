@@ -567,6 +567,7 @@ export const EN: Record<string, string> = {
   "已在 {0} 添加队形，站位复制自“{1}”": "Added a formation at {0}, copying positions from “{1}”",
   "没看懂这个时间。可以填 2:14（分:秒），也可以填 134.5（秒）。": "Couldn't read that time. Enter 2:14 (min:sec) or 134.5 (seconds).",
   "时间已改为 {0}": "Time changed to {0}",
+  "时间已改为 {0}，现在是第 {1} 个队形": "Time changed to {0}. This is now formation {1}",
   "{0} 的时间没改成 {1}：{2}": "{0} was not changed to {1}: {2}",
   "看大家怎么走到这个队形": "See how everyone walks into this formation",
   "这里按原来的左右，没有镜像（镜像只在「跟视频看」里）": "Left and right are as performed here, not mirrored (mirror only applies to “Play in sync”)",
