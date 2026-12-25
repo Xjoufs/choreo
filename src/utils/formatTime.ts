@@ -19,6 +19,18 @@ export function formatTimeRange(startTime: number, endTime: number): string {
 
 export const roundToHundredths = (value: number) => Math.round(value * 100) / 100;
 
+/**
+ * 取「视频现在停在哪」来用（点「此刻」、点「添加」）时，取到十分之一秒。
+ * 识别给出的时刻本来就是十分之一秒一格（每秒看 10 帧），视频停在哪却是任意的（0:47.87）；原样取来，
+ * 提示和时间框里就是两位小数，和别的队形的写法对不上（盲审第六轮复查）。差出来的不到二十分之一秒，比视频的两帧还短。
+ * 不超过 limit（视频长度）：四舍五入不能把时刻推到视频外面。用户自己打的时间不经过这里，打什么存什么。
+ */
+export function snapToTenth(seconds: number, limit?: number | null): number {
+  if (!Number.isFinite(seconds)) return 0;
+  const snapped = Math.round(Math.max(0, seconds) * 10) / 10;
+  return typeof limit === "number" && Number.isFinite(limit) && snapped > limit ? Math.floor(limit * 10) / 10 : snapped;
+}
+
 /** 2:14 / 0:34.5：可以手改的时刻用的“分:秒”，保留到百分之一秒（formatTime 只到整秒）。 */
 export function clockLabel(seconds: number): string {
   const safe = Number.isFinite(seconds) ? Math.max(0, roundToHundredths(seconds)) : 0;

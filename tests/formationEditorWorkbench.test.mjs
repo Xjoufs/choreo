@@ -522,6 +522,28 @@ test("删除队形的撤销横幅只对这一次删除有效：之后又改了�
   assert.equal(byLabel(h, "撤销这次修改"), undefined, "后来的改动不归这条横幅管");
 });
 
+// 盲审第六轮复查：视频停在 0:47.87 时点「添加」，提示写「已在 0:47.87 添加队形」，时间框里也是两位小数；
+// 识别出来的队形都是十分之一秒一格。取视频此刻来用的地方（「添加」「此刻」）取到十分之一秒，用户自己打的时间照打的存。
+test("取视频此刻来用时取到十分之一秒：「添加」的新队形和它的那句提示不出两位小数", () => {
+  const h = harness({ screen: true });
+  withVideo(h, 48);
+  h.editorState.currentTime = 47.87;
+  press(h, "添加队形");
+  const added = h.state.choreography.formations.at(-1);
+  assert.equal(added.videoTime, 47.9);
+  assert.ok(texts(h).some(text => /已在 0:47\.9 添加队形/.test(text)), texts(h).join(" | "));
+  // 四舍五入不把时刻推到视频外面：视频 47.96 秒长、停在末尾，取 47.9，不是 48。
+  const { snapToTenth } = h.load("src/utils/formatTime.ts");
+  assert.equal(snapToTenth(47.96, 47.96), 47.9);
+  assert.equal(snapToTenth(47.96, 48), 48);
+  assert.equal(snapToTenth(1.47), 1.5);
+  assert.equal(snapToTenth(0.04), 0);
+  assert.equal(snapToTenth(Number.NaN), 0);
+  // 用户自己打的两位小数照存。
+  typeTime(h, START, "0:47.25"); press(h, "确定队形时间");
+  assert.equal(spanOf(h, added.formationId)[0], 47.25);
+});
+
 test("每个框旁边的「此刻」把这一头设为视频现在的位置", () => {
   const h = harness({ screen: true });
   openTime(h);
@@ -540,34 +562,35 @@ test("每个框旁边的「此刻」把这一头设为视频现在的位置", ()
   assert.equal(spanOf(h, "f2")[0], undefined, "失焦没有抢先存下半截输入");
   byLabel(h, "开始取视频此刻").props.onPressOut();
   press(h, "开始取视频此刻");
-  assert.deepEqual(spanOf(h, "f2"), [12.34, 21], "开始取了视频此刻，结束没动");
+  // 视频停在 12.34 秒，取来是 12.3：取到十分之一秒，和识别给出的时刻一个写法，提示和框里不出两位小数（盲审第六轮复查）。
+  assert.deepEqual(spanOf(h, "f2"), [12.3, 21], "开始取了视频此刻，结束没动");
   // 盲审第六轮 3.5：取好了这一行不收起。以前当场收起，手指下「确定」的位置换成「添加」，顺手一点弹出一条报错；也没机会接着改另一头。
-  assert.equal(byLabel(h, START).props.value, "0:12.34", "这一行还开着，框里是刚取的时刻");
+  assert.equal(byLabel(h, START).props.value, "0:12.3", "这一行还开着，框里是刚取的时刻");
   assert.ok(byLabel(h, "确定队形时间") && byLabel(h, "不改时间了"), "「确定」和 × 还在原处");
   assert.equal(byLabel(h, "添加队形"), undefined, "手指下没有换成「添加」");
-  assert.ok(texts(h).some(text => /时间已改为 0:12.34–0:21/.test(text)));
-  assert.ok(h.editorActions.some(a => a.type === "SET_CURRENT_TIME" && a.payload === 12.34), "视频停在刚改的那一头");
+  assert.ok(texts(h).some(text => /时间已改为 0:12.3–0:21/.test(text)));
+  assert.ok(h.editorActions.some(a => a.type === "SET_CURRENT_TIME" && a.payload === 12.3), "视频停在刚改的那一头");
   // 接着取另一头，不用再点开一次。浏览器里量到的顺序：输入框先失焦，然后才轮到按钮；轻点一下，
   // 「离开输入框」的那一小会儿过去时手已经抬起来了。这一下不能把这一行收起（第一版就是这样又被关掉的）。
   h.editorState.currentTime = 18.5;
   byLabel(h, END).props.onFocus(); byLabel(h, END).props.onBlur();
   press(h, "结束取视频此刻");
   h.flushLongPress(); h.render();
-  assert.deepEqual(spanOf(h, "f2"), [12.34, 18.5]);
+  assert.deepEqual(spanOf(h, "f2"), [12.3, 18.5]);
   assert.equal(byLabel(h, END).props.value, "0:18.5", "这一行还开着");
   // 点「确定」才收起；没有再改什么，不多记一步历史，也不再说一遍「已改为」。
   const depth = h.state.formationEditHistoryPast.length;
   press(h, "确定队形时间");
   assert.equal(byLabel(h, START), undefined, "点了确定，这一行收回去");
   assert.equal(h.state.formationEditHistoryPast.length, depth);
-  assert.equal(byLabel(h, "修改队形时间").props.accessibilityHint, "当前时间：0:12.34–0:18.5");
+  assert.equal(byLabel(h, "修改队形时间").props.accessibilityHint, "当前时间：0:12.3–0:18.5");
   assert.ok(byLabel(h, "添加队形"));
   // 取来的时刻用不了（比开始还早）：说为什么，原来的不动。
   h.editorState.currentTime = 5;
   openTime(h);
   press(h, "结束取视频此刻");
-  assert.deepEqual(spanOf(h, "f2"), [12.34, 18.5]);
-  assert.ok(alertsShown(h).some(text => /结束（0:05）要比开始（0:12.34）晚。/.test(text)), alertsShown(h).join(" | "));
+  assert.deepEqual(spanOf(h, "f2"), [12.3, 18.5]);
+  assert.ok(alertsShown(h).some(text => /结束（0:05）要比开始（0:12.3）晚。/.test(text)), alertsShown(h).join(" | "));
 });
 
 /* ── 9. 撤销不越过进入本页时的位置 ─────────────────────── */

@@ -12,7 +12,7 @@ import { useProjectFileActions } from "../hooks/useProjectFileActions";
 import { useScreenLayout } from "../hooks/useScreenLayout";
 import { phoneEditorVideoHeights } from "../utils/screenLayout";
 import { hasWatchableVideo, planAddedFormation } from "../utils/addFormation";
-import { clockLabel, formatTimeRange, roundToHundredths as round2 } from "../utils/formatTime";
+import { clockLabel, formatTimeRange, roundToHundredths as round2, snapToTenth } from "../utils/formatTime";
 import { buildFormationTimeline, formationRangeProblem } from "../cv/formationTimeline";
 import { formationHistoryStep } from "../state/formationEditHistory";
 import { useChoreography } from "../state/useChoreography";
@@ -291,7 +291,7 @@ export default function FormationEditorScreen() {
     // 放在哪、叫什么由 planAddedFormation 定（有视频加在视频此刻，没有就接在末尾）；这里只管怎么告诉用户。
     const plan = planAddedFormation({
       formations, ranges: timeline,
-      videoUri, videoTime: editorStateRef.current.currentTime, videoDuration, copyFrom: currentFormation,
+      videoUri, videoTime: snapToTenth(editorStateRef.current.currentTime, videoDuration), videoDuration, copyFrom: currentFormation,
       formationId: `f-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
     });
     if (plan.kind === "out-of-range") {
@@ -543,7 +543,7 @@ export default function FormationEditorScreen() {
       {hasVideo && <Pressable accessibilityRole="button" accessibilityLabel={first ? tx("开始取视频此刻") : tx("结束取视频此刻")}
         accessibilityHint={first ? tx("把这个队形的开始改成视频现在停的位置") : tx("把这个队形的结束改成视频现在停的位置")}
         hitSlop={{ top: 0, bottom: 0, left: 0, right: 4 }} {...holdTimePress}
-        onPress={() => applyFormationRange({ field, time: round2(editorStateRef.current.currentTime) })} style={({ pressed }) => [styles.takeNow, pressed && styles.pressed]}>
+        onPress={() => applyFormationRange({ field, time: snapToTenth(editorStateRef.current.currentTime, videoDuration) })} style={({ pressed }) => [styles.takeNow, pressed && styles.pressed]}>
         <Text style={styles.takeNowText}>{tx("此刻")}</Text>
       </Pressable>}
     </View>;

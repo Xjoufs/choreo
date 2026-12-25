@@ -1,7 +1,7 @@
 import { addedFormationName, FORMATION_MIN_GAP, planAddedFormation } from "../utils/addFormation";
 import { buildFormationTimeline } from "../cv/formationTimeline";
 import { planMomentSave, withFormationDancers, withMomentInserted, type SnapshotFailure } from "../cv/runCorrections";
-import { formatTime } from "../utils/formatTime";
+import { clockLabel, formatTime, snapToTenth } from "../utils/formatTime";
 import { Feather } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -540,7 +540,7 @@ export default function GuidedProjectEditor() {
       ranges: buildFormationTimeline(choreo.choreography.formations, choreo.autoAnalysis?.segments,
         choreo.videoInfo?.duration ?? choreo.videoMetadata?.duration),
       videoUri: choreo.videoInfo?.uri,
-      videoTime: editorState.current.currentTime,
+      videoTime: snapToTenth(editorState.current.currentTime, choreo.videoInfo?.duration ?? choreo.videoMetadata?.duration),
       videoDuration: choreo.videoInfo?.duration ?? choreo.videoMetadata?.duration,
       formationId: `form-${Date.now()}`,
     });
@@ -548,7 +548,7 @@ export default function GuidedProjectEditor() {
       const clash = plan.clash;
       const taken = displayFormationNameIn(clash, choreo.choreography.formations);
       Alert.alert(tx("这个时刻已经有队形了"), plan.within
-        ? tx("{0} 从 {1} 站到 {2}，这一刻是它的。要改它请直接编辑；要另加一个，先把它的结束时间改早，或把视频拖到两个队形之间。", taken, formatTime(plan.within.start), formatTime(plan.within.end))
+        ? tx("{0} 从 {1} 站到 {2}，这一刻是它的。要改它请直接编辑；要另加一个，先把它的结束时间改早，或把视频拖到两个队形之间。", taken, clockLabel(plan.within.start), clockLabel(plan.within.end))
         : tx("{0} 就在这个时刻。要改它请直接编辑；要另加一个，请先把视频拖到别的时刻。", taken), [
         { text: tx("知道了"), style: "cancel" },
         { text: tx("编辑这个队形"), onPress: () => openFormation(clash.formationId) },
