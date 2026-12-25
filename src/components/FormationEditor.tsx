@@ -118,8 +118,9 @@ interface FormationEditorProps {
   /**
    * 整队操作的结果提示（编辑页的提示条）；undoable 时提示条带「撤销」。
    * "same-step"：这次改动换掉了上一步的结果（增减人 / 换摆法之后再换一种、改范围），撤销仍是那一步。
+   * "done"：做成了，但没有可撤销的一步；false：没做，text 说的是为什么（提示条不打绿勾）。
    */
-  onNotice?: (text: string, undoable: boolean | "same-step") => void;
+  onNotice?: (text: string, undoable: boolean | "same-step" | "done") => void;
   /**
    * 舞台上方那一行这会儿有没有按钮或要看完的话（选了人、正在加人、刚冒出一句说明）。
    * 有的时候这一行不能被盖，舞台也不能被盖：外层据此把提示条挪到自己的标题栏里。
@@ -883,7 +884,7 @@ export default function FormationEditor({
     const tidyFormation = () => {
       if (dancers.length > MAX_TEMPLATE_PEOPLE) { onNotice?.(tx("超过 {0} 人的队形没法自动整理。", MAX_TEMPLATE_PEOPLE), false); return; }
       const fitted = tidiedAtOwnSize(dancers);
-      if (!fitted) { onNotice?.(tx("站位不太像常见队形，没有整理。"), false); return; }
+      if (!fitted) { onNotice?.(tx("站位不太像常见队形，没有整理。可以试试「换一种摆法」。"), false); return; }
       const changed = fitted.dancers.some((point, index) => Math.abs(point.x - dancers[index].x) > 1e-6 || Math.abs(point.y - dancers[index].y) > 1e-6);
       if (!changed) { onNotice?.(tx("已经是「{0}」了。", displayShapeLabel(fitted.label)), false); return; }
       updateDancers(fitted.dancers);
@@ -1009,7 +1010,7 @@ export default function FormationEditor({
     };
     // 工具栏被换摆法条盖着的时候，连着加人不用先点「完成」再回工具里找。
     // 「换一种摆法」一点就换了，候选里没有原来那种，想回去只能找撤销（盲审第四轮 1.6）。条上第一个放「原来的」：撤销这一步、收起条。
-    const restoreArrangement = onUndo && undoEnabled !== false ? () => { refit.finish(); onUndo(); onNotice?.(tx("已换回原来的摆法。"), false); } : undefined;
+    const restoreArrangement = onUndo && undoEnabled !== false ? () => { refit.finish(); onUndo(); onNotice?.(tx("已换回原来的摆法。"), "done"); } : undefined;
     const refitBar = (session: RefitSession) => <RefitBar session={session} onChoose={chooseRefit} onScope={scopeRefit} onDone={refit.finish}
       onRestore={session.kind === "rearrange" ? restoreArrangement : undefined}
       onAddAnother={session.kind === "add" && dancers.length < MAX_TEMPLATE_PEOPLE ? () => { refit.finish(); autoAddDancer(); } : undefined} />;
@@ -1125,11 +1126,11 @@ export default function FormationEditor({
             <Feather name="user-plus" size={16} color={STUDIO_COLORS.onAccent} /><Text style={workspaceStyles.emptyActionPrimaryText}>{tx("点舞台加人")}</Text>
           </Pressable>
           {editor.adjacentSource && <Pressable accessibilityRole="button"
-            accessibilityLabel={tx("带入{0}一个队形的全部舞者", editor.adjacentSource.relation === "previous" ? tx("上") : tx("下"))}
+            accessibilityLabel={editor.adjacentSource.relation === "previous" ? tx("带入上一个队形的全部舞者") : tx("带入下一个队形的全部舞者")}
             onPress={editor.addDancersFromAdjacent}
             style={({ pressed }) => [workspaceStyles.emptyAction, pressed && { opacity: 0.7 }]}>
             <Feather name="copy" size={16} color={STUDIO_COLORS.accent} />
-            <Text style={workspaceStyles.emptyActionText}>{tx("带入")}{editor.adjacentSource.relation === "previous" ? tx("上") : tx("下")}{tx("一个队形的全部舞者（")}{editor.adjacentSource.formation.dancers.length} {tx("人）")}</Text>
+            <Text style={workspaceStyles.emptyActionText}>{editor.adjacentSource.relation === "previous" ? tx("带入上一个队形的全部舞者（{0} 人）", editor.adjacentSource.formation.dancers.length) : tx("带入下一个队形的全部舞者（{0} 人）", editor.adjacentSource.formation.dancers.length)}</Text>
           </Pressable>}
         </View>}
       </View>

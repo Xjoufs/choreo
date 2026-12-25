@@ -90,6 +90,20 @@ test("the piece can be renamed by tapping its name in the editor, and going back
   assert.deepEqual(h.routes.at(-1), { back: true });
 });
 
+// 盲审第八轮 4.9：标题写「Untitled piece」，点铅笔弹出来的框里是「未命名编舞」。
+test("in English the piece-name box opens with the name shown in the title, and saving it untouched names nothing", () => {
+  const h = three();
+  h.dispatch({ type: "RENAME_PROJECT", payload: "未命名编舞" });
+  const { setTxLocale } = h.load("src/i18n/tx.ts");
+  setTxLocale("en"); h.render();
+  press(h, "Rename piece");
+  const box = byLabel(h, "Piece name");
+  assert.equal(box.props.value, "Untitled piece");
+  box.props.onSubmitEditing(); h.render();
+  assert.equal(h.state.choreography.title, "未命名编舞", "still the default name, which each language writes its own way");
+  setTxLocale("zh");
+});
+
 /* 推送前自己审出来的几处：光标一直没离开时间框（真机上点按钮不让输入框失焦）时。 */
 
 test("deleting right after typing a time: the time is kept, and the banner with 撤销 is there", () => {

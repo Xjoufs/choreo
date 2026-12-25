@@ -40,6 +40,8 @@ export function useProjectTitleEdit(): ProjectTitleEdit {
     if (text === null) return false;
     draftRef.current = null;
     setDraft(null);
+    // 框里写的是标题上的样子（默认名在英文界面里是英文）：没改过就不存，不然「Untitled piece」成了用户起的名字。
+    if (text.trim() === displayProjectTitle(title)) return false;
     dispatch({ type: "RENAME_PROJECT", payload: text });
     return text.trim() !== "" && text !== title;
   };
@@ -50,7 +52,7 @@ export function useProjectTitleEdit(): ProjectTitleEdit {
   return {
     title,
     draft,
-    begin: () => setDraft(title),
+    begin: () => setDraft(displayProjectTitle(title)),
     change: setDraft,
     save: () => { save(); },
     saveThen: (leave) => {
@@ -67,7 +69,7 @@ const CENTERED_HIT_SLOP = { top: 4, bottom: 22 };
 export default function ProjectTitle({ edit, fontSize = 17, centered = false }: { edit: ProjectTitleEdit; fontSize?: number; centered?: boolean }) {
   const text: TextStyle = { fontSize, textAlign: centered ? "center" : "left" };
   return edit.draft === null ? (
-    <Pressable accessibilityRole="button" accessibilityLabel={tx("修改作品名称")} accessibilityHint={edit.title} hitSlop={centered ? CENTERED_HIT_SLOP : undefined}
+    <Pressable accessibilityRole="button" accessibilityLabel={tx("修改作品名称")} accessibilityHint={displayProjectTitle(edit.title)} hitSlop={centered ? CENTERED_HIT_SLOP : undefined}
       style={({ pressed }) => [styles.button, centered ? styles.centered : styles.fill, pressed && styles.pressed]} onPress={edit.begin}>
       <Text numberOfLines={1} style={[styles.title, text]}>{displayProjectTitle(edit.title)}</Text>
       <Feather name="edit-2" size={13} color={STUDIO_COLORS.muted} />

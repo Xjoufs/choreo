@@ -46,6 +46,15 @@ test("英文里前后接起来的两句话中间有空格，也没有中文句�
   }
 });
 
+// 盲审第八轮 4.15：上下箭头写成「Nudge previous / next」：和「带入上 / 下一个队形」共用了「上」「下」两个词。
+test("英文里微调的上下是 up / down，带入上一个队形是 previous", () => {
+  const h = harness();
+  const { tx, setTxLocale } = h.load("src/i18n/tx.ts");
+  setTxLocale("en");
+  assert.deepEqual(["上", "下"].map((word) => tx("向{0}微调 0.5", tx(word))), ["Nudge up by 0.5", "Nudge down by 0.5"]);
+  assert.match(tx("带入上一个队形的全部舞者（{0} 人）", 6), /previous formation \(6\)/);
+});
+
 // 读屏标签里写过 tx("选择 {0} 号{1}", id, doubt ? "（编号没把握）" : "")：整句翻译了，填进去的那一截还是中文。
 test("填进译文里的值没有写死的中文：要么也走 tx，要么是查得到译名的名字", () => {
   const raw = [];

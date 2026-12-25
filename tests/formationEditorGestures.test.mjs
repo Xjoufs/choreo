@@ -1206,7 +1206,7 @@ test("Tidy up leaves a scatter alone and says so; no Detected button without det
   press(h, "队形");
   assert.equal(h.nodes().some((n) => n.props.accessibilityLabel === "恢复成识别到的原始站位"), false);
   press(h, "把整个队形整理成标准队形");
-  assert.deepEqual(notices.at(-1), ["站位不太像常见队形，没有整理。", false]);
+  assert.deepEqual(notices.at(-1), ["站位不太像常见队形，没有整理。可以试试「换一种摆法」。", false]);
   assert.deepEqual(h.state.choreography.formations[0].dancers.map((d) => [d.x, d.y]), scatter.map((d) => [d.x, d.y]));
 });
 

@@ -24,7 +24,14 @@ import type { Formation } from "../types/formation";
 import { tx } from "../i18n/tx";
 import { displayFormationName, displayFormationNameIn, formationShortName, numberedFormationName } from "../text/displayNames";
 
-interface Notice { id: number; text: string; /** 这条提示对应的那一步编辑完成后的历史深度；还停在这里时才给“撤销”。 */ undoDepth?: number }
+interface Notice {
+  id: number;
+  text: string;
+  /** 这条提示对应的那一步编辑完成后的历史深度；还停在这里时才给“撤销”。 */
+  undoDepth?: number;
+  /** 没做成，text 说的是为什么：不打绿勾（盲审第八轮 3.22 / 4.25）。 */
+  refused?: boolean;
+}
 
 /**
  * 一次编辑会话里要跨队形切换保留的界面状态。
@@ -226,8 +233,8 @@ export default function FormationEditorScreen() {
   const settleTimeFieldsRef = useRef(settleTimeFields);
   settleTimeFieldsRef.current = settleTimeFields;
   useEffect(() => () => { settleTimeFieldsRef.current(); }, []);
-  const showNotice = (text: string, undoDepth?: number) => {
-    session.notice = { id: (session.notice?.id ?? 0) + 1, text, undoDepth };
+  const showNotice = (text: string, undoDepth?: number, refused = false) => {
+    session.notice = { id: (session.notice?.id ?? 0) + 1, text, undoDepth, refused };
     setNoticeState(session.notice);
   };
 
@@ -476,8 +483,12 @@ export default function FormationEditorScreen() {
     }, 120);
   };
   const cancelNameRef = useRef(false);
+  const shownName = currentFormation ? displayFormationName(currentFormation.name, currentIndex + 1) : "";
   const saveFormationName = () => {
-    if (currentFormation && nameDraft) dispatch({ type: "RENAME_FORMATION", payload: { formationId: currentFormation.formationId, name: nameDraft.text } });
+    // 框里写的是标题上的样子（序号跟着位置走，英文界面里是英文）；没改过就不存，不然自动名变成了用户起的名字。
+    if (currentFormation && nameDraft && nameDraft.text.trim() !== shownName) {
+      dispatch({ type: "RENAME_FORMATION", payload: { formationId: currentFormation.formationId, name: nameDraft.text } });
+    }
     setNameDraft(null);
   };
   const deleteFormation = () => {
@@ -584,7 +595,7 @@ export default function FormationEditorScreen() {
   const errorInHeader = floatNotices && Boolean(timeError) && !noticeInHeader;
   const errorNode = (place: NoticePlace) => timeError ? <Text accessibilityRole="alert" style={place === "side" ? styles.timeError : [styles.timeError, styles.timeErrorFloating, styles.timeErrorInHeader]}>{timeError}</Text> : null;
   const noticeNode = (place: NoticePlace) => notice && !noticeStale ? <FadeInView key={notice.id} offset={-6} style={[styles.notice, place === "row" && styles.noticeOnRow, place === "header" && styles.noticeInHeader]}>
-    <Feather name="check-circle" size={14} color={STUDIO_COLORS.success} />
+    {notice.refused ? <Feather name="info" size={14} color={STUDIO_COLORS.accent} /> : <Feather name="check-circle" size={14} color={STUDIO_COLORS.success} />}
     {/* 标题栏里窄（两个按钮中间），多给一行：最长的那几句（翻转后两人叠在一起）也能写全。 */}
     <Text accessibilityLiveRegion="polite" numberOfLines={place === "header" ? 3 : 2} style={[styles.noticeText, place === "header" && styles.noticeTextInHeader]}>{notice.text}</Text>
     {noticeUndoable && <Pressable accessibilityRole="button" accessibilityLabel={tx("撤销这次修改")} onPress={() => restoreHistory("undo")} style={({ pressed }) => [styles.noticeUndo, pressed && styles.pressed]}><Text style={styles.applyText}>{tx("撤销")}</Text></Pressable>}
@@ -641,7 +652,7 @@ export default function FormationEditorScreen() {
   // 页面参数还没跟上自己发起的换队形时照样画着（舞台已经是新队形），不拆掉重来。
   const editorInStep = choreo.selectedFormationId === currentFormation.formationId ||
     (pendingSwitch.current !== null && pendingSwitch.current === choreo.selectedFormationId);
-  const editorPane = editorInStep && <FormationEditor workspace showToolbar={false} showFooter={false} formationStrip={formationStrip} transitionScope={choreo.projectId ?? "unsaved"} onNotice={(text, undoable) => showNotice(text, undoable === "same-step" ? historyDepth : undoable ? historyDepth + 1 : undefined)}
+  const editorPane = editorInStep && <FormationEditor workspace showToolbar={false} showFooter={false} formationStrip={formationStrip} transitionScope={choreo.projectId ?? "unsaved"} onNotice={(text, undoable) => showNotice(text, undoable === "same-step" ? historyDepth : undoable === true ? historyDepth + 1 : undefined, undoable === false)}
       onStageRowBusy={setStageRowBusy}
       // 「跟视频看」开着镜像时，这里的左右和刚才看到的是反的：说一声（盲审第七轮 4.19）。
       idleHint={mirrored ? tx("这里按原来的左右，没有镜像（镜像只在「跟视频看」里）") : undefined}
@@ -691,8 +702,8 @@ export default function FormationEditorScreen() {
               <Pressable accessibilityRole="button" accessibilityLabel={tx("不改时间了")} {...holdTimePress}
                 onPress={() => { setTimeDraft(null); setTimeError(""); setTimeOpenFor(null); }} style={styles.button}><Feather name="x" size={20} color={STUDIO_COLORS.muted} /></Pressable>
             </> : <>
-              <Pressable accessibilityRole="button" accessibilityLabel={tx("修改队形名称")} accessibilityHint={tx("当前名称：{0}", displayFormationName(currentFormation.name, currentIndex + 1))}
-                onPress={() => setNameDraft({ formationId: currentFormation.formationId, text: currentFormation.name })} style={({ pressed }) => [styles.nameButton, pressed && styles.pressed]}>
+              <Pressable accessibilityRole="button" accessibilityLabel={tx("修改队形名称")} accessibilityHint={tx("当前名称：{0}", shownName)}
+                onPress={() => setNameDraft({ formationId: currentFormation.formationId, text: shownName })} style={({ pressed }) => [styles.nameButton, pressed && styles.pressed]}>
                 <Text numberOfLines={1} style={styles.nameText}>{numberedFormationName(currentFormation.name, currentIndex + 1) || tx("队形 {0}", currentIndex + 1)}</Text>
                 <Feather name="edit-2" size={14} color={STUDIO_COLORS.muted} />
               </Pressable>

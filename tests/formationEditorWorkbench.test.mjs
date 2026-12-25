@@ -286,6 +286,25 @@ test("编辑页里可以改队形名，空名字不生效，改名可撤销", ()
   assert.equal(h.state.choreography.formations[0].name, "Manual");
 });
 
+// 盲审第八轮 4.9：英文界面里标题写「Formation 1」，点铅笔弹出来的框里是中文「队形 1」。中文界面里序号也对不上：标题「3 · 一排」，框里「队形 2 · 一排」。
+test("改名框里的字和标题一致；原样存回去不算起了名字", () => {
+  const h = harness({ screen: true });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "队形 5 · 一排", 20) });
+  h.render(); press(h, "切换到队形 2：队形 2 · 一排");
+  const input = () => byLabel(h, "队形名称");
+  press(h, "修改队形名称");
+  assert.equal(input().props.value, "队形 2 · 一排", "序号跟着位置走");
+  const depth = h.state.formationEditHistoryPast.length;
+  press(h, "保存队形名称");
+  assert.equal(h.state.choreography.formations[1].name, "队形 5 · 一排", "没改字就不存，还是自动名");
+  assert.equal(h.state.formationEditHistoryPast.length, depth, "也不多一步撤销");
+  const { setTxLocale } = h.load("src/i18n/tx.ts");
+  setTxLocale("en"); h.render();
+  press(h, "Rename formation");
+  assert.equal(byLabel(h, "Formation name").props.value, "Formation 2 · row");
+  setTxLocale("zh");
+});
+
 // 2026-12-24 盲审第二轮：切换队形时舞台、工具条整块空一帧，下一帧视频变黑、舞台按没量过的大小闪一下。
 // 原因是换队形用 replace 换了一页（整页重建），而且选中的队形被来回改了一次。
 test("换队形原地换：页面参数晚一拍到，舞台也不拆，选中的队形不被改回去", () => {
@@ -1292,6 +1311,12 @@ test("换摆法条上再换一种、改范围：提示仍然带撤销（撤的�
   assert.equal(page.state.choreography.formations[0].dancers[0].x, 50, "撤掉的是刚才那一步");
   editorNode(page).props.onNotice("站位不太像常见队形，没有整理。", false); page.render();
   assert.equal(byLabel(page, "撤销这次修改"), undefined, "没有可撤销的事就没有按钮");
+  // 盲审第八轮 3.22 / 4.25：没整理成，前面却打着绿勾。
+  const icon = () => page.nodes(editorNode(page).props.stageNotices).find(n => n.type === "Feather")?.props.name;
+  assert.equal(icon(), "info", "没做成的事不打勾");
+  editorNode(page).props.onNotice("已换回原来的摆法。", "done"); page.render();
+  assert.equal(icon(), "check-circle");
+  assert.equal(byLabel(page, "撤销这次修改"), undefined);
 });
 
 // 2026-12-24 盲审第四轮 1.6：「换一种摆法」一点就换了，候选里没有原来那种，想回去只能去找撤销。
@@ -1311,7 +1336,7 @@ test("换一种摆法：条上第一个是「原来的」，点了回到换之�
   assert.equal(spots(h), before, "回到换之前的站位");
   assert.equal(h.state.formationEditHistoryPast.length, 0, "就是撤销了这一步");
   assert.equal(byTestId(h, "formation-refit-bar"), undefined, "条收起");
-  assert.deepEqual(notices.at(-1), ["已换回原来的摆法。", false]);
+  assert.deepEqual(notices.at(-1), ["已换回原来的摆法。", "done"]);
 
   press(h, "舞者"); press(h, "自动加一人");
   assert.ok(byTestId(h, "formation-refit-bar"));
