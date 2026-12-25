@@ -120,8 +120,8 @@ export default function FormationEditorScreen() {
   const currentFormation = formations[currentIndex];
   // 一个队形是从几秒到几秒的一段，不是一个时刻（Winter 2026-12-25）。起止取自时间线：人定过的以人定的为准，
   // 否则是识别出来的站定段，手工队形按前后队形推算。存着的 videoTime 只是代表画面的那一刻，不当「这个队形的时间」写出来。
-  // 视频多长也交给它：最后一个队形推算的结束不超过视频（架构线 13ea30f），这一页写的起止才和别的页、和存的时候查的是同一份。
   const videoDuration = choreo.videoInfo?.duration ?? choreo.videoMetadata?.duration;
+  // 传视频长度：最后一个队形推算出来的结束不超过视频末尾（盲审第六轮 2.7）。
   const timeline = useMemo(() => buildFormationTimeline(choreo.choreography.formations, choreo.autoAnalysis?.segments, videoDuration),
     [choreo.choreography.formations, choreo.autoAnalysis?.segments, videoDuration]);
   const rangeOf = (formation: Formation) => {

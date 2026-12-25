@@ -2183,16 +2183,16 @@ test("the who-is-who strip drops a dancer who was removed from the whole dance",
   const props = { pendingApplication: false, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {}, onRelinkVideo() {},
     onConfirmFormationReview() {}, onConfirmTransitionReview() {}, onSwapDancers: () => true };
   const bar = () => { h.render(step, props); return find(h.render(step, props), (n) => n.type === "IdentityCorrectionBar"); };
-  assert.deepEqual(bar().props.people, [1, 2, 3, 4, 5]);
+  assert.deepEqual(bar().props.roster, [1, 2, 3, 4, 5]);
   h.dispatch({ type: "REFIT_FORMATIONS", payload: { patches: h.state.choreography.formations.map((formation) => ({
     formationId: formation.formationId, dancers: formation.dancers.filter((dancer) => dancer.id !== 3),
   })) } });
-  assert.deepEqual(bar().props.people, [1, 2, 4, 5], "3 is no longer in the dance: no picture to tap");
+  assert.deepEqual(bar().props.roster, [1, 2, 4, 5], "3 is no longer in the dance: no picture to tap");
 
   // 改错条照给的名单画：没列的人没有小图。
   const strip = harness(manualProject());
   const tree = strip.render(strip.load("src/components/workflow/IdentityCorrectionBar.tsx").default,
-    { expectedPeople: 5, people: [1, 2, 4, 5], correctionCount: 0, onSwap: () => true });
+    { expectedPeople: 5, roster: [1, 2, 4, 5], correctionCount: 0, onSwap: () => true });
   const person = (id) => find(tree, (n) => n.props?.accessibilityLabel === `选择 ${id} 号`);
   assert.ok(person(1) && person(2) && person(4) && person(5));
   assert.equal(person(3), null);
