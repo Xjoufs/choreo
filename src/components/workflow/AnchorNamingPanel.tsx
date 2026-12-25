@@ -129,7 +129,7 @@ export function DancerCrops({ reference, activeDancer, onSelect, marks, problems
         const state = !marks || mark === undefined ? "" : mark === null ? " ×" : problem ? " !" : " ✓";
         return (
           <Pressable key={dancer} accessibilityRole="button"
-            accessibilityLabel={tx("{0} 号第一次的样子{1}，点一下现在标 {2} 号", dancer, point ? "" : "（第一次没看见）", dancer)}
+            accessibilityLabel={tx("{0} 号第一次的样子{1}，点一下现在标 {2} 号", dancer, point ? "" : tx("（第一次没看见）"), dancer)}
             accessibilityState={marks ? { selected: active } : undefined}
             accessibilityValue={marks ? { text: mark === undefined ? tx("还没点") : mark === null ? tx("已标看不见") : tx("已点") } : undefined}
             onPress={() => onSelect?.(dancer)}

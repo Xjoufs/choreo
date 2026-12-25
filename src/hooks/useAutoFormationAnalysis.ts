@@ -352,7 +352,7 @@ export function resolveEngineLabel(
   latestRun: Pick<AutoFormationAnalysisRun, "engine" | "model"> | null | undefined,
 ): string {
   if (latestRun) {
-    return `${nativeEngineDisplayName(latestRun.engine)}（${latestRun.model}）`;
+    return tx("{0}（{1}）", nativeEngineDisplayName(latestRun.engine), latestRun.model);
   }
   try {
     return tx("{0}（配置，待原生返回）", nativeEngineDisplayName(getConfiguredNativePoseEngine()));

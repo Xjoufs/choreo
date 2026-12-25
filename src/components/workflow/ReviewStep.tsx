@@ -833,6 +833,7 @@ export default function ReviewStep({
       resetKey={`${selectedItemId ?? ""}:${confirmCount.current}`}
       onSwapInFormation={selectedFormation && onSwapDancersInFormation
         ? (a, b) => onSwapDancersInFormation(selectedFormation.formationId, a, b) : undefined}
+      presentHere={selectedFormation?.dancers.filter((dancer) => !dancer.unidentified).map((dancer) => dancer.id)}
       doubtful={doubtful}
       doubtEvents={doubtEvents}
       startFor={correctableRun ? (time, a, b) => swapRangeAt(correctableRun, time, a, b).start : undefined}

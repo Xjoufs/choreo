@@ -2,7 +2,7 @@
 // 英文句子里跟着数的名词（和它后面的动词）写成 {0|单数|复数}，tx 按那个数是不是 1 选一种。
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 import { harness } from "./support/guidedWorkflowHarness.mjs";
 
@@ -44,6 +44,29 @@ test("英文里前后接起来的两句话中间有空格，也没有中文句�
     assert.doesNotMatch(text, /[.!?;][A-Z]/, text);
     assert.doesNotMatch(text, /[。；]/, text);
   }
+});
+
+// 读屏标签里写过 tx("选择 {0} 号{1}", id, doubt ? "（编号没把握）" : "")：整句翻译了，填进去的那一截还是中文。
+test("填进译文里的值没有写死的中文：要么也走 tx，要么是查得到译名的名字", () => {
+  const raw = [];
+  const sources = readdirSync("src", { recursive: true }).filter((file) => /\.tsx?$/.test(file));
+  assert.ok(sources.length > 100, "真的扫到了源码");
+  for (const file of sources) {
+    const source = ts.createSourceFile(file, readFileSync(`src/${file}`, "utf8"), ts.ScriptTarget.Latest, true, file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+    const isTx = (node) => ts.isCallExpression(node) && ["tx", "txMark"].includes(node.expression.getText(source));
+    const inValue = (node) => {
+      if (isTx(node)) return;
+      const text = ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddleOrTemplateTail(node) ? node.text : "";
+      if (/[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/.test(text)) raw.push(`${file}：${text}`);
+      ts.forEachChild(node, inValue);
+    };
+    const visit = (node) => {
+      if (isTx(node)) node.arguments.slice(1).forEach(inValue);
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+  }
+  assert.deepEqual(raw, []);
 });
 
 test("英文表里跟在数字后面的这些名词都写了单复数两种", () => {

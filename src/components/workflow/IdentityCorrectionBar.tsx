@@ -40,6 +40,8 @@ export interface IdentityCorrectionBarProps {
   resetKey?: string;
   /** 只在眼下这个队形里对调两人；给了才出现「只改这个队形」。 */
   onSwapInFormation?: (a: number, b: number) => boolean;
+  /** 眼下这个队形里认出来的编号：「只改这个队形」缺人时，据此说缺的是几号。 */
+  presentHere?: readonly number[];
   /** 眼下这个队形里编号没把握的人：小图标出来，提示用户先看这几个。 */
   doubtful?: number[];
   /** 选中的编号变了（0–2 个）：外面据此在视频和队形图里把这几个人标出来。 */
@@ -105,7 +107,7 @@ const MIN_CROP_HEIGHT = 37;
  * 研究里的错认大多是交叉处互换，一次对调修一段；其中一个编号此刻没有人时，等于把另一个人改成这个编号。
  */
 export default function IdentityCorrectionBar({
-  expectedPeople, roster, correctionCount, onSwap, onUndo, canUndo, reference, lockedReason, onSwapInFormation, doubtful = [], onPick, large = false, lastSwap = null, onAddNaming, busyText = null,
+  expectedPeople, roster, correctionCount, onSwap, onUndo, canUndo, reference, lockedReason, onSwapInFormation, presentHere, doubtful = [], onPick, large = false, lastSwap = null, onAddNaming, busyText = null,
   endFor, startFor, doubtEvents = [], onSeek, beside, besideHeight, resetKey,
 }: IdentityCorrectionBarProps) {
   const stacked = beside != null;
@@ -176,8 +178,11 @@ export default function IdentityCorrectionBar({
   const swapHere = () => {
     if (lockedReason || !onSwapInFormation || first === null || second === null || first === second) return;
     setPending(null);
+    // 以前没换成一律说「这个队形里没有这两个人」：多半只缺一个，看不出是几号。
+    const missing = presentHere ? [first, second].filter((id) => !presentHere.includes(id)) : [];
+    if (missing.length > 0) { setMessage(tx("这个队形里没有 {0} 号，不能只在这里对调。", txList(missing))); return; }
     const done = onSwapInFormation(first, second);
-    setMessage(done ? tx("已在这个队形里对调 {0} 号和 {1} 号，其余队形不变。", first, second) : tx("这个队形里没有这两个人。"));
+    setMessage(done ? tx("已在这个队形里对调 {0} 号和 {1} 号，其余队形不变。", first, second) : tx("没有可对调的识别结果。"));
     if (done) { setFirst(null); setSecond(null); }
   };
   // 没选人时右边是「此处补点名」，提示挪到小图上方一行；选了人进入对调（两者互斥，设计稿 R-2）。
@@ -225,7 +230,7 @@ export default function IdentityCorrectionBar({
       const box = uri ? reference?.dancerBoxes[id - 1] ?? null : null;
       const layout = box && reference ? cropLayout(box, reference.imageSize, cropHeight) : null;
       return (
-        <Pressable key={id} accessibilityRole="button" accessibilityLabel={tx("选择 {0} 号{1}", id, doubt ? "（编号没把握）" : "")}
+        <Pressable key={id} accessibilityRole="button" accessibilityLabel={tx("选择 {0} 号{1}", id, doubt ? tx("（编号没把握）") : "")}
           accessibilityState={{ selected }} onPress={() => choose(id)}
           style={[styles.person, numberAside && styles.personAside, doubt && styles.personDoubt, selected && styles.personSelected]}>
           {layout && uri ? (

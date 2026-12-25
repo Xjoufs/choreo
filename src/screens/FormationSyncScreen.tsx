@@ -718,8 +718,8 @@ export default function FormationSyncScreen() {
             onLayout={(event) => setGridBox({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })}>
             {cardWidth > 0 || gridBox.width === 0 ? timeline.map((block, index) => (
               <Pressable key={block.formationId} accessibilityRole="button"
-                accessibilityLabel={tx("{0}，{1}{2}，点一下跟视频看", displayFormationName(block.name, block.index), formatTimeRange(block.start, block.end), block.needsReview ? "，待确认" : "") +
-                  (cardNotes[index] ? `，${cardNotes[index]}` : "")}
+                accessibilityLabel={tx("{0}，{1}{2}，点一下跟视频看", displayFormationName(block.name, block.index), formatTimeRange(block.start, block.end), block.needsReview ? tx("，待确认") : "") +
+                  (cardNotes[index] ? tx("，") + cardNotes[index] : "")}
                 style={({ pressed }) => [styles.card, cardWidth > 0 ? { width: cardWidth } : styles.cardUnmeasured,
                   moment.block?.formationId === block.formationId && (moment.phase === "hold" || moment.phase === "arrived") && styles.cardCurrent, pressed && styles.pressed]}
                 onPress={() => openBlock(block)}>

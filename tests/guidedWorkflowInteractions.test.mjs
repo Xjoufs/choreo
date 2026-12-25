@@ -2243,6 +2243,48 @@ test("the who-is-who strip drops a dancer who was removed from the whole dance",
   assert.equal(person(3), null);
 });
 
+// 「只改这个队形」没换成时以前一律说「这个队形里没有这两个人」，多半只缺一个，看不出是几号。
+test("swapping just in this formation says which number is missing from it, and asks for nothing", () => {
+  const strip = harness(manualProject());
+  const bar = strip.load("src/components/workflow/IdentityCorrectionBar.tsx").default;
+  const calls = [];
+  let result = true;
+  const look = (presentHere) => strip.render(bar, { expectedPeople: 5, correctionCount: 0, onSwap: () => true, presentHere,
+    onSwapInFormation: (a, b) => { calls.push([a, b]); return result; } });
+  const swapHere = (presentHere, a, b) => {
+    for (const id of [a, b]) find(look(presentHere), (n) => n.props?.accessibilityLabel === `选择 ${id} 号`).props.onPress();
+    find(look(presentHere), (n) => n.props?.accessibilityLabel === `只在这个队形里对调 ${a} 号和 ${b} 号`).props.onPress();
+    return renderedText(look(presentHere));
+  };
+  const deselect = (presentHere, ...ids) => { for (const id of ids) find(look(presentHere), (n) => n.props?.accessibilityLabel === `选择 ${id} 号`).props.onPress(); };
+  assert.match(swapHere([1, 2, 4, 5], 1, 3), /这个队形里没有 3 号，不能只在这里对调。/);
+  deselect([1, 2, 4, 5], 1, 3);
+  assert.match(swapHere([1, 2], 3, 4), /这个队形里没有 3、4 号/);
+  assert.deepEqual(calls, [], "the numbers are not both here: nothing to work out");
+  deselect([1, 2], 3, 4);
+  assert.match(swapHere([1, 2, 3], 1, 2), /已在这个队形里对调 1 号和 2 号/);
+  result = false;
+  const refused = swapHere([1, 2, 3], 1, 2);
+  assert.match(refused, /没有可对调的识别结果。/, "both are here: never blame a missing dancer");
+  assert.doesNotMatch(refused, /这个队形里没有/);
+});
+
+// 识别没认出来的人在队形里是「?」，不算在：检查页把认出来的编号传给改错条。
+test("the review page tells the correction strip who was recognised in the selected formation", () => {
+  const h = harness({ ...harness().state, videoStatus: "loaded", videoInfo: { uri: "file:///dance.mov", duration: 16, width: 1920, height: 1080 } },
+    { platform: "ios", stubs: { IdentityCorrectionBar: { __esModule: true, default: "IdentityCorrectionBar" } } });
+  h.dispatch({ type: "APPLY_AUTO_FORMATION_ANALYSIS", payload: fivePeopleRun(h), replaceExisting: true });
+  h.dispatch({ type: "REFIT_FORMATIONS", payload: { patches: h.state.choreography.formations.map((formation) => ({
+    formationId: formation.formationId,
+    dancers: formation.dancers.filter((dancer) => dancer.id !== 3).map((dancer) => dancer.id === 5 ? { ...dancer, unidentified: true } : dancer),
+  })) } });
+  const step = h.load("src/components/workflow/ReviewStep.tsx").default;
+  const props = { pendingApplication: false, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {}, onRelinkVideo() {},
+    onConfirmFormationReview() {}, onConfirmTransitionReview() {}, onSwapDancers: () => true };
+  h.render(step, props);
+  assert.deepEqual([...find(h.render(step, props), (n) => n.type === "IdentityCorrectionBar").props.presentHere].sort(), [1, 2, 4]);
+});
+
 // 独立复查 2026-12-23：检查页不管在算什么都写「正在按补点重新认人…」，对调时用户看到的是补点名的话；
 // 对调算完的结果也没有传到改错条。两样都来自识别流程，页面只管原样往下传。
 test("the correction strip is told what is being worked out and how the last swap ended", () => {
