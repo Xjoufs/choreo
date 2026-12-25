@@ -409,21 +409,34 @@ export default function GuidedProjectEditor() {
     if ("failure" in plan) { explain(plan.failure); return; }
     if (plan.kind === "replace") {
       const { target, dancers } = plan;
+      const name = displayFormationNameIn(target, preview ? preview.formations : choreo.choreography.formations);
       const replace = () => {
         // 弹窗开着时结果可能已经变了（预览被重算、队形被删）：只改弹窗问的那一份。
         const latest = latestChoreo.current;
+        let undo: () => void;
         if (preview) {
           if (latest.analysisPreview !== preview) return;
-          choreoDispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: withFormationDancers(preview, target.formationId, dancers) });
+          const next = withFormationDancers(preview, target.formationId, dancers);
+          choreoDispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: next });
+          // 预览不走编辑历史：撤销就是把替换之前的这份识别结果放回去（期间没有别的改动时）。
+          undo = () => { if (latestChoreo.current.analysisPreview === next) choreoDispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: preview }); };
         } else {
           if (!latest.choreography.formations.some((formation) => formation.formationId === target.formationId)) return;
+          const depth = latest.formationEditHistoryPast.length;
           choreoDispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: target.formationId, dancers } });
+          undo = () => { if (latestChoreo.current.formationEditHistoryPast.length === depth + 1) choreoDispatch({ type: "UNDO_FORMATION_EDIT" }); };
         }
         select?.(target.formationId);
+        // 复核页没有撤销按钮，编辑页的撤销只管进编辑页以后的改动：换完当场给一条撤销的路（盲审第五轮 3.7）。
+        Alert.alert(
+          tx("“{0}”已换成此刻的站位", name),
+          tx("换错了可以马上撤销。"),
+          [{ text: tx("好"), style: "cancel" }, { text: tx("撤销"), onPress: undo }],
+        );
       };
       Alert.alert(
         tx("用此刻的站位替换这个队形？"),
-        tx("视频停在 {0}，这一刻属于「{1}」。替换后它的站位改成此刻识别到的位置，名字和颜色不变。", formatTime(time), displayFormationNameIn(target, preview ? preview.formations : choreo.choreography.formations)) +
+        tx("视频停在 {0}，这一刻属于「{1}」。替换后它的站位改成此刻识别到的位置，手动摆过的位置也会换掉；名字和颜色不变。", formatTime(time), name) +
           tx("要另加一个队形，请先把视频拖到时间条上两个队形之间的空档。"),
         [{ text: tx("取消"), style: "cancel" }, { text: tx("替换"), onPress: replace }],
       );

@@ -1894,6 +1894,40 @@ test("save-this-moment on a moment that already has a formation asks to replace 
   assert.equal(h.state.choreography.formations, before);
 });
 
+// 2026-12-25 盲审第五轮 3.7：手动摆好的队形，在检查页点「存此刻 → 替换」后摆的位置没了，
+// 页面上没有撤销，进编辑页撤销也是灰的（编辑页只撤这次进来以后的改动）。
+test("save-this-moment replace says hand-placed positions go too, and offers an undo right after", () => {
+  const { h, saveThisMoment, pressAlert } = appliedReview();
+  const first = h.state.choreography.formations[0];
+  const placed = first.dancers.map((dancer) => ({ ...dancer, x: 5, y: 5 }));
+  h.dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: first.formationId, dancers: placed } });
+  const positions = () => h.state.choreography.formations.find((formation) => formation.formationId === first.formationId)
+    .dancers.map((dancer) => [dancer.id, dancer.x, dancer.y]);
+
+  saveThisMoment(3);
+  assert.match(h.alerts.at(-1)[1], /手动摆过的位置也会换掉/, "the question says what is lost");
+  pressAlert("替换");
+  assert.notDeepEqual(positions(), placed.map((dancer) => [dancer.id, 5, 5]));
+  assert.match(h.alerts.at(-1)[0], /已换成此刻的站位/);
+  // 真机上替换完页面会重画一遍，撤销看到的是替换之后的作品。
+  const redraw = () => h.render(h.load("src/screens/GuidedProjectEditor.tsx").default);
+  redraw();
+  pressAlert("撤销");
+  assert.deepEqual(positions(), placed.map((dancer) => [dancer.id, 5, 5]), "undo brings the hand-placed positions back");
+
+  // 替换以后又改了别的：这条撤销不再动手（否则撤掉的是后来那一步）。
+  saveThisMoment(3);
+  pressAlert("替换");
+  const stale = h.alerts.at(-1)[2].find((item) => item.text === "撤销");
+  const replaced = positions();
+  h.dispatch({ type: "RENAME_FORMATION", payload: { formationId: first.formationId, name: "开场" } });
+  redraw();
+  const depth = h.state.formationEditHistoryPast.length;
+  stale.onPress();
+  assert.equal(h.state.formationEditHistoryPast.length, depth, "a later edit is not undone by the old offer");
+  assert.deepEqual(positions(), replaced);
+});
+
 // 2026-12-23 盲审 2.4：给 1 号起名「欧阳娜娜小美」以后，在两个队形之间点「存此刻」，
 // 新队形里 1 号圆点下面没有名字（标准队形、原始站位、编辑页都没有），别的队形里都有。
 test("save-this-moment in a gap: the new formation's dancers keep the names and colours the user gave them", () => {
