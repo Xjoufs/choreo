@@ -967,7 +967,7 @@ export default function ReviewStep({
               {onOpenSync ? <Text accessibilityRole="link" accessibilityLabel={tx("跟视频看这段过渡")} onPress={watchInboundTransition} style={styles.reasonLink}>{tx("跟视频看一遍")}</Text> : null}
             </Text>
           ) : selectedFormation && selectedFormation.needsReview !== true && describeLastingRing(selectedFormation.dancers) ? (
-            // 确认以后还留着的圈：不是待办（不用黄色），是一句说明，圈是什么、要改怎么改。
+            // 不用确认的队形上带着的圈（点过「正确」的队形圈已经去掉了）：不是待办（不用黄色），是一句说明，圈是什么、要改怎么改。
             <Text testID="review-ring-note" numberOfLines={2} style={styles.ringNote}>{describeLastingRing(selectedFormation.dancers)}</Text>
           ) : null}
           {hasPlayableVideo && formations.length > 0 ? <PlayheadNote timeline={timeline} canSnapshot={canSnapshot} confirmed={confirmedNote} onUndoConfirm={undoConfirm}

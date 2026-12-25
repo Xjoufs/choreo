@@ -76,22 +76,26 @@ test('the dancers the hint names get the same ring on the stage as the ones mark
 
   find(render(), node => node.props?.accessibilityLabel === '队形正确').props.onPress();
   select('f1');
-  assert.deepEqual(ringed(), [[], [1]], 'once confirmed the sentence is gone and so are the rings it brought');
-  // 盲审第六轮 1.3 / 4.11：确认之后 6 号的圈没了、1 号的还在，原因那一行也没了，只剩一句图例。
-  // 留下来的圈要有一句自己的说明：是什么没把握、要改怎么改。不是待办，不用「待确认」的黄色。
+  // 主人 2026-12-25 11:21 定：点过「正确」的队形，圈全部去掉，不管带圈的人有没有被摆过（规则在 reducer 里，这里看页面跟上了没有）。
+  // 以前只去掉句子带来的 6 号的圈，1 号的还留着（盲审第六轮 1.3 / 4.11）。
+  assert.deepEqual(ringed(), [[], []], 'once confirmed nobody in this formation is ringed');
+  assert.deepEqual(h.state.choreography.formations[1].dancers.map(dancer => Boolean(dancer.depthUncertain)), [false, false, false]);
   const note = () => find(render(), node => node.props?.testID === 'review-ring-note');
-  assert.equal(text(note()), '1 号离镜头的远近没认准，站位可能偏前或偏后。要改就点「编辑」把人拖到位，圈会去掉。');
+  assert.equal(note(), null, 'no ring left, so nothing to explain');
   assert.doesNotMatch(text(render()), /明显变矮/);
-  // 没有圈的队形上不说这句；撤销确认以后，回到待确认时的那一句。
+  assert.doesNotMatch(text(render()), /橙色虚线圈＝位置没把握/, 'and no legend for a ring that is not drawn');
+  // 撤销确认以后，回到待确认时的样子：圈和那一句都回来。
   select('f0');
   assert.equal(note(), null);
   h.dispatch({ type: 'UNDO_FORMATION_EDIT' });
   select('f1');
+  assert.deepEqual(ringed(), [[], [1, 6]]);
   assert.equal(note(), null, 'pending again: the review sentence is back instead');
   assert.match(text(render()), /1、6 号当时在画面里明显变矮/);
 });
 
-// 说明里写的那条路是真的：确认过的队形里把带圈的人拖开，圈去掉（规矩是 Winter 2026-12-25 定的，这里只是对一下说明没说错）。
+// 圈还会留在一种队形上：从来没有待确认过（没有「正确」可点）却带圈的。这种队形要有一句自己的说明：是什么没把握、要改怎么改；
+// 不是待办，不用「待确认」的黄色。说明里写的那条路是真的：把带圈的人拖开，圈去掉。
 test('the way out the ring note names really removes the ring', () => {
   const state = project();
   state.choreography.formations = state.choreography.formations.map((formation, index) => index === 1

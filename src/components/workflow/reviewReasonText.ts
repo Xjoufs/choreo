@@ -34,10 +34,11 @@ export function positionDoubtDancerIds(reasons: FormationReviewReason[] | undefi
 }
 
 /**
- * 队形已经确认、图上还有橙色虚线圈时的那一行：说清圈是什么、要改怎么改。
- * 以前确认之后原因那一行没了，句子带来的圈也没了，只剩「前后位置没把握」的人还带着圈，旁边只有一句图例：
- * 用户看到的是「6 号的圈没了、1 号的还在，也不说为什么」（盲审第六轮 1.3 / 4.11）。
- * 圈本身照规矩留着（Winter 2026-12-25：人摆过并确认之后才去掉；只确认没摆过的，识别对前后位置仍然没把握）。
+ * 队形不在待确认里、图上却有橙色虚线圈时的那一行：说清圈是什么、要改怎么改。
+ * 主人 2026-12-25 11:21 定：点过「正确」的队形圈全部去掉（规则在 reducer 里）。所以现在只有一种队形会走到这里：
+ * 从来没有待确认过（没有「正确」可点）、识别却对某个人的前后位置没把握的。这种队形旁边原来只有一句图例，不说为什么、也不说怎么办
+ *（这一行最早是为「确认之后 6 号的圈没了、1 号的还在」加的，盲审第六轮 1.3 / 4.11；那种情形现在不会出现了）。
+ * 旧作品里以前点过「正确」的队形也会走到这里：存档分不出「点过正确」和「本来就不用确认」，打开时不补。
  */
 export function describeLastingRing(dancers: ReadonlyArray<{ id: number; depthUncertain?: boolean; unidentified?: boolean }>): string | null {
   const ids = dancers.filter((dancer) => dancer.depthUncertain && !dancer.unidentified).map((dancer) => dancer.id);
