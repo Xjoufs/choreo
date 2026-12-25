@@ -39,7 +39,8 @@
 - `formationRefit.ts` 给候选摆法（`refitAfterAdd`、`refitAfterRemove`、`rearrangeOptions`）和按范围批量重排（`refitAcrossFormations`）；`useFormationRefit.ts` 管一次重排的会话，`RefitBar.tsx` 是舞台下方的条。
 - 当前是 2-1-2 或每排人数相同的错开时，另一种错开方式（`siblingTemplateId`）固定占最后一个名额：每人换到同一排、同一名次的槽位，只守前后顺序和同排左右顺序。前后两排左右交错本来就是这种换法要的，全局左右约束会把它整个拒掉。
 - 同名摆法用 `templateVariantLabel`（前宽后窄 / 前窄后宽、前排偏左 / 偏右）区分，不靠序号。
-- 换队员（`vacatedSpots.ts`，主人 2026-12-25）：新来的人直接站到走的人的位置，其他人不动。去掉人时队形把去掉之前谁站在哪记在 `vacated` 里（剩下的人照旧收拢或留空位）；之后加人，只要剩下的人还站在去掉之后的位置上，第一个候选就是「顶上空位」（`fill-gap`）：新来的人站走的人的位置，其他人回到去掉之前的站位。中间有人被手动挪过、又增减过别的人，记录作废，照常按摆法加人，不拿旧站位盖掉手改。新来的人用的还是走的人的编号时 `trackId` 跟着，检查页视频上那个位置的人仍是这个编号。当前队形能顶上、用户却改选别的摆法时，别的队形也不顶上。候选怎么摆、按范围批量增减仍归 `formationRefit.ts`（没动），`useFormationRefit` 改成经 `addOptions` / `refitWithVacancies` 调它。守着它的是 `tests/vacatedSpots.test.ts` 和 `tests/formationEditorWorkbench.test.mjs` 的「换队员」。
+- 去掉人（`removeOptions`，主人 2026-12-25）：其他人默认不动，手摆过的位置也不变；`refitAfterRemove` 给的几种重排排在后面，第一种在条上叫「重新排匀」。范围选「从此往后」「整支舞」时，别的队形里其他人也不动。
+- 换队员（`vacatedSpots.ts`，主人 2026-12-25）：新来的人直接站到走的人的位置，其他人不动。去掉人时队形把去掉之前谁站在哪记在 `vacated` 里（剩下的人默认不动，也可以选重新排匀）；之后加人，只要剩下的人还站在去掉之后的位置上，第一个候选就是「顶上空位」（`fill-gap`）：新来的人站走的人的位置，其他人回到去掉之前的站位。中间有人被手动挪过、又增减过别的人，记录作废，照常按摆法加人，不拿旧站位盖掉手改。新来的人用的还是走的人的编号时 `trackId` 跟着，检查页视频上那个位置的人仍是这个编号。当前队形能顶上、用户却改选别的摆法时，别的队形也不顶上。候选怎么摆、按范围批量增减仍归 `formationRefit.ts`（没动），`useFormationRefit` 经 `addOptions` / `removeOptions` / `refitWithVacancies` 调它。守着它的是 `tests/vacatedSpots.test.ts` 和 `tests/formationEditorWorkbench.test.mjs` 的「换队员」。
 - 写回用 `REFIT_FORMATIONS`：`replaceLast` 为真时先退回上一步再写。所以从加人到点「完成」，不管换了几次摆法、改了几次范围，撤销都是一步。
 
 ## 真实走位轨迹（`realTrajectories.ts`）
