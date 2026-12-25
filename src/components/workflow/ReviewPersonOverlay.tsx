@@ -1,18 +1,24 @@
+import { useRef } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import { STUDIO_COLORS, STUDIO_TYPE, STUDIO_WEIGHT } from "../../constants/theme";
 import type { VideoRect } from "../../types/video";
-import { REVIEW_TAG_SIZE, reviewTagPositions, type ReviewVideoLabel } from "./reviewVideoOverlay";
+import { REVIEW_TAG_SIZE, reviewTagPositions, type ReviewVideoLabel, type TagSides } from "./reviewVideoOverlay";
 
 export default function ReviewPersonOverlay({
   labels,
   videoRect,
+  seekId,
 }: {
   labels: ReviewVideoLabel[];
   videoRect: VideoRect | null;
+  /** 每跳转一次加一（EditorContext.seekRequestId）：跳到别处以后重新挑每块牌子贴哪一侧，接着播时沿用。 */
+  seekId: number;
 }) {
+  const kept = useRef<{ seekId: number; sides: TagSides }>({ seekId, sides: new Map() });
+  if (kept.current.seekId !== seekId) kept.current = { seekId, sides: new Map() };
   if (!videoRect || labels.length === 0) return null;
-  const positions = reviewTagPositions(labels, videoRect);
+  const positions = reviewTagPositions(labels, videoRect, kept.current.sides);
 
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>

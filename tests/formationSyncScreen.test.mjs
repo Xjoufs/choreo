@@ -1158,3 +1158,45 @@ test("overview: the small pictures of a tightly packed work are enlarged togethe
   const farthest = Math.max(...zoomedSpots(crowded[0], thumbnailZoom(crowded)).map((spot) => Math.abs(spot.x - 50)));
   assert.ok(Math.abs(farthest - 40) < 1e-9, String(farthest));
 });
+
+// 盲审第八轮 1.17 / 2.14：检查页的视频上每个人都带编号，「跟视频看」一个也没有，对不上下面的圆点。
+test("watch tab: everyone in the video carries their number, the followed person's stands out, and it follows the video's own time", () => {
+  const tracked = (id, time, x, swap = false) => ({ ...formation(id, time, x), dancers: dancers(x).map((d) => ({ ...d, trackId: `dancer-${swap ? 3 - d.id : d.id}` })) });
+  const person = (id, x) => ({ trackId: `dancer-${id}`, trackingState: "tracked", identityConfidence: 1, confidence: 0.9, keypoints: [], bbox: { x1: x - 50, y1: 200, x2: x + 50, y2: 900 }, footPoint: { x, y: 900 }, needsReview: false });
+  const frames = Array.from({ length: 101 }, (_, k) => ({ timestamp: k / 10, imageSize: { width: 1000, height: 1000 }, persons: [person(1, 200 + k), person(2, 800)], needsReview: false }));
+  const run = { formations: [], segments: [], frames, sampleFps: 10, formationTransitions: [] };
+  const h = harness(project({ videoInfo: video, videoStatus: "loaded", autoAnalysis: run, choreography: { formations: [tracked("a", 2, 20), tracked("b", 6, 60, true)] } }), { currentTime: 3 });
+  const shown = () => find(h.render(), (node) => node.type === "VideoPanel").props.reviewLabels.map((label) => [label.dancerId, Math.round(label.normalizedX * 1000), label.highlighted === true]);
+  assert.deepEqual(shown(), [[1, 230, false], [2, 800, false]]);
+  find(h.render(), (node) => node.type === "FormationMotionStage").props.onFocus(2);
+  assert.deepEqual(shown(), [[1, 230, false], [2, 800, true]]);
+  h.editor.currentTime = 7;
+  assert.deepEqual(shown(), [[1, 800, false], [2, 270, true]], "numbers come from the formation at that moment, as on the review page");
+
+  // 拆开播放：视频停在 0:07，舞台自己走去别处，视频上的编号还是视频这一刻的。
+  button(h.render(), "已联动，点一下拆开").props.onPress();
+  button(h.render(), "上一个队形").props.onPress();
+  assert.deepEqual(shown(), [[1, 800, false], [2, 270, true]]);
+
+  assert.deepEqual(find(harness(project({ videoInfo: video, videoStatus: "loaded" })).render(), (node) => node.type === "VideoPanel").props.reviewLabels, [], "nothing recognised: no numbers");
+});
+
+// 盲审第八轮 2.15 / 3.7 / 4.12：给舞者起了名字，一览里只有编号，舞者不知道自己是几号。
+test("overview: names are written under the numbers people pick from, and the line under the title says who is being followed", () => {
+  const named = (item) => ({ ...item, dancers: item.dancers.map((dancer) => dancer.id === 2 ? { ...dancer, name: "欧阳子涵一二" + "三" } : dancer) });
+  const h = harness(project({ choreography: { formations: project().choreography.formations.map(named) } }));
+  let tree = openOverview(h);
+  const chip = (id) => find(tree, (node) => node.props?.testID === `score-cast-${id}`);
+  const summary = () => text(find(tree, (node) => node.props?.testID === "score-summary"));
+  assert.equal(text(chip(2)), "2 | 欧阳子涵一二三", "in full, not cut to five characters as on the stage");
+  assert.equal(chip(2).props.accessibilityLabel, "只看 2 号 欧阳子涵一二三");
+  assert.equal(text(chip(1)), "1", "nobody named 1: just the number, once");
+  assert.equal(chip(1).props.accessibilityLabel, "只看 1 号");
+  assert.equal(summary(), "2 个队形 · 0:07");
+  chip(2).props.onPress();
+  tree = h.render();
+  assert.equal(summary(), "欧阳子涵一二三（2 号）的走位 · 2 个队形 · 0:07");
+  chip(1).props.onPress();
+  tree = h.render();
+  assert.equal(summary(), "1 号的走位 · 2 个队形 · 0:07");
+});

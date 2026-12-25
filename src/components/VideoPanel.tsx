@@ -58,8 +58,7 @@ interface VideoPanelProps {
   /** 同步播放页自己画播放控制：不显示这里的控制栏。默认显示。 */
   hideControls?: boolean;
   /**
-   * 镜像看：只翻转视频画面。叠在画面上的标注（改错标签、校准点）不跟着翻，
-   * 所以只在没有这些标注的同步播放页使用。默认不翻。
+   * 镜像看：翻转视频画面，画面上的编号跟着换到翻过来的位置（字不翻）。校准点不跟着翻，标地面时不翻画面。默认不翻。
    */
   mirrored?: boolean;
   /**
@@ -337,6 +336,12 @@ export default function VideoPanel({
     return { renderedW, renderedH, offsetX, offsetY };
   }, [containerSize, videoInfo?.width, videoInfo?.height]);
 
+  // 画面左右翻过来时，编号也贴到翻过来的位置上（字不翻）。
+  const shownLabels = useMemo(
+    () => mirrored ? reviewLabels.map((label) => ({ ...label, normalizedX: 1 - label.normalizedX })) : reviewLabels,
+    [mirrored, reviewLabels],
+  );
+
   const handleCalibrationPress = useCallback(
     (event: GestureResponderEvent) => {
       if (
@@ -463,7 +468,7 @@ export default function VideoPanel({
         />
 
         {/* 时间在视频之后：画面是最后一帧，不是这一刻。压暗并写明，免得照着它去摆后面的队形；标注也不画在上面。 */}
-        <ReviewPersonOverlay labels={videoOver ? NO_REVIEW_LABELS : reviewLabels} videoRect={videoRect} />
+        <ReviewPersonOverlay labels={videoOver ? NO_REVIEW_LABELS : shownLabels} videoRect={videoRect} seekId={editor.seekRequestId ?? 0} />
         {videoOver ? (
           <View testID="video-ended-note" pointerEvents="none" accessibilityRole="text" accessibilityLiveRegion="polite" style={styles.videoOver}>
             <Feather name="video-off" size={14} color="#ffffff" />

@@ -12,7 +12,7 @@ import {
   MOVE_EPSILON,
 } from "../cv/formationTimeline";
 import type { FormationDancer } from "../types/formation";
-import { dancerDisplayColor, dancerMarkerLabel, routeColorKey, routeColorPicker, UNIDENTIFIED_DANCER_COLOR } from "../utils/dancerAppearance";
+import { dancerDisplayColor, dancerMarkerLabel, routeColorKey, routeColorPicker } from "../utils/dancerAppearance";
 import { formatTime } from "../utils/formatTime";
 import { nextStepText } from "../text/nextStepText";
 import type { NextStep } from "../cv/nextStep";
@@ -46,8 +46,8 @@ interface StageDancerProps {
   position: Animated.ValueXY;
   side: number;
   dim: boolean;
-  /** 圆点外一圈细实线描边的颜色：和这个人的走位线、终点圈同色，一眼连上（圆点填色不变）。 */
-  ring: string;
+  /** 圆点外一圈细实线描边的颜色：和这个人的走位线、终点圈同色，一眼连上（圆点填色不变）。没有画着他的走位线时是 null，不套圈。 */
+  ring: string | null;
 }
 
 /** 舞台上的一个人：位置由 Animated 驱动，时间每跳一格只改动画目标，圆点本身不重画。 */
@@ -72,10 +72,10 @@ const StageDancer = memo(function StageDancer({ dancer, position, side, dim, rin
       backgroundColor: dancerDisplayColor(dancer), opacity: (lost ? LOST_OPACITY : 1) * (dim ? 0.45 : 1), transform,
     }]}>
       {/* 绝对定位的子视图从边框内侧算起：圈心对准圆点中心（radius − border）。橙色虚线圈也一样，以前少减了边框，偏右下 3 点（盲审第七轮 3.13）。 */}
-      <View testID={`route-ring-${dancer.id}`} style={[styles.routeRing, {
+      {ring ? <View testID={`route-ring-${dancer.id}`} style={[styles.routeRing, {
         top: radius - border - ringSize / 2, left: radius - border - ringSize / 2,
         width: ringSize, height: ringSize, borderRadius: ringSize / 2, borderWidth: ringWidth, borderColor: ring,
-      }]} />
+      }]} /> : null}
       {dancer.depthUncertain ? (
         <View style={[styles.depthRing, { top: radius - border - radius * 1.75, left: radius - border - radius * 1.75, width: radius * 3.5, height: radius * 3.5, borderRadius: radius * 1.75 }]} />
       ) : null}
@@ -200,6 +200,9 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
   const step = focusId !== null ? nextStep : null;
   const ahead = step && focusId !== null && moment.phase !== "move" && (step.kind === "move" || step.kind === "enter")
     ? { id: focusId, move: step.kind === "move" ? step.move : null, to: step.kind === "move" ? step.move.to : step.to } : null;
+  // 彩圈只套给此刻画着走位线的人，和那条线、那个终点圈对得上。以前站着不动也套着，看着像衣服的颜色：
+  // 4 号穿蓝衣套着黄圈，被认成穿黄衣的人（盲审第八轮 1.17）。
+  const routed = new Set([...moment.moves.map((move) => move.id), ...(ahead ? [ahead.id] : [])]);
   const stepLabel = step && focusId !== null && side > 0
     ? placeStepLabel(nextStepText(step, focusLabel), step.kind === "move" ? step.move.to : step.kind === "enter" ? step.to : null, focusDancer, moment.dancers, side) : null;
 
@@ -239,7 +242,7 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
             </FadeInView>
           ) : null}
           {moment.dancers.map((dancer) => (
-            <StageDancer key={keyOf(dancer)} dancer={dancer} position={positions.get(keyOf(dancer))!} side={side} ring={dancer.unidentified ? UNIDENTIFIED_DANCER_COLOR : routeColor(dancer)}
+            <StageDancer key={keyOf(dancer)} dancer={dancer} position={positions.get(keyOf(dancer))!} side={side} ring={!dancer.unidentified && routed.has(dancer.id) ? routeColor(dancer) : null}
               dim={moment.phase === "before" || (focusMoving && dancer.id !== focusId)} />
           ))}
           {stepLabel ? (

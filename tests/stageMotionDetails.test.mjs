@@ -57,7 +57,7 @@ test("where people are heading is drawn under the people, so nobody walking is c
 
 test("the dashed ring and the route ring share the centre of the dot", () => {
   const uncertain = from.map((dancer) => ({ ...dancer, depthUncertain: true }));
-  const tree = stage({ phase: "hold", block: block("a", 1, 0, 2, uncertain), next: null, progress: 0, dancers: uncertain, moves: [] }, 1);
+  const tree = stage({ ...moving, dancers: uncertain }, 2.2);
   const person = all(tree, (node) => node.props?.dancer)[0];
   const drawn = person.type.type(person.props);
   const outer = flat(drawn.props.style);
@@ -65,6 +65,24 @@ test("the dashed ring and the route ring share the centre of the dot", () => {
   const rings = all(drawn, (node) => node !== drawn && node.type === "View").map((node) => flat(node.props.style));
   assert.equal(rings.length, 2);
   for (const ring of rings) for (const value of centre(ring)) assert.ok(Math.abs(value - outer.width / 2) < 1e-9, `${value} should be ${outer.width / 2}`);
+});
+
+// 盲审第八轮 1.17：站着的时候也套着彩圈，4 号穿蓝衣套黄圈，被认成穿黄衣的人。
+test("the coloured ring goes only around people whose path is drawn right now, in that path's colour", () => {
+  const ringOf = (tree, id) => {
+    const person = all(tree, (node) => node.props?.dancer?.id === id)[0];
+    const ring = all(person.type.type(person.props), (node) => node.props?.testID === `route-ring-${id}`)[0];
+    return ring ? flat(ring.props.style).borderColor : null;
+  };
+  const still = { phase: "hold", block: block("a", 1, 0, 2, from), next: null, progress: 0, dancers: from, moves: [] };
+  assert.deepEqual([ringOf(stage(still, 1), 5), ringOf(stage(still, 1), 6)], [null, null]);
+  const onlyFive = { ...moving, moves: moving.moves.slice(0, 1) };
+  const tree = stage(onlyFive, 2.2);
+  const line = all(tree, (node) => node.type === "Line" && node.props.strokeDasharray)[0];
+  assert.equal(ringOf(tree, 5), line.props.stroke);
+  assert.equal(ringOf(tree, 6), null, "6 stays put in this change: no line, no ring");
+  const next = { kind: "move", at: 3, move: { id: 5, from: from[0], to: { x: 40, y: 80 } } };
+  assert.equal(ringOf(stage(still, 1, { focusId: 5, nextStep: next }), 5), line.props.stroke, "following one person: the announced step has its ring too");
 });
 
 test("when the positions change, the first picture still shows everyone where they were; the walk starts from there", () => {

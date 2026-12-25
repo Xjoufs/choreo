@@ -95,7 +95,10 @@ const TAG_GAP = 2;
 /** 两块牌子之间至少留的缝。 */
 const TAG_CLEARANCE = 1;
 
-type TagLabel = Pick<ReviewVideoLabel, "normalizedX" | "normalizedFootY"> & Partial<Pick<ReviewVideoLabel, "normalizedY" | "normalizedHalfWidth">>;
+type TagLabel = Pick<ReviewVideoLabel, "normalizedX" | "normalizedFootY"> & Partial<Pick<ReviewVideoLabel, "normalizedY" | "normalizedHalfWidth" | "trackId">>;
+
+/** 播放时每个人的牌子上一刻贴在哪一侧（按 trackId 记）。 */
+export type TagSides = Map<string, "feet" | "head">;
 
 /**
  * 一块编号牌自己该在哪：这个人的脚下（人框底边之下），不挡脸和身体。
@@ -125,6 +128,7 @@ export function reviewTagPosition(
 export function reviewTagPositions(
   labels: ReadonlyArray<TagLabel>,
   videoRect: VideoRect,
+  sides?: TagSides,
 ): Array<{ left: number; top: number }> {
   const minLeft = videoRect.offsetX;
   const maxLeft = videoRect.offsetX + videoRect.renderedW - REVIEW_TAG_SIZE;
@@ -144,14 +148,13 @@ export function reviewTagPositions(
       bottom: videoRect.offsetY + label.normalizedFootY * videoRect.renderedH,
     };
   });
-  /** 牌子放在 spot 时，中心是不是落在别人身上；onlyInFront 时只看站得比自己靠前的人。 */
-  const onSomeoneElse = (spot: { left: number; top: number }, self: number, onlyInFront: boolean) => {
+  /** 牌子放在 spot 时，中心是不是落在别人身上；onlyInFront 时只看站得比自己靠前的人。margin：横向离人框多近就算压到。 */
+  const onSomeoneElse = (spot: { left: number; top: number }, self: number, onlyInFront: boolean, margin: number) => {
     const x = spot.left + REVIEW_TAG_SIZE / 2;
     const y = spot.top + REVIEW_TAG_SIZE / 2;
     return bodies.some((body, other) => body !== null && other !== self &&
       (!onlyInFront || labels[other].normalizedFootY > labels[self].normalizedFootY) &&
-      // 横向只要牌子有一点压到人框就算（半块牌子的余量），纵向看牌子中心。
-      x > body.left - REVIEW_TAG_SIZE / 2 && x < body.right + REVIEW_TAG_SIZE / 2 && y > body.top && y < body.bottom);
+      x > body.left - margin && x < body.right + margin && y > body.top && y < body.bottom);
   };
   // 靠前的人先放：脚更低的在前；一样低时按横向位置，结果不随输入顺序变。
   const order = labels.map((label, index) => ({ label, index }))
@@ -159,9 +162,17 @@ export function reviewTagPositions(
   for (const { label, index } of order) {
     let base = reviewTagPosition(label, videoRect);
     const own = bodies[index];
-    if (own && onSomeoneElse(base, index, true)) {
-      const overHead = { left: base.left, top: Math.max(videoRect.offsetY, own.top - TAG_GAP - REVIEW_TAG_SIZE) };
-      if (!onSomeoneElse(overHead, index, false)) base = overHead;
+    if (own) {
+      const feet = base;
+      const head = { left: base.left, top: Math.max(videoRect.offsetY, own.top - TAG_GAP - REVIEW_TAG_SIZE) };
+      const clear = (side: "feet" | "head", margin: number) => !onSomeoneElse(side === "feet" ? feet : head, index, side === "feet", margin);
+      const before = label.trackId === undefined ? undefined : sides?.get(label.trackId);
+      // 挑新的一侧：牌子横向有一点压到人框就不算干净（半块牌子的余量）。已经贴着的那一侧：牌子中心真的落到别人身上才离开，
+      // 两个条件不一样宽，人在边界上晃时不会来回跳。
+      const side = before && clear(before, 0) ? before
+        : clear("feet", REVIEW_TAG_SIZE / 2) ? "feet" : clear("head", REVIEW_TAG_SIZE / 2) ? "head" : before ?? "feet";
+      if (side === "head") base = head;
+      if (label.trackId !== undefined) sides?.set(label.trackId, side);
     }
     let spot = base;
     // 先在这一排找空位（紧挨着挡路的牌子，离自己最近的优先）；这一排满了才往上一排。

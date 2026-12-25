@@ -258,3 +258,44 @@ test("when the dancers already fill the frame, or sizes are unknown, the video s
   const renderedW = 1920 * (153 / 1080);
   assert.ok(Math.abs(zoom.translateX) <= (renderedW * zoom.scale - 440) / 2 + 0.01 || renderedW * zoom.scale <= 440);
 });
+
+// ---- 盲审第八轮 1.16：换位时编号牌在头顶和脚下之间跳 ----
+import { loadRealFixture } from "./fixtures/realFixtures";
+
+test("while playing, a tag stays on the side it is on until it would land on somebody else", () => {
+  const rect = { renderedW: 390, renderedH: 220, offsetX: 0, offsetY: 0 };
+  const front = { trackId: "front", normalizedX: 0.5, normalizedY: 0.4, normalizedFootY: 0.9, normalizedHalfWidth: 0.06 };
+  const back = (x: number) => ({ trackId: "back", normalizedX: x, normalizedY: 0.2, normalizedFootY: 0.62, normalizedHalfWidth: 0.05 });
+  const sides = new Map();
+  const overHead = (x: number, kept?: Map<string, "feet" | "head">) => reviewTagPositions([front, back(x)], rect, kept)[1].top < 0.2 * rect.renderedH;
+  assert.equal(overHead(0.52, sides), true, "starts hidden behind the front dancer: above the head");
+  assert.equal(overHead(0.72), false, "fixture: looked at on its own, out here the tag would be at the feet");
+  assert.equal(overHead(0.72, sides), true, "walking out from behind: the tag comes along on the same side");
+  assert.equal(overHead(0.72, new Map()), false, "after a jump it is picked afresh");
+  // 头顶真的落到更后面的人身上了，才换到脚下；之后也不马上换回来。
+  const behind = { trackId: "last", normalizedX: 0.72, normalizedY: 0, normalizedFootY: 0.5, normalizedHalfWidth: 0.05 };
+  const moved = reviewTagPositions([front, back(0.72), behind], rect, sides)[1];
+  assert.ok(moved.top >= 0.62 * rect.renderedH, "not left sitting on the person further back");
+  assert.equal(overHead(0.72, sides), false);
+});
+
+test("on real footage of five dancers the tags change sides a few times in twenty seconds, not twice a second", () => {
+  const { frames, sampleFps, expectedPeople } = loadRealFixture("itzy5-140-160.json.gz");
+  const people = Array.from({ length: expectedPeople }, (_, i) => ({ id: i + 1, name: String(i + 1), x: 50, y: 50, trackId: `dancer-${i + 1}` }));
+  const rect = { renderedW: 393, renderedH: 221, offsetX: 0, offsetY: 0 };
+  const changes = (sides?: Map<string, "feet" | "head">) => {
+    const last = new Map<string, boolean>();
+    let count = 0;
+    for (const item of frames) {
+      const labels = buildReviewVideoLabels({ frames: [item], dancers: people, currentTime: item.timestamp, sampleFps });
+      reviewTagPositions(labels, rect, sides).forEach((spot, i) => {
+        const head = spot.top + REVIEW_TAG_SIZE / 2 < (labels[i].normalizedY + labels[i].normalizedFootY) / 2 * rect.renderedH;
+        if (last.has(labels[i].trackId) && last.get(labels[i].trackId) !== head) count += 1;
+        last.set(labels[i].trackId, head);
+      });
+    }
+    return count;
+  };
+  assert.ok(changes() > 40, `fixture: each picture on its own changes sides all the time, got ${changes()}`);
+  assert.ok(changes(new Map()) <= 6, `got ${changes(new Map())}`);
+});

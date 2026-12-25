@@ -7,9 +7,11 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { DEPTH_RING_COLOR, FormationLegend, FormationMotionStage, FormationTrack, MiniFormationStage } from "../components/FormationMotionStage";
 import { thumbnailZoom } from "../components/stageMarks";
 import VideoPanel from "../components/VideoPanel";
+import { buildReviewVideoLabels, type ReviewVideoLabel } from "../components/workflow/reviewVideoOverlay";
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TOUCH, STUDIO_TYPE } from "../constants/theme";
 import {
   OVERVIEW_CARD_GAP,
+  blockAtTime,
   buildFormationTimeline,
   linkedDisplayTime,
   neighbourBlock,
@@ -27,7 +29,7 @@ import ProjectTitle, { useProjectTitleEdit } from "../components/ui/ProjectTitle
 import { describePrecheckReason } from "../text/identityText";
 import { describeMoment } from "../text/stageMomentText";
 import { leaveWizardToLibrary, setPendingEditTarget, setPendingWizardAction, setReviewAtPlayhead, setReviewOrigin, takePendingPlayFrom } from "../state/pendingFormationOpen";
-import { dancerDisplayColor } from "../utils/dancerAppearance";
+import { dancerDisplayColor, dancerMarkerLabel } from "../utils/dancerAppearance";
 import { dancerMoveText, transitionLine } from "../text/transitionText";
 import { buildTrajectories, mirrorTrajectories } from "../cv/realTrajectories";
 import { ALL_PROJECTS, formationsForView, useProjectViewFlag } from "../hooks/useProjectViewFlag";
@@ -50,6 +52,8 @@ export type SyncTab = "sync" | "overview";
 
 /** 队形自己走时钟时多久更新一次时间；两次更新之间舞台用 Animated 补间。 */
 const STAGE_TICK_MS = 100;
+
+const NO_VIDEO_LABELS: ReviewVideoLabel[] = [];
 
 /** 一览的卡片至少这么宽才放得下「0:06–0:12」；再窄只写开始。 */
 const OVERVIEW_RANGE_MIN_CARD_WIDTH = 80;
@@ -140,6 +144,12 @@ export default function FormationSyncScreen() {
     timeline.forEach((block) => block.dancers.forEach((dancer) => { if (!dancer.unidentified && !seen.has(dancer.id)) seen.set(dancer.id, dancer); }));
     return [...seen.values()].sort((a, b) => a.id - b.id);
   }, [timeline]);
+  // 起了名字的人：圆点里照旧是编号，名字写全（舞台上最多 5 个字，这里放得下就不截）。和舞台上圆点里写的是同一个。
+  const nameOf = (dancer: (typeof cast)[number]) => {
+    const { inside, below } = dancerMarkerLabel(dancer);
+    return { mark: inside, name: below ? dancer.name.trim() : null };
+  };
+  const followed = cast.find((dancer) => dancer.id === focusId);
   // 只看的那个人被从整支舞里去掉了（这一页在编辑器下面一直挂着）：回到看全部，免得全是「未上场」又没处复位。
   useEffect(() => {
     if (focusId !== null && !cast.some((dancer) => dancer.id === focusId)) setFocusId(null);
@@ -187,6 +197,14 @@ export default function FormationSyncScreen() {
   // 只看一个人：站定时就告诉他下一步去哪、几点走（主人 2026-12-25 定）。
   const nextStep = useMemo(() => (focusId === null ? null : nextStepFor(timeline, moment, time, focusId, trajectories, { fullPaths: fullPathsShown })),
     [timeline, moment, time, focusId, trajectories, fullPathsShown]);
+  // 视频上也写编号，和检查编号页同一套规则、同一份识别结果（盲审第八轮 1.17 / 2.14：换位时六个人挤成一团，对不上下面的圆点）。
+  // 跟着视频自己的时间取，不跟舞台的：拆开播放时两边不在同一刻。没有识别结果的作品是空的。
+  const videoLabels = useMemo(() => {
+    const dancers = blockAtTime(timeline, editor.currentTime)?.dancers;
+    if (tab !== "sync" || choreo.videoStatus !== "loaded" || !hasFrames || !run || !dancers) return NO_VIDEO_LABELS;
+    return buildReviewVideoLabels({ frames: run.frames, dancers, currentTime: editor.currentTime, sampleFps: run.sampleFps })
+      .map((label) => label.dancerId === focusId ? { ...label, highlighted: true } : label);
+  }, [tab, choreo.videoStatus, hasFrames, run, timeline, editor.currentTime, focusId]);
   // 这支舞里所有出现过的人：没设颜色的人取走位颜色时跳过其中手动选用的颜色。
   const allDancers = useMemo(() => timeline.flatMap((block) => block.dancers.filter(d => !d.unidentified)), [timeline]);
 
@@ -412,7 +430,7 @@ export default function FormationSyncScreen() {
     <View testID="sync-video-half" style={[styles.half, videoHalfCap !== undefined && { maxHeight: videoHalfCap }]}>
       <View style={styles.videoBody} onLayout={(event) => setVideoBodyHeight(event.nativeEvent.layout.height)}>
         {/* 队形排到了视频之后：联动时视频放完接着只走队形到最后一个队形；拆开时视频只播它自己。 */}
-        <VideoPanel fillHeight={videoBodyHeight} hideControls mirrored={mirrored} timelineEnd={duration} playsTail={linked} />
+        <VideoPanel fillHeight={videoBodyHeight} hideControls mirrored={mirrored} timelineEnd={duration} playsTail={linked} reviewLabels={videoLabels} />
       </View>
       {!linked ? (
         <View style={styles.sideRow}>
@@ -518,7 +536,7 @@ export default function FormationSyncScreen() {
           <ScrollView style={styles.helpScroll}>
             <Text style={styles.note}>
               {hasFrames
-                ? tx("识别出的常见队形会自动整理成标准队形（左右对称、间距相等、在舞台正中，大小照识别到的），手动改过的和自由队形保持原样；打开「原始站位」看识别到的原始站位。走位线是视频里每个人实际走的路：实线是看到的，虚线是被挡住时补的或不太确定的；点舞者只看他的线，站定时会淡淡画出他下一步去哪、写上几点走，点空白恢复。默认只画换位过程；想看原地那段的路线，打开「完整路线」；走位线颜色按舞者编号区分，和圆点外的细圈同色。打开「直线走位」看简化的直线。「镜像」把视频和队形一起左右翻转。这些开关只改显示，这个项目会记住你的选择。")
+                ? tx("识别出的常见队形会自动整理成标准队形（左右对称、间距相等、在舞台正中，大小照识别到的），手动改过的和自由队形保持原样；打开「原始站位」看识别到的原始站位。走位线是视频里每个人实际走的路：实线是看到的，虚线是被挡住时补的或不太确定的；点舞者只看他的线，站定时会淡淡画出他下一步去哪、写上几点走，点空白恢复。默认只画换位过程；想看原地那段的路线，打开「完整路线」；走位线颜色按舞者编号区分，和衣服颜色无关；正在走的人圆点外也套一圈同样的颜色。打开「直线走位」看简化的直线。「镜像」把视频和队形一起左右翻转。这些开关只改显示，这个项目会记住你的选择。")
                 : tx("队形之间的移动是按两个队形的站位算出来的直线走位（虚线是路径，带编号的空心圆是要去的位置），不是视频里每一步的实际轨迹。换位只画在下一个队形站定前的最后几秒；更早的空档里没有识别到站定的队形，舞台停在上一个队形。「镜像」把视频和队形一起左右翻转，像对着镜子跟跳；只改变显示，不改队形，这个项目会记住你的选择。")}
             </Text>
             <FormationLegend timeline={timeline} realPaths={realPaths} fullPaths={fullPathsShown} trajectories={trajectories} />
@@ -639,7 +657,9 @@ export default function FormationSyncScreen() {
         <View style={styles.overview}>
           <View>
             <View style={styles.titleRow}><ProjectTitle edit={titleEdit} fontSize={16} /></View>
-            <Text style={styles.note}>{duration > 0 ? tx("{0} 个队形 · {1}", timeline.length, formatTime(duration)) : tx("{0} 个队形", timeline.length)}</Text>
+            <Text testID="score-summary" style={[styles.note, followed && styles.followedNote]}>
+              {followed ? `${followedText(nameOf(followed))} · ` : ""}{duration > 0 ? tx("{0} 个队形 · {1}", timeline.length, formatTime(duration)) : tx("{0} 个队形", timeline.length)}
+            </Text>
           </View>
           {hintSeenLoaded && !hintSeen && timeline.length > 0 ? (
             <View testID="score-hint" style={styles.reviewLine}>
@@ -687,15 +707,21 @@ export default function FormationSyncScreen() {
                 style={[styles.castAll, focusId === null && styles.castAllOn]} onPress={() => setFocusId(null)}>
                 <Text style={[styles.castAllText, focusId === null && styles.mirrorTextOn]}>{tx("全部")}</Text>
               </Pressable>
-              {cast.map((dancer) => (
-                <Pressable key={dancer.id} testID={`score-cast-${dancer.id}`} accessibilityRole="radio" hitSlop={4}
-                  accessibilityLabel={tx("只看 {0} 号", dancer.id)} accessibilityState={{ checked: focusId === dancer.id }}
-                  style={[styles.castDot, { backgroundColor: dancerDisplayColor(dancer) }, focusId !== null && focusId !== dancer.id && styles.castDotFaded,
-                    focusId === dancer.id && styles.castDotOn]}
-                  onPress={() => setFocusId(focusId === dancer.id ? null : dancer.id)}>
-                  <Text style={styles.castDotText}>{dancer.id}</Text>
-                </Pressable>
-              ))}
+              {cast.map((dancer) => {
+                const { mark, name } = nameOf(dancer);
+                const quiet = focusId !== null && focusId !== dancer.id;
+                return (
+                  <Pressable key={dancer.id} testID={`score-cast-${dancer.id}`} accessibilityRole="radio" hitSlop={4}
+                    accessibilityLabel={name ? tx("只看 {0} 号 {1}", mark, name) : tx("只看 {0} 号", mark)} accessibilityState={{ checked: focusId === dancer.id }}
+                    style={styles.castItem}
+                    onPress={() => setFocusId(focusId === dancer.id ? null : dancer.id)}>
+                    <View style={[styles.castDot, { backgroundColor: dancerDisplayColor(dancer) }, quiet && styles.castDotFaded, focusId === dancer.id && styles.castDotOn]}>
+                      <Text style={styles.castDotText}>{mark}</Text>
+                    </View>
+                    {name ? <Text numberOfLines={1} style={[styles.castName, quiet && styles.castNameQuiet]}>{name}</Text> : null}
+                  </Pressable>
+                );
+              })}
             </ScrollView>
           ) : null}
           {badges.length > 0 ? <View style={styles.badgeInline}>{badges.filter((badge) => badge.key !== "straight" && badge.key !== "full").map((badge) => (
@@ -751,6 +777,11 @@ export default function FormationSyncScreen() {
   );
 }
 
+/** 一览标题下面那行的开头：正在只看谁。 */
+function followedText({ mark, name }: { mark: string; name: string | null }): string {
+  return name ? tx("{0}（{1} 号）的走位", name, mark) : tx("{0} 号的走位", mark);
+}
+
 const styles = StyleSheet.create({
   menuBackdrop: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 9 },
   headerMenu: {
@@ -785,7 +816,11 @@ const styles = StyleSheet.create({
   reviewLineText: { color: STUDIO_COLORS.warning, fontSize: 13, fontWeight: "700" },
   // 横向一排编号圆点：高度固定，不随下面的小图网格伸缩。
   castScroll: { flexGrow: 0, flexShrink: 0 },
-  castRow: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 2 },
+  // 圆点上沿对齐：有人起了名字、有人没起时圆点仍在一条线上，名字在圆点下面（和舞台上一样）。
+  castRow: { flexDirection: "row", alignItems: "flex-start", gap: 8, paddingVertical: 2 },
+  castItem: { alignItems: "center", gap: 2, minWidth: 32, maxWidth: 96 },
+  castName: { color: STUDIO_COLORS.text, fontSize: STUDIO_TYPE.caption, lineHeight: 16, fontWeight: "700" },
+  castNameQuiet: { color: STUDIO_COLORS.muted },
   castAll: { height: 32, justifyContent: "center", paddingHorizontal: 12, borderRadius: 16, borderWidth: 1, borderColor: STUDIO_COLORS.hairline },
   castAllOn: { backgroundColor: STUDIO_COLORS.accentFill, borderColor: STUDIO_COLORS.accentFill },
   castAllText: { color: STUDIO_COLORS.muted, fontSize: 12, fontWeight: "800" },
@@ -937,6 +972,7 @@ const styles = StyleSheet.create({
   },
   transportText: { color: STUDIO_COLORS.text, fontSize: 14, fontWeight: "800" },
   note: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, lineHeight: 16 },
+  followedNote: { color: STUDIO_COLORS.text, fontWeight: "700" },
   titleRow: { flexDirection: "row" },
   gridUnmeasured: { opacity: 0 },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: OVERVIEW_CARD_GAP },
