@@ -34,10 +34,11 @@ interface Placement { at: number; shorten?: { formationId: string; start: number
 type AddFormationPlan =
   /**
    * insert：按时间排进去（INSERT_FORMATION）；append：接在末尾（ADD_FORMATION）。
+   * copiedFrom：站位从它复制来的（作品里的第一个队形没有）。
    * after：视频停在 after 站着的那段时间里，这一刻是它的，所以没有加在这一刻，加在它后面。
    * shorten：前一个队形的结束要提前，给走过来的人让出时间，和加队形是同一步（INSERT_FORMATION 的 shorten）。
    */
-  | { kind: "add"; placement: "insert" | "append"; formation: Formation; after?: Formation; shorten?: Placement["shorten"] }
+  | { kind: "add"; placement: "insert" | "append"; formation: Formation; copiedFrom?: Formation; after?: Formation; shorten?: Placement["shorten"] }
   /** 想接在 previous 后面，可它和 next 之间放不下：走过来、站住、走开至少要 3 秒，连 previous 的结尾能让出来的一起算也不够。 */
   | { kind: "no-room"; previous: Formation; next: Formation }
   /** 视频此刻不是一个能用的时刻（不是数，或比 0 小）。 */
@@ -86,12 +87,15 @@ export function planAddedFormation(input: {
   const { formations, formationId } = input;
   const duration = Number.isFinite(input.videoDuration) && input.videoDuration! > 0 ? input.videoDuration! : null;
   const tenth = (value: number) => Math.round(value * 10) / 10;
-  const build = (name: string, videoTime: number): Formation => {
+  const build = (name: string, videoTime: number): { formation: Formation; copiedFrom?: Formation } => {
     const source = input.copyFrom ?? nearestInTime(formations, videoTime);
     return {
-      formationId, name, videoTime,
-      dancers: (source?.dancers ?? []).map((dancer) => ({ ...dancer })),
-      isAIGenerated: false, isManuallyEdited: true,
+      formation: {
+        formationId, name, videoTime,
+        dancers: (source?.dancers ?? []).map((dancer) => ({ ...dancer })),
+        isAIGenerated: false, isManuallyEdited: true,
+      },
+      ...(source ? { copiedFrom: source } : {}),
     };
   };
   // 接在最后一个队形后面的时刻。末尾队形定过结束时间的，从它结束之后留出走位的时间再开始，不落进它里面。
@@ -126,9 +130,9 @@ export function planAddedFormation(input: {
     const raw = input.videoTime;
     if (!Number.isFinite(raw) || raw < 0) return { kind: "out-of-range" };
     const time = roundToHundredths(raw);
-    if (formations.length === 0) return { kind: "add", placement: "append", formation: build("队形 1", time) };
+    if (formations.length === 0) return { kind: "add", placement: "append", ...build("队形 1", time) };
     const insert = ({ at, shorten }: Placement) =>
-      ({ kind: "add" as const, placement: "insert" as const, formation: build(addedFormationName(at), at), ...(shorten ? { shorten } : {}) });
+      ({ kind: "add" as const, placement: "insert" as const, ...build(addedFormationName(at), at), ...(shorten ? { shorten } : {}) });
     const near = formations.find((formation) => Math.abs(formation.videoTime - time) < FORMATION_MIN_GAP);
     // 这一刻落在某个队形站着的那段时间里（识别出来的站定段，或人定的起止）：它已经有队形了。只是推算出来的那一段不算。
     const held = spans.find((span) => !span.estimated && time >= span.start - 1e-6 && time <= span.end + 1e-6);
@@ -155,15 +159,15 @@ export function planAddedFormation(input: {
     const shorten = before && time - before.end < SQUEEZED_PART_SECONDS ? shortenedTo(before, tenth(time - SQUEEZED_PART_SECONDS)) : null;
     return insert({ at: time, ...(shorten ? { shorten } : {}) });
   }
-  if (formations.length === 0) return { kind: "add", placement: "append", formation: build("队形 1", 0) };
+  if (formations.length === 0) return { kind: "add", placement: "append", ...build("队形 1", 0) };
   // 没有视频：时间是凭空排的。接在正开着的队形后面；它后面放不下，或没说开着哪个，就接在最后。
   // 名字里的数字只在显示时按位置算（displayFormationName），插在中间不用改别人的名字。
   const name = `队形 ${formations.length + 1}`;
   const open = input.copyFrom && spanOf(input.copyFrom);
   const between = open && open !== spans[spans.length - 1] ? startAfter(open, true) : null;
   return between === null
-    ? { kind: "add", placement: "append", formation: build(name, afterLast()) }
-    : { kind: "add", placement: "insert", formation: build(name, between.at), ...(between.shorten ? { shorten: between.shorten } : {}) };
+    ? { kind: "add", placement: "append", ...build(name, afterLast()) }
+    : { kind: "add", placement: "insert", ...build(name, between.at), ...(between.shorten ? { shorten: between.shorten } : {}) };
 }
 
 /** 时间上离 time 最近的队形：没说从哪个复制站位时就从它复制。 */

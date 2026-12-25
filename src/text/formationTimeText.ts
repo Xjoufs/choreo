@@ -29,12 +29,15 @@ export function timeEffectText({ own, next, neighbours, cramped }: TimeEffect, n
 }
 
 /**
- * 加好一个队形以后的那句话：加在哪、还动了什么。没动别的，就说站位从哪来（sourceName，正开着的那个）；都说就太长了。
+ * 加好一个队形以后的那句话：加在哪、站位从哪来（sourceName，就是 copiedFrom 的名字）、还动了什么。
+ * 站位就是从它接着的那一个（after）复制来的、又还有别的要说时，不再把它说一遍，免得太长；从别的队形复制来的一定要说，
+ * 不然看着像加错了：加在队形 4 后面，摆的却是正开着的队形 3 的站位（盲审第九轮复查）。
  * after 是它接在谁后面（现在排第几由 effect 里它自己的位置往前数）：视频停在 after 站着的时候加的，不在停的那一刻，要说清加到了哪。
  */
-export function addedFormationText(added: { formation: Formation; after?: Formation }, effect: TimeEffect,
+export function addedFormationText(added: { formation: Formation; copiedFrom?: Formation; after?: Formation }, effect: TimeEffect,
   nameOf: (name: string, position: number) => string, sourceName: string): string {
   const at = clockLabel(added.formation.videoTime);
+  const also = timeEffectText(effect, nameOf);
   return (added.after ? tx("已加在“{0}”后面（{1}）", nameOf(added.after.name, effect.own.index - 1), at) : tx("已在 {0} 添加队形", at)) +
-    (timeEffectText(effect, nameOf) || tx("，站位复制自“{0}”", sourceName));
+    (also && added.after && added.copiedFrom === added.after ? "" : tx("，站位复制自“{0}”", sourceName)) + also;
 }
