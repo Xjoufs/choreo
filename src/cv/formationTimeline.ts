@@ -113,6 +113,8 @@ export function formationRangeProblem(
 ): FormationRangeProblem | null {
   const index = timeline.findIndex((block) => block.formationId === formationId);
   if (index < 0 || !Number.isFinite(start) || !Number.isFinite(end) || start < 0) return { kind: "invalid" };
+  // 原样确认不算改：页面自己给出的起止不该被拦下来（盲审第六轮 2.7：时间框不改直接点「确定」，报「超出了视频长度」）。
+  if (Math.abs(start - timeline[index].start) < 1e-6 && Math.abs(end - timeline[index].end) < 1e-6) return null;
   if (end - start < MIN_RANGE_SECONDS - 1e-9) return { kind: "too-short" };
   const previous = timeline[index - 1];
   const next = timeline[index + 1];
@@ -124,9 +126,14 @@ export function formationRangeProblem(
   return null;
 }
 
+/**
+ * duration：视频长度（知道的时候给）。最后一个队形推算出来的结束时间不超过它：视频拖到最后加的队形，
+ * 原来写成 0:47.87–0:48.87，比 0:48 的视频还长（盲审第六轮 2.7）。
+ */
 export function buildFormationTimeline(
   formations: Formation[],
   holds: HoldSpan[] | undefined,
+  duration?: number | null,
 ): TimelineBlock[] {
   const spans = new Map((holds ?? []).map((hold) => [hold.linkedFormationId, hold]));
   const blocks = formations
@@ -158,7 +165,12 @@ export function buildFormationTimeline(
   blocks.forEach((block, i) => {
     if (!block.estimated) return;
     const next = blocks[i + 1];
-    if (!next) { block.end = block.start + MIN_HOLD_SECONDS; return; }
+    if (!next) {
+      // 后面没有队形了：站最短的一段；知道视频多长时不超过视频末尾（离末尾太近时也至少留出能成一段的长度）。
+      const limit = duration != null && duration > 0 ? Math.max(duration, block.start + MIN_RANGE_SECONDS) : Number.POSITIVE_INFINITY;
+      block.end = Math.min(block.start + MIN_HOLD_SECONDS, limit);
+      return;
+    }
     const gap = Math.max(0, next.start - block.start);
     const move = Math.min(MAX_MOVE_SECONDS, gap * MANUAL_MOVE_FRACTION);
     // 时刻被改到下一个队形的站定段里面时 gap 是 0：先给最短站定时长，下面「不重叠」那一步在两个代表时刻的中点分开，

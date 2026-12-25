@@ -370,9 +370,9 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
     }
     case "SET_FORMATION_RANGE": {
       const { formationId, startTime, endTime } = action.payload;
-      const timeline = buildFormationTimeline(state.choreography.formations, state.autoAnalysis?.segments);
-      const block = timeline.find((item) => item.formationId === formationId);
       const duration = state.videoInfo?.duration ?? state.videoMetadata?.duration;
+      const timeline = buildFormationTimeline(state.choreography.formations, state.autoAnalysis?.segments, duration);
+      const block = timeline.find((item) => item.formationId === formationId);
       if (!block || formationRangeProblem(timeline, formationId, startTime, endTime, duration)) return state;
       if (Math.abs(block.start - startTime) < 1e-9 && Math.abs(block.end - endTime) < 1e-9) return state;
       let moved = false;

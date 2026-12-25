@@ -466,7 +466,8 @@ export default function GuidedProjectEditor() {
     // 带上时间上最近那个队形的舞者和站位；没有视频（手工项目）接在末尾。
     const plan = planAddedFormation({
       formations: choreo.choreography.formations,
-      ranges: buildFormationTimeline(choreo.choreography.formations, choreo.autoAnalysis?.segments),
+      ranges: buildFormationTimeline(choreo.choreography.formations, choreo.autoAnalysis?.segments,
+        choreo.videoInfo?.duration ?? choreo.videoMetadata?.duration),
       videoUri: choreo.videoInfo?.uri,
       videoTime: editorState.current.currentTime,
       videoDuration: choreo.videoInfo?.duration ?? choreo.videoMetadata?.duration,

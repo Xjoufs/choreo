@@ -196,7 +196,7 @@ export default function FormationEditorScreen() {
     if (!currentFormation) return;
     // 放在哪、叫什么由 planAddedFormation 定（有视频加在视频此刻，没有就接在末尾）；这里只管怎么告诉用户。
     const plan = planAddedFormation({
-      formations, ranges: buildFormationTimeline(choreo.choreography.formations, choreo.autoAnalysis?.segments),
+      formations, ranges: buildFormationTimeline(choreo.choreography.formations, choreo.autoAnalysis?.segments, videoDuration),
       videoUri, videoTime: editorStateRef.current.currentTime, videoDuration, copyFrom: currentFormation,
       formationId: `f-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
     });

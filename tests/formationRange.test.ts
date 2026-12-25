@@ -144,3 +144,24 @@ test("存下来再打开，起止时间还在；读不成一段的（只有一�
   const old = importProjectJSON(file([F2]))!;
   assert.equal("startTime" in old.formations[0], false, "旧项目原样打开");
 });
+
+// 盲审第六轮 2.7：视频（0:48）拖到最后点「添加」，新队形写成 0:47.87–0:48.87；打开时间框不改直接点「确定」，
+// 报「超出了视频长度（0:48）」。页面自己给出的起止被自己拦了。
+test("最后一个队形推算的结束不超过视频长度；原样确认不算改，不会被拦", () => {
+  const late = formation("late", 47.2);
+  const formations = [F1, F2, F3, late];
+  assert.deepEqual(ranges(formations)[3], ["late", 47.2, 48.2], "不知道视频多长：站最短的一秒");
+  const block = (time: number, duration: number) => buildFormationTimeline([F1, formation("late", time)], holds, duration)[1];
+  assert.deepEqual([block(47.2, 48).start, block(47.2, 48).end], [47.2, 48]);
+  assert.deepEqual([block(30, 48).start, block(30, 48).end], [30, 31], "离末尾还远的不受影响");
+  // 离末尾不到最短的一段：仍然成一段（比视频长出一点点），原样确认照样通过。
+  const edge = buildFormationTimeline([F1, formation("late", 47.95)], holds, 48);
+  assert.ok(edge[1].end > edge[1].start);
+  assert.equal(formationRangeProblem(edge, "late", edge[1].start, edge[1].end, 48), null);
+  // 没传视频长度算出来的那一段（47.2–48.2）原样确认也通过；真把结束改到视频之外才拦。
+  const loose = buildFormationTimeline(formations, holds);
+  assert.equal(formationRangeProblem(loose, "late", 47.2, 48.2, 48), null);
+  assert.deepEqual(formationRangeProblem(loose, "late", 47.2, 48.5, 48), { kind: "past-video", limit: 48 });
+  assert.deepEqual(formationRangeProblem(loose, "late", 47, 48.2, 48), { kind: "past-video", limit: 48 }, "动了一头，另一头照样要合规矩");
+});
+
