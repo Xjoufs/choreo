@@ -29,7 +29,7 @@ export interface FormationReviewReason {
   wholeDancerIds?: number[];
   /** 仅 renumbered：编号从哪一刻起改的（秒）。 */
   time?: number;
-  /** 仅 renumbered：这个队形的站位已经按新编号换过了（识别出来的、原来已确认的队形重算过）。 */
+  /** 仅 renumbered：这个原来已确认的队形，站位已经按新编号换过了（识别出来的重算过，视频放完以后的直接换了两人）。 */
   updated?: boolean;
 }
 
