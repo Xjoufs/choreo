@@ -6,7 +6,7 @@ import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TOUCH, STUDIO_TYPE }
 import { buildFormationTimeline, stageAtTime, timelineDuration, type TimelineBlock } from "../../cv/formationTimeline";
 import { describeIdentityCoverage, describeStagePositions } from "../../text/identityText";
 import { describePlayheadAway } from "../../text/stageMomentText";
-import { dancersInDance, doubtsAmong, identityDoubtEvents, identityDoubts, nextConfirmationTime } from "../../cv/runCorrections";
+import { dancersInDance, doubtsAmong, identityDoubtEvents, identityDoubts, swapRangeAt } from "../../cv/runCorrections";
 import { describeReviewReason } from "./reviewReasonText";
 import { useDancerReference } from "../../hooks/useDancerReference";
 import { formationsForView, useProjectViewFlag } from "../../hooks/useProjectViewFlag";
@@ -620,7 +620,8 @@ export default function ReviewStep({
                 ? (a, b) => onSwapDancersInFormation(selectedFormation.formationId, a, b) : undefined}
               doubtful={doubtful}
               doubtEvents={doubtEvents}
-              endFor={correctableRun ? (time, a, b) => nextConfirmationTime(correctableRun, time, a, b) : undefined}
+              startFor={correctableRun ? (time, a, b) => swapRangeAt(correctableRun, time, a, b).start : undefined}
+              endFor={correctableRun ? (time, a, b) => swapRangeAt(correctableRun, time, a, b).end : undefined}
               onSeek={(time) => {
                 editorDispatch({ type: "SET_PLAYING", payload: false });
                 editorDispatch({ type: "SET_CURRENT_TIME", payload: time });

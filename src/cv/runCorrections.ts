@@ -140,6 +140,7 @@ export function nextConfirmationTime(
   time: number,
   a: number,
   b: number,
+  crowdingGap = CROWDING_END_MIN_GAP_SECONDS,
 ): ConfirmationPoint | null {
   const identity = run?.identity;
   if (!identity || !Number.isFinite(time)) return null;
@@ -149,14 +150,64 @@ export function nextConfirmationTime(
     ? identity.clicks.map((click) => click.pts)
     : Array.isArray(identity.anchorTimes) ? identity.anchorTimes : []).filter(after);
   const naming = namings.length ? Math.min(...namings) : Infinity;
-  const crowdings = (identity.mergeEvents ?? [])
-    // 一团人挤在一起时相邻几帧会陆续记好几次：起点后 1 秒内的不当终点，免得只改零点几秒（审查建议 2）。
-    .filter((event) => Number.isFinite(event.time) && event.time > time + CROWDING_END_MIN_GAP_SECONDS &&
-      Array.isArray(event.dancers) && (event.dancers.includes(a) || event.dancers.includes(b)))
-    .map((event) => event.time);
+  // 一团人挤在一起时相邻几帧会陆续记好几次：起点后 1 秒内的不当终点，免得只改零点几秒（审查建议 2）。
+  const crowdings = crowdingTimes(identity, a, b).filter((at) => at > time + crowdingGap);
   const crowding = crowdings.length ? Math.min(...crowdings) : Infinity;
   if (!Number.isFinite(naming) && !Number.isFinite(crowding)) return null;
   return naming <= crowding + 1e-6 ? { time: naming, kind: "naming" } : { time: crowding, kind: "crowding" };
+}
+
+/** a 或 b 和别人挤到一起的时刻。 */
+function crowdingTimes(identity: IdentityRunMeta, a: number, b: number): number[] {
+  return (identity.mergeEvents ?? [])
+    .filter((event) => Number.isFinite(event.time) && Array.isArray(event.dancers) && (event.dancers.includes(a) || event.dancers.includes(b)))
+    .map((event) => event.time);
+}
+
+/** 对调从哪一刻起、到哪一刻止（不含；null = 到结尾）。 */
+interface SwapRange { start: number; end: ConfirmationPoint | null }
+
+/**
+ * 停在 time 对调 a、b 时换哪一段：起点和终点都不落在队形中间，一个队形要么整个换、要么不换。
+ * 站定的队形里没有人换位，编号不会在中途对调一次；从中间切开只会把一个队形切成两个、把它的开始往后推
+ *（盲审第七轮 1.2 / 2.15：停在队形 4 的 0:22 对调，7 个队形变 8 个，斜线被点名那一刻切成两段）。
+ * - 停在队形里：从这个队形开始之前换起；停在换位途中：就从这一刻换起。
+ * - 终点是两人下一次被确认（nextConfirmationTime）。点名落在后面某个队形里：那个队形的编号是对的，换到它开始之前；
+ *   落在眼下这个队形里的点名不算，用户正在说这个队形错了。两人在队形里又挤到一起：离队形开始更近就换到它开始之前，否则换到它结束之后。
+ */
+export function swapRangeAt(run: AutoFormationAnalysisRun, time: number, a: number, b: number): SwapRange {
+  const holds = [...run.segments].sort((x, y) => x.startTime - y.startTime);
+  const holdAt = (t: number) => holds.findIndex((hold) => t >= hold.startTime - 1e-6 && t <= hold.endTime + 1e-6);
+  /** 第 index 个队形开始之前换：它和前一个队形之间、不早于 from，这两人离得最近的那一刻（在这里换，走的路线不会一下跳开）。 */
+  const before = (index: number, from = 0): number => index === 0 ? 0
+    : closestMoment(run.frames, Math.max(holds[index - 1].endTime, from), holds[index].startTime, a, b);
+  const here = holdAt(time);
+  const start = here < 0 ? time : before(here);
+  /** 换到第 index 个队形开始之前；后面没有队形了就是到结尾。 */
+  const until = (index: number, kind: ConfirmationPoint["kind"]): SwapRange =>
+    ({ start, end: index < holds.length ? { time: before(index, start), kind } : null });
+  if (here >= 0 && run.identity && crowdingTimes(run.identity, a, b)
+    .some((at) => at > time + CROWDING_END_MIN_GAP_SECONDS && at <= holds[here].endTime)) return until(here + 1, "crowding");
+  const next = here < 0 ? nextConfirmationTime(run, time, a, b) : nextConfirmationTime(run, holds[here].endTime, a, b, 0);
+  const at = next ? holdAt(next.time) : -1;
+  if (!next || at < 0) return { start, end: next };
+  const early = next.kind === "naming" || next.time - holds[at].startTime < holds[at].endTime - next.time;
+  return until(early ? at : at + 1, next.kind);
+}
+
+/** (after, until] 里 a、b 两人的框离得最近的那一帧的时刻；没有两人都看得见的帧时是 until。 */
+function closestMoment(frames: NativePoseFrameDetection[], after: number, until: number, a: number, b: number): number {
+  let best = until;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (const frame of frames) {
+    if (frame.timestamp <= after + 1e-6 || frame.timestamp > until + 1e-6) continue;
+    const [p, q] = [a, b].map((id) => frame.persons.find((person) => person.targetDancerId === id && person.trackingState !== "lost")?.bbox);
+    if (!p || !q) continue;
+    const distance = Math.hypot((p.x1 + p.x2 - q.x1 - q.x2) / 2, p.y2 - q.y2);
+    // 一样近时取晚的：贴着后面那个队形。
+    if (distance <= bestDistance) { best = frame.timestamp; bestDistance = distance; }
+  }
+  return best;
 }
 
 /** 能不能对调：是身份阶段产出的结果，两个编号有效且不同。重算很慢，界面先用它当场回答。 */

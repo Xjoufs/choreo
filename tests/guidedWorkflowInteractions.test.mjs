@@ -985,6 +985,26 @@ test("the swap button shows where the swap stops, and the swap can be extended t
   assert.equal(find(tree, (n) => n.props?.accessibilityLabel === "后面也错？一直改到结尾"), null);
 });
 
+// 盲审第七轮 1.2：停在队形中间对调，从停着的那一刻切开。给了 startFor 就从它说的那一刻换起，按钮、结果和真正换的是同一段。
+test("the swap starts where startFor says, not at the paused moment, and the button says so", () => {
+  const h = harness(manualProject(), { editor: { currentTime: 22.4 } });
+  const bar = h.load("src/components/workflow/IdentityCorrectionBar.tsx").default;
+  const swaps = [];
+  const props = { expectedPeople: 4, correctionCount: 0, onSwap: (...args) => { swaps.push(args); return true; },
+    startFor: () => 20, endFor: () => ({ time: 27.4, kind: "naming" }) };
+  let tree = h.render(bar, props);
+  find(tree, (n) => n.props?.accessibilityLabel === "选择 3 号").props.onPress();
+  tree = h.render(bar, props);
+  find(tree, (n) => n.props?.accessibilityLabel === "选择 4 号").props.onPress();
+  tree = h.render(bar, props);
+  const action = find(tree, (n) => n.props?.accessibilityLabel === "从 20.0 秒到 27.4 秒对调 3 号和 4 号");
+  assert.match(renderedText(action), /0:20–0:27/);
+  action.props.onPress();
+  assert.deepEqual(swaps, [[20, 3, 4, 27.4]]);
+  tree = h.render(bar, { ...props, lastSwap: { applied: true, keptManual: 0 } });
+  assert.match(renderedText(tree), /已对调 0:20 到 0:27 的 3 号和 4 号/);
+});
+
 // 独立复查 2026-12-23：对调点下去就写「已对调」，可它是后台算的；没换成（算的时候作品变了、出错）时也照写。
 test("a swap that did not go through is not reported as done", () => {
   const h = harness(manualProject(), { editor: { currentTime: 12.34 } });
