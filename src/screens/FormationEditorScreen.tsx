@@ -206,7 +206,11 @@ export default function FormationEditorScreen() {
     }
     if (plan.kind === "clash") {
       if (!videoExpanded) { session.videoCollapsed = false; setVideoExpanded(true); }
-      setTimeError(tx("视频现在停在 {0}，这个时刻已经有队形“{1}”了。请把视频拖到要补队形的时刻，再点“添加”。", clockLabel(plan.time), displayFormationName(plan.clash.name, formations.indexOf(plan.clash) + 1)));
+      const taken = displayFormationName(plan.clash.name, formations.indexOf(plan.clash) + 1);
+      // 停在一个队形站着的那段时间里：说清它从几秒站到几秒，要在这里另加得先把它的起止改开（盲审第六轮 2.3）。
+      setTimeError(plan.within
+        ? tx("视频现在停在 {0}，“{1}”从 {2} 站到 {3}，这一刻是它的。要在这里另加一个，先把它的结束时间改早，或把视频拖到两个队形之间。", clockLabel(plan.time), taken, clockLabel(plan.within.start), clockLabel(plan.within.end))
+        : tx("视频现在停在 {0}，这个时刻已经有队形“{1}”了。请把视频拖到要补队形的时刻，再点“添加”。", clockLabel(plan.time), taken));
       return;
     }
     if (plan.kind === "at-end") {

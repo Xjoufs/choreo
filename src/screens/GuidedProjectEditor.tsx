@@ -477,7 +477,10 @@ export default function GuidedProjectEditor() {
     });
     if (plan.kind === "clash") {
       const clash = plan.clash;
-      Alert.alert(tx("这个时刻已经有队形了"), tx("{0} 就在这个时刻。要改它请直接编辑；要另加一个，请先把视频拖到别的时刻。", displayFormationNameIn(clash, choreo.choreography.formations)), [
+      const taken = displayFormationNameIn(clash, choreo.choreography.formations);
+      Alert.alert(tx("这个时刻已经有队形了"), plan.within
+        ? tx("{0} 从 {1} 站到 {2}，这一刻是它的。要改它请直接编辑；要另加一个，先把它的结束时间改早，或把视频拖到两个队形之间。", taken, formatTime(plan.within.start), formatTime(plan.within.end))
+        : tx("{0} 就在这个时刻。要改它请直接编辑；要另加一个，请先把视频拖到别的时刻。", taken), [
         { text: tx("知道了"), style: "cancel" },
         { text: tx("编辑这个队形"), onPress: () => openFormation(clash.formationId) },
       ]);
