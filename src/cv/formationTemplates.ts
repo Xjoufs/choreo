@@ -620,6 +620,18 @@ export interface MatchTemplateOptions {
   confirmVariants?: boolean;
 }
 
+/**
+ * 两臂往一头收的形状（V 字、倒 V、弧形、倒弧形）在「前后被拉长」这一侧的纵横比上限，只在每一排的人数和分排器的主结构一致、
+ * 而且没有手动校准时用（2026-12-25 主人定：V 字队形就显示成 V 字）。
+ * 没校准时前后距离是按人高归一的前后差乘固定倍数换算的，机位越高这个差越大（4 米高的机位约是落地机位的 4 倍），
+ * 站得比模板深的 V 再乘一层；原来上限 1.8，V 字模板拉不到那么长，左右明明对不上的方阵 / 同宽多排反而赢了
+ * （6、8 人的 V 画成方阵，5 人的画成 1-2-2 同宽）。多排模板的排结构确认后早就不要求前后距离像模板（ASPECT_RANGE_CONFIRMED_ROWS），
+ * 这里让 V 字和它们站在同一条线上：V 字模板本身比多排模板扁一半左右（6 人 V 每排差 14 格，方阵每排差 18–22 格），所以取多排上限的 2 倍。
+ * 压扁那一侧不动（一横排配成深 V 的老问题，见 flatDepth 和 ASPECT_RANGE_UNCALIBRATED 的下限）。
+ */
+const APEX_SHAPES = new Set<TemplateShape>(["v", "inverted-v", "arc"]);
+const ASPECT_STRETCH_CONFIRMED_APEX = 2 * ASPECT_RANGE_CONFIRMED_ROWS[1];
+
 /** 派活单 C 第 3 条：flatDepth 时不要的形状。 */
 const FLAT_REJECT_SHAPES = new Set<TemplateShape>(["v", "inverted-v", "diagonal", "arc"]);
 
@@ -1086,8 +1098,10 @@ export function matchTemplate(points: ReadonlyArray<{ x: number; y: number }>, o
     // 只在迟滞配准时放：主配准也放的话，备选（2-1-2、1-4）拿到宽纵横比会抢走主人认可的卡（ITZY 卡 4 前 2 后 3、Ditto 94.9 秒 1-2-2）。
     // 备选结构另有排距下限（minRowGap × VARIANT_ROW_GAP_SHARE）防平排吸成两排。
     const confirmedRow = rowLike && (priorKeys.has(rowsKey) || (options.confirmVariants === true && variantKeys.has(rowsKey))) && info.rows.length >= 2;
+    const confirmedApex = !options.calibrated && APEX_SHAPES.has(info.shape) && priorKeys.has(rowsKey) && info.rows.length >= 2;
     const range = info.shape === "circle" ? [Math.max(aspectRange[0], ASPECT_RANGE_RING[0]), Math.min(aspectRange[1], ASPECT_RANGE_RING[1])] as [number, number]
       : confirmedRow ? ASPECT_RANGE_CONFIRMED_ROWS
+      : confirmedApex ? [aspectRange[0], Math.max(aspectRange[1], ASPECT_STRETCH_CONFIRMED_APEX)] as [number, number]
       : !options.calibrated && rowLike ? ASPECT_RANGE_UNCALIBRATED_ROWS : aspectRange;
     const aspectPenalty = confirmedRow ? ASPECT_PENALTY * CONFIRMED_ROW_ASPECT_PENALTY_SCALE : ASPECT_PENALTY;
     const zigzagLike = info.shape === "rows" && (isTwoOneTwoCounts(info.rows) || /-(outer|inner)$/.test(id));
