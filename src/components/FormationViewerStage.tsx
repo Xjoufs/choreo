@@ -1,11 +1,11 @@
-import React from "react";
+import React, { useState } from "react";
 import { Pressable, StyleSheet, Text, View, type GestureResponderEvent } from "react-native";
 import Svg, { G } from "react-native-svg";
 
 import type { FormationDancer } from "../types/formation";
 import { STAGE_COLORS, STUDIO_COLORS, STUDIO_RADIUS, STUDIO_TYPE, STUDIO_WEIGHT } from "../constants/theme";
 import DancerMarker from "./DancerMarker";
-import FormationStageBackdrop from "./FormationStageBackdrop";
+import FormationStageBackdrop, { STAGE_FRONT_LINE_FROM_BOTTOM } from "./FormationStageBackdrop";
 import { tx } from "../i18n/tx";
 import { unidentifiedHitAt } from "../cv/viewOptions";
 import { viewerMarkerScale } from "./stageMarks";
@@ -28,19 +28,36 @@ export const STAGE_INSET = 6;
 
 /** 舞台不到这么大时，「舞台后方 / 舞台前方」放不下（会盖住人），只留前沿那道线。 */
 const LABEL_MIN_SIDE = 200;
+/** 「舞台前方」的行高，和它两边各留给前沿线的空（点）。 */
+const FRONT_LABEL_LINE_HEIGHT = 16;
+const FRONT_LABEL_GAP = 6;
+
+/** 还没量到实际宽度时先估一个：汉字一个字宽，其它半个字多一点。 */
+function estimatedLabelWidth(text: string): number {
+  let width = 0;
+  for (const char of text) width += char.charCodeAt(0) > 0x2e7f ? STUDIO_TYPE.caption : STUDIO_TYPE.caption * 0.58;
+  return width;
+}
 
 export default function FormationViewerStage({ dancers, highlightIds, side = 0, compact = false, onPressUnidentified }: FormationViewerStageProps) {
   const scale = viewerMarkerScale(side);
   const labels = !compact && (side === 0 || side >= LABEL_MIN_SIDE);
+  // 「舞台前方」写在前沿线上，线在字那里断开：以前字贴着底边写，舞台 240–480 点宽时线正好从字中间划过去（盲审第四轮 2.12 / 4.8）。
+  const frontText = tx("舞台前方");
+  const [measured, setMeasured] = useState({ side: 0, label: 0 });
+  const stageSide = measured.side || side;
+  const frontGap = labels && stageSide > 0
+    ? Math.min(60, ((measured.label || estimatedLabelWidth(frontText)) + FRONT_LABEL_GAP * 2) / stageSide * 100) : 0;
   const unknown = onPressUnidentified ? dancers.filter((dancer) => dancer.unidentified) : [];
   const handlePress = (event: GestureResponderEvent) => {
     const point = pressPoint(event);
     if (onPressUnidentified && point && unidentifiedHitAt(unknown, point.x, point.y, side, STAGE_INSET)) onPressUnidentified();
   };
   const stage = (
-    <View style={[styles.wrapper, compact && styles.compact]}>
+    <View style={[styles.wrapper, compact && styles.compact]}
+      onLayout={labels ? (event) => { const width = event.nativeEvent.layout.width; setMeasured((current) => Math.abs(current.side - width) < 1 ? current : { ...current, side: width }); } : undefined}>
       <Svg viewBox="0 0 100 100" style={StyleSheet.absoluteFill}>
-        <FormationStageBackdrop plain={compact} />
+        <FormationStageBackdrop plain={compact} frontGap={frontGap} />
         {/* 人的位置整体往里收一点（0–100 画在 6–94）：站在舞台最边上的人圆点完整可见，不被边框切掉一半。 */}
         <G transform={`translate(${STAGE_INSET} ${STAGE_INSET}) scale(${(100 - 2 * STAGE_INSET) / 100})`}>
           {dancers.map((dancer) => (
@@ -50,7 +67,14 @@ export default function FormationViewerStage({ dancers, highlightIds, side = 0, 
         </G>
       </Svg>
       {labels ? <Text pointerEvents="none" style={[styles.label, styles.back]}>{tx("舞台后方")}</Text> : null}
-      {labels ? <Text pointerEvents="none" style={[styles.label, styles.front]}>{tx("舞台前方")}</Text> : null}
+      {labels ? (
+        <View pointerEvents="none" style={frontGap > 0 ? styles.frontOnLine : styles.frontRow}>
+          <Text testID="viewer-stage-front-label" numberOfLines={1} style={styles.frontText}
+            onLayout={(event) => { const width = event.nativeEvent.layout.width; setMeasured((current) => Math.abs(current.label - width) < 1 ? current : { ...current, label: width }); }}>
+            {frontText}
+          </Text>
+        </View>
+      ) : null}
       {dancers.length === 0 && !compact ? <View pointerEvents="none" style={styles.empty}><Text style={styles.emptyText}>{tx("此队形暂无舞者")}</Text></View> : null}
     </View>
   );
@@ -77,7 +101,10 @@ const styles = StyleSheet.create({
   compact: { borderWidth: 0, borderRadius: STUDIO_RADIUS.small },
   label: { position: "absolute", left: 0, right: 0, textAlign: "center", color: STAGE_COLORS.label, fontSize: STUDIO_TYPE.caption, fontWeight: STUDIO_WEIGHT.medium },
   back: { top: 6 },
-  front: { bottom: 8 },
+  // 字的正中对在前沿线上（线离底边 5%）；量不到舞台多大时（side 没给、也还没排版）先照旧贴着底边。
+  frontOnLine: { position: "absolute", left: 0, right: 0, bottom: `${STAGE_FRONT_LINE_FROM_BOTTOM}%`, marginBottom: -FRONT_LABEL_LINE_HEIGHT / 2, alignItems: "center" },
+  frontRow: { position: "absolute", left: 0, right: 0, bottom: 8, alignItems: "center" },
+  frontText: { color: STAGE_COLORS.label, fontSize: STUDIO_TYPE.caption, lineHeight: FRONT_LABEL_LINE_HEIGHT, fontWeight: STUDIO_WEIGHT.medium },
   empty: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center" },
   emptyText: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.label },
 });

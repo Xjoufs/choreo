@@ -1266,3 +1266,86 @@ test("dots grow to a 12pt radius on a phone stage, less when two dancers stand c
   assert.ok(close < 12 && close > 9, `9 units apart: the two dots do not cover each other's numbers (${close})`);
   assert.ok(Math.abs(scaleOf([{ id: 1, name: "1", x: 40, y: 50 }, { id: 2, name: "2", x: 42, y: 50 }]) - 9) < 0.01, "on top of each other: still big enough to hit");
 });
+
+// 第五批（盲审第四轮 1.15 / 3.13 / 4.12 / 3.15 / 3.4 / 2.16）：工具面板在手机上右边被切掉、横屏「队形」面板把按钮挤出去、
+// 两个翻转图标分不开、橙色虚线圈没有说明、空舞台上两句引导说的不是一回事。
+const toolPanel = (h) => h.nodes().find((n) => n.props.testID === "formation-tool-panel");
+const flat = (style) => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
+
+test("a tool panel wider than the screen shows an arrow at its right edge until it has been scrolled to the end", () => {
+  const h = harness({ workspace: true, dancers: SIX });
+  const scroller = () => h.nodes(toolPanel(h)).find((n) => n.type === "ScrollView");
+  const more = () => h.nodes().some((n) => n.props.testID === "formation-tool-panel-more");
+  press(h, "队形");
+  const style = flat(toolPanel(h).props.style);
+  assert.deepEqual([style.left, style.right], [0, 0], "the panel covers the whole row: the formation strip behind it does not peek out at the sides");
+  assert.equal(more(), false, "nothing measured yet: no arrow");
+  scroller().props.onLayout({ nativeEvent: { layout: { width: 377 } } }); h.render();
+  scroller().props.onContentSizeChange(640, 60); h.render();
+  assert.equal(more(), true, "263 points of buttons are off to the right");
+  scroller().props.onScroll({ nativeEvent: { contentOffset: { x: 120 } } }); h.render();
+  assert.equal(more(), true, "half way: still more");
+  scroller().props.onScroll({ nativeEvent: { contentOffset: { x: 260 } } }); h.render();
+  assert.equal(more(), false, "at the end the arrow goes away");
+  press(h, "翻转");
+  assert.equal(more(), false, "the next panel starts from its own measurements, not the last panel's");
+  scroller().props.onContentSizeChange(300, 60); h.render();
+  assert.equal(more(), false, "a panel that fits has no arrow");
+  scroller().props.onContentSizeChange(500, 60); h.render();
+  assert.equal(more(), true, "and a new panel starts from the left, whatever the last one was scrolled to");
+});
+
+test("row / column / circle come before the sentence about them, so they are on screen even when they cannot be tapped yet", () => {
+  const h = harness({ workspace: true, dancers: SIX });
+  press(h, "队形");
+  const inside = () => h.nodes(toolPanel(h));
+  const index = (predicate) => inside().findIndex(predicate);
+  const label = (text) => (n) => n.props.accessibilityLabel === text;
+  const note = (n) => n.type === "Text" && [n.props.children].flat(Infinity).join("").includes("先选 2 人");
+  assert.ok(index(label("横排")) > 0 && index(label("圆形")) > index(label("横排")));
+  assert.ok(index(note) > index(label("圆形")), "the note follows the three buttons instead of pushing them out of the panel");
+  assert.equal(inside().find(label("圆形")).props.disabled, true, "nobody selected: shown, greyed out");
+  tap(h, 30, 50); tap(h, 70, 50);
+  assert.equal(index(note), -1, "two selected: no note");
+  assert.equal(inside().find(label("圆形")).props.disabled, false);
+});
+
+test("the two flip buttons have different pictures: folded left-right and folded top-bottom", () => {
+  const h = harness({ workspace: true, dancers: SIX });
+  press(h, "翻转");
+  const icon = (text) => {
+    const button = h.nodes(toolPanel(h)).find((n) => n.props.accessibilityLabel === text);
+    const picture = h.nodes(button).find((n) => n.type === "MaterialCommunityIcons" || n.type === "Feather");
+    return [picture.type, picture.props.name];
+  };
+  assert.deepEqual(icon("左右翻转"), ["MaterialCommunityIcons", "flip-horizontal"]);
+  assert.deepEqual(icon("前后翻转"), ["MaterialCommunityIcons", "flip-vertical"]);
+});
+
+test("the editor says what the orange dashed ring means, only while someone on stage has one", () => {
+  const legend = (h) => h.nodes().find((n) => n.props.testID === "formation-ring-legend");
+  const text = (node) => [node.props.children].flat(Infinity).join("");
+  assert.equal(legend(harness({ workspace: true, dancers: SIX })), undefined, "nobody uncertain: no legend");
+  const h = harness({ workspace: true, dancers: SIX.map((d) => d.id === 3 ? { ...d, depthUncertain: true } : d) });
+  assert.equal(text(legend(h)), "橙色虚线圈＝位置没把握");
+  assert.equal(legend(h).props.pointerEvents, "none", "it never takes a tap meant for the stage");
+  // 小手机上视频占掉大半屏，舞台只剩一百多点宽：写短的那句，再小就不写。
+  const frameWidth = () => h.nodes().find((n) => n.props.testID === "formation-stage-frame").props.style.width;
+  const viewport = (width, height) => { h.nodes().find((n) => n.props.testID === "formation-workspace-viewport").props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width, height } } }); h.render(); };
+  viewport(375, 190);
+  assert.ok(frameWidth() >= 150 && frameWidth() < 240, `stage is ${frameWidth()} wide`);
+  assert.equal(text(legend(h)), "虚线圈＝没把握", "a small stage gets the short form");
+  viewport(375, 130);
+  assert.ok(frameWidth() < 150, `stage is ${frameWidth()} wide`);
+  assert.equal(legend(h), undefined, "too small for any words");
+  const unknownOnly = harness({ workspace: true, dancers: SIX.map((d) => d.id === 3 ? { ...d, depthUncertain: true, unidentified: true } : d) });
+  assert.equal(legend(unknownOnly), undefined, "a ? spot is drawn without the ring, so there is nothing to explain");
+});
+
+test("an empty stage gives one instruction, and it names the button that sits in the middle of the stage", () => {
+  const h = harness({ workspace: true, dancers: [] });
+  const all = h.nodes().filter((n) => n.type === "Text").map((n) => [n.props.children].flat(Infinity).join(""));
+  assert.ok(all.includes("点「点舞台加人」，再点舞台上要站的位置"));
+  assert.equal(all.some((line) => line.includes("自动加一人")), false, "the other way of adding is not the one the button offers");
+  assert.ok(h.nodes().some((n) => n.props.accessibilityLabel === "点舞台加人" && n.props.accessibilityRole === "button"));
+});

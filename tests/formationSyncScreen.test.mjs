@@ -609,6 +609,22 @@ test("the stage badge row wraps inside the left part of the stage, away from the
   assert.match(stageSource, /focusChip: \{ position: "absolute", top: 6, right: 6,/, "the focus chip sits in the top-right corner");
 });
 
+// 第五批（盲审第四轮 3.4）：舞台上有人带橙色虚线圈时，就在舞台角上说是什么；这个队形里没有这样的人就不写。
+test("the stage says what the orange dashed ring means while someone on it has one", () => {
+  const uncertain = { ...formation("a", 2, 20), dancers: dancers(20).map((d) => d.id === 2 ? { ...d, depthUncertain: true } : d) };
+  const h = harness({ ...project({ videoInfo: video, videoStatus: "loaded" }), choreography: { formations: [uncertain, formation("b", 6, 60)] } }, { currentTime: 3 });
+  const note = (tree) => find(tree, (node) => node.props?.testID === "sync-ring-note");
+  let tree = h.render();
+  assert.equal(text(note(tree)), "橙色虚线圈＝位置没把握");
+  const row = find(tree, (node) => node.props?.testID === "sync-badge-row");
+  assert.ok(find(row, (node) => node === note(tree)), "in the corner row, which wraps and stays clear of the focus chip");
+  assert.equal(row.props.pointerEvents, "none", "it never takes a tap meant for a dancer");
+  h.editor.currentTime = 6.5;
+  tree = h.render();
+  assert.equal(note(tree), null, "the second formation has nobody with a ring: nothing to explain");
+  assert.equal(find(tree, (node) => node.props?.testID === "sync-badge-row"), null, "and no empty row is left behind");
+});
+
 test("manual projects (no detected positions, no frames) keep only the mirror switch", () => {
   const h = harness(project({ videoInfo: video, videoStatus: "loaded" }));
   let tree = h.render();

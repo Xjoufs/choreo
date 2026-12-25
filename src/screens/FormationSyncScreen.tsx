@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { FormationLegend, FormationMotionStage, FormationTrack, MiniFormationStage } from "../components/FormationMotionStage";
+import { DEPTH_RING_COLOR, FormationLegend, FormationMotionStage, FormationTrack, MiniFormationStage } from "../components/FormationMotionStage";
 import VideoPanel from "../components/VideoPanel";
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TOUCH, STUDIO_TYPE } from "../constants/theme";
 import {
@@ -402,6 +402,7 @@ export default function FormationSyncScreen() {
     ...(hasFrames && straightPaths && tab === "sync" ? [{ key: "straight", label: tx("直线走位") }] : []),
     ...(fullPathsShown ? [{ key: "full", label: tx("完整路线") }] : []),
   ];
+  const ringOnStage = moment.dancers.some((dancer) => dancer.depthUncertain);
   const stageHalf = (
     <View style={styles.half}>
       <View style={styles.captionRow}>
@@ -422,9 +423,16 @@ export default function FormationSyncScreen() {
       <View testID="sync-stage-wrap" style={styles.stageWrap}>
         <FormationMotionStage moment={moment} time={time} focusId={focusId} onFocus={setFocusId} allDancers={allDancers} />
         {/* 开关收进 … 菜单以后容易忘：开着的在舞台角上并排标一下；放不下就换行，不伸到右上角「只看 X 号 ×」那里。 */}
-        {badges.length > 0 ? (
+        {badges.length > 0 || ringOnStage ? (
           <View testID="sync-badge-row" pointerEvents="none" style={styles.badgeRow}>
             {badges.map((badge) => <View key={badge.key} style={styles.mirrorBadge}><Text style={styles.mirrorBadgeText}>{badge.label}</Text></View>)}
+            {/* 舞台上现在有人带橙色虚线圈：就在这儿说是什么。以前只有检查页和「…→说明」里写了（盲审第四轮 3.4）。 */}
+            {ringOnStage ? (
+              <View testID="sync-ring-note" style={styles.ringNote}>
+                <View style={styles.ringNoteSwatch} />
+                <Text numberOfLines={1} style={styles.ringNoteText}>{tx("橙色虚线圈＝位置没把握")}</Text>
+              </View>
+            ) : null}
           </View>
         ) : null}
       </View>
@@ -676,6 +684,10 @@ const styles = StyleSheet.create({
   menuRowState: { color: STUDIO_COLORS.muted, fontSize: 12, fontWeight: "700" },
   // 最多占舞台宽度的六成、放不下就换行：右上角留给「只看 X 号 ×」（FormationMotionStage 的 focusChip），两者不重叠。
   badgeRow: { position: "absolute", top: 6, left: 6, maxWidth: "60%", flexDirection: "row", flexWrap: "wrap", gap: 4 },
+  // 和开关角标同一行，但不是开关：不用蓝底，用页面底色垫着（舞台的边框从它后面过，不从字上划过去）。
+  ringNote: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: STUDIO_COLORS.background },
+  ringNoteSwatch: { width: 10, height: 10, borderRadius: 5, borderWidth: 1, borderStyle: "dashed", borderColor: DEPTH_RING_COLOR },
+  ringNoteText: { color: DEPTH_RING_COLOR, fontSize: 12, fontWeight: "600" },
   badgeInline: { flexDirection: "row", gap: 4 },
   captionRow: { flexDirection: "row", alignItems: "center", gap: STUDIO_SPACE.xs },
   captionFlex: { flex: 1, minWidth: 0 },

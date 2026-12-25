@@ -6,11 +6,18 @@ import { WORKSPACE_GRID_DIVISIONS } from "./formationStageSizing";
 
 const CELL = 100 / WORKSPACE_GRID_DIVISIONS;
 
+/** 只读舞台上前沿那道线离底边多远（画布的百分之几）：写「舞台前方」的地方按它对齐。 */
+export const STAGE_FRONT_LINE_FROM_BOTTOM = 5;
+
 /**
  * 舞台的地面。只画线，不写字：「舞台后方 / 舞台前方」由用它的地方用普通文字写（12 号字起），
- * 不跟着舞台缩成看不清的小字。plain：小图用，只有地面和前沿。
+ * 不跟着舞台缩成看不清的小字。plain：小图用，只有地面和前沿。前沿线离底边多远见 STAGE_FRONT_LINE_FROM_BOTTOM。
  */
-function FormationStageBackdrop({ workspace = false, grid = true, plain = false }: { workspace?: boolean; grid?: boolean; plain?: boolean }) {
+function FormationStageBackdrop({ workspace = false, grid = true, plain = false, frontGap = 0 }: {
+  workspace?: boolean; grid?: boolean; plain?: boolean;
+  /** 前沿那道线在正中间断开多宽（画布单位）：「舞台前方」几个字写在断开的地方，线不从字上划过去。0 = 不断开。 */
+  frontGap?: number;
+}) {
   if (workspace) return <>
     <Rect width="100" height="100" fill={STAGE_COLORS.floorEditor} />
     <Rect width={CELL} height="100" fill={STAGE_COLORS.wing} />
@@ -27,7 +34,8 @@ function FormationStageBackdrop({ workspace = false, grid = true, plain = false 
     <>
       <Rect x="2" y="2" width="96" height="96" fill={STAGE_COLORS.floor} stroke={STAGE_COLORS.edge} strokeWidth="0.45" />
       {/* 前沿（观众那一边）：一道亮线加两个折角，一眼看出哪边是前。 */}
-      <Path d="M18 98 L18 95 L82 95 L82 98" fill="none" stroke={STAGE_COLORS.front} strokeWidth="0.7" />
+      <Path d={frontGap > 0 ? `M18 98 L18 95 L${50 - frontGap / 2} 95 M${50 + frontGap / 2} 95 L82 95 L82 98` : "M18 98 L18 95 L82 95 L82 98"}
+        fill="none" stroke={STAGE_COLORS.front} strokeWidth="0.7" />
       <Line x1="50" y1="2" x2="50" y2="98" stroke={STAGE_COLORS.line} strokeWidth="0.35" strokeDasharray="1.5 1.5" />
       <Line x1="2" y1="50" x2="98" y2="50" stroke={STAGE_COLORS.line} strokeWidth="0.35" strokeDasharray="1.5 1.5" />
     </>

@@ -609,7 +609,7 @@ test("viewer and editor share a dark stage with one explicit dancer palette", ()
   const marker = read("src/components/DancerMarker.tsx");
   const backdrop = read("src/components/FormationStageBackdrop.tsx");
 
-  assert.match(viewer, /<FormationStageBackdrop plain=\{compact\}\s*\/>/);
+  assert.match(viewer, /<FormationStageBackdrop plain=\{compact\} frontGap=\{frontGap\}\s*\/>/);
   assert.match(editor, /<FormationStageBackdrop workspace grid=\{grid\}\s*\/>/);
   assert.doesNotMatch(viewer, /DANCER_COLORS|getDancerColor|#fbfcfc/i);
   assert.match(marker, /dancerDisplayColor\(dancer\)/);

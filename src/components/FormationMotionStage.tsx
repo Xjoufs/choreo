@@ -28,6 +28,8 @@ const LOST_OPACITY = 0.45;
 const DOT_RADIUS_RATIO = 0.04;
 /** 网页上没有原生动画驱动。 */
 const USE_NATIVE_DRIVER = Platform.OS !== "web";
+/** 这个舞台上「位置没把握」那圈虚线的颜色：说明它的文字用同一个颜色。 */
+export const DEPTH_RING_COLOR = "#f2a122";
 /** 「只看某人」时别人的走位线、终点圈和编号牌淡到这么多。 */
 const FOCUS_FADED = 0.15;
 
@@ -323,6 +325,8 @@ export function FormationLegend({ timeline, realPaths = false, fullPaths = false
   if (kinds.still) items.push([tx("原地：这几秒没人在走"), styles.legendStill]);
   if (kinds.gap) items.push([tx("空档：没有识别到站定的队形"), styles.legendGap]);
   const hasLost = timeline.some((block) => block.dancers.some((dancer) => dancer.trackingState === "lost"));
+  // 橙色虚线圈在这一页也要说是什么：以前只有检查页写了（盲审第四轮 3.4）。
+  const hasUncertain = timeline.some((block) => block.dancers.some((dancer) => dancer.depthUncertain));
   return (
     <View style={styles.legend}>
       {items.map(([label, swatch]) => (
@@ -335,6 +339,12 @@ export function FormationLegend({ timeline, realPaths = false, fullPaths = false
         <View style={styles.legendItem}>
           <View style={[styles.legendDot, { opacity: LOST_OPACITY }]} />
           <Text style={styles.legendText}>{tx("半透明的人：这一段没认出来，沿用上次的位置")}</Text>
+        </View>
+      ) : null}
+      {hasUncertain ? (
+        <View testID="sync-ring-legend" style={styles.legendItem}>
+          <View style={styles.legendRing} />
+          <Text style={styles.legendText}>{tx("橙色虚线圈＝位置没把握")}</Text>
         </View>
       ) : null}
     </View>
@@ -469,7 +479,7 @@ const styles = StyleSheet.create({
   },
   dancerText: { color: "#FFFFFF", fontWeight: "800", textAlign: "center" },
   dancerCaption: { position: "absolute", color: "#FFFFFF", fontWeight: "800", textAlign: "center", textShadowColor: "#090A0F", textShadowRadius: 3, textShadowOffset: { width: 0, height: 0 } },
-  depthRing: { position: "absolute", borderWidth: 1, borderStyle: "dashed", borderColor: "#f2a122" },
+  depthRing: { position: "absolute", borderWidth: 1, borderStyle: "dashed", borderColor: DEPTH_RING_COLOR },
   routeRing: { position: "absolute", borderStyle: "solid" },
   stage: {
     borderWidth: 1,
@@ -519,6 +529,7 @@ const styles = StyleSheet.create({
   legendStill: { height: 2, backgroundColor: STUDIO_COLORS.muted, opacity: 0.35 },
   legendGap: { backgroundColor: STUDIO_COLORS.raised, borderWidth: 1, borderColor: STUDIO_COLORS.hairline },
   legendDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: STUDIO_COLORS.accent },
+  legendRing: { width: 12, height: 12, borderRadius: 6, borderWidth: 1, borderStyle: "dashed", borderColor: DEPTH_RING_COLOR },
   legendText: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, lineHeight: 16 },
   cursor: { position: "absolute", top: 0, bottom: 0, width: 2, marginLeft: -1, backgroundColor: STUDIO_COLORS.text },
   trackLabels: { flexDirection: "row", justifyContent: "space-between", marginTop: 2 },

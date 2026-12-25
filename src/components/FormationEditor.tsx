@@ -21,7 +21,7 @@ import { getFormationStageSize, WORKSPACE_GRID_DIVISIONS, WORKSPACE_STAGE_ASPECT
 import Svg, { Circle, G, Rect, Text as SvgText } from "react-native-svg";
 
 import type { FormationDancer } from "../types/formation";
-import { STUDIO_COLORS, STUDIO_TYPE } from "../constants/theme";
+import { STAGE_COLORS, STUDIO_COLORS, STUDIO_TYPE } from "../constants/theme";
 import DancerMarker from "./DancerMarker";
 import FormationStageBackdrop from "./FormationStageBackdrop";
 import { useFormationEditor } from "../hooks/useFormationEditor";
@@ -201,6 +201,10 @@ export default function FormationEditor({
   const [nameInputPos, setNameInputPos] = useState({ x: 0, y: 0 });
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [tool, setTool] = useState<string | null>(null);
+  /** 工具面板横向滚到哪了、能看到多宽、内容多宽：右边还有没露出来的就标一下。 */
+  const [panelScroll, setPanelScroll] = useState({ x: 0, view: 0, content: 0 });
+  // 换一个工具，面板是重新挂上去的（从头排起、内容宽度重新量）：上一个面板的数不留着。
+  useEffect(() => { setPanelScroll(current => current.x === 0 && current.content === 0 ? current : { x: 0, view: current.view, content: 0 }); }, [tool]);
   /**
    * 刚「用过」的选中：被拖了一下才选中的那个人，或者刚改完名、改完颜色、交换完位置的那几个人（见 begin）。
    * 这时再点别人是去选下一个人，不是把他加进来；手指一碰舞台这个记号就清掉。
@@ -886,7 +890,9 @@ export default function FormationEditor({
     const action = (label: string, icon: string, onPress: () => void, disabled = false, active = false, a11yLabel = label) => (
       <Pressable key={label} accessibilityRole="button" accessibilityLabel={a11yLabel} accessibilityState={{ disabled, selected: active }} disabled={disabled} onPress={onPress}
         style={({ pressed }) => [workspaceStyles.action, disabled && { opacity: 0.3 }, pressed && { opacity: 0.65 }]}>
-        <View style={[workspaceStyles.actionIcon, active && workspaceStyles.actionIconActive]}><Feather name={icon as any} size={18} color="#FFFFFF" /></View>
+        <View style={[workspaceStyles.actionIcon, active && workspaceStyles.actionIconActive]}>
+          {icon.startsWith("mci:") ? <MaterialCommunityIcons name={icon.slice(4) as any} size={20} color="#FFFFFF" /> : <Feather name={icon as any} size={18} color="#FFFFFF" />}
+        </View>
         <Text style={workspaceStyles.actionText}>{label}</Text>
       </Pressable>
     );
@@ -1035,7 +1041,7 @@ export default function FormationEditor({
       <View testID="formation-selection-row" style={workspaceStyles.selectionRow}>
         {!adding && flash ? <Text accessibilityLiveRegion="polite" numberOfLines={2} style={[workspaceStyles.hint, workspaceStyles.hintFlash]}>{flash}</Text>
           : !adding && !selection.length && !selectionBox && !hoverLabel ? <Text numberOfLines={2} style={[workspaceStyles.hint, windowWidth >= 700 && workspaceStyles.hintWide]}>
-            {dancers.length ? tx("点选 · 拖动 · 长按空白框选 · 双指缩放和平移") : tx("这个队形还没有人：点「舞者 → 自动加一人」开始放人")}</Text>
+            {dancers.length ? tx("点选 · 拖动 · 长按空白框选 · 双指缩放和平移") : tx("点「点舞台加人」，再点舞台上要站的位置")}</Text>
           : selection.length && !adding ? <View style={workspaceStyles.selectionBar}>
             {/* 左边是选了几个人，右边是能做的事。右边三个按钮的位置不随人数变：选了两个人时「交换位置」加在它们左边，
                 不占铅笔的位置（盲审第四轮 2.5：手指回到铅笔原来的地方，点到的是「交换位置」）。 */}
@@ -1069,6 +1075,10 @@ export default function FormationEditor({
         {stageNotices ? <View pointerEvents="box-none" style={workspaceStyles.stageNotices}>{stageNotices}</View> : null}
         <View testID="formation-stage-frame" style={{ width: workspaceWidth * zoom, height: workspaceWidth * zoom / WORKSPACE_STAGE_ASPECT, transform: [{ translateX: pan.x }, { translateY: pan.y }] }}>
           <Text pointerEvents="none" numberOfLines={1} style={workspaceStyles.backLabel}>{workspaceWidth * zoom < 200 ? tx("后") : tx("舞台后方")}</Text>
+          {/* 橙色虚线圈在这一页也要说是什么：以前只有检查页写了，这里看着像「已选中」（盲审第四轮 3.4）。 */}
+          {workspaceWidth * zoom >= 150 && dancers.some(d => d.depthUncertain && !d.unidentified)
+            ? <Text testID="formation-ring-legend" pointerEvents="none" numberOfLines={1} style={workspaceStyles.ringLegend}>
+              {workspaceWidth * zoom < 240 ? tx("虚线圈＝没把握") : tx("橙色虚线圈＝位置没把握")}</Text> : null}
           <View style={workspaceStyles.stage}>
             <Svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none" style={StyleSheet.absoluteFill}>
               <FormationStageBackdrop workspace grid={grid} />
@@ -1131,7 +1141,10 @@ export default function FormationEditor({
       {formationStrip}
       {toolRail ? null : toolbar}
       {tool && <FadeInView key={activeTool ?? tool} offset={-10} testID="formation-tool-panel" style={workspaceStyles.toolPanel}>
-        <ScrollView horizontal contentContainerStyle={workspaceStyles.toolsContent} keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false}>
+        <ScrollView horizontal contentContainerStyle={workspaceStyles.toolsContent} keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false}
+          onLayout={e => { const view = e.nativeEvent.layout.width; setPanelScroll(current => current.view === view ? current : { ...current, view }); }}
+          onContentSizeChange={content => setPanelScroll(current => current.content === content ? current : { ...current, content })}
+          onScroll={e => { const x = e.nativeEvent.contentOffset.x; setPanelScroll(current => Math.abs(current.x - x) < 4 ? current : { ...current, x }); }} scrollEventThrottle={48}>
         <Pressable accessibilityRole="button" accessibilityLabel={tx("关闭工具面板")} onPress={() => setTool(null)} style={workspaceStyles.panelClose}><Feather name="x" size={20} color="white" /></Pressable>
         {tool === "dancers" && <>
           {action(tx("自动加一人"), "user-plus", autoAddDancer, dancers.length >= MAX_TEMPLATE_PEOPLE, false, dancers.length >= MAX_TEMPLATE_PEOPLE ? tx("自动加一人（最多 {0} 人）", MAX_TEMPLATE_PEOPLE) : tx("自动加一人"))}
@@ -1157,13 +1170,15 @@ export default function FormationEditor({
           {action(tx("换一种摆法"), "shuffle", rearrangeFormation, dancers.length < 2 || dancers.length > MAX_TEMPLATE_PEOPLE, false, tx("给这个队形换一种摆法"))}
           {rawDancers && action(tx("恢复原始站位"), "rotate-ccw", restoreRaw, false, false, tx("恢复成识别到的原始站位"))}
           <View style={workspaceStyles.panelDivider} />
-          {selection.length < 2 && <Text style={workspaceStyles.panelNote}>{tx("整队整理不用选人；横排 / 竖排 / 圆形先选 2 人")}</Text>}
           {action(tx("横排"), "minus", () => preset("line"), selection.length < 2)}{action(tx("竖排"), "more-vertical", () => preset("column"), selection.length < 2)}{action(tx("圆形"), "circle", () => preset("circle"), selection.length < 2)}
+          {/* 说明放在三个按钮后面：以前排在前面，横屏 iPad 上把「竖排」挤掉一半、「圆形」挤到看不见（盲审第四轮 4.12）。 */}
+          {selection.length < 2 && <Text style={workspaceStyles.panelNote}>{tx("横排 / 竖排 / 圆形\n先选 2 人")}</Text>}
         </>}
         {tool === "actions" && <>
           <Text style={workspaceStyles.panelNote}>{selection.length ? tx("只翻转选中的 {0} 人\n点空白取消选择后翻转整个队形", selection.length) : tx("翻转整个队形\n先选人就只翻转选中的")}</Text>
-          {action(tx("左右翻转"), "columns", () => flip("x"), !dancers.length)}
-          {action(tx("前后翻转"), "sidebar", () => flip("y"), !dancers.length)}
+          {/* 两个图标一个左右对折、一个上下对折：以前都是「方框里一条竖线」，只能靠下面的小字分（盲审第四轮 3.15）。 */}
+          {action(tx("左右翻转"), "mci:flip-horizontal", () => flip("x"), !dancers.length)}
+          {action(tx("前后翻转"), "mci:flip-vertical", () => flip("y"), !dancers.length)}
         </>}
         {tool === "ghosts" && <>
           {action(ghosts ? tx("隐藏上一队形") : tx("显示上一队形"), "copy", () => { setGhosts(!ghosts); setRawGhost(false); }, !previousFormation, ghosts)}
@@ -1178,6 +1193,10 @@ export default function FormationEditor({
         </>}
         {tool === "colors" && DANCER_COLOR_PALETTE.map(color => <Pressable key={color} accessibilityRole="button" accessibilityLabel={tx("设置选中颜色 {0}", color)} onPress={() => { setDancerColors(selection.map(d => d.id), color); usedSelectionRef.current = selection.map(d => d.id); }} style={workspaceStyles.panelClose}><View style={[styles.colorSwatch, { backgroundColor: color }]} /></Pressable>)}
         </ScrollView>
+        {/* 右边还有内容没露出来：盖一条带箭头的边，不让最后一个按钮半截停在面板边上像是坏了（盲审第四轮 1.15 / 3.13）。 */}
+        {panelScroll.content - panelScroll.view - panelScroll.x > 12 && <View testID="formation-tool-panel-more" pointerEvents="none" style={workspaceStyles.panelMore}>
+          <Feather name="chevron-right" size={18} color={STUDIO_COLORS.text} />
+        </View>}
       </FadeInView>}
       {/* 换摆法条顶替队形条和工具栏那一块，不再插进排版里：以前它一出现，舞台当场缩小三分之一、所有圆点换位置，
           正要看「加进来以后站哪」的时候分不清是队形变了还是画面缩了（2026-12-24 盲审第二轮，3 位都报了）。 */}
@@ -1643,6 +1662,7 @@ const workspaceStyles = StyleSheet.create({
   // 提示条：盖在舞台上沿，不占排版位置（出现、消失时舞台不动）。
   stageNotices: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 6 },
   stage: { flex: 1, borderWidth: 1, borderColor: STUDIO_COLORS.accentLine, borderRadius: 14, overflow: "hidden" },
+  ringLegend: { position: "absolute", top: 5, right: 10, zIndex: 1, color: STAGE_COLORS.uncertain, fontSize: STUDIO_TYPE.caption, fontWeight: "600", opacity: 0.9 },
   backLabel: { position: "absolute", top: 5, left: 10, zIndex: 1, color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, fontWeight: "600", opacity: 0.8 },
   frontLabel: { position: "absolute", bottom: 5, left: 10, zIndex: 1, color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, fontWeight: "600", opacity: 0.8 },
   hint: { flexShrink: 1, textAlign: "center", color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 16, paddingHorizontal: 16 },
@@ -1660,7 +1680,8 @@ const workspaceStyles = StyleSheet.create({
   iconButton: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
   tools: { flexGrow: 0, flexShrink: 0, height: 76, backgroundColor: STUDIO_COLORS.surface, borderTopWidth: 1, borderTopColor: STUDIO_COLORS.hairline },
   // 工具面板和队形条一样高（60）：按钮 50 高，触区够 44。
-  toolsContent: { paddingHorizontal: 6, paddingVertical: 4, gap: 2 },
+  // 375 点宽的手机上「舞者」面板五个按钮加关闭要正好放下：按钮之间不再留空（按钮本身没有底色，看不出差别）。
+  toolsContent: { paddingHorizontal: 5, paddingVertical: 4, gap: 0 },
   toolbarContent: { flexGrow: 1, width: "100%", paddingHorizontal: 4, paddingTop: 6, paddingBottom: 6 },
   toolsCentered: { flexGrow: 1, justifyContent: "center", gap: 2 },
   toolsRail: { flexGrow: 0, flexShrink: 0, width: 80, backgroundColor: STUDIO_COLORS.surface, borderLeftWidth: 1, borderLeftColor: STUDIO_COLORS.hairline },
@@ -1671,11 +1692,13 @@ const workspaceStyles = StyleSheet.create({
   mainActionFixed: { width: 68 },
   // 手机：6 个工具平分宽度，不用左右滑着找。
   mainActionShare: { flex: 1, minWidth: 52 },
-  toolPanel: { position: "absolute", top: 0, left: 8, right: 8, height: 60, zIndex: 10, backgroundColor: STUDIO_COLORS.raised, borderRadius: 18, borderWidth: 1, borderColor: STUDIO_COLORS.hairline, elevation: 8, shadowColor: "#000", shadowOpacity: 0.4, shadowRadius: 18, shadowOffset: { width: 0, height: 8 } },
+  toolPanel: { position: "absolute", top: 0, left: 0, right: 0, height: 60, zIndex: 10, backgroundColor: STUDIO_COLORS.raised, borderRadius: 18, borderWidth: 1, borderColor: STUDIO_COLORS.hairline, elevation: 8, shadowColor: "#000", shadowOpacity: 0.4, shadowRadius: 18, shadowOffset: { width: 0, height: 8 } },
   panelClose: { minWidth: 44, minHeight: 44, alignSelf: "center", alignItems: "center", justifyContent: "center" },
+  panelMore: { position: "absolute", top: 0, right: 0, bottom: 0, width: 28, alignItems: "center", justifyContent: "center", backgroundColor: STUDIO_COLORS.raised,
+    borderTopRightRadius: 17, borderBottomRightRadius: 17, borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: STUDIO_COLORS.hairline },
   panelDivider: { width: StyleSheet.hairlineWidth, alignSelf: "stretch", marginVertical: 8, marginHorizontal: 4, backgroundColor: STUDIO_COLORS.hairline },
   panelNote: { color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 18, alignSelf: "center", paddingHorizontal: 8 },
-  action: { minWidth: 65, minHeight: 50, alignItems: "center", justifyContent: "center", gap: 2, paddingHorizontal: 4 },
+  action: { minWidth: 60, minHeight: 50, alignItems: "center", justifyContent: "center", gap: 2, paddingHorizontal: 4 },
   actionIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: WORKSPACE_CONTROL, alignItems: "center", justifyContent: "center" },
   mainIcon: { width: 38, height: 38, borderRadius: 19 },
   actionIconActive: { backgroundColor: STUDIO_COLORS.accentFill },
