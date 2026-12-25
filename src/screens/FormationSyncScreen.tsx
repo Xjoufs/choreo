@@ -5,6 +5,7 @@ import { AppState, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimen
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { DEPTH_RING_COLOR, FormationLegend, FormationMotionStage, FormationTrack, MiniFormationStage } from "../components/FormationMotionStage";
+import { thumbnailZoom } from "../components/stageMarks";
 import VideoPanel from "../components/VideoPanel";
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TOUCH, STUDIO_TYPE } from "../constants/theme";
 import {
@@ -144,6 +145,7 @@ export default function FormationSyncScreen() {
     if (focusId !== null && !cast.some((dancer) => dancer.id === focusId)) setFocusId(null);
   }, [cast, focusId]);
   // 每张卡片下面那行：看全部时写这个队形相对上一个怎么换的；只看一个人时写他怎么走。
+  const cardZoom = useMemo(() => thumbnailZoom(timeline.map((block) => block.dancers)), [timeline]);
   const cardNotes = useMemo(() => timeline.map((block, index) => {
     const previous = index > 0 ? timeline[index - 1].dancers : null;
     return focusId === null
@@ -720,7 +722,7 @@ export default function FormationSyncScreen() {
                 style={({ pressed }) => [styles.card, cardWidth > 0 ? { width: cardWidth } : styles.cardUnmeasured,
                   moment.block?.formationId === block.formationId && (moment.phase === "hold" || moment.phase === "arrived") && styles.cardCurrent, pressed && styles.pressed]}
                 onPress={() => openBlock(block)}>
-                <MiniFormationStage dancers={block.dancers} previous={index > 0 ? timeline[index - 1].dancers : undefined} focusId={focusId} />
+                <MiniFormationStage dancers={block.dancers} previous={index > 0 ? timeline[index - 1].dancers : undefined} focusId={focusId} zoom={cardZoom} />
                 {/* 收尾 F5：名字单独截断，待确认的「?」放在旁边另一段字里，名字再长也看得见（「2-1-2（前后错开）」在手机竖屏 3 列时放不下）。 */}
                 <View style={styles.cardNameRow}>
                   <Text numberOfLines={1} style={[styles.cardName, styles.cardNameText, layout.width >= 700 && styles.cardTextWide, block.needsReview && styles.cardNameReview]}>

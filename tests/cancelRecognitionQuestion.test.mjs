@@ -48,7 +48,7 @@ function openProject({ native, state, analysis } = {}) {
     assert.fail(`never happened: ${what}`);
   };
   /** 眼下开着的「放弃这次识别？」和它的两个按钮。 */
-  const questions = () => h.alerts.filter((alert) => alert[0] === "放弃这次识别？");
+  const questions = () => h.alerts.filter((alert) => alert[0] === "放弃这次识别？" || alert[0] === "现在离开？");
   const answer = async (question, text) => {
     question[2].find((button) => button.text === text).onPress();
     await settle();
@@ -226,6 +226,8 @@ test("点完过几次点名：取消识别、离开时都说会留着；复核�
 
   const leaving = runningPage("checking", { savedNamings: 2 });
   void labelled(leaving.look(), "返回首页").props.onPress();
+  assert.equal(leaving.questions()[0][0], "现在离开？", "not 「放弃」: the text below says the rounds are kept");
+  assert.ok(leaving.questions()[0][2].some((button) => button.text === "离开"));
   assert.equal(leaving.questions()[0][1], "现在离开会中止识别。已经点完的 2 次点名会留着，下次打开可以接着做。");
 
   // 停在点名页：正在点的这一次不留，说出来；这一次还没点就不问，直接走（盲审第七轮 1.4）。

@@ -8,7 +8,7 @@ import DancerMarker from "./DancerMarker";
 import FormationStageBackdrop, { STAGE_FRONT_LINE_FROM_BOTTOM } from "./FormationStageBackdrop";
 import { tx } from "../i18n/tx";
 import { unidentifiedHitAt } from "../cv/viewOptions";
-import { viewerMarkerScale } from "./stageMarks";
+import { thumbnailZoom, viewerMarkerScale, zoomedSpots } from "./stageMarks";
 import { pressPoint } from "../utils/pressPoint";
 
 interface FormationViewerStageProps {
@@ -41,6 +41,7 @@ function estimatedLabelWidth(text: string): number {
 
 export default function FormationViewerStage({ dancers, highlightIds, side = 0, compact = false, onPressUnidentified }: FormationViewerStageProps) {
   const scale = viewerMarkerScale(side);
+  const drawn = compact ? zoomedSpots(dancers, thumbnailZoom([dancers])) : dancers;
   const labels = !compact && (side === 0 || side >= LABEL_MIN_SIDE);
   // 「舞台前方」写在前沿线上，线在字那里断开：以前字贴着底边写，舞台 240–480 点宽时线正好从字中间划过去（盲审第四轮 2.12 / 4.8）。
   const frontText = tx("舞台前方");
@@ -60,7 +61,7 @@ export default function FormationViewerStage({ dancers, highlightIds, side = 0, 
         <FormationStageBackdrop plain={compact} frontGap={frontGap} />
         {/* 人的位置整体往里收一点（0–100 画在 6–94）：站在舞台最边上的人圆点完整可见，不被边框切掉一半。 */}
         <G transform={`translate(${STAGE_INSET} ${STAGE_INSET}) scale(${(100 - 2 * STAGE_INSET) / 100})`}>
-          {dancers.map((dancer) => (
+          {drawn.map((dancer) => (
             // "?"位的 id 只是占位：选中某个编号时不能把"?"一起标出来（否则等于告诉用户"?"是几号）。
             <DancerMarker key={dancer.id} dancer={dancer} isSelected={!dancer.unidentified && (highlightIds?.includes(dancer.id) ?? false)} scale={scale} compact={compact} />
           ))}

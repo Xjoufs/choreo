@@ -27,7 +27,7 @@ import {
 import { DEFAULT_COLOUR_CUES, useAutoFormationAnalysis, type AnalysisStage } from "../hooks/useAutoFormationAnalysis";
 import { DEFAULT_TRACKING_MODE, type TrackingMode } from "../cv/identity";
 import { MAX_EXPECTED_PEOPLE } from "../cv/stableDancerSlots";
-import { useLeaveGuard } from "../hooks/useLeaveGuard";
+import { leaveQuestion, useLeaveGuard } from "../hooks/useLeaveGuard";
 import { useProjectFileActions } from "../hooks/useProjectFileActions";
 import ProjectChangeDialog from "../components/workflow/ProjectChangeDialog";
 import { useVideoPicker } from "../hooks/useVideoPicker";
@@ -133,18 +133,20 @@ export default function GuidedProjectEditor() {
   // 编排谱压在这一页上面时，它的返回键也用这一页的「返回作品库」（见 pendingFormationOpen.ts）。
   const leaveRef = useRef<() => void>(() => {});
   useEffect(() => setWizardLeaveHandler(() => leaveRef.current()), []);
+  const resumable = analysis.savedNamings > 0 && !analysis.anchorNaming?.repair;
   const allowLeave = useLeaveGuard({
     save: projectActions.save,
     busyMessage: leavingLoses ? leaveBusyMessage : null,
+    resumable,
   });
   // 「放弃这次识别？」开着的时候识别照样往下跑，而系统框在 iPhone 上没法从代码里收掉（2026-12 盲审 2.9：
   // 逐帧找人跑完，「几位舞者？」叠在了它上面）。所以它开着时人数卡先不出，答完再出；回答怎么算见 cancelRecognition。
   // 记个数而不是真假：「取消识别」和左上角返回各问一句时，要两句都答完才算没在问。
   const [abandonQuestions, setAbandonQuestions] = useState(0);
-  const askAbandon = async (message: string, confirmText: string) => {
+  const askAbandon = async (message: string, { title = tx("放弃这次识别？"), confirmText }: { title?: string; confirmText: string }) => {
     setAbandonQuestions((open) => open + 1);
     try {
-      return await confirmAsync({ title: tx("放弃这次识别？"), message, cancelText: tx("继续识别"), confirmText, destructive: true });
+      return await confirmAsync({ title, message, cancelText: tx("继续识别"), confirmText, destructive: true });
     } finally {
       setAbandonQuestions((open) => open - 1);
     }
@@ -152,7 +154,7 @@ export default function GuidedProjectEditor() {
   /** 「正在识别」页的「取消识别」：先问一句。 */
   const cancelRecognition = async () => {
     const asked = latestChoreo.current.activeAnalysisRequestId;
-    const abandon = await askAbandon(cancelRecognitionMessage(analysis.stage, waitingForPeople && analysis.hasDetectionCache, scanSurvives, analysis.savedNamings), tx("放弃识别"));
+    const abandon = await askAbandon(cancelRecognitionMessage(analysis.stage, waitingForPeople && analysis.hasDetectionCache, scanSurvives, analysis.savedNamings), { confirmText: tx("放弃识别") });
     // 问的是点下去时的那一次识别。回答时它可能已经出了结果、失败、被打断，或者换成了另一次：那就什么都不做，
     // 出来的结果不丢，也不误伤后来的那一次。它还在（比如逐帧找人跑完、正等着问人数）才放弃。
     if (abandon && latestChoreo.current.activeAnalysisRequestId === asked) analysis.cancel();
@@ -659,7 +661,7 @@ export default function GuidedProjectEditor() {
 
   /** 返回作品库：左上角返回用；编排谱自动打开时它的返回键也走这里。 */
   const leaveToLibrary = async () => {
-    if (leavingLoses && !(await askAbandon(leaveBusyMessage, tx("放弃并离开")))) return;
+    if (leavingLoses && !(await askAbandon(leaveBusyMessage, leaveQuestion(resumable)))) return;
     if (!(await projectActions.confirmProjectChange())) return;
     allowLeave();
     projectActions.cancelPendingImport();

@@ -1133,3 +1133,28 @@ test("only the person being followed gets a next step; watching everyone stays u
   stage().onFocus(1);
   assert.ok(["move", "stay"].includes(stage().nextStep?.kind), JSON.stringify(stage().nextStep));
 });
+
+// 标准队形照真实大小画以后（主人 2026-12-25）：站得挤的作品，小图缩成一团，看不出是什么队形、从哪来。
+test("overview: the small pictures of a tightly packed work are enlarged together, by one factor; the stage keeps the real size", () => {
+  const row = (gap, y = 50) => [0, 1, 2, 3].map((i) => ({ id: i + 1, name: String(i + 1), x: 50 + (i - 1.5) * gap, y }));
+  const formations = [row(8), row(12, 60)].map((dancers, index) => ({ ...formation(index ? "b" : "a", 2 + index * 6, 20), dancers }));
+  const h = harness(project({ choreography: { formations } }));
+  button(h.render(), "一览").props.onPress();
+  const tree = h.render();
+  const minis = all(tree, (node) => node.type === "MiniFormationStage");
+  assert.equal(new Set(minis.map((node) => node.props.zoom)).size, 1, "one factor: which formation is wider can still be read");
+  assert.ok(minis[0].props.zoom > 1.3, String(minis[0].props.zoom));
+  assert.deepEqual(minis[0].props.dancers.map((dancer) => dancer.x), row(8).map((dancer) => dancer.x), "the positions themselves are not touched");
+
+  const { thumbnailZoom, zoomedSpots } = h.load("src/components/stageMarks.ts");
+  assert.equal(thumbnailZoom([row(20), row(24)]), 1, "a work that is spread out stays as it is");
+  assert.equal(thumbnailZoom([]), 1);
+  assert.equal(thumbnailZoom([[{ x: 50, y: 50 }]]), 1);
+  // 只有一个队形里两个人叠着：不因为他们把整个作品撑大。
+  const stacked = [...row(20).slice(0, 3), { x: 20, y: 50.5 }];
+  assert.equal(thumbnailZoom([row(20), stacked, row(20)]), 1);
+  // 再挤也不放到出画：最远的人离正中 40。
+  const crowded = [Array.from({ length: 12 }, (_, i) => ({ x: 50 + (i - 5.5) * 4, y: 50 }))];
+  const farthest = Math.max(...zoomedSpots(crowded[0], thumbnailZoom(crowded)).map((spot) => Math.abs(spot.x - 50)));
+  assert.ok(Math.abs(farthest - 40) < 1e-9, String(farthest));
+});

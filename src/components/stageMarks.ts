@@ -23,3 +23,35 @@ export function viewerMarkerScale(side: number): number {
   if (!(side > 0)) return 1;
   return Math.max(1, Math.min(2.2, MIN_DOT_RADIUS_PT / (side * DOT_RADIUS / 100)));
 }
+
+/** 小图里最近的两个人放大后至少隔这么远（画布单位）：圆点直径 12–13，中间要留出「从哪来」那一小段线。 */
+const THUMBNAIL_SPACING = 17;
+/** 放大后离舞台正中最远到这里：最边上的圆点不出画，也不压住前沿那道线。 */
+const THUMBNAIL_REACH = 40;
+
+/**
+ * 小图要放大几倍。标准队形照真实大小画以后（主人 2026-12-25），本来就站得很挤的作品在小图里缩成一团，
+ * 圆点贴着圆点、看不出是什么队形，也看不出从哪来。这时整个作品的小图用同一个倍数放大：
+ * 队形之间谁宽谁窄照旧，只是都离近了看。站得开的作品是 1，不动。大舞台上不放大，那里看的是真实大小。
+ * 传进来的是要放在一起比的全部队形；用「每个队形最近两人的距离」的中位数，个别叠在一起的人不会把整个作品撑大。
+ */
+export function thumbnailZoom(formations: ReadonlyArray<ReadonlyArray<{ x: number; y: number }>>): number {
+  const gaps: number[] = [];
+  let reach = 0;
+  for (const spots of formations) {
+    let gap = Number.POSITIVE_INFINITY;
+    spots.forEach((a, i) => {
+      reach = Math.max(reach, Math.abs(a.x - 50), Math.abs(a.y - 50));
+      for (const b of spots.slice(i + 1)) gap = Math.min(gap, Math.hypot(a.x - b.x, a.y - b.y));
+    });
+    if (Number.isFinite(gap)) gaps.push(gap);
+  }
+  if (gaps.length === 0 || reach <= 0) return 1;
+  const typical = gaps.sort((a, b) => a - b)[Math.floor(gaps.length / 2)];
+  return Math.max(1, Math.min(THUMBNAIL_SPACING / Math.max(typical, 0.01), THUMBNAIL_REACH / reach));
+}
+
+/** 从舞台正中放大 zoom 倍。 */
+export function zoomedSpots<T extends { x: number; y: number }>(spots: T[], zoom: number): T[] {
+  return zoom === 1 ? spots : spots.map((spot) => ({ ...spot, x: 50 + (spot.x - 50) * zoom, y: 50 + (spot.y - 50) * zoom }));
+}

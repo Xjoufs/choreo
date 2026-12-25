@@ -301,7 +301,8 @@ test("点名点完一次就存进作品；重开接着从下一次点，不重�
   await until(() => again.api().hasDetectionCache, "读回逐帧结果");
   const resumed = again.api().run(again.session.state.videoInfo);
   assert.equal(again.session.alerts.at(-1)[0], "接着上次的点名？");
-  assert.equal(again.session.alerts.at(-1)[1], "上次按 4 位舞者点完了 1 次，编号都留着。");
+  assert.equal(again.session.alerts.at(-1)[1], "上次按 4 位舞者点完了 1 次，编号都留着。重新点名会丢掉它们。");
+  assert.deepEqual(again.session.alerts.at(-1)[2].map((button) => [button.text, button.style]), [["接着上次", undefined], ["重新点名", "destructive"]], "going on comes first; the one that discards is marked");
   press(again.session, "接着上次");
   const page = await until(() => again.api().anchorNaming, "接着点名");
   assert.equal(again.native.detectCalls, 0, "没有重新逐帧找人");

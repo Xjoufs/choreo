@@ -26,6 +26,7 @@ import { pressPoint } from "../utils/pressPoint";
 import { stageGlideMs } from "./stageFollow";
 import { routeLine, routeTarget } from "./stageRoute";
 import { aroundDot, stepLabelSpot } from "./stepLabelSpot";
+import { zoomedSpots } from "./stageMarks";
 
 /** 没认出来、沿用上次位置的人画成半透明（舞台、小图、图例共用）。 */
 const LOST_OPACITY = 0.45;
@@ -310,15 +311,17 @@ export interface MiniMoveMark { id: number; x1: number; y1: number; x2: number; 
 const MINI_TAIL = 9;
 const MINI_FADED = 0.22;
 
-export const MiniFormationStage = memo(function MiniFormationStage({ dancers, previous, focusId = null }: {
+export const MiniFormationStage = memo(function MiniFormationStage({ dancers, previous, focusId = null, zoom = 1 }: {
   dancers: FormationDancer[];
   /** 上一个队形的站位：有它才画「从哪来」。 */
   previous?: FormationDancer[];
   /** 只看这个人：别人调淡。 */
   focusId?: number | null;
+  /** 整个作品的小图统一放大几倍（thumbnailZoom）。 */
+  zoom?: number;
 }) {
-  const shown = useMemo(() => spreadDancers(dancers, MINI_DOT_RADIUS * 2), [dancers]);
-  const marks = useMemo(() => miniMoveMarks(shown, previous, focusId), [shown, previous, focusId]);
+  const shown = useMemo(() => spreadDancers(zoomedSpots(dancers, zoom), MINI_DOT_RADIUS * 2), [dancers, zoom]);
+  const marks = useMemo(() => miniMoveMarks(shown, previous && zoomedSpots(previous, zoom), focusId), [shown, previous, focusId, zoom]);
   const colours = new Map(shown.map((dancer) => [dancer.id, dancerDisplayColor(dancer)]));
   const fade = (id: number) => (focusId !== null && id !== focusId ? MINI_FADED : 1);
   return (

@@ -1215,10 +1215,11 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       const { expectedPeople: people, clicks } = resume;
       const goOn = await new Promise<boolean>((resolve) => Alert.alert(
         tx("接着上次的点名？"),
-        tx("上次按 {0} 位舞者点完了 {1} 次，编号都留着。", people, clicks.length),
+        tx("上次按 {0} 位舞者点完了 {1} 次，编号都留着。重新点名会丢掉它们。", people, clicks.length),
+        // 接着上次是主按钮、排在前面；重新点名会丢东西，写成红的（盲审第七轮复查：以前两个一样，会丢的还排在前面）。
         [
-          { text: tx("重新点名"), onPress: () => resolve(false) },
-          { text: tx("接着上次"), onPress: () => resolve(true) },
+          { text: tx("接着上次"), isPreferred: true, onPress: () => resolve(true) },
+          { text: tx("重新点名"), style: "destructive", onPress: () => resolve(false) },
         ],
       ));
       if (!isCurrent()) return;

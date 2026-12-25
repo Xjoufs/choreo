@@ -128,7 +128,7 @@ export function harness(initialState, overrides = {}) {
       useEditorDispatch: () => editorDispatch,
       useEditorStateRef: () => ({ get current() { return editor; } }),
     },
-    useLeaveGuard: { useLeaveGuard: () => () => {} },
+    useLeaveGuard: { useLeaveGuard: () => () => {}, get leaveQuestion() { return load("src/hooks/useLeaveGuard.ts").leaveQuestion; } },
     useVideoPicker: { useVideoPicker: () => ({ pickVideo: overrides.pickVideo ?? (async () => ({ status: "cancel" })) }) },
     useProjectFileActions: { useProjectFileActions: () => ({ confirmProjectChange: async () => true, cancelPendingImport() {}, cancelPendingProjectChange() {}, ...overrides.projectActions }) },
     useAutoFormationAnalysis: { useAutoFormationAnalysis: () => controllers },
