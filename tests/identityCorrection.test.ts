@@ -445,6 +445,9 @@ test("视频放完以后的队形：「从这里到结尾对调」真的换，�
   for (const index of [3, 4]) {
     assert.equal(spot(outcome.formations[index], 1), spot(third, 2));
     assert.equal(spot(outcome.formations[index], 2), spot(third, 1));
+    // 原来写着「已确认」的，和识别出来的一样退回待确认（盲审第八轮复查）。
+    assert.equal(outcome.formations[index].needsReview, true);
+    assert.equal(describeReviewReason(outcome.formations[index].reviewReasons), "1、2 号的编号改过，队形已经跟着换了，请核对一下。");
   }
   assert.deepEqual(outcome.formations.slice(0, 3), run.formations, "视频里的队形不动");
   assert.equal(outcome.analysis, run);
@@ -470,8 +473,13 @@ test("从视频里换到结尾，片尾的队形跟着换，不标「没有自�
   const after = outcome.formations.find((formation) => formation.formationId === "tail")!;
   assert.deepEqual(after.dancers.map((dancer) => dancer.x), outcome.formations[2].dancers.map((dancer) => dancer.x), "和前一个队形还是同一种站法");
   assert.notDeepEqual(after.dancers.map((dancer) => dancer.x), tail.dancers.map((dancer) => dancer.x));
-  assert.equal(after.needsReview, false);
+  assert.deepEqual(after.reviewReasons, [{ kind: "renumbered", dancerIds: [1, 2], time: 7, updated: true }]);
+  assert.equal(after.needsReview, true);
   assert.equal(outcome.keptManual, 0);
+  // 本来就待确认的：原来的原因留着，不再叠一条。
+  const doubtful = { ...tail, needsReview: true, reviewReasons: [{ kind: "identity" as const, dancerIds: [1] }] };
+  const still = swapKeepingEdits(run, null, { ...current, formations: [...run.formations, doubtful] }, 7, 1, 2)!;
+  assert.deepEqual(still.formations.find((formation) => formation.formationId === "tail")!.reviewReasons, [{ kind: "identity", dancerIds: [2] }]);
   const partly = swapKeepingEdits(run, null, current, 7, 1, 2, undefined, { endTime: run.segments[2].startTime - 0.5 })!;
   assert.equal(partly.formations.find((formation) => formation.formationId === "tail"), tail);
   // 补点名重新认人（不是对调两个人，没法照着换）：片尾的队形标出来请人核对。

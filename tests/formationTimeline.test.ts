@@ -38,6 +38,12 @@ test("a formation without a hold, or moved outside its hold, still stands for a 
     [[12, 25 - MAX_MOVE_SECONDS, true], [25, 25 + MIN_HOLD_SECONDS, true]]);
   const close = buildFormationTimeline([A, { ...B, videoTime: 13 }], undefined);
   assert.deepEqual([close[0].start, close[0].end, close[1].start], [12, 12.5, 13], "short gap: half stands, half moves");
+  // 推算的结束落在十分之一秒上，和别处写的时间一样（盲审第八轮复查：0:54.9 加的队形，时间框里结束是 0:57.45）。
+  const tenths = buildFormationTimeline([{ ...A, videoTime: 54.9 }, { ...B, videoTime: 60 }], undefined);
+  assert.deepEqual([tenths[0].end, tenths[1].start], [57.4, 60]);
+  assert.equal(buildFormationTimeline([{ ...A, videoTime: 47.6 }], undefined, 48.03)[0].end, 48, "not past the end of the video");
+  // 离得太近、取整会塌成一个点时照原样。
+  assert.equal(buildFormationTimeline([A, { ...B, videoTime: 12.1 }], undefined)[0].end.toFixed(3), "12.050");
   // 手工队形后面跟着识别出来的站定段：走位在那一段开始前结束。
   const mixed = buildFormationTimeline([A, B], [holds[1]]);
   assert.deepEqual([mixed[0].start, mixed[0].end, mixed[1].start, mixed[1].estimated], [12, 17, 20, false]);

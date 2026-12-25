@@ -93,6 +93,14 @@ export interface HoldSpan { linkedFormationId: string; startTime: number; endTim
 const SAME_TIME_SECONDS = 0.1;
 /** 一个队形最短这么长（秒）：比这还短就不成一段了。 */
 const MIN_RANGE_SECONDS = 0.1;
+/**
+ * 推算出来的结束时间落在十分之一秒上：识别出来的时刻和页面填进来的都是这么细，除以二会多出一位
+ * （盲审第八轮复查：0:54.9 加的队形，时间框里结束写成 0:57.45）。只往早取，不会伸进下一个队形；会塌成一个点时照原样。
+ */
+function onTenth(end: number, start: number): number {
+  const tenth = Math.floor(end * 10 + 1e-6) / 10;
+  return tenth - start >= MIN_RANGE_SECONDS - 1e-9 ? tenth : end;
+}
 
 /** 人亲手定的起止时间（两个都是数、而且结束晚于开始才算数）。 */
 export function ownRangeOf(formation: Pick<Formation, "startTime" | "endTime">): { start: number; end: number } | null {
@@ -204,14 +212,14 @@ export function buildFormationTimeline(
       // 后面没有队形了：站最短的一段；在视频里面开始的不超过视频末尾（离末尾太近时也至少留出能成一段的长度）。
       const limit = duration != null && duration > 0 && block.start < duration - 1e-6
         ? Math.max(duration, block.start + MIN_RANGE_SECONDS) : Number.POSITIVE_INFINITY;
-      block.end = Math.min(block.start + MIN_HOLD_SECONDS, limit);
+      block.end = onTenth(Math.min(block.start + MIN_HOLD_SECONDS, limit), block.start);
       return;
     }
     const gap = Math.max(0, next.start - block.start);
     const move = Math.min(MAX_MOVE_SECONDS, gap * MANUAL_MOVE_FRACTION);
     // 时刻被改到下一个队形的站定段里面时 gap 是 0：先给最短站定时长，下面「不重叠」那一步在两个代表时刻的中点分开，
     // 不让它塌成 0 秒（盲审第五轮 3.2：队形 2 改到 0:14，显示成「0:14–0:14」）。
-    block.end = block.detached ? block.start + (gap > 0 ? Math.min(MIN_HOLD_SECONDS, gap) : MIN_HOLD_SECONDS) : block.start + gap - move;
+    block.end = onTenth(block.start + (!block.detached ? gap - move : gap > 0 ? Math.min(MIN_HOLD_SECONDS, gap) : MIN_HOLD_SECONDS), block.start);
   });
   // 相邻两段不重叠：有重叠时在两个代表时刻的中点分开。
   for (let i = 1; i < blocks.length; i += 1) {
