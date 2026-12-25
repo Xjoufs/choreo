@@ -277,6 +277,10 @@ export interface AutoFormationAnalysisController {
   engineLabel: string;
   run: (videoInfo: VideoInfo, presetPeople?: number, options?: AnalysisRunOptions) => Promise<void>;
   apply: () => void;
+  /** 「换成新的」时换下来、还留着的那一份有几个队形；0 = 没有。 */
+  replacedCount: number;
+  /** 把现在的和换下来的那一份互换。 */
+  bringBackReplaced: () => void;
   retry: () => Promise<void>;
   cancel: () => void;
 }
@@ -1235,7 +1239,8 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     }
 
     // 新识别的结果不和现在的队形合并（主人 2026-12-25，盲审第六轮 2.2）：整份换掉。所以问的时候说清楚换掉几个、
-    // 里面有几个是人自己排的或改过的；换完当场给一条撤销的路（检查页没有撤销按钮）。
+    // 里面有几个是人自己排的或改过的。换下来的那一份一直留着（replacedWork），不用在看到新的之前决定要不要换回来
+    //（盲审第七轮 3.3 / 4.8：以前撤销只在换完那个弹窗里有，弹窗正好盖住新队形，点了「好」就再也没有了）。
     const byHand = current.filter((formation) => !formation.isAIGenerated).length;
     const edited = current.filter((formation) => formation.isAIGenerated && formation.isManuallyEdited).length;
     const mine = byHand > 0 && edited > 0 ? tx("其中有你自己排的 {0} 个、改过的 {1} 个。", byHand, edited)
@@ -1243,7 +1248,8 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       : edited > 0 ? tx("其中有你改过的 {0} 个。", edited) : "";
     Alert.alert(
       tx("替换现有队形？"),
-      tx("现在的 {0} 个队形会全部换成新识别的 {1} 个。", current.length, analysis.formations.length) + mine + tx("换完可以马上撤销。"),
+      tx("现在的 {0} 个队形会全部换成新识别的 {1} 个。", current.length, analysis.formations.length) + mine +
+        tx("换下来的会留着，随时能换回来。") + (choreo.replacedWork ? tx("只留最近一份：上次换下来的 {0} 个就不留了。", choreo.replacedWork.formations.length) : ""),
       [
         { text: tx("保留现在的"), style: "cancel", onPress: () => {
           if (isCurrent()) dispatch({ type: "SET_REVIEW_SOURCE", payload: "current" });
@@ -1251,18 +1257,28 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         { text: tx("换成新的"), style: "destructive", onPress: () => {
           const depth = latestState.current.formationEditHistoryPast.length;
           if (!replace()) return;
-          // 撤销只在换完以后没有别的改动时管用：这时退一步正好回到换之前（原来的队形在，新识别的那份也还等在一边）。
+          // 当场点「换回原来的」是撤销这一步：新识别的那份也回到一边等着，和换之前一模一样。之后再换回来走 bringBackReplaced。
           Alert.alert(
             tx("已换成新识别的 {0} 个队形", analysis.formations.length),
-            tx("原来的 {0} 个队形换掉了。换错了可以马上撤销。", current.length),
-            [{ text: tx("好"), style: "cancel" }, { text: tx("撤销"), onPress: () => {
-              if (latestState.current.formationEditHistoryPast.length === depth + 1) dispatch({ type: "UNDO_FORMATION_EDIT" });
+            tx("先看看新的。原来的 {0} 个队形留着，点右上角「···」随时能换回来。", current.length),
+            [{ text: tx("好"), style: "cancel" }, { text: tx("换回原来的"), onPress: () => {
+              dispatch({ type: latestState.current.formationEditHistoryPast.length === depth + 1 ? "UNDO_FORMATION_EDIT" : "SWAP_REPLACED_WORK" });
             } }],
           );
         } },
       ],
     );
-  }, [choreo.analysisPreview, choreo.sourceRevision, choreo.choreography.formations, dispatch]);
+  }, [choreo.analysisPreview, choreo.sourceRevision, choreo.choreography.formations, choreo.replacedWork, dispatch]);
+
+  const replacedCount = choreo.replacedWork?.formations.length ?? 0;
+  /** 和换下来的那一份互换：什么都不丢，刚才的那一份换到一边，再点一次又换回去。 */
+  const bringBackReplaced = useCallback(() => {
+    const { replacedWork, choreography } = latestState.current;
+    if (!replacedWork) return;
+    dispatch({ type: "SWAP_REPLACED_WORK" });
+    Alert.alert(tx("已换回之前的 {0} 个队形", replacedWork.formations.length),
+      tx("刚才的 {0} 个队形也留着，点右上角「···」能再换回去。", choreography.formations.length));
+  }, [dispatch]);
 
   const retry = useCallback(async () => {
     const videoInfo = choreo.videoInfo;
@@ -1667,7 +1683,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   const mirrorSuggestion = useMemo(()=> rawMirrorData && roster ? suggestMirrorSide(rawMirrorData,roster) : null,[rawMirrorData,roster]);
   const mirrorTypicalCount = useMemo(()=> rawMirrorData && mirrorExclusion ? computeTypicalDetectedCount(filterMirrorDetections(rawMirrorData,mirrorExclusion)) : null,[rawMirrorData,mirrorExclusion]);
   runRef.current = runInternal;
-  return { mirrorSuggestion, mirrorTypicalCount, mirrorExclusion, setMirrorExclusion, maxNamings:maxNamingsFor(roster), status, error, engineLabel, run, apply, retry, cancel,
+  return { mirrorSuggestion, mirrorTypicalCount, mirrorExclusion, setMirrorExclusion, maxNamings:maxNamingsFor(roster), status, error, engineLabel, run, apply, replacedCount, bringBackReplaced, retry, cancel,
     placeNaming, undoNaming, confirmNamings, finishNamingsEarly, addNamingAt, repairing: busyText !== null, busyText,
     canAddNaming: (() => {
       const source = choreo.reviewSource === "preview" ? choreo.analysisPreview : choreo.autoAnalysis;

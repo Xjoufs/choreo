@@ -143,8 +143,8 @@ test("重新识别不动项目里已有的东西：确认过的队形、手改�
 });
 
 // 主人 2026-12-25（盲审第六轮 2.2）：新识别的结果不和现在的队形合并，整份换掉；所以问的时候说清楚换掉几个、
-// 里面有几个是人自己排的或改过的，换完能撤销。以前只有一句「会替换当前项目中的队形」，换完没有退路。
-test("换成新的：问的时候说清换掉几个、其中自己排的和改过的各几个；换完当场能撤销回原样", async () => {
+// 里面有几个是人自己排的或改过的，换完能换回来。以前只有一句「会替换当前项目中的队形」，换完没有退路。
+test("换成新的：问的时候说清换掉几个、其中自己排的和改过的各几个；换完当场能换回原样", async () => {
   const page = openProject({ native: fakeDetectionNative() });
   const first = await recogniseOnce(page, (state) => state.choreography.formations.length > 0);
   // 改一个识别出来的队形，再自己排一个。
@@ -160,7 +160,7 @@ test("换成新的：问的时候说清换掉几个、其中自己排的和改�
   page.look().review.props.onApplyAnalysis();
   const ask = page.h.alerts.at(-1);
   assert.equal(ask[0], "替换现有队形？");
-  assert.equal(ask[1], `现在的 ${total} 个队形会全部换成新识别的 ${fresh.formations.length} 个。其中有你自己排的 1 个、改过的 1 个。换完可以马上撤销。`);
+  assert.equal(ask[1], `现在的 ${total} 个队形会全部换成新识别的 ${fresh.formations.length} 个。其中有你自己排的 1 个、改过的 1 个。换下来的会留着，随时能换回来。`);
   ask[2].find((button) => button.text === "换成新的").onPress();
   assert.deepEqual(page.h.state.choreography.formations.map((formation) => formation.formationId),
     fresh.formations.map((formation) => formation.formationId), "整份换成新识别的，不合并");
@@ -169,24 +169,44 @@ test("换成新的：问的时候说清换掉几个、其中自己排的和改�
 
   const done = page.h.alerts.at(-1);
   assert.equal(done[0], `已换成新识别的 ${fresh.formations.length} 个队形`);
-  assert.equal(done[1], `原来的 ${total} 个队形换掉了。换错了可以马上撤销。`);
+  assert.equal(done[1], `先看看新的。原来的 ${total} 个队形留着，点右上角「···」随时能换回来。`);
   // 弹窗是在页面重新画过以后才被点到的。
   page.look();
-  done[2].find((button) => button.text === "撤销").onPress();
+  done[2].find((button) => button.text === "换回原来的").onPress();
   assert.deepEqual(kept(page.h.state), before, "原来的队形（自己排的、改过的）、过渡和上一次的识别结果都回来了");
   assert.equal(page.h.state.analysisPreview, fresh, "新识别的那一份还等在一边，可以再看再定");
   assert.equal(page.h.state.reviewSource, "preview");
 
-  // 换完又做了别的改动：那条撤销不再动手（否则退掉的是后来那一步）。
+  assert.equal(page.h.state.replacedWork ?? null, null, "撤销回去了就没有换下来的那一份");
+});
+
+// 盲审第七轮 3.3 / 4.8：撤销只在换完那个弹窗里有，弹窗正好盖住新队形；点了「好」去看新的，自己排的 5 个就再也找不回来。
+test("换成新的、点「好」看过、改过以后，照样能从「···」换回原来的；换回去的时候新的那一份（连同改过的）也留着", async () => {
+  const page = openProject({ native: fakeDetectionNative() });
+  const first = await recogniseOnce(page, (state) => state.choreography.formations.length > 0);
+  page.h.dispatch({ type: "ADD_FORMATION", payload: { formationId: "mine", name: "我排的", videoTime: 44,
+    dancers: first.choreography.formations[0].dancers.map((dancer) => ({ ...dancer })), isAIGenerated: false, isManuallyEdited: true } });
+  const before = kept(page.h.state);
+  const menu = () => page.look().tree && find(page.look().tree, (node) => node.type === "ProjectOverflowMenu").props;
+  assert.equal(menu().replacedCount, 0, "还没换过，菜单里没有这一项");
+  const fresh = (await recogniseOnce(page, (state) => state.analysisPreview !== null)).analysisPreview;
   page.look().review.props.onApplyAnalysis();
   page.h.alerts.at(-1)[2].find((button) => button.text === "换成新的").onPress();
-  const late = page.h.alerts.at(-1);
-  const renamed = page.h.state.choreography.formations[0];
-  page.h.dispatch({ type: "RENAME_FORMATION", payload: { formationId: renamed.formationId, name: "开场" } });
-  page.look();
-  const after = kept(page.h.state);
-  late[2].find((button) => button.text === "撤销").onPress();
-  assert.deepEqual(kept(page.h.state), after);
+  // 点「好」（什么都不做），接着改一个新的队形。
+  page.h.dispatch({ type: "RENAME_FORMATION", payload: { formationId: fresh.formations[0].formationId, name: "开场" } });
+  const edited = kept(page.h.state);
+  assert.equal(menu().replacedCount, before.formations.length);
+  menu().onBringBackReplaced();
+  assert.deepEqual([kept(page.h.state).formations, kept(page.h.state).transitions], [before.formations, before.transitions], "自己排的、改过的都回来了");
+  assert.match(page.h.alerts.at(-1)[0], new RegExp(`已换回之前的 ${before.formations.length} 个队形`));
+  assert.equal(menu().replacedCount, edited.formations.length);
+  menu().onBringBackReplaced();
+  assert.deepEqual(kept(page.h.state).formations, edited.formations, "再换回去：新的那一份连同改过的名字都在");
+
+  // 上次换下来的还留着时又换一次：只留最近一份，问的时候说清楚。
+  await recogniseOnce(page, (state) => state.analysisPreview !== null);
+  page.look().review.props.onApplyAnalysis();
+  assert.match(page.h.alerts.at(-1)[1], new RegExp(`随时能换回来。只留最近一份：上次换下来的 ${before.formations.length} 个就不留了。$`));
 });
 
 // 没有人自己排的、改过的队形时，不多说那半句。
@@ -196,7 +216,7 @@ test("换成新的：现在的队形都是识别出来、没动过的，只说�
   const fresh = (await recogniseOnce(page, (state) => state.analysisPreview !== null)).analysisPreview;
   page.look().review.props.onApplyAnalysis();
   assert.equal(page.h.alerts.at(-1)[1],
-    `现在的 ${first.choreography.formations.length} 个队形会全部换成新识别的 ${fresh.formations.length} 个。换完可以马上撤销。`);
+    `现在的 ${first.choreography.formations.length} 个队形会全部换成新识别的 ${fresh.formations.length} 个。换下来的会留着，随时能换回来。`);
 });
 
 test("上一次还没换上的新识别结果，下一次识别出结果时会被替换，在它上面确认过的找不回来", async () => {

@@ -3,7 +3,7 @@ import type {
   AutoFormationAnalysisRun,
   FormationTransition,
 } from "../types/nativePose";
-import type { ReviewSource } from "../types/project";
+import type { ReplacedWork, ReviewSource } from "../types/project";
 
 export interface FormationEditSnapshot {
   previewOnly?: boolean;
@@ -13,6 +13,7 @@ export interface FormationEditSnapshot {
   analysisPreview?: AutoFormationAnalysisRun | null;
   reviewSource?: ReviewSource;
   formationTransitions: FormationTransition[];
+  replacedWork?: ReplacedWork | null;
 }
 
 export interface FormationEditStateSlice {
@@ -24,6 +25,7 @@ export interface FormationEditStateSlice {
   analysisPreview?: AutoFormationAnalysisRun | null;
   reviewSource?: ReviewSource;
   formationTransitions: FormationTransition[];
+  replacedWork?: ReplacedWork | null;
 }
 
 export function takeFormationEditSnapshot(
@@ -36,6 +38,7 @@ export function takeFormationEditSnapshot(
     analysisPreview: state.analysisPreview,
     reviewSource: state.reviewSource,
     formationTransitions: state.formationTransitions,
+    replacedWork: state.replacedWork,
   };
 }
 
@@ -91,5 +94,6 @@ export function applyFormationEditSnapshot<T extends FormationEditStateSlice>(
     analysisPreview: snapshot.analysisPreview ?? null,
     reviewSource: snapshot.reviewSource ?? "current",
     formationTransitions: snapshot.formationTransitions,
+    replacedWork: snapshot.replacedWork ?? null,
   };
 }

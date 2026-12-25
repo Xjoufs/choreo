@@ -12,6 +12,16 @@ export type ReviewSource = "current" | "preview";
  * 内存里的项目草稿：会写进项目文件的那部分内容。
  * ChoreographyState 在它上面加版本号、选中、撤销历史等只在内存里的东西。
  */
+/**
+ * 「换成新的」时被换下来的那一份（主人 2026-12-25：换完能撤销；盲审第七轮 3.3 / 4.8：点「好」以后就再也找不回来）。
+ * 只留最近换下来的一份，随时能和现在的互换；自己排的作品没有识别结果，autoAnalysis 是 null。
+ */
+export interface ReplacedWork {
+  formations: Formation[];
+  autoAnalysis: AutoFormationAnalysisRun | null;
+  formationTransitions: FormationTransition[];
+}
+
 export interface ProjectDraft {
   projectId: string;
   projectCreatedAt: string;
@@ -28,6 +38,7 @@ export interface ProjectDraft {
   reviewSource: ReviewSource;
   /** Transition intervals between adjacent generated formations. */
   formationTransitions: FormationTransition[];
+  replacedWork?: ReplacedWork | null;
 }
 
 /** 从项目文件（或新建模板）换进内存的一份内容：RESTORE_PROJECT_DATA 的 payload。 */
@@ -48,6 +59,7 @@ export interface ProjectRestoreData {
   formations: Formation[];
   autoAnalysis?: AutoFormationAnalysisRun | null;
   formationTransitions?: FormationTransition[];
+  replacedWork?: ReplacedWork | null;
   selectedFormationId: string | null;
 }
 
@@ -82,6 +94,8 @@ export interface DanceProjectFile {
   reviewSource?: ReviewSource;
   /** Transition intervals between adjacent generated formations. */
   formationTransitions?: FormationTransition[];
+  /** 「换成新的」换下来的那一份（2026-12-25 起；没换过、旧文件、分享出去的副本没有）。 */
+  replacedWork?: ReplacedWork | null;
 }
 
 export interface ProjectMeta {

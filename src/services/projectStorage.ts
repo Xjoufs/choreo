@@ -9,7 +9,7 @@ import type { EditorState } from "../types";
 import type { Formation } from "../types/formation";
 import { getProjectDancerCount } from "../utils/formationLayout";
 import { normalizeNativePoseAnalysisResponse, normalizeReviewReasons, normalizeStoredCorrections, normalizeStoredMergeEvents } from "./storedAnalysisNormalization";
-import type { AutoFormationAnalysisRun, NativePoseEngine, NativePoseFrameDetection } from "../types/nativePose";
+import type { AutoFormationAnalysisRun, FormationTransition, NativePoseEngine, NativePoseFrameDetection } from "../types/nativePose";
 import { isSafeProjectVideoMediaPath } from "./projectVideoReference";
 
 async function runOrphanVideoCleanup(referencedMediaPaths: Iterable<string>): Promise<string[]> {
@@ -121,7 +121,8 @@ function buildIndexEntryFromFile(
     summary: {
       formation,
       hasFormations: current.length > 0,
-      hasPreview: preview.length > 0,
+      // 「有新识别结果」只在人还没看过、没决定时提：选了「保留现在的」、停在现在的那一份上，就不再催（盲审第七轮 3.4）。
+      hasPreview: preview.length > 0 && (current.length === 0 || file.reviewSource !== "current"),
       unreadable: false,
     },
   };
@@ -495,6 +496,11 @@ function buildProjectFile(
     analysisPreview: serializeAutoAnalysis(analysisPreview, options.portable === true, writeFrames),
     reviewSource: state.reviewSource === "current" || !analysisPreview ? "current" : "preview",
     formationTransitions: formationTransitions ?? [],
+    // 换下来的那一份只在自己手机上留着，发给别人的副本只有现在的作品。
+    ...(state.replacedWork && !options.portable ? { replacedWork: {
+      ...state.replacedWork,
+      autoAnalysis: serializeAutoAnalysis(state.replacedWork.autoAnalysis, false, writeFrames),
+    } } : {}),
     editor: {
       ...LEGACY_EDITOR_FIELDS,
       currentTime: editor.currentTime,
@@ -562,7 +568,7 @@ export function serializeProjectRecord(
 ): ProjectRecord {
   const { json, outlineJson, slots } = serializeProjectFile(state, editor, options);
   const outline = JSON.parse(outlineJson) as DanceProjectFile;
-  for (const analysis of [outline.autoAnalysis, outline.analysisPreview]) {
+  for (const analysis of [outline.autoAnalysis, outline.analysisPreview, outline.replacedWork?.autoAnalysis]) {
     if (analysis && slots.includes(analysis.frames as unknown as string)) analysis.frames = [];
   }
   return { json, outline };
@@ -670,6 +676,30 @@ function redactNativeDiagnosticsUri(inputUri: string): string {
 
 /* ─── Deserialization ───────────────────────────────────── */
 
+/** 存着的队形读进来：名字一定是字符串，站位都在舞台里；不是列表就是没有。 */
+function storedFormations(stored: unknown): Formation[] {
+  return Array.isArray(stored) ? (stored as Formation[]).map((formation) => normalizeReviewable(withTemplateFields({
+    ...formation,
+    name: typeof formation.name === "string" ? formation.name : "队形 (已修复)",
+    dancers: keepDancersOnStage(formation.dancers),
+  }))) : [];
+}
+
+/** 存着的过渡读进来：缺编号、缺起止时间的丢掉。 */
+function storedTransitions(stored: unknown): FormationTransition[] {
+  return Array.isArray(stored) ? (stored as FormationTransition[]).filter(
+    (transition) =>
+      transition &&
+      typeof transition.transitionId === "string" &&
+      typeof transition.fromFormationId === "string" &&
+      typeof transition.toFormationId === "string" &&
+      typeof transition.startTime === "number" &&
+      typeof transition.endTime === "number" &&
+      Number.isFinite(transition.startTime) &&
+      Number.isFinite(transition.endTime),
+  ) : [];
+}
+
 export function importProjectJSON(
   json: string,
 ): DanceProjectFile | null {
@@ -689,15 +719,7 @@ export function importProjectJSON(
       currentTime: importedEditor.currentTime ?? 0,
       playbackSpeed: importedEditor.playbackSpeed ?? 1,
     };
-    if (Array.isArray(parsed.formations)) {
-      parsed.formations = parsed.formations.map((formation) => normalizeReviewable(withTemplateFields({
-        ...formation,
-        name: typeof formation.name === "string" ? formation.name : "队形 (已修复)",
-        dancers: keepDancersOnStage(formation.dancers),
-      })));
-    } else {
-      parsed.formations = [];
-    }
+    parsed.formations = storedFormations(parsed.formations);
     // 旧文件里的时间条标记（formationMarkers）早就没有界面了，读进来直接丢掉。
     delete (parsed as { formationMarkers?: unknown }).formationMarkers;
     const autoAnalysis = parsed.autoAnalysis && typeof parsed.autoAnalysis === "object"
@@ -711,24 +733,22 @@ export function importProjectJSON(
       ? { ...analysisPreview, applicationStatus: "preview" }
       : null;
     parsed.reviewSource = parsed.reviewSource === "current" || !analysisPreview ? "current" : "preview";
-    if (!Array.isArray(parsed.formationTransitions)) {
-      parsed.formationTransitions = [];
-    }
-    parsed.formationTransitions = parsed.formationTransitions.filter(
-      (transition) =>
-        transition &&
-        typeof transition.transitionId === "string" &&
-        typeof transition.fromFormationId === "string" &&
-        typeof transition.toFormationId === "string" &&
-        typeof transition.startTime === "number" &&
-        typeof transition.endTime === "number" &&
-        Number.isFinite(transition.startTime) &&
-        Number.isFinite(transition.endTime),
-    );
+    parsed.formationTransitions = storedTransitions(parsed.formationTransitions);
     const ids = anonymousIdRegistry();
     parsed.formations = ids.formations(parsed.formations);
     if (parsed.autoAnalysis) parsed.autoAnalysis = ids.analysis(parsed.autoAnalysis);
     if (parsed.analysisPreview) parsed.analysisPreview = ids.analysis(parsed.analysisPreview);
+    const replaced = parsed.replacedWork;
+    const replacedFormations = replaced && typeof replaced === "object" ? storedFormations(replaced.formations) : [];
+    if (replaced && replacedFormations.length > 0) {
+      const own = anonymousIdRegistry();
+      const analysis = replaced.autoAnalysis && typeof replaced.autoAnalysis === "object" ? normalizePersistedAutoAnalysis(replaced.autoAnalysis) : null;
+      parsed.replacedWork = {
+        formations: own.formations(replacedFormations),
+        autoAnalysis: analysis && own.analysis(analysis),
+        formationTransitions: storedTransitions(replaced.formationTransitions),
+      };
+    } else delete parsed.replacedWork;
     return parsed;
   } catch {
     return null;

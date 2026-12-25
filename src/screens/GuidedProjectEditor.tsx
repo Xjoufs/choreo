@@ -579,7 +579,7 @@ export default function GuidedProjectEditor() {
             autoFocus selectTextOnFocus returnKeyType="done" placeholder={tx("作品名称")} placeholderTextColor={STUDIO_COLORS.muted}
             onChangeText={setTitleDraft} onSubmitEditing={saveTitle} onBlur={saveTitle} />
         )}
-        <ProjectOverflowMenu actions={projectActions} />
+        <ProjectOverflowMenu actions={projectActions} replacedCount={analysis.replacedCount} onBringBackReplaced={analysis.bringBackReplaced} />
       </View>
 
       {projectActions.saveStatus === "error" && Platform.OS !== "web" ? (
