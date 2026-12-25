@@ -14,7 +14,7 @@ export type TransitionSummary =
   | { kind: "rows-swapped" } // 前后排整体对调
   | { kind: "to-row"; row: "front" | "back"; ids: number[] } // 这些人换到了前排 / 后排（只有一个方向有人换时）
   | { kind: "swap"; a: number; b: number } // 正好两个人互换位置，其余人不动
-  | { kind: "side"; id: number; side: "left" | "right" } // 只有一个人动，且只是左右动
+  | { kind: "side"; id: number; side: "left" | "right" } // 只有一个人动，只是左右动，而且真的到了舞台那一侧
   | { kind: "sides"; ids: number[] } // 多人只在左右方向换位
   | { kind: "shift"; direction: "left" | "right" | "front" | "back" } // 全员整体平移、相对位置不变
   | { kind: "adjust"; ids: number[] } // 以上都不适用，动的人不超过一半：只是这几个人挪了位置
@@ -24,9 +24,13 @@ export type DancerMove =
   | { kind: "unconfirmed" }
   | { kind: "absent" } // 两个队形里都没有这个人（或没有上一个队形）
   | { kind: "exit" } // 上一个队形里有、这个队形里没有：下场了
+  | { kind: "gone" } // 更早的队形里有过，这时已经不在台上了
   | { kind: "enter"; to: { row: StageRow; side: StageSide } } // prev 里没有（或 prev 为 null）
   | { kind: "still"; at: { row: StageRow; side: StageSide } }
-  | { kind: "move"; from: { row: StageRow; side: StageSide }; to: { row: StageRow; side: StageSide } };
+  /** toward：起点和终点叫法一样、路却不短时，往哪边走。 */
+  | { kind: "move"; from: StagePosition; to: StagePosition; toward?: MoveDirection };
+
+type MoveDirection = "left" | "right" | "front" | "back";
 
 export interface StagePosition {
   row: StageRow;
@@ -35,9 +39,10 @@ export interface StagePosition {
 
 const MOVE_THRESHOLD = 5;
 const SHIFT_DEVIATION_LIMIT = 3;
-const SINGLE_ROW_LEFT_BOUND = 40;
-const SINGLE_ROW_RIGHT_BOUND = 60;
-const TRISECTION_EPS = 1e-9;
+/** 起点终点叫法一样时，走了这么远以上就不是「小幅调整」了（舞台坐标，约舞台宽的八分之一）。 */
+const FAR_MOVE = 12;
+/** 离舞台中线这么近以内算「中」，再往外就是左 / 右。 */
+const CENTER_HALF_WIDTH = 5;
 
 interface FormationLayout {
   rowCount: number;
@@ -51,17 +56,12 @@ function classifyRow(rowIndex: number, rowCount: number): StageRow {
   return "middle";
 }
 
-function classifySide(x: number, minX: number, maxX: number, rowLength: number): StageSide {
-  const span = maxX - minX;
-  if (rowLength <= 1 || span < 1e-6) {
-    if (x < SINGLE_ROW_LEFT_BOUND) return "left";
-    if (x > SINGLE_ROW_RIGHT_BOUND) return "right";
-    return "center";
-  }
-  const t = (x - minX) / span;
-  if (t < 1 / 3 - TRISECTION_EPS) return "left";
-  if (t > 2 / 3 + TRISECTION_EPS) return "right";
-  return "center";
+/**
+ * 左、中、右说的是舞台：站在中线左边就是左。原来按「这一排里的左三分之一」算，整排偏在一边时说的和图上相反
+ * （盲审第八轮 4.3：人站在中线左侧，写着「前排右」）。
+ */
+function classifySide(x: number): StageSide {
+  return x < 50 - CENTER_HALF_WIDTH ? "left" : x > 50 + CENTER_HALF_WIDTH ? "right" : "center";
 }
 
 function analyzeFormationLayout(dancers: ReadonlyArray<FormationDancer>): FormationLayout {
@@ -71,18 +71,10 @@ function analyzeFormationLayout(dancers: ReadonlyArray<FormationDancer>): Format
 
   rows.forEach((indices, rowIndex) => {
     const row = classifyRow(rowIndex, rowCount);
-    let minX = Infinity;
-    let maxX = -Infinity;
-    for (const idx of indices) {
-      const x = dancers[idx].x;
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-    }
     for (const idx of indices) {
       const dancer = dancers[idx];
       if (dancer.unidentified) continue;
-      const side = classifySide(dancer.x, minX, maxX, indices.length);
-      byId.set(dancer.id, { dancer, pos: { row, side } });
+      byId.set(dancer.id, { dancer, pos: { row, side: classifySide(dancer.x) } });
     }
   });
 
@@ -222,11 +214,12 @@ export function summarizeTransition(
     return { kind: "to-row", row: "back", ids: toBackIds };
   }
 
-  // 4. side：只有一个人动，且只是左右动。
+  // 4. side：只有一个人动，且只是左右动。到了左边 / 右边才这么说；往左挪了几步还在右边的，落到下面的「挪了位置」。
   if (moved.length === 1) {
     const only = moved[0];
-    if (only.prevPos.row === only.nextPos.row && isHorizontalOnly(only.dx, only.dy)) {
-      return { kind: "side", id: only.id, side: only.dx < 0 ? "left" : "right" };
+    const side = only.dx < 0 ? "left" : "right";
+    if (only.prevPos.row === only.nextPos.row && only.nextPos.side === side && isHorizontalOnly(only.dx, only.dy)) {
+      return { kind: "side", id: only.id, side };
     }
   }
 
@@ -255,17 +248,32 @@ export function summarizeTransition(
   return { kind: "big" };
 }
 
-/** 单个舞者在两个队形之间的移动摘要。 */
+const ROW_RANK: Record<StageRow, number> = { back: 0, middle: 1, front: 2 };
+
+/**
+ * 前后排是相对叫法：别人挪了、队形从一排变成两排，都会让一个往后退的人「到了前排」（盲审第八轮 4.4）。
+ * 排的叫法变了、他自己却没有往那个方向走，就不提排，只说左右。
+ */
+function rowsAgree(from: StagePosition, to: StagePosition, dy: number): boolean {
+  const change = ROW_RANK[to.row] - ROW_RANK[from.row];
+  return change === 0 || (change > 0 ? dy >= MOVE_THRESHOLD : dy <= -MOVE_THRESHOLD);
+}
+
+/**
+ * 单个舞者在两个队形之间的移动摘要。
+ * appearedBefore：更早的队形里有没有他（两个队形里都没有他时，用来分「还没上场」和「已经下场」）。
+ */
 export function summarizeDancerMove(
   prev: ReadonlyArray<FormationDancer> | null,
   next: ReadonlyArray<FormationDancer>,
   id: number,
+  appearedBefore = false,
 ): DancerMove {
   const nextLayout = analyzeFormationLayout(next);
   const nextEntry = nextLayout.byId.get(id);
   if (!nextEntry && next.some(d => d.unidentified)) return { kind: "unconfirmed" };
   if (!nextEntry) return prev?.some(d => !d.unidentified && d.id === id)
-    ? { kind: "exit" } : { kind: "absent" };
+    ? { kind: "exit" } : { kind: appearedBefore ? "gone" : "absent" };
 
   if (prev === null) {
     return { kind: "enter", to: nextEntry.pos };
@@ -278,15 +286,23 @@ export function summarizeDancerMove(
     return { kind: "enter", to: nextEntry.pos };
   }
 
-  const dist = Math.hypot(
-    nextEntry.dancer.x - prevEntry.dancer.x,
-    nextEntry.dancer.y - prevEntry.dancer.y,
-  );
+  const dx = nextEntry.dancer.x - prevEntry.dancer.x;
+  const dy = nextEntry.dancer.y - prevEntry.dancer.y;
+  const dist = Math.hypot(dx, dy);
   if (dist < MOVE_THRESHOLD) {
     return { kind: "still", at: nextEntry.pos };
   }
 
-  return { kind: "move", from: prevEntry.pos, to: nextEntry.pos };
+  const agree = rowsAgree(prevEntry.pos, nextEntry.pos, dy);
+  const to: StagePosition = agree ? nextEntry.pos : { row: "middle", side: nextEntry.pos.side };
+  // 左右几乎没动、只是跨过了「中」和「左」的分界：也不说成左右走。
+  const from: StagePosition = {
+    row: agree ? prevEntry.pos.row : "middle",
+    side: Math.abs(dx) >= MOVE_THRESHOLD ? prevEntry.pos.side : nextEntry.pos.side,
+  };
+  if (from.row !== to.row || from.side !== to.side || dist < FAR_MOVE) return { kind: "move", from, to };
+  const toward: MoveDirection = Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? "left" : "right") : dy > 0 ? "front" : "back";
+  return { kind: "move", from, to, toward };
 }
 
 /** 两个队形之间谁上场、谁下场（按编号升序）。没有上一个队形时都是空的：开场不算上场。 */

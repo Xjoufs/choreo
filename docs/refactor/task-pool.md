@@ -73,6 +73,8 @@
 - 时间线和路线里重复的规则（timeline-move-duplication、timeline-trajectory-shared-rules）。
 - 舞台坐标的取整、限幅、单应矩阵准备（stage-coordinate-primitives）。
 - 盲审第六轮 1.10：一览里同一段换位的说明跟着「原始站位」开关变（关着写「大换位」，开着写「1、6 号换到后排」）。说明是按当时显示的那一套站位算的，整理成标准队形前后站位不同，话就不同。哪一套算数取决于主线对「整理到什么程度」的结论（任务池一里那条），现在不动。
+- 盲审第八轮 3.13：站在后排的人被说成「这一刻在画面里明显变矮」。这句来自待确认原因 `posture`，是切队形时算的（`holdSegmentation.ts`、`autoFormationAnalysis.ts`），离镜头远和蹲下在画面里都是变矮；要分开得先按前后位置折算身高，会改变哪些队形要确认。
+- 盲审第八轮 3.8：五个人的圆形，尖角朝后台。换摆法用的圆和识别用的是同一个模板；只在编辑时画成尖角朝前的话，画出来的站位识别不认（认成 1-2-2 或自由队形），名字就不叫「圆形」了。要改得给识别加一个模板，由主线定。
 - `runCorrections` 内部重复的规则（run-corrections-internal-rules）；`mergeSimilarNeighbours` 里没人读的选项（merge-options-dead）；为测试留着的旧代码（dead-legacy-removal 剩下的部分）。
 
 ## 四、归界面那条线

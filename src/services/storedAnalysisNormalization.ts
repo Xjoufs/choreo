@@ -330,6 +330,8 @@ export function normalizeReviewReasons(value: unknown): FormationReviewReason[] 
     unidentifiedCount?: number;
     /** 仅 renumbered：最早的改号时刻。 */
     time?: number;
+    /** 仅 renumbered：合并进来的每一条都说站位已经跟着换过了。 */
+    updated?: boolean;
   };
   const byKind = new Map<FormationReviewReason["kind"], Bucket>();
 
@@ -361,6 +363,7 @@ export function normalizeReviewReasons(value: unknown): FormationReviewReason[] 
       if (typeof rec.time === "number" && Number.isFinite(rec.time) && rec.time >= 0) {
         bucket.time = bucket.time === undefined ? rec.time : Math.min(bucket.time, rec.time);
       }
+      bucket.updated = rec.updated === true && bucket.updated !== false;
       continue;
     }
 
@@ -388,6 +391,7 @@ export function normalizeReviewReasons(value: unknown): FormationReviewReason[] 
     const reason: FormationReviewReason = { kind, dancerIds, ...(bucket.unidentifiedCount ? { unidentifiedCount: bucket.unidentifiedCount } : {}) };
     if (kind === "renumbered" || kind === "identity" || kind === "shape" || kind === "nearby") {
       if (bucket.time !== undefined) reason.time = bucket.time;
+      if (bucket.updated) reason.updated = true;
       out.push(reason);
       continue;
     }

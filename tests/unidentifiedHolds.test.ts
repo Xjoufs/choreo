@@ -87,7 +87,7 @@ test("旧档读入、加人和复制共用匿名编号，原始站位和分析�
 test("仅匿名位编号变动保留已确认状态，匿名颜色不影响路线", () => {
   const run = replay(4,1), card = run.formations[0];
   const old = {...card,needsReview:false,dancers:card.dancers.map(d=>d.unidentified ? {...d,id:d.id-100} : d)};
-  const merged = mergeRebuiltKeepingEdits(run,run,{formations:[old],transitions:[]},0,true);
+  const merged = mergeRebuiltKeepingEdits(run,run,{formations:[old],transitions:[]},0,{countChangedConfirmed:true});
   assert.equal(merged.formations[0].needsReview,false);
   assert.ok(!merged.formations[0].reviewReasons?.some(r=>r.kind==="renumbered"));
   const unknown = {...old.dancers.find(d=>d.unidentified)!,color:ROUTE_COLOR_PALETTE[0]};

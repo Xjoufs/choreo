@@ -620,8 +620,8 @@ export default function ReviewStep({
                 ? (a, b) => onSwapDancersInFormation(selectedFormation.formationId, a, b) : undefined}
               doubtful={doubtful}
               doubtEvents={doubtEvents}
-              startFor={correctableRun ? (time, a, b) => swapRangeAt(correctableRun, time, a, b).start : undefined}
-              endFor={correctableRun ? (time, a, b) => swapRangeAt(correctableRun, time, a, b).end : undefined}
+              startFor={correctableRun ? (time, a, b) => swapRangeAt(correctableRun, time, a, b, timeline).start : undefined}
+              endFor={correctableRun ? (time, a, b) => swapRangeAt(correctableRun, time, a, b, timeline).end : undefined}
               onSeek={(time) => {
                 editorDispatch({ type: "SET_PLAYING", payload: false });
                 editorDispatch({ type: "SET_CURRENT_TIME", payload: time });

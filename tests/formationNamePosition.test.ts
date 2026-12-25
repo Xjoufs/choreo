@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { setTxLocale } from "../src/i18n/tx";
-import { displayFormationName, displayFormationNameIn } from "../src/text/displayNames";
+import { displayFormationName, displayFormationNameIn, displayShapeLabel } from "../src/text/displayNames";
 
 // 2026-12-23 盲审 2.5：7 个识别出来的队形中间「存此刻」插了一个以后，时间条和「队形 5 / 8」按位置数 1–8，
 // 卡片、标签、标题却照存着的名字显示「队形 5 · 斜线」「队形 6 · 三角形」：时间条标 6 的那段，卡片写 5。
@@ -52,4 +52,21 @@ test("手里只有队形和它所在的那份队形时，位置按时间先后�
   ];
   assert.deepEqual(formations.map((formation) => displayFormationNameIn(formation, formations)),
     ["队形 1 · 一排", "队形 4 · 斜线", "队形 2 · 方阵", "新队形 0:27 · 方阵"]);
+});
+
+// 盲审第八轮 1.28：拖动一个人后名字变成「2-1-3」，看不出从前往后数还是从后往前数。
+test("三排写成「前 2 中 1 后 3」；主人定的「2-1-2（前后错开）」和两排的不变，存着的名字不改写", () => {
+  assert.equal(displayFormationName("队形 4 · 2-1-3", 4), "队形 4 · 前 2 中 1 后 3");
+  assert.equal(displayFormationName("新队形 0:20 · 3-1-2"), "新队形 0:20 · 前 3 中 1 后 2");
+  assert.equal(displayFormationName("队形 4 · 2-1-3 (副本)", 5), "队形 5 · 前 2 中 1 后 3 (副本)");
+  assert.equal(displayShapeLabel("1-2-2"), "前 1 中 2 后 2");
+  assert.equal(displayShapeLabel("2-1-2（前后错开）"), "2-1-2（前后错开）");
+  assert.equal(displayShapeLabel("前 3 后 2"), "前 3 后 2");
+  assert.equal(displayShapeLabel("4-3-4-3"), "4-3-4-3", "四排以上写全太长");
+  assert.equal(displayFormationName("2-1-3"), "2-1-3", "用户自己起的名字不动");
+  setTxLocale("en");
+  try {
+    assert.equal(displayFormationName("队形 4 · 2-1-3", 4), "Formation 4 · 2 front, 1 middle, 3 back");
+    assert.equal(displayShapeLabel("前 2 中 1 后 3"), "2 front, 1 middle, 3 back");
+  } finally { setTxLocale("zh"); }
 });
