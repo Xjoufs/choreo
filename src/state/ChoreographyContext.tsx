@@ -118,6 +118,8 @@ type ChoreographyAction =
   | { type: "REPLACE_VIDEO"; payload: VideoInfo }
   | { type: "RELINK_VIDEO"; payload: VideoInfo }
   | { type: "SET_VIDEO_DURATION"; payload: { uri: string; duration: number } }
+  /** 这段视频逐帧找完人了。见 VideoInfo.scanned。 */
+  | { type: "MARK_VIDEO_SCANNED"; payload: { uri: string } }
   | { type: "SET_VIDEO_STATUS"; payload: VideoStatus }
   | { type: "SET_VIDEO_ERROR"; payload: VideoError | undefined }
   | { type: "SET_CALIBRATION"; payload: StageCalibration }
@@ -305,6 +307,11 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
         revision: nextRevision(state),
         videoInfo: { ...state.videoInfo, duration: action.payload.duration },
       };
+    case "MARK_VIDEO_SCANNED": {
+      // 只动作品里的记号，不动 sourceRevision：那是「换了视频」的信号，识别那头会把手里的逐帧结果扔掉。
+      if (state.videoInfo?.uri !== action.payload.uri || state.videoInfo.scanned) return state;
+      return { ...state, revision: nextRevision(state), videoInfo: { ...state.videoInfo, scanned: true } };
+    }
     case "SET_VIDEO_STATUS":
       return { ...state, videoStatus: action.payload };
     case "SET_VIDEO_ERROR":

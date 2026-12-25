@@ -297,8 +297,11 @@ test("review 41-6: when ids collide the analysis is renamed too, so later fixes 
 });
 
 test("review 41-2: the detection cache is found by the video alone, not by the in-memory revision", () => {
-  assert.equal(detectionCacheKey("file:///a.mov"), detectionCacheKey("file:///a.mov"));
-  assert.equal(detectionCacheKey("file:///a.mov"), "file:///a.mov");
+  assert.equal(detectionCacheKey({ uri: "file:///a.mov" }), "file:///a.mov");
+  // 作品里的视频按相对路径认：应用升级后完整路径变了，也还是同一段（2026-12-25）。
+  const media = "choreostage-media/video-1.mov";
+  assert.equal(detectionCacheKey({ uri: `file:///container-1/${media}`, mediaPath: media }),
+    detectionCacheKey({ uri: `file:///container-2/${media}`, mediaPath: media }));
 });
 
 // ── 第 2 轮审查修复 ──

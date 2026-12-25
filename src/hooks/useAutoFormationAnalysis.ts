@@ -323,6 +323,14 @@ export function nativeEngineDisplayName(engine: NativePoseEngine): string {
 }
 
 /**
+ * 读本机存着的逐帧结果。2026-12-25 以前存的是按完整路径认的；按现在的认法找不到时，再按完整路径找一次。
+ */
+async function loadStoredDetection(video: { uri: string; mediaPath?: string }): Promise<VideoDetectionResult | null> {
+  const key = detectionCacheKey(video);
+  return await loadDetectionCache(key) ?? (key === video.uri ? null : loadDetectionCache(video.uri));
+}
+
+/**
  * Prefer what the native module reported for the latest run (response.engine / response.model);
  * before any native result exists, fall back to the build-time configuration and say so.
  */
@@ -443,6 +451,8 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   const runTokenRef = useRef(0);
   const currentRequestRef = useRef<string | null>(null);
   const latestState = useRef(choreo);
+  /** 重开没识别完的作品时，从本机缓存读回逐帧结果的那一次读取（见下面换作品时的 effect）；开始识别前先等它。 */
+  const resumedScanRef = useRef<Promise<void> | null>(null);
   const savedRun = choreo.reviewSource === "preview" ? choreo.analysisPreview : choreo.autoAnalysis;
   const [draftMirror, setDraftMirror] = useState<{revision:number; uri:string; value:MirrorExclusion | null} | null>(null);
   const mirrorExclusion = anchorNaming?.repair ? anchorNaming.repairMirror ?? null : draftMirror?.revision === choreo.sourceRevision && draftMirror.uri === choreo.videoInfo?.uri
@@ -547,6 +557,19 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     setError(null);
     // 上一个项目做完的那次识别不算这个项目的（审查 41-1a 建议 8）。
     setCompletion(null);
+    // 上次逐帧找完人、还没出结果就走了的作品（videoInfo.scanned）：把本机缓存里的那份读回来，
+    // 再点识别就直接填人数，不用再等一遍（主人 2026-12-25）。已经有识别结果的作品不读：
+    // 重新识别要重新找人，「此处补点名」用到时自己会读。缓存被系统清掉时读不到，照常重新找人。
+    const revision = choreo.sourceRevision;
+    const { videoInfo: video, autoAnalysis, analysisPreview } = latestState.current;
+    resumedScanRef.current = video?.scanned && !autoAnalysis && !analysisPreview
+      ? loadStoredDetection(video).then((detection) => {
+        const now = latestState.current;
+        if (!detection || now.sourceRevision !== revision || now.videoInfo?.uri !== video.uri || detectionCacheRef.current) return;
+        detectionCacheRef.current = { uri: video.uri, sourceRevision: revision, detection };
+        setCachedMeta({ uri: video.uri, sourceRevision: revision, typicalDetectedCount: computeTypicalDetectedCount(detection) });
+      }, () => undefined)
+      : null;
     return cancel;
   }, [choreo.sourceRevision, cancel]);
 
@@ -638,6 +661,11 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       enterStage("detecting");
       setLocalStatus("running");
       let detection: VideoDetectionResult;
+      // 重开作品时读回逐帧结果的那一下可能还没读完：先等它，免得白白重新找一遍人。
+      if (resumedScanRef.current) {
+        await resumedScanRef.current;
+        if (!isCurrent()) return;
+      }
       const cached = detectionCacheRef.current;
       if (cached && cached.uri === videoInfo.uri && cached.sourceRevision === ticket.sourceRevision) {
         // 同一段视频已经检测过（检测与人数无关）：取消、改人数、失败后重来都不用再等一遍。
@@ -658,7 +686,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         }
         detectionCacheRef.current = { uri: videoInfo.uri, sourceRevision: ticket.sourceRevision, detection };
         // 也存一份到缓存目录：重开项目后「此处补点名」还能用（设计稿 R-2）。
-        void saveDetectionCache(detectionCacheKey(videoInfo.uri), detection);
+        void saveDetectionCache(detectionCacheKey(videoInfo), detection);
         setCachedMeta({
           uri: videoInfo.uri,
           sourceRevision: ticket.sourceRevision,
@@ -678,6 +706,9 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       if (detection.frames.length === 0 || !detection.frames.some((frame) => frame.detections.length > 0)) {
         throw new Error(tx("整段视频里没有检测到人，无法识别队形。请换一段视频，或自己摆队形。"));
       }
+
+      // 找完人了：在作品上留个记号，这个作品从此会存下来，退出再回来接着做（主人 2026-12-25）。
+      dispatch({ type: "MARK_VIDEO_SCANNED", payload: { uri: videoInfo.uri } });
 
       // 人数放在找完人以后问：这时已经知道画面里大多是几个人，直接帮用户填好。
       let expectedPeopleCount: number;
@@ -1402,7 +1433,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     const cachedNow = detectionCacheRef.current;
     const rawDetection = cachedNow && cachedNow.uri === videoInfo.uri && cachedNow.sourceRevision === revision
       ? cachedNow.detection
-      : await loadDetectionCache(detectionCacheKey(videoInfo.uri));
+      : await loadStoredDetection(latestState.current.videoInfo?.uri === uri ? latestState.current.videoInfo : videoInfo);
     if (!rawDetection) return { kind: "no-cache" };
     let detection = filterMirrorDetections(rawDetection, line);
     detectionCacheRef.current = { uri: videoInfo.uri, sourceRevision: revision, detection: rawDetection };
