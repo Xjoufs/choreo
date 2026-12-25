@@ -33,18 +33,38 @@ const SHAPES_EN: Record<string, string> = {
   "前排偏右": "front row to the right",
   "中排偏左": "middle row to the left",
   "中排偏右": "middle row to the right",
+  "各排同宽": "rows equally wide",
 };
+
+/**
+ * 存着的三排写作「2-1-3」（从前往后数）。显示时说清哪头是前（盲审第八轮 1.28），和两排的「前 3 后 2」一个写法；
+ * 「2-1-2（前后错开）」是主人定的叫法，不在此列。四排以上写全太长，照旧写数字。
+ */
+const THREE_ROWS = /^(\d+)-(\d+)-(\d+)$|^前 (\d+) 中 (\d+) 后 (\d+)$/;
+
+function threeRowsOf(shape: string): string[] | null {
+  const found = THREE_ROWS.exec(shape);
+  return found && found.slice(1).filter((count) => count !== undefined);
+}
 
 function shapeInEnglish(shape: string): string {
   if (SHAPES_EN[shape]) return SHAPES_EN[shape];
   const rows = /^前 (\d+) 后 (\d+)$/.exec(shape);
   if (rows) return `${rows[1]} front, ${rows[2]} back`;
+  const three = threeRowsOf(shape);
+  if (three) return `${three[0]} front, ${three[1]} middle, ${three[2]} back`;
   return shape;
+}
+
+function shapeInWords(shape: string): string {
+  if (getTxLocale() === "en") return shapeInEnglish(shape);
+  const three = threeRowsOf(shape);
+  return three ? `前 ${three[0]} 中 ${three[1]} 后 ${three[2]}` : shape;
 }
 
 /** 单独显示一个形状名（如编辑器「已整理成『前 3 后 2』」）。 */
 export function displayShapeLabel(shape: string): string {
-  return getTxLocale() === "en" ? shapeInEnglish(shape) : shape;
+  return shapeInWords(shape);
 }
 
 /** 自动名后缀：C1 以前的「2-1-2」换成现在的名字（收尾 F5），别的原样。 */
@@ -62,7 +82,7 @@ function currentShapeLabel(shape: string): string {
 export function displayFormationName(name: string | null | undefined, position?: number): string {
   const text = name ?? "";
   const en = getTxLocale() === "en";
-  const shape = (part: string) => (en ? shapeInEnglish(currentShapeLabel(part)) : currentShapeLabel(part));
+  const shape = (part: string) => shapeInWords(currentShapeLabel(part));
   // 副本先认：「队形 3 · 一排 (副本)」的后缀不是「一排 (副本)」（收尾 F5 顺手改：原来英文显示成「Formation 3 · 一排 (副本)」）。
   const copy = /^(.*) \(副本\)$/.exec(text);
   if (copy) return `${displayFormationName(copy[1], position)} ${en ? "(copy)" : "(副本)"}`;

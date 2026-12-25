@@ -30,7 +30,7 @@ export type DancerMove =
   /** toward：起点和终点叫法一样、路却不短时，往哪边走。 */
   | { kind: "move"; from: StagePosition; to: StagePosition; toward?: MoveDirection };
 
-export type MoveDirection = "left" | "right" | "front" | "back";
+type MoveDirection = "left" | "right" | "front" | "back";
 
 export interface StagePosition {
   row: StageRow;

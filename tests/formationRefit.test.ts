@@ -727,7 +727,7 @@ test("边界条件：0 人 / 1 人 / 15 人 / 16 人 / 重复 id / 不存在 id 
   assert.deepEqual(rearrangeOptions(sixteen), []);
 });
 
-test("refitAcrossFormations：三种范围、乱序排序、跳过已有/满员（skippedFull）、减人跳过、chosenKey 仅作用于当前队形", () => {
+test("refitAcrossFormations：三种范围、乱序排序、跳过已有/满员（skippedFull）、减人跳过、chosenKey 作用于当前队形和同形状的队形", () => {
   const mkFormation = (id: string, videoTime: number, dancers: FormationDancer[]): Formation => ({
     formationId: id,
     name: id,
@@ -766,11 +766,11 @@ test("refitAcrossFormations：三种范围、乱序排序、跳过已有/满员�
   assert.equal(resFrom.patches[0].option.key, altKey);
   assert.equal(resFrom.patches[1].option.key, refitAfterAdd(f5.dancers, added)[0].key);
 
-  // scope = "all"：f1(默认)、f2(altKey)、f3(skippedFull)、f4(跳过已有)、f5(默认)
+  // scope = "all"：f1(和 f2 同一个形状：altKey)、f2(altKey)、f3(skippedFull)、f4(跳过已有)、f5(默认)
   const resAll = refitAcrossFormations(unsorted, "f2", "all", { kind: "add", dancer: added }, altKey);
   assert.equal(resAll.skippedFull, 1);
   assert.deepEqual(resAll.patches.map((p) => p.formationId), ["f1", "f2", "f5"]);
-  assert.equal(resAll.patches[0].option.key, refitAfterAdd(f1.dancers, added)[0].key);
+  assert.equal(resAll.patches[0].option.key, altKey);
   assert.equal(resAll.patches[1].option.key, altKey);
   assert.equal(resAll.patches[2].option.key, refitAfterAdd(f5.dancers, added)[0].key);
 
@@ -871,6 +871,21 @@ test("refitAcrossFormations：选留着空位时别的队形也留空位", () =>
   assert.ok(closed.patches.every((patch) => patch.option.key !== "keep-gap"), "没选留空位时照旧自动收拢");
 });
 
+// 盲审第八轮 2.13：片尾两个队形都是同样的六人三角形，去掉 6 号选「V 字形」、再选「从此往后都去掉」，后一个摆成了 1-2-2。
+test("refitAcrossFormations：站同一个形状的队形跟着用选的那种摆法，形状不同的各用各的", () => {
+  const at = (id: string, videoTime: number, dancers: FormationDancer[]): Formation =>
+    ({ formationId: id, name: id, videoTime, dancers, isAIGenerated: false, isManuallyEdited: true });
+  const triangle = makeTemplateDancers("triangle-1-2-3", 6);
+  // 同一个三角形，整体挪开、大小也不同，照样是同一个形状。
+  const moved = triangle.map((d) => ({ ...d, x: 20 + d.x * 0.7, y: 10 + d.y * 0.8 }));
+  const line = makeTemplateDancers("row-6", 6);
+  const options = refitAfterRemove(triangle, [6]);
+  const chosen = options.find((option) => option.key !== options[0].key && option.key !== "keep-gap")!;
+  assert.ok(chosen, "六人三角形去掉一个人有两种重排");
+  const batch = refitAcrossFormations([at("a", 0, triangle), at("b", 5, moved), at("c", 9, line)], "a", "from-here", { kind: "remove", ids: [6] }, chosen.key);
+  assert.deepEqual(batch.patches.map((patch) => patch.option.key), [chosen.key, chosen.key, refitAfterRemove(line, [6])[0].key]);
+});
+
 // 审查 41-1b 建议 6：坐标不是数时三个入口都直接返回空，不能卡死（配对算法遇到 NaN 跳不出循环）。
 test("坐标不是有限数时不重排", () => {
   const broken = makeDancers([{ x: Number.NaN, y: 30 }, { x: 40, y: 30 }, { x: 60, y: 30 }]);
@@ -881,6 +896,26 @@ test("坐标不是有限数时不重排", () => {
   assert.deepEqual(rearrangeOptions(infinite), []);
 });
 
+// 盲审第八轮 3.9：标过地面的作品里前后两排隔得远，换成 2-1-2 时按两排之间的距离再加一排，从后沿一直排到前沿，名字被切掉。
+test("换一种摆法后还占原来那么大的地方，不撑到舞台边上", () => {
+  const extent = (list: ReadonlyArray<{ x: number; y: number }>) => ({
+    width: Math.max(...list.map((d) => d.x)) - Math.min(...list.map((d) => d.x)),
+    height: Math.max(...list.map((d) => d.y)) - Math.min(...list.map((d) => d.y)),
+  });
+  for (const [id, n, wide, deep] of [["rows-3-2", 5, 1, 2], ["rows-3-2", 5, 1.6, 2.6], ["rows-3-3", 6, 1.4, 2]] as const) {
+    const now = makeTemplateDancers(id, n).map((d) => ({ ...d, x: 50 + (d.x - 50) * wide, y: 50 + (d.y - 50) * deep }));
+    const before = extent(now);
+    const options = rearrangeOptions(now);
+    assert.ok(options.length >= 2);
+    for (const option of options) {
+      const natural = extent(generateTemplate(option.templateId!, n)!);
+      const after = extent(option.dancers);
+      assert.ok(after.width <= Math.max(before.width, natural.width) + 0.1, `${id} → ${option.key} 宽 ${after.width}`);
+      assert.ok(after.height <= Math.max(before.height, natural.height) + 0.1, `${id} → ${option.key} 深 ${after.height}`);
+    }
+  }
+});
+
 // ── 审查第 2 轮 C2（S10）：换一种摆法能换到另一种 2-1-2 / 另一种错开 ──
 
 test("审查 2-C2：姊妹变体（2-1-2 前宽后窄 ↔ 前窄后宽、错开 -l ↔ -r）的编号和区分说法", () => {
@@ -889,10 +924,13 @@ test("审查 2-C2：姊妹变体（2-1-2 前宽后窄 ↔ 前窄后宽、错开 
   assert.equal(siblingTemplateId("rows-2-1-2"), "rows-2-1-2-inner", "旧编号按 outer 算");
   assert.equal(siblingTemplateId("rows-3-3-stagger-l"), "rows-3-3-stagger-r");
   assert.equal(siblingTemplateId("rows-3-3-3-stagger-r"), "rows-3-3-3-stagger-l");
-  for (const id of ["rows-3-2", "rows-2-3-wide", "grid-3x2", "row-5", "triangle-1-2", "v-5", "free"]) {
+  for (const id of ["rows-3-2", "grid-3x2", "row-5", "triangle-1-2", "v-5", "free"]) {
     assert.equal(siblingTemplateId(id), undefined, id);
     assert.equal(templateVariantLabel(id), undefined, id);
   }
+  // 盲审第八轮 3.17：两个按钮叫「前 3 后 2」和「前 3 后 2 2」，看不出后一个是后排拉到和前排一样宽。
+  assert.equal(siblingTemplateId("rows-2-3-wide"), undefined);
+  assert.equal(templateVariantLabel("rows-2-3-wide"), "各排同宽");
   assert.equal(templateVariantLabel("rows-2-1-2-outer"), "前宽后窄");
   assert.equal(templateVariantLabel("rows-2-1-2"), "前宽后窄");
   assert.equal(templateVariantLabel("rows-2-1-2-inner"), "前窄后宽");
