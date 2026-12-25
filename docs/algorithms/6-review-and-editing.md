@@ -18,7 +18,11 @@
 - 手机竖屏的总览卡片上名字单独截断，待确认的「?」另起一段、不缩，名字再长也看得见。
 - 「更多」里有改队形、检查编号（栈里下面那页向导）、重新识别。
 
-- 「前后位置没把握」的橙色虚线圈（`depthUncertain`）什么时候去掉（主人 2026-12-25）：人亲手摆过这个人，队形也确认了。两头都在 `ChoreographyContext`：确认时（`CONFIRM_FORMATION_REVIEW`）把位置和识别给的不一样的人去掉圈；已确认的队形里再挪人（`withPlacedDancers`）把这次挪动的人去掉圈。只摆没确认、只确认没摆的，圈还在；识别结果里的那一份不动。规则本身在 `utils/depthUncertainty.ts` 的 `withoutSettledDepthDoubts`。
+- 「前后位置没把握」的橙色虚线圈（`depthUncertain`）什么时候去掉（主人 2026-12-25，两次定的合在一起）：
+  - 点过「正确」的队形，圈全部去掉，不管人有没有被手动摆过。一个队形确认以后是什么样只有一处写：`cv/runCorrections.ts` 的 `confirmedFormation`（不再待确认、不留原因、标准队形和原始站位两份站位都去圈）。点「正确」（`CONFIRM_FORMATION_REVIEW`，作品里的和识别结果里的两份都处理，还没采用时页面看的是后一份）和「重新识别后位置没变、照旧算确认」（`mergeRebuiltKeepingEdits`）都用它，所以重算不会把圈带回来。
+  - 不用确认的队形（识别时就没标待确认）里，人去挪了谁，谁的圈去掉（`withPlacedDancers` → `utils/depthUncertainty.ts` 的 `withoutSettledDepthDoubts`）。没挪的人圈还在：这种队形检查页上没有「正确」可点。
+  - 还待确认的队形只摆不确认，圈不动；「亲手改过不算确认」这条规矩没有变。
+  - 这次改动以前就确认过的旧作品，圈还留着：存下来的数据里「点过正确」和「本来就不用确认」是同一个样子，分不出来，所以打开时不补。挪一下那个人圈就去掉。
 
 ## 对调编号（`runCorrections.ts`）
 
