@@ -117,7 +117,7 @@ test("左右说的是舞台：站在中线左边就写左，不看在自己这�
   // 1 前中、2 左、3 右、4 中间偏左 → 3 号走到中线左边、2 号旁边，1、4 号也往左挪。原来写「后排右 → 右侧」。
   const a = [d(1, 50, 70), d(2, 25, 45), d(3, 75, 45), d(4, 42, 45)];
   const b = [d(1, 20, 45), d(2, 25, 45), d(3, 38, 45), d(4, 12, 45)];
-  assert.equal(saying(a, b, 3), "右侧 → 左侧");
+  assert.equal(saying(a, b, 3), "后排右 → 左侧");
   // 整排都在舞台右半边：没有谁是「前排左」。
   const right = [d(1, 60, 65), d(2, 70, 65), d(3, 80, 65), d(4, 50, 35), d(5, 58, 35)];
   assert.equal(saying(threeTwo, right, 1), "后排左 → 前排右");
@@ -127,7 +127,7 @@ test("排的叫法变了、自己没往那边走：不写成走到前排 / 后�
   // 开场大家站一排、2 号离观众最近；下一个是两排，2 号在前排，可他是往后退的。
   const intro = [d(1, 30, 78), d(2, 20, 80), d(3, 70, 78)];
   const verse = [d(1, 30, 35), d(2, 50, 65), d(3, 70, 35)];
-  assert.equal(saying(intro, verse, 2), "左侧 → 中间");
+  assert.equal(saying(intro, verse, 2), "往右走 · 前排中");
   assert.equal(saying(intro, verse, 1), "左侧 → 后排左", "真的往后退到后排的照旧说");
   assert.equal(saying(threeTwo, threeTwo.map((item) => item.id === 1 ? { ...item, y: 65 } : item), 1), "后排左 → 前排左");
 });
@@ -156,4 +156,42 @@ test("跳过了、已经下场的人写「已下场」，还没上过场的才�
     assert.equal(saying(without, without, 3, true), "Off stage");
     assert.equal(saying(threeTwo, threeTwo.map((item) => item.id === 1 ? { ...item, y: 65 } : item), 1), "back row left → front row left");
   } finally { setTxLocale("zh"); }
+});
+
+// 盲审第九轮 2.2 / 1.5：4 号没动过，队形 1 的卡片写「上场：中间」，队形 2 的卡片却说他从「右侧」出发；横着走的人只写「左侧」「右侧」，
+// 同排的人写「前排左」。
+test("一个位置只有一个叫法：这张卡片的起点就是上一张卡片的终点", () => {
+  const formations = [
+    [d(1, 20, 50), d(2, 32, 50), d(3, 44, 50), d(4, 56, 50), d(5, 68, 50), d(6, 80, 50)],
+    [d(1, 15, 36), d(2, 29, 50), d(3, 45, 64), d(4, 59, 64), d(5, 71, 50), d(6, 85, 36)],
+    [d(1, 18, 18), d(2, 30.8, 30.8), d(3, 43.6, 43.6), d(4, 56.4, 56.4), d(5, 69.2, 69.2), d(6, 82, 82)],
+    [d(2, 26, 61), d(1, 50, 61), d(3, 74, 61), d(4, 26, 39), d(5, 50, 39), d(6, 74, 39)],
+    [d(1, 26, 39), d(2, 74, 61), d(3, 50, 39), d(4, 50, 61), d(5, 74, 39), d(6, 26, 61)],
+  ];
+  for (let id = 1; id <= 6; id += 1) {
+    formations.forEach((next, index) => {
+      const move = summarizeDancerMove(index ? formations[index - 1] : null, next, id);
+      const here = summarizeDancerMove(null, next, id);
+      assert.ok(here.kind === "enter");
+      assert.deepEqual(move.kind === "still" ? move.at : move.kind === "enter" || move.kind === "move" ? move.to : null, here.to, `${id} 号到队形 ${index + 1}`);
+      const before = index ? summarizeDancerMove(null, formations[index - 1], id) : null;
+      if (move.kind === "move" && before?.kind === "enter") assert.deepEqual(move.from, before.to, `${id} 号从队形 ${index} 出发`);
+    });
+  }
+  assert.equal(dancerMoveText(summarizeDancerMove(null, formations[0], 4)), "上场：中间");
+  assert.equal(saying(formations[0], formations[1], 4), "往前走 · 前排右", "只往前走了，正好跨过「中」和「右」的分界");
+  assert.equal(saying(formations[1], formations[2], 4), "往后退 · 中间", "圆圈还压着中线，不叫右侧");
+  // 两个方阵之间横着走：和同排的人一样写清前后排。
+  assert.equal(saying(formations[3], formations[4], 2), "前排左 → 前排右");
+  assert.equal(saying([d(2, 74, 61), d(1, 50, 80), d(3, 26, 39)], [d(2, 26, 61), d(1, 50, 39), d(3, 74, 39)], 2), "往左走 · 前排左");
+});
+
+// 盲审第九轮 2.12：3、4 号站在最前面，1 号走到他们后面，写着「1 号换到前排」。
+test("前面还站着人，就不叫前排", () => {
+  const before = [d(1, 20, 38), d(2, 50, 55), d(3, 40, 90), d(4, 60, 90), d(5, 80, 38)];
+  const behind = before.map((item) => item.id === 1 ? { ...item, x: 50, y: 78 } : item);
+  assert.equal(transitionLine(before, behind), "1 号挪了位置");
+  assert.equal(saying(before, behind, 1), "后排左 → 中间");
+  const beside = before.map((item) => item.id === 1 ? { ...item, x: 50, y: 86 } : item);
+  assert.equal(transitionLine(before, beside), "1 号换到前排");
 });

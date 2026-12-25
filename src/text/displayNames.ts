@@ -96,6 +96,8 @@ export function displayFormationName(name: string | null | undefined, position?:
     return `${en ? "New formation" : "新队形"} ${added[1].split(" · ").map((part, index) => index === 0 ? part : shape(part)).join(" · ")}`;
   }
   if (!en) return text;
+  // 2026-12-25 以前，没认全人的队形存的自动名只有形状（「方阵」），没有「队形 N」。
+  if (shapeInEnglish(currentShapeLabel(text)) !== currentShapeLabel(text)) return shapeInEnglish(currentShapeLabel(text));
   if (text === "队形 (已修复)") return "Formation (repaired)";
   if (text === "手工示例队形") return "Sample formation";
   return text;

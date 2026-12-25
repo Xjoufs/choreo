@@ -70,3 +70,14 @@ test("三排写成「前 2 中 1 后 3」；主人定的「2-1-2（前后错开�
     assert.equal(displayShapeLabel("前 2 中 1 后 3"), "2 front, 1 middle, 3 back");
   } finally { setTxLocale("zh"); }
 });
+
+// 盲审第九轮 4.7：英文界面里队形名冒出「一排」「V 字形」「方阵」。以前没认全人的队形存的自动名只有形状。
+test("只有形状的旧自动名，英文界面也写英文；用户起的名字照旧", () => {
+  setTxLocale("en");
+  try {
+    assert.deepEqual(["一排", "V 字形", "方阵", "斜线", "前 3 后 2", "圆形"].map((name) => displayFormationName(name, 2)),
+      ["row", "V shape", "grid", "diagonal", "3 front, 2 back", "circle"]);
+    assert.equal(displayFormationName("副歌站位", 2), "副歌站位");
+  } finally { setTxLocale("zh"); }
+  assert.equal(displayFormationName("方阵", 2), "方阵");
+});

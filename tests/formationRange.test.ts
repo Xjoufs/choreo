@@ -4,6 +4,8 @@ import test from "node:test";
 import {
   buildFormationTimeline, formationRangeProblem, legendTrackKinds, ownRangeOf, snapTimeToBlock, stageAtTime, timelineDuration, timelineSegments,
 } from "../src/cv/formationTimeline";
+import { planFormationRange } from "../src/cv/planFormationRange";
+import { timeEffectText } from "../src/text/formationTimeText";
 import { describeMoment } from "../src/text/stageMomentText";
 import { importProjectJSON } from "../src/services/projectStorage";
 import { choreographyReducer, initialChoreographyState, type ChoreographyState } from "../src/state/ChoreographyContext";
@@ -93,7 +95,7 @@ test("不能伸进前后两个队形、不能比 0.1 秒还短；不收的时候
   assert.deepEqual(formationRangeProblem(timeline, "f2", 9, 8), { kind: "too-short" });
   assert.deepEqual(formationRangeProblem(timeline, "f2", Number.NaN, 8), { kind: "invalid" });
   assert.deepEqual(formationRangeProblem(timeline, "nobody", 1, 2), { kind: "invalid" });
-  // 正好顶到前后两个队形的边是可以的（中间不留换位时间，由人决定）。
+  // 正好顶到前后两个队形的边是可以的（要走动的话，时间线从前一个的结尾让出走位的时间，见第九轮 3.2）。
   assert.equal(formationRangeProblem(timeline, "f2", 5.2, 13.8), null);
   for (const [start, end] of [[5, 12], [7, 14], [9, 9], [Number.NaN, 8]] as const) assert.equal(setRange(state, "f2", start, end), state);
   assert.equal(setRange(state, "f2", 6.8, 12.2), state, "和现在的起止一样：不算改动");
@@ -306,4 +308,79 @@ test("识别出来的队形不能越过前后两个；同一个作品里手工�
   assert.deepEqual(rangesOf(moved).map(([id]) => id), ["f1", "coda", "f2", "f3"]);
   assert.equal(moved.formationTransitions.length, 2, "识别出来的过渡留着");
   assert.deepEqual(formationRangeProblem(buildFormationTimeline(coda.choreography.formations, holds), "coda", 10, 13), { kind: "before-previous", limit: 12.2 });
+});
+
+// ---- 盲审第九轮 3.2：结束时间填到下一个的开始，换位时间是 0，大家在台上瞬移 ----
+const spread = (id: string, time: number, xs: [number, number], extra: Partial<Formation> = {}) =>
+  formation(id, time, { dancers: [{ id: 1, name: "1", x: xs[0], y: 50 }, { id: 2, name: "2", x: xs[1], y: 50 }], ...extra });
+
+test("队形的结束填到下一个的开始：最后 1 秒让出来走位，大家走过去，不是一下跳过去", () => {
+  const moving = [spread("f1", 4.1, [40, 60]), spread("f2", 8.7, [20, 80]), spread("f3", 14.8, [45, 55])];
+  const base = recognisedState();
+  const state = setRange({ ...base, choreography: { ...base.choreography, formations: moving } }, "f2", 6.8, 13.8);
+  const timeline = buildFormationTimeline(state.choreography.formations, holds);
+  assert.deepEqual([timeline[1].start, timeline[1].end, timeline[1].endBeforeWalk], [6.8, 12.8, 13.8]);
+  assert.deepEqual([timeline[2].start, timeline[2].end], [13.8, 19.1], "后一个队形不动：到位的时刻常常是踩着拍子的");
+  const middle = stageAtTime(timeline, 13.3);
+  const one = middle.dancers.find((dancer) => dancer.id === 1)!;
+  assert.ok(one.x > 21 && one.x < 44, `1 号正在路上，得到 ${one.x}`);
+  assert.ok(timelineSegments(timeline, 48).some((item) => item.kind === "move" && item.start >= 12.8 - 1e-6 && item.end <= 13.8 + 1e-6));
+  // 存的还是人填的；能填到哪仍按人填的算，不会一次一秒地吃进来。
+  assert.equal(state.choreography.formations[1].endTime, 13.8);
+  assert.deepEqual(formationRangeProblem(timeline, "f3", 13.5, 19.1), { kind: "before-previous", limit: 13.8 });
+
+  // 后一个的开始提前到前一个识别出来的结束：也是前一个让。
+  const early = setRange({ ...base, choreography: { ...base.choreography, formations: moving } }, "f3", 12.2, 19.1);
+  assert.deepEqual(rangesOf(early).slice(1), [["f2", 6.8, 11.2], ["f3", 12.2, 19.1]]);
+});
+
+test("一个八拍一个队形、首尾相接地填：每一段最后 1 秒走位；很短的那段让一半；不用走的、没改过的不让", () => {
+  const own = (id: string, startTime: number, endTime: number, xs: [number, number]) => spread(id, startTime, xs, { startTime, endTime });
+  const counted = [own("a", 0, 8, [40, 60]), own("b", 8, 16, [20, 80]), own("c", 16, 16.8, [45, 55]), own("d", 16.8, 24, [10, 90])];
+  assert.deepEqual(ranges(counted, []), [["a", 0, 7], ["b", 8, 15], ["c", 16, 16.4], ["d", 16.8, 24]]);
+  const still = [own("a", 0, 8, [40, 60]), own("b", 8, 16, [40, 60])];
+  assert.deepEqual(ranges(still, []), [["a", 0, 8], ["b", 8, 16]]);
+  const tight = [{ linkedFormationId: "f1", startTime: 0, endTime: 5.2 }, { linkedFormationId: "f2", startTime: 5.5, endTime: 12 }];
+  assert.deepEqual(ranges([spread("f1", 4, [40, 60]), spread("f2", 8, [20, 80])], tight), [["f1", 0, 5.2], ["f2", 5.5, 12]], "视频里就是走得这么快");
+});
+
+// 盲审第九轮 2.11 / 3.5：改后一个队形的开始，前一个推算出来的结束跟着变（0:14 → 0:12.5），提示只说「时间已改为 0:13–0:17」。
+test("改时间动到了别的队形，说得出是哪一个、改到几秒；加出来的队形和改时间是同一步撤销", () => {
+  const nameOf = (_name: string, position: number) => `队形 ${position}`;
+  const manual = [spread("a", 0, [40, 60]), spread("b", 4, [20, 80]), spread("c", 12, [45, 55]), spread("d", 16, [10, 90])];
+  const plan = planFormationRange(manual, undefined, 48, { formationId: "d", startTime: 13, endTime: 17 })!;
+  assert.deepEqual([plan.own.start, plan.own.end], [13, 17]);
+  assert.equal(timeEffectText(plan, nameOf), "，队形 3 跟着改到 0:12.5 结束");
+  // 往后挪也一样：前一个站得更久了。
+  const later = planFormationRange(manual, undefined, 48, { formationId: "d", startTime: 18, endTime: 20 })!;
+  assert.match(timeEffectText(later, nameOf), /^，队形 3 跟着改到 0:1\d(\.\d)? 结束$/);
+  // 没动到别人：什么都不多说。
+  const alone = planFormationRange([F1, F2, F3], holds, 48, { formationId: "f2", startTime: 7.5, endTime: 12 })!;
+  assert.equal(timeEffectText(alone, nameOf), "");
+  // 自己的结束让出了走位的时间，也说。
+  const full = planFormationRange([spread("f1", 4.1, [40, 60]), spread("f2", 8.7, [20, 80]), spread("f3", 14.8, [45, 55])], holds, 48,
+    { formationId: "f2", startTime: 6.8, endTime: 13.8 })!;
+  assert.equal(timeEffectText(full, nameOf), "，最后 1 秒留给大家走到下一个队形");
+
+  const state = recognisedState();
+  const added = choreographyReducer(state, { type: "INSERT_FORMATION", payload: formation("new", 12.2), shorten: { formationId: "f2", start: 6.8, end: 11.2 } });
+  assert.deepEqual(rangesOf(added).slice(1, 3), [["f2", 6.8, 11.2], ["new", 12.2, 13]]);
+  assert.deepEqual(rangesOf(choreographyReducer(added, { type: "UNDO_FORMATION_EDIT" })), rangesOf(state));
+});
+
+// 盲审第九轮 3.14：在队形 3 和 4 之间加了一个，检查页还说「只差从「队形 3」走到这里的这段过渡」。
+test("两个队形之间加进来、或挪进来一个：走到后一个的过渡从它算起，撤销后回到原来的", () => {
+  const steps = (state: ChoreographyState) => state.formationTransitions.map((item) => [item.fromFormationId, item.toFormationId, item.startTime, item.endTime, item.needsReview]);
+  const base = recognisedState();
+  const pending = { ...base, formationTransitions: base.formationTransitions.map((item) => ({ ...item, needsReview: item.toFormationId === "f3" })) };
+  const added = choreographyReducer(pending, { type: "INSERT_FORMATION", payload: formation("new", 13) });
+  assert.deepEqual(steps(added), [["f1", "f2", 4.1, 8.7, false], ["new", "f3", 13, 14.8, true]]);
+  assert.deepEqual(steps(choreographyReducer(added, { type: "UNDO_FORMATION_EDIT" })), steps(pending));
+  // 接在最后的不影响中间的过渡。
+  const coda = choreographyReducer(pending, { type: "INSERT_FORMATION", payload: formation("coda", 30) });
+  assert.deepEqual(steps(coda), steps(pending));
+  // 手工队形从最后挪到队形 2 和 3 之间，也一样。
+  const moved = setRange(coda, "coda", 12.4, 13.2);
+  assert.deepEqual(moved.choreography.formations.map((item) => item.formationId), ["f1", "f2", "coda", "f3"]);
+  assert.deepEqual(steps(moved), [["f1", "f2", 4.1, 8.7, false], ["coda", "f3", 12.4, 14.8, true]]);
 });

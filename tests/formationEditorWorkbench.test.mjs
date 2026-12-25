@@ -90,20 +90,47 @@ test("中间插入队形后，自动名里的编号跟着位置走：标签、�
   assert.deepEqual(strip(), ["切换到队形 1：Manual", "切换到队形 2：新队形 0:08", "切换到队形 3：队形 3 · 一列"]);
 });
 
-test("与已有队形相差不到 0.5 秒时不插入并说明原因", () => {
-  const h = harness({ screen: true });
-  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 20) });
-  withVideo(h);
-  for (const time of [0, 0.3, 19.6, 20.4]) {
+// 盲审第九轮 3.3 / 4.25：打开一个队形，视频就停在它的时刻，点「添加」以前只会说「这个时刻已经有队形了」，
+// 要人自己把视频拖进两个队形之间很窄的空档。站在一个队形上点「添加」，就加在它后面。
+test("停在一个队形的时刻点“添加队形”：加在它后面，说清加在几秒", () => {
+  for (const [time, expected] of [[0, [0, 4, 20]], [0.3, [0, 4, 20]], [19.6, [0, 20, 24]], [20.4, [0, 20, 24]], [20.5, [0, 20, 20.5]]]) {
+    const h = harness({ screen: true });
+    h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 20) });
+    withVideo(h);
     h.editorState.currentTime = time;
     press(h, "添加队形");
-    assert.deepEqual(times(h), [0, 20], `t=${time} 不应插入`);
-    assert.ok(alertsShown(h).some(text => /已经有队形/.test(text)), `t=${time} 需要可见提示`);
+    assert.deepEqual(times(h), expected, `停在 ${time}`);
+    assert.deepEqual(alertsShown(h), []);
+    const added = expected.find(item => item !== 0 && item !== 20);
+    assert.ok(texts(h).some(text => text.startsWith(`已在 0:${String(added).padStart(added < 10 ? 2 : 0, "0")} 添加队形`)), `t=${time} 实际：${texts(h).join(" | ")}`);
   }
-  h.editorState.currentTime = 20.5;
+});
+
+test("后面那个挨得近：从正开着的这个的结尾借时间，说清改到几秒；撤销一次两件一起回去", () => {
+  const h = harness({ screen: true });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 10) });
+  h.dispatch({ type: "SET_FORMATION_RANGE", payload: { formationId: "f1", startTime: 0, endTime: 8 } });
+  withVideo(h);
+  h.editorState.currentTime = 0;
   press(h, "添加队形");
-  assert.deepEqual(times(h), [0, 20, 20.5]);
-  assert.deepEqual(alertsShown(h), []);
+  assert.deepEqual(times(h), [0, 8, 10]);
+  const ranges = () => h.state.choreography.formations.map(f => [f.startTime, f.endTime]);
+  assert.deepEqual(ranges()[0], [0, 7]);
+  assert.ok(texts(h).some(text => /^已在 0:08 添加队形，Manual 跟着改到 0:07 结束。这里只够站 1 秒/.test(text)), `实际：${texts(h).join(" | ")}`);
+  h.dispatch({ type: "UNDO_FORMATION_EDIT" });
+  assert.deepEqual(times(h), [0, 10]);
+  assert.deepEqual(ranges()[0], [0, 8]);
+});
+
+test("前一个只有两秒、借不出时间：不加，说清和谁挨得太近", () => {
+  const h = harness({ screen: true });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 2.5) });
+  h.dispatch({ type: "SET_FORMATION_RANGE", payload: { formationId: "f1", startTime: 0, endTime: 2 } });
+  withVideo(h);
+  h.editorState.currentTime = 0;
+  press(h, "添加队形");
+  assert.deepEqual(times(h), [0, 2.5]);
+  assert.ok(alertsShown(h).some(text => /“Manual”和“Second”挨得太近，中间放不下一个队形/.test(text)), `实际：${alertsShown(h).join(" | ")}`);
 });
 
 // 盲审第六轮 2.3：一个队形是从几秒到几秒的一段。视频停在别的队形站着的那段时间里点「添加」，以前照加，

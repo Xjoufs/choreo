@@ -153,15 +153,15 @@ test("F07 time can be edited and undone; invalid/crossing times do not erase adj
   assert.deepEqual(buildReviewSequence(h.state.choreography.formations, h.state.formationTransitions, 30).filter(i => i.type === "transition").map(i => i.id), ["t1"]);
 });
 
-test("F07 a full video tail reports why adding a new timepoint is unavailable", () => {
+// 视频只有 20 秒、末尾那一刻已经有队形：站在队形 1 点「添加」，以前只会说「这个时刻已经有队形了」（盲审第九轮 3.3）。
+test("F07 with the video full to its tail, adding from the first formation goes after it", () => {
   const h = harness({ screen: true });
   addSecond(h);
   h.state.videoInfo = { uri: "file:///clip.mp4", duration: 20 };
   h.render();
   press(h, "添加队形");
-  console.log("FULL_VIDEO_TAIL", JSON.stringify({ count: h.state.choreography.formations.length, messages: h.nodes().filter(n => n.props.accessibilityRole === "alert").map(n => n.props.children) }));
-  assert.equal(h.state.choreography.formations.length, 2);
-  assert.ok(h.nodes().some(n => n.props.accessibilityRole === "alert"));
+  assert.deepEqual(h.state.choreography.formations.map(f => f.videoTime), [0, 4, 20]);
+  assert.ok(!h.nodes().some(n => n.props.accessibilityRole === "alert"));
 });
 
 test("F07 reducer rejects duplicate, crossing and invalid times and records one valid undo; a time after the video is fine", () => {

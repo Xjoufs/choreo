@@ -1,4 +1,5 @@
-import type { AutoFormationAnalysisRun, IdentityCorrection, NativePoseBBox } from "../types/nativePose";
+import type { AutoFormationAnalysisRun, NativePoseBBox } from "../types/nativePose";
+import { numberAfterSwaps, numberBeforeSwaps } from "./swapRecords";
 
 /**
  * 「几号是谁」的对照：每个编号一张小图，各自取自用户点名的某一刻，加上这个人在那一刻的人框。坐标都是 0–1。
@@ -47,28 +48,6 @@ function clearance(box: Box, others: Box[]): number {
 }
 
 /**
- * 整支舞里的 dancer 号，在 time 这一帧的逐帧编号里写的是几号。只有「只在这个队形里对调」过的时段两者不同：
- * 那是那一个队形自己的例外，小图是整支舞的，不跟着换（盲审第五轮第 1 条：点名那一刻正好落在被对调的队形里，
- * 小图整支舞都换了）。
- */
-function numberShownAt(scoped: ReadonlyArray<IdentityCorrection>, time: number, dancer: number): number {
-  return scoped.reduce((id, swap) =>
-    time + 1e-6 < swap.time || (swap.endTime !== undefined && time + 1e-6 >= swap.endTime) ? id
-      : id === swap.a ? swap.b : id === swap.b ? swap.a : id, dancer);
-}
-
-/**
- * time 这一帧里的 dancer 号，点名时点的是不是另一个人（之后被「从这里起对调」换过）。小图是拿来核对编号的，
- * 有没被换过的点名就用它：对调要是点错了，小图不能跟着一起错（盲审第八轮 1.3：把后半段对调到结尾以后，
- * 队形 1 的视频里红衣是 1 号，旁边的小图却是黄衣 1 号）。对调了又换回来的不算换过。
- */
-function renumberedAt(corrections: ReadonlyArray<IdentityCorrection>, time: number, dancer: number): boolean {
-  return corrections.reduceRight((id, swap) =>
-    time + 1e-6 < swap.time || (swap.endTime !== undefined && time + 1e-6 >= swap.endTime) ? id
-      : id === swap.a ? swap.b : id === swap.b ? swap.a : id, dancer) !== dancer;
-}
-
-/**
  * 从识别结果里取出每个人的对照小图：在用户点名的各个时刻里（编号是用户自己点的，可靠），
  * 先挑编号没被对调过的，再给每个人挑被别人挡得最少、离别人最远、框最完整（不贴画面边、个子最高）的那一刻。
  * 不是点名识别出来的结果、或者点名时刻都没有抽样帧时返回 null。
@@ -93,7 +72,9 @@ export function buildDancerReference(run: AutoFormationAnalysisRun | null | unde
   for (let dancer = 1; dancer <= run.expectedPeople; dancer += 1) {
     let best: { frame: Frame; box: Box; key: number[] } | null = null;
     for (const frame of frames) {
-      const shown = numberShownAt(scoped, frame.timestamp, dancer);
+      // 「只在这个队形里对调」是那一个队形自己的例外，小图是整支舞的，不跟着换（盲审第五轮第 1 条：点名那一刻
+      // 正好落在被对调的队形里，小图整支舞都换了）。
+      const shown = numberAfterSwaps(scoped, frame.timestamp, dancer);
       const person = frame.persons.find((item) => item.targetDancerId === shown && item.trackingState !== "lost");
       if (!person) continue;
       // 同一刻的所有检测框都算"别人"（包括没编号的伴舞），免得小图里混进人。
@@ -102,8 +83,10 @@ export function buildDancerReference(run: AutoFormationAnalysisRun | null | unde
       const fw = frame.imageSize.width || width;
       const touchesEdge = person.bbox.x1 <= 2 || person.bbox.x2 >= fw - 2 ? 1 : 0;
       // 排序键（小的好）：编号对调过没有、被挡比例（按 5% 分档，档内不细分）、贴边、离别人远近、个子高矮。
+      // 小图是拿来核对编号的，有没被「从这里起对调」换过的点名就用它：对调要是点错了，小图不能跟着一起错
+      //（盲审第八轮 1.3：把后半段对调到结尾以后，队形 1 的视频里红衣是 1 号，旁边的小图却是黄衣 1 号）。换了又换回来的不算。
       const key = [
-        renumberedAt(corrections, frame.timestamp, dancer) ? 1 : 0, Math.round(coveredShare(person.bbox, others) * 20), touchesEdge, -clearance(person.bbox, others), -(person.bbox.y2 - person.bbox.y1),
+        numberBeforeSwaps(corrections, frame.timestamp, dancer) !== dancer ? 1 : 0, Math.round(coveredShare(person.bbox, others) * 20), touchesEdge, -clearance(person.bbox, others), -(person.bbox.y2 - person.bbox.y1),
       ];
       if (!best || lessThan(key, best.key)) best = { frame, box: person.bbox, key };
     }

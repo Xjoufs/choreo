@@ -12,6 +12,7 @@ import { useProjectFileActions } from "../hooks/useProjectFileActions";
 import { useScreenLayout } from "../hooks/useScreenLayout";
 import { phoneEditorVideoHeights } from "../utils/screenLayout";
 import { buildFormationTimeline } from "../cv/formationTimeline";
+import { addedFormationEffect, withFormationAdded } from "../cv/planFormationRange";
 import { hasWatchableVideo, planAddedFormation } from "../utils/addFormation";
 import { clockLabel, roundToHundredths as round2 } from "../utils/formatTime";
 import { formationHistoryStep } from "../state/formationEditHistory";
@@ -20,6 +21,7 @@ import { useEditorDispatch, useEditorStateRef } from "../state/useEditor";
 import type { Formation } from "../types/formation";
 import { tx } from "../i18n/tx";
 import { displayFormationName, displayFormationNameIn, displayProjectTitle } from "../text/displayNames";
+import { timeEffectText } from "../text/formationTimeText";
 
 interface Notice { id: number; text: string; /** 这条提示对应的那一步编辑完成后的历史深度；还停在这里时才给“撤销”。 */ undoDepth?: number }
 
@@ -195,8 +197,10 @@ export default function FormationEditorScreen() {
   const addFormation = () => {
     if (!currentFormation) return;
     // 放在哪、叫什么由 planAddedFormation 定（有视频加在视频此刻，没有就接在末尾）；这里只管怎么告诉用户。
+    const holds = choreo.autoAnalysis?.segments;
+    const ranges = buildFormationTimeline(choreo.choreography.formations, holds, videoDuration);
     const plan = planAddedFormation({
-      formations, ranges: buildFormationTimeline(choreo.choreography.formations, choreo.autoAnalysis?.segments, videoDuration),
+      formations, ranges,
       videoUri, videoTime: editorStateRef.current.currentTime, videoDuration, copyFrom: currentFormation,
       formationId: `f-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
     });
@@ -208,16 +212,21 @@ export default function FormationEditorScreen() {
       if (!videoExpanded) { session.videoCollapsed = false; setVideoExpanded(true); }
       const taken = displayFormationName(plan.clash.name, formations.indexOf(plan.clash) + 1);
       // 停在一个队形站着的那段时间里：说清它从几秒站到几秒，要在这里另加得先把它的起止改开（盲审第六轮 2.3）。
-      setTimeError(plan.within
+      setTimeError("within" in plan
         ? tx("视频现在停在 {0}，“{1}”从 {2} 站到 {3}，这一刻是它的。要在这里另加一个，先把它的结束时间改早，或把视频拖到两个队形之间。", clockLabel(plan.time), taken, clockLabel(plan.within.start), clockLabel(plan.within.end))
-        : tx("视频现在停在 {0}，这个时刻已经有队形“{1}”了。请把视频拖到要补队形的时刻，再点“添加”。", clockLabel(plan.time), taken));
+        : tx("“{0}”和“{1}”挨得太近，中间放不下一个队形（走过来、站住、走开至少要 3 秒）。先把后一个往后挪。",
+          taken, displayFormationName(plan.noRoom.next.name, formations.indexOf(plan.noRoom.next) + 1)));
       return;
     }
-    dispatch({ type: plan.placement === "insert" ? "INSERT_FORMATION" : "ADD_FORMATION", payload: plan.formation });
     if (plan.placement === "insert") {
+      dispatch({ type: "INSERT_FORMATION", payload: plan.formation, shorten: plan.shorten });
       setTimeError("");
-      showNotice(tx("已在 {0} 添加队形，站位复制自“{1}”", clockLabel(plan.formation.videoTime), displayFormationName(currentFormation.name, currentIndex + 1)));
-    }
+      // 别的队形的时间跟着变了、这里只够站一小会儿，都当场说；这时不再说站位从哪来，免得太长。
+      const also = timeEffectText(addedFormationEffect(ranges, withFormationAdded(formations, plan.formation, plan.shorten), holds, videoDuration,
+        plan.formation.formationId), displayFormationName);
+      showNotice(also ? tx("已在 {0} 添加队形{1}", clockLabel(plan.formation.videoTime), also)
+        : tx("已在 {0} 添加队形，站位复制自“{1}”", clockLabel(plan.formation.videoTime), displayFormationName(currentFormation.name, currentIndex + 1)));
+    } else dispatch({ type: "ADD_FORMATION", payload: plan.formation });
     navigateToFormation(plan.formation);
   };
   const applyFormationTime = (requested?: number) => {

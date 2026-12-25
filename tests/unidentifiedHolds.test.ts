@@ -53,6 +53,8 @@ test("站定的真实框够数可出匿名队形；缺框、多框或关闭开�
   assert.equal(replay(5, 1).formations.length, 0);
   assert.equal(replay(4, 1, true, 300).formations.length, 0, "匿名框落在标定舞台外");
   assert.equal(replay(4, 1, true, 500).formations.length, 1);
+  // 盲审第九轮 4.7：名字只有形状时，标题上没有第几个，英文界面照原样显示成「方阵」。
+  assert.match(card.name, /^队形 1 · ./);
   assert.equal(replay(4, 1, false).formations.length, 0);
   assert.equal(replay(4, 0).formations[0].dancers.filter(p => p.unidentified).length, 4);
 });

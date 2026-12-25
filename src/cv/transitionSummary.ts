@@ -27,7 +27,7 @@ export type DancerMove =
   | { kind: "gone" } // 更早的队形里有过，这时已经不在台上了
   | { kind: "enter"; to: { row: StageRow; side: StageSide } } // prev 里没有（或 prev 为 null）
   | { kind: "still"; at: { row: StageRow; side: StageSide } }
-  /** toward：起点和终点叫法一样、路却不短时，往哪边走。 */
+  /** toward：往哪边走。起点和终点叫法一样、路却不短，或者叫法变了、他自己却没往那边走时才有，这时不写「从哪 → 到哪」。 */
   | { kind: "move"; from: StagePosition; to: StagePosition; toward?: MoveDirection };
 
 type MoveDirection = "left" | "right" | "front" | "back";
@@ -41,8 +41,10 @@ const MOVE_THRESHOLD = 5;
 const SHIFT_DEVIATION_LIMIT = 3;
 /** 起点终点叫法一样时，走了这么远以上就不是「小幅调整」了（舞台坐标，约舞台宽的八分之一）。 */
 const FAR_MOVE = 12;
-/** 离舞台中线这么近以内算「中」，再往外就是左 / 右。 */
-const CENTER_HALF_WIDTH = 5;
+/** 离舞台中线这么近以内算「中」，再往外就是左 / 右：小图上他的圆圈还压着中线，看起来就在中间（盲审第九轮 2.2）。 */
+const CENTER_HALF_WIDTH = 7;
+/** 比最前面的人退后这么多以上，看起来就是站在他后面，不叫「前排」；后排反过来一样（盲审第九轮 2.12）。 */
+const ROW_DEPTH = 8;
 
 interface FormationLayout {
   rowCount: number;
@@ -69,11 +71,15 @@ function analyzeFormationLayout(dancers: ReadonlyArray<FormationDancer>): Format
   const byId = new Map<number, { dancer: FormationDancer; pos: StagePosition }>();
   const rowCount = rows.length;
 
+  const frontmost = Math.max(...dancers.map((dancer) => dancer.y));
+  const backmost = Math.min(...dancers.map((dancer) => dancer.y));
+
   rows.forEach((indices, rowIndex) => {
-    const row = classifyRow(rowIndex, rowCount);
+    const named = classifyRow(rowIndex, rowCount);
     for (const idx of indices) {
       const dancer = dancers[idx];
       if (dancer.unidentified) continue;
+      const row = (named === "front" && frontmost - dancer.y > ROW_DEPTH) || (named === "back" && dancer.y - backmost > ROW_DEPTH) ? "middle" : named;
       byId.set(dancer.id, { dancer, pos: { row, side: classifySide(dancer.x) } });
     }
   });
@@ -251,15 +257,6 @@ export function summarizeTransition(
 const ROW_RANK: Record<StageRow, number> = { back: 0, middle: 1, front: 2 };
 
 /**
- * 前后排是相对叫法：别人挪了、队形从一排变成两排，都会让一个往后退的人「到了前排」（盲审第八轮 4.4）。
- * 排的叫法变了、他自己却没有往那个方向走，就不提排，只说左右。
- */
-function rowsAgree(from: StagePosition, to: StagePosition, dy: number): boolean {
-  const change = ROW_RANK[to.row] - ROW_RANK[from.row];
-  return change === 0 || (change > 0 ? dy >= MOVE_THRESHOLD : dy <= -MOVE_THRESHOLD);
-}
-
-/**
  * 单个舞者在两个队形之间的移动摘要。
  * appearedBefore：更早的队形里有没有他（两个队形里都没有他时，用来分「还没上场」和「已经下场」）。
  */
@@ -293,14 +290,17 @@ export function summarizeDancerMove(
     return { kind: "still", at: nextEntry.pos };
   }
 
-  const agree = rowsAgree(prevEntry.pos, nextEntry.pos, dy);
-  const to: StagePosition = agree ? nextEntry.pos : { row: "middle", side: nextEntry.pos.side };
-  // 左右几乎没动、只是跨过了「中」和「左」的分界：也不说成左右走。
-  const from: StagePosition = {
-    row: agree ? prevEntry.pos.row : "middle",
-    side: Math.abs(dx) >= MOVE_THRESHOLD ? prevEntry.pos.side : nextEntry.pos.side,
-  };
-  if (from.row !== to.row || from.side !== to.side || dist < FAR_MOVE) return { kind: "move", from, to };
+  // 一个位置只有一个叫法：起点就叫上一张卡片上写的那个名字，终点就叫下一张卡片上会写的那个（盲审第九轮 2.2、1.5：
+  // 没动过的人，上一张写「中间」、这一张说他从「右侧」出发）。
+  const from = prevEntry.pos;
+  const to = nextEntry.pos;
+  const sideChanged = from.side !== to.side;
+  const rowChange = ROW_RANK[to.row] - ROW_RANK[from.row];
+  // 叫法是相对的：别人挪了、队形从一排变成两排，都会让一个往后退的人「到了前排」（盲审第八轮 4.4）；只差一步也会从「中」跨到「左」。
+  // 他自己真的往那边走了，才写成「从哪 → 到哪」；去的那个队形只有一排时没有前后可说，左右真的换了就行。
+  const walked = (!sideChanged || Math.abs(dx) >= MOVE_THRESHOLD) &&
+    (rowChange === 0 || (nextLayout.rowCount <= 1 ? sideChanged : rowChange > 0 ? dy >= MOVE_THRESHOLD : dy <= -MOVE_THRESHOLD));
+  if (sideChanged || rowChange !== 0 ? walked : dist < FAR_MOVE) return { kind: "move", from, to };
   const toward: MoveDirection = Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? "left" : "right") : dy > 0 ? "front" : "back";
   return { kind: "move", from, to, toward };
 }
