@@ -120,7 +120,13 @@ interface FormationEditorProps {
    */
   onNotice?: (text: string, undoable: boolean | "same-step") => void;
   /**
-   * 浮在舞台上沿的提示条（外层给内容）。放在舞台这一块里、「N 人已选」那一行下面：
+   * 舞台上方那一行这会儿有没有按钮或要看完的话（选了人、正在加人、刚冒出一句说明）。
+   * 有的时候这一行不能被盖，舞台也不能被盖：外层据此把提示条挪到自己的标题栏里。
+   */
+  onStageRowBusy?: (busy: boolean) => void;
+  /**
+   * 浮在舞台上方那一行上的提示条（外层给内容）；那一行有按钮时这里不画（见 onStageRowBusy）。
+   * 来历：放在舞台这一块里、「N 人已选」那一行下面：
    * 以前由外层浮在这一栏最上面，正好盖住「N 人已选」和改名、换色、去掉那几个按钮；有视频时盖住参考视频里后排的人（盲审第四轮 1.14 / 2.15 / 3.11）。
    */
   stageNotices?: React.ReactNode;
@@ -153,6 +159,7 @@ export default function FormationEditor({
   onNextFormation,
   transitionScope,
   onNotice,
+  onStageRowBusy,
   stageNotices,
 }: FormationEditorProps) {
   const stageRef = useRef<ViewInstance | HTMLDivElement | null>(null);
@@ -244,6 +251,14 @@ export default function FormationEditor({
   const pencilActionsRef = useRef<{ tap: () => void; squeeze: () => void }>({ tap: () => {}, squeeze: () => {} });
 
   const dancers = selectedFormation?.dancers ?? [];
+  /**
+   * 舞台上方那一行这会儿不只是一句操作提示：有按钮（选了人、正在加人），或刚冒出一句要看完的话。
+   * 这时外层的提示条既不盖这一行，也不盖舞台（小手机上舞台只有 160 点高，后排的人会被盖住），由外层挪到标题栏。
+   */
+  const stageRowBusy = adding || Boolean(flash) || dancers.some(d => selectedIds.includes(d.id));
+  const onStageRowBusyRef = useRef(onStageRowBusy);
+  onStageRowBusyRef.current = onStageRowBusy;
+  useEffect(() => { onStageRowBusyRef.current?.(stageRowBusy); }, [stageRowBusy]);
   // 圆点按存下来的站位定大小（拖动途中不跟着变），挤的队形自动小一点。
   const markerScale = workspaceMarkerScale(workspaceWidth * zoom, nearestDancerGap(dancers));
   const stageDancers = useTweenedDancers(
@@ -1025,8 +1040,6 @@ export default function FormationEditor({
           </Pressable>;
         })}
       </ScrollView>;
-    /** 舞台上方那一行现在只是一句操作提示（没有按钮，也没有刚发生的事要说）。 */
-    const rowIdle = !adding && !flash && !selection.length && !selectionBox && !hoverLabel;
     return <View style={[workspaceStyles.root, toolRail && workspaceStyles.rootRail]}>
       {/* 舞台这一栏一直包在同一个容器里：工具栏换到侧边或换回底部时，舞台、缩放、选中都不重建。 */}
       <View style={workspaceStyles.main}>
@@ -1112,11 +1125,11 @@ export default function FormationEditor({
           </Pressable>}
         </View>}
       </View>
-      {/* 外层给的提示和报错：浮着，不占排版位置。舞台上方那一行只是一句操作提示时盖在那一行上，刚改完的结果马上能看全；
-          那一行有按钮（选了人、正在加人）或有话要说时让开，落到舞台上沿，「N 人已选」和它的按钮照样点得到。
-          以前一律压在舞台上沿，小手机上舞台只有 160 点高，后排的人整个被盖住好几秒（盲审第五轮 1.6）。 */}
-      {stageNotices ? <View testID="formation-notice-layer" pointerEvents="box-none"
-        style={[workspaceStyles.stageNotices, !rowIdle && workspaceStyles.stageNoticesOnStage]}>{stageNotices}</View> : null}
+      {/* 外层给的提示和报错：浮着，不占排版位置，盖在舞台上方那一行上（那一行只是一句操作提示时），刚改完的结果紧挨着舞台。
+          那一行有按钮（选了人、正在加人）或有话要说时这里不画，外层把提示挪到标题栏：「N 人已选」和它的按钮照样点得到，舞台上的人也不被盖。
+          以前这种时候落在舞台上沿：小手机上舞台只有 160 点高，后排的圆点被盖住上半边（盲审第五轮 1.6 和它的复查）。 */}
+      {stageNotices && !stageRowBusy ? <View testID="formation-notice-layer" pointerEvents="box-none"
+        style={workspaceStyles.stageNotices}>{stageNotices}</View> : null}
       <View style={workspaceStyles.transport}>
         <View style={workspaceStyles.undoGroup}>
           {[[tx("撤销"), "rotate-ccw", onUndo ?? undo, onUndo ? canUndo : editor.canUndoHere], [tx("重做"), "rotate-cw", onRedo ?? redo, onRedo ? canRedo : editor.canRedoHere]].map(([label, icon, callback, enabled]) => <Pressable key={String(label)} accessibilityRole="button" accessibilityLabel={String(label)} disabled={!enabled} onPress={() => { if (enabled) (callback as () => void)(); }} style={workspaceStyles.iconButton}><Feather name={icon as any} size={22} color={enabled ? "white" : "rgba(247,245,240,0.28)"} /></Pressable>)}
@@ -1661,8 +1674,8 @@ const workspaceStyles = StyleSheet.create({
   emptyActionText: { color: STUDIO_COLORS.text, fontSize: 13, fontWeight: "600", flexShrink: 1 },
   viewport: { flex: 1, minHeight: 80, alignItems: "center", justifyContent: "center", overflow: "hidden" },
   // 提示条：盖在舞台上沿，不占排版位置（出现、消失时舞台不动）。
-  stageNotices: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 6 },
-  stageNoticesOnStage: { top: SELECTION_ROW_HEIGHT },
+  // 正好盖住舞台上方那一行，提示条在这一行里上下居中：带「撤销」的那种比这一行高 2 点，上下各出去 1 点，碰不到舞台框（隔着 4 点）。
+  stageNotices: { position: "absolute", top: 0, left: 0, right: 0, height: SELECTION_ROW_HEIGHT, justifyContent: "center", zIndex: 6 },
   stage: { flex: 1, borderWidth: 1, borderColor: STUDIO_COLORS.accentLine, borderRadius: 14, overflow: "hidden" },
   ringLegend: { position: "absolute", top: 5, right: 10, zIndex: 1, color: STAGE_COLORS.uncertain, fontSize: STUDIO_TYPE.caption, fontWeight: "600", opacity: 0.9 },
   backLabel: { position: "absolute", top: 5, left: 10, zIndex: 1, color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, fontWeight: "600", opacity: 0.8 },

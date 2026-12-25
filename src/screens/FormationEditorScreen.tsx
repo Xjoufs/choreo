@@ -93,6 +93,8 @@ export default function FormationEditorScreen() {
   const [videoLarge, setVideoLargeState] = useState(session.videoLarge);
   const [focusDancers, setFocusDancersState] = useState(session.focusDancers);
   const [notice, setNoticeState] = useState<Notice | null>(session.notice);
+  /** 舞台上方那一行这会儿有按钮或要看完的话（FormationEditor 报上来）：提示条不能盖它，挪到标题栏。 */
+  const [stageRowBusy, setStageRowBusy] = useState(false);
   const stripRef = useRef<ScrollViewInstance>(null);
   const listRef = useRef<ScrollViewInstance>(null);
   const synchronizedFormationId = useRef<string | null>(null);
@@ -459,18 +461,26 @@ export default function FormationEditorScreen() {
   const showVideo = videoExpanded && hasVideo;
   // 报错和提示。上下排时浮在舞台上沿（不占排版高度）：以前它们排在名字和时间下面，一出现下面的视频和舞台整体下移，
   // 手指正要点的人挪了位置；没有视频时直接把舞台挤小，SE 上舞台从 321 缩到 279（2026-12-24 盲审第三轮 1.18）。
-  // 浮在哪：舞台那一块的最上面、「N 人已选」那一行的下面（由 FormationEditor 摆）。之前浮在名字和时间那一条的下沿，
-  // 盖住了「N 人已选」和它的按钮，有视频时盖住参考视频里后排的人（盲审第四轮 1.14 / 2.15 / 3.11）。
+  // 浮在哪，只有两处，都不盖舞台上的人、不挡按钮：
+  // · 改完的结果（提示条）：舞台上方那一行只是一句操作提示时，盖在那一行上（由 FormationEditor 摆），紧挨着舞台；
+  //   那一行有按钮（选了人、正在加人）时，盖在这一页标题上。标题只是字，盖几秒不耽误事。
+  // · 时间填错的报错：一律盖在标题上，就在时间那一行的正上方（以前和提示条一起浮在舞台上方，离时间框隔着一个视频）。
+  // 标题上一次只放一条：两条都有时放提示条（刚做的事），它走了报错还在。
+  // 走过的弯路：浮在名字和时间那一条的下沿，盖住「N 人已选」和它的按钮、有视频时盖住参考视频里后排的人（盲审第四轮 1.14 / 2.15 / 3.11）；
+  // 落到舞台上沿，小手机上舞台只有 160 点高，后排圆点的上半边被盖住（盲审第五轮 1.6 和它的复查）。
   // 左右并排时它们在左栏里，本来就不影响舞台，照旧排在名字和时间下面。
   const floatNotices = !layout.sideBySide;
-  const notices = <>
-    {Boolean(timeError) && <Text accessibilityRole="alert" style={floatNotices ? [styles.timeError, styles.timeErrorFloating] : styles.timeError}>{timeError}</Text>}
-    {notice && !noticeStale && <FadeInView key={notice.id} offset={-6} style={styles.notice}>
-      <Feather name="check-circle" size={14} color={STUDIO_COLORS.success} />
-      <Text accessibilityLiveRegion="polite" numberOfLines={2} style={styles.noticeText}>{notice.text}</Text>
-            {noticeUndoable && <Pressable accessibilityRole="button" accessibilityLabel={tx("撤销这次修改")} onPress={() => restoreHistory("undo")} style={({ pressed }) => [styles.noticeUndo, pressed && styles.pressed]}><Text style={styles.applyText}>{tx("撤销")}</Text></Pressable>}
-    </FadeInView>}
-  </>;
+  type NoticePlace = "side" | "row" | "header";
+  const noticeAlive = Boolean(notice && !noticeStale);
+  const noticeInHeader = floatNotices && stageRowBusy && noticeAlive;
+  const errorInHeader = floatNotices && Boolean(timeError) && !noticeInHeader;
+  const errorNode = (place: NoticePlace) => timeError ? <Text accessibilityRole="alert" style={place === "side" ? styles.timeError : [styles.timeError, styles.timeErrorFloating, styles.timeErrorInHeader]}>{timeError}</Text> : null;
+  const noticeNode = (place: NoticePlace) => notice && !noticeStale ? <FadeInView key={notice.id} offset={-6} style={[styles.notice, place === "row" && styles.noticeOnRow, place === "header" && styles.noticeInHeader]}>
+    <Feather name="check-circle" size={14} color={STUDIO_COLORS.success} />
+    {/* 标题栏里窄（两个按钮中间），多给一行：最长的那几句（翻转后两人叠在一起）也能写全。 */}
+    <Text accessibilityLiveRegion="polite" numberOfLines={place === "header" ? 3 : 2} style={[styles.noticeText, place === "header" && styles.noticeTextInHeader]}>{notice.text}</Text>
+    {noticeUndoable && <Pressable accessibilityRole="button" accessibilityLabel={tx("撤销这次修改")} onPress={() => restoreHistory("undo")} style={({ pressed }) => [styles.noticeUndo, pressed && styles.pressed]}><Text style={styles.applyText}>{tx("撤销")}</Text></Pressable>}
+  </FadeInView> : null;
   const sideWidth = Math.round(Math.min(SIDE_PANEL_MAX, Math.max(SIDE_PANEL_MIN, layout.width * SIDE_PANEL_SHARE)));
   // 手机（上下排的窄窗口）：视频按窗口高度给两档，点「放大」时把队形名和时间两行收起来、高度让给视频，舞台大小不变。
   const phone = !side && !layout.regular;
@@ -522,7 +532,8 @@ export default function FormationEditorScreen() {
   const editorInStep = choreo.selectedFormationId === currentFormation.formationId ||
     (pendingSwitch.current !== null && pendingSwitch.current === choreo.selectedFormationId);
   const editorPane = editorInStep && <FormationEditor workspace showToolbar={false} showFooter={false} formationStrip={formationStrip} transitionScope={choreo.projectId ?? "unsaved"} onNotice={(text, undoable) => showNotice(text, undoable === "same-step" ? historyDepth : undoable ? historyDepth + 1 : undefined)}
-      stageNotices={floatNotices ? <View testID="formation-floating-notices" pointerEvents="box-none">{notices}</View> : undefined} onVideoPress={hasVideo ? handleVideoDisclosure : undefined} undoEnabled={undoEnabled} onUndo={() => restoreHistory("undo")} onRedo={() => restoreHistory("redo")}
+      onStageRowBusy={setStageRowBusy}
+      stageNotices={floatNotices && noticeAlive ? <View testID="formation-floating-notices" pointerEvents="box-none">{noticeNode("row")}</View> : undefined} onVideoPress={hasVideo ? handleVideoDisclosure : undefined} undoEnabled={undoEnabled} onUndo={() => restoreHistory("undo")} onRedo={() => restoreHistory("redo")}
       onPreviousFormation={currentIndex > 0 ? () => navigateToFormation(formations[currentIndex - 1]) : undefined}
       onNextFormation={currentIndex < formations.length - 1 ? () => navigateToFormation(formations[currentIndex + 1]) : undefined} />;
 
@@ -530,12 +541,13 @@ export default function FormationEditorScreen() {
     <View style={styles.header}>
       <Pressable accessibilityRole="button" accessibilityLabel={tx("返回")} style={styles.button} onPress={goBack}><Feather name="arrow-left" size={25} color="white" /></Pressable>
       <View style={styles.titleBlock}>
-        <Text accessibilityRole="header" numberOfLines={1} style={[styles.title, styles.titleCompact]}>{displayProjectTitle(choreo.choreography.title) || displayFormationName(currentFormation.name, currentIndex + 1)}</Text>
+        <Text accessibilityRole="header" numberOfLines={1} style={styles.headerTitle}>{displayProjectTitle(choreo.choreography.title) || displayFormationName(currentFormation.name, currentIndex + 1)}</Text>
         {projectActions.saveStatus === "error"
           ? <Pressable accessibilityRole="button" accessibilityLabel={tx("未能保存到本机，点此重试")} hitSlop={8} onPress={() => void projectActions.save()}>
             <Text accessibilityLiveRegion="polite" style={[styles.saveStatus, styles.saveError]}>{tx("未能保存 · 点此重试")}</Text>
           </Pressable>
           : <Text accessibilityLiveRegion="polite" style={styles.saveStatus}>{({ idle: tx("队形 {0} / {1}", currentIndex + 1, formations.length), saving: tx("保存中…"), saved: tx("已自动保存到本机") })[projectActions.saveStatus]}</Text>}
+        {noticeInHeader || errorInHeader ? <View testID="formation-header-notices" style={styles.headerNotices}>{noticeInHeader ? noticeNode("header") : errorNode("header")}</View> : null}
       </View>
       {hasVideo && <Pressable accessibilityRole="button" accessibilityLabel={videoExpanded ? tx("收起视频参考") : tx("展开视频参考")} accessibilityState={{ expanded: videoExpanded }} style={styles.button} onPress={handleVideoDisclosure}><Feather name={videoExpanded ? "video-off" : "video"} size={21} color={videoExpanded ? STUDIO_COLORS.accent : "white"} /></Pressable>}
     </View>
@@ -583,7 +595,7 @@ export default function FormationEditorScreen() {
             {timeControls}
             <Text style={[styles.timeNote, side && styles.timeNoteSide]} numberOfLines={1}>{hasVideo ? tx("写成 分:秒，或只写秒数；「此刻」取视频现在停的位置") : tx("写成 分:秒，或只写秒数")}</Text>
           </View>}
-          {floatNotices ? null : notices}
+          {floatNotices ? null : <>{errorNode("side")}{noticeNode("side")}</>}
         </View>
         {showVideo ? <View style={side ? styles.sideVideo : styles.video}>{videoPanel}</View> : null}
         {formationList}
@@ -595,10 +607,15 @@ export default function FormationEditorScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: STUDIO_COLORS.background },
-  header: { height: 56, flexDirection: "row", alignItems: "center", borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: STUDIO_COLORS.hairline, paddingHorizontal: 6 },
+  header: { height: 56, flexDirection: "row", alignItems: "center", borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: STUDIO_COLORS.hairline, paddingHorizontal: 6, zIndex: 1 },
+  // 盖在标题上的提示：只占返回和右边按钮中间这一块，底色和页面一样，标题不从提示条四周露出一截。
+  headerNotices: { position: "absolute", left: 0, right: 0, top: 0, minHeight: 56, justifyContent: "center", backgroundColor: STUDIO_COLORS.background },
   button: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
-  titleBlock: { flex: 1, alignItems: "center" },
-  titleCompact: { flex: 0, alignSelf: "stretch" },
+  // 撑满标题栏的高度（字照旧居中）：盖在标题上的提示从标题栏顶上算起。
+  titleBlock: { flex: 1, alignItems: "center", alignSelf: "stretch", justifyContent: "center" },
+  // 标题栏里的作品名。不写 flex：这一格是定高的竖排容器，网页上 flex: 0 的行在里面会被压成 0 高，整行不见
+  // （以前是 title 加 flex: 0，那一格不定高时没事；改成定高那次在网页版上作品名没了）。
+  headerTitle: { fontSize: 17, color: STUDIO_COLORS.text, textAlign: "center", fontWeight: "700", alignSelf: "stretch" },
   title: { flex: 1, fontSize: 17, color: STUDIO_COLORS.text, textAlign: "center", fontWeight: "700" },
   text: { fontSize: 15, color: STUDIO_COLORS.text },
   invalidState: { flex: 1, alignItems: "center", justifyContent: "center", gap: 16 },
@@ -622,12 +639,18 @@ const styles = StyleSheet.create({
   applyButton: { minWidth: 52, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 12, paddingHorizontal: 10, backgroundColor: STUDIO_COLORS.accentSoft },
   notice: { flexDirection: "row", alignItems: "center", gap: 6, marginHorizontal: 12, marginTop: 6, paddingLeft: 10, paddingRight: 4, minHeight: 36, borderRadius: 10, backgroundColor: STUDIO_COLORS.surface, borderWidth: 1, borderColor: STUDIO_COLORS.hairline },
   noticeText: { flex: 1, color: STUDIO_COLORS.text, fontSize: 12, lineHeight: 16, paddingVertical: 4 },
+  // 宽窗口（平板竖着）上标题栏有七八百点宽：提示条不跟着拉满，否则那句话在最左、「撤销」在最右，离得太远。
+  noticeInHeader: { marginHorizontal: 0, marginTop: 0, width: "100%", maxWidth: 440, alignSelf: "center" },
+  noticeTextInHeader: { paddingVertical: 2 },
+  // 盖在舞台上方那一行上时由那一层上下居中，自己不再留上边距（留着会往下压到舞台框上沿 4 点）。
+  noticeOnRow: { marginTop: 0 },
   noticeUndo: { minWidth: 52, minHeight: 44, alignItems: "center", justifyContent: "center" },
   applyText: { color: STUDIO_COLORS.accent, fontSize: 14, fontWeight: "700" },
   pressed: { opacity: 0.7 },
   timeNote: { flex: 1, color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, lineHeight: 16 },
   timeError: { color: STUDIO_COLORS.warning, fontSize: 12, paddingHorizontal: 12, paddingTop: 6 },
   timeErrorFloating: { marginHorizontal: 12, marginTop: 6, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 10, backgroundColor: STUDIO_COLORS.surface, borderWidth: 1, borderColor: STUDIO_COLORS.warning, overflow: "hidden" },
+  timeErrorInHeader: { marginHorizontal: 0, marginTop: 0, paddingVertical: 4, width: "100%", maxWidth: 440, alignSelf: "center" },
   video: { flexShrink: 0, marginTop: 6 },
   videoSizeToggle: { height: STUDIO_TOUCH.min, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 10, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.10)" },
   videoSizeToggleText: { color: "#ffffff", fontSize: 12, fontWeight: "700" },

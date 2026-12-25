@@ -399,20 +399,24 @@ test("刚写完时间就去点别的队形：先把时间存下再换，不看�
 });
 
 // 2026-11-24 盲审：提示条、报错一出现，下面的视频和舞台就整体下移，手指正要点的人挪了位置。
-test("手机上带视频时，提示和报错浮在视频上沿，不再把视频和舞台往下挤", () => {
+test("手机上带视频时，提示和报错都浮着（报错在标题上、提示在舞台上方），不再把视频和舞台往下挤", () => {
   const h = harness({ screen: true });
   h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 20) });
   withVideo(h);
   const meta = () => h.nodes().find(n => n.props.testID === "formation-meta");
   const inMeta = pattern => h.nodes(meta()).some(n => n.type === "Text" && pattern.test(flatText(n.props.children)));
   const floating = () => h.nodes().find(n => n.props.testID === "formation-floating-notices");
+  const onTitle = () => h.nodes().find(n => n.props.testID === "formation-header-notices");
   typeTime(h, START, "abc"); press(h, "确定队形时间");
   assert.ok(alertsShown(h).length > 0);
   assert.equal(inMeta(/没看懂开始时间/), false, "报错不在排版流里");
-  assert.ok(floating() && h.nodes(floating()).some(n => /没看懂开始时间/.test(flatText(n.props.children))));
+  // 时间的报错盖在标题上（时间那一行的正上方），不交给编辑器摆到舞台上方去。
+  assert.ok(onTitle() && h.nodes(onTitle()).some(n => /没看懂开始时间/.test(flatText(n.props.children))));
+  assert.equal(floating(), undefined);
   typeTime(h, START, "0:05"); press(h, "确定队形时间");
   assert.equal(inMeta(/时间已改为/), false);
   assert.ok(h.nodes(floating()).some(n => /时间已改为 0:05–0:17/.test(flatText(n.props.children))));
+  assert.equal(onTitle(), undefined, "改好了：标题上的报错收掉");
 });
 
 // 2026-12-24 盲审第三轮 1.18：没有视频的手工作品，提示和报错排在排版流里，一出现就把舞台挤小（SE 上 321 → 279）。
@@ -423,12 +427,15 @@ test("手机上没有视频时，提示和报错同样浮着，不把舞台挤�
   const meta = () => h.nodes().find(n => n.props.testID === "formation-meta");
   const inMeta = pattern => h.nodes(meta()).some(n => n.type === "Text" && pattern.test(flatText(n.props.children)));
   const floating = () => h.nodes().find(n => n.props.testID === "formation-floating-notices");
+  const onTitle = () => h.nodes().find(n => n.props.testID === "formation-header-notices");
   typeTime(h, START, "abc"); press(h, "确定队形时间");
   assert.equal(inMeta(/没看懂开始时间/), false, "报错不在排版流里");
-  assert.ok(floating() && h.nodes(floating()).some(n => /没看懂开始时间/.test(flatText(n.props.children))));
+  assert.ok(onTitle() && h.nodes(onTitle()).some(n => /没看懂开始时间/.test(flatText(n.props.children))));
+  assert.equal(floating(), undefined);
   typeTime(h, START, "0:05"); press(h, "确定队形时间");
   assert.equal(inMeta(/时间已改为/), false);
   assert.ok(h.nodes(floating()).some(n => /时间已改为 0:05–0:17/.test(flatText(n.props.children))));
+  assert.equal(onTitle(), undefined, "改好了：标题上的报错收掉");
 });
 
 // 2026-11-23 盲审：删除横幅过期后还留着，点它的“撤销”撤掉的是后来的别的操作。
@@ -1116,12 +1123,13 @@ test("换一种摆法：条上第一个是「原来的」，点了回到换之�
 
 // 2026-12-24 盲审第四轮 1.14 / 2.15 / 3.11：提示条盖住「1 人已选」和它的按钮；有视频时盖住参考视频里后排的人。
 // 2026-12-25 盲审第五轮 1.6：一律压在舞台上沿，小手机上后排的人整个被盖住好几秒。
-test("提示条浮着不占位置：没选人时盖在舞台上方那句操作提示上，不挡舞台；选了人就让开，不盖选中工具", () => {
+// 2026-12-25 第五轮复查：选了人以后还落在舞台上沿，SE 上后排圆点的上半边被盖住。
+test("提示条浮着不占位置：没选人时盖在舞台上方那句操作提示上；选了人、正在加人时编辑器不画它，报给外层去摆", () => {
   const marker = { type: "View", props: { testID: "notice-under-test" } };
   const h = harness({ workspace: true, dancers: threeTwo(), stageNotices: marker });
   const inside = (testID) => h.nodes(byTestId(h, testID)).some(n => n.props.testID === "notice-under-test");
+  const drawn = (host = h) => host.nodes().some(n => n.props.testID === "notice-under-test");
   const layerStyle = () => Object.assign({}, ...[byTestId(h, "formation-notice-layer").props.style].flat().filter(Boolean));
-  const rowHeight = Object.assign({}, ...[byTestId(h, "formation-selection-row").props.style].flat().filter(Boolean)).height;
   assert.equal(inside("formation-notice-layer"), true);
   assert.equal(inside("formation-selection-row"), false, "不在「N 人已选」那一行里，那一行的高度不跟着变");
   assert.equal(inside("formation-workspace-viewport"), false, "不在舞台那一块里（那一块会裁掉伸出去的部分）");
@@ -1129,22 +1137,78 @@ test("提示条浮着不占位置：没选人时盖在舞台上方那句操作�
   assert.equal(layerStyle().position, "absolute");
   assert.equal(layerStyle().top, 0, "没选人：从舞台上方那一行的上沿起，盖住的是那句操作提示");
   assert.equal(byTestId(h, "formation-notice-layer").props.pointerEvents, "box-none", "提示条以外的地方照样能点到舞台");
-  // 选了人：那一行是「1 人已选」和改名、颜色、去掉，提示条落到它下面（舞台上沿）。
+  assert.deepEqual(h.rowBusy, [false], "一进来报一次：那一行没有按钮");
+  // 选了人：那一行是「1 人已选」和改名、颜色、去掉。提示条既不盖这一行，也不落到舞台上。
   tap(h, 30, 35);
   assert.ok(texts(h).some(text => /1 人已选/.test(text)), texts(h).join(" | "));
-  assert.equal(layerStyle().top, rowHeight, "选了人：让开那一行");
-  // 正在加人：那一行有「结束添加」。
+  assert.equal(drawn(), false, "选了人：编辑器里哪儿都不画提示条");
+  assert.equal(h.rowBusy.at(-1), true, "并且报给外层");
+  // 点空白取消选中：提示条回到那一行上。
+  tap(h, 5, 95);
+  assert.equal(texts(h).some(text => /人已选/.test(text)), false, texts(h).join(" | "));
+  assert.equal(inside("formation-notice-layer"), true);
+  assert.equal(h.rowBusy.at(-1), false);
+  // 正在加人：那一行有「结束添加」，舞台要留着放人。
   const adding = harness({ workspace: true, dancers: threeTwo(), stageNotices: marker });
   press(adding, "舞者"); press(adding, "点舞台加人");
-  assert.equal(Object.assign({}, ...[byTestId(adding, "formation-notice-layer").props.style].flat().filter(Boolean)).top, rowHeight);
+  assert.equal(drawn(adding), false);
+  assert.equal(adding.rowBusy.at(-1), true);
+});
 
-  // 编辑页（上下排）把提示交给编辑器去摆；自己那一栏里不再有浮层。
+test("编辑页（上下排）：舞台上方那一行有按钮时，提示和报错盖在这一页的标题上，不盖舞台也不挡按钮", () => {
   const page = harness({ screen: true });
+  const header = () => byTestId(page, "formation-header-notices");
+  const said = (node, pattern) => Boolean(node) && page.nodes(node).some(n => pattern.test(flatText(n.props.children)));
+  // 没选人：交给编辑器去摆（盖在舞台上方那句操作提示上）；自己这边不画。
   editorNode(page).props.onNotice("已经是「一排」了。", false); page.render();
-  const handed = editorNode(page).props.stageNotices;
-  assert.ok(handed && page.nodes(handed).some(n => /已经是「一排」了/.test(flatText(n.props.children))));
-  const meta = byTestId(page, "formation-meta");
-  assert.equal(page.nodes(meta).some(n => /已经是「一排」了/.test(flatText(n.props.children))), false);
+  assert.ok(said(editorNode(page).props.stageNotices, /已经是「一排」了/));
+  assert.equal(header(), undefined);
+  assert.equal(said(byTestId(page, "formation-meta"), /已经是「一排」了/), false, "不排在名字和时间那一栏里，不把舞台往下挤");
+  // 编辑器报「那一行有按钮了」（选了人）：同一条提示挪到标题上。
+  editorNode(page).props.onStageRowBusy(true); page.render();
+  assert.ok(said(header(), /已经是「一排」了/));
+  const style = Object.assign({}, ...[header().props.style].flat().filter(Boolean));
+  assert.equal(style.position, "absolute", "浮着，不改标题栏的高度");
+  assert.ok(style.backgroundColor, "有底色：标题不从提示条四周露出一截");
+  // 带撤销的也一样，按钮还在。
+  editorNode(page).props.onNotice("1 号和 2 号已交换位置，可撤销。", false); page.render();
+  assert.ok(said(header(), /已交换位置/));
+  // 作品名那一行不写 flex：它所在的那一格撑满标题栏（定高），网页上 flex: 0 的行放在里面会被压成 0 高，
+  // 作品名整行不见（改这一处时在网页版上出过）。
+  const titleLine = page.nodes().find(n => n.props.accessibilityRole === "header");
+  const titleLineStyle = Object.assign({}, ...[titleLine.props.style].flat().filter(Boolean));
+  assert.deepEqual([titleLineStyle.flex, titleLineStyle.flexBasis, titleLineStyle.height], [undefined, undefined, undefined]);
+  // 没有提示时标题上什么都不盖。
+  const quiet = harness({ screen: true });
+  editorNode(quiet).props.onStageRowBusy(true); quiet.render();
+  assert.equal(byTestId(quiet, "formation-header-notices"), undefined);
+  assert.equal(editorNode(quiet).props.stageNotices, undefined, "也不交给编辑器一个空壳");
+  // 那一行空出来（取消选中）：回到舞台上方。
+  editorNode(page).props.onStageRowBusy(false); page.render();
+  assert.equal(header(), undefined);
+  assert.ok(said(editorNode(page).props.stageNotices, /已交换位置/));
+});
+
+test("标题上一次只盖一条：时间的报错和刚做的事的提示都有时放提示，提示走了报错还在", () => {
+  const h = harness({ screen: true });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 20) });
+  h.render();
+  const onTitle = () => h.nodes(byTestId(h, "formation-header-notices") ?? []).map(n => flatText(n.props.children)).join(" | ");
+  typeTime(h, START, "abc"); press(h, "确定队形时间");
+  assert.match(onTitle(), /没看懂开始时间/);
+  // 没选人时来了一条提示：它在舞台上方，标题上还是报错，两条各在各的地方。
+  editorNode(h).props.onNotice("已经是「一排」了。", false); h.render();
+  assert.match(onTitle(), /没看懂开始时间/);
+  assert.doesNotMatch(onTitle(), /已经是「一排」了/);
+  assert.ok(h.nodes(editorNode(h).props.stageNotices).some(n => /已经是「一排」了/.test(flatText(n.props.children))));
+  // 选了人：提示也得上标题。只放提示这一条，不把标题栏撑高去压下面的时间框。
+  editorNode(h).props.onStageRowBusy(true); h.render();
+  assert.match(onTitle(), /已经是「一排」了/);
+  assert.doesNotMatch(onTitle(), /没看懂开始时间/);
+  // 提示到时间走了（4 秒）：报错还没改，回到标题上。
+  h.flushLongPress(); h.render();
+  assert.doesNotMatch(onTitle(), /已经是「一排」了/);
+  assert.match(onTitle(), /没看懂开始时间/);
 });
 
 test("换一种摆法：人数不变换站法，不给范围选项；只有一个人时不能点", () => {

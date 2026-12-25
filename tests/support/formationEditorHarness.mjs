@@ -20,6 +20,8 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
   let cursor = 0;
   const slots = [];
   let effects = [];
+  /** 编辑器每次报上来的「舞台上方那一行有没有按钮」（onStageRowBusy），按先后。 */
+  const rowBusy = [];
   let tree;
   let handlers;
   let creations = 0;
@@ -150,7 +152,7 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
   const component = load(screen ? "src/screens/FormationEditorScreen.tsx" : "src/components/FormationEditor.tsx").default;
   function render() {
     cursor = 0; effects = [];
-    tree = component({ showToolbar: false, showFooter: false, workspace, onUndo, onRedo, onNotice, undoEnabled, stageNotices });
+    tree = component({ showToolbar: false, showFooter: false, workspace, onUndo, onRedo, onNotice, undoEnabled, stageNotices, onStageRowBusy: (busy) => { rowBusy.push(busy); } });
     effects.forEach(({ slot }) => slot.cleanup?.());
     effects.forEach(({ slot, callback }) => { slot.cleanup = callback(); });
     return tree;
@@ -166,7 +168,7 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
   render();
   (nodes().find((node) => node.props.testID === "formation-stage-touch") ?? nodes().find((node) => node.props.onLayout))?.props.onLayout({ nativeEvent: { layout: geometry } });
   return {
-    render, nodes, dispatch, actions, alerts, haptics, routes, editorActions, editorState, geometry, window, listeners, pencil, stage,
+    render, nodes, dispatch, actions, alerts, haptics, routes, editorActions, editorState, geometry, window, listeners, pencil, stage, rowBusy,
     // 测试要切界面语言时拿这一份宿主里的 tx 模块（每个宿主各有一份）。
     load,
     get state() { return state; }, get handlers() { return handlers; }, get creations() { return creations; },
