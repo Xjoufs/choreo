@@ -1220,30 +1220,49 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
 
     const isCurrent = () => latestState.current.sourceRevision === choreo.sourceRevision &&
       latestState.current.analysisPreview === analysis;
-    const replace = () => { if (!isCurrent()) return; dispatch({
+    const replace = () => { if (!isCurrent()) return false; dispatch({
       type: "APPLY_AUTO_FORMATION_ANALYSIS",
       payload: analysis,
       replaceExisting: true,
       sourceRevision: choreo.sourceRevision,
       expectedPreview: analysis,
-    }); };
+    }); return true; };
 
-    if (choreo.choreography.formations.length === 0) {
+    const current = choreo.choreography.formations;
+    if (current.length === 0) {
       replace();
       return;
     }
 
+    // 新识别的结果不和现在的队形合并（主人 2026-12-25，盲审第六轮 2.2）：整份换掉。所以问的时候说清楚换掉几个、
+    // 里面有几个是人自己排的或改过的；换完当场给一条撤销的路（检查页没有撤销按钮）。
+    const byHand = current.filter((formation) => !formation.isAIGenerated).length;
+    const edited = current.filter((formation) => formation.isAIGenerated && formation.isManuallyEdited).length;
+    const mine = byHand > 0 && edited > 0 ? tx("其中有你自己排的 {0} 个、改过的 {1} 个。", byHand, edited)
+      : byHand > 0 ? tx("其中有你自己排的 {0} 个。", byHand)
+      : edited > 0 ? tx("其中有你改过的 {0} 个。", edited) : "";
     Alert.alert(
       tx("替换现有队形？"),
-      tx("换成新识别的结果会替换当前项目中的队形。"),
+      tx("现在的 {0} 个队形会全部换成新识别的 {1} 个。", current.length, analysis.formations.length) + mine + tx("换完可以马上撤销。"),
       [
         { text: tx("保留现在的"), style: "cancel", onPress: () => {
           if (isCurrent()) dispatch({ type: "SET_REVIEW_SOURCE", payload: "current" });
         } },
-        { text: tx("换成新的"), style: "destructive", onPress: replace },
+        { text: tx("换成新的"), style: "destructive", onPress: () => {
+          const depth = latestState.current.formationEditHistoryPast.length;
+          if (!replace()) return;
+          // 撤销只在换完以后没有别的改动时管用：这时退一步正好回到换之前（原来的队形在，新识别的那份也还等在一边）。
+          Alert.alert(
+            tx("已换成新识别的 {0} 个队形", analysis.formations.length),
+            tx("原来的 {0} 个队形换掉了。换错了可以马上撤销。", current.length),
+            [{ text: tx("好"), style: "cancel" }, { text: tx("撤销"), onPress: () => {
+              if (latestState.current.formationEditHistoryPast.length === depth + 1) dispatch({ type: "UNDO_FORMATION_EDIT" });
+            } }],
+          );
+        } },
       ],
     );
-  }, [choreo.analysisPreview, choreo.sourceRevision, choreo.choreography.formations.length, dispatch]);
+  }, [choreo.analysisPreview, choreo.sourceRevision, choreo.choreography.formations, dispatch]);
 
   const retry = useCallback(async () => {
     const videoInfo = choreo.videoInfo;
