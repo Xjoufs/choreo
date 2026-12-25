@@ -105,6 +105,24 @@ test("the help sheet of the watch tab explains the orange dashed ring while some
   assert.doesNotMatch(text(h.render(FormationLegend, { timeline: timeline(true) })), /橙色/);
 });
 
+// 第九轮合并后复查：小手机上说明正好露出整五条，下面就是「知道了」，看不出后面还有七条。
+test("the help sheet says there is more below until it is scrolled to the end", () => {
+  const h = harness(undefined, { platform: "ios", stubs: { "react-native-svg": SVG } });
+  const StageHelpSheet = h.load("src/components/StageHelpSheet.tsx").default;
+  const draw = () => h.render(StageHelpSheet, { visible: true, onClose() {}, page: "sync", timeline: [], mirrored: false, tidied: true, realPaths: false, fullPaths: false, focused: false });
+  const more = () => find(draw(), (n) => n.props?.testID === "stage-help-more");
+  const list = () => find(draw(), (n) => n.type === "ScrollView").props;
+  assert.equal(more(), null, "not measured yet");
+  list().onLayout({ nativeEvent: { layout: { height: 300 } } });
+  list().onContentSizeChange(300, 590);
+  assert.match(text(more()), /往下滑还有/);
+  list().onScroll({ nativeEvent: { contentOffset: { y: 288 } } });
+  assert.equal(more(), null, "at the end");
+  list().onScroll({ nativeEvent: { contentOffset: { y: 0 } } });
+  list().onContentSizeChange(300, 280);
+  assert.equal(more(), null, "everything fits");
+});
+
 // 盲审第五轮（三个评审都报了）：「跟视频看」的舞台上，起的名字「小雨」显示成「小..」，还画在圆点左下方老远。
 // 原因在网页版：单行文字自带 max-width: 100%，而这里的 100% 是圆点自己的宽，名字框（本来有 10 个半径宽）被压成圆点那么窄。
 // 圆点由 Animated 驱动，测试环境里画不出来，这里按源码守住这一处写法；真正的样子在浏览器里核对（见核对记录第六批）。

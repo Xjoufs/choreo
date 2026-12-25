@@ -81,6 +81,23 @@ test("成组选的一起走：长按框选、全选、开着「位置」面板�
   assert.deepEqual([...box.notices, ...all.notices, ...panel.notices], []);
 });
 
+// 第九轮合并后复查：点 1 号做完微调、关掉面板，或者 1 和 6 刚换过位置，再拖 6 号，1 号不声不响跟着走；圈和「2 人已选」看不出这次会动几个。
+test("面板里只点过一个人，关掉面板再点别人去拖：只有他动；刚换完位置的两个人也不算一组", () => {
+  const one = open();
+  press(one, "位置"); tap(one, 30, 30); press(one, "关闭工具面板");
+  tap(one, 70, 30);
+  drag(one, [70, 30], [75, 35]);
+  assert.deepEqual(moved(stored(one)), [6]);
+  assert.deepEqual(one.notices, [ONLY_SIX]);
+
+  const swapped = open();
+  press(swapped, "位置"); tap(swapped, 30, 30); tap(swapped, 70, 30);
+  press(swapped, "交换位置（仅此队形）"); press(swapped, "关闭工具面板");
+  const before = stored(swapped);
+  drag(swapped, [30, 30], [35, 35]);
+  assert.deepEqual(stored(swapped).filter((d, i) => d.x !== before[i].x || d.y !== before[i].y).map((d) => d.id), [6], "6 号现在站在 1 号原来的地方");
+});
+
 test("框选以后再点着加一个、减一个，仍是一组；选空了就不算了", () => {
   const h = open();
   boxSelect(h, [15, 15], [45, 60]);

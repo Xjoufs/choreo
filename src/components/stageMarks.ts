@@ -59,6 +59,8 @@ export function wingWidth(inset = 0, zoom = 1): number {
 const THUMBNAIL_SPACING = 17;
 /** 离小图正中最远到这里：最边上的圆点不出画，也不压住前沿那道线。 */
 const THUMBNAIL_REACH = 40;
+/** 一般的队形放大以后最远到这里：再往外留着地方，队形拉宽了看得出比别的宽，不会一下顶到边被缩回来。 */
+const THUMBNAIL_ROOM = 34;
 /** 小图只有这几档大小，挑和算出来的最接近的一档。档和档差得开，改一个队形不会让整个作品换一档。 */
 const THUMBNAIL_ZOOMS = [1, 1.4, 2, 2.8];
 
@@ -67,14 +69,22 @@ const THUMBNAIL_ZOOMS = [1, 1.4, 2, 2.8];
  * 圆点贴着圆点、看不出是什么队形，也看不出从哪来。这时整个作品的小图用同一个倍数放大：
  * 队形之间谁宽谁窄照旧，只是都离近了看。站得开的作品是 1，不动。大舞台上不放大，那里看的是真实大小。
  * 传进来的是要放在一起比的全部队形；用「每个队形最近两人的距离」的中位数，个别叠在一起的人不会把整个作品撑大。
- * 只看这个距离，不看谁站得最远：以前把一个人拖到边上，没动过的队形也跟着缩成一团（盲审第九轮 2.3）。
+ * 队形有多宽也按「一般的队形」（中位数）算，不按最宽的那个：以前把一个人拖到边上，没动过的队形也跟着缩成一团（盲审第九轮 2.3）。
+ * 队形数是偶数时两个中位数取小的：只有两个队形时，把一个拉宽，另一个不跟着变。
  */
 export function thumbnailZoom(formations: ReadonlyArray<ReadonlyArray<{ x: number; y: number }>>): number {
   const gaps = formations.map((spots) => nearestDancerGap(spots)).filter((gap): gap is number => gap !== undefined);
   if (gaps.length === 0) return 1;
-  const typical = gaps.sort((a, b) => a - b)[Math.floor(gaps.length / 2)];
-  const wanted = Math.log(THUMBNAIL_SPACING / Math.max(typical, 0.01));
-  return THUMBNAIL_ZOOMS.reduce((best, zoom) => (Math.abs(Math.log(zoom) - wanted) < Math.abs(Math.log(best) - wanted) ? zoom : best));
+  const middle = (values: number[]) => values.sort((a, b) => a - b)[Math.floor((values.length - 1) / 2)];
+  const wanted = Math.log(THUMBNAIL_SPACING / Math.max(middle(gaps), 0.01));
+  // 每个队形看第二远的人：只有一个人跑到边上，不算这个队形变宽了。
+  const reach = middle(formations.filter((spots) => spots.length > 1).map((spots) => distances(spots)[1]));
+  return THUMBNAIL_ZOOMS.reduce((best, zoom) => (zoom * reach <= THUMBNAIL_ROOM && Math.abs(Math.log(zoom) - wanted) < Math.abs(Math.log(best) - wanted) ? zoom : best));
+}
+
+/** 每个人横着或竖着离舞台正中多远，从远到近。 */
+function distances(spots: ReadonlyArray<{ x: number; y: number }>): number[] {
+  return spots.map((spot) => Math.max(Math.abs(spot.x - 50), Math.abs(spot.y - 50))).sort((a, b) => b - a);
 }
 
 /**
@@ -82,7 +92,7 @@ export function thumbnailZoom(formations: ReadonlyArray<ReadonlyArray<{ x: numbe
  * 只看它自己，别的队形不受影响。
  */
 export function cardZoom(spots: ReadonlyArray<{ x: number; y: number }>, workZoom: number): number {
-  const reach = Math.max(0, ...spots.map((spot) => Math.max(Math.abs(spot.x - 50), Math.abs(spot.y - 50))));
+  const [reach = 0] = distances(spots);
   return reach > 0 ? Math.min(workZoom, THUMBNAIL_REACH / reach) : workZoom;
 }
 

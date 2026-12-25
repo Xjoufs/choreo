@@ -149,6 +149,10 @@ test("我自己摆队形 on the video page adds nothing when there already are f
     assert.equal(h.state.choreography.formations.length, 3);
     assert.deepEqual(h.routes.at(-1), { pathname: "/formation/[formationId]", params: { formationId: id } }, `at ${time}`);
     assert.equal(h.alerts.length, 0);
+    // 合并后复查：停在两个队形之间，打开它会把视频带走，要说清打开的是哪个、想在原来那一刻加怎么加。停在它里面、还没动过视频时不说。
+    const said = h.load("src/screens/editorEntryNotice.ts").takeEditorEntryNotice();
+    if ([7, 10.5, 24, 44].includes(time)) assert.match(said ?? "", new RegExp(`^打开的是离得最近的.*要在 0:${String(Math.floor(time)).padStart(2, "0")} 另加一个，把视频拖到那里再点「添加」。$`), `at ${time}`);
+    else assert.equal(said, null, `at ${time}`);
   }
 });
 

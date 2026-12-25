@@ -2,7 +2,7 @@ import { addedFormationName, FORMATION_MIN_GAP, hasWatchableVideo, nearestInTime
 import { buildFormationTimeline } from "../cv/formationTimeline";
 import { addedFormationEffect, withFormationAdded } from "../cv/planFormationRange";
 import { planMomentSave, withFormationDancers, withMomentInserted, type SnapshotFailure } from "../cv/runCorrections";
-import { clockLabel, formatTime, snapToTenth } from "../utils/formatTime";
+import { clockLabel, formatTime, formatTimeRange, snapToTenth } from "../utils/formatTime";
 import { Feather } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -46,7 +46,7 @@ import ProjectTitle, { useProjectTitleEdit } from "../components/ui/ProjectTitle
 import { hasRecognisedFormation } from "../utils/projectKind";
 import { areValidCalibrationCorners } from "../utils/stageCoords";
 import { tx, txList, txMark } from "../i18n/tx";
-import { displayFormationNameIn, formationShortName } from "../text/displayNames";
+import { displayFormationName, displayFormationNameIn, formationShortName } from "../text/displayNames";
 import { addedFormationText } from "../text/formationTimeText";
 
 /** 手动改过的队形之后对调时不会被自动重算（只标待确认），所以进编辑之前提醒一次。 */
@@ -685,8 +685,9 @@ export default function GuidedProjectEditor() {
     // 没加在视频停的那一刻，或者前一个队形定好的结束时间提前了：当场说清加到了哪、动了谁。
     if (plan.after || plan.shorten) {
       const source = shownSource ?? nearestInTime(formations, plan.formation.videoTime)!;
-      const effect = addedFormationEffect(ranges, withFormationAdded(formations, plan.formation, plan.shorten), holds, duration, plan.formation.formationId);
-      Alert.alert(tx("已添加队形"), addedFormationText(plan, effect, formationShortName, displayFormationNameIn(source, formations)));
+      const after = withFormationAdded(formations, plan.formation, plan.shorten);
+      const effect = addedFormationEffect(ranges, after, holds, duration, plan.formation.formationId);
+      Alert.alert(tx("已添加队形"), addedFormationText(plan, effect, formationShortName, displayFormationName(source.name, 1 + after.findIndex((formation) => formation.formationId === source.formationId))));
     }
     // 作品里的第一个队形不算：撤掉它，编辑页就没有东西可改了。
     if (formations.length > 0) markEditorEntryEdit();
@@ -706,6 +707,9 @@ export default function GuidedProjectEditor() {
     if (!nearest) { createManualFormation(); return; }
     analysis.cancel();
     setIsPreparingVideo(false);
+    // 视频不停在它里面（停在开头不算，那是还没动过）：打开它会把视频带到它那一刻，说清打开的是哪个、想在原来那一刻加怎么加，不然像是要摆新的，一拖就把它改了。
+    if (time > 0.05 && away(nearest) > 0.05) queueEditorEntryNotice(tx("打开的是离得最近的{0}（{1}）。要在 {2} 另加一个，把视频拖到那里再点「添加」。",
+      displayFormationName(nearest.name, nearest.index), formatTimeRange(nearest.start, nearest.end), formatTime(time)));
     openFormation(nearest.formationId);
   };
 

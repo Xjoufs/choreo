@@ -1255,10 +1255,10 @@ test("overview: a tightly packed work is enlarged by one step; editing one forma
   assert.equal(thumbnailZoom([row(20), stacked, row(20)]), 1);
   // 挪一个人只会让中位数动一点点，不换档。
   assert.equal(thumbnailZoom([row(8), row(8.6), row(9)]), thumbnailZoom([row(8), row(8.6), row(10)]));
-  // 再挤也不放到出画：最远的人离正中 40。
+  // 再挤也不放到出画：最远的人离正中不超过 40。
   const crowded = [Array.from({ length: 12 }, (_, i) => ({ x: 50 + (i - 5.5) * 4, y: 50 }))];
   const farthest = Math.max(...zoomedSpots(crowded[0], cardZoom(crowded[0], thumbnailZoom(crowded))).map((spot) => Math.abs(spot.x - 50)));
-  assert.ok(Math.abs(farthest - 40) < 1e-9, String(farthest));
+  assert.ok(farthest > 22 && farthest <= 40, String(farthest));
 });
 
 // 盲审第八轮 1.17 / 2.14：检查页的视频上每个人都带编号，「跟视频看」一个也没有，对不上下面的圆点。

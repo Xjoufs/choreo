@@ -44,8 +44,29 @@ function formationWithRange(formation: Formation, start: number, end: number): F
 
 /** 按时间排进去一个队形。shorten：前面那个队形同时改成从 start 到 end，给走过来的人让出时间（planAddedFormation 定的）。 */
 export function withFormationAdded(formations: Formation[], added: Formation, shorten?: { formationId: string; start: number; end: number }): Formation[] {
-  return [...formations.map((formation) => formation.formationId === shorten?.formationId ? formationWithRange(formation, shorten.start, shorten.end) : formation), added]
+  const lender = shorten && formations.find((formation) => formation.formationId === shorten.formationId);
+  if (!lender) return [...formations, added].sort((a, b) => a.videoTime - b.videoTime);
+  const { startTime, endTime, videoTime } = lender;
+  const borrowed = { from: lender.formationId, start: shorten.start, end: shorten.end, before: { videoTime, ...(ownRangeOf(lender) ? { startTime, endTime } : {}) } };
+  return [...formations.map((formation) => formation === lender ? formationWithRange(formation, shorten.start, shorten.end) : formation), { ...added, borrowed }]
     .sort((a, b) => a.videoTime - b.videoTime);
+}
+
+/**
+ * 去掉一个队形。加它时前面那个队形让出过时间，就还回去：以前加了又删，前面那个还停在让出后的结束，
+ * 播放时大家比视频早走一秒，用户却没改过它（盲审第九轮合并后复查）。那以后它的起止又改过，或者中间又加了别的队形，就不动。
+ */
+export function withFormationRemoved(formations: Formation[], formationId: string): Formation[] {
+  const gone = formations.find((formation) => formation.formationId === formationId);
+  const left = formations.filter((formation) => formation !== gone);
+  const loan = gone?.borrowed;
+  const lender = left.find((formation) => formation.formationId === loan?.from);
+  if (!gone || !loan || !lender || lender.startTime !== loan.start || lender.endTime !== loan.end || !Number.isFinite(loan.before?.videoTime) ||
+    left.some((formation) => formation.videoTime > lender.videoTime && formation.videoTime < gone.videoTime)) return left;
+  const { startTime: _start, endTime: _end, ...rest } = lender;
+  const own = ownRangeOf(loan.before);
+  const returned: Formation = { ...rest, videoTime: loan.before.videoTime, ...(own ? { startTime: own.start, endTime: own.end } : {}) };
+  return left.map((formation) => formation === lender ? returned : formation);
 }
 
 /** 加进来以后它站几秒到几秒，别的队形的起止变了没有。before 是加之前的时间线。 */

@@ -76,6 +76,17 @@ export interface Formation {
   reviewReasons?: FormationReviewReason[];
   /** 上一次去掉人时记下的站位：之后加人，新来的人顶上空位用（见 cv/vacatedSpots）。旧作品没有。 */
   vacated?: VacatedSpots;
+  /** 加它时前面那个队形提前了结束、给它让出时间：记下从谁那里让的、让之前是几秒到几秒，删掉它时还回去（见 cv/planFormationRange）。 */
+  borrowed?: BorrowedTime;
+}
+
+/** 前面那个队形（from）为了让人走过来，改成了从 start 到 end；before 是改之前的。 */
+interface BorrowedTime {
+  from: string;
+  start: number;
+  end: number;
+  /** startTime / endTime 没有，说明那时按识别出来的（或推算的）起止。 */
+  before: { startTime?: number; endTime?: number; videoTime: number };
 }
 
 /** 去掉人时记下的站位（主人 2026-12-25：换队员时新来的人直接站到走的人的位置，其他人不动）。 */

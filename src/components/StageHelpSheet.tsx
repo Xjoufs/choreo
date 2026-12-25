@@ -3,7 +3,8 @@
  * 只列这一页这支舞里真的会出现的东西：没有人带橙色圈就不讲橙色圈（盲审第九轮 1.22、2.19、3.23：
  * 以前是一整段小灰字，盖住它要解释的舞台，在一览里又几乎看不出有变化）。
  */
-import { useMemo, type ReactNode } from "react";
+import { Feather } from "@expo/vector-icons";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import Svg, { Circle, G, Line, Rect, Text as SvgText } from "react-native-svg";
 
@@ -129,6 +130,14 @@ export default function StageHelpSheet({ visible, onClose, ...props }: StageHelp
   const { height } = useWindowDimensions();
   const { stage, track } = useMemo(() => (visible ? stageHelp(props) : { stage: [], track: [] }),
     [visible, props.page, props.timeline, props.mirrored, props.tidied, props.realPaths, props.fullPaths, props.trajectories, props.focused]);
+  // 小手机上正好露出整五条、下面就是「知道了」，看着像只有五条（盲审第九轮合并后复查）：没滑到底时，底边写一句下面还有。
+  const box = useRef({ view: 0, content: 0, y: 0 });
+  const [more, setMore] = useState(false);
+  const measured = (part: Partial<typeof box.current>) => {
+    Object.assign(box.current, part);
+    const { view, content, y } = box.current;
+    setMore(view > 0 && content - y - view > STUDIO_SPACE.sm);
+  };
   const row = ([key, sample, words]: (typeof stage)[number]) => (
     <View key={key} testID={`stage-help-${key}`} style={styles.row}>
       {sample}
@@ -137,12 +146,21 @@ export default function StageHelpSheet({ visible, onClose, ...props }: StageHelp
   );
   return (
     <BottomSheet visible={visible} title={props.page === "sync" ? tx("怎么看队形图") : tx("怎么看一览")} onCancel={onClose}>
-      {/* 连标题和按钮一共占窗口的六成左右，后面的舞台还露着一截；再多就在里面滚动。 */}
-      <ScrollView style={{ maxHeight: Math.max(180, Math.round(height * 0.6) - 150) }} contentContainerStyle={styles.list}>
-        {stage.map(row)}
-        {track.length > 0 ? <Text accessibilityRole="header" style={styles.group}>{tx("时间条")}</Text> : null}
-        {track.map(row)}
-      </ScrollView>
+      {/* 连标题和按钮一共占窗口的六成左右，后面的舞台还露着一截（小手机上多占一点）；再多就在里面滚动。 */}
+      <View>
+        <ScrollView style={{ maxHeight: Math.max(180, Math.min(300, height - 330), Math.round(height * 0.6) - 150) }} contentContainerStyle={styles.list}
+          onLayout={(event) => measured({ view: event.nativeEvent.layout.height })} onContentSizeChange={(_width, content) => measured({ content })}
+          onScroll={(event) => measured({ y: event.nativeEvent.contentOffset.y })} scrollEventThrottle={32}>
+          {stage.map(row)}
+          {track.length > 0 ? <Text accessibilityRole="header" style={styles.group}>{tx("时间条")}</Text> : null}
+          {track.map(row)}
+        </ScrollView>
+        {more ? (
+          <View testID="stage-help-more" pointerEvents="none" aria-hidden style={styles.more}>
+            <Feather name="chevron-down" size={14} color={STUDIO_COLORS.muted} /><Text style={styles.moreText}>{tx("往下滑还有")}</Text>
+          </View>
+        ) : null}
+      </View>
       <Button label={tx("知道了")} accessibilityLabel={tx("关闭说明")} onPress={onClose} />
     </BottomSheet>
   );
@@ -150,6 +168,8 @@ export default function StageHelpSheet({ visible, onClose, ...props }: StageHelp
 
 const styles = StyleSheet.create({
   list: { gap: STUDIO_SPACE.sm, paddingBottom: STUDIO_SPACE.xs },
+  more: { position: "absolute", left: 0, right: 0, bottom: 0, height: 28, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, backgroundColor: STUDIO_COLORS.raised },
+  moreText: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption },
   row: { flexDirection: "row", alignItems: "center", gap: STUDIO_SPACE.sm },
   sample: { width: 40, height: 28 },
   words: { flex: 1, minWidth: 0, color: STUDIO_COLORS.text, fontSize: STUDIO_TYPE.body, lineHeight: 21 },

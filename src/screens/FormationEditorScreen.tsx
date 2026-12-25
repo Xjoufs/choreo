@@ -13,7 +13,7 @@ import { useMirrorView } from "../hooks/useMirrorView";
 import { useProjectFileActions } from "../hooks/useProjectFileActions";
 import { useScreenLayout } from "../hooks/useScreenLayout";
 import { phoneEditorVideoHeights } from "../utils/screenLayout";
-import { addedFormationEffect, planFormationRange, withFormationAdded } from "../cv/planFormationRange";
+import { addedFormationEffect, planFormationRange, withFormationAdded, withFormationRemoved } from "../cv/planFormationRange";
 import { hasWatchableVideo, planAddedFormation } from "../utils/addFormation";
 import { clockLabel, formatTimeRange, roundToHundredths as round2, snapToTenth } from "../utils/formatTime";
 import { buildFormationTimeline, formationRangeProblem, timelineDuration } from "../cv/formationTimeline";
@@ -33,6 +33,15 @@ interface Notice {
   undoDepth?: number;
   /** 没做成，text 说的是为什么：不打绿勾（盲审第八轮 3.22 / 4.25）。 */
   refused?: boolean;
+}
+
+/**
+ * 提示留多久。长的（加在哪、站位从哪来、谁的时间跟着改到几秒）留 10 秒，和「添加」没加成的那几句一样：
+ * 以前不带「撤销」的一律 4 秒，六十多个字没看完就没了，别处也不再说（盲审第九轮合并后复查）。英文字母窄，两个算一个字。
+ */
+function noticeMilliseconds({ text, undoDepth }: Notice): number {
+  const length = [...text].reduce((sum, char) => sum + (char.charCodeAt(0) < 0x2000 ? 0.5 : 1), 0);
+  return length > 30 ? 10_000 : undoDepth === undefined ? 4000 : 8000;
 }
 
 /**
@@ -272,7 +281,7 @@ export default function FormationEditorScreen() {
     const timer = setTimeout(() => {
       if (session.notice?.id === notice.id) session.notice = null;
       setNoticeState(current => current?.id === notice.id ? null : current);
-    }, notice.undoDepth === undefined ? 4000 : 8000);
+    }, noticeMilliseconds(notice));
     return () => clearTimeout(timer);
   }, [notice, session]);
 
@@ -397,8 +406,10 @@ export default function FormationEditorScreen() {
       dispatch({ type: "INSERT_FORMATION", payload: plan.formation, shorten: plan.shorten });
       setTimeError("");
       // 加在哪、别的队形的时间跟着变了、这里只够站一小会儿，都当场说。
-      const effect = addedFormationEffect(timeline, withFormationAdded(formations, plan.formation, plan.shorten), choreo.autoAnalysis?.segments, videoDuration, plan.formation.formationId);
-      showNotice(addedFormationText(plan, effect, formationShortName, formationShortName(currentFormation.name, currentIndex + 1)));
+      const after = withFormationAdded(formations, plan.formation, plan.shorten);
+      const effect = addedFormationEffect(timeline, after, choreo.autoAnalysis?.segments, videoDuration, plan.formation.formationId);
+      // 「站位复制自“队形 6”」：几个队形都按加完以后的顺序数，和下面的队形条对得上（新的排在它前面时，它往后挪了一个）。
+      showNotice(addedFormationText(plan, effect, formationShortName, formationShortName(currentFormation.name, 1 + after.findIndex(item => item.formationId === currentFormation.formationId))));
     } else dispatch({ type: "ADD_FORMATION", payload: plan.formation });
     navigateToFormation(plan.formation, plan.placement === "insert");
   };
@@ -411,6 +422,9 @@ export default function FormationEditorScreen() {
     const found = formationRangeProblem(timeline, currentFormation.formationId, start, end);
     if (!found) return null;
     if (found.kind === "too-short") return { field: "end", text: tx("结束（{0}）要比开始（{1}）晚。", clockLabel(end), clockLabel(start)) };
+    // 拦住的是填过、又让出一段给大家走位的结束：页面上写的都是让出以后的（0:19.9），照说「站到 0:20.9」哪里也找不到这个数。
+    const walked = found.kind === "before-previous" ? timeline.find(item => item.formationId !== currentFormation.formationId && item.endBeforeWalk !== undefined && item.endBeforeWalk === found.limit) : undefined;
+    if (walked) return { field: "start", text: tx("“{0}”的结束填的是 {1}（最后 {2} 秒留给走位）。想更早开始，先把它的结束改早。", formationShortName(walked.name, walked.index), clockLabel(walked.endBeforeWalk!), String(Math.round((walked.endBeforeWalk! - walked.end) * 10) / 10)) };
     // 手工队形可以排到别的队形前面或后面，「最早只能」「最晚只能」都不对：说撞上了哪一个，换一段空着的就行。
     if (timeline[currentIndex]?.byHand && (found.kind === "before-previous" || (found.kind === "after-next" && start >= found.limit - 1e-6))) {
       const hit = timeline.find(item => item.formationId !== currentFormation.formationId && (found.kind === "after-next" ? item.start === found.limit
@@ -555,7 +569,11 @@ export default function FormationEditorScreen() {
     const remove = () => {
       editorDispatch({ type: "SET_PLAYING", payload: false });
       dispatch({ type: "DELETE_FORMATION", payload: target.formationId });
-      showNotice(tx("已删除“{0}”", displayFormationName(target.name, currentIndex + 1)), historyDepth + 1);
+      // 加它时让出过时间的那个队形，结束跟着改回来：说一声，不然时间条上它自己变长了。
+      const left = withFormationRemoved(formations, target.formationId);
+      const returned = left.findIndex(item => !formations.includes(item));
+      showNotice(tx("已删除“{0}”", displayFormationName(target.name, currentIndex + 1)) +
+        (returned < 0 ? "" : tx("，{0} 的时间改回来了", formationShortName(left[returned].name, returned + 1))), historyDepth + 1);
       refusedTime.current = null;
       navigateToFormation(neighbour, true);
     };
@@ -594,7 +612,13 @@ export default function FormationEditorScreen() {
       const name = formationShortName(target.name, 1 + list.filter(item => item.videoTime < target.videoTime).length);
       return undo ? tx("已撤销“{0}”的确认", name) : tx("已重做“{0}”的确认", name);
     }
-    if (confirmed.formations.length === 0 && confirmed.transitions.length > 0) return undo ? tx("已撤销刚才点的“过渡正确”") : tx("已重做刚才点的“过渡正确”");
+    if (confirmed.transitions.length === 1) {
+      const [from, to] = [confirmed.transitions[0].fromFormationId, confirmed.transitions[0].toFormationId].map(id => {
+        const target = list.find(item => item.formationId === id);
+        return target ? formationShortName(target.name, 1 + list.filter(item => item.videoTime < target.videoTime).length) : "";
+      });
+      if (from && to) return undo ? tx("已撤销“{0}”到“{1}”过渡的确认", from, to) : tx("已重做“{0}”到“{1}”过渡的确认", from, to);
+    }
     return undo ? tx("已撤销刚才的确认") : tx("已重做刚才的确认");
   };
   const restoreHistory = (direction: "undo" | "redo") => {
@@ -609,17 +633,25 @@ export default function FormationEditorScreen() {
     if (problem?.passing) setProblem(null);
     dispatch({ type: direction === "undo" ? "UNDO_FORMATION_EDIT" : "REDO_FORMATION_EDIT" });
     const now = takeFormationEditSnapshot(choreo);
-    const confirmed = direction === "undo" ? confirmationStep(snapshot, now) : confirmationStep(now, snapshot);
+    const undo = direction === "undo";
+    const confirmed = undo ? confirmationStep(snapshot, now) : confirmationStep(now, snapshot);
     if (confirmed) {
+      // 检查页点一下「正确」记两步：队形一步、走进它的过渡一步。按一下算一步，在这里也一起退、一起重做，只说队形那一句。
+      const beyond = undo ? (historyDepth - 1 > session.historyFloor ? choreo.formationEditHistoryPast.at(-2) : undefined)
+        : (redoDepth - 1 > session.redoFloor ? choreo.formationEditHistoryFuture[1] : undefined);
+      const other = beyond ? (undo ? confirmationStep(beyond, snapshot) : confirmationStep(snapshot, beyond)) : null;
+      const [formationStep, transitionStep] = undo ? [other, confirmed] : [confirmed, other];
+      const together = formationStep?.formations.length === 1 && transitionStep?.formations.length === 0 && transitionStep.transitions.length === 1
+        && transitionStep.transitions[0].toFormationId === formationStep.formations[0].formationId;
+      if (together) dispatch({ type: undo ? "UNDO_FORMATION_EDIT" : "REDO_FORMATION_EDIT" });
       // 只是确认，没有哪个队形的站位变了：人留在眼前的队形，视频也不动。
-      showNotice(confirmNoticeText(direction, confirmed, snapshot.formations), direction === "undo" ? undefined : historyDepth + 1);
+      showNotice(confirmNoticeText(direction, together ? formationStep : confirmed, snapshot.formations), undo ? undefined : historyDepth + (together ? 2 : 1));
       if (snapshot.selectedFormationId !== currentFormation.formationId) dispatch({ type: "SET_SELECTED_FORMATION_ID", payload: currentFormation.formationId });
       return;
     }
     const { removed, restored, changed, landing } = formationHistoryStep(direction, formations, snapshot, formationId);
     // 这一步让队形没了或回来了，要说出是哪个：不说的话用户只看到舞台变了，以为是眼前的队形被改坏了（2026-12-23 盲审 3.3）。
     if (removed.length + restored.length > 0) {
-      const undo = direction === "undo";
       const name = restored.length ? displayFormationNameIn(restored[0], snapshot.formations) : displayFormationNameIn(removed[0], formations);
       const text = removed.length + restored.length > 1
         ? (undo ? tx("已撤销，队形少了 {0} 个，多了 {1} 个", removed.length, restored.length) : tx("已重做，队形少了 {0} 个，多了 {1} 个", removed.length, restored.length))
@@ -809,9 +841,9 @@ export default function FormationEditorScreen() {
                 <Feather name="clock" size={14} color={STUDIO_COLORS.muted} /><Text style={styles.timeChipText}>{formatTimeRange(range.start, range.end)}</Text>
               </Pressable>}
               <Pressable accessibilityRole="button" accessibilityLabel={tx("添加队形")}
-                accessibilityHint={hasVideo ? tx("在视频当前时刻插入一个队形，复制当前站位") : tx("复制当前站位，加在这个队形后面")}
+                accessibilityHint={hasVideo ? tx("加在视频停的这一刻；这一刻已经有队形时，加在它后面。复制当前站位") : tx("复制当前站位，加在这个队形后面")}
                 onPress={addFormation} style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}>
-                <Feather name="plus" size={15} color={STUDIO_COLORS.accent} /><Text style={styles.applyText}>{compactMeta ? tx("添加") : hasVideo ? tx("在视频此刻添加") : tx("添加队形")}</Text>
+                <Feather name="plus" size={15} color={STUDIO_COLORS.accent} /><Text style={styles.applyText}>{compactMeta ? tx("添加") : tx("添加队形")}</Text>
               </Pressable>
               <Pressable accessibilityRole="button" accessibilityLabel={tx("删除这个队形")} onPress={deleteFormation} style={styles.button}><Feather name="trash-2" size={19} color={STUDIO_COLORS.muted} /></Pressable>
             </>}

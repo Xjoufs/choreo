@@ -193,6 +193,14 @@ test("小图的倍数只看站得多挤，取成几档；放不下时每张自�
     assert.equal(thumbnailZoom(edited), zoom, "dragging one person to the edge of one formation");
     assert.equal(cardZoom(edited[(i + 1) % 5], zoom), cardZoom(work[(i + 1) % 5], zoom), "leaves the others as they were");
   }
+  // 合并后复查：三个一样的五人一排，把一个从间隔 10 拉宽到 15，小图要看得出它宽；只有两个队形时，另一个不能跟着缩。
+  const width = (spots: Array<{ x: number; y: number }>, all: Array<typeof spots>) => {
+    const xs = zoomedSpots(spots, cardZoom(spots, thumbnailZoom(all))).map((spot) => spot.x);
+    return Math.max(...xs) - Math.min(...xs);
+  };
+  const [same, wide] = [row(10), row(15)];
+  assert.ok(width(wide, [same, same, wide]) > width(same, [same, same, wide]) * 1.3, "a wider row looks wider");
+  for (const changed of [wide, row(11), row(20)]) assert.equal(width(same, [same, changed]), width(same, [same, same]), "two formations: the untouched one keeps its size");
   const steps = new Set(Array.from({ length: 60 }, (_, k) => thumbnailZoom([row(3 + k * 0.5)])));
   assert.ok(steps.size <= 4, `a few steps, not a sliding scale: ${[...steps]}`);
   const sorted = [...steps].sort((a, b) => a - b);

@@ -19,7 +19,7 @@ import { withShapeOfDancers } from "../cv/formationShape";
 import { confirmedFormation, formationWithSwap, reviewReasonsAmong, runRenumberedFrom, swapKeepingEdits, swappedBackHere, transitionsFromNeighbours, withoutFormation } from "../cv/runCorrections";
 import { ADDED_FORMATION_NAME, FORMATION_MIN_GAP } from "../utils/addFormation";
 import { withoutSettledDepthDoubts } from "../utils/depthUncertainty";
-import { planFormationRange, withFormationAdded } from "../cv/planFormationRange";
+import { planFormationRange, withFormationAdded, withFormationRemoved } from "../cv/planFormationRange";
 
 export interface AnalysisTicket {
   sourceRevision: number;
@@ -538,9 +538,7 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
       });
     }
     case "DELETE_FORMATION": {
-      const filtered = state.choreography.formations.filter(
-        (f) => f.formationId !== action.payload,
-      );
+      const filtered = withFormationRemoved(state.choreography.formations, action.payload);
       const nextSelected =
         state.selectedFormationId === action.payload
           ? filtered.length > 0

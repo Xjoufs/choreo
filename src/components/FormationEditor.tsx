@@ -562,7 +562,8 @@ export default function FormationEditor({
         const ids = nearest ? kept.includes(nearest.id) ? kept : [...kept, nearest.id] : [];
         // 这一组人一起拖：手指按在组里的人身上才算。开着凑组面板时，这一下（没拖的话）就是往组里加减人。
         const wholeGroup = !!nearest && groupedRef.current && kept.includes(nearest.id);
-        if (nearest) groupedRef.current = current.groupPanel || (kept.length > 0 && groupedRef.current);
+        // 开着面板只点过一个人不算凑成了一组：关掉面板再点别人去拖，前面那个人不跟着走。
+        if (nearest) groupedRef.current = current.groupPanel || (kept.length > 1 && groupedRef.current);
         const bounds = (stageRef.current as HTMLDivElement | null)?.getBoundingClientRect?.()
           ?? stageLayoutRef.current;
         dragRef.current = {
@@ -1058,6 +1059,8 @@ export default function FormationEditor({
       const [a, b] = selection;
       swapDancers(a.id, b.id, scope);
       usedSelectionRef.current = [a.id, b.id];
+      // 这两个人选来是为了换位置，换完就不是一组：接着拖其中一个，另一个不跟着走。
+      groupedRef.current = false;
       onNotice?.(scope === "formation" ? tx("{0} 号和 {1} 号已交换位置，可撤销。", a.id, b.id) : tx("从这个队形起，{0} 号和 {1} 号已对调，可撤销。", a.id, b.id), true);
     };
     // 工具栏被换摆法条盖着的时候，连着加人不用先点「完成」再回工具里找。

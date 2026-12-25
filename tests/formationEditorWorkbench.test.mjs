@@ -524,6 +524,59 @@ test("改时间动到了别的，提示里说清：自己最后 1 秒留给走�
   assert.ok(texts(h).some(text => text === "时间已改为 0:15–0:19.1，队形 2 跟着改到 0:13.8 结束"), texts(h).join(" | "));
 });
 
+// 第九轮合并后复查：站在队形 2 点「添加」，它让出 1 秒；又把新的删掉，它停在让出后的时间，播放时大家比视频早走，用户没改过它。
+test("加了又删：前一个队形让出去的时间还回来，提示里说一声；它之后又改过时间的不动", () => {
+  const h = recognisedPiece();
+  press(h, "切换到队形 2：队形 2 · 一排");
+  withVideo(h);
+  h.editorState.currentTime = 9;
+  press(h, "添加队形");
+  assert.deepEqual(spanOf(h, "f2").map(v => Math.round(v * 10) / 10), [6.8, 10.8], "让出过时间");
+  const added = h.state.choreography.formations[2];
+  press(h, "删除这个队形"); confirmLastAlert(h);
+  assert.equal(h.state.choreography.formations.length, 3);
+  assert.deepEqual(spanOf(h, "f2"), [undefined, undefined], "又按识别出来的起止算");
+  assert.equal(h.state.choreography.formations[1].videoTime, 9.5);
+  assert.ok(texts(h).some(text => /^已删除“队形 3.*”，队形 2 的时间改回来了$/.test(text)), texts(h).join(" | "));
+  editorNode(h).props.onUndo(); h.render();
+  assert.ok(h.state.choreography.formations.some(f => f.formationId === added.formationId), "撤销删除：两件一起回去");
+  assert.deepEqual(spanOf(h, "f2").map(v => Math.round(v * 10) / 10), [6.8, 10.8]);
+  h.dispatch({ type: "SET_FORMATION_RANGE", payload: { formationId: "f2", startTime: 7, endTime: 10 } });
+  h.dispatch({ type: "DELETE_FORMATION", payload: added.formationId });
+  assert.deepEqual(spanOf(h, "f2"), [7, 10], "人自己改过的不动");
+});
+
+// 第九轮合并后复查：队形 2 的结束填到 0:13.8，页面上写 0:12.8（让出 1 秒走位）；队形 3 想从 0:13 开始，被说「前一个队形站到 0:13.8」，这个数哪里也找不到。
+test("拦在前一个队形让出走位之前的结束上：说清它填的是几秒、最后多少留给走位", () => {
+  const h = recognisedPiece();
+  press(h, "切换到队形 2：队形 2 · 一排");
+  typeTime(h, END, "0:13.8"); press(h, "确定队形时间");
+  press(h, "切换到队形 3：队形 3 · 一排");
+  typeTime(h, START, "0:13"); press(h, "确定队形时间");
+  assert.ok(alertsShown(h).includes("“队形 2”的结束填的是 0:13.8（最后 1 秒留给走位）。想更早开始，先把它的结束改早。"), alertsShown(h).join(" | "));
+});
+
+test("站位从排在后面的队形复制来：提示里的编号按加完以后的数，和下面的队形条对得上", () => {
+  const h = recognisedPiece();
+  press(h, "切换到队形 3：队形 3 · 一排");
+  withVideo(h);
+  h.editorState.currentTime = 3;
+  press(h, "添加队形");
+  const strip = h.nodes(editorNode(h).props.formationStrip).filter(n => n.type === "Pressable").map(n => n.props.accessibilityLabel);
+  assert.ok(strip.includes("切换到队形 4：队形 4 · 一排"), strip.join(" | "));
+  assert.ok(texts(h).some(text => /站位复制自“队形 4”/.test(text)), texts(h).join(" | "));
+});
+
+test("长提示多留一会儿：谁的时间被改到几秒，别处不再说；短的照旧", () => {
+  const h = recognisedPiece();
+  const waited = (act) => { h.waits.length = 0; act(); return h.waits.filter((ms) => ms >= 4000); };
+  press(h, "切换到队形 2：队形 2 · 一排");
+  withVideo(h);
+  h.editorState.currentTime = 9;
+  assert.deepEqual(waited(() => press(h, "添加队形")), [10_000], texts(h).join(" | "));
+  assert.deepEqual(waited(() => { editorNode(h).props.onUndo(); h.render(); }), [4000], texts(h).join(" | "));
+});
+
 // 2026-12-25：检查编号页点「加队形」就是加好一个马上打开它。编辑页以前从打开那一刻起算，刚加错的队形「撤销」是灰的。
 test("上一页刚加好这个队形就进来：那一步在这里能撤销，再往前的不行；只管这一次", () => {
   const h = harness({ screen: true, before: ({ dispatch, load }) => {
@@ -875,7 +928,7 @@ test("在检查页点一次「过渡正确」再回来：先撤的是那一次�
   h.remount();
   assert.equal(editorNode(h).props.undoEnabled, true, "以前这里是灰的，刚才拖的那一步退不回去了");
   undoOnce(h);
-  assert.deepEqual(noticeTexts(h), ["已撤销刚才点的“过渡正确”"]);
+  assert.deepEqual(noticeTexts(h), ["已撤销“Manual”到“队形 2”过渡的确认"]);
   assert.deepEqual(placeOf(h), [10, 10], "站位还没动");
   assert.equal(h.state.formationTransitions[0].needsReview, true, "那一段又是待确认");
   undoOnce(h);
@@ -884,14 +937,14 @@ test("在检查页点一次「过渡正确」再回来：先撤的是那一次�
   redoOnce(h);
   assert.deepEqual(placeOf(h), [10, 10]);
   redoOnce(h);
-  assert.deepEqual(noticeTexts(h), ["已重做刚才点的“过渡正确”"]);
+  assert.deepEqual(noticeTexts(h), ["已重做“Manual”到“队形 2”过渡的确认"]);
   assert.equal(h.state.formationTransitions[0].needsReview, false);
   assert.deepEqual(placeOf(h), [10, 10]);
 });
 
 test("确认的是队形：说出是哪个队形；人留在眼前的队形，不被带走", () => {
   const h = draggedThenLeft();
-  // 检查页的「队形与过渡正确」一次记两步：队形一步、过渡一步。
+  // 走出它的那段过渡是另外点的，不和它算一下。
   h.dispatch({ type: "SET_SELECTED_FORMATION_ID", payload: "f2" });
   h.dispatch({ type: "CONFIRM_FORMATION_REVIEW", payload: "f2" });
   h.dispatch({ type: "CONFIRM_TRANSITION_REVIEW", payload: "t2" });
@@ -899,7 +952,7 @@ test("确认的是队形：说出是哪个队形；人留在眼前的队形，�
   h.remount();
   const pages = h.routes.length;
   undoOnce(h);
-  assert.deepEqual(noticeTexts(h), ["已撤销刚才点的“过渡正确”"]);
+  assert.deepEqual(noticeTexts(h), ["已撤销“队形 2”到“队形 3”过渡的确认"]);
   undoOnce(h);
   assert.deepEqual(noticeTexts(h), ["已撤销“队形 2”的确认"]);
   assert.equal(h.state.choreography.formations[1].needsReview, true);
@@ -911,6 +964,31 @@ test("确认的是队形：说出是哪个队形；人留在眼前的队形，�
   redoOnce(h); redoOnce(h);
   assert.deepEqual(noticeTexts(h), ["已重做“队形 2”的确认"]);
   assert.equal(h.state.choreography.formations[1].needsReview, false);
+});
+
+// 第九轮合并后复查：检查页按一下「正确」，队形和走进它的过渡一起确认，记了两步；回来要撤两下，第一下还说撤的是没点过的「过渡正确」。
+test("检查页按一下「正确」就是一步：这里撤一下，队形和走进它的过渡一起退回；重做也是一下", () => {
+  const h = draggedThenLeft();
+  for (const [formationId, transitionId] of [["f2", "t1"], ["f3", "t2"]]) {
+    h.dispatch({ type: "CONFIRM_FORMATION_REVIEW", payload: formationId });
+    h.dispatch({ type: "CONFIRM_TRANSITION_REVIEW", payload: transitionId });
+  }
+  h.remount();
+  const pending = () => [...h.state.choreography.formations.slice(1), ...h.state.formationTransitions].map((item) => item.needsReview === true);
+  undoOnce(h);
+  assert.deepEqual(noticeTexts(h), ["已撤销“队形 3”的确认"]);
+  assert.deepEqual(pending(), [false, true, false, true]);
+  undoOnce(h);
+  assert.deepEqual(noticeTexts(h), ["已撤销“队形 2”的确认"]);
+  assert.deepEqual(pending(), [true, true, true, true]);
+  redoOnce(h);
+  assert.deepEqual(noticeTexts(h), ["已重做“队形 2”的确认"]);
+  assert.deepEqual(pending(), [false, true, false, true]);
+  // 提示上的「撤销」撤的也是这一下。
+  press(h, "撤销这次修改");
+  assert.deepEqual(pending(), [true, true, true, true]);
+  undoOnce(h);
+  assert.deepEqual(placeOf(h), [50, 50], "再撤就是自己拖的那一步");
 });
 
 test("确认之外还真的改了东西：照旧从现在算起，不在这里撤别的页面的操作", () => {

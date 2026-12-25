@@ -41,7 +41,14 @@ export function briefAddNaming(requested: number, outcome: AddNamingOutcome, max
   switch (outcome.kind) {
     case "done": {
       const { moved, undone, kept } = sideEffects(requested, outcome);
-      return { brief: tx("已按补点重新认人"), extra: (moved + undone + kept).trim() };
+      const withdrawn = outcome.withdrawnSwaps ?? [];
+      const [only] = withdrawn;
+      // 撤回了他自己做的对调，要在他正看着的这一行说：可能是别的队形里的，他不会去看；为什么撤回写在下面（手机上在底栏后面）。
+      const brief = withdrawn.length > 1 ? tx("已重新认人，撤回了 {0} 次对调", withdrawn.length)
+        : !only ? tx("已按补点重新认人")
+        : only.from === undefined ? tx("已重新认人，撤回了 {0} ↔ {1} 的对调", only.a, only.b)
+        : tx("已重新认人，{2} 后撤回 {0} ↔ {1} 的对调", only.a, only.b, formatTime(only.from));
+      return { brief, extra: (moved + undone + kept).trim() };
     }
     case "no-moment": return { brief: tx("前后 3 秒都有人挡住，挪一点再补") };
     case "video-over": return { brief: tx("视频已放完，先拖回去再补") };

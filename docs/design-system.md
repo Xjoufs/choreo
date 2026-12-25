@@ -93,7 +93,7 @@
 - 圆点和编号按屏幕上的实际大小定，不跟着舞台缩小：`src/components/stageMarks.ts` 里的 `viewerMarkerScale`（只读舞台）和 `src/components/formationStageSizing.ts` 里的 `workspaceMarkerScale`（编辑页）。编号不小于 12 号字。
 - 地面由 `src/components/FormationStageBackdrop.tsx` 画，只画线；「舞台后方 / 舞台前方」用普通文字写。每一处舞台都画两边的侧幕，和改队形页一样宽。
 - 站在最边上（x / y 是 0 或 100）的人，圆点、外面的圈、下面的名字都要整个露出来：舞台四边留空（`stageMarks.ts` 的 `viewerInset`、`MOTION_STAGE_INSET`），点人的地方用同一个留空换算（`viewOptions.ts` 的 `stagePointAt`）。
-- 小图放大几倍分两步（`stageMarks.ts`）：整个作品一个档，只看「每个队形最近两人的距离」的中位数，取 1、1.4、2、2.8 里最接近的（`thumbnailZoom`），改一个队形时别的小图不跟着变；每张小图再按自己那个队形收到不出画，可以比 1 小（`cardZoom`）。「从哪来」的上一个队形用这张卡的倍数。
+- 小图放大几倍分两步（`stageMarks.ts`）：整个作品一个档，看「每个队形最近两人的距离」的中位数，取 1、1.4、2、2.8 里最接近、又让一般的队形（最远的人的中位数）四周还留着地方的（`thumbnailZoom`），改一个队形时别的小图不跟着变，拉宽的那个看得出比别的宽；每张小图再按自己那个队形收到不出画，可以比 1 小（`cardZoom`）。「从哪来」的上一个队形用这张卡的倍数。
 - 解释图上的东西用底部卡片（`StageHelpSheet.tsx`）：一条一句，左边是照着画的小样，只列这一页这个作品里真的有的；讲的是哪一页就只在哪一页，换页就收起。
 - 选中的人：白色描边加一圈同色光晕，全 App 一样。黄色不用来表示选中。
 

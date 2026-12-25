@@ -34,6 +34,8 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
   let focusCallback = null;
   let lateRouteId = null;
   const timers = new Map();
+  /** 每次 setTimeout 要等多久。 */
+  const waits = [];
   let timerId = 0;
   const geometry = { x: 30, y: 180, width: 200, height: 200 };
   const listeners = new Map();
@@ -141,7 +143,7 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
     };
     new Function("require", "module", "exports", "window", "setTimeout", "clearTimeout", output)(
       localRequire, module, module.exports, window,
-      (callback) => { timers.set(++timerId, callback); return timerId; },
+      (callback, wait) => { timers.set(++timerId, callback); waits.push(wait); return timerId; },
       (id) => timers.delete(id),
     );
     return module.exports;
@@ -186,6 +188,7 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
         ...(local ? { locationX: x * geometry.width / 100, locationY: y * geometry.height / 100 } : {}),
       } };
     },
+    waits,
     flushLongPress() { const callbacks = [...timers.values()]; timers.clear(); callbacks.forEach((callback) => callback()); },
     /** 盖在上面的页收掉、回到这一页。 */
     focus() { focusCallback?.(); },
