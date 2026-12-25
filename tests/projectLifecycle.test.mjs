@@ -196,6 +196,9 @@ function find(node, predicate) {
   return [node.props?.children].flat(Infinity).map((child) => find(child, predicate)).find(Boolean) ?? null;
 }
 
+/** 卡片上的按钮：读屏念的名字是「打开项目 作品名，几人，几个队形，…」（盲审第九轮：同名的几支要听得出是哪一支）。 */
+const cardButton = (verb, title) => (node) => node.props?.accessibilityLabel?.startsWith(`${verb} ${title}，`) === true;
+
 function visibleText(node) {
   if (typeof node === "string" || typeof node === "number") return String(node);
   if (!node || typeof node !== "object") return "";
@@ -317,7 +320,7 @@ test("home renders actual dancers and editable state without calibration", async
   await h.storage.saveProject(state, editorState());
   const screen = h.load("app/index.tsx").default;
   h.render(screen); h.focus(); await tick();
-  const card = find(h.render(screen), (node) => node.props?.accessibilityLabel === "打开项目 First project");
+  const card = find(h.render(screen), cardButton("打开项目", "First project"));
   assert.match(visibleText(card), /可继续编辑/);
   assert.doesNotMatch(visibleText(card), /等待校正/);
   assert.deepEqual(find(card, (node) => node.type === "FormationViewerStage")?.props.dancers, state.choreography.formations[0].dancers);
@@ -334,7 +337,7 @@ test("home: a work left after its video was scanned says it is not finished, not
   await h.storage.saveProject(state, editorState());
   const screen = h.load("app/index.tsx").default;
   h.render(screen); h.focus(); await tick();
-  const card = find(h.render(screen), (node) => node.props?.accessibilityLabel === "打开项目 First project");
+  const card = find(h.render(screen), cardButton("打开项目", "First project"));
   assert.match(visibleText(card), /识别没做完，点开接着做/);
   assert.doesNotMatch(visibleText(card), /0 人|0\s+人|暂无队形|尚未创建队形/);
   assert.ok(find(card, (node) => node.props?.testID === "unfinished-thumbnail"));
@@ -353,7 +356,7 @@ test("home: a work left in the middle of numbering says how many rounds are done
   await h.storage.saveProject(redo, editorState());
   const screen = h.load("app/index.tsx").default;
   h.render(screen); h.focus(); await tick();
-  const card = (title) => visibleText(find(h.render(screen), (node) => node.props?.accessibilityLabel === `打开项目 ${title}`));
+  const card = (title) => visibleText(find(h.render(screen), cardButton("打开项目", title)));
   assert.match(card("Half numbered"), /点名点完了 2 次，点开接着点/);
   assert.match(card("Half numbered"), /4 人/, "the count he already entered");
   assert.match(card("Numbered again"), /可继续编辑 · 重新识别没做完/);
@@ -370,10 +373,189 @@ test("home in English: what is read out for a card uses the same name the card s
     h.render(screen); h.focus(); await tick();
     const tree = h.render(screen);
     const labels = []; find(tree, (node) => { if (node.props?.accessibilityLabel) labels.push(node.props.accessibilityLabel); return false; });
-    assert.ok(labels.includes("Open project Untitled piece"), labels.join(" | "));
-    assert.ok(labels.includes("Delete project Untitled piece"));
+    assert.ok(labels.some((label) => label.startsWith("Open project Untitled piece, ")), labels.join(" | "));
+    assert.ok(labels.some((label) => label.startsWith("Delete project Untitled piece, ")));
     assert.deepEqual(labels.filter((label) => /[\u4e00-\u9fff]/.test(label)), []);
   } finally { setTxLocale("zh"); }
+});
+
+// 盲审第九轮 2.9 / 1.19：同一天做的几版名字都一样，卡片上只有人数和日期，分不出是哪一支。
+const HAND_MADE = { videoInfo: null, videoStatus: "none" };
+const VIDEO_48 = { uri: "file:///dance.mov", duration: 48, format: "mov", width: 1920, height: 1080 };
+const recognizedFormation = (id, time, count) => ({ ...formation(id, time, count), isAIGenerated: true, isManuallyEdited: false });
+/** 存进真的存储再从列表里取出来，首页拿到的就是这样一条。savedAt 换成说好的时刻。 */
+async function listed(h, state, savedAt) {
+  await h.storage.saveProject(state, editorState());
+  return { ...(await h.storage.getProjectList()).find((entry) => entry.id === state.projectId), savedAt: savedAt.toISOString() };
+}
+const handMade = (id, title, formations) => ({ ...projectState(id, title), ...HAND_MADE, choreography: { title, formations } });
+const recognized = (id, title, formations, run = analysis("applied")) => ({ ...projectState(id, title), videoInfo: VIDEO_48, videoStatus: "loaded",
+  choreography: { title, formations }, autoAnalysis: run });
+
+test("home cards tell same-named works apart: dancers, formations, length, video or by hand, and the time of day", async () => {
+  const h = harness();
+  const { projectCardLines } = h.load("src/text/projectCardText.ts");
+  const now = new Date(2026, 11, 25, 22, 0);
+  const lines = async (state, savedAt = new Date(2026, 11, 25, 20, 41)) => Object.values(projectCardLines(await listed(h, state, savedAt), now));
+  assert.deepEqual(await lines(recognized("v", "未命名编舞", [recognizedFormation("a", 1, 6), recognizedFormation("b", 9, 5)])), ["6 人 · 2 个队形 · 0:48", "视频 · 今天 20:41"]);
+  // 手工作品的长度和编排谱上写的一样：到最后一个队形结束。
+  assert.deepEqual(await lines(handMade("m", "未命名编舞", [formation("a", 0, 5), formation("b", 10, 5), formation("c", 74, 5)])), ["5 人 · 3 个队形 · 1:15", "手工 · 今天 20:41"]);
+  // 只有一个手工队形、没定过起止：没有长度可写，不写 0:01。
+  assert.deepEqual(await lines(handMade("one", "未命名编舞", [formation("a", 0, 5)])), ["5 人 · 1 个队形", "手工 · 今天 20:41"]);
+  assert.deepEqual(await lines(handMade("own", "未命名编舞", [{ ...formation("a", 0, 5), startTime: 0, endTime: 30 }])), ["5 人 · 1 个队形 · 0:30", "手工 · 今天 20:41"]);
+  // 点「手工创建」又退出来的那种：不写「0 人」。
+  assert.deepEqual(await lines(handMade("e", "未命名编舞", [formation("a", 0, 0)])), ["还没加人", "手工 · 今天 20:41"]);
+  // 视频多长还不知道：不拿最后一个队形的时刻冒充。
+  assert.deepEqual(await lines({ ...recognized("u", "未命名编舞", [recognizedFormation("a", 1, 6)]), videoInfo: { ...VIDEO_48, duration: 0 } }), ["6 人 · 1 个队形", "视频 · 今天 20:41"]);
+
+  const when = async (date) => (await lines(handMade("m", "未命名编舞", [formation("a", 0, 5)]), date))[1];
+  assert.equal(await when(new Date(2026, 11, 25, 0, 5)), "手工 · 今天 00:05");
+  assert.equal(await when(new Date(2026, 11, 24, 23, 59)), "手工 · 昨天 23:59", "yesterday by the calendar, not by 24 hours");
+  assert.equal(await when(new Date(2026, 11, 23, 23, 59)), "手工 · 12/23");
+  assert.equal(await when(new Date(2025, 11, 25, 20, 41)), "手工 · 2025/12/25");
+});
+
+test("home reads out what tells same-named works apart, for opening and for deleting", async () => {
+  const h = harness();
+  await h.storage.saveProject(handMade("m", "未命名编舞", [formation("a", 0, 5), formation("b", 10, 5), formation("c", 74, 5)]), editorState());
+  await h.storage.saveProject(recognized("v", "未命名编舞", [recognizedFormation("a", 1, 6)]), editorState());
+  const screen = h.load("app/index.tsx").default;
+  h.render(screen); h.focus(); await tick();
+  const labels = []; find(h.render(screen), (node) => { if (/^(打开|删除)项目/.test(node.props?.accessibilityLabel ?? "")) labels.push(node.props.accessibilityLabel.replace(/\d\d:\d\d/, "HH:MM")); return false; });
+  assert.deepEqual(labels, [
+    "打开项目 未命名编舞，6 人，1 个队形，长 48 秒，有视频，今天 HH:MM 改过",
+    "删除项目 未命名编舞，6 人，1 个队形，长 48 秒，有视频，今天 HH:MM 改过",
+    "打开项目 未命名编舞，5 人，3 个队形，长 1 分 15 秒，手工创建的，今天 HH:MM 改过",
+    "删除项目 未命名编舞，5 人，3 个队形，长 1 分 15 秒，手工创建的，今天 HH:MM 改过",
+  ]);
+});
+
+// 升级前存的作品，摘要里没有长度和「有没有识别结果」：不写长度，也不为了它去读整份存档；识别出来的照样说会删掉识别结果。
+test("works saved before the summary had a length still list without one, and are not re-read for it", async () => {
+  const h = harness();
+  await h.storage.saveProject(recognized("v", "未命名编舞", [recognizedFormation("a", 1, 6)]), editorState());
+  await h.storage.saveProject(handMade("m", "未命名编舞", [formation("a", 0, 5), formation("b", 10, 5)]), editorState());
+  const indexKey = "choreostage.projects.index.v2";
+  const index = JSON.parse(h.store.get(indexKey));
+  for (const entry of index.entries) { delete entry.summary.duration; delete entry.summary.recognized; }
+  h.store.set(indexKey, JSON.stringify(index));
+  for (const id of ["v", "m"]) h.store.delete(`${PROJECT_KEY_PREFIX}${id}${PROJECT_KEY_SUFFIX}`);
+  const old = harness(h.disk);
+  const { projectCardLines, deleteProjectQuestion } = old.load("src/text/projectCardText.ts");
+  const [manual, video] = await old.storage.getProjectList();
+  assert.equal(projectCardLines(manual, new Date()).content, "5 人 · 2 个队形");
+  assert.equal(projectCardLines(video, new Date()).content, "6 人 · 1 个队形");
+  assert.match(deleteProjectQuestion(video, new Date()).detail, /队形和识别结果会一起删掉/);
+  assert.doesNotMatch(deleteProjectQuestion(manual, new Date()).detail, /识别|视频/);
+});
+
+// 盲审第九轮 2.18 / 3.27：删一支空的手工作品也说「识别结果」和「相册里的原视频」；同名时弹窗里看不出删的是哪一支。
+test("the delete question says which work it is and only names what that work really has", async () => {
+  const h = harness();
+  const { deleteProjectQuestion } = h.load("src/text/projectCardText.ts");
+  const { setTxLocale } = h.load("src/i18n/tx.ts");
+  const now = new Date(2026, 11, 25, 22, 0);
+  const at = new Date(2026, 11, 25, 20, 41);
+  const works = {
+    empty: await listed(h, handMade("e", "未命名编舞 2", [formation("a", 0, 0)]), at),
+    manual: await listed(h, handMade("m", "未命名编舞", [formation("a", 0, 5), formation("b", 10, 5), formation("c", 74, 5)]), at),
+    video: await listed(h, recognized("v", "开场", [recognizedFormation("a", 1, 6), recognizedFormation("b", 9, 6)]), at),
+    withVideoOnly: await listed(h, recognized("w", "开场", [formation("a", 1, 6)], null), at),
+    unfinished: await listed(h, { ...recognized("u", "未命名编舞", [], null), videoInfo: { ...VIDEO_48, scanned: true } }, at),
+    numbering: await listed(h, { ...recognized("n", "未命名编舞", [], null), unfinishedNaming: { expectedPeople: 4, clicks: [{ pts: 1, points: [] }], skipped: [], mirrorExclusion: null, finished: false } }, at),
+    single: await listed(h, recognized("s", "Solo", [recognizedFormation("a", 1, 1)]), at),
+  };
+  const ask = (name) => { const { title, detail } = deleteProjectQuestion(works[name], now); return [title, ...detail.split("\n")]; };
+  assert.deepEqual(ask("empty"), ["删除“未命名编舞 2”？", "空作品，里面还没有人，手工创建的，今天 20:41 改过。", "删除后找不回来。"]);
+  assert.deepEqual(ask("manual"), ["删除“未命名编舞”？", "5 人，3 个队形，长 1:15，手工创建的，今天 20:41 改过。", "里面的队形会一起删掉，删除后找不回来。"]);
+  assert.deepEqual(ask("video"), ["删除“开场”？", "6 人，2 个队形，长 0:48，有视频，今天 20:41 改过。", "队形和识别结果会一起删掉，删除后找不回来。相册里的原视频不受影响。"]);
+  assert.equal(ask("withVideoOnly")[2], "里面的队形会一起删掉，删除后找不回来。相册里的原视频不受影响。");
+  assert.deepEqual(ask("unfinished").slice(1), ["识别没做完，长 0:48，有视频，今天 20:41 改过。", "做到一半的识别会一起删掉，删除后找不回来。相册里的原视频不受影响。"]);
+  assert.equal(ask("numbering")[1], "识别没做完，点名点完了 1 次，4 人，长 0:48，有视频，今天 20:41 改过。");
+  setTxLocale("en");
+  try {
+    assert.deepEqual(ask("empty"), ["Delete “Untitled piece 2”?", "Empty piece, no dancers in it yet, made by hand, changed today at 8:41 PM.", "It can't be recovered once deleted."]);
+    assert.deepEqual(ask("single").slice(1), ["1 dancer, 1 formation, 0:48 long, with video, changed today at 8:41 PM.",
+      "Its formation and recognition results are deleted with it and can't be recovered. The original video in your photo library is not affected."]);
+    assert.equal(ask("manual")[2], "Its formations are deleted with it and can't be recovered.");
+    assert.equal(ask("numbering")[1], "Recognition not finished, 1 numbering round done, 4 dancers, 0:48 long, with video, changed today at 8:41 PM.");
+    for (const name of Object.keys(works)) assert.doesNotMatch(ask(name).slice(1).join(""), /[\u4e00-\u9fff]/, name);
+  } finally { setTxLocale("zh"); }
+});
+
+test("deleting one of two same-named works asks about the one whose bin was tapped", async () => {
+  const h = harness();
+  await h.storage.saveProject(handMade("m", "未命名编舞", [formation("a", 0, 5)]), editorState());
+  await h.storage.saveProject(handMade("e", "未命名编舞", [formation("a", 0, 0)]), editorState());
+  const screen = h.load("app/index.tsx").default;
+  h.render(screen); h.focus(); await tick();
+  const bin = find(h.render(screen), (node) => /^删除项目 未命名编舞，5 人/.test(node.props?.accessibilityLabel ?? ""));
+  const asked = [];
+  const priorConfirm = globalThis.confirm;
+  try {
+    globalThis.confirm = (message) => { asked.push(message); return true; };
+    await bin.props.onPress(); await tick();
+  } finally { globalThis.confirm = priorConfirm; }
+  assert.match(asked[0], /^删除“未命名编舞”？\n5 人，1 个队形，手工创建的，今天 \d\d:\d\d 改过。\n里面的队形会一起删掉，删除后找不回来。$/);
+  assert.deepEqual((await h.storage.getProjectList()).map((entry) => entry.id), ["e"]);
+});
+
+// 盲审第九轮 1.19 / 3.27 / 4.51：新建的作品全叫「未命名编舞」。
+test("a new work gets the next free number after the untitled ones already saved, by hand and from a video", async () => {
+  const h = harness();
+  h.stubs.useVideoPicker.useVideoPicker = () => ({ isRealPickerAvailable: true, isLoading: false, pickVideo: async () => ({ status: "success", videoInfo: { ...VIDEO_48, uri: "file:///new.mov" } }) });
+  const screen = h.load("app/index.tsx").default;
+  h.render(screen); h.focus(); await tick();
+  const press = async (label) => { await find(h.render(screen), (node) => node.props?.accessibilityLabel === label).props.onPress(); await tick();
+    return h.actions.filter((action) => action.type === "RESTORE_PROJECT_DATA").at(-1).payload; };
+  assert.equal((await press("手工创建项目")).project.title, "未命名编舞", "the first one has no number");
+  await h.storage.saveProject(projectState("a", "未命名编舞"), editorState());
+  await h.storage.saveProject(projectState("b", "未命名编舞"), editorState());
+  await h.storage.saveProject(projectState("c", "未命名编舞 2 改"), editorState());
+  // 首页手里的列表还是旧的（刚存上的它没读到）：名字照此刻存着的算。
+  assert.equal((await press("手工创建项目")).project.title, "未命名编舞 2");
+  await h.storage.saveProject(projectState("d", "未命名编舞 7"), editorState());
+  assert.equal((await press("导入舞蹈视频并创建项目")).project.title, "未命名编舞 8");
+  assert.equal((await press("打开群舞队形示例项目")).project.title, "群舞队形练习");
+  assert.deepEqual((await h.storage.getProjectList()).map((entry) => entry.title).sort(), ["未命名编舞", "未命名编舞", "未命名编舞 2 改", "未命名编舞 7"], "works already saved keep their names");
+});
+
+test("a numbered default name still counts as not named: an untouched new work is not kept, and English shows it translated", async () => {
+  const h = harness();
+  const { hasProjectContent } = h.load("src/state/projectDraft.ts");
+  const { displayProjectTitle } = h.load("src/text/displayNames.ts");
+  const { nextProjectTitle } = h.load("src/services/projectIdentity.ts");
+  const { setTxLocale } = h.load("src/i18n/tx.ts");
+  const titled = (title) => ({ ...projectState("a", title), videoInfo: VIDEO_48 });
+  const second = nextProjectTitle(["未命名编舞"]);
+  assert.equal(hasProjectContent(titled("未命名编舞")), false);
+  assert.equal(hasProjectContent(titled(second)), false);
+  assert.equal(hasProjectContent(titled("未命名编舞 初稿")), true, "the user typed something of his own");
+  assert.equal(displayProjectTitle(second), "未命名编舞 2");
+  setTxLocale("en");
+  try {
+    assert.equal(displayProjectTitle(second), "Untitled piece 2");
+    assert.equal(displayProjectTitle("未命名编舞 初稿"), "未命名编舞 初稿");
+  } finally { setTxLocale("zh"); }
+});
+
+// 停在首页放了一夜：第二天回到 App，「今天 20:41」要重新写成「昨天 20:41」。
+test("home refreshes its cards when the app comes back to the foreground, and stops listening once it is left", async () => {
+  const h = harness();
+  const listeners = new Set();
+  h.stubs["react-native"].AppState = { addEventListener: (_type, listener) => { listeners.add(listener); return { remove: () => listeners.delete(listener) }; } };
+  const screen = h.load("app/index.tsx").default;
+  h.render(screen); h.focus(); await tick();
+  await h.storage.saveProject(projectState(), editorState());
+  assert.equal(find(h.render(screen), cardButton("打开项目", "First project")), null);
+  for (const listener of listeners) listener("background");
+  await tick();
+  assert.equal(find(h.render(screen), cardButton("打开项目", "First project")), null);
+  for (const listener of listeners) listener("active");
+  await tick();
+  assert.ok(find(h.render(screen), cardButton("打开项目", "First project")));
+  h.blur();
+  assert.equal(listeners.size, 0);
 });
 
 // 2026-11-24 盲审：别人发来的 .dance 只能先建一个项目、再从它的菜单里打开，原来那个项目成了空壳留在列表里。
@@ -405,7 +587,7 @@ test("home can delete a saved project after a confirmation, and cancelling keeps
   await h.storage.saveProject(second, editorState());
   const screen = h.load("app/index.tsx").default;
   h.render(screen); h.focus(); await tick();
-  const remove = () => find(h.render(screen), (node) => node.props?.accessibilityLabel === "删除项目 First project");
+  const remove = () => find(h.render(screen), cardButton("删除项目", "First project"));
   assert.ok(remove(), "every saved project offers delete");
   const asked = [];
   const priorConfirm = globalThis.confirm;
@@ -419,8 +601,8 @@ test("home can delete a saved project after a confirmation, and cancelling keeps
   } finally { globalThis.confirm = priorConfirm; }
   assert.deepEqual((await h.storage.getProjectList()).map((entry) => entry.title), ["Second project"]);
   const after = h.render(screen);
-  assert.equal(find(after, (node) => node.props?.accessibilityLabel === "打开项目 First project"), null, "the card is gone without leaving the page");
-  assert.ok(find(after, (node) => node.props?.accessibilityLabel === "打开项目 Second project"));
+  assert.equal(find(after, cardButton("打开项目", "First project")), null, "the card is gone without leaving the page");
+  assert.ok(find(after, cardButton("打开项目", "Second project")));
 });
 
 test("home distinguishes read failure from empty and retry restores saved cards", async () => {
@@ -436,7 +618,7 @@ test("home distinguishes read failure from empty and retry restores saved cards"
   const retry = find(failed, (node) => node.props?.accessibilityLabel === "重试加载项目");
   assert.ok(retry);
   await retry.props.onPress(); await tick();
-  assert.ok(find(h.render(screen), (node) => node.props?.accessibilityLabel === "打开项目 First project"));
+  assert.ok(find(h.render(screen), cardButton("打开项目", "First project")));
 });
 
 test("demo and manual entries restore independent editable projects without mock video or autosave", async () => {
@@ -466,7 +648,7 @@ test("demo and manual entries restore independent editable projects without mock
   assert.notEqual(second.formations[0].dancers[0].x, 99);
   const manual = find(tree, (node) => node.props?.accessibilityLabel === "手工创建项目");
   assert.ok(manual);
-  manual.props.onPress();
+  await manual.props.onPress();
   const third = h.actions.filter((action) => action.type === "RESTORE_PROJECT_DATA").at(-1).payload;
   assert.equal(third.formations.length, 1);
   assert.deepEqual(third.formations[0].dancers, []);
@@ -791,12 +973,12 @@ test("home focus refreshes saved cards and reopening retains identity and metada
   h.render(screen);
   h.focus();
   await tick();
-  assert.equal(find(h.render(screen), (node) => node.props?.accessibilityLabel === "打开项目 First project"), null);
+  assert.equal(find(h.render(screen), cardButton("打开项目", "First project")), null);
   h.blur();
   await h.storage.saveProject(projectState(), editorState());
   h.focus();
   await tick();
-  const card = find(h.render(screen), (node) => node.props?.accessibilityLabel === "打开项目 First project");
+  const card = find(h.render(screen), cardButton("打开项目", "First project"));
   assert.ok(card, "Returning home must show projects saved while the screen was unfocused");
   await card.props.onPress();
   const restored = h.actions.find((action) => action.type === "RESTORE_PROJECT_DATA").payload;
@@ -817,7 +999,7 @@ test("while a work is opening, the tapped card says so and every other entry wai
   await h.storage.saveProject(projectState(), editorState());
   h.focus();
   await tick();
-  const byLabel = (label) => find(h.render(screen), (node) => node.props?.accessibilityLabel === label);
+  const byLabel = (label) => find(h.render(screen), (node) => node.props?.accessibilityLabel === label || node.props?.accessibilityLabel?.startsWith(`${label}，`));
   const textOf = (node) => { const out = []; (function walk(n) { if (typeof n === "string") out.push(n); else if (n && typeof n === "object") [n.props?.children].flat(Infinity).forEach(walk); })(node); return out.join(""); };
   assert.equal(byLabel("手工创建项目").props.disabled, false);
   const opening = byLabel("打开项目 First project").props.onPress();
@@ -832,6 +1014,20 @@ test("while a work is opening, the tapped card says so and every other entry wai
   await opening;
   assert.equal(byLabel("手工创建项目").props.disabled, false, "free again afterwards");
   assert.doesNotMatch(textOf(byLabel("打开项目 First project")), /正在打开/);
+});
+
+test("a card in the list swaps its last line for “opening”, so the cards below do not jump", async () => {
+  const h = harness();
+  await h.storage.saveProject(handMade("m", "未命名编舞", [formation("a", 0, 5), formation("b", 10, 5)]), editorState());
+  await h.storage.saveProject(projectState(), editorState());
+  const screen = h.load("app/index.tsx").default;
+  h.render(screen); h.focus(); await tick();
+  const row = () => find(h.render(screen), cardButton("打开项目", "未命名编舞"));
+  const lines = (node) => { const out = []; (function walk(n) { if (n?.type === "Text") out.push(visibleText(n)); else [n?.props?.children].flat(Infinity).filter((child) => child && typeof child === "object").forEach(walk); })(node); return out; };
+  assert.deepEqual(lines(row()).map((line) => line.replace(/\d\d:\d\d$/, "HH:MM")), ["未命名编舞", "5 人 · 2 个队形 · 0:11", "手工 · 今天 HH:MM"]);
+  const opening = row().props.onPress();
+  assert.deepEqual(lines(row()), ["未命名编舞", "5 人 · 2 个队形 · 0:11", "正在打开…"]);
+  await opening;
 });
 
 test("legacy imports use fixed project and editor defaults instead of the previous editor", async () => {

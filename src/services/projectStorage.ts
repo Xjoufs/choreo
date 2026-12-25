@@ -1,6 +1,6 @@
 import { anonymousIdRegistry } from "../cv/anonymousIds";
 import { withPicturedWedgeName } from "../cv/formationTemplates";
-import { ownRangeOf } from "../cv/formationTimeline";
+import { buildFormationTimeline, ownRangeOf, timelineDuration } from "../cv/formationTimeline";
 import { MAX_EXPECTED_PEOPLE } from "../cv/stableDancerSlots";
 import { normalizeVacated } from "../cv/vacatedSpots";
 /** T-019: Project storage service — save, load, export, import (v2 per-project keys + v1 all-or-nothing migration). */
@@ -79,6 +79,21 @@ function extractSafeMediaPath(file: DanceProjectFile | null, rawJson?: string): 
   return null;
 }
 
+/**
+ * 这支作品多长（秒），和编排谱上写的是同一个算法。说不准就不写：有视频却不知道视频多长；
+ * 或者只有一个手工队形、没定过起止，时间线给它的一秒只是占位。
+ */
+function projectDuration(
+  formations: Formation[],
+  run: AutoFormationAnalysisRun | null | undefined,
+  video: DanceProjectFile["video"],
+): number | undefined {
+  if (video && !(video.duration > 0)) return undefined;
+  const timeline = buildFormationTimeline(formations, run?.segments, video?.duration);
+  if (!video && timeline.length === 1 && timeline[0].estimated) return undefined;
+  return timelineDuration(timeline, video?.duration) || undefined;
+}
+
 function buildIndexEntryFromFile(
   id: string,
   file: DanceProjectFile | null,
@@ -109,6 +124,7 @@ function buildIndexEntryFromFile(
   const preview = file.analysisPreview?.formations ?? [];
   const formations = current.length > 0 ? current : preview;
   const formation = [...formations].sort((a, b) => a.videoTime - b.videoTime)[0] ?? null;
+  const duration = projectDuration(formations, current.length > 0 ? file.autoAnalysis : file.analysisPreview, file.video);
 
   return {
     id,
@@ -126,6 +142,8 @@ function buildIndexEntryFromFile(
       // 「有新识别结果」只在人还没看过、没决定时提：选了「保留现在的」、停在现在的那一份上，就不再催（盲审第七轮 3.4）。
       hasPreview: preview.length > 0 && (current.length === 0 || file.reviewSource !== "current"),
       unreadable: false,
+      recognized: Boolean(file.autoAnalysis || file.analysisPreview),
+      ...(duration === undefined ? {} : { duration }),
       ...(file.unfinishedNaming ? { naming: { rounds: file.unfinishedNaming.clicks.length, people: file.unfinishedNaming.expectedPeople } } : {}),
     },
   };
@@ -171,6 +189,8 @@ function toPublicListEntry(entry: PersistedV2IndexEntry): SavedProjectListEntry 
       hasPreview: entry.summary.hasPreview,
       unreadable: entry.summary.unreadable,
       ...(entry.summary.naming ? { naming: entry.summary.naming } : {}),
+      ...(entry.summary.duration === undefined ? {} : { duration: entry.summary.duration }),
+      ...(entry.summary.recognized === undefined ? {} : { recognized: entry.summary.recognized }),
     },
   };
 }
@@ -957,6 +977,9 @@ export interface SavedProjectListEntry extends SavedProjectEntry {
     unreadable: boolean;
     /** 点名点到一半的作品：已经点完几次、按几位舞者点的。首页的卡片照着写「点开接着点」。 */
     naming?: { rounds: number; people: number };
+    /** 多长（秒）、有没有识别结果。2026-12-25 起记；更早存的、之后没再存过的作品没有，也不为了它们去读整份存档。 */
+    duration?: number;
+    recognized?: boolean;
   };
 }
 
