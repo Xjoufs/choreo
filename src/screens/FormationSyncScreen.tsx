@@ -145,9 +145,10 @@ export default function FormationSyncScreen() {
     return [...seen.values()].sort((a, b) => a.id - b.id);
   }, [timeline]);
   // 起了名字的人：圆点里照旧是编号，名字写全（舞台上最多 5 个字，这里放得下就不截）。和舞台上圆点里写的是同一个。
+  // called：有自己名字的人叫什么。一两个字母或数字的短名字写在圆点里（below 是空的），也是名字，不能当编号念。
   const nameOf = (dancer: (typeof cast)[number]) => {
     const { inside, below } = dancerMarkerLabel(dancer);
-    return { mark: inside, name: below ? dancer.name.trim() : null };
+    return { id: dancer.id, mark: inside, below: below ? dancer.name.trim() : null, called: below || inside !== String(dancer.id) ? dancer.name.trim() : null };
   };
   const followed = cast.find((dancer) => dancer.id === focusId);
   // 只看的那个人被从整支舞里去掉了（这一页在编辑器下面一直挂着）：回到看全部，免得全是「未上场」又没处复位。
@@ -202,8 +203,10 @@ export default function FormationSyncScreen() {
   const videoLabels = useMemo(() => {
     const dancers = blockAtTime(timeline, editor.currentTime)?.dancers;
     if (tab !== "sync" || choreo.videoStatus !== "loaded" || !hasFrames || !run || !dancers) return NO_VIDEO_LABELS;
+    // 牌子上的字和下面圆点里的一样：短名字（「5」「JK」）写名字，不然两边对不上。
+    const marks = new Map(dancers.filter((dancer) => !dancer.unidentified).map((dancer) => [dancer.id, dancerMarkerLabel(dancer).inside]));
     return buildReviewVideoLabels({ frames: run.frames, dancers, currentTime: editor.currentTime, sampleFps: run.sampleFps })
-      .map((label) => label.dancerId === focusId ? { ...label, highlighted: true } : label);
+      .map((label) => ({ ...label, text: marks.get(label.dancerId), ...(label.dancerId === focusId ? { highlighted: true } : {}) }));
   }, [tab, choreo.videoStatus, hasFrames, run, timeline, editor.currentTime, focusId]);
   // 这支舞里所有出现过的人：没设颜色的人取走位颜色时跳过其中手动选用的颜色。
   const allDancers = useMemo(() => timeline.flatMap((block) => block.dancers.filter(d => !d.unidentified)), [timeline]);
@@ -708,17 +711,17 @@ export default function FormationSyncScreen() {
                 <Text style={[styles.castAllText, focusId === null && styles.mirrorTextOn]}>{tx("全部")}</Text>
               </Pressable>
               {cast.map((dancer) => {
-                const { mark, name } = nameOf(dancer);
+                const { id, mark, below, called } = nameOf(dancer);
                 const quiet = focusId !== null && focusId !== dancer.id;
                 return (
                   <Pressable key={dancer.id} testID={`score-cast-${dancer.id}`} accessibilityRole="radio" hitSlop={4}
-                    accessibilityLabel={name ? tx("只看 {0} 号 {1}", mark, name) : tx("只看 {0} 号", mark)} accessibilityState={{ checked: focusId === dancer.id }}
+                    accessibilityLabel={called ? tx("只看 {0} 号 {1}", id, called) : tx("只看 {0} 号", id)} accessibilityState={{ checked: focusId === dancer.id }}
                     style={styles.castItem}
                     onPress={() => setFocusId(focusId === dancer.id ? null : dancer.id)}>
                     <View style={[styles.castDot, { backgroundColor: dancerDisplayColor(dancer) }, quiet && styles.castDotFaded, focusId === dancer.id && styles.castDotOn]}>
                       <Text style={styles.castDotText}>{mark}</Text>
                     </View>
-                    {name ? <Text numberOfLines={1} style={[styles.castName, quiet && styles.castNameQuiet]}>{name}</Text> : null}
+                    {below ? <Text numberOfLines={1} style={[styles.castName, quiet && styles.castNameQuiet]}>{below}</Text> : null}
                   </Pressable>
                 );
               })}
@@ -778,8 +781,8 @@ export default function FormationSyncScreen() {
 }
 
 /** 一览标题下面那行的开头：正在只看谁。 */
-function followedText({ mark, name }: { mark: string; name: string | null }): string {
-  return name ? tx("{0}（{1} 号）的走位", name, mark) : tx("{0} 号的走位", mark);
+function followedText({ id, called }: { id: number; called: string | null }): string {
+  return called ? tx("{0}（{1} 号）的走位", called, id) : tx("{0} 号的走位", id);
 }
 
 const styles = StyleSheet.create({

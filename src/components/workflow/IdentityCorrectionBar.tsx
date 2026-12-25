@@ -49,8 +49,8 @@ export interface IdentityCorrectionBarProps {
   onPick?: (ids: number[]) => void;
   /** 平板等宽屏：小图和字放大。手机上 44 点宽的小图搬到平板上太小。 */
   large?: boolean;
-  /** 「此处补点名」：在 time 附近补点一次；返回要给用户看的结果（取消时为 null）。不给时不显示按钮。 */
-  onAddNaming?: (time: number) => Promise<string | null>;
+  /** 「此处补点名」：在 time 附近补点一次；返回要给用户看的结果（取消时为 null）和编号有没有真的改。不给时不显示按钮。 */
+  onAddNaming?: (time: number) => Promise<{ text: string; done: boolean } | null>;
   /** 正在做的事（例如正在按对调重算、补点名后重新认人）；有时代替结果那一行。 */
   busyText?: string | null;
   /**
@@ -69,8 +69,11 @@ export interface IdentityCorrectionBarProps {
   onSay?: (said: SaidLine | null) => void;
 }
 
-/** canExtend：这句话说的是一次有终点的对调，还可以「一直改到结尾」。 */
-export interface SaidLine { text: string; canExtend: boolean }
+/**
+ * canExtend：这句话说的是一次有终点的对调，还可以「一直改到结尾」。
+ * canUndo：这句话说的是一次真的改了的事。没改成、撤销完的话旁边不放「撤销」：那时撤掉的是更早的、改对了的一次。
+ */
+export interface SaidLine { text: string; canExtend: boolean; canUndo: boolean }
 
 /** 页面替这里画的按钮按下去要做的事。 */
 export interface SwapHandlers {
@@ -145,7 +148,7 @@ export default function IdentityCorrectionBar({
   const { state: editor } = useEditor();
   const [first, setFirst] = useState<number | null>(null);
   const [second, setSecond] = useState<number | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ text: string; changed?: boolean; undone?: boolean } | null>(null);
   // 对调是后台算的：按下去只记下这一次，等 lastSwap 换了对象再说结果（独立复查 2026-12-23：
   // 以前按下去就写「已对调」，没换成时也这么写，手动改过的队形数也总是 0）。
   const [pending, setPending] = useState<PendingSwap | null>(null);
@@ -165,15 +168,17 @@ export default function IdentityCorrectionBar({
   useEffect(() => {
     onPickRef.current?.([first, second].filter((id): id is number => id !== null));
   }, [first, second]);
-  const said = busyText ? null : swapMessage ?? message;
+  const said = busyText ? null : swapMessage ?? message?.text ?? null;
+  /** 这句话说的那件事真的改了编号。 */
+  const saidChanged = swapMessage ? settled?.applied === true : message?.changed === true;
   const onSayRef = useRef(onSay);
   onSayRef.current = onSay;
   const canExtend = extendable !== null;
-  useEffect(() => { onSayRef.current?.(said ? { text: said, canExtend } : null); }, [said, canExtend]);
+  useEffect(() => { onSayRef.current?.(said ? { text: said, canExtend, canUndo: saidChanged } : null); }, [said, canExtend, saidChanged]);
   const time = Math.max(0, editor.currentTime);
   const ready = !lockedReason && first !== null && second !== null && first !== second;
   const choose = (id: number) => {
-    if (lockedReason) { setMessage(lockedReason); return; }
+    if (lockedReason) { setMessage({ text: lockedReason }); return; }
     setMessage(null);
     // 上一次对调还没算完就接着选人：结果照样要说，等它到了再让下一次点选清掉。
     if (settled) setPending(null);
@@ -186,7 +191,7 @@ export default function IdentityCorrectionBar({
     if (lockedReason || first === null || second === null || first === second) return;
     if (!onSwap(from, first, second, end?.time)) {
       setPending(null);
-      setMessage(tx("没有可对调的识别结果。"));
+      setMessage({ text: tx("没有可对调的识别结果。") });
       return;
     }
     setMessage(null);
@@ -198,7 +203,7 @@ export default function IdentityCorrectionBar({
     if (!extendable) return;
     if (!onSwap(extendable.end, extendable.a, extendable.b)) {
       setPending(null);
-      setMessage(tx("没有可对调的识别结果。"));
+      setMessage({ text: tx("没有可对调的识别结果。") });
       return;
     }
     setMessage(null);
@@ -209,17 +214,17 @@ export default function IdentityCorrectionBar({
     setPending(null);
     // 以前没换成一律说「这个队形里没有这两个人」：多半只缺一个，看不出是几号。
     const missing = presentHere ? [first, second].filter((id) => !presentHere.includes(id)) : [];
-    if (missing.length > 0) { setMessage(tx("这个队形里没有 {0} 号，不能只在这里对调。", txList(missing))); return; }
+    if (missing.length > 0) { setMessage({ text: tx("这个队形里没有 {0} 号，不能只在这里对调。", txList(missing)) }); return; }
     const done = onSwapInFormation(first, second);
-    setMessage(done ? tx("已在这个队形里对调 {0} 号和 {1} 号，其余队形不变。", first, second) : tx("没有可对调的识别结果。"));
+    setMessage(done ? { text: tx("已在这个队形里对调 {0} 号和 {1} 号，其余队形不变。", first, second), changed: true } : { text: tx("没有可对调的识别结果。") });
     if (done) { setFirst(null); setSecond(null); }
   };
   const undo = () => {
     if (!onUndo) return;
     setPending(null);
-    setMessage(onUndo() ? tx("已撤销上一次修改。") : tx("这次修改之后结果又变过，不能撤销了。"));
+    setMessage({ text: onUndo() ? tx("已撤销上一次修改。") : tx("这次修改之后结果又变过，不能撤销了。"), undone: true });
   };
-  if (dock) dock.current = { swap, extend, swapHere, clear: () => { setFirst(null); setSecond(null); }, undo };
+  if (dock) dock.current = { swap, extend, swapHere, clear: () => { setFirst(null); setSecond(null); setMessage(null); }, undo };
   // 没选人时右边是「此处补点名」，提示挪到小图上方一行；选了人进入对调（两者互斥，设计稿 R-2）。
   const canAdd = Boolean(onAddNaming) && !lockedReason;
   const addNaming = async () => {
@@ -227,7 +232,7 @@ export default function IdentityCorrectionBar({
     setMessage(null);
     setPending(null);
     const result = await onAddNaming(time);
-    if (result) setMessage(result);
+    if (result) setMessage({ text: result.text, changed: result.done });
   };
   // 没把握的人挤到一起过：原因写成看得见的事，时刻可点（最多写两组）。
   const crowdHint = !lockedReason && first === null && doubtful.length > 0 && doubtEvents.length > 0
@@ -327,9 +332,9 @@ export default function IdentityCorrectionBar({
         </Text>
       ) : null}
       {/* 手机上这句话队形图上面已经写了一遍，读屏只在那边念。 */}
-      {busyText || swapMessage || message || extendable || (canUndo && onUndo) ? (
+      {busyText || said || extendable || (canUndo && onUndo) ? (
         <View style={styles.footer}>
-          {busyText || swapMessage || message ? <Text accessibilityLiveRegion={dock ? "none" : "polite"} style={styles.message}>{busyText ?? swapMessage ?? message}</Text> : (
+          {busyText || said ? <Text accessibilityLiveRegion={dock ? "none" : "polite"} style={styles.message}>{busyText ?? said}</Text> : (
             <Text style={styles.message}>{correctionCount > 0 ? tx("已对调 {0} 次。", correctionCount) : ""}</Text>
           )}
           {extendable && !busyText ? (
@@ -338,7 +343,7 @@ export default function IdentityCorrectionBar({
               <Text style={styles.undoText}>{tx("后面也错？一直改到结尾")}</Text>
             </Pressable>
           ) : null}
-          {canUndo && onUndo ? (
+          {canUndo && onUndo && (!said || saidChanged || message?.undone) ? (
             <Pressable accessibilityRole="button" accessibilityLabel={tx("撤销上一次对调或补点名")}
               onPress={undo}
               hitSlop={{ top: 6, bottom: 6, left: 8, right: 8 }} style={styles.undo}>

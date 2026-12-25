@@ -10,6 +10,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import AnalysisStep from "../components/workflow/AnalysisStep";
 import ExpectedPeopleSheet from "../components/workflow/ExpectedPeopleSheet";
+import { hasProjectContent } from "../state/projectDraft";
 import { confirmAsync } from "../utils/confirm";
 import { setAnalysisBusy } from "../state/analysisBusy";
 import { peekPendingHandover, setWizardLeaveHandler, takePendingFormationOpen, takePendingWizardAction, takeReviewOrigin, type ScoreTab } from "../state/pendingFormationOpen";
@@ -60,7 +61,7 @@ function canOpenScore(state: Pick<ChoreographyState, "choreography" | "reviewSou
  * 「取消识别」前确认框的说明（设计稿第七节确认表）。
  * 不写「逐帧找人已完成百分之几」：框开着的时候识别还在往下跑，系统框里的字改不了，数字一出来就是旧的。
  */
-function cancelRecognitionMessage(stage: AnalysisStage | null, waitingForPeople: boolean, scanSurvives: boolean, savedNamings: number): string {
+function cancelRecognitionMessage(stage: AnalysisStage | null, waitingForPeople: boolean, scanSurvives: boolean, savedNamings: number, scanKeptOnceDone: boolean): string {
   if (stage === "preparing" || stage === "checking" || stage === "identifying") {
     if (savedNamings > 0) return tx("已经点完的 {0} 次点名会留着，回到视频页可以接着做。", savedNamings);
     return scanSurvives ? tx("已经点好的编号不会保留。找人的结果留着，重新开始不用再等。")
@@ -71,7 +72,9 @@ function cancelRecognitionMessage(stage: AnalysisStage | null, waitingForPeople:
     return tx("逐帧找人的结果会留着：回到视频页再点「{0}」，不用重新等。", scanSurvives ? tx("接着填人数") : tx("重新识别"));
   }
   // 框开着的时候可能正好找完：两种情形都写上，什么时候读都对（盲审第八轮 1.9）。
-  return tx("逐帧找人没做完就取消，要从头再来；做完了再取消，结果会留着，不用重新等。");
+  // 已经有识别结果的作品重新识别：这次找人的结果只在留在这一页时还在，退出作品就没了。
+  return scanKeptOnceDone ? tx("逐帧找人没做完就取消，要从头再来；做完了再取消，结果会留着，不用重新等。")
+    : tx("逐帧找人没做完就取消，要从头再来；做完了再取消，留在这一页重新识别不用再等。");
 }
 
 /**
@@ -120,15 +123,19 @@ export default function GuidedProjectEditor() {
   // 停在点名页、这一次还什么都没点：前面点完的都存好了，走了什么都不丢，也不用问。
   const nothingMarkedYet = Boolean(analysis.anchorNaming) && !analysis.anchorNaming?.repair &&
     analysis.namingHistoryLength === 0 && analysis.savedNamings >= analysis.namingIndex - 1;
-  const leavingLoses = analysisBusy && !(nothingMarkedYet && scanSurvives) &&
+  // 「此处补点名」打开了、还一个人都没点：原来的编号和点名都在，离开什么都不丢。
+  const repairUntouched = Boolean(analysis.anchorNaming?.repair) && analysis.namingHistoryLength === 0;
+  const leavingLoses = analysisBusy && !repairUntouched && !(nothingMarkedYet && scanSurvives) &&
     !(waitingForPeople && (scanSurvives || !analysis.hasDetectionCache));
   /** 还在逐帧找人。问的框开着时它可能正好找完，系统框里的字改不了：这一句要写成找完前后都对的（盲审第八轮 1.9）。 */
   const searching = analysis.stage === "detecting" && !analysis.hasDetectionCache;
   // 点完的每一次点名都已经存进作品（主人 2026-12-25）；复核页补的那一次没有。
-  const leaveBusyMessage = analysis.anchorNaming?.repair ? tx("现在离开会中止识别，已经点好的编号不会保留。")
+  const leaveBusyMessage = analysis.anchorNaming?.repair ? tx("这次补点的不会保留，原来的编号和队形不受影响。")
     : analysis.savedNamings > 0
       ? analysis.anchorNaming ? tx("前面点完的 {0} 次点名会留着，下次打开接着点；这一次点的不留。", analysis.savedNamings)
         : tx("现在离开会中止识别。已经点完的 {0} 次点名会留着，下次打开可以接着做。", analysis.savedNamings)
+      // 刚选好视频、第一次找人还没做完：作品里什么都没有，离开后作品库里不会有它（见 hasProjectContent）。
+      : searching && scanKeptOnceDone && !hasProjectContent(choreo) ? tx("逐帧找人没做完就离开，这个作品不会留下，下次要重新选视频、从头找；做完了再离开，结果会留着，下次打开接着填人数。")
       : searching && scanKeptOnceDone ? tx("逐帧找人没做完就离开，下次要从头找；做完了再离开，结果会留着，下次打开接着填人数。")
         : scanSurvives ? tx("已经点好的编号不会保留。找人的结果留着，下次打开接着填人数。")
           : searching || waitingForPeople || nothingMarkedYet ? tx("这次找人的结果不会保留，下次要从头找。作品里现在的队形不受影响。")
@@ -142,13 +149,22 @@ export default function GuidedProjectEditor() {
   const [calibrationPoints, setCalibrationPoints] = useState<StagePoint[]>([]);
   /** 地面标到一半：4 个角都点完才存进作品，离开这一页点过的就没了，也先问一句（盲审第八轮 1.12）。一个都没点就不问。 */
   const cornersMarked = calibrationMode ? calibrationPoints.length : 0;
+  const floorMarked = choreo.calibration?.calibrated === true;
   /** 离开会丢东西时要问的那一句；什么都不丢是 null。左上角返回和右滑返回用同一份。 */
   const leaving = leavingLoses ? {
     message: leaveBusyMessage,
-    kind: !analysis.anchorNaming?.repair && (analysis.savedNamings > 0 || (searching && scanKeptOnceDone)) ? "resumable" as const : "abandon" as const,
+    kind: analysis.anchorNaming?.repair ? "partial" as const
+      : analysis.savedNamings > 0 || (searching && scanKeptOnceDone) ? "resumable" as const : "abandon" as const,
+  } : analysis.repairing ? {
+    // 补点名点完了，正在按它重新认人（几秒）：这一页一被盖住就不算了。
+    message: tx("正在重新认人，还没算完。现在离开，这一次不算进去，原来的编号和队形不变。"),
+    kind: "partial" as const,
   } : cornersMarked > 0 ? {
-    message: tx("地面的 4 个角标了 {0} 个，标满才会存下来。现在离开，下次要重新标。", cornersMarked),
-    kind: "floor" as const,
+    // 重标：以前标好的地面在点满 4 个之前一直有效。
+    message: floorMarked ? tx("重标的 4 个角点了 {0} 个，标满才会换掉原来的。现在离开，还用以前标好的地面。", cornersMarked)
+      : hasProjectContent(choreo) ? tx("地面的 4 个角标了 {0} 个，标满才会存下来。现在离开，下次要重新标。", cornersMarked)
+      : tx("地面的 4 个角标了 {0} 个，标满才会存下来。现在离开，这个作品不会留下，下次要重新选视频、重新标。", cornersMarked),
+    kind: "partial" as const,
   } : null;
   const allowLeave = useLeaveGuard({ save: projectActions.save, busyMessage: leaving?.message, busyKind: leaving?.kind });
   // 「放弃这次识别？」开着的时候识别照样往下跑，而系统框在 iPhone 上没法从代码里收掉（2026-12 盲审 2.9：
@@ -166,7 +182,7 @@ export default function GuidedProjectEditor() {
   /** 「正在识别」页的「取消识别」：先问一句。 */
   const cancelRecognition = async () => {
     const asked = latestChoreo.current.activeAnalysisRequestId;
-    const abandon = await askAbandon(cancelRecognitionMessage(analysis.stage, waitingForPeople && analysis.hasDetectionCache, scanSurvives, analysis.savedNamings), { confirmText: tx("放弃识别") });
+    const abandon = await askAbandon(cancelRecognitionMessage(analysis.stage, waitingForPeople && analysis.hasDetectionCache, scanSurvives, analysis.savedNamings, scanKeptOnceDone), { confirmText: tx("放弃识别") });
     // 问的是点下去时的那一次识别。回答时它可能已经出了结果、失败、被打断，或者换成了另一次：那就什么都不做，
     // 出来的结果不丢，也不误伤后来的那一次。它还在（比如逐帧找人跑完、正等着问人数）才放弃。
     if (abandon && latestChoreo.current.activeAnalysisRequestId === asked) analysis.cancel();
@@ -178,6 +194,27 @@ export default function GuidedProjectEditor() {
   // 点名页改人数：卡片开着时为 true；提交失败的原因显示在卡片里。
   const [changingPeople, setChangingPeople] = useState(false);
   const [changePeopleError, setChangePeopleError] = useState<string | null>(null);
+  /** 会丢东西的时候先问同一句再去做；什么都不丢就直接做。 */
+  const askThen = (go: () => void) => {
+    if (!leaving) { go(); return; }
+    void askAbandon(leaving.message, leaveQuestion(leaving.kind)).then((left) => { if (left) go(); });
+  };
+  // 「···」里打开别的 .dance：眼前的识别、点到一半的编号同样会没，先问（从外面打开文件时根布局也问）。
+  const menuActions = { ...projectActions, importProject: async () => {
+    if (leaving && !(await askAbandon(leaving.message, leaveQuestion(leaving.kind)))) return false;
+    return projectActions.importProject();
+  } };
+  /** 地面标到一半就点「开始识别」：点过的角这次用不上，先说一声（盲审第八轮 1.12 的另一半）。 */
+  const askFloorThen = (go: () => void) => {
+    if (cornersMarked === 0) { go(); return; }
+    void confirmAsync({
+      title: tx("地面还没标完"),
+      message: floorMarked ? tx("重标的 4 个角点了 {0} 个，标满才会换掉原来的。现在开始，还用以前标好的地面。", cornersMarked)
+        : tx("4 个角标了 {0} 个，标满才算数。现在开始，这次识别不用地面。", cornersMarked),
+      cancelText: tx("接着标"),
+      confirmText: tx("直接开始"),
+    }).then((proceed) => { if (proceed) go(); });
+  };
   const cancelNaming = async () => {
     // 复核页补点名：取消就回复核页，原来的点名不受影响，不用问。
     if (analysis.anchorNaming?.repair) {
@@ -449,7 +486,10 @@ export default function GuidedProjectEditor() {
     }
     Alert.alert(
       tx("先换成新的队形，再编辑"),
-      tx("新识别的队形还没换上。换上后，当前作品里的 {0} 个队形会被这些队形替换，替换后找不回来（想保留请点取消），然后打开你选的这个队形。{1}", choreo.choreography.formations.length, tx(SWAP_BEFORE_EDIT)),
+      // 换下来的那一份留着（和「换成新的」同一条路）：两处说同样的话。
+      tx("新识别的队形还没换上。换上后，当前作品里的 {0} 个队形会被这些队形替换，然后打开你选的这个队形。", choreo.choreography.formations.length) +
+        tx("换下来的会留着，随时能换回来。") + (choreo.replacedWork ? tx("只留最近一份：上次换下来的 {0} 个就不留了。", choreo.replacedWork.formations.length) : "") +
+        `\n${tx(SWAP_BEFORE_EDIT)}`,
       [
         { text: tx("取消"), style: "cancel" },
         { text: tx("换成新的并编辑"), onPress: adopt },
@@ -718,7 +758,7 @@ export default function GuidedProjectEditor() {
           <Feather name="chevron-left" size={22} color={STUDIO_COLORS.accent} />
         </Pressable>
         <ProjectTitle edit={titleEdit} />
-        <ProjectOverflowMenu actions={projectActions} replacedCount={analysis.replacedCount} onBringBackReplaced={analysis.bringBackReplaced} />
+        <ProjectOverflowMenu actions={menuActions} replacedCount={analysis.replacedCount} onBringBackReplaced={analysis.bringBackReplaced} />
       </View>
 
       {projectActions.saveStatus === "error" && Platform.OS !== "web" ? (
@@ -760,11 +800,11 @@ export default function GuidedProjectEditor() {
           calibrationMode={calibrationMode}
           calibrationPoints={calibrationPoints}
           // 接着上次的点名：会不会替换还没换上的结果，上次开始识别时已经问过，按钮上面那句话也写着，不再拦一道。
-          onStartAnalysis={() => { if (choreo.unfinishedNaming) startRecognition("resume"); else void startFromButton(startRecognition); }}
+          onStartAnalysis={() => askFloorThen(() => { if (choreo.unfinishedNaming) startRecognition("resume"); else void startFromButton(startRecognition); })}
           savedNaming={choreo.unfinishedNaming ? {
             rounds: choreo.unfinishedNaming.clicks.length, people: choreo.unfinishedNaming.expectedPeople, finished: choreo.unfinishedNaming.finished,
           } : null}
-          onRestartNaming={() => void restartNaming()}
+          onRestartNaming={() => askFloorThen(() => void restartNaming())}
           scanDone={scanSurvives}
           scanLost={analysis.scanLost}
           recognisedBefore={projectProgress.hasAnalysis}
@@ -846,14 +886,15 @@ export default function GuidedProjectEditor() {
           onSwapDancersInFormation={analysis.swapDancersInFormation}
           onUndoSwap={analysis.undoSwap}
           canUndoSwap={analysis.canUndoSwap}
-          onOpenSync={(tab, options) => {
+          // 正在按补点重新认人时去别的页，这一次就不算了：和左上角返回一样先问。
+          onOpenSync={(tab, options) => askThen(() => {
             editorDispatch({ type: "SET_PLAYING", payload: false });
             router.push({ pathname: "/formation-sync", params: options?.play ? { tab, play: "1" } : { tab } });
-          }}
-          onEditFormation={editFormation}
+          })}
+          onEditFormation={(formationId) => askThen(() => editFormation(formationId))}
           onRejectFormation={rejectFormation}
-          onOpenFormation={openFormation}
-          onCreateFormation={createManualFormation}
+          onOpenFormation={(formationId) => askThen(() => openFormation(formationId))}
+          onCreateFormation={(select, shown) => askThen(() => createManualFormation(select, shown))}
           onSnapshotFormation={snapshotFormation}
           onConfirmFormationReview={(formationId) => {
             choreoDispatch({

@@ -91,6 +91,16 @@ test("编辑器里「从此起对调编号」时原始站位一起对调，之�
   assert.deepEqual(moved.rawDancers, raw);
 });
 
+// 第八轮推送前的复查：「交换位置（仅此队形）」以前连 trackId 一起换，视频上这两个人的号在这个队形里贴反。
+test("「交换位置」以后，视频里谁是几号不变；「从此起对调编号」以后跟着换", () => {
+  const f = formation("a", { dancers: [{ id: 1, name: "1", x: 36, y: 50, trackId: "dancer-1" }, { id: 2, name: "2", x: 64, y: 50, trackId: "dancer-2" }] });
+  const state = { ...initialChoreographyState, choreography: { ...initialChoreographyState.choreography, formations: [f] } };
+  const tracks = (payload: { time: number; a: number; b: number; formationId?: string }) =>
+    choreographyReducer(state, { type: "SWAP_DANCERS_FROM", payload }).choreography.formations[0].dancers.map((d) => [d.id, d.x, d.trackId]);
+  assert.deepEqual(tracks({ time: 0, a: 1, b: 2, formationId: "a" }), [[1, 64, "dancer-1"], [2, 36, "dancer-2"]]);
+  assert.deepEqual(tracks({ time: 0, a: 1, b: 2 }), [[1, 64, "dancer-2"], [2, 36, "dancer-1"]]);
+});
+
 test("改到能认出标准队形后「形状待确认」原因去掉；导入文件里人数离谱的模板编号不认", () => {
   const f = formation("a", { shape: "free", templateId: "free", needsReview: true, reviewReasons: [{ kind: "shape", dancerIds: [] }] });
   const tidy = withShapeOfDancers(f, [{ id: 1, name: "1", x: 36, y: 50 }, { id: 2, name: "2", x: 64, y: 50 }]);

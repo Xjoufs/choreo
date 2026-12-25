@@ -182,11 +182,20 @@ function PlayheadNote({ timeline, canSnapshot = false, confirmed = null, onUndoC
   heldAt?: number | null;
   /** 页面选中的那个队形（下面画的就是它）。 */
   shownId?: string;
-  /** 用户刚在「几号是谁」里做的事要说的话（手机）：选了一个人、对调完了。说的是手上这件事，排在别的提示前面。 */
-  say?: { text: string; onUndo?: () => void; onExtend?: () => void } | null;
+  /**
+   * 用户刚在「几号是谁」里做的事要说的话（手机）：选了一个人、对调完了。说的是手上这件事，排在别的提示前面。
+   * at：说的是已经做完的那件事，说的时候视频停在这一刻。之后视频又动过，就让给说「视频现在怎样」的话：
+   * 不然对调完点播放核对，停下来没人说为什么停，拖到空档也没人说画面和队形图对不上。
+   */
+  say?: { text: string; onUndo?: () => void; onExtend?: () => void; at?: number } | null;
 }) {
   const { state: editor } = useEditor();
-  if (say) {
+  const held = heldAt !== null && !editor.isPlaying && Math.abs(editor.currentTime - heldAt) < HELD_NOTE_REACH_SECONDS;
+  // 下面画的是页面选中的那个队形：提示里的「下面是队形几」照它写，不自己另算。
+  const shown = timeline.find((block) => block.formationId === shownId)?.index ?? null;
+  const note = describePlayheadAway(stageAtTime(timeline, editor.currentTime), canSnapshot, shown);
+  const movedOn = say?.at !== undefined && Math.abs(editor.currentTime - say.at) > HELD_NOTE_REACH_SECONDS;
+  if (say && !(movedOn && (held || note))) {
     return (
       <View testID="review-say-note" style={styles.confirmedNote} accessibilityLiveRegion="polite">
         <Text numberOfLines={1} style={styles.confirmedText}>{say.text}</Text>
@@ -208,14 +217,11 @@ function PlayheadNote({ timeline, canSnapshot = false, confirmed = null, onUndoC
     );
   }
   // 停下以后再点播放、或者拖到别处，这句话就不再说。
-  if (heldAt !== null && !editor.isPlaying && Math.abs(editor.currentTime - heldAt) < HELD_NOTE_REACH_SECONDS) {
+  if (held) {
     return <Text testID="review-held-note" accessibilityLiveRegion="polite" numberOfLines={1} style={styles.playheadNote}>
       {tx("这个队形播完了，停在这儿等你确认；再点播放接着看")}
     </Text>;
   }
-  // 下面画的是页面选中的那个队形：提示里的「下面是队形几」照它写，不自己另算。
-  const shown = timeline.find((block) => block.formationId === shownId)?.index ?? null;
-  const note = describePlayheadAway(stageAtTime(timeline, editor.currentTime), canSnapshot, shown);
   if (!note && confirmed && onUndoConfirm) {
     return (
       <View style={styles.confirmedNote} accessibilityLiveRegion="polite">
@@ -282,6 +288,8 @@ export default function ReviewStep({
   const [justConfirmed, setJustConfirmed] = useState<JustConfirmed | null>(null);
   /** 确认后自动跳到下一个队形，这之前「正确」不接第二下（毫秒时间戳）。 */
   const confirmLockUntil = useRef(0);
+  /** 手机底部那一条从对调按钮换回「正确」一排：刚换回来的这一小会儿整排都不接，连点的第二下不会落在「存此刻」「不对」上。 */
+  const dockLockUntil = useRef(0);
   /** 视频播到待确认队形的末尾自己停下了：哪个队形、停在哪一刻。 */
   const [heldAtEnd, setHeldAtEnd] = useState<{ formationId: string; time: number } | null>(null);
   /** 这一趟点了几次确认：对照条上「已撤销上一次修改。」那类话，确认过一次或换了队形就收起来。 */
@@ -292,7 +300,7 @@ export default function ReviewStep({
   const [pickedIds, setPickedIds] = useState<number[]>([]);
   /** 手机：对调按钮画在底部固定的一条里，按下去走改错条的这几件事；它说的话也在队形图上面写一遍。 */
   const swapDock = useRef<SwapHandlers | null>(null);
-  const [said, setSaid] = useState<SaidLine | null>(null);
+  const [said, setSaid] = useState<(SaidLine & { at: number }) | null>(null);
   /** 从舞台点"?"补点名之后的提示：显示在舞台下面（页面可滚时上方对照条可能已经滚出屏幕）。 */
   const [unknownNote, setUnknownNote] = useState<{ formationId: string; text: string } | null>(null);
   const [area, setArea] = useState({ width: 0, height: 0 });
@@ -632,6 +640,11 @@ export default function ReviewStep({
     setJustConfirmed(null);
   };
 
+  // 重算完，底部那一条从「正在算」换回「正确」一排：同样先不接。
+  const wasBusy = useRef(false);
+  if (wasBusy.current && !busyText) dockLockUntil.current = Date.now() + CONFIRM_SETTLE_MS;
+  wasBusy.current = Boolean(busyText);
+
   const stepFormation = (direction: -1 | 1) => {
     const target = sequence[Math.max(0, selectedIndex) + direction];
     if (target) selectItem(target);
@@ -751,6 +764,9 @@ export default function ReviewStep({
    * 手机：对着小图选的人。选好两个，底部固定的一条从「正确」那一排换成两个对调按钮（同高，上面什么都不动）；正在算时写着在算什么。
    * 以前按钮排在队形图下面，正好在底栏后面，点完两个人看着像没反应（盲审第八轮 1.5）。滚上来也不行：视频会滚走，小图从手指下面跑开。
    */
+  const lockDock = () => { dockLockUntil.current = Date.now() + CONFIRM_SETTLE_MS; };
+  const unlessDockLocked = <Args extends unknown[]>(act: ((...args: Args) => void) | undefined) =>
+    act && ((...args: Args) => { if (Date.now() >= dockLockUntil.current) act(...args); });
   const picks = besideStage && correctableRun && onSwapDancers ? pickedIds : NOBODY;
   const swapDockRow = !besideStage ? null : busyText ? (
     <View style={styles.decision}><View style={styles.dockBusy}>
@@ -759,18 +775,14 @@ export default function ReviewStep({
   ) : picks.length === 2 ? (
     <View style={styles.decision}>
       <SwapButtons a={picks[0]} b={picks[1]} startFor={swapStart} endFor={swapEnd}
-        onSwap={(from, end) => swapDock.current?.swap(from, end)}
-        onSwapHere={selectedFormation && onSwapDancersInFormation ? () => {
-          // 按完这一下，同一位置换回「正确」：连点的第二下不算。
-          confirmLockUntil.current = Date.now() + CONFIRM_SETTLE_MS;
-          swapDock.current?.swapHere();
-        } : undefined}
-        onClear={() => swapDock.current?.clear()} />
+        onSwap={(from, end) => { lockDock(); swapDock.current?.swap(from, end); }}
+        onSwapHere={selectedFormation && onSwapDancersInFormation ? () => { lockDock(); swapDock.current?.swapHere(); } : undefined}
+        onClear={() => { lockDock(); swapDock.current?.clear(); }} />
     </View>
   ) : null;
   const say = !besideStage || busyText ? null
     : picks.length === 1 ? { text: tx("{0} 号和谁对调？再点一个人", picks[0]) }
-    : said ? { text: said.text, onUndo: canUndoSwap ? () => swapDock.current?.undo() : undefined,
+    : said ? { text: said.text, at: said.at, onUndo: said.canUndo && canUndoSwap ? () => swapDock.current?.undo() : undefined,
       onExtend: said.canExtend ? () => swapDock.current?.extend() : undefined } : null;
   const actions = swapDockRow ?? (
         <ReviewActions
@@ -782,16 +794,16 @@ export default function ReviewStep({
           confirmIncludesTransition={inboundTransition !== null}
           hasFormations={formations.length > 0}
           hasNext={selectedIndex >= 0 && selectedIndex < sequence.length - 1}
-          onConfirm={confirmCurrentFormation}
-          onNext={() => stepFormation(1)}
-          onWatch={allChecked || playsFormationsOnly ? watchFromStart : undefined}
+          onConfirm={unlessDockLocked(confirmCurrentFormation)!}
+          onNext={unlessDockLocked(() => stepFormation(1))!}
+          onWatch={unlessDockLocked(allChecked || playsFormationsOnly ? watchFromStart : undefined)}
           watchFormationsOnly={playsFormationsOnly}
           // 「不对」问的是识别结果（重认、换一个队形）；自己手摆的队形没有这回事。
-          onReject={!noVideoProject && onRejectFormation && selectedFormation
-            ? () => onRejectFormation(selectedFormation.formationId) : undefined}
-          onEdit={editSelected}
-          onSnapshot={canSnapshot ? () => onSnapshotFormation?.(showSaved) : undefined}
-          onCreate={canApplyAnalysis ? undefined : () => onCreateFormation(showSaved, selectedFormation ?? undefined)}
+          onReject={unlessDockLocked(!noVideoProject && onRejectFormation && selectedFormation
+            ? () => onRejectFormation(selectedFormation.formationId) : undefined)}
+          onEdit={unlessDockLocked(editSelected)}
+          onSnapshot={unlessDockLocked(canSnapshot ? () => onSnapshotFormation?.(showSaved) : undefined)}
+          onCreate={unlessDockLocked(canApplyAnalysis ? undefined : () => onCreateFormation(showSaved, selectedFormation ?? undefined))}
         />
   );
 
@@ -900,11 +912,15 @@ export default function ReviewStep({
       large={area.width >= 700}
       lastSwap={lastSwap}
       busyText={busyText}
-      onAddNaming={onAddNamingAt ? async (time) => describeAddNaming(time, await onAddNamingAt(time), maxNamings) : undefined}
+      onAddNaming={onAddNamingAt ? async (time) => {
+        const outcome = await onAddNamingAt(time);
+        const text = describeAddNaming(time, outcome, maxNamings);
+        return text ? { text, done: outcome.kind === "done" } : null;
+      } : undefined}
       beside={beside}
       besideHeight={beside ? phoneStageSide : undefined}
       dock={beside ? swapDock : undefined}
-      onSay={setSaid}
+      onSay={(line) => setSaid(line && { ...line, at: editorNow.current.currentTime })}
     />
   ) : null;
   // 标准队形 / 原始站位。手机上排在队形图下面（少用，不占视频和队形图之间的地方）；其余排法在标题行下面独立一行。

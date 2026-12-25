@@ -205,10 +205,10 @@ export default function FormationEditorScreen() {
    * 加队形、删队形前先落定时间，落定过就等一拍再做：这两件都要看各队形现在的起止和撤销历史，
    * 同一拍里看到的还是改之前的（新队形会放错地方，「已删除 · 撤销」那条出不来）。
    */
-  const latestActions = useRef({ add: () => {}, remove: () => {} });
+  const latestActions = useRef({ add: () => {}, remove: () => {}, play: () => {} });
   const againTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (againTimer.current) clearTimeout(againTimer.current); }, []);
-  const settledFirst = (action: "add" | "remove"): boolean => {
+  const settledFirst = (action: "add" | "remove" | "play"): boolean => {
     if (againTimer.current) return true;
     if (!settleTimeFields()) return false;
     againTimer.current = setTimeout(() => { againTimer.current = null; latestActions.current[action](); }, 0);
@@ -348,7 +348,8 @@ export default function FormationEditorScreen() {
    * 以前从编排谱进来的是退回去播：那一页是自动打开的，再点返回就回了作品库，撤销历史跟着没了（盲审第八轮 4.2）。
    */
   const playFormations = () => {
-    settleTimeFields();
+    // 时间框里刚填的先算数：它可能把这个队形挪到了别的位置，从哪播起要照挪完以后的算。
+    if (settledFirst("play")) return;
     titleEdit.save();
     const before = timeline[currentIndex - 1];
     setPendingPlayFrom(before ? Math.max(before.start, before.end - 0.5) : range.start);
@@ -407,6 +408,13 @@ export default function FormationEditorScreen() {
     const found = formationRangeProblem(timeline, currentFormation.formationId, start, end);
     if (!found) return null;
     if (found.kind === "too-short") return { field: "end", text: tx("结束（{0}）要比开始（{1}）晚。", clockLabel(end), clockLabel(start)) };
+    // 手工队形可以排到别的队形前面或后面，「最早只能」「最晚只能」都不对：说撞上了哪一个，换一段空着的就行。
+    if (timeline[currentIndex]?.byHand && (found.kind === "before-previous" || (found.kind === "after-next" && start >= found.limit - 1e-6))) {
+      const hit = timeline.find(item => item.formationId !== currentFormation.formationId && (found.kind === "after-next" ? item.start === found.limit
+        : found.previousStart === undefined ? item.end === found.limit : item.start === found.previousStart));
+      if (hit) return { field: "start", text: tx("这段时间和“{0}”（{1}）撞上了。换一段空着的时间，排在它前面或后面都行。",
+        displayFormationName(hit.name, hit.index), `${clockLabel(hit.start)}–${clockLabel(hit.end)}`) };
+    }
     // 前一个队形的结束只是推算的、会让开：拦住的是它的开始，照实说，不然和列表上写的结束时间对不上。
     if (found.kind === "before-previous") return { field: "start", text: found.previousStart === undefined
       ? tx("最早只能从 {0} 开始：前一个队形站到那时。", clockLabel(found.limit))
@@ -437,7 +445,10 @@ export default function FormationEditorScreen() {
       (passed || formationRangeProblem(timeline, currentFormation.formationId, start, range.end)?.kind === "too-short")) {
       const ceiling = others.find(item => item.start > start)?.start ?? Infinity;
       const moved = start + (range.end - range.start);
-      const capped = Math.min(moved, ceiling);
+      // 后面那个队形开始之前留出走过去的时间（1 秒，空不出来就留一半）：顶到它开始的那一刻，大家会一下跳过去，不走。
+      const walk = Math.min(1, (ceiling - start) / 2);
+      const roomy = ceiling === Infinity ? moved : Math.min(moved, Math.round((ceiling - walk) * 10) / 10);
+      const capped = formationRangeProblem(timeline, currentFormation.formationId, start, roomy) ? Math.min(moved, ceiling) : roomy;
       // 挪过去以后连最短的一段都放不下：照没封顶的算，下面会说清是撞上了下一个队形。
       end = formationRangeProblem(timeline, currentFormation.formationId, start, capped) ? moved : capped;
     }
@@ -531,7 +542,7 @@ export default function FormationEditorScreen() {
     if (Platform.OS === "web") { if (window.confirm(message)) remove(); }
     else Alert.alert(tx("删除这个队形"), message, [{ text: tx("取消"), style: "cancel" }, { text: tx("删除"), style: "destructive", onPress: remove }]);
   };
-  latestActions.current = { add: addFormation, remove: deleteFormation };
+  latestActions.current = { add: addFormation, remove: deleteFormation, play: playFormations };
   /**
    * 撤销 / 重做没有让队形增减时说的一句话。只有眼前这个队形的站位变了就不说：舞台上看得见。
    * 变的在别的队形、是时间或名字、或者一次好几个队形，舞台上看不全，要说出动了哪里（盲审第八轮 3.3）。
@@ -755,7 +766,7 @@ export default function FormationEditorScreen() {
                 <Feather name="clock" size={14} color={STUDIO_COLORS.muted} /><Text style={styles.timeChipText}>{formatTimeRange(range.start, range.end)}</Text>
               </Pressable>}
               <Pressable accessibilityRole="button" accessibilityLabel={tx("添加队形")}
-                accessibilityHint={hasVideo ? tx("在视频当前时刻插入一个队形，复制当前站位") : tx("复制当前站位，加到末尾")}
+                accessibilityHint={hasVideo ? tx("在视频当前时刻插入一个队形，复制当前站位") : tx("复制当前站位，加在这个队形后面")}
                 onPress={addFormation} style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}>
                 <Feather name="plus" size={15} color={STUDIO_COLORS.accent} /><Text style={styles.applyText}>{compactMeta ? tx("添加") : hasVideo ? tx("在视频此刻添加") : tx("添加队形")}</Text>
               </Pressable>

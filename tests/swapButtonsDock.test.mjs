@@ -181,3 +181,57 @@ test("after a swap the tags on the video are placed afresh, for whoever has the 
   const after = tops([label(2, front), label(1, hidden)], "swapped");
   assert.deepEqual([after[2], after[1]], [before[1], before[2]]);
 });
+
+// 第八轮推送前的复查：没改成的话旁边也有「撤销」，点下去撤掉的是更早的、改对了的一次。
+test("撤销 stands only beside a sentence about something that was changed; × also puts that sentence away", () => {
+  const { draw, calls } = phonePage(393, 699);
+  const note = (tree) => find(tree, (n) => n.props?.testID === "review-say-note");
+  const undo = (tree) => labelled(note(tree), "撤销上一次对调或补点名");
+  const pick = () => { for (const id of [1, 2]) labelled(draw(), `选择 ${id} 号`).props.onPress(); };
+  draw({ canUndoSwap: true, onSwapDancersInFormation: () => false });
+  pick();
+  labelled(draw(), "只在这个队形里对调 1 号和 2 号").props.onPress();
+  assert.match(text(note(draw())), /没有可对调的识别结果/);
+  assert.equal(undo(draw()), null, "an earlier swap can still be undone, but this sentence is not about it");
+  labelled(draw(), "先不对调").props.onPress();
+  assert.equal(note(draw()), null);
+  draw({ onSwapDancersInFormation: () => true });
+  pick();
+  labelled(draw(), "只在这个队形里对调 1 号和 2 号").props.onPress();
+  undo(draw()).props.onPress();
+  assert.deepEqual(calls.at(-1), ["undo"]);
+  assert.match(text(note(draw())), /已撤销上一次修改/);
+  assert.equal(undo(draw()), null);
+});
+
+test("after a swap, playing on to check it: the page says why it stopped, or that the video is between formations, instead of the old result", () => {
+  const { h, draw } = phonePage(393, 699);
+  const say = (tree) => find(tree, (n) => n.props?.testID === "review-say-note");
+  labelled(draw(), "上一个队形或过渡").props.onPress();
+  for (const id of [1, 2]) labelled(draw(), `选择 ${id} 号`).props.onPress();
+  labelled(draw(), "只在这个队形里对调 1 号和 2 号").props.onPress();
+  assert.match(text(say(draw())), /已在这个队形里对调/);
+  const from = h.editor.currentTime;
+  h.editor.currentTime = from + 0.2;
+  assert.ok(say(draw()), "the player settling on a nearby frame is not moving on");
+  h.editor.currentTime = 7.5;
+  assert.equal(say(draw()), null);
+  assert.match(text(draw()), /视频此刻正在换位（队形 1 → 队形 2），下面仍是队形 1/);
+  h.editor.currentTime = from;
+  assert.ok(say(draw()), "back where it was: said again");
+});
+
+test("the second tap of a double tap on × or on a swap button lands on nothing in the row that comes back", () => {
+  const { draw, calls } = phonePage(393, 699);
+  const rows = () => find(draw({ onSnapshotFormation: () => calls.push(["save"]), onRejectFormation: () => calls.push(["reject"]), onEditFormation: () => calls.push(["edit"]) }),
+    (n) => n.props?.accessibilityLabel === "这个队形不对");
+  rows();
+  for (const id of [1, 2]) labelled(draw(), `选择 ${id} 号`).props.onPress();
+  labelled(draw(), "先不对调").props.onPress();
+  const back = rows();
+  assert.ok(back, "the usual row is back");
+  back.props.onPress();
+  const save = find(draw(), (n) => n.props?.accessibilityLabel === "把视频此刻存成一个队形");
+  assert.ok(save); save.props.onPress();
+  assert.deepEqual(calls, []);
+});

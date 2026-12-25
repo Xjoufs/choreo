@@ -20,13 +20,13 @@ function find(node, predicate) {
 const labelled = (tree, label) => find(tree, (node) => node.props?.accessibilityLabel === label);
 
 /** 页面和「正在识别」页都是真的。realHook：识别 hook 也用真的（配假的原生检测）；否则用 analysis 给的替身。 */
-function openProject({ native, state, analysis } = {}) {
+function openProject({ native, state, analysis, projectActions } = {}) {
   const holder = {};
   const base = harness().state;
   const h = harness(state ?? { ...base, videoStatus: "loaded", videoInfo: VIDEO }, {
     platform: "ios",
     analysis,
-    projectActions: { confirmProjectChange: async () => true, cancelPendingImport() {}, cancelPendingProjectChange() {} },
+    projectActions: { confirmProjectChange: async () => true, cancelPendingImport() {}, cancelPendingProjectChange() {}, ...projectActions },
     stubs: {
       AnalysisStep: { __esModule: true, get default() { return holder.AnalysisStep; } },
       ...(native ? {
@@ -350,7 +350,7 @@ async function leaveQuestion(analysis, extra = {}) {
 }
 
 test("离开时问的那句话只说真会丢的东西", async () => {
-  assert.match(await leaveQuestion({ stage: "detecting", hasDetectionCache: false }), /没做完就离开，下次要从头找；做完了再离开，结果会留着/, "still searching: the search starts over");
+  assert.match(await leaveQuestion({ stage: "detecting", hasDetectionCache: false }), /没做完就离开，这个作品不会留下，下次要重新选视频、从头找；做完了再离开，结果会留着/, "still searching a video that was only just picked: nothing is in the library yet");
   assert.doesNotMatch(await leaveQuestion({ stage: "detecting", hasDetectionCache: false }), /编号/, "no numbers have been marked yet");
   assert.match(await leaveQuestion({ stage: "identifying", hasDetectionCache: true }), /编号不会保留.*找人的结果留着/, "numbered: the numbers go, the people found stay");
   // 重新识别一个已经有结果的作品：这一次找人的结果留不住，照实说，并且说清现在的队形没事。
@@ -370,4 +370,69 @@ test("重新打开没做完的作品，本机那份找人的结果已经没了�
   const fresh = opened(VIDEO);
   fresh.look(); await settle();
   assert.equal(find(fresh.look(), (node) => node.type === "VideoStep").props.scanLost, false);
+});
+
+// 第八轮推送前的复查：离开和取消时说的话，只写真的。
+const RESULT = { engine: "coreml", platform: "ios", model: "m", sampleFps: 2, expectedPeople: 1, processedAt: "2026-12-24T00:00:00Z", applicationStatus: "applied",
+  targetPoints: [], targetCoverage: { totalFrameCount: 1, usableFrameCount: 1 }, frames: [], segments: [], formations: [], formationTransitions: [] };
+const made = (id, videoTime) => ({ formationId: id, name: id, videoTime, dancers: [{ id: 1, name: "1", x: 50, y: 50 }], isAIGenerated: true, isManuallyEdited: false });
+function recognised(analysis, extra = {}, projectActions = {}) {
+  const base = harness().state;
+  const page = openProject({ state: { ...base, videoStatus: "loaded", videoInfo: { ...VIDEO, scanned: true }, autoAnalysis: RESULT,
+    choreography: { ...base.choreography, formations: [made("a", 2), made("b", 8)] }, ...extra },
+  analysis: { status: "idle", stage: null, progress: null, cancel() {}, ...analysis }, projectActions });
+  return page;
+}
+
+test("重新识别一个已经有结果的作品，取消时不说「结果会留着」：退出作品就没了", () => {
+  const page = recognised({ status: "running", stage: "detecting", hasDetectionCache: false }, { activeAnalysisRequestId: "run-1" });
+  labelled(page.look(), "取消识别").props.onPress();
+  assert.match(page.questions()[0][1], /做完了再取消，留在这一页重新识别不用再等/);
+  assert.doesNotMatch(page.questions()[0][1], /会留着/);
+});
+
+test("补点名：一个人都没点就离开不问；点过的说清原来的编号没事；正在重新认人时离开、去别的页都先问", async () => {
+  const repair = { hasDetectionCache: true, anchorNaming: { expectedPeople: 1, anchorIndex: 0, anchorCount: 1, time: 1, imageUri: null, imageSize: { width: 1920, height: 1080 },
+    boxes: [], points: [undefined], activeDancer: 1, problems: [], hints: [], reference: null, canChangeAnchor: false, explicit: false, canUndo: false, repair: true } };
+  const untouched = recognised({ ...repair, namingHistoryLength: 0 });
+  void labelled(untouched.look(), "返回首页").props.onPress(); await settle();
+  assert.deepEqual(untouched.questions(), []);
+  const marked = recognised({ ...repair, namingHistoryLength: 2 });
+  void labelled(marked.look(), "返回首页").props.onPress(); await settle();
+  assert.deepEqual(marked.questions()[0].slice(0, 2), ["现在离开？", "这次补点的不会保留，原来的编号和队形不受影响。"]);
+
+  const working = recognised({ repairing: true, busyText: "正在按补点重新认人…", hasDetectionCache: true });
+  void labelled(working.look(), "返回首页").props.onPress(); await settle();
+  assert.match(working.questions()[0][1], /正在重新认人，还没算完。现在离开，这一次不算进去/);
+  await working.answer(working.questions()[0], "留下");
+  find(working.look(), (node) => node.type === "ReviewStep").props.onOpenSync("sync"); await settle();
+  assert.equal(working.questions().length, 2, "opening the watch page drops it just the same");
+  assert.deepEqual(working.h.routes, []);
+  await working.answer(working.questions()[1], "离开");
+  assert.deepEqual(working.h.routes, [{ pathname: "/formation-sync", params: { tab: "sync" } }]);
+});
+
+test("预览里点「去改这个队形」：换下来的留着，能换回来，不说找不回来", () => {
+  const preview = { ...RESULT, applicationStatus: "preview", formations: [made("n1", 3)] };
+  const page = recognised({}, { analysisPreview: preview, reviewSource: "preview" });
+  find(page.look(), (node) => node.type === "ReviewStep").props.onEditFormation("n1");
+  const [title, message] = page.h.alerts.at(-1);
+  assert.equal(title, "先换成新的队形，再编辑");
+  assert.match(message, /换下来的会留着，随时能换回来/);
+  assert.doesNotMatch(message, /找不回来/);
+});
+
+test("「···」里打开别的 .dance：正在识别时先问，选「继续识别」就不打开", async () => {
+  const imported = [];
+  const page = recognised({ status: "running", stage: "detecting", hasDetectionCache: false }, { activeAnalysisRequestId: "run-1" },
+    { importProject: async () => { imported.push(1); return true; } });
+  const open = () => find(page.look(), (node) => node.type === "ProjectOverflowMenu").props.actions.importProject();
+  const refused = open(); await settle();
+  await page.answer(page.questions()[0], "继续识别");
+  assert.equal(await refused, false);
+  assert.deepEqual(imported, []);
+  const agreed = open(); await settle();
+  await page.answer(page.questions()[1], page.questions()[1][2].find((button) => button.text !== "继续识别").text);
+  assert.equal(await agreed, true);
+  assert.deepEqual(imported, [1]);
 });

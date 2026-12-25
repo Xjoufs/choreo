@@ -394,7 +394,7 @@ test("review is video first and keeps one continuous read-only sequence", () => 
   assert.match(source, /<ScrollView scrollEnabled=\{tight\} bounces=\{tight\} contentContainerStyle=\{tight \? styles\.tightContent : styles\.fillContent\}>\{body\}<\/ScrollView>/,
     "the page may scroll only when the screen is too short to hold everything");
   assert.match(source, /column:\s*\{[\s\S]*?maxWidth:\s*960/);
-  assert.match(source, /<VideoPanel\s+reviewLabels=\{reviewLabels\}\s+onRelinkVideo=\{onRelinkVideo\}/);
+  assert.match(source, /<VideoPanel\s+reviewLabels=\{reviewLabels\}\s+reviewFrames=\{labelSource\?\.frames\}\s+onRelinkVideo=\{onRelinkVideo\}/);
   assert.match(source, /换成新的/);
   assert.match(source, /onPress=\{onApplyAnalysis\}/);
   assert.match(source, /accessibilityLabel="识别详情"[\s\S]*?accessibilityState=\{\{ expanded: detailsExpanded \}\}/);

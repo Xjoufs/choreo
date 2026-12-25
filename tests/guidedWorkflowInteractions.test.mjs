@@ -1166,7 +1166,7 @@ test("with nobody picked the correction bar offers tapping everyone here, and sh
   const bar = h.load("src/components/workflow/IdentityCorrectionBar.tsx").default;
   const asked = [];
   const props = { expectedPeople: 4, correctionCount: 0, onSwap: () => true,
-    onAddNaming: async (time) => { asked.push(time); return "已按补点重新认人，前后的编号和队形都更新了。"; } };
+    onAddNaming: async (time) => { asked.push(time); return { text: "已按补点重新认人，前后的编号和队形都更新了。", done: true }; } };
   let tree = h.render(bar, props);
   assert.match(renderedText(tree), /编号不对？停在出错处，点两人对调或补点名/);
   find(tree, (n) => n.props?.accessibilityLabel === "此处补点名").props.onPress();
@@ -2390,10 +2390,10 @@ test("save-this-moment on a moment that already has a formation asks to replace 
   assert.equal(added.videoTime, 8);
   assert.deepEqual(selected, [added.formationId], "the review moves to what was just saved");
 
-  // 真机上的情形：视频还停在刚加的「新队形」上，再点「存此刻」。以前 reducer 以「同一时刻已有队形」静默拒绝，什么都不发生。
+  // 真机上的情形：视频还停在刚加的那个队形上，再点「存此刻」。以前 reducer 以「同一时刻已有队形」静默拒绝，什么都不发生。
   saveThisMoment(8.2);
   assert.match(h.alerts.at(-1)[0], /用此刻的站位替换这个队形/);
-  assert.match(h.alerts.at(-1)[1], new RegExp(added.name));
+  assert.match(h.alerts.at(-1)[1], /属于「队形 2 · 一排」/, "called what the page calls it: its place and its shape");
   assert.equal(h.state.choreography.formations.length, 3, "nothing changes before the user says so");
   pressAlert("替换");
   assert.equal(h.state.choreography.formations.length, 3, "replacing never adds a formation");

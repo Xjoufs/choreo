@@ -451,7 +451,8 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
           ? formation.formationId === formationId
           : formation.videoTime >= time - 0.02;
         if (!inScope) return formation;
-        const swapped = swapDancerPlacement(formation.dancers, a, b);
+        // 只换位置时，视频里的人对应哪个编号不变（trackId 留在编号上），不然「跟视频看」和检查编号页的画面上，这两个人的号在这个队形里会贴反。
+        const swapped = swapDancerPlacement(formation.dancers, a, b, formationId !== undefined);
         if (swapped === formation.dancers) return formation;
         changed = true;
         // 待确认原因里的编号跟着对调（审查 C-09）。

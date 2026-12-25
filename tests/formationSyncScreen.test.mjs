@@ -1200,3 +1200,20 @@ test("overview: names are written under the numbers people pick from, and the li
   tree = h.render();
   assert.equal(summary(), "1 号的走位 · 2 个队形 · 0:07");
 });
+
+// 第八轮推送前的复查：名字是一两个字母或数字时，圆点里写的是名字。视频上写编号的话两边对不上，「5 号的走位」说的还是另一个人。
+test("a short name is what the dot shows, so the video tag shows the same; the line about the followed person gives name and number", () => {
+  const named = { "1": "JK", "2": "1" };
+  const tracked = { ...formation("a", 2, 20), dancers: dancers(20).map((d) => ({ ...d, name: named[d.id], trackId: `dancer-${d.id}` })) };
+  const person = (id, x) => ({ trackId: `dancer-${id}`, trackingState: "tracked", identityConfidence: 1, confidence: 0.9, keypoints: [], bbox: { x1: x - 50, y1: 200, x2: x + 50, y2: 900 }, footPoint: { x, y: 900 }, needsReview: false });
+  const frames = Array.from({ length: 41 }, (_, k) => ({ timestamp: k / 10, imageSize: { width: 1000, height: 1000 }, persons: [person(1, 200), person(2, 800)], needsReview: false }));
+  const h = harness(project({ videoInfo: video, videoStatus: "loaded", autoAnalysis: { formations: [], segments: [], frames, sampleFps: 10, formationTransitions: [] }, choreography: { formations: [tracked] } }), { currentTime: 2 });
+  assert.deepEqual(find(h.render(), (node) => node.type === "VideoPanel").props.reviewLabels.map((label) => [label.dancerId, label.text]), [[1, "JK"], [2, "1"]]);
+  let tree = openOverview(h);
+  const chip = (id) => find(tree, (node) => node.props?.testID === `score-cast-${id}`);
+  assert.equal(text(chip(2)), "1", "written once, in the dot");
+  assert.equal(chip(2).props.accessibilityLabel, "只看 2 号 1");
+  chip(2).props.onPress();
+  tree = h.render();
+  assert.match(text(find(tree, (node) => node.props?.testID === "score-summary")), /^1（2 号）的走位/);
+});

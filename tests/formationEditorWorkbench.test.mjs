@@ -376,18 +376,19 @@ test("队形时间是「从几秒到几秒」：两个框按“分:秒”显示�
   assert.ok(!texts(h).some(text => /相邻过渡需复核/.test(text)), "不再出现内部术语");
 });
 
-test("起止不能伸进前后两个队形：说出最早 / 最晚能到哪儿", () => {
+test("起止不能和别的队形重叠：手工队形前后都能排，说的是和谁撞上了；结束伸得太长说最晚到哪儿", () => {
   const h = harness({ screen: true });
   h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 20, undefined, { startTime: 20, endTime: 25 }) });
   h.dispatch({ type: "ADD_FORMATION", payload: formation("f3", "Third", 40) });
   h.render();
   press(h, "切换到队形 3：Third");
   typeTime(h, START, "0:22"); press(h, "确定队形时间");
-  assert.ok(alertsShown(h).some(text => /最早只能从 0:25 开始：前一个队形站到那时。/.test(text)), alertsShown(h).join(" | "));
+  // 0:20 以前是空着的，填 0:10 就能排过去：说「最早只能从 0:25 开始」是错的。
+  assert.ok(alertsShown(h).some(text => /和“Second”（0:20–0:25）撞上了。换一段空着的时间，排在它前面或后面都行。/.test(text)), alertsShown(h).join(" | "));
   assert.equal(spanOf(h, "f3")[0], undefined);
   press(h, "切换到队形 2：Second");
   // 盲审第七轮 4.22：没存上的时间换队形时要说一声，点名是哪个队形的，不能一声不响就没了。
-  assert.match(alertsShown(h).join(" | "), /^Third 的时间没改成 0:22–0:41：最早只能从 0:25 开始/);
+  assert.match(alertsShown(h).join(" | "), /^Third 的时间没改成 0:22–0:41：这段时间和“Second”（0:20–0:25）撞上了/);
   typeTime(h, END, "0:45"); press(h, "确定队形时间");
   assert.ok(alertsShown(h).some(text => /最晚只能到 0:40：下一个队形从那时开始。/.test(text)), alertsShown(h).join(" | "));
   assert.deepEqual(spanOf(h, "f2"), [20, 25]);
@@ -400,7 +401,7 @@ test("起止不能伸进前后两个队形：说出最早 / 最晚能到哪儿",
 });
 
 // 刚加的手工队形是「0:24–0:25」这样推算出来的一小段。想把它挪到 0:30，只改开始就该成：结束跟着走，不先拦一次。
-test("只把开始改到原来的结束之后：整段往后挪，长度不变；撞上下一个队形就停在它前面", () => {
+test("只把开始改到原来的结束之后：整段往后挪，长度不变；放不下就缩短，给走到下一个队形留出时间", () => {
   const h = harness({ screen: true });
   h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 20, undefined, { startTime: 20, endTime: 25 }) });
   h.dispatch({ type: "ADD_FORMATION", payload: formation("f3", "Third", 40) });
@@ -413,15 +414,15 @@ test("只把开始改到原来的结束之后：整段往后挪，长度不变�
   typeTime(h, START, "0:30"); press(h, "确定队形时间");
   assert.deepEqual(spanOf(h, "f2"), [30, 35], "中间的队形：放得下就原样挪");
   typeTime(h, START, "0:58"); press(h, "确定队形时间");
-  assert.deepEqual(spanOf(h, "f2"), [58, 60], "放不下：结束停在下一个队形开始的地方");
+  assert.deepEqual(spanOf(h, "f2"), [58, 59], "放不下：下一个队形 1:00 开始，留 1 秒走过去，不顶到它开始的那一刻");
   typeTime(h, START, "1:00"); press(h, "确定队形时间");
-  assert.deepEqual(spanOf(h, "f2"), [58, 60], "开始已经顶到下一个队形：不改");
-  assert.ok(alertsShown(h).some(text => /最晚只能到 1:00：下一个队形从那时开始。/.test(text)), alertsShown(h).join(" | "));
+  assert.deepEqual(spanOf(h, "f2"), [58, 59], "开始正好是下一个队形开始的那一刻：不改");
+  assert.ok(alertsShown(h).some(text => /和“Third”（1:00–1:01）撞上了/.test(text)), alertsShown(h).join(" | "));
   press(h, "不改时间了");
   // 结束框自己动过，就照写的来，不替人挪。
-  typeTime(h, START, "0:59.5"); typeTime(h, END, "0:59"); press(h, "确定队形时间");
-  assert.deepEqual(spanOf(h, "f2"), [58, 60]);
-  assert.ok(alertsShown(h).some(text => /结束（0:59）要比开始（0:59.5）晚。/.test(text)), alertsShown(h).join(" | "));
+  typeTime(h, START, "0:59.5"); typeTime(h, END, "0:59.2"); press(h, "确定队形时间");
+  assert.deepEqual(spanOf(h, "f2"), [58, 59]);
+  assert.ok(alertsShown(h).some(text => /结束（0:59.2）要比开始（0:59.5）晚。/.test(text)), alertsShown(h).join(" | "));
 });
 
 // 2026-12-25 盲审第八轮 4.1 之后手工队形可以换先后：往后挪时结束跟着走，往前挪到别的队形前面也一样，不用先挨一句「不能」再去改结束。
@@ -438,11 +439,17 @@ test("只把开始改到前面队形的前面：整段挪过去，说一声现�
   editorNode(h).props.onUndo(); h.render();
   assert.deepEqual(spanOf(h, "f3"), [40, 44]);
   typeTime(h, START, "0:17"); press(h, "确定队形时间");
-  assert.deepEqual(spanOf(h, "f3"), [17, 20], "放不下：结束停在后一个队形开始的地方");
+  assert.deepEqual(spanOf(h, "f3"), [17, 19], "放不下：留 1 秒走到后一个队形");
   // 落在前一个队形站着的那段里：照旧说最早能从几点开始。
   typeTime(h, START, "0:22"); press(h, "确定队形时间");
-  assert.deepEqual(spanOf(h, "f3"), [17, 20]);
+  assert.deepEqual(spanOf(h, "f3"), [17, 19]);
   assert.ok(alertsShown(h).length > 0);
+  press(h, "不改时间了");
+  // 空不出 1 秒：留一半。只剩一点点也不能塌成 0 秒。
+  typeTime(h, START, "0:19"); press(h, "确定队形时间");
+  assert.deepEqual(spanOf(h, "f3"), [19, 19.5]);
+  typeTime(h, START, "0:19.9"); press(h, "确定队形时间");
+  assert.deepEqual(spanOf(h, "f3"), [19.9, 20]);
 });
 
 // 2026-12-25：检查编号页点「加队形」就是加好一个马上打开它。编辑页以前从打开那一刻起算，刚加错的队形「撤销」是灰的。

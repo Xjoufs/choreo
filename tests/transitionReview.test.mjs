@@ -162,7 +162,7 @@ test('transition-only cards are counted from the start, say what is being asked,
   assert.match(text(render()), /1 个队形、1 段过渡需要你确认/, 'both kinds of work are announced up front');
   const sequence = h.load('src/components/workflow/reviewSequenceModel.ts').buildReviewSequence(state.choreography.formations, state.formationTransitions);
   find(render(), node => node.type === 'FormationReviewSequence').props.onSelect(sequence.find(item => item.id === 'f1'));
-  assert.match(text(render()), /队形已确认，只差从「Formation 0」走到这里的这段过渡。/);
+  assert.match(text(render()), /队形已确认，只差从「队形 1」走到这里的这段过渡。/);
   const link = find(render(), node => node.props?.accessibilityLabel === '跟视频看这段过渡');
   assert.ok(link, 'the static stage cannot show a route, so the card points to where it can be watched');
   link.props.onPress();

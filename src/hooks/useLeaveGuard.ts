@@ -16,8 +16,8 @@ export interface LeaveGuardOptions {
   busyKind?: LeaveKind;
 }
 
-/** abandon：识别做到一半，离开就没了。resumable：大半存着、下次能接着做。floor：地面四角标了一半。 */
-type LeaveKind = "abandon" | "resumable" | "floor";
+/** abandon：识别做到一半，离开就没了。resumable：大半存着、下次能接着做。partial：只丢手上这一小件（地面四角标了一半、补点名点了一半）。 */
+type LeaveKind = "abandon" | "resumable" | "partial";
 
 /**
  * 离开前那一问的标题和按钮；页面自己的返回按钮和这里用同一套。
@@ -25,7 +25,7 @@ type LeaveKind = "abandon" | "resumable" | "floor";
  */
 export function leaveQuestion(kind: LeaveKind): { title: string; confirmText: string; cancelText: string } {
   if (kind === "abandon") return { title: tx("放弃这次识别？"), confirmText: tx("放弃并离开"), cancelText: tx("继续识别") };
-  return { title: tx("现在离开？"), confirmText: tx("离开"), cancelText: kind === "floor" ? tx("留下") : tx("继续识别") };
+  return { title: tx("现在离开？"), confirmText: tx("离开"), cancelText: kind === "partial" ? tx("留下") : tx("继续识别") };
 }
 
 /**

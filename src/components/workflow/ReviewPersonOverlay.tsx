@@ -30,7 +30,7 @@ export default function ReviewPersonOverlay({
           key={`${label.trackId}-${label.dancerId}`}
           style={[styles.label, positions[index], label.highlighted && styles.labelPicked]}
         >
-          <Text allowFontScaling={false} numberOfLines={1} style={[styles.text, label.highlighted && styles.textPicked]}>{label.dancerId}</Text>
+          <Text allowFontScaling={false} numberOfLines={1} style={[styles.text, label.highlighted && styles.textPicked]}>{label.text ?? label.dancerId}</Text>
         </View>
       ))}
     </View>

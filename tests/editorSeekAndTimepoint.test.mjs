@@ -150,8 +150,8 @@ test("F07 time can be edited and undone; invalid/crossing times do not erase adj
   h.nodes().find(n => n.type === "FormationEditor").props.onUndo(); h.render();
   assert.equal(created().startTime, undefined);
   assert.equal(created().videoTime, originalTime);
-  // 20、10 伸进了前一个队形（它从 0:20 开始）。
-  for (const value of ["", "abc", "-1", "20", "10"]) {
+  // 20 正好是前一个队形开始的那一刻。10 是空着的：手工队形可以排到前一个的前面去（18a4fa5），不在这里试。
+  for (const value of ["", "abc", "-1", "20"]) {
     changeStart(value);
     assert.equal(created().startTime, undefined, `${value} must not apply`);
     assert.equal(created().videoTime, originalTime);

@@ -33,10 +33,10 @@ test("a refused time followed by a tap on another formation: the page says what 
   const h = three();
   typeRange(h, "4", "20");
   byLabel(h, END).props.onSubmitEditing(); h.render();
-  assert.match(alertsShown(h).join(), /最早只能从 0:08 开始/);
+  assert.match(alertsShown(h).join(), /和“Manual”（0:00–0:08）撞上了/);
   // 真机上点别处不一定让输入框先失焦：光标还在框里。
   press(h, "切换到队形 1：Manual"); h.render();
-  assert.match(alertsShown(h).join(), /^开场 的时间没改成 4–20：最早只能从 0:08 开始/, "used to disappear without a word");
+  assert.match(alertsShown(h).join(), /^开场 的时间没改成 4–20：这段时间和“Manual”（0:00–0:08）撞上了/, "used to disappear without a word");
   const second = h.state.choreography.formations.find((item) => item.formationId === "f2");
   assert.deepEqual([second.startTime, second.endTime], [10, 11]);
   press(h, "切换到队形 3：队形 3"); h.render();
@@ -142,4 +142,18 @@ test("while an error covers the title, tapping it does not open the name field h
   typeRange(h, "4", "20");
   byLabel(h, END).props.onSubmitEditing(); h.render();
   assert.equal(reach(), "none");
+});
+
+// 第八轮推送前的复查：开始框里刚填的时间把队形挪到了前面，紧接着点「播放」，以前照挪之前的位置播。
+test("a start typed just before pressing play counts: it plays from the way into the formation at its new place", () => {
+  const h = three();
+  press(h, "切换到队形 3：队形 3"); h.render();
+  if (!byLabel(h, START)) press(h, "修改队形时间");
+  byLabel(h, START).props.onFocus();
+  byLabel(h, START).props.onChangeText("8.4"); h.render();
+  press(h, "播放队形"); h.render();
+  h.flushLongPress(); h.render();
+  const third = h.state.choreography.formations.find((item) => item.formationId === "f3");
+  assert.deepEqual([third.startTime, third.endTime], [8.4, 9.2], "moved in front of 开场, with time left to walk to it");
+  assert.equal(h.load("src/state/pendingFormationOpen.ts").takePendingPlayFrom(), 7.5, "half a second before leaving formation 1, not formation 2");
 });

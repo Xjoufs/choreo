@@ -68,7 +68,7 @@ test("1.12 floor corners half marked: asked before leaving; staying keeps them; 
   labelled(page.look(), "返回首页").props.onPress(); await settle();
   assert.equal(page.h.alerts.at(-1)?.[0], "现在离开？");
   assert.match(page.h.alerts.at(-1)[1], /标了 2 个/);
-  assert.deepEqual([page.holder.guard.busyMessage, page.holder.guard.busyKind], [page.h.alerts.at(-1)[1], "floor"], "the swipe back asks the same");
+  assert.deepEqual([page.holder.guard.busyMessage, page.holder.guard.busyKind], [page.h.alerts.at(-1)[1], "partial"], "the swipe back asks the same");
   assert.deepEqual(page.h.routes, []);
   await page.answer("留下");
   assert.equal(page.video().props.calibrationPoints.length, 2);
@@ -98,4 +98,30 @@ test("1.12 the way back to the score asks too", async () => {
   assert.deepEqual(page.h.routes, []);
   await page.answer("离开");
   assert.deepEqual(page.h.routes.at(-1), { pathname: "/formation-sync", params: { tab: "overview", entry: "auto" } });
+});
+
+test("1.12 pressing the start button with the floor half marked says the corners will not be used; going back keeps them", async () => {
+  const page = open({ formations: [{ formationId: "a", name: "a", videoTime: 2, dancers: [{ id: 1, name: "1", x: 40, y: 50 }], isManuallyEdited: true, isAIGenerated: false }] });
+  page.look();
+  page.h.load("src/state/pendingFormationOpen.ts").setPendingWizardAction("prepare-video");
+  page.h.focus();
+  page.video().props.onToggleCalibration();
+  for (const x of [0.1, 0.5, 0.9]) page.video().props.onCalibrationPoint(corner(x, 0.3));
+  page.video().props.onStartAnalysis(); await settle();
+  assert.equal(page.h.alerts.at(-1)?.[0], "地面还没标完");
+  assert.match(page.h.alerts.at(-1)[1], /4 个角标了 3 个.*这次识别不用地面/);
+  await page.answer("接着标");
+  assert.equal(page.video().props.calibrationPoints.length, 3);
+  assert.equal(page.h.state.activeAnalysisRequestId, null);
+});
+
+test("1.12 marking the floor again: leaving half-way keeps the floor marked before, and the question says so", async () => {
+  const page = open();
+  page.video().props.onToggleCalibration();
+  for (const [x, y] of [[0.1, 0.3], [0.9, 0.3], [0.95, 0.9], [0.05, 0.9]]) page.video().props.onCalibrationPoint(corner(x, y));
+  assert.equal(page.h.state.calibration?.calibrated, true);
+  page.video().props.onToggleCalibration();
+  page.video().props.onCalibrationPoint(corner(0.2, 0.3));
+  labelled(page.look(), "返回首页").props.onPress(); await settle();
+  assert.match(page.h.alerts.at(-1)[1], /重标的 4 个角点了 1 个.*还用以前标好的地面/);
 });

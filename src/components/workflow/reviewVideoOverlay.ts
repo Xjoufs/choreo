@@ -13,6 +13,8 @@ export interface ReviewVideoLabel {
   normalizedHalfWidth?: number;
   /** 用户在「几号是谁」里选中了这个编号：画面上的编号牌放大、换色。 */
   highlighted?: boolean;
+  /** 牌子上写的字；不给就写编号。舞台的圆点里写的是短名字（「5」「JK」）时，视频上要写同一个。 */
+  text?: string;
 }
 
 export function buildReviewVideoLabels(input: {

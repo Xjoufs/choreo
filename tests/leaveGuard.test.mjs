@@ -179,7 +179,7 @@ test("leaving during a busy task asks first and only leaves after the person agr
   await settle(); await tick();
   assert.equal(kept.router.left, 1);
 
-  const floor = harness({ busyMessage: "地面标了 2 个角", busyKind: "floor" });
+  const floor = harness({ busyMessage: "地面标了 2 个角", busyKind: "partial" });
   floor.render();
   floor.router.tryLeave();
   assert.equal(floor.alerts.at(-1)[0], "现在离开？");
