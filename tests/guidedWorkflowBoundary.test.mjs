@@ -520,7 +520,9 @@ test("dedicated workspace keeps the stage primary and navigates a continuous for
   assert.match(source, /router\.replace\(\{\s*pathname:\s*"\/formation\/\[formationId\]"/);
   assert.doesNotMatch(
     source,
-    /ProjectOverflowMenu|AnalysisStep|ReviewStep|identityBreaks|unassignedTracks|FormationTimeline/,
+    // FormationTimeline 指的是那个时间线组件；取队形起止用的函数 buildFormationTimeline（src/cv）不算
+    //（2026-12-25 起这一页要写每个队形「从几秒到几秒」）。
+    /ProjectOverflowMenu|AnalysisStep|ReviewStep|identityBreaks|unassignedTracks|\bFormationTimeline\b/,
   );
 });
 

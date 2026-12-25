@@ -4,22 +4,42 @@
  * 手工项目加第二个队形时被拦在「请先把视频拖到别的时刻」（2026-12-23 盲审）。
  */
 import type { Formation } from "../types/formation";
-import { clockLabel, roundToHundredths } from "./formatTime";
+import { formatTime, roundToHundredths } from "./formatTime";
 
 /** 两个队形在时间上至少隔这么久；更近就算同一个时刻（reducer 也按它拒收）。 */
 export const FORMATION_MIN_GAP = 0.5;
 /** 没有视频时，新队形默认比末尾晚这么多秒：常见速度下约一个八拍，时间轴上看得出先后。 */
 const APPEND_AFTER_SECONDS = 4;
+/** 没有视频、末尾队形的结束时间是定好的：新队形在它结束之后留这么多秒走位再开始（和上面隔 4 秒时拿一半走位是同一个数）。 */
+const MOVE_AFTER_HOLD_SECONDS = 2;
+
+/**
+ * 一个队形占着哪一段时间：就是 buildFormationTimeline 的结果（这里只写出用到的几项，本层不引用算法层）。
+ * estimated：这一段只是按前后队形推算的（手工队形没定过起止），别的队形挤过来它会让。
+ */
+interface FormationSpan { formationId: string; start: number; end: number; estimated: boolean }
 
 type AddFormationPlan =
   /** insert：按时间排进去（INSERT_FORMATION）；append：接在末尾（ADD_FORMATION）。 */
   | { kind: "add"; placement: "insert" | "append"; formation: Formation }
-  /** 视频此刻已经有队形了。 */
-  | { kind: "clash"; time: number; clash: Formation }
+  /**
+   * 视频此刻已经有队形了：离 clash 的时刻不到 FORMATION_MIN_GAP 秒，或者落在它站着的那段时间里。
+   * 后一种带 within（那一段的起止）：要在这里另加一个，得先把它的起止改开。
+   */
+  | { kind: "clash"; time: number; clash: Formation; within?: { start: number; end: number } }
   /** 视频此刻不在视频范围内。 */
   | { kind: "out-of-range" }
   /** 没有视频可对，而末尾队形已经在终点。 */
   | { kind: "at-end" };
+
+/**
+ * 对着视频加的队形叫什么：「新队形 0:47」，带形状时接在后面（「新队形 0:47 · 一排」）。
+ * 时刻按整秒写，和各页写时间的办法一样（盲审第六轮 3.14：原来写到百分之一秒，「新队形 0:47.87」）；精确的时刻在时间框里。
+ * 编辑页的「添加」和检查页的「存此刻」都用它。
+ */
+export function addedFormationName(time: number, shape?: string): string {
+  return `新队形 ${formatTime(time)}${shape ? ` · ${shape}` : ""}`;
+}
 
 /** 有没有能对着看的视频（mock 检测用的假地址不算）。 */
 export function hasWatchableVideo(videoUri: string | null | undefined): boolean {
@@ -32,6 +52,11 @@ export function planAddedFormation(input: {
   /** 视频现在停在哪（秒）；没有视频时不用。 */
   videoTime: number;
   videoDuration?: number | null;
+  /**
+   * 现在每个队形各占哪一段时间（buildFormationTimeline 的结果）。一个队形是从几秒到几秒的一段（主人 2026-12-25），
+   * 新队形不能落进别人已经定好的那一段里：那样会把人家的结束时间悄悄改短（盲审第六轮 2.3）。
+   */
+  ranges: ReadonlyArray<FormationSpan>;
   /** 站位从哪个队形复制；不给就用时间上离新队形最近的那个。 */
   copyFrom?: Formation;
   formationId: string;
@@ -53,18 +78,23 @@ export function planAddedFormation(input: {
     const raw = input.videoTime;
     if (!Number.isFinite(raw) || raw < 0 || (duration !== null && raw > duration)) return { kind: "out-of-range" };
     const time = duration === null ? roundToHundredths(raw) : Math.min(roundToHundredths(raw), duration);
-    const clash = formations.find((formation) => Math.abs(formation.videoTime - time) < FORMATION_MIN_GAP);
-    if (clash) return { kind: "clash", time, clash };
+    const near = formations.find((formation) => Math.abs(formation.videoTime - time) < FORMATION_MIN_GAP);
+    if (near) return { kind: "clash", time, clash: near };
+    // 这一刻落在某个队形站着的那段时间里（识别出来的站定段，或人定的起止）：它已经有队形了。只是推算出来的那一段不算。
+    const held = input.ranges.find((span) => !span.estimated && time >= span.start - 1e-6 && time <= span.end + 1e-6);
+    const holder = held && formations.find((formation) => formation.formationId === held.formationId);
+    if (held && holder) return { kind: "clash", time, clash: holder, within: { start: held.start, end: held.end } };
     return formations.length === 0
       ? { kind: "add", placement: "append", formation: build("队形 1", time) }
-      : { kind: "add", placement: "insert", formation: build(`新队形 ${clockLabel(time)}`, time) };
+      : { kind: "add", placement: "insert", formation: build(addedFormationName(time), time) };
   }
   if (formations.length === 0) return { kind: "add", placement: "append", formation: build("队形 1", 0) };
-  // 没有视频：时间是凭空排的，接在末尾。
-  const last = Math.max(0, ...formations.map((formation) => formation.videoTime));
+  // 没有视频：时间是凭空排的，接在末尾。末尾队形定过结束时间的，从它结束之后留出走位的时间再开始，不落进它里面。
+  const lastStart = Math.max(0, ...formations.map((formation) => formation.videoTime));
+  const last = Math.max(lastStart, ...input.ranges.filter((span) => !span.estimated).map((span) => span.end));
   const maximum = duration ?? Number.POSITIVE_INFINITY;
   if (last >= maximum) return { kind: "at-end" };
-  const time = Math.min(last + APPEND_AFTER_SECONDS, last + (maximum - last) / 2);
+  const time = Math.min(Math.max(lastStart + APPEND_AFTER_SECONDS, last + MOVE_AFTER_HOLD_SECONDS), last + (maximum - last) / 2);
   return { kind: "add", placement: "append", formation: build(`队形 ${formations.length + 1}`, time) };
 }
 

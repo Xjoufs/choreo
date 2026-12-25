@@ -1,4 +1,5 @@
-import { FORMATION_MIN_GAP, planAddedFormation } from "../utils/addFormation";
+import { addedFormationName, FORMATION_MIN_GAP, planAddedFormation } from "../utils/addFormation";
+import { buildFormationTimeline } from "../cv/formationTimeline";
 import { planMomentSave, withFormationDancers, withMomentInserted, type SnapshotFailure } from "../cv/runCorrections";
 import { formatTime } from "../utils/formatTime";
 import { Feather } from "@expo/vector-icons";
@@ -448,13 +449,11 @@ export default function GuidedProjectEditor() {
       select?.(result.formationId);
       return;
     }
-    const minutes = Math.floor(time / 60);
-    const label = plan.formation.name.split(" · ")[1];
     const formationId = `form-${Date.now()}`;
     choreoDispatch({ type: "INSERT_FORMATION", payload: {
       ...plan.formation,
       formationId,
-      name: `新队形 ${minutes}:${String(Math.floor(time - minutes * 60)).padStart(2, "0")}${label ? ` · ${label}` : ""}`,
+      name: addedFormationName(time, plan.formation.name.split(" · ")[1]),
     } });
     // 离已有队形不到 FORMATION_MIN_GAP 秒的时刻上面已经走了替换，reducer 不会再因为撞时刻而静默不收。
     select?.(formationId);
@@ -467,6 +466,7 @@ export default function GuidedProjectEditor() {
     // 带上时间上最近那个队形的舞者和站位；没有视频（手工项目）接在末尾。
     const plan = planAddedFormation({
       formations: choreo.choreography.formations,
+      ranges: buildFormationTimeline(choreo.choreography.formations, choreo.autoAnalysis?.segments),
       videoUri: choreo.videoInfo?.uri,
       videoTime: editorState.current.currentTime,
       videoDuration: choreo.videoInfo?.duration ?? choreo.videoMetadata?.duration,
