@@ -197,6 +197,22 @@ test("the circle preset puts the selected dancers on a round circle", () => {
   assert.equal(new Set(placed.map(d => `${d.x},${d.y}`)).size, 6);
 });
 
+// 2026-12-25 主人定：只选一部分人点预设时，围着这几个人原来的位置摆，不摆到舞台正中。
+test("a preset on part of the dancers arranges them around where they stand and leaves the others alone", () => {
+  const grid = [[36, 32], [36, 50], [36, 68], [64, 32], [64, 50], [64, 68]].map(([x, y], i) => ({ id: i + 1, name: String(i + 1), x, y }));
+  const h = harness({ workspace: true, dancers: grid });
+  tap(h, 36, 32); tap(h, 36, 50); tap(h, 36, 68);
+  press(h, "队形"); press(h, "圆形");
+  const placed = h.state.choreography.formations[0].dancers;
+  const left = placed.filter(d => d.id <= 3);
+  assert.deepEqual(placed.filter(d => d.id > 3).map(d => [d.x, d.y]), [[64, 32], [64, 50], [64, 68]], "the dancers that were not selected stay put");
+  const cx = left.reduce((sum, d) => sum + d.x, 0) / 3; const cy = left.reduce((sum, d) => sum + d.y, 0) / 3;
+  assert.ok(Math.abs(cx - 36) < 1e-6 && Math.abs(cy - 50) < 1e-6, `the ring is centred on the column it came from, not on the stage: ${cx}, ${cy}`);
+  press(h, "横排");
+  assert.deepEqual(h.state.choreography.formations[0].dancers.filter(d => d.id <= 3).map(d => Math.round(d.y)), [50, 50, 50]);
+  assert.ok(h.state.choreography.formations[0].dancers.filter(d => d.id <= 3).every(d => d.x < 64), "the row stays on its own side");
+});
+
 // 2026-11-23 盲审：没选人时工具全灰，却不说为什么。
 test("tool panels whose buttons are switched off say what to select first", () => {
   const h = harness({ workspace: true, dancers: [{ id: 1, name: "1", x: 30, y: 40 }, { id: 2, name: "2", x: 50, y: 60 }] });
