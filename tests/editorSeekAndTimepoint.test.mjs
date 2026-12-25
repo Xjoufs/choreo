@@ -107,12 +107,13 @@ test("F06 restoring a project time issues a seek even when the URI and time are 
 test("F07 new timepoint copies positions without copying the review flag or hiding transitions", () => {
   const h = harness({ screen: true });
   addSecond(h);
-  const original = h.state.choreography.formations[0];
+  const original = h.state.choreography.formations[1];
   original.needsReview = true;
   h.dispatch({ type: "SET_FORMATION_TRANSITIONS", payload: [{ transitionId: "t1", fromFormationId: "f1", toFormationId: "f2", startTime: 1, endTime: 19, needsReview: true }] });
   h.render();
   const { buildReviewSequence } = loadModule("src/components/workflow/reviewSequenceModel.ts");
-  press(h, "添加队形");
+  // 没有视频时新队形接在正开着的那个后面（盲审第八轮 4.1）：先开最后一个。
+  press(h, "切换到队形 2：Second"); press(h, "添加队形");
   const created = h.state.choreography.formations.find(f => !["f1", "f2"].includes(f.formationId));
   const sequence = buildReviewSequence(h.state.choreography.formations, h.state.formationTransitions);
   console.log("NEW_FORMATION", JSON.stringify({ times: h.state.choreography.formations.map(f => f.videoTime), needsReview: created.needsReview, visibleTransitions: sequence.filter(i => i.type === "transition").map(i => i.id) }));
@@ -129,7 +130,8 @@ test("F07 time can be edited and undone; invalid/crossing times do not erase adj
   addSecond(h);
   h.dispatch({ type: "SET_FORMATION_TRANSITIONS", payload: [{ transitionId: "t1", fromFormationId: "f1", toFormationId: "f2", startTime: 1, endTime: 19, needsReview: true }] });
   h.render();
-  press(h, "添加队形");
+  // 没有视频时新队形接在正开着的那个后面（盲审第八轮 4.1）：先开最后一个。
+  press(h, "切换到队形 2：Second"); press(h, "添加队形");
   const createdId = h.state.selectedFormationId;
   const created = () => h.state.choreography.formations.find(f => f.formationId === createdId);
   const originalTime = created().videoTime;
@@ -185,9 +187,12 @@ test("F07 reducer rejects invalid and crossing ranges and records one valid undo
   h.dispatch({ type: "SET_FORMATION_RANGE", payload: { formationId: "f2", startTime: 24, endTime: 31 } });
   assert.deepEqual([f2().startTime, f2().endTime], [24, 31]);
   h.dispatch({ type: "UNDO_FORMATION_EDIT" });
-  // 越过后一个队形的开始：不收。
-  h.dispatch({ type: "SET_FORMATION_RANGE", payload: { formationId: "f1", startTime: 25, endTime: 26 } });
+  // 手工队形可以越过后一个，排到空着的那一段去，先后跟着换（盲审第八轮 4.1）；盖住别的队形的开始不收。
+  h.dispatch({ type: "SET_FORMATION_RANGE", payload: { formationId: "f1", startTime: 15, endTime: 26 } });
   assert.equal(h.state.choreography.formations.find(f => f.formationId === "f1").videoTime, 0);
+  h.dispatch({ type: "SET_FORMATION_RANGE", payload: { formationId: "f1", startTime: 25, endTime: 26 } });
+  assert.deepEqual(h.state.choreography.formations.map(f => f.formationId), ["f2", "f1"]);
+  h.dispatch({ type: "UNDO_FORMATION_EDIT" });
   h.dispatch({ type: "SET_FORMATION_RANGE", payload: { formationId: "f2", startTime: 25, endTime: 27 } });
   assert.deepEqual([f2().videoTime, f2().startTime, f2().endTime], [25, 25, 27]);
   h.dispatch({ type: "UNDO_FORMATION_EDIT" });

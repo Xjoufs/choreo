@@ -239,11 +239,20 @@ function boundsOf(points: ReadonlyArray<{ x: number; y: number }>): Bounds {
   };
 }
 
+interface FrameTransform {
+  cx: number;
+  cy: number;
+  scaleX: number;
+  scaleY: number;
+  /** 给了时：放大以后最多占这么宽、这么深（形状本来就更大的照它本来的大小）。 */
+  within?: { width: number; height: number };
+}
+
 /** 计算当前队形相对认出模板的中心与缩放比例。 */
 function frameTransformOf(
   currentDancers: ReadonlyArray<{ x: number; y: number }>,
   recognizedTemplateId?: string,
-): { cx: number; cy: number; scaleX: number; scaleY: number } {
+): FrameTransform {
   const cur = boundsOf(currentDancers);
   let scaleX = 1;
   let scaleY = 1;
@@ -275,11 +284,17 @@ function frameTransformOf(
 /** 把标准槽位按中心与缩放摆放，再整体平移（必要时整体等比缩小）回 [0, 100] 内，不逐人夹边。 */
 function placeTemplateSlots(
   slots: ReadonlyArray<TemplatePoint>,
-  transform: { cx: number; cy: number; scaleX: number; scaleY: number },
+  transform: FrameTransform,
 ): TemplatePoint[] {
+  let { scaleX, scaleY } = transform;
+  if (transform.within && (scaleX > 1 || scaleY > 1)) {
+    const natural = boundsOf(slots);
+    if (natural.width > 1e-6) scaleX = Math.min(scaleX, Math.max(1, transform.within.width / natural.width));
+    if (natural.height > 1e-6) scaleY = Math.min(scaleY, Math.max(1, transform.within.height / natural.height));
+  }
   const raw = slots.map((s) => ({
-    x: transform.cx + (s.x - STAGE_CENTER) * transform.scaleX,
-    y: transform.cy + (s.y - STAGE_CENTER) * transform.scaleY,
+    x: transform.cx + (s.x - STAGE_CENTER) * scaleX,
+    y: transform.cy + (s.y - STAGE_CENTER) * scaleY,
   }));
   const b = boundsOf(raw);
   let pts = raw;
@@ -1433,7 +1448,9 @@ export function rearrangeOptions(dancers: ReadonlyArray<FormationDancer>): Refit
   const limit = 3;
 
   if (recognized.confident && recognized.shape !== "free") {
-    const transform = frameTransformOf(dancers, recognized.templateId);
+    // 人数没变，换一种摆法后还占原来那么大的地方。以前只按每两排之间的距离放大：标过地面的作品里两排本来就隔得远，
+    // 换成三排就从舞台后沿一直排到前沿，名字被切掉（盲审第八轮 3.9）。
+    const transform = { ...frameTransformOf(dancers, recognized.templateId), within: boundsOf(dancers) };
     const curFamily = templateFamilyOf(recognized.templateId);
     const curLabel = recognized.label;
     const library = templateLibrary(n);
@@ -1604,7 +1621,8 @@ export function rearrangeOptions(dancers: ReadonlyArray<FormationDancer>): Refit
 /**
  * 按范围批量增减人。formations 不要求有序，内部按 videoTime 排。
  * scope: "this" 只改 formationId 这个；"from-here" 改它和时间上在它之后的；"all" 全部。
- * 当前队形（formationId）用 chosenKey 指定的候选（没给或找不到就用默认第 0 个）；其他队形一律用各自的默认候选。
+ * 当前队形（formationId）用 chosenKey 指定的候选（没给或找不到就用默认第 0 个）。别的队形：和当前队形站的是同一个形状的，
+ * 跟着用同一种摆法（盲审第八轮 2.13：前后两个都是六人三角形，这个选了「V 字形」，后面那个却摆成 1-2-2）；形状不同的用各自的默认候选。
  * 加人：队形里已经有这个 id 的跳过；满 15 人的跳过并计入 skippedFull。减人：队形里没有这些 id 的跳过。
  */
 export function refitAcrossFormations(
@@ -1638,6 +1656,17 @@ export function refitAcrossFormations(
     for (const f of formations) for (const d of f.dancers) nextAnonymousId = Math.min(nextAnonymousId, d.id - 1);
   }
   let skippedFull = 0;
+  const shapeOf = (formation: Formation): string | null => {
+    const recognized = regularizeFormation(formation.dancers.map((d) => ({ ...d })));
+    return recognized.confident && recognized.shape !== "free" ? `${recognized.templateId}/${formation.dancers.length}` : null;
+  };
+  const chosenShape = chosenKey !== undefined && anchorIndex >= 0 && targets.length > 1 ? shapeOf(ordered[anchorIndex]) : null;
+  const pick = (formation: Formation, options: RefitOption[]): RefitOption => {
+    // 当前队形选了「留着空位」：别的队形也留空位，不自动收拢（审查 41-1b 建议 2）。
+    const follows = chosenKey === "keep-gap" || formation.formationId === formationId ||
+      (chosenShape !== null && shapeOf(formation) === chosenShape);
+    return (follows ? options.find((o) => o.key === chosenKey) : undefined) ?? options[0];
+  };
 
   for (const formation of targets) {
     if (change.kind === "add") {
@@ -1651,10 +1680,7 @@ export function refitAcrossFormations(
         ? { ...d, id: nextAnonymousId-- } : d);
       const options = refitAfterAdd(dancers, change.dancer);
       if (options.length === 0) continue;
-      const picked =
-        (formation.formationId === formationId && chosenKey !== undefined
-          ? options.find((o) => o.key === chosenKey)
-          : undefined) ?? options[0];
+      const picked = pick(formation, options);
       patches.push({
         formationId: formation.formationId,
         dancers: picked.dancers,
@@ -1666,9 +1692,7 @@ export function refitAcrossFormations(
         formation.dancers.some(d => !d.unidentified && d.id === id));
       const options = refitAfterRemove(formation.dancers, ids);
       if (options.length === 0) continue;
-      // 当前队形选了「留着空位」：别的队形也留空位，不自动收拢（审查 41-1b 建议 2）。
-      const wanted = formation.formationId === formationId ? chosenKey : chosenKey === "keep-gap" ? "keep-gap" : undefined;
-      const picked = (wanted !== undefined ? options.find((o) => o.key === wanted) : undefined) ?? options[0];
+      const picked = pick(formation, options);
       patches.push({
         formationId: formation.formationId,
         dancers: picked.dancers,

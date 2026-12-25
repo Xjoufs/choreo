@@ -60,7 +60,8 @@ test("none：没人动（位移 < 5）或仅有人增减、其余人没动返回
     [2, 50, 50],
     [3, 80, 50],
   ]);
-  assert.deepEqual(summarizeTransition(prev, moved5), { kind: "side", id: 1, side: "right" });
+  // 往右挪了 5，人还在舞台左边：说他挪了位置，不说「换到右边」（盲审第八轮 4.3）。
+  assert.deepEqual(summarizeTransition(prev, moved5), { kind: "adjust", ids: [1] });
 });
 
 test("rows-swapped：两排整体对调；反例：三排或只有部分人对调", () => {

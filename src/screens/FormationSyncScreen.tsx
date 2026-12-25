@@ -150,7 +150,8 @@ export default function FormationSyncScreen() {
     const previous = index > 0 ? timeline[index - 1].dancers : null;
     return focusId === null
       ? transitionLine(previous, block.dancers)
-      : dancerMoveText(summarizeDancerMove(previous, block.dancers, focusId));
+      : dancerMoveText(summarizeDancerMove(previous, block.dancers, focusId,
+        timeline.slice(0, index).some((earlier) => earlier.dancers.some((dancer) => dancer.id === focusId && !dancer.unidentified))));
   }), [timeline, focusId]);
   // 还要点「正确」的东西，和检查编号页数的是同一个数：队形，加上队形确认过、只差走到它的那段过渡的卡。
   // 以前这里只数队形：检查页写「5 个队形、1 段过渡」，这里写「5 个队形」；只剩过渡时这里干脆不提（2026-12-24 盲审第三轮）。

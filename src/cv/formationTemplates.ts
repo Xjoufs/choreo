@@ -336,8 +336,9 @@ export function describeRowCounts(rows: number[]): string {
 /**
  * 审查第 2 轮 C2：同一个名字下的两种摆法怎么区分（换摆法候选条上跟在名字后面）。
  * - 2-1-2：outer「前宽后窄」、inner「前窄后宽」（旧编号 rows-2-1-2 按 outer 画，也是前宽后窄）；
- * - 每排人数相同的错开（stagger）：-l 前排往左挪 1/4 步、下一排往右，叫「前排偏左」；-r 反过来「前排偏右」。
- * 别的模板没有姊妹变体，返回 undefined。
+ * - 每排人数相同的错开（stagger）：-l 前排往左挪 1/4 步、下一排往右，叫「前排偏左」；-r 反过来「前排偏右」；
+ * - 各排拉到一样宽（wide）：「各排同宽」，和站在空当里的那种分开（盲审第八轮 3.17：两个按钮叫「前 3 后 2」和「前 3 后 2 2」）。
+ * 别的模板没有同名的另一种摆法，返回 undefined。
  */
 export function templateVariantLabel(id: string): string | undefined {
   const parsed = parseTemplateId(id);
@@ -350,6 +351,7 @@ export function templateVariantLabel(id: string): string | undefined {
     const middle = partialStaggerRun(parsed.counts) === 1;
     return `${middle ? "中排" : "前排"}${parsed.stagger === "l" ? "偏左" : "偏右"}`;
   }
+  if (parsed.wide) return "各排同宽";
   return undefined;
 }
 

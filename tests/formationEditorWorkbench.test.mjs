@@ -608,6 +608,7 @@ test("取视频此刻来用时取到十分之一秒：「添加」的新队形�
   const { snapToTenth } = h.load("src/utils/formatTime.ts");
   assert.equal(snapToTenth(47.96, 47.96), 47.9);
   assert.equal(snapToTenth(47.96, 48), 48);
+  assert.equal(snapToTenth(60.04, 48), 60, "播放头停在视频之后：照那一刻取，不拉回视频末尾");
   assert.equal(snapToTenth(1.47), 1.5);
   assert.equal(snapToTenth(0.04), 0);
   assert.equal(snapToTenth(Number.NaN), 0);

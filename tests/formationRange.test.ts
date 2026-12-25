@@ -254,3 +254,49 @@ test("盲审第七轮：改了时间，自动名「新队形 0:49」里的时刻
   state = setRange(state, "m2", 28, 33);
   assert.equal(nameOf("m2"), "副歌 0:30");
 });
+
+// 盲审第八轮 4.1：A 0:00–0:10、B 0:20–0:30、C 1:00–1:10，再加一个，填 0:40–0:50 被拦：
+// 「最早只能从 1:10 开始：前一个队形站到那时」。那一段明明空着；想把两段对调也只能删了重摆。
+const byHand = (id: string, startTime: number, endTime: number) =>
+  formation(id, startTime, { isAIGenerated: false, startTime, endTime, name: `队形 ${id}` });
+test("手工队形：改到一段空着的时间就排到那里去，先后跟着时间走，可以撤销", () => {
+  const formations = [byHand("1", 0, 10), byHand("2", 20, 30), byHand("3", 60, 70), byHand("4", 72, 73)];
+  const state: ChoreographyState = {
+    ...initialChoreographyState, projectId: "p", choreography: { title: "t", formations },
+    formationTransitions: [transition(formations[1], formations[2]), transition(formations[2], formations[3])] as unknown as ChoreographyState["formationTransitions"],
+  };
+  const inserted = setRange(state, "4", 40, 50);
+  assert.deepEqual(rangesOf(inserted), [["1", 0, 10], ["2", 20, 30], ["4", 40, 50], ["3", 60, 70]]);
+  assert.deepEqual(inserted.choreography.formations.map((item) => [item.formationId, item.videoTime]), [["1", 0], ["2", 20], ["4", 40], ["3", 60]]);
+  assert.deepEqual(inserted.formationTransitions.map((item) => item.toFormationId), ["3"], "不再相邻的过渡去掉，没有倒着走的时间");
+  assert.deepEqual(rangesOf(choreographyReducer(inserted, { type: "UNDO_FORMATION_EDIT" })), rangesOf(state));
+  // 往后挪也一样：开头那个挪到最后。
+  assert.deepEqual(rangesOf(setRange(state, "1", 80, 90)).map(([id]) => id), ["2", "3", "4", "1"]);
+});
+
+test("手工队形：那一段有别人站着就不收，说的是挡在那里的那一个", () => {
+  const formations = [byHand("1", 0, 10), byHand("2", 20, 30), byHand("3", 60, 70), byHand("4", 72, 73)];
+  const timeline = buildFormationTimeline(formations, undefined);
+  const problem = (start: number, end: number) => formationRangeProblem(timeline, "4", start, end);
+  assert.deepEqual(problem(25, 40), { kind: "before-previous", limit: 30 }, "开头落在 2 里面：等它站完");
+  assert.deepEqual(problem(40, 65), { kind: "after-next", limit: 60 }, "结尾伸进 3 里面：在它开始之前结束");
+  assert.deepEqual(problem(65, 73), { kind: "before-previous", limit: 70 });
+  assert.deepEqual(problem(50, 80), { kind: "before-previous", limit: 70 }, "整个盖住 3，它现在排在前面");
+  assert.deepEqual(formationRangeProblem(timeline, "1", 15, 40), { kind: "after-next", limit: 20 }, "整个盖住 2，它现在排在后面");
+  assert.deepEqual(formationRangeProblem(timeline, "2", 60, 70), { kind: "after-next", limit: 60 }, "正好撞上现在的下一个：照现在的先后说");
+  assert.equal(problem(30, 60), null);
+  // 没定过结束的只留住它开始的那一下，后面推算的会让开。
+  const loose = buildFormationTimeline([byHand("1", 0, 10), formation("2", 20), formation("3", 60), byHand("4", 72, 73)], undefined);
+  assert.equal(formationRangeProblem(loose, "4", 25, 30), null);
+  assert.deepEqual(formationRangeProblem(loose, "4", 20, 30), { kind: "before-previous", limit: 20.1, previousStart: 20 });
+});
+
+test("识别出来的队形不能越过前后两个；同一个作品里手工加的可以", () => {
+  const state = recognisedState();
+  assert.equal(setRange(state, "f2", 30, 35), state);
+  const coda = choreographyReducer(state, { type: "INSERT_FORMATION", payload: byHand("coda", 40, 45) });
+  const moved = setRange(coda, "coda", 5.5, 6.5);
+  assert.deepEqual(rangesOf(moved).map(([id]) => id), ["f1", "coda", "f2", "f3"]);
+  assert.equal(moved.formationTransitions.length, 2, "识别出来的过渡留着");
+  assert.deepEqual(formationRangeProblem(buildFormationTimeline(coda.choreography.formations, holds), "coda", 10, 13), { kind: "before-previous", limit: 12.2 });
+});

@@ -217,6 +217,18 @@ function withRetimedFormation(state: ChoreographyState, formations: Formation[],
   });
 }
 
+/** 一个队形换了先后：队形表按时间重排，它原来连着前后两个队形的过渡不再相邻，去掉。 */
+function withReorderedFormation(state: ChoreographyState, formations: Formation[], formationId: string): ChoreographyState {
+  const kept = (transitions: FormationTransition[]) =>
+    transitions.filter((transition) => transition.fromFormationId !== formationId && transition.toFormationId !== formationId);
+  return withFormationEditHistory(state, {
+    choreography: { ...state.choreography, formations: [...formations].sort((a, b) => a.videoTime - b.videoTime) },
+    formationTransitions: kept(state.formationTransitions),
+    autoAnalysis: state.autoAnalysis
+      ? { ...state.autoAnalysis, formationTransitions: kept(state.autoAnalysis.formationTransitions) } : null,
+  });
+}
+
 /* ─── Reducer ──────────────────────────────────────────── */
 
 /**
@@ -381,14 +393,18 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
       const block = timeline.find((item) => item.formationId === formationId);
       if (!block || formationRangeProblem(timeline, formationId, startTime, endTime)) return state;
       if (Math.abs(block.start - startTime) < 1e-9 && Math.abs(block.end - endTime) < 1e-9) return state;
+      const index = timeline.indexOf(block);
+      // 手工队形可以挪到别的队形前面或后面去（formationRangeProblem 已经查过那一段空着）。
+      const reordered = timeline.some((other, i) => i < index ? other.start > startTime : i > index && other.start < startTime);
       let moved = false;
       const formations = state.choreography.formations.map((formation) => {
         if (formation.formationId !== formationId) return formation;
-        // 代表时刻留在这一段里：原来就在里面的不动，被甩到外面的贴到最近的一头。
-        const videoTime = Math.min(endTime, Math.max(startTime, formation.videoTime));
+        // 代表时刻留在这一段里：原来就在里面的不动，被甩到外面的贴到最近的一头；换了先后的从新的开始算起。
+        const videoTime = reordered ? startTime : Math.min(endTime, Math.max(startTime, formation.videoTime));
         moved = videoTime !== formation.videoTime;
         return { ...formation, name: nameAfterRetiming(formation.name, startTime), startTime, endTime, videoTime, isManuallyEdited: true };
       });
+      if (reordered) return withReorderedFormation(state, formations, formationId);
       return moved ? withRetimedFormation(state, formations, formationId)
         : withFormationEditHistory(state, { choreography: { ...state.choreography, formations } });
     }

@@ -1677,7 +1677,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     const withSpans: AutoFormationAnalysisRun = { ...spans, formations: withDancerLooks(spans.formations, latest.choreography.formations) };
     // 预览和作品用同一套合并：编号没变的已确认队形照旧算确认，变了的才退回（审查 42-3）。
     const mirrorChanged = mirrorOnly || line !== (identityMeta.mirrorExclusion ?? null);
-    const outcome = mergeRebuiltKeepingEdits(base.run, withSpans, base.current, 0, true, mirrorChanged);
+    const outcome = mergeRebuiltKeepingEdits(base.run, withSpans, base.current, 0, { countChangedConfirmed: true, reviewAllManual: mirrorChanged });
     commitCorrection(base, outcome);
     return { kind: "done", ...(mirrorOnly ? {removedMarks} : {}), time: at, moved: Math.abs(at - time) > 0.05, keptManual: outcome.keptManual };
   };

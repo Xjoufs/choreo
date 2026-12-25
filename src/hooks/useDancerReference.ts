@@ -55,7 +55,7 @@ export function useDancerReference(
   run: AutoFormationAnalysisRun | null | undefined,
   videoUri: string | null | undefined,
 ): DancerReferenceImage | null {
-  // 对调编号会换一份 frames，但点名时刻的那几帧只有在对调发生在它之前才会变；按内容算一次即可。
+  // 对调编号会换一份 frames；按内容算一次即可。
   const reference = useMemo(() => buildDancerReference(run), [run?.frames, run?.identity?.anchorTimes, run?.expectedPeople, run?.sampleFps]);
   const times = reference?.times ?? [];
   const timesKey = times.join(",");
