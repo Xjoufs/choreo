@@ -412,8 +412,16 @@ export default function FormationEditorScreen() {
     if (timeline[currentIndex]?.byHand && (found.kind === "before-previous" || (found.kind === "after-next" && start >= found.limit - 1e-6))) {
       const hit = timeline.find(item => item.formationId !== currentFormation.formationId && (found.kind === "after-next" ? item.start === found.limit
         : found.previousStart === undefined ? item.end === found.limit : item.start === found.previousStart));
-      if (hit) return { field: "start", text: tx("这段时间和“{0}”（{1}）撞上了。换一段空着的时间，排在它前面或后面都行。",
-        displayFormationName(hit.name, hit.index), `${clockLabel(hit.start)}–${clockLabel(hit.end)}`) };
+      if (hit) {
+        const name = displayFormationName(hit.name, hit.index);
+        // 它前面还空着多少：不到 1 秒就不说能排到前面去（开场那个队形前面没有时间）。
+        const before = timeline.filter(item => item.formationId !== currentFormation.formationId && item.start < hit.start).at(-1);
+        const roomBefore = hit.start - (before?.end ?? 0) >= 1;
+        // 结束时间只是推算的那种会让开，真正撞上的是它开始的那一刻：把它整段都说成占着，会少说能用的时间。
+        return { field: "start", text: (hit.estimated ? tx("这段时间盖住了“{0}”开始的那一刻（{1}）。", name, clockLabel(hit.start))
+          : tx("这段时间和“{0}”（{1}）撞上了。", name, `${clockLabel(hit.start)}–${clockLabel(hit.end)}`)) +
+          (roomBefore ? tx("换一段空着的时间，排在它前面或后面都行。") : tx("它前面没空了：排到它后面，或先把它往后挪。")) };
+      }
     }
     // 前一个队形的结束只是推算的、会让开：拦住的是它的开始，照实说，不然和列表上写的结束时间对不上。
     if (found.kind === "before-previous") return { field: "start", text: found.previousStart === undefined

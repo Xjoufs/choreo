@@ -193,6 +193,9 @@ test("撤销 stands only beside a sentence about something that was changed; × 
   labelled(draw(), "只在这个队形里对调 1 号和 2 号").props.onPress();
   assert.match(text(note(draw())), /没有可对调的识别结果/);
   assert.equal(undo(draw()), null, "an earlier swap can still be undone, but this sentence is not about it");
+  // 那一次还能撤：图下面留着按钮，写明撤的是上一次修改。
+  const kept = labelled(draw(), "撤销上一次对调或补点名");
+  assert.equal(text(kept), "撤销上一次修改");
   labelled(draw(), "先不对调").props.onPress();
   assert.equal(note(draw()), null);
   draw({ onSwapDancersInFormation: () => true });
@@ -219,6 +222,24 @@ test("after a swap, playing on to check it: the page says why it stopped, or tha
   assert.match(text(draw()), /视频此刻正在换位（队形 1 → 队形 2），下面仍是队形 1/);
   h.editor.currentTime = from;
   assert.ok(say(draw()), "back where it was: said again");
+});
+
+test("on a wide screen 正确 never left its place while a swap was worked out: the first tap after it counts", () => {
+  const { draw, calls } = phonePage(1180, 700);
+  draw({ busyText: "正在按对调重算队形…" });
+  find(draw({ busyText: null }), (n) => /正确$/.test(n.props?.accessibilityLabel ?? "")).props.onPress();
+  assert.equal(calls.at(-1)?.[0], "confirm");
+});
+
+test("tapping a ? to mark people puts the last swap's sentence away: its 撤销 would undo the marking instead", async () => {
+  const { h, draw } = phonePage(393, 699);
+  const say = () => find(draw(), (n) => n.props?.testID === "review-say-note");
+  draw({ canUndoSwap: true, onAddNamingAt: async () => ({ kind: "done", time: h.editor.currentTime, moved: false, keptManual: 0 }) });
+  for (const id of [1, 2]) labelled(draw(), `选择 ${id} 号`).props.onPress();
+  labelled(draw(), "只在这个队形里对调 1 号和 2 号").props.onPress();
+  assert.match(text(say()), /已在这个队形里对调/);
+  await find(draw(), (n) => typeof n.props?.onPressUnidentified === "function").props.onPressUnidentified(h.state.analysisPreview.formations[0]);
+  assert.equal(say(), null);
 });
 
 test("the second tap of a double tap on × or on a swap button lands on nothing in the row that comes back", () => {

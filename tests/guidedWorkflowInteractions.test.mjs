@@ -1607,7 +1607,7 @@ test("a project with no video gets a page without video controls: its way to pla
   const tree = h.render(step, {
     pendingApplication: false, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {},
     onConfirmFormationReview() {}, onConfirmTransitionReview() {}, onRelinkVideo() {}, onRejectFormation() {}, onPrepareVideo() {},
-    onOpenSync: (tab, options) => opened.push(options ? [tab, options] : tab),
+    onOpenSync: (tab, { beforeOpen, ...options }) => { beforeOpen?.(); opened.push([tab, options]); },
   });
   const labelled = (label) => find(tree, (n) => n.props?.accessibilityLabel === label);
   assert.equal(find(tree, (n) => n.type === "ReviewTransport").props.timelineOnly, true, "no dead play button, no speed button");
@@ -1792,7 +1792,7 @@ test("when everything is confirmed the title says so and the main button leads t
   const step = h.load("src/components/workflow/ReviewStep.tsx").default;
   const opened = [];
   const props = { pendingApplication: false, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {}, onRelinkVideo() {}, onRejectFormation() {},
-    onOpenSync: (tab) => opened.push([tab, h.editor.currentTime]),
+    onOpenSync: (tab, options) => { options.beforeOpen(); opened.push([tab, h.editor.currentTime]); },
     onConfirmFormationReview: (id) => h.dispatch({ type: "CONFIRM_FORMATION_REVIEW", target: { source: "saved" }, payload: id }),
     onConfirmTransitionReview() {} };
   const render = () => { h.render(step, props); return h.render(step, props); };
@@ -1919,18 +1919,28 @@ test("coming back from watching with the video returns to the pending card the u
   const opened = [];
   const step = h.load("src/components/workflow/ReviewStep.tsx").default;
   const target = { source: "preview", processedAt: h.state.analysisPreview.processedAt };
+  let refuse = false;
   const props = {
     pendingApplication: true, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {}, onRelinkVideo() {},
     onConfirmFormationReview: (id) => h.dispatch({ type: "CONFIRM_FORMATION_REVIEW", target, payload: id }),
     onConfirmTransitionReview: (id) => h.dispatch({ type: "CONFIRM_TRANSITION_REVIEW", target, payload: id }),
-    onOpenSync: (tab) => opened.push(tab),
+    onOpenSync: (tab, options) => { if (!refuse) options.beforeOpen(); opened.push(tab); },
   };
   const view = () => { h.render(step, props); return h.render(step, props); };
   const now = () => find(view(), (n) => n.type === "FormationReviewSequence").props.selectedItemId;
   const transport = () => find(view(), (n) => n.type === "ReviewTransport");
   const left = now();
   assert.equal(left, selected());
-  find(view(), (n) => n.props?.accessibilityLabel === "跟视频看" && n.props?.accessibilityRole === "button").props.onPress();
+  const watch = () => find(view(), (n) => n.props?.accessibilityLabel === "跟视频看" && n.props?.accessibilityRole === "button").props.onPress();
+  // 过去之前可能先问一句（正在重新认人）；选了「留下」就还在这一页，照常跟着视频走。
+  refuse = true;
+  watch();
+  transport().props.onPlayheadFormation("auto-form-3");
+  assert.equal(now(), "auto-form-3", "stayed: the title and 正确 must not stick to the formation left behind");
+  transport().props.onPlayheadFormation(left);
+  assert.equal(now(), left);
+  refuse = false; opened.length = 0;
+  watch();
   assert.deepEqual(opened, ["sync"]);
   // 在那一页把视频播到了第三个队形：这边盖在底下，不跟着换。
   h.editor.currentTime = 24;

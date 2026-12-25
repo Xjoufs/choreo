@@ -242,6 +242,16 @@ function withPlacedDancers(formation: Formation, dancers: FormationDancer[]): Fo
   return reviewReasons === placed.reviewReasons ? placed : { ...placed, reviewReasons };
 }
 
+/**
+ * 这两个编号现在认的视频里的人是对调过的（「从此起对调编号」带到了后面的队形），再换一次站位就正好各归各位：
+ * 这时视频里谁是几号要跟着换回来，不然位置对了，视频上的号还反着。
+ */
+function tracksCrossed(dancers: FormationDancer[], a: number, b: number): boolean {
+  const trackOf = (id: number) => dancers.find((dancer) => dancer.id === id)?.trackId;
+  const own = (id: number, track: string | undefined) => Number(track === `dancer-${id}`);
+  return own(a, trackOf(b)) + own(b, trackOf(a)) > own(a, trackOf(a)) + own(b, trackOf(b));
+}
+
 export function choreographyReducer(
   state: ChoreographyState,
   action: ChoreographyAction,
@@ -452,7 +462,8 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
           : formation.videoTime >= time - 0.02;
         if (!inScope) return formation;
         // 只换位置时，视频里的人对应哪个编号不变（trackId 留在编号上），不然「跟视频看」和检查编号页的画面上，这两个人的号在这个队形里会贴反。
-        const swapped = swapDancerPlacement(formation.dancers, a, b, formationId !== undefined);
+        // 例外：之前的「从此起对调」已经把这两个人的号换反了，这一下是把这个队形换回来，号也一起回来。
+        const swapped = swapDancerPlacement(formation.dancers, a, b, formationId !== undefined && !tracksCrossed(formation.dancers, a, b));
         if (swapped === formation.dancers) return formation;
         changed = true;
         // 待确认原因里的编号跟着对调（审查 C-09）。

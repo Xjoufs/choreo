@@ -109,7 +109,7 @@ test("1.12 pressing the start button with the floor half marked says the corners
   for (const x of [0.1, 0.5, 0.9]) page.video().props.onCalibrationPoint(corner(x, 0.3));
   page.video().props.onStartAnalysis(); await settle();
   assert.equal(page.h.alerts.at(-1)?.[0], "地面还没标完");
-  assert.match(page.h.alerts.at(-1)[1], /4 个角标了 3 个.*这次识别不用地面/);
+  assert.match(page.h.alerts.at(-1)[1], /4 个角标了 3 个.*点过的这几个不算/);
   await page.answer("接着标");
   assert.equal(page.video().props.calibrationPoints.length, 3);
   assert.equal(page.h.state.activeAnalysisRequestId, null);

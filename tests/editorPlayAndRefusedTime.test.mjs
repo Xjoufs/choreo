@@ -33,7 +33,7 @@ test("a refused time followed by a tap on another formation: the page says what 
   const h = three();
   typeRange(h, "4", "20");
   byLabel(h, END).props.onSubmitEditing(); h.render();
-  assert.match(alertsShown(h).join(), /和“Manual”（0:00–0:08）撞上了/);
+  assert.match(alertsShown(h).join(), /和“Manual”（0:00–0:08）撞上了。它前面没空了：排到它后面，或先把它往后挪。/, "it starts at 0:00: nothing fits before it");
   // 真机上点别处不一定让输入框先失焦：光标还在框里。
   press(h, "切换到队形 1：Manual"); h.render();
   assert.match(alertsShown(h).join(), /^开场 的时间没改成 4–20：这段时间和“Manual”（0:00–0:08）撞上了/, "used to disappear without a word");
@@ -41,6 +41,21 @@ test("a refused time followed by a tap on another formation: the page says what 
   assert.deepEqual([second.startTime, second.endTime], [10, 11]);
   press(h, "切换到队形 3：队形 3"); h.render();
   assert.deepEqual(alertsShown(h), [], "said once");
+});
+
+test("a hand-made formation whose end is only estimated blocks nothing but its own start, and the page says so", () => {
+  const h = harness();
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "开场", 10) });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f3", "队形 3", 20) });
+  h.render(); press(h, "切换到队形 3：队形 3"); h.render();
+  typeRange(h, "9", "12"); press(h, "确定队形时间");
+  assert.match(alertsShown(h).join(), /这段时间盖住了“开场”开始的那一刻（0:10）。换一段空着的时间，排在它前面或后面都行。/);
+  typeRange(h, "0", "4"); press(h, "确定队形时间");
+  assert.match(alertsShown(h).join(), /盖住了“Manual”开始的那一刻（0:00）。它前面没空了：排到它后面，或先把它往后挪。/);
+  typeRange(h, "10.5", "12"); press(h, "确定队形时间");
+  assert.deepEqual(alertsShown(h), [], "inside the time it was shown to take: it gives way, as the sentence said");
+  const third = h.state.choreography.formations.find((item) => item.formationId === "f3");
+  assert.deepEqual([third.startTime, third.endTime], [10.5, 12]);
 });
 
 test("a good time followed at once by a tap on another formation is kept", () => {

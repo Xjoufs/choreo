@@ -76,7 +76,7 @@
 - **项目内容**在 `ChoreographyContext` 的 reducer 里，每次变动后自动存到本机（`projectStorage.saveProject`）。`.dance` 只是分享用的副本；视频不进 `.dance`，只存引用，换设备要重新关联。
 - **播放位置**在 `EditorContext`，不存盘。
 - **分析结果有两份**：`analysisPreview`（还在复核）和 `autoAnalysis`（已应用）；`reviewSource` 说明复核页看的是哪一份。
-- **撤销 / 重做**是 `formationEditHistoryPast / Future` 两个快照栈。编辑页做完一步后停在哪个队形、哪些队形没了或回来了（要在横幅里说出名字），由 `src/state/formationEditHistory.ts` 的 `formationHistoryStep` 定：撤销回到做那一步时所在的队形，重做不看快照里记的选中。
+- **撤销 / 重做**是 `formationEditHistoryPast / Future` 两个快照栈。编辑页做完一步后停在哪个队形、哪些队形没了或回来了（要在横幅里说出名字），由 `src/state/formationEditHistory.ts` 的 `formationHistoryStep` 定：撤销回到做那一步时所在的队形，重做不看快照里记的选中。改队形页只撤销、只重做在这一页里做过的：进页面时记下两个栈的深度，别的页面留下的不动（从检查页「加队形」进来的，加的那一步算这一页的）。
 - 「怎么看」的偏好只存在本机，不进项目内容：界面语言整机一份，镜像和时间线开关按项目记。
 
 ## 读代码时容易被绊住的地方

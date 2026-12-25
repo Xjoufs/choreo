@@ -99,6 +99,10 @@ test("「交换位置」以后，视频里谁是几号不变；「从此起对�
     choreographyReducer(state, { type: "SWAP_DANCERS_FROM", payload }).choreography.formations[0].dancers.map((d) => [d.id, d.x, d.trackId]);
   assert.deepEqual(tracks({ time: 0, a: 1, b: 2, formationId: "a" }), [[1, 64, "dancer-1"], [2, 36, "dancer-2"]]);
   assert.deepEqual(tracks({ time: 0, a: 1, b: 2 }), [[1, 64, "dancer-2"], [2, 36, "dancer-1"]]);
+  // 「从此起」带反了后面这个队形，再用「交换位置」单把它换回来：位置和号都回到原样。
+  const crossed = choreographyReducer(state, { type: "SWAP_DANCERS_FROM", payload: { time: 0, a: 1, b: 2 } });
+  const back = choreographyReducer(crossed, { type: "SWAP_DANCERS_FROM", payload: { time: 0, a: 1, b: 2, formationId: "a" } });
+  assert.deepEqual(back.choreography.formations[0].dancers.map((d) => [d.id, d.x, d.trackId]), [[1, 36, "dancer-1"], [2, 64, "dancer-2"]]);
 });
 
 test("改到能认出标准队形后「形状待确认」原因去掉；导入文件里人数离谱的模板编号不认", () => {

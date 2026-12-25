@@ -131,6 +131,7 @@ test("对调先显示正在重算再动手，期间再点什么都不理，算�
   assert.equal(api().swapDancersFrom(3, 1, 2, 5), true);
   assert.equal(api().repairing, true, "busy from the tap itself");
   assert.match(api().busyText, /对调/);
+  assert.equal(api().rerecognising, false, "a swap is always written back: leaving loses nothing");
   assert.equal(h.state, before, "nothing is computed before the busy state is on screen");
   assert.equal(api().swapDancersFrom(9, 1, 2), false);
   assert.equal(api().canUndoSwap, false);
@@ -189,6 +190,7 @@ test("补点名从点下去就显示在忙；准备画面时再点一次不说�
   const first = api().addNamingAt(10);
   assert.equal(api().repairing, true, "busy from the tap itself");
   assert.match(api().busyText, /准备/);
+  assert.equal(api().rerecognising, false, "nobody has been tapped yet");
   const second = await api().addNamingAt(10);
   assert.deepEqual(second, { kind: "busy" });
   assert.equal(describeAddNaming(10, second), null);
@@ -196,6 +198,10 @@ test("补点名从点下去就显示在忙；准备画面时再点一次不说�
   assert.equal(api().busyText, null, "waiting for the user is not busy");
   nameEveryone(api);
   assert.match(api().busyText, /重新认人/);
+  assert.equal(api().rerecognising, true, "leaving now drops what was just tapped");
+  const sent = h.actions.length;
+  await until(() => h.actions.length > sent, "the result to be written back");
+  assert.equal(api().rerecognising, false, "written back: a tap still waiting in line is not asked about");
   assert.equal((await first).kind, "done");
   assert.equal(api().repairing, false);
   assert.equal(h.state.autoAnalysis.identity.clicks.length, 2);

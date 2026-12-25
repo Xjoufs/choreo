@@ -68,8 +68,11 @@ export interface ReviewStepProps {
   onUndoSwap?: () => boolean;
   canUndoSwap?: boolean;
   /** 打开同步播放 / 队形一览。 */
-  /** play：到了那一页就开始播放队形（只给没有视频的作品用）。 */
-  onOpenSync?: (tab: "sync" | "overview", options?: { play?: boolean }) => void;
+  /**
+   * play：到了那一页就开始播放队形（只给没有视频的作品用）。
+   * beforeOpen：真的要过去时先做的事（记下回来停在哪、把视频拨到要看的那一刻）。过去之前可能先问一句，人选了留下就什么都不能动。
+   */
+  onOpenSync?: (tab: "sync" | "overview", options?: { play?: boolean; beforeOpen?: () => void }) => void;
   /** 编辑选中的队形（预览状态下由上层决定要不要先问一句）。 */
   onEditFormation?: (formationId: string) => void;
   /** 这个队形不对：由上层给出「去改 / 删掉」的选择。 */
@@ -293,7 +296,7 @@ export default function ReviewStep({
   /** 视频播到待确认队形的末尾自己停下了：哪个队形、停在哪一刻。 */
   const [heldAtEnd, setHeldAtEnd] = useState<{ formationId: string; time: number } | null>(null);
   /** 这一趟点了几次确认：对照条上「已撤销上一次修改。」那类话，确认过一次或换了队形就收起来。 */
-  const confirmCount = useRef(0);
+  const handledCount = useRef(0);
   const sawPending = useRef(false);
   const [detailsExpanded, setDetailsExpanded] = useState(false);
   // 「几号是谁」里选中的编号：视频上的编号牌和队形图里的圆点跟着标出来。
@@ -393,16 +396,17 @@ export default function ReviewStep({
   const sequenceRef = useRef(sequence);
   sequenceRef.current = sequence;
   const openSync = (tab: "sync" | "overview") => {
-    if (!onOpenSync) return;
-    returnToItemId.current = selectedItem && selectedFormation && isPending(selectedFormation) ? selectedItem.id : null;
-    onOpenSync(tab);
+    const stayingOn = selectedItem && selectedFormation && isPending(selectedFormation) ? selectedItem.id : null;
+    onOpenSync?.(tab, { beforeOpen: () => { returnToItemId.current = stayingOn; } });
   };
   const watchInboundTransition = () => {
     if (!inboundTransition || !onOpenSync) return;
     // 从这段过渡开始的那一刻看起；回来时还停在这张卡上，看完点「过渡正确」。
-    returnToItemId.current = selectedItem?.id ?? null;
-    editorDispatch({ type: "SET_CURRENT_TIME", payload: inboundTransition.startTime });
-    onOpenSync("sync");
+    const { startTime } = inboundTransition;
+    onOpenSync("sync", { beforeOpen: () => {
+      returnToItemId.current = selectedItem?.id ?? null;
+      editorDispatch({ type: "SET_CURRENT_TIME", payload: startTime });
+    } });
   };
   const pendingInbound = useMemo(() => new Set(
     transitions.filter((transition) => transition.needsReview).map((transition) => transition.toFormationId),
@@ -572,6 +576,8 @@ export default function ReviewStep({
     if (repairing) return;
     editorDispatch({ type: "SET_PLAYING", payload: false });
     editorDispatch({ type: "SET_CURRENT_TIME", payload: formation.videoTime });
+    // 改错条上还留着的「已对调……撤销」收起来：补完以后，那个「撤销」撤的就是这次补点名了。
+    handledCount.current += 1;
     say(tx("把这一刻台上的人都点一遍，前后的\"?\"会一起补上。"));
     const text = describeAddNaming(formation.videoTime, await onAddNamingAt(formation.videoTime), maxNamings);
     if (text) say(text); else setUnknownNote(null);
@@ -597,7 +603,7 @@ export default function ReviewStep({
       steps += 1;
     }
     setHeldAtEnd(null);
-    confirmCount.current += 1;
+    handledCount.current += 1;
     // 少点一下：确认完直接去下一个待确认的队形。
     const next = nextPendingItem();
     setJustConfirmed({
@@ -617,9 +623,8 @@ export default function ReviewStep({
   /** 都确认好了：去编排谱从头跟视频看一遍。上面的「跟视频看」小按钮仍然从视频此刻看。 */
   const watchFromStart = () => {
     if (!onOpenSync || Date.now() < confirmLockUntil.current) return;
-    editorDispatch({ type: "SET_CURRENT_TIME", payload: 0 });
     // 手工作品的按钮写的是「播放队形」：到了那一页就播，不用在那边再点一次同名的按钮（盲审第五轮 2.3）。
-    onOpenSync("sync", isManualProject(state) ? { play: true } : undefined);
+    onOpenSync("sync", { play: isManualProject(state), beforeOpen: () => editorDispatch({ type: "SET_CURRENT_TIME", payload: 0 }) });
   };
 
   // 这句话不计时消失（不用赶着看），留到用户做下一件事：再改了别的、或者自己换到别的队形，就不再提。
@@ -639,11 +644,6 @@ export default function ReviewStep({
     confirmLockUntil.current = 0;
     setJustConfirmed(null);
   };
-
-  // 重算完，底部那一条从「正在算」换回「正确」一排：同样先不接。
-  const wasBusy = useRef(false);
-  if (wasBusy.current && !busyText) dockLockUntil.current = Date.now() + CONFIRM_SETTLE_MS;
-  wasBusy.current = Boolean(busyText);
 
   const stepFormation = (direction: -1 | 1) => {
     const target = sequence[Math.max(0, selectedIndex) + direction];
@@ -676,6 +676,10 @@ export default function ReviewStep({
   const showCorrection = Boolean(identityAnalysis && hasPlayableVideo);
   /** 队形图和编号小图左右并排。 */
   const besideStage = phone && showCorrection;
+  // 手机上重算完，底部那一条从「正在算」换回「正确」一排：同样先不接。平板上那一排一直没换过，照常接。
+  const dockWasBusy = useRef(false);
+  if (dockWasBusy.current && !busyText) dockLockUntil.current = Date.now() + CONFIRM_SETTLE_MS;
+  dockWasBusy.current = besideStage && Boolean(busyText);
   // 边长先看宽度（并排时扣掉小图那一栏），再看高度：视频、播放条、标题行、两行说明和底部操作之外还剩多少。
   // 放得下就整个露出来；实在放不下（SE）给最小边长，往上滑一点能看全。
   const phoneStageSide = Math.round(Math.max(PHONE_STAGE_MIN, Math.min(PHONE_STAGE_MAX,
@@ -896,7 +900,7 @@ export default function ReviewStep({
       canUndo={canUndoSwap}
       reference={reference}
       lockedReason={correctableRun && onSwapDancers ? undefined : tx("现在不能对调编号。")}
-      resetKey={`${state.reviewSource}:${selectedItemId ?? ""}:${confirmCount.current}`}
+      resetKey={`${state.reviewSource}:${selectedItemId ?? ""}:${handledCount.current}`}
       onSwapInFormation={selectedFormation && onSwapDancersInFormation
         ? (a, b) => onSwapDancersInFormation(selectedFormation.formationId, a, b) : undefined}
       presentHere={selectedFormation?.dancers.filter((dancer) => !dancer.unidentified).map((dancer) => dancer.id)}

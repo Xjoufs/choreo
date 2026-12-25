@@ -401,15 +401,46 @@ test("补点名：一个人都没点就离开不问；点过的说清原来的�
   void labelled(marked.look(), "返回首页").props.onPress(); await settle();
   assert.deepEqual(marked.questions()[0].slice(0, 2), ["现在离开？", "这次补点的不会保留，原来的编号和队形不受影响。"]);
 
-  const working = recognised({ repairing: true, busyText: "正在按补点重新认人…", hasDetectionCache: true });
+  // 标一次镜子线会清空撤销的那几步，点过的人还在；只动了镜子线也算动过。
+  for (const kept of [{ points: [{ x: 0.5, y: 0.5 }] }, { repairMirror: { side: "left", x: 0.2 } }]) {
+    const mirrored = recognised({ ...repair, anchorNaming: { ...repair.anchorNaming, ...kept }, namingHistoryLength: 0 });
+    void labelled(mirrored.look(), "返回首页").props.onPress(); await settle();
+    assert.equal(mirrored.questions().length, 1, `${Object.keys(kept)}: leaving loses it`);
+  }
+
+  const working = recognised({ repairing: true, rerecognising: true, busyText: "正在按补点重新认人…", hasDetectionCache: true });
   void labelled(working.look(), "返回首页").props.onPress(); await settle();
-  assert.match(working.questions()[0][1], /正在重新认人，还没算完。现在离开，这一次不算进去/);
+  // 框开着时可能正好算完，结果已经写进去了：话要写成算完前后都对的。
+  assert.match(working.questions()[0][1], /没算完就离开，这一次不算进去/);
   await working.answer(working.questions()[0], "留下");
-  find(working.look(), (node) => node.type === "ReviewStep").props.onOpenSync("sync"); await settle();
+  let moved = 0;
+  const watch = (page) => find(page.look(), (node) => node.type === "ReviewStep").props.onOpenSync("sync", { beforeOpen: () => { moved += 1; } });
+  watch(working); await settle();
   assert.equal(working.questions().length, 2, "opening the watch page drops it just the same");
-  assert.deepEqual(working.h.routes, []);
+  assert.deepEqual([working.h.routes, moved], [[], 0], "nothing is touched while the question is open");
   await working.answer(working.questions()[1], "离开");
   assert.deepEqual(working.h.routes, [{ pathname: "/formation-sync", params: { tab: "sync" } }]);
+  assert.equal(moved, 1);
+
+  // 对调正在算、补点名的画面还在准备：离开什么都不丢，不问（以前在忙就问，还说「这一次不算进去」，对调其实已经算进去了）。
+  const swapping = recognised({ repairing: true, rerecognising: false, busyText: "正在按对调重算队形…", hasDetectionCache: true });
+  watch(swapping); await settle();
+  assert.deepEqual(swapping.questions(), []);
+  assert.equal(swapping.h.routes.length, 1);
+});
+
+test("地面标了两个角就回到检查编号页：去「跟视频看」不问，角还在", async () => {
+  const page = recognised({ hasDetectionCache: true });
+  const step = (type) => find(page.look(), (node) => node.type === type);
+  step("ReviewStep").props.onPrepareVideo();
+  step("VideoStep").props.onToggleCalibration();
+  for (const point of [{ x: 100, y: 100 }, { x: 700, y: 100 }]) step("VideoStep").props.onCalibrationPoint(point);
+  step("VideoStep").props.onReviewFormations();
+  step("ReviewStep").props.onOpenSync("overview", {}); await settle();
+  assert.deepEqual(page.questions(), []);
+  assert.equal(page.h.routes.length, 1);
+  step("ReviewStep").props.onPrepareVideo();
+  assert.equal(step("VideoStep").props.calibrationPoints.length, 2);
 });
 
 test("预览里点「去改这个队形」：换下来的留着，能换回来，不说找不回来", () => {
@@ -422,9 +453,22 @@ test("预览里点「去改这个队形」：换下来的留着，能换回来�
   assert.doesNotMatch(message, /找不回来/);
 });
 
-test("「···」里打开别的 .dance：正在识别时先问，选「继续识别」就不打开", async () => {
+test("预览里点「编辑」，问的框开着时结果又算过一遍：不拿旧的那份去换，也不打开现在作品里同号的队形", () => {
+  const preview = { ...RESULT, applicationStatus: "preview", formations: [made("a", 3)] };
+  const page = recognised({}, { analysisPreview: preview, reviewSource: "preview" });
+  find(page.look(), (node) => node.type === "ReviewStep").props.onEditFormation("a");
+  const question = page.h.alerts.at(-1);
+  page.h.dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: { ...preview, formations: [made("a", 4)] } });
+  page.look();
+  question[2].find((button) => button.text === "换成新的并编辑").onPress();
+  assert.equal(page.h.alerts.at(-1)[0], "队形刚更新过");
+  assert.deepEqual(page.h.routes, []);
+  assert.equal(page.h.state.choreography.formations.length, 2);
+});
+
+test("「···」里打开别的 .dance：正在识别时先问，选「继续识别」就不打开；答应了就先停下识别，再选文件", async () => {
   const imported = [];
-  const page = recognised({ status: "running", stage: "detecting", hasDetectionCache: false }, { activeAnalysisRequestId: "run-1" },
+  const page = recognised({ status: "running", stage: "detecting", hasDetectionCache: false, cancel: () => imported.push("cancel") }, { activeAnalysisRequestId: "run-1" },
     { importProject: async () => { imported.push(1); return true; } });
   const open = () => find(page.look(), (node) => node.type === "ProjectOverflowMenu").props.actions.importProject();
   const refused = open(); await settle();
@@ -434,5 +478,5 @@ test("「···」里打开别的 .dance：正在识别时先问，选「继续�
   const agreed = open(); await settle();
   await page.answer(page.questions()[1], page.questions()[1][2].find((button) => button.text !== "继续识别").text);
   assert.equal(await agreed, true);
-  assert.deepEqual(imported, [1]);
+  assert.deepEqual(imported, ["cancel", 1], "still running, it would finish behind the file picker and the chosen file would be dropped");
 });

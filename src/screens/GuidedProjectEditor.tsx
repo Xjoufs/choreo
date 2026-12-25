@@ -120,11 +120,16 @@ export default function GuidedProjectEditor() {
   const scanSurvives = analysis.hasDetectionCache && scanKeptOnceDone;
   // 停在「几位舞者？」：没有东西在跑，也没有点过编号。找人的结果留得住（或者还没开始找）时离开什么都不丢，不用问。
   const waitingForPeople = Boolean(analysis.peopleRequest);
+  // 点过没有，除了看能不能撤销，还要看画面上有没有点：标一次镜子线会清空撤销的那几步，点过的人都还在。自动编好的不算点过。
+  const naming = analysis.anchorNaming;
+  const nobodyMarked = analysis.namingHistoryLength === 0 &&
+    (naming?.autoNumbered === true || !naming?.points.some((point) => point !== undefined));
   // 停在点名页、这一次还什么都没点：前面点完的都存好了，走了什么都不丢，也不用问。
-  const nothingMarkedYet = Boolean(analysis.anchorNaming) && !analysis.anchorNaming?.repair &&
-    analysis.namingHistoryLength === 0 && analysis.savedNamings >= analysis.namingIndex - 1;
-  // 「此处补点名」打开了、还一个人都没点：原来的编号和点名都在，离开什么都不丢。
-  const repairUntouched = Boolean(analysis.anchorNaming?.repair) && analysis.namingHistoryLength === 0;
+  const nothingMarkedYet = Boolean(naming) && !naming?.repair && nobodyMarked && analysis.savedNamings >= analysis.namingIndex - 1;
+  // 「此处补点名」打开了、一个人都没点、镜子线也没动：原来的编号和点名都在，离开什么都不丢。
+  const repairedRun = choreo.reviewSource === "preview" ? choreo.analysisPreview : choreo.autoAnalysis;
+  const repairUntouched = naming?.repair === true && nobodyMarked &&
+    (naming.repairMirror ?? null) === (repairedRun?.identity?.mirrorExclusion ?? null);
   const leavingLoses = analysisBusy && !repairUntouched && !(nothingMarkedYet && scanSurvives) &&
     !(waitingForPeople && (scanSurvives || !analysis.hasDetectionCache));
   /** 还在逐帧找人。问的框开着时它可能正好找完，系统框里的字改不了：这一句要写成找完前后都对的（盲审第八轮 1.9）。 */
@@ -150,16 +155,17 @@ export default function GuidedProjectEditor() {
   /** 地面标到一半：4 个角都点完才存进作品，离开这一页点过的就没了，也先问一句（盲审第八轮 1.12）。一个都没点就不问。 */
   const cornersMarked = calibrationMode ? calibrationPoints.length : 0;
   const floorMarked = choreo.calibration?.calibrated === true;
+  // 补点名点完了，正在按它重新认人（几秒）：这一页一被盖住就不算了。问的框开着时它可能正好算完，这一句要写成算完前后都对的。
+  const rerecognisingQuestion = {
+    message: tx("正在重新认人，几秒就好。没算完就离开，这一次不算进去，原来的编号和队形不变。"),
+    kind: "partial" as const,
+  };
   /** 离开会丢东西时要问的那一句；什么都不丢是 null。左上角返回和右滑返回用同一份。 */
   const leaving = leavingLoses ? {
     message: leaveBusyMessage,
     kind: analysis.anchorNaming?.repair ? "partial" as const
       : analysis.savedNamings > 0 || (searching && scanKeptOnceDone) ? "resumable" as const : "abandon" as const,
-  } : analysis.repairing ? {
-    // 补点名点完了，正在按它重新认人（几秒）：这一页一被盖住就不算了。
-    message: tx("正在重新认人，还没算完。现在离开，这一次不算进去，原来的编号和队形不变。"),
-    kind: "partial" as const,
-  } : cornersMarked > 0 ? {
+  } : analysis.rerecognising ? rerecognisingQuestion : cornersMarked > 0 ? {
     // 重标：以前标好的地面在点满 4 个之前一直有效。
     message: floorMarked ? tx("重标的 4 个角点了 {0} 个，标满才会换掉原来的。现在离开，还用以前标好的地面。", cornersMarked)
       : hasProjectContent(choreo) ? tx("地面的 4 个角标了 {0} 个，标满才会存下来。现在离开，下次要重新标。", cornersMarked)
@@ -194,14 +200,18 @@ export default function GuidedProjectEditor() {
   // 点名页改人数：卡片开着时为 true；提交失败的原因显示在卡片里。
   const [changingPeople, setChangingPeople] = useState(false);
   const [changePeopleError, setChangePeopleError] = useState<string | null>(null);
-  /** 会丢东西的时候先问同一句再去做；什么都不丢就直接做。 */
+  /** 从检查编号页去别的页：只有正在重新认人的那一次会因为这一页被盖住而作废，先问。标到一半的地面还在这一页上，不问。 */
   const askThen = (go: () => void) => {
-    if (!leaving) { go(); return; }
-    void askAbandon(leaving.message, leaveQuestion(leaving.kind)).then((left) => { if (left) go(); });
+    if (!latestAnalysis.current.rerecognising) { go(); return; }
+    void askAbandon(rerecognisingQuestion.message, leaveQuestion(rerecognisingQuestion.kind)).then((left) => { if (left) go(); });
   };
   // 「···」里打开别的 .dance：眼前的识别、点到一半的编号同样会没，先问（从外面打开文件时根布局也问）。
   const menuActions = { ...projectActions, importProject: async () => {
-    if (leaving && !(await askAbandon(leaving.message, leaveQuestion(leaving.kind)))) return false;
+    if (leaving) {
+      if (!(await askAbandon(leaving.message, leaveQuestion(leaving.kind)))) return false;
+      // 答应了不要：先停下来。不然它在人选文件的时候算完，作品变了，选好的文件会被一声不响地丢掉。
+      if (latestAnalysis.current.rerecognising || latestChoreo.current.activeAnalysisRequestId !== null || latestAnalysis.current.anchorNaming) latestAnalysis.current.cancel();
+    }
     return projectActions.importProject();
   } };
   /** 地面标到一半就点「开始识别」：点过的角这次用不上，先说一声（盲审第八轮 1.12 的另一半）。 */
@@ -210,7 +220,7 @@ export default function GuidedProjectEditor() {
     void confirmAsync({
       title: tx("地面还没标完"),
       message: floorMarked ? tx("重标的 4 个角点了 {0} 个，标满才会换掉原来的。现在开始，还用以前标好的地面。", cornersMarked)
-        : tx("4 个角标了 {0} 个，标满才算数。现在开始，这次识别不用地面。", cornersMarked),
+        : tx("4 个角标了 {0} 个，标满才算数。现在开始，点过的这几个不算。", cornersMarked),
       cancelText: tx("接着标"),
       confirmText: tx("直接开始"),
     }).then((proceed) => { if (proceed) go(); });
@@ -469,6 +479,11 @@ export default function GuidedProjectEditor() {
       return;
     }
     const adopt = () => {
+      // 问的框开着时这份结果可能刚算出新的一版（补点名、对调）：换上的得是人看着的那一份。
+      if (latestChoreo.current.analysisPreview !== preview) {
+        Alert.alert(tx("队形刚更新过"), tx("新识别的队形刚重新算过一遍。看一眼，再点一次「编辑」。"));
+        return;
+      }
       choreoDispatch({
         type: "APPLY_AUTO_FORMATION_ANALYSIS",
         payload: preview,
@@ -531,7 +546,7 @@ export default function GuidedProjectEditor() {
         : tx("可以打开编辑把它改对，也可以直接删掉这个队形。"),
       [
         { text: tx("取消"), style: "cancel" },
-        { text: tx("去改这个队形"), onPress: () => editFormation(formationId) },
+        { text: tx("去改这个队形"), onPress: () => askThen(() => reviewPage.current.editFormation(formationId)) },
         ...(onlyOne ? [] : [{ text: tx("删掉这个队形"), style: "destructive" as const, onPress: remove }]),
       ],
     );
@@ -660,6 +675,10 @@ export default function GuidedProjectEditor() {
     select?.(plan.formation.formationId);
     openFormation(plan.formation.formationId);
   };
+
+  // 问完再去的那几件事，照回答那一刻的作品做，不照点下去那一刻的：中间可能刚好重新认完人。
+  const reviewPage = useRef({ editFormation, openFormation, createManualFormation });
+  reviewPage.current = { editFormation, openFormation, createManualFormation };
 
   const relinkVideo = async () => {
     const request = ++pickRequest.current;
@@ -888,13 +907,14 @@ export default function GuidedProjectEditor() {
           canUndoSwap={analysis.canUndoSwap}
           // 正在按补点重新认人时去别的页，这一次就不算了：和左上角返回一样先问。
           onOpenSync={(tab, options) => askThen(() => {
+            options?.beforeOpen?.();
             editorDispatch({ type: "SET_PLAYING", payload: false });
             router.push({ pathname: "/formation-sync", params: options?.play ? { tab, play: "1" } : { tab } });
           })}
-          onEditFormation={(formationId) => askThen(() => editFormation(formationId))}
+          onEditFormation={(formationId) => askThen(() => reviewPage.current.editFormation(formationId))}
           onRejectFormation={rejectFormation}
-          onOpenFormation={(formationId) => askThen(() => openFormation(formationId))}
-          onCreateFormation={(select, shown) => askThen(() => createManualFormation(select, shown))}
+          onOpenFormation={(formationId) => askThen(() => reviewPage.current.openFormation(formationId))}
+          onCreateFormation={(select, shown) => askThen(() => reviewPage.current.createManualFormation(select, shown))}
           onSnapshotFormation={snapshotFormation}
           onConfirmFormationReview={(formationId) => {
             choreoDispatch({

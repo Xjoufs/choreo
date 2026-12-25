@@ -343,11 +343,12 @@ export default function IdentityCorrectionBar({
               <Text style={styles.undoText}>{tx("后面也错？一直改到结尾")}</Text>
             </Pressable>
           ) : null}
-          {canUndo && onUndo && (!said || saidChanged || message?.undone) ? (
+          {canUndo && onUndo ? (
             <Pressable accessibilityRole="button" accessibilityLabel={tx("撤销上一次对调或补点名")}
               onPress={undo}
               hitSlop={{ top: 6, bottom: 6, left: 8, right: 8 }} style={styles.undo}>
-              <Text style={styles.undoText}>{tx("撤销")}</Text>
+              {/* 旁边那句说的是没改成的事：写明撤的是上一次改的，不然看着像撤这句话。 */}
+              <Text style={styles.undoText}>{said && !saidChanged && !message?.undone ? tx("撤销上一次修改") : tx("撤销")}</Text>
             </Pressable>
           ) : null}
         </View>

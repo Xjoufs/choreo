@@ -164,7 +164,7 @@ test("检查编号 tapped in the watch page, first visit: opens the formation at
 
 test("in the watch page: back returns to the formation that was waiting here, 检查编号 opens the one on screen there", () => {
   const visit = (time, asked) => {
-    const { h, render, selected } = page({ props: { onOpenSync() {} } });
+    const { h, render, selected } = page({ props: { onOpenSync(_tab, options) { options.beforeOpen(); } } });
     h.dispatch({ type: "APPLY_AUTO_FORMATION_ANALYSIS", payload: h.state.analysisPreview, replaceExisting: true });
     assert.equal(selected(), "new2");
     labelled(render(), "跟视频看").props.onPress();

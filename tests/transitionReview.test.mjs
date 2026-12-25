@@ -155,7 +155,7 @@ test('transition-only cards are counted from the start, say what is being asked,
   const h = harness(state);
   const component = h.load('src/components/workflow/ReviewStep.tsx').default;
   const opened = [];
-  const props = { pendingApplication: false, onOpenSync: tab => opened.push([tab, h.editor.currentTime]),
+  const props = { pendingApplication: false, onOpenSync: (tab, options) => { options.beforeOpen(); opened.push([tab, h.editor.currentTime]); },
     onConfirmFormationReview: formationId => h.dispatch({ type: 'CONFIRM_FORMATION_REVIEW', payload: formationId, target: { source: state.reviewSource } }),
     onConfirmTransitionReview: transitionId => h.dispatch({ type: 'CONFIRM_TRANSITION_REVIEW', payload: transitionId, target: { source: state.reviewSource } }) };
   const render = () => h.render(component, props);

@@ -284,6 +284,11 @@ export interface AutoFormationAnalysisController {
   repairing: boolean;
   /** repairing 时给用户看的一句话（在做哪件事），否则为 null。 */
   busyText: string | null;
+  /**
+   * 补点名点完了（或改了镜子线），正在按它重新认人：这一页一被盖住，这一次就不算了，所以离开前要问。
+   * 写回去的那一刻起是 false。对调、准备补点名的画面不算：对调一定写回去，准备画面时还什么都没点。
+   */
+  rerecognising: boolean;
   status: AutoAnalysisStatus;
   error: string | null;
   engineLabel: string;
@@ -1453,15 +1458,16 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   /** 正在改号（对调、补点名、改镜子线）：同一时间只做一件，再点一次不理（审查 41-8）。 */
   const correctingRef = useRef(false);
   /** 正在做的事，直接给用户看；空闲、或在等用户点名时为 null。 */
-  const [busyText, setBusyText] = useState<string | null>(null);
+  const [busy, setBusy] = useState<{ text: string; rerecognising?: boolean } | null>(null);
+  const busyText = busy?.text ?? null;
   const [lastSwap, setLastSwap] = useState<SwapSettled | null>(null);
   /** past：改完后作品编辑历史的长度；之后又有别的修改（确认、存此刻、编辑……）就不能再用这条撤销（审查 41-4）。 */
   const swapUndoRef = useRef<Array<{ source: "preview" | "current"; before: AutoFormationAnalysisRun; after: AutoFormationAnalysisRun; past?: number }>>([]);
   const [swapUndoCount, setSwapUndoCount] = useState(0);
   /** 拿着锁做一件改号的事。text 从点下去就显示，动手之前停一下让它画出来。 */
-  async function correcting<T>(text: string, work: () => Promise<T>): Promise<T> {
+  async function correcting<T>(text: string, work: () => Promise<T>, rerecognising = false): Promise<T> {
     correctingRef.current = true;
-    setBusyText(text);
+    setBusy({ text, rerecognising });
     try {
       await pause(30);
       return await work();
@@ -1469,11 +1475,13 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       // 重算占住主线程时用户又点的几下还排着队：等它们送到、被锁挡下再放开，免得落在已经换了用途的按钮上。
       await pause(0);
       correctingRef.current = false;
-      setBusyText(null);
+      setBusy(null);
     }
   }
   /** 改号的结果写回那一份，并记一步撤销。 */
   const commitCorrection = (target: CorrectionTarget, outcome: IdentityCorrectionOutcome) => {
+    // 写回去了：这时离开什么都不丢，还排着队的那几下不用再问。
+    setBusy((now) => now?.rerecognising ? { text: now.text } : now);
     if (target.source === "preview") {
       const after = previewFromOutcome(outcome);
       dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: after });
@@ -1644,7 +1652,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       };
       namingRef.current = { state, history: [], explicit: false, resolve, isCurrent: stillHere };
       setAnchorNaming(state);
-      setBusyText(null);
+      setBusy(null);
     });
     updatePrompt.current = null;
     if (!answer || answer === "change" || !stillHere()) return { kind: "cancelled" };
@@ -1720,7 +1728,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       const target = correctionTargetOf(current);
       const clicks = target?.run.identity?.clicks;
       if (!target || !clicks?.length || correctingRef.current) return null;
-      const outcome = await correcting(tx("正在按镜子线重新认人…"), () => addNamingInner(clicks[0].pts, target, clicks, uri, line, true));
+      const outcome = await correcting(tx("正在按镜子线重新认人…"), () => addNamingInner(clicks[0].pts, target, clicks, uri, line, true), true);
       if (outcome.kind !== "done") return null;
       removedMarks = outcome.removedMarks ?? 0;
     }
@@ -1762,7 +1770,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       namingRef.current = null;
       setAnchorNaming(null);
       // 补点名：点名页一收起就接着重新认人，中间不留一帧看不出在忙的复核页。
-      if (naming.state.repair) setBusyText(tx("正在按补点重新认人…"));
+      if (naming.state.repair) setBusy({ text: tx("正在按补点重新认人…"), rerecognising: true });
       naming.resolve(naming.state.points.map((point) => point ?? null));
     }
   }, []);
@@ -1791,7 +1799,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   const mirrorTypicalCount = useMemo(()=> rawMirrorData && mirrorExclusion ? computeTypicalDetectedCount(filterMirrorDetections(rawMirrorData,mirrorExclusion)) : null,[rawMirrorData,mirrorExclusion]);
   runRef.current = runInternal;
   return { mirrorSuggestion, mirrorTypicalCount, mirrorExclusion, setMirrorExclusion, maxNamings:maxNamingsFor(roster), status, error, engineLabel, run, apply, replacedCount, bringBackReplaced, retry, cancel,
-    placeNaming, undoNaming, confirmNamings, finishNamingsEarly, addNamingAt, repairing: busyText !== null, busyText,
+    placeNaming, undoNaming, confirmNamings, finishNamingsEarly, addNamingAt, repairing: busy !== null, busyText, rerecognising: busy?.rerecognising === true,
     canAddNaming: (() => {
       const source = choreo.reviewSource === "preview" ? choreo.analysisPreview : choreo.autoAnalysis;
       const count = source?.identity?.clicks?.length ?? 0;
