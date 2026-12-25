@@ -387,7 +387,10 @@ export default function FormationEditorScreen() {
     const found = formationRangeProblem(timeline, currentFormation.formationId, start, end);
     if (!found) return null;
     if (found.kind === "too-short") return { field: "end", text: tx("结束（{0}）要比开始（{1}）晚。", clockLabel(end), clockLabel(start)) };
-    if (found.kind === "before-previous") return { field: "start", text: tx("最早只能从 {0} 开始：前一个队形站到那时。", clockLabel(found.limit)) };
+    // 前一个队形的结束只是推算的、会让开：拦住的是它的开始，照实说，不然和列表上写的结束时间对不上。
+    if (found.kind === "before-previous") return { field: "start", text: found.previousStart === undefined
+      ? tx("最早只能从 {0} 开始：前一个队形站到那时。", clockLabel(found.limit))
+      : tx("最早只能从 {0} 开始：前一个队形是 {1} 开始的。", clockLabel(found.limit), clockLabel(found.previousStart)) };
     if (found.kind === "after-next") return { field: "end", text: tx("最晚只能到 {0}：下一个队形从那时开始。", clockLabel(found.limit)) };
     return { field: "start", text: tx("没看懂这个时间。可以填 2:14（分:秒），也可以填 134.5（秒）。") };
   };

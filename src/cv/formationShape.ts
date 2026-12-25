@@ -750,7 +750,7 @@ export function regularizeFormation<T extends ShapePoint>(
 }
 
 const SHAPE_LABELS: Partial<Record<FormationShape, string>> = {
-  row: "一排", column: "一列", diagonal: "斜线", triangle: "三角形", v: "V 字形", "inverted-v": "倒 V 字形",
+  row: "一排", column: "一列", diagonal: "斜线", triangle: "三角形", v: "倒 V 字形", "inverted-v": "V 字形",
   grid: "方阵", diamond: "菱形", arc: "弧形", circle: "圆形", free: "自由队形",
 };
 const NAME_SHAPE_SEPARATOR = " · ";

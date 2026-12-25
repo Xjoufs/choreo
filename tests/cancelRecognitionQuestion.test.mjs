@@ -185,12 +185,12 @@ test("框里不写会过期的百分比", async (t) => {
 });
 
 /** 识别 hook 的替身：只记 cancel 被叫了几次。作品里记着正在跑的那次识别的请求号。 */
-function runningPage(stage) {
+function runningPage(stage, analysis = {}) {
   const calls = { cancel: 0 };
   const base = harness().state;
   const page = openProject({
     state: { ...base, videoStatus: "loaded", videoInfo: VIDEO, activeAnalysisRequestId: "run-1" },
-    analysis: { status: "running", stage, progress: null, cancel() { calls.cancel += 1; } },
+    analysis: { status: "running", stage, progress: null, cancel() { calls.cancel += 1; }, ...analysis },
   });
   return { ...page, calls };
 }
@@ -216,6 +216,21 @@ test("问的时候识别出了结果：回答「放弃识别」什么都不动�
   assert.equal(page.calls.cancel, 0, "the recognition it asked about is over: the late answer must not cancel anything");
   assert.equal(page.h.state, before, "nothing in the project changes");
   assert.equal(page.h.state.choreography.formations.length, 1, "the result is still there");
+});
+
+// 主人 2026-12-25（盲审第七轮 1.4）：点完的每一次都存着，问的时候就不能再说「不会保留」。
+test("点完过几次点名：取消识别、离开时都说会留着；复核页补的那一次没有存，照旧说不会", async () => {
+  const cancelling = runningPage("checking", { savedNamings: 2 });
+  labelled(cancelling.look(), "取消识别").props.onPress();
+  assert.equal(cancelling.questions()[0][1], "已经点完的 2 次点名会留着，回到视频页可以接着做。");
+
+  const leaving = runningPage("checking", { savedNamings: 2 });
+  void labelled(leaving.look(), "返回首页").props.onPress();
+  assert.equal(leaving.questions()[0][1], "现在离开会中止识别。已经点完的 2 次点名会留着，下次打开可以接着做。");
+
+  const none = runningPage("preparing");
+  void labelled(none.look(), "返回首页").props.onPress();
+  assert.match(none.questions()[0][1], /已经点好的编号不会保留/);
 });
 
 test("问的时候换成了另一次识别：过期的「放弃识别」不会取消新的这一次", async () => {

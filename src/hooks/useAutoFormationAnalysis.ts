@@ -47,6 +47,7 @@ import type {
   NativePoseEngine,
   NativePosePoint,
 } from "../types/nativePose";
+import type { UnfinishedNaming } from "../types/project";
 import type { VideoDetectionResult } from "../types/videoDetection";
 import type { AutoAnalysisStatus } from "../workflow/guidedProjectFlow";
 import { tx, txList, txMark } from "../i18n/tx";
@@ -203,6 +204,11 @@ export interface AnalysisRunOptions {
   colourCues?: boolean;
   /** 主模型的跟踪方式；不传时沿用上一次的选择（初始为 DEFAULT_TRACKING_MODE）。 */
   tracking?: TrackingMode;
+  /**
+   * 作品里有点到一半的点名（savedNamings > 0）时：接着点，还是丢掉从头点。不传就弹框问。
+   * 页面上已经有写明「接着点名」「重新点名」的按钮时直接传，不用再问一遍。
+   */
+  naming?: "resume" | "restart";
 }
 
 export interface AutoFormationAnalysisController {
@@ -234,6 +240,8 @@ export interface AutoFormationAnalysisController {
   hasDetectionCache: boolean;
   /** 作品记着「找完人了」，可是本机那份结果已经读不到（被系统清掉）：页面要说清为什么又得从头找。 */
   scanLost: boolean;
+  /** 作品里存着几次已经点完、还没出识别结果的点名；大于 0 就能接着点（run 的 naming 选项）。 */
+  savedNamings: number;
   /** 当前这一次点名的手动操作步数（用于判断第 1 次点名且没手动改过）。 */
   namingHistoryLength: number;
   /** 当前第几次点名（从 1 起；不在点名状态为 0）。 */
@@ -279,6 +287,10 @@ export interface AutoFormationAnalysisController {
   engineLabel: string;
   run: (videoInfo: VideoInfo, presetPeople?: number, options?: AnalysisRunOptions) => Promise<void>;
   apply: () => void;
+  /** 「换成新的」时换下来、还留着的那一份有几个队形；0 = 没有。 */
+  replacedCount: number;
+  /** 把现在的和换下来的那一份互换。 */
+  bringBackReplaced: () => void;
   retry: () => Promise<void>;
   cancel: () => void;
 }
@@ -562,11 +574,12 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     // 上一个项目做完的那次识别不算这个项目的（审查 41-1a 建议 8）。
     setCompletion(null);
     // 上次逐帧找完人、还没出结果就走了的作品（videoInfo.scanned）：把本机缓存里的那份读回来，
-    // 再点识别就直接填人数，不用再等一遍（主人 2026-12-25）。已经有识别结果的作品不读：
-    // 重新识别要重新找人，「此处补点名」用到时自己会读。缓存被系统清掉时读不到，照常重新找人。
+    // 再点识别就直接填人数或接着点名，不用再等一遍（主人 2026-12-25）。已经有识别结果的作品不读：
+    // 重新识别要重新找人，「此处补点名」用到时自己会读；重新识别点到一半的除外，那是要接着点的。
+    // 缓存被系统清掉时读不到，照常重新找人。
     const revision = choreo.sourceRevision;
-    const { videoInfo: video, autoAnalysis, analysisPreview } = latestState.current;
-    resumedScanRef.current = video?.scanned && !autoAnalysis && !analysisPreview
+    const { videoInfo: video, autoAnalysis, analysisPreview, unfinishedNaming } = latestState.current;
+    resumedScanRef.current = video?.scanned && (unfinishedNaming || (!autoAnalysis && !analysisPreview))
       ? loadStoredDetection(video).catch(() => null).then((detection) => {
         const now = latestState.current;
         if (now.sourceRevision !== revision || now.videoInfo?.uri !== video.uri || detectionCacheRef.current) return;
@@ -639,6 +652,8 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     tracking: TrackingMode,
     internal?: { skipShortVideoNotice?: boolean },
     askPeople?: (typical: number | null) => Promise<number | null>,
+    /** 接着点的那一份：里面的点名当作这次已经点完的，从下一次点起。 */
+    resume: UnfinishedNaming | null = null,
   ) => {
     let activeStage: AnalysisStage = "detecting";
     const enterStage = (next: AnalysisStage | null) => {
@@ -753,8 +768,10 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       let plannedCount = selectAnchorTimes(video, expectedPeopleCount).length === 0 ? 0
         : detection.durationSeconds < 20 ? 1
         : Math.min(initialAnchorCount(detection.durationSeconds), Math.floor(detection.durationSeconds / ANCHOR_CHOICE_MIN_GAP_S) + 1, maxNamings);
+      // 接着点：上次点完的都算数，还差几次点几次；上次已经点够的直接去推断。
+      if (resume && plannedCount > 0) plannedCount = resume.finished ? resume.clicks.length : Math.max(plannedCount, resume.clicks.length);
       // 用户选了「直接推断」或提前结束：不再建议补点。
-      let stopAsking = false;
+      let stopAsking = resume?.finished ?? false;
       let lastCoverage: number | null = null;
       if (plannedCount === 0 || pickNextAnchorTime(video, expectedPeopleCount, [], [], null) === null) {
         throw new Error(tx("没有找到能看清舞者的画面，无法点名。请换一段视频，或自己摆队形。"));
@@ -762,24 +779,50 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       const hints = deriveIdentityHints(expectedPeopleCount, identityPrecheck(video, expectedPeopleCount))
         .map((hint) => describePrecheckReason(hint));
 
+      // 一轮的点名时刻先一次挑好、画面一次取好，连续点完再统一推断；不够再补一轮（主人 2026-11-30 拍板）。
+      // 第一轮还没有认人结果：按画面里人挤在一起 / 互相挡住的地方挑（pickAnchorBatch）；
+      // 补的那轮有了推断结果：按交叉 / 缺号 / 猜号的可疑段挑。每个时刻用户都可以换掉。
+      const clicks: AnchorClicks[] = [...resume?.clicks ?? []];
+      const chosen: number[] = clicks.map((click) => click.pts);
+      const rejected: number[] = [...resume?.skipped ?? []];
+      const firstPoints: Array<NativePosePoint | null> = Array.from({ length: expectedPeopleCount }, () => null);
+      for (const click of clicks) for (const point of click.points) firstPoints[point.dancer - 1] ??= point;
+      let referenceTime: number | undefined;
+      let reference: AnchorNamingState["reference"] = null;
+      // 点名页的对照小图是第一次点名的那张：接着点时重新取一次画面，取不出来就只少这张图。
+      const firstNaming = clicks.find((click) => click.points.length > 0);
+      if (firstNaming) {
+        const at = anchorBoxesAt(video, firstNaming.pts);
+        let imageUri: string | null = null;
+        if (detectionModule && supportsVideoDetection(detectionModule)) {
+          try {
+            imageUri = normalizeVideoFrameImage(await detectionModule.extractVideoFrame!({
+              uri: videoInfo.uri, time: at?.pts ?? firstNaming.pts, maxDimension: 1280,
+            }), firstNaming.pts).uri;
+          } catch (caught) {
+            if (wentBackgroundRef.current || appStateRef.current === "background" || isInterruptionError(caught)) throw caught;
+          }
+          if (!isCurrent()) return;
+        }
+        referenceTime = firstNaming.pts;
+        reference = { imageUri, imageSize: detection.imageSize, boxes: normalizeBoxes(at?.boxes ?? [], detection.imageSize),
+          points: Array.from({ length: expectedPeopleCount }, (_, index) => firstNaming.points.find((point) => point.dancer === index + 1) ?? null) };
+      }
+      /** 点完一次就写进作品（主人 2026-12-25）：这时退出、被系统关掉，再打开都从下一次接着点。 */
+      const saveNaming = (line: MirrorExclusion | null = mirrorRef.current) => dispatch({ type: "SAVE_NAMING", payload: {
+        uri: videoInfo.uri,
+        naming: { expectedPeople: expectedPeopleCount, clicks: [...clicks], skipped: [...rejected], mirrorExclusion: line, finished: stopAsking },
+      } });
+
       enterStage(null);
       wentBackgroundRef.current = false;
       setLocalStatus("idle");
-      if (!internal?.skipShortVideoNotice && isShortVideo(detection.durationSeconds)) {
+      if (!internal?.skipShortVideoNotice && !resume && isShortVideo(detection.durationSeconds)) {
         const proceed = await askNotice({ kind: "short-video", durationSeconds: detection.durationSeconds });
         if (!isCurrent()) return;
         if (!proceed) { cancel(); return; }
       }
 
-      // 一轮的点名时刻先一次挑好、画面一次取好，连续点完再统一推断；不够再补一轮（主人 2026-11-30 拍板）。
-      // 第一轮还没有认人结果：按画面里人挤在一起 / 互相挡住的地方挑（pickAnchorBatch）；
-      // 补的那轮有了推断结果：按交叉 / 缺号 / 猜号的可疑段挑。每个时刻用户都可以换掉。
-      const clicks: AnchorClicks[] = [];
-      const chosen: number[] = [];
-      const rejected: number[] = [];
-      const firstPoints: Array<NativePosePoint | null> = Array.from({ length: expectedPeopleCount }, () => null);
-      let referenceTime: number | undefined;
-      let reference: AnchorNamingState["reference"] = null;
       let interimLabels: IdentityLabel[] | null = null;
       // 核对时那一遍推断的完整结果：之后没有再点名、镜子线也没动，最后就直接用它，不再等第二遍。
       let checked: { result: IdentityResult; video: typeof video; colourVideo: typeof colourVideo; namings: number } | null = null;
@@ -788,6 +831,8 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       let frameFailures = 0;
       type QueuedNaming = { choice: AnchorChoice; imageUri: string | null };
       let queue: QueuedNaming[] = [];
+      /** 上一次因为「N 号还没有点到过」请人再点时已经点完几次：再点一个也没点成（没有时刻可挑了）就不再问。 */
+      let askedForUnnamedAt = -1;
       /** 挑 need 个时刻并取好画面（取不出画面的时刻换掉，都不行再报错）。 */
       const planPicks = async (need: number): Promise<QueuedNaming[]> => {
         const out: QueuedNaming[] = [];
@@ -896,6 +941,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
                 points:Array.from({length:expectedPeopleCount}, (_,i)=>referenceClick.points.find(p=>p.dancer===i+1) ?? null)} : null;
             }
             queue = []; interimLabels = null; interimConflicts = []; lastCoverage = null;
+            if (clicks.length > 0) saveNaming(line);
             const nextFrame = anchorBoxesAt(video,time);
             boxes = normalizeBoxes(nextFrame?.boxes ?? [],detection.imageSize);
             removed += refreshPrompt(boxes,mirrorBoxes(rawDetection,nextFrame?.pts ?? time,line),detection,reference);
@@ -932,7 +978,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
             ));
             if (!isCurrent()) return;
             if (choice === "fewer") {
-              void runRef.current?.(videoInfo, fewer);
+              void runRef.current?.(videoInfo, fewer, { naming: "restart" });
               return;
             }
           }
@@ -951,6 +997,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
           plannedCount = chosen.length;
           stopAsking = true;
         }
+        saveNaming();
       }
       // 每轮点完先推断一遍：能确定每人编号的时间不够、还没到上限，就建议再补 2 次（设计稿 R-1；
       // 以前开了服装颜色就不提示，主人 2026-11-30 的视频因此只点了 3 次）。用户选「直接推断」或提前结束就不再问。
@@ -1003,9 +1050,27 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
             continue;
           }
           stopAsking = true;
+          saveNaming();
         }
       }
-      break;
+      // 有人一次都没点到就认不出他。以前到这里直接报错，前面点的全白费；还能点就再给一个时刻（任务池 analyse-1）。
+      const unnamed = firstPoints.flatMap((point, index) => point ? [] : [index + 1]);
+      if (unnamed.length === 0 || clicks.length === 0 || clicks.length >= maxNamings || clicks.length === askedForUnnamedAt) break;
+      askedForUnnamedAt = clicks.length;
+      const next = await new Promise<"more" | "people">((resolve) => Alert.alert(
+        tx("{0} 号还没有点到过", txList(unnamed)),
+        tx("每个人至少要点到一次才认得出来。再点一个时刻找找看；如果没有这么多人，就重新填人数。"),
+        [
+          { text: tx("重新填人数"), onPress: () => resolve("people") },
+          { text: tx("再点一个时刻"), onPress: () => resolve("more") },
+        ],
+      ));
+      if (!isCurrent()) return;
+      if (next === "people") {
+        void runRef.current?.(videoInfo, undefined, { naming: "restart" }, { skipShortVideoNotice: true });
+        return;
+      }
+      plannedCount = clicks.length + 1;
       }
       enterStage(null);
       wentBackgroundRef.current = false;
@@ -1017,6 +1082,8 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       }
       const neverNamed = firstPoints.flatMap((point, index) => point ? [] : [index + 1]);
       if (neverNamed.length > 0) {
+        // 点名次数用完了，接着点也没有用：下次从头点。
+        dispatch({ type: "SAVE_NAMING", payload: { uri: videoInfo.uri, naming: null } });
         throw new Error(tx("{0} 号在每个时刻都被标成了看不见，无法识别。请重新识别，每个人至少点到一次。", txList(neverNamed)));
       }
 
@@ -1141,6 +1208,30 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       setExpectedPeople(people);
       lastRunRef.current = { videoInfo, expectedPeople: people, colourCues, tracking };
     };
+    // 上次点到一半就走了（或者被打断、取消）：接着点还是从头点。人数已经定过，不再问。
+    const saved = startingState.unfinishedNaming ?? null;
+    let resume = saved && options?.naming !== "restart" && (presetPeople === undefined || presetPeople === saved.expectedPeople) ? saved : null;
+    if (resume && options?.naming !== "resume") {
+      const { expectedPeople: people, clicks } = resume;
+      const goOn = await new Promise<boolean>((resolve) => Alert.alert(
+        tx("接着上次的点名？"),
+        tx("上次按 {0} 位舞者点完了 {1} 次，编号都留着。", people, clicks.length),
+        [
+          { text: tx("重新点名"), onPress: () => resolve(false) },
+          { text: tx("接着上次"), onPress: () => resolve(true) },
+        ],
+      ));
+      if (!isCurrent()) return;
+      if (!goOn) resume = null;
+    }
+    if (!resume) dispatch({ type: "SAVE_NAMING", payload: { uri: videoInfo.uri, naming: null } });
+    else {
+      settlePeople(resume.expectedPeople);
+      mirrorRef.current = resume.mirrorExclusion;
+      setDraftMirror({ revision: ticket.sourceRevision, uri: videoInfo.uri, value: resume.mirrorExclusion });
+      await runAnchored(videoInfo, resume.expectedPeople, ticket, isCurrent, detectionModule, colourCues, tracking, internal, undefined, resume);
+      return;
+    }
     if (detectFirst) {
       await runAnchored(videoInfo, null, ticket, isCurrent, detectionModule, colourCues, tracking, internal, async (typical) => {
         const initial = typical !== null && typical >= 1 ? Math.min(typical, MAX_EXPECTED_PEOPLE) : null;
@@ -1180,7 +1271,9 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     void runRef.current?.(
       videoInfo,
       last?.expectedPeople,
-      { colourCues: last?.colourCues ?? colourCuesRef.current, tracking: last?.tracking ?? trackingRef.current },
+      { colourCues: last?.colourCues ?? colourCuesRef.current, tracking: last?.tracking ?? trackingRef.current,
+        // 被打断的就是这一次点名：按钮上已经写着接着做，不用再问。
+        naming: last && last.expectedPeople === latestState.current.unfinishedNaming?.expectedPeople ? "resume" : undefined },
       { skipShortVideoNotice: hasCache },
     );
   }, [cancel]);
@@ -1211,7 +1304,8 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       return { ok: false, reason: tx("没有找到能看清舞者的画面，无法点名。请换一段视频，或自己摆队形。") };
     }
     setExpectedPeople(n);
-    void runRef.current?.(videoInfo, n, { colourCues, tracking }, { skipShortVideoNotice: true });
+    // 改人数就是从第 1 次点名重新开始（确认框里已经说了会清空）。
+    void runRef.current?.(videoInfo, n, { colourCues, tracking, naming: "restart" }, { skipShortVideoNotice: true });
     return { ok: true };
   }, []);
 
@@ -1240,7 +1334,8 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     }
 
     // 新识别的结果不和现在的队形合并（主人 2026-12-25，盲审第六轮 2.2）：整份换掉。所以问的时候说清楚换掉几个、
-    // 里面有几个是人自己排的或改过的；换完当场给一条撤销的路（检查页没有撤销按钮）。
+    // 里面有几个是人自己排的或改过的。换下来的那一份一直留着（replacedWork），不用在看到新的之前决定要不要换回来
+    //（盲审第七轮 3.3 / 4.8：以前撤销只在换完那个弹窗里有，弹窗正好盖住新队形，点了「好」就再也没有了）。
     const byHand = current.filter((formation) => !formation.isAIGenerated).length;
     const edited = current.filter((formation) => formation.isAIGenerated && formation.isManuallyEdited).length;
     const mine = byHand > 0 && edited > 0 ? tx("其中有你自己排的 {0} 个、改过的 {1} 个。", byHand, edited)
@@ -1248,7 +1343,8 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       : edited > 0 ? tx("其中有你改过的 {0} 个。", edited) : "";
     Alert.alert(
       tx("替换现有队形？"),
-      tx("现在的 {0} 个队形会全部换成新识别的 {1} 个。", current.length, analysis.formations.length) + mine + tx("换完可以马上撤销。"),
+      tx("现在的 {0} 个队形会全部换成新识别的 {1} 个。", current.length, analysis.formations.length) + mine +
+        tx("换下来的会留着，随时能换回来。") + (choreo.replacedWork ? tx("只留最近一份：上次换下来的 {0} 个就不留了。", choreo.replacedWork.formations.length) : ""),
       [
         { text: tx("保留现在的"), style: "cancel", onPress: () => {
           if (isCurrent()) dispatch({ type: "SET_REVIEW_SOURCE", payload: "current" });
@@ -1256,18 +1352,28 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         { text: tx("换成新的"), style: "destructive", onPress: () => {
           const depth = latestState.current.formationEditHistoryPast.length;
           if (!replace()) return;
-          // 撤销只在换完以后没有别的改动时管用：这时退一步正好回到换之前（原来的队形在，新识别的那份也还等在一边）。
+          // 当场点「换回原来的」是撤销这一步：新识别的那份也回到一边等着，和换之前一模一样。之后再换回来走 bringBackReplaced。
           Alert.alert(
             tx("已换成新识别的 {0} 个队形", analysis.formations.length),
-            tx("原来的 {0} 个队形换掉了。换错了可以马上撤销。", current.length),
-            [{ text: tx("好"), style: "cancel" }, { text: tx("撤销"), onPress: () => {
-              if (latestState.current.formationEditHistoryPast.length === depth + 1) dispatch({ type: "UNDO_FORMATION_EDIT" });
+            tx("先看看新的。原来的 {0} 个队形留着，点右上角「···」随时能换回来。", current.length),
+            [{ text: tx("好"), style: "cancel" }, { text: tx("换回原来的"), onPress: () => {
+              dispatch({ type: latestState.current.formationEditHistoryPast.length === depth + 1 ? "UNDO_FORMATION_EDIT" : "SWAP_REPLACED_WORK" });
             } }],
           );
         } },
       ],
     );
-  }, [choreo.analysisPreview, choreo.sourceRevision, choreo.choreography.formations, dispatch]);
+  }, [choreo.analysisPreview, choreo.sourceRevision, choreo.choreography.formations, choreo.replacedWork, dispatch]);
+
+  const replacedCount = choreo.replacedWork?.formations.length ?? 0;
+  /** 和换下来的那一份互换：什么都不丢，刚才的那一份换到一边，再点一次又换回去。 */
+  const bringBackReplaced = useCallback(() => {
+    const { replacedWork, choreography } = latestState.current;
+    if (!replacedWork) return;
+    dispatch({ type: "SWAP_REPLACED_WORK" });
+    Alert.alert(tx("已换回之前的 {0} 个队形", replacedWork.formations.length),
+      tx("刚才的 {0} 个队形也留着，点右上角「···」能再换回去。", choreography.formations.length));
+  }, [dispatch]);
 
   const retry = useCallback(async () => {
     const videoInfo = choreo.videoInfo;
@@ -1672,7 +1778,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   const mirrorSuggestion = useMemo(()=> rawMirrorData && roster ? suggestMirrorSide(rawMirrorData,roster) : null,[rawMirrorData,roster]);
   const mirrorTypicalCount = useMemo(()=> rawMirrorData && mirrorExclusion ? computeTypicalDetectedCount(filterMirrorDetections(rawMirrorData,mirrorExclusion)) : null,[rawMirrorData,mirrorExclusion]);
   runRef.current = runInternal;
-  return { mirrorSuggestion, mirrorTypicalCount, mirrorExclusion, setMirrorExclusion, maxNamings:maxNamingsFor(roster), status, error, engineLabel, run, apply, retry, cancel,
+  return { mirrorSuggestion, mirrorTypicalCount, mirrorExclusion, setMirrorExclusion, maxNamings:maxNamingsFor(roster), status, error, engineLabel, run, apply, replacedCount, bringBackReplaced, retry, cancel,
     placeNaming, undoNaming, confirmNamings, finishNamingsEarly, addNamingAt, repairing: busyText !== null, busyText,
     canAddNaming: (() => {
       const source = choreo.reviewSource === "preview" ? choreo.analysisPreview : choreo.autoAnalysis;
@@ -1680,7 +1786,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       return count > 0 && count < maxNamingsFor(source?.expectedPeople ?? 0);
     })(),
     anchorNaming, identityNotice, answerIdentityNotice, skipNaming, selectDancer, clearNaming, changeAnchor, progress, stage,
-    peopleRequest, completion, interrupted, restart, hasDetectionCache, scanLost: scanLost && !hasDetectionCache, namingHistoryLength, namingIndex,
+    peopleRequest, completion, interrupted, restart, hasDetectionCache, savedNamings: choreo.unfinishedNaming?.clicks.length ?? 0, scanLost: scanLost && !hasDetectionCache, namingHistoryLength, namingIndex,
     expectedPeople, typicalDetectedCount: mirrorTypicalCount ?? typicalDetectedCount, changeExpectedPeople,
     swapDancersFrom,
     lastSwap,

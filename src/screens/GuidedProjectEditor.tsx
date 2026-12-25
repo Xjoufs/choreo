@@ -58,8 +58,9 @@ function canOpenScore(state: Pick<ChoreographyState, "choreography" | "reviewSou
  * 「取消识别」前确认框的说明（设计稿第七节确认表）。
  * 不写「逐帧找人已完成百分之几」：框开着的时候识别还在往下跑，系统框里的字改不了，数字一出来就是旧的。
  */
-function cancelRecognitionMessage(stage: AnalysisStage | null, waitingForPeople: boolean, scanSurvives: boolean): string {
+function cancelRecognitionMessage(stage: AnalysisStage | null, waitingForPeople: boolean, scanSurvives: boolean, savedNamings: number): string {
   if (stage === "preparing" || stage === "checking" || stage === "identifying") {
+    if (savedNamings > 0) return tx("已经点完的 {0} 次点名会留着，回到视频页可以接着做。", savedNamings);
     return scanSurvives ? tx("已经点好的编号不会保留。找人的结果留着，重新开始不用再等。")
       : tx("已经点好的编号不会保留。留在这一页重新开始，不用再等逐帧找人。");
   }
@@ -106,17 +107,21 @@ export default function GuidedProjectEditor() {
   const analysisBusy = recognitionInFlight || Boolean(analysis.anchorNaming);
   /**
    * 找人的结果退出作品以后还在，下次打开能接着填人数（主人 2026-12-25：识别一做完就存项目）。
-   * 只有还没出过识别结果的作品是这样：有结果的作品重开后不读回这一份（见 useAutoFormationAnalysis），重新识别到一半离开就要重找。
+   * 还没出过识别结果的作品、或者点名点到一半的作品是这样；别的作品重开后不读回这一份（见 useAutoFormationAnalysis），
+   * 重新识别到一半离开就要重找。
    */
-  const scanSurvives = analysis.hasDetectionCache && choreo.autoAnalysis === null && choreo.analysisPreview === null;
+  const scanSurvives = analysis.hasDetectionCache &&
+    (analysis.savedNamings > 0 || (choreo.autoAnalysis === null && choreo.analysisPreview === null));
   // 停在「几位舞者？」：没有东西在跑，也没有点过编号。找人的结果留得住（或者还没开始找）时离开什么都不丢，不用问。
   const waitingForPeople = Boolean(analysis.peopleRequest);
   const leavingLoses = analysisBusy && !(waitingForPeople && (scanSurvives || !analysis.hasDetectionCache));
+  // 点完的每一次点名都已经存进作品（主人 2026-12-25）；复核页补的那一次没有。
   const leaveBusyMessage = analysis.anchorNaming?.repair ? tx("现在离开会中止识别，已经点好的编号不会保留。")
-    : analysis.stage === "detecting" && !analysis.hasDetectionCache ? tx("还在逐帧找人。现在离开会中止，下次要从头找。")
-      : scanSurvives ? tx("已经点好的编号不会保留。找人的结果留着，下次打开接着填人数。")
-        : waitingForPeople ? tx("这次找人的结果不会保留，下次要从头找。作品里现在的队形不受影响。")
-          : tx("现在离开会中止识别，已经点好的编号不会保留。");
+    : analysis.savedNamings > 0 ? tx("现在离开会中止识别。已经点完的 {0} 次点名会留着，下次打开可以接着做。", analysis.savedNamings)
+      : analysis.stage === "detecting" && !analysis.hasDetectionCache ? tx("还在逐帧找人。现在离开会中止，下次要从头找。")
+        : scanSurvives ? tx("已经点好的编号不会保留。找人的结果留着，下次打开接着填人数。")
+          : waitingForPeople ? tx("这次找人的结果不会保留，下次要从头找。作品里现在的队形不受影响。")
+            : tx("现在离开会中止识别，已经点好的编号不会保留。");
   // 根布局收到外部打开的 .dance 时据此先问一句（设计稿 R-28）。
   useEffect(() => { setAnalysisBusy(leavingLoses); return () => setAnalysisBusy(false); }, [leavingLoses]);
   // 编排谱压在这一页上面时，它的返回键也用这一页的「返回作品库」（见 pendingFormationOpen.ts）。
@@ -141,7 +146,7 @@ export default function GuidedProjectEditor() {
   /** 「正在识别」页的「取消识别」：先问一句。 */
   const cancelRecognition = async () => {
     const asked = latestChoreo.current.activeAnalysisRequestId;
-    const abandon = await askAbandon(cancelRecognitionMessage(analysis.stage, waitingForPeople && analysis.hasDetectionCache, scanSurvives), tx("放弃识别"));
+    const abandon = await askAbandon(cancelRecognitionMessage(analysis.stage, waitingForPeople && analysis.hasDetectionCache, scanSurvives, analysis.savedNamings), tx("放弃识别"));
     // 问的是点下去时的那一次识别。回答时它可能已经出了结果、失败、被打断，或者换成了另一次：那就什么都不做，
     // 出来的结果不丢，也不误伤后来的那一次。它还在（比如逐帧找人跑完、正等着问人数）才放弃。
     if (abandon && latestChoreo.current.activeAnalysisRequestId === asked) analysis.cancel();
@@ -168,8 +173,7 @@ export default function GuidedProjectEditor() {
     const proceed = await confirmAsync({
       title: tx("放弃点名？"),
       message: earlier > 0
-        ? (scanSurvives ? tx("前面已完成的 {0} 次点名都会丢掉。找人的结果留着，重新开始不用再等。", earlier)
-          : tx("前面已完成的 {0} 次点名都会丢掉。留在这一页重新开始，不用再等逐帧找人。", earlier))
+        ? tx("前面点完的 {0} 次会留着，回到视频页可以接着点；这一次点的不留。", earlier)
         : scanSurvives ? tx("这次点好的编号会丢掉。找人的结果留着，重新开始不用再等。")
           : tx("这次点好的编号会丢掉。留在这一页重新开始，不用再等逐帧找人。"),
       cancelText: tx("继续点名"),
@@ -678,7 +682,7 @@ export default function GuidedProjectEditor() {
           <Feather name="chevron-left" size={22} color={STUDIO_COLORS.accent} />
         </Pressable>
         <ProjectTitle edit={titleEdit} />
-        <ProjectOverflowMenu actions={projectActions} />
+        <ProjectOverflowMenu actions={projectActions} replacedCount={analysis.replacedCount} onBringBackReplaced={analysis.bringBackReplaced} />
       </View>
 
       {projectActions.saveStatus === "error" && Platform.OS !== "web" ? (

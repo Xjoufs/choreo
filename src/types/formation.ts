@@ -29,7 +29,8 @@ export interface FormationReviewReason {
 }
 
 /**
- * 队形的形状。row 一排 / column 一列 / diagonal 斜线 / triangle 三角形（含金字塔）/ v、inverted-v V 字 /
+ * 队形的形状。row 一排 / column 一列 / diagonal 斜线 / triangle 三角形（含金字塔）/ v 倒 V 字（尖朝后台）、inverted-v V 字（尖朝观众，图上看就是 V；
+ * 编号是早先按相反的叫法起的，存在作品里，不改）/
  * rows 多排（含交错）/ grid 对齐方阵 / diamond 菱形 / arc 弧形 / circle 圆形 / free 自由队形。
  */
 export type FormationShape =

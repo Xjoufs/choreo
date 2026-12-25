@@ -811,7 +811,7 @@ test("without the video detection module the run stops before asking for a dance
   }
 });
 
-test("a video under 20 seconds asks before naming, and a dancer never named stops the run with a reason", async () => {
+test("a video under 20 seconds asks before naming, and a dancer never named gets more moments before the run stops with a reason", async () => {
   const shortNative = fakeDetectionNative({ duration: 12 });
   const short = anchoredHarness(shortNative);
   const pendingShort = short.h.render(short.hook).run({ uri: "file:///short.mov", duration: 12 }, 4);
@@ -835,7 +835,27 @@ test("a video under 20 seconds asks before naming, and a dancer never named stop
   assert.ok(h.render(hook).anchorNaming, "an incomplete round cannot be confirmed");
   h.render(hook).skipNaming();
   h.render(hook).confirmNamings();
+  // 以前这里直接报错，点好的三个人白点；现在还有别的时刻就再给一个，没有了才停。
+  let asked = 0;
+  for (;;) {
+    const step = await until(() => {
+      const question = h.alerts.splice(0).at(-1);
+      if (question) {
+        assert.equal(question[0], "4 号还没有点到过");
+        asked += 1;
+        question[2].find((button) => button.text === "再点一个时刻").onPress();
+      }
+      const api = h.render(hook);
+      return api.error ? "stopped" : api.anchorNaming?.anchorIndex === asked && asked > 0 ? "naming" : null;
+    }, "another moment or the reason");
+    if (step === "stopped") break;
+    for (const lane of [0, 1, 2]) { h.render(hook).selectDancer(lane + 1); h.render(hook).placeNaming({ x: LANES[lane] / 1920, y: 500 / 1080 }); }
+    h.render(hook).selectDancer(4);
+    h.render(hook).skipNaming();
+    h.render(hook).confirmNamings();
+  }
   await pending;
+  assert.ok(asked > 1, "more than one other moment was offered");
   assert.equal(h.state.analysisPreview ?? null, null);
   assert.equal(h.render(hook).status, "failed");
   assert.match(h.render(hook).error, /4 号.*看不见/);
@@ -1046,6 +1066,26 @@ test("what the last undo said goes away once the page moves to another formation
   find(view({ resetKey: "f6:0" }), (n) => n.props?.accessibilityLabel === "撤销上一次对调或补点名").props.onPress();
   assert.match(renderedText(view({ resetKey: "f6:0" })), /已撤销上一次修改。/);
   assert.doesNotMatch(renderedText(view({ resetKey: "f6:1" })), /已撤销上一次修改。/, "the last formation was confirmed in place: gone too");
+});
+
+// 盲审第七轮 1.2：停在队形中间对调，从停着的那一刻切开。给了 startFor 就从它说的那一刻换起，按钮、结果和真正换的是同一段。
+test("the swap starts where startFor says, not at the paused moment, and the button says so", () => {
+  const h = harness(manualProject(), { editor: { currentTime: 22.4 } });
+  const bar = h.load("src/components/workflow/IdentityCorrectionBar.tsx").default;
+  const swaps = [];
+  const props = { expectedPeople: 4, correctionCount: 0, onSwap: (...args) => { swaps.push(args); return true; },
+    startFor: () => 20, endFor: () => ({ time: 27.4, kind: "naming" }) };
+  let tree = h.render(bar, props);
+  find(tree, (n) => n.props?.accessibilityLabel === "选择 3 号").props.onPress();
+  tree = h.render(bar, props);
+  find(tree, (n) => n.props?.accessibilityLabel === "选择 4 号").props.onPress();
+  tree = h.render(bar, props);
+  const action = find(tree, (n) => n.props?.accessibilityLabel === "从 20.0 秒到 27.4 秒对调 3 号和 4 号");
+  assert.match(renderedText(action), /0:20–0:27/);
+  action.props.onPress();
+  assert.deepEqual(swaps, [[20, 3, 4, 27.4]]);
+  tree = h.render(bar, { ...props, lastSwap: { applied: true, keptManual: 0 } });
+  assert.match(renderedText(tree), /已对调 0:20 到 0:27 的 3 号和 4 号/);
 });
 
 // 独立复查 2026-12-23：对调点下去就写「已对调」，可它是后台算的；没换成（算的时候作品变了、出错）时也照写。

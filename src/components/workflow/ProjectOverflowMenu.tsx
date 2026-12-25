@@ -12,10 +12,13 @@ import { tx } from "../../i18n/tx";
 
 interface ProjectOverflowMenuProps {
   actions: ProjectFileActions;
+  /** 「换成新的」时换下来的那一份有几个队形；0 = 没有，不出这一项。 */
+  replacedCount?: number;
+  onBringBackReplaced?: () => void;
 }
 
 export default function ProjectOverflowMenu({
-  actions,
+  actions, replacedCount = 0, onBringBackReplaced,
 }: ProjectOverflowMenuProps) {
   const [expanded, setExpanded] = useState(false);
   // 菜单画在自己的一层（Modal）里：点菜单以外的任何地方都只是关菜单，下面的按钮不会被点到。
@@ -81,6 +84,13 @@ export default function ProjectOverflowMenu({
               onPress={() => void runAction(actions.save)}
             />
           ) : null}
+          {replacedCount > 0 && onBringBackReplaced ? (
+            <MenuAction
+              icon="rotate-ccw"
+              label={tx("换回之前的 {0} 个队形", replacedCount)}
+              onPress={() => { setExpanded(false); onBringBackReplaced(); }}
+            />
+          ) : null}
           <MenuAction
             icon="upload"
             label={tx("分享项目副本（.dance）")}
@@ -103,7 +113,7 @@ function windowWidth(): number {
 }
 
 interface MenuActionProps {
-  icon: "save" | "upload" | "download";
+  icon: "save" | "upload" | "download" | "rotate-ccw";
   label: string;
   onPress: () => void;
   disabled?: boolean;

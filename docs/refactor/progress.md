@@ -4,7 +4,7 @@
 
 2026-12-24 主人决定拆成两个 PR：
 
-- **PR 19（分支 `claude/project-thread-er3hhr`）：护栏和修复，先合。** 这个 PR 里切队形、整理站位的那些文件（`autoFormationAnalysis`、`holdSegmentation`、`formationShape`、`formationRefit`、`unidentifiedHolds`、`bodyPoints`、`groundPlane`、`realTrajectories`、`stableDancerSlots`）和 `main` 一个字不差，`identityAnalysis.ts` 只差一行 import；`formationTemplates.ts` 除了一行注释，2026-12-25 起多了主人定的两处行为改动（V 字、围成一圈照真实形状显示，共约 20 行，见「主人 12-25 定的两件事」）。队形质量主线在它上面开工，只有这 20 行可能要对一下。
+- **PR 19（分支 `claude/project-thread-er3hhr`）：护栏和修复，先合。** 这个 PR 里切队形、整理站位的那些文件（`autoFormationAnalysis`、`holdSegmentation`、`formationShape`、`formationRefit`、`unidentifiedHolds`、`bodyPoints`、`groundPlane`、`realTrajectories`、`stableDancerSlots`）和 `main` 一个字不差（`formationShape.ts` 12-25 因为 V 字改名动了一行），`identityAnalysis.ts` 只差一行 import；`formationTemplates.ts` 除了一行注释，2026-12-25 起多了主人定的两处行为改动（V 字、围成一圈照真实形状显示，共约 20 行，见「主人 12-25 定的两件事」）。队形质量主线在它上面开工，只有这 20 行可能要对一下。
 - **识别算法文件的重排（分支 `claude/project-thread-er3hhr-cv-reorg`）：等队形质量主线做完再决定合不合。** 内容见下面「另一个 PR 里的」一节。
 
 待办和待确认的事在 [task-pool.md](task-pool.md)，决定和理由在 [../adr/](../adr/)。
@@ -128,6 +128,26 @@
 - **3.4 第一个队形从 0:02 开始时，点时间条最左端跳到 0:04**（界面线转来，原因在 `snapTimeToBlock`）：点在队形块外、离块不到 14 点就吸到它的代表时刻，而这段开头的空白只有十几个点宽。第一个队形之前、最后一个队形之后的空白里，点得离时间条那一头更近就留在原处；紧挨着队形块的那一半照旧吸。
 
 这一批动到界面线的文件：`GuidedProjectEditor.tsx`（存此刻的弹窗和取名、手动加队形传时间线、撞上时的说法）、`FormationEditorScreen.tsx`（添加时传时间线、撞上时的说法）、`ReviewStep.tsx`（时间线传视频长度、小图名单和提示的过滤）、`FormationSyncScreen.tsx`（时间线传视频长度）、`IdentityCorrectionBar.tsx`（多一个可选的 `roster`）。没复现、或要主人定的三条（V 和倒 V 的叫法、「添加」复制谁的站位、一览里换位说明跟着开关变）记在任务池。
+
+第七轮盲审交过来的六个问题（12-25，每条一个提交或并在相邻的提交里）：
+
+- **删掉一个队形后，播放还走到它原来的位置**：时间线知道前后两个队形之间删过一段，直接从前一个走到后一个，不再照识别出来的走位绕过去。
+- **队形改成提前结束，人却没有提前走**：起止是人定的，就照人定的时刻走，量出来的走位跟着改。
+- **检查页「从几秒到几秒对调」把队形从中间切开**：起止对齐到队形的边界。
+- **「换成新的」点了「好」就再也换不回来**：换下来的那一份一直留着（`replacedWork`），「更多」菜单里随时能换回去。
+- **选了「保留现在的」，重开又停在「新识别的」**：这个选择现在会存。
+- **手改过的队形，「原始站位」显示的是改过的站位**：显示识别到的位置；改队形页换两个人的位置也不再动原始站位。
+
+主人 12-25 16:48 在第七轮报告上定的四件（决定卡「都按你的建议来」）：
+
+- **默认的标准队形照真实大小画**：仍然排整齐、左右对称、放在舞台正中，宽和深照识别到的来，标了地面也跟着变（`src/cv/recognisedSize.ts`，规则在 `docs/algorithms/5-formations.md`）。12 段真实素材加示例共 224 次走位里，画出来的方向和实际相反的从 6 次降到 1 次。旧作品存着的站位不改写，对调、补点名重算过的队形按新大小画。流水线指纹按新结果更新了。
+- **去掉一个人时其他人默认不动**，手摆过的也不变；「重新排匀」是可以点的选项。
+- **尖朝观众的 V 叫「V 字形」，尖朝后台的叫「倒 V 字形」**，和图上看到的一样。旧作品打开时，自动起的名字按图上的形状换过来，人起的名字不动。
+- **点名每点完一次就存**（`unfinishedNaming`），退出、取消、被打断都能接着点，规则在 `docs/algorithms/2-naming.md`。顺带修掉任务池里的 analyse-1：有人一次都没点到时不再把点过的全作废，再给一个时刻。
+
+同一天顺手改的两个小的：改了时间以后「新队形 0:49」这个名字跟着改；拦住新时间时说的原因和列表对得上（`formationRangeProblem` 多带 `previousStart`，写成哪句话归界面线）。
+
+作品文件多了两个可选字段 `replacedWork`、`unfinishedNaming`，旧作品没有，原样打开；发给别人的副本都不带。`formationShape.ts` 因为改名动了一行，那些切队形的文件里只有它和 `main` 不同。
 
 ## 另一个 PR 里的（识别算法文件的重排）
 

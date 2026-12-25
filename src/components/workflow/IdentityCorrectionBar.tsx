@@ -20,6 +20,8 @@ export interface IdentityCorrectionBarProps {
   lastSwap?: SwapSettled | null;
   /** 选好两人时算对调的终点：下一次点名，或其中一人下一次挤到一起；null = 到结尾。不给时一律到结尾。 */
   endFor?: (time: number, a: number, b: number) => { time: number; kind: "naming" | "crowding" } | null;
+  /** 选好两人时算从哪一刻换起：停在队形里就是这个队形开始之前，一个队形不会只换一半。不给时就是画面停着的这一刻。 */
+  startFor?: (time: number, a: number, b: number) => number;
   /** 没把握的人在哪一刻挤到一起过（写原因用）。 */
   doubtEvents?: Array<{ time: number; dancers: number[] }>;
   /** 把视频跳到某一刻（原因里的时刻可点）。 */
@@ -104,7 +106,7 @@ const MIN_CROP_HEIGHT = 37;
  */
 export default function IdentityCorrectionBar({
   expectedPeople, roster, correctionCount, onSwap, onUndo, canUndo, reference, lockedReason, onSwapInFormation, doubtful = [], onPick, large = false, lastSwap = null, onAddNaming, busyText = null,
-  endFor, doubtEvents = [], onSeek, beside, besideHeight, resetKey,
+  endFor, startFor, doubtEvents = [], onSeek, beside, besideHeight, resetKey,
 }: IdentityCorrectionBarProps) {
   const stacked = beside != null;
   // 小图排在舞台右边（手机）时，几排小图要正好装进舞台那么高：以前小屏上第三排被裁掉一半，5、6 号要在那一小列里
@@ -136,7 +138,8 @@ export default function IdentityCorrectionBar({
   }, [first, second]);
   const time = Math.max(0, editor.currentTime);
   const ready = !lockedReason && first !== null && second !== null && first !== second;
-  // 选好两人就算出终点，写在按钮上（设计稿第四节：点之前就看得到改到哪）。
+  // 选好两人就算出从哪到哪，写在按钮上（设计稿第四节：点之前就看得到改到哪）。
+  const from = ready && startFor ? startFor(time, first!, second!) : time;
   const end = ready && endFor ? endFor(time, first!, second!) : null;
   const choose = (id: number) => {
     if (lockedReason) { setMessage(lockedReason); return; }
@@ -150,13 +153,13 @@ export default function IdentityCorrectionBar({
   };
   const swap = () => {
     if (lockedReason || first === null || second === null || first === second) return;
-    if (!onSwap(time, first, second, end?.time)) {
+    if (!onSwap(from, first, second, end?.time)) {
       setPending(null);
       setMessage(tx("没有可对调的识别结果。"));
       return;
     }
     setMessage(null);
-    setPending({ a: first, b: second, time, end, extending: false, since: lastSwap });
+    setPending({ a: first, b: second, time: from, end, extending: false, since: lastSwap });
     setFirst(null);
     setSecond(null);
   };
@@ -255,13 +258,13 @@ export default function IdentityCorrectionBar({
     ) : (
     <Pressable accessibilityRole="button"
       accessibilityLabel={!ready ? tx("从这里起对调两个编号")
-        : end ? tx("从 {0} 秒到 {1} 秒对调 {2} 号和 {3} 号", time.toFixed(1), end.time.toFixed(1), first, second)
-        : tx("从 {0} 秒到结尾对调 {1} 号和 {2} 号", time.toFixed(1), first, second)}
+        : end ? tx("从 {0} 秒到 {1} 秒对调 {2} 号和 {3} 号", from.toFixed(1), end.time.toFixed(1), first, second)
+        : tx("从 {0} 秒到结尾对调 {1} 号和 {2} 号", from.toFixed(1), first, second)}
       disabled={!ready} onPress={swap} style={[styles.button, !ready && styles.buttonIdle]}>
       <Text style={[ready ? styles.buttonText : styles.hintText, large && styles.textLarge]}>
         {!ready ? hint
-          : end ? tx("{0}–{1}\n对调 {2} ↔ {3}", formatTime(time), formatTime(end.time), first, second)
-          : tx("从 {0} 到结尾\n对调 {1} ↔ {2}", formatTime(time), first, second)}
+          : end ? tx("{0}–{1}\n对调 {2} ↔ {3}", formatTime(from), formatTime(end.time), first, second)
+          : tx("从 {0} 到结尾\n对调 {1} ↔ {2}", formatTime(from), first, second)}
       </Text>
     </Pressable>
     )}

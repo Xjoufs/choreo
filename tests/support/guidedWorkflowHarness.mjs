@@ -82,7 +82,7 @@ export function harness(initialState, overrides = {}) {
   const controllers = {
     status: "idle", error: null, engineLabel: "test",
     peopleRequest: null, interrupted: null, restart() {},
-    hasDetectionCache: false, namingHistoryLength: 0, namingIndex: 0,
+    hasDetectionCache: false, savedNamings: 0, namingHistoryLength: 0, namingIndex: 0,
     expectedPeople: null, typicalDetectedCount: null,
     changeExpectedPeople: async () => ({ ok: true }),
     cancel() {}, apply() {}, retry: async () => {}, run: async () => {},

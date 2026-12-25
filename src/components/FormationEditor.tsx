@@ -49,7 +49,7 @@ import { tx } from "../i18n/tx";
 import { displayShapeLabel } from "../text/displayNames";
 import { describeRefit } from "../text/refitNoticeText";
 import { presetPlacement, type FormationPreset } from "../cv/formationPresets";
-import { regularizeFormation } from "../cv/formationShape";
+import { tidiedAtOwnSize } from "../cv/recognisedSize";
 import { MAX_TEMPLATE_PEOPLE } from "../cv/formationTemplates";
 import BottomSheet, { SheetActions, sheetStyles } from "./BottomSheet";
 import { clampStagePan, zoomOutPan } from "./stagePan";
@@ -879,14 +879,14 @@ export default function FormationEditor({
     const selection = dancers.filter(d => selectedIds.includes(d.id));
     const previousFormation = editor.formations[editor.formations.findIndex(f => f.formationId === selectedFormationId) - 1];
     const rawDancers = editor.formations.find(f => f.formationId === selectedFormationId)?.rawDancers;
-    // 「整理成标准」：整个队形按当前站位找最像的标准队形，吸附过去；不像就不动（设计稿第四节）。
+    // 「整理成标准」：整个队形按当前站位找最像的标准队形，排整齐，大小不变；不像就不动（设计稿第四节，大小 2026-12-25 改）。
     const tidyFormation = () => {
       if (dancers.length > MAX_TEMPLATE_PEOPLE) { onNotice?.(tx("超过 {0} 人的队形没法自动整理。", MAX_TEMPLATE_PEOPLE), false); return; }
-      const fitted = regularizeFormation(dancers);
-      if (!fitted.confident || fitted.shape === "free") { onNotice?.(tx("站位不太像常见队形，没有整理。"), false); return; }
-      const changed = fitted.points.some((point, index) => Math.abs(point.x - dancers[index].x) > 1e-6 || Math.abs(point.y - dancers[index].y) > 1e-6);
+      const fitted = tidiedAtOwnSize(dancers);
+      if (!fitted) { onNotice?.(tx("站位不太像常见队形，没有整理。"), false); return; }
+      const changed = fitted.dancers.some((point, index) => Math.abs(point.x - dancers[index].x) > 1e-6 || Math.abs(point.y - dancers[index].y) > 1e-6);
       if (!changed) { onNotice?.(tx("已经是「{0}」了。", displayShapeLabel(fitted.label)), false); return; }
-      updateDancers(fitted.points.map(point => ({ ...point, x: Math.min(100, Math.max(0, point.x)), y: Math.min(100, Math.max(0, point.y)) })));
+      updateDancers(fitted.dancers);
       onNotice?.(tx("已整理成「{0}」，可撤销。", displayShapeLabel(fitted.label)), true);
     };
     // 「恢复原始站位」：回到识别到的站位；后来加的人不在原始站位里，留在原处。

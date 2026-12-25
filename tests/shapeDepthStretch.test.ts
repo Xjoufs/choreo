@@ -80,7 +80,7 @@ test("压扁到几乎一横排的 V 字还是一排（压扁这一侧没有放�
   }
 });
 
-test("盲审报的那种情况：6 人倒 V、机位约 4 米高，认成倒 V 字形，不再是两列的方阵", () => {
+test("盲审报的那种情况：6 人尖朝观众的 V、机位约 4 米高，认成 V 字形，不再是两列的方阵", () => {
   // 原始站位（舞台坐标）和配模板用的前后坐标，取自盲审预览用的那段合成视频第 2 个队形。
   const raw: Person[] = [
     { id: 1, x: 21.0, y: 38.5 }, { id: 2, x: 35.0, y: 52.4 }, { id: 3, x: 45.4, y: 62.4 },
@@ -89,7 +89,7 @@ test("盲审报的那种情况：6 人倒 V、机位约 4 米高，认成倒 V �
   const matchY = new Map([[1, -33], [2, 39], [3, 111], [4, 111], [5, 39], [6, -33]]);
   const out = regularizeFormation(raw, undefined, (person) => matchY.get(person.id)! / DEPTH_TO_STAGE, undefined, {});
   assert.equal(out.templateId, "inverted-v-6");
-  assert.equal(out.label, "倒 V 字形");
+  assert.equal(out.label, "V 字形");
   // 从左到右还是 1 2 3 4 5 6，最外面两个人在最后、中间两个人在最前。
   assert.deepEqual([...out.points].sort((a, b) => a.x - b.x).map((point) => point.id), [1, 2, 3, 4, 5, 6]);
   const yOf = (id: number) => out.points.find((point) => point.id === id)!.y;

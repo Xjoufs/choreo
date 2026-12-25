@@ -103,12 +103,13 @@ export default function FormationSyncScreen() {
   const storedFormations = preview ? preview.formations : choreo.choreography.formations;
   const run = preview ?? choreo.autoAnalysis;
   const holds = run?.segments;
-  // 「原始站位」：识别到的站位（手动改过的队形仍是你改的）；没有任何原始站位的项目不出这个开关。
+  // 「原始站位」：识别到的站位（手动改过的队形也是）；没有任何原始站位的项目不出这个开关。
   const hasRaw = storedFormations.some((formation) => Boolean(formation.rawDancers));
   const showRaw = rawView && hasRaw;
   const formations = useMemo(() => formationsForView(storedFormations, showRaw), [storedFormations, showRaw]);
   const videoDuration = choreo.videoInfo?.duration ?? choreo.videoMetadata?.duration;
-  const sourceTimeline = useMemo(() => buildFormationTimeline(formations, holds, videoDuration), [formations, holds, videoDuration]);
+  const removed = run?.identity?.removedSpans;
+  const sourceTimeline = useMemo(() => buildFormationTimeline(formations, holds, videoDuration, removed), [formations, holds, videoDuration, removed]);
   // 镜像只翻这一处：舞台、换位路径、一览小图都从时间线来，左右就和翻过来的视频一致。
   const timeline = useMemo(() => mirrorTimeline(sourceTimeline, mirrored), [sourceTimeline, mirrored]);
   // 真实走位：从逐帧识别结果现算；手工项目没有逐帧数据，不出「直线走位」开关，照旧直线。
@@ -119,7 +120,7 @@ export default function FormationSyncScreen() {
   // 两个都记成开（旧版本、别的页面同时改过）：把「完整路线」落盘改成关，免得之后关掉直线走位时它自己冒出来（审查第 1 轮建议 2）。
   useEffect(() => { if (straightPaths && fullPaths) setFullPaths(false); }, [straightPaths, fullPaths, setFullPaths]);
   // 轨迹和时间线用同一套端点（formationsForView 之后的队形）：开「原始站位」时按识别到的站位重算一次，
-  // 缩放、退直线的判断都对着原始站位；不开时就是存着的队形，引用不变不重算。手动改过的队形两边都用你改的。
+  // 缩放、退直线的判断都对着原始站位；不开时就是存着的队形，引用不变不重算。
   // 切「镜像」只在外面翻一层（审查建议 2）。审查第 1 轮必须改 1：原先固定按标准队形算，切原始站位后
   // 端点差被线性摊进等待区（站在原地的人漂移），差超过门槛还会把真走位退成直线。
   // 审查第 2 轮 A7：「原始站位」「直线走位」两个开关都从本机读回来以后才算（读回来之前一律按关，先按标准队形算一遍、
@@ -513,7 +514,7 @@ export default function FormationSyncScreen() {
           <ScrollView style={styles.helpScroll}>
             <Text style={styles.note}>
               {hasFrames
-                ? tx("识别出的常见队形会自动整理成标准队形（左右对称、间距相等、在舞台正中），手动改过的和自由队形保持原样；打开「原始站位」看识别到的原始站位。走位线是视频里每个人实际走的路：实线是看到的，虚线是被挡住时补的或不太确定的；点舞者只看他的线，站定时会淡淡画出他下一步去哪、写上几点走，点空白恢复。默认只画换位过程；想看原地那段的路线，打开「完整路线」；走位线颜色按舞者编号区分，和圆点外的细圈同色。打开「直线走位」看简化的直线。「镜像」把视频和队形一起左右翻转。这些开关只改显示，这个项目会记住你的选择。")
+                ? tx("识别出的常见队形会自动整理成标准队形（左右对称、间距相等、在舞台正中，大小照识别到的），手动改过的和自由队形保持原样；打开「原始站位」看识别到的原始站位。走位线是视频里每个人实际走的路：实线是看到的，虚线是被挡住时补的或不太确定的；点舞者只看他的线，站定时会淡淡画出他下一步去哪、写上几点走，点空白恢复。默认只画换位过程；想看原地那段的路线，打开「完整路线」；走位线颜色按舞者编号区分，和圆点外的细圈同色。打开「直线走位」看简化的直线。「镜像」把视频和队形一起左右翻转。这些开关只改显示，这个项目会记住你的选择。")
                 : tx("队形之间的移动是按两个队形的站位算出来的直线走位（虚线是路径，带编号的空心圆是要去的位置），不是视频里每一步的实际轨迹。换位只画在下一个队形站定前的最后几秒；更早的空档里没有识别到站定的队形，舞台停在上一个队形。「镜像」把视频和队形一起左右翻转，像对着镜子跟跳；只改变显示，不改队形，这个项目会记住你的选择。")}
             </Text>
             <FormationLegend timeline={timeline} realPaths={realPaths} fullPaths={fullPathsShown} trajectories={trajectories} />

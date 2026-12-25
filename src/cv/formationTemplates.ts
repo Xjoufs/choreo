@@ -309,6 +309,23 @@ export const TWO_ONE_TWO_LABEL = "2-1-2（前后错开）";
 /** C1 以前自动起的名字后缀（「队形 3 · 2-1-2」）：旧项目里存着的名字，手动改站位时仍认作自动名、跟着换。 */
 export const LEGACY_TWO_ONE_TWO_LABEL = "2-1-2";
 
+/**
+ * 两种 V 照图上看到的叫（主人 2026-12-25 定）：舞台图下边是观众，尖朝观众的画出来就是一个 V；尖朝后台的是倒 V。
+ * 形状编号（v = 尖朝后台、inverted-v = 尖朝观众）是早先按相反的叫法起的，存在作品里，不改。
+ */
+const WEDGE_LABELS: Partial<Record<TemplateShape, string>> = { "inverted-v": "V 字形", v: "倒 V 字形" };
+
+/**
+ * 以前存下来的自动名，两种 V 写的是反的。光看名字分不出是哪一种，要拿形状对：读档时把自动名里的这一段换成现在的叫法，
+ * 用户自己起的名字不动。
+ */
+export function withPicturedWedgeName<T extends { name: string; shape?: string; templateId?: string }>(formation: T): T {
+  const label = WEDGE_LABELS[(templateInfo(formation.templateId ?? "")?.shape ?? formation.shape) as TemplateShape];
+  if (!label) return formation;
+  const name = formation.name.replace(/^((?:队形 \d+|新队形 [^·]+) · )(?:倒 )?V 字形((?: \(副本\))*)$/, `$1${label}$2`);
+  return name === formation.name ? formation : { ...formation, name };
+}
+
 export function describeRowCounts(rows: number[]): string {
   if (rows.length === 1) return "一排";
   if (rows.length === 2) return `前 ${rows[0]} 后 ${rows[1]}`;
@@ -374,8 +391,8 @@ export function templateInfo(id: string, count?: number): TemplateInfo | null {
     case "column": return info("column", "一列", 0);
     case "diagonal-l":
     case "diagonal-r": return info("diagonal", "斜线", 0.02);
-    case "v": return info("v", "V 字形", 0.04);
-    case "inverted-v": return info("inverted-v", "倒 V 字形", 0.04);
+    case "v":
+    case "inverted-v": return info(parsed.family, WEDGE_LABELS[parsed.family]!, 0.04);
     case "arc": return info("arc", "弧形", 0.05);
     case "inverted-arc": return info("arc", "倒弧形", 0.05);
     case "circle": return info("circle", "圆形", 0.06);

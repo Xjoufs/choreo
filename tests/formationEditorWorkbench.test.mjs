@@ -1069,7 +1069,8 @@ test("加人可以改成从此往后都加 / 整支舞都加，改回仅此队�
   assert.deepEqual(order.map(count), order.map(() => 5));
 });
 
-test("去掉一个人：其余的人收拢，可以改成留着空位", () => {
+// 主人 2026-12-25（盲审第七轮 3.19、4.23）：去掉一个人时其他人默认不动，想收拢再自己点「重新排匀」。
+test("去掉一个人：其余的人不动，可以点「重新排匀」", () => {
   const notices = [];
   const h = harness({ workspace: true, dancers: [...threeTwo(), { id: 6, name: "6", x: 50, y: 65 }].map(d => d.id === 4 ? { ...d, x: 30 } : d.id === 5 ? { ...d, x: 70 } : d), onNotice: (text) => notices.push(text) });
   const before = spots(h);
@@ -1078,9 +1079,15 @@ test("去掉一个人：其余的人收拢，可以改成留着空位", () => {
   assert.equal(h.alerts.length, 0);
   assert.deepEqual(h.state.choreography.formations[0].dancers.map(d => d.id), [1, 2, 3, 4, 5]);
   assert.match(notices.at(-1), /已去掉 6 号/);
-  assert.notEqual(spots(h), before.replace(" 6:50,65", ""), "默认收拢，不是原地留空");
+  const left = before.replace(" 6:50,65", "");
+  assert.equal(spots(h), left, "其余的人原地不动");
+  assert.equal(chosenOption(h), "formation-refit-option-keep-gap");
+  const even = refitOptions(h)[1];
+  assert.match(even.props.accessibilityLabel, /^摆法：重新排匀 · /, "紧跟着就是重新排匀，写明排成什么形状");
+  even.props.onPress(); h.render();
+  assert.notEqual(spots(h), left, "点了才收拢");
   pressId(h, "formation-refit-option-keep-gap");
-  assert.equal(spots(h), before.replace(" 6:50,65", ""), "留着空位：其余的人不动");
+  assert.equal(spots(h), left, "再点留着空位，回到其余的人不动");
   assert.equal(h.state.formationEditHistoryPast.length, 1);
   assert.equal(byTestId(h, "formation-refit-scope-all").props.accessibilityLabel, "整支舞都去掉");
 });
@@ -1132,18 +1139,16 @@ test("认不出标准队形的站位加人：还有别的队形时照出范围�
   pressId(duet, "formation-refit-scope-all");
   assert.deepEqual(duet.state.choreography.formations.map(f => f.dancers.map(d => d.id)), [[1], [1]]);
 
-  // 审查 42 必须改 1：当前队形减到只剩「留着空位」一种摆法时，那不是用户选的，别的队形照常收拢。
+  // 整支舞都去掉时，别的队形里其他人也不动（主人 2026-12-25；原来当前队形只剩一种摆法时别的队形会自动收拢）。
   const line = () => [20, 35, 50, 65, 80].map((x, i) => ({ id: i + 1, name: String(i + 1), x, y: 50 }));
-  const closing = harness({ workspace: true, dancers: pair(), before: (ctx) => {
+  const others = harness({ workspace: true, dancers: pair(), before: (ctx) => {
     ctx.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "After", 20, line()) });
   } });
-  tap(closing, 60, 50);
-  press(closing, "去掉选中");
-  pressId(closing, "formation-refit-scope-all");
-  const rest = closing.state.choreography.formations.find(f => f.formationId === "f2").dancers;
-  assert.deepEqual(rest.map(d => d.id), [1, 3, 4, 5]);
-  const gaps = rest.map(d => d.x).sort((a, b) => a - b).slice(1).map((x, i, xs) => x - (i === 0 ? Math.min(...rest.map(d => d.x)) : xs[i - 1]));
-  assert.ok(Math.max(...gaps) - Math.min(...gaps) < 1, `别的队形收拢成等距，不留 2 号的空位：${rest.map(d => Math.round(d.x)).join(",")}`);
+  tap(others, 60, 50);
+  press(others, "去掉选中");
+  pressId(others, "formation-refit-scope-all");
+  const rest = others.state.choreography.formations.find(f => f.formationId === "f2").dancers;
+  assert.deepEqual(rest.map(d => [d.id, d.x, d.y]), line().filter(d => d.id !== 2).map(d => [d.id, d.x, d.y]));
 
   const alone = harness({ workspace: true, dancers: scattered() });
   press(alone, "舞者"); press(alone, "自动加一人");
@@ -1181,7 +1186,7 @@ test("加人的提示照实说：当前队形没人动不说排匀，别的队�
 // 主人 2026-12-25（盲审第五轮 3.4）：换队员时，新来的人直接站到走的人的位置，其他人不动。
 test("换队员：整支舞去掉 3 号再整支舞加一人，新来的人站到 3 号的位置，其他人回到原来的站位，提示照实说", () => {
   const notices = [];
-  // 前排 1 2 3、后排 4 5 6 的方阵；第二个队形是一横排。去掉 3 号时两个队形里剩下的人都会被收拢。
+  // 前排 1 2 3、后排 4 5 6 的方阵；第二个队形是一横排。去掉 3 号以后点「重新排匀」，两个队形里剩下的人都会被收拢。
   const grid = () => [20, 50, 80].flatMap((x, i) => [{ id: i + 1, name: String(i + 1), x, y: 65 }]).concat([20, 50, 80].map((x, i) => ({ id: i + 4, name: String(i + 4), x, y: 35 })));
   const row = () => [10, 26, 42, 58, 74, 90].map((x, i) => ({ id: i + 1, name: String(i + 1), x, y: 50 }));
   const h = harness({ workspace: true, dancers: grid(), onNotice: (text) => notices.push(text), before: (ctx) => {
@@ -1196,8 +1201,10 @@ test("换队员：整支舞去掉 3 号再整支舞加一人，新来的人站�
   tap(h, 80, 65);
   press(h, "去掉选中");
   pressId(h, "formation-refit-scope-all");
-  assert.match(notices.at(-1), /^已从 2 个队形去掉 3 号/);
+  assert.equal(notices.at(-1), "已从 2 个队形去掉 3 号，可撤销。", "其他人没动，不说挪了位置");
   assert.deepEqual(h.state.choreography.formations.map(f => f.dancers.length), [5, 5]);
+  refitOptions(h)[1].props.onPress(); h.render();
+  assert.match(notices.at(-1), /^已从 2 个队形去掉 3 号，其中 2 个队形里剩下的人也被挪了位置/);
   const without = all();
   assert.notEqual(placed(1), row().filter(d => d.id !== 3).map(d => `${d.id}:${d.x},${d.y}`).join(" "), "fixture: 去掉时一横排剩下的人被收拢过");
   pressId(h, "formation-refit-done");

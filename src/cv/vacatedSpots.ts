@@ -1,8 +1,8 @@
 /**
  * 换队员（主人 2026-12-25，盲审第五轮 3.4）：新来的人直接站到走的人的位置，其他人不动。
  *
- * 走一个、来一个在界面上是两步：先去掉，再加人。去掉时剩下的人照旧收拢（或留着空位）；队形把去掉之前谁站在哪记在
- * `vacated` 里。之后加人，只要剩下的人还站在去掉之后的位置上（没人被手动挪过、没再增减过别的人），第一个候选就是
+ * 走一个、来一个在界面上是两步：先去掉，再加人。去掉时剩下的人不动（主人 2026-12-25，盲审第七轮 3.19 / 4.23），
+ * 想收拢再自己点「重新排匀」；队形把去掉之前谁站在哪记在 `vacated` 里。之后加人，只要剩下的人还站在去掉之后的位置上（没人被手动挪过、没再增减过别的人），第一个候选就是
  * 「顶上空位」：新来的人站到走的人的位置，其他人回到去掉之前的站位。新来的人用的还是走的人的编号时，视频里那个
  * 位置的人仍旧是这个编号（trackId 跟着），检查页的视频编号、小图和队形图说的是同一个位置。
  *
@@ -11,11 +11,13 @@
 
 import type { Formation, FormationDancer, VacatedSpots } from "../types/formation";
 import { getDepthLayerForStageY } from "../utils/depthUncertainty";
-import { refitAcrossFormations, refitAfterAdd, type RefitBatchResult, type RefitChange, type RefitOption, type RefitScope } from "./formationRefit";
+import { refitAcrossFormations, refitAfterAdd, refitAfterRemove, type RefitBatchResult, type RefitChange, type RefitOption, type RefitScope } from "./formationRefit";
 import { MAX_TEMPLATE_PEOPLE } from "./formationTemplates";
 
 /** 「顶上空位」这个候选的编号。 */
 export const FILL_GAP_KEY = "fill-gap";
+/** 「留着空位」这个候选的编号（formationRefit 给的）。 */
+const KEEP_GAP_KEY = "keep-gap";
 /** 位置差在这以内算没动（舞台百分比；和 refitMoves 判「挪了位置」用的是同一个量级）。 */
 const SAME_SPOT = 0.25;
 
@@ -102,8 +104,18 @@ export function addOptions(formation: Pick<Formation, "dancers" | "vacated">, ad
 }
 
 /**
+ * 去掉若干人的候选摆法：第一个（默认）是其他人原地不动，后面是 refitAfterRemove 重排的那几种，第一种就是「重新排匀」。
+ * 主人 2026-12-25 定：只想少一个人时，别人的位置（尤其是手摆过的）不能跟着变。
+ */
+export function removeOptions(dancers: ReadonlyArray<FormationDancer>, ids: ReadonlyArray<number>): RefitOption[] {
+  const options = refitAfterRemove(dancers, ids);
+  return [...options.filter((option) => option.key === KEEP_GAP_KEY), ...options.filter((option) => option.key !== KEEP_GAP_KEY)];
+}
+
+/**
  * 按范围批量增减人（refitAcrossFormations），带上空位的记录：
- * - 去掉人：每个改到的队形记下去掉之前的站位（接着上一次去掉人、之后没人动过时，记的仍是最早那份）。
+ * - 去掉人：没选摆法时每个队形里其他人都不动。每个改到的队形记下去掉之前的站位（接着上一次去掉人、之后没人动过时，
+ *   记的仍是最早那份）。
  * - 加人：能顶上空位的队形默认顶上；当前队形明明能顶上、用户却改选了别的摆法时，别的队形也不顶上。
  *   顶上以后还有空位就接着记，否则这份记录用完了（改到的队形不再带 vacated）。
  */
@@ -116,7 +128,7 @@ export function refitWithVacancies(
 ): { patches: VacancyPatch[]; skippedFull: number } {
   const byId = new Map(formations.map((formation) => [formation.formationId, formation]));
   if (change.kind === "remove") {
-    const batch = refitAcrossFormations(formations, formationId, scope, change, chosenKey);
+    const batch = refitAcrossFormations(formations, formationId, scope, change, chosenKey ?? KEEP_GAP_KEY);
     return {
       ...batch,
       patches: batch.patches.map((patch) => {

@@ -1,12 +1,12 @@
 // 主人 2026-12-25（盲审第五轮 3.4）：换队员时，新来的人直接站到走的人的位置，其他人不动。
-// 走一个、来一个是两步（先去掉，再加人）。去掉时剩下的人照旧收拢；队形记下去掉之前谁站在哪，
-// 之后加人时新来的人顶上空位、其他人回到去掉之前的站位。中间有人被手动挪过，就不再顶上（免得盖掉手改）。
+// 走一个、来一个是两步（先去掉，再加人）。去掉时剩下的人默认不动（同一天第七轮盲审后定的），也可以选「重新排匀」；
+// 队形记下去掉之前谁站在哪，之后加人时新来的人顶上空位、其他人回到去掉之前的站位。中间有人被手动挪过，就不再顶上（免得盖掉手改）。
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { refitAfterAdd } from "../src/cv/formationRefit";
+import { refitAfterAdd, refitAfterRemove } from "../src/cv/formationRefit";
 import { generateTemplate } from "../src/cv/formationTemplates";
-import { addOptions, FILL_GAP_KEY, refitWithVacancies } from "../src/cv/vacatedSpots";
+import { addOptions, FILL_GAP_KEY, refitWithVacancies, removeOptions } from "../src/cv/vacatedSpots";
 import { importProjectJSON } from "../src/services/projectStorage";
 import type { Formation, FormationDancer } from "../src/types/formation";
 
@@ -32,9 +32,29 @@ function dance(): Formation[] {
   return [formation("a", 4, dancersOf("grid-3x2", 6)), formation("b", 14, dancersOf("v-6", 6)), formation("c", 24, dancersOf("row-6", 6))];
 }
 
+/** 去掉以后点了「重新排匀」（候选里的第二个）。 */
+const evened = (start: Formation[], formationId: string, ids: number[]) => refitWithVacancies(start, formationId, "all", { kind: "remove", ids },
+  removeOptions(start.find((item) => item.formationId === formationId)!.dancers, ids)[1].key);
+
+test("去掉一个人，其他人默认都不动：手摆过的队形、别的队形都一样；「重新排匀」是第二个候选", () => {
+  // 2 号被用户拖到了最右边。
+  const mine = dancersOf("grid-3x2", 6).map((d) => d.id === 2 ? { ...d, x: 95, y: 70 } : d);
+  const start = [formation("mine", 4, mine), ...dance().slice(1)];
+  for (const dancers of [mine, start[1].dancers, start[2].dancers]) {
+    const options = removeOptions(dancers, [4]);
+    assert.equal(options[0].key, "keep-gap");
+    assert.equal(spots(options[0].dancers), spots(dancers.filter((d) => d.id !== 4)));
+    assert.equal(options[1].key, refitAfterRemove(dancers, [4])[0].key, "原来默认的那种摆法还在，排第二");
+    assert.equal(options.length, refitAfterRemove(dancers, [4]).length);
+  }
+  const without = applied(start, refitWithVacancies(start, "mine", "all", { kind: "remove", ids: [4] }).patches);
+  without.forEach((item, index) => assert.equal(spots(item.dancers), spots(start[index].dancers.filter((d) => d.id !== 4)), item.formationId));
+  assert.notEqual(spots(applied(start, evened(start, "c", [4]).patches)[2].dancers), spots(without[2].dancers), "点了重新排匀才收拢");
+});
+
 test("整支舞去掉 3 号再整支舞加一人：新来的人站到 3 号原来的位置，其他人回到去掉之前的站位", () => {
   const start = dance();
-  const removed = refitWithVacancies(start, "a", "all", { kind: "remove", ids: [3] });
+  const removed = evened(start, "a", [3]);
   assert.equal(removed.patches.length, 3);
   const without = applied(start, removed.patches);
   assert.ok(without.every((item) => item.dancers.length === 5 && item.vacated), "每个队形都记下了去掉之前的站位");
@@ -58,7 +78,7 @@ test("整支舞去掉 3 号再整支舞加一人：新来的人站到 3 号原�
   assert.deepEqual(after[0].dancers.map((d) => d.id), [1, 2, 4, 5, 6, 3]);
 });
 
-test("去掉时选了「留着空位」：新来的人站到空位上，一个人都不用动", () => {
+test("去掉时留着空位：新来的人站到空位上，一个人都不用动", () => {
   const start = dance();
   const without = applied(start, refitWithVacancies(start, "b", "all", { kind: "remove", ids: [3] }, "keep-gap").patches);
   const added = refitWithVacancies(without, "b", "all", { kind: "add", dancer: newcomer });
@@ -84,7 +104,7 @@ test("去掉之后有人被手动挪过：这个队形不再顶上空位，照�
 
 test("当前队形能顶上空位、用户却改选了别的摆法：别的队形也不顶上，各用各的默认摆法", () => {
   const start = dance();
-  const without = applied(start, refitWithVacancies(start, "a", "all", { kind: "remove", ids: [3] }).patches);
+  const without = applied(start, evened(start, "a", [3]).patches);
   const other = addOptions(without[0], newcomer).find((option) => option.key !== FILL_GAP_KEY)!;
   const added = refitWithVacancies(without, "a", "all", { kind: "add", dancer: newcomer }, other.key);
   assert.ok(added.patches.every((patch) => patch.option.key !== FILL_GAP_KEY));
