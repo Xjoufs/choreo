@@ -1782,6 +1782,30 @@ test("picking people in the who-is-who strip highlights the same numbers on the 
   assert.deepEqual(sequence().props.highlightIds, []);
 });
 
+// 盲审第六轮 3.3：「整支舞都去掉」3 号以后，检查页「几号是谁」还列着 1–5 号的小图，点 3 号对调只得到「这个队形里没有这两个人」。
+test("the who-is-who strip drops a dancer who was removed from the whole dance", () => {
+  const h = harness({ ...harness().state, videoStatus: "loaded", videoInfo: { uri: "file:///dance.mov", duration: 16, width: 1920, height: 1080 } },
+    { platform: "ios", stubs: { IdentityCorrectionBar: { __esModule: true, default: "IdentityCorrectionBar" } } });
+  h.dispatch({ type: "APPLY_AUTO_FORMATION_ANALYSIS", payload: fivePeopleRun(h), replaceExisting: true });
+  const step = h.load("src/components/workflow/ReviewStep.tsx").default;
+  const props = { pendingApplication: false, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {}, onRelinkVideo() {},
+    onConfirmFormationReview() {}, onConfirmTransitionReview() {}, onSwapDancers: () => true };
+  const bar = () => { h.render(step, props); return find(h.render(step, props), (n) => n.type === "IdentityCorrectionBar"); };
+  assert.deepEqual(bar().props.people, [1, 2, 3, 4, 5]);
+  h.dispatch({ type: "REFIT_FORMATIONS", payload: { patches: h.state.choreography.formations.map((formation) => ({
+    formationId: formation.formationId, dancers: formation.dancers.filter((dancer) => dancer.id !== 3),
+  })) } });
+  assert.deepEqual(bar().props.people, [1, 2, 4, 5], "3 is no longer in the dance: no picture to tap");
+
+  // 改错条照给的名单画：没列的人没有小图。
+  const strip = harness(manualProject());
+  const tree = strip.render(strip.load("src/components/workflow/IdentityCorrectionBar.tsx").default,
+    { expectedPeople: 5, people: [1, 2, 4, 5], correctionCount: 0, onSwap: () => true });
+  const person = (id) => find(tree, (n) => n.props?.accessibilityLabel === `选择 ${id} 号`);
+  assert.ok(person(1) && person(2) && person(4) && person(5));
+  assert.equal(person(3), null);
+});
+
 // 独立复查 2026-12-23：检查页不管在算什么都写「正在按补点重新认人…」，对调时用户看到的是补点名的话；
 // 对调算完的结果也没有传到改错条。两样都来自识别流程，页面只管原样往下传。
 test("the correction strip is told what is being worked out and how the last swap ended", () => {

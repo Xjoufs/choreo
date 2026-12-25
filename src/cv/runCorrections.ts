@@ -228,6 +228,32 @@ export function swapDancerPlacement(dancers: FormationDancer[], a: number, b: nu
     : d.id === b ? clean({ ...d, ...placement(da) }) : d);
 }
 
+/**
+ * 队形里的人变了以后，待确认原因里只留还在队形里的人（盲审第六轮 3.3：去掉 1 号以后黄字还写「1、6 号当时在画面里明显变矮」）。
+ * 点了名的原因，人都不在了就整条去掉；本来就不点名的（形状待确认等）不动。没有变化时返回原数组。
+ */
+export function reviewReasonsAmong(
+  reasons: FormationReviewReason[] | undefined,
+  members: ReadonlySet<number>,
+): FormationReviewReason[] | undefined {
+  if (!reasons || reasons.length === 0) return reasons;
+  let changed = false;
+  const next: FormationReviewReason[] = [];
+  for (const reason of reasons) {
+    const gone = (ids: number[] | undefined) => Boolean(ids?.some((id) => !members.has(id)));
+    if (!gone(reason.dancerIds) && !gone(reason.wholeDancerIds)) { next.push(reason); continue; }
+    changed = true;
+    const dancerIds = reason.dancerIds.filter((id) => members.has(id));
+    if (dancerIds.length === 0) continue;
+    next.push({
+      ...reason,
+      dancerIds,
+      ...(reason.wholeDancerIds ? { wholeDancerIds: reason.wholeDancerIds.filter((id) => members.has(id)) } : {}),
+    });
+  }
+  return changed ? next : reasons;
+}
+
 /** 把 reviewReasons 中的舞者编号 a 与 b 互换并从小到大排序（同步互换 wholeDancerIds，C-09）。 */
 export function swapReviewReasons(
   reasons: FormationReviewReason[] | undefined,
@@ -936,6 +962,32 @@ function dancersTakenOut(run: AutoFormationAnalysisRun, formations: Formation[],
     for (const id of recognisedMembers(target, run)) if (!here.has(id)) out.add(id);
   }
   return out;
+}
+
+/**
+ * 这支舞里现在还有哪些编号（从小到大）：1…expectedPeople 里去掉用户「整支舞都去掉」的人。
+ * 检查页「几号是谁」的小图只列这些人（盲审第六轮 3.3：去掉的人还列在小图里，点他对调只得到「这个队形里没有这两个人」）。
+ */
+export function dancersInDance(run: AutoFormationAnalysisRun, formations: Formation[]): number[] {
+  const out = dancersTakenOut(run, formations, null);
+  return Array.from({ length: run.expectedPeople }, (_, index) => index + 1).filter((id) => !out.has(id));
+}
+
+/**
+ * 没把握的提示只对眼下这个队形里还在的人说（members）：被去掉的人不再提，挤到一起的记录里也去掉他；
+ * 记录里的人都不在了，这条记录不要。
+ */
+export function doubtsAmong(
+  members: Iterable<number>,
+  doubtful: number[],
+  events: Array<{ time: number; dancers: number[] }>,
+): { doubtful: number[]; events: Array<{ time: number; dancers: number[] }> } {
+  const here = new Set(members);
+  if (doubtful.every((id) => here.has(id)) && events.every((event) => event.dancers.every((id) => here.has(id)))) return { doubtful, events };
+  return {
+    doubtful: doubtful.filter((id) => here.has(id)),
+    events: events.map((event) => ({ ...event, dancers: event.dancers.filter((id) => here.has(id)) })).filter((event) => event.dancers.length > 0),
+  };
 }
 
 export function planMomentSave(

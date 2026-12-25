@@ -779,7 +779,7 @@ test("编号没把握的人：站定时段里多半帧没有直接编号（排�
 });
 
 // ---- 2026-11-22：「存此刻」停在已有队形上时替换它，不再静默不存 ----
-import { formationOwningMoment, planMomentSave, withFormationDancers, withMomentInserted } from "../src/cv/runCorrections";
+import { dancersInDance, doubtsAmong, formationOwningMoment, planMomentSave, withFormationDancers, withMomentInserted } from "../src/cv/runCorrections";
 
 function rowThenMoveThenTwoOneTwo() {
   // 0–6 秒一排；6–10 秒走位；10–16 秒 2-1-2（和上面「走位中的一刻」同一段）。
@@ -917,6 +917,25 @@ test("save-this-moment does not bring back a dancer the user took out, of the wh
   assert.ok("kind" in legacy && legacy.kind === "replace");
   if (!("kind" in legacy) || legacy.kind !== "replace") return;
   assert.deepEqual([ids(legacy.dancers), legacy.omitted], [[1, 2, 4, 5], [3]]);
+});
+
+// 盲审第六轮 3.3：整支舞去掉的人，检查页「几号是谁」的小图里还列着，点他对调只得到「这个队形里没有这两个人」；
+// 没把握的提示里也还提他。小图只列这支舞里还有的人，提示只对眼下这个队形里还在的人说。
+test("the who-is-who strip lists only the dancers still in the dance; doubt hints only name people still in the formation", () => {
+  const run = rowThenMoveThenTwoOneTwo();
+  assert.deepEqual(dancersInDance(run, run.formations), [1, 2, 3, 4, 5]);
+  const everywhere = run.formations.map((formation) => ({ ...formation, dancers: formation.dancers.filter((dancer) => dancer.id !== 3) }));
+  assert.deepEqual(dancersInDance(run, everywhere), [1, 2, 4, 5]);
+  // 只从一个队形里去掉的人还在这支舞里。
+  assert.deepEqual(dancersInDance(run, [everywhere[0], run.formations[1]]), [1, 2, 3, 4, 5]);
+  // 手工建的队形没有识别名单可比：谁也不算被去掉。
+  const manual = { formationId: "form-1", name: "新队形 0:03", videoTime: 3, dancers: [{ id: 1, name: "1", x: 1, y: 1 }], isAIGenerated: false, isManuallyEdited: true };
+  assert.deepEqual(dancersInDance(run, [manual]), [1, 2, 3, 4, 5]);
+  assert.deepEqual(dancersInDance(run, []), [1, 2, 3, 4, 5]);
+
+  const events = [{ time: 12, dancers: [1, 3, 4] }, { time: 20, dancers: [3] }];
+  assert.deepEqual(doubtsAmong([1, 2, 4, 5], [1, 3], events), { doubtful: [1], events: [{ time: 12, dancers: [1, 4] }] });
+  assert.deepEqual(doubtsAmong([1, 2, 3, 4, 5], [1, 3], events), { doubtful: [1, 3], events });
 });
 
 test("save-this-moment in a gap still inserts a new formation; an unrecognised moment still refuses with a reason", () => {

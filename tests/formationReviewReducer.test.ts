@@ -252,3 +252,39 @@ test("位置没把握的圈：人亲手摆过、队形也确认了才去掉", ()
   // 撤销确认：圈回来。
   assert.equal(ring(choreographyReducer(settled, { type: "UNDO_FORMATION_EDIT" })), true);
 });
+
+// 盲审第六轮 3.3：「整支舞都去掉」1 号以后，检查页的黄字还写「1、6 号当时在画面里明显变矮…」。
+// 人离开队形以后，这个队形的待确认原因里不再点他的名；点了名的原因，人都不在了就整条去掉。
+test("去掉人以后，待确认原因里不再提他", () => {
+  const base = createState();
+  const formation: Formation = {
+    ...pendingFormation,
+    dancers: [...pendingFormation.dancers, { id: 3, name: "3", x: 50, y: 40 }],
+    reviewReasons: [
+      { kind: "posture", dancerIds: [1, 3] },
+      { kind: "occluded", dancerIds: [1], wholeDancerIds: [1], whole: true },
+      { kind: "shape", dancerIds: [] },
+    ],
+  };
+  const state: ChoreographyState = { ...base, choreography: { ...base.choreography, formations: [formation] } };
+  const without = (from: ChoreographyState, id: number, type: "REFIT_FORMATIONS" | "UPDATE_FORMATION_DANCERS") => {
+    const dancers = from.choreography.formations[0].dancers.filter((dancer) => dancer.id !== id);
+    return choreographyReducer(from, type === "REFIT_FORMATIONS"
+      ? { type, payload: { patches: [{ formationId: "f-1", dancers }] } }
+      : { type, payload: { formationId: "f-1", dancers } });
+  };
+  const reasons = (next: ChoreographyState) => next.choreography.formations[0].reviewReasons;
+
+  for (const type of ["REFIT_FORMATIONS", "UPDATE_FORMATION_DANCERS"] as const) {
+    const removed = without(state, 1, type);
+    assert.deepEqual(reasons(removed), [{ kind: "posture", dancerIds: [3] }, { kind: "shape", dancerIds: [] }],
+      `${type}: 1 号的名字去掉；只说他一个人的那条整条去掉；不点名的那条不动`);
+    assert.equal(removed.choreography.formations[0].needsReview, true, "还是待确认：别的原因还在");
+    assert.deepEqual(reasons(choreographyReducer(removed, { type: "UNDO_FORMATION_EDIT" })), formation.reviewReasons, "撤销：原因回来");
+  }
+  // 只是挪了人、没人离开：原因原样（同一个数组）。
+  const moved = choreographyReducer(state, { type: "UPDATE_FORMATION_DANCERS", payload: {
+    formationId: "f-1", dancers: formation.dancers.map((dancer) => dancer.id === 1 ? { ...dancer, x: 35 } : dancer) } });
+  assert.equal(reasons(moved), formation.reviewReasons);
+});
+
