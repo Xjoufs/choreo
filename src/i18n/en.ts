@@ -647,6 +647,8 @@ export const EN: Record<string, string> = {
   "用此刻的站位替换这个队形？": "Replace this formation with the positions at this moment?",
   "视频停在 {0}，这一刻属于「{1}」。替换后它的站位改成此刻识别到的位置，手动摆过的位置也会换掉；舞者的名字和颜色不变。": "The video is stopped at {0}, which belongs to “{1}”. Replacing sets its positions to those recognised at this moment, including any you placed by hand; the dancers’ names and colours stay.",
   "你去掉的 {0} 号不会加回来。": "No. {0}, which you removed, will not be added back.",
+  "已存下此刻的队形": "This moment is saved as a formation",
+  "{0} 号不在视频里，先照旁边队形的位置放好了，请看一眼对不对。": "No. {0} isn't in the video, so they were placed where they stand in the formation next to it. Please check.",
   "“{0}”已换成此刻的站位": "“{0}” now has the positions from this moment",
   "换错了可以马上撤销。": "If that was a mistake you can undo it right now.",
   "要另加一个队形，请先把视频拖到时间条上两个队形之间的空档。": "To add another formation instead, drag the video to a gap between two formations on the timeline first.",

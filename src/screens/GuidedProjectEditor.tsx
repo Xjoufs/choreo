@@ -449,6 +449,11 @@ export default function GuidedProjectEditor() {
       );
       return;
     }
+    // 视频里没有的人（自己加的）也照前后队形放进来了：位置是照搬的，当场说一声。
+    const { carried } = plan;
+    if (carried.length > 0) {
+      Alert.alert(tx("已存下此刻的队形"), tx("{0} 号不在视频里，先照旁边队形的位置放好了，请看一眼对不对。", txList(carried)));
+    }
     if (preview) {
       const result = withMomentInserted(preview, plan);
       choreoDispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: result.run });

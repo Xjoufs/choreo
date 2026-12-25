@@ -16,7 +16,7 @@ import {
 import { createLocalProjectIdentity, DEFAULT_PROJECT_TITLE } from "../services/projectIdentity";
 import type { ProjectDraft, ProjectRestoreData, ReplacedWork, ReviewSource, UnfinishedNaming } from "../types/project";
 import { withShapeOfDancers } from "../cv/formationShape";
-import { confirmedFormation, reviewReasonsAmong, swapDancerPlacement, swapReviewReasons, withoutFormation } from "../cv/runCorrections";
+import { confirmedFormation, formationWithSwap, reviewReasonsAmong, runRenumberedFrom, swapKeepingEdits, swappedBackHere, withoutFormation } from "../cv/runCorrections";
 import { FORMATION_MIN_GAP, nameAfterRetiming } from "../utils/addFormation";
 import { withoutSettledDepthDoubts } from "../utils/depthUncertainty";
 import { buildFormationTimeline, formationRangeProblem, ownRangeOf } from "../cv/formationTimeline";
@@ -464,24 +464,22 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
     case "SWAP_DANCERS_FROM": {
       const { time, a, b, formationId } = action.payload;
       if (a === b) return state;
-      let changed = false;
-      const formations = state.choreography.formations.map((formation) => {
-        const inScope = formationId !== undefined
-          ? formation.formationId === formationId
-          : formation.videoTime >= time - 0.02;
-        if (!inScope) return formation;
-        const swapped = swapDancerPlacement(formation.dancers, a, b);
-        if (swapped === formation.dancers) return formation;
-        changed = true;
-        // 待确认原因里的编号跟着对调（审查 C-09）。
-        // 「从此起对调编号」是说编号认错了：识别到的站位里这两人也对调（和复核页的对调一致），否则「恢复原始站位」会悄悄撤掉它
-        //（审查 2026-11-30 必须改 1）。「交换位置（仅此队形）」是给两人换了位置，和拖动一样：视频里站的还是原来那样，原始站位不动
-        //（盲审第七轮 3.8：换过位置的两个人，「原始站位」里也跟着换了，和视频对不上）。
-        return { ...formation, dancers: swapped, ...(formation.rawDancers && formationId === undefined ? { rawDancers: swapDancerPlacement(formation.rawDancers, a, b) } : {}), isManuallyEdited: true, ...(formation.reviewReasons ? { reviewReasons: swapReviewReasons(formation.reviewReasons, a, b) } : {}) };
+      const { formations } = state.choreography;
+      const run = state.autoAnalysis?.applicationStatus === "applied" ? state.autoAnalysis : null;
+      const only = formations.find((formation) => formation.formationId === formationId);
+      const back = run && only && swappedBackHere(run, only, a, b)
+        ? swapKeepingEdits(run, state.calibration, { formations, transitions: state.formationTransitions }, only.videoTime, a, b, { formationId: only.formationId }) : null;
+      if (back) return withFormationEditHistory(state, {
+        choreography: { ...state.choreography, formations: back.formations }, autoAnalysis: { ...back.analysis, applicationStatus: "applied" },
       });
-      if (!changed) return state;
+      const renumbered = formationId === undefined ? runRenumberedFrom(run, formations, time, a, b) : null;
+      const next = formations.map((formation) =>
+        (formationId !== undefined ? formation.formationId !== formationId : formation.videoTime < time - 0.02) ? formation
+          : formationWithSwap(formation, a, b, formationId !== undefined ? "this-only" : "from-here", renumbered !== null));
+      if (next.every((formation, index) => formation === formations[index])) return state;
       return withFormationEditHistory(state, {
-        choreography: { ...state.choreography, formations },
+        choreography: { ...state.choreography, formations: next },
+        ...(renumbered ? { autoAnalysis: { ...renumbered, applicationStatus: "applied" as const } } : {}),
       });
     }
     case "APPLY_IDENTITY_CORRECTION": {
