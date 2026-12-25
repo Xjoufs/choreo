@@ -4,6 +4,8 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
 
+import { animatedStub, uiStubs } from "./support/uiStubs.mjs";
+
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
 const sourceRoot = path.resolve(process.env.CHOREO_SOURCE_ROOT ?? ".");
@@ -61,7 +63,7 @@ function harness(choreo, editorOverrides = {}, layout = PHONE) {
   const stubs = {
     react,
     "react/jsx-runtime": { jsx: element, jsxs: element, Fragment: "Fragment" },
-    "react-native": { ...host("Pressable", "ScrollView", "Text", "TextInput", "View"), StyleSheet: { create: (styles) => styles, absoluteFill: {} }, Platform: { OS: "ios" },
+    "react-native": { ...host("Pressable", "ScrollView", "Text", "TextInput", "View"), StyleSheet: { create: (styles) => styles, absoluteFill: {} }, Platform: { OS: "ios" }, ...animatedStub(),
       useWindowDimensions: () => ({ width: layout.width, height: layout.height }) },
     "react-native-safe-area-context": host("SafeAreaView"),
     "@expo/vector-icons": host("Feather"),
@@ -98,7 +100,11 @@ function harness(choreo, editorOverrides = {}, layout = PHONE) {
       formationsForView: (...args) => viewOptions().formationsForView(...args),
     },
     useScreenLayout: { useScreenLayout: () => layout },
-    FormationMotionStage: host("FormationMotionStage", "FormationTrack", "MiniFormationStage", "FormationLegend"),
+    FormationMotionStage: { ...host("FormationMotionStage", "FormationTrack", "MiniFormationStage", "FormationLegend"),
+      LOST_OPACITY: 0.45, DEPTH_RING_COLOR: "#f2a122", TRACK_SWATCH: {} },
+    "react-native-svg": { __esModule: true, default: "Svg", ...host("Circle", "G", "Line", "Path", "Rect"), Text: "SvgText" },
+    // 底部卡片：开着就是一层 Modal，关了就没有。
+    ...uiStubs(element),
   };
   const cache = new Map();
   function load(file) {
@@ -1045,11 +1051,7 @@ test("the piece can be renamed and shared from the overview, manual pieces inclu
   assert.deepEqual(h.actions, [{ type: "RENAME_PROJECT", payload: "年会开场" }]);
   assert.equal(input(), null);
 
-  // 在「跟视频看」页签里也点得到：菜单里选「改作品名」就到一览，输入框已经打开。
-  find(h.render(), (node) => node.type === "Pressable" && node.props.accessibilityLabel === "跟视频看").props.onPress();
-  button(h.render(), "更多").props.onPress();
-  button(h.render(), "改作品名").props.onPress();
-  assert.ok(input(), "the overview is open with the name ready to type");
+  button(h.render(), "修改作品名称").props.onPress();
   input().props.onChangeText("写了一半就返回");
   button(h.render(), "返回").props.onPress();
   assert.deepEqual(h.actions.at(-1), { type: "RENAME_PROJECT", payload: "写了一半就返回" }, "leaving keeps what was typed");
@@ -1068,6 +1070,89 @@ test("the piece can be renamed and shared from the overview, manual pieces inclu
   assert.equal(h.actions.at(-1), "export");
   tree = h.render();
   assert.equal(find(tree, (node) => node.props?.testID === "score-menu"), null, "the menu closes");
+});
+
+// 盲审第九轮 4.50：在「跟视频看」点「改作品名」被带到一览，改完也不回来，还得自己找回刚才那一刻。
+test("renaming from the … menu happens in place: same tab, same moment, and the music stops while typing", () => {
+  const formations = project().choreography.formations;
+  const h = harness(project({ choreography: { title: "未命名编舞", formations }, videoInfo: video, videoStatus: "loaded" }), { currentTime: 6.4, isPlaying: true });
+  const input = () => find(h.render(), (node) => node.type === "TextInput" && node.props.accessibilityLabel === "作品名称");
+  const onWatchTab = () => find(h.render(), (node) => node.props?.accessibilityRole === "tab" && node.props.accessibilityLabel === "跟视频看").props.accessibilityState.selected;
+  const open = () => { button(h.render(), "更多").props.onPress(); button(h.render(), "改作品名").props.onPress(); };
+  open();
+  assert.equal(h.editor.isPlaying, false, "typing with the music on is no use to anybody");
+  assert.ok(find(h.render(), (node) => node.type === "Modal"), "in a sheet over the page");
+  assert.equal(find(h.render(), (node) => node.props?.testID === "score-menu"), null, "the menu is out of the way");
+  assert.equal(input().props.value, "未命名编舞");
+  // 空名字存不了；取消什么都不改。
+  input().props.onChangeText("  ");
+  assert.equal(button(h.render(), "保存名称").props.disabled, true);
+  button(h.render(), "取消改名").props.onPress();
+  assert.equal(input(), null);
+  open();
+  assert.equal(input().props.value, "未命名编舞", "what was typed and cancelled is not there next time");
+  button(h.render(), "保存名称").props.onPress();
+  assert.deepEqual(h.actions, [], "nothing changed: the default name does not become a name somebody chose");
+  open();
+  input().props.onChangeText(" 年会开场 ");
+  button(h.render(), "保存名称").props.onPress();
+  assert.deepEqual(h.actions, [{ type: "RENAME_PROJECT", payload: "年会开场" }]);
+  assert.equal(input(), null, "the sheet is gone");
+  assert.equal(onWatchTab(), true, "still on the tab it was opened on");
+  assert.equal(stageTrack(h.render()).props.time, 6.4, "still at the same moment");
+  // 一览里从菜单改也一样在原地；点标题就地改照旧（上面那条测试）。
+  openOverview(h);
+  open();
+  assert.ok(find(h.render(), (node) => node.type === "Modal"));
+  assert.equal(onWatchTab(), false);
+});
+
+// 盲审第九轮 1.15、3.13：改过站位的队形，视频里的人和图上的圆点对不上，中间那条却还写着「视频和队形一起走」。
+test("where somebody changed the positions, the link bar says the stage follows the edit; elsewhere it says what it always did", () => {
+  const LINKED = "已联动：视频和队形一起走", EDITED = "已联动：这一段你改过，照你改的画";
+  const seen = (id, time, x) => ({ ...formation(id, time, x), isManuallyEdited: false, dancers: dancers(x).map((d) => ({ ...d, trackId: `dancer-${d.id}` })) });
+  const recognised = [seen("a", 2, 20), seen("b", 10, 60), seen("c", 18, 30)];
+  const segments = recognised.map((f) => ({ linkedFormationId: f.formationId, startTime: f.videoTime - 1, endTime: f.videoTime + 3 }));
+  const run = { formations: recognised, segments, frames: [], sampleFps: 10, formationTransitions: [] };
+  const at = (formations, time, extra = {}, editor = {}) => {
+    const h = harness(project({ videoInfo: video, videoStatus: "loaded", autoAnalysis: run, choreography: { formations }, ...extra }), { currentTime: time, ...editor });
+    const bar = find(h.render(), (node) => node.type === "Pressable" && node.props.accessibilityRole === "switch" && /已联动|已拆开/.test(node.props.accessibilityLabel));
+    return { words: bar && text(bar).split(" | ")[0], hint: bar?.props.accessibilityHint, bar };
+  };
+  const [a, b, c] = recognised;
+  const said = (formations, time) => at(formations, time).words;
+  const edited = (patch) => [a, { ...b, isManuallyEdited: true, ...patch }, c];
+
+  assert.equal(said(recognised, 10), LINKED);
+  const moved = edited({ dancers: b.dancers.map((d) => d.id === 1 ? { ...d, x: 30 } : d) });
+  assert.equal(said(moved, 10), EDITED, "holding the edited formation");
+  assert.equal(said(moved, 8.5), EDITED, "walking into it");
+  assert.equal(said(moved, 15.5), EDITED, "walking out of it");
+  assert.equal(said(moved, 3), LINKED, "another formation nobody touched");
+  assert.equal(said(moved, 18.5), LINKED);
+  // 读屏也听得到；高度靠同一行字撑着，不多出一行。
+  assert.equal(at(moved, 10).hint, EDITED);
+  assert.equal(at(moved, 3).hint, undefined);
+  const height = (time) => at(moved, time).bar.props.style.flat().filter(Boolean).find((s) => s.minHeight)?.minHeight;
+  assert.equal(height(10), height(3));
+
+  assert.equal(said(edited({ name: "开场" }), 10), LINKED, "only renamed");
+  assert.equal(said(edited({ needsReview: false }), 10), LINKED, "only confirmed");
+  const [one, two] = b.dancers;
+  assert.equal(said(edited({ dancers: [{ ...one, id: 2, name: "2" }, { ...two, id: 1, name: "1" }] }), 10), LINKED, "numbers corrected: the tags on the video changed with them");
+  assert.equal(said(edited({ dancers: [{ ...one, x: two.x, y: two.y }, { ...two, x: one.x, y: one.y }] }), 10), EDITED, "two people changed places in this formation only");
+  assert.equal(said(edited({ dancers: [one] }), 10), EDITED, "somebody taken out");
+  assert.equal(said([a, b, { ...formation("mine", 14, 50) }, c], 14.1), EDITED, "a formation the user added");
+  assert.equal(said([a, { ...b, isManuallyEdited: true, startTime: 9, endTime: 16 }, c], 15), EDITED, "held longer than in the video");
+  assert.equal(said([a, { ...b, isManuallyEdited: true, startTime: 9, endTime: 16 }, c], 11), LINKED, "the seconds it was held in the video anyway");
+
+  // 视频放完以后只有队形，没有东西可以对；手工作品、拆开播放、视频放不了时也不说。
+  const late = [a, b, c, { ...formation("late", 40, 50) }];
+  assert.equal(said(late, 40.5), LINKED);
+  assert.equal(at([formation("x", 2, 20), formation("y", 6, 60)], 2, { autoAnalysis: null }).words, LINKED);
+  const h = harness(project({ videoInfo: video, videoStatus: "loaded", autoAnalysis: run, choreography: { formations: moved } }), { currentTime: 10 });
+  button(h.render(), "已联动，点一下拆开").props.onPress();
+  assert.match(text(h.render()), /已拆开：各播各的/);
 });
 
 // 盲审第七轮 4.3：改队形页的「播放队形」过来的。
@@ -1135,27 +1220,44 @@ test("only the person being followed gets a next step; watching everyone stays u
 });
 
 // 标准队形照真实大小画以后（主人 2026-12-25）：站得挤的作品，小图缩成一团，看不出是什么队形、从哪来。
-test("overview: the small pictures of a tightly packed work are enlarged together, by one factor; the stage keeps the real size", () => {
+// 盲审第九轮 2.3：把一个人拖到台边，没动过的别的队形的小图也跟着缩成一团。
+// 规矩改了：整个作品一个档（只看最近两人有多近），「不出画」由每张小图自己收，所以不再是「一个倍数管全部」。
+test("overview: a tightly packed work is enlarged by one step; editing one formation leaves the other pictures alone; the stage keeps the real size", () => {
   const row = (gap, y = 50) => [0, 1, 2, 3].map((i) => ({ id: i + 1, name: String(i + 1), x: 50 + (i - 1.5) * gap, y }));
   const formations = [row(8), row(12, 60)].map((dancers, index) => ({ ...formation(index ? "b" : "a", 2 + index * 6, 20), dancers }));
   const h = harness(project({ choreography: { formations } }));
   button(h.render(), "一览").props.onPress();
   const tree = h.render();
   const minis = all(tree, (node) => node.type === "MiniFormationStage");
-  assert.equal(new Set(minis.map((node) => node.props.zoom)).size, 1, "one factor: which formation is wider can still be read");
+  assert.equal(new Set(minis.map((node) => node.props.zoom)).size, 1, "both fit: the same size, so which formation is wider can still be read");
   assert.ok(minis[0].props.zoom > 1.3, String(minis[0].props.zoom));
   assert.deepEqual(minis[0].props.dancers.map((dancer) => dancer.x), row(8).map((dancer) => dancer.x), "the positions themselves are not touched");
 
-  const { thumbnailZoom, zoomedSpots } = h.load("src/components/stageMarks.ts");
+  const { cardZoom, thumbnailZoom, zoomedSpots } = h.load("src/components/stageMarks.ts");
+  // 把一个人拖到最左边：只有这张小图变，别的一点不动。
+  const three = [row(8), row(12, 60), row(9, 40)];
+  const zooms = (list) => {
+    const page = harness(project({ choreography: { formations: list.map((dancers, index) => ({ ...formation("abc"[index], 2 + index * 6, 20), dancers })) } }));
+    return all(openOverview(page), (node) => node.type === "MiniFormationStage").map((node) => node.props.zoom);
+  };
+  const before = zooms(three);
+  const after = zooms([three[0].map((d) => d.id === 1 ? { ...d, x: 2 } : d), three[1], three[2]]);
+  assert.deepEqual(after.slice(1), before.slice(1), "untouched formations keep their size");
+  assert.ok(after[0] < 1, `the edited one shrinks on its own until the person at the edge is in the picture, got ${after[0]}`);
+  // 站在侧幕、台口（0 和 100）的人整个在画里：圆点半径 6。
+  const edge = [{ x: 0, y: 50 }, { x: 100, y: 100 }, { x: 50, y: 0 }];
+  for (const spot of zoomedSpots(edge, cardZoom(edge, 1))) assert.ok([spot.x, spot.y].every((at) => at >= 6 && at <= 94), JSON.stringify(spot));
   assert.equal(thumbnailZoom([row(20), row(24)]), 1, "a work that is spread out stays as it is");
   assert.equal(thumbnailZoom([]), 1);
   assert.equal(thumbnailZoom([[{ x: 50, y: 50 }]]), 1);
   // 只有一个队形里两个人叠着：不因为他们把整个作品撑大。
   const stacked = [...row(20).slice(0, 3), { x: 20, y: 50.5 }];
   assert.equal(thumbnailZoom([row(20), stacked, row(20)]), 1);
+  // 挪一个人只会让中位数动一点点，不换档。
+  assert.equal(thumbnailZoom([row(8), row(8.6), row(9)]), thumbnailZoom([row(8), row(8.6), row(10)]));
   // 再挤也不放到出画：最远的人离正中 40。
   const crowded = [Array.from({ length: 12 }, (_, i) => ({ x: 50 + (i - 5.5) * 4, y: 50 }))];
-  const farthest = Math.max(...zoomedSpots(crowded[0], thumbnailZoom(crowded)).map((spot) => Math.abs(spot.x - 50)));
+  const farthest = Math.max(...zoomedSpots(crowded[0], cardZoom(crowded[0], thumbnailZoom(crowded))).map((spot) => Math.abs(spot.x - 50)));
   assert.ok(Math.abs(farthest - 40) < 1e-9, String(farthest));
 });
 
@@ -1216,4 +1318,74 @@ test("a short name is what the dot shows, so the video tag shows the same; the l
   chip(2).props.onPress();
   tree = h.render();
   assert.match(text(find(tree, (node) => node.props?.testID === "score-summary")), /^1（2 号）的走位/);
+});
+
+// 盲审第九轮 1.22、2.19、3.23：说明是一大段小灰字，盖住舞台；在一览里点「？」又几乎看不出变化；左右按谁算、问号是什么都没写。
+test("看说明: a sheet of short lines with drawn samples, listing only what this page of this work shows, gone when the tab changes", () => {
+  const seen = (id, time, x, extra = {}) => ({ ...formation(id, time, x), isManuallyEdited: false, rawDancers: dancers(x),
+    dancers: dancers(x).map((d) => ({ ...d, trackId: `dancer-${d.id}`, ...(extra[d.id] ?? {}) })) });
+  const person = (id, x) => ({ trackId: `dancer-${id}`, trackingState: "tracked", identityConfidence: 1, confidence: 0.9, keypoints: [], bbox: { x1: x - 50, y1: 200, x2: x + 50, y2: 900 }, footPoint: { x, y: 900 }, needsReview: false });
+  const frames = Array.from({ length: 101 }, (_, k) => ({ timestamp: k / 10, imageSize: { width: 1000, height: 1000 }, persons: [person(1, 200 + Math.max(0, Math.min(40, k - 40)) * 10), person(2, 800)], needsReview: false }));
+  const work = (extra) => project({ videoInfo: video, videoStatus: "loaded",
+    autoAnalysis: { formations: [], segments: [{ linkedFormationId: "a", startTime: 0, endTime: 4 }, { linkedFormationId: "b", startTime: 8, endTime: 10 }], frames, sampleFps: 10, formationTransitions: [] },
+    choreography: { formations: [seen("a", 2, 20, extra), { ...seen("b", 9, 60), needsReview: true }] } });
+  const lines = (tree) => Object.fromEntries(all(tree, (node) => /^stage-help-/.test(node.props?.testID ?? "")).map((node) => [node.props.testID.slice(11), text(node).split(" | ").at(-1)]));
+  const sheet = (tree) => find(tree, (node) => node.type === "Modal");
+  const openHelp = (h) => { button(h.render(), "更多").props.onPress(); button(h.render(), "看说明").props.onPress(); return h.render(); };
+
+  const h = harness(work({ 1: { trackingState: "lost" }, 2: { depthUncertain: true } }), { currentTime: 3, isPlaying: true });
+  let tree = openHelp(h);
+  assert.equal(h.editor.isPlaying, false, "the sheet covers the stage: nothing runs on behind it");
+  const watch = lines(sheet(tree));
+  assert.match(watch.sides, /左右是从观众看过去的左右。开了镜像就反过来/);
+  assert.match(watch.dashed, /路线是估的/);
+  assert.match(watch.target, /^空心圈/);
+  for (const key of ["lost", "ring", "hold", "pending", "move"]) assert.ok(watch[key], `${key} is on this page, so it is explained`);
+  for (const key of ["tail", "from", "review", "number", "unknown", "estimated"]) assert.equal(watch[key], undefined, `${key} is not drawn here`);
+  for (const sentence of Object.values(watch)) assert.ok(sentence.length <= 45, `one short sentence per sample: ${sentence}`);
+  // 每条左边有一个画出来的小样，字是正文大小、正文颜色，不是小灰字。
+  for (const row of all(sheet(tree), (node) => /^stage-help-/.test(node.props?.testID ?? ""))) {
+    const [sample, words] = row.props.children;
+    assert.ok(["Svg", "View", "Text"].includes(sample.type) && sample !== words);
+    assert.equal(words.props.style.fontSize, 14);
+    assert.equal(words.props.style.color, h.load("src/constants/theme.ts").STUDIO_COLORS.text);
+  }
+  // 手机上不超过屏幕的一多半，多的在里面滚动。
+  const list = find(sheet(tree), (node) => node.type === "ScrollView");
+  assert.ok(list.props.style.maxHeight < PHONE.height / 2, String(list.props.style.maxHeight));
+
+  // 换页就收起；在一览里打开讲的是一览。
+  button(tree, "一览").props.onPress();
+  tree = h.render();
+  assert.equal(sheet(tree), null, "it stays with the page it was opened on");
+  const overview = lines(sheet(openHelp(h)));
+  assert.match(overview.tail, /短尾巴/);
+  assert.match(overview.review, /「\?」/);
+  assert.match(overview.number, /第几个队形/);
+  for (const key of ["ring", "solid", "dashed", "target", "focus", "wing"]) assert.equal(overview[key], undefined, `${key} is not drawn on the small pictures`);
+  button(h.render(), "关闭说明").props.onPress();
+  assert.equal(sheet(h.render()), null);
+  // 只看一个人时小图画的是整条虚线和空心圈，不是短尾巴。
+  find(h.render(), (node) => node.props?.testID === "score-cast-1").props.onPress();
+  const following = lines(sheet(openHelp(h)));
+  assert.equal(following.tail, undefined);
+  assert.match(following.from, /上一个队形/);
+  button(h.render(), "关闭说明").props.onPress();
+
+  // 开着镜像：左右反过来，照实说。
+  button(h.render(), "更多").props.onPress();
+  find(h.render(), (node) => node.props?.accessibilityRole === "switch" && /^镜像已关闭/.test(node.props.accessibilityLabel)).props.onPress();
+  assert.match(lines(sheet(openHelp(h))).sides, /开着镜像.*相反/);
+
+  // 没有人带橙色圈、没有人认丢：不讲。手工作品的线是两点之间的直线，照实说。
+  const plain = lines(sheet(openHelp(harness(work({}), { currentTime: 3 }))));
+  assert.deepEqual([plain.ring, plain.lost], [undefined, undefined]);
+  const manual = lines(sheet(openHelp(harness(project()))));
+  assert.match(manual.dashed, /不是他实际走的路/);
+  assert.deepEqual([manual.solid, manual.tidied], [undefined, undefined]);
+  assert.match(manual.estimated, /手工摆的队形/);
+  // 谁也没动过的作品，图上没有线、空心圈和短尾巴。
+  const still = project({ choreography: { formations: [formation("a", 2, 20), formation("b", 6, 20)] } });
+  const quiet = lines(sheet(openHelp(harness(still))));
+  assert.deepEqual([quiet.dashed, quiet.target], [undefined, undefined]);
 });

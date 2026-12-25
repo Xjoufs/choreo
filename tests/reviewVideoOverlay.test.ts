@@ -259,43 +259,96 @@ test("when the dancers already fill the frame, or sizes are unknown, the video s
   assert.ok(Math.abs(zoom.translateX) <= (renderedW * zoom.scale - 440) / 2 + 0.01 || renderedW * zoom.scale <= 440);
 });
 
-// ---- 盲审第八轮 1.16：换位时编号牌在头顶和脚下之间跳 ----
+// ---- 盲审第八轮 1.16、第九轮 3.15：换位时编号牌在头顶和脚下之间跳 ----
+import { planTagSides } from "../src/components/workflow/reviewVideoOverlay";
 import { loadRealFixture } from "./fixtures/realFixtures";
 
-test("while playing, a tag stays on the side it is on until it would land on somebody else", () => {
-  const rect = { renderedW: 390, renderedH: 220, offsetX: 0, offsetY: 0 };
-  const front = { trackId: "front", normalizedX: 0.5, normalizedY: 0.4, normalizedFootY: 0.9, normalizedHalfWidth: 0.06 };
-  const back = (x: number) => ({ trackId: "back", normalizedX: x, normalizedY: 0.2, normalizedFootY: 0.62, normalizedHalfWidth: 0.05 });
-  const sides = new Map();
-  const overHead = (x: number, kept?: Map<string, "feet" | "head">) => reviewTagPositions([front, back(x)], rect, kept)[1].top < 0.2 * rect.renderedH;
-  assert.equal(overHead(0.52, sides), true, "starts hidden behind the front dancer: above the head");
-  assert.equal(overHead(0.72), false, "fixture: looked at on its own, out here the tag would be at the feet");
-  assert.equal(overHead(0.72, sides), true, "walking out from behind: the tag comes along on the same side");
-  assert.equal(overHead(0.72, new Map()), false, "after a jump it is picked afresh");
-  // 头顶真的落到更后面的人身上了，才换到脚下；之后也不马上换回来。
-  const behind = { trackId: "last", normalizedX: 0.72, normalizedY: 0, normalizedFootY: 0.5, normalizedHalfWidth: 0.05 };
-  const moved = reviewTagPositions([front, back(0.72), behind], rect, sides)[1];
-  assert.ok(moved.top >= 0.62 * rect.renderedH, "not left sitting on the person further back");
-  assert.equal(overHead(0.72, sides), false);
+const stageRect = { renderedW: 390, renderedH: 220, offsetX: 0, offsetY: 0 };
+/** 一段画面：每 0.1 秒一帧，people(t) 给出这时每个人的框（占画面的比例）。 */
+const clip = (seconds: number, people: (t: number) => Record<string, { x: number; top: number; foot: number; half?: number } | null>): NativePoseFrameDetection[] =>
+  Array.from({ length: Math.round(seconds * 10) + 1 }, (_, k) => k / 10).map((t) => ({
+    timestamp: t, imageSize: { width: 1000, height: 1000 }, needsReview: false,
+    persons: Object.entries(people(t)).flatMap(([trackId, at]) => at === null ? [] : [{
+      trackId, trackingState: "tracked" as const, identityConfidence: 1, confidence: 1, keypoints: [], needsReview: false,
+      bbox: { x1: (at.x - (at.half ?? 0.05)) * 1000, x2: (at.x + (at.half ?? 0.05)) * 1000, y1: at.top * 1000, y2: at.foot * 1000 },
+      footPoint: { x: at.x * 1000, y: at.foot * 1000 },
+    }]),
+  }));
+const front = { x: 0.5, top: 0.4, foot: 0.9, half: 0.06 };
+const behindFront = (x: number) => ({ x, top: 0.2, foot: 0.62 });
+
+test("two people brushing past each other: the tag stays where it is", () => {
+  // 后排的人从左走到右，在前排的人身后只有 0.3 秒左右。
+  const sides = planTagSides(clip(4, (t) => ({ front, back: behindFront(Math.min(0.94, 0.1 + t * 0.6)) })), stageRect);
+  const seen = new Set(Array.from({ length: 41 }, (_, k) => sides(k / 10).get("back")));
+  assert.deepEqual([...seen], ["feet"], "no jump up and back down");
 });
 
-test("on real footage of five dancers the tags change sides a few times in twenty seconds, not twice a second", () => {
+test("somebody who stays hidden gets the tag above the head from the moment they are hidden, once, and keeps it after coming out", () => {
+  // 1 秒起走到前排的人身后，3 秒起走出来。
+  const x = (t: number) => (t < 1 ? 0.2 : t < 3 ? 0.51 : 0.8);
+  const sides = planTagSides(clip(5, (t) => ({ front, back: behindFront(x(t)) })), stageRect);
+  const at = (t: number) => sides(t).get("back");
+  assert.equal(at(0.9), "feet");
+  assert.equal(at(1), "head", "at once: while it waits, the tag would sit on the person in front and be read as their number");
+  assert.equal(at(4.5), "head", "nobody is in the way of the head: no reason to go back");
+  assert.equal(sides(2).get("front"), "feet", "the one in front never moves the tag");
+  // 看的是时刻，不是怎么来的：播到这里、从后面拖回来，结果一样。
+  assert.deepEqual([4.5, 2, 0.5, 2, 4.5].map(at), ["head", "head", "feet", "head", "head"]);
+});
+
+test("after changing sides a tag stays at least a second", () => {
+  // 脚下被挡 0.6 秒，接着头顶落到更后面的人身上、脚下空出来。
+  const sides = planTagSides(clip(6, (t) => ({
+    front: { ...front, x: t < 1.6 ? 0.5 : 0.9 }, back: behindFront(0.51), last: { x: t < 1.6 ? 0.1 : 0.51, top: 0, foot: 0.5 },
+  })), stageRect);
+  const when = Array.from({ length: 61 }, (_, k) => k / 10).filter((t, k, all) => k > 0 && sides(t).get("back") !== sides(all[k - 1]).get("back"));
+  assert.ok(when.length >= 1);
+  when.forEach((t, i) => { if (i > 0) assert.ok(t - when[i - 1] >= 1 - 1e-9, `changed at ${when}`); });
+  assert.equal(sides(5).get("back"), "feet", "and then it does come down: above the head it sits on somebody for good");
+});
+
+test("stopped to look: a tag that sits on somebody at this very moment moves to the clear side", () => {
+  const sides = planTagSides(clip(4, (t) => ({ front, back: behindFront(Math.min(0.94, 0.1 + t * 0.6)) })), stageRect);
+  assert.equal(sides(0.7).get("back"), "feet", "playing: stays through the crossing");
+  assert.equal(sides(0.7, true).get("back"), "head", "paused in the middle of it: who is who has to be readable");
+  assert.equal(sides(0.2, true).get("back"), "feet", "nothing in the way: nothing changes");
+});
+
+test("a tag is placed on the side it is given, and says how far the other side is", () => {
+  const back = { trackId: "back", normalizedX: 0.8, normalizedY: 0.2, normalizedFootY: 0.62, normalizedHalfWidth: 0.05 };
+  const [feet] = reviewTagPositions([back], stageRect);
+  const [head] = reviewTagPositions([back], stageRect, new Map([["back", "head" as const]]));
+  assert.deepEqual([feet.side, head.side], ["feet", "head"]);
+  assert.ok(head.top + REVIEW_TAG_SIZE <= 0.2 * stageRect.renderedH);
+  assert.equal(feet.top - head.top, head.travel, "so it can slide along the person instead of jumping");
+});
+
+test("on real footage of five dancers the tags change sides a few times in twenty seconds, not twice a second, and hardly ever sit on somebody", () => {
   const { frames, sampleFps, expectedPeople } = loadRealFixture("itzy5-140-160.json.gz");
   const people = Array.from({ length: expectedPeople }, (_, i) => ({ id: i + 1, name: String(i + 1), x: 50, y: 50, trackId: `dancer-${i + 1}` }));
   const rect = { renderedW: 393, renderedH: 221, offsetX: 0, offsetY: 0 };
-  const changes = (sides?: Map<string, "feet" | "head">) => {
-    const last = new Map<string, boolean>();
-    let count = 0;
+  const sides = planTagSides(frames, rect);
+  const run = (planned: boolean) => {
+    const last = new Map<string, string>();
+    let changes = 0;
+    let onSomebody = 0;
+    let tags = 0;
     for (const item of frames) {
       const labels = buildReviewVideoLabels({ frames: [item], dancers: people, currentTime: item.timestamp, sampleFps });
-      reviewTagPositions(labels, rect, sides).forEach((spot, i) => {
-        const head = spot.top + REVIEW_TAG_SIZE / 2 < (labels[i].normalizedY + labels[i].normalizedFootY) / 2 * rect.renderedH;
-        if (last.has(labels[i].trackId) && last.get(labels[i].trackId) !== head) count += 1;
-        last.set(labels[i].trackId, head);
+      reviewTagPositions(labels, rect, planned ? sides(item.timestamp) : undefined).forEach((spot, i) => {
+        const { trackId } = labels[i];
+        if (last.has(trackId) && last.get(trackId) !== spot.side) changes += 1;
+        last.set(trackId, spot.side);
+        tags += 1;
+        const x = spot.left + REVIEW_TAG_SIZE / 2, y = spot.top + REVIEW_TAG_SIZE / 2;
+        if (labels.some((other, j) => j !== i && Math.abs(x - other.normalizedX * rect.renderedW) < (other.normalizedHalfWidth ?? 0) * rect.renderedW &&
+          y > (other.normalizedY ?? 0) * rect.renderedH && y < other.normalizedFootY * rect.renderedH)) onSomebody += 1;
       });
     }
-    return count;
+    return { changes, share: onSomebody / tags };
   };
-  assert.ok(changes() > 40, `fixture: each picture on its own changes sides all the time, got ${changes()}`);
-  assert.ok(changes(new Map()) <= 6, `got ${changes(new Map())}`);
+  assert.ok(run(false).changes > 40, `fixture: each picture on its own changes sides all the time, got ${run(false).changes}`);
+  assert.ok(run(true).changes <= 6, `got ${run(true).changes}`);
+  assert.ok(run(true).share < 0.05, `on somebody in ${(run(true).share * 100).toFixed(1)}% of the pictures`);
 });

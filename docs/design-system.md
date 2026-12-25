@@ -48,7 +48,7 @@
 | 触感 | `motion/haptics.ts`：`hapticSelect` 选中落位、`hapticSuccess` 做成了。普通按钮不震 |
 | 减弱动态效果 | `motion/useReducedMotion.ts`：自己写 `Animated` 时必须读它 |
 
-还没有页面用到的几样先不放在代码里，免得留着没人用的东西：分段选择、小选块、页面顶条、「…」菜单、页面提示条、回执浮条、进度条、出现和收起的包装（`Presence`）、落下时缩一下（`PopIn`）、两头都缓的曲线（`easeMove`）、轻触感和警告触感。哪一页第一次要用，就从提交 `9873cdd` 的 `src/components/ui/` 和 `src/components/motion/` 里取回来，和用它的那一页一起提交。出现和收起现在用 `motion/usePresence.ts`。
+还没有页面用到的几样先不放在代码里，免得留着没人用的东西：分段选择、小选块、页面顶条、「…」菜单、页面提示条、回执浮条、进度条、出现和收起的包装（`Presence`）、落下时缩一下（`PopIn`）、轻触感和警告触感。哪一页第一次要用，就从提交 `9873cdd` 的 `src/components/ui/` 和 `src/components/motion/` 里取回来，和用它的那一页一起提交。出现和收起现在用 `motion/usePresence.ts`。
 
 ## 动效：先回答「它帮用户知道了什么」
 
@@ -68,7 +68,7 @@
 | 高频操作（播放、换队形、选人、步进、微调） | 不做，或不超过 160 | |
 | 出现 | 220（`base`） | `easeEnter`，先快后慢 |
 | 收起 | 160（`fast`），比出现快 | `easeExit` |
-| 同一个控件里挪位置（分段底块） | 220 | 两头都缓（`easeMove`，第一次用到时加回 `easings.ts`） |
+| 同一样东西挪位置（分段底块、视频上换边的编号牌） | 220 | 两头都缓（`easeMove`） |
 | 整页级 | 不超过 300（`slow`） | |
 
 规矩：
@@ -91,7 +91,10 @@
 - 播放时人的位置必须对得上视频这一刻；不加弹性、不加惯性。
 - 两个不同队形之间直接换，不补间（补间会画出一段没发生过的走位）。同一个队形的两种看法（标准 / 原始）、同一个队形被改动（撤销、对齐、翻转、换摆法）才滑过去，200–240ms。
 - 圆点和编号按屏幕上的实际大小定，不跟着舞台缩小：`src/components/stageMarks.ts` 里的 `viewerMarkerScale`（只读舞台）和 `src/components/formationStageSizing.ts` 里的 `workspaceMarkerScale`（编辑页）。编号不小于 12 号字。
-- 地面由 `src/components/FormationStageBackdrop.tsx` 画，只画线；「舞台后方 / 舞台前方」用普通文字写。
+- 地面由 `src/components/FormationStageBackdrop.tsx` 画，只画线；「舞台后方 / 舞台前方」用普通文字写。每一处舞台都画两边的侧幕，和改队形页一样宽。
+- 站在最边上（x / y 是 0 或 100）的人，圆点、外面的圈、下面的名字都要整个露出来：舞台四边留空（`stageMarks.ts` 的 `viewerInset`、`MOTION_STAGE_INSET`），点人的地方用同一个留空换算（`viewOptions.ts` 的 `stagePointAt`）。
+- 小图放大几倍分两步（`stageMarks.ts`）：整个作品一个档，只看「每个队形最近两人的距离」的中位数，取 1、1.4、2、2.8 里最接近的（`thumbnailZoom`），改一个队形时别的小图不跟着变；每张小图再按自己那个队形收到不出画，可以比 1 小（`cardZoom`）。「从哪来」的上一个队形用这张卡的倍数。
+- 解释图上的东西用底部卡片（`StageHelpSheet.tsx`）：一条一句，左边是照着画的小样，只列这一页这个作品里真的有的；讲的是哪一页就只在哪一页，换页就收起。
 - 选中的人：白色描边加一圈同色光晕，全 App 一样。黄色不用来表示选中。
 
 ## 写测试时

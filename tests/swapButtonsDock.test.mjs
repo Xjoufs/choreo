@@ -164,8 +164,12 @@ test("after a swap the tags on the video are placed afresh, for whoever has the 
   const front = { normalizedX: 0.3, normalizedY: 0.4, normalizedFootY: 0.9, normalizedHalfWidth: 0.05 };
   const hidden = { normalizedX: 0.36, normalizedY: 0.2, normalizedFootY: 0.65, normalizedHalfWidth: 0.05 };
   const label = (dancerId, person) => ({ dancerId, trackId: `dancer-${dancerId}`, ...person });
-  const tops = (labels, frames) => {
-    const tree = h.render(Overlay, { labels, videoRect: rect, seekId: 0, frames });
+  // 逐帧结果：对调以后换了一份，里面这两个人的 trackId 换了过来。
+  const seen = (labels) => [{ timestamp: 0, imageSize: { width: 1000, height: 1000 }, needsReview: false, persons: labels.map((one) => ({
+    trackId: one.trackId, trackingState: "tracked", identityConfidence: 1, confidence: 1, keypoints: [], needsReview: false, footPoint: { x: one.normalizedX * 1000, y: one.normalizedFootY * 1000 },
+    bbox: { x1: (one.normalizedX - one.normalizedHalfWidth) * 1000, x2: (one.normalizedX + one.normalizedHalfWidth) * 1000, y1: one.normalizedY * 1000, y2: one.normalizedFootY * 1000 } })) }];
+  const tops = (labels) => {
+    const tree = h.render(Overlay, { labels, videoRect: rect, time: 0, playing: false, frames: seen(labels) });
     const found = {};
     const walk = (node) => {
       if (!node || typeof node !== "object") return;
@@ -176,10 +180,37 @@ test("after a swap the tags on the video are placed afresh, for whoever has the 
     walk(tree);
     return found;
   };
-  const before = tops([label(1, front), label(2, hidden)], "first");
+  const before = tops([label(1, front), label(2, hidden)]);
   assert.ok(before[1] > before[2], "the one in front has the tag at the feet, the one behind above the head");
-  const after = tops([label(2, front), label(1, hidden)], "swapped");
+  const after = tops([label(2, front), label(1, hidden)]);
   assert.deepEqual([after[2], after[1]], [before[1], before[2]]);
+});
+
+// 盲审第九轮 3.15：换位时牌子一下子从脚下到了头顶，像是号码换了人。
+test("when a tag has to change sides it starts from where it was and slides along the person; a jump in time places it straight away", () => {
+  const h = harness();
+  const { default: Overlay } = h.load("src/components/workflow/ReviewPersonOverlay.tsx");
+  const { buildReviewVideoLabels } = h.load("src/components/workflow/reviewVideoOverlay.ts");
+  const people = [1, 2].map((id) => ({ id, name: String(id), x: 50, y: 50, trackId: `dancer-${id}` }));
+  const person = (id, x, top, foot) => ({ trackId: `dancer-${id}`, trackingState: "tracked", identityConfidence: 1, confidence: 1, keypoints: [], needsReview: false,
+    footPoint: { x: x * 1000, y: foot * 1000 }, bbox: { x1: (x - 0.05) * 1000, x2: (x + 0.05) * 1000, y1: top * 1000, y2: foot * 1000 } });
+  // 2 号 2 秒起一直站在 1 号身后。
+  const frames = Array.from({ length: 61 }, (_, k) => ({ timestamp: k / 10, imageSize: { width: 1000, height: 1000 }, needsReview: false,
+    persons: [person(1, 0.5, 0.4, 0.9), person(2, k < 20 ? 0.2 : 0.51, 0.2, 0.62)] }));
+  const rect = { offsetX: 0, offsetY: 0, renderedW: 400, renderedH: 225 };
+  const seenAt = (time, playing = true) => {
+    const tree = h.render(Overlay, { labels: buildReviewVideoLabels({ frames, dancers: people, currentTime: time, sampleFps: 10 }), videoRect: rect, time, playing, frames });
+    const tag = find(tree, (n) => n.type === "Animated.View" && text(n) === "2");
+    const { top, transform } = [tag.props.style].flat(Infinity).reduce((all, one) => ({ ...all, ...one }), {});
+    return top + transform.find((item) => "translateY" in item).translateY;
+  };
+  seenAt(1.8);
+  const feet = seenAt(1.9);
+  assert.ok(feet > 0.62 * 225, "at the feet");
+  assert.equal(seenAt(2), feet, "the picture on which the side changes still shows it where it was");
+  const head = seenAt(2.1);
+  assert.ok(head < 0.2 * 225, "and then it is above the head");
+  assert.equal(seenAt(2.2), head);
 });
 
 // 第八轮推送前的复查：没改成的话旁边也有「撤销」，点下去撤掉的是更早的、改对了的一次。

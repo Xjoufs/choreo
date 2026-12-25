@@ -19,7 +19,11 @@ const SVG = { __esModule: true, default: "Svg", ...Object.fromEntries(["Line", "
 /** 舞台要用的那一个动画值（x 和 y）；公共替身里没有。 */
 function animated() {
   const stub = animatedStub();
-  class ValueXY { constructor({ x, y }) { this.x = new stub.Animated.Value(x); this.y = new stub.Animated.Value(y); } setValue({ x, y }) { this.x.setValue(x); this.y.setValue(y); } stopAnimation() {} }
+  // 位置要真的按比例换算：公共替身只给两头的值。
+  class Value extends stub.Animated.Value {
+    interpolate({ inputRange: [a, b], outputRange: [p, q] }) { return p + (q - p) * (this.value - a) / (b - a); }
+  }
+  class ValueXY { constructor({ x, y }) { this.x = new Value(x); this.y = new Value(y); } setValue({ x, y }) { this.x.setValue(x); this.y.setValue(y); } stopAnimation() {} }
   return { ...stub, Animated: { ...stub.Animated, ValueXY } };
 }
 
@@ -143,12 +147,22 @@ test("switching the picture itself (mirrored or not) cuts; the next move in the 
 const standing = { phase: "hold", block: block("a", 1, 0, 2, from), next: null, progress: 0, dancers: from, moves: [] };
 const goes = { kind: "move", at: 19.3, move: { id: 5, from: from[0], to: { x: 40, y: 80 } } };
 const label = (tree) => all(tree, (node) => node.props?.testID === "next-step-label").map((node) => all(node, (item) => item.type === "Text")[0].props.children)[0];
+/** 舞台（300 见方）上每个人的圆点画在哪：圆心和半径，点。 */
+const drawnDots = (tree) => all(tree, (node) => node.props?.dancer).map((person) => {
+  const style = flat(person.type.type(person.props).props.style);
+  const at = (axis) => style.transform.find((item) => axis in item)[axis] + style.width / 2;
+  return { id: person.props.dancer.id, x: at("translateX"), y: at("translateY"), r: style.width / 2 };
+});
 const targets = (tree) => all(tree, (node) => node.type === "Circle" && String(node.props.r) === "5" && node.props.fill === "none");
 
 test("standing still while following one person: their next place faintly, with the time they go", () => {
   const tree = stage(standing, 1, { focusId: 5, nextStep: goes });
   assert.equal(label(tree), "0:19 走");
-  assert.deepEqual(targets(tree).map((node) => [node.props.cx, node.props.cy]), [[40, 80]]);
+  // 舞台坐标 0–100 画在四边留空以内（盲审第九轮 2.13），要去的位置和圆点用同一个换算：等他走到 (40, 80)，圆点正好在圈里。
+  const [circle] = targets(tree).map((node) => node.props);
+  const there = stage({ ...standing, dancers: [{ ...from[0], x: 40, y: 80 }, from[1]] }, 1);
+  const dot = drawnDots(there)[0];
+  assert.ok(Math.abs(circle.cx * 3 - dot.x) < 1e-6 && Math.abs(circle.cy * 3 - dot.y) < 1e-6, `${circle.cx * 3},${circle.cy * 3} against ${dot.x},${dot.y}`);
   assert.ok(targets(tree)[0].props.opacity < 0.6, "fainter than during the move itself");
   assert.deepEqual(targets(stage(moving, 2.2, { focusId: 5 })).map((node) => node.props.opacity), [1, 0.15]);
 });
@@ -201,4 +215,20 @@ test("following someone who is not on the stage now: the label stays, says so, a
   const unsure = [...without, { id: 1, name: "?", x: 70, y: 50, unidentified: true }];
   assert.equal(says(chip({ ...gone, dancers: unsure })), "只看 6 号 ×");
   assert.equal(chip(gone, { focusId: null }), undefined);
+});
+
+// 盲审第九轮 2.13：站到侧幕、台口的人在播放页被切掉一块。
+test("people at the very edge of the stage and in the wings are drawn whole, under the name too, and a tap on them finds them", () => {
+  const edge = [{ id: 1, name: "小雨", x: 0, y: 0 }, { id: 2, name: "阿明", x: 100, y: 100 }, { id: 3, name: "3", x: 0, y: 60 }, { id: 4, name: "4", x: 100, y: 40 }];
+  const chosen = [];
+  const tree = stage({ ...standing, dancers: edge }, 1, { onFocus: (id) => chosen.push(id) });
+  const board = all(tree, (node) => flat(node.props?.style).width === 300 && flat(node.props?.style).height === 300)[0];
+  assert.notEqual(flat(board.props.style).overflow, "hidden", "names and dashed rings that reach past the frame are not cut by it");
+  const floor = all(board, (node) => flat(node.props?.style).overflow === "hidden");
+  assert.ok(floor.length > 0 && floor.every((node) => all(node, (inner) => inner.props?.dancer).length === 0), "only the floor is clipped to the rounded corners");
+  const dots = drawnDots(tree);
+  for (const { id, x, y, r } of dots) assert.ok(x - r * 1.3 >= 0 && x + r * 1.3 <= 300 && y - r * 1.3 >= 0 && y + r * 1.3 <= 300, `the dot of ${id} and the ring around it fit: ${x},${y}`);
+  const tap = all(tree, (node) => node.type === "Pressable" && node.props.accessibilityLabel === "点舞台上的人只看他的走位线")[0];
+  for (const { x, y } of dots) tap.props.onPress({ nativeEvent: { locationX: x, locationY: y } });
+  assert.deepEqual(chosen, [1, 2, 3, 4]);
 });

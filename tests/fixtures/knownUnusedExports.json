@@ -10,9 +10,6 @@
     "MiniMoveMark",
     "miniMoveMarks"
   ],
-  "src/components/FormationViewerStage.tsx": [
-    "STAGE_INSET"
-  ],
   "src/components/RefitBar.tsx": [
     "refitOptionLabels"
   ],

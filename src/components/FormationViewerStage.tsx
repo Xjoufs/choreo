@@ -8,7 +8,7 @@ import DancerMarker from "./DancerMarker";
 import FormationStageBackdrop, { STAGE_FRONT_LINE_FROM_BOTTOM } from "./FormationStageBackdrop";
 import { tx } from "../i18n/tx";
 import { unidentifiedHitAt } from "../cv/viewOptions";
-import { thumbnailZoom, viewerMarkerScale, zoomedSpots } from "./stageMarks";
+import { cardZoom, thumbnailZoom, viewerInset, viewerMarkerScale, zoomedSpots } from "./stageMarks";
 import { pressPoint } from "../utils/pressPoint";
 
 interface FormationViewerStageProps {
@@ -23,8 +23,8 @@ interface FormationViewerStageProps {
   onPressUnidentified?: () => void;
 }
 
-/** 只读舞台里，舞台坐标的 0 和 100 离画布边的距离（画布单位）。圆点半径是 4。 */
-export const STAGE_INSET = 6;
+/** 小图（首页项目卡）里，舞台坐标的 0 和 100 离画布边的距离（画布单位）。小图上只有圆点。 */
+const COMPACT_INSET = 6;
 
 /** 舞台不到这么大时，「舞台后方 / 舞台前方」放不下（会盖住人），只留前沿那道线。 */
 const LABEL_MIN_SIDE = 200;
@@ -41,7 +41,9 @@ function estimatedLabelWidth(text: string): number {
 
 export default function FormationViewerStage({ dancers, highlightIds, side = 0, compact = false, onPressUnidentified }: FormationViewerStageProps) {
   const scale = viewerMarkerScale(side);
-  const drawn = compact ? zoomedSpots(dancers, thumbnailZoom([dancers])) : dancers;
+  const zoom = compact ? cardZoom(dancers, thumbnailZoom([dancers])) : 1;
+  const drawn = compact ? zoomedSpots(dancers, zoom) : dancers;
+  const inset = compact ? COMPACT_INSET : viewerInset(side);
   const labels = !compact && (side === 0 || side >= LABEL_MIN_SIDE);
   // 「舞台前方」写在前沿线上，线在字那里断开：以前字贴着底边写，舞台 240–480 点宽时线正好从字中间划过去（盲审第四轮 2.12 / 4.8）。
   const frontText = tx("舞台前方");
@@ -52,15 +54,20 @@ export default function FormationViewerStage({ dancers, highlightIds, side = 0, 
   const unknown = onPressUnidentified ? dancers.filter((dancer) => dancer.unidentified) : [];
   const handlePress = (event: GestureResponderEvent) => {
     const point = pressPoint(event);
-    if (onPressUnidentified && point && unidentifiedHitAt(unknown, point.x, point.y, side, STAGE_INSET)) onPressUnidentified();
+    if (onPressUnidentified && point && unidentifiedHitAt(unknown, point.x, point.y, side, inset)) onPressUnidentified();
   };
   const stage = (
     <View style={[styles.wrapper, compact && styles.compact]}
       onLayout={labels ? (event) => { const width = event.nativeEvent.layout.width; setMeasured((current) => Math.abs(current.side - width) < 1 ? current : { ...current, side: width }); } : undefined}>
+      {/* 只有地面裁成圆角；人在它上面，角落里的人写在下面的名字不被圆角切掉。 */}
+      <View pointerEvents="none" style={[styles.floor, compact && styles.floorCompact]}>
+        <Svg viewBox="0 0 100 100" style={StyleSheet.absoluteFill}>
+          <FormationStageBackdrop plain={compact} frontGap={frontGap} inset={inset} zoom={zoom} />
+        </Svg>
+      </View>
       <Svg viewBox="0 0 100 100" style={StyleSheet.absoluteFill}>
-        <FormationStageBackdrop plain={compact} frontGap={frontGap} />
-        {/* 人的位置整体往里收一点（0–100 画在 6–94）：站在舞台最边上的人圆点完整可见，不被边框切掉一半。 */}
-        <G transform={`translate(${STAGE_INSET} ${STAGE_INSET}) scale(${(100 - 2 * STAGE_INSET) / 100})`}>
+        {/* 人的位置整体往里收一点：站在舞台最边上、站进侧幕的人，圆点、圈和名字都完整，不被边框切掉。 */}
+        <G transform={`translate(${inset} ${inset}) scale(${(100 - 2 * inset) / 100})`}>
           {drawn.map((dancer) => (
             // "?"位的 id 只是占位：选中某个编号时不能把"?"一起标出来（否则等于告诉用户"?"是几号）。
             <DancerMarker key={dancer.id} dancer={dancer} isSelected={!dancer.unidentified && (highlightIds?.includes(dancer.id) ?? false)} scale={scale} compact={compact} />
@@ -96,9 +103,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: STUDIO_COLORS.hairline,
     borderRadius: STUDIO_RADIUS.compact,
-    backgroundColor: STAGE_COLORS.floor,
-    overflow: "hidden",
   },
+  // 在 1 点宽的边框里面：圆角小 1。
+  floor: { ...StyleSheet.absoluteFill, borderRadius: STUDIO_RADIUS.compact - 1, backgroundColor: STAGE_COLORS.floor, overflow: "hidden" },
+  floorCompact: { borderRadius: STUDIO_RADIUS.small },
   compact: { borderWidth: 0, borderRadius: STUDIO_RADIUS.small },
   label: { position: "absolute", left: 0, right: 0, textAlign: "center", color: STAGE_COLORS.label, fontSize: STUDIO_TYPE.caption, fontWeight: STUDIO_WEIGHT.medium },
   back: { top: 6 },
