@@ -15,6 +15,8 @@
 - 手机竖屏的总览卡片上名字单独截断，待确认的「?」另起一段、不缩，名字再长也看得见。
 - 「更多」里有改队形、检查编号（栈里下面那页向导）、重新识别。
 
+- 「前后位置没把握」的橙色虚线圈（`depthUncertain`）什么时候去掉（主人 2026-12-25）：人亲手摆过这个人，队形也确认了。两头都在 `ChoreographyContext`：确认时（`CONFIRM_FORMATION_REVIEW`）把位置和识别给的不一样的人去掉圈；已确认的队形里再挪人（`withPlacedDancers`）把这次挪动的人去掉圈。只摆没确认、只确认没摆的，圈还在；识别结果里的那一份不动。规则本身在 `utils/depthUncertainty.ts` 的 `withoutSettledDepthDoubts`。
+
 ## 对调编号（`runCorrections.ts`）
 
 - `swapDancersFrom(…, endTime?)` 只换 `[time, endTime)`；`corrections[].endTime` 可选，同一对人可以有多条首尾相接。

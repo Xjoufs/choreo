@@ -103,3 +103,24 @@ export function applyDancerDepthLayer(
       : dancer,
   );
 }
+
+/** 位置差超过这么多（舞台百分比）才算人挪过；取整带来的零头不算。 */
+const PLACED_BY_HAND_EPS = 0.25;
+
+/**
+ * 主人 2026-12-25（盲审第五轮 4.6）：人亲手摆过、队形也确认了，这个人就不再标「前后位置没把握」。
+ * 调用的地方负责「队形确认了」这一半；这里管「亲手摆过」：现在的位置和 reference 里不一样的人算摆过。
+ * reference 在确认时是识别给出的站位，在拖动时是拖之前的站位；里面没有这个人就不算。没有人要改时原样返回。
+ */
+export function withoutSettledDepthDoubts(
+  dancers: FormationDancer[],
+  reference: ReadonlyArray<Pick<FormationDancer, "id" | "x" | "y" | "unidentified">> | undefined,
+): FormationDancer[] {
+  if (!reference || !dancers.some((dancer) => dancer.depthUncertain)) return dancers;
+  const was = new Map(reference.filter((dancer) => !dancer.unidentified).map((dancer) => [dancer.id, dancer]));
+  return dancers.map((dancer) => {
+    const from = dancer.depthUncertain && !dancer.unidentified ? was.get(dancer.id) : undefined;
+    return from && Math.hypot(dancer.x - from.x, dancer.y - from.y) > PLACED_BY_HAND_EPS
+      ? { ...dancer, depthUncertain: false } : dancer;
+  });
+}
