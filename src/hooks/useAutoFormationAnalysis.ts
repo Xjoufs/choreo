@@ -1310,6 +1310,16 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     return { ok: true };
   }, []);
 
+  const replacedCount = choreo.replacedWork?.formations.length ?? 0;
+  /** 和换下来的那一份互换：什么都不丢，刚才的那一份换到一边，再点一次又换回去。 */
+  const bringBackReplaced = useCallback(() => {
+    const { replacedWork, choreography } = latestState.current;
+    if (!replacedWork) return;
+    dispatch({ type: "SWAP_REPLACED_WORK" });
+    Alert.alert(tx("已换回之前的 {0} 个队形", replacedWork.formations.length),
+      tx("刚才的 {0} 个队形也留着，点右上角「···」能再换回去。", choreography.formations.length));
+  }, [dispatch]);
+
   const apply = useCallback(() => {
     const analysis = choreo.analysisPreview;
     if (!analysis || analysis.applicationStatus !== "preview") return;
@@ -1358,23 +1368,19 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
             tx("已换成新识别的 {0} 个队形", analysis.formations.length),
             tx("先看看新的。原来的 {0} 个队形留着，点右上角「···」随时能换回来。", current.length),
             [{ text: tx("好"), style: "cancel" }, { text: tx("换回原来的"), onPress: () => {
-              dispatch({ type: latestState.current.formationEditHistoryPast.length === depth + 1 ? "UNDO_FORMATION_EDIT" : "SWAP_REPLACED_WORK" });
+              if (latestState.current.formationEditHistoryPast.length !== depth + 1) { bringBackReplaced(); return; }
+              dispatch({ type: "UNDO_FORMATION_EDIT" });
+              // 撤销回到点「换成新的」那一刻，那时看的是「新识别的」。要的是原来的队形，就停在「现在的」，并说一声
+              //（盲审第八轮 2.11：标题还是「新识别的结果」，以为没换回来）。
+              dispatch({ type: "SET_REVIEW_SOURCE", payload: "current" });
+              Alert.alert(tx("已换回之前的 {0} 个队形", current.length),
+                tx("新识别的 {0} 个还在「新识别的」里，想换随时能换。", analysis.formations.length));
             } }],
           );
         } },
       ],
     );
-  }, [choreo.analysisPreview, choreo.sourceRevision, choreo.choreography.formations, choreo.replacedWork, dispatch]);
-
-  const replacedCount = choreo.replacedWork?.formations.length ?? 0;
-  /** 和换下来的那一份互换：什么都不丢，刚才的那一份换到一边，再点一次又换回去。 */
-  const bringBackReplaced = useCallback(() => {
-    const { replacedWork, choreography } = latestState.current;
-    if (!replacedWork) return;
-    dispatch({ type: "SWAP_REPLACED_WORK" });
-    Alert.alert(tx("已换回之前的 {0} 个队形", replacedWork.formations.length),
-      tx("刚才的 {0} 个队形也留着，点右上角「···」能再换回去。", choreography.formations.length));
-  }, [dispatch]);
+  }, [choreo.analysisPreview, choreo.sourceRevision, choreo.choreography.formations, choreo.replacedWork, bringBackReplaced, dispatch]);
 
   const retry = useCallback(async () => {
     const videoInfo = choreo.videoInfo;

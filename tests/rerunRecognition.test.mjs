@@ -175,7 +175,12 @@ test("换成新的：问的时候说清换掉几个、其中自己排的和改�
   done[2].find((button) => button.text === "换回原来的").onPress();
   assert.deepEqual(kept(page.h.state), before, "原来的队形（自己排的、改过的）、过渡和上一次的识别结果都回来了");
   assert.equal(page.h.state.analysisPreview, fresh, "新识别的那一份还等在一边，可以再看再定");
-  assert.equal(page.h.state.reviewSource, "preview");
+  // 盲审第八轮 2.11：换回来以后标题还是「新识别的结果」，第一眼以为没换回来。
+  assert.equal(page.h.state.reviewSource, "current", "看到的就是换回来的那一份");
+  assert.equal(page.look().review.props.pendingApplication, false);
+  const back = page.h.alerts.at(-1);
+  assert.equal(back[0], `已换回之前的 ${total} 个队形`);
+  assert.equal(back[1], `新识别的 ${fresh.formations.length} 个还在「新识别的」里，想换随时能换。`);
 
   assert.equal(page.h.state.replacedWork ?? null, null, "撤销回去了就没有换下来的那一份");
 });

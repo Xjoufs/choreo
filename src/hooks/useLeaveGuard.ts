@@ -12,17 +12,20 @@ export interface LeaveGuardOptions {
   save: (options?: { silent?: boolean }) => Promise<boolean>;
   /** 正在做的事一离开就没了（例如识别、标记编号），离开前要问一句。 */
   busyMessage?: string | null;
-  /** 正在做的事大半存着、下次能接着做（点完过几次点名）。 */
-  resumable?: boolean;
+  /** 问的是哪一种，决定标题和按钮（见 leaveQuestion）。 */
+  busyKind?: LeaveKind;
 }
 
+/** abandon：识别做到一半，离开就没了。resumable：大半存着、下次能接着做。floor：地面四角标了一半。 */
+type LeaveKind = "abandon" | "resumable" | "floor";
+
 /**
- * 识别没做完就离开时那一问的标题和按钮；页面自己的返回按钮和这里用同一套。
+ * 离开前那一问的标题和按钮；页面自己的返回按钮和这里用同一套。
  * 下次能接着做的不说「放弃」：下面那句写着「会留着」，标题却说放弃，看的人只会当成全没了。
  */
-export function leaveQuestion(resumable: boolean): { title: string; confirmText: string } {
-  return resumable ? { title: tx("现在离开？"), confirmText: tx("离开") }
-    : { title: tx("放弃这次识别？"), confirmText: tx("放弃并离开") };
+export function leaveQuestion(kind: LeaveKind): { title: string; confirmText: string; cancelText: string } {
+  if (kind === "abandon") return { title: tx("放弃这次识别？"), confirmText: tx("放弃并离开"), cancelText: tx("继续识别") };
+  return { title: tx("现在离开？"), confirmText: tx("离开"), cancelText: kind === "floor" ? tx("留下") : tx("继续识别") };
 }
 
 /**
@@ -35,14 +38,14 @@ export function leaveQuestion(resumable: boolean): { title: string; confirmText:
  * SDK 58 起 expo-router 自带 usePreventRemove（不再经 React Navigation）：拦下的离开要用回调给的
  * repeat() 放行——它先解除拦截再重发；直接 navigation.dispatch(data.action) 会被再次拦下。
  */
-export function useLeaveGuard({ save, busyMessage = null, resumable = false }: LeaveGuardOptions): () => void {
+export function useLeaveGuard({ save, busyMessage = null, busyKind = "abandon" }: LeaveGuardOptions): () => void {
   const { state, dispatch } = useChoreography();
   const allowed = useRef(false);
   const leaving = useRef(false);
   const unsaved = hasUnsavedProjectChanges(state) && hasProjectContent(state);
   const prevent = !allowed.current && (unsaved || Boolean(busyMessage));
-  const latest = useRef({ save, busyMessage, resumable, state, dispatch });
-  latest.current = { save, busyMessage, resumable, state, dispatch };
+  const latest = useRef({ save, busyMessage, busyKind, state, dispatch });
+  latest.current = { save, busyMessage, busyKind, state, dispatch };
   const dropUnsavedDraft = () => {
     const current = latest.current.state;
     if (hasUnsavedProjectChanges(current) && hasProjectContent(current)) discardProjectDraft(current, latest.current.dispatch);
@@ -79,12 +82,11 @@ export function useLeaveGuard({ save, busyMessage = null, resumable = false }: L
         leave();
       }
     };
-    const { busyMessage: busy, resumable: keeps } = latest.current;
+    const { busyMessage: busy, busyKind: kind } = latest.current;
     const run = async () => {
       if (busy && !(await confirmAsync({
-        ...leaveQuestion(keeps),
+        ...leaveQuestion(kind),
         message: busy,
-        cancelText: tx("继续识别"),
         destructive: true,
       }))) return;
       await flushThenLeave();

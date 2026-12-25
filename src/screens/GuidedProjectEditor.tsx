@@ -69,7 +69,8 @@ function cancelRecognitionMessage(stage: AnalysisStage | null, waitingForPeople:
   if (waitingForPeople) {
     return tx("逐帧找人的结果会留着：回到视频页再点「{0}」，不用重新等。", scanSurvives ? tx("接着填人数") : tx("重新识别"));
   }
-  return tx("正在逐帧找人，取消后要从头再来。");
+  // 框开着的时候可能正好找完：两种情形都写上，什么时候读都对（盲审第八轮 1.9）。
+  return tx("逐帧找人没做完就取消，要从头再来；做完了再取消，结果会留着，不用重新等。");
 }
 
 /**
@@ -111,8 +112,8 @@ export default function GuidedProjectEditor() {
    * 还没出过识别结果的作品、或者点名点到一半的作品是这样；别的作品重开后不读回这一份（见 useAutoFormationAnalysis），
    * 重新识别到一半离开就要重找。
    */
-  const scanSurvives = analysis.hasDetectionCache &&
-    (analysis.savedNamings > 0 || (choreo.autoAnalysis === null && choreo.analysisPreview === null));
+  const scanKeptOnceDone = analysis.savedNamings > 0 || (choreo.autoAnalysis === null && choreo.analysisPreview === null);
+  const scanSurvives = analysis.hasDetectionCache && scanKeptOnceDone;
   // 停在「几位舞者？」：没有东西在跑，也没有点过编号。找人的结果留得住（或者还没开始找）时离开什么都不丢，不用问。
   const waitingForPeople = Boolean(analysis.peopleRequest);
   // 停在点名页、这一次还什么都没点：前面点完的都存好了，走了什么都不丢，也不用问。
@@ -120,34 +121,43 @@ export default function GuidedProjectEditor() {
     analysis.namingHistoryLength === 0 && analysis.savedNamings >= analysis.namingIndex - 1;
   const leavingLoses = analysisBusy && !(nothingMarkedYet && scanSurvives) &&
     !(waitingForPeople && (scanSurvives || !analysis.hasDetectionCache));
+  /** 还在逐帧找人。问的框开着时它可能正好找完，系统框里的字改不了：这一句要写成找完前后都对的（盲审第八轮 1.9）。 */
+  const searching = analysis.stage === "detecting" && !analysis.hasDetectionCache;
   // 点完的每一次点名都已经存进作品（主人 2026-12-25）；复核页补的那一次没有。
   const leaveBusyMessage = analysis.anchorNaming?.repair ? tx("现在离开会中止识别，已经点好的编号不会保留。")
     : analysis.savedNamings > 0
       ? analysis.anchorNaming ? tx("前面点完的 {0} 次点名会留着，下次打开接着点；这一次点的不留。", analysis.savedNamings)
         : tx("现在离开会中止识别。已经点完的 {0} 次点名会留着，下次打开可以接着做。", analysis.savedNamings)
-      : analysis.stage === "detecting" && !analysis.hasDetectionCache ? tx("还在逐帧找人。现在离开会中止，下次要从头找。")
+      : searching && scanKeptOnceDone ? tx("逐帧找人没做完就离开，下次要从头找；做完了再离开，结果会留着，下次打开接着填人数。")
         : scanSurvives ? tx("已经点好的编号不会保留。找人的结果留着，下次打开接着填人数。")
-          : waitingForPeople || nothingMarkedYet ? tx("这次找人的结果不会保留，下次要从头找。作品里现在的队形不受影响。")
+          : searching || waitingForPeople || nothingMarkedYet ? tx("这次找人的结果不会保留，下次要从头找。作品里现在的队形不受影响。")
             : tx("现在离开会中止识别，已经点好的编号不会保留。");
   // 根布局收到外部打开的 .dance 时据此先问一句（设计稿 R-28）。
   useEffect(() => { setAnalysisBusy(leavingLoses); return () => setAnalysisBusy(false); }, [leavingLoses]);
   // 编排谱压在这一页上面时，它的返回键也用这一页的「返回作品库」（见 pendingFormationOpen.ts）。
   const leaveRef = useRef<() => void>(() => {});
   useEffect(() => setWizardLeaveHandler(() => leaveRef.current()), []);
-  const resumable = analysis.savedNamings > 0 && !analysis.anchorNaming?.repair;
-  const allowLeave = useLeaveGuard({
-    save: projectActions.save,
-    busyMessage: leavingLoses ? leaveBusyMessage : null,
-    resumable,
-  });
+  const [calibrationMode, setCalibrationMode] = useState(false);
+  const [calibrationPoints, setCalibrationPoints] = useState<StagePoint[]>([]);
+  /** 地面标到一半：4 个角都点完才存进作品，离开这一页点过的就没了，也先问一句（盲审第八轮 1.12）。一个都没点就不问。 */
+  const cornersMarked = calibrationMode ? calibrationPoints.length : 0;
+  /** 离开会丢东西时要问的那一句；什么都不丢是 null。左上角返回和右滑返回用同一份。 */
+  const leaving = leavingLoses ? {
+    message: leaveBusyMessage,
+    kind: !analysis.anchorNaming?.repair && (analysis.savedNamings > 0 || (searching && scanKeptOnceDone)) ? "resumable" as const : "abandon" as const,
+  } : cornersMarked > 0 ? {
+    message: tx("地面的 4 个角标了 {0} 个，标满才会存下来。现在离开，下次要重新标。", cornersMarked),
+    kind: "floor" as const,
+  } : null;
+  const allowLeave = useLeaveGuard({ save: projectActions.save, busyMessage: leaving?.message, busyKind: leaving?.kind });
   // 「放弃这次识别？」开着的时候识别照样往下跑，而系统框在 iPhone 上没法从代码里收掉（2026-12 盲审 2.9：
   // 逐帧找人跑完，「几位舞者？」叠在了它上面）。所以它开着时人数卡先不出，答完再出；回答怎么算见 cancelRecognition。
   // 记个数而不是真假：「取消识别」和左上角返回各问一句时，要两句都答完才算没在问。
   const [abandonQuestions, setAbandonQuestions] = useState(0);
-  const askAbandon = async (message: string, { title = tx("放弃这次识别？"), confirmText }: { title?: string; confirmText: string }) => {
+  const askAbandon = async (message: string, { title = tx("放弃这次识别？"), confirmText, cancelText = tx("继续识别") }: { title?: string; confirmText: string; cancelText?: string }) => {
     setAbandonQuestions((open) => open + 1);
     try {
-      return await confirmAsync({ title, message, cancelText: tx("继续识别"), confirmText, destructive: true });
+      return await confirmAsync({ title, message, cancelText, confirmText, destructive: true });
     } finally {
       setAbandonQuestions((open) => open - 1);
     }
@@ -205,8 +215,6 @@ export default function GuidedProjectEditor() {
       setChangePeopleError(result.reason);
     }
   };
-  const [calibrationMode, setCalibrationMode] = useState(false);
-  const [calibrationPoints, setCalibrationPoints] = useState<StagePoint[]>([]);
   /** 识别途中从「几位舞者？」卡片去标地面：借视频页来标，一直借到用户点「标好了，继续」或「不标了」。 */
   const [sheetFloor, setSheetFloor] = useState(false);
   const [isPreparingVideo, setIsPreparingVideo] = useState(false);
@@ -664,7 +672,7 @@ export default function GuidedProjectEditor() {
 
   /** 返回作品库：左上角返回用；编排谱自动打开时它的返回键也走这里。 */
   const leaveToLibrary = async () => {
-    if (leavingLoses && !(await askAbandon(leaveBusyMessage, leaveQuestion(resumable)))) return;
+    if (leaving && !(await askAbandon(leaving.message, leaveQuestion(leaving.kind)))) return;
     if (!(await projectActions.confirmProjectChange())) return;
     allowLeave();
     projectActions.cancelPendingImport();
@@ -680,8 +688,10 @@ export default function GuidedProjectEditor() {
    * 编排谱重新打开时还是「自动打开」的那一个，它的返回键回作品库，和点过来之前一样。
    */
   const backTarget = cameFromScore && !analysisBusy && !analysis.identityNotice && !isPickingVideo && canOpenScore(choreo) ? cameFromScore : null;
-  const goBack = () => titleEdit.saveThen(() => {
-    if (!backTarget) { void leaveToLibrary(); return; }
+  const goBack = () => titleEdit.saveThen(() => { void (backTarget ? returnToScore(backTarget) : leaveToLibrary()); });
+  const returnToScore = async (tab: ScoreTab) => {
+    // 停在视频页上、地面标到一半：点过的角同样留不下来，先问。
+    if (leaving && !(await askAbandon(leaving.message, leaveQuestion(leaving.kind)))) return;
     setCameFromScore(null);
     // 是点「重新识别」过来、停在视频页上的：收起视频页，下次点「去检查」过来看到的是检查编号页。
     setIsPreparingVideo(false);
@@ -690,8 +700,8 @@ export default function GuidedProjectEditor() {
     setSheetFloor(false);
     // 和编排谱自动打开时一样：被它盖着的时候检查编号页不选队形、不动播放时间。
     setCovered(true);
-    openScore(backTarget);
-  });
+    openScore(tab);
+  };
 
   if (passingThrough) return <SafeAreaView testID="guided-passing-through" style={styles.safeArea} />;
 

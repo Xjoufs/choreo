@@ -350,7 +350,7 @@ async function leaveQuestion(analysis, extra = {}) {
 }
 
 test("离开时问的那句话只说真会丢的东西", async () => {
-  assert.match(await leaveQuestion({ stage: "detecting", hasDetectionCache: false }), /还在逐帧找人.*从头找/, "still searching: the search starts over");
+  assert.match(await leaveQuestion({ stage: "detecting", hasDetectionCache: false }), /没做完就离开，下次要从头找；做完了再离开，结果会留着/, "still searching: the search starts over");
   assert.doesNotMatch(await leaveQuestion({ stage: "detecting", hasDetectionCache: false }), /编号/, "no numbers have been marked yet");
   assert.match(await leaveQuestion({ stage: "identifying", hasDetectionCache: true }), /编号不会保留.*找人的结果留着/, "numbered: the numbers go, the people found stay");
   // 重新识别一个已经有结果的作品：这一次找人的结果留不住，照实说，并且说清现在的队形没事。
