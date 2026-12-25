@@ -24,7 +24,7 @@ import { displayFormationName } from "../text/displayNames";
 import ProjectTitle, { useProjectTitleEdit } from "../components/ui/ProjectTitle";
 import { describePrecheckReason } from "../text/identityText";
 import { describeMoment } from "../text/stageMomentText";
-import { leaveWizardToLibrary, setPendingEditTarget, setPendingWizardAction, setReviewOrigin, takePendingPlayFrom } from "../state/pendingFormationOpen";
+import { leaveWizardToLibrary, setPendingEditTarget, setPendingWizardAction, setReviewAtPlayhead, setReviewOrigin, takePendingPlayFrom } from "../state/pendingFormationOpen";
 import { dancerDisplayColor } from "../utils/dancerAppearance";
 import { dancerMoveText, transitionLine } from "../text/transitionText";
 import { buildTrajectories, mirrorTrajectories } from "../cv/realTrajectories";
@@ -287,13 +287,15 @@ export default function FormationSyncScreen() {
     if (params.entry === "auto" || overEditor) setReviewOrigin(tab);
     if (overEditor) router.dismissTo("/editor"); else leave();
   };
+  /** 检查编号：打开视频此刻的那个队形。 */
+  const checkNumbersHere = () => { setReviewAtPlayhead(); openReview(); };
   /** 去检查待确认的队形：检查编号页跟着视频时间走，先把时间放到第一个待确认的队形上，过去就停在它那里（设计稿 2.2）。 */
   const openPendingReview = () => {
     // 只差过渡的卡也算：检查编号页会停在第一张待确认的卡上，这里把时间放到同一张。
     const inbound = new Set((pendingTransitions ?? []).filter((transition) => transition.needsReview).map((transition) => transition.toFormationId));
     const pending = sourceTimeline.find((block) => block.needsReview || inbound.has(block.formationId));
     if (pending) editorDispatch({ type: "SET_CURRENT_TIME", payload: pending.time });
-    openReview();
+    checkNumbersHere();
   };
   /**
    * 左上角返回。这一页是自动打开的（作品库打开已有队形的作品、第一次识别完）时直接回作品库，不停在检查编号页
@@ -317,7 +319,7 @@ export default function FormationSyncScreen() {
   const menuActions: Array<{ key: string; label: string; icon: "edit-3" | "user-check" | "refresh-cw" | "film" | "type" | "upload"; run: () => void }> = [
     ...(canEdit ? [{ key: "edit", label: tx("改队形"), icon: "edit-3" as const, run: () => editFormationAt(moment.block?.formationId) }] : []),
     // 手工作品的编号是自己摆的，没有可检查的：以前这一项点了只是回到作品页（盲审第五轮 2.7）。
-    ...(manualProject ? [] : [{ key: "review", label: tx("检查编号"), icon: "user-check" as const, run: openReview }]),
+    ...(manualProject ? [] : [{ key: "review", label: tx("检查编号"), icon: "user-check" as const, run: checkNumbersHere }]),
     ...(hasVideoSource ? [{ key: "again", label: tx("重新识别"), icon: "refresh-cw" as const, run: reRecognize }] : []),
     // 手工作品要导入视频来识别，以前只有作品页上有入口；首页直接进编辑页、返回回作品库以后（2026-12-25），
     // 再打开作品先到的是这一页，那个作品页平常走不到了，入口放到这里。走的路和「重新识别」一样：到视频页。

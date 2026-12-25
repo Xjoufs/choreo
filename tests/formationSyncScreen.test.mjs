@@ -832,6 +832,7 @@ test("score: the menu leads to editing, checking numbers and recognising again",
   button(tree, "更多").props.onPress();
   button(find(h.render(), (node) => node.props?.testID === "score-menu"), "检查编号").props.onPress();
   assert.equal(h.routes.at(-1), "back", "checking numbers is the page underneath");
+  assert.equal(h.load("src/state/pendingFormationOpen.ts").takeReviewAtPlayhead(), true, "and it opens the formation on stage now");
   assert.ok(button(h.render(), "改这个队形"), "the sync tab offers editing the formation on stage");
 
   // 手工项目没有视频：没有「重新识别」。

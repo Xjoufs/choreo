@@ -11,6 +11,7 @@ import { dancersInDance, doubtsAmong, identityDoubtEvents, identityDoubts, nextC
 import { describeLastingRing, describeReviewReason, positionDoubtDancerIds } from "./reviewReasonText";
 import { useDancerReference } from "../../hooks/useDancerReference";
 import { formationsForView, useProjectViewFlag } from "../../hooks/useProjectViewFlag";
+import { takeReviewAtPlayhead } from "../../state/pendingFormationOpen";
 import { useChoreography } from "../../state/useChoreography";
 import { useEditor, useEditorDispatch, useEditorStateRef } from "../../state/useEditor";
 import type { Formation } from "../../types/formation";
@@ -377,10 +378,17 @@ export default function ReviewStep({
     editorDispatch({ type: "SET_CURRENT_TIME", payload: item.time });
   }, [editorDispatch]);
 
-  // 从「跟视频看」回来：回到走之前停着的那个待确认的队形，视频也拨回它的时刻。
+  const timelineRef = useRef(timeline);
+  timelineRef.current = timeline;
+  // 从「跟视频看」返回：回到走之前停着的那个待确认的队形，视频也拨回它的时刻。
+  // 在那边点的是「检查编号 / 去检查」：打开视频此刻的那个队形，视频不动。
   useFocusEffect(useCallback(() => {
     const id = returnToItemId.current;
     returnToItemId.current = null;
+    if (takeReviewAtPlayhead() && editorNow.current.currentTime > 0.05) {
+      const here = blockAtTime(timelineRef.current, editorNow.current.currentTime);
+      if (here) { setSelectedItemId(here.formationId); setDetailsExpanded(false); return; }
+    }
     const item = id !== null ? sequenceRef.current.find((entry) => entry.id === id) : undefined;
     if (item) selectItem(item);
   }, [selectItem]));

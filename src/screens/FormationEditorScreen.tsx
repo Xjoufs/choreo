@@ -632,7 +632,8 @@ export default function FormationEditorScreen() {
       <Pressable accessibilityRole="button" accessibilityLabel={tx("返回")} style={styles.button} onPress={goBack}><Feather name="arrow-left" size={25} color="white" /></Pressable>
       <View style={styles.titleBlock}>
         <ProjectTitle edit={titleEdit} centered />
-        {projectActions.saveStatus === "error"
+        {/* 正在改作品名时输入框占满标题栏：下面这一行先让开，不然输入框的上边会顶出屏幕。 */}
+        {titleEdit.draft !== null ? null : projectActions.saveStatus === "error"
           ? <Pressable accessibilityRole="button" accessibilityLabel={tx("未能保存到本机，点此重试")} hitSlop={8} onPress={() => void projectActions.save()}>
             <Text accessibilityLiveRegion="polite" style={[styles.saveStatus, styles.saveError]}>{tx("未能保存 · 点此重试")}</Text>
           </Pressable>
@@ -715,7 +716,7 @@ const styles = StyleSheet.create({
   nameButton: { flex: 1, minHeight: 44, flexDirection: "row", alignItems: "center", gap: 6 },
   nameText: { flexShrink: 1, color: STUDIO_COLORS.text, fontSize: 16, fontWeight: "700" },
   nameInput: { flex: 1, height: 44, paddingHorizontal: 12, borderRadius: 12, backgroundColor: STUDIO_COLORS.surface, borderWidth: 1, borderColor: STUDIO_COLORS.accentLine, color: STUDIO_COLORS.text, fontSize: 16, fontWeight: "700" },
-  playButton: { height: 44, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: STUDIO_COLORS.accentLine },
+  playButton: { marginLeft: 6, height: 44, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: STUDIO_COLORS.accentLine },
   addButton: { height: 44, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: STUDIO_COLORS.accentLine },
   rowSpacer: { flex: 1 },
   timeChip: { height: 44, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 10, borderRadius: 12, backgroundColor: STUDIO_COLORS.surface, borderWidth: 1, borderColor: STUDIO_COLORS.hairline },

@@ -118,3 +118,18 @@ test("coming from the watch page opens the formation at the moment it was left o
   assert.deepEqual(from(2), { id: "new1", time: 2 }, "also when that formation needs no confirming");
   assert.deepEqual(from(0), { id: "new2", time: 10 });
 });
+
+test("in the watch page: back returns to the formation that was waiting here, 检查编号 opens the one on screen there", () => {
+  const visit = (time, asked) => {
+    const { h, render, selected } = page({ props: { onOpenSync() {} } });
+    h.dispatch({ type: "APPLY_AUTO_FORMATION_ANALYSIS", payload: h.state.analysisPreview, replaceExisting: true });
+    assert.equal(selected(), "new2");
+    labelled(render(), "跟视频看").props.onPress();
+    h.editor.currentTime = time;
+    if (asked) h.load("src/state/pendingFormationOpen.ts").setReviewAtPlayhead();
+    h.focus();
+    return { id: selected(), time: h.editor.currentTime };
+  };
+  assert.deepEqual(visit(23, false), { id: "new2", time: 10 }, "back: to the one that was waiting, the video goes back with it");
+  assert.deepEqual(visit(23, true), { id: "new4", time: 23 }, "used to go back to new2 as well");
+});

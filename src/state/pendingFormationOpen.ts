@@ -64,6 +64,22 @@ export function takeReviewOrigin(): ScoreTab | null {
 }
 
 /**
+ * 在编排谱里点的是「检查编号 / 去检查」，不是返回：检查编号页打开视频此刻的那个队形（盲审第七轮 2.14）。
+ * 点返回不留这个记号，照旧回到去看之前停着的那个待确认的队形（第五轮 4.8）。
+ */
+let reviewAtPlayhead = false;
+
+export function setReviewAtPlayhead(): void {
+  reviewAtPlayhead = true;
+}
+
+export function takeReviewAtPlayhead(): boolean {
+  const value = reviewAtPlayhead;
+  reviewAtPlayhead = false;
+  return value;
+}
+
+/**
  * 改队形页和「跟视频看」之间来回时带的两句话（盲审第七轮 4.3：手工作品摆完队形，没有地方看大家怎么走）。
  * 两页都读写「选中的队形」，改队形页同时只能挂着一个：从改队形页点「播放队形」过去的，在那边点「改这个队形」是退回来换队形，
  * 不再叠一页；从那边进改队形页的，点「播放队形」是退回去播。
