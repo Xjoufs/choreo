@@ -22,7 +22,7 @@ import { mirrorTimeline } from "../cv/mirrorView";
 import { deriveIdentityPrecheckTier } from "../cv/precheckVerdict";
 import { nextStepFor } from "../cv/nextStep";
 import { summarizeDancerMove } from "../cv/transitionSummary";
-import { displayFormationName } from "../text/displayNames";
+import { displayFormationName, numberedFormationName } from "../text/displayNames";
 import ProjectTitle, { useProjectTitleEdit } from "../components/ui/ProjectTitle";
 import { describePrecheckReason } from "../text/identityText";
 import { describeMoment } from "../text/stageMomentText";
@@ -483,7 +483,8 @@ export default function FormationSyncScreen() {
       <View style={styles.captionRow}>
         <Text accessibilityLiveRegion="polite" numberOfLines={2}
           style={[styles.caption, styles.captionFlex, !["hold", "move", "pre", "arrived"].includes(moment.phase) && styles.captionQuiet]}>
-          {describeMoment(moment)}
+          {/* 名字长到换行时，「0:06–0:12」整个挪到下一行，不从横线那里断开。 */}
+          {describeMoment(moment).replace(/(\d)–(?=\d)/g, "$1\u2060–\u2060")}
         </Text>
         {/* 还没到第一个队形（开场前）时改的是第 1 个。 */}
         {canEdit ? (
@@ -726,7 +727,7 @@ export default function FormationSyncScreen() {
                 {/* 收尾 F5：名字单独截断，待确认的「?」放在旁边另一段字里，名字再长也看得见（「2-1-2（前后错开）」在手机竖屏 3 列时放不下）。 */}
                 <View style={styles.cardNameRow}>
                   <Text numberOfLines={1} style={[styles.cardName, styles.cardNameText, layout.width >= 700 && styles.cardTextWide, block.needsReview && styles.cardNameReview]}>
-                    {displayFormationName(block.name, block.index).replace(/^队形 (?=\d+ · )/, "")}
+                    {numberedFormationName(block.name, block.index)}
                   </Text>
                   {block.needsReview ? (
                     <Text testID={`score-card-review-${block.index}`} style={[styles.cardName, styles.cardReviewMark, layout.width >= 700 && styles.cardTextWide, styles.cardNameReview]}>

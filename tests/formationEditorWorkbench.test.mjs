@@ -82,7 +82,8 @@ test("中间插入队形后，自动名里的编号跟着位置走：标签、�
   assert.deepEqual(h.state.choreography.formations.map(f => f.name), ["Manual", "新队形 0:08", "队形 2 · 一排", "队形 3 · 一列"], "存着的名字不改写");
   press(h, "切换到队形 3：队形 3 · 一排");
   assert.equal(byLabel(h, "修改队形名称").props.accessibilityHint, "当前名称：队形 3 · 一排");
-  assert.ok(h.nodes(byLabel(h, "修改队形名称")).some(n => n.type === "Text" && flatText(n.props.children) === "队形 3 · 一排"));
+  assert.ok(h.nodes(byLabel(h, "修改队形名称")).some(n => n.type === "Text" && flatText(n.props.children) === "3 · 一排"), "地方窄，「队形」两个字不写，形状露得出来");
+  assert.deepEqual(h.nodes(editorNode(h).props.formationStrip).filter(n => n.type === "Text").map(n => flatText(n.props.children)), ["Manual", "新队形 0:08", "3 · 一排", "4 · 一列"]);
   press(h, "删除这个队形");
   assert.match(h.alerts.at(-1)[1], /^删除“队形 3 · 一排”/);
   confirmLastAlert(h);

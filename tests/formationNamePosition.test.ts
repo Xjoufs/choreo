@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { setTxLocale } from "../src/i18n/tx";
-import { displayFormationName, displayFormationNameIn, formationShortName } from "../src/text/displayNames";
+import { displayFormationName, displayFormationNameIn, formationShortName, numberedFormationName } from "../src/text/displayNames";
 
 // 2026-12-23 盲审 2.5：7 个识别出来的队形中间「存此刻」插了一个以后，时间条和「队形 5 / 8」按位置数 1–8，
 // 卡片、标签、标题却照存着的名字显示「队形 5 · 斜线」「队形 6 · 三角形」：时间条标 6 的那段，卡片写 5。
@@ -65,6 +65,21 @@ test("一行里写两个队形时：起过名字的写名字，没起过的只�
   setTxLocale("en");
   try {
     assert.equal(formationShortName("队形 7 · 一排", 3), "Formation 3");
+  } finally {
+    setTxLocale("zh");
+  }
+});
+
+// 真实素材识别出来的名字大多是「队形 2 · 2-1-2（前后错开）」这么长：标签和标题里只剩「队形 2 · 2…」，看不出是什么形状。
+test("地方窄的标签和标题：自动名去掉「队形」两个字，没有形状的和用户起的名字不变", () => {
+  assert.equal(numberedFormationName("队形 7 · 前 2 后 3", 1), "1 · 前 2 后 3");
+  assert.equal(numberedFormationName("队形 7 · 一排 (副本)", 3), "3 · 一排 (副本)");
+  assert.equal(numberedFormationName("队形 7", 3), "队形 3", "只剩一个数字就看不懂了");
+  assert.equal(numberedFormationName("新队形 0:49 · 方阵", 8), "新队形 0:49 · 方阵");
+  assert.equal(numberedFormationName("开场", 1), "开场");
+  setTxLocale("en");
+  try {
+    assert.equal(numberedFormationName("队形 7 · 一排", 3), "3 · row");
   } finally {
     setTxLocale("zh");
   }

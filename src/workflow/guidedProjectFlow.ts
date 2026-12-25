@@ -34,7 +34,7 @@ export function deriveGuidedProjectPhase(
 /**
  * 步骤条亮哪一步：项目真正走到了哪里，不是眼下借了哪一页来显示。
  * 和页面是同一条规则，只是不看「借视频页」：识别从开始到出结果都是第 2 步，点名、填人数不会退回第 1 步；
- * 已经有队形的项目回「视频与识别」页看一眼，仍是第 3 步，不像新项目那样从第 1 步算起。
+ * 识别过的项目回「视频与识别」页看一眼，仍是第 3 步，不像新项目那样从第 1 步算起（页面这时不显示步骤条）。
  */
 export function deriveGuidedProjectStep(
   input: Omit<GuidedProjectPhaseInput, "isPreparingVideo">,

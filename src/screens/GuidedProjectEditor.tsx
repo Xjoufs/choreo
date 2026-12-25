@@ -39,6 +39,7 @@ import { withoutFormation } from "../cv/runCorrections";
 import { deriveGuidedProjectPhase, deriveGuidedProjectStep } from "../workflow/guidedProjectFlow";
 import { queueEditorEntryNotice } from "./editorEntryNotice";
 import ProjectTitle, { useProjectTitleEdit } from "../components/ui/ProjectTitle";
+import { hasRecognisedFormation } from "../utils/projectKind";
 import { areValidCalibrationCorners } from "../utils/stageCoords";
 import { tx, txList, txMark } from "../i18n/tx";
 import { displayFormationNameIn } from "../text/displayNames";
@@ -261,7 +262,9 @@ export default function GuidedProjectEditor() {
     : hasUnappliedResult(choreo) ? tx("现在的 {0} 个队形不会动。上一次新识别的结果还没换上，重新识别出结果后会替换它。", formationCount)
     : tx("现在的 {0} 个队形不会动。新识别的结果先放在一边，对比后点「换成新的」才会替换。", formationCount);
   // 步骤条只看项目走到哪一步；页面主体另外看要不要借视频页（见 guidedProjectFlow.ts）。
-  const step = deriveGuidedProjectStep(projectProgress);
+  // 自己摆的队形不算走过「视频」「识别」：手工作品到这里来导入视频，是从第 1 步开始。
+  const step = deriveGuidedProjectStep({ ...projectProgress,
+    hasFormations: hasRecognisedFormation(choreo.choreography.formations) });
   const phase = deriveGuidedProjectPhase({
     ...projectProgress,
     // 复核页「此处补点名」不离开复核页：点名页盖在上面，复核页一直挂着，回来还停在原处（审查 41-7）。
@@ -501,7 +504,7 @@ export default function GuidedProjectEditor() {
       tx("这一刻存不了"),
       failure === "not-everyone-visible"
         ? tx("这一刻不是每个人都认出来了（有人被挡住或没编号），位置不全。可以前后拖一两秒再试") +
-          (preview ? "。" : tx("，或者先复制最近一个队形的站位、再手动摆。"))
+          (preview ? tx("。") : tx("，或者先复制最近一个队形的站位、再手动摆。"))
         : tx("这个项目没有可用的识别结果。"),
       // 已经是作品里的队形时，给一条不用再找的出路：复制最近的站位进编辑页手动摆。
       failure === "not-everyone-visible" && !preview
@@ -712,8 +715,9 @@ export default function GuidedProjectEditor() {
       ) : null}
       <PoseDebugBar />
       {/* 三步进度只在走「视频 → 识别」这段路时出现。到了检查页这条路已经走完（识别完先到编排谱，检查是用户自己点进来的），
-          不再占一行：手机上这 45 点留给视频和队形图（2026-12-23 走查）。手工 / 示例项目本来就不走这条路。 */}
-      {phase === "review" && !analysis.anchorNaming && !analysis.identityNotice
+          不再占一行：手机上这 45 点留给视频和队形图（2026-12-23 走查）。手工 / 示例项目本来就不走这条路。
+          识别过的作品回到视频页也不显示：亮「1」像要从头来（盲审 2.8），亮「3」又和页面对不上（3.35）；重新识别一开始就有了。 */}
+      {phase === "review" || step === "review"
         ? null
         // 亮哪一步只由 deriveGuidedProjectStep 定：以前这里按「在不在点名」另判一次，问人数和中途的提示漏在外面，进度条就退回「1 视频」。
         : <WorkflowProgress phase={step} />}

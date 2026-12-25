@@ -82,6 +82,14 @@ export function displayFormationName(name: string | null | undefined, position?:
 }
 
 /**
+ * 地方窄的卡片、标签和标题用：「队形 3 · 前 2 后 3」写成「3 · 前 2 后 3」。「队形」两个字每一个都一样，
+ * 却把后面的形状挤成省略号（真实素材识别出来的名字大多这么长）。没有形状的「队形 3」和用户起的名字不变。
+ */
+export function numberedFormationName(name: string | null | undefined, position?: number): string {
+  return displayFormationName(name, position).replace(/^(?:队形|Formation) (?=\d+ · )/, "");
+}
+
+/**
  * 手里只有队形和它所在的那一份队形（没有现成的序号）时用：位置按时间先后数，不看数组顺序
  * （ADD_FORMATION 接在数组末尾，数组顺序不一定是时间顺序）。
  */

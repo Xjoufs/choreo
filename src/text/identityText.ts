@@ -63,6 +63,6 @@ export function describeIdentityCoverage(coverage: NonNullable<AutoFormationAnal
   ].filter(Boolean);
   return {
     headline: tx("{0}/{1} 个抽样画面里每个人都认出来了", complete, coverage.totalFrameCount),
-    detail: parts.length ? `${parts.join("；")}。` : "",
+    detail: parts.length ? `${parts.join(tx("；"))}${tx("。")}` : "",
   };
 }

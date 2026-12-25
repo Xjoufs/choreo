@@ -23,6 +23,29 @@ test("tx 的单复数写法：按数字是不是 1 选一种，只出文字，�
   assert.equal(tx("改成 {0} 人？", "6"), "Change to 6 dancers?", "值是字符串也认");
 });
 
+test("英文里前后接起来的两句话中间有空格，也没有中文句号", () => {
+  const h = harness();
+  const { tx, setTxLocale } = h.load("src/i18n/tx.ts");
+  const { interruptionCopy } = h.load("src/components/workflow/AnalysisStep.tsx");
+  const { describeIdentityCoverage } = h.load("src/text/identityText.ts");
+  setTxLocale("en");
+  const interrupted = { stage: "preparing", hasDetectionCache: true };
+  const glued = [
+    interruptionCopy(interrupted, 0).message, interruptionCopy(interrupted, 2).message,
+    tx("上一次新识别的结果还没换上。重新识别出结果后会替换它，在它上面确认、对调、删掉、补点名的内容都找不回来。") + tx("现在的 {0} 个队形不受影响。", 3),
+    tx("视频停在 {0}，这一刻属于「{1}」。替换后它的站位改成此刻识别到的位置，手动摆过的位置也会换掉；舞者的名字和颜色不变。", "0:05", "A") +
+      tx("你去掉的 {0} 号不会加回来。", "3") + tx("要另加一个队形，请先把视频拖到时间条上两个队形之间的空档。"),
+    tx("人分得开时按位置和速度接得更远，挤在一起或交叉时改成保守。推荐。") + tx("点名时尽量选每个人都看得清的时刻，编号会更准。"),
+    tx("没有标地面：站位是按舞者在画面里的远近大小自动估算的俯视位置，前后间距可能整体偏大或偏小。") + tx("这段视频里舞者前后移动很少，估算时假设镜头是水平的。"),
+    tx("Beta：推断的编号可能有错，发现了直接改。") + tx("还没有标地面，位置仅为视频画面投影，不是准确的俯视队形。"),
+    describeIdentityCoverage({ totalFrameCount: 10, usableFrameCount: 7, patchedFrameCount: 2, blankFrameCount: 1 }).detail,
+  ];
+  for (const text of glued) {
+    assert.doesNotMatch(text, /[.!?;][A-Z]/, text);
+    assert.doesNotMatch(text, /[。；]/, text);
+  }
+});
+
 test("英文表里跟在数字后面的这些名词都写了单复数两种", () => {
   const source = ts.transpileModule(readFileSync("src/i18n/en.ts", "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
   const module = { exports: {} };

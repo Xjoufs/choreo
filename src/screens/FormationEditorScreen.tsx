@@ -22,7 +22,7 @@ import { useChoreography } from "../state/useChoreography";
 import { useEditorDispatch, useEditorStateRef } from "../state/useEditor";
 import type { Formation } from "../types/formation";
 import { tx } from "../i18n/tx";
-import { displayFormationName, displayFormationNameIn, formationShortName } from "../text/displayNames";
+import { displayFormationName, displayFormationNameIn, formationShortName, numberedFormationName } from "../text/displayNames";
 
 interface Notice { id: number; text: string; /** 这条提示对应的那一步编辑完成后的历史深度；还停在这里时才给“撤销”。 */ undoDepth?: number }
 
@@ -546,7 +546,7 @@ export default function FormationEditorScreen() {
   const formationStrip = side ? null : <ScrollView ref={stripRef} horizontal showsHorizontalScrollIndicator={false} style={styles.strip} contentContainerStyle={styles.stripContent}>
     {formations.map((formation, index) => <Pressable key={formation.formationId} accessibilityRole="button" accessibilityLabel={tx("切换到队形 {0}：{1}", index + 1, displayFormationName(formation.name, index + 1))} accessibilityState={{ selected: formation.formationId === formationId }}
       onPress={() => navigateToFormation(formation)} style={[styles.pill, formation.formationId === formationId && styles.pillSelected]}>
-      <Text numberOfLines={1} style={[styles.pillText, formation.formationId === formationId && styles.pillTextSelected]}>{displayFormationName(formation.name, index + 1) || tx("队形 {0}", index + 1)}</Text>
+      <Text numberOfLines={1} style={[styles.pillText, formation.formationId === formationId && styles.pillTextSelected]}>{numberedFormationName(formation.name, index + 1) || tx("队形 {0}", index + 1)}</Text>
     </Pressable>)}
   </ScrollView>;
   const formationList = side ? <View testID="formation-side-list" style={styles.list}>
@@ -557,7 +557,7 @@ export default function FormationEditorScreen() {
         return <Pressable key={formation.formationId} accessibilityRole="button" accessibilityLabel={tx("切换到队形 {0}：{1}", index + 1, displayFormationName(formation.name, index + 1))} accessibilityState={{ selected }}
           onPress={() => navigateToFormation(formation)} style={({ pressed }) => [styles.listRow, selected && styles.listRowSelected, pressed && styles.pressed]}>
           <Text style={[styles.listIndex, selected && styles.listTextSelected]}>{index + 1}</Text>
-          <Text numberOfLines={1} style={[styles.listName, selected && styles.listTextSelected]}>{displayFormationName(formation.name, index + 1) || tx("队形 {0}", index + 1)}</Text>
+          <Text numberOfLines={1} style={[styles.listName, selected && styles.listTextSelected]}>{displayFormationName(formation.name, index + 1).replace(/^(?:队形|Formation) \d+ · /, "") || tx("队形 {0}", index + 1)}</Text>
           {formation.needsReview ? <View accessibilityLabel={tx("待确认")} style={styles.listPending} /> : null}
           <Text style={[styles.listTime, selected && styles.listTextSelected]}>{formatTimeRange(rangeOf(formation).start, rangeOf(formation).end)}</Text>
         </Pressable>;
@@ -693,7 +693,7 @@ export default function FormationEditorScreen() {
             </> : <>
               <Pressable accessibilityRole="button" accessibilityLabel={tx("修改队形名称")} accessibilityHint={tx("当前名称：{0}", displayFormationName(currentFormation.name, currentIndex + 1))}
                 onPress={() => setNameDraft({ formationId: currentFormation.formationId, text: currentFormation.name })} style={({ pressed }) => [styles.nameButton, pressed && styles.pressed]}>
-                <Text numberOfLines={1} style={styles.nameText}>{displayFormationName(currentFormation.name, currentIndex + 1) || tx("队形 {0}", currentIndex + 1)}</Text>
+                <Text numberOfLines={1} style={styles.nameText}>{numberedFormationName(currentFormation.name, currentIndex + 1) || tx("队形 {0}", currentIndex + 1)}</Text>
                 <Feather name="edit-2" size={14} color={STUDIO_COLORS.muted} />
               </Pressable>
               {compactMeta && <Pressable accessibilityRole="button" accessibilityLabel={tx("修改队形时间")} accessibilityHint={tx("当前时间：{0}", `${clockLabel(range.start)}–${clockLabel(range.end)}`)}

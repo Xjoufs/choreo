@@ -85,6 +85,24 @@ test("点「重新识别」过来停在视频页上：返回回一览，并把�
   assert.ok(find(page.comeBack(), (node) => node.type === "ReviewStep"));
 });
 
+// 手工作品从「更多 → 导入视频」过来：还没有视频，步骤条却写着「视频 ✓ 识别 ✓」。
+test("自己摆的队形不算走过前两步：手工作品来导入视频，步骤条从第 1 步开始；识别过的作品回到视频页，不显示步骤条", () => {
+  const step = (formations, video) => {
+    const base = harness().state;
+    const h = harness({ ...base, ...(video ? { videoStatus: "loaded", videoInfo: VIDEO } : { videoStatus: "none", videoInfo: null }) }, { platform: "ios" });
+    for (const item of formations) h.dispatch({ type: "ADD_FORMATION", payload: item });
+    const screen = h.load("src/screens/GuidedProjectEditor.tsx").default;
+    h.render(screen);
+    h.load("src/state/pendingFormationOpen.ts").setPendingWizardAction("prepare-video");
+    h.focus();
+    return find(h.render(screen), (node) => node.type === "WorkflowProgress")?.props.phase;
+  };
+  const byHand = { ...formation("a", 2), isAIGenerated: false, needsReview: false };
+  assert.equal(step([byHand], false), "video");
+  assert.equal(step([byHand], true), "video", "视频选好了，还没识别");
+  assert.equal(step([{ ...formation("a", 2), isAIGenerated: true }], true), undefined, "识别出来的，人改过也算");
+});
+
 test("正在识别的时候不这样回：离开就是放弃这一次，照旧问一句再回作品库", async () => {
   const page = openProject();
   page.origin.setReviewOrigin("overview");

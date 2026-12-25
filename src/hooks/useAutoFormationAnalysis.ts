@@ -1128,7 +1128,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       // 直接成了作品（第一次识别）：不弹窗，页面打开编排谱，该提醒的在那里提醒。
       if (!(applied && analysis.formations.length > 0)) Alert.alert(
         analysis.formations.length ? tx("识别完成，请检查编号") : tx("能确定编号的画面太少，未生成队形"),
-        (coverage ? `${describeIdentityCoverage(coverage).headline}。` : "") +
+        (coverage ? `${describeIdentityCoverage(coverage).headline}${tx("。")}` : "") +
         tx("生成 {0} 个队形和 {1} 段过渡。", analysis.formations.length, analysis.formationTransitions.length) +
         (latestState.current.choreography.formations.length > 0 ? tx("原队形尚未替换。") : "") +
         tx("Beta：推断的编号可能有错，发现了直接改。") +

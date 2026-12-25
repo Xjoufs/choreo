@@ -230,7 +230,7 @@ test("已有队形的项目重新识别：找完人问人数时不跳到检查�
   const base = harness().state;
   const state = { ...base, videoStatus: "loaded", videoInfo: VIDEO, choreography: { ...base.choreography, formations: [{
     formationId: "manual-1", name: "Manual", videoTime: 2, dancers: [{ id: 1, name: "One", x: 20, y: 80 }],
-    isAIGenerated: false, isManuallyEdited: true,
+    isAIGenerated: true, isManuallyEdited: true,
   }] } };
   const page = openProject(fakeDetectionNative(), state);
   const review = page.look();
@@ -239,7 +239,8 @@ test("已有队形的项目重新识别：找完人问人数时不跳到检查�
   find(review.tree, (node) => node.type === "ReviewStep").props.onPrepareVideo();
   const prepare = page.look();
   assert.equal(prepare.body, "VideoStep");
-  assert.equal(prepare.step, "review", "a project that already has formations is not shown as if it were at step 1");
+  // 亮「1 视频」像一个新项目（盲审 2.8），亮「3 检查」又和「准备舞蹈视频」这一页对不上（第七轮 3.35）：开始识别了才显示。
+  assert.equal(prepare.step, null, "a recognised project is shown neither at step 1 nor at step 3 on the video page");
   prepare.video.props.onStartAnalysis();
   const asking = await page.until((now) => labelled(now.tree, "开始点名") && now, "the dancer-count sheet");
   assert.deepEqual([asking.step, asking.body], ["analysis", "AnalysisStep"], "not the review page with a sheet on top");
