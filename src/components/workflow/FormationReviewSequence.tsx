@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
 
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE } from "../../constants/theme";
+import { mirrorDancers } from "../../cv/mirrorView";
 import type { Formation } from "../../types/formation";
 import type { FormationTransition } from "../../types/nativePose";
 import FormationViewerStage from "../FormationViewerStage";
@@ -26,6 +27,11 @@ interface FormationReviewSequenceProps {
   onPressUnidentified?: (formation: Formation) => void;
   /** 不画左右两个翻页箭头（手机上箭头挪到标题行，整行宽度留给舞台）。 */
   hideArrows?: boolean;
+  /**
+   * 镜像看：舞台左右翻过来画，左上角写「镜像」。只在画之前翻，交出去的（onSelect、onPressUnidentified）一直是原来的队形，
+   * 确认、对调、存此刻都不会把翻过来的站位写回去。
+   */
+  mirrored?: boolean;
 }
 
 /**
@@ -40,6 +46,7 @@ export default function FormationReviewSequence({
   highlightIds,
   onPressUnidentified,
   hideArrows = false,
+  mirrored = false,
 }: FormationReviewSequenceProps) {
   const [box, setBox] = useState({ width: 0, height: 0 });
   const sequence = useMemo(
@@ -53,7 +60,10 @@ export default function FormationReviewSequence({
   if (sequence.length === 0) return null;
 
   const selectedIndex = Math.max(0, sequence.findIndex((item) => item.id === selectedItemId));
-  const item = sequence[selectedIndex];
+  const source = sequence[selectedIndex];
+  // item 是要画的那一份，镜像时站位已经翻过来；交出去的用 source。
+  const item: ReviewSequenceItem = mirrored && source.type === "formation"
+    ? { ...source, formation: { ...source.formation, dancers: mirrorDancers(source.formation.dancers) } } : source;
   const selectIndex = (index: number) => {
     const target = sequence[index];
     if (target) onSelect(target);
@@ -84,7 +94,12 @@ export default function FormationReviewSequence({
           side > 0 ? (
             <View style={{ width: side, height: side }}>
               <FormationViewerStage dancers={item.formation.dancers} highlightIds={highlightIds} side={side}
-                onPressUnidentified={onPressUnidentified ? () => onPressUnidentified(item.formation) : undefined} />
+                onPressUnidentified={onPressUnidentified && source.type === "formation" ? () => onPressUnidentified(source.formation) : undefined} />
+              {mirrored ? (
+                <View testID="review-mirror-badge" pointerEvents="none" style={styles.mirrorBadge}>
+                  <Text style={styles.mirrorBadgeText}>{tx("镜像")}</Text>
+                </View>
+              ) : null}
             </View>
           ) : null
         ) : (
@@ -131,4 +146,7 @@ const styles = StyleSheet.create({
     backgroundColor: STUDIO_COLORS.raised,
   },
   disabled: { opacity: 0.3 },
+  // 和「跟视频看」舞台上的那块牌子一个样（FormationSyncScreen 的 mirrorBadge）。
+  mirrorBadge: { position: "absolute", top: 6, left: 6, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: STUDIO_COLORS.accentSoft },
+  mirrorBadgeText: { color: STUDIO_COLORS.text, fontSize: 12, fontWeight: "800" },
 });

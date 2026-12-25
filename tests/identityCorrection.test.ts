@@ -197,7 +197,7 @@ test("renumbered review reasons survive save and reopen", () => {
 // ── 复核页「此处补点名」（设计稿 R-2） ──
 import { encodeDetection, decodeDetection } from "../src/services/detectionCacheCodec";
 import { mergeRebuiltKeepingEdits, planMomentSave, renumberedNear, withMomentInserted } from "../src/cv/runCorrections";
-import { describeAddNaming } from "../src/components/workflow/addNamingText";
+import { briefAddNaming, describeAddNaming } from "../src/components/workflow/addNamingText";
 
 test("the detection cache round-trips boxes, feet and colour descriptors", () => {
   const hist = new Float32Array([0.1, 0.2, 0.3]);
@@ -320,6 +320,22 @@ test("review 42-2: earlier swaps become two-person namings so re-recognising kee
 
 test("review 42-1: re-recognising is not applied when the piece changed meanwhile", () => {
   assert.match(describeAddNaming(64, { kind: "stale" }) ?? "", /这次补点没有生效/);
+});
+
+// 盲审第九轮 3.29：手机上队形图上面只有一行，整句放不下就变成「…」，全文又在下面写一遍。
+test("every result of adding a naming has a one-line form; what it leaves out goes in the extra line, not twice", () => {
+  const all: Parameters<typeof describeAddNaming>[1][] = [
+    { kind: "done", time: 65.5, moved: true, keptManual: 2 }, { kind: "done", time: 64, moved: false, keptManual: 0 },
+    { kind: "no-moment" }, { kind: "video-over" }, { kind: "stale" }, { kind: "limit" }, { kind: "no-cache" }, { kind: "unavailable" }, { kind: "busy" }, { kind: "cancelled" }];
+  for (const outcome of all) {
+    const full = describeAddNaming(64, outcome), { brief, extra } = briefAddNaming(64, outcome);
+    assert.equal(brief === undefined, full === null, `${outcome.kind}: said short exactly when it is said at all`);
+    // 393 宽的手机上那一行约 26 个字，旁边还要放得下「撤销」。
+    if (brief) assert.ok(brief.length <= 20 && brief.length < full!.length, `${outcome.kind}: ${brief}`);
+    if (extra) assert.ok(!extra.includes(brief!), `${outcome.kind}: ${extra}`);
+  }
+  assert.equal(briefAddNaming(64, all[0]).extra, "1:04 有人挡住，已挪到 1:05。手动改过或已确认的 2 个队形编号有变，已标待确认。");
+  assert.equal(briefAddNaming(64, all[1]).extra, "", "nothing more to know: no empty second sentence");
 });
 
 // ---- 重建多出或少了队形时，自动队形的编号（auto-form-N）整体错开：手动改过的卡片仍要对着自己那一段 ----

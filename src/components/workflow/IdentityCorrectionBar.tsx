@@ -50,7 +50,7 @@ export interface IdentityCorrectionBarProps {
   /** 平板等宽屏：小图和字放大。手机上 44 点宽的小图搬到平板上太小。 */
   large?: boolean;
   /** 「此处补点名」：在 time 附近补点一次；返回要给用户看的结果（取消时为 null）和编号有没有真的改。不给时不显示按钮。 */
-  onAddNaming?: (time: number) => Promise<{ text: string; done: boolean } | null>;
+  onAddNaming?: (time: number) => Promise<{ text: string; brief?: string; extra?: string; done: boolean } | null>;
   /** 正在做的事（例如正在按对调重算、补点名后重新认人）；有时代替结果那一行。 */
   busyText?: string | null;
   /**
@@ -65,8 +65,13 @@ export interface IdentityCorrectionBarProps {
    * 盲审第八轮 1.5）。给了它，这里不画按钮，页面按下去走的还是这里的这几件事。
    */
   dock?: RefObject<SwapHandlers | null>;
-  /** 这里正说着的那句话（对调、撤销、补点名的结果）换了：手机上这一行也在底栏后面，页面在队形图上面再写一遍。 */
+  /** 这里正说着的那句话（对调、撤销、补点名的结果）换了：手机上这一行在底栏后面，由页面写在队形图上面。 */
   onSay?: (said: SaidLine | null) => void;
+  /**
+   * 这句话页面此刻是不是正写在队形图上面。写着时这里就不再写同一句、也不再给同样的「撤销」和「一直改到结尾」：
+   * 以前一屏里上下各一份（盲审第九轮 3.29）。上面让给了别的提示（播完停下、视频在空档）时，这里照常写全。
+   */
+  saidAbove?: (text: string, now: { currentTime: number; isPlaying: boolean }) => boolean;
 }
 
 /**
@@ -101,23 +106,37 @@ interface PendingSwap {
   since: SwapSettled | null;
 }
 
+/**
+ * 给用户看的一句结果。brief：手机上队形图上面那一行放得下的短句；extra：短句里没说、又该知道的事，写在下面，不重复短句。
+ * 以前那一行放的是整句，后半截变成「…」，全文在下面又写一遍（盲审第九轮 3.29）。
+ */
+interface Outcome { text: string; brief?: string; extra?: string }
+
 /** 对调算完以后给用户看的那句话。没换成时如实说，不写「已对调」。 */
-function describeSwap(swap: PendingSwap, result: SwapSettled): string {
-  if (!result.applied) return tx("对调没有生效，编号没有变。");
+function describeSwap(swap: PendingSwap, result: SwapSettled): Outcome {
+  if (!result.applied) return { text: tx("对调没有生效，编号没有变。") };
   const kept = result.keptManual;
+  const keptText = kept > 0 ? tx("手动改过的 {0} 个队形没动，已标待确认。", kept) : "";
   if (swap.extending) {
-    return tx("已把 {0} 号和 {1} 号的对调延到结尾，{2} 之后的队形已重算。", swap.a, swap.b, formatTime(swap.time)) +
-      (kept > 0 ? tx("手动改过的 {0} 个队形没动，已标待确认。", kept) : "");
+    return {
+      text: tx("已把 {0} 号和 {1} 号的对调延到结尾，{2} 之后的队形已重算。", swap.a, swap.b, formatTime(swap.time)) + keptText,
+      brief: tx("已把 {0} 号和 {1} 号的对调延到结尾", swap.a, swap.b), extra: keptText.trim(),
+    };
   }
   // 对调统一改逐帧编号（视频上的圆点马上变）并重算这段的队形；手动改过的队形保留并标待确认（主人 2026-11-30）。
   if (swap.end) {
-    return tx("已对调 {0} 到 {1} 的 {2} 号和 {3} 号，视频编号和这段的队形已更新。", formatTime(swap.time), formatTime(swap.end.time), swap.a, swap.b) +
-      (swap.end.kind === "crowding" ? tx("{0} 他俩又挤到一起，后面请另看。", formatTime(swap.end.time)) : "") +
-      (kept > 0 ? tx("手动改过的 {0} 个队形没动，已标待确认。", kept) : "");
+    const crowding = swap.end.kind === "crowding" ? tx("{0} 他俩又挤到一起，后面请另看。", formatTime(swap.end.time)) : "";
+    return {
+      text: tx("已对调 {0} 到 {1} 的 {2} 号和 {3} 号，视频编号和这段的队形已更新。", formatTime(swap.time), formatTime(swap.end.time), swap.a, swap.b) + crowding + keptText,
+      brief: tx("已对调 {0} 到 {1} 的 {2} 号和 {3} 号", formatTime(swap.time), formatTime(swap.end.time), swap.a, swap.b), extra: (crowding + keptText).trim(),
+    };
   }
-  return kept > 0
-    ? tx("已从 {0} 起对调 {1} 号和 {2} 号，视频编号和到结尾的队形已更新；手动改过的 {3} 个队形没动，已标待确认。", formatTime(swap.time), swap.a, swap.b, kept)
-    : tx("已从 {0} 起对调 {1} 号和 {2} 号，视频编号和到结尾的队形已更新。", formatTime(swap.time), swap.a, swap.b);
+  return {
+    text: kept > 0
+      ? tx("已从 {0} 起对调 {1} 号和 {2} 号，视频编号和到结尾的队形已更新；手动改过的 {3} 个队形没动，已标待确认。", formatTime(swap.time), swap.a, swap.b, kept)
+      : tx("已从 {0} 起对调 {1} 号和 {2} 号，视频编号和到结尾的队形已更新。", formatTime(swap.time), swap.a, swap.b),
+    brief: tx("已从 {0} 起对调 {1} 号和 {2} 号", formatTime(swap.time), swap.a, swap.b), extra: keptText.trim(),
+  };
 }
 
 const CROP_HEIGHT = 52;
@@ -134,7 +153,7 @@ const MIN_CROP_HEIGHT = 37;
  */
 export default function IdentityCorrectionBar({
   expectedPeople, roster, correctionCount, onSwap, onUndo, canUndo, reference, lockedReason, onSwapInFormation, presentHere, doubtful = [], onPick, large = false, lastSwap = null, onAddNaming, busyText = null,
-  endFor, startFor, doubtEvents = [], onSeek, beside, besideHeight, resetKey, dock, onSay,
+  endFor, startFor, doubtEvents = [], onSeek, beside, besideHeight, resetKey, dock, onSay, saidAbove,
 }: IdentityCorrectionBarProps) {
   const stacked = beside != null;
   // 小图排在舞台右边（手机）时，几排小图要正好装进舞台那么高：以前小屏上第三排被裁掉一半，5、6 号要在那一小列里
@@ -149,7 +168,7 @@ export default function IdentityCorrectionBar({
   const { state: editor } = useEditor();
   const [first, setFirst] = useState<number | null>(null);
   const [second, setSecond] = useState<number | null>(null);
-  const [message, setMessage] = useState<{ text: string; changed?: boolean; undone?: boolean } | null>(null);
+  const [message, setMessage] = useState<(Outcome & { changed?: boolean; undone?: boolean }) | null>(null);
   // 对调是后台算的：按下去只记下这一次，等 lastSwap 换了对象再说结果（独立复查 2026-12-23：
   // 以前按下去就写「已对调」，没换成时也这么写，手动改过的队形数也总是 0）。
   const [pending, setPending] = useState<PendingSwap | null>(null);
@@ -169,7 +188,9 @@ export default function IdentityCorrectionBar({
   useEffect(() => {
     onPickRef.current?.([first, second].filter((id): id is number => id !== null));
   }, [first, second]);
-  const said = busyText ? null : swapMessage ?? message?.text ?? null;
+  const outcome: Outcome | null = busyText ? null : swapMessage ?? message;
+  /** 手机上由页面写在队形图上面，那里只有一行：给短句。 */
+  const said = outcome ? (dock && outcome.brief) || outcome.text : null;
   /** 这句话说的那件事真的改了编号。 */
   const saidChanged = swapMessage ? settled?.applied === true : message?.changed === true;
   /** 这句话说的是刚撤掉了一次：前面还有能撤的，就在旁边接着撤。 */
@@ -185,7 +206,8 @@ export default function IdentityCorrectionBar({
     setMessage(null);
     // 上一次对调还没算完就接着选人：结果照样要说，等它到了再让下一次点选清掉。
     if (settled) setPending(null);
-    if (first === id) { setFirst(null); return; }
+    // 取消的是先选的那个：后选的补上来，仍然是「选了一个人」。
+    if (first === id) { setFirst(second); setSecond(null); return; }
     if (second === id) { setSecond(null); return; }
     if (first === null) setFirst(id);
     else setSecond(id);
@@ -236,17 +258,18 @@ export default function IdentityCorrectionBar({
     setMessage(null);
     setPending(null);
     const result = await onAddNaming(time);
-    if (result) setMessage({ text: result.text, changed: result.done });
+    if (result) setMessage({ text: result.text, brief: result.brief, extra: result.extra, changed: result.done });
   };
   // 没把握的人挤到一起过：原因写成看得见的事，时刻可点（最多写两组）。
-  const crowdHint = !lockedReason && first === null && doubtful.length > 0 && doubtEvents.length > 0
+  const crowdHint = !lockedReason && doubtful.length > 0 && doubtEvents.length > 0
     ? doubtEvents.slice(-2) : null;
-  const hint = lockedReason ? tx("点名时的每个人")
-    : crowdHint ? tx("先点两个人")
-    : first === null && doubtful.length > 0 ? (canAdd ? tx("{0} 号没把握：点两人对调，或补点名", txList(doubtful)) : tx("{0} 号编号没把握，看一眼；不对就点两个人对调", txList(doubtful)))
-    : first === null ? (canAdd ? tx("编号不对？停在出错处，点两人对调或补点名") : tx("编号串了？停在出错处，点两个人对调"))
-    : second === null ? tx("{0} 号和谁对调？再点一个人", first) : null;
-  const hintLine = crowdHint ? (
+  /** 一个人都没选时的提示。 */
+  const idleHint = doubtful.length > 0 ? (canAdd ? tx("{0} 号没把握：点两人对调，或补点名", txList(doubtful)) : tx("{0} 号编号没把握，看一眼；不对就点两个人对调", txList(doubtful)))
+    : canAdd ? tx("编号不对？停在出错处，点两人对调或补点名") : tx("编号串了？停在出错处，点两个人对调");
+  const pickedHint = first === null ? null : second === null ? tx("{0} 号和谁对调？再点一个人", first)
+    : tx("已选 {0} 号和 {1} 号：点右边对调，再点一下头像取消", first, second);
+  const hint = lockedReason ? tx("点名时的每个人") : pickedHint ?? (crowdHint ? tx("先点两个人") : idleHint);
+  const idleLine = crowdHint ? (
     <Text style={styles.message}>
       {crowdHint.map((event, index) => (
         <Text key={event.time}>
@@ -264,7 +287,17 @@ export default function IdentityCorrectionBar({
         return others.length > 0 ? tx("；{0} 号也没把握", others.join(tx("、"))) : null;
       })()}
     </Text>
-  ) : canAdd && first === null && hint ? <Text style={styles.message}>{hint}</Text> : null;
+  ) : canAdd ? <Text style={styles.message}>{idleHint}</Text> : null;
+  // 小图上面的这一行一直占着：选了人只换字。以前选第一个人它就没了，整排小图往上跳 20 点，手指下面换了一个人
+  //（盲审第九轮 4.12）。没选人时的话可能有两三行，留着它（看不见、点不到、不念）撑高度，新的话盖在上面。
+  // 手机上选人时的话写在队形图上面，这里只留地方。
+  const hintLine = idleLine ? (
+    <View testID="identity-hint" style={stacked && styles.strip}>
+      <View style={[styles.hintLine, pickedHint !== null && styles.hintHeld]} pointerEvents={pickedHint !== null ? "none" : "auto"} aria-hidden={pickedHint !== null}
+        accessibilityElementsHidden={pickedHint !== null} importantForAccessibility={pickedHint !== null ? "no-hide-descendants" : "auto"}>{idleLine}</View>
+      {pickedHint !== null && !stacked ? <Text testID="identity-picked-hint" accessibilityLiveRegion="polite" style={[styles.message, styles.hintOver]}>{pickedHint}</Text> : null}
+    </View>
+  ) : null;
   const people = (
   <View accessibilityRole="radiogroup" style={stacked ? styles.peopleGrid : styles.people}>
     {listed.map((id) => {
@@ -299,11 +332,19 @@ export default function IdentityCorrectionBar({
       style={styles.button}>
       <Text style={[styles.buttonText, large && styles.textLarge]}>{tx("此处补点名")}</Text>
     </Pressable>
-  ) : (
+  ) : pickedHint !== null && (hintLine || dock) ? <View style={styles.buttonPlace} /> : (
     <Pressable accessibilityRole="button" accessibilityLabel={tx("从这里起对调两个编号")} disabled style={[styles.button, styles.buttonIdle]}>
       <Text style={[styles.hintText, large && styles.textLarge]}>{hint}</Text>
     </Pressable>
   );
+  /** 队形图上面正写着这句话。 */
+  const above = said !== null && saidAbove?.(said, editor) === true;
+  // 在算什么，手机上底部那一条已经写着。
+  const footText = busyText ? (dock ? "" : busyText)
+    : above ? outcome?.extra ?? "" : outcome ? outcome.text : correctionCount > 0 ? tx("已对调 {0} 次。", correctionCount) : "";
+  const offerExtend = canExtend && !busyText && !above;
+  // 上面那句旁边已经有「撤销 / 再撤销一次」时，这里不再给第二个。
+  const offerUndo = Boolean(canUndo && onUndo) && !(above && (saidChanged || undone));
   return (
     <View style={styles.card}>
       {stacked ? (
@@ -312,7 +353,7 @@ export default function IdentityCorrectionBar({
             <View style={styles.besideMain}>{beside}</View>
             <ScrollView showsVerticalScrollIndicator={false} style={styles.besidePeople}>{people}</ScrollView>
           </View>
-          <View style={styles.row}>
+          <View style={[styles.row, styles.rowHeld]}>
             {hintLine ?? <View style={styles.strip} />}
             {buttons}
           </View>
@@ -321,7 +362,7 @@ export default function IdentityCorrectionBar({
         <>
           {hintLine}
           <View style={styles.row}>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.strip}
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.peopleStrip}
               contentContainerStyle={styles.people}>
               {people}
             </ScrollView>
@@ -335,24 +376,21 @@ export default function IdentityCorrectionBar({
           {tx("「只改这个队形」只动眼前这个；「对调」改这段视频编号并重算这段队形（手动改过的保留、标待确认）。都能撤销。")}
         </Text>
       ) : null}
-      {/* 手机上这句话队形图上面已经写了一遍，读屏只在那边念。 */}
-      {busyText || said || extendable || (canUndo && onUndo) ? (
+      {footText || offerExtend || offerUndo ? (
         <View style={styles.footer}>
-          {busyText || said ? <Text accessibilityLiveRegion={dock ? "none" : "polite"} style={styles.message}>{busyText ?? said}</Text> : (
-            <Text style={styles.message}>{correctionCount > 0 ? tx("已对调 {0} 次。", correctionCount) : ""}</Text>
-          )}
-          {extendable && !busyText ? (
+          <Text accessibilityLiveRegion={dock ? "none" : "polite"} style={styles.message}>{footText}</Text>
+          {offerExtend ? (
             <Pressable accessibilityRole="button" accessibilityLabel={tx("后面也错？一直改到结尾")} onPress={extend}
               hitSlop={{ top: 6, bottom: 6, left: 8, right: 8 }} style={styles.undo}>
               <Text style={styles.undoText}>{tx("后面也错？一直改到结尾")}</Text>
             </Pressable>
           ) : null}
-          {canUndo && onUndo ? (
+          {offerUndo ? (
             <Pressable accessibilityRole="button" accessibilityLabel={tx("撤销上一次对调或补点名")}
               onPress={undo}
               hitSlop={{ top: 6, bottom: 6, left: 8, right: 8 }} style={styles.undo}>
-              {/* 旁边那句说的是没改成的事：写明撤的是上一次改的，不然看着像撤这句话。 */}
-              <Text style={styles.undoText}>{undone ? tx("再撤销一次") : said && !saidChanged ? tx("撤销上一次修改") : tx("撤销")}</Text>
+              {/* 旁边那句说的是没改成的事，或者旁边没有话：写明撤的是上一次改的，不留一个不知道撤什么的「撤销」（盲审第九轮 4.2）。 */}
+              <Text style={styles.undoText}>{undone ? tx("再撤销一次") : said && saidChanged && !above ? tx("撤销") : tx("撤销上一次修改")}</Text>
             </Pressable>
           ) : null}
         </View>
@@ -365,7 +403,15 @@ const styles = StyleSheet.create({
   card: { gap: STUDIO_SPACE.xxs },
   timeLink: { color: STUDIO_COLORS.accent, textDecorationLine: "underline", fontWeight: "700" },
   row: { flexDirection: "row", alignItems: "stretch", gap: STUDIO_SPACE.xs },
+  // 手机：选了人以后右边的按钮收起来，这一行照旧这么高，下面的东西不往上缩。
+  rowHeld: { minHeight: STUDIO_TOUCH.min },
   strip: { flex: 1 },
+  // 靠上对齐：没有小图、只有编号时，右边两个对调按钮比它高，也不把它往下推。
+  peopleStrip: { flex: 1, alignSelf: "flex-start" },
+  hintLine: { flexDirection: "row" },
+  hintHeld: { opacity: 0 },
+  hintOver: { position: "absolute", top: 0, left: 0, right: 0 },
+  buttonPlace: { width: 116 },
   people: { flexDirection: "row", alignItems: "flex-end", gap: STUDIO_SPACE.xxs },
   person: {
     minWidth: 44,

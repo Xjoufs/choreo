@@ -298,3 +298,112 @@ test("on a wide, short window the naming picture is capped so the people, the st
   const labels = (node) => typeof node === "string" ? [node] : [node?.props?.children].flat(Infinity).filter((child) => child != null).flatMap(labels);
   assert.match(labels(under(phone)).join(""), /已标/, "the status line is in the block under (or beside) the picture");
 });
+
+const flatStyle = (style) => [style].flat(Infinity).filter(Boolean).reduce((merged, part) => ({ ...merged, ...part }), {});
+/** 看得见的那部分：收起来的（占着地方、看不见、读屏不念）整块去掉。 */
+const visible = (node) => !node || typeof node !== "object" ? node
+  : node.props?.["aria-hidden"] === true ? null
+  : { ...node, props: { ...node.props, children: [node.props?.children].flat(Infinity).map(visible) } };
+/** 画面上画着的编号牌：[编号, 左, 上]（占整幅画面的比例）。 */
+const tagsOn = (frame) => {
+  const found = [];
+  const walk = (node) => {
+    if (!node || typeof node !== "object") return;
+    const style = flatStyle(node.props?.style);
+    // 整幅内容那一层也有百分比的 left，它还带着百分比的宽；牌子没有。
+    if (node.type === "View" && /%$/.test(String(style.left ?? "")) && !/%$/.test(String(style.width ?? "")) && /^\d+$/.test(text(node))) found.push([Number(text(node)), parseFloat(style.left) / 100, parseFloat(style.top) / 100]);
+    else [node.props?.children].flat(Infinity).forEach(walk);
+  };
+  walk(frame);
+  return found;
+};
+
+// 盲审第九轮 4.4：放大后画面外的人的编号贴在画面边上，看着像旁边那个人的号。
+test("zoomed in, a dancer who is entirely outside the picture has no number tag at the edge, and the page says how many there are", () => {
+  const boxes = [0.05, 0.45, 0.9].map((x1) => ({ x1, y1: 0.4, x2: x1 + 0.06, y2: 0.7 }));
+  const s = setup({ boxes, points: boxes.map((box) => ({ x: (box.x1 + box.x2) / 2, y: 0.55 })) });
+  assert.deepEqual(tagsOn(s.frame()).map(([id]) => id), [1, 2, 3]);
+  assert.doesNotMatch(text(s.render()), /在画面外/);
+  for (let i = 0; i < 4; i += 1) s.press("放大画面");
+  assert.ok(s.zoom() > 2);
+  assert.deepEqual(tagsOn(s.frame()).map(([id]) => id), [2], "only the one in the middle is in view");
+  assert.match(text(s.render()), /2 个编号在画面外/);
+  s.press("看全景");
+  assert.equal(tagsOn(s.frame()).length, 3);
+});
+
+test("a dancer who is partly in view keeps the tag, held inside the edge; a mark that belongs to no box goes by its own point", () => {
+  const s = setup();
+  const view = { zoom: 2, cx: 0.5, cy: 0.5 };
+  const { markerPlacement } = s.panel;
+  // 只露出右半边：牌子夹在左边以内。
+  const half = markerPlacement({ x: 0.24, y: 0.5, above: true }, view, { x1: 0.2, y1: 0.5, x2: 0.28, y2: 0.7 });
+  assert.ok(half.x > 0.25 && half.x < 0.3, JSON.stringify(half));
+  // 头在画面上边以外、身子还在：牌子贴着顶边，不跟着头跑出去。
+  const headless = markerPlacement({ x: 0.5, y: 0.1, above: true }, view, { x1: 0.46, y1: 0.1, x2: 0.54, y2: 0.4 });
+  assert.equal(headless.y, 0.25); assert.equal(headless.inside, true);
+  assert.equal(markerPlacement({ x: 0.2, y: 0.5, above: true }, view, { x1: 0.16, y1: 0.5, x2: 0.24, y2: 0.7 }), null);
+  assert.equal(markerPlacement({ x: 0.5, y: 0.8, above: false }, view), null);
+  assert.ok(markerPlacement({ x: 0.5, y: 0.7, above: false }, view));
+});
+
+const LINE = { line: null, suggestion: "left", typicalCount: null, onSet: async () => null };
+const pageProps = (s, extra = {}) => ({ naming: s.naming, onPoint() {}, onUndo() {}, onSkip() {}, onConfirm() {}, onCancel() {}, onChangeAnchor() {}, mirror: LINE, ...extra });
+
+// 盲审第九轮 4.48 / 4.49：补点名页的内容全贴着屏幕边；「先选编号再标看不见」比别的按钮宽出去。
+test("the first naming and the extra one from the review page share the page margins; the two buttons in a row share its width", () => {
+  const s = setup({ bare: true, points: BOXES.map((box) => ({ x: box.x1 + 0.01, y: 0.6 })) });
+  const Page = s.panel.AnchorNamingScroll;
+  for (const repair of [false, true]) {
+    const tree = s.h.render(Page, pageProps(s, { naming: { ...s.naming, repair } }));
+    const content = flatStyle(find(tree, (node) => node.type === "ScrollView").props.contentContainerStyle);
+    assert.equal(content.padding, 16); assert.equal(content.maxWidth, 960); assert.equal(content.alignSelf, "center");
+    const bar = flatStyle(find(tree, (node) => flatStyle(node.props?.style).paddingHorizontal === 16 && find(node, (inner) => inner.props?.accessibilityLabel === "取消点名") !== null).props.style);
+    assert.equal(bar.maxWidth, 960, "the pinned buttons line up with the content");
+    for (const label of ["撤销上一位舞者", "先选编号再标看不见"]) {
+      const button = flatStyle(find(tree, (node) => node.props?.accessibilityLabel === label).props.style);
+      assert.deepEqual([button.flexGrow, button.flexShrink, button.flexBasis, button.minWidth], [1, 1, 0, 0], label);
+    }
+  }
+});
+
+// 盲审第九轮 4.30：划镜子线时一屏两个「取消」，一个取消线、一个取消整个点名。
+test("while the mirror line is being drawn only its own buttons are there; leaving it brings everything back with the marks", () => {
+  const s = setup({ bare: true, points: [{ x: 0.4, y: 0.6 }, undefined, undefined, undefined, undefined] });
+  // 划线页有自己的状态，换成占位，免得两个页面的状态串在一起；它自己的字在 mirrorLineEditor.test 里看。
+  const h = harness(undefined, { platform: "ios", stubs: { MirrorLineEditor: { __esModule: true, default: "MirrorLineEditor", MirrorShade: "MirrorShade" } } });
+  const Page = h.load("src/components/workflow/AnchorNamingPanel.tsx").AnchorNamingScroll;
+  const cancelled = [];
+  const props = pageProps(s, { onCancel: () => cancelled.push("naming") });
+  const draw = () => h.render(Page, props);
+  const buttons = (tree) => {
+    const out = [];
+    const walk = (node) => { if (!node || typeof node !== "object") return; if (node.type === "Pressable") out.push(text(node)); [node.props?.children].flat(Infinity).forEach(walk); };
+    walk(visible(tree));
+    return out;
+  };
+  const before = buttons(draw());
+  for (const label of ["取消", "撤销上一人", "标镜子"]) assert.ok(before.includes(label), `${label} in ${before.join("|")}`);
+  find(draw(), (node) => node.props?.accessibilityLabel === "标镜子").props.onPress();
+  const drawing = visible(draw());
+  const line = find(drawing, (node) => node.type === "MirrorLineEditor");
+  assert.ok(line);
+  assert.deepEqual(buttons(drawing), [], "no naming button is left beside the line's own");
+  assert.doesNotMatch(text(drawing), /已标|先选编号|现在点|镜子倒影/);
+  // 收起来的几块还占着地方（画面不动），但点不到。
+  const status = find(draw(), (node) => node.props?.testID === "naming-under-picture");
+  assert.equal(status.props.pointerEvents, "none");
+  assert.equal(flatStyle(status.props.style).opacity, 0);
+  line.props.onCancel();
+  assert.deepEqual(buttons(draw()), before, "all of it is back");
+  assert.deepEqual(tagsOn(find(draw(), (node) => /画面上点/.test(node.props?.accessibilityLabel ?? ""))).map(([id]) => id), [1], "the mark made before is still there");
+  assert.deepEqual(cancelled, []);
+});
+
+// 盲审第九轮 3.7：开着镜像时检查页是翻过来的，点名的画面不翻，要说一声。
+test("with the piece viewed mirrored, the naming page says its picture is not", () => {
+  const s = setup({ bare: true });
+  const said = (viewMirrored) => /这张画面没有镜像/.test(text(s.h.render(s.panel.AnchorNamingScroll, pageProps(s, { viewMirrored }))));
+  assert.equal(said(true), true);
+  assert.equal(said(false), false);
+});

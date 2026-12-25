@@ -87,6 +87,8 @@ export interface VideoStepProps {
   tracking?: TrackingModeChoice;
   onChangeTracking?: (mode: TrackingModeChoice) => void;
   onCreateManually: () => void;
+  /** 这个作品开着镜像看：点名页据此说明画面没有翻。 */
+  viewMirrored?: boolean;
   onReviewFormations?: () => void;
   onRelinkVideo: () => void;
   onToggleCalibration: () => void;
@@ -121,6 +123,7 @@ export default function VideoStep({
   tracking = "auto",
   onChangeTracking,
   onCreateManually,
+  viewMirrored,
   onReviewFormations,
   onRelinkVideo,
   onToggleCalibration,
@@ -152,8 +155,8 @@ export default function VideoStep({
     return (
       <AnchorNamingScroll
         style={styles.scroll}
-        contentContainerStyle={styles.content}
         naming={anchorNaming}
+        viewMirrored={viewMirrored}
         onPoint={onPlaceNaming}
         onUndo={onUndoNaming}
         onSkip={onSkipNaming}
