@@ -116,15 +116,36 @@ test("每一次渲染都看：从点「开始识别」到出结果，步骤条�
   assert.ok(seen.includes("analysis/AnalysisStep") && seen.includes("analysis/VideoStep"), "it passed through waiting and naming");
 });
 
-test("在「几位舞者？」上点取消是真的取消：回到第 1 步，可以重新开始", async () => {
+/** 「正在识别」页（这里是替身，只看页面交给它的东西）。 */
+const analysisStep = (page) => find(page.look().tree, (node) => node.type === "AnalysisStep");
+
+/** 在「正在识别」页点「取消识别」，并在确认框里点「放弃识别」。 */
+async function abandonRecognition(page) {
+  analysisStep(page).props.onCancel();
+  page.h.alerts.at(-1)[2].find((button) => button.text === "放弃识别").onPress();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  return page.until((now) => page.h.state.activeAnalysisRequestId === null && now, "the run to be cancelled");
+}
+
+// 主人 2026-12-25（盲审第五轮 2.8）：以前在这张卡上点取消就是取消整次识别。现在只收起卡片，识别留着；放弃要走「取消识别」。
+test("在「几位舞者？」上点取消只收起卡片，仍在第 2 步；点「取消识别」放弃后回到第 1 步，可以重新开始", async () => {
   const page = openProject(fakeDetectionNative());
   page.look().video.props.onStartAnalysis();
   const asking = await page.until((now) => labelled(now.tree, "开始点名") && now, "the dancer-count sheet");
   assert.equal(asking.step, "analysis");
   labelled(asking.tree, "取消").props.onPress();
-  const after = await page.until((now) => page.h.state.activeAnalysisRequestId === null && now, "the run to be cancelled");
+  const closed = page.look();
+  assert.deepEqual([closed.step, closed.body], ["analysis", "AnalysisStep"], "closing the sheet does not leave the recognition step");
+  assert.ok(page.h.state.activeAnalysisRequestId, "the recognition is still waiting for the count");
+  assert.equal(labelled(closed.tree, "开始点名"), null, "the sheet is gone");
+  assert.equal(typeof analysisStep(page).props.onAskPeople, "function", "and the page offers to open it again");
+  analysisStep(page).props.onAskPeople();
+  assert.ok(labelled(page.look().tree, "开始点名"), "the sheet is back");
+  assert.equal(analysisStep(page).props.onAskPeople, undefined, "no second entry while the sheet is open");
+  labelled(page.look().tree, "取消").props.onPress();
+  const after = await abandonRecognition(page);
   assert.deepEqual([after.step, after.body], ["video", "VideoStep"]);
-  assert.equal(labelled(after.tree, "开始点名"), null, "the sheet is gone");
+  assert.equal(labelled(after.tree, "开始点名"), null);
 });
 
 test("第一次识别时从人数卡去标地面：借视频页标，步骤条仍是「识别」，标完卡片回来", async () => {
@@ -161,8 +182,9 @@ test("已有队形的项目重新识别：找完人问人数时不跳到检查�
   assert.deepEqual([asking.step, asking.body], ["analysis", "AnalysisStep"], "not the review page with a sheet on top");
   assert.equal(labelled(asking.tree, "标一下舞台地面"), null, "marking the floor from the sheet is for a first recognition only");
   labelled(asking.tree, "取消").props.onPress();
-  const after = await page.until((now) => page.h.state.activeAnalysisRequestId === null && now, "the run to be cancelled");
-  assert.deepEqual([after.step, after.body], ["review", "ReviewStep"], "cancelling goes back to the formations that were there");
+  assert.deepEqual([page.look().step, page.look().body], ["analysis", "AnalysisStep"], "closing the sheet keeps the recognition waiting");
+  const after = await abandonRecognition(page);
+  assert.deepEqual([after.step, after.body], ["review", "ReviewStep"], "abandoning goes back to the formations that were there");
   assert.equal(page.h.state.choreography.formations[0].formationId, "manual-1");
 });
 

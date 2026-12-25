@@ -85,7 +85,8 @@ function fillGap(formation: Pick<Formation, "dancers" | "vacated">, added: Added
   };
   const result = [...restored, joined];
   return {
-    option: { key: FILL_GAP_KEY, label: "顶上空位", dancers: result, totalMove },
+    // 这个候选不是一种形状：界面按 key 给它起名字（RefitBar 的 refitOptionLabel），label 只放 key。
+    option: { key: FILL_GAP_KEY, label: FILL_GAP_KEY, dancers: result, totalMove },
     ...(open.gone.length > 1 ? { remaining: { before: open.record.before, after: placed(result) } } : {}),
   };
 }

@@ -26,6 +26,11 @@ export interface AnalysisStepProps {
    * 这一页仍在后面：靠它知道第 1 段已经完成，不把进度画回「逐帧找人」。
    */
   detected?: boolean;
+  /**
+   * 逐帧找人做完后问「几位舞者？」，用户把那张卡收起了：给了就在这一页放「填舞者人数」，点了再打开那张卡
+   * （主人 2026-12-25：点取消只关面板，识别留着）。
+   */
+  onAskPeople?: () => void;
   /** 点了「取消识别」。要不要先问一句、问的时候识别又往前走了怎么办，由页面管（它还要管人数卡什么时候出）。 */
   onCancel: () => void;
   interrupted?: AnalysisInterruption | null;
@@ -77,6 +82,7 @@ export default function AnalysisStep({
   stage,
   progress,
   detected = false,
+  onAskPeople,
   onCancel,
   interrupted = null,
   onRestart,
@@ -129,6 +135,16 @@ export default function AnalysisStep({
         ))}
       </View>
 
+      {onAskPeople ? (
+        // 等用户填人数：没有东西在转，说清停在哪、下一步点什么。
+        <View style={styles.waiting}>
+          <Text style={styles.progressText}>{tx("逐帧找人已经做完，结果留着。填上有几位舞者，就接着点名。")}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={tx("填舞者人数")} onPress={onAskPeople}
+            style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}>
+            <Text style={styles.primaryText}>{tx("填舞者人数")}</Text>
+          </Pressable>
+        </View>
+      ) : (
       <View style={styles.progressRow}>
         <ActivityIndicator color={STUDIO_COLORS.accent} />
         <View style={styles.progressCopy}>
@@ -136,6 +152,7 @@ export default function AnalysisStep({
           {stage === "detecting" || (!stage && !detected) ? <Text style={styles.progressNote}>{tx("通常 1 分钟左右，视频越长越久")}</Text> : null}
         </View>
       </View>
+      )}
 
       <Text style={styles.subtitle}>{tx("识别期间屏幕会保持亮着，请留在这个页面。找完人以后要你来点名：一般 3–5 次，容易认错的视频最多 8 次。")}</Text>
 
@@ -167,6 +184,7 @@ const styles = StyleSheet.create({
   phaseLabelActive: { color: STUDIO_COLORS.text },
   progressRow: { minHeight: STUDIO_TOUCH.min, flexDirection: "row", alignItems: "center", gap: STUDIO_SPACE.sm },
   progressCopy: { flex: 1, gap: 2 },
+  waiting: { gap: STUDIO_SPACE.sm },
   progressText: { color: STUDIO_COLORS.text, fontSize: STUDIO_TYPE.body, fontWeight: "700" },
   progressNote: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption },
   card: {

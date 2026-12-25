@@ -48,10 +48,12 @@ const SWAP_BEFORE_EDIT = txMark("如果后面一整段编号串了，建议先�
  * 「取消识别」前确认框的说明（设计稿第七节确认表）。
  * 不写「逐帧找人已完成百分之几」：框开着的时候识别还在往下跑，系统框里的字改不了，数字一出来就是旧的。
  */
-function cancelRecognitionMessage(stage: AnalysisStage | null): string {
+function cancelRecognitionMessage(stage: AnalysisStage | null, waitingForPeople = false): string {
   if (stage === "preparing" || stage === "checking" || stage === "identifying") {
     return tx("已经点好的编号不会保留。留在这一页重新开始，不用再等逐帧找人。");
   }
+  // 逐帧找人做完了、还没填人数（「几位舞者？」被收起）：找人的结果留着，不是从头再来。
+  if (waitingForPeople) return tx("逐帧找人的结果会留着：回到视频页再点「开始识别」，不用重新等。");
   return tx("正在逐帧找人，取消后要从头再来。");
 }
 
@@ -112,11 +114,15 @@ export default function GuidedProjectEditor() {
   /** 「正在识别」页的「取消识别」：先问一句。 */
   const cancelRecognition = async () => {
     const asked = latestChoreo.current.activeAnalysisRequestId;
-    const abandon = await askAbandon(cancelRecognitionMessage(analysis.stage), tx("放弃识别"));
+    const abandon = await askAbandon(cancelRecognitionMessage(analysis.stage, Boolean(analysis.peopleRequest) && analysis.hasDetectionCache), tx("放弃识别"));
     // 问的是点下去时的那一次识别。回答时它可能已经出了结果、失败、被打断，或者换成了另一次：那就什么都不做，
     // 出来的结果不丢，也不误伤后来的那一次。它还在（比如逐帧找人跑完、正等着问人数）才放弃。
     if (abandon && latestChoreo.current.activeAnalysisRequestId === asked) analysis.cancel();
   };
+  // 逐帧找人做完后问「几位舞者？」，点了「取消」：只把卡片收起（主人 2026-12-25，盲审第五轮 2.8）。这次识别还等着，
+  // 「正在识别」页上的「填舞者人数」再打开；真要放弃走「取消识别」。换了一次提问（重新识别）就重新出卡片。
+  const [peopleSheetClosed, setPeopleSheetClosed] = useState(false);
+  useEffect(() => { setPeopleSheetClosed(false); }, [analysis.peopleRequest]);
   // 点名页改人数：卡片开着时为 true；提交失败的原因显示在卡片里。
   const [changingPeople, setChangingPeople] = useState(false);
   const [changePeopleError, setChangePeopleError] = useState<string | null>(null);
@@ -630,6 +636,7 @@ export default function GuidedProjectEditor() {
           stage={analysis.stage}
           progress={analysis.progress}
           detected={analysis.hasDetectionCache}
+          onAskPeople={analysis.peopleRequest && peopleSheetClosed ? () => setPeopleSheetClosed(false) : undefined}
           onCancel={() => void cancelRecognition()}
           interrupted={analysis.interrupted}
           onRestart={analysis.restart}
@@ -710,7 +717,7 @@ export default function GuidedProjectEditor() {
       {/* 填人数（点"开始识别"后）和点名页改人数共用一张底部卡片。 */}
       <ExpectedPeopleSheet
         // 标地面只在视频页上做得完也取消得了：只有那时才把卡片收起，别处残留的标地面状态不挡卡片（审查 41-1a 建议 2）。
-        visible={(Boolean(analysis.peopleRequest) && abandonQuestions === 0 && !(calibrationMode && phase === "video")) || changingPeople}
+        visible={(Boolean(analysis.peopleRequest) && !peopleSheetClosed && abandonQuestions === 0 && !(calibrationMode && phase === "video")) || changingPeople}
         requestKey={analysis.peopleRequest}
         // 标地面挪到这里做次要入口：只在第一次识别时给，标的时候这张卡先收起、借视频页来标。
         onCalibrate={canCalibrateFromSheet && choreo.videoStatus === "loaded"
@@ -727,7 +734,9 @@ export default function GuidedProjectEditor() {
           else void submitChangedPeople(people);
         }}
         onCancel={() => {
-          if (analysis.peopleRequest) analysis.peopleRequest.cancel();
+          // 找完人以后问的：收起卡片，识别留着。还没找人就问的（模拟检测要先知道人数）没有东西可留，照旧取消这次识别。
+          if (analysis.peopleRequest && analysis.hasDetectionCache) setPeopleSheetClosed(true);
+          else if (analysis.peopleRequest) analysis.peopleRequest.cancel();
           setChangingPeople(false);
           setChangePeopleError(null);
         }}
