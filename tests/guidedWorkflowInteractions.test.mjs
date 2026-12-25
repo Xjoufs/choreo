@@ -788,7 +788,7 @@ test("without the video detection module the run stops before asking for a dance
   }
 });
 
-test("a video under 20 seconds asks before naming, and a dancer never named stops the run with a reason", async () => {
+test("a video under 20 seconds asks before naming, and a dancer never named gets more moments before the run stops with a reason", async () => {
   const shortNative = fakeDetectionNative({ duration: 12 });
   const short = anchoredHarness(shortNative);
   const pendingShort = short.h.render(short.hook).run({ uri: "file:///short.mov", duration: 12 }, 4);
@@ -812,7 +812,27 @@ test("a video under 20 seconds asks before naming, and a dancer never named stop
   assert.ok(h.render(hook).anchorNaming, "an incomplete round cannot be confirmed");
   h.render(hook).skipNaming();
   h.render(hook).confirmNamings();
+  // 以前这里直接报错，点好的三个人白点；现在还有别的时刻就再给一个，没有了才停。
+  let asked = 0;
+  for (;;) {
+    const step = await until(() => {
+      const question = h.alerts.splice(0).at(-1);
+      if (question) {
+        assert.equal(question[0], "4 号还没有点到过");
+        asked += 1;
+        question[2].find((button) => button.text === "再点一个时刻").onPress();
+      }
+      const api = h.render(hook);
+      return api.error ? "stopped" : api.anchorNaming?.anchorIndex === asked && asked > 0 ? "naming" : null;
+    }, "another moment or the reason");
+    if (step === "stopped") break;
+    for (const lane of [0, 1, 2]) { h.render(hook).selectDancer(lane + 1); h.render(hook).placeNaming({ x: LANES[lane] / 1920, y: 500 / 1080 }); }
+    h.render(hook).selectDancer(4);
+    h.render(hook).skipNaming();
+    h.render(hook).confirmNamings();
+  }
   await pending;
+  assert.ok(asked > 1, "more than one other moment was offered");
   assert.equal(h.state.analysisPreview ?? null, null);
   assert.equal(h.render(hook).status, "failed");
   assert.match(h.render(hook).error, /4 号.*看不见/);

@@ -1,12 +1,13 @@
 import { anonymousIdRegistry } from "../cv/anonymousIds";
 import { withPicturedWedgeName } from "../cv/formationTemplates";
 import { ownRangeOf } from "../cv/formationTimeline";
+import { MAX_EXPECTED_PEOPLE } from "../cv/stableDancerSlots";
 import { normalizeVacated } from "../cv/vacatedSpots";
 /** T-019: Project storage service — save, load, export, import (v2 per-project keys + v1 all-or-nothing migration). */
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import type { DanceProjectFile, ProjectDraft } from "../types/project";
-import type { EditorState } from "../types";
+import type { DanceProjectFile, ProjectDraft, UnfinishedNaming } from "../types/project";
+import type { EditorState, MirrorExclusion } from "../types";
 import type { Formation } from "../types/formation";
 import { getProjectDancerCount } from "../utils/formationLayout";
 import { normalizeNativePoseAnalysisResponse, normalizeReviewReasons, normalizeStoredCorrections, normalizeStoredMergeEvents } from "./storedAnalysisNormalization";
@@ -502,6 +503,8 @@ function buildProjectFile(
       ...state.replacedWork,
       autoAnalysis: serializeAutoAnalysis(state.replacedWork.autoAnalysis, false, writeFrames),
     } } : {}),
+    // 点到一半的点名要配着自己手机上的那段视频，发给别人的副本不带。
+    ...(state.unfinishedNaming && !options.portable ? { unfinishedNaming: state.unfinishedNaming } : {}),
     editor: {
       ...LEGACY_EDITOR_FIELDS,
       currentTime: editor.currentTime,
@@ -750,6 +753,9 @@ export function importProjectJSON(
         formationTransitions: storedTransitions(replaced.formationTransitions),
       };
     } else delete parsed.replacedWork;
+    const naming = normalizeUnfinishedNaming(parsed.unfinishedNaming);
+    if (naming) parsed.unfinishedNaming = naming;
+    else delete parsed.unfinishedNaming;
     return parsed;
   } catch {
     return null;
@@ -771,6 +777,29 @@ function normalizeStoredClicks(value: unknown): NonNullable<NonNullable<AutoForm
     out.push({ pts, points: clean });
   }
   return out.length > 0 ? out : null;
+}
+
+/** 存着的镜子线：三个点都在画面里才算数。 */
+function normalizeMirrorLine(value: unknown): MirrorExclusion | null {
+  const line = value as MirrorExclusion | null | undefined;
+  return line && [line.a, line.b, line.sidePoint].every((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y) &&
+    p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1) ? line : null;
+}
+
+/** 点到一半的点名：人数、每次点名都得是好的才接着点；坏了就当没点过，不能拿半对的点去认人。 */
+function normalizeUnfinishedNaming(value: unknown): UnfinishedNaming | null {
+  if (!value || typeof value !== "object") return null;
+  const { expectedPeople, clicks, skipped, mirrorExclusion, finished } = value as Partial<Record<keyof UnfinishedNaming, unknown>>;
+  if (typeof expectedPeople !== "number" || !Number.isInteger(expectedPeople) || expectedPeople < 1 || expectedPeople > MAX_EXPECTED_PEOPLE) return null;
+  const stored = normalizeStoredClicks(clicks);
+  if (!stored || stored.some((click) => click.points.some((point) => point.dancer > expectedPeople))) return null;
+  return {
+    expectedPeople,
+    clicks: stored,
+    skipped: Array.isArray(skipped) ? skipped.filter((time): time is number => typeof time === "number" && Number.isFinite(time)) : [],
+    mirrorExclusion: normalizeMirrorLine(mirrorExclusion),
+    finished: finished === true,
+  };
 }
 
 function normalizePersistedAutoAnalysis(
@@ -799,9 +828,7 @@ function normalizePersistedAutoAnalysis(
   }
   // 对调记录（可带终点 endTime）与并框事件（2026-11-30 起）：形状不对的条目丢掉；旧项目没有这两样照常打开。
   if (identity) {
-    const line = identity.mirrorExclusion;
-    const valid = line && [line.a,line.b,line.sidePoint].every(p => p && Number.isFinite(p.x) && Number.isFinite(p.y) && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1);
-    identity.mirrorExclusion = valid ? line : null;
+    identity.mirrorExclusion = normalizeMirrorLine(identity.mirrorExclusion);
     identity.corrections = normalizeStoredCorrections((identity as { corrections?: unknown }).corrections);
     // 「只在这个队形里对调」的记录（2026-12-25 起）：形状和对调记录一样；没有或清完为空就不留这个字段。
     const scopedSwaps = normalizeStoredCorrections((identity as { scopedSwaps?: unknown }).scopedSwaps);

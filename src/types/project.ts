@@ -4,6 +4,7 @@ import type { StagePoint, StageCalibration, Choreography } from "./choreography"
 import type { Formation } from "./formation";
 import type { AutoFormationAnalysisRun, FormationTransition } from "./nativePose";
 import type { VideoError, VideoInfo, VideoStatus } from "./video";
+import type { MirrorExclusion } from "./index";
 
 /** 复核页看的是哪一份：已采用的（current）还是还没采用的识别结果（preview）。 */
 export type ReviewSource = "current" | "preview";
@@ -20,6 +21,23 @@ export interface ReplacedWork {
   formations: Formation[];
   autoAnalysis: AutoFormationAnalysisRun | null;
   formationTransitions: FormationTransition[];
+}
+
+/**
+ * 点到一半的点名（主人 2026-12-25：点名每点完一次就存，退出再打开接着点；盲审第七轮 1.4）。
+ * 有它就能接着点；出了识别结果、换了视频、选了「重新点名」就清掉。只在自己手机上留着，发给别人的副本没有。
+ */
+export interface UnfinishedNaming {
+  /** 这几次点名是按几位舞者点的。 */
+  expectedPeople: number;
+  /** 已经点完的每一次，按点的先后；至少一次。 */
+  clicks: NonNullable<NonNullable<AutoFormationAnalysisRun["identity"]>["clicks"]>;
+  /** 用户「换一个」跳过的、取不出画面的时刻：接着点时不再拿出来。 */
+  skipped: number[];
+  /** 点名时画的镜子线。 */
+  mirrorExclusion: MirrorExclusion | null;
+  /** 用户说了就用这几次（「直接推断」「就用这几次开始推断」）：接着做时直接去推断，不再要他补点。 */
+  finished: boolean;
 }
 
 export interface ProjectDraft {
@@ -39,6 +57,7 @@ export interface ProjectDraft {
   /** Transition intervals between adjacent generated formations. */
   formationTransitions: FormationTransition[];
   replacedWork?: ReplacedWork | null;
+  unfinishedNaming?: UnfinishedNaming | null;
 }
 
 /** 从项目文件（或新建模板）换进内存的一份内容：RESTORE_PROJECT_DATA 的 payload。 */
@@ -60,6 +79,7 @@ export interface ProjectRestoreData {
   autoAnalysis?: AutoFormationAnalysisRun | null;
   formationTransitions?: FormationTransition[];
   replacedWork?: ReplacedWork | null;
+  unfinishedNaming?: UnfinishedNaming | null;
   selectedFormationId: string | null;
 }
 
@@ -96,6 +116,8 @@ export interface DanceProjectFile {
   formationTransitions?: FormationTransition[];
   /** 「换成新的」换下来的那一份（2026-12-25 起；没换过、旧文件、分享出去的副本没有）。 */
   replacedWork?: ReplacedWork | null;
+  /** 点到一半的点名（2026-12-25 起；没点过、已经出了结果、旧文件、分享出去的副本没有）。 */
+  unfinishedNaming?: UnfinishedNaming | null;
 }
 
 export interface ProjectMeta {

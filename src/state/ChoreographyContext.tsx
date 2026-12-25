@@ -14,7 +14,7 @@ import {
   type FormationEditSnapshot,
 } from "./formationEditHistory";
 import { createLocalProjectIdentity, DEFAULT_PROJECT_TITLE } from "../services/projectIdentity";
-import type { ProjectDraft, ProjectRestoreData, ReplacedWork, ReviewSource } from "../types/project";
+import type { ProjectDraft, ProjectRestoreData, ReplacedWork, ReviewSource, UnfinishedNaming } from "../types/project";
 import { withShapeOfDancers } from "../cv/formationShape";
 import { confirmedFormation, reviewReasonsAmong, swapDancerPlacement, swapReviewReasons, withoutFormation } from "../cv/runCorrections";
 import { FORMATION_MIN_GAP } from "../utils/addFormation";
@@ -120,6 +120,8 @@ type ChoreographyAction =
   | { type: "SET_VIDEO_DURATION"; payload: { uri: string; duration: number } }
   /** 这段视频逐帧找完人了。见 VideoInfo.scanned。 */
   | { type: "MARK_VIDEO_SCANNED"; payload: { uri: string } }
+  /** 点名点完一次就记下来（naming 是到现在为止的全部）；null 是不要了、从头点。 */
+  | { type: "SAVE_NAMING"; payload: { uri: string; naming: UnfinishedNaming | null } }
   | { type: "SET_VIDEO_STATUS"; payload: VideoStatus }
   | { type: "SET_VIDEO_ERROR"; payload: VideoError | undefined }
   | { type: "SET_CALIBRATION"; payload: StageCalibration }
@@ -287,6 +289,7 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
         calibration: null,
         selectedFormationId: null,
         autoAnalysis: null,
+        unfinishedNaming: null,
         formationTransitions: [],
         // 换下来的那一份和现在的一样处理：队形留着，按旧视频识别出来的东西不算数了。
         ...(state.replacedWork ? { replacedWork: { ...state.replacedWork, autoAnalysis: null, formationTransitions: [] } } : {}),
@@ -320,6 +323,12 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
       // 只动作品里的记号，不动 sourceRevision：那是「换了视频」的信号，识别那头会把手里的逐帧结果扔掉。
       if (state.videoInfo?.uri !== action.payload.uri || state.videoInfo.scanned) return state;
       return { ...state, revision: nextRevision(state), videoInfo: { ...state.videoInfo, scanned: true } };
+    }
+    case "SAVE_NAMING": {
+      // 和上面一样不动 sourceRevision：正在点的这一次识别还要接着走。
+      const { uri, naming } = action.payload;
+      if (state.videoInfo?.uri !== uri || (!naming && !state.unfinishedNaming)) return state;
+      return { ...state, revision: nextRevision(state), unfinishedNaming: naming };
     }
     case "SET_VIDEO_STATUS":
       return { ...state, videoStatus: action.payload };
@@ -594,6 +603,8 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
         analysisPreview: action.payload,
         reviewSource: action.payload ? "preview" : "current",
         activeAnalysisRequestId: null,
+        // 点名已经变成了识别结果（结果里也存着每一次点的），半成品不用再留。
+        unfinishedNaming: action.payload ? null : state.unfinishedNaming,
         formationEditHistoryPast: rebaseHistory(state.formationEditHistoryPast),
         formationEditHistoryFuture: rebaseHistory(state.formationEditHistoryFuture),
       };
@@ -808,6 +819,7 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
         reviewSource: action.payload.reviewSource ?? (action.payload.analysisPreview || action.payload.autoAnalysis?.applicationStatus === "preview" ? "preview" : "current"),
         formationTransitions: action.payload.formationTransitions ?? [],
         replacedWork: action.payload.replacedWork ?? null,
+        unfinishedNaming: action.payload.unfinishedNaming ?? null,
         formationEditHistoryPast: [],
         formationEditHistoryFuture: [],
       };

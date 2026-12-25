@@ -68,10 +68,13 @@ export function analysisPhases(stage: AnalysisStepProps["stage"], detected = fal
   }));
 }
 
-/** 被打断提示卡的说明和按钮。 */
-export function interruptionCopy(interrupted: AnalysisInterruption): { message: string; restartLabel: string } {
+/** 被打断提示卡的说明和按钮。savedNamings：已经点完、存在作品里的点名次数。 */
+export function interruptionCopy(interrupted: AnalysisInterruption, savedNamings = 0): { message: string; restartLabel: string } {
   const reason = tx("刚才切到别的 App、接电话或锁屏时，系统暂停了识别。");
   const afterNaming = interrupted.stage !== "detecting";
+  if (afterNaming && savedNamings > 0) {
+    return { message: `${reason}${tx("已经点完的 {0} 次点名都留着。", savedNamings)}`, restartLabel: tx("接着识别") };
+  }
   return {
     message: afterNaming ? `${reason}${tx("已经点好的编号没有保留。")}` : reason,
     restartLabel: interrupted.hasDetectionCache ? tx("重新点名") : tx("重新开始识别"),
@@ -94,7 +97,7 @@ export default function AnalysisStep({
   const heading = typeof duration === "number" && duration > 0 ? `${title} · ${formatTime(duration, { padMinutes: true })}` : title;
 
   if (interrupted) {
-    const copy = interruptionCopy(interrupted);
+    const copy = interruptionCopy(interrupted, state.unfinishedNaming?.clicks.length);
     return (
       <ScrollView contentContainerStyle={styles.container}>
         <Text numberOfLines={1} style={styles.heading}>{heading}</Text>

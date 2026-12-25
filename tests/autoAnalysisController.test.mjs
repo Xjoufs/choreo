@@ -98,6 +98,27 @@ function makeHook(native, options = {}) {
   return { h, hook, videoInfo: state.videoInfo };
 }
 
+/** 按下最近一个系统框里的按钮。 */
+function press(h, text) {
+  const [title, , buttons] = h.alerts.at(-1) ?? [];
+  const button = buttons?.find((item) => item.text === text);
+  assert.ok(button, `「${title}」里有「${text}」`);
+  h.alerts.length = 0;
+  button.onPress();
+}
+
+/** 把这一页没标的人都照他们站的地方点上，确认。hidden：标成看不见的编号。 */
+function markEveryone(api, hidden = []) {
+  const page = () => api().anchorNaming;
+  for (let dancer = 1; dancer <= page().expectedPeople; dancer += 1) {
+    if (hidden.includes(dancer)) { api().selectDancer(dancer); api().skipNaming(); continue; }
+    if (page().points[dancer - 1] !== undefined) continue;
+    api().selectDancer(dancer);
+    api().placeNaming({ x: LANES[dancer - 1] / 1920, y: 500 / 1080 });
+  }
+  api().confirmNamings();
+}
+
 // ── A1: peopleRequest (I-1) ─────────────────────────────────────────────────
 
 for (const platform of ["ios", "web"]) {
@@ -234,6 +255,200 @@ test("重开没识别完的作品：读回本机存着的逐帧结果，直接�
   (await until(() => evicted.api().peopleRequest, "重新找完人后问人数")).cancel();
   await redo;
   assert.equal(evicted.native.detectCalls, 1);
+});
+
+// 主人 2026-12-25（盲审第七轮 1.4）：点名每点完一次就存，退出再打开接着点。
+test("点名点完一次就存进作品；重开接着从下一次点，不重新找人、不再问人数", async () => {
+  const files = new Map();
+  const stubs = { detectionCache: { __esModule: true, detectionCacheKey: (video) => video.mediaPath ?? video.uri,
+    saveDetectionCache: (key, data) => { files.clear(); files.set(key, data); }, loadDetectionCache: async (key) => files.get(key) ?? null } };
+  const media = "choreostage-media/video-1.mov";
+  const open = (state) => {
+    const native = fakeDetectionNative();
+    const session = harness(state, { platform: "ios", stubs: { ...stubs, "expo-modules-core": { requireNativeModule: () => native } } });
+    const controller = session.load("src/hooks/useAutoFormationAnalysis.ts").useAutoFormationAnalysis;
+    return { session, native, api: () => session.render(controller) };
+  };
+  const first = open({ ...harness().state, videoStatus: "loaded",
+    videoInfo: { uri: `file:///container-1/${media}`, mediaPath: media, duration: 45 } });
+  const leaving = first.api().run(first.session.state.videoInfo);
+  (await until(() => first.api().peopleRequest, "问人数")).submit(4);
+  await until(() => first.api().anchorNaming?.anchorIndex === 0, "第 1 次点名");
+  assert.equal(first.session.state.unfinishedNaming ?? null, null, "还没点完一次：没有东西可存");
+  const { revision, sourceRevision } = first.session.state;
+  // 画一条不碰到人的镜子线：接着点时线也要在。
+  const line = { a: { x: .02, y: 0 }, b: { x: .02, y: 1 }, sidePoint: { x: 0, y: .5 } };
+  await first.api().setMirrorExclusion(line);
+  markEveryone(first.api);
+  const second = await until(() => first.api().anchorNaming?.anchorIndex === 1 && first.api().anchorNaming, "第 2 次点名");
+  const saved = first.session.state.unfinishedNaming;
+  assert.equal(saved.expectedPeople, 4);
+  assert.equal(saved.clicks.length, 1);
+  assert.deepEqual(saved.clicks[0].points.map((point) => point.dancer), [1, 2, 3, 4]);
+  assert.deepEqual(saved.mirrorExclusion, line);
+  assert.equal(saved.finished, false);
+  assert.notEqual(first.session.state.revision, revision, "算一次改动，自动保存才会写盘");
+  assert.equal(first.session.state.sourceRevision, sourceRevision, "正在点的这一次识别不受影响");
+  first.api().cancel();
+  await leaving;
+  assert.equal(first.api().savedNamings, 1, "取消、退出都不丢");
+
+  // 新的一次打开：内存里什么都没有。应用升级过，完整路径变了。
+  const { state } = first.session;
+  const reopened = { ...state, videoInfo: { ...state.videoInfo, uri: `file:///container-2/${media}` } };
+  const again = open(reopened);
+  assert.equal(again.api().savedNamings, 1);
+  await until(() => again.api().hasDetectionCache, "读回逐帧结果");
+  const resumed = again.api().run(again.session.state.videoInfo);
+  assert.equal(again.session.alerts.at(-1)[0], "接着上次的点名？");
+  assert.equal(again.session.alerts.at(-1)[1], "上次按 4 位舞者点完了 1 次，编号都留着。");
+  press(again.session, "接着上次");
+  const page = await until(() => again.api().anchorNaming, "接着点名");
+  assert.equal(again.native.detectCalls, 0, "没有重新逐帧找人");
+  assert.equal(again.api().expectedPeople, 4);
+  assert.equal(page.anchorIndex, 1, "从第 2 次点起");
+  assert.equal(page.anchorCount, second.anchorCount);
+  assert.equal(page.time, second.time, "还是退出时那一页");
+  assert.deepEqual(page.points, [undefined, undefined, undefined, undefined], "和以前一样，第 2 次起自己对着小图点");
+  assert.deepEqual(page.reference.points.map((point) => point.x), saved.clicks[0].points.map((point) => point.x), "对照小图还是第 1 次点的");
+  assert.ok(page.reference.imageUri, "对照小图重新取了画面");
+  assert.deepEqual(again.api().mirrorExclusion, line, "镜子线也在");
+
+  // 接着点到出结果：第 1 次点的照样算数，半成品清掉。
+  for (let round = 1; again.session.state.unfinishedNaming; round += 1) {
+    const at = await until(() => {
+      again.session.alerts.splice(0).forEach(([, , buttons]) => buttons?.find((button) => button.style === "cancel")?.onPress());
+      return !again.session.state.unfinishedNaming || (again.api().anchorNaming?.anchorIndex === round && again.api().anchorNaming);
+    }, `第 ${round + 1} 次点名或结果`);
+    if (at === true) break;
+    markEveryone(again.api);
+    await until(() => !again.session.state.unfinishedNaming || again.session.state.unfinishedNaming.clicks.length === round + 1, "每点完一次就存");
+  }
+  await resumed;
+  assert.equal(again.api().status, "success");
+  assert.deepEqual(again.session.state.autoAnalysis.identity.clicks[0], saved.clicks[0]);
+  assert.equal(again.api().savedNamings, 0);
+
+  // 重新识别（已经有结果的作品）点到一半走的，打开时也读回逐帧结果，好接着点。
+  const redo = open({ ...reopened, autoAnalysis: again.session.state.autoAnalysis });
+  redo.api();
+  await until(() => redo.api().hasDetectionCache, "有结果的作品也读回来");
+});
+
+test("有存着的点名时：选「重新点名」从人数问起；页面上的按钮已经写明的不再问；人数对不上不接", async () => {
+  const clicks = [{ pts: 5, points: LANES.map((x, index) => ({ dancer: index + 1, x: x / 1920, y: 500 / 1080 })) }];
+  const naming = { expectedPeople: 4, clicks, skipped: [], mirrorExclusion: null, finished: false };
+  const start = () => {
+    const native = fakeDetectionNative();
+    const made = makeHook(native);
+    made.h.dispatch({ type: "SAVE_NAMING", payload: { uri: made.videoInfo.uri, naming } });
+    return { ...made, api: () => made.h.render(made.hook) };
+  };
+
+  const fresh = start();
+  const asked = fresh.api().run(fresh.videoInfo);
+  press(fresh.h, "重新点名");
+  const people = await until(() => fresh.api().peopleRequest, "从人数问起");
+  assert.equal(fresh.api().savedNamings, 0, "从头点：上次的不留");
+  people.submit(4);
+  await until(() => fresh.api().anchorNaming?.anchorIndex === 0, "第 1 次点名");
+  fresh.api().cancel();
+  await asked;
+
+  const straight = start();
+  const resumed = straight.api().run(straight.videoInfo, undefined, { naming: "resume" });
+  await until(() => straight.api().anchorNaming?.anchorIndex === 1, "直接接着点");
+  assert.deepEqual(straight.h.alerts, []);
+  straight.api().cancel();
+  await resumed;
+  const over = straight.api().run(straight.videoInfo, undefined, { naming: "restart" });
+  await until(() => straight.api().peopleRequest, "直接从头点");
+  assert.deepEqual(straight.h.alerts, []);
+  straight.api().cancel();
+  await over;
+
+  const other = start();
+  const three = other.api().run(other.videoInfo, 3);
+  await until(() => other.api().anchorNaming?.anchorIndex === 0 && other.api().anchorNaming.expectedPeople === 3, "按 3 人从头点");
+  assert.deepEqual(other.h.alerts, [], "按 4 人点的不能拿来认 3 个人");
+  assert.equal(other.api().savedNamings, 0);
+  other.api().cancel();
+  await three;
+
+  // 点到一半点「改人数」：确认框说了会清空。
+  const changed = start();
+  const before = changed.api().run(changed.videoInfo, undefined, { naming: "resume" });
+  await until(() => changed.api().anchorNaming, "接着点");
+  await changed.api().changeExpectedPeople(3);
+  assert.equal(changed.api().savedNamings, 0);
+  changed.api().cancel();
+  await before;
+});
+
+test("推断编号时被打断：点过的都在，接着识别直接去推断，不用再点", async () => {
+  const native = fakeDetectionNative({ duration: 200 });
+  const real = harness().load("src/cv/identity/index.ts");
+  let breakNow = false;
+  let session;
+  const { h, hook, videoInfo } = makeHook(native, { duration: 200, stubs: { identity: { ...real,
+    runIdentityAsync: (...args) => {
+      if (!breakNow) return real.runIdentityAsync(...args);
+      breakNow = false;
+      session.setAppState("background");
+      return Promise.reject(new Error("paused"));
+    } } } });
+  session = h;
+  const api = () => h.render(hook);
+  const pending = api().run(videoInfo, 4);
+  for (let round = 0; round < 2; round += 1) {
+    await until(() => api().anchorNaming?.anchorIndex === round, `第 ${round + 1} 次点名`);
+    markEveryone(api);
+  }
+  const third = await until(() => api().anchorNaming?.anchorIndex === 2 && api().anchorNaming, "第 3 次点名");
+  assert.ok(third.anchorCount > 3 && third.canFinishEarly);
+  for (let dancer = 1; dancer <= 4; dancer += 1) { api().selectDancer(dancer); api().placeNaming({ x: LANES[dancer - 1] / 1920, y: 500 / 1080 }); }
+  breakNow = true;
+  api().finishNamingsEarly();
+  await pending;
+  h.setAppState("active");
+  assert.equal(api().interrupted.stage, "identifying");
+  assert.equal(api().savedNamings, 3);
+  assert.equal(h.state.unfinishedNaming.finished, true, "用户说过就用这几次");
+  const { interruptionCopy } = h.load("src/components/workflow/AnalysisStep.tsx");
+  assert.deepEqual(interruptionCopy(api().interrupted, api().savedNamings), {
+    message: "刚才切到别的 App、接电话或锁屏时，系统暂停了识别。已经点完的 3 次点名都留着。", restartLabel: "接着识别" });
+
+  api().restart();
+  await until(() => { assert.equal(api().anchorNaming, null, "不用再点"); return api().status === "success"; }, "直接出结果");
+  assert.deepEqual(h.alerts.filter(([title]) => title === "接着上次的点名？"), []);
+  assert.equal(h.state.autoAnalysis.identity.clicks.length, 3);
+  assert.equal(native.detectCalls, 1);
+});
+
+test("有人一次都没点到：问要不要再点一个时刻，点到了就照常出结果；也可以重新填人数", async () => {
+  const run = async (choice) => {
+    const native = fakeDetectionNative({ duration: 15 });
+    const { h, hook, videoInfo } = makeHook(native, { duration: 15 });
+    const api = () => h.render(hook);
+    const pending = api().run(videoInfo, 4);
+    await until(() => { api().identityNotice && api().answerIdentityNotice(true); return api().anchorNaming; }, "第 1 次点名");
+    markEveryone(api, [2]);
+    await until(() => h.alerts.length, "问 2 号");
+    assert.equal(h.alerts.at(-1)[0], "2 号还没有点到过");
+    press(h, choice);
+    return { h, api, pending };
+  };
+  const more = await run("再点一个时刻");
+  await until(() => more.api().anchorNaming?.anchorIndex === 1, "再给一个时刻");
+  markEveryone(more.api);
+  await more.pending;
+  assert.equal(more.api().status, "success");
+
+  const people = await run("重新填人数");
+  await until(() => people.api().peopleRequest, "重新填人数");
+  assert.equal(people.api().savedNamings, 0);
+  people.api().cancel();
+  await people.pending;
 });
 
 // ── A2: keep screen on (I-5) ────────────────────────────────────────────────
@@ -446,8 +661,9 @@ test("A4: cancelling naming retains detectionCacheRef, exposes hasDetectionCache
   assert.equal(h.render(hook).namingIndex, 0);
   assert.equal(h.render(hook).namingHistoryLength, 0);
 
-  // Running again reuses cache without calling detectVideo a second time
+  // Running again reuses cache without calling detectVideo a second time（第 1 次已经点完存着：选「重新点名」从头点）
   const secondRun = h.render(hook).run(videoInfo, 4);
+  press(h, "重新点名");
   await until(() => h.render(hook).anchorNaming?.anchorIndex === 0, "second run naming 1");
   assert.equal(native.detectCalls, 1, "detection cache reused after cancelling naming");
   h.render(hook).cancel();
@@ -789,7 +1005,8 @@ test("有人每次点名都被标成看不见：报错里的编号中文用顿�
     for (let round = 0; ; round += 1) {
       const page = await until(() => {
         // 点完三次认出来的画面太少，会问要不要再补点：选「直接推断」。
-        h.alerts.splice(0).forEach(([, , buttons]) => buttons.find((button) => button.style === "cancel").onPress());
+        // 有编号一次都没点到时会问要不要再点一个时刻：照点，直到次数用完。
+        h.alerts.splice(0).forEach(([, , buttons]) => (buttons.find((button) => button.style === "cancel") ?? buttons.at(-1)).onPress());
         const api = h.render(hook);
         return api.error ? { error: api.error } : api.anchorNaming?.anchorIndex === round ? api.anchorNaming : null;
       }, `naming ${round + 1} or the error`);
@@ -806,5 +1023,6 @@ test("有人每次点名都被标成看不见：报错里的编号中文用顿�
     const message = h.render(hook).error;
     assert.match(message, expected);
     if (locale === "en") assert.doesNotMatch(message, /、/);
+    assert.equal(h.render(hook).savedNamings, 0, "次数用完还是缺人：下次从头点，不接着这几次");
   }
 });
