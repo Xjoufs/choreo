@@ -148,6 +148,15 @@ function keepGroupOnStage(group: FormationDancer[], dx: number, dy: number): [nu
 }
 
 const GRID_CELL = 100 / WORKSPACE_GRID_DIVISIONS;
+/**
+ * 对齐网格：手指按住的那个人落到格线交点上，整组跟着他走同样的距离。
+ * 几个人一起拖时，差得不到半格的那个方向不动（两个方向都不到半格时，挪得多的那个方向照样对齐）。
+ */
+function snapDrag(held: FormationDancer, group: boolean, dx: number, dy: number): [number, number] {
+  const toLine = (from: number, delta: number) => Math.round((from + delta) / GRID_CELL) * GRID_CELL - from;
+  const still = (delta: number, other: number) => group && Math.abs(delta) < GRID_CELL / 2 && Math.abs(delta) < Math.abs(other);
+  return [still(dx, dy) ? 0 : toLine(held.x, dx), still(dy, dx) ? 0 : toLine(held.y, dy)];
+}
 /** 舞台上下各留一点边。「舞台后方 / 舞台前方」现在写在舞台里面（贴着上下边），不再在外面各占一行。 */
 const STAGE_VERTICAL_MARGIN = 8;
 
@@ -610,14 +619,12 @@ export default function FormationEditor({
           } else if (drag.dancer && drag.hasMoved) {
             let dx = (pt.x - drag.startX) * 100;
             let dy = (pt.y - drag.startY) * 100;
-            if (current.snap) {
-              dx = Math.round((drag.dancer.x + dx) / GRID_CELL) * GRID_CELL - drag.dancer.x;
-              dy = Math.round((drag.dancer.y + dy) / GRID_CELL) * GRID_CELL - drag.dancer.y;
-            }
+            if (current.snap) [dx, dy] = snapDrag(drag.dancer, drag.group.length > 1, dx, dy);
             if (!drag.wasSelected) { setSelectedIds([drag.dancer.id]); usedSelectionRef.current = [drag.dancer.id]; }
             // 整组里有人到了舞台边：大家一起停在边上，而不是这一下白拖。手指松在舞台外仍然算放弃。
             [dx, dy] = keepGroupOnStage(drag.group, dx, dy);
-            const moved = drag.group.map(d => ({ ...d, x: Math.round((d.x + dx) * 100) / 100, y: Math.round((d.y + dy) * 100) / 100 }));
+            const shifted = (value: number, delta: number) => delta ? Math.round((value + delta) * 100) / 100 : value;
+            const moved = drag.group.map(d => ({ ...d, x: shifted(d.x, dx), y: shifted(d.y, dy) }));
             if (pt.x >= 0 && pt.x <= 1 && pt.y >= 0 && pt.y <= 1) {
               if (moved.some((d, i) => d.x !== drag.group[i].x || d.y !== drag.group[i].y)) current.updateDancers(moved);
             } else {
