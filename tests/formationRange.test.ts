@@ -361,6 +361,10 @@ test("改时间动到了别的队形，说得出是哪一个、改到几秒；�
   const full = planFormationRange([spread("f1", 4.1, [40, 60]), spread("f2", 8.7, [20, 80]), spread("f3", 14.8, [45, 55])], holds, 48,
     { formationId: "f2", startTime: 6.8, endTime: 13.8 })!;
   assert.equal(timeEffectText(full, nameOf), "，最后 1 秒留给大家走到下一个队形");
+  // 只改了开始、整段往后挪，后面放不下，结束是替人缩短的：说只够站几秒。人自己填这么短的不说（第九轮复查）。
+  const brief = planFormationRange([F1, F2, F3], holds, 48, { formationId: "f2", startTime: 12.5, endTime: 13.1 })!;
+  assert.equal(timeEffectText(brief, nameOf), "");
+  assert.equal(timeEffectText({ ...brief, cramped: true }, nameOf), "。这里只够站 0.6 秒，想久一点就把旁边的队形让开些");
 
   const state = recognisedState();
   const added = choreographyReducer(state, { type: "INSERT_FORMATION", payload: formation("new", 12.2), shorten: { formationId: "f2", start: 6.8, end: 11.2 } });

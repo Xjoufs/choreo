@@ -14,7 +14,13 @@ const SHOWN_STEP_SECONDS = 0.1;
 interface NeighbourRangeChange { name: string; index: number; start: number; end: number; startChanged: boolean; endChanged: boolean }
 
 /** 改了、加了一个队形以后的时间线上：它自己占的那一段，它后面的那个队形，和起止跟着变了的别的队形。 */
-export interface TimeEffect { own: TimelineBlock; next: TimelineBlock | null; neighbours: NeighbourRangeChange[] }
+export interface TimeEffect {
+  own: TimelineBlock;
+  next: TimelineBlock | null;
+  neighbours: NeighbourRangeChange[];
+  /** 它的结束不是人填的，是后面放不下、替人缩短的（页面上只改了开始、整段往后挪时）。 */
+  cramped?: boolean;
+}
 
 function timeEffect(before: readonly TimelineBlock[], after: readonly TimelineBlock[], formationId: string): TimeEffect {
   const old = new Map(before.map((block) => [block.formationId, block]));

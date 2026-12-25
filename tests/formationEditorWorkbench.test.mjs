@@ -101,8 +101,8 @@ test("停在一个队形的时刻点“添加队形”：加在它后面，说�
     press(h, "添加队形");
     assert.deepEqual(times(h), expected, `停在 ${time}`);
     assert.deepEqual(alertsShown(h), []);
-    const added = expected.find(item => item !== 0 && item !== 20);
-    assert.ok(texts(h).some(text => text.startsWith(`已在 0:${String(added).padStart(added < 10 ? 2 : 0, "0")} 添加队形`)), `t=${time} 实际：${texts(h).join(" | ")}`);
+    const said = time === 20.5 ? /^已在 0:20.5 添加队形/ : time < 1 ? /^已加在“Manual”后面（0:04）/ : /^已加在“Second”后面（0:24）/;
+    assert.ok(texts(h).some(text => said.test(text)), `t=${time} 实际：${texts(h).join(" | ")}`);
   }
 });
 
@@ -116,7 +116,7 @@ test("后面那个挨得近：从正开着的这个的结尾借时间，说清�
   assert.deepEqual(times(h), [0, 8, 10]);
   const ranges = () => h.state.choreography.formations.map(f => [f.startTime, f.endTime]);
   assert.deepEqual(ranges()[0], [0, 7]);
-  assert.ok(texts(h).some(text => /^已在 0:08 添加队形，Manual 跟着改到 0:07 结束。这里只够站 1 秒/.test(text)), `实际：${texts(h).join(" | ")}`);
+  assert.ok(texts(h).some(text => /^已加在“Manual”后面（0:08），Manual 跟着改到 0:07 结束。这里只够站 1 秒/.test(text)), `实际：${texts(h).join(" | ")}`);
   h.dispatch({ type: "UNDO_FORMATION_EDIT" });
   assert.deepEqual(times(h), [0, 10]);
   assert.deepEqual(ranges()[0], [0, 8]);
@@ -133,22 +133,23 @@ test("前一个只有两秒、借不出时间：不加，说清和谁挨得太�
   assert.ok(alertsShown(h).some(text => /“Manual”和“Second”挨得太近，中间放不下一个队形/.test(text)), `实际：${alertsShown(h).join(" | ")}`);
 });
 
-// 盲审第六轮 2.3：一个队形是从几秒到几秒的一段。视频停在别的队形站着的那段时间里点「添加」，以前照加，
-// 那个队形的结束被悄悄改早；现在不加，并说清那一段是谁的、从几秒到几秒。
-test("视频停在别的队形站着的那段时间里：不插入，说清那一段是谁的", () => {
+// 盲审第六轮 2.3：一个队形是从几秒到几秒的一段。视频停在别的队形站着的那段时间里点「添加」，最早是照加、那个队形的结束
+// 被悄悄改早；后来改成拒绝；第九轮复查：播着停下来多半就停在这里，加在它后面，它的起止不动，说清加到了哪。
+test("视频停在别的队形站着的那段时间里：加在它后面，它的起止不动", () => {
   const h = harness({ screen: true });
   h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 20) });
   h.dispatch({ type: "SET_FORMATION_RANGE", payload: { formationId: "f2", startTime: 18, endTime: 26 } });
   withVideo(h);
   h.editorState.currentTime = 24;
   press(h, "添加队形");
-  assert.deepEqual(times(h), [0, 20], "不插入");
-  assert.ok(alertsShown(h).some(text => /“Second”从 0:18 站到 0:26，这一刻是它的/.test(text)), `实际：${alertsShown(h).join(" | ")}`);
-  assert.deepEqual(h.state.choreography.formations.map(f => [f.startTime, f.endTime]), [[undefined, undefined], [18, 26]], "它的起止没有被动");
-  // 拖到两个队形之间就能加。
+  assert.deepEqual(times(h), [0, 20, 28]);
+  assert.deepEqual(alertsShown(h), []);
+  assert.ok(texts(h).some(text => /^已加在“Second”后面（0:28）/.test(text)), `实际：${texts(h).join(" | ")}`);
+  assert.deepEqual(h.state.choreography.formations.map(f => [f.startTime, f.endTime]).slice(0, 2), [[undefined, undefined], [18, 26]], "它的起止没有被动");
+  // 拖到两个队形之间：就加在那一刻。
   h.editorState.currentTime = 12;
   press(h, "添加队形");
-  assert.deepEqual(times(h), [0, 12, 20]);
+  assert.deepEqual(times(h), [0, 12, 20, 28]);
 });
 
 test("INSERT_FORMATION 自己也拒绝重合时刻与不成立的时刻；视频结束之后的时刻照收", () => {
