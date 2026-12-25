@@ -78,6 +78,52 @@ export interface TimelineBlock {
 
 export interface HoldSpan { linkedFormationId: string; startTime: number; endTime: number }
 
+/** 一个队形最短这么长（秒）：比这还短就不成一段了。 */
+const MIN_RANGE_SECONDS = 0.1;
+
+/** 人亲手定的起止时间（两个都是数、而且结束晚于开始才算数）。 */
+export function ownRangeOf(formation: Pick<Formation, "startTime" | "endTime">): { start: number; end: number } | null {
+  const { startTime, endTime } = formation;
+  return typeof startTime === "number" && typeof endTime === "number" && Number.isFinite(startTime) && Number.isFinite(endTime) &&
+    startTime >= 0 && endTime - startTime >= MIN_RANGE_SECONDS - 1e-9 ? { start: startTime, end: endTime } : null;
+}
+
+type FormationRangeProblem =
+  /** 不是数，或开始早于 0。 */
+  | { kind: "invalid" }
+  /** 结束不晚于开始（或短于 MIN_RANGE_SECONDS）。 */
+  | { kind: "too-short" }
+  /** 伸进了前一个队形：最早只能从 limit 开始。 */
+  | { kind: "before-previous"; limit: number }
+  /** 伸进了后一个队形：最晚只能到 limit。 */
+  | { kind: "after-next"; limit: number }
+  /** 超出了视频长度。 */
+  | { kind: "past-video"; limit: number };
+
+/**
+ * 这个队形能不能改成从 start 到 end：相邻队形的起止时间不动，所以不能伸进前后两个队形里（两个队形之间留出来的时间是换位）。
+ * 能改返回 null；不能改返回原因和界限（界面拿去写成一句话）。timeline 是改之前的 buildFormationTimeline 结果。
+ */
+export function formationRangeProblem(
+  timeline: ReadonlyArray<Pick<TimelineBlock, "formationId" | "start" | "end" | "estimated">>,
+  formationId: string,
+  start: number,
+  end: number,
+  duration?: number | null,
+): FormationRangeProblem | null {
+  const index = timeline.findIndex((block) => block.formationId === formationId);
+  if (index < 0 || !Number.isFinite(start) || !Number.isFinite(end) || start < 0) return { kind: "invalid" };
+  if (end - start < MIN_RANGE_SECONDS - 1e-9) return { kind: "too-short" };
+  const previous = timeline[index - 1];
+  const next = timeline[index + 1];
+  // 前一个队形的结束时间如果只是推算的（手工队形），它会跟着让：只要不早过它自己的开始。
+  const earliest = previous ? (previous.estimated ? previous.start + MIN_RANGE_SECONDS : previous.end) : 0;
+  if (previous && start < earliest - 1e-6) return { kind: "before-previous", limit: earliest };
+  if (next && end > next.start + 1e-6) return { kind: "after-next", limit: next.start };
+  if (duration != null && duration > 0 && end > duration + 1e-6) return { kind: "past-video", limit: duration };
+  return null;
+}
+
 export function buildFormationTimeline(
   formations: Formation[],
   holds: HoldSpan[] | undefined,
@@ -86,7 +132,10 @@ export function buildFormationTimeline(
   const blocks = formations
     .filter((formation) => Number.isFinite(formation.videoTime))
     .map((formation) => {
-      const span = spans.get(formation.formationId);
+      // 人亲手定过起止时间的，以它为准；否则用识别出来的站定段。
+      const own = ownRangeOf(formation);
+      const recognised = spans.get(formation.formationId);
+      const span = own ? { startTime: own.start, endTime: own.end } : recognised;
       const valid = span && Number.isFinite(span.startTime) && Number.isFinite(span.endTime) &&
         span.startTime <= formation.videoTime + 1e-6 && span.endTime >= formation.videoTime - 1e-6;
       return {
@@ -112,7 +161,9 @@ export function buildFormationTimeline(
     if (!next) { block.end = block.start + MIN_HOLD_SECONDS; return; }
     const gap = Math.max(0, next.start - block.start);
     const move = Math.min(MAX_MOVE_SECONDS, gap * MANUAL_MOVE_FRACTION);
-    block.end = block.detached ? block.start + Math.min(MIN_HOLD_SECONDS, gap) : block.start + gap - move;
+    // 时刻被改到下一个队形的站定段里面时 gap 是 0：先给最短站定时长，下面「不重叠」那一步在两个代表时刻的中点分开，
+    // 不让它塌成 0 秒（盲审第五轮 3.2：队形 2 改到 0:14，显示成「0:14–0:14」）。
+    block.end = block.detached ? block.start + (gap > 0 ? Math.min(MIN_HOLD_SECONDS, gap) : MIN_HOLD_SECONDS) : block.start + gap - move;
   });
   // 相邻两段不重叠：有重叠时在两个代表时刻的中点分开。
   for (let i = 1; i < blocks.length; i += 1) {

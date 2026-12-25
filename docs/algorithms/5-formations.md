@@ -50,7 +50,7 @@
 - **不能凭空造排**（`minRowGap`）：前后来自深度时，模板的排结构不是主结构的，相邻两排有把握的人前后均值至少差 `ROW_GAP_MIN`（备选结构按 `VARIANT_ROW_GAP_SHARE` 打折）。
 - **太扁的不认 V 字、倒 V、斜线、弧线**（`flatDepthOf`、`FLAT_REJECT_SHAPES`、`FLAT_*`）：有把握的人前后 ÷ 左右太小、实际纵深也不够时这几种不要。
 - 迟滞配准（`confirmVariants`）时备选里的多排也算排结构已确认，纵横比放宽；主配准不放，免得备选抢走主结构。
-- **前后被拉长时 V 字、倒 V、弧形照认**（`APEX_SHAPES`、`ASPECT_STRETCH_CONFIRMED_APEX`）：没校准时前后距离是按人高归一的前后差乘固定倍数换算的，机位越高换出来越长。每一排的人数和主排结构一致的 V 字 / 弧形模板，前后拉长这一侧的纵横比上限放到多排上限的 2 倍，和同样排结构的方阵、多排按左右对得上的程度比；压扁那一侧不放（上一条）。守着它的是 `tests/vShapeDepthStretch.test.ts`。
+- **前后被拉长时 V 字、倒 V、弧形照认**（`APEX_SHAPES`、`ASPECT_STRETCH_CONFIRMED_APEX`）：没校准时前后距离是按人高归一的前后差乘固定倍数换算的，机位越高换出来越长。每一排的人数和主排结构一致的 V 字 / 弧形模板，前后拉长这一侧的纵横比上限放到多排上限的 2 倍，和同样排结构的方阵、多排按左右对得上的程度比；压扁那一侧不放（上一条）。圆形同理：每一排人数和排结构一致时拉长一侧用同一个上限，压扁一侧仍是 `ASPECT_RANGE_RING` 的下限。守着它的是 `tests/shapeDepthStretch.test.ts`。
 - **缺人不参与配对**（`excludeFromMatch`）：代表时刻前 `LOST_EXCLUDE_SECONDS` 以上没露面的 `lost` 舞者不配，其余人配好后把他放进离旧位置最近的空槽位，队形标待确认；有把握的人不到 `B4_MIN_SURE_KEPT` 个时不排除。
 - 命中就 `snapToTemplate` 换成标准槽位；都不像就按原样显示、`shape = "free"`，原因 `shape`。
 

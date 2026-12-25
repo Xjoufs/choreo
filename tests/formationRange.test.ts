@@ -1,0 +1,146 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { buildFormationTimeline, formationRangeProblem, ownRangeOf } from "../src/cv/formationTimeline";
+import { importProjectJSON } from "../src/services/projectStorage";
+import { choreographyReducer, initialChoreographyState, type ChoreographyState } from "../src/state/ChoreographyContext";
+import type { Formation } from "../src/types/formation";
+
+// 2026-12-25 主人定：「一个队形应该是多少秒到多少秒，这不是摆 pose，是在队形里跳舞」。
+// 一个队形是一段时间：起止时间看得到、改得了，各页都从 buildFormationTimeline 取。
+// 盲审第五轮 3.1 / 3.2：改队形页只能改一个时刻，改了一览里的起止不变；改到原范围外，队形变成 0 秒、前面多一段「空档」。
+
+const formation = (id: string, time: number, extra: Partial<Formation> = {}): Formation => ({
+  formationId: id, name: `队形 ${id}`, videoTime: time, isAIGenerated: true, isManuallyEdited: false,
+  dancers: [{ id: 1, name: "1", x: 40, y: 50 }, { id: 2, name: "2", x: 60, y: 50 }], ...extra,
+});
+
+/** 盲审预览用的那段视频的前三个队形：识别出来的站定段和代表时刻。 */
+const F1 = formation("f1", 4.1);
+const F2 = formation("f2", 8.7);
+const F3 = formation("f3", 14.8);
+const holds = [
+  { linkedFormationId: "f1", startTime: 0, endTime: 5.2 },
+  { linkedFormationId: "f2", startTime: 6.8, endTime: 12.2 },
+  { linkedFormationId: "f3", startTime: 13.8, endTime: 19.1 },
+];
+const ranges = (formations: Formation[], spans = holds) =>
+  buildFormationTimeline(formations, spans).map((block) => [block.formationId, block.start, block.end]);
+
+const segment = (hold: typeof holds[number]) => ({
+  segmentId: `segment-${hold.linkedFormationId}`, ...hold, representativeTime: (hold.startTime + hold.endTime) / 2,
+  confidence: 0.9, lowConfidence: false, needsReview: false, expectedPeople: 2, detectedPeople: 2,
+  sourceFrameTimestamps: [hold.startTime, hold.endTime], dancers: F1.dancers,
+});
+const transition = (from: Formation, to: Formation) => ({
+  transitionId: `t-${from.formationId}-${to.formationId}`, fromFormationId: from.formationId, toFormationId: to.formationId,
+  startTime: from.videoTime, endTime: to.videoTime, duration: to.videoTime - from.videoTime, needsReview: false, paths: [],
+});
+function recognisedState(): ChoreographyState {
+  const formations = [F1, F2, F3];
+  const transitions = [transition(F1, F2), transition(F2, F3)];
+  return {
+    ...initialChoreographyState,
+    projectId: "p", videoMetadata: { duration: 48 } as ChoreographyState["videoMetadata"],
+    choreography: { title: "t", formations },
+    formationTransitions: transitions as unknown as ChoreographyState["formationTransitions"],
+    autoAnalysis: {
+      segments: holds.map(segment), formations, formationTransitions: transitions, frames: [],
+    } as unknown as ChoreographyState["autoAnalysis"],
+  };
+}
+const setRange = (state: ChoreographyState, formationId: string, startTime: number, endTime: number) =>
+  choreographyReducer(state, { type: "SET_FORMATION_RANGE", payload: { formationId, startTime, endTime } });
+const rangesOf = (state: ChoreographyState) => ranges(state.choreography.formations, state.autoAnalysis?.segments ?? []);
+
+test("没改过的队形：起止时间就是识别出来的站定段", () => {
+  assert.deepEqual(ranges([F1, F2, F3]), [["f1", 0, 5.2], ["f2", 6.8, 12.2], ["f3", 13.8, 19.1]]);
+});
+
+test("人定了起止时间，一览、跟视频看用的时间线就跟着变；前后两个队形不动", () => {
+  const state = setRange(recognisedState(), "f2", 7.5, 13);
+  assert.deepEqual(rangesOf(state), [["f1", 0, 5.2], ["f2", 7.5, 13], ["f3", 13.8, 19.1]]);
+  const changed = state.choreography.formations.find((item) => item.formationId === "f2")!;
+  assert.deepEqual([changed.startTime, changed.endTime, changed.videoTime, changed.isManuallyEdited], [7.5, 13, 8.7, true]);
+  assert.equal(buildFormationTimeline(state.choreography.formations, holds)[1].estimated, false);
+});
+
+test("代表画面时刻总在这一段里面：被甩到外面时贴到最近的一头，前后两段过渡标成待确认", () => {
+  const state = setRange(recognisedState(), "f2", 10, 13);
+  const changed = state.choreography.formations.find((item) => item.formationId === "f2")!;
+  assert.equal(changed.videoTime, 10);
+  assert.deepEqual(state.formationTransitions.map((item) => [item.startTime, item.endTime, item.needsReview]),
+    [[4.1, 10, true], [10, 14.8, true]]);
+});
+
+test("改起止时间可以撤销", () => {
+  const before = recognisedState();
+  const after = setRange(before, "f2", 7.5, 13);
+  const undone = choreographyReducer(after, { type: "UNDO_FORMATION_EDIT" });
+  assert.deepEqual(rangesOf(undone), rangesOf(before));
+  assert.equal(ownRangeOf(undone.choreography.formations[1]), null);
+});
+
+test("不能伸进前后两个队形，也不能超出视频、不能比 0.1 秒还短；不收的时候什么都不变", () => {
+  const state = recognisedState();
+  const timeline = buildFormationTimeline(state.choreography.formations, holds);
+  assert.deepEqual(formationRangeProblem(timeline, "f2", 5, 12, 48), { kind: "before-previous", limit: 5.2 });
+  assert.deepEqual(formationRangeProblem(timeline, "f2", 7, 14, 48), { kind: "after-next", limit: 13.8 });
+  assert.deepEqual(formationRangeProblem(timeline, "f3", 14, 50, 48), { kind: "past-video", limit: 48 });
+  assert.deepEqual(formationRangeProblem(timeline, "f2", 9, 9, 48), { kind: "too-short" });
+  assert.deepEqual(formationRangeProblem(timeline, "f2", 9, 8, 48), { kind: "too-short" });
+  assert.deepEqual(formationRangeProblem(timeline, "f2", Number.NaN, 8, 48), { kind: "invalid" });
+  assert.deepEqual(formationRangeProblem(timeline, "nobody", 1, 2, 48), { kind: "invalid" });
+  // 正好顶到前后两个队形的边是可以的（中间不留换位时间，由人决定）。
+  assert.equal(formationRangeProblem(timeline, "f2", 5.2, 13.8, 48), null);
+  for (const [start, end] of [[5, 12], [7, 14], [9, 9], [Number.NaN, 8]] as const) assert.equal(setRange(state, "f2", start, end), state);
+  assert.equal(setRange(state, "f3", 14, 50), state);
+  assert.equal(setRange(state, "f2", 6.8, 12.2), state, "和现在的起止一样：不算改动");
+});
+
+test("盲审第五轮 3.2：把代表时刻改到后一个队形的站定段里，这个队形不再塌成 0 秒", () => {
+  const moved = formation("f2", 14);
+  const [, second, third] = buildFormationTimeline([F1, moved, F3], holds);
+  assert.ok(second.end - second.start >= 0.3, `队形 2 是 ${second.start}–${second.end}`);
+  assert.ok(third.start >= second.end - 1e-9, "和队形 3 不重叠");
+});
+
+test("手工队形（没有站定段）：起止是推算的，定了一个以后它前面那个推算的结束时间跟着让", () => {
+  const manual = [formation("m1", 0), formation("m2", 10), formation("m3", 20)];
+  const state: ChoreographyState = { ...initialChoreographyState, projectId: "p", choreography: { title: "t", formations: manual } };
+  const before = buildFormationTimeline(manual, undefined);
+  assert.ok(before.every((block) => block.estimated));
+  // 可以早过前一个队形推算出来的结束时间，只要不早过它的开始。
+  assert.equal(formationRangeProblem(before, "m2", 4, 12), null);
+  assert.deepEqual(formationRangeProblem(before, "m2", 0, 12), { kind: "before-previous", limit: 0.1 });
+  const after = setRange(state, "m2", 4, 12);
+  const timeline = buildFormationTimeline(after.choreography.formations, undefined);
+  assert.deepEqual([timeline[1].start, timeline[1].end, timeline[1].estimated], [4, 12, false]);
+  assert.ok(timeline[0].end <= 4 + 1e-9, `前一个队形推算到 ${timeline[0].end}`);
+  assert.equal(after.choreography.formations[1].videoTime, 10, "代表时刻本来就在里面，不动");
+});
+
+test("只改代表时刻（老的改法）挪出了人定的起止时间：那一段不再算数，回到识别出来的站定段", () => {
+  const ranged = setRange(recognisedState(), "f2", 9, 13);
+  const moved = choreographyReducer(ranged, { type: "SET_FORMATION_TIME", payload: { formationId: "f2", videoTime: 7.5 } });
+  const changed = moved.choreography.formations.find((item) => item.formationId === "f2")!;
+  assert.equal(ownRangeOf(changed), null);
+  assert.deepEqual(rangesOf(moved)[1], ["f2", 6.8, 12.2]);
+  const inside = choreographyReducer(ranged, { type: "SET_FORMATION_TIME", payload: { formationId: "f2", videoTime: 11 } });
+  assert.deepEqual(rangesOf(inside)[1], ["f2", 9, 13], "代表时刻还在里面：起止不动");
+});
+
+test("存下来再打开，起止时间还在；读不成一段的（只有一头、结束不晚于开始）一起去掉", () => {
+  const file = (formations: unknown[]) => JSON.stringify({
+    version: "2.0", project: { title: "t", bpm: 120, timeSignature: "4/4", dancerCount: 2 }, formations, formationMarkers: [],
+  });
+  const kept = importProjectJSON(file([{ ...F2, startTime: 7.5, endTime: 13 }]));
+  assert.deepEqual([kept?.formations[0].startTime, kept?.formations[0].endTime], [7.5, 13]);
+  for (const broken of [{ startTime: 7.5 }, { startTime: 9, endTime: 9 }, { startTime: "7", endTime: 13 }, { startTime: -1, endTime: 5 }]) {
+    const read = importProjectJSON(file([{ ...F2, ...broken }]))!;
+    assert.equal("startTime" in read.formations[0], false, JSON.stringify(broken));
+    assert.equal("endTime" in read.formations[0], false, JSON.stringify(broken));
+  }
+  const old = importProjectJSON(file([F2]))!;
+  assert.equal("startTime" in old.formations[0], false, "旧项目原样打开");
+});

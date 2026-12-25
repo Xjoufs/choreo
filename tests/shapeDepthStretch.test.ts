@@ -4,7 +4,7 @@ import test from "node:test";
 import { generateTemplate, templateInfo, templateLibrary } from "../src/cv/formationTemplates";
 import { DEPTH_TO_STAGE, regularizeFormation } from "../src/cv/formationShape";
 
-// 2026-12-25 主人定：V 字队形就显示成 V 字。
+// 2026-12-25 主人定：V 字队形就显示成 V 字；围成一圈的队形也照真实形状显示。
 // 没校准时，配模板用的前后距离 = 按人高归一的前后差 × 固定倍数；机位越高这个差越大，同一个队形在配模板时就被前后拉长。
 // 这里把标准队形的前后距离放大 stretch 倍（左右不动）再交给分排和配模板，看认出来的还是不是它自己。
 
@@ -98,4 +98,41 @@ test("盲审报的那种情况：6 人倒 V、机位约 4 米高，认成倒 V �
   // 两臂是张开的：最后一排比最前一排宽得多（方阵是一样宽）。
   const xOf = (id: number) => out.points.find((point) => point.id === id)!.x;
   assert.ok(xOf(6) - xOf(1) > 3 * (xOf(4) - xOf(3)));
+});
+
+// 围成一圈（主人 2026-12-25 在盲审的决定卡上选「也照真实形状显示」）。圆形的纵横比 11-30 为一个真实误判收紧过
+// （test2-b 队形 10：松散的一排配上了压扁的圆，守在 tests/viewOptions.test.ts）；那是压扁的一侧，这里只放宽拉长的一侧。
+
+test("机位高、前后被拉长 2–6 倍时，5–15 人围成的一圈还是认成圆形", () => {
+  for (let people = 5; people <= 15; people += 1) {
+    const id = `circle-${people}`;
+    for (const stretch of [2, 4, 6]) {
+      const { out } = recognise(id, people, stretch);
+      assert.equal(out.templateId, id, `${id} ×${stretch}`);
+      assert.equal(out.confident, true, `${id} ×${stretch}`);
+    }
+  }
+});
+
+test("压扁的一圈不算圆形（压扁这一侧没有放宽）", () => {
+  for (const people of [5, 6, 7, 8, 9, 10, 11, 14]) {
+    const { out } = recognise(`circle-${people}`, people, 0.4);
+    assert.notEqual(templateInfo(out.templateId, people)?.shape, "circle", `circle-${people}`);
+  }
+});
+
+test("盲审报的那种情况：6 人竖着围成一圈、机位约 4 米高，认成圆形，不再是两排的方阵", () => {
+  // 取自盲审预览用的那段合成视频第 7 个队形。
+  const raw: Person[] = [
+    { id: 1, x: 50.0, y: 63.6 }, { id: 2, x: 38.9, y: 58.5 }, { id: 3, x: 61.1, y: 58.5 },
+    { id: 4, x: 37.6, y: 42.8 }, { id: 5, x: 62.4, y: 42.9 }, { id: 6, x: 50.0, y: 33.4 },
+  ];
+  const matchY = new Map([[1, 130], [2, 93], [3, 93], [4, 7], [5, 7], [6, -30]]);
+  const out = regularizeFormation(raw, undefined, (person) => matchY.get(person.id)! / DEPTH_TO_STAGE, undefined, {});
+  assert.equal(out.templateId, "circle-6");
+  assert.equal(out.label, "圆形");
+  // 1 号还在最前、6 号还在最后，2、4 在左，3、5 在右。
+  const at = (id: number) => out.points.find((point) => point.id === id)!;
+  assert.ok(at(1).y > at(2).y && at(2).y > at(4).y && at(4).y > at(6).y);
+  assert.ok(at(2).x < at(1).x && at(4).x < at(1).x && at(3).x > at(1).x && at(5).x > at(1).x);
 });
