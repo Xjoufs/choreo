@@ -907,12 +907,36 @@ export function withMomentInserted(run: AutoFormationAnalysisRun, snapshot: Mome
  * - replace：这一刻落在 target 的站定段里（前后各宽 0.5 秒），或离 target 的时刻不到 minGap 秒。
  *   dancers 是替换后的舞者：位置取这一刻识别到的；这一刻没有的人（手动加的）留在原位。
  * 两种情形里，舞者的名字、颜色都按编号沿用作品里已有的（withDancerLooks；替换时 target 里的优先）。
+ * 用户已经去掉的人不替他加回来（见 dancersTakenOut）；omitted 是这一刻识别到、因此没放进来的编号，弹窗里要说。
  * 这一刻有人没认出来时仍然存不了（not-everyone-visible）。
  */
 export type MomentSave =
-  | ({ kind: "insert" } & MomentFormation)
-  | { kind: "replace"; target: Formation; dancers: FormationDancer[] }
+  | ({ kind: "insert"; omitted: number[] } & MomentFormation)
+  | { kind: "replace"; target: Formation; dancers: FormationDancer[]; omitted: number[] }
   | { failure: SnapshotFailure };
+
+/** 识别把哪些编了号的人放进了这个队形：原始站位里的人；老作品没存原始站位，就看识别结果里的同一个队形。 */
+function recognisedMembers(formation: Formation, run: AutoFormationAnalysisRun): number[] {
+  const source = formation.rawDancers
+    ?? run.formations.find((item) => item !== formation && item.formationId === formation.formationId)?.dancers ?? [];
+  return source.filter((dancer) => !dancer.unidentified).map((dancer) => dancer.id);
+}
+
+/**
+ * 用户已经去掉、「存此刻」不该再带回来的人（盲审第六轮 3.2：「整支舞都去掉」3 号，「存此刻 → 替换」又把他带回来了）：
+ * - 整支舞都去掉的：识别把他放进过现在的某个队形，可现在哪个队形里都没有他；
+ * - 只从 target 里去掉的：识别把他放进过 target，现在 target 里没有他（别的队形、新存的一刻里他照常在）。
+ * 手工建的队形没有识别名单可比，谁也不算被去掉。
+ */
+function dancersTakenOut(run: AutoFormationAnalysisRun, formations: Formation[], target: Formation | null): Set<number> {
+  const present = new Set(formations.flatMap((formation) => formation.dancers.map((dancer) => dancer.id)));
+  const out = new Set(formations.flatMap((formation) => recognisedMembers(formation, run)).filter((id) => !present.has(id)));
+  if (target) {
+    const here = new Set(target.dancers.map((dancer) => dancer.id));
+    for (const id of recognisedMembers(target, run)) if (!here.has(id)) out.add(id);
+  }
+  return out;
+}
 
 export function planMomentSave(
   run: AutoFormationAnalysisRun,
@@ -927,13 +951,24 @@ export function planMomentSave(
   if ("failure" in made) return made;
   // 这一刻识别出来的人只有编号。名字和颜色跟人走，新建和替换都按编号从作品里带上，先看被替换的那个队形；
   // 以前只有替换带，新建的队形里用户起的名字就没了（2026-12-23 盲审 2.4）。
-  const formation = withDancerLooks([made.formation], target ? [target, ...formations] : formations)[0];
+  const looked = withDancerLooks([made.formation], target ? [target, ...formations] : formations)[0];
+  const out = dancersTakenOut(run, formations, target);
+  const staying = <T extends { id: number }>(dancers: T[]) => dancers.filter((dancer) => !out.has(dancer.id));
+  const omitted = looked.dancers.filter((dancer) => out.has(dancer.id)).map((dancer) => dancer.id).sort((a, b) => a - b);
   if (!target) {
     // 这一刻在一个已经删掉的队形的站定段里：没有队形会被撞上，照常新建。
-    return { kind: "insert", ...made, formation };
+    if (omitted.length === 0) return { kind: "insert", ...made, formation: looked, omitted };
+    // 少了人：形状和自动名字按留下的人重算；它仍是一个刚存下来的队形，不算手动改过。
+    const formation = {
+      ...withShapeOfDancers(looked, staying(looked.dancers)),
+      isManuallyEdited: looked.isManuallyEdited,
+      ...(looked.rawDancers ? { rawDancers: staying(looked.rawDancers) } : {}),
+    };
+    return { kind: "insert", formation, segment: { ...made.segment, dancers: staying(made.segment.dancers) }, omitted };
   }
-  const fresh = new Set(formation.dancers.map((dancer) => dancer.id));
-  return { kind: "replace", target, dancers: [...formation.dancers, ...target.dancers.filter((dancer) => !fresh.has(dancer.id))] };
+  const dancers = staying(looked.dancers);
+  const fresh = new Set(dancers.map((dancer) => dancer.id));
+  return { kind: "replace", target, dancers: [...dancers, ...target.dancers.filter((dancer) => !fresh.has(dancer.id))], omitted };
 }
 
 /** time 属于哪个队形：先看识别出来的站定段（前后各宽 0.5 秒），再看离哪个队形的时刻不到 minGap 秒；都不是时 null。 */

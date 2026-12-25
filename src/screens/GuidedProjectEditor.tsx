@@ -39,7 +39,7 @@ import { withoutFormation } from "../cv/runCorrections";
 import { deriveGuidedProjectPhase, deriveGuidedProjectStep } from "../workflow/guidedProjectFlow";
 import { queueEditorEntryNotice } from "./editorEntryNotice";
 import { areValidCalibrationCorners } from "../utils/stageCoords";
-import { tx, txMark } from "../i18n/tx";
+import { tx, txList, txMark } from "../i18n/tx";
 import { displayFormationNameIn, displayProjectTitle } from "../text/displayNames";
 
 /** 手动改过的队形之后对调时不会被自动重算（只标待确认），所以进编辑之前提醒一次。 */
@@ -409,7 +409,7 @@ export default function GuidedProjectEditor() {
     const plan = planMomentSave(run, preview ? preview.formations : choreo.choreography.formations, choreo.calibration, time, FORMATION_MIN_GAP);
     if ("failure" in plan) { explain(plan.failure); return; }
     if (plan.kind === "replace") {
-      const { target, dancers } = plan;
+      const { target, dancers, omitted } = plan;
       const name = displayFormationNameIn(target, preview ? preview.formations : choreo.choreography.formations);
       const replace = () => {
         // 弹窗开着时结果可能已经变了（预览被重算、队形被删）：只改弹窗问的那一份。
@@ -437,7 +437,9 @@ export default function GuidedProjectEditor() {
       };
       Alert.alert(
         tx("用此刻的站位替换这个队形？"),
-        tx("视频停在 {0}，这一刻属于「{1}」。替换后它的站位改成此刻识别到的位置，手动摆过的位置也会换掉；名字和颜色不变。", formatTime(time), name) +
+        // 「名字和颜色」说的是舞者的：队形名字里的形状会跟着新站位变（盲审第六轮 3.2）。
+        tx("视频停在 {0}，这一刻属于「{1}」。替换后它的站位改成此刻识别到的位置，手动摆过的位置也会换掉；舞者的名字和颜色不变。", formatTime(time), name) +
+          (omitted.length > 0 ? tx("你去掉的 {0} 号不会加回来。", txList(omitted)) : "") +
           tx("要另加一个队形，请先把视频拖到时间条上两个队形之间的空档。"),
         [{ text: tx("取消"), style: "cancel" }, { text: tx("替换"), onPress: replace }],
       );

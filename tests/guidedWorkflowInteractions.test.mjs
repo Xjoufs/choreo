@@ -1949,6 +1949,33 @@ test("save-this-moment replace says hand-placed positions go too, and offers an 
   assert.deepEqual(positions(), replaced);
 });
 
+// 盲审第六轮 3.2：改队形页「整支舞都去掉」3 号，回检查页「存此刻 → 替换」，3 号又回到这个队形里，弹窗没说。
+test("save-this-moment replace leaves out a dancer removed from the whole dance, and the question says so", () => {
+  const { h, saveThisMoment, pressAlert } = appliedReview();
+  const members = () => h.state.choreography.formations.map((formation) => formation.dancers.map((dancer) => dancer.id).sort());
+  h.dispatch({ type: "REFIT_FORMATIONS", payload: { patches: h.state.choreography.formations.map((formation) => ({
+    formationId: formation.formationId, dancers: formation.dancers.filter((dancer) => dancer.id !== 3),
+  })) } });
+  assert.deepEqual(members(), [[1, 2, 4, 5], [1, 2, 4, 5]]);
+
+  saveThisMoment(3);
+  assert.match(h.alerts.at(-1)[1], /你去掉的 3 号不会加回来/);
+  assert.match(h.alerts.at(-1)[1], /舞者的名字和颜色不变/, "it is the dancers' names that stay; the formation's shape name may change");
+  pressAlert("替换");
+  assert.deepEqual(members(), [[1, 2, 4, 5], [1, 2, 4, 5]], "3 stays out");
+  // 两个队形之间新存一个：也没有 3 号。
+  saveThisMoment(8.2);
+  assert.deepEqual(members(), [[1, 2, 4, 5], [1, 2, 4, 5], [1, 2, 4, 5]]);
+  assert.doesNotMatch(h.state.choreography.formations[1].name, /\.\d/, "named by the whole second");
+});
+
+// 没人被去掉时弹窗里不提这件事。
+test("save-this-moment replace does not mention removed dancers when nobody was removed", () => {
+  const { h, saveThisMoment } = appliedReview();
+  saveThisMoment(3);
+  assert.doesNotMatch(h.alerts.at(-1)[1], /不会加回来/);
+});
+
 // 2026-12-23 盲审 2.4：给 1 号起名「欧阳娜娜小美」以后，在两个队形之间点「存此刻」，
 // 新队形里 1 号圆点下面没有名字（标准队形、原始站位、编辑页都没有），别的队形里都有。
 test("save-this-moment in a gap: the new formation's dancers keep the names and colours the user gave them", () => {
