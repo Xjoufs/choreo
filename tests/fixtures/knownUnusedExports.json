@@ -151,7 +151,6 @@
   ],
   "src/cv/formationTimeline.ts": [
     "DancerMove",
-    "HoldSpan",
     "MANUAL_MOVE_FRACTION",
     "OVERVIEW_CARD_EXTRA",
     "OVERVIEW_CARD_MIN_WIDTH",

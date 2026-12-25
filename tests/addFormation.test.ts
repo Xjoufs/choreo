@@ -4,6 +4,8 @@ import test from "node:test";
 
 import { buildFormationTimeline } from "../src/cv/formationTimeline";
 import type { Formation } from "../src/types/formation";
+import { addedFormationEffect, withFormationAdded } from "../src/cv/planFormationRange";
+import { timeEffectText } from "../src/text/formationTimeText";
 import { addedFormationName, FORMATION_MIN_GAP, planAddedFormation } from "../src/utils/addFormation";
 
 /** 各个队形占着哪一段时间：页面上就是这么算了交给 planAddedFormation 的。 */
@@ -52,12 +54,12 @@ test("with a video the new formation goes to the moment the video shows, named a
   assert.deepEqual(fromCurrent.kind === "add" && fromCurrent.formation.dancers, formations[0].dancers, "the editor copies the formation being edited");
 });
 
-test("with a video, a moment that already has a formation is refused with the reason; a moment after the video is fine", () => {
+test("with a video, a moment that already has a formation adds after that formation; a moment after the video is fine", () => {
   const formations = [formation("a", 5)];
   const base = { formations, ranges: spans(formations), videoUri: "file:///v.mov", videoDuration: 30, formationId: "new" };
-  const clash = planAddedFormation({ ...base, videoTime: 5 + FORMATION_MIN_GAP - 0.01 });
-  assert.equal(clash.kind, "clash");
-  assert.equal(clash.kind === "clash" && clash.clash, formations[0]);
+  // 盲审第九轮 3.3、4.25：打开一个队形，视频就停在它的时刻，这时点「添加」以前只会被拒绝。
+  const parked = planAddedFormation({ ...base, videoTime: 5 + FORMATION_MIN_GAP - 0.01 });
+  assert.equal(parked.kind === "add" && parked.formation.videoTime, 9, "four seconds after the start of the one it is parked on");
   assert.equal(planAddedFormation({ ...base, videoTime: 5 + FORMATION_MIN_GAP }).kind, "add");
   const after = planAddedFormation({ ...base, videoTime: 31 });
   assert.equal(after.kind === "add" && after.formation.videoTime, 31, "the timeline may run past the 30-second video");
@@ -142,7 +144,7 @@ test("with a video, a moment inside another formation's time is already taken; a
   const base = { formations, ranges: spans(formations, holds), videoUri: "file:///v.mov", videoDuration: 48, formationId: "new" };
   const inside = planAddedFormation({ ...base, videoTime: 45.5 });
   assert.equal(inside.kind, "clash");
-  assert.deepEqual(inside.kind === "clash" && [inside.clash.formationId, inside.within], ["b", { start: 42.2, end: 47.9 }]);
+  assert.deepEqual(inside.kind === "clash" && "within" in inside && [inside.clash.formationId, inside.within], ["b", { start: 42.2, end: 47.9 }]);
   // 视频拖到最后（播放器停在 47.87）是另一回事：视频放完了，新队形接在队形 7 后面、排到视频之后（主人 2026-12-25）。队形 7 不动。
   const atEnd = planAddedFormation({ ...base, videoTime: 47.87 });
   assert.equal(atEnd.kind === "add" && atEnd.formation.videoTime, 49.9);
@@ -221,7 +223,50 @@ test("没有视频：新队形接在正开着的那个后面；后面放不下�
   assert.deepEqual(plan.formation.dancers, loose[0].dancers);
   // 再在 a 后面加一个就没地方了（只剩一秒）：排到最后，不把谁挤成一瞬间。
   assert.deepEqual(add(after, after[0]), ["append", 12]);
-  // 前后两个定过起止、中间只留了两秒走位：也没地方。
+  // 前后两个定过起止、中间只留了两秒走位：从前一个的结尾借一秒。
   const tight = [own("a", 0, 8), own("b", 10, 15)];
-  assert.deepEqual(add(tight, tight[0]), ["append", 17]);
+  assert.deepEqual(add(tight, tight[0]), ["insert", 8], "前一个定好的结尾提前一秒，让出走过来的时间（盲审第九轮 3.3）");
+  const borrowed = planAddedFormation({ formations: tight, ranges: spans(tight), videoTime: 0, copyFrom: tight[0], formationId: "new" });
+  assert.deepEqual(borrowed.kind === "add" && borrowed.shorten, { formationId: "a", start: 0, end: 7 });
+  // 前一个本来就只有两秒，再借就剩不到一半：还是排到最后。
+  const brief = [own("a", 0, 2), own("b", 3, 8)];
+  assert.deepEqual(add(brief, brief[0]), ["append", 10]);
+});
+
+// 盲审第九轮 3.3 / 3.4：在队形 3 点「添加」只得到「这个时刻已经有队形了」，要自己把视频拖进 0:19.1–0:20.9 那条约 14 像素宽的
+// 空档；加出来只站 0.6 秒，提示只说「已添加」。
+test("站在一个队形点「添加」：就加在它和下一个之间，放不下就从它的结尾借时间，并说清楚", () => {
+  const formations = [formation("队形 3 · 方阵", 16), formation("队形 4 · 一排", 23)];
+  const holds = [{ linkedFormationId: "队形 3 · 方阵", startTime: 13.8, endTime: 19.1 }, { linkedFormationId: "队形 4 · 一排", startTime: 20.9, endTime: 26.3 }];
+  const ranges = spans(formations, holds);
+  const base = { formations, ranges, videoUri: "file:///v.mov", videoDuration: 48, formationId: "new", copyFrom: formations[0] };
+  const told = (plan: ReturnType<typeof planAddedFormation>) => {
+    assert.equal(plan.kind, "add");
+    if (plan.kind !== "add") throw new Error("not added");
+    const after = withFormationAdded(formations, plan.formation, plan.shorten);
+    const effect = addedFormationEffect(ranges, after, holds, 48, "new");
+    return { spans: spans(after, holds).map((span) => [span.start, span.end]), text: timeEffectText(effect, (_name, position) => `队形 ${position}`) };
+  };
+  // 打开队形 3 时视频停在它的代表时刻；改完它的起止，视频停在那一头：都算「站在队形 3」。
+  for (const videoTime of [16, 13.8, 19.1]) {
+    const { spans: times, text } = told(planAddedFormation({ ...base, videoTime }));
+    assert.deepEqual(times, [[13.8, 17.9], [18.9, 19.9], [20.9, 26.3]], `停在 ${videoTime}`);
+    assert.equal(text, "，队形 1 跟着改到 0:17.9 结束。这里只够站 1 秒，想久一点就把旁边的队形让开些");
+  }
+  // 特意把视频拖到队形 3 站着的那段时间中间：这一刻是它的，照旧说清。
+  assert.equal(planAddedFormation({ ...base, videoTime: 17.5 }).kind, "clash");
+  // 特意拖进空档里：就放在那一刻；离前一个不到 1 秒，让前一个早一点结束，不然大家一下跳过来。
+  const inGap = told(planAddedFormation({ ...base, videoTime: 19.6 }));
+  assert.deepEqual(inGap.spans, [[13.8, 18.6], [19.6, 20.2], [20.9, 26.3]]);
+  assert.match(inGap.text, /队形 1 跟着改到 0:18.6 结束。这里只够站 0.6 秒/);
+  // 站在最后一个上：接在它后面，排到视频之后也行。
+  const last = planAddedFormation({ ...base, videoTime: 23, copyFrom: formations[1] });
+  assert.deepEqual(last.kind === "add" && [last.formation.videoTime, last.shorten], [28.3, undefined]);
+});
+
+test("前一个太短、借不出时间：不加，说清和哪一个挨得太近", () => {
+  const own = (id: string, start: number, end: number): Formation => ({ ...formation(id, start), startTime: start, endTime: end });
+  const formations = [own("a", 0, 2), own("b", 3, 8)];
+  const plan = planAddedFormation({ formations, ranges: spans(formations), videoUri: "file:///v.mov", videoDuration: 48, videoTime: 0, formationId: "new" });
+  assert.deepEqual(plan.kind === "clash" && "noRoom" in plan && [plan.clash.formationId, plan.noRoom.next.formationId], ["a", "b"]);
 });

@@ -1,7 +1,8 @@
 import { addedFormationName, FORMATION_MIN_GAP, planAddedFormation } from "../utils/addFormation";
 import { buildFormationTimeline } from "../cv/formationTimeline";
+import { addedFormationEffect, withFormationAdded } from "../cv/planFormationRange";
 import { planMomentSave, withFormationDancers, withMomentInserted, type SnapshotFailure } from "../cv/runCorrections";
-import { formatTime } from "../utils/formatTime";
+import { clockLabel, formatTime } from "../utils/formatTime";
 import { Feather } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -40,7 +41,8 @@ import { deriveGuidedProjectPhase, deriveGuidedProjectStep } from "../workflow/g
 import { queueEditorEntryNotice } from "./editorEntryNotice";
 import { areValidCalibrationCorners } from "../utils/stageCoords";
 import { tx, txList, txMark } from "../i18n/tx";
-import { displayFormationNameIn, displayProjectTitle } from "../text/displayNames";
+import { displayFormationName, displayFormationNameIn, displayProjectTitle } from "../text/displayNames";
+import { timeEffectText } from "../text/formationTimeText";
 
 /** 手动改过的队形之后对调时不会被自动重算（只标待确认），所以进编辑之前提醒一次。 */
 const SWAP_BEFORE_EDIT = txMark("如果后面一整段编号串了，建议先用「对调」或「补点名」改好再手动编辑。手动改过的队形之后不会被自动重算，编号一变会标成待确认。");
@@ -475,21 +477,25 @@ export default function GuidedProjectEditor() {
     setIsPreparingVideo(false);
     // 放在哪、叫什么由 planAddedFormation 定，和编辑器的「添加队形」是同一套：有视频加在视频此刻，
     // 带上时间上最近那个队形的舞者和站位；没有视频（手工项目）接在末尾。
+    const { formations } = choreo.choreography;
+    const holds = choreo.autoAnalysis?.segments;
+    const duration = choreo.videoInfo?.duration ?? choreo.videoMetadata?.duration;
+    const ranges = buildFormationTimeline(formations, holds, duration);
     const plan = planAddedFormation({
-      formations: choreo.choreography.formations,
-      ranges: buildFormationTimeline(choreo.choreography.formations, choreo.autoAnalysis?.segments,
-        choreo.videoInfo?.duration ?? choreo.videoMetadata?.duration),
+      formations,
+      ranges,
       videoUri: choreo.videoInfo?.uri,
       videoTime: editorState.current.currentTime,
-      videoDuration: choreo.videoInfo?.duration ?? choreo.videoMetadata?.duration,
+      videoDuration: duration,
       formationId: `form-${Date.now()}`,
     });
     if (plan.kind === "clash") {
       const clash = plan.clash;
-      const taken = displayFormationNameIn(clash, choreo.choreography.formations);
-      Alert.alert(tx("这个时刻已经有队形了"), plan.within
+      const taken = displayFormationNameIn(clash, formations);
+      Alert.alert(tx("这个时刻已经有队形了"), "within" in plan
         ? tx("{0} 从 {1} 站到 {2}，这一刻是它的。要改它请直接编辑；要另加一个，先把它的结束时间改早，或把视频拖到两个队形之间。", taken, formatTime(plan.within.start), formatTime(plan.within.end))
-        : tx("{0} 就在这个时刻。要改它请直接编辑；要另加一个，请先把视频拖到别的时刻。", taken), [
+        : tx("{0} 就在这个时刻，它和 {1} 中间放不下另一个（走过来、站住、走开至少要 3 秒）。要改它请直接编辑；要另加一个，先把后一个往后挪。",
+          taken, displayFormationNameIn(plan.noRoom.next, formations)), [
         { text: tx("知道了"), style: "cancel" },
         { text: tx("编辑这个队形"), onPress: () => openFormation(clash.formationId) },
       ]);
@@ -499,7 +505,13 @@ export default function GuidedProjectEditor() {
       Alert.alert(tx("这里加不了队形"), tx("视频当前的时刻不在视频范围内，请先把视频拖到要加队形的位置。"));
       return;
     }
-    choreoDispatch({ type: plan.placement === "insert" ? "INSERT_FORMATION" : "ADD_FORMATION", payload: plan.formation });
+    if (plan.placement === "insert") choreoDispatch({ type: "INSERT_FORMATION", payload: plan.formation, shorten: plan.shorten });
+    else choreoDispatch({ type: "ADD_FORMATION", payload: plan.formation });
+    // 前一个队形定好的结束时间提前了，当场说清是哪一个、提前到几秒。
+    if (plan.shorten) {
+      Alert.alert(tx("已添加队形"), tx("已在 {0} 添加队形{1}", clockLabel(plan.formation.videoTime),
+        timeEffectText(addedFormationEffect(ranges, withFormationAdded(formations, plan.formation, plan.shorten), holds, duration, plan.formation.formationId), displayFormationName)));
+    }
     openFormation(plan.formation.formationId);
   };
 

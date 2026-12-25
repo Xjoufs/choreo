@@ -56,6 +56,8 @@ export const MAX_MOVE_SECONDS = 3;
 export const MIN_HOLD_SECONDS = 1;
 /** 手工队形之间没有分段信息：相邻两个队形的间隔里拿这一部分走位（不超过 MAX_MOVE_SECONDS），其余时间站定。 */
 export const MANUAL_MOVE_FRACTION = 0.5;
+/** 人把两个队形改得首尾相接时，至少留这么多秒给大家走过去（见 buildFormationTimeline）。 */
+const MIN_WALK_SECONDS = 1;
 /** 位移小于这个距离（舞台 0–100 坐标，大约一个圆点的半径）的人不画位移路径。 */
 export const MOVE_EPSILON = 4;
 
@@ -79,6 +81,8 @@ export interface TimelineBlock {
   /** 人把开始 / 结束改到了识别出来的站定段之外或之内（差得看得出来）：量出来的走位要跟着改（见 shownWindow）。 */
   startMoved?: boolean;
   endMoved?: boolean;
+  /** 为了留出走位的时间，结束提前了；这里是原来的结束（人填的，或识别出来的）。 */
+  endBeforeWalk?: number;
   /** true：它和前一个队形之间有一个队形被人删掉了，从前一个直接走过来（见 moveStartTime、transitionPaths）。 */
   afterDeleted?: boolean;
   /** 这个队形的代表画面时刻。 */
@@ -127,11 +131,13 @@ type FormationRangeProblem =
  * - 识别出来的队形只能在前后两个队形之间改：它在视频里就是第几个，走位也是照着前后两个量的。
  * - 手工队形（byHand）只要那一段空着就行，可以越过别的队形，先后跟着时间走
  *   （盲审第八轮 4.1、2.1：填了一段空着的时间，却被「前一个队形站到那时」拦下来，想把两段对调只能删了重摆）。
+ * 两段可以首尾相接（「一个八拍一个队形」就是这么填的）：走过去的 1 秒由时间线从前一个的结尾让出来（endBeforeWalk），
+ * 界限仍按让之前的算。
  * 能改返回 null；不能改返回原因和界限（界面拿去写成一句话）。timeline 是改之前的 buildFormationTimeline 结果。
  * 视频多长不管：队形可以排到视频结束之后，视频放完以后只播队形（主人 2026-12-25，盲审第六轮 2.1）。
  */
 export function formationRangeProblem(
-  timeline: ReadonlyArray<Pick<TimelineBlock, "formationId" | "start" | "end" | "estimated" | "byHand">>,
+  timeline: ReadonlyArray<Pick<TimelineBlock, "formationId" | "start" | "end" | "estimated" | "byHand" | "endBeforeWalk">>,
   formationId: string,
   start: number,
   end: number,
@@ -142,10 +148,10 @@ export function formationRangeProblem(
   if (Math.abs(start - timeline[index].start) < 1e-6 && Math.abs(end - timeline[index].end) < 1e-6) return null;
   if (end - start < MIN_RANGE_SECONDS - 1e-9) return { kind: "too-short" };
   // 别的队形至少要留住的那一段：结束时间只是推算的（手工队形）会跟着让，只要不早过它自己的开始。
-  const kept = (block: typeof timeline[number]) => block.estimated ? block.start + MIN_RANGE_SECONDS : block.end;
+  const kept = (block: typeof timeline[number]) => block.estimated ? block.start + MIN_RANGE_SECONDS : block.endBeforeWalk ?? block.end;
   const beforePrevious = (block: typeof timeline[number]): FormationRangeProblem => block.estimated
     ? { kind: "before-previous", limit: kept(block), previousStart: block.start }
-    : { kind: "before-previous", limit: block.end };
+    : { kind: "before-previous", limit: kept(block) };
   if (!timeline[index].byHand) {
     const previous = timeline[index - 1];
     const next = timeline[index + 1];
@@ -165,6 +171,9 @@ export function formationRangeProblem(
  * duration：视频长度（知道的时候给）。最后一个队形是在视频里面开始的，推算出来的结束时间就不超过视频末尾：视频拖到最后
  * 加的队形，原来写成 0:47.87–0:48.87，比 0:48 的视频还长（盲审第六轮 2.7）。排在视频结束之后的队形不受这个限制
  *（主人 2026-12-25：视频放完后还能接着加队形）。
+ * 人把两个队形改得首尾相接（或只差零点几秒）时，前一个提前结束，留 MIN_WALK_SECONDS 给大家走过去；前一个太短就让出一半。
+ * 以前照填的算，换位的时间是 0，所有人一下跳过去，路线和目标圈也没了（盲审第九轮 3.2）。站位没变、不用走的不让；
+ * 识别出来的两段本来就挨得近的也不动，那是视频里真的走得快。
  * removed：人删掉的队形原来占的时段（run.identity.removedSpans）；前后两个队形之间夹着这样一段的，后一个标 afterDeleted。
  */
 export function buildFormationTimeline(
@@ -230,11 +239,28 @@ export function buildFormationTimeline(
       previous.end = Math.min(previous.end, middle);
       current.start = Math.max(current.start, middle);
     }
+    // 这个间隔是人定的：前一个的结束或后一个的开始亲手改过。
+    const byHand = (block: TimelineBlock, moved: boolean | undefined) => block.ownRange === true && (block.byHand === true || moved === true);
+    const leave = current.start - Math.min(MIN_WALK_SECONDS, (current.start - previous.start) / 2);
+    if (!previous.estimated && previous.end > leave + 1e-6 && (byHand(previous, previous.endMoved) || byHand(current, current.startMoved)) &&
+      someoneWalks(previous.dancers, current.dancers)) {
+      previous.endBeforeWalk = previous.end;
+      previous.end = onTenth(leave, previous.start);
+      if (!previous.byHand) previous.endMoved = true;
+    }
     if (removed?.some((span) => Math.min(span.end, current.start) - Math.max(span.start, previous.end) > SAME_TIME_SECONDS)) {
       current.afterDeleted = true;
     }
   }
   return blocks.map(({ detached: _detached, ...block }, index) => ({ ...block, index: index + 1 }));
+}
+
+/** 从 from 换到 to，有没有人要走动。 */
+function someoneWalks(from: FormationDancer[], to: FormationDancer[]): boolean {
+  return from.some((dancer) => {
+    const target = to.find((item) => item.id === dancer.id);
+    return target !== undefined && Math.hypot(target.x - dancer.x, target.y - dancer.y) >= MOVE_EPSILON;
+  });
 }
 
 /**

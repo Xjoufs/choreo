@@ -19,7 +19,8 @@ import { withShapeOfDancers } from "../cv/formationShape";
 import { confirmedFormation, formationWithSwap, reviewReasonsAmong, runRenumberedFrom, swapKeepingEdits, swappedBackHere, withoutFormation } from "../cv/runCorrections";
 import { FORMATION_MIN_GAP, nameAfterRetiming } from "../utils/addFormation";
 import { withoutSettledDepthDoubts } from "../utils/depthUncertainty";
-import { buildFormationTimeline, formationRangeProblem, ownRangeOf } from "../cv/formationTimeline";
+import { ownRangeOf } from "../cv/formationTimeline";
+import { planFormationRange, withFormationAdded } from "../cv/planFormationRange";
 
 export interface AnalysisTicket {
   sourceRevision: number;
@@ -129,7 +130,8 @@ type ChoreographyAction =
   | { type: "APPLY_EDIT_PATCH"; payload: EditablePatch }
   | { type: "ADD_FORMATION"; payload: Formation }
   /** 按时间插入一个队形；离已有队形不到 FORMATION_MIN_GAP 秒时不插入。 */
-  | { type: "INSERT_FORMATION"; payload: Formation }
+  /** shorten：前面那个队形同时改成从 start 到 end，给新来的让出时间（planAddedFormation 定的）。 */
+  | { type: "INSERT_FORMATION"; payload: Formation; shorten?: { formationId: string; start: number; end: number } }
   | { type: "RENAME_FORMATION"; payload: { formationId: string; name: string } }
   | { type: "UPDATE_FORMATION_DANCERS"; payload: { formationId: string; dancers: FormationDancer[] } }
   /**
@@ -368,11 +370,9 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
       if (!Number.isFinite(videoTime) || videoTime < 0 ||
         existing.some((formation) => formation.formationId === formationId ||
           Math.abs(formation.videoTime - videoTime) < FORMATION_MIN_GAP)) return state;
+      // 前一个队形让出一点时间，和加队形是同一步：撤销一次，两件一起回去。
       return withFormationEditHistory(state, {
-        choreography: {
-          ...state.choreography,
-          formations: [...existing, action.payload].sort((a, b) => a.videoTime - b.videoTime),
-        },
+        choreography: { ...state.choreography, formations: withFormationAdded(existing, action.payload, action.shorten) },
       });
     }
     case "RENAME_FORMATION": {
@@ -406,26 +406,13 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
       return withRetimedFormation(state, formations, formationId);
     }
     case "SET_FORMATION_RANGE": {
-      const { formationId, startTime, endTime } = action.payload;
-      const duration = state.videoInfo?.duration ?? state.videoMetadata?.duration;
-      const timeline = buildFormationTimeline(state.choreography.formations, state.autoAnalysis?.segments, duration);
-      const block = timeline.find((item) => item.formationId === formationId);
-      if (!block || formationRangeProblem(timeline, formationId, startTime, endTime)) return state;
-      if (Math.abs(block.start - startTime) < 1e-9 && Math.abs(block.end - endTime) < 1e-9) return state;
-      const index = timeline.indexOf(block);
-      // 手工队形可以挪到别的队形前面或后面去（formationRangeProblem 已经查过那一段空着）。
-      const reordered = timeline.some((other, i) => i < index ? other.start > startTime : i > index && other.start < startTime);
-      let moved = false;
-      const formations = state.choreography.formations.map((formation) => {
-        if (formation.formationId !== formationId) return formation;
-        // 代表时刻留在这一段里：原来就在里面的不动，被甩到外面的贴到最近的一头；换了先后的从新的开始算起。
-        const videoTime = reordered ? startTime : Math.min(endTime, Math.max(startTime, formation.videoTime));
-        moved = videoTime !== formation.videoTime;
-        return { ...formation, name: nameAfterRetiming(formation.name, startTime), startTime, endTime, videoTime, isManuallyEdited: true };
-      });
-      if (reordered) return withReorderedFormation(state, formations, formationId);
-      return moved ? withRetimedFormation(state, formations, formationId)
-        : withFormationEditHistory(state, { choreography: { ...state.choreography, formations } });
+      const plan = planFormationRange(state.choreography.formations, state.autoAnalysis?.segments,
+        state.videoInfo?.duration ?? state.videoMetadata?.duration, action.payload);
+      if (!plan) return state;
+      const { formationId } = action.payload;
+      if (plan.reordered) return withReorderedFormation(state, plan.formations, formationId);
+      return plan.momentMoved ? withRetimedFormation(state, plan.formations, formationId)
+        : withFormationEditHistory(state, { choreography: { ...state.choreography, formations: plan.formations } });
     }
     case "UPDATE_FORMATION_DANCERS": {
       const { formationId, dancers } = action.payload;
