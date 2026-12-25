@@ -98,24 +98,22 @@ type FormationRangeProblem =
   /** 伸进了前一个队形：最早只能从 limit 开始。 */
   | { kind: "before-previous"; limit: number }
   /** 伸进了后一个队形：最晚只能到 limit。 */
-  | { kind: "after-next"; limit: number }
-  /** 超出了视频长度。 */
-  | { kind: "past-video"; limit: number };
+  | { kind: "after-next"; limit: number };
 
 /**
  * 这个队形能不能改成从 start 到 end：相邻队形的起止时间不动，所以不能伸进前后两个队形里（两个队形之间留出来的时间是换位）。
  * 能改返回 null；不能改返回原因和界限（界面拿去写成一句话）。timeline 是改之前的 buildFormationTimeline 结果。
+ * 视频多长不管：队形可以排到视频结束之后，视频放完以后只播队形（主人 2026-12-25，盲审第六轮 2.1）。
  */
 export function formationRangeProblem(
   timeline: ReadonlyArray<Pick<TimelineBlock, "formationId" | "start" | "end" | "estimated">>,
   formationId: string,
   start: number,
   end: number,
-  duration?: number | null,
 ): FormationRangeProblem | null {
   const index = timeline.findIndex((block) => block.formationId === formationId);
   if (index < 0 || !Number.isFinite(start) || !Number.isFinite(end) || start < 0) return { kind: "invalid" };
-  // 原样确认不算改：页面自己给出的起止不该被拦下来（盲审第六轮 2.7：时间框不改直接点「确定」，报「超出了视频长度」）。
+  // 原样确认不算改：页面自己给出的起止不该被拦下来（盲审第六轮 2.7：时间框不改直接点「确定」也报错）。
   if (Math.abs(start - timeline[index].start) < 1e-6 && Math.abs(end - timeline[index].end) < 1e-6) return null;
   if (end - start < MIN_RANGE_SECONDS - 1e-9) return { kind: "too-short" };
   const previous = timeline[index - 1];
@@ -124,13 +122,13 @@ export function formationRangeProblem(
   const earliest = previous ? (previous.estimated ? previous.start + MIN_RANGE_SECONDS : previous.end) : 0;
   if (previous && start < earliest - 1e-6) return { kind: "before-previous", limit: earliest };
   if (next && end > next.start + 1e-6) return { kind: "after-next", limit: next.start };
-  if (duration != null && duration > 0 && end > duration + 1e-6) return { kind: "past-video", limit: duration };
   return null;
 }
 
 /**
- * duration：视频长度（知道的时候给）。最后一个队形推算出来的结束时间不超过它：视频拖到最后加的队形，
- * 原来写成 0:47.87–0:48.87，比 0:48 的视频还长（盲审第六轮 2.7）。
+ * duration：视频长度（知道的时候给）。最后一个队形是在视频里面开始的，推算出来的结束时间就不超过视频末尾：视频拖到最后
+ * 加的队形，原来写成 0:47.87–0:48.87，比 0:48 的视频还长（盲审第六轮 2.7）。排在视频结束之后的队形不受这个限制
+ *（主人 2026-12-25：视频放完后还能接着加队形）。
  */
 export function buildFormationTimeline(
   formations: Formation[],
@@ -169,8 +167,9 @@ export function buildFormationTimeline(
     if (!block.estimated) return;
     const next = blocks[i + 1];
     if (!next) {
-      // 后面没有队形了：站最短的一段；知道视频多长时不超过视频末尾（离末尾太近时也至少留出能成一段的长度）。
-      const limit = duration != null && duration > 0 ? Math.max(duration, block.start + MIN_RANGE_SECONDS) : Number.POSITIVE_INFINITY;
+      // 后面没有队形了：站最短的一段；在视频里面开始的不超过视频末尾（离末尾太近时也至少留出能成一段的长度）。
+      const limit = duration != null && duration > 0 && block.start < duration - 1e-6
+        ? Math.max(duration, block.start + MIN_RANGE_SECONDS) : Number.POSITIVE_INFINITY;
       block.end = Math.min(block.start + MIN_HOLD_SECONDS, limit);
       return;
     }

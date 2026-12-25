@@ -333,10 +333,9 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
       });
     case "INSERT_FORMATION": {
       const { videoTime, formationId } = action.payload;
-      const duration = state.videoInfo?.duration ?? state.videoMetadata?.duration;
       const existing = state.choreography.formations;
+      // 不拿视频长度拦：队形可以排到视频结束之后（主人 2026-12-25）。
       if (!Number.isFinite(videoTime) || videoTime < 0 ||
-        (duration != null && duration > 0 && videoTime > duration) ||
         existing.some((formation) => formation.formationId === formationId ||
           Math.abs(formation.videoTime - videoTime) < FORMATION_MIN_GAP)) return state;
       return withFormationEditHistory(state, {
@@ -362,12 +361,10 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
       const { formationId, videoTime } = action.payload;
       const ordered = [...state.choreography.formations].sort((a, b) => a.videoTime - b.videoTime);
       const index = ordered.findIndex((formation) => formation.formationId === formationId);
-      const duration = state.videoInfo?.duration ?? state.videoMetadata?.duration;
       if (index < 0 || !Number.isFinite(videoTime) || videoTime < 0 ||
         ordered[index].videoTime === videoTime ||
         (index > 0 && videoTime <= ordered[index - 1].videoTime) ||
-        (index < ordered.length - 1 && videoTime >= ordered[index + 1].videoTime) ||
-        (duration != null && duration > 0 && videoTime > duration)) return state;
+        (index < ordered.length - 1 && videoTime >= ordered[index + 1].videoTime)) return state;
       // 代表时刻挪出了亲手定的起止时间：那一段不再算数，回到按识别 / 推算的起止（起止时间总包含代表时刻）。
       const formations = ordered.map((formation) => {
         if (formation.formationId !== formationId) return formation;
@@ -383,7 +380,7 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
       const duration = state.videoInfo?.duration ?? state.videoMetadata?.duration;
       const timeline = buildFormationTimeline(state.choreography.formations, state.autoAnalysis?.segments, duration);
       const block = timeline.find((item) => item.formationId === formationId);
-      if (!block || formationRangeProblem(timeline, formationId, startTime, endTime, duration)) return state;
+      if (!block || formationRangeProblem(timeline, formationId, startTime, endTime)) return state;
       if (Math.abs(block.start - startTime) < 1e-9 && Math.abs(block.end - endTime) < 1e-9) return state;
       let moved = false;
       const formations = state.choreography.formations.map((formation) => {
