@@ -36,11 +36,21 @@ export type FormationShape =
   | "row" | "column" | "diagonal" | "triangle" | "v" | "inverted-v" | "rows"
   | "grid" | "diamond" | "arc" | "circle" | "free";
 
-/** 一个队形：时间点上的舞者站位快照 */
+/**
+ * 一个队形：一段时间里的站位（2026-12-25 主人定：「一个队形应该是多少秒到多少秒，这不是摆 pose，是在队形里跳舞」）。
+ * 从几秒到几秒一律取 buildFormationTimeline（src/cv/formationTimeline.ts）算出来的 start / end，不要拿 videoTime 当「这个队形的时间」。
+ */
 export interface Formation {
   formationId: string;
   name: string;              // 如 "开场队形"、"副歌 V 字"
-  videoTime: number;         // 视频时间点（秒）
+  /** 代表画面时刻（秒）：检查时对着看的那一帧，总在这个队形的起止时间之内。 */
+  videoTime: number;
+  /**
+   * 人亲手定的起止时间（秒），两个一起给才算数（SET_FORMATION_RANGE 写）。
+   * 没有时按识别出来的站定段算；手工队形没有站定段，按相邻队形的时间推算。旧项目没有这两个字段，原样打开。
+   */
+  startTime?: number;
+  endTime?: number;
   dancers: FormationDancer[];
   isAIGenerated: boolean;    // AI 是否生成
   isManuallyEdited: boolean; // 是否被手动修正过
