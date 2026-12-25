@@ -398,7 +398,7 @@ export default function FormationEditorScreen() {
       setTimeError("");
       // 加在哪、别的队形的时间跟着变了、这里只够站一小会儿，都当场说。
       const effect = addedFormationEffect(timeline, withFormationAdded(formations, plan.formation, plan.shorten), choreo.autoAnalysis?.segments, videoDuration, plan.formation.formationId);
-      showNotice(addedFormationText(plan, effect, formationShortName, displayFormationName(currentFormation.name, currentIndex + 1)));
+      showNotice(addedFormationText(plan, effect, formationShortName, formationShortName(currentFormation.name, currentIndex + 1)));
     } else dispatch({ type: "ADD_FORMATION", payload: plan.formation });
     navigateToFormation(plan.formation, plan.placement === "insert");
   };
@@ -693,8 +693,8 @@ export default function FormationEditorScreen() {
   const errorNode = (place: NoticePlace) => timeError ? <Text accessibilityRole="alert" style={place === "side" ? styles.timeError : [styles.timeError, styles.timeErrorFloating, styles.timeErrorInHeader]}>{timeError}</Text> : null;
   const noticeNode = (place: NoticePlace) => notice && !noticeStale ? <FadeInView key={notice.id} offset={-6} style={[styles.notice, place === "row" && styles.noticeOnRow, place === "header" && styles.noticeInHeader]}>
     {notice.refused ? <Feather name="info" size={14} color={STUDIO_COLORS.accent} /> : <Feather name="check-circle" size={14} color={STUDIO_COLORS.success} />}
-    {/* 标题栏里窄（两个按钮中间），多给一行：最长的那几句（翻转后两人叠在一起）也能写全。 */}
-    <Text accessibilityLiveRegion="polite" numberOfLines={place === "header" ? 3 : 2} style={[styles.noticeText, place === "header" && styles.noticeTextInHeader]}>{notice.text}</Text>
+    {/* 最长的那几句（翻转后两人叠在一起、加在别的队形后面又挪了它的结束）在小手机上和 iPad 左栏里要三行：舞台上方那一行里上下留白收窄，三行也只比那一行高一点，不挡舞台里的字。 */}
+    <Text accessibilityLiveRegion="polite" numberOfLines={3} style={[styles.noticeText, place === "row" && styles.noticeTextOnRow, place === "header" && styles.noticeTextInHeader]}>{notice.text}</Text>
     {noticeUndoable && <Pressable accessibilityRole="button" accessibilityLabel={tx("撤销这次修改")} onPress={() => restoreHistory("undo")} style={({ pressed }) => [styles.noticeUndo, pressed && styles.pressed]}><Text style={styles.applyText}>{tx("撤销")}</Text></Pressable>}
   </FadeInView> : null;
   const sideWidth = Math.round(Math.min(SIDE_PANEL_MAX, Math.max(SIDE_PANEL_MIN, layout.width * SIDE_PANEL_SHARE)));
@@ -866,6 +866,7 @@ const styles = StyleSheet.create({
   // 宽窗口（平板竖着）上标题栏有七八百点宽：提示条不跟着拉满，否则那句话在最左、「撤销」在最右，离得太远。
   noticeInHeader: { marginHorizontal: 0, marginTop: 0, width: "100%", maxWidth: 440, alignSelf: "center" },
   noticeTextInHeader: { paddingVertical: 2 },
+  noticeTextOnRow: { paddingVertical: 1 },
   // 盖在舞台上方那一行上时由那一层上下居中，自己不再留上边距（留着会往下压到舞台框上沿 4 点）。
   noticeOnRow: { marginTop: 0 },
   noticeUndo: { minWidth: 52, minHeight: 44, alignItems: "center", justifyContent: "center" },
