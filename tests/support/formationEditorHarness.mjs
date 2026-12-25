@@ -16,7 +16,7 @@ const sourceRoot = process.env.FORMATION_EDITOR_SOURCE_ROOT || path.resolve(proc
 
 // Run the production component, hook and reducer. Only React scheduling and
 // native/DOM host surfaces are substituted; no gesture or history logic is mocked.
-export function harness({ platform = "ios", workspace = false, screen = false, before = null, liveEditor = false, extendedRouter = false, lazyRoute = false, onUndo, onRedo, hapticError = null, dancers = [{ id: 1, name: "1", x: 50, y: 50 }], rawDancers, onNotice, undoEnabled, stageNotices, windowSize = { width: 390, height: 844 }, project = {} } = {}) {
+export function harness({ platform = "ios", workspace = false, screen = false, before = null, liveEditor = false, extendedRouter = false, lazyRoute = false, entry = null, onUndo, onRedo, hapticError = null, dancers = [{ id: 1, name: "1", x: 50, y: 50 }], rawDancers, onNotice, undoEnabled, stageNotices, windowSize = { width: 390, height: 844 }, project = {} } = {}) {
   let cursor = 0;
   const slots = [];
   let effects = [];
@@ -95,7 +95,7 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
     },
     "@expo/vector-icons": { Feather: "Feather", MaterialCommunityIcons: "MaterialCommunityIcons" },
     "expo-haptics": { async selectionAsync() { haptics.push("selection"); if (hapticError) throw hapticError; }, async impactAsync() { haptics.push("impact"); }, ImpactFeedbackStyle: { Light: "light" } },
-    "expo-router": { useLocalSearchParams: () => ({ formationId: routeId }), router: { ...(extendedRouter ? { dismissTo(value) { routes.push({ dismissTo: value }); }, back() { routes.push({ back: true }); }, canGoBack: () => true } : {}), replace(value) { routes.push(value); if (value.params) routeId = value.params.formationId; },
+    "expo-router": { useLocalSearchParams: () => ({ formationId: routeId, ...(entry ? { entry } : {}) }), router: { ...(extendedRouter ? { dismissTo(value) { routes.push({ dismissTo: value }); }, back() { routes.push({ back: true }); }, canGoBack: () => true } : {}), replace(value) { routes.push(value); if (value.params) routeId = value.params.formationId; },
       // 换队形是原地换（只改这一页的参数）。记成和以前一样的样子，断言不用分两种写。
       // lazyRoute：页面参数晚一拍才到（真机上路由和作品数据不一定同一帧更新），由测试调 flushRoute() 送达。
       setParams(params) { routes.push({ pathname: "/formation/[formationId]", params }); if (!params.formationId) return; if (lazyRoute) lateRouteId = params.formationId; else routeId = params.formationId; } } },

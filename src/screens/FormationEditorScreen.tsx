@@ -15,6 +15,7 @@ import { hasWatchableVideo, planAddedFormation } from "../utils/addFormation";
 import { clockLabel, formatTimeRange, roundToHundredths as round2, snapToTenth } from "../utils/formatTime";
 import { buildFormationTimeline, formationRangeProblem } from "../cv/formationTimeline";
 import { formationHistoryStep } from "../state/formationEditHistory";
+import { leaveWizardToLibrary } from "../state/pendingFormationOpen";
 import { useChoreography } from "../state/useChoreography";
 import { useEditorDispatch, useEditorStateRef } from "../state/useEditor";
 import type { Formation } from "../types/formation";
@@ -73,7 +74,7 @@ function parseClock(text: string): number | null {
 }
 
 export default function FormationEditorScreen() {
-  const params = useLocalSearchParams<{ formationId?: string | string[] }>();
+  const params = useLocalSearchParams<{ formationId?: string | string[]; entry?: string }>();
   const formationId = Array.isArray(params.formationId) ? params.formationId[0] : params.formationId;
   const { state: choreo, dispatch } = useChoreography();
   const editorDispatch = useEditorDispatch();
@@ -248,12 +249,19 @@ export default function FormationEditorScreen() {
     // 复核页就在栈里：退回到它，而不是再叠一份。
     router.dismissTo("/editor");
   };
-  // 返回：回到来的那一页（从编排谱来就回编排谱，从检查编号来就回检查编号）。切换队形用的是 replace，栈里只有这一层。
+  // 返回：回到来的那一页（从编排谱来就回编排谱，从检查编号来就回检查编号）。切换队形只改这一页的参数，栈里只有这一层。
+  const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (leaveTimer.current) clearTimeout(leaveTimer.current); }, []);
   const goBack = () => {
     settleTimeFields();
     editorDispatch({ type: "SET_PLAYING", payload: false });
-    if (router.canGoBack?.()) router.back();
-    else router.dismissTo("/editor");
+    const back = () => { if (router.canGoBack?.()) router.back(); else router.dismissTo("/editor"); };
+    if (params.entry !== "auto") { back(); return; }
+    // 首页点「手工创建 / 示例」直接进来的：下面压着的作品页用户没见过，返回回作品库（主人 2026-12-25 定；盲审第六轮 4.26 B）。
+    // 存盘和收尾交给下面的向导页，和自动打开的编排谱一样。等一拍再走：上面刚落定的时间要先进到向导页手里，
+    // 它存的才是最新的这一份（它读的是自己上一次渲染时的作品）。等的这一拍里再点一次不重复走。
+    if (leaveTimer.current) return;
+    leaveTimer.current = setTimeout(() => { leaveTimer.current = null; if (!leaveWizardToLibrary()) back(); }, 0);
   };
   const openFormationRoute = (targetId: string) => {
     if (targetId === formationId) return;

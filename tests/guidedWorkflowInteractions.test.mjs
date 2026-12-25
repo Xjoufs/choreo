@@ -138,7 +138,8 @@ test("a work created from the home page opens its formation once the guided page
   const screen = h.load("src/screens/GuidedProjectEditor.tsx").default;
   h.render(screen);
   h.render(screen);
-  assert.deepEqual(h.routes, [{ pathname: "/formation/[formationId]", params: { formationId: "manual-1" } }]);
+  // entry=auto：这样进的编辑页，返回回作品库（主人 2026-12-25 定：返回回到来的那一页；这一页用户没见过）。
+  assert.deepEqual(h.routes, [{ pathname: "/formation/[formationId]", params: { formationId: "manual-1", entry: "auto" } }]);
   assert.equal(h.state.selectedFormationId, "manual-1");
 });
 

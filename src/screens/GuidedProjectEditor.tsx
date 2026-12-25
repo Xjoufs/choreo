@@ -252,10 +252,14 @@ export default function GuidedProjectEditor() {
     choreoDispatch({ type: "RENAME_PROJECT", payload: draft });
   };
 
-  const openFormation = (formationId: string) => {
+  /**
+   * direct：首页点「手工创建 / 示例」直接进编辑页，这一页只是路过、用户没见过。那时编辑页的返回键回作品库
+   *（主人 2026-12-25 定：返回回到来的那一页；盲审第六轮 4.26 B），和自动打开的编排谱一样带 entry=auto。
+   */
+  const openFormation = (formationId: string, direct = false) => {
     editorDispatch({ type: "SET_PLAYING", payload: false });
     choreoDispatch({ type: "SET_SELECTED_FORMATION_ID", payload: formationId });
-    router.push({ pathname: "/formation/[formationId]", params: { formationId } });
+    router.push({ pathname: "/formation/[formationId]", params: direct ? { formationId, entry: "auto" } : { formationId } });
   };
 
   const openScore = useCallback((tab: ScoreTab = "overview") => {
@@ -347,7 +351,7 @@ export default function GuidedProjectEditor() {
     const origin = takeReviewOrigin();
     if (origin) setCameFromScore(origin);
     const formationId = takePendingFormationOpen();
-    if (formationId) { takePendingWizardAction(); entryActions.current.openFormation(formationId); showOnceCovered(); return; }
+    if (formationId) { takePendingWizardAction(); entryActions.current.openFormation(formationId, true); showOnceCovered(); return; }
     const action = takePendingWizardAction();
     // 有还没换上的新识别结果：停在检查页，那里分得清「现在的 / 新识别的」（审查 41-1a 建议 1）。
     if (action === "open-score" && canOpenScore(latestChoreo.current)) { openScore(); showOnceCovered(); return; }

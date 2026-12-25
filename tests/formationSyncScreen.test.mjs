@@ -788,6 +788,11 @@ test("score: the menu leads to editing, checking numbers and recognising again",
   const manualMenu = find(manual.render(), (node) => node.props?.testID === "score-menu");
   assert.equal(button(manualMenu, "检查编号"), null, "nothing to check in a hand-made piece");
   assert.ok(button(manualMenu, "改队形"));
+  // 2026-12-25：首页直接进的编辑页返回回作品库以后，手工作品再打开先到这一页，原来放「导入视频」的作品页平常走不到了。
+  // 入口放进这里的「更多」，走的路和「重新识别」一样：到下面那一页的视频页。带视频的作品没有这一项（它有「重新识别」）。
+  button(manualMenu, "导入视频").props.onPress();
+  assert.equal(manual.routes.at(-1), "back");
+  assert.equal(manual.load("src/state/pendingFormationOpen.ts").takePendingWizardAction(), "prepare-video");
   // 视频丢了、但识别过的作品还留着这一项（那一页能看能改队形）。
   const lost = harness(project({ autoAnalysis: { segments: [] } }));
   button(lost.render(), "更多").props.onPress();

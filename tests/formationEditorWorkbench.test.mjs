@@ -522,6 +522,38 @@ test("删除队形的撤销横幅只对这一次删除有效：之后又改了�
   assert.equal(byLabel(h, "撤销这次修改"), undefined, "后来的改动不归这条横幅管");
 });
 
+// 主人 2026-12-25 定：返回回到来的那一页（盲审第六轮 4.26 B）。首页点「手工创建 / 示例」直接进的是这一页，
+// 下面压着的作品页用户没见过；以前返回落在那一页上（「队形已经准备好」）。现在这样进来的（entry=auto）返回回作品库，
+// 存盘和收尾交给下面的向导页。从编排谱、检查编号页点进来的照旧回那一页。
+test("首页直接进来的编辑页，返回回作品库；别处点进来的照旧回上一页", () => {
+  const direct = harness({ screen: true, entry: "auto" });
+  let left = 0;
+  const release = direct.load("src/state/pendingFormationOpen.ts").setWizardLeaveHandler(() => { left += 1; });
+  // 时间写到一半就点返回：先落定，再走；向导页要等这一下进到它手里才存，所以晚一拍走。
+  direct.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 20) }); direct.render();
+  typeTime(direct, END, "0:09");
+  // 浏览器里的顺序：手指按到「返回」上，输入框先失焦。
+  byLabel(direct, END).props.onBlur();
+  press(direct, "返回"); press(direct, "返回");
+  assert.equal(spanOf(direct, "f1")[1], 9, "没点确定的时间也算数");
+  assert.equal(left, 0, "还没走：等刚落定的时间先到向导页手里");
+  direct.flushLongPress();
+  assert.equal(left, 1, "连点两下只走一次");
+  assert.equal(direct.routes.some(route => route.back || route.dismissTo), false, "这一页自己不跳转");
+  // 下面没有向导页（网页版刷新后直接落在这一页）：照旧退一步。
+  release();
+  press(direct, "返回"); direct.flushLongPress();
+  assert.deepEqual(direct.routes.at(-1), { back: true });
+
+  const fromScore = harness({ screen: true });
+  let other = 0;
+  const releaseOther = fromScore.load("src/state/pendingFormationOpen.ts").setWizardLeaveHandler(() => { other += 1; });
+  press(fromScore, "返回"); fromScore.flushLongPress();
+  assert.equal(other, 0);
+  assert.deepEqual(fromScore.routes.at(-1), { back: true }, "从别的页点进来的：回那一页");
+  releaseOther();
+});
+
 // 盲审第六轮复查：视频停在 0:47.87 时点「添加」，提示写「已在 0:47.87 添加队形」，时间框里也是两位小数；
 // 识别出来的队形都是十分之一秒一格。取视频此刻来用的地方（「添加」「此刻」）取到十分之一秒，用户自己打的时间照打的存。
 test("取视频此刻来用时取到十分之一秒：「添加」的新队形和它的那句提示不出两位小数", () => {
