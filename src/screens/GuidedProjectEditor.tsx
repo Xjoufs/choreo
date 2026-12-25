@@ -1,4 +1,4 @@
-import { addedFormationName, FORMATION_MIN_GAP, hasWatchableVideo, planAddedFormation } from "../utils/addFormation";
+import { addedFormationName, FORMATION_MIN_GAP, hasWatchableVideo, nearestInTime, planAddedFormation } from "../utils/addFormation";
 import { buildFormationTimeline } from "../cv/formationTimeline";
 import { addedFormationEffect, withFormationAdded } from "../cv/planFormationRange";
 import { planMomentSave, withFormationDancers, withMomentInserted, type SnapshotFailure } from "../cv/runCorrections";
@@ -47,7 +47,7 @@ import { hasRecognisedFormation } from "../utils/projectKind";
 import { areValidCalibrationCorners } from "../utils/stageCoords";
 import { tx, txList, txMark } from "../i18n/tx";
 import { displayFormationNameIn, formationShortName } from "../text/displayNames";
-import { timeEffectText } from "../text/formationTimeText";
+import { addedFormationText } from "../text/formationTimeText";
 
 /** 手动改过的队形之后对调时不会被自动重算（只标待确认），所以进编辑之前提醒一次。 */
 const SWAP_BEFORE_EDIT = txMark("如果后面一整段编号串了，建议先用「对调」或「补点名」改好再手动编辑。手动改过的队形之后不会被自动重算，编号一变会标成待确认。");
@@ -657,24 +657,22 @@ export default function GuidedProjectEditor() {
     const holds = choreo.autoAnalysis?.segments;
     const duration = choreo.videoInfo?.duration ?? choreo.videoMetadata?.duration;
     const ranges = buildFormationTimeline(formations, holds, duration);
+    const shownSource = hasWatchableVideo(choreo.videoInfo?.uri) ? undefined : shown;
     const plan = planAddedFormation({
       formations,
       ranges,
       videoUri: choreo.videoInfo?.uri,
       videoTime: snapToTenth(editorState.current.currentTime, duration),
       videoDuration: duration,
-      copyFrom: hasWatchableVideo(choreo.videoInfo?.uri) ? undefined : shown,
+      copyFrom: shownSource,
       formationId: `form-${Date.now()}`,
     });
-    if (plan.kind === "clash") {
-      const clash = plan.clash;
-      const taken = displayFormationNameIn(clash, formations);
-      Alert.alert(tx("这个时刻已经有队形了"), "within" in plan
-        ? tx("{0} 从 {1} 站到 {2}，这一刻是它的。要改它请直接编辑；要另加一个，先把它的结束时间改早，或把视频拖到两个队形之间。", taken, clockLabel(plan.within.start), clockLabel(plan.within.end))
-        : tx("{0} 就在这个时刻，它和 {1} 中间放不下另一个（走过来、站住、走开至少要 3 秒）。要改它请直接编辑；要另加一个，先把后一个往后挪。",
-          taken, displayFormationNameIn(plan.noRoom.next, formations)), [
+    if (plan.kind === "no-room") {
+      const { previous, next } = plan;
+      Alert.alert(tx("这个时刻已经有队形了"), tx("{0} 就在这个时刻，它和 {1} 中间放不下另一个（走过来、站住、走开至少要 3 秒）。要改它请直接编辑；要另加一个，先把后一个往后挪。",
+        displayFormationNameIn(previous, formations), displayFormationNameIn(next, formations)), [
         { text: tx("知道了"), style: "cancel" },
-        { text: tx("编辑这个队形"), onPress: () => openFormation(clash.formationId) },
+        { text: tx("编辑这个队形"), onPress: () => openFormation(previous.formationId) },
       ]);
       return;
     }
@@ -684,10 +682,11 @@ export default function GuidedProjectEditor() {
     }
     if (plan.placement === "insert") choreoDispatch({ type: "INSERT_FORMATION", payload: plan.formation, shorten: plan.shorten });
     else choreoDispatch({ type: "ADD_FORMATION", payload: plan.formation });
-    // 前一个队形定好的结束时间提前了，当场说清是哪一个、提前到几秒。
-    if (plan.shorten) {
-      Alert.alert(tx("已添加队形"), tx("已在 {0} 添加队形{1}", clockLabel(plan.formation.videoTime),
-        timeEffectText(addedFormationEffect(ranges, withFormationAdded(formations, plan.formation, plan.shorten), holds, duration, plan.formation.formationId), formationShortName)));
+    // 没加在视频停的那一刻，或者前一个队形定好的结束时间提前了：当场说清加到了哪、动了谁。
+    if (plan.after || plan.shorten) {
+      const source = shownSource ?? nearestInTime(formations, plan.formation.videoTime)!;
+      const effect = addedFormationEffect(ranges, withFormationAdded(formations, plan.formation, plan.shorten), holds, duration, plan.formation.formationId);
+      Alert.alert(tx("已添加队形"), addedFormationText(plan, effect, formationShortName, displayFormationNameIn(source, formations)));
     }
     // 作品里的第一个队形不算：撤掉它，编辑页就没有东西可改了。
     if (formations.length > 0) markEditorEntryEdit();

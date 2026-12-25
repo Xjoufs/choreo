@@ -24,7 +24,7 @@ import { useEditorDispatch, useEditorStateRef } from "../state/useEditor";
 import type { Formation } from "../types/formation";
 import { tx } from "../i18n/tx";
 import { displayFormationName, displayFormationNameIn, formationShortName, numberedFormationName } from "../text/displayNames";
-import { timeEffectText } from "../text/formationTimeText";
+import { addedFormationText, timeEffectText } from "../text/formationTimeText";
 
 interface Notice {
   id: number;
@@ -387,25 +387,18 @@ export default function FormationEditorScreen() {
       refuseAdd(tx("视频当前的时刻不在视频范围内，请先把视频拖到要加队形的位置。"));
       return;
     }
-    if (plan.kind === "clash") {
+    if (plan.kind === "no-room") {
       if (!videoExpanded) { session.videoCollapsed = false; setVideoExpanded(true); }
-      const taken = displayFormationName(plan.clash.name, formations.indexOf(plan.clash) + 1);
-      // 停在一个队形站着的那段时间里：说清它从几秒站到几秒，要在这里另加得先把它的起止改开（盲审第六轮 2.3）。
-      refuseAdd("within" in plan
-        // 这句盖在手机的标题上（两个按钮中间，SE 上只有 275 点宽）：写短到三行以内，不然第四行压到下面名字和「添加」那一行上。
-        ? tx("“{1}”从 {2} 站到 {3}，这一刻是它的。要在 {0} 另加一个，先把它的结束改早，或把视频拖到两个队形之间。", clockLabel(plan.time), taken, clockLabel(plan.within.start), clockLabel(plan.within.end))
-        : tx("“{0}”和“{1}”挨得太近，中间放不下一个队形（走过来、站住、走开至少要 3 秒）。先把后一个往后挪。",
-          formationShortName(plan.clash.name, formations.indexOf(plan.clash) + 1), formationShortName(plan.noRoom.next.name, formations.indexOf(plan.noRoom.next) + 1)));
+      const short = (item: Formation) => formationShortName(item.name, formations.indexOf(item) + 1);
+      refuseAdd(tx("“{0}”和“{1}”挨得太近，中间放不下一个队形（走过来、站住、走开至少要 3 秒）。先把后一个往后挪。", short(plan.previous), short(plan.next)));
       return;
     }
     if (plan.placement === "insert") {
       dispatch({ type: "INSERT_FORMATION", payload: plan.formation, shorten: plan.shorten });
       setTimeError("");
-      // 别的队形的时间跟着变了、这里只够站一小会儿，都当场说；这时不再说站位从哪来，免得太长。
-      const also = timeEffectText(addedFormationEffect(timeline, withFormationAdded(formations, plan.formation, plan.shorten), choreo.autoAnalysis?.segments, videoDuration,
-        plan.formation.formationId), formationShortName);
-      showNotice(also ? tx("已在 {0} 添加队形{1}", clockLabel(plan.formation.videoTime), also)
-        : tx("已在 {0} 添加队形，站位复制自“{1}”", clockLabel(plan.formation.videoTime), displayFormationName(currentFormation.name, currentIndex + 1)));
+      // 加在哪、别的队形的时间跟着变了、这里只够站一小会儿，都当场说。
+      const effect = addedFormationEffect(timeline, withFormationAdded(formations, plan.formation, plan.shorten), choreo.autoAnalysis?.segments, videoDuration, plan.formation.formationId);
+      showNotice(addedFormationText(plan, effect, formationShortName, displayFormationName(currentFormation.name, currentIndex + 1)));
     } else dispatch({ type: "ADD_FORMATION", payload: plan.formation });
     navigateToFormation(plan.formation, plan.placement === "insert");
   };
@@ -454,6 +447,8 @@ export default function FormationEditorScreen() {
     const typedStart = typedTime(startInput, range.start);
     const typedEnd = typedTime(endInput, range.end);
     const start = take?.field === "start" ? take.time : take ? typedStart ?? range.start : typedStart;
+    // 结束是替人挪的，而且后面放不下、挪完比原来短：只够站一小会儿时要说一声（盲审第九轮复查：只改开始，变成只站 0.6 秒没有提醒）。
+    let cramped = false;
     let end = take?.field === "end" ? take.time : take ? typedEnd ?? range.end : typedEnd;
     // 只改了开始，而且改到了原来的结束之后，或者改到了前一个队形的前面：这是把这一段整个挪走，结束跟着走（长度不变，不伸进后一个队形）。
     // 视频多长不管：队形可以排到视频结束之后（主人 2026-12-25，盲审第六轮 2.1）。
@@ -471,6 +466,7 @@ export default function FormationEditorScreen() {
       const capped = formationRangeProblem(timeline, currentFormation.formationId, start, roomy) ? Math.min(moved, ceiling) : roomy;
       // 挪过去以后连最短的一段都放不下：照没封顶的算，下面会说清是撞上了下一个队形。
       end = formationRangeProblem(timeline, currentFormation.formationId, start, capped) ? moved : capped;
+      cramped = end < moved - 1e-6;
     }
     const found = rangeProblem(start, end);
     if (found || start === null || end === null) {
@@ -506,7 +502,7 @@ export default function FormationEditorScreen() {
     // 手工队形可以挪到别的队形前面或后面：标题上的序号跟着变，说一声现在是第几个。
     const place = 1 + others.filter(item => item.start < start).length;
     showNotice((!plan ? tx("时间还是 {0}", span) : place === currentIndex + 1 ? tx("时间已改为 {0}", span) : tx("时间已改为 {0}，现在是第 {1} 个队形", span, place)) +
-      timeEffectText(effect, formationShortName));
+      timeEffectText({ ...effect, cramped }, formationShortName));
     return true;
   };
   const submitFormationRange = () => {

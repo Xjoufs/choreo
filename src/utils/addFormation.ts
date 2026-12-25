@@ -34,16 +34,12 @@ interface Placement { at: number; shorten?: { formationId: string; start: number
 type AddFormationPlan =
   /**
    * insert：按时间排进去（INSERT_FORMATION）；append：接在末尾（ADD_FORMATION）。
+   * after：视频停在 after 站着的那段时间里，这一刻是它的，所以没有加在这一刻，加在它后面。
    * shorten：前一个队形的结束要提前，给走过来的人让出时间，和加队形是同一步（INSERT_FORMATION 的 shorten）。
    */
-  | { kind: "add"; placement: "insert" | "append"; formation: Formation; shorten?: Placement["shorten"] }
-  /**
-   * 加不了，这一刻是 clash 的。两种：
-   * - within（那一段的起止）：视频是人特意拖到它站着的那段时间里的，要在这里另加一个，得先把它的起止改开；
-   * - noRoom：想接在它后面，可它和 next 之间放不下（走过来、站住、走开至少要 3 秒，连它的结尾能让出来的一起算也不够）。
-   */
-  | { kind: "clash"; time: number; clash: Formation; within: { start: number; end: number } }
-  | { kind: "clash"; time: number; clash: Formation; noRoom: { next: Formation } }
+  | { kind: "add"; placement: "insert" | "append"; formation: Formation; after?: Formation; shorten?: Placement["shorten"] }
+  /** 想接在 previous 后面，可它和 next 之间放不下：走过来、站住、走开至少要 3 秒，连 previous 的结尾能让出来的一起算也不够。 */
+  | { kind: "no-room"; previous: Formation; next: Formation }
   /** 视频此刻不是一个能用的时刻（不是数，或比 0 小）。 */
   | { kind: "out-of-range" };
 
@@ -131,8 +127,8 @@ export function planAddedFormation(input: {
     if (!Number.isFinite(raw) || raw < 0) return { kind: "out-of-range" };
     const time = roundToHundredths(raw);
     if (formations.length === 0) return { kind: "add", placement: "append", formation: build("队形 1", time) };
-    const insert = ({ at, shorten }: Placement): AddFormationPlan =>
-      ({ kind: "add", placement: "insert", formation: build(addedFormationName(at), at), ...(shorten ? { shorten } : {}) });
+    const insert = ({ at, shorten }: Placement) =>
+      ({ kind: "add" as const, placement: "insert" as const, formation: build(addedFormationName(at), at), ...(shorten ? { shorten } : {}) });
     const near = formations.find((formation) => Math.abs(formation.videoTime - time) < FORMATION_MIN_GAP);
     // 这一刻落在某个队形站着的那段时间里（识别出来的站定段，或人定的起止）：它已经有队形了。只是推算出来的那一段不算。
     const held = spans.find((span) => !span.estimated && time >= span.start - 1e-6 && time <= span.end + 1e-6);
@@ -144,14 +140,12 @@ export function planAddedFormation(input: {
     if (holder) {
       const span = spanOf(holder);
       if (videoOver) return insert((span ? startAfter(span, !atVideoEnd) : null) ?? { at: afterLast() });
-      // 停在它的代表时刻，或正好在它的两头：是打开它、改完它的起止时页面自己停过去的，不是特意挑的这一刻。
-      // 站在队形 3 点「添加」，想的是「3 和 4 之间加一个」（盲审第九轮 3.3、4.25）：接在它后面。
-      const parked = near !== undefined || Math.abs(time - held!.start) < 0.05 || Math.abs(time - held!.end) < 0.05;
-      if (!parked) return { kind: "clash", time, clash: holder, within: { start: held!.start, end: held!.end } };
+      // 站在队形 3 点「添加」，想的是「3 和 4 之间加一个」（盲审第九轮 3.3、4.25）：接在它后面。停在它中间哪一刻都一样，
+      // 播着播着停下来就是这样，不该先教人去改时间、拖视频。
       const after = span ? startAfter(span, true) : { at: afterLast() };
-      if (after) return insert(after);
+      if (after) return { ...insert(after), after: holder };
       const next = spans[spans.indexOf(span!) + 1];
-      return { kind: "clash", time, clash: holder, noRoom: { next: formations.find((formation) => formation.formationId === next.formationId)! } };
+      return { kind: "no-room", previous: holder, next: formations.find((formation) => formation.formationId === next.formationId)! };
     }
     const before = spans.filter((span) => span.start <= time).pop();
     // 视频末尾没有队形：和前一个队形之间留出走位的时间；后面紧跟着别的队形就排到最后。
@@ -172,7 +166,8 @@ export function planAddedFormation(input: {
     : { kind: "add", placement: "insert", formation: build(name, between.at), ...(between.shorten ? { shorten: between.shorten } : {}) };
 }
 
-function nearestInTime(formations: readonly Formation[], time: number): Formation | undefined {
+/** 时间上离 time 最近的队形：没说从哪个复制站位时就从它复制。 */
+export function nearestInTime(formations: readonly Formation[], time: number): Formation | undefined {
   return formations.reduce<Formation | undefined>((best, formation) =>
     !best || Math.abs(formation.videoTime - time) < Math.abs(best.videoTime - time) ? formation : best, undefined);
 }
