@@ -10,6 +10,7 @@ import { swapKeepingEdits } from "../src/cv/runCorrections";
 import { describeReviewReason } from "../src/components/workflow/reviewReasonText";
 import { normalizeReviewReasons } from "../src/services/storedAnalysisNormalization";
 import type { AutoFormationAnalysisRun } from "../src/types/nativePose";
+import type { Formation, FormationDancer } from "../src/types/formation";
 
 const WIDTH = 1000;
 const HEIGHT = 500;
@@ -484,4 +485,48 @@ test("从视频里换到结尾，片尾的队形跟着换，不标「没有自�
   // 补点名重新认人（不是对调两个人，没法照着换）：片尾的队形标出来请人核对。
   const renamed = mergeRebuiltKeepingEdits(run, rebuildWithSwap(run, null, 7, 1, 2), current, 0, { countChangedConfirmed: true });
   assert.deepEqual(renamed.formations.find((formation) => formation.formationId === "tail")!.reviewReasons, [{ kind: "renumbered", dancerIds: [1, 2], time: 0 }]);
+});
+
+test("对调只换号：以前识别的作品里，站位没变的队形照原来的大小和形状画，不变成现在识别会画的样子（盲审第八轮复查）", () => {
+  const run = threeHolds();
+  const wide = (dancers: FormationDancer[]) => dancers.map((dancer) => ({ ...dancer, x: 50 + (dancer.x - 50) * 1.5 }));
+  // 以前识别的：标准队形画成固定大小（这里宽一半），形状也可能认成别的；原始站位和现在一样。
+  const old = run.formations.map((formation) => ({ ...formation, dancers: wide(formation.dancers), needsReview: false, reviewReasons: undefined }));
+  old[2] = { ...old[2], shape: "free", templateId: "free", name: "队形 3 · 自由队形" };
+  const saved = { ...run, formations: old, segments: run.segments.map((segment, index) => ({ ...segment, dancers: old[index].dancers })) };
+  const spots = (formation: Formation) => Object.fromEntries(formation.dancers.map((dancer) => [dancer.id, [dancer.x, dancer.y]]));
+  const exchanged = (formation: Formation) => ({ 1: spots(formation)[2], 2: spots(formation)[1] });
+  const current = { formations: old, transitions: run.formationTransitions };
+
+  const toEnd = swapKeepingEdits(saved, null, current, 7, 1, 2)!;
+  assert.deepEqual(toEnd.formations.map(spots), [spots(old[0]), exchanged(old[1]), exchanged(old[2])]);
+  assert.deepEqual(toEnd.formations.map((formation) => [formation.shape, formation.templateId, formation.name]),
+    old.map((formation) => [formation.shape, formation.templateId, formation.name]));
+  assert.deepEqual(toEnd.formations.map((formation) => formation.needsReview === true), [false, true, true]);
+  assert.deepEqual(toEnd.analysis.segments.map((segment) => spots({ ...old[0], dancers: segment.dancers })), toEnd.formations.map(spots), "段上的站位和队形是同一份");
+  assert.deepEqual(toEnd.formations.map((formation) => formation.dancers.map((dancer) => dancer.trackId)), old.map(() => ["dancer-1", "dancer-2"]));
+
+  // 只换到第三个队形之前：第三个没人换过，还是原样、还是已确认。
+  const partly = swapKeepingEdits(saved, null, current, 7, 1, 2, undefined, { endTime: run.segments[2].startTime - 0.5 })!;
+  assert.deepEqual(partly.formations.map(spots), [spots(old[0]), exchanged(old[1]), spots(old[2])]);
+  assert.deepEqual(partly.formations.map((formation) => formation.needsReview === true), [false, true, false]);
+
+  // 原来就因为形状待确认的：原因留着。
+  const doubtful = { ...old[2], needsReview: true, reviewReasons: [{ kind: "shape" as const, dancerIds: [1, 2] }] };
+  const still = swapKeepingEdits(saved, null, { ...current, formations: [old[0], old[1], doubtful] }, 7, 1, 2)!;
+  assert.equal(still.formations[2].needsReview, true);
+  assert.deepEqual(still.formations[2].reviewReasons?.map((reason) => reason.kind), ["shape"]);
+
+  // 原来的代表画面和重建时会挑的不是同一帧：还停在原来那一刻，照样认得出是同一个队形、说得出换了几号。
+  const later = { ...old[1], videoTime: old[1].videoTime + 1.5 };
+  const same = swapKeepingEdits(saved, null, { ...current, formations: [old[0], later, old[2]] }, 7, 1, 2)!;
+  assert.deepEqual(same.formations.map((formation) => formation.videoTime), [old[0].videoTime, later.videoTime, old[2].videoTime]);
+  assert.equal(same.analysis.segments[1].representativeTime, later.videoTime);
+  assert.deepEqual(spots(same.formations[1]), exchanged(old[1]));
+  assert.equal(describeReviewReason(same.formations[1].reviewReasons), "1、2 号的编号改过，队形已经跟着换了，请核对一下。");
+
+  // 站位真的变了的（这里假装原来认到的位置差了一截）：照重算的画。
+  const elsewhere = { ...old[1], rawDancers: old[1].rawDancers!.map((dancer) => ({ ...dancer, x: dancer.x + 5 })) };
+  const moved = swapKeepingEdits(saved, null, { ...current, formations: [old[0], elsewhere, old[2]] }, 7, 1, 2)!;
+  assert.notDeepEqual(spots(moved.formations[1]), exchanged(old[1]));
 });

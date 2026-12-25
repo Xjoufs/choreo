@@ -233,7 +233,7 @@ export function canSwapDancers(run: AutoFormationAnalysisRun, time: number, a: n
   return Boolean(run.identity && run.targetPoints) && valid(a) && valid(b) && a !== b && Number.isFinite(time);
 }
 
-/** 在识别结果上做一次对调并重新生成队形；不能对调（canSwapDancers）时原样返回。 */
+/** 在识别结果上做一次对调并重新生成队形，站位没变的队形照原来的画；不能对调（canSwapDancers）时原样返回。 */
 export function rebuildWithSwap(
   run: AutoFormationAnalysisRun,
   calibration: StageCalibration | null,
@@ -251,9 +251,12 @@ export function rebuildWithSwap(
   if (!run.identity || !run.targetPoints || !canSwapDancers(run, time, a, b)) return run;
   const endTime = validEndTime(time, options.endTime);
   const swapped = swapDancersFrom(run.frames, time, a, b, endTime);
-  return carryReviewState(
+  const current = options.current ?? { formations: run.formations, transitions: run.formationTransitions };
+  const renumbered = (at: number, dancers: FormationDancer[]) =>
+    at >= time - 0.02 && (endTime === undefined || at < endTime - 0.02) ? swapDancerPlacement(dancers, a, b) : dancers;
+  return drawnAsBefore(current.formations, renumbered, carryReviewState(
     run,
-    options.current ?? { formations: run.formations, transitions: run.formationTransitions },
+    current,
     time,
     endTime,
     assembleFormationRunFromFrames({
@@ -271,7 +274,64 @@ export function rebuildWithSwap(
       targetPoints: run.targetPoints,
       identity: withCorrection(run.identity, time, a, b, endTime),
     }),
-  );
+  ));
+}
+
+/**
+ * 对调只换号，没有人挪过地方：重建出来的队形，识别到的站位和原来一样的（换过号的按换过的比），照原来的画，
+ * 大小、形状、名字都不变。以前识别的作品里标准队形画的是固定大小，不这样的话，换两个号圆形就缩小一半，
+ * 没换到的几段还是老大小（盲审第八轮复查）。刚识别的作品两边本来就一样。站位真的变了的照重建的。
+ * 代表画面也还是原来那一刻：同一段站定里挑哪一帧，编号换了会挑得不一样，视频就从 0:08 跳到 0:10。
+ * renumbered：at 这一刻的队形，原来的站位换过号是什么样。
+ */
+function drawnAsBefore(
+  shown: Formation[],
+  renumbered: (at: number, dancers: FormationDancer[]) => FormationDancer[],
+  rebuilt: AutoFormationAnalysisRun,
+): AutoFormationAnalysisRun {
+  /** 「站位不太像常见的标准队形」说的是画出来的形状，跟着画走；别的原因照重建的。 */
+  const withShapeDoubtOf = <T extends { reviewReasons?: FormationReviewReason[]; needsReview?: boolean }>(item: T, old: Formation): T => {
+    const doubtOf = (reasons: FormationReviewReason[] | undefined) => (reasons ?? []).filter((reason) => reason.kind === "shape");
+    const doubt = doubtOf(old.reviewReasons);
+    if (doubt.length === doubtOf(item.reviewReasons).length) return item;
+    const reasons = [...(item.reviewReasons ?? []).filter((reason) => reason.kind !== "shape"), ...doubt];
+    return { ...item, needsReview: item.needsReview || doubt.length > 0, reviewReasons: reasons.length > 0 ? reasons : undefined };
+  };
+  const kept = new Map<string, { old: Formation; dancers: FormationDancer[] }>();
+  const segmentOf = new Map(rebuilt.segments.map((segment) => [segment.linkedFormationId, segment]));
+  const formations = rebuilt.formations.map((formation) => {
+    const segment = segmentOf.get(formation.formationId);
+    const raw = formation.rawDancers;
+    if (!segment || !raw) return formation;
+    for (const old of shown) {
+      if (old.isManuallyEdited || old.videoTime < segment.startTime - 0.02 || old.videoTime > segment.endTime + 0.02) continue;
+      const before = renumbered(old.videoTime, old.rawDancers ?? old.dancers);
+      const match = before.length === raw.length ? matchPlacements(before, raw) : null;
+      if (!match) continue;
+      const drawn = new Map(renumbered(old.videoTime, old.dancers).map((dancer) => [dancer.id, dancer]));
+      const spots = new Map(raw.map((dancer, index) => [dancer.id, drawn.get(before[match.get(index)!].id)]));
+      if (formation.dancers.some((dancer) => !spots.get(dancer.id))) continue;
+      const dancers = formation.dancers.map((dancer) => {
+        const { x, y, depthLayer } = spots.get(dancer.id)!;
+        return { ...dancer, x, y, ...(depthLayer !== undefined ? { depthLayer } : {}) };
+      });
+      kept.set(formation.formationId, { old, dancers });
+      const label = /^队形 \d+( · .+)?$/.exec(old.name);
+      return withShapeDoubtOf({
+        ...formation, videoTime: old.videoTime, dancers, shape: old.shape, shapeRows: old.shapeRows, templateId: old.templateId,
+        name: label ? formation.name.replace(/^(队形 \d+)(?: · .+)?$/, `$1${label[1] ?? ""}`) : formation.name,
+      }, old);
+    }
+    return formation;
+  });
+  return {
+    ...rebuilt,
+    formations,
+    segments: rebuilt.segments.map((segment) => {
+      const same = kept.get(segment.linkedFormationId);
+      return same ? withShapeDoubtOf({ ...segment, representativeTime: same.old.videoTime, dancers: same.dancers }, same.old) : segment;
+    }),
+  };
 }
 
 /**
@@ -633,8 +693,9 @@ export function renumberedNear(before: AutoFormationAnalysisRun, after: AutoForm
 }
 
 const sameSpot = (p: Formation, q: Formation) => Math.abs(p.videoTime - q.videoTime) < 0.05 && p.dancers.length === q.dancers.length &&
-  samePlacements(p.dancers, q.dancers);
-function samePlacements(before: FormationDancer[], after: FormationDancer[]) {
+  matchPlacements(p.dancers, q.dancers) !== null;
+/** 两份站位是不是同一批人站在同一处（差半格以内；没认出来的人互相可以对上）：是就返回 after 里第几个对应 before 里第几个。 */
+function matchPlacements(before: FormationDancer[], after: FormationDancer[]): Map<number, number> | null {
   const candidates = before.map(d => after.flatMap((e,i) =>
     (d.unidentified ? e.unidentified : !e.unidentified && d.id === e.id) &&
     Math.abs(e.x-d.x)<0.5 && Math.abs(e.y-d.y)<0.5 ? [i] : []));
@@ -648,7 +709,7 @@ function samePlacements(before: FormationDancer[], after: FormationDancer[]) {
     }
     return false;
   }
-  return before.every((_,i)=>assign(i,new Set()));
+  return before.every((_,i)=>assign(i,new Set())) ? matched : null;
 }
 
 /**
