@@ -170,20 +170,24 @@ test("F07 a full video tail reports why adding a new timepoint is unavailable", 
   assert.ok(h.nodes().some(n => n.props.accessibilityRole === "alert"));
 });
 
-test("F07 reducer rejects duplicate, crossing and out-of-media times and records one valid undo", () => {
+// 队形的时间只有一条改法：SET_FORMATION_RANGE（起止两头）。老的「只改一个时刻」SET_FORMATION_TIME 已删。
+test("F07 reducer rejects invalid, crossing and out-of-media ranges and records one valid undo", () => {
   const h = harness({ screen: true });
   addSecond(h);
   h.state.videoInfo = { uri: "file:///clip.mp4", duration: 30 };
-  for (const value of [Number.NaN, -1, 0, 31]) {
-    h.dispatch({ type: "SET_FORMATION_TIME", payload: { formationId: "f2", videoTime: value } });
-    assert.equal(h.state.choreography.formations.find(f => f.formationId === "f2").videoTime, 20);
+  const f2 = () => h.state.choreography.formations.find(f => f.formationId === "f2");
+  // 不是数、开始为负、早过前一个队形、超过视频、结束不晚于开始：都不收。
+  for (const [startTime, endTime] of [[Number.NaN, 22], [-1, 22], [0, 22], [24, 31], [24, 24]]) {
+    h.dispatch({ type: "SET_FORMATION_RANGE", payload: { formationId: "f2", startTime, endTime } });
+    assert.deepEqual([f2().videoTime, f2().startTime, f2().endTime], [20, undefined, undefined]);
   }
-  h.dispatch({ type: "SET_FORMATION_TIME", payload: { formationId: "f1", videoTime: 25 } });
+  // 越过后一个队形的开始：不收。
+  h.dispatch({ type: "SET_FORMATION_RANGE", payload: { formationId: "f1", startTime: 25, endTime: 26 } });
   assert.equal(h.state.choreography.formations.find(f => f.formationId === "f1").videoTime, 0);
-  h.dispatch({ type: "SET_FORMATION_TIME", payload: { formationId: "f2", videoTime: 25 } });
-  assert.equal(h.state.choreography.formations.find(f => f.formationId === "f2").videoTime, 25);
+  h.dispatch({ type: "SET_FORMATION_RANGE", payload: { formationId: "f2", startTime: 25, endTime: 27 } });
+  assert.deepEqual([f2().videoTime, f2().startTime, f2().endTime], [25, 25, 27]);
   h.dispatch({ type: "UNDO_FORMATION_EDIT" });
-  assert.equal(h.state.choreography.formations.find(f => f.formationId === "f2").videoTime, 20);
+  assert.deepEqual([f2().videoTime, f2().startTime, f2().endTime], [20, undefined, undefined]);
 });
 
 test("F07 retiming invalidates old adjacent transition confirmation and undo restores its evidence", () => {
@@ -192,7 +196,8 @@ test("F07 retiming invalidates old adjacent transition confirmation and undo res
   const transition = { transitionId: "t1", fromFormationId: "f1", toFormationId: "f2", startTime: 1, endTime: 19, duration: 18, confidence: 0.9, needsReview: false };
   h.dispatch({ type: "SET_FORMATION_TRANSITIONS", payload: [transition] });
   h.state.autoAnalysis = { formations: h.state.choreography.formations, formationTransitions: [transition], segments: [] };
-  h.dispatch({ type: "SET_FORMATION_TIME", payload: { formationId: "f2", videoTime: 5 } });
+  // 起止改到 4–5 秒：代表时刻（原来 20）被甩到外面，贴到最近的一头 5。
+  h.dispatch({ type: "SET_FORMATION_RANGE", payload: { formationId: "f2", startTime: 4, endTime: 5 } });
   const { buildReviewSequence } = loadModule("src/components/workflow/reviewSequenceModel.ts");
   const times = buildReviewSequence(h.state.choreography.formations, h.state.formationTransitions).map(item => item.time);
   console.log("RETIMED_TRANSITION", JSON.stringify({ times, transition: h.state.formationTransitions[0] }));

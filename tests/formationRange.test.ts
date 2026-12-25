@@ -120,16 +120,6 @@ test("手工队形（没有站定段）：起止是推算的，定了一个以�
   assert.equal(after.choreography.formations[1].videoTime, 10, "代表时刻本来就在里面，不动");
 });
 
-test("只改代表时刻（老的改法）挪出了人定的起止时间：那一段不再算数，回到识别出来的站定段", () => {
-  const ranged = setRange(recognisedState(), "f2", 9, 13);
-  const moved = choreographyReducer(ranged, { type: "SET_FORMATION_TIME", payload: { formationId: "f2", videoTime: 7.5 } });
-  const changed = moved.choreography.formations.find((item) => item.formationId === "f2")!;
-  assert.equal(ownRangeOf(changed), null);
-  assert.deepEqual(rangesOf(moved)[1], ["f2", 6.8, 12.2]);
-  const inside = choreographyReducer(ranged, { type: "SET_FORMATION_TIME", payload: { formationId: "f2", videoTime: 11 } });
-  assert.deepEqual(rangesOf(inside)[1], ["f2", 9, 13], "代表时刻还在里面：起止不动");
-});
-
 test("存下来再打开，起止时间还在；读不成一段的（只有一头、结束不晚于开始）一起去掉", () => {
   const file = (formations: unknown[]) => JSON.stringify({
     version: "2.0", project: { title: "t", bpm: 120, timeSignature: "4/4", dancerCount: 2 }, formations, formationMarkers: [],

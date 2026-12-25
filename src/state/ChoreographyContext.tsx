@@ -19,7 +19,7 @@ import { withShapeOfDancers } from "../cv/formationShape";
 import { swapDancerPlacement, swapReviewReasons, withoutFormation } from "../cv/runCorrections";
 import { FORMATION_MIN_GAP } from "../utils/addFormation";
 import { withoutSettledDepthDoubts } from "../utils/depthUncertainty";
-import { buildFormationTimeline, formationRangeProblem, ownRangeOf } from "../cv/formationTimeline";
+import { buildFormationTimeline, formationRangeProblem } from "../cv/formationTimeline";
 
 export interface AnalysisTicket {
   sourceRevision: number;
@@ -141,7 +141,6 @@ type ChoreographyAction =
   | { type: "SWAP_DANCERS_FROM"; payload: { time: number; a: number; b: number; formationId?: string } }
   /** 采用后改号（对调 / 补点名）：换掉采用的分析（逐帧编号已改），作品里的队形和过渡按给定的来；可撤销。 */
   | { type: "APPLY_IDENTITY_CORRECTION"; payload: { analysis: AutoFormationAnalysisRun; formations: Formation[]; transitions: FormationTransition[] } }
-  | { type: "SET_FORMATION_TIME"; payload: { formationId: string; videoTime: number } }
   /** 改一个队形从几秒到几秒（能不能改先用 formationRangeProblem 查，查不过的这里不收）。 */
   | { type: "SET_FORMATION_RANGE"; payload: { formationId: string; startTime: number; endTime: number } }
   | { type: "RENAME_DANCER"; payload: { dancerId: number; name: string } }
@@ -347,26 +346,6 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
             formation === target ? { ...formation, name, isManuallyEdited: true } : formation),
         },
       });
-    }
-    case "SET_FORMATION_TIME": {
-      const { formationId, videoTime } = action.payload;
-      const ordered = [...state.choreography.formations].sort((a, b) => a.videoTime - b.videoTime);
-      const index = ordered.findIndex((formation) => formation.formationId === formationId);
-      const duration = state.videoInfo?.duration ?? state.videoMetadata?.duration;
-      if (index < 0 || !Number.isFinite(videoTime) || videoTime < 0 ||
-        ordered[index].videoTime === videoTime ||
-        (index > 0 && videoTime <= ordered[index - 1].videoTime) ||
-        (index < ordered.length - 1 && videoTime >= ordered[index + 1].videoTime) ||
-        (duration != null && duration > 0 && videoTime > duration)) return state;
-      // 代表时刻挪出了亲手定的起止时间：那一段不再算数，回到按识别 / 推算的起止（起止时间总包含代表时刻）。
-      const formations = ordered.map((formation) => {
-        if (formation.formationId !== formationId) return formation;
-        const own = ownRangeOf(formation);
-        if (!own || (videoTime >= own.start && videoTime <= own.end)) return { ...formation, videoTime, isManuallyEdited: true };
-        const { startTime: _startTime, endTime: _endTime, ...rest } = formation;
-        return { ...rest, videoTime, isManuallyEdited: true };
-      });
-      return withRetimedFormation(state, formations, formationId);
     }
     case "SET_FORMATION_RANGE": {
       const { formationId, startTime, endTime } = action.payload;
