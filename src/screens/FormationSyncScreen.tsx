@@ -19,6 +19,7 @@ import {
 } from "../cv/formationTimeline";
 import { mirrorTimeline } from "../cv/mirrorView";
 import { deriveIdentityPrecheckTier } from "../cv/precheckVerdict";
+import { nextStepFor } from "../cv/nextStep";
 import { summarizeDancerMove } from "../cv/transitionSummary";
 import { displayFormationName } from "../text/displayNames";
 import ProjectTitle, { useProjectTitleEdit } from "../components/ui/ProjectTitle";
@@ -179,6 +180,9 @@ export default function FormationSyncScreen() {
   const fullPathsShown = fullPathsOn && tab === "sync";
   const moment = useMemo(() => stageAtTime(timeline, time, trajectories, { fullPaths: fullPathsShown }),
     [timeline, time, trajectories, fullPathsShown]);
+  // 只看一个人：站定时就告诉他下一步去哪、几点走（主人 2026-12-25 定）。
+  const nextStep = useMemo(() => (focusId === null ? null : nextStepFor(timeline, moment, time, focusId, trajectories, { fullPaths: fullPathsShown })),
+    [timeline, moment, time, focusId, trajectories, fullPathsShown]);
   // 这支舞里所有出现过的人：没设颜色的人取走位颜色时跳过其中手动选用的颜色。
   const allDancers = useMemo(() => timeline.flatMap((block) => block.dancers.filter(d => !d.unidentified)), [timeline]);
 
@@ -489,7 +493,7 @@ export default function FormationSyncScreen() {
       </View>
       {/* 舞台按父容器大小取边长（stageFit 是 flex: 1）：外面这层必须撑满，否则高度为 0、舞台整个不画（2026-11-28 起的 bug，主人 2026-12-01 在 iPad 上发现）。 */}
       <View testID="sync-stage-wrap" style={styles.stageWrap}>
-        <FormationMotionStage moment={moment} time={time} focusId={focusId} onFocus={setFocusId} allDancers={allDancers} />
+        <FormationMotionStage moment={moment} time={time} focusId={focusId} onFocus={setFocusId} allDancers={allDancers} nextStep={nextStep} />
         {/* 开关收进 … 菜单以后容易忘：开着的在舞台角上并排标一下；放不下就换行，不伸到右上角「只看 X 号 ×」那里。 */}
         {badges.length > 0 || ringOnStage ? (
           <View testID="sync-badge-row" pointerEvents="none" style={styles.badgeRow}>
@@ -509,7 +513,7 @@ export default function FormationSyncScreen() {
           <ScrollView style={styles.helpScroll}>
             <Text style={styles.note}>
               {hasFrames
-                ? tx("识别出的常见队形会自动整理成标准队形（左右对称、间距相等、在舞台正中），手动改过的和自由队形保持原样；打开「原始站位」看识别到的原始站位。走位线是视频里每个人实际走的路：实线是看到的，虚线是被挡住时补的或不太确定的；点舞者只看他的线，点空白恢复。默认只画换位过程；想看原地那段的路线，打开「完整路线」；走位线颜色按舞者编号区分，和圆点外的细圈同色。打开「直线走位」看简化的直线。「镜像」把视频和队形一起左右翻转。这些开关只改显示，这个项目会记住你的选择。")
+                ? tx("识别出的常见队形会自动整理成标准队形（左右对称、间距相等、在舞台正中），手动改过的和自由队形保持原样；打开「原始站位」看识别到的原始站位。走位线是视频里每个人实际走的路：实线是看到的，虚线是被挡住时补的或不太确定的；点舞者只看他的线，站定时会淡淡画出他下一步去哪、写上几点走，点空白恢复。默认只画换位过程；想看原地那段的路线，打开「完整路线」；走位线颜色按舞者编号区分，和圆点外的细圈同色。打开「直线走位」看简化的直线。「镜像」把视频和队形一起左右翻转。这些开关只改显示，这个项目会记住你的选择。")
                 : tx("队形之间的移动是按两个队形的站位算出来的直线走位（虚线是路径，带编号的空心圆是要去的位置），不是视频里每一步的实际轨迹。换位只画在下一个队形站定前的最后几秒；更早的空档里没有识别到站定的队形，舞台停在上一个队形。「镜像」把视频和队形一起左右翻转，像对着镜子跟跳；只改变显示，不改队形，这个项目会记住你的选择。")}
             </Text>
             <FormationLegend timeline={timeline} realPaths={realPaths} fullPaths={fullPathsShown} trajectories={trajectories} />

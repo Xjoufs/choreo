@@ -1117,3 +1117,13 @@ test("检查编号 while the stage runs on its own time: the review page is told
   button(h.render(), "检查编号").props.onPress();
   assert.equal(h.editor.currentTime, shown);
 });
+
+test("only the person being followed gets a next step; watching everyone stays uncluttered", () => {
+  const h = harness(project());
+  const stage = () => find(h.render(), (node) => node.type === "FormationMotionStage").props;
+  button(h.render(), "下一个队形").props.onPress();
+  assert.equal(stage().moment.phase, "hold");
+  assert.equal(stage().nextStep, null);
+  stage().onFocus(1);
+  assert.ok(["move", "stay"].includes(stage().nextStep?.kind), JSON.stringify(stage().nextStep));
+});

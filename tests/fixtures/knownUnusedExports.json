@@ -143,17 +143,13 @@
     "rowGap"
   ],
   "src/cv/formationTimeline.ts": [
-    "DancerMove",
     "HoldSpan",
     "MANUAL_MOVE_FRACTION",
     "OVERVIEW_CARD_EXTRA",
     "OVERVIEW_CARD_MIN_WIDTH",
-    "TIME_EPSILON",
     "TimelineSegment",
     "TimelineSegmentKind",
-    "TimelineViewOptions",
-    "positionOnPath",
-    "transitionStartTime"
+    "positionOnPath"
   ],
   "src/cv/groundPlane.ts": [
     "ASSUMED_FOCAL_RATIO",

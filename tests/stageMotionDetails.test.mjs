@@ -23,12 +23,12 @@ function animated() {
   return { ...stub, Animated: { ...stub.Animated, ValueXY } };
 }
 
-function stage(moment, time) {
+function stage(moment, time, extra = {}) {
   const native = { ...animated(), Platform: { OS: "ios" }, StyleSheet: { create: (styles) => styles, absoluteFill: { absolute: true } }, View: "View", Text: "Text", Pressable: "Pressable",
     useWindowDimensions: () => ({ width: 390, height: 844 }) };
   const h = harness(undefined, { platform: "ios", stubs: { "react-native-svg": SVG, "react-native": native, useReducedMotion: { useReducedMotion: () => false } } });
   const { FormationMotionStage } = h.load("src/components/FormationMotionStage.tsx");
-  const props = { moment, time };
+  const props = { moment, time, ...extra };
   const root = h.render(FormationMotionStage, props);
   root.props.onLayout({ nativeEvent: { layout: { width: 300, height: 300 } } });
   return h.render(FormationMotionStage, props);
@@ -92,5 +92,51 @@ test("when the positions change, the first picture still shows everyone where th
   } finally {
     if (saved) globalThis.requestAnimationFrame = saved; else delete globalThis.requestAnimationFrame;
     delete globalThis.cancelAnimationFrame;
+  }
+});
+
+// 盲审第七轮 1.3：只看一个人时，站定的几秒里先告诉他下一步去哪、几点走。
+const standing = { phase: "hold", block: block("a", 1, 0, 2, from), next: null, progress: 0, dancers: from, moves: [] };
+const goes = { kind: "move", at: 19.3, move: { id: 5, from: from[0], to: { x: 40, y: 80 } } };
+const label = (tree) => all(tree, (node) => node.props?.testID === "next-step-label").map((node) => all(node, (item) => item.type === "Text")[0].props.children)[0];
+const targets = (tree) => all(tree, (node) => node.type === "Circle" && String(node.props.r) === "5" && node.props.fill === "none");
+
+test("standing still while following one person: their next place faintly, with the time they go", () => {
+  const tree = stage(standing, 1, { focusId: 5, nextStep: goes });
+  assert.equal(label(tree), "0:19 走");
+  assert.deepEqual(targets(tree).map((node) => [node.props.cx, node.props.cy]), [[40, 80]]);
+  assert.ok(targets(tree)[0].props.opacity < 0.6, "fainter than during the move itself");
+  assert.deepEqual(targets(stage(moving, 2.2, { focusId: 5 })).map((node) => node.props.opacity), [1, 0.15]);
+});
+
+test("others already walking, this one not yet: only the time is added, the place is not drawn twice", () => {
+  const tree = stage(moving, 2.2, { focusId: 5, nextStep: { ...goes, at: 3 } });
+  assert.equal(label(tree), "0:03 走");
+  assert.equal(targets(tree).length, 2);
+});
+
+test("nothing is announced while watching everyone; staying put is said next to the person", () => {
+  const everyone = stage(standing, 1, { nextStep: goes });
+  assert.deepEqual([label(everyone), targets(everyone).length], [undefined, 0]);
+  const stays = stage(standing, 1, { focusId: 5, nextStep: { kind: "stay", until: 33 } });
+  assert.deepEqual([label(stays), targets(stays).length], ["先不动，0:33 走", 0]);
+});
+
+test("the note keeps clear of the person, stays on the stage and avoids the corner button", () => {
+  const { stepLabelSpot, aroundDot } = harness().load("src/components/stepLabelSpot.ts");
+  const side = 300;
+  const size = { width: 60, height: 20, radius: 18, side };
+  const overlaps = (spot, box) => spot.left < box.right && spot.left + 60 > box.left && spot.top < box.bottom && spot.top + 20 > box.top;
+  const corner = { left: side - 110, right: side, top: 0, bottom: 34, weight: 50 };
+  for (const [x, y] of [[150, 150], [10, 290], [290, 290], [290, 12], [10, 10], [150, 290], [240, 30]]) {
+    // 他本人就站在要去的位置下面一点。
+    for (const [px, py] of [[x, y + 40], [x, y - 40]].filter(([, value]) => value > 12 && value < 288)) {
+      const self = aroundDot(px, py, 16, 100);
+      const spot = stepLabelSpot({ anchor: { x, y }, ...size, obstacles: [self, corner] });
+      assert.ok(spot.left >= 0 && spot.top >= 0 && spot.left + 60 <= side && spot.top + 20 <= side, `${x},${y} stays inside`);
+      assert.ok(!overlaps(spot, self), `${x},${y} covers the person at ${px},${py}`);
+      // 要去的位置就在按钮底下时躲不开；其余都不盖它。
+      if (y > 34) assert.ok(!overlaps(spot, corner), `${x},${y} covers the corner button`);
+    }
   }
 });

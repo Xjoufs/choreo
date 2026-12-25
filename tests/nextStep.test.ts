@@ -1,0 +1,89 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { buildFormationTimeline, stageAtTime } from "../src/cv/formationTimeline";
+import { nextStepFor } from "../src/cv/nextStep";
+import { transitionKey, type TrajectoryMap, type TrajectoryPath, type TrajectoryPoint } from "../src/cv/realTrajectories";
+import { nextStepText } from "../src/text/nextStepText";
+import type { Formation } from "../src/types/formation";
+
+/** 盲审第七轮 1.3：只看一个人跟着练，站定的几秒里不知道下一步去哪、几点走。 */
+type Spot = [id: number, x: number, y: number];
+const formation = (id: string, startTime: number, endTime: number, spots: Spot[], unknown = 0): Formation => ({
+  formationId: id, name: `队形 ${id}`, videoTime: startTime, startTime, endTime, isAIGenerated: true, isManuallyEdited: true,
+  dancers: [
+    ...spots.map(([dancer, x, y]) => ({ id: dancer, name: String(dancer), x, y })),
+    ...Array.from({ length: unknown }, (_, index) => ({ id: 90 + index, name: "?", x: 50, y: 50, unidentified: true })),
+  ],
+});
+// 1 号每次都走；2 号先不动、第二次才走；3 号一直不动；4 号第一次换位下场；5 号第二次换位上场。
+const timeline = buildFormationTimeline([
+  formation("a", 0, 5, [[1, 20, 50], [2, 40, 50], [3, 60, 50], [4, 80, 50]]),
+  formation("b", 7, 12, [[1, 20, 80], [2, 41, 50], [3, 60, 50]]),
+  formation("c", 14, 19, [[1, 70, 80], [2, 40, 20], [3, 60, 50], [5, 90, 90]]),
+], undefined);
+const at = (time: number, id: number, trajectories?: TrajectoryMap, options?: { fullPaths?: boolean }) =>
+  nextStepFor(timeline, stageAtTime(timeline, time, trajectories, options), time, id, trajectories, options);
+const said = (time: number, id: number) => { const step = at(time, id); return step && nextStepText(step, String(id)); };
+
+test("while standing still: where this dancer goes next and when, the very move that is drawn once it starts", () => {
+  const step = at(2, 1);
+  assert.equal(step?.kind, "move");
+  assert.ok(step?.kind === "move");
+  assert.equal(step.at, 5);
+  assert.deepEqual(step.move, stageAtTime(timeline, 6).moves.find((move) => move.id === 1));
+  assert.equal(said(2, 1), "0:05 走");
+  assert.equal(at(6, 1), null, "already walking: the path itself is drawn");
+  assert.equal(said(8, 1), "0:12 走");
+});
+
+test("a dancer who stays put next time is told so, with the time of the move after that, also while the others walk", () => {
+  assert.equal(said(2, 2), "先不动，0:12 走", "a shift of one unit is not a move");
+  assert.equal(said(6, 2), "先不动，0:12 走");
+  assert.equal(said(8, 2), "0:12 走");
+  assert.equal(said(2, 3), "后面都不动了");
+});
+
+test("leaving, entering and the last formation", () => {
+  assert.equal(said(2, 4), "0:05 下场");
+  assert.equal(said(8, 4), null, "gone");
+  assert.equal(said(8, 5), "5 号 0:12 上场");
+  assert.equal(said(2, 5), null, "not before the formation just ahead of it");
+  assert.equal(said(15, 1), "最后一个队形");
+  assert.equal(said(25, 1), null, "after the end there is nothing to announce");
+});
+
+test("with someone not recognised in the next formation, a missing number is not called an exit", () => {
+  const unsure = buildFormationTimeline([formation("a", 0, 5, [[1, 20, 50], [2, 40, 50]]), formation("b", 7, 12, [[1, 20, 80]], 1)], undefined);
+  assert.equal(nextStepFor(unsure, stageAtTime(unsure, 2), 2, 2), null);
+});
+
+test("two formations back to back: he jumps there on the stage, so it is still announced", () => {
+  const touching = buildFormationTimeline([formation("a", 0, 5, [[1, 20, 50]]), formation("b", 5, 9, [[1, 80, 50]])], undefined);
+  const step = nextStepFor(touching, stageAtTime(touching, 2), 2, 1);
+  assert.ok(step?.kind === "move");
+  assert.deepEqual([step.at, step.move.to], [touching[0].end, { x: 80, y: 50 }]);
+});
+
+test("with real paths each dancer is given the moment he himself starts, and keeps it until then", () => {
+  const point = (t: number, x: number, y: number): TrajectoryPoint => ({ t, x, y, kind: "seen" });
+  const walk = (points: TrajectoryPoint[]): TrajectoryPath => ({ points, activePoints: points, start: points[0], end: points[points.length - 1],
+    moves: [{ start: points[0].t, end: points[points.length - 1].t }], leaveAt: points[0].t, arriveAt: points[points.length - 1].t });
+  // 2 号在 5.2 秒先走，1 号到 5.9 秒才走。
+  const own = buildFormationTimeline([formation("a", 0, 5, [[1, 20, 50], [2, 40, 50]]), formation("b", 8, 12, [[1, 20, 80], [2, 40, 20]])], undefined);
+  const trajectories: TrajectoryMap = new Map([[transitionKey("a", "b"), new Map([
+    [1, walk([point(5.9, 20, 50), point(6.5, 20, 65), point(7.4, 20, 80)])],
+    [2, walk([point(5.2, 40, 50), point(6, 40, 35), point(7, 40, 20)])],
+  ])]]);
+  const ask = (time: number, id: number) => nextStepFor(own, stageAtTime(own, time, trajectories), time, id, trajectories);
+  const first = ask(2, 1);
+  assert.ok(first?.kind === "move");
+  assert.equal(first.at, 5.9);
+  assert.equal(first.move.path?.length, 3);
+  const second = ask(2, 2);
+  assert.ok(second?.kind === "move" && second.at === 5.2);
+  assert.equal(stageAtTime(own, 5.5, trajectories).phase, "move");
+  const waiting = ask(5.5, 1);
+  assert.ok(waiting?.kind === "move" && waiting.at === 5.9, "others are walking, he is not yet");
+  assert.equal(ask(6, 1), null);
+});

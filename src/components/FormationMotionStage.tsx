@@ -3,7 +3,7 @@ import {
   Animated, Easing, Platform, Pressable, StyleSheet, Text, View,
   type AccessibilityActionEvent, type GestureResponderEvent, type LayoutChangeEvent, type ViewInstance,
 } from "react-native";
-import Svg, { Circle, Line, Polyline, Rect, Text as SvgText } from "react-native-svg";
+import Svg, { Circle, Line, Rect, Text as SvgText } from "react-native-svg";
 
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TYPE } from "../constants/theme";
 import {
@@ -14,13 +14,18 @@ import {
 import type { FormationDancer } from "../types/formation";
 import { dancerDisplayColor, dancerMarkerLabel, routeColorKey, routeColorPicker, UNIDENTIFIED_DANCER_COLOR } from "../utils/dancerAppearance";
 import { formatTime } from "../utils/formatTime";
+import { nextStepText } from "../text/nextStepText";
+import type { NextStep } from "../cv/nextStep";
 import type { TrajectoryMap } from "../cv/realTrajectories";
-import { dancerAtPoint, trajectoryRuns } from "../cv/viewOptions";
+import { dancerAtPoint } from "../cv/viewOptions";
 import FormationStageBackdrop from "./FormationStageBackdrop";
+import FadeInView from "./motion/FadeInView";
 import { useReducedMotion } from "./motion/useReducedMotion";
 import { tx } from "../i18n/tx";
 import { pressPoint } from "../utils/pressPoint";
 import { stageGlideMs } from "./stageFollow";
+import { routeLine, routeTarget } from "./stageRoute";
+import { aroundDot, stepLabelSpot } from "./stepLabelSpot";
 
 /** 没认出来、沿用上次位置的人画成半透明（舞台、小图、图例共用）。 */
 const LOST_OPACITY = 0.45;
@@ -32,6 +37,8 @@ const USE_NATIVE_DRIVER = Platform.OS !== "web";
 export const DEPTH_RING_COLOR = "#f2a122";
 /** 「只看某人」时别人的走位线、终点圈和编号牌淡到这么多。 */
 const FOCUS_FADED = 0.15;
+/** 站定时预告的下一步：看得清去哪，又一眼分得出「还没走」。 */
+const AHEAD_STRENGTH = 0.45;
 
 interface StageDancerProps {
   dancer: FormationDancer;
@@ -92,13 +99,43 @@ const StageDancer = memo(function StageDancer({ dancer, position, side, dim, rin
   a.dancer.trackingState === b.dancer.trackingState && a.dancer.depthUncertain === b.dancer.depthUncertain);
 
 /**
+ * 「0:19 走」那块牌子：要走的挨着要去的位置，不动、下场的挨着他自己。
+ * target 为 null 就是挨着他自己；人在台上找不到、又没有要去的位置时不写。
+ */
+function placeStepLabel(text: string, target: { x: number; y: number } | null, self: FormationDancer | undefined, dancers: FormationDancer[], side: number) {
+  const spot = target ?? self;
+  if (!spot) return null;
+  const px = (value: number) => (value / 100) * side;
+  const dot = side * DOT_RADIUS_RATIO;
+  // 平板上舞台大一倍多，人也离得远：字跟着舞台长大一点。
+  const fontSize = Math.max(12, Math.min(18, Math.round(side * 0.024)));
+  const width = Math.ceil([...text].reduce((sum, char) => sum + (char.charCodeAt(0) > 0x2e80 ? 1 : 0.6), 0) * fontSize) + 16;
+  const height = Math.ceil(fontSize * 1.3) + 4;
+  const captioned = self && dancerMarkerLabel(self).below;
+  const others = dancers.filter((dancer) => dancer.id !== self?.id || dancer.unidentified);
+  const place = stepLabelSpot({
+    anchor: { x: px(spot.x), y: px(spot.y) }, radius: Math.max(px(5), dot * 1.5), width, height, side,
+    obstacles: [
+      ...(self ? [aroundDot(px(self.x), px(self.y), dot * 1.3, 100)] : []),
+      // 起的名字写在圆点下面。
+      ...(self && captioned ? [{ left: px(self.x) - dot * 2, right: px(self.x) + dot * 2, top: px(self.y), bottom: px(self.y) + dot * 2.2, weight: 100 }] : []),
+      ...others.map((dancer) => aroundDot(px(dancer.x), px(dancer.y), dot, 2)),
+      // 右上角「只看 X 号 ×」，左上角「镜像」「橙色虚线圈＝…」。
+      { left: side - 110, right: side, top: 0, bottom: 34, weight: 50 },
+      { left: 0, right: side * 0.6, top: 0, bottom: 30, weight: 5 },
+    ],
+  });
+  return { ...place, width, fontSize, text };
+}
+
+/**
  * 会动的舞台：站定时显示队形；换位时每个人沿直线从上一个队形走到下一个，
  * 同时画出位移路径（虚线）和要去的位置（带编号的空心圆，画在人的下面）。
  * 时间大约每 0.1 秒更新一次；两次更新之间用 Animated 补间，所以人是连续移动的。
  * 舞台是正方形，取所在区域里放得下的最大边长。
  * 走位线、终点圈和圆点外的细描边用同一个「走位颜色」（routeColorPicker：设了颜色用设的，没设的按编号从 8 色里取）。
  */
-export function FormationMotionStage({ moment, time, focusId = null, onFocus, allDancers }: {
+export function FormationMotionStage({ moment, time, focusId = null, onFocus, allDancers, nextStep = null }: {
   moment: StageMoment;
   time: number;
   /** 只看这个人的走位线（点舞台上的人选中，点空白恢复）。 */
@@ -106,6 +143,8 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
   onFocus?: (id: number | null) => void;
   /** 这支舞里所有出现过的舞者：没设颜色的人取色时跳过其中手动选用的颜色。不给时只看此刻台上的人。 */
   allDancers?: FormationDancer[];
+  /** 只看的那个人接下来做什么（nextStepFor）：几点走、去哪、还是先不动。看全部时不给，免得画面乱。 */
+  nextStep?: NextStep | null;
 }) {
   // 按用到的颜色缓存（routeColorKey）：没传 allDancers 时台上的人每帧是新数组，也不每帧重建。
   const colorSource = allDancers ?? moment.dancers;
@@ -152,28 +191,20 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
 
   useEffect(() => () => { positions.forEach((value) => value.stopAnimation()); }, [positions]);
 
+  // 换位已经开始、他自己还没起步时，路线和终点上面已经画着，只留「几点走」那块牌子。
+  const step = focusId !== null ? nextStep : null;
+  const ahead = step && focusId !== null && moment.phase !== "move" && (step.kind === "move" || step.kind === "enter")
+    ? { id: focusId, move: step.kind === "move" ? step.move : null, to: step.kind === "move" ? step.move.to : step.to } : null;
+  const stepLabel = step && focusId !== null && side > 0
+    ? placeStepLabel(nextStepText(step, focusLabel), step.kind === "move" ? step.move.to : step.kind === "enter" ? step.to : null, focusDancer, moment.dancers, side) : null;
+
   return (
     <View style={styles.stageFit} onLayout={(event: LayoutChangeEvent) => setBox(event.nativeEvent.layout)}>
       {side > 0 ? (
         <View style={[styles.stage, { width: side, height: side }]}>
           <Svg viewBox="0 0 100 100" style={StyleSheet.absoluteFill}>
             <FormationStageBackdrop />
-            {moment.moves.map((move) => {
-              const faded = focusMoving && focusId !== move.id;
-              const colour = moveColour(move.id);
-              // 真实轨迹：看到的段实线、补的 / 可疑的段虚线；没有轨迹就是虚直线。都用这个人的走位颜色。
-              if (move.path && move.path.length > 1) {
-                return trajectoryRuns(move.path).map((run, index) => (
-                  <Polyline key={`path-${move.id}-${index}`} points={run.points} fill="none" stroke={colour}
-                    strokeWidth={run.seen ? "0.8" : "0.5"} strokeDasharray={run.seen ? undefined : "1.2 1.2"}
-                    strokeLinejoin="round" strokeLinecap="round" opacity={faded ? FOCUS_FADED : 0.85} />
-                ));
-              }
-              return (
-                <Line key={`path-${move.id}`} x1={move.from.x} y1={move.from.y} x2={move.to.x} y2={move.to.y}
-                  stroke={colour} strokeWidth="0.6" strokeDasharray="1.6 1.4" opacity={faded ? FOCUS_FADED : 0.75} />
-              );
-            })}
+            {moment.moves.map((move) => routeLine(move, moveColour(move.id), focusMoving && focusId !== move.id ? FOCUS_FADED : 1))}
             {allUnknown ? (
               <SvgText x="50" y="96" fontSize="3.2" fill={STUDIO_COLORS.muted} textAnchor="middle" fontWeight="600">
                 {tx("这段还没编号，暂不画走位线")}
@@ -189,27 +220,30 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
             // 要去的位置画在人的下面：圈比圆点大一圈，别人站在那里时照样露出边来。以前画在最上面，圈和小编号牌压在正走过去的人身上，
             // 6 号身上盖着一块「5」，看着像有两个 5 号、没有 6 号（盲审第七轮 4.2）。
             <Svg pointerEvents="none" viewBox="0 0 100 100" style={StyleSheet.absoluteFill}>
-              {moment.moves.map((move) => {
-                const labelX = Math.max(3, Math.min(97, move.to.x + 4.4));
-                const labelY = Math.max(3, Math.min(97, move.to.y - 4.4));
-                const colour = moveColour(move.id);
-                // 「只看某人」时别人的终点圈和编号牌跟走位线一样淡下去。
-                const opacity = focusMoving && focusId !== move.id ? FOCUS_FADED : 1;
-                return [
-                  <Circle key={`target-${move.id}`} cx={move.to.x} cy={move.to.y} r="5" fill="none"
-                    stroke={colour} strokeWidth="0.8" opacity={opacity} />,
-                  <Circle key={`target-badge-${move.id}`} cx={labelX} cy={labelY} r="2.2" fill={STUDIO_COLORS.background}
-                    stroke={colour} strokeWidth="0.4" opacity={opacity} />,
-                  <SvgText key={`target-number-${move.id}`} x={labelX} y={labelY + 1} fontSize="2.8" fill={STUDIO_COLORS.text}
-                    textAnchor="middle" fontWeight="700" opacity={opacity}>{move.id}</SvgText>,
-                ];
-              })}
+              {/* 「只看某人」时别人的终点圈和编号牌跟走位线一样淡下去。 */}
+              {moment.moves.map((move) => routeTarget(move.id, move.to, moveColour(move.id), focusMoving && focusId !== move.id ? FOCUS_FADED : 1))}
             </Svg>
+          ) : null}
+          {/* 只看一个人、还站着：他下一步去哪先淡淡画出来，换位一开始就换成上面那份全亮的，位置和路线是同一份。 */}
+          {ahead ? (
+            <FadeInView key={`ahead-${focusId}-${moment.block?.formationId}`} testID="next-step-route" offset={0} style={StyleSheet.absoluteFill}>
+              <Svg viewBox="0 0 100 100" style={StyleSheet.absoluteFill}>
+                {ahead.move ? routeLine(ahead.move, moveColour(ahead.id), AHEAD_STRENGTH) : null}
+                {routeTarget(ahead.id, ahead.to, moveColour(ahead.id), AHEAD_STRENGTH)}
+              </Svg>
+            </FadeInView>
           ) : null}
           {moment.dancers.map((dancer) => (
             <StageDancer key={keyOf(dancer)} dancer={dancer} position={positions.get(keyOf(dancer))!} side={side} ring={dancer.unidentified ? UNIDENTIFIED_DANCER_COLOR : routeColor(dancer)}
               dim={moment.phase === "before" || (focusMoving && dancer.id !== focusId)} />
           ))}
+          {stepLabel ? (
+            <View pointerEvents="none" style={[styles.stepLabelBox, { left: stepLabel.left, top: stepLabel.top, width: stepLabel.width }]}>
+              <View testID="next-step-label" style={styles.stepLabel}>
+                <Text numberOfLines={1} allowFontScaling={false} style={[styles.stepLabelText, { fontSize: stepLabel.fontSize, lineHeight: stepLabel.fontSize * 1.3 }]}>{stepLabel.text}</Text>
+              </View>
+            </View>
+          ) : null}
           {onFocus ? (
             // 点人只看他的走位线，点空白恢复；圆点小、还在动，所以按最近的人判断，命中范围至少 44 点。
             <Pressable accessibilityRole="button" accessibilityLabel={tx("点舞台上的人只看他的走位线")}
@@ -526,6 +560,10 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   laneLabelReview: { color: STUDIO_COLORS.warning },
+  // 牌子的宽是按字数估的（要先知道多宽才好挑位置），字在里面居中。
+  stepLabelBox: { position: "absolute", alignItems: "center" },
+  stepLabel: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 10, backgroundColor: "rgba(0,0,0,0.72)" },
+  stepLabelText: { color: STUDIO_COLORS.text, fontWeight: "700" },
   focusChip: { position: "absolute", top: 6, right: 6, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 12, backgroundColor: "rgba(0,0,0,0.6)" },
   focusChipText: { color: STUDIO_COLORS.text, fontSize: 12, fontWeight: "700" },
   legend: { flexDirection: "row", flexWrap: "wrap", columnGap: STUDIO_SPACE.sm, rowGap: 2 },
