@@ -4,11 +4,19 @@
  */
 import type { TrajectoryPoint } from "./realTrajectories";
 
-/** 打开「原始站位」时每个队形显示什么：识别到的原始站位；你手动改过的队形仍显示你改的站位。 */
-export function formationsForView<T extends { dancers: unknown[]; rawDancers?: unknown[]; isManuallyEdited?: boolean }>(formations: T[], raw: boolean): T[] {
+/**
+ * 打开「原始站位」时每个队形显示什么：队形里现在这些人，站在识别到的位置，手动改过的队形也一样
+ *（盲审第七轮 2.12 / 3.8：标着「原始站位」，手改过的队形画的却是改过的位置，拿来和视频对照会以为视频里本来就这么站）。
+ * 识别时不在这个队形里的人（后来加的）没有识别到的位置，留在现在的位置；去掉了的人不回来。和编辑页「恢复原始站位」同一条。
+ */
+export function formationsForView<D extends { id: number }, T extends { dancers: D[]; rawDancers?: D[]; isManuallyEdited?: boolean }>(formations: T[], raw: boolean): T[] {
   if (!raw) return formations;
-  return formations.map((formation) => formation.isManuallyEdited || !formation.rawDancers
-    ? formation : { ...formation, dancers: formation.rawDancers });
+  return formations.map((formation) => {
+    if (!formation.rawDancers) return formation;
+    if (!formation.isManuallyEdited) return { ...formation, dancers: formation.rawDancers };
+    const detected = new Map(formation.rawDancers.map((dancer) => [dancer.id, dancer]));
+    return { ...formation, dancers: formation.dancers.map((dancer) => detected.get(dancer.id) ?? dancer) };
+  });
 }
 
 /** 把一条真实轨迹拆成连续的几段：看到的段画实线，补的 / 可疑的段画虚线（设计稿第四节）。 */

@@ -449,8 +449,10 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
         if (swapped === formation.dancers) return formation;
         changed = true;
         // 待确认原因里的编号跟着对调（审查 C-09）。
-        // 原始站位里的两人也对调（和复核页的对调一致），否则「恢复原始站位」会悄悄撤掉这次对调（审查 2026-11-30 必须改 1）。
-        return { ...formation, dancers: swapped, ...(formation.rawDancers ? { rawDancers: swapDancerPlacement(formation.rawDancers, a, b) } : {}), isManuallyEdited: true, ...(formation.reviewReasons ? { reviewReasons: swapReviewReasons(formation.reviewReasons, a, b) } : {}) };
+        // 「从此起对调编号」是说编号认错了：识别到的站位里这两人也对调（和复核页的对调一致），否则「恢复原始站位」会悄悄撤掉它
+        //（审查 2026-11-30 必须改 1）。「交换位置（仅此队形）」是给两人换了位置，和拖动一样：视频里站的还是原来那样，原始站位不动
+        //（盲审第七轮 3.8：换过位置的两个人，「原始站位」里也跟着换了，和视频对不上）。
+        return { ...formation, dancers: swapped, ...(formation.rawDancers && formationId === undefined ? { rawDancers: swapDancerPlacement(formation.rawDancers, a, b) } : {}), isManuallyEdited: true, ...(formation.reviewReasons ? { reviewReasons: swapReviewReasons(formation.reviewReasons, a, b) } : {}) };
       });
       if (!changed) return state;
       return withFormationEditHistory(state, {

@@ -856,7 +856,6 @@ export const EN: Record<string, string> = {
   "显示标准队形": "Show the standard formation",
   "原始站位": "Detected",
   "标准队形": "Standard",
-  "这个队形手动改过，显示的是你改的站位。": "You edited this formation, so your positions are shown.",
   "原始站位已打开：正在显示识别到的原始站位，点一下切回标准队形": "Detected positions on: showing where dancers were detected. Tap to show standard formations",
   "原始站位已关闭：正在显示标准队形，点一下看识别到的原始站位": "Detected positions off: showing standard formations. Tap to show where dancers were detected",
   "直线走位": "Straight paths",

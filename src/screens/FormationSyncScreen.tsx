@@ -91,7 +91,7 @@ export default function FormationSyncScreen() {
   const storedFormations = preview ? preview.formations : choreo.choreography.formations;
   const run = preview ?? choreo.autoAnalysis;
   const holds = run?.segments;
-  // 「原始站位」：识别到的站位（手动改过的队形仍是你改的）；没有任何原始站位的项目不出这个开关。
+  // 「原始站位」：识别到的站位（手动改过的队形也是）；没有任何原始站位的项目不出这个开关。
   const hasRaw = storedFormations.some((formation) => Boolean(formation.rawDancers));
   const showRaw = rawView && hasRaw;
   const formations = useMemo(() => formationsForView(storedFormations, showRaw), [storedFormations, showRaw]);
@@ -108,7 +108,7 @@ export default function FormationSyncScreen() {
   // 两个都记成开（旧版本、别的页面同时改过）：把「完整路线」落盘改成关，免得之后关掉直线走位时它自己冒出来（审查第 1 轮建议 2）。
   useEffect(() => { if (straightPaths && fullPaths) setFullPaths(false); }, [straightPaths, fullPaths, setFullPaths]);
   // 轨迹和时间线用同一套端点（formationsForView 之后的队形）：开「原始站位」时按识别到的站位重算一次，
-  // 缩放、退直线的判断都对着原始站位；不开时就是存着的队形，引用不变不重算。手动改过的队形两边都用你改的。
+  // 缩放、退直线的判断都对着原始站位；不开时就是存着的队形，引用不变不重算。
   // 切「镜像」只在外面翻一层（审查建议 2）。审查第 1 轮必须改 1：原先固定按标准队形算，切原始站位后
   // 端点差被线性摊进等待区（站在原地的人漂移），差超过门槛还会把真走位退成直线。
   // 审查第 2 轮 A7：「原始站位」「直线走位」两个开关都从本机读回来以后才算（读回来之前一律按关，先按标准队形算一遍、

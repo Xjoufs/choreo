@@ -667,9 +667,6 @@ export default function ReviewStep({
               ))}
             </View>
           ) : null}
-          {selectedFormation && rawView && selectedFormation.isManuallyEdited && selectedFormation.rawDancers ? (
-            <Text numberOfLines={2} style={styles.viewSwitchNote}>{tx("这个队形手动改过，显示的是你改的站位。")}</Text>
-          ) : null}
           {/* 为什么待确认（被挡住、蹲下弯腰）：一行，确认后不再显示（设计稿 R-01、R-02）。 */}
           {/* 有"?"位的卡（cards-snap 设计稿第六节）：这句排在其它待确认原因前面；已确认的卡上"?"也照样能点。 */}
           {selectedFormation && describeUnidentified(selectedFormation, unidentifiedContext, maxNamings) ? (
@@ -933,7 +930,6 @@ const styles = StyleSheet.create({
   viewSwitchItemOn: { backgroundColor: STUDIO_COLORS.accentSoft },
   viewSwitchText: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, fontWeight: "700" },
   viewSwitchTextOn: { color: STUDIO_COLORS.text },
-  viewSwitchNote: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, lineHeight: 17 },
   captionLegend: { color: "#f2a122", fontSize: STUDIO_TYPE.caption, fontWeight: "700" },
   statePill: { paddingHorizontal: STUDIO_SPACE.xs, paddingVertical: 2, borderRadius: 10 },
   statePending: { backgroundColor: "rgba(241,198,109,0.16)" },
