@@ -104,8 +104,11 @@ type FormationRangeProblem =
   | { kind: "invalid" }
   /** 结束不晚于开始（或短于 MIN_RANGE_SECONDS）。 */
   | { kind: "too-short" }
-  /** 伸进了前一个队形：最早只能从 limit 开始。 */
-  | { kind: "before-previous"; limit: number }
+  /**
+   * 伸进了前一个队形：最早只能从 limit 开始。带 previousStart 的，前一个队形的结束时间只是推算的、会让开，
+   * 拦住的是它的开始：说「前一个队形站到那时」就和列表上写的结束时间对不上（盲审第七轮复查 16）。
+   */
+  | { kind: "before-previous"; limit: number; previousStart?: number }
   /** 伸进了后一个队形：最晚只能到 limit。 */
   | { kind: "after-next"; limit: number };
 
@@ -128,8 +131,10 @@ export function formationRangeProblem(
   const previous = timeline[index - 1];
   const next = timeline[index + 1];
   // 前一个队形的结束时间如果只是推算的（手工队形），它会跟着让：只要不早过它自己的开始。
-  const earliest = previous ? (previous.estimated ? previous.start + MIN_RANGE_SECONDS : previous.end) : 0;
-  if (previous && start < earliest - 1e-6) return { kind: "before-previous", limit: earliest };
+  if (previous?.estimated && start < previous.start + MIN_RANGE_SECONDS - 1e-6) {
+    return { kind: "before-previous", limit: previous.start + MIN_RANGE_SECONDS, previousStart: previous.start };
+  }
+  if (previous && !previous.estimated && start < previous.end - 1e-6) return { kind: "before-previous", limit: previous.end };
   if (next && end > next.start + 1e-6) return { kind: "after-next", limit: next.start };
   return null;
 }

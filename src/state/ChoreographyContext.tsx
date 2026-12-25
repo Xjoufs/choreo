@@ -17,7 +17,7 @@ import { createLocalProjectIdentity, DEFAULT_PROJECT_TITLE } from "../services/p
 import type { ProjectDraft, ProjectRestoreData, ReplacedWork, ReviewSource, UnfinishedNaming } from "../types/project";
 import { withShapeOfDancers } from "../cv/formationShape";
 import { confirmedFormation, reviewReasonsAmong, swapDancerPlacement, swapReviewReasons, withoutFormation } from "../cv/runCorrections";
-import { FORMATION_MIN_GAP } from "../utils/addFormation";
+import { FORMATION_MIN_GAP, nameAfterRetiming } from "../utils/addFormation";
 import { withoutSettledDepthDoubts } from "../utils/depthUncertainty";
 import { buildFormationTimeline, formationRangeProblem, ownRangeOf } from "../cv/formationTimeline";
 
@@ -387,9 +387,9 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
       const formations = ordered.map((formation) => {
         if (formation.formationId !== formationId) return formation;
         const own = ownRangeOf(formation);
-        if (!own || (videoTime >= own.start && videoTime <= own.end)) return { ...formation, videoTime, isManuallyEdited: true };
+        if (own && videoTime >= own.start && videoTime <= own.end) return { ...formation, videoTime, isManuallyEdited: true };
         const { startTime: _startTime, endTime: _endTime, ...rest } = formation;
-        return { ...rest, videoTime, isManuallyEdited: true };
+        return { ...rest, name: nameAfterRetiming(formation.name, videoTime), videoTime, isManuallyEdited: true };
       });
       return withRetimedFormation(state, formations, formationId);
     }
@@ -406,7 +406,7 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
         // 代表时刻留在这一段里：原来就在里面的不动，被甩到外面的贴到最近的一头。
         const videoTime = Math.min(endTime, Math.max(startTime, formation.videoTime));
         moved = videoTime !== formation.videoTime;
-        return { ...formation, startTime, endTime, videoTime, isManuallyEdited: true };
+        return { ...formation, name: nameAfterRetiming(formation.name, startTime), startTime, endTime, videoTime, isManuallyEdited: true };
       });
       return moved ? withRetimedFormation(state, formations, formationId)
         : withFormationEditHistory(state, { choreography: { ...state.choreography, formations } });
