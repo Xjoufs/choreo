@@ -1,10 +1,10 @@
 import { Feather } from "@expo/vector-icons";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect, useIsFocused } from "expo-router";
 
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TOUCH, STUDIO_TYPE, STUDIO_WEIGHT } from "../../constants/theme";
-import { buildFormationTimeline, stageAtTime, timelineDuration, type TimelineBlock } from "../../cv/formationTimeline";
+import { blockAtTime, buildFormationTimeline, stageAtTime, timelineDuration, type TimelineBlock } from "../../cv/formationTimeline";
 import { describeIdentityCoverage, describeStagePositions } from "../../text/identityText";
 import { describePlayheadAway } from "../../text/stageMomentText";
 import { dancersInDance, doubtsAmong, identityDoubtEvents, identityDoubts, nextConfirmationTime } from "../../cv/runCorrections";
@@ -12,7 +12,7 @@ import { describeLastingRing, describeReviewReason, positionDoubtDancerIds } fro
 import { useDancerReference } from "../../hooks/useDancerReference";
 import { formationsForView, useProjectViewFlag } from "../../hooks/useProjectViewFlag";
 import { useChoreography } from "../../state/useChoreography";
-import { useEditor, useEditorDispatch } from "../../state/useEditor";
+import { useEditor, useEditorDispatch, useEditorStateRef } from "../../state/useEditor";
 import type { Formation } from "../../types/formation";
 import type { FormationTransition } from "../../types/nativePose";
 import { formatTime, formatTimeRange } from "../../utils/formatTime";
@@ -23,7 +23,7 @@ import VideoPanel from "../VideoPanel";
 import FormationReviewSequence from "./FormationReviewSequence";
 import IdentityCorrectionBar, { BESIDE_PEOPLE_WIDTH } from "./IdentityCorrectionBar";
 import ReviewTransport from "./ReviewTransport";
-import { buildReviewSequence, landingAfterRemoval, type ReviewSequenceItem } from "./reviewSequenceModel";
+import { buildReviewSequence, landingAfterRemoval, landingAtTime, type ReviewSequenceItem } from "./reviewSequenceModel";
 import { buildReviewVideoLabels, type ReviewVideoLabel } from "./reviewVideoOverlay";
 import { tx } from "../../i18n/tx";
 import type { AddNamingOutcome, SwapSettled } from "../../hooks/useAutoFormationAnalysis";
@@ -249,6 +249,8 @@ export default function ReviewStep({
 }: ReviewStepProps) {
   const { state, dispatch } = useChoreography();
   const editorDispatch = useEditorDispatch();
+  const editorNow = useEditorStateRef();
+  const isFocused = useIsFocused();
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   /** 刚点「正确」确认的那个队形：标题下面留一句「队形 2 已确认 · 撤销」，页面自动跳走以后也看得见刚才确认了谁。 */
   const [justConfirmed, setJustConfirmed] = useState<JustConfirmed | null>(null);
@@ -383,8 +385,27 @@ export default function ReviewStep({
     if (item) selectItem(item);
   }, [selectItem]));
 
+  /** 这一页第一次选队形之前，是不是被编排谱盖着的。 */
+  const wasCovered = useRef(false);
   /** 上一次确实停在的那个队形、它的时刻和当时的队形顺序；它不在了时用来决定停到哪。 */
   const lastSelected = useRef<{ id: string; time: number; ids: string[] } | null>(null);
+  /**
+   * 换一份结果看：停在同一刻、同一个队形上，只换站位（见 landingAtTime）。在点的这一下里就定好，不等换完再挑，
+   * 不然中间会闪一帧别的队形。
+   */
+  const switchSource = (source: "current" | "preview") => {
+    if (source === state.reviewSource) return;
+    const shown = source === "preview" ? state.analysisPreview?.formations ?? [] : state.choreography.formations;
+    const segments = (source === "preview" ? state.analysisPreview : state.autoAnalysis)?.segments;
+    const now = editorNow.current.currentTime;
+    const landing = landingAtTime(buildFormationTimeline(shown, segments, videoDuration), now);
+    editorDispatch({ type: "SET_PLAYING", payload: false });
+    if (landing && landing.time !== now) editorDispatch({ type: "SET_CURRENT_TIME", payload: landing.time });
+    setSelectedItemId(landing?.formationId ?? null);
+    setDetailsExpanded(false);
+    onSelectReviewSource?.(source);
+  };
+
   /** 停着的队形被删掉后落到了哪个：撤销把它放回来时，只要人还停在落点上，就回到它身上。 */
   const removedSelection = useRef<{ id: string; landedOn: string } | null>(null);
   useEffect(() => {
@@ -403,10 +424,16 @@ export default function ReviewStep({
       return;
     }
     // 盖在别的页下面、还没选过：先不选（画面上显示的已经是会被选中的那个），等露出来再选、再拨时间。
-    if (inBackground && selectedItemId === null) return;
+    if (inBackground && selectedItemId === null) { wasCovered.current = true; return; }
     // 停着的队形不在了：只是它被删掉，就停到补上它位置的那个；整份识别结果换了，就停到时间上最近的那个。
     // 都不跳回开头。只有还没选过任何队形时，才从第一个待确认的开始。
     const from = selectedItemId !== null ? lastSelected.current : null;
+    // 刚从盖在上面的编排谱过来：人在那边停在哪一刻，这里就打开哪个队形，视频不动（盲审第七轮 2.14：停在 0:44 点「检查编号」，
+    // 打开的是 0:10 的队形）。视频还在开头没动过，就照旧从第一个待确认的开始。
+    if (from === null && wasCovered.current && hasPlayableVideo && editorNow.current.currentTime > 0.05) {
+      const here = blockAtTime(timeline, editorNow.current.currentTime);
+      if (here) { setSelectedItemId(here.formationId); return; }
+    }
     const initialItem = from !== null
       ? landingAfterRemoval(sequence, from)
       : sequence.find((item) => item.id === preferredItemId) ?? sequence[0];
@@ -423,6 +450,9 @@ export default function ReviewStep({
     // 以前挂载时也跟，结果页面停在队形 1、视频却已经拨到第一个待确认的队形（2026-12-23 走查）。
     if (followedEdit.current === editedFormationId) return;
     followedEdit.current = editedFormationId;
+    // 这一页正在眼前时「选中队形」变了，不是人在编辑页换的：点「换成新的」会把它放回第一个队形。跟过去的话，
+    // 视频停在 0:08，标题和队形图却是队形 1（盲审第七轮 3.6 / 4.5 / 4.6）。
+    if (isFocused) return;
     // 在那边进了编辑页、换了队形：用户自己换了地方，回来不再拉回走之前的那个。
     returnToItemId.current = null;
     if (!editedFormationId) return;
@@ -640,6 +670,8 @@ export default function ReviewStep({
     ? state.choreography.formations.length > 0
       ? tx("原来的队形还没动，满意再换。")
       : tx("对着视频看下面的队形，没问题就点「换成新的」。")
+    // 两份之间来回比较时，这一份也写一行：少一行的话标题下面整页上移，两边对不齐（盲审第七轮 4.9）。
+    : state.analysisPreview && !emptyPreview && onSelectReviewSource ? tx("作品里现在用的是这一份。")
     : hasPlayableVideo || noVideoProject ? null : tx("可以浏览和编辑队形；检查编号需要原视频。");
 
   const coverageInfo = coverage ? {
@@ -714,7 +746,7 @@ export default function ReviewStep({
                   accessibilityState={{ selected: state.reviewSource === source }}
                   aria-selected={state.reviewSource === source}
                   style={state.reviewSource === source ? styles.tabSelected : styles.tab}
-                  onPress={() => { setSelectedItemId(null); onSelectReviewSource(source); }}>
+                  onPress={() => switchSource(source)}>
                   <Text style={state.reviewSource === source ? styles.selectedSourceText : styles.chipText}>{source === "current" ? tx("现在的") : tx("新识别的")}</Text>
                 </Pressable>
               ))}

@@ -1,0 +1,120 @@
+// 检查页停在哪个队形上：换一份结果看、点「换成新的」、从编排谱过来（盲审第七轮 3.5 / 4.9、3.6 / 4.5 / 4.6、2.14）。
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { harness } from "./support/guidedWorkflowHarness.mjs";
+
+const nodes = (tree) => Array.isArray(tree) ? tree.flatMap(nodes)
+  : tree && typeof tree === "object" ? [tree, ...nodes(tree.props?.children)] : [];
+const find = (tree, match) => nodes(tree).find(match);
+const labelled = (tree, label) => find(tree, (node) => node.props?.accessibilityLabel === label);
+
+/** spans：[开始, 结束, 代表画面的那一刻, 待确认]。 */
+const formations = (prefix, spans) => spans.map(([startTime, endTime, videoTime, needsReview], index) => ({
+  formationId: `${prefix}${index + 1}`, name: `队形 ${index + 1} · 一排`, videoTime, startTime, endTime, needsReview, isAIGenerated: true, isManuallyEdited: false,
+  dancers: [{ id: 1, x: 20 + index, y: 50, name: "1" }],
+}));
+const analysis = (list, applicationStatus) => ({ engine: "coreml", platform: "ios", model: "m", sampleFps: 10, expectedPeople: 1, processedAt: "2026-12-25T00:00:00Z",
+  applicationStatus, targetPoints: [], targetCoverage: { totalFrameCount: 1, usableFrameCount: 1 }, frames: [], segments: [], formations: list, formationTransitions: [] });
+
+const OLD = formations("old", [[0, 5, 4, false], [7, 12, 8, false], [14, 19, 16, false], [21, 26, 22, false]]);
+const NEW = formations("new", [[0, 5, 3, false], [7.4, 12, 10, true], [14.2, 19, 15, true], [21, 26, 24, true]]);
+
+function page({ props = {}, time = 0 } = {}) {
+  const base = harness();
+  const initial = base.state;
+  const h = harness({ ...initial, projectId: "p", videoStatus: "loaded", videoInfo: { uri: "file:///stage.mov", duration: 48 },
+    choreography: { ...initial.choreography, formations: OLD }, selectedFormationId: "old1", autoAnalysis: analysis(OLD, "applied"),
+    analysisPreview: analysis(NEW, "preview"), reviewSource: "preview" }, { editor: { currentTime: time } });
+  const component = h.load("src/components/workflow/ReviewStep.tsx").default;
+  const given = { pendingApplication: true, onSelectReviewSource: (source) => h.dispatch({ type: "SET_REVIEW_SOURCE", payload: source }), ...props };
+  const render = (next = {}) => { Object.assign(given, next); h.render(component, given); return h.render(component, given); };
+  const selected = () => find(render(), (node) => node.type === "FormationReviewSequence").props.selectedItemId;
+  return { h, render, selected };
+}
+
+test("looking at the other result stays on the same moment: only the positions change, there and back", () => {
+  const { h, render, selected } = page();
+  assert.equal(selected(), "new2", "opens on the first formation to confirm");
+  labelled(render(), "现在的").props.onPress();
+  // 点下去的这一次渲染就已经对了，不先闪一帧别的队形。
+  assert.equal(selected(), "old2", "used to go to formation 1");
+  assert.equal(h.editor.currentTime, 10, "the video did not move");
+
+  find(render(), (node) => node.type === "ReviewTransport").props.onStep(1);
+  assert.equal(selected(), "old3");
+  assert.equal(h.editor.currentTime, 16);
+  labelled(render(), "新识别的").props.onPress();
+  assert.equal(selected(), "new3", "used to go to the first formation to confirm (new2)");
+  assert.equal(h.editor.currentTime, 16);
+  labelled(render(), "现在的").props.onPress();
+  assert.equal(selected(), "old3");
+  assert.equal(h.editor.currentTime, 16);
+});
+
+test("when the other result has nobody standing still at this moment, the nearest formation is shown and the video moves only to its edge", () => {
+  const { h, render, selected } = page();
+  selected();
+  labelled(render(), "现在的").props.onPress();
+  h.editor.currentTime = 7.1;
+  labelled(render(), "新识别的").props.onPress();
+  assert.equal(selected(), "new2", "formation 2 starts at 7.4 here; not back to formation 1");
+  assert.ok(Math.abs(h.editor.currentTime - 7.45) < 1e-9, String(h.editor.currentTime));
+  labelled(render(), "现在的").props.onPress();
+  assert.equal(selected(), "old2");
+});
+
+test("tapping the tab that is already open changes nothing", () => {
+  const { h, render, selected } = page();
+  selected();
+  find(render(), (node) => node.type === "ReviewTransport").props.onStep(1);
+  assert.equal(selected(), "new3");
+  labelled(render(), "新识别的").props.onPress();
+  assert.equal(selected(), "new3", "used to jump back to the first formation to confirm");
+  assert.equal(h.editor.currentTime, 15);
+});
+
+test("both results have a line under the title, so the page does not shift between them", () => {
+  const { render } = page();
+  const text = (tree) => JSON.stringify(nodes(tree).filter((node) => node.type === "Text").map((node) => node.props.children));
+  assert.match(text(render()), /原来的队形还没动，满意再换。/);
+  labelled(render(), "现在的").props.onPress();
+  assert.match(text(render()), /作品里现在用的是这一份。/);
+});
+
+test("replacing keeps the page on the formation the video is on, although the work's own selection goes back to the first", () => {
+  const { h, render, selected } = page();
+  selected();
+  find(render(), (node) => node.type === "ReviewTransport").props.onStep(1);
+  assert.equal(selected(), "new3");
+  h.dispatch({ type: "APPLY_AUTO_FORMATION_ANALYSIS", payload: h.state.analysisPreview, replaceExisting: true });
+  assert.equal(h.state.selectedFormationId, "new1", "the store selects the first formation");
+  assert.equal(selected(), "new3", "used to show formation 1 over a video at 0:15");
+  assert.equal(h.editor.currentTime, 15);
+});
+
+test("a formation switched in the editor, which lies over this page, is still followed on the way back", () => {
+  const { h, render, selected } = page();
+  h.dispatch({ type: "APPLY_AUTO_FORMATION_ANALYSIS", payload: h.state.analysisPreview, replaceExisting: true });
+  selected();
+  h.setFocused(false);
+  render();
+  h.dispatch({ type: "SET_SELECTED_FORMATION_ID", payload: "new4" });
+  render();
+  h.setFocused(true);
+  assert.equal(selected(), "new4");
+});
+
+test("coming from the watch page opens the formation at the moment it was left on; untouched, it starts at the first to confirm", () => {
+  const from = (time) => {
+    const { h, render, selected } = page({ props: { inBackground: true } });
+    h.dispatch({ type: "APPLY_AUTO_FORMATION_ANALYSIS", payload: h.state.analysisPreview, replaceExisting: true });
+    render();
+    h.editor.currentTime = time;
+    render({ inBackground: false });
+    return { id: selected(), time: h.editor.currentTime };
+  };
+  assert.deepEqual(from(23), { id: "new4", time: 23 }, "used to open the first formation to confirm, at 0:10");
+  assert.deepEqual(from(2), { id: "new1", time: 2 }, "also when that formation needs no confirming");
+  assert.deepEqual(from(0), { id: "new2", time: 10 });
+});

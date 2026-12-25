@@ -350,6 +350,7 @@ export const EN: Record<string, string> = {
   "从头跟视频看": "Watch with the video from the start",
   "从头看": "Watch from start",
   "本次分析没有生成可用队形，原始记录和现有作品均已保留。": "This analysis produced no usable formations. The original record and your existing work were kept.",
+  "作品里现在用的是这一份。": "These are the formations your work uses now.",
   "原来的队形还没动，满意再换。": "Your current work is unchanged. Formations are only replaced when you adopt the preview.",
   "对着视频看下面的队形，没问题就点「换成新的」。": "Compare the formations below with the video; if they look right, tap “Use these formations”.",
   "可以浏览和编辑队形；检查编号需要原视频。": "You can browse and edit formations; checking who is who needs the original video.",
