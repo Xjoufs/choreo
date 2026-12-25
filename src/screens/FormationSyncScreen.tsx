@@ -546,20 +546,21 @@ export default function FormationSyncScreen() {
       </View>
       {/* 舞台按父容器大小取边长（stageFit 是 flex: 1）：外面这层必须撑满，否则高度为 0、舞台整个不画（2026-11-28 起的 bug，主人 2026-12-01 在 iPad 上发现）。 */}
       <View testID="sync-stage-wrap" style={styles.stageWrap}>
-        <FormationMotionStage moment={moment} time={time} focusId={focusId} onFocus={setFocusId} allDancers={allDancers} nextStep={nextStep} />
-        {/* 开关收进 … 菜单以后容易忘：开着的在舞台角上并排标一下；放不下就换行，不伸到右上角「只看 X 号 ×」那里。 */}
-        {badges.length > 0 || ringOnStage ? (
-          <View testID="sync-badge-row" pointerEvents="none" style={styles.badgeRow}>
-            {badges.map((badge) => <View key={badge.key} style={styles.mirrorBadge}><Text style={styles.mirrorBadgeText}>{badge.label}</Text></View>)}
-            {/* 舞台上现在有人带橙色虚线圈：就在这儿说是什么。以前只有检查页和「…→说明」里写了（盲审第四轮 3.4）。 */}
-            {ringOnStage ? (
-              <View testID="sync-ring-note" style={styles.ringNote}>
-                <View style={styles.ringNoteSwatch} />
-                <Text numberOfLines={1} style={styles.ringNoteText}>{tx("橙色虚线圈＝位置没把握")}</Text>
-              </View>
-            ) : null}
-          </View>
-        ) : null}
+        <FormationMotionStage moment={moment} time={time} focusId={focusId} onFocus={setFocusId} allDancers={allDancers} nextStep={nextStep}>
+          {/* 开关收进 … 菜单以后容易忘：开着的在舞台角上并排标一下；放不下就换行，不伸到右上角「只看 X 号 ×」那里。 */}
+          {badges.length > 0 || ringOnStage ? (
+            <View testID="sync-badge-row" pointerEvents="none" style={[styles.badgeRow, focusId !== null && styles.badgeRowBesideFocus]}>
+              {badges.map((badge) => <View key={badge.key} style={styles.mirrorBadge}><Text style={styles.mirrorBadgeText}>{badge.label}</Text></View>)}
+              {/* 舞台上现在有人带橙色虚线圈：就在这儿说是什么。以前只有检查页和「…→说明」里写了（盲审第四轮 3.4）。 */}
+              {ringOnStage ? (
+                <View testID="sync-ring-note" style={styles.ringNote}>
+                  <View style={styles.ringNoteSwatch} />
+                  <Text numberOfLines={2} style={styles.ringNoteText}>{tx("橙色虚线圈＝位置没把握")}</Text>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
+        </FormationMotionStage>
       </View>
     </View>
   );
@@ -804,12 +805,13 @@ const styles = StyleSheet.create({
   /** 点了就做事的项用正文色。以前和「关着的开关」一样是灰字，看着像不能点（盲审第五轮 2.7）。 */
   menuRowAction: { color: STUDIO_COLORS.text },
   menuRowState: { color: STUDIO_COLORS.muted, fontSize: 12, fontWeight: "700" },
-  // 最多占舞台宽度的六成、放不下就换行：右上角留给「只看 X 号 ×」（FormationMotionStage 的 focusChip），两者不重叠。
-  badgeRow: { position: "absolute", top: 6, left: 6, maxWidth: "60%", flexDirection: "row", flexWrap: "wrap", gap: 4 },
-  // 和开关角标同一行，但不是开关：不用蓝底，用页面底色垫着（舞台的边框从它后面过，不从字上划过去）。
-  ringNote: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: STUDIO_COLORS.background },
+  badgeRow: { position: "absolute", top: 6, left: 6, maxWidth: "95%", flexDirection: "row", flexWrap: "wrap", gap: 4 },
+  // 只看一个人时最多占舞台宽度的六成、放不下就换行：右上角留给「只看 X 号 ×」（FormationMotionStage 的 focusChip），两者不重叠。
+  badgeRowBesideFocus: { maxWidth: "60%" },
+  // 和开关角标同一行，但不是开关：不用蓝底，用页面底色垫着。小手机上舞台只有两百来点宽，放不下就写成两行，不截掉「没把握」。
+  ringNote: { flexShrink: 1, maxWidth: "100%", flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: STUDIO_COLORS.background },
   ringNoteSwatch: { width: 10, height: 10, borderRadius: 5, borderWidth: 1, borderStyle: "dashed", borderColor: DEPTH_RING_COLOR },
-  ringNoteText: { color: DEPTH_RING_COLOR, fontSize: 12, fontWeight: "600" },
+  ringNoteText: { flexShrink: 1, color: DEPTH_RING_COLOR, fontSize: 12, fontWeight: "600" },
   badgeInline: { flexDirection: "row", gap: 4 },
   captionRow: { flexDirection: "row", alignItems: "center", gap: STUDIO_SPACE.xs },
   captionFlex: { flex: 1, minWidth: 0 },

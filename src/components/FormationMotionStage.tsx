@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Animated, Easing, Platform, Pressable, StyleSheet, Text, View,
   type AccessibilityActionEvent, type GestureResponderEvent, type LayoutChangeEvent, type ViewInstance,
@@ -141,7 +141,7 @@ function placeStepLabel(text: string, target: { x: number; y: number } | null, s
  * 舞台是正方形，取所在区域里放得下的最大边长。
  * 走位线、终点圈和圆点外的细描边用同一个「走位颜色」（routeColorPicker：设了颜色用设的，没设的按编号从 8 色里取）。
  */
-export function FormationMotionStage({ moment, time, focusId = null, onFocus, allDancers, nextStep = null }: {
+export function FormationMotionStage({ moment, time, focusId = null, onFocus, allDancers, nextStep = null, children }: {
   moment: StageMoment;
   time: number;
   /** 只看这个人的走位线（点舞台上的人选中，点空白恢复）。 */
@@ -151,6 +151,8 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
   allDancers?: FormationDancer[];
   /** 只看的那个人接下来做什么（nextStepFor）：几点走、去哪、还是先不动。看全部时不给，免得画面乱。 */
   nextStep?: NextStep | null;
+  /** 舞台框里左上角的几块牌子（「镜像」「橙色虚线圈＝…」），只占左边六成。舞台是方的、在外框里居中，贴着外框放会骑在舞台边线上。 */
+  children?: ReactNode;
 }) {
   // 按用到的颜色缓存（routeColorKey）：没传 allDancers 时台上的人每帧是新数组，也不每帧重建。
   const colorSource = allDancers ?? moment.dancers;
@@ -265,6 +267,7 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
               </View>
             </View>
           ) : null}
+          {children}
           {onFocus ? (
             // 点人只看他的走位线，点空白恢复；圆点小、还在动，所以按最近的人判断，命中范围至少 44 点。
             <Pressable accessibilityRole="button" accessibilityLabel={tx("点舞台上的人只看他的走位线")}

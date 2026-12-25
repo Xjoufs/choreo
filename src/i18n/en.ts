@@ -405,7 +405,7 @@ export const EN: Record<string, string> = {
   "重新选原视频后即可继续检查编号。": "Re-link the original video to continue checking who is who.",
   "重新选": "Re-link",
   "现在不能对调编号。": "Numbers can't be swapped right now.",
-  "橙色虚线圈＝位置没把握": "Orange dashed ring = position uncertain",
+  "橙色虚线圈＝位置没把握": "Orange ring = unsure spot",
   "虚线圈＝没把握": "Dashed = unsure",
   "已确认": "Confirmed",
   "{0} 已确认": "{0} confirmed",

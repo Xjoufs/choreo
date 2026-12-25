@@ -663,7 +663,7 @@ test("when Straight paths and Full paths were both saved as on, Full paths is sa
   assert.equal(stageTrack(tree).props.fullPaths, false);
 });
 
-// 主人 2026-12-01 的教训：界面测试不做真排版。角标那一行靠结构断言守住：贴左上、最多六成宽、放不下就换行，
+// 主人 2026-12-01 的教训：界面测试不做真排版。角标那一行靠结构断言守住：放在舞台框里、贴左上、只看一个人时最多六成宽、放不下就换行，
 // 右上角留给舞台里的「只看 X 号 ×」（FormationMotionStage 的 focusChip，贴右上）。
 test("the stage badge row wraps inside the left part of the stage, away from the focus chip in the top-right corner", () => {
   const h = harness(project({ videoInfo: video, videoStatus: "loaded" }));
@@ -672,8 +672,10 @@ test("the stage badge row wraps inside the left part of the stage, away from the
   tree = h.render();
   find(tree, (node) => node.props?.accessibilityRole === "switch" && /^镜像已关闭/.test(node.props.accessibilityLabel ?? "")).props.onPress();
   tree = h.render();
+  assert.ok(find(tree, (node) => node.props?.testID === "sync-badge-row"), "the badge row is shown while a switch is on");
+  find(tree, (node) => node.type === "FormationMotionStage").props.onFocus(2);
+  tree = h.render();
   const row = find(tree, (node) => node.props?.testID === "sync-badge-row");
-  assert.ok(row, "the badge row is shown while a switch is on");
   const style = [row.props.style].flat(Infinity).reduce((merged, part) => ({ ...merged, ...(part ?? {}) }), {});
   assert.equal(style.position, "absolute");
   assert.equal(style.flexDirection, "row");
@@ -682,11 +684,13 @@ test("the stage badge row wraps inside the left part of the stage, away from the
   assert.equal(style.right, undefined, "anchored to the left only");
   assert.match(String(style.maxWidth), /^\d+%$/, "the width is capped");
   assert.ok(parseFloat(style.maxWidth) <= 60, `at most 60% of the stage, got ${style.maxWidth}`);
-  // 舞台在同一个外框（sync-stage-wrap）里，角标行和舞台是兄弟节点。
-  const wrap = find(tree, (node) => node.props?.testID === "sync-stage-wrap");
-  assert.ok(find(wrap, (node) => node.type === "FormationMotionStage") && find(wrap, (node) => node.props?.testID === "sync-badge-row"));
+  // 第九轮复查：舞台是方的、在外框里居中，角标贴着外框放就骑在舞台的边线上。它是舞台的孩子，画在方框里面。
+  const stage = find(tree, (node) => node.type === "FormationMotionStage");
+  assert.ok(find(stage, (node) => node === row), "inside the square stage, not beside it");
   const stageSource = readFileSync(path.resolve(sourceRoot, "src/components/FormationMotionStage.tsx"), "utf8");
   assert.match(stageSource, /focusChip: \{ position: "absolute", top: 6, right: 6,/, "the focus chip sits in the top-right corner");
+  const box = stageSource.slice(stageSource.indexOf("style={[styles.stage, { width: side, height: side }]}"));
+  assert.ok(box.indexOf("{children}") > 0 && box.indexOf("{children}") < box.indexOf("styles.focusChip"), "drawn inside the square, under the tap area");
 });
 
 // 第五批（盲审第四轮 3.4）：舞台上有人带橙色虚线圈时，就在舞台角上说是什么；这个队形里没有这样的人就不写。
