@@ -259,7 +259,8 @@ function rebuildWithSwapForTest(run: AutoFormationAnalysisRun, time: number): Au
 }
 
 // ── 第 1 轮审查修复 ──
-import { withDancerLooks, withoutRemovedSpans, withoutFormation, correctionsAsClicks } from "../src/cv/runCorrections";
+import { withDancerLooks, withoutRemovedSpans, withoutFormation } from "../src/cv/runCorrections";
+import { correctionsAsClicks } from "../src/cv/namingAfterSwaps";
 import { detectionCacheKey } from "../src/services/detectionCacheCodec";
 
 test("review 41-5: names and colours follow the dancer into rebuilt formations", () => {
@@ -309,12 +310,12 @@ test("review 41-2: the detection cache is found by the video alone, not by the i
 // ── 第 2 轮审查修复 ──
 test("review 42-2: earlier swaps become two-person namings so re-recognising keeps them", () => {
   const run = rebuildWithSwapForTest(twoHolds(), 4);
-  const clicks = correctionsAsClicks(run, [{ time: 4, a: 1, b: 2 }], { width: WIDTH, height: HEIGHT }, 0.1);
+  const clicks = correctionsAsClicks(run.frames, [{ time: 4, a: 1, b: 2 }], { width: WIDTH, height: HEIGHT }, 0.1);
   assert.equal(clicks.length, 1);
   assert.equal(clicks[0].pts, 4);
   const left = clicks[0].points.find((point) => point.dancer === 2);
   assert.ok(left && left.x < 0.5, "after the swap No. 2 is the person on the left");
-  assert.deepEqual(correctionsAsClicks(run, [{ time: 99, a: 1, b: 2 }], { width: WIDTH, height: HEIGHT }, 0.1), [], "no frame, no naming");
+  assert.deepEqual(correctionsAsClicks(run.frames, [{ time: 99, a: 1, b: 2 }], { width: WIDTH, height: HEIGHT }, 0.1), [], "no frame, no naming");
 });
 
 test("review 42-1: re-recognising is not applied when the piece changed meanwhile", () => {

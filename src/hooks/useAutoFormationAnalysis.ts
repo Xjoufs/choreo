@@ -23,7 +23,8 @@ import { toIdentityFrames } from "../cv/identityFrames";
 import { detectionCacheKey, loadDetectionCache, saveDetectionCache } from "../services/detectionCache";
 import { deriveIdentityHints, deriveIdentityPrecheckTier, isShortVideo, type IdentityPrecheckTier, EXTRA_NAMING_COVERAGE } from "../cv/precheckVerdict";
 import { describeClickProblems, describeIdentityCoverage, describePrecheckReason, describeStagePositions } from "../text/identityText";
-import { canSwapDancers, swapInFormation, swapKeepingEdits, mergeRebuiltKeepingEdits, previewFromOutcome, type IdentityCorrectionOutcome, withDancerLooks, withoutRemovedSpans, correctionsAsClicks, withMergeEvents } from "../cv/runCorrections";
+import { canSwapDancers, swapInFormation, swapKeepingEdits, mergeRebuiltKeepingEdits, previewFromOutcome, type IdentityCorrectionOutcome, withDancerLooks, withoutRemovedSpans, withMergeEvents } from "../cv/runCorrections";
+import { namingsAsShown, recogniseAgain, type WithdrawnSwap } from "../cv/namingAfterSwaps";
 import { getConfiguredNativePoseEngine } from "../native/ChoreoPose";
 import { setKeepScreenOn } from "../native/idleTimer";
 import { MAX_EXPECTED_PEOPLE } from "../cv/stableDancerSlots";
@@ -57,7 +58,11 @@ export type { AutoAnalysisStatus } from "../workflow/guidedProjectFlow";
 /** 3 次点名中的一次：在这个时刻的画面上按编号顺序点每个人；null = 这个人看不见。 */
 /** 补点名的结果：done 时 time 是实际点名的时刻（原时刻有人挡住会挪到附近），keptManual 同对调；busy = 上一次还没做完，这一次没理。 */
 export type AddNamingOutcome =
-  | { kind: "done"; time: number; moved: boolean; keptManual: number; removedMarks?: number }
+  | {
+    kind: "done"; time: number; moved: boolean; keptManual: number; removedMarks?: number;
+    /** 和这次点名对不上、已经撤回的对调。 */
+    withdrawnSwaps?: WithdrawnSwap[];
+  }
   | { kind: "busy" | "cancelled" | "unavailable" | "limit" | "no-cache" | "no-moment" | "stale"
     /** 这一刻在视频放完之后（队形可以排到那里），没有画面可点。 */
     | "video-over" };
@@ -1614,9 +1619,12 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     const marks = run.targetPoints ?? [];
     const first = clicks.find(c=>c.pts===identityMeta.referenceTime && c.points.length) ?? clicks.find((click) => click.points.length > 0 && click.points.every((point) =>
       marks[point.dancer - 1] && Math.abs(marks[point.dancer - 1].x - point.x) < 1e-6 && Math.abs(marks[point.dancer - 1].y - point.y) < 1e-6)) ?? clicks.find(c=>c.points.length) ?? clicks[0];
+    // 换过号的旧点名按现在的编号读：对照小图写的是用户眼下看到的号，重新认人也不会和对调打架（盲审第九轮 4.1）。
+    clicks = namingsAsShown(run, clicks);
+    const firstNamed = clicks.find((click) => click.pts === first.pts)?.points ?? first.points;
     const firstBoxes = normalizeBoxes(anchorBoxesAt(video, first.pts)?.boxes ?? [], detection.imageSize);
     const firstPoints = Array.from({ length: K }, (_, index) => {
-      const point = first.points.find((item) => item.dancer === index + 1);
+      const point = firstNamed.find((item) => item.dancer === index + 1);
       return point ? { x: point.x, y: point.y } : null;
     });
     const imageUri = mirrorOnly ? null : await frameOf(boxesAt?.pts ?? at);
@@ -1657,26 +1665,23 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     updatePrompt.current = null;
     if (!answer || answer === "change" || !stillHere()) return { kind: "cancelled" };
     const added = { pts: at, points: answer.flatMap((point, index) => point ? [{ dancer: index + 1, x: point.x, y: point.y }] : []) };
-    // 补在已有点名的同一帧上：用新的替换旧的，不重复占一次（审查 41-9）。
-    const step = 1 / Math.max(1, detection.detectionFps);
-    const nextClicks = mirrorOnly ? clicks : [...clicks.filter((click) => Math.abs(click.pts - at) > step / 2), added].sort((p, q) => p.pts - q.pts);
-    // 之前做过的「对调」是用户认定的：在对调那一刻把这两人当成只点了两个人的点名一起带上，
-    // 重新认人后不会把对调冲掉（审查 42-2）。不占点名次数，也不存进 clicks。
-    const fromCorrections = correctionsAsClicks(run, identityMeta.corrections ?? [], detection.imageSize, step, nextClicks.map((click) => click.pts))
-      .filter((click) => nextClicks.every((other) => Math.abs(other.pts - click.pts) > step / 2));
-    const allClicks = [...nextClicks, ...cleanClicks(fromCorrections,rawDetection,line,video)].sort((p, q) => p.pts - q.pts);
     // 推断要几秒：这期间复核页上又改了东西（删、对调、确认、存此刻），结果就不再套上去（审查 42-1）。
     const started = latestState.current;
     // 不改分析状态：复核页一直挂着，只在改错条上显示「正在重新认人」（审查 41-7 / 41-8）。
     // 「正在按补点重新认人」在确认那一下就挂上了（confirmNamings）；这里停一下让它画出来。
     if (!mirrorOnly) await pause(30);
-    let result: Awaited<ReturnType<typeof runIdentityAsync>>;
+    let again: Awaited<ReturnType<typeof recogniseAgain>>;
     try {
-      result = await runIdentityAsync(video, K, allClicks, { pause: () => pause(0), isCurrent: stillHere }, { colourFallback: colourVideo });
+      again = await recogniseAgain({
+        run, clicks, added: mirrorOnly ? null : added, detection,
+        clean: (list) => cleanClicks(list, rawDetection, line, video),
+        solve: (list) => runIdentityAsync(video, K, list, { pause: () => pause(0), isCurrent: stillHere }, { colourFallback: colourVideo }),
+      });
     } catch {
       return { kind: "cancelled" };
     }
-    if (!result || !stillHere()) return { kind: "cancelled" };
+    if (!again || !stillHere()) return { kind: "cancelled" };
+    const { result, asked, clicks: nextClicks, corrections, withdrawn } = again;
     const latest = latestState.current;
     if (!untouchedSince(started, latest)) return { kind: "stale" };
     // 写回开始时看的那一份，其间切到另一页签也一样；点名期间确认、删掉的队形以现在的为准。
@@ -1685,20 +1690,20 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     const nextReference = nextClicks.find(c=>c.pts===first.pts && c.points.length) ?? nextClicks.find(c=>c.points.length);
     const rebuilt = withMergeEvents(buildAnchoredAnalysisRun({
       mirrorExclusion: line, detection, inputUri: videoInfo.uri, expectedPeople: K, labels: result.labels, excludedDetections: result.excludedDetections,
-      anchorTimes: result.anchorFrameTimes.length === allClicks.length ? result.anchorFrameTimes : allClicks.map((click) => click.pts),
+      anchorTimes: result.anchorFrameTimes.length === asked.length ? result.anchorFrameTimes : asked.map((click) => click.pts),
       usableClicks: result.usableClicks, consistencyCuts: result.cuts,
       precheck: identityMeta.precheck, tier: identityMeta.precheck.tier, colourCues: identityMeta.colourCues, tracking,
       referenceTime: nextReference?.pts, targetPoints: nextReference?.points.map(({x,y})=>({x,y})) ?? [], calibration: latest.calibration, clicks: nextClicks,
     }), result.mergeEvents);
     // 用户删掉的队形不能因为补点名又回来；舞者名字和颜色带上（审查 41-3 / 41-5）。
-    const kept = rebuilt.identity ? { ...rebuilt, identity: { ...rebuilt.identity, corrections: [...(identityMeta.corrections ?? [])] } } : rebuilt;
+    const kept = rebuilt.identity ? { ...rebuilt, identity: { ...rebuilt.identity, corrections } } : rebuilt;
     const spans = withoutRemovedSpans({ ...kept, processedAt: run.processedAt }, base.run.identity?.removedSpans ?? []);
     const withSpans: AutoFormationAnalysisRun = { ...spans, formations: withDancerLooks(spans.formations, latest.choreography.formations) };
     // 预览和作品用同一套合并：编号没变的已确认队形照旧算确认，变了的才退回（审查 42-3）。
     const mirrorChanged = mirrorOnly || line !== (identityMeta.mirrorExclusion ?? null);
     const outcome = mergeRebuiltKeepingEdits(base.run, withSpans, base.current, 0, { countChangedConfirmed: true, reviewAllManual: mirrorChanged });
     commitCorrection(base, outcome);
-    return { kind: "done", ...(mirrorOnly ? {removedMarks} : {}), time: at, moved: Math.abs(at - time) > 0.05, keptManual: outcome.keptManual };
+    return { kind: "done", ...(mirrorOnly ? {removedMarks} : {}), time: at, moved: Math.abs(at - time) > 0.05, keptManual: outcome.keptManual, ...(withdrawn.length ? { withdrawnSwaps: withdrawn } : {}) };
   };
 
   function refreshPrompt(boxes: NormalizedBox[], gray: NormalizedBox[], data: VideoDetectionResult, reference?: AnchorNamingState["reference"]) {

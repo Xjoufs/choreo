@@ -14,6 +14,7 @@ import { GUESSED_IDENTITY_CONFIDENCE, IDENTITY_DOUBT_SHARE, IDENTITY_MIN_DETECTI
 import { maxHeldDancersFor } from "./holdSegmentation";
 import { assembleFormationRunFromFrames, MAX_FORMATIONS, withRegularShapes } from "./identityAnalysis";
 import { withRecognisedSize } from "./recognisedSize";
+import { numberAfterSwaps, validEndTime } from "./swapRecords";
 
 /**
  * 改错：从 time 起把 a 号和 b 号对调。其中一个编号在某帧没有人时，等于把另一个人改成这个编号。
@@ -43,11 +44,6 @@ export function swapDancersFrom(
       }),
     };
   });
-}
-
-/** endTime 有效（有限、晚于 time）时返回它，否则 undefined（= 到结尾）。 */
-function validEndTime(time: number, endTime: number | undefined): number | undefined {
-  return endTime !== undefined && Number.isFinite(endTime) && endTime > time + 1e-6 ? endTime : undefined;
 }
 
 /**
@@ -438,6 +434,87 @@ export function swapInFormation(run: AutoFormationAnalysisRun, formationId: stri
   };
 }
 
+/** 逐帧编号里 a、b 两号换过以后，队形里的人对应的轨迹名跟着换（视频里的人还是那个人）。 */
+function withTracksRenamed(dancers: FormationDancer[], a: number, b: number): FormationDancer[] {
+  const renamed = new Map([[`dancer-${a}`, `dancer-${b}`], [`dancer-${b}`, `dancer-${a}`]]);
+  if (!dancers.some((dancer) => dancer.trackId !== undefined && renamed.has(dancer.trackId))) return dancers;
+  return dancers.map((dancer) => dancer.trackId !== undefined && renamed.has(dancer.trackId) ? { ...dancer, trackId: renamed.get(dancer.trackId) } : dancer);
+}
+
+/** 队形里的 a、b 换号，逐帧编号也换过：站位连着轨迹一起换，轨迹名再跟着逐帧编号换。 */
+const renumberedPlacement = (dancers: FormationDancer[], a: number, b: number) => withTracksRenamed(swapDancerPlacement(dancers, a, b), a, b);
+
+/**
+ * 编辑页的「从此起对调编号」：队形从这个起一个个换号，识别结果里的逐帧编号也从这里起换、一直到结尾，并记下这次对调。
+ * 以前只换队形图，视频上的号靠队形图的对应关系翻译：把这个队形一删，这一段视频和「存此刻」就都变回对调以前的号
+ *（盲审第九轮 1.1）。和检查页的对调（swapKeepingEdits）不同，这里不重新切队形：编辑页要当场看到结果。
+ * 返回 null：没有逐帧编号可换（不是识别出来的、其中一个是后来加的人、从视频放完以后换起），只换队形图。
+ */
+export function runRenumberedFrom(
+  run: AutoFormationAnalysisRun | null, formations: ReadonlyArray<Formation>, time: number, a: number, b: number,
+): AutoFormationAnalysisRun | null {
+  if (!run?.identity || !canSwapDancers(run, time, a, b)) return null;
+  const from = formations.find((formation) => Math.abs(formation.videoTime - time) < 0.02);
+  const hold = run.segments.find((segment) => segment.linkedFormationId === from?.formationId);
+  const own = from?.startTime ?? time;
+  const start = hold ? Math.min(own, swapRangeAt(run, hold.representativeTime, a, b).start) : own;
+  // 从前一个队形结束以后换起：中间手动加的队形没有站定段，swapRangeAt 不知道它在那里。
+  const previous = Math.max(...formations.filter((formation) => formation.videoTime < time - 0.02).map((formation) => formation.endTime ?? formation.videoTime), -1);
+  const first = run.frames.find((frame) => frame.timestamp + 1e-6 >= start && frame.timestamp > previous + 1e-6)?.timestamp;
+  if (first === undefined) return null;
+  const renumbered = <T extends { dancers: FormationDancer[]; rawDancers?: FormationDancer[]; reviewReasons?: FormationReviewReason[] }>(item: T): T => ({
+    ...item, dancers: renumberedPlacement(item.dancers, a, b),
+    ...(item.rawDancers ? { rawDancers: renumberedPlacement(item.rawDancers, a, b) } : {}),
+    ...(item.reviewReasons ? { reviewReasons: swapReviewReasons(item.reviewReasons, a, b) } : {}),
+  });
+  return {
+    ...run,
+    frames: swapDancersFrom(run.frames, first, a, b),
+    identity: withCorrection(run.identity, first, a, b),
+    formations: run.formations.map((formation) => formation.videoTime >= first - 0.02 ? renumbered(formation) : formation),
+    segments: run.segments.map((segment) => segment.representativeTime >= first - 0.02 ? renumbered(segment) : segment),
+  };
+}
+
+/** 编辑页对调 a、b 以后，一个队形是什么样。framesRenumbered：这个队形所在的逐帧编号也换过了。 */
+export function formationWithSwap(formation: Formation, a: number, b: number, scope: "from-here" | "this-only", framesRenumbered: boolean): Formation {
+  const dancers = scope === "from-here"
+    ? framesRenumbered ? renumberedPlacement(formation.dancers, a, b) : swapDancerPlacement(formation.dancers, a, b)
+    // 只换位置时，视频里的人对应哪个编号不变（trackId 留在编号上），不然视频画面上这两个人的号在这个队形里会贴反。
+    // 例外：以前的「从此起对调」没有换逐帧编号，这两个人对应的轨迹是交叉的；这一下是把这个队形换回来，号也一起回来。
+    : swapDancerPlacement(formation.dancers, a, b, !tracksCrossed(formation.dancers, a, b));
+  if (dancers === formation.dancers) return formation;
+  // 两个人不都在这个队形里：站位没动，只是视频里的人改了名。
+  const placed = formation.dancers.some((dancer) => dancer.id === a) && formation.dancers.some((dancer) => dancer.id === b);
+  return {
+    ...formation, dancers,
+    // 「从此起对调编号」是说编号认错了：识别到的站位里这两人也对调（和复核页的对调一致），否则「恢复原始站位」会悄悄撤掉它
+    //（审查 2026-11-30 必须改 1）。「交换位置（仅此队形）」是给两人换了位置，和拖动一样：视频里站的还是原来那样，原始站位不动
+    //（盲审第七轮 3.8：换过位置的两个人，「原始站位」里也跟着换了，和视频对不上）。
+    ...(formation.rawDancers && scope === "from-here"
+      ? { rawDancers: framesRenumbered ? renumberedPlacement(formation.rawDancers, a, b) : swapDancerPlacement(formation.rawDancers, a, b) } : {}),
+    ...(placed ? { isManuallyEdited: true } : {}),
+    // 待确认原因里的编号跟着对调（审查 C-09）。
+    ...(placed && formation.reviewReasons ? { reviewReasons: swapReviewReasons(formation.reviewReasons, a, b) } : {}),
+  };
+}
+
+/**
+ * 这两个编号现在认的视频里的人是对调过的（「从此起对调编号」带到了后面的队形），再换一次站位就正好各归各位：
+ * 这时视频里谁是几号要跟着换回来，不然位置对了，视频上的号还反着。
+ */
+function tracksCrossed(dancers: FormationDancer[], a: number, b: number): boolean {
+  const trackOf = (id: number) => dancers.find((dancer) => dancer.id === id)?.trackId;
+  const own = (id: number, track: string | undefined) => Number(track === `dancer-${id}`);
+  return own(a, trackOf(b)) + own(b, trackOf(a)) > own(a, trackOf(a)) + own(b, trackOf(b));
+}
+
+/** 整支舞的对调在这个队形里正好把 a、b 换了过来：「交换位置（仅此队形）」就是单把这个队形换回来，号也一起回来。 */
+export function swappedBackHere(run: AutoFormationAnalysisRun | null, formation: Formation, a: number, b: number): boolean {
+  const swaps = run?.identity?.corrections ?? [];
+  return numberAfterSwaps(swaps, formation.videoTime, a) === b && numberAfterSwaps(swaps, formation.videoTime, b) === a;
+}
+
 /**
  * 「只在这个队形里对调」换哪一段逐帧编号：这个队形的站定段，从它开始到它结束后的第一帧之前（没有后面的帧就到结尾）。
  * 识别结果里没有这个队形的站定段（用户自己加的队形）时为 null：只换队形图，逐帧编号不动。
@@ -458,71 +535,6 @@ function withScopedSwap(meta: IdentityRunMeta, swap: IdentityCorrection): Identi
   const next = undoes ? scoped.slice(0, -1) : [...scoped, swap];
   const { scopedSwaps: _dropped, ...rest } = meta;
   return next.length > 0 ? { ...rest, scopedSwaps: next } : rest;
-}
-
-/**
- * 之前的「对调」变成只点了两个人的点名：对调那一刻（逐帧编号已改好）这两人框的中心，归一化（审查 42-2）。
- * 找不到这两人的帧就跳过。
- * 有终点的对调（2026-11-30）：点名时刻取 time 之后这两人已分开的第一帧（两人的框中心都只落在自己的框里、两框不相交），
- * 只在 [time, endTime) 里找，找不到就不转成点名（挤在一起时点名会因为点中多个框作废）。
- * 同一对人首尾相接的多条（「一直改到结尾」加的那条）各自照常转换；同一帧只出一次点名。
- */
-export function correctionsAsClicks(
-  run: AutoFormationAnalysisRun,
-  corrections: Array<IdentityCorrection>,
-  imageSize: { width: number; height: number },
-  step: number,
-  /** 已有点名的时刻：对调换算的点名不落在它们 step/2 以内（否则会被丢掉或和点名矛盾）。 */
-  avoid: number[] = [],
-): Array<{ pts: number; points: Array<{ dancer: number; x: number; y: number }> }> {
-  const out: Array<{ pts: number; points: Array<{ dancer: number; x: number; y: number }> }> = [];
-  // 离用户点过的名至少 1 秒：贴着点名换出相反的编号，认人时只会变成矛盾（审查 2026-11-30 第 2 轮）。
-  const taken = (time: number) => avoid.some((other) => Math.abs(other - time) < Math.max(step / 2, CORRECTION_CLICK_NAMING_GAP_SECONDS)) ||
-    out.some((click) => Math.abs(click.pts - time) < step / 2);
-  for (const correction of corrections) {
-    if (!correction || !Number.isFinite(correction.time)) continue;
-    const end = validEndTime(correction.time, correction.endTime);
-    // 取对调开始后两人已分开、又不和已有点名重叠的第一帧；不带终点的（含「一直改到结尾」从上一条终点起的那条，
-    // 起点常常正好是点名或两人挤在一起）最多往后找 CORRECTION_CLICK_SEARCH_SECONDS（审查 2026-11-30 必须改 1）。
-    const limit = end ?? correction.time + CORRECTION_CLICK_SEARCH_SECONDS;
-    const frame = run.frames.find((item) => item.timestamp + 1e-6 >= correction.time && item.timestamp + 1e-6 < limit &&
-      !taken(item.timestamp) && pairSeparated(item, correction.a, correction.b));
-    if (!frame) continue;
-    const points = [correction.a, correction.b].flatMap((dancer) => {
-      const person = frame.persons.find((item) => item.targetDancerId === dancer && item.trackingState !== "lost");
-      if (!person || !(imageSize.width > 0) || !(imageSize.height > 0)) return [];
-      return [{ dancer, x: (person.bbox.x1 + person.bbox.x2) / 2 / imageSize.width, y: (person.bbox.y1 + person.bbox.y2) / 2 / imageSize.height }];
-    });
-    if (points.length === 2) out.push({ pts: frame.timestamp, points });
-  }
-  return out;
-}
-
-/** 对调换算的点名离用户点过的名至少这么多秒。 */
-export const CORRECTION_CLICK_NAMING_GAP_SECONDS = 1;
-/** 不带终点的对调换算成点名时，最多往后找几秒去找两人分开的帧。 */
-export const CORRECTION_CLICK_SEARCH_SECONDS = 10;
-
-/** 这一帧 a、b 两人都在、两框不相交，且各自框中心不落在这一帧别的框里（点得准）。 */
-function pairSeparated(frame: NativePoseFrameDetection, a: number, b: number): boolean {
-  const pa = frame.persons.find((item) => item.targetDancerId === a && item.trackingState !== "lost");
-  const pb = frame.persons.find((item) => item.targetDancerId === b && item.trackingState !== "lost");
-  if (!pa?.bbox || !pb?.bbox) return false;
-  const intersects = (p: NativePosePerson["bbox"], q: NativePosePerson["bbox"]) =>
-    Math.min(p.x2, q.x2) > Math.max(p.x1, q.x1) && Math.min(p.y2, q.y2) > Math.max(p.y1, q.y1);
-  if (intersects(pa.bbox, pb.bbox)) return false;
-  const boxes = [
-    ...frame.persons.map((item) => item.bbox),
-    ...(frame.detectionCandidates ?? []).flatMap((item) => item.bbox ? [item.bbox] : []),
-  ];
-  const sameBox = (p: NativePosePerson["bbox"], q: NativePosePerson["bbox"]) =>
-    Math.abs(p.x1 - q.x1) < 0.5 && Math.abs(p.y1 - q.y1) < 0.5 && Math.abs(p.x2 - q.x2) < 0.5 && Math.abs(p.y2 - q.y2) < 0.5;
-  const centreOnlyIn = (own: NativePosePerson["bbox"]) => {
-    const x = (own.x1 + own.x2) / 2;
-    const y = (own.y1 + own.y2) / 2;
-    return boxes.every((box) => sameBox(box, own) || !(box.x1 <= x && x <= box.x2 && box.y1 <= y && y <= box.y2));
-  };
-  return centreOnlyIn(pa.bbox) && centreOnlyIn(pb.bbox);
 }
 
 /** 舞者的名字和颜色是跟人走的（改一次全片生效）：重建出来的队形按编号从作品里带上（审查 41-5）；原始站位 rawDancers 一起带。 */
@@ -1015,6 +1027,23 @@ export function withoutFormation(run: AutoFormationAnalysisRun, formationId: str
   };
 }
 
+/**
+ * 两个队形中间加进来一个以后，走到后一个的过渡改从新加的那个算起：人是从那里走过来的。
+ * 不改的话，检查页还说「只差从队形 3 走到这里的这段过渡」，中间明明有队形 4（盲审第九轮 3.14）。要不要确认照旧。没有要改的返回原数组。
+ */
+export function transitionsFromNeighbours(transitions: FormationTransition[], formations: readonly Formation[]): FormationTransition[] {
+  const ordered = [...formations].sort((a, b) => a.videoTime - b.videoTime);
+  const next = transitions.map((transition) => {
+    const to = ordered.findIndex((formation) => formation.formationId === transition.toFormationId);
+    const from = ordered.findIndex((formation) => formation.formationId === transition.fromFormationId);
+    if (from < 0 || to - from < 2) return transition;
+    const { formationId, videoTime } = ordered[to - 1];
+    return { ...transition, transitionId: `transition-${formationId}-${transition.toFormationId}`, fromFormationId: formationId,
+      startTime: videoTime, duration: transition.endTime - videoTime };
+  });
+  return next.some((transition, index) => transition !== transitions[index]) ? next : transitions;
+}
+
 /** 两个队形之间没有队形的时段（含开头到第一个队形、最后一个队形到结尾），只列不短于 minSeconds 的。 */
 export function formationGaps(
   run: Pick<AutoFormationAnalysisRun, "segments" | "nativeDiagnostics">,
@@ -1088,11 +1117,13 @@ function formationFromMoment(
 /** 把 planMomentSave 的 insert 结果按时间插进一次识别结果（预览）里，并重排「队形 N」。 */
 export function withMomentInserted(run: AutoFormationAnalysisRun, snapshot: MomentFormation): { run: AutoFormationAnalysisRun; formationId: string } {
   const formations = renumberAutoNames([...run.formations, snapshot.formation].sort((a, b) => a.videoTime - b.videoTime));
+  const formationTransitions = transitionsFromNeighbours(run.formationTransitions, formations);
   return {
     formationId: snapshot.formation.formationId,
     run: {
       ...run,
       formations,
+      ...(formationTransitions !== run.formationTransitions ? { formationTransitions } : {}),
       segments: [...run.segments, snapshot.segment].sort((a, b) => a.startTime - b.startTime),
     },
   };
@@ -1106,10 +1137,12 @@ export function withMomentInserted(run: AutoFormationAnalysisRun, snapshot: Mome
  *   dancers 是替换后的舞者：位置取这一刻识别到的；这一刻没有的人（手动加的）留在原位。
  * 两种情形里，舞者的名字、颜色都按编号沿用作品里已有的（withDancerLooks；替换时 target 里的优先）。
  * 用户已经去掉的人不替他加回来（见 dancersTakenOut）；omitted 是这一刻识别到、因此没放进来的编号，弹窗里要说。
+ * 视频里没有、用户自己加进来的人（「整支舞都加」），新建时也照前后队形放进去；carried 是这些编号，存完要说一声
+ *（盲审第九轮 1.4：给整支舞加了 7 号，新存的队形里没有他，也不说）。
  * 这一刻有人没认出来时仍然存不了（not-everyone-visible）。
  */
 export type MomentSave =
-  | ({ kind: "insert"; omitted: number[] } & MomentFormation)
+  | ({ kind: "insert"; omitted: number[]; carried: number[] } & MomentFormation)
   | { kind: "replace"; target: Formation; dancers: FormationDancer[]; omitted: number[] }
   | { failure: SnapshotFailure };
 
@@ -1162,6 +1195,31 @@ export function doubtsAmong(
   };
 }
 
+/** 站得比这还近（舞台坐标）就算叠在一起。 */
+const ON_TOP_DISTANCE = 6;
+
+/**
+ * 视频里没有、但 time 前后两个队形里都有的人（只有一边有队形时看那一边）。位置照前一个队形；那里现在站着别人，
+ * 就照后一个，再不行取两处中间。
+ */
+function dancersNotInVideo(run: AutoFormationAnalysisRun, formations: Formation[], time: number, present: FormationDancer[]): FormationDancer[] {
+  const ordered = [...formations].sort((p, q) => p.videoTime - q.videoTime);
+  const next = ordered.findIndex((formation) => formation.videoTime > time);
+  const after = next < 0 ? undefined : ordered[next];
+  const before = ordered[(next < 0 ? ordered.length : next) - 1];
+  const added = ((before ?? after)?.dancers ?? []).filter((dancer) => dancer.id > run.expectedPeople && !dancer.unidentified);
+  const placed: FormationDancer[] = [];
+  for (const dancer of added) {
+    const later = (after ?? before)?.dancers.find((item) => item.id === dancer.id);
+    if (!later) continue;
+    const spots = [dancer, later, { x: (dancer.x + later.x) / 2, y: (dancer.y + later.y) / 2 }];
+    const room = (spot: { x: number; y: number }) => Math.min(...[...present, ...placed].map((other) => Math.hypot(other.x - spot.x, other.y - spot.y)));
+    const spot = spots.find((item) => room(item) >= ON_TOP_DISTANCE) ?? spots.reduce((best, item) => room(item) > room(best) ? item : best);
+    placed.push({ ...dancer, x: spot.x, y: spot.y });
+  }
+  return placed;
+}
+
 export function planMomentSave(
   run: AutoFormationAnalysisRun,
   formations: Formation[],
@@ -1181,14 +1239,16 @@ export function planMomentSave(
   const omitted = looked.dancers.filter((dancer) => out.has(dancer.id)).map((dancer) => dancer.id).sort((a, b) => a - b);
   if (!target) {
     // 这一刻在一个已经删掉的队形的站定段里：没有队形会被撞上，照常新建。
-    if (omitted.length === 0) return { kind: "insert", ...made, formation: looked, omitted };
-    // 少了人：形状和自动名字按留下的人重算；它仍是一个刚存下来的队形，不算手动改过。
+    const present = staying(looked.dancers);
+    const carried = dancersNotInVideo(run, formations, time, present);
+    if (omitted.length === 0 && carried.length === 0) return { kind: "insert", ...made, formation: looked, omitted, carried: [] };
+    // 人变了：形状和自动名字按现在的人重算；它仍是一个刚存下来的队形，不算手动改过。
     const formation = {
-      ...withShapeOfDancers(looked, staying(looked.dancers)),
+      ...withShapeOfDancers(looked, [...present, ...carried]),
       isManuallyEdited: looked.isManuallyEdited,
       ...(looked.rawDancers ? { rawDancers: staying(looked.rawDancers) } : {}),
     };
-    return { kind: "insert", formation, segment: { ...made.segment, dancers: staying(made.segment.dancers) }, omitted };
+    return { kind: "insert", formation, segment: { ...made.segment, dancers: staying(made.segment.dancers) }, omitted, carried: carried.map((dancer) => dancer.id) };
   }
   const dancers = staying(looked.dancers);
   const fresh = new Set(dancers.map((dancer) => dancer.id));

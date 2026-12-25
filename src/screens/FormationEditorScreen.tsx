@@ -13,6 +13,7 @@ import { useMirrorView } from "../hooks/useMirrorView";
 import { useProjectFileActions } from "../hooks/useProjectFileActions";
 import { useScreenLayout } from "../hooks/useScreenLayout";
 import { phoneEditorVideoHeights } from "../utils/screenLayout";
+import { addedFormationEffect, planFormationRange, withFormationAdded } from "../cv/planFormationRange";
 import { hasWatchableVideo, planAddedFormation } from "../utils/addFormation";
 import { clockLabel, formatTimeRange, roundToHundredths as round2, snapToTenth } from "../utils/formatTime";
 import { buildFormationTimeline, formationRangeProblem, timelineDuration } from "../cv/formationTimeline";
@@ -23,6 +24,7 @@ import { useEditorDispatch, useEditorStateRef } from "../state/useEditor";
 import type { Formation } from "../types/formation";
 import { tx } from "../i18n/tx";
 import { displayFormationName, displayFormationNameIn, formationShortName, numberedFormationName } from "../text/displayNames";
+import { timeEffectText } from "../text/formationTimeText";
 
 interface Notice {
   id: number;
@@ -386,17 +388,22 @@ export default function FormationEditorScreen() {
       if (!videoExpanded) { session.videoCollapsed = false; setVideoExpanded(true); }
       const taken = displayFormationName(plan.clash.name, formations.indexOf(plan.clash) + 1);
       // 停在一个队形站着的那段时间里：说清它从几秒站到几秒，要在这里另加得先把它的起止改开（盲审第六轮 2.3）。
-      refuseAdd(plan.within
+      refuseAdd("within" in plan
         // 这句盖在手机的标题上（两个按钮中间，SE 上只有 275 点宽）：写短到三行以内，不然第四行压到下面名字和「添加」那一行上。
         ? tx("“{1}”从 {2} 站到 {3}，这一刻是它的。要在 {0} 另加一个，先把它的结束改早，或把视频拖到两个队形之间。", clockLabel(plan.time), taken, clockLabel(plan.within.start), clockLabel(plan.within.end))
-        : tx("视频现在停在 {0}，这个时刻已经有队形“{1}”了。请把视频拖到要补队形的时刻，再点“添加”。", clockLabel(plan.time), taken));
+        : tx("“{0}”和“{1}”挨得太近，中间放不下一个队形（走过来、站住、走开至少要 3 秒）。先把后一个往后挪。",
+          formationShortName(plan.clash.name, formations.indexOf(plan.clash) + 1), formationShortName(plan.noRoom.next.name, formations.indexOf(plan.noRoom.next) + 1)));
       return;
     }
-    dispatch({ type: plan.placement === "insert" ? "INSERT_FORMATION" : "ADD_FORMATION", payload: plan.formation });
     if (plan.placement === "insert") {
+      dispatch({ type: "INSERT_FORMATION", payload: plan.formation, shorten: plan.shorten });
       setTimeError("");
-      showNotice(tx("已在 {0} 添加队形，站位复制自“{1}”", clockLabel(plan.formation.videoTime), displayFormationName(currentFormation.name, currentIndex + 1)));
-    }
+      // 别的队形的时间跟着变了、这里只够站一小会儿，都当场说；这时不再说站位从哪来，免得太长。
+      const also = timeEffectText(addedFormationEffect(timeline, withFormationAdded(formations, plan.formation, plan.shorten), choreo.autoAnalysis?.segments, videoDuration,
+        plan.formation.formationId), formationShortName);
+      showNotice(also ? tx("已在 {0} 添加队形{1}", clockLabel(plan.formation.videoTime), also)
+        : tx("已在 {0} 添加队形，站位复制自“{1}”", clockLabel(plan.formation.videoTime), displayFormationName(currentFormation.name, currentIndex + 1)));
+    } else dispatch({ type: "ADD_FORMATION", payload: plan.formation });
     navigateToFormation(plan.formation, plan.placement === "insert");
   };
   /** 框里的字没动过（还是存着的那个值写出来的样子）就用存着的精确值，免得只改一头时另一头被悄悄取整。 */
@@ -427,6 +434,8 @@ export default function FormationEditorScreen() {
     if (found.kind === "before-previous") return { field: "start", text: found.previousStart === undefined
       ? tx("最早只能从 {0} 开始：前一个队形站到那时。", clockLabel(found.limit))
       : tx("最早只能从 {0} 开始：前一个队形是 {1} 开始的。", clockLabel(found.limit), clockLabel(found.previousStart)) };
+    // 开始就填到了下一个队形开始之后：错的是开始，不是没动过的结束（盲审第九轮 1.11）。
+    if (found.kind === "after-next" && start >= found.limit - 1e-6) return { field: "start", text: tx("开始（{0}）太晚了：下一个队形 {1} 就开始了。", clockLabel(start), clockLabel(found.limit)) };
     if (found.kind === "after-next") return { field: "end", text: tx("最晚只能到 {0}：下一个队形从那时开始。", clockLabel(found.limit)) };
     return { field: "start", text: tx("没看懂这个时间。可以填 2:14（分:秒），也可以填 134.5（秒）。") };
   };
@@ -482,14 +491,19 @@ export default function FormationEditorScreen() {
     if (!take) setTimeOpenFor(null);
     const startMoved = Math.abs(start - range.start) > 1e-6;
     if (!startMoved && Math.abs(end - range.end) <= 1e-6) return true;
-    dispatch({ type: "SET_FORMATION_RANGE", payload: { formationId: currentFormation.formationId, startTime: start, endTime: end } });
+    const change = { formationId: currentFormation.formationId, startTime: start, endTime: end };
+    const plan = planFormationRange(choreo.choreography.formations, choreo.autoAnalysis?.segments, videoDuration, change);
+    // 没有 plan：和存着的一样，只是最后一小会儿让给了走位。别的队形跟着变了、自己的结尾让出了走位的时间，都接在提示后面说。
+    const effect = plan ?? { own: timeline[currentIndex], next: timeline[currentIndex + 1] ?? null, neighbours: [] };
+    dispatch({ type: "SET_FORMATION_RANGE", payload: change });
     // 视频停到刚改的那一头：一眼看出这一刻是不是真的刚站好 / 刚要走。
     editorDispatch({ type: "SET_PLAYING", payload: false });
-    editorDispatch({ type: "SET_CURRENT_TIME", payload: startMoved ? start : end });
-    const span = `${clockLabel(start)}–${clockLabel(end)}`;
+    editorDispatch({ type: "SET_CURRENT_TIME", payload: startMoved ? start : effect.own.end });
+    const span = `${clockLabel(effect.own.start)}–${clockLabel(effect.own.end)}`;
     // 手工队形可以挪到别的队形前面或后面：标题上的序号跟着变，说一声现在是第几个。
     const place = 1 + others.filter(item => item.start < start).length;
-    showNotice(place === currentIndex + 1 ? tx("时间已改为 {0}", span) : tx("时间已改为 {0}，现在是第 {1} 个队形", span, place));
+    showNotice((!plan ? tx("时间还是 {0}", span) : place === currentIndex + 1 ? tx("时间已改为 {0}", span) : tx("时间已改为 {0}，现在是第 {1} 个队形", span, place)) +
+      timeEffectText(effect, formationShortName));
     return true;
   };
   const submitFormationRange = () => {

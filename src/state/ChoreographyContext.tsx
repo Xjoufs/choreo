@@ -16,10 +16,10 @@ import {
 import { createLocalProjectIdentity, DEFAULT_PROJECT_TITLE } from "../services/projectIdentity";
 import type { ProjectDraft, ProjectRestoreData, ReplacedWork, ReviewSource, UnfinishedNaming } from "../types/project";
 import { withShapeOfDancers } from "../cv/formationShape";
-import { confirmedFormation, reviewReasonsAmong, swapDancerPlacement, swapReviewReasons, withoutFormation } from "../cv/runCorrections";
-import { ADDED_FORMATION_NAME, FORMATION_MIN_GAP, nameAfterRetiming } from "../utils/addFormation";
+import { confirmedFormation, formationWithSwap, reviewReasonsAmong, runRenumberedFrom, swapKeepingEdits, swappedBackHere, transitionsFromNeighbours, withoutFormation } from "../cv/runCorrections";
+import { ADDED_FORMATION_NAME, FORMATION_MIN_GAP } from "../utils/addFormation";
 import { withoutSettledDepthDoubts } from "../utils/depthUncertainty";
-import { buildFormationTimeline, formationRangeProblem } from "../cv/formationTimeline";
+import { planFormationRange, withFormationAdded } from "../cv/planFormationRange";
 
 export interface AnalysisTicket {
   sourceRevision: number;
@@ -129,7 +129,8 @@ type ChoreographyAction =
   | { type: "APPLY_EDIT_PATCH"; payload: EditablePatch }
   | { type: "ADD_FORMATION"; payload: Formation }
   /** 按时间插入一个队形；离已有队形不到 FORMATION_MIN_GAP 秒时不插入。 */
-  | { type: "INSERT_FORMATION"; payload: Formation }
+  /** shorten：前面那个队形同时改成从 start 到 end，给新来的让出时间（planAddedFormation 定的）。 */
+  | { type: "INSERT_FORMATION"; payload: Formation; shorten?: { formationId: string; start: number; end: number } }
   | { type: "RENAME_FORMATION"; payload: { formationId: string; name: string } }
   | { type: "UPDATE_FORMATION_DANCERS"; payload: { formationId: string; dancers: FormationDancer[] } }
   /**
@@ -219,8 +220,8 @@ function withRetimedFormation(state: ChoreographyState, formations: Formation[],
 
 /** 一个队形换了先后：队形表按时间重排，它原来连着前后两个队形的过渡不再相邻，去掉。 */
 function withReorderedFormation(state: ChoreographyState, formations: Formation[], formationId: string): ChoreographyState {
-  const kept = (transitions: FormationTransition[]) =>
-    transitions.filter((transition) => transition.fromFormationId !== formationId && transition.toFormationId !== formationId);
+  const kept = (transitions: FormationTransition[]) => transitionsFromNeighbours(
+    transitions.filter((transition) => transition.fromFormationId !== formationId && transition.toFormationId !== formationId), formations);
   return withFormationEditHistory(state, {
     choreography: { ...state.choreography, formations: [...formations].sort((a, b) => a.videoTime - b.videoTime) },
     formationTransitions: kept(state.formationTransitions),
@@ -240,16 +241,6 @@ function withPlacedDancers(formation: Formation, dancers: FormationDancer[]): Fo
   // 有人离开了这个队形：待确认原因里不再点他的名（盲审第六轮 3.3）。
   const reviewReasons = reviewReasonsAmong(placed.reviewReasons, new Set(dancers.map((dancer) => dancer.id)));
   return reviewReasons === placed.reviewReasons ? placed : { ...placed, reviewReasons };
-}
-
-/**
- * 这两个编号现在认的视频里的人是对调过的（「从此起对调编号」带到了后面的队形），再换一次站位就正好各归各位：
- * 这时视频里谁是几号要跟着换回来，不然位置对了，视频上的号还反着。
- */
-function tracksCrossed(dancers: FormationDancer[], a: number, b: number): boolean {
-  const trackOf = (id: number) => dancers.find((dancer) => dancer.id === id)?.trackId;
-  const own = (id: number, track: string | undefined) => Number(track === `dancer-${id}`);
-  return own(a, trackOf(b)) + own(b, trackOf(a)) > own(a, trackOf(a)) + own(b, trackOf(b));
 }
 
 export function choreographyReducer(
@@ -380,11 +371,11 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
       // 站位是照旁边那个队形复制的，认得出形状的当场就把形状记上：不然一模一样的两个，一个叫「圆形」，一个叫「新加」（盲审第八轮复查）。
       const added = action.payload.shape === undefined && ADDED_FORMATION_NAME.test(action.payload.name)
         ? withShapeOfDancers(action.payload, action.payload.dancers) : action.payload;
+      // 前一个队形让出一点时间，和加队形是同一步：撤销一次，两件一起回去。
+      const formations = withFormationAdded(existing, added, action.shorten);
       return withFormationEditHistory(state, {
-        choreography: {
-          ...state.choreography,
-          formations: [...existing, added].sort((a, b) => a.videoTime - b.videoTime),
-        },
+        choreography: { ...state.choreography, formations },
+        formationTransitions: transitionsFromNeighbours(state.formationTransitions, formations),
       });
     }
     case "RENAME_FORMATION": {
@@ -400,26 +391,13 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
       });
     }
     case "SET_FORMATION_RANGE": {
-      const { formationId, startTime, endTime } = action.payload;
-      const duration = state.videoInfo?.duration ?? state.videoMetadata?.duration;
-      const timeline = buildFormationTimeline(state.choreography.formations, state.autoAnalysis?.segments, duration);
-      const block = timeline.find((item) => item.formationId === formationId);
-      if (!block || formationRangeProblem(timeline, formationId, startTime, endTime)) return state;
-      if (Math.abs(block.start - startTime) < 1e-9 && Math.abs(block.end - endTime) < 1e-9) return state;
-      const index = timeline.indexOf(block);
-      // 手工队形可以挪到别的队形前面或后面去（formationRangeProblem 已经查过那一段空着）。
-      const reordered = timeline.some((other, i) => i < index ? other.start > startTime : i > index && other.start < startTime);
-      let moved = false;
-      const formations = state.choreography.formations.map((formation) => {
-        if (formation.formationId !== formationId) return formation;
-        // 代表时刻留在这一段里：原来就在里面的不动，被甩到外面的贴到最近的一头；换了先后的从新的开始算起。
-        const videoTime = reordered ? startTime : Math.min(endTime, Math.max(startTime, formation.videoTime));
-        moved = videoTime !== formation.videoTime;
-        return { ...formation, name: nameAfterRetiming(formation.name, startTime), startTime, endTime, videoTime, isManuallyEdited: true };
-      });
-      if (reordered) return withReorderedFormation(state, formations, formationId);
-      return moved ? withRetimedFormation(state, formations, formationId)
-        : withFormationEditHistory(state, { choreography: { ...state.choreography, formations } });
+      const plan = planFormationRange(state.choreography.formations, state.autoAnalysis?.segments,
+        state.videoInfo?.duration ?? state.videoMetadata?.duration, action.payload);
+      if (!plan) return state;
+      const { formationId } = action.payload;
+      if (plan.reordered) return withReorderedFormation(state, plan.formations, formationId);
+      return plan.momentMoved ? withRetimedFormation(state, plan.formations, formationId)
+        : withFormationEditHistory(state, { choreography: { ...state.choreography, formations: plan.formations } });
     }
     case "UPDATE_FORMATION_DANCERS": {
       const { formationId, dancers } = action.payload;
@@ -458,26 +436,22 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
     case "SWAP_DANCERS_FROM": {
       const { time, a, b, formationId } = action.payload;
       if (a === b) return state;
-      let changed = false;
-      const formations = state.choreography.formations.map((formation) => {
-        const inScope = formationId !== undefined
-          ? formation.formationId === formationId
-          : formation.videoTime >= time - 0.02;
-        if (!inScope) return formation;
-        // 只换位置时，视频里的人对应哪个编号不变（trackId 留在编号上），不然「跟视频看」和检查编号页的画面上，这两个人的号在这个队形里会贴反。
-        // 例外：之前的「从此起对调」已经把这两个人的号换反了，这一下是把这个队形换回来，号也一起回来。
-        const swapped = swapDancerPlacement(formation.dancers, a, b, formationId !== undefined && !tracksCrossed(formation.dancers, a, b));
-        if (swapped === formation.dancers) return formation;
-        changed = true;
-        // 待确认原因里的编号跟着对调（审查 C-09）。
-        // 「从此起对调编号」是说编号认错了：识别到的站位里这两人也对调（和复核页的对调一致），否则「恢复原始站位」会悄悄撤掉它
-        //（审查 2026-11-30 必须改 1）。「交换位置（仅此队形）」是给两人换了位置，和拖动一样：视频里站的还是原来那样，原始站位不动
-        //（盲审第七轮 3.8：换过位置的两个人，「原始站位」里也跟着换了，和视频对不上）。
-        return { ...formation, dancers: swapped, ...(formation.rawDancers && formationId === undefined ? { rawDancers: swapDancerPlacement(formation.rawDancers, a, b) } : {}), isManuallyEdited: true, ...(formation.reviewReasons ? { reviewReasons: swapReviewReasons(formation.reviewReasons, a, b) } : {}) };
+      const { formations } = state.choreography;
+      const run = state.autoAnalysis?.applicationStatus === "applied" ? state.autoAnalysis : null;
+      const only = formations.find((formation) => formation.formationId === formationId);
+      const back = run && only && swappedBackHere(run, only, a, b)
+        ? swapKeepingEdits(run, state.calibration, { formations, transitions: state.formationTransitions }, only.videoTime, a, b, { formationId: only.formationId }) : null;
+      if (back) return withFormationEditHistory(state, {
+        choreography: { ...state.choreography, formations: back.formations }, autoAnalysis: { ...back.analysis, applicationStatus: "applied" },
       });
-      if (!changed) return state;
+      const renumbered = formationId === undefined ? runRenumberedFrom(run, formations, time, a, b) : null;
+      const next = formations.map((formation) =>
+        (formationId !== undefined ? formation.formationId !== formationId : formation.videoTime < time - 0.02) ? formation
+          : formationWithSwap(formation, a, b, formationId !== undefined ? "this-only" : "from-here", renumbered !== null));
+      if (next.every((formation, index) => formation === formations[index])) return state;
       return withFormationEditHistory(state, {
-        choreography: { ...state.choreography, formations },
+        choreography: { ...state.choreography, formations: next },
+        ...(renumbered ? { autoAnalysis: { ...renumbered, applicationStatus: "applied" as const } } : {}),
       });
     }
     case "APPLY_IDENTITY_CORRECTION": {

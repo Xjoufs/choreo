@@ -91,20 +91,47 @@ test("中间插入队形后，自动名里的编号跟着位置走：标签、�
   assert.deepEqual(strip(), ["切换到队形 1：Manual", "切换到队形 2：队形 2 · 新加", "切换到队形 3：队形 3 · 一列"]);
 });
 
-test("与已有队形相差不到 0.5 秒时不插入并说明原因", () => {
-  const h = harness({ screen: true });
-  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 20) });
-  withVideo(h);
-  for (const time of [0, 0.3, 19.6, 20.4]) {
+// 盲审第九轮 3.3 / 4.25：打开一个队形，视频就停在它的时刻，点「添加」以前只会说「这个时刻已经有队形了」，
+// 要人自己把视频拖进两个队形之间很窄的空档。站在一个队形上点「添加」，就加在它后面。
+test("停在一个队形的时刻点“添加队形”：加在它后面，说清加在几秒", () => {
+  for (const [time, expected] of [[0, [0, 4, 20]], [0.3, [0, 4, 20]], [19.6, [0, 20, 24]], [20.4, [0, 20, 24]], [20.5, [0, 20, 20.5]]]) {
+    const h = harness({ screen: true });
+    h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 20) });
+    withVideo(h);
     h.editorState.currentTime = time;
     press(h, "添加队形");
-    assert.deepEqual(times(h), [0, 20], `t=${time} 不应插入`);
-    assert.ok(alertsShown(h).some(text => /已经有队形/.test(text)), `t=${time} 需要可见提示`);
+    assert.deepEqual(times(h), expected, `停在 ${time}`);
+    assert.deepEqual(alertsShown(h), []);
+    const added = expected.find(item => item !== 0 && item !== 20);
+    assert.ok(texts(h).some(text => text.startsWith(`已在 0:${String(added).padStart(added < 10 ? 2 : 0, "0")} 添加队形`)), `t=${time} 实际：${texts(h).join(" | ")}`);
   }
-  h.editorState.currentTime = 20.5;
+});
+
+test("后面那个挨得近：从正开着的这个的结尾借时间，说清改到几秒；撤销一次两件一起回去", () => {
+  const h = harness({ screen: true });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 10) });
+  h.dispatch({ type: "SET_FORMATION_RANGE", payload: { formationId: "f1", startTime: 0, endTime: 8 } });
+  withVideo(h);
+  h.editorState.currentTime = 0;
   press(h, "添加队形");
-  assert.deepEqual(times(h), [0, 20, 20.5]);
-  assert.deepEqual(alertsShown(h), []);
+  assert.deepEqual(times(h), [0, 8, 10]);
+  const ranges = () => h.state.choreography.formations.map(f => [f.startTime, f.endTime]);
+  assert.deepEqual(ranges()[0], [0, 7]);
+  assert.ok(texts(h).some(text => /^已在 0:08 添加队形，Manual 跟着改到 0:07 结束。这里只够站 1 秒/.test(text)), `实际：${texts(h).join(" | ")}`);
+  h.dispatch({ type: "UNDO_FORMATION_EDIT" });
+  assert.deepEqual(times(h), [0, 10]);
+  assert.deepEqual(ranges()[0], [0, 8]);
+});
+
+test("前一个只有两秒、借不出时间：不加，说清和谁挨得太近", () => {
+  const h = harness({ screen: true });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 2.5) });
+  h.dispatch({ type: "SET_FORMATION_RANGE", payload: { formationId: "f1", startTime: 0, endTime: 2 } });
+  withVideo(h);
+  h.editorState.currentTime = 0;
+  press(h, "添加队形");
+  assert.deepEqual(times(h), [0, 2.5]);
+  assert.ok(alertsShown(h).some(text => /“Manual”和“Second”挨得太近，中间放不下一个队形/.test(text)), `实际：${alertsShown(h).join(" | ")}`);
 });
 
 // 盲审第六轮 3.11：「这个时刻已经有队形」那条黄色报错不会自己走，撤销之后过了 4 秒多还盖着作品名和「队形 1 / 7」，也没有关闭按钮。
@@ -112,9 +139,10 @@ test("与已有队形相差不到 0.5 秒时不插入并说明原因", () => {
 test("点「添加」没加成的那句话过几秒自己收起，撤销时也收起", () => {
   const h = harness({ screen: true });
   h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 20) });
+  h.dispatch({ type: "SET_FORMATION_RANGE", payload: { formationId: "f1", startTime: 0, endTime: 8 } });
   withVideo(h);
-  const refused = () => alertsShown(h).some(text => /已经有队形/.test(text));
-  h.editorState.currentTime = 0.2;
+  const refused = () => alertsShown(h).some(text => /这一刻是它的/.test(text));
+  h.editorState.currentTime = 4;
   press(h, "添加队形");
   assert.ok(refused());
   h.flushLongPress(); h.render();
@@ -450,6 +478,47 @@ test("只把开始改到前面队形的前面：整段挪过去，说一声现�
   assert.deepEqual(spanOf(h, "f3"), [19, 19.5]);
   typeTime(h, START, "0:19.9"); press(h, "确定队形时间");
   assert.deepEqual(spanOf(h, "f3"), [19.9, 20]);
+});
+
+// 盲审第九轮 1.11 / 3.2 / 2.11 / 3.5。识别出来的队形：站定段来自识别结果，只能在前后两个之间改。
+const recognisedPiece = () => {
+  const h = harness({ screen: true });
+  const at = (id, x) => [{ id: 1, name: "1", x, y: 50 }, { id: 2, name: "2", x: x + 20, y: 50 }].map(d => ({ ...d }));
+  const cards = [["f1", 0, 5.2, 20], ["f2", 6.8, 12.2, 40], ["f3", 13.8, 19.1, 60]];
+  h.state.choreography = { ...h.state.choreography, formations: cards.map(([id, start, end, x], i) =>
+    ({ ...formation(id, `队形 ${i + 1} · 一排`, (start + end) / 2), dancers: at(id, x) })) };
+  h.state.autoAnalysis = { applicationStatus: "applied", formations: [], frames: [], formationTransitions: [],
+    segments: cards.map(([id, startTime, endTime]) => ({ linkedFormationId: id, startTime, endTime })) };
+  h.render();
+  return h;
+};
+
+test("开始填得比下一个队形还晚：说错的是开始，光标留在开始那一格", () => {
+  const h = recognisedPiece();
+  press(h, "切换到队形 2：队形 2 · 一排");
+  typeTime(h, START, "0:16"); press(h, "确定队形时间");
+  assert.deepEqual(spanOf(h, "f2"), [undefined, undefined]);
+  assert.ok(alertsShown(h).some(text => /开始（0:16）太晚了：下一个队形 0:13.8 就开始了。/.test(text)), alertsShown(h).join(" | "));
+  // 真的是结束伸得太长：照旧说结束最晚到哪儿。
+  press(h, "不改时间了");
+  typeTime(h, END, "0:15"); press(h, "确定队形时间");
+  assert.ok(alertsShown(h).some(text => /最晚只能到 0:13.8/.test(text)), alertsShown(h).join(" | "));
+});
+
+test("改时间动到了别的，提示里说清：自己最后 1 秒留给走位；前一个队形跟着改到几秒", () => {
+  const h = recognisedPiece();
+  press(h, "切换到队形 2：队形 2 · 一排");
+  typeTime(h, END, "0:13.8"); press(h, "确定队形时间");
+  assert.deepEqual(spanOf(h, "f2"), [6.8, 13.8], "存的是人填的");
+  assert.ok(texts(h).some(text => text === "时间已改为 0:06.8–0:12.8，最后 1 秒留给大家走到下一个队形"), texts(h).join(" | "));
+  // 再填一次同样的：没有新的改动，把为什么是 0:12.8 再说一遍。
+  const steps = h.state.formationEditHistoryPast.length;
+  typeTime(h, END, "0:13.8"); press(h, "确定队形时间");
+  assert.equal(h.state.formationEditHistoryPast.length, steps);
+  assert.ok(texts(h).some(text => text === "时间还是 0:06.8–0:12.8，最后 1 秒留给大家走到下一个队形"), texts(h).join(" | "));
+  press(h, "切换到队形 3：队形 3 · 一排");
+  typeTime(h, START, "0:15"); press(h, "确定队形时间");
+  assert.ok(texts(h).some(text => text === "时间已改为 0:15–0:19.1，队形 2 跟着改到 0:13.8 结束"), texts(h).join(" | "));
 });
 
 // 2026-12-25：检查编号页点「加队形」就是加好一个马上打开它。编辑页以前从打开那一刻起算，刚加错的队形「撤销」是灰的。
