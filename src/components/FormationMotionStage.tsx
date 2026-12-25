@@ -120,7 +120,7 @@ function placeStepLabel(text: string, target: { x: number; y: number } | null, s
       // 起的名字写在圆点下面。
       ...(self && captioned ? [{ left: px(self.x) - dot * 2, right: px(self.x) + dot * 2, top: px(self.y), bottom: px(self.y) + dot * 2.2, weight: 100 }] : []),
       ...others.map((dancer) => aroundDot(px(dancer.x), px(dancer.y), dot, 2)),
-      // 右上角「只看 X 号 ×」，左上角「镜像」「橙色虚线圈＝…」。
+      // 右上角「只看 X 号 ×」「X 号不在台上 ×」，左上角「镜像」「橙色虚线圈＝…」。
       { left: side - 110, right: side, top: 0, bottom: 34, weight: 50 },
       { left: 0, right: side * 0.6, top: 0, bottom: 30, weight: 5 },
     ],
@@ -151,10 +151,14 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
   const colorKey = routeColorKey(colorSource);
   const routeColor = useMemo(() => routeColorPicker(colorSource), [colorKey]);
   // 只看一个人：从一览带过来的选择一直有效，他站定时也调淡别人（.workflow/dec-delivery/20-design.md 2.3）。
-  // 这一刻台上没有他（未上场）时不调淡、不挂标签。标签和圆点上写的一致。
+  // 这一刻台上没有他（未上场、已下场）时不调淡，标签留着、写明他不在台上：以前标签也没了，看不出还在只看他，也没处取消（第七轮复查 b）。
+  // 标签和圆点上写的一致。
   const focusDancer = focusId !== null ? moment.dancers.find((dancer) => dancer.id === focusId) : undefined;
   const focusMoving = focusDancer !== undefined;
-  const focusLabel = focusDancer ? dancerMarkerLabel(focusDancer).inside : String(focusId);
+  const focusKnown = focusDancer ?? allDancers?.find((dancer) => dancer.id === focusId);
+  const focusLabel = focusKnown ? dancerMarkerLabel(focusKnown).inside : String(focusId);
+  // 有没认出来的人时，名单里没有他不等于他不在台上：只写「只看」。
+  const focusOffStage = !focusMoving && !moment.dancers.some((dancer) => dancer.unidentified);
   /** 某个要挪的人的走位颜色：按此刻台上的他取（设了颜色用他的）；台上找不到时按编号取。 */
   const moveColour = (id: number) => routeColor(moment.dancers.find((dancer) => dancer.id === id) ?? { id });
   const [box, setBox] = useState({ width: 0, height: 0 });
@@ -259,10 +263,10 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
                 onFocus(hit === null || hit === focusId ? null : hit);
               }} />
           ) : null}
-          {focusMoving && onFocus ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={tx("只看 {0} 号的走位线，点一下恢复全部", focusLabel)}
+          {focusId !== null && onFocus && moment.phase !== "empty" ? (
+            <Pressable accessibilityRole="button" accessibilityLabel={focusOffStage ? tx("{0} 号这时不在台上，点一下恢复全部", focusLabel) : tx("只看 {0} 号的走位线，点一下恢复全部", focusLabel)}
               onPress={() => onFocus(null)} style={styles.focusChip} hitSlop={8}>
-              <Text style={styles.focusChipText}>{tx("只看 {0} 号 ×", focusLabel)}</Text>
+              <Text style={styles.focusChipText}>{focusOffStage ? tx("{0} 号不在台上 ×", focusLabel) : tx("只看 {0} 号 ×", focusLabel)}</Text>
             </Pressable>
           ) : null}
         </View>

@@ -1341,6 +1341,28 @@ test("the arrow at the edge of a tool panel turns the page itself, instead of le
   assert.deepEqual(moves, [{ x: 103, animated: true }], "to the end of the panel, not past it");
 });
 
+// 第七轮复查 a：「×」跟着滚走，原来的地方变成「恢复原始站位」，照习惯去点关闭就把队形改了。
+test("the close button of a tool panel stays where it is when the tools are turned, and there is a way back", () => {
+  const h = harness({ workspace: true, dancers: SIX });
+  press(h, "队形");
+  const scroller = () => h.nodes(toolPanel(h)).find((n) => n.type === "ScrollView");
+  const labelled = (text) => (n) => n.props.accessibilityLabel === text;
+  assert.equal(h.nodes(scroller()).some(labelled("关闭工具面板")), false, "not among the tools that scroll");
+  assert.ok(h.nodes(toolPanel(h)).some(labelled("关闭工具面板")));
+  const back = () => h.nodes().find((n) => n.props.testID === "formation-tool-panel-back");
+  scroller().props.onLayout({ nativeEvent: { layout: { width: 340 } } }); h.render();
+  scroller().props.onContentSizeChange(640, 60); h.render();
+  assert.equal(back(), undefined, "at the start there is nothing before");
+  scroller().props.onScroll({ nativeEvent: { contentOffset: { x: 300 } } }); h.render();
+  const moves = [];
+  h.stage.scrollTo = (target) => moves.push(target);
+  assert.ok(flat(back().props.style).width >= 44);
+  back().props.onPress();
+  assert.deepEqual(moves.map((move) => Math.round(move.x)), [62]);
+  press(h, "关闭工具面板");
+  assert.equal(toolPanel(h), undefined);
+});
+
 test("row / column / circle come before the sentence about them, so they are on screen even when they cannot be tapped yet", () => {
   const h = harness({ workspace: true, dancers: SIX });
   press(h, "队形");

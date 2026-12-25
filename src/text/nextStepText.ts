@@ -8,7 +8,7 @@ export function nextStepText(step: NextStep, dancerName: string): string {
     case "move": return tx("{0} 走", formatTime(step.at));
     case "stay": return step.until === null ? tx("后面都不动了") : tx("先不动，{0} 走", formatTime(step.until));
     case "exit": return tx("{0} 下场", formatTime(step.at));
-    // 他这时不在台上，舞台上没有「只看 X 号」那块牌子：把是谁写出来。
+    // 他这时不在台上，牌子写在他要站的空位上：把是谁写出来。
     case "enter": return tx("{0} 号 {1} 上场", dancerName, formatTime(step.at));
     case "last": return tx("最后一个队形");
   }

@@ -140,3 +140,21 @@ test("the note keeps clear of the person, stays on the stage and avoids the corn
     }
   }
 });
+
+// 第七轮复查 b：只看 6 号、翻到他已经下场的队形，牌子也没了，看不出还在只看他，也没处取消。
+test("following someone who is not on the stage now: the label stays, says so, and still lets go of him", () => {
+  const without = [from[0]];
+  const gone = { phase: "hold", block: block("b", 2, 4, 6, without), next: null, progress: 0, dancers: without, moves: [] };
+  const chosen = [];
+  const chip = (moment, extra = {}) => all(stage(moment, 5, { focusId: 6, allDancers: from, onFocus: (id) => chosen.push(id), ...extra }),
+    (node) => node.type === "Pressable" && /恢复全部/.test(node.props.accessibilityLabel ?? ""))[0];
+  const says = (node) => [all(node, (item) => item.type === "Text")[0].props.children].flat().join("");
+  assert.equal(says(chip(gone)), "6 号不在台上 ×");
+  chip(gone).props.onPress();
+  assert.deepEqual(chosen, [null]);
+  assert.equal(says(chip({ ...gone, dancers: from })), "只看 6 号 ×");
+  // 有没认出来的人：他可能就在里面，不能说他不在台上。
+  const unsure = [...without, { id: 1, name: "?", x: 70, y: 50, unidentified: true }];
+  assert.equal(says(chip({ ...gone, dancers: unsure })), "只看 6 号 ×");
+  assert.equal(chip(gone, { focusId: null }), undefined);
+});

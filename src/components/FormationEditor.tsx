@@ -1160,11 +1160,13 @@ export default function FormationEditor({
       {formationStrip}
       {toolRail ? null : toolbar}
       {tool && <FadeInView key={activeTool ?? tool} offset={-10} testID="formation-tool-panel" style={workspaceStyles.toolPanel}>
+        {/* 「×」不跟着滚：以前翻到后面它也滚走了，原来的地方变成「恢复原始站位」「向右微调」，照习惯去点关闭就把队形改了（第七轮复查 a）。 */}
+        <Pressable accessibilityRole="button" accessibilityLabel={tx("关闭工具面板")} onPress={() => setTool(null)} style={[workspaceStyles.panelClose, workspaceStyles.panelCloseFixed]}><Feather name="x" size={20} color="white" /></Pressable>
+        <View style={workspaceStyles.panelTools}>
         <ScrollView ref={panelScrollRef} horizontal contentContainerStyle={workspaceStyles.toolsContent} keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false}
           onLayout={e => { const view = e.nativeEvent.layout.width; setPanelScroll(current => current.view === view ? current : { ...current, view }); }}
           onContentSizeChange={content => setPanelScroll(current => current.content === content ? current : { ...current, content })}
           onScroll={e => { const x = e.nativeEvent.contentOffset.x; setPanelScroll(current => Math.abs(current.x - x) < 4 ? current : { ...current, x }); }} scrollEventThrottle={48}>
-        <Pressable accessibilityRole="button" accessibilityLabel={tx("关闭工具面板")} onPress={() => setTool(null)} style={workspaceStyles.panelClose}><Feather name="x" size={20} color="white" /></Pressable>
         {tool === "dancers" && <>
           {action(tx("自动加一人"), "user-plus", autoAddDancer, dancers.length >= MAX_TEMPLATE_PEOPLE, false, dancers.length >= MAX_TEMPLATE_PEOPLE ? tx("自动加一人（最多 {0} 人）", MAX_TEMPLATE_PEOPLE) : tx("自动加一人"))}
           {action(tx("点舞台加人"), "map-pin", startAdding)}
@@ -1213,11 +1215,17 @@ export default function FormationEditor({
         {tool === "colors" && DANCER_COLOR_PALETTE.map(color => <Pressable key={color} accessibilityRole="button" accessibilityLabel={tx("设置选中颜色 {0}", color)} onPress={() => { setDancerColors(selection.map(d => d.id), color); usedSelectionRef.current = selection.map(d => d.id); }} style={workspaceStyles.panelClose}><View style={[styles.colorSwatch, { backgroundColor: color }]} /></Pressable>)}
         </ScrollView>
         {/* 右边还有内容没露出来：盖一条带箭头的边，不让最后一个按钮半截停在面板边上像是坏了（盲审第四轮 1.15 / 3.13）。
-            箭头本身就能点，点了往后翻。以前它只是画上去的，点它点到的是压在下面的「向上微调」，人一次往后挪 0.5（盲审第七轮 3.7）。 */}
+            箭头本身就能点，点了往后翻。以前它只是画上去的，点它点到的是压在下面的「向上微调」，人一次往后挪 0.5（盲审第七轮 3.7）。
+            翻过去以后左边也有一个，点了翻回来。 */}
+        {panelScroll.x > 12 && <Pressable testID="formation-tool-panel-back" accessibilityRole="button" accessibilityLabel={tx("看前面的工具")}
+          onPress={() => panelScrollRef.current?.scrollTo?.({ x: Math.max(0, panelScroll.x - panelScroll.view * 0.7), animated: true })} style={[workspaceStyles.panelMore, workspaceStyles.panelBack]}>
+          <Feather name="chevron-left" size={18} color={STUDIO_COLORS.text} />
+        </Pressable>}
         {panelScroll.content - panelScroll.view - panelScroll.x > 12 && <Pressable testID="formation-tool-panel-more" accessibilityRole="button" accessibilityLabel={tx("看后面的工具")}
           onPress={() => panelScrollRef.current?.scrollTo?.({ x: Math.min(panelScroll.x + panelScroll.view * 0.7, panelScroll.content - panelScroll.view), animated: true })} style={workspaceStyles.panelMore}>
           <Feather name="chevron-right" size={18} color={STUDIO_COLORS.text} />
         </Pressable>}
+        </View>
       </FadeInView>}
       {/* 换摆法条顶替队形条和工具栏那一块，不再插进排版里：以前它一出现，舞台当场缩小三分之一、所有圆点换位置，
           正要看「加进来以后站哪」的时候分不清是队形变了还是画面缩了（2026-12-24 盲审第二轮，3 位都报了）。 */}
@@ -1706,7 +1714,7 @@ const workspaceStyles = StyleSheet.create({
   tools: { flexGrow: 0, flexShrink: 0, height: 76, backgroundColor: STUDIO_COLORS.surface, borderTopWidth: 1, borderTopColor: STUDIO_COLORS.hairline },
   // 工具面板和队形条一样高（60）：按钮 50 高，触区够 44。
   // 375 点宽的手机上「舞者」面板五个按钮加关闭要正好放下：按钮之间不再留空（按钮本身没有底色，看不出差别）。
-  toolsContent: { paddingHorizontal: 5, paddingVertical: 4, gap: 0 },
+  toolsContent: { paddingRight: 5, paddingVertical: 4, gap: 0 },
   toolbarContent: { flexGrow: 1, width: "100%", paddingHorizontal: 4, paddingTop: 6, paddingBottom: 6 },
   toolsCentered: { flexGrow: 1, justifyContent: "center", gap: 2 },
   toolsRail: { flexGrow: 0, flexShrink: 0, width: 80, backgroundColor: STUDIO_COLORS.surface, borderLeftWidth: 1, borderLeftColor: STUDIO_COLORS.hairline },
@@ -1717,8 +1725,12 @@ const workspaceStyles = StyleSheet.create({
   mainActionFixed: { width: 68 },
   // 手机：6 个工具平分宽度，不用左右滑着找。
   mainActionShare: { flex: 1, minWidth: 52 },
-  toolPanel: { position: "absolute", top: 0, left: 0, right: 0, height: 60, zIndex: 10, backgroundColor: STUDIO_COLORS.raised, borderRadius: 18, borderWidth: 1, borderColor: STUDIO_COLORS.hairline, elevation: 8, shadowColor: "#000", shadowOpacity: 0.4, shadowRadius: 18, shadowOffset: { width: 0, height: 8 } },
+  toolPanel: { position: "absolute", top: 0, left: 0, right: 0, height: 60, zIndex: 10, flexDirection: "row", backgroundColor: STUDIO_COLORS.raised, borderRadius: 18, borderWidth: 1, borderColor: STUDIO_COLORS.hairline, elevation: 8, shadowColor: "#000", shadowOpacity: 0.4, shadowRadius: 18, shadowOffset: { width: 0, height: 8 } },
   panelClose: { minWidth: 44, minHeight: 44, alignSelf: "center", alignItems: "center", justifyContent: "center" },
+  panelCloseFixed: { marginLeft: 5 },
+  /** 「×」右边会滚的那一段；两头的箭头盖在它的边上。 */
+  panelTools: { flex: 1, minWidth: 0 },
+  panelBack: { left: 0, right: undefined, borderTopRightRadius: 0, borderBottomRightRadius: 0, borderLeftWidth: 0, borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: STUDIO_COLORS.hairline },
   panelMore: { position: "absolute", top: 0, right: 0, bottom: 0, width: 44, alignItems: "center", justifyContent: "center", backgroundColor: STUDIO_COLORS.raised,
     borderTopRightRadius: 17, borderBottomRightRadius: 17, borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: STUDIO_COLORS.hairline },
   panelDivider: { width: StyleSheet.hairlineWidth, alignSelf: "stretch", marginVertical: 8, marginHorizontal: 4, backgroundColor: STUDIO_COLORS.hairline },
