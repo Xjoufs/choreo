@@ -145,15 +145,12 @@ export function formationRangeProblem(
     if (next && end > next.start + 1e-6) return { kind: "after-next", limit: next.start };
     return null;
   }
-  // 按要改成的这一段说：开头落在谁里面，谁就是「前一个」；结尾伸进谁里面，谁就是「后一个」；
-  // 整个盖住（或整个落在里面）的，按它现在排在前面还是后面说。
   const hit = timeline.findIndex((block, i) => i !== index && start < kept(block) - 1e-6 && end > block.start + 1e-6);
   if (hit < 0) return null;
   const block = timeline[hit];
-  const startsInside = start >= block.start - 1e-6;
-  const endsInside = end <= kept(block) + 1e-6;
-  return (startsInside === endsInside ? hit < index : startsInside)
-    ? beforePrevious(block) : { kind: "after-next", limit: block.start };
+  // 按现在的先后说。挪到前面去、只是结尾伸进了某一个里面的，在新的位置上它就是「后一个」。
+  const entersFromBefore = start < block.start - 1e-6 && end <= kept(block) + 1e-6;
+  return hit < index && !entersFromBefore ? beforePrevious(block) : { kind: "after-next", limit: block.start };
 }
 
 /**

@@ -88,14 +88,15 @@ export function planAddedFormation(input: {
     const last = Math.max(lastStart, ...input.ranges.filter((span) => !span.estimated).map((span) => span.end));
     return Math.max(lastStart + APPEND_AFTER_SECONDS, last + MOVE_AFTER_HOLD_SECONDS);
   };
-  // 接在某个队形后面、又在下一个队形开始之前的时刻：照平常的间隔放；放不下就把中间的空挤成三份（走过来、站定、走开）；
-  // 还是放不下返回 null。后面没有队形了就是 afterLast。
+  // 接在某个队形后面、又在下一个队形开始之前的时刻：照平常的间隔放；放不下、又准许挤（squeeze）的，把中间的空分成三份
+  // （走过来、站定、走开）；还是放不下返回 null。后面没有队形了就是 afterLast。
   const spans = [...input.ranges].sort((a, b) => a.start - b.start);
-  const startAfter = (anchor: FormationSpan): number | null => {
+  const startAfter = (anchor: FormationSpan, squeeze: boolean): number | null => {
     const next = spans[spans.indexOf(anchor) + 1];
     if (!next) return afterLast();
     const usual = anchor.estimated ? anchor.start + APPEND_AFTER_SECONDS : anchor.end + MOVE_AFTER_HOLD_SECONDS;
     if (usual + SQUEEZED_PART_SECONDS + MOVE_AFTER_HOLD_SECONDS <= next.start) return usual;
+    if (!squeeze) return null;
     const from = anchor.estimated ? anchor.start + SQUEEZED_PART_SECONDS : anchor.end;
     const part = (next.start - from) / 3;
     return part >= SQUEEZED_PART_SECONDS - 1e-6 ? Math.round((from + part) * 10) / 10 : null;
@@ -115,19 +116,21 @@ export function planAddedFormation(input: {
     const holder = near ?? (held && formations.find((formation) => formation.formationId === held.formationId));
     // 视频已经放完：没有画面可对了，这一刻又有队形的话不拦，接在占着它的那个队形后面（主人 2026-12-25：可以排到视频之后）。
     const videoOver = duration !== null && raw >= duration - VIDEO_END_SLACK_SECONDS;
+    // 正好停在视频末尾：视频只能拖到这儿，不是特意挑的这一刻，中间宽松才放中间，否则排到最后。
+    const atVideoEnd = videoOver && raw <= duration! + VIDEO_END_SLACK_SECONDS;
     if (holder) {
       if (videoOver) {
         const span = spanOf(holder);
-        return insertAt((span ? startAfter(span) : null) ?? afterLast());
+        return insertAt((span ? startAfter(span, !atVideoEnd) : null) ?? afterLast());
       }
       return near ? { kind: "clash", time, clash: near }
         : { kind: "clash", time, clash: holder, within: { start: held!.start, end: held!.end } };
     }
-    // 正好停在视频末尾（只能拖到这儿，不是特意挑的这一刻）：和前一个队形之间留出走位的时间；后面紧跟着别的队形、
-    // 中间放不下，就排到最后。以前照放在末尾那一刻，离前一个只有 0.1 秒，再加一个又插到它前面（盲审第八轮 2.1、2.10）。
-    if (videoOver && raw <= duration + VIDEO_END_SLACK_SECONDS) {
+    // 视频末尾没有队形：和前一个队形之间留出走位的时间；后面紧跟着别的队形就排到最后。
+    // 以前照放在末尾那一刻，离前一个只有 0.1 秒，再加一个又插到它前面（盲审第八轮 2.1、2.10）。
+    if (atVideoEnd) {
       const before = spans.filter((span) => span.start <= time).pop();
-      return insertAt(before ? Math.max(time, startAfter(before) ?? afterLast()) : time);
+      return insertAt(before ? Math.max(time, startAfter(before, false) ?? afterLast()) : time);
     }
     return insertAt(time);
   }
@@ -136,7 +139,7 @@ export function planAddedFormation(input: {
   // 名字里的数字只在显示时按位置算（displayFormationName），插在中间不用改别人的名字。
   const name = `队形 ${formations.length + 1}`;
   const open = input.copyFrom && spanOf(input.copyFrom);
-  const between = open && open !== spans[spans.length - 1] ? startAfter(open) : null;
+  const between = open && open !== spans[spans.length - 1] ? startAfter(open, true) : null;
   return between === null
     ? { kind: "add", placement: "append", formation: build(name, afterLast()) }
     : { kind: "add", placement: "insert", formation: build(name, between) };

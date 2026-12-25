@@ -290,6 +290,7 @@ test("手工队形：那一段有别人站着就不收，说的是挡在那里�
   assert.deepEqual(problem(65, 73), { kind: "before-previous", limit: 70 });
   assert.deepEqual(problem(50, 80), { kind: "before-previous", limit: 70 }, "整个盖住 3，它现在排在前面");
   assert.deepEqual(formationRangeProblem(timeline, "1", 15, 40), { kind: "after-next", limit: 20 }, "整个盖住 2，它现在排在后面");
+  assert.deepEqual(formationRangeProblem(timeline, "2", 60, 70), { kind: "after-next", limit: 60 }, "正好撞上现在的下一个：照现在的先后说");
   assert.equal(problem(30, 60), null);
   // 没定过结束的只留住它开始的那一下，后面推算的会让开。
   const loose = buildFormationTimeline([byHand("1", 0, 10), formation("2", 20), formation("3", 60), byHand("4", 72, 73)], undefined);

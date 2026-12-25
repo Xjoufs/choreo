@@ -174,6 +174,10 @@ test("片尾接着加：第一个也留出走位的时间，第二个接在第�
   assert.equal(first.kind === "add" && first.formation.videoTime, 49.9, "队形 7 站到 0:47.9，留两秒走位");
   const tail: Formation = { ...formation("tail", 50), startTime: 50, endTime: 54 };
   const formations = [seven, tail];
+  // 手工加的（没定过起止）也一样：反复拖到视频末尾再加，一个接一个往后排，不挤进前两个中间。
+  const loose = [formation("a", 0), formation("b", 47.8), formation("c", 51.8)];
+  const again = planAddedFormation({ ...video, formations: loose, ranges: spans(loose), videoTime: 48 });
+  assert.equal(again.kind === "add" && again.formation.videoTime, 55.8);
   // 视频拖到最右（0:48），或者正停在片尾那个队形上（0:50）：都接在最后一个后面。
   for (const videoTime of [48, 47.9, 50, 52, 54]) {
     const next = planAddedFormation({ ...video, formations, ranges: spans(formations, holds), videoTime, copyFrom: tail });
