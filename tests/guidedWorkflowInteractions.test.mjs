@@ -1417,6 +1417,27 @@ test("the review title numbers an automatic name by the formation's place, so bo
   assert.equal(page.alerts.at(-1)[0], "已删掉“队形 3 · 一排”");
 });
 
+// 2026-12-25 盲审第五轮 4.4：视频停在队形 2 开始前 0.1 秒，标题和队形图已经是队形 2，提示却写「下面仍是队形 1」。
+test("the review note is told which formation is drawn below, so it cannot name another one", () => {
+  const base = manualProject();
+  const auto = (id, name, videoTime, extra = {}) => ({ formationId: id, name, videoTime, dancers: [{ id: 1, name: "One", x: 60, y: 40 }], isAIGenerated: true, isManuallyEdited: false, ...extra });
+  const state = { ...base, videoStatus: "loaded", videoInfo: { uri: "file:///dance.mov", duration: 16, width: 1920, height: 1080 },
+    choreography: { ...base.choreography, formations: [auto("a", "队形 1 · 一排", 2), auto("b", "队形 2 · 一排", 9, { needsReview: true })] } };
+  const h = harness(state);
+  const step = h.load("src/components/workflow/ReviewStep.tsx").default;
+  const props = { pendingApplication: false, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {},
+    onConfirmFormationReview() {}, onConfirmTransitionReview() {}, onRelinkVideo() {}, onRejectFormation() {} };
+  h.render(step, props);
+  h.editor.currentTime = 8.9;
+  const tree = h.render(step, props);
+  const text = renderedText(tree).replace(/\s+/g, " ");
+  assert.match(text, /2 ?\/ ?2 · 队形 2/, "the page shows formation 2");
+  assert.doesNotMatch(text, /下面仍是队形 1/);
+  // 视频拖回换位中途、页面还停在队形 2 上（没有跟过去的那一下）：照实写下面是队形 2，不写队形 1。
+  h.editor.currentTime = 7;
+  assert.doesNotMatch(renderedText(h.render(step, props)), /下面仍是队形 1/);
+});
+
 // 2026-11-23 盲审：到最后一个队形时「下一个」消失，「不对」顶到它的位置，连点的最后一下点中「不对」。
 test("on the last formation the next button stays in its place, switched off, so 不对 never slides under the thumb", () => {
   const base = manualProject();
