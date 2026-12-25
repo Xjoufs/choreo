@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 // 第五批（盲审第四轮 2.12 / 4.8 / 3.4）：只读舞台上「舞台前方」几个字被前沿那道线从中间划穿；
 // 「跟视频看」那一页没有说橙色虚线圈是什么。这里执行真实的 FormationViewerStage / FormationStageBackdrop / FormationLegend。
 import assert from "node:assert/strict";
@@ -72,6 +73,14 @@ test("small cards have no words and an unbroken front line", () => {
   const narrow = viewer({ dancers: DANCERS, side: 160 });
   assert.equal(narrow.label(), null, "under 200 points the words would cover the dancers");
   assert.equal(narrow.frontLine(), "M18 98 L18 95 L82 95 L82 98");
+});
+
+// 盲审第六轮 1.23 / 2.10 / 3.22 / 4.18：首页「最近项目」的小图没用上小图的画法，58 点宽里写着「舞台后方 / 舞台前方」，后一句被裁掉半截。
+test("the home page's project thumbnails are drawn as small cards: floor and dots, no words", () => {
+  const home = readFileSync(new URL("../app/index.tsx", import.meta.url), "utf8");
+  const uses = home.match(/<FormationViewerStage\b[^>]*>/g) ?? [];
+  assert.ok(uses.length > 0);
+  for (const use of uses) assert.match(use, /\scompact\b/, use);
 });
 
 test("the legend under the time bar explains the orange dashed ring while someone has one", () => {

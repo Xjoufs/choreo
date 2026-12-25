@@ -94,3 +94,22 @@ test("playback that walked in from an earlier formation still stops at the end o
   assert.equal(last.h.editor.isPlaying, true, "nothing comes after it, so there is nothing to protect");
   assert.deepEqual(last.held, []);
 });
+
+// 盲审第六轮 2.6 / 3.1 / 4.8：「跟视频看」盖在检查页上面时检查页还挂着，播放状态是全 App 共用的。
+// 在那一页点「一起播放」，从 0:08 播到队形 2 的末尾 0:12 就停住，按钮变回「一起播放」，没有一句说明：
+// 是底下这条播放条替它停的。
+test("while another page covers the review page, its transport does not stop the shared playback", () => {
+  const s = setup();
+  s.h.setFocused(false);
+  s.seek(2); s.play();
+  for (const time of [2.1, 3, 3.9, 4.05, 4.2, 5, 6.1]) s.tick(time);
+  assert.equal(s.h.editor.isPlaying, true, "the page on top is playing: nothing underneath may stop it");
+  assert.deepEqual(s.held, [], "and the review page does not claim it stopped here");
+  assert.equal(s.h.editor.currentTime, 6.1, "the playhead is not wound back either");
+  // 回到检查页以后照旧：再从这个队形里面播，到末尾停。
+  s.h.setFocused(true);
+  s.h.editor.isPlaying = false; s.render();
+  s.seek(2); s.play(); s.tick(3.9); s.tick(4.05);
+  assert.equal(s.h.editor.isPlaying, false);
+  assert.deepEqual(s.held, [["a", 4.05]]);
+});

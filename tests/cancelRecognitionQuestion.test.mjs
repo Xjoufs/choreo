@@ -86,7 +86,7 @@ test("问「放弃这次识别？」时识别跑完了：人数卡等这个问�
 /** 逐帧找人跑完、hook 在等人数了：「正在识别」页不再写「正在逐帧找人」，或者人数卡已经出来。 */
 function waitingForCount(page) {
   const tree = page.look();
-  return Boolean(find(tree, (node) => node.props?.accessibilityRole === "progressbar" && node.props?.accessibilityLabel === "识别进行中")) ||
+  return Boolean(find(tree, (node) => node.props?.accessibilityRole === "progressbar" && ["识别进行中", "逐帧找人已经做完，等你填有几位舞者。"].includes(node.props?.accessibilityLabel))) ||
     Boolean(labelled(tree, "开始点名"));
 }
 
@@ -99,6 +99,14 @@ test("「几位舞者？」点取消：只收起卡片，识别留着；再打�
   const request = page.h.state.activeAnalysisRequestId;
   assert.ok(request);
   assert.equal(labelled(page.look(), "填舞者人数"), null, "卡片开着的时候后面不用再放一个入口");
+  // 盲审第六轮 4.19：卡片后面的页面还写着「正在识别」「识别进行中」「请留在这个页面」，其实什么都没在跑，只是在等用户。
+  const texts = (tree) => { const out = []; find(tree, (node) => { if (typeof node.props?.children === "string") out.push(node.props.children); return false; }); return out; };
+  const behind = texts(page.look());
+  assert.ok(behind.includes("等你填舞者人数"), behind.join(" | "));
+  assert.ok(!behind.some((line) => /正在识别|识别进行中|请留在这个页面/.test(line)), behind.join(" | "));
+  assert.equal(find(page.look(), (node) => node.type === "ActivityIndicator"), null, "没有东西在跑，不转圈");
+  // 进度那一条的读屏名字里不带「舞者人数」四个字：人数框就叫「舞者人数」，两样东西不叫一个名（走查工具按名字找框时也会找到两个）。
+  assert.equal(find(page.look(), (node) => node.props?.accessibilityRole === "progressbar").props.accessibilityLabel, "逐帧找人已经做完，等你填有几位舞者。");
 
   labelled(page.look(), "取消").props.onPress();
   const closed = page.look();
@@ -107,6 +115,7 @@ test("「几位舞者？」点取消：只收起卡片，识别留着；再打�
   assert.equal(find(closed, (node) => node.type === "VideoStep"), null, "没有被送回视频页");
   assert.equal(native.cancelCalls, 0);
   assert.ok(find(closed, (node) => typeof node.props?.children === "string" && /逐帧找人已经做完/.test(node.props.children)), "页面上说清楚停在哪");
+  assert.ok(texts(closed).includes("等你填舞者人数") && !texts(closed).some((line) => /正在识别|请留在这个页面/.test(line)), texts(closed).join(" | "));
 
   labelled(closed, "填舞者人数").props.onPress();
   await page.until((tree) => labelled(tree, "开始点名"), "the sheet again");

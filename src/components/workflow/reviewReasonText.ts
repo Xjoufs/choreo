@@ -33,6 +33,21 @@ export function positionDoubtDancerIds(reasons: FormationReviewReason[] | undefi
   return posture ? [...new Set(posture.dancerIds)] : [];
 }
 
+/**
+ * 队形已经确认、图上还有橙色虚线圈时的那一行：说清圈是什么、要改怎么改。
+ * 以前确认之后原因那一行没了，句子带来的圈也没了，只剩「前后位置没把握」的人还带着圈，旁边只有一句图例：
+ * 用户看到的是「6 号的圈没了、1 号的还在，也不说为什么」（盲审第六轮 1.3 / 4.11）。
+ * 圈本身照规矩留着（Winter 2026-12-25：人摆过并确认之后才去掉；只确认没摆过的，识别对前后位置仍然没把握）。
+ */
+export function describeLastingRing(dancers: ReadonlyArray<{ id: number; depthUncertain?: boolean; unidentified?: boolean }>): string | null {
+  const ids = dancers.filter((dancer) => dancer.depthUncertain && !dancer.unidentified).map((dancer) => dancer.id);
+  if (ids.length === 0) return null;
+  const who = whoText(ids);
+  return who
+    ? tx("{0} 号离镜头的远近没认准，站位可能偏前或偏后。要改就点「编辑」把人拖到位，圈会去掉。", who)
+    : tx("带圈的几位离镜头的远近没认准，站位可能偏前或偏后。要改就点「编辑」把人拖到位，圈会去掉。");
+}
+
 /** 原因里的 `wholeDancerIds` 是整段找不到没被挡时刻、站位只能用原始检测估计的人（审查 C-12，后端标记）。 */
 export function describeReviewReason(reasons: FormationReviewReason[] | undefined): string | null {
   if (!reasons || reasons.length === 0) return null;

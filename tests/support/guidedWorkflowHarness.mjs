@@ -20,6 +20,8 @@ export function harness(initialState, overrides = {}) {
   let effects = [];
   let focusCleanup;
   let focusCallbacks = [];
+  /** 这一页是不是最上面那一页（useIsFocused）；测试用 setFocused 把别的页盖上来。 */
+  let screenFocused = true;
   const actions = [];
   const routes = [];
   const alerts = [];
@@ -108,6 +110,7 @@ export function harness(initialState, overrides = {}) {
     "expo-router": {
       router: { push: (route) => { navigationPlayback.push(editor.isPlaying); routes.push(route); },
         dismissTo: (route) => { navigationPlayback.push(editor.isPlaying); routes.push(route); } },
+      useIsFocused: () => screenFocused,
       useFocusEffect: (callback) => { focusCallbacks.push(callback); return react.useEffect(() => {
         const cleanup = callback();
         let active = true;
@@ -166,6 +169,8 @@ export function harness(initialState, overrides = {}) {
   return {
     load, actions, routes, alerts, prompts, controllers, dispatch, react, editor, navigationPlayback, setAppState,
     blur() { focusCleanup?.(); },
+    /** 别的页盖到这一页上面（false）或者回到这一页（true）。 */
+    setFocused(value) { screenFocused = value; },
     /** 从别的页回到这一页：上一次渲染里登记的「获得焦点时做的事」再做一遍。 */
     focus() { focusCallbacks.slice().forEach((callback) => callback()); },
     unmount() { slots.forEach((slot) => {

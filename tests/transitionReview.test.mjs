@@ -77,6 +77,35 @@ test('the dancers the hint names get the same ring on the stage as the ones mark
   find(render(), node => node.props?.accessibilityLabel === '队形正确').props.onPress();
   select('f1');
   assert.deepEqual(ringed(), [[], [1]], 'once confirmed the sentence is gone and so are the rings it brought');
+  // 盲审第六轮 1.3 / 4.11：确认之后 6 号的圈没了、1 号的还在，原因那一行也没了，只剩一句图例。
+  // 留下来的圈要有一句自己的说明：是什么没把握、要改怎么改。不是待办，不用「待确认」的黄色。
+  const note = () => find(render(), node => node.props?.testID === 'review-ring-note');
+  assert.equal(text(note()), '1 号离镜头的远近没认准，站位可能偏前或偏后。要改就点「编辑」把人拖到位，圈会去掉。');
+  assert.doesNotMatch(text(render()), /明显变矮/);
+  // 没有圈的队形上不说这句；撤销确认以后，回到待确认时的那一句。
+  select('f0');
+  assert.equal(note(), null);
+  h.dispatch({ type: 'UNDO_FORMATION_EDIT' });
+  select('f1');
+  assert.equal(note(), null, 'pending again: the review sentence is back instead');
+  assert.match(text(render()), /1、6 号当时在画面里明显变矮/);
+});
+
+// 说明里写的那条路是真的：确认过的队形里把带圈的人拖开，圈去掉（规矩是 Winter 2026-12-25 定的，这里只是对一下说明没说错）。
+test('the way out the ring note names really removes the ring', () => {
+  const state = project();
+  state.choreography.formations = state.choreography.formations.map((formation, index) => index === 1
+    ? { ...formation, dancers: [{ id: 1, x: 30, y: 50, name: '1', depthUncertain: true }, { id: 2, x: 60, y: 50, name: '2', depthUncertain: true }, { id: 3, x: 80, y: 50, name: '3', depthUncertain: true }] }
+    : formation);
+  state.formationTransitions = [];
+  const { h, render, select } = reviewHarness(state);
+  select('f1');
+  const note = () => text(find(render(), node => node.props?.testID === 'review-ring-note'));
+  assert.match(note(), /^带圈的几位离镜头的远近没认准/, 'more than two: no list of numbers');
+  const moved = h.state.choreography.formations[1].dancers.map(dancer => dancer.id === 3 ? { ...dancer, x: 70, y: 60 } : dancer);
+  h.dispatch({ type: 'UPDATE_FORMATION_DANCERS', payload: { formationId: 'f1', dancers: moved } });
+  select('f1');
+  assert.match(note(), /^1、2 号离镜头的远近没认准/, 'the dancer who was dragged into place is no longer named');
 });
 
 // 2026-12-24 盲审第三轮（2.3、4.4、3.12）：标题写「5 个队形、1 段过渡」，下一行又写「6 段过渡需要你确认」；

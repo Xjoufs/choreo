@@ -442,6 +442,19 @@ test("workspace snapping happens on release only; outside drop restores original
   assert.equal(h.state.formationEditHistoryPast.length, 1);
 });
 
+// 盲审第六轮 1.22：把人拖出舞台松手，冒出「松手在舞台外，已放回原位…」；马上点「添加」，画面已经是队形 2，这句还挂着。
+test("the outside-drop sentence does not follow the user to another formation", () => {
+  const h = harness({ workspace: true });
+  const flashShown = () => h.nodes().some(n => n.type === "Text" && /松手在舞台外/.test([n.props.children].flat(Infinity).join("")));
+  h.handlers.onPanResponderGrant(h.point(50, 50));
+  h.handlers.onPanResponderRelease(h.point(120, 40)); h.render();
+  assert.ok(flashShown(), "said once, where the drag ended");
+  h.dispatch({ type: "ADD_FORMATION", payload: { formationId: "f2", name: "Second", videoTime: 20, dancers: [{ id: 1, name: "1", x: 50, y: 50 }], isManuallyEdited: true, isAIGenerated: false } });
+  h.dispatch({ type: "SET_SELECTED_FORMATION_ID", payload: "f2" });
+  h.render(); h.render();
+  assert.equal(flashShown(), false, "the sentence was about formation 1");
+});
+
 test("workspace partial drag keeps unselected dancers visible and unchanged", () => {
   const h = harness({ workspace: true, dancers: [{ id: 1, name: "1", x: 30, y: 40 }, { id: 2, name: "2", x: 70, y: 60 }] });
   h.handlers.onPanResponderGrant(h.point(30, 40));

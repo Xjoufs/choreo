@@ -32,6 +32,11 @@ const editSession = {
   projectId: null as string | null,
   /** 进入本页时的撤销历史深度；本页的撤销不越过它。 */
   historyFloor: 0,
+  /**
+   * 离开本页那一刻撤销历史的样子（多深、最上面是哪一步）。再进来时历史一点没变，说明中间没有别的页面改过东西，
+   * 就接着用原来的底线：刚才在这一页做的改动还能撤销（盲审第六轮 1.5 / 2.19 / 3.6：改完返回再进来，「撤销」是灰的）。
+   */
+  left: null as { depth: number; top: unknown } | null,
   videoCollapsed: false,
   /** 手机上把视频参考放大（队形名和时间两行收起来，高度让给视频）。 */
   videoLarge: false,
@@ -77,15 +82,25 @@ export default function FormationEditorScreen() {
   const layout = useScreenLayout();
   const [sidePane, setSidePane] = useState({ width: 0, height: 0 });
   const historyDepth = choreo.formationEditHistoryPast.length;
+  const historyTop = choreo.formationEditHistoryPast[historyDepth - 1];
   const [session] = useState(() => {
     if (!editSession.carry || editSession.projectId !== choreo.projectId) {
-      Object.assign(editSession, { projectId: choreo.projectId, historyFloor: historyDepth, videoCollapsed: false, videoLarge: false, focusDancers: true, notice: null });
+      // 同一个作品、离开后历史没动过：底线不动，上一次在这一页做的改动接着能撤销。
+      // 中间别的页面改过东西（多了一步、少了一步、换了一批识别结果）就从现在算起：那些不是这一页的操作，在这里撤掉用户看不出撤的是什么。
+      const left = editSession.left;
+      const resumed = editSession.projectId === choreo.projectId && left !== null
+        && left.depth === historyDepth && left.top === historyTop && editSession.historyFloor <= historyDepth;
+      Object.assign(editSession, { projectId: choreo.projectId, historyFloor: resumed ? editSession.historyFloor : historyDepth, videoCollapsed: false, videoLarge: false, focusDancers: true, notice: null });
       // 从别的页面带进来的一句话（例如复核页替用户采用了识别结果）。
       const entry = takeEditorEntryNotice();
       if (entry) editSession.notice = { id: 1, text: entry };
     }
+    editSession.left = null;
     return editSession;
   });
+  const historyNow = useRef({ depth: historyDepth, top: historyTop as unknown });
+  historyNow.current = { depth: historyDepth, top: historyTop };
+  useEffect(() => () => { editSession.left = historyNow.current; }, []);
   // 历史被别处清空 / 缩短后，底线跟着降，不会卡成永远不能撤销之外的状态。
   if (historyDepth < session.historyFloor) session.historyFloor = historyDepth;
   const undoEnabled = historyDepth > session.historyFloor;
@@ -113,8 +128,11 @@ export default function FormationEditorScreen() {
   };
   // 草稿和报错都记着是给哪个队形、哪一段起止的，换队形或起止变了就自动作废。
   const [timeDraft, setTimeDraft] = useState<{ formationId: string; base: string; start: string; end: string } | null>(null);
-  /** passing：人已经离开输入框、时间没改成时说的那一句，过几秒自己收起（框里已经恢复成真正的时间）。 */
-  const [problem, setProblem] = useState<{ formationId: string; text: string; passing?: boolean } | null>(null);
+  /**
+   * passing：不是「框里这个值要接着改」的报错，过几秒自己收起，做了下一步也收起。两种：人已经离开输入框、时间没改成时说的那一句
+   * （框里已经恢复成真正的时间）；点「添加」没加成时说的那一句（它和时间框没关系，以前一直挂着盖住作品名，盲审第六轮 3.11）。
+   */
+  const [problem, setProblem] = useState<{ formationId: string; text: string; passing?: boolean; ms?: number } | null>(null);
   const [nameDraft, setNameDraft] = useState<{ formationId: string; text: string } | null>(null);
   // 手机上时间收成名字行里的一个小按钮，点开才换成输入框（和改名一样占同一行，不挤舞台）。这里记是哪个队形开着。
   const [timeOpenFor, setTimeOpenFor] = useState<string | null>(null);
@@ -153,14 +171,16 @@ export default function FormationEditorScreen() {
   const startTimeRef = useRef<TextInputInstance>(null);
   const endTimeRef = useRef<TextInputInstance>(null);
   const clearNotice = () => { session.notice = null; setNoticeState(null); };
-  const setTimeError = (text: string, passing = false) => {
+  const setTimeError = (text: string, passing = false, ms = 6000) => {
     // 报错时把上一条「已改好」收掉，免得一条报错和一条成功同时挂着。
     if (text) clearNotice();
-    setProblem(text && currentFormation ? { formationId: currentFormation.formationId, text, passing } : null);
+    setProblem(text && currentFormation ? { formationId: currentFormation.formationId, text, passing, ms } : null);
   };
+  /** 点「添加」没加成：说清为什么，过一会儿自己收起。这几句长（要读完再去拖视频），多留几秒。 */
+  const refuseAdd = (text: string) => setTimeError(text, true, 10000);
   useEffect(() => {
     if (!problem?.passing) return;
-    const timer = setTimeout(() => setProblem(current => current === problem ? null : current), 6000);
+    const timer = setTimeout(() => setProblem(current => current === problem ? null : current), problem.ms ?? 6000);
     return () => clearTimeout(timer);
   }, [problem]);
   // 换到别的队形：上一个队形没写完的时间和它的报错不留着。以前填了「abc」再切走、切回来，框里还是「abc」，
@@ -242,8 +262,14 @@ export default function FormationEditorScreen() {
     // 栈里还是只有这一层，返回键的去向不变。
     router.setParams({ formationId: targetId });
   };
-  const navigateToFormation = (formation: Formation) => {
+  /**
+   * 换到另一个队形。上一个队形留下的提示（「时间已改为 0:00–0:08」）不带过去：它说的不是眼前这个队形，
+   * 用户会以为新队形的时间被改了（盲审第六轮 1.22 / 2.18）。这次换队形自己的那一句（刚删了谁、新队形加在哪）要留着，
+   * 调用的地方传 keepNotice。
+   */
+  const navigateToFormation = (formation: Formation, keepNotice = false) => {
     settleTimeFields();
+    if (!keepNotice && formation.formationId !== formationId) clearNotice();
     synchronizedFormationId.current = formation.formationId;
     pendingSwitch.current = formation.formationId;
     editorDispatch({ type: "SET_PLAYING", payload: false });
@@ -267,16 +293,16 @@ export default function FormationEditorScreen() {
       formationId: `f-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
     });
     if (plan.kind === "out-of-range") {
-      setTimeError(tx("视频当前的时刻不在视频范围内，请先把视频拖到要加队形的位置。"));
+      refuseAdd(tx("视频当前的时刻不在视频范围内，请先把视频拖到要加队形的位置。"));
       return;
     }
     if (plan.kind === "clash") {
       if (!videoExpanded) { session.videoCollapsed = false; setVideoExpanded(true); }
-      setTimeError(tx("视频现在停在 {0}，这个时刻已经有队形“{1}”了。请把视频拖到要补队形的时刻，再点“添加”。", clockLabel(plan.time), displayFormationName(plan.clash.name, formations.indexOf(plan.clash) + 1)));
+      refuseAdd(tx("视频现在停在 {0}，这个时刻已经有队形“{1}”了。请把视频拖到要补队形的时刻，再点“添加”。", clockLabel(plan.time), displayFormationName(plan.clash.name, formations.indexOf(plan.clash) + 1)));
       return;
     }
     if (plan.kind === "at-end") {
-      setTimeError(tx("末尾已到视频终点，请先调早末尾队形的时间，再添加新时间点。"));
+      refuseAdd(tx("末尾已到视频终点，请先调早末尾队形的时间，再添加新时间点。"));
       return;
     }
     dispatch({ type: plan.placement === "insert" ? "INSERT_FORMATION" : "ADD_FORMATION", payload: plan.formation });
@@ -284,7 +310,7 @@ export default function FormationEditorScreen() {
       setTimeError("");
       showNotice(tx("已在 {0} 添加队形，站位复制自“{1}”", clockLabel(plan.formation.videoTime), displayFormationName(currentFormation.name, currentIndex + 1)));
     }
-    navigateToFormation(plan.formation);
+    navigateToFormation(plan.formation, plan.placement === "insert");
   };
   /** 框里的字没动过（还是存着的那个值写出来的样子）就用存着的精确值，免得只改一头时另一头被悄悄取整。 */
   const typedTime = (text: string, stored: number) => text.trim() === clockLabel(stored) ? stored : parseClock(text);
@@ -306,6 +332,9 @@ export default function FormationEditorScreen() {
    */
   const applyFormationRange = (take?: { field: "start" | "end"; time: number }, leaving = false): boolean => {
     if (!currentFormation) return false;
+    // 点「此刻」不算离开这一行：网页上手指一按，输入框先失焦，「离开」的那一下已经在等着了。不取消它，
+    // 轻点一下（不到 120 毫秒）之后它照样把这一行收起，等于「此刻」又把自己关掉了。
+    if (take && leaveTimeTimer.current) { clearTimeout(leaveTimeTimer.current); leaveTimeTimer.current = null; }
     const typedStart = typedTime(startInput, range.start);
     const typedEnd = typedTime(endInput, range.end);
     const start = take?.field === "start" ? take.time : take ? typedStart ?? range.start : typedStart;
@@ -337,7 +366,9 @@ export default function FormationEditorScreen() {
     }
     setTimeError("");
     setTimeDraft(null);
-    setTimeOpenFor(null);
+    // 「此刻」改完不收起手机上的那一行：收起的话，手指下「确定」的位置一下换成「添加」，顺手一点就是另一件事，
+    // 也没机会接着改另一头（盲审第六轮 3.5）。这一行等点「确定」、点 × 或去做别的事再收。
+    if (!take) setTimeOpenFor(null);
     const startMoved = Math.abs(start - range.start) > 1e-6;
     if (!startMoved && Math.abs(end - range.end) <= 1e-6) return true;
     dispatch({ type: "SET_FORMATION_RANGE", payload: { formationId: currentFormation.formationId, startTime: start, endTime: end } });
@@ -393,7 +424,7 @@ export default function FormationEditorScreen() {
       editorDispatch({ type: "SET_PLAYING", payload: false });
       dispatch({ type: "DELETE_FORMATION", payload: target.formationId });
       showNotice(tx("已删除“{0}”", displayFormationName(target.name, currentIndex + 1)), historyDepth + 1);
-      navigateToFormation(neighbour);
+      navigateToFormation(neighbour, true);
     };
     const message = tx("删除“{0}”（{1}，{2} 人）？删除后可以撤销。", displayFormationName(target.name, currentIndex + 1), formatTimeRange(rangeOf(target).start, rangeOf(target).end), target.dancers.length);
     if (Platform.OS === "web") { if (window.confirm(message)) remove(); }
@@ -405,6 +436,9 @@ export default function FormationEditorScreen() {
     const snapshot = direction === "undo" ? choreo.formationEditHistoryPast.at(-1) : choreo.formationEditHistoryFuture[0];
     if (!snapshot) return;
     editorDispatch({ type: "SET_PLAYING", payload: false });
+    // 上一条提示说的是刚被撤销 / 重做盖过去的那一步（「时间已改为…」刚撤掉还挂着）：收掉，下面有话要说再说。
+    clearNotice();
+    if (problem?.passing) setProblem(null);
     dispatch({ type: direction === "undo" ? "UNDO_FORMATION_EDIT" : "REDO_FORMATION_EDIT" });
     const { removed, restored, landing } = formationHistoryStep(direction, formations, snapshot, formationId);
     // 这一步让队形没了或回来了，要说出是哪个：不说的话用户只看到舞台变了，以为是眼前的队形被改坏了（2026-12-23 盲审 3.3）。

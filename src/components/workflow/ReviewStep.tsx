@@ -8,7 +8,7 @@ import { buildFormationTimeline, stageAtTime, timelineDuration, type TimelineBlo
 import { describeIdentityCoverage, describeStagePositions } from "../../text/identityText";
 import { describePlayheadAway } from "../../text/stageMomentText";
 import { identityDoubtEvents, identityDoubts, nextConfirmationTime } from "../../cv/runCorrections";
-import { describeReviewReason, positionDoubtDancerIds } from "./reviewReasonText";
+import { describeLastingRing, describeReviewReason, positionDoubtDancerIds } from "./reviewReasonText";
 import { useDancerReference } from "../../hooks/useDancerReference";
 import { formationsForView, useProjectViewFlag } from "../../hooks/useProjectViewFlag";
 import { useChoreography } from "../../state/useChoreography";
@@ -956,6 +956,9 @@ export default function ReviewStep({
               {inboundFromName ? tx("队形已确认，只差从「{0}」走到这里的这段过渡。", inboundFromName) : tx("队形已确认，只差走到这里的这段过渡。")}
               {onOpenSync ? <Text accessibilityRole="link" accessibilityLabel={tx("跟视频看这段过渡")} onPress={watchInboundTransition} style={styles.reasonLink}>{tx("跟视频看一遍")}</Text> : null}
             </Text>
+          ) : selectedFormation && selectedFormation.needsReview !== true && describeLastingRing(selectedFormation.dancers) ? (
+            // 确认以后还留着的圈：不是待办（不用黄色），是一句说明，圈是什么、要改怎么改。
+            <Text testID="review-ring-note" numberOfLines={2} style={styles.ringNote}>{describeLastingRing(selectedFormation.dancers)}</Text>
           ) : null}
           {hasPlayableVideo && formations.length > 0 ? <PlayheadNote timeline={timeline} canSnapshot={canSnapshot} confirmed={confirmedNote} onUndoConfirm={undoConfirm}
             shownId={selectedFormation?.formationId}
@@ -1224,6 +1227,7 @@ const styles = StyleSheet.create({
   captionName: { flex: 1, color: STUDIO_COLORS.text, fontSize: 14, fontWeight: "800" },
   captionTime: { color: STUDIO_COLORS.muted, fontSize: 12, fontWeight: "700" },
   reviewReason: { color: STUDIO_COLORS.warning, fontSize: STUDIO_TYPE.caption, lineHeight: 17 },
+  ringNote: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, lineHeight: 17 },
   reasonLink: { color: STUDIO_COLORS.accent, fontWeight: STUDIO_WEIGHT.strong, textDecorationLine: "underline" },
   viewSwitch: { flexDirection: "row", alignSelf: "flex-start", padding: 2, gap: 2, borderRadius: STUDIO_RADIUS.control, backgroundColor: STUDIO_COLORS.raised },
   viewSwitchItem: { minHeight: STUDIO_TOUCH.min, justifyContent: "center", paddingHorizontal: STUDIO_SPACE.sm, borderRadius: STUDIO_RADIUS.control },

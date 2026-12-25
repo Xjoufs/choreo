@@ -106,6 +106,54 @@ test("与已有队形相差不到 0.5 秒时不插入并说明原因", () => {
   assert.deepEqual(alertsShown(h), []);
 });
 
+// 盲审第六轮 3.11：「这个时刻已经有队形」那条黄色报错不会自己走，撤销之后过了 4 秒多还盖着作品名和「队形 1 / 7」，也没有关闭按钮。
+// 它不是「框里这个值要接着改」的报错：过几秒自己收起，做了下一步（撤销、重做）也收起。
+test("点「添加」没加成的那句话过几秒自己收起，撤销时也收起", () => {
+  const h = harness({ screen: true });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 20) });
+  withVideo(h);
+  const refused = () => alertsShown(h).some(text => /已经有队形/.test(text));
+  h.editorState.currentTime = 0.2;
+  press(h, "添加队形");
+  assert.ok(refused());
+  h.flushLongPress(); h.render();
+  assert.equal(refused(), false, "过几秒自己收起");
+  // 这一页里改一步，再碰一次报错，然后撤销：报错跟着走。
+  h.dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: "f1", dancers: [{ id: 1, name: "1", x: 10, y: 10 }] } });
+  h.render();
+  press(h, "添加队形");
+  assert.ok(refused());
+  editorNode(h).props.onUndo(); h.render();
+  assert.equal(h.state.choreography.formations[0].dancers[0].x, 50, "撤销照常生效");
+  assert.equal(refused(), false, "做了别的操作，这句话不再挂着");
+});
+
+// 盲审第六轮 2.18：队形 1 把「到」改成 0:08，马上点「添加队形」，画面已经是队形 2，下面还写着「时间已改为 0:00–0:08」。
+test("换到别的队形，上一个队形留下的提示不带过去；这次换队形自己的那一句留着", () => {
+  const h = harness({ screen: true });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 20) });
+  withVideo(h);
+  const says = pattern => texts(h).some(text => pattern.test(text));
+  typeTime(h, END, "0:08"); press(h, "确定队形时间");
+  assert.ok(says(/时间已改为 0:00–0:08/));
+  press(h, "切换到队形 2：Second");
+  assert.equal(says(/时间已改为/), false, "这句说的是队形 1，不跟到队形 2 上");
+  // 「添加」把人带到新队形：它自己的那一句要留着，说的就是眼前这个队形。
+  h.editorState.currentTime = 30;
+  press(h, "添加队形");
+  assert.ok(says(/已在 0:30 添加队形/), texts(h).join(" | "));
+  // 改完时间马上点「添加」：上一句换成这一句，不是两句都挂着，也不是留着上一句。
+  typeTime(h, END, "0:40"); press(h, "确定队形时间");
+  assert.ok(says(/时间已改为 0:30–0:40/));
+  h.editorState.currentTime = 50;
+  press(h, "添加队形");
+  assert.equal(says(/时间已改为/), false);
+  assert.ok(says(/已在 0:50 添加队形/));
+  // 撤销刚才那一步：「已在 0:50 添加」说的队形已经没了，这句话不留着。
+  editorNode(h).props.onUndo(); h.render();
+  assert.equal(says(/已在 0:50 添加队形/), false, texts(h).join(" | "));
+});
+
 test("INSERT_FORMATION 自己也拒绝重合时刻与视频范围外的时刻", () => {
   const h = harness({ screen: true });
   h.state.videoInfo = { uri: "file:///clip.mp4", duration: 30 };
@@ -475,14 +523,27 @@ test("每个框旁边的「此刻」把这一头设为视频现在的位置", ()
   byLabel(h, "开始取视频此刻").props.onPressOut();
   press(h, "开始取视频此刻");
   assert.deepEqual(spanOf(h, "f2"), [12.34, 21], "开始取了视频此刻，结束没动");
-  assert.equal(byLabel(h, START), undefined, "取好了输入框收回去");
-  assert.equal(byLabel(h, "修改队形时间").props.accessibilityHint, "当前时间：0:12.34–0:21");
+  // 盲审第六轮 3.5：取好了这一行不收起。以前当场收起，手指下「确定」的位置换成「添加」，顺手一点弹出一条报错；也没机会接着改另一头。
+  assert.equal(byLabel(h, START).props.value, "0:12.34", "这一行还开着，框里是刚取的时刻");
+  assert.ok(byLabel(h, "确定队形时间") && byLabel(h, "不改时间了"), "「确定」和 × 还在原处");
+  assert.equal(byLabel(h, "添加队形"), undefined, "手指下没有换成「添加」");
   assert.ok(texts(h).some(text => /时间已改为 0:12.34–0:21/.test(text)));
   assert.ok(h.editorActions.some(a => a.type === "SET_CURRENT_TIME" && a.payload === 12.34), "视频停在刚改的那一头");
+  // 接着取另一头，不用再点开一次。浏览器里量到的顺序：输入框先失焦，然后才轮到按钮；轻点一下，
+  // 「离开输入框」的那一小会儿过去时手已经抬起来了。这一下不能把这一行收起（第一版就是这样又被关掉的）。
   h.editorState.currentTime = 18.5;
-  openTime(h);
+  byLabel(h, END).props.onFocus(); byLabel(h, END).props.onBlur();
   press(h, "结束取视频此刻");
+  h.flushLongPress(); h.render();
   assert.deepEqual(spanOf(h, "f2"), [12.34, 18.5]);
+  assert.equal(byLabel(h, END).props.value, "0:18.5", "这一行还开着");
+  // 点「确定」才收起；没有再改什么，不多记一步历史，也不再说一遍「已改为」。
+  const depth = h.state.formationEditHistoryPast.length;
+  press(h, "确定队形时间");
+  assert.equal(byLabel(h, START), undefined, "点了确定，这一行收回去");
+  assert.equal(h.state.formationEditHistoryPast.length, depth);
+  assert.equal(byLabel(h, "修改队形时间").props.accessibilityHint, "当前时间：0:12.34–0:18.5");
+  assert.ok(byLabel(h, "添加队形"));
   // 取来的时刻用不了（比开始还早）：说为什么，原来的不动。
   h.editorState.currentTime = 5;
   openTime(h);
@@ -516,6 +577,46 @@ test("编辑页的撤销停在进入本页时的历史位置", () => {
   assert.equal(h.state.choreography.formations.length, 2);
   editorNode(h).props.onRedo(); h.render();
   assert.equal(h.state.choreography.formations[0].dancers[0].x, 10, "重做不受影响");
+});
+
+// 盲审第六轮 1.5 / 2.19 / 3.6：改完返回再进来，「撤销」「重做」都是灰的，刚去掉的 6 号撤不回来。
+test("离开编辑页再进来，历史没被别处动过：刚才在这一页做的改动还能撤销", () => {
+  const h = harness({ screen: true, before: ({ dispatch }) => {
+    dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 20) });
+  } });
+  h.dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: "f1", dancers: [{ id: 1, name: "1", x: 10, y: 10 }] } });
+  h.render();
+  assert.equal(editorNode(h).props.undoEnabled, true);
+  h.remount();
+  assert.equal(editorNode(h).props.undoEnabled, true, "回来以后还能撤销刚才那一步");
+  editorNode(h).props.onUndo(); h.render();
+  assert.equal(h.state.choreography.formations[0].dancers[0].x, 50);
+  assert.equal(editorNode(h).props.undoEnabled, false, "再往前是进这一页之前的事，照旧不撤");
+  editorNode(h).props.onUndo(); h.render();
+  assert.equal(h.state.choreography.formations.length, 2);
+  editorNode(h).props.onRedo(); h.render();
+  assert.equal(h.state.choreography.formations[0].dancers[0].x, 10);
+});
+
+test("离开编辑页期间别的页面改过东西：再进来从现在算起，不在这里撤别的页面的操作", () => {
+  const h = harness({ screen: true });
+  h.dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: "f1", dancers: [{ id: 1, name: "1", x: 10, y: 10 }] } });
+  h.render();
+  assert.equal(editorNode(h).props.undoEnabled, true);
+  h.unmount();
+  // 相当于回到检查页做了一步（它也记进同一份撤销历史）。
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 20) });
+  h.remount();
+  assert.equal(editorNode(h).props.undoEnabled, false);
+  editorNode(h).props.onUndo(); h.render();
+  assert.equal(h.state.choreography.formations.length, 2, "不会把别的页面加的队形撤掉");
+  // 历史变短了也一样（别的页面撤销过）：最上面那一步不是离开时的那一步。
+  h.dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: "f1", dancers: [{ id: 1, name: "1", x: 20, y: 20 }] } });
+  h.render();
+  h.unmount();
+  h.dispatch({ type: "UNDO_FORMATION_EDIT" });
+  h.remount();
+  assert.equal(editorNode(h).props.undoEnabled, false);
 });
 
 /* ── 9b. 撤销 / 重做让队形没了或回来了：说出是哪个，人不被甩到别处 ── */

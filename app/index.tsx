@@ -68,7 +68,9 @@ function projectStatus(project: SavedProjectListEntry): string {
 
 function ProjectThumbnail({ project }: { project: SavedProjectListEntry }) {
   return project.summary.formation ? (
-    <FormationViewerStage dancers={project.summary.formation.dancers} />
+    // 小图只画地面和人站的位置，不写字：58 点宽的图里「舞台后方 / 舞台前方」占掉一半，「舞台前方」还被裁掉半截，
+    // 圆点里的编号小到看不清（盲审第六轮 1.23 / 2.10 / 3.22 / 4.18）。
+    <FormationViewerStage dancers={project.summary.formation.dancers} compact />
   ) : (
     <View style={styles.emptyThumbnail}>
       <Text style={styles.emptyText}>{project.summary.unreadable ? tx("无法读取") : tx("暂无队形")}</Text>

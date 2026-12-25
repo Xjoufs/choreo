@@ -31,6 +31,11 @@ export interface AnalysisStepProps {
    * （主人 2026-12-25：点取消只关面板，识别留着）。
    */
   onAskPeople?: () => void;
+  /**
+   * 识别停着，在等用户填「几位舞者？」（那张卡开着或收起了都算）。这时没有东西在跑：标题不写「正在识别」，
+   * 不转圈，也不说「请留在这个页面」（盲审第六轮 4.19：明明在等我填人数，页面还写着正在识别）。
+   */
+  awaitingPeople?: boolean;
   /** 点了「取消识别」。要不要先问一句、问的时候识别又往前走了怎么办，由页面管（它还要管人数卡什么时候出）。 */
   onCancel: () => void;
   interrupted?: AnalysisInterruption | null;
@@ -82,7 +87,7 @@ export default function AnalysisStep({
   stage,
   progress,
   detected = false,
-  onAskPeople,
+  onAskPeople, awaitingPeople = false,
   onCancel,
   interrupted = null,
   onRestart,
@@ -116,15 +121,17 @@ export default function AnalysisStep({
   }
 
   const phases = analysisPhases(stage, detected);
+  /** 轮到用户了：等着填人数。 */
+  const waiting = awaitingPeople || Boolean(onAskPeople);
   // 逐帧找人这一段按真实进度填：以前一开始就是整条蓝的，像已经做完，等的一分钟里它一动不动（2026-12-23 走查）。
   // 还没有数字时是空的，不先画满再退回去。后两段没有百分比，进行中仍是整条蓝。
   const detectShare = typeof progress === "number" && Number.isFinite(progress) ? percentOf(progress) : 0;
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <Text numberOfLines={1} style={styles.heading}>{heading}</Text>
-      <Text style={styles.title}>{tx("正在识别")}</Text>
+      <Text style={styles.title}>{waiting ? tx("等你填舞者人数") : tx("正在识别")}</Text>
 
-      <View accessibilityRole="progressbar" accessibilityLabel={describeAnalysisProgress(stage, progress)} style={styles.phases}>
+      <View accessibilityRole="progressbar" accessibilityLabel={waiting ? tx("逐帧找人已经做完，等你填有几位舞者。") : describeAnalysisProgress(stage, progress)} style={styles.phases}>
         {phases.map((phase, index) => (
           <View key={phase.label} style={styles.phase}>
             {index === 0 && phase.state === "active" ? (
@@ -153,6 +160,13 @@ export default function AnalysisStep({
             <Text style={styles.primaryText}>{tx("填舞者人数")}</Text>
           </Pressable>
         </View>
+      ) : waiting ? (
+        // 人数卡开着，这一页在它后面：不转圈，只说停在哪。
+        <View style={styles.progressRow}>
+          <View style={styles.progressCopy}>
+            <Text style={styles.progressText}>{tx("逐帧找人已经做完，等你填有几位舞者。")}</Text>
+          </View>
+        </View>
       ) : (
       <View style={styles.progressRow}>
         <ActivityIndicator color={STUDIO_COLORS.accent} />
@@ -163,7 +177,9 @@ export default function AnalysisStep({
       </View>
       )}
 
-      <Text style={styles.subtitle}>{tx("识别期间屏幕会保持亮着，请留在这个页面。找完人以后要你来点名：一般 3–5 次，容易认错的视频最多 8 次。")}</Text>
+      <Text style={styles.subtitle}>{waiting
+        ? tx("填好人数以后要你来点名：一般 3–5 次，容易认错的视频最多 8 次。")
+        : tx("识别期间屏幕会保持亮着，请留在这个页面。找完人以后要你来点名：一般 3–5 次，容易认错的视频最多 8 次。")}</Text>
 
       <Pressable
         accessibilityRole="button"

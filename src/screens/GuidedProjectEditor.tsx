@@ -720,6 +720,7 @@ export default function GuidedProjectEditor() {
           progress={analysis.progress}
           detected={analysis.hasDetectionCache}
           onAskPeople={analysis.peopleRequest && peopleSheetClosed ? () => setPeopleSheetClosed(false) : undefined}
+          awaitingPeople={Boolean(analysis.peopleRequest)}
           onCancel={() => void cancelRecognition()}
           interrupted={analysis.interrupted}
           onRestart={analysis.restart}

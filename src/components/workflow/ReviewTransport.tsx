@@ -1,4 +1,5 @@
 import { Feather } from "@expo/vector-icons";
+import { useIsFocused } from "expo-router";
 import { useEffect, useRef } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
@@ -53,12 +54,18 @@ export default function ReviewTransport({ timeline, duration, canPlay, timelineO
   }, [editor.isPlaying, editor.seekRequestId]);
   const lastTime = useRef(time);
   const notifiedId = useRef<string | null>(null);
+  /**
+   * 这一页是不是正被看着。「跟视频看」盖在检查页上面时检查页还挂着，播放状态又是全 App 共用的：
+   * 那一页在播的时候，这里不能替它在待确认队形的末尾停下（盲审第六轮 2.6 / 3.1 / 4.8：
+   * 「一起播放」播到 0:12 自己停住，没有一句说明）。
+   */
+  const isFocused = useIsFocused();
   useEffect(() => {
     const before = lastTime.current;
     lastTime.current = time;
     const held = holdFormationId ? timeline.find((block) => block.formationId === holdFormationId) : undefined;
     // 最后一个队形后面没有别的队形可换，不用停。
-    if (held && held !== timeline[timeline.length - 1] && editor.isPlaying && playStart.current !== null &&
+    if (isFocused && held && held !== timeline[timeline.length - 1] && editor.isPlaying && playStart.current !== null &&
       playStart.current <= held.end - HOLD_MIN_RUN_SECONDS && before < held.end && time >= held.end && time - before < PLAYBACK_STEP_SECONDS) {
       dispatch({ type: "SET_PLAYING", payload: false });
       let stoppedAt = time;

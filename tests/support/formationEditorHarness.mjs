@@ -184,6 +184,8 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
     },
     flushLongPress() { const callbacks = [...timers.values()]; timers.clear(); callbacks.forEach((callback) => callback()); },
     unmount() { slots.forEach((slot) => slot?.cleanup?.()); },
+    /** 离开这一页再进来：清理跑一遍，页面自己的状态从头来；模块里记的东西（编辑会话）和作品数据都还在。 */
+    remount() { slots.forEach((slot) => slot?.cleanup?.()); slots.length = 0; timers.clear(); return render(); },
     flushRoute() { if (lateRouteId) { routeId = lateRouteId; lateRouteId = null; } },
   };
 }

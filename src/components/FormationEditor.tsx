@@ -375,6 +375,9 @@ export default function FormationEditor({
     setAdding(false);
     setTool(null);
     setHover(null);
+    // 上一个队形里冒出来的那句话（「松手在舞台外，已放回原位」）也不带过来：它说的不是眼前这个队形（盲审第六轮 2.18）。
+    if (flashTimer.current) { clearTimeout(flashTimer.current); flashTimer.current = null; }
+    setFlash(null);
   }, [selectedFormationId, cancelGesture]);
 
   // 选中的人已经不在这个队形里了（撤销了刚加的人、被别处去掉）：编号不留在选中里。
