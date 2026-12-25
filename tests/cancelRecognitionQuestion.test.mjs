@@ -274,3 +274,73 @@ test("左上角返回问「放弃这次识别？」时识别跑完了：人数�
   assert.deepEqual(page.h.routes, [], "staying means staying");
   labelled(page.look(), "取消").props.onPress();
 });
+
+// ---- 主人 2026-12-25：识别一做完就存项目 ----
+// 找人的结果跟着作品留下来了，离开时的话也要跟着改：不丢东西就不问，问的时候只说真会丢的。
+
+test("停在「几位舞者？」时离开：没有东西会丢，不问，直接回首页；作品带着「找完人了」的记号", async (t) => {
+  const native = fakeDetectionNative();
+  const page = await startDetecting(t, native);
+  await page.until((tree) => labelled(tree, "开始点名"), "the dancer-count sheet");
+  labelled(page.look(), "取消").props.onPress();
+  labelled(page.look(), "返回首页").props.onPress();
+  await settle();
+  assert.deepEqual(page.questions(), [], "nothing is lost, so nothing is asked");
+  assert.deepEqual(page.h.routes, ["/"]);
+  assert.equal(page.h.state.videoInfo.scanned, true, "this is what gets the work saved and resumed");
+  assert.equal(page.h.state.activeAnalysisRequestId, null, "the recognition does not go on behind the home page");
+});
+
+test("找完人后取消识别：视频页的按钮是「接着填人数」，点了直接问人数，不重新找人；框里说的按钮名和它一致", async (t) => {
+  const native = fakeDetectionNative();
+  const page = await startDetecting(t, native);
+  await page.until((tree) => labelled(tree, "开始点名"), "the dancer-count sheet");
+  labelled(page.look(), "取消").props.onPress();
+  labelled(page.look(), "取消识别").props.onPress();
+  assert.match(page.questions()[0][1], /再点「接着填人数」/);
+  await page.answer(page.questions()[0], "放弃识别");
+  const video = find(page.look(), (node) => node.type === "VideoStep");
+  assert.equal(video.props.scanDone, true);
+  assert.equal(video.props.recognisedBefore, false);
+  const scans = native.detectCalls;
+  video.props.onStartAnalysis();
+  await page.until((tree) => labelled(tree, "开始点名"), "the dancer-count sheet, at once");
+  assert.equal(scans, 1);
+  assert.equal(native.detectCalls, scans, "people are not searched for again");
+  labelled(page.look(), "取消").props.onPress();
+});
+
+/** 停在某一处的识别（hook 用替身），点左上角返回，拿到问的那句话；没问就是 null。 */
+async function leaveQuestion(analysis, extra = {}) {
+  const base = harness().state;
+  const page = openProject({
+    state: { ...base, videoStatus: "loaded", videoInfo: VIDEO, activeAnalysisRequestId: "run-1", ...extra },
+    analysis: { status: "running", progress: null, cancel() {}, ...analysis },
+  });
+  void labelled(page.look(), "返回首页").props.onPress();
+  await settle();
+  return page.questions()[0]?.[1] ?? null;
+}
+
+test("离开时问的那句话只说真会丢的东西", async () => {
+  assert.match(await leaveQuestion({ stage: "detecting", hasDetectionCache: false }), /还在逐帧找人.*从头找/, "still searching: the search starts over");
+  assert.doesNotMatch(await leaveQuestion({ stage: "detecting", hasDetectionCache: false }), /编号/, "no numbers have been marked yet");
+  assert.match(await leaveQuestion({ stage: "identifying", hasDetectionCache: true }), /编号不会保留.*找人的结果留着/, "numbered: the numbers go, the people found stay");
+  // 重新识别一个已经有结果的作品：这一次找人的结果留不住，照实说，并且说清现在的队形没事。
+  const run = { engine: "coreml", platform: "ios", model: "m", sampleFps: 2, expectedPeople: 1, processedAt: "2026-12-24T00:00:00Z",
+    applicationStatus: "applied", targetPoints: [], targetCoverage: { totalFrameCount: 1, usableFrameCount: 1 }, frames: [], segments: [], formations: [], formationTransitions: [] };
+  const again = await leaveQuestion({ stage: null, hasDetectionCache: true, peopleRequest: { initial: null, max: 20, submit() {}, cancel() {} } }, { autoAnalysis: run });
+  assert.match(again, /这次找人的结果不会保留.*队形不受影响/);
+  assert.match(await leaveQuestion({ stage: "identifying", hasDetectionCache: true }, { autoAnalysis: run }), /会中止识别/);
+});
+
+test("重新打开没做完的作品，本机那份找人的结果已经没了：页面说清为什么要从头找；普通的新作品不说", async () => {
+  const base = harness().state;
+  const opened = (videoInfo) => openProject({ native: fakeDetectionNative(), state: { ...base, videoStatus: "loaded", videoInfo } });
+  const lost = opened({ ...VIDEO, scanned: true });
+  const step = await lost.until((tree) => find(tree, (node) => node.type === "VideoStep" && node.props.scanLost === true), "the page to know the scan is gone");
+  assert.equal(step.props.scanDone, false);
+  const fresh = opened(VIDEO);
+  fresh.look(); await settle();
+  assert.equal(find(fresh.look(), (node) => node.type === "VideoStep").props.scanLost, false);
+});

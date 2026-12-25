@@ -58,15 +58,33 @@ function formatSavedDate(value: string): string {
   });
 }
 
+/**
+ * 有视频，还没有队形，也没有识别结果：识别没做完就离开了。逐帧找完人以后作品就会存下来（主人 2026-12-25：识别一做完就存项目），
+ * 点开接着填人数。以前这张卡写「暂无队形」「0 人」，看上去像空的、可以删。
+ */
+function isUnfinished(project: SavedProjectListEntry): boolean {
+  return project.hasVideo && !project.summary.unreadable && !project.summary.hasFormations && !project.summary.hasPreview;
+}
+
 function projectStatus(project: SavedProjectListEntry): string {
   if (project.summary.unreadable) return tx("无法读取项目");
+  if (isUnfinished(project)) return tx("识别没做完，点开接着做");
   if (project.summary.hasFormations) {
     return project.summary.hasPreview ? tx("可继续编辑 · 有新识别结果") : tx("可继续编辑");
   }
   return project.summary.hasPreview ? tx("有新识别结果") : tx("尚未创建队形");
 }
 
+/** 卡片上的「几人 · 日期」。还不知道有几个人时只写日期：「0 人」读起来像里面没有东西。 */
+function projectMeta(project: SavedProjectListEntry): string {
+  const date = formatSavedDate(project.savedAt);
+  return project.dancerCount > 0 ? `${project.dancerCount} ${tx("人 ·")} ${date}` : date;
+}
+
 function ProjectThumbnail({ project }: { project: SavedProjectListEntry }) {
+  if (isUnfinished(project)) {
+    return <View testID="unfinished-thumbnail" style={styles.emptyThumbnail}><Feather name="film" size={22} color={STUDIO_COLORS.muted} /></View>;
+  }
   return project.summary.formation ? (
     // 小图只画地面和人站的位置，不写字：58 点宽的图里「舞台后方 / 舞台前方」占掉一半，「舞台前方」还被裁掉半截，
     // 圆点里的编号小到看不清（盲审第六轮 1.23 / 2.10 / 3.22 / 4.18）。
@@ -440,7 +458,7 @@ export default function HomeScreen() {
                 </Text>
                 <View style={styles.featuredMetaRow}>
                   <Text style={styles.featuredMeta}>
-                    {featuredProject.dancerCount} {tx("人 ·")} {formatSavedDate(featuredProject.savedAt)}
+                    {projectMeta(featuredProject)}
                   </Text>
                   {opening === featuredProject.id ? (
                     <View style={styles.projectDelete}><ActivityIndicator size="small" color={STUDIO_COLORS.text} /></View>
@@ -475,7 +493,7 @@ export default function HomeScreen() {
                         {displayProjectTitle(project.title)}
                       </Text>
                       <Text style={styles.projectMeta}>
-                        {project.dancerCount} {tx("人 ·")} {formatSavedDate(project.savedAt)}
+                        {projectMeta(project)}
                       </Text>
                       <Text style={styles.projectMeta}>{opening === project.id ? tx("正在打开…") : projectStatus(project)}</Text>
                     </View>

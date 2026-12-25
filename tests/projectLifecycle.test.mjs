@@ -279,6 +279,23 @@ test("home renders actual dancers and editable state without calibration", async
   assert.deepEqual(find(card, (node) => node.type === "FormationViewerStage")?.props.dancers, state.choreography.formations[0].dancers);
 });
 
+// 主人 2026-12-25：识别一做完就存项目。没填人数、没点名就离开的作品会出现在首页，以前这张卡写「暂无队形」「0 人」，像空的。
+test("home: a work left after its video was scanned says it is not finished, not that it is empty", async () => {
+  const h = harness();
+  const state = projectState();
+  state.choreography.formations = [];
+  state.autoAnalysis = null; state.analysisPreview = null; state.formationTransitions = [];
+  state.videoInfo = { uri: "file:///dance.mov", duration: 45, format: "mov", width: 1920, height: 1080, scanned: true };
+  state.videoStatus = "loaded";
+  await h.storage.saveProject(state, editorState());
+  const screen = h.load("app/index.tsx").default;
+  h.render(screen); h.focus(); await tick();
+  const card = find(h.render(screen), (node) => node.props?.accessibilityLabel === "打开项目 First project");
+  assert.match(visibleText(card), /识别没做完，点开接着做/);
+  assert.doesNotMatch(visibleText(card), /0 人|0\s+人|暂无队形|尚未创建队形/);
+  assert.ok(find(card, (node) => node.props?.testID === "unfinished-thumbnail"));
+});
+
 // 2026-11-24 盲审：别人发来的 .dance 只能先建一个项目、再从它的菜单里打开，原来那个项目成了空壳留在列表里。
 test("home opens a .dance copy directly and goes to the project; cancelling the picker stays on home", async () => {
   const h = harness();

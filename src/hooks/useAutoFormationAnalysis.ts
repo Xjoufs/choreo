@@ -232,6 +232,8 @@ export interface AutoFormationAnalysisController {
   restart: () => void;
   /** 当前视频是否已有逐帧找人的检测缓存。 */
   hasDetectionCache: boolean;
+  /** 作品记着「找完人了」，可是本机那份结果已经读不到（被系统清掉）：页面要说清为什么又得从头找。 */
+  scanLost: boolean;
   /** 当前这一次点名的手动操作步数（用于判断第 1 次点名且没手动改过）。 */
   namingHistoryLength: number;
   /** 当前第几次点名（从 1 起；不在点名状态为 0）。 */
@@ -453,6 +455,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   const latestState = useRef(choreo);
   /** 重开没识别完的作品时，从本机缓存读回逐帧结果的那一次读取（见下面换作品时的 effect）；开始识别前先等它。 */
   const resumedScanRef = useRef<Promise<void> | null>(null);
+  const [scanLost, setScanLost] = useState(false);
   const savedRun = choreo.reviewSource === "preview" ? choreo.analysisPreview : choreo.autoAnalysis;
   const [draftMirror, setDraftMirror] = useState<{revision:number; uri:string; value:MirrorExclusion | null} | null>(null);
   const mirrorExclusion = anchorNaming?.repair ? anchorNaming.repairMirror ?? null : draftMirror?.revision === choreo.sourceRevision && draftMirror.uri === choreo.videoInfo?.uri
@@ -551,6 +554,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     swapUndoRef.current = [];
     setSwapUndoCount(0);
     setCachedMeta(null);
+    setScanLost(false);
     setExpectedPeople(null);
     lastRunRef.current = null;
     setLocalStatus("idle");
@@ -563,12 +567,13 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     const revision = choreo.sourceRevision;
     const { videoInfo: video, autoAnalysis, analysisPreview } = latestState.current;
     resumedScanRef.current = video?.scanned && !autoAnalysis && !analysisPreview
-      ? loadStoredDetection(video).then((detection) => {
+      ? loadStoredDetection(video).catch(() => null).then((detection) => {
         const now = latestState.current;
-        if (!detection || now.sourceRevision !== revision || now.videoInfo?.uri !== video.uri || detectionCacheRef.current) return;
+        if (now.sourceRevision !== revision || now.videoInfo?.uri !== video.uri || detectionCacheRef.current) return;
+        if (!detection) { setScanLost(true); return; }
         detectionCacheRef.current = { uri: video.uri, sourceRevision: revision, detection };
         setCachedMeta({ uri: video.uri, sourceRevision: revision, typicalDetectedCount: computeTypicalDetectedCount(detection) });
-      }, () => undefined)
+      })
       : null;
     return cancel;
   }, [choreo.sourceRevision, cancel]);
@@ -1675,7 +1680,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       return count > 0 && count < maxNamingsFor(source?.expectedPeople ?? 0);
     })(),
     anchorNaming, identityNotice, answerIdentityNotice, skipNaming, selectDancer, clearNaming, changeAnchor, progress, stage,
-    peopleRequest, completion, interrupted, restart, hasDetectionCache, namingHistoryLength, namingIndex,
+    peopleRequest, completion, interrupted, restart, hasDetectionCache, scanLost: scanLost && !hasDetectionCache, namingHistoryLength, namingIndex,
     expectedPeople, typicalDetectedCount: mirrorTypicalCount ?? typicalDetectedCount, changeExpectedPeople,
     swapDancersFrom,
     lastSwap,

@@ -57,12 +57,15 @@ function canOpenScore(state: Pick<ChoreographyState, "choreography" | "reviewSou
  * 「取消识别」前确认框的说明（设计稿第七节确认表）。
  * 不写「逐帧找人已完成百分之几」：框开着的时候识别还在往下跑，系统框里的字改不了，数字一出来就是旧的。
  */
-function cancelRecognitionMessage(stage: AnalysisStage | null, waitingForPeople = false): string {
+function cancelRecognitionMessage(stage: AnalysisStage | null, waitingForPeople: boolean, scanSurvives: boolean): string {
   if (stage === "preparing" || stage === "checking" || stage === "identifying") {
-    return tx("已经点好的编号不会保留。留在这一页重新开始，不用再等逐帧找人。");
+    return scanSurvives ? tx("已经点好的编号不会保留。找人的结果留着，重新开始不用再等。")
+      : tx("已经点好的编号不会保留。留在这一页重新开始，不用再等逐帧找人。");
   }
-  // 逐帧找人做完了、还没填人数（「几位舞者？」被收起）：找人的结果留着，不是从头再来。
-  if (waitingForPeople) return tx("逐帧找人的结果会留着：回到视频页再点「开始识别」，不用重新等。");
+  // 逐帧找人做完了、还没填人数（「几位舞者？」被收起）：找人的结果留着，不是从头再来。按钮的名字和视频页上的一致。
+  if (waitingForPeople) {
+    return tx("逐帧找人的结果会留着：回到视频页再点「{0}」，不用重新等。", scanSurvives ? tx("接着填人数") : tx("重新识别"));
+  }
   return tx("正在逐帧找人，取消后要从头再来。");
 }
 
@@ -100,15 +103,27 @@ export default function GuidedProjectEditor() {
   // 已经被打断（提示卡上）时分析其实已经停了，离开不用再问一遍（审查 C-05）。
   // 找完人、等填人数时找人的结果只在内存里，离开同样白做：也算进行中（审查 41-1a 建议 3）。复核页补点名不算一次识别，单列。
   const analysisBusy = recognitionInFlight || Boolean(analysis.anchorNaming);
-  const leaveBusyMessage = tx("现在离开会中止识别，已经点好的编号不会保留。");
+  /**
+   * 找人的结果退出作品以后还在，下次打开能接着填人数（主人 2026-12-25：识别一做完就存项目）。
+   * 只有还没出过识别结果的作品是这样：有结果的作品重开后不读回这一份（见 useAutoFormationAnalysis），重新识别到一半离开就要重找。
+   */
+  const scanSurvives = analysis.hasDetectionCache && choreo.autoAnalysis === null && choreo.analysisPreview === null;
+  // 停在「几位舞者？」：没有东西在跑，也没有点过编号。找人的结果留得住（或者还没开始找）时离开什么都不丢，不用问。
+  const waitingForPeople = Boolean(analysis.peopleRequest);
+  const leavingLoses = analysisBusy && !(waitingForPeople && (scanSurvives || !analysis.hasDetectionCache));
+  const leaveBusyMessage = analysis.anchorNaming?.repair ? tx("现在离开会中止识别，已经点好的编号不会保留。")
+    : analysis.stage === "detecting" && !analysis.hasDetectionCache ? tx("还在逐帧找人。现在离开会中止，下次要从头找。")
+      : scanSurvives ? tx("已经点好的编号不会保留。找人的结果留着，下次打开接着填人数。")
+        : waitingForPeople ? tx("这次找人的结果不会保留，下次要从头找。作品里现在的队形不受影响。")
+          : tx("现在离开会中止识别，已经点好的编号不会保留。");
   // 根布局收到外部打开的 .dance 时据此先问一句（设计稿 R-28）。
-  useEffect(() => { setAnalysisBusy(analysisBusy); return () => setAnalysisBusy(false); }, [analysisBusy]);
+  useEffect(() => { setAnalysisBusy(leavingLoses); return () => setAnalysisBusy(false); }, [leavingLoses]);
   // 编排谱压在这一页上面时，它的返回键也用这一页的「返回作品库」（见 pendingFormationOpen.ts）。
   const leaveRef = useRef<() => void>(() => {});
   useEffect(() => setWizardLeaveHandler(() => leaveRef.current()), []);
   const allowLeave = useLeaveGuard({
     save: projectActions.save,
-    busyMessage: analysisBusy ? leaveBusyMessage : null,
+    busyMessage: leavingLoses ? leaveBusyMessage : null,
   });
   // 「放弃这次识别？」开着的时候识别照样往下跑，而系统框在 iPhone 上没法从代码里收掉（2026-12 盲审 2.9：
   // 逐帧找人跑完，「几位舞者？」叠在了它上面）。所以它开着时人数卡先不出，答完再出；回答怎么算见 cancelRecognition。
@@ -125,7 +140,7 @@ export default function GuidedProjectEditor() {
   /** 「正在识别」页的「取消识别」：先问一句。 */
   const cancelRecognition = async () => {
     const asked = latestChoreo.current.activeAnalysisRequestId;
-    const abandon = await askAbandon(cancelRecognitionMessage(analysis.stage, Boolean(analysis.peopleRequest) && analysis.hasDetectionCache), tx("放弃识别"));
+    const abandon = await askAbandon(cancelRecognitionMessage(analysis.stage, waitingForPeople && analysis.hasDetectionCache, scanSurvives), tx("放弃识别"));
     // 问的是点下去时的那一次识别。回答时它可能已经出了结果、失败、被打断，或者换成了另一次：那就什么都不做，
     // 出来的结果不丢，也不误伤后来的那一次。它还在（比如逐帧找人跑完、正等着问人数）才放弃。
     if (abandon && latestChoreo.current.activeAnalysisRequestId === asked) analysis.cancel();
@@ -152,8 +167,10 @@ export default function GuidedProjectEditor() {
     const proceed = await confirmAsync({
       title: tx("放弃点名？"),
       message: earlier > 0
-        ? tx("前面已完成的 {0} 次点名都会丢掉。留在这一页重新开始，不用再等逐帧找人。", earlier)
-        : tx("这次点好的编号会丢掉。留在这一页重新开始，不用再等逐帧找人。"),
+        ? (scanSurvives ? tx("前面已完成的 {0} 次点名都会丢掉。找人的结果留着，重新开始不用再等。", earlier)
+          : tx("前面已完成的 {0} 次点名都会丢掉。留在这一页重新开始，不用再等逐帧找人。", earlier))
+        : scanSurvives ? tx("这次点好的编号会丢掉。找人的结果留着，重新开始不用再等。")
+          : tx("这次点好的编号会丢掉。留在这一页重新开始，不用再等逐帧找人。"),
       cancelText: tx("继续点名"),
       confirmText: tx("放弃点名"),
       destructive: true,
@@ -628,7 +645,7 @@ export default function GuidedProjectEditor() {
 
   /** 返回作品库：左上角返回用；编排谱自动打开时它的返回键也走这里。 */
   const leaveToLibrary = async () => {
-    if (analysisBusy && !(await askAbandon(leaveBusyMessage, tx("放弃并离开")))) return;
+    if (leavingLoses && !(await askAbandon(leaveBusyMessage, tx("放弃并离开")))) return;
     if (!(await projectActions.confirmProjectChange())) return;
     allowLeave();
     projectActions.cancelPendingImport();
@@ -719,6 +736,8 @@ export default function GuidedProjectEditor() {
           calibrationMode={calibrationMode}
           calibrationPoints={calibrationPoints}
           onStartAnalysis={() => void startFromButton(startRecognition)}
+          scanDone={scanSurvives}
+          scanLost={analysis.scanLost}
           recognisedBefore={projectProgress.hasAnalysis}
           existingWorkNote={existingWorkNote}
           colourCues={colourCues}

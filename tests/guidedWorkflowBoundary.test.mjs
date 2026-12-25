@@ -757,3 +757,23 @@ test("editor route uses the guided controller and retires the vertical monolith"
     /ProjectJourney|FormationReviewBanner|<FormationEditor|CorrectionPanel|<Timeline|BottomToolbar|StageBoard/,
   );
 });
+
+// 主人 2026-12-25：识别一做完就存项目。退出再打开、或者找完人后取消，回到这一页时要看得出那几分钟没有白等。
+test("a video whose people were already found offers to go on with the dancer count instead of starting over", () => {
+  const video = { duration: 48, height: 1080, uri: "file:///dance.mp4", width: 1920 };
+  const text = (tree) => flattenRenderedTree(tree).filter((node) => node.type === "Text").map((node) => node.props.children).flat(Infinity).filter((value) => typeof value === "string").join("|");
+  const fresh = renderVideoStep(video, "loaded");
+  assert.equal(findByAccessibilityLabel(fresh, "开始识别").length, 1);
+  assert.match(text(fresh), /准备舞蹈视频/);
+  const scanned = renderVideoStep(video, "loaded", undefined, { scanDone: true });
+  assert.equal(findByAccessibilityLabel(scanned, "接着填人数").length, 1);
+  assert.equal(findByAccessibilityLabel(scanned, "开始识别").length, 0);
+  assert.match(text(scanned), /已经逐帧找完人了，不用再等/);
+  assert.doesNotMatch(text(scanned), /准备舞蹈视频|再开始识别队形/);
+  // 上次的结果被系统清掉了：首页写着「点开接着做」，这里得说为什么又要从头找。
+  const lost = renderVideoStep(video, "loaded", undefined, { scanLost: true });
+  assert.match(text(lost), /已经不在这台设备上了，要重新逐帧找一遍/);
+  assert.equal(findByAccessibilityLabel(lost, "开始识别").length, 1);
+  // 已经有识别结果的作品是另一回事：重新识别。
+  assert.equal(findByAccessibilityLabel(renderVideoStep(video, "loaded", undefined, { scanDone: true, recognisedBefore: true }), "重新识别").length, 1);
+});

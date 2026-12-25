@@ -62,6 +62,13 @@ export interface VideoStepProps {
   calibrationMode: boolean;
   calibrationPoints: StagePoint[];
   onStartAnalysis: () => void;
+  /**
+   * 逐帧找人已经做完、还没出过结果（取消了，或者退出作品又打开）：按钮写「接着填人数」，点了直接问「几位舞者？」，不用再等一遍。
+   * 以前照样写「开始识别」，看不出上次等的那几分钟还在。
+   */
+  scanDone?: boolean;
+  /** 上次找完人了，但那份结果已经被系统清掉：说清为什么又要从头找（首页的卡片写着「点开接着做」）。 */
+  scanLost?: boolean;
   /** 这个项目识别过（有识别结果）：按钮写「重新识别」，没识别过写「开始识别」。 */
   recognisedBefore?: boolean;
   /** 项目里已经有队形或识别结果时，按钮上方的一句话：再识别一次，原有的队形会怎样。 */
@@ -96,6 +103,8 @@ export default function VideoStep({
   calibrationMode,
   calibrationPoints,
   onStartAnalysis,
+  scanDone = false,
+  scanLost = false,
   recognisedBefore = false,
   existingWorkNote,
   colourCues = false,
@@ -189,10 +198,12 @@ export default function VideoStep({
       <Text style={styles.secondaryButtonText}>{tx("返回队形")}</Text>
     </Pressable>
   ) : null;
+  const resuming = scanDone && !recognisedBefore;
+  const startLabel = recognisedBefore ? tx("重新识别") : resuming ? tx("接着填人数") : tx("开始识别");
   const primaryButton = (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={recognisedBefore ? tx("重新识别") : tx("开始识别")}
+      accessibilityLabel={startLabel}
       accessibilityState={{ disabled: !hasPlayableVideo }}
       disabled={!hasPlayableVideo}
       style={({ pressed }) => [
@@ -203,8 +214,8 @@ export default function VideoStep({
       ]}
       onPress={onStartAnalysis}
     >
-      <Feather name="activity" size={18} color={STUDIO_COLORS.text} />
-      <Text style={styles.primaryButtonText}>{recognisedBefore ? tx("重新识别") : tx("开始识别")}</Text>
+      <Feather name={resuming ? "users" : "activity"} size={18} color={STUDIO_COLORS.text} />
+      <Text style={styles.primaryButtonText}>{startLabel}</Text>
     </Pressable>
   );
   const manualButton = (
@@ -295,8 +306,10 @@ export default function VideoStep({
       ) : (
         <View style={styles.intro}>
           <Text style={styles.eyebrow}>{tx("视频")}</Text>
-          <Text style={styles.title}>{tx("准备舞蹈视频")}</Text>
-          <Text style={styles.subtitle}>{tx("确认画面可播放，再开始识别队形。")}</Text>
+          <Text style={styles.title}>{resuming ? tx("接着识别") : tx("准备舞蹈视频")}</Text>
+          <Text style={styles.subtitle}>{resuming ? tx("这段视频已经逐帧找完人了，不用再等。填上舞者人数，就接着点名。")
+            : scanLost && !recognisedBefore ? tx("上次找人的结果已经不在这台设备上了，要重新逐帧找一遍。确认画面可播放，再开始识别。")
+              : tx("确认画面可播放，再开始识别队形。")}</Text>
         </View>
       )}
 

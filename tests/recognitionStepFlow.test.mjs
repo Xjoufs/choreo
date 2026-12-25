@@ -77,8 +77,9 @@ test("第一次识别：找完人问人数、点名，步骤条一直停在「�
   assert.equal(asking.step, "analysis", "asking how many dancers is part of step 2");
   assert.equal(asking.body, "AnalysisStep", "the page behind the sheet is still the recognition page, not 准备舞蹈视频 with 开始识别");
   assert.equal(asking.analysis.props.detected, true, "the recognition page knows finding people is done");
-  // 找人的结果只在内存里：这时离开要先问（审查 41-1a 建议 3），根布局收到外部 .dance 时也据此先问。
-  assert.equal(page.h.load("src/state/analysisBusy.ts").isAnalysisBusy(), true, "waiting for the count is recognition in progress");
+  // 以前找人的结果只在内存里，这时离开要先问（审查 41-1a 建议 3）。2026-12-25 起它跟着作品存下来，下次打开接着填人数：
+  // 这时离开、或者打开外面发来的 .dance，什么都不丢，不再问。点了编号以后照样要问（见下面点名那几步）。
+  assert.equal(page.h.load("src/state/analysisBusy.ts").isAnalysisBusy(), false, "waiting for the count: nothing would be lost");
 
   // 卡片露出来的那一次渲染里数字还没填进去（effect 在渲染之后才跑）：按钮要取下一次渲染的。
   labelled(page.look().tree, "开始点名").props.onPress();
@@ -86,6 +87,7 @@ test("第一次识别：找完人问人数、点名，步骤条一直停在「�
     const naming = note(await nameOnce(page, index));
     assert.equal(naming.step, "analysis", `naming ${index + 1} is part of step 2`);
     assert.equal(naming.body, "VideoStep", "the naming panel is shown on the video component");
+    if (index < 2) assert.equal(page.h.load("src/state/analysisBusy.ts").isAnalysisBusy(), true, "marked numbers would be lost: leaving asks first");
   }
   // 点完名直接出结果：第一次识别的结果就是作品，页面到「检查」。
   const done = note(await page.until((now) => page.h.state.choreography.formations.length > 0 && now, "the result"));
