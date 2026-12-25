@@ -1315,6 +1315,10 @@ test("标题上一次只盖一条：时间的报错和刚做的事的提示都�
   const onTitle = () => h.nodes(byTestId(h, "formation-header-notices") ?? []).map(n => flatText(n.props.children)).join(" | ");
   typeTime(h, START, "abc"); press(h, "确定队形时间");
   assert.match(onTitle(), /没看懂开始时间/);
+  // 报错只是一句话，不接手指：长到比标题栏高的时候，压到的下面那一行（名字、时间、「添加」）照样点得到。
+  // 行高写死，三行正好是标题栏的高度（合进架构线那句更长的「这一刻是它的」时，SE 上量到四行、盖住下一行上面 18 点）。
+  assert.equal(byTestId(h, "formation-header-notices").props.pointerEvents, "none");
+  assert.equal(Object.assign({}, ...[h.nodes(byTestId(h, "formation-header-notices")).find(n => n.props.accessibilityRole === "alert").props.style].flat(Infinity).filter(Boolean)).lineHeight, 16);
   // 没选人时来了一条提示：它在舞台上方，标题上还是报错，两条各在各的地方。
   editorNode(h).props.onNotice("已经是「一排」了。", false); h.render();
   assert.match(onTitle(), /没看懂开始时间/);
@@ -1324,6 +1328,7 @@ test("标题上一次只盖一条：时间的报错和刚做的事的提示都�
   editorNode(h).props.onStageRowBusy(true); h.render();
   assert.match(onTitle(), /已经是「一排」了/);
   assert.doesNotMatch(onTitle(), /没看懂开始时间/);
+  assert.equal(byTestId(h, "formation-header-notices").props.pointerEvents, "auto", "提示上有「撤销」，要接手指");
   // 提示到时间走了（4 秒）：报错还没改，回到标题上。
   h.flushLongPress(); h.render();
   assert.doesNotMatch(onTitle(), /已经是「一排」了/);

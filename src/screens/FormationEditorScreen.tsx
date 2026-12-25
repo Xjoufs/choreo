@@ -303,7 +303,8 @@ export default function FormationEditorScreen() {
       const taken = displayFormationName(plan.clash.name, formations.indexOf(plan.clash) + 1);
       // 停在一个队形站着的那段时间里：说清它从几秒站到几秒，要在这里另加得先把它的起止改开（盲审第六轮 2.3）。
       refuseAdd(plan.within
-        ? tx("视频现在停在 {0}，“{1}”从 {2} 站到 {3}，这一刻是它的。要在这里另加一个，先把它的结束时间改早，或把视频拖到两个队形之间。", clockLabel(plan.time), taken, clockLabel(plan.within.start), clockLabel(plan.within.end))
+        // 这句盖在手机的标题上（两个按钮中间，SE 上只有 275 点宽）：写短到三行以内，不然第四行压到下面名字和「添加」那一行上。
+        ? tx("“{1}”从 {2} 站到 {3}，这一刻是它的。要在 {0} 另加一个，先把它的结束改早，或把视频拖到两个队形之间。", clockLabel(plan.time), taken, clockLabel(plan.within.start), clockLabel(plan.within.end))
         : tx("视频现在停在 {0}，这个时刻已经有队形“{1}”了。请把视频拖到要补队形的时刻，再点“添加”。", clockLabel(plan.time), taken));
       return;
     }
@@ -587,7 +588,7 @@ export default function FormationEditorScreen() {
             <Text accessibilityLiveRegion="polite" style={[styles.saveStatus, styles.saveError]}>{tx("未能保存 · 点此重试")}</Text>
           </Pressable>
           : <Text accessibilityLiveRegion="polite" style={styles.saveStatus}>{({ idle: tx("队形 {0} / {1}", currentIndex + 1, formations.length), saving: tx("保存中…"), saved: tx("已自动保存到本机") })[projectActions.saveStatus]}</Text>}
-        {noticeInHeader || errorInHeader ? <View testID="formation-header-notices" style={styles.headerNotices}>{noticeInHeader ? noticeNode("header") : errorNode("header")}</View> : null}
+        {noticeInHeader || errorInHeader ? <View testID="formation-header-notices" pointerEvents={noticeInHeader ? "auto" : "none"} style={styles.headerNotices}>{noticeInHeader ? noticeNode("header") : errorNode("header")}</View> : null}
       </View>
       {hasVideo && <Pressable accessibilityRole="button" accessibilityLabel={videoExpanded ? tx("收起视频参考") : tx("展开视频参考")} accessibilityState={{ expanded: videoExpanded }} style={styles.button} onPress={handleVideoDisclosure}><Feather name={videoExpanded ? "video-off" : "video"} size={21} color={videoExpanded ? STUDIO_COLORS.accent : "white"} /></Pressable>}
     </View>
@@ -690,7 +691,9 @@ const styles = StyleSheet.create({
   timeNote: { flex: 1, color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, lineHeight: 16 },
   timeError: { color: STUDIO_COLORS.warning, fontSize: 12, paddingHorizontal: 12, paddingTop: 6 },
   timeErrorFloating: { marginHorizontal: 12, marginTop: 6, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 10, backgroundColor: STUDIO_COLORS.surface, borderWidth: 1, borderColor: STUDIO_COLORS.warning, overflow: "hidden" },
-  timeErrorInHeader: { marginHorizontal: 0, marginTop: 0, paddingVertical: 4, width: "100%", maxWidth: 440, alignSelf: "center" },
+  // 行高写死 16：三行正好是标题栏的高度（56）。不写的话网页上一行 18，三行就比标题栏高出 7 点，压到下面那一行的上边缘。
+  // 报错只是一句话，不接手指（见用它的地方的 pointerEvents）：万一名字长到四行，下面那一行的按钮照样点得到。
+  timeErrorInHeader: { marginHorizontal: 0, marginTop: 0, paddingVertical: 4, lineHeight: 16, width: "100%", maxWidth: 440, alignSelf: "center" },
   video: { flexShrink: 0, marginTop: 6 },
   videoSizeToggle: { height: STUDIO_TOUCH.min, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 10, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.10)" },
   videoSizeToggleText: { color: "#ffffff", fontSize: 12, fontWeight: "700" },

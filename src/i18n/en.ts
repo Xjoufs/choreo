@@ -541,7 +541,7 @@ export const EN: Record<string, string> = {
   "无法读取所选的 .dance 文件。": "Couldn't read the selected .dance file.",
   "视频当前的时刻不在视频范围内，请先把视频拖到要加队形的位置。": "The video's current moment is outside the video. Drag the video to where the formation should go first.",
   "视频现在停在 {0}，这个时刻已经有队形“{1}”了。请把视频拖到要补队形的时刻，再点“添加”。": "The video is stopped at {0}, and formation “{1}” is already at that moment. Drag the video to the moment that needs a formation, then tap “Add”.",
-  "视频现在停在 {0}，“{1}”从 {2} 站到 {3}，这一刻是它的。要在这里另加一个，先把它的结束时间改早，或把视频拖到两个队形之间。": "The video is stopped at {0}; “{1}” holds from {2} to {3}, so this moment belongs to it. To add another one here, make it end earlier first, or drag the video to a moment between two formations.",
+  "“{1}”从 {2} 站到 {3}，这一刻是它的。要在 {0} 另加一个，先把它的结束改早，或把视频拖到两个队形之间。": "“{1}” holds from {2} to {3}, so this moment is its own. To add another at {0}, make it end earlier first, or drag the video to between two formations.",
   "新队形 {0}": "New formation {0}",
   "已在 {0} 添加队形，站位复制自“{1}”": "Added a formation at {0}, copying positions from “{1}”",
   "末尾已到视频终点，请先调早末尾队形的时间，再添加新时间点。": "The last formation is already at the end of the video. Move it earlier before adding a new time point.",
