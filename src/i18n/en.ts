@@ -788,6 +788,8 @@ export const EN: Record<string, string> = {
   "没有可对调的识别结果。": "There is no recognition result to swap in.",
   "「从此刻起」会更新视频编号并重算之后的队形（手动改过的队形保留原样并标待确认），可以撤销。只想改眼前这一个，选「只改这个队形」。": "“From here on” updates the numbers in the video and rebuilds the later formations (formations you edited by hand are kept as they are and marked to confirm). You can undo. To change only this one, choose “This formation only”.",
   "如果后面一整段编号串了，建议先用「对调」改好再手动编辑。手动改过的队形之后不会被自动重算，编号一变会标成待确认。": "If a whole stretch of numbers got mixed up, fix it with “Swap” before editing by hand. Formations you edit by hand are not rebuilt automatically later; if their numbers change they are marked to confirm.",
+  "{0} 号的编号改过，队形已经跟着换了，请核对一下。": "No. {0}: number changed, and the formation was updated to match. Please check.",
+  "编号重新认过，队形已经跟着换了，请核对各人编号。": "Numbers were re-recognised and the formation was updated to match. Please check everyone's number.",
   "编号改过，这个手动改的队形没有自动更新，请核对 {0} 号。": "Numbers were changed; this hand-edited formation was not updated automatically. Please check No. {0}.",
   "编号重新认过，这个手动改的队形没有自动更新，请核对各人编号。": "Numbers were re-recognised; this hand-edited formation was not updated automatically. Please check everyone's number.",
   "先标一下地面（约 10 秒）": "Mark the floor first (about 10 s)",

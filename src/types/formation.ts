@@ -9,7 +9,7 @@
 export interface FormationReviewReason {
   unidentifiedCount?: number;
   /**
-   * renumbered：编号在 time 秒被改过（对调 / 补点名），这个手动改过的队形没有跟着重算，请用户核对 dancerIds。
+   * renumbered：编号在 time 秒被改过（对调 / 补点名），请用户核对 dancerIds。手动改过的队形没有跟着重算；updated 的已经跟着换了。
    * identity：这几个人在这段里有时没认准——没认出来、靠旧位置顶上，或者编号是排除法补的、挤成一团后推断的
    * （审查第 2 轮 S7、S8：这些待确认原来不写原因）。只用来显示，不降配准权重、不参与合并挑胜者。
    * shape：站位不太像常见的标准队形，按识别到的原样显示（形状待确认）。
@@ -26,6 +26,8 @@ export interface FormationReviewReason {
   wholeDancerIds?: number[];
   /** 仅 renumbered：编号从哪一刻起改的（秒）。 */
   time?: number;
+  /** 仅 renumbered：这个队形的站位已经按新编号换过了（识别出来的、原来已确认的队形重算过）。 */
+  updated?: boolean;
 }
 
 /**

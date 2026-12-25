@@ -21,6 +21,11 @@ export function describeReviewReason(reasons: FormationReviewReason[] | undefine
   const renumbered = reasons.find((reason) => reason.kind === "renumbered");
   if (renumbered) {
     const who = whoText(renumbered.dancerIds);
+    if (renumbered.updated) {
+      return who
+        ? tx("{0} 号的编号改过，队形已经跟着换了，请核对一下。", who)
+        : tx("编号重新认过，队形已经跟着换了，请核对各人编号。");
+    }
     return who
       ? tx("编号改过，这个手动改的队形没有自动更新，请核对 {0} 号。", who)
       : tx("编号重新认过，这个手动改的队形没有自动更新，请核对各人编号。");
