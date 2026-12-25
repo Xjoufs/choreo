@@ -6,7 +6,7 @@ import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TOUCH, STUDIO_TYPE }
 import { buildFormationTimeline, stageAtTime, timelineDuration, type TimelineBlock } from "../../cv/formationTimeline";
 import { describeIdentityCoverage, describeStagePositions } from "../../text/identityText";
 import { describePlayheadAway } from "../../text/stageMomentText";
-import { identityDoubtEvents, identityDoubts, nextConfirmationTime } from "../../cv/runCorrections";
+import { dancersInDance, doubtsAmong, identityDoubtEvents, identityDoubts, nextConfirmationTime } from "../../cv/runCorrections";
 import { describeReviewReason } from "./reviewReasonText";
 import { useDancerReference } from "../../hooks/useDancerReference";
 import { formationsForView, useProjectViewFlag } from "../../hooks/useProjectViewFlag";
@@ -28,6 +28,9 @@ import { describeAddNaming } from "./addNamingText";
 import { describeUnidentified, type UnidentifiedContext } from "./unidentifiedText";
 import { maxNamingsFor } from "../../cv/anchorChoice";
 import { displayFormationName } from "../../text/displayNames";
+
+/** 「没有人没把握」：用同一个空数组，下面的 useMemo 才不会每次重画都重算。 */
+const NOBODY: number[] = [];
 
 export interface ReviewStepProps {
   pendingApplication: boolean;
@@ -221,7 +224,7 @@ export default function ReviewStep({
     [formations, videoDuration],
   );
   const holds = displayedAnalysis?.segments;
-  const timeline = useMemo(() => buildFormationTimeline(formations, holds), [formations, holds]);
+  const timeline = useMemo(() => buildFormationTimeline(formations, holds, videoDuration), [formations, holds, videoDuration]);
   const duration = timelineDuration(timeline, videoDuration);
   const reference = useDancerReference(identityAnalysis, hasPlayableVideo ? state.videoInfo?.uri : null);
   const pendingTransitionCount = transitions.filter((transition) => transition.needsReview).length;
@@ -292,11 +295,17 @@ export default function ReviewStep({
     pendingInbound.has(formation.formationId);
   // 编号没把握的人：只在还待确认的队形上提示（已确认的说明用户看过了）。
   const doubts = useMemo(() => identityDoubts(identityAnalysis), [identityAnalysis]);
-  const doubtful = selectedFormation && isPending(selectedFormation) ? doubts.get(selectedFormation.formationId) ?? [] : [];
+  const recognisedDoubtful = selectedFormation && isPending(selectedFormation) ? doubts.get(selectedFormation.formationId) ?? NOBODY : NOBODY;
   // 没把握的人在哪一刻挤到一起过（修串号第 2 步）：改错条写原因，时刻可点。
-  const doubtEvents = useMemo(() => selectedFormation && doubtful.length > 0
+  const recognisedDoubtEvents = useMemo(() => selectedFormation && recognisedDoubtful.length > 0
     ? identityDoubtEvents(identityAnalysis, selectedFormation.formationId) : [],
-  [identityAnalysis, selectedFormation, doubtful.length]);
+  [identityAnalysis, selectedFormation, recognisedDoubtful.length]);
+  // 这些提示只对眼下这个队形里还在的人说；「几号是谁」的小图只列这支舞里还有的人（盲审第六轮 3.3：去掉的人还在小图和提示里）。
+  const { doubtful, events: doubtEvents } = useMemo(
+    () => doubtsAmong(selectedFormation?.dancers.map((dancer) => dancer.id) ?? [], recognisedDoubtful, recognisedDoubtEvents),
+    [selectedFormation, recognisedDoubtful, recognisedDoubtEvents],
+  );
+  const people = useMemo(() => identityAnalysis ? dancersInDance(identityAnalysis, storedFormations) : [], [identityAnalysis, storedFormations]);
 
   /** 选中队形之后（转一圈）第一个还待确认的队形；没有就是 null。 */
   const nextPendingItem = (): ReviewSequenceItem | null => {
@@ -599,6 +608,7 @@ export default function ReviewStep({
           <View style={styles.padded}>
             <IdentityCorrectionBar
               expectedPeople={identityAnalysis.expectedPeople}
+              people={people}
               correctionCount={identityAnalysis.identity?.corrections?.length ?? 0}
               onSwap={onSwapDancers ?? (() => false)}
               onUndo={onUndoSwap}

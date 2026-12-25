@@ -780,7 +780,7 @@ test("编号没把握的人：站定时段里多半帧没有直接编号（排�
 });
 
 // ---- 2026-11-22：「存此刻」停在已有队形上时替换它，不再静默不存 ----
-import { formationOwningMoment, planMomentSave, withFormationDancers, withMomentInserted } from "../src/cv/runCorrections";
+import { dancersInDance, doubtsAmong, formationOwningMoment, planMomentSave, withFormationDancers, withMomentInserted } from "../src/cv/runCorrections";
 
 function rowThenMoveThenTwoOneTwo() {
   // 0–6 秒一排；6–10 秒走位；10–16 秒 2-1-2（和上面「走位中的一刻」同一段）。
@@ -856,13 +856,87 @@ test("save-this-moment in a gap gives the new formation each dancer's name and c
   assert.equal(inserted.dancers.find((dancer) => dancer.id === 1)!.name, "欧阳娜娜小美");
 
   // 替换：被替换的那个队形里的名字优先（弹窗写着「名字和颜色不变」），它没有的人按作品里别的队形带。
-  const target = { ...named[0], dancers: named[0].dancers.filter((dancer) => dancer.id !== 1).map((dancer) => dancer.id === 2 ? { ...dancer, name: "小雨" } : dancer) };
+  //（这里的 target 是手工建的队形：没有识别名单，1 号不算被用户去掉的人。去掉的人不加回来见下一条测试。）
+  const target = { formationId: "form-hand", name: "开场", videoTime: 3, isAIGenerated: false, isManuallyEdited: true,
+    dancers: named[0].dancers.filter((dancer) => dancer.id !== 1).map((dancer) => dancer.id === 2 ? { ...dancer, name: "小雨" } : dancer) };
   const elsewhere = { ...named[1], dancers: named[1].dancers.map((dancer) => dancer.id === 2 ? { ...dancer, name: "别处的名字" } : dancer) };
   const replace = planMomentSave(run, [target, elsewhere], null, 3, 0.5);
   assert.ok("kind" in replace && replace.kind === "replace");
   if (!("kind" in replace) || replace.kind !== "replace") return;
   assert.equal(replace.dancers.find((dancer) => dancer.id === 2)!.name, "小雨");
   assert.equal(replace.dancers.find((dancer) => dancer.id === 1)!.name, "欧阳娜娜小美");
+});
+
+// 盲审第六轮 3.2：「整支舞都去掉」3 号以后，检查页「存此刻 → 替换」又把 3 号带回这个队形（舞台和视频上的编号都回来了），
+// 弹窗里没说。用户去掉的人，「存此刻」不替他加回来；被留在外面的人在结果里报出来，弹窗好说清楚。
+test("save-this-moment does not bring back a dancer the user took out, of the whole dance or of this formation", () => {
+  const run = rowThenMoveThenTwoOneTwo();
+  const without = (formation: typeof run.formations[number], id: number) =>
+    ({ ...formation, isManuallyEdited: true, dancers: formation.dancers.filter((dancer) => dancer.id !== id) });
+  const ids = (dancers: Array<{ id: number }>) => dancers.map((dancer) => dancer.id).sort();
+
+  // 整支舞都去掉 3 号：每个队形里都没有他了（识别到的原始站位里还有）。
+  const everywhere = run.formations.map((formation) => without(formation, 3));
+  assert.ok(everywhere.every((formation) => formation.rawDancers?.some((dancer) => dancer.id === 3)), "the recognised line-up still knows 3");
+  const replace = planMomentSave(run, everywhere, null, 3, 0.5);
+  assert.ok("kind" in replace && replace.kind === "replace");
+  if (!("kind" in replace) || replace.kind !== "replace") return;
+  assert.deepEqual(ids(replace.dancers), [1, 2, 4, 5]);
+  assert.deepEqual(replace.omitted, [3]);
+  // 两个队形之间新存一个：也没有 3 号，形状、名字按四个人算。
+  const insert = planMomentSave(run, everywhere, null, 8.2, 0.5);
+  assert.ok("kind" in insert && insert.kind === "insert");
+  if (!("kind" in insert) || insert.kind !== "insert") return;
+  assert.deepEqual(ids(insert.formation.dancers), [1, 2, 4, 5]);
+  assert.deepEqual(ids(insert.formation.rawDancers ?? []), [1, 2, 4, 5]);
+  assert.deepEqual(ids(insert.segment.dancers), [1, 2, 4, 5]);
+  assert.deepEqual(insert.omitted, [3]);
+  assert.equal(insert.formation.isManuallyEdited, false, "a freshly saved moment is not a hand-edited formation");
+  const five = planMomentSave(run, run.formations, null, 8.2, 0.5);
+  assert.ok("kind" in five && five.kind === "insert");
+  if (!("kind" in five) || five.kind !== "insert") return;
+  assert.deepEqual(five.omitted, []);
+  const headcount = (rows?: number[]) => (rows ?? []).reduce((sum, row) => sum + row, 0);
+  assert.deepEqual([headcount(five.formation.shapeRows), headcount(insert.formation.shapeRows)], [5, 4], "the shape is the shape of the four who are left");
+
+  // 只从这个队形里去掉 3 号：别的队形里还有他。替换不把他加回这个队形；在别处新存的一刻里他照常在。
+  const here = [without(run.formations[0], 3), run.formations[1]];
+  const kept = planMomentSave(run, here, null, 3, 0.5);
+  assert.ok("kind" in kept && kept.kind === "replace");
+  if (!("kind" in kept) || kept.kind !== "replace") return;
+  assert.deepEqual([ids(kept.dancers), kept.omitted], [[1, 2, 4, 5], [3]]);
+  const gap = planMomentSave(run, here, null, 8.2, 0.5);
+  assert.ok("kind" in gap && gap.kind === "insert" && gap.formation.dancers.length === 5 && gap.omitted.length === 0);
+
+  // 手工建的队形没有识别名单可比：谁也不算被去掉，这一刻认出的人都进来（2026-11-22 真机那条）。
+  const manual = { formationId: "form-1", name: "新队形 0:03", videoTime: 3, dancers: [{ id: 1, name: "1", x: 1, y: 1 }], isAIGenerated: false, isManuallyEdited: true };
+  const all = planMomentSave(run, [manual, run.formations[1]], null, 3, 0.5);
+  assert.ok("kind" in all && all.kind === "replace" && all.dancers.length === 5 && all.omitted.length === 0);
+  // 老作品没存原始站位：按识别结果里的同一个队形比。
+  const old = run.formations.map((formation) => { const { rawDancers: _raw, ...rest } = without(formation, 3); return rest; });
+  const legacy = planMomentSave(run, old, null, 3, 0.5);
+  assert.ok("kind" in legacy && legacy.kind === "replace");
+  if (!("kind" in legacy) || legacy.kind !== "replace") return;
+  assert.deepEqual([ids(legacy.dancers), legacy.omitted], [[1, 2, 4, 5], [3]]);
+});
+
+// 盲审第六轮 3.3：整支舞去掉的人，检查页「几号是谁」的小图里还列着，点他对调只得到「这个队形里没有这两个人」；
+// 没把握的提示里也还提他。小图只列这支舞里还有的人，提示只对眼下这个队形里还在的人说。
+test("the who-is-who strip lists only the dancers still in the dance; doubt hints only name people still in the formation", () => {
+  const run = rowThenMoveThenTwoOneTwo();
+  assert.deepEqual(dancersInDance(run, run.formations), [1, 2, 3, 4, 5]);
+  const everywhere = run.formations.map((formation) => ({ ...formation, dancers: formation.dancers.filter((dancer) => dancer.id !== 3) }));
+  assert.deepEqual(dancersInDance(run, everywhere), [1, 2, 4, 5]);
+  // 只从一个队形里去掉的人还在这支舞里。
+  assert.deepEqual(dancersInDance(run, [everywhere[0], run.formations[1]]), [1, 2, 3, 4, 5]);
+  // 手工建的队形没有识别名单可比：谁也不算被去掉。
+  const manual = { formationId: "form-1", name: "新队形 0:03", videoTime: 3, dancers: [{ id: 1, name: "1", x: 1, y: 1 }], isAIGenerated: false, isManuallyEdited: true };
+  assert.deepEqual(dancersInDance(run, [manual]), [1, 2, 3, 4, 5]);
+  assert.deepEqual(dancersInDance(run, []), [1, 2, 3, 4, 5]);
+
+  const events = [{ time: 12, dancers: [1, 3, 4] }, { time: 20, dancers: [3] }];
+  assert.deepEqual(doubtsAmong([1, 2, 4, 5], [1, 3], events), { doubtful: [1], events: [{ time: 12, dancers: [1, 4] }] });
+  assert.deepEqual(doubtsAmong([1, 2, 3, 4, 5], [1, 3], events), { doubtful: [1, 3], events });
 });
 
 test("save-this-moment in a gap still inserts a new formation; an unrecognised moment still refuses with a reason", () => {

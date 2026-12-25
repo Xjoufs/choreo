@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { buildFormationTimeline, formationRangeProblem, ownRangeOf } from "../src/cv/formationTimeline";
+import {
+  buildFormationTimeline, formationRangeProblem, legendTrackKinds, ownRangeOf, snapTimeToBlock, stageAtTime, timelineSegments,
+} from "../src/cv/formationTimeline";
+import { describeMoment } from "../src/text/stageMomentText";
 import { importProjectJSON } from "../src/services/projectStorage";
 import { choreographyReducer, initialChoreographyState, type ChoreographyState } from "../src/state/ChoreographyContext";
 import type { Formation } from "../src/types/formation";
@@ -144,3 +147,82 @@ test("存下来再打开，起止时间还在；读不成一段的（只有一�
   const old = importProjectJSON(file([F2]))!;
   assert.equal("startTime" in old.formations[0], false, "旧项目原样打开");
 });
+
+// 盲审第六轮 2.7：视频（0:48）拖到最后点「添加」，新队形写成 0:47.87–0:48.87；打开时间框不改直接点「确定」，
+// 报「超出了视频长度（0:48）」。页面自己给出的起止被自己拦了。
+test("最后一个队形推算的结束不超过视频长度；原样确认不算改，不会被拦", () => {
+  const late = formation("late", 47.2);
+  const formations = [F1, F2, F3, late];
+  assert.deepEqual(ranges(formations)[3], ["late", 47.2, 48.2], "不知道视频多长：站最短的一秒");
+  const block = (time: number, duration: number) => buildFormationTimeline([F1, formation("late", time)], holds, duration)[1];
+  assert.deepEqual([block(47.2, 48).start, block(47.2, 48).end], [47.2, 48]);
+  assert.deepEqual([block(30, 48).start, block(30, 48).end], [30, 31], "离末尾还远的不受影响");
+  // 离末尾不到最短的一段：仍然成一段（比视频长出一点点），原样确认照样通过。
+  const edge = buildFormationTimeline([F1, formation("late", 47.95)], holds, 48);
+  assert.ok(edge[1].end > edge[1].start);
+  assert.equal(formationRangeProblem(edge, "late", edge[1].start, edge[1].end, 48), null);
+  // 没传视频长度算出来的那一段（47.2–48.2）原样确认也通过；真把结束改到视频之外才拦。
+  const loose = buildFormationTimeline(formations, holds);
+  assert.equal(formationRangeProblem(loose, "late", 47.2, 48.2, 48), null);
+  assert.deepEqual(formationRangeProblem(loose, "late", 47.2, 48.5, 48), { kind: "past-video", limit: 48 });
+  assert.deepEqual(formationRangeProblem(loose, "late", 47, 48.2, 48), { kind: "past-video", limit: 48 }, "动了一头，另一头照样要合规矩");
+});
+
+// 盲审第六轮 2.4：手工项目，队形 2 定成 0:04–0:08、队形 3 定成 0:20–0:30。0:11 时标题写「空档：队形 2 之后，这段没有识别到
+// 站定的队形」，人停在队形 2 的位置，0:17 才开始走；一览的图例也列着「空档」。人写的「到 0:08」就是大家开始走的时刻。
+test("人定了结束时间的队形：从那一刻起就是换位，一直走到下一个队形开始；手工项目里不出「空档」", () => {
+  const there = [{ id: 1, name: "1", x: 20, y: 30 }, { id: 2, name: "2", x: 80, y: 70 }];
+  const manual = [formation("a", 0), formation("b", 4, { startTime: 4, endTime: 8 }), formation("c", 20, { startTime: 20, endTime: 30, dancers: there })];
+  const timeline = buildFormationTimeline(manual, undefined);
+  assert.deepEqual(timeline.map((block) => [block.start, block.end]), [[0, 2], [4, 8], [20, 30]]);
+  const at = (time: number) => stageAtTime(timeline, time);
+  assert.deepEqual([at(11).phase, at(11).block?.formationId, at(11).next?.formationId], ["move", "b", "c"]);
+  assert.equal(describeMoment(at(11)), "换位中：队形 2 → 队形 3");
+  assert.equal(at(8.5).phase, "move", "0:08 一过就在走");
+  // 匀着走完这 12 秒：到一半（0:14）时正好走到一半。
+  assert.ok(Math.abs(at(14).dancers[0].x - (40 + 20) / 2) < 1e-6);
+  assert.equal(at(14).progress, 0.5);
+  /** 两个队形之间的时段（站定、最后一个队形之后的不列）。 */
+  const between = (blocks: typeof timeline) => timelineSegments(blocks, 30)
+    .filter((segment) => segment.kind !== "hold" && segment.kind !== "after").map((segment) => [segment.kind, segment.start, segment.end]);
+  assert.deepEqual(between(timeline), [["move", 2, 4], ["move", 8, 20]]);
+  assert.deepEqual(legendTrackKinds(timeline, { realPaths: false }), { still: false, gap: false }, "时间条上没有空档，图例也不列");
+
+  // 没定过起止的手工队形照旧：站到下一个队形前留出走位的时间（最多 3 秒），中间也没有空档。
+  const loose = buildFormationTimeline([formation("a", 0), formation("b", 4), formation("c", 20)], undefined);
+  assert.deepEqual(between(loose), [["move", 2, 4], ["move", 17, 20]]);
+  assert.deepEqual(legendTrackKinds(loose, { realPaths: false }), { still: false, gap: false });
+
+  // 识别出来的站定段后面照旧：没识别到站定的那一段是空档，最后 3 秒换位，图例列「空档」。
+  const recognised = buildFormationTimeline([F1, F3], holds);
+  assert.deepEqual(between(recognised), [["gap", 5.2, 10.8], ["move", 10.8, 13.8]]);
+  assert.equal(describeMoment(stageAtTime(recognised, 8)), "空档：队形 1 之后，这段没有识别到站定的队形");
+  assert.deepEqual(legendTrackKinds(recognised, { realPaths: false }), { still: false, gap: true });
+  // 识别的项目里人把队形 1 的结束定在 0:04：从 0:04 起就是换位。
+  const set = buildFormationTimeline([{ ...F1, videoTime: 3, startTime: 0, endTime: 4 }, F3], holds);
+  assert.deepEqual(between(set), [["move", 4, 13.8]]);
+});
+
+// 盲审第六轮 3.4：把第一个队形改成 0:02 开始，在时间条最左端点一下，跳到 0:04（它的代表时刻）。48 秒的视频在手机上
+// 2 秒只有十几个点宽，这段空白整个落在「离队形块不到 14 点就吸过去」的范围里，点哪儿都被吸走，回不到开头。
+test("点时间条：第一个队形之前、最后一个队形之后的空白里，点得离时间条那一头更近就留在原处", () => {
+  const first = { ...F1, startTime: 2, endTime: 5.2 };
+  const timeline = buildFormationTimeline([first, F2, F3], holds);
+  const segments = timelineSegments(timeline, 48);
+  const tolerance = 2;
+  for (const given of [undefined, segments]) {
+    assert.equal(snapTimeToBlock(timeline, 0.1, tolerance, given), 0.1, "最左端：这是要回开头");
+    assert.equal(snapTimeToBlock(timeline, 0.9, tolerance, given), 0.9);
+    assert.equal(snapTimeToBlock(timeline, 1.4, tolerance, given), 4.1, "紧挨着队形块的那一半照旧吸到它上面");
+  }
+  // 末尾也一样：要知道时间条到哪儿结束（给了时段才知道）。
+  assert.equal(snapTimeToBlock(timeline, 19.6, tolerance, segments), 14.8, "紧挨着最后一个队形：吸到它上面");
+  const tail = buildFormationTimeline([F1, F2, F3], holds);
+  const short = timelineSegments(tail, 21);
+  assert.equal(snapTimeToBlock(tail, 20.8, tolerance, short), 20.8, "离结尾更近：留在原处");
+  assert.equal(snapTimeToBlock(tail, 19.5, tolerance, short), 14.8);
+  // 两个队形之间的空白不变：离哪个近吸到哪个。
+  assert.equal(snapTimeToBlock(timeline, 12.5, tolerance), 8.7);
+  assert.equal(snapTimeToBlock(timeline, 13.5, tolerance), 14.8);
+});
+

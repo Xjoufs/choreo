@@ -106,6 +106,24 @@ test("与已有队形相差不到 0.5 秒时不插入并说明原因", () => {
   assert.deepEqual(alertsShown(h), []);
 });
 
+// 盲审第六轮 2.3：一个队形是从几秒到几秒的一段。视频停在别的队形站着的那段时间里点「添加」，以前照加，
+// 那个队形的结束被悄悄改早；现在不加，并说清那一段是谁的、从几秒到几秒。
+test("视频停在别的队形站着的那段时间里：不插入，说清那一段是谁的", () => {
+  const h = harness({ screen: true });
+  h.dispatch({ type: "ADD_FORMATION", payload: formation("f2", "Second", 20) });
+  h.dispatch({ type: "SET_FORMATION_RANGE", payload: { formationId: "f2", startTime: 18, endTime: 26 } });
+  withVideo(h);
+  h.editorState.currentTime = 24;
+  press(h, "添加队形");
+  assert.deepEqual(times(h), [0, 20], "不插入");
+  assert.ok(alertsShown(h).some(text => /“Second”从 0:18 站到 0:26，这一刻是它的/.test(text)), `实际：${alertsShown(h).join(" | ")}`);
+  assert.deepEqual(h.state.choreography.formations.map(f => [f.startTime, f.endTime]), [[undefined, undefined], [18, 26]], "它的起止没有被动");
+  // 拖到两个队形之间就能加。
+  h.editorState.currentTime = 12;
+  press(h, "添加队形");
+  assert.deepEqual(times(h), [0, 12, 20]);
+});
+
 test("INSERT_FORMATION 自己也拒绝重合时刻与视频范围外的时刻", () => {
   const h = harness({ screen: true });
   h.state.videoInfo = { uri: "file:///clip.mp4", duration: 30 };

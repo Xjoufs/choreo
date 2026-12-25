@@ -16,7 +16,7 @@ import {
 import { createLocalProjectIdentity, DEFAULT_PROJECT_TITLE } from "../services/projectIdentity";
 import type { ProjectDraft, ProjectRestoreData, ReviewSource } from "../types/project";
 import { withShapeOfDancers } from "../cv/formationShape";
-import { swapDancerPlacement, swapReviewReasons, withoutFormation } from "../cv/runCorrections";
+import { reviewReasonsAmong, swapDancerPlacement, swapReviewReasons, withoutFormation } from "../cv/runCorrections";
 import { FORMATION_MIN_GAP } from "../utils/addFormation";
 import { withoutSettledDepthDoubts } from "../utils/depthUncertainty";
 import { buildFormationTimeline, formationRangeProblem, ownRangeOf } from "../cv/formationTimeline";
@@ -214,7 +214,10 @@ function withRetimedFormation(state: ChoreographyState, formations: Formation[],
  * 人亲手摆过并且确认了（主人 2026-12-25）。还待确认的队形先不动，等确认那一下再去掉。
  */
 function withPlacedDancers(formation: Formation, dancers: FormationDancer[]): Formation {
-  return withShapeOfDancers(formation, formation.needsReview === true ? dancers : withoutSettledDepthDoubts(dancers, formation.dancers));
+  const placed = withShapeOfDancers(formation, formation.needsReview === true ? dancers : withoutSettledDepthDoubts(dancers, formation.dancers));
+  // 有人离开了这个队形：待确认原因里不再点他的名（盲审第六轮 3.3）。
+  const reviewReasons = reviewReasonsAmong(placed.reviewReasons, new Set(dancers.map((dancer) => dancer.id)));
+  return reviewReasons === placed.reviewReasons ? placed : { ...placed, reviewReasons };
 }
 
 export function choreographyReducer(
@@ -370,9 +373,9 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
     }
     case "SET_FORMATION_RANGE": {
       const { formationId, startTime, endTime } = action.payload;
-      const timeline = buildFormationTimeline(state.choreography.formations, state.autoAnalysis?.segments);
-      const block = timeline.find((item) => item.formationId === formationId);
       const duration = state.videoInfo?.duration ?? state.videoMetadata?.duration;
+      const timeline = buildFormationTimeline(state.choreography.formations, state.autoAnalysis?.segments, duration);
+      const block = timeline.find((item) => item.formationId === formationId);
       if (!block || formationRangeProblem(timeline, formationId, startTime, endTime, duration)) return state;
       if (Math.abs(block.start - startTime) < 1e-9 && Math.abs(block.end - endTime) < 1e-9) return state;
       let moved = false;
