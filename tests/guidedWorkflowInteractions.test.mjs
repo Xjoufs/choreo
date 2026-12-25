@@ -1032,6 +1032,21 @@ test("the swap button shows where the swap stops, and the swap can be extended t
   assert.equal(find(tree, (n) => n.props?.accessibilityLabel === "后面也错？一直改到结尾"), null);
 });
 
+// 盲审第五轮 1.10 / 4.20：「已撤销上一次修改。」翻到别的队形、确认了几个队形以后还一直挂着。
+test("what the last undo said goes away once the page moves to another formation or a formation is confirmed", () => {
+  const h = harness(manualProject(), { editor: { currentTime: 12 } });
+  const bar = h.load("src/components/workflow/IdentityCorrectionBar.tsx").default;
+  const props = { expectedPeople: 4, correctionCount: 1, onSwap: () => true, onUndo: () => true, canUndo: true, resetKey: "f5:0" };
+  const view = (extra = {}) => { h.render(bar, { ...props, ...extra }); return h.render(bar, { ...props, ...extra }); };
+  find(view(), (n) => n.props?.accessibilityLabel === "撤销上一次对调或补点名").props.onPress();
+  assert.match(renderedText(view()), /已撤销上一次修改。/);
+  assert.match(renderedText(view()), /已撤销上一次修改。/, "it stays while nothing else happens");
+  assert.doesNotMatch(renderedText(view({ resetKey: "f6:0" })), /已撤销上一次修改。/, "another formation: gone");
+  find(view({ resetKey: "f6:0" }), (n) => n.props?.accessibilityLabel === "撤销上一次对调或补点名").props.onPress();
+  assert.match(renderedText(view({ resetKey: "f6:0" })), /已撤销上一次修改。/);
+  assert.doesNotMatch(renderedText(view({ resetKey: "f6:1" })), /已撤销上一次修改。/, "the last formation was confirmed in place: gone too");
+});
+
 // 独立复查 2026-12-23：对调点下去就写「已对调」，可它是后台算的；没换成（算的时候作品变了、出错）时也照写。
 test("a swap that did not go through is not reported as done", () => {
   const h = harness(manualProject(), { editor: { currentTime: 12.34 } });
@@ -1797,6 +1812,67 @@ test("switching to the raw positions keeps the switch on screen so the user can 
   assert.ok(radio("显示标准队形"), "the way back is still there");
   radio("显示标准队形").props.onPress();
   assert.equal(radio("显示标准队形").props.accessibilityState.selected, true);
+});
+
+// 盲审第五轮 4.7：播放时页面悄悄换到后面的队形，「正确」确认的是没看过的那个。
+// 页面停着的队形还待确认时，把它交给播放条（播到它站定段末尾就停，见 reviewHoldAtEnd.test.mjs）；停下后说一句为什么停。
+test("a pending formation is handed to the transport to stop at, and the page says why the video stopped", () => {
+  const { h, render, selected } = reviewWorkbench();
+  const transport = () => find(render(), (n) => n.type === "ReviewTransport");
+  const note = () => find(render(), (n) => n.props?.testID === "review-held-note");
+  const id = selected();
+  assert.equal(h.state.analysisPreview.formations.find((f) => f.formationId === id).needsReview, true);
+  assert.equal(transport().props.holdFormationId, id, "the formation on the page is the one playback must not walk away from");
+  assert.equal(note(), null);
+  h.editor.isPlaying = false;
+  h.editor.currentTime = 8.05;
+  transport().props.onHeldAtEnd(id, 8.05);
+  assert.match(renderedText(note()), /这个队形播完了，停在这儿等你确认/);
+  h.editor.currentTime = 9;
+  assert.equal(note(), null, "dragged somewhere else: the sentence no longer applies");
+  h.editor.currentTime = 8.05;
+  h.editor.isPlaying = true;
+  assert.equal(note(), null, "playing again: gone");
+  h.editor.isPlaying = false;
+  assert.ok(note());
+  // 确认以后页面去了下一个待确认的队形：那句话不跟过去，交给播放条的也换成新的这个。
+  find(render(), (n) => /正确$/.test(n.props?.accessibilityLabel ?? "") && n.props?.accessibilityRole === "button").props.onPress();
+  render();
+  assert.notEqual(selected(), id);
+  assert.equal(note(), null);
+  assert.equal(transport().props.holdFormationId, selected());
+});
+
+// 盲审第五轮 4.8：从「过渡待确认」那张卡去「跟视频看一遍」，回来落在视频停着的前一个队形上，要再点一下才能确认。
+test("coming back from watching with the video returns to the pending card the user left, not to where the video stopped", () => {
+  const { h, render, selected } = reviewWorkbench();
+  const opened = [];
+  const step = h.load("src/components/workflow/ReviewStep.tsx").default;
+  const target = { source: "preview", processedAt: h.state.analysisPreview.processedAt };
+  const props = {
+    pendingApplication: true, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {}, onRelinkVideo() {},
+    onConfirmFormationReview: (id) => h.dispatch({ type: "CONFIRM_FORMATION_REVIEW", target, payload: id }),
+    onConfirmTransitionReview: (id) => h.dispatch({ type: "CONFIRM_TRANSITION_REVIEW", target, payload: id }),
+    onOpenSync: (tab) => opened.push(tab),
+  };
+  const view = () => { h.render(step, props); return h.render(step, props); };
+  const now = () => find(view(), (n) => n.type === "FormationReviewSequence").props.selectedItemId;
+  const transport = () => find(view(), (n) => n.type === "ReviewTransport");
+  const left = now();
+  assert.equal(left, selected());
+  find(view(), (n) => n.props?.accessibilityLabel === "跟视频看" && n.props?.accessibilityRole === "button").props.onPress();
+  assert.deepEqual(opened, ["sync"]);
+  // 在那一页把视频播到了第三个队形：这边盖在底下，不跟着换。
+  h.editor.currentTime = 24;
+  transport().props.onPlayheadFormation("auto-form-3");
+  assert.equal(now(), left, "the page underneath does not follow while the user is away");
+  h.focus();
+  assert.equal(now(), left);
+  assert.equal(h.editor.currentTime, h.state.analysisPreview.formations.find((f) => f.formationId === left).videoTime, "the video is back at that formation too");
+  assert.equal(h.editor.isPlaying, false);
+  // 回来以后照常跟着视频走。
+  transport().props.onPlayheadFormation("auto-form-3");
+  assert.equal(now(), "auto-form-3");
 });
 
 test("the stage follows the video: reaching another formation's time shows that formation without pausing or seeking", () => {

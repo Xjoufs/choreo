@@ -1,5 +1,5 @@
 import { Feather } from "@expo/vector-icons";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { STUDIO_COLORS, STUDIO_SPACE } from "../../constants/theme";
@@ -20,23 +20,63 @@ export interface ReviewTransportProps {
   timelineOnly?: boolean;
   /** 视频走到（或被拖到）另一个队形的时段时通知一次，复核页据此换下面的队形图。 */
   onPlayheadFormation?: (formationId: string) => void;
+  /**
+   * 正在等用户确认的队形（页面停在它上面、还待确认）。视频播到它站定段的最后一刻就停下，不带着页面走到下一个队形：
+   * 以前接着播，页面悄悄换成后面的队形，这时点「正确」确认的是没看过的那个，要确认的这个还留着（盲审第五轮 4.7）。
+   * 停下以后再点播放就接着往下走，和以前一样跟着换。
+   */
+  holdFormationId?: string | null;
+  /** 在待确认队形的末尾停下时通知一次：哪个队形、停在哪一刻。 */
+  onHeldAtEnd?: (formationId: string, time: number) => void;
   /** 读屏的"增加 / 减少"：下一个 / 上一个队形。 */
   onStep?: (direction: -1 | 1) => void;
 }
+
+/** 这一次播放至少要在队形的站定段里走过这么久，才在末尾停：本来就从末尾起播的，是用户要接着往下看。 */
+const HOLD_MIN_RUN_SECONDS = 0.4;
+/** 两次时间更新隔得比这久是跳转，不是播过去的。 */
+const PLAYBACK_STEP_SECONDS = 1;
 
 /**
  * 复核页的播放条：播放键 + 全曲队形时间条。蓝色块是识别到的队形，深色空白是没有队形的时段；
  * 点一下或拖动就跳过去，漏掉的队形一眼看得出在哪。
  * 整个复核页只有这里和视频标签跟着播放头每秒刷新十次。
  */
-export default function ReviewTransport({ timeline, duration, canPlay, timelineOnly = false, onPlayheadFormation, onStep }: ReviewTransportProps) {
+export default function ReviewTransport({ timeline, duration, canPlay, timelineOnly = false, onPlayheadFormation, holdFormationId = null, onHeldAtEnd, onStep }: ReviewTransportProps) {
   const { state: editor, dispatch } = useEditor();
   const time = editor.currentTime;
   const currentId = blockAtTime(timeline, time)?.formationId ?? null;
+  /** 这一次播放是从哪一刻起的（点了播放，或者播着的时候跳到了别处）；没在播是 null。 */
+  const playStart = useRef<number | null>(null);
   useEffect(() => {
-    if (currentId) onPlayheadFormation?.(currentId);
+    playStart.current = editor.isPlaying ? editor.currentTime : null;
+  }, [editor.isPlaying, editor.seekRequestId]);
+  const lastTime = useRef(time);
+  const notifiedId = useRef<string | null>(null);
+  useEffect(() => {
+    const before = lastTime.current;
+    lastTime.current = time;
+    const held = holdFormationId ? timeline.find((block) => block.formationId === holdFormationId) : undefined;
+    // 最后一个队形后面没有别的队形可换，不用停。
+    if (held && held !== timeline[timeline.length - 1] && editor.isPlaying && playStart.current !== null &&
+      playStart.current <= held.end - HOLD_MIN_RUN_SECONDS && before < held.end && time >= held.end && time - before < PLAYBACK_STEP_SECONDS) {
+      dispatch({ type: "SET_PLAYING", payload: false });
+      let stoppedAt = time;
+      if (currentId !== held.formationId) {
+        // 下一个队形紧接着开始时，播放头这一格已经在它的时段里：拨回这个队形的最后一刻，页面和视频都还是它。
+        stoppedAt = Math.max(held.start, held.end - 0.05);
+        lastTime.current = stoppedAt;
+        dispatch({ type: "SET_CURRENT_TIME", payload: stoppedAt });
+      }
+      onHeldAtEnd?.(held.formationId, stoppedAt);
+      return;
+    }
     // 只在播放头换了队形时通知；回调本身换了不重发。
-  }, [currentId]);
+    if (currentId && currentId !== notifiedId.current) {
+      notifiedId.current = currentId;
+      onPlayheadFormation?.(currentId);
+    }
+  }, [time, currentId, editor.isPlaying]);
 
   const togglePlay = () => {
     if (!editor.isPlaying && duration > 0 && time >= duration - 0.2) {

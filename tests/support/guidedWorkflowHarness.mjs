@@ -19,6 +19,7 @@ export function harness(initialState, overrides = {}) {
   const slots = [];
   let effects = [];
   let focusCleanup;
+  let focusCallbacks = [];
   const actions = [];
   const routes = [];
   const alerts = [];
@@ -107,7 +108,7 @@ export function harness(initialState, overrides = {}) {
     "expo-router": {
       router: { push: (route) => { navigationPlayback.push(editor.isPlaying); routes.push(route); },
         dismissTo: (route) => { navigationPlayback.push(editor.isPlaying); routes.push(route); } },
-      useFocusEffect: (callback) => react.useEffect(() => {
+      useFocusEffect: (callback) => { focusCallbacks.push(callback); return react.useEffect(() => {
         const cleanup = callback();
         let active = true;
         focusCleanup = () => {
@@ -116,7 +117,7 @@ export function harness(initialState, overrides = {}) {
           cleanup?.();
         };
         return focusCleanup;
-      }, [callback]),
+      }, [callback]); },
     },
     useChoreography: { useChoreography: () => ({ state, dispatch }) },
     useEditor: {
@@ -165,6 +166,8 @@ export function harness(initialState, overrides = {}) {
   return {
     load, actions, routes, alerts, prompts, controllers, dispatch, react, editor, navigationPlayback, setAppState,
     blur() { focusCleanup?.(); },
+    /** 从别的页回到这一页：上一次渲染里登记的「获得焦点时做的事」再做一遍。 */
+    focus() { focusCallbacks.slice().forEach((callback) => callback()); },
     unmount() { slots.forEach((slot) => {
       if (typeof slot?.cleanup === "function") {
         slot.cleanup();
@@ -175,6 +178,7 @@ export function harness(initialState, overrides = {}) {
     render(component, props) {
       cursor = 0;
       effects = [];
+      focusCallbacks = [];
       const result = component(props);
       effects.forEach(({ slot }) => slot.cleanup?.());
       effects.forEach(({ slot, callback }) => { slot.cleanup = callback(); });

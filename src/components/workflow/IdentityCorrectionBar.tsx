@@ -29,6 +29,11 @@ export interface IdentityCorrectionBarProps {
   reference?: DancerReferenceImage | null;
   /** 不能对调时只当对照看，点了不选中；这里写原因。 */
   lockedReason?: string;
+  /**
+   * 这个值一变（换到别的队形、确认了一个队形），上一件事留下的那句话就收起来。
+   * 以前「已撤销上一次修改。」会一直挂到全部确认完（盲审第五轮 1.10 / 4.20）。
+   */
+  resetKey?: string;
   /** 只在眼下这个队形里对调两人；给了才出现「只改这个队形」。 */
   onSwapInFormation?: (a: number, b: number) => boolean;
   /** 眼下这个队形里编号没把握的人：小图标出来，提示用户先看这几个。 */
@@ -97,7 +102,7 @@ const MIN_CROP_HEIGHT = 37;
  */
 export default function IdentityCorrectionBar({
   expectedPeople, correctionCount, onSwap, onUndo, canUndo, reference, lockedReason, onSwapInFormation, doubtful = [], onPick, large = false, lastSwap = null, onAddNaming, busyText = null,
-  endFor, doubtEvents = [], onSeek, beside, besideHeight,
+  endFor, doubtEvents = [], onSeek, beside, besideHeight, resetKey,
 }: IdentityCorrectionBarProps) {
   const stacked = beside != null;
   // 小图排在舞台右边（手机）时，几排小图要正好装进舞台那么高：以前小屏上第三排被裁掉一半，5、6 号要在那一小列里
@@ -111,6 +116,7 @@ export default function IdentityCorrectionBar({
   const [first, setFirst] = useState<number | null>(null);
   const [second, setSecond] = useState<number | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  useEffect(() => { setMessage(null); }, [resetKey]);
   // 对调是后台算的：按下去只记下这一次，等 lastSwap 换了对象再说结果（独立复查 2026-12-23：
   // 以前按下去就写「已对调」，没换成时也这么写，手动改过的队形数也总是 0）。
   const [pending, setPending] = useState<PendingSwap | null>(null);

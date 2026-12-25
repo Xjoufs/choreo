@@ -843,6 +843,7 @@ export const EN: Record<string, string> = {
   "此处补点名": "Tap everyone here",
   "撤销上一次对调或补点名": "Undo the last swap or extra tapping",
   "已撤销上一次修改。": "The last change was undone.",
+  "这个队形播完了，停在这儿等你确认；再点播放接着看": "This formation ends here. Paused for your check; press play to go on",
   "这次修改之后结果又变过，不能撤销了。": "The result changed again after that, so it can't be undone.",
   "{0} 有人挡住，已挪到 {1}。": "Someone was hidden at {0}, so it moved to {1}. ",
   "手动改过的 {0} 个队形编号有变，已标待确认。": "{0} {0|formation|formations} you edited by hand {0|has|have} changed numbers and {0|is|are} marked to confirm.",

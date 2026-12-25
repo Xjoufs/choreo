@@ -1,6 +1,7 @@
 import { Feather } from "@expo/vector-icons";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
+import { useFocusEffect } from "expo-router";
 
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TOUCH, STUDIO_TYPE, STUDIO_WEIGHT } from "../../constants/theme";
 import { buildFormationTimeline, stageAtTime, timelineDuration, type TimelineBlock } from "../../cv/formationTimeline";
@@ -154,18 +155,28 @@ interface JustConfirmed {
 }
 /** 确认后自动跳到下一个队形：这么久之内「正确」不接第二下。比有意的下一次判断短，比手指连点长。 */
 const CONFIRM_SETTLE_MS = 400;
+/** 「播完了，停在这儿」那句话：视频离停下的那一刻不到这么远时才说。 */
+const HELD_NOTE_REACH_SECONDS = 0.3;
 
 /**
  * 标题下面固定的一行（一直占着这一行的高度，出现和消失都不推动舞台）：
  * 视频不在这个队形的时刻上时说明这一点；否则刚确认过的话留一句「已确认 · 撤销」，留到用户做下一件事为止。
  */
-function PlayheadNote({ timeline, canSnapshot = false, confirmed = null, onUndoConfirm }: {
+function PlayheadNote({ timeline, canSnapshot = false, confirmed = null, onUndoConfirm, heldAt = null }: {
   timeline: TimelineBlock[];
   canSnapshot?: boolean;
   confirmed?: JustConfirmed | null;
   onUndoConfirm?: () => void;
+  /** 视频播到待确认队形的末尾自己停下的那一刻；人还停在那儿时说一句为什么停了。 */
+  heldAt?: number | null;
 }) {
   const { state: editor } = useEditor();
+  // 停下以后再点播放、或者拖到别处，这句话就不再说。
+  if (heldAt !== null && !editor.isPlaying && Math.abs(editor.currentTime - heldAt) < HELD_NOTE_REACH_SECONDS) {
+    return <Text testID="review-held-note" accessibilityLiveRegion="polite" numberOfLines={1} style={styles.playheadNote}>
+      {tx("这个队形播完了，停在这儿等你确认；再点播放接着看")}
+    </Text>;
+  }
   const note = describePlayheadAway(stageAtTime(timeline, editor.currentTime), canSnapshot);
   if (!note && confirmed && onUndoConfirm) {
     return (
@@ -231,6 +242,10 @@ export default function ReviewStep({
   const [justConfirmed, setJustConfirmed] = useState<JustConfirmed | null>(null);
   /** 确认后自动跳到下一个队形，这之前「正确」不接第二下（毫秒时间戳）。 */
   const confirmLockUntil = useRef(0);
+  /** 视频播到待确认队形的末尾自己停下了：哪个队形、停在哪一刻。 */
+  const [heldAtEnd, setHeldAtEnd] = useState<{ formationId: string; time: number } | null>(null);
+  /** 这一趟点了几次确认：对照条上「已撤销上一次修改。」那类话，确认过一次或换了队形就收起来。 */
+  const confirmCount = useRef(0);
   const sawPending = useRef(false);
   const [detailsExpanded, setDetailsExpanded] = useState(false);
   // 「几号是谁」里选中的编号：视频上的编号牌和队形图里的圆点跟着标出来。
@@ -316,9 +331,23 @@ export default function ReviewStep({
     : null;
   const inboundFrom = inboundTransition ? formations.find((formation) => formation.formationId === inboundTransition.fromFormationId) : undefined;
   const inboundFromName = inboundFrom ? displayFormationNameIn(inboundFrom, formations) : "";
+  /**
+   * 去「跟视频看」之前停着的那个待确认的队形：回来时回到它身上。视频在那边被播到了别处，这期间页面不跟着走。
+   * 以前回来落在视频停着的那个队形上：从「7/7 过渡待确认」去看一遍，回来是「6/7 已确认」，要再点一下才能确认（盲审第五轮 4.8）。
+   * 停着的是已确认的队形时不记：回来照旧跟着视频，在那边看到哪儿这边就是哪儿。
+   */
+  const returnToItemId = useRef<string | null>(null);
+  const sequenceRef = useRef(sequence);
+  sequenceRef.current = sequence;
+  const openSync = (tab: "sync" | "overview") => {
+    if (!onOpenSync) return;
+    returnToItemId.current = selectedItem && selectedFormation && isPending(selectedFormation) ? selectedItem.id : null;
+    onOpenSync(tab);
+  };
   const watchInboundTransition = () => {
     if (!inboundTransition || !onOpenSync) return;
     // 从这段过渡开始的那一刻看起；回来时还停在这张卡上，看完点「过渡正确」。
+    returnToItemId.current = selectedItem?.id ?? null;
     editorDispatch({ type: "SET_CURRENT_TIME", payload: inboundTransition.startTime });
     onOpenSync("sync");
   };
@@ -332,6 +361,14 @@ export default function ReviewStep({
     editorDispatch({ type: "SET_PLAYING", payload: false });
     editorDispatch({ type: "SET_CURRENT_TIME", payload: item.time });
   }, [editorDispatch]);
+
+  // 从「跟视频看」回来：回到走之前停着的那个待确认的队形，视频也拨回它的时刻。
+  useFocusEffect(useCallback(() => {
+    const id = returnToItemId.current;
+    returnToItemId.current = null;
+    const item = id !== null ? sequenceRef.current.find((entry) => entry.id === id) : undefined;
+    if (item) selectItem(item);
+  }, [selectItem]));
 
   /** 上一次确实停在的那个队形、它的时刻和当时的队形顺序；它不在了时用来决定停到哪。 */
   const lastSelected = useRef<{ id: string; time: number; ids: string[] } | null>(null);
@@ -373,6 +410,8 @@ export default function ReviewStep({
     // 以前挂载时也跟，结果页面停在队形 1、视频却已经拨到第一个待确认的队形（2026-12-23 走查）。
     if (followedEdit.current === editedFormationId) return;
     followedEdit.current = editedFormationId;
+    // 在那边进了编辑页、换了队形：用户自己换了地方，回来不再拉回走之前的那个。
+    returnToItemId.current = null;
     if (!editedFormationId) return;
     // 这一页停着的队形刚被删掉时，作品里的「选中队形」也会跟着换一个（换成最后一个）。那不是用户在编辑页换的，不跟：
     // 以前跟了，标题和队形图跳到最后一个队形，视频却停在别的时刻（2026-12-24 盲审第四轮 3.1）。停到哪由上面那一段定。
@@ -385,6 +424,8 @@ export default function ReviewStep({
 
   // 视频播放或被拖到另一个队形的时段：队形图跟过去，不暂停、不改时间。
   const followPlayhead = useCallback((formationId: string) => {
+    // 人在「跟视频看」那一页：这边先不跟，回来时回到走之前的队形。
+    if (returnToItemId.current !== null) return;
     setSelectedItemId((current) => {
       if (current === null || current === formationId) return current;
       setDetailsExpanded(false);
@@ -458,6 +499,8 @@ export default function ReviewStep({
       onConfirmTransitionReview(inboundTransition.transitionId);
       steps += 1;
     }
+    setHeldAtEnd(null);
+    confirmCount.current += 1;
     // 少点一下：确认完直接去下一个待确认的队形。
     const next = nextPendingItem();
     setJustConfirmed({
@@ -487,6 +530,8 @@ export default function ReviewStep({
   useEffect(() => {
     if (justConfirmed && selectedItemId !== justConfirmed.landedItemId) setJustConfirmed(null);
   }, [justConfirmed, selectedItemId]);
+  // 「播完了，停在这儿」只属于停下的那一回：换了队形、或者已经确认了，就不再留着。
+  useEffect(() => { setHeldAtEnd(null); }, [selectedItemId]);
   const undoConfirm = () => {
     if (!confirmedNote) return;
     for (let step = 0; step < confirmedNote.steps; step += 1) dispatch({ type: "UNDO_FORMATION_EDIT" });
@@ -676,13 +721,13 @@ export default function ReviewStep({
               {/* 没有视频的作品不提「跟视频看」：底部主按钮「播放队形」去的是同一页。 */}
               {noVideoProject ? null : <Pressable accessibilityRole="button" accessibilityLabel={tx("跟视频看")}
                 hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
-                style={({ pressed }) => [styles.chip, pressed && styles.pressed]} onPress={() => onOpenSync("sync")}>
+                style={({ pressed }) => [styles.chip, pressed && styles.pressed]} onPress={() => openSync("sync")}>
                 <Feather name="play-circle" size={14} color={STUDIO_COLORS.accent} />
                 <Text style={styles.chipText}>{tx("跟视频看")}</Text>
               </Pressable>}
               <Pressable accessibilityRole="button" accessibilityLabel={tx("一览")}
                 hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
-                style={({ pressed }) => [styles.chip, pressed && styles.pressed]} onPress={() => onOpenSync("overview")}>
+                style={({ pressed }) => [styles.chip, pressed && styles.pressed]} onPress={() => openSync("overview")}>
                 <Feather name="grid" size={14} color={STUDIO_COLORS.accent} />
                 <Text style={styles.chipText}>{tx("一览")}</Text>
               </Pressable>
@@ -721,6 +766,7 @@ export default function ReviewStep({
       canUndo={canUndoSwap}
       reference={reference}
       lockedReason={correctableRun && onSwapDancers ? undefined : tx("现在不能对调编号。")}
+      resetKey={`${selectedItemId ?? ""}:${confirmCount.current}`}
       onSwapInFormation={selectedFormation && onSwapDancersInFormation
         ? (a, b) => onSwapDancersInFormation(selectedFormation.formationId, a, b) : undefined}
       doubtful={doubtful}
@@ -846,6 +892,8 @@ export default function ReviewStep({
               canPlay={hasPlayableVideo}
               timelineOnly={noVideoProject}
               onPlayheadFormation={hasPlayableVideo ? followPlayhead : undefined}
+              holdFormationId={hasPlayableVideo && selectedFormation && isPending(selectedFormation) ? selectedFormation.formationId : null}
+              onHeldAtEnd={(formationId, time) => setHeldAtEnd({ formationId, time })}
               onStep={stepFormation}
             />
           </View>
@@ -900,7 +948,8 @@ export default function ReviewStep({
               {onOpenSync ? <Text accessibilityRole="link" accessibilityLabel={tx("跟视频看这段过渡")} onPress={watchInboundTransition} style={styles.reasonLink}>{tx("跟视频看一遍")}</Text> : null}
             </Text>
           ) : null}
-          {hasPlayableVideo && formations.length > 0 ? <PlayheadNote timeline={timeline} canSnapshot={canSnapshot} confirmed={confirmedNote} onUndoConfirm={undoConfirm} /> : null}
+          {hasPlayableVideo && formations.length > 0 ? <PlayheadNote timeline={timeline} canSnapshot={canSnapshot} confirmed={confirmedNote} onUndoConfirm={undoConfirm}
+            heldAt={heldAtEnd && heldAtEnd.formationId === selectedFormation?.formationId ? heldAtEnd.time : null} /> : null}
           {formations.length > 0 ? (
             besideStage ? correctionBar(stageView)
               : phone ? <View style={{ height: phoneStageSide }}>{stageView}</View> : stageView
