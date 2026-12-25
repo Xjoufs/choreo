@@ -1,15 +1,16 @@
 import { anonymousIdRegistry } from "../cv/anonymousIds";
+import { withPicturedWedgeName } from "../cv/formationTemplates";
 import { ownRangeOf } from "../cv/formationTimeline";
 import { normalizeVacated } from "../cv/vacatedSpots";
 /** T-019: Project storage service — save, load, export, import (v2 per-project keys + v1 all-or-nothing migration). */
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import type { DanceProjectFile, ProjectDraft } from "../types/project";
-import type { EditorState } from "../types";
+import type { DanceProjectFile, ProjectDraft, UnfinishedNaming } from "../types/project";
+import type { EditorState, MirrorExclusion } from "../types";
 import type { Formation } from "../types/formation";
 import { getProjectDancerCount } from "../utils/formationLayout";
 import { normalizeNativePoseAnalysisResponse, normalizeReviewReasons, normalizeStoredCorrections, normalizeStoredMergeEvents } from "./storedAnalysisNormalization";
-import type { AutoFormationAnalysisRun, NativePoseEngine, NativePoseFrameDetection } from "../types/nativePose";
+import { MAX_EXPECTED_PEOPLE, type AutoFormationAnalysisRun, type FormationTransition, type NativePoseEngine, type NativePoseFrameDetection } from "../types/nativePose";
 import { isSafeProjectVideoMediaPath } from "./projectVideoReference";
 
 async function runOrphanVideoCleanup(referencedMediaPaths: Iterable<string>): Promise<string[]> {
@@ -121,7 +122,8 @@ function buildIndexEntryFromFile(
     summary: {
       formation,
       hasFormations: current.length > 0,
-      hasPreview: preview.length > 0,
+      // 「有新识别结果」只在人还没看过、没决定时提：选了「保留现在的」、停在现在的那一份上，就不再催（盲审第七轮 3.4）。
+      hasPreview: preview.length > 0 && (current.length === 0 || file.reviewSource !== "current"),
       unreadable: false,
     },
   };
@@ -495,6 +497,13 @@ function buildProjectFile(
     analysisPreview: serializeAutoAnalysis(analysisPreview, options.portable === true, writeFrames),
     reviewSource: state.reviewSource === "current" || !analysisPreview ? "current" : "preview",
     formationTransitions: formationTransitions ?? [],
+    // 换下来的那一份只在自己手机上留着，发给别人的副本只有现在的作品。
+    ...(state.replacedWork && !options.portable ? { replacedWork: {
+      ...state.replacedWork,
+      autoAnalysis: serializeAutoAnalysis(state.replacedWork.autoAnalysis, false, writeFrames),
+    } } : {}),
+    // 点到一半的点名要配着自己手机上的那段视频，发给别人的副本不带。
+    ...(state.unfinishedNaming && !options.portable ? { unfinishedNaming: state.unfinishedNaming } : {}),
     editor: {
       ...LEGACY_EDITOR_FIELDS,
       currentTime: editor.currentTime,
@@ -562,7 +571,7 @@ export function serializeProjectRecord(
 ): ProjectRecord {
   const { json, outlineJson, slots } = serializeProjectFile(state, editor, options);
   const outline = JSON.parse(outlineJson) as DanceProjectFile;
-  for (const analysis of [outline.autoAnalysis, outline.analysisPreview]) {
+  for (const analysis of [outline.autoAnalysis, outline.analysisPreview, outline.replacedWork?.autoAnalysis]) {
     if (analysis && slots.includes(analysis.frames as unknown as string)) analysis.frames = [];
   }
   return { json, outline };
@@ -670,6 +679,30 @@ function redactNativeDiagnosticsUri(inputUri: string): string {
 
 /* ─── Deserialization ───────────────────────────────────── */
 
+/** 存着的队形读进来：名字一定是字符串，站位都在舞台里；不是列表就是没有。 */
+function storedFormations(stored: unknown): Formation[] {
+  return Array.isArray(stored) ? (stored as Formation[]).map((formation) => normalizeReviewable(withTemplateFields({
+    ...formation,
+    name: typeof formation.name === "string" ? formation.name : "队形 (已修复)",
+    dancers: keepDancersOnStage(formation.dancers),
+  }))) : [];
+}
+
+/** 存着的过渡读进来：缺编号、缺起止时间的丢掉。 */
+function storedTransitions(stored: unknown): FormationTransition[] {
+  return Array.isArray(stored) ? (stored as FormationTransition[]).filter(
+    (transition) =>
+      transition &&
+      typeof transition.transitionId === "string" &&
+      typeof transition.fromFormationId === "string" &&
+      typeof transition.toFormationId === "string" &&
+      typeof transition.startTime === "number" &&
+      typeof transition.endTime === "number" &&
+      Number.isFinite(transition.startTime) &&
+      Number.isFinite(transition.endTime),
+  ) : [];
+}
+
 export function importProjectJSON(
   json: string,
 ): DanceProjectFile | null {
@@ -689,15 +722,7 @@ export function importProjectJSON(
       currentTime: importedEditor.currentTime ?? 0,
       playbackSpeed: importedEditor.playbackSpeed ?? 1,
     };
-    if (Array.isArray(parsed.formations)) {
-      parsed.formations = parsed.formations.map((formation) => normalizeReviewable(withTemplateFields({
-        ...formation,
-        name: typeof formation.name === "string" ? formation.name : "队形 (已修复)",
-        dancers: keepDancersOnStage(formation.dancers),
-      })));
-    } else {
-      parsed.formations = [];
-    }
+    parsed.formations = storedFormations(parsed.formations);
     // 旧文件里的时间条标记（formationMarkers）早就没有界面了，读进来直接丢掉。
     delete (parsed as { formationMarkers?: unknown }).formationMarkers;
     const autoAnalysis = parsed.autoAnalysis && typeof parsed.autoAnalysis === "object"
@@ -711,24 +736,25 @@ export function importProjectJSON(
       ? { ...analysisPreview, applicationStatus: "preview" }
       : null;
     parsed.reviewSource = parsed.reviewSource === "current" || !analysisPreview ? "current" : "preview";
-    if (!Array.isArray(parsed.formationTransitions)) {
-      parsed.formationTransitions = [];
-    }
-    parsed.formationTransitions = parsed.formationTransitions.filter(
-      (transition) =>
-        transition &&
-        typeof transition.transitionId === "string" &&
-        typeof transition.fromFormationId === "string" &&
-        typeof transition.toFormationId === "string" &&
-        typeof transition.startTime === "number" &&
-        typeof transition.endTime === "number" &&
-        Number.isFinite(transition.startTime) &&
-        Number.isFinite(transition.endTime),
-    );
+    parsed.formationTransitions = storedTransitions(parsed.formationTransitions);
     const ids = anonymousIdRegistry();
     parsed.formations = ids.formations(parsed.formations);
     if (parsed.autoAnalysis) parsed.autoAnalysis = ids.analysis(parsed.autoAnalysis);
     if (parsed.analysisPreview) parsed.analysisPreview = ids.analysis(parsed.analysisPreview);
+    const replaced = parsed.replacedWork;
+    const replacedFormations = replaced && typeof replaced === "object" ? storedFormations(replaced.formations) : [];
+    if (replaced && replacedFormations.length > 0) {
+      const own = anonymousIdRegistry();
+      const analysis = replaced.autoAnalysis && typeof replaced.autoAnalysis === "object" ? normalizePersistedAutoAnalysis(replaced.autoAnalysis) : null;
+      parsed.replacedWork = {
+        formations: own.formations(replacedFormations),
+        autoAnalysis: analysis && own.analysis(analysis),
+        formationTransitions: storedTransitions(replaced.formationTransitions),
+      };
+    } else delete parsed.replacedWork;
+    const naming = normalizeUnfinishedNaming(parsed.unfinishedNaming);
+    if (naming) parsed.unfinishedNaming = naming;
+    else delete parsed.unfinishedNaming;
     return parsed;
   } catch {
     return null;
@@ -750,6 +776,29 @@ function normalizeStoredClicks(value: unknown): NonNullable<NonNullable<AutoForm
     out.push({ pts, points: clean });
   }
   return out.length > 0 ? out : null;
+}
+
+/** 存着的镜子线：三个点都在画面里才算数。 */
+function normalizeMirrorLine(value: unknown): MirrorExclusion | null {
+  const line = value as MirrorExclusion | null | undefined;
+  return line && [line.a, line.b, line.sidePoint].every((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y) &&
+    p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1) ? line : null;
+}
+
+/** 点到一半的点名：人数、每次点名都得是好的才接着点；坏了就当没点过，不能拿半对的点去认人。 */
+function normalizeUnfinishedNaming(value: unknown): UnfinishedNaming | null {
+  if (!value || typeof value !== "object") return null;
+  const { expectedPeople, clicks, skipped, mirrorExclusion, finished } = value as Partial<Record<keyof UnfinishedNaming, unknown>>;
+  if (typeof expectedPeople !== "number" || !Number.isInteger(expectedPeople) || expectedPeople < 1 || expectedPeople > MAX_EXPECTED_PEOPLE) return null;
+  const stored = normalizeStoredClicks(clicks);
+  if (!stored || stored.some((click) => click.points.some((point) => point.dancer > expectedPeople))) return null;
+  return {
+    expectedPeople,
+    clicks: stored,
+    skipped: Array.isArray(skipped) ? skipped.filter((time): time is number => typeof time === "number" && Number.isFinite(time)) : [],
+    mirrorExclusion: normalizeMirrorLine(mirrorExclusion),
+    finished: finished === true,
+  };
 }
 
 function normalizePersistedAutoAnalysis(
@@ -778,9 +827,7 @@ function normalizePersistedAutoAnalysis(
   }
   // 对调记录（可带终点 endTime）与并框事件（2026-11-30 起）：形状不对的条目丢掉；旧项目没有这两样照常打开。
   if (identity) {
-    const line = identity.mirrorExclusion;
-    const valid = line && [line.a,line.b,line.sidePoint].every(p => p && Number.isFinite(p.x) && Number.isFinite(p.y) && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1);
-    identity.mirrorExclusion = valid ? line : null;
+    identity.mirrorExclusion = normalizeMirrorLine(identity.mirrorExclusion);
     identity.corrections = normalizeStoredCorrections((identity as { corrections?: unknown }).corrections);
     // 「只在这个队形里对调」的记录（2026-12-25 起）：形状和对调记录一样；没有或清完为空就不留这个字段。
     const scopedSwaps = normalizeStoredCorrections((identity as { scopedSwaps?: unknown }).scopedSwaps);
@@ -821,7 +868,7 @@ function keepDancersOnStage(dancers: Formation["dancers"] | undefined): Formatio
 /**
  * 标准队形的两个字段（2026-11-30）：rawDancers（归整前的原始站位）同样收进舞台、丢掉读不出数字的人；
  * 不是数组或清洗后一个人都没有就去掉（视为与 dancers 相同）。templateId 不是非空字符串就去掉（按 shape 推）。
- * 旧项目没有这两个字段，原样打开。
+ * 旧项目没有这两个字段，原样打开。自动名里两种 V 的旧叫法顺手换成现在的（见 withPicturedWedgeName）。
  */
 function withTemplateFields<T extends Formation>(formation: T): T {
   const out = { ...formation } as T & Record<string, unknown>;
@@ -841,7 +888,7 @@ function withTemplateFields<T extends Formation>(formation: T): T {
   const vacated = normalizeVacated((formation as { vacated?: unknown }).vacated);
   if (vacated) out.vacated = vacated;
   else delete out.vacated;
-  return out;
+  return withPicturedWedgeName(out);
 }
 
 /**

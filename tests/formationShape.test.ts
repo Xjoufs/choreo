@@ -86,7 +86,8 @@ test("everyone at a different depth: column, diagonal, V, or left alone", () => 
   const slopes = diagonal.points.slice(1).map((p, i) => (p.y - diagonal.points[i].y) / (p.x - diagonal.points[i].x));
   assert.ok(Math.max(...slopes) - Math.min(...slopes) < 0.01, "everyone sits on one straight line");
 
-  assert.equal(regularizeFormation(pts([[10, 80], [30, 60], [50, 40], [69, 59], [90, 79.5]])).label, "V 字形");
+  assert.equal(regularizeFormation(pts([[10, 80], [30, 60], [50, 40], [69, 59], [90, 79.5]])).label, "倒 V 字形", "尖朝后台：图上是倒着的 V");
+  assert.equal(regularizeFormation(pts([[10, 20], [30, 40], [50, 60], [69, 41], [90, 20.5]])).label, "V 字形", "尖朝观众：图上就是 V");
 
   const scattered = pts([[10, 10], [80, 25], [45, 50], [15, 85], [90, 65], [50, 98]]);
   const left = regularizeFormation(scattered);

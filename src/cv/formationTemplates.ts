@@ -316,13 +316,28 @@ export const TWO_ONE_TWO_LABEL = "2-1-2（前后错开）";
 /** C1 以前自动起的名字后缀（「队形 3 · 2-1-2」）：旧项目里存着的名字，手动改站位时仍认作自动名、跟着换。 */
 export const LEGACY_TWO_ONE_TWO_LABEL = "2-1-2";
 
-/** 形状的中文名（存进队形名的后缀，显示时由 displayNames 换语言）；多排按每排人数另起名，见 describeRowCounts。 */
+/**
+ * 形状的中文名（存进队形名的后缀，显示时由 displayNames 换语言）；多排按每排人数另起名，见 describeRowCounts。
+ * 两种 V 照图上看到的叫（主人 2026-12-25 定）：舞台图下边是观众，尖朝观众的画出来就是一个 V；尖朝后台的是倒 V。
+ * 形状编号（v = 尖朝后台、inverted-v = 尖朝观众）是早先按相反的叫法起的，存在作品里，不改。
+ */
 export const SHAPE_LABELS: Record<Exclude<FormationShape, "rows">, string> = {
-  row: "一排", column: "一列", diagonal: "斜线", triangle: "三角形", v: "V 字形", "inverted-v": "倒 V 字形",
+  row: "一排", column: "一列", diagonal: "斜线", triangle: "三角形", v: "倒 V 字形", "inverted-v": "V 字形",
   grid: "方阵", diamond: "菱形", arc: "弧形", circle: "圆形", free: "自由队形",
 };
 /** 减人后不重排的候选叫什么（formationRefit）。 */
 export const KEEP_GAP_LABEL = "留着空位";
+
+/**
+ * 以前存下来的自动名，两种 V 写的是反的。光看名字分不出是哪一种，要拿形状对：读档时把自动名里的这一段换成现在的叫法，
+ * 用户自己起的名字不动。
+ */
+export function withPicturedWedgeName<T extends { name: string; shape?: string; templateId?: string }>(formation: T): T {
+  const shape = templateInfo(formation.templateId ?? "")?.shape ?? formation.shape;
+  if (shape !== "v" && shape !== "inverted-v") return formation;
+  const name = formation.name.replace(/^((?:队形 \d+|新队形 [^·]+) · )(?:倒 )?V 字形((?: \(副本\))*)$/, `$1${SHAPE_LABELS[shape]}$2`);
+  return name === formation.name ? formation : { ...formation, name };
+}
 
 export function describeRowCounts(rows: number[]): string {
   if (rows.length === 1) return SHAPE_LABELS.row;

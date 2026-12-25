@@ -14,10 +14,10 @@ import {
   type FormationEditSnapshot,
 } from "./formationEditHistory";
 import { createLocalProjectIdentity, DEFAULT_PROJECT_TITLE } from "../services/projectIdentity";
-import type { ProjectDraft, ProjectRestoreData, ReviewSource } from "../types/project";
+import type { ProjectDraft, ProjectRestoreData, ReplacedWork, ReviewSource, UnfinishedNaming } from "../types/project";
 import { withShapeOfDancers } from "../cv/formationShape";
 import { confirmedFormation, reviewReasonsAmong, swapDancerPlacement, swapReviewReasons, withoutFormation } from "../cv/runCorrections";
-import { FORMATION_MIN_GAP } from "../utils/addFormation";
+import { FORMATION_MIN_GAP, nameAfterRetiming } from "../utils/addFormation";
 import { withoutSettledDepthDoubts } from "../utils/depthUncertainty";
 import { buildFormationTimeline, formationRangeProblem, ownRangeOf } from "../cv/formationTimeline";
 
@@ -120,6 +120,8 @@ type ChoreographyAction =
   | { type: "SET_VIDEO_DURATION"; payload: { uri: string; duration: number } }
   /** 这段视频逐帧找完人了。见 VideoInfo.scanned。 */
   | { type: "MARK_VIDEO_SCANNED"; payload: { uri: string } }
+  /** 点名点完一次就记下来（naming 是到现在为止的全部）；null 是不要了、从头点。 */
+  | { type: "SAVE_NAMING"; payload: { uri: string; naming: UnfinishedNaming | null } }
   | { type: "SET_VIDEO_STATUS"; payload: VideoStatus }
   | { type: "SET_VIDEO_ERROR"; payload: VideoError | undefined }
   | { type: "SET_CALIBRATION"; payload: StageCalibration }
@@ -154,6 +156,8 @@ type ChoreographyAction =
   | { type: "CANCEL_AUTO_FORMATION_ANALYSIS"; payload: string }
   | { type: "SET_AUTO_FORMATION_ANALYSIS"; payload: AutoFormationAnalysisRun | null; ticket?: AnalysisTicket }
   | { type: "SET_REVIEW_SOURCE"; payload: ReviewSource }
+  /** 现在的和「换成新的」时换下来的那一份互换（没有换下来的就不动）；可撤销，再来一次又换回去。 */
+  | { type: "SWAP_REPLACED_WORK" }
   | { type: "SET_FORMATION_TRANSITIONS"; payload: FormationTransition[] }
   | {
       type: "APPLY_AUTO_FORMATION_ANALYSIS";
@@ -171,6 +175,11 @@ type ChoreographyAction =
 
 function nextRevision(state: ChoreographyState): number {
   return (typeof state.revision === "number" ? state.revision : 0) + 1;
+}
+
+/** 作品里现在的这一份，换下来时整份收起。 */
+function currentWork(state: ChoreographyState): ReplacedWork {
+  return { formations: state.choreography.formations, autoAnalysis: state.autoAnalysis, formationTransitions: state.formationTransitions };
 }
 
 function withFormationEditHistory(
@@ -228,7 +237,7 @@ export function choreographyReducer(
 ): ChoreographyState {
   const next = reduceChoreography(state, action);
   if (!["RESTORE_PROJECT_DATA", "ADD_FORMATION", "INSERT_FORMATION", "APPLY_EDIT_PATCH",
-    "SET_AUTO_FORMATION_ANALYSIS", "APPLY_AUTO_FORMATION_ANALYSIS", "APPLY_IDENTITY_CORRECTION"].includes(action.type)) return next;
+    "SET_AUTO_FORMATION_ANALYSIS", "APPLY_AUTO_FORMATION_ANALYSIS", "APPLY_IDENTITY_CORRECTION", "SWAP_REPLACED_WORK"].includes(action.type)) return next;
   if (next === state || (next.choreography.formations === state.choreography.formations &&
       next.autoAnalysis === state.autoAnalysis && next.analysisPreview === state.analysisPreview)) return next;
   const ids = anonymousIdRegistry();
@@ -280,7 +289,10 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
         calibration: null,
         selectedFormationId: null,
         autoAnalysis: null,
+        unfinishedNaming: null,
         formationTransitions: [],
+        // 换下来的那一份和现在的一样处理：队形留着，按旧视频识别出来的东西不算数了。
+        ...(state.replacedWork ? { replacedWork: { ...state.replacedWork, autoAnalysis: null, formationTransitions: [] } } : {}),
       };
     case "RELINK_VIDEO":
       return {
@@ -311,6 +323,12 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
       // 只动作品里的记号，不动 sourceRevision：那是「换了视频」的信号，识别那头会把手里的逐帧结果扔掉。
       if (state.videoInfo?.uri !== action.payload.uri || state.videoInfo.scanned) return state;
       return { ...state, revision: nextRevision(state), videoInfo: { ...state.videoInfo, scanned: true } };
+    }
+    case "SAVE_NAMING": {
+      // 和上面一样不动 sourceRevision：正在点的这一次识别还要接着走。
+      const { uri, naming } = action.payload;
+      if (state.videoInfo?.uri !== uri || (!naming && !state.unfinishedNaming)) return state;
+      return { ...state, revision: nextRevision(state), unfinishedNaming: naming };
     }
     case "SET_VIDEO_STATUS":
       return { ...state, videoStatus: action.payload };
@@ -369,9 +387,9 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
       const formations = ordered.map((formation) => {
         if (formation.formationId !== formationId) return formation;
         const own = ownRangeOf(formation);
-        if (!own || (videoTime >= own.start && videoTime <= own.end)) return { ...formation, videoTime, isManuallyEdited: true };
+        if (own && videoTime >= own.start && videoTime <= own.end) return { ...formation, videoTime, isManuallyEdited: true };
         const { startTime: _startTime, endTime: _endTime, ...rest } = formation;
-        return { ...rest, videoTime, isManuallyEdited: true };
+        return { ...rest, name: nameAfterRetiming(formation.name, videoTime), videoTime, isManuallyEdited: true };
       });
       return withRetimedFormation(state, formations, formationId);
     }
@@ -388,7 +406,7 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
         // 代表时刻留在这一段里：原来就在里面的不动，被甩到外面的贴到最近的一头。
         const videoTime = Math.min(endTime, Math.max(startTime, formation.videoTime));
         moved = videoTime !== formation.videoTime;
-        return { ...formation, startTime, endTime, videoTime, isManuallyEdited: true };
+        return { ...formation, name: nameAfterRetiming(formation.name, startTime), startTime, endTime, videoTime, isManuallyEdited: true };
       });
       return moved ? withRetimedFormation(state, formations, formationId)
         : withFormationEditHistory(state, { choreography: { ...state.choreography, formations } });
@@ -440,8 +458,10 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
         if (swapped === formation.dancers) return formation;
         changed = true;
         // 待确认原因里的编号跟着对调（审查 C-09）。
-        // 原始站位里的两人也对调（和复核页的对调一致），否则「恢复原始站位」会悄悄撤掉这次对调（审查 2026-11-30 必须改 1）。
-        return { ...formation, dancers: swapped, ...(formation.rawDancers ? { rawDancers: swapDancerPlacement(formation.rawDancers, a, b) } : {}), isManuallyEdited: true, ...(formation.reviewReasons ? { reviewReasons: swapReviewReasons(formation.reviewReasons, a, b) } : {}) };
+        // 「从此起对调编号」是说编号认错了：识别到的站位里这两人也对调（和复核页的对调一致），否则「恢复原始站位」会悄悄撤掉它
+        //（审查 2026-11-30 必须改 1）。「交换位置（仅此队形）」是给两人换了位置，和拖动一样：视频里站的还是原来那样，原始站位不动
+        //（盲审第七轮 3.8：换过位置的两个人，「原始站位」里也跟着换了，和视频对不上）。
+        return { ...formation, dancers: swapped, ...(formation.rawDancers && formationId === undefined ? { rawDancers: swapDancerPlacement(formation.rawDancers, a, b) } : {}), isManuallyEdited: true, ...(formation.reviewReasons ? { reviewReasons: swapReviewReasons(formation.reviewReasons, a, b) } : {}) };
       });
       if (!changed) return state;
       return withFormationEditHistory(state, {
@@ -583,12 +603,27 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
         analysisPreview: action.payload,
         reviewSource: action.payload ? "preview" : "current",
         activeAnalysisRequestId: null,
+        // 点名已经变成了识别结果（结果里也存着每一次点的），半成品不用再留。
+        unfinishedNaming: action.payload ? null : state.unfinishedNaming,
         formationEditHistoryPast: rebaseHistory(state.formationEditHistoryPast),
         formationEditHistoryFuture: rebaseHistory(state.formationEditHistoryFuture),
       };
     case "SET_REVIEW_SOURCE":
-      return action.payload === "preview" && !state.analysisPreview
-        ? state : { ...state, reviewSource: action.payload };
+      // 看哪一份也要存下来：选了「保留现在的」再退出，重开还是现在的那一份（盲审第七轮 3.4：以前不触发保存，重开又落在新识别的上）。
+      return action.payload === state.reviewSource || (action.payload === "preview" && !state.analysisPreview)
+        ? state : { ...state, revision: nextRevision(state), reviewSource: action.payload };
+    case "SWAP_REPLACED_WORK": {
+      const back = state.replacedWork;
+      if (!back) return state;
+      return withFormationEditHistory(state, {
+        choreography: { ...state.choreography, formations: back.formations },
+        selectedFormationId: back.formations[0]?.formationId ?? null,
+        autoAnalysis: back.autoAnalysis,
+        formationTransitions: back.formationTransitions,
+        reviewSource: "current",
+        replacedWork: currentWork(state),
+      });
+    }
     case "SET_FORMATION_TRANSITIONS":
       return { ...state, revision: nextRevision(state), formationTransitions: action.payload };
     case "APPLY_AUTO_FORMATION_ANALYSIS": {
@@ -624,6 +659,8 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
         analysisPreview: null,
         reviewSource: "current",
         formationTransitions: appliedAnalysis.formationTransitions,
+        // 换下来的那一份留着，随时能换回来；本来就是空的作品没有东西可留。
+        ...(state.choreography.formations.length > 0 ? { replacedWork: currentWork(state) } : {}),
       });
     }
     case "CONFIRM_FORMATION_REVIEW": {
@@ -781,6 +818,8 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
         analysisPreview: action.payload.analysisPreview ?? (action.payload.autoAnalysis?.applicationStatus === "preview" ? action.payload.autoAnalysis : null),
         reviewSource: action.payload.reviewSource ?? (action.payload.analysisPreview || action.payload.autoAnalysis?.applicationStatus === "preview" ? "preview" : "current"),
         formationTransitions: action.payload.formationTransitions ?? [],
+        replacedWork: action.payload.replacedWork ?? null,
+        unfinishedNaming: action.payload.unfinishedNaming ?? null,
         formationEditHistoryPast: [],
         formationEditHistoryFuture: [],
       };

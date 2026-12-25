@@ -9,8 +9,7 @@
 | 事 | 现状 | 建议 |
 | --- | --- | --- |
 | 项目进 iPhone 备份（KW-1） | 项目存在 AsyncStorage 里，默认不进 iCloud / 电脑备份，换手机后全部作品没有了 | 进备份 |
-| 点名点到一半退出，点过的那几下要不要也存（12-25） | 主人 12-25 定了「逐帧找人做完就存项目」，已做：退出再回来，作品在首页，再点识别直接问人数，不用重新找人。点名没有存：回来从填人数开始，点名重做（最多 6 次，一两分钟）。另外本机只留最近一段视频的逐帧结果，中间识别过别的视频的，回来要重新找一遍人 | 先这样；要存点名得把识别中途的状态写进作品，改动比这次大（analyse-4） |
-| 自动识别保留真实站位还是吸附到标准队形 | V 字和围成一圈这两种 12-25 已定、已改（照真实形状显示，见 progress.md）。其余形状仍吸附到标准队形；12-22 的「保留真实站位、轻微整理」方案还在等批准 | 随队形质量主线定 |
+| 自动识别保留真实站位还是吸附到标准队形 | V 字和围成一圈这两种 12-25 已定、已改（照真实形状显示，见 progress.md）。其余形状仍排整齐、左右对称，但宽和深 12-25 起照识别到的画；12-22 的「保留真实站位、轻微整理」方案还在等批准 | 随队形质量主线定 |
 | 重新关联的视频长度不一样时要不要提醒（KW-6） | 不提醒，队形时间会对不上 | 提醒 |
 | 默认项目名怎么区分（KW-7） | 都叫同一个名字 | 带上日期或视频名 |
 | 编辑器「从此起对调编号」要不要连逐帧结果一起改（correct-5） | 只改卡片 | 一起改 |
@@ -37,7 +36,6 @@
 | 记录 T-104 真机结果会让一条测试失败（t104-results-test-blocks-recording） | 测试要求结果文件为空 | 改测试 |
 | `ENGLISH_READY` 永远为真（english-ready-flag） | 分支和注释描述的是不存在的状态 | 删掉开关 |
 | `docs/product-status.md` | 写的仍是 T-104；12-20 起实际主线是队形质量 | 主人更新 |
-| 尖朝观众的 V 叫「V 字形」还是「倒 V 字形」（盲审第六轮 1.24） | 现在按「尖朝后台 = V 字形、尖朝观众 = 倒 V 字形」起名（`formationTemplates.ts`）。舞台图下边是观众，尖朝观众的那种在图上和视频里看着都是「V」，名字却写「倒 V」 | 照图上看到的样子叫：尖朝观众 = V 字形。存着的自动名要跟着认（和 2-1-2 改名时一样的做法） |
 | 有视频时「添加」的新队形站位从哪来（盲审第六轮 3.15） | 复制改队形页当时开着的那个队形，提示里写了「站位复制自…」 | 这一刻有识别结果就用这一刻的站位（和检查页「存此刻」一样）；没有时复制时间上最近的队形 |
 | 整支舞去掉的人这一刻没认出来时，「存此刻」还报「不是每个人都认出来了」 | `formationFromMoment` 要求 1…N 号这一刻都认出来，去掉的人也算在内 | 去掉的人不算。要改借用的那段生成流程（按 N−1 个人生成），等队形质量主线定了再动 |
 | 只从一个队形里去掉的人，「存此刻 → 替换」加不加回这个队形（盲审第六轮 3.2 引出） | 12-25 起不加回来，弹窗里写「你去掉的 x 号不会加回来」；整支舞去掉的人同样不带回来（这一半是报上来的问题本身） | 保持。要他回来用「加人」 |
@@ -47,7 +45,7 @@
 用户直接感觉到的：
 
 1. **重开项目后重新识别，不用再等逐帧找人（analyse-3）。** 逐帧结果已经存在缓存目录里，但开始识别时不读。直接读有风险：模型更新后旧结果会被悄悄沿用，而原生返回的模型名不带版本。先让原生返回模型指纹（`pose-960.manifest.json` 的权重 SHA），缓存里记下它，对得上才用。要改 Swift。
-2. **有人每个时刻都被标成「看不见」（analyse-1）。** 现在全部点完才报错，几轮点名全丢。改成再点一个时刻，点不上才报错。
+2. **识别过别的视频以后，点到一半的那个要重新逐帧找人。** 本机只留最近一段视频的逐帧结果；点过的编号在作品里，不会丢，但要再等一遍找人。要多留几段得先定占多少空间。
 3. **相册权限被拒之后（analyse-6）。** 提示怎么去设置里打开，回来后能继续。测试替身已经在 `tests/videoPickerAsyncCopy.test.mjs` 的思路里试过，正式修改没写。
 4. **分享进来的 `.dance` 只有一个入口（KW-4）；存下的逐帧数据有几种坏法会让打开崩溃（stored-frames-normaliser）。**
 5. **地面四角和识别用的画面尺寸可能不一致（盲审，只从代码看到）。** 四角按 `videoInfo` 的尺寸存，识别按解码后的尺寸算，`sourceSize` 存了没用。要先在真机上确认会不会出现。
@@ -55,7 +53,7 @@
 
 结构上的（都不改行为，做之前先跑 `tests/pipelineSnapshot.test.ts`）：
 
-- **拆 `useAutoFormationAnalysis.ts`（1,627 行）。** 四步：认人输入的准备链收成一个对象（identity-session-ssot、identity-inputs-module）；一次识别的流程从 React 状态里分出来（run-controller-split）；点名页的编辑规则独立（naming-prompt-module、naming-readiness-rule）；「现在看的是新结果还是现有作品」只判断一处（review-target-and-corrections）。
+- **拆 `useAutoFormationAnalysis.ts`（1,800 行上下）。** 四步：认人输入的准备链收成一个对象（identity-session-ssot、identity-inputs-module）；一次识别的流程从 React 状态里分出来（run-controller-split）；点名页的编辑规则独立（naming-prompt-module、naming-readiness-rule）；「现在看的是新结果还是现有作品」只判断一处（review-target-and-corrections）。
 - **保存只留一条路。** 自动保存和手动保存是两份完整实现（one-draft-saver、save-transaction-single）；脏标记留一套（dirty-tracking-one-rule）；`projectStorage.ts`（1,013 行）拆成文件格式、规整、存取三块（project-file-codec、video-reference-codec）；示例项目第一次保存会换编号，三处界面当成换了项目（demo-fork-treated-as-project-switch）。
 - **「手工建一个队形」还有几处各写各的（new-formation-factory、formation-name-grammar、auto-formation-name-ssot）。** 今天已有 `src/utils/addFormation.ts`，其余几处迁过去，名字的写法和识别规则放在一起。
 - **「是不是真视频」。** `hasWatchableVideo` 已在 `src/utils/addFormation.ts`，另有 6 个文件自己判断 `mock://`（video-uri-and-frame-grab）；重新关联视频有两份（relink-video-single-flow）；进向导要设两个全局槽（wizard-entry-and-routes、wizard-entry-slot）；首页自己实现了一遍「安全地换项目」（project-open-flow）。

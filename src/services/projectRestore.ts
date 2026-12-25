@@ -43,6 +43,8 @@ export function projectFileToRestoreData(
       analysisPreview: file.analysisPreview ?? null,
       reviewSource: file.reviewSource ?? "current",
       formationTransitions: file.formationTransitions ?? [],
+      replacedWork: file.replacedWork ?? null,
+      unfinishedNaming: file.unfinishedNaming ?? null,
       selectedFormationId: formations[0]?.formationId ?? null,
     },
     editor: {

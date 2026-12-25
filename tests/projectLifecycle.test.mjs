@@ -209,6 +209,7 @@ test("list summaries use actual earliest current formations and preserve old rec
   const state = projectState();
   state.choreography.formations = [formation("late", 9), formation("first", 1)];
   state.analysisPreview = { ...analysis("preview"), formations: [formation("preview", 0, 6)] };
+  state.reviewSource = "preview";
   await h.storage.saveProject(state, editorState());
   const savedRecord = h.store.get(`${PROJECT_KEY_PREFIX}project-a${PROJECT_KEY_SUFFIX}`);
   assert.equal(JSON.parse(savedRecord).summary, undefined);
@@ -232,6 +233,49 @@ test("list summaries use actual earliest current formations and preserve old rec
   assert.equal(migratedEntry.summary?.formation?.formationId, "first");
   assert.equal(migratedEntry.dancerCount, 2);
   assert.equal(migrated.store.get(`${PROJECT_KEY_PREFIX}project-a${PROJECT_KEY_SUFFIX}`), savedRecord);
+});
+
+// 盲审第七轮 3.4：选了「保留现在的」退出，再打开落在「新识别的」上，像是自己改的都没了；首页还一直写着「有新识别结果」。
+test("keeping the current formations is saved: the project reopens on them and the library stops saying a new result is waiting", async () => {
+  const h = harness();
+  const { choreographyReducer } = h.load("src/state/ChoreographyContext.tsx");
+  const { hasUnsavedProjectChanges } = h.load("src/state/projectDraft.ts");
+  const waiting = { ...projectState(), choreography: { title: "First project", formations: [formation("mine", 1)] },
+    analysisPreview: { ...analysis("preview"), formations: [formation("fresh", 0, 6)] }, reviewSource: "preview" };
+  await h.storage.saveProject(waiting, editorState());
+  assert.equal((await h.storage.getProjectList())[0].summary.hasPreview, true, "a new result nobody has decided on is still announced");
+
+  const kept = choreographyReducer(waiting, { type: "SET_REVIEW_SOURCE", payload: "current" });
+  assert.equal(hasUnsavedProjectChanges(kept), true, "the choice itself is something to save");
+  assert.equal(choreographyReducer(kept, { type: "SET_REVIEW_SOURCE", payload: "current" }), kept, "choosing it again changes nothing");
+  await h.storage.saveProject(kept, editorState());
+  const file = await h.storage.loadProject("project-a");
+  assert.equal(file.reviewSource, "current");
+  assert.equal(file.analysisPreview.formations[0].formationId, "fresh", "the new result is still there to look at");
+  assert.equal((await h.storage.getProjectList())[0].summary.hasPreview, false);
+});
+
+// 盲审第七轮 3.3 / 4.8：换下来的那一份要一直找得回来，退出重开也一样。
+test("the replaced formations survive saving and reopening, and are left out of a shared copy", async () => {
+  const h = harness();
+  const replacedWork = { formations: [formation("mine", 1), formation("mine-2", 5)],
+    autoAnalysis: { ...analysis("applied"), frames: [{ timestamp: 0, frameIndex: 0, imageSize: { width: 1, height: 1 }, persons: [] }] },
+    formationTransitions: [{ transitionId: "t", fromFormationId: "mine", toFormationId: "mine-2", startTime: 1, endTime: 5, duration: 4 }] };
+  const state = { ...projectState(), choreography: { title: "First project", formations: [formation("fresh", 0, 6)] }, replacedWork };
+  await h.storage.saveProject(state, editorState());
+  const { replacedWork: back } = await h.storage.loadProject("project-a");
+  assert.deepEqual(back.formations.map((item) => [item.formationId, item.videoTime, item.dancers.length]), [["mine", 1, 2], ["mine-2", 5, 2]]);
+  assert.equal(back.autoAnalysis.frames.length, 1);
+  assert.deepEqual(back.formationTransitions.map((item) => item.transitionId), ["t"]);
+  const { projectFileToRestoreData } = h.load("src/services/projectRestore.ts");
+  assert.equal(projectFileToRestoreData(await h.storage.loadProject("project-a"), { projectId: "project-a", videoInfo: null, videoStatus: "idle" })
+    .choreography.replacedWork.formations.length, 2);
+
+  const shared = h.storage.stateToProjectFile(state, editorState(), { portable: true });
+  assert.equal("replacedWork" in shared, false, "a shared .dance holds the current work only");
+  // 坏的、空的记录当作没有；没有这一项的旧文件照常打开。
+  const read = (value) => h.storage.importProjectJSON(JSON.stringify({ ...shared, replacedWork: value }));
+  for (const broken of [undefined, null, 3, {}, { formations: "x" }, { formations: [] }]) assert.equal("replacedWork" in read(broken), false);
 });
 
 test("preview-only, empty and corrupt projects retain honest list summaries", async () => {

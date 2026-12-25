@@ -18,6 +18,7 @@ import {
   identityDoubts,
   nextConfirmationTime,
   rebuildWithSwap,
+  swapRangeAt,
   swapDancersFrom,
   withMergeEvents,
 } from "../src/cv/runCorrections";
@@ -357,4 +358,53 @@ test("1.5 三人挤成一团之后补点名：原因 after-crowding，时刻在�
   const withConflict = pickNextAnchorChoice(video, 5, [0.5, 3.5], [], labels, { minGapS: 1, conflictEvents: [{ time: 6, dancers: [1, 2] }] });
   assert.ok(withConflict && withConflict.reason.kind === "after-crowding");
   if (withConflict?.reason.kind === "after-crowding") assert.equal(withConflict.reason.conflict, true);
+});
+
+// 盲审第七轮 1.2 / 2.15：停在队形 4 的 0:22 对调 3、4 号，按钮写「从 22.4 秒到 30.0 秒」：队形 4 变成 0:22 开始，
+// 30.0 秒那次点名又把后面的斜线从中间切成两段，7 个队形变 8 个。站定的队形里没人换位，对调要么整个换、要么不换。
+test("对调从哪到哪：不从队形中间切开，换完队形的个数和起止不变", () => {
+  const base = twoHolds();
+  const [first, second] = base.segments;
+  const identity = { ...base.identity!, clicks: [{ pts: 0, points: [] }, { pts: second.startTime + 1.5, points: [] }] };
+  const run = { ...base, identity };
+  const ranges = (r: AutoFormationAnalysisRun) => r.segments.map((hold) => [hold.startTime, hold.endTime]);
+
+  // 停在第二个队形里：从它开始之前换起。它里面那次点名不算终点（用户正在说这个队形错了），后面没有别的了就到结尾。
+  const late = swapRangeAt(run, second.startTime + 1, 1, 2);
+  assert.ok(late.start > first.endTime && late.start <= second.startTime, JSON.stringify(late));
+  assert.equal(late.end, null);
+  // 停在第一个队形里：从头换起，换到点了名的第二个队形开始之前。
+  const early = swapRangeAt(run, first.startTime + 1, 1, 2);
+  assert.equal(early.start, 0);
+  assert.equal(early.end?.kind, "naming");
+  assert.ok(early.end!.time > first.endTime && early.end!.time <= second.startTime, JSON.stringify(early));
+  for (const range of [late, early]) {
+    const swapped = rebuildWithSwap(run, null, range.start, 1, 2, { endTime: range.end?.time });
+    assert.deepEqual(ranges(swapped), ranges(run), "队形的个数、起止都不变");
+  }
+  // 停在换位途中：就从这一刻换起，终点不会比起点早。
+  const middle = (first.endTime + second.startTime) / 2;
+  const moving = swapRangeAt(run, middle, 1, 2);
+  assert.equal(moving.start, middle);
+  assert.ok(moving.end!.time > middle && moving.end!.time <= second.startTime);
+
+  // 两人在后面的队形里又挤到一起：离它开始近，那个队形不换；离它结束近，那个队形整个换完。换位途中挤到一起：就在那一刻止。
+  const crowded = (time: number) => swapRangeAt({ ...base, identity: { ...base.identity!, mergeEvents: [{ time, dancers: [1, 2] }] } }, first.startTime + 1, 1, 2);
+  assert.ok(crowded(second.startTime + 0.3).end!.time <= second.startTime);
+  assert.equal(crowded(second.endTime - 0.3).end, null, "后面没有队形了：到结尾");
+  assert.deepEqual(crowded(middle).end, { time: middle, kind: "crowding" });
+});
+
+test("对调换在两人离得最近的那一刻：画面上走的路线不会一下跳开", () => {
+  const run = twoHolds();
+  const [first, second] = run.segments;
+  // 换位途中（3–5 秒）让两人在 4 秒时并排，其余时候离得远。
+  const frames = run.frames.map((frame) => ({ ...frame, persons: frame.persons.map((person) => {
+    if (person.targetDancerId !== 2) return person;
+    const other = frame.persons.find((item) => item.targetDancerId === 1)!;
+    const gap = 60 + Math.abs(frame.timestamp - 4) * 200;
+    return { ...person, bbox: { ...person.bbox, x1: other.bbox.x1 + gap, x2: other.bbox.x2 + gap } };
+  }) }));
+  assert.ok(first.endTime < 4 && second.startTime > 4, "4 秒在换位途中（前提检查）");
+  assert.equal(swapRangeAt({ ...run, frames }, second.startTime + 1, 1, 2).start, 4);
 });

@@ -47,7 +47,7 @@ export default function ExternalProjectOpener() {
       try {
         if (isAnalysisBusy() && !(await confirmAsync({
           title: tx("放弃当前识别并打开这个作品？"),
-          message: tx("现在打开会中止识别，已经点好的编号不会保留。"),
+          message: tx("现在打开会中止识别。点完的每一次点名会留着，正在点的这一次不会。"),
           cancelText: tx("继续识别"),
           confirmText: tx("放弃并打开"),
           destructive: true,

@@ -311,3 +311,51 @@ test("逐帧找完人的作品不算空：退出时存下来，存档带着记�
   assert.equal(h.state.videoInfo.scanned, undefined);
   h.unmount();
 });
+
+// 主人 2026-12-25（盲审第七轮 1.4）：点名每点完一次就存。作品里的字段是 unfinishedNaming。
+test("点到一半的点名：跟着作品存档、读回来还在；换视频、出结果就清掉，发给别人的文件不带", async () => {
+  const h = createHarness();
+  const storage = h.load("src/services/projectStorage.ts");
+  const { projectFileToRestoreData } = h.load("src/services/projectRestore.ts");
+  const { hasProjectContent } = h.load("src/state/projectDraft.ts");
+  const editor = { currentTime: 0, playbackSpeed: 1, isPlaying: false };
+  const uri = "file:///video.mov";
+  h.dispatch({ type: "REPLACE_VIDEO", payload: { uri, duration: 30, format: "mov", selectedAt: 1 } });
+  const line = { a: { x: .1, y: 0 }, b: { x: .1, y: 1 }, sidePoint: { x: 0, y: .5 } };
+  const naming = { expectedPeople: 2, skipped: [4.5], mirrorExclusion: line, finished: true,
+    clicks: [{ pts: 3, points: [{ dancer: 1, x: .3, y: .5 }, { dancer: 2, x: .6, y: .5 }] }, { pts: 9, points: [{ dancer: 1, x: .4, y: .5 }] }] };
+  const before = h.state;
+  h.dispatch({ type: "SAVE_NAMING", payload: { uri: "file:///another.mov", naming } });
+  h.dispatch({ type: "SAVE_NAMING", payload: { uri, naming: null } });
+  assert.equal(h.state, before, "别的视频的点名不算；本来就没有，清一遍也不算改动");
+  h.dispatch({ type: "SAVE_NAMING", payload: { uri, naming } });
+  assert.notEqual(h.state.revision, before.revision);
+  assert.equal(h.state.sourceRevision, before.sourceRevision);
+  assert.equal(hasProjectContent(h.state), true);
+
+  const text = JSON.stringify(storage.stateToProjectFile(h.state, editor));
+  assert.deepEqual(storage.importProjectJSON(text).unfinishedNaming, naming);
+  assert.equal("unfinishedNaming" in JSON.parse(storage.exportProjectJSON(h.state, editor)), false, "配着自己手机上的视频，发给别人没用");
+  const restored = projectFileToRestoreData(storage.importProjectJSON(text), { videoInfo: h.state.videoInfo, videoStatus: "loaded", projectId: "p" });
+  assert.deepEqual(restored.choreography.unfinishedNaming, naming);
+
+  // 坏了的当没点过：拿半对的点去认人，编号会整段错。
+  const broken = (change) => storage.importProjectJSON(JSON.stringify({ ...JSON.parse(text), unfinishedNaming: { ...naming, ...change } }));
+  for (const change of [{ expectedPeople: 0 }, { expectedPeople: 99 }, { expectedPeople: 1 }, { clicks: [] }, { clicks: [{ pts: "3", points: [] }] }]) {
+    const file = broken(change);
+    assert.ok(file, "作品照常打开");
+    assert.equal(file.unfinishedNaming, undefined, JSON.stringify(change));
+  }
+  assert.equal(broken({ mirrorExclusion: { a: { x: 9, y: 0 } } }).unfinishedNaming.mirrorExclusion, null, "镜子线坏了只丢线");
+  assert.equal(storage.importProjectJSON(JSON.stringify({ ...JSON.parse(text), unfinishedNaming: undefined })).unfinishedNaming, undefined, "旧文件没有这一项");
+
+  // 重新选同一段视频（原文件找不到了）：识别结果都留着，点过的也留着。
+  h.dispatch({ type: "RELINK_VIDEO", payload: { uri: "file:///again.mov", duration: 30, format: "mov", selectedAt: 2 } });
+  assert.deepEqual(h.state.unfinishedNaming, naming);
+  const half = h.state;
+  h.dispatch({ type: "REPLACE_VIDEO", payload: { uri: "file:///new.mov", duration: 20, format: "mov", selectedAt: 3 } });
+  assert.equal(h.state.unfinishedNaming, null, "换了一段视频：原来点的不算数");
+  h.dispatch({ type: "RESTORE_PROJECT_DATA", payload: { ...restored.choreography, videoInfo: half.videoInfo } });
+  assert.deepEqual(h.state.unfinishedNaming, naming);
+  h.unmount();
+});

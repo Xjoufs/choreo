@@ -2,13 +2,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   rearrangeOptions,
-  refitAfterRemove,
   type RefitChange,
   type RefitOption,
   type RefitScope,
 } from "../cv/formationRefit";
 import { countOthersMoved, type OthersMoved } from "../cv/refitMoves";
-import { addOptions, FILL_GAP_KEY, refitWithVacancies } from "../cv/vacatedSpots";
+import { addOptions, FILL_GAP_KEY, refitWithVacancies, removeOptions } from "../cv/vacatedSpots";
 import { useChoreography } from "../state/useChoreography";
 import type { Formation, FormationDancer, VacatedSpots } from "../types/formation";
 
@@ -62,8 +61,7 @@ function patchesFor(active: Pick<ActiveRefit, "kind" | "change" | "base" | "form
     const othersHere = countOthersMoved(before, option.dancers);
     return { patches: [{ formationId: active.formationId, dancers: option.dancers }], skippedFull: 0, rearrangedCount: othersHere.moved > 0 ? 1 : 0, filledCount: 0, othersHere };
   }
-  // 只有一种摆法时那不是用户选的：不传给别的队形，它们各用各的默认摆法。否则减到只剩「留着空位」一种时，
-  // 别的队形也会被当成「用户选了留空位」而不收拢，条上又没有候选那一行可改（审查 42 必须改 1）。
+  // 只有一种摆法时那不是用户选的：不传给别的队形，它们各用各的默认摆法（加人各自挑、去掉人都留着空位）。
   // 增减人带着空位的记录走（去掉时记下原来谁站在哪，加人时能顶上就顶上，见 cv/vacatedSpots）。
   const batch = refitWithVacancies(active.base, active.formationId, scope, active.change, active.options.length > 1 ? option.key : undefined);
   // 提示要照实说原来的人动没动（盲测 3.1）：每个改到的队形拿改之前的站位来比。
@@ -123,7 +121,7 @@ export function useFormationRefit() {
     // 只认这个队形里在场的人：不在场的编号不带去别的队形（审查 41-1b 必须改 1）。
     const present = ids.filter((id) => formation.dancers.some((dancer) => dancer.id === id));
     if (present.length === 0) return null;
-    return begin("remove", { kind: "remove", ids: present }, refitAfterRemove(formation.dancers, present));
+    return begin("remove", { kind: "remove", ids: present }, removeOptions(formation.dancers, present));
   }, [begin]);
 
   const startRearrange = useCallback(() => {

@@ -41,6 +41,11 @@ export function addedFormationName(time: number, shape?: string): string {
   return `新队形 ${formatTime(time)}${shape ? ` · ${shape}` : ""}`;
 }
 
+/** 改了一个队形的时间以后它叫什么：自动名里的时刻跟着走（盲审第七轮：排到 0:20 了还叫「新队形 0:49」）；人起的名字不动。 */
+export function nameAfterRetiming(name: string, time: number): string {
+  return name.replace(/^新队形 \d+:\d{2}(?= |$)/, addedFormationName(time));
+}
+
 /** 有没有能对着看的视频（mock 检测用的假地址不算）。 */
 export function hasWatchableVideo(videoUri: string | null | undefined): boolean {
   return Boolean(videoUri && !videoUri.startsWith("mock://"));

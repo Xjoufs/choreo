@@ -113,7 +113,8 @@ test("手工队形（没有站定段）：起止是推算的，定了一个以�
   assert.ok(before.every((block) => block.estimated));
   // 可以早过前一个队形推算出来的结束时间，只要不早过它的开始。
   assert.equal(formationRangeProblem(before, "m2", 4, 12), null);
-  assert.deepEqual(formationRangeProblem(before, "m2", 0, 12), { kind: "before-previous", limit: 0.1 });
+  assert.deepEqual(formationRangeProblem(before, "m2", 0, 12), { kind: "before-previous", limit: 0.1, previousStart: 0 },
+    "拦住的是前一个队形的开始，不是列表上那个会让开的结束时间");
   const after = setRange(state, "m2", 4, 12);
   const timeline = buildFormationTimeline(after.choreography.formations, undefined);
   assert.deepEqual([timeline[1].start, timeline[1].end, timeline[1].estimated], [4, 12, false]);
@@ -242,3 +243,21 @@ test("点时间条：第一个队形之前、最后一个队形之后的空白�
   assert.equal(snapTimeToBlock(timeline, 13.5, tolerance), 14.8);
 });
 
+test("盲审第七轮：改了时间，自动名「新队形 0:49」里的时刻跟着改；形状、副本照留，人起的名字不动", () => {
+  const names = ["新队形 0:10", "新队形 0:20 · 一排", "副歌 0:30", "新队形 0:40 (副本)"];
+  const formations = names.map((name, index) => ({ ...formation(`m${index}`, (index + 1) * 10), name }));
+  let state: ChoreographyState = { ...initialChoreographyState, projectId: "p", choreography: { title: "t", formations } };
+  const nameOf = (id: string) => state.choreography.formations.find((item) => item.formationId === id)!.name;
+  state = setRange(state, "m0", 4, 12);
+  assert.equal(nameOf("m0"), "新队形 0:04", "和列表上写的开始时间一样");
+  state = setRange(state, "m1", 15.4, 25);
+  assert.equal(nameOf("m1"), "新队形 0:15 · 一排");
+  state = setRange(state, "m2", 28, 33);
+  assert.equal(nameOf("m2"), "副歌 0:30");
+  const move = (formationId: string, videoTime: number) =>
+    choreographyReducer(state, { type: "SET_FORMATION_TIME", payload: { formationId, videoTime } });
+  state = move("m3", 65);
+  assert.equal(nameOf("m3"), "新队形 1:05 (副本)");
+  state = move("m0", 6);
+  assert.equal(nameOf("m0"), "新队形 0:04", "起止没变，名字也不变");
+});

@@ -15,6 +15,7 @@ export function projectDraftFingerprint(state: ChoreographyState): string {
     autoAnalysis: state.autoAnalysis,
     analysisPreview: state.analysisPreview,
     formationTransitions: state.formationTransitions,
+    unfinishedNaming: state.unfinishedNaming ?? null,
   });
 }
 
@@ -67,6 +68,7 @@ export function hasProjectContent(state: ChoreographyState): boolean {
     state.autoAnalysis ||
     state.calibration ||
     state.videoInfo?.scanned ||
+    state.unfinishedNaming ||
     hasCustomTitle,
   );
 }
