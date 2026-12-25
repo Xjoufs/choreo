@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { buildFormationTimeline, formationRangeProblem, legendTrackKinds, ownRangeOf, stageAtTime, timelineSegments } from "../src/cv/formationTimeline";
+import {
+  buildFormationTimeline, formationRangeProblem, legendTrackKinds, ownRangeOf, snapTimeToBlock, stageAtTime, timelineSegments,
+} from "../src/cv/formationTimeline";
 import { describeMoment } from "../src/text/stageMomentText";
 import { importProjectJSON } from "../src/services/projectStorage";
 import { choreographyReducer, initialChoreographyState, type ChoreographyState } from "../src/state/ChoreographyContext";
@@ -199,5 +201,28 @@ test("人定了结束时间的队形：从那一刻起就是换位，一直走�
   // 识别的项目里人把队形 1 的结束定在 0:04：从 0:04 起就是换位。
   const set = buildFormationTimeline([{ ...F1, videoTime: 3, startTime: 0, endTime: 4 }, F3], holds);
   assert.deepEqual(between(set), [["move", 4, 13.8]]);
+});
+
+// 盲审第六轮 3.4：把第一个队形改成 0:02 开始，在时间条最左端点一下，跳到 0:04（它的代表时刻）。48 秒的视频在手机上
+// 2 秒只有十几个点宽，这段空白整个落在「离队形块不到 14 点就吸过去」的范围里，点哪儿都被吸走，回不到开头。
+test("点时间条：第一个队形之前、最后一个队形之后的空白里，点得离时间条那一头更近就留在原处", () => {
+  const first = { ...F1, startTime: 2, endTime: 5.2 };
+  const timeline = buildFormationTimeline([first, F2, F3], holds);
+  const segments = timelineSegments(timeline, 48);
+  const tolerance = 2;
+  for (const given of [undefined, segments]) {
+    assert.equal(snapTimeToBlock(timeline, 0.1, tolerance, given), 0.1, "最左端：这是要回开头");
+    assert.equal(snapTimeToBlock(timeline, 0.9, tolerance, given), 0.9);
+    assert.equal(snapTimeToBlock(timeline, 1.4, tolerance, given), 4.1, "紧挨着队形块的那一半照旧吸到它上面");
+  }
+  // 末尾也一样：要知道时间条到哪儿结束（给了时段才知道）。
+  assert.equal(snapTimeToBlock(timeline, 19.6, tolerance, segments), 14.8, "紧挨着最后一个队形：吸到它上面");
+  const tail = buildFormationTimeline([F1, F2, F3], holds);
+  const short = timelineSegments(tail, 21);
+  assert.equal(snapTimeToBlock(tail, 20.8, tolerance, short), 20.8, "离结尾更近：留在原处");
+  assert.equal(snapTimeToBlock(tail, 19.5, tolerance, short), 14.8);
+  // 两个队形之间的空白不变：离哪个近吸到哪个。
+  assert.equal(snapTimeToBlock(timeline, 12.5, tolerance), 8.7);
+  assert.equal(snapTimeToBlock(timeline, 13.5, tolerance), 14.8);
 });
 

@@ -585,11 +585,17 @@ export function trackPointerX(nativeEvent: { locationX?: number; clientX?: numbe
  * 点在队形块里就留在原处；点在块外、离最近的块不超过 tolerance 秒，就落到那个队形的代表时刻。
  * 给了时间条的时段时，点在换位线（move 段）上也留在原处，方便停下来看一次两秒的换位；
  * 点在同一段过渡里两段走动之间的「原地」（前后都是 move 的 still 段）也留在原处（审查第 1 轮建议 1）。
+ * 第一个队形之前、最后一个队形之后的空白里，点得离时间条那一头（开头 / 结尾）更近也留在原处：那是要回开头、去结尾
+ *（盲审第六轮 3.4：第一个队形从 0:02 开始时，这段空白只有十几个点宽，点最左端也被吸到 0:04）。结尾在哪要给了时段才知道。
  */
 export function snapTimeToBlock(timeline: TimelineBlock[], time: number, tolerance: number, segments?: readonly TimelineSegment[]): number {
   const inside = (segment: TimelineSegment) => time >= segment.start && time <= segment.end;
   if (segments?.some((segment, i) => inside(segment) && (segment.kind === "move" ||
       (segment.kind === "still" && segments[i - 1]?.kind === "move" && segments[i + 1]?.kind === "move")))) return time;
+  const first = timeline[0];
+  if (first && time < first.start && time < first.start - time) return time;
+  const after = segments?.find((segment) => segment.kind === "after" && inside(segment));
+  if (after && after.end - time < time - after.start) return time;
   let best: TimelineBlock | null = null;
   let bestDistance = Number.POSITIVE_INFINITY;
   for (const block of timeline) {
