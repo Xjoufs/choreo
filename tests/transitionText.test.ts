@@ -15,14 +15,15 @@ test("every kind of transition reads as one short line", () => {
   assert.equal(transitionSummaryText({ kind: "none" }), "");
   assert.equal(transitionSummaryText({ kind: "rows-swapped" }), "前后排互换");
   assert.equal(transitionSummaryText({ kind: "to-row", row: "back", ids: [4, 2] }), "2、4 号换到后排");
-  assert.equal(transitionSummaryText({ kind: "to-row", row: "front", ids: [5, 1, 3, 2] }), "1、2 号等 4 人换到前排");
+  assert.equal(transitionSummaryText({ kind: "to-row", row: "front", ids: [5, 1, 3, 2] }), "1、2、3、5 号换到前排");
+  assert.equal(transitionSummaryText({ kind: "to-row", row: "front", ids: [6, 5, 4, 3, 2, 1] }), "1、2 号等 6 人换到前排");
   assert.equal(transitionSummaryText({ kind: "swap", a: 5, b: 2 }), "2 号和 5 号互换");
   assert.equal(transitionSummaryText({ kind: "side", id: 3, side: "left" }), "3 号换到左边");
-  assert.equal(transitionSummaryText({ kind: "sides", ids: [1, 3] }), "1、3 号左右换位");
   assert.equal(transitionSummaryText({ kind: "shift", direction: "front" }), "整体前移");
-  assert.equal(transitionSummaryText({ kind: "big" }), "大换位");
-  assert.equal(transitionSummaryText({ kind: "adjust", ids: [4] }), "4 号挪了位置");
-  assert.equal(transitionSummaryText({ kind: "adjust", ids: [5, 1] }), "1、5 号挪了位置");
+  assert.equal(transitionSummaryText({ kind: "directions", groups: [{ toward: "sides", ids: [1, 3] }] }), "1、3 号左右换位");
+  assert.equal(transitionSummaryText({ kind: "directions", groups: [{ toward: "front", ids: [5, 1] }, { toward: "back", ids: [2, 4] }] }), "1、5 号往前，2、4 号往后");
+  assert.equal(transitionSummaryText({ kind: "directions", groups: [{ toward: "left", ids: [4] }] }), "4 号往左");
+  assert.equal(transitionSummaryText({ kind: "directions", groups: [{ toward: "right", ids: [4] }] }), "4 号往右");
 });
 
 test("the line agrees with the real summary of two formations", () => {
@@ -30,9 +31,9 @@ test("the line agrees with the real summary of two formations", () => {
   assert.equal(transitionSummaryText(summarizeTransition(threeTwo, threeTwo)), "");
   const swapped = threeTwo.map((dancer) => dancer.id === 4 ? { ...dancer, x: 60 } : dancer.id === 5 ? { ...dancer, x: 40 } : dancer);
   assert.equal(transitionSummaryText(summarizeTransition(threeTwo, swapped)), "4 号和 5 号互换");
-  // 只有一个人往前挪了几步：说他挪了位置，不写「大换位」（审查 41-1b 必须改 3）。
+  // 只有一个人往前挪了几步：说他往前。
   const nudged = threeTwo.map((dancer) => dancer.id === 4 ? { ...dancer, y: 73 } : dancer);
-  assert.equal(transitionSummaryText(summarizeTransition(threeTwo, nudged)), "4 号挪了位置");
+  assert.equal(transitionSummaryText(summarizeTransition(threeTwo, nudged)), "4 号往前");
 });
 
 test("following one dancer: where from, where to, or why there is nothing to say", () => {
@@ -43,6 +44,7 @@ test("following one dancer: where from, where to, or why there is nothing to say
   assert.equal(dancerMoveText({ kind: "exit" }), "下场");
   assert.equal(dancerMoveText({ kind: "enter", to: { row: "front", side: "center" } }), "上场：前排中");
   assert.equal(dancerMoveText({ kind: "still", at: { row: "back", side: "left" } }), "不动 · 后排左");
+  assert.equal(dancerMoveText({ kind: "still", at: null }), "不动", "他没动，排的叫法却变了：不说位置");
   assert.equal(dancerMoveText({ kind: "move", from: { row: "back", side: "left" }, to: { row: "front", side: "center" } }), "后排左 → 前排中");
   // 走了但还在同一块：不写成「前排左 → 前排左」。
   assert.equal(dancerMoveText({ kind: "move", from: { row: "front", side: "left" }, to: { row: "front", side: "left" } }), "小幅调整 · 前排左");
@@ -87,11 +89,11 @@ test("in English the numbers in a list are separated by a comma and a space, nev
     assert.equal(transitionSummaryText({ kind: "to-row", row: "front", ids: [3, 2] }), "No. 2, 3 to the front row");
     assert.equal(transitionSummaryText({ kind: "to-row", row: "back", ids: [4, 2] }), "No. 2, 4 to the back row");
     const lines = [
-      transitionSummaryText({ kind: "to-row", row: "front", ids: [5, 1, 3, 2] }),
+      transitionSummaryText({ kind: "to-row", row: "front", ids: [5, 1, 3, 2, 4, 6] }),
       transitionSummaryText({ kind: "to-row", row: "back", ids: [5, 1, 3, 2] }),
-      transitionSummaryText({ kind: "sides", ids: [1, 3] }),
-      transitionSummaryText({ kind: "sides", ids: [1, 3, 4, 6, 7] }),
-      transitionSummaryText({ kind: "adjust", ids: [5, 1, 2] }),
+      transitionSummaryText({ kind: "directions", groups: [{ toward: "sides", ids: [1, 3] }] }),
+      transitionSummaryText({ kind: "directions", groups: [{ toward: "front", ids: [1, 3, 4, 6, 7, 8] }] }),
+      transitionSummaryText({ kind: "directions", groups: [{ toward: "back", ids: [5, 1, 2] }, { toward: "left", ids: [3, 4] }] }),
       transitionSummaryText({ kind: "swap", a: 5, b: 2 }),
       transitionSummaryText({ kind: "side", id: 3, side: "left" }),
       castChangeText({ entered: [6, 7], exited: [2, 1, 3, 4] }),
@@ -101,7 +103,7 @@ test("in English the numbers in a list are separated by a comma and a space, nev
       assert.ok(line.length > 0);
       assert.doesNotMatch(line, /、/, line);
     }
-    assert.match(lines[0], /^dancers 1, 2 and others \(4 in all\)/);
+    assert.match(lines[0], /^dancers 1, 2 and others \(6 in all\)/);
     assert.match(lines[7], /^No\. 6, 7 enter, /);
   } finally {
     setTxLocale("zh");
@@ -142,7 +144,7 @@ test("走得远就说往哪边走，不叫「小幅调整」", () => {
   // 左右只差一点、正好跨过「左」和「中」的分界：他是往前走的，不写「左 → 中」。
   assert.equal(saying(at(44, 60), at(46, 80), 1), "往前走 · 前排中");
   // 一个人往左挪了几步、还站在右边：不写「换到左边」。
-  assert.equal(transitionLine(at(90, 65), at(75, 65)), "1 号挪了位置");
+  assert.equal(transitionLine(at(90, 65), at(75, 65)), "1 号往左");
   assert.equal(transitionLine(at(70, 65), at(30, 65)), "1 号换到左边");
 });
 
@@ -190,8 +192,14 @@ test("一个位置只有一个叫法：这张卡片的起点就是上一张卡�
 test("前面还站着人，就不叫前排", () => {
   const before = [d(1, 20, 38), d(2, 50, 55), d(3, 40, 90), d(4, 60, 90), d(5, 80, 38)];
   const behind = before.map((item) => item.id === 1 ? { ...item, x: 50, y: 78 } : item);
-  assert.equal(transitionLine(before, behind), "1 号挪了位置");
+  assert.equal(transitionLine(before, behind), "1 号往前");
   assert.equal(saying(before, behind, 1), "后排左 → 中间");
   const beside = before.map((item) => item.id === 1 ? { ...item, x: 50, y: 86 } : item);
   assert.equal(transitionLine(before, beside), "1 号换到前排");
+});
+
+// 盲审第十轮 2.12：台上只剩一个原来的人时写着「整体后移 · 4、5 号等 4 人下场」，另外两个是谁看不出来。
+test("五个人以内全写出来", () => {
+  const six = [d(1, 50, 60), d(2, 20, 40), d(3, 35, 40), d(4, 50, 40), d(5, 65, 40)];
+  assert.equal(transitionLine(six, [d(1, 50, 50)]), "1 号往后 · 2、3、4、5 号下场");
 });

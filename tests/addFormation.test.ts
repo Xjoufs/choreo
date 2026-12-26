@@ -144,7 +144,7 @@ test("with a video, a moment inside another formation's time adds after that for
   const holds = [{ linkedFormationId: "a", startTime: 0, endTime: 5.2 }, { linkedFormationId: "b", startTime: 42.2, endTime: 47.9 }];
   const base = { formations, ranges: spans(formations, holds), videoUri: "file:///v.mov", videoDuration: 48, formationId: "new" };
   const inside = planAddedFormation({ ...base, videoTime: 45.5 });
-  assert.deepEqual(inside.kind === "add" && [inside.after?.formationId, inside.formation.videoTime, inside.shorten], ["b", 49.9, undefined]);
+  assert.deepEqual(inside.kind === "add" && [inside.after?.formationId, inside.formation.videoTime], ["b", 49.9]);
   // 视频拖到最后（播放器停在 47.87）是另一回事：视频放完了，新队形接在队形 7 后面、排到视频之后（主人 2026-12-25）。队形 7 不动。
   const atEnd = planAddedFormation({ ...base, videoTime: 47.87 });
   assert.equal(atEnd.kind === "add" && atEnd.formation.videoTime, 49.9);
@@ -230,7 +230,10 @@ test("没有视频：新队形接在正开着的那个后面；后面放不下�
   const tight = [own("a", 0, 8), own("b", 10, 15)];
   assert.deepEqual(add(tight, tight[0]), ["insert", 8], "前一个定好的结尾提前一秒，让出走过来的时间（盲审第九轮 3.3）");
   const borrowed = planAddedFormation({ formations: tight, ranges: spans(tight), videoTime: 0, copyFrom: tight[0], formationId: "new" });
-  assert.deepEqual(borrowed.kind === "add" && borrowed.shorten, { formationId: "a", start: 0, end: 7 });
+  if (borrowed.kind !== "add") throw new Error("not added");
+  const lent = withFormationAdded(tight, borrowed.formation, spans(tight));
+  assert.deepEqual(spans(lent).map((span) => [span.start, span.end]), [[0, 7], [8, 9], [10, 15]]);
+  assert.deepEqual([lent[0].startTime, lent[0].endTime], [0, 8], "存着的还是人填的");
   // 前一个本来就只有两秒，再借就剩不到一半：还是排到最后。
   const brief = [own("a", 0, 2), own("b", 3, 8)];
   assert.deepEqual(add(brief, brief[0]), ["append", 10]);
@@ -246,7 +249,7 @@ test("站在一个队形点「添加」：就加在它和下一个之间，放�
   const told = (plan: ReturnType<typeof planAddedFormation>) => {
     assert.equal(plan.kind, "add");
     if (plan.kind !== "add") throw new Error("not added");
-    const after = withFormationAdded(formations, plan.formation, plan.shorten);
+    const after = withFormationAdded(formations, plan.formation, ranges);
     const effect = addedFormationEffect(ranges, after, holds, 48, "new");
     return { spans: spans(after, holds).map((span) => [span.start, span.end]), text: timeEffectText(effect, (_name, position) => `队形 ${position}`) };
   };
@@ -262,7 +265,7 @@ test("站在一个队形点「添加」：就加在它和下一个之间，放�
   assert.match(inGap.text, /队形 1 跟着改到 0:18.6 结束。这里只够站 0.6 秒/);
   // 站在最后一个上：接在它后面，排到视频之后也行。
   const last = planAddedFormation({ ...base, videoTime: 23, copyFrom: formations[1] });
-  assert.deepEqual(last.kind === "add" && [last.formation.videoTime, last.shorten], [28.3, undefined]);
+  assert.deepEqual(last.kind === "add" && last.formation.videoTime, 28.3);
 });
 
 // 盲审第九轮复查：开着队形 3、视频停在队形 4 里点「添加」，说「已加在队形 4 后面」，摆的却是队形 3 的站位，也没说从哪来，看着像加错了。
@@ -275,7 +278,7 @@ test("站位不是从它接着的那个队形复制来的：提示里总说清�
     const plan = planAddedFormation({ formations, ranges, videoUri: "file:///v.mov", videoDuration: 48, videoTime, copyFrom: formations[open], formationId: "new" });
     if (plan.kind !== "add") throw new Error("not added");
     assert.equal(plan.copiedFrom, formations[open]);
-    const effect = addedFormationEffect(ranges, withFormationAdded(formations, plan.formation, plan.shorten), holds, 48, "new");
+    const effect = addedFormationEffect(ranges, withFormationAdded(formations, plan.formation, ranges), holds, 48, "new");
     return addedFormationText(plan, effect, (name) => name, formations[open].name);
   };
   assert.match(said(0, 23), /^已加在“b”后面（0:26），站位复制自“a”，b 跟着改到 0:25 结束。/);
