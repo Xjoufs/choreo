@@ -3,6 +3,7 @@ import { AppState } from "react-native";
 
 import { setActiveDraftMediaPaths } from "../services/activeDraftMedia";
 import { cleanupUnusedProjectVideos } from "../services/projectStorage";
+import { hasWatchableVideo } from "../utils/addFormation";
 import { hasProjectContent, hasUnsavedProjectChanges } from "./projectDraft";
 import { persistProjectDraft, setProjectSaveStatus } from "./projectSaveService";
 import { useChoreography } from "./useChoreography";
@@ -32,6 +33,7 @@ export default function ProjectAutoSaver() {
   const autoSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const previousMediaPath = useRef<string | undefined>(choreography.videoInfo?.mediaPath);
+  const lastVideoSource = useRef<number | null>(null);
 
   if (currentProject.current !== choreography.projectId) {
     currentProject.current = choreography.projectId;
@@ -124,11 +126,20 @@ export default function ProjectAutoSaver() {
 
   // 节流而不是防抖：拖动或连续编辑时每隔 AUTO_SAVE_DELAY_MS 落一次盘。
   useEffect(() => {
+    // 新选的视频随即入库。换视频沿用同一项目，旧视频清理由成功写盘后的引用检查负责。
+    // 只在来源变化时跳过节流，后续校准、点名等编辑和失败重试仍走原来的保存流程。
+    const changedSource = lastVideoSource.current !== choreography.sourceRevision;
+    lastVideoSource.current = choreography.sourceRevision;
     if (!hasUnsavedChanges || !hasProjectContent(choreography)) {
       if (autoSaveTimer.current) {
         clearTimeout(autoSaveTimer.current);
         autoSaveTimer.current = null;
       }
+      return;
+    }
+    if (changedSource && hasWatchableVideo(choreography.videoInfo?.uri) &&
+        !choreography.choreography.formations.length && !choreography.autoAnalysis && !choreography.analysisPreview) {
+      flushAutoSave();
       return;
     }
     if (autoSaveTimer.current) return;

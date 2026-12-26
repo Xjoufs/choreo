@@ -209,7 +209,9 @@ test("dragging a dancer that is not selected leaves the selected ones where they
 
 // 2026-12-24 盲审第四轮 2.5：给 5 号改完名点 6 号，成了「2 人已选」，铅笔原来的位置换成「交换位置」，一点两人就对调了。
 const fourDancers = () => [{ id: 1, name: "1", x: 30, y: 40 }, { id: 2, name: "2", x: 60, y: 60 }, { id: 3, name: "3", x: 70, y: 20 }, { id: 4, name: "4", x: 20, y: 80 }];
-const selectedIds = (h) => h.nodes().filter((n) => n.type === "DancerMarker" && n.props.isSelected).map((n) => n.props.dancer.id).sort();
+// 名字和编号可以单独绘制。只统计真正的圆点，重复画圆仍会失败。
+const selectedIds = (h) => h.nodes().filter((n) => n.type === "DancerMarker" && n.props.isSelected &&
+  (!n.props.part || n.props.part === "dot")).map((n) => n.props.dancer.id).sort();
 
 test("two plain taps select both dancers; after renaming, recolouring or swapping, a tap on someone else starts a new selection", () => {
   const h = harness({ workspace: true, dancers: fourDancers() });
@@ -1026,8 +1028,28 @@ function placeOf(node, predicate, trail = "") {
   return predicate(node) ? here : placeOf(node.props?.children, predicate, here);
 }
 
+test("横屏编辑只按安全区内的空间排，竖栏在左右两侧不对称时仍和舞台采用同一排法", () => {
+  const layout = windowSize => {
+    const h = harness({ screen: true, windowSize, project: threeFormations() });
+    const bar = harness({ workspace: true, windowSize }).nodes().find(n => n.props.testID === "formation-main-toolbar");
+    return [h.nodes().some(n => n.props.testID === "formation-editor-split"), bar.props.horizontal === false];
+  };
+  const size = { width: 810, height: 690 };
+  assert.deepEqual(layout(size), [true, true]);
+  for (const [left, right] of [[64, 6], [6, 64]]) {
+    assert.deepEqual(layout({ ...size, insets: { left, right } }), [false, false]);
+  }
+  assert.deepEqual(layout({ width: 950, height: 710, insets: { left: 74, right: 15 } }), [true, true], "不能两边都扣较宽的一侧");
+  assert.deepEqual(layout({ width: 678, height: 390, insets: { left: 36, right: 8, bottom: 24 } }), [true, true]);
+  const short = harness({ screen: true, windowSize: { width: 720, height: 640, insets: { top: 16, bottom: 28 } }, project: threeFormations() });
+  const panel = short.nodes().find(n => n.props.testID === "formation-side-panel");
+  assert.ok(panel);
+  assert.equal(short.nodes(panel).filter(n => n.props.accessibilityLabel?.startsWith("切换到队形")).length, 3);
+  assert.equal(short.nodes().find(n => n.type === "FormationEditor").props.formationStrip, null);
+});
+
 test("turning the iPad or opening / closing an iPhone Duo keeps the same video player and editor instead of rebuilding them", () => {
-  const sizes = [[390, 844], [466, 678], [669, 951], [951, 669], [1180, 820], [820, 1180], [1194, 834], [1366, 1024]];
+  const sizes = [[390, 844], [466, 678], [678, 360], [669, 951], [951, 669], [1180, 820], [820, 1180], [1194, 834], [1366, 1024]];
   const places = sizes.map(([width, height]) => {
     const tree = harness({ screen: true, windowSize: { width, height }, project: withVideo }).render();
     return ["VideoPanel", "FormationEditor"].map((type) => placeOf(tree, (node) => node.type === type));

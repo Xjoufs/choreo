@@ -23,6 +23,8 @@ function harness(choreo, editorOverrides = {}, layout = PHONE) {
   let effects = [];
   /** 每个 useFocusEffect 现在的回调和收尾：blur() 离开这一页，focus() 再回来。 */
   const focusEffects = new Map();
+  let focused = true;
+  const appStateListeners = new Set();
   const routes = [];
   /** 派给作品的动作；点「分享」记成 "export"。 */
   const actions = [];
@@ -68,6 +70,7 @@ function harness(choreo, editorOverrides = {}, layout = PHONE) {
     "react/jsx-runtime": { jsx: element, jsxs: element, Fragment: "Fragment" },
     "react-native": { ...host("Pressable", "ScrollView", "Text", "TextInput", "View"), StyleSheet: { create: (styles) => styles, absoluteFill: {} }, Platform: { OS: "ios" }, ...animatedStub(),
       Alert: { alert: (...args) => { alerts.push(args); } },
+      AppState: { addEventListener: (_, fn) => { appStateListeners.add(fn); return { remove: () => appStateListeners.delete(fn) }; } },
       useWindowDimensions: () => ({ width: layout.width, height: layout.height }) },
     "react-native-safe-area-context": host("SafeAreaView"),
     "@expo/vector-icons": host("Feather"),
@@ -77,6 +80,7 @@ function harness(choreo, editorOverrides = {}, layout = PHONE) {
         canGoBack: () => editorOverrides.noBack !== true, replace: (route) => routes.push({ replace: route }),
       },
       useLocalSearchParams: () => editorOverrides.params ?? {},
+      useIsFocused: () => focused,
       useFocusEffect: (callback) => {
         const key = cursor;
         react.useEffect(() => {
@@ -140,8 +144,9 @@ function harness(choreo, editorOverrides = {}, layout = PHONE) {
   const screen = load("src/screens/FormationSyncScreen.tsx").default;
   return {
     editor, routes, actions, alerts, choreo, load,
-    blur() { focusEffects.forEach((entry) => { entry.cleanup?.(); entry.cleanup = undefined; }); },
-    focus() { focusEffects.forEach((entry) => { entry.cleanup = entry.callback(); }); },
+    background() { appStateListeners.forEach((fn) => fn("background")); },
+    blur() { focused = false; focusEffects.forEach((entry) => { entry.cleanup?.(); entry.cleanup = undefined; }); },
+    focus() { focused = true; focusEffects.forEach((entry) => { entry.cleanup = entry.callback(); }); },
     render() {
       cursor = 0;
       effects = [];
@@ -179,6 +184,73 @@ const project = (extra = {}) => ({
   videoInfo: null, videoMetadata: null, videoStatus: "none", ...extra,
 });
 const video = { uri: "file:///clip.mp4", duration: 30, width: 1080, height: 1920, format: "mp4" };
+
+const watchProject = () => project({ projectId: "a", sourceRevision: 1, videoInfo: video, videoStatus: "loaded" });
+const watchRequest = () => harness(watchProject(), { currentTime: 19, params: { tab: "sync", play: "1" } });
+const panelReady = (tree) => find(tree, (node) => node.type === "VideoPanel").props.onPlayerReadyChange;
+
+test("watch from start waits for this player, seeks to zero and starts linked playback once", () => {
+  const h = watchRequest();
+  const ready = panelReady(h.render());
+  assert.equal(h.editor.isPlaying, false, "loaded on the preceding screen is insufficient");
+  assert.equal(typeof ready, "function");
+  h.choreo.videoStatus = "loading";
+  ready(false);
+  h.render();
+  h.choreo.videoStatus = "loaded";
+  h.render();
+  assert.equal(h.editor.isPlaying, false, "a different panel can update the shared video status");
+  ready(true);
+  h.render();
+  assert.equal(h.editor.currentTime, 0);
+  assert.equal(h.editor.seekRequestId, 1);
+  assert.equal(h.editor.isPlaying, true);
+  const tree = h.render();
+  assert.equal(stageTrack(tree).props.time, 0);
+  button(tree, "暂停").props.onPress();
+  h.editor.currentTime = 11;
+  ready(false);
+  h.render();
+  ready(true);
+  h.render();
+  h.blur();
+  h.focus();
+  h.render();
+  assert.equal(h.editor.isPlaying, false);
+  assert.equal(h.editor.currentTime, 11);
+  assert.equal(h.editor.seekRequestId, 1);
+
+  const ordinary = harness(watchProject(), { currentTime: 8, params: { tab: "sync" } });
+  panelReady(ordinary.render())?.(true);
+  ordinary.render();
+  assert.equal(ordinary.editor.isPlaying, false);
+  assert.equal(ordinary.editor.currentTime, 8);
+});
+
+test("watch from start cancels pending playback on leaving, switching source, error and manual controls", () => {
+  for (const [why, cancel] of Object.entries({
+    blur: (h) => { h.blur(); h.focus(); },
+    background: (h) => h.background(),
+    overview: (h, tree) => { button(tree, "一览").props.onPress(); button(h.render(), "跟视频看").props.onPress(); },
+    unlink: (h, tree) => button(tree, "已联动，点一下拆开").props.onPress(),
+    seek: (h, tree) => stageTrack(tree).props.onSeek(7),
+    playPause: (h, tree) => { button(tree, "一起播放").props.onPress(); button(h.render(), "暂停").props.onPress(); },
+    project: (h) => { h.choreo.projectId = "b"; },
+    source: (h) => { h.choreo.sourceRevision++; },
+    uri: (h) => { h.choreo.videoInfo = { ...video, uri: "file:///another.mp4" }; },
+    error: (h) => { h.choreo.videoStatus = "error"; h.render(); h.choreo.videoStatus = "loaded"; },
+  })) {
+    const h = watchRequest();
+    const tree = h.render();
+    const ready = panelReady(tree);
+    cancel(h, tree);
+    ready(true);
+    h.render();
+    assert.equal(h.editor.isPlaying, false, why);
+    assert.equal(h.editor.currentTime, why === "seek" ? 7 : 19, why);
+    assert.equal(button(h.render(), "暂停队形"), null, why);
+  }
+});
 
 // 盲审第五轮 2.3：手工作品点「播放队形」只是换到这一页，舞台不动，底下又是一个同名的按钮，要再点一次。
 test("arriving from a hand-made piece's 「播放队形」 starts playing at once, and only once", (t) => {
@@ -715,6 +787,34 @@ test("Full paths: while they walk to one formation, the way on to the one after 
   assert.deepEqual([last.routes.moves, last.badge], [[], "完整路线：下一个队形没人动"]);
 });
 
+// 第十轮复查 2.2：别人都不挪、只有 5 号上场时，牌子写「下一个队形没人动」，一览卡片同一刻写「5 号上场」。
+// 2.3、5.2：小手机上长的那句加上「只看某人」折成两行，盖住后排的人；只看一个人时他脚下已经写着「最后一个队形」。
+test("Full paths: the badge never says nobody moves while someone comes on or goes off, nor 'last' while they walk to it; short while following one person", () => {
+  const frame = (timestamp) => ({ timestamp, imageSize: { width: 1080, height: 1920 }, persons: [] });
+  const run = { formations: [], segments: [], frames: [frame(0), frame(0.1)], sampleFps: 10, formationTransitions: [] };
+  const three = { id: 3, name: "3", x: 50, y: 20 };
+  const withThree = (item) => ({ ...item, dancers: [...item.dancers, three] });
+  const h = harness(project({
+    videoInfo: video, videoStatus: "loaded", autoAnalysis: run, calibration: null,
+    choreography: { formations: [formation("a", 2, 20), withThree(formation("b", 6, 20)), formation("c", 10, 20), formation("d", 14, 20)] },
+  }), { flags: { fullPaths: true } });
+  const at = (time) => { h.editor.currentTime = time; const tree = h.render(); return { ...find(tree, (node) => node.type === "FormationMotionStage").props, badge: text(find(tree, (node) => node.props?.testID === "sync-badge-row")) }; };
+  const comes = at(2.5);
+  assert.deepEqual([comes.badge, comes.routes.moves, comes.routes.enters], ["完整路线", [], [{ id: 3, to: { x: 50, y: 20 } }]]);
+  assert.equal(at(6.5).badge, "完整路线", "3 goes off next");
+  assert.equal(at(10.5).badge, "完整路线：下一个队形没人动");
+  assert.equal(at(13).moment.phase, "move");
+  assert.equal(at(13).badge, "完整路线", "the caption says they are changing to the last one: it is not over yet");
+  assert.equal(at(14.5).badge, "完整路线：后面没有队形了");
+  for (const id of [1, 3]) {
+    at(14.5).onFocus(id);
+    assert.deepEqual([at(10.5).badge, at(14.5).badge], ["完整路线", "完整路线"], `following ${id}`);
+  }
+  assert.equal(at(14.5).nextStep, null, "3 is not on the stage; the chip in the other corner says so");
+  at(14.5).onFocus(1);
+  assert.equal(at(14.5).nextStep.kind, "last", "said next to him instead");
+});
+
 // 审查第 1 轮建议 2：存着的值里「直线走位」「完整路线」都是开（旧版本、别的页面同时改过）：页面把「完整路线」落盘改成关，
 // 之后关掉直线走位时完整路线不会自己冒出来。
 test("when Straight paths and Full paths were both saved as on, Full paths is saved off, so turning Straight off does not bring it back", () => {
@@ -820,6 +920,21 @@ test("the stage says what the orange dashed ring means while someone on it has o
   const follow = (id) => find(h.render(), (node) => node.type === "FormationMotionStage").props.onFocus(id);
   follow(1);
   assert.equal(text(note(h.render())), "虚线圈＝没把握", "the button in the other corner takes room too");
+  // 第十轮复查 5.2：手机上又只看一个人、又有两块牌子时，再短一点，不折成两行盖住他；平板上放得下，不用。
+  const crowded = (layout) => {
+    const raw = { ...uncertain, isManuallyEdited: false, rawDancers: uncertain.dancers };
+    const two = harness({ ...project({ videoInfo: video, videoStatus: "loaded" }), autoAnalysis: { formations: [raw], segments: [], frames: [], sampleFps: 10, formationTransitions: [] },
+      choreography: { formations: [raw, formation("b", 6, 60)] } }, { currentTime: 3, flags: { raw: true } }, layout);
+    const stage = () => find(two.render(), (node) => node.type === "FormationMotionStage");
+    if (layout === PHONE) button(two.render(), "更多").props.onPress();
+    mirror(two.render()).props.onPress();
+    const said = [text(note(two.render()))];
+    stage().props.onFocus(1);
+    const words = find(note(two.render()), (node) => node.type === "Text");
+    return [...said, words.props.children, words.props.accessibilityLabel];
+  };
+  assert.deepEqual(crowded(PHONE), ["虚线圈＝没把握", "没把握", "橙色虚线圈＝位置没把握"]);
+  assert.deepEqual(crowded(IPAD_LANDSCAPE), ["虚线圈＝没把握", "虚线圈＝没把握", "橙色虚线圈＝位置没把握"]);
   follow(null);
   assert.equal(text(note(h.render())), "橙色虚线圈＝位置没把握");
   h.editor.currentTime = 6.5;
@@ -1121,6 +1236,39 @@ test("editing in the middle of a change: the button names the formation they are
   assert.equal(stageTrack(manual.render()).props.time, 6.05);
 });
 
+// 第十轮复查 2.4：换位途中进去把走到的那个队形删掉，返回时跳到再下一个队形的开头，正好越过「前一个直接走到再下一个」那一段。
+test("deleting the formation they were walking to and coming back is the same moment too; opening another one by hand still stops there", (t) => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  const abcd = [formation("a", 2, 20), formation("b", 6, 60), formation("c", 10, 30), formation("d", 14, 70)];
+  const visit = (state, { leaveAt, deleted, opened }) => {
+    const h = harness(project({ choreography: { formations: abcd }, ...state }), { currentTime: leaveAt });
+    const stageTime = () => stageTrack(h.render()).props.time;
+    find(h.render(), (node) => /^改(这个)?队形/.test(node.props?.accessibilityLabel ?? "")).props.onPress();
+    h.blur();
+    t.mock.timers.tick(5000);
+    h.choreo.choreography = { formations: abcd.filter((item) => !deleted.includes(item.formationId)) };
+    h.choreo.selectedFormationId = opened;
+    h.editor.currentTime = 10;
+    const under = stageTime();
+    h.focus();
+    return { under, video: h.editor.currentTime, stage: stageTime() };
+  };
+  const linked = { videoInfo: video, videoStatus: "loaded" };
+  const same = (time) => ({ under: time, video: time, stage: time });
+  // 5 秒：正从 a 走到 b。删掉 b，自动停到 c；这一页在改队形页下面就已经摆好，滑出来时不先闪到别处。
+  assert.deepEqual(visit(linked, { leaveAt: 5, deleted: ["b"], opened: "c" }), same(5));
+  assert.deepEqual(visit(linked, { leaveAt: 5, deleted: ["b", "c"], opened: "d" }), same(5), "deleting two in a row");
+  assert.deepEqual(visit(linked, { leaveAt: 14.5, deleted: ["d"], opened: "c" }), same(14.5), "the last one: the one before it opens by itself");
+  // 删完自己又点开别的队形去改：回来看的是刚改的那个。
+  assert.deepEqual(visit(linked, { leaveAt: 5, deleted: ["b"], opened: "a" }).stage, 2.05);
+  assert.deepEqual(visit(linked, { leaveAt: 5, deleted: ["b"], opened: "d" }).stage, 14.05);
+  // 别的队形被删、走之前那个还在：不是这条规矩。
+  assert.deepEqual(visit(linked, { leaveAt: 5, deleted: ["a"], opened: "c" }).stage, 10.05);
+  // 没有视频，队形走自己的时钟：停在 b 上删掉 b，台上还是那一刻；那一刻已经不在这支舞里了，就停在自动打开的那个。
+  assert.ok(Math.abs(visit({}, { leaveAt: 6.05, deleted: ["b"], opened: "c" }).stage - 6.05) < 1e-9);
+  assert.ok(Math.abs(visit({}, { leaveAt: 14.05, deleted: ["d"], opened: "c" }).stage - 10.05) < 1e-9, "the piece now ends before that moment");
+});
+
 // 设计稿 2.4：第一次进编排谱出一次用法提示，关了不再出；本机记的开关读回来之前不出（否则关过的每次闪一下）。
 test("score: a one-line hint explains the overview until it is dismissed, and waits for the stored choice", () => {
   const h = harness(project());
@@ -1202,6 +1350,133 @@ test("score: the note under a card is written out in full, one clause to a line"
   const en = h.render();
   assert.deepEqual(lines(en).map(text), ["No. 1, 2 forward", "No. 3, 4 back", "No. 5 enter"]);
   assert.match(card(en).props.accessibilityLabel, /No\. 1, 2 forward, No\. 3, 4 back · No\. 5 enter$/);
+});
+
+// 盲审第十轮 4.3：小屏上「…等 6 人下场」从词中间折开：「下」一行、「场」一行。
+test("score: a clause about more than five people folds after the people too, never inside the word", () => {
+  const eight = (y) => Array.from({ length: 8 }, (_, index) => ({ id: index + 1, name: String(index + 1), x: 10 + index * 10, y }));
+  const h = harness(project({ choreography: { title: "A", formations: [{ ...formation("a", 2, 20), dancers: eight(50) }, { ...formation("b", 6, 60), dancers: eight(50).slice(6) }] } }));
+  assert.equal(cardNote(openOverview(h), 2), "1、2 号等 6 人下\u2060场");
+});
+
+// 盲审第十轮 4.2、5.3：起名 JK 的人，圆点和上面那一排都只写 JK，卡片却写「2 号往后」，这一页上找不到谁是 2 号。
+test("score: someone whose dot shows a short name goes by it in the notes; a longer name stays below the dot and the note keeps the number", () => {
+  const named = (y, z) => [{ id: 1, name: "1", x: 20, y }, { id: 2, name: "JK", x: 40, y }, { id: 3, name: "大伟", x: 60, y: z }, { id: 4, name: "4", x: 80, y: z }];
+  const h = harness(project({ choreography: { title: "A", formations: [{ ...formation("a", 2, 20), dancers: named(30, 50) }, { ...formation("b", 6, 60), dancers: named(50, 30) }, { ...formation("c", 10, 20), dancers: named(50, 30).slice(2) }] } }));
+  const tree = openOverview(h);
+  const dots = ["1", "2", "3", "4"].map((id) => text(find(tree, (node) => node.props?.testID === `score-cast-${id}`)).split(" | ")[0]);
+  assert.deepEqual(dots, ["1", "JK", "3", "4"], "what the row of dots calls them");
+  assert.equal(cardNote(tree, 3), "1 号、JK 下\u2060场", "folds before the verb, not inside it");
+  assert.match(labels(tree).find((label) => /^队形 3/.test(label)), /，1 号、JK 下场$/, "read out the same way");
+});
+
+/** 一览按这么大的窗口排好：给页面和卡片从多高开始排。 */
+const measureOverview = (h, { width, height }) => {
+  find(h.render(), (node) => node.props?.testID === "score-overview").props.onLayout({ nativeEvent: { layout: { width, height } } });
+  find(h.render(), (node) => node.props?.testID === "score-grid").props.onLayout({ nativeEvent: { layout: { x: 16, y: 300, width: width - 32, height: 0 } } });
+  return h.render();
+};
+
+// 盲审第十轮 4.1：滑到底点编号 3 只看一个人，说明从三四行变成一行，整页变矮往下掉，手指下面换成了「去检查」，再点一下就离开了一览。
+test("score: picking one person keeps every card as tall as it was, so nothing under the finger moves", () => {
+  const window = { ...PHONE };
+  const h = harness(project({ choreography: { formations: [formation("a", 2, 20), formation("b", 6, 60)] } }), {}, window);
+  openOverview(h);
+  measureOverview(h, { width: 390, height: 700 });
+  const note = (index) => find(h.render(), (node) => node.props?.testID === `score-card-note-${index}`);
+  const kept = () => [1, 2].map((index) => flat(note(index).props.style).minHeight);
+  const pick = (testID) => find(h.render(), (node) => node.props?.testID === testID).props.onPress();
+  const draw = (...heights) => heights.forEach((height, at) => note(at + 1).props.onLayout?.({ nativeEvent: { layout: { height } } }));
+  assert.deepEqual(kept(), [undefined, undefined], "watching everyone: as tall as the words need");
+  draw(16, 48);
+  pick("score-cast-1");
+  assert.deepEqual(kept(), [16, 48]);
+  // 只看一个人时的一行不算数：换一个人、再回来，留的还是看全部时的高度。
+  draw(16, 16);
+  pick("score-cast-2");
+  assert.deepEqual(kept(), [16, 48]);
+  button(h.render(), "看全部").props.onPress();
+  assert.deepEqual(kept(), [undefined, undefined]);
+  pick("score-cast-1");
+  assert.deepEqual(kept(), [16, 48]);
+
+  // 转了屏，卡片宽窄变了：量过的不能再用；按新的宽度量过以后又留得住。
+  Object.assign(window, { width: 844, height: 390 });
+  measureOverview(h, { width: 844, height: 300 });
+  assert.deepEqual(kept(), [undefined, undefined], "a height measured on narrower cards is not used");
+  button(h.render(), "看全部").props.onPress();
+  draw(15, 30);
+  pick("score-cast-1");
+  assert.deepEqual(kept(), [15, 30]);
+
+  // 改了队形，那张卡的话变了：只有它的旧高度作废。
+  h.choreo.choreography = { formations: [formation("a", 2, 20), { ...formation("b", 6, 60), dancers: dancers(20).map((dancer) => ({ ...dancer, y: 80 })) }] };
+  assert.deepEqual(kept(), [15, undefined]);
+});
+
+// 盲审第十轮 4.5：滑到后面点第 18 个去看，回来又从第 1 个开始。
+test("score: coming back from a card puts the overview back where it was, once and without a slide", () => {
+  const window = { ...PHONE };
+  const result = (processedAt) => ({ processedAt, expectedPeople: 2, applicationStatus: "applied", segments: [], frames: [] });
+  const h = harness(project({ projectId: "p1", autoAnalysis: result("t1") }), {}, window);
+  const moves = [];
+  const page = () => {
+    const node = find(h.render(), (child) => child.props?.testID === "score-overview");
+    if (node) node.props.ref.current = { scrollTo: (to) => { moves.push(to); } };
+    return node;
+  };
+  const shown = () => flat(page().props.style).opacity !== 0;
+  const scrollTo = (y) => page().props.onScroll({ nativeEvent: { contentOffset: { y } } });
+  const contentIs = (height) => page().props.onContentSizeChange(390, height);
+  const away = () => { find(h.render(), (node) => node.type === "Pressable" && /^队形 2/.test(node.props.accessibilityLabel ?? "")).props.onPress(); assert.equal(page(), null); };
+  const back = () => { button(h.render(), "一览").props.onPress(); h.render(); };
+
+  // 第一次进来从顶上开始，不等谁。
+  back();
+  measureOverview(h, { width: 390, height: 700 });
+  contentIs(1700);
+  assert.ok(shown());
+  assert.deepEqual(moves, []);
+
+  scrollTo(640);
+  away();
+  back();
+  assert.ok(!shown(), "not drawn at the top first");
+  contentIs(1700);
+  assert.deepEqual(moves, [{ y: 640, animated: false }]);
+  assert.ok(shown());
+  contentIs(1800);
+  assert.equal(moves.length, 1, "only once: it does not pull the page back later");
+
+  // 没有那么长了：到底为止，不留一截空白。
+  away();
+  back();
+  contentIs(1100);
+  assert.deepEqual(moves.at(-1), { y: 400, animated: false });
+
+  // 在另一页转了屏，排法变了：从顶上开始。
+  scrollTo(400);
+  away();
+  Object.assign(window, { width: 844, height: 390 });
+  moves.length = 0;
+  back();
+  assert.ok(shown());
+  contentIs(900);
+  assert.deepEqual(moves, []);
+
+  // 就在这一页换回了之前的识别结果：回到顶上；离开再回来也是顶上。换作品一样。
+  for (const change of [() => { h.choreo.autoAnalysis = result("t2"); }, () => { h.choreo.projectId = "p2"; }]) {
+    scrollTo(300);
+    moves.length = 0;
+    change();
+    page();
+    assert.deepEqual(moves, [{ y: 0, animated: false }]);
+    away();
+    back();
+    assert.ok(shown());
+    contentIs(1700);
+    assert.equal(moves.length, 1);
+  }
 });
 
 // 同一条：转完圈直接换了页，不知道是成功了还是跳错了。写在标题下面本来就有的那一行里，不多占一行。
@@ -1413,9 +1688,18 @@ test("score: a video that is likely to be recognised badly says so once, and poi
   const notice = find(tree, (node) => node.props?.testID === "score-tier-notice");
   assert.ok(notice);
   assert.match(text(notice), /这段视频可能认不太准/);
+  assert.doesNotMatch(text(notice), /待确认/, "nothing is waiting");
   button(notice, "知道了").props.onPress();
   tree = h.render();
   assert.equal(find(tree, (node) => node.props?.testID === "score-tier-notice"), null);
+
+  // 盲审第十轮 4.4：首页写着「1 个队形待确认」，点进来只有这条提醒，没有数，要点「知道了」才看得到。
+  const pending = project({ autoAnalysis: run });
+  pending.choreography.formations[1] = { ...pending.choreography.formations[1], needsReview: true };
+  const waiting = harness(pending);
+  assert.match(text(find(openOverview(waiting), (node) => node.props?.testID === "score-tier-notice")), /可能认不太准.* \| 1 个队形待确认 \| 去检查 \| 知道了$/);
+  button(waiting.render(), "知道了").props.onPress();
+  assert.ok(button(waiting.render(), "1 个队形待确认，去检查"), "the same words stay once the notice is gone");
 
   const good = harness(project({ autoAnalysis: { ...run, identity: { ...run.identity, precheck: { ...run.identity.precheck, S: 0.9, tier: "good" } } } }));
   assert.equal(find(openOverview(good), (node) => node.props?.testID === "score-tier-notice"), null);
@@ -1602,6 +1886,19 @@ test("only the person being followed gets a next step; watching everyone stays u
   assert.ok(["move", "stay"].includes(stage().nextStep?.kind), JSON.stringify(stage().nextStep));
 });
 
+// 第十轮复查 2.1：视频作品按「直线走位」看，大家一起动身只是画成这样，不能写成准确到零点几秒的时刻。
+test("a piece recognised from a video seen with Straight paths gives the start as 'about'; a hand-made one keeps the exact time", () => {
+  const frame = (timestamp) => ({ timestamp, imageSize: { width: 1080, height: 1920 }, persons: [] });
+  const run = { formations: [], segments: [{ linkedFormationId: "a", startTime: 1, endTime: 4.2 }, { linkedFormationId: "b", startTime: 6, endTime: 8 }], frames: [frame(0), frame(0.1)], sampleFps: 10, formationTransitions: [] };
+  const said = (state, flags) => {
+    const h = harness(project(state), { currentTime: 2.5, flags });
+    find(h.render(), (node) => node.type === "FormationMotionStage").props.onFocus(1);
+    return h.load("src/text/nextStepText.ts").nextStepText(find(h.render(), (node) => node.type === "FormationMotionStage").props.nextStep, "1 号");
+  };
+  assert.equal(said({ videoInfo: video, videoStatus: "loaded", autoAnalysis: run }, { straight: true }), "约 0:04 走");
+  assert.equal(said({}), "0:04.0 走");
+});
+
 // 标准队形照真实大小画以后（主人 2026-12-25）：站得挤的作品，小图缩成一团，看不出是什么队形、从哪来。
 // 盲审第九轮 2.3：把一个人拖到台边，没动过的别的队形的小图也跟着缩成一团。
 // 规矩改了：整个作品一个档（只看最近两人有多近），「不出画」由每张小图自己收，所以不再是「一个倍数管全部」。
@@ -1754,6 +2051,14 @@ test("看说明: a sheet of short lines with drawn samples, listing only what th
   // 手机上不超过屏幕的一多半，多的在里面滚动。
   const list = find(sheet(tree), (node) => node.type === "ScrollView");
   assert.ok(list.props.style.maxHeight < PHONE.height / 2, String(list.props.style.maxHeight));
+
+  // 第十轮复查 2.6：开着「完整路线」，换位途中同一个编号有一深一淡两个圈，说明里没有淡的那套。
+  assert.equal(watch.ahead, undefined, "nothing faint is drawn until Full paths is on");
+  const full = harness(work({}), { currentTime: 3, flags: { fullPaths: true } });
+  assert.match(lines(sheet(openHelp(full))).ahead, /^淡的线和圈：还没开始走/);
+  button(full.render(), "关闭说明").props.onPress();
+  button(full.render(), "一览").props.onPress();
+  assert.equal(lines(sheet(openHelp(full))).ahead, undefined, "the small pictures have none");
 
   // 换页就收起；在一览里打开讲的是一览。
   button(tree, "一览").props.onPress();

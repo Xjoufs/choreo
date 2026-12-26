@@ -50,7 +50,7 @@ function scopeLabel(kind: RefitSession["kind"], scope: RefitScope): string {
 
 const SCOPES: RefitScope[] = ["this", "from-here", "all"];
 
-export default function RefitBar({ session, title, onChoose, onScope, onDone, onAddAnother, onRestore }: {
+export default function RefitBar({ session, title, onChoose, onScope, onDone, onAddAnother, onRestore, restorePress }: {
   session: RefitSession;
   /** 这一条在弄什么：「去掉 2 号、7 号」。提示过几秒就收起，条还在，条上也要看得出去掉的是谁（盲审第十轮图 25）。 */
   title: string;
@@ -59,6 +59,8 @@ export default function RefitBar({ session, title, onChoose, onScope, onDone, on
   onDone: () => void;
   /** 换摆法时给：候选前面多一个「原来的」，点了回到换之前的摆法（撤销这一步）并收起这一条。 */
   onRestore?: () => void;
+  /** 按着「原来的」时外层要先知道（见 FormationEditor 的 historyPress）。 */
+  restorePress?: { onPressIn: () => void; onPressOut: () => void };
   /**
    * 刚自动加了一个人、还能再加时给：title 换成「再加一人」，连着加人不用先点完成再回工具里找。
    * 放在第一行左边：手机上这一条盖住「舞者」面板，那里正是「自动加一人」，手指不挪地方接着点就是再加一个。
@@ -78,7 +80,7 @@ export default function RefitBar({ session, title, onChoose, onScope, onDone, on
       {session.options.length > 1 || session.kind === "rearrange" ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={styles.scroller}
           contentContainerStyle={styles.row} accessibilityRole="radiogroup" accessibilityLabel={tx("换摆法")}>
-          {onRestore ? <Chip testID="formation-refit-restore" accessibilityRole="button" accessibilityLabel={tx("换回原来的摆法")} label={tx("原来的")} onPress={onRestore} /> : null}
+          {onRestore ? <Chip testID="formation-refit-restore" accessibilityRole="button" accessibilityLabel={tx("换回原来的摆法")} label={tx("原来的")} {...restorePress} onPress={onRestore} /> : null}
           {session.options.map((option, index) => (
             <Chip key={option.key} testID={`formation-refit-option-${option.key}`} accessibilityRole="radio" accessibilityLabel={tx("摆法：{0}", labels[index])}
               label={labels[index]} selected={option.key === session.chosenKey} onPress={() => onChoose(option.key)} />

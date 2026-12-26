@@ -1,5 +1,7 @@
 # 第 4 步 · 切队形
 
+仅当整段每个样本在队形的百分秒精度下都与声明的整数采样率严格对应，`holdWindowFrames` 才用规则时间计算平滑、速度、站定和匿名窗口，避免几毫秒浮点波动增删窗口边缘的帧。来源、身份帧和原始检测仍用实际时间。变帧率、真实缺口、非整数频率或偏离网格直接保留原时钟。
+
 代码：`src/cv/identityFrames.ts` → `src/cv/holdSegmentation.ts`、`src/cv/unidentifiedHolds.ts`。找出大家都站定不动的时段（hold），每帧给出所属时段、来源 `standing / loose / stack` 和稳度 `calmness`。
 
 所有门限按「人高 + 秒」归一，换视频、换远近都一样。切段只用脚点；左右站位第 5 步再换成髋中点。
@@ -12,6 +14,8 @@
 - **稳度 `calmness`**（选代表帧用）由两侧窗口未平滑的脚速、框形变化率、净速、框高变化率和姿态惩罚相加。
 - `core-merge` 固定用 `SAME_FORMATION_DISTANCE`；密采样下只用 `loose` 桥接很短的晃动（`CORE_BRIDGE_MAX_SECONDS`），不把过渡帧并进站位帧。
 - 两个各自站满 `MERGE_MIN_SECONDS` 的站定段隔得近、两两站位差小时并成一段。
+- 生成队形前，`autoFormationAnalysis.ts` 的 `missedSamplesBetween` 按实际相邻抽样时间戳判断是否漏采。即使断层后的首帧看不清，断层两侧也要各自满足站定时长。连续采样中单纯看不清的帧跳过即可。过渡和覆盖统计沿用相同的漏采判定。
+- 片头、片尾可能借到邻帧的整组编号。`buildTrackedFrames` 在 `rawDetectionCount` 明确为零、也没有其他检测或候选框时跳过该帧，纵队也一样。借来的框不能更新上次露面时间、延长站定或当代表帧。连续采样中间偶尔空一帧，仍可保留同一个站定段。旧数据没记原始检测数时沿用原判断。
 
 ## 宽松段（loose）
 

@@ -95,6 +95,49 @@ test("replacing a video clears every video-dependent analysis state", () => {
   assert.deepEqual(next.formationTransitions, []);
 });
 
+test("换视频后撤销、重做仍能改名字，但旧视频的识别、预览和过渡都不能回来", () => {
+  const run = createAnalysis("applied");
+  const preview = createAnalysis("preview");
+  const current: ChoreographyState = {
+    ...initialChoreographyState, videoInfo: { ...replacement, uri: "file:///old.mov" },
+    choreography: { ...initialChoreographyState.choreography, formations: run.formations },
+    autoAnalysis: run, formationTransitions: run.formationTransitions, analysisPreview: preview, reviewSource: "preview",
+    replacedWork: { formations: run.formations, autoAnalysis: run, formationTransitions: run.formationTransitions },
+  };
+  const rename = (state: ChoreographyState, name: string) =>
+    choreographyReducer(state, { type: "RENAME_DANCER", payload: { dancerId: 1, name } });
+  const viewed = choreographyReducer(current, {
+    type: "CONFIRM_FORMATION_REVIEW", payload: formation.formationId, target: { source: "preview" },
+  });
+  const edited = rename(rename(viewed, "B"), "C");
+  const between = choreographyReducer(edited, { type: "UNDO_FORMATION_EDIT" });
+  const changed = choreographyReducer(between, { type: "REPLACE_VIDEO", payload: replacement });
+  const failed = choreographyReducer(changed, { type: "SET_VIDEO_ERROR", payload: { code: "PLAYBACK_FAILED", message: "new error" } });
+  for (const direction of ["UNDO_FORMATION_EDIT", "REDO_FORMATION_EDIT"] as const) {
+    const restored = choreographyReducer(failed, { type: direction });
+    assert.equal(restored.choreography.formations[0].dancers[0].name, direction === "UNDO_FORMATION_EDIT" ? "Alice" : "C");
+    assert.equal(restored.videoInfo, replacement);
+    assert.equal(restored.videoError?.message, "new error");
+    assert.equal(restored.autoAnalysis, null);
+    assert.equal(restored.analysisPreview, null);
+    assert.equal(restored.reviewSource, "current");
+    assert.deepEqual(restored.formationTransitions, []);
+    assert.equal(restored.replacedWork?.autoAnalysis, null);
+    assert.deepEqual(restored.replacedWork?.formationTransitions, []);
+    assert.deepEqual(restored.replacedWork?.formations, run.formations);
+    const stale = choreographyReducer(restored, {
+      type: "APPLY_AUTO_FORMATION_ANALYSIS", payload: preview, sourceRevision: current.sourceRevision, replaceExisting: true,
+    });
+    assert.equal(stale, restored);
+  }
+  assert.equal(changed.formationEditHistoryPast.length, 1, "只在旧预览上点正确的那一步无须再撤销");
+  const relinked = choreographyReducer(between, { type: "RELINK_VIDEO", payload: replacement });
+  const undone = choreographyReducer(relinked, { type: "UNDO_FORMATION_EDIT" });
+  assert.equal(undone.autoAnalysis, run);
+  assert.equal(undone.analysisPreview, viewed.analysisPreview);
+  assert.equal(undone.replacedWork?.autoAnalysis, run);
+});
+
 test("authoritative player duration updates only the current video", () => {
   const state = choreographyReducer(initialChoreographyState, {
     type: "REPLACE_VIDEO",

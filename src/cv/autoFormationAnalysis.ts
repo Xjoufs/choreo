@@ -256,6 +256,12 @@ interface StableCandidate extends StableDancerDetection {
   source: Candidate["source"];
 }
 
+/** 切段、过渡和覆盖统计按同一采样间隔判断。边界的浮点容差与 frameMotionOf 一致。 */
+function missedSamplesBetween(before: TrackedFrame, after: TrackedFrame, sampleFps: number): number {
+  const elapsed = after.timestamp - before.timestamp;
+  return elapsed <= 1.5 / sampleFps + 1e-6 ? 0 : Math.round(elapsed * sampleFps) - 1;
+}
+
 export function buildAutoFormationAnalysisRun(
   options: BuildAutoFormationAnalysisOptions,
 ): AutoFormationAnalysisRun {
@@ -285,12 +291,12 @@ export function buildAutoFormationAnalysisRun(
   }).slice(0, Math.max(1, options.maxFormations));
   const rejectedTimes = trackedFrames.flatMap((frame, index) => [
     ...(frame.needsReview ? [frame.timestamp] : []),
-    ...(index > 0 && frame.timestamp - trackedFrames[index - 1].timestamp > 1.5 / options.sampleFps
+    ...(index > 0 && missedSamplesBetween(trackedFrames[index - 1], frame, options.sampleFps) > 0
       ? [trackedFrames[index - 1].timestamp + 1 / options.sampleFps] : []),
   ]);
   rejectedTimes.push(...(options.nativeDiagnostics?.frameExtractionFailures.map((failure) => failure.requestedTimestamp) ?? []));
   const missingSampleCount = trackedFrames.reduce((count, frame, index) => count + (index === 0 ? 0 :
-    Math.max(0, Math.round((frame.timestamp - trackedFrames[index - 1].timestamp) * options.sampleFps) - 1)), 0);
+    missedSamplesBetween(trackedFrames[index - 1], frame, options.sampleFps)), 0);
 
   const formations = segments.map((segment, index): Formation => ({
     formationId: segment.linkedFormationId,
@@ -339,7 +345,7 @@ export function buildAutoFormationAnalysisRun(
     formationTransitions: buildFormationTransitions(segments).filter((transition) =>
       trackedFrames.filter((frame) => frame.timestamp >= transition.startTime && frame.timestamp <= transition.endTime)
         .every((frame, index, frames) => !frame.needsReview &&
-          (index === 0 || frame.timestamp - frames[index - 1].timestamp <= 1.5 / options.sampleFps))),
+          (index === 0 || missedSamplesBetween(frames[index - 1], frame, options.sampleFps) === 0))),
   };
 }
 
@@ -1506,9 +1512,13 @@ function buildTrackedFrames(options: {
 }): TrackedFrame[] {
   const sortedFrames = [...options.frames].sort((a, b) => a.timestamp - b.timestamp);
   const tall = referenceHeights(sortedFrames);
+  // 点名层会借用邻帧的框。原始检测明确为零时，不能用借来的编号刷新最近露面时间或撑长站定。
+  // 旧数据可能没存原始计数，不能只凭候选框为空判定。
+  const noObservations = (frame: NativePoseFrameDetection) =>
+    frame.rawDetectionCount === 0 && !frame.detectionCount && !frame.detectionCandidates?.length;
   const stableInputFrames: StableDancerInputFrame[] = sortedFrames.map((frame) => ({
     timestamp: frame.timestamp,
-    detections: frame.persons
+    detections: noObservations(frame) ? [] : frame.persons
       .map((person) => nativePersonToStableDetection(person, frame, options.calibration, options.ground, options.stageLateral))
       .filter((item): item is StableCandidate => item !== null),
   }));
@@ -1575,6 +1585,10 @@ function buildTrackedFrames(options: {
       if (legH > 0 && refH > 0) standRatios.push(legH / refH);
     }
 
+    const tooManyMissing = maxHeld > 0
+      ? heldWithoutPosition || (heldDancers > maxHeld && !(heldDancers <= maxFreshHeld && heldIds.every((id) =>
+        stableFrame.timestamp - (lastSeenAt.get(id) ?? -Infinity) <= FRESH_HELD_SECONDS + 1e-6)))
+      : assignedDetections.length < options.expectedPeople;
     return {
       timestamp: stableFrame.timestamp,
       dancers,
@@ -1603,11 +1617,8 @@ function buildTrackedFrames(options: {
       postureRatios,
       standRatio: standRatios.length > 0 ? median(standRatios) : NaN,
       crouchedIds: crouchedDancers(frame, frameRefHeights),
-      // 一路纵队里看不见的人是被挡住了，这一帧照样用。
-      needsReview: motion?.stack ? false : maxHeld > 0
-        ? heldWithoutPosition || (heldDancers > maxHeld && !(heldDancers <= maxFreshHeld && heldIds.every((id) =>
-          stableFrame.timestamp - (lastSeenAt.get(id) ?? -Infinity) <= FRESH_HELD_SECONDS + 1e-6)))
-        : assignedDetections.length < options.expectedPeople,
+      // 一路纵队允许有人被挡住，但也得有实际观测。
+      needsReview: noObservations(frame) || (!motion?.stack && tooManyMissing),
     };
   });
 }
@@ -1632,12 +1643,11 @@ function buildStableSegments(options: {
       close();
       continue;
     }
-    // 看不清的帧（缺的人太多）不进队形，也不把同一个站定段切成两半。
+    // 先检查时间戳。漏采后的第一帧即使看不清，也不能跨过漏采区间累计站定时长。
+    if (i > 0 && missedSamplesBetween(options.trackedFrames[i - 1], current, options.sampleFps) > 0) close();
+    // 连续采样中仅仅看不清的帧不进队形，也不把同一个站定段切成两半。
     if (current.needsReview) continue;
-    // 抽样帧本身缺了一截（不是看不清，而是没有这一帧）时照旧断开。
-    const unbroken = currentGroup.length > 0 &&
-      current.timestamp - options.trackedFrames[i - 1].timestamp <= 1.5 / options.sampleFps;
-    if (!unbroken || current.hold !== currentGroup[0].hold) close();
+    if (currentGroup.length > 0 && current.hold !== currentGroup[0].hold) close();
     currentGroup.push(current);
   }
   close();

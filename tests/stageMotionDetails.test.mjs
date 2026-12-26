@@ -233,6 +233,24 @@ test("full paths while following one person: his is drawn once, the others fade 
   assert.equal(linesOf(tree).length, 2);
 });
 
+// 第十轮复查 2.2：下一个队形才上场的人，图上没有他要站的位置，像是没有这个人。
+test("full paths: whoever comes on in the next formation has a place on the picture, in the colour he will have, drawn once", () => {
+  const seven = { id: 7, name: "7", x: 60, y: 30, color: "#4CD07D" };
+  const extra = { routes: { formationId: "a", moves: [], enters: [{ id: 7, to: { x: 60, y: 30 } }] }, allDancers: [...from, seven] };
+  const tree = stage(standing, 1, extra);
+  const [place, ...others] = targets(tree).map((node) => node.props);
+  assert.equal(others.length, 0);
+  assert.deepEqual([place.stroke, place.opacity], ["#4CD07D", 0.45]);
+  const dot = drawnDots(stage({ ...standing, dancers: [...from, seven] }, 1)).find(({ id }) => id === 7);
+  assert.ok(Math.abs(place.cx * 3 - dot.x) < 1e-6 && Math.abs(place.cy * 3 - dot.y) < 1e-6, "where his dot will be");
+  assert.ok(all(tree, (node) => node.type === "SvgText" && node.props.children === 7).length === 1, "with his number");
+  assert.equal(linesOf(tree).length, 0, "he comes from nowhere on this picture: no line");
+  // 只看他一个人：预告里已经画了这个位置，不画第二遍；只看别人时他的淡下去。
+  const followed = targets(stage(standing, 1, { ...extra, focusId: 7, nextStep: { kind: "enter", at: 12.2, to: { x: 60, y: 30 } } }));
+  assert.deepEqual(followed.map((node) => [node.props.stroke, node.props.opacity]), [["#4CD07D", 0.45]]);
+  assert.deepEqual(targets(stage(standing, 1, { ...extra, focusId: 5 })).map((node) => node.props.opacity), [0.15]);
+});
+
 test("full paths during a change: the way after this one, faint and under the way being walked", () => {
   const after = { formationId: "b", moves: to.map((dancer, index) => ({ id: dancer.id, from: dancer, to: { ...from[index], y: 80 } })) };
   const plain = stage(moving, 2.2), tree = stage(moving, 2.2, { routes: after });

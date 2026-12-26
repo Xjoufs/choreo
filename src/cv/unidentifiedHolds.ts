@@ -74,7 +74,8 @@ function labelFor(box: Box, frame: Frame) {
 }
 
 export function addUnidentifiedHolds(run: AutoFormationAnalysisRun, calibration: StageCalibration | null,
-  maxFormations: number, minSeconds: number, motion?: ReadonlyMap<number, FrameMotion>): AutoFormationAnalysisRun {
+  maxFormations: number, minSeconds: number, motion?: ReadonlyMap<number, FrameMotion>,
+  sourceTime: (time: number) => number = time => time): AutoFormationAnalysisRun {
   const additions: Formation[] = [];
   const segments: AutoFormationSegment[] = [];
   let ground: ReturnType<typeof estimateGroundPlane> | undefined;
@@ -110,6 +111,8 @@ export function addUnidentifiedHolds(run: AutoFormationAnalysisRun, calibration:
     const frame = candidates.sort((a,b) => a.speed-b.speed ||
       Math.abs(a.frame.timestamp-middle)-Math.abs(b.frame.timestamp-middle))[0]?.frame;
     if (!frame) return;
+    // 取窗用队形时间，缺号卡和匿名编号仍指向真实视频帧。
+    const videoTime = sourceTime(frame.timestamp);
     const boxes = frame.detectionCandidates!;
     const labels = boxes.map(box => labelFor(box, frame));
     const ids = labels.flatMap(p => p?.targetDancerId !== undefined ? [p.targetDancerId] : []);
@@ -119,7 +122,7 @@ export function addUnidentifiedHolds(run: AutoFormationAnalysisRun, calibration:
     const places = boxes.filter((_,i) => !labels[i]?.targetDancerId).sort((a,b) =>
       center(a)-center(b) || a.footPoint.y-b.footPoint.y || a.bbox.y1-b.bbox.y1);
     const rawDancers: FormationDancer[] = boxes.map((box, i) => {
-      const p = labels[i], id = p?.targetDancerId ?? -(Math.round(frame.timestamp * 1000000) * 64 + places.indexOf(box) + 1);
+      const p = labels[i], id = p?.targetDancerId ?? -(Math.round(videoTime * 1000000) * 64 + places.indexOf(box) + 1);
       const { x, y } = box.footPoint;
       const point = ground ? groundToStage(ground, x, y, frame.imageSize.height)
         : videoToStagePoint(x, y, frame.imageSize.width, frame.imageSize.height, calibration);
@@ -127,15 +130,15 @@ export function addUnidentifiedHolds(run: AutoFormationAnalysisRun, calibration:
         ...(p?.targetDancerId ? { trackId: p.trackId } : { unidentified: true }) };
     });
     const shape = regularizeFormation(rawDancers);
-    const formationId = "auto-unidentified-" + frame.timestamp;
+    const formationId = "auto-unidentified-" + videoTime;
     const reviewReasons = [{ kind: "identity" as const, dancerIds: vacant, unidentifiedCount: vacant.length }];
-    additions.push({ formationId, videoTime: frame.timestamp, name: shape.label, dancers: shape.points, rawDancers,
+    additions.push({ formationId, videoTime, name: shape.label, dancers: shape.points, rawDancers,
       shape: shape.shape, shapeRows: shape.rows, templateId: shape.templateId, needsReview: true, reviewReasons,
       isAIGenerated: true, isManuallyEdited: false });
-    segments.push({ segmentId: "segment-" + formationId, linkedFormationId: formationId, startTime: start, endTime: end,
-      representativeTime: frame.timestamp, confidence: Math.min(...boxes.map(b => b.confidence)), lowConfidence: true, needsReview: true,
-      reviewReasons, expectedPeople: count, detectedPeople: count - (frame.heldIds?.length ?? 0), sourceFrameTimestamps: frames.map(f => f.timestamp),
-      positionFrameTimestamps: [frame.timestamp], dancers: shape.points });
+    segments.push({ segmentId: "segment-" + formationId, linkedFormationId: formationId, startTime: sourceTime(start), endTime: sourceTime(end),
+      representativeTime: videoTime, confidence: Math.min(...boxes.map(b => b.confidence)), lowConfidence: true, needsReview: true,
+      reviewReasons, expectedPeople: count, detectedPeople: count - (frame.heldIds?.length ?? 0), sourceFrameTimestamps: frames.map(f => sourceTime(f.timestamp)),
+      positionFrameTimestamps: [videoTime], dancers: shape.points });
   };
   for (const observed of run.frames) {
     if (Math.max(observed.rawDetectionCount ?? 0, observed.detectionCount ?? 0, observed.detectionCandidates?.length ?? 0) > count) {

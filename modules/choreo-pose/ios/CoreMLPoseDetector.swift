@@ -58,8 +58,10 @@ final class CoreMLPoseDetector: NativePoseDetector {
   }
 
   private let model: MLModel
+  private let cpuOnly: Bool
 
-  init(moduleBundle: Bundle = Bundle(for: ChoreoPoseModule.self)) throws {
+  init(moduleBundle: Bundle = Bundle(for: ChoreoPoseModule.self), cpuOnly: Bool = false) throws {
+    self.cpuOnly = cpuOnly
     guard let url = Self.modelURL(in: moduleBundle) else {
       let error = CoreMLPoseDetectorError.modelMissing(Self.resourceName)
       PoseDebugRecorder.shared.recordModelFailure(error)
@@ -67,7 +69,13 @@ final class CoreMLPoseDetector: NativePoseDetector {
     }
     let loadStart = CFAbsoluteTimeGetCurrent()
     do {
-      self.model = try MLModel(contentsOf: url)
+      if cpuOnly {
+        let configuration = MLModelConfiguration()
+        configuration.computeUnits = .cpuOnly
+        self.model = try MLModel(contentsOf: url, configuration: configuration)
+      } else {
+        self.model = try MLModel(contentsOf: url)
+      }
     } catch {
       PoseDebugRecorder.shared.recordModelFailure(error)
       throw error
@@ -89,7 +97,7 @@ final class CoreMLPoseDetector: NativePoseDetector {
     return resourceBundle.url(forResource: resourceName, withExtension: "mlmodelc")
   }
 
-  var modelName: String { "pose-960-coreml" }
+  var modelName: String { cpuOnly ? "pose-960-coreml-cpu" : "pose-960-coreml" }
 
   func detect(cgImage: CGImage, timestampMilliseconds: Int) throws -> [DetectionObservation] {
     let width = cgImage.width

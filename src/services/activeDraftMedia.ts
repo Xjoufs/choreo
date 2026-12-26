@@ -1,9 +1,10 @@
 /**
- * 清理孤儿视频时不能删的文件：当前草稿引用的（由 ProjectAutoSaver 登记）和正在拷贝的（由 projectVideoStorage 登记）。
+ * 清理孤儿视频时不能删的文件：当前草稿、排队存盘的草稿、正在拷贝的文件。
  * 不引用 React Native / Expo，纯 Node 测试也能加载。
  */
 
 let activeDraftMediaPaths: ReadonlySet<string> = new Set();
+const savingMediaPathCounts = new Map<string, number>();
 const copyingMediaPathCounts = new Map<string, number>();
 
 export function setActiveDraftMediaPaths(paths: Iterable<string | undefined>): void {
@@ -17,7 +18,20 @@ export function setActiveDraftMediaPaths(paths: Iterable<string | undefined>): v
 }
 
 export function getActiveDraftMediaPaths(): ReadonlySet<string> {
-  return activeDraftMediaPaths;
+  return savingMediaPathCounts.size
+    ? new Set([...activeDraftMediaPaths, ...savingMediaPathCounts.keys()])
+    : activeDraftMediaPaths;
+}
+
+/** 排队等待写盘时，界面可能已切到下一个视频。每笔保存只解除自己的引用。 */
+export function holdDraftMediaForSave(mediaPath: string | null): () => void {
+  if (!mediaPath) return () => {};
+  savingMediaPathCounts.set(mediaPath, (savingMediaPathCounts.get(mediaPath) ?? 0) + 1);
+  return () => {
+    const count = savingMediaPathCounts.get(mediaPath) ?? 0;
+    if (count <= 1) savingMediaPathCounts.delete(mediaPath);
+    else savingMediaPathCounts.set(mediaPath, count - 1);
+  };
 }
 
 export function addCopyingMediaPath(mediaPath: string): void {

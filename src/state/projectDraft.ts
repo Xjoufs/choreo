@@ -1,4 +1,5 @@
 import { isDefaultProjectTitle } from "../services/projectIdentity";
+import { hasWatchableVideo } from "../utils/addFormation";
 import type { ChoreographyState } from "./ChoreographyContext";
 
 /**
@@ -56,8 +57,8 @@ export function isSameDraftRevision(
 }
 
 /**
- * 有没有值得存的东西：只有「没有队形、没有分析预览、没有校准、没改过名」的纯空项目在退出时不入库。
- * 视频逐帧找完人以后就不算空了（主人 2026-12-25）：那是等了几分钟换来的，退出再回来要能接着填人数和点名。
+ * 选好真实视频就要能从作品库重新打开。scanned 只表示找完人了，不用它判断有没有草稿。
+ * 没选视频、或只有检测用的 mock 地址，仍等到用户实际编辑过再入库。
  */
 export function hasProjectContent(state: ChoreographyState): boolean {
   const title = state.choreography.title?.trim() ?? "";
@@ -67,7 +68,7 @@ export function hasProjectContent(state: ChoreographyState): boolean {
     state.analysisPreview ||
     state.autoAnalysis ||
     state.calibration ||
-    state.videoInfo?.scanned ||
+    hasWatchableVideo(state.videoInfo?.uri) ||
     state.unfinishedNaming ||
     hasCustomTitle,
   );

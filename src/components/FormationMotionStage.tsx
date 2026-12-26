@@ -8,7 +8,7 @@ import Svg, { Circle, G, Line, Rect, Text as SvgText } from "react-native-svg";
 import { STAGE_COLORS, STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TYPE } from "../constants/theme";
 import {
   assignLabelLanes, isTimeJump, legendTrackKinds, snapTimeToBlock, spreadDancers, timelineSegments, trackPointerX, trackTimeAt,
-  type DancerMove, type StageMoment, type TimelineBlock,
+  type StageMoment, type TimelineBlock,
   MOVE_EPSILON,
 } from "../cv/formationTimeline";
 import type { FormationDancer } from "../types/formation";
@@ -16,7 +16,7 @@ import { dancerDisplayColor, dancerInkColor, dancerMarkerLabel, routeColorKey, r
 import { formatTime } from "../utils/formatTime";
 import { summarizeCastChange } from "../cv/transitionSummary";
 import { nextStepText } from "../text/nextStepText";
-import type { NextStep } from "../cv/nextStep";
+import type { NextStep, StageRoutes } from "../cv/nextStep";
 import type { TrajectoryMap } from "../cv/realTrajectories";
 import { backToFront, dancerAtPoint, stagePointAt } from "../cv/viewOptions";
 import FormationStageBackdrop, { STAGE_FRONT_LINE_FROM_BOTTOM } from "./FormationStageBackdrop";
@@ -47,8 +47,8 @@ const USE_NATIVE_DRIVER = Platform.OS !== "web";
 export const DEPTH_RING_COLOR = "#f2a122";
 /** 「只看某人」时别人的走位线、终点圈和编号牌淡到这么多。 */
 const FOCUS_FADED = 0.15;
-/** 站定时预告的下一步、「完整路线」画的下一段：看得清去哪，又一眼分得出「还没走」。 */
-const AHEAD_STRENGTH = 0.45;
+/** 站定时预告的下一步、「完整路线」画的下一段（舞台和说明的小样共用）：看得清去哪，又一眼分得出「还没走」。 */
+export const AHEAD_STRENGTH = 0.45;
 
 interface StageDancerProps {
   dancer: FormationDancer;
@@ -181,8 +181,8 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
   allDancers?: FormationDancer[];
   /** 只看的那个人接下来做什么（nextStepFor）：几点走、去哪、还是先不动。看全部时不给，免得画面乱。 */
   nextStep?: NextStep | null;
-  /** 「完整路线」开着：从眼前（换位途中是正走向）的队形到下一个队形，所有人的路线（routesFrom）。 */
-  routes?: { formationId: string; moves: DancerMove[] } | null;
+  /** 「完整路线」开着：从眼前（换位途中是正走向）的队形到下一个队形，所有人的路线、谁要上场（routesFrom）。 */
+  routes?: StageRoutes | null;
   /** 舞台框里左上角的几块牌子（「镜像」「橙色虚线圈＝…」），给右上角「只看 X ×」留出位置。舞台是方的、在外框里居中，贴着外框放会骑在舞台边线上。 */
   children?: ReactNode;
 }) {
@@ -203,8 +203,11 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
   const drawn = backToFront(moment.dancers, followed);
   const moves = backToFront(moment.moves, followed);
   const laterStrength = (id: number) => (focusMoving && focusId !== id ? FOCUS_FADED : AHEAD_STRENGTH);
-  /** 某个要挪的人的走位颜色：按此刻台上的他取（设了颜色用他的）；台上找不到时按编号取。 */
-  const moveColour = (id: number) => routeColor(moment.dancers.find((dancer) => dancer.id === id) ?? { id });
+  /** 某个要挪的人的走位颜色：按此刻台上的他取（设了颜色用他的）；还没上场的按他在别的队形里的取，都找不到时按编号取。 */
+  const moveColour = (id: number) => {
+    const him = (dancer: FormationDancer) => dancer.id === id && !dancer.unidentified;
+    return routeColor(moment.dancers.find(him) ?? allDancers?.find(him) ?? { id });
+  };
   const [box, setBox] = useState({ width: 0, height: 0 });
   const [badges, setBadges] = useState({ width: 0, height: 0 });
   const side = Math.floor(Math.min(box.width, box.height));
@@ -246,6 +249,7 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
     ? { id: focusId, move: step.kind === "move" ? step.move : null, to: step.kind === "move" ? step.move.to : step.to } : null;
   // 只看的那个人的下一步 ahead 里已经画了，不画第二遍。
   const later = backToFront(routes?.moves.filter((move) => move.id !== ahead?.id) ?? [], followed);
+  const entering = backToFront(routes?.enters?.filter((dancer) => dancer.id !== ahead?.id) ?? [], followed);
   // 彩圈只套给此刻画着走位线的人，和那条线、那个终点圈对得上。以前站着不动也套着，看着像衣服的颜色：
   // 4 号穿蓝衣套着黄圈，被认成穿黄衣的人（盲审第八轮 1.17）。
   const routed = new Set([...moment.moves, ...later, ...(ahead ? [ahead] : [])].map((move) => move.id));
@@ -278,11 +282,12 @@ export function FormationMotionStage({ moment, time, focusId = null, onFocus, al
           </View>
           <View pointerEvents="none" style={styles.stageEdge} />
           {/* 「完整路线」的下一段：和预告同样画法、同样深浅，压在正在走的那一段下面。从换位走到站定还是同一段，不重新淡入。 */}
-          {later.length > 0 ? (
+          {later.length + entering.length > 0 ? (
             <FadeInView key={`routes-${routes?.formationId}`} testID="full-routes" offset={0} style={StyleSheet.absoluteFill}>
               <Svg viewBox="0 0 100 100" style={StyleSheet.absoluteFill}>
                 <G transform={STAGE_TO_CANVAS}>{later.map((move) => routeLine(move, moveColour(move.id), laterStrength(move.id)))}</G>
-                {later.map((move) => routeTarget(move.id, targetSpot(move.to), moveColour(move.id), laterStrength(move.id)))}
+                {/* 要上场的人台上还没有圆点，只画他要站的位置，和只看他一个人时一样。 */}
+                {[...entering, ...later].map((move) => routeTarget(move.id, targetSpot(move.to), moveColour(move.id), laterStrength(move.id)))}
               </Svg>
             </FadeInView>
           ) : null}
@@ -541,7 +546,8 @@ const MIN_BLOCK_PX = 4;
 const SNAP_PX = 14;
 /** 手指移动超过这么多像素算拖动，不再吸附。 */
 const DRAG_PX = 4;
-const LABEL_WIDTH_PX = 15;
+/** 两位数的编号最宽 16.2（「48」），放不下会写成「2..」；再宽一点，小手机上 20 个均匀排开的队形就要错成两行（第十轮复查 4.6）。 */
+const LABEL_WIDTH_PX = 17;
 // 字号提到 12 以后，每条标签道跟着加高到 16，免得上下两条的编号叠在一起（设计稿 P-M6）。
 const LABEL_LANE_PX = 16;
 const LABEL_LANES = 3;

@@ -11,7 +11,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import AnalysisStep from "../components/workflow/AnalysisStep";
 import ExpectedPeopleSheet from "../components/workflow/ExpectedPeopleSheet";
-import { hasProjectContent } from "../state/projectDraft";
+import { hasProjectContent, isSameDraftRevision } from "../state/projectDraft";
 import { confirmAsync } from "../utils/confirm";
 import { setAnalysisBusy } from "../state/analysisBusy";
 import { peekPendingHandover, setWizardLeaveHandler, takePendingFormationOpen, takePendingWizardAction, takeReviewOrigin, type ScoreTab } from "../state/pendingFormationOpen";
@@ -48,7 +48,7 @@ import ProjectTitle, { useProjectTitleEdit } from "../components/ui/ProjectTitle
 import { hasRecognisedFormation } from "../utils/projectKind";
 import { areValidCalibrationCorners } from "../utils/stageCoords";
 import { tx, txList, txMark } from "../i18n/tx";
-import { dancerNames } from "../text/dancerNames";
+import { dancerNames, replacementRosterNote } from "../text/dancerNames";
 import { displayFormationName, displayFormationNameIn, formationShortName } from "../text/displayNames";
 import { addedFormationText } from "../text/formationTimeText";
 
@@ -524,6 +524,7 @@ export default function GuidedProjectEditor() {
       tx("先换成新的队形，再编辑"),
       // 换下来的那一份留着（和「换成新的」同一条路）：两处说同样的话。
       tx("新识别的队形还没换上。换上后，当前作品里的 {0} 个队形会被这些队形替换，然后打开你选的这个队形。", choreo.choreography.formations.length) +
+        replacementRosterNote(choreo.choreography.formations, choreo.autoAnalysis, preview) +
         tx("换下来的会留着，随时能换回来。") + (choreo.replacedWork ? tx("只留最近一份：上次换下来的 {0} 个就不留了。", choreo.replacedWork.formations.length) : "") +
         `\n${tx(SWAP_BEFORE_EDIT)}`,
       [
@@ -531,6 +532,31 @@ export default function GuidedProjectEditor() {
         { text: tx("换成新的并编辑"), onPress: adopt },
       ],
     );
+  };
+
+  // 系统弹窗可能跨过重新识别、改站位或打开另一份作品。不同结果可能恰好有相同的队形编号。
+  const reviewUnchanged = () => {
+    const latest = latestChoreo.current;
+    return isSameDraftRevision(choreo, latest) && latest.reviewSource === choreo.reviewSource &&
+      latest.choreography.formations === choreo.choreography.formations && latest.analysisPreview === choreo.analysisPreview;
+  };
+  const isNextReviewRevision = (latest: ChoreographyState) =>
+    latest.projectId === choreo.projectId && latest.sourceRevision === choreo.sourceRevision &&
+    latest.reviewSource === choreo.reviewSource && latest.revision === (choreo.revision ?? 0) + 1;
+  const undoPreviewEdit = (edited: ChoreographyState["analysisPreview"]) => {
+    const latest = latestChoreo.current;
+    if (isNextReviewRevision(latest) && latest.analysisPreview === edited) {
+      choreoDispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: choreo.analysisPreview });
+    }
+  };
+  // 先撤销再做另一次编辑，历史长度也会相同。只允许撤销从提问时的站位出发的那一步。
+  const undoReviewEdit = () => {
+    const latest = latestChoreo.current;
+    const past = latest.formationEditHistoryPast;
+    if (isNextReviewRevision(latest) && past.length === choreo.formationEditHistoryPast.length + 1 &&
+        past[past.length - 1]?.formations === choreo.choreography.formations) {
+      choreoDispatch({ type: "UNDO_FORMATION_EDIT" });
+    }
   };
 
   /** 这个队形不对：可以去改，也可以直接删掉（预览里删的是这次识别结果里的这一个，作品不受影响）。 */
@@ -541,15 +567,15 @@ export default function GuidedProjectEditor() {
     const rejected = shown.find((formation) => formation.formationId === formationId);
     const name = (rejected && displayFormationNameIn(rejected, shown)) || tx("这个队形");
     const remove = () => {
+      if (!rejected || !reviewUnchanged()) return;
       if (inPreview) {
         const next = withoutFormation(preview!, formationId);
         choreoDispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: next });
         // 预览不走编辑历史：撤销就是把删之前的这份识别结果放回去（期间没有别的改动时）。
-        offerUndo(() => { if (latestChoreo.current.analysisPreview === next) choreoDispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: preview }); });
+        offerUndo(() => undoPreviewEdit(next));
       } else {
-        const depth = choreo.formationEditHistoryPast.length;
         choreoDispatch({ type: "DELETE_FORMATION", payload: formationId });
-        offerUndo(() => { if (latestChoreo.current.formationEditHistoryPast.length === depth + 1) choreoDispatch({ type: "UNDO_FORMATION_EDIT" }); });
+        offerUndo(undoReviewEdit);
       }
     };
     // 复核页没有撤销按钮，删完当场给一条撤销的路。
@@ -611,19 +637,16 @@ export default function GuidedProjectEditor() {
       const name = displayFormationNameIn(target, preview ? preview.formations : choreo.choreography.formations);
       const replace = () => {
         // 弹窗开着时结果可能已经变了（预览被重算、队形被删）：只改弹窗问的那一份。
-        const latest = latestChoreo.current;
+        if (!reviewUnchanged()) return;
         let undo: () => void;
         if (preview) {
-          if (latest.analysisPreview !== preview) return;
           const next = withFormationDancers(preview, target.formationId, dancers);
           choreoDispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: next });
           // 预览不走编辑历史：撤销就是把替换之前的这份识别结果放回去（期间没有别的改动时）。
-          undo = () => { if (latestChoreo.current.analysisPreview === next) choreoDispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: preview }); };
+          undo = () => undoPreviewEdit(next);
         } else {
-          if (!latest.choreography.formations.some((formation) => formation.formationId === target.formationId)) return;
-          const depth = latest.formationEditHistoryPast.length;
           choreoDispatch({ type: "REFIT_FORMATIONS", payload: { patches: [{ formationId: target.formationId, dancers }] } });
-          undo = () => { if (latestChoreo.current.formationEditHistoryPast.length === depth + 1) choreoDispatch({ type: "UNDO_FORMATION_EDIT" }); };
+          undo = undoReviewEdit;
         }
         select?.(target.formationId);
         // 复核页没有撤销按钮，编辑页的撤销只管进编辑页以后的改动：换完当场给一条撤销的路（盲审第五轮 3.7）。

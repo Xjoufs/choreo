@@ -50,6 +50,8 @@ function pickerHarness({ permissionGranted = true, pickerResult = null, copyGate
   };
 
   const disk = new Map();
+  const selections = [];
+  let permissionRequests = 0;
   let copyCalls = 0;
   let copySyncCalls = 0;
   const join = (...parts) => parts.map((p) => (typeof p === "string" ? p : p.uri)).join("/");
@@ -79,10 +81,13 @@ function pickerHarness({ permissionGranted = true, pickerResult = null, copyGate
     "react-native": { Platform: { OS: platform } },
     "expo-image-picker": {
       VideoExportPreset: { HighestQuality: "HighestQuality", Passthrough: "Passthrough" },
-      requestMediaLibraryPermissionsAsync: async () => ({ granted: permissionGranted }),
-      launchImageLibraryAsync: async () => pickerResult ?? {
-        canceled: false,
-        assets: [{ uri: "file:///picker/clip.mov", fileName: "clip.mov", duration: 15000, width: 1920, height: 1080 }],
+      requestMediaLibraryPermissionsAsync: async () => { permissionRequests++; return { granted: permissionGranted }; },
+      launchImageLibraryAsync: async (options) => {
+        selections.push(options);
+        return pickerResult ?? {
+          canceled: false,
+          assets: [{ uri: "file:///picker/clip.mov", fileName: "clip.mov", duration: 15000, width: 1920, height: 1080 }],
+        };
       },
     },
     "expo-file-system": { File, Directory, Paths },
@@ -118,7 +123,8 @@ function pickerHarness({ permissionGranted = true, pickerResult = null, copyGate
     effects.forEach(({ slot, fn }) => { slot.cleanup = fn(); });
     return value;
   };
-  return { render, disk, get copyCalls() { return copyCalls; }, get copySyncCalls() { return copySyncCalls; } };
+  return { render, disk, selections, get permissionRequests() { return permissionRequests; },
+    get copyCalls() { return copyCalls; }, get copySyncCalls() { return copySyncCalls; } };
 }
 
 test("useVideoPicker keeps isLoading true until async copy completes and uses File.copy()", async () => {
@@ -162,19 +168,57 @@ test("useVideoPicker returns distinguishable copy-failed error when async copy t
   }
 });
 
-test("useVideoPicker returns permission-denied kind and resets isLoading when permission is refused", async () => {
-  const h = pickerHarness({ permissionGranted: false });
+test("iOS picks only the chosen video without requesting library access, including after denial", async () => {
+  for (const permissionGranted of [false, true]) {
+    const h = pickerHarness({ permissionGranted });
+    h.disk.set("file:///picker/clip.mov", "chosen");
+    const result = await h.render().pickVideo();
+    assert.equal(result.status, "success");
+    assert.equal(h.permissionRequests, 0);
+    assert.deepEqual(h.selections, [{ mediaTypes: ["videos"], allowsEditing: false, videoExportPreset: "HighestQuality" }]);
+    assert.equal(h.disk.get(result.videoInfo.uri), "chosen");
+    assert.equal(h.copyCalls, 1);
+    assert.equal(h.render().isLoading, false);
+  }
+});
+
+test("Android retains the permission gate and resets isLoading when permission is refused", async () => {
+  const h = pickerHarness({ permissionGranted: false, platform: "android" });
   const result = await h.render().pickVideo();
   assert.equal(result.status, "permission_denied");
+  assert.equal(h.permissionRequests, 1);
+  assert.equal(h.selections.length, 0);
   assert.equal(result.kind, "permission-denied");
   assert.equal(result.videoInfo, null);
   assert.equal(h.render().isLoading, false);
 });
 
-test("useVideoPicker resets isLoading immediately when user cancels selection", async () => {
-  const h = pickerHarness({ pickerResult: { canceled: true, assets: [] } });
+test("Android still requests access before importing with the Passthrough preset", async () => {
+  const h = pickerHarness({ permissionGranted: true, platform: "android" });
+  h.disk.set("file:///picker/clip.mov", "chosen");
+  const result = await h.render().pickVideo();
+  assert.equal(result.status, "success");
+  assert.equal(h.permissionRequests, 1);
+  assert.deepEqual(h.selections, [{ mediaTypes: ["videos"], allowsEditing: false, videoExportPreset: "Passthrough" }]);
+  assert.equal(h.disk.get(result.videoInfo.uri), "chosen");
+});
+
+test("web stays unsupported without requesting access, launching a picker, or creating files", async () => {
+  const h = pickerHarness({ platform: "web" });
+  assert.equal((await h.render().pickVideo()).status, "unsupported");
+  assert.equal(h.permissionRequests, 0);
+  assert.equal(h.selections.length, 0);
+  assert.equal(h.copyCalls, 0);
+  assert.equal(h.render().isLoading, false);
+});
+
+test("iOS cancellation never requests library access or copies a file", async () => {
+  const h = pickerHarness({ permissionGranted: false, pickerResult: { canceled: true, assets: [] } });
   const result = await h.render().pickVideo();
   assert.equal(result.status, "cancel");
+  assert.equal(h.permissionRequests, 0);
+  assert.equal(h.selections.length, 1);
+  assert.equal(h.copyCalls, 0);
   assert.equal(result.videoInfo, null);
   assert.equal(h.render().isLoading, false);
 });

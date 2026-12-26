@@ -204,7 +204,7 @@ test("1.6 rebuildWithSwap / swapKeepingEdits 带终点：记进 corrections，�
   assert.equal(idAt(legacy.frames, 7, 600), 2);
   const outcome = swapKeepingEdits(run, null, { formations: run.formations, transitions: run.formationTransitions }, 1, 1, 2, undefined, { endTime: 4 });
   assert.ok(outcome);
-  assert.deepEqual(outcome.analysis.identity?.corrections, [{ time: 1, a: 1, b: 2, endTime: 4 }]);
+  assert.deepEqual(outcome.analysis.identity?.corrections, [{ time: 1, a: 1, b: 2, endTime: 4, placed: false }]);
   assert.equal(idAt(outcome.analysis.frames, 7, 600), 1);
 });
 

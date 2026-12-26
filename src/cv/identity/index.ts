@@ -13,6 +13,7 @@ import { resolveFeaturePath, runFeaturePathSteps } from "./featurePath";
 import type { FeaturePathParams, FeaturePathRun } from "./featurePath";
 import { PRECHECK_MIN_PAIRS, clothingSeparability, precheckProxies, separabilityFromAnchors } from "./precheck";
 import { eventsWithDancers, inferredMergeTimes } from "./crowding";
+import { labelsAcrossShortGaps } from "./shortGaps";
 import { prepareVideo, runFrozen, runFrozenSteps, unnamedChainIds, unifyVideo } from "./pipeline";
 import type { FrozenResult } from "./pipeline";
 import type { AssignmentOptions } from "./ilp";
@@ -116,10 +117,13 @@ export interface IdentityLabel {
   det: number;
   dancer: number;
   source: "hard" | "appearance" | "rule1" | "rule2" | "rule3";
+  /** 交叉时补出的编号只对应当前的真框，不能借到相邻时刻。 */
+  frameOnly?: true;
   /**
    * 这个号经过的并框事件时刻（秒）：经过两人 / 多人挤成一团之后靠单侧点名传播或规则 1、2 推断出来、
    * 到下一次点名前没被另一侧点名证实的号才有（把握度记 0.8，见 identityFrames.INFERRED_IDENTITY_CONFIDENCE）。
    * 没有 = 点名直接传播且没经过并框事件（把握度 1）。
+   * 短缺口用两侧编号补上的框也标为推断，时间取缺口前最后一个已有编号的时刻。
    * 或（派活单 E 的特征路径）：整段外观对这个号存疑（原子段余量落在存疑区间），或同一时段有一段被外观否决后没人接手、
    * 而它更像的正是这个号——这时值是那个原子段的开始时刻。
    */
@@ -712,10 +716,20 @@ function applyRosterVeto(result: IdentityResult, video: IdentityVideo, main: Fro
     const corroborated = negativeDetections(colourVideo, colour, K);
     for (const key of blocked.keys()) if (!corroborated.has(key)) blocked.delete(key);
   }
-  if (!blocked.size) return result;
-  const labels = result.labels.filter((label) => !blocked.has(label.pos + "/" + label.det));
-  return { ...result, labels, excludedDetections: [...blocked.values()],
-    stats: { ...result.stats, labelledDetections: labels.length, rosterVetoedLabels: result.labels.length - labels.length } };
+  let vetted = result;
+  if (blocked.size) {
+    const labels = result.labels.filter((label) => !blocked.has(label.pos + "/" + label.det));
+    vetted = { ...result, labels, excludedDetections: [...blocked.values()],
+      stats: { ...result.stats, labelledDetections: labels.length, rosterVetoedLabels: result.labels.length - labels.length } };
+  }
+  // 只对自动跟踪和颜色合并的结果补短缺口。保守、积极、纯运动和研究用特征路径保持原规则。
+  if (video.params.tracker?.crowdMinIou === undefined || !colourVideo ||
+      (colourVideo.appearanceMode && colourVideo.appearanceMode !== "colour")) return vetted;
+  const added = labelsAcrossShortGaps(video, K, vetted);
+  if (!added.length) return vetted;
+  const labels = [...vetted.labels, ...added].sort((a, b) => a.pos - b.pos || a.det - b.det);
+  return { ...vetted, labels, stats: { ...vetted.stats, labelledDetections: labels.length,
+    labelledRule1: vetted.stats.labelledRule1 + added.length, shortGapLabels: added.length } };
 }
 
 function withColourFallback(main: IdentityResult, colourVideo: IdentityVideo, colour: FrozenResult): IdentityResult {

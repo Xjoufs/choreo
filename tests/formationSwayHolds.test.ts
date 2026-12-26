@@ -6,7 +6,7 @@ import test from "node:test";
 
 import { mergeSimilarNeighbours, neighbourMergeLocks } from "../src/cv/autoFormationAnalysis";
 import { frameMotionOf } from "../src/cv/holdSegmentation";
-import { assembleFormationRunFromFrames } from "../src/cv/identityAnalysis";
+import { assembleFormationRunFromFrames, assembleFormationRunStages } from "../src/cv/identityAnalysis";
 import type { FormationDancer } from "../src/types/formation";
 import type {
   AutoFormationAnalysisRun,
@@ -87,6 +87,58 @@ function swayFrames(
   }
   return frames;
 }
+
+test("规则抽样的毫秒抖动不改变站定段或站位，回放仍用原始时间戳", () => {
+  const frames = swayFrames(8, () => [1, 2, 3, 4, 5]);
+  const jittered = frames.map((frame, i) => ({
+    ...frame, timestamp: frame.timestamp + 0.003 * Math.sin(i),
+  }));
+  const timestamps = jittered.map(f => f.timestamp);
+  const reference = run(frames);
+  const result = assembleFormationRunStages({
+    frames: jittered, sampleFps: 10, expectedPeople: 5, calibration: null,
+    platform: "ios", model: "pose-960-coreml", engine: "coreml", targetPoints: [],
+  });
+  assert.deepEqual(result.run.segments.map(s => s.representativeTime), reference.segments.map(s => s.representativeTime));
+  assert.deepEqual(result.run.segments, reference.segments);
+  assert.deepEqual(result.run.formations, reference.formations);
+  for (const stage of [result.rawRun, result.mergedRun, result.run]) {
+    assert.deepEqual(stage.frames.map(f => f.timestamp), timestamps);
+  }
+  assert.deepEqual([...result.motion.keys()], timestamps);
+  assert.deepEqual(jittered.map(f => f.timestamp), timestamps);
+});
+
+test("不等间隔、漏采和非整数帧率按原始时间判站定", () => {
+  const normal = swayFrames(4, () => [1, 2, 3, 4, 5]);
+  const jittered = normal.map((f, i) => ({ ...f, timestamp: f.timestamp + 0.003 * Math.sin(i) }));
+  for (const [sampleFps, frames] of [
+    [10, jittered.map((f, i) => i === 15 ? { ...f, timestamp: f.timestamp + 0.02 } : f)],
+    [10, jittered.filter((_, i) => i !== 15)],
+    [7.5, normal.map((f, i) => ({ ...f, timestamp: i / 7.5 }))],
+  ] as const) {
+    const result = assembleFormationRunStages({
+      frames, sampleFps, expectedPeople: 5, calibration: null,
+      platform: "ios", model: "pose-960-coreml", engine: "coreml", targetPoints: [],
+    });
+    assert.deepEqual(result.motion, frameMotionOf(frames, 5));
+  }
+});
+
+test("规则抽样的缺号卡仍指向原始视频帧", () => {
+  const source = swayFrames(4, () => [1, 2, 3, 4, 5], 0).map(f => ({ ...f, persons: [] }));
+  const frames = source.map((f, i) => ({ ...f, timestamp: f.timestamp + 0.003 * Math.sin(i) }));
+  const reference = run(source).formations[0];
+  const winner = source.findIndex(f => f.timestamp === reference.videoTime);
+  const result = run(frames);
+  assert.equal(result.formations.length, 1);
+  const card = result.formations[0];
+  assert.equal(card.videoTime, frames[winner].timestamp);
+  assert.equal(card.formationId, "auto-unidentified-" + card.videoTime);
+  assert.equal(card.dancers[0].id, -(Math.round(card.videoTime! * 1000000) * 64 + 1));
+  assert.deepEqual(result.segments[0].sourceFrameTimestamps, frames.map(f => f.timestamp));
+  assert.deepEqual(result.segments[0].positionFrameTimestamps, [card.videoTime]);
+});
 
 test("ITZY 问题 1：整组同步左右摆 ±0.3 人高、左右顺序不变 → 1 个队形，代表时刻离段首尾 ≥ 0.5 秒", () => {
   const result = run(swayFrames(8, () => [1, 2, 3, 4, 5]));

@@ -81,7 +81,7 @@ function harness({ saveResult = true, busyMessage = null, busyKind, state = dirt
   }
   const { useLeaveGuard } = load("src/hooks/useLeaveGuard.ts");
   const save = async (options) => { saves.push(options); return saveResult; };
-  const render = () => { cursor = 0; return useLeaveGuard({ save, busyMessage, busyKind }); };
+  const render = (next = state) => { state = next; cursor = 0; return useLeaveGuard({ save, busyMessage, busyKind }); };
   return { router, alerts, saves, actions, status, render };
 }
 
@@ -205,6 +205,72 @@ test("the page's own back button turns the guard off so its navigation is not bl
 // 真的离开时把它记成「不再算没存的修改」，保存失败的状态一起收掉。
 const unsavedProject = () => ({ ...dirtyState(), projectId: "p1", revision: 7, savedRevision: 6 });
 const DISCARD = [{ type: "DISCARD_UNSAVED_CHANGES", payload: { projectId: "p1", revision: 7 } }];
+
+test("a stale discard confirmation never drops newer edits, a replacement video or another project's failed save", async () => {
+  for (const update of [{ revision: 8 }, { sourceRevision: 6 }, { projectId: "p2" }]) {
+    const draft = { ...unsavedProject(), sourceRevision: 5, videoInfo: { uri: "file:///dance.mp4" } };
+    const h = harness({ saveResult: false, state: draft, saveStatus: "error" });
+    h.render();
+    h.router.tryLeave();
+    await tick();
+    const changed = { ...draft, ...update };
+    h.render(changed);
+    h.status.projectId = changed.projectId;
+    press(h, "仍然离开");
+    await settle();
+    assert.deepEqual(h.actions, [], "the obsolete decision cannot mark a different draft saved");
+    assert.equal(h.status.value, "error");
+    assert.equal(h.router.left, 0);
+    assert.equal(h.router.prevented, true);
+    h.router.tryLeave();
+    await tick();
+    assert.equal(h.alerts.length, 2, "the updated draft can still be saved or discarded separately");
+    press(h, "仍然离开");
+    await settle();
+    assert.equal(h.router.left, 1);
+    assert.deepEqual(h.actions, [{ type: "DISCARD_UNSAVED_CHANGES", payload: { projectId: changed.projectId, revision: changed.revision } }]);
+    assert.equal(h.status.value, "idle");
+  }
+});
+
+test("stale save results do not leave or ask to discard edits made during the write", async () => {
+  for (const saved of [true, false]) {
+    let finish;
+    const h = harness({ saveResult: new Promise((resolve) => { finish = resolve; }), state: unsavedProject() });
+    h.render();
+    h.router.tryLeave();
+    h.render({ ...unsavedProject(), revision: 8 });
+    finish(saved);
+    await tick();
+    assert.equal(h.router.left, 0);
+    assert.deepEqual(h.alerts, []);
+    assert.equal(h.router.prevented, true);
+  }
+});
+
+test("a demo saved as its own copy during the write still leaves normally", async () => {
+  const h = harness({ state: { ...unsavedProject(), isDemo: true } });
+  h.render();
+  h.router.tryLeave();
+  h.render({ ...unsavedProject(), projectId: "copy", isDemo: false, savedRevision: 7, savedAsCopyEvent: { projectId: "copy" } });
+  await tick();
+  assert.equal(h.router.left, 1);
+  assert.deepEqual(h.actions, []);
+});
+
+test("a busy-task confirmation cannot save or leave a different project or a replacement video", async () => {
+  for (const update of [{ projectId: "p2" }, { sourceRevision: 6 }]) {
+    const draft = { ...unsavedProject(), sourceRevision: 5 };
+    const h = harness({ state: draft, busyMessage: "还在识别" });
+    h.render();
+    h.router.tryLeave();
+    h.render({ ...draft, ...update });
+    press(h, "放弃并离开");
+    await settle();
+    assert.deepEqual(h.saves, []);
+    assert.equal(h.router.left, 0);
+  }
+});
 
 test("leaving anyway after a failed save drops the draft; staying keeps it", async () => {
   const h = harness({ saveResult: false, state: unsavedProject(), saveStatus: "error" });

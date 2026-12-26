@@ -1511,6 +1511,35 @@ function adopted(run: ReturnType<typeof rowThenMoveThenTwoOneTwo>): Choreography
   return { ...initialChoreographyState, choreography: { ...initialChoreographyState.choreography, formations: run.formations }, autoAnalysis: { ...run, applicationStatus: "applied" } };
 }
 
+test("用全员已编号的此刻替换匿名卡，原问号不算额外舞者，手工增减和撤销都保留", () => {
+  const run = rowThenMoveThenTwoOneTwo();
+  const first = run.formations[0];
+  const people = first.dancers.map(p => p.id >= 4
+    ? { x: p.x, y: p.y, id: -p.id, name: "?", unidentified: true, identityConfidence: 0 }
+    : p);
+  const extra = { id: 6, name: "新人", x: 40, y: 30 };
+  const target = { ...first, confirmed: true, needsReview: false, rawDancers: people,
+    dancers: [...people.filter(p => p.id !== 3), extra] };
+  const before = adopted({ ...run, formations: [target, run.formations[1]] });
+  const plan = planMomentSave(before.autoAnalysis!, before.choreography.formations, null, 3, 0.5);
+  assert.ok("kind" in plan && plan.kind === "replace");
+  assert.deepEqual(plan.omitted, [3]);
+  assert.deepEqual(plan.dancers.map(d => d.id).sort(), [1, 2, 4, 5, 6]);
+  assert.deepEqual(plan.dancers.find(d => d.id === 6), extra);
+  const preview = withFormationDancers(before.autoAnalysis!, first.formationId, plan.dancers);
+  const applied = choreographyReducer(before, { type: "REFIT_FORMATIONS", payload: {
+    patches: [{ formationId: first.formationId, dancers: plan.dancers }],
+  } });
+  const reopened = importProjectJSON(exportProjectJSON(applied, {} as never));
+  assert.ok(reopened);
+  for (const card of [preview.formations[0], applied.choreography.formations[0], reopened.formations[0]]) {
+    assert.deepEqual(card.dancers.map(d => d.id).sort(), [1, 2, 4, 5, 6]);
+    assert.equal(card.confirmed, undefined);
+  }
+  assert.deepEqual(reopened.formations[0].rawDancers, people);
+  assert.deepEqual(choreographyReducer(applied, { type: "UNDO_FORMATION_EDIT" }).choreography.formations, before.choreography.formations);
+});
+
 test("编辑页「从此起对调编号」以后，删掉那个队形、再「存此刻」，编号还是对调过的；撤销一起回来", () => {
   const run = rowThenMoveThenTwoOneTwo();
   const last = run.formations[1];

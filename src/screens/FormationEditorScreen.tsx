@@ -1,7 +1,7 @@
 import { Feather } from "@expo/vector-icons";
 import { takeEditorEntryEdit, takeEditorEntryNotice } from "./editorEntryNotice";
 import { router, useFocusEffect, useLocalSearchParams, usePreventRemove } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Alert, Platform, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance, type TextInputInstance } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import FormationEditor from "../components/FormationEditor";
@@ -14,7 +14,7 @@ import { useMirrorView } from "../hooks/useMirrorView";
 import { useProjectViewFlag } from "../hooks/useProjectViewFlag";
 import { useProjectFileActions } from "../hooks/useProjectFileActions";
 import { useScreenLayout } from "../hooks/useScreenLayout";
-import { phoneEditorVideoHeights } from "../utils/screenLayout";
+import { COMPACT_VIDEO_WIDTH, COMPACT_WORKSPACE_WIDTH, phoneEditorVideoHeights } from "../utils/screenLayout";
 import { addedFormationEffect, planFormationRange, planOrderSwap, timeGivenBack, withFormationAdded } from "../cv/planFormationRange";
 import { hasWatchableVideo, planAddedFormation } from "../utils/addFormation";
 import { clockLabel, formatTimeRange, roundToHundredths as round2, snapToTenth } from "../utils/formatTime";
@@ -99,6 +99,13 @@ const SIDE_PANEL_MIN = 340;
 const SIDE_PANEL_MAX = 440;
 /** 左栏里视频最多占这一栏高度的这么多（竖拍的视频也不会把队形列表挤没）。 */
 const SIDE_VIDEO_HEIGHT_SHARE = 0.42;
+const EDITOR_HEADER_HEIGHT = 56;
+// 短横屏左栏预留名字和时间、播放控制、横向队形条、卡片边线；其余高度给视频。
+const SIDE_FIXED_HEIGHT = 52 + 56 + 60 + 4;
+// 上下排时给选择行、可拖动的舞台、缩放行、队形条和工具栏留出空间。
+const STACK_EDITOR_MIN_HEIGHT = 44 + 128 + 52 + 60 + 76;
+/** 选中提示、舞台含边距、撤销栏和至少一行可滚动的重排操作。 */
+const COMPACT_EDITOR_MIN_HEIGHT = 44 + 108 + 52 + 44;
 /** 左栏队形列表每一行的高度（点）；自动滚到当前队形时按它算位置。 */
 const LIST_ROW_HEIGHT = 48;
 
@@ -196,7 +203,7 @@ export default function FormationEditorScreen() {
   // 手机上时间收成名字行里的一个小按钮，点开才换成输入框（和改名一样占同一行，不挤舞台）。这里记是哪个队形开着。
   const [timeOpenFor, setTimeOpenFor] = useState<string | null>(null);
   /**
-   * 手指正按在会自己处理这两个框的按钮上（「此刻」「确定」×，还有返回、播放、换队形、添加、删除）：网页上输入框会先失焦，
+   * 手指正按在会自己处理这两个框的按钮上（「此刻」「确定」×，还有返回、播放、换队形、添加、删除、撤销、重做）：网页上输入框会先失焦，
    * 这一下不能抢在它们前面把框里的字当成要存的时间，也不能把填错的先丢掉（按得久一点就没机会停下来说了）。
    */
   const holdTimeRef = useRef(false);
@@ -209,6 +216,8 @@ export default function FormationEditorScreen() {
   const endInput = liveDraft ? liveDraft.end : currentFormation ? clockLabel(range.end) : "";
   const shownProblem = problem && problem.formationId === currentFormation?.formationId ? problem : null;
   const timeError = !shownProblem ? "" : shownProblem.leaving ? shownProblem.why + tx("再点一次就不改了。") : shownProblem.text;
+  /** 框里写了一个和存着的不一样的数，还没落定。 */
+  const timeTyped = liveDraft !== null && (startInput.trim() !== clockLabel(range.start) || endInput.trim() !== clockLabel(range.end));
   const renaming = Boolean(currentFormation && nameDraft?.formationId === currentFormation.formationId);
   const setRangeInput = (field: "start" | "end", text: string) => {
     if (!currentFormation) return;
@@ -229,14 +238,15 @@ export default function FormationEditorScreen() {
    * 真机上点按钮不一定让输入框先失焦：光标还在时间框里的也算。
    * saved：能用，已经存下。held：用不了，第一次点先停在这一页，框开着、填的数留着、写清为什么，叫的人这一下就不往下做了；
    * 以前返回和播放照走，填的数一声不响就没了（盲审第十轮 2.8）。none：没有要落定的，或者说过了又点一次，已经照说的丢掉。
+   * keepVideo：只存时间，视频留在人停的地方（见 applyFormationRange）。
    */
-  const settleTimeFields = (): "none" | "saved" | "held" => {
+  const settleTimeFields = (keepVideo = false): "none" | "saved" | "held" => {
     if (!liveDraft && !leaveTimeTimer.current && focusedTimeField.current === null) return "none";
     if (leaveTimeTimer.current) clearTimeout(leaveTimeTimer.current);
     leaveTimeTimer.current = null;
     focusedTimeField.current = null;
     if (liveDraft && !problem?.leaving) {
-      if (applyFormationRange()) return "saved";
+      if (applyFormationRange(undefined, false, keepVideo)) return "saved";
       setProblem(current => current && { ...current, leaving: true });
       return "held";
     }
@@ -245,16 +255,21 @@ export default function FormationEditorScreen() {
     return "none";
   };
   /**
-   * 加队形、删队形前先落定时间，落定过就等一拍再做：这两件都要看各队形现在的起止和撤销历史，
+   * 加队形、删队形前先落定时间，落定过就等页面照新的时间画完再做：这两件都要看各队形现在的起止和撤销历史，
    * 同一拍里看到的还是改之前的（新队形会放错地方，「已删除 · 撤销」那条出不来）。
+   * 一画完就接着做，中间不留空（所以不用定时器）：播放器停着也每 0.1 秒报一次时刻，插在「加队形」和拨视频的中间，
+   * 就把要拨到的时刻盖成原来停的那一刻，新队形开着、画面没跟过去（盲审第十轮复查 1.1）。
    */
   const latestActions = useRef({ add: () => {}, remove: () => {}, play: () => {} });
-  const againTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => { if (againTimer.current) clearTimeout(againTimer.current); }, []);
+  const nextAction = useRef<"add" | "remove" | "play" | null>(null);
+  useLayoutEffect(() => {
+    const action = nextAction.current;
+    nextAction.current = null;
+    if (action) latestActions.current[action]();
+  });
   const settledFirst = (action: "add" | "remove" | "play"): boolean => {
-    if (againTimer.current) return true;
-    const settled = settleTimeFields();
-    if (settled === "saved") againTimer.current = setTimeout(() => { againTimer.current = null; latestActions.current[action](); }, 0);
+    const settled = settleTimeFields(true);
+    if (settled === "saved") nextAction.current = action;
     return settled !== "none";
   };
   /**
@@ -347,7 +362,7 @@ export default function FormationEditorScreen() {
   useEffect(() => {
     stripRef.current?.scrollTo?.({ x: Math.max(0, currentIndex * 116 - 116), animated: true });
     listRef.current?.scrollTo?.({ y: Math.max(0, (currentIndex - 1) * LIST_ROW_HEIGHT), animated: true });
-  }, [currentIndex, layout.sideBySide]);
+  }, [currentIndex, layout.sideBySide, layout.compactSplit]);
 
   const returnToVideoRelink = () => {
     if (settleTimeFields() === "held") return;
@@ -478,7 +493,10 @@ export default function FormationEditorScreen() {
     // 想排到它前面，它却整段占着：改早它的结束没有用，得先把它挪开（盲审第十轮 2.2：照提示做反而走不通）。
     if (walked && start <= walked.start + 1e-6) return { field: "start", text: tx("“{0}”站在这里（{1}）。想排到它前面，先把它挪到一段空着的时间。",
       formationShortName(walked.name, walked.index), `${clockLabel(walked.start)}–${clockLabel(walked.end)}`) };
-    if (walked) return { field: "start", text: tx("“{0}”的结束填的是 {1}（最后 {2} 秒留给走位）。想更早开始，先把它的结束改早。", formationShortName(walked.name, walked.index), clockLabel(walked.endBeforeWalk!), String(Math.round((walked.endBeforeWalk! - walked.end) * 10) / 10)) };
+    if (walked) {
+      const why = tx("“{0}”的结束填的是 {1}（最后 {2} 秒留给走位）。", formationShortName(walked.name, walked.index), clockLabel(walked.endBeforeWalk!), String(Math.round((walked.endBeforeWalk! - walked.end) * 10) / 10));
+      return { field: "start", why, text: why + tx("想更早开始，先把它的结束改早。") };
+    }
     // 手工队形可以排到别的队形前面或后面，「最早只能」「最晚只能」都不对：说撞上了哪一个，换一段空着的就行。
     if (timeline[currentIndex]?.byHand && (found.kind === "before-previous" || (found.kind === "after-next" && start >= found.limit - 1e-6))) {
       const hit = timeline.find(item => item.formationId !== currentFormation.formationId && (found.kind === "after-next" ? item.start === found.limit
@@ -544,8 +562,9 @@ export default function FormationEditorScreen() {
   /**
    * 把这个队形改成框里写的起止。take：「此刻」只改一头，另一头用框里写的（看不懂就用存着的）。
    * leaving：人已经离开输入框。这时改不成不把看不懂的字留在框里：恢复成真正的时间，说一句为什么没改。
+   * keepVideo：后面接着就加队形、删队形、播放，这里只存时间，不拨视频：人停好的那一刻就是「加在哪」（盲审第十轮复查 1.1）。
    */
-  const applyFormationRange = (take?: { field: "start" | "end"; time: number }, leaving = false): boolean => {
+  const applyFormationRange = (take?: { field: "start" | "end"; time: number }, leaving = false, keepVideo = false): boolean => {
     if (!currentFormation) return false;
     // 点「此刻」不算离开这一行：网页上手指一按，输入框先失焦，「离开」的那一下已经在等着了。不取消它，
     // 轻点一下（不到 120 毫秒）之后它照样把这一行收起，等于「此刻」又把自己关掉了。
@@ -604,8 +623,10 @@ export default function FormationEditorScreen() {
     dispatch({ type: "SET_FORMATION_RANGE", payload: change });
     // 视频停到刚改的那一头：一眼看出这一刻是不是真的刚站好 / 刚要走。
     editorDispatch({ type: "SET_PLAYING", payload: false });
-    if (plan) rememberVideo(startMoved ? start : effect.own.end);
-    editorDispatch({ type: "SET_CURRENT_TIME", payload: startMoved ? start : effect.own.end });
+    if (!keepVideo) {
+      if (plan) rememberVideo(startMoved ? start : effect.own.end);
+      editorDispatch({ type: "SET_CURRENT_TIME", payload: startMoved ? start : effect.own.end });
+    }
     const span = `${clockLabel(effect.own.start)}–${clockLabel(effect.own.end)}`;
     // 手工队形可以挪到别的队形前面或后面：标题上的序号跟着变，说一声现在是第几个。
     const place = 1 + others.filter(item => item.start < start).length;
@@ -627,6 +648,8 @@ export default function FormationEditorScreen() {
   };
   const onTimeFieldFocus = (field: "start" | "end") => {
     focusedTimeField.current = field;
+    // 光标进了框，手指就不在那些按钮上了。按完就从页面上消失的按钮（「确定」「原来的」），松手那一下手机上可能不送到。
+    holdTimeRef.current = false;
     if (leaveTimeTimer.current) { clearTimeout(leaveTimeTimer.current); leaveTimeTimer.current = null; }
   };
   const onTimeFieldBlur = () => {
@@ -779,6 +802,26 @@ export default function FormationEditorScreen() {
     openFormationRoute(landing.formationId);
   };
 
+  /**
+   * 撤销、重做的按钮和键盘。框里写了数还没落定时，这一下撤的就是那个数：框收起来，别的都不动，再按一下才撤上一步。
+   * 以前点得快，先撤掉的是刚拖好的位置，接着这个数又存成新的一步、把「重做」清空，拖的位置找不回来；按得久一点，撤的是刚存下的时间
+   *（盲审第十轮复查 1.2：同一个动作两种结果）。
+   * named：按的那个「撤销」写明了撤的是什么（提示条上的、换摆法条上「原来的」），撤的就是它，框里写着的数留着不动。
+   */
+  const stepHistory = (direction: "undo" | "redo", named = false) => {
+    if (!(named && timeTyped)) {
+      focusedTimeField.current = null;
+      startTimeRef.current?.blur?.();
+      endTimeRef.current?.blur?.();
+      setTimeDraft(null);
+      setTimeOpenFor(null);
+    }
+    // 离开时间框的那一下还在等着存：不停掉它，撤完以后这个数又存成新的一步。
+    if (leaveTimeTimer.current) { clearTimeout(leaveTimeTimer.current); leaveTimeTimer.current = null; }
+    if (timeTyped && !named) { setProblem(null); return; }
+    restoreHistory(direction);
+  };
+
   if (!currentFormation) return <SafeAreaView style={styles.root}>
     <View style={styles.invalidState}><Text style={styles.title}>{tx("队形不存在")}</Text>
       <PressableScale accessibilityRole="button" accessibilityLabel={tx("返回")} onPress={goBack} style={styles.button}><Text style={styles.text}>{tx("返回")}</Text></PressableScale>
@@ -787,15 +830,15 @@ export default function FormationEditorScreen() {
 
   const holdTimePress = { onPressIn: () => { holdTimeRef.current = true; }, onPressOut: () => { holdTimeRef.current = false; } };
   // 横屏大屏：左卡片（这个队形 + 视频 + 全部队形）| 舞台画布 | 工具竖栏。其余（手机、竖着的 iPad）上下排，和以前一样。
-  const side = layout.sideBySide;
+  const { sideBySide: side, compactSplit } = layout;
   // 键盘开着时点队形条和队形列表，第一下就算点到（handled）：不然那一下只收键盘，填错的时间先被当成「点了别处」丢掉。
-  const formationStrip = side ? null : <ScrollView ref={stripRef} horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} style={styles.strip} contentContainerStyle={styles.stripContent}>
+  const formationStrip = side && !compactSplit ? null : <ScrollView ref={stripRef} horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} style={styles.strip} contentContainerStyle={styles.stripContent}>
     {formations.map((formation, index) => <PressableScale key={formation.formationId} accessibilityRole="button" accessibilityLabel={tx("切换到队形 {0}：{1}", index + 1, displayFormationName(formation.name, index + 1))} accessibilityState={{ selected: formation.formationId === formationId }}
       {...holdTimePress} onPress={() => navigateToFormation(formation)} style={[styles.pill, formation.formationId === formationId && styles.pillSelected]}>
       <Text numberOfLines={1} style={[styles.pillText, formation.formationId === formationId && styles.pillTextSelected]}>{numberedFormationName(formation.name, index + 1) || tx("队形 {0}", index + 1)}</Text>
     </PressableScale>)}
   </ScrollView>;
-  const formationList = side ? <View testID="formation-side-list" style={styles.list}>
+  const formationList = compactSplit ? formationStrip : side ? <View testID="formation-side-list" style={styles.list}>
     <Text style={styles.listTitle}>{tx("全部队形 ·")} {formations.length}</Text>
     <ScrollView ref={listRef} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} style={styles.listScroll} contentContainerStyle={styles.listContent}>
       {formations.map((formation, index) => {
@@ -823,7 +866,7 @@ export default function FormationEditorScreen() {
   // 走过的弯路：浮在名字和时间那一条的下沿，盖住「N 人已选」和它的按钮、有视频时盖住参考视频里后排的人（盲审第四轮 1.14 / 2.15 / 3.11）；
   // 落到舞台上沿，小手机上舞台只有 160 点高，后排圆点的上半边被盖住（盲审第五轮 1.6 和它的复查）。
   // 左右并排时它们在左栏里，本来就不影响舞台，照旧排在名字和时间下面。
-  const floatNotices = !layout.sideBySide;
+  const floatNotices = !side || compactSplit;
   type NoticePlace = "side" | "row" | "header";
   const noticeAlive = Boolean(notice && !noticeStale);
   const noticeInHeader = floatNotices && stageRowBusy && noticeAlive;
@@ -833,16 +876,19 @@ export default function FormationEditorScreen() {
     {notice.info ? <Feather name="info" size={14} color={STUDIO_COLORS.muted} /> : <Feather name="check-circle" size={14} color={STUDIO_COLORS.success} />}
     {/* 最长的那几句（翻转后两人叠在一起、加在别的队形后面又挪了它的结束）在小手机上和 iPad 左栏里要三行：舞台上方那一行里上下留白收窄，三行也只比那一行高一点，不挡舞台里的字。 */}
     <Text accessibilityLiveRegion="polite" numberOfLines={3} style={[styles.noticeText, place === "row" && styles.noticeTextOnRow, place === "header" && styles.noticeTextInHeader]}>{notice.text}</Text>
-    {noticeUndoable && <PressableScale accessibilityRole="button" accessibilityLabel={tx("撤销这次修改")} onPress={() => restoreHistory("undo")} style={styles.noticeUndo}><Text style={styles.applyText}>{tx("撤销")}</Text></PressableScale>}
+    {noticeUndoable && <PressableScale accessibilityRole="button" accessibilityLabel={tx("撤销这次修改")} {...holdTimePress} onPress={() => stepHistory("undo", true)} style={styles.noticeUndo}><Text style={styles.applyText}>{tx("撤销")}</Text></PressableScale>}
   </FadeInView> : null;
-  const sideWidth = Math.round(Math.min(SIDE_PANEL_MAX, Math.max(SIDE_PANEL_MIN, layout.width * SIDE_PANEL_SHARE)));
+  const sideWidth = compactSplit ? Math.max(COMPACT_VIDEO_WIDTH, Math.min(SIDE_PANEL_MIN, layout.width - COMPACT_WORKSPACE_WIDTH))
+    : Math.round(Math.min(SIDE_PANEL_MAX, Math.max(SIDE_PANEL_MIN, layout.width * SIDE_PANEL_SHARE)));
   // 手机（上下排的窄窗口）：视频按窗口高度给两档，点「放大」时把队形名和时间两行收起来、高度让给视频，舞台大小不变。
-  const phone = !side && !layout.regular;
+  const regularVideo = Math.round(Math.min(layout.width / videoAspect, layout.height * REGULAR_VIDEO_HEIGHT_SHARE));
+  const regularTop = EDITOR_HEADER_HEIGHT + 98 + (showVideo ? 62 + regularVideo : 0);
+  const phone = !side && (!layout.regular || layout.height < regularTop + STACK_EDITOR_MIN_HEIGHT);
   const phoneVideo = phoneEditorVideoHeights(layout.width, layout.height, videoAspect);
   const canEnlargeVideo = phone && showVideo && phoneVideo.large - phoneVideo.standard >= 24;
   const videoEnlarged = canEnlargeVideo && videoLarge;
   // 手机：名字、时间、添加、删除排成一行；时间平时只是个小按钮。平板和并排时地方够，时间照旧单独一行。
-  const compactMeta = phone;
+  const compactMeta = phone || compactSplit;
   const timeOpen = compactMeta && timeOpenFor === currentFormation.formationId;
   const timeField = (field: "start" | "end") => {
     const first = field === "start";
@@ -866,9 +912,9 @@ export default function FormationEditorScreen() {
     <PressableScale accessibilityRole="button" accessibilityLabel={tx("确定队形时间")} {...holdTimePress} onPress={submitFormationRange} style={styles.applyButton}><Text style={styles.applyText}>{tx("确定")}</Text></PressableScale>
   </>;
   // 左栏里视频铺满卡片宽度（竖拍的视频按高度封顶）；竖着的 iPad 视频放大一些。
-  const videoFillHeight = side
+  const videoFillHeight = compactSplit ? Math.round(Math.min(sideWidth / videoAspect, Math.max(48, sidePane.height - SIDE_FIXED_HEIGHT))) : side
     ? (sidePane.width > 0 ? Math.round(Math.min(sidePane.width / videoAspect, sidePane.height * SIDE_VIDEO_HEIGHT_SHARE)) : undefined)
-    : layout.regular ? Math.round(Math.min(layout.width / videoAspect, layout.height * REGULAR_VIDEO_HEIGHT_SHARE))
+    : !phone ? regularVideo
     : videoEnlarged ? phoneVideo.large : phoneVideo.standard;
   // 暂停时把画面放大到舞者所在的那一块：用采用后的识别结果里每一帧的人框；手工项目没有，就不显示这个开关。
   const focusFrames = choreo.autoAnalysis?.frames;
@@ -886,11 +932,12 @@ export default function FormationEditorScreen() {
   // 页面参数还没跟上自己发起的换队形时照样画着（舞台已经是新队形），不拆掉重来。
   const editorInStep = choreo.selectedFormationId === currentFormation.formationId ||
     (pendingSwitch.current !== null && pendingSwitch.current === choreo.selectedFormationId);
-  const editorPane = editorInStep && <FormationEditor workspace showToolbar={false} showFooter={false} formationStrip={formationStrip} transitionScope={choreo.projectId ?? "unsaved"} projectId={choreo.projectId ?? "unsaved"} onNotice={(text, undoable, mark) => showNotice(text, undoable === "same-step" ? historyDepth : undoable === true ? historyDepth + 1 : undefined, undoable === false || mark === "info")}
+  const editorPane = editorInStep && <FormationEditor workspace showToolbar={false} showFooter={false} formationStrip={side ? null : formationStrip} transitionScope={choreo.projectId ?? "unsaved"} projectId={choreo.projectId ?? "unsaved"} onNotice={(text, undoable, mark) => showNotice(text, undoable === "same-step" ? historyDepth : undoable === true ? historyDepth + 1 : undefined, undoable === false || mark === "info")}
       onStageRowBusy={setStageRowBusy}
       // 「跟视频看」「一览」里开着镜像：这里的舞台和参考视频也是翻过来的左右，看到往哪边就往哪边拖（盲审第九轮 3.6）。
       mirrored={mirrored}
-      stageNotices={floatNotices && noticeAlive ? <View testID="formation-floating-notices" pointerEvents="box-none">{noticeNode("row")}</View> : undefined} onVideoPress={hasVideo ? handleVideoDisclosure : undefined} undoEnabled={undoEnabled} redoEnabled={redoEnabled} onUndo={() => restoreHistory("undo")} onRedo={() => restoreHistory("redo")}
+      stageNotices={floatNotices && noticeAlive ? <View testID="formation-floating-notices" pointerEvents="box-none">{noticeNode("row")}</View> : undefined} onVideoPress={hasVideo ? handleVideoDisclosure : undefined} undoEnabled={undoEnabled || timeTyped} redoEnabled={redoEnabled}
+      onUndo={() => stepHistory("undo")} onRedo={() => stepHistory("redo")} onUndoArrangement={() => stepHistory("undo", true)} historyPress={holdTimePress}
       onPreviousFormation={currentIndex > 0 ? () => navigateToFormation(formations[currentIndex - 1]) : undefined}
       onNextFormation={currentIndex < formations.length - 1 ? () => navigateToFormation(formations[currentIndex + 1]) : undefined} />;
 
@@ -914,8 +961,10 @@ export default function FormationEditorScreen() {
       {hasVideo && <PressableScale accessibilityRole="button" accessibilityLabel={videoExpanded ? tx("收起视频参考") : tx("展开视频参考")} accessibilityState={{ expanded: videoExpanded }} pressedScale={0.92} style={styles.button} onPress={handleVideoDisclosure}><Feather name={videoExpanded ? "video-off" : "video"} size={21} color={videoExpanded ? STUDIO_COLORS.accent : "white"} /></PressableScale>}
     </View>
     {/* 所有排法用同一套节点，只换方向和样式：旋转、分屏、折叠屏开合时视频播放器和编辑区不重建（播放位置、缩放、选中都还在）。 */}
-    <View testID={side ? "formation-editor-split" : undefined} style={side ? styles.split : styles.stack}>
-      <View testID={side ? "formation-side-panel" : undefined} style={side ? [styles.sidePanel, { width: sideWidth }] : styles.stackTop}
+    <ScrollView testID="formation-editor-content" scrollEnabled={!side || compactSplit} bounces={false} keyboardShouldPersistTaps="handled"
+      contentContainerStyle={side ? styles.splitContent : styles.stackContent}>
+    <View testID={side ? "formation-editor-split" : undefined} style={compactSplit ? styles.compactSplit : side ? styles.split : styles.stack}>
+      <View testID={side ? "formation-side-panel" : undefined} style={side ? [styles.sidePanel, compactSplit && styles.compactPanel, { width: sideWidth }] : styles.stackTop}
         onLayout={event => {
           const { width, height } = event.nativeEvent.layout;
           setSidePane(current => current.width === width && current.height === height ? current : { width, height });
@@ -964,12 +1013,13 @@ export default function FormationEditorScreen() {
       </View>
       <View style={side ? styles.splitEditor : styles.stackEditor}>{editorPane}</View>
     </View>
+    </ScrollView>
   </SafeAreaView>;
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: STUDIO_COLORS.background },
-  header: { height: 56, flexDirection: "row", alignItems: "center", borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: STUDIO_COLORS.hairline, paddingHorizontal: 6, zIndex: 1 },
+  header: { height: EDITOR_HEADER_HEIGHT, flexDirection: "row", alignItems: "center", borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: STUDIO_COLORS.hairline, paddingHorizontal: 6, zIndex: 1 },
   // 盖在标题上的提示：只占返回和右边按钮中间这一块，底色和页面一样，标题不从提示条四周露出一截。
   headerNotices: { position: "absolute", left: 0, right: 0, top: 0, minHeight: 56, justifyContent: "center", backgroundColor: STUDIO_COLORS.background },
   button: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
@@ -1019,12 +1069,16 @@ const styles = StyleSheet.create({
   video: { flexShrink: 0, marginTop: 6 },
   videoSizeToggle: { height: STUDIO_TOUCH.min, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 10, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.10)" },
   videoSizeToggleText: { color: "#ffffff", fontSize: 12, fontWeight: "700" },
-  stack: { flex: 1, minHeight: 0 },
+  stackContent: { flexGrow: 1 },
+  splitContent: { flex: 1 },
+  stack: { flexGrow: 1 },
   // zIndex：浮着的提示会伸到下面的舞台上沿，这一块要画在舞台那一块的上面。
   stackTop: { flexShrink: 0, zIndex: 2 },
-  stackEditor: { flex: 1, minHeight: 0 },
+  stackEditor: { flex: 1, minHeight: STACK_EDITOR_MIN_HEIGHT },
   // 横屏大屏：左卡片和右边的舞台画布从同一条线开始、到同一条线结束。
   split: { flex: 1, minHeight: 0, flexDirection: "row", gap: 12, paddingTop: 12, paddingLeft: 12 },
+  compactSplit: { flex: 1, minHeight: COMPACT_EDITOR_MIN_HEIGHT, flexDirection: "row" },
+  compactPanel: { marginBottom: 0, borderRadius: 0 },
   sidePanel: { flexShrink: 0, minHeight: 0, marginBottom: 12, borderRadius: 18, overflow: "hidden", backgroundColor: STUDIO_COLORS.surface, borderWidth: 1, borderColor: STUDIO_COLORS.hairline },
   splitEditor: { flex: 1, minWidth: 0 },
   formationRowSide: { paddingTop: 8, paddingLeft: 14 },

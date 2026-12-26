@@ -585,7 +585,7 @@ test("three namings drive the offline identity stage into a preview that can be 
   assert.equal(h.render(hook).swapDancersFrom(10, 1, 2), true);
   await until(() => !h.render(hook).repairing, "the swap to be worked out");
   const corrected = h.state.analysisPreview;
-  assert.deepEqual(corrected.identity.corrections, [{ time: 10, a: 1, b: 2 }]);
+  assert.deepEqual(corrected.identity.corrections, [{ time: 10, a: 1, b: 2, placed: false }]);
   const at = (run, time) => Object.fromEntries(run.frames.find((frame) => frame.timestamp === time)
     .persons.map((person) => [person.targetDancerId, person.footPoint.x]));
   assert.deepEqual(at(corrected, 9), { 1: 300, 2: 700, 3: 1100, 4: 1500 });
@@ -1865,7 +1865,7 @@ test("when everything is confirmed the title says so and the main button leads t
   const step = h.load("src/components/workflow/ReviewStep.tsx").default;
   const opened = [];
   const props = { pendingApplication: false, onApplyAnalysis() {}, onOpenFormation() {}, onCreateFormation() {}, onRelinkVideo() {}, onRejectFormation() {},
-    onOpenSync: (tab, options) => { options.beforeOpen(); opened.push([tab, h.editor.currentTime]); },
+    onOpenSync: (tab, options) => { options.beforeOpen(); opened.push([tab, h.editor.currentTime, options.play]); },
     onConfirmFormationReview: (id) => h.dispatch({ type: "CONFIRM_FORMATION_REVIEW", target: { source: "saved" }, payload: id }),
     onConfirmTransitionReview() {} };
   const render = () => { h.render(step, props); return h.render(step, props); };
@@ -1891,8 +1891,12 @@ test("when everything is confirmed the title says so and the main button leads t
   watch().props.onPress();
   assert.deepEqual(opened, [], "a double tap does not carry the user away before the result is seen");
   t.mock.timers.tick(500);
+  h.editor.currentTime = 23;
   watch().props.onPress();
-  assert.deepEqual(opened, [["sync", 0]], "opens the score on the play-along tab with the video at the start");
+  assert.deepEqual(opened, [["sync", 0, true]], "explicitly requests playback at the start");
+  h.editor.currentTime = 12;
+  find(render(), (n) => n.props?.accessibilityLabel === "跟视频看" && n.props.accessibilityRole === "button").props.onPress();
+  assert.deepEqual(opened.at(-1), ["sync", 12, undefined], "the ordinary shortcut stays at the current time and does not request play");
 });
 
 // 本来就没有待确认的作品：不说「待确认的都看完了」（没有待确认过什么），但出口一样在。
@@ -2220,6 +2224,11 @@ test("turning the iPad or opening / closing an iPhone Duo keeps the same review 
   const closedDuo = look();
   assert.deepEqual(closedDuo.places, phone.places, "a short screen (closed Duo) keeps the same nodes");
   assert.equal(closedDuo.scrolls, true, "and lets the page scroll");
+  layoutTo(650, 240);
+  const shortWide = look();
+  assert.ok(find(render(), (n) => n.props?.testID === "review-side-by-side"), "短横屏不把站位图推到视频下方");
+  assert.equal(shortWide.scrolls, true);
+  assert.equal(shortWide.places[0], phone.places[0], "横过来仍用原播放器");
   layoutTo(951, 600);
   const openDuo = look();
   assert.ok(find(render(), (n) => n.props?.testID === "review-side-by-side"), "open Duo held sideways: two columns");
@@ -2466,6 +2475,100 @@ function appliedReview() {
   };
   return { h, run, selected, saveThisMoment, pressAlert };
 }
+
+test("检查页旧替换确认不能覆盖确认期间新摆的站位", () => {
+  const { h, saveThisMoment, pressAlert, selected } = appliedReview();
+  const first = h.state.choreography.formations[0];
+  saveThisMoment(3);
+  const before = h.alerts.length;
+  h.dispatch({ type: "UPDATE_FORMATION_DANCERS", payload: { formationId: first.formationId,
+    dancers: first.dancers.map(d => ({ ...d, x: 22 })) } });
+  h.render(h.load("src/screens/GuidedProjectEditor.tsx").default);
+  const changed = h.state;
+  pressAlert("替换");
+  assert.equal(h.state.choreography.formations[0].dancers[0].x, 22);
+  assert.equal(h.state.revision, changed.revision);
+  assert.equal(h.alerts.length, before);
+  assert.deepEqual(selected, []);
+});
+
+test("检查页旧删除确认不能删掉最后一张或覆盖后来同编号的新预览", () => {
+  for (const inPreview of [true, false]) {
+    const { h, pressAlert, run } = appliedReview();
+    const screen = h.load("src/screens/GuidedProjectEditor.tsx").default;
+    const install = label => h.dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS",
+      payload: { ...run, applicationStatus: "preview", formations: run.formations.map(f => ({ ...f, name: label })) } });
+    if (inPreview) install("旧结果");
+    find(h.render(screen), node => node.type === "ReviewStep").props.onRejectFormation(run.formations[0].formationId);
+    if (inPreview) install("重新识别");
+    else h.dispatch({ type: "DELETE_FORMATION", payload: run.formations[1].formationId });
+    h.render(screen);
+    const before = h.alerts.length;
+    pressAlert("删掉这个队形");
+    const cards = inPreview ? h.state.analysisPreview.formations : h.state.choreography.formations;
+    assert.equal(cards.length, inPreview ? 2 : 1);
+    if (inPreview) assert.equal(cards[0].name, "重新识别");
+    assert.equal(h.alerts.length, before);
+  }
+});
+
+test("检查页旧预览的撤销不能把用户从当前作品带回预览", () => {
+  for (const remove of [true, false]) {
+    const { h, run, saveThisMoment, pressAlert } = appliedReview();
+    h.dispatch({ type: "SET_AUTO_FORMATION_ANALYSIS", payload: { ...run, applicationStatus: "preview" } });
+    const screen = h.load("src/screens/GuidedProjectEditor.tsx").default;
+    if (remove) {
+      find(h.render(screen), node => node.type === "ReviewStep").props.onRejectFormation(run.formations[0].formationId);
+      pressAlert("删掉这个队形");
+    } else {
+      saveThisMoment(3);
+      pressAlert("替换");
+    }
+    const editedPreview = h.state.analysisPreview;
+    h.dispatch({ type: "SET_REVIEW_SOURCE", payload: "current" });
+    h.render(screen);
+    pressAlert("撤销");
+    assert.equal(h.state.reviewSource, "current");
+    assert.equal(h.state.analysisPreview, editedPreview);
+  }
+});
+
+test("save-this-moment asks before using a sampled frame too close to a manual card", () => {
+  const { h, run, selected, saveThisMoment, pressAlert } = appliedReview();
+  const manual = { ...run.formations[0], formationId: "manual", videoTime: 7.65 };
+  h.dispatch({ type: "INSERT_FORMATION", payload: manual });
+  assert.equal(h.state.choreography.formations.length, 3);
+  // 播放头离手动卡 0.55 秒，实际保存的采样帧离它只有 0.35 秒。
+  saveThisMoment(8.2);
+  assert.deepEqual(selected, []);
+  pressAlert("替换");
+  assert.deepEqual(selected, ["manual"]);
+  assert.equal(h.state.choreography.formations.length, 3);
+  assert.equal(h.state.choreography.formations[1].videoTime, 7.65);
+});
+
+test("检查页旧撤销不能因历史长度相同而撤销另一笔修改", () => {
+  for (const remove of [false, true]) {
+    const { h, pressAlert, saveThisMoment, run } = appliedReview();
+    const screen = h.load("src/screens/GuidedProjectEditor.tsx").default;
+    const formationId = run.formations[0].formationId;
+    if (remove) {
+      find(h.render(screen), node => node.type === "ReviewStep").props.onRejectFormation(formationId);
+      pressAlert("删掉这个队形");
+    } else {
+      saveThisMoment(3);
+      pressAlert("替换");
+    }
+    const staleUndo = h.alerts.at(-1)[2].find(b => b.text === "撤销");
+    const depth = h.state.formationEditHistoryPast.length;
+    h.dispatch({ type: "UNDO_FORMATION_EDIT" });
+    h.dispatch({ type: "RENAME_FORMATION", payload: { formationId, name: "保留这个名字" } });
+    assert.equal(h.state.formationEditHistoryPast.length, depth);
+    h.render(screen);
+    staleUndo.onPress();
+    assert.equal(h.state.choreography.formations[0].name, "保留这个名字");
+  }
+});
 
 test("save-this-moment on a moment that already has a formation asks to replace it, instead of doing nothing", () => {
   const { h, run, selected, saveThisMoment, pressAlert } = appliedReview();

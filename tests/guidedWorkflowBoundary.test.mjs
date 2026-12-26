@@ -549,10 +549,10 @@ test("dedicated workspace keeps the stage primary and navigates a continuous for
   assert.match(source, /const videoPanel = <VideoPanel variant="compact" fillHeight=\{[^}]*\} onRelinkVideo=\{returnToVideoRelink\}/);
   // 2026-11-22：横屏大屏时视频在左侧卡片里（sideVideo），其余排法仍是上面的视频条；同一个节点，只换样式。
   assert.match(source, /showVideo \? <View style=\{side \? styles\.sideVideo : styles\.video\}>\{videoPanel\}<\/View> : null/);
-  assert.match(source, /<FormationEditor workspace showToolbar=\{false\} showFooter=\{false\} formationStrip=\{formationStrip\}/);
-  // 横屏大屏时队形列表在左侧卡片里竖着排（formation-side-list），舞台下面不再重复一条；其余排法还是舞台下的横向队形条。
-  assert.match(source, /const formationStrip = side \? null : <ScrollView[^>]*horizontal/);
-  assert.match(source, /const formationList = side \? <View testID="formation-side-list"/);
+  assert.match(source, /<FormationEditor workspace showToolbar=\{false\} showFooter=\{false\} formationStrip=\{side \? null : formationStrip\}/);
+  // 横屏大屏时左栏是竖向列表，短横屏则是横向的队形条。两种并排方式都不在舞台下重复放一条。
+  assert.match(source, /const formationStrip = side && !compactSplit \? null : <ScrollView[^>]*horizontal/);
+  assert.match(source, /const formationList = compactSplit \? formationStrip : side \? <View testID="formation-side-list"/);
   assert.match(source, /formations\.map/);
   // 2026-12-24：换队形原地换（只改页面参数），不再 replace 换一页：整页连视频一起重建，每切一次闪两帧。
   assert.match(source, /router\.setParams\(\{ formationId: targetId \}\)/);
@@ -613,7 +613,7 @@ test("formation stage scales to the viewport within its margins", () => {
   const source = read("src/components/FormationEditor.tsx");
 
   assert.match(source, /import \{ getFormationStageSize[^}]*\} from "\.\/formationStageSizing";/);
-  assert.match(source, /const \{ width: windowWidth, height: windowHeight \} = useWindowDimensions\(\)/);
+  assert.match(source, /const \{ width: windowWidth, height: windowHeight, fontScale = 1 \} = useWindowDimensions\(\)/);
   assert.match(source, /const stageSize = getFormationStageSize\(windowWidth, windowHeight\);/);
   assert.match(source, /style=\{\[\s*styles\.stageWrapper,\s*\{ width: stageSize, height: stageSize \}\s*\]\}/);
   assert.doesNotMatch(source, /maxWidth:\s*400/);
@@ -720,8 +720,9 @@ test("formation screen gates both history availability and dispatch by route own
   // 撤销 / 重做后停在哪由 formationHistoryStep 定：撤销回到做那一步时所在的队形，重做不看快照里记的选中（2026-12-23 盲审 3.3）。
   assert.match(screen, /formationHistoryStep\(direction, formations, snapshot, formationId\)/);
   assert.match(read("src/state/formationEditHistory.ts"), /direction === "undo"\s+\? find\(after, snapshot\.selectedFormationId\)\s+: restored\.length === 1/);
-  assert.match(screen, /onUndo=\{\(\) => restoreHistory\("undo"\)\}/);
-  assert.match(editor, /disabled=\{!enabled\} onPress=\{\(\) => \{ if \(enabled\)/);
+  assert.match(screen, /onUndo=\{\(\) => stepHistory\("undo"\)\} onRedo=\{\(\) => stepHistory\("redo"\)\}/);
+  assert.match(screen, /if \(timeTyped && !named\) \{ setProblem\(null\); return; \}\s+restoreHistory\(direction\);/);
+  assert.match(editor, /disabled=\{!enabled\} \{\.\.\.historyPress\} onPress=\{\(\) => \{ if \(enabled\)/);
 });
 
 test("collapsing or leaving the formation route stops shared playback first", () => {

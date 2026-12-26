@@ -24,9 +24,12 @@ export interface VideoFrameImage {
 }
 
 export interface VideoDetectionNativeModule {
-  detectVideo?(request: { uri: string; engine: NativePoseEngine; debug?: boolean }): Promise<unknown>;
+  detectVideo?(request: { uri: string; engine: NativePoseEngine; cpuOnly?: boolean; debug?: boolean }): Promise<unknown>;
+  comparePoseBackends?(uri: string): Promise<unknown>;
   extractVideoFrame?(request: { uri: string; time: number; maxDimension?: number }): Promise<unknown>;
   getDetectionProgress?(): unknown;
+  /** Optional iOS Live Activity. Only stage and the measured percentage of the video scan. */
+  reportRecognition?(phase: string, percentage: number): void;
   cancelDetection?(): void;
 }
 
@@ -48,6 +51,23 @@ export function isMockVideoDetectionEnabled(): boolean {
 
 export function supportsVideoDetection(module: VideoDetectionNativeModule | null): boolean {
   return typeof module?.detectVideo === "function" && typeof module?.extractVideoFrame === "function";
+}
+
+/** 只在多帧确认设备默认路径异常时使用同模型的 CPU 结果。探测不可用时保留默认路径。 */
+export async function preferCpuForScan(module: VideoDetectionNativeModule, uri: string): Promise<boolean> {
+  try {
+    const pairs = await module.comparePoseBackends?.(uri);
+    if (!Array.isArray(pairs) || pairs.length > 5) return false;
+    let votes = 0;
+    for (const pair of pairs) {
+      if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(n => Number.isInteger(n) && n >= 0)) return false;
+      if (pair[0] > 1) return false;
+      if (pair[1] >= 3) votes++;
+    }
+    return votes >= 3;
+  } catch {
+    return false;
+  }
 }
 
 export function readDetectionProgress(module: VideoDetectionNativeModule | null): number | null {

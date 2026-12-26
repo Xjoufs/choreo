@@ -25,6 +25,52 @@ enum VideoDetectionExporter {
     return joints.map { $0.rawValue.rawValue }
   }()
 
+  /// 只比较同一解码帧。正常引擎一旦检出多人就停止，不为正常片段完整跑两遍模型。
+  static func compareBackends(asset: AVAsset) throws -> [[Int]] {
+    let duration = CMTimeGetSeconds(asset.duration)
+    guard duration.isFinite, duration >= 2 else { return [] }
+    let token = DetectionProgress.shared.begin(expected: 0)
+    defer { DetectionProgress.shared.end(token: token) }
+    let primary = try CoreMLPoseDetector()
+    var cpu: CoreMLPoseDetector?
+    var samples: [[Int]] = []
+    var lastTime = -1.0
+    for fraction in [0.5, 0.25, 0.75, 0.125, 0.875] {
+      if DetectionProgress.shared.shouldStop(token: token) { return [] }
+      let counts: [Int]? = try autoreleasepool {
+        let reader = try DetectionFrameReader(asset: asset, startSeconds: fraction * duration)
+        defer { reader.cancel() }
+        guard let sample = try reader.nextSample(), sample.timestamp.isFinite,
+              abs(sample.timestamp - fraction * duration) < 0.12,
+              abs(sample.timestamp - lastTime) > 0.1 else { return nil }
+        lastTime = sample.timestamp
+        let image = try reader.image(from: sample.buffer)
+        let ms = Int(sample.timestamp * 1000)
+        let count = try primary.detect(cgImage: image, timestampMilliseconds: ms)
+          .filter { $0.confidence >= minimumScore }.count
+        if count > 1 { return [count, 0] }
+        if cpu == nil { cpu = try CoreMLPoseDetector(cpuOnly: true) }
+        guard let alternate = cpu else { return nil }
+        let boxes = try alternate.detect(cgImage: image, timestampMilliseconds: ms)
+          .filter { $0.confidence >= 0.65 }.map { $0.bbox }
+        var distinct: [CGRect] = []
+        for box in boxes where box.width > 0 && box.height > 0 {
+          let overlaps = distinct.contains { other in
+            let hit = box.intersection(other)
+            return !hit.isNull && hit.width * hit.height > 0.5 * min(box.width * box.height, other.width * other.height)
+          }
+          if !overlaps { distinct.append(box) }
+        }
+        return [count, distinct.count]
+      }
+      if let counts {
+        if counts[0] > 1 { return [] }
+        samples.append(counts)
+      }
+    }
+    return samples
+  }
+
   static func run(
     asset: AVAsset, uri: String, engine: NativePoseEngine, detector: NativePoseDetector
   ) throws -> [String: Any] {

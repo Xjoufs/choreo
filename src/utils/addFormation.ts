@@ -4,6 +4,7 @@
  * 手工项目加第二个队形时被拦在「请先把视频拖到别的时刻」（2026-12-23 盲审）。
  */
 import type { Formation } from "../types/formation";
+import { withoutDepthDoubts } from "./depthUncertainty";
 import { formatTime, roundToHundredths } from "./formatTime";
 
 /** 两个队形在时间上至少隔这么久；更近就算同一个时刻（reducer 也按它拒收）。 */
@@ -89,7 +90,8 @@ export function planAddedFormation(input: {
     return {
       formation: {
         formationId, name, videoTime,
-        dancers: (source?.dancers ?? []).map((dancer) => ({ ...dancer })),
+        // 「位置没把握」的圈不带过来：人自己加的队形没有「正确」可点，圈会一直挂着，还只圈得出其中几个（盲审第十轮复查 1.5）。
+        dancers: withoutDepthDoubts((source?.dancers ?? []).map((dancer) => ({ ...dancer }))),
         isAIGenerated: false, isManuallyEdited: true,
       },
       ...(source ? { copiedFrom: source } : {}),

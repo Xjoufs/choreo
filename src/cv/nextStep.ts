@@ -5,6 +5,7 @@
  */
 import { MOVE_EPSILON, TIME_EPSILON, dancerLeaveTime, stageAtTime, transitionStartTime, type DancerMove, type StageMoment, type TimelineBlock } from "./formationTimeline";
 import type { TrajectoryMap } from "./realTrajectories";
+import { summarizeCastChange } from "./transitionSummary";
 
 /** guess：没量到他自己哪一刻动身，给的是大家开始走的那一刻，说的时候要带「约」。 */
 export type NextStep =
@@ -36,18 +37,22 @@ function legMoves(timeline: TimelineBlock[], index: number, trajectories?: Traje
 
 /**
  * 大家从哪一刻开始走。没量到自己走位的人也从这一刻动，对他只是猜的（guess）：真实录像里他们常常晚零点几秒才动。
- * 谁的走位都没量到（手工队形、直线走位）时大家本来就一起走，上一个队形的结束是人定的时也就是那一刻，都不算猜。
+ * 手工摆的作品谁的走位都没量到，大家本来就一起走；上一个队形的结束是人定的，也就是那一刻：都不算猜。
+ * 从视频认出来的作品（fromVideo）里也有谁都没量到的（按直线看、中间删过一个队形），台上一起走只是画成这样：
+ * 六个人全写「0:12.2 走」，会当成各人真的起步的时刻（第十轮复查 2.1），所以算猜。
  */
-function legStart(timeline: TimelineBlock[], index: number, moves: DancerMove[], trajectories?: TrajectoryMap): { at: number; guess: boolean } {
-  return { at: transitionStartTime(timeline[index], timeline[index + 1], trajectories), guess: !timeline[index].endMoved && moves.some((move) => move.path) };
+function legStart(timeline: TimelineBlock[], index: number, moves: DancerMove[], trajectories?: TrajectoryMap, fromVideo = false): { at: number; guess: boolean } {
+  const previous = timeline[index];
+  const drawnTogether = fromVideo && !(previous.byHand && previous.ownRange);
+  return { at: transitionStartTime(previous, timeline[index + 1], trajectories), guess: !previous.endMoved && (drawnTogether || moves.some((move) => move.path)) };
 }
 
 /** 从第 index 个队形换到下一个时，他自己从哪一刻起步、走哪条线；这一次不用走时 null。 */
-function ownMove(timeline: TimelineBlock[], index: number, id: number, trajectories?: TrajectoryMap): { at: number; guess: boolean; move: DancerMove } | null {
+function ownMove(timeline: TimelineBlock[], index: number, id: number, trajectories?: TrajectoryMap, fromVideo = false): { at: number; guess: boolean; move: DancerMove } | null {
   const { moves, instant } = legMoves(timeline, index, trajectories);
   const move = moves.find((item) => item.id === id);
   if (!move) return null;
-  if (instant || !move.path) return { ...legStart(timeline, index, moves, trajectories), move };
+  if (instant || !move.path) return { ...legStart(timeline, index, moves, trajectories, fromVideo), move };
   return { at: dancerLeaveTime(timeline[index], timeline[index + 1], id, trajectories), guess: false, move };
 }
 
@@ -55,18 +60,33 @@ function ownMove(timeline: TimelineBlock[], index: number, id: number, trajector
  * 「完整路线」：从这个队形走到下一个队形，要走的人各走哪条线；已经是最后一个队形时 null。
  * 和一会儿真的换位时画的是同一份，所以看准的还是实线、估的还是虚线，也不动台上的人：
  * 以前打开它换的是另一个时钟，同一刻人会挪位置，站定时却一条线都不多（盲审第十轮 3.10、3.11）。
+ * enters：下一个队形才上场的人站到哪，没有就不带。不画他，看的人会漏掉这个人进来（第十轮复查 2.2）。
+ * still：人和站位都不变。有人上场、下场，或有没认出来的人时，都说不了「没人动」。
  */
-export function routesFrom(timeline: TimelineBlock[], formationId: string, trajectories?: TrajectoryMap): { formationId: string; moves: DancerMove[] } | null {
+export interface StageRoutes {
+  formationId: string;
+  moves: DancerMove[];
+  enters?: Array<{ id: number; to: { x: number; y: number } }>;
+  still?: true;
+}
+export function routesFrom(timeline: TimelineBlock[], formationId: string, trajectories?: TrajectoryMap): StageRoutes | null {
   const index = timeline.findIndex((block) => block.formationId === formationId);
-  return index < 0 || index === timeline.length - 1 ? null : { formationId, moves: legMoves(timeline, index, trajectories).moves };
+  if (index < 0 || index === timeline.length - 1) return null;
+  const [here, next] = [timeline[index].dancers, timeline[index + 1].dancers];
+  const { moves } = legMoves(timeline, index, trajectories);
+  const { entered, exited } = summarizeCastChange(here, next);
+  const enters = next.filter((dancer) => !dancer.unidentified && entered.includes(dancer.id)).map(({ id, x, y }) => ({ id, to: { x, y } }));
+  const still = moves.length + entered.length + exited.length === 0 && ![...here, ...next].some((dancer) => dancer.unidentified);
+  return { formationId, moves, ...(enters.length > 0 ? { enters } : {}), ...(still ? { still } : {}) };
 }
 
-export function nextStepFor(timeline: TimelineBlock[], moment: StageMoment, time: number, id: number, trajectories?: TrajectoryMap): NextStep | null {
+/** fromVideo：这支舞是从视频认出来的，按直线看时也要说（见 legStart）。 */
+export function nextStepFor(timeline: TimelineBlock[], moment: StageMoment, time: number, id: number, trajectories?: TrajectoryMap, fromVideo = false): NextStep | null {
   const block = moment.block;
   if (!block || moment.phase === "before" || moment.phase === "after") return null;
   const here = timeline.findIndex((item) => item.formationId === block.formationId);
   if (here < 0) return null;
-  const startOf = (index: number) => legStart(timeline, index, legMoves(timeline, index, trajectories).moves, trajectories);
+  const startOf = (index: number) => legStart(timeline, index, legMoves(timeline, index, trajectories).moves, trajectories, fromVideo);
   const inBlock = (index: number) => timeline[index].dancers.find((dancer) => dancer.id === id && !dancer.unidentified);
   // 有没认出来的人时，他不在名单里不等于不在台上：不说「下场」「上场」。
   const unsure = (index: number) => timeline[index].dancers.some((dancer) => dancer.unidentified);
@@ -83,7 +103,7 @@ export function nextStepFor(timeline: TimelineBlock[], moment: StageMoment, time
       const start = startOf(index);
       return start.at > time ? { kind: "exit", ...start } : null;
     }
-    const own = ownMove(timeline, index, id, trajectories);
+    const own = ownMove(timeline, index, id, trajectories, fromVideo);
     if (!own) continue;
     if (index > here) return { kind: "stay", until: own.at, guess: own.guess };
     return own.at > time ? { kind: "move", ...own } : null;

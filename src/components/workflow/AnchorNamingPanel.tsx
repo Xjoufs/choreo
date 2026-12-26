@@ -784,9 +784,10 @@ const styles = StyleSheet.create({
     width: "100%", maxWidth: 960, alignSelf: "center",
     flexDirection: "row", gap: STUDIO_SPACE.xs, paddingHorizontal: STUDIO_SPACE.md, paddingTop: STUDIO_SPACE.xs, paddingBottom: STUDIO_SPACE.xs,
   },
-  pinnedCancel: { flex: 1 },
-  // 最小的手机上三个按钮的字都放得下：「上一个时刻」一行，英文的「Work out numbers」也不顶边。
-  pinnedPrevious: { flex: 1.3 },
+  // flexGrow 要写出来：secondaryButton 里的 flexGrow: 1 会压过 flex，只写 flex 的话这两个一样宽，
+  // 「上一个时刻」最后一个字掉到第二行（盲审第十轮 3.8）。英文的「Previous moment」本来就是两行，「Work out numbers」还是一行。
+  pinnedCancel: { flex: 1, flexGrow: 0.85 },
+  pinnedPrevious: { flex: 1, flexGrow: 1.15 },
   pinnedPrimary: { flex: 2.3 },
   title: { color: STUDIO_COLORS.text, fontSize: 16, fontWeight: "800" },
   titleRow: { flexDirection: "row", alignItems: "center", gap: STUDIO_SPACE.xs },

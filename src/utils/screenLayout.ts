@@ -7,8 +7,7 @@
  * - sideBySide：又宽、又横着、又不太矮的窗口（iPad 横屏全屏、Duo 打开后横拿）。视频和队形左右并排，
  *   不再上下各占一半。竖着的 iPad 仍然上下排：那时上下各一半，视频和舞台都已经够大。
  *
- * 参考尺寸（点）：Duo 合上 466×678；打开约 669×951 / 951×669（第三方按像素推算，早先也有 626×890 的说法），
- * 侧边竖排工具栏约占 84；Duo 打开后分屏左窗约 469 宽。门槛按两种说法都能命中来定。
+ * 这里的宽高是内容可用空间；已测量的内容区不能再扣一次安全区。
  */
 export const REGULAR_MIN_WIDTH = 600;
 export const SIDE_BY_SIDE_MIN_WIDTH = 760;
@@ -37,6 +36,23 @@ export function screenLayout(width: number, height: number): ScreenLayout {
     regular: w >= REGULAR_MIN_WIDTH,
     sideBySide: w >= SIDE_BY_SIDE_MIN_WIDTH && h >= SIDE_BY_SIDE_MIN_HEIGHT && w >= h * SIDE_BY_SIDE_MIN_ASPECT,
   };
+}
+
+/** 短横屏至少给视频、舞台和工具各留一栏，单位为布局点。 */
+export const COMPACT_VIDEO_WIDTH = 320;
+export const COMPACT_WORKSPACE_WIDTH = 160 + 80;
+const SHORT_WINDOW_HEIGHT = 600;
+
+/** 视频和舞台共用的空间。左右系统栏可能不等宽，旋转后会换边。已量到内容区时不传 insets。 */
+export function workspaceLayout(width: number, height: number, insets?: { left: number; right: number; top: number; bottom: number }) {
+  const layout = screenLayout(
+    width - (insets?.left ?? 0) - (insets?.right ?? 0),
+    height - (insets?.top ?? 0) - (insets?.bottom ?? 0),
+  );
+  // 短横屏上下叠放会把舞台和工具挤出屏幕。至少给视频 320、舞台 160、工具 80。
+  const compactSplit = layout.width >= COMPACT_VIDEO_WIDTH + COMPACT_WORKSPACE_WIDTH && layout.height > 0 &&
+    layout.height < SHORT_WINDOW_HEIGHT && layout.width >= layout.height * SIDE_BY_SIDE_MIN_ASPECT;
+  return { ...layout, compactSplit, sideBySide: layout.sideBySide || compactSplit };
 }
 
 /**

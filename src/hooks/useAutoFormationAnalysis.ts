@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, AppState } from "react-native";
+import { Alert, AppState, Platform } from "react-native";
 import { useFocusEffect } from "expo-router";
 
 import {
@@ -18,6 +18,7 @@ import type { MirrorExclusion } from "../types";
 import { normalizeBoxes, cleanClicks, mirrorBoxes, onlyMirrorHit, filterMirrorDetections, suggestMirrorSide, ownAnchorBoxes, type NormalizedBox } from "../cv/mirrorExclusion";
 import { maxNamingsFor, ANCHOR_CHOICE_MIN_GAP_S, autoNumberBoxes, tooCrowdedToPrefill, initialAnchorCount, labelCoverage, MAX_ANCHORS, nearestClickableTime, pickAnchorBatch, pickNextAnchorChoice, pickNextAnchorTime, shouldSuggestExtraNaming, swapPartnerFor, type AnchorChoice, type AnchorReason } from "../cv/anchorChoice";
 import { describeAnalysisError } from "../text/analysisErrorText";
+import { replacementRosterNote } from "../text/dancerNames";
 import { buildAnchoredAnalysisRun } from "../cv/identityAnalysis";
 import { toIdentityFrames } from "../cv/identityFrames";
 import { detectionCacheKey, loadDetectionCache, saveDetectionCache } from "../services/detectionCache";
@@ -35,6 +36,7 @@ import {
   loadVideoDetectionModule,
   normalizeVideoDetectionResponse,
   normalizeVideoFrameImage,
+  preferCpuForScan,
   readDetectionProgress,
   supportsVideoDetection,
   type VideoDetectionNativeModule,
@@ -494,6 +496,14 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   const colourCuesRef = useRef(DEFAULT_COLOUR_CUES);
   const trackingRef = useRef<TrackingMode>(DEFAULT_TRACKING_MODE);
   const detectionModuleRef = useRef<VideoDetectionNativeModule | null>(null);
+  const lockProgress = useRef<number>(-1);
+  const lockActive = useRef(false);
+  const report = useCallback((phase: AnalysisStage | "paused" | "waiting" | "interrupted" | "failed" | "cancelled" | "finished", percent = -1) => {
+    if (phase === "cancelled" && !lockActive.current) return;
+    lockActive.current = !["finished", "cancelled", "failed", "interrupted"].includes(phase);
+    try { detectionModuleRef.current?.reportRecognition?.(phase, percent); }
+    catch { /* 系统活动不可用时，识别和取消都照常工作。 */ }
+  }, []);
   const runTokenRef = useRef(0);
   const currentRequestRef = useRef<string | null>(null);
   const latestState = useRef(choreo);
@@ -523,8 +533,12 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         // 只有逐帧找人 / 准备点名画面 / 推断编号进行中才标记可能被打断；点名等用户时不动。
         if (stageRef.current !== null) {
           wentBackgroundRef.current = true;
+          report("paused", stageRef.current === "detecting" ? lockProgress.current : -1);
         }
       } else if (next === "active") {
+        if (lockActive.current && stageRef.current !== null) {
+          report(stageRef.current, stageRef.current === "detecting" ? lockProgress.current : -1);
+        }
         const pending = pendingInterruptionRef.current;
         if (pending) {
           pendingInterruptionRef.current = null;
@@ -533,7 +547,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       }
     });
     return () => { sub?.remove?.(); };
-  }, []);
+  }, [report]);
 
   const keepScreenOn = shouldKeepScreenOn({
     appState,
@@ -557,6 +571,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   }, [keepScreenOn]);
 
   const cancel = useCallback(() => {
+    report("cancelled");
     setDraftMirror(null);
     finishEarlyRef.current = false;
     peopleRequestRef.current?.(null);
@@ -582,7 +597,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     }
     setLocalStatus(reset.status);
     setError(reset.error);
-  }, [dispatch, updateStage]);
+  }, [dispatch, report, updateStage]);
 
   useFocusEffect(useCallback(() => {
     focused.current = true;
@@ -593,6 +608,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
   }, [cancel]));
 
   useEffect(() => {
+    report("cancelled");
     detectionCacheRef.current = null;
     // 换了视频 / 重新打开：上一份结果上的撤销不再适用（审查 41-4）。
     swapUndoRef.current = [];
@@ -616,6 +632,12 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         const now = latestState.current;
         if (now.sourceRevision !== revision || now.videoInfo?.uri !== video.uri || detectionCacheRef.current) return;
         if (!detection) { setScanLost(true); return; }
+        // 旧 iPad 上只找到一个人的失败扫描不能挡住新版本的同帧对照。保留已完成的点名和原始缓存。
+        if (Platform.OS === "ios" && Platform.isPad && !unfinishedNaming && !detection.checkedOnPad &&
+            detection.engine === "coreml" && detection.model === "pose-960-coreml" &&
+            detection.frames.every(frame => frame.detections.length <= 1)) {
+          return;
+        }
         detectionCacheRef.current = { uri: video.uri, sourceRevision: revision, detection };
         setCachedMeta({ uri: video.uri, sourceRevision: revision, typicalDetectedCount: computeTypicalDetectedCount(detection) });
       })
@@ -688,8 +710,12 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     resume: UnfinishedNaming | null = null,
   ) => {
     let activeStage: AnalysisStage = "detecting";
-    const enterStage = (next: AnalysisStage | null) => {
+    const enterStage = (next: AnalysisStage | null, end: "waiting" | "finished" | "interrupted" | "failed" = "waiting") => {
       if (next !== null) activeStage = next;
+      if (next === "detecting") lockProgress.current = -1;
+      if (isCurrent() || (next === null && end !== "waiting")) {
+        report(next && appStateRef.current === "background" ? "paused" : next ?? end);
+      }
       updateStage(next);
     };
     const fail = (caught: unknown) => {
@@ -697,7 +723,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       dispatch({ type: "CANCEL_AUTO_FORMATION_ANALYSIS", payload: ticket.requestId });
       currentRequestRef.current = null;
       const message = describeAnalysisError(caught);
-      enterStage(null);
+      enterStage(null, "failed");
       setProgress(null);
       // 不再另弹系统框：页面上的红卡会显示这段话和下一步，弹框只是多点一次（界面那条线 2026-12-23 约定）。
       setLocalStatus("failed");
@@ -723,40 +749,51 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         // 同一段视频已经检测过（检测与人数无关）：取消、改人数、失败后重来都不用再等一遍。
         detection = cached.detection;
       } else if (detectionModule && supportsVideoDetection(detectionModule)) {
+        const compare = Platform.OS === "ios" && Platform.isPad && engine === "coreml" &&
+          typeof detectionModule.comparePoseBackends === "function";
+        const cpuOnly = compare && await preferCpuForScan(detectionModule, videoInfo.uri);
+        if (!isCurrent()) return;
+        if (appStateRef.current === "background") throw new Error("Detection interrupted in background");
         const poll = setInterval(() => {
-          if (isCurrent()) setProgress(readDetectionProgress(detectionModule));
+          if (!isCurrent()) return;
+          const fraction = readDetectionProgress(detectionModule);
+          setProgress(fraction);
+          if (fraction === null) return;
+          const percent = Math.floor(fraction * 100);
+          if (percent <= lockProgress.current) return;
+          lockProgress.current = percent;
+          if (appStateRef.current === "active") report("detecting", percent);
+          else if (appStateRef.current === "background") report("paused", percent);
         }, 500);
         try {
           detection = normalizeVideoDetectionResponse(
             await detectionModule.detectVideo!({
               uri: videoInfo.uri, engine,
+              ...(cpuOnly ? { cpuOnly: true } : {}),
               ...(process.env.EXPO_PUBLIC_CHOREO_DEBUG === "1" ? { debug: true } : {}),
             }), engine,
           );
         } finally {
           clearInterval(poll);
         }
-        detectionCacheRef.current = { uri: videoInfo.uri, sourceRevision: ticket.sourceRevision, detection };
-        // 也存一份到缓存目录：重开项目后「此处补点名」还能用（设计稿 R-2）。
-        void saveDetectionCache(detectionCacheKey(videoInfo), detection);
-        setCachedMeta({
-          uri: videoInfo.uri,
-          sourceRevision: ticket.sourceRevision,
-          typicalDetectedCount: computeTypicalDetectedCount(detection),
-        });
+        if (compare) detection = { ...detection, checkedOnPad: true };
       } else {
         detection = createMockVideoDetection(engine, requestedPeople ?? DEFAULT_MOCK_PEOPLE, videoInfo.duration);
-        detectionCacheRef.current = { uri: videoInfo.uri, sourceRevision: ticket.sourceRevision, detection };
-        setCachedMeta({
-          uri: videoInfo.uri,
-          sourceRevision: ticket.sourceRevision,
-          typicalDetectedCount: computeTypicalDetectedCount(detection),
-        });
       }
       if (!isCurrent()) return;
       wentBackgroundRef.current = false;
       if (detection.frames.length === 0 || !detection.frames.some((frame) => frame.detections.length > 0)) {
         throw new Error(tx("整段视频里没有检测到人，无法识别队形。请换一段视频，或自己摆队形。"));
+      }
+      // 取消后迟到的结果、失败的空扫描都不能覆盖上次可用的缓存。
+      if (detection !== cached?.detection) {
+        detectionCacheRef.current = { uri: videoInfo.uri, sourceRevision: ticket.sourceRevision, detection };
+        if (detection.source === "native") void saveDetectionCache(detectionCacheKey(videoInfo), detection);
+        setCachedMeta({
+          uri: videoInfo.uri,
+          sourceRevision: ticket.sourceRevision,
+          typicalDetectedCount: computeTypicalDetectedCount(detection),
+        });
       }
 
       // 找完人了：在作品上留个记号，这个作品从此会存下来，退出再回来接着做（主人 2026-12-25）。
@@ -843,6 +880,8 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       type QueuedNaming = {
         choice: { time: number; reason?: AnchorReason };
         imageUri: string | null;
+        /** 这页截图对应的检测帧。退回已看过的一页时，不能按新镜子线改用邻帧。 */
+        screenshotPts?: number;
         /** 退回去以前点成什么样（可能只点了一半）；还没去过的没有。 */
         points?: AnchorNamingState["points"];
         /** 自动编好的号，还没动过。 */
@@ -851,10 +890,12 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       let queue: QueuedNaming[] = [];
       /** 点完的每一次当时的画面和时刻，退回去看时用；上次点完、这次接着点的不在里面，画面要重新取。 */
       const visited = new Map<number, QueuedNaming>();
-      const boxesOf = (time: number) => normalizeBoxes(anchorBoxesAt(video, time)?.boxes ?? [], detection.imageSize);
+      const frameOfPage = ({ choice, screenshotPts }: QueuedNaming) => screenshotPts === undefined
+        ? anchorBoxesAt(video, choice.time)
+        : ownAnchorBoxes(video, rawDetection, screenshotPts);
       /** 排在后面的这一页是不是已经点完、没有要重点的。 */
-      const complete = ({ choice, points }: QueuedNaming) => points !== undefined && points.every((point) => point !== undefined) &&
-        describeClickProblems(boxesOf(choice.time), points).every((problem) => problem === null);
+      const complete = (page: QueuedNaming) => page.points !== undefined && page.points.every((point) => point !== undefined) &&
+        describeClickProblems(normalizeBoxes(frameOfPage(page)?.boxes ?? [], detection.imageSize), page.points).every((problem) => problem === null);
       const marked = ({ points }: QueuedNaming) => points?.some((point) => point !== undefined) === true;
       /**
        * 点完一次就写进作品（主人 2026-12-25）：这时退出、被系统关掉，再打开都从下一次接着点。
@@ -889,23 +930,27 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       let frameFailures = 0;
       /** 上一次因为「N 号还没有点到过」请人再点时已经点完几次：再点一个也没点成（没有时刻可挑了）就不再问。 */
       let askedForUnnamedAt = -1;
+      // 检查能否换时刻、真正取帧共用候选规则，包括补点名时网格以外的同号矛盾事件。
+      const nextPicks = (count: number, extraTaken: number[], skipped: number[]): AnchorChoice[] => {
+        const taken = [...chosen, ...queue.map((item) => item.choice.time), ...extraTaken];
+        if (!interimLabels) return pickAnchorBatch(video, expectedPeopleCount, count, taken, skipped);
+        const picks: AnchorChoice[] = [];
+        while (picks.length < count) {
+          const pick = pickNextAnchorChoice(video, expectedPeopleCount, taken, skipped, interimLabels, { conflictEvents: interimConflicts });
+          if (!pick) break;
+          picks.push(pick);
+          taken.push(pick.time);
+        }
+        return picks;
+      };
+      const canReplace = (time: number) => nextPicks(1, [], [...rejected, time]).length > 0;
       /** 挑 need 个时刻并取好画面（取不出画面的时刻换掉，都不行再报错）。 */
       const planPicks = async (need: number): Promise<QueuedNaming[]> => {
         const out: QueuedNaming[] = [];
         let guard = 0;
         while (out.length < need && guard < 40) {
           guard += 1;
-          const taken = [...chosen, ...queue.map((item) => item.choice.time), ...out.map((item) => item.choice.time)];
-          const picks: AnchorChoice[] = [];
-          if (interimLabels) {
-            for (let k = out.length; k < need; k += 1) {
-              const pick = pickNextAnchorChoice(video, expectedPeopleCount, [...taken, ...picks.map((item) => item.time)], rejected, interimLabels, { conflictEvents: interimConflicts });
-              if (!pick) break;
-              picks.push(pick);
-            }
-          } else {
-            picks.push(...pickAnchorBatch(video, expectedPeopleCount, need - out.length, taken, rejected));
-          }
+          const picks = nextPicks(need - out.length, out.map((item) => item.choice.time), rejected);
           if (picks.length === 0) break;
           const native = detectionModule && supportsVideoDetection(detectionModule);
           if (native) {
@@ -970,17 +1015,14 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         let item = queue.shift()!;
         const time = item.choice.time;
         const imageUri = item.imageUri;
-        const at = anchorBoxesAt(video, time);
+        const at = frameOfPage(item);
+        const screenshotPts = item.screenshotPts ?? at?.pts ?? time;
         // 点名页出来前收回等待状态（网页 / mock 没有取帧那一步）。
         enterStage(null);
         wentBackgroundRef.current = false;
         setLocalStatus("idle");
         let boxes = normalizeBoxes(at?.boxes ?? [], detection.imageSize);
-        // 「换一个」能不能点，和真正换的时候用同一个挑法（第一轮没有认人结果时是 pickAnchorBatch，审查建议 13）。
-        const taken = [...chosen, ...queue.map((queued) => queued.choice.time)];
-        const canChangeAnchor = interimLabels
-          ? pickNextAnchorTime(video, expectedPeopleCount, taken, [...rejected, time], interimLabels) !== null
-          : pickAnchorBatch(video, expectedPeopleCount, 1, taken, [...rejected, time]).length > 0;
+        const canChangeAnchor = canReplace(time);
         let page!: NonNullable<typeof namingRef.current>;
         const answer = await new Promise<NamingAnswer>((resolve) => {
           // 第一次点名：编号只是角色代号，画面里人数对得上就先按从左到右编好，用户看一眼确认即可（想换再重点）。
@@ -990,7 +1032,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
           const points: AnchorNamingState["points"] = item.points ?? auto ?? Array.from({ length: expectedPeopleCount }, () => undefined);
           const state: AnchorNamingState = {
             expectedPeople: expectedPeopleCount, anchorIndex: chosen.length, anchorCount: plannedCount, time,
-            imageUri, imageSize: detection.imageSize, boxes: decorated(boxes, mirrorBoxes(rawDetection,at?.pts ?? time,mirrorRef.current)),
+            imageUri, imageSize: detection.imageSize, boxes: decorated(boxes, mirrorBoxes(rawDetection, screenshotPts, mirrorRef.current)),
             points, activeDancer: nextUnmarkedDancer(points, expectedPeopleCount, 1), autoNumbered: auto !== null || item.autoNumbered === true,
             allSaved: ![item, ...queue].some((queued) => marked(queued) && !complete(queued)), leadsLater: !reference && queue.some(marked),
             problems: describeClickProblems(boxes, points),
@@ -1028,9 +1070,11 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
             item = cleaned(item);
             interimLabels = null; interimConflicts = []; lastCoverage = null;
             saveNaming(line, [item, ...queue]);
-            const nextFrame = anchorBoxesAt(video,time);
+            // 线和队列都变了：换时刻要重新判断，框却必须仍来自眼前的截图。
+            page.state = { ...page.state, canChangeAnchor: canReplace(time) };
+            const nextFrame = ownAnchorBoxes(video, rawDetection, screenshotPts);
             boxes = normalizeBoxes(nextFrame?.boxes ?? [],detection.imageSize);
-            removed += refreshPrompt(boxes,mirrorBoxes(rawDetection,nextFrame?.pts ?? time,line),detection,reference);
+            removed += refreshPrompt(boxes,mirrorBoxes(rawDetection, screenshotPts, line),detection,reference);
             return removed;
           };
           setAnchorNaming(state);
@@ -1055,7 +1099,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
           const before = visited.get(last.pts) ?? await reopen(last.pts);
           if (!isCurrent()) return;
           // 这一页点到一半的也留着，走回来还在。
-          queue.unshift({ ...item, imageUri, points: page.state.points, autoNumbered: false });
+          queue.unshift({ ...item, imageUri, screenshotPts, points: page.state.points, autoNumbered: false });
           if (before) {
             clicks.pop();
             chosen.pop();
@@ -1101,7 +1145,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
           queue = queue.map(({ choice, points, ...queued }) => ({ ...queued, points: points && follow(points),
             choice: { time: choice.time, reason: choice.reason && "dancers" in choice.reason ? undefined : choice.reason } }));
         }
-        visited.set(time, { choice: item.choice, imageUri, autoNumbered: page.state.autoNumbered && page.history.length === 0 });
+        visited.set(time, { choice: item.choice, imageUri, screenshotPts, autoNumbered: page.state.autoNumbered && page.history.length === 0 });
         chosen.push(time);
         clicks.push(clickFromMarks(time, answer));
         answer.forEach((point, index) => { if (point && !firstPoints[index]) firstPoints[index] = point; });
@@ -1233,7 +1277,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       // 作品里已经有队形时保持预览，由用户决定要不要替换（reducer 里没有 replaceExisting 就不会替换）。
       dispatch({ type: "APPLY_AUTO_FORMATION_ANALYSIS", payload: analysis, sourceRevision: ticket.sourceRevision, expectedPreview: analysis });
       currentRequestRef.current = null;
-      enterStage(null);
+      enterStage(null, "finished");
       wentBackgroundRef.current = false;
       setLocalStatus("success");
       setDraftMirror(null);
@@ -1256,7 +1300,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         dispatch({ type: "CANCEL_AUTO_FORMATION_ANALYSIS", payload: ticket.requestId });
         currentRequestRef.current = null;
         wentBackgroundRef.current = false;
-        enterStage(null);
+        enterStage(null, "interrupted");
         setProgress(null);
         setError(null);
         const cacheNow = detectionCacheRef.current;
@@ -1274,7 +1318,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
       }
       fail(caught);
     }
-  }, [askNotice, cancel, dispatch, updateStage]);
+  }, [askNotice, cancel, dispatch, report, updateStage]);
 
   const runInternal = useCallback(async (
     videoInfo: VideoInfo,
@@ -1464,6 +1508,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
     Alert.alert(
       tx("替换现有队形？"),
       tx("现在的 {0} 个队形会全部换成新识别的 {1} 个。", current.length, analysis.formations.length) + mine +
+        replacementRosterNote(current, choreo.autoAnalysis, analysis) +
         tx("换下来的会留着，随时能换回来。") + (choreo.replacedWork ? tx("只留最近一份：上次换下来的 {0} 个就不留了。", choreo.replacedWork.formations.length) : ""),
       [
         { text: tx("保留现在的"), style: "cancel", onPress: () => {
@@ -1489,7 +1534,7 @@ export function useAutoFormationAnalysis(): AutoFormationAnalysisController {
         } },
       ],
     );
-  }, [choreo.analysisPreview, choreo.sourceRevision, choreo.choreography.formations, choreo.replacedWork, bringBackReplaced, dispatch]);
+  }, [choreo.analysisPreview, choreo.autoAnalysis, choreo.sourceRevision, choreo.choreography.formations, choreo.replacedWork, bringBackReplaced, dispatch]);
 
   const retry = useCallback(async () => {
     const videoInfo = choreo.videoInfo;

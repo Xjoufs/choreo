@@ -6,7 +6,7 @@ import test from "node:test";
 import type { VideoDetectionResult } from "../src/types/videoDetection";
 import type { IdentityLabel } from "../src/cv/identity";
 import { buildAnchoredAnalysisRun } from "../src/cv/identityAnalysis";
-import { swapKeepingEdits } from "../src/cv/runCorrections";
+import { canReverseScopedSwap, swapKeepingEdits } from "../src/cv/runCorrections";
 import { describeReviewReason } from "../src/components/workflow/reviewReasonText";
 import { normalizeReviewReasons } from "../src/services/storedAnalysisNormalization";
 import type { AutoFormationAnalysisRun } from "../src/types/nativePose";
@@ -52,7 +52,7 @@ test("a swap after manual edits changes the per-frame numbers and keeps the edit
   // 视频上的编号（逐帧）从 4 秒起换了，之前不变。
   assert.equal(idAt(outcome.analysis, 2, 200), 1);
   assert.equal(idAt(outcome.analysis, 7, 600), 2, "the left person after 4 s is now No. 2");
-  assert.deepEqual(outcome.analysis.identity?.corrections, [{ time: 4, a: 1, b: 2 }]);
+  assert.deepEqual(outcome.analysis.identity?.corrections, [{ time: 4, a: 1, b: 2, placed: false }]);
   // 4 秒之前的队形原样；手动改过的队形保留原样、不出现重算的同时段队形，并标「编号改过」。
   assert.equal(outcome.formations.length, 2);
   assert.deepEqual(outcome.formations[0], first);
@@ -395,26 +395,26 @@ test("every result of adding a naming has a one-line form; what it leaves out go
 
 // ---- 重建多出或少了队形时，自动队形的编号（auto-form-N）整体错开：手动改过的卡片仍要对着自己那一段 ----
 
-/** 两个人，三段站定：0–6、8–14、16–24 秒。 */
-function threeHolds(): AutoFormationAnalysisRun {
-  const spots = [[200, 500], [300, 850], [450, 650]];
+/** 三段站定：0–6、8–14、16–24 秒。spots：每段里每个人站在画面的哪（横向），不给就是两个人。 */
+function threeHolds(spots = [[200, 500], [300, 850], [450, 650]]): AutoFormationAnalysisRun {
+  const people = spots[0].map((_x, index) => index);
   const frames = [];
   for (let step = 0; step < 240; step += 1) {
     const t = step / 10;
     const at = t <= 6 ? 0 : t < 8 ? (t - 6) / 2 : t <= 14 ? 1 : t < 16 ? 1 + (t - 14) / 2 : 2;
     const from = Math.floor(at);
     const to = Math.min(2, from + 1);
-    frames.push({ timestamp: t, detections: [0, 1].map((i) => {
+    frames.push({ timestamp: t, detections: people.map((i) => {
       const x = spots[from][i] + (spots[to][i] - spots[from][i]) * (at - from);
       return { bbox: { x1: x - 40, y1: 100, x2: x + 40, y2: 400 }, score: 0.9, footPoint: { x, y: 400 }, hist: null, valid: null };
     }) });
   }
-  const labels: IdentityLabel[] = frames.flatMap((_f, pos) => [0, 1].map((det) => ({ pos, det, dancer: det + 1, source: "appearance" as const })));
+  const labels: IdentityLabel[] = frames.flatMap((_f, pos) => people.map((det) => ({ pos, det, dancer: det + 1, source: "appearance" as const })));
   const run = buildAnchoredAnalysisRun({ sampleFps: 10,
     detection: { source: "native", engine: "coreml", platform: "ios", model: "pose-960-coreml", detectionFps: 10, durationSeconds: 24, imageSize: { width: WIDTH, height: HEIGHT }, frames },
-    inputUri: "file:///a.mov", expectedPeople: 2, labels, anchorTimes: [0], usableClicks: [2], consistencyCuts: 0,
+    inputUri: "file:///a.mov", expectedPeople: people.length, labels, anchorTimes: [0], usableClicks: [people.length], consistencyCuts: 0,
     precheck: { S: null, C: 0, U: 0, X: 0, comparablePairs: 0 }, tier: "fair",
-    targetPoints: [{ x: 0.2, y: 0.8 }, { x: 0.5, y: 0.8 }], calibration: null,
+    targetPoints: spots[0].map((x) => ({ x: x / WIDTH, y: 0.8 })), calibration: null,
   });
   return { ...run, applicationStatus: "applied" };
 }
@@ -462,7 +462,7 @@ test("a moment saved into the preview survives re-recognising after an extra nam
 
 // ── 盲审第八轮：改错编号以后，写着「已确认」的、小图上的、视频放完以后的，都得是改完的样子。 ──
 import { swapRangeAt } from "../src/cv/runCorrections";
-import { buildFormationTimeline } from "../src/cv/formationTimeline";
+import { blockAtTime, buildFormationTimeline, stageAtTime } from "../src/cv/formationTimeline";
 
 test("对调换到的队形，原来写着「已确认」的退回待确认，说清换了几号；没换到的照旧已确认（1.2）", () => {
   const run = threeHolds();
@@ -519,6 +519,8 @@ test("又换了别的人：编号改过的话接着说，全部换回去才恢�
   assert.equal(whole.formations[2].needsReview, false);
   assert.equal(whole.formations[2].confirmed, true);
   assert.deepEqual(whole.formations[2].dancers, byHand.dancers);
+  // 恢复成「已确认」的不再说「手动改过的 1 个队形没动，已标待确认」（盲审第十轮 5.1）；还没换回去的照数。
+  assert.deepEqual([once.keptManual, again.keptManual, whole.keptManual], [1, 0, 0]);
 });
 
 test("补点名重新认过人以后，「改号以前」不再作数", () => {
@@ -667,4 +669,326 @@ test("对调只换号：以前识别的作品里，站位没变的队形照原�
   const elsewhere = { ...old[1], rawDancers: old[1].rawDancers!.map((dancer) => ({ ...dancer, x: dancer.x + 5 })) };
   const moved = swapKeepingEdits(saved, null, { ...current, formations: [old[0], elsewhere, old[2]] }, 7, 1, 2)!;
   assert.notDeepEqual(spots(moved.formations[1]), exchanged(old[1]));
+});
+
+// ── 盲审第十轮 3.1 / 3.2：对调 → 各种改动 → 换回来。台上、视频上的号、标签三样要么一起回到对调以前，要么标待确认、
+//    说清台上没有跟着换；两个人反着就绝不能写「已确认 / 不用确认」。下面每一行是一种改动，动的都是第三个队形。 ──
+import { choreographyReducer, initialChoreographyState, type ChoreographyState } from "../src/state/ChoreographyContext";
+import { standingSwaps } from "../src/cv/swapRecords";
+import { planAddedFormation } from "../src/utils/addFormation";
+
+type ChoreographyAction = Parameters<typeof choreographyReducer>[1];
+
+test("对调后改名再换回来：站位和视频不一致时绝不能自动确认", () => {
+  const run = threeHolds();
+  const original = run.formations.map(confirmedFormation);
+  const swapped = swapKeepingEdits(run, null, { formations: original, transitions: run.formationTransitions }, 7, 1, 2)!;
+  const renamed = swapped.formations.map((f, i) => i === 2 ? { ...f, name: "尾声", isManuallyEdited: true } : f);
+  const back = swapKeepingEdits(swapped.analysis, null, { formations: renamed, transitions: swapped.transitions }, 7, 1, 2)!;
+  const third = back.formations[2];
+  assert.equal(third.name, "尾声");
+  assert.equal(idAt(back.analysis, 20, 450), 1);
+  assert.deepEqual(third.dancers, renamed[2].dancers, "保留手工编辑的站位");
+  assert.notDeepEqual(third.dancers.map(d => d.x), original[2].dancers.map(d => d.x));
+  assert.equal(third.confirmed, undefined);
+  assert.equal(third.needsReview, true);
+  assert.match(describeReviewReason(third.reviewReasons) ?? "", /没有自动更新/);
+});
+
+let fourPeople: AutoFormationAnalysisRun | null = null;
+/** 四个人，1 号一直在 2 号左边；后两个队形点过「正确」。 */
+function swapPiece(): ChoreographyState {
+  const run = fourPeople ??= threeHolds([[100, 200, 300, 400], [300, 480, 700, 900], [80, 180, 800, 900]]);
+  const formations = run.formations.map((formation, index) => index === 0 ? { ...formation, needsReview: false, reviewReasons: undefined } : confirmedFormation(formation));
+  return { ...initialChoreographyState, choreography: { ...initialChoreographyState.choreography, formations },
+    autoAnalysis: { ...run, formations }, formationTransitions: run.formationTransitions };
+}
+const doing = (action: ChoreographyAction) => (state: ChoreographyState) => choreographyReducer(state, action);
+/** 检查页的对调；formationId：只改这个队形。 */
+function swapOnReview(state: ChoreographyState, time: number, a: number, b: number, endTime?: number, formationId?: string): ChoreographyState {
+  const outcome = swapKeepingEdits(state.autoAnalysis!, null, { formations: state.choreography.formations, transitions: state.formationTransitions },
+    time, a, b, formationId ? { formationId } : undefined, { endTime });
+  return outcome ? choreographyReducer(state, { type: "APPLY_IDENTITY_CORRECTION", payload: outcome }) : state;
+}
+const swapInEditor = (state: ChoreographyState, from: Formation, a: number, b: number, only = false) =>
+  choreographyReducer(state, { type: "SWAP_DANCERS_FROM", payload: { time: from.videoTime, a, b, ...(only ? { formationId: from.formationId } : {}) } });
+/** 存盘、关掉再打开；old：这一版以前存的，对调记录里没有 placed，待确认的原因里没有 before。 */
+function reopened(state: ChoreographyState, old = false): ChoreographyState {
+  const saved = JSON.parse(JSON.stringify(state)) as ChoreographyState;
+  const identity = saved.autoAnalysis!.identity!;
+  const formations = saved.choreography.formations.map((formation) => ({ ...formation, reviewReasons: normalizeReviewReasons(formation.reviewReasons ?? null)
+    ?.map(({ before, ...reason }) => old || !before ? reason : { ...reason, before }) }));
+  const corrections = normalizeStoredCorrections(old ? identity.corrections.map(({ placed: _placed, ...swap }) => swap) : identity.corrections);
+  return { ...saved, formationEditHistoryPast: [], choreography: { ...saved.choreography, formations }, autoAnalysis: { ...saved.autoAnalysis!, identity: { ...identity, corrections } } };
+}
+const leftToRight = (spots: Array<{ id: number; x: number }>) => spots.filter(({ id }) => id <= 2).sort((p, q) => p.x - q.x).map(({ id }) => id).join("");
+/** 三样放在一起看：台上从左到右、视频上从左到右、标签。片尾手工加的没有画面可对。 */
+function seen(state: ChoreographyState, formation: Formation): { stage: string; video: string; asks: string | null } {
+  const { frames } = state.autoAnalysis!;
+  const labels = buildReviewVideoLabels({ frames, dancers: formation.dancers, currentTime: formation.videoTime, sampleFps: 10 });
+  const stage = leftToRight(formation.dancers);
+  return { stage, video: formation.videoTime > frames[frames.length - 1].timestamp ? stage : leftToRight(labels.map((label) => ({ id: label.dancerId, x: label.normalizedX }))),
+    asks: formation.needsReview ? describeReviewReason(formation.reviewReasons) : null };
+}
+/** 每个队形的三样都说得通；返回第三个队形：「回」= 和对调以前一样，「问」= 标了待确认。 */
+function told(state: ChoreographyState, what: string): string {
+  for (const formation of state.choreography.formations) {
+    const { stage, video, asks } = seen(state, formation);
+    if (asks === null) assert.deepEqual([stage, video], ["12", "12"], `${what}：${formation.formationId} 反着却不用确认`);
+    else if (stage !== video) assert.match(asks, /没有自动更新/, `${what}：${formation.formationId}`);
+  }
+  return seen(state, thirdOf(state)).asks === null ? "回" : "问";
+}
+const thirdOf = (state: ChoreographyState) => state.choreography.formations.find((formation) => formation.formationId === "auto-form-3")!;
+const onThird = (change: (dancers: FormationDancer[]) => FormationDancer[]) => (state: ChoreographyState) =>
+  choreographyReducer(state, { type: "UPDATE_FORMATION_DANCERS", payload: { formationId: "auto-form-3", dancers: change(thirdOf(state).dancers) } });
+const nudge = (id: number) => onThird((dancers) => dancers.map((dancer) => dancer.id === id ? { ...dancer, y: dancer.y + 6 } : dancer));
+const rename = doing({ type: "RENAME_FORMATION", payload: { formationId: "auto-form-3", name: "副歌" } });
+const confirm = doing({ type: "CONFIRM_FORMATION_REVIEW", payload: "auto-form-3" });
+const everyFormation = (change: (dancers: FormationDancer[]) => FormationDancer[]) => (state: ChoreographyState) => choreographyReducer(state,
+  { type: "REFIT_FORMATIONS", payload: { patches: state.choreography.formations.map(({ formationId, dancers }) => ({ formationId, dancers: change(dancers) })) } });
+const putBack = onThird((dancers) => dancers.map((dancer) => dancer.id > 2 ? dancer : { ...dancers.find(({ id }) => id === 3 - dancer.id)!, id: dancer.id, name: dancer.name }));
+
+/** 改动，和依次按三种换法换回来以后第三个队形怎样：检查页换一段、检查页换到结尾、编辑页「从此起对调编号」。 */
+const BETWEEN: Array<[string, (state: ChoreographyState) => ChoreographyState, string]> = [
+  ["什么都不改", (state) => state, "回回回"],
+  ["改名", rename, "问问回"],
+  ["改起止时间", doing({ type: "SET_FORMATION_RANGE", payload: { formationId: "auto-form-3", startTime: 17, endTime: 22 } }), "问问回"],
+  ["拖别人", nudge(4), "问问回"],
+  ["拖换过的人", nudge(1), "问问回"],
+  ["自己把两个人摆回去", putBack, "问问问"],
+  ["摆回去再点「正确」", (state) => confirm(putBack(state)), "问问问"],
+  ["编辑页只在这里交换这两人", (state) => swapInEditor(state, thirdOf(state), 1, 2, true), "问问问"],
+  ["编辑页只在这里交换别人", (state) => swapInEditor(state, thirdOf(state), 3, 4, true), "问问回"],
+  ["编辑页从此起对调别人", (state) => swapInEditor(state, thirdOf(state), 3, 4), "问问回"],
+  ["编辑页从此起对调这两人", (state) => swapInEditor(state, thirdOf(state), 1, 2), "问问回"],
+  ["检查页只在这里对调别人", (state) => swapOnReview(state, thirdOf(state).videoTime, 3, 4, undefined, "auto-form-3"), "问问回"],
+  ["检查页只在这里对调这两人", (state) => swapOnReview(state, thirdOf(state).videoTime, 1, 2, undefined, "auto-form-3"), "问问问"],
+  ["检查页又对调别人", (state) => swapOnReview(state, 7, 3, 4), "回回回"],
+  ["用此刻替换", (state) => {
+    const plan = planMomentSave(state.autoAnalysis!, state.choreography.formations, null, 18.3, 0.5);
+    assert.ok("kind" in plan && plan.kind === "replace");
+    return choreographyReducer(state, { type: "REFIT_FORMATIONS", payload: { patches: [{ formationId: plan.target.formationId, dancers: plan.dancers }] } });
+  }, "问问回"],
+  ["整支舞换摆法", everyFormation((dancers) => dancers.map((dancer, index) => ({ ...dancer, y: 30 + 10 * index }))), "问问回"],
+  ["整支舞加一个人", everyFormation((dancers) => [...dancers, { id: 5, name: "5", x: 50, y: 20 }]), "问问回"],
+  ["点「正确」", confirm, "问问回"],
+  ["点「正确」再改名", (state) => rename(confirm(state)), "问问回"],
+  ["拖了人又撤销", (state) => doing({ type: "UNDO_FORMATION_EDIT" })(nudge(1)(state)), "回回回"],
+  ["片尾照着加一个队形", (state) => {
+    const plan = planAddedFormation({ formations: state.choreography.formations, videoUri: "file:///a.mov", videoTime: 24, videoDuration: 24,
+      ranges: buildFormationTimeline(state.choreography.formations, state.autoAnalysis!.segments, 24), copyFrom: thirdOf(state), formationId: "added" });
+    assert.ok(plan.kind === "add");
+    return doing({ type: "INSERT_FORMATION", payload: plan.formation })(state);
+  }, "回回回"],
+  ["删掉前一个队形", doing({ type: "DELETE_FORMATION", payload: "auto-form-2" }), "回回回"],
+];
+const SWAPS: Array<[string, (state: ChoreographyState) => ChoreographyState]> = [
+  ["检查页换一段", (state) => swapOnReview(state, swapRangeAt(state.autoAnalysis!, 10, 1, 2).start, 1, 2, 23.95)],
+  ["检查页换到结尾", (state) => swapOnReview(state, swapRangeAt(state.autoAnalysis!, 10, 1, 2).start, 1, 2)],
+  ["编辑页从此起对调", (state) => swapInEditor(state, state.choreography.formations[1], 1, 2)],
+];
+/** 从最近一次起，照检查页记录的原始时间范围逐笔换回。 */
+function swapAllBack(state: ChoreographyState): ChoreographyState {
+  let now = state;
+  for (let latest = standingSwaps(now.autoAnalysis!.identity!.corrections).pop(), left = 5; latest && left > 0;
+    latest = standingSwaps(now.autoAnalysis!.identity!.corrections).pop(), left -= 1) {
+    now = swapOnReview(now, latest.time, latest.a, latest.b, latest.endTime);
+  }
+  assert.deepEqual(standingSwaps(now.autoAnalysis!.identity!.corrections), []);
+  return now;
+}
+
+test("对调以后做过别的改动再换回来：台上、视频、标签一起回到以前，或者标待确认、说清台上没跟着换；关掉重开也一样（3.1、3.2）", () => {
+  for (const [change, apply, expected] of BETWEEN) {
+    SWAPS.forEach(([how, swap], index) => {
+      const changed = apply(swap(swapPiece()));
+      const what = `${how} → ${change} → 换回来`;
+      assert.equal(told(swapAllBack(changed), what), expected[index], what);
+      assert.equal(told(swapAllBack(reopened(changed)), `${what}（重开）`), expected[index], `${what}（重开）`);
+    });
+  }
+});
+
+test("对调以前就手动改过的队形，也是一样（3.1、3.2）", () => {
+  for (const [change, apply] of BETWEEN) {
+    for (const [how, swap] of SWAPS) told(swapAllBack(reopened(apply(swap(rename(swapPiece()))))), `先改过名，${how} → ${change} → 换回来`);
+  }
+  // 检查页换的那次没动它的站位：什么都没改就换回来，还是原来点过「正确」的那个队形。
+  const plain = swapAllBack(SWAPS[1][1](rename(swapPiece())));
+  assert.equal(thirdOf(plain).confirmed, true);
+  assert.deepEqual(thirdOf(plain).dancers, thirdOf(swapPiece()).dancers);
+});
+
+test("旧作品没有对调来源：按原时段恢复编号，手动摆过的站位不能猜着换（3.2）", () => {
+  for (const [, swap] of SWAPS) {
+    const old = reopened(confirm(swap(rename(swapPiece()))), true);
+    const back = swapAllBack(old);
+    assert.deepEqual(thirdOf(back).dancers, thirdOf(old).dancers);
+    assert.equal(seen(back, thirdOf(back)).video, "12");
+    assert.equal(thirdOf(back).needsReview, true);
+    assert.equal(thirdOf(back).confirmed, undefined);
+  }
+  for (const [change, apply] of BETWEEN) {
+    for (const [how, swap] of SWAPS) told(swapAllBack(reopened(apply(swap(swapPiece())), true)), `以前存的，${how} → ${change} → 换回来`);
+  }
+});
+
+const onlyThird = (s: ChoreographyState) => swapOnReview(s, thirdOf(s).videoTime, 1, 2, undefined, "auto-form-3");
+
+test("在其他卡改过号不影响当前卡换回，不能在站位仍反着时自动确认", () => {
+  for (const reload of [false, true]) {
+    const changed = onThird(dancers => dancers.map(d => {
+      if (d.id > 2) return d;
+      const other = dancers.find(p => p.id === 3 - d.id)!;
+      return { ...d, x: other.x, y: other.y };
+    }))(onlyThird(swapPiece()));
+    const both = swapOnReview(changed, changed.choreography.formations[1].videoTime, 3, 4, undefined, "auto-form-2");
+    const input = reload ? reopened(both) : both;
+    const back = onlyThird(input);
+    const card = thirdOf(back);
+    assert.equal(seen(back, card).stage, "21");
+    assert.equal(seen(back, card).video, "12");
+    assert.equal(card.confirmed, undefined);
+    assert.equal(card.needsReview, true);
+    assert.deepEqual(back.autoAnalysis!.identity!.scopedSwaps, both.autoAnalysis!.identity!.scopedSwaps!.slice(1));
+    assert.deepEqual(back.choreography.formations[1], input.choreography.formations[1]);
+  }
+});
+
+test("只改这个队形使用手动起止，两头都在新段内，原识别段不被改号", () => {
+  const source = swapPiece();
+  const moved = doing({ type: "SET_FORMATION_RANGE", payload: { formationId: "auto-form-3", startTime: 14.3, endTime: 15.7 } })(source);
+  assert.equal(thirdOf(moved).videoTime, 15.7);
+  const after = onlyThird(moved);
+  assert.equal(seen(after, thirdOf(after)).video, "21");
+  const labels = (s: ChoreographyState) => s.autoAnalysis!.frames.map(f => f.persons.map(p => p.targetDancerId));
+  const before = labels(source);
+  const current = labels(after);
+  for (const [i, frame] of after.autoAnalysis!.frames.entries()) {
+    const inside = frame.timestamp >= 14.3 && frame.timestamp <= 15.7;
+    assert.deepEqual(current[i], inside ? before[i].map(id => id === 1 ? 2 : id === 2 ? 1 : id) : before[i], String(frame.timestamp));
+  }
+  const back = onlyThird(reopened(after));
+  assert.deepEqual(labels(back), before);
+  assert.deepEqual(back.autoAnalysis!.identity!.scopedSwaps ?? [], []);
+});
+
+test("存此刻按修改后真正站定的队形替换，不把已腾出的空档或下一张卡算给上一张", () => {
+  const range = (n: number, startTime: number, endTime: number) => doing({
+    type: "SET_FORMATION_RANGE", payload: { formationId: "auto-form-" + n, startTime, endTime },
+  });
+  const owner = (s: ChoreographyState, time: number) => {
+    const plan = planMomentSave(s.autoAnalysis!, s.choreography.formations, null, time, 0.5);
+    assert.ok("kind" in plan);
+    return plan.kind === "replace" ? plan.target.formationId : "新建";
+  };
+  const moved = range(3, 14.3, 15.7)(swapPiece());
+  assert.equal(owner(moved, 14.4), "auto-form-3");
+  assert.equal(owner(moved, 17.5), "新建");
+  const trimmed = range(2, 8, 9)(swapPiece());
+  assert.equal(owner(trimmed, 10.5), "新建");
+  const adjacent = range(2, 8, 16.5)(range(3, 16.5, 23)(swapPiece()));
+  assert.equal(owner(adjacent, 15.4), "auto-form-2");
+  assert.equal(owner(adjacent, 16.5), "auto-form-3");
+});
+
+test("两段在同一帧真正相接时，舞台、存此刻和单卡对调都把这帧留给前一段", () => {
+  const base = swapPiece();
+  const run = base.autoAnalysis!;
+  // 前卡只多站半个采样周期，时间线没有另让一秒的走位。
+  const edge = 16;
+  const segments = run.segments.map((s, i) => i === 1 ? { ...s, endTime: edge - 0.05 }
+    : i === 2 ? { ...s, startTime: edge } : s);
+  const state = doing({ type: "SET_FORMATION_RANGE", payload: {
+    formationId: "auto-form-2", startTime: segments[1].startTime, endTime: edge,
+  } })({ ...base, autoAnalysis: { ...run, segments } });
+  const cards = state.choreography.formations;
+  const tl = buildFormationTimeline(cards, segments, 24);
+  assert.equal(tl[1].end, edge);
+  assert.equal(tl[2].start, edge);
+  const scoped = (s: ChoreographyState, i: number) => swapOnReview(s, cards[i].videoTime, 1, 2, undefined, cards[i].formationId);
+  const ids = (s: ChoreographyState) => s.autoAnalysis!.frames.slice(159, 162).map(f => f.persons[0].targetDancerId);
+  assert.deepEqual(ids(state), [1, 1, 1]);
+  for (const i of [1, 2]) {
+    const changed = scoped(state, i);
+    assert.deepEqual(ids(changed), i === 1 ? [2, 2, 1] : [1, 1, 2]);
+    assert.equal(canReverseScopedSwap(changed.autoAnalysis!, cards[i], changed.choreography.formations), true);
+    assert.deepEqual(ids(scoped(reopened(changed), i)), ids(state));
+  }
+  for (const t of [edge, edge + 0.0001, edge + 0.001, edge + 0.1]) {
+    const shown = stageAtTime(tl, t).block!.formationId;
+    assert.equal(blockAtTime(tl, t)?.formationId, shown);
+    const plan = planMomentSave(state.autoAnalysis!, cards, null, t, 0.5);
+    assert.ok("kind" in plan && plan.kind === "replace");
+    assert.equal(plan.target.formationId, shown);
+  }
+});
+
+test("相邻两卡首尾接在同一秒时，只在前卡换号不覆盖让出的走位或后卡首帧", () => {
+  const range = (number: number, startTime: number, endTime: number) => doing({
+    type: "SET_FORMATION_RANGE", payload: { formationId: "auto-form-" + number, startTime, endTime },
+  });
+  for (const boundary of [16.5, 17, 18]) {
+    const state = range(2, 8, boundary)(range(3, boundary, 23)(swapPiece()));
+    const cards = state.choreography.formations;
+    const slot = buildFormationTimeline(cards, state.autoAnalysis!.segments, 24)[1];
+    assert.equal(slot.end, boundary - 1);
+    const here = (s: ChoreographyState) => swapOnReview(s, cards[1].videoTime, 1, 2, undefined, cards[1].formationId);
+    const after = here(state);
+    const ids = (s: ChoreographyState) => s.autoAnalysis!.frames.map(f => f.persons.map(p => p.targetDancerId));
+    const before = ids(state);
+    const expected = before.map((row,i) => {
+      const t = state.autoAnalysis!.frames[i].timestamp;
+      return t >= slot.start && t <= slot.end ? row.map(id => id === 1 ? 2 : id === 2 ? 1 : id) : row;
+    });
+    assert.deepEqual(seen(after, thirdOf(after)), seen(state, thirdOf(state)));
+    assert.deepEqual(ids(after), expected);
+    assert.equal(canReverseScopedSwap(after.autoAnalysis!, cards[1], after.choreography.formations), true);
+    const back = here(reopened(after));
+    assert.deepEqual(ids(back), before);
+    assert.deepEqual(back.autoAnalysis!.identity!.scopedSwaps ?? [], []);
+  }
+});
+
+test("改过时间的卡片不把部分重叠的旧记录当作整卡撤回，移至片尾不改视频", () => {
+  const state = onlyThird(swapPiece());
+  assert.equal(canReverseScopedSwap(state.autoAnalysis!, thirdOf(state), state.choreography.formations), true);
+  const retime = (startTime: number, endTime: number) => doing({
+    type: "SET_FORMATION_RANGE", payload: { formationId: "auto-form-3", startTime, endTime },
+  })(state);
+  const narrowed = retime(16, 19);
+  assert.equal(canReverseScopedSwap(narrowed.autoAnalysis!, thirdOf(narrowed), narrowed.choreography.formations), false);
+  const partial = onlyThird(narrowed);
+  assert.equal(partial.autoAnalysis!.identity!.scopedSwaps?.length, 2);
+  assert.equal(canReverseScopedSwap(partial.autoAnalysis!, thirdOf(partial), partial.choreography.formations), true);
+  const tail = retime(24, 30);
+  const changed = onlyThird(tail);
+  assert.equal(changed.autoAnalysis!.frames, tail.autoAnalysis!.frames);
+  assert.deepEqual(changed.autoAnalysis!.identity!.scopedSwaps, tail.autoAnalysis!.identity!.scopedSwaps);
+});
+
+test("只换回当前队形：保留另一笔整段对调及后来复制的片尾队形", () => {
+  const here = (s: ChoreographyState) => swapOnReview(s, thirdOf(s).videoTime, 1, 2, undefined, "auto-form-3");
+  const copy = BETWEEN.find(([name]) => name === "片尾照着加一个队形")![1];
+  for (const prepare of [(s: ChoreographyState) => s, rename, nudge(1)]) {
+    const first = here(prepare(swapPiece()));
+    const both = swapInEditor(first, thirdOf(first), 1, 2);
+    const remaining = here(both);
+    assert.equal(standingSwaps(remaining.autoAnalysis!.identity!.corrections).length, 1);
+    assert.deepEqual(seen(remaining, thirdOf(remaining)), { stage: "21", video: "21", asks: null });
+    const done = swapAllBack(remaining);
+    assert.deepEqual(seen(done, thirdOf(done)), { stage: "12", video: "12", asks: null });
+    const copied = copy(first);
+    const after = here(copied);
+    assert.equal(seen(after, thirdOf(after)).stage, "12");
+    assert.equal(leftToRight(after.choreography.formations[3].dancers), "21");
+    assert.deepEqual(after.choreography.formations[3], copied.choreography.formations[3]);
+  }
+});
+
+test("「只改这个队形」以后做过别的改动，再在这个队形里换回来，也是一样（3.1）", () => {
+  const here = (state: ChoreographyState) => swapOnReview(state, thirdOf(state).videoTime, 1, 2, undefined, "auto-form-3");
+  // 又用别的对调把这两个人换过的不算：那是另一次，还没有换回来。
+  for (const [change, apply] of BETWEEN.filter(([name]) => !/这两人|片尾/.test(name))) told(swapAllBack(here(apply(here(swapPiece())))), `只改这个队形 → ${change} → 换回来`);
 });

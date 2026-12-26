@@ -27,8 +27,10 @@ interface FormationViewerStageProps {
 /** 小图（首页项目卡）里，舞台坐标的 0 和 100 离画布边的距离（画布单位）。小图上只有圆点。 */
 const COMPACT_INSET = 6;
 
-/** 舞台不到这么大时，「舞台后方 / 观众」放不下（会盖住人），只留前沿那道线。 */
+/** 舞台不到这么大时不写「舞台后方」：和橙圈的说明挤在一起，还会盖住后排的人。 */
 const LABEL_MIN_SIDE = 200;
+/** 「观众」写在人下面，小一点的舞台也写：最小的手机上检查页那张约 180 点，以前看不出哪边是前（盲审第十轮 5.4）。 */
+const FRONT_LABEL_MIN_SIDE = 160;
 /** 舞台不到这么大时，橙圈的说明用短的写法。 */
 const FULL_LEGEND_MIN_SIDE = 240;
 /** 「观众」的行高，和它两边各留给前沿线的空（点）。 */
@@ -49,11 +51,12 @@ export default function FormationViewerStage({ dancers, highlightIds, side = 0, 
   const drawn = backToFront(compact ? zoomedSpots(dancers, zoom) : dancers, highlighted);
   const inset = compact ? COMPACT_INSET : viewerInset(side);
   const labels = !compact && (side === 0 || side >= LABEL_MIN_SIDE);
+  const frontLabel = !compact && (side === 0 || side >= FRONT_LABEL_MIN_SIDE);
   // 「观众」写在前沿线上，线在字那里断开：以前字贴着底边写，舞台 240–480 点宽时线正好从字中间划过去（盲审第四轮 2.12 / 4.8）。
   const frontText = tx("观众");
   const [measured, setMeasured] = useState({ side: 0, label: 0 });
   const stageSide = measured.side || side;
-  const frontGap = labels && stageSide > 0
+  const frontGap = frontLabel && stageSide > 0
     ? Math.min(60, ((measured.label || estimatedLabelWidth(frontText)) + FRONT_LABEL_GAP * 2) / stageSide * 100) : 0;
   const unknown = onPressUnidentified ? dancers.filter((dancer) => dancer.unidentified) : [];
   const handlePress = (event: GestureResponderEvent) => {
@@ -62,13 +65,22 @@ export default function FormationViewerStage({ dancers, highlightIds, side = 0, 
   };
   const stage = (
     <View style={[styles.wrapper, compact && styles.compact]}
-      onLayout={labels ? (event) => { const width = event.nativeEvent.layout.width; setMeasured((current) => Math.abs(current.side - width) < 1 ? current : { ...current, side: width }); } : undefined}>
+      onLayout={frontLabel ? (event) => { const width = event.nativeEvent.layout.width; setMeasured((current) => Math.abs(current.side - width) < 1 ? current : { ...current, side: width }); } : undefined}>
       {/* 只有地面裁成圆角；人在它上面，角落里的人写在下面的名字不被圆角切掉。 */}
       <View pointerEvents="none" style={[styles.floor, compact && styles.floorCompact]}>
         <Svg viewBox="0 0 100 100" style={StyleSheet.absoluteFill}>
           <FormationStageBackdrop plain={compact} frontGap={frontGap} inset={inset} zoom={zoom} />
         </Svg>
       </View>
+      {/* 写在地面上：站到前沿的人盖住字，不是字盖住人。 */}
+      {frontLabel ? (
+        <View pointerEvents="none" style={frontGap > 0 ? styles.frontOnLine : styles.frontRow}>
+          <Text testID="viewer-stage-front-label" numberOfLines={1} style={styles.frontText}
+            onLayout={(event) => { const width = event.nativeEvent.layout.width; setMeasured((current) => Math.abs(current.label - width) < 1 ? current : { ...current, label: width }); }}>
+            {frontText}
+          </Text>
+        </View>
+      ) : null}
       <Svg viewBox="0 0 100 100" style={StyleSheet.absoluteFill}>
         {/* 人的位置整体往里收一点：站在舞台最边上、站进侧幕的人，圆点、圈和名字都完整，不被边框切掉。 */}
         <G transform={`translate(${inset} ${inset}) scale(${(100 - 2 * inset) / 100})`}>
@@ -85,14 +97,6 @@ export default function FormationViewerStage({ dancers, highlightIds, side = 0, 
         <Text testID="viewer-stage-ring-legend" pointerEvents="none" numberOfLines={1} style={[styles.ringLegend, labels && styles.ringLegendBelow]}>
           {stageSide > 0 && stageSide < FULL_LEGEND_MIN_SIDE ? tx("虚线圈＝没把握") : tx("橙色虚线圈＝位置没把握")}
         </Text>
-      ) : null}
-      {labels ? (
-        <View pointerEvents="none" style={frontGap > 0 ? styles.frontOnLine : styles.frontRow}>
-          <Text testID="viewer-stage-front-label" numberOfLines={1} style={styles.frontText}
-            onLayout={(event) => { const width = event.nativeEvent.layout.width; setMeasured((current) => Math.abs(current.label - width) < 1 ? current : { ...current, label: width }); }}>
-            {frontText}
-          </Text>
-        </View>
       ) : null}
       {dancers.length === 0 && !compact ? <View pointerEvents="none" style={styles.empty}><Text style={styles.emptyText}>{tx("此队形暂无舞者")}</Text></View> : null}
     </View>

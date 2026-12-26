@@ -24,3 +24,22 @@ export function numberAfterSwaps(swaps: ReadonlyArray<IdentityCorrection>, time:
 export function numberBeforeSwaps(swaps: ReadonlyArray<IdentityCorrection>, time: number, dancer: number): number {
   return swaps.reduceRight(through(time), dancer);
 }
+
+/**
+ * 存着的对调里眼下还作数的，按做的先后。换了又原样换回来的去掉；「一直改到结尾」存的是首尾相接的两条，人看着是一次，合成一条。
+ * 一条是检查页换的、接着的一条是编辑页换的，不合：换回来的做法不一样。
+ */
+export function standingSwaps(swaps: readonly IdentityCorrection[]): IdentityCorrection[] {
+  const out: IdentityCorrection[] = [];
+  for (const swap of swaps) {
+    const last = out[out.length - 1];
+    const samePair = last !== undefined && Math.min(last.a, last.b) === Math.min(swap.a, swap.b) && Math.max(last.a, last.b) === Math.max(swap.a, swap.b);
+    if (samePair && last.time === swap.time && last.endTime === swap.endTime) { out.pop(); continue; }
+    if (samePair && last.endTime !== undefined && Math.abs(last.endTime - swap.time) < 1e-6 && !last.placed && !swap.placed) {
+      out[out.length - 1] = { ...swap, time: last.time, a: last.a, b: last.b };
+      continue;
+    }
+    out.push(swap);
+  }
+  return out;
+}

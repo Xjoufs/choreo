@@ -125,9 +125,7 @@ export function buildIdentityPoseFrames(
     indices.add(det);
     blocked.set(pos, indices);
   }
-  const byFrame = new Map<number, Map<number, number>>();
-  // 经过并框事件后推断得来的号（label.mergeTime 有值）：帧 → 这些号
-  const inferred = new Map<number, Set<number>>();
+  const byFrame = new Map<number, Map<number, IdentityLabel | null>>();
   for (const label of labels) {
     if (blocked.get(label.pos)?.has(label.det)) continue;
     if (!Number.isInteger(label.dancer) || label.dancer < 1 || label.dancer > expectedPeople) continue;
@@ -137,19 +135,15 @@ export function buildIdentityPoseFrames(
       byFrame.set(label.pos, dancers);
     }
     // 同一帧同一编号出现两次时都不用（不猜是哪一个）。
-    dancers.set(label.dancer, dancers.has(label.dancer) ? -1 : label.det);
-    if (label.mergeTime !== undefined && Number.isFinite(label.mergeTime)) {
-      let set = inferred.get(label.pos);
-      if (!set) inferred.set(label.pos, (set = new Set()));
-      set.add(label.dancer);
-    }
+    dancers.set(label.dancer, dancers.has(label.dancer) ? null : label);
   }
   const frames = detection.frames;
   const ghost = staticEdgeGhosts(detection);
-  const lookup = (pos: number, dancer: number) => {
-    const det = byFrame.get(pos)?.get(dancer);
-    const found = det !== undefined && det >= 0 ? frames[pos]?.detections[det] : undefined;
-    return found && !ghost(found.bbox) ? { found, pos } : undefined;
+  const lookup = (pos: number, dancer: number, borrowing = false) => {
+    const label = byFrame.get(pos)?.get(dancer);
+    if (!label || (borrowing && label.frameOnly)) return undefined;
+    const found = frames[pos]?.detections[label.det];
+    return found && !ghost(found.bbox) ? { found, pos, label } : undefined;
   };
 
   const output: NativePoseFrameDetection[] = [];
@@ -168,10 +162,10 @@ export function buildIdentityPoseFrames(
         const beforeOk = before >= 0 && frame.timestamp - frames[before].timestamp <= NEIGHBOUR_SECONDS + 1e-9;
         const afterOk = after < frames.length && frames[after].timestamp - frame.timestamp <= NEIGHBOUR_SECONDS + 1e-9;
         if (!beforeOk && !afterOk) break;
-        found = (beforeOk ? lookup(before, dancer) : undefined) ?? (afterOk ? lookup(after, dancer) : undefined);
+        found = (beforeOk ? lookup(before, dancer, true) : undefined) ?? (afterOk ? lookup(after, dancer, true) : undefined);
       }
       if (found && (found.pos === pos || !denied.some((d) => boxIou(d.bbox, found.found.bbox) > FILL_SAME_BOX_IOU))) {
-        const confidence = inferred.get(found.pos)?.has(dancer) ? INFERRED_IDENTITY_CONFIDENCE : 1;
+        const confidence = Number.isFinite(found.label.mergeTime) ? INFERRED_IDENTITY_CONFIDENCE : 1;
         persons.push(personOf(dancer, found.found, confidence));
       }
     }

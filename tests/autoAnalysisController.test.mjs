@@ -89,6 +89,7 @@ function makeHook(native, options = {}) {
   };
   const h = harness(state, {
     platform: options.platform ?? "ios",
+    isPad: options.isPad ?? false,
     stubs: {
       "expo-modules-core": { requireNativeModule: () => native },
       ...(options.stubs ?? {}),
@@ -171,7 +172,8 @@ test("找完人就在作品上留记号（在问人数之前）；没找到人�
   const native = fakeDetectionNative();
   const { h, hook, videoInfo } = makeHook(native);
   const { hasProjectContent } = h.load("src/state/projectDraft.ts");
-  assert.equal(hasProjectContent(h.state), false, "只导入了视频：还是空作品");
+  assert.equal(hasProjectContent(h.state), true, "视频已选好，逐帧找人前也能存下来");
+  assert.equal(h.state.videoInfo.scanned, undefined, "能存下来不等于已找完人");
   const revision = h.state.sourceRevision;
   const pending = h.render(hook).run(videoInfo);
   const req = await until(() => h.render(hook).peopleRequest, "peopleRequest after detection");
@@ -598,6 +600,107 @@ test("有人一次都没点到：问要不要再点一个时刻，点到了就�
 });
 
 // ── A2: keep screen on (I-5) ────────────────────────────────────────────────
+
+test("iPad 真单人的新缓存可重开，旧单框缓存复扫失败也不丢", async () => {
+  let disk;
+  const open = (native, state) => {
+    native.comparePoseBackends = async () => [[1, 1], [1, 1], [1, 1]];
+    const h = harness(state, { platform: "ios", isPad: true, stubs: {
+      "expo-modules-core": { requireNativeModule: () => native },
+      detectionCache: { detectionCacheKey: v => v.uri, loadDetectionCache: async () => disk,
+        saveDetectionCache: (_, data) => { disk = data; } },
+    } });
+    const hook = h.load("src/hooks/useAutoFormationAnalysis.ts").useAutoFormationAnalysis;
+    const run = async () => {
+      const started = h.render(hook).run(state.videoInfo);
+      const api = await until(() => {
+        const a = h.render(hook);
+        return (a.peopleRequest || a.status === "failed") && a;
+      }, "单人扫描或失败");
+      api.peopleRequest?.cancel();
+      await started;
+      return h.render(hook);
+    };
+    return { h, run };
+  };
+  const first = open(fakeDetectionNative({ duration: 12, lanes: [300] }), {
+    ...harness().state, videoStatus: "loaded", videoInfo: { uri: "file:///solo.mov", duration: 12 } });
+  await first.run();
+  assert.equal(disk.frames.length, 120);
+  const next = fakeDetectionNative({ duration: 12, lanes: [300] });
+  const after = await open(next, first.h.state).run();
+  assert.equal(next.detectCalls, 0);
+  assert.equal(after.scanLost, false);
+  disk = { ...disk, checkedOnPad: undefined };
+  const saved = disk;
+  const failed = await open(fakeDetectionNative({ duration: 12, lanes: [] }), first.h.state).run();
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.scanLost, false);
+  assert.equal(failed.hasDetectionCache, false);
+  assert.equal(disk, saved);
+});
+
+test("iPad 只在同一画面多次复现单框且 CPU 能找到多人时才切换计算路径", async () => {
+  for (const [isPad, samples, expected] of [
+    [true, [[1, 7], [1, 6], [1, 7], [0, 0], [1, 6]], true],
+    [true, [[1, 6], [1, 7], [1, 0]], false],
+    [true, [[1, 6], [1, 7], [2, 5], [1, 4]], false],
+    [true, [[1, 1], [1, 1], [1, 1]], false],
+    [false, [[1, 7], [1, 7], [1, 7]], false],
+    [true, null, false],
+  ]) {
+    const native = fakeDetectionNative({ duration: 12 });
+    const detect = native.detectVideo;
+    let calls = 0, request;
+    native.comparePoseBackends = async () => { calls++; if (!samples) throw Error("probe unavailable"); return samples; };
+    native.detectVideo = input => { request = input; return detect(); };
+    const { h, hook, videoInfo } = makeHook(native, { isPad, duration: 12 });
+    const pending = h.render(hook).run(videoInfo);
+    const people = await until(() => h.render(hook).peopleRequest, "等待人数");
+    people.cancel();
+    await pending;
+    assert.equal(calls, Number(isPad));
+    assert.equal(request.cpuOnly === true, expected);
+    assert.equal(native.detectCalls, 1);
+  }
+});
+
+test("锁屏活动只汇报检测进度，后台挂起、取消或中断后旧回调不能重新启动", async () => {
+  for (const interrupt of [false, true]) {
+    const native = fakeDetectionNative({ duration: 45, hold: true });
+    const events = [];
+    native.reportRecognition = (...args) => events.push(args);
+    const { h, hook, videoInfo } = makeHook(native);
+    const pending = h.render(hook).run(videoInfo, 4);
+    await until(() => native.release, "detecting");
+    try {
+      assert.deepEqual(events.at(-1), ["detecting", -1]);
+      await until(() => events.at(-1)[1] === 50, "50 percent");
+      h.setAppState("background");
+      assert.deepEqual(events.at(-1), ["paused", 50], "锁屏后保留最后一次实测进度");
+      // 系统挂起前若还能读到一次新进度，保持锁屏文案，不宣称会继续在后台运行。
+      native.getDetectionProgress = () => ({ processed: 6, expected: 10, running: true });
+      await until(() => events.at(-1)[1] === 60, "锁屏后最后一次实测");
+      assert.deepEqual(events.at(-1), ["paused", 60]);
+      if (interrupt) {
+        native.fail(new Error("interrupted"));
+      } else {
+        h.setAppState("active");
+        assert.deepEqual(events.at(-1), ["detecting", 60]);
+        h.render(hook).cancel();
+        native.release();
+      }
+      await pending;
+      h.setAppState("active");
+      h.render(hook);
+      assert.deepEqual(events.at(-1), [interrupt ? "interrupted" : "cancelled", -1]);
+    } finally {
+      h.render(hook).cancel();
+      native.release();
+      await pending;
+    }
+  }
+});
 
 test("A2: keep-screen-on tracks active foreground analysis stages and always turns off on background, precheck, cancel, and unmount", async () => {
   const native = fakeDetectionNative({ duration: 45, hold: true });
@@ -1111,6 +1214,114 @@ test("历史点清理把经候选去重删除的蓝框不当作有效命中", ()
   assert.deepEqual(cleanClicks([{pts:0,points:[point]}],data,reviewLine,filtered)[0].points,[]);
 });
 
+
+// 水平线以下是镜面。四个人同一帧的框底会一起落在线上方（680）或下方（720）。
+const floorLine = { a: { x: 0, y: .65 }, b: { x: 1, y: .65 }, sidePoint: { x: .5, y: .95 } };
+
+async function startMirrorNaming(t, duration, above, adjacent = false) {
+  const native = fakeDetectionNative({ duration });
+  const detect = native.detectVideo;
+  native.detectVideo = async () => {
+    const data = await detect();
+    if (adjacent) data.frames[1].t = .04;
+    for (const frame of data.frames) {
+      for (const box of frame.d) box[3] = box[6] = above(frame.t) ? 680 : 720;
+    }
+    return data;
+  };
+  const { h, hook, videoInfo } = makeHook(native, { duration });
+  const api = () => h.render(hook);
+  const pending = api().run(videoInfo, 4);
+  t.after(async () => { api().cancel(); await pending; });
+  const first = await until(() => api().anchorNaming, "第一次点名");
+  assert.equal(first.time, 0);
+  assert.equal(first.points.filter(Boolean).length, 4);
+  return { api, first };
+}
+
+test("首次点名改镜子线：当前截图全部变灰时不能借相邻 40 ms 的框或存入错误编号", async (t) => {
+  const { api, first } = await startMirrorNaming(t, 45, time => time === .04, true);
+  const result = await api().setMirrorExclusion(floorLine);
+  const current = api().anchorNaming;
+  assert.equal(current.imageUri, first.imageUri);
+  assert.deepEqual(current.boxes.map(b => b.inMirror), [true, true, true, true]);
+  assert.deepEqual(current.boxes.map(b => Math.round(b.y2 * 1080)), [720, 720, 720, 720]);
+  assert.equal(result.removedMarks, 4);
+  assert.equal(current.points.filter(Boolean).length, 0);
+  api().confirmNamings();
+  assert.ok(api().anchorNaming);
+  assert.equal(api().savedNamings, 0);
+  await api().setMirrorExclusion(null);
+  assert.equal(api().anchorNaming.boxes.filter(b => !b.inMirror).length, 4);
+});
+
+test("首次点名改镜子线：退回已取好的首张截图也不能借用旁边一帧", async (t) => {
+  const { api, first } = await startMirrorNaming(t, 45, time => time !== 0, true);
+  api().confirmNamings();
+  await until(() => api().anchorNaming?.anchorIndex === 1, "第二次点名");
+  await api().setMirrorExclusion(floorLine);
+  api().previousNaming();
+  const returned = await until(() => api().anchorNaming?.anchorIndex === 0 && api().anchorNaming, "退回首张");
+  assert.equal(returned.imageUri, first.imageUri);
+  assert.deepEqual(returned.boxes.map(b => b.inMirror), [true, true, true, true]);
+  assert.equal(returned.points.filter(Boolean).length, 0);
+});
+
+test("首次点名改镜子线：只剩当前时刻不能换，清线后又能换", async (t) => {
+  const { api, first } = await startMirrorNaming(t, 45, time => time === 0);
+  assert.equal(first.canChangeAnchor, true);
+  await api().setMirrorExclusion(floorLine);
+  assert.equal(api().anchorNaming.canChangeAnchor, false);
+  api().changeAnchor();
+  assert.equal(api().anchorNaming.imageUri, first.imageUri);
+  await api().setMirrorExclusion(null);
+  assert.equal(api().anchorNaming.canChangeAnchor, true);
+  api().changeAnchor();
+  await until(() => api().anchorNaming?.time > 0, "清线后换到有人的时刻");
+});
+
+test("首次点名改镜子线：清掉未点过的候选队列后有时刻可换，不会困在全灰画面", async (t) => {
+  const { api, first } = await startMirrorNaming(t, 21, time => time !== 0);
+  assert.equal(first.canChangeAnchor, false);
+  await api().setMirrorExclusion(floorLine);
+  assert.equal(api().anchorNaming.canChangeAnchor, true);
+  api().changeAnchor();
+  const next = await until(() => api().anchorNaming, "换到线外有人那一刻");
+  assert.equal(next.time, 5);
+  assert.equal(next.boxes.filter(b => !b.inMirror).length, 4);
+});
+
+test("补点名换时刻：网格候选用尽后仍能换到同号矛盾后的另一帧", async (t) => {
+  const native = fakeDetectionNative({ duration: 60 });
+  const detect = native.detectVideo;
+  native.detectVideo = async () => {
+    const data = await detect();
+    // 除首尾和 30 秒外，5 秒网格上没人。网格之间仍可按冲突挑点。
+    for (const frame of data.frames) if (frame.t % 5 === 0 && frame.t !== 0 && frame.t !== 30) frame.d = [];
+    return data;
+  };
+  const identity = {
+    ...harness().load("src/cv/identity/index.ts"),
+    runIdentityAsync: async () => ({ labels: [], conflictEvents: [{ time: 11, dancers: [1, 2] }] }),
+  };
+  const { h, hook, videoInfo } = makeHook(native, { duration: 60, stubs: { identity } });
+  const api = () => h.render(hook);
+  const pending = api().run(videoInfo, 4);
+  t.after(async () => { api().cancel(); await pending; });
+  for (const index of [0, 1, 2]) {
+    await until(() => api().anchorNaming?.anchorIndex === index, "完成一轮点名");
+    markEveryone(api);
+  }
+  await until(() => h.alerts.some(([title]) => title.includes("建议再补点")), "建议补点");
+  press(h, "再点 2 次");
+  const extra = await until(() => api().anchorNaming, "同号矛盾后补点");
+  assert.equal(extra.time, 11.5);
+  assert.equal(extra.canChangeAnchor, true);
+  api().changeAnchor();
+  const other = await until(() => api().anchorNaming, "同号矛盾后的另一帧");
+  assert.equal(other.time, 11.6);
+  assert.equal(other.reason.conflict, true);
+});
 
 test("原点名帧的框全被镜子线划掉时，历史点不迁到半个周期内的邻帧（审查第 3 轮）", () => {
   const {load}=harness();

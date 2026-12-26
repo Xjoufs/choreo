@@ -266,6 +266,21 @@ test("完整路线：两个队形首尾相接、中间没有换位的时间，�
   assert.deepEqual(moves.map((move) => [move.id, move.from.x, move.to.x]), [[1, 20, 80], [3, 30, 40], [4, 60, 70]]);
 });
 
+// 第十轮复查 2.2：下一个队形别人都不挪、只有 5 号上场时，牌子写「下一个队形没人动」，图上也没有他。
+test("完整路线：下一个队形才上场的人，给出他站到哪；人和站位都不变才算没人动", () => {
+  const [stand, more] = [[[20, 50], [50, 80]], [[20, 50], [50, 80], [80, 30]]] as XY[][];
+  const to = (next: XY[], change: (item: Formation) => Formation = (item) => item, from: XY[] = stand) =>
+    routesFrom(buildFormationTimeline([formation("A", 1, from), change(formation("B", 11, next))], holds), "A")!;
+  assert.deepEqual(to(more), { formationId: "A", moves: [], enters: [{ id: 3, to: { x: 80, y: 30 } }] });
+  assert.deepEqual(to(stand), { formationId: "A", moves: [], still: true });
+  assert.deepEqual(to(stand, undefined, more), { formationId: "A", moves: [] }, "有人下场：不是没人动");
+  // 有没认出来的人时，多出来的编号可能就是他：不说谁上场，也不说没人动。
+  const unknown = (item: Formation): Formation => ({ ...item, dancers: item.dancers.map((dancer) => (dancer.id === 2 ? { ...dancer, unidentified: true } : dancer)) });
+  assert.deepEqual(to(stand, unknown), { formationId: "A", moves: [] });
+  const unsure = routesFrom(buildFormationTimeline([unknown(formation("A", 1, stand)), formation("B", 11, more)], holds), "A")!;
+  assert.deepEqual(unsure, { formationId: "A", moves: [] });
+});
+
 test("时间条：默认只把走动时段画成换位，其余是「原地」；已到位那段归后一个队形", () => {
   const segments = timelineSegments(timeline, 30, trajectories).filter((s) => s.end <= 10 + 1e-9);
   assert.deepEqual(segments.map((s) => [s.kind, s.start, s.end]), [
