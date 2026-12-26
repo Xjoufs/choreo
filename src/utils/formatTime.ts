@@ -10,6 +10,12 @@ export function formatTime(seconds: number, options?: { padMinutes?: boolean }):
   return `${minuteLabel}:${String(remainder).padStart(2, "0")}`;
 }
 
+/** 0:12.4：写到十分之一秒，整秒也带「.0」。要比先后的时刻用它：按整秒写，差零点几秒的几个人就都一样（盲审第十轮 3.4）。 */
+export function formatTenths(seconds: number): string {
+  const tenths = Math.round((Number.isFinite(seconds) ? Math.max(0, seconds) : 0) * 10);
+  return `${formatTime(Math.floor(tenths / 10))}.${tenths % 10}`;
+}
+
 export function formatTimeRange(startTime: number, endTime: number): string {
   const start = formatTime(startTime);
   const end = formatTime(endTime);

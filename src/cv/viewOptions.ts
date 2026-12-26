@@ -1,23 +1,29 @@
 /**
- * 同步播放 / 复核页"怎么看"的纯函数（设计稿第四节）：原始站位视图、真实轨迹分段、点舞台选人。
+ * 同步播放 / 复核页"怎么看"的纯函数（设计稿第四节）：原始站位视图、橙色虚线圈、真实轨迹分段、点舞台选人。
  * 不依赖界面，单测直接测。
  */
-import type { Formation, FormationDancer } from "../types/formation";
+import type { Formation, FormationDancer, FormationReviewReason } from "../types/formation";
 import type { HoldSpan, StageMoment } from "./formationTimeline";
 import type { TrajectoryPoint } from "./realTrajectories";
 
 /**
- * 打开「原始站位」时每个队形显示什么：队形里现在这些人，站在识别到的位置，手动改过的队形也一样
- *（盲审第七轮 2.12 / 3.8：标着「原始站位」，手改过的队形画的却是改过的位置，拿来和视频对照会以为视频里本来就这么站）。
- * 识别时不在这个队形里的人（后来加的）没有识别到的位置，留在现在的位置；去掉了的人不回来。和编辑页「恢复原始站位」同一条。
+ * 打开「原始站位」时每个队形显示什么：识别到的站位；站位是人定的（placed，见 handPlacedFormations）画人定的那一份。
+ * 盲审第十轮 1.2：开着它点「改这个队形」，挪完人回来图上一个人没动，队形名却变了。改过的队形，识别到的站位已经不是用户要的，
+ * 要看编辑页里有「显示原始站位」。第七轮（2.12 / 3.8）定过「手改过的也画识别到的」，那时没有一处说图上画的是谁的站位，
+ * 拿来和视频对会以为视频里就这么站；现在舞台角上的牌子、联动条都写明，两边都说得通。
  */
-export function formationsForView<D extends { id: number }, T extends { dancers: D[]; rawDancers?: D[]; isManuallyEdited?: boolean }>(formations: T[], raw: boolean): T[] {
+export function formationsForView<D, T extends { formationId: string; dancers: D[]; rawDancers?: D[] }>(formations: T[], raw: boolean, placed: ReadonlySet<string>): T[] {
   if (!raw) return formations;
-  return formations.map((formation) => {
-    if (!formation.rawDancers) return formation;
-    if (!formation.isManuallyEdited) return { ...formation, dancers: formation.rawDancers };
-    const detected = new Map(formation.rawDancers.map((dancer) => [dancer.id, dancer]));
-    return { ...formation, dancers: formation.dancers.map((dancer) => detected.get(dancer.id) ?? dancer) };
+  return formations.map((formation) => formation.rawDancers && !placed.has(formation.formationId)
+    ? { ...formation, dancers: formation.rawDancers } : formation);
+}
+
+/** 识别到的站位和现在存着的有人不一样：「原始站位」开和关，这个队形的图会变。 */
+export function rawDiffers(formation: Formation): boolean {
+  const raw = new Map((formation.rawDancers ?? []).map((dancer) => [dancer.id, dancer]));
+  return formation.dancers.some((dancer) => {
+    const other = raw.get(dancer.id);
+    return other !== undefined && (Math.abs(other.x - dancer.x) > 0.05 || Math.abs(other.y - dancer.y) > 0.05);
   });
 }
 
@@ -29,36 +35,70 @@ const SAME_SPOT = 0.5;
  * 不能只看 isManuallyEdited：改名字、改起止时间、「从此起对调编号」也会把它变成 true，人站的地方却还是视频里那样。
  * 所以拿识别结果里的同一个队形来比，按 trackId（视频里的那个人）认：对调编号以后视频上的牌子跟着换，不算挪过；
  * 「交换位置（仅此队形）」牌子不换，算。recognised 是这份作品的识别结果里存着的队形。
+ * 点过「恢复原始站位」、人都站回识别到的地方的，也不算。
  */
 export function handPlacedFormations(formations: readonly Formation[], recognised: readonly Formation[]): Set<string> {
   const person = (dancer: FormationDancer) => dancer.trackId ?? `#${dancer.id}`;
   const detected = new Map(recognised.map((formation) => [formation.formationId, formation.dancers]));
-  return new Set(formations.filter((formation) => {
-    if (!formation.isManuallyEdited) return false;
-    const before = new Map((detected.get(formation.formationId) ?? []).map((dancer) => [person(dancer), dancer]));
-    return before.size !== formation.dancers.length || formation.dancers.some((dancer) => {
+  const stillThere = (dancers: readonly FormationDancer[], found: readonly FormationDancer[]) => {
+    const before = new Map(found.map((dancer) => [person(dancer), dancer]));
+    return before.size === dancers.length && dancers.every((dancer) => {
       const was = before.get(person(dancer));
-      return !was || Math.hypot(was.x - dancer.x, was.y - dancer.y) > SAME_SPOT;
+      return was !== undefined && Math.hypot(was.x - dancer.x, was.y - dancer.y) <= SAME_SPOT;
     });
-  }).map((formation) => formation.formationId));
+  };
+  return new Set(formations.filter(({ formationId, dancers, rawDancers, isManuallyEdited }) => isManuallyEdited &&
+    !stillThere(dancers, detected.get(formationId) ?? []) && !(rawDancers && stillThere(dancers, rawDancers)))
+    .map((formation) => formation.formationId));
+}
+
+/** 这一刻舞台上画的是不是人定的站位（placed，见上）：站定的、正在走出或走进的队形里有一个是。 */
+export function handPlacedAt({ phase, block, next }: StageMoment, placed: ReadonlySet<string>): boolean {
+  const drawn = phase === "move" ? [block, next] : [block ?? next];
+  return drawn.some((item) => item !== null && placed.has(item.formationId));
 }
 
 /**
- * 这一刻舞台上画的是不是人改过的：站定的队形、正在走进或走出的队形，站位是人定的（placed，见上），
+ * 这一刻舞台上画的是不是人改过的：站位是人定的（handPlacedAt），
  * 或者起止时间被人改过、中间删掉过一个队形，舞台这时走的和视频里不在同一处。
  */
 export function editedAt(moment: StageMoment, time: number, placed: ReadonlySet<string>, holds: readonly HoldSpan[] | undefined): boolean {
   const { phase, block, next } = moment;
   // 还没到第一个队形时舞台只是先摆着它，不算在走进。
   if (!block) return false;
-  if (placed.has(block.formationId)) return true;
+  if (handPlacedAt(moment, placed)) return true;
   if (phase === "hold") {
     const hold = block.startMoved || block.endMoved ? holds?.find((span) => span.linkedFormationId === block.formationId) : undefined;
     return hold !== undefined && (time < hold.startTime || time > hold.endTime);
   }
   if (phase === "arrived") return block.startMoved === true;
-  return block.endMoved === true || next?.startMoved === true || next?.afterDeleted === true ||
-    (phase === "move" && next !== null && placed.has(next.formationId));
+  return block.endMoved === true || next?.startMoved === true || next?.afterDeleted === true;
+}
+
+/**
+ * 待确认的那句话（describeReviewReason）说的是「站位没把握」时，句子指的是哪几位（被挡住、明显变矮）。
+ * 选哪一条原因和那句话一致：编号改过排最前，那时句子说的是编号，不画圈。
+ */
+function doubtedByReason(reasons: FormationReviewReason[] | undefined): number[] {
+  if (!reasons || reasons.some((reason) => reason.kind === "renumbered")) return [];
+  const occluded = reasons.find((reason) => reason.kind === "occluded" && reason.dancerIds.length > 0);
+  if (occluded) {
+    const wholeIds = occluded.wholeDancerIds ?? (occluded.whole ? occluded.dancerIds : []);
+    return wholeIds.length > 0 ? wholeIds : occluded.dancerIds;
+  }
+  return reasons.find((reason) => reason.kind === "posture" && reason.dancerIds.length > 0)?.dancerIds ?? [];
+}
+
+/**
+ * 橙色虚线圈（「位置没把握」）套谁：识别时就标了 depthUncertain 的人，加上还待确认的队形里那句话点到的人。
+ * 检查页、跟视频看、改队形页都用这一份。以前只有检查页加了后一半，同一个队形那边圈着 1、6 号，别的页只圈 1 号（盲审第十轮 1.4 / 3.12）。
+ * 只用来画：存着的队形不动，确认以后句子没了，圈也就都没了。
+ */
+export function withPositionDoubts<F extends Pick<Formation, "dancers" | "needsReview" | "reviewReasons">>(formation: F): F {
+  const doubted = formation.needsReview === true ? doubtedByReason(formation.reviewReasons) : [];
+  if (doubted.length === 0) return formation;
+  return { ...formation, dancers: formation.dancers.map((dancer) =>
+    doubted.includes(dancer.id) && !dancer.depthUncertain && !dancer.unidentified ? { ...dancer, depthUncertain: true } : dancer) };
 }
 
 /** 把一条真实轨迹拆成连续的几段：看到的段画实线，补的 / 可疑的段画虚线（设计稿第四节）。 */
@@ -90,19 +130,42 @@ function buildRuns(points: TrajectoryPoint[]): Array<{ seen: boolean; points: st
   return runs;
 }
 
-/** 点舞台：离点到的位置最近、且在一个圆点直径（至少 44 点）以内的人；没有就是 null（点空白）。 */
+/**
+ * 舞台上谁画在谁上面：靠近观众的（y 大的；走位线、空心圈看要去的位置）后画，盖住后面的人，和视频里前排挡住后排一样。
+ * onTop 说的人（正在只看的、选中的、手指拖着的）画在最上面。
+ * 以前按编号画，重叠时总是大号盖住小号，「谁从谁前面过」给的正好是反的（盲审第十轮 3.2）。
+ * 每一处舞台、小图都按它排；点中了谁（dancerUnder）也按它算，点到的就是看到的那个。一样近的照原来的先后，不来回换。
+ */
+export function backToFront<T extends { y: number } | { to: { y: number } }>(items: readonly T[], onTop?: (item: T) => boolean): T[] {
+  const near = (item: T) => "to" in item ? item.to.y : item.y;
+  const raised = (item: T) => (onTop?.(item) ? 1 : 0);
+  return [...items].sort((a, b) => raised(a) - raised(b) || near(a) - near(b));
+}
+
+/**
+ * 这一下点到了谁。drawn 按画的先后排（backToFront），distance 是离这个人的圆点中心多远。
+ * 点在圆点上（dot 以内）：几个人叠着时是最上面、看得见的那个；没点在谁的圆点上：reach 以内最近的那个。
+ */
+export function dancerUnder<T>(drawn: readonly T[], distance: (dancer: T) => number, dot: number, reach: number): T | null {
+  let covering: T | null = null;
+  let nearest: { dancer: T; away: number } | null = null;
+  for (const dancer of drawn) {
+    const away = distance(dancer);
+    if (away > reach) continue;
+    if (away <= dot) covering = dancer;
+    if (!nearest || away <= nearest.away) nearest = { dancer, away };
+  }
+  return covering ?? nearest?.dancer ?? null;
+}
+
+/** 点舞台：点到的圆点，或离得最近、且在一个圆点直径（至少 44 点）以内的人；没有就是 null（点空白）。dancers 按画的先后排（backToFront）。 */
 export function dancerAtPoint(
-  dancers: Array<{ id: number; x: number; y: number }>, x: number, y: number,
+  dancers: ReadonlyArray<{ id: number; x: number; y: number }>, x: number, y: number,
   /** 舞台边长（点）。 */ side: number,
   /** 圆点半径（舞台坐标）。 */ dotRadius: number,
 ): number | null {
   const reach = Math.max(dotRadius * 2, side > 0 ? (44 / side) * 100 / 2 + dotRadius : 0);
-  let best: { id: number; distance: number } | null = null;
-  for (const dancer of dancers) {
-    const distance = Math.hypot(dancer.x - x, dancer.y - y);
-    if (distance <= reach && (!best || distance < best.distance)) best = { id: dancer.id, distance };
-  }
-  return best ? best.id : null;
+  return dancerUnder(dancers, (dancer) => Math.hypot(dancer.x - x, dancer.y - y), dotRadius, reach)?.id ?? null;
 }
 
 /** 点到的地方（点）是舞台坐标的哪里。side 是舞台方框的边长；inset 是舞台 0 / 100 离方框边的画布单位，画的时候留了多少这里就扣多少。 */

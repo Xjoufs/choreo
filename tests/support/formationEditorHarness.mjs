@@ -16,7 +16,7 @@ const sourceRoot = process.env.FORMATION_EDITOR_SOURCE_ROOT || path.resolve(proc
 
 // Run the production component, hook and reducer. Only React scheduling and
 // native/DOM host surfaces are substituted; no gesture or history logic is mocked.
-export function harness({ platform = "ios", workspace = false, screen = false, before = null, liveEditor = false, extendedRouter = false, lazyRoute = false, entry = null, mirrored = false, onUndo, onRedo, hapticError = null, dancers = [{ id: 1, name: "1", x: 50, y: 50 }], rawDancers, onNotice, undoEnabled, stageNotices, windowSize = { width: 390, height: 844 }, project = {} } = {}) {
+export function harness({ platform = "ios", workspace = false, screen = false, before = null, liveEditor = false, extendedRouter = false, lazyRoute = false, entry = null, mirrored = false, rawView = false, onUndo, onRedo, hapticError = null, dancers = [{ id: 1, name: "1", x: 50, y: 50 }], rawDancers, onNotice, undoEnabled, stageNotices, windowSize = { width: 390, height: 844 }, project = {} } = {}) {
   let cursor = 0;
   const slots = [];
   let effects = [];
@@ -112,6 +112,8 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
           return { useEditor: () => ({ state: editorState, dispatch: send }), useEditorDispatch: () => send, useEditorStateRef: () => ({ current: editorState }) }; })()
       : { useEditor: () => ({ dispatch: (action) => { editorActions.push(action); } }), useEditorDispatch: () => (action) => { editorActions.push(action); }, useEditorStateRef: () => ({ current: { currentTime: 0, isPlaying: false } }) },
     useMirrorView: { useMirrorView: () => [mirrored, () => {}] },
+    // 「怎么看」的开关存在本机里；这一页只读「原始站位」。
+    useProjectViewFlag: { useProjectViewFlag: (flag) => [flag === "raw" && rawView, () => {}, true] },
     useProjectFileActions: { useProjectFileActions: () => ({ save: async () => {}, saveStatus: "saved" }) },
     Header: { __esModule: true, default: "Header" },
     VideoPanel: { __esModule: true, default: "VideoPanel" },

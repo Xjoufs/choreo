@@ -84,7 +84,7 @@ export default function StageArtwork({
         </Animated.View>
       ))}
       <View style={styles.frontLine} />
-      {!compact && <Text style={styles.frontLabel}>{tx("舞台前方")}</Text>}
+      {!compact && <Text style={styles.frontLabel}>{tx("观众")}</Text>}
     </View>
   );
 }
@@ -190,10 +190,11 @@ const styles = StyleSheet.create({
   },
   frontLabel: {
     position: "absolute",
-    bottom: 2,
+    bottom: 1,
     width: "100%",
     color: "rgba(247,245,240,0.42)",
-    fontSize: 8,
+    fontSize: 12,
+    lineHeight: 15,
     fontWeight: "700",
     textAlign: "center",
   },

@@ -616,11 +616,11 @@ test("viewer and editor share a dark stage with one explicit dancer palette", ()
   assert.match(editor, /<FormationStageBackdrop workspace grid=\{grid\}\s*\/>/);
   assert.doesNotMatch(viewer, /DANCER_COLORS|getDancerColor|#fbfcfc/i);
   assert.match(marker, /dancerDisplayColor\(dancer\)/);
-  // 地面只画线；「舞台后方 / 舞台前方」用普通文字写在舞台上（12 号字起），颜色只从 STAGE_COLORS 取。
+  // 地面只画线；「舞台后方 / 观众」用普通文字写在舞台上（12 号字起），颜色只从 STAGE_COLORS 取。
   assert.doesNotMatch(backdrop, /SvgText|#[0-9a-fA-F]{6}/);
   assert.match(backdrop, /STAGE_COLORS\.floor/);
   assert.match(viewer, /舞台后方/);
-  assert.match(viewer, /舞台前方/);
+  assert.match(viewer, /观众/);
 });
 
 test("dancer tap selects before optional name or color editing", () => {

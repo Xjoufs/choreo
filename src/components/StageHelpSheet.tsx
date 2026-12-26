@@ -45,7 +45,6 @@ interface StageHelpProps {
   tidied: boolean;
   /** 走位线画的是视频里实际走的路；不是就是两个位置之间的直线。 */
   realPaths: boolean;
-  fullPaths: boolean;
   trajectories?: TrajectoryMap;
   /** 正在只看几号；看全部是 null。小图上只画他的来路，别人的不画，也就不讲。 */
   focusId?: number | null;
@@ -54,7 +53,7 @@ interface StageHelpProps {
 }
 
 /** 这一页要讲的几条。 */
-function stageHelp({ page, timeline, mirrored, tidied, realPaths, fullPaths, trajectories, focusId = null, pendingMoves }: StageHelpProps) {
+function stageHelp({ page, timeline, mirrored, tidied, realPaths, trajectories, focusId = null, pendingMoves }: StageHelpProps) {
   const sync = page === "sync";
   const some = (test: (dancer: TimelineBlock["dancers"][number]) => boolean) => timeline.some((block) => block.dancers.some(test));
   const drawn = (id: number) => sync || focusId === null || id === focusId;
@@ -64,8 +63,8 @@ function stageHelp({ page, timeline, mirrored, tidied, realPaths, fullPaths, tra
   // 只看一个人时，第一张卡上他也算上场（小图同一个规矩，见 MiniFormationStage）。
   const enters = timeline.some((block, index) => (index > 0 || focusId !== null) && summarizeCastChange(timeline[index - 1]?.dancers ?? [], block.dancers).entered.some(drawn));
   // 真实走位里有没有看得清的一段：全是推算的就没有实线。
-  const solid = sync && walks && realPaths && [...(trajectories?.values() ?? [])].some((paths) => [...paths.values()].some((path) => path.points.some((point) => point.kind === "seen")));
-  const kinds = legendTrackKinds(timeline, { realPaths, fullPaths, trajectories });
+  const solid = sync && walks && realPaths && [...(trajectories?.values() ?? [])].some((paths) => [...paths.values()].some((path) => !path.fallback && path.activePoints?.some((point) => point.kind === "seen")));
+  const kinds = legendTrackKinds(timeline, { realPaths, trajectories });
   const stage: Array<[string, ReactNode, string]> = [[
     "sides",
     <Sample key="s">
@@ -122,7 +121,7 @@ function stageHelp({ page, timeline, mirrored, tidied, realPaths, fullPaths, tra
   // 小图上不画这个圈。
   if (sync && some((dancer) => dancer.depthUncertain === true)) stage.push(["ring",
     <Sample key="s"><Dot /><Circle cx="20" cy="14" r="12" fill="none" stroke={DEPTH_RING_COLOR} strokeWidth="1.4" strokeDasharray="3 2.4" /></Sample>,
-    tx("橙色虚线圈：这个人站得靠前还是靠后没把握。")]);
+    tx("橙色虚线圈：这个人的位置没把握，可能站偏了。")]);
   if (tidied) stage.push(["tidied",
     <Sample key="s">{[8, 20, 32].map((x) => <Circle key={x} cx={x} cy="14" r="4" fill={BLUE} />)}</Sample>,
     tx("识别出的队形会摆整齐：左右对称、间距相等。想看原来的，打开「原始站位」。")]);
@@ -142,7 +141,7 @@ function stageHelp({ page, timeline, mirrored, tidied, realPaths, fullPaths, tra
 export default function StageHelpSheet({ visible, onClose, ...props }: StageHelpProps & { visible: boolean; onClose: () => void }) {
   const { height } = useWindowDimensions();
   const { stage, track } = useMemo(() => (visible ? stageHelp(props) : { stage: [], track: [] }),
-    [visible, props.page, props.timeline, props.mirrored, props.tidied, props.realPaths, props.fullPaths, props.trajectories, props.focusId, props.pendingMoves]);
+    [visible, props.page, props.timeline, props.mirrored, props.tidied, props.realPaths, props.trajectories, props.focusId, props.pendingMoves]);
   // 小手机上正好露出整五条、下面就是「知道了」，看着像只有五条（盲审第九轮合并后复查）：没滑到底时，底边写一句下面还有。
   const box = useRef({ view: 0, content: 0, y: 0 });
   const [more, setMore] = useState(false);

@@ -19,6 +19,7 @@ import {
   type ViewInstance,
 } from "react-native";
 import { getFormationStageSize, WORKSPACE_GRID_DIVISIONS, WORKSPACE_STAGE_ASPECT, nearestDancerGap, workspaceMarkerScale } from "./formationStageSizing";
+import { DOT_RADIUS, WORKSPACE_DOT_RADIUS } from "./stageMarks";
 import Svg, { Circle, G, Rect, Text as SvgText } from "react-native-svg";
 
 import type { FormationDancer } from "../types/formation";
@@ -29,6 +30,7 @@ import { useMirroredFormationEditor } from "../hooks/useMirroredFormationEditor"
 import { useFormationRefit, type RefitSession } from "../hooks/useFormationRefit";
 import RefitBar, { refitOptionLabel } from "./RefitBar";
 import type { RefitScope } from "../cv/formationRefit";
+import { backToFront, dancerUnder, withPositionDoubts } from "../cv/viewOptions";
 import FadeInView from "./motion/FadeInView";
 import { useTweenedDancers } from "./motion/useTweenedDancers";
 import { dancerDisplayColor } from "../utils/dancerAppearance";
@@ -161,7 +163,7 @@ function snapDrag(held: FormationDancer, group: boolean, dx: number, dy: number)
 function dancerLabel(d: Pick<FormationDancer, "id" | "name" | "unidentified">): string {
   return d.unidentified ? tx("\"?\"") : d.name === String(d.id) ? tx("{0} 号", d.id) : tx("{0} 号 {1}", d.id, d.name);
 }
-/** 舞台上下各留一点边。「舞台后方 / 舞台前方」现在写在舞台里面（贴着上下边），不再在外面各占一行。 */
+/** 舞台上下各留一点边。「舞台后方 / 观众」现在写在舞台里面（贴着上下边），不再在外面各占一行。 */
 const STAGE_VERTICAL_MARGIN = 8;
 
 export default function FormationEditor({
@@ -302,32 +304,28 @@ export default function FormationEditor({
   // 圆点按存下来的站位定大小（拖动途中不跟着变），挤的队形自动小一点。
   const markerScale = workspaceMarkerScale(workspaceWidth * zoom, nearestDancerGap(dancers));
   const stageDancers = useTweenedDancers(
-    dancers.map(d => groupPreview?.find(preview => preview.id === d.id) ?? d),
+    // 橙色虚线圈和检查页、跟视频看套同一批人。只在画的这一份上加：dancers 是要存回去的那一份。
+    withPositionDoubts({ ...selectedFormation, dancers: dancers.map(d => groupPreview?.find(preview => preview.id === d.id) ?? d) }).dancers,
     // 镜像和不镜像是两幅画：一个翻过来，人直接在那儿，不从对面走过来。
     { animate: workspace && groupPreview === null, scope: transitionScope && `${transitionScope}${mirrored ? ":mirrored" : ""}` },
   );
   const selectedDancer = dancers.find((d) => d.id === selectedDancerId) ?? null;
+
+  /** 画在最上面的人：选中的、正拖着的（按下去就选中了）。没选时按谁靠近观众排（backToFront）。 */
+  const onTop = useCallback((dancer: FormationDancer) => (workspace ? selectedIds.includes(dancer.id) : dancer.id === selectedDancerId),
+    [workspace, selectedIds, selectedDancerId]);
 
   /* ── 查找附近舞者 ────────────────────────────────────── */
 
   const findNearestDancer = useCallback(
     /** radius：工作区判定半径（屏幕点），默认 22（手指）；用笔时小一些。 */
     (vx: number, vy: number, radius?: number): FormationDancer | null => {
-      let nearest: FormationDancer | null = null;
-      let minDist = workspace ? radius ?? 22 : HIT_THRESHOLD;
       const bounds = (stageRef.current as HTMLDivElement | null)?.getBoundingClientRect?.() ?? stageLayoutRef.current;
-      for (const d of dancers) {
-        const dx = d.x - vx;
-        const dy = d.y - vy;
-        const dist = workspace ? Math.hypot(dx * bounds.width / 100, dy * bounds.height / 100) : Math.sqrt(dx * dx + dy * dy);
-        if (dist < minDist) {
-          minDist = dist;
-          nearest = d;
-        }
-      }
-      return nearest;
+      const [scaleX, scaleY] = workspace ? [bounds.width / 100, bounds.height / 100] : [1, 1];
+      return dancerUnder(backToFront(dancers, onTop), (d) => Math.hypot((d.x - vx) * scaleX, (d.y - vy) * scaleY),
+        workspace ? WORKSPACE_DOT_RADIUS * markerScale * scaleX : DOT_RADIUS, workspace ? radius ?? 22 : HIT_THRESHOLD);
     },
-    [dancers, workspace, stageLayoutRef],
+    [dancers, workspace, stageLayoutRef, onTop, markerScale],
   );
 
   /* ── 布局测量 ────────────────────────────────────────── */
@@ -1154,7 +1152,7 @@ export default function FormationEditor({
             <Text numberOfLines={1} style={workspaceStyles.backLabel}>{workspaceWidth * zoom < 200 ? tx("后") : tx("舞台后方")}</Text>
           </View>
           {/* 橙色虚线圈在这一页也要说是什么：以前只有检查页写了，这里看着像「已选中」（盲审第四轮 3.4）。 */}
-          {workspaceWidth * zoom >= 150 && dancers.some(d => d.depthUncertain && !d.unidentified)
+          {workspaceWidth * zoom >= 150 && stageDancers.some(d => d.depthUncertain && !d.unidentified)
             ? <Text testID="formation-ring-legend" pointerEvents="none" numberOfLines={1} style={workspaceStyles.ringLegend}>
               {workspaceWidth * zoom < (mirrored ? 320 : 240) ? tx("虚线圈＝没把握") : tx("橙色虚线圈＝位置没把握")}</Text> : null}
           <View style={workspaceStyles.stage}>
@@ -1166,7 +1164,7 @@ export default function FormationEditor({
               {ghosts && previousFormation && <G testID="formation-ghost-layer" opacity={0.45} pointerEvents="none">
                 {previousFormation.dancers.map(d => <DancerMarker key={`ghost-${d.id}`} dancer={d} isSelected={false} workspace scale={markerScale} />)}
               </G>}
-              {stageDancers.map(d => <DancerMarker key={d.id} dancer={d} isSelected={selectedIds.includes(d.id)} workspace scale={markerScale} />)}
+              {backToFront(stageDancers, onTop).map(d => <DancerMarker key={d.id} dancer={d} isSelected={selectedIds.includes(d.id)} workspace scale={markerScale} />)}
               {hoverDancer && !adding && <G testID="formation-hover-ring" pointerEvents="none"
                 transform={`translate(${hoverDancer.x} ${hoverDancer.y}) scale(${markerScale}) translate(${-hoverDancer.x} ${-hoverDancer.y})`}>
                 <Circle cx={hoverDancer.x} cy={hoverDancer.y} r={4.2} fill="none" stroke="#FFFFFF" strokeWidth={0.35} strokeDasharray="1 0.8" />
@@ -1180,7 +1178,7 @@ export default function FormationEditor({
               onPointerDown={stagePointer("down")} onPointerMove={stagePointer("move")} onPointerUp={stagePointer("up")}
               onPointerCancel={stagePointer("cancel")} onPointerLeave={stagePointer("leave")} />
           </View>
-          <Text pointerEvents="none" numberOfLines={1} style={workspaceStyles.frontLabel}>{workspaceWidth * zoom < 200 ? tx("前（观众）") : tx("舞台前方（观众）")}</Text>
+          <Text pointerEvents="none" numberOfLines={1} style={workspaceStyles.frontLabel}>{tx("观众")}</Text>
         </View>
         {!dancers.length && !adding && <View testID="formation-empty-stage" pointerEvents="box-none" style={workspaceStyles.emptyStage}>
           <Text style={workspaceStyles.emptyTitle}>{tx("这个队形还没有舞者")}</Text>
@@ -1345,7 +1343,7 @@ export default function FormationEditor({
           <FormationStageBackdrop />
 
           {/* 舞者点位 */}
-          {dancers.map((dancer) => (
+          {backToFront(dancers, onTop).map((dancer) => (
             <DancerMarker
               key={dancer.id}
               dancer={dragPreview?.formationId === selectedFormationId && dragPreview.dancerId === dancer.id

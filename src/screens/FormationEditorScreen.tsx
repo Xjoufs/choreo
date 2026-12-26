@@ -10,6 +10,7 @@ import VideoPanel from "../components/VideoPanel";
 import ProjectTitle, { useProjectTitleEdit } from "../components/ui/ProjectTitle";
 import { STUDIO_COLORS, STUDIO_TOUCH, STUDIO_TYPE } from "../constants/theme";
 import { useMirrorView } from "../hooks/useMirrorView";
+import { useProjectViewFlag } from "../hooks/useProjectViewFlag";
 import { useProjectFileActions } from "../hooks/useProjectFileActions";
 import { useScreenLayout } from "../hooks/useScreenLayout";
 import { phoneEditorVideoHeights } from "../utils/screenLayout";
@@ -17,6 +18,7 @@ import { addedFormationEffect, planFormationRange, planOrderSwap, timeGivenBack,
 import { hasWatchableVideo, planAddedFormation } from "../utils/addFormation";
 import { clockLabel, formatTimeRange, roundToHundredths as round2, snapToTenth } from "../utils/formatTime";
 import { buildFormationTimeline, formationRangeProblem, timelineDuration } from "../cv/formationTimeline";
+import { handPlacedFormations, rawDiffers } from "../cv/viewOptions";
 import { confirmationStep, formationChangePart, formationHistoryStep, onlyConfirmedSince, takeFormationEditSnapshot } from "../state/formationEditHistory";
 import { leaveWizardToLibrary, setPendingPlayFrom, takePendingEditTarget } from "../state/pendingFormationOpen";
 import { useChoreography } from "../state/useChoreography";
@@ -105,6 +107,7 @@ export default function FormationEditorScreen() {
   const projectActions = useProjectFileActions();
   const titleEdit = useProjectTitleEdit();
   const [mirrored] = useMirrorView(choreo.projectId);
+  const [rawView, , rawViewLoaded] = useProjectViewFlag("raw", choreo.projectId);
   const layout = useScreenLayout();
   const [sidePane, setSidePane] = useState({ width: 0, height: 0 });
   const historyDepth = choreo.formationEditHistoryPast.length;
@@ -264,6 +267,16 @@ export default function FormationEditorScreen() {
     session.notice = { id: (session.notice?.id ?? 0) + 1, text, undoDepth, refused };
     setNoticeState(session.notice);
   };
+
+  // 刚才在别的页面开着「原始站位」看，这里打开的是摆整齐以后的那一份，人悄悄换了位置：说一声（盲审第十轮 1.2）。
+  // 带着别的话进来时不说；在这一页里换队形不再说。
+  const mayTellTidied = useRef(!session.notice && !session.carry);
+  useEffect(() => {
+    if (!rawViewLoaded || !mayTellTidied.current || !currentFormation) return;
+    mayTellTidied.current = false;
+    if (!rawView || !rawDiffers(currentFormation) || handPlacedFormations([currentFormation], choreo.autoAnalysis?.formations ?? []).size > 0) return;
+    showNotice(tx("这里是摆整齐的站位，不是「原始站位」。要从原始的改起，点「队形」里的「恢复原始站位」。"), undefined, true);
+  }, [rawViewLoaded, rawView, currentFormation]);
 
   useEffect(() => { editSession.carry = false; pendingSwitch.current = null; }, [formationId]);
 

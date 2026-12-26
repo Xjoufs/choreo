@@ -24,8 +24,8 @@ function project() {
     choreography: { ...base.choreography, formations }, formationTransitions: [transition] };
 }
 
-function reviewHarness(state = project()) {
-  const h = harness(state);
+function reviewHarness(state = project(), overrides = {}) {
+  const h = harness(state, overrides);
   const component = h.load('src/components/workflow/ReviewStep.tsx').default;
   const displayed = state.reviewSource === 'preview' ? state.analysisPreview : state;
   const target = { source: state.reviewSource, processedAt: state.analysisPreview?.processedAt };
@@ -92,6 +92,26 @@ test('the dancers the hint names get the same ring on the stage as the ones mark
   assert.deepEqual(ringed(), [[], [1, 6]]);
   assert.equal(note(), null, 'pending again: the review sentence is back instead');
   assert.match(text(render()), /1、6 号当时在画面里明显变矮/);
+});
+
+// 盲审第十轮 1.2：开着「原始站位」去改队形，回来图没变，名字变了。人改过站位的队形照改过的画，也就没有另一份可切。
+test('a formation whose places the user changed is drawn as changed even with 「原始站位」 on, and offers no other version', () => {
+  const place = (x) => [{ id: 1, x, y: 50, name: '1' }, { id: 2, x: 80, y: 50, name: '2' }];
+  const state = project();
+  const recognised = state.choreography.formations.map(formation => ({ ...formation, dancers: place(30), rawDancers: place(25), isAIGenerated: true, isManuallyEdited: false, needsReview: false }));
+  state.autoAnalysis = { ...state.autoAnalysis, formations: recognised };
+  state.choreography.formations = recognised.map((formation, index) => index === 1 ? { ...formation, dancers: place(60), isManuallyEdited: true }
+    : { ...formation, name: '副歌', isManuallyEdited: true });
+  state.formationTransitions = [];
+  const { render, select } = reviewHarness(state, { stubs: { useProjectViewFlag: { useProjectViewFlag: () => [true, () => {}, true],
+    formationsForView: harness().load('src/cv/viewOptions.ts').formationsForView } } });
+  const drawn = () => find(render(), node => node.type === 'FormationReviewSequence').props.formations.map(formation => formation.dancers[0].x);
+  const canSwitch = () => find(render(), node => node.props?.accessibilityLabel === '显示识别到的原始站位') !== null;
+  select('f0');
+  assert.deepEqual(drawn(), [25, 60], 'renamed only: still what was recognised; moved: as the user left it');
+  assert.equal(canSwitch(), true);
+  select('f1');
+  assert.equal(canSwitch(), false);
 });
 
 // 圈还会留在一种队形上：从来没有待确认过（没有「正确」可点）却带圈的。这种队形要有一句自己的说明：是什么没把握、要改怎么改；
@@ -175,6 +195,19 @@ test('transition-only cards are counted from the start, say what is being asked,
   assert.deepEqual(pendingReviewWork(state.choreography.formations, [{ toFormationId: 'f2', needsReview: true }]), { formations: 1, transitionsAlone: 0, cards: 1 },
     'a transition into a pending formation is confirmed with it and is not counted twice');
   assert.deepEqual(pendingReviewWork(state.choreography.formations, [{ toFormationId: 'gone', needsReview: true }]), { formations: 1, transitionsAlone: 0, cards: 1 });
+});
+
+// 盲审第十轮 2.18：没有视频时那一页的页签叫「播放队形」，这里指过去的两处也这么叫。
+test('a recognised piece whose video is gone points to the other page by the name it has there', () => {
+  const shown = (videoInfo) => {
+    const { h, select } = reviewHarness({ ...project(), videoInfo });
+    select('f1');
+    const tree = h.render(h.load('src/components/workflow/ReviewStep.tsx').default, { pendingApplication: false, onOpenSync() {} });
+    const says = (label) => Boolean(find(tree, node => node.props?.accessibilityLabel === label));
+    return ['跟视频看', '跟视频看这段过渡', '播放队形', '播放这段过渡'].filter(says);
+  };
+  assert.deepEqual(shown(project().videoInfo), ['跟视频看', '跟视频看这段过渡']);
+  assert.deepEqual(shown(null), ['播放队形', '播放这段过渡']);
 });
 
 test('the rendered transition confirmation label has readable contrast on its button', () => {

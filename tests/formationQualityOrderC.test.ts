@@ -290,23 +290,19 @@ test("E2 原始站位视图、镜像照常配合：时间线按差值再摊一�
 });
 
 // 审查第 1 轮必须改 1：同步播放页开「原始站位」时，轨迹和时间线用同一套端点（formationsForView 之后的队形）。
-// 原先轨迹固定按标准队形算，切原始站位后：完整路线下端点差被线性摊进等待区（站在原地的人漂），差超过 35 格真走位退直线。
-test("审查 1-必须改 1：原始站位视图下轨迹按原始站位算——默认 / 完整路线下站在原地的人都不漂，真走位不退直线", () => {
-  const { formations, run, trajectories: templateBuilt } = swapScene();
-  const rawView = formationsForView(formations, true);
+// 原先轨迹固定按标准队形算，切原始站位后端点差超过 35 格，真走位退直线。
+test("审查 1-必须改 1：原始站位视图下轨迹按原始站位算——站在原地的人不漂，真走位不退直线", () => {
+  const { formations, run } = swapScene();
+  const rawView = formationsForView(formations, true, new Set());
   const timeline = buildFormationTimeline(rawView, run.segments);
   const trajectories = buildTrajectories(run, rawView, null, { ground: null });
   const key = transitionKey("A", "B");
   assert.equal(trajectories.get(key)!.get(1)!.fallback, undefined);
-  const at = (t: number, fullPaths: boolean, map = trajectories) => stageAtTime(timeline, t, map, { fullPaths }).dancers.find((d) => d.id === 1)!;
-  for (const fullPaths of [false, true]) {
-    // 1 号 2–4.5 秒站在 (45, 44)，5.5–8 秒站在 (45, 32)；4.5–5.5 秒走。
-    for (const t of [2.5, 3.5, 4.4]) assert.ok(near(at(t, fullPaths), 45, 44, 0.5), `full=${fullPaths} t=${t} ${JSON.stringify(at(t, fullPaths))}`);
-    for (const t of [5.6, 6.5, 7.5]) assert.ok(near(at(t, fullPaths), 45, 32, 0.5), `full=${fullPaths} t=${t} ${JSON.stringify(at(t, fullPaths))}`);
-    assert.ok(near(at(5, fullPaths), 45, 38, 1.5), `full=${fullPaths} mid ${JSON.stringify(at(5, fullPaths))}`);
-  }
-  // 旧做法（按标准队形算的轨迹配原始站位的时间线）：完整路线下 4.4 秒站在原地的 1 号漂出 3 格（审查原文 y ≈ 47.2）。
-  assert.ok(Math.abs(at(4.4, true, templateBuilt).y - 44) > 2, `old drift ${JSON.stringify(at(4.4, true, templateBuilt))}`);
+  const at = (t: number) => stageAtTime(timeline, t, trajectories).dancers.find((d) => d.id === 1)!;
+  // 1 号 2–4.5 秒站在 (45, 44)，5.5–8 秒站在 (45, 32)；4.5–5.5 秒走。
+  for (const t of [2.5, 3.5, 4.4]) assert.ok(near(at(t), 45, 44, 0.5), `t=${t} ${JSON.stringify(at(t))}`);
+  for (const t of [5.6, 6.5, 7.5]) assert.ok(near(at(t), 45, 32, 0.5), `t=${t} ${JSON.stringify(at(t))}`);
+  assert.ok(near(at(5), 45, 38, 1.5), `mid ${JSON.stringify(at(5))}`);
 
   // 标准队形和原始站位差 50 格（> 35）：按标准队形算的轨迹在原始站位视图下只能退直线；按原始站位算的保留真实走位。
   const far = scene([
@@ -318,7 +314,7 @@ test("审查 1-必须改 1：原始站位视图下轨迹按原始站位算——
   });
   assert.equal(far.path(1).fallback, undefined, "template view keeps the real path");
   assert.equal(anchoredPath(far.path(1), { x: 30, y: 30 }, { x: 70, y: 30 }).fallback, "linear", "old: re-anchoring 50 units falls back");
-  const farRaw = formationsForView(far.formations, true);
+  const farRaw = formationsForView(far.formations, true, new Set());
   const farPath = buildTrajectories(far.run, farRaw, null, { ground: null }).get(key)!.get(1)!;
   assert.equal(farPath.fallback, undefined, "new: built on the raw positions, the real path stays");
   for (const t of [3, 4]) assert.ok(near(samplePath(farPath, t), 30, 30, 0.5), `t=${t} ${JSON.stringify(samplePath(farPath, t))}`);

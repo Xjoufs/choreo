@@ -462,7 +462,29 @@ test("workspace partial drag keeps unselected dancers visible and unchanged", ()
   h.handlers.onPanResponderMove(h.point(40, 45), {}); h.render();
   const markers = h.nodes().filter(n => n.type === "DancerMarker");
   assert.equal(markers.length, 2);
-  assert.deepEqual([markers[1].props.dancer.x, markers[1].props.dancer.y], [70, 60]);
+  const other = markers.find(n => n.props.dancer.id === 2).props.dancer;
+  assert.deepEqual([other.x, other.y], [70, 60]);
+});
+
+// 盲审第十轮 3.2：重叠时总是大号盖住小号。编辑页和播放页同一个规矩：靠近观众的在上面，选中的最上面，点到的就是看得见的那个。
+test("where dancers overlap, the one nearer the audience is on top and is the one a tap picks; a picked one stays on top", () => {
+  const h = harness({ workspace: true, dancers: [{ id: 1, name: "1", x: 50, y: 52 }, { id: 2, name: "2", x: 51, y: 50 }] });
+  h.nodes().find(n => n.props.testID === "formation-stage-touch").props.onLayout({ nativeEvent: { layout: h.geometry } });
+  const drawn = () => h.nodes().filter(n => n.type === "DancerMarker").map(n => n.props.dancer.id);
+  const picked = () => h.nodes().filter(n => n.type === "DancerMarker" && n.props.isSelected).map(n => n.props.dancer.id);
+  assert.deepEqual(drawn(), [2, 1]);
+  // 离 2 号的圆心近，可是这里看得见的是 1 号。
+  tap(h, 50.6, 50.8); h.render();
+  assert.deepEqual(picked(), [1]);
+  tap(h, 50.6, 50.8); h.render();
+  assert.deepEqual(picked(), []);
+  // 2 号露在外面的那一边点得到他；选中以后他到最上面，叠着的地方按下去拖的就是他。
+  tap(h, 52.8, 48.6); h.render();
+  assert.deepEqual([picked(), drawn()], [[2], [1, 2]]);
+  h.handlers.onPanResponderGrant(h.point(50.4, 51.2));
+  h.handlers.onPanResponderMove(h.point(70, 51.2), {}); h.render();
+  const spot = (id) => h.nodes().find(n => n.type === "DancerMarker" && n.props.dancer.id === id).props.dancer;
+  assert.ok(spot(2).x > 60 && spot(1).x === 50, `${spot(2).x} ${spot(1).x}`);
 });
 
 test("workspace hit testing chooses the closest dancer in rectangular screen pixels", () => {
@@ -1409,6 +1431,23 @@ test("the editor says what the orange dashed ring means, only while someone on s
   assert.equal(legend(h), undefined, "too small for any words");
   const unknownOnly = harness({ workspace: true, dancers: SIX.map((d) => d.id === 3 ? { ...d, depthUncertain: true, unidentified: true } : d) });
   assert.equal(legend(unknownOnly), undefined, "a ? spot is drawn without the ring, so there is nothing to explain");
+});
+
+// 盲审第十轮 1.4、3.12：同一个待确认的队形，检查页圈 1、6 号，改队形页只圈 1 号。
+test("people the review sentence names wear the same ring while the formation waits, and the ring is never saved", () => {
+  const named = SIX.map((d) => d.id === 1 ? { ...d, depthUncertain: true } : d);
+  const waiting = (needsReview) => harness({ workspace: true, dancers: named, project: { choreography: { projectId: "p", title: "", formations: [{
+    formationId: "f1", name: "Manual", videoTime: 0, dancers: named, isManuallyEdited: false, isAIGenerated: true, needsReview, reviewReasons: [{ kind: "posture", dancerIds: [1, 6] }] }] } } });
+  const ringed = (h) => h.nodes().filter((n) => n.type === "DancerMarker" && n.props.dancer.depthUncertain).map((n) => n.props.dancer.id);
+  const h = waiting(true);
+  assert.deepEqual(ringed(h), [1, 6]);
+  const five = h.nodes().find((n) => n.type === "DancerMarker" && n.props.dancer.id === 5).props.dancer;
+  tap(h, five.x, five.y);
+  press(h, "位置"); press(h, "向右微调 0.5");
+  const saved = h.state.choreography.formations[0].dancers;
+  assert.equal(saved.find((d) => d.id === 5).x, five.x + 0.5);
+  assert.equal(Boolean(saved.find((d) => d.id === 6).depthUncertain), false, "only drawn, the formation keeps what was recognised");
+  assert.deepEqual(ringed(waiting(false)), [1], "no sentence, no extra ring");
 });
 
 test("an empty stage gives one instruction, and it names the button that sits in the middle of the stage", () => {

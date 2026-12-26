@@ -6,6 +6,7 @@ import { nextStepFor } from "../src/cv/nextStep";
 import { transitionKey, type TrajectoryMap, type TrajectoryPath, type TrajectoryPoint } from "../src/cv/realTrajectories";
 import { nextStepText } from "../src/text/nextStepText";
 import type { Formation } from "../src/types/formation";
+import { formatTenths } from "../src/utils/formatTime";
 
 /** 盲审第七轮 1.3：只看一个人跟着练，站定的几秒里不知道下一步去哪、几点走。 */
 type Spot = [id: number, x: number, y: number];
@@ -22,9 +23,9 @@ const timeline = buildFormationTimeline([
   formation("b", 7, 12, [[1, 20, 80], [2, 41, 50], [3, 60, 50]]),
   formation("c", 14, 19, [[1, 70, 80], [2, 40, 20], [3, 60, 50], [5, 90, 90]]),
 ], undefined);
-const at = (time: number, id: number, trajectories?: TrajectoryMap, options?: { fullPaths?: boolean }) =>
-  nextStepFor(timeline, stageAtTime(timeline, time, trajectories, options), time, id, trajectories, options);
-const said = (time: number, id: number) => { const step = at(time, id); return step && nextStepText(step, String(id)); };
+const at = (time: number, id: number, trajectories?: TrajectoryMap) =>
+  nextStepFor(timeline, stageAtTime(timeline, time, trajectories), time, id, trajectories);
+const said = (time: number, id: number) => { const step = at(time, id); return step && nextStepText(step, `${id} 号`); };
 
 test("while standing still: where this dancer goes next and when, the very move that is drawn once it starts", () => {
   const step = at(2, 1);
@@ -32,22 +33,22 @@ test("while standing still: where this dancer goes next and when, the very move 
   assert.ok(step?.kind === "move");
   assert.equal(step.at, 5);
   assert.deepEqual(step.move, stageAtTime(timeline, 6).moves.find((move) => move.id === 1));
-  assert.equal(said(2, 1), "0:05 走");
+  assert.equal(said(2, 1), "0:05.0 走");
   assert.equal(at(6, 1), null, "already walking: the path itself is drawn");
-  assert.equal(said(8, 1), "0:12 走");
+  assert.equal(said(8, 1), "0:12.0 走");
 });
 
 test("a dancer who stays put next time is told so, with the time of the move after that, also while the others walk", () => {
-  assert.equal(said(2, 2), "先不动，0:12 走", "a shift of one unit is not a move");
-  assert.equal(said(6, 2), "先不动，0:12 走");
-  assert.equal(said(8, 2), "0:12 走");
+  assert.equal(said(2, 2), "先不动，0:12.0 走", "a shift of one unit is not a move");
+  assert.equal(said(6, 2), "先不动，0:12.0 走");
+  assert.equal(said(8, 2), "0:12.0 走");
   assert.equal(said(2, 3), "后面都不动了");
 });
 
 test("leaving, entering and the last formation", () => {
-  assert.equal(said(2, 4), "0:05 下场");
+  assert.equal(said(2, 4), "0:05.0 下场");
   assert.equal(said(8, 4), null, "gone");
-  assert.equal(said(8, 5), "5 号 0:12 上场");
+  assert.equal(said(8, 5), "5 号 0:12.0 上场");
   assert.equal(said(2, 5), null, "not before the formation just ahead of it");
   assert.equal(said(15, 1), "最后一个队形");
   assert.equal(said(25, 1), null, "after the end there is nothing to announce");
@@ -88,6 +89,32 @@ test("with real paths each dancer is given the moment he himself starts, and kee
   assert.equal(ask(6, 1), null);
 });
 
+// 盲审第十轮 3.4：六个人前后差几百毫秒起步，牌子上全写着「0:12 走」，照着教会一起出发。
+test("people who start a few tenths apart are given different times; someone whose own start was not seen gets only 'about'", () => {
+  const point = (t: number, x: number, y: number): TrajectoryPoint => ({ t, x, y, kind: "seen" });
+  const walk = (points: TrajectoryPoint[]): TrajectoryPath => ({ points, activePoints: points, start: points[0], end: points[points.length - 1],
+    moves: [{ start: points[0].t, end: points[points.length - 1].t }], leaveAt: points[0].t, arriveAt: points[points.length - 1].t });
+  const spots: Spot[] = [[1, 20, 50], [2, 40, 50], [3, 60, 50], [4, 80, 50]];
+  const there: Spot[] = [[1, 20, 80], [2, 40, 20], [3, 60, 80], [5, 90, 90]];
+  const recognised = (id: string, start: number, end: number, list: Spot[]): Formation => ({ ...formation(id, start, end, list), startTime: undefined, endTime: undefined, isManuallyEdited: false });
+  // 识别出来的两个队形：1 号 5.2 秒起步，2 号 5.4 秒；3 号没量到走动；4 号下场，5 号上场。
+  const own = buildFormationTimeline([recognised("a", 0, 5, spots), recognised("b", 8, 12, there)],
+    [{ linkedFormationId: "a", startTime: 0, endTime: 5 }, { linkedFormationId: "b", startTime: 8, endTime: 12 }]);
+  const trajectories: TrajectoryMap = new Map([[transitionKey("a", "b"), new Map([
+    [1, walk([point(5.2, 20, 50), point(6.5, 20, 65), point(7.4, 20, 80)])],
+    [2, walk([point(5.4, 40, 50), point(6, 40, 35), point(7, 40, 20)])],
+  ])]]);
+  const says = (id: number) => { const step = nextStepFor(own, stageAtTime(own, 2, trajectories), 2, id, trajectories); return step && nextStepText(step, `${id} 号`); };
+  assert.deepEqual([1, 2, 3, 4, 5].map(says), ["0:05.2 走", "0:05.4 走", "约 0:05 走", "约 0:05 下场", "5 号 约 0:05 上场"]);
+  // 按直线走位看（没有量到的走位）时大家就是一起动身，写的就是舞台上动身的那一刻，不说「约」。
+  const plain = nextStepFor(own, stageAtTime(own, 2), 2, 3);
+  assert.ok(plain && !/约/.test(nextStepText(plain, "3 号")), plain ? nextStepText(plain, "3 号") : "nothing");
+});
+
+test("the time is written to a tenth, also on the whole second, and rounds over the minute", () => {
+  assert.deepEqual([12.4, 12.55, 5, 59.96, 0].map(formatTenths), ["0:12.4", "0:12.6", "0:05.0", "1:00.0", "0:00.0"]);
+});
+
 test("a walk shorter than a second is announced at the moment he really starts on the stage", () => {
   const point = (t: number, x: number): TrajectoryPoint => ({ t, x, y: 50, kind: "seen" });
   const points = [point(7.6, 20), point(7.8, 40)];
@@ -124,14 +151,14 @@ test("whatever was done to the times, the announced moment is the one at which h
   const cases: Array<[string, Formation[]]> = [
     ["as measured", [a, b]], ["ends earlier", [own(a, 0, 1.2), b]], ["ends later", [own(a, 0, 5), b]], ["the next one starts earlier", [a, own({ ...b, videoTime: 8 }, 6.5, 12)]],
   ];
-  for (const [name, formations] of cases) for (const options of [{}, { fullPaths: true }]) for (const id of [1, 2, 3]) {
+  for (const [name, formations] of cases) for (const id of [1, 2, 3]) {
     const blocks = buildFormationTimeline(formations, holds);
     const time = blocks[0].start;
-    const step = nextStepFor(blocks, stageAtTime(blocks, time, trajectories, options), time, id, trajectories, options);
+    const step = nextStepFor(blocks, stageAtTime(blocks, time, trajectories), time, id, trajectories);
     assert.ok(step?.kind === "move", `${name} ${id}`);
-    const spot = (t: number) => stageAtTime(blocks, t, trajectories, options).dancers.find((dancer) => dancer.id === id)!;
+    const spot = (t: number) => stageAtTime(blocks, t, trajectories).dancers.find((dancer) => dancer.id === id)!;
     const home = from.find((item) => item[0] === id)!;
-    const label = `${name} ${JSON.stringify(options)} ${id} at ${step.at.toFixed(2)}`;
+    const label = `${name} ${id} at ${step.at.toFixed(2)}`;
     assert.ok(Math.abs(spot(step.at - 0.02).x - home[1]) < 0.05, `${label}: still there just before, ${spot(step.at - 0.02).x}`);
     assert.ok(Math.abs(spot(step.at + 0.4).x - home[1]) > 0.05, `${label}: on his way just after, ${spot(step.at + 0.4).x}`);
   }

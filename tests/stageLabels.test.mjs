@@ -37,11 +37,11 @@ function viewer(props) {
 
 const DANCERS = [{ id: 1, name: "1", x: 50, y: 100 }, { id: 2, name: "2", x: 20, y: 40 }];
 
-test("the apron line breaks where 舞台前方 is written, and the words sit on the line", () => {
+test("the apron line breaks where 观众 is written, and the words sit on the line", () => {
   const s = viewer({ dancers: DANCERS, side: 300 });
-  assert.equal(text(s.label()), "舞台前方");
-  // 四个汉字 48 点宽，两边各留 6 点：60 点在 300 点宽的舞台上是 20 个画布单位，正中间断开 40–60。
-  assert.equal(s.frontLine(), "M18 98 L18 95 L40 95 M60 95 L82 95 L82 98");
+  assert.equal(text(s.label()), "观众");
+  // 两个汉字 24 点宽，两边各留 6 点：36 点在 300 点宽的舞台上是 12 个画布单位，正中间断开 44–56。
+  assert.equal(s.frontLine(), "M18 98 L18 95 L44 95 M56 95 L82 95 L82 98");
   const row = flat(s.row().props.style);
   assert.deepEqual([row.bottom, row.marginBottom, row.alignItems], ["5%", -8, "center"], "centred on the line, which is 5% above the bottom edge");
   assert.equal(flat(s.label().props.style).lineHeight, 16);
@@ -61,7 +61,7 @@ test("without a known size the words stay where they were until the stage has be
   assert.equal(s.frontLine(), "M18 98 L18 95 L82 95 L82 98");
   assert.equal(flat(s.row().props.style).bottom, 8);
   s.wrapper().props.onLayout({ nativeEvent: { layout: { width: 400, height: 400 } } });
-  assert.equal(s.frontLine(), "M18 98 L18 95 L42.5 95 M57.5 95 L82 95 L82 98");
+  assert.equal(s.frontLine(), "M18 98 L18 95 L45.5 95 M54.5 95 L82 95 L82 98");
   assert.equal(flat(s.row().props.style).bottom, "5%");
 });
 
@@ -95,10 +95,11 @@ test("the help sheet of the watch tab explains the orange dashed ring while some
   ];
   const timeline = (uncertain) => buildFormationTimeline(formations(uncertain),
     [{ linkedFormationId: "a", startTime: 0, endTime: 4 }, { linkedFormationId: "b", startTime: 6, endTime: 10 }]);
-  const help = (uncertain, page = "sync") => h.render(StageHelpSheet, { visible: true, onClose() {}, page, timeline: timeline(uncertain), mirrored: false, tidied: false, realPaths: false, fullPaths: false });
+  const help = (uncertain, page = "sync") => h.render(StageHelpSheet, { visible: true, onClose() {}, page, timeline: timeline(uncertain), mirrored: false, tidied: false, realPaths: false });
   const ring = (tree) => find(tree, (n) => n.props?.testID === "stage-help-ring");
   assert.equal(ring(help(false)), null);
-  assert.match(text(ring(help(true))), /橙色虚线圈：.*没把握/);
+  // 被挡住、蹲下的人也圈（盲审第十轮 1.4），不只是前后没把握。
+  assert.match(text(ring(help(true))), /橙色虚线圈：这个人的位置没把握，可能站偏了。$/);
   const swatch = find(ring(help(true)), (n) => n.type === "Circle" && n.props.strokeDasharray).props;
   assert.equal(swatch.stroke, "#f2a122", "drawn like the ring on the stage");
   assert.equal(ring(help(true, "overview")), null, "the small pictures have no ring");
@@ -204,7 +205,7 @@ test("overview: someone who has just come on gets a ring around the dot, and the
   assert.deepEqual(ids({ dancers: [one, two], focusId: 1 }), ["1"]);
 
   const timeline = (first) => buildFormationTimeline([{ formationId: "a", name: "A", videoTime: 0, dancers: first }, { formationId: "b", name: "B", videoTime: 6, dancers: [{ ...one, x: 45 }, two] }], []);
-  const help = (first, focusId = null) => h.render(StageHelpSheet, { visible: true, onClose() {}, page: "overview", timeline: timeline(first), mirrored: false, tidied: false, realPaths: false, fullPaths: false, focusId });
+  const help = (first, focusId = null) => h.render(StageHelpSheet, { visible: true, onClose() {}, page: "overview", timeline: timeline(first), mirrored: false, tidied: false, realPaths: false, focusId });
   const line = (tree, id) => { const row = find(tree, (n) => n.props?.testID === `stage-help-${id}`); return row && text(row); };
   assert.match(line(help([one]), "enter"), /圆点外面多一圈：他这时刚上场。/);
   assert.match(line(help([one]), "tail"), /没有尾巴、外面也没有圈，就是没动。/);
@@ -217,7 +218,7 @@ test("overview: someone who has just come on gets a ring around the dot, and the
 test("the help sheet says there is more below until it is scrolled to the end", () => {
   const h = harness(undefined, { platform: "ios", stubs: { "react-native-svg": SVG } });
   const StageHelpSheet = h.load("src/components/StageHelpSheet.tsx").default;
-  const draw = (visible = true) => h.render(StageHelpSheet, { visible, onClose() {}, page: "sync", timeline: [], mirrored: false, tidied: true, realPaths: false, fullPaths: false });
+  const draw = (visible = true) => h.render(StageHelpSheet, { visible, onClose() {}, page: "sync", timeline: [], mirrored: false, tidied: true, realPaths: false });
   const more = () => find(draw(), (n) => n.props?.testID === "stage-help-more");
   const list = () => find(draw(), (n) => n.type === "ScrollView").props;
   assert.equal(more(), null, "not measured yet");
