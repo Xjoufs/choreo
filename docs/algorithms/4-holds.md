@@ -12,6 +12,7 @@
 - **稳度 `calmness`**（选代表帧用）由两侧窗口未平滑的脚速、框形变化率、净速、框高变化率和姿态惩罚相加。
 - `core-merge` 固定用 `SAME_FORMATION_DISTANCE`；密采样下只用 `loose` 桥接很短的晃动（`CORE_BRIDGE_MAX_SECONDS`），不把过渡帧并进站位帧。
 - 两个各自站满 `MERGE_MIN_SECONDS` 的站定段隔得近、两两站位差小时并成一段。
+- 生成队形前，`autoFormationAnalysis.ts` 的 `missedSamplesBetween` 按实际相邻抽样时间戳判断是否漏采。即使断层后的首帧看不清，断层两侧也要各自满足站定时长。连续采样中单纯看不清的帧跳过即可。过渡和覆盖统计沿用相同的漏采判定。
 
 ## 宽松段（loose）
 
