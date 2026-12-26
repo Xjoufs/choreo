@@ -10,11 +10,13 @@ import {
   fitBoxes, framePointToImage, snapTapToBox, FULL_FRAME, MAX_FRAME_ZOOM, panBy, pinchView, TAP_SLOP, zoomAbout, ZOOM_STEP,
   type FramePoint, type FrameView,
 } from "./anchorFrameZoom";
+import { NO_DANCER_NAMES, callDancers, numberAndName, shortDancerName, type DancerNames } from "../../text/dancerNames";
 import { tx, txList } from "../../i18n/tx";
 import { formatTime } from "../../utils/formatTime";
 import { everyoneApart, type AnchorReason } from "../../cv/anchorChoice";
 import { onlyMirrorHit, type NormalizedBox } from "../../cv/mirrorExclusion";
 import type { MirrorExclusion } from "../../types";
+import PressableScale from "../motion/PressableScale";
 import MirrorLineEditor, { MirrorShade } from "./MirrorLineEditor";
 
 export interface AnchorFrameProps {
@@ -110,7 +112,7 @@ const CROP_HEIGHT = 120;
  * 第一次点名时每个编号对应的人：一人一张裁出来的小图，编号写在图的下面，不挡人。
  * 后两次点名时对照着认人；当前要点的编号会高亮。
  */
-export function DancerCrops({ reference, activeDancer, onSelect, marks, problems, cropHeight = CROP_HEIGHT }: {
+export function DancerCrops({ reference, activeDancer, onSelect, marks, problems, names = NO_DANCER_NAMES, cropHeight = CROP_HEIGHT }: {
   reference: { imageUri: string | null; imageSize: { width: number; height: number };
     boxes: NativePoseBBox[]; points: Array<NativePosePoint | null | undefined> };
   activeDancer?: number;
@@ -121,6 +123,8 @@ export function DancerCrops({ reference, activeDancer, onSelect, marks, problems
    */
   marks?: Array<NativePosePoint | null | undefined>;
   problems?: Array<string | null | undefined>;
+  /** 自己起的名字：写在编号下面一行。 */
+  names?: DancerNames;
   cropHeight?: number;
 }) {
   return (
@@ -134,7 +138,7 @@ export function DancerCrops({ reference, activeDancer, onSelect, marks, problems
         const active = dancer === activeDancer;
         const state = !marks || mark === undefined ? "" : mark === null ? " ×" : problem ? " !" : " ✓";
         return (
-          <Pressable key={dancer} accessibilityRole="button"
+          <PressableScale key={dancer} accessibilityRole="button"
             accessibilityLabel={tx("{0} 号第一次的样子{1}，点一下现在标 {2} 号", dancer, point ? "" : tx("（第一次没看见）"), dancer)}
             accessibilityState={marks ? { selected: active } : undefined}
             accessibilityValue={marks ? { text: mark === undefined ? tx("还没点") : mark === null ? tx("已标看不见") : tx("已点") } : undefined}
@@ -150,7 +154,8 @@ export function DancerCrops({ reference, activeDancer, onSelect, marks, problems
               )}
             </View>
             <Text style={styles.cropNumber}>{dancer}{state}</Text>
-          </Pressable>
+            {names.size > 0 ? <Text numberOfLines={1} style={[styles.cropName, { maxWidth: Math.max(48, layout?.cropWidth ?? 48) }]}>{shortDancerName(dancer, names) ?? ""}</Text> : null}
+          </PressableScale>
         );
       })}
     </View>
@@ -343,26 +348,26 @@ export function AnchorFrame({ imageUri, imageSize, boxes, points, onPoint, onMis
       </View>
       {onPoint ? (
         <View style={styles.zoomRow}>
-          <Pressable accessibilityRole="button" accessibilityLabel={tx("缩小画面")} disabled={!zoomed}
+          <PressableScale accessibilityRole="button" accessibilityLabel={tx("缩小画面")} disabled={!zoomed}
             onPress={() => setChosen({ boxes, view: zoomAbout(view, view.zoom / ZOOM_STEP) })}
             style={[styles.zoomButton, !zoomed && styles.disabled]}>
             <Text style={styles.zoomButtonText}>－</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel={tx("放大画面")} disabled={view.zoom >= MAX_FRAME_ZOOM}
+          </PressableScale>
+          <PressableScale accessibilityRole="button" accessibilityLabel={tx("放大画面")} disabled={view.zoom >= MAX_FRAME_ZOOM}
             onPress={() => setChosen({ boxes, view: zoomAbout(view, view.zoom * ZOOM_STEP) })}
             style={[styles.zoomButton, view.zoom >= MAX_FRAME_ZOOM && styles.disabled]}>
             <Text style={styles.zoomButtonText}>＋</Text>
-          </Pressable>
+          </PressableScale>
           {zoomed ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={tx("看全景")} onPress={() => setChosen({ boxes, view: FULL_FRAME })}
+            <PressableScale accessibilityRole="button" accessibilityLabel={tx("看全景")} onPress={() => setChosen({ boxes, view: FULL_FRAME })}
               style={styles.zoomButton}>
               <Text style={styles.secondaryButtonText}>{tx("看全景")}</Text>
-            </Pressable>
+            </PressableScale>
           ) : fitted.zoom > 1 ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={tx("对准舞者")} onPress={() => setChosen(null)}
+            <PressableScale accessibilityRole="button" accessibilityLabel={tx("对准舞者")} onPress={() => setChosen(null)}
               style={styles.zoomButton}>
               <Text style={styles.secondaryButtonText}>{tx("对准舞者")}</Text>
-            </Pressable>
+            </PressableScale>
           ) : null}
           <Text style={styles.zoomHint}>
             {zoomed && outOfView > 0 ? tx("已放大 {0} 倍 · {1} 个编号在画面外，单指拖动看", view.zoom.toFixed(1), outOfView)
@@ -407,6 +412,8 @@ export interface AnchorNamingPanelProps {
     canFinishEarly?: boolean;
     /** 复核页「此处补点名」。 */
     repair?: boolean;
+    /** 回到了第一次点名，后面还有点过的几次。 */
+    leadsLater?: boolean;
   };
   /** 镜子线（新视频适配设计稿第四、七节）；不给时不出「标镜子」入口。 */
   mirror?: {
@@ -426,6 +433,8 @@ export interface AnchorNamingPanelProps {
   onClear?: () => void;
   onConfirm: () => void;
   onCancel: () => void;
+  /** 回上一个时刻去看、去改（第 2 次起才有）。 */
+  onPrevious?: () => void;
   /** 正在缩放或拖动点名画面：外层的滚动视图这时要停住。 */
   onFrameGestureActive?: (active: boolean) => void;
   /** 「下一个时刻」和「取消」由外层固定在屏幕底部（AnchorNamingScroll），面板里不再重复画。 */
@@ -435,6 +444,8 @@ export interface AnchorNamingPanelProps {
   onChangePeople?: () => void;
   /** 第 3 次起这一页点完后，就用已点的几次开始推断。 */
   onFinishEarly?: () => void;
+  /** 作品里现在几号叫什么（自己起的名字）。补点名时编号不变，名字跟着编号写；重新点一遍时编号是新的，只在第一次写一行供对照。 */
+  names?: DancerNames;
   /** 这个作品开着镜像看（检查页、跟视频看都翻过来了）。点名的画面不翻，要说一声，免得左右认反。 */
   viewMirrored?: boolean;
   /** 开始、结束划镜子线：外层把底部固定的「取消点名 / 下一个时刻」收起来、放回去。 */
@@ -494,7 +505,7 @@ function namingActionState(naming: AnchorNamingPanelProps["naming"]) {
   return { canConfirm: complete && problems === 0, last, blocked };
 }
 
-function NamingActions({ naming, onConfirm, onCancel, pinned }: Pick<AnchorNamingPanelProps, "naming" | "onConfirm" | "onCancel"> & { pinned: boolean }) {
+function NamingActions({ naming, onConfirm, onCancel, onPrevious, pinned }: Pick<AnchorNamingPanelProps, "naming" | "onConfirm" | "onCancel" | "onPrevious"> & { pinned: boolean }) {
   const { canConfirm, last, blocked } = namingActionState(naming);
   const confirm = (
     <Pressable accessibilityRole="button" accessibilityLabel={last ? tx("开始推断编号") : tx("下一个时刻")}
@@ -507,13 +518,20 @@ function NamingActions({ naming, onConfirm, onCancel, pinned }: Pick<AnchorNamin
     </Pressable>
   );
   const cancel = (
-    <Pressable accessibilityRole="button" accessibilityLabel={tx("取消点名")} onPress={onCancel}
+    <PressableScale accessibilityRole="button" accessibilityLabel={tx("取消点名")} onPress={onCancel}
       style={[styles.secondaryButton, pinned && styles.pinnedCancel]}>
       <Text style={styles.secondaryButtonText}>{tx("取消")}</Text>
-    </Pressable>
+    </PressableScale>
   );
+  // 点了下一步才想起刚才点错了：以前只能取消整个点名（盲审第十轮 1.10）。这一页点到一半也能回，点过的都留着。
+  const previous = onPrevious && naming.anchorIndex > 0 ? (
+    <PressableScale accessibilityRole="button" accessibilityLabel={tx("上一个时刻")} onPress={onPrevious}
+      style={[styles.secondaryButton, pinned && styles.pinnedPrevious]}>
+      <Text style={styles.secondaryButtonText}>{tx("上一个时刻")}</Text>
+    </PressableScale>
+  ) : null;
   // 固定在底部时排成一行（取消在左、主按钮在右），少占一行高度；在面板里时照旧上下排。
-  return pinned ? <View style={styles.pinnedBar}><View style={styles.pinnedActions}>{cancel}{confirm}</View></View> : <>{confirm}{cancel}</>;
+  return pinned ? <View style={styles.pinnedBar}><View style={styles.pinnedActions}>{cancel}{previous}{confirm}</View></View> : <>{confirm}{previous}{cancel}</>;
 }
 
 /** 先收起来、但还占着地方的一块：看不见、点不到、读屏也不念。 */
@@ -522,7 +540,7 @@ function setAside(on: boolean) {
     importantForAccessibility: "no-hide-descendants" as const } : {};
 }
 
-export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onUndo, onSkip, onChangeAnchor, onClear, onConfirm, onCancel, onFrameGestureActive, actionsPinned, expectedPeople, onChangePeople, onFinishEarly, mirror, viewMirrored, onDrawingMirror }: AnchorNamingPanelProps) {
+export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onUndo, onSkip, onChangeAnchor, onClear, onConfirm, onCancel, onPrevious, onFrameGestureActive, actionsPinned, expectedPeople, onChangePeople, onFinishEarly, mirror, names = NO_DANCER_NAMES, viewMirrored, onDrawingMirror }: AnchorNamingPanelProps) {
   const [editingMirror, setEditing] = useState(false);
   const setEditingMirror = (editing: boolean) => { setEditing(editing); onDrawingMirror?.(editing); };
   const [mirrorNote, setMirrorNote] = useState<string | null>(null);
@@ -551,6 +569,10 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
   const picking = !complete || naming.explicit === true;
   const canUndo = naming.canUndo ?? done > 0;
   const people = expectedPeople ?? naming.expectedPeople;
+  const called = naming.repair ? names : NO_DANCER_NAMES;
+  /** 重新识别时编号从头编：把原来几号是谁列出来，想让同一个人还是同一个号就照着点（盲审第十轮 4.12）。 */
+  const formerNames = !naming.repair && naming.anchorIndex === 0
+    ? txList([...names].sort(([a], [b]) => a - b).map(([id, name]) => `${id} ${name}`)) : "";
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const frameMaxHeight = namingFrameMaxHeight(windowWidth, windowHeight);
   const frameWidth = frameMaxHeight === undefined ? undefined
@@ -567,10 +589,10 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
           ? tx("补点这一刻的舞者（{0}）", formatTime(naming.time))
           : tx("点出每位舞者（第 {0}/{1} 次）", naming.anchorIndex + 1, naming.anchorCount)}</Text>
         {onChangePeople ? (
-          <Pressable accessibilityRole="button" accessibilityLabel={tx("改人数（{0} 人）", people)} onPress={onChangePeople}
+          <PressableScale accessibilityRole="button" accessibilityLabel={tx("改人数（{0} 人）", people)} onPress={onChangePeople}
             hitSlop={6} style={styles.changePeople}>
             <Text numberOfLines={1} style={styles.changePeopleText}>{tx("改人数（{0} 人）", people)}</Text>
-          </Pressable>
+          </PressableScale>
         ) : null}
       </View>
       {naming.anchorIndex === 0 && naming.anchorCount > 1 && !naming.repair ? (
@@ -588,23 +610,25 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
           ? tx("照着第一次的样子认人：点小图选编号，再点画面里的这个人。顺序随意。")
           : tx("先选编号，再点这个人；顺序随意。")}
       </Text>
+      {naming.leadsLater ? <Text style={styles.text}>{tx("在这里换了谁的编号，后面点过的几次跟着换。")}</Text> : null}
+      {formerNames ? <Text testID="naming-former-names" style={styles.formerNames}>{tx("原来的编号：{0}", formerNames)}</Text> : null}
       {/* 第二次起：选编号的那排按钮直接带上第一次的人像，紧贴在画面上面，认人不用上下翻。
           以前人像排在画面、缩放、镜子、状态之后，小屏上在屏幕外面（2026-12-23 走查）。 */}
       {naming.reference ? (
         <DancerCrops reference={naming.reference} activeDancer={picking ? nextNumber : undefined} onSelect={onSelectDancer}
-          marks={numbers.map((id) => naming.points[id - 1])} problems={naming.problems} cropHeight={PICK_CROP_HEIGHT} />
+          marks={numbers.map((id) => naming.points[id - 1])} problems={naming.problems} names={called} cropHeight={PICK_CROP_HEIGHT} />
       ) : (
       <View accessibilityRole="radiogroup" style={styles.chips}>
         {numbers.map((id) => {
           const mark = naming.points[id - 1];
           const active = picking && id === nextNumber;
           return (
-            <Pressable key={id} accessibilityRole="button"
+            <PressableScale key={id} accessibilityRole="button"
               accessibilityLabel={tx("标 {0} 号{1}", id, mark === undefined ? "" : mark === null ? tx("（已标看不见）") : tx("（已点）"))}
               accessibilityState={{ selected: active }} onPress={() => onSelectDancer?.(id)}
               style={[styles.chip, mark !== undefined && styles.chipDone, naming.problems?.[id - 1] ? styles.chipProblem : null, active && styles.chipActive]}>
-              <Text style={styles.chipText}>{id}{mark === null ? " ×" : mark ? (naming.problems?.[id - 1] ? " !" : " ✓") : ""}</Text>
-            </Pressable>
+              <Text style={styles.chipText}>{numberAndName(id, called)}{mark === null ? " ×" : mark ? (naming.problems?.[id - 1] ? " !" : " ✓") : ""}</Text>
+            </PressableScale>
           );
         })}
       </View>
@@ -650,39 +674,39 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
           <Text accessibilityLiveRegion="polite" style={styles.status}>
             {/* 有要重点的编号时不说「都点好了」：以前这句下面紧跟着两行「点在了同一个人身上」，按钮又是灰的（盲审第四轮 1.2）。 */}
             {tx("已标")} {done}/{naming.expectedPeople} · {complete
-              ? (picking ? tx("现在重点 {0} 号", nextNumber)
+              ? (picking ? tx("现在重点 {0}", callDancers([nextNumber], called))
                 : hasProblem ? tx("有 {0} 处要重点：先点上面带「!」的编号，再在画面上点对的人", problemCount)
                 : last ? tx("都点好了，可以开始推断编号") : tx("都点好了，点“下一个时刻”继续"))
-              : tx("现在点 {0} 号", nextNumber)} {tx("· 画面时刻")} {formatTime(naming.time)}
+              : tx("现在点 {0}", callDancers([nextNumber], called))} {tx("· 画面时刻")} {formatTime(naming.time)}
             {typeof naming.coverage === "number" ? tx(" · 目前约 {0}% 的画面能确定每个人是谁", Math.round(naming.coverage * 100)) : ""}
           </Text>
           {onFinishEarly && naming.canFinishEarly && complete && !hasProblem && !last ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={tx("点好了，就用这 {0} 次开始推断", naming.anchorIndex + 1)}
+            <PressableScale accessibilityRole="button" accessibilityLabel={tx("点好了，就用这 {0} 次开始推断", naming.anchorIndex + 1)}
               onPress={onFinishEarly} hitSlop={6} style={styles.finishEarly}>
               <Text style={styles.finishEarlyText}>{tx("点好了，就用这 {0} 次开始推断", naming.anchorIndex + 1)}</Text>
-            </Pressable>
+            </PressableScale>
           ) : null}
           {(naming.problems ?? []).map((problem, index) => problem ? (
             <Text key={index} accessibilityRole="alert" style={styles.problem}>{tx("{0} 号：{1}。选 {0} 号重新点。", index + 1, problem)}</Text>
           ) : null)}
           <View style={styles.row}>
-            <Pressable accessibilityRole="button" accessibilityLabel={tx("撤销上一位舞者")}
+            <PressableScale accessibilityRole="button" accessibilityLabel={tx("撤销上一位舞者")}
               accessibilityState={{ disabled: !canUndo }} disabled={!canUndo} onPress={onUndo}
               style={[styles.secondaryButton, styles.halfButton, !canUndo && styles.disabled]}>
               <Text style={styles.secondaryButtonText}>{tx("撤销上一人")}</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel={picking ? tx("{0} 号这个时刻看不见", nextNumber) : tx("先选编号再标看不见")}
+            </PressableScale>
+            <PressableScale accessibilityRole="button" accessibilityLabel={picking ? tx("{0} 号这个时刻看不见", nextNumber) : tx("先选编号再标看不见")}
               accessibilityState={{ disabled: !picking }} disabled={!picking} onPress={onSkip}
               style={[styles.secondaryButton, styles.halfButton, !picking && styles.disabled]}>
               <Text style={styles.secondaryButtonText}>{picking ? `${nextNumber} ${tx("号看不见")}` : tx("先选编号再标看不见")}</Text>
-            </Pressable>
+            </PressableScale>
           </View>
           {mirror ? (
             <View style={styles.mirrorRow}>
-              <Pressable accessibilityRole="button" accessibilityLabel={mirror.line ? tx("改镜子线") : tx("标镜子")}
+              <PressableScale accessibilityRole="button" accessibilityLabel={mirror.line ? tx("改镜子线") : tx("标镜子")}
                 onPress={() => { setMirrorNote(null); setEditingMirror(true); }} style={styles.secondaryButton}>
                 <Text style={styles.secondaryButtonText}>{mirror.line ? tx("改镜子线") : tx("标镜子")}</Text>
-              </Pressable>
+              </PressableScale>
               {!mirror.line && mirror.suggestion ? (
                 <Text style={styles.mirrorHint}>{mirror.suggestion === "left"
                   ? tx("画面左边像有镜子倒影，点「标镜子」划掉。")
@@ -698,19 +722,19 @@ export default function AnchorNamingPanel({ naming, onSelectDancer, onPoint, onU
       </View>
       {(naming.autoNumbered && onClear) || onChangeAnchor ? <View {...aside} style={[styles.container, drawing && styles.setAside]}>
       {naming.autoNumbered && onClear ? (
-        <Pressable accessibilityRole="button" accessibilityLabel={tx("清空编号，自己点")} onPress={onClear} style={styles.secondaryButton}>
+        <PressableScale accessibilityRole="button" accessibilityLabel={tx("清空编号，自己点")} onPress={onClear} style={styles.secondaryButton}>
           <Text style={styles.secondaryButtonText}>{tx("清空编号，自己点")}</Text>
-        </Pressable>
+        </PressableScale>
       ) : null}
       {onChangeAnchor ? (
-        <Pressable accessibilityRole="button" accessibilityLabel={tx("换一个时刻")}
+        <PressableScale accessibilityRole="button" accessibilityLabel={tx("换一个时刻")}
           disabled={!naming.canChangeAnchor} onPress={onChangeAnchor}
           style={[styles.secondaryButton, !naming.canChangeAnchor && styles.disabled]}>
           <Text style={styles.secondaryButtonText}>{tx("有人被挡住或不在画面里？换一个时刻")}</Text>
-        </Pressable>
+        </PressableScale>
       ) : null}
       </View> : null}
-      {actionsPinned || drawing ? null : <NamingActions naming={naming} onConfirm={onConfirm} onCancel={onCancel} pinned={false} />}
+      {actionsPinned || drawing ? null : <NamingActions naming={naming} onConfirm={onConfirm} onCancel={onCancel} onPrevious={onPrevious} pinned={false} />}
     </View>
   );
 }
@@ -735,7 +759,7 @@ export function AnchorNamingScroll({ style, ...panel }: Omit<AnchorNamingPanelPr
         <AnchorNamingPanel {...panel} onFrameGestureActive={setFrameGesture} onDrawingMirror={setDrawingMirror} actionsPinned />
       </ScrollView>
       <View {...setAside(drawing)} style={drawing && styles.setAside}>
-        <NamingActions naming={panel.naming} onConfirm={panel.onConfirm} onCancel={panel.onCancel} pinned />
+        <NamingActions naming={panel.naming} onConfirm={panel.onConfirm} onCancel={panel.onCancel} onPrevious={panel.onPrevious} pinned />
       </View>
     </View>
   );
@@ -761,13 +785,16 @@ const styles = StyleSheet.create({
     flexDirection: "row", gap: STUDIO_SPACE.xs, paddingHorizontal: STUDIO_SPACE.md, paddingTop: STUDIO_SPACE.xs, paddingBottom: STUDIO_SPACE.xs,
   },
   pinnedCancel: { flex: 1 },
-  pinnedPrimary: { flex: 2 },
+  // 最小的手机上三个按钮的字都放得下：「上一个时刻」一行，英文的「Work out numbers」也不顶边。
+  pinnedPrevious: { flex: 1.3 },
+  pinnedPrimary: { flex: 2.3 },
   title: { color: STUDIO_COLORS.text, fontSize: 16, fontWeight: "800" },
   titleRow: { flexDirection: "row", alignItems: "center", gap: STUDIO_SPACE.xs },
   titleText: { flex: 1 },
   changePeople: { minHeight: 32, justifyContent: "center", paddingHorizontal: STUDIO_SPACE.sm, borderRadius: 16, borderWidth: 1, borderColor: STUDIO_COLORS.accentLine },
   changePeopleText: { color: STUDIO_COLORS.accent, fontSize: 13, fontWeight: "700" },
   text: { color: STUDIO_COLORS.muted, fontSize: 12, lineHeight: 18 },
+  formerNames: { color: STUDIO_COLORS.text, fontSize: STUDIO_TYPE.caption, lineHeight: 18 },
   hint: { color: STUDIO_COLORS.warning, fontSize: 12, fontWeight: "700" },
   reason: { color: STUDIO_COLORS.text, fontSize: 13, lineHeight: 18, fontWeight: "700" },
   finishEarly: { alignSelf: "flex-start", minHeight: 44, justifyContent: "center" },
@@ -843,6 +870,7 @@ const styles = StyleSheet.create({
   cropPicking: { borderWidth: 2, borderColor: STUDIO_COLORS.text, backgroundColor: STUDIO_COLORS.accentFill },
   cropImage: { overflow: "hidden", borderRadius: 6, alignItems: "center", justifyContent: "center", backgroundColor: STUDIO_COLORS.raised },
   cropMissing: { color: STUDIO_COLORS.muted, fontSize: 18, fontWeight: "800" },
+  cropName: { color: STUDIO_COLORS.text, fontSize: STUDIO_TYPE.caption, lineHeight: 16 },
   cropNumber: { color: STUDIO_COLORS.text, fontSize: 13, fontWeight: "800" },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: STUDIO_SPACE.xs },
   chip: {
@@ -878,6 +906,7 @@ const styles = StyleSheet.create({
     minHeight: 52,
     alignItems: "center",
     justifyContent: "center",
+    paddingHorizontal: STUDIO_SPACE.xs,
     borderRadius: STUDIO_RADIUS.control,
     backgroundColor: STUDIO_COLORS.accentFill,
   },

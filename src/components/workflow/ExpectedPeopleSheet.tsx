@@ -11,7 +11,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_TOUCH } from "../../constants/theme";
 import { tx } from "../../i18n/tx";
 import BottomSheet, { SheetActions, sheetStyles } from "../BottomSheet";
-import { parsePeopleInput, peopleStepperState, peopleWarning, stepPeopleInput } from "./expectedPeople";
+import { parsePeopleInput, peopleAdvice, peopleStepperState, peopleWarning, stepPeopleInput } from "./expectedPeople";
 
 export interface ExpectedPeopleSheetProps {
   visible: boolean;
@@ -91,6 +91,7 @@ export default function ExpectedPeopleSheet({
           style={[sheetStyles.input, styles.input]} />
         <Stepper icon="plus" label={tx("增加一人")} disabled={!stepper.canIncrement} onPress={() => setText(stepPeopleInput(text, 1, max))} />
       </View>
+      <Text testID="people-advice" style={[sheetStyles.note, styles.advice]}>{peopleAdvice(people)}</Text>
       {invalid ? <Text accessibilityRole="alert" style={sheetStyles.error}>{tx("请输入 1 到 {0} 之间的整数", max)}</Text> : null}
       {warning ? <Text style={sheetStyles.warning}>{tx("画面里大多数时刻只找到约 {0} 人，按 {1} 人可能认不全。", warning.found, warning.people)}</Text> : null}
       {errorText ? <Text accessibilityRole="alert" style={sheetStyles.error}>{errorText}</Text> : null}
@@ -121,6 +122,8 @@ function Stepper({ icon, label, disabled, onPress }: { icon: "minus" | "plus"; l
 const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 8 },
   input: { flex: 1, textAlign: "center" },
+  // 一直留两行：点「＋」过了 5 人这句变长，上面的 −/＋ 不从手指下面挪开（卡片是贴着底边往上长的）。
+  advice: { minHeight: 34 },
   stepper: {
     width: STUDIO_TOUCH.min, height: STUDIO_TOUCH.min, alignItems: "center", justifyContent: "center",
     borderRadius: STUDIO_RADIUS.control, backgroundColor: STUDIO_COLORS.raised,

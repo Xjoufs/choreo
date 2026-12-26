@@ -1,4 +1,20 @@
 /** 填人数卡片的纯逻辑（H-03、H-09），和界面分开以便测试。 */
+import { tx } from "../../i18n/tx";
+
+/** 几个人以内认得最准（docs/video-identity-import.md 2.1）。多了也能识别，只提醒，不拦。 */
+const BEST_PEOPLE_MAX = 5;
+
+/** 什么样的视频效果最好。视频页和等识别的那一页说同一句：以前只写在视频页最下面，第一次导入直接开始识别，根本看不到（盲审第十轮 1.9）。 */
+export function bestVideoText(): string {
+  return tx("效果最好的视频：舞者 {0} 人以内、服装容易区分、手机固定、画面明亮、20 秒以上。", BEST_PEOPLE_MAX);
+}
+
+/** 填人数时一直在的那一句：没超过时说几个人以内最准，超过了说照样能识别、但要多看。 */
+export function peopleAdvice(people: number | null): string {
+  return people !== null && people > BEST_PEOPLE_MAX
+    ? tx("{0} 人也能识别，只是人越多越容易认错（{1} 人以内最准）。出来的队形请多看几眼。", people, BEST_PEOPLE_MAX)
+    : tx("{0} 人以内认得最准。", BEST_PEOPLE_MAX);
+}
 
 /** 输入框里的文字 → 人数；不是 1..max 的整数时为 null。 */
 export function parsePeopleInput(text: string, max: number): number | null {

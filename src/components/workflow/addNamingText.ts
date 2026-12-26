@@ -3,14 +3,14 @@ import type { AddNamingOutcome } from "../../hooks/useAutoFormationAnalysis";
 import { tx } from "../../i18n/tx";
 import { formatTime } from "../../utils/formatTime";
 
-/** 重新认人时顺带动了什么：挪了时刻、撤回了和这次点的对不上的对调、手动改过的队形又要确认。没有就是空的。 */
+/** 重新认人时顺带动了什么：挪了时刻、撤回了和这次点的对不上的对调、编号变了的队形又要确认。没有就是空的。 */
 function sideEffects(requested: number, outcome: Extract<AddNamingOutcome, { kind: "done" }>): { moved: string; undone: string; kept: string } {
   return {
     moved: outcome.moved ? tx("{0} 有人挡住，已挪到 {1}。", formatTime(requested), formatTime(outcome.time)) : "",
     undone: (outcome.withdrawnSwaps ?? []).map(({ a, b, from }) => from === undefined
       ? tx("之前的对调（{0} ↔ {1}）和这次点的不一样，已撤回。", a, b)
       : tx("之前的对调（{0} ↔ {1}）和这次点的不一样，{2} 以后的已撤回，前面的没动。", a, b, formatTime(from))).join(""),
-    kept: outcome.keptManual > 0 ? tx("手动改过或已确认的 {0} 个队形编号有变，已标待确认。", outcome.keptManual) : "",
+    kept: outcome.keptManual > 0 ? tx("{0} 个队形的编号有变，已标待确认。", outcome.keptManual) : "",
   };
 }
 

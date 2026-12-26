@@ -1,20 +1,27 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TOUCH, STUDIO_TYPE } from "../../constants/theme";
 import type { SwapSettled } from "../../hooks/useAutoFormationAnalysis";
 import type { DancerReferenceImage } from "../../hooks/useDancerReference";
+import type { IdentityCorrection } from "../../types/nativePose";
 import { useEditor } from "../../state/useEditor";
+import { NO_DANCER_NAMES, callDancers, shortDancerName, type DancerNames } from "../../text/dancerNames";
 import { formatTime } from "../../utils/formatTime";
+import PressableScale from "../motion/PressableScale";
 import { cropLayout } from "./AnchorNamingPanel";
 import SwapButtons, { type SwapEnd } from "./SwapButtons";
-import { tx, txList } from "../../i18n/tx";
+import { describeStandingSwaps, describeSwapsHere, standingSwaps, swapPairText, swapRangeText } from "./swapRecordText";
+import { tx } from "../../i18n/tx";
 
 export interface IdentityCorrectionBarProps {
   expectedPeople: number;
   /** 小图列哪些编号（从小到大）；不给就是 1…expectedPeople。用户「整支舞都去掉」的人不在里面，不再出小图。 */
   roster?: number[];
-  correctionCount: number;
+  /** 这份结果里存着的整支舞的对调（谁、从哪到哪）：重开以后照样写出来，最近的一次还能换回来（盲审第十轮 4.6）。 */
+  corrections?: readonly IdentityCorrection[];
+  /** 眼下这个队形里「只改这个队形」存着的对调。 */
+  swapsHere?: readonly IdentityCorrection[];
   /** 从 time 起对调 a 号与 b 号，到 endTime（不含；不给 = 到结尾）；返回是否已开始算（结果稍后从 lastSwap 来）。 */
   onSwap: (time: number, a: number, b: number, endTime?: number) => boolean;
   /** 上一次对调算完的结果；每算完一次换一个新对象，改错条等到它换了才说「已对调」。 */
@@ -60,6 +67,10 @@ export interface IdentityCorrectionBarProps {
   beside?: ReactNode;
   /** 并排那一行的高度（队形图的边长）。 */
   besideHeight?: number;
+  /** 并排时小图那一栏的宽度，不给就是 BESIDE_PEOPLE_WIDTH。 */
+  besidePeopleWidth?: number;
+  /** 自己起的名字：小图下面、提示和对调按钮都带上。 */
+  names?: DancerNames;
   /**
    * 手机：两个对调按钮由页面画在底部固定的那一条里（以前排在队形图下面，选好两个人时它们正好在底栏后面，
    * 盲审第八轮 1.5）。给了它，这里不画按钮，页面按下去走的还是这里的这几件事。
@@ -90,8 +101,9 @@ export interface SwapHandlers {
   undo: () => void;
 }
 
-/** 并排时小图那一栏的宽度：两列 44 宽的小图。 */
+/** 并排时小图那一栏至少多宽：两列 44 宽的小图；起了名字时再宽一点，小图旁边写得下两个字。 */
 export const BESIDE_PEOPLE_WIDTH = 108;
+export const BESIDE_NAMED_WIDTH = 132;
 
 /** 按下去、还在等结果的那次对调。since 是按下时的 lastSwap：它换了对象才算这一次有了结果。 */
 interface PendingSwap {
@@ -101,8 +113,8 @@ interface PendingSwap {
   end: SwapEnd;
   /** 按下去的时候页面停在哪（resetKey）：换了地方以后不再给「一直改到结尾」。 */
   at?: string;
-  /** 这是「一直改到结尾」那一下（从上次的终点起再对调一次）。 */
-  extending: boolean;
+  /** extend：「一直改到结尾」那一下（从上次的终点起再对调一次）。back：把存着的最近一次原样再换一遍，就是换回来。 */
+  doing: "swap" | "extend" | "back";
   since: SwapSettled | null;
 }
 
@@ -112,30 +124,26 @@ interface PendingSwap {
  */
 interface Outcome { text: string; brief?: string; extra?: string }
 
-/** 对调算完以后给用户看的那句话。没换成时如实说，不写「已对调」。 */
-function describeSwap(swap: PendingSwap, result: SwapSettled): Outcome {
+/** 对调算完以后给用户看的那句话，和重开以后看到的记录同一种写法。没换成时如实说，不写「已对调」。 */
+function describeSwap(swap: PendingSwap, result: SwapSettled, names: DancerNames): Outcome {
   if (!result.applied) return { text: tx("对调没有生效，编号没有变。") };
-  const kept = result.keptManual;
-  const keptText = kept > 0 ? tx("手动改过的 {0} 个队形没动，已标待确认。", kept) : "";
-  if (swap.extending) {
+  const pair = swapPairText(swap.a, swap.b, names);
+  const range = swapRangeText(swap.time, swap.end?.time);
+  const keptText = result.keptManual > 0 ? tx("手动改过的 {0} 个队形没动，已标待确认。", result.keptManual) : "";
+  if (swap.doing === "extend") {
     return {
-      text: tx("已把 {0} 号和 {1} 号的对调延到结尾，{2} 之后的队形已重算。", swap.a, swap.b, formatTime(swap.time)) + keptText,
-      brief: tx("已把 {0} 号和 {1} 号的对调延到结尾", swap.a, swap.b), extra: keptText.trim(),
+      text: tx("{0} 的对调已延到结尾，{1} 之后的队形已重算。", pair, formatTime(swap.time)) + keptText,
+      brief: tx("{0} 的对调已延到结尾", pair), extra: keptText.trim(),
     };
+  }
+  if (swap.doing === "back") {
+    return { text: tx("{0} 已换回来，{1}。", pair, range) + keptText, brief: tx("{0} 已换回来", pair), extra: keptText.trim() };
   }
   // 对调统一改逐帧编号（视频上的圆点马上变）并重算这段的队形；手动改过的队形保留并标待确认（主人 2026-11-30）。
-  if (swap.end) {
-    const crowding = swap.end.kind === "crowding" ? tx("{0} 他俩又挤到一起，后面请另看。", formatTime(swap.end.time)) : "";
-    return {
-      text: tx("已对调 {0} 到 {1} 的 {2} 号和 {3} 号，视频编号和这段的队形已更新。", formatTime(swap.time), formatTime(swap.end.time), swap.a, swap.b) + crowding + keptText,
-      brief: tx("已对调 {0} 到 {1} 的 {2} 号和 {3} 号", formatTime(swap.time), formatTime(swap.end.time), swap.a, swap.b), extra: (crowding + keptText).trim(),
-    };
-  }
+  const crowding = swap.end?.kind === "crowding" ? tx("{0} 他俩又挤到一起，后面请另看。", formatTime(swap.end.time)) : "";
   return {
-    text: kept > 0
-      ? tx("已从 {0} 起对调 {1} 号和 {2} 号，视频编号和到结尾的队形已更新；手动改过的 {3} 个队形没动，已标待确认。", formatTime(swap.time), swap.a, swap.b, kept)
-      : tx("已从 {0} 起对调 {1} 号和 {2} 号，视频编号和到结尾的队形已更新。", formatTime(swap.time), swap.a, swap.b),
-    brief: tx("已从 {0} 起对调 {1} 号和 {2} 号", formatTime(swap.time), swap.a, swap.b), extra: keptText.trim(),
+    text: tx("已对调 {0}，{1}。视频编号和这段的队形已更新。", pair, range) + crowding + keptText,
+    brief: tx("已对调 {0}，{1}", pair, range), extra: (crowding + keptText).trim(),
   };
 }
 
@@ -145,6 +153,12 @@ const NUMBER_LINE = 16;
 const CELL_EDGE = 7;
 /** 再挤也不把小图缩到比这更矮：格子（小图 + 留白）仍有 44 点可点。 */
 const MIN_CROP_HEIGHT = 37;
+/** 起了名字时，小图矮到这样也先把名字写在下面：写在右边只剩两个字宽。 */
+const NAMED_CROP_HEIGHT = 42;
+/** 编号写在小图右边时：小图最窄多宽、和字之间隔多少、给编号（有名字时连名字）留多宽。 */
+const ASIDE_CROP_WIDTH = 28;
+const ASIDE_GAP = 3;
+const ASIDE_TEXT = { number: 18, name: 40 };
 
 /**
  * 「几号是谁」对照条，兼改错（Beta）：一排小图是点名时每个编号对应的人，放在视频下面对着看。
@@ -152,8 +166,8 @@ const MIN_CROP_HEIGHT = 37;
  * 研究里的错认大多是交叉处互换，一次对调修一段；其中一个编号此刻没有人时，等于把另一个人改成这个编号。
  */
 export default function IdentityCorrectionBar({
-  expectedPeople, roster, correctionCount, onSwap, onUndo, canUndo, reference, lockedReason, onSwapInFormation, presentHere, doubtful = [], onPick, large = false, lastSwap = null, onAddNaming, busyText = null,
-  endFor, startFor, doubtEvents = [], onSeek, beside, besideHeight, resetKey, dock, onSay, saidAbove,
+  expectedPeople, roster, corrections = [], swapsHere = [], onSwap, onUndo, canUndo, reference, lockedReason, onSwapInFormation, presentHere, doubtful = [], onPick, large = false, lastSwap = null, onAddNaming, busyText = null,
+  endFor, startFor, doubtEvents = [], onSeek, beside, besideHeight, besidePeopleWidth = BESIDE_PEOPLE_WIDTH, names = NO_DANCER_NAMES, resetKey, dock, onSay, saidAbove,
 }: IdentityCorrectionBarProps) {
   const stacked = beside != null;
   // 小图排在舞台右边（手机）时，几排小图要正好装进舞台那么高：以前小屏上第三排被裁掉一半，5、6 号要在那一小列里
@@ -162,9 +176,12 @@ export default function IdentityCorrectionBar({
   const listed = roster ?? Array.from({ length: expectedPeople }, (_, index) => index + 1);
   const besideRows = Math.ceil(listed.length / 2);
   const besideCell = stacked && besideHeight ? Math.floor((besideHeight - (besideRows - 1) * STUDIO_SPACE.xxs) / besideRows) : null;
-  const numberAside = besideCell !== null && besideCell < CROP_HEIGHT + NUMBER_LINE + CELL_EDGE;
-  const cropHeight = large ? 76 : numberAside ? Math.max(MIN_CROP_HEIGHT, Math.min(CROP_HEIGHT, besideCell! - CELL_EDGE)) : CROP_HEIGHT;
-  const cropWidth = large ? 64 : numberAside ? 28 : 44;
+  const numberAside = besideCell !== null && besideCell < (names.size > 0 ? NAMED_CROP_HEIGHT : CROP_HEIGHT) + NUMBER_LINE + CELL_EDGE;
+  const cropHeight = large ? 76 : besideCell === null ? CROP_HEIGHT
+    : Math.max(MIN_CROP_HEIGHT, Math.min(CROP_HEIGHT, besideCell - CELL_EDGE - (numberAside ? 0 : NUMBER_LINE)));
+  const cellWidth = Math.floor((besidePeopleWidth - STUDIO_SPACE.xxs) / 2);
+  const cropWidth = large ? 64 : !numberAside ? 44 : Math.max(ASIDE_CROP_WIDTH, Math.min(44,
+    cellWidth - CELL_EDGE - ASIDE_GAP - (names.size > 0 ? ASIDE_TEXT.name : ASIDE_TEXT.number)));
   const { state: editor } = useEditor();
   const [first, setFirst] = useState<number | null>(null);
   const [second, setSecond] = useState<number | null>(null);
@@ -179,9 +196,9 @@ export default function IdentityCorrectionBar({
     setMessage(null);
     if (settled) setPending(null);
   }, [resetKey]);
-  const swapMessage = pending && settled ? describeSwap(pending, settled) : null;
+  const swapMessage = pending && settled ? describeSwap(pending, settled, names) : null;
   // 上一次有终点的对调：可以「一直改到结尾」（= 从终点起再对调一次，撤销时先撤延长）。
-  const extendable = pending && settled?.applied && pending.end && !pending.extending && pending.at === resetKey
+  const extendable = pending && settled?.applied && pending.end && pending.doing === "swap" && pending.at === resetKey
     ? { a: pending.a, b: pending.b, end: pending.end.time } : null;
   const onPickRef = useRef(onPick);
   onPickRef.current = onPick;
@@ -220,7 +237,7 @@ export default function IdentityCorrectionBar({
       return;
     }
     setMessage(null);
-    setPending({ a: first, b: second, time: from, end, at: resetKey, extending: false, since: lastSwap });
+    setPending({ a: first, b: second, time: from, end, at: resetKey, doing: "swap", since: lastSwap });
     setFirst(null);
     setSecond(null);
   };
@@ -232,16 +249,27 @@ export default function IdentityCorrectionBar({
       return;
     }
     setMessage(null);
-    setPending({ a: extendable.a, b: extendable.b, time: extendable.end, end: null, at: resetKey, extending: true, since: lastSwap });
+    setPending({ a: extendable.a, b: extendable.b, time: extendable.end, end: null, at: resetKey, doing: "extend", since: lastSwap });
+  };
+  /** 存着的最近一次对调换回来：同一段、同两个人再换一次。撤销只在这次打开里有，过一天才发现换错了就靠它（盲审第十轮 4.6）。 */
+  const swapBack = ({ a, b, time: from, endTime }: IdentityCorrection) => {
+    if (!onSwap(from, a, b, endTime)) return;
+    setMessage(null);
+    setPending({ a, b, time: from, end: endTime === undefined ? null : { time: endTime, kind: "naming" }, at: resetKey, doing: "back", since: lastSwap });
+  };
+  const swapBackHere = ({ a, b }: IdentityCorrection) => {
+    if (!onSwapInFormation?.(a, b)) return;
+    setPending(null);
+    setMessage({ text: tx("{0} 在这个队形里已换回来。", swapPairText(a, b, names)), changed: true });
   };
   const swapHere = () => {
     if (lockedReason || !onSwapInFormation || first === null || second === null || first === second) return;
     setPending(null);
     // 以前没换成一律说「这个队形里没有这两个人」：多半只缺一个，看不出是几号。
     const missing = presentHere ? [first, second].filter((id) => !presentHere.includes(id)) : [];
-    if (missing.length > 0) { setMessage({ text: tx("这个队形里没有 {0} 号，不能只在这里对调。", txList(missing)) }); return; }
+    if (missing.length > 0) { setMessage({ text: tx("这个队形里没有 {0}，不能只在这里对调。", callDancers(missing, names)) }); return; }
     const done = onSwapInFormation(first, second);
-    setMessage(done ? { text: tx("已在这个队形里对调 {0} 号和 {1} 号，其余队形不变。", first, second), changed: true } : { text: tx("没有可对调的识别结果。") });
+    setMessage(done ? { text: tx("已在这个队形里对调 {0}，其余队形不变。", swapPairText(first, second, names)), changed: true } : { text: tx("没有可对调的识别结果。") });
     if (done) { setFirst(null); setSecond(null); }
   };
   const undo = () => {
@@ -264,16 +292,16 @@ export default function IdentityCorrectionBar({
   const crowdHint = !lockedReason && doubtful.length > 0 && doubtEvents.length > 0
     ? doubtEvents.slice(-2) : null;
   /** 一个人都没选时的提示。 */
-  const idleHint = doubtful.length > 0 ? (canAdd ? tx("{0} 号没把握：点两人对调，或补点名", txList(doubtful)) : tx("{0} 号编号没把握，看一眼；不对就点两个人对调", txList(doubtful)))
+  const idleHint = doubtful.length > 0 ? (canAdd ? tx("{0}没把握：点两人对调，或补点名", callDancers(doubtful, names)) : tx("{0}编号没把握，看一眼；不对就点两个人对调", callDancers(doubtful, names)))
     : canAdd ? tx("编号不对？停在出错处，点两人对调或补点名") : tx("编号串了？停在出错处，点两个人对调");
-  const pickedHint = first === null ? null : second === null ? tx("{0} 号和谁对调？再点一个人", first)
-    : tx("已选 {0} 号和 {1} 号：点右边对调，再点一下头像取消", first, second);
+  const pickedHint = first === null ? null : second === null ? tx("{0}和谁对调？再点一个人", callDancers([first], names))
+    : tx("已选 {0}和 {1}：点右边对调，再点一下头像取消", callDancers([first], names), callDancers([second], names));
   const hint = lockedReason ? tx("点名时的每个人") : pickedHint ?? (crowdHint ? tx("先点两个人") : idleHint);
   const idleLine = crowdHint ? (
     <Text style={styles.message}>
       {crowdHint.map((event, index) => (
         <Text key={event.time}>
-          {index > 0 ? tx("、") : ""}{tx("{0} 号在 ", event.dancers.join(tx("、")))}
+          {index > 0 ? tx("、") : ""}{tx("{0}在 ", callDancers(event.dancers, names))}
           <Text accessibilityRole="link" accessibilityLabel={tx("跳到 {0}", formatTime(event.time + 0.5))}
             onPress={onSeek ? () => onSeek(event.time + 0.5) : undefined} style={styles.timeLink}>{formatTime(event.time)}</Text>
         </Text>
@@ -284,7 +312,7 @@ export default function IdentityCorrectionBar({
       {(() => {
         const named = new Set(crowdHint.flatMap((event) => event.dancers));
         const others = doubtful.filter((id) => !named.has(id));
-        return others.length > 0 ? tx("；{0} 号也没把握", others.join(tx("、"))) : null;
+        return others.length > 0 ? tx("；{0}也没把握", callDancers(others, names)) : null;
       })()}
     </Text>
   ) : canAdd ? <Text style={styles.message}>{idleHint}</Text> : null;
@@ -306,10 +334,13 @@ export default function IdentityCorrectionBar({
       const uri = reference?.imageUris[id - 1] ?? null;
       const box = uri ? reference?.dancerBoxes[id - 1] ?? null : null;
       const layout = box && reference ? cropLayout(box, reference.imageSize, cropHeight) : null;
+      const name = shortDancerName(id, names);
+      const number = `${id}${doubt ? "?" : ""}`;
       return (
-        <Pressable key={id} accessibilityRole="button" accessibilityLabel={tx("选择 {0} 号{1}", id, doubt ? tx("（编号没把握）") : "")}
+        <PressableScale key={id} accessibilityRole="button"
+          accessibilityLabel={tx("选择 {0} 号{1}", id, (name ? ` ${names.get(id)}` : "") + (doubt ? tx("（编号没把握）") : ""))}
           accessibilityState={{ selected }} onPress={() => choose(id)}
-          style={[styles.person, numberAside && styles.personAside, doubt && styles.personDoubt, selected && styles.personSelected]}>
+          style={[styles.person, stacked ? { width: cellWidth } : styles.personInRow, numberAside && styles.personAside, doubt && styles.personDoubt, selected && styles.personSelected]}>
           {layout && uri ? (
             <View style={[styles.crop, { height: cropHeight, width: Math.min(layout.cropWidth, cropWidth) }]}>
               <Image source={{ uri }} resizeMode="stretch" style={{
@@ -318,40 +349,59 @@ export default function IdentityCorrectionBar({
               }} />
             </View>
           ) : null}
-          <Text allowFontScaling={false} style={[styles.number, large && styles.textLarge, !layout && styles.numberOnly]}>{id}{doubt ? "?" : ""}</Text>
-        </Pressable>
+          {/* 放不下时截的是名字：编号要和圆点、视频上的牌子对得上。 */}
+          {numberAside && name ? (
+            <View style={styles.asideText}>
+              <Text allowFontScaling={false} style={styles.number}>{number}</Text>
+              <Text allowFontScaling={false} numberOfLines={1} style={styles.name}>{name}</Text>
+            </View>
+          ) : (
+            <Text allowFontScaling={false} numberOfLines={1} style={[styles.number, large && styles.textLarge, !layout && styles.numberOnly]}>
+              {number}{name ? <Text style={styles.name}> {name}</Text> : null}
+            </Text>
+          )}
+        </PressableScale>
       );
     })}
   </View>
   );
   const buttons = ready ? (dock ? null : (
-    <SwapButtons a={first!} b={second!} startFor={startFor} endFor={endFor} onSwap={swap} onSwapHere={onSwapInFormation ? swapHere : undefined}
+    <SwapButtons a={first!} b={second!} names={names} startFor={startFor} endFor={endFor} onSwap={swap} onSwapHere={onSwapInFormation ? swapHere : undefined}
       column={!stacked} large={large} />
   )) : canAdd && first === null ? (
-    <Pressable accessibilityRole="button" accessibilityLabel={tx("此处补点名")} onPress={() => { void addNaming(); }}
+    <PressableScale accessibilityRole="button" accessibilityLabel={tx("此处补点名")} onPress={() => { void addNaming(); }}
       style={styles.button}>
       <Text style={[styles.buttonText, large && styles.textLarge]}>{tx("此处补点名")}</Text>
-    </Pressable>
+    </PressableScale>
   ) : pickedHint !== null && (hintLine || dock) ? <View style={styles.buttonPlace} /> : (
-    <Pressable accessibilityRole="button" accessibilityLabel={tx("从这里起对调两个编号")} disabled style={[styles.button, styles.buttonIdle]}>
+    <PressableScale accessibilityRole="button" accessibilityLabel={tx("从这里起对调两个编号")} disabled style={[styles.button, styles.buttonIdle]}>
       <Text style={[styles.hintText, large && styles.textLarge]}>{hint}</Text>
-    </Pressable>
+    </PressableScale>
   );
   /** 队形图上面正写着这句话。 */
   const above = said !== null && saidAbove?.(said, editor) === true;
   // 在算什么，手机上底部那一条已经写着。
   const footText = busyText ? (dock ? "" : busyText)
-    : above ? outcome?.extra ?? "" : outcome ? outcome.text : correctionCount > 0 ? tx("已对调 {0} 次。", correctionCount) : "";
+    : above ? outcome?.extra ?? "" : outcome?.text ?? "";
   const offerExtend = canExtend && !busyText && !above;
   // 上面那句旁边已经有「撤销 / 再撤销一次」时，这里不再给第二个。
   const offerUndo = Boolean(canUndo && onUndo) && !(above && (saidChanged || undone));
+  // 没有刚做完的事要说时，写存着的对调：重开以后、换到别的队形以后也看得出换过谁、哪一段。
+  const [whole, here] = busyText || outcome ? [[], []] : [standingSwaps(corrections), standingSwaps(swapsHere)];
+  // 这次打开里还能撤销的走「撤销」，不能了才给「换回来」；几次里只换得回最近的一次（最后一行），更早的后面可能又换过。
+  const canSwapBack = !lockedReason && !(canUndo && onUndo);
+  const records = ([[describeStandingSwaps(whole, names), whole, swapBack], [describeSwapsHere(here, names), here, swapBackHere]] as const)
+    .flatMap(([lines, standing, back]) => lines.map((text, index) => {
+      const latest = canSwapBack && index === lines.length - 1 ? standing[standing.length - 1] : undefined;
+      return { text, swapAgain: latest && { label: tx("把 {0} 换回来", swapPairText(latest.a, latest.b, names)), press: () => back(latest) } };
+    }));
   return (
     <View style={styles.card}>
       {stacked ? (
         <>
           <View style={[styles.besideRow, besideHeight ? { height: besideHeight } : null]}>
             <View style={styles.besideMain}>{beside}</View>
-            <ScrollView showsVerticalScrollIndicator={false} style={styles.besidePeople}>{people}</ScrollView>
+            <ScrollView showsVerticalScrollIndicator={false} style={[styles.besidePeople, { width: besidePeopleWidth }]}>{people}</ScrollView>
           </View>
           <View style={[styles.row, styles.rowHeld]}>
             {hintLine ?? <View style={styles.strip} />}
@@ -376,22 +426,33 @@ export default function IdentityCorrectionBar({
           {tx("「只改这个队形」只动眼前这个；「对调」改这段视频编号并重算这段队形（手动改过的保留、标待确认）。都能撤销。")}
         </Text>
       ) : null}
+      {records.map(({ text, swapAgain }) => (
+        <View key={text} style={styles.footer}>
+          <Text testID="swap-record" style={styles.message}>{text}</Text>
+          {swapAgain ? (
+            <PressableScale accessibilityRole="button" accessibilityLabel={swapAgain.label} onPress={swapAgain.press}
+              hitSlop={{ top: 6, bottom: 6, left: 8, right: 8 }} style={styles.undo}>
+              <Text style={styles.undoText}>{tx("换回来")}</Text>
+            </PressableScale>
+          ) : null}
+        </View>
+      ))}
       {footText || offerExtend || offerUndo ? (
         <View style={styles.footer}>
           <Text accessibilityLiveRegion={dock ? "none" : "polite"} style={styles.message}>{footText}</Text>
           {offerExtend ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={tx("后面也错？一直改到结尾")} onPress={extend}
+            <PressableScale accessibilityRole="button" accessibilityLabel={tx("后面也错？一直改到结尾")} onPress={extend}
               hitSlop={{ top: 6, bottom: 6, left: 8, right: 8 }} style={styles.undo}>
               <Text style={styles.undoText}>{tx("后面也错？一直改到结尾")}</Text>
-            </Pressable>
+            </PressableScale>
           ) : null}
           {offerUndo ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={tx("撤销上一次对调或补点名")}
+            <PressableScale accessibilityRole="button" accessibilityLabel={tx("撤销上一次对调或补点名")}
               onPress={undo}
               hitSlop={{ top: 6, bottom: 6, left: 8, right: 8 }} style={styles.undo}>
               {/* 旁边那句说的是没改成的事，或者旁边没有话：写明撤的是上一次改的，不留一个不知道撤什么的「撤销」（盲审第九轮 4.2）。 */}
               <Text style={styles.undoText}>{undone ? tx("再撤销一次") : said && saidChanged && !above ? tx("撤销") : tx("撤销上一次修改")}</Text>
-            </Pressable>
+            </PressableScale>
           ) : null}
         </View>
       ) : null}
@@ -424,13 +485,17 @@ const styles = StyleSheet.create({
     borderRadius: STUDIO_RADIUS.control,
     backgroundColor: STUDIO_COLORS.raised,
   },
-  personAside: { width: 50, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 3 },
+  /** 横着一排时：格子跟着名字变宽，太长的名字截短。 */
+  personInRow: { maxWidth: 96 },
+  personAside: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: ASIDE_GAP },
+  asideText: { flexShrink: 1, minWidth: 0 },
   personDoubt: { borderColor: STUDIO_COLORS.warning },
   personSelected: { borderColor: STUDIO_COLORS.accent, backgroundColor: STUDIO_COLORS.accentSoft },
   crop: { height: CROP_HEIGHT, overflow: "hidden", borderRadius: 8, backgroundColor: STUDIO_COLORS.background },
   textLarge: { fontSize: 14, lineHeight: 19 },
   number: { color: STUDIO_COLORS.text, fontSize: 12, lineHeight: 16, fontWeight: "800" },
   numberOnly: { fontSize: 15, lineHeight: 36 },
+  name: { color: STUDIO_COLORS.text, fontSize: 12, lineHeight: 16, fontWeight: "600" },
   button: {
     width: 116,
     minHeight: 44,
@@ -443,7 +508,7 @@ const styles = StyleSheet.create({
   buttonIdle: { backgroundColor: "transparent" },
   besideRow: { flexDirection: "row", alignItems: "stretch", gap: STUDIO_SPACE.xs },
   besideMain: { flex: 1, minWidth: 0 },
-  besidePeople: { width: BESIDE_PEOPLE_WIDTH, flexGrow: 0 },
+  besidePeople: { flexGrow: 0 },
   peopleGrid: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-end", gap: STUDIO_SPACE.xxs },
   buttonText: { color: STUDIO_COLORS.onAccent, fontSize: 13, lineHeight: 17, fontWeight: "800", textAlign: "center" },
   hintText: { color: STUDIO_COLORS.muted, fontSize: STUDIO_TYPE.caption, lineHeight: 16, textAlign: "center" },

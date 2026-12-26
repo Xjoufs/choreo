@@ -29,6 +29,8 @@ const COMPACT_INSET = 6;
 
 /** 舞台不到这么大时，「舞台后方 / 观众」放不下（会盖住人），只留前沿那道线。 */
 const LABEL_MIN_SIDE = 200;
+/** 舞台不到这么大时，橙圈的说明用短的写法。 */
+const FULL_LEGEND_MIN_SIDE = 240;
 /** 「观众」的行高，和它两边各留给前沿线的空（点）。 */
 const FRONT_LABEL_LINE_HEIGHT = 16;
 const FRONT_LABEL_GAP = 6;
@@ -77,6 +79,13 @@ export default function FormationViewerStage({ dancers, highlightIds, side = 0, 
         </G>
       </Svg>
       {labels ? <Text pointerEvents="none" style={[styles.label, styles.back]}>{tx("舞台后方")}</Text> : null}
+      {/* 橙圈是什么，和编辑页一样写在舞台框里：以前在检查页的队形名下面另占一行，那一行要留给舞台（盲审第十轮 1.5）。
+          「舞台后方」在正中，窄的舞台上并排放不下，写在它下面一行。 */}
+      {!compact && dancers.some((dancer) => dancer.depthUncertain && !dancer.unidentified) ? (
+        <Text testID="viewer-stage-ring-legend" pointerEvents="none" numberOfLines={1} style={[styles.ringLegend, labels && styles.ringLegendBelow]}>
+          {stageSide > 0 && stageSide < FULL_LEGEND_MIN_SIDE ? tx("虚线圈＝没把握") : tx("橙色虚线圈＝位置没把握")}
+        </Text>
+      ) : null}
       {labels ? (
         <View pointerEvents="none" style={frontGap > 0 ? styles.frontOnLine : styles.frontRow}>
           <Text testID="viewer-stage-front-label" numberOfLines={1} style={styles.frontText}
@@ -112,6 +121,8 @@ const styles = StyleSheet.create({
   compact: { borderWidth: 0, borderRadius: STUDIO_RADIUS.small },
   label: { position: "absolute", left: 0, right: 0, textAlign: "center", color: STAGE_COLORS.label, fontSize: STUDIO_TYPE.caption, fontWeight: STUDIO_WEIGHT.medium },
   back: { top: 6 },
+  ringLegend: { position: "absolute", top: 5, right: 10, color: STAGE_COLORS.uncertain, fontSize: STUDIO_TYPE.caption, fontWeight: STUDIO_WEIGHT.medium },
+  ringLegendBelow: { top: 24 },
   // 字的正中对在前沿线上（线离底边 5%）；量不到舞台多大时（side 没给、也还没排版）先照旧贴着底边。
   frontOnLine: { position: "absolute", left: 0, right: 0, bottom: `${STAGE_FRONT_LINE_FROM_BOTTOM}%`, marginBottom: -FRONT_LABEL_LINE_HEIGHT / 2, alignItems: "center" },
   frontRow: { position: "absolute", left: 0, right: 0, bottom: 8, alignItems: "center" },

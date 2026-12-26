@@ -488,11 +488,11 @@ export default function VideoPanel({
             <Text style={styles.playbackErrorTitle}>{tx("视频无法播放")}</Text>
             <Text style={styles.playbackErrorMessage}>{playbackError.message}</Text>
             <View style={styles.playbackErrorActions}>
-              <Pressable accessibilityRole="button" style={styles.playbackRetryButton} onPress={handleRetryPlayback}>
+              <Pressable accessibilityRole="button" style={({ pressed }) => [styles.playbackRetryButton, pressed && styles.compactRecoveryButtonPressed]} onPress={handleRetryPlayback}>
                 <Text style={styles.playbackRetryText}>{tx("重试")}</Text>
               </Pressable>
               {onRelinkVideo ? (
-                <Pressable accessibilityRole="button" style={styles.playbackRelinkButton} onPress={onRelinkVideo}>
+                <Pressable accessibilityRole="button" style={({ pressed }) => [styles.playbackRelinkButton, pressed && styles.compactRecoveryButtonPressed]} onPress={onRelinkVideo}>
                   <Text style={styles.playbackRelinkText}>{tx("重新选视频")}</Text>
                 </Pressable>
               ) : null}

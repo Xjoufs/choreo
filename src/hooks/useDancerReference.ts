@@ -3,6 +3,7 @@ import { Platform } from "react-native";
 
 import { buildDancerReference, type DancerReference } from "../cv/dancerReference";
 import { loadVideoDetectionModule, normalizeVideoFrameImage } from "../native/videoDetection";
+import type { Formation } from "../types/formation";
 import type { AutoFormationAnalysisRun } from "../types/nativePose";
 
 export interface DancerReferenceImage extends DancerReference {
@@ -48,25 +49,26 @@ function grabWebFrame(uri: string, time: number): Promise<string | null> {
 }
 
 /**
- * 复核时放在视频旁边的「几号是谁」对照：点名时刻的画面 + 每个编号的人框。
- * 画面按需从原视频里取一帧（不存进项目）；视频不可用时只有编号、没有小图。
+ * 复核时放在视频旁边的「几号是谁」对照：点名时刻的画面 + 每个编号的人框。at 是眼下看的队形：对调过的人，小图跟着它换
+ *（见 buildDancerReference）。画面按需从原视频里取一帧（不存进项目）；视频不可用时只有编号、没有小图。
  */
 export function useDancerReference(
   run: AutoFormationAnalysisRun | null | undefined,
   videoUri: string | null | undefined,
+  at?: Pick<Formation, "videoTime" | "dancers"> | null,
 ): DancerReferenceImage | null {
-  // 对调编号会换一份 frames；按内容算一次即可。
-  const reference = useMemo(() => buildDancerReference(run), [run?.frames, run?.identity?.anchorTimes, run?.expectedPeople, run?.sampleFps]);
-  const times = reference?.times ?? [];
-  const timesKey = times.join(",");
-  const [images, setImages] = useState<{ key: string; uris: Map<number, string> } | null>(null);
+  // 对调编号会换一份 frames 和 identity；按内容算一次即可。
+  const reference = useMemo(() => buildDancerReference(run, at), [run?.frames, run?.identity, run?.expectedPeople, run?.sampleFps, at?.videoTime, at?.dancers]);
+  const timesKey = (reference?.times ?? []).join(",");
+  // 取过的画面按视频留着：翻到别的队形多要一帧时，别的人的小图不跟着重取、不闪。
+  const [images, setImages] = useState<{ videoUri: string; uris: ReadonlyMap<number, string> } | null>(null);
   const playable = Boolean(videoUri && !videoUri.startsWith("mock://"));
-  const key = playable && times.length > 0 ? `${videoUri}@${timesKey}` : null;
+  const uris = playable && images?.videoUri === videoUri ? images?.uris : undefined;
 
   useEffect(() => {
-    if (!key || !videoUri || !timesKey) return undefined;
+    if (!playable || !videoUri || !timesKey) return undefined;
     let active = true;
-    const wanted = timesKey.split(",").map(Number);
+    const wanted = timesKey.split(",").map(Number).filter((time) => !uris?.has(time));
     const load = async (time: number): Promise<string | null> => {
       if (Platform.OS === "web") return grabWebFrame(videoUri, time);
       const module = loadVideoDetectionModule();
@@ -79,21 +81,17 @@ export function useDancerReference(
     };
     // 每个用到的时刻取一帧（每人各取最清楚的一刻，最多几帧）；取到一帧就先显示这一帧里的人。
     void (async () => {
-      const uris = new Map<number, string>();
       for (const time of wanted) {
         const uri = await load(time);
         if (!active) return;
-        if (uri) {
-          uris.set(time, uri);
-          setImages({ key, uris: new Map(uris) });
-        }
+        if (uri) setImages((current) => ({ videoUri, uris: new Map(current?.videoUri === videoUri ? current.uris : []).set(time, uri) }));
       }
     })();
     return () => { active = false; };
-  }, [key, videoUri, timesKey]);
+  }, [playable, videoUri, timesKey]);
 
   return useMemo(() => reference ? {
     ...reference,
-    imageUris: reference.dancerTimes.map((time) => time !== null && images && images.key === key ? images.uris.get(time) ?? null : null),
-  } : null, [reference, images, key]);
+    imageUris: reference.dancerTimes.map((time) => time !== null ? uris?.get(time) ?? null : null),
+  } : null, [reference, uris]);
 }

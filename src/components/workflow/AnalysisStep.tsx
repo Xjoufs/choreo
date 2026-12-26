@@ -12,6 +12,7 @@ import { useChoreography } from "../../state/useChoreography";
 import { displayProjectTitle } from "../../text/displayNames";
 import { tx } from "../../i18n/tx";
 import { formatTime } from "../../utils/formatTime";
+import { bestVideoText } from "./expectedPeople";
 // 阶段和「被打断」的形状只在识别的 hook 里定义一处，这里照着显示。
 import type { AnalysisInterruption, AnalysisStage } from "../../hooks/useAutoFormationAnalysis";
 
@@ -126,6 +127,8 @@ export default function AnalysisStep({
   const phases = analysisPhases(stage, detected);
   /** 轮到用户了：等着填人数。 */
   const waiting = awaitingPeople || Boolean(onAskPeople);
+  /** 还在逐帧找人：第一段等待，最久，也还来得及换一段视频。 */
+  const finding = !waiting && (stage === "detecting" || (!stage && !detected));
   // 逐帧找人这一段按真实进度填：以前一开始就是整条蓝的，像已经做完，等的一分钟里它一动不动（2026-12-23 走查）。
   // 还没有数字时是空的，不先画满再退回去。后两段没有百分比，进行中仍是整条蓝。
   const detectShare = typeof progress === "number" && Number.isFinite(progress) ? percentOf(progress) : 0;
@@ -175,7 +178,7 @@ export default function AnalysisStep({
         <ActivityIndicator color={STUDIO_COLORS.accent} />
         <View style={styles.progressCopy}>
           <Text style={styles.progressText}>{describeAnalysisProgress(stage, progress)}</Text>
-          {stage === "detecting" || (!stage && !detected) ? <Text style={styles.progressNote}>{tx("通常 1 分钟左右，视频越长越久")}</Text> : null}
+          {finding ? <Text style={styles.progressNote}>{tx("通常 1 分钟左右，视频越长越久")}</Text> : null}
         </View>
       </View>
       )}
@@ -183,6 +186,7 @@ export default function AnalysisStep({
       <Text style={styles.subtitle}>{waiting
         ? tx("填好人数以后要你来点名：一般 3–5 次，容易认错的视频最多 8 次。")
         : tx("识别期间屏幕会保持亮着，请留在这个页面。找完人以后要你来点名：一般 3–5 次，容易认错的视频最多 8 次。")}</Text>
+      {finding ? <Text testID="best-video" style={styles.subtitle}>{bestVideoText()}</Text> : null}
 
       <Pressable
         accessibilityRole="button"

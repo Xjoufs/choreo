@@ -89,27 +89,32 @@ test("the caption gives the formation's name the room: the legend sits elsewhere
   const ring = { dancers: [{ id: 1, name: "1", x: 20, y: 50, depthUncertain: true }, { id: 2, name: "2", x: 65, y: 30 }], needsReview: true };
   const caption = (width, height) => {
     const tree = reviewPage({ width, height, extra: ring }).draw();
-    const name = byTestID(tree, "review-caption-name");
-    /** 名字外面最近的那一横排：排在里面的字都和名字抢宽度。 */
-    let row = null;
-    const holds = (node) => find(node, (inner) => inner === name) !== null;
-    for (let node = tree; node && node !== name; node = [node.props?.children].flat(Infinity).find(holds)) if (flat(node.props?.style).flexDirection === "row") row = node;
-    return { tree, name, row };
+    return { tree, name: byTestID(tree, "review-caption-name") };
   };
   const phone = caption(393, 699), wide = caption(834, 1000), side = caption(1180, 700);
   assert.equal(text(phone.name), "1/3 · V 字形", "the number is already said by 1/3");
   assert.equal(text(wide.name), "1/3 · 队形 1 · V 字形");
   assert.equal(text(side.name), "1/3 · V 字形", "video beside the stage: that column is as narrow as a phone");
-  for (const { name, row, tree } of [phone, wide, side]) {
+  for (const { name, tree } of [phone, wide, side]) {
     assert.ok(name.props.numberOfLines !== 1, "a long name wraps before it is cut");
-    assert.match(text(tree), /橙色虚线圈/);
-    assert.doesNotMatch(text(row), /橙色虚线圈/, "the legend does not share the name's line");
+    // 盲审第十轮 1.5：图例写在舞台框里（stageLabels.test.mjs），名字下面不再为它另占一行，高度留给舞台。
+    assert.doesNotMatch(text(tree), /虚线圈＝/, "the legend is not in the caption at all");
+    assert.ok(find(tree, (node) => node.type === "FormationReviewSequence").props.formations[0].dancers[0].depthUncertain, "the stage is told who is ringed");
   }
   // 用户自己起的名字、没有形状的「队形 2」不缩短。
   const own = reviewPage({ names: ["副歌 A", "队形 2"] });
   assert.equal(text(byTestID(own.draw(), "review-caption-name")), "1/2 · 副歌 A");
   labelled(own.draw(), "下一个队形或过渡").props.onPress();
   assert.equal(text(byTestID(own.draw(), "review-caption-name")), "2/2 · 队形 2");
+});
+
+// 盲审第十轮 1.5：小屏上标题那一行让给视频和站位图，还剩几个写在队形名下面那一行里，一个数都没少。
+test("a small phone drops the title row for the stage and keeps the count under the formation's name", () => {
+  const small = reviewPage({ width: 375, height: 587 }), large = reviewPage({ width: 393, height: 699 });
+  assert.equal(text(byTestID(small.draw(), "review-progress")), "还剩 3 个");
+  assert.doesNotMatch(text(small.draw()), /3 个队形需要你确认/);
+  assert.equal(byTestID(large.draw(), "review-progress"), null, "said once: the title row is there");
+  assert.match(text(large.draw()), /3 个队形需要你确认/);
 });
 
 // 1.10 / 4.15

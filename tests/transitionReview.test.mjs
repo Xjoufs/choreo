@@ -70,7 +70,8 @@ test('the dancers the hint names get the same ring on the stage as the ones mark
     .map(formation => formation.dancers.filter(dancer => dancer.depthUncertain).map(dancer => dancer.id));
 
   assert.match(text(render()), /1、6 号当时在画面里明显变矮/);
-  assert.match(text(render()), /橙色虚线圈＝位置没把握/);
+  // 圈是什么由舞台自己写在框里（盲审第十轮 1.5，见 stageLabels.test.mjs），页面上不再另占一行。
+  assert.doesNotMatch(text(render()), /虚线圈/);
   assert.deepEqual(ringed(), [[], [1, 6]], 'both named dancers are ringed; the other formation is untouched');
   assert.deepEqual(h.state.choreography.formations[1].dancers.map(dancer => Boolean(dancer.depthUncertain)), [true, false, false], 'the stored formation is not changed');
 
@@ -83,7 +84,6 @@ test('the dancers the hint names get the same ring on the stage as the ones mark
   const note = () => find(render(), node => node.props?.testID === 'review-ring-note');
   assert.equal(note(), null, 'no ring left, so nothing to explain');
   assert.doesNotMatch(text(render()), /明显变矮/);
-  assert.doesNotMatch(text(render()), /橙色虚线圈＝位置没把握/, 'and no legend for a ring that is not drawn');
   // 撤销确认以后，回到待确认时的样子：圈和那一句都回来。
   select('f0');
   assert.equal(note(), null);
@@ -129,11 +129,12 @@ test('the way out the ring note names really removes the ring', () => {
   const moved = h.state.choreography.formations[1].dancers.map(dancer => dancer.id === 3 ? { ...dancer, x: 70, y: 60 } : dancer);
   h.dispatch({ type: 'UPDATE_FORMATION_DANCERS', payload: { formationId: 'f1', dancers: moved } });
   select('f1');
-  assert.match(note(), /^1、2 号离镜头的远近没认准/, 'the dancer who was dragged into place is no longer named');
+  assert.match(note(), /^One（1 号）、2 号离镜头的远近没认准/, 'the dancer who was dragged into place is no longer named');
 });
 
 // 2026-12-24 盲审第三轮（2.3、4.4、3.12）：标题写「5 个队形、1 段过渡」，下一行又写「6 段过渡需要你确认」；
 // 只差过渡的卡上徽标写「待确认」，正下面却写「队形已确认」。
+// 盲审第十轮 4.2 又改：没人点过「正确」的队形不能写「已确认」（绿色），写「不用确认」，那句话也不说「队形已确认」。
 test('the review page gives one count only, and the badge says which thing is waiting', () => {
   const base = project();
   const formations = [0, 5, 10].map((videoTime, index) => ({
@@ -152,13 +153,14 @@ test('the review page gives one count only, and the badge says which thing is wa
   assert.deepEqual([...find(render(), node => node.type === 'ReviewTransport').props.pendingMoves], ['f1'],
     'the time bar marks the transition that is counted, not the one confirmed together with its formation');
   select('f1');
-  assert.match(text(render()), /过渡待确认[\s\S]*队形已确认，只差/, 'formation done, transition waiting: the badge says so');
+  assert.match(text(render()), /过渡待确认[\s\S]*只剩从「队形 1 · 一排」走到这里的这段过渡要确认/, 'transition waiting: the badge says so');
+  assert.doesNotMatch(text(render()), /已确认/, 'nobody has looked at this formation yet');
   select('f2');
   assert.doesNotMatch(text(render()), /过渡待确认/);
   assert.match(text(render()), /待确认/, 'a formation that still waits keeps the plain badge');
   select('f0');
-  assert.match(text(render()), /已确认/);
-  assert.doesNotMatch(text(render()), /待确认/);
+  assert.match(text(render()), /不用确认/);
+  assert.doesNotMatch(text(render()), /待确认|已确认/);
 
   // 新识别的结果同样只报一个数。
   const preview = { applicationStatus: 'preview', processedAt: '2026-11-12T00:00:00.000Z', expectedPeople: 1, frames: [],
@@ -184,7 +186,7 @@ test('transition-only cards are counted from the start, say what is being asked,
   assert.match(text(render()), /1 个队形、1 段过渡需要你确认/, 'both kinds of work are announced up front');
   const sequence = h.load('src/components/workflow/reviewSequenceModel.ts').buildReviewSequence(state.choreography.formations, state.formationTransitions);
   find(render(), node => node.type === 'FormationReviewSequence').props.onSelect(sequence.find(item => item.id === 'f1'));
-  assert.match(text(render()), /队形已确认，只差从「队形 1」走到这里的这段过渡。/);
+  assert.match(text(render()), /只剩从「队形 1」走到这里的这段过渡要确认。/);
   const link = find(render(), node => node.props?.accessibilityLabel === '跟视频看这段过渡');
   assert.ok(link, 'the static stage cannot show a route, so the card points to where it can be watched');
   link.props.onPress();

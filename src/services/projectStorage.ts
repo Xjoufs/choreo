@@ -924,11 +924,12 @@ function withTemplateFields<T extends Formation>(formation: T): T {
 }
 
 /**
- * 存档里的队形 / 分析段：needsReview 总是布尔；已确认（needsReview !== true）的项清空 reviewReasons（C-10）。
+ * 存档里的队形 / 分析段：needsReview 总是布尔；不待确认（needsReview !== true）的项清空 reviewReasons（C-10）。
+ * confirmed（有人点过「正确」，2026-12-26 起）只在写明是 true、又不待确认时留；旧存档没有，分不出来就不补。
  * 已删掉的字段读进来时丢掉，不再随项目存回去：复核问题（reviewIssues、unassignedTracks，2026-11-19）
  * 和旧跟踪器的身份断裂记录（identityBreaks，2026-11-25）。
  */
-function normalizeReviewable<T extends { needsReview?: unknown; reviewReasons?: unknown }>(
+function normalizeReviewable<T extends { needsReview?: unknown; reviewReasons?: unknown; confirmed?: unknown }>(
   item: T,
 ): T & { needsReview: boolean } {
   const needsReview = item.needsReview === true;
@@ -939,6 +940,7 @@ function normalizeReviewable<T extends { needsReview?: unknown; reviewReasons?: 
   };
   if (reviewReasons) normalized.reviewReasons = reviewReasons;
   else delete normalized.reviewReasons;
+  if (needsReview || item.confirmed !== true) delete normalized.confirmed;
   delete normalized.reviewIssues;
   delete normalized.unassignedTracks;
   delete normalized.identityBreaks;
@@ -947,7 +949,7 @@ function normalizeReviewable<T extends { needsReview?: unknown; reviewReasons?: 
 
 /** 清洗存档里的站定段：除了复核字段外，还校验 positionFrameTimestamps（仅留有限数值数组）与 holdSource（C-10）。 */
 function normalizePersistedSegment<
-  T extends { needsReview?: unknown; reviewReasons?: unknown; positionFrameTimestamps?: unknown; holdSource?: unknown },
+  T extends { needsReview?: unknown; reviewReasons?: unknown; confirmed?: unknown; positionFrameTimestamps?: unknown; holdSource?: unknown },
 >(segment: T): T & { needsReview: boolean } {
   const normalized = normalizeReviewable(segment) as Record<string, unknown>;
   const rawPos = normalized.positionFrameTimestamps;

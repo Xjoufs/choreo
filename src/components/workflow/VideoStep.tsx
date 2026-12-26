@@ -10,12 +10,15 @@ import {
 import { useChoreography } from "../../state/useChoreography";
 import type { StagePoint } from "../../types";
 import VideoPanel from "../VideoPanel";
+import { dancerNames } from "../../text/dancerNames";
+import PressableScale from "../motion/PressableScale";
 import { AnchorNamingScroll, type AnchorNamingPanelProps } from "./AnchorNamingPanel";
+import { bestVideoText } from "./expectedPeople";
 import { tx, txMark } from "../../i18n/tx";
 
 export type TrackingModeChoice = "auto" | "tracker" | "conservative";
 
-/** 窗口至少这么宽，底部按钮条才把「我自己摆队形」「返回队形」和主按钮排成一行。 */
+/** 窗口至少这么宽，底部按钮条才把「我自己摆队形 / 改队形」「返回队形」和主按钮排成一行。 */
 const WIDE_ACTIONS_MIN_WIDTH = 700;
 
 /** 分析入口「怎么跟人」三个选项的名字和说明。 */
@@ -25,17 +28,20 @@ export const TRACKING_MODE_TEXT: Record<TrackingModeChoice, { label: string; tex
   conservative: { label: txMark("保守"), text: txMark("人一靠近就断开，认错最少，但没编号的时段最多。") },
 };
 
+/** 作品里已经有队形时点下去是打开现有的，不是从头摆：按钮照这样叫（盲审第十轮 4.24）。 */
+const handworkLabel = (hasFormations: boolean) => hasFormations ? tx("改队形") : tx("我自己摆队形");
+
 /** 视频太短（文案见 docs/video-identity-import.md 2.2）。点完名后的预检不再拦，改在编排谱顶部提示。 */
 export type IdentityNoticeCard = { kind: "short-video"; durationSeconds: number };
 
-export function describeIdentityNotice(notice: IdentityNoticeCard): {
+export function describeIdentityNotice(notice: IdentityNoticeCard, hasFormations = false): {
   title: string; text: string; proceedLabel: string; declineLabel: string;
 } {
   return {
     title: tx("视频太短"),
     text: tx("这段视频不到 20 秒，只放得下一个点名时刻，识别后无法自查。直接自己摆队形更快：在舞台上摆出每个人。"),
     proceedLabel: tx("仍要识别"),
-    declineLabel: tx("我自己摆队形"),
+    declineLabel: handworkLabel(hasFormations),
   };
 }
 
@@ -50,6 +56,8 @@ export interface VideoStepProps {
   onPlaceNaming?: (point: StagePoint) => void;
   onUndoNaming?: () => void;
   onConfirmNamings?: () => void;
+  /** 回上一次点名去看、去改。 */
+  onPreviousNaming?: () => void;
   /** 第 3 次起这一页点完后就用已点的几次开始推断。 */
   onFinishNamingsEarly?: () => void;
   onCancelTargets?: () => void;
@@ -107,7 +115,7 @@ export interface VideoStepProps {
 
 export default function VideoStep({
   anchorNaming, onSkipNaming, onChangeAnchor, onClearNaming, onSelectDancer, identityNotice, onAnswerIdentityNotice,
-  onPlaceNaming, onUndoNaming, onConfirmNamings, onFinishNamingsEarly, onCancelTargets, expectedPeople = null, onChangePeople, mirror,
+  onPlaceNaming, onUndoNaming, onConfirmNamings, onPreviousNaming, onFinishNamingsEarly, onCancelTargets, expectedPeople = null, onChangePeople, mirror,
   analysisError,
   calibrationMode,
   calibrationPoints,
@@ -140,6 +148,7 @@ export default function VideoStep({
       !state.videoInfo.uri.startsWith("mock://"),
   );
   const hasCalibration = state.calibration?.calibrated === true;
+  const hasFormations = state.choreography.formations.length > 0;
   const hasVideoError = state.videoStatus === "error";
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const { width: windowWidth } = useWindowDimensions();
@@ -164,17 +173,19 @@ export default function VideoStep({
         onClear={onClearNaming}
         onSelectDancer={onSelectDancer}
         onConfirm={onConfirmNamings}
+        onPrevious={onPreviousNaming}
         onFinishEarly={onFinishNamingsEarly}
         onCancel={onCancelTargets}
         expectedPeople={expectedPeople}
         onChangePeople={onChangePeople}
         mirror={mirror}
+        names={dancerNames(state.choreography.formations)}
       />
     );
   }
 
   if (identityNotice && onAnswerIdentityNotice) {
-    const copy = describeIdentityNotice(identityNotice);
+    const copy = describeIdentityNotice(identityNotice, hasFormations);
     return (
       <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View accessibilityRole="alert" style={styles.noticeCard}>
@@ -248,12 +259,12 @@ export default function VideoStep({
   const manualButton = (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={tx("我自己摆队形")}
+      accessibilityLabel={handworkLabel(hasFormations)}
       style={({ pressed }) => [styles.manualButton, wideActions && styles.barSecondary, pressed && styles.pressed]}
       onPress={onCreateManually}
     >
-      <Feather name="plus" size={18} color={STUDIO_COLORS.accent} />
-      <Text style={styles.manualButtonText}>{tx("我自己摆队形")}</Text>
+      <Feather name={hasFormations ? "edit-3" : "plus"} size={18} color={STUDIO_COLORS.accent} />
+      <Text style={styles.manualButtonText}>{handworkLabel(hasFormations)}</Text>
     </Pressable>
   );
 
@@ -415,17 +426,17 @@ export default function VideoStep({
             <Text style={styles.betaTag}>Beta</Text>
           </View>
           <Text style={styles.mediaText}>{tx("你在几个关键时刻点出每位舞者（一般 3–5 次），其余时间的位置和编号自动推断。")}</Text>
-          <Text style={styles.mediaText}>{tx("效果最好的视频：舞者 5 人以内、服装容易区分、手机固定、画面明亮、20 秒以上。")}</Text>
+          <Text style={styles.mediaText}>{bestVideoText()}</Text>
           <Text style={styles.mediaText}>{tx("识别结果可以逐段修改。")}</Text>
           {onChangeTracking || onToggleColourCues ? (
             // 测试用的识别选项默认收起，第一次用不用管（设计稿 L-04）；改过默认值时标题旁写出来，收起也看得到。
-            <Pressable accessibilityRole="button" accessibilityState={{ expanded: advancedOpen }}
+            <PressableScale accessibilityRole="button" accessibilityState={{ expanded: advancedOpen }}
               accessibilityLabel={advancedSummary ? tx("高级选项（{0}）", advancedSummary) : tx("高级选项")}
               onPress={() => setAdvancedOpen((open) => !open)} style={styles.advancedToggle}>
               <Feather name={advancedOpen ? "chevron-down" : "chevron-right"} size={16} color={STUDIO_COLORS.muted} />
               <Text style={styles.optionTitle}>{tx("高级选项")}</Text>
               {advancedSummary ? <Text numberOfLines={1} style={styles.advancedSummary}>{advancedSummary}</Text> : null}
-            </Pressable>
+            </PressableScale>
           ) : null}
           {advancedOpen && onChangeTracking ? (
             <View style={styles.optionBlock}>
@@ -435,7 +446,7 @@ export default function VideoStep({
               </View>
               <View accessibilityRole="radiogroup" style={styles.segmentRow}>
                 {(["auto", "tracker", "conservative"] as const).map((mode) => (
-                  <Pressable
+                  <PressableScale
                     key={mode}
                     accessibilityRole="radio"
                     accessibilityLabel={tx("跟人方式：{0}", tx(TRACKING_MODE_TEXT[mode].label))}
@@ -446,7 +457,7 @@ export default function VideoStep({
                     <Text style={[styles.segmentText, tracking === mode && styles.segmentTextActive]}>
                       {tx(TRACKING_MODE_TEXT[mode].label)}
                     </Text>
-                  </Pressable>
+                  </PressableScale>
                 ))}
               </View>
               <Text style={styles.mediaText}>{tx(TRACKING_MODE_TEXT[tracking].text)}{tx("点名时尽量选每个人都看得清的时刻，编号会更准。")}</Text>

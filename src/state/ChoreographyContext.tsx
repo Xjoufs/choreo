@@ -16,7 +16,7 @@ import {
 import { createLocalProjectIdentity, DEFAULT_PROJECT_TITLE } from "../services/projectIdentity";
 import type { ProjectDraft, ProjectRestoreData, ReplacedWork, ReviewSource, UnfinishedNaming } from "../types/project";
 import { withShapeOfDancers } from "../cv/formationShape";
-import { confirmedFormation, formationWithSwap, reviewReasonsAmong, runRenumberedFrom, swapKeepingEdits, swappedBackHere, transitionsFromNeighbours, withoutFormation } from "../cv/runCorrections";
+import { confirmedFormation, formationWithSwap, reviewReasonsAmong, runRenumberedFrom, swapKeepingEdits, swappedBackHere, transitionsFromNeighbours, withoutConfirmation, withoutFormation } from "../cv/runCorrections";
 import { ADDED_FORMATION_NAME, FORMATION_MIN_GAP } from "../utils/addFormation";
 import { withoutSettledDepthDoubts } from "../utils/depthUncertainty";
 import { buildFormationTimeline } from "../cv/formationTimeline";
@@ -134,7 +134,7 @@ type ChoreographyAction =
   | { type: "RENAME_FORMATION"; payload: { formationId: string; name: string } }
   | { type: "UPDATE_FORMATION_DANCERS"; payload: { formationId: string; dancers: FormationDancer[] } }
   /**
-   * 增减人 / 换摆法后的重排：一次换掉若干个队形的站位，算一步可撤销的修改。
+   * 软件排好的站位（增减人、换摆法、用视频此刻替换）：一次换掉若干个队形的，算一步可撤销的修改。点过的「正确」不再算。
    * replaceLast：先退回上一步修改之前再套这次的（同一次重排里换摆法、改范围，撤销时一步回到重排之前）。
    * 只有上一步就是同一次重排时才能传 true，由 useFormationRefit 保证。
    */
@@ -427,8 +427,10 @@ function reduceChoreography(state: ChoreographyState, action: ChoreographyAction
           formations: base.choreography.formations.map((f) => {
             const patch = byId.get(f.formationId);
             if (!patch) return f;
+            // 人点过的「正确」说的不是这一份站位了。也不标待确认：加进来的人视频里没有，对着视频看不出对不对，
+            // 给整支舞加一个人就多出七个待确认，也没什么可看的（盲审第十轮 4.2）。
             // 空位的记录跟着这次增减人走：去掉人时记下，加人顶上以后（或换了摆法）就不再留（cv/vacatedSpots）。
-            const { vacated: _used, ...next } = withPlacedDancers(f, patch.dancers);
+            const { vacated: _used, ...next } = withPlacedDancers(withoutConfirmation(f), patch.dancers);
             return patch.vacated ? { ...next, vacated: patch.vacated } : next;
           }),
         },

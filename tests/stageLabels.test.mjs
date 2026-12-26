@@ -214,6 +214,22 @@ test("overview: someone who has just come on gets a ring around the dot, and the
   assert.ok(line(help([one, two], 2), "enter"), "following one dancer, the card of the opening has the ring too");
 });
 
+// 盲审第十轮 1.5：检查页上这句图例原来在队形名下面另占一行，那一行要留给舞台；现在和编辑页一样写在舞台框里。
+test("a read-only stage with a ringed dancer says in its own corner what the ring means", () => {
+  const ringed = [{ ...DANCERS[0], depthUncertain: true }, DANCERS[1]];
+  const legend = (props) => find(viewer(props).render(), (n) => n.props?.testID === "viewer-stage-ring-legend");
+  assert.equal(text(legend({ dancers: ringed, side: 342 })), "橙色虚线圈＝位置没把握");
+  assert.equal(text(legend({ dancers: ringed, side: 178 })), "虚线圈＝没把握", "a small stage gets the short form");
+  assert.equal(legend({ dancers: ringed, side: 342 }).props.pointerEvents, "none");
+  // 有「舞台后方」的舞台上写在它下面一行，不和它叠在一起。
+  const labelled = flat(legend({ dancers: ringed, side: 210 }).props.style), bare = flat(legend({ dancers: ringed, side: 178 }).props.style);
+  assert.ok(labelled.top >= 6 + 16, `below the 舞台后方 line: ${labelled.top}`);
+  assert.ok(bare.top < labelled.top);
+  assert.equal(legend({ dancers: DANCERS, side: 342 }), null, "nobody ringed: nothing to explain");
+  assert.equal(legend({ dancers: [{ ...ringed[0], unidentified: true }], side: 342 }), null, "a ? place has its own mark");
+  assert.equal(legend({ dancers: ringed, side: 120, compact: true }), null, "small cards draw no ring");
+});
+
 // 第九轮合并后复查：小手机上说明正好露出整五条，下面就是「知道了」，看不出后面还有七条。
 test("the help sheet says there is more below until it is scrolled to the end", () => {
   const h = harness(undefined, { platform: "ios", stubs: { "react-native-svg": SVG } });

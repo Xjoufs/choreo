@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { Image, PanResponder, Pressable, StyleSheet, Text, View, type GestureResponderEvent, type LayoutChangeEvent } from "react-native";
+import { Image, PanResponder, StyleSheet, Text, View, type GestureResponderEvent, type LayoutChangeEvent } from "react-native";
 import Svg, { Line, Polygon } from "react-native-svg";
 
 import { STUDIO_COLORS, STUDIO_RADIUS, STUDIO_SPACE, STUDIO_TYPE } from "../../constants/theme";
@@ -7,6 +7,7 @@ import { boxInMirror, extendLine, mirrorCoversMost, mirrorSideTooThin, type Norm
 import { mirrorSidePolygon } from "./mirrorShadeGeometry";
 import { tx } from "../../i18n/tx";
 import type { MirrorExclusion } from "../../types";
+import PressableScale from "../motion/PressableScale";
 
 type Point = { x: number; y: number };
 
@@ -150,23 +151,23 @@ export default function MirrorLineEditor({ imageUri, imageSize, boxes, current, 
       {thin ? <Text accessibilityRole="alert" style={styles.warning}>{tx("镜子这一边太窄了，请沿着镜子边缘重划。")}</Text> : null}
       {coversMost && !thin ? <Text accessibilityRole="alert" style={styles.warning}>{tx("这边框住了画面里大部分人，是不是选反了？")}</Text> : null}
       <View style={styles.row}>
-        <Pressable accessibilityRole="button" accessibilityLabel={tx("用这条线")} accessibilityState={{ disabled: !mirror || thin }}
+        <PressableScale accessibilityRole="button" accessibilityLabel={tx("用这条线")} accessibilityState={{ disabled: !mirror || thin }}
           disabled={!mirror || thin} onPress={() => mirror && onUse(mirror)} style={[styles.primary, (!mirror || thin) && styles.disabled]}>
           <Text style={styles.primaryText}>{tx("用这条线")}</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel={tx("重划")} disabled={!line}
+        </PressableScale>
+        <PressableScale accessibilityRole="button" accessibilityLabel={tx("重划")} disabled={!line}
           onPress={() => { setLine(null); setSidePoint(null); setHint(null); }} style={[styles.secondary, !line && styles.disabled]}>
           <Text style={styles.secondaryText}>{tx("重划")}</Text>
-        </Pressable>
+        </PressableScale>
         {/* 不写「取消」：那是取消整个点名的按钮的叫法，写一样的字会以为点过的人都没了（盲审第九轮 4.30）。 */}
-        <Pressable accessibilityRole="button" accessibilityLabel={current ? tx("不改了，回去点名") : tx("不画了，回去点名")} onPress={onCancel} style={styles.secondary}>
+        <PressableScale accessibilityRole="button" accessibilityLabel={current ? tx("不改了，回去点名") : tx("不画了，回去点名")} onPress={onCancel} style={styles.secondary}>
           <Text style={styles.secondaryText}>{current ? tx("不改了") : tx("不画了")}</Text>
-        </Pressable>
+        </PressableScale>
       </View>
       {onClear ? (
-        <Pressable accessibilityRole="button" accessibilityLabel={tx("清除镜子线")} onPress={onClear} style={styles.secondary}>
+        <PressableScale accessibilityRole="button" accessibilityLabel={tx("清除镜子线")} onPress={onClear} style={styles.secondary}>
           <Text style={styles.secondaryText}>{tx("清除镜子线")}</Text>
-        </Pressable>
+        </PressableScale>
       ) : null}
     </View>
   );

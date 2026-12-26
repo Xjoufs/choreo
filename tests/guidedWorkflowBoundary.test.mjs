@@ -43,7 +43,7 @@ function read(path) {
   return untx(readFileSync(path, "utf8"));
 }
 
-function renderVideoStep(videoInfo, videoStatus, windowSize = { width: 390, height: 844 }, extraProps = {}) {
+function renderVideoStep(videoInfo, videoStatus, windowSize = { width: 390, height: 844 }, extraProps = {}, formations = []) {
   const ts = require("typescript");
   const filename = "src/components/workflow/VideoStep.tsx";
   const output = ts.transpileModule(read(filename), {
@@ -78,11 +78,14 @@ function renderVideoStep(videoInfo, videoStatus, windowSize = { width: 390, heig
     },
     "../../state/useChoreography": {
       useChoreography: () => ({
-        state: { calibration: null, videoError: null, videoInfo, videoStatus },
+        state: { calibration: null, videoError: null, videoInfo, videoStatus, choreography: { formations } },
       }),
     },
     "../VideoPanel": { __esModule: true, default: "VideoPanel" },
+    "../../text/dancerNames": { dancerNames: () => new Map() },
+    "../motion/PressableScale": { __esModule: true, default: "Pressable" },
     "./AnchorNamingPanel": { __esModule: true, default: "AnchorNamingPanel" },
+    "./expectedPeople": { bestVideoText: () => "效果最好的视频" },
   };
   vm.runInNewContext(output, {
     exports: module.exports,
@@ -262,6 +265,14 @@ test("the start button is pinned below the scrolling content; a wide screen puts
   assert.deepEqual(labelsIn(part(tablet, (node) => node.type === "ScrollView")), [], "nothing is left to scroll to");
 });
 
+// 盲审第十轮 4.24：已经有 7 个队形，按钮还叫「我自己摆队形」，点下去打开的却是现有的队形。
+test("with formations in the project the by-hand button says it edits them", () => {
+  const video = { duration: 48, height: 1080, uri: "file:///dance.mp4", width: 1920 };
+  const tree = renderVideoStep(video, "loaded", undefined, { onReviewFormations: () => {} }, [{ formationId: "a" }]);
+  assert.equal(findByAccessibilityLabel(tree, "我自己摆队形").length, 0);
+  assert.equal(findByAccessibilityLabel(tree, "改队形").length, 1);
+});
+
 function loadAnalysisStepExports() {
   const filename = ".tmp-tests/build/src/components/workflow/AnalysisStep.js";
   const module = { exports: {} };
@@ -291,6 +302,7 @@ function loadAnalysisStepExports() {
     "../../state/useChoreography": {
       useChoreography: () => ({ state: { videoInfo: null } }),
     },
+    "./expectedPeople": { bestVideoText: () => "效果最好的视频" },
   };
   vm.runInNewContext(read(filename), {
     exports: module.exports,
@@ -397,7 +409,9 @@ test("review is video first and keeps one continuous read-only sequence", () => 
   assert.match(source, /<VideoPanel\s+reviewLabels=\{reviewLabels\}\s+reviewFrames=\{labelSource\?\.frames\}\s+onRelinkVideo=\{onRelinkVideo\}/);
   assert.match(source, /换成新的/);
   assert.match(source, /onPress=\{onApplyAnalysis\}/);
-  assert.match(source, /accessibilityLabel="识别详情"[\s\S]*?accessibilityState=\{\{ expanded: detailsExpanded \}\}/);
+  // 盲审第十轮 3.17 / 4.20：详情在底部弹层里打开，不再在页面中间展开（那样会把「正确」推到底栏下面）。
+  assert.match(source, /accessibilityLabel="识别详情"[\s\S]*?onPress=\{\(\) => setDetailsOpen\(true\)\}/);
+  assert.match(source, /<BottomSheet visible=\{detailsOpen\}/);
   assert.doesNotMatch(source, /PreviewFormation|previewDisclosure|toggleExpandedPreviewFormation/);
   assert.doesNotMatch(source, /低置信度|漏检|issueCount/);
 });
