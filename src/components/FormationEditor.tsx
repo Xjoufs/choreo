@@ -37,7 +37,8 @@ import FadeInView from "./motion/FadeInView";
 import PressableScale from "./motion/PressableScale";
 import { useTweenedDancers } from "./motion/useTweenedDancers";
 import { DANCER_COLOR_PALETTE, dancerDisplayColor, dancerInkColor } from "../utils/dancerAppearance";
-import { screenLayout } from "../utils/screenLayout";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { workspaceLayout } from "../utils/screenLayout";
 import { subscribePencilGestures } from "../native/pencil";
 import {
   createPenTracker,
@@ -230,7 +231,8 @@ export default function FormationEditor({
   const stageSize = getFormationStageSize(windowWidth, windowHeight);
   // iPad 等宽窗口：底部工具条放得下全部工具，居中排，不贴左边。
   // 又宽又横着的窗口（iPad 横屏、iPhone Duo 打开后横拿）高度最紧：工具栏改成右侧竖排，把高度让给舞台。
-  const { regular, sideBySide: toolRail } = screenLayout(windowWidth, windowHeight);
+  const { width: availableWidth, regular, sideBySide: toolRail, compactSplit } =
+    workspaceLayout(windowWidth, windowHeight, useSafeAreaInsets());
 
   // 从这里往下，站位说的都是眼前的左右；开着镜像时翻过来、翻回去都在这个 hook 里。
   const editor = useMirroredFormationEditor(stageRef, { onUndo, onRedo }, mirrored);
@@ -323,7 +325,7 @@ export default function FormationEditor({
   const [viewport, setViewport] = useState({ width: windowWidth, height: Math.max(160, windowHeight - 310) });
   const [groupPreview, setGroupPreview] = useState<FormationDancer[] | null>(null);
   const [selectionBox, setSelectionBox] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
-  const workspaceWidth = Math.max(100, Math.min(windowWidth - 24, viewport.width - 24, (viewport.height - STAGE_VERTICAL_MARGIN) * WORKSPACE_STAGE_ASPECT, 900));
+  const workspaceWidth = Math.max(100, Math.min(availableWidth - 24, viewport.width - 24, (viewport.height - STAGE_VERTICAL_MARGIN) * WORKSPACE_STAGE_ASPECT, 900));
   const pinchRef = useRef<{ distance: number; zoom: number; x: number; y: number; centerX: number; centerY: number; pan: typeof pan; baseWidth: number; baseHeight: number } | null>(null);
   /** 舞台上正接触 / 刚用过的笔、手指和鼠标（见 stagePen.ts）。没有 pointer 事件时一直是空的。 */
   const penRef = useRef(createPenTracker());
@@ -1233,14 +1235,18 @@ export default function FormationEditor({
           </PressableScale>;
         })}
       </ScrollView>;
+    // 侧栏占去一部分宽度后，操作仍有完整的触摸范围。滚动行不包舞台，拖人时不抢手势。
+    const actionRow = (row: React.ReactNode, hasActions = true) => compactSplit && hasActions ? <ScrollView horizontal style={workspaceStyles.actionScroll}
+      contentContainerStyle={workspaceStyles.actionContent} keyboardShouldPersistTaps="handled">{row}</ScrollView> : row;
+    const compactRefit = compactSplit && refit.session && !adding;
     return <View style={[workspaceStyles.root, toolRail && workspaceStyles.rootRail]}>
       {/* 舞台这一栏一直包在同一个容器里：工具栏换到侧边或换回底部时，舞台、缩放、选中都不重建。 */}
       <View style={workspaceStyles.main}>
       {/* 舞台上方这一行高度固定：选了人显示「N 人已选」和能做的事，添加中显示放谁，其余时候是一句操作提示或刚发生的事。
           提示以前单独占舞台下面一行（24 点），手机上舞台因此更小。 */}
-      <View testID="formation-selection-row" style={workspaceStyles.selectionRow}>
+      {actionRow(<View testID="formation-selection-row" style={[workspaceStyles.selectionRow, compactSplit && selection.length > 0 && workspaceStyles.actionContent]}>
         {stageRowCovered ? null : !adding && flash ? <Text accessibilityLiveRegion="polite" numberOfLines={2} style={[workspaceStyles.hint, workspaceStyles.hintFlash]}>{flash}</Text>
-          : !adding && !selection.length && !selectionBox && !hoverLabel ? <Text numberOfLines={2} style={[workspaceStyles.hint, windowWidth >= 700 && workspaceStyles.hintWide]}>
+          : !adding && !selection.length && !selectionBox && !hoverLabel ? <Text numberOfLines={2} style={[workspaceStyles.hint, availableWidth >= 700 && workspaceStyles.hintWide]}>
             {dancers.length ? tx("点选 · 拖动 · 长按空白框选 · 双指缩放和平移") : tx("点「{0}」，再点舞台上要站的位置", tx("点舞台加人"))}</Text>
           : selection.length && !adding ? <View style={workspaceStyles.selectionBar}>
             {/* 左边是选了几个人，右边是能做的事。右边三个按钮的位置不随人数变：选了两个人时「交换位置」加在它们左边，
@@ -1271,7 +1277,7 @@ export default function FormationEditor({
         {/* 「结束添加」放在舞台上方这一行（高度固定）：以前加在舞台下面，一进添加模式舞台就被挤着上移。 */}
         {adding && <PressableScale accessibilityRole="button" accessibilityLabel={tx("结束添加")} onPress={() => { setAdding(false); cancelGesture(); }} style={workspaceStyles.done}><Text style={workspaceStyles.doneText}>{tx("结束添加")}</Text></PressableScale>}
         </>}
-      </View>
+      </View>, adding || selection.length > 0)}
       <View testID="formation-workspace-viewport" style={workspaceStyles.viewport} onLayout={e => setViewport(e.nativeEvent.layout)}>
         <View testID="formation-stage-frame" style={{ width: workspaceWidth * zoom, height: workspaceWidth * zoom / WORKSPACE_STAGE_ASPECT, transform: [{ translateX: pan.x }, { translateY: pan.y }] }}>
           {mirrorBadgeOutside ? <View pointerEvents="none" style={workspaceStyles.mirrorBadgeOutside}>{mirrorBadge}</View> : null}
@@ -1336,7 +1342,7 @@ export default function FormationEditor({
           以前这种时候落在舞台上沿：小手机上舞台只有 160 点高，后排的圆点被盖住上半边（盲审第五轮 1.6 和它的复查）。 */}
       {stageRowCovered ? <View testID="formation-notice-layer" pointerEvents="box-none"
         style={workspaceStyles.stageNotices}>{stageNotices}</View> : null}
-      <View style={workspaceStyles.transport}>
+      {actionRow(<View style={[workspaceStyles.transport, compactSplit && workspaceStyles.actionContent]}>
         <View style={workspaceStyles.undoGroup}>
           {[[tx("撤销"), "rotate-ccw", onUndo ?? undo, onUndo ? canUndo : editor.canUndoHere], [tx("重做"), "rotate-cw", onRedo ?? redo, onRedo ? canRedo : editor.canRedoHere]].map(([label, icon, callback, enabled]) => <PressableScale key={String(label)} accessibilityRole="button" accessibilityLabel={String(label)} disabled={!enabled} {...historyPress} onPress={() => { if (enabled) (callback as () => void)(); }} pressedScale={0.92} style={workspaceStyles.iconButton}><Feather name={icon as any} size={22} color={enabled ? "white" : "rgba(247,245,240,0.28)"} /></PressableScale>)}
         </View>
@@ -1352,11 +1358,13 @@ export default function FormationEditor({
           <PressableScale accessibilityRole="button" accessibilityLabel={tx("放大舞台")} onPress={() => setZoom(Math.min(3, zoom + 0.25))} pressedScale={0.92} style={workspaceStyles.iconButton}><Feather name="plus" size={18} color="white" /></PressableScale>
           <PressableScale accessibilityRole="button" accessibilityLabel={tx("适合屏幕")} onPress={() => { setZoom(1); setPan({ x: 0, y: 0 }); }} pressedScale={0.92} style={workspaceStyles.iconButton}><Feather name="maximize" size={22} color="white" /></PressableScale>
         </View>
-      </View>
+      </View>)}
       {/* 工具面板锚在这个容器的顶部、和队形条一样高：只盖住队形条，盖不到上面的撤销 / 重做，也盖不到下面的工具栏。 */}
       {/* 侧栏布局（横着的 iPad）底部只有队形条，放不下两行的换摆法条，照旧排在队形条上面：放在容器外面，开着的面板不盖它。 */}
-      {toolRail && refit.session && !adding ? refitBar(refit.session) : null}
-      <View testID="formation-tool-dock" style={[workspaceStyles.dock, toolRail && workspaceStyles.dockRail]}>
+      {toolRail && refit.session && !adding ? compactRefit
+        ? <ScrollView testID="formation-compact-refit" style={workspaceStyles.compactRefit} keyboardShouldPersistTaps="handled">{refitBar(refit.session)}</ScrollView>
+        : refitBar(refit.session) : null}
+      <View testID="formation-tool-dock" style={[workspaceStyles.dock, toolRail && (!compactSplit || tool) && workspaceStyles.dockRail, compactRefit && workspaceStyles.dockHidden]}>
       {formationStrip}
       {toolRail ? null : toolbar}
       {/* 换工具时不重新挂这一块：以前旧面板先没了、新的半透明地升上来，下面的队形标签和它的字叠在一起闪一下（盲审第九轮 3.24）。 */}
@@ -1900,6 +1908,10 @@ const PANEL_CLOSE_WIDTH = 51;
 const workspaceStyles = StyleSheet.create({
   root: { flex: 1, backgroundColor: STUDIO_COLORS.background, minHeight: 0 },
   rootRail: { flexDirection: "row" },
+  actionScroll: { flexGrow: 0, flexShrink: 0 },
+  actionContent: { flexGrow: 1 },
+  compactRefit: { flexGrow: 0, flexShrink: 1, minHeight: 44, maxHeight: "38%" },
+  dockHidden: { display: "none" },
   main: { flex: 1, minWidth: 0, minHeight: 0 },
   selectionRow: { height: SELECTION_ROW_HEIGHT, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
   // 「1 人已选」「点舞台放下 2 号」只是说明，不能点：不画成蓝底胶囊，那是旁边「结束添加」的样子（盲审第十轮 2.20）。
@@ -1920,7 +1932,7 @@ const workspaceStyles = StyleSheet.create({
   emptyActionPrimary: { backgroundColor: STUDIO_COLORS.accentFill, borderColor: STUDIO_COLORS.accentFill },
   emptyActionPrimaryText: { color: STUDIO_COLORS.onAccent, fontSize: 14, fontWeight: "700" },
   emptyActionText: { color: STUDIO_COLORS.text, fontSize: 13, fontWeight: "600", flexShrink: 1 },
-  viewport: { flex: 1, minHeight: 80, alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  viewport: { flex: 1, minHeight: 100 + STAGE_VERTICAL_MARGIN, alignItems: "center", justifyContent: "center", overflow: "hidden" },
   // 提示条：盖在舞台上沿，不占排版位置（出现、消失时舞台不动）。
   // 正好盖住舞台上方那一行，提示条在这一行里上下居中：带「撤销」的那种比这一行高 2 点，上下各出去 1 点，碰不到舞台框（隔着 4 点）。
   stageNotices: { position: "absolute", top: 0, left: 0, right: 0, height: SELECTION_ROW_HEIGHT, justifyContent: "center", zIndex: 6 },

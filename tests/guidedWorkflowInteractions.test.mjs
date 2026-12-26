@@ -2224,6 +2224,11 @@ test("turning the iPad or opening / closing an iPhone Duo keeps the same review 
   const closedDuo = look();
   assert.deepEqual(closedDuo.places, phone.places, "a short screen (closed Duo) keeps the same nodes");
   assert.equal(closedDuo.scrolls, true, "and lets the page scroll");
+  layoutTo(650, 240);
+  const shortWide = look();
+  assert.ok(find(render(), (n) => n.props?.testID === "review-side-by-side"), "短横屏不把站位图推到视频下方");
+  assert.equal(shortWide.scrolls, true);
+  assert.equal(shortWide.places[0], phone.places[0], "横过来仍用原播放器");
   layoutTo(951, 600);
   const openDuo = look();
   assert.ok(find(render(), (n) => n.props?.testID === "review-side-by-side"), "open Duo held sideways: two columns");

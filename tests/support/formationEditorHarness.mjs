@@ -91,7 +91,7 @@ export function harness({ platform = "ios", workspace = false, screen = false, b
   const stubs = {
     react,
     "react/jsx-runtime": { jsx: element, jsxs: element },
-    "react-native-safe-area-context": { SafeAreaView: "SafeAreaView", SafeAreaProvider: "SafeAreaProvider", useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) },
+    "react-native-safe-area-context": { SafeAreaView: "SafeAreaView", SafeAreaProvider: "SafeAreaProvider", useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0, ...windowSize.insets }) },
     "react-native": {
       ...Object.fromEntries(["ActivityIndicator", "Modal", "View", "Text", "TextInput", "Pressable", "ScrollView"].map((name) => [name, name])),
       StyleSheet: { create: (value) => value, absoluteFill: {}, hairlineWidth: 1 },

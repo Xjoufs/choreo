@@ -25,7 +25,7 @@ import { dancerMarkerLabel } from "../../utils/dancerAppearance";
 import { formatTime, formatTimeRange } from "../../utils/formatTime";
 import { isManualProject } from "../../utils/projectKind";
 import { formationsWithPendingMove, pendingReviewWork } from "../../utils/reviewPending";
-import { WIDE_MAX_WIDTH, phoneReviewHeights, screenLayout, tabletReviewVideoHeight } from "../../utils/screenLayout";
+import { WIDE_MAX_WIDTH, phoneReviewHeights, workspaceLayout, tabletReviewVideoHeight } from "../../utils/screenLayout";
 import BottomSheet, { sheetStyles } from "../BottomSheet";
 import VideoPanel from "../VideoPanel";
 import FormationReviewSequence from "./FormationReviewSequence";
@@ -681,7 +681,7 @@ export default function ReviewStep({
   const videoAspect = state.videoInfo?.width && state.videoInfo?.height
     ? state.videoInfo.width / state.videoInfo.height : 16 / 9;
   // 按复核区实际量到的大小判断（不是整个窗口）：分屏、旋转后跟着变。
-  const sideBySide = screenLayout(area.width, area.height).sideBySide;
+  const { sideBySide } = workspaceLayout(area.width, area.height);
   const contentWidth = Math.min(area.width, sideBySide ? WIDE_MAX_WIDTH : 960);
   const mediaWidth = sideBySide
     ? (contentWidth - STUDIO_SPACE.xs) * SPLIT_MEDIA_FLEX / (SPLIT_MEDIA_FLEX + SPLIT_STAGE_FLEX)

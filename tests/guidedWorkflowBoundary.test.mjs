@@ -549,10 +549,10 @@ test("dedicated workspace keeps the stage primary and navigates a continuous for
   assert.match(source, /const videoPanel = <VideoPanel variant="compact" fillHeight=\{[^}]*\} onRelinkVideo=\{returnToVideoRelink\}/);
   // 2026-11-22：横屏大屏时视频在左侧卡片里（sideVideo），其余排法仍是上面的视频条；同一个节点，只换样式。
   assert.match(source, /showVideo \? <View style=\{side \? styles\.sideVideo : styles\.video\}>\{videoPanel\}<\/View> : null/);
-  assert.match(source, /<FormationEditor workspace showToolbar=\{false\} showFooter=\{false\} formationStrip=\{formationStrip\}/);
-  // 横屏大屏时队形列表在左侧卡片里竖着排（formation-side-list），舞台下面不再重复一条；其余排法还是舞台下的横向队形条。
-  assert.match(source, /const formationStrip = side \? null : <ScrollView[^>]*horizontal/);
-  assert.match(source, /const formationList = side \? <View testID="formation-side-list"/);
+  assert.match(source, /<FormationEditor workspace showToolbar=\{false\} showFooter=\{false\} formationStrip=\{side \? null : formationStrip\}/);
+  // 横屏大屏时左栏是竖向列表，短横屏则是横向的队形条。两种并排方式都不在舞台下重复放一条。
+  assert.match(source, /const formationStrip = side && !compactSplit \? null : <ScrollView[^>]*horizontal/);
+  assert.match(source, /const formationList = compactSplit \? formationStrip : side \? <View testID="formation-side-list"/);
   assert.match(source, /formations\.map/);
   // 2026-12-24：换队形原地换（只改页面参数），不再 replace 换一页：整页连视频一起重建，每切一次闪两帧。
   assert.match(source, /router\.setParams\(\{ formationId: targetId \}\)/);

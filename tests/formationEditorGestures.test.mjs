@@ -1028,8 +1028,28 @@ function placeOf(node, predicate, trail = "") {
   return predicate(node) ? here : placeOf(node.props?.children, predicate, here);
 }
 
+test("横屏编辑只按安全区内的空间排，竖栏在左右两侧不对称时仍和舞台采用同一排法", () => {
+  const layout = windowSize => {
+    const h = harness({ screen: true, windowSize, project: threeFormations() });
+    const bar = harness({ workspace: true, windowSize }).nodes().find(n => n.props.testID === "formation-main-toolbar");
+    return [h.nodes().some(n => n.props.testID === "formation-editor-split"), bar.props.horizontal === false];
+  };
+  const size = { width: 810, height: 690 };
+  assert.deepEqual(layout(size), [true, true]);
+  for (const [left, right] of [[64, 6], [6, 64]]) {
+    assert.deepEqual(layout({ ...size, insets: { left, right } }), [false, false]);
+  }
+  assert.deepEqual(layout({ width: 950, height: 710, insets: { left: 74, right: 15 } }), [true, true], "不能两边都扣较宽的一侧");
+  assert.deepEqual(layout({ width: 678, height: 390, insets: { left: 36, right: 8, bottom: 24 } }), [true, true]);
+  const short = harness({ screen: true, windowSize: { width: 720, height: 640, insets: { top: 16, bottom: 28 } }, project: threeFormations() });
+  const panel = short.nodes().find(n => n.props.testID === "formation-side-panel");
+  assert.ok(panel);
+  assert.equal(short.nodes(panel).filter(n => n.props.accessibilityLabel?.startsWith("切换到队形")).length, 3);
+  assert.equal(short.nodes().find(n => n.type === "FormationEditor").props.formationStrip, null);
+});
+
 test("turning the iPad or opening / closing an iPhone Duo keeps the same video player and editor instead of rebuilding them", () => {
-  const sizes = [[390, 844], [466, 678], [669, 951], [951, 669], [1180, 820], [820, 1180], [1194, 834], [1366, 1024]];
+  const sizes = [[390, 844], [466, 678], [678, 360], [669, 951], [951, 669], [1180, 820], [820, 1180], [1194, 834], [1366, 1024]];
   const places = sizes.map(([width, height]) => {
     const tree = harness({ screen: true, windowSize: { width, height }, project: withVideo }).render();
     return ["VideoPanel", "FormationEditor"].map((type) => placeOf(tree, (node) => node.type === type));

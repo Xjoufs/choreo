@@ -14,7 +14,7 @@ import { useMirrorView } from "../hooks/useMirrorView";
 import { useProjectViewFlag } from "../hooks/useProjectViewFlag";
 import { useProjectFileActions } from "../hooks/useProjectFileActions";
 import { useScreenLayout } from "../hooks/useScreenLayout";
-import { phoneEditorVideoHeights } from "../utils/screenLayout";
+import { COMPACT_VIDEO_WIDTH, COMPACT_WORKSPACE_WIDTH, phoneEditorVideoHeights } from "../utils/screenLayout";
 import { addedFormationEffect, planFormationRange, planOrderSwap, timeGivenBack, withFormationAdded } from "../cv/planFormationRange";
 import { hasWatchableVideo, planAddedFormation } from "../utils/addFormation";
 import { clockLabel, formatTimeRange, roundToHundredths as round2, snapToTenth } from "../utils/formatTime";
@@ -99,6 +99,13 @@ const SIDE_PANEL_MIN = 340;
 const SIDE_PANEL_MAX = 440;
 /** 左栏里视频最多占这一栏高度的这么多（竖拍的视频也不会把队形列表挤没）。 */
 const SIDE_VIDEO_HEIGHT_SHARE = 0.42;
+const EDITOR_HEADER_HEIGHT = 56;
+// 短横屏左栏预留名字和时间、播放控制、横向队形条、卡片边线；其余高度给视频。
+const SIDE_FIXED_HEIGHT = 52 + 56 + 60 + 4;
+// 上下排时给选择行、可拖动的舞台、缩放行、队形条和工具栏留出空间。
+const STACK_EDITOR_MIN_HEIGHT = 44 + 128 + 52 + 60 + 76;
+/** 选中提示、舞台含边距、撤销栏和至少一行可滚动的重排操作。 */
+const COMPACT_EDITOR_MIN_HEIGHT = 44 + 108 + 52 + 44;
 /** 左栏队形列表每一行的高度（点）；自动滚到当前队形时按它算位置。 */
 const LIST_ROW_HEIGHT = 48;
 
@@ -355,7 +362,7 @@ export default function FormationEditorScreen() {
   useEffect(() => {
     stripRef.current?.scrollTo?.({ x: Math.max(0, currentIndex * 116 - 116), animated: true });
     listRef.current?.scrollTo?.({ y: Math.max(0, (currentIndex - 1) * LIST_ROW_HEIGHT), animated: true });
-  }, [currentIndex, layout.sideBySide]);
+  }, [currentIndex, layout.sideBySide, layout.compactSplit]);
 
   const returnToVideoRelink = () => {
     if (settleTimeFields() === "held") return;
@@ -823,15 +830,15 @@ export default function FormationEditorScreen() {
 
   const holdTimePress = { onPressIn: () => { holdTimeRef.current = true; }, onPressOut: () => { holdTimeRef.current = false; } };
   // 横屏大屏：左卡片（这个队形 + 视频 + 全部队形）| 舞台画布 | 工具竖栏。其余（手机、竖着的 iPad）上下排，和以前一样。
-  const side = layout.sideBySide;
+  const { sideBySide: side, compactSplit } = layout;
   // 键盘开着时点队形条和队形列表，第一下就算点到（handled）：不然那一下只收键盘，填错的时间先被当成「点了别处」丢掉。
-  const formationStrip = side ? null : <ScrollView ref={stripRef} horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} style={styles.strip} contentContainerStyle={styles.stripContent}>
+  const formationStrip = side && !compactSplit ? null : <ScrollView ref={stripRef} horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} style={styles.strip} contentContainerStyle={styles.stripContent}>
     {formations.map((formation, index) => <PressableScale key={formation.formationId} accessibilityRole="button" accessibilityLabel={tx("切换到队形 {0}：{1}", index + 1, displayFormationName(formation.name, index + 1))} accessibilityState={{ selected: formation.formationId === formationId }}
       {...holdTimePress} onPress={() => navigateToFormation(formation)} style={[styles.pill, formation.formationId === formationId && styles.pillSelected]}>
       <Text numberOfLines={1} style={[styles.pillText, formation.formationId === formationId && styles.pillTextSelected]}>{numberedFormationName(formation.name, index + 1) || tx("队形 {0}", index + 1)}</Text>
     </PressableScale>)}
   </ScrollView>;
-  const formationList = side ? <View testID="formation-side-list" style={styles.list}>
+  const formationList = compactSplit ? formationStrip : side ? <View testID="formation-side-list" style={styles.list}>
     <Text style={styles.listTitle}>{tx("全部队形 ·")} {formations.length}</Text>
     <ScrollView ref={listRef} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} style={styles.listScroll} contentContainerStyle={styles.listContent}>
       {formations.map((formation, index) => {
@@ -859,7 +866,7 @@ export default function FormationEditorScreen() {
   // 走过的弯路：浮在名字和时间那一条的下沿，盖住「N 人已选」和它的按钮、有视频时盖住参考视频里后排的人（盲审第四轮 1.14 / 2.15 / 3.11）；
   // 落到舞台上沿，小手机上舞台只有 160 点高，后排圆点的上半边被盖住（盲审第五轮 1.6 和它的复查）。
   // 左右并排时它们在左栏里，本来就不影响舞台，照旧排在名字和时间下面。
-  const floatNotices = !layout.sideBySide;
+  const floatNotices = !side || compactSplit;
   type NoticePlace = "side" | "row" | "header";
   const noticeAlive = Boolean(notice && !noticeStale);
   const noticeInHeader = floatNotices && stageRowBusy && noticeAlive;
@@ -871,14 +878,17 @@ export default function FormationEditorScreen() {
     <Text accessibilityLiveRegion="polite" numberOfLines={3} style={[styles.noticeText, place === "row" && styles.noticeTextOnRow, place === "header" && styles.noticeTextInHeader]}>{notice.text}</Text>
     {noticeUndoable && <PressableScale accessibilityRole="button" accessibilityLabel={tx("撤销这次修改")} {...holdTimePress} onPress={() => stepHistory("undo", true)} style={styles.noticeUndo}><Text style={styles.applyText}>{tx("撤销")}</Text></PressableScale>}
   </FadeInView> : null;
-  const sideWidth = Math.round(Math.min(SIDE_PANEL_MAX, Math.max(SIDE_PANEL_MIN, layout.width * SIDE_PANEL_SHARE)));
+  const sideWidth = compactSplit ? Math.max(COMPACT_VIDEO_WIDTH, Math.min(SIDE_PANEL_MIN, layout.width - COMPACT_WORKSPACE_WIDTH))
+    : Math.round(Math.min(SIDE_PANEL_MAX, Math.max(SIDE_PANEL_MIN, layout.width * SIDE_PANEL_SHARE)));
   // 手机（上下排的窄窗口）：视频按窗口高度给两档，点「放大」时把队形名和时间两行收起来、高度让给视频，舞台大小不变。
-  const phone = !side && !layout.regular;
+  const regularVideo = Math.round(Math.min(layout.width / videoAspect, layout.height * REGULAR_VIDEO_HEIGHT_SHARE));
+  const regularTop = EDITOR_HEADER_HEIGHT + 98 + (showVideo ? 62 + regularVideo : 0);
+  const phone = !side && (!layout.regular || layout.height < regularTop + STACK_EDITOR_MIN_HEIGHT);
   const phoneVideo = phoneEditorVideoHeights(layout.width, layout.height, videoAspect);
   const canEnlargeVideo = phone && showVideo && phoneVideo.large - phoneVideo.standard >= 24;
   const videoEnlarged = canEnlargeVideo && videoLarge;
   // 手机：名字、时间、添加、删除排成一行；时间平时只是个小按钮。平板和并排时地方够，时间照旧单独一行。
-  const compactMeta = phone;
+  const compactMeta = phone || compactSplit;
   const timeOpen = compactMeta && timeOpenFor === currentFormation.formationId;
   const timeField = (field: "start" | "end") => {
     const first = field === "start";
@@ -902,9 +912,9 @@ export default function FormationEditorScreen() {
     <PressableScale accessibilityRole="button" accessibilityLabel={tx("确定队形时间")} {...holdTimePress} onPress={submitFormationRange} style={styles.applyButton}><Text style={styles.applyText}>{tx("确定")}</Text></PressableScale>
   </>;
   // 左栏里视频铺满卡片宽度（竖拍的视频按高度封顶）；竖着的 iPad 视频放大一些。
-  const videoFillHeight = side
+  const videoFillHeight = compactSplit ? Math.round(Math.min(sideWidth / videoAspect, Math.max(48, sidePane.height - SIDE_FIXED_HEIGHT))) : side
     ? (sidePane.width > 0 ? Math.round(Math.min(sidePane.width / videoAspect, sidePane.height * SIDE_VIDEO_HEIGHT_SHARE)) : undefined)
-    : layout.regular ? Math.round(Math.min(layout.width / videoAspect, layout.height * REGULAR_VIDEO_HEIGHT_SHARE))
+    : !phone ? regularVideo
     : videoEnlarged ? phoneVideo.large : phoneVideo.standard;
   // 暂停时把画面放大到舞者所在的那一块：用采用后的识别结果里每一帧的人框；手工项目没有，就不显示这个开关。
   const focusFrames = choreo.autoAnalysis?.frames;
@@ -922,7 +932,7 @@ export default function FormationEditorScreen() {
   // 页面参数还没跟上自己发起的换队形时照样画着（舞台已经是新队形），不拆掉重来。
   const editorInStep = choreo.selectedFormationId === currentFormation.formationId ||
     (pendingSwitch.current !== null && pendingSwitch.current === choreo.selectedFormationId);
-  const editorPane = editorInStep && <FormationEditor workspace showToolbar={false} showFooter={false} formationStrip={formationStrip} transitionScope={choreo.projectId ?? "unsaved"} projectId={choreo.projectId ?? "unsaved"} onNotice={(text, undoable, mark) => showNotice(text, undoable === "same-step" ? historyDepth : undoable === true ? historyDepth + 1 : undefined, undoable === false || mark === "info")}
+  const editorPane = editorInStep && <FormationEditor workspace showToolbar={false} showFooter={false} formationStrip={side ? null : formationStrip} transitionScope={choreo.projectId ?? "unsaved"} projectId={choreo.projectId ?? "unsaved"} onNotice={(text, undoable, mark) => showNotice(text, undoable === "same-step" ? historyDepth : undoable === true ? historyDepth + 1 : undefined, undoable === false || mark === "info")}
       onStageRowBusy={setStageRowBusy}
       // 「跟视频看」「一览」里开着镜像：这里的舞台和参考视频也是翻过来的左右，看到往哪边就往哪边拖（盲审第九轮 3.6）。
       mirrored={mirrored}
@@ -951,8 +961,10 @@ export default function FormationEditorScreen() {
       {hasVideo && <PressableScale accessibilityRole="button" accessibilityLabel={videoExpanded ? tx("收起视频参考") : tx("展开视频参考")} accessibilityState={{ expanded: videoExpanded }} pressedScale={0.92} style={styles.button} onPress={handleVideoDisclosure}><Feather name={videoExpanded ? "video-off" : "video"} size={21} color={videoExpanded ? STUDIO_COLORS.accent : "white"} /></PressableScale>}
     </View>
     {/* 所有排法用同一套节点，只换方向和样式：旋转、分屏、折叠屏开合时视频播放器和编辑区不重建（播放位置、缩放、选中都还在）。 */}
-    <View testID={side ? "formation-editor-split" : undefined} style={side ? styles.split : styles.stack}>
-      <View testID={side ? "formation-side-panel" : undefined} style={side ? [styles.sidePanel, { width: sideWidth }] : styles.stackTop}
+    <ScrollView testID="formation-editor-content" scrollEnabled={!side || compactSplit} bounces={false} keyboardShouldPersistTaps="handled"
+      contentContainerStyle={side ? styles.splitContent : styles.stackContent}>
+    <View testID={side ? "formation-editor-split" : undefined} style={compactSplit ? styles.compactSplit : side ? styles.split : styles.stack}>
+      <View testID={side ? "formation-side-panel" : undefined} style={side ? [styles.sidePanel, compactSplit && styles.compactPanel, { width: sideWidth }] : styles.stackTop}
         onLayout={event => {
           const { width, height } = event.nativeEvent.layout;
           setSidePane(current => current.width === width && current.height === height ? current : { width, height });
@@ -1001,12 +1013,13 @@ export default function FormationEditorScreen() {
       </View>
       <View style={side ? styles.splitEditor : styles.stackEditor}>{editorPane}</View>
     </View>
+    </ScrollView>
   </SafeAreaView>;
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: STUDIO_COLORS.background },
-  header: { height: 56, flexDirection: "row", alignItems: "center", borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: STUDIO_COLORS.hairline, paddingHorizontal: 6, zIndex: 1 },
+  header: { height: EDITOR_HEADER_HEIGHT, flexDirection: "row", alignItems: "center", borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: STUDIO_COLORS.hairline, paddingHorizontal: 6, zIndex: 1 },
   // 盖在标题上的提示：只占返回和右边按钮中间这一块，底色和页面一样，标题不从提示条四周露出一截。
   headerNotices: { position: "absolute", left: 0, right: 0, top: 0, minHeight: 56, justifyContent: "center", backgroundColor: STUDIO_COLORS.background },
   button: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
@@ -1056,12 +1069,16 @@ const styles = StyleSheet.create({
   video: { flexShrink: 0, marginTop: 6 },
   videoSizeToggle: { height: STUDIO_TOUCH.min, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 10, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.10)" },
   videoSizeToggleText: { color: "#ffffff", fontSize: 12, fontWeight: "700" },
-  stack: { flex: 1, minHeight: 0 },
+  stackContent: { flexGrow: 1 },
+  splitContent: { flex: 1 },
+  stack: { flexGrow: 1 },
   // zIndex：浮着的提示会伸到下面的舞台上沿，这一块要画在舞台那一块的上面。
   stackTop: { flexShrink: 0, zIndex: 2 },
-  stackEditor: { flex: 1, minHeight: 0 },
+  stackEditor: { flex: 1, minHeight: STACK_EDITOR_MIN_HEIGHT },
   // 横屏大屏：左卡片和右边的舞台画布从同一条线开始、到同一条线结束。
   split: { flex: 1, minHeight: 0, flexDirection: "row", gap: 12, paddingTop: 12, paddingLeft: 12 },
+  compactSplit: { flex: 1, minHeight: COMPACT_EDITOR_MIN_HEIGHT, flexDirection: "row" },
+  compactPanel: { marginBottom: 0, borderRadius: 0 },
   sidePanel: { flexShrink: 0, minHeight: 0, marginBottom: 12, borderRadius: 18, overflow: "hidden", backgroundColor: STUDIO_COLORS.surface, borderWidth: 1, borderColor: STUDIO_COLORS.hairline },
   splitEditor: { flex: 1, minWidth: 0 },
   formationRowSide: { paddingTop: 8, paddingLeft: 14 },
