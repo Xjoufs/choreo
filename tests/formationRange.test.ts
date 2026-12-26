@@ -421,6 +421,9 @@ test("和紧挨着的手工队形对调先后：填的那个照填，另一个�
   assert.deepEqual([earlier!.own.index, earlier!.swapped.index, earlier!.swapped.start], [2, 3, 36]);
   // 从另一头填也行：副歌往后挪，桥段补到前面。
   assert.deepEqual(spansAfter(plan("chorus", 36, 52)), [["verse", 8, 23], ["bridge", 24, 35], ["chorus", 36, 51], ["last", 52, 70]]);
+  // 照页面上写着的结束填（桥段写的是 0:51，最后 1 秒让给了走位）：也算盖过了它。
+  assert.deepEqual(spansAfter(plan("chorus", 36, 51)), [["verse", 8, 23], ["bridge", 24, 35], ["chorus", 36, 51], ["last", 52, 70]]);
+  assert.equal(plan("chorus", 36, 50), null, "只盖住一部分，不是想换");
   // 填得短一点：另一个顶到原来那一段的末尾，不留在半中间。
   assert.deepEqual(spansAfter(plan("bridge", 24, 34))!.slice(1, 3), [["bridge", 24, 34], ["chorus", 36, 51]]);
   // 放不下、越过不止一个、只是把一头伸长、本来就空着：都不是对调。
