@@ -177,5 +177,6 @@ test("a start typed just before pressing play counts: it plays from the way into
   h.flushLongPress(); h.render();
   const third = h.state.choreography.formations.find((item) => item.formationId === "f3");
   assert.deepEqual([third.startTime, third.endTime], [8.4, 9.2], "moved in front of 开场, with time left to walk to it");
-  assert.equal(h.load("src/state/pendingFormationOpen.ts").takePendingPlayFrom(), 7.5, "half a second before leaving formation 1, not formation 2");
+  assert.equal(h.load("src/state/pendingFormationOpen.ts").takePendingPlayFrom(), 6.9,
+    "half a second before leaving formation 1 (0:07.4: it always leaves a second to walk, since round 10 whether anyone moves or not), not formation 2");
 });
