@@ -25,6 +25,8 @@ function harness(choreo, editorOverrides = {}, layout = PHONE) {
   const routes = [];
   /** 派给作品的动作；点「分享」记成 "export"。 */
   const actions = [];
+  /** 弹出来的系统对话框：[标题, 正文]。 */
+  const alerts = [];
   const element = (type, props) => typeof type === "function" ? type(props ?? {}) : { type, props: props ?? {} };
   const memo = (factory, deps) => {
     const i = cursor++;
@@ -64,6 +66,7 @@ function harness(choreo, editorOverrides = {}, layout = PHONE) {
     react,
     "react/jsx-runtime": { jsx: element, jsxs: element, Fragment: "Fragment" },
     "react-native": { ...host("Pressable", "ScrollView", "Text", "TextInput", "View"), StyleSheet: { create: (styles) => styles, absoluteFill: {} }, Platform: { OS: "ios" }, ...animatedStub(),
+      Alert: { alert: (...args) => { alerts.push(args); } },
       useWindowDimensions: () => ({ width: layout.width, height: layout.height }) },
     "react-native-safe-area-context": host("SafeAreaView"),
     "@expo/vector-icons": host("Feather"),
@@ -101,7 +104,7 @@ function harness(choreo, editorOverrides = {}, layout = PHONE) {
     },
     useScreenLayout: { useScreenLayout: () => layout },
     FormationMotionStage: { ...host("FormationMotionStage", "FormationTrack", "MiniFormationStage", "FormationLegend"),
-      LOST_OPACITY: 0.45, DEPTH_RING_COLOR: "#f2a122", TRACK_SWATCH: {} },
+      LOST_OPACITY: 0.45, ENTER_RING_RATIO: 1.5, DEPTH_RING_COLOR: "#f2a122", TRACK_SWATCH: {} },
     "react-native-svg": { __esModule: true, default: "Svg", ...host("Circle", "G", "Line", "Path", "Rect"), Text: "SvgText" },
     // 底部卡片：开着就是一层 Modal，关了就没有。
     ...uiStubs(element),
@@ -131,7 +134,7 @@ function harness(choreo, editorOverrides = {}, layout = PHONE) {
   viewOptionsModule = () => load("src/cv/viewOptions.ts");
   const screen = load("src/screens/FormationSyncScreen.tsx").default;
   return {
-    editor, routes, actions, choreo, load,
+    editor, routes, actions, alerts, choreo, load,
     blur() { focusCleanup?.(); },
     render() {
       cursor = 0;
@@ -882,6 +885,32 @@ test("score: the menu leads to editing, checking numbers and recognising again",
   assert.equal(button(pending.render(), "改这个队形"), null);
 });
 
+// 盲审第十轮 4.16：换成新识别的队形以后，两处弹窗都说「点右上角『···』能换回来」，一览和跟视频看的「···」里却没有这一项
+//（只有检查编号页有）。现在每一页都有，点了直接换，说的话也一样；换来换去都不丢，见 rerunRecognition.test.mjs。
+test("score: after switching to newly recognised formations, the menu of both tabs brings the earlier ones back in place", () => {
+  const item = "换回之前的 3 个队形";
+  const replacedWork = { formations: [formation("x", 1, 10), formation("y", 3, 30), formation("z", 5, 50)], autoAnalysis: null, formationTransitions: [] };
+  const work = () => project({ videoInfo: video, videoStatus: "loaded", replacedWork });
+  for (const tab of ["overview", "sync"]) {
+    const h = harness(work(), { params: { tab }, isPlaying: true });
+    button(h.render(), "更多").props.onPress();
+    const menu = find(h.render(), (node) => node.props?.testID === "score-menu");
+    assert.equal(labels(menu)[labels(menu).indexOf("重新识别") + 1], item, `${tab}: next to recognising again, got ${labels(menu)}`);
+    button(menu, item).props.onPress();
+    assert.deepEqual(h.actions, [{ type: "SWAP_REPLACED_WORK" }], "the same step the review page's menu takes");
+    assert.equal(h.alerts.length, 1);
+    assert.equal(h.alerts[0][0], "已换回之前的 3 个队形");
+    assert.match(h.alerts[0][1], /刚才的 2 个队形也留着，点右上角「···」能再换回去/);
+    assert.equal(h.editor.isPlaying, false, "nothing plays on behind the dialog");
+    assert.deepEqual(h.routes, [], "done here, without going to the review page");
+    assert.equal(find(h.render(), (node) => node.props?.testID === "score-menu"), null, "the menu closes");
+  }
+  const menuOf = (h) => { button(h.render(), "更多").props.onPress(); return labels(find(h.render(), (node) => node.props?.testID === "score-menu")); };
+  assert.ok(!menuOf(harness(project({ videoInfo: video, videoStatus: "loaded" }))).some((label) => /换回/.test(label)), "nothing was replaced");
+  // 从改队形页打开的：下面那一页正开着现在这一份里的一个队形，换掉它就没有了。
+  assert.ok(!menuOf(harness(work(), { params: { tab: "sync", from: "editor" } })).includes(item));
+});
+
 // 设计稿 2.4：第一次进编排谱出一次用法提示，关了不再出；本机记的开关读回来之前不出（否则关过的每次闪一下）。
 test("score: a one-line hint explains the overview until it is dismissed, and waits for the stored choice", () => {
   const h = harness(project());
@@ -893,6 +922,52 @@ test("score: a one-line hint explains the overview until it is dismissed, and wa
 
   const loading = harness(project(), { flagsLoading: true });
   assert.equal(find(openOverview(loading), (node) => node.props?.testID === "score-hint"), null, "not before the stored choice is read");
+});
+
+// 盲审第十轮 1.18：识别完进一览，先出来半页，提示行、时间条的编号再插进来，把编号按钮往下推了四十点。
+test("score: the overview appears in one piece: nothing until the stored choices are read and the cards are measured", () => {
+  const options = { flagsLoading: true };
+  const h = harness(project(), options);
+  const flat = (node) => Object.assign({}, ...[node.props.style].flat(Infinity).filter(Boolean));
+  const page = (tree) => find(tree, (node) => node.props?.testID === "score-overview");
+  button(h.render(), "一览").props.onPress();
+  assert.equal(page(h.render()), null, "no half page while the stored choices are on their way");
+  assert.equal(find(h.render(), (node) => /^score-cast-/.test(node.props?.testID ?? "")), null);
+  assert.ok(button(h.render(), "更多"), "the bar at the top is there");
+  options.flagsLoading = false;
+  let tree = h.render();
+  assert.equal(flat(page(tree)).opacity, 0, "laid out but not shown: how many cards fit in a row is not known yet");
+  assert.ok(find(tree, (node) => node.props?.testID === "score-hint"), "the hint line is already in its place");
+  // 时间条第一帧就按窗口的宽画（不然编号那一行晚一帧才撑开），量到以后按量到的。
+  assert.equal(stageTrack(tree).props.initialWidth, PHONE.width - 32);
+  find(tree, (node) => node.type === "ScrollView" && node.props.onLayout).props.onLayout({ nativeEvent: { layout: { width: 358, height: 400 } } });
+  tree = h.render();
+  assert.notEqual(flat(page(tree)).opacity, 0);
+});
+
+// 同一条：转完圈直接换了页，不知道是成功了还是跳错了。写在标题下面本来就有的那一行里，不多占一行。
+test("score: opened by itself when recognition finishes, the line under the title says so once", () => {
+  const line = (tree) => text(find(tree, (node) => node.props?.testID === "score-summary"));
+  const pending = project({ videoInfo: video, videoStatus: "loaded" });
+  pending.choreography.formations[1] = { ...pending.choreography.formations[1], needsReview: true };
+  const h = harness(pending, { params: { tab: "overview", entry: "auto", done: "1" } });
+  let tree = h.render();
+  assert.equal(line(tree), "识别好了：2 个队形 · 0:30");
+  assert.equal(find(tree, (node) => node.props?.testID === "score-summary").props.accessibilityLiveRegion, "polite");
+  const order = all(tree, (node) => node.props?.testID === "score-summary" || node.props?.testID === "score-hint" || /待确认，去检查$/.test(node.props?.accessibilityLabel ?? ""))
+    .map((node) => node.props.testID ?? node.props.accessibilityLabel);
+  assert.deepEqual(order, ["score-summary", "1 个队形待确认，去检查", "score-hint"], "what is left to confirm follows straight after");
+  // 看过一眼、走开再回来：不再说。
+  button(tree, "跟视频看").props.onPress();
+  button(h.render(), "一览").props.onPress();
+  assert.equal(line(h.render()), "2 个队形 · 0:30");
+  // 打开一支早就识别过的作品：不说。
+  assert.equal(line(harness(pending, { params: { tab: "overview", entry: "auto" } }).render()), "2 个队形 · 0:30");
+  // 去检查了几个再回来：也不再说。
+  const checked = harness(pending, { params: { tab: "overview", entry: "auto", done: "1" } });
+  checked.render();
+  checked.blur();
+  assert.equal(line(checked.render()), "2 个队形 · 0:30");
 });
 
 // 设计稿 2.2：去检查待确认的队形，过去就停在第一个待确认的队形上（检查编号页跟着视频时间走）。
@@ -927,6 +1002,45 @@ test("score: the pending line counts what the review page counts, transitions in
 
   const none = openOverview(harness(project({ formationTransitions: [transition("b", false)] })));
   assert.doesNotMatch(text(none), /待确认/);
+});
+
+// 盲审第十轮 1.13、4.15：写着「1 段过渡待确认」，时间条和卡片上都没标是哪一段。时间条怎么画见 stageLabels.test.mjs。
+test("score: the transition waiting to be confirmed is marked on the bar, in the legend, on the card it leads to and in the notes", () => {
+  const transition = (from, to, needsReview) => ({ fromFormationId: from, toFormationId: to, startTime: 4, endTime: 6, needsReview });
+  const three = (transitions, review = []) => project({ formationTransitions: transitions,
+    choreography: { formations: [formation("a", 2, 20), formation("b", 6, 60), formation("c", 10, 20)].map((item) => ({ ...item, needsReview: review.includes(item.formationId) })) } });
+  const card = (tree, index) => find(tree, (node) => node.type === "Pressable" && find(node, (child) => child.props?.testID === `score-card-note-${index}`));
+  const mark = (tree, index) => find(tree, (node) => node.props?.testID === `score-card-move-review-${index}`);
+  const h = harness(three([transition("a", "b", false), transition("b", "c", true)]));
+  assert.deepEqual([...stageTrack(h.render()).props.pendingMoves], ["c"], "the watch tab's bar too");
+  let tree = openOverview(h);
+  assert.deepEqual([...stageTrack(tree).props.pendingMoves], ["c"]);
+  assert.deepEqual([...find(tree, (node) => node.type === "FormationLegend").props.pendingMoves], ["c"]);
+  assert.equal(text(mark(tree, 3)), " ?", "the question mark is its own text, so a long line never hides it");
+  assert.equal(mark(tree, 2), null);
+  assert.match(card(tree, 3).props.accessibilityLabel, /，过渡待确认$/);
+  assert.doesNotMatch(card(tree, 2).props.accessibilityLabel, /待确认/);
+  button(tree, "更多").props.onPress();
+  button(h.render(), "看说明").props.onPress();
+  const help = text(find(h.render(), (node) => node.type === "Modal"));
+  assert.match(help, /换位说明后面的「\?」：走到这个队形的那段过渡还等你确认。/);
+  assert.match(help, /黄色细线：这段过渡还等你确认。/);
+
+  // 标出来的和上面那行字数的是同一些：走到待确认队形的过渡跟着队形一起确认，不另标（识别出来的过渡常常每段都待确认）。
+  const mixed = harness(three([transition("a", "b", true), transition("b", "c", true)], ["b"]));
+  tree = openOverview(mixed);
+  assert.ok(button(tree, "1 个队形、1 段过渡待确认，去检查"));
+  assert.deepEqual([...stageTrack(tree).props.pendingMoves], ["c"]);
+  assert.equal(mark(tree, 2), null);
+
+  // 都确认了：哪里都不标，说明里也不讲。
+  const done = harness(three([transition("a", "b", false), transition("b", "c", false)]));
+  tree = openOverview(done);
+  assert.equal(stageTrack(tree).props.pendingMoves.size, 0);
+  assert.equal(mark(tree, 3), null);
+  button(tree, "更多").props.onPress();
+  button(done.render(), "看说明").props.onPress();
+  assert.doesNotMatch(text(find(done.render(), (node) => node.type === "Modal")), /黄色细线|换位说明后面/);
 });
 
 // 审查 41-1a 建议 1：从作品库打开时可能直接落到这一页，看的是还没换上的新识别结果就要说清楚。
@@ -1305,6 +1419,24 @@ test("overview: names are written under the numbers people pick from, and the li
   chip(1).props.onPress();
   tree = h.render();
   assert.equal(summary(), "1 号的走位 · 2 个队形 · 0:07");
+});
+
+// 盲审第十轮 1.20：「全部」选着的时候 1 到 6 号也都是实心蓝，看不出选的是哪个。
+test("overview: only the chosen button is filled; the others are outlined in the colour the dancer has on the stage", () => {
+  const coloured = (item) => ({ ...item, dancers: item.dancers.map((dancer) => dancer.id === 2 ? { ...dancer, color: "#F2C94C" } : dancer) });
+  const h = harness(project({ choreography: { formations: project().choreography.formations.map(coloured) } }));
+  const flat = (node) => Object.assign({}, ...[node.props.style].flat(Infinity).filter(Boolean));
+  const dot = (tree, id) => flat(find(find(tree, (node) => node.props?.testID === `score-cast-${id}`), (node) => node.type === "View"));
+  const everyone = (tree) => flat(button(tree, "看全部"));
+  let tree = openOverview(h);
+  assert.ok(everyone(tree).backgroundColor);
+  assert.deepEqual([dot(tree, 1).backgroundColor, dot(tree, 2).backgroundColor], [undefined, undefined], "「全部」 is the only filled one");
+  assert.deepEqual([dot(tree, 1).borderColor, dot(tree, 2).borderColor], ["#2F80ED", "#F2C94C"]);
+  find(tree, (node) => node.props?.testID === "score-cast-2").props.onPress();
+  tree = h.render();
+  assert.equal(everyone(tree).backgroundColor, undefined);
+  assert.equal(dot(tree, 2).backgroundColor, "#F2C94C", "filled with his own colour, like his dot on the cards");
+  assert.deepEqual([dot(tree, 1).backgroundColor, dot(tree, 1).borderColor], [undefined, "#2F80ED"], "the others keep their colour too");
 });
 
 // 第八轮推送前的复查：名字是一两个字母或数字时，圆点里写的是名字。视频上写编号的话两边对不上，「5 号的走位」说的还是另一个人。

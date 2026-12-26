@@ -31,6 +31,8 @@ export interface ReviewTransportProps {
   onHeldAtEnd?: (formationId: string, time: number) => void;
   /** 读屏的"增加 / 减少"：下一个 / 上一个队形。 */
   onStep?: (direction: -1 | 1) => void;
+  /** 时间条上哪几段换位画成待确认（见 FormationTrack）。 */
+  pendingMoves?: ReadonlySet<string>;
 }
 
 /** 这一次播放至少要在队形的站定段里走过这么久，才在末尾停：本来就从末尾起播的，是用户要接着往下看。 */
@@ -43,7 +45,7 @@ const PLAYBACK_STEP_SECONDS = 1;
  * 点一下或拖动就跳过去，漏掉的队形一眼看得出在哪。
  * 整个复核页只有这里和视频标签跟着播放头每秒刷新十次。
  */
-export default function ReviewTransport({ timeline, duration, canPlay, timelineOnly = false, onPlayheadFormation, holdFormationId = null, onHeldAtEnd, onStep }: ReviewTransportProps) {
+export default function ReviewTransport({ timeline, duration, canPlay, timelineOnly = false, onPlayheadFormation, holdFormationId = null, onHeldAtEnd, onStep, pendingMoves }: ReviewTransportProps) {
   const { state: editor, dispatch } = useEditor();
   const time = editor.currentTime;
   const currentId = blockAtTime(timeline, time)?.formationId ?? null;
@@ -122,6 +124,7 @@ export default function ReviewTransport({ timeline, duration, canPlay, timelineO
           time={time}
           onSeek={(target) => dispatch({ type: "SET_CURRENT_TIME", payload: target })}
           onStep={onStep}
+          pendingMoves={pendingMoves}
           label={timelineOnly ? tx("队形时间条") : tx("视频与队形时间条")}
         />
       </View>

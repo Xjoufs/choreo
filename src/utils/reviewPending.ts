@@ -12,12 +12,22 @@ export function pendingReviewWork(
   formations: readonly Pick<Formation, "formationId" | "needsReview">[],
   transitions: readonly Pick<FormationTransition, "toFormationId" | "needsReview">[],
 ): { formations: number; transitionsAlone: number; cards: number } {
-  const pendingInbound = new Set(transitions.filter((transition) => transition.needsReview).map((transition) => transition.toFormationId));
   let pending = 0;
-  let transitionsAlone = 0;
   for (const formation of formations) {
     if (formation.needsReview === true) pending += 1;
-    else if (pendingInbound.has(formation.formationId)) transitionsAlone += 1;
   }
+  const transitionsAlone = formationsWithPendingMove(formations, transitions).size;
   return { formations: pending, transitionsAlone, cards: pending + transitionsAlone };
+}
+
+/**
+ * 哪几个队形只差「走到它的那段过渡」待确认。时间条和卡片照这个标黄，标出来的正好是 transitionsAlone 数的那几段：
+ * 走向待确认队形的过渡不另标，不然写着「1 段过渡待确认」，条上却黄了一排。
+ */
+export function formationsWithPendingMove(
+  formations: readonly Pick<Formation, "formationId" | "needsReview">[],
+  transitions: readonly Pick<FormationTransition, "toFormationId" | "needsReview">[],
+): Set<string> {
+  const pendingInbound = new Set(transitions.filter((transition) => transition.needsReview).map((transition) => transition.toFormationId));
+  return new Set(formations.filter((formation) => formation.needsReview !== true && pendingInbound.has(formation.formationId)).map((formation) => formation.formationId));
 }

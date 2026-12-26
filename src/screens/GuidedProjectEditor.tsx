@@ -345,10 +345,10 @@ export default function GuidedProjectEditor() {
     router.push({ pathname: "/formation/[formationId]", params: direct ? { formationId, entry: "auto" } : { formationId } });
   };
 
-  const openScore = useCallback((tab: ScoreTab = "overview") => {
+  const openScore = useCallback((tab: ScoreTab = "overview", justRecognised = false) => {
     editorDispatch({ type: "SET_PLAYING", payload: false });
-    // entry=auto：这一页是自动打开的，它的返回键直接回作品库，不停在检查编号页。
-    router.push({ pathname: "/formation-sync", params: { tab, entry: "auto" } });
+    // entry=auto：这一页是自动打开的，它的返回键直接回作品库，不停在检查编号页。done=1：刚识别完，那一页说一句「识别好了」。
+    router.push({ pathname: "/formation-sync", params: { tab, entry: "auto", ...(justRecognised ? { done: "1" } : {}) } });
   }, [editorDispatch]);
   // 这一页是从自动打开的编排谱点「去检查 / 检查编号 / 重新识别」过来的：记下是哪个页签，返回键回那里（见 takeReviewOrigin）。
   const [cameFromScore, setCameFromScore] = useState<ScoreTab | null>(null);
@@ -465,7 +465,7 @@ export default function GuidedProjectEditor() {
     // 第一次看到这份编排谱：从头看起（时间还停在最后一次点名的那一刻）。
     setCovered(true);
     editorDispatch({ type: "SET_CURRENT_TIME", payload: 0 });
-    openScore();
+    openScore("overview", true);
   }, [analysis.completion, editorDispatch, openScore]);
   // 上面那个 effect 要等这次渲染之后才跑；检查页在这次渲染里就挂上了，所以这里先算出「马上要被盖住」。
   const completionOpening = Boolean(analysis.completion?.applied && analysis.completion.formations > 0 &&
